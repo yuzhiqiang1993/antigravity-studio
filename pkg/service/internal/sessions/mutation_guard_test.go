@@ -1026,6 +1026,131 @@ func TestMoveSessionWorkspaceSeamlessMultiHostReferences(t *testing.T) {
 	}
 }
 
+func TestMoveSessionWorkspaceBroadcastsWithDaemonTokenAndChecksLiveSummary(t *testing.T) {
+	home := t.TempDir()
+	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(key, home)
+	}
+	appRoot := filepath.Join(home, ".gemini", "antigravity")
+	id := "d56be595-e811-4052-aca7-270144c1e969"
+	oldWS := filepath.Join(home, "KFC_Android")
+	newWS := filepath.Join(home, "PH_Android")
+	for _, dir := range []string{oldWS, newWS, filepath.Join(appRoot, "conversations"), filepath.Join(appRoot, "daemon")} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	codec := &statedb.ProtobufCodec{}
+	oldURI := session.WorkspaceFileURI(oldWS)
+	newURI := session.WorkspaceFileURI(newWS)
+	oldBlob := append(
+		codec.EncodeStringField(6, id),
+		append(codec.EncodeStringField(18, "old-proj"), codec.EncodeStringField(7, oldURI)...)...,
+	)
+	dbPath := filepath.Join(appRoot, "conversations", id+".db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE trajectory_metadata_blob (id text DEFAULT "main", data blob, PRIMARY KEY (id));
+		INSERT INTO trajectory_metadata_blob VALUES ('main', ?);`, oldBlob); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	rawSummary := append(
+		codec.EncodeStringField(1, "Move Test"),
+		codec.EncodeLengthDelimited(17, oldBlob)...,
+	)
+	summaryDBPath := filepath.Join(appRoot, "conversation_summaries.db")
+	sdb, err := sql.Open("sqlite", summaryDBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sdb.Exec(`CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, preview TEXT, step_count INTEGER, last_modified_time TEXT, workspace_uris TEXT, source TEXT, project_id TEXT, raw_summary BLOB);
+		INSERT INTO conversation_summaries VALUES (?, 'Move Test', '', 1, '2026-12-24T00:00:00Z', ?, 'antigravity', 'old-proj', ?);
+		INSERT INTO conversation_summaries VALUES ('other-ph', 'PH Ref', '', 1, '2026-12-24T01:00:00Z', ?, 'antigravity', 'new-proj', NULL);`,
+		id, `["`+oldURI+`"]`, rawSummary, `["`+newURI+`"]`); err != nil {
+		t.Fatal(err)
+	}
+	sdb.Close()
+
+	var currentURI atomic.Value
+	var currentProj atomic.Value
+	currentURI.Store(oldURI)
+	currentProj.Store("old-proj")
+	var jetboxWrites atomic.Int32
+
+	const daemonToken = "live-daemon-token"
+	const lsPort = 54321
+	if err := os.WriteFile(
+		filepath.Join(appRoot, "daemon", "hub_54321.json"),
+		[]byte(`{"pid":77889,"httpsPort":0,"httpPort":54321,"csrfToken":"`+daemonToken+`"}`),
+		0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	httpClient := &http.Client{Transport: serviceRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Header.Get("X-Codeium-Csrf-Token") != daemonToken {
+			return &http.Response{StatusCode: http.StatusUnauthorized, Body: io.NopCloser(strings.NewReader(`{"code":"unauthenticated"}`)), Header: make(http.Header)}, nil
+		}
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/Heartbeat"):
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`)), Header: make(http.Header)}, nil
+		case strings.HasSuffix(r.URL.Path, "/JetboxWriteSummary"):
+			body, _ := io.ReadAll(r.Body)
+			if bytes.Contains(body, []byte(newURI)) && bytes.Contains(body, []byte("new-proj")) {
+				jetboxWrites.Add(1)
+				currentURI.Store(newURI)
+				currentProj.Store("new-proj")
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`)), Header: make(http.Header)}, nil
+		case strings.HasSuffix(r.URL.Path, "/ListProjects"):
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"projectIds":["new-proj"]}`)), Header: make(http.Header)}, nil
+		case strings.HasSuffix(r.URL.Path, "/ReadProjects"):
+			payload := `{"projects":[{"id":"new-proj","projectResources":{"resources":[{"folderUri":"` + newURI + `"}]}}]}`
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(payload)), Header: make(http.Header)}, nil
+		case strings.HasSuffix(r.URL.Path, "/GetConversationMetadata"):
+			payload := `{"metadata":{"workspaceUris":["` + currentURI.Load().(string) + `"],"projectId":"` + currentProj.Load().(string) + `"}}`
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(payload)), Header: make(http.Header)}, nil
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			payload := `{"trajectorySummaries":{"` + id + `":{"summary":"Move Test","trajectoryMetadata":{"workspaceUris":["` + currentURI.Load().(string) + `"],"projectId":"` + currentProj.Load().(string) + `"}}}}`
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(payload)), Header: make(http.Header)}, nil
+		default:
+			return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader(`{}`)), Header: make(http.Header)}, nil
+		}
+	})}
+
+	manager := host.NewHostManager(ownership.NewHostOwnershipStore(t.TempDir()))
+	proc := host.ProcessSnapshot{
+		PID:         77889,
+		CommandLine: `/Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --app_data_dir antigravity`,
+	}
+	manager.GetConnectRPCHandler().SetTestTransportHooks(
+		func(context.Context) ([]host.ProcessSnapshot, error) { return []host.ProcessSnapshot{proc}, nil },
+		func(context.Context, int) ([]int, error) { return []int{lsPort}, nil },
+		httpClient,
+	)
+
+	svc := testService(Service{
+		Paths:         store.NewAppDataPaths(home),
+		RootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: appRoot}},
+		Hosts:         manager,
+	})
+	res, err := svc.MoveSessionWorkspaceWithStatus(id, newWS)
+	if err != nil {
+		t.Fatalf("MoveSessionWorkspaceWithStatus failed: %v", err)
+	}
+	if jetboxWrites.Load() != 1 {
+		t.Fatalf("expected 1 JetboxWriteSummary broadcast, got %d", jetboxWrites.Load())
+	}
+	if len(res.PendingHosts) != 0 || len(res.SyncedHosts) != 1 || res.SyncedHosts[0] != string(model.HostTypeApp) {
+		t.Fatalf("sync status = (synced=%v, pending=%v, warnings=%v), want synced=[app] pending=[]", res.SyncedHosts, res.PendingHosts, res.Warnings)
+	}
+}
+
 func isolateTestHostProcesses(manager *host.HostManager) {
 	manager.SetProcessScanner(func(ctx context.Context) ([]host.ProcessSnapshot, error) { return nil, ctx.Err() })
 }

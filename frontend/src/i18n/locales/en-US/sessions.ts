@@ -14,6 +14,7 @@ export const EN_SESSIONS = {
   sessionsMoveExisting: "Existing workspaces",
   sessionsMovePathHint: "Confirm to group sessions under this path",
   sessionsMoveCurrent: "Current",
+  sessionsMovePendingHostHint: "Saved locally, but running host cache has not updated yet ($hosts). Restart the client to see the moved session.",
   sessionsRenameGeneratingHint: "Generating title suggestions…",
   sessionsRenameSuggestHint: "Ask AI for four titles. Select one to edit it.",
   sessionsRenameCandidates: "Suggestions ($count). Select one to confirm.",

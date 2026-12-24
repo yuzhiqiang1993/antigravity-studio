@@ -242,20 +242,15 @@ func (c *Client) CheckSessionWorkspace(ctx context.Context, sessionID, workspace
 	status := &SessionWorkspaceSyncStatus{SyncedHosts: []string{}, PendingHosts: []string{}, Warnings: []string{}}
 	pending := make(map[string]bool)
 	for _, cand := range candidates {
-		_, metadata, err := c.sessionWorkspaceConversation(ctx, cand, sessionID)
+		endpoint, metadata, err := c.sessionWorkspaceConversation(ctx, cand, sessionID)
 		if errors.Is(err, errSessionWorkspaceNotFound) {
 			continue
 		}
 		if err == nil {
-			// A single target directory must replace the complete previous list,
-			// not merely occur somewhere in a stale multi-root workspace.
-			if len(metadata.WorkspaceURIs) != 1 {
-				err = errors.New("conversation workspace URI list does not match the target")
-			} else if uri, normalizeErr := normalizeSessionWorkspaceURI(metadata.WorkspaceURIs[0]); normalizeErr != nil || uri != target {
-				err = errors.New("conversation workspace URI does not match the target")
-			} else if projectID != "" && metadata.ProjectID != projectID {
-				err = errors.New("conversation project ID does not match the target")
-			}
+			err = verifySessionWorkspaceMetadata(metadata, target, projectID)
+		}
+		if err == nil {
+			err = c.verifySessionSummaryWorkspace(ctx, endpoint, sessionID, target, projectID)
 		}
 		pending[cand.HostType] = pending[cand.HostType] || err != nil
 		if err != nil {
@@ -272,6 +267,33 @@ func (c *Client) CheckSessionWorkspace(ctx context.Context, sessionID, workspace
 	sort.Strings(status.SyncedHosts)
 	sort.Strings(status.PendingHosts)
 	return status, ctx.Err()
+}
+
+func verifySessionWorkspaceMetadata(metadata *sessionWorkspaceMetadata, target, projectID string) error {
+	// A single target directory must replace the complete previous list,
+	// not merely occur somewhere in a stale multi-root workspace.
+	if len(metadata.WorkspaceURIs) != 1 {
+		return errors.New("conversation workspace URI list does not match the target")
+	}
+	if uri, normalizeErr := normalizeSessionWorkspaceURI(metadata.WorkspaceURIs[0]); normalizeErr != nil || uri != target {
+		return errors.New("conversation workspace URI does not match the target")
+	}
+	if projectID != "" && metadata.ProjectID != projectID {
+		return errors.New("conversation project ID does not match the target")
+	}
+	return nil
+}
+
+func (c *Client) verifySessionSummaryWorkspace(ctx context.Context, endpoint *host.ActiveLSEndpoint, id, target, projectID string) error {
+	var reply nativeTitleReply
+	if err := readWorkspaceRPC(ctx, c, endpoint, "GetAllCascadeTrajectories", struct{}{}, &reply); err != nil {
+		return nil
+	}
+	item, exists := reply.Summaries[id]
+	if !exists || item.TrajectoryMetadata == nil {
+		return nil
+	}
+	return verifySessionWorkspaceMetadata(item.TrajectoryMetadata, target, projectID)
 }
 
 func (c *Client) sessionWorkspaceCandidates(ctx context.Context) ([]host.LSCandidate, error) {

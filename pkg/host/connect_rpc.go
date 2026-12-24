@@ -46,6 +46,7 @@ func NewLanguageServerRequest(ctx context.Context, scheme string, port int, meth
 	if csrfToken != "" {
 		req.Header.Set("X-Codeium-Csrf-Token", csrfToken)
 		req.Header.Set("X-CSRF-Token", csrfToken)
+		req.Header.Set("x-antigravity-csrf-token", csrfToken)
 	}
 	return req, nil
 }
@@ -142,6 +143,7 @@ type ConnectRPCHandler struct {
 	scanProcesses         func(context.Context) ([]ProcessSnapshot, error)
 	findListeningPorts    func(context.Context, int) ([]int, error)
 	configuredEditors     func() map[model.HostType]string
+	daemonDirForCandidate func(LSCandidate) string
 }
 
 func NewConnectRPCHandler() *ConnectRPCHandler {
@@ -324,12 +326,29 @@ func (c *ConnectRPCHandler) ResolveActiveEndpoint(ctx context.Context, cand LSCa
 		return nil, &lsEndpointNotReadyError{fmt.Errorf("no listening ports for pid %d", cand.PID)}
 	}
 
+	daemonToken := ""
+	if cand.CSRFToken == "" {
+		daemonDir := ""
+		if c.daemonDirForCandidate != nil {
+			daemonDir = c.daemonDirForCandidate(cand)
+		} else {
+			daemonDir = defaultDaemonMetadataDir(cand.HostType, cand.AppDataDir)
+		}
+		if tok, prefPort, ok := lookupDaemonMetadata(daemonDir, cand.PID, ports); ok {
+			daemonToken = tok
+			ports = prioritizePort(ports, prefPort)
+		}
+	}
+
 	var failures []error
 	for _, port := range ports {
 		if err := ctx.Err(); err != nil {
 			return nil, errors.Join(append(failures, err)...)
 		}
 		token := cand.CSRFToken
+		if token == "" {
+			token = daemonToken
+		}
 		if token == "" {
 			token = c.ScrapeCsrfTokenFromHTML(ctx, "https", port)
 			if token == "" {
