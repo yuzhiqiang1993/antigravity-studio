@@ -512,6 +512,15 @@ func TestHostLocalePresetLabelExportAndSync(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(latteDir, "themes"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(latteDir, "assets"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sampleSVG := `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#fff"/></svg>`
+	for _, name := range []string{"home.auto.svg", "home.en.svg", "home.zh.svg", "custom.svg"} {
+		if err := os.WriteFile(filepath.Join(latteDir, "assets", name), []byte(sampleSVG), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	manifestJSON := `{
 		"name": "latte-cloud",
 		"displayName": "Latte Cloud",
@@ -519,35 +528,45 @@ func TestHostLocalePresetLabelExportAndSync(t *testing.T) {
 			"en": {
 				"displayName": "Latte Cloud",
 				"description": "Soft misty grey palette.",
-				"labels": { "light": "Latte Cloud" }
+				"labels": { "light": "Latte Cloud" },
+				"wallpapers": { "light": { "home": "assets/home.en.svg" } }
 			},
 			"zh-CN": {
 				"displayName": "拿铁云窗",
 				"description": "柔和的雾灰配色。",
-				"labels": { "light": "拿铁云窗" }
+				"labels": { "light": "拿铁云窗" },
+				"wallpapers": { "light": { "home": "assets/home.zh.svg" } }
 			},
 			"ja": {
-				"displayName": "ラテクラウド"
+				"displayName": "ラテクラウド",
+				"labels": { "light": "ラテクラウド" }
+			},
+			"tlh": {
+				"displayName": "Unsupported"
 			}
 		}
 	}`
 	if err := os.WriteFile(filepath.Join(latteDir, "plugin.json"), []byte(manifestJSON), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(latteDir, "themes", "light.json"), []byte(`{"id":"latte-cloud-light","label":"Latte Cloud","mode":"light","seeds":{"background":"#eff1f5","foreground":"#383b52","primary":"#4f5bd5"}}`), 0o600); err != nil {
+	// 初始模拟纯手动解压安装后的默认 *.auto.svg 壁纸，验证 Studio 同步时能平滑接管为单语壁纸
+	if err := os.WriteFile(filepath.Join(latteDir, "themes", "light.json"), []byte(`{"id":"latte-cloud-light","label":"Latte Cloud","mode":"light","seeds":{"background":"#eff1f5","foreground":"#383b52","primary":"#4f5bd5"},"wallpapers":{"home":{"src":"assets/home.auto.svg","rendering":"auto","opacity":1}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	// 验证仅允许中英文白名单：ja 应被自动忽略并产生警告，且仅保留 en 与 zh-CN
+	// 验证 10 语种白名单：ja 应被保留，未列白名单的 tlh 应被自动忽略并产生警告
 	report := themes.ValidateDirectory(latteDir)
-	if !report.Valid || len(report.Manifest.I18n) != 2 {
-		t.Fatalf("expected valid pack with only en/zh-CN i18n retained, got valid=%v i18n=%+v warnings=%v", report.Valid, report.Manifest.I18n, report.Warnings)
+	if !report.Valid || len(report.Manifest.I18n) != 3 {
+		t.Fatalf("expected valid pack with en/zh-CN/ja i18n retained, got valid=%v i18n=%+v warnings=%v", report.Valid, report.Manifest.I18n, report.Warnings)
 	}
-	if _, hasJA := report.Manifest.I18n["ja"]; hasJA {
-		t.Fatalf("expected unsupported locale ja to be filtered out")
+	if _, hasJA := report.Manifest.I18n["ja"]; !hasJA {
+		t.Fatalf("expected supported locale ja to be retained")
+	}
+	if _, hasTLH := report.Manifest.I18n["tlh"]; hasTLH {
+		t.Fatalf("expected unsupported locale tlh to be filtered out")
 	}
 
-	// 同步已安装主题到中文宿主语言（同时保留完整中英 i18n，确保离线切换）
+	// 同步已安装主题到中文宿主语言（同时切换 label 与本地化壁纸，并保留完整多语言字典）
 	updatedZH, err := themes.SyncInstalledHostLabels(pluginsDir, "zh-CN")
 	if err != nil || updatedZH != 1 {
 		t.Fatalf("expected 1 plugin synced to ZH, got updated=%d err=%v", updatedZH, err)
@@ -556,28 +575,44 @@ func TestHostLocalePresetLabelExportAndSync(t *testing.T) {
 	if err != nil || len(zhPack.Variants) != 1 || zhPack.Variants[0].Label != "拿铁云窗" {
 		t.Fatalf("expected zh label 拿铁云窗, got %+v err=%v", zhPack.Variants, err)
 	}
-	if len(zhPack.Manifest.I18n) != 2 || zhPack.Manifest.I18n["zh-CN"].DisplayName != "拿铁云窗" || zhPack.Manifest.I18n["en"].DisplayName != "Latte Cloud" {
-		t.Fatalf("expected persisted en/zh-CN i18n map in plugin.json, got %+v", zhPack.Manifest.I18n)
+	if zhPack.Variants[0].Wallpapers.Home == nil || zhPack.Variants[0].Wallpapers.Home.Src != "assets/home.zh.svg" {
+		t.Fatalf("expected localized zh home wallpaper assets/home.zh.svg, got %+v", zhPack.Variants[0].Wallpapers)
+	}
+	if len(zhPack.Manifest.I18n) != 3 || zhPack.Manifest.I18n["zh-CN"].DisplayName != "拿铁云窗" || zhPack.Manifest.I18n["en"].DisplayName != "Latte Cloud" || zhPack.Manifest.I18n["ja"].DisplayName != "ラテクラウド" {
+		t.Fatalf("expected persisted en/zh-CN/ja i18n map in plugin.json, got %+v", zhPack.Manifest.I18n)
 	}
 
-	// 切回英文宿主模式同步时应切换回英文 label，同时保留多语言字典
-	updatedEN, err := themes.SyncInstalledHostLabels(pluginsDir, "en")
-	if err != nil || updatedEN != 1 {
-		t.Fatalf("expected 1 plugin synced to EN, got updated=%d err=%v", updatedEN, err)
+	// 切到日文（无日文壁纸）应切换日文 label 并按回退链切回英文壁纸
+	updatedJA, err := themes.SyncInstalledHostLabels(pluginsDir, "ja")
+	if err != nil || updatedJA != 1 {
+		t.Fatalf("expected 1 plugin synced to JA, got updated=%d err=%v", updatedJA, err)
 	}
-	enPack, err := themes.LoadEditableDirectory(latteDir, model.ThemeSourceAntigravityPlugin, "latte-cloud")
-	if err != nil || enPack.Variants[0].Label != "Latte Cloud" {
-		t.Fatalf("expected en label Latte Cloud, got %+v err=%v", enPack.Variants, err)
+	jaPack, err := themes.LoadEditableDirectory(latteDir, model.ThemeSourceAntigravityPlugin, "latte-cloud")
+	if err != nil || jaPack.Variants[0].Label != "ラテクラウド" || jaPack.Variants[0].Wallpapers.Home == nil || jaPack.Variants[0].Wallpapers.Home.Src != "assets/home.en.svg" {
+		t.Fatalf("expected ja label and en fallback wallpaper, got %+v err=%v", jaPack.Variants, err)
 	}
 
-	// 验证 SaveDraftPack 明确拒绝非中英文语种
+	// 切回繁中应回退到 zh-CN 壁纸与 label；同时验证用户手工替换自定义壁纸后不被覆盖
+	if err := os.WriteFile(filepath.Join(latteDir, "themes", "light.json"), []byte(`{"id":"latte-cloud-light","label":"ラテクラウド","mode":"light","seeds":{"background":"#eff1f5","foreground":"#383b52","primary":"#4f5bd5"},"wallpapers":{"home":{"src":"assets/custom.svg","rendering":"auto","opacity":1}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	updatedTW, err := themes.SyncInstalledHostLabels(pluginsDir, "zh-TW")
+	if err != nil || updatedTW != 1 {
+		t.Fatalf("expected 1 plugin synced to zh-TW, got updated=%d err=%v", updatedTW, err)
+	}
+	twPack, err := themes.LoadEditableDirectory(latteDir, model.ThemeSourceAntigravityPlugin, "latte-cloud")
+	if err != nil || twPack.Variants[0].Label != "拿铁云窗" || twPack.Variants[0].Wallpapers.Home == nil || twPack.Variants[0].Wallpapers.Home.Src != "assets/custom.svg" {
+		t.Fatalf("expected zh-TW fallback label 拿铁云窗 while preserving custom wallpaper, got %+v err=%v", twPack.Variants, err)
+	}
+
+	// 验证 SaveDraftPack 明确拒绝白名单外语种
 	if _, saveErr := themes.SaveDraftPack(t.TempDir(), "", model.SaveThemePackDraftRequest{
 		PackID: "bad-locale-pack",
 		Manifest: model.ThemePackManifest{
 			Name:        "bad-locale-pack",
 			DisplayName: "Bad Locale",
 			I18n: map[string]model.ThemeLocaleEntry{
-				"fr": {DisplayName: "Mauvaise Langue"},
+				"tlh": {DisplayName: "Klingon"},
 			},
 		},
 		Variants: []model.EditableThemeVariant{{
@@ -588,7 +623,7 @@ func TestHostLocalePresetLabelExportAndSync(t *testing.T) {
 			Seeds:    model.ThemeSeeds{Background: "#111827", Foreground: "#f8fafc", Primary: "#38bdf8"},
 		}},
 	}); saveErr == nil {
-		t.Fatalf("expected SaveDraftPack to reject unsupported locale fr")
+		t.Fatalf("expected SaveDraftPack to reject unsupported locale tlh")
 	}
 
 	// 宿主 app_storage.json 的本地 enable-i18n 覆写应优先于 Studio 配置

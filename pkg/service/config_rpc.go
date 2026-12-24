@@ -13,7 +13,10 @@ func (s *StudioService) settings() *settings.Service {
 	}
 	if s.eventBus != nil {
 		cfg.Emit = s.eventBus.EmitConfigChanged
-		cfg.OnLanguageChanged = s.eventBus.EmitThemesUpdated
+		cfg.OnLanguageChanged = func() {
+			s.themeManager().SyncInstalledHostThemeLabels()
+			s.eventBus.EmitThemesUpdated()
+		}
 	}
 	return cfg
 }

@@ -26,44 +26,92 @@ type Service struct {
 }
 
 func (s *Service) hostLocaleTag() string {
-	var expEnabled bool
-	var overrides map[string]bool
-	if s.Config != nil {
-		if snap := s.Config.ReadOnlySnapshot(); snap != nil {
-			expEnabled = snap.HostExperiments.Enabled
-			overrides = snap.HostExperiments.Overrides
-		}
-	}
-	appStoragePath := ""
-	if s.HostAppStoragePath != nil {
-		appStoragePath = s.HostAppStoragePath()
-	}
-	return themes.ResolveHostLocaleTag(expEnabled, overrides, appStoragePath)
+	return s.studioLocaleTag()
+}
+
+// EffectiveHostLocale 返回当前生效的主题语言（统一以 Studio 语言为准），
+// 供壁纸同步、预设名与 Composer HUD 互动精灵台词共用，保证同屏语种一致。
+func (s *Service) EffectiveHostLocale() string {
+	return s.studioLocaleTag()
 }
 
 func (s *Service) studioLocaleTag() string {
-	if s.Config == nil {
-		return "zh-CN"
-	}
-	if snap := s.Config.ReadOnlySnapshot(); snap != nil {
-		if norm := themes.NormalizeLocaleTag(snap.Language); norm != "" {
-			return norm
+	if s.Config != nil {
+		if snap := s.Config.ReadOnlySnapshot(); snap != nil {
+			if norm := themes.NormalizeLocaleTag(snap.Language); norm != "" {
+				return norm
+			}
+			if model.IsEnglishLanguage(snap.Language) {
+				return themes.LocaleEN
+			}
 		}
-		if model.IsEnglishLanguage(snap.Language) {
-			return "en-US"
-		}
 	}
-	return "zh-CN"
+	if norm := themes.NormalizeLocaleTag(store.DetectDefaultStudioLanguage()); norm != "" {
+		return norm
+	}
+	return themes.LocaleEN
 }
 
-// SyncInstalledHostThemeLabels 让已安装的带 i18n 主题在 Antigravity 预设下拉框里自动跟随当前宿主语言。
+// SyncInstalledHostThemeLabels 让已安装的带 i18n 主题的预设名与壁纸统一跟随当前 Studio 语言，
+// 若当前 Antigravity 宿主正激活某个已同步主题，顺带更新其 config.json 预设名避免改名后失配。
 func (s *Service) SyncInstalledHostThemeLabels() {
 	if s.Paths == nil {
 		return
 	}
-	if updated, err := themes.SyncInstalledHostLabels(s.Paths.AntigravityPluginsDir(), s.hostLocaleTag()); err == nil && updated > 0 {
+	if s.syncInstalledHostThemes(s.Paths.AntigravityPluginsDir()) {
 		s.notifyChanged()
 	}
+}
+
+func (s *Service) syncInstalledHostThemes(pluginsDir string) bool {
+	activeBefore := readHostActiveState(s.Paths)
+	updated, err := themes.SyncInstalledHostLabels(pluginsDir, s.studioLocaleTag())
+	if err != nil {
+		return false
+	}
+	resynced := s.resyncActiveHostThemePresets(pluginsDir, activeBefore, updated > 0)
+	return updated > 0 || resynced
+}
+
+func (s *Service) resyncActiveHostThemePresets(pluginsDir string, active themes.HostActiveThemeState, force bool) bool {
+	lightID := themes.SanitizePackID(active.LightPackID)
+	darkID := themes.SanitizePackID(active.DarkPackID)
+	if lightID == "" && darkID == "" {
+		return false
+	}
+	needsSync := func(packID, mode, curPreset string) bool {
+		if force || packID == "" {
+			return force && packID != ""
+		}
+		pack, err := themes.LoadEditableDirectory(filepath.Join(pluginsDir, packID), model.ThemeSourceAntigravityPlugin, packID)
+		if err != nil {
+			return false
+		}
+		for _, v := range pack.Variants {
+			if v.Mode == mode && v.Label != "" && v.Label != curPreset {
+				return true
+			}
+		}
+		return false
+	}
+	if lightID != "" && lightID == darkID {
+		if needsSync(lightID, "light", active.ActiveLightPreset) || needsSync(darkID, "dark", active.ActiveDarkPreset) {
+			_, _ = s.applyHostPack(filepath.Join(pluginsDir, lightID), lightID, "")
+			return true
+		}
+		return false
+	}
+	changed := false
+	// 浅色与暗色来自不同包或仅单槽命中时，不强改用户当前 themeMode，仅按原模式刷新对应包。
+	if lightID != "" && active.ThemeMode != "dark" && needsSync(lightID, "light", active.ActiveLightPreset) {
+		_, _ = s.applyHostPack(filepath.Join(pluginsDir, lightID), lightID, "")
+		changed = true
+	}
+	if darkID != "" && active.ThemeMode != "light" && needsSync(darkID, "dark", active.ActiveDarkPreset) {
+		_, _ = s.applyHostPack(filepath.Join(pluginsDir, darkID), darkID, "")
+		changed = true
+	}
+	return changed
 }
 
 func (s *Service) discoverPlugins() bool {
@@ -77,13 +125,15 @@ func (s *Service) ListThemes() model.ThemeCatalogSnapshot {
 	pluginsDir := s.Paths.AntigravityPluginsDir()
 	discoverPlugins := s.discoverPlugins()
 	studioLocale := s.studioLocaleTag()
-	hostState := readHostActiveState(s.Paths)
 	packs := []model.ThemePackSummary{}
 	var warnings []string
 	installedByID := make(map[string]model.ThemePackSummary)
 	installedByUID := make(map[string]model.ThemePackSummary)
 	if discoverPlugins {
-		_, _ = themes.SyncInstalledHostLabels(pluginsDir, s.hostLocaleTag())
+		s.syncInstalledHostThemes(pluginsDir)
+	}
+	hostState := readHostActiveState(s.Paths)
+	if discoverPlugins {
 		pluginPacks, pluginWarnings := themes.ScanRoot(pluginsDir, model.ThemeSourceAntigravityPlugin)
 		for i := range pluginPacks {
 			pluginPacks[i].InstalledInApp = true
@@ -464,7 +514,7 @@ func (s *Service) InstallHostThemeFromPath(sourcePath string) (model.ThemePackAc
 		return model.ThemePackActionResult{}, err
 	}
 	if res.Directory != "" {
-		_, _ = themes.SyncPackHostLabelsForLocale(res.Directory, s.hostLocaleTag(), nil, true)
+		_, _ = themes.SyncPackHostLabelsForLocale(res.Directory, s.hostLocaleTag(), nil, false)
 	}
 	s.notifyChanged()
 	return res, nil

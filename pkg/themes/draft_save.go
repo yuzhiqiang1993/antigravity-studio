@@ -52,7 +52,7 @@ func IsPureThemePluginDir(packDir string) bool {
 			if entry.IsDir() {
 				hasThemes = true
 			}
-		case "assets", "plugin.json", "README.md", "LICENSE", "LICENSE.md":
+		case "assets", "plugin.json", "meta.json", "README.md", "LICENSE", "LICENSE.md":
 			continue
 		default:
 			return false
@@ -408,7 +408,7 @@ func sanitizeVariantFileName(raw, mode string, index int, used map[string]bool) 
 func validateDraftI18nLocales(i18n map[string]model.ThemeLocaleEntry) error {
 	for k := range i18n {
 		if NormalizeLocaleTag(k) == "" {
-			return fmt.Errorf("主题多语言仅支持中文（zh-CN）和英文（en），不支持 %q", k)
+			return fmt.Errorf("主题多语言不支持 %q（支持 %s）", k, strings.Join(supportedLocaleOrder, ", "))
 		}
 	}
 	return nil

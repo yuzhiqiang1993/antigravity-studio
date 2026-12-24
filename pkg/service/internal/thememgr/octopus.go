@@ -36,13 +36,11 @@ func (o *OctopusTheme) Mode(paths *store.AppDataPaths) string {
 // PreviewWithConfig 从配置仓库读取发现开关与语言后返回当前宿主主题的宠物预览快照。
 func (o *OctopusTheme) PreviewWithConfig(paths *store.AppDataPaths, configStore *store.ConfigStore) model.HostComposerPetPreview {
 	discover := true
-	locale := "zh-CN"
+	locale := store.DetectDefaultStudioLanguage()
 	if configStore != nil {
 		if snap := configStore.ReadOnlySnapshot(); snap != nil {
 			discover = snap.ThemeProfile.IsDiscoverAppPluginsEnabled()
-			if model.IsEnglishLanguage(snap.Language) {
-				locale = "en-US"
-			}
+			locale = model.NormalizeHUDLanguage(snap.Language)
 		}
 	}
 	return o.Preview(paths, discover, locale)

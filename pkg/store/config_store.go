@@ -82,7 +82,7 @@ func DefaultAppConfig() model.AppConfig {
 		AccountPoolRelayConfig:          model.DefaultAccountPoolRelayConfig(),
 
 		DefaultSwitchTarget:            "all",
-		Language:                       "zh-CN",
+		Language:                       DetectDefaultStudioLanguage(),
 		ThemeMode:                      "dark",
 		ReduceMotion:                   false,
 		ThemePalette:                   "purple",
@@ -166,6 +166,10 @@ func (s *ConfigStore) load() error {
 		return err
 	}
 	migrated = migrated || slotsMigrated
+	if strings.TrimSpace(cfg.Language) == "" {
+		cfg.Language = DetectDefaultStudioLanguage()
+		migrated = true
+	}
 	cfg.OfficialCatalogHost = model.NormalizeOfficialCatalogHostPreference(cfg.OfficialCatalogHost)
 	sanitizedExperiments := model.SanitizeHostExperimentsConfig(cfg.HostExperiments)
 	if !reflect.DeepEqual(cfg.HostExperiments, sanitizedExperiments) {

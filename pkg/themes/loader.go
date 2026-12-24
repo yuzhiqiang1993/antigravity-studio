@@ -347,7 +347,7 @@ func readManifest(packDir, fallbackID string) (model.ThemePackManifest, []string
 	if len(raw.I18n) > 0 {
 		for k := range raw.I18n {
 			if NormalizeLocaleTag(k) == "" {
-				warnings = append(warnings, fmt.Sprintf("plugin.json i18n 包含不受支持的语言 %q（仅支持中文 zh-CN 与英文 en），已忽略", k))
+				warnings = append(warnings, fmt.Sprintf("plugin.json i18n 包含不受支持的语言 %q（支持 %s），已忽略", k, strings.Join(supportedLocaleOrder, ", ")))
 			}
 		}
 	}

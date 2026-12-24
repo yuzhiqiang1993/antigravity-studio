@@ -98,6 +98,7 @@ func (s *Bridge) handleGetMetrics(
 		*model.ComposerHUDMetrics
 		OctopusMode         string                   `json:"octopus_mode,omitempty"`
 		ComposerPet         *model.ActiveComposerPet `json:"composer_pet,omitempty"`
+		PetLocale           string                   `json:"pet_locale,omitempty"`
 		PetSizeScale        int                      `json:"pet_size_scale,omitempty"`
 		PetSpeedScale       int                      `json:"pet_speed_scale,omitempty"`
 		PetStageThresholds  []int                    `json:"pet_stage_thresholds,omitempty"`
@@ -118,6 +119,9 @@ func (s *Bridge) handleGetMetrics(
 				}
 			} else if s.OctopusMode != nil {
 				response.OctopusMode = s.OctopusMode(s.Paths)
+			}
+			if s.ThemeLocale != nil {
+				response.PetLocale = s.ThemeLocale()
 			}
 			response.PetSizeScale = cfg.ComposerHUD.PetSizeScale
 			response.PetSpeedScale = cfg.ComposerHUD.PetSpeedScale

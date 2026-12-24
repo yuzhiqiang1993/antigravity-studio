@@ -85,15 +85,15 @@ func (d *Deps) goTracked(fn func()) {
 	}
 }
 
-// CurrentLanguage 返回规范化后的 HUD 显示语言。
+// CurrentLanguage 返回规范化后的 HUD 显示语言（未初始化配置时按系统默认语言推导）。
 func CurrentLanguage(configStore *store.ConfigStore) string {
 	if configStore == nil {
-		return "zh-CN"
+		return store.DetectDefaultStudioLanguage()
 	}
 	if snap := configStore.ReadOnlySnapshot(); snap != nil {
 		return model.NormalizeHUDLanguage(snap.Language)
 	}
-	return "zh-CN"
+	return store.DetectDefaultStudioLanguage()
 }
 
 // CurrentOptimizeModel 返回当前配置的提示词优化默认模型 ID。
