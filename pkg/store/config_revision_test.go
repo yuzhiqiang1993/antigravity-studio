@@ -304,6 +304,104 @@ func TestLoadMigratesLegacyPlaceholderRuntimeModelIDs(t *testing.T) {
 	}
 }
 
+func TestLoadMigratesLegacyXHighCatalogIDsAndReferences(t *testing.T) {
+	paths := NewAppDataPaths(t.TempDir())
+	if err := os.MkdirAll(paths.RootDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	lvXHigh := model.ReasoningLevelXHigh
+	lvHigh := model.ReasoningLevelHigh
+	bNeon, bConflict := "b-neon", "b-conflict"
+	oldID := "byok-ai-studio-gemini-4-neon-668a7c76-x-high"
+	newID := "byok-ai-studio-gemini-4-neon-668a7c76-xhigh"
+	oldFastID := "byok-gpt-6-2-sol-8fd78ebf-fast-x-high"
+	newFastID := "byok-gpt-6-2-sol-8fd78ebf-fast-xhigh"
+	conflictOld := "byok-dup-12345678-x-high"
+	conflictExisting := "byok-dup-12345678-xhigh"
+
+	legacy := DefaultAppConfig()
+	legacy.ConfigRevision = 9
+	legacy.Providers = []model.Provider{{ID: "prov-magpie", Enabled: true}}
+	legacy.ProviderModelBindings = []model.ProviderModelBinding{
+		{BindingID: bNeon, ProviderConfigID: "prov-magpie", ProviderModelID: "ai-studio/gemini-4-neon", Enabled: true},
+		{BindingID: bConflict, ProviderConfigID: "prov-magpie", ProviderModelID: "dup", Enabled: true},
+	}
+	legacy.ModelRouteVariants = []model.ModelRouteVariant{
+		{VariantID: "v-neon-high", BindingID: &bNeon, CatalogModelID: "byok-ai-studio-gemini-4-neon-668a7c76-high", RuntimeModelID: "MODEL_PLACEHOLDER_M901", Kind: model.ModelVariantReasoningVariant, ReasoningProfile: &model.ReasoningProfile{Level: &lvHigh}, Enabled: true},
+		{VariantID: "v-neon-x-high", BindingID: &bNeon, CatalogModelID: oldID, RuntimeModelID: "MODEL_PLACEHOLDER_M902", Kind: model.ModelVariantReasoningVariant, ReasoningProfile: &model.ReasoningProfile{Level: &lvXHigh}, Enabled: true},
+		{VariantID: "v-fast-x-high", BindingID: &bNeon, CatalogModelID: oldFastID, RuntimeModelID: "MODEL_PLACEHOLDER_M903", Fast: true, Kind: model.ModelVariantReasoningVariant, ReasoningProfile: &model.ReasoningProfile{Level: &lvXHigh}, Enabled: true},
+		{VariantID: "v-conflict-old", BindingID: &bConflict, CatalogModelID: conflictOld, RuntimeModelID: "MODEL_PLACEHOLDER_M904", Kind: model.ModelVariantReasoningVariant, ReasoningProfile: &model.ReasoningProfile{Level: &lvXHigh}, Enabled: true},
+		{VariantID: "v-conflict-new", BindingID: &bConflict, CatalogModelID: conflictExisting, RuntimeModelID: "MODEL_PLACEHOLDER_M905", Kind: model.ModelVariantReasoningVariant, ReasoningProfile: &model.ReasoningProfile{Level: &lvHigh}, Enabled: true},
+	}
+	legacy.AITitleModel = oldID
+	legacy.ComposerHUD.OptimizeModel = oldFastID
+	legacy.SubagentModelPolicy = model.SubagentModelPolicy{
+		Mode:    model.SubagentModelModeCustom,
+		ModelID: new(oldID),
+		RoleRules: []model.SubagentRoleRule{
+			{ID: "r1", Match: "research", Mode: model.SubagentModelModeCustom, ModelID: new(oldFastID), Enabled: true},
+		},
+	}
+	legacy.PolicyGuardianModelPolicy = model.PolicyGuardianModelPolicy{
+		Mode:    model.SubagentModelModeCustom,
+		ModelID: new(oldID),
+	}
+	legacy.CompressionPolicyAssignments = []model.ModelCompressionPolicyAssignment{{
+		TargetType: model.CompressionTargetModelRoute,
+		TargetID:   "v-neon-x-high",
+		Policy:     model.ModelCompressionPolicy{Enabled: true, CheckpointModel: oldID},
+	}}
+
+	data, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths.ConfigFile(), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	cs, err := NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cs.Get()
+	if got.ConfigRevision != 10 {
+		t.Fatalf("ConfigRevision = %d, want 10", got.ConfigRevision)
+	}
+	if got.ModelRouteVariants[1].CatalogModelID != newID ||
+		got.ModelRouteVariants[1].VariantID != "v-neon-x-high" ||
+		got.ModelRouteVariants[1].RuntimeModelID != "MODEL_PLACEHOLDER_M902" {
+		t.Fatalf("unexpected migrated neon variant: %+v", got.ModelRouteVariants[1])
+	}
+	if got.ModelRouteVariants[2].CatalogModelID != newFastID ||
+		got.ModelRouteVariants[2].RuntimeModelID != "MODEL_PLACEHOLDER_M903" {
+		t.Fatalf("unexpected migrated fast variant: %+v", got.ModelRouteVariants[2])
+	}
+	if got.ModelRouteVariants[3].CatalogModelID != conflictOld {
+		t.Fatalf("conflicting variant should remain unchanged, got %+v", got.ModelRouteVariants[3])
+	}
+	if got.AITitleModel != newID ||
+		got.ComposerHUD.OptimizeModel != newFastID ||
+		*got.SubagentModelPolicy.ModelID != newID ||
+		*got.SubagentModelPolicy.RoleRules[0].ModelID != newFastID ||
+		*got.PolicyGuardianModelPolicy.ModelID != newID ||
+		got.CompressionPolicyAssignments[0].Policy.CheckpointModel != newID {
+		t.Fatalf("references were not updated: title=%q opt=%q sub=%q rule=%q guard=%q cp=%q",
+			got.AITitleModel, got.ComposerHUD.OptimizeModel,
+			*got.SubagentModelPolicy.ModelID, *got.SubagentModelPolicy.RoleRules[0].ModelID,
+			*got.PolicyGuardianModelPolicy.ModelID, got.CompressionPolicyAssignments[0].Policy.CheckpointModel)
+	}
+
+	// 二次加载幂等，不重复写盘推进 revision。
+	reloaded, err := NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(reloaded.Get(), got) {
+		t.Fatal("legacy x-high catalog migration was not persisted or not idempotent on reload")
+	}
+}
+
 func TestSaveRejectsExhaustedRuntimeSlotsWithoutCommitting(t *testing.T) {
 	paths := NewAppDataPaths(t.TempDir())
 	cs, err := NewConfigStore(paths)

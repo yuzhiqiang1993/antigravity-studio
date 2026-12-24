@@ -116,6 +116,12 @@ func synchronizeVariants(
 			}
 			delete(missing, key)
 			v.BindingID = &binding.BindingID
+			if level != nil && *level == model.ReasoningLevelXHigh {
+				if next, ok := model.MigrateLegacyXHighCatalogID(v.CatalogModelID); ok && !occupiedCatalogIDs[next] {
+					v.CatalogModelID = next
+					occupiedCatalogIDs[next] = true
+				}
+			}
 			v.DisplayName = reasoningDisplayName(binding, level, fast)
 			v.Kind = kindFor(level)
 			v.Enabled = binding.Enabled
@@ -320,10 +326,10 @@ func levelKeyOrEmpty(level *model.ReasoningLevel) string {
 	return string(*level)
 }
 
-// reasoningSlug 档位在 ID 中的短横线形式。
+// reasoningSlug 档位在 ID 中的后缀形式（x_high 对齐官方目录的 xhigh）。
 func reasoningSlug(level model.ReasoningLevel) string {
 	if level == model.ReasoningLevelXHigh {
-		return "x-high"
+		return "xhigh"
 	}
 	return string(level)
 }

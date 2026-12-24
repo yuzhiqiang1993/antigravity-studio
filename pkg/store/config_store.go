@@ -166,6 +166,9 @@ func (s *ConfigStore) load() error {
 		return err
 	}
 	migrated = migrated || slotsMigrated
+	if model.MigrateLegacyXHighCatalogIDs(&cfg) {
+		migrated = true
+	}
 	if strings.TrimSpace(cfg.Language) == "" {
 		cfg.Language = DetectDefaultStudioLanguage()
 		migrated = true
@@ -351,6 +354,7 @@ func (s *ConfigStore) saveLocked(cfg model.AppConfig, mergeExistingSlots bool) e
 		if _, err := model.MigrateCustomRuntimeModelIDs(&cfg); err != nil {
 			return err
 		}
+		model.MigrateLegacyXHighCatalogIDs(&cfg)
 	}
 	if len(cfg.CustomRuntimeModelSlots) == 0 {
 		cfg.CustomRuntimeModelSlots = nil

@@ -33,6 +33,24 @@ func TestAcceptedIDsPreserveAllModelIdentities(t *testing.T) {
 	if got := AcceptedIDs(variant); !reflect.DeepEqual(got, want) {
 		t.Fatalf("AcceptedIDs() = %v, want %v", got, want)
 	}
+
+	lvXHigh := ReasoningLevelXHigh
+	xhighVariant := ModelRouteVariant{
+		VariantID:        "variant-neon-x-high",
+		RuntimeModelID:   "MODEL_PLACEHOLDER_M901",
+		CatalogModelID:   "byok-ai-studio-gemini-4-neon-668a7c76-xhigh",
+		Kind:             ModelVariantReasoningVariant,
+		ReasoningProfile: &ReasoningProfile{Level: &lvXHigh},
+	}
+	wantXHigh := []string{
+		"variant-neon-x-high",
+		"MODEL_PLACEHOLDER_M901",
+		"byok-ai-studio-gemini-4-neon-668a7c76-xhigh",
+		"byok-ai-studio-gemini-4-neon-668a7c76-x-high",
+	}
+	if got := AcceptedIDs(xhighVariant); !reflect.DeepEqual(got, wantXHigh) {
+		t.Fatalf("AcceptedIDs(xhigh) = %v, want %v", got, wantXHigh)
+	}
 }
 
 func TestFormatActivityModelLabel(t *testing.T) {
