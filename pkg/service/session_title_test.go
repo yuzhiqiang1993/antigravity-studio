@@ -760,6 +760,7 @@ func TestTitleModelOptionsMatchPromptOptimizeAndUpdate(t *testing.T) {
 }
 
 func TestGenerateSessionTitlesUsesDefaultModelMultiAccountRetryAndColdStartErrors(t *testing.T) {
+	t.Setenv("LC_ALL", "zh_CN.UTF-8")
 
 	tempDir := t.TempDir()
 	paths := store.NewAppDataPaths(tempDir)

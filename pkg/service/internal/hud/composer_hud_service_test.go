@@ -390,6 +390,7 @@ func encodeTestLiveToolMetadata(toolName, argsJSON string, started time.Time) []
 }
 
 func TestBuildMetricsOverlaysLocalToolDuringRetiringAndWatcherPushesChange(t *testing.T) {
+	t.Setenv("LC_ALL", "zh_CN.UTF-8")
 	convID := "12345678-1234-4123-8123-1234567890ab"
 	rootDir := t.TempDir()
 	dbPath := session.ConversationDBPath(rootDir, convID)

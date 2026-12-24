@@ -757,6 +757,7 @@ func TestThemeManagerCommunityLocalePatchAndLegacyPluginBackfill(t *testing.T) {
 	}))
 	defer srv.Close()
 
+	t.Setenv("LC_ALL", "zh_CN.UTF-8")
 	t.Setenv(themes.EnvCommunityRegistryBaseURL, srv.URL)
 	paths := store.NewAppDataPaths(t.TempDir())
 	cfgStore, err := store.NewConfigStore(paths)
