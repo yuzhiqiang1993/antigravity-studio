@@ -107,6 +107,8 @@
     state.metrics = {
       conversation_id: convId || "",
       optimize_model: pick(state.metrics, "optimize_model", "optimizeModel"),
+      optimize_custom: pick(state.metrics, "optimize_custom", "optimizeCustom"),
+      optimize_shortcut: pick(state.metrics, "optimize_shortcut", "optimizeShortcut"),
       language: state.language,
       source_kind: "empty",
       source_label: convId ? tHud("syncing") : tHud("newChat"),

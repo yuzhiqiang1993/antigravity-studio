@@ -99,6 +99,9 @@
     if (typeof destroyFileActions === "function") {
       destroyFileActions();
     }
+    if (typeof destroyOptimizePresetPopover === "function") {
+      destroyOptimizePresetPopover();
+    }
     cancelHudTimers();
     detachHudObserversAndEvents();
     state.pending.forEach(function (entry) {

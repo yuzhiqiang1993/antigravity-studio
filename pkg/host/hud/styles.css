@@ -1,4 +1,4 @@
-.agy-studio-hud, .agy-studio-hud-top, .agy-studio-hud-ctx-pop, .agy-studio-hud-quota-pop, .agy-studio-hud-file-menu, .agy-studio-hud-file-toast{
+.agy-studio-hud, .agy-studio-hud-top, .agy-studio-hud-ctx-pop, .agy-studio-hud-quota-pop, .agy-studio-hud-file-menu, .agy-studio-hud-file-toast, .agy-studio-hud-opt-pop{
   --hud-fg: var(--hud-host-fg, #e4e7ee);
   --hud-fg-strong: color-mix(in srgb, var(--hud-fg) 94%, #181a20);
   --hud-fg-body: color-mix(in srgb, var(--hud-fg) 84%, #181a20);
@@ -16,6 +16,7 @@
   --hud-grid-border: transparent;
   --hud-chip-bg: rgba(255,255,255,0.042);
   --hud-accent: var(--hud-host-accent, #60a5fa);
+  --hud-accent-fg: var(--hud-host-accent-fg, #0b1220);
   --hud-accent-soft: color-mix(in srgb, var(--hud-accent) 13%, transparent);
   --hud-accent-border: color-mix(in srgb, var(--hud-accent) 24%, transparent);
   --hud-accent-2: #38bdf8;
@@ -43,7 +44,7 @@
   box-sizing: border-box;
 }
 .agy-studio-hud, .agy-studio-hud-top{ position: relative; background: transparent; border: none; box-shadow: none; }
-.agy-studio-hud[data-theme='light'], .agy-studio-hud-top[data-theme='light'], .agy-studio-hud-ctx-pop[data-theme='light'], .agy-studio-hud-quota-pop[data-theme='light'], .agy-studio-hud-file-menu[data-theme='light'], .agy-studio-hud-file-toast[data-theme='light']{
+.agy-studio-hud[data-theme='light'], .agy-studio-hud-top[data-theme='light'], .agy-studio-hud-ctx-pop[data-theme='light'], .agy-studio-hud-quota-pop[data-theme='light'], .agy-studio-hud-file-menu[data-theme='light'], .agy-studio-hud-file-toast[data-theme='light'], .agy-studio-hud-opt-pop[data-theme='light']{
   --hud-fg: var(--hud-host-fg, #18181b);
   --hud-fg-strong: color-mix(in srgb, var(--hud-fg) 96%, #ffffff);
   --hud-fg-body: color-mix(in srgb, var(--hud-fg) 88%, #ffffff);
@@ -61,6 +62,7 @@
   --hud-grid-border: transparent;
   --hud-chip-bg: rgba(15,23,42,0.042);
   --hud-accent: var(--hud-host-accent, #2563eb);
+  --hud-accent-fg: var(--hud-host-accent-fg, #ffffff);
   --hud-ok: color-mix(in srgb, #1b7a5e 76%, var(--hud-fg));
   --hud-ok-soft: color-mix(in srgb, #1b7a5e 7%, transparent);
   --hud-warn: color-mix(in srgb, #b85d19 78%, var(--hud-fg));
@@ -73,7 +75,7 @@
   --hud-ctx-msg: #94a3b8;
 }
 /* 采样宿主表面，衍生四阶柔顺字色与同色温展开面背景 */
-.agy-studio-hud.has-host-surface, .agy-studio-hud-top.has-host-surface, .agy-studio-hud-ctx-pop.has-host-surface, .agy-studio-hud-quota-pop.has-host-surface, .agy-studio-hud-file-menu.has-host-surface, .agy-studio-hud-file-toast.has-host-surface{
+.agy-studio-hud.has-host-surface, .agy-studio-hud-top.has-host-surface, .agy-studio-hud-ctx-pop.has-host-surface, .agy-studio-hud-quota-pop.has-host-surface, .agy-studio-hud-file-menu.has-host-surface, .agy-studio-hud-file-toast.has-host-surface, .agy-studio-hud-opt-pop.has-host-surface{
   --hud-fg: var(--hud-host-fg, #e4e7ee);
   --hud-fg-strong: color-mix(in srgb, var(--hud-fg) 94%, var(--hud-host-surface));
   --hud-fg-body: color-mix(in srgb, var(--hud-fg) 84%, var(--hud-host-surface));
@@ -88,7 +90,7 @@
   --hud-pop-bg: color-mix(in srgb, var(--hud-host-surface) 92%, #ffffff 8%);
   --hud-pop-border: color-mix(in srgb, var(--hud-fg) 13%, transparent);
 }
-.agy-studio-hud[data-theme='light'].has-host-surface, .agy-studio-hud-top[data-theme='light'].has-host-surface, .agy-studio-hud-ctx-pop[data-theme='light'].has-host-surface, .agy-studio-hud-quota-pop[data-theme='light'].has-host-surface, .agy-studio-hud-file-menu[data-theme='light'].has-host-surface, .agy-studio-hud-file-toast[data-theme='light'].has-host-surface{
+.agy-studio-hud[data-theme='light'].has-host-surface, .agy-studio-hud-top[data-theme='light'].has-host-surface, .agy-studio-hud-ctx-pop[data-theme='light'].has-host-surface, .agy-studio-hud-quota-pop[data-theme='light'].has-host-surface, .agy-studio-hud-file-menu[data-theme='light'].has-host-surface, .agy-studio-hud-file-toast[data-theme='light'].has-host-surface, .agy-studio-hud-opt-pop[data-theme='light'].has-host-surface{
   --hud-fg: var(--hud-host-fg, #18181b);
   --hud-fg-strong: color-mix(in srgb, var(--hud-fg) 96%, var(--hud-host-surface));
   --hud-fg-body: color-mix(in srgb, var(--hud-fg) 88%, var(--hud-host-surface));
@@ -98,7 +100,7 @@
   --hud-pop-bg: color-mix(in srgb, var(--hud-host-surface) 97%, #ffffff 3%);
   --hud-pop-border: color-mix(in srgb, var(--hud-fg) 9.5%, transparent);
 }
-.agy-studio-hud *, .agy-studio-hud-top *, .agy-studio-hud-ctx-pop *, .agy-studio-hud-quota-pop *, .agy-studio-hud-file-menu *, .agy-studio-hud-file-toast *{ box-sizing: border-box; }
+.agy-studio-hud *, .agy-studio-hud-top *, .agy-studio-hud-ctx-pop *, .agy-studio-hud-quota-pop *, .agy-studio-hud-file-menu *, .agy-studio-hud-file-toast *, .agy-studio-hud-opt-pop *{ box-sizing: border-box; }
 /* 底部工具栏内嵌区：轻量齐平，字重与宿主按钮同频 */
 .agy-studio-hud{
   display: inline-flex;
@@ -211,9 +213,10 @@
 .agy-studio-hud-opt-tip.align-right{ left: auto; right: 0; transform-origin: bottom right; }
 .agy-studio-hud-btn:hover .agy-studio-hud-opt-tip, .agy-studio-hud-btn:focus-visible .agy-studio-hud-opt-tip{ opacity: 1; visibility: visible; transform: translateY(0) scale(1); }
 .agy-studio-hud-opt-tip-title{ font-weight: 550; color: var(--hud-fg-strong); flex-shrink: 0; }
+.agy-studio-hud-opt-tip-kbd{ display: inline-flex; align-items: center; padding: 1px 4.5px; border-radius: 4px; background: var(--hud-chip-bg); border: 1px solid var(--hud-hair); font-family: var(--hud-mono); font-size: 9.5px; font-weight: 550; line-height: 1.25; color: var(--hud-sec); flex-shrink: 0; }
 .agy-studio-hud-opt-tip-sep{ color: var(--hud-muted); opacity: 0.65; flex-shrink: 0; }
 .agy-studio-hud-opt-tip-model{ font-family: var(--hud-mono); font-size: 10px; font-weight: 450; color: var(--hud-accent); overflow: hidden; text-overflow: ellipsis; max-width: 156px; }
-.agy-studio-hud-opt-tip-sep.is-hidden, .agy-studio-hud-opt-tip-model.is-hidden{ display: none; }
+.agy-studio-hud-opt-tip-kbd.is-hidden, .agy-studio-hud-opt-tip-sep.is-hidden, .agy-studio-hud-opt-tip-model.is-hidden{ display: none; }
 .agy-studio-hud-fold-btn{
   position: relative;
   display: none;

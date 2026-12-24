@@ -18,6 +18,13 @@
     if (state.els.optTipTitle) {
       setTextIfChanged(state.els.optTipTitle, cfg.title);
     }
+    if (state.els.optTipKbd) {
+      var shortcutBadge = (mode === "idle" || mode === "loading") && typeof currentOptimizeShortcutBadge === "function"
+        ? currentOptimizeShortcutBadge()
+        : "";
+      setTextIfChanged(state.els.optTipKbd, shortcutBadge);
+      setClassFlag(state.els.optTipKbd, "is-hidden", !shortcutBadge);
+    }
     var hasModel = Boolean(cfg.model);
     if (state.els.optTipSep) {
       setClassFlag(state.els.optTipSep, "is-hidden", !hasModel);
@@ -76,6 +83,9 @@
     var hasValue = Boolean(isCurrentOptimizing || hasComposerInputText(inputEl));
     var wasHidden = state.els.optBtn.classList.contains("is-hidden");
     setClassFlag(state.els.optBtn, "is-hidden", !hasValue);
+    if (typeof syncOptimizePresetTriggerState === "function") {
+      syncOptimizePresetTriggerState();
+    }
     syncHudSepVisibility(state.els);
     if (wasHidden !== !hasValue && targetFooter) {
       updateCompactMode(targetFooter);
@@ -232,6 +242,70 @@
     }
   }
 
+  function restoreOptimizedDraft(snapshot) {
+    if (state.unmounted || !snapshot) {
+      return;
+    }
+    if (getOptimizeScopeKey(state.observedFooter) !== snapshot.originKey || isOptimizeSessionActive(snapshot.originKey)) {
+      return;
+    }
+    var targetInput = (snapshot.inputEl && snapshot.inputEl.isConnected ? snapshot.inputEl : null) || findComposerInput();
+    if (!targetInput) {
+      showToast(tHud("optRestoreFailed"), 2400);
+      return;
+    }
+    var live = serializeInputWithChips(targetInput);
+    var curNorm = normalizeComparableInput(live.text);
+    var matchesWritten = curNorm === snapshot.writtenNormalized ||
+      (typeof stripListMarkersForCompare === "function" &&
+        stripListMarkersForCompare(live.text) === stripListMarkersForCompare(snapshot.writtenText));
+    if (!matchesWritten) {
+      showToast(tHud("optRestoreChanged"), 2200);
+      return;
+    }
+    var canCommitRestore = function () {
+      return !state.unmounted &&
+        getOptimizeScopeKey(state.observedFooter) === snapshot.originKey &&
+        !isOptimizeSessionActive(snapshot.originKey) &&
+        Boolean(targetInput && targetInput.isConnected);
+    };
+    var onDone = function (ok) {
+      if (state.unmounted) {
+        return;
+      }
+      syncOptimizeButtonVisibility(state.observedFooter);
+      showToast(ok ? tHud("optRestored") : tHud("optRestoreFailed"), ok ? 1800 : 2400);
+    };
+    var res = writeBackInputText(targetInput, snapshot.originText, snapshot.originChips, snapshot.originLexicalSnapshot, canCommitRestore);
+    if (res && typeof res.then === "function") {
+      res.then(onDone);
+      return;
+    }
+    onDone(Boolean(res));
+  }
+
+  function showOptimizeSuccessToast(res, unchanged, undoSnapshot) {
+    var usedModel = pick(res, "model_id", "modelId", "model") || "";
+    var durMs = pick(res, "duration_ms", "durationMs");
+    var msg = unchanged ? tHud("optAlreadyClear") : tHud("optDone");
+    if (usedModel) {
+      msg += " · " + usedModel;
+    }
+    if (durMs) {
+      msg += " (" + formatDurationMs(durMs) + ")";
+    }
+    if (!unchanged && undoSnapshot) {
+      showToast(msg, 6500, {
+        label: tHud("optUndoAction"),
+        onClick: function () {
+          restoreOptimizedDraft(undoSnapshot);
+        }
+      });
+      return;
+    }
+    showToast(msg, 2400);
+  }
+
   function applyOptimizeReply(res, request) {
     var { originKey, entry, myGen, inputEl, originNormalized, originChips } = request;
     if (state.unmounted || myGen !== entry.gen) {
@@ -265,6 +339,17 @@
       return;
     }
 
+    var unchanged = normalizeComparableInput(optimizedText) === originNormalized;
+    var undoSnapshot = unchanged ? null : {
+      originKey: originKey,
+      inputEl: targetInput,
+      originText: liveText,
+      originChips: liveSerialized.chips || originChips,
+      originLexicalSnapshot: liveSerialized.lexicalSnapshot,
+      writtenText: optimizedText,
+      writtenNormalized: normalizeComparableInput(optimizedText)
+    };
+
     var finishSuccess = function (written) {
       if (state.unmounted || myGen !== entry.gen) {
         return;
@@ -293,20 +378,11 @@
       }
       syncOptimizeButtonVisibility(state.observedFooter);
       setOptimizeSessionState(originKey, "success");
-      var usedModel = pick(res, "model_id", "modelId", "model") || "";
-      var durMs = pick(res, "duration_ms", "durationMs");
-      var msg = normalizeComparableInput(optimizedText) === originNormalized ? tHud("optAlreadyClear") : tHud("optDone");
-      if (usedModel) {
-        msg += " · " + usedModel;
-      }
-      if (durMs) {
-        msg += " (" + formatDurationMs(durMs) + ")";
-      }
-      showToast(msg, 2400);
+      showOptimizeSuccessToast(res, unchanged, undoSnapshot);
       scheduleOptimizeBtnReset(originKey, myGen, 1600);
     };
 
-    if (normalizeComparableInput(optimizedText) === originNormalized) {
+    if (unchanged) {
       placeCaretAtEnd(targetInput);
       return finishSuccess(true);
     }
@@ -408,8 +484,13 @@
     setOptimizeSessionState(originKey, "loading");
 
     var request = { originKey, entry, myGen, inputEl, originNormalized, originChips };
+    var bridgePayload = { text: rawText, conversationId: originConvId };
+    var presetIds = typeof getActiveOptimizePresetIds === "function" ? getActiveOptimizePresetIds() : [];
+    if (presetIds.length > 0) {
+      bridgePayload.presetIds = presetIds;
+    }
     // The backend has 60 s including retries. Allow the final CDP reply time to arrive.
-    callBridge("optimize_prompt", { text: rawText, conversationId: originConvId }, 70000, reqId)
+    callBridge("optimize_prompt", bridgePayload, 70000, reqId)
       .then(function (res) {
         return applyOptimizeReply(res, request);
       })
