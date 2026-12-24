@@ -32,6 +32,8 @@ func (s *Bridge) Handle(
 		Style               string   `json:"style"`
 		ModelID             string   `json:"modelId"`
 		ModelIDAlt          string   `json:"model_id"`
+		PresetIDs           []string `json:"presetIds"`
+		PresetIDsAlt        []string `json:"preset_ids"`
 		Path                string   `json:"path"`
 		Paths               []string `json:"paths"`
 		FileAction          string   `json:"fileAction"`
@@ -56,7 +58,11 @@ func (s *Bridge) Handle(
 	case hudBridgeActionGetMetrics:
 		return s.handleGetMetrics(ctx, hostType, rawConvID, domCtxWin, domModelLabel, petHash)
 	case hudBridgeActionOptimize:
-		return s.handleOptimizePrompt(ctx, hostType, rawConvID, req.Text, req.Style, modelID)
+		presets := req.PresetIDs
+		if len(presets) == 0 {
+			presets = req.PresetIDsAlt
+		}
+		return s.handleOptimizePrompt(ctx, hostType, rawConvID, req.Text, req.Style, modelID, presets)
 	case hudBridgeActionFileInspect:
 		return handleFileActionInspect(ctx, cfgStore, req.Path, req.IncludeApps || req.IncludeAppsAlt)
 	case hudBridgeActionFileRun:
@@ -126,6 +132,7 @@ func (s *Bridge) handleOptimizePrompt(
 	ctx context.Context,
 	hostType model.HostType,
 	rawConvID, text, style, modelID string,
+	presetIDs []string,
 ) (string, error) {
 	cfgStore := s.ConfigStore
 	// 网页 Main World 调用不信任其自报的 modelId：始终使用设置中保存的模型，
@@ -139,11 +146,14 @@ func (s *Bridge) handleOptimizePrompt(
 			"请求的模型与设置中的提示词优化模型不一致，请刷新后重试",
 			"The requested model differs from the saved optimization model; refresh and retry")
 	}
+	// 仅接收后端白名单内的场景预设 ID，忽略任意非白名单字符串，守住安全边界。
+	safePresets := model.NormalizePromptOptimizePresetIDs(presetIDs)
 	out, err := s.Optimize(ctx, hostType, model.PromptOptimizeRequest{
 		Text:           text,
 		Style:          style,
 		ModelID:        savedModel,
 		ConversationID: rawConvID,
+		PresetIDs:      safePresets,
 	})
 	if err != nil {
 		return "", err

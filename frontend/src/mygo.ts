@@ -773,6 +773,11 @@ export interface ComposerHUDConfig {
   pet_stage_thresholds?: number[];
   optimize_style: string;
   optimize_model: string;
+  optimize_custom_prompt?: string;
+  optimize_disable_workspace?: boolean;
+  optimize_include_rules?: boolean;
+  optimize_disable_history?: boolean;
+  optimize_shortcut?: string;
 }
 
 /** ContextBreakdown 记录上下文用量的五大分类明细（对齐 Antigravity 官方上下文用量面板） */
@@ -1796,6 +1801,7 @@ export interface PromptOptimizeRequest {
   style?: string;
   model_id?: string;
   conversation_id?: string;
+  preset_ids?: string[];
 }
 
 /** PromptOptimizeResult 提示词增强优化结果 */

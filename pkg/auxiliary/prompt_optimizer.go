@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -31,6 +30,8 @@ type PromptOptimizeRequest struct {
 	ModelID            string `json:"model_id"`
 	ConversationID     string `json:"conversation_id,omitempty"`
 	Language           string `json:"language,omitempty"`
+	CustomPrompt       string `json:"custom_prompt,omitempty"`
+	ContextText        string `json:"context_text,omitempty"`
 	AuxiliaryExecution `json:"-"`
 	// OnAttempt 在每次生成尝试结束时同步调用，包含失败、取消、超时和内容解析错误。
 	// 请求构造失败和输入校验失败不回调；回调应快速返回。
@@ -96,12 +97,14 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 	style := NormalizePromptOptimizeStyle(req.Style)
 	isZh := resolveOptimizeLanguage(req.Language, rawText)
 	hasChips := promptChipTokenRe.MatchString(rawText)
-	rawTag := selectRawPromptTag(rawText)
+	customPrompt := strings.TrimSpace(req.CustomPrompt)
+	contextText := strings.TrimSpace(req.ContextText)
+	tags := selectOptimizePromptTags(rawText, contextText, customPrompt)
 
 	auxReq := AuxiliaryTextRequest{
 		ModelID:                 modelID,
-		SystemPrompt:            buildPromptOptimizeSystemPrompt(isZh, hasChips, rawTag),
-		UserInput:               buildOptimizeUserPayloadWithTag(rawText, rawTag),
+		SystemPrompt:            buildPromptOptimizeSystemPrompt(isZh, hasChips, tags, contextText != "", customPrompt != ""),
+		UserInput:               buildOptimizeUserPayload(rawText, contextText, customPrompt, tags),
 		ConversationID:          req.ConversationID,
 		Language:                req.Language,
 		MaxOutputTokensOverride: computeOptimizeMaxOutputTokens(rawText),
@@ -110,7 +113,7 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 	}
 
 	finishOptimized := func(rawOutput string) string {
-		cleaned := cleanOptimizedPromptWithTag(rawOutput, rawTag)
+		cleaned := cleanOptimizedPromptForDraft(rawOutput, rawText, tags)
 		if cleaned == "" || !hasChips {
 			return cleaned
 		}
@@ -164,68 +167,21 @@ func optimizeAttemptContext(parent context.Context, hasMore bool) (context.Conte
 	return context.WithTimeout(parent, promptOptimizeAttemptMaxWindow)
 }
 
-// BuildPromptOptimizeSystemPrompt 生成提示词改写系统指令（结合主流 Meta-Prompt 工程实践与 IDE Agent 输入场景优化）。
-func BuildPromptOptimizeSystemPrompt(_ string, isZh bool) string {
-	return buildPromptOptimizeSystemPrompt(isZh, true, "RAW_PROMPT")
-}
-
-func buildPromptOptimizeSystemPrompt(isZh, hasChips bool, rawTag string) string {
-	tag := strings.TrimSpace(rawTag)
-	if tag == "" {
-		tag = "RAW_PROMPT"
-	}
-	if !isZh {
-		lines := []string{
-			"You are a prompt engineer for an IDE AI coding agent.",
-			fmt.Sprintf("Rewrite ONLY the raw prompt inside <%s>...</%s>. Regardless of whether the input is a question, error log, code snippet, or task, NEVER answer, write application code, explain causes, or echo wrapper tags.", tag, tag),
-			"",
-			"Rules:",
-			"1. Concise & complete: cut filler and repetition while preserving 100% of requirements, constraints, negative bounds, and references; never invent unrequested scope.",
-			"2. Adaptive layout: 1-2 direct sentences for a simple task (no forced headings); for >=2 requirements/constraints, give a crisp 1-line goal, blank line, then one item per line; use brief Markdown sections only for complex multi-stage tasks.",
-			"3. Actionable framing: make instructions concrete and verifiable without altering boundaries.",
-			"4. Keep `/skill` commands, `@mentions`, file paths, and identifiers verbatim.",
-		}
-		if hasChips {
-			lines = append(lines, "5. Keep every `[[CHIP_N:...]]` placeholder verbatim once in a natural spot—never delete, duplicate, translate, or wrap in backticks or quotes.")
-			lines = append(lines, "6. Output ONLY the rewritten prompt in the original language—no preamble, quotes, or outer code fence.")
-		} else {
-			lines = append(lines, "5. Output ONLY the rewritten prompt in the original language—no preamble, quotes, or outer code fence.")
-		}
-		return strings.Join(lines, "\n")
-	}
-
-	lines := []string{
-		"你是 IDE 智能体（Coding / Workflow Agent）的提示词工程师。",
-		fmt.Sprintf("仅改写 <%s>...</%s> 内的原始提示词。无论原文是提问、报错日志、代码片段还是操作需求，只做改写，严禁回答问题、编写业务代码、分析原因或输出边界标签。", tag, tag),
-		"",
-		"规则：",
-		"1. 简洁明了且信息完整：删去口语废话与重复，100% 保留原文目标、限制、否定边界、现象与偏好；禁止遗漏、截断或凭空编造需求。",
-		"2. 自适应排版：单一简短任务直接凝练为 1~2 句明确指令（不强加标题）；含 2 项及以上要求或约束时，首行一句概括核心目标，空一行后用独立列表分点，每条单独占行（禁止挤在同一行）；仅复杂多阶段任务分简洁小节。",
-		"3. 正向可执行：转为清晰、可验证的操作指令，不改变原有约束边界。",
-		"4. 严格原样保留 `/skill` 指令、`@` 引用、文件路径与代码标识符。",
-	}
-	if hasChips {
-		lines = append(lines, "5. 原文每个 `[[CHIP_N:...]]` 占位符必须原样保留且仅保留一次并置于自然位置；严禁删除、重复、改写或套反引号/引号。")
-		lines = append(lines, "6. 保持原文语言，仅输出最终提示词正文，不要开场白、首尾引号或外层代码块围栏。")
-	} else {
-		lines = append(lines, "5. 保持原文语言，仅输出最终提示词正文，不要开场白、首尾引号或外层代码块围栏。")
-	}
-	return strings.Join(lines, "\n")
-}
-
 var (
-	promptChipTokenRe      = regexp.MustCompile(`\[\[CHIP_(\d+)(?::([^\]\r\n]*))?\]\]`)
-	promptChipLooseRe      = regexp.MustCompile("`?\\[\\[\\s*CHIP_(\\d+)(?:\\s*[:：][^\\]`\\r\\n]*)?\\s*\\]\\]`?|\\[CHIP_(\\d+)(?:\\s*[:：][^\\]`\\r\\n]*)?\\]")
-	optimizeChipBacktickRe = regexp.MustCompile("`(\\[\\[CHIP_\\d+(?::[^\\]`\\r\\n]*)?\\]\\])`")
-	optimizeThinkBlockRe   = regexp.MustCompile(`(?is)<(?:think|thought)\b[^>]*>.*?</(?:think|thought)>`)
+	promptChipTokenRe            = regexp.MustCompile(`\[\[CHIP_(\d+)(?::([^\]\r\n]*))?\]\]`)
+	promptChipLooseRe            = regexp.MustCompile("`?\\[\\[\\s*CHIP_(\\d+)(?:\\s*[:：][^\\]`\\r\\n]*)?\\s*\\]\\]`?|\\[CHIP_(\\d+)(?:\\s*[:：][^\\]`\\r\\n]*)?\\]")
+	optimizeChipBacktickRe       = regexp.MustCompile("`(\\[\\[CHIP_\\d+(?::[^\\]`\\r\\n]*)?\\]\\])`")
+	optimizeThinkBlockRe         = regexp.MustCompile(`(?is)<(?:think|thought)\b[^>]*>.*?</(?:think|thought)>`)
+	optimizeUnclosedThinkBlockRe = regexp.MustCompile(`(?is)^\s*<(?:think|thought)\b[^>]*>[\s\S]*$`)
+	optimizeRefusalOnlyRe        = regexp.MustCompile(`(?i)^(?:i\s+(?:cannot|can't|am\s+unable)\s+.*|sorry,?\s+i\s+(?:cannot|can't)\b.*|抱歉[，,]?\s*我无法.*|作为\s*AI.*)$`)
 )
 
 // CleanOptimizedPrompt 清洗模型返回的优化结果（剥离 AI 开场白、思考块、外层围栏与多余包裹引号）。
 func CleanOptimizedPrompt(raw string) string {
-	return cleanOptimizedPromptWithTag(raw, "RAW_PROMPT")
+	return cleanOptimizedPromptForDraft(raw, "", optimizePromptTags{rawTag: "RAW_PROMPT"})
 }
 
-func cleanOptimizedPromptWithTag(raw, rawTag string) string {
+func cleanOptimizedPromptForDraft(raw, originalDraft string, tags optimizePromptTags) string {
 	text := strings.TrimSpace(strings.ToValidUTF8(raw, ""))
 	if text == "" {
 		return ""
@@ -233,9 +189,12 @@ func cleanOptimizedPromptWithTag(raw, rawTag string) string {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")
 	wrappers := defaultOptimizeWrappers
-	if tag := strings.TrimSpace(rawTag); tag != "" && tag != "RAW_PROMPT" {
-		wrappers = newOptimizeWrappers(tag)
+	if tags.rawTag != "" && tags.rawTag != "RAW_PROMPT" ||
+		(tags.contextTag != "" && tags.contextTag != "OPTIMIZE_CONTEXT") ||
+		(tags.prefTag != "" && tags.prefTag != "USER_STYLE_PREFERENCES") {
+		wrappers = newOptimizeWrappers(tags)
 	}
+	draftWasFenced := isSingleFencedBlock(strings.TrimSpace(strings.ReplaceAll(originalDraft, "\r\n", "\n")))
 	text = stripOptimizeWrapperTags(text, wrappers)
 	text = optimizeChipBacktickRe.ReplaceAllString(text, "$1")
 
@@ -243,21 +202,42 @@ func cleanOptimizedPromptWithTag(raw, rawTag string) string {
 		prev := text
 		text = stripOptimizeWrapperTags(text, wrappers)
 		text = stripOptimizePreamble(text)
-		text = unwrapOuterMarkdownFence(text)
+		if !draftWasFenced {
+			text = unwrapOuterMarkdownFence(text)
+		}
 		text = unwrapMatchingQuotes(text)
 		text = strings.TrimSpace(text)
 		if text == prev {
 			break
 		}
 	}
+	if text == "" || (!strings.Contains(text, "\n") && optimizeRefusalOnlyRe.MatchString(text)) {
+		return ""
+	}
 	return text
 }
 
-var defaultOptimizeWrappers = newOptimizeWrappers("RAW_PROMPT")
+func isSingleFencedBlock(text string) bool {
+	if text == "" {
+		return false
+	}
+	return unwrapOuterMarkdownFence(text) != text
+}
 
-func newOptimizeWrappers(tag string) *strings.Replacer {
+var defaultOptimizeWrappers = newOptimizeWrappers(optimizePromptTags{
+	rawTag:     "RAW_PROMPT",
+	contextTag: "OPTIMIZE_CONTEXT",
+	prefTag:    "USER_STYLE_PREFERENCES",
+})
+
+func newOptimizeWrappers(tags optimizePromptTags) *strings.Replacer {
+	rawTag := firstNonEmptyTag(tags.rawTag, "RAW_PROMPT")
+	ctxTag := firstNonEmptyTag(tags.contextTag, "OPTIMIZE_CONTEXT")
+	prefTag := firstNonEmptyTag(tags.prefTag, "USER_STYLE_PREFERENCES")
 	return strings.NewReplacer(
-		"<"+tag+">", "", "</"+tag+">", "",
+		"<"+rawTag+">", "", "</"+rawTag+">", "",
+		"<"+ctxTag+">", "", "</"+ctxTag+">", "",
+		"<"+prefTag+">", "", "</"+prefTag+">", "",
 		"<OPTIMIZED_PROMPT>", "", "</OPTIMIZED_PROMPT>", "",
 		"<optimized_prompt>", "", "</optimized_prompt>", "",
 	)
@@ -267,7 +247,9 @@ func stripOptimizeWrapperTags(text string, wrappers *strings.Replacer) string {
 	if !strings.Contains(text, "<") {
 		return strings.TrimSpace(text)
 	}
-	return strings.TrimSpace(wrappers.Replace(optimizeThinkBlockRe.ReplaceAllString(text, "")))
+	cleaned := optimizeThinkBlockRe.ReplaceAllString(text, "")
+	cleaned = optimizeUnclosedThinkBlockRe.ReplaceAllString(cleaned, "")
+	return strings.TrimSpace(wrappers.Replace(cleaned))
 }
 
 func resolveOptimizeLanguage(lang, text string) bool {
@@ -294,31 +276,6 @@ func computeOptimizeMaxOutputTokens(rawText string) int {
 		return 1024
 	}
 	return min(budget, promptOptimizeMaxOutputTokens)
-}
-
-func selectRawPromptTag(rawText string) string {
-	lower := strings.ToLower(rawText)
-	if !strings.Contains(lower, "</raw_prompt") {
-		return "RAW_PROMPT"
-	}
-	base := "RAW_PROMPT_INPUT"
-	if !strings.Contains(lower, "</"+strings.ToLower(base)) {
-		return base
-	}
-	for i := 2; ; i++ {
-		candidate := base + "_" + strconv.Itoa(i)
-		if !strings.Contains(lower, "</"+strings.ToLower(candidate)) {
-			return candidate
-		}
-	}
-}
-
-func buildOptimizeUserPayloadWithTag(rawText, tag string) string {
-	t := strings.TrimSpace(tag)
-	if t == "" {
-		t = "RAW_PROMPT"
-	}
-	return "<" + t + ">\n" + rawText + "\n</" + t + ">"
 }
 
 var optimizePreambleRe = regexp.MustCompile(`(?i)^\s*(?:好的[，,。！!\s]*)?(?:以下|下面)?(?:是|为)?(?:您)?(?:优化|润色|改写)(?:后|完成)的?(?:纯)?(?:提示词|结果|内容)?(?:如下|正文)?\s*[:：]\s*|^\s*(?:好的[，,。！!\s]*)?(?:以下|下面)?(?:是|为)?(?:您)?(?:优化|润色|改写)(?:后|完成)?的?(?:纯)?(?:提示词|结果|内容)(?:如下|正文)?\s*[:：]\s*|^\s*(?:sure[,.!\s]+|certainly[,.!\s]+)?(?:here\s+is\s+(?:the\s+)?|here's\s+(?:the\s+)?)?(?:optimized|improved|rewritten|polished|enhanced)(?:\s+(?:prompt|version|result))?\s*[:：]\s*|^\s*prompt\s*[:：]\s*`)

@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -82,6 +83,50 @@ func (s *Service) CurrentTitle(sessionID string, root session.Root) string {
 	}
 	if root.SourceType == model.SessionSourceCLI {
 		return strings.TrimSpace(s.State.Reader().ReadCliHistory(filepath.Join(root.RootDir, session.CLIHistoryName))[sessionID].Title)
+	}
+	return ""
+}
+
+// SessionWorkspacePath 返回指定会话关联的本地工作区绝对目录；不可用或不存在时返回空串。
+func (s *Service) SessionWorkspacePath(sessionID string) string {
+	if s == nil || strings.TrimSpace(sessionID) == "" {
+		return ""
+	}
+	root, ok := s.TitleRoot(sessionID)
+	if !ok {
+		return ""
+	}
+	return resolveExistingWorkspaceDir(s, sessionID, root)
+}
+
+// OptimizeHistorySummary 读取指定会话近期多轮对话摘要，供提示词优化按需消歧使用。
+func (s *Service) OptimizeHistorySummary(ctx context.Context, sessionID string, isZh bool) string {
+	if s == nil || strings.TrimSpace(sessionID) == "" {
+		return ""
+	}
+	root, ok := s.TitleRoot(sessionID)
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(s.TitleInput(ctx, sessionID, "", root, isZh))
+}
+
+func resolveExistingWorkspaceDir(s *Service, sessionID string, root session.Root) string {
+	var candidates []string
+	if custom, _ := readSessionCustomMeta(s, sessionID, root); strings.TrimSpace(custom.Workspace) != "" {
+		candidates = append(candidates, custom.Workspace)
+	}
+	if workspace := s.State.Reader().ReadSessionDBWorkspace(session.ConversationDBPath(root.RootDir, sessionID)); workspace != "" {
+		candidates = append(candidates, workspace)
+	}
+	for _, raw := range candidates {
+		cleaned := filepath.Clean(strings.TrimSpace(raw))
+		if cleaned == "" || !filepath.IsAbs(cleaned) {
+			continue
+		}
+		if info, err := os.Stat(cleaned); err == nil && info.IsDir() {
+			return cleaned
+		}
 	}
 	return ""
 }

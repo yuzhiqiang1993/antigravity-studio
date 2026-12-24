@@ -25,6 +25,8 @@ func BuildMetrics(
 	style := model.PromptOptimizeStyleConcise
 	cfgStore := s.ConfigStore
 	optModel := CurrentOptimizeModel(cfgStore)
+	optCustom := HasCustomOptimizePrompt(cfgStore)
+	optShortcut := CurrentOptimizeShortcut(cfgStore)
 	lang := CurrentLanguage(cfgStore)
 	started := time.Now()
 	nowMs := started.UnixMilli()
@@ -42,6 +44,8 @@ func BuildMetrics(
 			}
 		}
 		out.OptimizeModel = optModel
+		out.OptimizeCustom = optCustom
+		out.OptimizeShortcut = optShortcut
 		return out
 	}
 
@@ -87,6 +91,8 @@ func BuildMetrics(
 	}
 	out.Language = lang
 	out.OptimizeModel = optModel
+	out.OptimizeCustom = optCustom
+	out.OptimizeShortcut = optShortcut
 	out.UpdatedAt = nowMs
 	return out
 }
