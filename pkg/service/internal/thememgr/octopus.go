@@ -110,7 +110,12 @@ func (o *OctopusTheme) Resolve(paths *store.AppDataPaths, knownHash string) *mod
 		return nil
 	}
 	if !sameFileState(o.root, rootInfo) || !sameFileState(o.config, configInfo) || !o.watchedUnchanged() {
-		pet, files := themes.ResolveActiveHostComposerPet(rootPath, readHostActiveState(paths))
+		configChanged := !sameFileState(o.config, configInfo)
+		state := readHostActiveState(paths)
+		if configChanged {
+			_, _ = themes.SyncInstalledHostDisplayAdapt(rootPath, state.ContrastStrong, state.ConversationWide)
+		}
+		pet, files := themes.ResolveActiveHostComposerPet(rootPath, state)
 		o.pet = pet
 		o.root = rootInfo
 		o.config = configInfo

@@ -1120,3 +1120,79 @@ func TestCommunityThemesSingleflightCoalescesConcurrentRefresh(t *testing.T) {
 		}
 	}
 }
+
+func TestOctopusThemeResolveSyncsHostContrastOpacity(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfgStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srcDir := t.TempDir()
+	for _, sub := range []string{"themes", "assets"} {
+		if err := os.MkdirAll(filepath.Join(srcDir, sub), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(srcDir, "assets", "chat.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><style>:root{--ag-col-half:384px}</style></svg>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srcDir, "plugin.json"), []byte(`{"name":"contrast-pack","displayName":"Contrast Pack","version":"1.0.0"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	themeJSON := `{"id":"cp-light","label":"Contrast Pack","mode":"light","seeds":{"background":"#ffffff","foreground":"#1a1d24","primary":"#2e6be6"},"wallpapers":{"chat":{"src":"assets/chat.svg","rendering":"auto","opacity":0.8,"opacityDefault":0.8,"opacityStrong":1}}}`
+	if err := os.WriteFile(filepath.Join(srcDir, "themes", "light.json"), []byte(themeJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfgPath := paths.AntigravityConfigFile()
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgPath, []byte(`{"userSettings":{"themeMode":"THEME_MODE_LIGHT","contrast":"CONTRAST_LEVEL_DEFAULT","conversationWidth":"CONVERSATION_WIDTH_DEFAULT"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := &thememgr.Service{Paths: paths, Config: cfgStore}
+	installed, err := mgr.InstallHostThemeFromPath(srcDir)
+	if err != nil {
+		t.Fatalf("InstallHostThemeFromPath failed: %v", err)
+	}
+
+	checkState := func(wantOpacity float64, wantColHalf string) {
+		t.Helper()
+		pack, err := themes.LoadEditableDirectory(installed.Directory, model.ThemeSourceAntigravityPlugin, installed.PackID)
+		if err != nil || len(pack.Variants) != 1 || pack.Variants[0].Wallpapers.Chat == nil {
+			t.Fatalf("LoadEditableDirectory failed: %+v err=%v", pack.Variants, err)
+		}
+		if got := pack.Variants[0].Wallpapers.Chat.Opacity; got != wantOpacity {
+			t.Fatalf("expected chat opacity=%v, got %v", wantOpacity, got)
+		}
+		svgBytes, err := os.ReadFile(filepath.Join(installed.Directory, "assets", "chat.svg"))
+		if err != nil || !strings.Contains(string(svgBytes), wantColHalf) {
+			t.Fatalf("expected chat.svg to contain %q, got %s err=%v", wantColHalf, string(svgBytes), err)
+		}
+	}
+
+	var octopus thememgr.OctopusTheme
+	octopus.Resolve(paths, "")
+	checkState(0.8, "--ag-col-half:384px")
+
+	// 模拟宿主切换为「增强」对比度 + 「宽」对话宽度
+	time.Sleep(15 * time.Millisecond)
+	if err := os.WriteFile(cfgPath, []byte(`{"userSettings":{"themeMode":"THEME_MODE_LIGHT","contrast":"CONTRAST_LEVEL_STRONG","conversationWidth":"CONVERSATION_WIDTH_WIDE"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	octopus.Resolve(paths, "")
+	checkState(1.0, "--ag-col-half:512px")
+
+	// 模拟宿主切回「默认」对比度 + 「常规」对话宽度
+	time.Sleep(15 * time.Millisecond)
+	if err := os.WriteFile(cfgPath, []byte(`{"userSettings":{"themeMode":"THEME_MODE_LIGHT","contrast":"CONTRAST_LEVEL_DEFAULT","conversationWidth":"CONVERSATION_WIDTH_DEFAULT"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	octopus.Resolve(paths, "")
+	checkState(0.8, "--ag-col-half:384px")
+}

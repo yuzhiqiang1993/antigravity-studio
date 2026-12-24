@@ -66,11 +66,12 @@ func (s *Service) SyncInstalledHostThemeLabels() {
 func (s *Service) syncInstalledHostThemes(pluginsDir string) bool {
 	activeBefore := readHostActiveState(s.Paths)
 	updated, err := themes.SyncInstalledHostLabels(pluginsDir, s.studioLocaleTag())
+	contrastUpdated, _ := themes.SyncInstalledHostDisplayAdapt(pluginsDir, activeBefore.ContrastStrong, activeBefore.ConversationWide)
 	if err != nil {
-		return false
+		return contrastUpdated > 0
 	}
 	resynced := s.resyncActiveHostThemePresets(pluginsDir, activeBefore, updated > 0)
-	return updated > 0 || resynced
+	return updated > 0 || contrastUpdated > 0 || resynced
 }
 
 func (s *Service) resyncActiveHostThemePresets(pluginsDir string, active themes.HostActiveThemeState, force bool) bool {
@@ -515,6 +516,7 @@ func (s *Service) InstallHostThemeFromPath(sourcePath string) (model.ThemePackAc
 	}
 	if res.Directory != "" {
 		_, _ = themes.SyncPackHostLabelsForLocale(res.Directory, s.hostLocaleTag(), nil, false)
+		s.syncPackHostDisplayAdapt(res.Directory)
 	}
 	s.notifyChanged()
 	return res, nil

@@ -126,8 +126,9 @@ func (s *Service) ActivateHostTheme(source, packID, preferredMode string) (model
 	if fi, err := os.Stat(packDir); err != nil || !fi.IsDir() {
 		return model.ThemeActivateHostResult{}, fmt.Errorf("未找到已安装的宿主主题插件 %q", targetPackID)
 	}
-	// 先按宿主当前语言同步磁盘上的 themes/*.json 预设名，避免写入 config.json 的 preset 随后被本地化改名导致宿主失配回退默认主题。
+	// 先按宿主当前语言、对比度与对话宽度同步磁盘上的主题文件，避免预设名失配并让壁纸透明度与宽窄布局即时对齐。
 	_, _ = themes.SyncPackHostLabelsForLocale(packDir, s.hostLocaleTag(), nil, true)
+	s.syncPackHostDisplayAdapt(packDir)
 
 	res, err := s.applyHostPack(packDir, targetPackID, preferredMode)
 	if err != nil {
@@ -142,4 +143,12 @@ func (s *Service) ActivateHostTheme(source, packID, preferredMode string) (model
 	}
 	s.notifyChanged()
 	return res, nil
+}
+
+func (s *Service) syncPackHostDisplayAdapt(packDir string) {
+	if s.Paths == nil || strings.TrimSpace(packDir) == "" {
+		return
+	}
+	state := themes.ReadHostActiveThemeState(s.Paths.AntigravityConfigFile())
+	_, _ = themes.SyncPackHostDisplayAdapt(packDir, state.ContrastStrong, state.ConversationWide)
 }

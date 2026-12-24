@@ -13,15 +13,19 @@ import (
 )
 
 const (
-	maxHostConfigBytes     = 4 * 1024 * 1024
-	hostThemeModeLightRaw  = "THEME_MODE_LIGHT"
-	hostThemeModeDarkRaw   = "THEME_MODE_DARK"
-	hostThemeModeSystemRaw = "THEME_MODE_INHERIT"
+	maxHostConfigBytes           = 4 * 1024 * 1024
+	hostThemeModeLightRaw        = "THEME_MODE_LIGHT"
+	hostThemeModeDarkRaw         = "THEME_MODE_DARK"
+	hostThemeModeSystemRaw       = "THEME_MODE_INHERIT"
+	hostContrastStrongRaw        = "CONTRAST_LEVEL_STRONG"
+	hostConversationWidthWideRaw = "CONVERSATION_WIDTH_WIDE"
 )
 
 // HostActiveThemeState 包含宿主当前预设和 Studio 应用该预设时记录的安装包 ID。
 type HostActiveThemeState struct {
 	ThemeMode         string // "light" | "dark" | "system" | ""
+	ContrastStrong    bool
+	ConversationWide  bool
 	ActiveLightPreset string
 	ActiveDarkPreset  string
 	LightPackID       string
@@ -59,9 +63,44 @@ func ReadHostActiveThemeState(configPath string) HostActiveThemeState {
 			state.ThemeMode = normalizeHostThemeMode(mode)
 		}
 	}
+	if rawContrast, ok := settings["contrast"]; ok {
+		var contrast string
+		if json.Unmarshal(rawContrast, &contrast) == nil {
+			state.ContrastStrong = isHostContrastStrong(contrast)
+		}
+	}
+	if rawWidth, ok := settings["conversationWidth"]; ok {
+		var width string
+		if json.Unmarshal(rawWidth, &width) == nil {
+			state.ConversationWide = isHostConversationWide(width)
+		}
+	}
 	state.ActiveLightPreset = resolveActivePluginPreset(settings["pluginThemeLight"])
 	state.ActiveDarkPreset = resolveActivePluginPreset(settings["pluginThemeDark"])
 	return state
+}
+
+// ReadHostContrastStrong 读取 Antigravity 宿主当前是否开启「增强」对比度。
+func ReadHostContrastStrong(configPath string) bool {
+	return ReadHostActiveThemeState(configPath).ContrastStrong
+}
+
+func isHostContrastStrong(raw string) bool {
+	switch strings.ToUpper(strings.TrimSpace(raw)) {
+	case hostContrastStrongRaw, "STRONG":
+		return true
+	default:
+		return false
+	}
+}
+
+func isHostConversationWide(raw string) bool {
+	switch strings.ToUpper(strings.TrimSpace(raw)) {
+	case hostConversationWidthWideRaw, "WIDE":
+		return true
+	default:
+		return false
+	}
 }
 
 // IsPackActiveInHost 判断指定主题包当前是否在 Antigravity 宿主中处于生效状态。
