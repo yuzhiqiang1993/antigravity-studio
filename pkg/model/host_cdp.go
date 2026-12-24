@@ -48,19 +48,21 @@ const PromptOptimizeCustomPromptMaxRunes = 1500
 
 // ComposerHUDConfig 宿主 Composer HUD 热注入与提示词优化偏好配置
 type ComposerHUDConfig struct {
-	AutoInject               bool                `json:"auto_inject"`
-	HideOctopus              bool                `json:"hide_octopus,omitempty"`
-	HideFileActions          bool                `json:"hide_file_actions,omitempty"`
-	PetSizeScale             int                 `json:"pet_size_scale,omitempty"`
-	PetSpeedScale            int                 `json:"pet_speed_scale,omitempty"`
-	PetStageThresholds       []int               `json:"pet_stage_thresholds,omitempty"`
-	OptimizeStyle            PromptOptimizeStyle `json:"optimize_style"`
-	OptimizeModel            string              `json:"optimize_model"`
-	OptimizeCustomPrompt     string              `json:"optimize_custom_prompt,omitempty"`
-	OptimizeDisableWorkspace bool                `json:"optimize_disable_workspace,omitempty"`
-	OptimizeIncludeRules     bool                `json:"optimize_include_rules,omitempty"`
-	OptimizeDisableHistory   bool                `json:"optimize_disable_history,omitempty"`
-	OptimizeShortcut         string              `json:"optimize_shortcut,omitempty"`
+	AutoInject               bool                      `json:"auto_inject"`
+	HideOctopus              bool                      `json:"hide_octopus,omitempty"`
+	HideFileActions          bool                      `json:"hide_file_actions,omitempty"`
+	HidePoolQuota            bool                      `json:"hide_pool_quota,omitempty"`
+	PoolSidebar              *ComposerHUDSidebarConfig `json:"pool_sidebar,omitempty"`
+	PetSizeScale             int                       `json:"pet_size_scale,omitempty"`
+	PetSpeedScale            int                       `json:"pet_speed_scale,omitempty"`
+	PetStageThresholds       []int                     `json:"pet_stage_thresholds,omitempty"`
+	OptimizeStyle            PromptOptimizeStyle       `json:"optimize_style"`
+	OptimizeModel            string                    `json:"optimize_model"`
+	OptimizeCustomPrompt     string                    `json:"optimize_custom_prompt,omitempty"`
+	OptimizeDisableWorkspace bool                      `json:"optimize_disable_workspace,omitempty"`
+	OptimizeIncludeRules     bool                      `json:"optimize_include_rules,omitempty"`
+	OptimizeDisableHistory   bool                      `json:"optimize_disable_history,omitempty"`
+	OptimizeShortcut         string                    `json:"optimize_shortcut,omitempty"`
 }
 
 // IncludeOptimizeWorkspace 返回提示词优化是否注入工作区轻上下文（默认开启）。
@@ -109,6 +111,7 @@ func NormalizeComposerHUDConfig(cfg ComposerHUDConfig) ComposerHUDConfig {
 	cfg.PetSizeScale = normalizePetSizeScale(cfg.PetSizeScale)
 	cfg.PetSpeedScale = normalizePetSpeedScale(cfg.PetSpeedScale)
 	cfg.PetStageThresholds = normalizePetStageThresholds(cfg.PetStageThresholds)
+	cfg.PoolSidebar = normalizePoolSidebarConfig(cfg.PoolSidebar)
 	return cfg
 }
 
@@ -383,6 +386,7 @@ type ComposerHUDMetrics struct {
 	Routing          *ComposerHUDRoutingMetrics  `json:"routing,omitempty"`
 	Subagents        *ComposerHUDSubagentSummary `json:"subagents,omitempty"`
 	Quota            *ComposerHUDQuotaSummary    `json:"quota,omitempty"`
+	PoolQuota        *ComposerHUDPoolQuota       `json:"pool_quota,omitempty"`
 	OptimizeStyle    PromptOptimizeStyle         `json:"optimize_style"`
 	OptimizeModel    string                      `json:"optimize_model,omitempty"`
 	OptimizeCustom   bool                        `json:"optimize_custom,omitempty"`

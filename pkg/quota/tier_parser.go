@@ -80,7 +80,7 @@ func tryParseLoadCodeAssist(body string) (loadCodeAssistResult, bool) {
 
 	out.Tier = classifyAccountTier(out)
 	if out.Tier == model.TierFree && hasGoogleOneAICredits {
-		if _, known := tierFromEvidence(out.PaidTierID, out.PaidTierName); !known {
+		if _, known := model.TierFromEvidence(out.PaidTierID, out.PaidTierName); !known {
 			out.Tier = model.TierPro
 		}
 	}
@@ -110,34 +110,13 @@ func hasPaidTierAICredits(tierObj jsonwire.Object) bool {
 
 // classifyAccountTier 先看付费计划，再看产品当前层级；两者都没有有效证据时为 FREE。
 func classifyAccountTier(result loadCodeAssistResult) model.AccountTier {
-	if tier, known := tierFromEvidence(result.PaidTierID, result.PaidTierName); known {
+	if tier, known := model.TierFromEvidence(result.PaidTierID, result.PaidTierName); known {
 		return tier
 	}
-	if tier, known := tierFromEvidence(result.CurrentTierID, result.TierName); known {
+	if tier, known := model.TierFromEvidence(result.CurrentTierID, result.TierName); known {
 		return tier
 	}
 	return model.TierFree
-}
-
-// tierFromEvidence 根据层级 id / name 判定套餐；known=false 表示无法识别。
-func tierFromEvidence(id, name string) (model.AccountTier, bool) {
-	id = strings.ToLower(strings.TrimSpace(id))
-	name = strings.ToLower(strings.TrimSpace(name))
-	switch {
-	case strings.Contains(id, "ultra"), strings.Contains(name, "ultra"):
-		return model.TierUltra, true
-	case strings.Contains(id, "enterprise"), strings.Contains(name, "enterprise"):
-		return model.TierEnterprise, true
-	case id == "g1-pro-tier", strings.Contains(id, "pro"), strings.Contains(id, "premium"), strings.Contains(name, "google ai pro"), strings.Contains(name, "ai premium"):
-		return model.TierPro, true
-	case id == "free-tier", strings.Contains(name, "starter"), strings.Contains(name, "free"):
-		return model.TierFree, true
-	case strings.Contains(id, "standard"), strings.Contains(id, "basic"):
-		// 需要付费许可的 standard/basic 层级。
-		return model.TierPro, true
-	default:
-		return model.TierFree, false
-	}
 }
 
 var validationURLKeys = []string{

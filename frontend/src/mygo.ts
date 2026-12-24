@@ -768,6 +768,8 @@ export interface ComposerHUDConfig {
   auto_inject: boolean;
   hide_octopus?: boolean;
   hide_file_actions?: boolean;
+  hide_pool_quota?: boolean;
+  pool_sidebar?: ComposerHUDSidebarConfig;
   pet_size_scale?: number;
   pet_speed_scale?: number;
   pet_stage_thresholds?: number[];
@@ -778,6 +780,18 @@ export interface ComposerHUDConfig {
   optimize_include_rules?: boolean;
   optimize_disable_history?: boolean;
   optimize_shortcut?: string;
+}
+
+/** ComposerHUDSidebarConfig 宿主左侧边栏底部（设置上方）卡片配置：仅包含账号池与当前宿主登录账号/额度。 */
+export interface ComposerHUDSidebarConfig {
+  enabled: boolean;
+  expanded?: boolean;
+  show_pool_quota?: boolean;
+  pool_family?: string;
+  pool_window?: string;
+  show_pool_members?: boolean;
+  show_host_account?: boolean;
+  show_account_quota?: boolean;
 }
 
 /** ContextBreakdown 记录上下文用量的五大分类明细（对齐 Antigravity 官方上下文用量面板） */

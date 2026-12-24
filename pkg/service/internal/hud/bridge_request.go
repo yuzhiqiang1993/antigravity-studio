@@ -19,29 +19,31 @@ func (s *Bridge) Handle(
 	payloadJSON string,
 ) (string, error) {
 	var req struct {
-		Action              string   `json:"action"`
-		ConversationID      string   `json:"conversationId"`
-		ConversationIDAlt   string   `json:"conversation_id"`
-		DOMContextWindow    string   `json:"domContextWindow"`
-		DOMContextWindowAlt string   `json:"dom_context_window"`
-		DOMModelLabel       string   `json:"domModelLabel"`
-		DOMModelLabelAlt    string   `json:"dom_model_label"`
-		PetHash             string   `json:"petHash"`
-		PetHashAlt          string   `json:"pet_hash"`
-		Text                string   `json:"text"`
-		Style               string   `json:"style"`
-		ModelID             string   `json:"modelId"`
-		ModelIDAlt          string   `json:"model_id"`
-		PresetIDs           []string `json:"presetIds"`
-		PresetIDsAlt        []string `json:"preset_ids"`
-		Path                string   `json:"path"`
-		Paths               []string `json:"paths"`
-		FileAction          string   `json:"fileAction"`
-		FileActionAlt       string   `json:"file_action"`
-		AppPath             string   `json:"appPath"`
-		AppPathAlt          string   `json:"app_path"`
-		IncludeApps         bool     `json:"includeApps"`
-		IncludeAppsAlt      bool     `json:"include_apps"`
+		Action              string                          `json:"action"`
+		ConversationID      string                          `json:"conversationId"`
+		ConversationIDAlt   string                          `json:"conversation_id"`
+		DOMContextWindow    string                          `json:"domContextWindow"`
+		DOMContextWindowAlt string                          `json:"dom_context_window"`
+		DOMModelLabel       string                          `json:"domModelLabel"`
+		DOMModelLabelAlt    string                          `json:"dom_model_label"`
+		PetHash             string                          `json:"petHash"`
+		PetHashAlt          string                          `json:"pet_hash"`
+		Text                string                          `json:"text"`
+		Style               string                          `json:"style"`
+		ModelID             string                          `json:"modelId"`
+		ModelIDAlt          string                          `json:"model_id"`
+		PresetIDs           []string                        `json:"presetIds"`
+		PresetIDsAlt        []string                        `json:"preset_ids"`
+		Path                string                          `json:"path"`
+		Paths               []string                        `json:"paths"`
+		FileAction          string                          `json:"fileAction"`
+		FileActionAlt       string                          `json:"file_action"`
+		AppPath             string                          `json:"appPath"`
+		AppPathAlt          string                          `json:"app_path"`
+		IncludeApps         bool                            `json:"includeApps"`
+		IncludeAppsAlt      bool                            `json:"include_apps"`
+		HidePoolQuota       *bool                           `json:"hide_pool_quota"`
+		PoolSidebar         *model.ComposerHUDSidebarConfig `json:"pool_sidebar"`
 	}
 	if err := json.Unmarshal([]byte(payloadJSON), &req); err != nil {
 		return "", fmt.Errorf("解析 Bridge 请求失败: %w", err)
@@ -69,6 +71,8 @@ func (s *Bridge) Handle(
 		op := model.FirstNonEmptyTrimmed(req.FileAction, req.FileActionAlt)
 		appPath := model.FirstNonEmptyTrimmed(req.AppPath, req.AppPathAlt)
 		return handleFileActionRun(ctx, cfgStore, op, req.Path, req.Paths, appPath)
+	case hudBridgeActionSaveDisplay:
+		return s.handleSaveDisplayPrefs(req.HidePoolQuota, req.PoolSidebar)
 	default:
 		return "", hudLocalizedError(
 			cfgStore,
@@ -161,6 +165,48 @@ func (s *Bridge) handleOptimizePrompt(
 	raw, err := json.Marshal(out)
 	if err != nil {
 		return "", fmt.Errorf("序列化提示词优化结果失败: %w", err)
+	}
+	return string(raw), nil
+}
+
+func (s *Bridge) handleSaveDisplayPrefs(
+	hidePoolQuota *bool,
+	poolSidebar *model.ComposerHUDSidebarConfig,
+) (string, error) {
+	if s.ConfigStore == nil || s.UpdateConfig == nil {
+		return "", hudLocalizedError(s.ConfigStore, "配置存储未初始化", "Configuration store is not initialized")
+	}
+	// 白名单限制：仅允许更新侧栏展示布局字段（hide_pool_quota / pool_sidebar），
+	// 严禁宿主网页端修改自动注入开关、提示词优化模型、自定义指令或任何安全设置。
+	var committed model.ComposerHUDConfig
+	if _, err := s.UpdateConfig(func(draft *model.AppConfig) error {
+		next := model.NormalizeComposerHUDConfig(draft.ComposerHUD)
+		if hidePoolQuota != nil {
+			next.HidePoolQuota = *hidePoolQuota
+		}
+		if poolSidebar != nil {
+			cp := *poolSidebar
+			next.PoolSidebar = &cp
+		}
+		next = model.NormalizeComposerHUDConfig(next)
+		draft.ComposerHUD = next
+		committed = next
+		return nil
+	}); err != nil {
+		return "", err
+	}
+	s.HUD.EnqueuePush(s.CDPManager, "")
+	raw, err := json.Marshal(struct {
+		OK            bool                           `json:"ok"`
+		HidePoolQuota bool                           `json:"hide_pool_quota,omitempty"`
+		PoolSidebar   model.ComposerHUDSidebarConfig `json:"pool_sidebar"`
+	}{
+		OK:            true,
+		HidePoolQuota: committed.HidePoolQuota,
+		PoolSidebar:   committed.EffectivePoolSidebar(),
+	})
+	if err != nil {
+		return "", fmt.Errorf("序列化显示配置响应失败: %w", err)
 	}
 	return string(raw), nil
 }

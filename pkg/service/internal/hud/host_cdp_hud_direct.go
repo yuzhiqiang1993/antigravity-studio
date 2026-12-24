@@ -186,18 +186,20 @@ func resolveDirectHostHUDAccount(
 
 	seenObserved := false
 	hostRunning := false
-	for _, observed := range s.HostSup.ReadOnlyObserved() {
-		if model.NormalizeCoreHostType(observed.Type) != norm {
-			continue
-		}
-		seenObserved = true
-		hostRunning = observed.IsRunning
-		if observed.IsRunning && observed.ActiveEmail != nil {
-			if active := strings.ToLower(strings.TrimSpace(*observed.ActiveEmail)); model.IsValidAccountEmail(active) {
-				return active, findAccountByEmailReadOnly(s.AccountStore, active)
+	if s.HostSup != nil {
+		for _, observed := range s.HostSup.ReadOnlyObserved() {
+			if model.NormalizeCoreHostType(observed.Type) != norm {
+				continue
 			}
+			seenObserved = true
+			hostRunning = observed.IsRunning
+			if observed.IsRunning && observed.ActiveEmail != nil {
+				if active := strings.ToLower(strings.TrimSpace(*observed.ActiveEmail)); model.IsValidAccountEmail(active) {
+					return active, findAccountByEmailReadOnly(s.AccountStore, active)
+				}
+			}
+			break
 		}
-		break
 	}
 
 	if seenObserved && !hostRunning {
@@ -206,9 +208,11 @@ func resolveDirectHostHUDAccount(
 	if strings.TrimSpace(string(hostType)) == "" {
 		return "", nil
 	}
-	if cand := s.SystemCredentials.ReadConfiguredHostEmail(ctx, key); model.IsValidAccountEmail(cand) {
-		if acc := findAccountByEmailReadOnly(s.AccountStore, cand); acc != nil {
-			return strings.ToLower(strings.TrimSpace(acc.Profile.Email)), acc
+	if s.SystemCredentials != nil {
+		if cand := s.SystemCredentials.ReadConfiguredHostEmail(ctx, key); model.IsValidAccountEmail(cand) {
+			if acc := findAccountByEmailReadOnly(s.AccountStore, cand); acc != nil {
+				return strings.ToLower(strings.TrimSpace(acc.Profile.Email)), acc
+			}
 		}
 	}
 	return "", nil

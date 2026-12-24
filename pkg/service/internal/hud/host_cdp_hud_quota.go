@@ -8,6 +8,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 // buildComposerHUDQuotaSummary 提取当前会话归属账号的 Gemini / Claude 真实双窗口配额，
@@ -24,10 +25,36 @@ func buildComposerHUDQuotaSummary(
 		return nil
 	}
 	acc, isRelayed := resolveHUDQuotaAccount(s, ctx, hostType, convID, metrics)
-	if acc == nil {
+	return buildComposerHUDQuotaSummaryForAccount(s.AccountStore, acc, isRelayed, resolveHUDQuotaActiveFamily(metrics), nowSec)
+}
+
+func buildHUDHostQuotaSummary(
+	s *Deps,
+	ctx context.Context,
+	hostType model.HostType,
+	convID string,
+	metrics *model.ComposerHUDMetrics,
+	activeFamily string,
+	nowSec int64,
+) *model.ComposerHUDQuotaSummary {
+	if s == nil || s.AccountStore == nil {
 		return nil
 	}
-	snap, ok := s.AccountStore.GetQuotaSnapshot(acc.ID)
+	acc := resolveHUDHostAccount(s, ctx, hostType, convID, metrics)
+	return buildComposerHUDQuotaSummaryForAccount(s.AccountStore, acc, false, activeFamily, nowSec)
+}
+
+func buildComposerHUDQuotaSummaryForAccount(
+	accountStore *store.AccountStore,
+	acc *model.AccountInfo,
+	isRelayed bool,
+	activeFamily string,
+	nowSec int64,
+) *model.ComposerHUDQuotaSummary {
+	if accountStore == nil || acc == nil {
+		return nil
+	}
+	snap, ok := accountStore.GetQuotaSnapshot(acc.ID)
 	if !ok {
 		return nil
 	}
@@ -52,7 +79,7 @@ func buildComposerHUDQuotaSummary(
 	return &model.ComposerHUDQuotaSummary{
 		AccountEmail: strings.TrimSpace(acc.Profile.Email),
 		IsRelayed:    isRelayed,
-		ActiveFamily: resolveHUDQuotaActiveFamily(metrics),
+		ActiveFamily: activeFamily,
 		Families:     families,
 	}
 }
@@ -92,6 +119,22 @@ func resolveHUDQuotaFamilyFromModel(modelID string) string {
 		return ""
 	}
 	return pool.ResolveModelFamily(trimmed)
+}
+
+func resolveHUDHostAccount(
+	s *Deps,
+	ctx context.Context,
+	hostType model.HostType,
+	convID string,
+	metrics *model.ComposerHUDMetrics,
+) *model.AccountInfo {
+	if metrics != nil && metrics.Routing != nil && strings.TrimSpace(metrics.Routing.HostAccountEmail) != "" {
+		if acc := findAccountByEmailReadOnly(s.AccountStore, metrics.Routing.HostAccountEmail); acc != nil {
+			return acc
+		}
+	}
+	_, acc := resolveDirectHostHUDAccount(s, ctx, hostType, convID)
+	return acc
 }
 
 func resolveHUDQuotaAccount(
