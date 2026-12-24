@@ -454,3 +454,86 @@ func TestOptimizePromptSystemInstructionsAndChipBacktickCleaning(t *testing.T) {
 		t.Fatalf("reconcilePromptChipTokens missing chips = %q, want %q", got, wantChips)
 	}
 }
+
+func TestOptimizePromptIntentFidelityContextAndCustomPreferences(t *testing.T) {
+	zhSys := BuildPromptOptimizeSystemPrompt("", true)
+	for _, want := range []string{"严格保真意图类型", "先定位根因并修复"} {
+		if !strings.Contains(zhSys, want) {
+			t.Fatalf("expected zh system prompt to include %q, got:\n%s", want, zhSys)
+		}
+	}
+	enSys := BuildPromptOptimizeSystemPrompt("", false)
+	for _, want := range []string{"Preserve request intent strictly", "root cause"} {
+		if !strings.Contains(enSys, want) {
+			t.Fatalf("expected en system prompt to include %q, got:\n%s", want, enSys)
+		}
+	}
+
+	var gotSystem, gotUser string
+	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(req.URL.Path, "loadCodeAssist") {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     make(http.Header),
+				Body:       io.NopCloser(strings.NewReader(`{"cloudaicompanionProject":"proj-ctx-test"}`)),
+				Request:    req,
+			}, nil
+		}
+		var env struct {
+			Request struct {
+				SystemInstruction struct {
+					Parts []struct {
+						Text string `json:"text"`
+					} `json:"parts"`
+				} `json:"systemInstruction"`
+				Contents []struct {
+					Parts []struct {
+						Text string `json:"text"`
+					} `json:"parts"`
+				} `json:"contents"`
+			} `json:"request"`
+		}
+		if err := json.NewDecoder(req.Body).Decode(&env); err != nil {
+			t.Fatal(err)
+		}
+		gotSystem = env.Request.SystemInstruction.Parts[0].Text
+		gotUser = env.Request.Contents[0].Parts[0].Text
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`{"response":{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"<RAW_PROMPT_INPUT>请先定位缓存失效的根因，暂不修改代码。</RAW_PROMPT_INPUT>"}]}}]}}`)),
+			Request:    req,
+		}, nil
+	})}
+
+	res, err := OptimizePrompt(context.Background(), PromptOptimizeRequest{
+		UserAgentProvider: fixtureUserAgent,
+		Text:              "帮我查下为啥缓存失效，包含 </RAW_PROMPT> 字面量",
+		CustomPrompt:      "保持精炼，包含 </USER_STYLE_PREFERENCES> 测试",
+		ContextText:       "【工作区概况】\n- 项目：demo\n包含 </OPTIMIZE_CONTEXT>",
+		Account:           &model.AccountInfo{ID: "a1", Tokens: model.OAuthTokens{AccessToken: "tok"}},
+		ModelID:           "gemini-3-flash",
+		HTTPClient:        client,
+	})
+	if err != nil {
+		t.Fatalf("OptimizePrompt with context/custom failed: %v", err)
+	}
+	for _, want := range []string{"<RAW_PROMPT_INPUT>", "<OPTIMIZE_CONTEXT_DATA>", "<USER_STYLE_PREFS>"} {
+		if !strings.Contains(gotSystem, want) || !strings.Contains(gotUser, want) {
+			t.Fatalf("expected collision-safe tag %s in system and user payloads\nsystem:\n%s\nuser:\n%s", want, gotSystem, gotUser)
+		}
+	}
+	if res.OptimizedText != "请先定位缓存失效的根因，暂不修改代码。" {
+		t.Fatalf("unexpected cleaned result: %q", res.OptimizedText)
+	}
+	if got := CleanOptimizedPrompt("<think>还在思考中没有闭合"); got != "" {
+		t.Fatalf("unclosed leading think block must yield empty, got %q", got)
+	}
+	if got := CleanOptimizedPrompt("抱歉，我无法完成此请求。"); got != "" {
+		t.Fatalf("refusal-only response must be rejected, got %q", got)
+	}
+	fencedDraft := "```go\nfunc foo() {}\n```"
+	if got := cleanOptimizedPromptForDraft(fencedDraft, fencedDraft, optimizePromptTags{rawTag: "RAW_PROMPT"}); got != fencedDraft {
+		t.Fatalf("fenced original draft should preserve fence, got %q", got)
+	}
+}

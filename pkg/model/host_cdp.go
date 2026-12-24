@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // HostCDPState 宿主 CDP 注入就绪状态枚举
@@ -42,16 +43,39 @@ const (
 	PromptOptimizeStyleConcise PromptOptimizeStyle = "concise"
 )
 
+// PromptOptimizeCustomPromptMaxRunes 限制用户自定义提示词优化附加指令的最大字符数。
+const PromptOptimizeCustomPromptMaxRunes = 1500
+
 // ComposerHUDConfig 宿主 Composer HUD 热注入与提示词优化偏好配置
 type ComposerHUDConfig struct {
-	AutoInject         bool                `json:"auto_inject"`
-	HideOctopus        bool                `json:"hide_octopus,omitempty"`
-	HideFileActions    bool                `json:"hide_file_actions,omitempty"`
-	PetSizeScale       int                 `json:"pet_size_scale,omitempty"`
-	PetSpeedScale      int                 `json:"pet_speed_scale,omitempty"`
-	PetStageThresholds []int               `json:"pet_stage_thresholds,omitempty"`
-	OptimizeStyle      PromptOptimizeStyle `json:"optimize_style"`
-	OptimizeModel      string              `json:"optimize_model"`
+	AutoInject               bool                `json:"auto_inject"`
+	HideOctopus              bool                `json:"hide_octopus,omitempty"`
+	HideFileActions          bool                `json:"hide_file_actions,omitempty"`
+	PetSizeScale             int                 `json:"pet_size_scale,omitempty"`
+	PetSpeedScale            int                 `json:"pet_speed_scale,omitempty"`
+	PetStageThresholds       []int               `json:"pet_stage_thresholds,omitempty"`
+	OptimizeStyle            PromptOptimizeStyle `json:"optimize_style"`
+	OptimizeModel            string              `json:"optimize_model"`
+	OptimizeCustomPrompt     string              `json:"optimize_custom_prompt,omitempty"`
+	OptimizeDisableWorkspace bool                `json:"optimize_disable_workspace,omitempty"`
+	OptimizeIncludeRules     bool                `json:"optimize_include_rules,omitempty"`
+	OptimizeDisableHistory   bool                `json:"optimize_disable_history,omitempty"`
+	OptimizeShortcut         string              `json:"optimize_shortcut,omitempty"`
+}
+
+// IncludeOptimizeWorkspace 返回提示词优化是否注入工作区轻上下文（默认开启）。
+func (c ComposerHUDConfig) IncludeOptimizeWorkspace() bool {
+	return !c.OptimizeDisableWorkspace
+}
+
+// IncludeOptimizeRules 返回提示词优化是否注入工作区规则文件摘要（默认关闭）。
+func (c ComposerHUDConfig) IncludeOptimizeRules() bool {
+	return c.OptimizeIncludeRules
+}
+
+// IncludeOptimizeHistory 返回提示词优化是否注入近期会话摘要（默认开启）。
+func (c ComposerHUDConfig) IncludeOptimizeHistory() bool {
+	return !c.OptimizeDisableHistory
 }
 
 // IsEnglishLanguage 判断给定语言标识是否为英文（如 en / en-US）。
@@ -80,10 +104,26 @@ func NormalizeComposerHUDConfig(cfg ComposerHUDConfig) ComposerHUDConfig {
 	// 提示词优化风格已收敛为统一简洁明了，旧配置中的其他枚举值统一归并为 concise
 	cfg.OptimizeStyle = PromptOptimizeStyleConcise
 	cfg.OptimizeModel = strings.TrimSpace(cfg.OptimizeModel)
+	cfg.OptimizeCustomPrompt = normalizeOptimizeCustomPrompt(cfg.OptimizeCustomPrompt)
+	cfg.OptimizeShortcut = NormalizePromptOptimizeShortcut(cfg.OptimizeShortcut)
 	cfg.PetSizeScale = normalizePetSizeScale(cfg.PetSizeScale)
 	cfg.PetSpeedScale = normalizePetSpeedScale(cfg.PetSpeedScale)
 	cfg.PetStageThresholds = normalizePetStageThresholds(cfg.PetStageThresholds)
 	return cfg
+}
+
+func normalizeOptimizeCustomPrompt(raw string) string {
+	text := strings.ReplaceAll(raw, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ""
+	}
+	if utf8.RuneCountInString(text) <= PromptOptimizeCustomPromptMaxRunes {
+		return text
+	}
+	runes := []rune(text)
+	return strings.TrimSpace(string(runes[:PromptOptimizeCustomPromptMaxRunes]))
 }
 
 func normalizePetSizeScale(raw int) int {
@@ -151,6 +191,7 @@ type PromptOptimizeRequest struct {
 	Style          PromptOptimizeStyle `json:"style,omitempty"`
 	ModelID        string              `json:"model_id,omitempty"`
 	ConversationID string              `json:"conversation_id,omitempty"`
+	PresetIDs      []string            `json:"preset_ids,omitempty"`
 }
 
 // PromptOptimizeResult 提示词增强优化结果
@@ -332,17 +373,19 @@ type ComposerHUDQuotaSummary struct {
 
 // ComposerHUDMetrics 推送给已注入宿主 Composer HUD 的完整指标快照
 type ComposerHUDMetrics struct {
-	ConversationID string                      `json:"conversation_id,omitempty"`
-	Language       string                      `json:"language,omitempty"`
-	SourceKind     string                      `json:"source_kind,omitempty"`
-	SourceLabel    string                      `json:"source_label,omitempty"`
-	RequestRefresh bool                        `json:"request_refresh,omitempty"`
-	Context        *ComposerHUDContextMetrics  `json:"context,omitempty"`
-	Performance    *ComposerHUDPerfMetrics     `json:"performance,omitempty"`
-	Routing        *ComposerHUDRoutingMetrics  `json:"routing,omitempty"`
-	Subagents      *ComposerHUDSubagentSummary `json:"subagents,omitempty"`
-	Quota          *ComposerHUDQuotaSummary    `json:"quota,omitempty"`
-	OptimizeStyle  PromptOptimizeStyle         `json:"optimize_style"`
-	OptimizeModel  string                      `json:"optimize_model,omitempty"`
-	UpdatedAt      int64                       `json:"updated_at"`
+	ConversationID   string                      `json:"conversation_id,omitempty"`
+	Language         string                      `json:"language,omitempty"`
+	SourceKind       string                      `json:"source_kind,omitempty"`
+	SourceLabel      string                      `json:"source_label,omitempty"`
+	RequestRefresh   bool                        `json:"request_refresh,omitempty"`
+	Context          *ComposerHUDContextMetrics  `json:"context,omitempty"`
+	Performance      *ComposerHUDPerfMetrics     `json:"performance,omitempty"`
+	Routing          *ComposerHUDRoutingMetrics  `json:"routing,omitempty"`
+	Subagents        *ComposerHUDSubagentSummary `json:"subagents,omitempty"`
+	Quota            *ComposerHUDQuotaSummary    `json:"quota,omitempty"`
+	OptimizeStyle    PromptOptimizeStyle         `json:"optimize_style"`
+	OptimizeModel    string                      `json:"optimize_model,omitempty"`
+	OptimizeCustom   bool                        `json:"optimize_custom,omitempty"`
+	OptimizeShortcut string                      `json:"optimize_shortcut,omitempty"`
+	UpdatedAt        int64                       `json:"updated_at"`
 }

@@ -78,11 +78,13 @@ func drainHUDPushQueue(ch <-chan string, firstID string) (queuedIDs []string, ha
 
 func broadcastHUDRefreshSignal(s *Deps) {
 	refreshPayload, err := json.Marshal(&model.ComposerHUDMetrics{
-		Language:       CurrentLanguage(s.ConfigStore),
-		RequestRefresh: true,
-		OptimizeStyle:  model.PromptOptimizeStyleConcise,
-		OptimizeModel:  CurrentOptimizeModel(s.ConfigStore),
-		UpdatedAt:      time.Now().UnixMilli(),
+		Language:         CurrentLanguage(s.ConfigStore),
+		RequestRefresh:   true,
+		OptimizeStyle:    model.PromptOptimizeStyleConcise,
+		OptimizeModel:    CurrentOptimizeModel(s.ConfigStore),
+		OptimizeCustom:   HasCustomOptimizePrompt(s.ConfigStore),
+		OptimizeShortcut: CurrentOptimizeShortcut(s.ConfigStore),
+		UpdatedAt:        time.Now().UnixMilli(),
 	})
 	if err == nil {
 		s.CDPManager.BroadcastMetrics(string(refreshPayload))

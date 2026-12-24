@@ -104,6 +104,22 @@ func CurrentOptimizeModel(cfgStore *store.ConfigStore) string {
 	return model.NormalizeComposerHUDConfig(cfgStore.GetComposerConfig()).OptimizeModel
 }
 
+// HasCustomOptimizePrompt 返回用户是否在 Studio 中保存了自定义优化提示词。
+func HasCustomOptimizePrompt(cfgStore *store.ConfigStore) bool {
+	if cfgStore == nil {
+		return false
+	}
+	return model.NormalizeComposerHUDConfig(cfgStore.GetComposerConfig()).OptimizeCustomPrompt != ""
+}
+
+// CurrentOptimizeShortcut 返回规范化后的提示词优化快捷键（空表示默认 Mod+KeyP，"none" 表示禁用）。
+func CurrentOptimizeShortcut(cfgStore *store.ConfigStore) string {
+	if cfgStore == nil {
+		return ""
+	}
+	return model.NormalizeComposerHUDConfig(cfgStore.GetComposerConfig()).OptimizeShortcut
+}
+
 // NormalizeConversationID 严格校验 Composer HUD 传入的会话 ID：
 // 空字符串及前端常见占位符视为“新会话（空绑定）”返回 ("", true)；
 // 含路径穿越、分隔符或超出合法标识规范的非空值返回 ("", false)。

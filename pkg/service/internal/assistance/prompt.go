@@ -69,6 +69,13 @@ func (s *Service) OptimizeAt(
 	if err != nil {
 		return nil, err
 	}
+	composerCfg := model.NormalizeComposerHUDConfig(appCfg.ComposerHUD)
+	contextText := s.buildOptimizeContext(opCtx, composerCfg, convID, lang)
+	mergedInstructions := model.MergePromptOptimizeInstructions(
+		composerCfg.OptimizeCustomPrompt,
+		req.PresetIDs,
+		!model.IsEnglishLanguage(lang),
+	)
 	selected := opt.ID
 	forceLocalProxy := opt.GroupName == "BYOK"
 	releaseSlot, guardErr := s.Guard.acquireOfficialOptimizeSlot(opCtx, convID, lang)
@@ -105,6 +112,8 @@ func (s *Service) OptimizeAt(
 		ModelID:            selected,
 		ConversationID:     convID,
 		Language:           lang,
+		CustomPrompt:       mergedInstructions,
+		ContextText:        contextText,
 		AuxiliaryExecution: execCtx.AuxiliaryExecution,
 		OnAttempt:          onAttempt,
 	})
