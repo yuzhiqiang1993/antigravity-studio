@@ -33,9 +33,9 @@ type systemCredentialReader interface {
 }
 
 type appStorageEmailCacheEntry struct {
-	stamp   fileStamp
-	email   string
-	modTime time.Time
+	stamp          fileStamp
+	email          string
+	loginChangedAt time.Time
 }
 
 func NewSystemCredentials(store SystemCredentialStore) *SystemCredentials {
@@ -51,40 +51,40 @@ func (c *SystemCredentials) invalidateEmail() {
 }
 
 func (c *SystemCredentials) readAppStorageEmailWithTime() (string, time.Time) {
-	path, err := statedb.ResolveAppStoragePath()
-	if err != nil || strings.TrimSpace(path) == "" {
-		return "", time.Time{}
+	entry := c.readAppStorageLogin()
+	if entry.stamp.modNano == 0 {
+		return entry.email, time.Time{}
 	}
-	return c.readAppStorageEmailFromPath(path)
+	// 切号重启核验仍需知道 App 是否在启动后写过文件。
+	return entry.email, time.Unix(0, entry.stamp.modNano)
 }
 
-func (c *SystemCredentials) readAppStorageEmailFromPath(path string) (string, time.Time) {
-	stamp := stampOf(path)
-	if stamp.modNano == 0 && stamp.size == 0 {
-		c.appStorageEmailCache.Delete(path)
-		return "", time.Time{}
+func (c *SystemCredentials) readAppStorageLogin() appStorageEmailCacheEntry {
+	path, err := statedb.ResolveAppStoragePath()
+	if err != nil || strings.TrimSpace(path) == "" {
+		return appStorageEmailCacheEntry{}
 	}
-	if cached, ok := c.appStorageEmailCache.Load(path); ok {
-		entry := cached.(appStorageEmailCacheEntry)
-		if entry.stamp == stamp {
-			return entry.email, entry.modTime
-		}
+	stamp := stampOf(path)
+	if stamp == (fileStamp{}) {
+		c.appStorageEmailCache.Delete(path)
+		return appStorageEmailCacheEntry{}
+	}
+	cached, _ := c.appStorageEmailCache.Load(path)
+	previous, _ := cached.(appStorageEmailCacheEntry)
+	if previous.stamp == stamp {
+		return previous
 	}
 	email, err := statedb.ReadAppStorageEmail(path)
 	if err != nil {
-		return "", time.Time{}
+		return appStorageEmailCacheEntry{}
 	}
-	cleaned := ""
-	if model.IsValidAccountEmail(email) {
-		cleaned = strings.TrimSpace(email)
+	entry := appStorageEmailCacheEntry{stamp: stamp, email: email, loginChangedAt: time.Unix(0, stamp.modNano)}
+	// App 也会因其它偏好变化重写整个文件，旧邮箱不能因此变成一次新登录。
+	if strings.EqualFold(previous.email, email) && previous.loginChangedAt.Before(entry.loginChangedAt) {
+		entry.loginChangedAt = previous.loginChangedAt
 	}
-	modTime := time.Unix(0, stamp.modNano)
-	c.appStorageEmailCache.Store(path, appStorageEmailCacheEntry{
-		stamp:   stamp,
-		email:   cleaned,
-		modTime: modTime,
-	})
-	return cleaned, modTime
+	c.appStorageEmailCache.Store(path, entry)
+	return entry
 }
 
 func (c *SystemCredentials) readSystemCredential(ctx context.Context, slot credentialSlot) (*SystemCredentialSnapshot, error) {

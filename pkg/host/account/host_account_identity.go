@@ -41,9 +41,17 @@ func (s *HostAccountSyncService) ObservedHostEmail(hostType model.HostType) stri
 	return s.observedByHost[hostType].email
 }
 
-// RecordObservedHostEmail 记录本地网关或切号事务确认的宿主当前登录账号，
-// 供无命令行 CSRF 令牌的新版宿主（如 Antigravity 2.34+）即时更新「当前登录」标记与默认目录账号。
+// RecordObservedHostEmail 从网关入站请求补充宿主登录态。
 func (s *HostAccountSyncService) RecordObservedHostEmail(hostType model.HostType, email string) {
+	s.recordHostEmail(hostType, email, false)
+}
+
+// RecordConfirmedHostEmail 仅用于已核验宿主运行态的切号结果。
+func (s *HostAccountSyncService) RecordConfirmedHostEmail(hostType model.HostType, email string) {
+	s.recordHostEmail(hostType, email, true)
+}
+
+func (s *HostAccountSyncService) recordHostEmail(hostType model.HostType, email string, confirmed bool) {
 	hostType, ok := s.canonicalObservedHost(hostType)
 	email = strings.TrimSpace(email)
 	if !ok || !model.IsValidAccountEmail(email) {
@@ -52,6 +60,13 @@ func (s *HostAccountSyncService) RecordObservedHostEmail(hostType model.HostType
 	now := time.Now()
 	s.mu.Lock()
 	if s.syncBlockedErr != nil || s.switching {
+		s.mu.Unlock()
+		return
+	}
+	// 旧进程的请求和异步邮箱解析可能在切号结束后才到达。
+	if confirmed {
+		s.confirmedByHost[hostType] = hostAccountActivity{email: email, at: now}
+	} else if last := s.confirmedByHost[hostType]; now.Sub(last.at) <= hostActiveGracePeriod && !strings.EqualFold(last.email, email) {
 		s.mu.Unlock()
 		return
 	}

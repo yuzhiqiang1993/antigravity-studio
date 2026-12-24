@@ -207,7 +207,7 @@ func (m *HostManager) fillAccountStatus(ctx context.Context, hostType model.Host
 	var accountErr error
 	if status.IsRunning {
 		if hostType == model.HostTypeApp || hostType == model.HostTypeCLI {
-			status.ActiveEmail, runtimeActive, accountErr = m.readHostAppOrCLIStatusContext(ctx, hostType, scan)
+			status.ActiveEmail, runtimeActive, status.ActiveEmailFromFallback, accountErr = m.readHostAppOrCLIStatusContext(ctx, hostType, scan)
 		} else {
 			status.ActiveEmail, accountErr = m.readHostActiveEmailContext(ctx, hostType, scan)
 		}
@@ -280,14 +280,12 @@ func setHostConfigurationState(status *model.HostDetailedStatus, hostType model.
 	}
 }
 
-func (m *HostManager) readHostAppOrCLIStatusContext(parent context.Context, hostType model.HostType, scan *hostScan) (*string, bool, error) {
+func (m *HostManager) readHostAppOrCLIStatusContext(parent context.Context, hostType model.HostType, scan *hostScan) (email *string, runtimeLocalKey, fromFallback bool, err error) {
 	var snapshots []ProcessSnapshot
 	if scan != nil {
 		snapshots = scan.processes
 	}
 	info, err := m.probeLanguageServerUserStatusFromSnapshotContext(parent, hostType, snapshots)
-	var runtimeLocalKey bool
-	var email *string
 	if info != nil {
 		runtimeLocalKey = info.IsUsingLocalGeminiAPIKey
 		if info.Email != "" && model.IsValidAccountEmail(info.Email) {
@@ -296,12 +294,12 @@ func (m *HostManager) readHostAppOrCLIStatusContext(parent context.Context, host
 		}
 	}
 	if err == nil && email != nil {
-		return email, runtimeLocalKey, nil
+		return email, runtimeLocalKey, false, nil
 	}
 	if observed := m.observedHostEmail(hostType); observed != "" {
-		return &observed, runtimeLocalKey, nil
+		return &observed, runtimeLocalKey, true, nil
 	}
-	return email, runtimeLocalKey, err
+	return email, runtimeLocalKey, false, err
 }
 
 // readHostActiveEmailContext 读取宿主运行态账号；静态凭据不作为运行态证据。
@@ -313,7 +311,7 @@ func (m *HostManager) readHostActiveEmailContext(parent context.Context, hostTyp
 		snapshots = scan.processes
 	}
 	if hostType == model.HostTypeApp || hostType == model.HostTypeCLI {
-		email, _, err := m.readHostAppOrCLIStatusContext(parent, hostType, scan)
+		email, _, _, err := m.readHostAppOrCLIStatusContext(parent, hostType, scan)
 		return email, err
 	}
 

@@ -45,6 +45,7 @@ type HostAccountSyncService struct {
 	appCliActiveAt          time.Time
 	activeByHost            map[model.HostType]hostAccountActivity
 	observedByHost          map[model.HostType]hostAccountActivity
+	confirmedByHost         map[model.HostType]hostAccountActivity
 	persistedObservedByHost map[model.HostType]hostAccountActivity
 	observedStatePath       string
 	generation              int64
@@ -63,10 +64,11 @@ func NewHostAccountSyncService(
 	onActiveChanged ...func(ideEmail, appCliEmail string),
 ) *HostAccountSyncService {
 	service := &HostAccountSyncService{
-		credentials:    credentials,
-		accountStore:   accountStore,
-		hostManager:    hostManager,
-		onQuotaRefresh: onQuotaRefresh,
+		confirmedByHost: make(map[model.HostType]hostAccountActivity),
+		credentials:     credentials,
+		accountStore:    accountStore,
+		hostManager:     hostManager,
+		onQuotaRefresh:  onQuotaRefresh,
 	}
 	if len(onActiveChanged) > 0 {
 		service.onActiveChanged = onActiveChanged[0]
@@ -190,6 +192,7 @@ func (s *HostAccountSyncService) PrepareForSwitch(appCli, ide bool) {
 		for _, hostType := range []model.HostType{model.HostTypeApp, model.HostTypeCLI, model.HostTypeVSCode} {
 			delete(s.activeByHost, hostType)
 			delete(s.observedByHost, hostType)
+			delete(s.confirmedByHost, hostType)
 		}
 		shouldPersist = s.clearPersistedObservedLocked(model.HostTypeApp, model.HostTypeCLI, model.HostTypeVSCode) || shouldPersist
 	}
@@ -197,6 +200,7 @@ func (s *HostAccountSyncService) PrepareForSwitch(appCli, ide bool) {
 		s.ideActiveEmail = ""
 		s.ideActiveAt = time.Time{}
 		delete(s.observedByHost, model.HostTypeIDE)
+		delete(s.confirmedByHost, model.HostTypeIDE)
 		shouldPersist = s.clearPersistedObservedLocked(model.HostTypeIDE) || shouldPersist
 	}
 	s.mu.Unlock()
@@ -251,7 +255,7 @@ func (s *HostAccountSyncService) SyncContext(ctx context.Context) error {
 		return err
 	}
 
-	nextIDE, nextAppCli, activeChanged, validGen := s.applySyncedActiveState(generation, ideEvidence, appCliEvidence, runtimeEmails)
+	nextIDE, nextAppCli, activeChanged, validGen := s.applySyncedActiveState(generation, hosts, ideEvidence, appCliEvidence, runtimeEmails)
 	if !validGen {
 		return nil
 	}
@@ -267,6 +271,7 @@ func (s *HostAccountSyncService) SyncContext(ctx context.Context) error {
 
 func (s *HostAccountSyncService) applySyncedActiveState(
 	generation int64,
+	hosts []model.HostDetailedStatus,
 	ideEvidence HostAccountEvidence,
 	appCliEvidence HostAccountEvidence,
 	runtimeEmails map[model.HostType]string,
@@ -276,6 +281,16 @@ func (s *HostAccountSyncService) applySyncedActiveState(
 	if generation != s.generation {
 		s.mu.Unlock()
 		return "", "", false, false
+	}
+	// 只让宿主自己报告的登录态续期。网关或本地文件回填的邮箱不能给自己续期。
+	for _, h := range hosts {
+		ht := normalizeObservedHostType(h.Type)
+		if !h.IsRunning || h.ActiveEmailFromFallback || h.ActiveEmail == nil || !model.IsValidAccountEmail(*h.ActiveEmail) {
+			continue
+		}
+		if ht == model.HostTypeIDE || runtimeEmails[ht] != "" {
+			s.confirmedByHost[ht] = hostAccountActivity{email: strings.TrimSpace(*h.ActiveEmail), at: now}
+		}
 	}
 	wasIDEWithinGrace := s.ideActiveEmail != "" &&
 		(s.ideActiveAt.IsZero() || now.Sub(s.ideActiveAt) <= hostActiveGracePeriod)
@@ -359,9 +374,10 @@ func (s *HostAccountSyncService) reconcileObservedHosts(hosts []model.HostDetail
 		}
 	}
 	s.mu.Lock()
-	for ht := range s.observedByHost {
+	for _, ht := range []model.HostType{model.HostTypeApp, model.HostTypeCLI, model.HostTypeVSCode, model.HostTypeIDE} {
 		if !running[ht] {
 			delete(s.observedByHost, ht)
+			delete(s.confirmedByHost, ht)
 		}
 	}
 	s.mu.Unlock()
@@ -376,12 +392,13 @@ func (s *HostAccountSyncService) reconcileObservedHosts(hosts []model.HostDetail
 		if ht == "" {
 			continue
 		}
-		if h.ActiveEmail != nil && model.IsValidAccountEmail(*h.ActiveEmail) {
+		if !h.ActiveEmailFromFallback && h.ActiveEmail != nil && model.IsValidAccountEmail(*h.ActiveEmail) {
 			continue
 		}
+		h.ActiveEmail = nil
 		if email := s.FallbackRunningHostEmail(ht); model.IsValidAccountEmail(email) {
-			emailCopy := email
-			h.ActiveEmail = &emailCopy
+			h.ActiveEmail = &email
+			h.ActiveEmailFromFallback = true
 		}
 	}
 	return enriched
