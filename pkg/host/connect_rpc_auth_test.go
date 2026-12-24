@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -115,5 +117,75 @@ func TestConnectRPCAuthRequiredShortCircuitsAndCachesByPID(t *testing.T) {
 	}
 	if setURLCalls.Load() != 1 {
 		t.Fatalf("expected 1 SetCloudCodeURL delivery, got %d", setURLCalls.Load())
+	}
+}
+
+func TestResolveActiveEndpointFallsBackToDaemonMetadataAndPrioritizesPort(t *testing.T) {
+	var sawHeaders atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/Heartbeat") {
+			if r.Header.Get("X-Codeium-Csrf-Token") == "daemon-secret-token" &&
+				r.Header.Get("x-antigravity-csrf-token") == "daemon-secret-token" {
+				sawHeaders.Add(1)
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	parsed, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatalf("parse server url: %v", err)
+	}
+	port, err := strconv.Atoi(parsed.Port())
+	if err != nil {
+		t.Fatalf("parse server port: %v", err)
+	}
+
+	daemonDir := t.TempDir()
+	// 干扰项 1：历史残留 PID 文件（不应命中）
+	if err := os.WriteFile(filepath.Join(daemonDir, "hub_11111.json"), []byte(`{"pid":99999,"httpPort":`+strconv.Itoa(port)+`,"csrfToken":"wrong-pid-token"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// 干扰项 2：同 PID 但端口不在 listeningPorts（不应命中）
+	if err := os.WriteFile(filepath.Join(daemonDir, "hub_22222.json"), []byte(`{"pid":51234,"httpPort":65001,"csrfToken":"wrong-port-token"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// 正确项：PID 与监听端口均匹配
+	if err := os.WriteFile(filepath.Join(daemonDir, "hub_"+strconv.Itoa(port)+".json"), []byte(`{"pid":51234,"httpsPort":0,"httpPort":`+strconv.Itoa(port)+`,"csrfToken":"daemon-secret-token"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	rpc := NewConnectRPCHandler()
+	rpc.daemonDirForCandidate = func(LSCandidate) string { return daemonDir }
+	rpc.SetTestTransportHooks(
+		nil,
+		func(context.Context, int) ([]int, error) {
+			return []int{65002, port}, nil
+		},
+		srv.Client(),
+	)
+
+	cand := LSCandidate{
+		PID:            51234,
+		HostType:       model.HostTypeApp,
+		AppDataDir:     model.AppDataDirName,
+		CommandLine:    `/Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --app_data_dir antigravity`,
+		executablePath: `/Applications/Antigravity.app/Contents/Resources/bin/language_server`,
+		startTime:      3003,
+	}
+	ep, err := rpc.ResolveActiveEndpoint(context.Background(), cand)
+	if err != nil {
+		t.Fatalf("ResolveActiveEndpoint failed: %v", err)
+	}
+	if ep.Port != port || ep.CSRFToken != "daemon-secret-token" {
+		t.Fatalf("resolved endpoint = (port=%d, token=%q), want (%d, daemon-secret-token)", ep.Port, ep.CSRFToken, port)
+	}
+	if sawHeaders.Load() == 0 {
+		t.Fatal("expected daemon csrf token header on Heartbeat request")
 	}
 }

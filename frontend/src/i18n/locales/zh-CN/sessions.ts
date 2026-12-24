@@ -14,6 +14,7 @@ export const ZH_SESSIONS = {
   sessionsMoveExisting: "现有工程",
   sessionsMovePathHint: "确认后将按新路径归类",
   sessionsMoveCurrent: "当前",
+  sessionsMovePendingHostHint: "已写入本地会话库，运行中的客户端仍保留旧缓存（$hosts），重启对应客户端后即可看到新归属。",
   sessionsRenameGeneratingHint: "正在生成候选标题…",
   sessionsRenameSuggestHint: "让 AI 生成 4 个候选标题，点击即可填入微调",
   sessionsRenameCandidates: "共 $count 个候选，点选后可直接确认",

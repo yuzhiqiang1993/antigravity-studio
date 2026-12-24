@@ -42,10 +42,14 @@ export function useSessionMutations({
     if (!moveTargetSessions || moveTargetSessions.length === 0) return;
     let movedCount = 0;
     const failures: string[] = [];
+    const pendingHosts = new Set<string>();
     for (const session of moveTargetSessions) {
       try {
-        await StudioApi.moveSessionWorkspace(session.id, targetWorkspace);
+        const res = await StudioApi.moveSessionWorkspace(session.id, targetWorkspace);
         movedCount++;
+        for (const host of res.pending_hosts) {
+          if (host.trim()) pendingHosts.add(host.trim());
+        }
       } catch (err: unknown) {
         failures.push(`${session.title}: ${readErrorMessage(err) || t('sessionsMoveWorkspaceFailed')}`);
       }
@@ -57,10 +61,21 @@ export function useSessionMutations({
       throw new Error(message);
     }
 
+    const pendingNotice = pendingHosts.size > 0
+      ? t('sessionsMovePendingHostHint', { hosts: formatPendingMoveHosts([...pendingHosts], t) })
+      : '';
     if (failures.length > 0) {
       notify.warning([
         t('sessionsBatchMovePartial', { success: movedCount, failed: failures.length }),
         ...failures,
+        ...(pendingNotice ? [pendingNotice] : []),
+      ].join('\n'));
+    } else if (pendingNotice) {
+      notify.warning([
+        t(movedCount > 1 ? 'sessionsBatchMoveSuccess' : 'sessionsMoveWorkspaceSuccess', {
+          count: movedCount, folder: targetWorkspace,
+        }),
+        pendingNotice,
       ].join('\n'));
     } else {
       notify.success(t(movedCount > 1 ? 'sessionsBatchMoveSuccess' : 'sessionsMoveWorkspaceSuccess', {
@@ -70,6 +85,25 @@ export function useSessionMutations({
   };
 
   return { ...actions, handleConfirmRename, handleConfirmMove };
+}
+
+function formatPendingMoveHosts(hosts: string[], t: TranslationContext['t']): string {
+  const labels = hosts.map((host) => {
+    switch (host.toLowerCase()) {
+      case 'app':
+        return t('usageSourceApp');
+      case 'ide':
+        return t('usageSourceIde');
+      case 'cli':
+        return t('usageSourceCli');
+      case 'extension':
+      case 'vscode':
+        return t('usageSourceVsCode');
+      default:
+        return host;
+    }
+  });
+  return [...new Set(labels)].join(' / ');
 }
 
 function useSessionRowActions(

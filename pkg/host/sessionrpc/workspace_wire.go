@@ -17,6 +17,7 @@ type nativeTitleReply struct {
 		Annotations struct {
 			Title string `json:"title"`
 		} `json:"annotations"`
+		TrajectoryMetadata *sessionWorkspaceMetadata `json:"trajectoryMetadata"`
 	} `json:"trajectorySummaries"`
 }
 

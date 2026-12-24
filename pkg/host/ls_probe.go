@@ -255,11 +255,6 @@ func (p *languageServerPorts) languageServerCandidates(ctx context.Context, host
 		if snapshot.PID <= 0 || !matchesLanguageServerHost(model.HostType(hostType), snapshot) {
 			continue
 		}
-		token := csrfFlag.extract(snapshot.CommandLine)
-		if token == "" {
-			failures = append(failures, fmt.Errorf("LS user status token unavailable for PID %d", snapshot.PID))
-			continue
-		}
 		owner, _ := languageServerHost(snapshot)
 		identity := lsPortIdentity{PID: snapshot.PID, HostType: owner, CommandLine: snapshot.CommandLine, executablePath: snapshot.executablePath, ancestryOwner: snapshot.ancestryOwner, ancestryKey: snapshot.ancestryKey, startTime: snapshot.startTime, cacheUnsafe: snapshot.startTimeUnverified || (snapshot.ancestryOwner != "" && snapshot.ancestryKey == "")}
 		// Both cached and command-line ports are hints only. A port can be
@@ -270,9 +265,25 @@ func (p *languageServerPorts) languageServerCandidates(ctx context.Context, host
 			failures = append(failures, err)
 			continue
 		}
+		token := csrfFlag.extract(snapshot.CommandLine)
+		daemonPort := 0
+		if token == "" {
+			daemonDir := defaultDaemonMetadataDir(owner, dataDirFlag.extract(snapshot.CommandLine))
+			if tok, prefPort, ok := lookupDaemonMetadata(daemonDir, snapshot.PID, discovered); ok {
+				token = tok
+				daemonPort = prefPort
+			}
+		}
+		if token == "" {
+			failures = append(failures, fmt.Errorf("LS user status token unavailable for PID %d", snapshot.PID))
+			continue
+		}
 		var ports []int
 		if port := p.preferred(identity, discovered); port > 0 {
 			ports = append(ports, port)
+		}
+		if daemonPort > 0 && ContainsPort(discovered, daemonPort) {
+			ports = appendUniquePort(ports, daemonPort)
 		}
 		if port, err := strconv.Atoi(httpsPortFlag.extract(snapshot.CommandLine)); err == nil && ContainsPort(discovered, port) {
 			ports = appendUniquePort(ports, port)
