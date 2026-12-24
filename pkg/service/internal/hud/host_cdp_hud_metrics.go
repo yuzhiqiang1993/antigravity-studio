@@ -37,12 +37,12 @@ func BuildMetrics(
 	convID, ok := NormalizeConversationID(conversationID)
 	if !ok || convID == "" {
 		out := buildEmptyComposerHUDMetrics("", style, lang, nowMs)
+		family := resolveHUDQuotaFamilyFromModel(resolveHUDDOMModelID(s.CatalogProbe, s.ConfigStore, domModelLabel))
 		out.Quota = buildComposerHUDQuotaSummary(s, ctx, hostType, "", out, nowMs/1000)
-		if out.Quota != nil && out.Quota.ActiveFamily == "" {
-			if domModel := resolveHUDDOMModelID(s.CatalogProbe, s.ConfigStore, domModelLabel); domModel != "" {
-				out.Quota.ActiveFamily = resolveHUDQuotaFamilyFromModel(domModel)
-			}
+		if out.Quota != nil {
+			out.Quota.ActiveFamily = family
 		}
+		out.PoolQuota = buildHUDPoolQuota(s, ctx, hostType, "", out, family, nowMs/1000)
 		out.OptimizeModel = optModel
 		out.OptimizeCustom = optCustom
 		out.OptimizeShortcut = optShortcut
@@ -85,6 +85,7 @@ func BuildMetrics(
 	}
 	out.Subagents = subagents
 	out.Quota = buildComposerHUDQuotaSummary(s, ctx, hostType, convID, out, nowMs/1000)
+	out.PoolQuota = buildHUDPoolQuota(s, ctx, hostType, convID, out, resolveHUDQuotaActiveFamily(out), nowMs/1000)
 	if out.Performance != nil && inFlightSubTokens > 0 {
 		out.Performance.SessionTotalTokens += inFlightSubTokens
 		out.Performance.SessionOutputTokens += inFlightSubTokens

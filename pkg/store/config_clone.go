@@ -121,6 +121,7 @@ func cloneAppConfigStruct(cfg model.AppConfig) model.AppConfig {
 	cfg.CustomHostPaths = maps.Clone(cfg.CustomHostPaths)
 	cfg.CustomHostLaunchArgs = maps.Clone(cfg.CustomHostLaunchArgs)
 	cfg.AccountPoolRelayConfig = cloneAccountPoolRelayConfig(cfg.AccountPoolRelayConfig)
+	cfg.ComposerHUD.PoolSidebar = clonePtr(cfg.ComposerHUD.PoolSidebar)
 	cfg.LastSwitchApplyToIDE = clonePtr(cfg.LastSwitchApplyToIDE)
 	cfg.LastSwitchApplyToAppCLI = clonePtr(cfg.LastSwitchApplyToAppCLI)
 	cfg.IgnoredVersion = clonePtr(cfg.IgnoredVersion)

@@ -132,7 +132,7 @@ func TestTierFromEvidence(t *testing.T) {
 		{"", "", model.TierFree, false},
 	}
 	for _, c := range cases {
-		got, known := tierFromEvidence(c.id, c.name)
+		got, known := model.TierFromEvidence(c.id, c.name)
 		if got != c.want || known != c.known {
 			t.Fatalf("tierFromEvidence(%q,%q) = %s,%v want %s,%v", c.id, c.name, got, known, c.want, c.known)
 		}

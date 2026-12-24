@@ -34,6 +34,7 @@ const (
 	hudBridgeActionOptimize    = "optimize_prompt"
 	hudBridgeActionFileInspect = "file_action_inspect"
 	hudBridgeActionFileRun     = "file_action_run"
+	hudBridgeActionSaveDisplay = "save_display_prefs"
 )
 
 // GetHostCDPStatus 探测并返回 App / IDE / VS Code 三端宿主的 CDP 调试与注入状态。

@@ -337,7 +337,7 @@ func TestGetActiveComposerPetPreviewStates(t *testing.T) {
 }
 
 func TestComposerConfigLifecycleAndNormalization(t *testing.T) {
-	svc, _ := newTestStudioServiceForCDP(t)
+	svc, paths := newTestStudioServiceForCDP(t)
 
 	initial, err := svc.GetComposerConfig()
 	if err != nil {
@@ -358,6 +358,17 @@ func TestComposerConfigLifecycleAndNormalization(t *testing.T) {
 		AutoInject:    true,
 		OptimizeStyle: "structured",
 		OptimizeModel: "  gemini-3-flash  ",
+		HidePoolQuota: true,
+		PoolSidebar: &model.ComposerHUDSidebarConfig{
+			Enabled:          true,
+			Expanded:         true,
+			ShowPoolQuota:    true,
+			PoolFamily:       "both",
+			PoolWindow:       "5h",
+			ShowPoolMembers:  true,
+			ShowHostAccount:  true,
+			ShowAccountQuota: true,
+		},
 	})
 	if err != nil {
 		t.Fatalf("SaveComposerConfig: %v", err)
@@ -378,6 +389,14 @@ func TestComposerConfigLifecycleAndNormalization(t *testing.T) {
 	if !reflect.DeepEqual(appCfg.ComposerHUD, saved) {
 		t.Fatalf("GetConfig().ComposerHUD=%+v want %+v", appCfg.ComposerHUD, saved)
 	}
+	reopened, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.GetComposerConfig(); !got.HidePoolQuota ||
+		got.PoolSidebar == nil || !got.PoolSidebar.Enabled || !got.PoolSidebar.Expanded || got.PoolSidebar.PoolFamily != "both" || got.PoolSidebar.PoolWindow != "5h" || !got.PoolSidebar.ShowHostAccount || !got.PoolSidebar.ShowAccountQuota {
+		t.Fatalf("unexpected persisted HUD pool layout: sidebar=%+v", got.PoolSidebar)
+	}
 
 	// 无效风格应回退为 concise，同时保留并规范化宠物倍率与阶段阈值
 	if err := svc.SaveComposerConfig(model.ComposerHUDConfig{
@@ -397,6 +416,70 @@ func TestComposerConfigLifecycleAndNormalization(t *testing.T) {
 	if normalized.OptimizeStyle != model.PromptOptimizeStyleConcise || normalized.OptimizeModel != "deepseek-chat" ||
 		normalized.PetSizeScale != 150 || normalized.PetSpeedScale != 200 || !slices.Equal(normalized.PetStageThresholds, []int{30, 60}) {
 		t.Fatalf("unexpected normalized composer config: %+v", normalized)
+	}
+}
+
+func TestComposerBridgeSaveDisplayPrefs(t *testing.T) {
+	svc, paths := newTestStudioServiceForCDP(t)
+	if err := svc.accountStore.SaveQuotaSnapshot("pref-fixture", model.AccountQuotaSnapshot{Models: []model.ModelQuotaInfo{{ID: "gemini-3-flash"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SaveComposerConfig(model.ComposerHUDConfig{
+		AutoInject:           true,
+		OptimizeModel:        "gemini-3-flash",
+		OptimizeCustomPrompt: "keep-custom",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	revBefore := svc.GetConfig().ConfigRevision
+
+	// 客户端通过 save_display_prefs 仅更新展示布局，严禁覆盖 AutoInject / OptimizeModel 等敏感字段。
+	reqPayload := `{"action":"save_display_prefs","hide_pool_quota":false,"pool_sidebar":{"enabled":true,"expanded":true,"show_pool_quota":true,"pool_family":"gemini","pool_window":"5h","show_pool_members":false,"show_host_account":true,"show_dispatch_account":false,"show_account_quota":true,"compact_top_bar":false},"pool_quota_slots":[{"position":"metrics","family":"both"},{"position":"fold","family":"claude","window":"weekly","show_members":true}]}`
+	raw, err := svc.composer().Handle(t.Context(), model.HostTypeApp, "fixture", reqPayload)
+	if err != nil {
+		t.Fatalf("save_display_prefs: %v", err)
+	}
+	var resp struct {
+		OK            bool                            `json:"ok"`
+		HidePoolQuota bool                            `json:"hide_pool_quota"`
+		PoolSidebar   *model.ComposerHUDSidebarConfig `json:"pool_sidebar"`
+	}
+	if err := json.Unmarshal([]byte(raw), &resp); err != nil || !resp.OK {
+		t.Fatalf("unexpected bridge response: raw=%s err=%v", raw, err)
+	}
+	if svc.GetConfig().ConfigRevision <= revBefore {
+		t.Fatalf("expected ConfigRevision increment after save_display_prefs")
+	}
+	reopened, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := reopened.GetComposerConfig()
+	if !got.AutoInject || got.OptimizeModel != "gemini-3-flash" || got.OptimizeCustomPrompt != "keep-custom" {
+		t.Fatalf("non-display fields were modified: %+v", got)
+	}
+	if got.HidePoolQuota ||
+		got.PoolSidebar == nil || !got.PoolSidebar.Enabled || !got.PoolSidebar.Expanded || got.PoolSidebar.PoolFamily != "gemini" || !got.PoolSidebar.ShowHostAccount || !got.PoolSidebar.ShowAccountQuota {
+		t.Fatalf("unexpected persisted display prefs: %+v", got)
+	}
+
+	// 隐藏总开关后，get_metrics 仍透传 hidden=true 及历史侧栏配置以便在 Studio 重新开启时恢复。
+	if _, err := svc.composer().Handle(t.Context(), model.HostTypeApp, "fixture", `{"action":"save_display_prefs","hide_pool_quota":true}`); err != nil {
+		t.Fatalf("hide via save_display_prefs: %v", err)
+	}
+	metricsRaw, err := svc.composer().Handle(t.Context(), model.HostTypeApp, "fixture", `{"action":"get_metrics"}`)
+	if err != nil {
+		t.Fatalf("get_metrics when hidden: %v", err)
+	}
+	var metricsResp struct {
+		PoolQuota *model.ComposerHUDPoolQuota `json:"pool_quota"`
+	}
+	if err := json.Unmarshal([]byte(metricsRaw), &metricsResp); err != nil || metricsResp.PoolQuota == nil {
+		t.Fatalf("expected pool_quota metadata when hidden: raw=%s err=%v", metricsRaw, err)
+	}
+	if !metricsResp.PoolQuota.Hidden || len(metricsResp.PoolQuota.Families) != 0 ||
+		metricsResp.PoolQuota.Sidebar == nil || !metricsResp.PoolQuota.Sidebar.Expanded {
+		t.Fatalf("unexpected hidden pool_quota payload: %+v", metricsResp.PoolQuota)
 	}
 }
 

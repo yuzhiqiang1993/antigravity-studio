@@ -61,6 +61,27 @@ const (
 	TierEnterprise AccountTier = "ENTERPRISE"
 )
 
+// TierFromEvidence 根据层级 id / name 判定套餐；known=false 表示无法识别。
+func TierFromEvidence(id, name string) (AccountTier, bool) {
+	id = strings.ToLower(strings.TrimSpace(id))
+	name = strings.ToLower(strings.TrimSpace(name))
+	switch {
+	case strings.Contains(id, "ultra"), strings.Contains(name, "ultra"):
+		return TierUltra, true
+	case strings.Contains(id, "enterprise"), strings.Contains(name, "enterprise"):
+		return TierEnterprise, true
+	case id == "g1-pro-tier", strings.Contains(id, "pro"), strings.Contains(id, "premium"), strings.Contains(name, "google ai pro"), strings.Contains(name, "ai premium"):
+		return TierPro, true
+	case id == "free-tier", strings.Contains(name, "starter"), strings.Contains(name, "free"):
+		return TierFree, true
+	case strings.Contains(id, "standard"), strings.Contains(id, "basic"):
+		// 需要付费许可的 standard/basic 层级。
+		return TierPro, true
+	default:
+		return TierFree, false
+	}
+}
+
 // UltraTier 表示用户手动标记的 Ultra 套餐倍率档位（空串表示按快照自动推断）。
 type UltraTier = string
 
