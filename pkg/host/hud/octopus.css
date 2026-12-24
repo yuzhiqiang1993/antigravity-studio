@@ -21,7 +21,7 @@
   pointer-events: none;
   user-select: none;
 }
-.agy-studio-octo[hidden], body:has(.agy-studio-hud-popover.is-open) .agy-studio-octo { display: none; }
+.agy-studio-octo[hidden] { display: none; }
 .agy-studio-octo[data-theme='dark'] {
   --octo-offset: -4;
   --octo-water: #52dafa;

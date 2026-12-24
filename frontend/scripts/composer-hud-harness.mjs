@@ -222,6 +222,10 @@ export function createFakeDOMSandbox(options = {}) {
     return parts.some((part) => {
       if (part === '[data-studio-hud="1"]') return el.getAttribute('data-studio-hud') === '1';
       if (part === '[data-studio-hud-top="1"]') return el.getAttribute('data-studio-hud-top') === '1';
+      if (part === '[data-studio-hud-sidebar="1"]') return el.getAttribute('data-studio-hud-sidebar') === '1';
+      if (part === '[data-testid="app-sidebar"]') return el.getAttribute('data-testid') === 'app-sidebar';
+      if (part === '[data-studio-sidebar-anchor="1"]') return el.getAttribute('data-studio-sidebar-anchor') === '1';
+      if (part === '[data-testid="conversation-row-sidebar"]') return el.getAttribute('data-testid') === 'conversation-row-sidebar';
       if (part === '[data-studio-hud-marquee="1"]') return el.getAttribute('data-studio-hud-marquee') === '1';
       if (part === '[data-studio-hud-portal="1"]' || part === '[data-studio-hud-portal]') return el.getAttribute('data-studio-hud-portal') !== null;
       if (part === "a[href^='file://']" || part === 'a[href^="file://"]') {

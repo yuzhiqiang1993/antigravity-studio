@@ -1,3 +1,89 @@
+  function isTopBarPopover(pop) {
+    var els = state.els;
+    if (!pop || !els) return false;
+    if (pop === els.perfPop || pop === els.subagentPop) return true;
+    return pop === els.quotaPop && pop.getAttribute("data-sb-anchor") !== "1";
+  }
+
+  function restoreTopPopoverHome(pop) {
+    if (!pop || !pop.classList.contains("is-top-portal")) return;
+    pop.classList.remove("is-top-portal");
+    if (typeof pop.removeAttribute === "function") pop.removeAttribute("data-studio-hud-portal");
+    pop.style.width = "";
+    pop.style.left = "";
+    pop.style.right = "";
+    pop.style.bottom = "";
+    pop.style.maxHeight = "";
+    if (state.els && state.els.topInner && pop.parentNode !== state.els.topInner) {
+      state.els.topInner.appendChild(pop);
+    }
+  }
+
+  // 打开顶栏浮层时提升至 document.body 根层级，确保在任何宿主堆叠上下文下都稳定遮盖精灵（z-index: 32）。
+  function portalTopPopover(pop) {
+    var els = state.els;
+    if (!els || !els.topInner || !isTopBarPopover(pop)) return false;
+    var innerRect = typeof els.topInner.getBoundingClientRect === "function" ? els.topInner.getBoundingClientRect() : null;
+    if (!innerRect || !(innerRect.width > 0) || !(innerRect.top > 0) || !document.body) return false;
+    var vw = window.innerWidth || document.documentElement.clientWidth || 800;
+    var vh = window.innerHeight || document.documentElement.clientHeight || 700;
+    var innerRight = typeof innerRect.right === "number" ? innerRect.right : (innerRect.left + innerRect.width);
+    var cap = pop === els.subagentPop ? 440 : (pop === els.quotaPop ? 332 : 340);
+    var width = Math.min(innerRect.width, cap, vw - 16);
+    var rawLeft = innerRect.left;
+    if (pop === els.quotaPop && els.quotaTrigger && typeof els.quotaTrigger.getBoundingClientRect === "function") {
+      var qRect = els.quotaTrigger.getBoundingClientRect();
+      if (qRect && qRect.width > 0) rawLeft = qRect.left + qRect.width / 2 - width / 2;
+    } else if (pop === els.subagentPop) {
+      var sRect = els.subagentTrigger && typeof els.subagentTrigger.getBoundingClientRect === "function" ? els.subagentTrigger.getBoundingClientRect() : null;
+      var anchorRight = (sRect && sRect.width > 0) ? (typeof sRect.right === "number" ? sRect.right : sRect.left + sRect.width) : innerRight;
+      rawLeft = anchorRight - width;
+    }
+    var minLeft = Math.max(8, innerRect.left);
+    var maxLeft = Math.max(minLeft, Math.min(innerRight - width, vw - width - 8));
+    var left = Math.round(Math.max(8, Math.min(Math.max(minLeft, rawLeft), maxLeft)));
+    var bottom = Math.max(8, Math.round(vh - innerRect.top + 7));
+    if (pop.parentNode !== document.body) document.body.appendChild(pop);
+    pop.setAttribute("data-studio-hud-portal", "1");
+    pop.classList.add("is-top-portal");
+    pop.style.width = Math.round(width) + "px";
+    pop.style.left = left + "px";
+    pop.style.right = "auto";
+    pop.style.bottom = bottom + "px";
+    pop.style.maxHeight = Math.max(0, Math.floor(innerRect.top - 16)) + "px";
+    if (typeof syncPortalTheme === "function") syncPortalTheme(pop);
+    return true;
+  }
+
+  function repositionTopPopover(pop) {
+    if (!pop || !pop.classList.contains("is-open") || !isTopBarPopover(pop)) return;
+    if (!portalTopPopover(pop)) fitTopPopover(pop);
+  }
+
+  function setHudPopoverOpen(pop, open) {
+    if (!pop || pop.classList.contains("is-open") === open) return;
+    if (open) {
+      if (isTopBarPopover(pop)) {
+        if (!portalTopPopover(pop)) fitTopPopover(pop);
+      } else {
+        fitTopPopover(pop);
+      }
+      setClassFlag(pop, "is-open", true);
+      state.openHudPopover = pop;
+      return;
+    }
+    setClassFlag(pop, "is-open", false);
+    restoreTopPopoverHome(pop);
+    if (state.openHudPopover === pop) state.openHudPopover = null;
+  }
+
+  function fitTopPopover(pop) {
+    var inner = state.els && state.els.topInner;
+    if (!pop || !inner || pop.parentNode !== inner) return;
+    var rect = inner.getBoundingClientRect();
+    pop.style.maxHeight = Math.max(0, Math.floor(rect.top - 16)) + "px";
+  }
+
   function adjustPopoverAlign(triggerEl, popEl, minWidthPx) {
     try {
       var rect = triggerEl.getBoundingClientRect();

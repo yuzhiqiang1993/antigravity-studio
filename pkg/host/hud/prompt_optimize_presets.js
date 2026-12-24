@@ -387,7 +387,7 @@
   function closeOptimizePresetPopover() {
     state.optPresetAnchor = null;
     if (state.optPresetPop) {
-      state.optPresetPop.classList.remove("is-open");
+      setHudPopoverOpen(state.optPresetPop, false);
       state.optPresetPop.classList.remove("is-below");
     }
     if (state.els && state.els.optMenuBtn) {
@@ -406,7 +406,7 @@
     var pop = ensureOptimizePresetPopover();
     renderOptimizePresetPopover();
     positionOptimizePresetPopover(resolvedAnchor, pop);
-    pop.classList.add("is-open");
+    setHudPopoverOpen(pop, true);
     if (state.els && state.els.optMenuBtn) {
       state.els.optMenuBtn.classList.add("is-open");
       state.els.optMenuBtn.setAttribute("aria-expanded", "true");

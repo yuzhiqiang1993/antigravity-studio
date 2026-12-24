@@ -363,14 +363,6 @@
     return (v / 1000).toFixed(2) + " s";
   }
 
-  function formatFoldLatencySummary(ttftValid, ttftText, durValid, durText, tpsValid, tpsText) {
-    var parts = [];
-    if (ttftValid) parts.push(ttftText);
-    if (durValid) parts.push(durText);
-    if (tpsValid) parts.push(tpsText);
-    return parts.length > 0 ? parts.join(" · ") : "-";
-  }
-
   function setTextIfChanged(node, text) {
     if (!node) {
       return;

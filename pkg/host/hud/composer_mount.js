@@ -26,6 +26,9 @@
           return;
         }
         updateCompactMode(footer);
+        alignPoolDetails(state.els);
+        if (typeof alignSidebarLauncher === "function") alignSidebarLauncher();
+        repositionTopPopover(state.openHudPopover);
         if (state.octopus) {
           positionOctopus();
         }
@@ -122,12 +125,15 @@
       applyCollapseState(state.topCollapsed);
       observeFooterResize(footer);
       syncTheme(footer);
+      if (typeof alignSidebarLauncher === "function") alignSidebarLauncher();
       syncOptimizeButtonVisibility(footer);
       checkConversationSwitch();
       return;
     }
 
+    closePoolDetails(state.els);
     if (!hasValidHud) {
+      if (state.els) state.els.poolDetails = null;
       removeAllByAttr(HUD_ATTR);
       removeAllByAttr("data-studio-hud-portal", state.octopus && state.octopus.lane);
       pruneDetachedI18nBindings();

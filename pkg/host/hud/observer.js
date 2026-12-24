@@ -58,6 +58,9 @@
       if (state.els && state.els.ctxPop && state.els.ctxPop.contains(target)) {
         continue;
       }
+      if (state.els && state.els.poolDetails && state.els.poolDetails.pop.contains(target)) continue;
+      if (state.sidebarPanel && state.sidebarPanel.root && state.sidebarPanel.root.contains(target)) continue;
+      if (state.displaySettingsPop && state.displaySettingsPop.contains(target)) continue;
       if (state.els && state.els.quotaPop && state.els.quotaPop.contains(target)) {
         continue;
       }
@@ -107,7 +110,7 @@
       if (modelChanged) {
         updateCompactMode(footer, true);
       }
-      if (conv || (modelChanged && state.metrics && pick(state.metrics, "quota"))) {
+      if (conv || (modelChanged && state.metrics && pick(state.metrics, "quota", "pool_quota", "poolQuota"))) {
         requestMetrics(true);
       }
     }
@@ -182,6 +185,13 @@
     if (state.els && state.els.quotaPop && state.els.quotaPop.classList.contains("is-open")) {
       alignQuotaPopover();
     }
+    if (state.metrics && typeof renderPoolQuota === "function") {
+      renderPoolQuota(state.els, state.metrics);
+    }
+    repositionTopPopover(state.openHudPopover);
+    alignPoolDetails(state.els);
+    if (typeof alignSidebarLauncher === "function") alignSidebarLauncher();
+    if (typeof alignDisplaySettingsPopover === "function") alignDisplaySettingsPopover();
     if (state.optPresetPop && state.optPresetPop.classList.contains("is-open") && typeof repositionOptimizePresetPopover === "function") {
       repositionOptimizePresetPopover();
     }
@@ -230,6 +240,9 @@
     if (!els || !target) {
       return false;
     }
+    if (els.poolDetails && els.poolDetails.pop.contains(target)) return true;
+    if (state.sidebarPanel && state.sidebarPanel.root && state.sidebarPanel.root.contains(target)) return true;
+    if (state.displaySettingsPop && state.displaySettingsPop.contains(target)) return true;
     var containers = [els.perfPop, els.subagentPop, els.quotaPop, els.foldPop, els.topTrigger, els.quotaTrigger, els.modelChip, els.metricsRow, els.ctxSeg, els.ctxPop, els.topCtxBtn, els.subagentTrigger, els.foldBtn, els.privacyBtn, els.optMenuBtn, state.optPresetPop];
     for (var i = 0; i < containers.length; i += 1) {
       var node = containers[i];

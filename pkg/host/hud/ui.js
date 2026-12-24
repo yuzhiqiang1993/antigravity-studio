@@ -229,7 +229,7 @@
       return;
     }
     var ctxPop = els.ctxPop;
-    ctxPop.classList.remove("is-open");
+    setHudPopoverOpen(ctxPop, false);
     ctxPop.classList.remove("is-fixed-anchor");
     if (typeof ctxPop.removeAttribute === "function") {
       ctxPop.removeAttribute("data-studio-hud-portal");
@@ -264,15 +264,18 @@
     if (!els) {
       return;
     }
+    closePoolDetails(els);
+    if (typeof closeDisplaySettingsPopover === "function") closeDisplaySettingsPopover();
+    if (typeof restoreQuotaPopoverIfPortaled === "function") restoreQuotaPopoverIfPortaled();
     if (els.perfPop && els.perfPop !== exceptOwner) {
-      els.perfPop.classList.remove("is-open");
+      setHudPopoverOpen(els.perfPop, false);
     }
     if (els.ctxSeg && els.ctxSeg !== exceptOwner) {
       els.ctxSeg.classList.remove("is-open");
       restoreContextPopoverHome();
     }
     if (els.subagentPop && els.subagentPop !== exceptOwner) {
-      els.subagentPop.classList.remove("is-open");
+      setHudPopoverOpen(els.subagentPop, false);
     }
     if (els.foldPop && els.foldPop !== exceptOwner && typeof closeFoldPopover === "function") {
       closeFoldPopover();
@@ -281,7 +284,7 @@
       closeOptimizePresetPopover();
     }
     if (els.quotaPop && els.quotaPop !== exceptOwner) {
-      els.quotaPop.classList.remove("is-open");
+      setHudPopoverOpen(els.quotaPop, false);
       if (els.quotaTrigger) {
         els.quotaTrigger.classList.remove("is-open");
         els.quotaTrigger.setAttribute("aria-expanded", "false");
@@ -302,12 +305,14 @@
     }
     var isCtxOwner = Boolean(state.els && ownerEl === state.els.ctxSeg);
     var isQuotaOwner = Boolean(state.els && ownerEl === state.els.quotaPop);
-    if (ownerEl.classList.contains("is-open")) {
-      ownerEl.classList.remove("is-open");
+    if (ownerEl.classList.contains("is-open") && !(isQuotaOwner && ownerEl.getAttribute("data-sb-anchor") === "1")) {
+      if (isCtxOwner) ownerEl.classList.remove("is-open");
+      else setHudPopoverOpen(popEl, false);
       if (isCtxOwner) {
         restoreContextPopoverHome();
       }
       if (isQuotaOwner && state.els) {
+        if (typeof restoreQuotaPopoverIfPortaled === "function") restoreQuotaPopoverIfPortaled();
         if (state.els.quotaTrigger) {
           state.els.quotaTrigger.classList.remove("is-open");
           state.els.quotaTrigger.setAttribute("aria-expanded", "false");
@@ -322,13 +327,14 @@
       return;
     }
     closeAllHudPopovers(ownerEl);
+    if (isQuotaOwner && typeof restoreQuotaPopoverIfPortaled === "function") {
+      restoreQuotaPopoverIfPortaled();
+    }
     if (typeof alignFn === "function") {
       alignFn();
     }
-    ownerEl.classList.add("is-open");
-    if (isCtxOwner && state.els && state.els.ctxPop) {
-      state.els.ctxPop.classList.add("is-open");
-    }
+    if (isCtxOwner) ownerEl.classList.add("is-open");
+    setHudPopoverOpen(popEl, true);
     if (isQuotaOwner && state.els) {
       if (state.els.quotaTrigger) {
         state.els.quotaTrigger.classList.add("is-open");
@@ -395,7 +401,7 @@
     if (changed) syncOctopus();
     if (state.topEl) {
       setClassFlag(state.topEl, "is-collapsed", next);
-      state.topEl.setAttribute("aria-hidden", next ? "true" : "false");
+      if (state.els && state.els.topInner) state.els.topInner.inert = next;
     }
     if (state.hudEl) {
       setClassFlag(state.hudEl, "is-collapsed", next);
@@ -500,9 +506,7 @@
   }
 
   function showToast(msg, durationMs, action) {
-    if (!state.els || !state.els.toast) {
-      return;
-    }
+    if (!state.els || !state.els.toast) return;
     var t = state.els.toast;
     ensureToastHoverHandlers(t);
     var hasAction = Boolean(action && action.label && typeof action.onClick === "function");
@@ -511,22 +515,16 @@
       t.textContent = msg;
     } else {
       t.classList.add("has-action");
-      while (t.firstChild) {
-        t.removeChild(t.firstChild);
-      }
+      while (t.firstChild) t.removeChild(t.firstChild);
       t.appendChild(el("span", "agy-studio-hud-toast-msg", msg));
       var actBtn = el("button", "agy-studio-hud-toast-action", action.label);
       actBtn.type = "button";
       actBtn.addEventListener("mousedown", function (ev) {
-        if (ev && typeof ev.preventDefault === "function") {
-          ev.preventDefault();
-        }
+        if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
       });
       actBtn.addEventListener("click", function (ev) {
-        if (ev) {
-          if (typeof ev.preventDefault === "function") ev.preventDefault();
-          if (typeof ev.stopPropagation === "function") ev.stopPropagation();
-        }
+        if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+        if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
         hideToastNow();
         action.onClick();
       });

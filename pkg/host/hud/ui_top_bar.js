@@ -336,6 +336,26 @@
     };
   }
 
+  function alignSubagentPopover(topInner, subagentTrigger, subagentPop) {
+    if (typeof flushPendingSubagentList === "function") flushPendingSubagentList();
+    try {
+      var innerRect = topInner.getBoundingClientRect();
+      var trigRect = subagentTrigger.getBoundingClientRect();
+      if (innerRect && trigRect && innerRect.width > 0 && trigRect.width > 0) {
+        var popWidth = Math.min(innerRect.width, 440);
+        var offsetLeft = trigRect.right - innerRect.left - popWidth;
+        var clampedLeft = Math.max(0, Math.min(offsetLeft, Math.max(0, innerRect.width - popWidth)));
+        subagentPop.style.left = Math.round(clampedLeft) + "px";
+        subagentPop.style.right = "auto";
+      } else {
+        subagentPop.style.left = "auto";
+        subagentPop.style.right = "0px";
+      }
+    } catch (_) {
+      // 忽略布局测量异常
+    }
+  }
+
   function buildTopBar() {
     var top = el("div", "agy-studio-hud-top is-empty");
     top.setAttribute(HUD_TOP_ATTR, "1");
@@ -377,27 +397,6 @@
     var { foldWrap, foldBtn, foldPop, foldExpandBtn } = fold;
     top.appendChild(foldWrap);
 
-    var alignSubagents = function () {
-      if (typeof flushPendingSubagentList === "function") {
-        flushPendingSubagentList();
-      }
-      try {
-        var innerRect = topInner.getBoundingClientRect();
-        var trigRect = subagentTrigger.getBoundingClientRect();
-        if (innerRect && trigRect && innerRect.width > 0 && trigRect.width > 0) {
-          var popWidth = Math.min(innerRect.width, 440);
-          var offsetLeft = trigRect.right - innerRect.left - popWidth;
-          var clampedLeft = Math.max(0, Math.min(offsetLeft, Math.max(0, innerRect.width - popWidth)));
-          subagentPop.style.left = Math.round(clampedLeft) + "px";
-          subagentPop.style.right = "auto";
-        } else {
-          subagentPop.style.left = "auto";
-          subagentPop.style.right = "0px";
-        }
-      } catch (_) {
-        // 忽略布局测量异常
-      }
-    };
     var canOpenPerfPopover = function () { return !state.topCollapsed; };
     var canOpenQuotaPopover = function () { return !state.topCollapsed && Boolean(state.lastQuotaState && state.lastQuotaState.hasAny); };
     bindClickTogglePopover(topTrigger, perfPop, perfPop, null, canOpenPerfPopover);
@@ -411,18 +410,9 @@
       togglePopoverState(null, perfPop, perfPop, null, canOpenPerfPopover);
     });
     bindDeferredContextToggle(metrics.topCtxBtn);
-    bindClickTogglePopover(subagentTrigger, subagentPop, subagentPop, alignSubagents);
-    privacyBtn.addEventListener("click", function (ev) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      toggleHudPrivacy();
-    });
-    topFoldBtn.addEventListener("click", function (ev) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      closeAllHudPopovers();
-      toggleTopBarCollapse();
-    });
+    bindClickTogglePopover(subagentTrigger, subagentPop, subagentPop, function () { alignSubagentPopover(topInner, subagentTrigger, subagentPop); });
+    privacyBtn.addEventListener("click", function (ev) { ev.preventDefault(); ev.stopPropagation(); toggleHudPrivacy(); });
+    topFoldBtn.addEventListener("click", function (ev) { ev.preventDefault(); ev.stopPropagation(); closeAllHudPopovers(); toggleTopBarCollapse(); });
     bindFoldPopoverInteractions(foldWrap, foldBtn, foldPop, foldExpandBtn);
 
     state.els = Object.assign(state.els || {}, { top, topInner, privacyBtn, privacySvg, usageKV, costKV }, route, popover, quota, details, subagents, metrics, fold);

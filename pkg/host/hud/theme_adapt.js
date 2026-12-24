@@ -397,8 +397,14 @@
     var targets = [
       state.hudEl,
       state.topEl,
+      state.sidebarPanel && state.sidebarPanel.root,
+      state.sidebarLauncher && state.sidebarLauncher.btn,
+      state.displaySettingsPop,
+      state.els && state.els.perfPop,
+      state.els && state.els.subagentPop,
       state.els && state.els.ctxPop,
       state.els && state.els.quotaPop,
+      state.els && state.els.poolDetails && state.els.poolDetails.pop,
       state.optPresetPop,
       state.fileMenu && state.fileMenu.root,
       state.fileMenu && state.fileMenu.toast
