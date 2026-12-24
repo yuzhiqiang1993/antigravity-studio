@@ -533,6 +533,276 @@ test('composer_hud supports en-US initialization and hot language switching with
   env.window.__studioHudUnmount();
 });
 
+test('输入框顶栏不再显示账号池微胶囊与顶栏设置按钮，历史槽位自动忽略且侧栏详情浮层正常工作', () => {
+  const id = '44444444-4444-4444-8444-444444444444';
+  const env = createFakeDOMSandbox({ cascadeId: id, language: 'zh-CN' });
+  const sidebar = env.document.createElement('aside');
+  sidebar.setAttribute('data-testid', 'app-sidebar');
+  const convRow = env.document.createElement('div');
+  convRow.setAttribute('data-testid', 'conversation-row-sidebar');
+  sidebar.appendChild(convRow);
+  env.document.body.insertBefore(sidebar, env.convView);
+
+  const top = env.topHud();
+  assert.equal(top.querySelector('.agy-studio-hud-pool-header'), null, '顶栏不再渲染账号池微胶囊');
+  assert.equal(top.querySelector('.agy-studio-hud-pool-fold'), null, '折叠态耳标不再渲染账号池');
+  assert.equal(top.querySelector('.agy-studio-hud-top-settings'), null, '顶栏不再渲染设置入口');
+  assert.equal(top.querySelector('.agy-studio-hud-pool-metrics'), null);
+  assert.equal(env.hud().querySelector('.agy-studio-hud-pool-footer'), null);
+
+  const snapshot = {
+    conversation_id: id, source_kind: 'gateway', updated_at: 5000,
+    performance: { status: 'ok', input_tokens: 1000, output_tokens: 200 },
+    routing: { is_official: true, display_model: 'Gemini' },
+    pool_quota: {
+      threshold: 5,
+      sidebar: { enabled: true, expanded: true, show_pool_quota: true, pool_family: 'both', show_pool_members: true },
+      slots: [
+        { position: 'header', family: 'both', window: '5h', show_members: true },
+        { position: 'fold', family: 'claude', window: 'weekly', show_members: true },
+      ],
+      families: [
+        { family: 'gemini', members: 6, available: 3, five_hour: { remaining: 118, capacity: 570 }, weekly: { remaining: 282, capacity: 570 } },
+        { family: 'claude', members: 2, available: 1, five_hour: { remaining: 86, capacity: 190 }, weekly: { remaining: 0.048, capacity: 190 } },
+      ],
+    },
+  };
+  const push = (data) => { env.window.__studioOnMetricsUpdate(data); env.flushRAF(); };
+  push(snapshot);
+  const panel = sidebar.querySelector('[data-studio-hud-sidebar="1"]');
+  const poolBtn = panel.querySelector('.agy-studio-hud-sb-pool-sec');
+  assert.equal(top.classList.contains('has-pool-header'), false);
+  assert.equal(top.classList.contains('has-pool-fold'), false);
+  assert.match(poolBtn.textContent, /Gemini.*5h 118% · 周 282%.*3\/6/);
+  assert.match(poolBtn.textContent, /Claude.*5h 86% · 周 0\.05%.*1\/2/);
+  poolBtn.click();
+  const pop = env.document.querySelector('.agy-studio-hud-pool-pop');
+  assert.equal(poolBtn.getAttribute('aria-expanded'), 'true');
+  assert.match(pop.textContent, /118% \/ 570%/);
+  assert.match(pop.textContent, /可用 3\/6/);
+  assert.equal(pop.querySelector('.agy-studio-hud-quota-bar-fill').style.width, '20.70%');
+  env.document.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.equal(pop.classList.contains('is-open'), false);
+  push({
+    ...snapshot, language: 'en-US', updated_at: 6000,
+    pool_quota: { ...snapshot.pool_quota, active_family: 'claude', threshold: 0 },
+  });
+  poolBtn.click();
+  assert.match(pop.textContent, /Paused/);
+  for (const routing of [
+    { is_official: false, provider_name: 'Magpie', display_model: 'Claude' },
+    { is_official: false, strategy: 'BYOK', display_model: 'Gemini' },
+    null,
+  ]) {
+    push({ ...snapshot, updated_at: 6100, routing });
+    assert.equal(panel.classList.contains('is-hidden'), true);
+    assert.equal(pop.classList.contains('is-open'), false);
+  }
+  push({ ...snapshot, updated_at: 6200 });
+  assert.equal(panel.classList.contains('is-hidden'), false);
+  assert.ok(!env.bridgeCalls.some((c) => c.action === 'save_display_prefs'));
+  push({ ...snapshot, source_kind: 'empty', updated_at: 6300 });
+  assert.equal(panel.classList.contains('is-hidden'), true);
+  assert.equal(pop.classList.contains('is-open'), false);
+  env.window.__studioHudUnmount();
+  assert.equal(env.document.querySelector('.agy-studio-hud-pool-pop'), null);
+});
+
+test('左侧边栏仅展示账号池与宿主账号/宿主额度，输入框照常完整显示调度与选号且不叠放账号池', () => {
+  const id = '55555555-5555-4555-8555-555555555555';
+  const env = createFakeDOMSandbox({ cascadeId: id, language: 'zh-CN' });
+  const sidebar = env.document.createElement('aside');
+  sidebar.setAttribute('data-testid', 'app-sidebar');
+  const convRow = env.document.createElement('div');
+  convRow.setAttribute('data-testid', 'conversation-row-sidebar');
+  const settingsWrap = env.document.createElement('div');
+  const settingsBtn = env.document.createElement('button');
+  settingsBtn.textContent = '设置';
+  settingsWrap.appendChild(settingsBtn);
+  sidebar.appendChild(convRow);
+  sidebar.appendChild(settingsWrap);
+  env.document.body.insertBefore(sidebar, env.convView);
+
+  const nowSec = Math.floor(1700000000000 / 1000);
+  const payload = {
+    conversation_id: id, source_kind: 'gateway', updated_at: 8000,
+    performance: { status: 'ok', input_tokens: 1200, output_tokens: 300 },
+    routing: {
+      is_official: true, is_relayed: true, strategy_label: '重置优先',
+      host_account_email: 'host.user@gmail.com', account_email: 'relay.user@gmail.com',
+      display_model: 'gemini-4-neon',
+    },
+    quota: {
+      account_email: 'relay.user@gmail.com', is_relayed: true, active_family: 'gemini',
+      families: [{ family: 'gemini', five_hour: { remaining_percent: 26, reset_at_seconds: nowSec + 3600 }, weekly: { remaining_percent: 79, reset_at_seconds: nowSec + 86400 } }],
+    },
+    pool_quota: {
+      threshold: 5, active_family: 'gemini', host_account: 'host.user@gmail.com',
+      host_quota: {
+        account_email: 'host.user@gmail.com', is_relayed: false, active_family: 'gemini',
+        families: [
+          { family: 'gemini', five_hour: { remaining_percent: 68, reset_at_seconds: nowSec + 5400 }, weekly: { remaining_percent: 73, reset_at_seconds: nowSec + 172800 } },
+          { family: 'claude', five_hour: { remaining_percent: 90, reset_at_seconds: nowSec + 7200 }, weekly: { remaining_percent: 85, reset_at_seconds: nowSec + 259200 } },
+        ],
+      },
+      sidebar: {
+        enabled: true, show_pool_quota: true, pool_family: 'both', show_pool_members: true,
+        show_host_account: true, show_account_quota: true,
+      },
+      families: [
+        { family: 'gemini', members: 9, available: 3, five_hour: { remaining: 211, capacity: 855 }, weekly: { remaining: 377, capacity: 855 } },
+        { family: 'claude', members: 4, available: 2, five_hour: { remaining: 86, capacity: 380 }, weekly: { remaining: 159, capacity: 380 } },
+      ],
+    },
+  };
+  env.window.__studioOnMetricsUpdate(payload);
+  env.flushRAF();
+
+  const panel = sidebar.querySelector('[data-studio-hud-sidebar="1"]');
+  assert.ok(panel, '侧边栏卡片应已挂载');
+  assert.equal(sidebar.children.indexOf(panel) + 1, sidebar.children.indexOf(settingsWrap), '侧边栏卡片必须插入在「设置」容器正上方');
+  assert.equal(panel.classList.contains('is-hidden'), false);
+  const foldCard = panel.querySelector('.agy-studio-hud-sb-toggle');
+  assert.equal(foldCard.getAttribute('aria-expanded'), 'false');
+  assert.equal(panel.classList.contains('is-collapsed'), true);
+  assert.match(panel.querySelector('.agy-studio-hud-sb-summary').textContent, /Gemini.*5h 211%.*周 377%/);
+  foldCard.click();
+  assert.equal(foldCard.getAttribute('aria-expanded'), 'true');
+  assert.equal(panel.classList.contains('is-collapsed'), false);
+  assert.equal(env.topHud().classList.contains('is-collapsed'), false);
+  assert.deepEqual(env.bridgeCalls.at(-1).pool_sidebar, { ...payload.pool_quota.sidebar, expanded: true });
+  assert.equal(panel.querySelectorAll('.agy-studio-hud-sb-fam-row').length, 2, '双池各占紧凑单行');
+  assert.match(panel.textContent, /Gemini.*5h 211% · 周 377%.*3\/9/);
+  assert.match(panel.textContent, /Claude.*5h 86% · 周 159%.*2\/4/);
+  assert.match(panel.textContent, /宿主.*host\.user@gmail\.com/);
+  assert.match(panel.textContent, /额度.*5h 68% · 周 73%/);
+  assert.doesNotMatch(panel.textContent, /调度 ⇄|relay\.user@gmail\.com|重置优先/, '左侧卡片不重复展示调度策略与接力账号');
+
+  // 输入框顶栏照常完整展示策略、接力账号与接力号额度，不再叠放账号池胶囊与顶栏设置按钮。
+  assert.match(env.topHud().textContent, /重置优先/);
+  assert.equal(env.topHud().querySelector('.agy-studio-hud-account-name').textContent, 'relay.user@gmail.com');
+  const topQuotaBtn = env.topHud().querySelector('.agy-studio-hud-quota-trigger');
+  assert.equal(topQuotaBtn.classList.contains('is-hidden'), false);
+  assert.match(topQuotaBtn.textContent, /5h 26% · 周 79%/);
+  assert.equal(env.topHud().querySelector('.agy-studio-hud-pool-header'), null);
+  assert.equal(env.topHud().querySelector('.agy-studio-hud-top-settings'), null);
+
+  // 点击左侧「额度」打开宿主本人的双池配额浮层，点击顶栏额度仍打开接力号配额浮层，互不串台。
+  const sbQuotaBtn = panel.querySelector('.agy-studio-hud-sb-quota-btn');
+  sbQuotaBtn.click();
+  const quotaPop = env.document.querySelector('.agy-studio-hud-quota-pop');
+  assert.ok(quotaPop && quotaPop.classList.contains('is-open'));
+  assert.equal(quotaPop.getAttribute('data-sb-anchor'), '1');
+  assert.match(quotaPop.textContent, /host\.user@gmail\.com/);
+  assert.match(quotaPop.textContent, /68\.00%/);
+  assert.doesNotMatch(quotaPop.textContent, /relay\.user@gmail\.com/);
+  topQuotaBtn.click();
+  assert.equal(quotaPop.classList.contains('is-open'), true);
+  assert.equal(quotaPop.getAttribute('data-sb-anchor'), null);
+  assert.match(quotaPop.textContent, /relay\.user@gmail\.com/);
+  assert.match(quotaPop.textContent, /26\.00%/);
+  assert.doesNotMatch(quotaPop.textContent, /host\.user@gmail\.com/);
+  topQuotaBtn.click();
+  assert.equal(quotaPop.classList.contains('is-open'), false);
+
+  // 点击左侧卡片独立设置按钮 -> 只负责左侧卡片自身配置（收起/展开 + 3 项勾选槽 + 池参数 + 隐藏卡片），同步至 Studio
+  const sbGear = panel.querySelector('.agy-studio-hud-sb-gear');
+  assert.ok(sbGear, '左侧卡片右上角应有独立设置入口');
+  sbGear.click();
+  const cfgPop = env.document.querySelector('.agy-studio-hud-cfg-pop');
+  assert.ok(cfgPop && cfgPop.classList.contains('is-open'), '点击左侧设置按钮应弹出配置浮层');
+  assert.match(cfgPop.textContent, /左侧额度卡片/);
+  assert.deepEqual(
+    Array.from(cfgPop.querySelector('.agy-studio-hud-cfg-options').querySelectorAll('.agy-studio-hud-cfg-option')).map((b) => b.textContent),
+    ['账号池', '宿主账号', '宿主额度'],
+  );
+  assert.doesNotMatch(cfgPop.textContent, /输入框顶部|信息行|折叠时|精简顶栏/);
+  const hostOpt = cfgPop.querySelectorAll('.agy-studio-hud-cfg-option').find((b) => b.textContent === '宿主账号');
+  assert.ok(hostOpt);
+  hostOpt.click();
+  const saveCall1 = env.bridgeCalls.findLast((c) => c.action === 'save_display_prefs');
+  assert.ok(saveCall1, '修改侧栏配置应调用 save_display_prefs 同步至 Studio');
+  assert.equal(saveCall1.pool_sidebar.show_host_account, false);
+  assert.equal(panel.querySelector('.agy-studio-hud-sb-row-host').classList.contains('is-hidden'), true);
+  // 模拟 Go 回读，false 和跟随模型的空字符串会被 omitempty 省略。
+  const persisted = { ...saveCall1.pool_sidebar };
+  delete persisted.show_host_account;
+  delete persisted.pool_family;
+  env.window.__studioOnMetricsUpdate({ ...payload, updated_at: 8500,
+    pool_quota: { ...payload.pool_quota, sidebar: persisted, active_family: 'claude' } });
+  env.flushRAF();
+  const restoredHost = cfgPop.querySelectorAll('.agy-studio-hud-cfg-option').find((b) => b.textContent === '宿主账号');
+  assert.equal(restoredHost.getAttribute('aria-pressed'), 'false');
+  assert.equal(panel.querySelectorAll('.agy-studio-hud-sb-fam-row').length, 1);
+  assert.match(panel.querySelector('.agy-studio-hud-sb-summary').textContent, /Claude/);
+  restoredHost.click();
+  assert.equal(panel.querySelector('.agy-studio-hud-sb-row-host').classList.contains('is-hidden'), false);
+  assert.equal(env.bridgeCalls.at(-1).pool_sidebar.show_host_account, true);
+  foldCard.click();
+  assert.equal(foldCard.getAttribute('aria-expanded'), 'false');
+  assert.equal(env.bridgeCalls.at(-1).pool_sidebar.expanded, false);
+  assert.equal(env.bridgeCalls.at(-1).pool_sidebar.pool_family, undefined);
+  assert.equal(cfgPop.classList.contains('is-open'), false);
+
+  // 隐私模式下宿主邮箱自动脱敏；旧快照缺 host_quota 且发生跨号接力时绝不误用接力号额度。
+  env.window.__studioOnMetricsUpdate({
+    ...payload, updated_at: 9000, privacy_mode: true,
+    pool_quota: { ...payload.pool_quota, host_quota: undefined },
+  });
+  env.flushRAF();
+  assert.match(panel.querySelector('.agy-studio-hud-sb-row-host').textContent, /宿主.*hos\*\*\*@gmail\.com/);
+  assert.equal(panel.querySelector('.agy-studio-hud-sb-quota-btn').classList.contains('is-hidden'), true);
+
+  // BYOK 路由下自动隐藏账号池，但保留宿主账号与宿主额度；输入框继续完整展示 Magpie 与模型名。
+  const byok = { ...payload, updated_at: 9200,
+    routing: { is_official: false, provider_name: 'Magpie', display_model: 'GPT', strategy_label: 'BYOK', host_account_email: 'host.user@gmail.com' },
+    quota: undefined,
+  };
+  env.window.__studioOnMetricsUpdate(byok);
+  env.flushRAF();
+  assert.equal(panel.querySelector('.agy-studio-hud-sb-pool-sec').classList.contains('is-hidden'), true);
+  assert.doesNotMatch(panel.textContent, /Gemini|Claude|211%/);
+  assert.match(panel.querySelector('.agy-studio-hud-sb-title').textContent, /宿主账号/);
+  assert.match(panel.querySelector('.agy-studio-hud-sb-row-host').textContent, /host\.user@gmail\.com/);
+  assert.match(panel.querySelector('.agy-studio-hud-sb-quota-btn').textContent, /5h 68% · 周 73%/);
+  assert.equal(env.topHud().querySelector('.agy-studio-hud-account-name').textContent, 'Magpie');
+  sbGear.click();
+  assert.match(cfgPop.textContent, /账号池仅在官方订阅时显示/);
+  env.window.__studioOnMetricsUpdate({ ...byok, updated_at: 9300, pool_quota: {
+    ...byok.pool_quota, sidebar: { enabled: true, show_pool_quota: true } } });
+  env.flushRAF();
+  assert.equal(panel.classList.contains('is-hidden'), true, '仅选账号池时 BYOK 不应残留空卡片');
+
+  // 切回官方订阅，验证设置行右侧常驻入口可一键隐藏左侧卡片，并在隐藏后一键恢复且双向同步至 Studio。
+  env.window.__studioOnMetricsUpdate({ ...payload, updated_at: 9500 });
+  env.flushRAF();
+  const launcher = env.document.querySelector('.agy-studio-hud-sb-launcher');
+  assert.ok(launcher && !launcher.classList.contains('is-hidden'), '设置行右侧应挂载左侧卡片显隐入口');
+  assert.equal(launcher.getAttribute('aria-pressed'), 'true');
+  launcher.click();
+  assert.equal(env.bridgeCalls.at(-1).hide_pool_quota, true);
+  assert.equal(panel.classList.contains('is-hidden'), true);
+  assert.equal(launcher.getAttribute('aria-pressed'), 'false');
+  assert.equal(launcher.classList.contains('is-hidden'), false, '卡片隐藏后设置右侧入口必须保持可见以便随时恢复');
+  launcher.click();
+  assert.equal(env.bridgeCalls.at(-1).hide_pool_quota, false);
+  assert.equal(panel.classList.contains('is-hidden'), false);
+  assert.equal(launcher.getAttribute('aria-pressed'), 'true');
+
+  // 侧边栏不可见（如 IDE / VS Code 或收起侧栏）时，设置行右侧入口同步隐藏，输入框顶栏依然保持干净不挤占空间。
+  sidebar.parentNode.removeChild(sidebar);
+  env.window.__studioOnMetricsUpdate({ ...payload, updated_at: 10000 });
+  env.flushRAF();
+  assert.equal(launcher.classList.contains('is-hidden'), true);
+  assert.equal(env.topHud().querySelector('.agy-studio-hud-pool-header'), null);
+  assert.equal(env.topHud().querySelector('.agy-studio-hud-account-name').textContent, 'relay.user@gmail.com');
+
+  env.window.__studioHudUnmount();
+  assert.equal(env.document.querySelector('[data-studio-hud-sidebar="1"]'), null);
+  assert.equal(env.document.querySelector('.agy-studio-hud-sb-launcher'), null);
+  assert.equal(env.document.querySelector('.agy-studio-hud-cfg-pop'), null);
+});
+
 test('HUD keeps context popover pure and renders dual-window top quota trigger, dedicated dual-pool popover, and empty-chat quota-only mode', async () => {
   const convId = '44444444-4444-4444-8444-444444444444';
   const nowSec = Math.floor(1700000000000 / 1000);
@@ -638,7 +908,7 @@ test('HUD keeps context popover pure and renders dual-window top quota trigger, 
   assert.ok(jumpBtn);
   jumpBtn.click();
   assert.equal(quotaPop.classList.contains('is-open'), false);
-  assert.equal(topHud.querySelector('.agy-studio-hud-perf-pop').classList.contains('is-open'), true);
+  assert.equal(env.document.querySelector('.agy-studio-hud-perf-pop').classList.contains('is-open'), true);
 
   // 4. 单窗场景绝不复制 5h 补造周额度
   env.window.__studioOnMetricsUpdate({

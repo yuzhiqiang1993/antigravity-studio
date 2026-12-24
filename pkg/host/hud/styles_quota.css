@@ -310,16 +310,6 @@
   color: var(--hud-accent);
   outline: none;
 }
-.agy-studio-hud-fold-ear-quota{
-  font-family: var(--hud-mono);
-  font-size: 10px;
-  font-weight: 550;
-  color: var(--hud-sec);
-  white-space: nowrap;
-}
-.agy-studio-hud-fold-ear-quota.is-hidden{ display: none; }
-.agy-studio-hud-fold-ear-quota.is-warn{ color: var(--hud-warn); }
-.agy-studio-hud-fold-ear-quota.is-danger{ color: var(--hud-danger); }
 
 /* 仅配额轻态（新会话无本轮指标但存在双池配额）：隐藏空的第 2 行与用量费用 */
 .agy-studio-hud-top.is-quota-only .agy-studio-hud-metrics-row,

@@ -102,6 +102,12 @@
     if (typeof destroyOptimizePresetPopover === "function") {
       destroyOptimizePresetPopover();
     }
+    if (typeof destroySidebarPanel === "function") {
+      destroySidebarPanel();
+    }
+    if (typeof destroyDisplaySettingsPopover === "function") {
+      destroyDisplaySettingsPopover();
+    }
     cancelHudTimers();
     detachHudObserversAndEvents();
     state.pending.forEach(function (entry) {

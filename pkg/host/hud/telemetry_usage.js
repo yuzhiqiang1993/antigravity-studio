@@ -113,17 +113,27 @@
     setTraceCell(e.mxOutput.sess, sessOut > 0 ? formatTokens(sessOut) : "-", sessOutNote, "", sessReas > 0 ? tHud("thinkNote", { val: formatTokens(sessReas) }) : "");
   }
 
-  function renderFoldSummary(e, turn, latency, usage) {
+  function setFoldMetricCell(node, text, muted, live) {
+    if (!node) return;
+    setTextIfChanged(node, text);
+    setClassFlag(node, "is-muted", Boolean(muted));
+    setClassFlag(node, "is-live", Boolean(live));
+  }
+
+  function renderFoldSummary(e, turn, latency, usage, isLiveDur) {
     var { promptTotal, outTok, cacheSumText } = turn;
     var { ttftValid, ttftText, durValid, durText, tpsValid, tpsText } = latency;
     var { usageDisplay, costDisplay } = usage;
-    setTextIfChanged(e.foldSumIO, (promptTotal > 0 ? formatTokens(promptTotal) : "-") + " / " + (outTok > 0 ? formatTokens(outTok) : "-"));
-    setTextIfChanged(e.foldSumCache, cacheSumText);
-    setTextIfChanged(e.foldSumLatency, formatFoldLatencySummary(ttftValid, ttftText, durValid, durText, tpsValid, tpsText));
+    var hasIO = promptTotal > 0 || outTok > 0;
+    setFoldMetricCell(e.foldSumIO, hasIO ? (promptTotal > 0 ? formatTokens(promptTotal) : "-") + " / " + (outTok > 0 ? formatTokens(outTok) : "-") : "-", !hasIO, false);
+    setFoldMetricCell(e.foldSumCache, cacheSumText || "-", !cacheSumText || cacheSumText === "-", false);
     var ucParts = [];
     if (usageDisplay !== "-") ucParts.push(usageDisplay);
     if (costDisplay !== "-") ucParts.push(costDisplay);
-    setTextIfChanged(e.foldSumUsage, ucParts.length > 0 ? ucParts.join(" · ") : "-");
+    setFoldMetricCell(e.foldSumUsage, ucParts.length > 0 ? ucParts.join(" · ") : "-", ucParts.length === 0, false);
+    setFoldMetricCell(e.foldSumTtft, ttftValid ? ttftText : "-", !ttftValid, false);
+    setFoldMetricCell(e.foldSumDur, durValid ? durText : "-", !durValid, Boolean(isLiveDur));
+    setFoldMetricCell(e.foldSumTps, tpsValid ? tpsText : "-", !tpsValid, false);
   }
 
   function renderSessionSummary(e, perfData, ctxData, turn, usage) {

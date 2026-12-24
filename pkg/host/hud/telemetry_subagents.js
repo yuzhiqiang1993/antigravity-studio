@@ -249,7 +249,7 @@
       setClassFlag(e.subagentTrigger, "is-hidden", true);
       setClassFlag(e.subagentTrigger, "is-live", false);
       if (e.subagentPop) {
-        setClassFlag(e.subagentPop, "is-open", false);
+        setHudPopoverOpen(e.subagentPop, false);
       }
       if (state.lastSubagentRenderKey !== "" || state.lastSubagentStructKey !== "") {
         state.lastSubagentRenderKey = "";

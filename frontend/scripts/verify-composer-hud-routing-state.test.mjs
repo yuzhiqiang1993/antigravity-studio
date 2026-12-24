@@ -137,7 +137,8 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
   const foldPop = topHud.querySelector('.agy-studio-hud-fold-pop');
   foldBtn.click();
   assert.ok(foldPop);
-  assert.match(foldBtn.textContent, /5h 82%/);
+  assert.equal(foldBtn.textContent, '');
+  assert.match(foldPop.textContent, /5h 82%/);
   assert.match(foldPop.textContent, /故障转移/);
   assert.match(foldPop.textContent, /backup@example\.com/);
   assert.match(foldPop.textContent, /Gemini 3 Pro \(High\)/);

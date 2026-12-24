@@ -1,4 +1,4 @@
-.agy-studio-hud, .agy-studio-hud-top, .agy-studio-hud-ctx-pop, .agy-studio-hud-quota-pop, .agy-studio-hud-file-menu, .agy-studio-hud-file-toast, .agy-studio-hud-opt-pop{
+.agy-studio-hud, .agy-studio-hud-top, .agy-studio-hud-sidebar, .agy-studio-hud-sb-launcher, .agy-studio-hud-popover.is-top-portal, .agy-studio-hud-cfg-pop, .agy-studio-hud-ctx-pop, .agy-studio-hud-quota-pop, .agy-studio-hud-file-menu, .agy-studio-hud-file-toast, .agy-studio-hud-opt-pop{
   --hud-fg: var(--hud-host-fg, #e4e7ee);
   --hud-fg-strong: color-mix(in srgb, var(--hud-fg) 94%, #181a20);
   --hud-fg-body: color-mix(in srgb, var(--hud-fg) 84%, #181a20);
@@ -44,7 +44,7 @@
   box-sizing: border-box;
 }
 .agy-studio-hud, .agy-studio-hud-top{ position: relative; background: transparent; border: none; box-shadow: none; }
-.agy-studio-hud[data-theme='light'], .agy-studio-hud-top[data-theme='light'], .agy-studio-hud-ctx-pop[data-theme='light'], .agy-studio-hud-quota-pop[data-theme='light'], .agy-studio-hud-file-menu[data-theme='light'], .agy-studio-hud-file-toast[data-theme='light'], .agy-studio-hud-opt-pop[data-theme='light']{
+.agy-studio-hud[data-theme='light'], .agy-studio-hud-top[data-theme='light'], .agy-studio-hud-sidebar[data-theme='light'], .agy-studio-hud-sb-launcher[data-theme='light'], .agy-studio-hud-popover.is-top-portal[data-theme='light'], .agy-studio-hud-cfg-pop[data-theme='light'], .agy-studio-hud-ctx-pop[data-theme='light'], .agy-studio-hud-quota-pop[data-theme='light'], .agy-studio-hud-file-menu[data-theme='light'], .agy-studio-hud-file-toast[data-theme='light'], .agy-studio-hud-opt-pop[data-theme='light']{
   --hud-fg: var(--hud-host-fg, #18181b);
   --hud-fg-strong: color-mix(in srgb, var(--hud-fg) 96%, #ffffff);
   --hud-fg-body: color-mix(in srgb, var(--hud-fg) 88%, #ffffff);
@@ -75,7 +75,7 @@
   --hud-ctx-msg: #94a3b8;
 }
 /* 采样宿主表面，衍生四阶柔顺字色与同色温展开面背景 */
-.agy-studio-hud.has-host-surface, .agy-studio-hud-top.has-host-surface, .agy-studio-hud-ctx-pop.has-host-surface, .agy-studio-hud-quota-pop.has-host-surface, .agy-studio-hud-file-menu.has-host-surface, .agy-studio-hud-file-toast.has-host-surface, .agy-studio-hud-opt-pop.has-host-surface{
+.agy-studio-hud.has-host-surface, .agy-studio-hud-top.has-host-surface, .agy-studio-hud-sidebar.has-host-surface, .agy-studio-hud-sb-launcher.has-host-surface, .agy-studio-hud-popover.is-top-portal.has-host-surface, .agy-studio-hud-cfg-pop.has-host-surface, .agy-studio-hud-ctx-pop.has-host-surface, .agy-studio-hud-quota-pop.has-host-surface, .agy-studio-hud-file-menu.has-host-surface, .agy-studio-hud-file-toast.has-host-surface, .agy-studio-hud-opt-pop.has-host-surface{
   --hud-fg: var(--hud-host-fg, #e4e7ee);
   --hud-fg-strong: color-mix(in srgb, var(--hud-fg) 94%, var(--hud-host-surface));
   --hud-fg-body: color-mix(in srgb, var(--hud-fg) 84%, var(--hud-host-surface));
@@ -90,7 +90,7 @@
   --hud-pop-bg: color-mix(in srgb, var(--hud-host-surface) 92%, #ffffff 8%);
   --hud-pop-border: color-mix(in srgb, var(--hud-fg) 13%, transparent);
 }
-.agy-studio-hud[data-theme='light'].has-host-surface, .agy-studio-hud-top[data-theme='light'].has-host-surface, .agy-studio-hud-ctx-pop[data-theme='light'].has-host-surface, .agy-studio-hud-quota-pop[data-theme='light'].has-host-surface, .agy-studio-hud-file-menu[data-theme='light'].has-host-surface, .agy-studio-hud-file-toast[data-theme='light'].has-host-surface, .agy-studio-hud-opt-pop[data-theme='light'].has-host-surface{
+.agy-studio-hud[data-theme='light'].has-host-surface, .agy-studio-hud-top[data-theme='light'].has-host-surface, .agy-studio-hud-sidebar[data-theme='light'].has-host-surface, .agy-studio-hud-sb-launcher[data-theme='light'].has-host-surface, .agy-studio-hud-popover.is-top-portal[data-theme='light'].has-host-surface, .agy-studio-hud-cfg-pop[data-theme='light'].has-host-surface, .agy-studio-hud-ctx-pop[data-theme='light'].has-host-surface, .agy-studio-hud-quota-pop[data-theme='light'].has-host-surface, .agy-studio-hud-file-menu[data-theme='light'].has-host-surface, .agy-studio-hud-file-toast[data-theme='light'].has-host-surface, .agy-studio-hud-opt-pop[data-theme='light'].has-host-surface{
   --hud-fg: var(--hud-host-fg, #18181b);
   --hud-fg-strong: color-mix(in srgb, var(--hud-fg) 96%, var(--hud-host-surface));
   --hud-fg-body: color-mix(in srgb, var(--hud-fg) 88%, var(--hud-host-surface));
@@ -100,7 +100,7 @@
   --hud-pop-bg: color-mix(in srgb, var(--hud-host-surface) 97%, #ffffff 3%);
   --hud-pop-border: color-mix(in srgb, var(--hud-fg) 9.5%, transparent);
 }
-.agy-studio-hud *, .agy-studio-hud-top *, .agy-studio-hud-ctx-pop *, .agy-studio-hud-quota-pop *, .agy-studio-hud-file-menu *, .agy-studio-hud-file-toast *, .agy-studio-hud-opt-pop *{ box-sizing: border-box; }
+.agy-studio-hud *, .agy-studio-hud-top *, .agy-studio-hud-sidebar *, .agy-studio-hud-sb-launcher *, .agy-studio-hud-popover.is-top-portal *, .agy-studio-hud-cfg-pop *, .agy-studio-hud-ctx-pop *, .agy-studio-hud-quota-pop *, .agy-studio-hud-file-menu *, .agy-studio-hud-file-toast *, .agy-studio-hud-opt-pop *{ box-sizing: border-box; }
 /* 底部工具栏内嵌区：轻量齐平，字重与宿主按钮同频 */
 .agy-studio-hud{
   display: inline-flex;

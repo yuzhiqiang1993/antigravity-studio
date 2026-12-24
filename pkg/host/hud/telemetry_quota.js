@@ -127,15 +127,12 @@
     return byKey.gemini ? "gemini" : (byKey.claude ? "claude" : "");
   }
 
-  function resolveQuotaModelState(data, routing, perfData, ctxData) {
-    var quotaData = data ? pick(data, "quota") : null;
+  function buildQuotaStateFromSummary(quotaData, preferredFamily) {
     var families = quotaData && Array.isArray(quotaData.families) ? quotaData.families : [];
     var byKey = {};
     for (var i = 0; i < families.length; i++) {
       var item = families[i];
-      if (!item || !item.family) {
-        continue;
-      }
+      if (!item || !item.family) continue;
       var key = String(item.family).toLowerCase();
       var fiveHour = parseQuotaWindowData(pick(item, "five_hour", "fiveHour"));
       var weekly = parseQuotaWindowData(pick(item, "weekly"));
@@ -143,14 +140,29 @@
         byKey[key] = { family: key, fiveHour: fiveHour, weekly: weekly };
       }
     }
-    var isByok = Boolean(routing && pick(routing, "is_official", "isOfficial") === false && pick(routing, "provider_name", "providerName"));
-    var activeFamily = isByok ? "" : inferQuotaActiveFamily(data, routing, perfData, ctxData, byKey);
-    var activePool = activeFamily ? byKey[activeFamily] : null;
+    var explicit = String(pick(quotaData, "active_family", "activeFamily") || preferredFamily || "").trim().toLowerCase();
+    var activeFamily = (explicit && byKey[explicit]) ? explicit : (byKey.gemini ? "gemini" : (byKey.claude ? "claude" : ""));
     return {
       hasAny: Boolean(byKey.gemini || byKey.claude),
-      isByok: isByok,
+      isByok: false,
       quotaData: quotaData,
       byKey: byKey,
+      activeFamily: activeFamily,
+      activePool: activeFamily ? byKey[activeFamily] : null
+    };
+  }
+
+  function resolveQuotaModelState(data, routing, perfData, ctxData) {
+    var quotaData = data ? pick(data, "quota") : null;
+    var parsed = buildQuotaStateFromSummary(quotaData, "");
+    var isByok = pick(routing, "is_official", "isOfficial") === false;
+    var activeFamily = isByok ? "" : inferQuotaActiveFamily(data, routing, perfData, ctxData, parsed.byKey);
+    var activePool = activeFamily ? parsed.byKey[activeFamily] : null;
+    return {
+      hasAny: !isByok && parsed.hasAny,
+      isByok: isByok,
+      quotaData: quotaData,
+      byKey: parsed.byKey,
       activeFamily: activeFamily,
       activePool: activePool
     };
@@ -252,7 +264,8 @@
         return;
       }
       if (state.metrics) {
-        renderQuotaPopoverContent(state.els, state.metrics, state.lastQuotaState);
+        var activeState = state.els.quotaPop.getAttribute("data-sb-anchor") === "1" ? state.lastHostQuotaState : state.lastQuotaState;
+        renderQuotaPopoverContent(state.els, state.metrics, activeState);
       }
     }, 30000);
   }
@@ -260,6 +273,13 @@
   function alignQuotaPopover() {
     var els = state.els;
     if (!els || !els.quotaPop || !els.topInner || !els.quotaTrigger) {
+      return;
+    }
+    if (els.quotaPop.getAttribute("data-sb-anchor") === "1") {
+      return;
+    }
+    if (els.quotaPop.classList.contains("is-top-portal")) {
+      repositionTopPopover(els.quotaPop);
       return;
     }
     try {
@@ -285,7 +305,7 @@
       return;
     }
     if (!qState || !qState.hasAny) {
-      setClassFlag(e.quotaPop, "is-open", false);
+      setHudPopoverOpen(e.quotaPop, false);
       setClassFlag(e.quotaTrigger, "is-open", false);
       stopQuotaRefreshTimer();
       return;
@@ -323,45 +343,6 @@
     }
     var hasPerf = Boolean(rootData && pick(rootData, "source_kind", "sourceKind") !== "empty" && hasSnapshotFields(pick(rootData, "performance", "metrics")));
     setClassFlag(e.quotaJumpBtn, "is-hidden", !hasPerf);
-  }
-
-  function renderFoldEarQuota(e, poolData, fallbackText, fallbackTone) {
-    if (!e || !e.foldEarQuota) {
-      return;
-    }
-    var earText = "";
-    var earTone = "";
-    if (poolData && (poolData.fiveHour || poolData.weekly)) {
-      var w5 = poolData.fiveHour;
-      var ww = poolData.weekly;
-      var chosen = null;
-      var prefix = "";
-      if (w5 && ww) {
-        if ((ww.exhausted ? 0 : ww.pct) <= (w5.exhausted ? 0 : w5.pct)) {
-          chosen = ww;
-          prefix = tHud("usageWeeklyShort") + " ";
-        } else {
-          chosen = w5;
-          prefix = "5h ";
-        }
-      } else if (ww) {
-        chosen = ww;
-        prefix = tHud("usageWeeklyShort") + " ";
-      } else if (w5) {
-        chosen = w5;
-        prefix = "5h ";
-      }
-      if (chosen) {
-        earText = prefix + chosen.compactText;
-        earTone = chosen.tone;
-      }
-    } else if (fallbackText) {
-      earText = fallbackText;
-      earTone = fallbackTone;
-    }
-    setTextIfChanged(e.foldEarQuota, earText);
-    setClassFlag(e.foldEarQuota, "is-hidden", !earText);
-    applyQuotaTone(e.foldEarQuota, earTone);
   }
 
   function renderQuotaTelemetry(e, data, routing, perfData, ctxData, fallbackQuotaText) {
@@ -405,7 +386,6 @@
     setClassFlag(e.hopQuotaNode, "is-clickable", Boolean(hasHopQuota && qState.hasAny));
     var hasFoldQuota = populateInlineDualQuota(e.foldRouteQuota, activePool, fallbackText, fallbackTone);
     setClassFlag(e.foldRouteQuota, "is-hidden", !hasFoldQuota);
-    renderFoldEarQuota(e, activePool, fallbackText, fallbackTone);
     renderQuotaPopoverContent(e, data, qState);
     return qState;
   }
@@ -438,11 +418,7 @@
       }
       setClassFlag(e.foldRouteQuota, "is-hidden", true);
     }
-    if (e.foldEarQuota) {
-      setTextIfChanged(e.foldEarQuota, "");
-      setClassFlag(e.foldEarQuota, "is-hidden", true);
-    }
     if (e.quotaPop) {
-      setClassFlag(e.quotaPop, "is-open", false);
+      setHudPopoverOpen(e.quotaPop, false);
     }
   }

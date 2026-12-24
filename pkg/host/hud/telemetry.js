@@ -64,9 +64,10 @@
     } else {
       setTextIfChanged(e.durRow, popDurText);
     }
-    var base = state.liveLatencyBase;
-    if (base) {
-      setTextIfChanged(e.foldSumLatency, formatFoldLatencySummary(base.hasTtft, base.ttftText, true, durText, base.hasTps, base.tpsText));
+    if (e.foldSumDur) {
+      setTextIfChanged(e.foldSumDur, durText);
+      setClassFlag(e.foldSumDur, "is-muted", false);
+      setClassFlag(e.foldSumDur, "is-live", true);
     }
   }
 
@@ -239,7 +240,9 @@
 
   function sanitizeMetricsOnBridgeDisconnect(domModelLabel) {
     var cur = state.metrics;
-    if (!cur || pick(cur, "source_kind", "sourceKind") === "empty") {
+    if (!cur) return;
+    if (pick(cur, "source_kind", "sourceKind") === "empty") {
+      if (pick(cur, "pool_quota", "poolQuota")) resetHUDToEmpty(state.lastConversationId);
       return;
     }
     var domModel = normalizeDomModelFallback(domModelLabel);
@@ -260,7 +263,9 @@
         display_model: fallbackModel
       } : null,
       subagents: null,
-      quota: null
+      quota: null,
+      pool_quota: null,
+      poolQuota: null
     });
     if (prevPerf && typeof prevPerf === "object") {
       next.performance = Object.assign({}, prevPerf, {

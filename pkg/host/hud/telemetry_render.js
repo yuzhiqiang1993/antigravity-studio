@@ -84,6 +84,18 @@
     syncOctopus();
   }
 
+  function applyEmptyQuotaAccount(e, data, quotaData, ctxData) {
+    var rawQuotaEmail = String(pick(quotaData, "account_email", "accountEmail") || "").trim();
+    var quotaEmail = detectHostPrivacyMode(data) ? maskHudEmail(rawQuotaEmail) : rawQuotaEmail;
+    var quotaRelayed = Boolean(pick(quotaData, "is_relayed", "isRelayed"));
+    setClassFlag(e.relayMark, "is-hidden", !(quotaRelayed && quotaEmail));
+    setTextIfChanged(e.accountName, quotaEmail);
+    setClassFlag(e.accountName, "is-hidden", !quotaEmail);
+    setClassFlag(e.accountPill, "is-hidden", !quotaEmail);
+    e.accountPill.title = quotaEmail;
+    renderQuotaTelemetry(e, data, null, null, ctxData, "");
+  }
+
   function renderWithoutPerformance(e, view) {
     var { data, ctxData, rootSrcKind, rootSrcLabel, hasCtx, subagentsData, activeSubCount, hostRunning } = view;
     stopLiveDurationTimer();
@@ -98,12 +110,6 @@
     var quotaData = data ? pick(data, "quota") : null;
     var hasQuota = Boolean(quotaData && Array.isArray(quotaData.families) && quotaData.families.length > 0);
     var empty = isUnboundNewChat || (!hasCtx && !emptyHasSubLive && !hasRouting && subOnlyTokens <= 0 && subOnlyCost <= 0);
-    var isQuotaOnly = empty && hasQuota;
-    setClassFlag(e.hud, "is-streaming", emptyHasSubLive);
-    setClassFlag(e.hud, "is-empty", empty);
-    setClassFlag(e.top, "is-streaming", emptyHasSubLive);
-    setClassFlag(e.top, "is-empty", empty && !isQuotaOnly);
-    setClassFlag(e.top, "is-quota-only", isQuotaOnly);
     var emptyStatus = resolveTopStatusDisplay({
       hasPerf: false,
       hasCtx: hasCtx,
@@ -114,17 +120,16 @@
     });
     applyTopStatusDisplay(e, emptyStatus, (emptyStatus.isSubagentLive || emptyStatus.isHostLive) ? "streaming" : "", emptyStatus.title, rootSrcLabel || emptyStatus.popBadge);
     renderRoutingTelemetry(e, data, null, ctxData, rootSrcKind, "");
-    if (isQuotaOnly) {
-      var rawQuotaEmail = String(pick(quotaData, "account_email", "accountEmail") || "").trim();
-      var quotaEmail = detectHostPrivacyMode(data) ? maskHudEmail(rawQuotaEmail) : rawQuotaEmail;
-      var quotaRelayed = Boolean(pick(quotaData, "is_relayed", "isRelayed"));
-      setClassFlag(e.relayMark, "is-hidden", !(quotaRelayed && quotaEmail));
-      setTextIfChanged(e.accountName, quotaEmail);
-      setClassFlag(e.accountName, "is-hidden", !quotaEmail);
-      setClassFlag(e.accountPill, "is-hidden", !quotaEmail);
-      e.accountPill.title = quotaEmail;
-      renderQuotaTelemetry(e, data, null, null, ctxData, "");
+    if (empty && hasQuota) {
+      applyEmptyQuotaAccount(e, data, quotaData, ctxData);
     }
+    renderPoolQuota(e, data);
+    var isQuotaOnly = empty && hasQuota;
+    setClassFlag(e.hud, "is-streaming", emptyHasSubLive);
+    setClassFlag(e.hud, "is-empty", empty);
+    setClassFlag(e.top, "is-streaming", emptyHasSubLive);
+    setClassFlag(e.top, "is-empty", empty && !isQuotaOnly);
+    setClassFlag(e.top, "is-quota-only", isQuotaOnly);
     renderSubagents(e, subagentsData, data);
 
     setKVItem(e.inKV, "-", "", true);
@@ -143,14 +148,16 @@
     setKVItem(e.usageKV, subOnlyTokens > 0 ? formatTokens(subOnlyTokens) : "-", subOnlyTokens > 0 ? tHud("subagentUsageTip", { val: formatTokens(subOnlyTokens) }) : "", subOnlyTokens <= 0);
     setKVItem(e.costKV, subOnlyCost > 0 ? formatCost(subOnlyCost) : "-", subOnlyCost > 0 ? tHud("subagentCostTip", { val: formatCost(subOnlyCost) }) : "", subOnlyCost <= 0);
 
-    setTextIfChanged(e.foldSumIO, "-");
-    setTextIfChanged(e.foldSumCache, "-");
-    setTextIfChanged(e.foldSumLatency, "-");
+    setFoldMetricCell(e.foldSumIO, "-", true, false);
+    setFoldMetricCell(e.foldSumCache, "-", true, false);
+    setFoldMetricCell(e.foldSumTtft, "-", true, false);
+    setFoldMetricCell(e.foldSumDur, "-", true, false);
+    setFoldMetricCell(e.foldSumTps, "-", true, false);
     renderSessionAverages(e, 0, 0, 0);
     var subFoldParts = [];
     if (subOnlyTokens > 0) subFoldParts.push(formatTokens(subOnlyTokens));
     if (subOnlyCost > 0) subFoldParts.push(formatCost(subOnlyCost));
-    setTextIfChanged(e.foldSumUsage, subFoldParts.length > 0 ? subFoldParts.join(" · ") : "-");
+    setFoldMetricCell(e.foldSumUsage, subFoldParts.length > 0 ? subFoldParts.join(" · ") : "-", subFoldParts.length === 0, false);
 
     setTraceCell(e.mxInput.turn, "-", "", "", "");
     setTraceCell(e.mxInput.sess, "-", "", "", "");
@@ -197,9 +204,10 @@
     var usage = renderUsageTotals(e, perfData, turn);
 
     renderRoutingTelemetry(e, data, perfData, ctxData, rootSrcKind, quotaBadge);
+    renderPoolQuota(e, data);
     renderSubagents(e, subagentsData, data);
 
-    renderFoldSummary(e, turn, latency, usage);
+    renderFoldSummary(e, turn, latency, usage, Boolean(e.durKV && e.durKV.val && e.durKV.val.classList.contains("is-live")));
     renderTokenTrace(e, perfData, turn, usage.sessTokens, isStreaming);
     renderLatencyTrace(e, perfData, latency, isStreaming, liveStatus);
     renderSessionSummary(e, perfData, ctxData, turn, usage);
