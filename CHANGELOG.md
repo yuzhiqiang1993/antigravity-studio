@@ -2,6 +2,48 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [1.28.0]
+
+### 🇨🇳 中文
+
+#### 新增与改进
+- 增强 Composer HUD 提示词优化（#64）：支持按需注入工作区概况、近期对话摘要与规则摘要，升级意图保真与根因导向的改写规则；新增场景模板浮层、自定义改写指令、自定义跨平台快捷键（默认 `⌥P` / `Alt+P`）、写回后一键还原，以及客户端配置页专属设置弹窗。
+- 新增 Antigravity App 左侧账号池额度卡片：支持折叠概览与独立配置浮层，整合顶部账号额度弹窗与账号池展示，并在客户端配置页提供可视化配置与实时预览。
+- 改进账号异常归因与自助处理：细化 403 与账号不可用原因的判定优先级并自动提取验证链接；账号异常弹窗支持打开验证页后自动轮询解锁、封禁状态复检以及出口地区双核对。
+- 主题与多语言联动升级：首次启动默认跟随系统语言，按 Studio 当前语言统一同步多语壁纸与互动精灵台词；自动跟随宿主「对比度」切换壁纸透明度，并随「对话宽度」同步流式聊天壁纸布局。
+- 重构主题广场创作者榜为单行荣誉索引与带搜索的分层完整榜单弹窗，并将界面、图标与文档中的「互动宠物 / 输入框宠物」统一为「互动精灵 / 输入框精灵」。
+- 优化 AI 会话标题生成的上下文提取与提示词，减少生成标题偏题。
+- 项目许可证切回标准 MIT 协议，并同步更新中英文 README、文档站与关于页说明。
+
+#### 修复
+- 修复 BYOK 模型 `x_high` 档位对外生成 `thinkingSuffix: "x-high"` 及 `-x-high` 目录 ID 导致 Antigravity CLI 与 Orca 拆出独立模型行的问题：统一对齐官方 `xhigh` 后缀，升级时自动平滑迁移历史目录 ID 及关联配置引用，并在网关入站保留旧 `-x-high` 别名兼容（#65）。
+- 修复 Antigravity App 2.43+ 下会话管理无法读取连接令牌的问题，改为从宿主 daemon 元数据解析并补全迁移后缓存核验。
+- 修复切号后「当前登录」账号卡片反复跳动的问题。
+- 修复宽侧栏与分屏重建导致宿主底部额度卡片入口消失，以及拖动分栏边框时互动精灵位置闪动的问题。
+
+#### 安装提醒（macOS）
+- macOS 安装或覆盖升级后若系统提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，打开「终端」执行以下命令移除隔离标记：`sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
+### 🌐 English
+
+#### Added & Changed
+- Enhanced Composer HUD prompt optimization (#64): added optional workspace, recent-chat, and rule-summary context injection; refined intent-preserving rewrite rules; and added a scenario-preset popover, custom instructions, customizable cross-platform shortcuts (default `⌥P` / `Alt+P`), one-click revert, and a dedicated settings dialog in Client Config.
+- Added a left-sidebar Account Pool quota card for Antigravity App with a collapsible overview, inline configuration popover, unified quota-and-pool popup, and live preview controls in Client Config.
+- Improved account anomaly classification and recovery: refined 403 and ineligible-tier priority with automatic verification link extraction, and added automatic unlock polling, ban rechecks, and dual region checks in the account anomaly dialog.
+- Improved theme locale and host-layout sync: first launch now follows the system language and keeps localized theme wallpapers and sprite captions aligned with Studio's language; theme wallpapers now adapt opacity to host Contrast settings and sync layout width with Conversation Width.
+- Redesigned the Theme Store creator leaderboard into a compact single-row header with a searchable full-ranking modal, and renamed **Composer Pet** labels, icons, and docs to **Composer Sprite**.
+- Improved AI session title context extraction and prompts to reduce off-topic titles.
+- Switched the project license back to standard MIT and updated the READMEs, docs site, and About page.
+
+#### Fixed
+- Fixed BYOK `x_high` variants emitting `thinkingSuffix: "x-high"` and `-x-high` catalog IDs that caused Antigravity CLI and Orca to split X-High into a separate model row; aligned output to official `xhigh`, auto-migrated existing catalog IDs and config references on load, and kept `-x-high` as an inbound routing alias (#65).
+- Fixed session management token discovery on Antigravity App 2.43+ by reading host daemon metadata and verifying post-migration cache state.
+- Fixed the active-login account badge flickering back and forth after switching accounts.
+- Fixed the sidebar quota entry disappearing on wide sidebars or split-pane rebuilds, and fixed Composer Sprite jitter when resizing split panes.
+
+#### macOS Installation Note
+- If macOS reports the app is "damaged" or "cannot be opened" after installing from a verified official release, run in Terminal: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
 ## [1.27.1]
 
 ### 🇨🇳 中文
