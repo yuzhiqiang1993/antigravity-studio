@@ -230,12 +230,18 @@ func hasValidationChallengeMarker(body string) bool {
 		"unauthorized_client",
 		"does not have a valid license",
 		"google.com/accounts",
+		"g.co/verify/",
 		"unsupported_location",
 		"user_location_not_supported",
 		"location_not_supported",
 		"location is not supported",
 		"available in your location",
 		"subscription_required",
+		"age_verification_required",
+		"under_age",
+		"workspace_admin_disabled",
+		"enterprise_not_supported",
+		"ineligible_account",
 	}
 	for _, m := range markers {
 		if strings.Contains(lower, m) {

@@ -97,18 +97,25 @@ func classifyForbiddenProbeReason(ineligibleReason, body string) model.Availabil
 	}
 	reasonUpper := strings.ToUpper(strings.TrimSpace(ineligibleReason))
 	lower := strings.ToLower(body)
-	if reasonUpper == "UNSUPPORTED_LOCATION" ||
-		reasonUpper == "USER_LOCATION_NOT_SUPPORTED" ||
-		reasonUpper == "LOCATION_NOT_SUPPORTED" ||
-		reasonUpper == "SUBSCRIPTION_REQUIRED" ||
-		network.HasLocationUnsupportedPhrase(lower) ||
+	switch reasonUpper {
+	case "UNSUPPORTED_LOCATION", "USER_LOCATION_NOT_SUPPORTED", "LOCATION_NOT_SUPPORTED",
+		"SUBSCRIPTION_REQUIRED", "AGE_VERIFICATION_REQUIRED", "UNDER_AGE",
+		"WORKSPACE_ADMIN_DISABLED", "ENTERPRISE_NOT_SUPPORTED",
+		"INELIGIBLE_ACCOUNT", "ACCOUNT_NOT_ELIGIBLE", "CONSUMER_TERMS_NOT_ACCEPTED":
+		return model.AvailabilityProbeRestricted
+	}
+	if isUnsupportedLocationText(lower) ||
 		strings.Contains(lower, "subscription_required") ||
-		strings.Contains(lower, "does not have a valid license") {
+		strings.Contains(lower, "does not have a valid license") ||
+		strings.Contains(lower, "age_verification_required") ||
+		strings.Contains(lower, "workspace_admin_disabled") ||
+		strings.Contains(lower, "enterprise_not_supported") {
 		return model.AvailabilityProbeRestricted
 	}
 	if reasonUpper == "VALIDATION_REQUIRED" ||
 		strings.Contains(lower, "validation_required") ||
 		strings.Contains(lower, "verify your account") ||
+		strings.Contains(lower, "g.co/verify/") ||
 		extractValidationURLFromErrorBody(body) != "" ||
 		hasValidationChallengeMarker(body) {
 		return model.AvailabilityProbeVerificationRequired

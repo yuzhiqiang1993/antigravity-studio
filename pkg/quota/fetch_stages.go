@@ -272,7 +272,11 @@ func (q *quotaFetch) commitResolvedProjectID(ctx context.Context, projectID stri
 
 func (q *quotaFetch) resolveMissingTierProject(ctx context.Context, host, loadBody string) (*model.AccountQuotaSnapshot, error) {
 	if len(q.lead.IneligibleTiers) > 0 && q.lead.CurrentTierID == "" && q.lead.PaidTierID == "" {
-		return q.forbidden(q.lead.primaryIneligibleReason()), nil
+		raw := strings.TrimSpace(loadBody)
+		if raw == "" {
+			raw = q.lead.primaryIneligibleReason()
+		}
+		return q.forbidden(raw), nil
 	}
 	ua, uaErr := network.ResolveCloudCodeUserAgentStrict(q.fetcher.userAgentProvider, q.fetcher.clientRegistry.Hosts().UserAgent)
 	if uaErr != nil {
