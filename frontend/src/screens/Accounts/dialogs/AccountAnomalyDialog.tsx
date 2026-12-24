@@ -1,119 +1,232 @@
-import { accountAnomalyTone } from '../../../domain/quota/accountAnomaly';
-import React from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Lightbulb,
-  Copy,
-  Check,
-  Code,
-  RefreshCw,
-  TriangleAlert,
-  CircleAlert,
   Ban,
-  LogIn,
-  ShieldAlert,
+  Check,
+  CircleAlert,
+  Code,
+  Copy,
   ExternalLink,
+  Lightbulb,
+  LogIn,
+  Radar,
+  RefreshCw,
+  ShieldAlert,
+  Square,
+  TriangleAlert,
 } from 'lucide-react';
+import { accountAnomalyTone, type AccountAnomaly, type AccountAnomalyLink } from '../../../domain/quota/accountAnomaly';
+import type { AccountAvailabilityCheckResult } from '../../../types/ipc';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { AccountDialogOutlineButton, AccountDialogPrimaryButton } from './AccountDialogButtons';
-import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
-import { AccountAnomaly } from '../../../domain/quota/types';
+import { useTranslation, type I18nKey, type TranslationParams } from '../../../i18n';
+import { notify } from '../../../stores/useNotificationStore';
+import {
+  useVerificationUnlockPoller,
+  type VerificationUnlockPollerState,
+} from './useVerificationUnlockPoller';
 
-/**
- * 账号异常详情与操作建议弹窗
- *
- * 为用户提供可操作的诊断指引：
- * 1. 结构化处理建议与官方申诉/安全验证外链（支持直达打开与复制）；
- * 2. 原始接口报错代码盒（独立滚动，一键复制完整报错文本用于排查）；
- * 3. 按异常类型匹配的主操作（去申诉 / 重新登录 / 刷新账号）。
- */
+type TranslateFn = (key: I18nKey, params?: TranslationParams) => string;
+
 interface AccountAnomalyDialogProps {
+  accountId: string;
   anomaly: AccountAnomaly;
   accountEmail: string;
   onDismiss: () => void;
   onRefresh?: (() => void) | null;
+  onCheckAvailability?: ((accountId: string) => Promise<AccountAvailabilityCheckResult>) | null;
   onReauth?: (() => void) | null;
   onOpenExternalUrl?: ((url: string) => void) | null;
 }
 
+function useSuspendedRecheck(
+  accountId: string,
+  accountEmail: string,
+  onCheckAvailability: AccountAnomalyDialogProps['onCheckAvailability'],
+  t: TranslateFn,
+) {
+  const [rechecking, setRechecking] = useState(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const trigger = useCallback(async () => {
+    if (!onCheckAvailability || rechecking) return;
+    setRechecking(true);
+    try {
+      const result = await onCheckAvailability(accountId);
+      if (mountedRef.current) notifyRecheckOutcome(t, accountEmail, result);
+    } catch (err: unknown) {
+      if (mountedRef.current) {
+        const detail = err instanceof Error ? err.message : String(err || t('commonError'));
+        notify.error(t('accountsAvailabilityCheckFailedNotice', { error: detail }));
+      }
+    } finally {
+      if (mountedRef.current) setRechecking(false);
+    }
+  }, [accountEmail, accountId, onCheckAvailability, rechecking, t]);
+  return { rechecking, trigger };
+}
+
 export const AccountAnomalyDialog: React.FC<AccountAnomalyDialogProps> = ({
+  accountId,
   anomaly,
   accountEmail,
   onDismiss,
   onRefresh,
+  onCheckAvailability,
   onReauth,
   onOpenExternalUrl,
 }) => {
   const { t } = useTranslation();
   const { copiedKey, triggerCopy } = useCopyFeedback<'url' | 'error'>(COPY_FEEDBACK_MS.extended);
-  const urlCopied = copiedKey === 'url';
-  const errorCopied = copiedKey === 'error';
-  const verificationUrl = anomaly.verificationUrl?.trim() || '';
+  const suspendedRecheck = useSuspendedRecheck(accountId, accountEmail, onCheckAvailability, t);
+  const canWatchUnlock = anomaly.kind === 'verification' && Boolean(onCheckAvailability);
 
-  const headerIcon =
-    anomaly.kind === 'suspended' ? (
-      <Ban size={18} />
-    ) : anomaly.kind === 'expired' ? (
-      <LogIn size={18} />
-    ) : anomaly.kind === 'verification' ? (
-      <ShieldAlert size={18} />
-    ) : anomaly.kind === 'region' || anomaly.kind === 'no_license' ? (
-      <TriangleAlert size={18} />
-    ) : (
-      <CircleAlert size={18} />
-    );
+  const fallbackCheck = useCallback(async (): Promise<AccountAvailabilityCheckResult> => ({
+    accountId,
+    email: accountEmail,
+    status: 'inconclusive',
+    checkedAt: Date.now(),
+  }), [accountEmail, accountId]);
+
+  const poller = useVerificationUnlockPoller({
+    accountId,
+    enabled: canWatchUnlock,
+    onCheck: onCheckAvailability ?? fallbackCheck,
+    onUnlocked: () => notify.success(t('accountsAnomalyWatchUnlockUnlocked')),
+    onStoppedByStatus: () => notify.info(t('accountsAnomalyWatchUnlockStoppedByStatus')),
+    onTimeout: () => notify.warning(t('accountsAnomalyWatchUnlockTimeout')),
+  });
+
+  const handleOpenLink = useCallback(
+    (url: string, autoWatch: boolean) => {
+      onOpenExternalUrl?.(url);
+      if (autoWatch && canWatchUnlock) poller.startWatching(false);
+    },
+    [canWatchUnlock, onOpenExternalUrl, poller],
+  );
+
+  const actionUrl = anomaly.verificationUrl?.trim() || anomaly.directVerifyUrl?.trim() || '';
 
   return (
     <StudioDialogScaffold
       title={anomaly.title}
       subtitle={accountEmail}
-      icon={headerIcon}
+      icon={renderHeaderIcon(anomaly.kind)}
       onDismiss={onDismiss}
       maxWidth={540}
-      actions={renderAnomalyActions(t, anomaly, onDismiss, onRefresh, onReauth, onOpenExternalUrl)}
+      actions={renderAnomalyActions({
+        t,
+        anomaly,
+        poller,
+        canWatchUnlock,
+        recheckingSuspended: suspendedRecheck.rechecking,
+        onDismiss,
+        onRefresh,
+        onReauth,
+        onOpenExternalUrl,
+        onRecheckSuspended: onCheckAvailability ? suspendedRecheck.trigger : null,
+      })}
     >
       <div className="flex w-full flex-col gap-3.5">
-        {/* 1. 后续操作建议与外链卡片 */}
-        {renderVerificationLink(
-          t,
-          anomaly,
-          () => {
-            if (verificationUrl) void triggerCopy('url', verificationUrl);
-          },
-          urlCopied,
-          onOpenExternalUrl
-        )}
-
-        {/* 2. 接口原始报错框 */}
-        {renderRawAnomaly(t, () => void triggerCopy('error', anomaly.rawError), anomaly, errorCopied)}
+        <AnomalyGuidanceCard
+          t={t}
+          anomaly={anomaly}
+          actionUrl={actionUrl}
+          urlCopied={copiedKey === 'url'}
+          onCopyUrl={() => {
+            if (actionUrl) void triggerCopy('url', actionUrl);
+          }}
+          onOpenUrl={onOpenExternalUrl ? handleOpenLink : null}
+          poller={canWatchUnlock ? poller : null}
+        />
+        <RawAnomalyBox
+          t={t}
+          rawError={anomaly.rawError}
+          errorCopied={copiedKey === 'error'}
+          onCopyError={() => void triggerCopy('error', anomaly.rawError)}
+        />
       </div>
     </StudioDialogScaffold>
   );
 };
 
-function renderAnomalyActions(
-  t: (key: I18nKey, params?: TranslationParams) => string,
-  anomaly: AccountAnomaly,
-  onDismiss: () => void,
-  onRefresh?: (() => void) | null,
-  onReauth?: (() => void) | null,
-  onOpenExternalUrl?: ((url: string) => void) | null
-) {
+function notifyRecheckOutcome(t: TranslateFn, email: string, result: AccountAvailabilityCheckResult) {
+  if (result.status === 'available') {
+    notify.success(
+      result.restoredFromSuspension
+        ? t('accountsAvailabilityRestoredNotice', { email })
+        : t('accountsAnomalyWatchUnlockUnlocked'),
+    );
+    return;
+  }
+  if (result.status === 'suspended') {
+    notify.error(t('accountsAvailabilitySuspendedNotice', { email }));
+  } else if (result.status === 'verification_required') {
+    notify.warning(t('accountsAvailabilityVerificationNotice', { email }));
+  } else if (result.status === 'restricted') {
+    notify.warning(t('accountsAvailabilityRestrictedNotice', { email, detail: result.message || t('commonError') }));
+  } else if (result.status === 'expired') {
+    notify.warning(t('accountsAvailabilityExpiredNotice', { email }));
+  } else {
+    notify.info(t('accountsAvailabilityInconclusiveNotice', { email, detail: result.message || t('commonError') }));
+  }
+}
+
+function renderHeaderIcon(kind: AccountAnomaly['kind']) {
+  if (kind === 'suspended') return <Ban size={18} />;
+  if (kind === 'expired') return <LogIn size={18} />;
+  if (kind === 'verification') return <ShieldAlert size={18} />;
+  if (kind === 'region' || kind === 'no_license') return <TriangleAlert size={18} />;
+  return <CircleAlert size={18} />;
+}
+
+interface RenderActionsParams {
+  t: TranslateFn;
+  anomaly: AccountAnomaly;
+  poller: VerificationUnlockPollerState;
+  canWatchUnlock: boolean;
+  recheckingSuspended: boolean;
+  onDismiss: () => void;
+  onRefresh?: (() => void) | null;
+  onReauth?: (() => void) | null;
+  onOpenExternalUrl?: ((url: string) => void) | null;
+  onRecheckSuspended?: (() => void) | null;
+}
+
+function renderAnomalyActions(p: RenderActionsParams) {
+  const { t, anomaly, poller, canWatchUnlock, recheckingSuspended, onDismiss, onRefresh, onReauth, onOpenExternalUrl, onRecheckSuspended } = p;
+
   if (anomaly.kind === 'expired' && onReauth) {
     return (
       <>
-        <AccountDialogOutlineButton onClick={onDismiss}>
-          {t('accountsAnomalyAcknowledge')}
+        <AccountDialogOutlineButton onClick={onDismiss}>{t('accountsAnomalyAcknowledge')}</AccountDialogOutlineButton>
+        <AccountDialogPrimaryButton className="flex items-center gap-1.5" onClick={() => { onDismiss(); onReauth(); }}>
+          <LogIn size={14} />
+          {t('accountsAnomalyReauthAction')}
+        </AccountDialogPrimaryButton>
+      </>
+    );
+  }
+
+  if (canWatchUnlock) {
+    return (
+      <>
+        <AccountDialogOutlineButton onClick={onDismiss}>{t('accountsAnomalyAcknowledge')}</AccountDialogOutlineButton>
+        <AccountDialogOutlineButton className="flex items-center gap-1.5" disabled={poller.checking} onClick={() => void poller.checkNow()}>
+          <RefreshCw size={14} className={poller.checking ? 'animate-spin' : undefined} />
+          {t('accountsAnomalyWatchUnlockCheckNow')}
         </AccountDialogOutlineButton>
         <AccountDialogPrimaryButton
           className="flex items-center gap-1.5"
-          onClick={() => {
-            onDismiss();
-            onReauth();
-          }}
+          onClick={() => (poller.watching ? poller.stopWatching() : poller.startWatching(true))}
         >
-          <LogIn size={14} />
-          {t('accountsAnomalyReauthAction')}
+          {poller.watching ? <Square size={12} /> : <Radar size={14} />}
+          {t(poller.watching ? 'accountsAnomalyWatchUnlockStop' : 'accountsAnomalyWatchUnlockAction')}
         </AccountDialogPrimaryButton>
       </>
     );
@@ -124,25 +237,20 @@ function renderAnomalyActions(
       anomaly.kind === 'region' ? t('accountsAnomalyChangeRegionAction') : t('accountsAnomalyAppealAction');
     return (
       <>
+        {anomaly.kind === 'suspended' && onRecheckSuspended && (
+          <AccountDialogOutlineButton className="flex items-center gap-1.5" disabled={recheckingSuspended} onClick={onRecheckSuspended}>
+            <RefreshCw size={14} className={recheckingSuspended ? 'animate-spin' : undefined} />
+            {t(recheckingSuspended ? 'accountsAnomalyRecheckingAction' : 'accountsAnomalyRecheckSuspensionAction')}
+          </AccountDialogOutlineButton>
+        )}
         {anomaly.kind === 'region' && onRefresh && (
-          <AccountDialogOutlineButton
-            className="flex items-center gap-1.5"
-            onClick={() => {
-              onRefresh();
-              onDismiss();
-            }}
-          >
+          <AccountDialogOutlineButton className="flex items-center gap-1.5" onClick={() => { onRefresh(); onDismiss(); }}>
             <RefreshCw size={14} />
             {t('accountsAnomalyRefreshAccount')}
           </AccountDialogOutlineButton>
         )}
-        <AccountDialogOutlineButton onClick={onDismiss}>
-          {t('accountsAnomalyAcknowledge')}
-        </AccountDialogOutlineButton>
-        <AccountDialogPrimaryButton
-          className="flex items-center gap-1.5"
-          onClick={() => onOpenExternalUrl(anomaly.verificationUrl!)}
-        >
+        <AccountDialogOutlineButton onClick={onDismiss}>{t('accountsAnomalyAcknowledge')}</AccountDialogOutlineButton>
+        <AccountDialogPrimaryButton className="flex items-center gap-1.5" onClick={() => onOpenExternalUrl(anomaly.verificationUrl!)}>
           <ExternalLink size={14} />
           {primaryLabel}
         </AccountDialogPrimaryButton>
@@ -154,61 +262,105 @@ function renderAnomalyActions(
   return (
     <>
       {showRefresh && (
-        <AccountDialogOutlineButton
-          className="flex items-center gap-1.5"
-          onClick={() => {
-            onRefresh();
-            onDismiss();
-          }}
-        >
+        <AccountDialogOutlineButton className="flex items-center gap-1.5" onClick={() => { onRefresh(); onDismiss(); }}>
           <RefreshCw size={14} />
           {t('accountsAnomalyRefreshAccount')}
         </AccountDialogOutlineButton>
       )}
-      <AccountDialogPrimaryButton onClick={onDismiss}>
-        {t('accountsAnomalyAcknowledge')}
-      </AccountDialogPrimaryButton>
+      <AccountDialogPrimaryButton onClick={onDismiss}>{t('accountsAnomalyAcknowledge')}</AccountDialogPrimaryButton>
     </>
   );
 }
 
-function AnomalySuggestion({ iconAccent, suggestion }: { iconAccent: string; suggestion: string }) {
-  const { t } = useTranslation();
-  return (
-    <div className="flex w-full items-start gap-2.5">
-      <span
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
+const AnomalyActionUrlBar: React.FC<{
+  t: TranslateFn;
+  url: string;
+  hint?: string;
+  copyLabel: string;
+  urlCopied: boolean;
+  autoWatchOnOpen: boolean;
+  onCopyUrl: () => void;
+  onOpenUrl: ((url: string, autoWatch: boolean) => void) | null;
+}> = ({ t, url, hint, copyLabel, urlCopied, autoWatchOnOpen, onCopyUrl, onOpenUrl }) => (
+  <div className="flex w-full flex-col gap-1">
+    {hint && (
+      <span className="text-[11px] leading-4" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+        {hint}
+      </span>
+    )}
+    <div
+      className="flex w-full items-center gap-1.5 rounded-lg border py-1.5 pl-2.5 pr-1.5"
+      style={{
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface) 85%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
+      }}
+    >
+      <span className="min-w-0 flex-1 truncate font-mono text-[10px] leading-4" style={{ color: 'var(--studio-text-accent)' }} title={url}>
+        {url}
+      </span>
+      {onOpenUrl && (
+        <button
+          type="button"
+          onClick={() => onOpenUrl(url, autoWatchOnOpen)}
+          className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 py-1.5 text-[10px] font-semibold transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+          style={{
+            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent)',
+            color: 'var(--md-sys-color-on-surface)',
+          }}
+        >
+          <ExternalLink size={12} />
+          {t('accountsAnomalyOpenUrl')}
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={onCopyUrl}
+        className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2.5 py-1.5 text-[10px] font-semibold transition-all active:scale-[0.97]"
         style={{
-          backgroundColor: `color-mix(in srgb, ${iconAccent} 12%, transparent)`,
+          backgroundColor: urlCopied ? 'var(--studio-badge-success-bg)' : 'var(--md-sys-color-primary)',
+          color: urlCopied ? 'var(--studio-badge-success-fg)' : 'var(--md-sys-color-on-primary)',
         }}
       >
-        <Lightbulb size={14} style={{ color: iconAccent }} />
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <span
-          className="text-[12px] font-bold"
-          style={{ color: 'var(--md-sys-color-on-surface)' }}
-        >
-          {t('accountsAnomalySuggestionLabel')}
-        </span>
-        <span
-          className="text-[12px] leading-[18px]"
-          style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-        >
-          {suggestion}
-        </span>
-      </div>
+        {urlCopied ? <Check size={14} /> : <Copy size={14} />}
+        {urlCopied ? t('commonCopied') : copyLabel}
+      </button>
     </div>
-  );
-}
+  </div>
+);
 
-function renderVerificationLink(
-  t: (key: I18nKey, params?: TranslationParams) => string,
-  anomaly: AccountAnomaly,
-  onCopyUrl: () => void,
-  urlCopied: boolean,
-  onOpenExternalUrl?: ((url: string) => void) | null
-) {
+const AnomalyCheckLinksRow: React.FC<{
+  links: readonly AccountAnomalyLink[];
+  onOpenUrl: (url: string, autoWatch: boolean) => void;
+}> = ({ links, onOpenUrl }) => (
+  <div className="flex flex-wrap items-center gap-1.5">
+    {links.map((link) => (
+      <button
+        key={link.url}
+        type="button"
+        onClick={() => onOpenUrl(link.url, false)}
+        className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+        style={{
+          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface) 82%, transparent)',
+          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
+          color: 'var(--md-sys-color-on-surface)',
+        }}
+      >
+        <ExternalLink size={11} />
+        {link.label}
+      </button>
+    ))}
+  </div>
+);
+
+const AnomalyGuidanceCard: React.FC<{
+  t: TranslateFn;
+  anomaly: AccountAnomaly;
+  actionUrl: string;
+  urlCopied: boolean;
+  onCopyUrl: () => void;
+  onOpenUrl: ((url: string, autoWatch: boolean) => void) | null;
+  poller: VerificationUnlockPollerState | null;
+}> = ({ t, anomaly, actionUrl, urlCopied, onCopyUrl, onOpenUrl, poller }) => {
   const isErrorTone = accountAnomalyTone(anomaly.kind) === 'error';
   const cardBg = isErrorTone
     ? 'color-mix(in srgb, var(--studio-status-error-container) 45%, transparent)'
@@ -216,75 +368,110 @@ function renderVerificationLink(
   const cardBorder = isErrorTone
     ? 'color-mix(in srgb, var(--studio-status-error) 30%, transparent)'
     : 'color-mix(in srgb, var(--md-sys-color-primary) 35%, transparent)';
-  const iconAccent = isErrorTone
-    ? 'var(--studio-status-error)'
-    : 'var(--md-sys-color-primary)';
+  const iconAccent = isErrorTone ? 'var(--studio-status-error)' : 'var(--md-sys-color-primary)';
   const copyLabel =
-    anomaly.kind === 'suspended'
-      ? t('accountsAnomalyCopyAppealUrl')
-      : t('accountsAnomalyCopyVerificationUrl');
+    anomaly.kind === 'suspended' ? t('accountsAnomalyCopyAppealUrl') : t('accountsAnomalyCopyVerificationUrl');
+  const isDirectVerifyLink = anomaly.kind === 'verification' && Boolean(anomaly.directVerifyUrl);
 
-  return <div
-    className="flex w-full flex-col gap-2.5 rounded-[10px] border p-3"
-    style={{
-      backgroundColor: cardBg,
-      borderColor: cardBorder,
-    }}
-  >
-    <AnomalySuggestion iconAccent={iconAccent} suggestion={anomaly.suggestion} />
-
-    {anomaly.verificationUrl && anomaly.verificationUrl.trim() !== '' && (
-      <div
-        className="flex w-full items-center gap-1.5 rounded-lg border py-1.5 pl-2.5 pr-1.5"
-        style={{
-          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface) 85%, transparent)',
-          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)',
-        }}
-      >
+  return (
+    <div className="flex w-full flex-col gap-2.5 rounded-[10px] border p-3" style={{ backgroundColor: cardBg, borderColor: cardBorder }}>
+      <div className="flex w-full items-start gap-2.5">
         <span
-          className="min-w-0 flex-1 truncate font-mono text-[10px] leading-4"
-          style={{ color: 'var(--studio-text-accent)' }}
-          title={anomaly.verificationUrl}
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full"
+          style={{ backgroundColor: `color-mix(in srgb, ${iconAccent} 12%, transparent)` }}
         >
-          {anomaly.verificationUrl}
+          <Lightbulb size={14} style={{ color: iconAccent }} />
         </span>
-        {onOpenExternalUrl && (
-          <button
-            type="button"
-            onClick={() => onOpenExternalUrl(anomaly.verificationUrl!)}
-            className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 py-1.5 text-[10px] font-semibold transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-            style={{
-              borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 60%, transparent)',
-              color: 'var(--md-sys-color-on-surface)',
-            }}
-          >
-            <ExternalLink size={12} />
-            {t('accountsAnomalyOpenUrl')}
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={onCopyUrl}
-          className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2.5 py-1.5 text-[10px] font-semibold transition-all active:scale-[0.97]"
-          style={{
-            backgroundColor: urlCopied
-              ? 'var(--studio-badge-success-bg)'
-              : 'var(--md-sys-color-primary)',
-            color: urlCopied
-              ? 'var(--studio-badge-success-fg)'
-              : 'var(--md-sys-color-on-primary)',
-          }}
-        >
-          {urlCopied ? <Check size={14} /> : <Copy size={14} />}
-          {urlCopied ? t('commonCopied') : copyLabel}
-        </button>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[12px] font-bold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
+              {t('accountsAnomalySuggestionLabel')}
+            </span>
+            {anomaly.reasonCode && (
+              <span
+                className="rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium leading-none"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface) 75%, transparent)',
+                  borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
+                  color: 'var(--md-sys-color-on-surface-variant)',
+                }}
+              >
+                {anomaly.reasonCode}
+              </span>
+            )}
+          </div>
+          <span className="text-[12px] leading-[18px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
+            {anomaly.suggestion}
+          </span>
+        </div>
       </div>
-    )}
-  </div>;
-}
 
-function renderRawAnomaly(t: (key: I18nKey, params?: TranslationParams) => string, onCopyError: () => void, anomaly: AccountAnomaly, errorCopied: boolean) {
-  return <div
+      {actionUrl && (
+        <AnomalyActionUrlBar
+          t={t}
+          url={actionUrl}
+          hint={isDirectVerifyLink ? t('accountsAnomalyDirectVerifyHint') : undefined}
+          copyLabel={copyLabel}
+          urlCopied={urlCopied}
+          autoWatchOnOpen={isDirectVerifyLink}
+          onCopyUrl={onCopyUrl}
+          onOpenUrl={onOpenUrl}
+        />
+      )}
+
+      {anomaly.checkLinks && anomaly.checkLinks.length > 0 && onOpenUrl && (
+        <AnomalyCheckLinksRow links={anomaly.checkLinks} onOpenUrl={onOpenUrl} />
+      )}
+
+      {poller && (poller.watching || poller.checking || poller.notice !== 'none') && (
+        <VerificationWatchBar t={t} poller={poller} />
+      )}
+    </div>
+  );
+};
+
+const VerificationWatchBar: React.FC<{ t: TranslateFn; poller: VerificationUnlockPollerState }> = ({ t, poller }) => {
+  const displayAttempt = Math.max(1, poller.attempt);
+  const message = poller.checking
+    ? t('accountsAnomalyWatchUnlockChecking', { attempt: displayAttempt, max: poller.maxAttempts })
+    : poller.watching
+      ? t('accountsAnomalyWatchUnlockRunning', {
+          attempt: Math.min(poller.attempt + 1, poller.maxAttempts),
+          max: poller.maxAttempts,
+          seconds: poller.secondsLeft,
+        })
+      : poller.notice === 'timeout'
+        ? t('accountsAnomalyWatchUnlockTimeout')
+        : t('accountsAnomalyWatchUnlockStoppedByStatus');
+
+  return (
+    <div
+      className="flex w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-[11px]"
+      style={{
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface) 85%, transparent)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-primary) 35%, transparent)',
+        color: 'var(--md-sys-color-on-surface)',
+      }}
+    >
+      {poller.checking ? (
+        <RefreshCw size={12} className="shrink-0 animate-spin" style={{ color: 'var(--md-sys-color-primary)' }} />
+      ) : poller.watching ? (
+        <span className="h-2 w-2 shrink-0 animate-pulse rounded-full" style={{ backgroundColor: 'var(--md-sys-color-primary)' }} />
+      ) : (
+        <CircleAlert size={12} className="shrink-0" style={{ color: 'var(--studio-status-warning)' }} />
+      )}
+      <span className="min-w-0 flex-1 leading-4">{message}</span>
+    </div>
+  );
+};
+
+const RawAnomalyBox: React.FC<{
+  t: TranslateFn;
+  rawError: string;
+  errorCopied: boolean;
+  onCopyError: () => void;
+}> = ({ t, rawError, errorCopied, onCopyError }) => (
+  <div
     className="flex w-full flex-col overflow-hidden rounded-[10px] border"
     style={{
       backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 45%, transparent)',
@@ -293,20 +480,14 @@ function renderRawAnomaly(t: (key: I18nKey, params?: TranslationParams) => strin
   >
     <div
       className="flex w-full items-center justify-between px-3 py-1.5"
-      style={{
-        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 65%, transparent)',
-      }}
+      style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 65%, transparent)' }}
     >
       <div className="flex items-center gap-1.5">
         <Code size={14} style={{ color: 'var(--md-sys-color-on-surface-variant)' }} />
-        <span
-          className="text-[12px] font-semibold"
-          style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-        >
+        <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
           {t('accountsAnomalyRawErrorLabel')}
         </span>
       </div>
-
       <button
         type="button"
         onClick={onCopyError}
@@ -318,29 +499,21 @@ function renderRawAnomaly(t: (key: I18nKey, params?: TranslationParams) => strin
           borderColor: errorCopied
             ? 'color-mix(in srgb, var(--studio-status-success) 50%, transparent)'
             : 'color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
-          color: errorCopied
-            ? 'var(--studio-status-success)'
-            : 'var(--md-sys-color-on-surface-variant)',
+          color: errorCopied ? 'var(--studio-status-success)' : 'var(--md-sys-color-on-surface-variant)',
         }}
       >
         {errorCopied ? <Check size={12} /> : <Copy size={12} />}
         {errorCopied ? t('commonCopied') : t('accountsAnomalyCopyError')}
       </button>
     </div>
-
-    <div
-      className="h-px w-full"
-      style={{
-        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)',
-      }} />
-
+    <div className="h-px w-full" style={{ backgroundColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)' }} />
     <div className="w-full p-3">
       <pre
         className="m-0 max-h-[180px] min-h-[60px] w-full select-text overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] leading-4"
         style={{ color: 'var(--md-sys-color-on-surface)' }}
       >
-        {anomaly.rawError}
+        {rawError}
       </pre>
     </div>
-  </div>;
-}
+  </div>
+);

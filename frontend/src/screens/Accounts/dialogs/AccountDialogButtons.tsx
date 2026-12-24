@@ -22,16 +22,19 @@ export function AccountDialogOutlineButton({
   onClick,
   children,
   className,
+  disabled = false,
 }: {
   onClick: () => void;
   children: ReactNode;
   className?: string;
+  disabled?: boolean;
 }) {
   return (
     <button
       type="button"
+      disabled={disabled}
       onClick={onClick}
-      className={`h-8 cursor-pointer rounded-md border px-3 text-[12px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10${className ? ` ${className}` : ''}`}
+      className={`h-8 rounded-md border px-3 text-[12px] font-medium transition-colors ${disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/10'}${className ? ` ${className}` : ''}`}
       style={{
         borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)',
         color: 'var(--md-sys-color-on-surface)',
