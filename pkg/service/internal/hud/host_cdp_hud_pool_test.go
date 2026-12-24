@@ -131,4 +131,16 @@ func TestHUDPoolQuotaFollowsOfficialRoute(t *testing.T) {
 			}
 		}
 	}
+
+	// 隐藏左侧卡片后，官方订阅仍下发账号池聚合供顶栏「账号额度」弹窗展示，同时标记 Hidden=true 且不下发侧栏宿主信息。
+	if err := cfg.Update(func(draft *model.AppConfig) error {
+		draft.ComposerHUD.HidePoolQuota = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	hiddenOfficial := buildHUDPoolQuota(deps, t.Context(), model.HostTypeApp, "fixture", &model.ComposerHUDMetrics{SourceKind: "gateway", Routing: official}, "gemini", nowSec)
+	if hiddenOfficial == nil || !hiddenOfficial.Hidden || len(hiddenOfficial.Families) == 0 || hiddenOfficial.HostAccount != "" || hiddenOfficial.HostQuota != nil {
+		t.Fatalf("hidden official pool payload mismatch: %+v", hiddenOfficial)
+	}
 }

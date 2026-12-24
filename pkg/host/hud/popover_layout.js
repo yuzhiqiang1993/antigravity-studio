@@ -28,7 +28,7 @@
     var vw = window.innerWidth || document.documentElement.clientWidth || 800;
     var vh = window.innerHeight || document.documentElement.clientHeight || 700;
     var innerRight = typeof innerRect.right === "number" ? innerRect.right : (innerRect.left + innerRect.width);
-    var cap = pop === els.subagentPop ? 440 : (pop === els.quotaPop ? 332 : 340);
+    var cap = pop === els.subagentPop ? 440 : (pop === els.quotaPop ? 344 : 340);
     var width = Math.min(innerRect.width, cap, vw - 16);
     var rawLeft = innerRect.left;
     if (pop === els.quotaPop && els.quotaTrigger && typeof els.quotaTrigger.getBoundingClientRect === "function") {

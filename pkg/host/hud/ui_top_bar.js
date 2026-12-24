@@ -1,18 +1,17 @@
-  function createQuotaPopoverWindowRow(labelKey) {
+  function createQuotaPopoverWindowRow(labelKey, fixedText) {
     var row = el("div", "agy-studio-hud-quota-win is-hidden");
     var top = el("div", "agy-studio-hud-quota-win-top");
-    var left = el("div", "agy-studio-hud-quota-win-l");
-    left.appendChild(bindI18n(el("span", "agy-studio-hud-quota-win-label", ""), labelKey));
-    var reset = el("span", "agy-studio-hud-quota-win-reset is-hidden", "");
-    left.appendChild(reset);
+    var label = fixedText ? el("span", "agy-studio-hud-quota-win-label", fixedText) : bindI18n(el("span", "agy-studio-hud-quota-win-label", ""), labelKey);
     var pct = el("span", "agy-studio-hud-quota-win-pct", "");
-    top.appendChild(left);
+    top.appendChild(label);
     top.appendChild(pct);
     var bar = el("div", "agy-studio-hud-quota-bar");
     var barFill = el("div", "agy-studio-hud-quota-bar-fill");
     bar.appendChild(barFill);
+    var reset = el("span", "agy-studio-hud-quota-win-reset is-hidden", "");
     row.appendChild(top);
     row.appendChild(bar);
+    row.appendChild(reset);
     return { row: row, reset: reset, pct: pct, barFill: barFill };
   }
 
@@ -20,14 +19,21 @@
     var block = el("div", "agy-studio-hud-quota-pool is-hidden");
     block.setAttribute("data-family", familyKey);
     var head = el("div", "agy-studio-hud-quota-pool-head");
-    head.appendChild(bindI18n(el("span", "agy-studio-hud-quota-pool-name", ""), titleKey));
+    var nameWrap = el("span", "agy-studio-hud-pool-pop-name");
+    var dot = el("span", "agy-studio-hud-pool-dot");
+    dot.setAttribute("aria-hidden", "true");
+    nameWrap.appendChild(dot);
+    nameWrap.appendChild(bindI18n(el("span", "agy-studio-hud-quota-pool-name", ""), titleKey));
+    head.appendChild(nameWrap);
     var activeTag = bindI18n(el("span", "agy-studio-hud-quota-pool-active is-hidden", ""), "usageActivePool");
     head.appendChild(activeTag);
-    var fiveHour = createQuotaPopoverWindowRow("usageFiveHourLimit");
-    var weekly = createQuotaPopoverWindowRow("usageWeeklyLimit");
+    var wins = el("div", "agy-studio-hud-quota-wins");
+    var fiveHour = createQuotaPopoverWindowRow("", "5h");
+    var weekly = createQuotaPopoverWindowRow("usageWeeklyShort");
+    wins.appendChild(fiveHour.row);
+    wins.appendChild(weekly.row);
     block.appendChild(head);
-    block.appendChild(fiveHour.row);
-    block.appendChild(weekly.row);
+    block.appendChild(wins);
     return { family: familyKey, block: block, activeTag: activeTag, fiveHour: fiveHour, weekly: weekly };
   }
 
@@ -43,19 +49,24 @@
     var claude = createQuotaPopoverPool("claude", "usageFamilyClaude");
     quotaPoolsWrap.appendChild(gemini.block);
     quotaPoolsWrap.appendChild(claude.block);
+    var quotaPoolSec = typeof buildQuotaPoolEmbedSection === "function" ? buildQuotaPoolEmbedSection() : null;
     var foot = el("div", "agy-studio-hud-quota-foot");
-    foot.appendChild(bindI18n(el("span", "", ""), "quotaPopFoot"));
+    var quotaFootText = bindI18n(el("span", "", ""), "quotaPopFoot");
+    foot.appendChild(quotaFootText);
     var quotaJumpBtn = bindI18n(el("button", "agy-studio-hud-quota-jump is-hidden", ""), "quotaJumpDispatch");
     quotaJumpBtn.type = "button";
     foot.appendChild(quotaJumpBtn);
     quotaPop.appendChild(head);
     quotaPop.appendChild(quotaPoolsWrap);
+    if (quotaPoolSec) quotaPop.appendChild(quotaPoolSec.sec);
     quotaPop.appendChild(foot);
     return {
       quotaPop: quotaPop,
       quotaPopAcc: quotaPopAcc,
       quotaPoolsWrap: quotaPoolsWrap,
       quotaPools: { gemini: gemini, claude: claude },
+      quotaPoolSec: quotaPoolSec,
+      quotaFootText: quotaFootText,
       quotaJumpBtn: quotaJumpBtn
     };
   }

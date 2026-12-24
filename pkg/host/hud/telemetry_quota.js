@@ -286,7 +286,7 @@
       var innerRect = els.topInner.getBoundingClientRect();
       var trigRect = els.quotaTrigger.getBoundingClientRect();
       if (innerRect && trigRect && innerRect.width > 0 && trigRect.width > 0) {
-        var popW = Math.min(innerRect.width, 332);
+        var popW = Math.min(innerRect.width, 344);
         var center = (trigRect.left - innerRect.left) + trigRect.width / 2;
         var clampedLeft = Math.max(0, Math.min(center - popW / 2, Math.max(0, innerRect.width - popW)));
         els.quotaPop.style.left = Math.round(clampedLeft) + "px";
@@ -343,6 +343,9 @@
     }
     var hasPerf = Boolean(rootData && pick(rootData, "source_kind", "sourceKind") !== "empty" && hasSnapshotFields(pick(rootData, "performance", "metrics")));
     setClassFlag(e.quotaJumpBtn, "is-hidden", !hasPerf);
+    if (typeof renderQuotaPoolEmbedSection === "function") {
+      renderQuotaPoolEmbedSection(e);
+    }
   }
 
   function renderQuotaTelemetry(e, data, routing, perfData, ctxData, fallbackQuotaText) {

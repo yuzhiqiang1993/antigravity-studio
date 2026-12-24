@@ -687,7 +687,7 @@ test('左侧边栏仅展示账号池与宿主账号/宿主额度，输入框照�
   assert.equal(env.topHud().querySelector('.agy-studio-hud-pool-header'), null);
   assert.equal(env.topHud().querySelector('.agy-studio-hud-top-settings'), null);
 
-  // 点击左侧「额度」打开宿主本人的双池配额浮层，点击顶栏额度仍打开接力号配额浮层，互不串台。
+  // 点击左侧「额度」打开宿主本人的双池配额浮层（不重复嵌入账号池），切到顶栏额度打开接力号浮层并同屏展示账号池额度。
   const sbQuotaBtn = panel.querySelector('.agy-studio-hud-sb-quota-btn');
   sbQuotaBtn.click();
   const quotaPop = env.document.querySelector('.agy-studio-hud-quota-pop');
@@ -696,12 +696,19 @@ test('左侧边栏仅展示账号池与宿主账号/宿主额度，输入框照�
   assert.match(quotaPop.textContent, /host\.user@gmail\.com/);
   assert.match(quotaPop.textContent, /68\.00%/);
   assert.doesNotMatch(quotaPop.textContent, /relay\.user@gmail\.com/);
+  assert.equal(quotaPop.querySelector('.agy-studio-hud-quota-poolsec').classList.contains('is-hidden'), true);
   topQuotaBtn.click();
   assert.equal(quotaPop.classList.contains('is-open'), true);
   assert.equal(quotaPop.getAttribute('data-sb-anchor'), null);
   assert.match(quotaPop.textContent, /relay\.user@gmail\.com/);
   assert.match(quotaPop.textContent, /26\.00%/);
   assert.doesNotMatch(quotaPop.textContent, /host\.user@gmail\.com/);
+  const embedPoolSec = quotaPop.querySelector('.agy-studio-hud-quota-poolsec');
+  assert.equal(embedPoolSec.classList.contains('is-hidden'), false, '顶栏额度弹窗应同屏嵌入账号池双池额度');
+  assert.match(embedPoolSec.textContent, /账号池.*调度中.*每号预留 5%/);
+  assert.match(embedPoolSec.textContent, /Gemini.*可用 3\/9.*211%.*\/ 855%.*377%.*\/ 855%/);
+  assert.match(embedPoolSec.textContent, /Claude.*可用 2\/4.*86%.*\/ 380%.*159%.*\/ 380%/);
+  assert.match(quotaPop.querySelector('.agy-studio-hud-quota-foot').textContent, /1 Pro = 100%/);
   topQuotaBtn.click();
   assert.equal(quotaPop.classList.contains('is-open'), false);
 
