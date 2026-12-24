@@ -194,10 +194,13 @@ type ThemeSyntax struct {
 }
 
 // ThemeWallpaperSpec 描述单张壁纸的相对路径、渲染算法与不透明度。
+// OpacityDefault / OpacityStrong 为可选对比度适配声明：Studio 随宿主「默认 / 增强」对比度自动同步 Opacity。
 type ThemeWallpaperSpec struct {
-	Src       string  `json:"src,omitempty"`
-	Rendering string  `json:"rendering,omitempty"` // "auto" | "pixelated"
-	Opacity   float64 `json:"opacity,omitempty"`   // (0, 1]
+	Src            string  `json:"src,omitempty"`
+	Rendering      string  `json:"rendering,omitempty"`      // "auto" | "pixelated"
+	Opacity        float64 `json:"opacity,omitempty"`        // (0, 1]
+	OpacityDefault float64 `json:"opacityDefault,omitempty"` // (0, 1]
+	OpacityStrong  float64 `json:"opacityStrong,omitempty"`  // (0, 1]
 }
 
 // ThemeStudioOptions 为 Studio 专属的可选视觉微调块（Antigravity App 按规范静默忽略未知字段）。

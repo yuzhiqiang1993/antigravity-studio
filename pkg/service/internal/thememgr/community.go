@@ -77,6 +77,7 @@ func (s *Service) InstallCommunityTheme(themeID string) (model.ThemePackActionRe
 	if err != nil {
 		return model.ThemePackActionResult{}, err
 	}
+	s.syncPackHostDisplayAdapt(res.Directory)
 	s.reportCommunityInstallAsync(rec.Item.UID, res.PackID)
 	s.notifyChanged()
 	return res, nil

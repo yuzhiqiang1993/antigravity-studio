@@ -170,11 +170,18 @@ func sanitizeWallpaperSpec(spec *model.ThemeWallpaperSpec) *model.ThemeWallpaper
 	if spec == nil || strings.TrimSpace(spec.Src) == "" {
 		return nil
 	}
-	return &model.ThemeWallpaperSpec{
+	out := &model.ThemeWallpaperSpec{
 		Src:       strings.TrimSpace(spec.Src),
 		Rendering: normalizeRendering(spec.Rendering),
 		Opacity:   clampOpacity(spec.Opacity, 1.0),
 	}
+	if spec.OpacityDefault > 0 && spec.OpacityDefault <= 1 {
+		out.OpacityDefault = spec.OpacityDefault
+	}
+	if spec.OpacityStrong > 0 && spec.OpacityStrong <= 1 {
+		out.OpacityStrong = spec.OpacityStrong
+	}
+	return out
 }
 
 func collectEditableWallpaperURLs(

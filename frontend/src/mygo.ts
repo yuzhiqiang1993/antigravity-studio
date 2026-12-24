@@ -2672,13 +2672,20 @@ export interface ThemeVariantSummary {
   preview: ThemePreviewPalette;
 }
 
-/** ThemeWallpaperSpec 描述单张壁纸的相对路径、渲染算法与不透明度。 */
+/**
+ * ThemeWallpaperSpec 描述单张壁纸的相对路径、渲染算法与不透明度。
+ * OpacityDefault / OpacityStrong 为可选对比度适配声明：Studio 随宿主「默认 / 增强」对比度自动同步 Opacity。
+ */
 export interface ThemeWallpaperSpec {
   src?: string;
   /** "auto" | "pixelated" */
   rendering?: string;
   /** (0, 1] */
   opacity?: number;
+  /** (0, 1] */
+  opacityDefault?: number;
+  /** (0, 1] */
+  opacityStrong?: number;
 }
 
 /** ThemeWallpapersSpec 完整对应 /theme 规范的四个壁纸槽位，供主题工坊无损编辑与双端预览。 */
