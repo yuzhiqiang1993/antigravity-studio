@@ -2,10 +2,12 @@ package quota
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 // ineligibleTier 上游给出的不可用层级及原因（如地区不支持免费层级）。
@@ -213,15 +215,21 @@ func extractValidationURLFromDetailLinks(root jsonwire.Object) string {
 	return ""
 }
 
+var fallbackVerifyURLRegex = regexp.MustCompile(`(?i)https?://(?:accounts\.google\.com|g\.co/verify)/[^\s"'<>]+`)
+
 func extractValidationURLFromErrorBody(body string) string {
-	root, ok := decodeJSONObjectWithPrefixFallback(body)
-	if !ok {
-		return ""
+	if root, ok := decodeJSONObjectWithPrefixFallback(body); ok {
+		if url := validationURLInObject(root); url != "" {
+			return url
+		}
+		if url := extractValidationURLFromDetailLinks(root); url != "" {
+			return url
+		}
 	}
-	if url := validationURLInObject(root); url != "" {
-		return url
+	if match := fallbackVerifyURLRegex.FindString(body); match != "" {
+		return normalizeValidationHTTPURL(strings.TrimRight(match, `,}]".);>`))
 	}
-	return extractValidationURLFromDetailLinks(root)
+	return ""
 }
 
 func extractErrorReasonFromErrorBody(body string) string {
@@ -232,33 +240,80 @@ func extractErrorReasonFromErrorBody(body string) string {
 			}
 		}
 	}
+	if model.IsAccountSuspendedMessage(body) {
+		return "TOS_VIOLATION"
+	}
 	lower := strings.ToLower(body)
-	for _, marker := range []string{
-		"unsupported_location",
-		"user_location_not_supported",
-		"location_not_supported",
-		"user location is not supported",
-		"location is not supported",
-		"not currently available in your location",
-		"not available in your location",
-	} {
-		if strings.Contains(lower, marker) {
-			return "UNSUPPORTED_LOCATION"
-		}
+	if isUnsupportedLocationText(lower) {
+		return "UNSUPPORTED_LOCATION"
+	}
+	if strings.Contains(lower, "validation_required") ||
+		strings.Contains(lower, "verify your account") ||
+		strings.Contains(lower, "g.co/verify/") {
+		return "VALIDATION_REQUIRED"
+	}
+	if strings.Contains(lower, "age_verification_required") || strings.Contains(lower, "under_age") ||
+		strings.Contains(lower, "age verification") {
+		return "AGE_VERIFICATION_REQUIRED"
+	}
+	if strings.Contains(lower, "workspace_admin_disabled") || strings.Contains(lower, "enterprise_not_supported") {
+		return "WORKSPACE_ADMIN_DISABLED"
+	}
+	if strings.Contains(lower, "subscription_required") || strings.Contains(lower, "does not have a valid license") {
+		return "SUBSCRIPTION_REQUIRED"
 	}
 	return ""
+}
+
+func isUnsupportedLocationText(lower string) bool {
+	if network.HasLocationUnsupportedPhrase(lower) {
+		return true
+	}
+	for _, marker := range []string{"unsupported_location", "user_location_not_supported", "location_not_supported"} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func ineligibleTierPriority(tier ineligibleTier) int {
+	if model.IsAccountSuspendedMessage(tier.ReasonCode) || model.IsAccountSuspendedMessage(tier.ReasonMessage) {
+		return 100
+	}
+	reason := strings.ToUpper(strings.TrimSpace(tier.ReasonCode))
+	if reason == "VALIDATION_REQUIRED" {
+		if tier.ValidationURL != "" {
+			return 80
+		}
+		return 70
+	}
+	if tier.ValidationURL != "" {
+		return 60
+	}
+	if isUnsupportedLocationText(strings.ToLower(reason + " " + tier.ReasonMessage)) {
+		return 50
+	}
+	switch reason {
+	case "SUBSCRIPTION_REQUIRED", "AGE_VERIFICATION_REQUIRED", "UNDER_AGE",
+		"WORKSPACE_ADMIN_DISABLED", "ENTERPRISE_NOT_SUPPORTED", "CONSUMER_TERMS_NOT_ACCEPTED":
+		return 40
+	}
+	return 10
 }
 
 func primaryIneligibleTier(tiers []ineligibleTier) (ineligibleTier, bool) {
 	if len(tiers) == 0 {
 		return ineligibleTier{}, false
 	}
-	for _, tier := range tiers {
-		if tier.ValidationURL != "" {
-			return tier, true
+	best := tiers[0]
+	bestScore := ineligibleTierPriority(best)
+	for _, tier := range tiers[1:] {
+		if score := ineligibleTierPriority(tier); score > bestScore {
+			best, bestScore = tier, score
 		}
 	}
-	return tiers[0], true
+	return best, true
 }
 
 func (r loadCodeAssistResult) primaryIneligibleReason() string {

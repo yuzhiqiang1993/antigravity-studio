@@ -1093,3 +1093,33 @@ func TestForbidden403ExtractsReasonAndClearsNonSuspensionOnRecovery(t *testing.T
 		}
 	})
 }
+
+func TestIneligibleTierPriorityAndFallbackExtractors(t *testing.T) {
+	parsed := mustParseLoadCodeAssist(t, `{
+	  "ineligibleTiers": [
+	    {"tierId": "legacy-tier", "reasonCode": "INELIGIBLE_ACCOUNT", "reasonMessage": "Not eligible"},
+	    {"tierId": "free-tier", "reasonCode": "UNSUPPORTED_LOCATION", "reasonMessage": "Region blocked"},
+	    {"tierId": "pro-tier", "reasonCode": "TOS_VIOLATION", "reasonMessage": "Disabled for ToS"}
+	  ]
+	}`)
+	tier, ok := primaryIneligibleTier(parsed.IneligibleTiers)
+	if !ok || tier.ReasonCode != "TOS_VIOLATION" {
+		t.Fatalf("expected TOS_VIOLATION to outrank region/ineligible tiers, got ok=%v tier=%+v", ok, tier)
+	}
+
+	if got := extractValidationURLFromErrorBody("Verify at https://g.co/verify/8PDZP4mg."); got != "https://g.co/verify/8PDZP4mg" {
+		t.Fatalf("expected g.co verify url extracted, got %q", got)
+	}
+	if got := extractValidationURLFromErrorBody(`{"error":{"message":"Appeal at https://forms.gle/abc123"}}`); got != "" {
+		t.Fatalf("must not extract appeal url as validation url, got %q", got)
+	}
+	if got := extractErrorReasonFromErrorBody("Account requires AGE_VERIFICATION_REQUIRED to proceed"); got != "AGE_VERIFICATION_REQUIRED" {
+		t.Fatalf("expected AGE_VERIFICATION_REQUIRED, got %q", got)
+	}
+	if got := classifyForbiddenProbeReason("WORKSPACE_ADMIN_DISABLED", "Admin disabled"); got != model.AvailabilityProbeRestricted {
+		t.Fatalf("expected restricted for WORKSPACE_ADMIN_DISABLED, got %q", got)
+	}
+	if got := classifyForbiddenProbeReason("", "Open https://g.co/verify/9XAB34CD to verify"); got != model.AvailabilityProbeVerificationRequired {
+		t.Fatalf("expected verification_required for g.co/verify url, got %q", got)
+	}
+}
