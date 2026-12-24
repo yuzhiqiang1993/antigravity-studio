@@ -227,7 +227,7 @@ func TestBuildModifiedCatalogInjectsBYOKIconsAndGroupedModels(t *testing.T) {
 			{VariantID: "v-carbon-high", BindingID: &singleBindingID, CatalogModelID: "byok-gemini-4-carbon-8f073563-high", RuntimeModelID: "MODEL_PLACEHOLDER_M903", DisplayName: "gemini-4-carbon (HIGH)", Kind: model.ModelVariantReasoningVariant, ReasoningProfile: &model.ReasoningProfile{Level: &lvHigh}, Enabled: true},
 			{VariantID: "v-gpt-max", BindingID: &magpieBindingID, CatalogModelID: "byok-gpt-6-2-sol-8fd78ebf-max", RuntimeModelID: "MODEL_PLACEHOLDER_M904", DisplayName: "GPT-6.2-Sol (MAX)", Kind: model.ModelVariantReasoningVariant, ReasoningProfile: &model.ReasoningProfile{Level: &lvMax}, Enabled: true},
 			{VariantID: "v-gpt-high", BindingID: &magpieBindingID, CatalogModelID: "byok-gpt-6-2-sol-8fd78ebf-high", RuntimeModelID: "MODEL_PLACEHOLDER_M905", DisplayName: "GPT-6.2-Sol (HIGH)", Kind: model.ModelVariantReasoningVariant, ReasoningProfile: &model.ReasoningProfile{Level: &lvHigh}, Enabled: true},
-			{VariantID: "v-gpt-xhigh", BindingID: &magpieBindingID, CatalogModelID: "byok-gpt-6-2-sol-8fd78ebf-x-high", RuntimeModelID: "MODEL_PLACEHOLDER_M906", DisplayName: "GPT-6.2-Sol (Extra High)", Kind: model.ModelVariantReasoningVariant, ReasoningProfile: &model.ReasoningProfile{Level: &lvXHigh}, Enabled: true},
+			{VariantID: "v-gpt-xhigh", BindingID: &magpieBindingID, CatalogModelID: "byok-gpt-6-2-sol-8fd78ebf-xhigh", RuntimeModelID: "MODEL_PLACEHOLDER_M906", DisplayName: "GPT-6.2-Sol (Extra High)", Kind: model.ModelVariantReasoningVariant, ReasoningProfile: &model.ReasoningProfile{Level: &lvXHigh}, Enabled: true},
 		},
 	}
 
@@ -291,7 +291,7 @@ func TestBuildModifiedCatalogInjectsBYOKIconsAndGroupedModels(t *testing.T) {
 	if gptGroup.DisplayName != "GPT-6.2-Sol" || gptGroup.DefaultThinkingSuffix != "high" {
 		t.Fatalf("unexpected gpt group metadata: %+v", gptGroup)
 	}
-	wantSuffixes := []string{"high", "x-high", "max"}
+	wantSuffixes := []string{"high", "xhigh", "max"}
 	wantLabels := []string{"High", "Extra High", "Max"}
 	if len(gptGroup.SupportedThinkingLevels) != len(wantSuffixes) {
 		t.Fatalf("unexpected gpt thinking levels count: %+v", gptGroup.SupportedThinkingLevels)

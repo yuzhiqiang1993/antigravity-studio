@@ -316,3 +316,77 @@ func TestSynchronizeGPTFastPreservesOrdinaryRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestSynchronizeProviderModelsUsesOfficialXHighSuffixAndMigratesLegacy(t *testing.T) {
+	provider := model.Provider{ID: "prov-magpie", Name: "Magpie", Protocol: model.ProtocolOpenAIResponses, Enabled: true}
+	supported := true
+	binding := model.ProviderModelBinding{
+		BindingID: "bind-neon", ProviderConfigID: provider.ID, ProviderModelID: "ai-studio/gemini-4-neon",
+		DisplayName: "Gemini 4 Neon", Enabled: true,
+		Capabilities: model.ModelCapabilities{
+			Roles: []model.ModelRole{model.ModelRoleAgent},
+			Reasoning: model.ReasoningCapability{
+				Supported: &supported,
+				Levels: map[string]jsonwire.Value{
+					"low":    jsonwire.Value(`{"kind":"effort","value":"low"}`),
+					"medium": jsonwire.Value(`{"kind":"effort","value":"medium"}`),
+					"high":   jsonwire.Value(`{"kind":"effort","value":"high"}`),
+					"x_high": jsonwire.Value(`{"kind":"effort","value":"xhigh"}`),
+				},
+			},
+		},
+	}
+
+	// 1. 新建变体使用官方一致的 -xhigh 后缀，groupedModels 输出 thinkingSuffix="xhigh"。
+	freshCfg := model.AppConfig{Providers: []model.Provider{provider}}
+	fresh, err := SynchronizeProviderModels(&freshCfg, provider, []model.ProviderModelBinding{binding})
+	if err != nil {
+		t.Fatalf("SynchronizeProviderModels fresh: %v", err)
+	}
+	var xhighVariant model.ModelRouteVariant
+	for _, v := range fresh.ModelRouteVariants {
+		if v.ReasoningProfile != nil && v.ReasoningProfile.Level != nil && *v.ReasoningProfile.Level == model.ReasoningLevelXHigh {
+			xhighVariant = v
+		}
+	}
+	if !strings.HasSuffix(xhighVariant.CatalogModelID, "-xhigh") || strings.HasSuffix(xhighVariant.CatalogModelID, "-x-high") {
+		t.Fatalf("fresh x_high CatalogModelID = %q, want suffix -xhigh", xhighVariant.CatalogModelID)
+	}
+	freshCfg.ProviderModelBindings = fresh.ProviderModelBindings
+	freshCfg.ModelRouteVariants = fresh.ModelRouteVariants
+	_, groups := buildLocalCatalogEntriesForContainer(&freshCfg, catalogDocument{}, nil, false)
+	if len(groups) != 1 || len(groups[0].Levels) != 4 || groups[0].Levels[3].Suffix != "xhigh" {
+		t.Fatalf("unexpected grouped thinking suffixes: %+v", groups)
+	}
+
+	// 2. 存量 -x-high 变体同步时迁为 -xhigh，同时保持原 VariantID 和 RuntimeModelID 不变。
+	lvXHigh := model.ReasoningLevelXHigh
+	legacyCatalogID := strings.TrimSuffix(xhighVariant.CatalogModelID, "-xhigh") + "-x-high"
+	legacyCfg := model.AppConfig{
+		Providers:             []model.Provider{provider},
+		ProviderModelBindings: []model.ProviderModelBinding{binding},
+		ModelRouteVariants: []model.ModelRouteVariant{{
+			VariantID:        "variant-legacy-x-high",
+			BindingID:        &binding.BindingID,
+			CatalogModelID:   legacyCatalogID,
+			RuntimeModelID:   "MODEL_PLACEHOLDER_M912",
+			DisplayName:      "Gemini 4 Neon (Extra High)",
+			Kind:             model.ModelVariantReasoningVariant,
+			ReasoningProfile: &model.ReasoningProfile{Level: &lvXHigh},
+			Enabled:          true,
+		}},
+	}
+	migrated, err := SynchronizeProviderModels(&legacyCfg, provider, []model.ProviderModelBinding{binding})
+	if err != nil {
+		t.Fatalf("SynchronizeProviderModels legacy: %v", err)
+	}
+	var gotLegacy model.ModelRouteVariant
+	for _, v := range migrated.ModelRouteVariants {
+		if v.VariantID == "variant-legacy-x-high" {
+			gotLegacy = v
+		}
+	}
+	if gotLegacy.CatalogModelID != xhighVariant.CatalogModelID || gotLegacy.RuntimeModelID != "MODEL_PLACEHOLDER_M912" {
+		t.Fatalf("legacy x_high variant after sync = %+v, want catalog=%q runtime=MODEL_PLACEHOLDER_M912", gotLegacy, xhighVariant.CatalogModelID)
+	}
+}

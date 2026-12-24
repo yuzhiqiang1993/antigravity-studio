@@ -135,6 +135,40 @@ func TestResolveBYOKRouteSkipsHiddenVariantWithoutEffectiveRuntimeID(t *testing.
 	}
 }
 
+func TestResolveBYOKRouteAcceptsLegacyXHighCatalogAlias(t *testing.T) {
+	bID := "b-neon"
+	lvXHigh := model.ReasoningLevelXHigh
+	cfg := model.AppConfig{
+		ConfigRevision: 5,
+		Providers:      []model.Provider{{ID: "p-magpie", Protocol: model.ProtocolOpenAIResponses, Enabled: true}},
+		ProviderModelBindings: []model.ProviderModelBinding{{
+			BindingID: bID, ProviderConfigID: "p-magpie", ProviderModelID: "ai-studio/gemini-4-neon", Enabled: true,
+		}},
+		ModelRouteVariants: []model.ModelRouteVariant{{
+			VariantID:        "variant-neon-x-high",
+			BindingID:        &bID,
+			CatalogModelID:   "byok-ai-studio-gemini-4-neon-668a7c76-xhigh",
+			RuntimeModelID:   "MODEL_PLACEHOLDER_M906",
+			Kind:             model.ModelVariantReasoningVariant,
+			ReasoningProfile: &model.ReasoningProfile{Level: &lvXHigh},
+			Enabled:          true,
+		}},
+		CustomRuntimeModelSlots: map[string]model.CustomRuntimeModelSlot{
+			"MODEL_PLACEHOLDER_M906": {ProviderConfigID: "p-magpie", ProviderModelID: "ai-studio/gemini-4-neon", ReasoningLevel: lvXHigh},
+		},
+	}
+	for _, reqID := range []string{
+		"byok-ai-studio-gemini-4-neon-668a7c76-xhigh",
+		"byok-ai-studio-gemini-4-neon-668a7c76-x-high",
+		"byok-ai-studio-gemini-4-neon-668a7c76-x-high[1m]",
+	} {
+		route, ok := ResolveBYOKRouteWithIntent(cfg, reqID, false)
+		if !ok || route == nil || route.ProviderModelID != "ai-studio/gemini-4-neon" || route.Variant == nil || route.Variant.CatalogModelID != "byok-ai-studio-gemini-4-neon-668a7c76-xhigh" {
+			t.Fatalf("ResolveBYOKRouteWithIntent(%q) = (%+v, %v)", reqID, route, ok)
+		}
+	}
+}
+
 func TestIsAPIVersionSegment(t *testing.T) {
 	for _, seg := range []string{"v1", "v1beta", "v1beta1", "v4", "v1alpha"} {
 		if !network.IsAPIVersionSegment(seg) {

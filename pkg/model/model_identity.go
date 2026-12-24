@@ -223,6 +223,7 @@ func StripContextWindowSuffix(modelID string) string {
 //
 // 依次纳入 variantId、runtimeModelId、catalogKey，并各自附上去掉
 // 上下文窗口后缀的形式，保证 "[128k]" 之类的请求也能命中。
+// 对已统一为 "-xhigh" 的 x_high 变体额外兼容历史 "-x-high" 目录别名。
 func AcceptedIDs(variant ModelRouteVariant) []string {
 	var out []string
 	appendUnique := func(id string) {
@@ -237,8 +238,132 @@ func AcceptedIDs(variant ModelRouteVariant) []string {
 	}
 	appendUnique(variant.VariantID)
 	appendUnique(EffectiveRuntimeModelID(variant))
-	appendUnique(CatalogKey(variant))
+	catalogKey := CatalogKey(variant)
+	appendUnique(catalogKey)
+	if legacy := legacyXHighCatalogAlias(variant, catalogKey); legacy != "" {
+		appendUnique(legacy)
+	}
 	return out
+}
+
+func legacyXHighCatalogAlias(variant ModelRouteVariant, catalogKey string) string {
+	if variant.ReasoningProfile == nil || variant.ReasoningProfile.Level == nil || *variant.ReasoningProfile.Level != ReasoningLevelXHigh {
+		return ""
+	}
+	if prefix, ok := strings.CutSuffix(catalogKey, "-xhigh"); ok && prefix != "" {
+		return prefix + "-x-high"
+	}
+	return ""
+}
+
+// MigrateLegacyXHighCatalogID 将历史 x_high 变体的 "-x-high" 目录后缀规约为官方一致的 "-xhigh"。
+func MigrateLegacyXHighCatalogID(catalogModelID string) (string, bool) {
+	if prefix, ok := strings.CutSuffix(catalogModelID, "-x-high"); ok && prefix != "" {
+		return prefix + "-xhigh", true
+	}
+	return catalogModelID, false
+}
+
+// MigrateLegacyXHighCatalogIDs 将配置中存量 x_high 变体的 "-x-high" 目录 ID 无冲突迁移为 "-xhigh"，
+// 保持原有 VariantID 与 RuntimeModelID 槽位不变，并同步更新配置中的旧目录 ID 引用。
+func MigrateLegacyXHighCatalogIDs(cfg *AppConfig) bool {
+	if cfg == nil || len(cfg.ModelRouteVariants) == 0 {
+		return false
+	}
+	occupied := make(map[string]bool, len(cfg.ModelRouteVariants))
+	for _, v := range cfg.ModelRouteVariants {
+		if norm := NormalizeModelID(v.CatalogModelID); norm != "" {
+			occupied[norm] = true
+		}
+	}
+
+	var updated []ModelRouteVariant
+	var renamed map[string]string
+	for i, v := range cfg.ModelRouteVariants {
+		if v.Kind == ModelVariantTiered || v.ReasoningProfile == nil || v.ReasoningProfile.Level == nil || *v.ReasoningProfile.Level != ReasoningLevelXHigh {
+			continue
+		}
+		next, ok := MigrateLegacyXHighCatalogID(v.CatalogModelID)
+		if !ok {
+			continue
+		}
+		nextNorm := NormalizeModelID(next)
+		if nextNorm == "" || occupied[nextNorm] {
+			continue
+		}
+		if updated == nil {
+			updated = slices.Clone(cfg.ModelRouteVariants)
+			renamed = make(map[string]string)
+		}
+		oldNorm := NormalizeModelID(v.CatalogModelID)
+		updated[i].CatalogModelID = next
+		occupied[nextNorm] = true
+		if oldNorm != "" {
+			renamed[oldNorm] = next
+		}
+	}
+	if updated == nil {
+		return false
+	}
+	cfg.ModelRouteVariants = updated
+	remapLegacyXHighCatalogReferences(cfg, renamed)
+	return true
+}
+
+func remapLegacyXHighCatalogReferences(cfg *AppConfig, renamed map[string]string) {
+	remap := func(raw string) (string, bool) {
+		if next, ok := renamed[NormalizeModelID(raw)]; ok {
+			return next, true
+		}
+		return raw, false
+	}
+	if next, ok := remap(cfg.AITitleModel); ok {
+		cfg.AITitleModel = next
+	}
+	if next, ok := remap(cfg.ComposerHUD.OptimizeModel); ok {
+		cfg.ComposerHUD.OptimizeModel = next
+	}
+	if cfg.SubagentModelPolicy.ModelID != nil {
+		if next, ok := remap(*cfg.SubagentModelPolicy.ModelID); ok {
+			cfg.SubagentModelPolicy.ModelID = &next
+		}
+	}
+	if len(cfg.SubagentModelPolicy.RoleRules) > 0 {
+		var rules []SubagentRoleRule
+		for i, rule := range cfg.SubagentModelPolicy.RoleRules {
+			if rule.ModelID == nil {
+				continue
+			}
+			if next, ok := remap(*rule.ModelID); ok {
+				if rules == nil {
+					rules = slices.Clone(cfg.SubagentModelPolicy.RoleRules)
+				}
+				rules[i].ModelID = &next
+			}
+		}
+		if rules != nil {
+			cfg.SubagentModelPolicy.RoleRules = rules
+		}
+	}
+	if cfg.PolicyGuardianModelPolicy.ModelID != nil {
+		if next, ok := remap(*cfg.PolicyGuardianModelPolicy.ModelID); ok {
+			cfg.PolicyGuardianModelPolicy.ModelID = &next
+		}
+	}
+	if len(cfg.CompressionPolicyAssignments) > 0 {
+		var assignments []ModelCompressionPolicyAssignment
+		for i, item := range cfg.CompressionPolicyAssignments {
+			if next, ok := remap(item.Policy.CheckpointModel); ok {
+				if assignments == nil {
+					assignments = slices.Clone(cfg.CompressionPolicyAssignments)
+				}
+				assignments[i].Policy.CheckpointModel = next
+			}
+		}
+		if assignments != nil {
+			cfg.CompressionPolicyAssignments = assignments
+		}
+	}
 }
 
 // ReasoningLevelLabel 返回档位的人类可读标签。
