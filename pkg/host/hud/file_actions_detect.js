@@ -14,7 +14,7 @@
         return true;
       }
       if (typeof cur.getAttribute === "function") {
-        if (cur.getAttribute(HUD_ATTR) || cur.getAttribute(HUD_TOP_ATTR) || cur.getAttribute("data-studio-hud-portal")) {
+        if (cur.getAttribute(HUD_ATTR) || cur.getAttribute(HUD_TOP_ATTR) || cur.getAttribute("data-studio-hud-portal") || cur.getAttribute(HUD_SIDEBAR_ATTR) || cur.getAttribute("data-studio-hud-sb-launcher")) {
           return true;
         }
         if (cur.getAttribute("data-testid") === "agent-input-box" || cur.getAttribute("contenteditable") === "true") {

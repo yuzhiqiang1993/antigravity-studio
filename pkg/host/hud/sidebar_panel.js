@@ -1,14 +1,29 @@
   var HUD_SIDEBAR_ATTR = "data-studio-hud-sidebar";
 
+  function isSidebarNodeHidden(node) {
+    if (!node || (node.nodeType !== undefined && node.nodeType !== 1)) return true;
+    if (node.classList && (node.classList.contains("is-hidden") || node.classList.contains("hidden"))) return true;
+    try {
+      var cs = typeof window.getComputedStyle === "function" ? window.getComputedStyle(node) : null;
+      if (cs && (cs.display === "none" || cs.visibility === "hidden")) return true;
+    } catch (_) {
+      // 忽略样式读取异常
+    }
+    return false;
+  }
+
   function isLikelySidebarBox(node, footer) {
     if (!node || !node.tagName || node === document.body || node === document.documentElement) return false;
     if (footer && node.contains(footer)) return false;
-    if (isElementOutOfFlowOrHidden(node)) return false;
+    if (isSidebarNodeHidden(node)) return false;
     if (typeof node.getBoundingClientRect !== "function") return false;
     var rect = node.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) return false;
+    var vw = window.innerWidth || 1200;
     var vh = window.innerHeight || 600;
-    return rect.left <= 36 && rect.width >= 150 && rect.width <= 440 && rect.height >= Math.min(300, vh * 0.55);
+    var right = typeof rect.right === "number" ? rect.right : (rect.left + rect.width);
+    var maxW = Math.min(Math.max(240, vw - 140), Math.max(760, vw * 0.6));
+    return rect.left >= -24 && rect.left <= 48 && right >= 120 && rect.width >= 140 && rect.width <= maxW && rect.height >= Math.min(280, vh * 0.55);
   }
 
   function isFlexColumnOrNav(node) {
@@ -24,17 +39,22 @@
 
   function findSidebarRoot(footer) {
     var explicit = document.querySelector('[data-testid="app-sidebar"], [data-studio-sidebar-anchor="1"]');
-    if (explicit && (!footer || !explicit.contains(footer)) && !isElementOutOfFlowOrHidden(explicit)) {
+    if (explicit && (!footer || !explicit.contains(footer)) && !isSidebarNodeHidden(explicit)) {
       return explicit;
     }
     var row = pickVisibleMatch(document.querySelectorAll('[data-testid="conversation-row-sidebar"]'));
     var best = null;
+    var bestWithAnchor = null;
     var cur = row ? row.parentElement : null;
-    for (var depth = 0; cur && depth < 12; depth++, cur = cur.parentElement) {
-      if (isLikelySidebarBox(cur, footer) && (isFlexColumnOrNav(cur) || !best)) {
-        best = cur;
+    for (var depth = 0; cur && depth < 14; depth++, cur = cur.parentElement) {
+      if (!isLikelySidebarBox(cur, footer)) continue;
+      if (!bestWithAnchor) {
+        var match = findSidebarSettingsMatch(cur);
+        if (match && match.anchor) bestWithAnchor = cur;
       }
+      if (!best || (isFlexColumnOrNav(cur) && !isFlexColumnOrNav(best))) best = cur;
     }
+    if (bestWithAnchor) return bestWithAnchor;
     if (best) return best;
     var fallbacks = document.querySelectorAll('aside, nav, [data-testid*="sidebar"]');
     for (var i = 0; i < fallbacks.length; i++) {
@@ -49,7 +69,7 @@
     var matched = null;
     for (var i = buttons.length - 1; i >= 0; i--) {
       var btn = buttons[i];
-      if (!btn || isElementOutOfFlowOrHidden(btn)) continue;
+      if (!btn || isSidebarNodeHidden(btn)) continue;
       if (btn.closest && btn.closest("[" + HUD_SIDEBAR_ATTR + '="1"]')) continue;
       var tid = String(btn.getAttribute("data-testid") || "").toLowerCase();
       var aria = String(btn.getAttribute("aria-label") || "").trim().toLowerCase();
@@ -70,11 +90,9 @@
     }
     if (!matched) return null;
     var direct = directChildOf(sidebar, matched);
-    if (!direct || direct === sidebar) return null;
-    if (typeof direct.querySelector === "function" && direct.querySelector('[data-testid="conversation-row-sidebar"]')) {
-      return null;
-    }
-    return { btn: matched, anchor: direct };
+    var anchor = direct && direct !== sidebar && !(typeof direct.querySelector === "function" && direct.querySelector('[data-testid="conversation-row-sidebar"]'))
+      ? direct : null;
+    return { btn: matched, anchor: anchor };
   }
 
   function findSidebarSettingsAnchor(sidebar) {
@@ -83,17 +101,7 @@
   }
 
   function createSidebarLayersIcon() {
-    var icon = svgEl("svg", {
-      width: 13,
-      height: 13,
-      viewBox: "0 0 24 24",
-      fill: "none",
-      stroke: "currentColor",
-      "stroke-width": 1.85,
-      "stroke-linecap": "round",
-      "stroke-linejoin": "round",
-      "aria-hidden": "true"
-    });
+    var icon = svgEl("svg", { width: 13, height: 13, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 1.85, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
     icon.appendChild(svgEl("path", { d: "M12 2 2 7l10 5 10-5-10-5Z" }));
     icon.appendChild(svgEl("path", { d: "M2 17l10 5 10-5" }));
     icon.appendChild(svgEl("path", { d: "M2 12l10 5 10-5" }));
@@ -104,7 +112,6 @@
     if (state.sidebarLauncher) return state.sidebarLauncher;
     var btn = el("button", "agy-studio-hud-sb-launcher is-hidden");
     btn.type = "button";
-    btn.setAttribute("data-studio-hud-portal", "1");
     btn.setAttribute("data-studio-hud-sb-launcher", "1");
     btn.appendChild(createSidebarLayersIcon());
     var label = bindI18n(el("span", "agy-studio-hud-sb-launcher-label"), "sbLauncherText");
@@ -124,7 +131,7 @@
         commitDisplayPrefs({ hidden: true, sidebar: sb });
       }
     });
-    state.sidebarLauncher = { btn: btn, label: label, ro: null, watched: null };
+    state.sidebarLauncher = { btn: btn, label: label, ro: null, watched: null, watchedBtn: null };
     return state.sidebarLauncher;
   }
 
@@ -147,18 +154,28 @@
       document.body.appendChild(launcher.btn);
     }
     var sRight = typeof sRect.right === "number" ? sRect.right : (sRect.left + sRect.width);
-    var left = Math.round(Math.max(40, sRight - 10));
-    var top = Math.round(bRect.top + (bRect.height - 24) / 2);
-    launcher.btn.style.left = left + "px";
-    launcher.btn.style.top = top + "px";
+    var left = Math.round(Math.max(40, sRight - 10)) + "px";
+    var top = Math.round(bRect.top + (bRect.height - 24) / 2) + "px";
+    if (launcher.btn.style.left !== left) launcher.btn.style.left = left;
+    if (launcher.btn.style.top !== top) launcher.btn.style.top = top;
     setClassFlag(launcher.btn, "is-hidden", false);
     syncPortalTheme(launcher.btn);
-    if (typeof ResizeObserver === "function" && launcher.watched !== sidebar) {
+    if (typeof ResizeObserver === "function" && (launcher.watched !== sidebar || launcher.watchedBtn !== match.btn)) {
       if (launcher.ro) launcher.ro.disconnect();
       launcher.ro = new ResizeObserver(alignSidebarLauncher);
       launcher.ro.observe(sidebar);
       launcher.ro.observe(match.btn);
       launcher.watched = sidebar;
+      launcher.watchedBtn = match.btn;
+    }
+  }
+
+  function syncSidebarOnDomChange() {
+    if (state.unmounted || !state.els) return;
+    if (state.sidebarLauncher) alignSidebarLauncher();
+    var wantCard = Boolean(state.lastPoolPrefs && !state.lastPoolPrefs.hidden && state.lastPoolPrefs.sidebar && state.lastPoolPrefs.sidebar.enabled);
+    if (wantCard && state.metrics && (!state.sidebarPanel || !state.sidebarPanel.root.isConnected)) {
+      renderPoolQuota(state.els, state.metrics);
     }
   }
 
@@ -175,17 +192,7 @@
   }
 
   function createSidebarSettingsIcon() {
-    var icon = svgEl("svg", {
-      width: 11.5,
-      height: 11.5,
-      viewBox: "0 0 24 24",
-      fill: "none",
-      stroke: "currentColor",
-      "stroke-width": 2,
-      "stroke-linecap": "round",
-      "stroke-linejoin": "round",
-      "aria-hidden": "true"
-    });
+    var icon = svgEl("svg", { width: 11.5, height: 11.5, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
     icon.appendChild(svgEl("path", { d: "M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4" }));
     return icon;
   }

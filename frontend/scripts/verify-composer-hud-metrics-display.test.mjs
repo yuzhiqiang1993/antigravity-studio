@@ -1060,3 +1060,90 @@ test('工作窗口待确认时只显示用量，确认后更新页脚与详情',
   assert.match(text('.agy-studio-hud-ctx-ratio'), /200K/);
   env.window.__studioHudUnmount();
 });
+
+test('宽侧栏（>440px）、嵌套外层容器及分屏重建输入区时，底部额度入口保持可见且语言绑定不丢失', async () => {
+  const convId = '77777777-7777-4777-8777-777777777777';
+  const env = createFakeDOMSandbox({ cascadeId: convId, language: 'zh-CN' });
+  env.window.innerWidth = 1512;
+  env.window.innerHeight = 900;
+
+  // 构造无 data-testid="app-sidebar" 的真实 DOM：外层 flex-col 壳子 + 580px 宽内层侧栏 + 设置按钮
+  const outerShell = env.document.createElement('div');
+  const innerSidebar = env.document.createElement('div');
+  const scrollList = env.document.createElement('div');
+  const convRow = env.document.createElement('div');
+  convRow.setAttribute('data-testid', 'conversation-row-sidebar');
+  const settingsWrap = env.document.createElement('div');
+  const settingsBtn = env.document.createElement('button');
+  settingsBtn.textContent = '设置';
+  settingsWrap.appendChild(settingsBtn);
+  scrollList.appendChild(convRow);
+  innerSidebar.appendChild(scrollList);
+  innerSidebar.appendChild(settingsWrap);
+  outerShell.appendChild(innerSidebar);
+  env.document.body.insertBefore(outerShell, env.convView);
+
+  let sidebarWidth = 580;
+  const sidebarRect = () => ({ left: 0, top: 0, right: sidebarWidth, bottom: 900, width: sidebarWidth, height: 900 });
+  outerShell.getBoundingClientRect = sidebarRect;
+  innerSidebar.getBoundingClientRect = sidebarRect;
+  scrollList.getBoundingClientRect = () => ({ left: 0, top: 0, right: sidebarWidth, bottom: 840, width: sidebarWidth, height: 840 });
+  convRow.getBoundingClientRect = () => ({ left: 8, top: 80, right: sidebarWidth - 8, bottom: 112, width: sidebarWidth - 16, height: 32 });
+  settingsBtn.getBoundingClientRect = () => ({ left: 16, top: 856, right: 92, bottom: 884, width: 76, height: 28 });
+
+  const prevGetCS = env.window.getComputedStyle;
+  env.window.getComputedStyle = (node) => {
+    if (node === outerShell || node === innerSidebar) return { display: 'flex', flexDirection: 'column', position: 'relative' };
+    if (node === settingsWrap) return { display: 'block', position: 'fixed' };
+    return prevGetCS(node);
+  };
+
+  const payload = {
+    conversation_id: convId,
+    source_kind: 'gateway',
+    updated_at: 1000,
+    performance: { status: 'ok', input_tokens: 1000, output_tokens: 200 },
+    routing: { is_official: true, display_model: 'gemini-4-neon', host_account_email: 'host@gmail.com' },
+    pool_quota: {
+      hidden: true,
+      threshold: 5,
+      active_family: 'gemini',
+      sidebar: { enabled: true, show_pool_quota: true, pool_family: 'both', show_host_account: true, show_account_quota: true },
+      families: [{ family: 'gemini', members: 4, available: 3, five_hour: { remaining: 240, capacity: 380 }, weekly: { remaining: 310, capacity: 380 } }],
+    },
+  };
+  env.window.__studioOnMetricsUpdate(payload);
+  env.flushRAF();
+
+  const launcher = env.document.querySelector('.agy-studio-hud-sb-launcher');
+  assert.ok(launcher, '宽侧栏（580px）隐藏态下必须挂载底部额度入口');
+  assert.equal(launcher.classList.contains('is-hidden'), false);
+  assert.equal(launcher.style.left, '570px');
+  assert.equal(launcher.textContent, '额度');
+
+  // 拖动加宽侧栏至 620px 时入口实时跟随右缘
+  sidebarWidth = 620;
+  env.triggerResizeFor(innerSidebar);
+  assert.equal(launcher.style.left, '610px');
+
+  // 模拟打开右侧编辑器分屏导致输入区 HUD 重建（!hasValidHud），入口不应被 portal 清理误删且 i18n 仍生效
+  const oldHud = env.hud();
+  oldHud.parentNode.removeChild(oldHud);
+  env.triggerMutations([{ target: env.footer, type: 'childList' }]);
+  await new Promise((r) => setTimeout(r, 40));
+  assert.notEqual(env.hud(), oldHud, '应已触发 HUD 重建');
+  assert.equal(launcher.parentNode, env.document.body, '输入区重建不得移除底部额度入口');
+  assert.equal(launcher.classList.contains('is-hidden'), false);
+
+  // 切换语言后入口文案依然保持响应，点击可一键恢复卡片并插入到内层侧栏的设置行正上方
+  env.window.__studioOnMetricsUpdate({ ...payload, language: 'en-US', updated_at: 2000 });
+  env.flushRAF();
+  assert.equal(launcher.textContent, 'Quota');
+  launcher.click();
+  const panel = innerSidebar.querySelector('[data-studio-hud-sidebar="1"]');
+  assert.ok(panel && !panel.classList.contains('is-hidden'), '卡片应精确挂载到内层侧栏而非被外层壳子阻断');
+  assert.equal(innerSidebar.children.indexOf(panel) + 1, innerSidebar.children.indexOf(settingsWrap));
+
+  env.window.__studioHudUnmount();
+  assert.equal(env.document.querySelector('.agy-studio-hud-sb-launcher'), null);
+});
