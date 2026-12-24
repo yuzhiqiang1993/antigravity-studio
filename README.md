@@ -4,13 +4,14 @@
 
 # Antigravity Studio
 
-给 Antigravity 用的桌面端多账号调度与模型代理工具。纯本地运行，无遥测，没有中转服务器。
+给 Antigravity 用的桌面端多账号调度与模型代理工具。纯本地运行，没有中转服务器。
 
 **简体中文** · [English](README.en.md)
 
 [![Release](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
-[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
+[![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/antigravity-studio)
 [![QQ 群](https://img.shields.io/badge/QQ%E7%BE%A4-613214996-12B7F5?style=flat-square)](#支持)
 
 [功能演示](#功能演示) · [功能](#功能) · [主题广场](https://yuzhiqiang1993.github.io/antigravity-themes/) · [下载](#下载) · [使用](#使用) · [使用指南](https://yuzhiqiang1993.github.io/antigravity-studio/) · [界面截图](#界面截图) · [常见问题](#常见问题) · [更新日志](CHANGELOG.md)
@@ -192,7 +193,7 @@ Studio 不会在后台悄悄换端口，免得把现有客户端配置搅乱。�
 <details>
 <summary>数据存在哪？什么东西会发出去？</summary>
 
-账号凭据、配置、用量统计和调用日志都存在你电脑本地，没有任何遥测上报。只有两类内容会离开本机：一是客户端发出的模型请求（直接发往 Google 或你自己配的服务商，走对应的出站代理）；二是你主动点 AI 生成标题或提示词优化时，对应文本会发给你选定的模型。截屏或导出日志分享前，记得先脱敏（中枢顶栏也可以直接开隐私模式）。
+账号凭据、配置、用量统计和调用日志都存在你电脑本地，不会经过中转服务器。离开本机的流量主要是客户端发出的模型请求（直连 Google 或你自己配的服务商，走对应的出站代理）、你主动触发的 AI 生成标题或提示词优化，以及用于版本更新检查、公告获取、社区主题统计和匿名装机活跃计数的基础请求（不含账号凭据或对话内容）。截屏或导出日志分享前，记得先脱敏（中枢顶栏也可以直接开隐私模式）。
 
 </details>
 
@@ -213,5 +214,5 @@ Studio 不会在后台悄悄换端口，免得把现有客户端配置搅乱。�
 
 ## 许可证与免责声明
 
-- **许可证**：[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)（源码可用，除 Anthropic, PBC 外按 MIT 条款开放）。
+- **许可证**：[MIT License](LICENSE)。
 - **免责声明**：独立第三方工具，与 Google 或 Antigravity 官方没有关联。请遵守各服务商的使用条款；多账号调度和独立出站代理绕不过服务商的权限、配额与风控，也不承诺防封号、持续可用或请求不中断。重要账号和数据请自行评估风险并做好备份。

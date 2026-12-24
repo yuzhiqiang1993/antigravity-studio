@@ -664,6 +664,6 @@ export const EN_SETTINGS = {
   aboutReleasesTitle: "Release Notes",
   aboutReleasesDesc: "Browse new features, improvements, and fixes across versions",
   aboutQuickLinksTitle: "Docs & Shortcuts",
-  aboutLicenseLabel: "MIT + NO CLAUDE License",
+  aboutLicenseLabel: "MIT License",
   aboutBuiltWith: "Built with Go · MyGo · React",
 } as const;
