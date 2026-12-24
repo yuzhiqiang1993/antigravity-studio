@@ -17,10 +17,9 @@
   z-index: 32;
   height: 68px;
   overflow: visible;
-  contain: layout style;
+  contain: style;
   pointer-events: none;
   user-select: none;
-  container-type: inline-size;
 }
 .agy-studio-octo[hidden], body:has(.agy-studio-hud-popover.is-open) .agy-studio-octo { display: none; }
 .agy-studio-octo[data-theme='dark'] {
@@ -127,7 +126,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  max-width: min(290px, 88cqi);
+  max-width: min(290px, calc(var(--octo-lane-w, 330px) * 0.88));
   white-space: nowrap;
   font: 600 11px/18px system-ui, sans-serif;
   padding: 0 7px;
@@ -410,7 +409,5 @@
 @media (prefers-reduced-motion: reduce) {
   .agy-studio-octo-body, .agy-studio-octo-sprite, .agy-studio-octo-mini, .agy-studio-octo-signal::before, .agy-studio-octo-signal::after { animation: none !important; }
 }
-@container (max-width: 420px) {
-  .agy-studio-octo-track { --octo-size: var(--octo-size-narrow); --octo-inset: max(7%, 24px); }
-  .agy-studio-octo-caption-text { max-width: 118px; }
-}
+.agy-studio-octo.is-narrow .agy-studio-octo-track { --octo-size: var(--octo-size-narrow); --octo-inset: max(7%, 24px); }
+.agy-studio-octo.is-narrow .agy-studio-octo-caption-text { max-width: 118px; }

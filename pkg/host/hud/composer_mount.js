@@ -26,6 +26,9 @@
           return;
         }
         updateCompactMode(footer);
+        if (state.octopus) {
+          positionOctopus();
+        }
         if (state.els && state.els.ctxSeg && state.els.ctxSeg.classList.contains("is-open")) {
           alignContextPopover();
         }
