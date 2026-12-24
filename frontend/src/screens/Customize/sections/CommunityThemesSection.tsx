@@ -80,11 +80,19 @@ function CommunitySubmitInviteCard({
 
 function LeaderboardSkeleton() {
   return (
-    <div aria-hidden="true" className="flex items-center gap-2 py-0.5">
-      <div className="studio-skeleton-shimmer h-5 w-16 shrink-0 rounded-full" />
-      <div className="studio-skeleton-shimmer h-6 w-36 shrink-0 rounded-full" />
-      <div className="studio-skeleton-shimmer h-6 w-32 shrink-0 rounded-full" />
-      <div className="studio-skeleton-shimmer h-6 w-40 shrink-0 rounded-full" />
+    <div
+      aria-hidden="true"
+      className="border-t border-[var(--md-sys-color-outline-variant)]/45 pt-2.5 pb-1"
+    >
+      <div className="flex h-7 items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2.5 overflow-hidden">
+          <div className="studio-skeleton-shimmer h-5 w-20 shrink-0 rounded-md" />
+          <div className="studio-skeleton-shimmer h-5 w-28 shrink-0 rounded-md" />
+          <div className="studio-skeleton-shimmer h-5 w-24 shrink-0 rounded-md" />
+          <div className="studio-skeleton-shimmer h-5 w-24 shrink-0 rounded-md" />
+        </div>
+        <div className="studio-skeleton-shimmer h-6 w-20 shrink-0 rounded-lg" />
+      </div>
     </div>
   );
 }
