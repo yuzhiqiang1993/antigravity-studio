@@ -53,6 +53,7 @@ func newTestStudioServiceForCDP(t *testing.T) (*StudioService, *store.AppDataPat
 	for _, key := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, fakeHome)
 	}
+	t.Setenv("LC_ALL", "zh_CN.UTF-8")
 	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", fakeAppData)
 
 	paths := store.NewAppDataPaths(filepath.Join(tmp, "studio-root"))
