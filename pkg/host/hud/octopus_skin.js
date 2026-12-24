@@ -251,9 +251,9 @@
     var key = theme + "|" + accent;
     var changed = state.octopusThemeKey && state.octopusThemeKey !== key;
     state.octopusThemeKey = key;
-    if (state.octopusMode) {
+    if (state.octopusMode && (changed || !state.octopus || state.octopus.lane.hidden)) {
       syncOctopus();
-      positionOctopus();
+      if (changed) positionOctopus();
     }
     if (changed && state.metrics) {
       // 同一明暗模式下改选预设或打开代码/Diff 面板注入样式表时，仅向后端核对主题，
@@ -313,7 +313,7 @@
       if (!sr || sr.width <= 0 || sr.height <= 0) continue;
       if (Math.abs(sr.left - cardRect.left) > 28 || Math.abs((sr.left + sr.width) - cardRight) > 28) continue;
       if (rectBottom(sr) < cardBot - 4 || rectBottom(sr) > cardBot + 28) continue;
-      if (sr.top > topY + 2 || baseRect.top - sr.top > 150) continue;
+      if (sr.top > topY + 2 || baseRect.top - sr.top > 200) continue;
       if (hasShellChrome(cur)) { shell = cur; left = sr.left; width = sr.width; topY = Math.min(topY, sr.top); }
     }
     return { left: left, width: width, top: topY, height: baseRect.height, shell: shell };

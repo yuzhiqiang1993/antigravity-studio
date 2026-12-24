@@ -111,6 +111,7 @@
     var pet = state.octopus;
     if (!pet) return;
     pet.lane.hidden = true;
+    pet.lastBox = null;
     if (pet.trip && pet.trip.playState === "running") pet.trip.pause();
   }
 
@@ -119,13 +120,24 @@
       pet.resize.disconnect();
       pet.resize = null;
     }
+    pet.observed = [];
     if (typeof ResizeObserver === "function") {
       pet.resize = new ResizeObserver(positionOctopus);
-      pet.resize.observe(card);
-      if (top) {
-        pet.resize.observe(top);
-        if (top.parentElement) pet.resize.observe(top.parentElement);
+      var watch = function (node) {
+        if (!node || pet.observed.indexOf(node) >= 0) return;
+        pet.observed.push(node);
+        pet.resize.observe(node);
+      };
+      watch(card);
+      watch(top);
+      // 监听从输入卡片到 body 的祖先分栏容器：居中输入框水平平移时自身宽高不变，
+      // 必须靠外层分栏宽度变化在当帧 Paint 前同步触发对齐，避免拖边框时精灵滞后闪动。
+      var anc = card && card.parentElement;
+      for (var depth = 0; anc && depth < 16 && anc !== document.documentElement; depth++, anc = anc.parentElement) {
+        watch(anc);
+        if (anc === document.body) break;
       }
+      if (top && top.parentElement) watch(top.parentElement);
     }
     if (pet.controls) {
       pet.controls.disconnect();
@@ -152,6 +164,7 @@
     pet.card = card;
     pet.top = top;
     pet.shell = null;
+    pet.lastBox = null;
     observeOctopusAnchors(pet, card, top);
     positionOctopus();
   }
@@ -174,24 +187,47 @@
     var anchor = resolveOctopusAnchor(pet, top);
     if (anchor.shell && anchor.shell !== pet.shell && pet.resize) {
       pet.shell = anchor.shell;
-      pet.resize.observe(anchor.shell);
+      if (!pet.observed || pet.observed.indexOf(anchor.shell) < 0) {
+        if (!pet.observed) pet.observed = [];
+        pet.observed.push(anchor.shell);
+        pet.resize.observe(anchor.shell);
+      }
     }
-    var left = Math.max(0, Math.round(anchor.left));
-    var right = Math.min(window.innerWidth, Math.round(anchor.left + anchor.width));
-    var y = Math.round(anchor.top) - (anchor.shell ? 1 : 4);
+    var left = Math.max(0, Math.round(anchor.left * 2) / 2);
+    var clippedLeft = Math.max(0, -anchor.left);
+    var maxW = Math.max(0, (window.innerWidth || Infinity) - left);
+    var width = Math.max(0, Math.min(maxW, Math.round((anchor.width - clippedLeft) * 2) / 2));
+    var y = Math.round(anchor.top * 2) / 2 - (anchor.shell ? 1 : 4);
     var lane = pet.lane;
-    var width = right - left;
+    var narrow = pet.isNarrow ? width < 436 : width <= 420;
+    pet.isNarrow = narrow;
+    setClassFlag(lane, "is-narrow", narrow);
     var effSizes = resolveEffectivePetSizes(pet.slot, pet.stage);
-    var petSize = width <= 420 ? (pet.effNarrowSize || effSizes.effNarrow) : (pet.effDisplaySize || effSizes.effDisplay);
+    var petSize = narrow ? (pet.effNarrowSize || effSizes.effNarrow) : (pet.effDisplaySize || effSizes.effDisplay);
     var laneHeight = Math.max(68, petSize + 24);
-    lane.hidden = Boolean(width < 144 || y < laneHeight || y >= (window.innerHeight || Infinity) || anchor.height <= 0);
-    if (!lane.hidden) {
-      lane.style.left = left + "px";
-      lane.style.width = width + "px";
-      lane.style.height = laneHeight + "px";
-      lane.style.top = (y - laneHeight) + "px";
+    var hidden = Boolean(width < 144 || y < laneHeight || y >= (window.innerHeight || Infinity) || anchor.height <= 0);
+    var topPx = y - laneHeight;
+    var prev = pet.lastBox;
+    var visChanged = !prev || prev.hidden !== hidden || Boolean(lane.hidden) !== hidden;
+    if (visChanged) lane.hidden = hidden;
+    if (!hidden) {
+      if (!prev || prev.hidden || prev.left !== left) lane.style.left = left + "px";
+      if (!prev || prev.hidden || prev.width !== width) {
+        lane.style.width = width + "px";
+        if (typeof lane.style.setProperty === "function") lane.style.setProperty("--octo-lane-w", width + "px");
+      }
+      if (!prev || prev.hidden || prev.height !== laneHeight) lane.style.height = laneHeight + "px";
+      if (!prev || prev.hidden || prev.top !== topPx) lane.style.top = topPx + "px";
     }
-    paintOctopus(pet);
+    var widthChanged = Boolean(prev && !prev.hidden && !hidden && prev.width !== width);
+    pet.lastBox = { hidden: hidden, left: left, top: topPx, width: width, height: laneHeight };
+    if (widthChanged && pet.trip && pet.trip.playState === "paused") {
+      var curTime = Number(pet.trip.currentTime);
+      if (Number.isFinite(curTime) && curTime >= 0) {
+        try { pet.trip.currentTime = curTime; } catch (_) {}
+      }
+    }
+    if (visChanged) paintOctopus(pet);
   }
 
   function mountOctopus(card) {

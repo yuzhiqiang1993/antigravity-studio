@@ -1941,3 +1941,91 @@ test('composer pet pose_debounce_ms filters transient running pose flickers whil
     env.window.__studioHudUnmount();
   }
 });
+
+test('拖动分栏边框改变输入框位置或尺寸时，监听外层分栏、跳过无关主题重排并带窄模式滞回避免精灵闪动', async () => {
+  const conv = '77777777-7777-4777-8777-777777777777';
+  const env = createFakeDOMSandbox({ cascadeId: conv, footerWidth: 720 });
+  const FakeEl = env.card.constructor;
+  const splitPane = new FakeEl('div');
+  const shell = new FakeEl('div');
+  const top = env.topHud();
+  env.document.body.removeChild(env.convView);
+  env.convView.removeChild(top);
+  env.convView.removeChild(env.card);
+  shell.appendChild(top);
+  shell.appendChild(env.card);
+  env.convView.appendChild(shell);
+  splitPane.appendChild(env.convView);
+  env.document.body.appendChild(splitPane);
+  splitPane.isConnected = env.convView.isConnected = shell.isConnected = top.isConnected = env.card.isConnected = true;
+
+  let curLeft = 180.5;
+  let curWidth = 720;
+  let curTop = 560;
+  const syncRects = () => {
+    top.getBoundingClientRect = () => ({ left: curLeft + 6, top: curTop + 6, width: curWidth - 12, height: 32 });
+    env.card.getBoundingClientRect = () => ({ left: curLeft + 6, top: curTop + 38, width: curWidth - 12, height: 96 });
+    env.footer.getBoundingClientRect = () => ({ left: curLeft + 6, top: curTop + 102, width: curWidth - 12, height: 32 });
+    shell.getBoundingClientRect = () => ({ left: curLeft, top: curTop, width: curWidth, height: 140 });
+  };
+  syncRects();
+  const origStyle = env.window.getComputedStyle;
+  env.window.getComputedStyle = (node) => {
+    if (node === shell) return { backgroundColor: 'rgb(255, 255, 255)', borderTopWidth: '1px', borderTopLeftRadius: '16px' };
+    return origStyle(node);
+  };
+
+  try {
+    env.window.__studioOnBridgeReply(env.bridgeCalls[0].reqId, {
+      conversation_id: conv,
+      source_kind: 'gateway',
+      updated_at: 7000,
+      octopus_mode: 'both',
+      performance: { status: 'ok' },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+
+    const lane = env.document.body.children.find((n) => n.classList.contains('agy-studio-octo'));
+    assert.ok(lane, '应挂载精灵轨道');
+    assert.equal(lane.style.left, '180.5px', 'Retina 半像素居中左坐标应精准保留避免锯齿抖动');
+    assert.equal(lane.style.width, '720px');
+
+    // 1. 外层分栏祖先变化（居中输入框仅水平平移，card/top/shell 自身尺寸不变）必须被 ResizeObserver 捕获并同步对齐
+    const petRO = env.resizeObservers.find((obs) => obs.targets.has(splitPane));
+    assert.ok(petRO, '宠物 ResizeObserver 必须覆盖外层分栏祖先容器');
+    curLeft = 142.5;
+    syncRects();
+    env.triggerResizeFor(splitPane);
+    assert.equal(lane.style.left, '142.5px', '仅外层分栏宽度改变导致居中输入框平移时应同帧跟随');
+    assert.equal(lane.style.width, '720px', '纯水平平移时轨道宽度必须恒定无 ±1px 抖动');
+
+    // 2. 拖动边框频繁改写祖先 style 但主题未变时，themeObserver 不得抢先以半成品坐标覆写精灵位置
+    curLeft = 999; // 模拟尚未 layout 完成的错位读数
+    syncRects();
+    env.triggerMutations([{ target: splitPane, type: 'attributes', attributeName: 'style' }]);
+    assert.equal(lane.style.left, '142.5px', '主题未变时 themeObserver 不应抢跑重定位导致闪动');
+
+    // 3. 窄模式 420px 断点具备滞回：420px 进入窄模式，回拉到 428px 保持稳定不跳变，拉到 436px 才恢复宽模式
+    curLeft = 80;
+    curWidth = 420;
+    curTop = 540;
+    syncRects();
+    env.triggerResizeFor(env.footer);
+    assert.equal(lane.classList.contains('is-narrow'), true, '<= 420px 应切入窄模式');
+    assert.equal(lane.style.width, '420px');
+    assert.equal(lane.style.top, '471px', 'footer 缩放引起顶栏位置变化应在同一回调内立即对齐');
+
+    curWidth = 428;
+    syncRects();
+    env.triggerResizeFor(splitPane);
+    assert.equal(lane.classList.contains('is-narrow'), true, '428px 位于 420~436px 滞回带内应保持窄模式不闪跳');
+
+    curWidth = 436;
+    syncRects();
+    env.triggerResizeFor(splitPane);
+    assert.equal(lane.classList.contains('is-narrow'), false, '>= 436px 才切回宽模式');
+  } finally {
+    env.window.__studioHudUnmount();
+  }
+});

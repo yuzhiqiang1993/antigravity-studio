@@ -373,12 +373,17 @@ export function createFakeDOMSandbox(options = {}) {
     observe(node, options) { this.targets.set(node, options); }
     disconnect() { this.targets.clear(); }
   }
+  const resizeObservers = [];
   class FakeResizeObserver {
     constructor(cb) {
+      this.cb = cb;
+      this.targets = new Set();
+      resizeObservers.push(this);
       resizeCallbacks.push(cb);
     }
-    observe() {}
-    disconnect() {}
+    observe(node) { if (node) this.targets.add(node); }
+    unobserve(node) { this.targets.delete(node); }
+    disconnect() { this.targets.clear(); }
   }
 
   const sandbox = {
@@ -454,6 +459,12 @@ export function createFakeDOMSandbox(options = {}) {
       }
     },
     setFooterWidth,
+    resizeObservers,
+    triggerResizeFor: (node) => {
+      for (const obs of resizeObservers) {
+        if (obs.targets.has(node)) obs.cb();
+      }
+    },
     bridgeCalls,
     storage,
     pendingRAFCount: () => rafQueue.size,
