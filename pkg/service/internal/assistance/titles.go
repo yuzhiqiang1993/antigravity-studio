@@ -100,7 +100,11 @@ func (s *Service) generateTitles(
 		RequestedCount: 4,
 	}
 	if len(rejectedTitles) > 0 {
-		titleReq.RetryInstruction = "上一批候选已被拒绝，请补充 4 个新候选。已拒绝项已加入 rejectedTitles，请严格遵守长度、语言与排除规则。"
+		if isZh {
+			titleReq.RetryInstruction = "上一批候选已被拒绝，请围绕会话真正的核心主题换更精准、具体的角度重新给出 4 个新候选，避免空泛套话或偏移到枝节，严格排除 currentTitle 与 rejectedTitles。"
+		} else {
+			titleReq.RetryInstruction = "The previous candidates were rejected. Generate 4 fresh, more specific titles focused on the session's true main work from sharper angles, avoiding vague phrasing or side tangents, and strictly excluding currentTitle and rejectedTitles."
+		}
 	}
 
 	titles, err := auxiliary.GenerateTitles(opCtx, auxiliary.SessionTitleGenerationRequest{
