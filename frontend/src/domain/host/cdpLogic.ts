@@ -1,4 +1,4 @@
-import type { ComposerHUDConfig, HostCDPStatus, TitleModelOption } from '../../types/ipc';
+import type { ComposerHUDConfig, ComposerHUDSidebarConfig, HostCDPStatus, TitleModelOption } from '../../types/ipc';
 import { HOST_DISPLAY_NAME, HOST_ICON_SRC, normalizeHostKey } from './hostIdentity';
 import { normalizeOptimizeShortcut } from './optimizeShortcut';
 
@@ -115,8 +115,64 @@ export function hasCustomOptimizePreferences(cfg?: Partial<ComposerHUDConfig> | 
     || cfg.optimize_disable_history === true;
 }
 
-/** 归一化 ComposerHUDConfig，保证字段完整且不丢弃后端透传字段。 */
+export type PoolQuotaFamilyMode = '' | 'gemini' | 'claude' | 'both';
+export type PoolQuotaWindowMode = '' | '5h' | 'weekly';
+
+export const DEFAULT_POOL_SIDEBAR_CONFIG: ComposerHUDSidebarConfig = {
+  enabled: true,
+  show_pool_quota: true,
+  pool_family: 'both',
+  show_pool_members: true,
+  show_host_account: true,
+  show_account_quota: true,
+};
+
+function normalizePoolFamily(raw?: string | null): PoolQuotaFamilyMode | undefined {
+  return raw === 'gemini' || raw === 'claude' || raw === 'both' ? raw : undefined;
+}
+
+function normalizePoolWindow(raw?: string | null): PoolQuotaWindowMode | undefined {
+  return raw === '5h' || raw === 'weekly' ? raw : undefined;
+}
+
+export function normalizePoolSidebarConfig(raw?: Partial<ComposerHUDSidebarConfig> | null): ComposerHUDSidebarConfig | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const family = normalizePoolFamily(raw.pool_family);
+  const window = normalizePoolWindow(raw.pool_window);
+  return {
+    enabled: Boolean(raw.enabled),
+    ...(raw.expanded === true && { expanded: true }),
+    ...(raw.show_pool_quota === true && { show_pool_quota: true }),
+    ...(family && { pool_family: family }),
+    ...(window && { pool_window: window }),
+    ...(raw.show_pool_members === true && { show_pool_members: true }),
+    ...(raw.show_host_account === true && { show_host_account: true }),
+    ...(raw.show_account_quota === true && { show_account_quota: true }),
+  };
+}
+
+export function resolvePoolSidebarConfig(config?: Partial<ComposerHUDConfig> | null): ComposerHUDSidebarConfig {
+  return normalizePoolSidebarConfig(config?.pool_sidebar) ?? { ...DEFAULT_POOL_SIDEBAR_CONFIG };
+}
+
+export function hasAnySidebarContent(sidebar: ComposerHUDSidebarConfig): boolean {
+  return Boolean(sidebar.show_pool_quota || sidebar.show_host_account || sidebar.show_account_quota);
+}
+
+export function isDefaultPoolLayout(sidebar: ComposerHUDSidebarConfig): boolean {
+  return sidebar.enabled === true
+    && !sidebar.expanded
+    && sidebar.show_pool_quota === true
+    && sidebar.pool_family === 'both'
+    && !sidebar.pool_window
+    && sidebar.show_pool_members === true
+    && sidebar.show_host_account === true
+    && sidebar.show_account_quota === true;
+}
+
+/** 归一化 ComposerHUDConfig，保证字段完整且自动忽略已移除的历史槽位字段。 */
 export function normalizeComposerConfig(raw?: Partial<ComposerHUDConfig> | null): ComposerHUDConfig {
+  const sidebar = normalizePoolSidebarConfig(raw?.pool_sidebar);
   const sizeScale = normalizePetSizeScale(raw?.pet_size_scale);
   const speedScale = normalizePetSpeedScale(raw?.pet_speed_scale);
   const thresholds = normalizePetStageThresholds(raw?.pet_stage_thresholds);
@@ -126,6 +182,8 @@ export function normalizeComposerConfig(raw?: Partial<ComposerHUDConfig> | null)
     auto_inject: Boolean(raw?.auto_inject),
     ...(raw?.hide_octopus === true && { hide_octopus: true }),
     ...(raw?.hide_file_actions === true && { hide_file_actions: true }),
+    ...(raw?.hide_pool_quota === true && { hide_pool_quota: true }),
+    ...(sidebar && { pool_sidebar: sidebar }),
     ...(sizeScale && { pet_size_scale: sizeScale }),
     ...(speedScale && { pet_speed_scale: speedScale }),
     ...(thresholds && { pet_stage_thresholds: thresholds }),

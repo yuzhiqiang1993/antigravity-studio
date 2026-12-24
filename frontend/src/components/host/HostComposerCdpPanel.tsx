@@ -313,7 +313,7 @@ export const HostComposerCdpPanelView: React.FC<HostComposerCdpSharedActionProps
       </div>
 
       {errorBanner}
-      <ComposerHudPreviewCard />
+      <ComposerHudPreviewCard config={props.config} />
       {preferences ? <HostCdpPreferenceRows {...preferences} /> : configNotReady}
 
       <HostClientCardsGrid

@@ -16,6 +16,7 @@ import {
 import type { HostCdpActionKind } from '../../stores/useHostCdpStore';
 import { HostOptimizeSettingsTrigger, type SaveComposerConfigPatch } from './HostOptimizeSettingsDialog';
 import { HostPetSettingRow } from './HostPetTuningPanel';
+import { HostPoolQuotaSettingRow } from './HostPoolQuotaSettingRow';
 
 /** 汇总所有宿主状态并返回顶部/弹窗共用的状态徽章文案与样式变体。 */
 export function useSummaryBadgeMeta(summary: HostCdpOverviewSummary) {
@@ -321,70 +322,94 @@ function HostCdpFileActionsRow({
   );
 }
 
-export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
+function HostCdpGridPreferences({
   config,
-  activePet = null,
-  activePetLoaded = true,
+  activePet,
+  activePetLoaded,
+  activeModel,
   optimizeModelOptions,
   isSavingConfig,
-  layout = 'rows',
   onSaveConfigPatch,
-}) => {
+}: HostCdpPreferenceRowsProps & { activeModel: string }) {
   const { s } = useTranslation();
-  const activeModel = (config.optimize_model || '').trim();
-
   const hasCustomOptimize = hasCustomOptimizePreferences(config);
-
-  if (layout === 'grid') {
-    return (
-      <div className="grid grid-cols-1 gap-2.5">
-        <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_80%,transparent)] bg-[var(--md-sys-color-surface)] px-3.5 py-3 dark:bg-[var(--md-sys-color-surface-container)]">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="shrink-0" style={{ color: 'var(--studio-text-accent)' }}>
-                <Zap size={15} />
+  return (
+    <div className="grid grid-cols-1 gap-2.5">
+      <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_80%,transparent)] bg-[var(--md-sys-color-surface)] px-3.5 py-3 dark:bg-[var(--md-sys-color-surface-container)]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="shrink-0" style={{ color: 'var(--studio-text-accent)' }}>
+              <Zap size={15} />
+            </span>
+            <span className="truncate text-[12.5px] font-semibold text-[var(--md-sys-color-on-surface)]">
+              {s.composerHudOptimizeModelLabel}
+            </span>
+            {!hasCustomOptimize && (
+              <span className="shrink-0 rounded border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[var(--md-sys-color-surface-container-low)] px-1.5 py-0.5 text-[10.5px] font-medium leading-none text-[var(--studio-text-muted)]">
+                {s.composerHudConcisePolicyBadge}
               </span>
-              <span className="truncate text-[12.5px] font-semibold text-[var(--md-sys-color-on-surface)]">
-                {s.composerHudOptimizeModelLabel}
-              </span>
-              {!hasCustomOptimize && (
-                <span className="shrink-0 rounded border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_70%,transparent)] bg-[var(--md-sys-color-surface-container-low)] px-1.5 py-0.5 text-[10.5px] font-medium leading-none text-[var(--studio-text-muted)]">
-                  {s.composerHudConcisePolicyBadge}
-                </span>
-              )}
-            </div>
-            <HostOptimizeSettingsTrigger
-              config={config}
-              isSavingConfig={isSavingConfig}
-              onSaveConfigPatch={onSaveConfigPatch}
-            />
+            )}
           </div>
-          <OptimizeModelSelector
-            activeModel={activeModel}
-            optimizeModelOptions={optimizeModelOptions}
-            isSavingConfig={isSavingConfig}
-            fullWidth
-            menuAlign="left"
-            onSelectModel={(modelId) => void onSaveConfigPatch({ optimize_model: modelId })}
-          />
-          <HostPetSettingRow
+          <HostOptimizeSettingsTrigger
             config={config}
-            activePet={activePet}
-            activePetLoaded={activePetLoaded}
             isSavingConfig={isSavingConfig}
             onSaveConfigPatch={onSaveConfigPatch}
           />
-          <StudioSwitch
-            label={s.composerHudFileActionsLabel}
-            ariaLabel={s.composerHudFileActionsLabel}
-            description={s.composerHudFileActionsDesc}
-            className="w-full border-t border-[var(--md-sys-color-outline-variant)]/55 pt-2.5"
-            checked={!config.hide_file_actions}
-            disabled={isSavingConfig}
-            onChange={(checked) => void onSaveConfigPatch({ hide_file_actions: !checked })}
-          />
         </div>
+        <OptimizeModelSelector
+          activeModel={activeModel}
+          optimizeModelOptions={optimizeModelOptions}
+          isSavingConfig={isSavingConfig}
+          fullWidth
+          menuAlign="left"
+          onSelectModel={(modelId) => void onSaveConfigPatch({ optimize_model: modelId })}
+        />
+        <HostPoolQuotaSettingRow
+          config={config}
+          isSavingConfig={isSavingConfig}
+          onSaveConfigPatch={onSaveConfigPatch}
+        />
+        <HostPetSettingRow
+          config={config}
+          activePet={activePet}
+          activePetLoaded={activePetLoaded}
+          isSavingConfig={isSavingConfig}
+          onSaveConfigPatch={onSaveConfigPatch}
+        />
+        <StudioSwitch
+          label={s.composerHudFileActionsLabel}
+          ariaLabel={s.composerHudFileActionsLabel}
+          description={s.composerHudFileActionsDesc}
+          className="w-full border-t border-[var(--md-sys-color-outline-variant)]/55 pt-2.5"
+          checked={!config.hide_file_actions}
+          disabled={isSavingConfig}
+          onChange={(checked) => void onSaveConfigPatch({ hide_file_actions: !checked })}
+        />
       </div>
+    </div>
+  );
+}
+
+export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = (props) => {
+  const {
+    config,
+    activePet = null,
+    activePetLoaded = true,
+    optimizeModelOptions,
+    isSavingConfig,
+    layout = 'rows',
+    onSaveConfigPatch,
+  } = props;
+  const activeModel = (config.optimize_model || '').trim();
+
+  if (layout === 'grid') {
+    return (
+      <HostCdpGridPreferences
+        {...props}
+        activePet={activePet}
+        activePetLoaded={activePetLoaded}
+        activeModel={activeModel}
+      />
     );
   }
 
@@ -400,6 +425,12 @@ export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = ({
         activeModel={activeModel}
         optimizeModelOptions={optimizeModelOptions}
         isSavingConfig={isSavingConfig}
+        onSaveConfigPatch={onSaveConfigPatch}
+      />
+      <HostPoolQuotaSettingRow
+        config={config}
+        isSavingConfig={isSavingConfig}
+        withLeadingIcon
         onSaveConfigPatch={onSaveConfigPatch}
       />
       <HostPetSettingRow
