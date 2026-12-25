@@ -95,18 +95,7 @@
     var quotaTrigger = el("button", "agy-studio-hud-quota-trigger is-hidden");
     quotaTrigger.type = "button";
     quotaTrigger.setAttribute("aria-expanded", "false");
-    var quotaBars = el("span", "agy-studio-hud-quota-bars is-hidden");
-    quotaBars.setAttribute("aria-hidden", "true");
-    var qbar5hTrack = el("span", "agy-studio-hud-qbar-track is-hidden");
-    var qbar5hFill = el("span", "agy-studio-hud-qbar-fill");
-    qbar5hTrack.appendChild(qbar5hFill);
-    var qbarWkTrack = el("span", "agy-studio-hud-qbar-track is-hidden");
-    var qbarWkFill = el("span", "agy-studio-hud-qbar-fill");
-    qbarWkTrack.appendChild(qbarWkFill);
-    quotaBars.appendChild(qbar5hTrack);
-    quotaBars.appendChild(qbarWkTrack);
     var quotaPill = el("span", "agy-studio-hud-quota-pill agy-studio-hud-quota-pair is-hidden", "");
-    quotaTrigger.appendChild(quotaBars);
     quotaTrigger.appendChild(quotaPill);
 
     var modelArrow = el("span", "agy-studio-hud-arrow-sep is-hidden", "›");
@@ -114,8 +103,7 @@
     modelChip.setAttribute("tabindex", "0");
     return {
       topTrigger, topSourceChip, topSourceText, strategyTag, accountPill, relayMark,
-      accountName, quotaTrigger, quotaBars, qbar5hTrack, qbar5hFill, qbarWkTrack, qbarWkFill,
-      quotaPill, modelArrow, modelChip
+      accountName, quotaTrigger, quotaPill, modelArrow, modelChip
     };
   }
 
@@ -251,12 +239,8 @@
     };
   }
 
-  function buildTopSummary() {
+  function buildTopSummary(quotaTrigger) {
     var topRight = el("div", "agy-studio-hud-top-right");
-    var usageKV = createKVItem("kvUsage", "-");
-    usageKV.wrap.classList.add("agy-studio-hud-top-usage");
-    var costKV = createKVItem("kvCost", "-");
-    costKV.wrap.classList.add("agy-studio-hud-top-cost");
     var privacyBtn = el("button", "agy-studio-hud-privacy-btn");
     privacyBtn.type = "button";
     privacyBtn.setAttribute("aria-pressed", "false");
@@ -293,13 +277,14 @@
     var topActions = el("div", "agy-studio-hud-top-actions");
     topActions.appendChild(privacyBtn);
     topActions.appendChild(topFoldBtn);
-
-    topRight.appendChild(usageKV.wrap);
-    topRight.appendChild(costKV.wrap);
+    if (quotaTrigger) {
+      topRight.appendChild(quotaTrigger);
+      var topSep = el("span", "agy-studio-hud-top-sep");
+      topSep.setAttribute("aria-hidden", "true");
+      topRight.appendChild(topSep);
+    }
     topRight.appendChild(topActions);
-    return {
-      topRight, privacyBtn, privacySvg, topFoldBtn, usageKV, costKV
-    };
+    return { topRight, privacyBtn, privacySvg, topFoldBtn };
   }
 
   function buildMetricsRow(subagentTrigger) {
@@ -319,6 +304,13 @@
     var tpsKV = createKVItem("kvSpeed", "-");
     tpsKV.wrap.classList.add("agy-studio-hud-m-tps");
     var metricsRight = el("div", "agy-studio-hud-metrics-right");
+    var metricsTotals = el("span", "agy-studio-hud-metrics-totals is-hidden");
+    var usageKV = createKVItem("kvUsage", "-");
+    usageKV.wrap.classList.add("agy-studio-hud-top-usage", "is-hidden");
+    var costKV = createKVItem("kvCost", "-");
+    costKV.wrap.classList.add("agy-studio-hud-top-cost", "is-hidden");
+    metricsTotals.appendChild(usageKV.wrap);
+    metricsTotals.appendChild(costKV.wrap);
     var stepsTail = el("span", "agy-studio-hud-metrics-tail is-hidden", "");
     var topCtxBtn = el("button", "agy-studio-hud-top-ctx is-hidden");
     topCtxBtn.type = "button";
@@ -338,11 +330,13 @@
     if (subagentTrigger) {
       metricsRight.appendChild(subagentTrigger);
     }
+    metricsRight.appendChild(metricsTotals);
     metricsRight.appendChild(stepsTail);
     metricsRight.appendChild(topCtxBtn);
     metricsRow.appendChild(metricsRight);
     return {
-      metricsRow, mHair, inKV, outKV, cacheKV, ttftKV, durKV, tpsKV, stepsTail,
+      metricsRow, mHair, inKV, outKV, cacheKV, ttftKV, durKV, tpsKV,
+      metricsTotals, usageKV, costKV, stepsTail,
       topCtxBtn, topCtxRingFill: topRing.fill, topCtxCircumference: topRing.circumference, topCtxPct
     };
   }
@@ -383,14 +377,13 @@
     var quota = buildQuotaPopover();
     var { quotaPop, quotaJumpBtn } = quota;
     topLeft.appendChild(topTrigger);
-    topLeft.appendChild(quotaTrigger);
     topLeft.appendChild(modelArrow);
     topLeft.appendChild(modelChip);
 
     var subagents = buildSubagentControl();
     var { subagentTrigger, subagentPop } = subagents;
 
-    var { topRight, privacyBtn, privacySvg, topFoldBtn, usageKV, costKV } = buildTopSummary();
+    var { topRight, privacyBtn, privacySvg, topFoldBtn } = buildTopSummary(quotaTrigger);
     routeRow.appendChild(topLeft);
     routeRow.appendChild(topRight);
 
@@ -426,7 +419,7 @@
     topFoldBtn.addEventListener("click", function (ev) { ev.preventDefault(); ev.stopPropagation(); closeAllHudPopovers(); toggleTopBarCollapse(); });
     bindFoldPopoverInteractions(foldWrap, foldBtn, foldPop, foldExpandBtn);
 
-    state.els = Object.assign(state.els || {}, { top, topInner, privacyBtn, privacySvg, usageKV, costKV }, route, popover, quota, details, subagents, metrics, fold);
+    state.els = Object.assign(state.els || {}, { top, topInner, privacyBtn, privacySvg }, route, popover, quota, details, subagents, metrics, fold);
     syncPrivacyButtonState(detectHostPrivacyMode(state.metrics));
     state.topEl = top;
     return top;

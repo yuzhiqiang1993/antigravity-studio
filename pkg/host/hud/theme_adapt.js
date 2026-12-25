@@ -333,9 +333,8 @@
     return "";
   }
 
-  function readHostAccentColor(surface, theme) {
-    var root = document.documentElement;
-    var raw = readCssVarColor(root, ["--primary", "--color-primary", "--vscode-textLink-foreground", "--vscode-focusBorder"]);
+  function readHostColorVar(varNames, surface, theme, minContrast) {
+    var raw = readCssVarColor(document.documentElement, varNames);
     if (!raw) {
       return "";
     }
@@ -344,10 +343,14 @@
       return "";
     }
     var baseBg = surface ? surface.rgb : (theme === "light" ? { r: 255, g: 255, b: 255, a: 1 } : { r: 24, g: 27, b: 34, a: 1 });
-    if (contrastRatio(parsed, baseBg) < 3.0) {
+    if (contrastRatio(parsed, baseBg) < (minContrast || 3.0)) {
       return "";
     }
     return "rgb(" + Math.round(parsed.r) + ", " + Math.round(parsed.g) + ", " + Math.round(parsed.b) + ")";
+  }
+
+  function readHostAccentColor(surface, theme) {
+    return readHostColorVar(["--primary", "--color-primary", "--vscode-textLink-foreground", "--vscode-focusBorder"], surface, theme, 3.0);
   }
 
   function pickAccentForeground(accentColor) {
@@ -392,7 +395,10 @@
       "--hud-host-surface": surface ? surface.background : "",
       "--hud-host-fg": fg,
       "--hud-host-accent": accent,
-      "--hud-host-accent-fg": pickAccentForeground(accent)
+      "--hud-host-accent-fg": pickAccentForeground(accent),
+      "--hud-host-ok": readHostColorVar(["--success", "--color-success"], surface, theme, 4.0),
+      "--hud-host-warn": readHostColorVar(["--warning", "--color-warning"], surface, theme, 4.0),
+      "--hud-host-danger": readHostColorVar(["--error", "--color-error", "--destructive"], surface, theme, 4.0)
     };
     var targets = [
       state.hudEl,

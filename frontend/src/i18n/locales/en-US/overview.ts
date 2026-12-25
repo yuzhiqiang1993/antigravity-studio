@@ -196,7 +196,7 @@ export const EN_OVERVIEW = {
   composerHudPetStage2ThresholdLabel: "Stage 2 ≥",
   composerHudPetStage3ThresholdLabel: "Stage 3 ≥",
   composerHudPoolTitle: "Sidebar Quota Card",
-  composerHudPoolDesc: "Shows pool quota and the host account in the sidebar. Pool quota hides automatically on BYOK routes.",
+  composerHudPoolDesc: "Shows account pool quota, host account, and host quota in the sidebar.",
   composerHudPoolCustomize: "Customize",
   composerHudPoolDialogTitle: "Sidebar Quota Card",
   composerHudPoolDialogSubtitle: "Click the preview card to toggle compact or expanded view. 1 Pro = 100%.",
