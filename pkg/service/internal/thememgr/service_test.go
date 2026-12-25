@@ -499,7 +499,7 @@ func TestServiceCloudLiveStatsReportAndAnnouncements(t *testing.T) {
 			}
 		case "/api/v1/announcements":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"items":[{"id":"launch-1","title":"Welcome","body":"Live stats enabled","level":"info","dismissible":true,"updated_at":100}]}`))
+			_, _ = w.Write([]byte(`{"items":[{"id":"launch-1","kind":"notice","title":"Welcome","body":"Live stats enabled","level":"info","action_url":"studio://customize","dismissible":true,"updated_at":100},{"id":"x-1","kind":"x_post","title":"Author","body":"Hello #Studio","level":"info","action_url":"https://x.com/demo/status/12345","payload":{"author_name":"Author","author_handle":"@demo","media_urls":["https://pbs.twimg.com/a.jpg","javascript:alert(1)"]},"dismissible":true,"updated_at":101}],"reset_summary":{"event_id":"2136233307503525904","event_kind":"reset","avg_interval_days":11.5,"attribution_url":"https://gemini-resets.com/"}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -566,8 +566,15 @@ func TestServiceCloudLiveStatsReportAndAnnouncements(t *testing.T) {
 	}
 
 	announcements := mgr.GetStudioAnnouncements()
-	if len(announcements) != 1 || announcements[0].ID != "launch-1" {
+	if len(announcements) != 2 || announcements[0].ID != "launch-1" || announcements[0].ActionURL != "studio://customize" {
 		t.Fatalf("unexpected announcements: %+v", announcements)
+	}
+	feed := mgr.GetStudioAnnouncementFeed(true)
+	if len(feed.Items) != 2 || feed.Items[1].Kind != "x_post" || feed.Items[1].Payload == nil || len(feed.Items[1].Payload.MediaURLs) != 1 {
+		t.Fatalf("unexpected rich announcement feed: %+v", feed)
+	}
+	if feed.ResetSummary == nil || feed.ResetSummary.AvgIntervalDays != 11.5 {
+		t.Fatalf("expected reset summary in feed: %+v", feed.ResetSummary)
 	}
 
 	// 验证版本对比：已装 1.0.0 与远端 1.0.0 不提示更新；CompareThemeVersions 对 1.1.0 > 1.0.0 返回正值

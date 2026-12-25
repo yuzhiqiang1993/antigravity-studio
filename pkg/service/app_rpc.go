@@ -94,3 +94,8 @@ func (s *StudioService) RevealInFileManager(targetPath string) error {
 func (s *StudioService) GetStudioAnnouncements() []model.StudioAnnouncement {
 	return s.themeManager().GetStudioAnnouncements()
 }
+
+// GetStudioAnnouncementFeed 获取多形态系统公告列表与官方 Gemini 重置摘要。
+func (s *StudioService) GetStudioAnnouncementFeed(force bool) model.StudioAnnouncementFeed {
+	return s.themeManager().GetStudioAnnouncementFeed(force)
+}

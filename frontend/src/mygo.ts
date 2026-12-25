@@ -2496,18 +2496,56 @@ export interface StartOAuthBrowserOptions {
   auto_bind_account?: boolean;
 }
 
-/** StudioAnnouncement 描述由后端按版本、平台和语言动态下发的客户端公告。 */
+/** StudioAnnouncement 描述由后端按版本、平台和语言动态下发的客户端公告或多形态动态。 */
 export interface StudioAnnouncement {
   id: string;
+  /** "notice" | "x_post" | "release" | "gemini_reset" */
+  kind?: string;
   title: string;
   body: string;
   /** "info" | "warning" | "important" */
   level: string;
   action_label?: string;
   action_url?: string;
+  payload?: StudioAnnouncementPayload;
   dismissible: boolean;
   pinned: boolean;
   updated_at: number;
+}
+
+/** StudioAnnouncementFeed 包含当前生效的公告列表及官方 Gemini 额度重置摘要。 */
+export interface StudioAnnouncementFeed {
+  items: StudioAnnouncement[];
+  reset_summary?: StudioAnnouncementPayload;
+}
+
+/** StudioAnnouncementPayload 承载多形态动态公告（官方重置 / X 推文 / 版本图文）的结构化扩展信息。 */
+export interface StudioAnnouncementPayload {
+  event_id?: string;
+  event_kind?: string;
+  reset_type?: string;
+  scope?: string;
+  event_at?: number;
+  scheduled_for?: number;
+  author?: string;
+  echo_count?: number;
+  verification?: string;
+  raw_text?: string;
+  source_url?: string;
+  avg_interval_days?: number;
+  days_since_last?: number;
+  attribution_text?: string;
+  attribution_url?: string;
+  license?: string;
+  in_active_window?: boolean;
+  tweet_url?: string;
+  author_name?: string;
+  author_handle?: string;
+  author_avatar?: string;
+  media_urls?: string[];
+  published_at?: number;
+  cover_image_url?: string;
+  highlights?: string[];
 }
 
 export interface SubagentModelPolicy {
@@ -3780,6 +3818,10 @@ export const StudioService = {
   /** GetSessionsWithStatus 返回筛选结果及同一次来源扫描的完整性状态。 */
   getSessionsWithStatus(filter: SessionFilter): Promise<SessionCatalogResult> {
     return call("StudioService.GetSessionsWithStatus", filter);
+  },
+  /** GetStudioAnnouncementFeed 获取多形态系统公告列表与官方 Gemini 重置摘要。 */
+  getStudioAnnouncementFeed(force: boolean): Promise<StudioAnnouncementFeed> {
+    return call("StudioService.GetStudioAnnouncementFeed", force);
   },
   /** GetStudioAnnouncements 获取当前面向本版本与平台生效的系统公告（离线或无公告时返回空列表）。 */
   getStudioAnnouncements(): Promise<StudioAnnouncement[]> {

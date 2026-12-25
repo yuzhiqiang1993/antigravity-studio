@@ -22,7 +22,7 @@ const (
 type announcementCacheEntry struct {
 	key       string
 	fetchedAt time.Time
-	items     []model.StudioAnnouncement
+	feed      model.StudioAnnouncementFeed
 }
 
 var (
@@ -239,35 +239,53 @@ func collectCatalogReactions(items []model.CommunityThemeItem) map[string]model.
 
 // GetStudioAnnouncements 按当前应用版本、操作系统与语言拉取生效的系统公告（带 5 分钟缓存，离线返回空）。
 func (s *Service) GetStudioAnnouncements() []model.StudioAnnouncement {
+	return s.GetStudioAnnouncementFeed(false).Items
+}
+
+// GetStudioAnnouncementFeed 拉取多形态系统公告列表与官方重置摘要（支持 force 绕过 5 分钟缓存）。
+func (s *Service) GetStudioAnnouncementFeed(force bool) model.StudioAnnouncementFeed {
 	locale := s.studioLocaleCode()
 	cacheKey := themes.StudioAPIBaseURL() + "|" + model.AppVersion + "|" + runtime.GOOS + "|" + locale
 
-	announcementCacheMu.RLock()
-	if announcementCache.key == cacheKey && !announcementCache.fetchedAt.IsZero() &&
-		time.Since(announcementCache.fetchedAt) <= announcementCacheTTL {
-		out := make([]model.StudioAnnouncement, len(announcementCache.items))
-		copy(out, announcementCache.items)
+	if !force {
+		announcementCacheMu.RLock()
+		if announcementCache.key == cacheKey && !announcementCache.fetchedAt.IsZero() &&
+			time.Since(announcementCache.fetchedAt) <= announcementCacheTTL {
+			out := cloneAnnouncementFeed(announcementCache.feed)
+			announcementCacheMu.RUnlock()
+			return out
+		}
 		announcementCacheMu.RUnlock()
-		return out
 	}
-	announcementCacheMu.RUnlock()
 
-	items := themes.FetchStudioAnnouncements(s.opContext(), s.HTTPTransport, model.AppVersion, runtime.GOOS, locale)
-	if items == nil {
-		items = []model.StudioAnnouncement{}
+	feed := themes.FetchStudioAnnouncementFeed(s.opContext(), s.HTTPTransport, model.AppVersion, runtime.GOOS, locale)
+	if feed.Items == nil {
+		feed.Items = []model.StudioAnnouncement{}
 	}
 
 	announcementCacheMu.Lock()
 	announcementCache = announcementCacheEntry{
 		key:       cacheKey,
 		fetchedAt: time.Now(),
-		items:     items,
+		feed:      cloneAnnouncementFeed(feed),
 	}
 	announcementCacheMu.Unlock()
 
-	out := make([]model.StudioAnnouncement, len(items))
-	copy(out, items)
-	return out
+	return cloneAnnouncementFeed(feed)
+}
+
+func cloneAnnouncementFeed(src model.StudioAnnouncementFeed) model.StudioAnnouncementFeed {
+	items := make([]model.StudioAnnouncement, len(src.Items))
+	copy(items, src.Items)
+	var summary *model.StudioAnnouncementPayload
+	if src.ResetSummary != nil {
+		cp := *src.ResetSummary
+		summary = &cp
+	}
+	return model.StudioAnnouncementFeed{
+		Items:        items,
+		ResetSummary: summary,
+	}
 }
 
 // StartTelemetryHeartbeat 在应用启动后延迟发送一次匿名装机心跳，之后每 24 小时发送一次。
