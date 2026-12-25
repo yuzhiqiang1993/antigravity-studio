@@ -263,7 +263,7 @@ func TestCustomRuntimeModelIDHighRangeDescendingAndDynamicAvoidance(t *testing.T
 }
 
 func TestSynchronizeGPTFastPreservesOrdinaryRoutes(t *testing.T) {
-	provider := model.Provider{ID: "provider", Protocol: model.ProtocolOpenAIResponses, Enabled: true}
+	provider := model.Provider{ID: "provider", Name: "OpenAI", Protocol: model.ProtocolOpenAIResponses, Enabled: true}
 	cfg := model.AppConfig{Providers: []model.Provider{provider}}
 	binding := model.ProviderModelBinding{
 		BindingID: "bind", ProviderModelID: "openai/gpt-6.2-sol", DisplayName: "Sol", Enabled: true,
@@ -298,7 +298,7 @@ func TestSynchronizeGPTFastPreservesOrdinaryRoutes(t *testing.T) {
 		t.Fatalf("unexpected Fast routes: %+v", both)
 	}
 	_, groups := buildLocalCatalogEntriesForContainer(&cfg, catalogDocument{}, nil, false)
-	if len(groups) != 2 || groups[0].DisplayName != "Sol" || groups[1].DisplayName != "Sol Fast" ||
+	if len(groups) != 2 || groups[0].DisplayName != "Sol · OpenAI" || groups[1].DisplayName != "Sol Fast · OpenAI" ||
 		groups[1].GroupKey != groups[0].GroupKey+"-fast" || !reflect.DeepEqual(groups[1].Levels, groups[0].Levels) {
 		t.Fatalf("unexpected picker groups: %+v", groups)
 	}
