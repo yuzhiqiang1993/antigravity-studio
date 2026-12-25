@@ -11,106 +11,148 @@ import {
   type AnnouncementCardKind,
 } from '../../domain/announcements/announcementLogic';
 
-interface SharedCardHandlers {
-  onOpenLink: (url: string) => void;
-  onRefreshQuotas: () => void;
-  isRefreshingQuotas: boolean;
-}
-
-interface AnnouncementCardProps extends SharedCardHandlers {
+interface AnnouncementCardProps {
   item: StudioAnnouncement;
   kind: AnnouncementCardKind;
-  isHistoricalSummary: boolean;
   isUnread: boolean;
+  isRefreshingQuotas: boolean;
+  onActivateItem: (item: StudioAnnouncement, targetUrl?: string) => void;
+  onOpenExternalOnly: (url: string) => void;
+  onRefreshQuotas: (item: StudioAnnouncement) => void;
 }
 
-export const AnnouncementCard: React.FC<AnnouncementCardProps> = ({
-  item,
-  kind,
-  isHistoricalSummary,
-  isUnread,
-  onOpenLink,
-  onRefreshQuotas,
-  isRefreshingQuotas,
-}) => {
-  if (kind === 'gemini_reset') {
-    return (
-      <GeminiResetCard
-        item={item}
-        isHistoricalSummary={isHistoricalSummary}
-        onOpenLink={onOpenLink}
-        onRefreshQuotas={onRefreshQuotas}
-        isRefreshingQuotas={isRefreshingQuotas}
-      />
-    );
-  }
-  if (kind === 'x_post') {
-    return <XPostCard item={item} isUnread={isUnread} onOpenLink={onOpenLink} />;
-  }
-  return <StandardNoticeCard item={item} kind={kind} isUnread={isUnread} onOpenLink={onOpenLink} />;
+export const AnnouncementCard: React.FC<AnnouncementCardProps> = (props) => {
+  if (props.kind === 'gemini_reset') return <GeminiResetCard {...props} />;
+  if (props.kind === 'x_post') return <XPostCard {...props} />;
+  return <StandardNoticeCard {...props} />;
+};
+
+const UnreadRedDot: React.FC<{ visible: boolean; topClass?: string }> = ({ visible, topClass = 'top-[19px]' }) => {
+  if (!visible) return null;
+  return (
+    <span
+      aria-label="unread"
+      className={clsx(
+        'pointer-events-none absolute left-[9px] h-[6px] w-[6px] rounded-full bg-rose-600 dark:bg-rose-400',
+        topClass,
+      )}
+    />
+  );
+};
+
+const ActionLabelLink: React.FC<{
+  label: string;
+  url: string;
+  onClick?: (e: React.MouseEvent) => void;
+}> = ({ label, url, onClick }) => {
+  const isDeep = Boolean(parseStudioDeepLink(url));
+  return (
+    <span
+      onClick={onClick}
+      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-semibold text-[var(--studio-text-accent)] hover:underline"
+    >
+      <span>{label}</span>
+      {isDeep ? <ArrowRight size={12} /> : <ExternalLink size={11} />}
+    </span>
+  );
 };
 
 const ResetCardFooter: React.FC<{
+  item: StudioAnnouncement;
   avgDays?: number;
+  attrText: string;
   attrURL: string;
-  sourceURL?: string;
+  targetURL: string;
+  ctaLabel: string;
+  showRefreshQuota: boolean;
   isRefreshingQuotas: boolean;
-  onOpenLink: (url: string) => void;
-  onRefreshQuotas: () => void;
-}> = ({ avgDays, attrURL, sourceURL, isRefreshingQuotas, onOpenLink, onRefreshQuotas }) => {
+  onActivateItem: (item: StudioAnnouncement, targetUrl?: string) => void;
+  onOpenExternalOnly: (url: string) => void;
+  onRefreshQuotas: (item: StudioAnnouncement) => void;
+}> = ({
+  item,
+  avgDays,
+  attrText,
+  attrURL,
+  targetURL,
+  ctaLabel,
+  showRefreshQuota,
+  isRefreshingQuotas,
+  onActivateItem,
+  onOpenExternalOnly,
+  onRefreshQuotas,
+}) => {
   const { s, t } = useTranslation();
+  const hasAvg = typeof avgDays === 'number' && avgDays > 0;
+  const hasLeft = hasAvg || Boolean(attrText);
+  const hasRight = Boolean(targetURL) || showRefreshQuota;
+  if (!hasLeft && !hasRight) return null;
+
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--md-sys-color-outline-variant)]/45 pt-2.5">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--studio-text-tertiary)]">
-        <span>{s.announcementResetScopeHint}</span>
-        {avgDays !== undefined && avgDays > 0 && (
-          <span>{t('announcementResetAvgInterval', { days: avgDays })}</span>
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--md-sys-color-outline-variant)]/45 pt-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--studio-text-tertiary)]">
+        {hasAvg && <span>{t('announcementResetAvgInterval', { days: avgDays })}</span>}
+        {hasAvg && attrText && <span>·</span>}
+        {attrText && (
+          attrURL ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenExternalOnly(attrURL);
+              }}
+              className="cursor-pointer font-medium text-[var(--studio-text-accent)] hover:underline"
+            >
+              {attrText}
+            </button>
+          ) : (
+            <span>{attrText}</span>
+          )
         )}
-        <span className="inline-flex items-center gap-1.5">
-          <span>Data from</span>
-          <button
-            type="button"
-            onClick={() => onOpenLink(attrURL)}
-            className="cursor-pointer font-medium text-[var(--studio-text-accent)] hover:underline"
-          >
-            Gemini Resets
-          </button>
-          {sourceURL && (
-            <>
-              <span>·</span>
-              <button
-                type="button"
-                onClick={() => onOpenLink(sourceURL)}
-                className="inline-flex cursor-pointer items-center gap-0.5 font-medium text-[var(--studio-text-accent)] hover:underline"
-              >
-                <span>{s.announcementViewSourcePost}</span>
-                <ExternalLink size={11} />
-              </button>
-            </>
-          )}
-        </span>
       </div>
 
-      <button
-        type="button"
-        disabled={isRefreshingQuotas}
-        onClick={onRefreshQuotas}
-        className="inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--md-sys-color-primary)] px-3 text-xs font-medium text-[var(--md-sys-color-on-primary)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        <RefreshCw size={12} className={isRefreshingQuotas ? 'animate-spin' : undefined} />
-        <span>{isRefreshingQuotas ? s.announcementResetRefreshingBtn : s.announcementResetRefreshBtn}</span>
-      </button>
+      {hasRight && (
+        <div className="flex shrink-0 items-center gap-2.5">
+          {targetURL && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onActivateItem(item, targetURL);
+              }}
+              className="cursor-pointer"
+            >
+              <ActionLabelLink label={ctaLabel} url={targetURL} />
+            </button>
+          )}
+          {showRefreshQuota && (
+            <button
+              type="button"
+              disabled={isRefreshingQuotas}
+              onClick={(e) => {
+                e.stopPropagation();
+                onRefreshQuotas(item);
+              }}
+              className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--md-sys-color-primary)] px-2.5 text-xs font-medium text-[var(--md-sys-color-on-primary)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <RefreshCw size={12} className={isRefreshingQuotas ? 'animate-spin' : undefined} />
+              <span>{isRefreshingQuotas ? s.announcementResetRefreshingBtn : s.announcementResetRefreshBtn}</span>
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 };
 
-const GeminiResetCard: React.FC<{
-  item: StudioAnnouncement;
-  isHistoricalSummary: boolean;
-  onOpenLink: (url: string) => void;
-  onRefreshQuotas: () => void;
-  isRefreshingQuotas: boolean;
-}> = ({ item, isHistoricalSummary, onOpenLink, onRefreshQuotas, isRefreshingQuotas }) => {
+const GeminiResetCard: React.FC<AnnouncementCardProps> = ({
+  item,
+  isUnread,
+  isRefreshingQuotas,
+  onActivateItem,
+  onOpenExternalOnly,
+  onRefreshQuotas,
+}) => {
   const { s, t } = useTranslation();
   const payload = item.payload;
   const isScheduled = payload?.event_kind === 'scheduled';
@@ -123,33 +165,32 @@ const GeminiResetCard: React.FC<{
   });
   const shortTime = formatShortDateTime(eventTs);
   const timeDisplay = relTime && shortTime && relTime !== shortTime ? `${relTime} · ${shortTime}` : relTime || shortTime;
-  const badgeLabel = isScheduled
-    ? s.announcementBadgeScheduled
-    : isHistoricalSummary
-      ? s.announcementBadgeResetHistory
-      : s.announcementBadgeReset;
+  const labelText = isScheduled ? s.announcementBadgeScheduled : s.announcementBadgeReset;
+  const attrText = payload?.attribution_text?.trim() || '';
+  const attrURL = payload?.attribution_url?.trim() || '';
+  const targetURL = item.action_url?.trim() || '';
+  const ctaLabel = item.action_label?.trim() || s.announcementOpenAction;
+  const showRefreshQuota = payload?.show_refresh_quota === true;
 
   return (
     <article
+      onClick={() => onActivateItem(item, targetURL || undefined)}
       className={clsx(
-        'flex flex-col gap-2.5 rounded-[14px] border p-4',
-        isHistoricalSummary
-          ? 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface-container-low)]'
-          : 'border-[color-mix(in_srgb,var(--md-sys-color-primary)_30%,var(--md-sys-color-outline-variant))] bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_42%,var(--md-sys-color-surface-container-low))]',
+        'relative flex cursor-pointer flex-col gap-2 rounded-[14px] border py-3.5 pr-4 pl-[22px] transition-colors duration-150',
+        isUnread
+          ? 'border-[color-mix(in_srgb,var(--md-sys-color-primary)_32%,var(--md-sys-color-outline-variant))] bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_42%,var(--md-sys-color-surface-container-low))] hover:border-[var(--md-sys-color-primary)]/60'
+          : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface)] hover:border-[var(--md-sys-color-primary)]/40',
       )}
     >
+      <UnreadRedDot visible={isUnread} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <span
-            className="shrink-0 rounded-md px-2 py-0.5 text-xs font-medium"
-            style={{
-              backgroundColor: isHistoricalSummary ? 'var(--studio-badge-neutral-bg)' : 'var(--studio-badge-success-bg)',
-              color: isHistoricalSummary ? 'var(--studio-badge-neutral-fg)' : 'var(--studio-badge-success-fg)',
-            }}
-          >
-            {badgeLabel}
+          <span className="shrink-0 text-xs font-semibold" style={{ color: 'var(--studio-text-success)' }}>
+            {labelText}
           </span>
-          <h4 className="truncate text-sm font-semibold text-[var(--studio-text-primary)]">{item.title}</h4>
+          <h4 className={clsx('truncate text-sm', isUnread ? 'font-semibold text-[var(--studio-text-primary)]' : 'font-medium text-[var(--studio-text-secondary)]')}>
+            {item.title}
+          </h4>
         </div>
         {timeDisplay && <span className="shrink-0 text-xs text-[var(--studio-text-tertiary)]">{timeDisplay}</span>}
       </div>
@@ -157,114 +198,72 @@ const GeminiResetCard: React.FC<{
       <p className="whitespace-pre-line text-[13px] leading-relaxed text-[var(--studio-text-secondary)]">{item.body}</p>
 
       <ResetCardFooter
+        item={item}
         avgDays={payload?.avg_interval_days}
-        attrURL={payload?.attribution_url || item.action_url || 'https://gemini-resets.com/'}
-        sourceURL={payload?.source_url}
+        attrText={attrText}
+        attrURL={attrURL}
+        targetURL={targetURL}
+        ctaLabel={ctaLabel}
+        showRefreshQuota={showRefreshQuota}
         isRefreshingQuotas={isRefreshingQuotas}
-        onOpenLink={onOpenLink}
+        onActivateItem={onActivateItem}
+        onOpenExternalOnly={onOpenExternalOnly}
         onRefreshQuotas={onRefreshQuotas}
       />
     </article>
   );
 };
 
-const XPostHeader: React.FC<{
-  authorName: string;
-  authorHandle: string;
-  avatarURL?: string;
-  timeText: string;
-  isUnread: boolean;
-  badgeText: string;
-}> = ({ authorName, authorHandle, avatarURL, timeText, isUnread, badgeText }) => {
-  const [avatarBroken, setAvatarBroken] = useState(false);
-  return (
-    <div className="flex items-center justify-between gap-2.5">
-      <div className="flex min-w-0 items-center gap-2.5">
-        {avatarURL && !avatarBroken ? (
-          <img
-            src={avatarURL}
-            alt={authorName}
-            onError={() => setAvatarBroken(true)}
-            className="h-9 w-9 shrink-0 rounded-full border border-[var(--md-sys-color-outline-variant)]/60 object-cover"
-          />
-        ) : (
-          <div
-            aria-hidden="true"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white"
-            style={{ background: 'linear-gradient(135deg, var(--md-sys-color-primary), var(--md-sys-color-tertiary))' }}
-          >
-            {authorName.slice(0, 1).toUpperCase()}
-          </div>
-        )}
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="truncate text-[13px] font-semibold text-[var(--studio-text-primary)]">{authorName}</span>
-          {authorHandle && <span className="truncate text-xs text-[var(--studio-text-tertiary)]">{authorHandle}</span>}
-          {timeText && <span className="text-xs text-[var(--studio-text-tertiary)]">· {timeText}</span>}
-          {isUnread && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--md-sys-color-primary)]" />}
-        </div>
-      </div>
-
-      <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[var(--md-sys-color-surface-container-highest)]/70 px-2 py-0.5 text-xs text-[var(--studio-text-secondary)]">
-        <span aria-hidden="true" className="font-bold">𝕏</span>
-        <span>{badgeText}</span>
-      </span>
-    </div>
-  );
-};
-
-const XPostMediaGrid: React.FC<{ urls: readonly string[]; postURL: string; onOpenLink: (url: string) => void }> = ({
-  urls,
-  postURL,
-  onOpenLink,
-}) => {
+const XPostMediaGrid: React.FC<{ urls: readonly string[] }> = ({ urls }) => {
   const [broken, setBroken] = useState<Record<string, boolean>>({});
   const visible = urls.filter((u) => u && !broken[u]).slice(0, 4);
   if (visible.length === 0) return null;
   return (
     <div className={clsx('grid gap-2', visible.length === 1 ? 'grid-cols-1' : 'grid-cols-2')}>
       {visible.map((url) => (
-        <button
-          key={url}
-          type="button"
-          onClick={() => postURL && onOpenLink(postURL)}
-          className="group overflow-hidden rounded-xl border border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface)] text-left"
-        >
+        <div key={url} className="overflow-hidden rounded-xl border border-[var(--md-sys-color-outline-variant)]/60 bg-[var(--md-sys-color-surface)]">
           <img
             src={url}
             alt=""
             loading="lazy"
             onError={() => setBroken((prev) => ({ ...prev, [url]: true }))}
-            className={clsx(
-              'w-full object-cover transition-transform duration-200 group-hover:scale-[1.01]',
-              visible.length === 1 ? 'max-h-56' : 'h-32',
-            )}
+            className={clsx('w-full object-cover', visible.length === 1 ? 'max-h-52' : 'h-32')}
           />
-        </button>
+        </div>
       ))}
     </div>
   );
 };
 
-const XPostCard: React.FC<{
-  item: StudioAnnouncement;
-  isUnread: boolean;
-  onOpenLink: (url: string) => void;
-}> = ({ item, isUnread, onOpenLink }) => {
+const XPostCard: React.FC<AnnouncementCardProps> = ({ item, isUnread, onActivateItem }) => {
   const { s } = useTranslation();
   const payload = item.payload;
-  const postURL = payload?.tweet_url || item.action_url || '';
+  const postURL = item.action_url?.trim() || '';
+  const timeText = formatShortDateTime(payload?.published_at || item.updated_at);
+  const ctaLabel = item.action_label?.trim() || s.announcementOpenAction;
   const segments = splitHashtagSegments(item.body);
 
   return (
-    <article className="flex flex-col gap-2.5 rounded-[14px] bg-[var(--md-sys-color-surface-container-low)] p-4">
-      <XPostHeader
-        authorName={payload?.author_name || item.title}
-        authorHandle={payload?.author_handle || ''}
-        avatarURL={payload?.author_avatar}
-        timeText={formatShortDateTime(payload?.published_at || item.updated_at)}
-        isUnread={isUnread}
-        badgeText={s.announcementBadgeXPost}
-      />
+    <article
+      onClick={() => onActivateItem(item, postURL || undefined)}
+      className={clsx(
+        'relative flex cursor-pointer flex-col gap-2 rounded-[14px] border py-3.5 pr-4 pl-[22px] transition-colors duration-150',
+        isUnread
+          ? 'border-transparent bg-[var(--md-sys-color-surface-container-low)] hover:border-[var(--md-sys-color-primary)]/40'
+          : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface)] hover:border-[var(--md-sys-color-primary)]/40',
+      )}
+    >
+      <UnreadRedDot visible={isUnread} />
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span aria-hidden="true" className="shrink-0 text-xs font-bold text-[var(--studio-text-secondary)]">𝕏</span>
+          <h4 className={clsx('truncate text-sm', isUnread ? 'font-semibold text-[var(--studio-text-primary)]' : 'font-medium text-[var(--studio-text-secondary)]')}>
+            {item.title}
+          </h4>
+          {timeText && <span className="shrink-0 text-xs text-[var(--studio-text-tertiary)]">{timeText}</span>}
+        </div>
+        {postURL && <ActionLabelLink label={ctaLabel} url={postURL} />}
+      </div>
 
       <p className="whitespace-pre-line text-[13px] leading-relaxed text-[var(--studio-text-primary)]">
         {segments.map((seg, idx) =>
@@ -276,41 +275,36 @@ const XPostCard: React.FC<{
         )}
       </p>
 
-      <XPostMediaGrid urls={payload?.media_urls ?? []} postURL={postURL} onOpenLink={onOpenLink} />
-
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs text-[var(--studio-text-tertiary)]">
-        <span>{s.announcementXFooterHint}</span>
-        {postURL && (
-          <button
-            type="button"
-            onClick={() => onOpenLink(postURL)}
-            className="inline-flex cursor-pointer items-center gap-1 font-medium text-[var(--studio-text-accent)] hover:underline"
-          >
-            <span>{item.action_label || s.announcementViewOnX}</span>
-            <ExternalLink size={12} />
-          </button>
-        )}
-      </div>
+      <XPostMediaGrid urls={payload?.media_urls ?? []} />
     </article>
   );
 };
 
-const StandardNoticeCard: React.FC<{
-  item: StudioAnnouncement;
-  kind: AnnouncementCardKind;
-  isUnread: boolean;
-  onOpenLink: (url: string) => void;
-}> = ({ item, kind, isUnread, onOpenLink }) => {
+const StandardNoticeCard: React.FC<AnnouncementCardProps> = ({ item, kind, isUnread, onActivateItem }) => {
   const { s } = useTranslation();
   const [coverBroken, setCoverBroken] = useState(false);
   const coverURL = kind === 'release' && !coverBroken ? item.payload?.cover_image_url : '';
   const highlights = kind === 'release' ? (item.payload?.highlights ?? []).filter(Boolean) : [];
-  const isDeepLink = Boolean(parseStudioDeepLink(item.action_url));
   const timeText = formatShortDateTime(item.updated_at);
-  const badge = resolveNoticeBadge(item, kind, s);
+  const targetURL = item.action_url || '';
+  const ctaLabel = item.action_label?.trim() || s.announcementOpenAction;
+  const tag = resolveNoticeTag(item, kind, s);
+
+  const isImportant = item.level === 'important';
 
   return (
-    <article className="flex flex-col gap-3 rounded-[14px] bg-[var(--md-sys-color-surface-container-low)] p-4">
+    <article
+      onClick={() => onActivateItem(item, targetURL || undefined)}
+      className={clsx(
+        'relative flex cursor-pointer flex-col gap-2.5 rounded-[14px] border py-3.5 pr-4 pl-[22px] transition-colors duration-150',
+        isUnread && isImportant
+          ? 'border-rose-500/35 bg-rose-500/[0.06] hover:border-rose-500/55 dark:border-rose-400/35 dark:bg-rose-400/[0.08]'
+          : isUnread
+            ? 'border-transparent bg-[var(--md-sys-color-surface-container-low)] hover:border-[var(--md-sys-color-primary)]/40'
+            : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface)] hover:border-[var(--md-sys-color-primary)]/40',
+      )}
+    >
+      <UnreadRedDot visible={isUnread} />
       {coverURL && (
         <div className="overflow-hidden rounded-xl border border-[var(--md-sys-color-outline-variant)]/50">
           <img
@@ -318,26 +312,23 @@ const StandardNoticeCard: React.FC<{
             alt={item.title}
             loading="lazy"
             onError={() => setCoverBroken(true)}
-            className="max-h-44 w-full object-cover"
+            className="max-h-40 w-full object-cover"
           />
         </div>
       )}
 
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+      <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:items-center">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            {badge && (
-              <span className="rounded-md px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: badge.bg, color: badge.fg }}>
-                {badge.label}
-              </span>
-            )}
-            <h4 className="text-sm font-semibold text-[var(--studio-text-primary)]">{item.title}</h4>
+            {tag && <span className="shrink-0 text-xs font-semibold" style={{ color: tag.color }}>{tag.label}</span>}
+            <h4 className={clsx('text-sm', isUnread ? 'font-semibold text-[var(--studio-text-primary)]' : 'font-medium text-[var(--studio-text-secondary)]')}>
+              {item.title}
+            </h4>
             {timeText && <span className="text-xs text-[var(--studio-text-tertiary)]">{timeText}</span>}
-            {isUnread && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--md-sys-color-primary)]" />}
           </div>
           <p className="whitespace-pre-line text-xs leading-relaxed text-[var(--studio-text-secondary)]">{item.body}</p>
           {highlights.length > 0 && (
-            <ul className="list-disc space-y-0.5 pl-4 pt-1 text-xs text-[var(--studio-text-secondary)]">
+            <ul className="list-disc space-y-0.5 pl-4 pt-0.5 text-xs text-[var(--studio-text-secondary)]">
               {highlights.map((line, idx) => (
                 <li key={idx}>{line}</li>
               ))}
@@ -345,37 +336,20 @@ const StandardNoticeCard: React.FC<{
           )}
         </div>
 
-        {item.action_url && (
-          <button
-            type="button"
-            onClick={() => onOpenLink(item.action_url!)}
-            className="inline-flex h-[30px] shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-3 text-xs font-medium text-[var(--studio-text-primary)] transition-colors hover:border-[var(--md-sys-color-primary)] hover:text-[var(--studio-text-accent)]"
-          >
-            <span>{item.action_label || s.announcementOpenAction}</span>
-            {isDeepLink ? <ArrowRight size={12} /> : <ExternalLink size={12} />}
-          </button>
-        )}
+        {targetURL && <ActionLabelLink label={ctaLabel} url={targetURL} />}
       </div>
     </article>
   );
 };
 
-function resolveNoticeBadge(
+function resolveNoticeTag(
   item: StudioAnnouncement,
   kind: AnnouncementCardKind,
   s: ReturnType<typeof useTranslation>['s'],
-): { label: string; bg: string; fg: string } | null {
-  if (item.level === 'important') {
-    return { label: s.announcementBadgeImportant, bg: 'var(--studio-badge-error-bg)', fg: 'var(--studio-badge-error-fg)' };
-  }
-  if (item.level === 'warning') {
-    return { label: s.announcementBadgeWarning, bg: 'var(--studio-badge-warning-bg)', fg: 'var(--studio-badge-warning-fg)' };
-  }
-  if (item.pinned) {
-    return { label: s.announcementBadgePinned, bg: 'var(--studio-badge-warning-bg)', fg: 'var(--studio-badge-warning-fg)' };
-  }
-  if (kind === 'release') {
-    return { label: s.announcementBadgeRelease, bg: 'var(--studio-badge-active-bg)', fg: 'var(--studio-badge-active-fg)' };
-  }
+): { label: string; color: string } | null {
+  if (item.level === 'important') return { label: s.announcementBadgeImportant, color: 'var(--studio-text-error)' };
+  if (item.level === 'warning') return { label: s.announcementBadgeWarning, color: 'var(--studio-text-warning)' };
+  if (item.pinned) return { label: s.announcementBadgePinned, color: 'var(--studio-text-warning)' };
+  if (kind === 'release') return { label: s.announcementBadgeRelease, color: 'var(--studio-text-accent)' };
   return null;
 }
