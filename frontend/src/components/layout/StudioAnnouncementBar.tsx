@@ -5,6 +5,7 @@ import { isMyGo } from 'mygo-runtime';
 import type { StudioAnnouncement } from '../../types/ipc';
 import { useTranslation } from '../../i18n';
 import { StudioApi } from '../../ipc/bindings';
+import { titleBarRightSafePadding } from '../../utils/windowControls';
 
 const DISMISSED_STORAGE_KEY = 'studio:dismissed_announcements:v1';
 
@@ -81,6 +82,7 @@ export const StudioAnnouncementBar: React.FC = () => {
         'mx-5 mt-2.5 flex shrink-0 items-center justify-between gap-3 rounded-xl border px-3.5 py-2 text-[12px] shadow-2xs',
         toneClass,
       )}
+      style={{ marginRight: titleBarRightSafePadding('1.25rem') }}
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <Icon size={14} className="shrink-0 opacity-90" />

@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { ArrowLeft, Code2, FileJson, Image as ImageIcon, Loader2, Palette } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { dragRegionStyle, noDragStyle } from '../../../utils/windowControls';
+import { dragRegionStyle, noDragStyle, titleBarRightSafePadding } from '../../../utils/windowControls';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import {
   useThemeWorkbenchStore,
@@ -49,7 +49,10 @@ function WorkbenchOpeningHeader({
           </span>
         )}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div
+        className="flex shrink-0 items-center gap-2"
+        style={{ marginRight: titleBarRightSafePadding() }}
+      >
         <div className="studio-skeleton-shimmer h-8 w-20 rounded-lg" />
         <div className="studio-skeleton-shimmer h-8 w-24 rounded-lg" />
       </div>

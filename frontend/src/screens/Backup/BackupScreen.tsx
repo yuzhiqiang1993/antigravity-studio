@@ -5,7 +5,7 @@ import { StudioInlineAlert } from '../../components/ui/StudioInlineAlert';
 import { StudioTooltip } from '../../components/ui/StudioTooltip';
 import { usePrivacyStore } from '../../stores/usePrivacyStore';
 import { useTranslation } from '../../i18n';
-import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
+import { noDragStyle, topBarDragRegionStyle } from '../../utils/windowControls';
 import type { SyncTargetStatus } from '../../types/ipc';
 import { localBackupCounts } from './lib/syncPresets';
 import { useBackupWorkspace } from './hooks/useBackupWorkspace';
@@ -97,10 +97,9 @@ const BackupTopBar: React.FC<{
     <header
       className="h-[60px] shrink-0 border-b px-6 flex items-center justify-between gap-4 app-region-drag"
       data-app-region="drag"
-      style={{
-        ...dragRegionStyle,
+      style={topBarDragRegionStyle('1.5rem', {
         borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
-      }}
+      })}
     >
       <div className="flex items-baseline gap-3 min-w-0">
         <h1 className="text-[20px] font-bold tracking-tight text-[var(--studio-text-accent)] shrink-0">

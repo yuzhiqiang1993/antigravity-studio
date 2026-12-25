@@ -2,7 +2,7 @@ import React, { useEffect, useMemo } from 'react';
 import { AccountsTopBar } from './AccountsTopBar';
 import { AccountPoolDashboard } from './AccountPoolDashboard';
 import { TierFilterChips } from './TierFilterChips';
-import { dragRegionStyle, noDragStyle } from '../../../utils/windowControls';
+import { noDragStyle, topBarDragRegionStyle } from '../../../utils/windowControls';
 import { SORT_MODE_DEFAULT_DIRECTION } from '../../../domain/quota/types';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { accountProxyConfigs, sameProxyConfigs, useEgressRegionStore } from '../../../stores/useEgressRegionStore';
@@ -25,7 +25,7 @@ function AccountsToolbarHeading({ title, children }: { title: string; children: 
     <div
       className="-mx-8 flex flex-wrap items-center justify-between gap-3 px-8 pt-5 app-region-drag cursor-default"
       data-app-region="drag"
-      style={dragRegionStyle}
+      style={topBarDragRegionStyle('2rem')}
     >
       <div className="flex min-w-0 items-center gap-3">
         <h1

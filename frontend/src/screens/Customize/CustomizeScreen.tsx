@@ -4,7 +4,7 @@ import { useTranslation } from '../../i18n';
 import { useConfigStore } from '../../stores/useConfigStore';
 import { useThemeWorkbenchStore } from '../../stores/useThemeWorkbenchStore';
 import { THEMES_REPO_URL } from '../../domain/update/projectLinks';
-import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
+import { dragRegionStyle, noDragStyle, titleBarRightSafePadding } from '../../utils/windowControls';
 import { StudioSegmented } from '../../components/ui/StudioSegmented';
 import { StudioTooltip } from '../../components/ui/StudioTooltip';
 import { useCustomHostPathDialog } from '../../components/host/CustomHostPathDialog';
@@ -31,7 +31,11 @@ function ThemesRepoStarPill({
 }) {
   const { s } = useTranslation();
   return (
-    <div data-app-region="no-drag" style={noDragStyle} className="ml-auto shrink-0">
+    <div
+      data-app-region="no-drag"
+      style={{ ...noDragStyle, marginRight: titleBarRightSafePadding() }}
+      className="ml-auto shrink-0"
+    >
       <StudioTooltip text={s.hostThemeRepoStarTooltip} position="below" delay={200}>
         <button
           type="button"
