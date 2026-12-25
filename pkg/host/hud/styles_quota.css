@@ -3,9 +3,9 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 5.5px;
-  height: 21px;
-  padding: 0 5.5px;
+  gap: 4px;
+  height: 20px;
+  padding: 0 4px;
   margin: 0;
   border: none;
   border-radius: 6px;
@@ -31,78 +31,55 @@
 }
 .agy-studio-hud-quota-trigger.is-hidden{ display: none; }
 
-.agy-studio-hud-quota-bars{
-  display: inline-flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2.5px;
-  width: 13px;
-  height: 10px;
-  flex-shrink: 0;
-}
-.agy-studio-hud-quota-bars.is-hidden{ display: none; }
-.agy-studio-hud-qbar-track{
-  display: block;
-  width: 13px;
-  height: 2.5px;
-  border-radius: 9999px;
-  background: color-mix(in srgb, var(--hud-fg) 12%, transparent);
-  overflow: hidden;
-}
-.agy-studio-hud-qbar-track.is-hidden{ display: none; }
-.agy-studio-hud-qbar-fill{
-  display: block;
-  height: 100%;
-  width: 0%;
-  border-radius: 9999px;
-  background: color-mix(in srgb, var(--hud-ring-ok) 82%, transparent);
-  transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease;
-}
-.agy-studio-hud-qbar-fill.is-warn{ background: var(--hud-ring-warn); }
-.agy-studio-hud-qbar-fill.is-danger{ background: var(--hud-ring-danger); }
-
 .agy-studio-hud-quota-pair{
   display: inline-flex;
-  align-items: baseline;
-  gap: 4.5px;
+  align-items: center;
+  gap: 5px;
   line-height: 1;
 }
-  .agy-studio-hud-qwin{
-    display: inline-flex;
-    align-items: baseline;
-    gap: 3px;
-    line-height: 1;
-  }
+.agy-studio-hud-qwin{
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  line-height: 1;
+}
 .agy-studio-hud-qwin.is-hidden{ display: none; }
 .agy-studio-hud-qwin-k{
-  font-size: 10px;
+  font-size: 10.5px;
+  line-height: 1;
   font-weight: 400;
   color: var(--hud-muted);
 }
 .agy-studio-hud-qwin-v{
   font-size: 10.5px;
-  font-weight: 500;
-  color: var(--hud-sec);
+  line-height: 1;
+  font-weight: 550;
+  color: var(--hud-fg-body);
   letter-spacing: -0.01em;
 }
+.agy-studio-hud-qwin.is-ok .agy-studio-hud-qwin-v{
+  color: var(--hud-ok);
+  font-weight: 550;
+}
 .agy-studio-hud-qwin.is-warn .agy-studio-hud-qwin-k{
-  color: color-mix(in srgb, var(--hud-warn) 82%, var(--hud-muted));
+  color: color-mix(in srgb, var(--hud-warn) 78%, var(--hud-muted));
 }
 .agy-studio-hud-qwin.is-warn .agy-studio-hud-qwin-v{
   color: var(--hud-warn);
-  font-weight: 550;
+  font-weight: 580;
 }
 .agy-studio-hud-qwin.is-danger .agy-studio-hud-qwin-k{
-  color: color-mix(in srgb, var(--hud-danger) 85%, var(--hud-muted));
+  color: color-mix(in srgb, var(--hud-danger) 82%, var(--hud-muted));
 }
 .agy-studio-hud-qwin.is-danger .agy-studio-hud-qwin-v{
   color: var(--hud-danger);
-  font-weight: 580;
+  font-weight: 600;
 }
 .agy-studio-hud-qwin-dot{
   color: var(--hud-muted);
-  opacity: 0.42;
-  font-size: 10px;
+  opacity: 0.45;
+  font-size: 10.5px;
+  line-height: 1;
 }
 .agy-studio-hud-qwin-dot.is-hidden{ display: none; }
 
@@ -349,19 +326,29 @@
 .agy-studio-hud-top.is-narrow .agy-studio-hud-quota-pair{ gap: 4px; }
 .agy-studio-hud-top.is-compact .agy-studio-hud-top-trigger{
   flex-shrink: 0;
-  padding: 2px 3px;
+  padding: 0 3px;
   margin-left: 0;
 }
 .agy-studio-hud-top.is-compact .agy-studio-hud-quota-trigger{
   padding: 0 4px;
   gap: 4.5px;
 }
-.agy-studio-hud-top.is-compact .agy-studio-hud-top-left:has(.agy-studio-hud-quota-trigger:not(.is-hidden)) .agy-studio-hud-account-pill,
-.agy-studio-hud-top.is-compact .agy-studio-hud-top-left:has(.agy-studio-hud-quota-trigger:not(.is-hidden)) .agy-studio-hud-src-text{
+.agy-studio-hud-top.is-compact .agy-studio-hud-route-row:has(.agy-studio-hud-quota-trigger:not(.is-hidden)) .agy-studio-hud-account-pill,
+.agy-studio-hud-top.is-compact .agy-studio-hud-route-row:has(.agy-studio-hud-quota-trigger:not(.is-hidden)) .agy-studio-hud-src-text{
   display: none;
 }
 
-/* 顶栏右上角工具微图标组（隐私切换 + 收起） */
+/* 顶栏右上角配额与操作按钮发丝分割线 + 工具微图标组（隐私切换 + 收起） */
+.agy-studio-hud-top-sep{
+  display: none;
+  width: 1px;
+  height: 10px;
+  background: var(--hud-hair);
+  flex-shrink: 0;
+}
+.agy-studio-hud-quota-trigger:not(.is-hidden) + .agy-studio-hud-top-sep{
+  display: inline-block;
+}
 .agy-studio-hud-top-actions{
   display: inline-flex;
   align-items: center;
@@ -372,7 +359,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
+  width: 18px;
   height: 18px;
   padding: 0;
   border: none;

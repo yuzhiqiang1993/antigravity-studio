@@ -92,6 +92,7 @@
     return out + retrySuffix;
   }
 
+  // 对齐 Studio App quotaColorVar 规则：>=70 健康绿 / 30..69 警告橙 / <30 告警红
   function resolveQuotaTone(quotaText) {
     var m = String(quotaText || "").match(/(\d+(?:\.\d+)?)\s*%/);
     if (!m) {
@@ -101,10 +102,10 @@
     if (!Number.isFinite(pct)) {
       return "";
     }
-    if (pct <= 5) {
+    if (pct < 30) {
       return "danger";
     }
-    if (pct <= 20) {
+    if (pct < 70) {
       return "warn";
     }
     return "ok";
@@ -198,12 +199,11 @@
     }
 
     renderQuotaTelemetry(e, data, routing, perfData, ctxData, quotaText);
-    var hasQuotaTrigger = Boolean(e.quotaTrigger && !e.quotaTrigger.classList.contains("is-hidden"));
 
     setTextIfChanged(e.modelChip, displayModel);
     setClassFlag(e.modelChip, "is-hidden", !displayModel);
     e.modelChip.title = displayModel;
-    setClassFlag(e.modelArrow, "is-hidden", !(displayModel && (stratLabel || carrierText || hasQuotaTrigger)));
+    setClassFlag(e.modelArrow, "is-hidden", !(displayModel && (stratLabel || carrierText)));
 
     renderRouteDetails(e, {
       stratLabel, displayModel, upstreamModel, responseModel,

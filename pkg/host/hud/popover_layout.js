@@ -33,7 +33,10 @@
     var rawLeft = innerRect.left;
     if (pop === els.quotaPop && els.quotaTrigger && typeof els.quotaTrigger.getBoundingClientRect === "function") {
       var qRect = els.quotaTrigger.getBoundingClientRect();
-      if (qRect && qRect.width > 0) rawLeft = qRect.left + qRect.width / 2 - width / 2;
+      if (qRect && qRect.width > 0) {
+        var qRight = typeof qRect.right === "number" ? qRect.right : (qRect.left + qRect.width);
+        rawLeft = qRight - width;
+      }
     } else if (pop === els.subagentPop) {
       var sRect = els.subagentTrigger && typeof els.subagentTrigger.getBoundingClientRect === "function" ? els.subagentTrigger.getBoundingClientRect() : null;
       var anchorRight = (sRect && sRect.width > 0) ? (typeof sRect.right === "number" ? sRect.right : sRect.left + sRect.width) : innerRight;

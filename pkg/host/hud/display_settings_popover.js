@@ -137,7 +137,7 @@
     var pop = state.displaySettingsPop;
     if (!pop) return;
     var prefs = readCurrentDisplayPrefs();
-    var signature = JSON.stringify([prefs, state.language, state.usesSubscription]);
+    var signature = JSON.stringify([prefs, state.language]);
     if (pop.prefsSignature === signature) return;
     pop.prefsSignature = signature;
     pop.setAttribute("aria-label", tHud("cfgTitleSidebar"));
@@ -162,12 +162,10 @@
 
     var foot = el("div", "agy-studio-hud-cfg-foot");
     var hintWrap = el("span", "agy-studio-hud-cfg-hint");
-    if (state.usesSubscription) {
-      var dot = el("span", "agy-studio-hud-cfg-sync-dot");
-      dot.setAttribute("aria-hidden", "true");
-      hintWrap.appendChild(dot);
-    }
-    hintWrap.appendChild(el("span", "", tHud(state.usesSubscription ? "cfgSyncHint" : "cfgSubscriptionHint")));
+    var dot = el("span", "agy-studio-hud-cfg-sync-dot");
+    dot.setAttribute("aria-hidden", "true");
+    hintWrap.appendChild(dot);
+    hintWrap.appendChild(el("span", "", tHud("cfgSyncHint")));
     var hideBtn = el("button", "agy-studio-hud-cfg-hide", tHud("cfgHideSidebar"));
     hideBtn.type = "button";
     hideBtn.addEventListener("click", function (ev) {

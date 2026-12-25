@@ -136,6 +136,7 @@
     setKVItem(e.outKV, "-", "", true);
     setClassFlag(e.outKV.val, "is-live", false);
     setKVItem(e.cacheKV, "-", "", true);
+    applyQuotaTone(e.cacheKV.val, "");
     setKVItem(e.ttftKV, "-", "", true);
     setClassFlag(e.ttftKV.wrap, "is-hidden", false);
     setKVItem(e.durKV, "-", "", true);
@@ -145,42 +146,38 @@
     setClassFlag(e.tpsKV.wrap, "is-hidden", false);
     setClassFlag(e.tpsKV.val, "is-live", false);
     setClassFlag(e.mHair, "is-hidden", false);
-    setKVItem(e.usageKV, subOnlyTokens > 0 ? formatTokens(subOnlyTokens) : "-", subOnlyTokens > 0 ? tHud("subagentUsageTip", { val: formatTokens(subOnlyTokens) }) : "", subOnlyTokens <= 0);
-    setKVItem(e.costKV, subOnlyCost > 0 ? formatCost(subOnlyCost) : "-", subOnlyCost > 0 ? tHud("subagentCostTip", { val: formatCost(subOnlyCost) }) : "", subOnlyCost <= 0);
+    syncMetricsTotals(
+      e,
+      subOnlyTokens > 0 ? formatTokens(subOnlyTokens) : "-",
+      subOnlyTokens > 0 ? tHud("subagentUsageTip", { val: formatTokens(subOnlyTokens) }) : "",
+      subOnlyCost > 0 ? formatCost(subOnlyCost) : "-",
+      subOnlyCost > 0 ? tHud("subagentCostTip", { val: formatCost(subOnlyCost) }) : ""
+    );
 
-    setFoldMetricCell(e.foldSumIO, "-", true, false);
-    setFoldMetricCell(e.foldSumCache, "-", true, false);
-    setFoldMetricCell(e.foldSumTtft, "-", true, false);
-    setFoldMetricCell(e.foldSumDur, "-", true, false);
-    setFoldMetricCell(e.foldSumTps, "-", true, false);
+    [e.foldSumIO, e.foldSumCache, e.foldSumTtft, e.foldSumDur, e.foldSumTps].forEach(function (cell) {
+      setFoldMetricCell(cell, "-", true, false);
+    });
     renderSessionAverages(e, 0, 0, 0);
     var subFoldParts = [];
     if (subOnlyTokens > 0) subFoldParts.push(formatTokens(subOnlyTokens));
     if (subOnlyCost > 0) subFoldParts.push(formatCost(subOnlyCost));
     setFoldMetricCell(e.foldSumUsage, subFoldParts.length > 0 ? subFoldParts.join(" · ") : "-", subFoldParts.length === 0, false);
 
-    setTraceCell(e.mxInput.turn, "-", "", "", "");
-    setTraceCell(e.mxInput.sess, "-", "", "", "");
-    setTraceCell(e.mxCache.turn, "-", "", "", "");
-    setTraceCell(e.mxCache.sess, "-", "", "", "");
-    setTraceCell(e.mxOutput.turn, "-", "", "", "");
-    setTraceCell(e.mxOutput.sess, "-", "", "", "");
-    setTraceCell(e.mxTtft.turn, "-", "", "", "");
-    setTraceCell(e.mxTtft.sess, "-", "", "", "");
-    setTraceCell(e.mxDur.turn, "-", "", "", "");
-    setTraceCell(e.mxDur.sess, "-", "", "", "");
-    setTraceCell(e.mxTps.turn, "-", "", "", "");
-    setTraceCell(e.mxTps.sess, "-", "", "", "");
+    [e.mxInput, e.mxCache, e.mxOutput, e.mxTtft, e.mxDur, e.mxTps].forEach(function (row) {
+      setTraceCell(row.turn, "-", "", "", "");
+      setTraceCell(row.sess, "-", "", "", "");
+    });
     var noPerfSteps = ctxData ? numVal(pick(ctxData, "steps_count", "stepsCount"), 0) : 0;
-    var noPerfText = noPerfSteps > 0 ? formatStepsLabel(noPerfSteps) : "";
+    var noPerfText = noPerfSteps > 0 ? formatTurnShortLabel(noPerfSteps) : "";
     setTextIfChanged(e.stepsTail, noPerfText);
     setClassFlag(e.stepsTail, "is-hidden", !noPerfText);
     e.stepsTail.title = noPerfSteps > 0 ? tHud("stepsOnlyTitle", { count: noPerfSteps }) : "";
     var subHeroUsage = subOnlyTokens > 0 ? formatTokens(subOnlyTokens) : "-";
     setTextIfChanged(e.popTotalUsage, subHeroUsage);
     setClassFlag(e.popTotalUsage, "is-muted", subHeroUsage === "-");
-    setTextIfChanged(e.heroUsageSub, noPerfText);
-    setClassFlag(e.heroUsageSub, "is-hidden", !noPerfText);
+    var noPerfHeroSub = noPerfSteps > 0 ? formatStepsLabel(noPerfSteps) : "";
+    setTextIfChanged(e.heroUsageSub, noPerfHeroSub);
+    setClassFlag(e.heroUsageSub, "is-hidden", !noPerfHeroSub);
     var subHeroCost = subOnlyCost > 0 ? formatCost(subOnlyCost) : "-";
     setTextIfChanged(e.heroSessCost, subHeroCost);
     setClassFlag(e.heroSessCost, "is-muted", subHeroCost === "-");

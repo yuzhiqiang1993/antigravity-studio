@@ -198,7 +198,7 @@ test('composer_hud shows active subagents, hides finished-only history pills, an
   assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-kind')?.textContent, 'worker');
   assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-relay-mark'), null);
   assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-acc')?.textContent, 'peeracct@unit.test');
-  assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-quota')?.classList.contains('is-warn'), true);
+  assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-quota')?.classList.contains('is-danger'), true);
   assert.equal(secondCard?.querySelector('.agy-studio-hud-sa-policy')?.textContent, '角色规则 · worker');
 
   // 当活跃子代理全部结束时，胶囊隐藏且已打开的子代理弹窗随之收起
@@ -274,6 +274,7 @@ test('composer_hud opens perf popover when hovering metrics row and displays ses
   assert.equal(mx.get('输入')?.sessNote, '未缓存 250K');
   assert.equal(mx.get('缓存')?.sessVal, '200K');
   assert.equal(mx.get('缓存')?.sessNote, '命中 43% · 写 10K');
+  assert.equal(topHud.querySelector('.agy-studio-hud-m-cache')?.querySelector('.agy-studio-hud-v')?.classList.contains('is-ok'), false, '本轮缓存命中 36% 处于中性区间');
   assert.equal(mx.get('输出')?.sessVal, '52K');
   assert.equal(mx.get('输出')?.sessNote, '思考 12K');
   assert.equal(mx.get('首字')?.sessVal, '6.82 s');
@@ -283,7 +284,12 @@ test('composer_hud opens perf popover when hovering metrics row and displays ses
   assert.equal(summary.classList.contains('is-hidden'), false);
   assert.doesNotMatch(summary.textContent, /均值/);
   assert.deepEqual([...kvTextMap(summary)], [['首字', '6.82 s'], ['耗时', '12.45 s'], ['速率', '246 t/s']]);
-  assert.equal(topHud.querySelector('.agy-studio-hud-metrics-tail')?.textContent, '14 轮对话 · 29 次模型调用');
+  assert.equal(topHud.querySelector('.agy-studio-hud-metrics-tail')?.textContent, '14 轮 · 29 次调用');
+  assert.match(topHud.querySelector('.agy-studio-hud-metrics-tail')?.title || '', /14 轮对话.*29 次/);
+  const totalsText = topHud.querySelector('.agy-studio-hud-metrics-totals')?.textContent || '';
+  assert.match(totalsText, /512K/);
+  assert.match(totalsText, /\$0\.34/);
+  assert.equal(topHud.querySelector('.agy-studio-hud-top-right')?.querySelector('.agy-studio-hud-top-usage'), null, '用量与费用应归位至第 2 行右侧');
   const heroText = topHud.querySelector('.agy-studio-hud-hero-grid')?.textContent || '';
   assert.match(heroText, /总用量.*512K/);
   assert.match(heroText, /累计费用.*\$0\.34/);
@@ -595,13 +601,13 @@ test('输入框顶栏不再显示账号池微胶囊与顶栏设置按钮，历�
     null,
   ]) {
     push({ ...snapshot, updated_at: 6100, routing });
-    assert.equal(panel.classList.contains('is-hidden'), true);
-    assert.equal(pop.classList.contains('is-open'), false);
+    assert.equal(panel.classList.contains('is-hidden'), false, '非订阅模型与无路由会话仍完整展示账号池卡片');
+    assert.match(poolBtn.textContent, /Gemini.*5h 118% · Wk 282%/);
   }
-  push({ ...snapshot, updated_at: 6200 });
-  assert.equal(panel.classList.contains('is-hidden'), false);
+  push({ ...snapshot, source_kind: 'empty', updated_at: 6200 });
+  assert.equal(panel.classList.contains('is-hidden'), false, '新会话快照带账号池数据时同样完整展示');
   assert.ok(!env.bridgeCalls.some((c) => c.action === 'save_display_prefs'));
-  push({ ...snapshot, source_kind: 'empty', updated_at: 6300 });
+  push({ ...snapshot, updated_at: 6300, pool_quota: { ...snapshot.pool_quota, families: [] } });
   assert.equal(panel.classList.contains('is-hidden'), true);
   assert.equal(pop.classList.contains('is-open'), false);
   env.window.__studioHudUnmount();
@@ -678,10 +684,14 @@ test('左侧边栏仅展示账号池与宿主账号/宿主额度，输入框照�
   assert.match(panel.textContent, /额度.*5h 68% · 周 73%/);
   assert.doesNotMatch(panel.textContent, /调度 ⇄|relay\.user@gmail\.com|重置优先/, '左侧卡片不重复展示调度策略与接力账号');
 
-  // 输入框顶栏照常完整展示策略、接力账号与接力号额度，不再叠放账号池胶囊与顶栏设置按钮。
+  // 输入框顶栏第 1 行左侧完整展示策略、接力账号与模型名，右侧对齐展示双窗单号额度，不再叠放账号池胶囊与顶栏设置按钮。
   assert.match(env.topHud().textContent, /重置优先/);
   assert.equal(env.topHud().querySelector('.agy-studio-hud-account-name').textContent, 'relay.user@gmail.com');
-  const topQuotaBtn = env.topHud().querySelector('.agy-studio-hud-quota-trigger');
+  assert.match(env.topHud().querySelector('.agy-studio-hud-account-pill').title, /relay\.user@gmail\.com/);
+  assert.equal(env.topHud().querySelector('.agy-studio-hud-model-chip').classList.contains('is-hidden'), false);
+  assert.equal(env.topHud().querySelector('.agy-studio-hud-model-chip').textContent, 'gemini-4-neon');
+  const topQuotaBtn = env.topHud().querySelector('.agy-studio-hud-top-right')?.querySelector('.agy-studio-hud-quota-trigger');
+  assert.ok(topQuotaBtn, '双窗单号额度应归位至第 1 行右侧与控制按钮配重对齐');
   assert.equal(topQuotaBtn.classList.contains('is-hidden'), false);
   assert.match(topQuotaBtn.textContent, /5h 26% · 周 79%/);
   assert.equal(env.topHud().querySelector('.agy-studio-hud-pool-header'), null);
@@ -760,25 +770,33 @@ test('左侧边栏仅展示账号池与宿主账号/宿主额度，输入框照�
   assert.match(panel.querySelector('.agy-studio-hud-sb-row-host').textContent, /宿主.*hos\*\*\*@gmail\.com/);
   assert.equal(panel.querySelector('.agy-studio-hud-sb-quota-btn').classList.contains('is-hidden'), true);
 
-  // BYOK 路由下自动隐藏账号池，但保留宿主账号与宿主额度；输入框继续完整展示 Magpie 与模型名。
+  // BYOK 路由下左侧卡片继续完整展示账号池、宿主账号与宿主额度；输入框继续完整展示 Magpie 与模型名。
   const byok = { ...payload, updated_at: 9200,
     routing: { is_official: false, provider_name: 'Magpie', display_model: 'GPT', strategy_label: 'BYOK', host_account_email: 'host.user@gmail.com' },
     quota: undefined,
   };
   env.window.__studioOnMetricsUpdate(byok);
   env.flushRAF();
-  assert.equal(panel.querySelector('.agy-studio-hud-sb-pool-sec').classList.contains('is-hidden'), true);
-  assert.doesNotMatch(panel.textContent, /Gemini|Claude|211%/);
-  assert.match(panel.querySelector('.agy-studio-hud-sb-title').textContent, /宿主账号/);
+  assert.equal(panel.querySelector('.agy-studio-hud-sb-pool-sec').classList.contains('is-hidden'), false);
+  assert.match(panel.textContent, /Gemini.*5h 211% · 周 377%.*3\/9/);
+  assert.match(panel.querySelector('.agy-studio-hud-sb-title').textContent, /账号池额度/);
   assert.match(panel.querySelector('.agy-studio-hud-sb-row-host').textContent, /host\.user@gmail\.com/);
   assert.match(panel.querySelector('.agy-studio-hud-sb-quota-btn').textContent, /5h 68% · 周 73%/);
   assert.equal(env.topHud().querySelector('.agy-studio-hud-account-name').textContent, 'Magpie');
+  assert.equal(env.topHud().querySelector('.agy-studio-hud-model-chip').classList.contains('is-hidden'), false, 'BYOK 顶栏应保留实际模型名');
+  assert.equal(env.topHud().querySelector('.agy-studio-hud-model-chip').textContent, 'GPT');
   sbGear.click();
-  assert.match(cfgPop.textContent, /账号池仅在官方订阅时显示/);
+  assert.match(cfgPop.textContent, /实时同步至 Studio/);
+  assert.doesNotMatch(cfgPop.textContent, /仅在官方订阅时显示/);
   env.window.__studioOnMetricsUpdate({ ...byok, updated_at: 9300, pool_quota: {
     ...byok.pool_quota, sidebar: { enabled: true, show_pool_quota: true } } });
   env.flushRAF();
-  assert.equal(panel.classList.contains('is-hidden'), true, '仅选账号池时 BYOK 不应残留空卡片');
+  assert.equal(panel.classList.contains('is-hidden'), false, '仅选账号池时 BYOK 仍正常展示账号池卡片');
+  // 折叠态样式不得在 collapse-inner 残留固定 padding-top，确保单行垂直居中。
+  const styleText = env.document.getElementById('agy-studio-hud-style')?.textContent || '';
+  assert.match(styleText, /\.agy-studio-hud-sb-collapse\{[^}]*margin-top:6px/);
+  assert.match(styleText, /\.agy-studio-hud-sidebar\.is-collapsed \.agy-studio-hud-sb-collapse\{[^}]*margin-top:0/);
+  assert.doesNotMatch(styleText, /\.agy-studio-hud-sb-collapse-inner\{[^}]*padding-top:/);
 
   // 切回官方订阅，验证设置行右侧常驻入口可一键隐藏左侧卡片，并在隐藏后一键恢复且双向同步至 Studio。
   env.window.__studioOnMetricsUpdate({ ...payload, updated_at: 9500 });
@@ -877,7 +895,7 @@ test('HUD keeps context popover pure and renders dual-window top quota trigger, 
   assert.match(ctxPop.textContent, /128K/);
   assert.equal(ctxPop.querySelector('.agy-studio-hud-usage-sec'), null);
 
-  // 2. 顶栏独立双窗配额触发器展示当前激活池 5h + Wk 并按窗口独立着色
+  // 2. 顶栏独立双窗配额触发器展示当前激活池 5h + Wk 并按 Studio App 规则着色（>=70 绿 / 30..69 橙 / <30 红）
   const quotaTrigger = topHud.querySelector('.agy-studio-hud-quota-trigger');
   assert.ok(quotaTrigger);
   assert.equal(quotaTrigger.classList.contains('is-hidden'), false);
@@ -886,8 +904,8 @@ test('HUD keeps context popover pure and renders dual-window top quota trigger, 
   assert.equal(quotaPill.textContent, '5h 19% · Wk 54%');
   const qwins = quotaPill.querySelectorAll('.agy-studio-hud-qwin');
   assert.equal(qwins.length, 2);
-  assert.equal(qwins[0].classList.contains('is-warn'), true);
-  assert.equal(qwins[1].classList.contains('is-ok'), true);
+  assert.equal(qwins[0].classList.contains('is-danger'), true, '18.69% (<30%) 对齐 Studio App 应为红色 danger');
+  assert.equal(qwins[1].classList.contains('is-warn'), true, '54.12% (30..69%) 对齐 Studio App 应为橙色 warn');
 
   // 3. 点击触发器展开专属双池配额浮层，校验脱敏、倒计时、阈值着色与互斥跳转
   const quotaPop = topHud.querySelector('.agy-studio-hud-quota-pop');
@@ -905,10 +923,12 @@ test('HUD keeps context popover pure and renders dual-window top quota trigger, 
   assert.match(quotaPop.textContent, /100%/);
   assert.match(quotaPop.textContent, /0%/);
 
+  const okPcts = quotaPop.querySelectorAll('.agy-studio-hud-quota-win-pct').filter((n) => n.classList.contains('is-ok'));
   const warnPcts = quotaPop.querySelectorAll('.agy-studio-hud-quota-win-pct').filter((n) => n.classList.contains('is-warn'));
   const dangerPcts = quotaPop.querySelectorAll('.agy-studio-hud-quota-win-pct').filter((n) => n.classList.contains('is-danger'));
-  assert.equal(warnPcts.length, 1);
-  assert.equal(dangerPcts.length, 1);
+  assert.equal(okPcts.length, 1, '100% 为健康绿 ok');
+  assert.equal(warnPcts.length, 1, '54.12% 为警告橙 warn');
+  assert.equal(dangerPcts.length, 2, '18.69% 与 0% 均为危急红 danger');
 
   // 点击浮层底部跳转按钮，平滑切至调度详情浮层并关闭配额浮层
   const jumpBtn = quotaPop.querySelector('.agy-studio-hud-quota-jump');
@@ -931,10 +951,7 @@ test('HUD keeps context popover pure and renders dual-window top quota trigger, 
   });
   env.flushRAF();
   assert.equal(quotaPill.textContent, '5h 88%');
-  const qTracks = topHud.querySelectorAll('.agy-studio-hud-qbar-track');
-  assert.equal(qTracks.length, 2);
-  assert.equal(qTracks[0].classList.contains('is-hidden'), false);
-  assert.equal(qTracks[1].classList.contains('is-hidden'), true);
+  assert.equal(topHud.querySelectorAll('.agy-studio-hud-qbar-track').length, 0, '顶栏额度触发器不渲染冗余迷你横杠');
 
   // 5. 未发消息的新会话（source_kind=empty 且带 quota）进入轻态 is-quota-only，顶栏依然可读双窗配额
   env.window.__studioHudUnmount();
@@ -973,6 +990,7 @@ test('HUD keeps context popover pure and renders dual-window top quota trigger, 
   assert.equal(emptyTop.classList.contains('is-quota-only'), true);
   assert.equal(emptyTop.querySelector('.agy-studio-hud-quota-pill')?.textContent, '5h 92% · 周 71%');
   assert.equal(emptyTop.querySelector('.agy-studio-hud-account-name')?.textContent, 'fresh@example.com');
+  assert.equal(emptyTop.querySelector('.agy-studio-hud-account-pill')?.title, 'fresh@example.com');
   emptyEnv.window.__studioHudUnmount();
 });
 

@@ -75,11 +75,12 @@
     return Math.round(pct) + "%";
   }
 
+  // 对齐 Studio App quotaColorVar 规则：>=70 健康绿 / 30..69 警告橙 / <30 或耗尽告警红
   function resolveQuotaNumericTone(pct, exhausted) {
-    if (exhausted || !Number.isFinite(pct) || pct <= 5) {
+    if (exhausted || !Number.isFinite(pct) || pct < 30) {
       return "danger";
     }
-    if (pct <= 20) {
+    if (pct < 70) {
       return "warn";
     }
     return "ok";
@@ -207,19 +208,6 @@
     return true;
   }
 
-  function syncQuotaMiniBar(track, fill, winData) {
-    if (!track || !fill) {
-      return;
-    }
-    if (!winData) {
-      setClassFlag(track, "is-hidden", true);
-      return;
-    }
-    setClassFlag(track, "is-hidden", false);
-    fill.style.width = Math.max(0, Math.min(100, winData.exhausted ? 0 : winData.pct)).toFixed(1) + "%";
-    applyQuotaTone(fill, winData.tone);
-  }
-
   function renderQuotaPopoverWindow(slot, winData) {
     if (!slot || !slot.row) {
       return false;
@@ -287,8 +275,8 @@
       var trigRect = els.quotaTrigger.getBoundingClientRect();
       if (innerRect && trigRect && innerRect.width > 0 && trigRect.width > 0) {
         var popW = Math.min(innerRect.width, 344);
-        var center = (trigRect.left - innerRect.left) + trigRect.width / 2;
-        var clampedLeft = Math.max(0, Math.min(center - popW / 2, Math.max(0, innerRect.width - popW)));
+        var trigRight = typeof trigRect.right === "number" ? trigRect.right : (trigRect.left + trigRect.width);
+        var clampedLeft = Math.max(0, Math.min(trigRight - innerRect.left - popW, Math.max(0, innerRect.width - popW)));
         els.quotaPop.style.left = Math.round(clampedLeft) + "px";
         els.quotaPop.style.right = "auto";
         return;
@@ -362,11 +350,6 @@
     setClassFlag(e.quotaTrigger, "is-hidden", !showTrigger);
     setClassFlag(e.quotaTrigger, "is-readonly", !qState.hasAny);
 
-    var hasBars = Boolean(activePool && (activePool.fiveHour || activePool.weekly));
-    setClassFlag(e.quotaBars, "is-hidden", !hasBars);
-    syncQuotaMiniBar(e.qbar5hTrack, e.qbar5hFill, activePool ? activePool.fiveHour : null);
-    syncQuotaMiniBar(e.qbarWkTrack, e.qbarWkFill, activePool ? activePool.weekly : null);
-
     populateInlineDualQuota(e.quotaPill, activePool, fallbackText, fallbackTone);
     setClassFlag(e.quotaPill, "is-hidden", !showTrigger);
     if (activePool) {
@@ -401,7 +384,6 @@
     }
     setClassFlag(e.quotaTrigger, "is-hidden", true);
     setClassFlag(e.quotaTrigger, "is-open", false);
-    setClassFlag(e.quotaBars, "is-hidden", true);
     if (e.quotaPill) {
       while (e.quotaPill.firstChild) {
         e.quotaPill.removeChild(e.quotaPill.firstChild);

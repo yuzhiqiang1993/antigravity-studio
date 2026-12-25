@@ -15,7 +15,7 @@
     cfgItemHostQuota: "宿主额度", cfgFamilyLabel: "模型族", cfgWindowLabel: "窗口",
     cfgFollow: "跟随", cfgBoth: "双池", cfgWinBoth: "5h + 周", cfgWinWeek: "周",
     cfgMembers: "可用数", cfgSyncHint: "实时同步至 Studio",
-    cfgSubscriptionHint: "账号池仅在官方订阅时显示", cfgSaveFailed: "显示设置保存失败"
+    cfgSaveFailed: "显示设置保存失败"
   });
   Object.assign(HUD_I18N["en-US"], {
     poolTitle: "Account pool quota", poolLabel: "{name}", poolShortLabel: "{name}",
@@ -34,7 +34,7 @@
     cfgItemHostQuota: "Host quota", cfgFamilyLabel: "Family", cfgWindowLabel: "Window",
     cfgFollow: "Auto", cfgBoth: "Both", cfgWinBoth: "5h + Wk", cfgWinWeek: "Wk",
     cfgMembers: "Count", cfgSyncHint: "Synced with Studio",
-    cfgSubscriptionHint: "Pool quota shows on official routes only", cfgSaveFailed: "Could not save display settings"
+    cfgSaveFailed: "Could not save display settings"
   });
 
   function openPoolDetailsFrom(anchor, focusFamily) {
@@ -135,9 +135,7 @@
     var input = pick(data, "pool_quota", "poolQuota");
     var hidden = Boolean(input && pick(input, "hidden"));
     var families = [];
-    // 旧版或切换中的快照可能仍带上一轮的池数据，不能按模型名称推断订阅。
-    var subscription = pick(data, "source_kind", "sourceKind") !== "empty" && pick(data.routing, "is_official", "isOfficial") === true;
-    if (subscription && input && Array.isArray(input.families)) {
+    if (input && Array.isArray(input.families)) {
       input.families.forEach(function (raw) {
         if (!raw || (raw.family !== "gemini" && raw.family !== "claude")) return;
         var fiveHour = poolWindow(pick(raw, "five_hour", "fiveHour"));
@@ -148,7 +146,6 @@
       });
     }
     return {
-      subscription: subscription,
       hidden: hidden,
       families: families,
       sidebar: input ? pick(input, "sidebar") : null,
@@ -161,7 +158,6 @@
 
   function renderPoolQuota(e, data) {
     var parsed = parsePoolQuotaInput(data);
-    state.usesSubscription = parsed.subscription;
     if (parsed.sidebar) state.lastPoolPrefs = {
       hidden: parsed.hidden,
       sidebar: parsed.sidebar

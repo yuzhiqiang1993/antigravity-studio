@@ -15,10 +15,12 @@
 
     var cacheSumText = "-";
     var cacheTip = "";
+    var cacheTone = "";
     if (cacheRead > 0 && promptTotal > 0) {
       var hitRate = Math.round((cacheRead / promptTotal) * 100);
       cacheTip = tHud("cacheHitShort", { cr: formatTokens(cacheRead) }) + (cacheWrite > 0 ? tHud("cacheWriteSuffix", { cw: formatTokens(cacheWrite) }) : "");
       cacheSumText = hitRate + "%·" + formatTokens(cacheRead);
+      cacheTone = hitRate >= 70 ? "ok" : (hitRate < 30 ? "warn" : "");
       setKVItem(e.cacheKV, cacheSumText, cacheTip, false);
     } else if (cacheWrite > 0) {
       var writeText = tHud("cacheWriteLabel", { val: formatTokens(cacheWrite) });
@@ -28,7 +30,18 @@
     } else {
       setKVItem(e.cacheKV, "-", "", true);
     }
+    applyQuotaTone(e.cacheKV.val, cacheTone);
     return { inTok, outTok, cacheRead, cacheWrite, reasTok, promptTotal, inTitle, outTitle, cacheSumText, cacheTip };
+  }
+
+  function syncMetricsTotals(e, usageDisplay, usageTip, costDisplay, costTip) {
+    var hasUsage = Boolean(usageDisplay && usageDisplay !== "-");
+    var hasCost = Boolean(costDisplay && costDisplay !== "-");
+    setKVItem(e.usageKV, usageDisplay || "-", usageTip || "", !hasUsage);
+    setClassFlag(e.usageKV.wrap, "is-hidden", !hasUsage);
+    setKVItem(e.costKV, costDisplay || "-", costTip || "", !hasCost);
+    setClassFlag(e.costKV.wrap, "is-hidden", !hasCost);
+    setClassFlag(e.metricsTotals, "is-hidden", !hasUsage && !hasCost);
   }
 
   function renderUsageTotals(e, perfData, turn) {
@@ -39,13 +52,12 @@
     var displayUsage = sessTokens > 0 ? sessTokens : (promptTotal + outTok);
     var usageTip = sessTokens > 0 ? tHud("usageSessTip", { val: formatTokens(sessTokens) }) : (displayUsage > 0 ? tHud("usageTurnTip") : "");
     var usageDisplay = displayUsage > 0 ? formatTokens(displayUsage) : "-";
-    setKVItem(e.usageKV, usageDisplay, usageTip, displayUsage <= 0);
 
     var estCostNum = estCost !== undefined ? numVal(estCost, 0) : 0;
     var sessCostNum = sessCost !== undefined ? numVal(sessCost, 0) : 0;
     var costDisplay = sessCostNum > 0 ? formatCost(sessCostNum) : (estCostNum > 0 ? formatCost(estCostNum) : "-");
     var costTip = (estCostNum > 0 ? tHud("turnCost", { val: formatCost(estCostNum) }) : "") + (estCostNum > 0 && sessCostNum > 0 ? " · " : "") + (sessCostNum > 0 ? tHud("sessionCost", { val: formatCost(sessCostNum) }) : "");
-    setKVItem(e.costKV, costDisplay, costTip, costDisplay === "-");
+    syncMetricsTotals(e, usageDisplay, usageTip, costDisplay, costTip);
     return { sessTokens, usageDisplay, costDisplay, estCostNum, sessCostNum };
   }
 
@@ -148,21 +160,21 @@
     if (sessSteps > 0 && sessReqs > 0 && sessReqs !== sessSteps) {
       var stText = formatStepsLabel(sessSteps);
       var rqText = formatReqsLabel(sessReqs);
-      stepsText = tHud("stepsBoth", { stepsText: stText, reqsText: rqText });
+      stepsText = formatTurnShortLabel(sessSteps) + " · " + formatReqsShortLabel(sessReqs);
       stepsTitle = tHud("stepsBothTitle", { steps: sessSteps, reqs: sessReqs, stepsText: stText, reqsText: rqText });
-      heroStepsSub = formatTurnShortLabel(sessSteps) + " · " + formatReqsShortLabel(sessReqs);
+      heroStepsSub = stepsText;
     } else if (sessSteps > 0) {
-      stepsText = formatStepsLabel(sessSteps);
+      stepsText = formatTurnShortLabel(sessSteps);
       stepsTitle = tHud("stepsOnlyTitle", { count: sessSteps });
-      heroStepsSub = stepsText;
+      heroStepsSub = formatStepsLabel(sessSteps);
     } else if (sessReqs > 0) {
-      stepsText = formatReqsLabel(sessReqs);
+      stepsText = formatReqsShortLabel(sessReqs);
       stepsTitle = tHud("reqsOnlyTitle", { count: sessReqs });
-      heroStepsSub = formatReqsShortLabel(sessReqs);
-    } else if (ctxSteps > 0) {
-      stepsText = formatStepsLabel(ctxSteps);
-      stepsTitle = tHud("stepsOnlyTitle", { count: ctxSteps });
       heroStepsSub = stepsText;
+    } else if (ctxSteps > 0) {
+      stepsText = formatTurnShortLabel(ctxSteps);
+      stepsTitle = tHud("stepsOnlyTitle", { count: ctxSteps });
+      heroStepsSub = formatStepsLabel(ctxSteps);
     }
     setTextIfChanged(e.stepsTail, stepsText);
     setClassFlag(e.stepsTail, "is-hidden", !stepsText);

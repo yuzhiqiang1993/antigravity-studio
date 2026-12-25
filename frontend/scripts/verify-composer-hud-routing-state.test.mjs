@@ -120,6 +120,7 @@ test('composer_hud renders dual-tier routing brow, full routing popover drawer, 
   assert.equal(strategyTag?.classList.contains('is-relay'), true);
   assert.equal(topHud.querySelector('.agy-studio-hud-relay-mark')?.classList.contains('is-hidden'), false);
   assert.equal(topHud.querySelector('.agy-studio-hud-account-name')?.textContent, 'backup@example.com');
+  assert.match(topHud.querySelector('.agy-studio-hud-account-pill')?.title || '', /backup@example\.com/);
   assert.equal(topHud.querySelector('.agy-studio-hud-quota-pill')?.textContent, '5h 82%');
   assert.equal(topHud.querySelector('.agy-studio-hud-model-chip')?.textContent, 'Gemini 3 Pro (High)');
 
@@ -557,6 +558,7 @@ test('composer_hud forwards domModelLabel and clears stale pool account/model on
   assert.equal(topHud.querySelector('.agy-studio-hud-strategy-tag')?.textContent, '重置优先');
   assert.equal(topHud.querySelector('.agy-studio-hud-account-name')?.textContent, 'pool-account@example.test');
   assert.equal(topHud.querySelector('.agy-studio-hud-quota-pill')?.textContent, '5h 40.78%');
+  assert.equal(topHud.querySelector('.agy-studio-hud-model-chip')?.classList.contains('is-hidden'), false);
   assert.equal(topHud.querySelector('.agy-studio-hud-model-chip')?.textContent, 'gemini-4-hydrogen-xhigh');
 
   // 2. 用户切换模型为 Orchestrator Gemini 4 Carbon High，且收到刷新信标或通信超时失联：

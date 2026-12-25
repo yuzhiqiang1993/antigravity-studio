@@ -3,7 +3,6 @@ import {
   ArrowLeftRight,
   ArrowRight,
   ChevronDown,
-  ChevronRight,
   ChevronUp,
   Eye,
   Mic,
@@ -49,49 +48,40 @@ function TopHudRouteBar({
 }) {
   const { s } = useTranslation();
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1.5 text-[11px] tabular-nums">
-      <div className={clsx('flex flex-wrap items-center gap-1.5 px-1 py-0.5', focusPillClass(focusQuota), focusUsage && 'opacity-50')}>
-        <span className="inline-flex items-center gap-1 font-medium text-[var(--studio-text-secondary)]">
-          <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-1 text-[11px] tabular-nums">
+      <div className={clsx('flex flex-wrap items-center gap-1.5 py-0.5', focusPillClass(focusQuota), focusUsage && 'opacity-50')}>
+        <span className="inline-flex items-center gap-1 font-normal text-[var(--studio-text-muted)]">
+          <span className="h-1.5 w-1.5 rounded-full bg-slate-400/80" />
           <span>{s.composerHudPreviewStatusIdle}</span>
         </span>
-        <span className="rounded-md bg-[var(--md-sys-color-surface-container)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--studio-text-primary)]">
+        <span className="opacity-40 text-[var(--studio-text-muted)]">·</span>
+        <span className="text-[10.5px] font-medium text-[var(--studio-text-accent)]">
           {s.composerHudPreviewStrategy}
         </span>
-        <span className="inline-flex items-center gap-1 text-[var(--studio-text-primary)]">
-          <ArrowLeftRight size={11} className="text-[var(--studio-text-muted)]" />
+        <span className="opacity-40 text-[var(--studio-text-muted)]">·</span>
+        <span className="inline-flex items-center gap-1 font-semibold text-[var(--studio-text-primary)]">
+          <ArrowLeftRight size={10.5} className="text-[var(--studio-text-accent)]" />
           <span className="font-mono text-[10.5px]">studio.demo@gmail.com</span>
         </span>
-        <span className="inline-flex items-center gap-1.5 rounded-md bg-[var(--md-sys-color-surface-container-low)] px-1.5 py-0.5 text-[10.5px] text-[var(--studio-text-secondary)]">
-          <span className="flex flex-col gap-[2px]">
-            <span className="h-[2.5px] w-2.5 rounded-full bg-emerald-500" />
-            <span className="h-[2.5px] w-2.5 rounded-full bg-emerald-500/80" />
-          </span>
-          <span>{s.composerHudPreviewQuotaFiveHour}</span>
-          <span className="opacity-45">·</span>
-          <span>{s.composerHudPreviewQuotaWeekly}</span>
-          <ChevronRight size={10} className="opacity-55" />
-        </span>
-        <span className="rounded-md bg-[var(--md-sys-color-surface-container)] px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-[var(--studio-text-primary)]">
+        <span className="opacity-45 text-[var(--studio-text-muted)]">›</span>
+        <span className="rounded-md bg-[color-mix(in_srgb,var(--md-sys-color-primary)_11%,transparent)] px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-[var(--studio-text-accent)]">
           gemini-4-neon-xhigh
         </span>
       </div>
-      <div className="flex items-center gap-2">
-        <div className={clsx('flex items-center gap-2 px-1 py-0.5 text-[11px]', focusPillClass(focusUsage), focusQuota && 'opacity-50')}>
-          <span className="text-[var(--studio-text-muted)]">
-            {s.composerHudPreviewUsageLabel}{' '}
-            <strong className="font-semibold text-[var(--studio-text-primary)]">12.4M</strong>
-          </span>
-          <span className="text-[var(--studio-text-muted)]">
-            {s.composerHudPreviewCostLabel}{' '}
-            <strong className="font-semibold text-[var(--studio-text-primary)]">$4.28</strong>
-          </span>
-          <Eye size={12} className="text-[var(--studio-text-muted)]" />
+      <div className="flex items-center gap-1.5">
+        <span className={clsx('inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-[10.5px]', focusPillClass(focusQuota), focusUsage && 'opacity-50')}>
+          <span className="font-semibold text-[var(--studio-status-warning)]">{s.composerHudPreviewQuotaFiveHour}</span>
+          <span className="opacity-45 text-[var(--studio-text-muted)]">·</span>
+          <span className="font-semibold text-[var(--studio-status-success)]">{s.composerHudPreviewQuotaWeekly}</span>
+        </span>
+        <span aria-hidden="true" className="h-2.5 w-px bg-[var(--md-sys-color-outline-variant)]/80" />
+        <div className="flex items-center gap-1 text-[var(--studio-text-muted)]">
+          <Eye size={12} />
           <button
             type="button"
             onClick={onToggleTopFold}
             aria-label={s.composerHudPreviewCollapse}
-            className="inline-flex cursor-pointer items-center rounded p-0.5 text-[var(--studio-text-muted)] transition-colors hover:bg-[var(--md-sys-color-surface-container)] hover:text-[var(--studio-text-primary)]"
+            className="inline-flex cursor-pointer items-center rounded p-0.5 transition-colors hover:bg-[var(--md-sys-color-surface-container)] hover:text-[var(--studio-text-primary)]"
           >
             <ChevronDown size={12} />
           </button>
@@ -140,15 +130,21 @@ function TopHudPreviewBand({
         focusUsage={focusUsage}
         onToggleTopFold={onToggleTopFold}
       />
-      <div className={clsx('mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 py-0.5 text-[10.5px] text-[var(--studio-text-muted)] tabular-nums', focusPillClass(focusUsage))}>
+      <div className={clsx('mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 py-0.5 text-[10.5px] text-[var(--studio-text-muted)] tabular-nums', focusPillClass(focusUsage))}>
         <div className={clsx('flex flex-wrap items-center gap-x-2.5 gap-y-0.5', focusQuota && 'opacity-50')}>
           <span>{s.composerHudPreviewInputLabel} <span className="font-medium text-[var(--studio-text-primary)]">386K</span></span>
           <span>{s.composerHudPreviewOutputLabel} <span className="font-medium text-[var(--studio-text-primary)]">1.2K</span></span>
-          <span>{s.composerHudPreviewCacheLabel} <span className="font-medium text-[var(--studio-text-primary)]">96%·370K</span></span>
+          <span>{s.composerHudPreviewCacheLabel} <span className="font-semibold text-[var(--studio-status-success)]">96%·370K</span></span>
           <span aria-hidden="true" className="h-2.5 w-px bg-[var(--md-sys-color-outline-variant)]" />
-          <span>{s.composerHudPreviewSpeedLabel} <span className="font-medium text-[var(--studio-text-accent)]">≈218 t/s</span></span>
+          <span>{s.composerHudPreviewSpeedLabel} <span className="font-medium text-[var(--studio-text-primary)]">≈218 t/s</span></span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className={clsx('flex items-center gap-2 text-[10.5px] leading-none', focusQuota && 'opacity-50')}>
+          <span className="inline-flex items-center gap-1.5">
+            <span title={s.composerHudPreviewUsageLabel} className="font-medium text-[var(--studio-text-primary)]">12.4M</span>
+            <span className="opacity-45">·</span>
+            <strong title={s.composerHudPreviewCostLabel} className="font-semibold text-[var(--studio-text-primary)]">$4.28</strong>
+          </span>
+          <span aria-hidden="true" className="h-2.5 w-px bg-[var(--md-sys-color-outline-variant)]" />
           <span className="text-[var(--studio-text-secondary)]">{s.composerHudPreviewTurnsSummary}</span>
         </div>
       </div>
