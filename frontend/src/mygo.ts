@@ -563,6 +563,7 @@ export interface AppConfig {
   theme_palette: string;
   theme_profile?: ThemeProfileConfig;
   auto_check_update: boolean;
+  auto_download_update?: boolean;
   ignored_version: string | null;
   last_check_update_timestamp: number;
   developer_mode: boolean;
@@ -2761,6 +2762,16 @@ export interface UpdateCheckResult {
   can_launch?: boolean;
   /** CanAutoInstall 表示是否支持静默覆盖安装并自动重启（macOS DMG / Windows NSIS）。 */
   can_auto_install?: boolean;
+  /** Enforcement 当前版本相对已签名发布策略的更新等级（none / recommended / required）。 */
+  enforcement?: string;
+  /** MinSupportedVersion 已签名清单声明的最低兼容版本（低于此版本触发强制更新）。 */
+  min_supported_version?: string;
+  /** MinRecommendedVersion 已签名清单声明的建议最低版本（低于此版本禁止忽略并主动弹窗）。 */
+  min_recommended_version?: string;
+  /** PolicyNotice 已签名清单附带的升级原因说明（中文）。 */
+  policy_notice?: string;
+  /** PolicyNoticeEn 已签名清单附带的升级原因说明（英文）。 */
+  policy_notice_en?: string;
 }
 
 /** UpdateDownloadState 前端订阅的下载状态快照。 */

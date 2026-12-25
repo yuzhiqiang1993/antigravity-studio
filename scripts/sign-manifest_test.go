@@ -199,3 +199,70 @@ func TestGenerateAndVerifyLatestEmbeddedManifest(t *testing.T) {
 		}
 	})
 }
+
+func TestGenerateAndVerifyLatestUpdatePolicy(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}))
+
+	filesDir := t.TempDir()
+	dmg := "Antigravity-Studio-1.29.0-macos-arm64.dmg"
+	writeTestFile(t, filepath.Join(filesDir, dmg), []byte("dmg-payload"))
+	assetsJSON := []byte(`[{"name":"` + dmg + `","url":"https://github.com/owner/repo/releases/download/untagged-draft/` + dmg + `","size":11,"contentType":"application/x-apple-diskimage"}]`)
+
+	out := filepath.Join(t.TempDir(), "latest.json")
+	validPolicy := ReleasePolicyOptions{
+		MinSupportedVersion:   "v1.25.0",
+		MinRecommendedVersion: "1.28.0",
+		PolicyNotice:          "旧版本存在协议不兼容，请尽快升级。",
+		PolicyNoticeEn:        "Older builds are incompatible with the latest host protocol.",
+	}
+	if err := generateLatestWithPolicy("v1.29.0", "notes", "owner/repo", out, assetsJSON, false, filesDir, "", priv, pubPEM, validPolicy); err != nil {
+		t.Fatalf("generateLatestWithPolicy failed: %v", err)
+	}
+	if err := verifyLatestWithKey(out, "1.29.0", filesDir, pubPEM); err != nil {
+		t.Fatalf("verifyLatestWithKey failed: %v", err)
+	}
+
+	raw, _ := os.ReadFile(out)
+	var meta LatestMetadata
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		t.Fatal(err)
+	}
+	manifestRaw, err := base64.StdEncoding.DecodeString(meta.ManifestB64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rm, err := model.DecodeReleaseManifest(manifestRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rm.MinSupportedVersion != "1.25.0" || rm.MinRecommendedVersion != "1.28.0" ||
+		rm.PolicyNotice != validPolicy.PolicyNotice || rm.PolicyNoticeEn != validPolicy.PolicyNoticeEn {
+		t.Fatalf("unexpected signed policy in manifest: %+v", rm)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		policy ReleasePolicyOptions
+	}{
+		{"minSupported above release", ReleasePolicyOptions{MinSupportedVersion: "1.30.0"}},
+		{"minRecommended above release", ReleasePolicyOptions{MinRecommendedVersion: "2.0.0"}},
+		{"minSupported above minRecommended", ReleasePolicyOptions{MinSupportedVersion: "1.28.0", MinRecommendedVersion: "1.26.0"}},
+		{"invalid semver", ReleasePolicyOptions{MinSupportedVersion: "not-a-version"}},
+		{"notice too long", ReleasePolicyOptions{PolicyNotice: strings.Repeat("a", maxPolicyNoticeRunes+1)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := generateLatestWithPolicy("v1.29.0", "notes", "owner/repo", filepath.Join(t.TempDir(), "latest.json"), assetsJSON, false, filesDir, "", priv, pubPEM, tc.policy)
+			if err == nil {
+				t.Fatalf("expected invalid policy %q to be rejected", tc.name)
+			}
+		})
+	}
+}

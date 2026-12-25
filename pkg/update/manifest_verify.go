@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
@@ -75,34 +76,55 @@ func validateManifest(manifest model.UpdateManifest, asset model.ReleaseAsset, v
 	return nil
 }
 
-func extractEmbeddedManifest(
+func extractVerifiedReleaseManifest(
 	release *model.ReleaseInfo,
-	asset model.ReleaseAsset,
 	expectedVersion, publicKey string,
-) (*model.UpdateManifest, []byte, []byte, error) {
+) (model.ReleaseManifest, []byte, []byte, error) {
 	if release == nil {
-		return nil, nil, nil, errors.New("缺少发布元数据")
+		return model.ReleaseManifest{}, nil, nil, errors.New("缺少发布元数据")
 	}
 	manifestB64 := strings.TrimSpace(release.ManifestB64)
 	signatureB64 := strings.TrimSpace(release.SignatureB64)
 	if manifestB64 == "" || signatureB64 == "" {
-		return nil, nil, nil, errors.New("内嵌更新签名材料不完整")
+		return model.ReleaseManifest{}, nil, nil, errors.New("内嵌更新签名材料不完整")
 	}
 	manifestBytes, err := base64.StdEncoding.DecodeString(manifestB64)
 	if err != nil || len(manifestBytes) == 0 || len(manifestBytes) > maxEmbeddedManifestBytes {
-		return nil, nil, nil, errors.New("内嵌更新清单编码或大小非法")
+		return model.ReleaseManifest{}, nil, nil, errors.New("内嵌更新清单编码或大小非法")
 	}
 	sig, err := base64.StdEncoding.DecodeString(signatureB64)
 	if err != nil || len(sig) != ed25519.SignatureSize {
-		return nil, nil, nil, errors.New("内嵌更新签名编码或长度非法")
+		return model.ReleaseManifest{}, nil, nil, errors.New("内嵌更新签名编码或长度非法")
 	}
 	if publicKey == "" {
 		publicKey = releaseSigningPublicKeyPEM
 	}
 	if err := verifyManifestSignature(manifestBytes, sig, publicKey); err != nil {
+		return model.ReleaseManifest{}, nil, nil, err
+	}
+	rm, err := model.DecodeReleaseManifest(manifestBytes)
+	if err != nil {
+		return model.ReleaseManifest{}, nil, nil, fmt.Errorf("解析更新清单失败: %w", err)
+	}
+	if strings.TrimSpace(expectedVersion) == "" {
+		expectedVersion = release.CleanVersion()
+	}
+	if normalizeVersion(rm.Version) != normalizeVersion(expectedVersion) {
+		return model.ReleaseManifest{}, nil, nil, fmt.Errorf("更新清单版本不匹配: %s", rm.Version)
+	}
+	return rm, manifestBytes, sig, nil
+}
+
+func extractEmbeddedManifest(
+	release *model.ReleaseInfo,
+	asset model.ReleaseAsset,
+	expectedVersion, publicKey string,
+) (*model.UpdateManifest, []byte, []byte, error) {
+	rm, manifestBytes, sig, err := extractVerifiedReleaseManifest(release, expectedVersion, publicKey)
+	if err != nil {
 		return nil, nil, nil, err
 	}
-	entry, err := resolveSignedManifestEntry(manifestBytes, asset.Name)
+	entry, err := matchReleaseManifestAsset(rm, asset.Name)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -119,12 +141,16 @@ func extractEmbeddedManifest(
 }
 
 func resolveSignedManifestEntry(manifestBytes []byte, expectedAssetName string) (model.UpdateManifest, error) {
-	if strings.TrimSpace(expectedAssetName) == "" {
-		return model.UpdateManifest{}, errors.New("更新清单目标资产名为空")
-	}
 	rm, err := model.DecodeReleaseManifest(manifestBytes)
 	if err != nil {
 		return model.UpdateManifest{}, fmt.Errorf("解析更新清单失败: %w", err)
+	}
+	return matchReleaseManifestAsset(rm, expectedAssetName)
+}
+
+func matchReleaseManifestAsset(rm model.ReleaseManifest, expectedAssetName string) (model.UpdateManifest, error) {
+	if strings.TrimSpace(expectedAssetName) == "" {
+		return model.UpdateManifest{}, errors.New("更新清单目标资产名为空")
 	}
 	if len(rm.Assets) == 0 {
 		return model.UpdateManifest{}, errors.New("统一清单资产列表为空")
@@ -147,6 +173,67 @@ func resolveSignedManifestEntry(manifestBytes []byte, expectedAssetName string) 
 		SHA256:    matched.SHA256,
 		Size:      matched.Size,
 	}, nil
+}
+
+const maxPolicyNoticeRunes = 300
+
+type updatePolicyEvaluation struct {
+	Enforcement           string
+	MinSupportedVersion   string
+	MinRecommendedVersion string
+	PolicyNotice          string
+	PolicyNoticeEn        string
+}
+
+func evaluateUpdatePolicy(release *model.ReleaseInfo, currentVersion, publicKey string) updatePolicyEvaluation {
+	if release == nil || release.Draft {
+		return updatePolicyEvaluation{}
+	}
+	releaseVersion := release.CleanVersion()
+	rm, _, _, err := extractVerifiedReleaseManifest(release, releaseVersion, publicKey)
+	if err != nil {
+		return updatePolicyEvaluation{}
+	}
+	minSupported := normalizePolicyBoundary(rm.MinSupportedVersion, releaseVersion)
+	minRecommended := normalizePolicyBoundary(rm.MinRecommendedVersion, releaseVersion)
+
+	var enforcement string
+	switch {
+	case minSupported != "" && IsNewer(minSupported, currentVersion):
+		enforcement = model.UpdateEnforcementRequired
+	case minRecommended != "" && IsNewer(minRecommended, currentVersion):
+		enforcement = model.UpdateEnforcementRecommended
+	default:
+		return updatePolicyEvaluation{}
+	}
+	return updatePolicyEvaluation{
+		Enforcement:           enforcement,
+		MinSupportedVersion:   minSupported,
+		MinRecommendedVersion: minRecommended,
+		PolicyNotice:          clampPolicyNotice(rm.PolicyNotice),
+		PolicyNoticeEn:        clampPolicyNotice(rm.PolicyNoticeEn),
+	}
+}
+
+func normalizePolicyBoundary(raw, releaseVersion string) string {
+	ver := normalizeVersion(raw)
+	if ver == "" || !releaseVersionPattern.MatchString(ver) {
+		return ""
+	}
+	// 防止误配置高于发布版本本身的策略导致升级完成后仍循环触发强更。
+	if IsNewer(ver, releaseVersion) {
+		return ""
+	}
+	return ver
+}
+
+func clampPolicyNotice(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(trimmed) <= maxPolicyNoticeRunes {
+		return trimmed
+	}
+	runes := []rune(trimmed)
+	return string(runes[:maxPolicyNoticeRunes])
 }
 
 func verifyManifestSignature(payload, signature []byte, publicKeyPEM string) error {

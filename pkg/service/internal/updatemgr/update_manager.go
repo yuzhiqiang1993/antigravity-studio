@@ -24,21 +24,25 @@ type EventEmitter interface {
 // Manager 独立管理应用自动更新检查、下载状态机与安装产物验证，
 // 拥有独立互斥锁与 WaitGroup，彻底与 StudioService 主锁及生命周期锁隔离。
 type Manager struct {
-	mu                  sync.RWMutex
-	wg                  sync.WaitGroup
-	closed              bool
-	installing          bool
-	checker             *update.Checker
-	checkerTransport    http.RoundTripper
-	downloader          *update.Downloader
-	downloaderTransport http.RoundTripper
-	release             *model.ReleaseInfo
-	asset               *model.ReleaseAsset
-	cancel              context.CancelFunc
-	downloadSeq         uint64
-	artifact            *model.DownloadedUpdateArtifact
-	downloadState       model.UpdateDownloadState
-	pendingOpenDialog   bool
+	mu                            sync.RWMutex
+	wg                            sync.WaitGroup
+	closed                        bool
+	installing                    bool
+	checker                       *update.Checker
+	checkerTransport              http.RoundTripper
+	downloader                    *update.Downloader
+	downloaderTransport           http.RoundTripper
+	release                       *model.ReleaseInfo
+	asset                         *model.ReleaseAsset
+	cancel                        context.CancelFunc
+	downloadSeq                   uint64
+	artifact                      *model.DownloadedUpdateArtifact
+	downloadState                 model.UpdateDownloadState
+	pendingOpenDialog             bool
+	autoDownloadAttemptedVersion  string
+	autoDownloadSuppressedVersion string
+	notifiedVersion               string
+	notifiedReadyVersion          string
 }
 
 func NewManager(transport http.RoundTripper) *Manager {
@@ -94,8 +98,8 @@ func (m *Manager) CheckForUpdate(
 		m.mu.Unlock()
 		return nil, context.Canceled
 	}
-	// 查询期间用户可能忽略了当前版本。提交时只读取配置快照，不在锁内执行网络或落盘操作。
-	if ignoredVersion != nil && isIgnoredRelease(release, ignoredVersion()) {
+	// 查询期间用户可能忽略了当前版本；但命中已签名的强制/建议更新策略时不得被忽略。
+	if !isEnforcedUpdate(result) && ignoredVersion != nil && isIgnoredRelease(release, ignoredVersion()) {
 		release = nil
 		result = update.BuildResult(nil, model.AppVersion)
 	}
@@ -144,16 +148,15 @@ func (m *Manager) Snapshot(ignoredVersion *string) model.UpdateSnapshot {
 	if downloadState.Status == "" {
 		downloadState.Status = "idle"
 	}
-	if isIgnoredRelease(release, ignoredVersion) {
-		release = nil
-		downloadState = model.UpdateDownloadState{Status: "idle"}
-	}
-
 	var result *model.UpdateCheckResult
 	if release != nil {
 		built := update.BuildResult(release, model.AppVersion)
 		if built != nil && built.HasUpdate {
-			result = built
+			if !isEnforcedUpdate(built) && isIgnoredRelease(release, ignoredVersion) {
+				downloadState = model.UpdateDownloadState{Status: "idle"}
+			} else {
+				result = built
+			}
 		}
 	}
 	return model.UpdateSnapshot{
@@ -176,11 +179,27 @@ func (m *Manager) ConsumePendingOpenDialog() bool {
 	return pending
 }
 
+type downloadRunOptions struct {
+	silentFailure   bool
+	onCompleted     func(version string)
+	onSilentFailure func(version string)
+}
+
 func (m *Manager) StartDownload(
 	parentCtx context.Context,
 	transport http.RoundTripper,
 	version string,
 	eventBus EventEmitter,
+) error {
+	return m.startDownload(parentCtx, transport, version, eventBus, downloadRunOptions{})
+}
+
+func (m *Manager) startDownload(
+	parentCtx context.Context,
+	transport http.RoundTripper,
+	version string,
+	eventBus EventEmitter,
+	opts downloadRunOptions,
 ) error {
 	if parentCtx == nil {
 		parentCtx = context.Background()
@@ -232,48 +251,7 @@ func (m *Manager) StartDownload(
 	if eventBus != nil {
 		eventBus.EmitUpdateDownloadProgress(initialState)
 	}
-
-	go func() {
-		defer m.wg.Done()
-		defer cancel()
-		var fromCache bool
-		artifact, err := downloader.Download(ctx, release, *asset, func(progress model.UpdateDownloadProgress) {
-			if progress.Done {
-				fromCache = progress.FromCache
-				return
-			}
-			state := model.UpdateDownloadState{
-				Status: "downloading", BytesDownloaded: progress.BytesDownloaded,
-				TotalBytes: progress.TotalBytes, ProgressRatio: progress.ProgressRatio,
-				SpeedBytesPerSec: progress.SpeedBytesPerSec,
-			}
-			m.setDownloadStateIfSeq(seq, state, eventBus)
-		})
-		if err != nil {
-			state := model.UpdateDownloadState{Status: "failed", Error: err.Error()}
-			if errors.Is(err, context.Canceled) {
-				state = model.UpdateDownloadState{Status: "idle"}
-			}
-			m.finishDownloadFailed(seq, state, eventBus)
-			return
-		}
-
-		size := artifactSize(artifact.FilePath)
-		state := model.UpdateDownloadState{
-			Status: "completed", BytesDownloaded: size,
-			TotalBytes: size, ProgressRatio: 1,
-			FilePath: artifact.FilePath, FromCache: fromCache,
-		}
-		if !m.finishDownloadCompleted(seq, artifact, state) {
-			return
-		}
-		if asset != nil {
-			downloader.CleanOldUpdateFiles(asset.Name)
-		}
-		if eventBus != nil {
-			eventBus.EmitUpdateDownloadProgress(state)
-		}
-	}()
+	go m.runDownloadWorker(ctx, cancel, seq, downloader, release, *asset, eventBus, opts)
 	return nil
 }
 
@@ -324,6 +302,9 @@ func (m *Manager) resetDownloadLocked() context.CancelFunc {
 
 func (m *Manager) CancelDownload(eventBus EventEmitter) {
 	m.mu.Lock()
+	if m.release != nil {
+		m.autoDownloadSuppressedVersion = m.release.CleanVersion()
+	}
 	cancel := m.resetDownloadLocked()
 	m.mu.Unlock()
 	if cancel != nil {
@@ -506,19 +487,4 @@ func NewTestManager(opts TestManagerOptions) *Manager {
 		downloadState: opts.DownloadState,
 		cancel:        opts.Cancel,
 	}
-}
-
-// classifyUpdateError 包装更新检查错误，附加可识别前缀供前端区分展示。
-func classifyUpdateError(err error) error {
-	var response *update.MetadataHTTPError
-	if errors.As(err, &response) {
-		switch response.StatusCode {
-		case http.StatusTooManyRequests, http.StatusForbidden:
-			return fmt.Errorf("[rate_limited] %w", err)
-		}
-		if response.StatusCode >= http.StatusBadRequest && response.StatusCode < 600 {
-			return fmt.Errorf("[server_error] %w", err)
-		}
-	}
-	return fmt.Errorf("[network_error] %w", err)
 }

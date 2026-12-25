@@ -15,16 +15,17 @@ import (
 
 // Service 将更新状态机与当前出站连接池、持久化和窗口回调绑定。
 type Service struct {
-	Manager      *Manager
-	Tasks        *lifecycle.Group
-	Clients      *network.Registry
-	Config       *store.ConfigStore
-	UpdateConfig func(func(*model.AppConfig) error) (model.AppConfig, error)
-	Events       EventEmitter
-	OpenDialog   func()
-	ShowWindow   func()
-	Quit         func()
-	Reveal       func(string) error
+	Manager       *Manager
+	Tasks         *lifecycle.Group
+	Clients       *network.Registry
+	Config        *store.ConfigStore
+	UpdateConfig  func(func(*model.AppConfig) error) (model.AppConfig, error)
+	Events        EventEmitter
+	OpenDialog    func()
+	ShowWindow    func()
+	Quit          func()
+	Reveal        func(string) error
+	NotifyDesktop func(string)
 }
 
 func Transport(clientRegistry *network.Registry) http.RoundTripper {
@@ -45,7 +46,7 @@ func (s *Service) ignoredUpdateVersion() *string {
 //
 // 拉取静态 release 元数据比对 SemVer；结果写回 last_check_update_timestamp 并广播事件。
 func (s *Service) CheckForUpdate() (*model.UpdateCheckResult, error) {
-	return s.Manager.CheckForUpdate(
+	result, err := s.Manager.CheckForUpdate(
 		s.Tasks.OperationContext(),
 		Transport(s.Clients),
 		s.ignoredUpdateVersion,
@@ -58,6 +59,11 @@ func (s *Service) CheckForUpdate() (*model.UpdateCheckResult, error) {
 		},
 		s.Events,
 	)
+	if err != nil {
+		return nil, err
+	}
+	s.handlePostCheck(result)
+	return result, nil
 }
 
 // GetUpdateDownloadState 返回当前下载状态快照。
@@ -133,11 +139,14 @@ func (s *Service) ShowUpdateInFolder() error {
 	return s.Reveal(filePath)
 }
 
-// IgnoreUpdateVersion 持久化忽略版本；仅当该版本仍是当前更新时清理下载和缓存。
+// IgnoreUpdateVersion 持久化忽略版本；命中强制/建议升级策略时拒绝忽略。
 func (s *Service) IgnoreUpdateVersion(version string) error {
 	version = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(version, "v"), "V"))
 	if version == "" {
 		return errors.New("版本号不能为空")
+	}
+	if !s.Manager.CanIgnoreVersion(version) {
+		return errors.New("当前版本属于必须或建议更新范围，无法忽略")
 	}
 	if _, err := s.UpdateConfig(func(cfg *model.AppConfig) error {
 		cfg.IgnoredVersion = &version

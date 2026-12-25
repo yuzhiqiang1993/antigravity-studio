@@ -70,6 +70,15 @@ func (r ReleaseInfo) CleanVersion() string {
 	return tag
 }
 
+const (
+	// UpdateEnforcementNone 普通可选更新。
+	UpdateEnforcementNone = "none"
+	// UpdateEnforcementRecommended 建议更新（禁止忽略、每次会话主动弹窗提醒，仍可稍后）。
+	UpdateEnforcementRecommended = "recommended"
+	// UpdateEnforcementRequired 强制更新（低于最低兼容版本，不可关闭与忽略，保留手动下载与退出逃生口）。
+	UpdateEnforcementRequired = "required"
+)
+
 // UpdateCheckResult 检查更新结果（RPC 返回体）。
 type UpdateCheckResult struct {
 	HasUpdate      bool   `json:"has_update"`
@@ -89,6 +98,16 @@ type UpdateCheckResult struct {
 	CanLaunch bool `json:"can_launch,omitempty"`
 	// CanAutoInstall 表示是否支持静默覆盖安装并自动重启（macOS DMG / Windows NSIS）。
 	CanAutoInstall bool `json:"can_auto_install,omitempty"`
+	// Enforcement 当前版本相对已签名发布策略的更新等级（none / recommended / required）。
+	Enforcement string `json:"enforcement,omitempty"`
+	// MinSupportedVersion 已签名清单声明的最低兼容版本（低于此版本触发强制更新）。
+	MinSupportedVersion string `json:"min_supported_version,omitempty"`
+	// MinRecommendedVersion 已签名清单声明的建议最低版本（低于此版本禁止忽略并主动弹窗）。
+	MinRecommendedVersion string `json:"min_recommended_version,omitempty"`
+	// PolicyNotice 已签名清单附带的升级原因说明（中文）。
+	PolicyNotice string `json:"policy_notice,omitempty"`
+	// PolicyNoticeEn 已签名清单附带的升级原因说明（英文）。
+	PolicyNoticeEn string `json:"policy_notice_en,omitempty"`
 }
 
 // UpdateManifest 发布方签名清单。
@@ -108,8 +127,12 @@ type ReleaseManifestAsset struct {
 
 // ReleaseManifest 覆盖单次发布全部公开安装包的统一签名清单。
 type ReleaseManifest struct {
-	Version string                 `json:"version"`
-	Assets  []ReleaseManifestAsset `json:"assets"`
+	Version               string                 `json:"version"`
+	Assets                []ReleaseManifestAsset `json:"assets"`
+	MinSupportedVersion   string                 `json:"minSupportedVersion,omitempty"`
+	MinRecommendedVersion string                 `json:"minRecommendedVersion,omitempty"`
+	PolicyNotice          string                 `json:"policyNotice,omitempty"`
+	PolicyNoticeEn        string                 `json:"policyNoticeEn,omitempty"`
 }
 
 // DownloadedUpdateArtifact 已下载并通过本地摘要校验的安装包。
@@ -150,16 +173,24 @@ type UpdateSnapshot struct {
 	DownloadState UpdateDownloadState `json:"download_state"`
 }
 
-// DecodeReleaseManifest 解析统一发布清单并规范化版本、文件名和摘要。
+// DecodeReleaseManifest 解析统一发布清单并规范化版本、策略字段、文件名和摘要。
 func DecodeReleaseManifest(raw []byte) (ReleaseManifest, error) {
 	var manifest ReleaseManifest
 	if err := json.Unmarshal(raw, &manifest); err != nil {
 		return manifest, err
 	}
-	manifest.Version = strings.TrimSpace(manifest.Version)
+	manifest.Version = cleanVersionPrefix(manifest.Version)
+	manifest.MinSupportedVersion = cleanVersionPrefix(manifest.MinSupportedVersion)
+	manifest.MinRecommendedVersion = cleanVersionPrefix(manifest.MinRecommendedVersion)
+	manifest.PolicyNotice = strings.TrimSpace(manifest.PolicyNotice)
+	manifest.PolicyNoticeEn = strings.TrimSpace(manifest.PolicyNoticeEn)
 	for i := range manifest.Assets {
 		manifest.Assets[i].AssetName = strings.TrimSpace(manifest.Assets[i].AssetName)
 		manifest.Assets[i].SHA256 = strings.ToLower(strings.TrimSpace(manifest.Assets[i].SHA256))
 	}
 	return manifest, nil
+}
+
+func cleanVersionPrefix(raw string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(raw), "v"), "V")
 }

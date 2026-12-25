@@ -19,9 +19,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // 内置发布签名公钥（与 pkg/update/downloader.go releaseSigningPublicKeyPEM 严格一致）。
@@ -36,8 +40,59 @@ type ReleaseManifestAsset struct {
 }
 
 type ReleaseManifest struct {
-	Version string                 `json:"version"`
-	Assets  []ReleaseManifestAsset `json:"assets"`
+	Version               string                 `json:"version"`
+	Assets                []ReleaseManifestAsset `json:"assets"`
+	MinSupportedVersion   string                 `json:"minSupportedVersion,omitempty"`
+	MinRecommendedVersion string                 `json:"minRecommendedVersion,omitempty"`
+	PolicyNotice          string                 `json:"policyNotice,omitempty"`
+	PolicyNoticeEn        string                 `json:"policyNoticeEn,omitempty"`
+}
+
+type ReleasePolicyOptions struct {
+	MinSupportedVersion   string
+	MinRecommendedVersion string
+	PolicyNotice          string
+	PolicyNoticeEn        string
+}
+
+const maxPolicyNoticeRunes = 300
+
+var semverPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
+
+func normalizeAndValidatePolicy(policy ReleasePolicyOptions, releaseVersion string) (ReleasePolicyOptions, error) {
+	out := ReleasePolicyOptions{
+		MinSupportedVersion:   cleanVersionTag(policy.MinSupportedVersion),
+		MinRecommendedVersion: cleanVersionTag(policy.MinRecommendedVersion),
+		PolicyNotice:          strings.TrimSpace(policy.PolicyNotice),
+		PolicyNoticeEn:        strings.TrimSpace(policy.PolicyNoticeEn),
+	}
+	if out.MinSupportedVersion != "" {
+		if !semverPattern.MatchString(out.MinSupportedVersion) {
+			return out, fmt.Errorf("minSupportedVersion 格式非法: %q", out.MinSupportedVersion)
+		}
+		if model.IsNewer(out.MinSupportedVersion, releaseVersion) {
+			return out, fmt.Errorf("minSupportedVersion (%s) 不能高于发布版本 (%s)", out.MinSupportedVersion, releaseVersion)
+		}
+	}
+	if out.MinRecommendedVersion != "" {
+		if !semverPattern.MatchString(out.MinRecommendedVersion) {
+			return out, fmt.Errorf("minRecommendedVersion 格式非法: %q", out.MinRecommendedVersion)
+		}
+		if model.IsNewer(out.MinRecommendedVersion, releaseVersion) {
+			return out, fmt.Errorf("minRecommendedVersion (%s) 不能高于发布版本 (%s)", out.MinRecommendedVersion, releaseVersion)
+		}
+	}
+	if out.MinSupportedVersion != "" && out.MinRecommendedVersion != "" &&
+		model.IsNewer(out.MinSupportedVersion, out.MinRecommendedVersion) {
+		return out, fmt.Errorf("minSupportedVersion (%s) 不能高于 minRecommendedVersion (%s)", out.MinSupportedVersion, out.MinRecommendedVersion)
+	}
+	if utf8.RuneCountInString(out.PolicyNotice) > maxPolicyNoticeRunes {
+		return out, fmt.Errorf("policyNotice 长度超过 %d 字符上限", maxPolicyNoticeRunes)
+	}
+	if utf8.RuneCountInString(out.PolicyNoticeEn) > maxPolicyNoticeRunes {
+		return out, fmt.Errorf("policyNoticeEn 长度超过 %d 字符上限", maxPolicyNoticeRunes)
+	}
+	return out, nil
 }
 
 type ReleaseAsset struct {
@@ -155,6 +210,22 @@ func generateLatestWithOptions(
 	overridePrivKey ed25519.PrivateKey,
 	verifyPubKeyPEM string,
 ) error {
+	return generateLatestWithPolicy(
+		tagName, bodyContent, repo, outPath,
+		assetsJSON, prerelease, filesDir, keyEnv,
+		overridePrivKey, verifyPubKeyPEM, ReleasePolicyOptions{},
+	)
+}
+
+func generateLatestWithPolicy(
+	tagName, bodyContent, repo, outPath string,
+	assetsJSON []byte,
+	prerelease bool,
+	filesDir, keyEnv string,
+	overridePrivKey ed25519.PrivateKey,
+	verifyPubKeyPEM string,
+	policy ReleasePolicyOptions,
+) error {
 	// gh release view --json assets 使用 camelCase；输出仍保持客户端 REST 格式。
 	var assets []struct {
 		Name        string `json:"name"`
@@ -200,7 +271,7 @@ func generateLatestWithOptions(
 	}
 
 	if strings.TrimSpace(filesDir) != "" {
-		manifestB64, sigB64, err := buildSignedEmbeddedManifest(tagName, filtered, filesDir, keyEnv, overridePrivKey, verifyPubKeyPEM)
+		manifestB64, sigB64, err := buildSignedEmbeddedManifest(tagName, filtered, filesDir, keyEnv, overridePrivKey, verifyPubKeyPEM, policy)
 		if err != nil {
 			return err
 		}
@@ -227,6 +298,7 @@ func buildSignedEmbeddedManifest(
 	filesDir, keyEnv string,
 	overridePrivKey ed25519.PrivateKey,
 	verifyPubKeyPEM string,
+	policy ReleasePolicyOptions,
 ) (string, string, error) {
 	var installers []ReleaseAsset
 	seen := make(map[string]struct{})
@@ -267,9 +339,18 @@ func buildSignedEmbeddedManifest(
 		})
 	}
 
+	releaseVersion := cleanVersionTag(tagName)
+	validatedPolicy, err := normalizeAndValidatePolicy(policy, releaseVersion)
+	if err != nil {
+		return "", "", err
+	}
 	manifestBytes, err := json.Marshal(ReleaseManifest{
-		Version: cleanVersionTag(tagName),
-		Assets:  items,
+		Version:               releaseVersion,
+		Assets:                items,
+		MinSupportedVersion:   validatedPolicy.MinSupportedVersion,
+		MinRecommendedVersion: validatedPolicy.MinRecommendedVersion,
+		PolicyNotice:          validatedPolicy.PolicyNotice,
+		PolicyNoticeEn:        validatedPolicy.PolicyNoticeEn,
 	})
 	if err != nil {
 		return "", "", err
@@ -340,6 +421,14 @@ func verifyLatestWithKey(latestPath, expectedVersion, filesDir, publicKeyPEM str
 	}
 	if strings.TrimSpace(rm.Version) != cleanVer {
 		return fmt.Errorf("内嵌清单版本不匹配: 实际 %q, 期望 %q", rm.Version, cleanVer)
+	}
+	if _, err := normalizeAndValidatePolicy(ReleasePolicyOptions{
+		MinSupportedVersion:   rm.MinSupportedVersion,
+		MinRecommendedVersion: rm.MinRecommendedVersion,
+		PolicyNotice:          rm.PolicyNotice,
+		PolicyNoticeEn:        rm.PolicyNoticeEn,
+	}, cleanVer); err != nil {
+		return fmt.Errorf("内嵌清单更新策略非法: %w", err)
 	}
 	if len(rm.Assets) == 0 {
 		return errors.New("内嵌清单资产列表为空")
@@ -423,6 +512,10 @@ func main() {
 		filesDir := fs.String("files-dir", "", "本地已校验安装包目录（提供时生成内嵌统一签名清单）")
 		keyEnv := fs.String("key-env", "UPDATE_SIGNING_PRIVATE_KEY", "存放私钥的环境变量名")
 		prerelease := fs.Bool("prerelease", false, "是否为预发布")
+		minSupported := fs.String("min-supported-version", "", "可选：最低兼容版本（低于此版本触发强制更新，日常留空）")
+		minRecommended := fs.String("min-recommended-version", "", "可选：最低建议版本（低于此版本禁止忽略并主动弹窗，日常留空）")
+		policyNotice := fs.String("policy-notice", "", "可选：策略升级原因说明（中文）")
+		policyNoticeEn := fs.String("policy-notice-en", "", "可选：策略升级原因说明（英文）")
 		_ = fs.Parse(os.Args[2:])
 
 		if *tag == "" || *assetsFile == "" {
@@ -445,7 +538,13 @@ func main() {
 			os.Exit(1)
 		}
 
-		if err := generateLatestWithOptions(*tag, bodyContent, *repo, *out, assetsData, *prerelease, *filesDir, *keyEnv, nil, releaseSigningPublicKeyPEM); err != nil {
+		policy := ReleasePolicyOptions{
+			MinSupportedVersion:   *minSupported,
+			MinRecommendedVersion: *minRecommended,
+			PolicyNotice:          *policyNotice,
+			PolicyNoticeEn:        *policyNoticeEn,
+		}
+		if err := generateLatestWithPolicy(*tag, bodyContent, *repo, *out, assetsData, *prerelease, *filesDir, *keyEnv, nil, releaseSigningPublicKeyPEM, policy); err != nil {
 			fmt.Fprintf(os.Stderr, "错误: %v\n", err)
 			os.Exit(1)
 		}

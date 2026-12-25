@@ -24,7 +24,8 @@ func (s *StudioService) updateEventSink() updatemgr.EventEmitter {
 func (s *StudioService) updates() *updatemgr.Service {
 	service := &updatemgr.Service{
 		Manager: getUpdater(s), Tasks: &s.lifecycle, Clients: s.clientRegistry, Config: s.configStore,
-		UpdateConfig: s.updateConfig, Events: s.updateEventSink(), ShowWindow: s.ShowWindow, Quit: s.QuitApp, Reveal: s.RevealInFileManager,
+		UpdateConfig: s.updateConfig, Events: s.updateEventSink(), ShowWindow: s.ShowWindow, Quit: s.QuitApp,
+		Reveal: s.RevealInFileManager, NotifyDesktop: s.notifyDesktop,
 	}
 	if s.eventBus != nil {
 		service.OpenDialog = s.eventBus.EmitOpenUpdateDialog
