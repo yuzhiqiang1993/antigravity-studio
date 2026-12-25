@@ -38,14 +38,7 @@ func buildHUDPoolQuota(
 		}
 		return dst
 	}
-	// 非官方订阅或空会话只保留配置与宿主信息；官方订阅下即使隐藏左侧卡片也计算池聚合供顶栏额度浮层查看。
-	if metrics == nil || metrics.SourceKind == "empty" || metrics.Routing == nil || !metrics.Routing.IsOfficial {
-		sidebar := cfg.ComposerHUD.EffectivePoolSidebar()
-		return attachHostInfo(&model.ComposerHUDPoolQuota{
-			Hidden:  cfg.ComposerHUD.HidePoolQuota,
-			Sidebar: &sidebar,
-		})
-	}
+	// 无论当前会话使用官方订阅、BYOK 还是新会话，均按配置汇总账号池额度（隐藏左侧卡片时也保留池聚合供顶栏额度浮层查看）。
 	var accounts []model.AccountInfo
 	var quotas map[string]model.AccountQuotaSnapshot
 	if s.AccountStore != nil {

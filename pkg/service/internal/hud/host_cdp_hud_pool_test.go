@@ -61,7 +61,7 @@ func TestHUDPoolQuotaUsesNetWeightedWindows(t *testing.T) {
 	}
 }
 
-func TestHUDPoolQuotaFollowsOfficialRoute(t *testing.T) {
+func TestHUDPoolQuotaAvailableAcrossAllRoutes(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
 	cfg, err := store.NewConfigStore(paths)
 	if err != nil {
@@ -108,39 +108,48 @@ func TestHUDPoolQuotaFollowsOfficialRoute(t *testing.T) {
 		HostAccountEmail: "host@example.test", AccountEmail: "relay@example.test",
 	}
 	byok := &model.ComposerHUDRoutingMetrics{
-		ProviderName: "Example", DisplayModel: "Gemini",
+		ProviderName: "Example", DisplayModel: "GPT",
 		HostAccountEmail: "host@example.test",
 	}
-	for _, route := range []*model.ComposerHUDRoutingMetrics{official, byok, nil, official} {
-		metrics := &model.ComposerHUDMetrics{SourceKind: "gateway", Routing: route}
-		got := buildHUDPoolQuota(deps, t.Context(), model.HostTypeApp, "fixture", metrics, "gemini", nowSec)
+	cases := []struct {
+		name    string
+		metrics *model.ComposerHUDMetrics
+		hasHost bool
+	}{
+		{"official", &model.ComposerHUDMetrics{SourceKind: "gateway", Routing: official}, true},
+		{"byok", &model.ComposerHUDMetrics{SourceKind: "gateway", Routing: byok}, true},
+		{"no-route", &model.ComposerHUDMetrics{SourceKind: "gateway"}, false},
+		{"empty-chat", &model.ComposerHUDMetrics{SourceKind: "empty"}, false},
+	}
+	for _, tc := range cases {
+		got := buildHUDPoolQuota(deps, t.Context(), model.HostTypeApp, "fixture", tc.metrics, "gemini", nowSec)
 		if got == nil || got.Hidden || got.Sidebar == nil || !got.Sidebar.Expanded {
-			t.Fatalf("route change lost display preferences: %+v", got)
+			t.Fatalf("%s lost display preferences: %+v", tc.name, got)
 		}
-		if (len(got.Families) > 0) != (route == official) {
-			t.Fatalf("route=%+v unexpected pool data: %+v", route, got.Families)
+		if len(got.Families) == 0 {
+			t.Fatalf("%s expected pool families to stay populated: %+v", tc.name, got)
 		}
-		if route != nil {
+		if tc.hasHost {
 			// 无论官方跨号接力还是 BYOK，左侧始终只下发宿主账号及其本人的真实配额，不混入接力号配额。
 			if got.HostAccount != "host@example.test" {
-				t.Fatalf("route=%+v HostAccount=%q want host@example.test", route, got.HostAccount)
+				t.Fatalf("%s HostAccount=%q want host@example.test", tc.name, got.HostAccount)
 			}
 			if got.HostQuota == nil || got.HostQuota.IsRelayed || got.HostQuota.AccountEmail != "host@example.test" ||
 				len(got.HostQuota.Families) != 1 || got.HostQuota.Families[0].FiveHour == nil || got.HostQuota.Families[0].FiveHour.RemainingPercent != 68 {
-				t.Fatalf("route=%+v unexpected host quota: %+v", route, got.HostQuota)
+				t.Fatalf("%s unexpected host quota: %+v", tc.name, got.HostQuota)
 			}
 		}
 	}
 
-	// 隐藏左侧卡片后，官方订阅仍下发账号池聚合供顶栏「账号额度」弹窗展示，同时标记 Hidden=true 且不下发侧栏宿主信息。
+	// 隐藏左侧卡片后，仍下发账号池聚合供顶栏「账号额度」弹窗展示，同时标记 Hidden=true 且不下发侧栏宿主信息。
 	if err := cfg.Update(func(draft *model.AppConfig) error {
 		draft.ComposerHUD.HidePoolQuota = true
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	hiddenOfficial := buildHUDPoolQuota(deps, t.Context(), model.HostTypeApp, "fixture", &model.ComposerHUDMetrics{SourceKind: "gateway", Routing: official}, "gemini", nowSec)
-	if hiddenOfficial == nil || !hiddenOfficial.Hidden || len(hiddenOfficial.Families) == 0 || hiddenOfficial.HostAccount != "" || hiddenOfficial.HostQuota != nil {
-		t.Fatalf("hidden official pool payload mismatch: %+v", hiddenOfficial)
+	hiddenPayload := buildHUDPoolQuota(deps, t.Context(), model.HostTypeApp, "fixture", &model.ComposerHUDMetrics{SourceKind: "gateway", Routing: byok}, "gemini", nowSec)
+	if hiddenPayload == nil || !hiddenPayload.Hidden || len(hiddenPayload.Families) == 0 || hiddenPayload.HostAccount != "" || hiddenPayload.HostQuota != nil {
+		t.Fatalf("hidden pool payload mismatch: %+v", hiddenPayload)
 	}
 }
