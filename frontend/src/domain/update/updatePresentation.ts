@@ -50,6 +50,60 @@ export function getUpdateAssetPresentation(
   };
 }
 
+export type UpdateEnforcementLevel = 'none' | 'recommended' | 'required';
+
+/** 归一后端下发的已签名更新策略等级。 */
+export function getUpdateEnforcement(result?: UpdateCheckResult | null): UpdateEnforcementLevel {
+  if (!result?.has_update) return 'none';
+  if (result.enforcement === 'required') return 'required';
+  if (result.enforcement === 'recommended') return 'recommended';
+  return 'none';
+}
+
+export function isRequiredUpdate(result?: UpdateCheckResult | null): boolean {
+  return getUpdateEnforcement(result) === 'required';
+}
+
+export function isRecommendedUpdate(result?: UpdateCheckResult | null): boolean {
+  return getUpdateEnforcement(result) === 'recommended';
+}
+
+/** 按界面语言优先返回签名清单携带的升级策略说明，另一语种兜底。 */
+export function resolveUpdatePolicyNotice(
+  result: UpdateCheckResult | null | undefined,
+  language: string,
+): string {
+  if (!result) return '';
+  const zh = (result.policy_notice || '').trim();
+  const en = (result.policy_notice_en || '').trim();
+  if (language.toLowerCase().startsWith('en')) {
+    return en || zh;
+  }
+  return zh || en;
+}
+
+function parseCoreSemver(version?: string | null): [number, number, number] | null {
+  if (!version) return null;
+  const cleaned = version.trim().replace(/^[vV]/, '').split(/[-+]/)[0] || '';
+  const parts = cleaned.split('.');
+  if (parts.length < 2) return null;
+  const nums = parts.slice(0, 3).map((seg) => Number.parseInt(seg, 10));
+  if (nums.some((n) => !Number.isFinite(n) || n < 0)) return null;
+  return [nums[0] ?? 0, nums[1] ?? 0, nums[2] ?? 0];
+}
+
+/** 当前版本是否明显落后于最新版（跨主版本或落后至少 2 个次版本）。 */
+export function isSignificantlyBehind(
+  currentVersion?: string | null,
+  latestVersion?: string | null,
+): boolean {
+  const cur = parseCoreSemver(currentVersion);
+  const latest = parseCoreSemver(latestVersion);
+  if (!cur || !latest) return false;
+  if (latest[0] !== cur[0]) return latest[0] > cur[0];
+  return latest[1] - cur[1] >= 2;
+}
+
 /** 状态与当前版本文件共同决定下载是否就绪。安装能力仍由后端给出。 */
 export function updateAvailability(result: UpdateCheckResult, state: UpdateDownloadState) {
   const asset = getUpdateAssetPresentation(result, state);

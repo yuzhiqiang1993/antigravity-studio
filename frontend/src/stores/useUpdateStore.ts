@@ -7,7 +7,12 @@ import { useThemeStore } from './useThemeStore';
 import { translateMessage } from '../i18n/lookup';
 import { createLatestRequestGuard, type LatestRequestGuard } from '../utils/latestRequestGuard';
 import { formatErrorMessage } from '../utils/errorMessage';
-import { updateAvailability } from '../domain/update/updatePresentation';
+import {
+  getUpdateEnforcement,
+  isRequiredUpdate,
+  isSignificantlyBehind,
+  updateAvailability,
+} from '../domain/update/updatePresentation';
 
 const storeMessage = (
   key:
@@ -45,6 +50,8 @@ interface UpdateFields {
   showUpdateDialog: boolean;
   hasNewVersionBadge: boolean;
   beaconMinimized: boolean;
+  autoPromptedVersion: string | null;
+  autoPromptedReadyVersion: string | null;
   updateRestrictedError: string | null;
   showUpdateRestrictedDialog: boolean;
   startupCheckStarted: boolean;
@@ -73,6 +80,8 @@ const initialUpdateFields: UpdateFields = {
   cancelingDownload: false,
   launchingInstaller: false,
   quittingForUpdate: false,
+  autoPromptedVersion: null,
+  autoPromptedReadyVersion: null,
   updateRestrictedError: null,
   showUpdateRestrictedDialog: false,
   startupCheckStarted: false,
@@ -95,6 +104,34 @@ function downloadFields(downloadState: UpdateDownloadState) {
     ...(status !== 'completed' ? { autoInstallError: null, installerLaunched: false } : {}),
     ...(status === 'downloading' || status === 'completed' || status === 'failed' ? { beaconMinimized: false } : {}),
   };
+}
+
+function resolveAutoPromptPatch(
+  state: Pick<UpdateFields, 'autoPromptedVersion' | 'autoPromptedReadyVersion'>,
+  release: UpdateCheckResult,
+  downloadState: UpdateDownloadState,
+): Partial<UpdateFields> {
+  const version = release.latest_version;
+  const enforcement = getUpdateEnforcement(release);
+  if (enforcement === 'required') {
+    return { showUpdateDialog: true, beaconMinimized: false };
+  }
+  if (enforcement === 'recommended' && state.autoPromptedVersion !== version) {
+    return { showUpdateDialog: true, beaconMinimized: false, autoPromptedVersion: version };
+  }
+  const { completed, downloading } = updateAvailability(release, downloadState);
+  if (completed && state.autoPromptedReadyVersion !== version) {
+    return { showUpdateDialog: true, beaconMinimized: false, autoPromptedReadyVersion: version };
+  }
+  if (
+    !completed &&
+    !downloading &&
+    isSignificantlyBehind(release.current_version, version) &&
+    state.autoPromptedVersion !== version
+  ) {
+    return { showUpdateDialog: true, autoPromptedVersion: version };
+  }
+  return {};
 }
 
 // 保留旧版 RPC 的方括号错误码，正文中的同名片段不是状态。
@@ -141,26 +178,37 @@ const createReleaseActions = (
       set(noReleaseFields);
       return;
     }
-    const previous = get().activeRelease?.latest_version;
+    const current = get();
+    const previous = current.activeRelease?.latest_version;
     const versionChanged = previous && previous !== result.latest_version;
     if (versionChanged || download) guards.downloadStateSeq++;
+    const nextDownload = download ?? (versionChanged ? IDLE_DOWNLOAD_STATE : current.downloadState);
+    const autoPrompt = resolveAutoPromptPatch(current, result, nextDownload);
     set({
       activeRelease: result,
       hasNewVersionBadge: true,
       ...(versionChanged ? idleDownloadFields : {}),
       ...(download ? downloadFields(download) : {}),
+      ...autoPrompt,
     });
   },
 
   setDownloadState: (downloadState) => {
     guards.downloadStateSeq++;
+    const current = get();
+    const release = current.activeRelease;
+    const autoPrompt = release?.has_update ? resolveAutoPromptPatch(current, release, downloadState) : {};
     set({
       ...downloadFields(downloadState),
-      hasNewVersionBadge: Boolean(get().activeRelease?.has_update),
+      hasNewVersionBadge: Boolean(release?.has_update),
+      ...autoPrompt,
     });
   },
 
-  setBeaconMinimized: (beaconMinimized) => set({ beaconMinimized }),
+  setBeaconMinimized: (beaconMinimized) => {
+    if (beaconMinimized && isRequiredUpdate(get().activeRelease)) return;
+    set({ beaconMinimized });
+  },
 
   setShowUpdateRestrictedDialog: (showUpdateRestrictedDialog) =>
     set({ showUpdateRestrictedDialog }),
@@ -196,11 +244,14 @@ const createDialogActions: ActionSlice<UpdateStore,
     })();
   },
 
-  dismissUpdateDialog: () => set({ showUpdateDialog: false }),
+  dismissUpdateDialog: () => {
+    if (isRequiredUpdate(get().activeRelease)) return;
+    set({ showUpdateDialog: false });
+  },
 
   ignoreActiveVersion: async () => {
     const release = get().activeRelease;
-    if (!release) return;
+    if (!release || getUpdateEnforcement(release) !== 'none') return;
     await StudioApi.ignoreUpdateVersion(release.latest_version);
     if (get().activeRelease?.latest_version === release.latest_version) {
       get().applyEvent(null);

@@ -1,5 +1,5 @@
 import { clsx } from 'clsx';
-import { Bell, Check, Languages, Palette, RefreshCw, Zap } from 'lucide-react';
+import { Bell, Check, Download, Languages, Palette, RefreshCw, Zap } from 'lucide-react';
 import type { AppConfig } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { useConfigStore } from '../../../stores/useConfigStore';
@@ -350,10 +350,11 @@ interface SystemPreferenceCardProps {
   onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
 }
 
-/** 通知与更新面板：全宽 2 列等高对称开关网格。 */
+/** 通知与更新面板：自动检查 + 自动预下载并列，下方全宽桌面通知开关。 */
 export function SystemPreferenceCard({ config, onUpdateConfig }: SystemPreferenceCardProps) {
   const { s } = useTranslation();
   const autoCheck = config?.auto_check_update !== false;
+  const autoDownload = config?.auto_download_update !== false;
   const desktopNotify = config?.desktop_notifications_enabled !== false;
 
   return (
@@ -376,16 +377,31 @@ export function SystemPreferenceCard({ config, onUpdateConfig }: SystemPreferenc
         </SettingTile>
 
         <SettingTile
-          icon={<Bell size={16} />}
-          title={s.settingsDesktopNotifications}
-          description={s.settingsDesktopNotificationsDesc}
-          active={desktopNotify}
+          icon={<Download size={16} />}
+          title={s.settingsAutoDownloadUpdate}
+          description={s.settingsAutoDownloadUpdateDesc}
+          active={autoCheck && autoDownload}
         >
           <StudioSwitch
-            checked={desktopNotify}
-            onChange={(checked) => onUpdateConfig({ desktop_notifications_enabled: checked })}
+            checked={autoDownload}
+            disabled={!autoCheck}
+            onChange={(checked) => onUpdateConfig({ auto_download_update: checked })}
           />
         </SettingTile>
+
+        <div className="@[720px]:col-span-2">
+          <SettingTile
+            icon={<Bell size={16} />}
+            title={s.settingsDesktopNotifications}
+            description={s.settingsDesktopNotificationsDesc}
+            active={desktopNotify}
+          >
+            <StudioSwitch
+              checked={desktopNotify}
+              onChange={(checked) => onUpdateConfig({ desktop_notifications_enabled: checked })}
+            />
+          </SettingTile>
+        </div>
       </div>
     </SettingsPanel>
   );

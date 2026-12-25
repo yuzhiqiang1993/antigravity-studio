@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUpCircle,
   CheckCircle2,
   ChevronDown,
@@ -19,8 +20,10 @@ import {
   formatCompactTransferPair,
   formatUpdateSpeed,
   getDownloadProgressInfo,
+  getUpdateEnforcement,
   updateAvailability,
   isDownloadConnecting,
+  type UpdateEnforcementLevel,
 } from '../../domain/update/updatePresentation';
 import type { UpdateCheckResult, UpdateDownloadState } from '../../types/ipc';
 
@@ -60,6 +63,7 @@ const ActiveUpdateBeacon: React.FC<{
     () => updateAvailability(activeRelease, downloadState),
     [activeRelease, downloadState],
   );
+  const enforcement = getUpdateEnforcement(activeRelease);
   const isWaitingInFlight = canAutoInstall && !isIdleStable;
   const pulsing = useReleasePulse(isWaitingInFlight, downloadState.status === 'completed');
   const version = activeRelease.latest_version;
@@ -76,11 +80,11 @@ const ActiveUpdateBeacon: React.FC<{
 
   // ── 折叠态：56px 净宽居中 40×40 纯图标 + 右侧 Tooltip ──
   if (isCollapsed) {
-    return <CollapsedUpdateBeacon version={version} downloading={downloading} progressInfo={progressInfo} downloadState={downloadState} isWaitingInFlight={isWaitingInFlight} liveCount={liveCount} completed={completed} failed={failed} openUpdateDialog={openUpdateDialog} pulsing={pulsing} />;
+    return <CollapsedUpdateBeacon version={version} enforcement={enforcement} downloading={downloading} progressInfo={progressInfo} downloadState={downloadState} isWaitingInFlight={isWaitingInFlight} liveCount={liveCount} completed={completed} failed={failed} openUpdateDialog={openUpdateDialog} pulsing={pulsing} />;
   }
 
-  // ── 展开态 [1b]：发现态单次收起为 34px 低调单行胶囊 ──
-  if (!downloading && !completed && !failed && beaconMinimized) {
+  // ── 展开态 [1b]：发现态单次收起为 34px 低调单行胶囊（强更不可收起） ──
+  if (!downloading && !completed && !failed && beaconMinimized && enforcement !== 'required') {
     return <MinimizedUpdateBeacon openUpdateDialog={openUpdateDialog} version={version} />;
   }
 
@@ -112,7 +116,7 @@ const ActiveUpdateBeacon: React.FC<{
   }
 
   // ── 展开态 [1]：发现新版本 ──
-  return <AvailableBeacon activeRelease={activeRelease} version={version} setBeaconMinimized={setBeaconMinimized} openUpdateDialog={openUpdateDialog} />;
+  return <AvailableBeacon activeRelease={activeRelease} enforcement={enforcement} version={version} setBeaconMinimized={setBeaconMinimized} openUpdateDialog={openUpdateDialog} />;
 };
 
 function useReleasePulse(isWaitingForRelease: boolean, completed: boolean) {
@@ -175,8 +179,9 @@ function DownloadProgressRing({ progressInfo }: { progressInfo: ReturnType<typeo
   );
 }
 
-function CollapsedUpdateBeacon({version, downloading, progressInfo, downloadState, isWaitingInFlight, liveCount, completed, failed, openUpdateDialog, pulsing}: {
+function CollapsedUpdateBeacon({version, enforcement, downloading, progressInfo, downloadState, isWaitingInFlight, liveCount, completed, failed, openUpdateDialog, pulsing}: {
   version: string;
+  enforcement: UpdateEnforcementLevel;
   downloading: boolean;
   progressInfo: ReturnType<typeof getDownloadProgressInfo>;
   downloadState: UpdateDownloadState;
@@ -189,9 +194,14 @@ function CollapsedUpdateBeacon({version, downloading, progressInfo, downloadStat
 }) {
   const { s } = useTranslation();
   let toneClass =
-    'studio-badge-active hover:border-[var(--md-sys-color-primary)]';
+    enforcement === 'required'
+      ? 'studio-badge-error hover:border-[var(--studio-status-error)]'
+      : enforcement === 'recommended'
+        ? 'studio-badge-warning hover:border-[var(--studio-status-warning)]'
+        : 'studio-badge-active hover:border-[var(--md-sys-color-primary)]';
   let tooltipText = s.updateBeaconCollapsedDiscovered.replace('$version', version);
-  let iconNode: React.ReactNode = <ArrowUpCircle size={18} strokeWidth={2} />;
+  let iconNode: React.ReactNode =
+    enforcement === 'required' ? <AlertTriangle size={18} strokeWidth={2} /> : <ArrowUpCircle size={18} strokeWidth={2} />;
 
   if (downloading) {
     const connecting = isDownloadConnecting(downloadState);
@@ -458,13 +468,26 @@ function FailedBeacon({openUpdateDialog, canDownload, startingDownload, startDow
 }
 
 
-function AvailableBeacon({activeRelease, version, setBeaconMinimized, openUpdateDialog}: {
+function AvailableBeacon({activeRelease, enforcement, version, setBeaconMinimized, openUpdateDialog}: {
   activeRelease: UpdateCheckResult;
+  enforcement: UpdateEnforcementLevel;
   version: string;
   setBeaconMinimized: (minimized: boolean) => void;
   openUpdateDialog: () => void;
 }) {
   const { s } = useTranslation();
+  const isRequired = enforcement === 'required';
+  const isRecommended = enforcement === 'recommended';
+  const cardTone = isRequired
+    ? 'studio-badge-error'
+    : isRecommended
+      ? 'studio-badge-warning'
+      : 'studio-badge-active';
+  const titleText = isRequired
+    ? s.updateBeaconRequiredTitle
+    : isRecommended
+      ? s.updateBeaconRecommendedTitle
+      : s.updateBeaconTitle;
   const metaLine =
     typeof activeRelease.asset_size === 'number' && activeRelease.asset_size > 0
       ? `v${version} · ${formatBytes(activeRelease.asset_size)}`
@@ -472,22 +495,24 @@ function AvailableBeacon({activeRelease, version, setBeaconMinimized, openUpdate
 
   return (
     <div className="w-full mb-2 studio-beacon-enter" data-app-region="no-drag" style={noDragStyle}>
-      <div className="studio-badge-active flex w-full flex-col gap-2 rounded-xl border px-2.5 py-2.5">
+      <div className={`${cardTone} flex w-full flex-col gap-2 rounded-xl border px-2.5 py-2.5`}>
         <div className="flex items-center justify-between gap-1 min-w-0">
           <span className="flex min-w-0 items-center gap-1.5 text-xs font-bold leading-tight">
-            <ArrowUpCircle size={14} strokeWidth={2.1} className="shrink-0" />
-            <span className="truncate">{s.updateBeaconTitle}</span>
+            {isRequired ? <AlertTriangle size={14} strokeWidth={2.1} className="shrink-0" /> : <ArrowUpCircle size={14} strokeWidth={2.1} className="shrink-0" />}
+            <span className="truncate">{titleText}</span>
           </span>
-          <StudioTooltip text={s.updateBeaconCollapseTooltip} position="above">
-            <button
-              type="button"
-              onClick={() => setBeaconMinimized(true)}
-              aria-label={s.updateBeaconCollapseTooltip}
-              className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-md opacity-70 transition-opacity hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_14%,transparent)] hover:opacity-100 cursor-pointer"
-            >
-              <ChevronDown size={14} />
-            </button>
-          </StudioTooltip>
+          {!isRequired && (
+            <StudioTooltip text={s.updateBeaconCollapseTooltip} position="above">
+              <button
+                type="button"
+                onClick={() => setBeaconMinimized(true)}
+                aria-label={s.updateBeaconCollapseTooltip}
+                className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-md opacity-70 transition-opacity hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_14%,transparent)] hover:opacity-100 cursor-pointer"
+              >
+                <ChevronDown size={14} />
+              </button>
+            </StudioTooltip>
+          )}
         </div>
 
         <div className="truncate font-mono text-[11px] tabular-nums text-[var(--studio-text-secondary)]">
@@ -497,7 +522,7 @@ function AvailableBeacon({activeRelease, version, setBeaconMinimized, openUpdate
         <button
           type="button"
           onClick={openUpdateDialog}
-          className="flex h-[30px] w-full items-center justify-center rounded-lg border border-[var(--studio-badge-active-border)] bg-[var(--md-sys-color-surface-container-high)] px-2 text-xs font-semibold text-[var(--studio-badge-active-fg)] transition-colors duration-150 hover:border-[var(--md-sys-color-primary)] hover:bg-[var(--md-sys-color-primary-container)] active:scale-[0.98] cursor-pointer"
+          className="flex h-[30px] w-full items-center justify-center rounded-lg border border-current/25 bg-[var(--md-sys-color-surface-container-high)] px-2 text-xs font-semibold transition-colors duration-150 hover:border-current active:scale-[0.98] cursor-pointer"
         >
           <span className="truncate">{s.updateBeaconReview}</span>
         </button>

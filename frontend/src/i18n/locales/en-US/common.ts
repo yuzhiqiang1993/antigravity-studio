@@ -353,6 +353,8 @@ export const EN_COMMON = {
   updateDownloading: "Downloading update…",
   settingsAutoCheckUpdate: "Auto-check for updates",
   settingsAutoCheckUpdateDesc: "Check for updates on launch and periodically in the background.",
+  settingsAutoDownloadUpdate: "Auto-download updates",
+  settingsAutoDownloadUpdateDesc: "Download and verify updates in the background so they are ready for a one-click restart.",
   settingsCheckUpdateBtn: "Check Updates",
   settingsCheckingUpdate: "Checking...",
   settingsLatestVersionBadge: "Latest",

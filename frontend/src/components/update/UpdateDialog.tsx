@@ -1,11 +1,8 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import {
   AlertTriangle,
   ArrowUpCircle,
-  CheckCircle2,
-  CircleAlert,
   Download,
-  FolderOpen,
   RefreshCw,
   RotateCw,
 } from 'lucide-react';
@@ -18,14 +15,15 @@ import { useStableInFlightGuard } from '../../hooks/useStableInFlightGuard';
 import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
 import { StudioButton } from '../ui/StudioButton';
 import { UpdateChangelog } from './UpdateChangelog';
-import { formatBytes } from '../../utils/format';
 import {
-  buildUpdateMetaParts,
-  formatUpdateSpeed,
-  getDownloadProgressInfo,
-  getUpdateAssetPresentation,
+  UpdatePolicyBanner,
+  UpdateSecondaryAction,
+  UpdateStatusPanel,
+  UpdateVersionInfo,
+} from './UpdateDialogSections';
+import {
+  getUpdateEnforcement,
   updateAvailability,
-  isDownloadConnecting,
 } from '../../domain/update/updatePresentation';
 
 interface UpdateDialogProps {
@@ -35,10 +33,13 @@ interface UpdateDialogProps {
   onIgnore: () => void;
 }
 
+/** 强制更新遮罩层级：高于普通弹窗与新手引导，低于确认弹窗(9998)与提示条(9999)。 */
+const REQUIRED_UPDATE_DIALOG_Z_INDEX = 9995;
+
 /**
  * 版本更新详情弹窗：
- * - 零锁屏后台下载：下载中可随时点遮罩、按 Esc 或点「后台下载」关闭回到工作区；
- * - 结构化双语 Markdown 变更日志；
+ * - 普通/建议更新支持零锁屏后台下载与稍后提醒；
+ * - 命中已签名强制更新策略（required）时锁定关闭入口，但保留手动下载、退出与在途护航逃生线；
  * - 耦合本地网关在途会话状态，有活跃请求时展示琥珀护航提示并走二次确认防误断流。
  */
 export const UpdateDialog: React.FC<UpdateDialogProps> = ({
@@ -50,67 +51,51 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
   const { s } = useTranslation();
   const { liveCount, isIdleStable } = useStableInFlightGuard();
 
-  const { asset, downloading, completed, failed, canDownload, canInstall, canAutoInstall } =
-    updateAvailability(result, downloadState);
+  const enforcement = getUpdateEnforcement(result);
+  const isRequired = enforcement === 'required';
+  const availability = updateAvailability(result, downloadState);
+  const { asset, downloading, completed, failed, canDownload, canAutoInstall } = availability;
   const hasActiveInFlight = canAutoInstall && !isIdleStable;
-
-  const startingDownload = useUpdateStore((st) => st.startingDownload);
-  const cancelingDownload = useUpdateStore((st) => st.cancelingDownload);
-  const startStoreDownload = useUpdateStore((st) => st.startDownload);
-  const cancelStoreDownload = useUpdateStore((st) => st.cancelDownload);
   const installation = useUpdateInstallation(hasActiveInFlight, liveCount);
-
-  const handleStartDownload = async () => {
-    if (!canDownload || downloading || completed) return;
-    await startStoreDownload();
-  };
-
-  const handleBackgroundDownload = () => {
-    onDismiss();
-    notify.info(s.updateDialogBackgroundToast);
-  };
-
+  const lockDismiss = isRequired || installation.installing;
+  const dialogTitle = isRequired
+    ? s.updateDialogRequiredTitle
+    : enforcement === 'recommended'
+      ? s.updateDialogRecommendedTitle
+      : s.updateDialogTitle;
   const openReleases = () => openReleasesPage(result.release_url, s.commonUnknownError);
 
   return (
     <StudioDialogScaffold
-      title={s.updateDialogTitle}
-      icon={<ArrowUpCircle size={18} />}
+      title={dialogTitle}
+      icon={
+        isRequired ? (
+          <AlertTriangle size={18} className="text-[var(--studio-status-error)]" />
+        ) : (
+          <ArrowUpCircle size={18} />
+        )
+      }
       maxWidth={560}
       maxHeight="86vh"
-      onDismiss={installation.installing ? () => {} : onDismiss}
-      disableBackdropClose={installation.installing}
-      disableEscapeKey={installation.installing}
+      onDismiss={lockDismiss ? () => {} : onDismiss}
+      disableBackdropClose={lockDismiss}
+      disableEscapeKey={lockDismiss}
+      hideCloseButton={lockDismiss}
+      zIndex={isRequired ? REQUIRED_UPDATE_DIALOG_Z_INDEX : undefined}
       actionsClassName="justify-between border-t border-[var(--md-sys-color-outline-variant)]"
       actions={
-        <>
-          <UpdateSecondaryAction
-            completed={completed}
-            downloading={downloading}
-            installing={installation.installing}
-            assetName={asset.name}
-            onIgnore={onIgnore}
-          />
-          <UpdatePrimaryActions
-            {...installation}
-            downloading={downloading}
-            startingDownload={startingDownload}
-            cancelingDownload={cancelingDownload}
-            failed={failed}
-            completed={completed}
-            canDownload={canDownload}
-            canInstall={canInstall}
-            canAutoInstall={canAutoInstall}
-            hasActiveInFlight={hasActiveInFlight}
-            handleBackgroundDownload={handleBackgroundDownload}
-            openReleases={openReleases}
-            onDismiss={onDismiss}
-            startDownload={handleStartDownload}
-            cancelDownload={cancelStoreDownload}
-          />
-        </>
+        <UpdateDialogFooter
+          installation={installation}
+          availability={availability}
+          enforcement={enforcement}
+          hasActiveInFlight={hasActiveInFlight}
+          openReleases={openReleases}
+          onDismiss={onDismiss}
+          onIgnore={onIgnore}
+        />
       }
     >
+      <UpdatePolicyBanner result={result} enforcement={enforcement} />
       <UpdateVersionInfo result={result} canDownload={canDownload} asset={asset} completed={completed} />
       <UpdateChangelog notes={result.release_notes || ''} />
       {!canDownload && !downloading && (
@@ -125,6 +110,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           failed={failed}
           downloading={downloading}
           installing={installation.installing}
+          isRequired={isRequired}
           autoInstallError={installation.autoInstallError}
           downloadState={downloadState}
           liveCount={liveCount}
@@ -138,6 +124,76 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
   );
 };
 
+function UpdateDialogFooter({
+  installation,
+  availability,
+  enforcement,
+  hasActiveInFlight,
+  openReleases,
+  onDismiss,
+  onIgnore,
+}: {
+  installation: ReturnType<typeof useUpdateInstallation>;
+  availability: ReturnType<typeof updateAvailability>;
+  enforcement: ReturnType<typeof getUpdateEnforcement>;
+  hasActiveInFlight: boolean;
+  openReleases: () => Promise<void>;
+  onDismiss: () => void;
+  onIgnore: () => void;
+}) {
+  const { s } = useTranslation();
+  const startingDownload = useUpdateStore((st) => st.startingDownload);
+  const cancelingDownload = useUpdateStore((st) => st.cancelingDownload);
+  const startStoreDownload = useUpdateStore((st) => st.startDownload);
+  const cancelDownload = useUpdateStore((st) => st.cancelDownload);
+  const isRequired = enforcement === 'required';
+  const { asset, downloading, completed, failed, canDownload, canInstall, canAutoInstall } = availability;
+
+  const startDownload = async () => {
+    if (!canDownload || downloading || completed) return;
+    await startStoreDownload();
+  };
+  const handleBackgroundDownload = () => {
+    if (isRequired) return;
+    onDismiss();
+    notify.info(s.updateDialogBackgroundToast);
+  };
+
+  return (
+    <>
+      <UpdateSecondaryAction
+        completed={completed}
+        downloading={downloading}
+        installing={installation.installing}
+        quittingForUpdate={installation.quittingForUpdate}
+        assetName={asset.name}
+        enforcement={enforcement}
+        onIgnore={onIgnore}
+        openReleases={openReleases}
+        quitAfterUpdate={installation.quitAfterUpdate}
+      />
+      <UpdatePrimaryActions
+        {...installation}
+        isRequired={isRequired}
+        downloading={downloading}
+        startingDownload={startingDownload}
+        cancelingDownload={cancelingDownload}
+        failed={failed}
+        completed={completed}
+        canDownload={canDownload}
+        canInstall={canInstall}
+        canAutoInstall={canAutoInstall}
+        hasActiveInFlight={hasActiveInFlight}
+        handleBackgroundDownload={handleBackgroundDownload}
+        openReleases={openReleases}
+        onDismiss={onDismiss}
+        startDownload={startDownload}
+        cancelDownload={cancelDownload}
+      />
+    </>
+  );
+}
+
 async function openReleasesPage(releaseURL: string | undefined, fallbackError: string) {
   try {
     const url = releaseURL || (await StudioApi.getAppInfo()).releases_url;
@@ -146,239 +202,6 @@ async function openReleasesPage(releaseURL: string | undefined, fallbackError: s
     const msg = err instanceof Error ? err.message : '';
     notify.error(msg || fallbackError);
   }
-}
-
-function UpdateSecondaryAction({ completed, downloading, installing, assetName, onIgnore }: {
-  completed: boolean; downloading: boolean; installing: boolean; assetName: string; onIgnore: () => void;
-}) {
-  const { s } = useTranslation();
-  return (
-    <div>
-      {completed ? (
-        <button
-          type="button"
-          disabled={installing}
-          title={assetName || undefined}
-          onClick={() => {
-            void StudioApi.showUpdateInFolder().catch((err: unknown) => {
-              const msg = err instanceof Error ? err.message : '';
-              notify.error(msg || s.commonUnknownError);
-            });
-          }}
-          className="flex items-center gap-1.5 text-xs font-medium text-[var(--studio-text-accent)] hover:underline disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-        >
-          <FolderOpen size={14} />
-          {s.updateDialogShowInFolder}
-        </button>
-      ) : !downloading && (
-        <button
-          type="button"
-          onClick={onIgnore}
-          className="text-xs text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--studio-text-primary)] hover:underline cursor-pointer"
-        >
-          {s.updateDialogIgnoreVersion}
-        </button>
-      )}
-    </div>
-  );
-}
-
-function UpdateVersionInfo({ result, canDownload, asset, completed }: {
-  result: UpdateCheckResult;
-  canDownload: boolean;
-  asset: ReturnType<typeof getUpdateAssetPresentation>;
-  completed: boolean;
-}) {
-  const { s } = useTranslation();
-  const signatureLabel = !canDownload
-    ? null
-    : completed
-      ? s.updateDialogSignatureVerified
-      : s.updateDialogSignatureSupported;
-  const metaParts = useMemo(
-    () =>
-      buildUpdateMetaParts({
-        publishedAt: result.published_at,
-        assetSize: result.asset_size,
-        signatureLabel,
-      }),
-    [result.published_at, result.asset_size, signatureLabel],
-  );
-  return (
-    <div
-      className="mt-1 rounded-xl border p-3.5"
-      style={{
-        borderColor: 'var(--md-sys-color-outline-variant)',
-        backgroundColor: 'var(--md-sys-color-surface-container)',
-      }}
-    >
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <div className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
-            {s.updateDialogCurrentVersion}
-          </div>
-          <div className="mt-0.5 font-mono text-base font-bold tabular-nums">
-            v{result.current_version}
-          </div>
-        </div>
-        <div className="font-bold text-[var(--studio-text-accent)]">→</div>
-        <div className="text-right">
-          <div className="text-[11px] font-semibold text-[var(--studio-text-accent)]">
-            {s.updateDialogLatestVersion}
-          </div>
-          <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-[var(--studio-text-accent)]">
-            v{result.latest_version}
-          </div>
-        </div>
-      </div>
-
-      {metaParts.length > 0 && (
-        <div
-          title={asset.name || undefined}
-          className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 border-t pt-2.5 font-mono text-[11px] tabular-nums text-[var(--studio-text-tertiary)]"
-          style={{
-            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
-          }}
-        >
-          {metaParts.map((part, idx) => (
-            <React.Fragment key={`${part}-${idx}`}>
-              {idx > 0 && <span aria-hidden="true">·</span>}
-              <span
-                className={
-                  completed && part === s.updateDialogSignatureVerified
-                    ? 'font-semibold text-[var(--studio-text-success)]'
-                    : undefined
-                }
-              >
-                {part}
-              </span>
-            </React.Fragment>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-
-function UpdateDownloadingStatus({ downloadState }: { downloadState: UpdateDownloadState }) {
-  const { s } = useTranslation();
-  const progressInfo = getDownloadProgressInfo(downloadState);
-  const connecting = isDownloadConnecting(downloadState);
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="flex items-center gap-1.5 font-semibold text-[var(--studio-text-accent)]">
-          <RefreshCw size={13} className="animate-spin" />
-          {connecting ? s.updateDialogConnecting : s.updateDialogDownloading}
-        </span>
-        {!connecting && (
-          <span className="font-mono text-[11px] tabular-nums text-[var(--md-sys-color-on-surface-variant)]">
-            {progressInfo.hasTotal
-              ? `${formatBytes(downloadState.bytes_downloaded)} / ${formatBytes(downloadState.total_bytes)} (${progressInfo.percent}%)`
-              : formatBytes(downloadState.bytes_downloaded)}
-            {' · '}
-            {formatUpdateSpeed(downloadState.speed_bytes_per_sec)}
-          </span>
-        )}
-      </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-[var(--md-sys-color-surface-variant)]">
-        {progressInfo.hasTotal ? (
-          <div
-            className="h-full rounded-full bg-[var(--md-sys-color-primary)] transition-[width] duration-200"
-            style={{ width: `${progressInfo.percent ?? 0}%` }}
-          />
-        ) : (
-          <div className="studio-progress-indeterminate h-full w-2/5 rounded-full bg-[var(--md-sys-color-primary)]" />
-        )}
-      </div>
-      <p className="text-[11px] text-[var(--studio-text-muted)]">{s.updateDialogBackgroundHint}</p>
-    </div>
-  );
-}
-
-interface UpdateStatusPanelProps {
-  hasActiveInFlight: boolean;
-  completed: boolean;
-  failed: boolean;
-  downloading: boolean;
-  installing: boolean;
-  autoInstallError: string | null;
-  downloadState: UpdateDownloadState;
-  liveCount: number;
-  canAutoInstall: boolean;
-  asset: ReturnType<typeof getUpdateAssetPresentation>;
-  launched: boolean;
-  openReleases: () => Promise<void>;
-}
-
-function UpdateStatusPanel(props: UpdateStatusPanelProps) {
-  const { hasActiveInFlight, completed, failed, downloading, installing, autoInstallError, downloadState, liveCount, canAutoInstall, asset, launched, openReleases } = props;
-  const { s } = useTranslation();
-  const showAutoInstallFallback = completed && canAutoInstall && Boolean(autoInstallError) && !installing;
-  const toneClass = installing
-    ? 'studio-badge-active'
-    : showAutoInstallFallback || failed
-      ? 'studio-badge-error'
-      : hasActiveInFlight
-        ? 'studio-badge-warning'
-        : completed
-          ? 'studio-badge-success'
-          : '';
-
-  return (
-    <div
-      className={`mt-3 rounded-xl border p-3 text-xs leading-relaxed ${toneClass}`}
-      style={
-        downloading
-          ? { borderColor: 'var(--md-sys-color-outline-variant)', backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 35%, transparent)' }
-          : undefined
-      }
-    >
-      {downloading && <UpdateDownloadingStatus downloadState={downloadState} />}
-      {completed && installing && (
-        <div className="flex items-center gap-2 font-semibold">
-          <RefreshCw size={14} className="shrink-0 animate-spin" />
-          <span>{s.updateDialogInstallingHint}</span>
-        </div>
-      )}
-      {showAutoInstallFallback && (
-        <div className="flex items-start gap-2 font-medium">
-          <CircleAlert size={15} className="mt-0.5 shrink-0" />
-          <span>{s.updateDialogAutoInstallFallbackHint.replace('$error', autoInstallError || '')}</span>
-        </div>
-      )}
-      {!installing && !showAutoInstallFallback && hasActiveInFlight && (
-        <div className="flex items-start gap-2 font-semibold">
-          <AlertTriangle size={15} className="mt-0.5 shrink-0" />
-          <span>{s.updateDialogInFlightWarning.replace('$count', String(Math.max(1, liveCount)))}</span>
-        </div>
-      )}
-      {completed && !installing && !showAutoInstallFallback && !hasActiveInFlight && (
-        <div className="flex items-start gap-2 font-medium">
-          <CheckCircle2 size={15} className="mt-0.5 shrink-0" />
-          <span>
-            {canAutoInstall && !launched
-              ? s.updateDialogAutoInstallReady
-              : asset.canLaunch && !launched
-                ? s.updateDialogPackageReady
-                : installGuide(asset, s)}
-          </span>
-        </div>
-      )}
-      {failed && (
-        <div className="flex items-center justify-between gap-3 font-medium">
-          <div className="flex min-w-0 items-center gap-2">
-            <CircleAlert size={15} className="shrink-0" />
-            <span className="truncate">{s.updateDialogDownloadFailed.replace('$error', downloadState.error || '')}</span>
-          </div>
-          <button type="button" onClick={() => void openReleases()} className="shrink-0 underline cursor-pointer">
-            {s.updateDialogRestrictedOpenReleases}
-          </button>
-        </div>
-      )}
-    </div>
-  );
 }
 
 function useUpdateInstallation(hasActiveInFlight: boolean, liveCount: number) {
@@ -424,6 +247,7 @@ function useUpdateInstallation(hasActiveInFlight: boolean, liveCount: number) {
 }
 
 type UpdatePrimaryActionsProps = ReturnType<typeof useUpdateInstallation> & {
+  isRequired: boolean;
   downloading: boolean;
   startingDownload: boolean;
   cancelingDownload: boolean;
@@ -440,28 +264,75 @@ type UpdatePrimaryActionsProps = ReturnType<typeof useUpdateInstallation> & {
   cancelDownload: () => Promise<void>;
 };
 
-function UpdateCompletedActions(props: Pick<UpdatePrimaryActionsProps,
-  'canAutoInstall' | 'canInstall' | 'autoInstallError' | 'installing' | 'launchingInstaller' | 'quittingForUpdate' | 'launched' | 'hasActiveInFlight' | 'install' | 'quitAfterUpdate' | 'handleAutoInstallClick'
->) {
+function UpdateCompletedActions(
+  props: Pick<
+    UpdatePrimaryActionsProps,
+    | 'canAutoInstall'
+    | 'canInstall'
+    | 'autoInstallError'
+    | 'installing'
+    | 'launchingInstaller'
+    | 'quittingForUpdate'
+    | 'launched'
+    | 'hasActiveInFlight'
+    | 'install'
+    | 'quitAfterUpdate'
+    | 'handleAutoInstallClick'
+  >,
+) {
   const { s } = useTranslation();
-  const { canAutoInstall, canInstall, autoInstallError, installing, launchingInstaller, quittingForUpdate, launched, hasActiveInFlight, install, quitAfterUpdate, handleAutoInstallClick } = props;
+  const {
+    canAutoInstall,
+    canInstall,
+    autoInstallError,
+    installing,
+    launchingInstaller,
+    quittingForUpdate,
+    launched,
+    hasActiveInFlight,
+    install,
+    quitAfterUpdate,
+    handleAutoInstallClick,
+  } = props;
   if (canAutoInstall) {
     const showManualFallback = canInstall && Boolean(autoInstallError) && !installing;
     return (
       <>
         {showManualFallback && (
-          <StudioButton variant="tonal" size="sm" loading={launchingInstaller} icon={<Download size={14} />} onClick={() => void install()}>
+          <StudioButton
+            variant="tonal"
+            size="sm"
+            loading={launchingInstaller}
+            icon={<Download size={14} />}
+            onClick={() => void install()}
+          >
             {s.updateDialogInstallNow}
           </StudioButton>
         )}
         {launched ? (
-          <StudioButton variant="primary" size="sm" loading={quittingForUpdate} icon={<RotateCw size={14} />} onClick={() => void quitAfterUpdate()}>
+          <StudioButton
+            variant="primary"
+            size="sm"
+            loading={quittingForUpdate}
+            icon={<RotateCw size={14} />}
+            onClick={() => void quitAfterUpdate()}
+          >
             {s.updateDialogQuitAndInstall}
           </StudioButton>
         ) : (
-          <StudioButton variant="primary" size="sm" loading={installing} icon={<RotateCw size={14} />}
-            className={hasActiveInFlight ? 'studio-badge-warning border' : undefined} onClick={handleAutoInstallClick}>
-            {installing ? s.updateDialogInstalling : hasActiveInFlight ? s.updateDialogForceAutoInstall : s.updateDialogAutoInstall}
+          <StudioButton
+            variant="primary"
+            size="sm"
+            loading={installing}
+            icon={<RotateCw size={14} />}
+            className={hasActiveInFlight ? 'studio-badge-warning border' : undefined}
+            onClick={handleAutoInstallClick}
+          >
+            {installing
+              ? s.updateDialogInstalling
+              : hasActiveInFlight
+                ? s.updateDialogForceAutoInstall
+                : s.updateDialogAutoInstall}
           </StudioButton>
         )}
       </>
@@ -469,8 +340,13 @@ function UpdateCompletedActions(props: Pick<UpdatePrimaryActionsProps,
   }
   if (!canInstall) return null;
   return (
-    <StudioButton variant="primary" size="sm" loading={launched ? quittingForUpdate : launchingInstaller}
-      icon={<Download size={14} />} onClick={() => void (launched ? quitAfterUpdate() : install())}>
+    <StudioButton
+      variant="primary"
+      size="sm"
+      loading={launched ? quittingForUpdate : launchingInstaller}
+      icon={<Download size={14} />}
+      onClick={() => void (launched ? quitAfterUpdate() : install())}
+    >
       {launched ? s.updateDialogQuitAndInstall : s.updateDialogInstallNow}
     </StudioButton>
   );
@@ -478,7 +354,21 @@ function UpdateCompletedActions(props: Pick<UpdatePrimaryActionsProps,
 
 function UpdatePrimaryActions(props: UpdatePrimaryActionsProps) {
   const { s } = useTranslation();
-  const { downloading, startingDownload, cancelingDownload, handleBackgroundDownload, canDownload, openReleases, completed, onDismiss, installing, failed, startDownload, cancelDownload } = props;
+  const {
+    isRequired,
+    downloading,
+    startingDownload,
+    cancelingDownload,
+    handleBackgroundDownload,
+    canDownload,
+    openReleases,
+    completed,
+    onDismiss,
+    installing,
+    failed,
+    startDownload,
+    cancelDownload,
+  } = props;
   return (
     <div className="flex items-center gap-2">
       {downloading ? (
@@ -486,19 +376,33 @@ function UpdatePrimaryActions(props: UpdatePrimaryActionsProps) {
           <StudioButton variant="outlined" size="sm" loading={cancelingDownload} onClick={() => void cancelDownload()}>
             {s.updateDialogCancelDownload}
           </StudioButton>
-          <StudioButton variant="primary" size="sm" onClick={handleBackgroundDownload}>
-            {s.updateDialogBackgroundDownload}
-          </StudioButton>
+          {!isRequired && (
+            <StudioButton variant="primary" size="sm" onClick={handleBackgroundDownload}>
+              {s.updateDialogBackgroundDownload}
+            </StudioButton>
+          )}
         </>
       ) : !canDownload ? (
-        <StudioButton variant="primary" size="sm" onClick={openReleases}>{s.updateDialogRestrictedOpenReleases}</StudioButton>
+        <StudioButton variant="primary" size="sm" onClick={openReleases}>
+          {s.updateDialogRestrictedOpenReleases}
+        </StudioButton>
       ) : (
         <>
-          <StudioButton variant="outlined" size="sm" onClick={onDismiss} disabled={completed && installing}>{s.updateDialogLater}</StudioButton>
+          {!isRequired && (
+            <StudioButton variant="outlined" size="sm" onClick={onDismiss} disabled={completed && installing}>
+              {s.updateDialogLater}
+            </StudioButton>
+          )}
           {completed ? (
             <UpdateCompletedActions {...props} />
           ) : (
-            <StudioButton variant="primary" size="sm" loading={startingDownload} icon={failed ? <RefreshCw size={14} /> : <Download size={14} />} onClick={() => void startDownload()}>
+            <StudioButton
+              variant="primary"
+              size="sm"
+              loading={startingDownload}
+              icon={failed ? <RefreshCw size={14} /> : <Download size={14} />}
+              onClick={() => void startDownload()}
+            >
               {failed ? s.updateDialogRetryDownload : s.updateDialogDownloadNow}
             </StudioButton>
           )}
@@ -506,12 +410,4 @@ function UpdatePrimaryActions(props: UpdatePrimaryActionsProps) {
       )}
     </div>
   );
-}
-
-function installGuide(asset: ReturnType<typeof getUpdateAssetPresentation>, s: ReturnType<typeof useTranslation>['s']) {
-  if (asset.format === 'dmg' && asset.canLaunch) return s.updateDialogMacDmgGuide;
-  if (asset.format === 'exe' && asset.canLaunch) return s.updateDialogWindowsGuide;
-  if (asset.format === 'deb') return s.updateDialogDebGuide;
-  if (asset.format === 'tar.gz') return s.updateDialogArchiveGuide;
-  return s.updateDialogManualGuide;
 }

@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUpCircle,
   CheckCircle2,
   Clock,
@@ -17,6 +18,7 @@ import { normalizeTopologySessionsWithCache } from '../domain/topology/types';
 import { useUpdateStore } from '../stores/useUpdateStore';
 import {
   getDownloadProgressInfo,
+  getUpdateEnforcement,
   updateAvailability,
 } from '../domain/update/updatePresentation';
 import { TrayDispatchView } from './TrayDispatchView';
@@ -72,9 +74,21 @@ function useUpdatePill(copy: TrayCopy, inFlightCount: number) {
       };
     }
 
+    const enforcement = getUpdateEnforcement(updateRelease);
+    const toneClass =
+      enforcement === 'required'
+        ? 'studio-badge-error border hover:border-[var(--studio-status-error)]'
+        : enforcement === 'recommended'
+          ? 'studio-badge-warning border hover:border-[var(--studio-status-warning)]'
+          : 'studio-badge-active border hover:border-[var(--md-sys-color-primary)]';
     return {
-      toneClass: 'studio-badge-active border hover:border-[var(--md-sys-color-primary)]',
-      icon: <ArrowUpCircle size={11} strokeWidth={2.2} className="shrink-0" />,
+      toneClass,
+      icon:
+        enforcement === 'required' ? (
+          <AlertTriangle size={11} strokeWidth={2.2} className="shrink-0" />
+        ) : (
+          <ArrowUpCircle size={11} strokeWidth={2.2} className="shrink-0" />
+        ),
       label: `v${version}`,
       title: copy.footer.updateAvailableTooltip(version),
     };
