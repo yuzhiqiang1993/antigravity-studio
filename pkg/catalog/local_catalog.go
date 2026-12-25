@@ -285,10 +285,6 @@ func buildCatalogEntry(
 			entry["minThinkingBudget"] = jsonwire.Scalar(*minBudget)
 		}
 	}
-	if name := strings.TrimSpace(provider.Name); name != "" {
-		entry["tagTitle"] = jsonwire.Scalar(name)
-		entry["tagDescription"] = jsonwire.Scalar("BYOK")
-	}
 	if iconDetails := resolveBYOKIconDetails(binding, provider, displayName, officialIcons); len(iconDetails) > 0 {
 		entry["iconDetails"] = catalogJSON(iconDetails)
 	}

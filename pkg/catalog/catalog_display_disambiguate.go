@@ -11,67 +11,60 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-// disambiguateBYOKCatalogDisplayNames 仅在展示名与其他 BYOK 来源或官方目录冲突时，
-// 在 Fast / 推理档位后缀前追加安全的供应商标识；不改动模型 ID、槽位或原始配置。
+// disambiguateBYOKCatalogDisplayNames 为所有带有效供应商名称的 BYOK 目录条目
+// 在模型名（含 Fast）之后、推理档位之前统一追加安全的供应商标识（若名称末尾已带相同标识则不重复追加）；
+// 如追加后仍与其他 BYOK 来源或官方目录冲突，再追加短来源标签；不改动模型 ID、槽位或原始配置。
 func disambiguateBYOKCatalogDisplayNames(records []byokVariantRecord, doc catalogDocument, excludeCustomKeys []string) {
 	if len(records) == 0 {
 		return
 	}
 	official := collectOfficialCatalogDisplayNames(doc, excludeCustomKeys)
 	type display struct {
-		base, suffix, full, source string
-		candidate                  string
-		conflict                   bool
+		candidate, suffix string
 	}
 	names := make([]display, len(records))
 	uses := make(displayNameUses, len(records))
 	for i, rec := range records {
 		raw := strings.TrimSpace(rec.entry.Text("displayName"))
-		base, suffix := splitBYOKDisplaySuffix(raw, rec.variant.Fast)
+		base := strings.TrimSpace(model.StripDisplayLevelSuffix(raw))
+		suffix := strings.TrimPrefix(raw, base)
+		label := safeCatalogSourceLabel(rec.provider.Name)
 		source := byokDisplaySourceKey(rec)
-		names[i] = display{base: base, suffix: suffix, full: raw, source: source}
-		uses.add(base, raw, source)
+		candidate := appendBYOKSourceLabel(base, label, rec.variant.Fast)
+		names[i] = display{candidate: candidate, suffix: suffix}
+		uses.add(candidate, candidate+suffix, source)
 	}
 
-	// 只有冲突的名称才追加供应商。第二轮仍需计入未改名的条目。
-	anyConflict := false
-	for i := range names {
-		p := &names[i]
-		if uses.conflicts(p.base, p.full, records[i].variant.Fast, official) {
-			p.conflict = true
-			anyConflict = true
-		}
-	}
-	if !anyConflict {
-		return
-	}
-
-	clear(uses)
-	for i := range names {
-		p := &names[i]
-		p.candidate = p.base
-		if p.conflict {
-			if label := safeCatalogSourceLabel(records[i].provider.Name); label != "" {
-				p.candidate += " · " + label
-			}
-		}
-		uses.add(p.candidate, p.candidate+p.suffix, p.source)
-	}
 	for i, p := range names {
-		if !p.conflict {
-			continue
-		}
 		base := p.candidate
-		fast := records[i].variant.Fast
-		if base == p.base || uses.conflicts(base, base+p.suffix, fast, official) {
+		if uses.conflicts(base, base+p.suffix, official) {
 			base += " #" + shortCatalogSourceTag(records[i])
 		}
 		records[i].entry["displayName"] = jsonwire.Scalar(base + p.suffix)
-		if fast {
-			base += " Fast"
-		}
 		records[i].groupDisplayName = base
 	}
+}
+
+func appendBYOKSourceLabel(base, label string, fast bool) string {
+	if base == "" || label == "" {
+		return base
+	}
+	if fast {
+		base = strings.TrimSuffix(base, " Fast")
+	}
+	if strings.EqualFold(base, label) {
+		if fast {
+			return base + " Fast"
+		}
+		return base
+	}
+	if i := strings.LastIndex(base, "·"); i >= 0 && strings.EqualFold(strings.TrimSpace(base[i+len("·"):]), label) {
+		base = strings.TrimSpace(base[:i])
+	}
+	if fast {
+		base += " Fast"
+	}
+	return base + " · " + label
 }
 
 // 同一来源可以共用基础名，但完整名必须唯一。
@@ -97,10 +90,10 @@ func (uses displayNameUses) add(base, full, source string) {
 	}
 }
 
-func (uses displayNameUses) conflicts(base, full string, fast bool, official map[string]bool) bool {
+func (uses displayNameUses) conflicts(base, full string, official map[string]bool) bool {
 	baseKey, fullKey := normalizeDisplayKey(base), normalizeDisplayKey(full)
 	return uses[baseKey].multipleSources || uses[fullKey].fullCount > 1 ||
-		official[fullKey] || official[baseKey] || (fast && official[normalizeDisplayKey(base+" Fast")])
+		official[fullKey] || official[baseKey]
 }
 
 func collectOfficialCatalogDisplayNames(doc catalogDocument, excludeCustomKeys []string) map[string]bool {
@@ -135,25 +128,6 @@ func collectOfficialCatalogDisplayNames(doc catalogDocument, excludeCustomKeys [
 		recordName(jsonwire.ViewObject(raw).Text("displayName"))
 	}
 	return out
-}
-
-func splitBYOKDisplaySuffix(displayName string, fast bool) (base, suffix string) {
-	trimmed := strings.TrimSpace(displayName)
-	if trimmed == "" {
-		return "", ""
-	}
-	withoutLevel := strings.TrimSpace(model.StripDisplayLevelSuffix(trimmed))
-	levelSuffix := ""
-	if len(withoutLevel) < len(trimmed) && strings.HasPrefix(trimmed, withoutLevel) {
-		levelSuffix = trimmed[len(withoutLevel):]
-	}
-	base = withoutLevel
-	if fast && len(base) > len(" Fast") && strings.EqualFold(base[len(base)-len(" Fast"):], " Fast") {
-		fastSuffix := base[len(base)-len(" Fast"):]
-		base = strings.TrimSpace(base[:len(base)-len(" Fast")])
-		return base, fastSuffix + levelSuffix
-	}
-	return base, levelSuffix
 }
 
 func byokDisplaySourceKey(rec byokVariantRecord) string {
