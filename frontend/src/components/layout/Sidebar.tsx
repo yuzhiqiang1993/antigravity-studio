@@ -198,27 +198,31 @@ function SidebarFooter({isCollapsed, onSelectTab, onOpenNetworkSettings, onOpenW
       style={noDragStyle}
       aria-label={s.sidebarGuideTrigger}
       className={clsx(
-        'mb-2 flex h-[38px] w-full cursor-pointer items-center rounded-[10px] border transition-colors duration-150',
-        'border-[color-mix(in_srgb,var(--md-sys-color-primary)_26%,var(--md-sys-color-outline-variant))]',
-        'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_7%,var(--md-sys-color-surface-container-low))]',
-        'text-[var(--md-sys-color-primary)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_13%,var(--md-sys-color-surface-container))]',
-        isCollapsed ? 'justify-center px-0' : 'gap-2 px-2.5',
+        'flex h-[36px] w-full cursor-pointer items-center rounded-[10px] text-[13px] font-medium transition-colors duration-150',
+        'bg-transparent text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container)]/60 hover:text-[var(--studio-text-primary)]',
+        isCollapsed ? 'justify-center px-0' : 'gap-3 px-3',
       )}
     >
-      <Sparkles size={15} className="shrink-0" />
+      <span className="flex w-[22px] shrink-0 items-center justify-center text-[var(--studio-text-accent)]">
+        <Sparkles size={16} />
+      </span>
       {!isCollapsed && (
-        <span className="truncate text-xs font-semibold leading-none">{s.sidebarGuideTrigger}</span>
+        <span className="truncate leading-none">{s.sidebarGuideTrigger}</span>
       )}
     </button>
   );
   return (
     <div className="w-full shrink-0 flex flex-col items-center pt-2">
       <UpdateBeacon isCollapsed={isCollapsed} />
-      <SidebarAnnouncementEntry isCollapsed={isCollapsed} />
-      <StudioTooltip text={s.sidebarGuideTooltip} position="right" delay={isCollapsed ? 0 : 420} className="w-full">
-        {guideButton}
-      </StudioTooltip>
-      <SidebarNetworkBeacon isCollapsed={isCollapsed} onOpenNetworkSettings={onOpenNetworkSettings} />
+      {/* 底部工具与状态区（与主导航区隔，无框通透统一） */}
+      <div className="w-full h-px bg-[var(--md-sys-color-outline-variant)]/40 mb-2" />
+      <div className="w-full flex flex-col gap-0.5 mb-2">
+        <SidebarAnnouncementEntry isCollapsed={isCollapsed} />
+        <StudioTooltip text={s.sidebarGuideTooltip} position="right" delay={isCollapsed ? 0 : 420} className="w-full">
+          {guideButton}
+        </StudioTooltip>
+        <SidebarNetworkBeacon isCollapsed={isCollapsed} onOpenNetworkSettings={onOpenNetworkSettings} />
+      </div>
       {/* 设置项上方分割线 (间距 8px) */}
       <div className="w-full h-px bg-[var(--md-sys-color-outline-variant)]/40 mb-2" />
       <SidebarButton

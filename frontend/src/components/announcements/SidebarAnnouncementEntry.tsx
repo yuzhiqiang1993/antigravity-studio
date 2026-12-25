@@ -44,12 +44,14 @@ function useAnnouncementAutoSync(language: string, loadFeed: (force?: boolean) =
 
 function CollapsedEntryButton({
   highlight,
+  active,
   hasUnread,
   title,
   tooltip,
   onOpen,
 }: {
   highlight: boolean;
+  active: boolean;
   hasUnread: boolean;
   title: string;
   tooltip: string;
@@ -64,17 +66,19 @@ function CollapsedEntryButton({
         style={noDragStyle}
         aria-label={title}
         className={clsx(
-          'relative mb-2 flex h-[38px] w-full cursor-pointer items-center justify-center rounded-[10px] border transition-colors duration-150',
+          'relative flex h-[36px] w-full cursor-pointer items-center justify-center rounded-[10px] transition-colors duration-150 active:scale-95',
           highlight
-            ? 'border-[color-mix(in_srgb,var(--md-sys-color-primary)_34%,var(--md-sys-color-outline-variant))] bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,var(--md-sys-color-surface-container-low))] text-[var(--studio-text-accent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_16%,var(--md-sys-color-surface-container))]'
-            : 'border-transparent bg-transparent text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container)]/60 hover:text-[var(--studio-text-primary)]',
+            ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_12%,transparent)] text-[var(--studio-text-accent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_18%,transparent)]'
+            : active
+              ? 'bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-primary)]'
+              : 'bg-transparent text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container)]/60 hover:text-[var(--studio-text-primary)]',
         )}
       >
-        <Megaphone size={16} />
+        <Megaphone size={15} />
         {hasUnread && (
           <span
             aria-hidden="true"
-            className="absolute right-3 top-2 h-2 w-2 rounded-full bg-rose-600 dark:bg-rose-400"
+            className="absolute right-2.5 top-2 h-2 w-2 rounded-full bg-rose-600 ring-2 ring-[var(--md-sys-color-surface)] dark:bg-rose-400"
           />
         )}
       </button>
@@ -103,27 +107,27 @@ function HighlightedEntryCard({
         data-app-region="no-drag"
         style={noDragStyle}
         className={clsx(
-          'mb-2 flex w-full cursor-pointer flex-col gap-1 rounded-[10px] border px-2.5 py-2 text-left transition-colors duration-150',
-          'border-[color-mix(in_srgb,var(--md-sys-color-primary)_32%,var(--md-sys-color-outline-variant))]',
-          'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_9%,var(--md-sys-color-surface-container-low))]',
-          'hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_14%,var(--md-sys-color-surface-container))]',
+          'flex w-full cursor-pointer flex-col gap-1 rounded-[10px] px-3 py-2 text-left transition-colors duration-150 active:scale-[0.99]',
+          'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_9%,transparent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_14%,transparent)]',
         )}
       >
-        <div className="flex items-center justify-between gap-1.5">
-          <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-[var(--studio-text-accent)]">
-            <Megaphone size={13} className="shrink-0" />
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex min-w-0 items-center gap-3 text-[13px] font-semibold text-[var(--studio-text-accent)]">
+            <span className="flex w-[22px] shrink-0 items-center justify-center">
+              <Megaphone size={16} />
+            </span>
             <span className="truncate leading-none">{title}</span>
           </span>
           <span className="inline-flex shrink-0 items-center gap-1.5">
-            <span aria-hidden="true" className="h-[7px] w-[7px] rounded-full bg-rose-600 dark:bg-rose-400" />
-            <span className="text-[11px] font-semibold leading-none text-rose-600 dark:text-rose-400">
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-rose-600 dark:bg-rose-400" />
+            <span className="text-[11px] font-semibold tabular-nums leading-none text-rose-600 dark:text-rose-400">
               {unreadCount}
             </span>
           </span>
         </div>
-        <div className="flex items-center justify-between gap-1 pl-[19px] text-[11.5px] text-[var(--studio-text-secondary)]">
+        <div className="flex items-center justify-between gap-1 pl-[34px] text-[11.5px] font-medium text-[var(--studio-text-secondary)]">
           <span className="truncate">{subtitle}</span>
-          <ChevronRight size={12} className="shrink-0 text-[var(--studio-text-accent)]" />
+          <ChevronRight size={13} className="shrink-0 opacity-55" />
         </div>
       </button>
     </StudioTooltip>
@@ -132,15 +136,16 @@ function HighlightedEntryCard({
 
 /**
  * 侧栏底部公共「动态与公告」入口：
- * 零挤压主工作区，有未读且未静默时柔和浅蓝高亮，其余状态退化为低调单行。
+ * 与下方「AI 助手与指南」「网络状态槽」统一为无框通透单行，有未读时以柔和面块轻显。
  */
 export const SidebarAnnouncementEntry: React.FC<SidebarAnnouncementEntryProps> = ({ isCollapsed }) => {
   const { s, t, language } = useTranslation();
-  const { items, readTokens, quietSidebar, loadFeed, openDialog } = useAnnouncementStore(
+  const { items, readTokens, quietSidebar, dialogOpen, loadFeed, openDialog } = useAnnouncementStore(
     useShallow((st) => ({
       items: st.items,
       readTokens: st.readTokens,
       quietSidebar: st.quietSidebar,
+      dialogOpen: st.dialogOpen,
       loadFeed: st.loadFeed,
       openDialog: st.openDialog,
     })),
@@ -167,6 +172,7 @@ export const SidebarAnnouncementEntry: React.FC<SidebarAnnouncementEntryProps> =
     return (
       <CollapsedEntryButton
         highlight={highlight}
+        active={dialogOpen}
         hasUnread={hasUnread}
         title={s.announcementEntryTitle}
         tooltip={s.announcementEntryTooltip}
@@ -192,20 +198,30 @@ export const SidebarAnnouncementEntry: React.FC<SidebarAnnouncementEntryProps> =
         onClick={openDialog}
         data-app-region="no-drag"
         style={noDragStyle}
-        className="mb-1.5 flex h-[34px] w-full cursor-pointer items-center justify-between rounded-[10px] px-2.5 text-xs font-medium text-[var(--studio-text-secondary)] transition-colors duration-150 hover:bg-[var(--md-sys-color-surface-container)]/60 hover:text-[var(--studio-text-primary)]"
+        className={clsx(
+          'flex h-[36px] w-full cursor-pointer items-center justify-between gap-2 rounded-[10px] px-3 text-[13px] font-medium transition-colors duration-150 active:scale-[0.99]',
+          dialogOpen
+            ? 'bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-primary)]'
+            : 'bg-transparent text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container)]/60 hover:text-[var(--studio-text-primary)]',
+        )}
       >
-        <span className="flex min-w-0 items-center gap-2">
-          <Megaphone size={14} className="shrink-0 opacity-85" />
+        <span className="flex min-w-0 items-center gap-3">
+          <span className="flex w-[22px] shrink-0 items-center justify-center">
+            <Megaphone size={16} />
+          </span>
           <span className="truncate leading-none">{s.announcementEntryTitle}</span>
         </span>
         <span className="inline-flex shrink-0 items-center gap-1.5">
           {hasUnread && (
             <span
               aria-hidden="true"
-              className="h-[7px] w-[7px] rounded-full bg-rose-600 dark:bg-rose-400"
+              className="h-2 w-2 rounded-full bg-rose-600 dark:bg-rose-400"
             />
           )}
-          <ChevronRight size={13} className="shrink-0 opacity-55" />
+          <ChevronRight
+            size={13}
+            className={clsx('shrink-0 opacity-50 transition-transform duration-150', dialogOpen && 'translate-x-0.5 opacity-90')}
+          />
         </span>
       </button>
     </StudioTooltip>

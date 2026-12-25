@@ -120,25 +120,27 @@ function buildBeaconPresentation(
 function toneClasses(tone: BeaconTone, open: boolean): { container: string; dot: string } {
   if (tone === 'error') {
     return {
-      container: 'studio-badge-error hover:border-[var(--studio-status-error)]',
+      container:
+        'bg-[var(--studio-badge-error-bg)] text-[var(--studio-badge-error-fg)] hover:bg-[var(--studio-badge-error-hover-bg)]',
       dot: 'var(--studio-badge-error-dot)',
     };
   }
   if (tone === 'warning') {
     return {
-      container: 'studio-badge-warning hover:border-[var(--studio-status-warning)]',
+      container:
+        'bg-[var(--studio-badge-warning-bg)] text-[var(--studio-badge-warning-fg)] hover:bg-[var(--studio-badge-warning-hover-bg)]',
       dot: 'var(--studio-badge-warning-dot)',
     };
   }
   if (open) {
     return {
-      container: 'studio-badge-active border-[var(--md-sys-color-primary)]',
+      container: 'bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-primary)]',
       dot: tone === 'success' ? 'var(--studio-badge-success-dot)' : 'var(--studio-badge-neutral-dot)',
     };
   }
   return {
     container:
-      'border-[var(--md-sys-color-outline-variant)]/75 bg-[var(--md-sys-color-surface-container-low)] text-[var(--studio-text-primary)] hover:border-[var(--md-sys-color-outline)] hover:bg-[var(--md-sys-color-surface-container)]',
+      'bg-transparent text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container)]/60 hover:text-[var(--studio-text-primary)]',
     dot: tone === 'success' ? 'var(--studio-badge-success-dot)' : 'var(--studio-badge-neutral-dot)',
   };
 }
@@ -165,23 +167,23 @@ function CollapsedNetworkButton({ triggerRef, open, onToggle, showSpinner, view,
         data-app-region="no-drag"
         style={noDragStyle}
         className={clsx(
-          'relative flex h-[42px] w-full cursor-pointer items-center justify-center rounded-[10px] border transition-colors duration-150 active:scale-95',
+          'relative flex h-[36px] w-full cursor-pointer items-center justify-center rounded-[10px] transition-colors duration-150 active:scale-95',
           visual.container,
         )}
       >
         {showSpinner && !view.shortCode ? (
-          <Loader2 size={16} className="animate-spin opacity-80" />
+          <Loader2 size={15} className="animate-spin opacity-80" />
         ) : view.shortCode ? (
           <span className="font-mono text-[11px] font-bold tracking-tight">
             {view.shortCode.slice(0, 3)}
           </span>
         ) : (
-          <Globe size={17} strokeWidth={2} />
+          <Globe size={15} strokeWidth={2} />
         )}
         <span
           aria-hidden="true"
           className={clsx(
-            'absolute right-1.5 top-1.5 h-2 w-2 rounded-full ring-2 ring-[var(--md-sys-color-surface)]',
+            'absolute right-2.5 top-2 h-2 w-2 rounded-full ring-2 ring-[var(--md-sys-color-surface)]',
             view.pulse && 'studio-dot-gentle',
           )}
           style={{ backgroundColor: visual.dot }}
@@ -204,25 +206,28 @@ function ExpandedNetworkButton({ triggerRef, open, onToggle, showSpinner, view, 
         data-app-region="no-drag"
         style={noDragStyle}
         className={clsx(
-          'flex h-[38px] w-full cursor-pointer items-center justify-between gap-2 rounded-[10px] border px-2.5 text-xs transition-colors duration-150 active:scale-[0.99]',
+          'flex h-[36px] w-full cursor-pointer items-center justify-between gap-2 rounded-[10px] px-3 text-[13px] transition-colors duration-150 active:scale-[0.99]',
           visual.container,
         )}
       >
-        <span className="flex min-w-0 items-center gap-2">
-          {showSpinner ? (
-            <Loader2 size={13} className="shrink-0 animate-spin opacity-80" />
-          ) : (
-            <span
-              aria-hidden="true"
-              className={clsx('h-2 w-2 shrink-0 rounded-full', view.pulse && 'studio-dot-gentle')}
-              style={{ backgroundColor: visual.dot }}
-            />
-          )}
+        <span className="flex min-w-0 items-center gap-3">
+          <span className="flex w-[22px] shrink-0 items-center justify-center">
+            {showSpinner ? (
+              <Loader2 size={15} className="animate-spin opacity-80" />
+            ) : (
+              <span
+                aria-hidden="true"
+                className={clsx('h-2 w-2 rounded-full', view.pulse && 'studio-dot-gentle')}
+                style={{ backgroundColor: visual.dot }}
+              />
+            )}
+          </span>
           <span className="flex min-w-0 items-baseline gap-1.5 truncate">
             <span
               className={clsx(
-                'truncate font-semibold leading-none',
-                view.shortCode && view.primaryText === view.shortCode && 'font-mono font-bold',
+                'truncate font-medium leading-none',
+                view.tone === 'success' && 'text-[var(--studio-text-primary)]',
+                view.shortCode && view.primaryText === view.shortCode && 'font-mono text-[12.5px] font-semibold',
               )}
             >
               {view.primaryText}
@@ -232,9 +237,9 @@ function ExpandedNetworkButton({ triggerRef, open, onToggle, showSpinner, view, 
                 <span aria-hidden="true" className="opacity-40">·</span>
                 <span
                   className={clsx(
-                    'truncate text-[11px] font-medium tabular-nums leading-none',
+                    'truncate text-[12px] font-medium tabular-nums leading-none',
                     view.tone === 'success' || view.tone === 'neutral'
-                      ? 'text-[var(--studio-text-secondary)]'
+                      ? 'text-[var(--studio-text-tertiary)]'
                       : 'opacity-90',
                   )}
                 >
@@ -246,7 +251,7 @@ function ExpandedNetworkButton({ triggerRef, open, onToggle, showSpinner, view, 
         </span>
         <ChevronRight
           size={13}
-          className={clsx('shrink-0 opacity-65 transition-transform duration-150', open && 'translate-x-0.5 opacity-100')}
+          className={clsx('shrink-0 opacity-50 transition-transform duration-150', open && 'translate-x-0.5 opacity-90')}
         />
       </button>
     </StudioTooltip>
@@ -283,7 +288,7 @@ export const SidebarNetworkBeacon: React.FC<SidebarNetworkBeaconProps> = ({
   };
 
   return (
-    <div className="mb-2 w-full" data-app-region="no-drag" style={noDragStyle}>
+    <div className="w-full" data-app-region="no-drag" style={noDragStyle}>
       {isCollapsed ? <CollapsedNetworkButton {...buttonProps} /> : <ExpandedNetworkButton {...buttonProps} />}
       {open && (
         <NetworkStatusPopover
