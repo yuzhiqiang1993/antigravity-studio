@@ -5,12 +5,13 @@ import { announcementReadToken } from '../domain/announcements/announcementLogic
 
 const READ_STORAGE_KEY = 'studio:read_announcements:v2';
 const LEGACY_DISMISSED_KEY = 'studio:dismissed_announcements:v1';
+const AUTO_POPUP_STORAGE_KEY = 'studio:auto_popup_announcements:v1';
 const QUIET_SIDEBAR_KEY = 'studio:quiet_announcement_sidebar:v1';
 
-function readStoredTokens(): string[] {
+function readTokenList(keys: readonly string[]): string[] {
   try {
     const tokens = new Set<string>();
-    for (const key of [LEGACY_DISMISSED_KEY, READ_STORAGE_KEY]) {
+    for (const key of keys) {
       const raw = window.localStorage.getItem(key);
       if (!raw) continue;
       const parsed: unknown = JSON.parse(raw);
@@ -26,9 +27,9 @@ function readStoredTokens(): string[] {
   }
 }
 
-function persistReadTokens(tokens: readonly string[]) {
+function persistTokenList(storageKey: string, tokens: readonly string[]) {
   try {
-    window.localStorage.setItem(READ_STORAGE_KEY, JSON.stringify(tokens.slice(-80)));
+    window.localStorage.setItem(storageKey, JSON.stringify(tokens.slice(-80)));
   } catch {
     // 受限环境下忽略持久化失败
   }
@@ -57,9 +58,11 @@ interface AnnouncementState {
   loaded: boolean;
   dialogOpen: boolean;
   readTokens: string[];
+  autoPopupTokens: string[];
   quietSidebar: boolean;
   loadFeed: (force?: boolean) => Promise<void>;
   openDialog: () => void;
+  openForImportantAutoPopup: (tokens: readonly string[]) => void;
   closeDialog: () => void;
   markAllRead: () => void;
   markItemRead: (item: StudioAnnouncement) => void;
@@ -74,7 +77,8 @@ export const useAnnouncementStore = create<AnnouncementState>((set, get) => ({
   loading: false,
   loaded: false,
   dialogOpen: false,
-  readTokens: readStoredTokens(),
+  readTokens: readTokenList([LEGACY_DISMISSED_KEY, READ_STORAGE_KEY]),
+  autoPopupTokens: readTokenList([AUTO_POPUP_STORAGE_KEY]),
   quietSidebar: readQuietSidebar(),
 
   loadFeed: async (force = false) => {
@@ -98,9 +102,18 @@ export const useAnnouncementStore = create<AnnouncementState>((set, get) => ({
 
   openDialog: () => {
     set({ dialogOpen: true });
-    if (!get().loaded) {
-      void get().loadFeed(false);
+    void get().loadFeed(false);
+  },
+
+  openForImportantAutoPopup: (tokens) => {
+    if (tokens.length === 0) return;
+    const next = new Set(get().autoPopupTokens);
+    for (const token of tokens) {
+      if (token) next.add(token);
     }
+    const merged = Array.from(next).slice(-80);
+    persistTokenList(AUTO_POPUP_STORAGE_KEY, merged);
+    set({ autoPopupTokens: merged, dialogOpen: true });
   },
 
   closeDialog: () => set({ dialogOpen: false }),
@@ -113,7 +126,7 @@ export const useAnnouncementStore = create<AnnouncementState>((set, get) => ({
       next.add(announcementReadToken(item));
     }
     const merged = Array.from(next).slice(-80);
-    persistReadTokens(merged);
+    persistTokenList(READ_STORAGE_KEY, merged);
     set({ readTokens: merged });
   },
 
@@ -122,7 +135,7 @@ export const useAnnouncementStore = create<AnnouncementState>((set, get) => ({
     const current = get().readTokens;
     if (current.includes(token)) return;
     const merged = [...current, token].slice(-80);
-    persistReadTokens(merged);
+    persistTokenList(READ_STORAGE_KEY, merged);
     set({ readTokens: merged });
   },
 

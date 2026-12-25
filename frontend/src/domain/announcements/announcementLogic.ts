@@ -1,13 +1,11 @@
 import type { NavTab } from '../../types';
-import type { StudioAnnouncement, StudioAnnouncementPayload } from '../../types/ipc';
+import type { StudioAnnouncement } from '../../types/ipc';
 
 export type AnnouncementCardKind = 'notice' | 'x_post' | 'release' | 'gemini_reset';
-export type AnnouncementFilterTab = 'all' | 'gemini_reset' | 'x_post' | 'notice';
 
 export interface DisplayAnnouncementItem {
   announcement: StudioAnnouncement;
   kind: AnnouncementCardKind;
-  isHistoricalSummary: boolean;
 }
 
 const DEEP_LINK_TABS: ReadonlySet<NavTab> = new Set<NavTab>([
@@ -60,52 +58,35 @@ export function countUnreadAnnouncements(
   return count;
 }
 
-export function matchesAnnouncementFilter(
-  kind: AnnouncementCardKind,
-  filter: AnnouncementFilterTab,
-): boolean {
-  if (filter === 'all') return true;
-  if (filter === 'notice') return kind === 'notice' || kind === 'release';
-  return kind === filter;
+/**
+ * 找出尚未已读、也尚未自动弹过窗的重要公告（level === 'important'），
+ * 按 id:updated_at 去重：后台编辑更新后 updated_at 推进才会再次弹出。
+ */
+export function findPendingImportantAnnouncements(
+  items: readonly StudioAnnouncement[],
+  readTokens: ReadonlySet<string>,
+  autoPopupTokens: ReadonlySet<string>,
+): StudioAnnouncement[] {
+  const pending: StudioAnnouncement[] = [];
+  for (const item of items) {
+    if (item.level !== 'important') continue;
+    const token = announcementReadToken(item);
+    if (readTokens.has(token) || autoPopupTokens.has(token)) continue;
+    pending.push(item);
+  }
+  return pending;
 }
 
 /**
- * 组装弹窗展示列表：如果生效列表中没有活跃的 gemini_reset 公告，但服务端带回了历史 reset_summary，
- * 追加一条历史参考卡供用户按需查阅与一键刷新，不计入侧栏未读红点。
+ * 严格按后端下发列表顺序组装单列动态列表，不在前端自行拼接或伪造未下发条目。
  */
 export function buildDisplayAnnouncementItems(
   items: readonly StudioAnnouncement[],
-  resetSummary: StudioAnnouncementPayload | undefined,
-  historyFallbackTitle: string,
-  historyFallbackBody: string,
 ): DisplayAnnouncementItem[] {
-  const result: DisplayAnnouncementItem[] = items.map((announcement) => ({
+  return items.map((announcement) => ({
     announcement,
     kind: normalizeAnnouncementKind(announcement.kind),
-    isHistoricalSummary: false,
   }));
-
-  const hasActiveReset = result.some((entry) => entry.kind === 'gemini_reset');
-  if (!hasActiveReset && resetSummary && (resetSummary.event_id || resetSummary.event_at)) {
-    result.push({
-      announcement: {
-        id: `gemini-reset-summary-${resetSummary.event_id || resetSummary.event_at || 'latest'}`,
-        kind: 'gemini_reset',
-        title: historyFallbackTitle,
-        body: historyFallbackBody,
-        level: 'info',
-        action_label: 'Gemini Resets',
-        action_url: resetSummary.attribution_url || 'https://gemini-resets.com/',
-        payload: resetSummary,
-        dismissible: true,
-        pinned: false,
-        updated_at: resetSummary.event_at || 0,
-      },
-      kind: 'gemini_reset',
-      isHistoricalSummary: true,
-    });
-  }
-  return result;
 }
 
 export interface RelativeTimeLabels {
@@ -122,9 +103,7 @@ export function formatAnnouncementRelativeTime(
 ): string {
   if (!unixSec || unixSec <= 0) return '';
   const diffSec = Math.floor(nowMs / 1000) - unixSec;
-  if (diffSec < 0) {
-    return formatShortDateTime(unixSec);
-  }
+  if (diffSec < 0) return formatShortDateTime(unixSec);
   if (diffSec < 60) return labels.justNow;
   if (diffSec < 3600) return labels.minutesAgo(Math.floor(diffSec / 60));
   if (diffSec < 86400) return labels.hoursAgo(Math.floor(diffSec / 3600));

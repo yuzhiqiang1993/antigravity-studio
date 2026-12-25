@@ -6,9 +6,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { useTranslation } from '../../i18n';
 import { useAnnouncementStore } from '../../stores/useAnnouncementStore';
 import {
+  announcementReadToken,
   countUnreadAnnouncements,
-  formatAnnouncementRelativeTime,
-  normalizeAnnouncementKind,
 } from '../../domain/announcements/announcementLogic';
 import { noDragStyle } from '../../utils/windowControls';
 import { StudioTooltip } from '../ui/StudioTooltip';
@@ -45,11 +44,13 @@ function useAnnouncementAutoSync(language: string, loadFeed: (force?: boolean) =
 
 function CollapsedEntryButton({
   highlight,
+  hasUnread,
   title,
   tooltip,
   onOpen,
 }: {
   highlight: boolean;
+  hasUnread: boolean;
   title: string;
   tooltip: string;
   onOpen: () => void;
@@ -70,10 +71,10 @@ function CollapsedEntryButton({
         )}
       >
         <Megaphone size={16} />
-        {highlight && (
+        {hasUnread && (
           <span
             aria-hidden="true"
-            className="absolute right-3 top-2 h-2 w-2 rounded-full bg-[var(--md-sys-color-primary)]"
+            className="absolute right-3 top-2 h-2 w-2 rounded-full bg-rose-600 dark:bg-rose-400"
           />
         )}
       </button>
@@ -113,8 +114,11 @@ function HighlightedEntryCard({
             <Megaphone size={13} className="shrink-0" />
             <span className="truncate leading-none">{title}</span>
           </span>
-          <span className="inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-[var(--md-sys-color-primary)] px-1.5 text-[11px] font-semibold leading-none text-[var(--md-sys-color-on-primary)]">
-            {unreadCount}
+          <span className="inline-flex shrink-0 items-center gap-1.5">
+            <span aria-hidden="true" className="h-[7px] w-[7px] rounded-full bg-rose-600 dark:bg-rose-400" />
+            <span className="text-[11px] font-semibold leading-none text-rose-600 dark:text-rose-400">
+              {unreadCount}
+            </span>
           </span>
         </div>
         <div className="flex items-center justify-between gap-1 pl-[19px] text-[11.5px] text-[var(--studio-text-secondary)]">
@@ -144,34 +148,26 @@ export const SidebarAnnouncementEntry: React.FC<SidebarAnnouncementEntryProps> =
 
   useAnnouncementAutoSync(language, loadFeed);
 
+  const readSet = useMemo(() => new Set(readTokens), [readTokens]);
   const unreadCount = useMemo(
-    () => countUnreadAnnouncements(items, new Set(readTokens)),
-    [items, readTokens],
+    () => countUnreadAnnouncements(items, readSet),
+    [items, readSet],
   );
   const highlight = unreadCount > 0 && !quietSidebar;
 
   const subtitle = useMemo(() => {
-    const resetItem = items.find((item) => normalizeAnnouncementKind(item.kind) === 'gemini_reset');
-    if (!resetItem) return t('announcementEntryUnreadSub', { count: unreadCount });
-    const timeText = formatAnnouncementRelativeTime(
-      resetItem.payload?.scheduled_for || resetItem.payload?.event_at || resetItem.updated_at,
-      {
-        justNow: s.announcementTimeJustNow,
-        minutesAgo: (n) => t('announcementTimeMinutesAgo', { n }),
-        hoursAgo: (n) => t('announcementTimeHoursAgo', { n }),
-        daysAgo: (n) => t('announcementTimeDaysAgo', { n }),
-      },
-    );
-    const key = resetItem.payload?.event_kind === 'scheduled'
-      ? 'announcementEntryScheduledSub'
-      : 'announcementEntryResetSub';
-    return t(key, { time: timeText || s.announcementTimeJustNow });
-  }, [items, unreadCount, s.announcementTimeJustNow, t]);
+    const firstUnread = items.find((item) => !readSet.has(announcementReadToken(item)));
+    if (firstUnread?.title?.trim()) return firstUnread.title.trim();
+    return t('announcementEntryUnreadSub', { count: unreadCount });
+  }, [items, readSet, unreadCount, t]);
+
+  const hasUnread = unreadCount > 0;
 
   if (isCollapsed) {
     return (
       <CollapsedEntryButton
         highlight={highlight}
+        hasUnread={hasUnread}
         title={s.announcementEntryTitle}
         tooltip={s.announcementEntryTooltip}
         onOpen={openDialog}
@@ -202,7 +198,15 @@ export const SidebarAnnouncementEntry: React.FC<SidebarAnnouncementEntryProps> =
           <Megaphone size={14} className="shrink-0 opacity-85" />
           <span className="truncate leading-none">{s.announcementEntryTitle}</span>
         </span>
-        <ChevronRight size={13} className="shrink-0 opacity-55" />
+        <span className="inline-flex shrink-0 items-center gap-1.5">
+          {hasUnread && (
+            <span
+              aria-hidden="true"
+              className="h-[7px] w-[7px] rounded-full bg-rose-600 dark:bg-rose-400"
+            />
+          )}
+          <ChevronRight size={13} className="shrink-0 opacity-55" />
+        </span>
       </button>
     </StudioTooltip>
   );

@@ -9,31 +9,32 @@ const (
 
 // StudioAnnouncementPayload 承载多形态动态公告（官方重置 / X 推文 / 版本图文）的结构化扩展信息。
 type StudioAnnouncementPayload struct {
-	EventID         string   `json:"event_id,omitempty"`
-	EventKind       string   `json:"event_kind,omitempty"`
-	ResetType       string   `json:"reset_type,omitempty"`
-	Scope           string   `json:"scope,omitempty"`
-	EventAt         int64    `json:"event_at,omitempty"`
-	ScheduledFor    int64    `json:"scheduled_for,omitempty"`
-	Author          string   `json:"author,omitempty"`
-	EchoCount       int      `json:"echo_count,omitempty"`
-	Verification    string   `json:"verification,omitempty"`
-	RawText         string   `json:"raw_text,omitempty"`
-	SourceURL       string   `json:"source_url,omitempty"`
-	AvgIntervalDays float64  `json:"avg_interval_days,omitempty"`
-	DaysSinceLast   int      `json:"days_since_last,omitempty"`
-	AttributionText string   `json:"attribution_text,omitempty"`
-	AttributionURL  string   `json:"attribution_url,omitempty"`
-	License         string   `json:"license,omitempty"`
-	InActiveWindow  bool     `json:"in_active_window,omitempty"`
-	TweetURL        string   `json:"tweet_url,omitempty"`
-	AuthorName      string   `json:"author_name,omitempty"`
-	AuthorHandle    string   `json:"author_handle,omitempty"`
-	AuthorAvatar    string   `json:"author_avatar,omitempty"`
-	MediaURLs       []string `json:"media_urls,omitempty"`
-	PublishedAt     int64    `json:"published_at,omitempty"`
-	CoverImageURL   string   `json:"cover_image_url,omitempty"`
-	Highlights      []string `json:"highlights,omitempty"`
+	EventID          string   `json:"event_id,omitempty"`
+	EventKind        string   `json:"event_kind,omitempty"`
+	ResetType        string   `json:"reset_type,omitempty"`
+	Scope            string   `json:"scope,omitempty"`
+	EventAt          int64    `json:"event_at,omitempty"`
+	ScheduledFor     int64    `json:"scheduled_for,omitempty"`
+	Author           string   `json:"author,omitempty"`
+	EchoCount        int      `json:"echo_count,omitempty"`
+	Verification     string   `json:"verification,omitempty"`
+	RawText          string   `json:"raw_text,omitempty"`
+	SourceURL        string   `json:"source_url,omitempty"`
+	AvgIntervalDays  float64  `json:"avg_interval_days,omitempty"`
+	DaysSinceLast    int      `json:"days_since_last,omitempty"`
+	AttributionText  string   `json:"attribution_text,omitempty"`
+	AttributionURL   string   `json:"attribution_url,omitempty"`
+	License          string   `json:"license,omitempty"`
+	InActiveWindow   bool     `json:"in_active_window,omitempty"`
+	ShowRefreshQuota bool     `json:"show_refresh_quota,omitempty"`
+	TweetURL         string   `json:"tweet_url,omitempty"`
+	AuthorName       string   `json:"author_name,omitempty"`
+	AuthorHandle     string   `json:"author_handle,omitempty"`
+	AuthorAvatar     string   `json:"author_avatar,omitempty"`
+	MediaURLs        []string `json:"media_urls,omitempty"`
+	PublishedAt      int64    `json:"published_at,omitempty"`
+	CoverImageURL    string   `json:"cover_image_url,omitempty"`
+	Highlights       []string `json:"highlights,omitempty"`
 }
 
 // StudioAnnouncement 描述由后端按版本、平台和语言动态下发的客户端公告或多形态动态。

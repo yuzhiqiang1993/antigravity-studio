@@ -2538,6 +2538,7 @@ export interface StudioAnnouncementPayload {
   attribution_url?: string;
   license?: string;
   in_active_window?: boolean;
+  show_refresh_quota?: boolean;
   tweet_url?: string;
   author_name?: string;
   author_handle?: string;

@@ -1,24 +1,24 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { Megaphone, RefreshCw } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import type { NavTab } from '../../types';
+import type { StudioAnnouncement } from '../../types/ipc';
 import { useTranslation } from '../../i18n';
 import { StudioApi } from '../../ipc/bindings';
 import { useAnnouncementStore } from '../../stores/useAnnouncementStore';
 import { useAccountStore } from '../../stores/useAccountStore';
+import { useConfigStore } from '../../stores/useConfigStore';
 import { notify } from '../../stores/useNotificationStore';
 import { formatErrorMessage } from '../../utils/errorMessage';
 import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
-import { StudioSegmented, type StudioSegmentedOption } from '../ui/StudioSegmented';
 import { StudioSwitch } from '../ui/StudioSwitch';
 import { StudioTooltip } from '../ui/StudioTooltip';
 import {
   announcementReadToken,
   buildDisplayAnnouncementItems,
   countUnreadAnnouncements,
-  matchesAnnouncementFilter,
+  findPendingImportantAnnouncements,
   parseStudioDeepLink,
-  type AnnouncementFilterTab,
 } from '../../domain/announcements/announcementLogic';
 import { AnnouncementCard } from './AnnouncementCards';
 
@@ -26,44 +26,44 @@ interface AnnouncementHubDialogProps {
   onNavigateTab: (tab: NavTab) => void;
 }
 
-function useAnnouncementHubModel(filter: AnnouncementFilterTab) {
-  const { s, t } = useTranslation();
+function useAnnouncementDialogData() {
   const store = useAnnouncementStore(
     useShallow((st) => ({
       dialogOpen: st.dialogOpen,
       items: st.items,
-      resetSummary: st.resetSummary,
       loading: st.loading,
       readTokens: st.readTokens,
+      autoPopupTokens: st.autoPopupTokens,
       quietSidebar: st.quietSidebar,
+      openForImportantAutoPopup: st.openForImportantAutoPopup,
       closeDialog: st.closeDialog,
       loadFeed: st.loadFeed,
       markAllRead: st.markAllRead,
+      markItemRead: st.markItemRead,
       setQuietSidebar: st.setQuietSidebar,
     })),
   );
+  const onboardingDone = useConfigStore((st) => st.config?.has_completed_onboarding);
   const readSet = useMemo(() => new Set(store.readTokens), [store.readTokens]);
+  const autoPopupSet = useMemo(() => new Set(store.autoPopupTokens), [store.autoPopupTokens]);
   const unreadCount = useMemo(() => countUnreadAnnouncements(store.items, readSet), [store.items, readSet]);
+  const displayItems = useMemo(() => buildDisplayAnnouncementItems(store.items), [store.items]);
 
-  const displayItems = useMemo(() => {
-    const days = store.resetSummary?.days_since_last ?? 0;
-    const historyBody = days > 0 ? t('announcementResetHistoryBody', { days }) : s.announcementResetHistoryBodyToday;
-    return buildDisplayAnnouncementItems(store.items, store.resetSummary, s.announcementResetHistoryTitle, historyBody);
-  }, [store.items, store.resetSummary, s.announcementResetHistoryTitle, s.announcementResetHistoryBodyToday, t]);
+  // 存在未读且未自动弹过窗的重要公告（level === 'important'）时自动弹窗展示，避让首次欢迎引导。
+  useEffect(() => {
+    if (store.dialogOpen || onboardingDone === false) return;
+    const tryAutoPopup = () => {
+      if (document.visibilityState !== 'visible') return;
+      const pending = findPendingImportantAnnouncements(store.items, readSet, autoPopupSet);
+      if (pending.length === 0) return;
+      store.openForImportantAutoPopup(pending.map((item) => announcementReadToken(item)));
+    };
+    tryAutoPopup();
+    document.addEventListener('visibilitychange', tryAutoPopup);
+    return () => document.removeEventListener('visibilitychange', tryAutoPopup);
+  }, [store.dialogOpen, store.items, readSet, autoPopupSet, onboardingDone, store.openForImportantAutoPopup]);
 
-  const tabOptions = useMemo<StudioSegmentedOption<AnnouncementFilterTab>[]>(() => [
-    { value: 'all', label: s.announcementTabAll, count: displayItems.length },
-    { value: 'gemini_reset', label: s.announcementTabReset, count: displayItems.filter((i) => i.kind === 'gemini_reset').length },
-    { value: 'x_post', label: s.announcementTabXPost, count: displayItems.filter((i) => i.kind === 'x_post').length },
-    { value: 'notice', label: s.announcementTabNotice, count: displayItems.filter((i) => i.kind === 'notice' || i.kind === 'release').length },
-  ], [displayItems, s.announcementTabAll, s.announcementTabReset, s.announcementTabXPost, s.announcementTabNotice]);
-
-  const visibleItems = useMemo(
-    () => displayItems.filter((entry) => matchesAnnouncementFilter(entry.kind, filter)),
-    [displayItems, filter],
-  );
-
-  return { ...store, readSet, unreadCount, tabOptions, visibleItems };
+  return { ...store, readSet, unreadCount, displayItems };
 }
 
 const DialogHeaderActions: React.FC<{
@@ -111,28 +111,30 @@ const DialogEmptyState: React.FC = () => {
 };
 
 /**
- * 居中多形态「动态与公告中心」大弹窗（680px 浮岛）：
- * 汇总官方 Gemini 额度重置动态、作者 X 推文卡、版本图文与系统公告。
+ * 居中单列「动态与公告」弹窗（620px 浮岛）：
+ * 无多余分类 Tab，统一单列表混排不同样式 Item，点过即消左轨红点。
  */
 export const AnnouncementHubDialog: React.FC<AnnouncementHubDialogProps> = ({ onNavigateTab }) => {
   const { s, t } = useTranslation();
-  const [filter, setFilter] = useState<AnnouncementFilterTab>('all');
-  const model = useAnnouncementHubModel(filter);
+  const data = useAnnouncementDialogData();
   const isRefreshingAll = useAccountStore((st) => st.isRefreshingAll);
 
-  if (!model.dialogOpen) return null;
+  if (!data.dialogOpen) return null;
 
-  const handleOpenLink = (targetUrl: string) => {
+  const handleActivateItem = (item: StudioAnnouncement, targetUrl?: string) => {
+    data.markItemRead(item);
+    if (!targetUrl) return;
     const deepTab = parseStudioDeepLink(targetUrl);
     if (deepTab) {
-      model.closeDialog();
+      data.closeDialog();
       onNavigateTab(deepTab);
       return;
     }
     void StudioApi.openExternalURL(targetUrl);
   };
 
-  const handleRefreshQuotas = () => {
+  const handleRefreshQuotas = (item: StudioAnnouncement) => {
+    data.markItemRead(item);
     if (isRefreshingAll) return;
     void useAccountStore
       .getState()
@@ -143,57 +145,60 @@ export const AnnouncementHubDialog: React.FC<AnnouncementHubDialogProps> = ({ on
 
   return (
     <StudioDialogScaffold
-      title={s.announcementDialogTitle}
+      title={
+        <span className="inline-flex items-center gap-2">
+          <span>{s.announcementDialogTitle}</span>
+          {data.unreadCount > 0 && (
+            <span className="text-xs font-medium text-rose-600 dark:text-rose-400">
+              {t('announcementUnreadCount', { count: data.unreadCount })}
+            </span>
+          )}
+        </span>
+      }
       subtitle={s.announcementDialogSubtitle}
       icon={<Megaphone size={18} />}
       headerAccessory={
         <DialogHeaderActions
-          unreadCount={model.unreadCount}
-          loading={model.loading}
-          onMarkAllRead={model.markAllRead}
-          onRefresh={() => void model.loadFeed(true)}
+          unreadCount={data.unreadCount}
+          loading={data.loading}
+          onMarkAllRead={data.markAllRead}
+          onRefresh={() => void data.loadFeed(true)}
         />
       }
-      maxWidth={680}
+      maxWidth={620}
       maxHeight="82vh"
-      onDismiss={model.closeDialog}
+      onDismiss={data.closeDialog}
       actionsClassName="justify-between"
       actions={
         <div className="flex w-full flex-wrap items-center justify-between gap-3 text-xs text-[var(--studio-text-tertiary)]">
           <StudioSwitch
             size="sm"
-            checked={model.quietSidebar}
-            onChange={model.setQuietSidebar}
+            checked={data.quietSidebar}
+            onChange={data.setQuietSidebar}
             label={<span className="text-xs text-[var(--studio-text-secondary)]">{s.announcementQuietSidebarLabel}</span>}
           />
           <span>{s.announcementSyncIntervalHint}</span>
         </div>
       }
     >
-      <div className="space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <StudioSegmented size="sm" options={model.tabOptions} value={filter} onChange={setFilter} aria-label={s.announcementDialogTitle} />
+      {data.displayItems.length === 0 ? (
+        <DialogEmptyState />
+      ) : (
+        <div className="space-y-2.5">
+          {data.displayItems.map((entry) => (
+            <AnnouncementCard
+              key={entry.announcement.id}
+              item={entry.announcement}
+              kind={entry.kind}
+              isUnread={!data.readSet.has(announcementReadToken(entry.announcement))}
+              isRefreshingQuotas={isRefreshingAll}
+              onActivateItem={handleActivateItem}
+              onOpenExternalOnly={(url) => void StudioApi.openExternalURL(url)}
+              onRefreshQuotas={handleRefreshQuotas}
+            />
+          ))}
         </div>
-
-        {model.visibleItems.length === 0 ? (
-          <DialogEmptyState />
-        ) : (
-          <div className="space-y-3">
-            {model.visibleItems.map((entry) => (
-              <AnnouncementCard
-                key={entry.announcement.id}
-                item={entry.announcement}
-                kind={entry.kind}
-                isHistoricalSummary={entry.isHistoricalSummary}
-                isUnread={!entry.isHistoricalSummary && !model.readSet.has(announcementReadToken(entry.announcement))}
-                onOpenLink={handleOpenLink}
-                onRefreshQuotas={handleRefreshQuotas}
-                isRefreshingQuotas={isRefreshingAll}
-              />
-            ))}
-          </div>
-        )}
-      </div>
+      )}
     </StudioDialogScaffold>
   );
 };
