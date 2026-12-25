@@ -29,6 +29,8 @@ interface StudioDialogScaffoldProps {
   disableBackdropClose?: boolean;
   /** 是否禁止 Esc 键关闭 */
   disableEscapeKey?: boolean;
+  /** 是否隐藏右上角关闭按钮（用于强制更新等不可关闭的模态流） */
+  hideCloseButton?: boolean;
   /** 自定义遮罩层级（透传给 StudioModalBackdrop），默认 9990 */
   zIndex?: number;
   /** 裸卡片/向导模式：为 true 时不渲染默认 Header 与 Actions 外壳，由 children 全权负责内部排版，但保留统一 Backdrop、圆角 24px、边框阴影与进场 scale+fade 动画 */
@@ -76,6 +78,7 @@ export const StudioDialogScaffold: React.FC<StudioDialogScaffoldProps> = ({
   actionsClassName,
   disableBackdropClose = false,
   disableEscapeKey = false,
+  hideCloseButton = false,
   zIndex,
   bare = false,
   cardClassName,
@@ -132,7 +135,14 @@ export const StudioDialogScaffold: React.FC<StudioDialogScaffoldProps> = ({
           <>
             {/* 1. Header */}
             {(title !== undefined || icon !== undefined || headerAccessory !== undefined) && (
-              <DialogHeader icon={icon} title={title} subtitle={subtitle} headerAccessory={headerAccessory} onDismiss={onDismiss} />
+              <DialogHeader
+                icon={icon}
+                title={title}
+                subtitle={subtitle}
+                headerAccessory={headerAccessory}
+                hideCloseButton={hideCloseButton}
+                onDismiss={onDismiss}
+              />
             )}
 
             {/* 2. Content */}
@@ -242,11 +252,12 @@ function useDialogFocus() {
 }
 
 
-function DialogHeader({icon, title, subtitle, headerAccessory, onDismiss}: {
+function DialogHeader({icon, title, subtitle, headerAccessory, hideCloseButton, onDismiss}: {
   icon: StudioDialogScaffoldProps["icon"];
   title: StudioDialogScaffoldProps["title"];
   subtitle: StudioDialogScaffoldProps["subtitle"];
   headerAccessory: StudioDialogScaffoldProps["headerAccessory"];
+  hideCloseButton: boolean;
   onDismiss: () => void;
 }) {
   return (
@@ -285,15 +296,17 @@ function DialogHeader({icon, title, subtitle, headerAccessory, onDismiss}: {
 
       <div className="flex items-center gap-2 shrink-0">
         {headerAccessory}
-        <button
-          type="button"
-          onClick={onDismiss}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
-          style={{ color: 'var(--studio-text-tertiary)' }}
-          aria-label="Close"
-        >
-          <X size={18} />
-        </button>
+        {!hideCloseButton && (
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+            style={{ color: 'var(--studio-text-tertiary)' }}
+            aria-label="Close"
+          >
+            <X size={18} />
+          </button>
+        )}
       </div>
     </div>
   );

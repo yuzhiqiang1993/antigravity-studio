@@ -353,6 +353,8 @@ export const ZH_COMMON = {
   updateDownloading: "正在下载更新…",
   settingsAutoCheckUpdate: "自动检查更新",
   settingsAutoCheckUpdateDesc: "启动或后台定时检查新版本，有更新时在侧栏提醒。",
+  settingsAutoDownloadUpdate: "自动预下载更新",
+  settingsAutoDownloadUpdateDesc: "发现新版本后在后台静默下载并验签，就绪后可一键重启升级。",
   settingsCheckUpdateBtn: "检查更新",
   settingsCheckingUpdate: "检查中…",
   settingsLatestVersionBadge: "最新版本",

@@ -13,6 +13,8 @@ import {
   countLiveInFlightSessions,
   getDownloadProgressInfo,
   isDownloadConnecting,
+  isSignificantlyBehind,
+  resolveUpdatePolicyNotice,
 } from '../src/domain/update/updatePresentation.ts';
 
 // Render the real content without a DOM portal.
@@ -258,4 +260,80 @@ test('only the update RPC error tag controls the manual rate limit dialog', asyn
     assert.equal(useUpdateStore.getState().showUpdateRestrictedDialog, restricted);
     assert.equal(useUpdateStore.getState().updateRestrictedError, display);
   }
+});
+
+test('required update locks dialog dismissal, blocks ignore, and preserves escape hatches', async () => {
+  const required = {
+    ...release('Antigravity-Studio-1.2.0-macos-arm64.dmg', true, true, true),
+    enforcement: 'required',
+    min_supported_version: '1.2.0',
+    policy_notice: '底层协议变更，请立即升级。',
+    policy_notice_en: 'Protocol changed. Update required.',
+  };
+
+  useUpdateStore.getState().applyEvent(required);
+  assert.equal(useUpdateStore.getState().showUpdateDialog, true);
+  useUpdateStore.getState().dismissUpdateDialog();
+  assert.equal(useUpdateStore.getState().showUpdateDialog, true);
+  useUpdateStore.getState().setBeaconMinimized(true);
+  assert.equal(useUpdateStore.getState().beaconMinimized, false);
+
+  let ignoreCalls = 0;
+  StudioApi.ignoreUpdateVersion = async () => { ignoreCalls++; };
+  await useUpdateStore.getState().ignoreActiveVersion();
+  assert.equal(ignoreCalls, 0);
+
+  const html = render(required, idle);
+  assert.equal(lastScaffoldProps?.hideCloseButton, true);
+  assert.equal(lastScaffoldProps?.disableBackdropClose, true);
+  assert.equal(lastScaffoldProps?.disableEscapeKey, true);
+  assert.equal(lastScaffoldProps?.zIndex, 9995);
+  assert.ok(html.includes('底层协议变更，请立即升级。'));
+  assert.ok(html.includes(s.updateDialogRestrictedOpenReleases));
+  assert.ok(html.includes(s.updateDialogQuitApp));
+  assert.ok(!html.includes(s.updateDialogIgnoreVersion));
+  assert.ok(!html.includes(s.updateDialogLater));
+
+  // 强更下载中允许取消下载以切回手动下载，但不提供后台下载按钮
+  const dlHtml = render(required, { ...idle, status: 'downloading', bytes_downloaded: 1024, total_bytes: 4096, progress_ratio: 0.25 });
+  assert.ok(dlHtml.includes(s.updateDialogCancelDownload));
+  assert.ok(!dlHtml.includes(s.updateDialogBackgroundDownload));
+});
+
+test('recommended update hides ignore and ready optional update auto-prompts once per version', () => {
+  const recommended = {
+    ...release('Antigravity-Studio-1.2.0-macos-arm64.dmg', true, true, true),
+    enforcement: 'recommended',
+    min_recommended_version: '1.2.0',
+    policy_notice: '建议升级以修复稳定性问题。',
+  };
+  useUpdateStore.getState().applyEvent(recommended);
+  assert.equal(useUpdateStore.getState().showUpdateDialog, true);
+  useUpdateStore.getState().dismissUpdateDialog();
+  assert.equal(useUpdateStore.getState().showUpdateDialog, false);
+  // 同版本再次收到事件不再重复打扰
+  useUpdateStore.getState().applyEvent(recommended);
+  assert.equal(useUpdateStore.getState().showUpdateDialog, false);
+
+  const recHtml = render(recommended, idle);
+  assert.equal(Boolean(lastScaffoldProps?.hideCloseButton), false);
+  assert.ok(recHtml.includes(s.updateDialogLater));
+  assert.ok(!recHtml.includes(s.updateDialogIgnoreVersion));
+  assert.ok(recHtml.includes('建议升级以修复稳定性问题。'));
+
+  // 普通更新预下载完成就绪后温和自弹一次，用户关闭后不再反复弹
+  useUpdateStore.getState().reset();
+  const optional = release('Antigravity-Studio-1.2.0-macos-arm64.dmg', true, true, true);
+  useUpdateStore.getState().applyEvent(optional);
+  assert.equal(useUpdateStore.getState().showUpdateDialog, false);
+  const readyState = { ...idle, status: 'completed', file_path: `/tmp/${optional.asset_name}` };
+  useUpdateStore.getState().setDownloadState(readyState);
+  assert.equal(useUpdateStore.getState().showUpdateDialog, true);
+  useUpdateStore.getState().dismissUpdateDialog();
+  useUpdateStore.getState().setDownloadState(readyState);
+  assert.equal(useUpdateStore.getState().showUpdateDialog, false);
+
+  assert.equal(isSignificantlyBehind('1.25.0', '1.27.0'), true);
+  assert.equal(isSignificantlyBehind('1.26.0', '1.27.0'), false);
+  assert.equal(resolveUpdatePolicyNotice({ ...recommended, policy_notice_en: 'Recommended EN' }, 'en-US'), 'Recommended EN');
 });
