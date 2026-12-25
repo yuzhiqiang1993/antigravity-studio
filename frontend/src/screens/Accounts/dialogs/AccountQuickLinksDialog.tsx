@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
   Check,
@@ -32,6 +32,13 @@ import { DEFAULT_COUNTRY_ASSOCIATION_URL } from '../../../domain/quota/accountAn
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation, type I18nDictionary, type I18nKey, type TranslationParams } from '../../../i18n';
+import { useBrowserProfileStore } from '../../../stores/useBrowserProfileStore';
+import { BrowserTargetPicker } from '../../../components/browser/BrowserTargetPicker';
+import {
+  SYSTEM_DEFAULT_TARGET,
+  resolveTargetDisplay,
+} from '../../../domain/browser/targetDisplay';
+import type { BrowserLaunchTarget } from '../../../types/ipc';
 
 interface AccountQuickLinkItem {
   id: string;
@@ -320,13 +327,82 @@ function QuickLinkCard({
   );
 }
 
+function QuickLinksListBody({
+  groups,
+  copiedKey,
+  openTooltip,
+  t,
+  onCopy,
+  onOpen,
+}: {
+  groups: readonly AccountQuickLinkGroup[];
+  copiedKey: string | null;
+  openTooltip: string;
+  t: (key: I18nKey, params?: TranslationParams) => string;
+  onCopy: (item: AccountQuickLinkItem) => void;
+  onOpen: (url: string) => void;
+}) {
+  if (groups.length === 0) {
+    return (
+      <div className="py-10 text-center text-xs text-[var(--studio-text-muted)]">
+        {t('accountsQuickLinksEmpty')}
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-4 pb-1">
+      {groups.map((group) => (
+        <section key={group.id} className="space-y-2">
+          <div className="flex items-center justify-between px-0.5">
+            <h3 className="text-[11px] font-semibold tracking-wide text-[var(--studio-text-muted)]">
+              {t(group.titleKey)}
+            </h3>
+            <span className="font-mono text-[10px] text-[var(--studio-text-muted)]">
+              {group.items.length}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {group.items.map((item) => (
+              <QuickLinkCard
+                key={item.id}
+                item={item}
+                label={t(item.labelKey)}
+                desc={t(item.descKey)}
+                copied={copiedKey === item.id}
+                copyTooltip={t('accountsQuickLinksCopyTooltip')}
+                openTooltip={openTooltip}
+                onCopy={() => onCopy(item)}
+                onOpen={() => onOpen(item.url)}
+              />
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 export const AccountQuickLinksDialog: React.FC<AccountQuickLinksDialogProps> = ({
   onClose,
-  onOpenExternalUrl,
 }) => {
-  const { t } = useTranslation();
+  const { t, s } = useTranslation();
   const [searchQuery, setSearchQuery] = useState('');
   const { copiedKey, triggerCopy } = useCopyFeedback<string>(COPY_FEEDBACK_MS.link);
+  const browserSnapshot = useBrowserProfileStore((st) => st.snapshot);
+  const ensureBrowserLoaded = useBrowserProfileStore((st) => st.ensureLoaded);
+  const openExternalUrl = useBrowserProfileStore((st) => st.openExternalUrl);
+  const [selectedTarget, setSelectedTarget] = useState<BrowserLaunchTarget | null>(null);
+
+  useEffect(() => {
+    void ensureBrowserLoaded();
+  }, [ensureBrowserLoaded]);
+
+  const effectiveTarget = selectedTarget ?? browserSnapshot?.default_target ?? SYSTEM_DEFAULT_TARGET;
+  const targetDisplay = resolveTargetDisplay(browserSnapshot, effectiveTarget, s.browserSystemDefault);
+  const openTooltip =
+    effectiveTarget.mode === 'system_default'
+      ? t('accountsQuickLinksOpenTooltip')
+      : t('browserQuickLinksOpenTooltipDynamic', { target: targetDisplay.label });
 
   const filteredGroups = useMemo(
     () => filterQuickLinkGroups(searchQuery, t),
@@ -358,52 +434,38 @@ export const AccountQuickLinksDialog: React.FC<AccountQuickLinksDialogProps> = (
       }
     >
       <div className="space-y-4 py-1">
-        <StudioTextField
-          value={searchQuery}
-          onValueChange={setSearchQuery}
-          placeholder={t('accountsQuickLinksSearchPlaceholder')}
-          leadingIcon={<Search size={14} className="text-[var(--studio-text-muted)]" />}
-          clearable
-          onClear={() => setSearchQuery('')}
-          height={34}
-          fontSize={12}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <StudioTextField
+            value={searchQuery}
+            onValueChange={setSearchQuery}
+            placeholder={t('accountsQuickLinksSearchPlaceholder')}
+            leadingIcon={<Search size={14} className="text-[var(--studio-text-muted)]" />}
+            clearable
+            onClear={() => setSearchQuery('')}
+            height={34}
+            fontSize={12}
+            className="min-w-[200px] flex-1"
+          />
+          <BrowserTargetPicker
+            snapshot={browserSnapshot}
+            value={effectiveTarget}
+            onChange={setSelectedTarget}
+            size="sm"
+            align="right"
+            className="w-full sm:w-[230px]"
+          />
+        </div>
 
-        {filteredGroups.length === 0 ? (
-          <div className="py-10 text-center text-xs text-[var(--studio-text-muted)]">
-            {t('accountsQuickLinksEmpty')}
-          </div>
-        ) : (
-          <div className="space-y-4 pb-1">
-            {filteredGroups.map((group) => (
-              <section key={group.id} className="space-y-2">
-                <div className="flex items-center justify-between px-0.5">
-                  <h3 className="text-[11px] font-semibold tracking-wide text-[var(--studio-text-muted)]">
-                    {t(group.titleKey)}
-                  </h3>
-                  <span className="font-mono text-[10px] text-[var(--studio-text-muted)]">
-                    {group.items.length}
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {group.items.map((item) => (
-                    <QuickLinkCard
-                      key={item.id}
-                      item={item}
-                      label={t(item.labelKey)}
-                      desc={t(item.descKey)}
-                      copied={copiedKey === item.id}
-                      copyTooltip={t('accountsQuickLinksCopyTooltip')}
-                      openTooltip={t('accountsQuickLinksOpenTooltip')}
-                      onCopy={() => handleCopyLink(item)}
-                      onOpen={() => onOpenExternalUrl(item.url)}
-                    />
-                  ))}
-                </div>
-              </section>
-            ))}
-          </div>
-        )}
+        <QuickLinksListBody
+          groups={filteredGroups}
+          copiedKey={copiedKey}
+          openTooltip={openTooltip}
+          t={t}
+          onCopy={handleCopyLink}
+          onOpen={(url) => {
+            void openExternalUrl(url, { overrideTarget: effectiveTarget, silentSuccess: true });
+          }}
+        />
       </div>
     </StudioDialogScaffold>
   );

@@ -1,5 +1,6 @@
 import {
   EllipsisVertical,
+  Globe,
   Zap,
   Copy,
   FolderOpen, Trash2,
@@ -19,6 +20,7 @@ interface AccountMoreMenuProps {
   onCopyAllAccounts: () => void;
   onExportAccountsToFile: () => void;
   onManageTags: () => void;
+  onOpenBrowserProfiles?: () => void;
   onOpenQuickLinks?: () => void;
   onCleanInvalidAccounts?: () => void;
 }
@@ -69,7 +71,7 @@ export function renderMoreTrigger(
 
 export function renderMoreMenu(
   { isWakeRunning, wakeFinishedCount, wakeTotalCount, onOpenWakeDialog, onCopyAllAccounts,
-    onExportAccountsToFile, onManageTags, onOpenQuickLinks, onCleanInvalidAccounts }: AccountMoreMenuProps,
+    onExportAccountsToFile, onManageTags, onOpenBrowserProfiles, onOpenQuickLinks, onCleanInvalidAccounts }: AccountMoreMenuProps,
   { moreMenuOpen, setMoreMenuOpen, t, validAccountCount }: AccountMoreMenuToolbarState
 ) {
   return (
@@ -125,6 +127,17 @@ export function renderMoreMenu(
           onManageTags();
         }}
       />
+
+      {onOpenBrowserProfiles && (
+        <StudioDropdownMenuItem
+          text={t('browserTopMenuManage')}
+          leadingIcon={<Globe size={16} />}
+          onClick={() => {
+            setMoreMenuOpen(false);
+            onOpenBrowserProfiles();
+          }}
+        />
+      )}
 
       <StudioDropdownMenuItem
         text={t('accountsQuickLinksMenu')}

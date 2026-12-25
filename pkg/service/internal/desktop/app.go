@@ -27,6 +27,7 @@ type Service struct {
 	Export           func(string, model.EncryptedBackupExportRequest) (model.EncryptedBackupExportResult, error)
 	ExportTheme      func(source, packID, outputPath string) (model.ThemePackActionResult, error)
 	PreviewWallpaper func(filePath string) (model.PickedThemeWallpaper, error)
+	OpenURL          func(ctx context.Context, targetURL string) error
 }
 
 // SetWindowBackgroundColor 让窗口及 WebView 的底色跟随前端主题，避免缩放时露出默认底色。
@@ -65,13 +66,16 @@ func (s *Service) GetAppInfo() model.AppInfo {
 	}
 }
 
-// OpenExternalURL 用系统默认浏览器打开外部链接。
+// OpenExternalURL 用已配置的外部浏览器或系统默认浏览器打开外部链接。
 //
 // 仅放行 http/https，避免被当作任意命令执行入口。
 func (s *Service) OpenExternalURL(target string) error {
 	trimmed := strings.TrimSpace(target)
 	if !strings.HasPrefix(trimmed, "http://") && !strings.HasPrefix(trimmed, "https://") {
 		return fmt.Errorf("仅允许打开 http/https 链接: %s", trimmed)
+	}
+	if s.OpenURL != nil {
+		return s.OpenURL(context.Background(), trimmed)
 	}
 	return auth.OpenBrowserURL(context.Background(), trimmed)
 }

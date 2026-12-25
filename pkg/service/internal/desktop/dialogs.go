@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"runtime"
 	"strings"
 	"time"
 
@@ -40,6 +41,26 @@ func (s *Service) PickWorkspaceImportDirectory(title string) (string, error) {
 
 func (s *Service) PickWorkspaceImportFile(title string) (string, error) {
 	return s.pick(title, "选择 .code-workspace 工作区文件", []mygo.FileFilter{{Name: "VS Code Workspace", Extensions: []string{"code-workspace"}}})
+}
+
+// PickBrowserExecutable 弹出文件选择框挑选本机浏览器可执行文件（Windows .exe / macOS .app / Linux 可执行程序）。
+func (s *Service) PickBrowserExecutable(title string) (string, error) {
+	win := s.Window()
+	if strings.TrimSpace(title) == "" {
+		title = "选择浏览器可执行文件"
+	}
+	var filters []mygo.FileFilter
+	switch runtime.GOOS {
+	case "windows":
+		filters = []mygo.FileFilter{{Name: "Browser Executable", Extensions: []string{"exe"}}}
+	case "darwin":
+		filters = []mygo.FileFilter{{Name: "Applications", Extensions: []string{"app"}}}
+	}
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Title: title, Directory: false, Filters: filters})
+	if err != nil || len(paths) == 0 {
+		return "", err
+	}
+	return strings.TrimSpace(paths[0]), nil
 }
 
 // ExportEncryptedBackup 弹出保存对话框并导出单文件端到端加密备份 (.agysync)。

@@ -21,6 +21,9 @@ export function useAccountsDialogState(params: {
   const [accountForTags, setAccountForTags] = useState<AccountInfo | null>(null);
   const [showManageTagsModal, setShowManageTagsModal] = useState(false);
   const [showQuickLinksModal, setShowQuickLinksModal] = useState(false);
+  const [showBrowserProfilesModal, setShowBrowserProfilesModal] = useState(false);
+  const [showAccountBrowserModal, setShowAccountBrowserModal] = useState(false);
+  const [accountForBrowser, setAccountForBrowser] = useState<AccountInfo | null>(null);
   const [showProxyModal, setShowProxyModal] = useState(false);
   const [accountForProxy, setAccountForProxy] = useState<AccountInfo | null>(null);
   const [showQuotaRefreshModal, setShowQuotaRefreshModal] = useState(false);
@@ -63,6 +66,12 @@ export function useAccountsDialogState(params: {
     setShowManageTagsModal,
     showQuickLinksModal,
     setShowQuickLinksModal,
+    showBrowserProfilesModal,
+    setShowBrowserProfilesModal,
+    showAccountBrowserModal,
+    setShowAccountBrowserModal,
+    accountForBrowser,
+    setAccountForBrowser,
     showProxyModal,
     setShowProxyModal,
     accountForProxy,

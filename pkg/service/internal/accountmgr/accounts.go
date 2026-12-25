@@ -94,6 +94,9 @@ func (s *Service) DeleteAccount(id string) error {
 	if err := s.Accounts.DeleteAccount(id); err != nil {
 		return err
 	}
+	if s.UnbindAccountBrowser != nil {
+		s.UnbindAccountBrowser(id)
+	}
 	if deletedEmail != "" {
 		s.Sync.RecordAccountDeletions(deletedEmail)
 	}

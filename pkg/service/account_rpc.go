@@ -14,6 +14,10 @@ func (s *StudioService) accounts() *accountmgr.Service {
 		Catalog: s.catalogProbe, Sync: &s.syncCoord, Tasks: &s.lifecycle, Quotas: s.quotaService,
 		Window: s.window, UserAgent: s.officialUserAgentProvider, GatewayPort: s.gatewayPort, EnforceRelay: s.enforceRelayAccountCountGuard,
 		HostChanged: func() { s.upstream().HostAccountChanged() }, Notify: s.notifyDesktop,
+		OpenBrowserURL:        s.browserManager().OpenURL,
+		SetPendingOAuthBind:   s.setPendingOAuthBrowserBind,
+		ApplyPendingOAuthBind: s.applyPendingOAuthBrowserBind,
+		UnbindAccountBrowser:  s.browserManager().UnbindAccount,
 	}
 	if s.eventBus != nil {
 		a.Events = s.eventBus
@@ -123,9 +127,19 @@ func (s *StudioService) StartAccountReauthorization(accountID string, openBrowse
 	return s.accounts().StartAccountReauthorization(accountID, openBrowser)
 }
 
+// StartAccountReauthorizationWithOptions 按指定或已绑定的浏览器 Profile 拉起账号重新授权。
+func (s *StudioService) StartAccountReauthorizationWithOptions(accountID string, opts model.StartOAuthBrowserOptions) (*auth.OAuthURLResponse, error) {
+	return s.accounts().StartAccountReauthorizationWithOptions(accountID, opts)
+}
+
 // StartGoogleOAuth 启动本地回调监听并生成 Google 授权 URL
 func (s *StudioService) StartGoogleOAuth(openBrowser bool) (*auth.OAuthURLResponse, error) {
 	return s.accounts().StartGoogleOAuth(openBrowser)
+}
+
+// StartGoogleOAuthWithOptions 按指定浏览器/Profile 拉起 Google OAuth，并在授权成功后可选自动绑定给新账号。
+func (s *StudioService) StartGoogleOAuthWithOptions(opts model.StartOAuthBrowserOptions) (*auth.OAuthURLResponse, error) {
+	return s.accounts().StartGoogleOAuthWithOptions(opts)
 }
 
 // CancelOAuthFlow 取消当前正在进行的 Google OAuth 流程

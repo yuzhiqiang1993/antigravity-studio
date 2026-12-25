@@ -101,6 +101,7 @@ interface AccountsTopBarProps {
   selectedTag: string | null;
   onSelectTag: (tag: string | null) => void;
   onManageTags: () => void;
+  onOpenBrowserProfiles?: () => void;
   onOpenQuickLinks?: () => void;
   onOpenWakeDialog: () => void;
   isWakeRunning: boolean;

@@ -14,20 +14,57 @@ const defaultOAuthWaitSeconds = 120
 
 // StartGoogleOAuth 启动本地回调监听并生成 Google 授权 URL
 func (s *Service) StartGoogleOAuth(openBrowser bool) (*auth.OAuthURLResponse, error) {
-	return s.OAuth.StartOAuthFlow(openBrowser)
+	return s.StartGoogleOAuthWithOptions(model.StartOAuthBrowserOptions{OpenBrowser: openBrowser})
+}
+
+// StartGoogleOAuthWithOptions 支持指定浏览器/Profile 拉起 Google OAuth，并在授权成功后可选自动绑定给新账号。
+func (s *Service) StartGoogleOAuthWithOptions(opts model.StartOAuthBrowserOptions) (*auth.OAuthURLResponse, error) {
+	s.recordPendingOAuthBind(opts)
+	return s.OAuth.StartOAuthFlowWithOpener(opts.OpenBrowser, nil, s.buildOAuthOpener("", opts.Target))
 }
 
 // StartAccountReauthorization 补授权始终使用仓储中的真实邮箱和账号专属代理。
 func (s *Service) StartAccountReauthorization(accountID string, openBrowser bool) (*auth.OAuthURLResponse, error) {
+	return s.StartAccountReauthorizationWithOptions(accountID, model.StartOAuthBrowserOptions{OpenBrowser: openBrowser})
+}
+
+// StartAccountReauthorizationWithOptions 支持以账号绑定或临时指定的浏览器 Profile 拉起补授权页。
+func (s *Service) StartAccountReauthorizationWithOptions(accountID string, opts model.StartOAuthBrowserOptions) (*auth.OAuthURLResponse, error) {
 	account, err := s.Accounts.GetAccount(s.Tasks.OperationContext(), accountID)
 	if err != nil || account.ID != accountID || !model.IsValidAccountEmail(account.Profile.Email) {
 		return nil, fmt.Errorf("目标账号不存在")
 	}
-	return s.OAuth.StartOAuthFlowForAccount(openBrowser, account)
+	s.recordPendingOAuthBind(opts)
+	return s.OAuth.StartOAuthFlowWithOpener(opts.OpenBrowser, account, s.buildOAuthOpener(account.ID, opts.Target))
+}
+
+func (s *Service) recordPendingOAuthBind(opts model.StartOAuthBrowserOptions) {
+	if s.SetPendingOAuthBind == nil {
+		return
+	}
+	if opts.AutoBindAccount && opts.Target != nil && opts.Target.Mode != model.BrowserTargetSystemDefault {
+		cp := *opts.Target
+		s.SetPendingOAuthBind(&cp)
+		return
+	}
+	s.SetPendingOAuthBind(nil)
+}
+
+func (s *Service) buildOAuthOpener(accountID string, override *model.BrowserLaunchTarget) func(context.Context, string) error {
+	if s.OpenBrowserURL == nil {
+		return nil
+	}
+	return func(ctx context.Context, targetURL string) error {
+		_, err := s.OpenBrowserURL(ctx, targetURL, accountID, override)
+		return err
+	}
 }
 
 // CancelOAuthFlow 取消当前正在进行的 Google OAuth 流程
 func (s *Service) CancelOAuthFlow() {
+	if s.SetPendingOAuthBind != nil {
+		s.SetPendingOAuthBind(nil)
+	}
 	s.OAuth.CancelAuthorization()
 }
 
@@ -56,6 +93,9 @@ func (s *Service) commitSignIn(acc *model.AccountInfo) (*model.AccountInfo, erro
 		return nil, fmt.Errorf("登录的账号已被移除")
 	}
 	s.Sync.ClearAccountTombstones(acc.Profile.Email)
+	if s.ApplyPendingOAuthBind != nil {
+		s.ApplyPendingOAuthBind(acc.ID)
+	}
 	s.emitMutation()
 	s.RefreshAfterSignIn(acc)
 	projected := ForIPC(*acc)

@@ -119,6 +119,11 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 
 // StartOAuthFlowForAccount 用同一个授权流程处理新增账号和指定账号的重新登录。
 func (m *OAuthFlowManager) StartOAuthFlowForAccount(openBrowser bool, target *model.AccountInfo) (*OAuthURLResponse, error) {
+	return m.StartOAuthFlowWithOpener(openBrowser, target, nil)
+}
+
+// StartOAuthFlowWithOpener 允许调用方注入自定义浏览器打开器（用于指定浏览器/Profile 拉起授权页）。
+func (m *OAuthFlowManager) StartOAuthFlowWithOpener(openBrowser bool, target *model.AccountInfo, customOpen func(context.Context, string) error) (*OAuthURLResponse, error) {
 	m.mu.Lock()
 
 	// 原子切换当前授权，旧回调的退出等待放在锁外。
@@ -176,6 +181,9 @@ func (m *OAuthFlowManager) StartOAuthFlowForAccount(openBrowser bool, target *mo
 
 	authURL := fmt.Sprintf("%s?%s", GoogleAuthURL, params.Encode())
 	opener := m.openURL
+	if opener == nil && customOpen != nil {
+		opener = customOpen
+	}
 	m.mu.Unlock()
 	previous.shutdownCallback()
 

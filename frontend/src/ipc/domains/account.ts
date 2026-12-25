@@ -17,6 +17,7 @@ import type {
   QuotaRefreshResult,
   QuotaRefreshState,
   RelayServingAssignment,
+  StartOAuthBrowserOptions,
 } from "../../types/ipc";
 
 export type AccountDebugEndpoint = "loadCodeAssist" | "retrieveUserQuotaSummary" | "fetchAvailableModels" | "streamGenerateContent";
@@ -124,9 +125,18 @@ export const accountApi = {
   startAccountReauthorization: (accountId: string, openBrowser: boolean): Promise<OAuthURLResponse | null> =>
     StudioService.startAccountReauthorization(accountId, openBrowser),
 
+  startAccountReauthorizationWithOptions: (
+    accountId: string,
+    opts: StartOAuthBrowserOptions,
+  ): Promise<OAuthURLResponse | null> =>
+    StudioService.startAccountReauthorizationWithOptions(accountId, opts),
+
   startGoogleOAuth: async (openBrowser: boolean = true): Promise<OAuthURLResponse | null> => {
     return await StudioService.startGoogleOAuth(openBrowser);
   },
+
+  startGoogleOAuthWithOptions: (opts: StartOAuthBrowserOptions): Promise<OAuthURLResponse | null> =>
+    StudioService.startGoogleOAuthWithOptions(opts),
 
   submitOAuthCode: async (code: string): Promise<AccountInfo | null> => {
     return await StudioService.submitOAuthCode(code);

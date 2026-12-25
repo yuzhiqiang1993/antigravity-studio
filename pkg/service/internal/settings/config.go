@@ -134,6 +134,7 @@ func (s *Service) SaveConfig(cfg model.AppConfig) error {
 		cfg.HostExperiments = normalizedExperiments
 		cfg.ThemeProfile = model.NormalizeThemeProfileConfig(cfg.ThemeProfile)
 		cfg.CustomRuntimeModelSlots = current.CustomRuntimeModelSlots
+		cfg.ExternalBrowser = current.ExternalBrowser
 		if !reflect.DeepEqual(cfg.ModelRouteVariants, current.ModelRouteVariants) ||
 			!reflect.DeepEqual(cfg.ProviderModelBindings, current.ProviderModelBindings) ||
 			!reflect.DeepEqual(cfg.Providers, current.Providers) {

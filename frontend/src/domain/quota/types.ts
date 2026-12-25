@@ -309,6 +309,7 @@ export interface AccountCardActions {
   onDelete: () => void;
   onTogglePin?: (() => void) | null;
   onConfigureProxy?: (() => void) | null;
+  onConfigureBrowser?: (() => void) | null;
   onNavigateToSession?: ((sessionId: string) => void) | null;
   onManageTags?: (() => void) | null;
   onEditNote?: ((anchorEl?: HTMLElement | null) => void) | null;

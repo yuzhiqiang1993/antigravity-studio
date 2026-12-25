@@ -1,7 +1,7 @@
 import React from 'react';
 import type { TranslationContext } from '../../../i18n';
 import { copyTextToClipboard } from '../../../utils/clipboard';
-import { Bot, Key, Zap, Network, Trash2, Tags, Pin, Braces, Ticket, ShieldCheck, NotebookPen, Sparkles } from 'lucide-react';
+import { Bot, Globe, Key, Zap, Network, Trash2, Tags, Pin, Braces, Ticket, ShieldCheck, NotebookPen, Sparkles } from 'lucide-react';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from '../../../components/ui/StudioMenu';
 import type { AccountCardActions, AccountCardState, UltraTier } from '../../../domain/quota/types';
 
@@ -89,6 +89,13 @@ export const AccountCardMenu: React.FC<{
           text={s.accountsProxyConfigTitle}
           leadingIcon={<Network size={16} />}
           onClick={closeThen(onClose, actions.onConfigureProxy)}
+        />
+      )}
+      {actions.onConfigureBrowser && (
+        <StudioDropdownMenuItem
+          text={s.browserAccountMenuLabel}
+          leadingIcon={<Globe size={16} />}
+          onClick={closeThen(onClose, actions.onConfigureBrowser)}
         />
       )}
       {state.isDebugMode && actions.onDebugAPI && (

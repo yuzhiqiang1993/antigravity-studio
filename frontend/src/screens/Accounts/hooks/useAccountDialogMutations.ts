@@ -6,6 +6,7 @@ import { useTranslation } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { useConfigStore } from '../../../stores/useConfigStore';
+import { useBrowserProfileStore } from '../../../stores/useBrowserProfileStore';
 import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { maskEmail, type AccountProxyConfig } from '../../../domain/quota/types';
 import type { AccountSwitchConfirmPayload } from '../dialogs/AccountSwitchDialog';
@@ -264,7 +265,7 @@ function useAccountSettingMutations(
   );
 
   const openExternalUrl = useCallback((url: string) => {
-    void StudioApi.openExternalURL(url).catch(() => {});
+    void useBrowserProfileStore.getState().openExternalUrl(url, { silentSuccess: true });
   }, []);
 
   return { saveProxyConfig, testProxyConfig, saveQuotaRefreshConfig, openExternalUrl };
