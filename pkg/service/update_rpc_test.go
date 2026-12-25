@@ -248,3 +248,40 @@ func TestUpdateManagerRefreshesTransportWhenRegistryChanges(t *testing.T) {
 		t.Fatal("expected checker to refresh when transport changes")
 	}
 }
+
+func TestAutoDownloadClaimCancelSuppressionAndNotifyDedup(t *testing.T) {
+	mgr := updatemgr.NewTestManager(updatemgr.TestManagerOptions{
+		Release: &model.ReleaseInfo{TagName: "v99.1.0"},
+		Asset:   &model.ReleaseAsset{Name: "Antigravity-Studio-99.1.0-macos-arm64.dmg", SizeBytes: 1024},
+	})
+
+	// 关闭自动下载开关时，普通更新不应触发自动下载；强更仍允许自动拉取。
+	if mgr.ClaimAutoDownload("99.1.0", model.UpdateEnforcementNone, false) {
+		t.Fatal("auto-download must respect disabled user preference for optional updates")
+	}
+	if !mgr.ClaimAutoDownload("99.1.0", model.UpdateEnforcementRequired, false) {
+		t.Fatal("required update should still claim auto-download once")
+	}
+	// 同版本不可重复占位自动下载。
+	if mgr.ClaimAutoDownload("99.1.0", model.UpdateEnforcementRequired, true) {
+		t.Fatal("same version must not claim auto-download twice")
+	}
+
+	// 用户手动取消后，抑制该版本再次自动下载。
+	mgr2 := updatemgr.NewTestManager(updatemgr.TestManagerOptions{
+		Release: &model.ReleaseInfo{TagName: "v99.2.0"},
+		Asset:   &model.ReleaseAsset{Name: "Antigravity-Studio-99.2.0-macos-arm64.dmg", SizeBytes: 1024},
+	})
+	mgr2.CancelDownload(nil)
+	if mgr2.ClaimAutoDownload("99.2.0", model.UpdateEnforcementRequired, true) {
+		t.Fatal("user-canceled version must suppress subsequent auto-download")
+	}
+
+	// 每个版本的发现通知与就绪通知各自去重，最多触发一次。
+	if !mgr2.ClaimNotification("99.2.0", false) || mgr2.ClaimNotification("99.2.0", false) {
+		t.Fatal("available notification must fire once per version")
+	}
+	if !mgr2.ClaimNotification("99.2.0", true) || mgr2.ClaimNotification("99.2.0", true) {
+		t.Fatal("ready notification must fire once per version")
+	}
+}

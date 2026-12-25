@@ -250,6 +250,13 @@ func buildResultResolvedWithKey(release *model.ReleaseInfo, currentVersion, goos
 		result.CanLaunch = canLaunchInstaller(goos, goarch, asset.Name)
 		result.CanAutoInstall = canAutoInstall(goos, goarch, asset.Name)
 	}
+	if policy := evaluateUpdatePolicy(release, currentVersion, publicKey); policy.Enforcement != "" {
+		result.Enforcement = policy.Enforcement
+		result.MinSupportedVersion = policy.MinSupportedVersion
+		result.MinRecommendedVersion = policy.MinRecommendedVersion
+		result.PolicyNotice = policy.PolicyNotice
+		result.PolicyNoticeEn = policy.PolicyNoticeEn
+	}
 	return result
 }
 

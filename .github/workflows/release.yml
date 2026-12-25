@@ -14,6 +14,22 @@ on:
         description: '是否标记为预发布 (Pre-release)'
         type: boolean
         default: false
+      min_supported_version:
+        description: '可选：最低兼容版本（低于此版本强制更新，日常留空）'
+        required: false
+        default: ''
+      min_recommended_version:
+        description: '可选：最低建议版本（低于此版本禁止忽略并主动弹窗，日常留空）'
+        required: false
+        default: ''
+      policy_notice:
+        description: '可选：强更/建议更新原因说明（中文，<=300字）'
+        required: false
+        default: ''
+      policy_notice_en:
+        description: '可选：强更/建议更新原因说明（英文，<=300字）'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -241,6 +257,10 @@ jobs:
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
           TAG: ${{ needs.init-release.outputs.tag_name }}
           VERSION: ${{ needs.init-release.outputs.version }}
+          MIN_SUPPORTED_VERSION: ${{ inputs.min_supported_version || '' }}
+          MIN_RECOMMENDED_VERSION: ${{ inputs.min_recommended_version || '' }}
+          POLICY_NOTICE: ${{ inputs.policy_notice || '' }}
+          POLICY_NOTICE_EN: ${{ inputs.policy_notice_en || '' }}
         run: |
           set -euo pipefail
           : "${UPDATE_SIGNING_PRIVATE_KEY:?发布必须配置签名私钥}"
@@ -305,7 +325,11 @@ jobs:
           PRERELEASE=$(jq -r '.isPrerelease' release.json)
           go run scripts/sign-manifest.go generate-latest \
             -tag "$TAG" -body-file body.txt -repo "$TARGET_REPO" \
-            -out latest.json -assets-json assets.json -files-dir verified -prerelease="$PRERELEASE"
+            -out latest.json -assets-json assets.json -files-dir verified -prerelease="$PRERELEASE" \
+            -min-supported-version "$MIN_SUPPORTED_VERSION" \
+            -min-recommended-version "$MIN_RECOMMENDED_VERSION" \
+            -policy-notice "$POLICY_NOTICE" \
+            -policy-notice-en "$POLICY_NOTICE_EN"
           assert_draft
           gh release upload "$TAG" latest.json --repo "$TARGET_REPO" --clobber
           gh release download "$TAG" --repo "$TARGET_REPO" --dir verified-latest --pattern "latest.json"

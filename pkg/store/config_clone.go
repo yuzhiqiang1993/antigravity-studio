@@ -125,6 +125,7 @@ func cloneAppConfigStruct(cfg model.AppConfig) model.AppConfig {
 	cfg.LastSwitchApplyToIDE = clonePtr(cfg.LastSwitchApplyToIDE)
 	cfg.LastSwitchApplyToAppCLI = clonePtr(cfg.LastSwitchApplyToAppCLI)
 	cfg.IgnoredVersion = clonePtr(cfg.IgnoredVersion)
+	cfg.AutoDownloadUpdate = clonePtr(cfg.AutoDownloadUpdate)
 	cfg.QuotaBackgroundAutoRefreshEnabled = clonePtr(cfg.QuotaBackgroundAutoRefreshEnabled)
 	cfg.CustomPricingPath = clonePtr(cfg.CustomPricingPath)
 	cfg.PricingOverrides = clonePricingOverrides(cfg.PricingOverrides)

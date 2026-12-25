@@ -26,6 +26,12 @@ func (c AppConfig) IsLocalControlEnabled() bool {
 	return c.LocalControlEnabled == nil || *c.LocalControlEnabled
 }
 
+// IsAutoDownloadUpdateEnabled 返回发现新版本后是否在后台自动预下载（支持自动安装的平台）。
+// 未显式配置（nil）时默认开启，兼容老版本 config.v2.json 平滑生效。
+func (c AppConfig) IsAutoDownloadUpdateEnabled() bool {
+	return c.AutoDownloadUpdate == nil || *c.AutoDownloadUpdate
+}
+
 // NormalizeThemeMode 将应用主题模式归一为 "light" / "dark" / "system"；
 // 缺省或非法值回退默认深色 "dark"，与配置默认值及前端主题存储保持一致。
 func NormalizeThemeMode(mode string) string {
@@ -67,6 +73,7 @@ type AppConfig struct {
 	ThemePalette                    string                             `json:"theme_palette"`
 	ThemeProfile                    ThemeProfileConfig                 `json:"theme_profile,omitempty"`
 	AutoCheckUpdate                 bool                               `json:"auto_check_update"`
+	AutoDownloadUpdate              *bool                              `json:"auto_download_update,omitempty"`
 	IgnoredVersion                  *string                            `json:"ignored_version"`
 	LastCheckUpdateTimestamp        int64                              `json:"last_check_update_timestamp"`
 	DeveloperMode                   bool                               `json:"developer_mode"`

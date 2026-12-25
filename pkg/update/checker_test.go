@@ -714,3 +714,63 @@ func TestDownloadEmbeddedManifestAndCacheReuse(t *testing.T) {
 		t.Fatal("expected verifyDownloadedArtifact to reject tampered file")
 	}
 }
+
+func TestSignedUpdatePolicyEvaluation(t *testing.T) {
+	pubKey, privKey := testKeyPair(t)
+	dmgName := "Antigravity-Studio-1.29.0-macos-arm64.dmg"
+	dummySHA := strings.Repeat("cd", sha256.Size)
+	dmgAsset := model.ReleaseAsset{
+		Name:        dmgName,
+		DownloadURL: "https://github.com/example/releases/download/v1.29.0/" + dmgName,
+		SizeBytes:   128,
+	}
+	rm := model.ReleaseManifest{
+		Version:               "1.29.0",
+		Assets:                []model.ReleaseManifestAsset{{AssetName: dmgName, SHA256: dummySHA, Size: 128}},
+		MinSupportedVersion:   "1.25.0",
+		MinRecommendedVersion: "1.28.0",
+		PolicyNotice:          "核心协议已升级，请及时更新。",
+		PolicyNoticeEn:        "Protocol upgraded; please update.",
+	}
+	rel := embeddedReleaseFixture(t, privKey, "1.29.0", rm, dmgAsset)
+
+	// 低于最低兼容版本触发 required（即使平台无直链资产也必须保留强更策略）
+	reqMac := buildResultResolvedWithKey(rel, "1.24.9", "darwin", "arm64", pubKey)
+	if reqMac.Enforcement != model.UpdateEnforcementRequired || reqMac.MinSupportedVersion != "1.25.0" || reqMac.PolicyNotice != rm.PolicyNotice {
+		t.Fatalf("expected required enforcement for 1.24.9, got %+v", reqMac)
+	}
+	reqLinux := buildResultResolvedWithKey(rel, "1.24.9", "linux", "amd64", pubKey)
+	if reqLinux.Enforcement != model.UpdateEnforcementRequired || reqLinux.DownloadURL != "" {
+		t.Fatalf("expected required enforcement without direct download on unmatched platform, got %+v", reqLinux)
+	}
+
+	// 介于最低兼容版本与建议版本之间触发 recommended
+	rec := buildResultResolvedWithKey(rel, "1.25.0", "darwin", "arm64", pubKey)
+	if rec.Enforcement != model.UpdateEnforcementRecommended || rec.MinRecommendedVersion != "1.28.0" {
+		t.Fatalf("expected recommended enforcement for 1.25.0, got %+v", rec)
+	}
+
+	// 达到建议版本但落后最新版时按普通可选更新处理，不误带策略提示
+	opt := buildResultResolvedWithKey(rel, "1.28.0", "darwin", "arm64", pubKey)
+	if opt.Enforcement != "" || opt.PolicyNotice != "" {
+		t.Fatalf("expected optional update without enforcement for 1.28.0, got %+v", opt)
+	}
+
+	// 签名无效时绝不采信策略
+	forged := *rel
+	forged.SignatureB64 = base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))
+	untrusted := buildResultResolvedWithKey(&forged, "1.20.0", "darwin", "arm64", pubKey)
+	if untrusted.Enforcement != "" || untrusted.DownloadURL != "" {
+		t.Fatalf("forged signature must never trigger enforcement or download: %+v", untrusted)
+	}
+
+	// 误配置高于发布版本本身的 minSupportedVersion 应被忽略，避免死循环强更
+	badRM := rm
+	badRM.MinSupportedVersion = "1.30.0"
+	badRM.MinRecommendedVersion = ""
+	badRel := embeddedReleaseFixture(t, privKey, "1.29.0", badRM, dmgAsset)
+	safe := buildResultResolvedWithKey(badRel, "1.20.0", "darwin", "arm64", pubKey)
+	if safe.Enforcement != "" {
+		t.Fatalf("boundary above release version must be ignored, got %+v", safe)
+	}
+}
