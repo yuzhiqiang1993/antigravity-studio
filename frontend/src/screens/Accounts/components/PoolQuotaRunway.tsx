@@ -129,6 +129,7 @@ interface PoolQuotaActionProps {
   onFilterPool?: (() => void) | null;
   onOpenSettings?: (() => void) | null;
   onSelectUltraTier?: ((acc: AccountInfo, ultraTier: UltraTierPreference) => void) | null;
+  onOpenQuotaValue?: ((opts?: { family?: 'claude' | 'gemini' }) => void) | null;
 }
 
 const PANEL_WIDTH = 384;

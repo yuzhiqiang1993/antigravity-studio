@@ -673,4 +673,6 @@ export const ZH_SETTINGS = {
   aboutQuickLinksTitle: "文档与常用入口",
   aboutLicenseLabel: "MIT 开源协议",
   aboutBuiltWith: "基于 Go · MyGo · React 构建",
+  settingsCommunityQuotaShareTitle: "匿名共享套餐额度统计",
+  settingsCommunityQuotaShareDesc: "周期结束后只上传套餐档位和估算用量，不传邮箱、密钥或对话内容。关掉后照样能看社区汇总。",
 } as const;

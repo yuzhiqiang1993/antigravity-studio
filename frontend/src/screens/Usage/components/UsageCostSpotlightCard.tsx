@@ -26,7 +26,7 @@ interface UsageCostSpotlightCardProps {
   onQuickConfigureUnpriced?: () => void;
 }
 
-function SpotlightCurrencySwitch({
+export function SpotlightCurrencySwitch({
   currency,
   isDark,
   onChange,

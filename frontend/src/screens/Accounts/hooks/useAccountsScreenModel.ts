@@ -16,10 +16,12 @@ import { useRelayConfigActions } from './useRelayConfigActions';
 import { useAccountsListPipeline } from './useAccountsListPipeline';
 import type { QuotaRefreshConfirmTarget } from '../dialogs/QuotaRefreshConfirmDialog';
 import type { AccountNoteEditorTarget } from '../dialogs/AccountNotePopover';
+import type { QuotaValueTierKey } from '../../../domain/usage/quotaValueLogic';
 
 export interface AccountsScreenProps {
   onRefresh?: () => void;
   onNavigateToSession?: (sessionId: string) => void;
+  onOpenQuotaValue?: (opts?: { family?: 'claude' | 'gemini'; tier?: QuotaValueTierKey }) => void;
 }
 
 interface AccountRelayDialogBridge {

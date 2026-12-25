@@ -1,8 +1,14 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import { BarChart3, Gauge } from 'lucide-react';
 import { DEFAULT_CNY_RATE } from '../../domain/usage/usageNumberFormatter';
 import { useConfigStore } from '../../stores/useConfigStore';
+import { useUsageStore, type UsageSubView } from '../../stores/useUsageStore';
 import { useIsDarkTheme } from '../../hooks/useIsDarkTheme';
+import { useTranslation } from '../../i18n';
+import { noDragStyle, topBarDragRegionStyle } from '../../utils/windowControls';
 import { StudioDateRangePicker } from '../../components/ui/StudioDateRangePicker';
+import { StudioSegmented } from '../../components/ui/StudioSegmented';
+import { QuotaValueEntryPill } from '../../components/shared/QuotaValueEntryPill';
 import { ModelPricingOverrideDialog } from '../../components/shared/ModelPricingOverrideDialog';
 import { UsageToolbar } from './components/UsageToolbar';
 import { UsageDashboardSkeleton } from './components/UsageDashboardSkeleton';
@@ -11,6 +17,7 @@ import { UsageSummaryCompositionCard } from './components/UsageSummaryCompositio
 import { UsageModelLedgerCard } from './components/UsageModelLedgerCard';
 import { UsageTrendPulseCard } from './components/UsageTrendPulseCard';
 import { UsageSourceBreakdownCard } from './components/UsageSourceBreakdownCard';
+import { QuotaValueView } from './components/QuotaValueView';
 import type { UsageStatsController } from '../../domain/usage/usageStatsController';
 import { useUsageQuery } from './hooks/useUsageQuery';
 import { useUsageWorkbenchState } from './hooks/useUsageWorkbenchState';
@@ -92,26 +99,29 @@ function UsageSummary({ stats, wb, isDark }: {
   );
 }
 
-interface UsageScreenProps {
+function UsageOverviewPane({
+  controller,
+  isDark,
+  onNavigateToSession,
+}: {
   controller: UsageStatsController;
+  isDark: boolean;
   onNavigateToSession?: (sessionId: string) => void;
-}
-
-export const UsageScreen: React.FC<UsageScreenProps> = ({ controller, onNavigateToSession }) => {
-  const isDark = useIsDarkTheme();
+}) {
   const query = useUsageQuery(controller);
   const wb = useUsageWorkbenchState(query);
   const pricingOverrides = useConfigStore((st) => st.config?.pricing_overrides);
   const { customRange, selectedModels, selectedSources, stats, isLoading, fetchStats, chartTimeRange } = query;
 
   return (
-    <div className="flex flex-col h-full overflow-hidden bg-transparent select-none">
+    <>
       <UsageToolbar
         query={query}
         setShowDatePicker={wb.setShowDatePicker}
         setTimeRange={wb.setTimeRange}
         setCustomRange={wb.setCustomRange}
         onForceRefresh={wb.clearReferenceSnapshots}
+        hideHeader
       />
 
       <div className="flex-1 overflow-y-auto px-6 pb-4 pt-1 min-h-0" aria-busy={isLoading}>
@@ -185,6 +195,86 @@ export const UsageScreen: React.FC<UsageScreenProps> = ({ controller, onNavigate
         pricingOverrides={pricingOverrides}
         fetchStats={fetchStats}
       />
+    </>
+  );
+}
+
+interface UsageScreenProps {
+  controller: UsageStatsController;
+  onNavigateToSession?: (sessionId: string) => void;
+  onOpenDataSettings?: () => void;
+}
+
+export const UsageScreen: React.FC<UsageScreenProps> = ({
+  controller,
+  onNavigateToSession,
+  onOpenDataSettings,
+}) => {
+  const { s } = useTranslation();
+  const isDark = useIsDarkTheme();
+  const subView = useUsageStore((st) => st.usageSubView);
+  const quotaValueFamily = useUsageStore((st) => st.quotaValueFamily);
+  const setSubView = useUsageStore((st) => st.setUsageSubView);
+  const openQuotaValueView = useUsageStore((st) => st.openQuotaValueView);
+
+  useEffect(() => {
+    const st = useUsageStore.getState();
+    if (st.quotaValueReport === null && !st.quotaValueLoading) {
+      void st.loadQuotaValueEstimates(false).catch(() => {});
+    }
+  }, []);
+
+  return (
+    <div className="flex flex-col h-full overflow-hidden bg-transparent select-none">
+      {/* 顶部统一主标题行：分段器紧邻标题便于直觉切换，总览态右侧附显眼套餐额度直达入口 */}
+      <div
+        className="shrink-0 flex flex-wrap items-center justify-between gap-3 px-6 pt-3.5 pb-2 app-region-drag cursor-default z-20"
+        data-app-region="drag"
+        style={topBarDragRegionStyle('1.5rem')}
+      >
+        <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
+          <h1
+            className="shrink-0 text-2xl font-bold tracking-tight"
+            style={{ color: 'var(--studio-text-accent)' }}
+          >
+            {s.navUsage}
+          </h1>
+
+          <div data-app-region="no-drag" style={noDragStyle}>
+            <StudioSegmented<UsageSubView>
+              size="md"
+              value={subView}
+              onChange={setSubView}
+              options={[
+                { value: 'overview', label: s.usageSubViewOverview, icon: <BarChart3 size={14} /> },
+                { value: 'quotaValue', label: s.usageSubViewQuotaValue, icon: <Gauge size={14} /> },
+              ]}
+            />
+          </div>
+        </div>
+
+        {subView === 'overview' && (
+          <div className="shrink-0" data-app-region="no-drag" style={noDragStyle}>
+            <QuotaValueEntryPill
+              family={quotaValueFamily}
+              allowFamilyFallback
+              label={s.quotaValueEntryViewAction}
+              isDark={isDark}
+              onClick={openQuotaValueView}
+            />
+          </div>
+        )}
+      </div>
+
+      {subView === 'quotaValue' ? (
+        <QuotaValueView isDark={isDark} onOpenDataSettings={onOpenDataSettings} />
+      ) : (
+        <UsageOverviewPane
+          controller={controller}
+          isDark={isDark}
+          onNavigateToSession={onNavigateToSession}
+        />
+      )}
     </div>
   );
 };

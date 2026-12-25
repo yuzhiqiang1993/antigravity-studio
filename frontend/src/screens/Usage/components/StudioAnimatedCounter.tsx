@@ -14,6 +14,7 @@ interface StudioAnimatedCounterProps {
   round?: boolean;
   duration?: number;
   className?: string;
+  bare?: boolean;
 }
 
 export const StudioAnimatedCounter: React.FC<StudioAnimatedCounterProps> = ({
@@ -22,6 +23,7 @@ export const StudioAnimatedCounter: React.FC<StudioAnimatedCounterProps> = ({
   round = true,
   duration = 420,
   className,
+  bare = false,
 }) => {
   const { counter: subscribeFrame } = useDisplayClocks();
   const reducedMotion = useReducedMotion();
@@ -65,5 +67,6 @@ export const StudioAnimatedCounter: React.FC<StudioAnimatedCounterProps> = ({
   }, [target, reducedMotion, duration, subscribeFrame]);
 
   const shown = reducedMotion ? target : display;
-  return <span className={className}>{format(round ? Math.round(shown) : shown)}</span>;
+  const text = format(round ? Math.round(shown) : shown);
+  return bare ? <>{text}</> : <span className={className}>{text}</span>;
 };

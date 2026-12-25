@@ -1,5 +1,12 @@
 import { StudioService } from "../../mygo";
-import type { CustomDateRange, ModelPricingOverride, PricingCatalogCandidate, UsageFilter, UsageStats } from "../../types/ipc";
+import type {
+  CustomDateRange,
+  ModelPricingOverride,
+  PricingCatalogCandidate,
+  QuotaValueEstimateReport,
+  UsageFilter,
+  UsageStats,
+} from "../../types/ipc";
 
 export const usageApi = {
 
@@ -18,6 +25,11 @@ export const usageApi = {
     filters?: UsageFilter | null
   ): Promise<UsageStats | null> => {
     return await StudioService.refreshUsageStats(timeRange, customRange ?? null, filters ?? null);
+  },
+  getQuotaValueEstimates: async (
+    forceRefresh: boolean = false
+  ): Promise<QuotaValueEstimateReport | null> => {
+    return await StudioService.getQuotaValueEstimates(forceRefresh);
   },
   searchPricingCatalog: async (
     query: string,

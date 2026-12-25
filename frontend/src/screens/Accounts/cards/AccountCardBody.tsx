@@ -11,7 +11,7 @@ import {
 import type { AccountCardViewConfig } from '../../../domain/quota/cardViewConfig';
 import { AccountAnomalyBadge, ModelStatusDot } from './AccountCardBadges';
 import { AccountEmailCopyButton } from './AccountCardActionButtons';
-import { AccountTierBadge } from './AccountTierBadge';
+import { AccountTierBadge } from '../../../components/shared/AccountTierBadge';
 import { RingQuotaMatrixBlock } from './AccountQuotaViews';
 import type { AccountCardViewModel } from './useAccountCardViewModel';
 
@@ -329,7 +329,7 @@ function renderFullAnomalyPanel(props: AccountCardBodyProps) {
 
 function renderFamilyQuota({ actions, onOpenAnomaly, state, viewConfig, vm }: AccountCardBodyProps) {
   const {
-    hasQuotaGroup, fiveHour, weekly, isDark, isRefreshing, availability, isRestricted,
+    hasQuotaGroup, fiveHour, weekly, fiveHourLiveTip, weeklyLiveTip, isDark, isRefreshing, availability, isRestricted,
     quotaSnapshot, isAnomaly, anomaly, features, hasRuntimeBadges, currentRuntimeBadges,
     primaryColor, activeStatusLabel,
   } = vm;
@@ -338,6 +338,8 @@ function renderFamilyQuota({ actions, onOpenAnomaly, state, viewConfig, vm }: Ac
       hasQuotaGroup={hasQuotaGroup}
       fiveHour={fiveHour}
       weekly={weekly}
+      fiveHourLiveTip={fiveHourLiveTip}
+      weeklyLiveTip={weeklyLiveTip}
       isDark={isDark}
       modelTab={state.modelTab}
       isRefreshing={isRefreshing}

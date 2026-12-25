@@ -2,6 +2,8 @@ import React, { useEffect, useMemo } from 'react';
 import { AccountsTopBar } from './AccountsTopBar';
 import { AccountPoolDashboard } from './AccountPoolDashboard';
 import { TierFilterChips } from './TierFilterChips';
+import { QuotaValueEntryPill } from '../../../components/shared/QuotaValueEntryPill';
+import type { QuotaValueTierKey } from '../../../domain/usage/quotaValueLogic';
 import { noDragStyle, topBarDragRegionStyle } from '../../../utils/windowControls';
 import { SORT_MODE_DEFAULT_DIRECTION } from '../../../domain/quota/types';
 import { useAccountStore } from '../../../stores/useAccountStore';
@@ -19,9 +21,18 @@ interface AccountsToolbarSectionProps {
   exportAccountCount: number;
   onCopyAllAccounts: () => void;
   onExportAccountsToFile: () => void;
+  onOpenQuotaValue?: (opts?: { family?: 'claude' | 'gemini'; tier?: QuotaValueTierKey }) => void;
 }
 
-function AccountsToolbarHeading({ title, children }: { title: string; children: React.ReactNode }) {
+function AccountsToolbarHeading({
+  title,
+  trailing,
+  children,
+}: {
+  title: string;
+  trailing?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
     <div
       className="-mx-8 flex flex-wrap items-center justify-between gap-3 px-8 pt-5 app-region-drag cursor-default"
@@ -39,19 +50,43 @@ function AccountsToolbarHeading({ title, children }: { title: string; children: 
           {children}
         </div>
       </div>
+
+      {trailing && (
+        <div className="shrink-0" data-app-region="no-drag" style={noDragStyle}>
+          {trailing}
+        </div>
+      )}
     </div>
   );
 }
 
+function AccountsQuotaValueTrigger({
+  modelTab,
+  tierFilter,
+  isDark,
+  onOpenQuotaValue,
+}: {
+  modelTab: ReturnType<typeof useAccountsView>['modelTab'];
+  tierFilter: ReturnType<typeof useAccountsView>['tierFilter'];
+  isDark: boolean;
+  onOpenQuotaValue?: AccountsToolbarSectionProps['onOpenQuotaValue'];
+}) {
+  if (!onOpenQuotaValue) return null;
+  const preferredTier: QuotaValueTierKey | undefined =
+    tierFilter === 'PRO' ? 'PRO' : tierFilter === 'FREE' ? 'FREE' : undefined;
+  return (
+    <QuotaValueEntryPill
+      family={modelTab === 'CLAUDE' ? 'claude' : 'gemini'}
+      preferredTier={preferredTier}
+      isDark={isDark}
+      onClick={onOpenQuotaValue}
+    />
+  );
+}
+
 export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
-  view,
-  dialogs,
-  relay,
-  list,
-  commands,
-  exportAccountCount,
-  onCopyAllAccounts,
-  onExportAccountsToFile,
+  view, dialogs, relay, list, commands, exportAccountCount,
+  onCopyAllAccounts, onExportAccountsToFile, onOpenQuotaValue,
 }) => {
   const {
     s, isDark, isDebugMode, tierFilter, setTierFilter, searchQuery, setSearchQuery, sortMode, setSortMode,
@@ -66,7 +101,14 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
 
   return (
     <div className="shrink-0 px-8 pb-1.5 space-y-3 z-20">
-      <AccountsToolbarHeading title={s.navAccounts}>
+      <AccountsToolbarHeading
+        title={s.navAccounts}
+        trailing={
+          <AccountsQuotaValueTrigger
+            modelTab={modelTab} tierFilter={tierFilter} isDark={isDark} onOpenQuotaValue={onOpenQuotaValue}
+          />
+        }
+      >
         <TierFilterChips options={list.tierFilterOptions} value={tierFilter} onChange={setTierFilter} />
       </AccountsToolbarHeading>
 
@@ -105,17 +147,11 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
         onManageTags={() => dialogs.setShowManageTagsModal(true)}
         onOpenBrowserProfiles={() => dialogs.setShowBrowserProfilesModal(true)}
         onOpenQuickLinks={() => dialogs.setShowQuickLinksModal(true)}
-        onOpenWakeDialog={() => {
-          dialogs.setWakeAccountId(null);
-          dialogs.setShowWakeModal(true);
-        }}
+        onOpenWakeDialog={() => { dialogs.setWakeAccountId(null); dialogs.setShowWakeModal(true); }}
         isWakeRunning={relay.accountWakeProgress?.is_running ?? false}
         wakeFinishedCount={relay.accountWakeProgress?.finished_count ?? 0}
         wakeTotalCount={relay.accountWakeProgress?.total_count ?? 0}
-        onOpenClaudeScreening={() => {
-          dialogs.setClaudeScreeningAccountId(null);
-          dialogs.setShowClaudeScreeningModal(true);
-        }}
+        onOpenClaudeScreening={() => { dialogs.setClaudeScreeningAccountId(null); dialogs.setShowClaudeScreeningModal(true); }}
         isClaudeScreeningRunning={relay.claudeScreeningProgress?.is_running ?? false}
         claudeScreeningFinishedCount={relay.claudeScreeningProgress?.finished_count ?? 0}
         claudeScreeningTotalCount={relay.claudeScreeningProgress?.total_count ?? 0}
@@ -125,15 +161,18 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
         onCleanInvalidAccounts={commands.handleCleanInvalidAccounts}
         isDark={isDark}
         poolRelayContent={
-          <PoolToolbar view={view} list={list} relay={relay} commands={commands} dialogs={dialogs} />
+          <PoolToolbar
+            view={view} list={list} relay={relay} commands={commands} dialogs={dialogs}
+            onOpenQuotaValue={onOpenQuotaValue}
+          />
         }
       />
     </div>
   );
 };
 
-function PoolToolbar({ view, relay, list, commands, dialogs }: Pick<AccountsToolbarSectionProps,
-  'view' | 'relay' | 'list' | 'commands' | 'dialogs'
+function PoolToolbar({ view, relay, list, commands, dialogs, onOpenQuotaValue }: Pick<AccountsToolbarSectionProps,
+  'view' | 'relay' | 'list' | 'commands' | 'dialogs' | 'onOpenQuotaValue'
 >) {
   const { accounts, quotas, modelTab, isPrivacyMode, tierFilter, setTierFilter, isDark } = view;
   const servingAccountIdsByFamily = useServingAccountIdsByFamily(list.relayByGroupByAccountId);
@@ -166,6 +205,7 @@ function PoolToolbar({ view, relay, list, commands, dialogs }: Pick<AccountsTool
         onSelectUltraTier={(acc, tier) => {
           void commands.handleUpdateAccountUltraTier(acc, tier);
         }}
+        onOpenQuotaValue={onOpenQuotaValue}
         isDark={isDark}
       />
     </fieldset>
