@@ -7,6 +7,7 @@ import { useTranslation } from '../../i18n';
 import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 import { StudioTooltip } from '../ui/StudioTooltip';
 import { UpdateBeacon } from '../update/UpdateBeacon';
+import { SidebarAnnouncementEntry } from '../announcements/SidebarAnnouncementEntry';
 import { SidebarNetworkBeacon } from '../network/SidebarNetworkBeacon';
 import { useIsDarkTheme } from '../../hooks/useIsDarkTheme';
 
@@ -213,6 +214,7 @@ function SidebarFooter({isCollapsed, onSelectTab, onOpenNetworkSettings, onOpenW
   return (
     <div className="w-full shrink-0 flex flex-col items-center pt-2">
       <UpdateBeacon isCollapsed={isCollapsed} />
+      <SidebarAnnouncementEntry isCollapsed={isCollapsed} />
       <StudioTooltip text={s.sidebarGuideTooltip} position="right" delay={isCollapsed ? 0 : 420} className="w-full">
         {guideButton}
       </StudioTooltip>

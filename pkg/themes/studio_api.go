@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"sort"
 	"strconv"
@@ -31,10 +30,6 @@ type rawStudioThemeStatsResp struct {
 	Themes         map[string]int64                     `json:"themes"`
 	RecentInstalls map[string]int64                     `json:"recent_installs"`
 	Reactions      map[string]model.ThemeReactionCounts `json:"reactions"`
-}
-
-type rawStudioAnnouncementsResp struct {
-	Items []model.StudioAnnouncement `json:"items"`
 }
 
 type studioThemeInstallPayload struct {
@@ -330,52 +325,6 @@ func SendTelemetryPing(ctx context.Context, transport http.RoundTripper, install
 	}
 	_, err = postStudioJSON(ctx, transport, base+"/api/v1/telemetry/ping", raw)
 	return err
-}
-
-// FetchStudioAnnouncements 按当前版本、系统与语言拉取生效的系统公告（离线或失败时返回空切片）。
-func FetchStudioAnnouncements(ctx context.Context, transport http.RoundTripper, appVersion, osName, locale string) []model.StudioAnnouncement {
-	base := StudioAPIBaseURL()
-	if base == "" {
-		return []model.StudioAnnouncement{}
-	}
-	q := url.Values{}
-	if v := strings.TrimSpace(appVersion); v != "" {
-		q.Set("version", v)
-	}
-	if o := strings.TrimSpace(osName); o != "" {
-		q.Set("os", o)
-	}
-	if l := strings.TrimSpace(locale); l != "" {
-		q.Set("locale", l)
-	}
-	target := base + "/api/v1/announcements"
-	if encoded := q.Encode(); encoded != "" {
-		target += "?" + encoded
-	}
-
-	reqCtx, cancel := withDefaultTimeout(ctx, studioAPIShortTimeout)
-	defer cancel()
-
-	client := &http.Client{Transport: transport}
-	data, err := fetchSingleURL(reqCtx, client, target, maxAnnouncementBytes)
-	if err != nil {
-		return []model.StudioAnnouncement{}
-	}
-	var parsed rawStudioAnnouncementsResp
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		return []model.StudioAnnouncement{}
-	}
-	out := make([]model.StudioAnnouncement, 0, len(parsed.Items))
-	for _, item := range parsed.Items {
-		if strings.TrimSpace(item.ID) == "" || strings.TrimSpace(item.Title) == "" {
-			continue
-		}
-		if item.ActionURL != "" {
-			item.ActionURL = sanitizeExternalURL(item.ActionURL)
-		}
-		out = append(out, item)
-	}
-	return out
 }
 
 func postStudioJSON(ctx context.Context, transport http.RoundTripper, target string, raw []byte) ([]byte, error) {

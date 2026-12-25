@@ -16,6 +16,7 @@ import type {
   OverviewData,
   RuntimePerformanceSnapshot,
   StudioAnnouncement,
+  StudioAnnouncementFeed,
   UpstreamHealthStatus,
 } from "../../types/ipc";
 import type { SystemSummary } from "../../types";
@@ -60,6 +61,19 @@ export const systemApi = {
       return (await StudioService.getStudioAnnouncements()) ?? [];
     } catch {
       return [];
+    }
+  },
+
+  getStudioAnnouncementFeed: async (force = false): Promise<StudioAnnouncementFeed> => {
+    if (!isMyGo()) return { items: [] };
+    try {
+      const feed = await StudioService.getStudioAnnouncementFeed(force);
+      return {
+        items: Array.isArray(feed?.items) ? feed.items : [],
+        reset_summary: feed?.reset_summary,
+      };
+    } catch {
+      return { items: [] };
     }
   },
 
