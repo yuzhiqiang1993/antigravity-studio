@@ -286,6 +286,20 @@ func NewStudioServiceWithDependencies(
 	if pricingCatalog != nil {
 		svc.reports.Repository = svc.usageReports().NewRepository(pricingCatalog)
 	}
+	svc.reports.QuotaValue = reports.NewQuotaValueService(reports.QuotaValueDeps{
+		Accounts:      accountStore,
+		Activity:      activityStore,
+		Config:        configStore,
+		Prices:        &svc.pricing,
+		Proxy:         proxyServer,
+		Identities:    svc.identities,
+		Paths:         p,
+		Tasks:         &svc.lifecycle,
+		Automatic:     deps.AutomaticTasks,
+		HTTPTransport: clientRegistry.GlobalTransport(),
+		APIBaseURL:    network.StudioAPIBaseURL,
+		AppVersion:    model.AppVersion,
+	})
 	svc.userAgentProvider = func() string { return svc.hostEnv().UserAgent() }
 	svc.hostRoutes.Init(p.HostGatewayRoutesFile(), ownershipStore)
 	if deps.OAuthManager != nil {

@@ -159,6 +159,9 @@ func (ar ActivityRecorder) RecordFailure(p terminalActivityParams) {
 	}
 
 	meta := activityMetadata{PurposeMetadata: p.Session.Purpose.Metadata()}
+	if p.IsOfficial {
+		meta.officialQuotaActivitySnapshot = s.officialQuotaSnapshotMetadata(p)
+	}
 	meta.writeTo(failedLog, p.Attribution)
 	payload := s.captureActivityPayload(s.developerModeEnabled(), p.Request, p.BodyBytes, nil, nil)
 	s.enqueueActivity(failedLog, payload)
@@ -370,7 +373,9 @@ func (s *Server) terminalActivityMetadata(p terminalActivityParams) *activityMet
 			meta.ContextBreakdown = requestctx.BuildContextBreakdownWithProfile(p.ContextWeights, ctxTokens, p.ContextProfile)
 		}
 	}
-	if !p.IsOfficial {
+	if p.IsOfficial {
+		meta.officialQuotaActivitySnapshot = s.officialQuotaSnapshotMetadata(p)
+	} else {
 		if d := p.ByokDiagnostics; d != nil && d.PostAttempts > 0 {
 			meta.BYOKDiagnostics = d
 		}

@@ -82,6 +82,9 @@ func (s *Service) UpdateWithAccounts(mutator func(*model.AppConfig, []model.Acco
 	if languageChanged && s.OnLanguageChanged != nil {
 		s.OnLanguageChanged()
 	}
+	if prev != nil && prev.IsCommunityQuotaBenchmarkShareEnabled() != committed.IsCommunityQuotaBenchmarkShareEnabled() && s.OnCommunityShareChanged != nil {
+		s.OnCommunityShareChanged(committed.IsCommunityQuotaBenchmarkShareEnabled())
+	}
 	return committed, nil
 }
 

@@ -10,24 +10,27 @@ import (
 )
 
 const (
-	PricingCatalogFileName       = "pricing_catalog.json"
-	ConfigFileName               = "config.v2.json"
-	AccountsFileName             = "accounts.v1.json"
-	QuotasFileName               = "quotas.v1.json"
-	ActivityDBFileName           = "activity_logs.db"
-	OfficialCatalogCacheFileName = ".official_catalog_cache.json"
-	ModelIdentityCacheFileName   = ".model_identity_cache.json"
-	PoolRuntimeStateFileName     = ".pool_runtime_state.json"
-	HostObservedStateFileName    = ".host_observed_state.json"
-	HostGatewayRoutesFileName    = ".host_gateway_routes.json"
-	HostThemeSelectionFileName   = ".host_theme_selection.json"
-	NodeCheckSnapshotFileName    = ".node_check_snapshot.json"
-	SyncVaultConfigFileName      = "sync_vault.v1.json"
-	SyncVaultSecretsFileName     = ".sync_vault_secrets.json"
-	SyncStateFileName            = "sync_state.v1.json"
-	ControlStateFileName         = "control.json"
-	GoAppLockFileName            = "app-go.lock" // Go 版单实例锁文件名
-	TelemetryIDFileName          = ".studio_install_id"
+	PricingCatalogFileName          = "pricing_catalog.json"
+	ConfigFileName                  = "config.v2.json"
+	AccountsFileName                = "accounts.v1.json"
+	QuotasFileName                  = "quotas.v1.json"
+	ActivityDBFileName              = "activity_logs.db"
+	OfficialCatalogCacheFileName    = ".official_catalog_cache.json"
+	ModelIdentityCacheFileName      = ".model_identity_cache.json"
+	PoolRuntimeStateFileName        = ".pool_runtime_state.json"
+	HostObservedStateFileName       = ".host_observed_state.json"
+	HostGatewayRoutesFileName       = ".host_gateway_routes.json"
+	HostThemeSelectionFileName      = ".host_theme_selection.json"
+	NodeCheckSnapshotFileName       = ".node_check_snapshot.json"
+	SyncVaultConfigFileName         = "sync_vault.v1.json"
+	SyncVaultSecretsFileName        = ".sync_vault_secrets.json"
+	SyncStateFileName               = "sync_state.v1.json"
+	ControlStateFileName            = "control.json"
+	GoAppLockFileName               = "app-go.lock" // Go 版单实例锁文件名
+	TelemetryIDFileName             = ".studio_install_id"
+	QuotaCapacityLedgerFileName     = "quota_capacity_ledger.v1.json"
+	QuotaCommunityBenchmarkFileName = "quota_community_benchmark.v1.json"
+	QuotaBenchmarkSaltFileName      = ".quota_benchmark_salt"
 )
 
 // AppDataPaths 统一跨平台存储路径解析器
@@ -128,6 +131,21 @@ func (p *AppDataPaths) ExchangeRateCacheFile() string {
 // TelemetryIDFile 返回匿名安装实例标识文件路径（不含任何个人或账号信息）。
 func (p *AppDataPaths) TelemetryIDFile() string {
 	return filepath.Join(p.RootDir(), TelemetryIDFileName)
+}
+
+// QuotaCapacityLedgerPath 返回本地套餐额度窗口台账文件绝对路径（不纳入云端备份）。
+func (p *AppDataPaths) QuotaCapacityLedgerPath() string {
+	return filepath.Join(p.RootDir(), QuotaCapacityLedgerFileName)
+}
+
+// QuotaCommunityBenchmarkPath 返回社区匿名套餐基准汇总缓存文件绝对路径。
+func (p *AppDataPaths) QuotaCommunityBenchmarkPath() string {
+	return filepath.Join(p.RootDir(), QuotaCommunityBenchmarkFileName)
+}
+
+// QuotaBenchmarkSaltFile 返回本地不可逆匿名样本哈希盐文件路径（0600 权限，永不上传、不纳入备份）。
+func (p *AppDataPaths) QuotaBenchmarkSaltFile() string {
+	return filepath.Join(p.RootDir(), QuotaBenchmarkSaltFileName)
 }
 
 // PricingCatalogFile 返回 Studio 主目录下的 pricing_catalog.json 绝对路径

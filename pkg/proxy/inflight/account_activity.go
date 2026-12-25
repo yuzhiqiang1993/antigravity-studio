@@ -63,3 +63,14 @@ func (a AccountActivity) IDs(accounts []model.AccountInfo) map[string]bool {
 	}
 	return ids
 }
+
+// HasAccount 判断指定账号 ID 或邮箱当前是否存在在途官方请求。
+func (a AccountActivity) HasAccount(accountID, email string) bool {
+	if accountID != "" && a.ids[accountID] {
+		return true
+	}
+	if normalized := strings.ToLower(strings.TrimSpace(email)); normalized != "" && a.emails[normalized] {
+		return true
+	}
+	return false
+}

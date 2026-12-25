@@ -45,6 +45,9 @@ func (s *StudioService) start() {
 		s.quotaPoller.Start(ctx)
 	}
 	s.usageReports().StartPruner(ctx)
+	if s.reports.QuotaValue != nil {
+		s.reports.QuotaValue.StartCollector(ctx)
+	}
 	s.hosts().StartWatcher(ctx)
 	hud.StartPushWorker(s.hudDeps(), ctx)
 	if s.automaticTasks {
@@ -93,6 +96,9 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 	}
 	s.updates().StartPoller(ctx)
 	s.pricing.Start(ctx)
+	if s.reports.QuotaValue != nil {
+		s.reports.QuotaValue.StartBenchmarkSync(ctx)
+	}
 	s.themeManager().StartTelemetryHeartbeat(ctx, s.lifecycle.GoTracked)
 }
 

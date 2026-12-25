@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	DefaultStudioAPIBaseURL = "https://studio.agycockpit.com"
-	EnvStudioAPIBaseURL     = "ANTIGRAVITY_STUDIO_API_BASE_URL"
+	DefaultStudioAPIBaseURL = model.DefaultStudioAPIBaseURL
+	EnvStudioAPIBaseURL     = model.EnvStudioAPIBaseURL
 
 	studioAPIShortTimeout = 2500 * time.Millisecond
 	maxStudioStatsBytes   = 1 << 20

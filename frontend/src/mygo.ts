@@ -603,6 +603,8 @@ export interface AppConfig {
   host_launch_excluded_injections?: Record<string, string[]>;
   /** LocalControlEnabled 控制是否开启仅供本机访问的 AI / CLI 控制面（nil 默认开启）。 */
   local_control_enabled?: boolean;
+  /** CommunityQuotaBenchmarkShareEnabled 控制是否匿名贡献已脱敏的套餐额度窗口统计，默认开启（nil -> true）。 */
+  community_quota_benchmark_share_enabled?: boolean;
   model_presets?: ModelPreset[];
   external_browser?: ExternalBrowserConfig;
 }
@@ -2041,6 +2043,46 @@ export interface ProxyStatusEvent {
   error?: string;
 }
 
+/** QuotaAccountWindowSample 单个官方账号在当前模型族下的实时窗口进度与样本计数。 */
+export interface QuotaAccountWindowSample {
+  account_id: string;
+  email: string;
+  plan_tier: string;
+  tier_source: string;
+  unambiguous_ultra?: boolean;
+  current_five_hour?: QuotaWindowLiveSnapshot;
+  current_weekly?: QuotaWindowLiveSnapshot;
+  completed_window_count: number;
+}
+
+/** QuotaCommunityWindowEstimate 社区匿名实测折算的 100% 完整窗口参考估值。 */
+export interface QuotaCommunityWindowEstimate {
+  status: string;
+  contributor_count: number;
+  sample_count: number;
+  cost_usd_min?: number;
+  cost_usd_p25?: number;
+  cost_usd_p50?: number;
+  cost_usd_p75?: number;
+  cost_usd_max?: number;
+  total_tokens_min?: number;
+  total_tokens_p25?: number;
+  total_tokens_p50?: number;
+  total_tokens_p75?: number;
+  total_tokens_max?: number;
+  median_cache_hit_ratio?: number;
+  token_ratio?: QuotaValueTokenRatio;
+  token_breakdown: QuotaValueTokenBreakdown;
+  top_models: QuotaValueModelShare[];
+}
+
+/** QuotaEstimateProgress 记录单个账号还缺什么。进度和门槛均用百分数，不能跨账号相加。 */
+export interface QuotaEstimateProgress {
+  reason: string;
+  percent: number;
+  required_percent: number;
+}
+
 /** QuotaGroup 配额分组。ID 区分配额组；旧快照可能没有 ID。 */
 export interface QuotaGroup {
   id?: string;
@@ -2087,11 +2129,137 @@ export interface QuotaRefreshState {
   lastError?: string;
 }
 
+/** QuotaTierValueEstimate 单个套餐档位在当前模型族下的 5h/周估值与账号明细。 */
+export interface QuotaTierValueEstimate {
+  tier_key: string;
+  account_count: number;
+  unconfirmed_ultra_count?: number;
+  five_hour_supported: boolean;
+  five_hour: QuotaWindowDualEstimate;
+  weekly: QuotaWindowDualEstimate;
+  accounts: QuotaAccountWindowSample[];
+}
+
 /** QuotaUpdateEvent 账号配额刷新事件（推送至前端账号卡片配额环） */
 export interface QuotaUpdateEvent {
   account_id: string;
   email: string;
   quota: AccountQuotaSnapshot;
+}
+
+/** QuotaValueCommunityMeta 描述匿名社区汇总的开关、缓存新鲜度与离线状态。 */
+export interface QuotaValueCommunityMeta {
+  enabled: boolean;
+  share_enabled: boolean;
+  available: boolean;
+  offline_fallback: boolean;
+  fetched_at_ms: number;
+  generated_at: number;
+  window_days: number;
+  min_contributors: number;
+  pending_uploads: number;
+}
+
+/** QuotaValueEstimateReport 描述全量套餐 5h/周额度估值报告（本机实测 + 匿名社区汇总）。 */
+export interface QuotaValueEstimateReport {
+  generated_at_ms: number;
+  cny_rate: number;
+  community_meta: QuotaValueCommunityMeta;
+  families: QuotaValueFamilyReport[];
+}
+
+/** QuotaValueFamilyReport 单个官方额度池（claude | gemini）的 4 档套餐估值。 */
+export interface QuotaValueFamilyReport {
+  family: string;
+  tiers: QuotaTierValueEstimate[];
+}
+
+/** QuotaValueModelShare 窗口样本内的主力模型与推理等级分布。 */
+export interface QuotaValueModelShare {
+  model_id: string;
+  display_name: string;
+  reasoning_level?: string;
+  share_ratio: number;
+  estimated_cost_usd?: number;
+  estimated_tokens?: number;
+}
+
+/** QuotaValueTokenBreakdown 五维 Token 构成（兼容前端 UsageTokenBreakdownStrip）。 */
+export interface QuotaValueTokenBreakdown {
+  total_tokens: number;
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+  reasoning: number;
+  unattributed: number;
+}
+
+/** QuotaValueTokenRatio 五维 Token 归一化占比（0 ~ 1）。 */
+export interface QuotaValueTokenRatio {
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+  reasoning: number;
+}
+
+/** QuotaWindowDualEstimate 同一窗口下彼此独立的本机实测与社区匿名汇总估值。 */
+export interface QuotaWindowDualEstimate {
+  local?: QuotaWindowValueEstimate;
+  community?: QuotaCommunityWindowEstimate;
+}
+
+/** QuotaWindowLiveSnapshot 单个账号当前活跃窗口的实时消耗进度与参考估值。 */
+export interface QuotaWindowLiveSnapshot {
+  consumed_percent: number;
+  clean_consumed_percent: number;
+  pending?: QuotaEstimateProgress;
+  observed_tokens: number;
+  observed_cost_usd: number;
+  projected_full_tokens?: number;
+  projected_full_cost_usd?: number;
+  pricing_incomplete: boolean;
+  suspected_off_gateway: boolean;
+  is_cold_backfill?: boolean;
+  reset_at_epoch_sec?: number;
+}
+
+/** QuotaWindowSampleEvidence 描述参与本机满额估算的单条样本依据（账号、消耗比例、模型与推理等级及实测/折算用量）。 */
+export interface QuotaWindowSampleEvidence {
+  account_id: string;
+  email: string;
+  /** "sealed" | "active" | "cold" */
+  source: string;
+  consumed_percent: number;
+  observed_cost_usd: number;
+  cost_lower_bound?: boolean;
+  observed_tokens: number;
+  projected_full_cost_usd: number;
+  projected_full_tokens: number;
+  request_count: number;
+  observed_at_ms: number;
+  models?: QuotaValueModelShare[];
+}
+
+/** QuotaWindowValueEstimate 本机网关实测折算的 100% 完整窗口估值。 */
+export interface QuotaWindowValueEstimate {
+  status: string;
+  confidence: string;
+  sample_window_count: number;
+  includes_live_window?: boolean;
+  estimated_cost_usd: number;
+  cost_usd_p25?: number;
+  cost_usd_p75?: number;
+  estimated_total_tokens: number;
+  total_tokens_p25?: number;
+  total_tokens_p75?: number;
+  pricing_coverage_ratio: number;
+  cost_lower_bound: boolean;
+  prompt_cache_hit_ratio?: number;
+  token_breakdown: QuotaValueTokenBreakdown;
+  model_mix: QuotaValueModelShare[];
+  samples?: QuotaWindowSampleEvidence[];
 }
 
 export interface ReasoningCapability {
@@ -3581,6 +3749,10 @@ export const StudioService = {
   /** GetQuotaRefreshStates 获取后台调度的真实倒计时和在途状态，不请求上游。 */
   getQuotaRefreshStates(): Promise<Record<string, QuotaRefreshState>> {
     return call("StudioService.GetQuotaRefreshStates");
+  },
+  /** GetQuotaValueEstimates 返回各套餐档位 5h/周额度的本地实测与社区匿名汇总估值报告。 */
+  getQuotaValueEstimates(forceRefresh: boolean): Promise<QuotaValueEstimateReport | null> {
+    return call("StudioService.GetQuotaValueEstimates", forceRefresh);
   },
   /** GetQuotas 获取所有账号配额快照 */
   getQuotas(): Promise<Record<string, AccountQuotaSnapshot>> {

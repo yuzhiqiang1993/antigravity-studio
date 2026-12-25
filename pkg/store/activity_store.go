@@ -24,6 +24,7 @@ type logItem struct {
 	transient  bool
 	patchLogID string
 	patchMeta  map[string]int64
+	flushDone  chan struct{}
 }
 
 const (
@@ -244,6 +245,11 @@ func (s *ActivityStore) batchWriter() {
 				// 通道已关闭，将剩余积压全量落盘后退出
 				flush()
 				return
+			}
+			if item.flushDone != nil {
+				flush()
+				close(item.flushDone)
+				continue
 			}
 			if item.patchLogID != "" {
 				flush()
