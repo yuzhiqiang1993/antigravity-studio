@@ -622,4 +622,7 @@ export const EN_ACCOUNTS = {
   accountsHiddenNoteMatchHint: "Search matched account notes, while notes are hidden on cards",
   accountsHiddenNoteRevealAction: "Show Notes",
   accountsHiddenSearchTagMatchHint: "Search matched custom tags, while tags are hidden on cards",
+  accountsPoolQuotaViewEstimatesLink: "View Plan Quota Reference",
+  accountsQuotaLiveObserved: "Local tracked $tokens (≈$cost)",
+  accountsQuotaLiveProjectedSuffix: " · Est. full ≈$cost",
 } as const;

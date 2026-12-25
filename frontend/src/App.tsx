@@ -14,6 +14,8 @@ import { SettingsScreen } from './screens/Settings/SettingsScreen';
 import type { SettingsSectionId } from './screens/Settings/components/SettingsSection';
 import type { NavTab } from './types';
 import { useSessionStore } from './stores/useSessionStore';
+import { useUsageStore } from './stores/useUsageStore';
+import type { QuotaValueFamilyKey, QuotaValueTierKey } from './domain/usage/quotaValueLogic';
 
 // 全局 UI 基础设施
 import { StudioAmbientBackground } from './components/layout/StudioAmbientBackground';
@@ -48,6 +50,17 @@ export default function App() {
     setSettingsInitialSection('network');
     setSettingsSectionNonce((n) => n + 1);
     setCurrentTab('settings');
+  }, []);
+
+  const openDataSettings = useCallback(() => {
+    setSettingsInitialSection('data');
+    setSettingsSectionNonce((n) => n + 1);
+    setCurrentTab('settings');
+  }, []);
+
+  const openQuotaValueView = useCallback((opts?: { family?: QuotaValueFamilyKey; tier?: QuotaValueTierKey }) => {
+    useUsageStore.getState().openQuotaValueView(opts);
+    setCurrentTab('usage');
   }, []);
 
   return (
@@ -85,6 +98,8 @@ export default function App() {
                     onRefresh={loadData}
                     onNavigateTab={setCurrentTab}
                     onOpenNetworkSettings={openNetworkSettings}
+                    onOpenDataSettings={openDataSettings}
+                    onOpenQuotaValue={openQuotaValueView}
                     settingsInitialSection={settingsInitialSection}
                     settingsSectionNonce={settingsSectionNonce}
                   />
@@ -114,13 +129,15 @@ interface ActiveScreenProps {
   onRefresh: () => void;
   onNavigateTab: (tab: NavTab) => void;
   onOpenNetworkSettings: () => void;
+  onOpenDataSettings: () => void;
+  onOpenQuotaValue: (opts?: { family?: QuotaValueFamilyKey; tier?: QuotaValueTierKey }) => void;
   settingsInitialSection?: SettingsSectionId;
   settingsSectionNonce: number;
 }
 
 // 折叠侧栏或打开引导时，保留当前页和列表的渲染结果。
 const ActiveScreen = memo(function ActiveScreen({
-  currentTab, usageController, onRefresh, onNavigateTab, onOpenNetworkSettings, settingsInitialSection, settingsSectionNonce,
+  currentTab, usageController, onRefresh, onNavigateTab, onOpenNetworkSettings, onOpenDataSettings, onOpenQuotaValue, settingsInitialSection, settingsSectionNonce,
 }: ActiveScreenProps) {
   const { s } = useTranslation();
   const onNavigateToSession = useCallback((sessionId: string) => {
@@ -138,7 +155,13 @@ const ActiveScreen = memo(function ActiveScreen({
         />
       );
     case 'accounts':
-      return <AccountsScreen onRefresh={onRefresh} onNavigateToSession={onNavigateToSession} />;
+      return (
+        <AccountsScreen
+          onRefresh={onRefresh}
+          onNavigateToSession={onNavigateToSession}
+          onOpenQuotaValue={onOpenQuotaValue}
+        />
+      );
     case 'models':
       return (
         <ModelsScreen
@@ -151,7 +174,11 @@ const ActiveScreen = memo(function ActiveScreen({
     case 'usage':
       return (
         <ErrorBoundary fallbackTitle={s.usagePageLoadFailed} labels={s}>
-          <UsageScreen controller={usageController} onNavigateToSession={onNavigateToSession} />
+          <UsageScreen
+            controller={usageController}
+            onNavigateToSession={onNavigateToSession}
+            onOpenDataSettings={onOpenDataSettings}
+          />
         </ErrorBoundary>
       );
     case 'activity':

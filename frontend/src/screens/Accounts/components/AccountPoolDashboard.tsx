@@ -314,6 +314,7 @@ interface AccountPoolDashboardProps {
   servingAccountIdsByFamily?: Partial<Record<'gemini' | 'claude', ReadonlySet<string>>>;
   onFilterPool?: (() => void) | null;
   onSelectUltraTier?: ((acc: AccountInfo, ultraTier: UltraTierPreference) => void) | null;
+  onOpenQuotaValue?: ((opts?: { family?: 'claude' | 'gemini' }) => void) | null;
   isDark: boolean;
 }
 
@@ -341,7 +342,7 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = (props)
     accounts, excludedAccountSet, poolAccountCount, relayDisableReason, quotas, relayConfig,
     onOpenSettings, onToggleEnabled, onSelectStrategy, onUpdateCandidateMinPercent, modelTab,
     onSelectModelTab, geminiCount, claudeCount, isPrivacyMode, canFilterPool, isPoolFilterActive,
-    servingAccountIdsByFamily, onFilterPool, onSelectUltraTier, isDark,
+    servingAccountIdsByFamily, onFilterPool, onSelectUltraTier, onOpenQuotaValue, isDark,
   } = props;
   const { t } = useTranslation();
 
@@ -426,6 +427,7 @@ export const AccountPoolDashboard: React.FC<AccountPoolDashboardProps> = (props)
           onFilterPool={onFilterPool}
           onOpenSettings={onOpenSettings}
           onSelectUltraTier={onSelectUltraTier}
+          onOpenQuotaValue={onOpenQuotaValue}
         />
       </div>
     </div>

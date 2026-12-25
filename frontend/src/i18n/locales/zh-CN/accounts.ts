@@ -622,4 +622,7 @@ export const ZH_ACCOUNTS = {
   accountsHiddenNoteMatchHint: "当前搜索命中了账号备注，但卡片已隐藏备注",
   accountsHiddenNoteRevealAction: "显示有值备注",
   accountsHiddenSearchTagMatchHint: "当前搜索命中了自定义标签，但卡片已隐藏标签",
+  accountsPoolQuotaViewEstimatesLink: "查看套餐额度参考",
+  accountsQuotaLiveObserved: "本机已计 $tokens (≈$cost)",
+  accountsQuotaLiveProjectedSuffix: " · 推算满额 ≈$cost",
 } as const;

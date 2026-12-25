@@ -1,5 +1,12 @@
 import { create } from 'zustand';
-import type { CustomDateRange, UsageModelFilterOption } from '../types/ipc';
+import type {
+  CustomDateRange,
+  QuotaValueEstimateReport,
+  UsageModelFilterOption,
+} from '../types/ipc';
+import { StudioApi } from '../ipc/bindings';
+import { createLatestRequestGuard } from '../utils/latestRequestGuard';
+import { readErrorMessage } from '../utils/errorMessage';
 import {
   USAGE_REFRESH_DEFAULT_SECONDS,
   toggleMultiFilterItem,
@@ -11,6 +18,13 @@ import type {
   UsageModelSortKey,
   UsageTrendMetric,
 } from '../domain/usage/usageWorkbench';
+import type {
+  QuotaValueFamilyKey,
+  QuotaValueTierKey,
+  QuotaValueWindowKey,
+} from '../domain/usage/quotaValueLogic';
+
+export type UsageSubView = 'overview' | 'quotaValue';
 
 interface UsageState {
   timeRange: string;
@@ -25,6 +39,14 @@ interface UsageState {
   modelSortBy: UsageModelSortKey;
   ledgerDimension: UsageLedgerDimension;
   collapseIdleGaps: boolean;
+
+  usageSubView: UsageSubView;
+  quotaValueReport: QuotaValueEstimateReport | null;
+  quotaValueLoading: boolean;
+  quotaValueError: string | null;
+  quotaValueFamily: QuotaValueFamilyKey;
+  quotaValueWindow: QuotaValueWindowKey;
+  quotaValueFocusTier: QuotaValueTierKey | null;
 
   setTimeRange: (timeRange: string) => void;
   setCustomRange: (customRange: CustomDateRange | null) => void;
@@ -41,9 +63,65 @@ interface UsageState {
   setModelSortBy: (sortBy: UsageModelSortKey) => void;
   setLedgerDimension: (dimension: UsageLedgerDimension) => void;
   setCollapseIdleGaps: (collapse: boolean) => void;
+
+  setUsageSubView: (view: UsageSubView) => void;
+  setQuotaValueFamily: (family: QuotaValueFamilyKey) => void;
+  setQuotaValueWindow: (win: QuotaValueWindowKey) => void;
+  setQuotaValueFocusTier: (tier: QuotaValueTierKey | null) => void;
+  openQuotaValueView: (opts?: { family?: QuotaValueFamilyKey; tier?: QuotaValueTierKey }) => void;
+  loadQuotaValueEstimates: (forceRefresh?: boolean) => Promise<QuotaValueEstimateReport | null>;
 }
 
-export const useUsageStore = create<UsageState>()((set) => ({
+function createQuotaValueLoader(
+  set: (partial: Partial<UsageState>) => void,
+  get: () => UsageState,
+) {
+  const guard = createLatestRequestGuard();
+  let pendingNonForce: Promise<QuotaValueEstimateReport | null> | null = null;
+
+  return async (forceRefresh = false): Promise<QuotaValueEstimateReport | null> => {
+    if (!forceRefresh && pendingNonForce) return pendingNonForce;
+    const token = guard.next();
+    set({ quotaValueLoading: true, quotaValueError: null });
+    const req = (async () => {
+      try {
+        const report = await StudioApi.getQuotaValueEstimates(forceRefresh);
+        if (!guard.isCurrent(token)) return get().quotaValueReport;
+        set({ quotaValueReport: report, quotaValueError: null });
+        return report;
+      } catch (err: unknown) {
+        if (guard.isCurrent(token)) {
+          set({ quotaValueError: readErrorMessage(err) || 'Failed to load quota value estimates' });
+        }
+        return get().quotaValueReport;
+      } finally {
+        if (guard.isCurrent(token)) set({ quotaValueLoading: false });
+      }
+    })();
+    if (!forceRefresh) {
+      pendingNonForce = req;
+      void req.finally(() => {
+        if (pendingNonForce === req) pendingNonForce = null;
+      });
+    }
+    return req;
+  };
+}
+
+function mergeKnownModelNames(
+  prev: Record<string, string>,
+  models: readonly UsageModelFilterOption[],
+): Record<string, string> {
+  let next = prev;
+  for (const { id, display_name } of models) {
+    if (!id || !display_name || next[id] === display_name) continue;
+    if (next === prev) next = Object.assign(Object.create(null), next);
+    next[id] = display_name;
+  }
+  return next;
+}
+
+export const useUsageStore = create<UsageState>()((set, get) => ({
   timeRange: 'today',
   customRange: null,
   selectedModels: ['all'],
@@ -57,6 +135,14 @@ export const useUsageStore = create<UsageState>()((set) => ({
   modelSortBy: 'cost',
   ledgerDimension: 'model',
   collapseIdleGaps: true,
+
+  usageSubView: 'overview',
+  quotaValueReport: null,
+  quotaValueLoading: false,
+  quotaValueError: null,
+  quotaValueFamily: 'gemini',
+  quotaValueWindow: 'five_hour',
+  quotaValueFocusTier: null,
 
   setTimeRange: (timeRange) => set({ timeRange }),
   setCustomRange: (customRange) => set({ customRange }),
@@ -73,12 +159,7 @@ export const useUsageStore = create<UsageState>()((set) => ({
   rememberModels: (models) =>
     set((st) => {
       if (!models || models.length === 0) return st;
-      let next = st.knownModelNames;
-      for (const { id, display_name } of models) {
-        if (!id || !display_name || next[id] === display_name) continue;
-        if (next === st.knownModelNames) next = Object.assign(Object.create(null), next);
-        next[id] = display_name;
-      }
+      const next = mergeKnownModelNames(st.knownModelNames, models);
       return next === st.knownModelNames ? st : { knownModelNames: next };
     }),
   setAutoRefreshInterval: (autoRefreshInterval) => set({ autoRefreshInterval }),
@@ -88,4 +169,16 @@ export const useUsageStore = create<UsageState>()((set) => ({
   setModelSortBy: (modelSortBy) => set({ modelSortBy }),
   setLedgerDimension: (ledgerDimension) => set({ ledgerDimension }),
   setCollapseIdleGaps: (collapseIdleGaps) => set({ collapseIdleGaps }),
+
+  setUsageSubView: (usageSubView) => set({ usageSubView }),
+  setQuotaValueFamily: (quotaValueFamily) => set({ quotaValueFamily }),
+  setQuotaValueWindow: (quotaValueWindow) => set({ quotaValueWindow }),
+  setQuotaValueFocusTier: (quotaValueFocusTier) => set({ quotaValueFocusTier }),
+  openQuotaValueView: (opts) =>
+    set((st) => ({
+      usageSubView: 'quotaValue',
+      quotaValueFamily: opts?.family ?? st.quotaValueFamily,
+      quotaValueFocusTier: opts?.tier ?? null,
+    })),
+  loadQuotaValueEstimates: createQuotaValueLoader(set, get),
 }));

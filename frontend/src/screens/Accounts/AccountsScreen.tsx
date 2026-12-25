@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { maskEmail } from '../../domain/quota/types';
+import { useUsageStore } from '../../stores/useUsageStore';
 import { AccountsToolbarSection } from './components/AccountsToolbarSection';
 import { AccountsGridSection } from './components/AccountsGridSection';
 import { AccountsDialogsHost } from './dialogs/AccountsDialogsHost';
@@ -42,6 +43,13 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = (props) => {
     switchingAccountId, switchFeedbackByAccountId,
   } = dialogActions;
 
+  useEffect(() => {
+    const st = useUsageStore.getState();
+    if (st.quotaValueReport === null && !st.quotaValueLoading) {
+      void st.loadQuotaValueEstimates(false).catch(() => {});
+    }
+  }, []);
+
   return (
     <div className="flex flex-col h-full overflow-hidden bg-transparent select-none">
       <AccountsToolbarSection
@@ -53,6 +61,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = (props) => {
         exportAccountCount={exportAccountCount}
         onCopyAllAccounts={() => setExportMode('copy')}
         onExportAccountsToFile={() => setExportMode('file')}
+        onOpenQuotaValue={props.onOpenQuotaValue}
       />
 
       <AccountsGridSection

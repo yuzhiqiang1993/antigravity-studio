@@ -673,4 +673,6 @@ export const EN_SETTINGS = {
   aboutQuickLinksTitle: "Docs & Shortcuts",
   aboutLicenseLabel: "MIT License",
   aboutBuiltWith: "Built with Go · MyGo · React",
+  settingsCommunityQuotaShareTitle: "Anonymous Plan Quota Sharing",
+  settingsCommunityQuotaShareDesc: "Uploads only plan tier and estimated usage after a cycle ends—no emails, keys, or chats. You can still view community stats when off.",
 } as const;

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Database, Folder, Trash2, FileText, BarChart2, RefreshCw } from 'lucide-react';
+import { Database, Folder, Trash2, FileText, BarChart2, RefreshCw, Share2 } from 'lucide-react';
 import type { AppConfig, ModelPricingOverride } from '../../../types';
 import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
@@ -16,6 +16,7 @@ import { notify } from '../../../stores/useNotificationStore';
 import { formatBytes } from '../../../utils/format';
 import { ModelPricingOverrideDialog } from '../../../components/shared/ModelPricingOverrideDialog';
 import { useConfigStore } from '../../../stores/useConfigStore';
+import { useUsageStore } from '../../../stores/useUsageStore';
 import { type ModelPricingTarget } from '../../../domain/usage/pricingOverrideUtils';
 import { StorageDirectories } from './StorageDirectories';
 import { PricingFileSetting, PricingOverrideSettings } from './PricingSettings';
@@ -25,7 +26,7 @@ const RETENTION_DAY_OPTIONS = [3, DEFAULT_RETENTION_DAYS, 14, 30];
 
 interface DataSettingsSectionProps {
   config: AppConfig | null;
-  onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
+  onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => Promise<boolean> | void;
 }
 
 export const DataSettingsSection: React.FC<DataSettingsSectionProps> = ({
@@ -176,13 +177,14 @@ function useActivityLogStorage() {
 
 interface ActivityLogSettingsProps {
   config: AppConfig | null;
-  onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => void;
+  onUpdateConfig: (patch: Partial<AppConfig> & Record<string, unknown>) => Promise<boolean> | void;
 }
 
 function ActivityLogSettings({ config, onUpdateConfig }: ActivityLogSettingsProps) {
   const { s } = useTranslation();
   const activityPersistence = config?.activity_persistence_enabled !== false;
   const collectNonChat = Boolean(config?.collect_non_chat_logs);
+  const communityShareEnabled = config?.community_quota_benchmark_share_enabled !== false;
   const retentionDays = config?.activity_retention_days || DEFAULT_RETENTION_DAYS;
 
   const { dbSizeBytes, refreshDbSize, handleClearLogs } = useActivityLogStorage();
@@ -218,6 +220,27 @@ function ActivityLogSettings({ config, onUpdateConfig }: ActivityLogSettingsProp
           />
         </SettingTile>
       </div>
+
+      <SettingsDivider />
+
+      <SettingRow
+        icon={<Share2 size={16} />}
+        title={s.settingsCommunityQuotaShareTitle}
+        description={s.settingsCommunityQuotaShareDesc}
+      >
+        <StudioSwitch
+          checked={communityShareEnabled}
+          onChange={(checked) => {
+            void Promise.resolve(
+              onUpdateConfig({ community_quota_benchmark_share_enabled: checked }),
+            ).then((saved) => {
+              if (saved !== false && useUsageStore.getState().quotaValueReport !== null) {
+                void useUsageStore.getState().loadQuotaValueEstimates(false);
+              }
+            });
+          }}
+        />
+      </SettingRow>
 
       {activityPersistence && (
         <>

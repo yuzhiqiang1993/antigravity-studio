@@ -299,6 +299,7 @@ interface UsageToolbarProps {
   setTimeRange: (timeRange: string) => void;
   setCustomRange: (customRange: CustomDateRange | null) => void;
   onForceRefresh?: () => void;
+  hideHeader?: boolean;
 }
 
 function useUsageMenus(isPageVisible: boolean) {
@@ -327,6 +328,7 @@ export function UsageToolbar({
   setTimeRange,
   setCustomRange,
   onForceRefresh,
+  hideHeader = false,
 }: UsageToolbarProps) {
   const {
     isPageVisible, customRange, timeRange, stats, selectedModels, selectedSources,
@@ -343,18 +345,20 @@ export function UsageToolbar({
   return (
     <div className="shrink-0 px-6 pb-1.5 space-y-2 z-20">
       {/* A. 顶部主标题行（保留大面积原生窗口拖拽区） */}
-      <div
-        className="-mx-6 flex items-center justify-between px-6 pt-3.5 app-region-drag cursor-default"
-        data-app-region="drag"
-        style={dragRegionStyle}
-      >
-        <h1
-          className="text-2xl font-bold tracking-tight"
-          style={{ color: 'var(--studio-text-accent)' }}
+      {!hideHeader && (
+        <div
+          className="-mx-6 flex items-center justify-between px-6 pt-3.5 app-region-drag cursor-default"
+          data-app-region="drag"
+          style={dragRegionStyle}
         >
-          {s.navUsage}
-        </h1>
-      </div>
+          <h1
+            className="text-2xl font-bold tracking-tight"
+            style={{ color: 'var(--studio-text-accent)' }}
+          >
+            {s.navUsage}
+          </h1>
+        </div>
+      )}
 
       {/* B. 现代毛玻璃浮岛顶栏操作栏 (与 AccountsScreen、ModelsScreen 统一使用 StudioGlassSurface) */}
       <StudioGlassSurface

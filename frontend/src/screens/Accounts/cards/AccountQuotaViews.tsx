@@ -51,14 +51,15 @@ const RingQuotaRow: React.FC<{
   resetTimeMode: AccountCardResetTimeMode;
   compact: boolean;
   isDark: boolean;
-}> = ({ title, quota, blockingWeekly, resetTimeMode, compact, isDark }) => {
+  liveTip?: string | null;
+}> = ({ title, quota, blockingWeekly, resetTimeMode, compact, isDark, liveTip }) => {
   const { t } = useTranslation();
   const pct = resolveQuotaPercent(quota);
   const barColor = blockingWeekly ? 'var(--studio-text-muted)' : quotaColorVar(pct);
   const resetSubline = resolveResetSubline(quota, resetTimeMode, blockingWeekly, t);
   const showSubline = resetSubline !== null;
 
-  return (
+  const row = (
     <div className={`flex w-full items-center justify-between ${showSubline ? (compact ? 'min-h-[38px]' : 'h-11') : 'h-7'}`}>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 pr-1">
         <div className="flex items-center gap-1">
@@ -120,6 +121,7 @@ const RingQuotaRow: React.FC<{
       </div>
     </div>
   );
+  return liveTip ? <StudioTooltip text={liveTip} position="below" className="w-full">{row}</StudioTooltip> : row;
 };
 
 const MissingQuotaRow: React.FC<{
@@ -167,13 +169,15 @@ const CompactQuotaBar: React.FC<{
   resetTimeMode?: AccountCardResetTimeMode;
   activeColor?: string;
   activeStatusLabel?: string;
-}> = ({ label, quota, blockingWeekly, resetTimeMode = 'hidden', activeColor, activeStatusLabel }) => {
+  liveTip?: string | null;
+}> = ({ label, quota, blockingWeekly, resetTimeMode = 'hidden', activeColor, activeStatusLabel, liveTip }) => {
   const { t } = useTranslation();
   const pct = resolveQuotaPercent(quota);
   const barColor = !quota || blockingWeekly ? 'var(--studio-text-muted)' : quotaColorVar(pct);
   const [fullDesc, fullDate] = quota ? resetDisplayText(quota, t) : [t('accountsQuotaUnknown'), null];
   const percentLabel = quota ? `${formatQuotaPercent(pct)}%` : '--%';
-  const tooltipText = `${label}: ${fullDesc}${fullDate ? ` (${fullDate})` : ''} · ${percentLabel}${activeStatusLabel ? ` · ${activeStatusLabel}` : ''}`;
+  const baseTip = `${label}: ${fullDesc}${fullDate ? ` (${fullDate})` : ''} · ${percentLabel}${activeStatusLabel ? ` · ${activeStatusLabel}` : ''}`;
+  const tooltipText = liveTip ? `${baseTip}\n${liveTip}` : baseTip;
   const resetSubline = quota ? resolveResetSubline(quota, resetTimeMode, blockingWeekly, t) : null;
 
   return (
@@ -335,6 +339,8 @@ export const RingQuotaMatrixBlock: React.FC<{
   hasQuotaGroup: boolean;
   fiveHour: ModelQuotaInfo | null;
   weekly: ModelQuotaInfo | null;
+  fiveHourLiveTip?: string | null;
+  weeklyLiveTip?: string | null;
   isDark: boolean;
   modelTab: AccountModelTab;
   isRefreshing: boolean;
@@ -356,6 +362,8 @@ export const RingQuotaMatrixBlock: React.FC<{
   hasQuotaGroup,
   fiveHour,
   weekly,
+  fiveHourLiveTip,
+  weeklyLiveTip,
   isDark,
   modelTab,
   isRefreshing,
@@ -381,7 +389,12 @@ export const RingQuotaMatrixBlock: React.FC<{
     statusLabel ||
     t(isForbidden ? 'accountsQuotaRestricted' : isError ? 'accountsQuotaFetchFailed' : 'accountsNoQuotaData');
 
-  const renderRingRow = (label: string, quota: ModelQuotaInfo | null, blocking?: ModelQuotaInfo | null) => {
+  const renderRingRow = (
+    label: string,
+    quota: ModelQuotaInfo | null,
+    blocking?: ModelQuotaInfo | null,
+    liveTip?: string | null,
+  ) => {
     if (quota) {
       return (
         <RingQuotaRow
@@ -391,6 +404,7 @@ export const RingQuotaMatrixBlock: React.FC<{
           resetTimeMode={resetTimeMode}
           compact={compact}
           isDark={isDark}
+          liveTip={liveTip}
         />
       );
     }
@@ -424,6 +438,8 @@ export const RingQuotaMatrixBlock: React.FC<{
         <QuotaBars
           fiveHour={fiveHour}
           weekly={weekly}
+          fiveHourLiveTip={fiveHourLiveTip}
+          weeklyLiveTip={weeklyLiveTip}
           blockingWeekly={blockingWeekly}
           resetTimeMode={resetTimeMode}
           activeColor={activeColor}
@@ -431,8 +447,8 @@ export const RingQuotaMatrixBlock: React.FC<{
         />
       ) : (
         <>
-          {renderRingRow(t('accountsQuotaFiveHour'), fiveHour, blockingWeekly)}
-          {renderRingRow(t('accountsQuotaWeekly'), weekly)}
+          {renderRingRow(t('accountsQuotaFiveHour'), fiveHour, blockingWeekly, fiveHourLiveTip)}
+          {renderRingRow(t('accountsQuotaWeekly'), weekly, null, weeklyLiveTip)}
         </>
       )}
 
@@ -459,8 +475,8 @@ function QuotaFeatures({ mode, features, isDark }: {
   );
 }
 
-function QuotaBars({ fiveHour, weekly, blockingWeekly, resetTimeMode, activeColor, activeStatusLabel }:
-  Pick<React.ComponentProps<typeof RingQuotaMatrixBlock>, 'fiveHour' | 'weekly' | 'activeColor' | 'activeStatusLabel'> & {
+function QuotaBars({ fiveHour, weekly, fiveHourLiveTip, weeklyLiveTip, blockingWeekly, resetTimeMode, activeColor, activeStatusLabel }:
+  Pick<React.ComponentProps<typeof RingQuotaMatrixBlock>, 'fiveHour' | 'weekly' | 'fiveHourLiveTip' | 'weeklyLiveTip' | 'activeColor' | 'activeStatusLabel'> & {
     blockingWeekly: ModelQuotaInfo | null;
     resetTimeMode: AccountCardResetTimeMode;
   }
@@ -475,11 +491,13 @@ function QuotaBars({ fiveHour, weekly, blockingWeekly, resetTimeMode, activeColo
         resetTimeMode={resetTimeMode}
         activeColor={activeStatusLabel ? activeColor : undefined}
         activeStatusLabel={activeStatusLabel}
+        liveTip={fiveHourLiveTip}
       />
       <CompactQuotaBar
         label={t('accountsQuotaWeeklyShort')}
         quota={weekly}
         resetTimeMode={resetTimeMode}
+        liveTip={weeklyLiveTip}
       />
     </div>
   );

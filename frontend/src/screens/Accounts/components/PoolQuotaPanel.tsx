@@ -33,6 +33,7 @@ interface PoolQuotaPanelProps {
   onFilterPool?: (() => void) | null;
   onOpenSettings?: (() => void) | null;
   onSelectUltraTier?: ((acc: AccountInfo, ultraTier: UltraTierPreference) => void) | null;
+  onOpenQuotaValue?: ((opts?: { family?: 'claude' | 'gemini' }) => void) | null;
   onClose: () => void;
 }
 
@@ -265,47 +266,64 @@ function PoolWindowRow({
 const PoolQuotaPanelFooter: React.FC<{
   canFilterPool: boolean;
   isPoolFilterActive: boolean;
+  effectiveFamily: 'gemini' | 'claude';
   onFilterPool?: (() => void) | null;
   onOpenSettings?: (() => void) | null;
+  onOpenQuotaValue?: ((opts?: { family?: 'claude' | 'gemini' }) => void) | null;
   onClose: () => void;
-}> = ({ canFilterPool, isPoolFilterActive, onFilterPool, onOpenSettings, onClose }) => {
+}> = ({ canFilterPool, isPoolFilterActive, effectiveFamily, onFilterPool, onOpenSettings, onOpenQuotaValue, onClose }) => {
   const { t } = useTranslation();
-  if (!onOpenSettings && !(canFilterPool && onFilterPool)) return null;
+  if (!onOpenSettings && !(canFilterPool && onFilterPool) && !onOpenQuotaValue) return null;
   return (
-    <div
-      className="flex items-center justify-between gap-2 border-t pt-2"
-      style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)' }}
-    >
-      {canFilterPool && onFilterPool ? (
+    <div className="flex flex-col gap-1.5">
+      {onOpenQuotaValue && (
         <button
           type="button"
-          onClick={() => {
-            onClose();
-            onFilterPool();
-          }}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-medium transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)]"
-          style={{ color: 'var(--studio-text-secondary)' }}
-        >
-          <Filter size={12} />
-          <span>{t(isPoolFilterActive ? 'accountsPoolQuotaShowAllBtn' : 'accountsPoolQuotaFilterPoolBtn')}</span>
-        </button>
-      ) : (
-        <span />
-      )}
-
-      {onOpenSettings && (
-        <button
-          type="button"
-          onClick={() => {
-            onClose();
-            onOpenSettings();
-          }}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-semibold transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)]"
+          onClick={() => { onClose(); onOpenQuotaValue({ family: effectiveFamily }); }}
+          className="flex w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1 text-[11.5px] font-medium transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_8%,transparent)]"
           style={{ color: 'var(--studio-text-accent)' }}
         >
-          <Settings size={12} />
-          <span>{t('accountsPoolQuotaConfigureMembersBtn')}</span>
+          <span>{t('accountsPoolQuotaViewEstimatesLink')}</span>
+          <span aria-hidden="true">→</span>
         </button>
+      )}
+      {(onOpenSettings || (canFilterPool && onFilterPool)) && (
+        <div
+          className="flex items-center justify-between gap-2 border-t pt-2"
+          style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent)' }}
+        >
+          {canFilterPool && onFilterPool ? (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onFilterPool();
+              }}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-medium transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-on-surface)_6%,transparent)]"
+              style={{ color: 'var(--studio-text-secondary)' }}
+            >
+              <Filter size={12} />
+              <span>{t(isPoolFilterActive ? 'accountsPoolQuotaShowAllBtn' : 'accountsPoolQuotaFilterPoolBtn')}</span>
+            </button>
+          ) : (
+            <span />
+          )}
+
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenSettings();
+              }}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-semibold transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)]"
+              style={{ color: 'var(--studio-text-accent)' }}
+            >
+              <Settings size={12} />
+              <span>{t('accountsPoolQuotaConfigureMembersBtn')}</span>
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
@@ -373,7 +391,7 @@ export const PoolQuotaPanelContent: React.FC<PoolQuotaPanelProps> = (props) => {
     summaries, accounts, quotas, panelFamily, onSelectPanelFamily, relayEnabled,
     candidateMinPercent, isPrivacyMode = false, isDark, canFilterPool = false,
     isPoolFilterActive = false, servingAccountIdsByFamily, onFilterPool,
-    onOpenSettings, onSelectUltraTier, onClose,
+    onOpenSettings, onSelectUltraTier, onOpenQuotaValue, onClose,
   } = props;
   const { t } = useTranslation();
   const hasGemini = summaries.some((s) => s.family === 'gemini');
@@ -451,8 +469,10 @@ export const PoolQuotaPanelContent: React.FC<PoolQuotaPanelProps> = (props) => {
       <PoolQuotaPanelFooter
         canFilterPool={canFilterPool}
         isPoolFilterActive={isPoolFilterActive}
+        effectiveFamily={effectiveFamily}
         onFilterPool={onFilterPool}
         onOpenSettings={onOpenSettings}
+        onOpenQuotaValue={onOpenQuotaValue}
         onClose={onClose}
       />
     </div>
