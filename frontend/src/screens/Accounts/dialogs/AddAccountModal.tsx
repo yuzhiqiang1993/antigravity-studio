@@ -4,9 +4,12 @@ import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
 import { translateMessage, useTranslation } from '../../../i18n';
 import { useThemeStore } from '../../../stores/useThemeStore';
+import { useBrowserProfileStore } from '../../../stores/useBrowserProfileStore';
 import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
+import type { BrowserLaunchTarget } from '../../../types/ipc';
+import { resolveEffectiveTarget } from '../../../domain/browser/targetDisplay';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { mergeCredentialFiles, parseRefreshTokenInput } from '../lib/refreshTokenParser';
@@ -74,9 +77,10 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = (props) => {
 };
 
 function useAccountEntryDraft(
-  { onClose }: AddAccountModalProps
+  { onClose, reauthAccountId, isOpen }: AddAccountModalProps
 ) {
   const { t, language } = useTranslation();
+  const browserSnapshot = useBrowserProfileStore((st) => st.snapshot);
 
   const [mode, setMode] = useState<AddAccountMode>('BROWSER_OAUTH');
   const [isAuthorizing, setIsAuthorizing] = useState(false);
@@ -88,8 +92,28 @@ function useAccountEntryDraft(
 
   const [tokenInput, setTokenInput] = useState('');
   const [isSubmittingManual, setIsSubmittingManual] = useState(false);
+  const [oauthBrowserTarget, setOAuthBrowserTarget] = useState<BrowserLaunchTarget>(() =>
+    resolveEffectiveTarget(browserSnapshot, reauthAccountId),
+  );
+  const [autoBindOAuthBrowser, setAutoBindOAuthBrowser] = useState(true);
+  const [browserTargetTouched, setBrowserTargetTouched] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    void useBrowserProfileStore.getState().ensureLoaded();
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || browserTargetTouched) return;
+    setOAuthBrowserTarget(resolveEffectiveTarget(browserSnapshot, reauthAccountId));
+  }, [isOpen, browserSnapshot, reauthAccountId, browserTargetTouched]);
+
+  const handleSelectOAuthBrowserTarget = (next: BrowserLaunchTarget) => {
+    setBrowserTargetTouched(true);
+    setOAuthBrowserTarget(next);
+  };
 
   const { entries: parsedEntries, error: tokenInputError } = useMemo(
     () => parseRefreshTokenInput(tokenInput, language),
@@ -109,6 +133,8 @@ function useAccountEntryDraft(
     setIsSubmittingCallback(false);
     setTokenInput('');
     setIsSubmittingManual(false);
+    setBrowserTargetTouched(false);
+    setAutoBindOAuthBrowser(true);
   };
 
   const handleClose = () => {
@@ -120,22 +146,32 @@ function useAccountEntryDraft(
     setIsAuthorizing, setAuthUrl, triggerUrlCopy: triggerCopy, t, language, authUrl, manualCallback,
     setIsSubmittingCallback, resetAll, recognizedCount, isSubmittingManual, setIsSubmittingManual,
     tokenInput, setTokenInput, parsedEntries, handleClose, isAuthorizing, setMode, mode, urlCopied,
-    setManualCallback, isSubmittingCallback, fileInputRef, tokenInputError
+    setManualCallback, isSubmittingCallback, fileInputRef, tokenInputError,
+    isReauth: Boolean(reauthAccountId),
+    oauthBrowserTarget,
+    setOAuthBrowserTarget: handleSelectOAuthBrowserTarget,
+    autoBindOAuthBrowser,
+    setAutoBindOAuthBrowser,
   };
 }
 
 function useAuthorizationFlow(
   { isOpen, onSuccess, onClose, reauthAccountId }: AddAccountModalProps,
   { setIsAuthorizing, setAuthUrl, triggerUrlCopy, t, authUrl, manualCallback,
-    setIsSubmittingCallback, resetAll }: ReturnType<typeof useAccountEntryDraft>
+    setIsSubmittingCallback, resetAll, oauthBrowserTarget, autoBindOAuthBrowser }: ReturnType<typeof useAccountEntryDraft>
 ) {
   useOAuthCompletion(isOpen, onSuccess, onClose, setIsAuthorizing);
 
   const startOAuth = async (openBrowser: boolean) => {
     try {
+      const opts = {
+        open_browser: openBrowser,
+        target: oauthBrowserTarget,
+        auto_bind_account: !reauthAccountId && autoBindOAuthBrowser && oauthBrowserTarget.mode !== 'system_default',
+      };
       const res = reauthAccountId
-        ? await StudioApi.startAccountReauthorization(reauthAccountId, openBrowser)
-        : await StudioApi.startGoogleOAuth(openBrowser);
+        ? await StudioApi.startAccountReauthorizationWithOptions(reauthAccountId, opts)
+        : await StudioApi.startGoogleOAuthWithOptions(opts);
       if (res && res.auth_url) {
         setAuthUrl(res.auth_url);
         setIsAuthorizing(true);
@@ -153,6 +189,7 @@ function useAuthorizationFlow(
             if (acc) {
               notify.success(t('accountsAuthSuccess'));
               setIsAuthorizing(false);
+              void useBrowserProfileStore.getState().refresh();
               onSuccess();
               onClose();
             }
@@ -202,6 +239,7 @@ function useAuthorizationFlow(
     try {
       await StudioApi.submitOAuthCode(manualCallback.trim());
       notify.success(t('accountsAddAuthorized'));
+      void useBrowserProfileStore.getState().refresh();
       resetAll();
       onSuccess();
       onClose();

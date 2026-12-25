@@ -104,8 +104,9 @@ type AppConfig struct {
 	// HostLaunchExcludedInjections 记录各桌面宿主被用户显式移除的自动注入项（按归一化宿主 key 分组，仅接受可移除项 ID）。
 	HostLaunchExcludedInjections map[string][]string `json:"host_launch_excluded_injections,omitempty"`
 	// LocalControlEnabled 控制是否开启仅供本机访问的 AI / CLI 控制面（nil 默认开启）。
-	LocalControlEnabled *bool         `json:"local_control_enabled,omitempty"`
-	ModelPresets        []ModelPreset `json:"model_presets,omitempty"`
+	LocalControlEnabled *bool                 `json:"local_control_enabled,omitempty"`
+	ModelPresets        []ModelPreset         `json:"model_presets,omitempty"`
+	ExternalBrowser     ExternalBrowserConfig `json:"external_browser,omitempty"`
 }
 
 // ModelPricingOverride 单模型用户自定义计价覆盖规则。

@@ -16,6 +16,7 @@ func (s *StudioService) desktop() *desktop.Service {
 		Export:           s.syncCoord.ExportToPath,
 		ExportTheme:      s.themeManager().ExportPackArchive,
 		PreviewWallpaper: s.themeManager().PreviewLocalWallpaper,
+		OpenURL:          s.openExternalURLViaBrowser,
 	}
 }
 

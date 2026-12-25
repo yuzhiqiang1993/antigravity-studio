@@ -149,7 +149,26 @@ func cloneAppConfigStruct(cfg model.AppConfig) model.AppConfig {
 	cfg.ThemeProfile.WallpaperEnabled = clonePtr(cfg.ThemeProfile.WallpaperEnabled)
 	cfg.ThemeProfile.WallpaperOpacity = clonePtr(cfg.ThemeProfile.WallpaperOpacity)
 	cfg.ThemeProfile.DiscoverAppPlugins = clonePtr(cfg.ThemeProfile.DiscoverAppPlugins)
+	cfg.ExternalBrowser = cloneExternalBrowserConfig(cfg.ExternalBrowser)
 	return cfg
+}
+
+func cloneExternalBrowserConfig(src model.ExternalBrowserConfig) model.ExternalBrowserConfig {
+	var managed []model.ManagedBrowserProfile
+	if src.ManagedProfiles != nil {
+		managed = make([]model.ManagedBrowserProfile, len(src.ManagedProfiles))
+		for i, mp := range src.ManagedProfiles {
+			mp.CustomProxy = clonePtr(mp.CustomProxy)
+			managed[i] = mp
+		}
+	}
+	return model.ExternalBrowserConfig{
+		ProfilesRootDir: src.ProfilesRootDir,
+		DefaultTarget:   clonePtr(src.DefaultTarget),
+		CustomBrowsers:  slices.Clone(src.CustomBrowsers),
+		ManagedProfiles: managed,
+		AccountBindings: maps.Clone(src.AccountBindings),
+	}
 }
 
 func cloneStringSliceMap(src map[string][]string) map[string][]string {

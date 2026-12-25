@@ -1,7 +1,7 @@
 import { useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { AccountInfo, HostDetailedStatus } from '../../../types';
-import { StudioApi } from '../../../ipc/bindings';
 import { useAccountStore } from '../../../stores/useAccountStore';
+import { useBrowserProfileStore } from '../../../stores/useBrowserProfileStore';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { useQuotaRefreshSettings } from './useQuotaRefreshSettings';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
@@ -32,6 +32,8 @@ interface AccountCardDialogBridge {
   setShowSwitchModal: Dispatch<SetStateAction<boolean>>;
   setAccountForProxy: Dispatch<SetStateAction<AccountInfo | null>>;
   setShowProxyModal: Dispatch<SetStateAction<boolean>>;
+  setAccountForBrowser: Dispatch<SetStateAction<AccountInfo | null>>;
+  setShowAccountBrowserModal: Dispatch<SetStateAction<boolean>>;
   setWakeAccountId: Dispatch<SetStateAction<string | null>>;
   setShowWakeModal: Dispatch<SetStateAction<boolean>>;
   setAccountForTags: Dispatch<SetStateAction<AccountInfo | null>>;
@@ -215,80 +217,10 @@ export function useAccountCommands(
   };
 }
 
-export function useCardHandlers(
-  { onNavigateToSession }: AccountsScreenProps,
-  { setAccountToSwitch, setShowSwitchModal, setAccountForProxy, setShowProxyModal,
-    setWakeAccountId, setShowWakeModal, setAccountForTags, setShowTagsModal,
-    setClaudeScreeningAccountId, setShowClaudeScreeningModal, setDebugAccount, setAccountForAnomaly,
-    setShowAnomalyModal, setAccountForBankedReset, setShowBankedResetModal, setShowAddModal,
-    setRefreshConfirmTarget, setNoteEditorTarget }: AccountCardDialogBridge,
-  { handleCheckAccountAvailability, handleCopyToken, handleDeleteAccount, handleDeleteAccountNote, handleUpdateAccountUltraTier, handleTogglePin }: ReturnType<typeof useAccountCommands>
-) {
-  const handlersRef = useRef<AccountCardHandlers>({} as AccountCardHandlers);
-  handlersRef.current = {
-    onSetActive: (acc) => {
-      setAccountToSwitch(acc);
-      setShowSwitchModal(true);
-    },
-    onRefresh: (accountId) => {
-      const st = useAccountStore.getState();
-      if (st.singleRefreshingAccountIds.has(accountId) || st.checkingAvailabilityAccountIds.has(accountId)) {
-        return;
-      }
-      setRefreshConfirmTarget({ mode: 'single', accountId });
-    },
-    onCheckAvailability: handleCheckAccountAvailability,
-    onCopyToken: handleCopyToken,
-    onDelete: handleDeleteAccount,
-    onTogglePin: handleTogglePin,
-    onConfigureProxy: (acc) => {
-      setAccountForProxy(acc);
-      setShowProxyModal(true);
-    },
-    onWake: (accountId) => {
-      setWakeAccountId(accountId);
-      setShowWakeModal(true);
-    },
-    onManageTags: (acc) => {
-      setAccountForTags(acc);
-      setShowTagsModal(true);
-    },
-    onEditNote: (acc, anchorEl) => {
-      const rect = anchorEl?.getBoundingClientRect();
-      setNoteEditorTarget({
-        accountId: acc.id,
-        anchorRect: rect
-          ? { left: rect.left, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height }
-          : null,
-      });
-    },
-    onDeleteNote: (acc) => {
-      void handleDeleteAccountNote(acc).catch(() => {});
-    },
-    onSelectUltraTier: (acc, ultraTier) => {
-      void handleUpdateAccountUltraTier(acc, ultraTier);
-    },
-    onScreenClaude: (accountId) => {
-      setClaudeScreeningAccountId(accountId);
-      setShowClaudeScreeningModal(true);
-    },
-    onNavigateToSession: (sessionId) => onNavigateToSession?.(sessionId),
-    onDebugAPI: (acc) => setDebugAccount({ id: acc.id, email: acc.profile?.email || acc.id }),
-    onOpenAnomaly: (acc) => {
-      setAccountForAnomaly(acc);
-      setShowAnomalyModal(true);
-    },
-    onOpenBankedResets: (acc) => {
-      setAccountForBankedReset(acc);
-      setShowBankedResetModal(true);
-    },
-    onReauth: () => setShowAddModal(true),
-    onOpenExternalUrl: (url) => {
-      void StudioApi.openExternalURL(url).catch(() => { });
-    },
-  };
-
-  const stableHandlers = useMemo<AccountCardHandlers>(() => ({
+function createStableCardHandlers(
+  handlersRef: React.RefObject<AccountCardHandlers>,
+): AccountCardHandlers {
+  return {
     onSetActive: (acc) => handlersRef.current.onSetActive(acc),
     onRefresh: (id) => handlersRef.current.onRefresh(id),
     onCheckAvailability: (id) => handlersRef.current.onCheckAvailability(id),
@@ -296,6 +228,7 @@ export function useCardHandlers(
     onDelete: (acc) => handlersRef.current.onDelete(acc),
     onTogglePin: (id) => handlersRef.current.onTogglePin(id),
     onConfigureProxy: (acc) => handlersRef.current.onConfigureProxy(acc),
+    onConfigureBrowser: (acc) => handlersRef.current.onConfigureBrowser(acc),
     onWake: (id) => handlersRef.current.onWake(id),
     onManageTags: (acc) => handlersRef.current.onManageTags(acc),
     onEditNote: (acc, anchorEl) => handlersRef.current.onEditNote(acc, anchorEl),
@@ -307,7 +240,58 @@ export function useCardHandlers(
     onOpenAnomaly: (acc) => handlersRef.current.onOpenAnomaly(acc),
     onOpenBankedResets: (acc) => handlersRef.current.onOpenBankedResets(acc),
     onReauth: () => handlersRef.current.onReauth(),
-    onOpenExternalUrl: (url) => handlersRef.current.onOpenExternalUrl(url),
-  }), []);
+    onOpenExternalUrl: (url, accountId) => handlersRef.current.onOpenExternalUrl(url, accountId),
+  };
+}
+
+export function useCardHandlers(
+  { onNavigateToSession }: AccountsScreenProps,
+  { setAccountToSwitch, setShowSwitchModal, setAccountForProxy, setShowProxyModal,
+    setAccountForBrowser, setShowAccountBrowserModal,
+    setWakeAccountId, setShowWakeModal, setAccountForTags, setShowTagsModal,
+    setClaudeScreeningAccountId, setShowClaudeScreeningModal, setDebugAccount, setAccountForAnomaly,
+    setShowAnomalyModal, setAccountForBankedReset, setShowBankedResetModal, setShowAddModal,
+    setRefreshConfirmTarget, setNoteEditorTarget }: AccountCardDialogBridge,
+  { handleCheckAccountAvailability, handleCopyToken, handleDeleteAccount, handleDeleteAccountNote, handleUpdateAccountUltraTier, handleTogglePin }: ReturnType<typeof useAccountCommands>
+) {
+  const handlersRef = useRef<AccountCardHandlers>({} as AccountCardHandlers);
+  handlersRef.current = {
+    onSetActive: (acc) => { setAccountToSwitch(acc); setShowSwitchModal(true); },
+    onRefresh: (accountId) => {
+      const st = useAccountStore.getState();
+      if (st.singleRefreshingAccountIds.has(accountId) || st.checkingAvailabilityAccountIds.has(accountId)) return;
+      setRefreshConfirmTarget({ mode: 'single', accountId });
+    },
+    onCheckAvailability: handleCheckAccountAvailability,
+    onCopyToken: handleCopyToken,
+    onDelete: handleDeleteAccount,
+    onTogglePin: handleTogglePin,
+    onConfigureProxy: (acc) => { setAccountForProxy(acc); setShowProxyModal(true); },
+    onConfigureBrowser: (acc) => { setAccountForBrowser(acc); setShowAccountBrowserModal(true); },
+    onWake: (accountId) => { setWakeAccountId(accountId); setShowWakeModal(true); },
+    onManageTags: (acc) => { setAccountForTags(acc); setShowTagsModal(true); },
+    onEditNote: (acc, anchorEl) => {
+      const rect = anchorEl?.getBoundingClientRect();
+      setNoteEditorTarget({
+        accountId: acc.id,
+        anchorRect: rect
+          ? { left: rect.left, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height }
+          : null,
+      });
+    },
+    onDeleteNote: (acc) => { void handleDeleteAccountNote(acc).catch(() => {}); },
+    onSelectUltraTier: (acc, ultraTier) => { void handleUpdateAccountUltraTier(acc, ultraTier); },
+    onScreenClaude: (accountId) => { setClaudeScreeningAccountId(accountId); setShowClaudeScreeningModal(true); },
+    onNavigateToSession: (sessionId) => onNavigateToSession?.(sessionId),
+    onDebugAPI: (acc) => setDebugAccount({ id: acc.id, email: acc.profile?.email || acc.id }),
+    onOpenAnomaly: (acc) => { setAccountForAnomaly(acc); setShowAnomalyModal(true); },
+    onOpenBankedResets: (acc) => { setAccountForBankedReset(acc); setShowBankedResetModal(true); },
+    onReauth: () => setShowAddModal(true),
+    onOpenExternalUrl: (url, accountId) => {
+      void useBrowserProfileStore.getState().openExternalUrl(url, { accountId, silentSuccess: true });
+    },
+  };
+
+  const stableHandlers = useMemo<AccountCardHandlers>(() => createStableCardHandlers(handlersRef), []);
   return { stableHandlers };
 }

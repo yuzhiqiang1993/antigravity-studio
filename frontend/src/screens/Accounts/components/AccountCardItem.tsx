@@ -29,6 +29,7 @@ export interface AccountCardHandlers {
   onDelete: (acc: AccountInfo) => void;
   onTogglePin: (accountId: string) => void;
   onConfigureProxy: (acc: AccountInfo) => void;
+  onConfigureBrowser: (acc: AccountInfo) => void;
   onWake: (accountId: string) => void;
   onManageTags: (acc: AccountInfo) => void;
   onEditNote: (acc: AccountInfo, anchorEl?: HTMLElement | null) => void;
@@ -40,7 +41,7 @@ export interface AccountCardHandlers {
   onOpenAnomaly: (acc: AccountInfo) => void;
   onOpenBankedResets: (acc: AccountInfo) => void;
   onReauth: () => void;
-  onOpenExternalUrl: (url: string) => void;
+  onOpenExternalUrl: (url: string, accountId?: string) => void;
 }
 
 interface AccountCardItemProps {
@@ -173,6 +174,7 @@ function useAccountCardActions(handlers: AccountCardHandlers, acc: AccountInfo, 
     onDelete: () => handlers.onDelete(acc),
     onTogglePin: () => handlers.onTogglePin(acc.id),
     onConfigureProxy: () => handlers.onConfigureProxy(acc),
+    onConfigureBrowser: () => handlers.onConfigureBrowser(acc),
     onWake: () => handlers.onWake(acc.id),
     onManageTags: () => handlers.onManageTags(acc),
     onEditNote: (anchorEl) => handlers.onEditNote(acc, anchorEl),
@@ -183,6 +185,6 @@ function useAccountCardActions(handlers: AccountCardHandlers, acc: AccountInfo, 
     onNavigateToSession: hasNavigateToSession ? handlers.onNavigateToSession : null,
     onDebugAPI: isDebugMode ? () => handlers.onDebugAPI(acc) : null,
     onReauth: handlers.onReauth,
-    onOpenExternalUrl: handlers.onOpenExternalUrl,
+    onOpenExternalUrl: (url) => handlers.onOpenExternalUrl(url, acc.id),
   }), [acc, handlers, isDebugMode, hasNavigateToSession]);
 }

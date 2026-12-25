@@ -15,6 +15,8 @@ import { ZH_GLOBAL } from './locales/zh-CN/global.ts';
 import { EN_GLOBAL } from './locales/en-US/global.ts';
 import { ZH_TRAY } from './locales/zh-CN/tray.ts';
 import { EN_TRAY } from './locales/en-US/tray.ts';
+import { ZH_BROWSER } from './locales/zh-CN/browser.ts';
+import { EN_BROWSER } from './locales/en-US/browser.ts';
 import type { I18nDictionary, I18nKey, SupportedLanguage, TranslationParams } from './types.ts';
 
 /**
@@ -29,6 +31,7 @@ export const ZH_DICT: I18nDictionary = {
   ...ZH_BACKUP,
   ...ZH_GLOBAL,
   ...ZH_TRAY,
+  ...ZH_BROWSER,
 } satisfies I18nDictionary;
 
 export const EN_DICT: I18nDictionary = {
@@ -40,6 +43,7 @@ export const EN_DICT: I18nDictionary = {
   ...EN_BACKUP,
   ...EN_GLOBAL,
   ...EN_TRAY,
+  ...EN_BROWSER,
 } satisfies I18nDictionary;
 
 export { fillTemplate as interpolateMessage };

@@ -21,6 +21,7 @@ import { AccountDialogOutlineButton, AccountDialogPrimaryButton } from './Accoun
 import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation, type I18nKey, type TranslationParams } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
+import { AccountBrowserEnvBar } from '../../../components/browser/AccountBrowserEnvBar';
 import {
   useVerificationUnlockPoller,
   type VerificationUnlockPollerState,
@@ -36,6 +37,7 @@ interface AccountAnomalyDialogProps {
   onRefresh?: (() => void) | null;
   onCheckAvailability?: ((accountId: string) => Promise<AccountAvailabilityCheckResult>) | null;
   onReauth?: (() => void) | null;
+  onConfigureBrowser?: (() => void) | null;
   onOpenExternalUrl?: ((url: string) => void) | null;
 }
 
@@ -79,6 +81,7 @@ export const AccountAnomalyDialog: React.FC<AccountAnomalyDialogProps> = ({
   onRefresh,
   onCheckAvailability,
   onReauth,
+  onConfigureBrowser,
   onOpenExternalUrl,
 }) => {
   const { t } = useTranslation();
@@ -144,6 +147,9 @@ export const AccountAnomalyDialog: React.FC<AccountAnomalyDialogProps> = ({
           onOpenUrl={onOpenExternalUrl ? handleOpenLink : null}
           poller={canWatchUnlock ? poller : null}
         />
+        {onOpenExternalUrl && (actionUrl || (anomaly.checkLinks && anomaly.checkLinks.length > 0)) && (
+          <AccountBrowserEnvBar accountId={accountId} onConfigureBrowser={onConfigureBrowser} />
+        )}
         <RawAnomalyBox
           t={t}
           rawError={anomaly.rawError}

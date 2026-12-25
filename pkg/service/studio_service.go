@@ -18,6 +18,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/assistance"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/browsermgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/catalogmgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/controlplane"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hostroute"
@@ -91,6 +92,7 @@ type StudioService struct {
 	updater         *updatemgr.Manager
 	syncCoord       syncmgr.Coordinator
 	controlOAuth    controlplane.OAuthState
+	browserCoord    browsermgr.Coordinator
 
 	// sessionRootsOverride 仅供测试注入沙箱会话根目录。
 	sessionRootsOverride []session.Root

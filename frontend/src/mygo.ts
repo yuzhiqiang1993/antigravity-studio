@@ -524,6 +524,14 @@ export interface ActivityStatistics {
   cache_samples: number;
 }
 
+/** AddCustomBrowserRequest 手动登记本机浏览器可执行路径的请求参数。 */
+export interface AddCustomBrowserRequest {
+  name: string;
+  engine: string;
+  executable_path: string;
+  extra_args?: string;
+}
+
 /** AntigravityRegions 是官方地理可用性名单及最近一次成功获取时间。 */
 export interface AntigravityRegions {
   countries: string[];
@@ -596,6 +604,7 @@ export interface AppConfig {
   /** LocalControlEnabled 控制是否开启仅供本机访问的 AI / CLI 控制面（nil 默认开启）。 */
   local_control_enabled?: boolean;
   model_presets?: ModelPreset[];
+  external_browser?: ExternalBrowserConfig;
 }
 
 /** AppInfo 桌面应用运行时元数据 */
@@ -652,6 +661,32 @@ export interface BatchImportResult {
   failed_count: number;
   imported_accounts: AccountInfo[];
   errors: string[];
+}
+
+/** BrowserCustomProxy 描述托管浏览器环境的无认证专属代理（命令行不承载账密）。 */
+export interface BrowserCustomProxy {
+  protocol: string;
+  host: string;
+  port: number;
+}
+
+/** BrowserEnvironmentSnapshot 返回给前端的浏览器与 Profile 完整快照。 */
+export interface BrowserEnvironmentSnapshot {
+  browsers: DetectedBrowser[];
+  system_profiles: SystemBrowserProfile[];
+  managed_profiles: ManagedBrowserProfileView[];
+  default_target: BrowserLaunchTarget;
+  account_bindings: Record<string, BrowserLaunchTarget>;
+  profiles_root_dir: string;
+  default_profiles_root_dir: string;
+}
+
+/** BrowserLaunchTarget 描述一处外链打开目标（全局默认、账号绑定或单次临时选择均共用此结构）。 */
+export interface BrowserLaunchTarget {
+  mode: string;
+  profile_id?: string;
+  browser_id?: string;
+  profile_directory?: string;
 }
 
 export interface CanonicalModel {
@@ -818,6 +853,16 @@ export interface ContextBreakdown {
   limit_kind?: string;
 }
 
+/** CreateManagedBrowserProfileRequest 创建托管独立 Profile 的请求参数。 */
+export interface CreateManagedBrowserProfileRequest {
+  name: string;
+  browser_id: string;
+  proxy_mode: string;
+  custom_proxy?: BrowserCustomProxy;
+  note?: string;
+  bind_account_id?: string;
+}
+
 /**
  * CurrentNetworkStatus 是当前全局出站链路与 Antigravity 可用性的匿名快速探测结果。
  * 全程不携带任何 Google 账号凭据。
@@ -847,6 +892,15 @@ export interface CurrentNetworkStatus {
   gateway_detail?: string;
   /** CheckedAt 本次探测完成时间（Unix 毫秒）。 */
   checked_at: number;
+}
+
+/** CustomBrowserEntry 描述用户手动添加的本机浏览器可执行路径。 */
+export interface CustomBrowserEntry {
+  id: string;
+  name: string;
+  engine: string;
+  executable_path: string;
+  extra_args?: string;
 }
 
 /**
@@ -894,6 +948,19 @@ export interface DailyUsageBucket {
   reasoning_tokens?: number;
   call_count: number;
   cost_usd: number;
+}
+
+/** DetectedBrowser 表示当前机器上检测到的浏览器或用户手动登记的浏览器。 */
+export interface DetectedBrowser {
+  id: string;
+  name: string;
+  engine: string;
+  executable_path: string;
+  extra_args?: string;
+  supports_profiles: boolean;
+  is_custom: boolean;
+  available: boolean;
+  profile_count: number;
 }
 
 /** DiscoveredModelInfo 从上游模型列表中发现的一个模型。 */
@@ -1029,12 +1096,31 @@ export interface EncryptedBackupInspectResult {
   warnings: string[];
 }
 
+/** ExternalBrowserConfig 持久化于本机 config.v2.json（绝不参与跨设备加密同步）。 */
+export interface ExternalBrowserConfig {
+  profiles_root_dir?: string;
+  default_target?: BrowserLaunchTarget;
+  custom_browsers?: CustomBrowserEntry[];
+  managed_profiles?: ManagedBrowserProfile[];
+  account_bindings?: Record<string, BrowserLaunchTarget>;
+}
+
 /** ExternalControlActionEvent 描述外部 AI / CLI 通过本地控制面完成一次写操作后通知前端的轻量事件。 */
 export interface ExternalControlActionEvent {
   action: string;
   summary: string;
   detail?: string;
   timestamp: number;
+}
+
+/** ExternalURLOpenResult 描述一次外链打开的执行结果（含失效回退与代理透传信息）。 */
+export interface ExternalURLOpenResult {
+  opened: boolean;
+  used_fallback?: boolean;
+  fallback_reason?: string;
+  resolved_label?: string;
+  proxy_applied?: string;
+  proxy_skipped_reason?: string;
 }
 
 /** GoogleCredentialsFileInfo 服务账号凭据文件的非敏感摘要，供配置界面自动填充（不含私钥）。 */
@@ -1293,6 +1379,41 @@ export interface LocalControlSkillTarget {
   installed: boolean;
   /** missing / current / outdated / custom / blocked */
   status: string;
+}
+
+/**
+ * ManagedBrowserProfile 描述由 Studio 创建并托管的独立隔离浏览器 Profile 元数据。
+ * 创建时锁定 BrowserID，避免不同 Chromium 浏览器混用同一目录导致加密 Cookie 失效。
+ */
+export interface ManagedBrowserProfile {
+  id: string;
+  name: string;
+  browser_id: string;
+  proxy_mode: string;
+  custom_proxy?: BrowserCustomProxy;
+  directory_path?: string;
+  note?: string;
+  created_at: number;
+  updated_at: number;
+}
+
+/** ManagedBrowserProfileView 面向前端展示的托管 Profile 视图（附带实时运行态与绑定账号）。 */
+export interface ManagedBrowserProfileView {
+  id: string;
+  name: string;
+  browser_id: string;
+  browser_name: string;
+  browser_engine: string;
+  browser_available: boolean;
+  proxy_mode: string;
+  custom_proxy?: BrowserCustomProxy;
+  note?: string;
+  directory_path: string;
+  disk_bytes: number;
+  is_running: boolean;
+  bound_account_ids: string[];
+  created_at: number;
+  updated_at: number;
 }
 
 /** MemoryTrimStats 内存修剪与垃圾回收结果 */
@@ -2200,6 +2321,13 @@ export interface SessionWorkspaceMoveResult {
   warnings: string[];
 }
 
+/** StartOAuthBrowserOptions 控制 OAuth 启动时的浏览器目标与授权后自动绑定行为。 */
+export interface StartOAuthBrowserOptions {
+  open_browser: boolean;
+  target?: BrowserLaunchTarget;
+  auto_bind_account?: boolean;
+}
+
 /** StudioAnnouncement 描述由后端按版本、平台和语言动态下发的客户端公告。 */
 export interface StudioAnnouncement {
   id: string;
@@ -2375,6 +2503,17 @@ export interface SyncTargetStatus {
   local_pending_changes: number;
   local_credentials_file_providers: string[];
   last_backup_dir?: string;
+}
+
+/** SystemBrowserProfile 表示自动扫描到的本机既有浏览器 Profile（只读引用，禁止物理删除）。 */
+export interface SystemBrowserProfile {
+  browser_id: string;
+  browser_name: string;
+  engine: string;
+  profile_directory: string;
+  display_name: string;
+  detected_email?: string;
+  is_default?: boolean;
 }
 
 /** SystemSummaryDTO 系统运行与网关概览汇总强类型契约。 */
@@ -2786,6 +2925,17 @@ export interface UpdateDownloadState {
   error?: string;
 }
 
+/** UpdateManagedBrowserProfileRequest 更新托管独立 Profile 的请求参数。 */
+export interface UpdateManagedBrowserProfileRequest {
+  id: string;
+  name: string;
+  proxy_mode: string;
+  custom_proxy?: BrowserCustomProxy;
+  note?: string;
+  update_binding?: boolean;
+  bind_account_id?: string;
+}
+
 /** UpdateSnapshot 应用当前缓存的更新检查与下载状态（纯只读，供主窗与托盘首帧同步）。 */
 export interface UpdateSnapshot {
   release?: UpdateCheckResult;
@@ -3054,6 +3204,10 @@ export const StudioService = {
   activateHostTheme(source: string, packID: string, preferredMode: string): Promise<ThemeActivateHostResult> {
     return call("StudioService.ActivateHostTheme", source, packID, preferredMode);
   },
+  /** AddCustomBrowser 手动登记本机浏览器可执行路径及可选附加启动参数。 */
+  addCustomBrowser(req: AddCustomBrowserRequest): Promise<CustomBrowserEntry> {
+    return call("StudioService.AddCustomBrowser", req);
+  },
   /** ApplyClaudeScreeningResults 将筛查出的状态结果批量持久化回写账号库 */
   applyClaudeScreeningResults(): Promise<number> {
     return call("StudioService.ApplyClaudeScreeningResults");
@@ -3072,6 +3226,10 @@ export const StudioService = {
   /** AutoInstallUpdate 自动覆盖安装并重启应用。 */
   autoInstallUpdate(): Promise<void> {
     return call("StudioService.AutoInstallUpdate");
+  },
+  /** BindAccountBrowserProfile 为指定账号绑定外链浏览器/Profile（传入 system_default 解除绑定）。 */
+  bindAccountBrowserProfile(accountID: string, target: BrowserLaunchTarget): Promise<void> {
+    return call("StudioService.BindAccountBrowserProfile", accountID, target);
   },
   /** CancelNodeCheck 只取消指定任务，待临时进程回收后发布终态。 */
   cancelNodeCheck(runID: number): Promise<NodeCheckSnapshot> {
@@ -3121,6 +3279,14 @@ export const StudioService = {
   clearLogs(): Promise<void> {
     return call("StudioService.ClearLogs");
   },
+  /** ClearManagedBrowserProfileCache 仅清理托管 Profile 缓存文件，保留 Cookies 与登录态。 */
+  clearManagedBrowserProfileCache(profileID: string): Promise<number> {
+    return call("StudioService.ClearManagedBrowserProfileCache", profileID);
+  },
+  /** CloseManagedBrowserProfile 优雅关闭指定托管 Profile 正在运行的浏览器主进程。 */
+  closeManagedBrowserProfile(profileID: string): Promise<void> {
+    return call("StudioService.CloseManagedBrowserProfile", profileID);
+  },
   /** ConsumePendingUpdateDialog 消费并返回是否存在待打开的更新弹窗请求（仅由主窗口调用，托盘不调用）。 */
   consumePendingUpdateDialog(): Promise<boolean> {
     return call("StudioService.ConsumePendingUpdateDialog");
@@ -3132,6 +3298,10 @@ export const StudioService = {
   /** CreateCustomTag 创建全局自定义分类标签 */
   createCustomTag(tag: string): Promise<void> {
     return call("StudioService.CreateCustomTag", tag);
+  },
+  /** CreateManagedBrowserProfile 创建新的 Studio 托管独立 Profile 目录，并按需立即绑定到指定账号。 */
+  createManagedBrowserProfile(req: CreateManagedBrowserProfileRequest): Promise<ManagedBrowserProfile> {
+    return call("StudioService.CreateManagedBrowserProfile", req);
   },
   /**
    * DebugAccountAPI 调试指定账号的白名单上游接口，仅开发者模式可用。
@@ -3147,6 +3317,10 @@ export const StudioService = {
   /** DeleteCustomTag 删除全局自定义分类标签并级联移除 */
   deleteCustomTag(tag: string): Promise<void> {
     return call("StudioService.DeleteCustomTag", tag);
+  },
+  /** DeleteManagedBrowserProfile 删除托管 Profile 目录及其配置引用（运行中时拒绝删除）。 */
+  deleteManagedBrowserProfile(profileID: string): Promise<void> {
+    return call("StudioService.DeleteManagedBrowserProfile", profileID);
   },
   /** DeleteProviderConfig 从 config.v2.json 删除指定的 Provider 配置 */
   deleteProviderConfig(providerID: string): Promise<void> {
@@ -3559,6 +3733,10 @@ export const StudioService = {
   installUpdate(): Promise<void> {
     return call("StudioService.InstallUpdate");
   },
+  /** ListBrowserEnvironment 返回已检测本机浏览器、系统已有 Profile、托管独立 Profile 及绑定快照。 */
+  listBrowserEnvironment(): Promise<BrowserEnvironmentSnapshot> {
+    return call("StudioService.ListBrowserEnvironment");
+  },
   /** ListCommunityThemes 按需拉取公开社区主题仓库（antigravity-themes）清单并标注本机安装态。 */
   listCommunityThemes(force: boolean): Promise<CommunityThemeCatalog> {
     return call("StudioService.ListCommunityThemes", force);
@@ -3595,6 +3773,10 @@ export const StudioService = {
   openExternalURL(target: string): Promise<void> {
     return call("StudioService.OpenExternalURL", target);
   },
+  /** OpenExternalURLForAccount 按指定覆盖目标、账号绑定或全局默认浏览器打开外部链接，并返回实际打开与回退信息。 */
+  openExternalURLForAccount(targetURL: string, accountID: string, overrideTarget: BrowserLaunchTarget | null): Promise<ExternalURLOpenResult> {
+    return call("StudioService.OpenExternalURLForAccount", targetURL, accountID, overrideTarget);
+  },
   /** OpenTrayPanel 收起右键菜单并打开托盘主悬浮面板。 */
   openTrayPanel(): Promise<void> {
     return call("StudioService.OpenTrayPanel");
@@ -3613,6 +3795,10 @@ export const StudioService = {
   /** PackThemeDirectory 将本地主题目录打包为单文件 .agtheme 归档。 */
   packThemeDirectory(sourceDir: string, outputPath: string): Promise<ThemePackActionResult> {
     return call("StudioService.PackThemeDirectory", sourceDir, outputPath);
+  },
+  /** PickBrowserExecutable 弹出系统文件选择器挑选浏览器可执行文件或 macOS .app 应用包。 */
+  pickBrowserExecutable(title: string): Promise<string> {
+    return call("StudioService.PickBrowserExecutable", title);
   },
   /** PickEncryptedBackupFile 打开系统文件选择器，选取本地 .agysync 加密备份文件。 */
   pickEncryptedBackupFile(title: string): Promise<string> {
@@ -3713,6 +3899,10 @@ export const StudioService = {
   /** RefreshUsageStats 绕过汇总缓存及扫描间隔，供用量页手动刷新。 */
   refreshUsageStats(timeRange: string, customRange: CustomDateRange | null, filters: UsageFilter | null): Promise<UsageStats | null> {
     return call("StudioService.RefreshUsageStats", timeRange, customRange, filters);
+  },
+  /** RemoveCustomBrowser 移除自定义浏览器登记条目。 */
+  removeCustomBrowser(browserID: string): Promise<void> {
+    return call("StudioService.RemoveCustomBrowser", browserID);
   },
   /** RenameCustomTag 重命名全局自定义标签并级联更新所有引用该标签的账号 */
   renameCustomTag(oldTag: string, newTag: string): Promise<void> {
@@ -3831,6 +4021,10 @@ export const StudioService = {
   setCommunityThemeReaction(uid: string, kind: string, active: boolean): Promise<ThemeReactionCounts> {
     return call("StudioService.SetCommunityThemeReaction", uid, kind, active);
   },
+  /** SetDefaultExternalBrowser 设置全局默认外链打开浏览器/Profile（传入 system_default 恢复系统默认）。 */
+  setDefaultExternalBrowser(target: BrowserLaunchTarget): Promise<void> {
+    return call("StudioService.SetDefaultExternalBrowser", target);
+  },
   /** SetLightweightMode 切换轻量模式并持久化配置，同步通知桌面宿主销毁或恢复主窗口。 */
   setLightweightMode(enabled: boolean): Promise<void> {
     return call("StudioService.SetLightweightMode", enabled);
@@ -3878,6 +4072,10 @@ export const StudioService = {
   startAccountReauthorization(accountID: string, openBrowser: boolean): Promise<OAuthURLResponse | null> {
     return call("StudioService.StartAccountReauthorization", accountID, openBrowser);
   },
+  /** StartAccountReauthorizationWithOptions 按指定或已绑定的浏览器 Profile 拉起账号重新授权。 */
+  startAccountReauthorizationWithOptions(accountID: string, opts: StartOAuthBrowserOptions): Promise<OAuthURLResponse | null> {
+    return call("StudioService.StartAccountReauthorizationWithOptions", accountID, opts);
+  },
   /** StartAccountWake 启动后端托管的批量账号唤醒任务。 */
   startAccountWake(req: AccountWakeRequest): Promise<void> {
     return call("StudioService.StartAccountWake", req);
@@ -3889,6 +4087,10 @@ export const StudioService = {
   /** StartGoogleOAuth 启动本地回调监听并生成 Google 授权 URL */
   startGoogleOAuth(openBrowser: boolean): Promise<OAuthURLResponse | null> {
     return call("StudioService.StartGoogleOAuth", openBrowser);
+  },
+  /** StartGoogleOAuthWithOptions 按指定浏览器/Profile 拉起 Google OAuth，并在授权成功后可选自动绑定给新账号。 */
+  startGoogleOAuthWithOptions(opts: StartOAuthBrowserOptions): Promise<OAuthURLResponse | null> {
+    return call("StudioService.StartGoogleOAuthWithOptions", opts);
   },
   /** StartNodeCheck 从直连、本地配置或本机端口中选择一种检查，失败不切换出站方式。 */
   startNodeCheck(req: NodeCheckRequest): Promise<NodeCheckSnapshot> {
@@ -4054,6 +4256,10 @@ export const StudioService = {
   /** UpdateLanguage 更新界面语言偏好 */
   updateLanguage(lang: string): Promise<void> {
     return call("StudioService.UpdateLanguage", lang);
+  },
+  /** UpdateManagedBrowserProfile 更新托管 Profile 名称、备注、代理透传策略及账号绑定关系。 */
+  updateManagedBrowserProfile(req: UpdateManagedBrowserProfileRequest): Promise<ManagedBrowserProfile> {
+    return call("StudioService.UpdateManagedBrowserProfile", req);
   },
   /** UpdateQuotaRefreshConfig 更新配额自动刷新配置并持久化至 config.v2.json */
   updateQuotaRefreshConfig(enabled: boolean, activeSec: number, bgSec: number, backgroundEnabled: boolean): Promise<void> {

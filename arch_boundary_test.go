@@ -36,6 +36,7 @@ var allowedImports = map[string][]string{
 	"pkg/session":           {"pkg/jsonwire", "pkg/sqliteutil", "pkg/limitio", "pkg/model"},
 	"pkg/auxiliary":         {"pkg/limitio", "pkg/model", "pkg/network"},
 	"pkg/auth":              {"pkg/jsonwire", "pkg/limitio", "pkg/model", "pkg/network", "pkg/store"},
+	"pkg/browser":           {"pkg/auth", "pkg/model", "pkg/network"},
 	"pkg/quota":             {"pkg/jsonwire", "pkg/limitio", "pkg/model", "pkg/network", "pkg/store"},
 	"pkg/store":             {"pkg/jsonwire", "pkg/sqliteutil", "pkg/model"},
 	"pkg/usage":             {"pkg/jsonwire", "pkg/model", "pkg/session", "pkg/store"},
@@ -64,6 +65,7 @@ var allowedImports = map[string][]string{
 		"pkg/service/internal/hostops",
 		"pkg/service/internal/accountmgr",
 		"pkg/service/internal/assistance",
+		"pkg/service/internal/browsermgr",
 		"pkg/service/internal/providers",
 		"pkg/service/internal/catalogmgr",
 		"pkg/service/internal/reports",
@@ -78,7 +80,7 @@ var allowedImports = map[string][]string{
 		"pkg/service/internal/lifecycle",
 		"pkg/jsonwire",
 		"pkg/limitio",
-		"pkg/auth", "pkg/auxiliary", "pkg/catalog", "pkg/host", "pkg/host/account", "pkg/host/cdp",
+		"pkg/auth", "pkg/auxiliary", "pkg/browser", "pkg/catalog", "pkg/host", "pkg/host/account", "pkg/host/cdp",
 		"pkg/host/ownership", "pkg/host/sessionrpc", "pkg/host/statedb", "pkg/model", "pkg/network",
 		"pkg/network/nodecheck", "pkg/pool", "pkg/proxy", "pkg/proxy/byok", "pkg/proxy/inflight",
 		"pkg/proxy/requestctx", "pkg/proxy/sse", "pkg/quota", "pkg/session", "pkg/store", "pkg/syncvault", "pkg/update", "pkg/usage",
@@ -108,6 +110,7 @@ var allowedImports = map[string][]string{
 	"pkg/service/internal/hostops":       {"pkg/host", "pkg/host/cdp", "pkg/host/ownership", "pkg/model", "pkg/network", "pkg/proxy", "pkg/service/internal/catalogmgr", "pkg/service/internal/hostroute", "pkg/service/internal/hud"},
 	"pkg/service/internal/netops":        {"pkg/model", "pkg/network", "pkg/proxy", "pkg/service/internal/lifecycle", "pkg/store"},
 	"pkg/service/internal/settings":      {"pkg/catalog", "pkg/host/cdp", "pkg/model", "pkg/network", "pkg/quota", "pkg/service/internal/assistance", "pkg/service/internal/desktop", "pkg/service/internal/hud", "pkg/service/internal/pricebook", "pkg/service/internal/relay", "pkg/store"},
+	"pkg/service/internal/browsermgr":    {"pkg/browser", "pkg/model", "pkg/store"},
 	"pkg/service/internal/desktop":       {"pkg/auth", "pkg/model", "pkg/proxy", "pkg/service/internal/sysmetrics", "pkg/store"},
 }
 

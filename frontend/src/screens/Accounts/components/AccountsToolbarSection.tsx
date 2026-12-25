@@ -5,6 +5,7 @@ import { TierFilterChips } from './TierFilterChips';
 import { noDragStyle, topBarDragRegionStyle } from '../../../utils/windowControls';
 import { SORT_MODE_DEFAULT_DIRECTION } from '../../../domain/quota/types';
 import { useAccountStore } from '../../../stores/useAccountStore';
+import { useBrowserProfileStore } from '../../../stores/useBrowserProfileStore';
 import { accountProxyConfigs, sameProxyConfigs, useEgressRegionStore } from '../../../stores/useEgressRegionStore';
 import type { useAccountsView, useScreenRelay, useAccountList, useAccountCommands } from '../hooks/useAccountsScreenModel';
 import type { useAccountsDialogState } from '../hooks/useAccountsDialogState';
@@ -59,6 +60,9 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
     cardViewConfig, updateCardViewConfig, resetCardViewConfig, selectedTag, setSelectedTag,
   } = view;
   useAccountProxyEgress();
+  useEffect(() => {
+    void useBrowserProfileStore.getState().ensureLoaded();
+  }, []);
 
   return (
     <div className="shrink-0 px-8 pb-1.5 space-y-3 z-20">
@@ -99,6 +103,7 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
         selectedTag={selectedTag}
         onSelectTag={setSelectedTag}
         onManageTags={() => dialogs.setShowManageTagsModal(true)}
+        onOpenBrowserProfiles={() => dialogs.setShowBrowserProfilesModal(true)}
         onOpenQuickLinks={() => dialogs.setShowQuickLinksModal(true)}
         onOpenWakeDialog={() => {
           dialogs.setWakeAccountId(null);

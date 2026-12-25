@@ -239,6 +239,42 @@ func (p *AppDataPaths) ThemesDir() string {
 	return filepath.Join(p.RootDir(), "themes")
 }
 
+// BrowserProfilesDir 返回 Studio 托管的独立浏览器 Profile 默认根目录。
+// 遵循各系统本机重数据目录规范（避免进入 Windows Roaming 或 Linux ~/.config）：
+//   - macOS: ~/Library/Application Support/Antigravity Studio/browser-profiles
+//   - Windows: %LOCALAPPDATA%\Antigravity Studio\browser-profiles
+//   - Linux: ${XDG_DATA_HOME:-~/.local/share}/Antigravity Studio/browser-profiles
+//
+// 当启用自定义沙箱根目录或 ANTIGRAVITY_STUDIO_HOME 便携模式时，统一跟随隔离根目录。
+func (p *AppDataPaths) BrowserProfilesDir() string {
+	if p.customRootDir != "" {
+		return filepath.Join(p.customRootDir, "browser-profiles")
+	}
+	if homeEnv := strings.TrimSpace(os.Getenv("ANTIGRAVITY_STUDIO_HOME")); homeEnv != "" {
+		return filepath.Join(homeEnv, "browser-profiles")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "."
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		return filepath.Join(home, "Library", "Application Support", model.AppName, "browser-profiles")
+	case "windows":
+		localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA"))
+		if localAppData == "" {
+			localAppData = filepath.Join(home, "AppData", "Local")
+		}
+		return filepath.Join(localAppData, model.AppName, "browser-profiles")
+	default:
+		dataHome := strings.TrimSpace(os.Getenv("XDG_DATA_HOME"))
+		if dataHome == "" {
+			dataHome = filepath.Join(home, ".local", "share")
+		}
+		return filepath.Join(dataHome, model.AppName, "browser-profiles")
+	}
+}
+
 // AntigravityPluginsDir 返回 Antigravity 全局插件目录（~/.gemini/config/plugins）。
 // 当启用自定义根目录隔离沙箱时，重定向至 <customRootDir>/antigravity_plugins，绝不接触真实用户目录。
 func (p *AppDataPaths) AntigravityPluginsDir() string {

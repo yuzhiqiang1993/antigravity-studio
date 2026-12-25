@@ -5,6 +5,7 @@ import {
   toUiModel,
 } from '../../../domain/quota/types';
 import { useAccountStore } from '../../../stores/useAccountStore';
+import { useBrowserProfileStore } from '../../../stores/useBrowserProfileStore';
 import type { useScreenRelay, useAccountsView, useAccountList } from '../hooks/useAccountsScreenModel';
 import type { useAccountsDialogState } from '../hooks/useAccountsDialogState';
 import {
@@ -21,6 +22,8 @@ const AccountAnomalyDialog = React.lazy(() => import('./AccountAnomalyDialog').t
 const AccountTagsDialog = React.lazy(() => import('./AccountTagsDialog').then(m => ({ default: m.AccountTagsDialog })));
 const ManageAccountTagsDialog = React.lazy(() => import('./ManageAccountTagsDialog').then(m => ({ default: m.ManageAccountTagsDialog })));
 const AccountQuickLinksDialog = React.lazy(() => import('./AccountQuickLinksDialog').then(m => ({ default: m.AccountQuickLinksDialog })));
+const BrowserProfilesDialog = React.lazy(() => import('../../../components/browser/BrowserProfilesDialog').then(m => ({ default: m.BrowserProfilesDialog })));
+const AccountBrowserBindingDialog = React.lazy(() => import('../../../components/browser/AccountBrowserBindingDialog').then(m => ({ default: m.AccountBrowserBindingDialog })));
 const AccountProxyConfigDialog = React.lazy(() => import('./AccountProxyConfigDialog').then(m => ({ default: m.AccountProxyConfigDialog })));
 const AccountPoolRelayConfigDialog = React.lazy(() => import('./AccountPoolRelayConfigDialog').then(m => ({ default: m.AccountPoolRelayConfigDialog })));
 const QuotaRefreshConfigDialog = React.lazy(() => import('./QuotaRefreshConfigDialog').then(m => ({ default: m.QuotaRefreshConfigDialog })));
@@ -95,7 +98,7 @@ export const AccountsDialogsHost: React.FC<AccountsDialogsHostProps> = ({
   return (
     <>
       <AccountCoreDialogs dialogs={dialogs} storeCtx={storeCtx} commands={commands} mutations={mutations} />
-      <AccountMaintenanceDialogs dialogs={dialogs} storeCtx={storeCtx} commands={commands} mutations={mutations} s={s} />
+      <AccountMaintenanceDialogs dialogs={dialogs} storeCtx={storeCtx} commands={commands} s={s} />
       <AccountTagDialogs dialogs={dialogs} storeCtx={storeCtx} mutations={mutations} />
       <AccountPoolDialogs dialogs={dialogs} storeCtx={storeCtx} relay={relay} commands={commands} mutations={mutations} />
     </>
@@ -220,6 +223,23 @@ function AccountTagDialogs({
           onOpenExternalUrl={mutations.openExternalUrl}
         />
       )}
+
+      {dialogs.showBrowserProfilesModal && (
+        <BrowserProfilesDialog
+          onClose={() => dialogs.setShowBrowserProfilesModal(false)}
+        />
+      )}
+
+      {dialogs.showAccountBrowserModal && dialogs.accountForBrowser && (
+        <AccountBrowserBindingDialog
+          account={dialogs.accountForBrowser}
+          onDismiss={() => {
+            dialogs.setShowAccountBrowserModal(false);
+            dialogs.setAccountForBrowser(null);
+          }}
+          onManageProfiles={() => dialogs.setShowBrowserProfilesModal(true)}
+        />
+      )}
     </>
   );
 }
@@ -291,13 +311,11 @@ function AccountMaintenanceDialogs({
   dialogs,
   storeCtx,
   commands,
-  mutations,
   s,
 }: {
   dialogs: AccountsDialogsHostProps['dialogs'];
   storeCtx: DialogHostStoreContext;
   commands: AccountsDialogsHostProps['commands'];
-  mutations: AccountDialogMutations;
   s: AccountsDialogsHostProps['view']['s'];
 }) {
   const anomalyTarget = dialogs.showAnomalyModal
@@ -337,7 +355,16 @@ function AccountMaintenanceDialogs({
             dialogs.setAccountForAnomaly(null);
             dialogs.setShowAddModal(true);
           }}
-          onOpenExternalUrl={mutations.openExternalUrl}
+          onConfigureBrowser={() => {
+            dialogs.setAccountForBrowser(anomalyTarget);
+            dialogs.setShowAccountBrowserModal(true);
+          }}
+          onOpenExternalUrl={(url) => {
+            void useBrowserProfileStore.getState().openExternalUrl(url, {
+              accountId: anomalyTarget.id,
+              silentSuccess: true,
+            });
+          }}
         />
       )}
       {resetTarget && (

@@ -1,0 +1,97 @@
+package service
+
+import (
+	"context"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/browsermgr"
+)
+
+func (s *StudioService) browserManager() *browsermgr.Service {
+	return &browsermgr.Service{
+		Config:       s.configStore,
+		Accounts:     s.accountStore,
+		Paths:        s.paths,
+		Coord:        &s.browserCoord,
+		UpdateConfig: s.updateConfig,
+	}
+}
+
+func (s *StudioService) openExternalURLViaBrowser(ctx context.Context, targetURL string) error {
+	_, err := s.browserManager().OpenURL(ctx, targetURL, "", nil)
+	return err
+}
+
+func (s *StudioService) setPendingOAuthBrowserBind(target *model.BrowserLaunchTarget) {
+	if target == nil {
+		s.browserCoord.ClearPendingOAuthBinding()
+		return
+	}
+	s.browserCoord.SetPendingOAuthBinding(*target)
+}
+
+func (s *StudioService) applyPendingOAuthBrowserBind(accountID string) {
+	if target, ok := s.browserCoord.ConsumePendingOAuthBinding(); ok {
+		_ = s.browserManager().BindAccountTarget(accountID, target)
+	}
+}
+
+// ListBrowserEnvironment 返回已检测本机浏览器、系统已有 Profile、托管独立 Profile 及绑定快照。
+func (s *StudioService) ListBrowserEnvironment() model.BrowserEnvironmentSnapshot {
+	return s.browserManager().ListEnvironment()
+}
+
+// OpenExternalURLForAccount 按指定覆盖目标、账号绑定或全局默认浏览器打开外部链接，并返回实际打开与回退信息。
+func (s *StudioService) OpenExternalURLForAccount(targetURL string, accountID string, overrideTarget *model.BrowserLaunchTarget) (model.ExternalURLOpenResult, error) {
+	return s.browserManager().OpenURL(s.operationContext(), targetURL, accountID, overrideTarget)
+}
+
+// SetDefaultExternalBrowser 设置全局默认外链打开浏览器/Profile（传入 system_default 恢复系统默认）。
+func (s *StudioService) SetDefaultExternalBrowser(target model.BrowserLaunchTarget) error {
+	return s.browserManager().SetDefaultTarget(target)
+}
+
+// BindAccountBrowserProfile 为指定账号绑定外链浏览器/Profile（传入 system_default 解除绑定）。
+func (s *StudioService) BindAccountBrowserProfile(accountID string, target model.BrowserLaunchTarget) error {
+	return s.browserManager().BindAccountTarget(accountID, target)
+}
+
+// CreateManagedBrowserProfile 创建新的 Studio 托管独立 Profile 目录，并按需立即绑定到指定账号。
+func (s *StudioService) CreateManagedBrowserProfile(req model.CreateManagedBrowserProfileRequest) (model.ManagedBrowserProfile, error) {
+	return s.browserManager().CreateManagedProfile(req)
+}
+
+// UpdateManagedBrowserProfile 更新托管 Profile 名称、备注、代理透传策略及账号绑定关系。
+func (s *StudioService) UpdateManagedBrowserProfile(req model.UpdateManagedBrowserProfileRequest) (model.ManagedBrowserProfile, error) {
+	return s.browserManager().UpdateManagedProfile(req)
+}
+
+// DeleteManagedBrowserProfile 删除托管 Profile 目录及其配置引用（运行中时拒绝删除）。
+func (s *StudioService) DeleteManagedBrowserProfile(profileID string) error {
+	return s.browserManager().DeleteManagedProfile(profileID)
+}
+
+// ClearManagedBrowserProfileCache 仅清理托管 Profile 缓存文件，保留 Cookies 与登录态。
+func (s *StudioService) ClearManagedBrowserProfileCache(profileID string) (int64, error) {
+	return s.browserManager().ClearManagedProfileCache(profileID)
+}
+
+// CloseManagedBrowserProfile 优雅关闭指定托管 Profile 正在运行的浏览器主进程。
+func (s *StudioService) CloseManagedBrowserProfile(profileID string) error {
+	return s.browserManager().CloseManagedProfile(profileID)
+}
+
+// AddCustomBrowser 手动登记本机浏览器可执行路径及可选附加启动参数。
+func (s *StudioService) AddCustomBrowser(req model.AddCustomBrowserRequest) (model.CustomBrowserEntry, error) {
+	return s.browserManager().AddCustomBrowser(req)
+}
+
+// RemoveCustomBrowser 移除自定义浏览器登记条目。
+func (s *StudioService) RemoveCustomBrowser(browserID string) error {
+	return s.browserManager().RemoveCustomBrowser(browserID)
+}
+
+// PickBrowserExecutable 弹出系统文件选择器挑选浏览器可执行文件或 macOS .app 应用包。
+func (s *StudioService) PickBrowserExecutable(title string) (string, error) {
+	return s.desktop().PickBrowserExecutable(title)
+}

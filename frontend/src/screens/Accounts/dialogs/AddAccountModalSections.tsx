@@ -12,6 +12,8 @@ import {
   Loader2,
 } from 'lucide-react';
 import { StudioButton } from '../../../components/ui/StudioButton';
+import { OAuthBrowserTargetBar } from '../../../components/browser/OAuthBrowserTargetBar';
+import type { BrowserLaunchTarget } from '../../../types/ipc';
 import type { TranslationContext } from '../../../i18n/types';
 
 export type AddAccountMode = 'BROWSER_OAUTH' | 'MANUAL_TOKEN';
@@ -31,6 +33,11 @@ interface AddAccountDraftViewProps {
   recognizedCount: number;
   tokenInputError: string | null | undefined;
   isSubmittingManual: boolean;
+  isReauth: boolean;
+  oauthBrowserTarget: BrowserLaunchTarget;
+  setOAuthBrowserTarget: (target: BrowserLaunchTarget) => void;
+  autoBindOAuthBrowser: boolean;
+  setAutoBindOAuthBrowser: (checked: boolean) => void;
 }
 
 interface AddAccountAuthFlowViewProps {
@@ -83,8 +90,48 @@ export function renderModePicker({ setMode, mode, t }: AddAccountDraftViewProps)
   );
 }
 
+function renderManualCallbackBox(
+  t: TranslationContext['t'],
+  manualCallback: string,
+  setManualCallback: (value: string) => void,
+  isSubmittingCallback: boolean,
+  submitManualCallback: () => Promise<void>,
+) {
+  return (
+    <div
+      className="rounded-xl border p-3.5 space-y-2.5"
+      style={{
+        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 38%, transparent)',
+        borderColor: 'var(--md-sys-color-outline-variant)',
+      }}
+    >
+      <label className="text-[11px] font-medium text-[var(--studio-text-secondary)] block">
+        {t('accountsAddFallbackManualHint')}
+      </label>
+      <div className="flex items-center gap-2">
+        <input
+          type="text"
+          placeholder={t('accountsAddFallbackManualPlaceholder')}
+          value={manualCallback}
+          onChange={(e) => setManualCallback(e.target.value)}
+          className="flex-1 px-3 py-2 bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)] rounded-lg text-xs text-[var(--studio-text-primary)] placeholder-[var(--studio-text-muted)] focus:outline-none focus:border-[var(--md-sys-color-primary)]"
+        />
+        <StudioButton
+          type="button"
+          size="sm"
+          disabled={!manualCallback.trim() || isSubmittingCallback}
+          onClick={submitManualCallback}
+        >
+          {isSubmittingCallback ? t('accountsAddSubmitting') : t('accountsAddSubmit')}
+        </StudioButton>
+      </div>
+    </div>
+  );
+}
+
 export function renderAuthorization(
-  { t, isAuthorizing, urlCopied, manualCallback, setManualCallback, isSubmittingCallback }: AddAccountDraftViewProps,
+  { t, isAuthorizing, urlCopied, manualCallback, setManualCallback, isSubmittingCallback,
+    isReauth, oauthBrowserTarget, setOAuthBrowserTarget, autoBindOAuthBrowser, setAutoBindOAuthBrowser }: AddAccountDraftViewProps,
   { startOAuth, handleCopyAuthUrl, handleCancelAuth, submitManualCallback }: AddAccountAuthFlowViewProps,
 ) {
   return (
@@ -92,6 +139,14 @@ export function renderAuthorization(
       <p className="text-xs text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] leading-relaxed">
         {t('accountsAddDialogBrowserDesc')}
       </p>
+
+      <OAuthBrowserTargetBar
+        isReauth={isReauth}
+        target={oauthBrowserTarget}
+        onTargetChange={setOAuthBrowserTarget}
+        autoBind={autoBindOAuthBrowser}
+        onAutoBindChange={setAutoBindOAuthBrowser}
+      />
 
       <div className="flex items-center gap-2.5">
         <StudioButton
@@ -101,11 +156,7 @@ export function renderAuthorization(
           className="flex-[1.3]"
           icon={<Globe size={15} />}
         >
-          <span>
-            {isAuthorizing
-              ? t('accountsAddReopenBrowser')
-              : t('accountsAddOpenBrowser')}
-          </span>
+          <span>{isAuthorizing ? t('accountsAddReopenBrowser') : t('accountsAddOpenBrowser')}</span>
         </StudioButton>
 
         <StudioButton
@@ -145,35 +196,7 @@ export function renderAuthorization(
         </div>
       )}
 
-      <div
-        className="rounded-xl border p-3.5 space-y-2.5"
-        style={{
-          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 38%, transparent)',
-          borderColor: 'var(--md-sys-color-outline-variant)',
-        }}
-      >
-        <label className="text-[11px] font-medium text-[var(--studio-text-secondary)] block">
-          {t('accountsAddFallbackManualHint')}
-        </label>
-
-        <div className="flex items-center gap-2">
-          <input
-            type="text"
-            placeholder={t('accountsAddFallbackManualPlaceholder')}
-            value={manualCallback}
-            onChange={(e) => setManualCallback(e.target.value)}
-            className="flex-1 px-3 py-2 bg-[var(--md-sys-color-surface)] border border-[var(--md-sys-color-outline-variant)] rounded-lg text-xs text-[var(--studio-text-primary)] placeholder-[var(--studio-text-muted)] focus:outline-none focus:border-[var(--md-sys-color-primary)]"
-          />
-          <StudioButton
-            type="button"
-            size="sm"
-            disabled={!manualCallback.trim() || isSubmittingCallback}
-            onClick={submitManualCallback}
-          >
-            {isSubmittingCallback ? t('accountsAddSubmitting') : t('accountsAddSubmit')}
-          </StudioButton>
-        </div>
-      </div>
+      {renderManualCallbackBox(t, manualCallback, setManualCallback, isSubmittingCallback, submitManualCallback)}
     </div>
   );
 }

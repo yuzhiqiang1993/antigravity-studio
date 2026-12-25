@@ -1,5 +1,6 @@
 import { accountApi } from "./domains/account";
 import { activityApi } from "./domains/activity";
+import { browserApi } from "./domains/browser";
 import { hostApi } from "./domains/host";
 import { modelApi } from "./domains/model";
 import { createSessionApi } from "./domains/session";
@@ -22,6 +23,7 @@ export { requireHostStatuses } from "./domains/host";
  */
 export const StudioApi = {
   ...systemApi,
+  ...browserApi,
   ...accountApi,
   ...activityApi,
   ...hostApi,
