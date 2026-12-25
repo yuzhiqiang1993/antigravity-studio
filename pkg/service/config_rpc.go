@@ -10,6 +10,11 @@ func (s *StudioService) settings() *settings.Service {
 		Config: s.configStore, Accounts: s.accountStore, Relay: s.relay(), Prices: &s.pricing, Poller: s.quotaPoller,
 		CDP: s.cdpManager, HUD: &s.hud, Probe: s.catalogProbe, Clients: s.clientRegistry, HasGateway: s.proxyServer != nil,
 		Desktop: s.desktopHostBridge, Assistance: s.assist, PruneUsage: func() { s.usageReports().Prune() },
+		OnCommunityShareChanged: func(enabled bool) {
+			if s.reports.QuotaValue != nil {
+				s.reports.QuotaValue.OnShareConfigChanged(enabled)
+			}
+		},
 	}
 	if s.eventBus != nil {
 		cfg.Emit = s.eventBus.EmitConfigChanged

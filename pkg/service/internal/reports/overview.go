@@ -17,6 +17,7 @@ import (
 // State 按活动日志版本缓存汇总数据。Repository 与费率目录共享提交锁。
 type State struct {
 	Repository *usage.UsageRepository
+	QuotaValue *QuotaValueService
 
 	mu            sync.Mutex
 	summaryInit   bool

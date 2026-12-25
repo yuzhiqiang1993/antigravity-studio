@@ -80,6 +80,7 @@ type Server struct {
 	actualPort                    int
 	isRunning                     atomic.Bool
 	lastTrafficNano               atomic.Int64
+	lastHostDirectPassthroughMS   atomic.Int64
 	onTrafficResumed              func()
 	onEvent                       func(event model.TopologyEvent) // 拓扑图事件回调
 	activeReqs                    atomic.Int64

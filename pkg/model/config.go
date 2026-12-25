@@ -32,6 +32,12 @@ func (c AppConfig) IsAutoDownloadUpdateEnabled() bool {
 	return c.AutoDownloadUpdate == nil || *c.AutoDownloadUpdate
 }
 
+// IsCommunityQuotaBenchmarkShareEnabled 返回是否匿名贡献已脱敏的套餐额度窗口统计。
+// 未显式配置（nil）时默认开启；关闭后立即停止上报并清空待发队列，但仍允许只读拉取社区汇总。
+func (c AppConfig) IsCommunityQuotaBenchmarkShareEnabled() bool {
+	return c.CommunityQuotaBenchmarkShareEnabled == nil || *c.CommunityQuotaBenchmarkShareEnabled
+}
+
 // NormalizeThemeMode 将应用主题模式归一为 "light" / "dark" / "system"；
 // 缺省或非法值回退默认深色 "dark"，与配置默认值及前端主题存储保持一致。
 func NormalizeThemeMode(mode string) string {
@@ -104,9 +110,11 @@ type AppConfig struct {
 	// HostLaunchExcludedInjections 记录各桌面宿主被用户显式移除的自动注入项（按归一化宿主 key 分组，仅接受可移除项 ID）。
 	HostLaunchExcludedInjections map[string][]string `json:"host_launch_excluded_injections,omitempty"`
 	// LocalControlEnabled 控制是否开启仅供本机访问的 AI / CLI 控制面（nil 默认开启）。
-	LocalControlEnabled *bool                 `json:"local_control_enabled,omitempty"`
-	ModelPresets        []ModelPreset         `json:"model_presets,omitempty"`
-	ExternalBrowser     ExternalBrowserConfig `json:"external_browser,omitempty"`
+	LocalControlEnabled *bool `json:"local_control_enabled,omitempty"`
+	// CommunityQuotaBenchmarkShareEnabled 控制是否匿名贡献已脱敏的套餐额度窗口统计，默认开启（nil -> true）。
+	CommunityQuotaBenchmarkShareEnabled *bool                 `json:"community_quota_benchmark_share_enabled,omitempty"`
+	ModelPresets                        []ModelPreset         `json:"model_presets,omitempty"`
+	ExternalBrowser                     ExternalBrowserConfig `json:"external_browser,omitempty"`
 }
 
 // ModelPricingOverride 单模型用户自定义计价覆盖规则。

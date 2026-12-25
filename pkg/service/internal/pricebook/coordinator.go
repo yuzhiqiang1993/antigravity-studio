@@ -2,8 +2,10 @@
 package pricebook
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"sync"
@@ -34,6 +36,7 @@ type Coordinator struct {
 	CatalogURL       string   // 可选覆盖费率目录 URL（仅供测试注入，空时使用 models.dev 默认源）。
 	ExchangeURLs     []string // 可选覆盖汇率源列表（仅供测试注入）。
 	Catalog          *store.PricingCatalog
+	standardCatalog  *store.PricingCatalog // 未混入用户 CustomPricingPath 的标准公共目录缓存。
 }
 
 func (p *Coordinator) catalogSourceURL() string {
@@ -59,6 +62,51 @@ func (p *Coordinator) CurrentSnapshot() *store.PricingCatalog {
 		return nil
 	}
 	return catalog.Snapshot()
+}
+
+// StandardPublicCatalogSnapshot 返回不含 CustomPricingPath 的标准公共费率目录只读快照。
+// 调用方配合 ignoreOverrides=true 计价时，可彻底隔离用户自定义魔改单价与自定义价格文件。
+func (p *Coordinator) StandardPublicCatalogSnapshot() *store.PricingCatalog {
+	if p == nil {
+		return nil
+	}
+	if !hasCustomPricingPath(p.Config) {
+		return p.CurrentSnapshot()
+	}
+	if p.Paths == nil {
+		return nil
+	}
+	stdPath := p.Paths.PricingCatalogFile()
+	if fi, err := os.Stat(stdPath); err != nil || fi.Size() == 0 {
+		return nil
+	}
+	p.CommitMu.Lock()
+	defer p.CommitMu.Unlock()
+	if p.standardCatalog == nil {
+		p.standardCatalog = store.NewPricingCatalogFromFile(stdPath)
+	}
+	if err := p.standardCatalog.ConfigureWithOverrides(stdPath, nil, nil, nil); err != nil {
+		return nil
+	}
+	return p.standardCatalog.Snapshot()
+}
+
+const defaultPricebookUSDToCNY = 7.25
+
+// USDToCNYRate 返回当前本地缓存的 USD -> CNY 汇率，不可用时回退默认 7.25。
+func (p *Coordinator) USDToCNYRate() float64 {
+	if p == nil || p.Paths == nil {
+		return defaultPricebookUSDToCNY
+	}
+	raw, err := os.ReadFile(p.Paths.ExchangeRateCacheFile())
+	if err != nil || len(raw) == 0 {
+		return defaultPricebookUSDToCNY
+	}
+	var cache store.ExchangeRateCache
+	if json.Unmarshal(raw, &cache) != nil || cache.UsdToCny <= 0 || math.IsNaN(cache.UsdToCny) || math.IsInf(cache.UsdToCny, 0) {
+		return defaultPricebookUSDToCNY
+	}
+	return cache.UsdToCny
 }
 
 func (s *Coordinator) Reload() (*store.PricingCatalog, error) {

@@ -97,7 +97,9 @@ const createIndexesSQL = `
 	CREATE INDEX IF NOT EXISTS index_activity_logs_model_ts ON activity_logs (model_id, timestamp DESC);
 	CREATE INDEX IF NOT EXISTS index_activity_logs_session_ts ON activity_logs (session_id, timestamp);
 	CREATE INDEX IF NOT EXISTS index_activity_logs_parent_session ON activity_logs (json_extract(extra_metadata_json, '$.parent_session_id')) WHERE json_valid(extra_metadata_json);
-	CREATE INDEX IF NOT EXISTS index_activity_logs_subagent_session ON activity_logs (session_id COLLATE NOCASE) WHERE is_subagent = 1;`
+	CREATE INDEX IF NOT EXISTS index_activity_logs_subagent_session ON activity_logs (session_id COLLATE NOCASE) WHERE is_subagent = 1;
+	CREATE INDEX IF NOT EXISTS index_activity_logs_official_acc_ts ON activity_logs (routed_account_id, timestamp) WHERE is_official_passthrough = 1;
+	CREATE INDEX IF NOT EXISTS index_activity_logs_official_completed ON activity_logs (` + officialCompletedMS + `) WHERE is_official_passthrough = 1;`
 
 func (s *ActivityStore) initTables() error {
 	wdb := s.writerHandle()
@@ -121,8 +123,8 @@ func (s *ActivityStore) initTables() error {
 	}
 
 	var userVer int
-	if err := wdb.QueryRow(`PRAGMA user_version`).Scan(&userVer); err == nil && userVer < 10 {
-		_, _ = wdb.Exec(`PRAGMA user_version = 10;`)
+	if err := wdb.QueryRow(`PRAGMA user_version`).Scan(&userVer); err == nil && userVer < 11 {
+		_, _ = wdb.Exec(`PRAGMA user_version = 11;`)
 	}
 
 	return nil

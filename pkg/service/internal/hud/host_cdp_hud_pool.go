@@ -177,43 +177,14 @@ func addHUDPoolMember(family *model.ComposerHUDPoolFamily, snap *model.AccountQu
 
 // 与账号页 resolvePoolCapacity 一致。套餐倍率仅用于折算容量，不能据此推断模型权限。
 func hudPoolWeight(snap *model.AccountQuotaSnapshot, manual string) float64 {
-	name := ""
-	if snap.TierName != nil {
-		name = *snap.TierName
-	}
-	tier, paid := model.TierFromEvidence(snap.PaidTierID, snap.PaidTierName)
-	if !paid {
-		tier, _ = model.TierFromEvidence(snap.CurrentTierID, name)
-		if tier == model.TierFree {
-			tier = snap.Tier
-			if snap.IsPro && tier != model.TierUltra {
-				tier = model.TierPro
-			}
-		}
-	}
-	switch tier {
-	case model.TierPro, model.TierEnterprise:
+	planTier, _, _ := model.ResolveEffectivePlanTier(model.AccountInfo{UltraTier: manual}, snap)
+	switch planTier {
+	case model.PlanTierPro:
 		return 1
-	case model.TierUltra:
-		if manual == model.UltraTier20x {
-			return 20
-		}
-		if manual == model.UltraTier5x {
-			return 5
-		}
-		for i, raw := range []string{snap.PaidTierID, snap.CurrentTierID, snap.PaidTierName, name} {
-			value := strings.ToLower(raw)
-			if !strings.Contains(value, "ultra") {
-				continue
-			}
-			if strings.Contains(value, "lite") || strings.Contains(value, "5x") {
-				return 5
-			}
-			if i < 2 || strings.Contains(value, "20x") {
-				return 20
-			}
-		}
+	case model.PlanTierUltra5x:
 		return 5
+	case model.PlanTierUltra20x:
+		return 20
 	default:
 		return 0.25
 	}

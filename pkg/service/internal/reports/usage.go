@@ -97,6 +97,27 @@ func (s *Usage) RefreshUsageStats(timeRange string, customRange *model.CustomDat
 	return s.query(timeRange, customRange, filters, true)
 }
 
+// GetQuotaValueEstimates 返回各套餐档位 5h/周额度的本地实测与社区匿名汇总估值报告。
+func (s *Usage) GetQuotaValueEstimates(forceRefresh bool) (*model.QuotaValueEstimateReport, error) {
+	if s == nil || s.State == nil || s.State.QuotaValue == nil {
+		shareEnabled := true
+		if s != nil && s.Config != nil {
+			if snap := s.Config.ReadOnlySnapshot(); snap != nil {
+				shareEnabled = snap.IsCommunityQuotaBenchmarkShareEnabled()
+			}
+		}
+		return &model.QuotaValueEstimateReport{
+			CommunityMeta: model.QuotaValueCommunityMeta{ShareEnabled: shareEnabled},
+			Families:      []model.QuotaValueFamilyReport{},
+		}, nil
+	}
+	ctx := context.Background()
+	if s.Tasks != nil {
+		ctx = s.Tasks.OperationContext()
+	}
+	return s.State.QuotaValue.BuildReport(ctx, forceRefresh)
+}
+
 func (s *Usage) NewRepository(pricing *store.PricingCatalog) *usage.UsageRepository {
 	repo := usage.NewUsageRepository(s.Sessions().State.Reader(), s.Paths, pricing, s.Identities)
 	if s.Activity != nil && s.Activity.DB() != nil {

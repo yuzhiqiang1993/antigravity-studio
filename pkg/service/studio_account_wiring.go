@@ -33,8 +33,11 @@ func wireQuotaAndCatalogServices(svc *StudioService) {
 	}
 	svc.quotaService = quotas.New(quotaFetcher, accountStore, proxyServer, svc.accountPool, eventBus)
 	svc.quotaService.OnRelayEligibilityChanged = svc.enforceRelayAccountCountGuard
-	svc.quotaService.OnQuotaCommitted = func(string) {
+	svc.quotaService.OnQuotaCommitted = func(accountID string) {
 		svc.hud.EnqueuePush(svc.cdpManager, "")
+		if svc.reports.QuotaValue != nil {
+			svc.reports.QuotaValue.NotifyQuotaCommitted(accountID)
+		}
 	}
 	svc.catalogProbe = catalog.NewProbe(clientRegistry, userAgentProvider)
 	upstream := svc.upstream()

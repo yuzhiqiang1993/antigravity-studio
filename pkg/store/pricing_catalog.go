@@ -54,6 +54,7 @@ type ModelPricingRate struct {
 // PricingEstimate 为单次请求的已知成本。Matched 表示找到价格键，Complete 表示
 // 所有实际使用的维度均有费率；缺价时仍返回已知部分，不能将其当作完整账单。
 type PricingEstimate struct {
+	PricedTokens int64 // 只包含具有明确费率的维度，显式免费也计入。
 	CostUSD      float64
 	SavingsUSD   float64
 	Matched      bool

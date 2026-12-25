@@ -1,7 +1,6 @@
 package store
 
 import (
-	"math"
 	"sort"
 	"strings"
 
@@ -386,71 +385,9 @@ func EstimateCostWithRate(rate ModelPricingRate, key string, ok bool, input, out
 	if !ok || input < 0 || output < 0 || cacheRead < 0 || cacheWrite < 0 || reasoning < 0 {
 		return estimate
 	}
-	prompt := input
-	promptOverflow := false
-	for _, tokens := range [...]int64{cacheRead, cacheWrite} {
-		if prompt > math.MaxInt64-tokens {
-			promptOverflow = true
-			prompt = math.MaxInt64
-		} else {
-			prompt += tokens
-		}
-	}
-	for _, tier := range rate.tiers {
-		if !promptOverflow && prompt <= tier.ThresholdTokens {
-			break
-		}
-		if tier.present&pricingInput != 0 {
-			rate.Input = tier.Input
-		}
-		if tier.present&pricingOutput != 0 {
-			rate.Output = tier.Output
-		}
-		if tier.present&pricingCacheRead != 0 {
-			rate.CacheRead = tier.CacheRead
-		}
-		if tier.present&pricingCacheWrite != 0 {
-			rate.CacheWrite = tier.CacheWrite
-		}
-		if tier.present&pricingReasoning != 0 {
-			rate.Reasoning = tier.Reasoning
-		}
-		rate.present |= tier.present
-		if tier.present&pricingReasoning != 0 {
-			rate.reasoningFromOutput = false
-		}
-		if rate.reasoningFromOutput && rate.present&pricingOutput != 0 {
-			rate.Reasoning = rate.Output
-			rate.present |= pricingReasoning
-		}
-	}
-	estimate.Complete = true
-	tokens := [...]int64{input, output, cacheRead, cacheWrite, reasoning}
-	prices := [...]float64{rate.Input, rate.Output, rate.CacheRead, rate.CacheWrite, rate.Reasoning}
-	for i, dim := range pricingDimensions {
-		if tokens[i] == 0 {
-			continue
-		}
-		if rate.present&dim.bit == 0 {
-			estimate.Complete = false
-			continue
-		}
-		cost := float64(tokens[i]) / 1_000_000 * prices[i]
-		if math.IsInf(cost, 0) || math.IsInf(estimate.CostUSD+cost, 0) {
-			estimate.Complete = false
-			continue
-		}
-		estimate.CostUSD += cost
-	}
-	if cacheRead > 0 && rate.present&(pricingInput|pricingCacheRead) == pricingInput|pricingCacheRead && rate.Input > rate.CacheRead {
-		savings := float64(cacheRead) / 1_000_000 * (rate.Input - rate.CacheRead)
-		if !math.IsInf(savings, 0) {
-			estimate.SavingsUSD = savings
-		} else {
-			estimate.Complete = false
-		}
-	}
-	return estimate
+	prompt, overflow := pricingPromptSize(input, cacheRead, cacheWrite)
+	rate = applyTierForPrompt(rate, prompt, overflow)
+	return computeFlatRateEstimate(rate, key, input, output, cacheRead, cacheWrite, reasoning)
 }
 
 // CalculateCost 根据输入、输出与缓存 Token 计算已知成本（单位：美元）。

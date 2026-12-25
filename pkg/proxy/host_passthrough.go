@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
@@ -54,6 +55,22 @@ func (s *Server) observeAndShouldDirectPassthrough(r *http.Request, sessionID st
 	return hostType, false
 }
 
+// LastHostDirectPassthroughMS 返回最近一次断开宿主接管透明直通的时间戳（Unix 毫秒，0 表示未发生）。
+func (s *Server) LastHostDirectPassthroughMS() int64 {
+	if s == nil {
+		return 0
+	}
+	return s.lastHostDirectPassthroughMS.Load()
+}
+
+// HasOfficialInFlightForAccount 返回指定账号当前是否存在网关在途官方请求。
+func (s *Server) HasOfficialInFlightForAccount(accountID, email string) bool {
+	if s == nil || s.inFlightRegistry == nil {
+		return false
+	}
+	return s.inFlightRegistry.AccountActivity().HasAccount(accountID, email)
+}
+
 // serveHostDirectPassthrough 对已断开接管、但进程仍指向本地网关的宿主执行透明直通：
 // 不执行账号池调度、不触发 BYOK 路由、不改写模型目录与子代理，也不写入 Studio 活动统计，
 // 仅复用全局出站代理策略有界流式转发到官方上游。
@@ -64,6 +81,7 @@ func (s *Server) serveHostDirectPassthrough(
 	bodyBytes []byte,
 	preferStreamClient bool,
 ) {
+	s.lastHostDirectPassthroughMS.Store(time.Now().UnixMilli())
 	fullURL := officialUpstreamURL(r, cleanPath)
 	upstreamReq, err := newOfficialUpstreamRequest(r, fullURL, bodyBytes)
 	if err != nil {
