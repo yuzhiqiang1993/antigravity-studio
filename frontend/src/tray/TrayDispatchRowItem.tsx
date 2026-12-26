@@ -103,8 +103,16 @@ function dispatchRowValues({ dispatch, copy, isDark, isExpanded }: TrayDispatchR
       const count = Math.floor(dispatch.backgroundTaskCount ?? 0) || Number.parseInt(raw, 10);
       return count > 1 ? t('trayDispatchBackgroundTasksShort', { count }) : s.trayDispatchBackgroundTaskShort;
     }
-    if (/思考|think/i.test(raw)) return s.trayDispatchThinkingShort;
-    if (/生成|输出|stream/i.test(raw)) return s.trayDispatchStreamingShort;
+    if (dispatch.actionKind === 'thinking' || (!dispatch.actionKind && dispatch.phase === 'THINKING')) {
+      return s.trayDispatchThinkingShort;
+    }
+    if (dispatch.actionKind === 'responding' || (!dispatch.actionKind && dispatch.phase === 'STREAMING_BACK')) {
+      return s.trayDispatchStreamingShort;
+    }
+    if (!dispatch.actionKind && !dispatch.phase) {
+      if (/思考|think/i.test(raw)) return s.trayDispatchThinkingShort;
+      if (/生成|输出|stream/i.test(raw)) return s.trayDispatchStreamingShort;
+    }
     return raw.length > 4 && isChineseLanguage(language) ? raw.slice(0, 4) : raw;
   })();
 
@@ -192,7 +200,7 @@ function DispatchRowSummary({
       <div className="flex items-center gap-2 shrink-0 font-mono text-[11.5px] tabular-nums whitespace-nowrap">
         {dispatch.isPending ? (
           <span
-            className="font-semibold"
+            className="max-w-[112px] truncate font-semibold"
             style={{ color: 'var(--studio-text-accent)' }}
             title={pendingTitle}
           >
@@ -200,7 +208,7 @@ function DispatchRowSummary({
           </span>
         ) : dispatch.statusTone === 'error' ? (
           <span
-            className="font-semibold"
+            className="max-w-[112px] truncate font-semibold"
             style={{ color: 'var(--md-sys-color-error)' }}
             title={`${dispatch.statusText} · ${formatDuration(dispatch.durationMs)}`}
           >

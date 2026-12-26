@@ -113,7 +113,7 @@ function SourceRowButton({
   const pct = row.shareRatio * 100;
   const barWidth = row.shareRatio > 0 ? Math.max(4, Math.min(100, pct)) : 0;
 
-  const tooltip = `${label} · ${formatTokens(row.totalTokens, language)} ${s.usageWbLedgerColTokens} · ${t('usageWbCallsBrief', countParams(row.calls))} · ${s.usageWbSourceClickToFilter}`;
+  const tooltip = `${label} · ${formatTokens(row.totalTokens, language)} ${s.usageWbLedgerColTokens} · ${t('usageWbCallsBrief', countParams(row.calls, language))} · ${s.usageWbSourceClickToFilter}`;
 
   return (
     <StudioTooltip text={tooltip}>

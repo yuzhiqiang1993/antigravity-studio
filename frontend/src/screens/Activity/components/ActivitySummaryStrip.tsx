@@ -315,7 +315,7 @@ export const ActivityPaginationBar: React.FC<ActivityPaginationBarProps> = ({
 }) => (
   <div className="flex items-center justify-between pt-2.5 pb-6 border-t border-[var(--md-sys-color-outline-variant)]/70 text-xs text-[var(--studio-text-secondary)] font-medium">
     <div>
-      {s.activityTotalLabel} <strong className="text-[var(--studio-text-primary)] font-mono font-bold">{total}</strong> {total === 1 ? s.activityEntryUnit : s.activityEntriesUnit}
+      {s.activityTotalLabel} <strong className="text-[var(--studio-text-primary)] font-mono font-bold">{total}</strong> {formatMessage(s, total === 1 ? 'activityEntryUnit' : 'activityEntriesUnit', { total })}
       {currentPage > 1 && (
         <button
           onClick={() => onPageChange(1)}

@@ -129,6 +129,7 @@ export const JA_MODELS = {
   modelsReadModifiedJsonFailed: "変更後の JSON を読み取れませんでした",
   modelsRawJsonTitle: "公式モデル一覧の元の JSON",
   modelsModifiedJsonTitle: "クライアントに渡すモデル一覧の JSON",
+  modelsOfficialGroup: "公式モデル",
   modelsOfficialDefault: "公式の既定値",
   modelsSpecsDesc: "モデルの仕様とパラメーターを表示",
   modelsTestFailed: "接続失敗",

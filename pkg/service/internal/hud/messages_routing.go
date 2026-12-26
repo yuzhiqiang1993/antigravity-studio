@@ -9,6 +9,8 @@ var (
 		"zh-TW": "官方直連",
 		"ja":    "公式直結",
 		"ko":    "공식 직접 연결",
+		"es":    "Conexión oficial",
+		"pt-BR": "Conexão oficial",
 	}
 	msgGatewayRelay = model.LocalizedMessage{
 		"zh-CN": "网关转发",
@@ -16,6 +18,8 @@ var (
 		"zh-TW": "閘道轉送",
 		"ja":    "ゲートウェイ中継",
 		"ko":    "게이트웨이 중계",
+		"es":    "Vía pasarela",
+		"pt-BR": "Via gateway",
 	}
 	msgWeeklyBadge = model.LocalizedMessage{
 		"zh-CN": "周 %s",
@@ -23,6 +27,8 @@ var (
 		"zh-TW": "週 %s",
 		"ja":    "週 %s",
 		"ko":    "주 %s",
+		"es":    "Sem. %s",
+		"pt-BR": "Sem. %s",
 	}
 
 	msgReasonWeeklyReset = model.LocalizedMessage{
@@ -31,6 +37,8 @@ var (
 		"zh-TW": "優先分配給每週額度最早重設的帳號：%s",
 		"ja":    "週間リセットが早い順に割り当て: %s",
 		"ko":    "주간 초기화가 빠른 순서로 배정: %s",
+		"es":    "Prioridad por reinicio semanal más cercano: %s",
+		"pt-BR": "Prioridade pela redefinição semanal mais próxima: %s",
 	}
 	msgReasonReuseBinding = model.LocalizedMessage{
 		"zh-CN": "沿用当前会话绑定账号：%s",
@@ -38,6 +46,8 @@ var (
 		"zh-TW": "沿用對話綁定帳號：%s",
 		"ja":    "セッションの紐付けを継続: %s",
 		"ko":    "세션 연결 계정 유지: %s",
+		"es":    "Se mantiene la cuenta de la sesión: %s",
+		"pt-BR": "Mantida a conta da sessão: %s",
 	}
 	msgReasonBindAccount = model.LocalizedMessage{
 		"zh-CN": "已为当前会话绑定账号：%s",
@@ -45,6 +55,8 @@ var (
 		"zh-TW": "已綁定對話帳號：%s",
 		"ja":    "セッションにアカウントを紐付け: %s",
 		"ko":    "세션 계정 연결: %s",
+		"es":    "Cuenta vinculada a la sesión: %s",
+		"pt-BR": "Conta vinculada à sessão: %s",
 	}
 	msgReasonTemporaryAccount = model.LocalizedMessage{
 		"zh-CN": "当前模型权限临时切号（保留原绑定）：%s",
@@ -52,6 +64,8 @@ var (
 		"zh-TW": "依模型權限暫時切換帳號（保留綁定）：%s",
 		"ja":    "モデル権限に応じて一時切り替え（紐付け維持）: %s",
 		"ko":    "모델 권한에 따라 임시 계정 전환(연결 유지): %s",
+		"es":    "Cuenta temporal según el modelo (se conserva el vínculo): %s",
+		"pt-BR": "Conta temporária por modelo (vínculo preservado): %s",
 	}
 	msgReasonPrimaryHost = model.LocalizedMessage{
 		"zh-CN": "优先使用客户端登录账号：%s",
@@ -59,6 +73,8 @@ var (
 		"zh-TW": "優先使用用戶端登入帳號：%s",
 		"ja":    "クライアントのログインアカウントを優先: %s",
 		"ko":    "클라이언트 로그인 계정 우선 사용: %s",
+		"es":    "Se prioriza la cuenta del cliente: %s",
+		"pt-BR": "Preferência pela conta do cliente: %s",
 	}
 	msgReasonRelayDisabled = model.LocalizedMessage{
 		"zh-CN": "未开启账号轮换，直连宿主账号：%s",
@@ -66,6 +82,8 @@ var (
 		"zh-TW": "未啟用帳號輪替，直連宿主帳號：%s",
 		"ja":    "リレーが無効のためホストアカウントを使用: %s",
 		"ko":    "릴레이가 꺼져 있어 호스트 계정 사용: %s",
+		"es":    "Reenvío desactivado; cuenta del cliente: %s",
+		"pt-BR": "Encaminhamento desativado; conta do cliente: %s",
 	}
 	msgReasonPoolDisabled = model.LocalizedMessage{
 		"zh-CN": "账号调度已关闭，使用宿主账号：%s",
@@ -73,6 +91,8 @@ var (
 		"zh-TW": "帳號調度已關閉，使用宿主帳號：%s",
 		"ja":    "ルーティングが無効のためホストアカウントを使用: %s",
 		"ko":    "라우팅이 꺼져 있어 호스트 계정 사용: %s",
+		"es":    "Enrutamiento desactivado; cuenta del cliente: %s",
+		"pt-BR": "Roteamento desativado; conta do cliente: %s",
 	}
 	msgReasonSingleAccount = model.LocalizedMessage{
 		"zh-CN": "单账号准入通过，使用账号：%s",
@@ -80,6 +100,8 @@ var (
 		"zh-TW": "單一帳號檢查通過，使用帳號：%s",
 		"ja":    "単一アカウントで利用可能: %s",
 		"ko":    "단일 계정 사용 가능: %s",
+		"es":    "Cuenta única admitida: %s",
+		"pt-BR": "Conta única aprovada: %s",
 	}
 	msgReasonFailover = model.LocalizedMessage{
 		"zh-CN": "主账号暂不可用，切至备用账号：%s",
@@ -87,6 +109,8 @@ var (
 		"zh-TW": "主要帳號暫時無法使用，已切換至備用帳號：%s",
 		"ja":    "メインアカウントが利用できないため切り替え: %s",
 		"ko":    "기본 계정을 사용할 수 없어 예비 계정으로 전환: %s",
+		"es":    "Cuenta principal no disponible; se usa la de respaldo: %s",
+		"pt-BR": "Conta principal indisponível; usando a reserva: %s",
 	}
 	msgReasonKeepBackup = model.LocalizedMessage{
 		"zh-CN": "继续使用当前接力备用账号：%s",
@@ -94,6 +118,8 @@ var (
 		"zh-TW": "繼續使用備用帳號：%s",
 		"ja":    "現在のバックアップ中継を継続: %s",
 		"ko":    "현재 백업 계정으로 중계 유지: %s",
+		"es":    "Se mantiene la cuenta de respaldo: %s",
+		"pt-BR": "Mantida a conta de reserva: %s",
 	}
 	msgReasonNextBackup = model.LocalizedMessage{
 		"zh-CN": "请求异常自动重试，切换至下一备用账号：%s",
@@ -101,6 +127,8 @@ var (
 		"zh-TW": "請求異常自動重試，切換至下一個備用帳號：%s",
 		"ja":    "次の予備アカウントで再試行: %s",
 		"ko":    "다음 예비 계정으로 재시도: %s",
+		"es":    "Reintento con la siguiente cuenta de respaldo: %s",
+		"pt-BR": "Nova tentativa com a próxima conta de reserva: %s",
 	}
 	msgReasonPrimaryRestored = model.LocalizedMessage{
 		"zh-CN": "主账号已恢复可用，切回宿主账号：%s",
@@ -108,6 +136,8 @@ var (
 		"zh-TW": "主要帳號已恢復可用，已切回宿主帳號：%s",
 		"ja":    "メインアカウントが復旧したため切り戻し: %s",
 		"ko":    "기본 계정이 복구되어 다시 전환: %s",
+		"es":    "Cuenta principal recuperada; se vuelve a: %s",
+		"pt-BR": "Conta principal recuperada; retorno para: %s",
 	}
 	msgReasonAuxiliary = model.LocalizedMessage{
 		"zh-CN": "辅助轻量请求，免占绑定分配给 %s",
@@ -115,6 +145,8 @@ var (
 		"zh-TW": "輕量輔助請求，不綁定對話：%s",
 		"ja":    "軽量タスクを紐付けなしで転送: %s",
 		"ko":    "경량 작업을 연결 없이 전달: %s",
+		"es":    "Tarea auxiliar sin vincular la sesión: %s",
+		"pt-BR": "Tarefa auxiliar sem vincular a sessão: %s",
 	}
 	msgReasonInheritBinding = model.LocalizedMessage{
 		"zh-CN": "继承父会话绑定账号：%s",
@@ -122,6 +154,8 @@ var (
 		"zh-TW": "沿用上層對話綁定帳號：%s",
 		"ja":    "親セッションの紐付けを継承: %s",
 		"ko":    "상위 세션 연결 계정 사용: %s",
+		"es":    "Cuenta heredada de la sesión principal: %s",
+		"pt-BR": "Conta herdada da sessão principal: %s",
 	}
 	msgReasonRoundRobin = model.LocalizedMessage{
 		"zh-CN": "按负载均衡分配给 %s",
@@ -129,6 +163,8 @@ var (
 		"zh-TW": "透過負載平衡分配給 %s",
 		"ja":    "ラウンドロビンで転送: %s",
 		"ko":    "라운드 로빈으로 전달: %s",
+		"es":    "Asignación por turnos rotativos: %s",
+		"pt-BR": "Distribuído por rodízio: %s",
 	}
 	msgReasonRoundRobinRetry = model.LocalizedMessage{
 		"zh-CN": "遇到错误重试，按负载均衡分配给 %s",
@@ -136,6 +172,8 @@ var (
 		"zh-TW": "發生錯誤後重試，透過負載平衡分配給 %s",
 		"ja":    "ラウンドロビンで再試行: %s",
 		"ko":    "라운드 로빈으로 재시도: %s",
+		"es":    "Reintento por turnos rotativos: %s",
+		"pt-BR": "Nova tentativa por rodízio: %s",
 	}
 	msgReasonLastGasp = model.LocalizedMessage{
 		"zh-CN": "全部账号冷却中，启用保底账号：%s",
@@ -143,6 +181,8 @@ var (
 		"zh-TW": "所有帳號冷卻中，啟用備援帳號：%s",
 		"ja":    "全アカウントがクールダウン中のため代替を使用: %s",
 		"ko":    "모든 계정 쿨다운 중, 대체 계정 사용: %s",
+		"es":    "Todas las cuentas están en espera; cuenta de respaldo: %s",
+		"pt-BR": "Todas as contas estão em espera; conta de reserva: %s",
 	}
 	msgReasonSoftBypass = model.LocalizedMessage{
 		"zh-CN": "断路器软放行试探：%s",
@@ -150,6 +190,8 @@ var (
 		"zh-TW": "斷路器試探放行：%s",
 		"ja":    "サーキットブレーカーの復旧確認: %s",
 		"ko":    "서킷 브레이커 복구 확인: %s",
+		"es":    "Prueba de recuperación del cortacircuitos: %s",
+		"pt-BR": "Teste de recuperação do disjuntor: %s",
 	}
 	msgReasonEligibleCandidate = model.LocalizedMessage{
 		"zh-CN": "按候选顺序分配给可用账号：%s",
@@ -157,6 +199,8 @@ var (
 		"zh-TW": "依候選順序分配給可用帳號：%s",
 		"ja":    "利用可能な候補アカウントにフォールバック: %s",
 		"ko":    "사용 가능한 후보 계정으로 대체: %s",
+		"es":    "Se usa la siguiente cuenta apta: %s",
+		"pt-BR": "Usando a próxima conta elegível: %s",
 	}
 	msgReasonSingleOrRelayOff = model.LocalizedMessage{
 		"zh-CN": "单账号或未开启轮换，使用 %s",
@@ -164,6 +208,8 @@ var (
 		"zh-TW": "單一帳號或未啟用輪替，使用 %s",
 		"ja":    "単一アカウントまたはリレー無効のため使用: %s",
 		"ko":    "단일 계정이거나 릴레이가 꺼져 있어 사용: %s",
+		"es":    "Cuenta única o reenvío desactivado; se usa %s",
+		"pt-BR": "Conta única ou encaminhamento desativado; usando %s",
 	}
 	msgReasonSingleOrRelayOffNoTarget = model.LocalizedMessage{
 		"zh-CN": "单账号或未开启轮换，使用 ",
@@ -171,6 +217,8 @@ var (
 		"zh-TW": "單一帳號或未啟用輪替",
 		"ja":    "単一アカウントまたはリレー無効",
 		"ko":    "단일 계정 또는 릴레이 꺼짐",
+		"es":    "Cuenta única o reenvío desactivado",
+		"pt-BR": "Conta única ou encaminhamento desativado",
 	}
 	msgReasonProvider = model.LocalizedMessage{
 		"zh-CN": "已由网关转换并路由至服务商 %s",
@@ -178,6 +226,8 @@ var (
 		"zh-TW": "已由閘道轉換並轉送至供應商：%s",
 		"ja":    "ゲートウェイで変換しプロバイダーへ転送: %s",
 		"ko":    "게이트웨이에서 변환 후 제공업체로 전달: %s",
+		"es":    "Convertido y enviado mediante el proveedor %s",
+		"pt-BR": "Convertido e encaminhado pelo provedor %s",
 	}
 	msgReasonPoolRelay = model.LocalizedMessage{
 		"zh-CN": "已触发账号池接力，由 %s 承接本轮请求",
@@ -185,6 +235,8 @@ var (
 		"zh-TW": "帳號池接力中，處理帳號：%s",
 		"ja":    "アカウントプール中継中、処理アカウント: %s",
 		"ko":    "계정 풀 중계 중, 처리 계정: %s",
+		"es":    "Relevo del grupo de cuentas; cuenta: %s",
+		"pt-BR": "Revezamento do grupo de contas; conta: %s",
 	}
 	msgReasonHandledBy = model.LocalizedMessage{
 		"zh-CN": "由账号 %s 承接本轮请求",
@@ -192,6 +244,8 @@ var (
 		"zh-TW": "本次請求處理帳號：%s",
 		"ja":    "今回のリクエストを処理したアカウント: %s",
 		"ko":    "이번 요청 처리 계정: %s",
+		"es":    "Cuenta que atendió la solicitud: %s",
+		"pt-BR": "Conta que atendeu à solicitação: %s",
 	}
 	msgReasonRetried = model.PluralMessage{
 		"zh-CN": {Other: "%s（已重试 %d 次）"},
@@ -199,5 +253,7 @@ var (
 		"zh-TW": {Other: "%s（已重試 %d 次）"},
 		"ja":    {Other: "%s（%d 回再試行）"},
 		"ko":    {Other: "%s (%d회 재시도)"},
+		"es":    {One: "%s (%d reintento)", Other: "%s (%d reintentos)"},
+		"pt-BR": {One: "%s (%d nova tentativa)", Other: "%s (%d novas tentativas)"},
 	}
 )

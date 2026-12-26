@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func (c *cliContext) cmdAccountProxy(args []string) int {
@@ -222,7 +224,7 @@ func (c *cliContext) cmdSettings(args []string) int {
 	fs := newQuietFlagSet("settings")
 	role := fs.String("role", "", "仅调整一条角色或类型规则")
 	remove := fs.Bool("remove-rule", false, "删除指定角色规则")
-	lang := fs.String("language", "", "界面语言（zh-CN、zh-TW、en-US、ja、ko）")
+	lang := fs.String("language", "", "界面语言（"+strings.Join(model.StudioLanguages(), "、")+"）")
 	title := fs.String("title-model", "", "AI 起名模型；空字符串恢复默认")
 	hud := fs.String("hud-model", "", "提示词优化模型")
 	subagent := fs.String("subagent-mode", "", "official_default | inherit | custom")

@@ -3,6 +3,8 @@ package model
 import (
 	_ "embed"
 	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -14,9 +16,12 @@ const (
 //go:embed studio_languages.json
 var studioLanguageJSON []byte
 
-var studioLanguageTags = loadStudioLanguageTags()
+var studioLanguageTags, studioLanguages = loadStudioLanguageTags()
 
-func loadStudioLanguageTags() map[string]string {
+// StudioLanguages 供 CLI 和 MCP 生成可选语言说明，不包含只在系统检测时使用的别名。
+func StudioLanguages() []string { return slices.Clone(studioLanguages) }
+
+func loadStudioLanguageTags() (map[string]string, []string) {
 	var languages map[string]struct{ Aliases []string }
 	if err := json.Unmarshal(studioLanguageJSON, &languages); err != nil {
 		panic(err)
@@ -27,7 +32,7 @@ func loadStudioLanguageTags() map[string]string {
 			tags[strings.ToLower(tag)] = language
 		}
 	}
-	return tags
+	return tags, slices.Sorted(maps.Keys(languages))
 }
 
 // ResolveStudioDefaultLanguage 从完整标签逐级回退，例如 zh_Hant_HK.UTF-8 → zh-Hant → zh-TW。

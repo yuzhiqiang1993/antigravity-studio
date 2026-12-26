@@ -129,6 +129,7 @@ export const TW_MODELS = {
   modelsReadModifiedJsonFailed: "讀取修改後 JSON 失敗",
   modelsRawJsonTitle: "官方模型清單原始 JSON",
   modelsModifiedJsonTitle: "下發給用戶端的模型清單 JSON",
+  modelsOfficialGroup: "官方模型",
   modelsOfficialDefault: "官方預設",
   modelsSpecsDesc: "檢視模型規格與參數",
   modelsTestFailed: "連通失敗",

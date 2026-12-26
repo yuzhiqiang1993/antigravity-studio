@@ -51,7 +51,7 @@ function UsageRangeHeader({ copy, timeRange, onTimeRangeChange, totalConversatio
         </span>
         {totalConversations != null && (
           <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap">
-            · {t('trayUsageSessionCount', countParams(totalConversations))}
+            · {t('trayUsageSessionCount', countParams(totalConversations, copy.language))}
           </span>
         )}
       </div>
@@ -108,7 +108,7 @@ function UsageBilling({ stats, cnyRate, copy, coverage }: {
       </div>
 
       <div
-        title={copy.t('trayUsageTotalRequests', countParams(totalCalls))}
+        title={copy.t('trayUsageTotalRequests', countParams(totalCalls, copy.language))}
         className="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums"
       >
         <span className="inline-flex items-baseline gap-1 whitespace-nowrap">

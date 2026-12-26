@@ -160,7 +160,7 @@ function TrendPeakAnimatedValue({
       <StudioAnimatedCounter
         key={peakKey}
         value={bucket.call_count ?? 0}
-        format={(v) => t('usageWbCallsBrief', countParams(v))}
+        format={(v) => t('usageWbCallsBrief', countParams(v, language))}
       />
     );
   }
@@ -233,7 +233,7 @@ function TrendOscilloscopeStatus({
       const val = (bucket.cost_usd ?? 0) * (currency === 'cny' ? cnyRate : 1);
       return formatTrendCostCompact(val, currency, incomplete);
     }
-    if (effectiveMetric === 'calls') return t('usageWbCallsBrief', countParams(bucket.call_count ?? 0));
+    if (effectiveMetric === 'calls') return t('usageWbCallsBrief', countParams(bucket.call_count ?? 0, language));
     return formatTokens(bucket.total_tokens ?? 0, language);
   };
 
@@ -260,7 +260,7 @@ function TrendOscilloscopeStatus({
           {formatPrimary(b)}
         </span>
         <span className="font-mono text-[var(--studio-text-secondary)] truncate">
-          · {formatTokens(b.total_tokens ?? 0, language)} · {t('usageWbCallsBrief', countParams(b.call_count ?? 0))}
+          · {formatTokens(b.total_tokens ?? 0, language)} · {t('usageWbCallsBrief', countParams(b.call_count ?? 0, language))}
         </span>
       </>
     );

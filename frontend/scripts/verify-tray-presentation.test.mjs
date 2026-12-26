@@ -11,6 +11,8 @@ for (const [language, date, sessions, tasks, failure] of [
   ['zh-TW', '10月23日', '2,345 個對話', '3 背景任務', '失敗 (429)'],
   ['ja', '10月23日', '2,345 セッション', 'バックグラウンド 3 件', '失敗 (429)'],
   ['ko', '10월 23일', '세션 2,345개', '백그라운드 3개', '실패 (429)'],
+  ['es', '23 oct', 'Sesiones: 2345', 'Tareas · 3', 'Error (429)'],
+  ['pt-BR', '23 de out.', 'Sessões: 2.345', 'Tarefas · 3', 'Erro (429)'],
 ]) {
   test(`托盘用量和调度保留短标签、日期和数值精度 (${language})`, () => {
     const copy = getTrayCopy(language);
@@ -30,6 +32,10 @@ for (const [language, date, sessions, tasks, failure] of [
     const pending = row({ isPending: true, actionKind: 'background_task', backgroundTaskCount: 3,
       statusText: copy.t('activityBackgroundTaskCount', { count: 3 }) });
     expect(pending).toContain(`>${tasks}<`);
+    const busy = row({ isPending: true, phase: 'THINKING', statusText: '…' });
+    expect(busy).toContain(`>${copy.s.trayDispatchThinkingShort}<`);
+    const stream = row({ isPending: true, actionKind: 'responding', statusText: '…' });
+    expect(stream).toContain(`>${copy.s.trayDispatchStreamingShort}<`);
     const error = row({ statusTone: 'error', statusText: 'HTTP (429)' });
     expect(error).toContain(`>${failure}<`);
     expect(error).toContain('HTTP (429) · 1.25s');

@@ -92,7 +92,7 @@ function ModelRowSummary({ idx, b, modelName, modelTokens, copy, isUnpriced, cos
         </span>
 
         <span
-          title={copy.t('trayUsageModelCalls', countParams(b.calls ?? 0))}
+          title={copy.t('trayUsageModelCalls', countParams(b.calls ?? 0, copy.language))}
           className="shrink-0 font-mono text-[11px] text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap"
         >
           {compactTokens(modelTokens)}
@@ -184,7 +184,7 @@ const ModelRow = React.memo(function ModelRow(props: ModelRowProps) {
       <TrayExpandDetail isExpanded={isExpanded} spacingClassName="space-y-1.5">
         <div className="flex items-center justify-between gap-2 text-[var(--studio-text-secondary)]">
           <span className="truncate font-medium">
-            {copy.t('trayUsageModelCallsShort', countParams(b.calls ?? 0))}
+            {copy.t('trayUsageModelCallsShort', countParams(b.calls ?? 0, copy.language))}
           </span>
           <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
             {!isUnpriced && (
