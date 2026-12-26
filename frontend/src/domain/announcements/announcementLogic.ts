@@ -125,6 +125,103 @@ export interface TextSegment {
   isTag: boolean;
 }
 
+export interface InlineCodeSegment {
+  text: string;
+  isCode: boolean;
+}
+
+export interface AnnouncementBodyBlock {
+  kind: 'paragraph' | 'copyable';
+  text: string;
+  copyText: string;
+}
+
+/** 拆出行内反引号 `code` 片段，渲染为等宽行内代码而不裸露反引号。 */
+export function splitInlineCodeSegments(text: string): InlineCodeSegment[] {
+  const parts: InlineCodeSegment[] = [];
+  const regex = /`([^`\n]+)`/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null = regex.exec(text);
+  while (match !== null) {
+    if (match.index > lastIndex) {
+      parts.push({ text: text.slice(lastIndex, match.index), isCode: false });
+    }
+    parts.push({ text: match[1], isCode: true });
+    lastIndex = regex.lastIndex;
+    match = regex.exec(text);
+  }
+  if (lastIndex < text.length) {
+    parts.push({ text: text.slice(lastIndex), isCode: false });
+  }
+  return parts;
+}
+
+function countInlineCodeSpans(text: string): number {
+  const matches = text.match(/`[^`\n]+`/g);
+  return matches ? matches.length : 0;
+}
+
+/**
+ * 将公告正文安全拆分为段落与可一键复制的提示词/代码块：
+ * - ``` 围栏代码块 → copyable
+ * - 以 `>` 开头的引用段 → copyable（去掉行首 `>`）
+ * - 多段正文内包含 >=2 处行内代码且长度 >=40 的独立段落（典型提示词块）→ copyable
+ */
+export function parseAnnouncementBodyBlocks(body: string): AnnouncementBodyBlock[] {
+  const normalized = body.replace(/\r\n/g, '\n').trim();
+  if (!normalized) return [];
+
+  const blocks: AnnouncementBodyBlock[] = [];
+  const fenceRegex = /```[^\n]*\n([\s\S]*?)```/g;
+  const totalPlainParagraphs = normalized.replace(fenceRegex, '\n\n').split(/\n{2,}/).filter((p) => p.trim()).length;
+  fenceRegex.lastIndex = 0;
+
+  let cursor = 0;
+  let match: RegExpExecArray | null = fenceRegex.exec(normalized);
+
+  const pushPlainChunk = (chunk: string, totalParagraphHint: number) => {
+    const paragraphs = chunk.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+    const multiParagraph = totalParagraphHint > 1 || paragraphs.length > 1;
+    for (const para of paragraphs) {
+      const lines = para.split('\n');
+      const isBlockquote = lines.every((line) => /^\s*>\s?/.test(line));
+      if (isBlockquote) {
+        const cleaned = lines.map((line) => line.replace(/^\s*>\s?/, '')).join('\n').trim();
+        if (cleaned) blocks.push({ kind: 'copyable', text: cleaned, copyText: cleaned });
+        continue;
+      }
+      const isPromptLike = multiParagraph && para.length >= 40 && countInlineCodeSpans(para) >= 2;
+      blocks.push({ kind: isPromptLike ? 'copyable' : 'paragraph', text: para, copyText: para });
+    }
+  };
+
+  while (match !== null) {
+    if (match.index > cursor) {
+      pushPlainChunk(normalized.slice(cursor, match.index), totalPlainParagraphs);
+    }
+    const code = match[1].replace(/\n$/, '');
+    if (code.trim()) {
+      blocks.push({ kind: 'copyable', text: code, copyText: code });
+    }
+    cursor = fenceRegex.lastIndex;
+    match = fenceRegex.exec(normalized);
+  }
+  if (cursor < normalized.length) {
+    pushPlainChunk(normalized.slice(cursor), totalPlainParagraphs);
+  }
+  return blocks;
+}
+
+export function resolveAnnouncementTimestamp(item: StudioAnnouncement, kind: AnnouncementCardKind): number {
+  if (kind === 'gemini_reset') {
+    return item.payload?.scheduled_for || item.payload?.event_at || item.updated_at;
+  }
+  if (kind === 'x_post') {
+    return item.payload?.published_at || item.updated_at;
+  }
+  return item.updated_at;
+}
+
 /** 将推文正文按 #标签 切分为安全纯文本片段，避免 dangerouslySetInnerHTML。 */
 export function splitHashtagSegments(text: string): TextSegment[] {
   const parts: TextSegment[] = [];

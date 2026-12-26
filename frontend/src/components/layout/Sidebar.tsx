@@ -47,6 +47,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { t } = useTranslation();
   const isSettingsActive = currentTab === 'settings';
+  const isAnnouncementsActive = currentTab === 'announcements';
   const gutter = isCollapsed ? 16 : 12;
   const toggleLabel = isCollapsed ? t('sidebarExpand') : t('sidebarCollapse');
 
@@ -118,6 +119,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         onOpenNetworkSettings={onOpenNetworkSettings}
         onOpenWelcomeGuide={onOpenWelcomeGuide}
         isSettingsActive={isSettingsActive}
+        isAnnouncementsActive={isAnnouncementsActive}
       />
     </aside>
   );
@@ -182,12 +184,13 @@ function SidebarBrand({isCollapsed, onToggleCollapse}: {
 }
 
 
-function SidebarFooter({isCollapsed, onSelectTab, onOpenNetworkSettings, onOpenWelcomeGuide, isSettingsActive}: {
+function SidebarFooter({isCollapsed, onSelectTab, onOpenNetworkSettings, onOpenWelcomeGuide, isSettingsActive, isAnnouncementsActive}: {
   isCollapsed: boolean;
   onSelectTab: (tab: NavTab) => void;
   onOpenNetworkSettings: () => void;
   onOpenWelcomeGuide: () => void;
   isSettingsActive: boolean;
+  isAnnouncementsActive: boolean;
 }) {
   const { t, s } = useTranslation();
   const guideButton = (
@@ -217,7 +220,11 @@ function SidebarFooter({isCollapsed, onSelectTab, onOpenNetworkSettings, onOpenW
       {/* 底部工具与状态区（与主导航区隔，无框通透统一） */}
       <div className="w-full h-px bg-[var(--md-sys-color-outline-variant)]/40 mb-2" />
       <div className="w-full flex flex-col gap-0.5 mb-2">
-        <SidebarAnnouncementEntry isCollapsed={isCollapsed} />
+        <SidebarAnnouncementEntry
+          isCollapsed={isCollapsed}
+          isActive={isAnnouncementsActive}
+          onOpen={() => onSelectTab('announcements')}
+        />
         <StudioTooltip text={s.sidebarGuideTooltip} position="right" delay={isCollapsed ? 0 : 420} className="w-full">
           {guideButton}
         </StudioTooltip>

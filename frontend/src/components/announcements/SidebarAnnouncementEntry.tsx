@@ -17,6 +17,8 @@ const VISIBLE_POLL_INTERVAL_MS = 30 * 60 * 1000;
 
 interface SidebarAnnouncementEntryProps {
   isCollapsed: boolean;
+  isActive: boolean;
+  onOpen: () => void;
 }
 
 function useAnnouncementAutoSync(language: string, loadFeed: (force?: boolean) => Promise<void>) {
@@ -68,10 +70,10 @@ function CollapsedEntryButton({
         aria-label={title}
         className={clsx(
           'relative flex h-[36px] w-full cursor-pointer items-center justify-center rounded-[10px] transition-colors duration-150 active:scale-95',
-          highlight
-            ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_12%,transparent)] text-[var(--studio-text-accent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_18%,transparent)]'
-            : active
-              ? 'bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-primary)]'
+          active
+            ? 'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]'
+            : highlight
+              ? 'bg-[color-mix(in_srgb,var(--md-sys-color-primary)_12%,transparent)] text-[var(--studio-text-accent)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_18%,transparent)]'
               : 'bg-transparent text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container)]/60 hover:text-[var(--studio-text-primary)]',
         )}
       >
@@ -139,16 +141,18 @@ function HighlightedEntryCard({
  * 侧栏底部公共「动态与公告」入口：
  * 与下方「AI 助手与指南」「网络状态槽」统一为无框通透单行，有未读时以柔和面块轻显。
  */
-export const SidebarAnnouncementEntry: React.FC<SidebarAnnouncementEntryProps> = ({ isCollapsed }) => {
+export const SidebarAnnouncementEntry: React.FC<SidebarAnnouncementEntryProps> = ({
+  isCollapsed,
+  isActive,
+  onOpen,
+}) => {
   const { s, t, language } = useTranslation();
-  const { items, readTokens, quietSidebar, dialogOpen, loadFeed, openDialog } = useAnnouncementStore(
+  const { items, readTokens, quietSidebar, loadFeed } = useAnnouncementStore(
     useShallow((st) => ({
       items: st.items,
       readTokens: st.readTokens,
       quietSidebar: st.quietSidebar,
-      dialogOpen: st.dialogOpen,
       loadFeed: st.loadFeed,
-      openDialog: st.openDialog,
     })),
   );
 
@@ -159,7 +163,7 @@ export const SidebarAnnouncementEntry: React.FC<SidebarAnnouncementEntryProps> =
     () => countUnreadAnnouncements(items, readSet),
     [items, readSet],
   );
-  const highlight = unreadCount > 0 && !quietSidebar;
+  const highlight = unreadCount > 0 && !quietSidebar && !isActive;
 
   const subtitle = useMemo(() => {
     const firstUnread = items.find((item) => !readSet.has(announcementReadToken(item)));
@@ -173,11 +177,11 @@ export const SidebarAnnouncementEntry: React.FC<SidebarAnnouncementEntryProps> =
     return (
       <CollapsedEntryButton
         highlight={highlight}
-        active={dialogOpen}
+        active={isActive}
         hasUnread={hasUnread}
         title={s.announcementEntryTitle}
         tooltip={s.announcementEntryTooltip}
-        onOpen={openDialog}
+        onOpen={onOpen}
       />
     );
   }
@@ -188,7 +192,7 @@ export const SidebarAnnouncementEntry: React.FC<SidebarAnnouncementEntryProps> =
         subtitle={subtitle}
         tooltip={s.announcementEntryTooltip}
         unreadCount={unreadCount}
-        onOpen={openDialog}
+        onOpen={onOpen}
       />
     );
   }
@@ -196,14 +200,15 @@ export const SidebarAnnouncementEntry: React.FC<SidebarAnnouncementEntryProps> =
     <StudioTooltip text={s.announcementEntryTooltip} position="right" delay={420} className="w-full">
       <button
         type="button"
-        onClick={openDialog}
+        onClick={onOpen}
+        aria-current={isActive ? 'page' : undefined}
         data-app-region="no-drag"
         style={noDragStyle}
         className={clsx(
-          'flex h-[36px] w-full cursor-pointer items-center justify-between gap-2 rounded-[10px] px-3 text-[13px] font-medium transition-colors duration-150 active:scale-[0.99]',
-          dialogOpen
-            ? 'bg-[var(--md-sys-color-surface-container)] text-[var(--studio-text-primary)]'
-            : 'bg-transparent text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container)]/60 hover:text-[var(--studio-text-primary)]',
+          'flex h-[36px] w-full cursor-pointer items-center justify-between gap-2 rounded-[10px] px-3 text-[13px] transition-colors duration-150 active:scale-[0.99]',
+          isActive
+            ? 'bg-[var(--md-sys-color-primary-container)] font-semibold text-[var(--md-sys-color-on-primary-container)] shadow-xs'
+            : 'bg-transparent font-medium text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-container)]/60 hover:text-[var(--studio-text-primary)]',
         )}
       >
         <span className="flex min-w-0 items-center gap-3">
@@ -221,7 +226,7 @@ export const SidebarAnnouncementEntry: React.FC<SidebarAnnouncementEntryProps> =
           )}
           <ChevronRight
             size={13}
-            className={clsx('shrink-0 opacity-50 transition-transform duration-150', dialogOpen && 'translate-x-0.5 opacity-90')}
+            className={clsx('shrink-0 opacity-50 transition-transform duration-150', isActive && 'translate-x-0.5 opacity-90')}
           />
         </span>
       </button>
