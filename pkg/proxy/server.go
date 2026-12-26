@@ -239,7 +239,7 @@ func (s *Server) bindPort(desiredPort int, persist func(int) error) (int, error)
 	if boundPort != desiredPort {
 		log.Printf("⚠️ [ProxyServer] 默认代理端口 %d 已被外部占用，本地代理已自动顺延绑定至端口 %d", desiredPort, boundPort)
 	} else {
-		log.Printf("[ProxyServer] 本地代理启动成功，监听: 127.0.0.1:%d", boundPort)
+		log.Printf("[ProxyServer] 本地代理启动成功，监听: %s", model.LoopbackAddress(boundPort))
 	}
 	return boundPort, nil
 }
@@ -251,8 +251,8 @@ func (s *Server) serve(listener net.Listener, boundPort int) {
 	s.observeCtx, s.observeCancel = context.WithCancel(context.Background())
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/health", s.handleHealth)
-	mux.HandleFunc("/healthz", s.handleHealth)
+	mux.HandleFunc(model.GatewayHealthPath, s.handleHealth)
+	mux.HandleFunc(model.GatewayHealthAliasPath, s.handleHealth)
 	mux.HandleFunc("GET /v1/models", s.handleModels)
 	mux.HandleFunc("GET /v1beta/models", s.handleModels)
 	mux.HandleFunc("POST /v1/chat/completions", s.handleChatCompletions)
@@ -371,7 +371,7 @@ func (s *Server) SetOnTrafficResumed(cb func()) {
 }
 
 func (s *Server) markBusinessTraffic(path string) {
-	if s == nil || path == "/health" || path == "/healthz" {
+	if s == nil || path == model.GatewayHealthPath || path == model.GatewayHealthAliasPath {
 		return
 	}
 	now := time.Now().UnixNano()

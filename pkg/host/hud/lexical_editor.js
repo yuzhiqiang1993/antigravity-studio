@@ -1,6 +1,6 @@
   function findComposerCard(footer) {
     if (footer && typeof footer.closest === "function") {
-      var card = footer.closest('.surface-composer-card, [data-testid="agent-input-box"]');
+      var card = footer.closest(COMPOSER_CARD_SELECTOR);
       if (card) {
         return card;
       }

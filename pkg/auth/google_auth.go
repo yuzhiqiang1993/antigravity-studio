@@ -461,7 +461,7 @@ func listenOAuthCallback() ([]net.Listener, int, error) {
 	const maxAttempts = 5
 	var lastErr error
 	for attempt := 0; attempt < maxAttempts; attempt++ {
-		ln4, err := net.Listen("tcp4", "127.0.0.1:0")
+		ln4, err := net.Listen("tcp4", model.LoopbackAddress(0))
 		if err != nil {
 			lastErr = err
 			continue

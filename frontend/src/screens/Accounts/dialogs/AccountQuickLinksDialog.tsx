@@ -28,7 +28,11 @@ import {
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { StudioTextField } from '../../../components/ui/StudioTextField';
-import { DEFAULT_COUNTRY_ASSOCIATION_URL } from '../../../domain/quota/accountAnomaly';
+import {
+  DEFAULT_COUNTRY_ASSOCIATION_URL, DEFAULT_COUNTRY_TERMS_URL,
+  DEFAULT_PAYMENT_PROFILE_URL,
+  DEFAULT_AGE_VERIFICATION_URL,
+} from '../../../domain/quota/accountAnomaly';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation, type I18nDictionary, type I18nKey, type TranslationParams } from '../../../i18n';
@@ -72,7 +76,7 @@ const ACCOUNT_QUICK_LINK_GROUPS: readonly AccountQuickLinkGroup[] = [
       },
       {
         id: 'country-terms',
-        url: 'https://policies.google.com/terms',
+        url: DEFAULT_COUNTRY_TERMS_URL,
         labelKey: 'accountsQuickLinkCountryTerms',
         descKey: 'accountsQuickLinkCountryTermsDesc',
         Icon: MapPin,
@@ -93,7 +97,7 @@ const ACCOUNT_QUICK_LINK_GROUPS: readonly AccountQuickLinkGroup[] = [
       },
       {
         id: 'age-verification',
-        url: 'https://myaccount.google.com/age-verification',
+        url: DEFAULT_AGE_VERIFICATION_URL,
         labelKey: 'accountsQuickLinkAgeVerification',
         descKey: 'accountsQuickLinkAgeVerificationDesc',
         Icon: ShieldCheck,
@@ -141,7 +145,7 @@ const ACCOUNT_QUICK_LINK_GROUPS: readonly AccountQuickLinkGroup[] = [
       },
       {
         id: 'payment-profile',
-        url: 'https://payments.google.com/gp/w/home/settings',
+        url: DEFAULT_PAYMENT_PROFILE_URL,
         labelKey: 'accountsQuickLinkPaymentProfile',
         descKey: 'accountsQuickLinkPaymentProfileDesc',
         Icon: Wallet,

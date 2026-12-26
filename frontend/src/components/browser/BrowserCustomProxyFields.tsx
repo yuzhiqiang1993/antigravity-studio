@@ -1,3 +1,5 @@
+import { isValidTcpPort } from '../../utils/gatewayPort';
+import defaults from '../../studioDefaults.json' with { type: 'json' };
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
 import type {
@@ -16,20 +18,17 @@ export interface CustomProxyDraft {
 }
 
 export function customProxyToDraft(proxy: BrowserCustomProxy | null | undefined): CustomProxyDraft {
-  if (!proxy) {
-    return { protocol: 'http', host: '127.0.0.1', port: '7890' };
-  }
   return {
-    protocol: proxy.protocol === 'socks5' ? 'socks5' : 'http',
-    host: proxy.host || '127.0.0.1',
-    port: proxy.port ? String(proxy.port) : '7890',
+    protocol: proxy?.protocol === 'socks5' ? 'socks5' : 'http',
+    host: proxy?.host || defaults.LoopbackIPv4,
+    port: String(proxy?.port || defaults.OutboundProxyPort),
   };
 }
 
 export function parseCustomProxyDraft(draft: CustomProxyDraft): BrowserCustomProxy | null {
   const host = draft.host.trim();
   const port = Number.parseInt(draft.port.trim(), 10);
-  if (!host || !Number.isInteger(port) || port < 1 || port > 65535) return null;
+  if (!host || !isValidTcpPort(port)) return null;
   if (/[\s/@\\]/.test(host)) return null;
   return { protocol: draft.protocol, host, port };
 }

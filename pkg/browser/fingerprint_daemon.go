@@ -13,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 const (
@@ -181,7 +183,7 @@ func PickAvailableCDPPort(seedLo uint32) int {
 }
 
 func isLocalPortAvailable(port int) bool {
-	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	addr := model.LoopbackAddress(port)
 	if conn, err := net.DialTimeout("tcp", addr, 20*time.Millisecond); err == nil {
 		_ = conn.Close()
 		return false
@@ -269,7 +271,7 @@ func waitForCDPVersionURL(ctx context.Context, port int, timeout time.Duration, 
 	if client == nil {
 		client = &http.Client{Timeout: 800 * time.Millisecond}
 	}
-	endpoint := fmt.Sprintf("http://127.0.0.1:%d/json/version", port)
+	endpoint := model.LoopbackHTTPURL(port) + model.CDPVersionPath
 	deadline := time.Now().Add(timeout)
 
 	for time.Now().Before(deadline) {

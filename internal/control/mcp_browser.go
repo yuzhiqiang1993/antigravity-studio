@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func mcpBrowserToolDefinitions() []mcpToolSpec {
@@ -88,7 +90,7 @@ func mcpBrowserActionToolDefinitions() []mcpToolSpec {
 		},
 		{
 			Name:        "studio_browser_open",
-			Description: "Open one or more http/https URLs in the same browser window using an account's bound browser profile or explicit override. Omit url/urls to open the configured default launch_urls (defaults to https://www.google.com/). Passes supported proxy settings to the browser without testing connectivity first.",
+			Description: "Open one or more http/https URLs in the same browser window using an account's bound browser profile or explicit override. Omit url/urls to open the configured default launch_urls (defaults to " + model.DefaultBrowserLaunchURL + "). Passes supported proxy settings to the browser without testing connectivity first.",
 			InputSchema: objectSchema(map[string]mcpProperty{
 				"url":             propString("Optional single http/https URL to open"),
 				"urls":            {Type: "array", Items: &mcpProperty{Type: "string"}, Description: "Optional ordered list of http/https URLs to open together as tabs in one launch (max 8); omit both url and urls to use configured launch_urls"},
@@ -152,10 +154,10 @@ func mcpBrowserAdminToolDefinitions() []mcpToolSpec {
 		},
 		{
 			Name:        "studio_browser_launch_urls_set",
-			Description: "Configure or reset the default http/https URLs opened when launching a browser profile (defaults to https://www.google.com/).",
+			Description: "Configure or reset the default http/https URLs opened when launching a browser profile (defaults to " + model.DefaultBrowserLaunchURL + ").",
 			InputSchema: objectSchema(map[string]mcpProperty{
 				"urls":  {Type: "array", Items: &mcpProperty{Type: "string"}, Description: "Ordered list of http/https URLs to open on launch (max 8)"},
-				"reset": propBool("Set true to restore default https://www.google.com/"),
+				"reset": propBool("Set true to restore default " + model.DefaultBrowserLaunchURL),
 			}),
 		},
 	}

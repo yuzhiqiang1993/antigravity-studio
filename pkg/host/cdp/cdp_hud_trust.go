@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 type cdpRootFrame struct {
@@ -38,7 +40,7 @@ func (t *cdpAttachedTarget) revokeWorldLocked() {
 
 // App 和内嵌 extensionView 共用宿主的回环服务；URL 仅作初筛，不能单独授予 Bridge。
 func composerLoopbackPort(u *url.URL) int {
-	if (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() != "127.0.0.1" || u.User != nil {
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() != model.LoopbackIPv4 || u.User != nil {
 		return 0
 	}
 	port, err := strconv.ParseUint(u.Port(), 10, 16)

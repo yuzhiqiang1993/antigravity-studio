@@ -72,7 +72,7 @@ func isAllowedProxyHost(hostHeader string) bool {
 	} else if strings.Count(host, ":") == 1 {
 		host = host[:strings.Index(host, ":")]
 	}
-	return host == "127.0.0.1" || host == "localhost" || host == "::1"
+	return model.IsLoopbackHost(host)
 }
 
 // isTrustedProxyOrigin 判定跨域来源是否可信。
@@ -92,7 +92,7 @@ func isTrustedProxyOrigin(origin string) bool {
 		return false
 	}
 	host := parsed.Hostname()
-	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+	return model.IsLoopbackHost(host)
 }
 
 // applyCORSHeaders 注入 CORS 头：可信来源回显具体 Origin，其余仅放行无 Origin 的非浏览器客户端。

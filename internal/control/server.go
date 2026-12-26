@@ -62,7 +62,7 @@ func (s *Server) Start() error {
 	if err != nil {
 		return err
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := net.Listen("tcp", model.LoopbackAddress(0))
 	if err != nil {
 		return fmt.Errorf("listen local control server: %w", err)
 	}
@@ -116,7 +116,7 @@ func (s *Server) Start() error {
 		}
 	}(srv, ln, token)
 
-	log.Printf("✅ 本地 AI 控制面已就绪，监听: 127.0.0.1:%d", tcpAddr.Port)
+	log.Printf("✅ 本地 AI 控制面已就绪，监听: %s", model.LoopbackAddress(tcpAddr.Port))
 	return nil
 }
 
@@ -322,7 +322,7 @@ func isLoopbackHost(hostHeader string) bool {
 	} else if idx := strings.Index(host, ":"); idx >= 0 {
 		host = host[:idx]
 	}
-	return host == "127.0.0.1" || host == "localhost" || host == "::1"
+	return model.IsLoopbackHost(host)
 }
 
 func decodeJSONBody[T controlRequest](w http.ResponseWriter, r *http.Request, dst *T) error {

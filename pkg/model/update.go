@@ -34,7 +34,8 @@ const (
 	// UpdateRepositoryURL 开源仓库首页。
 	UpdateRepositoryURL = "https://github.com/" + UpdateGithubOwner + "/" + UpdateGithubRepo
 	// UpdateIssuesURL 问题反馈入口。
-	UpdateIssuesURL = UpdateRepositoryURL + "/issues"
+	UpdateIssuesURL     = UpdateRepositoryURL + "/issues"
+	ThemesRepositoryURL = "https://github.com/" + UpdateGithubOwner + "/antigravity-themes"
 )
 
 // ReleaseAsset 单个发布产物。

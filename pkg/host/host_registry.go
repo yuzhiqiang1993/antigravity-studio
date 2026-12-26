@@ -30,7 +30,6 @@ type hostDetectDetailParams struct {
 type hostAdapter struct {
 	hostType     model.HostType
 	displayName  string
-	aliases      []model.HostType
 	detectAll    bool
 	detect       func(*HostManager, int, *hostScan) model.HostDetailedStatus
 	detectDetail func(*HostManager, hostDetectDetailParams) string
@@ -56,7 +55,6 @@ func init() {
 		{
 			hostType:     model.HostTypeExtension,
 			displayName:  "Antigravity for VS Code",
-			aliases:      []model.HostType{model.HostTypeVSCode},
 			detectAll:    true,
 			detect:       detectRegisteredHost(model.HostTypeExtension),
 			detectDetail: (*HostManager).detectExtensionDetail,
@@ -102,11 +100,6 @@ func registeredHostAdapter(hostType model.HostType) (*hostAdapter, bool) {
 		adapter := &hostAdapters[i]
 		if adapter.hostType == canonical {
 			return adapter, true
-		}
-		for _, alias := range adapter.aliases {
-			if alias == hostType {
-				return adapter, true
-			}
 		}
 	}
 	return nil, false

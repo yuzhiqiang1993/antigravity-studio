@@ -237,13 +237,13 @@ func (c *HostVersionChecker) CheckVersion(ctx context.Context, hostKey string, c
 	var result model.HostVersionInfo
 	var isFallback bool
 	switch strings.ToLower(hostKey) {
-	case "ide":
-		result, isFallback = c.checkOfficialThenCask(ctx, "ide", officialIdeURL, "antigravity-ide", currentVersion, "https://antigravity.google/download#antigravity-ide")
-	case "app":
-		result, isFallback = c.checkOfficialThenCask(ctx, "app", officialAppURL, "antigravity", currentVersion, "https://antigravity.google/download#antigravity-2")
-	case "cli":
+	case model.HostTypeIDE:
+		result, isFallback = c.checkOfficialThenCask(ctx, model.HostTypeIDE, officialIdeURL, "antigravity-ide", currentVersion, model.IDEDownloadURL)
+	case model.HostTypeApp:
+		result, isFallback = c.checkOfficialThenCask(ctx, model.HostTypeApp, officialAppURL, "antigravity", currentVersion, model.AppDownloadURL)
+	case model.HostTypeCLI:
 		result = c.checkCLI(ctx, currentVersion)
-	case "extension", "vscode":
+	case model.HostTypeExtension, model.HostTypeVSCode:
 		result = c.checkExtension(ctx, currentVersion)
 	default:
 		result = model.HostVersionInfo{
@@ -303,7 +303,7 @@ func (c *HostVersionChecker) checkCLI(ctx context.Context, currentVersion string
 			if latest != "" {
 				hasUpdate := currentVersion != "" && model.IsNewer(latest, currentVersion)
 				return model.HostVersionInfo{
-					HostKey:        "cli",
+					HostKey:        model.HostTypeCLI,
 					CurrentVersion: currentVersion,
 					LatestVersion:  latest,
 					HasUpdate:      hasUpdate,
@@ -314,11 +314,11 @@ func (c *HostVersionChecker) checkCLI(ctx context.Context, currentVersion string
 	}
 
 	// 2. 备选：从官方更新服务根端点纯文本提取
-	return c.checkOfficialUpdaterRoot(ctx, "cli", officialCLIBaseURL+"/", currentVersion, releaseURL)
+	return c.checkOfficialUpdaterRoot(ctx, model.HostTypeCLI, officialCLIBaseURL+"/", currentVersion, releaseURL)
 }
 
 func (c *HostVersionChecker) checkExtension(ctx context.Context, currentVersion string) model.HostVersionInfo {
-	releaseURL := "https://marketplace.visualstudio.com/items?itemName=google.google-antigravity"
+	releaseURL := model.ExtensionDownloadURL
 	reqBody := `{"filters":[{"criteria":[{"filterType":7,"value":"google.google-antigravity"}]}],"flags":1}`
 	headers := map[string]string{
 		model.HeaderContentType: model.ContentTypeJSON,
@@ -334,7 +334,7 @@ func (c *HostVersionChecker) checkExtension(ctx context.Context, currentVersion 
 				if latest != "" {
 					hasUpdate := currentVersion != "" && model.IsNewer(latest, currentVersion)
 					return model.HostVersionInfo{
-						HostKey:        "extension",
+						HostKey:        model.HostTypeExtension,
 						CurrentVersion: currentVersion,
 						LatestVersion:  latest,
 						HasUpdate:      hasUpdate,
@@ -346,7 +346,7 @@ func (c *HostVersionChecker) checkExtension(ctx context.Context, currentVersion 
 	}
 
 	return model.HostVersionInfo{
-		HostKey:        "extension",
+		HostKey:        model.HostTypeExtension,
 		CurrentVersion: currentVersion,
 		ReleaseURL:     releaseURL,
 	}

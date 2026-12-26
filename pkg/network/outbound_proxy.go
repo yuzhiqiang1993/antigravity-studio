@@ -61,7 +61,7 @@ func isSelfProxy(endpoint model.NetworkProxyEndpoint, actualProxyPort int) bool 
 		return false
 	}
 	host := strings.Trim(strings.ToLower(strings.TrimSpace(endpoint.Host)), "[]")
-	if host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "0.0.0.0" || host == "::" {
+	if model.IsLoopbackHost(host) || host == "0.0.0.0" || host == "::" {
 		return true
 	}
 	ip := net.ParseIP(host)

@@ -119,7 +119,7 @@ func ParseDevToolsActivePortFile(filePath string) (*DevToolsActivePortInfo, erro
 		FilePath:     filePath,
 		Port:         port,
 		BrowserPath:  browserPath,
-		WebSocketURL: fmt.Sprintf("ws://127.0.0.1:%d%s", port, browserPath),
+		WebSocketURL: "ws://" + model.LoopbackAddress(port) + browserPath,
 	}, nil
 }
 

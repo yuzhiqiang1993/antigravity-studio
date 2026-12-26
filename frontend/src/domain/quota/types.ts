@@ -1,3 +1,4 @@
+import defaults from '../../studioDefaults.json' with { type: 'json' };
 /**
  * Accounts 页面类型、枚举与纯函数计算层
  *
@@ -97,9 +98,9 @@ export interface AccountPoolRelayConfig {
   rate_limit_cooldown_seconds: number;
 }
 
-export const DEFAULT_CANDIDATE_MIN_PERCENT = 5;
+export const DEFAULT_CANDIDATE_MIN_PERCENT = defaults.CandidateMinPercent;
 export const PRESET_CANDIDATE_MIN_PERCENTS = [1, 3, 5, 10, 15, 20];
-export const DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS = 60;
+export const DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS = defaults.RateLimitCooldownSeconds;
 
 // ============================================================================
 // 2. 卡片 UI 模型映射（基础类型定义见 ./accountAnomaly.ts）

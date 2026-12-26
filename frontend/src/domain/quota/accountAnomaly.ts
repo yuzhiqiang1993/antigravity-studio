@@ -143,9 +143,9 @@ const TOS_SUSPENSION_RE =
   /tos_violation|terms of service|violation of terms|service has been disabled|project_suspended|consumer_suspended|service_disabled|billing_disabled|account has been suspended|project has been suspended|account_disabled|account_banned/i;
 const DEFAULT_APPEAL_URL = 'https://forms.gle/hGzM9MEUv2azZsrb9';
 export const DEFAULT_COUNTRY_ASSOCIATION_URL = 'https://policies.google.com/country-association-form';
-const DEFAULT_COUNTRY_TERMS_URL = 'https://policies.google.com/terms';
-const DEFAULT_PAYMENT_PROFILE_URL = 'https://payments.google.com/gp/w/home/settings';
-const DEFAULT_AGE_VERIFICATION_URL = 'https://myaccount.google.com/age-verification';
+export const DEFAULT_COUNTRY_TERMS_URL = 'https://policies.google.com/terms';
+export const DEFAULT_PAYMENT_PROFILE_URL = 'https://payments.google.com/gp/w/home/settings';
+export const DEFAULT_AGE_VERIFICATION_URL = 'https://myaccount.google.com/age-verification';
 const UNSUPPORTED_LOCATION_RE =
   /UNSUPPORTED_LOCATION|USER_LOCATION_NOT_SUPPORTED|LOCATION_NOT_SUPPORTED|user location is not supported|location is not supported|not (?:currently )?available in your location/i;
 const NO_LICENSE_REASON_CODES: ReadonlySet<string> = new Set([

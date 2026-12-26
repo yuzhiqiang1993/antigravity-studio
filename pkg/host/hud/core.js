@@ -1,3 +1,6 @@
+  var MODEL_TRIGGER_SELECTOR = 'button[data-testid="model-selector-trigger"]';
+  var PERMISSION_TRIGGER_SELECTOR = 'button[data-testid="permissions-selector-trigger"]';
+  var COMPOSER_CARD_SELECTOR = '.surface-composer-card, [data-testid="agent-input-box"]';
   var HUD_ATTR = "data-studio-hud";
   var HUD_TOP_ATTR = "data-studio-hud-top";
   var STYLE_ID = "agy-studio-hud-style";

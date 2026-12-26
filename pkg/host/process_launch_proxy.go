@@ -9,20 +9,12 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 type envPair struct {
 	key   string
 	value string
-}
-
-// requiredHostNoProxyEntries 强制写入 NO_PROXY 的本地回环排除项，确保 OAuth 回调、
-// Studio 本地网关与宿主内部 sidecar 永远直连，不经过出站代理。
-var requiredHostNoProxyEntries = []string{
-	"localhost",
-	"127.0.0.1",
-	"::1",
-	"*.local",
 }
 
 // SetLaunchProxyEnvResolver 注入启动宿主时的 HTTP / HTTPS 代理 URL 解析器；传入 nil 或均返回空串时跳过注入。
@@ -86,40 +78,20 @@ func buildHostLaunchProxyEnv(goos string, inherited []string, httpProxyURL, http
 
 // mergeHostNoProxy 合并必保本地回环排除项与父进程已有的 NO_PROXY / no_proxy，按不区分大小写去重。
 func mergeHostNoProxy(inherited []string) string {
-	seen := make(map[string]struct{}, len(requiredHostNoProxyEntries)+4)
-	entries := make([]string, 0, len(requiredHostNoProxyEntries)+4)
-	addEntry := func(raw string) {
-		item := strings.TrimSpace(raw)
-		if item == "" {
-			return
-		}
-		lower := strings.ToLower(item)
-		if _, exists := seen[lower]; exists {
-			return
-		}
-		seen[lower] = struct{}{}
-		entries = append(entries, item)
-	}
-	for _, required := range requiredHostNoProxyEntries {
-		addEntry(required)
-	}
+	var values []string
 	for _, kv := range inherited {
-		key, value, ok := strings.Cut(kv, "=")
-		if !ok || !strings.EqualFold(key, "NO_PROXY") {
-			continue
-		}
-		for _, part := range strings.Split(value, ",") {
-			addEntry(part)
+		if key, value, ok := strings.Cut(kv, "="); ok && strings.EqualFold(key, "NO_PROXY") {
+			values = append(values, value)
 		}
 	}
-	return strings.Join(entries, ",")
+	return network.HostLaunchNoProxyPreview(strings.Join(values, ","))
 }
 
 func buildDarwinOpenArgs(root, endpoint string, proxyEnv []envPair, args []string) []string {
 	openArgs := make([]string, 0, 4+len(proxyEnv)*2+len(args))
 	openArgs = append(openArgs, "-n")
 	if endpoint != "" {
-		openArgs = append(openArgs, "--env", "CLOUD_CODE_URL="+endpoint)
+		openArgs = append(openArgs, "--env", model.CloudCodeURLEnv+"="+endpoint)
 	}
 	for _, pair := range proxyEnv {
 		openArgs = append(openArgs, "--env", pair.key+"="+pair.value)
@@ -142,7 +114,7 @@ func sanitizedHostLaunchEnvWithExtra(inherited []string, endpoint string, extra 
 		env = append(env, value)
 	}
 	if endpoint != "" {
-		env = append(env, "CLOUD_CODE_URL="+endpoint)
+		env = append(env, model.CloudCodeURLEnv+"="+endpoint)
 	}
 	for _, pair := range extra {
 		env = append(env, pair.key+"="+pair.value)

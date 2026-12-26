@@ -161,7 +161,7 @@ func (m *CDPManager) verifyCDPAlive(ctx context.Context, info *host.DevToolsActi
 	probeCtx, cancel := context.WithTimeout(ctx, 700*time.Millisecond)
 	defer cancel()
 
-	endpoint := model.LoopbackHTTPURL(info.Port) + "/json/version"
+	endpoint := model.LoopbackHTTPURL(info.Port) + model.CDPVersionPath
 	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return false

@@ -240,7 +240,7 @@ func (c *ConnectRPCHandler) FindListeningPortsContext(ctx context.Context, pid i
 
 // ScrapeCsrfTokenFromHTML 当命令行中未携带 token 时，从 Hub 页面提取 csrfToken
 func (c *ConnectRPCHandler) ScrapeCsrfTokenFromHTML(ctx context.Context, protocol string, port int) string {
-	url := fmt.Sprintf("%s://127.0.0.1:%d/", protocol, port)
+	url := protocol + "://" + model.LoopbackAddress(port) + "/"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return ""

@@ -1,3 +1,4 @@
+import defaults from '../../../studioDefaults.json' with { type: 'json' };
 import { BYTES_PER_KIB, BYTES_PER_MIB } from '../../../utils/format';
 import type { SyncPreviewResult, SyncScopeConfig, SyncTargetStatus } from '../../../types/ipc';
 import type { I18nKey, I18nDictionary } from '../../../i18n/types';
@@ -139,7 +140,7 @@ export const SYNC_STORAGE_PRESETS: Record<SyncStorageTab, SyncStoragePreset[]> =
       id: 'alist',
       backend: 'webdav',
       nameKey: 'backupPresetAlist',
-      endpointOrPath: `http://127.0.0.1:5244/dav/${DEFAULT_SYNC_FOLDER_NAME}/`,
+      endpointOrPath: `http://${defaults.LoopbackIPv4}:5244/dav/${DEFAULT_SYNC_FOLDER_NAME}/`,
       preferDirect: true,
     },
   ],

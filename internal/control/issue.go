@@ -79,7 +79,7 @@ func publicIssueDraft(req issueDraftRequest) (issueDraftResponse, error) {
 	switch strings.TrimSpace(req.Repo) {
 	case "studio", "":
 	case "themes":
-		issues = "https://github.com/yuzhiqiang1993/antigravity-themes/issues"
+		issues = model.ThemesRepositoryURL + "/issues"
 	default:
 		return issueDraftResponse{}, fmt.Errorf("反馈仓库仅支持 studio 或 themes")
 	}

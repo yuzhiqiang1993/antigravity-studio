@@ -112,7 +112,7 @@ func okProxyResolution(rawProto model.OutboundProxyProtocol, host string, port i
 
 func isLoopbackProxyHost(host string) bool {
 	lower := strings.ToLower(strings.TrimSpace(host))
-	if lower == "localhost" || lower == "127.0.0.1" || lower == "::1" {
+	if model.IsLoopbackHost(lower) {
 		return true
 	}
 	ip := net.ParseIP(lower)

@@ -67,8 +67,8 @@ func DefaultAppConfig() model.AppConfig {
 		OutboundProxy: model.OutboundProxyConfig{
 			Mode:             model.OutboundProxyModeAuto,
 			Protocol:         model.OutboundProxyProtocolHTTP,
-			Host:             "127.0.0.1",
-			Port:             7890,
+			Host:             model.LoopbackIPv4,
+			Port:             model.DefaultOutboundProxyPort,
 			FallbackToDirect: true,
 		},
 		Providers:                       []model.Provider{},
