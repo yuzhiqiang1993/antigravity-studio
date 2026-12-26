@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -57,7 +58,13 @@ Name=work-google
 IsRelative=1
 Path=Profiles/def.work-google
 `
-	got := parseFirefoxProfilesINI("firefox", "Firefox", ini)
+	base := t.TempDir()
+	for _, folder := range []string{"abc.default-release", "def.work-google"} {
+		if err := os.MkdirAll(filepath.Join(base, "Profiles", folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := parseFirefoxProfilesINI("firefox", "Firefox", base, ini)
 	if len(got) != 2 {
 		t.Fatalf("expected 2 firefox profiles, got %d", len(got))
 	}
@@ -66,6 +73,94 @@ Path=Profiles/def.work-google
 	}
 	if got[1].ProfileDirectory != "work-google" || got[1].IsDefault {
 		t.Fatalf("unexpected second firefox profile: %+v", got[1])
+	}
+}
+
+func TestProfileSelectionAndFailureFallback(t *testing.T) {
+	root := t.TempDir()
+	fake := filepath.Join(root, "fake-browser")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	work := model.BrowserLaunchTarget{Mode: model.BrowserTargetCustomBrowser, BrowserID: "chromium-work", ProfileDirectory: "Profile 2"}
+	personal := model.BrowserLaunchTarget{Mode: model.BrowserTargetCustomBrowser, BrowserID: "firefox-home", ProfileDirectory: "Home"}
+	cfg := model.ExternalBrowserConfig{
+		DefaultTarget:   &personal,
+		AccountBindings: map[string]model.BrowserLaunchTarget{"a": work},
+		CustomBrowsers: []model.CustomBrowserEntry{
+			{ID: work.BrowserID, ExecutablePath: fake, Engine: model.BrowserEngineChromium},
+			{ID: personal.BrowserID, ExecutablePath: fake, Engine: model.BrowserEngineGecko},
+		},
+		ManagedProfiles: []model.ManagedBrowserProfile{{ID: "bp_gone", BrowserID: work.BrowserID}},
+	}
+	const link = "https://example.invalid/appeal"
+	for _, tc := range []struct {
+		account  string
+		override *model.BrowserLaunchTarget
+		args     []string
+		fallback bool
+	}{
+		{"a", nil, []string{"--profile-directory=Profile 2", link}, false},
+		{"b", nil, []string{"-P", "Home", link}, false},
+		{"a", &personal, []string{"-P", "Home", link}, false},
+		{"a", &model.BrowserLaunchTarget{Mode: model.BrowserTargetSystemDefault}, nil, false},
+		{"a", &model.BrowserLaunchTarget{Mode: model.BrowserTargetManagedProfile, ProfileID: "bp_gone"}, nil, true},
+	} {
+		var got []string
+		var system []string
+		res, err := OpenURL(t.Context(), link, OpenOptions{Config: cfg, ProfilesRoot: root, AccountID: tc.account, ExplicitTarget: tc.override,
+			launchProcess: func(_ string, args []string) error { got = args; return nil },
+			openSystemURL: func(_ context.Context, url string) error { system = append(system, url); return nil },
+		})
+		if err != nil || !res.Opened || res.UsedFallback != tc.fallback || !slices.Equal(tc.args, got) ||
+			(tc.args == nil && !slices.Equal(system, []string{link})) || (tc.args != nil && len(system) != 0) {
+			t.Fatalf("account=%s target=%+v got=%q system=%q result=%+v err=%v", tc.account, tc.override, got, system, res, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "bp_gone")); !os.IsNotExist(err) {
+		t.Fatal("打开失效环境时重建了空目录")
+	}
+}
+
+func TestUnavailableSystemProfile(t *testing.T) {
+	base := t.TempDir()
+	ini := filepath.Join(base, "profiles.ini")
+	ff := browserCandidate{Engine: model.BrowserEngineGecko, ProfilesIniPath: ini}
+	if err := validateSystemProfileExists(ff, "Work"); err == nil {
+		t.Fatal("无法读取配置时不应判定为可用")
+	}
+	absolute := t.TempDir()
+	content := "[Profile0]\nName=Work\nIsRelative=1\nPath=Profiles/work\n[Profile1]\nName=Home\nIsRelative=0\nPath=" + absolute + "\n"
+	if err := os.WriteFile(ini, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateSystemProfileExists(ff, "Work"); err == nil {
+		t.Fatal("目录已删除的配置不应可用")
+	}
+	if err := validateSystemProfileExists(ff, "Home"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "Profile 2"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateSystemProfileExists(browserCandidate{Engine: model.BrowserEngineChromium, UserDataDir: base}, "Profile 2"); err == nil {
+		t.Fatal("普通文件不能作为配置目录")
+	}
+}
+
+func TestBrowserEarlyExit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("使用独立的 POSIX 测试进程")
+	}
+	for _, code := range []string{"0", "1"} {
+		path := filepath.Join(t.TempDir(), "browser-stub")
+		if err := os.WriteFile(path, []byte("#!/bin/sh\nexit "+code+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		err := startBrowserProcess(t.Context(), launchPlan{exePath: path}, OpenOptions{})
+		if (err == nil) != (code == "0") {
+			t.Fatalf("exit=%s err=%v", code, err)
+		}
 	}
 }
 
@@ -117,6 +212,9 @@ func TestManagedProfileDirSafetyAndCacheClearing(t *testing.T) {
 
 func TestOpenURLManagedProxyAndFallback(t *testing.T) {
 	root := t.TempDir()
+	if _, err := EnsureManagedProfileDir(root, "bp_test01"); err != nil {
+		t.Fatal(err)
+	}
 	fakeBrowser := filepath.Join(t.TempDir(), "fake-chromium")
 	if err := os.WriteFile(fakeBrowser, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
