@@ -95,25 +95,26 @@ func EnsureManagedProfileDir(rootDir, profileID string) (string, error) {
 	return dir, nil
 }
 
-// EnsureManagedProfileDirAt 确保指定托管目录存在（外部挂载目录仅检查存在且非符号链接，不越权乱建无关系统路径）。
-func EnsureManagedProfileDirAt(dirPath string, isExternal bool) error {
+// EnsureManagedProfileDirAt 仅在新建环境时创建目录。用户选择的已有目录必须真实存在。
+func EnsureManagedProfileDirAt(dirPath string, existing bool) error {
+	if !existing {
+		if err := os.MkdirAll(dirPath, 0o700); err != nil {
+			return err
+		}
+	}
+	return CheckManagedProfileDir(dirPath)
+}
+
+// CheckManagedProfileDir 启动已有环境时只检查目录，避免把已删除的环境重建成空目录。
+func CheckManagedProfileDir(dirPath string) error {
 	info, err := os.Lstat(dirPath)
-	if err == nil {
-		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("refusing to use symlinked profile directory")
-		}
-		if !info.IsDir() {
-			return fmt.Errorf("profile path is not a directory: %s", dirPath)
-		}
-		return nil
+	if err != nil {
+		return fmt.Errorf("浏览器数据目录不存在或无法访问: %w", err)
 	}
-	if !os.IsNotExist(err) {
-		return err
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return fmt.Errorf("浏览器数据目录不能是文件或符号链接")
 	}
-	if isExternal {
-		return fmt.Errorf("external profile directory does not exist: %s", dirPath)
-	}
-	return os.MkdirAll(dirPath, 0o700)
+	return nil
 }
 
 // DeleteManagedProfileDir 安全删除位于 rootDir 内部的托管 Profile 目录。

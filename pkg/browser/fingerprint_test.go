@@ -410,6 +410,12 @@ func TestOpenURLFingerprintFlagsColdVsRunningAndOffMode(t *testing.T) {
 		},
 	}
 
+	for _, profile := range cfg.ManagedProfiles {
+		if _, err := EnsureManagedProfileDir(root, profile.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	// 1. 冷启动默认隔离模式：必须携带 --remote-debugging-port、错开窗口尺寸位置与确定性 FingerprintID。
 	var coldArgs []string
 	resCold, err := OpenURL(context.Background(), "https://mail.google.com/", OpenOptions{

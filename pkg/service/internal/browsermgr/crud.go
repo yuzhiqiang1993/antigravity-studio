@@ -45,7 +45,8 @@ func (s *Service) CreateManagedProfile(req model.CreateManagedBrowserProfileRequ
 	if err != nil {
 		return model.ManagedBrowserProfile{}, err
 	}
-	if err := browser.EnsureManagedProfileDirAt(absDir, isExternal); err != nil {
+	mountExisting := strings.TrimSpace(req.DirectoryPath) != ""
+	if err := browser.EnsureManagedProfileDirAt(absDir, mountExisting); err != nil {
 		return model.ManagedBrowserProfile{}, err
 	}
 	if !isExternal {
@@ -89,7 +90,7 @@ func (s *Service) CreateManagedProfile(req model.CreateManagedBrowserProfileRequ
 		}
 		return nil
 	}); err != nil {
-		if !isExternal {
+		if !mountExisting {
 			_ = browser.DeleteManagedProfileDirAt(rootDir, absDir)
 		}
 		return model.ManagedBrowserProfile{}, err
@@ -104,7 +105,10 @@ func (s *Service) allocateProfileLocation(
 	requestedDir string,
 ) (profileID, dirField, absDir string, isExternal bool, err error) {
 	trimmedDir := strings.TrimSpace(requestedDir)
-	if trimmedDir != "" && filepath.IsAbs(trimmedDir) {
+	if trimmedDir != "" {
+		if !filepath.IsAbs(trimmedDir) {
+			return "", "", "", false, fmt.Errorf("请选择已有浏览器数据目录的绝对路径")
+		}
 		cleaned := filepath.Clean(trimmedDir)
 		if cleaned == filepath.Dir(cleaned) {
 			return "", "", "", false, fmt.Errorf("refusing to mount filesystem root")

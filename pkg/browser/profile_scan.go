@@ -65,7 +65,7 @@ func parseChromiumLocalState(browserID, browserName, userDataDir string, raw []b
 		if strings.EqualFold(dir, "System Profile") || strings.EqualFold(dir, "Guest Profile") {
 			continue
 		}
-		if userDataDir != "" && !fileOrDirExists(filepath.Join(userDataDir, dir)) {
+		if userDataDir != "" && !isProfileDirectory(joinSystemProfileDir(userDataDir, dir)) {
 			continue
 		}
 		display := firstNonEmpty(info.Name, info.ShortcutName, info.GaiaName, dir)
@@ -96,16 +96,22 @@ func scanFirefoxProfiles(browserID, browserName, profilesIniPath string) []model
 	if err != nil {
 		return nil
 	}
-	return parseFirefoxProfilesINI(browserID, browserName, string(raw))
+	return parseFirefoxProfilesINI(browserID, browserName, filepath.Dir(profilesIniPath), string(raw))
 }
 
 type firefoxProfileSection struct {
-	name      string
-	path      string
-	isDefault bool
+	name         string
+	path         string
+	relativeFlag string
+	isDefault    bool
 }
 
-func parseFirefoxProfilesINI(browserID, browserName, content string) []model.SystemBrowserProfile {
+func isProfileDirectory(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func parseFirefoxProfilesINI(browserID, browserName, baseDir, content string) []model.SystemBrowserProfile {
 	var sections []firefoxProfileSection
 	var current *firefoxProfileSection
 
@@ -140,7 +146,9 @@ func parseFirefoxProfilesINI(browserID, browserName, content string) []model.Sys
 		case "Name":
 			current.name = strings.TrimSpace(val)
 		case "Path":
-			current.path = strings.TrimSpace(val)
+			current.path = filepath.FromSlash(strings.TrimSpace(val))
+		case "IsRelative":
+			current.relativeFlag = strings.TrimSpace(val)
 		case "Default":
 			current.isDefault = strings.TrimSpace(val) == "1"
 		}
@@ -149,6 +157,17 @@ func parseFirefoxProfilesINI(browserID, browserName, content string) []model.Sys
 
 	out := make([]model.SystemBrowserProfile, 0, len(sections))
 	for _, sec := range sections {
+		abs := filepath.IsAbs(sec.path)
+		if sec.path == "" || (sec.relativeFlag == "1" && abs) || (sec.relativeFlag == "0" && !abs) {
+			continue
+		}
+		path := sec.path
+		if !abs {
+			path = filepath.Join(baseDir, path)
+		}
+		if !isProfileDirectory(path) {
+			continue
+		}
 		out = append(out, model.SystemBrowserProfile{
 			BrowserID:        browserID,
 			BrowserName:      browserName,

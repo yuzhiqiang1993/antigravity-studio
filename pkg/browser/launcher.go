@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -112,16 +113,9 @@ func OpenURL(ctx context.Context, rawURL string, opts OpenOptions) (model.Extern
 
 	plan, planErr := buildLaunchPlan(target, urls, opts)
 	if planErr == nil {
-		launcher := opts.launchProcess
-		if launcher == nil {
-			launcher = startDetachedBrowserProcess
-		}
-		planErr = launcher(plan.exePath, plan.args)
+		planErr = startBrowserProcess(ctx, plan, opts)
 	}
 	if planErr == nil {
-		if plan.daemonCfg != nil && opts.FingerprintDaemons != nil {
-			opts.FingerprintDaemons.Start(*plan.daemonCfg)
-		}
 		return model.ExternalURLOpenResult{
 			Opened:          true,
 			ResolvedLabel:   plan.label,
@@ -129,6 +123,9 @@ func OpenURL(ctx context.Context, rawURL string, opts OpenOptions) (model.Extern
 			TimezoneApplied: plan.timezoneApplied,
 			FingerprintID:   plan.fingerprintID,
 		}, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return model.ExternalURLOpenResult{}, err
 	}
 	var guardErr *proxyGuardError
 	if opts.DisableFallbk || errors.As(planErr, &guardErr) {
@@ -189,7 +186,7 @@ func buildManagedLaunchPlan(profileID string, targetURLs []string, opts OpenOpti
 	if err != nil {
 		return launchPlan{}, err
 	}
-	if err := EnsureManagedProfileDirAt(profileDir, isExternal); err != nil {
+	if err := CheckManagedProfileDir(profileDir); err != nil {
 		return launchPlan{}, err
 	}
 	ensureSharedMetaIfManaged(profileDir, isExternal, *profile)
@@ -275,10 +272,8 @@ func buildDirectBrowserLaunchPlan(target model.BrowserLaunchTarget, targetURLs [
 	var args []string
 	label := cand.Name
 	if dir := strings.TrimSpace(target.ProfileDirectory); dir != "" {
-		if target.Mode == model.BrowserTargetSystemProfile {
-			if err := validateSystemProfileExists(cand, dir); err != nil {
-				return launchPlan{}, err
-			}
+		if err := validateSystemProfileExists(cand, dir); err != nil {
+			return launchPlan{}, err
 		}
 		switch cand.Engine {
 		case model.BrowserEngineChromium:
@@ -296,29 +291,23 @@ func buildDirectBrowserLaunchPlan(target model.BrowserLaunchTarget, targetURLs [
 func validateSystemProfileExists(cand browserCandidate, profileDir string) error {
 	switch cand.Engine {
 	case model.BrowserEngineChromium:
-		if cand.UserDataDir == "" {
-			return nil
-		}
-		if !fileOrDirExists(cand.UserDataDir) {
-			return fmt.Errorf("browser user data directory does not exist: %s", cand.UserDataDir)
-		}
-		if !fileOrDirExists(joinSystemProfileDir(cand.UserDataDir, profileDir)) {
-			return fmt.Errorf("system browser profile %q no longer exists", profileDir)
+		path := joinSystemProfileDir(cand.UserDataDir, profileDir)
+		if path == "" || (cand.UserDataDir != "" && !isProfileDirectory(path)) {
+			return fmt.Errorf("找不到 %s 的浏览器配置「%s」", cand.Name, profileDir)
 		}
 	case model.BrowserEngineGecko:
 		if cand.ProfilesIniPath == "" {
 			return nil
 		}
 		profiles := scanFirefoxProfiles(cand.ID, cand.Name, cand.ProfilesIniPath)
-		if len(profiles) == 0 {
-			return nil
-		}
 		for _, item := range profiles {
 			if item.ProfileDirectory == profileDir {
 				return nil
 			}
 		}
-		return fmt.Errorf("firefox profile %q no longer exists", profileDir)
+		return fmt.Errorf("找不到 %s 的浏览器配置「%s」，请检查配置列表和目录", cand.Name, profileDir)
+	default:
+		return fmt.Errorf("%s 不支持指定浏览器配置", cand.Name)
 	}
 	return nil
 }
@@ -477,12 +466,32 @@ func hasCLIFlagPrefix(args []string, prefix string) bool {
 	return false
 }
 
-func startDetachedBrowserProcess(exePath string, args []string) error {
-	cmd := exec.Command(exePath, args...)
+func startBrowserProcess(ctx context.Context, plan launchPlan, opts OpenOptions) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if opts.launchProcess != nil {
+		return opts.launchProcess(plan.exePath, plan.args)
+	}
+	cmd := exec.Command(plan.exePath, plan.args...)
 	network.HideCommandWindow(cmd)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start browser process: %w", err)
 	}
-	go func() { _ = cmd.Wait() }()
+	if plan.daemonCfg != nil && opts.FingerprintDaemons != nil {
+		opts.FingerprintDaemons.Start(*plan.daemonCfg)
+	}
+	// 浏览器可能把链接交给已有窗口并正常退出。只把启动期的异常退出视作失败。
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			return fmt.Errorf("浏览器启动后异常退出: %w", err)
+		}
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(250 * time.Millisecond):
+	}
 	return nil
 }

@@ -220,7 +220,8 @@ func buildManagedProfileViews(
 	views := make([]model.ManagedBrowserProfileView, 0, len(profiles))
 	for _, mp := range profiles {
 		bInfo := browserByID[mp.BrowserID]
-		dirPath, isExternal, _ := browser.ResolveManagedProfileDir(rootDir, mp)
+		dirPath, isExternal, dirErr := browser.ResolveManagedProfileDir(rootDir, mp)
+		usableDir := dirErr == nil && browser.CheckManagedProfileDir(dirPath) == nil
 		bound := boundByProfile[mp.ID]
 		if bound == nil {
 			bound = []string{}
@@ -230,7 +231,7 @@ func buildManagedProfileViews(
 			browserName = mp.BrowserID
 		}
 		var detectedEmail string
-		if bInfo.Engine == model.BrowserEngineChromium || bInfo.Engine == "" {
+		if usableDir && (bInfo.Engine == model.BrowserEngineChromium || bInfo.Engine == "") {
 			detectedEmail = browser.DetectManagedProfileEmail(dirPath)
 		}
 		var customProxy *model.BrowserCustomProxy
@@ -273,7 +274,7 @@ func buildManagedProfileViews(
 			BrowserID:            mp.BrowserID,
 			BrowserName:          browserName,
 			BrowserEngine:        bInfo.Engine,
-			BrowserAvailable:     bInfo.Available,
+			BrowserAvailable:     bInfo.Available && usableDir,
 			ProxyMode:            model.NormalizeBrowserProxyMode(mp.ProxyMode),
 			CustomProxy:          customProxy,
 			TimezoneMode:         tzMode,
