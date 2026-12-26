@@ -251,8 +251,8 @@ studioctl browser delete PROFILE_ID_OR_EMAIL --confirm --json
 ```
 
 注意事项：
-- **优先用 `local_proxy_hints`**：`browser list` 会自动列出本机 Clash/FlClash/Surge/V2Ray 监听端口和地区；优先选 `reachable=true` 的无账密端口，没扫到就问用户，不要瞎猜。
-- **没配代理不拦截**：账号和全局都没配代理时直接走系统网络；只有配了代理却带密码（Chromium 启动参数不支持）或本地端口没监听时才阻止打开，防止走错 IP。
+- `browser list` 里的 `local_proxy_hints` 只用于挑选代理。`reachable` 反映扫描时本机端口的状态，不能据此判断网页能否访问或拒绝打开浏览器。
+- 启动浏览器时直接传入已配置的代理地址，不预检端口。未设置代理时使用系统网络。带用户名密码的代理无法通过浏览器启动参数传入，需改用浏览器支持的配置。
 - **挂载外部目录必须核对代理**：Chrome 目录本身不保存代理参数，挂载已有目录后要确认 `effective_proxy` 和用户平时用的端口一致。
 - **区域与硬件指纹**：托管 Chromium 默认开启独立指纹隔离，按绑定邮箱/目录派生固定硬件与渲染指纹，启动时通过本地 CDP 同步注入时区、`Intl Locale` 和同城微偏移坐标（不碰 `navigator.webdriver`）。改区域用 `region` / `--region`（支持 `US`/`US-WEST`/`JP`/`SG`/`GB`/`DE`/`FR`/`NL`/`KR`/`TW`/`HK`/`CA`/`AU`/`IN`/`BR` 及中文名），改硬件用 `fingerprint_override` 或 `--fp-gpu`/`--fp-cores`/`--fp-memory`/`--fp-width`/`--fp-height`（支持简写如 `"Apple M4"`、`"RTX 4070"`），恢复自动用 `reset_fingerprint_override=true` / `--reset-fp`。窗口运行中改配置需关闭重开才生效。
 - **隐私与删除边界**：不读取浏览器 Cookies 和密码库；`update`、`close`、`clear-cache`、`delete` 都支持直接传绑定邮箱。删除前先看 `is_external_dir`（外部目录只删记录，托管目录会删磁盘数据），经用户确认后再传 `--confirm` / `confirm=true`。

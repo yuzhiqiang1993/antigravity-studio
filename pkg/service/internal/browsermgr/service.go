@@ -314,7 +314,7 @@ func buildManagedProfileViews(
 	return views
 }
 
-// OpenURL 统一按「覆盖目标 > 账号绑定 > 全局默认 > 系统默认」打开外链，并执行代理防风控与时区透传。
+// OpenURL 统一按「覆盖目标 > 账号绑定 > 全局默认 > 系统默认」打开外链，按配置传入代理和时区。
 func (s *Service) OpenURL(ctx context.Context, rawURL string, accountID string, override *model.BrowserLaunchTarget) (model.ExternalURLOpenResult, error) {
 	return s.OpenURLs(ctx, []string{rawURL}, accountID, override)
 }
@@ -342,16 +342,8 @@ func (s *Service) OpenURLs(ctx context.Context, urls []string, accountID string,
 	if s.Config != nil {
 		appCfg = s.Config.Get()
 	}
-	var accounts []model.AccountInfo
-	if s.Accounts != nil {
-		accounts = s.Accounts.AccountsSnapshotReadOnly()
-	}
 	effectiveTarget := browser.ResolveEffectiveTarget(appCfg.ExternalBrowser, accountID, override)
 	accountProxy, accountEmail := s.resolveAccountContextForLaunch(appCfg.ExternalBrowser, accountID, effectiveTarget)
-	var hints []model.LocalProxyHint
-	if effectiveTarget.Mode == model.BrowserTargetManagedProfile {
-		hints = browser.ScanLocalProxyHints(appCfg.OutboundProxy, accounts)
-	}
 	return browser.OpenURL(ctx, cleaned[0], browser.OpenOptions{
 		Config:             appCfg.ExternalBrowser,
 		ProfilesRoot:       s.profilesRoot(),
@@ -359,7 +351,6 @@ func (s *Service) OpenURLs(ctx context.Context, urls []string, accountID string,
 		AccountEmail:       accountEmail,
 		AccountProxy:       accountProxy,
 		GlobalOutbound:     appCfg.OutboundProxy,
-		LocalProxyHints:    hints,
 		ExplicitTarget:     override,
 		ExtraURLs:          cleaned[1:],
 		FingerprintDaemons: s.Coord.DaemonRegistry(),

@@ -268,7 +268,6 @@ func TestOpenURLManagedProxyAndFallback(t *testing.T) {
 		LocalProxyHints: []model.LocalProxyHint{{
 			Host: "127.0.0.1", Port: 7891, Region: "US", Timezone: "America/New_York", Reachable: true,
 		}},
-		checkProxyReachable: func(string, int) error { return nil },
 		launchProcess: func(exePath string, args []string) error {
 			launchedExe = exePath
 			launchedArgs = append([]string(nil), args...)
@@ -343,22 +342,17 @@ func TestOpenURLManagedProxyAndFallback(t *testing.T) {
 		t.Fatalf("expected normal launch when account proxy is unconfigured, got res=%+v err=%v", resNoProxy, errNoProxy)
 	}
 
-	// Fail-Closed：本地代理端口未监听时必须拦截，不得静默裸连或回退默认浏览器。
-	fallbackOnDeadPort := false
-	if _, errDead := OpenURL(context.Background(), "https://myaccount.google.com", OpenOptions{
-		Config:       cfg,
-		ProfilesRoot: root,
-		AccountID:    "acc_1",
-		AccountProxy: &model.AccountProxyConfig{Enabled: true, Protocol: model.OutboundProxyProtocolHTTP, Host: "127.0.0.1", Port: 1},
-		checkProxyReachable: func(string, int) error {
-			return os.ErrDeadlineExceeded
-		},
-		openSystemURL: func(_ context.Context, _ string) error {
-			fallbackOnDeadPort = true
-			return nil
-		},
-	}); errDead == nil || fallbackOnDeadPort {
-		t.Fatalf("expected fail-closed block for unreachable local proxy, got err=%v fallback=%v", errDead, fallbackOnDeadPort)
+	// 候选列表中的端口状态不影响启动，连接失败交给浏览器处理，不能丢掉代理参数。
+	launchedArgs = nil
+	res, err = OpenURL(t.Context(), "https://example.invalid/", OpenOptions{
+		Config: cfg, ProfilesRoot: root, AccountID: "acc_1",
+		AccountProxy:    &model.AccountProxyConfig{Enabled: true, Protocol: model.OutboundProxyProtocolHTTP, Host: "127.0.0.1", Port: 7909},
+		LocalProxyHints: []model.LocalProxyHint{{Host: "127.0.0.1", Port: 7909, Reachable: false}},
+		launchProcess:   func(_ string, args []string) error { launchedArgs = args; return nil },
+		openSystemURL:   func(context.Context, string) error { t.Fatal("unexpected system fallback"); return nil },
+	})
+	if err != nil || !res.Opened || res.UsedFallback || !slices.Contains(launchedArgs, "--proxy-server=http://127.0.0.1:7909") {
+		t.Fatalf("expected launch with configured proxy, got res=%+v err=%v args=%v", res, err, launchedArgs)
 	}
 
 	// 目标浏览器不可用时回退系统默认浏览器。
@@ -464,11 +458,10 @@ func TestSharedProfilesEmailDirSpacesQuotesAndCustomProxy(t *testing.T) {
 	}
 	var args []string
 	res, err := OpenURL(context.Background(), "https://mail.google.com/", OpenOptions{
-		Config:              cfg,
-		ProfilesRoot:        root,
-		ExplicitTarget:      &model.BrowserLaunchTarget{Mode: model.BrowserTargetManagedProfile, ProfileID: "alice+work@gmail.com"},
-		ExtraURLs:           []string{"https://ippure.com/IP-Outbound-Detect"},
-		checkProxyReachable: func(string, int) error { return nil },
+		Config:         cfg,
+		ProfilesRoot:   root,
+		ExplicitTarget: &model.BrowserLaunchTarget{Mode: model.BrowserTargetManagedProfile, ProfileID: "alice+work@gmail.com"},
+		ExtraURLs:      []string{"https://ippure.com/IP-Outbound-Detect"},
 		launchProcess: func(_ string, gotArgs []string) error {
 			args = append([]string(nil), gotArgs...)
 			return nil

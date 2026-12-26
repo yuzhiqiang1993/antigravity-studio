@@ -43,7 +43,7 @@ export const EN_BROWSER = {
   browserProxyCustomHost: "Proxy Host",
   browserProxyCustomPort: "Port",
   browserProxyCustomHint: "Supports unauthenticated HTTP / SOCKS5 only; keeps localhost OAuth callbacks direct",
-  browserProxyWebrtcHint: "When a proxy is configured, WebRTC UDP leak protection and local port pre-check are enabled; otherwise uses the system network",
+  browserProxyWebrtcHint: "A configured proxy restricts direct WebRTC traffic. Without a proxy, the browser uses the system network.",
   browserProxyEffectivePreview: "Effective proxy: $proxy",
   browserProxyBlockedMissingAccount: "Selected account has no dedicated proxy; opens with the system network by default (will reuse automatically once configured)",
   browserProxyBlockedMissingGlobal: "Manual global proxy is off; opens with the system network by default",

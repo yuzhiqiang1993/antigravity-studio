@@ -20,7 +20,7 @@ func mcpBrowserToolDefinitions() []mcpToolSpec {
 			InputSchema: objectSchema(map[string]mcpProperty{
 				"name":                 propString("Display name for this browser profile"),
 				"browser_id":           propString("Detected or custom browser ID from studio_browser_list (e.g. chrome, edge, brave)"),
-				"proxy_mode":           propString("account (default) | custom | global | system. If account/global has no proxy configured, falls back to system network; only blocks when a configured proxy is auth-only or unreachable."),
+				"proxy_mode":           propString("account (default) | custom | global | system. If account/global has no proxy configured, uses the system network. Chromium launch arguments support proxies without credentials."),
 				"custom_proxy":         {Type: "object", Description: "Required when proxy_mode=custom: {protocol: 'http'|'socks5', host: '127.0.0.1', port: 7890}"},
 				"region":               propString("Optional target region preset (US, US-WEST, JP, SG, GB, DE, FR, NL, KR, TW, HK, CA, AU, IN, BR, or Chinese names like 日本/美国/美西/新加坡). Auto-aligns timezone, language, Accept-Language, CDP Intl locale, and deterministic city geolocation."),
 				"timezone_mode":        propString("auto (default, derives IANA timezone from proxy region) | system | custom"),
@@ -88,7 +88,7 @@ func mcpBrowserActionToolDefinitions() []mcpToolSpec {
 		},
 		{
 			Name:        "studio_browser_open",
-			Description: "Open one or more http/https URLs in the same browser window using an account's bound browser profile or explicit override. Omit url/urls to open the configured default launch_urls (defaults to https://www.google.com/). Enforces fail-closed proxy & loopback port checks to prevent IP mismatch.",
+			Description: "Open one or more http/https URLs in the same browser window using an account's bound browser profile or explicit override. Omit url/urls to open the configured default launch_urls (defaults to https://www.google.com/). Passes supported proxy settings to the browser without testing connectivity first.",
 			InputSchema: objectSchema(map[string]mcpProperty{
 				"url":             propString("Optional single http/https URL to open"),
 				"urls":            {Type: "array", Items: &mcpProperty{Type: "string"}, Description: "Optional ordered list of http/https URLs to open together as tabs in one launch (max 8); omit both url and urls to use configured launch_urls"},
