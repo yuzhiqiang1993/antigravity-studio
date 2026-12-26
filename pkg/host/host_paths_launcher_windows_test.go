@@ -107,8 +107,8 @@ func TestHostLauncherWindowsNative(t *testing.T) {
 			pathFixture(t, launcher+".ps1", []byte(buildWindowsCliLauncherHelper(entry, ownershipStore.LaunchFile(), 8321)), 0700)
 			runner := filepath.Join(dir, "runner.cmd")
 			// CALL is only in the test's parent, to verify setlocal is unwound.
-			// Production uses no CALL or delayed expansion.
-			parent := "@echo off\r\nsetlocal DisableDelayedExpansion\r\nset \"CLOUD_CODE_URL=parent\"\r\ncall \"" + strings.ReplaceAll(launcher, "%", "%%") + "\" -test.run=^TestHostLauncherWindowsChild$ -- \"space arg\" \"!\" \"literal%%\" \"x'&y\" \"%STUDIO_TEST_UNICODE%\"\r\nset \"RESULT=%errorlevel%\"\r\nif not \"%CLOUD_CODE_URL%\"==\"parent\" exit /b 88\r\nexit /b %RESULT%\r\n"
+			// CALL expands percent signs twice, so four deliver one literal % to the launcher.
+			parent := "@echo off\r\nsetlocal DisableDelayedExpansion\r\nset \"CLOUD_CODE_URL=parent\"\r\ncall \"" + strings.ReplaceAll(launcher, "%", "%%%%") + "\" -test.run=^TestHostLauncherWindowsChild$ -- \"space arg\" \"!\" \"literal%%%%\" \"x'&y\" \"%STUDIO_TEST_UNICODE%\"\r\nset \"RESULT=%errorlevel%\"\r\nif not \"%CLOUD_CODE_URL%\"==\"parent\" exit /b 88\r\nexit /b %RESULT%\r\n"
 			pathFixture(t, runner, []byte(parent), 0700)
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
