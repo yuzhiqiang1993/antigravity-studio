@@ -1,4 +1,3 @@
-import { localizedField } from '../../i18n/language.ts';
 import { dictionaryFor } from '../../i18n/lookup.ts';
 import type { ActivityLog, AppConfig } from '../../types';
 import type { OfficialCatalogSnapshot } from '../../types/ipc';
@@ -10,7 +9,7 @@ import { parseActivityExtraMetadata, type ActivityMetadata } from './activityMet
 import { classifyClientSource } from './clientClassifier.ts';
 import { displayActivityEmail, maskActivityTextEmails } from './displayPrivacy.ts';
 import { isTabAutocompleteModel, resolveEndpointPresentation } from './endpointClassifier.ts';
-import { FLOW_PHASE_LABELS, resolveAuxiliaryActionLabel, resolveLiveSessionActionLabel } from '../../utils/actionLabels.ts';
+import { actionLabel, FLOW_PHASE_LABELS, resolveAuxiliaryActionLabel, resolveLiveSessionActionLabel } from '../../utils/actionLabels.ts';
 import {
   activityAccountTooltip,
   activityCacheHitPercent,
@@ -78,7 +77,7 @@ function resolveLiveLogPhase({ log, language, activeSession }: LogRowParams, pen
     const tabOnly = !hasLiveAction && !log.tool_call_name?.trim() && isTabAutocompleteModel(log.model_id, extra);
     if (!tabOnly) {
       if (activeSession) return resolveLiveSessionActionLabel(activeSession, language);
-      if (!log.path?.trim()) return localizedField(language, FLOW_PHASE_LABELS.DISPATCHING);
+      if (!log.path?.trim()) return actionLabel(language, FLOW_PHASE_LABELS.DISPATCHING);
     }
   }
   return null;

@@ -1,4 +1,4 @@
-import { localizedField } from '../i18n/language.ts';
+import { normalizeLanguage, type SupportedLanguage } from '../i18n/language.ts';
 import { dictionaryFor, translateMessage } from '../i18n/lookup.ts';
 import labels from '../../../pkg/model/action_labels.json' with { type: 'json' };
 
@@ -26,7 +26,7 @@ function indexToolActions(): ReadonlyMap<string, ActionLabelSpec> {
   const specs = new Map<string, ActionLabelSpec>();
   for (const category of Object.keys(labels.tools) as AgentActionType[]) {
     for (const record of labels.tools[category]) {
-      const spec = Object.freeze({ category, label: (language?: string) => localizedField(language, record) });
+      const spec = Object.freeze({ category, label: (language?: string) => actionLabel(language, record.labels) });
       for (const name of record.names) specs.set(name, spec);
     }
   }
@@ -35,18 +35,24 @@ function indexToolActions(): ReadonlyMap<string, ActionLabelSpec> {
 
 const TOOL_ACTION_SPECS = indexToolActions();
 const BROWSER_SPEC = TOOL_ACTION_SPECS.get('open_browser_url')!;
-const WAIT_CONFIRM = labels.tools.custom_tool.find(({ names }) => names.includes('ask_question'))!;
+const WAIT_CONFIRM = labels.tools.custom_tool.find(({ names }) => names.includes('ask_question'))!.labels;
 const UNKNOWN_TOOL_SPEC: ActionLabelSpec = {
   category: 'custom_tool', label: (language) => dictionaryFor(language).activityToolCall,
 };
 const CHAT_RESPONSE_SPEC: ActionLabelSpec = {
-  category: 'chat_response', label: (language) => localizedField(language, labels.phases.COMPLETED),
+  category: 'chat_response', label: (language) => actionLabel(language, labels.phases.COMPLETED),
 };
 
-export const AUXILIARY_ACTION_LABELS = labels.auxiliary;
-export const FLOW_PHASE_LABELS: Readonly<Record<string, { zh: string; en: string }>> = labels.phases;
+type ActionLabels = Readonly<Record<SupportedLanguage, string>>;
 
-/** 按工具名解析规格（视觉分类 + 统一中英文标签）。 */
+export function actionLabel(language: string | undefined, labels: ActionLabels): string {
+  return labels[normalizeLanguage(language)];
+}
+
+export const AUXILIARY_ACTION_LABELS = labels.auxiliary;
+export const FLOW_PHASE_LABELS: Readonly<Record<string, ActionLabels>> = labels.phases;
+
+/** 按工具名解析规格（视觉分类 + 统一多语言标签）。 */
 export function resolveToolActionSpec(toolCallName?: string | null): ActionLabelSpec {
   const clean = (toolCallName ?? '').trim().toLowerCase();
   if (!clean) return CHAT_RESPONSE_SPEC;
@@ -63,7 +69,7 @@ export function resolveToolActionSpec(toolCallName?: string | null): ActionLabel
   return UNKNOWN_TOOL_SPEC;
 }
 
-/** 按工具名解析统一中英文展示文案。 */
+/** 按工具名解析统一多语言展示文案。 */
 export function resolveToolActionLabel(toolCallName?: string | null, language?: string): string {
   return resolveToolActionSpec(toolCallName).label(language);
 }
@@ -77,11 +83,11 @@ export function resolveAuxiliaryActionLabel(
   const clean = (kind ?? '').trim().toLowerCase();
   if (!clean) return null;
   if (clean === 'agent_monitoring' && isSecondReview) {
-    return localizedField(language, AUXILIARY_ACTION_LABELS.agent_review);
+    return actionLabel(language, AUXILIARY_ACTION_LABELS.agent_review);
   }
   if (!Object.prototype.hasOwnProperty.call(AUXILIARY_ACTION_LABELS, clean)) return null;
   const hit = AUXILIARY_ACTION_LABELS[clean as keyof typeof AUXILIARY_ACTION_LABELS];
-  return localizedField(language, hit);
+  return actionLabel(language, hit);
 }
 
 /** 统一解析在途会话 / 卡片 / 播报 / 托盘的实时动作标签（1:1 对齐 pkg/model/action_label.go）。 */
@@ -98,7 +104,7 @@ export function resolveLiveSessionActionLabel(
 ): string {
   const phase = (input.phase ?? '').trim().toUpperCase();
   if (phase === 'FAILED' || phase === 'CANCELLED' || phase === 'INTERRUPTED' || phase === 'UNKNOWN') {
-    return localizedField(language, FLOW_PHASE_LABELS[phase]);
+    return actionLabel(language, FLOW_PHASE_LABELS[phase]);
   }
 
   const kind = (input.actionKind ?? '').trim().toLowerCase();
@@ -119,8 +125,8 @@ export function resolveLiveSessionActionLabel(
       : dictionaryFor(language).activityBackgroundTask;
   }
 
-  if (kind === 'local_tool' && (rawLabel === WAIT_CONFIRM.zh || rawLabel === WAIT_CONFIRM.en)) {
-    return localizedField(language, WAIT_CONFIRM);
+  if (kind === 'local_tool' && Object.values(WAIT_CONFIRM).includes(rawLabel)) {
+    return actionLabel(language, WAIT_CONFIRM);
   }
 
   const auxLabel = resolveAuxiliaryActionLabel(kind, language, Boolean(input.isSecondReview));
@@ -134,25 +140,25 @@ export function resolveLiveSessionActionLabel(
   }
 
   if (phase === 'COMPLETED' || phase === 'FINISHED') {
-    return localizedField(language, FLOW_PHASE_LABELS.COMPLETED);
+    return actionLabel(language, FLOW_PHASE_LABELS.COMPLETED);
   }
 
   if (kind === 'waiting') {
-    return localizedField(language, FLOW_PHASE_LABELS.WAITING);
+    return actionLabel(language, FLOW_PHASE_LABELS.WAITING);
   }
   if (kind === 'retrying') {
-    return localizedField(language, FLOW_PHASE_LABELS.RETRYING);
+    return actionLabel(language, FLOW_PHASE_LABELS.RETRYING);
   }
   if (kind === 'dispatching') {
-    return localizedField(language, FLOW_PHASE_LABELS.DISPATCHING);
+    return actionLabel(language, FLOW_PHASE_LABELS.DISPATCHING);
   }
   if (kind === 'responding') {
-    return localizedField(language, FLOW_PHASE_LABELS.STREAMING_BACK);
+    return actionLabel(language, FLOW_PHASE_LABELS.STREAMING_BACK);
   }
   if (kind === 'thinking') {
-    return localizedField(language, FLOW_PHASE_LABELS.THINKING);
+    return actionLabel(language, FLOW_PHASE_LABELS.THINKING);
   }
 
   const phaseLabel = FLOW_PHASE_LABELS[phase] ?? FLOW_PHASE_LABELS.THINKING;
-  return localizedField(language, phaseLabel);
+  return actionLabel(language, phaseLabel);
 }
