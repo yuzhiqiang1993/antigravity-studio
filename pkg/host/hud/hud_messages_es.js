@@ -192,7 +192,7 @@
     reqsShort: "{count} llamadas",
     stepsOnlyTitle: "Turnos del usuario en esta conversación · {count}",
     reqsOnlyTitle: "Llamadas al modelo en esta conversación · {count}",
-    optDefaultMode: "Usar el modelo ligero predeterminado",
+    optDefaultMode: "Modelo ligero por defecto",
     optLoading: "Mejorando · Clic para detener",
     optSuccess: "Prompt mejorado",
     optError: "No se pudo mejorar · Clic para reintentar",

@@ -192,7 +192,7 @@
     reqsShort: "{count} lần gọi",
     stepsOnlyTitle: "Lượt của người dùng trong cuộc trò chuyện · {count}",
     reqsOnlyTitle: "Lần gọi mô hình trong cuộc trò chuyện · {count}",
-    optDefaultMode: "Dùng mô hình nhẹ mặc định",
+    optDefaultMode: "Mô hình nhẹ mặc định",
     optLoading: "Đang tối ưu · Nhấp để dừng",
     optSuccess: "Đã tối ưu câu lệnh",
     optError: "Tối ưu thất bại · Nhấp để thử lại",

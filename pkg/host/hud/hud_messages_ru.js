@@ -192,7 +192,7 @@
     reqsShort: "{count} вызовов",
     stepsOnlyTitle: "Ходы пользователя в этом диалоге · {count}",
     reqsOnlyTitle: "Вызовы модели в этом диалоге · {count}",
-    optDefaultMode: "Использовать стандартную лёгкую модель",
+    optDefaultMode: "Лёгкая модель по умолчанию",
     optLoading: "Улучшение · Стоп",
     optSuccess: "Промпт улучшен",
     optError: "Сбой · Повторить",

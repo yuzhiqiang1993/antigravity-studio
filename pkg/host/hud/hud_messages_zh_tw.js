@@ -192,7 +192,7 @@
     reqsShort: "{count} 次呼叫",
     stepsOnlyTitle: "本對話共 {count} 輪",
     reqsOnlyTitle: "本對話共呼叫模型 {count} 次",
-    optDefaultMode: "使用預設輕量模型",
+    optDefaultMode: "預設輕量模型",
     optLoading: "最佳化中 · 點選停止",
     optSuccess: "提示詞已最佳化",
     optError: "最佳化失敗，點選重試",

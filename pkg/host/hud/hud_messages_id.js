@@ -192,7 +192,7 @@
     reqsShort: "{count} panggilan",
     stepsOnlyTitle: "Giliran pengguna dalam percakapan ini · {count}",
     reqsOnlyTitle: "Panggilan model dalam percakapan ini · {count}",
-    optDefaultMode: "Gunakan model ringan bawaan",
+    optDefaultMode: "Model ringan bawaan",
     optLoading: "Menyempurnakan · Klik untuk berhenti",
     optSuccess: "Prompt disempurnakan",
     optError: "Gagal · Klik untuk mencoba lagi",

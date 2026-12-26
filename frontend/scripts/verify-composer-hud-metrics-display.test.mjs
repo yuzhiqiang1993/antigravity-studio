@@ -368,7 +368,7 @@ test('composer_hud supports en-US initialization and hot language switching with
   assert.equal(hasHan(enHud.textContent), false, `HUD footer should have no Chinese in en-US: ${enHud.textContent}`);
   assert.equal(hasHan(enTop.textContent), false, `HUD top bar should have no Chinese in en-US: ${enTop.textContent}`);
   assert.equal(enHud.querySelector('.agy-studio-hud-opt-tip-title').textContent, 'Polish Prompt');
-  assert.equal(enHud.querySelector('.agy-studio-hud-opt-tip-model').textContent, 'Use the default lightweight model');
+  assert.equal(enHud.querySelector('.agy-studio-hud-opt-tip-model').textContent, 'Default lightweight model');
   enEnv.window.__studioOnMetricsUpdate({ request_refresh: true, language: 'zh-HK' });
   enEnv.flushRAF();
   assert.equal(enChip.textContent, '新對話');

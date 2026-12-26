@@ -192,7 +192,7 @@
     reqsShort: "{count}回呼び出し",
     stepsOnlyTitle: "この会話のユーザーターン数 · {count}",
     reqsOnlyTitle: "この会話のモデル呼び出し数 · {count}",
-    optDefaultMode: "既定の軽量モデルを使用",
+    optDefaultMode: "既定の軽量モデル",
     optLoading: "改善中 · クリックで停止",
     optSuccess: "プロンプトを改善しました",
     optError: "改善失敗 · クリックで再試行",
