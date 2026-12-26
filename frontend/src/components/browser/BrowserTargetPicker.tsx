@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { ChevronDown, Globe } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { ChevronDown, Globe, Search } from 'lucide-react';
 import type {
   BrowserEnvironmentSnapshot,
   BrowserLaunchTarget,
@@ -41,12 +41,16 @@ interface BrowserTargetPickerProps {
 }
 
 function PickerTriggerButton({
+  triggerRef,
+  open,
   display,
   label,
   size,
   disabled,
   onClick,
 }: {
+  triggerRef: React.Ref<HTMLButtonElement>;
+  open: boolean;
   display: BrowserTargetDisplay;
   label: string;
   size: 'sm' | 'md';
@@ -58,6 +62,9 @@ function PickerTriggerButton({
   return (
     <button
       type="button"
+      ref={triggerRef}
+      aria-haspopup="menu"
+      aria-expanded={open}
       disabled={disabled}
       onClick={onClick}
       className={`flex w-full items-center justify-between gap-2 rounded-lg border font-medium transition-colors ${heightCls} ${
@@ -107,8 +114,16 @@ function PickerTriggerButton({
           </span>
         )}
       </span>
-      <ChevronDown size={13} className="shrink-0 text-[var(--studio-text-muted)]" />
+      <ChevronDown size={13} className={`shrink-0 text-[var(--studio-text-muted)] transition-transform ${open ? 'rotate-180' : ''}`} />
     </button>
+  );
+}
+
+function pickerDetail(text: string) {
+  return (
+    <span title={text} className="max-w-[min(220px,40vw)] truncate font-mono text-[11px] text-[var(--studio-text-muted)]">
+      {text}
+    </span>
   );
 }
 
@@ -138,14 +153,18 @@ function SystemProfileMenuSection({
           browser_id: sp.browser_id,
           profile_directory: sp.profile_directory,
         };
+        const label = maskTextEmails(`${sp.browser_name} · ${sp.display_name}`, privacy);
         const matched =
           normalizedEmail !== '' && (sp.detected_email ?? '').trim().toLowerCase() === normalizedEmail;
         return (
           <StudioDropdownMenuItem
             key={browserTargetKey(itemTarget)}
-            text={maskTextEmails(`${sp.browser_name} · ${sp.display_name}`, privacy)}
+            text={label}
+            title={label}
             leadingIcon={<BrowserBrandIcon browserId={sp.browser_id} engine={sp.engine} size={14} />}
-            trailingText={matched ? s.browserEmailMatchBadge : displayMaskedEmail(sp.detected_email, privacy, sp.profile_directory)}
+            trailing={pickerDetail(matched
+              ? s.browserEmailMatchBadge
+              : displayMaskedEmail(sp.detected_email, privacy, maskTextEmails(sp.profile_directory, privacy)))}
             isSelected={sameBrowserTarget(value, itemTarget)}
             showCheckSlot
             onClick={() => onSelect(itemTarget)}
@@ -173,31 +192,43 @@ function formatManagedPickerTrailing(
   return parts.length > 0 ? parts.join(' · ') : s.browserManagedBadge;
 }
 
-function PickerMenuSections({
-  snapshot,
-  value,
-  normalizedEmail,
-  includeSystemDefault,
-  systemDefaultLabel,
-  directBrowsers,
-  onSelect,
-}: {
+interface PickerMenuSectionsProps {
   snapshot: BrowserEnvironmentSnapshot | null;
   value: BrowserLaunchTarget;
   normalizedEmail: string;
+  query: string;
   includeSystemDefault: boolean;
   systemDefaultLabel?: string;
   directBrowsers: DetectedBrowser[];
   onSelect: (target: BrowserLaunchTarget) => void;
-}) {
+}
+
+function PickerMenuSections(props: PickerMenuSectionsProps) {
+  const { snapshot, query, value, normalizedEmail, includeSystemDefault, systemDefaultLabel, directBrowsers, onSelect } = props;
   const { s } = useTranslation();
-  const managed = snapshot?.managed_profiles ?? [];
   const privacy = usePrivacyStore((st) => st.isPrivacyMode);
-  const systemProfiles = snapshot?.system_profiles ?? [];
+  const terms = query.toLowerCase().split(/\s+/);
+  const matches = (...fields: string[]) => {
+    const text = fields.join(' ').toLowerCase();
+    return terms.every((term) => text.includes(term));
+  };
+  const showDefault = includeSystemDefault && (!query || matches(systemDefaultLabel || s.browserSystemDefault));
+  const managed = (snapshot?.managed_profiles ?? []).filter((mp) => !query || matches(
+    maskTextEmails(mp.name, privacy), mp.browser_name, displayMaskedEmail(mp.detected_email, privacy),
+    formatManagedPickerTrailing(mp, s),
+  ));
+  const systemProfiles = (snapshot?.system_profiles ?? []).filter((sp) => !query || matches(
+    maskTextEmails(sp.display_name, privacy), sp.browser_name, maskTextEmails(sp.profile_directory, privacy),
+    displayMaskedEmail(sp.detected_email, privacy),
+  ));
+  const browsers = directBrowsers.filter((b) => !query || matches(b.name));
+  if (query && !showDefault && !managed.length && !systemProfiles.length && !browsers.length) {
+    return <div role="status" className="px-3 py-5 text-center text-xs text-[var(--studio-text-muted)]">{s.browserEmptySearch}</div>;
+  }
 
   return (
     <>
-      {includeSystemDefault && (
+      {showDefault && (
         <StudioDropdownMenuItem
           text={systemDefaultLabel || s.browserSystemDefault}
           leadingIcon={<Globe size={14} />}
@@ -208,16 +239,18 @@ function PickerMenuSections({
       )}
       {managed.length > 0 && (
         <>
-          {includeSystemDefault && <StudioMenuDivider />}
+          {showDefault && <StudioMenuDivider />}
           <StudioMenuSectionLabel text={`${s.browserTabManaged} (${managed.length})`} />
           {managed.map((mp) => {
             const itemTarget: BrowserLaunchTarget = { mode: 'managed_profile', profile_id: mp.id };
+            const label = maskTextEmails(`${mp.name} · ${mp.browser_name}`, privacy);
             return (
               <StudioDropdownMenuItem
                 key={mp.id}
-                text={maskTextEmails(`${mp.name} · ${mp.browser_name}`, privacy)}
+                text={label}
+                title={label}
                 leadingIcon={<BrowserBrandIcon browserId={mp.browser_id} engine={mp.browser_engine} size={14} />}
-                trailingText={formatManagedPickerTrailing(mp, s)}
+                trailing={pickerDetail(formatManagedPickerTrailing(mp, s))}
                 isSelected={sameBrowserTarget(value, itemTarget)}
                 showCheckSlot
                 onClick={() => onSelect(itemTarget)}
@@ -230,14 +263,14 @@ function PickerMenuSections({
         systemProfiles={systemProfiles}
         value={value}
         normalizedEmail={normalizedEmail}
-        showDivider={includeSystemDefault || managed.length > 0}
+        showDivider={showDefault || managed.length > 0}
         onSelect={onSelect}
       />
-      {directBrowsers.length > 0 && (
+      {browsers.length > 0 && (
         <>
-          <StudioMenuDivider />
+          {(showDefault || managed.length > 0 || systemProfiles.length > 0) && <StudioMenuDivider />}
           <StudioMenuSectionLabel text={s.browserTabKernels} />
-          {directBrowsers.map((b) => {
+          {browsers.map((b) => {
             const itemTarget: BrowserLaunchTarget = {
               mode: b.is_custom ? 'custom_browser' : 'system_profile',
               browser_id: b.id,
@@ -247,7 +280,7 @@ function PickerMenuSections({
                 key={browserTargetKey(itemTarget)}
                 text={b.name}
                 leadingIcon={<BrowserBrandIcon browserId={b.id} engine={b.engine} size={14} />}
-                trailingText={b.is_custom ? s.browserCustomBadge : s.browserTargetDefaultProfileHint}
+                trailing={pickerDetail(b.is_custom ? s.browserCustomBadge : s.browserTargetDefaultProfileHint)}
                 isSelected={sameBrowserTarget(value, itemTarget)}
                 showCheckSlot
                 onClick={() => onSelect(itemTarget)}
@@ -284,6 +317,60 @@ function ManualProfileField({ value, onSelect }: {
   );
 }
 
+function PickerSearchMenu({ query, onQueryChange, onClose, children }: {
+  query: string;
+  onQueryChange: (query: string) => void;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const { s } = useTranslation();
+  const menu = useRef<HTMLDivElement>(null);
+  const results = useRef<HTMLDivElement>(null);
+  const updateQuery = (text: string) => {
+    onQueryChange(text);
+    results.current?.scrollTo(0, 0);
+  };
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    const { key, currentTarget, target } = event;
+    if (key === 'Enter' && target instanceof HTMLInputElement && query.trim()) {
+      event.preventDefault();
+      results.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.click();
+      return;
+    }
+    if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Tab') return;
+    const controls = Array.from(currentTarget.querySelectorAll<HTMLElement>('input, button:not([tabindex="-1"])'));
+    const index = controls.findIndex((control) => control === target);
+    const next = index + (key === 'ArrowUp' || (key === 'Tab' && event.shiftKey) ? -1 : 1);
+    // 菜单通过 Portal 挂在对话框外，避免 Tab 被弹窗的焦点循环接管。
+    event.stopPropagation();
+    event.preventDefault();
+    if (key === 'Tab' && !controls[next]) onClose();
+    else controls[(next + controls.length) % controls.length]?.focus();
+  };
+
+  return (
+    <div ref={menu} className="flex min-h-0 flex-col" onKeyDown={handleKeyDown}>
+      <div className="shrink-0 px-2 pt-0.5 pb-2">
+        <StudioTextField
+          autoFocus autoComplete="off" clearable
+          value={query} onValueChange={updateQuery}
+          onClear={() => {
+            updateQuery('');
+            menu.current?.querySelector('input')?.focus();
+          }}
+          placeholder={s.browserSearchPlaceholder} ariaLabel={s.browserSearchPlaceholder}
+          leadingIcon={<Search size={14} className="text-[var(--studio-text-muted)]" />}
+          height={32} fontSize={12}
+        />
+      </div>
+      <div ref={results} className="flex min-h-0 flex-col overflow-y-auto overscroll-contain [&>*]:shrink-0">
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /** 统一的浏览器/Profile 分组下拉选择器。 */
 export const BrowserTargetPicker: React.FC<BrowserTargetPickerProps> = ({
   snapshot,
@@ -301,6 +388,8 @@ export const BrowserTargetPicker: React.FC<BrowserTargetPickerProps> = ({
 }) => {
   const { s } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const display = useMemo(
     () => resolveTargetDisplay(snapshot, value, systemDefaultLabel || s.browserSystemDefault),
     [snapshot, value, systemDefaultLabel, s.browserSystemDefault],
@@ -316,36 +405,49 @@ export const BrowserTargetPicker: React.FC<BrowserTargetPickerProps> = ({
   const privacy = usePrivacyStore((st) => st.isPrivacyMode);
   const supportsManual = (value.mode === 'system_profile' || value.mode === 'custom_browser') &&
     directBrowsers.some((browser) => browser.id === value.browser_id && browser.supports_profiles);
-  const selectTarget = (target: BrowserLaunchTarget) => {
+  const close = () => {
     setOpen(false);
+    setQuery('');
+    triggerRef.current?.focus({ preventScroll: true });
+  };
+  const selectTarget = (target: BrowserLaunchTarget) => {
+    close();
     onChange(target);
   };
 
   return (
     <div className={`relative ${className}`}>
       <PickerTriggerButton
+        triggerRef={triggerRef}
+        open={open}
         display={display}
         label={snapshot ? maskTextEmails(triggerLabelOverride ?? display.label, privacy) : s.browserPendingTarget}
         size={size}
         disabled={disabled}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => open ? close() : setOpen(true)}
       />
-      <StudioDropdownMenu open={open} onClose={() => setOpen(false)} align={align} minWidth={300} maxHeight={340}>
-        {supportsManual && (
-          <>
-            <ManualProfileField key={browserTargetKey(value)} value={value} onSelect={selectTarget} />
-            <StudioMenuDivider />
-          </>
-        )}
-        <PickerMenuSections
-          snapshot={snapshot}
-          value={value}
-          normalizedEmail={(matchEmail ?? '').trim().toLowerCase()}
-          includeSystemDefault={includeSystemDefault}
-          systemDefaultLabel={systemDefaultLabel}
-          directBrowsers={directBrowsers}
-          onSelect={selectTarget}
-        />
+      <StudioDropdownMenu
+        open={open} onClose={close} align={align} minWidth={300} maxHeight={340}
+        className="w-[510px] max-w-[calc(100vw-16px)]"
+      >
+        <PickerSearchMenu query={query} onQueryChange={setQuery} onClose={close}>
+          {supportsManual && !query.trim() && (
+            <>
+              <ManualProfileField key={browserTargetKey(value)} value={value} onSelect={selectTarget} />
+              <StudioMenuDivider />
+            </>
+          )}
+          <PickerMenuSections
+            snapshot={snapshot}
+            query={query.trim()}
+            value={value}
+            normalizedEmail={(matchEmail ?? '').trim().toLowerCase()}
+            includeSystemDefault={includeSystemDefault}
+            systemDefaultLabel={systemDefaultLabel}
+            directBrowsers={directBrowsers}
+            onSelect={selectTarget}
+          />
+        </PickerSearchMenu>
       </StudioDropdownMenu>
     </div>
   );

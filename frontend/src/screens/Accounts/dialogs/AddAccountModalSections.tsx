@@ -55,38 +55,32 @@ interface AddAccountCredentialImportViewProps {
 }
 
 export function renderModePicker({ setMode, mode, t }: AddAccountDraftViewProps) {
+  const methods = [
+    { value: 'BROWSER_OAUTH', label: t('accountsAddTabOAuth'), Icon: Globe },
+    { value: 'MANUAL_TOKEN', label: t('accountsAddTabTokenImport'), Icon: Key },
+  ] as const;
+
   return (
     <div
       data-app-region="no-drag"
-      className="flex w-full items-center gap-1 rounded-xl p-1 border select-none"
-      style={{
-        backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-container-high) 85%, transparent)',
-        borderColor: 'var(--md-sys-color-outline-variant)',
-      }}
+      className="grid w-full grid-cols-2 gap-1 rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface-container-high)] p-1 select-none"
     >
-      <button
-        type="button"
-        onClick={() => setMode('BROWSER_OAUTH')}
-        className={`flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg py-2 text-xs transition-all ${mode === 'BROWSER_OAUTH'
-            ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] font-semibold shadow-xs'
-            : 'text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] hover:text-[var(--md-sys-color-on-surface)] font-medium'
+      {methods.map(({ value, label, Icon }) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={mode === value}
+          onClick={() => setMode(value)}
+          className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs transition-colors ${
+            mode === value
+              ? 'bg-[var(--md-sys-color-primary-container)] font-semibold text-[var(--md-sys-color-on-primary-container)] ring-1 ring-inset ring-[var(--md-sys-color-primary)]'
+              : 'font-medium text-[var(--studio-text-secondary)] hover:bg-[var(--md-sys-color-surface-variant)]'
           }`}
-      >
-        <Globe size={14} />
-        <span>{t('accountsAddTabOAuth')}</span>
-      </button>
-
-      <button
-        type="button"
-        onClick={() => setMode('MANUAL_TOKEN')}
-        className={`flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg py-2 text-xs transition-all ${mode === 'MANUAL_TOKEN'
-            ? 'bg-[var(--md-sys-color-surface)] text-[var(--studio-text-primary)] font-semibold shadow-xs'
-            : 'text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] hover:text-[var(--md-sys-color-on-surface)] font-medium'
-          }`}
-      >
-        <Key size={14} />
-        <span>{t('accountsAddTabTokenImport')}</span>
-      </button>
+        >
+          <Icon size={14} className="shrink-0" />
+          <span>{label}</span>
+        </button>
+      ))}
     </div>
   );
 }
