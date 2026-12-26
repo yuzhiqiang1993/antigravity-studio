@@ -14,6 +14,12 @@ interface LivePageOptions {
   hideSafetyReview: boolean;
 }
 
+function cancelLiveRefresh(timer: React.RefObject<number | null>) {
+  if (timer.current === null) return;
+  window.clearTimeout(timer.current);
+  timer.current = null;
+}
+
 function useLiveActivityAppendListener(options: {
   isPageVisible: boolean;
   followsNow: boolean;
@@ -67,10 +73,7 @@ function useLiveActivityAppendListener(options: {
     });
     return () => {
       unsubscribe();
-      if (liveRefreshTimer.current !== null) {
-        window.clearTimeout(liveRefreshTimer.current);
-        liveRefreshTimer.current = null;
-      }
+      cancelLiveRefresh(liveRefreshTimer);
     };
   }, [canUpsert, pageSize, hideSafetyReview, pendingQuery, setPageData, fetchLogsRef, liveRefreshTimer]);
 }
@@ -79,14 +82,17 @@ export function useLiveActivityPage({ query, pageSize, canUpsert, followsNow, hi
   const [pageData, setPageData] = useState<ActivityLogPage | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [clearRevision, setClearRevision] = useState(0);
   const isPageVisible = usePageVisibility();
   const requestSequence = useRef(0);
+  const liveRefreshTimer = useRef<number | null>(null);
   const pendingQuery = useRef<{
     updates: Map<string, ActivityLog>;
     refresh: boolean;
   } | null>(null);
 
   const fetchLogs = useCallback(async () => {
+    cancelLiveRefresh(liveRefreshTimer);
     if (pendingQuery.current) {
       pendingQuery.current.refresh = true;
       return;
@@ -117,23 +123,18 @@ export function useLiveActivityPage({ query, pageSize, canUpsert, followsNow, hi
     }
   }, [query, pageSize, canUpsert]);
 
+  const invalidate = useCallback(() => {
+    requestSequence.current++;
+    pendingQuery.current = null;
+    cancelLiveRefresh(liveRefreshTimer);
+  }, []);
+
   const fetchLogsRef = useRef(fetchLogs);
-  const liveRefreshTimer = useRef<number | null>(null);
   useEffect(() => {
     fetchLogsRef.current = fetchLogs;
-  }, [fetchLogs]);
-
-  useVisibilityAwarePolling(isPageVisible, () => fetchLogsRef.current(), 60_000, {
-    enabled: followsNow,
-  });
-
-  useEffect(() => {
     void fetchLogs();
-    return () => {
-      requestSequence.current++;
-      pendingQuery.current = null;
-    };
-  }, [fetchLogs]);
+    return invalidate;
+  }, [fetchLogs, clearRevision, invalidate]);
 
   useLiveActivityAppendListener({
     isPageVisible,
@@ -147,10 +148,10 @@ export function useLiveActivityPage({ query, pageSize, canUpsert, followsNow, hi
     liveRefreshTimer,
   });
 
-  const invalidate = useCallback(() => {
-    requestSequence.current++;
-    pendingQuery.current = null;
-  }, []);
+  // 首刷、恢复可见及查询切换优先，定时轮询无需给同一在途查询排队。
+  useVisibilityAwarePolling(isPageVisible, () => {
+    if (!pendingQuery.current) return fetchLogsRef.current();
+  }, 60_000, { enabled: followsNow });
 
   const startRangeChange = useCallback(() => {
     invalidate();
@@ -159,14 +160,11 @@ export function useLiveActivityPage({ query, pageSize, canUpsert, followsNow, hi
   }, [invalidate]);
 
   const clearPage = useCallback(() => {
-    invalidate();
+    startRangeChange();
     setPageData(null);
-    if (liveRefreshTimer.current !== null) {
-      window.clearTimeout(liveRefreshTimer.current);
-      liveRefreshTimer.current = null;
-    }
-    void fetchLogsRef.current();
-  }, [invalidate]);
+    // 等页码和筛选一起重置后再查，已在默认第一页也要刷新。
+    setClearRevision((revision) => revision + 1);
+  }, [startRangeChange]);
 
   return { pageData, isLoading, loadError, fetchLogs, startRangeChange, clearPage };
 }

@@ -139,11 +139,9 @@ function bindStoreEvents() {
         notify.info(event.summary);
       }
       const action = event?.action ?? '';
-      if (
-        (action.startsWith('browser_') || action === 'account_proxy' || action === 'outbound_proxy') &&
-        useBrowserProfileStore.getState().loaded
-      ) {
-        void useBrowserProfileStore.getState().refresh();
+      if (action.startsWith('browser_') || action === 'account_proxy' || action === 'outbound_proxy') {
+        const browser = useBrowserProfileStore.getState();
+        if (browser.loaded || browser.loading) void browser.refreshAfterWrite();
       }
     }),
     StudioEvents.onThemesUpdated(() => {

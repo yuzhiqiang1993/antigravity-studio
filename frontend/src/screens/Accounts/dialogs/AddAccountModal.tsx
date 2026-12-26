@@ -191,7 +191,7 @@ function awaitOAuthCompletion(
       if (!acc || !isCurrent()) return;
       notify.success(t('accountsAuthSuccess'));
       setIsAuthorizing(false);
-      void useBrowserProfileStore.getState().refresh();
+      void useBrowserProfileStore.getState().refreshAfterWrite();
       onSuccess();
       onClose();
     })
@@ -294,7 +294,7 @@ function useAuthorizationFlow(
     try {
       await StudioApi.submitOAuthCode(manualCallback.trim());
       notify.success(t('accountsAddAuthorized'));
-      void useBrowserProfileStore.getState().refresh();
+      void useBrowserProfileStore.getState().refreshAfterWrite();
       resetAll();
       onSuccess();
       onClose();

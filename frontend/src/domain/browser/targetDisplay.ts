@@ -73,6 +73,30 @@ export function resolveEffectiveTarget(
   return SYSTEM_DEFAULT_TARGET;
 }
 
+// IPC 每次发布独立快照。按数组身份懒建索引，旧数组释放后不保留账号和浏览器信息。
+function indexBy<T>(keyOf: (item: T) => string) {
+  const cache = new WeakMap<readonly T[], Map<string, T>>();
+  return (items: readonly T[] | undefined, key: string | null | undefined) => {
+    if (!items || key == null) return undefined;
+    let index = cache.get(items);
+    if (!index) {
+      index = new Map();
+      for (const item of items) {
+        const id = keyOf(item);
+        if (!index.has(id)) index.set(id, item); // 与原先 find 的首项优先一致。
+      }
+      cache.set(items, index);
+    }
+    return index.get(key);
+  };
+}
+
+const managedById = indexBy<ManagedBrowserProfileView>((p) => p.id);
+const browserById = indexBy<BrowserEnvironmentSnapshot['browsers'][number]>((b) => b.id);
+const profileKey = (browser: string, dir: string) => JSON.stringify([browser, dir]);
+const systemByDirectory = indexBy<SystemBrowserProfile>((p) => profileKey(p.browser_id, p.profile_directory));
+const systemByEmail = indexBy<SystemBrowserProfile>((p) => (p.detected_email ?? '').trim().toLowerCase());
+
 export function resolveTargetDisplay(
   snapshot: BrowserEnvironmentSnapshot | null,
   target: BrowserLaunchTarget | null | undefined,
@@ -89,7 +113,7 @@ export function resolveTargetDisplay(
     };
   }
   if (target.mode === 'managed_profile') {
-    const found = snapshot?.managed_profiles.find((p) => p.id === target.profile_id);
+    const found = managedById(snapshot?.managed_profiles, target.profile_id);
     if (found) {
       return {
         label: `${found.browser_name} · ${found.name}`,
@@ -112,12 +136,10 @@ export function resolveTargetDisplay(
       managedProfileId: target.profile_id || undefined,
     };
   }
-  const browser = snapshot?.browsers.find((b) => b.id === target.browser_id);
+  const browser = browserById(snapshot?.browsers, target.browser_id);
   const browserName = browser?.name || target.browser_id || systemDefaultLabel;
   if (target.mode === 'system_profile') {
-    const sys = snapshot?.system_profiles.find(
-      (p) => p.browser_id === target.browser_id && p.profile_directory === (target.profile_directory ?? ''),
-    );
+    const sys = systemByDirectory(snapshot?.system_profiles, profileKey(target.browser_id ?? '', target.profile_directory ?? ''));
     const profLabel = sys?.display_name || target.profile_directory || '';
     return {
       label: profLabel ? `${browserName} · ${profLabel}` : browserName,
@@ -156,9 +178,7 @@ export function assessAccountTargetLoginState(
     const dir = (target.profile_directory ?? '').trim();
     // 未指定目录时，浏览器可能复用上次使用的窗口，不能假定打开的是 Default。
     if (!dir) return { status: 'unknown' };
-    const sys = snapshot.system_profiles.find(
-      (p) => p.browser_id === target.browser_id && p.profile_directory === dir,
-    );
+    const sys = systemByDirectory(snapshot.system_profiles, profileKey(target.browser_id ?? '', dir));
     if (!sys || sys.engine !== 'chromium') return { status: 'unknown' };
     const detected = (sys.detected_email ?? '').trim();
     if (!detected) return { status: 'unlogged' };
@@ -167,7 +187,7 @@ export function assessAccountTargetLoginState(
       : { status: 'mismatch', detectedEmail: detected };
   }
   if (target.mode === 'managed_profile') {
-    const mp = snapshot.managed_profiles.find((p) => p.id === target.profile_id);
+    const mp = managedById(snapshot.managed_profiles, target.profile_id);
     if (!mp || (mp.browser_engine && mp.browser_engine !== 'chromium')) return { status: 'unknown' };
     const detected = (mp.detected_email ?? '').trim();
     if (!detected) return { status: 'unlogged' };
@@ -206,11 +226,7 @@ export function findEmailMatchedSystemProfile(
 ): SystemBrowserProfile | null {
   const normalized = (email ?? '').trim().toLowerCase();
   if (!snapshot || !normalized) return null;
-  return (
-    snapshot.system_profiles.find(
-      (p) => (p.detected_email ?? '').trim().toLowerCase() === normalized,
-    ) ?? null
-  );
+  return systemByEmail(snapshot.system_profiles, normalized) ?? null;
 }
 
 export function findManagedProfileById(
@@ -218,7 +234,7 @@ export function findManagedProfileById(
   profileId: string | null | undefined,
 ): ManagedBrowserProfileView | null {
   if (!snapshot || !profileId) return null;
-  return snapshot.managed_profiles.find((p) => p.id === profileId) ?? null;
+  return managedById(snapshot.managed_profiles, profileId) ?? null;
 }
 
 export function suggestProfileNameFromEmail(email: string | null | undefined): string {

@@ -57,6 +57,34 @@ test('HUD 词典的键和占位符一致，插值不重复替换参数内容', (
   assert.equal(context.tHud('missingKey'), 'missingKey');
 });
 
+test('HUD 自身更新不读输入框布局，混合批次只查一次，卸载后保留宿主追加的导航包装', () => {
+  const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
+  const read = env.input.getBoundingClientRect;
+  let layouts = 0;
+  env.input.getBoundingClientRect = function () { layouts++; return read.call(this); };
+  const own = { target: env.hud(), type: 'childList' };
+  env.triggerMutations([own]);
+  assert.equal(layouts, 0);
+  env.triggerMutations([own, { target: env.input, type: 'childList' }]);
+  assert.equal(layouts, 1);
+  const history = env.window.history;
+  const keys = ['pushState', 'replaceState'];
+  const wrappers = keys.map(key => {
+    const original = history[key];
+    history[key] = function (...args) { return original.apply(this, args); };
+    return history[key];
+  });
+  env.window.__studioHudUnmount();
+  keys.forEach((key, i) => {
+    assert.equal(history[key], wrappers[i]);
+    history[key]({}, '', '/after-unmount');
+  });
+  env.triggerMutations();
+  assert.equal(layouts, 1);
+  assert.equal(env.activeIntervalCount(), 0);
+  assert.equal(env.globalListenerCount(), 0);
+});
+
 test('composer_hud renders v2 seamless dock layout, merged context ratio, and persistent expand/collapse states', async () => {
   const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
   const hud = env.hud();

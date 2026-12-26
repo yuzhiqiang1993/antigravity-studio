@@ -4664,27 +4664,25 @@
     return { id: "", explicitBlank: false };
   }
 
-  function detectDOMContextWindow(footer) {
+  function findModelTrigger(footer) {
     try {
       var scope = footer || findComposerFooter() || document;
       var btn = scope.querySelector(MODEL_TRIGGER_SELECTOR);
-      if (!btn && scope !== document) {
-        var card = findComposerCard(scope);
-        if (card) {
-          btn = card.querySelector(MODEL_TRIGGER_SELECTOR);
-        }
-      }
-      if (!btn) {
-        return "";
-      }
-      var raw = (btn.getAttribute("data-context-window") || "").trim();
-      if (/^\d+(?:\.\d+)?\s*[kKmM]$/.test(raw)) {
-        return raw;
-      }
+      if (btn || scope === document) return btn;
+      var card = findComposerCard(scope);
+      return card && card.querySelector(MODEL_TRIGGER_SELECTOR);
     } catch (_) {
-      // 忽略模型容量属性读取异常
+      return null;
     }
-    return "";
+  }
+
+  function readModelTriggerLabel(btn) {
+    return btn && typeof btn.textContent === "string" ? btn.textContent.trim().slice(0, 80) : "";
+  }
+
+  function readModelContextWindow(btn) {
+    var raw = btn && typeof btn.getAttribute === "function" ? (btn.getAttribute("data-context-window") || "").trim() : "";
+    return /^\d+(?:\.\d+)?\s*[kKmM]$/.test(raw) ? raw : "";
   }
 
   function detectConversationId(footer) {
@@ -7787,8 +7785,9 @@
     }
     var reqGen = ++state.metricsGen;
     var appearanceGen = ++state.appearanceGen;
-    var domCtxWin = detectDOMContextWindow(footer);
-    var domModelLabel = detectModelTriggerLabel(footer);
+    var trigger = findModelTrigger(footer);
+    var domCtxWin = readModelContextWindow(trigger);
+    var domModelLabel = readModelTriggerLabel(trigger);
     callBridge("get_metrics", {
       conversationId: convId,
       domContextWindow: domCtxWin,
@@ -13314,12 +13313,12 @@
     return Boolean(entry && entry.optimizing);
   }
 
-  function syncOptimizeButtonVisibility(footer) {
+  function syncOptimizeButtonVisibility(footer, knownInput) {
     if (state.unmounted || !state.els || !state.els.optBtn) {
       return;
     }
     var targetFooter = footer || state.observedFooter;
-    var inputEl = findComposerInput(targetFooter);
+    var inputEl = knownInput === undefined ? findComposerInput(targetFooter) : knownInput;
     var isCurrentOptimizing = state.optimizeByConv.size > 0
       ? isOptimizeSessionActive(getOptimizeScopeKey(targetFooter))
       : false;
@@ -15417,7 +15416,7 @@
   }
 
   function buildHostLayoutSignature(container, hud) {
-    var modelLabel = detectModelTriggerLabel(container);
+    var modelLabel = readModelTriggerLabel(findModelTrigger(container));
     var permLabel = "";
     try {
       var permBtn = container && typeof container.querySelector === "function"
@@ -15969,8 +15968,9 @@
     var activeConv = detectConversationId(footer);
     state.lastHref = window.location.href;
     state.lastConversationId = activeConv;
-    state.lastDomCtxWin = detectDOMContextWindow(footer);
-    state.lastModelText = detectModelTriggerLabel(footer);
+    var trigger = findModelTrigger(footer);
+    state.lastDomCtxWin = readModelContextWindow(trigger);
+    state.lastModelText = readModelTriggerLabel(trigger);
     syncOptimizeBtnForCurrentConv(footer);
     var cachedConv = state.metrics ? sanitizeConvId(pick(state.metrics, "conversation_id", "conversationId") || "") : "";
     if (state.metrics && activeConv && cachedConv === activeConv) {
@@ -15979,25 +15979,6 @@
       resetHUDToEmpty(activeConv);
     }
     requestMetrics(true);
-  }
-
-  function detectModelTriggerLabel(footer) {
-    try {
-      var scope = footer || findComposerFooter() || document;
-      var btn = scope.querySelector(MODEL_TRIGGER_SELECTOR);
-      if (!btn && scope !== document) {
-        var card = findComposerCard(scope);
-        if (card) {
-          btn = card.querySelector(MODEL_TRIGGER_SELECTOR);
-        }
-      }
-      if (btn && typeof btn.textContent === "string") {
-        return btn.textContent.trim().slice(0, 80);
-      }
-    } catch (_) {
-      // 忽略模型标题读取异常
-    }
-    return "";
   }
 
   function isActivelyStreamingGateway() {
@@ -16073,8 +16054,9 @@
     }
     var href = window.location.href;
     var conv = detectConversationId(footer);
-    var domWin = detectDOMContextWindow(footer);
-    var modelLabel = detectModelTriggerLabel(footer);
+    var trigger = findModelTrigger(footer);
+    var domWin = readModelContextWindow(trigger);
+    var modelLabel = readModelTriggerLabel(trigger);
     var convChanged = conv !== state.lastConversationId;
     var routeChangedWithoutConv = !conv && !state.lastConversationId && href !== state.lastHref;
     if (convChanged || routeChangedWithoutConv) {
@@ -16372,32 +16354,31 @@
       : setTimeout(finishFrame, 16);
   }
 
+  function wrapHistoryMethod(original) {
+    // 宿主可能在 HUD 之后再包装 history。卸载后旧包装仍需能透传原方法。
+    return function () {
+      var result = original.apply(window.history, arguments);
+      if (!state.unmounted) onLocationChanged();
+      return result;
+    };
+  }
+
   function patchHistoryNavigation() {
-    if (state.historyPatched || !window.history) {
-      return;
-    }
+    if (state.historyPatched || !window.history) return;
     state.historyPatched = true;
     try {
       if (typeof window.history.pushState === "function") {
         state.origPushState = window.history.pushState;
-        state.patchedPushState = function () {
-          var ret = state.origPushState.apply(window.history, arguments);
-          onLocationChanged();
-          return ret;
-        };
+        state.patchedPushState = wrapHistoryMethod(state.origPushState);
         window.history.pushState = state.patchedPushState;
       }
       if (typeof window.history.replaceState === "function") {
         state.origReplaceState = window.history.replaceState;
-        state.patchedReplaceState = function () {
-          var ret = state.origReplaceState.apply(window.history, arguments);
-          onLocationChanged();
-          return ret;
-        };
+        state.patchedReplaceState = wrapHistoryMethod(state.origReplaceState);
         window.history.replaceState = state.patchedReplaceState;
       }
     } catch (_) {
-      // 忽略受限宿主只读 history 属性异常
+      // 受限宿主可能禁止替换 history。
     }
   }
 
@@ -16424,7 +16405,10 @@
           checkConversationSwitch();
           return;
         }
-        syncOptimizeButtonVisibility(state.observedFooter);
+        // 自身文本更新不触发布局读取。混合批次与地址变化仍要检查宿主。
+        if (window.location.href === state.lastHref && !hasExternalMutation(mutations, null)) return;
+        var input = findComposerInput(state.observedFooter);
+        syncOptimizeButtonVisibility(state.observedFooter, input);
         if (window.location.href !== state.lastHref) {
           onLocationChanged();
         } else if (!state.switchTimer) {
@@ -16435,7 +16419,7 @@
             }
           }, 50);
         }
-        if (state.lastConversationId && !isActivelyStreamingGateway() && hasExternalMutation(mutations, findComposerInput(state.observedFooter))) {
+        if (state.lastConversationId && !isActivelyStreamingGateway() && hasExternalMutation(mutations, input)) {
           scheduleLivePulse();
         }
         return;

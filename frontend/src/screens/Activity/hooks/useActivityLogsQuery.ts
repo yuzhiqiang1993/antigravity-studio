@@ -54,13 +54,14 @@ export function useActivityLogsQuery() {
     query, pageSize, canUpsert, followsNow, hideSafetyReview,
   });
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(searchTerm.trim()), 200);
-    return () => clearTimeout(timer);
-  }, [searchTerm]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [debouncedSearch]);
+    const next = searchTerm.trim();
+    if (next === debouncedSearch) return;
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(next);
+      setCurrentPage(1);
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm, debouncedSearch]);
 
   const changeTimeRange = useCallback(
     (next: string, custom: CustomDateRange | null = null, onBeforeChange?: () => void) => {

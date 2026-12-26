@@ -165,27 +165,25 @@
     return { id: "", explicitBlank: false };
   }
 
-  function detectDOMContextWindow(footer) {
+  function findModelTrigger(footer) {
     try {
       var scope = footer || findComposerFooter() || document;
       var btn = scope.querySelector(MODEL_TRIGGER_SELECTOR);
-      if (!btn && scope !== document) {
-        var card = findComposerCard(scope);
-        if (card) {
-          btn = card.querySelector(MODEL_TRIGGER_SELECTOR);
-        }
-      }
-      if (!btn) {
-        return "";
-      }
-      var raw = (btn.getAttribute("data-context-window") || "").trim();
-      if (/^\d+(?:\.\d+)?\s*[kKmM]$/.test(raw)) {
-        return raw;
-      }
+      if (btn || scope === document) return btn;
+      var card = findComposerCard(scope);
+      return card && card.querySelector(MODEL_TRIGGER_SELECTOR);
     } catch (_) {
-      // 忽略模型容量属性读取异常
+      return null;
     }
-    return "";
+  }
+
+  function readModelTriggerLabel(btn) {
+    return btn && typeof btn.textContent === "string" ? btn.textContent.trim().slice(0, 80) : "";
+  }
+
+  function readModelContextWindow(btn) {
+    var raw = btn && typeof btn.getAttribute === "function" ? (btn.getAttribute("data-context-window") || "").trim() : "";
+    return /^\d+(?:\.\d+)?\s*[kKmM]$/.test(raw) ? raw : "";
   }
 
   function detectConversationId(footer) {

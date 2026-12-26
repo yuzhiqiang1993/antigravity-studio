@@ -439,7 +439,7 @@
   }
 
   function buildHostLayoutSignature(container, hud) {
-    var modelLabel = detectModelTriggerLabel(container);
+    var modelLabel = readModelTriggerLabel(findModelTrigger(container));
     var permLabel = "";
     try {
       var permBtn = container && typeof container.querySelector === "function"

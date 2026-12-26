@@ -71,12 +71,12 @@
     return Boolean(entry && entry.optimizing);
   }
 
-  function syncOptimizeButtonVisibility(footer) {
+  function syncOptimizeButtonVisibility(footer, knownInput) {
     if (state.unmounted || !state.els || !state.els.optBtn) {
       return;
     }
     var targetFooter = footer || state.observedFooter;
-    var inputEl = findComposerInput(targetFooter);
+    var inputEl = knownInput === undefined ? findComposerInput(targetFooter) : knownInput;
     var isCurrentOptimizing = state.optimizeByConv.size > 0
       ? isOptimizeSessionActive(getOptimizeScopeKey(targetFooter))
       : false;

@@ -3,8 +3,10 @@ import { stripDisplayLevelSuffix } from '../topology/modelIdentity';
 import type { ModelLatencyStat } from './types';
 import type { ModelLatencyOverview } from '../../types/ipc';
 import {
+  activityGenerationTps,
   isActivitySpeedEstimated,
   medianOfNumbers,
+  medianOfSortedNumbers,
   pickPrimarySplitP50Tps,
 } from '../activity/activityPresentation';
 
@@ -98,36 +100,8 @@ function hasFirstToken(value: number | null | undefined): value is number {
   return typeof value === 'number' && value >= 0;
 }
 
-function throughput(log: LatencyLogLike): number | null {
-  const value = log.tokens_per_second;
-  return log.speed_metrics_version === 5 && !log.speed_unmeasurable_reason && typeof value === 'number' && value > 0
-    ? value : null;
-}
-
-function firstTokenSamples(logs: LatencyLogLike[]): number[] {
-  const samples: number[] = [];
-  for (const log of logs) {
-    if (isSuccess(log) && hasFirstToken(log.first_token_ms)) samples.push(log.first_token_ms);
-  }
-  return samples;
-}
-
-function throughputSamples(logs: LatencyLogLike[]): number[] {
-  const samples: number[] = [];
-  for (const log of logs) {
-    if (!isSuccess(log)) continue;
-    const value = throughput(log);
-    if (value !== null) samples.push(value);
-  }
-  return samples;
-}
-
 function mean(values: number[]): number | null {
   return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
-}
-
-function averageGenerationTokensPerSecond(logs: LatencyLogLike[]): number | null {
-  return mean(throughputSamples(logs));
 }
 
 function percentileFromSorted(sorted: number[], percentile: number): number {
@@ -137,7 +111,7 @@ function percentileFromSorted(sorted: number[], percentile: number): number {
 }
 
 function calculatePercentile(values: number[], percentile: number): number {
-  return percentileFromSorted([...values].sort((a, b) => a - b), percentile);
+  return percentileFromSorted(values.sort((a, b) => a - b), percentile);
 }
 
 // 仅排序函数内收集的临时数组。均值按原始样本顺序累加，P50 和 P95 共用一次排序。
@@ -153,24 +127,13 @@ function timingStats(samples: number[]) {
   };
 }
 
-function splitThroughputSamples(logs: LatencyLogLike[]) {
-  const all: number[] = [];
-  const exact: number[] = [];
-  const estimated: number[] = [];
-  for (const log of logs) {
-    const tps = throughput(log);
-    if (tps === null) continue;
-    all.push(tps);
-    if (Number.isFinite(tps)) (isActivitySpeedEstimated(log) ? estimated : exact).push(tps);
-  }
-  return { all, exact, estimated };
+/** 只排序函数内收集的样本，不改调用方的日志或统计顺序。 */
+function sortedTps(samples: number[]) {
+  const average = mean(samples);
+  samples.sort((a, b) => a - b);
+  return { average, min: samples[0] ?? null, max: samples[samples.length - 1] ?? null, p50: medianOfSortedNumbers(samples) };
 }
 
-/**
- * 计算全量模型耗时统计。
- *
- * 排序：有样本者优先 → 请求总数降序 → 首字均值 / 总耗时均值升序。
- */
 export function calculateModelLatencyStats(logs: LatencyLogLike[]): ModelLatencyStat[] {
   const grouped = new Map<string, { identity: ResolvedModelIdentity; logs: LatencyLogLike[] }>();
 
@@ -189,12 +152,20 @@ export function calculateModelLatencyStats(logs: LatencyLogLike[]): ModelLatency
   const stats: ModelLatencyStat[] = [];
 
   grouped.forEach(({ identity, logs: modelLogs }, modelId) => {
-    const successfulLogs = modelLogs.filter(isSuccess);
+    const tpsList: number[] = [];
+    const exact: number[] = [];
+    const estimated: number[] = [];
     const firstTokenList: number[] = [];
     const durationList: number[] = [];
     const gapList: number[] = [];
     let totalStallCount = 0;
-    for (const log of successfulLogs) {
+    for (const log of modelLogs) {
+      if (!isSuccess(log)) continue;
+      const value = activityGenerationTps(log);
+      if (value !== null) {
+        tpsList.push(value);
+        (isActivitySpeedEstimated(log) ? estimated : exact).push(value);
+      }
       if (hasFirstToken(log.first_token_ms)) firstTokenList.push(log.first_token_ms);
       if (log.duration_ms > 0) durationList.push(log.duration_ms);
       if (typeof log.max_chunk_gap_ms === 'number' && log.max_chunk_gap_ms > 0) gapList.push(log.max_chunk_gap_ms);
@@ -202,7 +173,7 @@ export function calculateModelLatencyStats(logs: LatencyLogLike[]): ModelLatency
     }
     const first = timingStats(firstTokenList);
     const duration = timingStats(durationList);
-    const { all: tpsList, exact, estimated } = splitThroughputSamples(successfulLogs);
+    const tps = sortedTps(tpsList);
 
     stats.push({
       modelId,
@@ -218,10 +189,10 @@ export function calculateModelLatencyStats(logs: LatencyLogLike[]): ModelLatency
       maxDurationMs: duration.max,
       p50DurationMs: duration.p50,
       p95DurationMs: duration.p95,
-      averageTps: mean(tpsList),
-      minTps: tpsList.length > 0 ? Math.min(...tpsList) : null,
-      maxTps: tpsList.length > 0 ? Math.max(...tpsList) : null,
-      p50Tps: medianOfNumbers(tpsList),
+      averageTps: tps.average,
+      minTps: tps.min,
+      maxTps: tps.max,
+      p50Tps: tps.p50,
       throughputSampleCount: tpsList.length,
       exactP50Tps: medianOfNumbers(exact),
       exactSampleCount: exact.length,
@@ -283,23 +254,24 @@ export function summarizeModelLatencyStats(overview: ModelLatencyOverview | null
     const valid = stats.filter((stat) => stat.sampleCount > 0 || stat.completedCount > 0);
     const totalCompleted = valid.reduce((sum, stat) => sum + stat.completedCount, 0);
 
-    const modelLatencyLogs = logs.filter(hasLatencyIdentity);
-
-    const ttftSamples = firstTokenSamples(modelLatencyLogs);
-    const overallAvgTtft =
-      ttftSamples.length > 0 ? Math.trunc(ttftSamples.reduce((a, b) => a + b, 0) / ttftSamples.length) : null;
-
-    const successfulLogs = modelLatencyLogs.filter(isSuccess);
-    const overallAvgTps = averageGenerationTokensPerSecond(modelLatencyLogs);
-
-    const totalDurationMs = successfulLogs
-      .filter((log) => log.duration_ms > 0)
-      .reduce((sum, log) => sum + log.duration_ms, 0);
-    const overallAvgDuration = totalCompleted > 0 ? Math.trunc(totalDurationMs / totalCompleted) : 0;
-
-    const maxAvgTtft = Math.max(...valid.map((stat) => stat.averageFirstTokenMs), 1);
-    const maxAvgTps = Math.max(...valid.map((stat) => stat.averageTps ?? 0), 100);
-    const maxAvgDuration = Math.max(...valid.map((stat) => stat.averageDurationMs), 1);
+    // 按原始样本汇总，避免对已取整的各模型均值再次求平均。
+    let ttft = 0, ttftCount = 0, tps = 0, tpsCount = 0, duration = 0;
+    for (const log of logs) {
+      if (!isSuccess(log) || !hasLatencyIdentity(log)) continue;
+      if (hasFirstToken(log.first_token_ms)) {
+        ttft += log.first_token_ms;
+        ttftCount++;
+      }
+      const value = activityGenerationTps(log);
+      if (value !== null) {
+        tps += value;
+        tpsCount++;
+      }
+      if (log.duration_ms > 0) duration += log.duration_ms;
+    }
+    const overallAvgTtft = ttftCount ? Math.trunc(ttft / ttftCount) : null;
+    const overallAvgTps = tpsCount ? tps / tpsCount : null;
+    const overallAvgDuration = totalCompleted ? Math.trunc(duration / totalCompleted) : 0;
 
     return {
       validStats: valid,
@@ -308,9 +280,7 @@ export function summarizeModelLatencyStats(overview: ModelLatencyOverview | null
       overallAvgTtft,
       overallAvgTps,
       overallAvgDuration,
-      maxAvgTtft,
-      maxAvgTps,
-      maxAvgDuration,
+      ...maxLatencyAverages(valid, 100),
     };
   }
 
@@ -325,6 +295,16 @@ export function summarizeModelLatencyStats(overview: ModelLatencyOverview | null
     maxAvgTps: 100,
     maxAvgDuration: 1,
   };
+}
+
+function maxLatencyAverages(stats: ModelLatencyStat[], tpsFloor: number) {
+  let maxAvgTtft = 1, maxAvgTps = tpsFloor, maxAvgDuration = 1;
+  for (const stat of stats) {
+    maxAvgTtft = Math.max(maxAvgTtft, stat.averageFirstTokenMs);
+    maxAvgTps = Math.max(maxAvgTps, stat.averageTps ?? 0);
+    maxAvgDuration = Math.max(maxAvgDuration, stat.averageDurationMs);
+  }
+  return { maxAvgTtft, maxAvgTps, maxAvgDuration };
 }
 
 /** 按各模型的有效样本数加权现有模型均值。 */
@@ -357,9 +337,7 @@ export function aggregateModelLatencyStats(stats: ModelLatencyStat[]): LatencyAg
     overallAvgTtft: overallAvgTtft === null ? null : Math.trunc(overallAvgTtft),
     overallAvgTps,
     overallAvgDuration: overallAvgDuration === null ? 0 : Math.trunc(overallAvgDuration),
-    maxAvgTtft: Math.max(1, ...stats.map((stat) => stat.averageFirstTokenMs)),
-    maxAvgTps: Math.max(1, ...stats.map((stat) => stat.averageTps ?? 0)),
-    maxAvgDuration: Math.max(1, ...stats.map((stat) => stat.averageDurationMs)),
+    ...maxLatencyAverages(stats, 1),
   };
 }
 
@@ -396,7 +374,12 @@ export function resolveSplitTpsSummary(
   }
 
   if (!isFiltered && !overview && logs && logs.length > 0) {
-    const { exact, estimated } = splitThroughputSamples(logs.filter((log) => hasLatencyIdentity(log) && isSuccess(log)));
+    const exact: number[] = [], estimated: number[] = [];
+    for (const log of logs) {
+      const tps = activityGenerationTps(log);
+      if (tps === null || !isSuccess(log) || !hasLatencyIdentity(log)) continue;
+      (isActivitySpeedEstimated(log) ? estimated : exact).push(tps);
+    }
     const exactP50 = medianOfNumbers(exact);
     const estimatedP50 = medianOfNumbers(estimated);
     return {

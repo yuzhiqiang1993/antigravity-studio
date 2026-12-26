@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { maskEmail } from '../../domain/quota/types';
 import { useUsageStore } from '../../stores/useUsageStore';
-import { useBrowserProfileStore } from '../../stores/useBrowserProfileStore';
+import { BROWSER_REFRESH_INTERVAL_MS, useBrowserProfileStore } from '../../stores/useBrowserProfileStore';
 import { AccountsToolbarSection } from './components/AccountsToolbarSection';
 import { AccountsGridSection } from './components/AccountsGridSection';
 import { AccountsDialogsHost } from './dialogs/AccountsDialogsHost';
@@ -44,7 +44,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = (props) => {
     switchingAccountId, switchFeedbackByAccountId,
   } = dialogActions;
 
-  useAccountsScreenLifecycle();
+  useAccountsScreenLifecycle(dialogActions.showBrowserProfilesModal);
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-transparent select-none">
@@ -105,7 +105,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = (props) => {
   );
 };
 
-function useAccountsScreenLifecycle() {
+function useAccountsScreenLifecycle(browserDialogOpen: boolean) {
   const hasRunningBrowsers = useBrowserProfileStore(
     (st) => Boolean(st.snapshot?.managed_profiles.some((p) => p.is_running)),
   );
@@ -116,6 +116,11 @@ function useAccountsScreenLifecycle() {
       void st.loadQuotaValueEstimates(false).catch(() => {});
     }
     void useBrowserProfileStore.getState().ensureLoaded();
+  }, []);
+
+  // 管理弹窗打开时由弹窗接管焦点刷新和轮询。
+  useEffect(() => {
+    if (browserDialogOpen) return;
     const onFocus = () => {
       const browserState = useBrowserProfileStore.getState();
       if (browserState.snapshot?.managed_profiles.length) {
@@ -124,17 +129,17 @@ function useAccountsScreenLifecycle() {
     };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, []);
+  }, [browserDialogOpen]);
 
   useEffect(() => {
-    if (!hasRunningBrowsers) return;
+    if (browserDialogOpen || !hasRunningBrowsers) return;
     const timer = window.setInterval(() => {
       if (!document.hidden) {
         void useBrowserProfileStore.getState().refresh();
       }
-    }, 5000);
+    }, BROWSER_REFRESH_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, [hasRunningBrowsers]);
+  }, [browserDialogOpen, hasRunningBrowsers]);
 }
 
 function useAccountDialogActions(
