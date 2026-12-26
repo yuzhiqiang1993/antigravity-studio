@@ -1,4 +1,4 @@
-import { basename } from "node:path";
+import { basename, dirname } from "node:path";
 import { defineConfig } from "vite";
 import { DEV_SERVER } from "./devServer";
 import react from "@vitejs/plugin-react";
@@ -24,6 +24,12 @@ export default defineConfig({
             { name: 'vendor-icons', test: /[/\\]node_modules[/\\]lucide-react[/\\]/ },
             { name: 'vendor-react', test: /[/\\]node_modules[/\\](react|react-dom|scheduler)[/\\]/ },
             { name: 'vendor-libs', test: /[/\\]node_modules[/\\]/ },
+            // 按语种拆开可独立缓存的词典。入口报错提示仍随入口加载。
+            {
+              debugName: 'locale',
+              test: /[/\\]src[/\\]i18n[/\\]locales[/\\][^/\\]+[/\\](?!entry\.ts$)/,
+              name: (id: string) => 'locale-' + basename(dirname(id)),
+            },
             { name: 'domain', test: /[/\\]src[/\\]domain[/\\]/, entriesAware: true },
             // 仅分包，不延迟切页。按入口区分共享依赖，托盘不会带入整页。
             {

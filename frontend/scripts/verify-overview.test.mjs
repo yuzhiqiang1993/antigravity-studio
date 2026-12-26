@@ -113,6 +113,7 @@ test('历史身份保留已记录的名称和实际档位，隐藏内部路由�
 
 import { useHostOperations } from '../src/screens/Overview/hooks/useOverviewHostControls.ts';
 import { useNotificationStore } from '../src/stores/useNotificationStore.ts';
+import { currentMessage } from '../src/i18n/index.ts';
 import { translateMessage, ZH_DICT } from '../src/i18n/lookup.ts';
 
 const originalApi = { ...StudioApi };
@@ -174,7 +175,9 @@ test('host APIs preserve RPC errors and reject missing or empty results, not con
     await assert.rejects(StudioApi[method](), (error) => error === failure);
     for (const value of [null, undefined, [], {}]) {
       StudioService[method] = async () => value;
-      await assert.rejects(StudioApi[method](), /StudioService\..*: expected a non-empty host status array/);
+      const rpc = method === 'getHosts' ? 'StudioService.GetHosts' : 'StudioService.RefreshHosts';
+      const received = value === null ? 'null' : Array.isArray(value) ? '[]' : typeof value;
+      await assert.rejects(StudioApi[method](), { message: currentMessage('ipcHostStatusMissing', { method: rpc, value: received }) });
     }
     const uninstalled = installedHosts.map((host) => ({ ...host, is_installed: false }));
     StudioService[method] = async () => uninstalled;
@@ -222,7 +225,7 @@ test('overview errors retain hosts and invalid host payloads do not block sessio
   assert.deepEqual(useOverviewStore.getState().hosts, installedHosts);
   StudioService.getOverviewData = async () => null;
   await store.fetchOverviewData();
-  assert.match(useOverviewStore.getState().hostsError, /no overview data/);
+  assert.equal(useOverviewStore.getState().hostsError, currentMessage('ipcOverviewEmpty'));
   StudioService.getOverviewData = async () => ({ hosts: installedHosts });
   await store.fetchOverviewData();
   assert.equal(useOverviewStore.getState().hostsError, null);
@@ -510,7 +513,7 @@ test('proxy operations reject opposite in-flight toggles and only roll back thei
   useOverviewStore.setState({ hosts: [app, ide] });
   const store = useOverviewStore.getState();
   const failed = store.toggleHostProxy('app', false).catch((error) => error);
-  await assert.rejects(store.toggleHostProxy('standalone_app', true), { message: translateMessage(useThemeStore.getState().language, 'hostProxyInProgress') });
+  await assert.rejects(store.toggleHostProxy('standalone_app', true), { message: currentMessage('hostProxyInProgress') });
   assert.deepEqual(calls, [['restore', 'app']]);
   useOverviewStore.setState({ hosts: [
     { ...app, integration_state: 'DIRECT', version: '2' },
@@ -554,7 +557,7 @@ test('successful proxy RPCs finish before reconciliation and old snapshots prese
     useOverviewStore.setState({ hosts: [host, ide] });
     const store = useOverviewStore.getState();
     const first = store.toggleHostProxy(alias, enabled);
-    await assert.rejects(store.toggleHostProxy(type, !enabled), { message: translateMessage(useThemeStore.getState().language, 'hostProxyInProgress') });
+    await assert.rejects(store.toggleHostProxy(type, !enabled), { message: currentMessage('hostProxyInProgress') });
     firstRpc.resolve();
     await first;
     assert.equal(refreshCalls, 1);
@@ -569,7 +572,7 @@ test('successful proxy RPCs finish before reconciliation and old snapshots prese
     assert.equal(useOverviewStore.getState().hosts[0].integration_state, secondState);
     assert.equal(useOverviewStore.getState().hosts[0].version, '2');
     assert.equal(useOverviewStore.getState().hosts[1].integration_state, 'MANAGED');
-    await assert.rejects(store.toggleHostProxy(alias, enabled), { message: translateMessage(useThemeStore.getState().language, 'hostProxyInProgress') });
+    await assert.rejects(store.toggleHostProxy(alias, enabled), { message: currentMessage('hostProxyInProgress') });
 
     secondRpc.resolve();
     await second;
@@ -2139,7 +2142,7 @@ test('toggleHostProxy ownership guard prevents unsettled round-1 from deleting r
     assert.deepEqual(useOverviewStore.getState()._hostProxyOperations, { app: true });
     assert.equal(useOverviewStore.getState().hosts[0].integration_state, 'DIRECT');
     assert.equal(getHostsCalls, 0);
-    await assert.rejects(useOverviewStore.getState().toggleHostProxy('app', true), { message: translateMessage(useThemeStore.getState().language, 'hostProxyInProgress') });
+    await assert.rejects(useOverviewStore.getState().toggleHostProxy('app', true), { message: currentMessage('hostProxyInProgress') });
 
     rpc2.resolve();
     await round2;

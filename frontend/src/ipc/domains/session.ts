@@ -1,3 +1,4 @@
+import { currentMessage } from '../../i18n/index.ts';
 import { StudioService } from "../../mygo";
 import type {
   SessionCatalogResult,
@@ -57,7 +58,7 @@ const workspaceActions = {
   scanWorkspaceImportSource: async (sourcePath: string): Promise<WorkspaceImportScanResult> => {
     const result = await StudioService.scanWorkspaceImportSource(sourcePath);
     if (!result || !Array.isArray(result.items)) {
-      throw new Error('StudioService.ScanWorkspaceImportSource: invalid response');
+      throw new Error(currentMessage('ipcInvalidResponse', { method: 'StudioService.ScanWorkspaceImportSource' }));
     }
     return {
       ...result,
@@ -69,7 +70,7 @@ const workspaceActions = {
   applyWorkspaceImport: async (items: WorkspaceImportItemRequest[]): Promise<WorkspaceImportApplyResult> => {
     const result = await StudioService.applyWorkspaceImport(items);
     if (!result || !Array.isArray(result.applied)) {
-      throw new Error('StudioService.ApplyWorkspaceImport: invalid response');
+      throw new Error(currentMessage('ipcInvalidResponse', { method: 'StudioService.ApplyWorkspaceImport' }));
     }
     return result;
   },
@@ -82,7 +83,7 @@ const workspaceActions = {
   handoffSession: async (req: SessionHandoffRequest): Promise<SessionHandoffResult> => {
     const result = await StudioService.handoffSession(req);
     if (!result || typeof result.new_session_id !== 'string' || !result.new_session_id) {
-      throw new Error('StudioService.HandoffSession: invalid response');
+      throw new Error(currentMessage('ipcInvalidResponse', { method: 'StudioService.HandoffSession' }));
     }
     return result;
   },
@@ -99,7 +100,7 @@ export function createSessionApi() {
     getSessionsWithStatus: async (filter: SessionQueryFilter = {}): Promise<SessionsWithStatus> => {
       const result = await StudioService.getSessionsWithStatus(sessionQueryPayload(filter));
       if (!result || !Array.isArray(result.items) || typeof result.source_detection_incomplete !== 'boolean') {
-        throw new Error('StudioService.GetSessionsWithStatus: invalid response');
+        throw new Error(currentMessage('ipcInvalidResponse', { method: 'StudioService.GetSessionsWithStatus' }));
       }
       return result;
     },
@@ -154,7 +155,7 @@ export function createSessionApi() {
         typeof result.workspace !== 'string' ||
         typeof result.project_id !== 'string'
       ) {
-        throw new Error('StudioService.MoveSessionWorkspaceWithStatus: invalid response');
+        throw new Error(currentMessage('ipcInvalidResponse', { method: 'StudioService.MoveSessionWorkspaceWithStatus' }));
       }
       return { ...result };
     },

@@ -703,6 +703,27 @@ test('HUD masks routed, host, and subagent emails when Antigravity Hide name and
   env.window.__studioHudUnmount();
 });
 
+test('HUD uses the decision key across languages even if the detailed reason changes', () => {
+  const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
+  env.window.__studioOnMetricsUpdate({
+    conversation_id: '11111111-1111-4111-8111-111111111111',
+    language: 'ja-JP', source_kind: 'gateway', updated_at: 1000,
+    context: { used_tokens: 80000, limit_tokens: 512000, used_percent: 16 },
+    performance: { status: 'ok', input_tokens: 80000, output_tokens: 500 },
+    routing: {
+      account_email: 'test@example.test', strategy: 'RESET_FIRST', strategy_label: 'Reset First',
+      decision_reason: 'test@example.test に送信しました', decision_reason_key: 'routeWeeklyReset',
+    },
+  });
+  env.flushRAF();
+  const reason = env.topHud().querySelector('.agy-studio-hud-hop-reason');
+  assert.equal(reason.textContent, '週次リセットが早い順');
+  env.window.__studioOnMetricsUpdate({ request_refresh: true, language: 'ko-KR' });
+  env.flushRAF();
+  assert.equal(reason.textContent, '주간 초기화가 빠른 순');
+  env.window.__studioHudUnmount();
+});
+
 test('HUD perf popover refines decision reason copy without duplicate email in zh-CN and en-US', () => {
   const convId = '44444444-4444-4444-8444-444444444444';
   const env = createFakeDOMSandbox({ cascadeId: convId });

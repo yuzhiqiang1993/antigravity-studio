@@ -49,7 +49,7 @@ export const KO_SESSIONS = {
   sessionsStorage: "로컬 저장 공간: $size",
   sessionsStorageLarge: "로컬 저장 공간: $size($limit MB 초과, 필요시 정리 가능)",
   sessionsTotalStorageTooltip: "전체 세션 $count개의 사용 공간: $size",
-  sessionsFilteredStorageTooltip: "필터링된 세션 $filteredCount개가 $filteredSize를 사용하며 전체 세션 $totalCount개는 $totalSize를 사용합니다",
+  sessionsFilteredStorageTooltip: "필터 결과: 세션 $filteredCount개, 사용량 $filteredSize · 전체: 세션 $totalCount개, 사용량 $totalSize",
   sessionsCurrentListStorage: "총 $size",
   sessionsFilteredListStorage: "현재 $size",
   sessionsRevealFailed: "파일 관리자에서 폴더를 표시하지 못했습니다",

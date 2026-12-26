@@ -28,7 +28,7 @@ export const KO_OVERVIEW = {
   topologyTickerConversionFailed: "응답 형식을 변환하지 못했습니다",
   topologyTickerProxyFailed: "로컬 프록시가 요청을 처리하지 못했습니다",
   topologyTickerRateLimited: "모델 서비스에서 429 속도 제한이 발생했습니다",
-  topologyTickerUpstreamStatus: "모델 서비스가 HTTP {code}를 반환했습니다",
+  topologyTickerUpstreamStatus: "모델 서비스의 응답 코드: HTTP {code}",
   topologyTickerUpstreamError: "모델 서비스에서 오류가 발생했습니다",
   topologyTickerProvider: "제공업체 {provider}",
   topologyTickerProviderMissing: "제공업체 기록 없음",

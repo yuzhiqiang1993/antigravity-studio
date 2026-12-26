@@ -1,3 +1,4 @@
+import { currentMessage } from '../../i18n/index.ts';
 import { StudioService } from "../../mygo";
 import type {
   EncryptedBackupExportRequest,
@@ -42,7 +43,7 @@ export const syncApi = {
   getSyncStatus: async (): Promise<SyncTargetStatus> => {
     const res = await StudioService.getSyncStatus();
     if (!res || !res.config) {
-      throw new Error('StudioService.GetSyncStatus: invalid response');
+      throw new Error(currentMessage('ipcInvalidResponse', { method: 'StudioService.GetSyncStatus' }));
     }
     return normalizeStatus(res);
   },

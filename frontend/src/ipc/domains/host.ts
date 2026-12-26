@@ -19,7 +19,8 @@ import type {
 
 export function requireHostStatuses(value: unknown, method: string): HostDetailedStatus[] {
   if (!Array.isArray(value) || value.length === 0) {
-    throw new Error(`${method}: expected a non-empty host status array, received ${value === null ? "null" : Array.isArray(value) ? "[]" : typeof value}`);
+    const received = value === null ? 'null' : Array.isArray(value) ? '[]' : typeof value;
+    throw new Error(currentMessage('ipcHostStatusMissing', { method, value: received }));
   }
   return value as HostDetailedStatus[];
 }
@@ -73,7 +74,7 @@ export const hostApi = {
   verifyHostLaunchConfig: async (hostType = ''): Promise<HostLaunchVerificationResult> => {
     const result = await StudioService.verifyHostLaunchConfig(hostType);
     if (!result) {
-      throw new Error('VerifyHostLaunchConfig returned empty result');
+      throw new Error(currentMessage('ipcInvalidResponse', { method: 'VerifyHostLaunchConfig' }));
     }
     return result;
   },
@@ -82,10 +83,10 @@ export const hostApi = {
   prepareHostLaunch: async (hostType: string): Promise<HostLaunchPreflightResult> => {
     const result = await StudioService.prepareHostLaunch(hostType);
     if (!result || !['ok', 'failed', 'warning', 'skipped'].includes(result.status)) {
-      throw new Error('PrepareHostLaunch: invalid preflight result');
+      throw new Error(currentMessage('ipcInvalidResponse', { method: 'PrepareHostLaunch' }));
     }
     if (result.status === 'skipped' && !['not_managed', 'no_catalog_account'].includes(result.skip_reason ?? '')) {
-      throw new Error(`PrepareHostLaunch: ${result.skip_reason || 'unknown skip reason'}`);
+      throw new Error(`PrepareHostLaunch: ${result.skip_reason || currentMessage('ipcHostSkipped')}`);
     }
     return result;
   },

@@ -1,6 +1,6 @@
 import type { UsageModelBucket, UsageStats } from '../../types/ipc';
 import { fillTemplate } from '../../i18n/interpolate.ts';
-import { isChineseLanguage, normalizeLanguage } from '../../i18n/language.ts';
+import { isChineseLanguage, LANGUAGE_OPTIONS, normalizeLanguage } from '../../i18n/language.ts';
 
 /**
  * 用量页面唯一的数值展示入口。
@@ -37,12 +37,19 @@ function trimFixed(value: number, decimals: number): string {
   return fixed(value, decimals).replace(/0+$/, '').replace(/\.$/, '');
 }
 
+// 仅从本地化数据提取单位，沿用既有阈值和四舍五入规则。
+const tokenUnits = new Map(LANGUAGE_OPTIONS.filter(({ value }) => isChineseLanguage(value)).map(({ value }) => {
+  const format = new Intl.NumberFormat(value, { notation: 'compact' });
+  const unit = (n: number) => format.formatToParts(n).find(part => part.type === 'compact')?.value;
+  return [value, { tenThousand: unit(10_000), hundredMillion: unit(100_000_000) }];
+}));
+
 export function formatTokens(value: number, language?: string): string {
   const safe = Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
-  if (isChineseLanguage(language)) {
-    const traditional = normalizeLanguage(language) === 'zh-TW';
-    if (safe >= 100_000_000) return `${trimFixed(safe / 100_000_000, 2)} ${traditional ? '億' : '亿'}`;
-    if (safe >= 10_000) return `${trimFixed(safe / 10_000, 2)} ${traditional ? '萬' : '万'}`;
+  const units = tokenUnits.get(normalizeLanguage(language));
+  if (units?.tenThousand && units.hundredMillion) {
+    if (safe >= 100_000_000) return `${trimFixed(safe / 100_000_000, 2)} ${units.hundredMillion}`;
+    if (safe >= 10_000) return `${trimFixed(safe / 10_000, 2)} ${units.tenThousand}`;
     return String(safe);
   }
   if (safe >= 1_000_000_000) return `${fixed(safe / 1_000_000_000, 2)}B`;

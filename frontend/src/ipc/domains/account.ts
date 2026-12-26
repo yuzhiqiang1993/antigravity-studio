@@ -58,7 +58,7 @@ export const accountApi = {
     const emails = await StudioService.getHostActiveEmails();
     if (!emails || typeof emails !== 'object' || Array.isArray(emails) ||
         Object.values(emails).some((email) => typeof email !== 'string')) {
-      throw new Error('StudioService.GetHostActiveEmails: expected a host email map');
+      throw new Error(currentMessage('ipcInvalidResponse', { method: 'StudioService.GetHostActiveEmails' }));
     }
     return emails;
   },

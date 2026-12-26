@@ -179,7 +179,7 @@ export const KO_BROWSER = {
   browserToastCreated: "'$name' 환경을 생성했습니다",
   browserToastUpdated: "'$name'의 설정을 저장했습니다",
   browserToastDeleted: "'$name' 환경을 삭제했습니다",
-  browserToastCacheCleared: "캐시를 지워 $size를 확보했습니다(로그인 상태 유지)",
+  browserToastCacheCleared: "캐시를 지웠습니다. 확보한 공간: $size(로그인 상태 유지)",
   browserToastClosed: "'$name'의 브라우저 창을 닫았습니다",
   browserToastBound: "계정의 브라우저 연결을 저장했습니다",
   browserToastDefaultSaved: "기본 브라우저를 저장했습니다",
