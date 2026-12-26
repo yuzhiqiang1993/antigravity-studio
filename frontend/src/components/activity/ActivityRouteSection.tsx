@@ -1,3 +1,4 @@
+import { formatMessage } from '../../i18n/lookup.ts';
 import React from 'react';
 import { interpolateMessage, type I18nDictionary } from '../../i18n';
 import type { ActivityLog } from '../../types';
@@ -161,7 +162,7 @@ export const ActivityRouteSection: React.FC<ActivityRouteProps> = ({ log, purpos
       {log.retry_count > 0 && (
         <DetailRow
           name={s.activityRetryCount}
-          value={interpolateMessage(s.activityRetryBadge, { count: log.retry_count })}
+          value={formatMessage(s, 'activityRetryBadge', { count: log.retry_count })}
         />
       )}
       {byok && byok.reasons && (

@@ -1,3 +1,4 @@
+import { formatMessage } from '../../../../i18n/lookup.ts';
 import React, { useMemo, useRef, useState } from 'react';
 import { Check, Filter, Search, X } from 'lucide-react';
 import { useTranslation } from '../../../../i18n';
@@ -210,7 +211,7 @@ export function ModelSelectDropdown({
 
   const triggerLabel = isFiltered
     ? fillTemplate(s.activityModelLatencyFilterSelectedModels, { selected: selectedCount, total: allStats.length })
-    : fillTemplate(s.activityModelLatencyFilterAllModels, { count: allStats.length });
+    : formatMessage(s, 'activityModelLatencyFilterAllModels', { count: allStats.length });
 
   return (
     <div className="relative">

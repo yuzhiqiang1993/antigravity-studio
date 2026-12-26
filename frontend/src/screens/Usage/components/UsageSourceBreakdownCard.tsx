@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { usageSourceLabel, UsageSourceIcon } from './usageSources';
 import type { UsageSourceBucket } from '../../../types/ipc';
-import { DEFAULT_CNY_RATE, formatCount, formatTokens } from '../../../domain/usage/usageNumberFormatter';
+import { DEFAULT_CNY_RATE, countParams, formatTokens } from '../../../domain/usage/usageNumberFormatter';
 import {
   formatCurrencyAmount,
   resolveSourceBreakdownRows,
@@ -113,7 +113,7 @@ function SourceRowButton({
   const pct = row.shareRatio * 100;
   const barWidth = row.shareRatio > 0 ? Math.max(4, Math.min(100, pct)) : 0;
 
-  const tooltip = `${label} · ${formatTokens(row.totalTokens, language)} ${s.usageWbLedgerColTokens} · ${t('usageWbCallsBrief', { count: formatCount(row.calls) })} · ${s.usageWbSourceClickToFilter}`;
+  const tooltip = `${label} · ${formatTokens(row.totalTokens, language)} ${s.usageWbLedgerColTokens} · ${t('usageWbCallsBrief', countParams(row.calls))} · ${s.usageWbSourceClickToFilter}`;
 
   return (
     <StudioTooltip text={tooltip}>

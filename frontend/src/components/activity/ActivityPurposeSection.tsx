@@ -1,3 +1,4 @@
+import { formatMessage } from '../../i18n/lookup.ts';
 import React from 'react';
 import { interpolateMessage, type I18nDictionary } from '../../i18n';
 import { maskActivityTextEmails } from '../../domain/activity/displayPrivacy';
@@ -149,7 +150,7 @@ function InspectionResult({ purposeMeta, s, isPrivacyMode, copiedField, onCopy }
                 : '',
             purpose.imageAspectRatio || '',
             purpose.generatedImageCount != null && purpose.generatedImageCount > 0
-              ? interpolateMessage(s.activityImageOutputCount, { count: purpose.generatedImageCount })
+              ? formatMessage(s, 'activityImageOutputCount', { count: purpose.generatedImageCount })
               : '',
             purpose.generatedImageMimeType ? purpose.generatedImageMimeType.replace(/^image\//i, '').toUpperCase() : '',
           ]

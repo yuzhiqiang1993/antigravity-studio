@@ -1,3 +1,4 @@
+import { formatMessage } from '../../../i18n/lookup.ts';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Info, Search, X } from 'lucide-react';
 import type { AppConfig } from '../../../types';
@@ -246,13 +247,13 @@ function useHostExperimentsController(config: AppConfig | null, s: I18nDictionar
 
   const toggleGroup = (group: HostExperimentGroup, next: boolean) => {
     const hasRestartItem = group.items.some((item) => item.requiresRestart);
-    const noticeTemplate = next
-      ? (hasRestartItem ? s.settingsHostFlagsGroupRestartEnabledNotice : s.settingsHostFlagsGroupEnabledNotice)
-      : s.settingsHostFlagsGroupDisabledNotice;
+    const noticeKey = next
+      ? (hasRestartItem ? 'settingsHostFlagsGroupRestartEnabledNotice' : 'settingsHostFlagsGroupEnabledNotice')
+      : 'settingsHostFlagsGroupDisabledNotice';
     void commitConfig(
       buildBatchHostExperimentsConfig(config, group.items, next),
       (latest) => group.items.every((item) => isHostExperimentItemEnabled(latest, item) === next),
-      fillTemplate(noticeTemplate, { group: s[group.titleKey], count: String(group.items.length) }),
+      formatMessage(s, noticeKey, { group: s[group.titleKey], count: group.items.length }),
     );
   };
 
@@ -260,7 +261,7 @@ function useHostExperimentsController(config: AppConfig | null, s: I18nDictionar
     void commitConfig(
       buildBatchHostExperimentsConfig(config, HOST_EXPERIMENT_ITEMS, true),
       (latest) => HOST_EXPERIMENT_ITEMS.every((item) => isHostExperimentItemEnabled(latest, item)),
-      fillTemplate(s.settingsHostFlagsEnableAllNotice, { count: String(totalCount) }),
+      formatMessage(s, 'settingsHostFlagsEnableAllNotice', { count: String(totalCount) }),
     );
   };
 

@@ -83,7 +83,7 @@
     if (key && Object.prototype.hasOwnProperty.call(HUD_I18N[HUD_DEFAULT_LANGUAGE], key)) {
       var shortReason = key === "routeHandledBy" && carrierText ? "" : tHud(key);
       if (count > 0) {
-        return tHud(count === 1 ? "routeRetriedSingle" : "routeRetriedPlural", { reason: shortReason, count: count }).trim();
+        return tHud("routeRetried", { reason: shortReason, count: count }).trim();
       }
       return shortReason;
     }
@@ -96,7 +96,7 @@
       out = tHud(DECISION_REASON_KEYS[out]);
     }
     if (!retry) return out;
-    return tHud(retry[1] === "1" ? "routeRetriedSingle" : "routeRetriedPlural", { reason: out, count: retry[1] }).trim();
+    return tHud("routeRetried", { reason: out, count: retry[1] }).trim();
   }
 
   // 对齐 Studio App quotaColorVar 规则：>=70 健康绿 / 30..69 警告橙 / <30 告警红

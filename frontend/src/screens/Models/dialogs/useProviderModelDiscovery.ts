@@ -1,3 +1,4 @@
+import { formatMessage } from '../../../i18n/lookup.ts';
 import { useCallback, useMemo, useState } from 'react';
 import { isMissingTokenLimit, MAX_AUTO_SELECTED_MODELS } from '../../../domain/model/providerUtils';
 import { StudioApi } from '../../../ipc/bindings';
@@ -118,10 +119,10 @@ function useFetchCatalogModels(params: DiscoveryParams, draft: ReturnType<typeof
         setSelectedModelIds(needsManualSelection ? [] : discovered.map((item) => item.id));
       }
       if (needsManualSelection) {
-        notify.info(fillTemplate(s.providerModelSelectionHint, { total: discovered.length }));
+        notify.info(formatMessage(s, 'providerModelSelectionHint', { total: discovered.length }));
       } else {
-        const template = preservedCount > 0 ? s.providerCatalogMerged : s.providerCatalogFetched;
-        notify.success(fillTemplate(template, { count: discovered.length, kept: preservedCount }));
+        const key = preservedCount > 0 ? 'providerCatalogMerged' : 'providerCatalogFetched';
+        notify.success(formatMessage(s, key, { count: discovered.length, kept: preservedCount }));
       }
       markDirty();
       setCurrentStep('SELECT_MODELS');

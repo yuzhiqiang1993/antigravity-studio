@@ -108,7 +108,6 @@ interface SubagentBreakdownHeaderProps {
 
 const SubagentBreakdownHeader: React.FC<SubagentBreakdownHeaderProps> = ({ tree, refreshing, onRefresh }) => {
   const { t } = useTranslation();
-  const callsUnit = t('sessionsSubagentCallsUnit');
   const totalTok = Math.max(tree.combined_total_tokens, 0);
   const mainRatio = totalTok > 0 ? Math.min(100, Math.round((tree.main_total_tokens / totalTok) * 100)) : 0;
   const subRatio = totalTok > 0 ? 100 - mainRatio : 0;
@@ -121,14 +120,14 @@ const SubagentBreakdownHeader: React.FC<SubagentBreakdownHeaderProps> = ({ tree,
             <span className="h-2 w-2 rounded-full bg-[var(--md-sys-color-primary)]" />
             {t('sessionsSubagentMainLabel')}
             <span className="font-mono tabular-nums">
-              {tree.main_calls} {callsUnit} · {formatTokensCompact(tree.main_total_tokens)} · {formatUsd(tree.main_cost_usd)}
+              {tree.main_calls} {t('sessionsSubagentCallsUnit', { count: tree.main_calls })} · {formatTokensCompact(tree.main_total_tokens)} · {formatUsd(tree.main_cost_usd)}
             </span>
           </span>
           <span className="inline-flex items-center gap-1.5 font-medium text-[var(--md-sys-color-on-surface)]">
             <span className="h-2 w-2 rounded-full bg-[var(--studio-status-success)]" />
             {t('sessionsSubagentChildrenLabel')}
             <span className="font-mono tabular-nums">
-              {tree.subagent_calls} {callsUnit} · {formatTokensCompact(tree.subagent_total_tokens)} · {formatUsd(tree.subagent_cost_usd)}
+              {tree.subagent_calls} {t('sessionsSubagentCallsUnit', { count: tree.subagent_calls })} · {formatTokensCompact(tree.subagent_total_tokens)} · {formatUsd(tree.subagent_cost_usd)}
             </span>
           </span>
         </div>
@@ -207,7 +206,7 @@ const SubagentTreeNodeRow: React.FC<{ node: SessionSubagentNode }> = ({ node }) 
         </div>
 
         <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums text-[var(--md-sys-color-on-surface-variant)]">
-          <span>{node.call_count} {t('sessionsSubagentCallsUnit')}</span>
+          <span>{node.call_count} {t('sessionsSubagentCallsUnit', { count: node.call_count })}</span>
           <span>·</span>
           <span>{formatTokensCompact(node.total_tokens)} {t('quotaValueTokenUnit')}</span>
           {node.estimated_cost_usd > 0 && (

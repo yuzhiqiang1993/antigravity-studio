@@ -48,7 +48,7 @@ async function loadModule(relPath) {
 
 async function main() {
   // ---------- i18n ----------
-  const { interpolateMessage, translateMessage, dictionaryFor, ZH_DICT, EN_DICT } = await loadModule('src/i18n/lookup.ts');
+  const { interpolateMessage, formatMessage, translateMessage, dictionaryFor, ZH_DICT, EN_DICT } = await loadModule('src/i18n/lookup.ts');
   check('i18n mixed placeholders', interpolateMessage('$done/${total} {done}/{{total}}', { done: 0, total: 3 }), '0/3 0/3');
   check('i18n literal values and complete names',
     interpolateMessage('$host $hostName $error $missing', { host: '$error', error: '$&' }), '$error $hostName $& $missing');
@@ -1399,7 +1399,7 @@ async function main() {
       const code = ts.transpileModule(`${testHelpers}\nconst ${name} = ${initializer};`, {
         compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 },
       }).outputText;
-      const environment = { readErrorMessage, s: ZH_DICT, fillTemplate: interpolateMessage, ...context };
+      const environment = { readErrorMessage, s: ZH_DICT, formatMessage, fillTemplate: interpolateMessage, ...context };
       return new Function(...Object.keys(environment), code + `\nreturn ${name};`)(...Object.values(environment));
     };
     const runModelTest = async (batch, result, reject = false, pendingBindingIds = []) => {

@@ -1,3 +1,4 @@
+import { formatMessage } from '../../../i18n/lookup.ts';
 import React from 'react';
 import { ChevronLeft, ChevronRight, Clock, Eye, EyeOff, SearchX, Trash2, X, Zap } from 'lucide-react';
 import { PageHeader } from '../../../components/layout/PageHeader';
@@ -278,7 +279,7 @@ export const ActivityActiveFilterChips: React.FC<ActivityActiveFilterChipsProps>
           (key) => buildCompressionFilterLabels(language)[key])}
       </div>
       <div className="flex shrink-0 items-center gap-3 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-        <span>{fillTemplate(s.activityFilterMatched, { count: total })}</span>
+        <span>{formatMessage(s, 'activityFilterMatched', { count: total })}</span>
         <button
           onClick={onResetAll}
           className="font-semibold text-[var(--studio-text-accent)] cursor-pointer"

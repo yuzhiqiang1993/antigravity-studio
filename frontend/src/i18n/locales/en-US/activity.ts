@@ -226,7 +226,7 @@ export const EN_ACTIVITY = {
   activityDetailImageSpec: "Image Spec",
   activityImageModeText2Img: "Text-to-Image",
   activityImageModeImg2Img: "Image-to-Image",
-  activityImageOutputCount: "{count} output",
+  activityImageOutputCount: "{count} outputs",
   activityDetailParentSession: "Parent Session",
   activityDetailSubagentTask: "Subagent Task",
   activityDetailCompressionBefore: "Pre-compression Context",

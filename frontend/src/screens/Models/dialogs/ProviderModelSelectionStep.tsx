@@ -1,3 +1,4 @@
+import { formatMessage } from '../../../i18n/lookup.ts';
 import { useSelectionTokenLimits, renderSelectionToolbar, renderSelectionWarnings, renderBatchTools } from './CatalogSelectionToolbar';
 import React, { useMemo, useState } from 'react';
 import {
@@ -69,17 +70,17 @@ function useModelSelectionFilter(props: ProviderModelSelectionStepProps) {
   const visibleIds = filteredModels.map((model) => model.id);
   const isAllVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedSet.has(id));
   const filterTabs: { filter: ModelSelectionFilter; label: string; isWarning?: boolean }[] = [
-    { filter: 'ALL', label: fillTemplate(s.providerFilterAll, { count: fetchedModelConfigs.length }) },
-    { filter: 'SELECTED', label: fillTemplate(s.providerFilterSelected, { count: selectedModelIds.length }) },
+    { filter: 'ALL', label: formatMessage(s, 'providerFilterAll', { count: fetchedModelConfigs.length }) },
+    { filter: 'SELECTED', label: formatMessage(s, 'providerFilterSelected', { count: selectedModelIds.length }) },
     {
       filter: 'UNSELECTED',
-      label: fillTemplate(s.providerFilterUnselected, { count: fetchedModelConfigs.length - selectedModelIds.length }),
+      label: formatMessage(s, 'providerFilterUnselected', { count: fetchedModelConfigs.length - selectedModelIds.length }),
     },
   ];
   if (incompleteCount > 0) {
     filterTabs.push({
       filter: 'INCOMPLETE',
-      label: fillTemplate(s.providerFilterIncomplete, { count: incompleteCount }),
+      label: formatMessage(s, 'providerFilterIncomplete', { count: incompleteCount }),
       isWarning: true,
     });
   }

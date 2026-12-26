@@ -5,7 +5,7 @@ import { resolve, sep } from 'node:path';
 import ts from 'typescript';
 import { DEFAULT_LANGUAGE, LANGUAGE_OPTIONS } from '../src/i18n/language.ts';
 import { PLACEHOLDER } from '../src/i18n/interpolate.ts';
-import { dictionaryFor } from '../src/i18n/lookup.ts';
+import { dictionaryFor, pluralDictionaries } from '../src/i18n/lookup.ts';
 import { entryCopy } from '../src/i18n/entry.ts';
 import languages from '../../pkg/model/studio_languages.json' with { type: 'json' };
 import actions from '../../pkg/model/action_labels.json' with { type: 'json' };
@@ -45,7 +45,7 @@ async function inspect(language) {
   const dir = new URL(`../src/i18n/locales/${language}/`, import.meta.url);
   const dictionary = dictionaryFor(language);
   const keys = new Map();
-  for (const file of readdirSync(dir).filter(f => f.endsWith('.ts') && f !== 'index.ts')) {
+  for (const file of readdirSync(dir).filter(f => f.endsWith('.ts') && f !== 'index.ts' && f !== 'plurals.ts')) {
     const module = await import(new URL(file, dir));
     for (const entries of Object.values(module)) {
       for (const [key, text] of Object.entries(entries)) {
@@ -62,6 +62,25 @@ async function inspect(language) {
   }
   for (const key of Object.keys(dictionary)) {
     if (!keys.has(key)) errors.push(`[${language}] 找不到 ${key} 所属模块`);
+  }
+  const bundle = pluralDictionaries.get(dictionary);
+  const hasForms = readdirSync(dir).includes('plurals.ts');
+  if (hasForms !== Boolean(bundle) || (bundle && bundle.language !== language)) {
+    errors.push(`[${language}] 复数词典与注册信息不一致`);
+  }
+  const categories = new Intl.PluralRules(language).resolvedOptions().pluralCategories;
+  for (const [key, variants] of Object.entries(bundle?.forms ?? {})) {
+    const original = dictionary[key];
+    if (!original) {
+      errors.push(`[${language}] 未知的复数词条 ${key}`);
+      continue;
+    }
+    for (const [category, value] of Object.entries(variants)) {
+      if (category === 'param') continue;
+      if (!categories.includes(category) || !value.trim() || placeholders(value) !== placeholders(original)) {
+        errors.push(`[${language}] ${key} 的 ${category} 词形或占位符错误`);
+      }
+    }
   }
   return keys;
 }

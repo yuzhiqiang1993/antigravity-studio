@@ -194,12 +194,7 @@ function useHighlightRows(stats: ModelBestHighlightsProps["stats"]) {
       valueText: formatLatencyTps(tps.value, Boolean(primaryTps?.isEstimated)),
       valueColor: tpsValueColor(tps.best),
       footnote: leadFootnote(tps.delta, 0.5, (val) => formatLatencyTps(val, false)),
-      detailText: tpsFootnoteText(
-        tps.best,
-        medianLabel,
-        s.activityModelLatencyExactSamples,
-        s.activityModelLatencyEstimatedSamples,
-      ),
+      detailText: tpsFootnoteText(tps.best, medianLabel, s),
     });
   }
 

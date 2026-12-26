@@ -464,16 +464,14 @@ func formatTrayToolTip(
 		label = model.SchedulingDisabledLabel(lang)
 	}
 	if relayEnabled && accountCount > 1 {
-		label = fmt.Sprintf(msgPoolCount.Text(lang), label, accountCount)
+		label = fmt.Sprintf(msgPoolCount.Text(lang, accountCount), label, accountCount)
 	} else if primaryEmail != "" {
 		label += " (" + primaryEmail + ")"
 	}
 	parts := []string{model.AppName, label}
 	switch {
-	case inFlight == 1:
-		parts = append(parts, msgOneSession.Text(lang))
-	case inFlight > 1:
-		parts = append(parts, fmt.Sprintf(msgSessions.Text(lang), inFlight))
+	case inFlight > 0:
+		parts = append(parts, fmt.Sprintf(msgSessions.Text(lang, inFlight), inFlight))
 	case rateLimitedBlocked:
 		parts = append(parts, msgCooldown.Text(lang))
 	}

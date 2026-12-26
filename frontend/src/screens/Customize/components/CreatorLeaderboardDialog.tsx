@@ -46,13 +46,13 @@ function useCreatorSummaryParts(contributor: CommunityThemeContributor, maxParts
   const { t } = useTranslation();
   const parts = [
     t('hostThemeCreatorCount', { count: String(contributor.theme_count) }),
-    t('hostThemeLeaderboardStatInstalls', { count: formatCompactCount(contributor.downloads) }),
+    t('hostThemeLeaderboardStatInstalls', { count: formatCompactCount(contributor.downloads), rawCount: contributor.downloads ?? 0 }),
   ];
   if ((contributor.likes ?? 0) > 0) {
-    parts.push(t('hostThemeLeaderboardStatLikes', { count: formatCompactCount(contributor.likes) }));
+    parts.push(t('hostThemeLeaderboardStatLikes', { count: formatCompactCount(contributor.likes), rawCount: contributor.likes ?? 0 }));
   }
   if ((contributor.favorites ?? 0) > 0) {
-    parts.push(t('hostThemeLeaderboardStatSaves', { count: formatCompactCount(contributor.favorites) }));
+    parts.push(t('hostThemeLeaderboardStatSaves', { count: formatCompactCount(contributor.favorites), rawCount: contributor.favorites ?? 0 }));
   }
   return parts.slice(0, maxParts).join(' · ');
 }

@@ -98,8 +98,7 @@
     usageDurHour: "{h}h",
     usageDurMin: "{m}m",
 
-    turnShortSingle: "{count} turn",
-    turnShortPlural: "{count} turns",
+    turnShort: "{count} turns",
 
     foldExpandTitle: "Expand top bar",
     foldCollapseTitle: "Collapse top bar",
@@ -150,8 +149,7 @@
     subagentRunning: "Subagent Running",
     subagentParallel: "{count} Agents",
     subagentLiveTitle: "{label} (waiting for subagent result)",
-    subagentPillSingle: "{count} Subagent",
-    subagentPillPlural: "{count} Subagents",
+    subagentPill: "{count} Subagents",
     subagentTriggerTitle: "View running subagents ({count})",
     subagentActiveBadge: "{count} Running",
     subagentDefaultName: "Subagent",
@@ -200,12 +198,9 @@
 
     stepsBoth: "{stepsText} · {reqsText}",
     stepsBothTitle: "{stepsText}, {reqsText}",
-    stepsSingle: "{count} turn",
-    stepsPlural: "{count} turns",
-    reqsSingle: "{count} model call",
-    reqsPlural: "{count} model calls",
-    reqsShortSingle: "{count} call",
-    reqsShortPlural: "{count} calls",
+    steps: "{count} turns",
+    reqs: "{count} model calls",
+    reqsShort: "{count} calls",
     stepsOnlyTitle: "User turns in this conversation · {count}",
     reqsOnlyTitle: "Model calls in this conversation · {count}",
 
@@ -364,6 +359,16 @@
     routeHandledBy: "Handled by account",
     routePoolRelay: "Account pool relay",
     routeProvider: "Converted and routed via provider",
-    routeRetriedSingle: "{reason} (retried {count} time)",
-    routeRetriedPlural: "{reason} (retried {count} times)"
+    routeRetried: "{reason} (retried {count} times)"
+  };
+
+  HUD_PLURALS["en-US"] = {
+    turnShort: { one: "{count} turn" },
+    subagentPill: { one: "{count} Subagent" },
+    steps: { one: "{count} turn" },
+    reqs: { one: "{count} model call" },
+    reqsShort: { one: "{count} call" },
+    routeRetried: { one: "{reason} (retried {count} time)" },
+    octopusSubagentBadge: { one: "+{count} agent" },
+    subagentTokenCount: { one: "{count} Token" },
   };

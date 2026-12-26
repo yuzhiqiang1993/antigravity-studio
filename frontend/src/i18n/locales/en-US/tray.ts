@@ -19,7 +19,7 @@ export const EN_TRAY = {
   trayHeaderBrand: 'Antigravity',
   trayHeaderOffline: 'Offline',
   trayHeaderGatewayOnlineTooltip: 'Antigravity Gateway :{port} · Online',
-  trayHeaderGatewayActiveTooltip: 'Antigravity Gateway :{port} · {inFlight} active session(s)',
+  trayHeaderGatewayActiveTooltip: "Antigravity Gateway :{port} · Active sessions: {inFlight}",
   trayHeaderMainViewSwitchAria: 'Switch view',
 
   trayUsageSummary: 'Usage Summary',

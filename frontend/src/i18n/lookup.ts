@@ -1,4 +1,6 @@
 import { fillTemplate } from './interpolate.ts';
+import { pluralTemplate, type PluralDictionary } from './plural.ts';
+import { enUSPlurals } from './locales/en-US/plurals.ts';
 import { DEFAULT_LANGUAGE, normalizeLanguage } from './language.ts';
 import { zhCN } from './locales/zh-CN/index.ts';
 import { enUS } from './locales/en-US/index.ts';
@@ -19,8 +21,28 @@ const dictionaries: Record<SupportedLanguage, I18nDictionary> = {
   ko,
 };
 
+// 不同语种可用不同的词形。未声明变体时使用业务词典的默认句子。
+export const pluralDictionaries = new Map<I18nDictionary, { language: SupportedLanguage; forms: PluralDictionary }>([
+  [enUS, { language: 'en-US', forms: enUSPlurals }],
+]);
+
 export function dictionaryFor(language?: string | null): I18nDictionary {
   return dictionaries[normalizeLanguage(language)];
+}
+
+// 已持有词典的组件与纯函数也需要先选词形，不能直接拼接单复数后缀。
+export function formatMessage(
+  dictionary: I18nDictionary,
+  key: I18nKey,
+  params?: TranslationParams,
+): string {
+  let text = dictionary[key] ?? dictionaries[DEFAULT_LANGUAGE][key] ?? String(key);
+  if (params) {
+    const bundle = pluralDictionaries.get(dictionary);
+    const variants = bundle?.forms[key];
+    if (bundle && variants) text = pluralTemplate(bundle.language, variants, params) ?? text;
+  }
+  return fillTemplate(text, params);
 }
 
 /** 与 useTranslation 共用同一张表，供 Store、托盘和后台通知使用。 */
@@ -29,6 +51,5 @@ export function translateMessage(
   key: I18nKey,
   params?: TranslationParams
 ): string {
-  const str = dictionaryFor(language)[key] ?? dictionaries[DEFAULT_LANGUAGE][key] ?? String(key);
-  return fillTemplate(str, params);
+  return formatMessage(dictionaryFor(language), key, params);
 }

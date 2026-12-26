@@ -1,3 +1,4 @@
+import { formatMessage } from '../../../i18n/lookup.ts';
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import {
   Search, Plus,
@@ -154,7 +155,7 @@ export function renderSelectionToolbar(
             color: 'var(--md-sys-color-on-surface)',
           }}
         >
-          {isAllVisibleSelected ? s.providerUnselectAll : fillTemplate(s.providerSelectAll, { count: visibleIds.length })}
+          {isAllVisibleSelected ? s.providerUnselectAll : formatMessage(s, 'providerSelectAll', { count: visibleIds.length })}
         </button>
 
         <button
@@ -197,7 +198,7 @@ export function renderSelectionWarnings(
         >
           <Info size={15} className="shrink-0" style={{ color: 'var(--md-sys-color-primary)' }} />
           <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface)' }}>
-            {fillTemplate(s.providerModelSelectionHint, { total: fetchedModelConfigs.length })}
+            {formatMessage(s, 'providerModelSelectionHint', { total: fetchedModelConfigs.length })}
           </span>
         </div>
       )}
@@ -214,7 +215,7 @@ export function renderSelectionWarnings(
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <Info size={16} className="shrink-0" style={{ color: 'var(--studio-badge-warning-dot)' }} />
             <span className="text-[12px]" style={{ color: 'var(--studio-badge-warning-fg)' }}>
-              {fillTemplate(s.providerIncompleteWarningMessage, { count: incompleteCount })}
+              {formatMessage(s, 'providerIncompleteWarningMessage', { count: incompleteCount })}
             </span>
           </div>
           <button
@@ -223,7 +224,7 @@ export function renderSelectionWarnings(
             className="h-[26px] shrink-0 cursor-pointer rounded px-2 text-[12px] font-bold transition-colors hover:bg-black/5 dark:hover:bg-white/10"
             style={{ color: 'var(--studio-badge-warning-fg)' }}
           >
-            {fillTemplate(s.providerFilterIncomplete, { count: incompleteCount })}
+            {formatMessage(s, 'providerFilterIncomplete', { count: incompleteCount })}
           </button>
         </div>
       )}
@@ -308,7 +309,7 @@ export function renderBatchTools(
       }}
     >
       <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
-        {fillTemplate(s.providerFilterSelected, { count: selectedModelIds.length })}
+        {formatMessage(s, 'providerFilterSelected', { count: selectedModelIds.length })}
       </span>
 
       <div className="flex items-center gap-2">

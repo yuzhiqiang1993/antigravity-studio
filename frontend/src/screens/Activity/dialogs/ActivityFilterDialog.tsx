@@ -1,3 +1,4 @@
+import { formatMessage } from '../../../i18n/lookup.ts';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { RotateCcw, Filter, Sparkles, X } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -278,7 +279,7 @@ const OpenActivityFilter: React.FC<OpenFilterProps> = (props) => {
       subtitle={
         fillTemplate(s.activityFilterMatching, {
           matching: matchingCount.toLocaleString(), total: totalCount.toLocaleString(),
-        }) + (totalActiveCount > 0 ? ` · ${fillTemplate(s.activityFilterSelectedCount, { count: totalActiveCount })}` : '')
+        }) + (totalActiveCount > 0 ? ` · ${formatMessage(s, 'activityFilterSelectedCount', { count: totalActiveCount })}` : '')
       }
       icon={<Filter size={18} className="text-[var(--md-sys-color-primary)]" />}
       maxWidth={800}

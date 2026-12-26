@@ -1,3 +1,4 @@
+import { formatMessage } from '../../../../i18n/lookup.ts';
 import { useState } from 'react';
 import { Search } from 'lucide-react';
 import { useTranslation } from '../../../../i18n';
@@ -118,7 +119,7 @@ export function ComparisonSummary({
           selected: visibleSummary.activeModelCount,
           total: allStats.length,
         })
-      : fillTemplate(s.activityModelLatencyModelsCountBadge, { count: visibleSummary.activeModelCount });
+      : formatMessage(s, 'activityModelLatencyModelsCountBadge', { count: visibleSummary.activeModelCount });
 
   return (
     <div

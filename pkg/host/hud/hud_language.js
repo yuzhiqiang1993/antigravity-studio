@@ -1,4 +1,6 @@
   var HUD_I18N = {};
+  var HUD_PLURALS = {};
+  var hudPluralRules = new Map();
   var HUD_DEFAULT_LANGUAGE = "en-US";
 
   function hudLocaleTag(raw) {
@@ -44,6 +46,18 @@
     var fallback = HUD_I18N[HUD_DEFAULT_LANGUAGE];
     var dict = HUD_I18N[state.language] || fallback;
     var template = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : fallback[key];
+    var forms = HUD_PLURALS[state.language] && HUD_PLURALS[state.language][key];
+    if (forms && vars) {
+      var count = Number(vars[forms.param || "count"]);
+      if (Number.isFinite(count)) {
+        var rules = hudPluralRules.get(state.language);
+        if (!rules) {
+          rules = new Intl.PluralRules(state.language);
+          hudPluralRules.set(state.language, rules);
+        }
+        template = forms[rules.select(count)] || template;
+      }
+    }
     return typeof template === "string" ? formatHudMessage(template, vars) : String(key || "");
   }
 

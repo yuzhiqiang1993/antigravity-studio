@@ -1,3 +1,4 @@
+import { formatMessage } from '../../i18n/lookup.ts';
 import React from 'react';
 import { interpolateMessage, type I18nDictionary } from '../../i18n';
 import { Bot, Check, Copy } from 'lucide-react';
@@ -169,7 +170,7 @@ export const ActivityActionBadgeGroup: React.FC<ActivityActionBadgeGroupProps> =
         label={item.phaseLabel}
         category={item.visualCategory}
         target={item.actionTarget}
-        retryLabel={item.retryCount > 0 ? interpolateMessage(s.activityRetryBadge, { count: item.retryCount }) : undefined}
+        retryLabel={item.retryCount > 0 ? formatMessage(s, 'activityRetryBadge', { count: item.retryCount }) : undefined}
       />
       {item.isCompressionTask && item.checkpointIndex != null && (
         <span

@@ -1,3 +1,4 @@
+import { formatMessage } from '../../../i18n/lookup.ts';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { interpolateMessage, type I18nDictionary } from '../../../i18n';
 import { webMotion } from '../../../utils/webMotion';
@@ -217,7 +218,7 @@ function tickerHeading({ currentItem, s, queuedCount }: ActiveTickerProps,
         {queuedCount > 0 && (
           <span
             className="text-xs font-medium text-[var(--studio-text-secondary)]"
-            title={interpolateMessage(s.topologyTickerQueueHint, { count: queuedCount })}
+            title={formatMessage(s, 'topologyTickerQueueHint', { count: queuedCount })}
           >
             {s.topologyTickerQueued}{' '}
             <span className="font-bold font-mono text-[var(--studio-text-primary)]">{queuedCount}</span>

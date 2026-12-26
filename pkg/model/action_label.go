@@ -26,12 +26,12 @@ var (
 		"ja":    "バックグラウンドタスク",
 		"ko":    "백그라운드 작업",
 	}
-	msgBackgroundTasks = LocalizedMessage{
-		"zh-CN": "%d 后台任务",
-		"en-US": "%d Background Tasks",
-		"zh-TW": "%d 個背景工作",
-		"ja":    "%d 件のバックグラウンドタスク",
-		"ko":    "백그라운드 작업 %d개",
+	msgBackgroundTasks = PluralMessage{
+		"zh-CN": {Other: "%d 后台任务"},
+		"en-US": {One: "%d Background Task", Other: "%d Background Tasks"},
+		"zh-TW": {Other: "%d 個背景工作"},
+		"ja":    {Other: "%d 件のバックグラウンドタスク"},
+		"ko":    {Other: "백그라운드 작업 %d개"},
 	}
 )
 
@@ -120,7 +120,7 @@ func ResolveActionLabel(flowPhase SessionFlowPhase, actionKind, toolCallName, ac
 // FormatBackgroundTaskLabelForLang 按语言与后台任务数量格式化统一动作标签。
 func FormatBackgroundTaskLabelForLang(count int, lang string) string {
 	if count > 1 {
-		return fmt.Sprintf(msgBackgroundTasks.Text(lang), count)
+		return fmt.Sprintf(msgBackgroundTasks.Text(lang, count), count)
 	}
 	return msgBackgroundTask.Text(lang)
 }

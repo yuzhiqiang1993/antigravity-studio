@@ -1,10 +1,10 @@
+import { formatMessage } from '../../i18n/lookup.ts';
 import type { I18nDictionary } from '../../i18n/types.ts';
 import type { AccountInfo, AccountQuotaSnapshot } from '../../types';
 import { displayMaskedEmail } from '../../utils/privacy.ts';
 import { accountAnomalyTone, resolveAccountAnomaly, type AccountAnomalyKind } from '../quota/accountAnomaly.ts';
 import { sortAccountsByTier } from '../quota/tierBadgeStyle.ts';
 import { toUiModel } from '../quota/types.ts';
-import { fillTemplate } from '../../i18n/interpolate.ts';
 
 export type OfficialCatalogAccountStatusTone = 'error' | 'warning';
 
@@ -146,7 +146,7 @@ export function buildOfficialCatalogAccountOptions({
     unavailableItems[0] = {
       ...unavailableItems[0],
       dividerBefore: true,
-      sectionLabel: fillTemplate(s.modelsOfficialAccountUnavailableSection, {
+      sectionLabel: formatMessage(s, 'modelsOfficialAccountUnavailableSection', {
         count: unavailableItems.length,
       }),
     };

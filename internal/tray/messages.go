@@ -80,26 +80,19 @@ var (
 		"ja":    "ゲートウェイ準備未完了",
 		"ko":    "게이트웨이 준비 안 됨",
 	}
-	msgPoolCount = model.LocalizedMessage{
-		"zh-CN": "%s (%d 个账号)",
-		"en-US": "%s (%d accounts)",
-		"zh-TW": "%s（%d 個帳號）",
-		"ja":    "%s（%d アカウント）",
-		"ko":    "%s (계정 %d개)",
+	msgPoolCount = model.PluralMessage{
+		"zh-CN": {Other: "%s (%d 个账号)"},
+		"en-US": {One: "%s (%d account)", Other: "%s (%d accounts)"},
+		"zh-TW": {Other: "%s（%d 個帳號）"},
+		"ja":    {Other: "%s（%d アカウント）"},
+		"ko":    {Other: "%s (계정 %d개)"},
 	}
-	msgOneSession = model.LocalizedMessage{
-		"zh-CN": "1 个会话",
-		"en-US": "1 session",
-		"zh-TW": "1 個對話",
-		"ja":    "1 セッション",
-		"ko":    "세션 1개",
-	}
-	msgSessions = model.LocalizedMessage{
-		"zh-CN": "%d 个会话",
-		"en-US": "%d sessions",
-		"zh-TW": "%d 個對話",
-		"ja":    "%d セッション",
-		"ko":    "세션 %d개",
+	msgSessions = model.PluralMessage{
+		"zh-CN": {Other: "%d 个会话"},
+		"en-US": {One: "%d session", Other: "%d sessions"},
+		"zh-TW": {Other: "%d 個對話"},
+		"ja":    {Other: "%d セッション"},
+		"ko":    {Other: "세션 %d개"},
 	}
 	msgCooldown = model.LocalizedMessage{
 		"zh-CN": "429 冷却中",

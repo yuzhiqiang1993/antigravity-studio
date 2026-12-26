@@ -1,9 +1,9 @@
+import { formatMessage } from '../../../i18n/lookup.ts';
 import { accountAnomalyTone } from '../../../domain/quota/accountAnomaly';
 import { useEgressRegionStore } from '../../../stores/useEgressRegionStore';
 import React from 'react';
 import { Network, Link2, Repeat, CircleAlert, Ban, LogIn, ShieldAlert, Ticket } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
-import { fillTemplate } from '../../../i18n/interpolate';
 import { useTranslation, type I18nDictionary } from '../../../i18n';
 import type { AccountAnomaly } from '../../../domain/quota/types';
 import type { EgressRegionResult } from '../../../types/ipc';
@@ -400,7 +400,7 @@ export const BankedResetBadge: React.FC<{
   if (activeCount <= 0) return null;
 
   const hasClaimable = claimableCount > 0;
-  const label = fillTemplate(s.accountsBankedResetBadge, {
+  const label = formatMessage(s, 'accountsBankedResetBadge', {
     count: String(hasClaimable ? claimableCount : activeCount),
   });
   if (compact) {

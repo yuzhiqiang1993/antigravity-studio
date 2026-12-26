@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo } from 'react';
 import { Bot, ChevronDown, Folder, MessageSquare } from 'lucide-react';
 import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../hooks/useCopyFeedback';
-import { dictionaryFor, interpolateMessage } from '../../i18n/lookup.ts';
+import { dictionaryFor, formatMessage } from '../../i18n/lookup.ts';
 import type { I18nDictionary } from '../../i18n/types.ts';
 import { formatSessionCopyText } from '../../utils/sessionCopy';
 import { resolveClusterSessionId } from '../../domain/activity/streamRowSession';
@@ -226,7 +226,7 @@ function ClusterHeader({ group, options, isCollapsed, onToggle }: {
 
       {hasMultiple && (
         <span className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-mono font-semibold bg-[color-mix(in_srgb,var(--md-sys-color-surface)_85%,transparent)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] text-[var(--studio-text-secondary)] select-none">
-          <span>{interpolateMessage(s.activityClusterCount, { count: group.entries.length })}</span>
+          <span>{formatMessage(s, 'activityClusterCount', { count: group.entries.length })}</span>
           <ChevronDown
             size={12}
             className={`transition-transform duration-150 ${isCollapsed ? '-rotate-90' : ''}`}
@@ -286,8 +286,8 @@ function ClusterRows({ group, options, clusterIdentity }: { group: Group; option
           />
           <span>
             {isExpandedMore
-              ? interpolateMessage(s.activityClusterCollapse, { count: DEFAULT_VISIBLE_CLUSTER_ITEMS })
-              : interpolateMessage(s.activityClusterExpand, { count: hiddenCount })}
+              ? formatMessage(s, 'activityClusterCollapse', { count: DEFAULT_VISIBLE_CLUSTER_ITEMS })
+              : formatMessage(s, 'activityClusterExpand', { count: hiddenCount })}
           </span>
         </button>
       )}
