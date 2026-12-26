@@ -14,7 +14,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
-// proxyGuardError 标识代理安全策略拒绝启动（Fail-Closed）；严禁静默回退到系统默认浏览器。
+// proxyGuardError 表示浏览器无法使用指定的代理配置，避免静默回退到系统默认浏览器。
 type proxyGuardError struct {
 	reason string
 }
@@ -34,8 +34,6 @@ type OpenOptions struct {
 	ExtraURLs          []string
 	FingerprintDaemons *FingerprintDaemonRegistry
 	DisableFallbk      bool
-	// checkProxyReachable 仅供单元测试注入；为空时对本地环回代理执行真实 300ms TCP 预检。
-	checkProxyReachable func(host string, port int) error
 	// checkProfileRunning 仅供单元测试注入；为空时扫描真实运行中的托管浏览器进程。
 	checkProfileRunning func(profileDir string) bool
 	// pickCDPPort 仅供单元测试注入；为空时从 18200..18899 挑选本地空闲端口。
@@ -80,7 +78,7 @@ func ResolveEffectiveTarget(cfg model.ExternalBrowserConfig, accountID string, o
 }
 
 // OpenURL 统一按配置目标拉起浏览器打开外部链接（支持通过 ExtraURLs 同窗附带打开如 IP 检测页）；
-// 代理防风控拦截（Fail-Closed）严禁回退系统默认浏览器。
+// 直接传入配置的代理，连接问题由浏览器处理。
 func OpenURL(ctx context.Context, rawURL string, opts OpenOptions) (model.ExternalURLOpenResult, error) {
 	targetURL, err := ValidateExternalURL(rawURL)
 	if err != nil {
@@ -190,9 +188,9 @@ func buildManagedLaunchPlan(profileID string, targetURLs []string, opts OpenOpti
 	if exePath == "" {
 		return launchPlan{}, fmt.Errorf("browser executable not found: %s", cand.ExecutablePath)
 	}
-	proxyRes, err := verifyManagedProxyBeforeLaunch(cand.Engine, *profile, opts)
-	if err != nil {
-		return launchPlan{}, err
+	proxyRes := ResolveEffectiveProxy(cand.Engine, profile.ProxyMode, profile.CustomProxy, opts.AccountProxy, opts.GlobalOutbound)
+	if proxyRes.Status != model.BrowserProxyStatusOK && proxyRes.Status != model.BrowserProxyStatusSystem {
+		return launchPlan{}, &proxyGuardError{reason: proxyRes.Note}
 	}
 	profileDir, isExternal, err := ResolveManagedProfileDir(opts.ProfilesRoot, *profile)
 	if err != nil {
@@ -231,27 +229,6 @@ func findManagedProfileByID(list []model.ManagedBrowserProfile, id string) *mode
 		}
 	}
 	return nil
-}
-
-func verifyManagedProxyBeforeLaunch(
-	engine model.BrowserEngine,
-	profile model.ManagedBrowserProfile,
-	opts OpenOptions,
-) (EffectiveProxyResolution, error) {
-	res := ResolveEffectiveProxy(engine, profile.ProxyMode, profile.CustomProxy, opts.AccountProxy, opts.GlobalOutbound)
-	if res.Status != model.BrowserProxyStatusOK && res.Status != model.BrowserProxyStatusSystem {
-		return res, &proxyGuardError{reason: res.Note}
-	}
-	if res.Status == model.BrowserProxyStatusOK && res.IsLoopback {
-		checker := opts.checkProxyReachable
-		if checker == nil {
-			checker = CheckLocalProxyReachable
-		}
-		if err := checker(res.Host, res.Port); err != nil {
-			return res, &proxyGuardError{reason: err.Error()}
-		}
-	}
-	return res, nil
 }
 
 func ensureSharedMetaIfManaged(profileDir string, isExternal bool, profile model.ManagedBrowserProfile) {
@@ -388,8 +365,14 @@ func assembleChromiumManagedLaunch(
 		)
 	}
 	hintTZ, region := "", ""
-	if matched, ok := MatchLocalProxyHint(opts.LocalProxyHints, proxyRes.Host, proxyRes.Port); ok {
-		hintTZ, region = matched.Timezone, matched.Region
+	if model.NormalizeBrowserTimezoneMode(profile.TimezoneMode) == model.BrowserTimezoneModeAuto && proxyRes.Port > 0 {
+		hints := opts.LocalProxyHints
+		if hints == nil && isLoopbackProxyHost(proxyRes.Host) {
+			hints = readClashListenerHints()
+		}
+		if matched, ok := MatchLocalProxyHint(hints, proxyRes.Host, proxyRes.Port); ok {
+			hintTZ, region = matched.Timezone, matched.Region
+		}
 	}
 	if tz := ResolveEffectiveTimezone(profile.TimezoneMode, profile.Timezone, hintTZ, region); tz != "" {
 		out.args = append(out.args, "--timezone="+tz)

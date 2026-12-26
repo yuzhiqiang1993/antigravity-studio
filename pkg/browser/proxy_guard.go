@@ -3,24 +3,19 @@ package browser
 import (
 	"fmt"
 	"net"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-const localProxyDialTimeout = 300 * time.Millisecond
-
 // EffectiveProxyResolution 表示一次托管 Profile 代理决议的完整结果。
 type EffectiveProxyResolution struct {
-	ProxyURL   string
-	Protocol   model.OutboundProxyProtocol
-	Host       string
-	Port       int
-	Status     model.BrowserProxyStatus
-	Note       string
-	IsLoopback bool
+	ProxyURL string
+	Protocol model.OutboundProxyProtocol
+	Host     string
+	Port     int
+	Status   model.BrowserProxyStatus
+	Note     string
 }
 
 // ResolveEffectiveProxy 解析托管 Profile 的生效代理配置：
@@ -107,12 +102,11 @@ func okProxyResolution(rawProto model.OutboundProxyProtocol, host string, port i
 		proto = model.OutboundProxyProtocolHTTP
 	}
 	return EffectiveProxyResolution{
-		ProxyURL:   fmt.Sprintf("%s://%s:%d", proto, host, port),
-		Protocol:   proto,
-		Host:       host,
-		Port:       port,
-		Status:     model.BrowserProxyStatusOK,
-		IsLoopback: isLoopbackProxyHost(host),
+		ProxyURL: fmt.Sprintf("%s://%s:%d", proto, host, port),
+		Protocol: proto,
+		Host:     host,
+		Port:     port,
+		Status:   model.BrowserProxyStatusOK,
 	}
 }
 
@@ -123,20 +117,6 @@ func isLoopbackProxyHost(host string) bool {
 	}
 	ip := net.ParseIP(lower)
 	return ip != nil && ip.IsLoopback()
-}
-
-// CheckLocalProxyReachable 在拉起浏览器前校验本机已配置的代理端口是否已监听，防止代理软件未开导致空窗或走错网络。
-func CheckLocalProxyReachable(host string, port int) error {
-	if !isLoopbackProxyHost(host) || port <= 0 {
-		return nil
-	}
-	addr := net.JoinHostPort(host, strconv.Itoa(port))
-	conn, err := net.DialTimeout("tcp", addr, localProxyDialTimeout)
-	if err != nil {
-		return fmt.Errorf("本地代理 %s 连不上，已暂停打开浏览器，请先启动代理软件", addr)
-	}
-	_ = conn.Close()
-	return nil
 }
 
 // TimezoneForRegion 根据国家/地区码映射默认 IANA 时区。

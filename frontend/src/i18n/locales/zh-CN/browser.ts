@@ -43,7 +43,7 @@ export const ZH_BROWSER = {
   browserProxyCustomHost: "代理主机",
   browserProxyCustomPort: "端口",
   browserProxyCustomHint: "仅支持无账密 HTTP / SOCKS5 代理，localhost 回调自动直连",
-  browserProxyWebrtcHint: "配置代理后自动防 WebRTC 泄露并检查本地端口；未配置则走系统网络",
+  browserProxyWebrtcHint: "配置代理后会限制 WebRTC 直连。未配置代理时使用系统网络。",
   browserProxyEffectivePreview: "当前代理：$proxy",
   browserProxyBlockedMissingAccount: "该账号未配代理，将走系统网络（以后配好会自动复用）",
   browserProxyBlockedMissingGlobal: "未开启手动全局代理，将走系统网络",

@@ -58,7 +58,9 @@ func ScanLocalProxyHints(globalOutbound model.OutboundProxyConfig, accounts []mo
 		byKey[key] = h
 	}
 
-	collectClashListenerHints(addHint)
+	for _, hint := range readClashListenerHints() {
+		addHint(hint)
+	}
 	collectConfiguredProxyHints(globalOutbound, accounts, addHint)
 	collectEnvProxyHints(addHint)
 
@@ -188,21 +190,18 @@ func dialLoopbackPort(host string, port int) bool {
 	return true
 }
 
-func collectClashListenerHints(add func(model.LocalProxyHint)) {
+// 从配置文件读取端口与地区，供启动时匹配自动时区，不探测网络。
+func readClashListenerHints() []model.LocalProxyHint {
 	for _, path := range candidateClashConfigPaths() {
 		raw, err := os.ReadFile(path)
 		if err != nil || len(raw) == 0 {
 			continue
 		}
-		parsed := ParseClashListenersYAML(string(raw))
-		if len(parsed) == 0 {
-			continue
+		if parsed := ParseClashListenersYAML(string(raw)); len(parsed) > 0 {
+			return parsed
 		}
-		for _, item := range parsed {
-			add(item)
-		}
-		return
 	}
+	return nil
 }
 
 func candidateClashConfigPaths() []string {
