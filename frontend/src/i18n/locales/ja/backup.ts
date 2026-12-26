@@ -148,6 +148,8 @@ export const JA_BACKUP = {
   backupFieldPathStyle: "Path-Style URL を使用（MinIO / R2 はオン、OSS / COS はオフを推奨）",
   backupFieldAccessKey: "Access Key",
   backupFieldSecretKey: "Secret Key",
+  backupWebDAVCompatibility: "WebDAV 互換モード",
+  backupWebDAVCompatibilityDesc: "FN Connect など、接続テストは成功しても同期時に HTTP 401 が発生するサービス向けです。ファイルごとに接続を作り直して順番に転送するため、時間がかかる場合があります。",
   backupFieldWebDAVUser: "アカウント / メール",
   backupFieldWebDAVPass: "アプリ専用パスワード",
   backupFieldSecretSavedPlaceholder: "ローカルに保存済み（空欄で変更なし）",

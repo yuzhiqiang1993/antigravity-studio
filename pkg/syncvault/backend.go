@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -42,13 +43,35 @@ type BatchPutter interface {
 	PutBatch(ctx context.Context, files map[string][]byte, message string) error
 }
 
-// NewBackend 根据目标配置与注入的 HTTP 客户端构造对应存储后端。
+// BackendFactory 只在同一个同步管理器内共享 WebDAV 兼容模式的请求间隔，不缓存凭据或连接。
+type BackendFactory struct {
+	webDAVOnce  sync.Once
+	webDAVReady chan time.Time
+}
+
+// NewBackend 为独立操作构造存储后端。
 func NewBackend(cfg model.SyncTargetConfig, secret string, httpClient *http.Client) (StorageBackend, error) {
+	return new(BackendFactory).Open(cfg, secret, httpClient)
+}
+
+// Open 为连接测试、预览和同步分别创建后端，使目录缓存仅在本次操作内有效。
+func (f *BackendFactory) Open(cfg model.SyncTargetConfig, secret string, httpClient *http.Client) (StorageBackend, error) {
 	switch strings.ToLower(strings.TrimSpace(cfg.Backend)) {
 	case model.SyncBackendLocal:
 		return NewLocalBackend(cfg.LocalPath)
 	case model.SyncBackendWebDAV:
-		return NewWebDAVBackend(cfg.Endpoint, cfg.Username, secret, httpClient)
+		b, err := NewWebDAVBackend(cfg.Endpoint, cfg.Username, secret, httpClient)
+		if err != nil {
+			return nil, err
+		}
+		b.serial = strings.EqualFold(strings.TrimSpace(cfg.Preset), "nas")
+		if cfg.WebDAVCompatibility != nil {
+			b.serial = *cfg.WebDAVCompatibility
+		}
+		if b.serial {
+			b.client = f.serialWebDAVClient(httpClient)
+		}
+		return b, nil
 	case model.SyncBackendS3:
 		return NewS3Backend(S3Config{
 			Endpoint:  cfg.Endpoint,

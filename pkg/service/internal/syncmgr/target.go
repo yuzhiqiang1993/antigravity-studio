@@ -42,7 +42,7 @@ func (s *Coordinator) TestSyncTargetConfig(req model.SyncTargetSaveRequest) (mod
 	if err := validateTargetSaveInputs(cfg, secret, passphrase); err != nil {
 		return model.SyncConnectionTestResult{}, err
 	}
-	backend, err := syncvault.NewBackend(cfg, secret, s.syncHTTPClient(cfg.NetworkMode))
+	backend, err := s.backends.Open(cfg, secret, s.syncHTTPClient(cfg.NetworkMode))
 	if err != nil {
 		return model.SyncConnectionTestResult{}, err
 	}
@@ -100,7 +100,7 @@ func (s *Coordinator) SaveSyncTargetConfig(req model.SyncTargetSaveRequest) (mod
 
 	wantEncrypted := cfg.EncryptionMode != model.SyncEncryptionNone
 	if req.TestConnection || (wantEncrypted && req.ChangePassphrase) {
-		backend, err := syncvault.NewBackend(cfg, secret, s.syncHTTPClient(cfg.NetworkMode))
+		backend, err := s.backends.Open(cfg, secret, s.syncHTTPClient(cfg.NetworkMode))
 		if err != nil {
 			return model.SyncTargetStatus{}, err
 		}

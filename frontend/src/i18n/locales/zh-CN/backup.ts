@@ -162,6 +162,8 @@ export const ZH_BACKUP = {
   backupFieldPathStyle: "使用 Path-Style 路径访问（MinIO / R2 推荐开启，OSS / COS 关闭）",
   backupFieldAccessKey: "Access Key",
   backupFieldSecretKey: "Secret Key",
+  backupWebDAVCompatibility: "WebDAV 兼容模式",
+  backupWebDAVCompatibilityDesc: "适用于飞牛 FN Connect 等连接测试成功、同步时偶发 401 的服务。逐个读写文件，每次新建连接，速度稍慢。",
   backupFieldWebDAVUser: "账号 / 邮箱",
   backupFieldWebDAVPass: "应用专用密码",
   backupFieldSecretSavedPlaceholder: "已保存在本机（留空保持不变）",

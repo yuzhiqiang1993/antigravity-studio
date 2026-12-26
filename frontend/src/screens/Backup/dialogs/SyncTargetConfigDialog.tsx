@@ -132,6 +132,9 @@ function useSyncTargetForm(
   const [region, setRegion] = useState(init.region);
   const [prefix, setPrefix] = useState(init.prefix);
   const [pathStyle, setPathStyle] = useState(init.pathStyle);
+  const [webDAVCompatibility, setWebDAVCompatibility] = useState(
+    init.backend === 'webdav' && (status?.config?.webdav_compatibility ?? init.presetId === 'nas'),
+  );
   const [username, setUsername] = useState(init.username);
   const [secret, setSecret] = useState('');
   const [enableEncryption, setEnableEncryption] = useState(init.enableEncryption);
@@ -159,6 +162,7 @@ function useSyncTargetForm(
       region: backend === 's3' ? region.trim() : '',
       prefix: backend === 's3' || isGitBackend(backend) ? prefix.trim() : '',
       path_style: backend === 's3' ? pathStyle : false,
+      webdav_compatibility: backend === 'webdav' ? webDAVCompatibility : undefined,
       username: backend === 's3' || backend === 'webdav' ? username.trim() : '',
       network_mode: preferDirect ? 'direct' : 'follow_studio',
       encryption_mode: enableEncryption ? 'encrypted' : 'none',
@@ -186,6 +190,7 @@ function useSyncTargetForm(
       setRegion(hit.region ?? '');
     }
     setPreferDirect(hit.preferDirect);
+    setWebDAVCompatibility(hit.id === 'nas');
     submission.clearNotice();
   };
 
@@ -195,6 +200,7 @@ function useSyncTargetForm(
     pathStyle, setPathStyle, username, setUsername, secret, setSecret,
     enableEncryption, setEnableEncryption, passphrase, setPassphrase,
     changePassphrase, setChangePassphrase, preferDirect, setPreferDirect,
+    webDAVCompatibility, setWebDAVCompatibility,
     hasSavedSecret, hasSavedPass, ...submission,
     applyStorageTab: (next: SyncStorageTab) => {
       const preferred = savedBackend && backendToStorageTab(savedBackend) === next
@@ -259,6 +265,15 @@ export const SyncTargetConfigDialog: React.FC<SyncTargetConfigDialogProps> = ({
         )}
 
         <TargetBackendFields form={f} />
+        {f.backend === 'webdav' && (
+          <StudioSwitch
+            size="sm"
+            checked={f.webDAVCompatibility}
+            onCheckedChange={(value) => { f.setWebDAVCompatibility(value); f.clearNotice(); }}
+            label={<span className="text-xs font-medium text-[var(--studio-text-primary)]">{t('backupWebDAVCompatibility')}</span>}
+            description={<span className="text-[11px] text-[var(--studio-text-tertiary)]">{t('backupWebDAVCompatibilityDesc')}</span>}
+          />
+        )}
 
         <EncryptionSection
           enableEncryption={f.enableEncryption}

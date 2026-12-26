@@ -2767,6 +2767,8 @@ export interface SyncTargetConfig {
   branch?: string;
   prefix?: string;
   path_style?: boolean;
+  /** 未指定时仅 NAS 预设启用串行短连接 */
+  webdav_compatibility?: boolean;
   /** WebDAV 账号或 S3 Access Key */
   username?: string;
   /** direct | follow_studio */

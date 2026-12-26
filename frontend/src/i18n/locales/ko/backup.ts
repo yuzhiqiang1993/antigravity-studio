@@ -148,6 +148,8 @@ export const KO_BACKUP = {
   backupFieldPathStyle: "Path-Style URL 사용(MinIO / R2는 켜기, OSS / COS는 끄기 권장)",
   backupFieldAccessKey: "Access Key",
   backupFieldSecretKey: "Secret Key",
+  backupWebDAVCompatibility: "WebDAV 호환 모드",
+  backupWebDAVCompatibilityDesc: "FN Connect처럼 연결 테스트는 성공하지만 동기화 시 간헐적으로 HTTP 401이 발생하는 서비스용입니다. 파일마다 새 연결을 만들어 하나씩 전송하므로 시간이 더 걸릴 수 있습니다.",
   backupFieldWebDAVUser: "계정 / 이메일",
   backupFieldWebDAVPass: "앱 전용 비밀번호",
   backupFieldSecretSavedPlaceholder: "로컬에 저장됨(비워 두면 유지)",
