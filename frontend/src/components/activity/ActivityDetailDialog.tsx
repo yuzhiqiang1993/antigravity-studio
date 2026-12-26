@@ -163,6 +163,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   const { detailVm, language, s, isDebugMode } = useActivityDetailModel(log);
   const { handleCopy, copiedField } = useDetailCopyFeedback(log?.id, s.commonCopied);
   const copyProps = { onCopy: handleCopy, copiedField };
+  const localeProps = { language, s };
 
   if (!log || !detailVm) return null;
 
@@ -186,8 +187,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
           isDebugMode={isDebugMode}
           copiedField={copiedField}
           handleCopy={handleCopy}
-          language={language}
-          s={s}
+          {...localeProps}
         />
       }
     >
@@ -204,13 +204,12 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         purposeMeta={purposeMeta}
         phaseLabel={phaseLabel}
         isPrivacyMode={isPrivacyMode}
-        s={s}
+        {...localeProps}
         {...copyProps}
       />
 
       <ToolProgressBlock
-        s={s}
-        language={language}
+        {...localeProps}
         toolCalls={detailVm.toolCalls}
         toolCallName={log.tool_call_name}
         actionTarget={detailVm.actionTarget}
@@ -227,8 +226,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         byok={detailVm.byok}
         isDebugMode={isDebugMode}
         isPrivacyMode={isPrivacyMode}
-        language={language}
-        s={s}
+        {...localeProps}
       />
 
       <ActivityTokenSection

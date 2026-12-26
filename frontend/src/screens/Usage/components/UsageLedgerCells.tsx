@@ -102,11 +102,11 @@ export function LedgerActivity({ bucket, index, maxMetric, sortBy, language, ses
       </div>
       {sessions !== undefined && (
         <span className="text-right font-mono tabular-nums text-[var(--studio-text-secondary)]">
-          <StudioAnimatedCounter value={sessions} format={formatCount} />
+          <StudioAnimatedCounter value={sessions} format={(v) => formatCount(v, language)} />
         </span>
       )}
       <span className="text-right font-mono tabular-nums text-[var(--studio-text-secondary)]">
-        <StudioAnimatedCounter value={bucket.calls ?? 0} format={formatCount} />
+        <StudioAnimatedCounter value={bucket.calls ?? 0} format={(v) => formatCount(v, language)} />
       </span>
 
       <span className="text-right font-mono tabular-nums text-[var(--studio-text-secondary)] whitespace-nowrap">

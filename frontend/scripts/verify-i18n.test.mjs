@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { dictionaryFor, formatMessage, translateMessage } from '../src/i18n/lookup.ts';
-import { countParams } from '../src/domain/usage/usageNumberFormatter.ts';
+import { formatTokensExact, formatDateTime } from '../src/utils/format.ts';
+import { countParams, formatCount } from '../src/domain/usage/usageNumberFormatter.ts';
 import { pluralTemplate } from '../src/i18n/plural.ts';
 
 test('选择基数词形时保留原始数量，显示时保留分组与缩写', () => {
@@ -51,4 +52,16 @@ test('俄语根据原始数值选择词形，11 至 14 与 21 至 24 采用不�
   assert.equal(translateMessage('ru', 'trayDispatchPoolCountLabel', countParams(1021, 'ru')), '1 021 аккаунт');
   assert.equal(translateMessage('ru', 'sessionsTurnsUnit', { count: 22 }), ' хода');
   assert.equal(translateMessage('ru', 'providerModelSelectionHint', { total: 21 }).startsWith('Загружена 21 модель.'), true);
+});
+
+test('用量与活动日志按 Studio 语言显示数量和日期', () => {
+  for (const [language, expected] of [
+    ['en-US', '12,345'], ['pt_BR.UTF-8', '12.345'], ['id-ID', '12.345'], ['vi', '12.345'], ['ru', '12 345'],
+  ]) {
+    assert.equal(formatCount(12345, language), expected);
+    assert.equal(formatTokensExact(12345, language), expected);
+  }
+  const stamp = new Date(2026, 9, 23, 14, 15, 16).getTime();
+  assert.match(formatDateTime(stamp, 'pt-BR'), /23\/10.*14:15:16/);
+  assert.match(formatDateTime(stamp, 'ru-RU'), /23\.10.*14:15:16/);
 });

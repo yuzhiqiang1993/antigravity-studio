@@ -5,6 +5,7 @@ import { clsx } from 'clsx';
 import { StudioApi } from '../../../ipc/bindings';
 import type { ActivityLogFilter } from '../../../types/ipc';
 import { fillTemplate } from '../../../i18n/interpolate';
+import { formatLocalizedNumber } from '../../../utils/format.ts';
 import { useTranslation } from '../../../i18n';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { StudioButton } from '../../../components/ui/StudioButton';
@@ -110,6 +111,7 @@ function useFilterDraft({ filter, query, activeCategory, setActiveCategory }: Op
     categories.find((cat) => cat.id === activeCategory) || categories[0];
   return {
     s,
+    language,
     facets,
     draft,
     categories,
@@ -129,7 +131,7 @@ function useFilterDraft({ filter, query, activeCategory, setActiveCategory }: Op
 
 type FilterDraft = ReturnType<typeof useFilterDraft>;
 
-function FacetChoices({ facets, s, categorySearch, setCategorySearch, currentDescriptor, draft,
+function FacetChoices({ facets, s, language, categorySearch, setCategorySearch, currentDescriptor, draft,
   selectAll, clearDimension, toggle }: FilterDraft) {
   const allEntries = useMemo(
     () => facets ? currentDescriptor.resolveEntries(facets) : [],
@@ -176,7 +178,7 @@ function FacetChoices({ facets, s, categorySearch, setCategorySearch, currentDes
               icon={entry.icon}
               title={entry.title}
               subtitle={entry.subtitle}
-              count={entry.count}
+              count={formatLocalizedNumber(entry.count, language)}
             />
           ))
         )}
@@ -270,7 +272,7 @@ export const ActivityFilterDialog: React.FC<ActivityFilterDialogProps & { open: 
 const OpenActivityFilter: React.FC<OpenFilterProps> = (props) => {
   const state = useFilterDraft(props);
   const { onDismiss, onResetAll, onChange, totalCount, matchingCount } = props;
-  const { s, draft, totalActiveCount } = state;
+  const { s, language, draft, totalActiveCount } = state;
   const hasAnyFilter = isFilterActive(draft);
 
   return (
@@ -278,7 +280,7 @@ const OpenActivityFilter: React.FC<OpenFilterProps> = (props) => {
       title={s.activityFilterTitle}
       subtitle={
         fillTemplate(s.activityFilterMatching, {
-          matching: matchingCount.toLocaleString(), total: totalCount.toLocaleString(),
+          matching: formatLocalizedNumber(matchingCount, language), total: formatLocalizedNumber(totalCount, language),
         }) + (totalActiveCount > 0 ? ` · ${formatMessage(s, 'activityFilterSelectedCount', { count: totalActiveCount })}` : '')
       }
       icon={<Filter size={18} className="text-[var(--md-sys-color-primary)]" />}

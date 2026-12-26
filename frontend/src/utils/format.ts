@@ -1,4 +1,10 @@
-import { normalizeLanguage } from '../i18n/language.ts';
+import { LANGUAGE_OPTIONS, normalizeLanguage } from '../i18n/language.ts';
+
+const numberFormats = new Map(LANGUAGE_OPTIONS.map(({ value }) => [value, new Intl.NumberFormat(value)]));
+
+export function formatLocalizedNumber(value: number, language?: string): string {
+  return numberFormats.get(normalizeLanguage(language))!.format(value);
+}
 
 /** 紧凑 Token 展示（如 1.2M / 12.5k / 800），空值回退 `'0'`。 */
 export function formatTokensCompact(tokens?: number | null): string {
@@ -13,8 +19,8 @@ export function formatTokensCompact(tokens?: number | null): string {
 }
 
 /** 精确千分位 Token 展示（空值或负值返回 `'—'`）。 */
-export function formatTokensExact(value?: number | null): string {
-  return value == null || value < 0 ? '—' : value.toLocaleString('en-US');
+export function formatTokensExact(value?: number | null, language?: string): string {
+  return value == null || value < 0 ? '—' : formatLocalizedNumber(value, language);
 }
 
 /** 紧凑 Token 展示默认别名（兼容既有调用方）。 */
@@ -29,7 +35,9 @@ export function formatDuration(ms?: number | null): string {
 export function formatDateTime(timestampMs?: number | null, language?: string): string {
   if (!timestampMs) return '-';
   const d = new Date(timestampMs);
-  return `${d.getMonth() + 1}/${d.getDate()} ${d.toLocaleTimeString(normalizeLanguage(language), { hourCycle: 'h23' })}`;
+  return d.toLocaleString(normalizeLanguage(language), {
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  });
 }
 
 export const BYTES_PER_KIB = 1024;

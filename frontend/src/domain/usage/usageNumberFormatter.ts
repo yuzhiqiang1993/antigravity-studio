@@ -1,4 +1,5 @@
 import type { UsageModelBucket, UsageStats } from '../../types/ipc';
+import { formatLocalizedNumber } from '../../utils/format.ts';
 import { fillTemplate } from '../../i18n/interpolate.ts';
 import { isChineseLanguage, LANGUAGE_OPTIONS, normalizeLanguage } from '../../i18n/language.ts';
 
@@ -102,31 +103,15 @@ export function usageCostLabel(
   return fillTemplate(incomplete ? dict.usageCostLowerBound : dict.usageCostValue, { cost: formatUsdAmount(costUsd) });
 }
 
-const countFormats = new Map(LANGUAGE_OPTIONS.map(({ value }) => [value, new Intl.NumberFormat(value)]));
-
-export function countParams(value: number, language: string) {
+export function countParams(value: number, language?: string) {
   const rawCount = Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
-  const count = countFormats.get(normalizeLanguage(language))!.format(rawCount);
+  const count = formatLocalizedNumber(rawCount, language);
   return { count, rawCount };
 }
 
-/** 整数千位分组（不使用 Token 缩写）。 */
-export function formatCount(value: number): string {
-  const safe = Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
-  const s = String(safe);
-  if (s.length <= 3) return s;
-  const parts: string[] = [];
-  const firstGroup = s.length % 3;
-  let i = 0;
-  if (firstGroup > 0) {
-    parts.push(s.substring(0, firstGroup));
-    i = firstGroup;
-  }
-  while (i < s.length) {
-    parts.push(s.substring(i, i + 3));
-    i += 3;
-  }
-  return parts.join(',');
+/** 数量分组跟随界面语言，货币计算沿用默认分组。 */
+export function formatCount(value: number, language?: string): string {
+  return countParams(value, language).count;
 }
 
 /** 百分比，默认保留一位小数。 */
