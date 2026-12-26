@@ -209,6 +209,8 @@ Confira estes quatro pontos em ordem.
 
 Credenciais, configurações, histórico de uso e registros ficam no seu computador, sem servidor intermediário. O tráfego externo inclui as solicitações dos clientes aos modelos, enviadas ao Google ou ao provedor configurado pelo proxy de saída escolhido, o texto enviado quando você aciona títulos com IA ou a otimização de prompts e solicitações leves para verificar atualizações, buscar avisos, consultar estatísticas de temas e contar instalações ativas anonimamente. Essas solicitações de serviço não incluem credenciais nem conteúdo das conversas. Antes de compartilhar registros ou capturas, remova tokens, chaves de API e dados privados ou ative o modo de privacidade no cabeçalho da **Central de rotas**.
 
+No Antigravity App, a previsão da próxima mensagem vem ativada no Composer HUD. Após uma resposta, trechos de até três trocas recentes da conversa atual podem ser enviados automaticamente ao modelo escolhido e consumir sua cota. Você pode desativar o recurso ou escolher um modelo local nas preferências do HUD.
+
 </details>
 
 <a name="support"></a>

@@ -210,6 +210,8 @@ Revisa estos cuatro puntos en orden.
 
 Las credenciales, los ajustes, el historial de uso y los registros se guardan localmente, sin pasar por un servidor intermediario. El tráfico saliente incluye las solicitudes de modelos de tus clientes a Google o al proveedor configurado, mediante el proxy de salida que elijas, y el texto enviado cuando activas manualmente los títulos con IA o la mejora de prompts. También hay solicitudes ligeras para buscar actualizaciones, obtener avisos, consultar estadísticas de temas y contar instalaciones activas de forma anónima. Estas solicitudes auxiliares no incluyen credenciales ni conversaciones. Antes de compartir registros o capturas, elimina los Token, las API Key y los datos privados. También puedes activar el modo de privacidad en la cabecera de **Enrutamiento**.
 
+En Antigravity App, Composer HUD activa por defecto la predicción del siguiente mensaje. Tras una respuesta, puede enviar automáticamente al modelo elegido fragmentos de hasta tres intercambios recientes de la conversación actual y consumir cuota. Puedes desactivarla o elegir un modelo local en las preferencias del HUD.
+
 </details>
 
 <a name="support"></a>
