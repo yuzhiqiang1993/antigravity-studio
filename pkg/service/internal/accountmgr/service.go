@@ -50,7 +50,8 @@ type Service struct {
 	HostChanged           func()
 	Notify                func(string)
 	OpenBrowserURL        func(ctx context.Context, targetURL string, accountID string, override *model.BrowserLaunchTarget) (model.ExternalURLOpenResult, error)
-	SetPendingOAuthBind   func(target *model.BrowserLaunchTarget)
-	ApplyPendingOAuthBind func(accountID string)
+	SetPendingOAuthBind   func(state string, target model.BrowserLaunchTarget)
+	ClearPendingOAuthBind func()
+	ApplyPendingOAuthBind func(state, accountID string)
 	UnbindAccountBrowser  func(accountID string)
 }

@@ -114,12 +114,15 @@ func TestManagedProfileCRUDAndBindingsLifecycle(t *testing.T) {
 func TestCoordinatorPendingOAuthBindingConsumeOnce(t *testing.T) {
 	var coord Coordinator
 	target := model.BrowserLaunchTarget{Mode: model.BrowserTargetManagedProfile, ProfileID: "bp_1234"}
-	coord.SetPendingOAuthBinding(target)
-	got, ok := coord.ConsumePendingOAuthBinding()
+	coord.SetPendingOAuthBinding("current", target)
+	if _, ok := coord.ConsumePendingOAuthBinding("previous"); ok {
+		t.Fatal("旧授权不应消费当前浏览器绑定")
+	}
+	got, ok := coord.ConsumePendingOAuthBinding("current")
 	if !ok || got.ProfileID != "bp_1234" {
 		t.Fatalf("unexpected consumed binding: ok=%v got=%+v", ok, got)
 	}
-	if _, again := coord.ConsumePendingOAuthBinding(); again {
+	if _, again := coord.ConsumePendingOAuthBinding("current"); again {
 		t.Fatal("expected pending binding to be consumed only once")
 	}
 }

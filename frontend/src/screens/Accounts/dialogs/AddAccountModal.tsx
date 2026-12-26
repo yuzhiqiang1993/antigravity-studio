@@ -4,12 +4,12 @@ import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
 import { translateMessage, useTranslation } from '../../../i18n';
 import { useThemeStore } from '../../../stores/useThemeStore';
-import { useBrowserProfileStore } from '../../../stores/useBrowserProfileStore';
+import { reportBrowserLaunchFeedback, useBrowserProfileStore } from '../../../stores/useBrowserProfileStore';
 import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { readErrorMessage } from '../../../utils/errorMessage';
 import { notify } from '../../../stores/useNotificationStore';
-import type { BrowserLaunchTarget } from '../../../types/ipc';
-import { resolveEffectiveTarget } from '../../../domain/browser/targetDisplay';
+import type { BrowserLaunchTarget, OAuthURLResponse } from '../../../types/ipc';
+import { resolveEffectiveTarget, sameBrowserTarget } from '../../../domain/browser/targetDisplay';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { mergeCredentialFiles, parseRefreshTokenInput } from '../lib/refreshTokenParser';
@@ -84,7 +84,9 @@ function useAccountEntryDraft(
 
   const [mode, setMode] = useState<AddAccountMode>('BROWSER_OAUTH');
   const [isAuthorizing, setIsAuthorizing] = useState(false);
-  const [authUrl, setAuthUrl] = useState<string | null>(null);
+  const [auth, setAuth] = useState<OAuthURLResponse | null>(null);
+  const [starting, setStarting] = useState(false);
+  const attempt = useRef(0);
   const { copiedKey, triggerCopy, clear: clearUrlCopied } = useCopyFeedback<'url'>(COPY_FEEDBACK_MS.extended);
   const urlCopied = copiedKey === 'url';
   const [manualCallback, setManualCallback] = useState('');
@@ -92,28 +94,17 @@ function useAccountEntryDraft(
 
   const [tokenInput, setTokenInput] = useState('');
   const [isSubmittingManual, setIsSubmittingManual] = useState(false);
-  const [oauthBrowserTarget, setOAuthBrowserTarget] = useState<BrowserLaunchTarget>(() =>
-    resolveEffectiveTarget(browserSnapshot, reauthAccountId),
-  );
+  const [browserOverride, setOAuthBrowserTarget] = useState<BrowserLaunchTarget | null>(null);
+  const oauthBrowserTarget = resolveEffectiveTarget(browserSnapshot, reauthAccountId, browserOverride);
   const [autoBindOAuthBrowser, setAutoBindOAuthBrowser] = useState(true);
-  const [browserTargetTouched, setBrowserTargetTouched] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     void useBrowserProfileStore.getState().ensureLoaded();
+    return () => { attempt.current++; };
   }, [isOpen]);
-
-  useEffect(() => {
-    if (!isOpen || browserTargetTouched) return;
-    setOAuthBrowserTarget(resolveEffectiveTarget(browserSnapshot, reauthAccountId));
-  }, [isOpen, browserSnapshot, reauthAccountId, browserTargetTouched]);
-
-  const handleSelectOAuthBrowserTarget = (next: BrowserLaunchTarget) => {
-    setBrowserTargetTouched(true);
-    setOAuthBrowserTarget(next);
-  };
 
   const { entries: parsedEntries, error: tokenInputError } = useMemo(
     () => parseRefreshTokenInput(tokenInput, language),
@@ -122,19 +113,41 @@ function useAccountEntryDraft(
   const recognizedCount = parsedEntries.length;
 
   const resetAll = () => {
-    if (isAuthorizing || authUrl) {
+    attempt.current++;
+    if (isAuthorizing || starting || auth) {
       StudioApi.cancelOAuthFlow().catch(() => { });
     }
     setMode('BROWSER_OAUTH');
     setIsAuthorizing(false);
-    setAuthUrl(null);
+    setAuth(null);
+    setStarting(false);
     clearUrlCopied();
     setManualCallback('');
     setIsSubmittingCallback(false);
     setTokenInput('');
     setIsSubmittingManual(false);
-    setBrowserTargetTouched(false);
+    setOAuthBrowserTarget(null);
     setAutoBindOAuthBrowser(true);
+  };
+
+  const cancelAuthorization = async () => {
+    const id = ++attempt.current;
+    setStarting(true);
+    setIsAuthorizing(false);
+    setAuth(null);
+    clearUrlCopied();
+    setManualCallback('');
+    try {
+      await StudioApi.cancelOAuthFlow();
+    } finally {
+      if (attempt.current === id) setStarting(false);
+    }
+  };
+  const changeBrowser = (next: BrowserLaunchTarget) => {
+    if (auth && !sameBrowserTarget(next, oauthBrowserTarget)) {
+      void cancelAuthorization().catch(() => notify.error(t('accountsAuthFailed')));
+    }
+    setOAuthBrowserTarget(next);
   };
 
   const handleClose = () => {
@@ -143,13 +156,14 @@ function useAccountEntryDraft(
     onClose();
   };
   return {
-    setIsAuthorizing, setAuthUrl, triggerUrlCopy: triggerCopy, t, language, authUrl, manualCallback,
+    setIsAuthorizing, setAuth, triggerUrlCopy: triggerCopy, t, language, auth, manualCallback,
+    starting, setStarting, attempt, browserOverride, clearUrlCopied, cancelAuthorization,
     setIsSubmittingCallback, resetAll, recognizedCount, isSubmittingManual, setIsSubmittingManual,
     tokenInput, setTokenInput, parsedEntries, handleClose, isAuthorizing, setMode, mode, urlCopied,
     setManualCallback, isSubmittingCallback, fileInputRef, tokenInputError,
-    isReauth: Boolean(reauthAccountId),
+    reauthAccountId,
     oauthBrowserTarget,
-    setOAuthBrowserTarget: handleSelectOAuthBrowserTarget,
+    setOAuthBrowserTarget: changeBrowser,
     autoBindOAuthBrowser,
     setAutoBindOAuthBrowser,
   };
@@ -160,10 +174,11 @@ function awaitOAuthCompletion(
   setIsAuthorizing: (v: boolean) => void,
   onSuccess: () => void,
   onClose: () => void,
+  isCurrent: () => boolean,
 ) {
   StudioApi.waitForOAuthResult(180)
     .then((acc) => {
-      if (!acc) return;
+      if (!acc || !isCurrent()) return;
       notify.success(t('accountsAuthSuccess'));
       setIsAuthorizing(false);
       void useBrowserProfileStore.getState().refresh();
@@ -171,6 +186,7 @@ function awaitOAuthCompletion(
       onClose();
     })
     .catch((waitErr: unknown) => {
+      if (!isCurrent()) return;
       const msg = typeof waitErr === 'string' ? waitErr : (readErrorMessage(waitErr) || '');
       if (/取消|cancel/i.test(msg)) return;
       setIsAuthorizing(false);
@@ -184,69 +200,86 @@ function awaitOAuthCompletion(
 
 function useAuthorizationFlow(
   { isOpen, onSuccess, onClose, reauthAccountId }: AddAccountModalProps,
-  { setIsAuthorizing, setAuthUrl, triggerUrlCopy, t, authUrl, manualCallback,
-    setIsSubmittingCallback, resetAll, oauthBrowserTarget, autoBindOAuthBrowser }: ReturnType<typeof useAccountEntryDraft>
+  { setIsAuthorizing, setAuth, triggerUrlCopy, t, auth, manualCallback, starting, setStarting,
+    attempt, browserOverride, clearUrlCopied, cancelAuthorization, isSubmittingCallback, setIsSubmittingCallback, resetAll,
+    oauthBrowserTarget, autoBindOAuthBrowser }: ReturnType<typeof useAccountEntryDraft>
 ) {
   useOAuthCompletion(isOpen, onSuccess, onClose, setIsAuthorizing);
 
   const startOAuth = async (openBrowser: boolean) => {
+    if (starting) return;
+    const id = ++attempt.current;
+    const isCurrent = () => attempt.current === id;
+    setStarting(true);
+    clearUrlCopied();
+    setAuth(null);
     try {
       const opts = {
-        // 统一由前端经 useBrowserProfileStore.openExternalUrl 打开，确保失效回退与认证代理跳过提示完整触达用户。
-        open_browser: false,
-        target: oauthBrowserTarget,
-        auto_bind_account: !reauthAccountId && autoBindOAuthBrowser && oauthBrowserTarget.mode !== 'system_default',
+        open_browser: openBrowser,
+        target: browserOverride ?? undefined,
+        auto_bind_account: openBrowser && !reauthAccountId && autoBindOAuthBrowser && oauthBrowserTarget.mode !== 'system_default',
       };
       const res = reauthAccountId
         ? await StudioApi.startAccountReauthorizationWithOptions(reauthAccountId, opts)
         : await StudioApi.startGoogleOAuthWithOptions(opts);
-      if (!res || !res.auth_url) {
+      if (!isCurrent()) return;
+      if (!res?.auth_url) {
+        setIsAuthorizing(false);
         notify.error(t('accountsAuthFailed'));
         return;
       }
-      setAuthUrl(res.auth_url);
+      setAuth(res);
       setIsAuthorizing(true);
-
+      awaitOAuthCompletion(t, setIsAuthorizing, onSuccess, onClose, isCurrent);
       if (openBrowser) {
-        void useBrowserProfileStore.getState().openExternalUrl(res.auth_url, {
-          accountId: reauthAccountId,
-          overrideTarget: oauthBrowserTarget,
-          silentSuccess: true,
-        });
+        if (res.browser_open?.opened) {
+          reportBrowserLaunchFeedback(res.browser_open, { silentSuccess: true });
+        } else {
+          notify.error(t('browserOAuthOpenFailed'));
+        }
       } else if (await triggerUrlCopy('url', res.auth_url)) {
-        notify.success(t('noticeAuthLinkCopiedBrowser'));
+        notify.success(t(reauthAccountId ? 'noticeAuthLinkCopiedBrowser' : 'browserOAuthManualCopy'));
       } else {
         notify.info(t('accountsAddAuthLinkReady'));
       }
-      awaitOAuthCompletion(t, setIsAuthorizing, onSuccess, onClose);
     } catch (err: unknown) {
+      if (!isCurrent()) return;
+      setIsAuthorizing(false);
       notify.error(t('accountsAddErrorDetail', {
         summary: t('accountsAuthFailed'), error: readErrorMessage(err) || t('commonUnknownError'),
       }));
+    } finally {
+      if (isCurrent()) setStarting(false);
     }
   };
 
   const handleCopyAuthUrl = async () => {
-    if (authUrl && authUrl.trim() !== '') {
-      if (await triggerUrlCopy('url', authUrl)) {
-        notify.success(t('noticeAuthLinkCopied'));
-      } else {
-        notify.error(t('accountsAddCopyFailed'));
+    if (starting) return;
+    if (!auth?.auth_url) return startOAuth(false);
+    const id = attempt.current;
+    try {
+      // 同一链接可能在别的浏览器中完成授权，复制前先撤销这一轮的自动绑定。
+      if (!reauthAccountId && auth.browser_open?.opened && !auth.browser_open.used_fallback) {
+        await StudioApi.skipOAuthBrowserBinding(auth.state);
       }
-    } else {
-      await startOAuth(false);
+      if (id === attempt.current) {
+        await triggerUrlCopy('url', auth.auth_url, t(reauthAccountId ? 'noticeAuthLinkCopied' : 'browserOAuthManualCopy'));
+      }
+    } catch {
+      notify.error(t('accountsAddCopyFailed'));
     }
   };
 
   const handleCancelAuth = async () => {
     try {
-      await StudioApi.cancelOAuthFlow();
-    } catch { }
-    setIsAuthorizing(false);
+      await cancelAuthorization();
+    } catch {
+      notify.error(t('accountsAuthFailed'));
+    }
   };
 
   const submitManualCallback = async () => {
-    if (manualCallback.trim() === '') return;
+    if (manualCallback.trim() === '' || starting || isSubmittingCallback) return;
     setIsSubmittingCallback(true);
     try {
       await StudioApi.submitOAuthCode(manualCallback.trim());

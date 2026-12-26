@@ -15,7 +15,8 @@ func (s *StudioService) accounts() *accountmgr.Service {
 		Window: s.window, UserAgent: s.officialUserAgentProvider, GatewayPort: s.gatewayPort, EnforceRelay: s.enforceRelayAccountCountGuard,
 		HostChanged: func() { s.upstream().HostAccountChanged() }, Notify: s.notifyDesktop,
 		OpenBrowserURL:        s.browserManager().OpenURL,
-		SetPendingOAuthBind:   s.setPendingOAuthBrowserBind,
+		SetPendingOAuthBind:   s.browserCoord.SetPendingOAuthBinding,
+		ClearPendingOAuthBind: s.browserCoord.ClearPendingOAuthBinding,
 		ApplyPendingOAuthBind: s.applyPendingOAuthBrowserBind,
 		UnbindAccountBrowser:  s.browserManager().UnbindAccount,
 	}

@@ -22,18 +22,15 @@ func (s *StudioService) openExternalURLViaBrowser(ctx context.Context, targetURL
 	return err
 }
 
-func (s *StudioService) setPendingOAuthBrowserBind(target *model.BrowserLaunchTarget) {
-	if target == nil {
-		s.browserCoord.ClearPendingOAuthBinding()
-		return
-	}
-	s.browserCoord.SetPendingOAuthBinding(*target)
-}
-
-func (s *StudioService) applyPendingOAuthBrowserBind(accountID string) {
-	if target, ok := s.browserCoord.ConsumePendingOAuthBinding(); ok {
+func (s *StudioService) applyPendingOAuthBrowserBind(state, accountID string) {
+	if target, ok := s.browserCoord.ConsumePendingOAuthBinding(state); ok {
 		_ = s.browserManager().BindAccountTarget(accountID, target)
 	}
+}
+
+// SkipOAuthBrowserBinding 复制当前授权链接时放弃本次绑定，回调仍可继续。
+func (s *StudioService) SkipOAuthBrowserBinding(state string) {
+	s.browserCoord.ConsumePendingOAuthBinding(state)
 }
 
 // ListBrowserEnvironment 返回已检测本机浏览器、系统已有 Profile、托管独立 Profile 及绑定快照。

@@ -1834,6 +1834,7 @@ export interface OAuthURLResponse {
   auth_url: string;
   redirect_uri: string;
   state: string;
+  browser_open?: ExternalURLOpenResult;
 }
 
 /** OfficialCatalogModel 官方目录模型条目。 */
@@ -4387,6 +4388,10 @@ export const StudioService = {
   /** ShowWindow 呼出并聚焦主窗口 */
   showWindow(): Promise<void> {
     return call("StudioService.ShowWindow");
+  },
+  /** SkipOAuthBrowserBinding 复制当前授权链接时放弃本次绑定，回调仍可继续。 */
+  skipOAuthBrowserBinding(state: string): Promise<void> {
+    return call("StudioService.SkipOAuthBrowserBinding", state);
   },
   /** StartAccountReauthorization 重新授权指定账号，在换票时核验邮箱。 */
   startAccountReauthorization(accountID: string, openBrowser: boolean): Promise<OAuthURLResponse | null> {

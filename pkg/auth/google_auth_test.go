@@ -210,6 +210,7 @@ func TestWaitForOAuthResultKeepsAccountWhenFlowCloses(t *testing.T) {
 		manager := &OAuthFlowManager{}
 		ctx, cancel := context.WithCancel(context.Background())
 		flow := &activeOAuthFlow{
+			state:       "current-flow",
 			errChan:     make(chan error, 1),
 			accountChan: make(chan *model.AccountInfo, 1),
 			ctx:         ctx,
@@ -224,7 +225,10 @@ func TestWaitForOAuthResultKeepsAccountWhenFlowCloses(t *testing.T) {
 			manager.finishFlow(flow)
 		}()
 
-		got, err := manager.WaitForOAuthResult(2 * time.Second)
+		got, state, err := manager.WaitForOAuthResultWithState(2 * time.Second)
+		if state != flow.state {
+			t.Fatal("授权结束后丢失了对应的浏览器绑定轮次")
+		}
 		if err != nil {
 			t.Fatalf("第 %d 次等待返回错误: %v", i, err)
 		}

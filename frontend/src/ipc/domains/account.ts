@@ -165,6 +165,8 @@ export const accountApi = {
     return (await StudioService.getActiveRelayAssignments()) || [];
   },
 
+  skipOAuthBrowserBinding: (state: string): Promise<void> => StudioService.skipOAuthBrowserBinding(state),
+
   cancelOAuthFlow: async (): Promise<void> => {
     await StudioService.cancelOAuthFlow();
   },

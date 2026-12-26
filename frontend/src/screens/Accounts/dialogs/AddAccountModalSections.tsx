@@ -23,6 +23,7 @@ interface AddAccountDraftViewProps {
   mode: AddAccountMode;
   setMode: (mode: AddAccountMode) => void;
   isAuthorizing: boolean;
+  starting: boolean;
   urlCopied: boolean;
   manualCallback: string;
   setManualCallback: (value: string) => void;
@@ -33,7 +34,7 @@ interface AddAccountDraftViewProps {
   recognizedCount: number;
   tokenInputError: string | null | undefined;
   isSubmittingManual: boolean;
-  isReauth: boolean;
+  reauthAccountId?: string;
   oauthBrowserTarget: BrowserLaunchTarget;
   setOAuthBrowserTarget: (target: BrowserLaunchTarget) => void;
   autoBindOAuthBrowser: boolean;
@@ -130,8 +131,8 @@ function renderManualCallbackBox(
 }
 
 export function renderAuthorization(
-  { t, isAuthorizing, urlCopied, manualCallback, setManualCallback, isSubmittingCallback,
-    isReauth, oauthBrowserTarget, setOAuthBrowserTarget, autoBindOAuthBrowser, setAutoBindOAuthBrowser }: AddAccountDraftViewProps,
+  { t, isAuthorizing, starting, urlCopied, manualCallback, setManualCallback, isSubmittingCallback,
+    reauthAccountId, oauthBrowserTarget, setOAuthBrowserTarget, autoBindOAuthBrowser, setAutoBindOAuthBrowser }: AddAccountDraftViewProps,
   { startOAuth, handleCopyAuthUrl, handleCancelAuth, submitManualCallback }: AddAccountAuthFlowViewProps,
 ) {
   return (
@@ -141,7 +142,9 @@ export function renderAuthorization(
       </p>
 
       <OAuthBrowserTargetBar
-        isReauth={isReauth}
+        reauthAccountId={reauthAccountId}
+        bindingLocked={isAuthorizing}
+        disabled={starting || isSubmittingCallback}
         target={oauthBrowserTarget}
         onTargetChange={setOAuthBrowserTarget}
         autoBind={autoBindOAuthBrowser}
@@ -152,6 +155,7 @@ export function renderAuthorization(
         <StudioButton
           type="button"
           size="md"
+          disabled={starting || isSubmittingCallback}
           onClick={() => startOAuth(true)}
           className="flex-[1.3]"
           icon={<Globe size={15} />}
@@ -163,6 +167,7 @@ export function renderAuthorization(
           type="button"
           variant="outlined"
           size="md"
+          disabled={starting || isSubmittingCallback}
           onClick={handleCopyAuthUrl}
           className="flex-1"
           icon={urlCopied ? <Check size={14} className="text-[var(--studio-status-success)]" /> : <Copy size={14} />}
@@ -196,7 +201,7 @@ export function renderAuthorization(
         </div>
       )}
 
-      {renderManualCallbackBox(t, manualCallback, setManualCallback, isSubmittingCallback, submitManualCallback)}
+      {renderManualCallbackBox(t, manualCallback, setManualCallback, isSubmittingCallback || starting, submitManualCallback)}
     </div>
   );
 }

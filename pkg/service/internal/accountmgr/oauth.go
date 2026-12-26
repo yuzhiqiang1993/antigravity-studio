@@ -19,8 +19,7 @@ func (s *Service) StartGoogleOAuth(openBrowser bool) (*auth.OAuthURLResponse, er
 
 // StartGoogleOAuthWithOptions 支持指定浏览器/Profile 拉起 Google OAuth，并在授权成功后可选自动绑定给新账号。
 func (s *Service) StartGoogleOAuthWithOptions(opts model.StartOAuthBrowserOptions) (*auth.OAuthURLResponse, error) {
-	s.recordPendingOAuthBind(opts)
-	return s.OAuth.StartOAuthFlowWithOpener(opts.OpenBrowser, nil, s.buildOAuthOpener("", opts.Target))
+	return s.startOAuth(nil, opts)
 }
 
 // StartAccountReauthorization 补授权始终使用仓储中的真实邮箱和账号专属代理。
@@ -34,36 +33,52 @@ func (s *Service) StartAccountReauthorizationWithOptions(accountID string, opts 
 	if err != nil || account.ID != accountID || !model.IsValidAccountEmail(account.Profile.Email) {
 		return nil, fmt.Errorf("目标账号不存在")
 	}
-	s.recordPendingOAuthBind(opts)
-	return s.OAuth.StartOAuthFlowWithOpener(opts.OpenBrowser, account, s.buildOAuthOpener(account.ID, opts.Target))
+	return s.startOAuth(account, opts)
 }
 
-func (s *Service) recordPendingOAuthBind(opts model.StartOAuthBrowserOptions) {
-	if s.SetPendingOAuthBind == nil {
-		return
+func (s *Service) startOAuth(account *model.AccountInfo, opts model.StartOAuthBrowserOptions) (*auth.OAuthURLResponse, error) {
+	if s.ClearPendingOAuthBind != nil {
+		s.ClearPendingOAuthBind()
 	}
-	if opts.AutoBindAccount && opts.Target != nil && opts.Target.Mode != model.BrowserTargetSystemDefault {
-		cp := *opts.Target
-		s.SetPendingOAuthBind(&cp)
-		return
+	var accountID string
+	if account != nil {
+		accountID = account.ID
+	} else if opts.Target == nil && opts.AutoBindAccount && s.Config != nil {
+		// 只解析一次，启动和绑定使用同一份全局设置。
+		target := s.Config.Get().ExternalBrowser.EffectiveDefaultTarget()
+		opts.Target = &target
 	}
-	s.SetPendingOAuthBind(nil)
-}
-
-func (s *Service) buildOAuthOpener(accountID string, override *model.BrowserLaunchTarget) func(context.Context, string) error {
-	if s.OpenBrowserURL == nil {
-		return nil
+	var opener func(context.Context, string) error
+	var result *model.ExternalURLOpenResult
+	if s.OpenBrowserURL != nil {
+		opener = func(ctx context.Context, targetURL string) error {
+			res, err := s.OpenBrowserURL(ctx, targetURL, accountID, opts.Target)
+			if err != nil || ctx.Err() != nil {
+				// 保留可复制的授权链接，不把可能含授权参数的启动错误返回给前端。
+				res = model.ExternalURLOpenResult{}
+			}
+			result = &res
+			return err
+		}
 	}
-	return func(ctx context.Context, targetURL string) error {
-		_, err := s.OpenBrowserURL(ctx, targetURL, accountID, override)
-		return err
+	resp, err := s.OAuth.StartOAuthFlowWithOpener(opts.OpenBrowser, account, opener)
+	if err != nil {
+		return nil, err
 	}
+	resp.BrowserOpen = result
+	if account == nil && opts.AutoBindAccount && opts.Target != nil && s.SetPendingOAuthBind != nil &&
+		result != nil && result.Opened && !result.UsedFallback && result.ResolvedLabel != model.BrowserTargetSystemDefault {
+		if target, err := model.NormalizeBrowserLaunchTarget(*opts.Target); err == nil && target.Mode != model.BrowserTargetSystemDefault {
+			s.SetPendingOAuthBind(resp.State, target)
+		}
+	}
+	return resp, nil
 }
 
 // CancelOAuthFlow 取消当前正在进行的 Google OAuth 流程
 func (s *Service) CancelOAuthFlow() {
-	if s.SetPendingOAuthBind != nil {
-		s.SetPendingOAuthBind(nil)
+	if s.ClearPendingOAuthBind != nil {
+		s.ClearPendingOAuthBind()
 	}
 	s.OAuth.CancelAuthorization()
 }
@@ -73,11 +88,15 @@ func (s *Service) WaitForOAuthResult(timeoutSeconds int) (*model.AccountInfo, er
 	if timeoutSeconds <= 0 {
 		timeoutSeconds = defaultOAuthWaitSeconds
 	}
-	acc, err := s.OAuth.WaitForOAuthResult(time.Duration(timeoutSeconds) * time.Second)
+	acc, state, err := s.OAuth.WaitForOAuthResultWithState(time.Duration(timeoutSeconds) * time.Second)
 	if err != nil {
 		return nil, err
 	}
-	return s.commitSignIn(acc)
+	saved, err := s.commitSignIn(acc)
+	if err == nil && saved != nil && s.ApplyPendingOAuthBind != nil {
+		s.ApplyPendingOAuthBind(state, saved.ID)
+	}
+	return saved, err
 }
 
 func (s *Service) commitSignIn(acc *model.AccountInfo) (*model.AccountInfo, error) {
@@ -93,9 +112,6 @@ func (s *Service) commitSignIn(acc *model.AccountInfo) (*model.AccountInfo, erro
 		return nil, fmt.Errorf("登录的账号已被移除")
 	}
 	s.Sync.ClearAccountTombstones(acc.Profile.Email)
-	if s.ApplyPendingOAuthBind != nil {
-		s.ApplyPendingOAuthBind(acc.ID)
-	}
 	s.emitMutation()
 	s.RefreshAfterSignIn(acc)
 	projected := ForIPC(*acc)
@@ -132,7 +148,7 @@ func (s *Service) SubmitOAuthCode(rawInput string) (*model.AccountInfo, error) {
 		return nil, err
 	}
 	// 手动换票已成功，关闭本次授权启动的本地回调监听
-	manager.CancelAuthorization()
+	s.CancelOAuthFlow()
 	projected, err := s.commitSignIn(acc)
 	if err != nil {
 		return nil, fmt.Errorf("保存新账号失败: %w", err)
