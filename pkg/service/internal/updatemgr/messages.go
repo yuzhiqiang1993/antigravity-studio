@@ -13,6 +13,7 @@ var (
 		"pt-BR": "É necessário atualizar para v%s. Abra o Antigravity Studio para atualizar.",
 		"id":    "Pembaruan ke v%s diperlukan. Buka Antigravity Studio untuk memperbarui.",
 		"vi":    "Cần cập nhật lên v%s. Mở Antigravity Studio để nâng cấp.",
+		"ru":    "Требуется обновление до v%s. Откройте Antigravity Studio для обновления.",
 	}
 	msgUpdateReady = model.LocalizedMessage{
 		"zh-CN": "新版本 v%s 已下载就绪，重启即可完成升级。",
@@ -24,6 +25,7 @@ var (
 		"pt-BR": "A versão v%s foi baixada. Reinicie para atualizar.",
 		"id":    "Versi v%s sudah diunduh. Mulai ulang untuk memperbarui.",
 		"vi":    "Đã tải xong phiên bản v%s. Khởi động lại để cập nhật.",
+		"ru":    "Версия v%s загружена. Перезапустите приложение для обновления.",
 	}
 	msgUpdateAvailable = model.LocalizedMessage{
 		"zh-CN": "发现新版本 v%s，可打开应用查看更新详情。",
@@ -35,5 +37,6 @@ var (
 		"pt-BR": "A nova versão v%s está disponível. Abra o aplicativo para ver os detalhes.",
 		"id":    "Versi baru v%s tersedia. Buka aplikasi untuk melihat detailnya.",
 		"vi":    "Có phiên bản mới v%s. Mở ứng dụng để xem chi tiết.",
+		"ru":    "Доступна новая версия v%s. Откройте приложение, чтобы узнать подробности.",
 	}
 )

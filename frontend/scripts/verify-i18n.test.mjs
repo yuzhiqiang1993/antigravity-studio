@@ -39,3 +39,16 @@ test('西语区域标签和葡语别名共用已注册的文案，数量取原�
   assert.equal(translateMessage('pt', 'sessionsDeleteSuccess', { count: 1 }), 'Foi excluída 1 sessão');
   assert.equal(translateMessage('pt-BR', 'sessionsDeleteSuccess', countParams(1001, 'pt-BR')), 'Foram excluídas 1.001 sessões');
 });
+
+test('俄语根据原始数值选择词形，11 至 14 与 21 至 24 采用不同规则', () => {
+  for (const [count, unit] of [
+    [0, 'аккаунтов'], [1, 'аккаунт'], [2, 'аккаунта'], [5, 'аккаунтов'],
+    [11, 'аккаунтов'], [12, 'аккаунтов'], [14, 'аккаунтов'],
+    [21, 'аккаунт'], [22, 'аккаунта'], [24, 'аккаунта'], [25, 'аккаунтов'],
+  ]) {
+    assert.equal(translateMessage('ru-RU', 'trayDispatchPoolCountLabel', { count }), `${count} ${unit}`);
+  }
+  assert.equal(translateMessage('ru', 'trayDispatchPoolCountLabel', countParams(1021, 'ru')), '1 021 аккаунт');
+  assert.equal(translateMessage('ru', 'sessionsTurnsUnit', { count: 22 }), ' хода');
+  assert.equal(translateMessage('ru', 'providerModelSelectionHint', { total: 21 }).startsWith('Загружена 21 модель.'), true);
+});

@@ -3,6 +3,7 @@ import { pluralTemplate, type PluralDictionary } from './plural.ts';
 import { enUSPlurals } from './locales/en-US/plurals.ts';
 import { esPlurals } from './locales/es/plurals.ts';
 import { ptBRPlurals } from './locales/pt-BR/plurals.ts';
+import { ruPlurals } from './locales/ru/plurals.ts';
 import { DEFAULT_LANGUAGE, normalizeLanguage } from './language.ts';
 import { zhCN } from './locales/zh-CN/index.ts';
 import { enUS } from './locales/en-US/index.ts';
@@ -13,6 +14,7 @@ import { es } from './locales/es/index.ts';
 import { ptBR } from './locales/pt-BR/index.ts';
 import { id } from './locales/id/index.ts';
 import { vi } from './locales/vi/index.ts';
+import { ru } from './locales/ru/index.ts';
 import type { I18nDictionary, I18nKey, SupportedLanguage, TranslationParams } from './types.ts';
 
 export { fillTemplate as interpolateMessage };
@@ -29,6 +31,7 @@ const dictionaries: Record<SupportedLanguage, I18nDictionary> = {
   'pt-BR': ptBR,
   id,
   vi,
+  ru,
 };
 
 // 不同语种可用不同的词形。未声明变体时使用业务词典的默认句子。
@@ -36,6 +39,7 @@ export const pluralDictionaries = new Map<I18nDictionary, { language: SupportedL
   [enUS, { language: 'en-US', forms: enUSPlurals }],
   [es, { language: 'es', forms: esPlurals }],
   [ptBR, { language: 'pt-BR', forms: ptBRPlurals }],
+  [ru, { language: 'ru', forms: ruPlurals }],
 ]);
 
 export function dictionaryFor(language?: string | null): I18nDictionary {

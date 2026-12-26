@@ -13,6 +13,7 @@ var (
 		"pt-BR": "Falha na autorização",
 		"id":    "Otorisasi gagal",
 		"vi":    "Ủy quyền thất bại",
+		"ru":    "Ошибка авторизации",
 	}
 	msgGoogleAuthError = model.LocalizedMessage{
 		"zh-CN": "Google 返回错误：%s",
@@ -24,6 +25,7 @@ var (
 		"pt-BR": "O Google retornou um erro: %s",
 		"id":    "Google mengembalikan kesalahan: %s",
 		"vi":    "Google trả về lỗi: %s",
+		"ru":    "Google вернул ошибку: %s",
 	}
 	msgAuthRetry = model.LocalizedMessage{
 		"zh-CN": "关闭这个标签页，回到 Studio 重新授权。",
@@ -35,6 +37,7 @@ var (
 		"pt-BR": "Feche esta aba e tente novamente no Studio.",
 		"id":    "Tutup tab ini dan coba lagi di Studio.",
 		"vi":    "Đóng thẻ này rồi thử lại trong Studio.",
+		"ru":    "Закройте эту вкладку и повторите авторизацию в Studio.",
 	}
 	msgAuthInvalid = model.LocalizedMessage{
 		"zh-CN": "授权校验未通过",
@@ -46,6 +49,7 @@ var (
 		"pt-BR": "Não foi possível verificar a autorização",
 		"id":    "Otorisasi tidak dapat diverifikasi",
 		"vi":    "Không thể xác minh ủy quyền",
+		"ru":    "Не удалось проверить авторизацию",
 	}
 	msgAuthStale = model.LocalizedMessage{
 		"zh-CN": "授权链接可能已失效，或来自其他窗口。",
@@ -57,6 +61,7 @@ var (
 		"pt-BR": "O link de autorização pode ter expirado ou pertencer a outra janela.",
 		"id":    "Tautan otorisasi mungkin kedaluwarsa atau berasal dari jendela lain.",
 		"vi":    "Liên kết ủy quyền có thể đã hết hạn hoặc đến từ cửa sổ khác.",
+		"ru":    "Ссылка авторизации могла устареть или быть открыта из другого окна.",
 	}
 	msgAuthIncomplete = model.LocalizedMessage{
 		"zh-CN": "授权未完成",
@@ -68,6 +73,7 @@ var (
 		"pt-BR": "Autorização incompleta",
 		"id":    "Otorisasi belum selesai",
 		"vi":    "Ủy quyền chưa hoàn tất",
+		"ru":    "Авторизация не завершена",
 	}
 	msgExchangeFailed = model.LocalizedMessage{
 		"zh-CN": "未能从 Google 获取凭据：%s",
@@ -79,6 +85,7 @@ var (
 		"pt-BR": "Não foi possível obter as credenciais do Google: %s",
 		"id":    "Tidak dapat memperoleh kredensial dari Google: %s",
 		"vi":    "Không thể lấy thông tin xác thực từ Google: %s",
+		"ru":    "Не удалось получить учётные данные от Google: %s",
 	}
 	msgCheckProxy = model.LocalizedMessage{
 		"zh-CN": "检查系统代理或 Studio 的「设置 → 网络代理」后重新授权。也可以复制地址栏中的链接，粘贴到 Studio 里重试。",
@@ -90,6 +97,7 @@ var (
 		"pt-BR": "Verifique o proxy do sistema ou as configurações de proxy do Studio e tente novamente. Você também pode copiar a URL da barra de endereços e colá-la no Studio.",
 		"id":    "Periksa proksi sistem atau pengaturan proksi di Studio, lalu coba lagi. Anda juga dapat menyalin URL dari bilah alamat dan menempelkannya di Studio.",
 		"vi":    "Kiểm tra proxy hệ thống hoặc cài đặt proxy trong Studio rồi thử lại. Bạn cũng có thể sao chép URL trên thanh địa chỉ và dán vào Studio.",
+		"ru":    "Проверьте системный прокси или настройки прокси в Studio и повторите попытку. Также можно скопировать URL из адресной строки и вставить его в Studio.",
 	}
 	msgAuthOK = model.LocalizedMessage{
 		"zh-CN": "授权成功",
@@ -101,6 +109,7 @@ var (
 		"pt-BR": "Autorização concluída",
 		"id":    "Otorisasi selesai",
 		"vi":    "Ủy quyền hoàn tất",
+		"ru":    "Авторизация завершена",
 	}
 	msgAuthLinked = model.LocalizedMessage{
 		"zh-CN": "已关联 Google 账号，正在同步额度。",
@@ -112,6 +121,7 @@ var (
 		"pt-BR": "Sua conta do Google foi vinculada. O Studio está sincronizando sua cota.",
 		"id":    "Akun Google terhubung. Studio sedang menyinkronkan kuota Anda.",
 		"vi":    "Tài khoản Google đã được liên kết. Studio đang đồng bộ hạn mức của bạn.",
+		"ru":    "Аккаунт Google привязан. Studio синхронизирует квоту.",
 	}
 	msgAuthClose = model.LocalizedMessage{
 		"zh-CN": "可以关闭这个标签页，回到 Studio 继续使用。",
@@ -123,5 +133,6 @@ var (
 		"pt-BR": "Você pode fechar esta aba e voltar ao Studio.",
 		"id":    "Anda dapat menutup tab ini dan kembali ke Studio.",
 		"vi":    "Bạn có thể đóng thẻ này và quay lại Studio.",
+		"ru":    "Можно закрыть эту вкладку и вернуться в Studio.",
 	}
 )

@@ -7,5 +7,6 @@
   "es": { "label": "Español", "aliases": [] },
   "pt-BR": { "label": "Português (Brasil)", "aliases": ["pt"] },
   "id": { "label": "Bahasa Indonesia", "aliases": [] },
-  "vi": { "label": "Tiếng Việt", "aliases": [] }
+  "vi": { "label": "Tiếng Việt", "aliases": [] },
+  "ru": { "label": "Русский", "aliases": [] }
 }

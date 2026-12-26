@@ -13,6 +13,7 @@ var (
 		"pt-BR": "Conexão oficial",
 		"id":    "Langsung resmi",
 		"vi":    "Kết nối chính thức",
+		"ru":    "Официальный канал",
 	}
 	msgGatewayRelay = model.LocalizedMessage{
 		"zh-CN": "网关转发",
@@ -24,6 +25,7 @@ var (
 		"pt-BR": "Via gateway",
 		"id":    "Penerusan gateway",
 		"vi":    "Chuyển tiếp qua cổng",
+		"ru":    "Через шлюз",
 	}
 	msgWeeklyBadge = model.LocalizedMessage{
 		"zh-CN": "周 %s",
@@ -35,6 +37,7 @@ var (
 		"pt-BR": "Sem. %s",
 		"id":    "Mgg %s",
 		"vi":    "Tuần %s",
+		"ru":    "Нед. %s",
 	}
 
 	msgReasonWeeklyReset = model.LocalizedMessage{
@@ -47,6 +50,7 @@ var (
 		"pt-BR": "Prioridade pela redefinição semanal mais próxima: %s",
 		"id":    "Prioritas reset mingguan terdekat: %s",
 		"vi":    "Ưu tiên tài khoản đặt lại hằng tuần sớm nhất: %s",
+		"ru":    "Приоритет ближайшего недельного сброса: %s",
 	}
 	msgReasonReuseBinding = model.LocalizedMessage{
 		"zh-CN": "沿用当前会话绑定账号：%s",
@@ -58,6 +62,7 @@ var (
 		"pt-BR": "Mantida a conta da sessão: %s",
 		"id":    "Mempertahankan akun sesi: %s",
 		"vi":    "Giữ tài khoản đã liên kết với phiên: %s",
+		"ru":    "Сохранён аккаунт сеанса: %s",
 	}
 	msgReasonBindAccount = model.LocalizedMessage{
 		"zh-CN": "已为当前会话绑定账号：%s",
@@ -69,6 +74,7 @@ var (
 		"pt-BR": "Conta vinculada à sessão: %s",
 		"id":    "Akun ditautkan ke sesi: %s",
 		"vi":    "Đã liên kết tài khoản với phiên: %s",
+		"ru":    "Аккаунт привязан к сеансу: %s",
 	}
 	msgReasonTemporaryAccount = model.LocalizedMessage{
 		"zh-CN": "当前模型权限临时切号（保留原绑定）：%s",
@@ -80,6 +86,7 @@ var (
 		"pt-BR": "Conta temporária por modelo (vínculo preservado): %s",
 		"id":    "Akun sementara sesuai model (tautan tetap): %s",
 		"vi":    "Tạm đổi tài khoản theo quyền mô hình (giữ liên kết): %s",
+		"ru":    "Временная смена аккаунта для модели (привязка сохранена): %s",
 	}
 	msgReasonPrimaryHost = model.LocalizedMessage{
 		"zh-CN": "优先使用客户端登录账号：%s",
@@ -91,6 +98,7 @@ var (
 		"pt-BR": "Preferência pela conta do cliente: %s",
 		"id":    "Utamakan akun yang masuk di klien: %s",
 		"vi":    "Ưu tiên tài khoản đăng nhập ứng dụng khách: %s",
+		"ru":    "Приоритет аккаунта клиента: %s",
 	}
 	msgReasonRelayDisabled = model.LocalizedMessage{
 		"zh-CN": "未开启账号轮换，直连宿主账号：%s",
@@ -102,6 +110,7 @@ var (
 		"pt-BR": "Encaminhamento desativado; conta do cliente: %s",
 		"id":    "Penerusan nonaktif; memakai akun klien: %s",
 		"vi":    "Đã tắt chuyển tiếp, dùng tài khoản ứng dụng khách: %s",
+		"ru":    "Ретрансляция выключена, используется аккаунт клиента: %s",
 	}
 	msgReasonPoolDisabled = model.LocalizedMessage{
 		"zh-CN": "账号调度已关闭，使用宿主账号：%s",
@@ -113,6 +122,7 @@ var (
 		"pt-BR": "Roteamento desativado; conta do cliente: %s",
 		"id":    "Perutean nonaktif; memakai akun klien: %s",
 		"vi":    "Đã tắt định tuyến, dùng tài khoản ứng dụng khách: %s",
+		"ru":    "Маршрутизация выключена, используется аккаунт клиента: %s",
 	}
 	msgReasonSingleAccount = model.LocalizedMessage{
 		"zh-CN": "单账号准入通过，使用账号：%s",
@@ -124,6 +134,7 @@ var (
 		"pt-BR": "Conta única aprovada: %s",
 		"id":    "Akun tunggal lolos pemeriksaan: %s",
 		"vi":    "Tài khoản đơn đã qua kiểm tra: %s",
+		"ru":    "Допущен единственный аккаунт: %s",
 	}
 	msgReasonFailover = model.LocalizedMessage{
 		"zh-CN": "主账号暂不可用，切至备用账号：%s",
@@ -135,6 +146,7 @@ var (
 		"pt-BR": "Conta principal indisponível; usando a reserva: %s",
 		"id":    "Akun utama tidak tersedia; beralih ke cadangan: %s",
 		"vi":    "Tài khoản chính không khả dụng, chuyển sang dự phòng: %s",
+		"ru":    "Основной аккаунт недоступен, переход на резервный: %s",
 	}
 	msgReasonKeepBackup = model.LocalizedMessage{
 		"zh-CN": "继续使用当前接力备用账号：%s",
@@ -146,6 +158,7 @@ var (
 		"pt-BR": "Mantida a conta de reserva: %s",
 		"id":    "Tetap memakai akun cadangan: %s",
 		"vi":    "Tiếp tục dùng tài khoản dự phòng: %s",
+		"ru":    "Продолжается работа с резервным аккаунтом: %s",
 	}
 	msgReasonNextBackup = model.LocalizedMessage{
 		"zh-CN": "请求异常自动重试，切换至下一备用账号：%s",
@@ -157,6 +170,7 @@ var (
 		"pt-BR": "Nova tentativa com a próxima conta de reserva: %s",
 		"id":    "Mencoba lagi dengan akun cadangan berikutnya: %s",
 		"vi":    "Thử lại với tài khoản dự phòng tiếp theo: %s",
+		"ru":    "Повтор с другим резервным аккаунтом: %s",
 	}
 	msgReasonPrimaryRestored = model.LocalizedMessage{
 		"zh-CN": "主账号已恢复可用，切回宿主账号：%s",
@@ -168,6 +182,7 @@ var (
 		"pt-BR": "Conta principal recuperada; retorno para: %s",
 		"id":    "Akun utama pulih; kembali ke: %s",
 		"vi":    "Tài khoản chính đã phục hồi, chuyển lại: %s",
+		"ru":    "Основной аккаунт восстановлен, возврат к: %s",
 	}
 	msgReasonAuxiliary = model.LocalizedMessage{
 		"zh-CN": "辅助轻量请求，免占绑定分配给 %s",
@@ -179,6 +194,7 @@ var (
 		"pt-BR": "Tarefa auxiliar sem vincular a sessão: %s",
 		"id":    "Tugas tambahan tanpa menautkan sesi: %s",
 		"vi":    "Tác vụ phụ, không liên kết phiên: %s",
+		"ru":    "Вспомогательная задача без привязки сеанса: %s",
 	}
 	msgReasonInheritBinding = model.LocalizedMessage{
 		"zh-CN": "继承父会话绑定账号：%s",
@@ -190,6 +206,7 @@ var (
 		"pt-BR": "Conta herdada da sessão principal: %s",
 		"id":    "Mengikuti akun sesi induk: %s",
 		"vi":    "Kế thừa tài khoản liên kết của phiên cha: %s",
+		"ru":    "Унаследован аккаунт родительского сеанса: %s",
 	}
 	msgReasonRoundRobin = model.LocalizedMessage{
 		"zh-CN": "按负载均衡分配给 %s",
@@ -201,6 +218,7 @@ var (
 		"pt-BR": "Distribuído por rodízio: %s",
 		"id":    "Dialokasikan bergiliran: %s",
 		"vi":    "Phân bổ luân phiên: %s",
+		"ru":    "Распределено по кругу: %s",
 	}
 	msgReasonRoundRobinRetry = model.LocalizedMessage{
 		"zh-CN": "遇到错误重试，按负载均衡分配给 %s",
@@ -212,6 +230,7 @@ var (
 		"pt-BR": "Nova tentativa por rodízio: %s",
 		"id":    "Dicoba ulang secara bergiliran: %s",
 		"vi":    "Thử lại theo luân phiên: %s",
+		"ru":    "Повторное распределение по кругу: %s",
 	}
 	msgReasonLastGasp = model.LocalizedMessage{
 		"zh-CN": "全部账号冷却中，启用保底账号：%s",
@@ -223,6 +242,7 @@ var (
 		"pt-BR": "Todas as contas estão em espera; conta de reserva: %s",
 		"id":    "Semua akun dalam masa jeda; memakai cadangan: %s",
 		"vi":    "Mọi tài khoản đang chờ, dùng dự phòng: %s",
+		"ru":    "Все аккаунты на паузе, используется резервный: %s",
 	}
 	msgReasonSoftBypass = model.LocalizedMessage{
 		"zh-CN": "断路器软放行试探：%s",
@@ -234,6 +254,7 @@ var (
 		"pt-BR": "Teste de recuperação do disjuntor: %s",
 		"id":    "Uji pemulihan pemutus sirkuit: %s",
 		"vi":    "Kiểm tra phục hồi bộ ngắt mạch: %s",
+		"ru":    "Проверка восстановления автоматического выключателя: %s",
 	}
 	msgReasonEligibleCandidate = model.LocalizedMessage{
 		"zh-CN": "按候选顺序分配给可用账号：%s",
@@ -245,6 +266,7 @@ var (
 		"pt-BR": "Usando a próxima conta elegível: %s",
 		"id":    "Memakai kandidat akun yang tersedia: %s",
 		"vi":    "Dùng tài khoản phù hợp theo thứ tự: %s",
+		"ru":    "Выбран следующий доступный аккаунт: %s",
 	}
 	msgReasonSingleOrRelayOff = model.LocalizedMessage{
 		"zh-CN": "单账号或未开启轮换，使用 %s",
@@ -256,6 +278,7 @@ var (
 		"pt-BR": "Conta única ou encaminhamento desativado; usando %s",
 		"id":    "Akun tunggal atau penerusan nonaktif; memakai %s",
 		"vi":    "Một tài khoản hoặc đã tắt chuyển tiếp, dùng %s",
+		"ru":    "Один аккаунт или ретрансляция выключена, используется %s",
 	}
 	msgReasonSingleOrRelayOffNoTarget = model.LocalizedMessage{
 		"zh-CN": "单账号或未开启轮换，使用 ",
@@ -267,6 +290,7 @@ var (
 		"pt-BR": "Conta única ou encaminhamento desativado",
 		"id":    "Akun tunggal atau penerusan nonaktif",
 		"vi":    "Một tài khoản hoặc đã tắt chuyển tiếp",
+		"ru":    "Один аккаунт или ретрансляция выключена",
 	}
 	msgReasonProvider = model.LocalizedMessage{
 		"zh-CN": "已由网关转换并路由至服务商 %s",
@@ -278,6 +302,7 @@ var (
 		"pt-BR": "Convertido e encaminhado pelo provedor %s",
 		"id":    "Dikonversi dan diteruskan melalui penyedia %s",
 		"vi":    "Đã chuyển đổi và định tuyến qua nhà cung cấp %s",
+		"ru":    "Преобразовано и направлено через провайдера %s",
 	}
 	msgReasonPoolRelay = model.LocalizedMessage{
 		"zh-CN": "已触发账号池接力，由 %s 承接本轮请求",
@@ -289,6 +314,7 @@ var (
 		"pt-BR": "Revezamento do grupo de contas; conta: %s",
 		"id":    "Penerusan grup akun aktif; akun: %s",
 		"vi":    "Chuyển tiếp nhóm tài khoản đang bật, tài khoản: %s",
+		"ru":    "Ретрансляция пула аккаунтов, обработка через: %s",
 	}
 	msgReasonHandledBy = model.LocalizedMessage{
 		"zh-CN": "由账号 %s 承接本轮请求",
@@ -300,6 +326,7 @@ var (
 		"pt-BR": "Conta que atendeu à solicitação: %s",
 		"id":    "Ditangani oleh akun %s",
 		"vi":    "Được xử lý bởi tài khoản %s",
+		"ru":    "Запрос обработан аккаунтом %s",
 	}
 	msgReasonRetried = model.PluralMessage{
 		"zh-CN": {Other: "%s（已重试 %d 次）"},
@@ -311,5 +338,6 @@ var (
 		"pt-BR": {One: "%s (%d nova tentativa)", Other: "%s (%d novas tentativas)"},
 		"id":    {Other: "%s (dicoba ulang %d kali)"},
 		"vi":    {Other: "%s (đã thử lại %d lần)"},
+		"ru":    {One: "%s (%d повтор)", Few: "%s (%d повтора)", Other: "%s (%d повторов)"},
 	}
 )
