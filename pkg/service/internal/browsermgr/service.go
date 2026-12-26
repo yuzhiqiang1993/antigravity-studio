@@ -3,6 +3,8 @@ package browsermgr
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -13,16 +15,41 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
-const defaultTestBrowserURL = "https://accounts.google.com/"
-
 type pendingOAuthBind struct {
 	target model.BrowserLaunchTarget
 }
 
-// Coordinator 保存进程内与 OAuth 联动的瞬时状态（零值安全，挂在 StudioService 上）。
+// Coordinator 保存进程内与 OAuth 联动及指纹 CDP 守护协程的瞬时状态（零值安全，挂在 StudioService 上）。
 type Coordinator struct {
 	mu          sync.Mutex
 	pendingBind *pendingOAuthBind
+	daemons     *browser.FingerprintDaemonRegistry
+}
+
+// DaemonRegistry 返回（惰性初始化）独立浏览器 CDP 指纹守护注册表。
+func (c *Coordinator) DaemonRegistry() *browser.FingerprintDaemonRegistry {
+	if c == nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.daemons == nil {
+		c.daemons = browser.NewFingerprintDaemonRegistry()
+	}
+	return c.daemons
+}
+
+// Close 优雅停止全部独立浏览器 CDP 指纹守护协程（仅断开守护通道，不强杀已打开的浏览器窗口）。
+func (c *Coordinator) Close() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	reg := c.daemons
+	c.mu.Unlock()
+	if reg != nil {
+		reg.Close()
+	}
 }
 
 // SetPendingOAuthBinding 记录下一次 OAuth 成功入库后需要自动绑定给新账号的浏览器目标。
@@ -69,11 +96,19 @@ type Service struct {
 	UpdateConfig func(func(*model.AppConfig) error) (model.AppConfig, error)
 }
 
-func (s *Service) profilesRoot() string {
+func (s *Service) defaultProfilesRoot() string {
 	if s.Paths == nil {
 		return ""
 	}
 	return s.Paths.BrowserProfilesDir()
+}
+
+func (s *Service) profilesRoot() string {
+	cfg := s.currentBrowserConfig()
+	if custom := strings.TrimSpace(cfg.ProfilesRootDir); custom != "" {
+		return filepath.Clean(custom)
+	}
+	return s.defaultProfilesRoot()
 }
 
 func (s *Service) currentBrowserConfig() model.ExternalBrowserConfig {
@@ -98,21 +133,69 @@ func (s *Service) saveBrowserConfig(mutate func(*model.ExternalBrowserConfig) er
 	})
 }
 
-// ListEnvironment 扫描本机浏览器与系统 Profile，并组装所有托管 Profile 视图（含运行态与磁盘占用）。
+// ListEnvironment 扫描本机浏览器、系统 Profile、托管独立环境及本机可用代理候选，并计算每个环境的生效代理状态。
 func (s *Service) ListEnvironment() model.BrowserEnvironmentSnapshot {
-	cfg := s.currentBrowserConfig()
 	rootDir := s.profilesRoot()
+	s.reconcileSharedProfiles(rootDir)
+
+	var appCfg model.AppConfig
+	if s.Config != nil {
+		appCfg = s.Config.Get()
+	}
+	cfg := appCfg.ExternalBrowser
+	var accounts []model.AccountInfo
+	if s.Accounts != nil {
+		accounts = s.Accounts.AccountsSnapshotReadOnly()
+	}
 	browsers, sysProfiles := browser.ScanEnvironment(cfg.CustomBrowsers)
-	running := browser.RunningManagedProfileIDs(rootDir)
+	extraDirs := collectExternalProfileDirs(rootDir, cfg.ManagedProfiles)
+	running := browser.RunningManagedProfileDirs(rootDir, extraDirs)
+	proxyHints := browser.ScanLocalProxyHints(appCfg.OutboundProxy, accounts)
 
 	browserByID := make(map[string]model.DetectedBrowser, len(browsers))
 	for _, b := range browsers {
 		browserByID[b.ID] = b
 	}
+	accountsByID := make(map[string]model.AccountInfo, len(accounts))
+	for _, acc := range accounts {
+		accountsByID[acc.ID] = acc
+	}
 
+	boundByProfile, bindings := buildBindingIndexes(cfg.AccountBindings)
+	managedViews := buildManagedProfileViews(
+		cfg.ManagedProfiles, rootDir, browserByID, boundByProfile, accountsByID,
+		appCfg.OutboundProxy, proxyHints, running,
+	)
+
+	return model.BrowserEnvironmentSnapshot{
+		Browsers:               browsers,
+		SystemProfiles:         sysProfiles,
+		ManagedProfiles:        managedViews,
+		DefaultTarget:          cfg.EffectiveDefaultTarget(),
+		AccountBindings:        bindings,
+		ProfilesRootDir:        rootDir,
+		DefaultProfilesRootDir: s.defaultProfilesRoot(),
+		LaunchURLs:             cfg.EffectiveLaunchURLs(),
+		DefaultLaunchURLs:      []string{model.DefaultBrowserLaunchURL},
+		LocalProxyHints:        proxyHints,
+	}
+}
+
+func collectExternalProfileDirs(rootDir string, profiles []model.ManagedBrowserProfile) []string {
+	var extras []string
+	for _, mp := range profiles {
+		dirPath, isExternal, err := browser.ResolveManagedProfileDir(rootDir, mp)
+		if err == nil && isExternal {
+			extras = append(extras, dirPath)
+		}
+	}
+	return extras
+}
+
+func buildBindingIndexes(raw map[string]model.BrowserLaunchTarget) (map[string][]string, map[string]model.BrowserLaunchTarget) {
 	boundByProfile := make(map[string][]string)
-	bindings := make(map[string]model.BrowserLaunchTarget, len(cfg.AccountBindings))
-	for accID, target := range cfg.AccountBindings {
+	bindings := make(map[string]model.BrowserLaunchTarget, len(raw))
+	for accID, target := range raw {
 		bindings[accID] = target
 		if target.Mode == model.BrowserTargetManagedProfile && target.ProfileID != "" {
 			boundByProfile[target.ProfileID] = append(boundByProfile[target.ProfileID], accID)
@@ -121,11 +204,23 @@ func (s *Service) ListEnvironment() model.BrowserEnvironmentSnapshot {
 	for pid := range boundByProfile {
 		slices.Sort(boundByProfile[pid])
 	}
+	return boundByProfile, bindings
+}
 
-	managedViews := make([]model.ManagedBrowserProfileView, 0, len(cfg.ManagedProfiles))
-	for _, mp := range cfg.ManagedProfiles {
+func buildManagedProfileViews(
+	profiles []model.ManagedBrowserProfile,
+	rootDir string,
+	browserByID map[string]model.DetectedBrowser,
+	boundByProfile map[string][]string,
+	accountsByID map[string]model.AccountInfo,
+	globalOutbound model.OutboundProxyConfig,
+	proxyHints []model.LocalProxyHint,
+	running map[string]bool,
+) []model.ManagedBrowserProfileView {
+	views := make([]model.ManagedBrowserProfileView, 0, len(profiles))
+	for _, mp := range profiles {
 		bInfo := browserByID[mp.BrowserID]
-		dirPath, _ := browser.SafeManagedProfileDir(rootDir, mp.ID)
+		dirPath, isExternal, _ := browser.ResolveManagedProfileDir(rootDir, mp)
 		bound := boundByProfile[mp.ID]
 		if bound == nil {
 			bound = []string{}
@@ -134,65 +229,144 @@ func (s *Service) ListEnvironment() model.BrowserEnvironmentSnapshot {
 		if browserName == "" {
 			browserName = mp.BrowserID
 		}
-		managedViews = append(managedViews, model.ManagedBrowserProfileView{
-			ID:               mp.ID,
-			Name:             mp.Name,
-			BrowserID:        mp.BrowserID,
-			BrowserName:      browserName,
-			BrowserEngine:    bInfo.Engine,
-			BrowserAvailable: bInfo.Available,
-			ProxyMode:        model.NormalizeBrowserProxyMode(mp.ProxyMode),
-			Note:             mp.Note,
-			DirectoryPath:    dirPath,
-			DiskBytes:        browser.ComputeDirSize(dirPath),
-			IsRunning:        running[mp.ID],
-			BoundAccountIDs:  bound,
-			CreatedAt:        mp.CreatedAt,
-			UpdatedAt:        mp.UpdatedAt,
+		var detectedEmail string
+		if bInfo.Engine == model.BrowserEngineChromium || bInfo.Engine == "" {
+			detectedEmail = browser.DetectManagedProfileEmail(dirPath)
+		}
+		var customProxy *model.BrowserCustomProxy
+		if mp.CustomProxy != nil {
+			cp := *mp.CustomProxy
+			customProxy = &cp
+		}
+		var accProxy *model.AccountProxyConfig
+		var boundEmail string
+		if len(bound) == 1 {
+			acc := accountsByID[bound[0]]
+			accProxy = acc.ProxyConfig
+			boundEmail = acc.Profile.Email
+		}
+		proxyRes := browser.ResolveEffectiveProxy(bInfo.Engine, mp.ProxyMode, mp.CustomProxy, accProxy, globalOutbound)
+		hintTZ, hintRegion := "", ""
+		if matched, ok := browser.MatchLocalProxyHint(proxyHints, proxyRes.Host, proxyRes.Port); ok {
+			hintTZ, hintRegion = matched.Timezone, matched.Region
+		}
+		var fpOverride *model.BrowserFingerprintOverride
+		if mp.FingerprintOverride != nil {
+			ov := *mp.FingerprintOverride
+			fpOverride = &ov
+		}
+		tzMode := model.NormalizeBrowserTimezoneMode(mp.TimezoneMode)
+		fpMode := model.NormalizeBrowserFingerprintMode(mp.FingerprintMode)
+		fpID, fpSummary := "", ""
+		var effectiveFP *model.BrowserFingerprintView
+		if fpMode == model.BrowserFingerprintModeIsolated && (bInfo.Engine == model.BrowserEngineChromium || bInfo.Engine == "") {
+			seed := browser.ResolveFingerprintSeed(mp.FingerprintSeed, boundEmail, dirPath, detectedEmail, mp.ID)
+			fp := browser.ApplyFingerprintOverride(browser.DeriveAccountFingerprint(seed), mp.FingerprintOverride)
+			fpID = fp.FingerprintID
+			fpSummary = browser.FormatFingerprintSummary(fp)
+			customized := strings.TrimSpace(mp.FingerprintSeed) != "" || mp.FingerprintOverride != nil
+			effectiveFP = browser.ToFingerprintView(fp, customized)
+		}
+		views = append(views, model.ManagedBrowserProfileView{
+			ID:                   mp.ID,
+			Name:                 mp.Name,
+			BrowserID:            mp.BrowserID,
+			BrowserName:          browserName,
+			BrowserEngine:        bInfo.Engine,
+			BrowserAvailable:     bInfo.Available,
+			ProxyMode:            model.NormalizeBrowserProxyMode(mp.ProxyMode),
+			CustomProxy:          customProxy,
+			TimezoneMode:         tzMode,
+			Timezone:             mp.Timezone,
+			Language:             mp.Language,
+			FingerprintMode:      fpMode,
+			FingerprintSeed:      mp.FingerprintSeed,
+			FingerprintOverride:  fpOverride,
+			EffectiveFingerprint: effectiveFP,
+			FingerprintID:        fpID,
+			FingerprintSummary:   fpSummary,
+			ExtraArgs:            mp.ExtraArgs,
+			EffectiveProxy:       proxyRes.ProxyURL,
+			EffectiveProxyStatus: proxyRes.Status,
+			EffectiveProxyNote:   proxyRes.Note,
+			EffectiveTimezone:    browser.ResolveEffectiveTimezone(tzMode, mp.Timezone, hintTZ, hintRegion),
+			Note:                 mp.Note,
+			DirectoryPath:        dirPath,
+			FolderName:           filepath.Base(dirPath),
+			IsExternalDir:        isExternal,
+			DetectedEmail:        detectedEmail,
+			DiskBytes:            browser.ComputeDirSize(dirPath),
+			IsRunning:            browser.IsProfileDirRunning(running, dirPath),
+			BoundAccountIDs:      bound,
+			CreatedAt:            mp.CreatedAt,
+			UpdatedAt:            mp.UpdatedAt,
 		})
 	}
-
-	return model.BrowserEnvironmentSnapshot{
-		Browsers:        browsers,
-		SystemProfiles:  sysProfiles,
-		ManagedProfiles: managedViews,
-		DefaultTarget:   cfg.EffectiveDefaultTarget(),
-		AccountBindings: bindings,
-		ProfilesRootDir: rootDir,
-	}
+	return views
 }
 
-// OpenURL 统一按「覆盖目标 > 账号绑定 > 全局默认 > 系统默认」打开外链，并自动解析代理透传。
+// OpenURL 统一按「覆盖目标 > 账号绑定 > 全局默认 > 系统默认」打开外链，并执行代理防风控与时区透传。
 func (s *Service) OpenURL(ctx context.Context, rawURL string, accountID string, override *model.BrowserLaunchTarget) (model.ExternalURLOpenResult, error) {
-	if strings.TrimSpace(rawURL) == "" {
-		rawURL = defaultTestBrowserURL
+	return s.OpenURLs(ctx, []string{rawURL}, accountID, override)
+}
+
+// LaunchBrowserSession 主动拉起指定账号或 Profile 的独立浏览器窗口；未传 primaryURL 时按用户配置的启动网址列表打开（默认 Google 首页）。
+func (s *Service) LaunchBrowserSession(ctx context.Context, accountID string, override *model.BrowserLaunchTarget, primaryURL string) (model.ExternalURLOpenResult, error) {
+	if primary := strings.TrimSpace(primaryURL); primary != "" {
+		return s.OpenURLs(ctx, []string{primary}, accountID, override)
+	}
+	return s.OpenURLs(ctx, s.currentBrowserConfig().EffectiveLaunchURLs(), accountID, override)
+}
+
+// OpenURLs 在同一浏览器窗口中打开一组 http/https 链接（首条为主页，后续作为附带标签页）。
+func (s *Service) OpenURLs(ctx context.Context, urls []string, accountID string, override *model.BrowserLaunchTarget) (model.ExternalURLOpenResult, error) {
+	var cleaned []string
+	for _, raw := range urls {
+		if trimmed := strings.TrimSpace(raw); trimmed != "" {
+			cleaned = append(cleaned, trimmed)
+		}
+	}
+	if len(cleaned) == 0 {
+		cleaned = []string{model.DefaultBrowserLaunchURL}
 	}
 	var appCfg model.AppConfig
 	if s.Config != nil {
 		appCfg = s.Config.Get()
 	}
+	var accounts []model.AccountInfo
+	if s.Accounts != nil {
+		accounts = s.Accounts.AccountsSnapshotReadOnly()
+	}
 	effectiveTarget := browser.ResolveEffectiveTarget(appCfg.ExternalBrowser, accountID, override)
-	accountProxy := s.resolveAccountProxyForLaunch(appCfg.ExternalBrowser, accountID, effectiveTarget)
-	return browser.OpenURL(ctx, rawURL, browser.OpenOptions{
-		Config:         appCfg.ExternalBrowser,
-		ProfilesRoot:   s.profilesRoot(),
-		AccountID:      accountID,
-		AccountProxy:   accountProxy,
-		GlobalOutbound: appCfg.OutboundProxy,
-		ExplicitTarget: override,
+	accountProxy, accountEmail := s.resolveAccountContextForLaunch(appCfg.ExternalBrowser, accountID, effectiveTarget)
+	var hints []model.LocalProxyHint
+	if effectiveTarget.Mode == model.BrowserTargetManagedProfile {
+		hints = browser.ScanLocalProxyHints(appCfg.OutboundProxy, accounts)
+	}
+	return browser.OpenURL(ctx, cleaned[0], browser.OpenOptions{
+		Config:             appCfg.ExternalBrowser,
+		ProfilesRoot:       s.profilesRoot(),
+		AccountID:          accountID,
+		AccountEmail:       accountEmail,
+		AccountProxy:       accountProxy,
+		GlobalOutbound:     appCfg.OutboundProxy,
+		LocalProxyHints:    hints,
+		ExplicitTarget:     override,
+		ExtraURLs:          cleaned[1:],
+		FingerprintDaemons: s.Coord.DaemonRegistry(),
 	})
 }
 
-func (s *Service) resolveAccountProxyForLaunch(
+func (s *Service) resolveAccountContextForLaunch(
 	cfg model.ExternalBrowserConfig,
 	accountID string,
 	effectiveTarget model.BrowserLaunchTarget,
-) *model.AccountProxyConfig {
+) (*model.AccountProxyConfig, string) {
 	if s.Accounts == nil {
-		return nil
+		return nil, ""
 	}
 	lookupID := strings.TrimSpace(accountID)
-	// 从管理面板直接打开某托管环境时，若仅绑定了单个账号则自动继承该账号代理。
+	// 从管理面板直接打开某托管环境时，若仅绑定了单个账号则自动继承该账号代理与邮箱指纹种子。
 	if lookupID == "" && effectiveTarget.Mode == model.BrowserTargetManagedProfile && effectiveTarget.ProfileID != "" {
 		var matched []string
 		for accID, target := range cfg.AccountBindings {
@@ -205,14 +379,52 @@ func (s *Service) resolveAccountProxyForLaunch(
 		}
 	}
 	if lookupID == "" {
-		return nil
+		return nil, ""
 	}
 	for _, acc := range s.Accounts.AccountsSnapshotReadOnly() {
 		if acc.ID == lookupID {
-			return acc.ProxyConfig
+			return acc.ProxyConfig, strings.TrimSpace(acc.Profile.Email)
 		}
 	}
-	return nil
+	return nil, ""
+}
+
+// SetProfilesRootDir 设置自定义共享 Profile 根目录；传入空串恢复各平台默认中性目录。
+func (s *Service) SetProfilesRootDir(rawDir string) error {
+	trimmed := strings.TrimSpace(rawDir)
+	if trimmed == "" {
+		return s.saveBrowserConfig(func(cfg *model.ExternalBrowserConfig) error {
+			cfg.ProfilesRootDir = ""
+			return nil
+		})
+	}
+	absDir, err := filepath.Abs(trimmed)
+	if err != nil {
+		return fmt.Errorf("invalid profiles directory: %w", err)
+	}
+	cleaned := filepath.Clean(absDir)
+	if cleaned == filepath.Dir(cleaned) {
+		return fmt.Errorf("refusing to use filesystem root as profiles directory")
+	}
+	if err := os.MkdirAll(cleaned, 0o700); err != nil {
+		return fmt.Errorf("create profiles directory: %w", err)
+	}
+	defaultDir := s.defaultProfilesRoot()
+	if defaultDir != "" && browser.NormalizeProfilePathKey(cleaned) == browser.NormalizeProfilePathKey(defaultDir) {
+		cleaned = ""
+	}
+	return s.saveBrowserConfig(func(cfg *model.ExternalBrowserConfig) error {
+		cfg.ProfilesRootDir = cleaned
+		return nil
+	})
+}
+
+// CloseAllManagedProfiles 一键优雅关闭所有正在运行的托管浏览器实例。
+func (s *Service) CloseAllManagedProfiles() (int, error) {
+	cfg := s.currentBrowserConfig()
+	rootDir := s.profilesRoot()
+	extraDirs := collectExternalProfileDirs(rootDir, cfg.ManagedProfiles)
+	return browser.CloseAllManagedProfileDirs(rootDir, extraDirs)
 }
 
 // SetDefaultTarget 设置全局默认外链浏览器目标。

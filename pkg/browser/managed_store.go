@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // GenerateManagedProfileID 生成仅含安全字符的托管 Profile 唯一标识（bp_<12hex>）。
@@ -24,22 +26,9 @@ func GenerateCustomBrowserID() string {
 	return "custom_" + hex.EncodeToString(raw[:])
 }
 
-// IsValidManagedProfileID 校验托管 Profile ID 仅含字母、数字、下划线和连字符，防路径穿越。
+// IsValidManagedProfileID 校验托管 Profile ID（兼容 bp_<hex> 及规范化邮箱目录名，防路径穿越）。
 func IsValidManagedProfileID(id string) bool {
-	if len(id) == 0 || len(id) > 64 {
-		return false
-	}
-	if strings.HasPrefix(id, ".") || strings.Contains(id, "..") {
-		return false
-	}
-	for i := 0; i < len(id); i++ {
-		ch := id[i]
-		isAlphaNum := (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')
-		if !isAlphaNum && ch != '_' && ch != '-' {
-			return false
-		}
-	}
-	return true
+	return IsValidManagedProfileDirName(id)
 }
 
 // SafeManagedProfileDir 返回严格位于 rootDir 内部的托管 Profile 绝对目录路径。
@@ -48,7 +37,7 @@ func SafeManagedProfileDir(rootDir, profileID string) (string, error) {
 	if cleanRoot == "" {
 		return "", fmt.Errorf("managed browser profiles root directory is empty")
 	}
-	if !IsValidManagedProfileID(profileID) {
+	if !IsValidManagedProfileDirName(profileID) {
 		return "", fmt.Errorf("invalid managed browser profile id: %q", profileID)
 	}
 	absRoot, err := filepath.Abs(cleanRoot)
@@ -56,11 +45,42 @@ func SafeManagedProfileDir(rootDir, profileID string) (string, error) {
 		return "", fmt.Errorf("resolve profiles root: %w", err)
 	}
 	target := filepath.Join(absRoot, profileID)
-	rel, err := filepath.Rel(absRoot, target)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+	if !isStrictChildPath(absRoot, target) {
 		return "", fmt.Errorf("managed profile path escapes root directory")
 	}
 	return target, nil
+}
+
+// ResolveManagedProfileDir 解析托管 Profile 的实际磁盘目录，同时标识其是否为共享根目录之外的外部挂载目录。
+func ResolveManagedProfileDir(rootDir string, mp model.ManagedBrowserProfile) (dirPath string, isExternal bool, err error) {
+	rawDir := strings.TrimSpace(mp.DirectoryPath)
+	if rawDir != "" && filepath.IsAbs(rawDir) {
+		cleaned := filepath.Clean(rawDir)
+		if cleaned == filepath.Dir(cleaned) {
+			return "", false, fmt.Errorf("refusing to use filesystem root as profile directory")
+		}
+		if absRoot, rootErr := filepath.Abs(strings.TrimSpace(rootDir)); rootErr == nil && strings.TrimSpace(rootDir) != "" {
+			if isStrictChildPath(absRoot, cleaned) {
+				return cleaned, false, nil
+			}
+		}
+		return cleaned, true, nil
+	}
+	folder := rawDir
+	if folder == "" {
+		folder = strings.TrimSpace(mp.ID)
+	}
+	target, safeErr := SafeManagedProfileDir(rootDir, folder)
+	return target, false, safeErr
+}
+
+// isStrictChildPath 判断 target 是否严格位于 absRoot 内部（非自身、非逃逸、非相对路径）。
+func isStrictChildPath(absRoot, target string) bool {
+	rel, err := filepath.Rel(absRoot, target)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+		return false
+	}
+	return true
 }
 
 // EnsureManagedProfileDir 创建（或确认存在）托管 Profile 目录，权限收紧为当前用户可访问。
@@ -75,13 +95,47 @@ func EnsureManagedProfileDir(rootDir, profileID string) (string, error) {
 	return dir, nil
 }
 
-// DeleteManagedProfileDir 安全删除托管 Profile 目录（严格禁止符号链接与根目录逃逸）。
+// EnsureManagedProfileDirAt 确保指定托管目录存在（外部挂载目录仅检查存在且非符号链接，不越权乱建无关系统路径）。
+func EnsureManagedProfileDirAt(dirPath string, isExternal bool) error {
+	info, err := os.Lstat(dirPath)
+	if err == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("refusing to use symlinked profile directory")
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("profile path is not a directory: %s", dirPath)
+		}
+		return nil
+	}
+	if !os.IsNotExist(err) {
+		return err
+	}
+	if isExternal {
+		return fmt.Errorf("external profile directory does not exist: %s", dirPath)
+	}
+	return os.MkdirAll(dirPath, 0o700)
+}
+
+// DeleteManagedProfileDir 安全删除位于 rootDir 内部的托管 Profile 目录。
 func DeleteManagedProfileDir(rootDir, profileID string) error {
 	dir, err := SafeManagedProfileDir(rootDir, profileID)
 	if err != nil {
 		return err
 	}
-	info, err := os.Lstat(dir)
+	return DeleteManagedProfileDirAt(rootDir, dir)
+}
+
+// DeleteManagedProfileDirAt 安全删除托管 Profile 目录；若位于 rootDir 之外（外部挂载目录）则拒绝物理删除。
+func DeleteManagedProfileDirAt(rootDir, dirPath string) error {
+	absRoot, err := filepath.Abs(strings.TrimSpace(rootDir))
+	if err != nil || strings.TrimSpace(rootDir) == "" {
+		return fmt.Errorf("invalid profiles root directory")
+	}
+	absTarget, err := filepath.Abs(strings.TrimSpace(dirPath))
+	if err != nil || !isStrictChildPath(absRoot, absTarget) {
+		return fmt.Errorf("refusing to delete directory outside managed profiles root")
+	}
+	info, err := os.Lstat(absTarget)
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -91,7 +145,7 @@ func DeleteManagedProfileDir(rootDir, profileID string) error {
 	if info.Mode()&os.ModeSymlink != 0 {
 		return fmt.Errorf("refusing to delete symlinked profile directory")
 	}
-	return os.RemoveAll(dir)
+	return os.RemoveAll(absTarget)
 }
 
 var managedCacheRelPaths = [][]string{
@@ -120,6 +174,11 @@ func ClearManagedProfileCache(rootDir, profileID string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	return ClearManagedProfileCacheAt(dir)
+}
+
+// ClearManagedProfileCacheAt 清理指定 Profile 目录内的渲染与脚本缓存，绝不触碰登录态。
+func ClearManagedProfileCacheAt(dir string) (int64, error) {
 	if !fileOrDirExists(dir) {
 		return 0, nil
 	}

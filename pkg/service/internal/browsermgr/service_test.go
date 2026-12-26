@@ -123,3 +123,88 @@ func TestCoordinatorPendingOAuthBindingConsumeOnce(t *testing.T) {
 		t.Fatal("expected pending binding to be consumed only once")
 	}
 }
+
+func TestSharedDirectoryAutoDiscoveryExternalMountAndCustomRoot(t *testing.T) {
+	svc, fakeExe := newTestBrowserService(t)
+	if err := svc.Accounts.ImportAuthenticatedAccount(model.AccountInfo{
+		ID:      "acc_alice",
+		Profile: model.AccountProfile{Email: "alice@gmail.com"},
+		Tokens:  model.OAuthTokens{RefreshToken: "test-refresh-token"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	custom, err := svc.AddCustomBrowser(model.AddCustomBrowserRequest{
+		Name: "Chromium", Engine: model.BrowserEngineChromium, ExecutablePath: fakeExe,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 模拟 AccountDock 迁入的邮箱目录
+	sharedRoot := svc.Paths.BrowserProfilesDir()
+	aliceDir := filepath.Join(sharedRoot, "alice@gmail.com")
+	if err := os.MkdirAll(filepath.Join(aliceDir, "Default"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(aliceDir, "Local State"), []byte(`{"profile":{"info_cache":{"Default":{"user_name":"alice@gmail.com"}}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	snap := svc.ListEnvironment()
+	if len(snap.ManagedProfiles) != 1 || snap.ManagedProfiles[0].ID != "alice@gmail.com" || snap.ManagedProfiles[0].DetectedEmail != "alice@gmail.com" {
+		t.Fatalf("expected auto-discovered alice profile, got %+v", snap.ManagedProfiles)
+	}
+	if got := snap.AccountBindings["acc_alice"]; got.ProfileID != "alice@gmail.com" {
+		t.Fatalf("expected acc_alice auto-bound on first discovery, got %+v", got)
+	}
+
+	// 用户手动解绑后，再次扫描不应擅自重新绑回。
+	if err := svc.BindAccountTarget("acc_alice", model.BrowserLaunchTarget{Mode: model.BrowserTargetSystemDefault}); err != nil {
+		t.Fatal(err)
+	}
+	snap2 := svc.ListEnvironment()
+	if _, rebound := snap2.AccountBindings["acc_alice"]; rebound {
+		t.Fatalf("expected manual unbind respected across scans")
+	}
+
+	// 外部挂载目录删除配置时绝不删除磁盘目录。
+	externalDir := filepath.Join(t.TempDir(), "external-chrome-dir")
+	if err := os.MkdirAll(externalDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(externalDir, "keep.txt")
+	if err := os.WriteFile(marker, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	extProfile, err := svc.CreateManagedProfile(model.CreateManagedBrowserProfileRequest{
+		Name:          "External Dir",
+		BrowserID:     custom.ID,
+		ProxyMode:     model.BrowserProxyModeCustom,
+		CustomProxy:   &model.BrowserCustomProxy{Protocol: model.OutboundProxyProtocolHTTP, Host: "127.0.0.1", Port: 7890},
+		DirectoryPath: externalDir,
+	})
+	if err != nil {
+		t.Fatalf("CreateManagedProfile external failed: %v", err)
+	}
+	if err := svc.DeleteManagedProfile(extProfile.ID); err != nil {
+		t.Fatalf("DeleteManagedProfile external failed: %v", err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("external directory must not be deleted on profile removal: %v", err)
+	}
+
+	// 自定义共享根目录切换与恢复默认。
+	customRoot := filepath.Join(t.TempDir(), "custom-profiles")
+	if err := svc.SetProfilesRootDir(customRoot); err != nil {
+		t.Fatalf("SetProfilesRootDir failed: %v", err)
+	}
+	if got := svc.ListEnvironment().ProfilesRootDir; got != customRoot {
+		t.Fatalf("expected custom root %q, got %q", customRoot, got)
+	}
+	if err := svc.SetProfilesRootDir(""); err != nil {
+		t.Fatalf("reset SetProfilesRootDir failed: %v", err)
+	}
+	if got := svc.ListEnvironment().ProfilesRootDir; got != sharedRoot {
+		t.Fatalf("expected default root %q, got %q", sharedRoot, got)
+	}
+}

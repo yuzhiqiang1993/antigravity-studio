@@ -2,7 +2,9 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 
@@ -11,15 +13,32 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
+// proxyGuardError 标识代理安全策略拒绝启动（Fail-Closed）；严禁静默回退到系统默认浏览器。
+type proxyGuardError struct {
+	reason string
+}
+
+func (e *proxyGuardError) Error() string { return e.reason }
+
 // OpenOptions 定义一次外链打开的完整上下文（优先级：ExplicitTarget > AccountBinding > DefaultTarget > 系统默认）。
 type OpenOptions struct {
-	Config         model.ExternalBrowserConfig
-	ProfilesRoot   string
-	AccountID      string
-	AccountProxy   *model.AccountProxyConfig
-	GlobalOutbound model.OutboundProxyConfig
-	ExplicitTarget *model.BrowserLaunchTarget
-	DisableFallbk  bool
+	Config             model.ExternalBrowserConfig
+	ProfilesRoot       string
+	AccountID          string
+	AccountEmail       string
+	AccountProxy       *model.AccountProxyConfig
+	GlobalOutbound     model.OutboundProxyConfig
+	LocalProxyHints    []model.LocalProxyHint
+	ExplicitTarget     *model.BrowserLaunchTarget
+	ExtraURLs          []string
+	FingerprintDaemons *FingerprintDaemonRegistry
+	DisableFallbk      bool
+	// checkProxyReachable 仅供单元测试注入；为空时对本地环回代理执行真实 300ms TCP 预检。
+	checkProxyReachable func(host string, port int) error
+	// checkProfileRunning 仅供单元测试注入；为空时扫描真实运行中的托管浏览器进程。
+	checkProfileRunning func(profileDir string) bool
+	// pickCDPPort 仅供单元测试注入；为空时从 18200..18899 挑选本地空闲端口。
+	pickCDPPort func(seedLo uint32) int
 	// launchProcess 仅供单元测试注入，生产代码始终直接拉起浏览器子进程。
 	launchProcess func(exePath string, args []string) error
 	// openSystemURL 仅供单元测试注入，生产代码复用 auth.OpenBrowserURL。
@@ -59,11 +78,23 @@ func ResolveEffectiveTarget(cfg model.ExternalBrowserConfig, accountID string, o
 	return cfg.EffectiveDefaultTarget()
 }
 
-// OpenURL 统一按配置目标拉起浏览器打开外部链接，失败时按需明确回退系统默认浏览器。
+// OpenURL 统一按配置目标拉起浏览器打开外部链接（支持通过 ExtraURLs 同窗附带打开如 IP 检测页）；
+// 代理防风控拦截（Fail-Closed）严禁回退系统默认浏览器。
 func OpenURL(ctx context.Context, rawURL string, opts OpenOptions) (model.ExternalURLOpenResult, error) {
 	targetURL, err := ValidateExternalURL(rawURL)
 	if err != nil {
 		return model.ExternalURLOpenResult{}, err
+	}
+	urls := []string{targetURL}
+	for _, extra := range opts.ExtraURLs {
+		if strings.TrimSpace(extra) == "" {
+			continue
+		}
+		validExtra, extraErr := ValidateExternalURL(extra)
+		if extraErr != nil {
+			return model.ExternalURLOpenResult{}, extraErr
+		}
+		urls = append(urls, validExtra)
 	}
 	systemOpener := opts.openSystemURL
 	if systemOpener == nil {
@@ -71,13 +102,15 @@ func OpenURL(ctx context.Context, rawURL string, opts OpenOptions) (model.Extern
 	}
 	target := ResolveEffectiveTarget(opts.Config, opts.AccountID, opts.ExplicitTarget)
 	if target.Mode == model.BrowserTargetSystemDefault {
-		if err := systemOpener(ctx, targetURL); err != nil {
-			return model.ExternalURLOpenResult{}, err
+		for _, u := range urls {
+			if err := systemOpener(ctx, u); err != nil {
+				return model.ExternalURLOpenResult{}, err
+			}
 		}
 		return model.ExternalURLOpenResult{Opened: true, ResolvedLabel: "system_default"}, nil
 	}
 
-	plan, planErr := buildLaunchPlan(target, targetURL, opts)
+	plan, planErr := buildLaunchPlan(target, urls, opts)
 	if planErr == nil {
 		launcher := opts.launchProcess
 		if launcher == nil {
@@ -86,18 +119,25 @@ func OpenURL(ctx context.Context, rawURL string, opts OpenOptions) (model.Extern
 		planErr = launcher(plan.exePath, plan.args)
 	}
 	if planErr == nil {
+		if plan.daemonCfg != nil && opts.FingerprintDaemons != nil {
+			opts.FingerprintDaemons.Start(*plan.daemonCfg)
+		}
 		return model.ExternalURLOpenResult{
-			Opened:             true,
-			ResolvedLabel:      plan.label,
-			ProxyApplied:       plan.proxyApplied,
-			ProxySkippedReason: plan.proxySkippedReason,
+			Opened:          true,
+			ResolvedLabel:   plan.label,
+			ProxyApplied:    plan.proxyApplied,
+			TimezoneApplied: plan.timezoneApplied,
+			FingerprintID:   plan.fingerprintID,
 		}, nil
 	}
-	if opts.DisableFallbk {
+	var guardErr *proxyGuardError
+	if opts.DisableFallbk || errors.As(planErr, &guardErr) {
 		return model.ExternalURLOpenResult{}, planErr
 	}
-	if fbErr := systemOpener(ctx, targetURL); fbErr != nil {
-		return model.ExternalURLOpenResult{}, fmt.Errorf("browser launch failed (%v) and fallback failed: %w", planErr, fbErr)
+	for _, u := range urls {
+		if fbErr := systemOpener(ctx, u); fbErr != nil {
+			return model.ExternalURLOpenResult{}, fmt.Errorf("browser launch failed (%v) and fallback failed: %w", planErr, fbErr)
+		}
 	}
 	return model.ExternalURLOpenResult{
 		Opened:         true,
@@ -108,32 +148,28 @@ func OpenURL(ctx context.Context, rawURL string, opts OpenOptions) (model.Extern
 }
 
 type launchPlan struct {
-	exePath            string
-	args               []string
-	label              string
-	proxyApplied       string
-	proxySkippedReason string
+	exePath         string
+	args            []string
+	label           string
+	proxyApplied    string
+	timezoneApplied string
+	fingerprintID   string
+	daemonCfg       *FingerprintDaemonConfig
 }
 
-func buildLaunchPlan(target model.BrowserLaunchTarget, targetURL string, opts OpenOptions) (launchPlan, error) {
+func buildLaunchPlan(target model.BrowserLaunchTarget, targetURLs []string, opts OpenOptions) (launchPlan, error) {
 	switch target.Mode {
 	case model.BrowserTargetManagedProfile:
-		return buildManagedLaunchPlan(target.ProfileID, targetURL, opts)
+		return buildManagedLaunchPlan(target.ProfileID, targetURLs, opts)
 	case model.BrowserTargetSystemProfile, model.BrowserTargetCustomBrowser:
-		return buildDirectBrowserLaunchPlan(target, targetURL, opts)
+		return buildDirectBrowserLaunchPlan(target, targetURLs, opts)
 	default:
 		return launchPlan{}, fmt.Errorf("unsupported browser target mode: %s", target.Mode)
 	}
 }
 
-func buildManagedLaunchPlan(profileID, targetURL string, opts OpenOptions) (launchPlan, error) {
-	var profile *model.ManagedBrowserProfile
-	for i := range opts.Config.ManagedProfiles {
-		if opts.Config.ManagedProfiles[i].ID == profileID {
-			profile = &opts.Config.ManagedProfiles[i]
-			break
-		}
-	}
+func buildManagedLaunchPlan(profileID string, targetURLs []string, opts OpenOptions) (launchPlan, error) {
+	profile := findManagedProfileByID(opts.Config.ManagedProfiles, profileID)
 	if profile == nil {
 		return launchPlan{}, fmt.Errorf("managed browser profile %q not found", profileID)
 	}
@@ -145,25 +181,85 @@ func buildManagedLaunchPlan(profileID, targetURL string, opts OpenOptions) (laun
 	if exePath == "" {
 		return launchPlan{}, fmt.Errorf("browser executable not found: %s", cand.ExecutablePath)
 	}
-	profileDir, err := EnsureManagedProfileDir(opts.ProfilesRoot, profile.ID)
+	proxyRes, err := verifyManagedProxyBeforeLaunch(cand.Engine, *profile, opts)
 	if err != nil {
 		return launchPlan{}, err
 	}
-	extraArgs, err := model.ParseHostLaunchArgs(cand.ExtraArgs)
+	profileDir, isExternal, err := ResolveManagedProfileDir(opts.ProfilesRoot, *profile)
 	if err != nil {
 		return launchPlan{}, err
 	}
-	args, proxyApplied, proxySkipped := assembleManagedArgs(cand.Engine, profileDir, profile.ProxyMode, extraArgs, targetURL, opts)
+	if err := EnsureManagedProfileDirAt(profileDir, isExternal); err != nil {
+		return launchPlan{}, err
+	}
+	ensureSharedMetaIfManaged(profileDir, isExternal, *profile)
+
+	browserExtra, err := model.ParseHostLaunchArgs(cand.ExtraArgs)
+	if err != nil {
+		return launchPlan{}, err
+	}
+	profileExtra, err := model.ParseHostLaunchArgs(profile.ExtraArgs)
+	if err != nil {
+		return launchPlan{}, err
+	}
+	mergedExtra := append(browserExtra, profileExtra...)
+	assembled := assembleManagedLaunch(cand.Engine, profileDir, *profile, proxyRes, mergedExtra, targetURLs, opts)
 	return launchPlan{
-		exePath:            exePath,
-		args:               args,
-		label:              fmt.Sprintf("%s · %s", cand.Name, profile.Name),
-		proxyApplied:       proxyApplied,
-		proxySkippedReason: proxySkipped,
+		exePath:         exePath,
+		args:            assembled.args,
+		label:           fmt.Sprintf("%s · %s", cand.Name, profile.Name),
+		proxyApplied:    proxyRes.ProxyURL,
+		timezoneApplied: assembled.timezoneApplied,
+		fingerprintID:   assembled.fingerprintID,
+		daemonCfg:       assembled.daemonCfg,
 	}, nil
 }
 
-func buildDirectBrowserLaunchPlan(target model.BrowserLaunchTarget, targetURL string, opts OpenOptions) (launchPlan, error) {
+func findManagedProfileByID(list []model.ManagedBrowserProfile, id string) *model.ManagedBrowserProfile {
+	for i := range list {
+		if list[i].ID == id {
+			return &list[i]
+		}
+	}
+	return nil
+}
+
+func verifyManagedProxyBeforeLaunch(
+	engine model.BrowserEngine,
+	profile model.ManagedBrowserProfile,
+	opts OpenOptions,
+) (EffectiveProxyResolution, error) {
+	res := ResolveEffectiveProxy(engine, profile.ProxyMode, profile.CustomProxy, opts.AccountProxy, opts.GlobalOutbound)
+	if res.Status != model.BrowserProxyStatusOK && res.Status != model.BrowserProxyStatusSystem {
+		return res, &proxyGuardError{reason: res.Note}
+	}
+	if res.Status == model.BrowserProxyStatusOK && res.IsLoopback {
+		checker := opts.checkProxyReachable
+		if checker == nil {
+			checker = CheckLocalProxyReachable
+		}
+		if err := checker(res.Host, res.Port); err != nil {
+			return res, &proxyGuardError{reason: err.Error()}
+		}
+	}
+	return res, nil
+}
+
+func ensureSharedMetaIfManaged(profileDir string, isExternal bool, profile model.ManagedBrowserProfile) {
+	if isExternal {
+		return
+	}
+	if _, exists := ReadProfileMeta(profileDir); !exists {
+		_ = WriteProfileMeta(profileDir, SharedProfileMeta{
+			Version:     1,
+			BrowserID:   profile.BrowserID,
+			DisplayName: profile.Name,
+			CreatedBy:   "antigravity-studio",
+		})
+	}
+}
+
+func buildDirectBrowserLaunchPlan(target model.BrowserLaunchTarget, targetURLs []string, opts OpenOptions) (launchPlan, error) {
 	cand, ok := findBrowserCandidate(target.BrowserID, opts.Config.CustomBrowsers)
 	if !ok || !cand.Available {
 		return launchPlan{}, fmt.Errorf("browser %q is not installed or unavailable", target.BrowserID)
@@ -179,6 +275,11 @@ func buildDirectBrowserLaunchPlan(target model.BrowserLaunchTarget, targetURL st
 	var args []string
 	label := cand.Name
 	if dir := strings.TrimSpace(target.ProfileDirectory); dir != "" {
+		if target.Mode == model.BrowserTargetSystemProfile {
+			if err := validateSystemProfileExists(cand, dir); err != nil {
+				return launchPlan{}, err
+			}
+		}
 		switch cand.Engine {
 		case model.BrowserEngineChromium:
 			args = append(args, "--profile-directory="+dir)
@@ -188,86 +289,192 @@ func buildDirectBrowserLaunchPlan(target model.BrowserLaunchTarget, targetURL st
 		label = fmt.Sprintf("%s · %s", cand.Name, dir)
 	}
 	args = append(args, extraArgs...)
-	args = append(args, targetURL)
+	args = append(args, targetURLs...)
 	return launchPlan{exePath: exePath, args: args, label: label}, nil
 }
 
-func assembleManagedArgs(
-	engine model.BrowserEngine,
-	profileDir string,
-	proxyMode model.BrowserProxyMode,
-	extraArgs []string,
-	targetURL string,
-	opts OpenOptions,
-) (args []string, proxyApplied string, proxySkipped string) {
-	switch engine {
+func validateSystemProfileExists(cand browserCandidate, profileDir string) error {
+	switch cand.Engine {
 	case model.BrowserEngineChromium:
-		args = append(args,
-			"--user-data-dir="+profileDir,
-			"--no-first-run",
-			"--no-default-browser-check",
-		)
-		proxyApplied, proxySkipped = resolveChromiumProxyArg(proxyMode, opts.AccountProxy, opts.GlobalOutbound)
-		if proxyApplied != "" {
-			// 不附加 --proxy-bypass-list=<-loopback>，保留 localhost OAuth 回调直连。
-			args = append(args, "--proxy-server="+proxyApplied)
+		if cand.UserDataDir == "" {
+			return nil
+		}
+		if !fileOrDirExists(cand.UserDataDir) {
+			return fmt.Errorf("browser user data directory does not exist: %s", cand.UserDataDir)
+		}
+		if !fileOrDirExists(joinSystemProfileDir(cand.UserDataDir, profileDir)) {
+			return fmt.Errorf("system browser profile %q no longer exists", profileDir)
 		}
 	case model.BrowserEngineGecko:
-		args = append(args, "--profile", profileDir)
-		if model.NormalizeBrowserProxyMode(proxyMode) != model.BrowserProxyModeSystem {
-			proxySkipped = "proxy_gecko_unsupported"
+		if cand.ProfilesIniPath == "" {
+			return nil
+		}
+		profiles := scanFirefoxProfiles(cand.ID, cand.Name, cand.ProfilesIniPath)
+		if len(profiles) == 0 {
+			return nil
+		}
+		for _, item := range profiles {
+			if item.ProfileDirectory == profileDir {
+				return nil
+			}
+		}
+		return fmt.Errorf("firefox profile %q no longer exists", profileDir)
+	}
+	return nil
+}
+
+func joinSystemProfileDir(userDataDir, profileDir string) string {
+	cleaned := strings.TrimSpace(profileDir)
+	if cleaned == "" || strings.ContainsAny(cleaned, `/\`) || cleaned == ".." || cleaned == "." {
+		return ""
+	}
+	return userDataDir + string(os.PathSeparator) + cleaned
+}
+
+type managedLaunchAssembly struct {
+	args            []string
+	timezoneApplied string
+	fingerprintID   string
+	daemonCfg       *FingerprintDaemonConfig
+}
+
+func assembleManagedLaunch(
+	engine model.BrowserEngine,
+	profileDir string,
+	profile model.ManagedBrowserProfile,
+	proxyRes EffectiveProxyResolution,
+	extraArgs []string,
+	targetURLs []string,
+	opts OpenOptions,
+) managedLaunchAssembly {
+	var out managedLaunchAssembly
+	switch engine {
+	case model.BrowserEngineChromium:
+		out = assembleChromiumManagedLaunch(profileDir, profile, proxyRes, extraArgs, opts)
+	case model.BrowserEngineGecko:
+		out.args = append(out.args, "--profile", profileDir)
+	}
+	out.args = append(out.args, extraArgs...)
+	out.args = append(out.args, targetURLs...)
+	return out
+}
+
+func assembleChromiumManagedLaunch(
+	profileDir string,
+	profile model.ManagedBrowserProfile,
+	proxyRes EffectiveProxyResolution,
+	extraArgs []string,
+	opts OpenOptions,
+) managedLaunchAssembly {
+	var out managedLaunchAssembly
+	fpEnabled := model.NormalizeBrowserFingerprintMode(profile.FingerprintMode) == model.BrowserFingerprintModeIsolated
+	out.args = append(out.args,
+		"--user-data-dir="+profileDir,
+		"--no-first-run",
+		"--no-default-browser-check",
+	)
+	if fpEnabled {
+		out.args = append(out.args, "--disable-features=OptimizationHints,MediaRouter,Translate,CalculateNativeWinOcclusion")
+	}
+	if proxyRes.ProxyURL != "" {
+		// 不附加 --proxy-bypass-list=<-loopback>，保留 localhost OAuth 回调直连。
+		out.args = append(out.args, "--proxy-server="+proxyRes.ProxyURL)
+	}
+	if proxyRes.ProxyURL != "" || fpEnabled {
+		out.args = append(out.args,
+			"--webrtc-ip-handling-policy=disable_non_proxied_udp",
+			"--enforce-webrtc-ip-handling-policy",
+		)
+	}
+	hintTZ, region := "", ""
+	if matched, ok := MatchLocalProxyHint(opts.LocalProxyHints, proxyRes.Host, proxyRes.Port); ok {
+		hintTZ, region = matched.Timezone, matched.Region
+	}
+	if tz := ResolveEffectiveTimezone(profile.TimezoneMode, profile.Timezone, hintTZ, region); tz != "" {
+		out.args = append(out.args, "--timezone="+tz)
+		out.timezoneApplied = tz
+	}
+	lang := ""
+	if v, err := model.ValidateBrowserLanguage(profile.Language); err == nil && v != "" {
+		lang = v
+		out.args = append(out.args, "--lang="+lang, "--accept-lang="+formatAcceptLanguageFlag(lang))
+	}
+	if !fpEnabled {
+		return out
+	}
+
+	detectedEmail := DetectManagedProfileEmail(profileDir)
+	seed := ResolveFingerprintSeed(profile.FingerprintSeed, opts.AccountEmail, profileDir, detectedEmail, profile.ID)
+	fp := ApplyFingerprintOverride(DeriveAccountFingerprint(seed), profile.FingerprintOverride)
+	out.fingerprintID = fp.FingerprintID
+	if !hasCLIFlagPrefix(extraArgs, "--window-size=") {
+		out.args = append(out.args, fmt.Sprintf("--window-size=%d,%d", fp.WindowWidth, fp.WindowHeight))
+	}
+	if !hasCLIFlagPrefix(extraArgs, "--window-position=") {
+		out.args = append(out.args, fmt.Sprintf("--window-position=%d,%d", fp.WindowX, fp.WindowY))
+	}
+
+	alreadyRunning := isManagedProfileRunning(profileDir, opts)
+	if !alreadyRunning {
+		_ = EnsureHardenedPreferences(profileDir, lang)
+		if !hasCLIFlagPrefix(extraArgs, "--remote-debugging-port") {
+			portPicker := opts.pickCDPPort
+			if portPicker == nil {
+				portPicker = PickAvailableCDPPort
+			}
+			cdpPort := portPicker(fp.SeedLo)
+			out.args = append(out.args, fmt.Sprintf("--remote-debugging-port=%d", cdpPort))
+			cdpLocale, cdpGeo := resolveRegionCDPOverrides(lang, out.timezoneApplied, fp)
+			out.daemonCfg = &FingerprintDaemonConfig{
+				ProfileDir:  profileDir,
+				Port:        cdpPort,
+				ShieldJS:    BuildShieldScript(fp, lang),
+				Timezone:    out.timezoneApplied,
+				Locale:      cdpLocale,
+				Geolocation: cdpGeo,
+			}
 		}
 	}
-	args = append(args, extraArgs...)
-	args = append(args, targetURL)
-	return args, proxyApplied, proxySkipped
+	return out
 }
 
-func resolveChromiumProxyArg(
-	mode model.BrowserProxyMode,
-	accountProxy *model.AccountProxyConfig,
-	globalOutbound model.OutboundProxyConfig,
-) (proxyURL string, skippedReason string) {
-	switch model.NormalizeBrowserProxyMode(mode) {
-	case model.BrowserProxyModeSystem:
-		return "", ""
-	case model.BrowserProxyModeAccount:
-		return formatAccountProxyURL(accountProxy)
-	case model.BrowserProxyModeGlobal:
-		return formatGlobalProxyURL(globalOutbound)
-	default:
-		return "", ""
+func resolveRegionCDPOverrides(lang, timezone string, fp AccountFingerprintProfile) (string, *FingerprintGeolocation) {
+	cdpLocale := strings.TrimSpace(lang)
+	var geo *FingerprintGeolocation
+	if preset, ok := model.LookupBrowserRegionByTimezone(timezone); ok {
+		if cdpLocale == "" {
+			cdpLocale = preset.Language
+		}
+		geo = DeriveDeterministicGeolocation(preset.Latitude, preset.Longitude, fp.SeedHi, fp.SeedLo)
 	}
+	return cdpLocale, geo
 }
 
-func formatAccountProxyURL(cfg *model.AccountProxyConfig) (string, string) {
-	if cfg == nil || !cfg.Enabled || strings.TrimSpace(cfg.Host) == "" || cfg.Port <= 0 {
-		return "", ""
+func isManagedProfileRunning(profileDir string, opts OpenOptions) bool {
+	if opts.FingerprintDaemons != nil && opts.FingerprintDaemons.HasActive(profileDir) {
+		return true
 	}
-	hasUser := cfg.Username != nil && strings.TrimSpace(*cfg.Username) != ""
-	hasPass := cfg.Password != nil && *cfg.Password != ""
-	if hasUser || hasPass {
-		return "", "proxy_auth_unsupported"
+	if opts.checkProfileRunning != nil {
+		return opts.checkProfileRunning(profileDir)
 	}
-	proto := strings.ToLower(strings.TrimSpace(string(cfg.Protocol)))
-	if proto != model.OutboundProxyProtocolSOCKS5 {
-		proto = model.OutboundProxyProtocolHTTP
-	}
-	return fmt.Sprintf("%s://%s:%d", proto, strings.TrimSpace(cfg.Host), cfg.Port), ""
+	running := RunningManagedProfileDirs(opts.ProfilesRoot, []string{profileDir})
+	return IsProfileDirRunning(running, profileDir)
 }
 
-func formatGlobalProxyURL(cfg model.OutboundProxyConfig) (string, string) {
-	if cfg.Mode != model.OutboundProxyModeManual || strings.TrimSpace(cfg.Host) == "" || cfg.Port <= 0 {
-		return "", ""
+func formatAcceptLanguageFlag(lang string) string {
+	if base, _, ok := strings.Cut(lang, "-"); ok && base != "" && !strings.EqualFold(base, lang) {
+		return fmt.Sprintf("%s,%s;q=0.9", lang, strings.ToLower(base))
 	}
-	if cfg.Auth != nil && (strings.TrimSpace(cfg.Auth.Username) != "" || cfg.Auth.Password != "") {
-		return "", "proxy_auth_unsupported"
+	return lang
+}
+
+func hasCLIFlagPrefix(args []string, prefix string) bool {
+	for _, item := range args {
+		if strings.HasPrefix(strings.TrimSpace(item), prefix) {
+			return true
+		}
 	}
-	proto := strings.ToLower(strings.TrimSpace(string(cfg.Protocol)))
-	if proto != model.OutboundProxyProtocolSOCKS5 {
-		proto = model.OutboundProxyProtocolHTTP
-	}
-	return fmt.Sprintf("%s://%s:%d", proto, strings.TrimSpace(cfg.Host), cfg.Port), ""
+	return false
 }
 
 func startDetachedBrowserProcess(exePath string, args []string) error {
