@@ -11,7 +11,11 @@ type controlRequest interface {
 		model.ControlBYOKUpsertRequest | testModelRequest | toggleBindingRequest | removeProviderRequest |
 		themePathRequest | themeInstallRequest | themeCommunityInstallRequest | themeActivateHostRequest |
 		model.SaveThemePackDraftRequest | themePackRequest | model.ApplyThemeRequest |
-		themeExportAppRequest | themeUninstallRequest
+		themeExportAppRequest | themeUninstallRequest |
+		model.BrowserLaunchTarget | browserBindRequest | browserProfileCreateRequest |
+		browserProfileUpdateRequest | browserProfileDeleteRequest | browserProfileCloseRequest |
+		browserProfileClearCacheRequest | model.AddCustomBrowserRequest | browserCustomRemoveRequest |
+		browserOpenRequest | browserRootRequest | browserLaunchURLsRequest
 }
 
 // 命令行构造和 HTTP 解码共用字段定义。指针区分零值和未提供的可选参数。
@@ -232,4 +236,84 @@ type themeUninstallRequest struct {
 	PackID  string `json:"pack_id"`
 	Target  string `json:"target,omitempty"` // "" | "host" | "studio"
 	Confirm bool   `json:"confirm"`
+}
+
+type browserBindRequest struct {
+	Target           string                  `json:"target"`
+	Mode             model.BrowserTargetMode `json:"mode"`
+	ProfileID        string                  `json:"profile_id,omitempty"`
+	BrowserID        string                  `json:"browser_id,omitempty"`
+	ProfileDirectory string                  `json:"profile_directory,omitempty"`
+}
+
+type browserProfileCreateRequest struct {
+	Name                string                            `json:"name"`
+	BrowserID           string                            `json:"browser_id"`
+	ProxyMode           model.BrowserProxyMode            `json:"proxy_mode,omitempty"`
+	CustomProxy         *model.BrowserCustomProxy         `json:"custom_proxy,omitempty"`
+	Region              string                            `json:"region,omitempty"`
+	TimezoneMode        model.BrowserTimezoneMode         `json:"timezone_mode,omitempty"`
+	Timezone            string                            `json:"timezone,omitempty"`
+	Language            string                            `json:"language,omitempty"`
+	FingerprintMode     model.BrowserFingerprintMode      `json:"fingerprint_mode,omitempty"`
+	FingerprintSeed     string                            `json:"fingerprint_seed,omitempty"`
+	FingerprintOverride *model.BrowserFingerprintOverride `json:"fingerprint_override,omitempty"`
+	ExtraArgs           string                            `json:"extra_args,omitempty"`
+	DirectoryPath       string                            `json:"directory_path,omitempty"`
+	Note                string                            `json:"note,omitempty"`
+	BindAccount         string                            `json:"bind_account,omitempty"`
+}
+
+type browserProfileUpdateRequest struct {
+	ID                       string                            `json:"id"`
+	Name                     string                            `json:"name,omitempty"`
+	ProxyMode                model.BrowserProxyMode            `json:"proxy_mode,omitempty"`
+	CustomProxy              *model.BrowserCustomProxy         `json:"custom_proxy,omitempty"`
+	Region                   string                            `json:"region,omitempty"`
+	TimezoneMode             model.BrowserTimezoneMode         `json:"timezone_mode,omitempty"`
+	Timezone                 *string                           `json:"timezone,omitempty"`
+	Language                 *string                           `json:"language,omitempty"`
+	FingerprintMode          model.BrowserFingerprintMode      `json:"fingerprint_mode,omitempty"`
+	FingerprintSeed          *string                           `json:"fingerprint_seed,omitempty"`
+	FingerprintOverride      *model.BrowserFingerprintOverride `json:"fingerprint_override,omitempty"`
+	ResetFingerprintOverride bool                              `json:"reset_fingerprint_override,omitempty"`
+	ExtraArgs                *string                           `json:"extra_args,omitempty"`
+	Note                     *string                           `json:"note,omitempty"`
+	UpdateBinding            bool                              `json:"update_binding,omitempty"`
+	BindAccount              string                            `json:"bind_account,omitempty"`
+}
+
+type browserProfileDeleteRequest struct {
+	ProfileID string `json:"profile_id"`
+	Confirm   bool   `json:"confirm"`
+}
+
+type browserProfileCloseRequest struct {
+	ProfileID string `json:"profile_id,omitempty"`
+	All       bool   `json:"all,omitempty"`
+}
+
+type browserProfileClearCacheRequest struct {
+	ProfileID string `json:"profile_id"`
+}
+
+type browserCustomRemoveRequest struct {
+	BrowserID string `json:"browser_id"`
+}
+
+type browserOpenRequest struct {
+	URL            string                     `json:"url,omitempty"`
+	URLs           []string                   `json:"urls,omitempty"`
+	Target         string                     `json:"target,omitempty"`
+	OverrideTarget *model.BrowserLaunchTarget `json:"override_target,omitempty"`
+}
+
+type browserRootRequest struct {
+	Dir   string `json:"dir,omitempty"`
+	Reset bool   `json:"reset,omitempty"`
+}
+
+type browserLaunchURLsRequest struct {
+	URLs  []string `json:"urls,omitempty"`
+	Reset bool     `json:"reset,omitempty"`
 }

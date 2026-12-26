@@ -1,6 +1,6 @@
 ---
 name: antigravity-studio
-description: 用户想用本机 Antigravity Studio 接入客户端、排查发送失败或模型消失、检查账号额度与代理、调度和切号、配置 BYOK 与子代理、调整 HUD 精灵和主题、分析用量、整理或接力会话、预览同步和准备问题反馈时，用 studioctl 或 MCP 代办并核对结果。
+description: 用户想用本机 Antigravity Studio 接入客户端、排查发送失败或模型消失、检查账号额度与代理、配置多账号独立浏览器/指纹/防关联环境与启动网址、调度和切号、配置 BYOK 与子代理、调整 HUD 精灵和主题、分析用量、整理或接力会话、预览同步和准备问题反馈时，用 studioctl 或 MCP 代办并核对结果。
 ---
 
 # Antigravity Studio 操作指南
@@ -204,6 +204,56 @@ studioctl theme uninstall --target host <pack_id> --confirm --json
 - 主题多语言仅支持中文（`zh-CN`）与英文（`en`），可在 `manifest.i18n` 中同时声明 `en` 和 `zh-CN` 的 `displayName`、`description` 与 `labels`（按 `light` / `dark` 指定），安装后会自动离线随 Studio 与宿主语言切换；
 - 激活宿主主题后会同步更新 Antigravity 宿主配置，若 Antigravity App 正在运行，按 `⌘R` 重载窗口或重新打开即可看到新主题；
 - MCP 对应工具：`studio_theme_list`、`studio_theme_community_list`、`studio_theme_community_install`、`studio_theme_activate_host`、`studio_theme_apply`、`studio_theme_save`、`studio_theme_validate`、`studio_theme_install`、`studio_theme_pack`、`studio_theme_export_app`、`studio_theme_uninstall`。
+
+## 配置多账号浏览器、代理与指纹
+
+用户要给多账号配独立浏览器、代理、区域指纹或启动网址时，按 4 步处理：
+1. **先查现状**：运行 `studioctl browser list --json`（MCP `studio_browser_list`）和 `studioctl account list --json`，看清已装浏览器、已有环境、`local_proxy_hints`（本机代理端口和地区）、当前 `launch_urls` 以及未绑定的账号。
+2. **确认方案再改**：如果扫到可达的无账密本地代理，列出端口与地区映射给用户确认；用户有现成目录时说明只挂载不复制。没扫到代理就问清是走系统网络还是填指定端口，别擅自塞不可用代理。
+3. **逐号配置**：创建或挂载独立环境并绑定账号；用 `--region`（如 `US`/`US-WEST`/`JP`/`SG`）一次对齐时区、语言、Locale 和城市坐标；按需改硬件指纹或 `launch-urls`。便携浏览器没被扫到时，先用 `custom add` 登记路径。
+4. **回查确认**：配完再查一次 `studioctl browser list --json`，核对目标账号已绑定，且 `effective_proxy_status` 为 `ok` 或 `system`、没有代理告警。
+
+```bash
+# 1. 查浏览器、已有环境、代理/指纹状态、启动网址和本机可用代理端口
+studioctl browser list --json
+studioctl account list --json
+
+# 2. 按本机无账密端口给账号配代理（带实测），或直接在浏览器环境里填 custom 代理
+studioctl account proxy set ACCOUNT --test --protocol http --host 127.0.0.1 --port 7894 --json
+
+# 3. 新建独立环境并绑定账号（--region 一次对齐时区、语言、Intl Locale 和城市坐标）
+studioctl browser create --name work-us --browser chrome --region US --proxy-mode account --bind ACCOUNT --json
+
+# 挂载已有 Chrome 目录（不复制文件，移除时只删 Studio 记录）
+studioctl browser create --name existing-us --browser chrome --dir /path/to/profile --region US-WEST --proxy-mode custom --proxy-protocol http --proxy-host 127.0.0.1 --proxy-port 7894 --bind ACCOUNT --json
+
+# 4. 修改区域、代理、模拟硬件指纹、时区、语言或绑定（支持传 PROFILE_ID 或已绑定账号邮箱）
+studioctl browser update PROFILE_ID_OR_EMAIL --region JP --json
+studioctl browser update PROFILE_ID_OR_EMAIL --proxy-mode custom --proxy-protocol socks5 --proxy-host 127.0.0.1 --proxy-port 7895 --timezone-mode custom --timezone America/New_York --json
+studioctl browser update PROFILE_ID_OR_EMAIL --fp-gpu "Apple M4" --fp-cores 16 --fp-memory 32 --fp-width 1440 --fp-height 900 --json
+studioctl browser update PROFILE_ID_OR_EMAIL --reset-fp --json
+studioctl browser bind ACCOUNT --mode system_profile --browser chrome --profile-dir "Profile 2" --json
+
+# 5. 启动网址（默认 Google 首页）、登记便携浏览器、清缓存（保留登录态）、打开/关闭/删除
+studioctl browser default --mode managed_profile --profile-id PROFILE_ID --json
+studioctl browser launch-urls --url https://mail.google.com/ --url https://ippure.com/IP-Outbound-Detect --json
+studioctl browser launch-urls --reset --json
+studioctl browser custom add --name "Portable Chromium" --engine chromium --path /path/to/chrome --json
+studioctl browser open --account ACCOUNT --json
+studioctl browser open --account ACCOUNT --url https://mail.google.com/ --url https://ippure.com/IP-Outbound-Detect --json
+studioctl browser close PROFILE_ID_OR_EMAIL --json
+studioctl browser close --all --json
+studioctl browser clear-cache PROFILE_ID_OR_EMAIL --json
+studioctl browser delete PROFILE_ID_OR_EMAIL --confirm --json
+```
+
+注意事项：
+- **优先用 `local_proxy_hints`**：`browser list` 会自动列出本机 Clash/FlClash/Surge/V2Ray 监听端口和地区；优先选 `reachable=true` 的无账密端口，没扫到就问用户，不要瞎猜。
+- **没配代理不拦截**：账号和全局都没配代理时直接走系统网络；只有配了代理却带密码（Chromium 启动参数不支持）或本地端口没监听时才阻止打开，防止走错 IP。
+- **挂载外部目录必须核对代理**：Chrome 目录本身不保存代理参数，挂载已有目录后要确认 `effective_proxy` 和用户平时用的端口一致。
+- **区域与硬件指纹**：托管 Chromium 默认开启独立指纹隔离，按绑定邮箱/目录派生固定硬件与渲染指纹，启动时通过本地 CDP 同步注入时区、`Intl Locale` 和同城微偏移坐标（不碰 `navigator.webdriver`）。改区域用 `region` / `--region`（支持 `US`/`US-WEST`/`JP`/`SG`/`GB`/`DE`/`FR`/`NL`/`KR`/`TW`/`HK`/`CA`/`AU`/`IN`/`BR` 及中文名），改硬件用 `fingerprint_override` 或 `--fp-gpu`/`--fp-cores`/`--fp-memory`/`--fp-width`/`--fp-height`（支持简写如 `"Apple M4"`、`"RTX 4070"`），恢复自动用 `reset_fingerprint_override=true` / `--reset-fp`。窗口运行中改配置需关闭重开才生效。
+- **隐私与删除边界**：不读取浏览器 Cookies 和密码库；`update`、`close`、`clear-cache`、`delete` 都支持直接传绑定邮箱。删除前先看 `is_external_dir`（外部目录只删记录，托管目录会删磁盘数据），经用户确认后再传 `--confirm` / `confirm=true`。
+- MCP 工具：`studio_browser_list`、`studio_browser_profile_create`、`studio_browser_profile_update`、`studio_browser_bind`、`studio_browser_default_set`、`studio_browser_launch_urls_set`、`studio_browser_open`、`studio_browser_close`、`studio_browser_profile_clear_cache`、`studio_browser_profile_delete`、`studio_browser_custom_add`、`studio_browser_custom_remove`、`studio_browser_root_set`。
 
 ## 汇报
 

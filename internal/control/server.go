@@ -255,6 +255,20 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("POST "+pathThemesApply, s.handleThemesApply)
 	mux.HandleFunc("POST "+pathThemesExportApp, s.handleThemesExportApp)
 	mux.HandleFunc("POST "+pathThemesUninstall, s.handleThemesUninstall)
+
+	mux.HandleFunc("GET "+pathBrowser, s.handleBrowserList)
+	mux.HandleFunc("POST "+pathBrowserDefault, s.handleBrowserDefaultSet)
+	mux.HandleFunc("POST "+pathBrowserBind, s.handleBrowserBind)
+	mux.HandleFunc("POST "+pathBrowserProfileCreate, s.handleBrowserProfileCreate)
+	mux.HandleFunc("POST "+pathBrowserProfileUpdate, s.handleBrowserProfileUpdate)
+	mux.HandleFunc("POST "+pathBrowserProfileDelete, s.handleBrowserProfileDelete)
+	mux.HandleFunc("POST "+pathBrowserProfileClose, s.handleBrowserProfileClose)
+	mux.HandleFunc("POST "+pathBrowserProfileClearCache, s.handleBrowserProfileClearCache)
+	mux.HandleFunc("POST "+pathBrowserCustomAdd, s.handleBrowserCustomAdd)
+	mux.HandleFunc("POST "+pathBrowserCustomRemove, s.handleBrowserCustomRemove)
+	mux.HandleFunc("POST "+pathBrowserOpen, s.handleBrowserOpen)
+	mux.HandleFunc("POST "+pathBrowserRoot, s.handleBrowserRootSet)
+	mux.HandleFunc("POST "+pathBrowserLaunchURLs, s.handleBrowserLaunchURLsSet)
 	return mux
 }
 

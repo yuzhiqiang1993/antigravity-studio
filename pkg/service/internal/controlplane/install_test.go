@@ -192,6 +192,7 @@ func TestControlPromptCommands(t *testing.T) {
 			"failure": "failure --json", "issue": "issue --id ID --json",
 			"usage": "usage --json", "sessions": "session list --json", "maintenance": "maintenance --json",
 			"account": "account check ACCOUNT --json", "verify": "verify --host HOST --json",
+			"browser": "browser list --json",
 		} {
 			if !strings.Contains(prompts[id], "`~/bin/studioctl "+command+"`") {
 				t.Fatalf("%s missing command: %s", id, command)

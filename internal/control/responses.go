@@ -21,6 +21,8 @@ type controlResponse interface {
 		[]model.ControlBYOKProviderSummary | *model.ControlBYOKUpsertResult | *model.TestModelResult |
 		model.ThemeValidationReport | model.ThemePackActionResult | model.ThemeExportToAppResult |
 		model.ThemeActivateHostResult | model.CommunityThemeCatalog |
+		model.BrowserEnvironmentSnapshot | model.ManagedBrowserProfile | model.ExternalURLOpenResult |
+		model.CustomBrowserEntry | browserCloseResponse | browserClearCacheResponse |
 		map[string]string | map[string]bool | officialModelsResponse | issueDraftResponse | []map[string]string
 }
 
@@ -116,6 +118,16 @@ type themeApplyResponse struct {
 	ThemeMode    string                   `json:"theme_mode"`
 	ThemePalette string                   `json:"theme_palette"`
 	ThemeProfile model.ThemeProfileConfig `json:"theme_profile"`
+}
+
+type browserCloseResponse struct {
+	ProfileID   string `json:"profile_id,omitempty"`
+	ClosedCount int    `json:"closed_count"`
+}
+
+type browserClearCacheResponse struct {
+	ProfileID  string `json:"profile_id"`
+	FreedBytes int64  `json:"freed_bytes"`
 }
 
 type themeInstallResponse struct {

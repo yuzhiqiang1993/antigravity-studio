@@ -391,10 +391,10 @@ func buildControlPromptTemplates(cliCmd string, isEnglish bool) []model.LocalCon
 			ID: id, Title: title, Prompt: strings.ReplaceAll(start+text+end, "studioctl", cliCmd),
 		})
 	}
-	universalTitle, universalPrompt := "开始使用 Studio", "我本机装了 Antigravity Studio。请先只读运行 `studioctl status --json` 和 `studioctl --help`（也可用对应的 Studio MCP 工具）了解当前状态和可用命令，告诉我现在还缺什么，再问我想先做什么（如接入客户端、登录或排查账号额度、添加第三方模型、调整精灵/主题或排查报错）并帮我完成。只改我同意的范围，操作后复查；重启、覆盖、计费测试和公开发送前单独确认，不要索取密钥。"
+	universalTitle, universalPrompt := "开始使用 Studio", "我本机装了 Antigravity Studio。请先只读运行 `studioctl status --json` 和 `studioctl --help`（也可用对应的 Studio MCP 工具）了解当前状态和可用命令，告诉我现在还缺什么，再问我想先做什么（如接入客户端、登录或排查账号额度、配置多账号独立浏览器与防关联代理、添加第三方模型、调整精灵/主题或排查报错）并帮我完成。只改我同意的范围，操作后复查；重启、覆盖、计费测试和公开发送前单独确认，不要索取密钥。"
 	if isEnglish {
 		universalTitle = "Get started with Studio"
-		universalPrompt = "I have Antigravity Studio installed locally. Start read-only with `studioctl status --json` and `studioctl --help` (or equivalent Studio MCP tools) to check the current setup and commands, tell me what is missing, then ask what I want to do next (connect a client, sign in or check quota, add BYOK models, customize the sprite/theme, or troubleshoot) and handle it for me. Change only what I approve and verify the result; confirm restarts, overwrites, paid tests and public posts separately, and never request keys in chat."
+		universalPrompt = "I have Antigravity Studio installed locally. Start read-only with `studioctl status --json` and `studioctl --help` (or equivalent Studio MCP tools) to check the current setup and commands, tell me what is missing, then ask what I want to do next (connect a client, sign in or check quota, configure isolated multi-account browsers & proxies, add BYOK models, customize the sprite/theme, or troubleshoot) and handle it for me. Change only what I approve and verify the result; confirm restarts, overwrites, paid tests and public posts separately, and never request keys in chat."
 	}
 	out = append(out, model.LocalControlPromptTemplate{
 		ID:     "universal",
@@ -434,6 +434,9 @@ func buildControlPromptTemplates(cliCmd string, isEnglish bool) []model.LocalCon
 	add("proxy", "给一个账号配代理", "Set a proxy for one account",
 		"先核对目标账号和已有线路。帮我给这个账号单独配代理，使用 account proxy set 的 --test 选项，测试通过才保存。不要改全局代理或让我发送密码。",
 		"Check the account and its current route. Set a dedicated proxy with account proxy set and --test so failed verification preserves the old route. Leave global settings alone and never request passwords in chat.")
+	add("browser", "配多账号独立浏览器", "Set up isolated browsers",
+		"运行 `studioctl browser list --json` 和 `studioctl account list --json`，看看本机有哪些浏览器、可用代理端口（local_proxy_hints）和还没绑定的账号，再按代理地区给我一套配置方案（独立浏览器、代理、区域时区/语言、指纹和启动网址；我有现成目录就挂载不复制）。我确认后再动手配，配完核对一遍。",
+		"Run `studioctl browser list --json` and `studioctl account list --json` to check installed browsers, reachable proxy ports (local_proxy_hints), and unbound accounts. Propose a per-account setup plan (proxy, region timezone/locale, fingerprint, and startup URLs; mount existing folders without copying if I have them). Wait for my approval before applying, then verify.")
 	add("usage", "查费用和响应速度", "Review cost and latency",
 		"用 `studioctl usage --json` 查近七天的用量。找出费用高或响应慢的模型，注明样本数、缺失价格和估算范围。",
 		"Run `studioctl usage --json` for the last seven days. Identify costly or slow models. Include sample counts, missing prices and the scope of estimates.")

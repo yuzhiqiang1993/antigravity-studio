@@ -107,6 +107,8 @@ func RunCLI(args []string, stdout, stderr io.Writer, stdin io.Reader, clientOpts
 		return cctx.cmdBYOK(rest)
 	case "theme", "themes":
 		return cctx.cmdTheme(rest)
+	case "browser", "browsers":
+		return cctx.cmdBrowser(rest)
 	case "proxy":
 		return cctx.cmdProxy(rest)
 	case "settings":
@@ -238,6 +240,19 @@ func printRootHelp(w io.Writer) {
     pack <dir>         将主题目录打包为单文件 .agtheme [--out <path>]
     export-app <id>    复制导出主题包到 Antigravity 插件目录
     uninstall <id>     卸载宿主纯主题插件或本地主题包 [--target host|studio] --confirm
+  browser              外链浏览器、独立 Profile、代理防风控、硬件指纹与启动网址管理:
+    list               扫描本机浏览器、系统/托管 Profile、生效代理/指纹状态、启动网址与本机代理端口线索
+    create             新建托管环境或零复制挂载已有目录 [--name N --browser chrome --region US|JP|SG|... --proxy-mode ... --fp-gpu ... --dir PATH --bind ACCOUNT]
+    update <id|email>  局部修改区域（--region）、代理、硬件指纹（--fp-gpu/--fp-cores/--fp-memory/--fp-width/--fp-height/--reset-fp）、时区、语言或账号绑定
+    bind <id|email>    为账号绑定浏览器/Profile（--mode system_default 解除绑定）
+    default            设置全局默认外链打开浏览器
+    launch-urls        设置主动拉起浏览器时默认打开的网址（默认 Google 首页）[--url https://... | --reset]
+    open               按账号或指定 Profile 打开链接（支持多次 --url 同窗开多页，省略则用默认启动网址）[--account ID --profile-id ID --url URL]
+    close              优雅关闭运行中的托管浏览器窗口 [<profile_id|email> | --all]
+    clear-cache <id>   清理托管环境缓存但保留 Cookies 与登录态（支持 profile_id 或绑定邮箱）
+    delete <id|email>  删除托管环境或移除外部目录引用（需 --confirm）
+    custom add|remove  登记或移除自定义/便携版浏览器可执行路径 [--name N --path PATH --engine chromium|gecko|generic]
+    root               修改或重置托管环境存储根目录 [--dir PATH | --reset]
   mcp                  以 stdio MCP Server 模式运行（供无终端 AI 客户端接入）
 `)
 }
