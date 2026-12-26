@@ -129,6 +129,7 @@ export const ZH_MODELS = {
   modelsReadModifiedJsonFailed: "读取修改后 JSON 失败",
   modelsRawJsonTitle: "官方模型列表原始 JSON",
   modelsModifiedJsonTitle: "下发给客户端的模型列表 JSON",
+  modelsOfficialGroup: "官方模型",
   modelsOfficialDefault: "官方默认",
   modelsSpecsDesc: "查看模型规格与参数",
   modelsTestFailed: "连通失败",

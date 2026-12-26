@@ -9,6 +9,8 @@ var (
 		"zh-TW": "執行中",
 		"ja":    "実行中",
 		"ko":    "실행 중",
+		"es":    "En ejecución",
+		"pt-BR": "Em execução",
 	}
 	msgSubagentTerminated = model.LocalizedMessage{
 		"zh-CN": "已终止",
@@ -16,6 +18,8 @@ var (
 		"zh-TW": "已終止",
 		"ja":    "終了",
 		"ko":    "종료됨",
+		"es":    "Finalizado",
+		"pt-BR": "Encerrado",
 	}
 	msgSubagentWaiting = model.LocalizedMessage{
 		"zh-CN": "等待响应",
@@ -23,6 +27,8 @@ var (
 		"zh-TW": "等待回應",
 		"ja":    "応答待ち",
 		"ko":    "응답 대기",
+		"es":    "Esperando respuesta",
+		"pt-BR": "Aguardando resposta",
 	}
 	msgSubagentDone = model.LocalizedMessage{
 		"zh-CN": "已完成",
@@ -30,5 +36,7 @@ var (
 		"zh-TW": "已完成",
 		"ja":    "完了",
 		"ko":    "완료",
+		"es":    "Listo",
+		"pt-BR": "Concluído",
 	}
 )

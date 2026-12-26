@@ -102,9 +102,12 @@ export function usageCostLabel(
   return fillTemplate(incomplete ? dict.usageCostLowerBound : dict.usageCostValue, { cost: formatUsdAmount(costUsd) });
 }
 
-export function countParams(value: number) {
+const countFormats = new Map(LANGUAGE_OPTIONS.map(({ value }) => [value, new Intl.NumberFormat(value)]));
+
+export function countParams(value: number, language: string) {
   const rawCount = Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
-  return { count: formatCount(rawCount), rawCount };
+  const count = countFormats.get(normalizeLanguage(language))!.format(rawCount);
+  return { count, rawCount };
 }
 
 /** 整数千位分组（不使用 Token 缩写）。 */

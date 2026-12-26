@@ -1,12 +1,16 @@
 import { fillTemplate } from './interpolate.ts';
 import { pluralTemplate, type PluralDictionary } from './plural.ts';
 import { enUSPlurals } from './locales/en-US/plurals.ts';
+import { esPlurals } from './locales/es/plurals.ts';
+import { ptBRPlurals } from './locales/pt-BR/plurals.ts';
 import { DEFAULT_LANGUAGE, normalizeLanguage } from './language.ts';
 import { zhCN } from './locales/zh-CN/index.ts';
 import { enUS } from './locales/en-US/index.ts';
 import { zhTW } from './locales/zh-TW/index.ts';
 import { ja } from './locales/ja/index.ts';
 import { ko } from './locales/ko/index.ts';
+import { es } from './locales/es/index.ts';
+import { ptBR } from './locales/pt-BR/index.ts';
 import type { I18nDictionary, I18nKey, SupportedLanguage, TranslationParams } from './types.ts';
 
 export { fillTemplate as interpolateMessage };
@@ -19,11 +23,15 @@ const dictionaries: Record<SupportedLanguage, I18nDictionary> = {
   'zh-TW': zhTW,
   ja,
   ko,
+  es,
+  'pt-BR': ptBR,
 };
 
 // 不同语种可用不同的词形。未声明变体时使用业务词典的默认句子。
 export const pluralDictionaries = new Map<I18nDictionary, { language: SupportedLanguage; forms: PluralDictionary }>([
   [enUS, { language: 'en-US', forms: enUSPlurals }],
+  [es, { language: 'es', forms: esPlurals }],
+  [ptBR, { language: 'pt-BR', forms: ptBRPlurals }],
 ]);
 
 export function dictionaryFor(language?: string | null): I18nDictionary {

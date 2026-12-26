@@ -9,5 +9,7 @@ var (
 		"zh-TW": "Studio Bridge 處理常式尚未就緒",
 		"ja":    "Studio Bridge ハンドラーの準備ができていません",
 		"ko":    "Studio Bridge 핸들러가 준비되지 않았습니다",
+		"es":    "El controlador de Studio Bridge no está listo",
+		"pt-BR": "O manipulador do Studio Bridge não está pronto",
 	}
 )

@@ -3,5 +3,7 @@
   "zh-TW": { "label": "繁體中文", "aliases": ["zh-Hant", "zh-HK", "zh-MO"] },
   "en-US": { "label": "English", "aliases": ["en"] },
   "ja": { "label": "日本語", "aliases": [] },
-  "ko": { "label": "한국어", "aliases": [] }
+  "ko": { "label": "한국어", "aliases": [] },
+  "es": { "label": "Español", "aliases": [] },
+  "pt-BR": { "label": "Português (Brasil)", "aliases": ["pt"] }
 }

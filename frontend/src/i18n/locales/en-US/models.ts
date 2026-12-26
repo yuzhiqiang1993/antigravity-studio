@@ -129,6 +129,7 @@ export const EN_MODELS = {
   modelsReadModifiedJsonFailed: "Could not read the modified catalog JSON.",
   modelsRawJsonTitle: "Official Model List Raw JSON",
   modelsModifiedJsonTitle: "Client-Injected Model List JSON",
+  modelsOfficialGroup: "Official models",
   modelsOfficialDefault: "Official Default",
   modelsSpecsDesc: "View Model Specifications",
   modelsTestFailed: "Unreachable",

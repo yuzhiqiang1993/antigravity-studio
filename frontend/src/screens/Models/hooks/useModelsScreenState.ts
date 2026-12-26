@@ -155,7 +155,7 @@ function useProviderTabs(
     const list: ProviderTabItem[] = [
       {
         id: 'official',
-        title: s.modelsOfficialDefault,
+        title: s.modelsOfficialGroup,
         iconKind: 'official',
         count: officialGroupCount,
       },
@@ -169,7 +169,7 @@ function useProviderTabs(
       });
     });
     return list;
-  }, [s.modelsOfficialDefault, officialGroupCount, providers, bindingsByProvider]);
+  }, [s.modelsOfficialGroup, officialGroupCount, providers, bindingsByProvider]);
 
   const totalModelsCount = useMemo(
     () => tabItems.reduce((acc, cur) => acc + cur.count, 0),

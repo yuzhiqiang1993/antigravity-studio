@@ -19,6 +19,9 @@ func TestResolveStudioDefaultLanguage(t *testing.T) {
 		{"en_GB.UTF-8", "en-US"},
 		{"ja-JP", "ja"},
 		{"ko_KR.UTF-8", "ko"},
+		{"es-MX", "es"},
+		{"pt_BR.UTF-8", "pt-BR"},
+		{"pt-PT", "pt-BR"},
 		{"fr-FR", "en-US"},
 		{"", "en-US"},
 	}
@@ -58,6 +61,8 @@ func TestPluralMessage(t *testing.T) {
 	message := PluralMessage{
 		"en-US": {One: "file", Other: "files"},
 		"zh-CN": {Other: "个文件"},
+		"es":    {One: "archivo", Other: "archivos"},
+		"pt-BR": {One: "arquivo", Other: "arquivos"},
 	}
 	for _, tc := range []struct {
 		tag   string
@@ -65,6 +70,8 @@ func TestPluralMessage(t *testing.T) {
 		want  string
 	}{
 		{"en-GB", 1, "file"}, {"en-US", 0, "files"}, {"en-US", 21, "files"},
+		{"es-AR", 1, "archivo"}, {"es", 0, "archivos"},
+		{"pt", 0, "arquivo"}, {"pt-BR", 1, "arquivo"}, {"pt-BR", 1001, "arquivos"},
 		{"ja", 1, "file"}, {"zh-CN", 1, "个文件"}, {"zh-CN", 2, "个文件"},
 	} {
 		if got := message.Text(tc.tag, tc.count); got != tc.want {

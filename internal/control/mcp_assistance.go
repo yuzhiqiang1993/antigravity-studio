@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func mcpAssistanceTools() []mcpToolSpec {
@@ -50,11 +52,11 @@ func mcpAssistanceTools() []mcpToolSpec {
 
 func settingsSchema() mcpInputSchema {
 	mode := propString("official_default | inherit | custom")
-	model := propString("Model ID for custom mode")
+	modelID := propString("Model ID for custom mode")
 	return objectSchema(map[string]mcpProperty{
-		"language": propString("Studio display language (zh-CN, zh-TW, en-US, ja, ko)"), "title_model": propString("Title model, empty restores default"), "hud_optimize_model": propString("Optimizer model, empty restores default"),
-		"subagent":     {Type: "object", Properties: map[string]mcpProperty{"mode": mode, "model_id": model, "role": propString("Change only research, coder, auditor, browser, image, self, or type:Name"), "remove": propBool("Remove only the named rule")}},
-		"guardian":     {Type: "object", Properties: map[string]mcpProperty{"mode": mode, "model_id": model}},
+		"language": propString("Studio display language (" + strings.Join(model.StudioLanguages(), ", ") + ")"), "title_model": propString("Title model, empty restores default"), "hud_optimize_model": propString("Optimizer model, empty restores default"),
+		"subagent":     {Type: "object", Properties: map[string]mcpProperty{"mode": mode, "model_id": modelID, "role": propString("Change only research, coder, auditor, browser, image, self, or type:Name"), "remove": propBool("Remove only the named rule")}},
+		"guardian":     {Type: "object", Properties: map[string]mcpProperty{"mode": mode, "model_id": modelID}},
 		"host_path":    {Type: "object", Properties: map[string]mcpProperty{"host": propString("app, ide, vscode or cli"), "path": propString("Installation path"), "clear": propBool("Explicitly clear path")}, Required: []string{"host"}},
 		"catalog_host": propString("auto, app, ide, extension or cli"), "catalog_account": propString("Account ID or email"), "clear_catalog_account": propBool("Follow host sign-in"),
 	})

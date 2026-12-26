@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { dictionaryFor, formatMessage, translateMessage } from '../src/i18n/lookup.ts';
+import { countParams } from '../src/domain/usage/usageNumberFormatter.ts';
 import { pluralTemplate } from '../src/i18n/plural.ts';
 
 test('选择基数词形时保留原始数量，显示时保留分组与缩写', () => {
@@ -30,4 +31,11 @@ test('组件、纯函数和托盘使用同一套数量文案', () => {
   assert.equal(translateMessage('en-US', 'activityRetentionDays', { days: 1 }), 'Logs kept for 1 day');
   assert.equal(translateMessage('en-US', 'activityRetentionDays', { days: 7 }), 'Logs kept for 7 days');
   assert.equal(translateMessage('en-US', 'sessionsBatchMoveSuccess', { count: 1, folder: '$count' }), 'Moved 1 session to $count');
+});
+
+test('西语区域标签和葡语别名共用已注册的文案，数量取原值', () => {
+  assert.equal(translateMessage('es-MX', 'sessionsDeleteSuccess', { count: 1 }), 'Se eliminó 1 sesión');
+  assert.equal(translateMessage('es', 'sessionsDeleteSuccess', { count: 2 }), 'Se eliminaron 2 sesiones');
+  assert.equal(translateMessage('pt', 'sessionsDeleteSuccess', { count: 1 }), 'Foi excluída 1 sessão');
+  assert.equal(translateMessage('pt-BR', 'sessionsDeleteSuccess', countParams(1001, 'pt-BR')), 'Foram excluídas 1.001 sessões');
 });

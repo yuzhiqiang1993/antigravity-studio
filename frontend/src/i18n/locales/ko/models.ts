@@ -129,6 +129,7 @@ export const KO_MODELS = {
   modelsReadModifiedJsonFailed: "수정된 JSON을 읽지 못했습니다",
   modelsRawJsonTitle: "공식 모델 목록 원본 JSON",
   modelsModifiedJsonTitle: "클라이언트에 전달할 모델 목록 JSON",
+  modelsOfficialGroup: "공식 모델",
   modelsOfficialDefault: "공식 기본값",
   modelsSpecsDesc: "모델 사양 및 매개변수 보기",
   modelsTestFailed: "연결 실패",

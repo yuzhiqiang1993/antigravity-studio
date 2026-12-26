@@ -9,6 +9,8 @@ var (
 		"zh-TW": "需要更新至 v%s 才能繼續使用，請開啟 Antigravity Studio 完成升級。",
 		"ja":    "継続して使用するには v%s への更新が必要です。Antigravity Studio を開いて更新してください。",
 		"ko":    "계속 사용하려면 v%s 업데이트가 필요합니다. Antigravity Studio를 열어 업데이트해 주세요.",
+		"es":    "Se requiere la versión v%s. Abre Antigravity Studio para actualizar.",
+		"pt-BR": "É necessário atualizar para v%s. Abra o Antigravity Studio para atualizar.",
 	}
 	msgUpdateReady = model.LocalizedMessage{
 		"zh-CN": "新版本 v%s 已下载就绪，重启即可完成升级。",
@@ -16,6 +18,8 @@ var (
 		"zh-TW": "新版本 v%s 已下載完成，重新啟動即可完成更新。",
 		"ja":    "バージョン v%s のダウンロードが完了しました。再起動すると更新されます。",
 		"ko":    "버전 v%s 다운로드가 완료되었습니다. 다시 시작하여 업데이트해 주세요.",
+		"es":    "La versión v%s ya se descargó. Reinicia para actualizar.",
+		"pt-BR": "A versão v%s foi baixada. Reinicie para atualizar.",
 	}
 	msgUpdateAvailable = model.LocalizedMessage{
 		"zh-CN": "发现新版本 v%s，可打开应用查看更新详情。",
@@ -23,5 +27,7 @@ var (
 		"zh-TW": "發現新版本 v%s，可開啟應用程式查看更新詳情。",
 		"ja":    "新しいバージョン v%s が利用可能です。アプリを開いて更新内容をご確認ください。",
 		"ko":    "새 버전 v%s 업데이트가 있습니다. 앱을 열어 상세 내용을 확인해 주세요.",
+		"es":    "Hay una nueva versión v%s. Abre la aplicación para ver los detalles.",
+		"pt-BR": "A nova versão v%s está disponível. Abra o aplicativo para ver os detalhes.",
 	}
 )
