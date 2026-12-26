@@ -191,6 +191,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  width: max-content;
   max-width: min(280px, calc(100vw - 24px));
   padding: 5px 10px;
   border-radius: 9px;
@@ -212,10 +213,10 @@
 }
 .agy-studio-hud-opt-tip.align-right{ left: auto; right: 0; transform-origin: bottom right; }
 .agy-studio-hud-btn:hover .agy-studio-hud-opt-tip, .agy-studio-hud-btn:focus-visible .agy-studio-hud-opt-tip{ opacity: 1; visibility: visible; transform: translateY(0) scale(1); }
-.agy-studio-hud-opt-tip-title{ font-weight: 550; color: var(--hud-fg-strong); flex-shrink: 0; }
+.agy-studio-hud-opt-tip-title{ flex-shrink: 0; max-width: 62%; font-weight: 550; color: var(--hud-fg-strong); white-space: normal; overflow-wrap: anywhere; }
 .agy-studio-hud-opt-tip-kbd{ display: inline-flex; align-items: center; padding: 1px 4.5px; border-radius: 4px; background: var(--hud-chip-bg); border: 1px solid var(--hud-hair); font-family: var(--hud-mono); font-size: 9.5px; font-weight: 550; line-height: 1.25; color: var(--hud-sec); flex-shrink: 0; }
 .agy-studio-hud-opt-tip-sep{ color: var(--hud-muted); opacity: 0.65; flex-shrink: 0; }
-.agy-studio-hud-opt-tip-model{ font-family: var(--hud-mono); font-size: 10px; font-weight: 450; color: var(--hud-accent); overflow: hidden; text-overflow: ellipsis; max-width: 156px; }
+.agy-studio-hud-opt-tip-model{ font-family: var(--hud-mono); font-size: 10px; font-weight: 450; color: var(--hud-accent); min-width: 0; max-width: 156px; white-space: normal; overflow-wrap: anywhere; }
 .agy-studio-hud-opt-tip-kbd.is-hidden, .agy-studio-hud-opt-tip-sep.is-hidden, .agy-studio-hud-opt-tip-model.is-hidden{ display: none; }
 .agy-studio-hud-fold-btn{
   position: relative;

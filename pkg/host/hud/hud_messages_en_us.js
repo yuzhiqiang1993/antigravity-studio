@@ -204,7 +204,7 @@
     stepsOnlyTitle: "User turns in this conversation · {count}",
     reqsOnlyTitle: "Model calls in this conversation · {count}",
 
-    optDefaultMode: "Use the default lightweight model",
+    optDefaultMode: "Default lightweight model",
     optLoading: "Polishing · Click to stop",
     optSuccess: "Prompt polished",
     optError: "Polish failed, click to retry",

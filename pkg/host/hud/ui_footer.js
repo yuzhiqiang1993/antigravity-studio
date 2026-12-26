@@ -102,7 +102,7 @@
     sparkIcon.appendChild(sparkSvg);
     optBtn.appendChild(sparkIcon);
 
-    var optTip = el("span", "agy-studio-hud-opt-tip");
+    var optTip = el("span", "agy-studio-hud-opt-tip align-right");
     optTip.setAttribute("role", "tooltip");
     var optTipTitle = el("span", "agy-studio-hud-opt-tip-title", initOptTitle);
     var initShortcut = typeof currentOptimizeShortcutBadge === "function" ? currentOptimizeShortcutBadge() : "";
@@ -152,7 +152,7 @@
     hud.appendChild(toast);
 
     // 点击切换上下文详情弹窗（移除 hover 触发，避免无意识悬浮误触）
-    var alignOptTip = function () { adjustPopoverAlign(optBtn, optTip, 220); };
+    var alignOptTip = function () { adjustPopoverAlign(optBtn, optTip, 280); };
     bindClickTogglePopover(ctxSeg, ctxPop, ctxSeg, alignContextPopover);
     optBtn.addEventListener("mouseenter", alignOptTip);
     optBtn.addEventListener("focusin", alignOptTip);

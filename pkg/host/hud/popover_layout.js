@@ -98,7 +98,7 @@
       var boundRight = (cardRect && cardRect.width > 0) ? Math.min(vw - 8, cardRect.right - 6) : (vw - 8);
       var maxAllowedWidth = Math.max(220, Math.floor(boundRight - boundLeft));
       var needed = Math.min(minWidthPx || 280, maxAllowedWidth);
-      popEl.style.maxWidth = maxAllowedWidth + "px";
+      popEl.style.maxWidth = needed + "px";
 
       var spaceRight = boundRight - rect.left;
       var spaceLeft = rect.right - boundLeft;

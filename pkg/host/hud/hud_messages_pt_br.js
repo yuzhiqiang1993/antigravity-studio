@@ -192,7 +192,7 @@
     reqsShort: "{count} chamadas",
     stepsOnlyTitle: "Rodadas do usuário nesta conversa · {count}",
     reqsOnlyTitle: "Chamadas ao modelo nesta conversa · {count}",
-    optDefaultMode: "Usar o modelo leve padrão",
+    optDefaultMode: "Modelo leve padrão",
     optLoading: "Otimizando · Clique para parar",
     optSuccess: "Prompt otimizado",
     optError: "Falha ao otimizar · Clique para tentar de novo",

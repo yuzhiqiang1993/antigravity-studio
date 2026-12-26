@@ -192,7 +192,7 @@
     reqsShort: "{count}회 호출",
     stepsOnlyTitle: "이 대화의 사용자 턴 수 · {count}",
     reqsOnlyTitle: "이 대화의 모델 호출 수 · {count}",
-    optDefaultMode: "기본 경량 모델 사용",
+    optDefaultMode: "기본 경량 모델",
     optLoading: "개선 중 · 클릭하여 중지",
     optSuccess: "프롬프트를 개선했습니다",
     optError: "개선 실패 · 클릭하여 재시도",
