@@ -1,4 +1,3 @@
-import { localizedField } from '../../i18n/language.ts';
 import { dictionaryFor } from '../../i18n/lookup.ts';
 import type { ActivityLog } from '../../types';
 import type { ModelDisplayNameConfig } from '../model/modelDisplayName';
@@ -13,7 +12,7 @@ import {
   parseCompressionState,
   resolveEndpointVisualCategory,
 } from './endpointClassifier.ts';
-import { FLOW_PHASE_LABELS, resolveLiveSessionActionLabel } from '../../utils/actionLabels.ts';
+import { actionLabel, FLOW_PHASE_LABELS, resolveLiveSessionActionLabel } from '../../utils/actionLabels.ts';
 import {
   activityCompressionMetrics,
   activityCost,
@@ -104,7 +103,7 @@ function resolveTickerStatus({ dispatch, rawLog, language, labels, includeDate }
         }, language)
       : isTabAutocomplete
         ? s.activityTabAutocomplete
-        : localizedField(language, FLOW_PHASE_LABELS.COMPLETED);
+        : actionLabel(language, FLOW_PHASE_LABELS.COMPLETED);
   const visualCategory = resolveEndpointVisualCategory({
     ...rawLog,
     path: '/v1/generateContent',

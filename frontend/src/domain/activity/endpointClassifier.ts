@@ -2,10 +2,10 @@
  * 活动日志端点分类与展示名解析（工具与辅助任务动作文案与后端/HUD 保持 1:1 一致）。
  */
 
-import { localizedField } from '../../i18n/language.ts';
 import { dictionaryFor } from '../../i18n/lookup.ts';
 import type { I18nKey } from '../../i18n/types.ts';
 import {
+  actionLabel,
   AUXILIARY_ACTION_LABELS,
   FLOW_PHASE_LABELS,
   resolveAuxiliaryActionLabel,
@@ -75,7 +75,7 @@ export function parseCompressionState(value?: string | null): ContextCompression
 /** 获取筛选器与活跃筛选条共用的任务/上下文状态展示名。 */
 export function buildCompressionFilterLabels(language?: string): Record<string, string> {
   const s = dictionaryFor(language);
-  const pick = (key: keyof typeof AUXILIARY_ACTION_LABELS) => localizedField(language, AUXILIARY_ACTION_LABELS[key]);
+  const pick = (key: keyof typeof AUXILIARY_ACTION_LABELS) => actionLabel(language, AUXILIARY_ACTION_LABELS[key]);
   return {
     agent_monitoring: pick('agent_monitoring'),
     compression_task: pick('compression_task'),
@@ -283,7 +283,7 @@ export function resolveEndpointPresentation(
   const phase = isPending
     ? (rawPath ? FLOW_PHASE_LABELS.WAITING : FLOW_PHASE_LABELS.DISPATCHING)
     : FLOW_PHASE_LABELS.COMPLETED;
-  return { phaseLabel: localizedField(language, phase), visualCategory };
+  return { phaseLabel: actionLabel(language, phase), visualCategory };
 }
 
 export function resolveEndpointVisualCategory(

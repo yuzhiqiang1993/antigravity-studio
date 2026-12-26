@@ -11,53 +11,41 @@ import (
 //go:embed action_labels.json
 var actionLabelsJSON []byte
 
-type actionText struct {
-	ZH string `json:"zh"`
-	EN string `json:"en"`
-}
-
-func (l actionText) forLanguage(lang string) string {
-	if IsChineseLanguage(lang) && l.ZH != "" {
-		return l.ZH
-	}
-	return l.EN
-}
-
 var (
 	msgToolCall        = LocalizedMessage{"zh-CN": "调用工具", "en-US": "Tool Call"}
 	msgBackgroundTask  = LocalizedMessage{"zh-CN": "后台任务", "en-US": "Background Task"}
 	msgBackgroundTasks = LocalizedMessage{"zh-CN": "%d 后台任务", "en-US": "%d Background Tasks"}
 )
 
-// 只在初始化时展开同义工具名，运行期查一次表即可取得双语标签。
+// 只在初始化时展开同义工具名，运行期查一次表即可取得本地化标签。
 var actionLabels = loadActionLabels()
 
 type actionDictionary struct {
-	Tools     map[string]actionText
-	Auxiliary map[string]actionText
-	Phases    map[SessionFlowPhase]actionText
+	Tools     map[string]LocalizedMessage
+	Auxiliary map[string]LocalizedMessage
+	Phases    map[SessionFlowPhase]LocalizedMessage
 }
 
 func loadActionLabels() actionDictionary {
 	var source struct {
 		Tools map[string][]struct {
-			Names []string
-			actionText
+			Names  []string
+			Labels LocalizedMessage
 		}
-		Auxiliary map[string]actionText
-		Phases    map[SessionFlowPhase]actionText
+		Auxiliary map[string]LocalizedMessage
+		Phases    map[SessionFlowPhase]LocalizedMessage
 	}
 	if err := json.Unmarshal(actionLabelsJSON, &source); err != nil {
 		panic(err)
 	}
-	tools := make(map[string]actionText)
+	tools := make(map[string]LocalizedMessage)
 	for _, groups := range source.Tools {
 		for _, group := range groups {
 			for _, name := range group.Names {
 				if _, exists := tools[name]; exists {
 					panic("重复的工具名称: " + name)
 				}
-				tools[name] = group.actionText
+				tools[name] = group.Labels
 			}
 		}
 	}
@@ -73,13 +61,13 @@ func ResolveToolActionLabelForLang(toolName, lang string) string {
 func toolActionLabel(toolName, lang string) (string, bool) {
 	clean := strings.TrimSpace(strings.ToLower(toolName))
 	if label, ok := actionLabels.Tools[clean]; ok {
-		return label.forLanguage(lang), true
+		return label.Text(lang), true
 	}
 	if strings.HasPrefix(clean, "browser_") ||
 		strings.Contains(clean, "playwright") ||
 		strings.Contains(clean, "chrome-devtools") ||
 		strings.Contains(clean, "puppeteer") {
-		return actionLabels.Tools["open_browser_url"].forLanguage(lang), true
+		return actionLabels.Tools["open_browser_url"].Text(lang), true
 	}
 	return msgToolCall.Text(lang), false
 }
@@ -143,13 +131,13 @@ func ResolveActionLabelForLang(flowPhase SessionFlowPhase, actionKind, toolCallN
 
 	switch flowPhase {
 	case PhaseFailed, PhaseCancelled, PhaseInterrupted, PhaseUnknown:
-		return "", actionLabels.Phases[flowPhase].forLanguage(lang), target
+		return "", actionLabels.Phases[flowPhase].Text(lang), target
 	}
 	if text, ok := actionLabels.Auxiliary[kind]; ok {
 		if (kind == "agent_monitoring" || kind == "agent_review") && target == "" {
 			target = toolName
 		}
-		return kind, text.forLanguage(lang), target
+		return kind, text.Text(lang), target
 	}
 	if kind == "background_task" {
 		return kind, FormatBackgroundTaskLabelForLang(1, lang), target
@@ -165,14 +153,14 @@ func ResolveActionLabelForLang(flowPhase SessionFlowPhase, actionKind, toolCallN
 		return "tool_call", text, target
 	}
 	if flowPhase == PhaseCompleted || flowPhase == PhaseFinished {
-		return "", actionLabels.Phases[flowPhase].forLanguage(lang), target
+		return "", actionLabels.Phases[flowPhase].Text(lang), target
 	}
 
 	switch kind {
 	case "waiting":
-		return "waiting", actionLabels.Phases["WAITING"].forLanguage(lang), ""
+		return "waiting", actionLabels.Phases["WAITING"].Text(lang), ""
 	case "retrying":
-		return "retrying", actionLabels.Phases["RETRYING"].forLanguage(lang), target
+		return "retrying", actionLabels.Phases["RETRYING"].Text(lang), target
 	case "dispatching":
 		flowPhase = PhaseDispatching
 	case "responding":
@@ -182,11 +170,11 @@ func ResolveActionLabelForLang(flowPhase SessionFlowPhase, actionKind, toolCallN
 	}
 	switch flowPhase {
 	case PhaseDispatching:
-		return "dispatching", actionLabels.Phases[flowPhase].forLanguage(lang), ""
+		return "dispatching", actionLabels.Phases[flowPhase].Text(lang), ""
 	case PhaseStreamingBack:
-		return "responding", actionLabels.Phases[flowPhase].forLanguage(lang), ""
+		return "responding", actionLabels.Phases[flowPhase].Text(lang), ""
 	default:
-		return "thinking", actionLabels.Phases[PhaseThinking].forLanguage(lang), ""
+		return "thinking", actionLabels.Phases[PhaseThinking].Text(lang), ""
 	}
 }
 
@@ -198,7 +186,7 @@ func ResolveSessionActionLabel(sess *ActiveSessionNodeState) (kind, label, targe
 // ResolveSessionActionLabelForLang 按指定语言解析在途会话节点对应的规范动作与展示对象。
 func ResolveSessionActionLabelForLang(sess *ActiveSessionNodeState, lang string) (kind, label, target string) {
 	if sess == nil {
-		return "thinking", actionLabels.Phases[PhaseThinking].forLanguage(lang), ""
+		return "thinking", actionLabels.Phases[PhaseThinking].Text(lang), ""
 	}
 	rawLabel := strings.TrimSpace(sess.ActionLabel)
 	actionKind := strings.TrimSpace(sess.ActionKind)
@@ -211,8 +199,13 @@ func ResolveSessionActionLabelForLang(sess *ActiveSessionNodeState, lang string)
 		}
 		return "background_task", FormatBackgroundTaskLabelForLang(count, lang), strings.TrimSpace(sess.ActionTarget)
 	}
-	if wait := actionLabels.Tools["ask_question"]; actionKind == "local_tool" && (rawLabel == wait.ZH || rawLabel == wait.EN) {
-		return "tool_call", wait.forLanguage(lang), strings.TrimSpace(sess.ActionTarget)
+	if actionKind == "local_tool" && rawLabel != "" {
+		wait := actionLabels.Tools["ask_question"]
+		for _, label := range wait {
+			if rawLabel == label {
+				return "tool_call", wait.Text(lang), strings.TrimSpace(sess.ActionTarget)
+			}
+		}
 	}
 	return ResolveActionLabelForLang(sess.FlowPhase, sess.ActionKind, sess.ToolCallName, sess.ActionTarget, lang)
 }
