@@ -1,12 +1,65 @@
 package accountmgr
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
+
+func TestOAuthBrowserBindingRequiresSelectedBrowser(t *testing.T) {
+	target := model.BrowserLaunchTarget{Mode: model.BrowserTargetSystemProfile, BrowserID: "chrome", ProfileDirectory: "Profile 2"}
+	for _, tc := range []struct {
+		name                                         string
+		copyOnly, fallback, failed, reauth, wantBind bool
+	}{
+		{name: "指定环境成功打开", wantBind: true},
+		{name: "仅复制链接", copyOnly: true},
+		{name: "回退到系统浏览器", fallback: true},
+		{name: "启动失败", failed: true},
+		{name: "重新授权", reauth: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pending := "older"
+			s := Service{OAuth: auth.NewOAuthFlowManager(nil)}
+			defer s.CancelOAuthFlow()
+			s.ClearPendingOAuthBind = func() { pending = "" }
+			s.SetPendingOAuthBind = func(state string, got model.BrowserLaunchTarget) {
+				if got != target || state == "" {
+					t.Fatal("绑定目标或授权轮次错误")
+				}
+				pending = state
+			}
+			s.OpenBrowserURL = func(_ context.Context, _ string, id string, got *model.BrowserLaunchTarget) (model.ExternalURLOpenResult, error) {
+				if tc.copyOnly || got == nil || *got != target || (id == "account") != tc.reauth {
+					t.Fatal("打开了错误的账号或浏览器")
+				}
+				if tc.failed {
+					return model.ExternalURLOpenResult{}, errors.New("browser unavailable")
+				}
+				return model.ExternalURLOpenResult{Opened: true, UsedFallback: tc.fallback}, nil
+			}
+			var account *model.AccountInfo
+			if tc.reauth {
+				account = &model.AccountInfo{ID: "account"}
+			}
+			resp, err := s.startOAuth(account, model.StartOAuthBrowserOptions{OpenBrowser: !tc.copyOnly, Target: &target, AutoBindAccount: true})
+			if err != nil || resp == nil || resp.AuthURL == "" {
+				t.Fatal("应保留手动授权入口")
+			}
+			if (pending != "") != tc.wantBind || tc.wantBind && pending != resp.State {
+				t.Fatal("自动绑定未按本次打开结果处理")
+			}
+			if !tc.copyOnly && (resp.BrowserOpen == nil || resp.BrowserOpen.UsedFallback != tc.fallback || resp.BrowserOpen.Opened == tc.failed) {
+				t.Fatal("未返回正确的打开结果")
+			}
+		})
+	}
+}
 
 func TestReauthorizeExistingAccountKeepsLocalState(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())

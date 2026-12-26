@@ -3,6 +3,8 @@ import { ChevronDown, FolderPlus, Plus } from 'lucide-react';
 import type { BrowserLaunchTarget, DetectedBrowser } from '../../types/ipc';
 import { useTranslation } from '../../i18n';
 import { useBrowserProfileStore } from '../../stores/useBrowserProfileStore';
+import { useAccountStore } from '../../stores/useAccountStore';
+import { BrowserLoginWarningBanner } from './BrowserCustomProxyFields';
 import { notify } from '../../stores/useNotificationStore';
 import { readErrorMessage } from '../../utils/errorMessage';
 import { StudioButton } from '../ui/StudioButton';
@@ -13,11 +15,12 @@ import { BrowserBrandIcon } from './BrowserBrandIcon';
 import { BrowserTargetPicker } from './BrowserTargetPicker';
 
 interface OAuthBrowserTargetBarProps {
-  isReauth: boolean;
+  reauthAccountId?: string;
   target: BrowserLaunchTarget;
   onTargetChange: (target: BrowserLaunchTarget) => void;
   autoBind: boolean;
   onAutoBindChange: (checked: boolean) => void;
+  bindingLocked?: boolean;
   disabled?: boolean;
 }
 
@@ -118,17 +121,19 @@ function QuickCreateInlineRow({
 
 /** 嵌入添加账号 / 补授权弹窗的紧凑浏览器环境条。 */
 export const OAuthBrowserTargetBar: React.FC<OAuthBrowserTargetBarProps> = ({
-  isReauth,
+  reauthAccountId,
   target,
   onTargetChange,
   autoBind,
   onAutoBindChange,
+  bindingLocked = false,
   disabled = false,
 }) => {
   const { s } = useTranslation();
   const snapshot = useBrowserProfileStore((st) => st.snapshot);
   const ensureLoaded = useBrowserProfileStore((st) => st.ensureLoaded);
   const [creating, setCreating] = useState(false);
+  const email = useAccountStore((st) => reauthAccountId ? st.accounts.find((a) => a.id === reauthAccountId)?.profile?.email : undefined);
 
   useEffect(() => {
     void ensureLoaded();
@@ -154,6 +159,7 @@ export const OAuthBrowserTargetBar: React.FC<OAuthBrowserTargetBarProps> = ({
         <BrowserTargetPicker
           snapshot={snapshot}
           value={target}
+          matchEmail={email}
           onChange={onTargetChange}
           size="sm"
           disabled={disabled}
@@ -178,15 +184,23 @@ export const OAuthBrowserTargetBar: React.FC<OAuthBrowserTargetBarProps> = ({
           profileBrowsers={profileBrowsers}
           onCreated={(id) => {
             onTargetChange({ mode: 'managed_profile', profile_id: id });
-            if (!isReauth) onAutoBindChange(true);
+            if (!reauthAccountId) onAutoBindChange(true);
             setCreating(false);
           }}
         />
       )}
 
-      {!isReauth && target.mode !== 'system_default' && (
+      {reauthAccountId && email && (
+        <BrowserLoginWarningBanner
+          snapshot={snapshot}
+          target={target}
+          accountEmail={email}
+          hasExplicitBinding={Boolean(snapshot?.account_bindings[reauthAccountId])}
+        />
+      )}
+      {!reauthAccountId && target.mode !== 'system_default' && (
         <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[var(--studio-text-secondary)]">
-          <StudioCheckbox checked={autoBind} onChange={onAutoBindChange} />
+          <StudioCheckbox checked={autoBind} disabled={disabled || bindingLocked} onChange={onAutoBindChange} />
           <span>{s.browserOAuthAutoBind}</span>
         </label>
       )}

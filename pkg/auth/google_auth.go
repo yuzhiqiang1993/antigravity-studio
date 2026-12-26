@@ -107,9 +107,10 @@ func NewOAuthFlowManager(clientRegistry *network.Registry, userAgentProvider ...
 
 // OAuthURLResponse 返回给前端的授权 URL 及状态
 type OAuthURLResponse struct {
-	AuthURL     string `json:"auth_url"`
-	RedirectURI string `json:"redirect_uri"`
-	State       string `json:"state"`
+	AuthURL     string                       `json:"auth_url"`
+	RedirectURI string                       `json:"redirect_uri"`
+	State       string                       `json:"state"`
+	BrowserOpen *model.ExternalURLOpenResult `json:"browser_open,omitempty"`
 }
 
 // StartOAuthFlow 启动本地回调监听并生成 Google 授权 URL
@@ -207,25 +208,31 @@ func (m *OAuthFlowManager) StartOAuthFlowWithOpener(openBrowser bool, target *mo
 
 // WaitForOAuthResult 异步等待 OAuth 授权完成并换取完整账号资料
 func (m *OAuthFlowManager) WaitForOAuthResult(timeout time.Duration) (*model.AccountInfo, error) {
+	account, _, err := m.WaitForOAuthResultWithState(timeout)
+	return account, err
+}
+
+// WaitForOAuthResultWithState 返回实际完成的授权轮次，避免旧回调消费新一轮的浏览器绑定。
+func (m *OAuthFlowManager) WaitForOAuthResultWithState(timeout time.Duration) (*model.AccountInfo, string, error) {
 	m.mu.Lock()
 	flow := m.activeFlow
 	if flow == nil && m.lastFinishedFlow != nil {
-		finished := m.lastFinishedFlow
+		flow = m.lastFinishedFlow
 		m.lastFinishedFlow = nil
 		m.mu.Unlock()
 		select {
-		case acc := <-finished.accountChan:
-			return acc, nil
-		case err := <-finished.errChan:
-			return nil, err
+		case acc := <-flow.accountChan:
+			return acc, flow.state, nil
+		case err := <-flow.errChan:
+			return nil, flow.state, err
 		default:
-			return nil, fmt.Errorf("当前没有进行中的 OAuth 流程")
+			return nil, flow.state, fmt.Errorf("当前没有进行中的 OAuth 流程")
 		}
 	}
 	m.mu.Unlock()
 
 	if flow == nil {
-		return nil, fmt.Errorf("当前没有进行中的 OAuth 流程")
+		return nil, "", fmt.Errorf("当前没有进行中的 OAuth 流程")
 	}
 
 	defer func() {
@@ -238,22 +245,22 @@ func (m *OAuthFlowManager) WaitForOAuthResult(timeout time.Duration) (*model.Acc
 
 	select {
 	case acc := <-flow.accountChan:
-		return acc, nil
+		return acc, flow.state, nil
 	case err := <-flow.errChan:
-		return nil, err
+		return nil, flow.state, err
 	case <-time.After(timeout):
-		return nil, fmt.Errorf("OAuth 授权等待超时")
+		return nil, flow.state, fmt.Errorf("OAuth 授权等待超时")
 	case <-flow.ctx.Done():
 		// 换票成功后流程会被立即关闭，结果通道与 ctx 可能同时就绪；
 		// 这里先复查结果通道，避免把已经换到的账号当成“已取消”丢掉。
 		select {
 		case acc := <-flow.accountChan:
-			return acc, nil
+			return acc, flow.state, nil
 		case err := <-flow.errChan:
-			return nil, err
+			return nil, flow.state, err
 		default:
 		}
-		return nil, fmt.Errorf("OAuth 授权已被取消")
+		return nil, flow.state, fmt.Errorf("OAuth 授权已被取消")
 	}
 }
 

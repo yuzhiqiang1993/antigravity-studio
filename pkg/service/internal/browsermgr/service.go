@@ -16,6 +16,7 @@ import (
 )
 
 type pendingOAuthBind struct {
+	state  string
 	target model.BrowserLaunchTarget
 }
 
@@ -52,13 +53,13 @@ func (c *Coordinator) Close() {
 	}
 }
 
-// SetPendingOAuthBinding 记录下一次 OAuth 成功入库后需要自动绑定给新账号的浏览器目标。
-func (c *Coordinator) SetPendingOAuthBinding(target model.BrowserLaunchTarget) {
-	if c == nil {
+// SetPendingOAuthBinding 只记录已用指定浏览器打开的这一轮授权。
+func (c *Coordinator) SetPendingOAuthBinding(state string, target model.BrowserLaunchTarget) {
+	if c == nil || state == "" {
 		return
 	}
 	c.mu.Lock()
-	c.pendingBind = &pendingOAuthBind{target: target}
+	c.pendingBind = &pendingOAuthBind{state: state, target: target}
 	c.mu.Unlock()
 }
 
@@ -73,13 +74,13 @@ func (c *Coordinator) ClearPendingOAuthBinding() {
 }
 
 // ConsumePendingOAuthBinding 取出并清空待自动绑定的目标。
-func (c *Coordinator) ConsumePendingOAuthBinding() (model.BrowserLaunchTarget, bool) {
+func (c *Coordinator) ConsumePendingOAuthBinding(state string) (model.BrowserLaunchTarget, bool) {
 	if c == nil {
 		return model.BrowserLaunchTarget{}, false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.pendingBind == nil {
+	if c.pendingBind == nil || c.pendingBind.state != state {
 		return model.BrowserLaunchTarget{}, false
 	}
 	t := c.pendingBind.target
