@@ -76,6 +76,8 @@ export const ZH_BACKUP = {
   backupSourceMachineSub: "来自 $machine",
 
   // 同步动作标签
+  backupActionCount: "{action} {count} 个",
+  backupImportAccountChanges: "{name}（新增 {added}，更新 {updated}）",
   backupActionAddLocal: "新增到本机",
   backupActionUpdateLocal: "更新本机",
   backupActionDeleteLocal: "同步移除",

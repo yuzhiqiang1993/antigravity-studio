@@ -271,7 +271,7 @@ func (s *Coordinator) planSyncAgainstRemote(
 
 	targetLabel := cfg.DisplayName
 	if targetLabel == "" {
-		targetLabel = defaultTargetLabel(cfg)
+		targetLabel = defaultTargetLabel(cfg, localCfg.Language)
 	}
 	plan := syncvault.BuildSyncPlan(syncvault.SyncPlanInput{
 		TargetLabel:             targetLabel,
@@ -412,60 +412,67 @@ func accountInfoFromShard(shard syncvault.AccountShard, includeProxy bool) model
 	return acc
 }
 
-func defaultTargetLabel(cfg model.SyncTargetConfig) string {
+func (s *Coordinator) language() string {
+	if cfg := s.Config.ReadOnlySnapshot(); cfg != nil {
+		return cfg.Language
+	}
+	return model.LanguageChinese
+}
+
+func defaultTargetLabel(cfg model.SyncTargetConfig, language string) string {
 	switch cfg.Backend {
 	case model.SyncBackendGitHub:
 		if strings.TrimSpace(cfg.Repo) != "" {
 			return "GitHub · " + strings.TrimSpace(cfg.Repo)
 		}
-		return "GitHub 私有仓库"
+		return fmt.Sprintf(msgPrivateRepo.Text(language), "GitHub")
 	case model.SyncBackendGitee:
 		if strings.TrimSpace(cfg.Repo) != "" {
 			return "Gitee · " + strings.TrimSpace(cfg.Repo)
 		}
-		return "Gitee 私有仓库"
+		return fmt.Sprintf(msgPrivateRepo.Text(language), "Gitee")
 	case model.SyncBackendLocal:
-		return "本地同步目录"
+		return msgLocalFolder.Text(language)
 	case model.SyncBackendWebDAV:
 		return "WebDAV"
 	case model.SyncBackendS3:
-		return "S3 对象存储"
+		return msgS3Storage.Text(language)
 	default:
-		return "未配置"
+		return msgUnconfigured.Text(language)
 	}
 }
 
-func formatSyncSummary(added, updated, deleted, pushed int, preview model.SyncPreviewResult) string {
+func formatSyncSummary(added, updated, deleted, pushed int, preview model.SyncPreviewResult, language string) string {
 	var parts []string
 	if added > 0 {
-		parts = append(parts, fmt.Sprintf("+%d 新增", added))
+		parts = append(parts, fmt.Sprintf(msgSummaryAdd.Text(language), added))
 	}
 	if updated > 0 {
-		parts = append(parts, fmt.Sprintf("%d 更新", updated))
+		parts = append(parts, fmt.Sprintf(msgSummaryUpdate.Text(language), updated))
 	}
 	if deleted > 0 {
-		parts = append(parts, fmt.Sprintf("%d 移除", deleted))
+		parts = append(parts, fmt.Sprintf(msgSummaryRemove.Text(language), deleted))
 	}
 	if pushed > 0 {
-		parts = append(parts, fmt.Sprintf("%d 推送", pushed))
+		parts = append(parts, fmt.Sprintf(msgSummaryPush.Text(language), pushed))
 	}
 	if preview.BrowsersPulled > 0 {
-		parts = append(parts, fmt.Sprintf("已拉取 %d 份浏览器配置", preview.BrowsersPulled))
+		parts = append(parts, fmt.Sprintf(msgSummaryBrowserPull.Text(language), preview.BrowsersPulled))
 	}
 	if preview.BrowsersPushed > 0 {
-		parts = append(parts, fmt.Sprintf("已推送 %d 份浏览器配置", preview.BrowsersPushed))
+		parts = append(parts, fmt.Sprintf(msgSummaryBrowserPush.Text(language), preview.BrowsersPushed))
 	}
 	if preview.AccountMetaChanged {
-		parts = append(parts, "已同步账号标签与自动导入设置")
+		parts = append(parts, msgSummaryMeta.Text(language))
 	}
 	switch preview.BYOK.Action {
 	case model.SyncActionUpdateLocal:
-		parts = append(parts, "已拉取 BYOK")
+		parts = append(parts, msgSummaryBYOKPull.Text(language))
 	case model.SyncActionPushRemote:
-		parts = append(parts, "已推送 BYOK")
+		parts = append(parts, msgSummaryBYOKPush.Text(language))
 	}
 	if len(parts) == 0 {
-		return "双端已是最新"
+		return msgSummaryNoChanges.Text(language)
 	}
 	return strings.Join(parts, " · ")
 }

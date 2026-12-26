@@ -105,13 +105,17 @@ function ConflictChoice({ title, description, local, remote, value, onChange }: 
 }
 
 function SyncSummary({ preview }: Pick<SyncConfirmDialogProps, 'preview'>) {
-  const { t } = useTranslation();
-  const accountSummaryParts: string[] = [];
-  if (preview.accounts_added_local > 0) accountSummaryParts.push(`+${preview.accounts_added_local} ${t('backupActionAddLocal')}`);
-  if (preview.accounts_updated_local > 0) accountSummaryParts.push(`${preview.accounts_updated_local} ${t('backupActionUpdateLocal')}`);
-  if (preview.accounts_deleted_local > 0) accountSummaryParts.push(`${preview.accounts_deleted_local} ${t('backupActionDeleteLocal')}`);
-  if (preview.accounts_pushed_remote > 0) accountSummaryParts.push(`${preview.accounts_pushed_remote} ${t('backupActionPushRemote')}`);
-  if (preview.accounts_deleted_remote > 0) accountSummaryParts.push(`${preview.accounts_deleted_remote} ${t('backupActionDeleteRemote')}`);
+  const { t, language } = useTranslation();
+  const changes = [
+    ['backupActionAddLocal', preview.accounts_added_local],
+    ['backupActionUpdateLocal', preview.accounts_updated_local],
+    ['backupActionDeleteLocal', preview.accounts_deleted_local],
+    ['backupActionPushRemote', preview.accounts_pushed_remote],
+    ['backupActionDeleteRemote', preview.accounts_deleted_remote],
+  ] as const;
+  const accountSummaryParts = changes
+    .filter(([, count]) => count > 0)
+    .map(([key, count]) => t('backupActionCount', { action: t(key), count: count.toLocaleString(language) }));
   if (preview.account_meta_changed) accountSummaryParts.push(t('backupConfirmAccountMeta'));
   const accountSummary = !preview.scope.accounts
     ? t('backupActionSkipped')

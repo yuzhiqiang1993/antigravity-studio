@@ -57,14 +57,15 @@ func (s *Coordinator) TestSyncTargetConfig(req model.SyncTargetSaveRequest) (mod
 		return model.SyncConnectionTestResult{}, err
 	}
 	wantEncrypted := cfg.EncryptionMode != model.SyncEncryptionNone
+	language := s.language()
 	res := model.SyncConnectionTestResult{
 		Success:           true,
 		RemoteInitialized: header != nil,
 		LatencyMs:         time.Since(start).Milliseconds(),
-		Message:           "存储可正常读写，首次同步将自动初始化加密同步仓",
+		Message:           msgTestNewEncrypted.Text(language),
 	}
 	if !wantEncrypted {
-		res.Message = "存储可正常读写，首次同步将初始化未加密 JSON 同步目录"
+		res.Message = msgTestNewPlain.Text(language)
 	}
 	if header != nil {
 		res.RemoteEncryptionMode = header.EffectiveMode()
@@ -75,9 +76,11 @@ func (s *Coordinator) TestSyncTargetConfig(req model.SyncTargetSaveRequest) (mod
 			if _, err := syncvault.OpenVault(*header, passphrase); err != nil {
 				return model.SyncConnectionTestResult{}, err
 			}
-			res.Message = "存储可正常读写，同步加密口令验证通过"
+			res.Message = msgTestEncrypted.Text(language)
 		} else if !wantEncrypted {
-			res.Message = "存储可正常读写，已匹配远端未加密备份目录"
+			res.Message = msgTestPlain.Text(language)
+		} else {
+			res.Message = msgTestAccessible.Text(language)
 		}
 	}
 	return res, nil
@@ -229,7 +232,7 @@ func (s *Coordinator) ExecuteSync(req model.SyncExecuteRequest) (model.SyncExecu
 
 	now := time.Now().UnixMilli()
 	pushed := len(plan.RemoteAccountsPut) - plan.BrowserOnlyPuts
-	summary := formatSyncSummary(mergeRes.Added, mergeRes.Updated, mergeRes.Deleted, pushed, plan.Preview)
+	summary := formatSyncSummary(mergeRes.Added, mergeRes.Updated, mergeRes.Deleted, pushed, plan.Preview, s.language())
 	watermark := syncvault.MachineWatermarkShard{
 		MachineID:   plan.NextLocalState.MachineID,
 		MachineName: plan.NextLocalState.MachineName,

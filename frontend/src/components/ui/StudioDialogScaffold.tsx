@@ -278,7 +278,8 @@ function DialogHeader({icon, title, subtitle, headerAccessory, hideCloseButton, 
           )}
           {subtitle && subtitle.trim() !== '' && (
             <p
-              className="truncate text-xs leading-snug"
+              className="line-clamp-3 wrap-anywhere text-xs leading-snug"
+              title={subtitle}
               style={{ color: 'var(--studio-text-tertiary)' }}
             >
               {subtitle}

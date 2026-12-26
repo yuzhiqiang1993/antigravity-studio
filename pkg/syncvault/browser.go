@@ -191,10 +191,10 @@ func ArchiveBrowsers(payload *ArchivePayload) (map[string]AccountBrowser, error)
 	return out, nil
 }
 
-func previewArchiveBrowsers(res *model.EncryptedBackupInspectResult, payload *ArchivePayload, local map[string]AccountShard, cfg model.ExternalBrowserConfig) {
+func previewArchiveBrowsers(res *model.EncryptedBackupInspectResult, payload *ArchivePayload, local map[string]AccountShard, cfg model.ExternalBrowserConfig, language string) {
 	items, err := ArchiveBrowsers(payload)
 	if err != nil {
-		res.Warnings = append(res.Warnings, "备份中的浏览器配置无效，已跳过。")
+		res.Warnings = append(res.Warnings, msgArchiveBrowserSkipped.Text(language))
 		return
 	}
 	res.BrowserCount = len(items)
