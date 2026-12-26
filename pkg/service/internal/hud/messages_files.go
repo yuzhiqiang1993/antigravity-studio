@@ -11,6 +11,8 @@ var (
 		"ko":    "채팅 파일 작업이 비활성화되어 있습니다",
 		"es":    "Las acciones de archivos del chat están desactivadas",
 		"pt-BR": "As ações de arquivos da conversa estão desativadas",
+		"id":    "Tindakan file chat dinonaktifkan",
+		"vi":    "Thao tác tệp trong trò chuyện đã tắt",
 	}
 	msgInvalidFilePath = model.LocalizedMessage{
 		"zh-CN": "无效的本地文件路径",
@@ -20,6 +22,8 @@ var (
 		"ko":    "로컬 파일 경로가 올바르지 않습니다",
 		"es":    "Ruta de archivo local no válida",
 		"pt-BR": "Caminho de arquivo local inválido",
+		"id":    "Jalur file lokal tidak valid",
+		"vi":    "Đường dẫn tệp cục bộ không hợp lệ",
 	}
 	msgFolder = model.LocalizedMessage{
 		"zh-CN": "文件夹",
@@ -29,6 +33,8 @@ var (
 		"ko":    "폴더",
 		"es":    "Carpeta",
 		"pt-BR": "Pasta",
+		"id":    "Folder",
+		"vi":    "Thư mục",
 	}
 	msgFileExplorer = model.LocalizedMessage{
 		"zh-CN": "文件资源管理器",
@@ -38,6 +44,8 @@ var (
 		"ko":    "파일 탐색기",
 		"es":    "Explorador de archivos",
 		"pt-BR": "Explorador de Arquivos",
+		"id":    "Penjelajah File",
+		"vi":    "Trình khám phá tệp",
 	}
 	msgFileManager = model.LocalizedMessage{
 		"zh-CN": "文件管理器",
@@ -47,6 +55,8 @@ var (
 		"ko":    "파일 관리자",
 		"es":    "Gestor de archivos",
 		"pt-BR": "Gerenciador de arquivos",
+		"id":    "Pengelola file",
+		"vi":    "Trình quản lý tệp",
 	}
 	msgOpenExecutableManually = model.LocalizedMessage{
 		"zh-CN": "安全保护：可执行文件请通过文件管理器手动打开",
@@ -56,6 +66,8 @@ var (
 		"ko":    "보안을 위해 실행 파일은 파일 관리자에서 직접 열어 주세요",
 		"es":    "Por seguridad, abre los ejecutables manualmente desde el gestor de archivos",
 		"pt-BR": "Por segurança, abra os executáveis manualmente pelo gerenciador de arquivos",
+		"id":    "Demi keamanan, buka file yang dapat dieksekusi secara manual lewat pengelola file",
+		"vi":    "Vì lý do bảo mật, hãy mở tệp thực thi theo cách thủ công từ trình quản lý tệp",
 	}
 	msgNoFilesToCopy = model.LocalizedMessage{
 		"zh-CN": "没有可复制的本地文件",
@@ -65,6 +77,8 @@ var (
 		"ko":    "복사할 수 있는 유효한 로컬 파일이 없습니다",
 		"es":    "No hay archivos locales válidos para copiar",
 		"pt-BR": "Não há arquivos locais válidos para copiar",
+		"id":    "Tidak ada file lokal valid untuk disalin",
+		"vi":    "Không có tệp cục bộ hợp lệ để sao chép",
 	}
 	msgCopyFilesFailed = model.LocalizedMessage{
 		"zh-CN": "批量复制文件失败: %s",
@@ -74,6 +88,8 @@ var (
 		"ko":    "파일 복사에 실패했습니다: %s",
 		"es":    "No se pudieron copiar los archivos: %s",
 		"pt-BR": "Não foi possível copiar os arquivos: %s",
+		"id":    "Gagal menyalin file: %s",
+		"vi":    "Không thể sao chép các tệp: %s",
 	}
 	msgFilesCopied = model.PluralMessage{
 		"zh-CN": {Other: "已复制 %d 个文件，可直接粘贴"},
@@ -83,6 +99,8 @@ var (
 		"ko":    {Other: "파일 %d개를 클립보드에 복사했습니다"},
 		"es":    {One: "Se copió %d archivo al portapapeles", Other: "Se copiaron %d archivos al portapapeles"},
 		"pt-BR": {One: "%d arquivo copiado para a área de transferência", Other: "%d arquivos copiados para a área de transferência"},
+		"id":    {Other: "%d file disalin ke papan klip"},
+		"vi":    {Other: "Đã sao chép %d tệp vào bảng nhớ tạm"},
 	}
 	msgCopyPathFailed = model.LocalizedMessage{
 		"zh-CN": "复制路径失败: %s",
@@ -92,6 +110,8 @@ var (
 		"ko":    "경로 복사에 실패했습니다: %s",
 		"es":    "No se pudo copiar la ruta: %s",
 		"pt-BR": "Não foi possível copiar o caminho: %s",
+		"id":    "Gagal menyalin jalur: %s",
+		"vi":    "Không thể sao chép đường dẫn: %s",
 	}
 	msgPathCopied = model.LocalizedMessage{
 		"zh-CN": "已复制路径",
@@ -101,6 +121,8 @@ var (
 		"ko":    "경로를 복사했습니다",
 		"es":    "Ruta copiada",
 		"pt-BR": "Caminho copiado",
+		"id":    "Jalur disalin",
+		"vi":    "Đã sao chép đường dẫn",
 	}
 	msgFileNotFound = model.LocalizedMessage{
 		"zh-CN": "找不到本地文件: %s",
@@ -110,6 +132,8 @@ var (
 		"ko":    "파일을 찾을 수 없습니다: %s",
 		"es":    "Archivo no encontrado: %s",
 		"pt-BR": "Arquivo não encontrado: %s",
+		"id":    "File tidak ditemukan: %s",
+		"vi":    "Không tìm thấy tệp: %s",
 	}
 	msgUnsupportedFileAction = model.LocalizedMessage{
 		"zh-CN": "不支持的文件操作: %s",
@@ -119,6 +143,8 @@ var (
 		"ko":    "지원하지 않는 파일 작업: %s",
 		"es":    "Acción de archivo no admitida: %s",
 		"pt-BR": "Ação de arquivo não suportada: %s",
+		"id":    "Tindakan file tidak didukung: %s",
+		"vi":    "Thao tác tệp không được hỗ trợ: %s",
 	}
 
 	msgRevealFailed = model.LocalizedMessage{
@@ -129,6 +155,8 @@ var (
 		"ko":    "파일 위치 표시에 실패했습니다: %s",
 		"es":    "No se pudo mostrar el archivo: %s",
 		"pt-BR": "Não foi possível mostrar o arquivo: %s",
+		"id":    "Gagal menampilkan lokasi file: %s",
+		"vi":    "Không thể hiển thị vị trí tệp: %s",
 	}
 	msgFileRevealed = model.LocalizedMessage{
 		"zh-CN": "已在%s中显示",
@@ -138,6 +166,8 @@ var (
 		"ko":    "%s에서 표시했습니다",
 		"es":    "Mostrado en %s",
 		"pt-BR": "Mostrado em %s",
+		"id":    "Ditampilkan di %s",
+		"vi":    "Đã hiển thị trong %s",
 	}
 	msgExecutionBlocked = model.LocalizedMessage{
 		"zh-CN": "出于安全考虑已拦截直接运行",
@@ -147,6 +177,8 @@ var (
 		"ko":    "안전을 위해 직접 실행을 차단했습니다",
 		"es":    "Ejecución directa bloqueada por seguridad",
 		"pt-BR": "Execução direta bloqueada por segurança",
+		"id":    "Eksekusi langsung diblokir demi keamanan",
+		"vi":    "Đã chặn chạy trực tiếp vì lý do bảo mật",
 	}
 	msgRevealedInstead = model.LocalizedMessage{
 		"zh-CN": "安全保护：未直接运行，已在%s中定位",
@@ -156,6 +188,8 @@ var (
 		"ko":    "보안을 위해 실행하지 않고 %s에서 표시했습니다",
 		"es":    "Por seguridad, se mostró en %s sin ejecutarlo",
 		"pt-BR": "Por segurança, mostrado em %s sem executar",
+		"id":    "Demi keamanan, ditampilkan di %s tanpa dijalankan",
+		"vi":    "Vì lý do bảo mật, đã hiển thị trong %s thay vì chạy tệp",
 	}
 	msgAppNotAllowed = model.LocalizedMessage{
 		"zh-CN": "所选打开方式不在本机关联应用列表中",
@@ -165,6 +199,8 @@ var (
 		"ko":    "선택한 앱은 이 파일에 허용된 연결 프로그램이 아닙니다",
 		"es":    "La aplicación seleccionada no está asociada a este archivo",
 		"pt-BR": "O aplicativo selecionado não está associado a este arquivo",
+		"id":    "Aplikasi terpilih tidak terdaftar untuk membuka file ini",
+		"vi":    "Ứng dụng đã chọn không được phép mở tệp này",
 	}
 	msgOpenFailed = model.LocalizedMessage{
 		"zh-CN": "打开失败: %s",
@@ -174,6 +210,8 @@ var (
 		"ko":    "열기에 실패했습니다: %s",
 		"es":    "No se pudo abrir: %s",
 		"pt-BR": "Não foi possível abrir: %s",
+		"id":    "Gagal membuka: %s",
+		"vi":    "Không thể mở: %s",
 	}
 	msgOpenedInApp = model.LocalizedMessage{
 		"zh-CN": "已在 %s 中打开",
@@ -183,6 +221,8 @@ var (
 		"ko":    "%s에서 열었습니다",
 		"es":    "Abierto en %s",
 		"pt-BR": "Aberto em %s",
+		"id":    "Dibuka di %s",
+		"vi":    "Đã mở trong %s",
 	}
 	msgOpenFileFailed = model.LocalizedMessage{
 		"zh-CN": "打开文件失败: %s",
@@ -192,6 +232,8 @@ var (
 		"ko":    "파일 열기에 실패했습니다: %s",
 		"es":    "No se pudo abrir el archivo: %s",
 		"pt-BR": "Não foi possível abrir o arquivo: %s",
+		"id":    "Gagal membuka file: %s",
+		"vi":    "Không thể mở tệp: %s",
 	}
 	msgFileOpened = model.LocalizedMessage{
 		"zh-CN": "已打开: %s",
@@ -201,6 +243,8 @@ var (
 		"ko":    "열었습니다: %s",
 		"es":    "Abierto: %s",
 		"pt-BR": "Aberto: %s",
+		"id":    "Dibuka: %s",
+		"vi":    "Đã mở: %s",
 	}
 	msgCopyFileFailed = model.LocalizedMessage{
 		"zh-CN": "复制文件失败: %s",
@@ -210,6 +254,8 @@ var (
 		"ko":    "파일 복사에 실패했습니다: %s",
 		"es":    "No se pudo copiar el archivo: %s",
 		"pt-BR": "Não foi possível copiar o arquivo: %s",
+		"id":    "Gagal menyalin file: %s",
+		"vi":    "Không thể sao chép tệp: %s",
 	}
 	msgFileCopied = model.LocalizedMessage{
 		"zh-CN": "已复制文件，可直接粘贴",
@@ -219,6 +265,8 @@ var (
 		"ko":    "파일을 클립보드에 복사했습니다",
 		"es":    "Archivo copiado al portapapeles",
 		"pt-BR": "Arquivo copiado para a área de transferência",
+		"id":    "File disalin ke papan klip",
+		"vi":    "Đã sao chép tệp vào bảng nhớ tạm",
 	}
 	msgReadContentFailed = model.LocalizedMessage{
 		"zh-CN": "读取文件内容失败: %s",
@@ -228,6 +276,8 @@ var (
 		"ko":    "파일 읽기에 실패했습니다: %s",
 		"es":    "No se pudo leer el archivo: %s",
 		"pt-BR": "Não foi possível ler o arquivo: %s",
+		"id":    "Gagal membaca file: %s",
+		"vi":    "Không thể đọc tệp: %s",
 	}
 	msgCopyContentFailed = model.LocalizedMessage{
 		"zh-CN": "复制文件内容失败: %s",
@@ -237,6 +287,8 @@ var (
 		"ko":    "내용 복사에 실패했습니다: %s",
 		"es":    "No se pudo copiar el contenido: %s",
 		"pt-BR": "Não foi possível copiar o conteúdo: %s",
+		"id":    "Gagal menyalin isi: %s",
+		"vi":    "Không thể sao chép nội dung: %s",
 	}
 	msgContentCopied = model.LocalizedMessage{
 		"zh-CN": "已复制文件内容",
@@ -246,6 +298,8 @@ var (
 		"ko":    "파일 내용을 복사했습니다",
 		"es":    "Contenido del archivo copiado",
 		"pt-BR": "Conteúdo do arquivo copiado",
+		"id":    "Isi file disalin",
+		"vi":    "Đã sao chép nội dung tệp",
 	}
 
 	msgSaveAs = model.LocalizedMessage{
@@ -256,6 +310,8 @@ var (
 		"ko":    "다른 이름으로 저장...",
 		"es":    "Guardar como...",
 		"pt-BR": "Salvar como...",
+		"id":    "Simpan sebagai...",
+		"vi":    "Lưu thành...",
 	}
 	msgSaveAsBusy = model.LocalizedMessage{
 		"zh-CN": "已有另存为窗口正在打开",
@@ -265,6 +321,8 @@ var (
 		"ko":    "다른 이름으로 저장 대화 상자가 이미 열려 있습니다",
 		"es":    "Ya hay un diálogo Guardar como abierto",
 		"pt-BR": "Já existe uma janela Salvar como aberta",
+		"id":    "Dialog Simpan sebagai sudah terbuka",
+		"vi":    "Hộp thoại Lưu thành đã mở",
 	}
 	msgSaveAsFailed = model.LocalizedMessage{
 		"zh-CN": "另存为失败: %s",
@@ -274,6 +332,8 @@ var (
 		"ko":    "다른 이름으로 저장하지 못했습니다: %s",
 		"es":    "No se pudo guardar como: %s",
 		"pt-BR": "Falha ao salvar como: %s",
+		"id":    "Gagal menyimpan sebagai: %s",
+		"vi":    "Không thể lưu thành: %s",
 	}
 	msgSaveAsCanceled = model.LocalizedMessage{
 		"zh-CN": "已取消另存为",
@@ -283,6 +343,8 @@ var (
 		"ko":    "다른 이름으로 저장을 취소했습니다",
 		"es":    "Se canceló Guardar como",
 		"pt-BR": "Salvar como cancelado",
+		"id":    "Simpan sebagai dibatalkan",
+		"vi":    "Đã hủy lưu thành",
 	}
 	msgSameDestination = model.LocalizedMessage{
 		"zh-CN": "目标与原文件相同，无需重复保存",
@@ -292,6 +354,8 @@ var (
 		"ko":    "대상이 원본 파일과 같습니다",
 		"es":    "El destino coincide con el archivo original",
 		"pt-BR": "O destino é igual ao arquivo original",
+		"id":    "Tujuan sama dengan file asal",
+		"vi":    "Đích trùng với tệp gốc",
 	}
 	msgSaveFileFailed = model.LocalizedMessage{
 		"zh-CN": "保存文件失败: %s",
@@ -301,6 +365,8 @@ var (
 		"ko":    "파일 저장에 실패했습니다: %s",
 		"es":    "No se pudo guardar el archivo: %s",
 		"pt-BR": "Não foi possível salvar o arquivo: %s",
+		"id":    "Gagal menyimpan file: %s",
+		"vi":    "Không thể lưu tệp: %s",
 	}
 	msgSavedAs = model.LocalizedMessage{
 		"zh-CN": "已另存为: %s",
@@ -310,5 +376,7 @@ var (
 		"ko":    "다른 이름으로 저장했습니다: %s",
 		"es":    "Guardado como: %s",
 		"pt-BR": "Salvo como: %s",
+		"id":    "Disimpan sebagai: %s",
+		"vi":    "Đã lưu thành: %s",
 	}
 )

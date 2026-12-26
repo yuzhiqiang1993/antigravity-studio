@@ -101,7 +101,7 @@
       }
       return "zh-CN";
     }
-    if (p === "ja" || p === "ko" || p === "fr" || p === "de" || p === "es" || p === "ru") return p;
+    if (p === "ja" || p === "ko" || p === "fr" || p === "de" || p === "es" || p === "ru" || p === "id" || p === "vi") return p;
     if (p === "pt") return "pt-BR";
     return "en";
   }

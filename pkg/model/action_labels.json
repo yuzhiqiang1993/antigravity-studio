@@ -1,67 +1,67 @@
 {
   "tools": {
     "file_read": [
-      {"names": ["view_file", "read_file", "read_resource", "view_file_outline", "view_code_item", "read_notebook"], "labels": {"zh-CN": "查看文件", "en-US": "View File", "zh-TW": "檢視檔案", "ja": "ファイルを表示", "ko": "파일 보기", "es": "Ver archivo", "pt-BR": "Ver arquivo"}}
+      {"names": ["view_file", "read_file", "read_resource", "view_file_outline", "view_code_item", "read_notebook"], "labels": {"zh-CN": "查看文件", "en-US": "View File", "zh-TW": "檢視檔案", "ja": "ファイルを表示", "ko": "파일 보기", "es": "Ver archivo", "pt-BR": "Ver arquivo", "id": "Lihat berkas", "vi": "Xem tệp"}}
     ],
     "code_edit": [
-      {"names": ["write_to_file", "write_file", "create_file"], "labels": {"zh-CN": "创建文件", "en-US": "Create File", "zh-TW": "建立檔案", "ja": "ファイルを作成", "ko": "파일 만들기", "es": "Crear archivo", "pt-BR": "Criar arquivo"}},
-      {"names": ["replace_file_content", "multi_replace_file_content", "edit_file", "modify_file", "notebook_edit"], "labels": {"zh-CN": "编辑文件", "en-US": "Edit File", "zh-TW": "編輯檔案", "ja": "ファイルを編集", "ko": "파일 편집", "es": "Editar archivo", "pt-BR": "Editar arquivo"}},
-      {"names": ["delete_file", "remove_file"], "labels": {"zh-CN": "删除文件", "en-US": "Delete File", "zh-TW": "刪除檔案", "ja": "ファイルを削除", "ko": "파일 삭제", "es": "Eliminar archivo", "pt-BR": "Excluir arquivo"}}
+      {"names": ["write_to_file", "write_file", "create_file"], "labels": {"zh-CN": "创建文件", "en-US": "Create File", "zh-TW": "建立檔案", "ja": "ファイルを作成", "ko": "파일 만들기", "es": "Crear archivo", "pt-BR": "Criar arquivo", "id": "Buat berkas", "vi": "Tạo tệp"}},
+      {"names": ["replace_file_content", "multi_replace_file_content", "edit_file", "modify_file", "notebook_edit"], "labels": {"zh-CN": "编辑文件", "en-US": "Edit File", "zh-TW": "編輯檔案", "ja": "ファイルを編集", "ko": "파일 편집", "es": "Editar archivo", "pt-BR": "Editar arquivo", "id": "Edit berkas", "vi": "Sửa tệp"}},
+      {"names": ["delete_file", "remove_file"], "labels": {"zh-CN": "删除文件", "en-US": "Delete File", "zh-TW": "刪除檔案", "ja": "ファイルを削除", "ko": "파일 삭제", "es": "Eliminar archivo", "pt-BR": "Excluir arquivo", "id": "Hapus berkas", "vi": "Xóa tệp"}}
     ],
     "command_exec": [
-      {"names": ["run_command", "bash", "execute_command", "run_shell_command"], "labels": {"zh-CN": "执行命令", "en-US": "Run Command", "zh-TW": "執行指令", "ja": "コマンドを実行", "ko": "명령 실행", "es": "Ejecutar comando", "pt-BR": "Executar comando"}},
-      {"names": ["command_status", "send_command_input", "read_terminal", "manage_task"], "labels": {"zh-CN": "查看终端", "en-US": "Check Terminal", "zh-TW": "檢視終端機", "ja": "ターミナルを確認", "ko": "터미널 확인", "es": "Ver terminal", "pt-BR": "Ver terminal"}}
+      {"names": ["run_command", "bash", "execute_command", "run_shell_command"], "labels": {"zh-CN": "执行命令", "en-US": "Run Command", "zh-TW": "執行指令", "ja": "コマンドを実行", "ko": "명령 실행", "es": "Ejecutar comando", "pt-BR": "Executar comando", "id": "Jalankan perintah", "vi": "Chạy lệnh"}},
+      {"names": ["command_status", "send_command_input", "read_terminal", "manage_task"], "labels": {"zh-CN": "查看终端", "en-US": "Check Terminal", "zh-TW": "檢視終端機", "ja": "ターミナルを確認", "ko": "터미널 확인", "es": "Ver terminal", "pt-BR": "Ver terminal", "id": "Lihat terminal", "vi": "Xem terminal"}}
     ],
     "code_search": [
-      {"names": ["grep_search", "find_by_name", "list_dir", "glob", "ripgrep", "search_code"], "labels": {"zh-CN": "检索文件", "en-US": "Search Files", "zh-TW": "搜尋檔案", "ja": "ファイルを検索", "ko": "파일 검색", "es": "Buscar en archivos", "pt-BR": "Buscar em arquivos"}}
+      {"names": ["grep_search", "find_by_name", "list_dir", "glob", "ripgrep", "search_code"], "labels": {"zh-CN": "检索文件", "en-US": "Search Files", "zh-TW": "搜尋檔案", "ja": "ファイルを検索", "ko": "파일 검색", "es": "Buscar en archivos", "pt-BR": "Buscar em arquivos", "id": "Cari dalam berkas", "vi": "Tìm trong tệp"}}
     ],
     "web_search": [
-      {"names": ["search_web", "web_search"], "labels": {"zh-CN": "联网搜索", "en-US": "Web Search", "zh-TW": "網路搜尋", "ja": "ウェブ検索", "ko": "웹 검색", "es": "Buscar en la web", "pt-BR": "Buscar na web"}},
-      {"names": ["read_url_content", "fetch_url", "web_fetch"], "labels": {"zh-CN": "读取网页", "en-US": "Fetch Page", "zh-TW": "讀取網頁", "ja": "ウェブページを取得", "ko": "웹페이지 읽기", "es": "Leer página", "pt-BR": "Ler página"}},
-      {"names": ["open_browser_url", "read_browser_page", "click_browser_pixel", "capture_browser_screenshot", "browser_subagent"], "labels": {"zh-CN": "操作浏览器", "en-US": "Browser Action", "zh-TW": "操作瀏覽器", "ja": "ブラウザーを操作", "ko": "브라우저 조작", "es": "Usar navegador", "pt-BR": "Usar navegador"}}
+      {"names": ["search_web", "web_search"], "labels": {"zh-CN": "联网搜索", "en-US": "Web Search", "zh-TW": "網路搜尋", "ja": "ウェブ検索", "ko": "웹 검색", "es": "Buscar en la web", "pt-BR": "Buscar na web", "id": "Cari di web", "vi": "Tìm trên web"}},
+      {"names": ["read_url_content", "fetch_url", "web_fetch"], "labels": {"zh-CN": "读取网页", "en-US": "Fetch Page", "zh-TW": "讀取網頁", "ja": "ウェブページを取得", "ko": "웹페이지 읽기", "es": "Leer página", "pt-BR": "Ler página", "id": "Baca halaman web", "vi": "Đọc trang web"}},
+      {"names": ["open_browser_url", "read_browser_page", "click_browser_pixel", "capture_browser_screenshot", "browser_subagent"], "labels": {"zh-CN": "操作浏览器", "en-US": "Browser Action", "zh-TW": "操作瀏覽器", "ja": "ブラウザーを操作", "ko": "브라우저 조작", "es": "Usar navegador", "pt-BR": "Usar navegador", "id": "Gunakan peramban", "vi": "Dùng trình duyệt"}}
     ],
     "custom_tool": [
-      {"names": ["task_boundary", "todo_write", "update_task", "schedule"], "labels": {"zh-CN": "规划任务", "en-US": "Plan Task", "zh-TW": "規劃工作", "ja": "タスクを計画", "ko": "작업 계획", "es": "Planificar tarea", "pt-BR": "Planejar tarefa"}},
-      {"names": ["ask_question"], "labels": {"zh-CN": "等待确认", "en-US": "Wait Confirm", "zh-TW": "等待確認", "ja": "確認待ち", "ko": "확인 대기", "es": "Esperar confirmación", "pt-BR": "Aguardar confirmação"}}
+      {"names": ["task_boundary", "todo_write", "update_task", "schedule"], "labels": {"zh-CN": "规划任务", "en-US": "Plan Task", "zh-TW": "規劃工作", "ja": "タスクを計画", "ko": "작업 계획", "es": "Planificar tarea", "pt-BR": "Planejar tarefa", "id": "Rencanakan tugas", "vi": "Lập kế hoạch"}},
+      {"names": ["ask_question"], "labels": {"zh-CN": "等待确认", "en-US": "Wait Confirm", "zh-TW": "等待確認", "ja": "確認待ち", "ko": "확인 대기", "es": "Esperar confirmación", "pt-BR": "Aguardar confirmação", "id": "Tunggu konfirmasi", "vi": "Chờ xác nhận"}}
     ],
     "chat_response": [
-      {"names": ["notify_user"], "labels": {"zh-CN": "生成回复", "en-US": "Replying", "zh-TW": "產生回覆", "ja": "応答を生成中", "ko": "응답 생성 중", "es": "Responder", "pt-BR": "Responder"}}
+      {"names": ["notify_user"], "labels": {"zh-CN": "生成回复", "en-US": "Replying", "zh-TW": "產生回覆", "ja": "応答を生成中", "ko": "응답 생성 중", "es": "Responder", "pt-BR": "Responder", "id": "Balas", "vi": "Trả lời"}}
     ],
     "image_generation": [
-      {"names": ["generate_image"], "labels": {"zh-CN": "生成图片", "en-US": "Generate Image", "zh-TW": "產生圖片", "ja": "画像を生成", "ko": "이미지 생성", "es": "Generar imagen", "pt-BR": "Gerar imagem"}}
+      {"names": ["generate_image"], "labels": {"zh-CN": "生成图片", "en-US": "Generate Image", "zh-TW": "產生圖片", "ja": "画像を生成", "ko": "이미지 생성", "es": "Generar imagen", "pt-BR": "Gerar imagem", "id": "Buat gambar", "vi": "Tạo hình ảnh"}}
     ],
     "subagent": [
-      {"names": ["invoke_subagent", "agent", "task"], "labels": {"zh-CN": "唤起子代理", "en-US": "Invoke Subagent", "zh-TW": "啟動子代理", "ja": "サブエージェントを起動", "ko": "하위 에이전트 시작", "es": "Llamar subagente", "pt-BR": "Chamar subagente"}},
-      {"names": ["manage_subagents"], "labels": {"zh-CN": "管理子代理", "en-US": "Manage Subagents", "zh-TW": "管理子代理", "ja": "サブエージェントを管理", "ko": "하위 에이전트 관리", "es": "Gestionar subagentes", "pt-BR": "Gerenciar subagentes"}},
-      {"names": ["define_subagent"], "labels": {"zh-CN": "定义子代理", "en-US": "Define Subagent", "zh-TW": "定義子代理", "ja": "サブエージェントを定義", "ko": "하위 에이전트 정의", "es": "Definir subagente", "pt-BR": "Definir subagente"}},
-      {"names": ["send_message", "post_message"], "labels": {"zh-CN": "发送消息", "en-US": "Send Message", "zh-TW": "傳送訊息", "ja": "メッセージを送信", "ko": "메시지 전송", "es": "Enviar mensaje", "pt-BR": "Enviar mensagem"}},
-      {"names": ["swarm"], "labels": {"zh-CN": "蜂群调度", "en-US": "Swarm Dispatch", "zh-TW": "蜂群調度", "ja": "スウォームを調整", "ko": "스웜 조정", "es": "Coordinar agentes", "pt-BR": "Coordenar agentes"}},
-      {"names": ["read_board"], "labels": {"zh-CN": "读取看板", "en-US": "Read Board", "zh-TW": "讀取看板", "ja": "ボードを確認", "ko": "보드 보기", "es": "Ver tablero", "pt-BR": "Ver quadro"}},
-      {"names": ["swarm_wait"], "labels": {"zh-CN": "等待协作", "en-US": "Wait Collaboration", "zh-TW": "等待協作", "ja": "連携待ち", "ko": "협업 대기", "es": "Esperar al equipo", "pt-BR": "Aguardar equipe"}}
+      {"names": ["invoke_subagent", "agent", "task"], "labels": {"zh-CN": "唤起子代理", "en-US": "Invoke Subagent", "zh-TW": "啟動子代理", "ja": "サブエージェントを起動", "ko": "하위 에이전트 시작", "es": "Llamar subagente", "pt-BR": "Chamar subagente", "id": "Panggil subagen", "vi": "Gọi tác nhân phụ"}},
+      {"names": ["manage_subagents"], "labels": {"zh-CN": "管理子代理", "en-US": "Manage Subagents", "zh-TW": "管理子代理", "ja": "サブエージェントを管理", "ko": "하위 에이전트 관리", "es": "Gestionar subagentes", "pt-BR": "Gerenciar subagentes", "id": "Kelola subagen", "vi": "Quản lý tác nhân phụ"}},
+      {"names": ["define_subagent"], "labels": {"zh-CN": "定义子代理", "en-US": "Define Subagent", "zh-TW": "定義子代理", "ja": "サブエージェントを定義", "ko": "하위 에이전트 정의", "es": "Definir subagente", "pt-BR": "Definir subagente", "id": "Tentukan subagen", "vi": "Định nghĩa tác nhân phụ"}},
+      {"names": ["send_message", "post_message"], "labels": {"zh-CN": "发送消息", "en-US": "Send Message", "zh-TW": "傳送訊息", "ja": "メッセージを送信", "ko": "메시지 전송", "es": "Enviar mensaje", "pt-BR": "Enviar mensagem", "id": "Kirim pesan", "vi": "Gửi tin nhắn"}},
+      {"names": ["swarm"], "labels": {"zh-CN": "蜂群调度", "en-US": "Swarm Dispatch", "zh-TW": "蜂群調度", "ja": "スウォームを調整", "ko": "스웜 조정", "es": "Coordinar agentes", "pt-BR": "Coordenar agentes", "id": "Koordinasi agen", "vi": "Điều phối nhóm"}},
+      {"names": ["read_board"], "labels": {"zh-CN": "读取看板", "en-US": "Read Board", "zh-TW": "讀取看板", "ja": "ボードを確認", "ko": "보드 보기", "es": "Ver tablero", "pt-BR": "Ver quadro", "id": "Lihat papan tugas", "vi": "Xem bảng công việc"}},
+      {"names": ["swarm_wait"], "labels": {"zh-CN": "等待协作", "en-US": "Wait Collaboration", "zh-TW": "等待協作", "ja": "連携待ち", "ko": "협업 대기", "es": "Esperar al equipo", "pt-BR": "Aguardar equipe", "id": "Tunggu tim", "vi": "Chờ cộng tác"}}
     ]
   },
   "auxiliary": {
-    "compression_task": {"zh-CN": "上下文压缩", "en-US": "Context Compression", "zh-TW": "壓縮上下文", "ja": "コンテキスト圧縮", "ko": "컨텍스트 압축", "es": "Comprimir contexto", "pt-BR": "Comprimir contexto"},
-    "prompt_optimize": {"zh-CN": "提示词优化", "en-US": "Prompt Optimization", "zh-TW": "最佳化提示詞", "ja": "プロンプトの最適化", "ko": "프롬프트 최적화", "es": "Optimizar prompt", "pt-BR": "Otimizar prompt"},
-    "agent_monitoring": {"zh-CN": "安全审查", "en-US": "Safety Review", "zh-TW": "安全性審查", "ja": "安全性レビュー", "ko": "안전 검토", "es": "Revisión de seguridad", "pt-BR": "Revisão de segurança"},
-    "agent_review": {"zh-CN": "安全复审", "en-US": "Safety Re-review", "zh-TW": "安全性複審", "ja": "安全性の再確認", "ko": "안전 재검토", "es": "Segunda revisión", "pt-BR": "Segunda revisão"},
-    "web_search": {"zh-CN": "联网搜索", "en-US": "Web Search", "zh-TW": "網路搜尋", "ja": "ウェブ検索", "ko": "웹 검색", "es": "Buscar en la web", "pt-BR": "Buscar na web"},
-    "terminal_classifier": {"zh-CN": "终端检测", "en-US": "Terminal Check", "zh-TW": "終端機檢查", "ja": "ターミナルの確認", "ko": "터미널 검사", "es": "Verificar terminal", "pt-BR": "Verificar terminal"},
-    "title_generation": {"zh-CN": "生成标题", "en-US": "Session Title", "zh-TW": "產生標題", "ja": "セッションタイトルの生成", "ko": "세션 제목 생성", "es": "Generar título", "pt-BR": "Gerar título"},
-    "chapter_title": {"zh-CN": "章节标题", "en-US": "Chapter Title", "zh-TW": "章節標題", "ja": "章のタイトル", "ko": "장 제목", "es": "Título de capítulo", "pt-BR": "Título do capítulo"},
-    "image_generation": {"zh-CN": "图像生成", "en-US": "Image Generation", "zh-TW": "圖片生成", "ja": "画像生成", "ko": "이미지 생성", "es": "Generar imagen", "pt-BR": "Gerar imagem"}
+    "compression_task": {"zh-CN": "上下文压缩", "en-US": "Context Compression", "zh-TW": "壓縮上下文", "ja": "コンテキスト圧縮", "ko": "컨텍스트 압축", "es": "Comprimir contexto", "pt-BR": "Comprimir contexto", "id": "Ringkas konteks", "vi": "Nén ngữ cảnh"},
+    "prompt_optimize": {"zh-CN": "提示词优化", "en-US": "Prompt Optimization", "zh-TW": "最佳化提示詞", "ja": "プロンプトの最適化", "ko": "프롬프트 최적화", "es": "Optimizar prompt", "pt-BR": "Otimizar prompt", "id": "Sempurnakan prompt", "vi": "Tối ưu câu lệnh"},
+    "agent_monitoring": {"zh-CN": "安全审查", "en-US": "Safety Review", "zh-TW": "安全性審查", "ja": "安全性レビュー", "ko": "안전 검토", "es": "Revisión de seguridad", "pt-BR": "Revisão de segurança", "id": "Tinjau keamanan", "vi": "Kiểm tra an toàn"},
+    "agent_review": {"zh-CN": "安全复审", "en-US": "Safety Re-review", "zh-TW": "安全性複審", "ja": "安全性の再確認", "ko": "안전 재검토", "es": "Segunda revisión", "pt-BR": "Segunda revisão", "id": "Tinjau ulang", "vi": "Kiểm tra lại an toàn"},
+    "web_search": {"zh-CN": "联网搜索", "en-US": "Web Search", "zh-TW": "網路搜尋", "ja": "ウェブ検索", "ko": "웹 검색", "es": "Buscar en la web", "pt-BR": "Buscar na web", "id": "Cari di web", "vi": "Tìm trên web"},
+    "terminal_classifier": {"zh-CN": "终端检测", "en-US": "Terminal Check", "zh-TW": "終端機檢查", "ja": "ターミナルの確認", "ko": "터미널 검사", "es": "Verificar terminal", "pt-BR": "Verificar terminal", "id": "Periksa terminal", "vi": "Kiểm tra terminal"},
+    "title_generation": {"zh-CN": "生成标题", "en-US": "Session Title", "zh-TW": "產生標題", "ja": "セッションタイトルの生成", "ko": "세션 제목 생성", "es": "Generar título", "pt-BR": "Gerar título", "id": "Buat judul", "vi": "Tạo tiêu đề"},
+    "chapter_title": {"zh-CN": "章节标题", "en-US": "Chapter Title", "zh-TW": "章節標題", "ja": "章のタイトル", "ko": "장 제목", "es": "Título de capítulo", "pt-BR": "Título do capítulo", "id": "Judul bab", "vi": "Tiêu đề chương"},
+    "image_generation": {"zh-CN": "图像生成", "en-US": "Image Generation", "zh-TW": "圖片生成", "ja": "画像生成", "ko": "이미지 생성", "es": "Generar imagen", "pt-BR": "Gerar imagem", "id": "Buat gambar", "vi": "Tạo hình ảnh"}
   },
   "phases": {
-    "DISPATCHING": {"zh-CN": "分发请求", "en-US": "Dispatching", "zh-TW": "分派請求", "ja": "リクエストを振り分け中", "ko": "요청 배분 중", "es": "Enviando", "pt-BR": "Enviando"},
-    "WAITING": {"zh-CN": "等待响应", "en-US": "Waiting", "zh-TW": "等待回應", "ja": "応答待ち", "ko": "응답 대기 중", "es": "Esperando", "pt-BR": "Aguardando"},
-    "RETRYING": {"zh-CN": "重试中", "en-US": "Retrying", "zh-TW": "正在重試", "ja": "再試行中", "ko": "재시도 중", "es": "Reintentando", "pt-BR": "Nova tentativa"},
-    "THINKING": {"zh-CN": "模型思考", "en-US": "Thinking", "zh-TW": "模型思考中", "ja": "思考中", "ko": "생각 중", "es": "Pensando", "pt-BR": "Pensando"},
-    "STREAMING_BACK": {"zh-CN": "生成回复", "en-US": "Replying", "zh-TW": "產生回覆", "ja": "応答を生成中", "ko": "응답 생성 중", "es": "Respondiendo", "pt-BR": "Respondendo"},
-    "COMPLETED": {"zh-CN": "会话回复", "en-US": "Chat Reply", "zh-TW": "對話回覆", "ja": "セッションの応答", "ko": "세션 응답", "es": "Respuesta", "pt-BR": "Resposta"},
-    "FINISHED": {"zh-CN": "会话回复", "en-US": "Chat Reply", "zh-TW": "對話回覆", "ja": "セッションの応答", "ko": "세션 응답", "es": "Respuesta", "pt-BR": "Resposta"},
-    "FAILED": {"zh-CN": "请求失败", "en-US": "Failed", "zh-TW": "請求失敗", "ja": "リクエスト失敗", "ko": "요청 실패", "es": "Error", "pt-BR": "Falha"},
-    "CANCELLED": {"zh-CN": "已取消", "en-US": "Cancelled", "zh-TW": "已取消", "ja": "キャンセル済み", "ko": "취소됨", "es": "Cancelado", "pt-BR": "Cancelado"},
-    "INTERRUPTED": {"zh-CN": "连接中断", "en-US": "Interrupted", "zh-TW": "連線中斷", "ja": "接続が中断されました", "ko": "연결 중단", "es": "Interrumpido", "pt-BR": "Interrompido"},
-    "UNKNOWN": {"zh-CN": "状态未知", "en-US": "Unknown", "zh-TW": "狀態不明", "ja": "状態不明", "ko": "상태 알 수 없음", "es": "Desconocido", "pt-BR": "Desconhecido"}
+    "DISPATCHING": {"zh-CN": "分发请求", "en-US": "Dispatching", "zh-TW": "分派請求", "ja": "リクエストを振り分け中", "ko": "요청 배분 중", "es": "Enviando", "pt-BR": "Enviando", "id": "Mengirim", "vi": "Đang gửi"},
+    "WAITING": {"zh-CN": "等待响应", "en-US": "Waiting", "zh-TW": "等待回應", "ja": "応答待ち", "ko": "응답 대기 중", "es": "Esperando", "pt-BR": "Aguardando", "id": "Menunggu", "vi": "Đang chờ"},
+    "RETRYING": {"zh-CN": "重试中", "en-US": "Retrying", "zh-TW": "正在重試", "ja": "再試行中", "ko": "재시도 중", "es": "Reintentando", "pt-BR": "Nova tentativa", "id": "Mencoba lagi", "vi": "Đang thử lại"},
+    "THINKING": {"zh-CN": "模型思考", "en-US": "Thinking", "zh-TW": "模型思考中", "ja": "思考中", "ko": "생각 중", "es": "Pensando", "pt-BR": "Pensando", "id": "Berpikir", "vi": "Đang suy nghĩ"},
+    "STREAMING_BACK": {"zh-CN": "生成回复", "en-US": "Replying", "zh-TW": "產生回覆", "ja": "応答を生成中", "ko": "응답 생성 중", "es": "Respondiendo", "pt-BR": "Respondendo", "id": "Menjawab", "vi": "Đang trả lời"},
+    "COMPLETED": {"zh-CN": "会话回复", "en-US": "Chat Reply", "zh-TW": "對話回覆", "ja": "セッションの応答", "ko": "세션 응답", "es": "Respuesta", "pt-BR": "Resposta", "id": "Balasan", "vi": "Câu trả lời"},
+    "FINISHED": {"zh-CN": "会话回复", "en-US": "Chat Reply", "zh-TW": "對話回覆", "ja": "セッションの応答", "ko": "세션 응답", "es": "Respuesta", "pt-BR": "Resposta", "id": "Balasan", "vi": "Câu trả lời"},
+    "FAILED": {"zh-CN": "请求失败", "en-US": "Failed", "zh-TW": "請求失敗", "ja": "リクエスト失敗", "ko": "요청 실패", "es": "Error", "pt-BR": "Falha", "id": "Gagal", "vi": "Thất bại"},
+    "CANCELLED": {"zh-CN": "已取消", "en-US": "Cancelled", "zh-TW": "已取消", "ja": "キャンセル済み", "ko": "취소됨", "es": "Cancelado", "pt-BR": "Cancelado", "id": "Dibatalkan", "vi": "Đã hủy"},
+    "INTERRUPTED": {"zh-CN": "连接中断", "en-US": "Interrupted", "zh-TW": "連線中斷", "ja": "接続が中断されました", "ko": "연결 중단", "es": "Interrumpido", "pt-BR": "Interrompido", "id": "Terputus", "vi": "Bị ngắt"},
+    "UNKNOWN": {"zh-CN": "状态未知", "en-US": "Unknown", "zh-TW": "狀態不明", "ja": "状態不明", "ko": "상태 알 수 없음", "es": "Desconocido", "pt-BR": "Desconhecido", "id": "Tidak diketahui", "vi": "Chưa rõ trạng thái"}
   }
 }

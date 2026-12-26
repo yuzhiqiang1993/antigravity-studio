@@ -11,6 +11,8 @@ import { ja } from './locales/ja/index.ts';
 import { ko } from './locales/ko/index.ts';
 import { es } from './locales/es/index.ts';
 import { ptBR } from './locales/pt-BR/index.ts';
+import { id } from './locales/id/index.ts';
+import { vi } from './locales/vi/index.ts';
 import type { I18nDictionary, I18nKey, SupportedLanguage, TranslationParams } from './types.ts';
 
 export { fillTemplate as interpolateMessage };
@@ -25,6 +27,8 @@ const dictionaries: Record<SupportedLanguage, I18nDictionary> = {
   ko,
   es,
   'pt-BR': ptBR,
+  id,
+  vi,
 };
 
 // 不同语种可用不同的词形。未声明变体时使用业务词典的默认句子。

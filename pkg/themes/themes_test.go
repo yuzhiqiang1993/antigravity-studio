@@ -506,6 +506,15 @@ func TestEditableDraftSaveAndDirectoryWatch(t *testing.T) {
 	}
 }
 
+func TestStudioLanguageThemeSupport(t *testing.T) {
+	for _, tag := range append(model.StudioLanguages(), "id-ID", "vi_VN.UTF-8") {
+		locale := themes.NormalizeLocaleTag(tag)
+		if locale == "" || (locale == "en" && tag != "en-US") {
+			t.Errorf("no theme support for %s", tag)
+		}
+	}
+}
+
 func TestHostLocalePresetLabelExportAndSync(t *testing.T) {
 	pluginsDir := filepath.Join(t.TempDir(), "plugins")
 	latteDir := filepath.Join(pluginsDir, "latte-cloud")
@@ -554,7 +563,7 @@ func TestHostLocalePresetLabelExportAndSync(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 验证 10 语种白名单：ja 应被保留，未列白名单的 tlh 应被自动忽略并产生警告
+	// 验证主题语言白名单：ja 应被保留，未列白名单的 tlh 应被自动忽略并产生警告
 	report := themes.ValidateDirectory(latteDir)
 	if !report.Valid || len(report.Manifest.I18n) != 3 {
 		t.Fatalf("expected valid pack with en/zh-CN/ja i18n retained, got valid=%v i18n=%+v warnings=%v", report.Valid, report.Manifest.I18n, report.Warnings)

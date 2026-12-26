@@ -269,68 +269,39 @@ function TrendHeader({ copy, coverage, cnyRate, isHourly, metric, setMetric, geo
     const amount = exact ? formatCurrencyTwoDecimals(value) : formatCnyAmount(value);
     return `${coverage.incomplete ? '≥' : ''}¥${amount}`;
   };
-  const formatPeakBriefValue = (val: number): string => {
-    if (metric === 'cost') return costLabel(val);
-    if (metric === 'calls')
-      return copy.t('trayUsagePeakCalls', countParams(Math.round(val), copy.language));
-    return compactTokens(val);
-  };
-  const activeHoverBucket =
-    hoverIndex !== null && hoverIndex >= 0 && hoverIndex < buckets.length
-      ? buckets[hoverIndex]
-      : null;
-  const peakBucket = peakIndex >= 0 && peakIndex < buckets.length ? buckets[peakIndex] : null;
-
-  const hoverTokens = activeHoverBucket?.total_tokens ?? 0;
-  const hoverCalls = activeHoverBucket?.call_count ?? 0;
-  const hoverCny = (activeHoverBucket?.cost_usd ?? 0) * cnyRate;
+  const hovered = hoverIndex !== null ? buckets[hoverIndex] : undefined;
+  const bucket = hovered ?? (rawMax > 0 ? buckets[peakIndex] : undefined);
+  const tokens = bucket?.total_tokens ?? 0;
+  const calls = countParams(bucket?.call_count ?? 0, copy.language);
+  const cny = (bucket?.cost_usd ?? 0) * cnyRate;
+  // 右侧已标出指标，窄栏只显示数值，完整次数文案留在提示中。
+  const primary = metric === 'cost' ? costLabel(cny, !!hovered) : metric === 'calls' ? calls.count : compactTokens(tokens);
+  const secondary = metric === 'cost' ? compactTokens(tokens) : costLabel(cny);
   return (
     <div className="flex items-center justify-between gap-2 min-w-0">
-      <div className="flex-1 min-w-0 flex items-center gap-1.5 text-[11px] tabular-nums truncate">
-        {activeHoverBucket ? (
+      <div className="flex-1 min-w-0 flex flex-wrap items-center content-center gap-x-1.5 min-h-7 text-[11px] leading-[14px] tabular-nums">
+        {bucket ? (
           <>
-            <span
-              className="w-1.5 h-1.5 rounded-full shrink-0"
-              style={{
-                backgroundColor: 'var(--studio-badge-active-dot)',
-              }}
-            />
-            <span className="font-mono font-semibold text-[var(--studio-text-primary)] shrink-0">
-              {formatHoverBucketLabel(activeHoverBucket.date, isHourly, copy.language)}
-            </span>
-            <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
-            <span className="font-mono font-bold text-[var(--studio-text-accent)] shrink-0">
-              {metric === 'cost'
-                ? costLabel(hoverCny, true)
-                : metric === 'calls'
-                  ? copy.t('trayUsageHoverCalls', countParams(hoverCalls, copy.language))
-                  : compactTokens(hoverTokens)}
-            </span>
-            {(hoverTokens > 0 || hoverCalls > 0) && (
-              <span className="font-mono text-[var(--studio-text-secondary)] truncate">
-                ·{' '}
-                {metric === 'cost'
-                  ? compactTokens(hoverTokens)
-                  : costLabel(hoverCny)}
+            <span className="inline-flex items-center gap-1 text-[var(--studio-text-secondary)]">
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: hovered ? 'var(--studio-badge-active-dot)' : 'var(--studio-badge-success-dot)' }}
+              />
+              {!hovered && copy.s.usageWbTrendPeak}
+              <span className="font-mono font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
+                {formatHoverBucketLabel(bucket.date, isHourly, copy.language)}
               </span>
-            )}
-          </>
-        ) : peakBucket && rawMax > 0 ? (
-          <>
+            </span>
             <span
-              className="w-1.5 h-1.5 rounded-full shrink-0"
-              style={{ backgroundColor: 'var(--studio-badge-success-dot)' }}
-            />
-            <span className="text-[var(--studio-text-secondary)] shrink-0">
-              {copy.s.usageWbTrendPeak}
+              className="font-mono font-bold whitespace-nowrap"
+              style={{ color: hovered ? 'var(--studio-text-accent)' : 'var(--studio-text-primary)' }}
+              title={metric === 'calls' ? copy.t(hovered ? 'trayUsageHoverCalls' : 'trayUsagePeakCalls', calls) : undefined}
+            >
+              {primary}
             </span>
-            <span className="font-mono font-semibold text-[var(--studio-text-primary)] shrink-0">
-              {formatHoverBucketLabel(peakBucket.date, isHourly, copy.language)}
-            </span>
-            <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
-            <span className="font-mono font-bold text-[var(--studio-text-primary)] truncate">
-              {formatPeakBriefValue(rawMax)}
-            </span>
+            {hovered && (tokens > 0 || calls.rawCount > 0) && (
+              <span className="font-mono text-[var(--studio-text-secondary)] whitespace-nowrap">{secondary}</span>
+            )}
           </>
         ) : (
           <span className="text-[11.5px] font-semibold text-[var(--studio-text-primary)]">

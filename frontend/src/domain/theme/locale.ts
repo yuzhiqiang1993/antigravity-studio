@@ -9,7 +9,7 @@ export function normalizeThemeLocaleTag(raw: string) {
       return parts.some(part => ['tw', 'hk', 'mo', 'hant'].includes(part)) ? 'zh-TW' : 'zh-CN';
     case 'pt':
       return 'pt-BR';
-    case 'en': case 'ja': case 'ko': case 'fr': case 'de': case 'es': case 'ru':
+    case 'en': case 'ja': case 'ko': case 'fr': case 'de': case 'es': case 'ru': case 'id': case 'vi':
       return primary;
     default:
       return '';

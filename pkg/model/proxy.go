@@ -54,6 +54,8 @@ var schedulingDisabled = LocalizedMessage{
 	"ko":    "라우팅 꺼짐",
 	"es":    "Enrutamiento desactivado",
 	"pt-BR": "Roteamento desativado",
+	"id":    "Perutean nonaktif",
+	"vi":    "Đã tắt định tuyến",
 }
 
 func SchedulingDisabledLabel(lang string) string { return schedulingDisabled.Text(lang) }
@@ -67,6 +69,8 @@ var strategyLabels = map[AccountSelectionStrategy]LocalizedMessage{
 		"ko":    "장애 조치",
 		"es":    "Respaldo",
 		"pt-BR": "Reserva",
+		"id":    "Cadangan",
+		"vi":    "Dự phòng",
 	},
 	StrategyResetFirst: {
 		"zh-CN": "重置优先",
@@ -76,6 +80,8 @@ var strategyLabels = map[AccountSelectionStrategy]LocalizedMessage{
 		"ko":    "초기화 우선",
 		"es":    "Renovación",
 		"pt-BR": "Renovação",
+		"id":    "Urut reset",
+		"vi":    "Đặt lại sớm",
 	},
 	StrategyStickySession: {
 		"zh-CN": "粘性会话",
@@ -85,6 +91,8 @@ var strategyLabels = map[AccountSelectionStrategy]LocalizedMessage{
 		"ko":    "세션 고정",
 		"es":    "Sesión fija",
 		"pt-BR": "Sessão fixa",
+		"id":    "Sesi tetap",
+		"vi":    "Giữ phiên",
 	},
 	StrategyRoundRobin: {
 		"zh-CN": "负载均衡",
@@ -94,6 +102,8 @@ var strategyLabels = map[AccountSelectionStrategy]LocalizedMessage{
 		"ko":    "부하 분산",
 		"es":    "Rotación",
 		"pt-BR": "Rodízio",
+		"id":    "Merata",
+		"vi":    "Cân bằng",
 	},
 }
 

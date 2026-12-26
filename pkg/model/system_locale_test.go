@@ -22,6 +22,8 @@ func TestResolveStudioDefaultLanguage(t *testing.T) {
 		{"es-MX", "es"},
 		{"pt_BR.UTF-8", "pt-BR"},
 		{"pt-PT", "pt-BR"},
+		{"id_ID.UTF-8", "id"},
+		{"vi-VN", "vi"},
 		{"fr-FR", "en-US"},
 		{"", "en-US"},
 	}

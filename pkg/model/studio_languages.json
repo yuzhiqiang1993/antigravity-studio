@@ -5,5 +5,7 @@
   "ja": { "label": "日本語", "aliases": [] },
   "ko": { "label": "한국어", "aliases": [] },
   "es": { "label": "Español", "aliases": [] },
-  "pt-BR": { "label": "Português (Brasil)", "aliases": ["pt"] }
+  "pt-BR": { "label": "Português (Brasil)", "aliases": ["pt"] },
+  "id": { "label": "Bahasa Indonesia", "aliases": [] },
+  "vi": { "label": "Tiếng Việt", "aliases": [] }
 }
