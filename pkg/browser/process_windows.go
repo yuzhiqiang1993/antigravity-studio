@@ -5,30 +5,21 @@ package browser
 import (
 	"fmt"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
-func scanManagedProfileProcesses(rootDir string) ([]managedProfileProcess, error) {
-	absRoot, err := filepath.Abs(strings.TrimSpace(rootDir))
-	if err != nil || absRoot == "" {
-		return nil, nil
-	}
-	escaped := strings.ReplaceAll(absRoot, "'", "''")
-	script := fmt.Sprintf(
-		"Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('%s') } | ForEach-Object { \"$($_.ProcessId)|$($_.CommandLine)\" }",
-		escaped,
-	)
+func scanBrowserProcessesRaw() ([]rawBrowserProcess, error) {
+	const script = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and ($_.CommandLine -like '*--user-data-dir=*' -or $_.CommandLine -like '*--profile*') } | ForEach-Object { "$($_.ProcessId)|$($_.CommandLine)" }`
 	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
 	network.HideCommandWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("scan browser processes: %w", err)
 	}
-	var entries []managedProfileProcess
+	var entries []rawBrowserProcess
 	for _, rawLine := range strings.Split(string(out), "\n") {
 		line := strings.TrimSpace(rawLine)
 		pidText, cmdLine, ok := strings.Cut(line, "|")
@@ -39,14 +30,9 @@ func scanManagedProfileProcesses(rootDir string) ([]managedProfileProcess, error
 		if err != nil || pid <= 0 {
 			continue
 		}
-		profileID := extractManagedProfileIDFromCommand(cmdLine, absRoot)
-		if profileID == "" {
-			continue
-		}
-		entries = append(entries, managedProfileProcess{
-			PID:       pid,
-			ProfileID: profileID,
-			IsHelper:  isBrowserHelperCommand(cmdLine),
+		entries = append(entries, rawBrowserProcess{
+			PID:     pid,
+			Command: strings.TrimSpace(cmdLine),
 		})
 	}
 	return entries, nil

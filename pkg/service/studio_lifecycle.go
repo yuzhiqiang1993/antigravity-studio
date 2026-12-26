@@ -149,6 +149,7 @@ func (s *StudioService) close() {
 		updater.Close(s.updateEventSink())
 	}
 	s.lifecycle.Wait()
+	s.browserCoord.Close()
 	if s.cdpManager != nil {
 		s.cdpManager.Close()
 	}

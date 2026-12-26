@@ -9,15 +9,12 @@ import (
 	"strings"
 )
 
-func scanManagedProfileProcesses(rootDir string) ([]managedProfileProcess, error) {
-	if strings.TrimSpace(rootDir) == "" {
-		return nil, nil
-	}
+func scanBrowserProcessesRaw() ([]rawBrowserProcess, error) {
 	out, err := exec.Command("ps", "-A", "-o", "pid=,command=").Output()
 	if err != nil {
 		return nil, fmt.Errorf("scan browser processes: %w", err)
 	}
-	var entries []managedProfileProcess
+	var entries []rawBrowserProcess
 	for _, rawLine := range strings.Split(string(out), "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" {
@@ -32,14 +29,12 @@ func scanManagedProfileProcesses(rootDir string) ([]managedProfileProcess, error
 			continue
 		}
 		cmdLine := strings.TrimSpace(fields[1])
-		profileID := extractManagedProfileIDFromCommand(cmdLine, rootDir)
-		if profileID == "" {
+		if !strings.Contains(cmdLine, "--user-data-dir=") && !strings.Contains(cmdLine, "--profile") {
 			continue
 		}
-		entries = append(entries, managedProfileProcess{
-			PID:       pid,
-			ProfileID: profileID,
-			IsHelper:  isBrowserHelperCommand(cmdLine),
+		entries = append(entries, rawBrowserProcess{
+			PID:     pid,
+			Command: cmdLine,
 		})
 	}
 	return entries, nil

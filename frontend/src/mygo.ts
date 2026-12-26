@@ -672,7 +672,7 @@ export interface BrowserCustomProxy {
   port: number;
 }
 
-/** BrowserEnvironmentSnapshot 返回给前端的浏览器与 Profile 完整快照。 */
+/** BrowserEnvironmentSnapshot 返回给前端与本地控制面的浏览器与 Profile 完整快照。 */
 export interface BrowserEnvironmentSnapshot {
   browsers: DetectedBrowser[];
   system_profiles: SystemBrowserProfile[];
@@ -681,6 +681,32 @@ export interface BrowserEnvironmentSnapshot {
   account_bindings: Record<string, BrowserLaunchTarget>;
   profiles_root_dir: string;
   default_profiles_root_dir: string;
+  launch_urls: string[];
+  default_launch_urls: string[];
+  local_proxy_hints?: LocalProxyHint[];
+}
+
+/** BrowserFingerprintOverride 允许对确定性派生的模拟硬件参数做按字段覆写（零值表示继续使用自动派生值）。 */
+export interface BrowserFingerprintOverride {
+  hardware_concurrency?: number;
+  device_memory?: number;
+  webgl_vendor?: string;
+  webgl_renderer?: string;
+  window_width?: number;
+  window_height?: number;
+}
+
+/** BrowserFingerprintView 描述当前托管 Chromium 环境生效的完整模拟硬件参数（供前端与 AI 控制面直接读取核验）。 */
+export interface BrowserFingerprintView {
+  fingerprint_id: string;
+  hardware_concurrency: number;
+  device_memory: number;
+  webgl_vendor: string;
+  webgl_renderer: string;
+  webgl_short_name: string;
+  window_width: number;
+  window_height: number;
+  is_customized?: boolean;
 }
 
 /** BrowserLaunchTarget 描述一处外链打开目标（全局默认、账号绑定或单次临时选择均共用此结构）。 */
@@ -861,6 +887,14 @@ export interface CreateManagedBrowserProfileRequest {
   browser_id: string;
   proxy_mode: string;
   custom_proxy?: BrowserCustomProxy;
+  timezone_mode?: string;
+  timezone?: string;
+  language?: string;
+  fingerprint_mode?: string;
+  fingerprint_seed?: string;
+  fingerprint_override?: BrowserFingerprintOverride;
+  extra_args?: string;
+  directory_path?: string;
   note?: string;
   bind_account_id?: string;
 }
@@ -1101,6 +1135,7 @@ export interface EncryptedBackupInspectResult {
 /** ExternalBrowserConfig 持久化于本机 config.v2.json（绝不参与跨设备加密同步）。 */
 export interface ExternalBrowserConfig {
   profiles_root_dir?: string;
+  launch_urls?: string[];
   default_target?: BrowserLaunchTarget;
   custom_browsers?: CustomBrowserEntry[];
   managed_profiles?: ManagedBrowserProfile[];
@@ -1115,13 +1150,15 @@ export interface ExternalControlActionEvent {
   timestamp: number;
 }
 
-/** ExternalURLOpenResult 描述一次外链打开的执行结果（含失效回退与代理透传信息）。 */
+/** ExternalURLOpenResult 描述一次外链打开的执行结果（含失效回退、代理与时区透传信息）。 */
 export interface ExternalURLOpenResult {
   opened: boolean;
   used_fallback?: boolean;
   fallback_reason?: string;
   resolved_label?: string;
   proxy_applied?: string;
+  timezone_applied?: string;
+  fingerprint_id?: string;
   proxy_skipped_reason?: string;
 }
 
@@ -1383,6 +1420,19 @@ export interface LocalControlSkillTarget {
   status: string;
 }
 
+/** LocalProxyHint 描述本机只读发现的无账密代理候选（供前端快捷填入与外部 AI 自动配置使用，绝不含凭据）。 */
+export interface LocalProxyHint {
+  label: string;
+  /** clash_listener | account_proxy | global_proxy | env_proxy | local_port */
+  source: string;
+  protocol: string;
+  host: string;
+  port: number;
+  region?: string;
+  timezone?: string;
+  reachable: boolean;
+}
+
 /**
  * ManagedBrowserProfile 描述由 Studio 创建并托管的独立隔离浏览器 Profile 元数据。
  * 创建时锁定 BrowserID，避免不同 Chromium 浏览器混用同一目录导致加密 Cookie 失效。
@@ -1393,13 +1443,20 @@ export interface ManagedBrowserProfile {
   browser_id: string;
   proxy_mode: string;
   custom_proxy?: BrowserCustomProxy;
+  timezone_mode?: string;
+  timezone?: string;
+  language?: string;
+  fingerprint_mode?: string;
+  fingerprint_seed?: string;
+  fingerprint_override?: BrowserFingerprintOverride;
+  extra_args?: string;
   directory_path?: string;
   note?: string;
   created_at: number;
   updated_at: number;
 }
 
-/** ManagedBrowserProfileView 面向前端展示的托管 Profile 视图（附带实时运行态与绑定账号）。 */
+/** ManagedBrowserProfileView 面向前端展示的托管 Profile 视图（附带实时运行态、生效代理与绑定账号）。 */
 export interface ManagedBrowserProfileView {
   id: string;
   name: string;
@@ -1409,8 +1466,25 @@ export interface ManagedBrowserProfileView {
   browser_available: boolean;
   proxy_mode: string;
   custom_proxy?: BrowserCustomProxy;
+  timezone_mode: string;
+  timezone?: string;
+  language?: string;
+  fingerprint_mode: string;
+  fingerprint_seed?: string;
+  fingerprint_override?: BrowserFingerprintOverride;
+  effective_fingerprint?: BrowserFingerprintView;
+  fingerprint_id?: string;
+  fingerprint_summary?: string;
+  extra_args?: string;
+  effective_proxy?: string;
+  effective_proxy_status: string;
+  effective_proxy_note?: string;
+  effective_timezone?: string;
   note?: string;
   directory_path: string;
+  folder_name?: string;
+  is_external_dir?: boolean;
+  detected_email?: string;
   disk_bytes: number;
   is_running: boolean;
   bound_account_ids: string[];
@@ -3138,6 +3212,13 @@ export interface UpdateManagedBrowserProfileRequest {
   name: string;
   proxy_mode: string;
   custom_proxy?: BrowserCustomProxy;
+  timezone_mode?: string;
+  timezone?: string;
+  language?: string;
+  fingerprint_mode?: string;
+  fingerprint_seed?: string;
+  fingerprint_override?: BrowserFingerprintOverride;
+  extra_args?: string;
   note?: string;
   update_binding?: boolean;
   bind_account_id?: string;
@@ -3489,6 +3570,10 @@ export const StudioService = {
   /** ClearManagedBrowserProfileCache 仅清理托管 Profile 缓存文件，保留 Cookies 与登录态。 */
   clearManagedBrowserProfileCache(profileID: string): Promise<number> {
     return call("StudioService.ClearManagedBrowserProfileCache", profileID);
+  },
+  /** CloseAllManagedBrowserProfiles 一键优雅关闭所有正在运行的托管浏览器实例，返回关闭数量。 */
+  closeAllManagedBrowserProfiles(): Promise<number> {
+    return call("StudioService.CloseAllManagedBrowserProfiles");
   },
   /** CloseManagedBrowserProfile 优雅关闭指定托管 Profile 正在运行的浏览器主进程。 */
   closeManagedBrowserProfile(profileID: string): Promise<void> {
@@ -3948,6 +4033,10 @@ export const StudioService = {
   installUpdate(): Promise<void> {
     return call("StudioService.InstallUpdate");
   },
+  /** LaunchBrowserProfileSession 主动拉起指定账号或 Profile 浏览器窗口（未指定 primaryURL 时按配置的启动网址列表打开，默认 Google 首页）。 */
+  launchBrowserProfileSession(accountID: string, overrideTarget: BrowserLaunchTarget | null, primaryURL: string): Promise<ExternalURLOpenResult> {
+    return call("StudioService.LaunchBrowserProfileSession", accountID, overrideTarget, primaryURL);
+  },
   /** ListBrowserEnvironment 返回已检测本机浏览器、系统已有 Profile、托管独立 Profile 及绑定快照。 */
   listBrowserEnvironment(): Promise<BrowserEnvironmentSnapshot> {
     return call("StudioService.ListBrowserEnvironment");
@@ -3992,6 +4081,10 @@ export const StudioService = {
   openExternalURLForAccount(targetURL: string, accountID: string, overrideTarget: BrowserLaunchTarget | null): Promise<ExternalURLOpenResult> {
     return call("StudioService.OpenExternalURLForAccount", targetURL, accountID, overrideTarget);
   },
+  /** OpenExternalURLsForAccount 在同一浏览器窗口中打开一组 http/https 链接（首条为主页，其余为同窗标签页）。 */
+  openExternalURLsForAccount(targetURLs: string[], accountID: string, overrideTarget: BrowserLaunchTarget | null): Promise<ExternalURLOpenResult> {
+    return call("StudioService.OpenExternalURLsForAccount", targetURLs, accountID, overrideTarget);
+  },
   /** OpenTrayPanel 收起右键菜单并打开托盘主悬浮面板。 */
   openTrayPanel(): Promise<void> {
     return call("StudioService.OpenTrayPanel");
@@ -4014,6 +4107,10 @@ export const StudioService = {
   /** PickBrowserExecutable 弹出系统文件选择器挑选浏览器可执行文件或 macOS .app 应用包。 */
   pickBrowserExecutable(title: string): Promise<string> {
     return call("StudioService.PickBrowserExecutable", title);
+  },
+  /** PickBrowserProfilesDirectory 弹出系统目录选择器挑选共享 Profile 根目录或外部已有独立 Profile 目录。 */
+  pickBrowserProfilesDirectory(title: string): Promise<string> {
+    return call("StudioService.PickBrowserProfilesDirectory", title);
   },
   /** PickEncryptedBackupFile 打开系统文件选择器，选取本地 .agysync 加密备份文件。 */
   pickEncryptedBackupFile(title: string): Promise<string> {
@@ -4231,6 +4328,14 @@ export const StudioService = {
   /** SetAllClaudeScreeningSelected 批量切换筛查账号全选/全不选 */
   setAllClaudeScreeningSelected(selected: boolean): Promise<void> {
     return call("StudioService.SetAllClaudeScreeningSelected", selected);
+  },
+  /** SetBrowserLaunchURLs 设置主动拉起浏览器窗口时默认打开的网址列表（传空恢复默认 Google 首页）。 */
+  setBrowserLaunchURLs(urls: string[]): Promise<void> {
+    return call("StudioService.SetBrowserLaunchURLs", urls);
+  },
+  /** SetBrowserProfilesRootDir 修改共享浏览器 Profile 存储根目录（传入空字符串恢复系统默认中性目录）。 */
+  setBrowserProfilesRootDir(dir: string): Promise<void> {
+    return call("StudioService.SetBrowserProfilesRootDir", dir);
   },
   /** SetCommunityThemeReaction 设置当前安装实例对社区主题的点赞或收藏，返回该主题最新统计。 */
   setCommunityThemeReaction(uid: string, kind: string, active: boolean): Promise<ThemeReactionCounts> {

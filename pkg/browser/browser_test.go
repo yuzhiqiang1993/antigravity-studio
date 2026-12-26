@@ -147,6 +147,10 @@ func TestOpenURLManagedProxyAndFallback(t *testing.T) {
 		ProfilesRoot: root,
 		AccountID:    "acc_1",
 		AccountProxy: &model.AccountProxyConfig{Enabled: true, Protocol: model.OutboundProxyProtocolSOCKS5, Host: "127.0.0.1", Port: 7891},
+		LocalProxyHints: []model.LocalProxyHint{{
+			Host: "127.0.0.1", Port: 7891, Region: "US", Timezone: "America/New_York", Reachable: true,
+		}},
+		checkProxyReachable: func(string, int) error { return nil },
 		launchProcess: func(exePath string, args []string) error {
 			launchedExe = exePath
 			launchedArgs = append([]string(nil), args...)
@@ -156,14 +160,21 @@ func TestOpenURLManagedProxyAndFallback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenURL failed: %v", err)
 	}
-	if !res.Opened || res.UsedFallback || res.ProxyApplied != "socks5://127.0.0.1:7891" {
+	if !res.Opened || res.UsedFallback || res.ProxyApplied != "socks5://127.0.0.1:7891" || res.TimezoneApplied != "America/New_York" {
 		t.Fatalf("unexpected open result: %+v", res)
 	}
 	if launchedExe != fakeBrowser {
 		t.Fatalf("unexpected exe: %s", launchedExe)
 	}
-	if !slices.Contains(launchedArgs, "--proxy-server=socks5://127.0.0.1:7891") {
-		t.Fatalf("missing proxy arg: %v", launchedArgs)
+	for _, want := range []string{
+		"--proxy-server=socks5://127.0.0.1:7891",
+		"--webrtc-ip-handling-policy=disable_non_proxied_udp",
+		"--enforce-webrtc-ip-handling-policy",
+		"--timezone=America/New_York",
+	} {
+		if !slices.Contains(launchedArgs, want) {
+			t.Fatalf("missing expected arg %q in %v", want, launchedArgs)
+		}
 	}
 	for _, arg := range launchedArgs {
 		if strings.Contains(arg, "<-loopback>") {
@@ -171,25 +182,65 @@ func TestOpenURLManagedProxyAndFallback(t *testing.T) {
 		}
 	}
 
-	// 带账密代理必须跳过且给出原因，不泄露凭据到命令行。
+	// Fail-Closed：带账密代理必须拦截拒绝启动，且绝不回退系统默认浏览器防 IP 泄露。
 	user := "alice"
 	pass := "secret"
-	resAuth, err := OpenURL(context.Background(), "https://myaccount.google.com", OpenOptions{
+	fallbackOnAuth := false
+	launchedOnAuth := false
+	_, errAuth := OpenURL(context.Background(), "https://myaccount.google.com", OpenOptions{
 		Config:       cfg,
 		ProfilesRoot: root,
 		AccountID:    "acc_1",
 		AccountProxy: &model.AccountProxyConfig{Enabled: true, Protocol: model.OutboundProxyProtocolHTTP, Host: "127.0.0.1", Port: 8080, Username: &user, Password: &pass},
-		launchProcess: func(_ string, args []string) error {
-			for _, a := range args {
-				if strings.Contains(a, "secret") || strings.HasPrefix(a, "--proxy-server=") {
-					t.Fatalf("authenticated proxy must not be passed on argv: %v", args)
+		launchProcess: func(_ string, _ []string) error {
+			launchedOnAuth = true
+			return nil
+		},
+		openSystemURL: func(_ context.Context, _ string) error {
+			fallbackOnAuth = true
+			return nil
+		},
+	})
+	if errAuth == nil || fallbackOnAuth || launchedOnAuth {
+		t.Fatalf("expected fail-closed block for auth proxy, got err=%v fallback=%v launched=%v", errAuth, fallbackOnAuth, launchedOnAuth)
+	}
+
+	// 账号未配置专属代理时默认不需要代理，直接按系统网络正常启动，不硬拦截普通用户。
+	launchedWithoutProxy := false
+	resNoProxy, errNoProxy := OpenURL(context.Background(), "https://myaccount.google.com", OpenOptions{
+		Config:       cfg,
+		ProfilesRoot: root,
+		AccountID:    "acc_1",
+		launchProcess: func(_ string, gotArgs []string) error {
+			launchedWithoutProxy = true
+			for _, a := range gotArgs {
+				if strings.HasPrefix(a, "--proxy-server=") {
+					t.Fatalf("unexpected proxy flag when account has no proxy: %v", gotArgs)
 				}
 			}
 			return nil
 		},
 	})
-	if err != nil || resAuth.ProxySkippedReason != "proxy_auth_unsupported" {
-		t.Fatalf("expected proxy_auth_unsupported, got res=%+v err=%v", resAuth, err)
+	if errNoProxy != nil || !resNoProxy.Opened || !launchedWithoutProxy || resNoProxy.ProxyApplied != "" {
+		t.Fatalf("expected normal launch when account proxy is unconfigured, got res=%+v err=%v", resNoProxy, errNoProxy)
+	}
+
+	// Fail-Closed：本地代理端口未监听时必须拦截，不得静默裸连或回退默认浏览器。
+	fallbackOnDeadPort := false
+	if _, errDead := OpenURL(context.Background(), "https://myaccount.google.com", OpenOptions{
+		Config:       cfg,
+		ProfilesRoot: root,
+		AccountID:    "acc_1",
+		AccountProxy: &model.AccountProxyConfig{Enabled: true, Protocol: model.OutboundProxyProtocolHTTP, Host: "127.0.0.1", Port: 1},
+		checkProxyReachable: func(string, int) error {
+			return os.ErrDeadlineExceeded
+		},
+		openSystemURL: func(_ context.Context, _ string) error {
+			fallbackOnDeadPort = true
+			return nil
+		},
+	}); errDead == nil || fallbackOnDeadPort {
+		t.Fatalf("expected fail-closed block for unreachable local proxy, got err=%v fallback=%v", errDead, fallbackOnDeadPort)
 	}
 
 	// 目标浏览器不可用时回退系统默认浏览器。
@@ -232,5 +283,112 @@ func TestExtractManagedProfileIDAndGracefulStopSelection(t *testing.T) {
 	})
 	if !slices.Equal(pids, []int{100}) {
 		t.Fatalf("expected only main PID 100, got %v", pids)
+	}
+}
+
+func TestSharedProfilesEmailDirSpacesQuotesAndCustomProxy(t *testing.T) {
+	// 含空格路径 + 邮箱目录名 + 双引号包裹
+	root := filepath.Join(t.TempDir(), "Application Support", "browser-profiles")
+	emailDir := filepath.Join(root, "alice+work@gmail.com")
+	if err := os.MkdirAll(filepath.Join(emailDir, "Default"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteProfileMeta(emailDir, SharedProfileMeta{
+		Version:     1,
+		BrowserID:   "brave",
+		DisplayName: "Alice Work",
+		CreatedBy:   "account-dock",
+	}); err != nil {
+		t.Fatalf("WriteProfileMeta failed: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(emailDir, "Local State"), []byte(`{"profile":{"info_cache":{"Default":{"user_name":"alice+work@gmail.com"}}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	discovered := DiscoverSharedProfiles(root)
+	if len(discovered) != 1 || discovered[0].DirName != "alice+work@gmail.com" || discovered[0].BrowserID != "brave" || !discovered[0].IsEmailDir {
+		t.Fatalf("unexpected discovered profiles: %+v", discovered)
+	}
+	if got := DetectManagedProfileEmail(emailDir); got != "alice+work@gmail.com" {
+		t.Fatalf("expected detected email alice+work@gmail.com, got %q", got)
+	}
+
+	cmdWithSpace := `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir=` + emailDir + ` https://mail.google.com`
+	if got := extractManagedProfileIDFromCommand(cmdWithSpace, root); got != "alice+work@gmail.com" {
+		t.Fatalf("expected email dir from spaced path, got %q", got)
+	}
+	cmdQuoted := `"C:\Program Files\Google\Chrome\Application\chrome.exe" --user-data-dir="` + emailDir + `" https://mail.google.com`
+	if got := extractManagedProfileIDFromCommand(cmdQuoted, root); got != "alice+work@gmail.com" {
+		t.Fatalf("expected email dir from quoted path, got %q", got)
+	}
+
+	// 验证自定义专属代理参数
+	fakeExe := filepath.Join(t.TempDir(), "fake-chrome")
+	if err := os.WriteFile(fakeExe, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := model.ExternalBrowserConfig{
+		CustomBrowsers: []model.CustomBrowserEntry{{
+			ID: "custom_chrome", Name: "Chrome", Engine: model.BrowserEngineChromium, ExecutablePath: fakeExe,
+		}},
+		ManagedProfiles: []model.ManagedBrowserProfile{{
+			ID:            "alice+work@gmail.com",
+			Name:          "Alice",
+			BrowserID:     "custom_chrome",
+			ProxyMode:     model.BrowserProxyModeCustom,
+			CustomProxy:   &model.BrowserCustomProxy{Protocol: model.OutboundProxyProtocolSOCKS5, Host: "127.0.0.1", Port: 7895},
+			TimezoneMode:  model.BrowserTimezoneModeCustom,
+			Timezone:      "Asia/Tokyo",
+			Language:      "en-US",
+			ExtraArgs:     "--window-size=1280,800",
+			DirectoryPath: "alice+work@gmail.com",
+		}},
+	}
+	var args []string
+	res, err := OpenURL(context.Background(), "https://mail.google.com/", OpenOptions{
+		Config:              cfg,
+		ProfilesRoot:        root,
+		ExplicitTarget:      &model.BrowserLaunchTarget{Mode: model.BrowserTargetManagedProfile, ProfileID: "alice+work@gmail.com"},
+		ExtraURLs:           []string{"https://ippure.com/IP-Outbound-Detect"},
+		checkProxyReachable: func(string, int) error { return nil },
+		launchProcess: func(_ string, gotArgs []string) error {
+			args = append([]string(nil), gotArgs...)
+			return nil
+		},
+	})
+	if err != nil || !res.Opened || res.ProxyApplied != "socks5://127.0.0.1:7895" || res.TimezoneApplied != "Asia/Tokyo" {
+		t.Fatalf("expected custom proxy and timezone applied, got res=%+v err=%v", res, err)
+	}
+	for _, want := range []string{
+		"--proxy-server=socks5://127.0.0.1:7895",
+		"--user-data-dir=" + emailDir,
+		"--timezone=Asia/Tokyo",
+		"--lang=en-US",
+		"--window-size=1280,800",
+		"https://mail.google.com/",
+		"https://ippure.com/IP-Outbound-Detect",
+	} {
+		if !slices.Contains(args, want) {
+			t.Fatalf("missing arg %q in %v", want, args)
+		}
+	}
+
+	// 验证 Clash YAML listeners 轻量解析（仅提取端口与地区，绝不读取节点密钥）。
+	parsed := ParseClashListenersYAML(`
+proxies:
+  - name: secret-node
+    password: must-never-be-read
+listeners:
+  - { name: p1, type: mixed, port: 7894, proxy: "[Pool-04] 🇺🇸 美国家宽01" }
+  - name: p2
+    type: mixed
+    port: 7905
+    proxy: "🇯🇵 日本东京01"
+rules:
+  - MATCH,DIRECT
+`)
+	if len(parsed) != 2 || parsed[0].Port != 7894 || parsed[0].Region != "US" || parsed[0].Timezone != "America/New_York" ||
+		parsed[1].Port != 7905 || parsed[1].Region != "JP" || parsed[1].Timezone != "Asia/Tokyo" {
+		t.Fatalf("unexpected clash listener hints: %+v", parsed)
 	}
 }

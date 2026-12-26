@@ -111,7 +111,13 @@ func detectPlatformBrowsers() []browserCandidate {
 	roamingAppData := strings.TrimSpace(os.Getenv("APPDATA"))
 	programFiles := strings.TrimSpace(os.Getenv("ProgramFiles"))
 	programFilesX86 := strings.TrimSpace(os.Getenv("ProgramFiles(x86)"))
-	startMenuIndex := scanStartMenuInternetBrowsers()
+	startMenuEntries := scanStartMenuInternetBrowsers()
+	startMenuIndex := make(map[string]string, len(startMenuEntries))
+	for _, item := range startMenuEntries {
+		if _, exists := startMenuIndex[item.exeBase]; !exists {
+			startMenuIndex[item.exeBase] = item.exePath
+		}
+	}
 
 	specs := buildWindowsBrowserSpecs(localAppData, programFiles, programFilesX86)
 	var out []browserCandidate
@@ -144,7 +150,78 @@ func detectPlatformBrowsers() []browserCandidate {
 		}
 		out = append(out, cand)
 	}
+	out = append(out, collectExtraWindowsRegisteredBrowsers(startMenuEntries, seenExe)...)
 	return out
+}
+
+type windowsRegisteredBrowser struct {
+	regKey  string
+	name    string
+	exeBase string
+	exePath string
+}
+
+func collectExtraWindowsRegisteredBrowsers(entries []windowsRegisteredBrowser, seenExe map[string]bool) []browserCandidate {
+	var extras []browserCandidate
+	seenID := make(map[string]bool)
+	for _, entry := range entries {
+		if entry.exeBase == "iexplore.exe" || !isRegularFile(entry.exePath) {
+			continue
+		}
+		normExe := strings.ToLower(filepath.Clean(entry.exePath))
+		if seenExe[normExe] {
+			continue
+		}
+		id := sanitizeWindowsBrowserID(entry.regKey, entry.exeBase)
+		if seenID[id] {
+			continue
+		}
+		seenExe[normExe] = true
+		seenID[id] = true
+		engine := inferWindowsBrowserEngine(entry.name, entry.exeBase)
+		extras = append(extras, browserCandidate{
+			ID:               id,
+			Name:             entry.name,
+			Engine:           engine,
+			ExecutablePath:   entry.exePath,
+			SupportsProfiles: engine == model.BrowserEngineChromium || engine == model.BrowserEngineGecko,
+			Available:        true,
+		})
+	}
+	return extras
+}
+
+func sanitizeWindowsBrowserID(regKey, exeBase string) string {
+	raw := strings.ToLower(strings.TrimSpace(regKey))
+	if raw == "" {
+		raw = strings.TrimSuffix(strings.ToLower(exeBase), ".exe")
+	}
+	var b strings.Builder
+	b.WriteString("win_")
+	for i := 0; i < len(raw); i++ {
+		ch := raw[i]
+		if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') {
+			b.WriteByte(ch)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	return strings.TrimRight(b.String(), "_")
+}
+
+func inferWindowsBrowserEngine(displayName, exeBase string) model.BrowserEngine {
+	joined := strings.ToLower(displayName + " " + exeBase)
+	for _, kw := range []string{"firefox", "floorp", "waterfox", "librewolf", "zen"} {
+		if strings.Contains(joined, kw) {
+			return model.BrowserEngineGecko
+		}
+	}
+	for _, kw := range []string{"chrome", "chromium", "edge", "brave", "vivaldi", "opera", "thorium", "cent", "ungoogled", "360", "quark", "yandex", "arc"} {
+		if strings.Contains(joined, kw) {
+			return model.BrowserEngineChromium
+		}
+	}
+	return model.BrowserEngineGeneric
 }
 
 func resolveWindowsBrowserExe(spec windowsBrowserSpec, startMenu map[string]string) string {
@@ -164,8 +241,9 @@ func resolveWindowsBrowserExe(spec windowsBrowserSpec, startMenu map[string]stri
 	return ""
 }
 
-func scanStartMenuInternetBrowsers() map[string]string {
-	found := make(map[string]string)
+func scanStartMenuInternetBrowsers() []windowsRegisteredBrowser {
+	var found []windowsRegisteredBrowser
+	seen := make(map[string]bool)
 	for _, hive := range []registry.Key{registry.CURRENT_USER, registry.LOCAL_MACHINE} {
 		for _, view := range []uint32{registry.WOW64_64KEY, registry.WOW64_32KEY} {
 			root, err := registry.OpenKey(hive, `SOFTWARE\Clients\StartMenuInternet`, registry.ENUMERATE_SUB_KEYS|view)
@@ -178,27 +256,53 @@ func scanStartMenuInternetBrowsers() map[string]string {
 				continue
 			}
 			for _, sub := range names {
-				cmdKey, err := registry.OpenKey(hive, `SOFTWARE\Clients\StartMenuInternet\`+sub+`\shell\open\command`, registry.QUERY_VALUE|view)
-				if err != nil {
+				entry, ok := readStartMenuBrowserEntry(hive, view, sub)
+				if !ok {
 					continue
 				}
-				raw, kind, err := cmdKey.GetStringValue("")
-				_ = cmdKey.Close()
-				if err != nil {
+				normExe := strings.ToLower(filepath.Clean(entry.exePath))
+				if seen[normExe] {
 					continue
 				}
-				exe := extractWindowsCommandExecutable(raw, kind)
-				if exe == "" {
-					continue
-				}
-				base := strings.ToLower(filepath.Base(exe))
-				if _, exists := found[base]; !exists {
-					found[base] = exe
-				}
+				seen[normExe] = true
+				found = append(found, entry)
 			}
 		}
 	}
 	return found
+}
+
+func readStartMenuBrowserEntry(hive registry.Key, view uint32, sub string) (windowsRegisteredBrowser, bool) {
+	cmdKey, err := registry.OpenKey(hive, `SOFTWARE\Clients\StartMenuInternet\`+sub+`\shell\open\command`, registry.QUERY_VALUE|view)
+	if err != nil {
+		return windowsRegisteredBrowser{}, false
+	}
+	raw, kind, err := cmdKey.GetStringValue("")
+	_ = cmdKey.Close()
+	if err != nil {
+		return windowsRegisteredBrowser{}, false
+	}
+	exe := extractWindowsCommandExecutable(raw, kind)
+	if exe == "" {
+		return windowsRegisteredBrowser{}, false
+	}
+	displayName := ""
+	if infoKey, infoErr := registry.OpenKey(hive, `SOFTWARE\Clients\StartMenuInternet\`+sub, registry.QUERY_VALUE|view); infoErr == nil {
+		if v, _, valErr := infoKey.GetStringValue(""); valErr == nil {
+			displayName = strings.TrimSpace(v)
+		}
+		_ = infoKey.Close()
+	}
+	exeBase := strings.ToLower(filepath.Base(exe))
+	if displayName == "" {
+		displayName = strings.TrimSuffix(filepath.Base(exe), filepath.Ext(exe))
+	}
+	return windowsRegisteredBrowser{
+		regKey:  sub,
+		name:    displayName,
+		exeBase: exeBase,
+		exePath: exe,
+	}, true
 }
 
 func lookupWindowsAppPath(exeName string) string {

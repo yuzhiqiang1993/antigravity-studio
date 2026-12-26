@@ -63,6 +63,11 @@ func (s *Service) PickBrowserExecutable(title string) (string, error) {
 	return strings.TrimSpace(paths[0]), nil
 }
 
+// PickBrowserProfilesDirectory 弹出目录选择框挑选浏览器 Profile 存储根目录或已有外部独立 Profile 目录。
+func (s *Service) PickBrowserProfilesDirectory(title string) (string, error) {
+	return s.pick(title, "选择浏览器 Profile 目录", nil)
+}
+
 // ExportEncryptedBackup 弹出保存对话框并导出单文件端到端加密备份 (.agysync)。
 func (s *Service) ExportEncryptedBackup(req model.EncryptedBackupExportRequest) (model.EncryptedBackupExportResult, error) {
 	win := s.Window()

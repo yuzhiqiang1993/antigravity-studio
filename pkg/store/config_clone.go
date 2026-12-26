@@ -160,11 +160,13 @@ func cloneExternalBrowserConfig(src model.ExternalBrowserConfig) model.ExternalB
 		managed = make([]model.ManagedBrowserProfile, len(src.ManagedProfiles))
 		for i, mp := range src.ManagedProfiles {
 			mp.CustomProxy = clonePtr(mp.CustomProxy)
+			mp.FingerprintOverride = clonePtr(mp.FingerprintOverride)
 			managed[i] = mp
 		}
 	}
 	return model.ExternalBrowserConfig{
 		ProfilesRootDir: src.ProfilesRootDir,
+		LaunchURLs:      slices.Clone(src.LaunchURLs),
 		DefaultTarget:   clonePtr(src.DefaultTarget),
 		CustomBrowsers:  slices.Clone(src.CustomBrowsers),
 		ManagedProfiles: managed,
