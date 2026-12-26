@@ -5,7 +5,8 @@ import { useTranslation, type I18nDictionary } from '../../i18n';
 import type { CurrentNetworkStatus, NodeCheckSnapshot } from '../../types/ipc';
 import { formatEgressCountryDisplay } from '../../domain/quota/egressRegions';
 import { formatNetworkLatency } from '../../domain/network/diagnosisPresentation';
-import { useNetworkStatusStore } from '../../stores/useNetworkStatusStore';
+import { networkRetryIntervalMs, useNetworkStatusStore } from '../../stores/useNetworkStatusStore';
+import { usePageVisibility, useVisibilityAwarePolling } from '../../hooks/usePageVisibility';
 import { isNodeCheckRunning, useNodeCheckStore } from '../../stores/useNodeCheckStore';
 import { StudioTooltip } from '../ui/StudioTooltip';
 import { noDragStyle } from '../../utils/windowControls';
@@ -274,6 +275,15 @@ export const SidebarNetworkBeacon: React.FC<SidebarNetworkBeaconProps> = ({
   const nodeCheckSnapshot = useNodeCheckStore((st) => st.snapshot);
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const visible = usePageVisibility();
+  const retryMs = useNetworkStatusStore(networkRetryIntervalMs);
+  // 复测仅刷新当前线路和网关，避免反复触发完整体检或逐账号检查。
+  useVisibilityAwarePolling(visible, async () => {
+    await useNetworkStatusStore.getState().probeCurrentNetwork();
+  }, retryMs, {
+    enabled: retryMs > 0 && !isProbing,
+    getLastFinishedAt: () => useNetworkStatusStore.getState().lastProbedAt,
+  });
 
   const view = buildBeaconPresentation(current, isProbing, nodeCheckSnapshot, isEn, s, t);
   const visual = toneClasses(view.tone, open);
@@ -281,7 +291,10 @@ export const SidebarNetworkBeacon: React.FC<SidebarNetworkBeaconProps> = ({
   const buttonProps: NetworkButtonProps = {
     triggerRef,
     open,
-    onToggle: () => setOpen((prev) => !prev),
+    onToggle: () => {
+      setOpen(!open);
+      if (!open) void useNetworkStatusStore.getState().probeCurrentNetwork({ force: true });
+    },
     showSpinner,
     view,
     visual,

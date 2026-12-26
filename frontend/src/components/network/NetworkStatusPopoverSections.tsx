@@ -65,6 +65,7 @@ export function resolveOverallVisual(status: CurrentNetworkStatus | null, s: I18
   label: string;
 } {
   if (!status) return { tone: 'neutral', label: s.sidebarNetworkStatusUnknown };
+  if (status.gateway_ok === false) return { tone: 'error', label: s.sidebarNetworkPillGatewayDown };
   switch (status.status) {
     case 'available':
       return { tone: 'success', label: s.sidebarNetworkStatusAvailable };

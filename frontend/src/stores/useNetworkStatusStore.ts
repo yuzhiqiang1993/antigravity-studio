@@ -9,6 +9,7 @@ import { notify } from './useNotificationStore';
 
 const NORMAL_AUTO_PROBE_COOLDOWN_MS = 30_000;
 const ISSUE_AUTO_PROBE_COOLDOWN_MS = 10_000;
+const WARNING_RETRY_MS = 60_000;
 const AUTO_DIAGNOSE_COOLDOWN_MS = 60_000;
 
 interface ProbeCurrentNetworkOptions {
@@ -39,11 +40,14 @@ interface NetworkStatusState {
   runDiagnosis: (options?: RunDiagnosisOptions) => Promise<NetworkDiagnosis | null>;
 }
 
-function probeCooldownMs(current: CurrentNetworkStatus | null): number {
-  if (!current || current.status === 'available') {
-    return NORMAL_AUTO_PROBE_COOLDOWN_MS;
-  }
-  return ISSUE_AUTO_PROBE_COOLDOWN_MS;
+// 仅连通性故障快速重试，限流、地区等提示低频复查。健康时不轮询。
+export function networkRetryIntervalMs({ current, probeError }: NetworkStatusState): number {
+  if (probeError || current?.status === 'unavailable') return ISSUE_AUTO_PROBE_COOLDOWN_MS;
+  return current && current.status !== 'available' ? WARNING_RETRY_MS : 0;
+}
+
+function isReachable(current: CurrentNetworkStatus | null): boolean {
+  return Boolean(current?.gateway_ok && current.antigravity_status === 'reachable');
 }
 
 const initialNetworkState = {
@@ -74,18 +78,20 @@ function createDiagnosis(set: NetworkAccess[0], get: NetworkAccess[1]) {
     try {
       const diag = await StudioApi.diagnoseNetwork();
       if (!runs.isCurrent(token)) return null;
+      // 自动体检比快速检测慢，恢复后不再写回先前故障的结论和建议。
+      if (silent && isReachable(get().current) && diag.status !== 'ok') return null;
       set({ diagnosis: diag });
       // 仅在发现异常或警告时异步补 AI 建议；健康状态无需额外调用模型。
       if (diag.status !== 'ok') {
         void StudioApi.explainNetworkDiagnosis(diag).then((text) => {
-          if (text && runs.isCurrent(token)) {
+          if (text && runs.isCurrent(token) && get().diagnosis === diag) {
             set({ diagnosisAiAdvice: text });
           }
         });
       }
       return diag;
     } catch (err: unknown) {
-      if (!runs.isCurrent(token)) return null;
+      if (!runs.isCurrent(token) || (silent && isReachable(get().current))) return null;
       const message = readErrorMessage(err) || String(err);
       set({ diagnosisError: message });
       if (!silent) {
@@ -110,41 +116,42 @@ export const useNetworkStatusStore = create<NetworkStatusState>((set, get) => {
 
     probeCurrentNetwork: (options = {}) => {
       const { routeChanged = false, autoDiagnoseOnFailure = false, refreshRegions = false } = options;
-      const force = options.force || routeChanged;
-      if (inFlightProbe && !force) return inFlightProbe;
-
-      const state = get();
-      const now = Date.now();
-      if (!force && state.current && now - state.lastProbedAt < probeCooldownMs(state.current)) {
-        return Promise.resolve(state.current);
-      }
-
-      // 更换代理后同时作废旧路由的体检和异步建议。
-      if (routeChanged) diagnosis.invalidate();
-      set({ ...(routeChanged ? initialNetworkState : {}), isProbing: true, probeError: null });
       if (refreshRegions) {
         void Promise.all([
           useEgressRegionStore.getState().refreshAntigravityRegions(true),
           useEgressRegionStore.getState().detectAccountProxyEgress(),
         ]).catch(() => {});
       }
+      // 展开、手动重测和自动重试共用同一次检测。只有切换线路时才替换在途请求。
+      if (inFlightProbe && !routeChanged) return inFlightProbe;
+
+      const state = get();
+      const cooldown = state.current?.status === 'available' ? NORMAL_AUTO_PROBE_COOLDOWN_MS : ISSUE_AUTO_PROBE_COOLDOWN_MS;
+      if (!options.force && !routeChanged && state.lastProbedAt && Date.now() - state.lastProbedAt < cooldown) {
+        return Promise.resolve(state.current);
+      }
+
+      // 更换代理后同时作废旧路由的体检和异步建议。
+      if (routeChanged) diagnosis.invalidate();
+      set({ ...(routeChanged ? initialNetworkState : {}), isProbing: true, probeError: null });
 
       const task: Promise<CurrentNetworkStatus | null> = StudioApi.probeCurrentNetwork()
         .then((res) => {
           if (inFlightProbe !== task) return null;
           const finishedAt = Date.now();
           const prevDiag = get().diagnosis;
-          const clearStaleFailureDiag =
-            res.gateway_ok && res.antigravity_status === 'reachable' &&
-            prevDiag !== null &&
-            prevDiag.status !== 'ok' &&
-            prevDiag.checked_at < res.checked_at;
+          const clearStaleDiagnosis = (isReachable(res) && Boolean(get().diagnosisError)) || (
+            prevDiag && prevDiag.checked_at <= res.checked_at && (
+              (isReachable(res) && prevDiag.status !== 'ok') ||
+              (res.status === 'unavailable' && prevDiag.status === 'ok')
+            )
+          );
 
           set({
             current: res,
             lastProbedAt: finishedAt,
             probeError: null,
-            ...(clearStaleFailureDiag ? { diagnosis: null, diagnosisAiAdvice: '', diagnosisError: null } : {}),
+            ...(clearStaleDiagnosis ? { diagnosis: null, diagnosisAiAdvice: '', diagnosisError: null } : {}),
           });
 
           // 同步刷新官方地区名单（命中后端 24h 缓存零开销），供账号卡片专属代理徽章共用。
