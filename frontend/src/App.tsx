@@ -10,6 +10,7 @@ import { createUsageRuntime } from './screens/Usage/hooks/useUsageQuery';
 import { ActivityScreen } from './screens/Activity/ActivityScreen';
 import { BackupScreen } from './screens/Backup/BackupScreen';
 import { CustomizeScreen } from './screens/Customize/CustomizeScreen';
+import { AnnouncementsScreen } from './screens/Announcements/AnnouncementsScreen';
 import { SettingsScreen } from './screens/Settings/SettingsScreen';
 import type { SettingsSectionId } from './screens/Settings/components/SettingsSection';
 import type { NavTab } from './types';
@@ -112,7 +113,7 @@ export default function App() {
         <AppSnackbarHost />
         <ConfirmDialogHost />
         <UpdateDialogHost />
-        <AnnouncementHubDialog onNavigateTab={setCurrentTab} />
+        <AnnouncementHubDialog currentTab={currentTab} onNavigateTab={setCurrentTab} />
         <NodeCheckDialogHost />
         <WelcomeGuideHost
           manualOpen={welcomeGuideOpen}
@@ -187,6 +188,8 @@ const ActiveScreen = memo(function ActiveScreen({
       return <BackupScreen />;
     case 'customize':
       return <CustomizeScreen onRefresh={onRefresh} />;
+    case 'announcements':
+      return <AnnouncementsScreen onNavigateTab={onNavigateTab} />;
     case 'settings':
       return (
         <SettingsScreen

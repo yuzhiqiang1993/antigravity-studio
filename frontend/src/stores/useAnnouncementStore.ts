@@ -57,14 +57,15 @@ interface AnnouncementState {
   resetSummary: StudioAnnouncementPayload | undefined;
   loading: boolean;
   loaded: boolean;
-  dialogOpen: boolean;
+  selectedId: string | null;
+  importantPopupId: string | null;
   readTokens: string[];
   autoPopupTokens: string[];
   quietSidebar: boolean;
   loadFeed: (force?: boolean) => Promise<void>;
-  openDialog: () => void;
-  openForImportantAutoPopup: (tokens: readonly string[]) => void;
-  closeDialog: () => void;
+  selectItem: (id: string | null) => void;
+  openForImportantAutoPopup: (tokens: readonly string[], itemId: string) => void;
+  closeImportantPopup: () => void;
   markAllRead: () => void;
   markItemRead: (item: StudioAnnouncement) => void;
   setQuietSidebar: (quiet: boolean) => void;
@@ -78,7 +79,8 @@ export const useAnnouncementStore = create<AnnouncementState>((set, get) => ({
   resetSummary: undefined,
   loading: false,
   loaded: false,
-  dialogOpen: false,
+  selectedId: null,
+  importantPopupId: null,
   readTokens: readTokenList([LEGACY_DISMISSED_KEY, READ_STORAGE_KEY]),
   autoPopupTokens: readTokenList([AUTO_POPUP_STORAGE_KEY]),
   quietSidebar: readQuietSidebar(),
@@ -93,9 +95,13 @@ export const useAnnouncementStore = create<AnnouncementState>((set, get) => ({
       .then((feed) => {
         // 切换语言或手动刷新时，旧请求晚到不能覆盖当前列表。
         if (inFlightLoad !== task || useThemeStore.getState().language !== language) return;
+        const nextItems = Array.isArray(feed.items) ? feed.items : [];
+        const prevSelected = get().selectedId;
+        const keepSelected = prevSelected && nextItems.some((item) => item.id === prevSelected) ? prevSelected : null;
         set({
-          items: Array.isArray(feed.items) ? feed.items : [],
+          items: nextItems,
           resetSummary: feed.reset_summary,
+          selectedId: keepSelected,
           loaded: true,
         });
       })
@@ -108,23 +114,20 @@ export const useAnnouncementStore = create<AnnouncementState>((set, get) => ({
     return task;
   },
 
-  openDialog: () => {
-    set({ dialogOpen: true });
-    void get().loadFeed(false);
-  },
+  selectItem: (id) => set({ selectedId: id }),
 
-  openForImportantAutoPopup: (tokens) => {
-    if (tokens.length === 0) return;
+  openForImportantAutoPopup: (tokens, itemId) => {
+    if (tokens.length === 0 || !itemId) return;
     const next = new Set(get().autoPopupTokens);
     for (const token of tokens) {
       if (token) next.add(token);
     }
     const merged = Array.from(next).slice(-80);
     persistTokenList(AUTO_POPUP_STORAGE_KEY, merged);
-    set({ autoPopupTokens: merged, dialogOpen: true });
+    set({ autoPopupTokens: merged, importantPopupId: itemId });
   },
 
-  closeDialog: () => set({ dialogOpen: false }),
+  closeImportantPopup: () => set({ importantPopupId: null }),
 
   markAllRead: () => {
     const { items, readTokens } = get();
