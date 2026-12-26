@@ -1,0 +1,236 @@
+<div align="center">
+
+<img src="img/icon.png" alt="Antigravity Studio" width="88">
+
+# Antigravity Studio
+
+Antigravity 向けのデスクトップ用マルチアカウントルーティング・ローカルモデルプロキシです。ローカルで動作し、第三者の中継サーバーを使いません。
+
+[简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · **日本語** · [한국어](README.ko.md)<br>
+[Español](README.es.md) · [Português (Brasil)](README.pt-BR.md) · [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [Русский](README.ru.md)
+
+[![リリース](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
+[![ダウンロード](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
+[![ライセンス](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
+[![QQ グループ](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
+
+[デモ動画](#demo-video) · [機能](#features) · [テーマギャラリー](https://yuzhiqiang1993.github.io/antigravity-themes/) · [ダウンロード](#download) · [使い方](#usage) · [利用ガイド（中国語）](https://yuzhiqiang1993.github.io/antigravity-studio/) · [スクリーンショット](#screenshots) · [よくある質問](#faq) · [変更履歴](CHANGELOG.md)
+
+</div>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/zh/overview-dark.png">
+    <img alt="Antigravity Studio のルーティングハブ画面" src="img/zh/overview.png" width="92%">
+  </picture>
+</p>
+
+<a name="demo-video"></a>
+
+## デモ動画
+
+https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
+
+> 中国語音声による 2 分 18 秒のデモです。4 種のクライアント接続、複数アカウントの自動切り替え、アカウント別プロキシと Google の便利なリンク、DeepSeek / Ollama の BYOK 接続、Composer HUD、クライアント横断のセッション管理、ローカル使用量を紹介します。
+
+<a name="features"></a>
+
+## 機能
+
+- **10 種の表示言語に対応**。簡体字中国語、繁体字中国語、英語、日本語、韓国語、スペイン語、ブラジルポルトガル語、インドネシア語、ベトナム語、ロシア語から選べます。**設定 → 一般設定 → 表示言語**で切り替えると、メインウィンドウ、トレイ、Composer HUD にまとめて反映されます。この設定はモデルの回答言語を変更しません。お知らせは配信者が用意した翻訳を使い、該当する翻訳がない場合は別の言語にフォールバックします。
+- **4 種のクライアントに接続**。Antigravity App、Antigravity IDE、Antigravity CLI、VS Code 拡張機能を自動検出し、ローカルプロキシ経由と公式サービスへの直接接続をワンクリックで切り替えます。デスクトップクライアントでは追加の起動引数を設定でき、起動前にノードとモデル一覧を簡易チェックします。
+- **レート制限に備えるアカウントプール**。複数の Google アカウントを一元管理し、Gemini と Claude の各プールの 5 時間・週間クォータを確認できます。ルーティング方式は、主アカウント優先のフェイルオーバー、リセットが近いアカウントから使うリセット優先、プロンプトキャッシュを維持するスティッキーセッション、重みに応じて振り分ける負荷分散の 4 種です。切り替えのしきい値は 5 時間・週間の両方に対応します。アカウントごとに HTTP/SOCKS5 送信プロキシを設定でき、一括ウェイクアップと Google の便利なリンク 18 件も使えます。
+- **自分の API Key で外部・ローカルモデルを使う BYOK**。30 種以上のプリセットを内蔵しています。OpenAI、Anthropic、Gemini、Vertex AI、DeepSeek、OpenRouter、SiliconFlow、DashScope、Volcengine Ark、Kimi、Zhipu に加え、ローカルの Ollama、LM Studio、vLLM に対応します。Vertex AI ではサービスアカウントの JSON をドロップしてプロジェクトのクレジットを利用できます。応答遅延のテスト、モデルの機能設定、コンテキスト圧縮の準備しきい値調整も可能です。しきい値はクライアントの圧縮タイミングに関わる設定で、モデル自体の上限は増えません。
+- **リアルタイムの接続図と Composer HUD**。クライアントのリクエストがどのアカウントに送られたか、その選択理由、実際に応答した上流モデルをルーティングハブで確認できます。ヘッダーのプライバシー保護を使えば、機密情報を隠してスクリーンショットを共有できます。対応クライアントでは入力欄の上にコンパクトなバーを表示し、使用中のアカウント、残りクォータ、出力速度、コンテキスト使用量を確認したり、プロンプトをワンクリックで改善したりできます。
+- **クライアントのテーマとインタラクティブなマスコット**。コミュニティの [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes) をアプリ内で閲覧できます。ライト／ダーク対応テーマのワンクリックインストール、更新通知、配色・壁紙のリアルタイム調整、`.agtheme` 書き出しに対応します。Composer HUD を有効にすると、テーマに含まれるマスコットが入力欄の上を動き、思考、ツール呼び出し、出力速度に反応します。[オンラインギャラリー](https://yuzhiqiang1993.github.io/antigravity-themes/)で試せます。[投稿ガイド](https://github.com/yuzhiqiang1993/antigravity-themes/blob/main/CONTRIBUTING.en.md)に沿って AI と制作し、PR で共有することもできます。
+- **サブエージェントの振り分けで主力モデルのクォータを節約**。調査、ブラウジング、レビューのすべてを高額なモデルで実行する必要はありません。全体のフォールバック方針を決めたうえで、役割や正確なエージェント種別ごとに、公式の既定モデル、メインセッションと同じモデル、別の固定モデルを指定できます。
+- **クライアント横断のセッション管理と AI タイトル生成**。4 種のクライアントの会話を検索できる一覧にまとめ、プロジェクト、取得元、コンテキスト使用量、整理ルールで絞り込めます。親セッションとサブエージェントのツリーを展開し、コストも比較できます。既定のタイトルで内容が分かりにくい場合は、選択したモデルに短い候補を生成させられます。
+- **ローカル使用量、ログ、ネットワーク診断**。入力、キャッシュ読み取り、本文出力、推論の Token 数、キャッシュヒット率、推定費用、モデル別の速度を集計します。カスタムモデルや中継モデルの単価も設定できます。リクエストに問題がある場合は「呼び出しログ」で全ペイロードとアカウント選択の判断を確認し、「ネットワーク診断」で DNS、直接 TLS 接続、ローカルゲートウェイのどこに問題があるか調べられます。
+- **複数端末のバックアップと任意のエンドツーエンド暗号化同期**。Google アカウントプールと BYOK のルーティング方針を、ローカル同期フォルダー（iCloud / OneDrive / Syncthing）、GitHub または Gitee の非公開リポジトリ、S3 互換ストレージ（R2 / OSS / COS / MinIO）、WebDAV で同期できます。オフラインの `.agysync` アーカイブにも対応し、マージ前には復元用スナップショットを自動作成します。
+- **軽快なバックグラウンド動作と署名付き更新**。macOS、Windows、Linux のトレイメニューに対応します。軽量モードではウィンドウを閉じるとフロントエンドのメモリを解放し、macOS では Dock アイコンも隠します。ルーティングはバックグラウンドで継続します。アプリ内更新では Ed25519 署名と SHA-256 ダイジェストを両方検証し、署名のないバイナリへの切り替えは行いません。
+
+<a name="download"></a>
+
+## ダウンロード
+
+[GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) から OS に合うインストーラーを入手してください。`<version>` はリリースタグに置き換えます。
+
+| プラットフォーム | インストーラー | 補足 |
+| :--- | :--- | :--- |
+| macOS（Apple Silicon） | `Antigravity-Studio-<version>-macos-arm64.dmg` | DMG を開き、アプリケーションフォルダーへドラッグします |
+| macOS（Intel） | `Antigravity-Studio-<version>-macos-x64.dmg` | DMG を開き、アプリケーションフォルダーへドラッグします |
+| Windows（x64） | `Antigravity-Studio-<version>-windows-x64.exe` | 通常のインストーラーです。Microsoft Edge WebView2 Runtime が必要です |
+| Linux（x64 / ARM64） | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Debian/Ubuntu では `.deb`（例 `linux-x64.deb`）、その他では `.tar.gz` を使います |
+
+**macOS で初めて起動する場合**
+
+商用の Apple Developer 証明書による公証を受けていないため、初回起動時に「壊れている」や「開けません」と表示される場合があります。GitHub Releases のファイルに添えられた SHA-256 ダイジェストを照合し、アプリをアプリケーションフォルダーに移してから、このアプリだけの隔離属性を解除してください。Gatekeeper 全体を無効にする必要はありません。
+
+```bash
+sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"
+```
+
+**Windows のセキュリティ警告**
+
+有料のコード署名証明書を使っていない無料の個人プロジェクトのため、次の警告が表示される場合があります。
+
+- **SmartScreen の「Windows によって PC が保護されました」**。リリースのチェックサムと一致することを確認してから、**詳細情報 → 実行**を選びます。
+- **Windows Defender による隔離**。先に PowerShell で SHA-256 を確認します。一致した場合は、`%LOCALAPPDATA%\Programs\Antigravity Studio` とインストーラー専用の保存フォルダーを、**Windows セキュリティ → ウイルスと脅威の防止 → 設定の管理 → 除外**に追加します。汎用の ThreatID を全体で許可しないでください。
+
+```powershell
+Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
+```
+
+**Linux のインストールとトレイ**
+
+`x64` と `arm64` 向けに `.deb` と `.tar.gz` を提供しています。トレイはデスクトップのネイティブメニューを使います。GNOME では AppIndicator / StatusNotifier 拡張機能を有効にし、トレイアイコンを表示できる状態にしてください。
+
+**更新前に旧バージョンを終了する**
+
+ウィンドウを閉じるだけではトレイに隠れ、Studio は終了しません。上書きインストールの前にトレイメニューから完全に終了し、必要に応じてローカルデータをバックアップしてください。
+
+<a name="usage"></a>
+
+## 使い方
+
+> アカウントプール、BYOK、サブエージェントの振り分け、ネットワーク診断、トラブル解決の詳しい手順は、オンラインの[利用ガイド（中国語）](https://yuzhiqiang1993.github.io/antigravity-studio/)をご覧ください。リポジトリ内の [docs/README.md](docs/README.md) でも読めます。
+
+**3 ステップで開始**
+
+1. **アカウントかモデルを追加する**。「アカウント」で Google アカウントにログインするかインポートし、自動切り替えを使う場合はアカウントプールを有効にして方式を選びます。または「モデル」でプリセットを選び、API Key を入力して必要なモデルを有効にします。
+2. **クライアントを接続する**。「ルーティングハブ」で対象クライアントのプロキシ接続を有効にします。Antigravity CLI は起動コマンドをコピーし、ターミナルで `agy-studio` を実行します。
+3. **メッセージを送って確認する**。クライアントでモデルを選んで送信し、「ルーティングハブ」または「呼び出しログ」で経路を確認します。再起動を求められた場合は、開いているファイルを先に保存してください。
+
+**仕組み**
+
+```text
+Antigravity クライアント（App / IDE / CLI / VS Code 拡張機能）
+                       │
+                       ▼  ローカルリクエストを 127.0.0.1:8321 へ
+                       │  （ループバックのみで待ち受け、ポート変更可）
+            Antigravity Studio ローカルゲートウェイ
+                       │
+          ┌────────────┴────────────┐
+          ▼                         ▼
+     公式モデルの呼び出し          カスタムモデルの呼び出し（BYOK）
+          │                         │
+          ▼                         ▼  ローカルでのプロトコル変換とストリーミング
+   アカウントプールのルーティング   OpenAI / Anthropic / Gemini /
+  （障害時切替/リセット優先/固定/分散） DeepSeek / Vertex AI / Ollama ...
+          │
+          ▼  アカウント別の HTTP / SOCKS5 プロキシ（任意）
+     Google 公式 API
+```
+
+<a name="screenshots"></a>
+
+## スクリーンショット
+
+<details>
+<summary>ルーティングハブ、Composer HUD、システムトレイのポップオーバー</summary>
+
+![クライアントの Composer HUD](img/zh/composer_hud.png)
+
+<p align="center">
+  <img src="img/zh/tray_popover.png" alt="システムトレイのポップオーバーと軽量モード" width="388">
+</p>
+
+</details>
+
+<details>
+<summary>アカウントのクォータ、プール設定、クライアントのログインアカウント切り替え</summary>
+
+![アカウントのクォータとルーティング](img/zh/account_quota.png)
+![アカウントプール設定](img/zh/account_pool_relay.png)
+![クライアントのログインアカウント切り替え](img/zh/account_switch.png)
+
+</details>
+
+<details>
+<summary>モデル管理、プロバイダーのプリセット、サブエージェントの振り分け</summary>
+
+![モデル管理](img/zh/model_management.png)
+![プロバイダーのプリセット](img/zh/provider_presets.png)
+![サブエージェントの役割別ルーティング](img/zh/settings_subagent.png)
+
+</details>
+
+<details>
+<summary>クライアント横断のセッション管理と AI タイトル生成</summary>
+
+![クライアント横断のセッション管理](img/zh/session_management.png)
+![AI タイトル生成](img/zh/session_rename_ai.png)
+
+</details>
+
+<details>
+<summary>使用量統計、呼び出しログ、ネットワーク診断、設定</summary>
+
+![使用量統計](img/zh/usage_statistics.png)
+![呼び出しログ](img/zh/activity_logs.png)
+![ネットワーク診断](img/zh/health_doctor.png)
+![一般設定](img/zh/settings_general.png)
+
+</details>
+
+<a name="faq"></a>
+
+## よくある質問
+
+<details>
+<summary>ポート 8321 がすでに使われている場合は？</summary>
+
+Studio はクライアント設定との食い違いを避けるため、別のポートへ自動変更しません。**設定 → ネットワーク**で空いているポートを選び、案内に従ってクライアント側にも反映してください。旧ポートのままのクライアントは接続できません。
+
+</details>
+
+<details>
+<summary>アカウントプールのルーティングと、クライアントのログインアカウント切り替えはどう違いますか？</summary>
+
+- **アカウントプールのルーティング**。クライアントのログイン状態を変えず、各リクエストをどのアカウントで処理するか選びます。レート制限やエラー時には条件を満たす別のアカウントを試しますが、再試行によって中断を必ず避けられるとは限りません。
+- **クライアントのログインアカウント切り替え**。クライアントのローカル認証情報を更新します。再起動を選択した場合は Antigravity App、IDE、または VS Code のウィンドウ全体を再起動します。CLI は手動で再起動してください。先に作業内容を保存する必要があります。
+
+</details>
+
+<details>
+<summary>プロキシを有効にした後、モデルが見つからない、またはリクエストが失敗する場合は？</summary>
+
+次の順に確認してください。
+
+1. 「モデル」で対象モデルが有効になっていることを確認します。
+2. 「ルーティングハブ」でローカルプロキシが動作し、クライアントが現在のポートに接続していることを確認します。
+3. アカウントの実際のモデルアクセス権、残りクォータ、プロバイダーの接続テスト結果を確認します。
+4. 「ネットワーク診断」と「呼び出しログ」で具体的なエラーを調べます。必要な場合は作業を保存してからクライアントを完全に再起動してください。
+
+</details>
+
+<details>
+<summary>データはどこに保存され、何が外部へ送信されますか？</summary>
+
+認証情報、設定、使用履歴、ログは端末内に保存され、中継サーバーは使いません。外部へ送信されるのは、クライアントのモデルリクエスト、手動で AI タイトル生成やプロンプト改善を実行した際のテキスト、更新確認・お知らせ・テーマ統計・匿名のアクティブインストール数集計のための軽量なリクエストです。モデルリクエストは、設定した送信プロキシを経由して Google または指定したプロバイダーへ直接送られます。これらの軽量なリクエストに認証情報や会話内容は含まれません。ログやスクリーンショットを共有する前に Token、API Key、個人情報を除去するか、**ルーティングハブ**上部のプライバシー保護を有効にしてください。
+
+</details>
+
+<a name="support"></a>
+
+## サポート
+
+役立ったら、Star で応援していただけるとうれしいです。
+
+- **コミュニティのテーマ**。[インタラクティブなテーマギャラリー](https://yuzhiqiang1993.github.io/antigravity-themes/)を閲覧するか、[antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes) に PR を送り、ライト／ダーク対応テーマやマスコットを公開できます。マージされたテーマは Studio の「テーマギャラリー」とクリエイターランキングに自動反映されます。
+- **不具合や提案**。[GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues) にアプリのバージョン、OS のバージョン、再現手順、機密情報を除いたエラーを添えて投稿してください。Token、API Key、非公開の会話内容は投稿しないでください。
+- **コミュニティ**。QQ グループ `613214996` で設定の相談やリリース情報を共有しています。
+
+<a href="https://star-history.com/#yuzhiqiang1993/antigravity-studio&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=yuzhiqiang1993/antigravity-studio&type=Date&theme=dark">
+    <img alt="Star の推移" src="https://api.star-history.com/svg?repos=yuzhiqiang1993/antigravity-studio&type=Date" width="640">
+  </picture>
+</a>
+
+<a name="license--disclaimer"></a>
+
+## ライセンスと免責事項
+
+- **ライセンス**。[MIT License](LICENSE) を適用します。
+- **免責事項**。Google または Antigravity の公式とは無関係な、独立した第三者のツールです。各プロバイダーの利用規約を守ってください。アカウントプールやアカウント別プロキシで、プロバイダーのアクセス権、クォータ、不正利用対策を回避することはできません。アカウント停止を防ぐこと、継続的に利用できること、リクエストが中断しないことは保証しません。重要なアカウントとデータはリスクを判断したうえでバックアップしてください。

@@ -40,7 +40,7 @@ Antigravity Studio 是单进程桌面网关（Go + MyGo + React 19），为 Anti
 3. **IPC 绑定与 HUD 拼装**：
    - 修改 RPC / JSON 契约须同步核对 `pkg/service`、`frontend/src/mygo.ts`、`frontend/src/ipc` 与调用方；`mygo.ts` 仅在 Go 侧维护后由 `task bindings` 生成，不可手改；`main.go` 的 `MYGO_GENERATE` 分支必须早于单实例锁、存储与后台任务。
    - Composer HUD 源码位于 `pkg/host/hud/*`，修改后运行 `bun run --cwd frontend build:hud` 拼装 `pkg/host/composer_hud.js` 并以 `check:hud` 校验。
-4. **前端约定**：桌面 UI 采用自研紧凑控件（`Studio*` 系列、Tailwind v4、`--studio-*` 语义令牌及沿用 `--md-sys-color-*` 命名的主题变量）；经 `StudioApi` / `StudioEvents` 通信，状态归入现有 Zustand store（优先细粒度 selector），清理订阅/定时器/动效，复用中英文 i18n，不在页面重复派生调度和额度规则。前端开发地址默认 `127.0.0.1:9245`，勿与网关 `8321` 混淆。
+4. **前端约定**：桌面 UI 采用自研紧凑控件（`Studio*` 系列、Tailwind v4、`--studio-*` 语义令牌及沿用 `--md-sys-color-*` 命名的主题变量）；经 `StudioApi` / `StudioEvents` 通信，状态归入现有 Zustand store（优先细粒度 selector），清理订阅/定时器/动效，复用分模块的多语言词典，不在页面重复派生调度和额度规则。前端开发地址默认 `127.0.0.1:9245`，勿与网关 `8321` 混淆。
 5. **路径隔离与工作树保护**：路径统一经 `AppDataPaths` 解析，不硬编码本机路径；配置与账号默认在系统应用数据目录，活动日志库默认在共享 `~/.gemini/antigravity`（不要假设全在 `RootDir`）。调试与验证使用隔离目录，不改写真实账号/宿主配置或泄露凭据；保留当前工作树未提交改动，不批量覆盖绑定、不擅自提交或触发发布工作流。
 
 ## 3. 测试与验证原则
