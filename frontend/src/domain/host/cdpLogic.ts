@@ -178,10 +178,13 @@ export function normalizeComposerConfig(raw?: Partial<ComposerHUDConfig> | null)
   const thresholds = normalizePetStageThresholds(raw?.pet_stage_thresholds);
   const customPrompt = normalizeOptimizeCustomPrompt(raw?.optimize_custom_prompt);
   const optimizeShortcut = normalizeOptimizeShortcut(raw?.optimize_shortcut);
+  const predictionModel = typeof raw?.prediction_model === 'string' ? raw.prediction_model.trim() : '';
   return {
     auto_inject: Boolean(raw?.auto_inject),
     ...(raw?.hide_octopus === true && { hide_octopus: true }),
     ...(raw?.hide_file_actions === true && { hide_file_actions: true }),
+    ...(raw?.disable_prompt_prediction === true && { disable_prompt_prediction: true }),
+    ...(predictionModel && { prediction_model: predictionModel }),
     ...(raw?.hide_pool_quota === true && { hide_pool_quota: true }),
     ...(sidebar && { pool_sidebar: sidebar }),
     ...(sizeScale && { pet_size_scale: sizeScale }),
@@ -199,7 +202,7 @@ export function normalizeComposerConfig(raw?: Partial<ComposerHUDConfig> | null)
 
 export type OptimizeModelChoice = TitleModelOption & { value: string };
 
-export function buildOptimizeModelChoices(options: readonly TitleModelOption[]): OptimizeModelChoice[] {
+export function buildOptimizeModelChoices(options: readonly TitleModelOption[], followLabel?: string): OptimizeModelChoice[] {
   const seen = new Set<string>();
   const choices: OptimizeModelChoice[] = [];
   for (const option of options) {
@@ -207,11 +210,13 @@ export function buildOptimizeModelChoices(options: readonly TitleModelOption[]):
     if (!id) continue;
     const choice = { ...option, id, value: id, display_name: option.display_name?.trim() || id, group_name: option.group_name?.trim() || '' };
     // 默认项保存空串；同一 ID 仍可手选固定，不随接口默认角色变化。
-    if ('is_default' in option && option.is_default === true) choices.unshift({ ...choice, value: '' });
+    if (!followLabel && option.is_default === true) choices.unshift({ ...choice, value: '' });
     if (seen.has(id)) continue;
     seen.add(id);
     choices.push(choice);
   }
+  // 跟随其他设置与固定模型互斥，不能把接口标记的轻量模型当作跟随目标。
+  if (followLabel && choices.length) choices.unshift({ value: '', id: '', display_name: followLabel, group_name: '' });
   return choices;
 }
 

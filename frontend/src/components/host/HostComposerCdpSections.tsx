@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { FolderOpen, Info, Play, Power, RefreshCw, Square, Zap } from 'lucide-react';
+import { FolderOpen, Info, MessageSquareText, Play, Power, RefreshCw, Square, Zap } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTranslation } from '../../i18n';
 import type { ComposerHUDConfig, HostComposerPetPreview, TitleModelOption } from '../../types/ipc';
@@ -288,6 +288,60 @@ function HostCdpOptimizeRow({
   );
 }
 
+function HostCdpPredictionRow({
+  config, optimizeModelOptions, isSavingConfig, onSaveConfigPatch, layout,
+}: HostCdpPreferenceRowsProps) {
+  const { s } = useTranslation();
+  const enabled = !config.disable_prompt_prediction;
+  const inPanel = layout !== 'grid';
+  return (
+    <div
+      className={clsx(
+        'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2.5',
+        inPanel ? 'py-3' : 'border-t border-[var(--md-sys-color-outline-variant)]/55 pt-2.5',
+        inPanel && enabled && '@2xl:grid-cols-[minmax(0,1fr)_228px_auto]',
+      )}
+    >
+      <div className="flex min-w-0 items-start gap-2.5">
+        {inPanel && (
+          <PreferenceRowIcon active={enabled}>
+            <MessageSquareText size={14} />
+          </PreferenceRowIcon>
+        )}
+        <div className="min-w-0 flex-1">
+          <span className="block text-[13px] font-semibold text-[var(--studio-text-primary)]">
+            {s.composerHudPredictionLabel}
+          </span>
+          <p className="mt-0.5 text-[11.5px] leading-relaxed text-[var(--studio-text-muted)]">
+            {s.composerHudPredictionDesc}
+          </p>
+        </div>
+      </div>
+      <StudioSwitch
+        ariaLabel={s.composerHudPredictionLabel}
+        checked={enabled}
+        disabled={isSavingConfig}
+        onChange={(checked) => void onSaveConfigPatch({ disable_prompt_prediction: !checked })}
+      />
+      {enabled && (
+        <div className={clsx('col-span-full min-w-0', inPanel && 'pl-[38px] @2xl:col-start-2 @2xl:col-end-3 @2xl:row-start-1 @2xl:pl-0')}>
+          <AuxiliaryModelSelector
+            activeModel={config.prediction_model ?? ''}
+            options={optimizeModelOptions}
+            disabled={isSavingConfig}
+            fullWidth
+            menuAlign={inPanel ? 'right' : 'left'}
+            icon={<MessageSquareText size={12} className="shrink-0 text-[var(--studio-text-accent)]" />}
+            ariaLabelPrefix={s.composerHudPredictionModelLabel}
+            followLabel={s.composerHudPredictionFollowOptimize}
+            onSelectModel={(modelId) => void onSaveConfigPatch({ prediction_model: modelId })}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function HostCdpFileActionsRow({
   config,
   isSavingConfig,
@@ -322,15 +376,8 @@ function HostCdpFileActionsRow({
   );
 }
 
-function HostCdpGridPreferences({
-  config,
-  activePet,
-  activePetLoaded,
-  activeModel,
-  optimizeModelOptions,
-  isSavingConfig,
-  onSaveConfigPatch,
-}: HostCdpPreferenceRowsProps & { activeModel: string }) {
+function HostCdpGridPreferences(props: HostCdpPreferenceRowsProps & { activeModel: string }) {
+  const { config, activeModel, optimizeModelOptions, isSavingConfig, onSaveConfigPatch } = props;
   const { s } = useTranslation();
   const hasCustomOptimize = hasCustomOptimizePreferences(config);
   return (
@@ -364,18 +411,9 @@ function HostCdpGridPreferences({
           menuAlign="left"
           onSelectModel={(modelId) => void onSaveConfigPatch({ optimize_model: modelId })}
         />
-        <HostPoolQuotaSettingRow
-          config={config}
-          isSavingConfig={isSavingConfig}
-          onSaveConfigPatch={onSaveConfigPatch}
-        />
-        <HostPetSettingRow
-          config={config}
-          activePet={activePet}
-          activePetLoaded={activePetLoaded}
-          isSavingConfig={isSavingConfig}
-          onSaveConfigPatch={onSaveConfigPatch}
-        />
+        <HostCdpPredictionRow {...props} />
+        <HostPoolQuotaSettingRow {...props} />
+        <HostPetSettingRow {...props} />
         <StudioSwitch
           label={s.composerHudFileActionsLabel}
           ariaLabel={s.composerHudFileActionsLabel}
@@ -391,61 +429,17 @@ function HostCdpGridPreferences({
 }
 
 export const HostCdpPreferenceRows: React.FC<HostCdpPreferenceRowsProps> = (props) => {
-  const {
-    config,
-    activePet = null,
-    activePetLoaded = true,
-    optimizeModelOptions,
-    isSavingConfig,
-    layout = 'rows',
-    onSaveConfigPatch,
-  } = props;
-  const activeModel = (config.optimize_model || '').trim();
-
-  if (layout === 'grid') {
-    return (
-      <HostCdpGridPreferences
-        {...props}
-        activePet={activePet}
-        activePetLoaded={activePetLoaded}
-        activeModel={activeModel}
-      />
-    );
-  }
+  const activeModel = (props.config.optimize_model || '').trim();
+  if (props.layout === 'grid') return <HostCdpGridPreferences {...props} activeModel={activeModel} />;
 
   return (
     <div className="flex flex-col divide-y divide-[var(--md-sys-color-outline-variant)]/50 rounded-2xl border border-[var(--md-sys-color-outline-variant)]/85 bg-[var(--md-sys-color-surface)] px-4 py-3 shadow-2xs">
-      <HostCdpAutoInjectRow
-        config={config}
-        isSavingConfig={isSavingConfig}
-        onSaveConfigPatch={onSaveConfigPatch}
-      />
-      <HostCdpOptimizeRow
-        config={config}
-        activeModel={activeModel}
-        optimizeModelOptions={optimizeModelOptions}
-        isSavingConfig={isSavingConfig}
-        onSaveConfigPatch={onSaveConfigPatch}
-      />
-      <HostPoolQuotaSettingRow
-        config={config}
-        isSavingConfig={isSavingConfig}
-        withLeadingIcon
-        onSaveConfigPatch={onSaveConfigPatch}
-      />
-      <HostPetSettingRow
-        config={config}
-        activePet={activePet}
-        activePetLoaded={activePetLoaded}
-        isSavingConfig={isSavingConfig}
-        withLeadingIcon
-        onSaveConfigPatch={onSaveConfigPatch}
-      />
-      <HostCdpFileActionsRow
-        config={config}
-        isSavingConfig={isSavingConfig}
-        onSaveConfigPatch={onSaveConfigPatch}
-      />
+      <HostCdpAutoInjectRow {...props} />
+      <HostCdpOptimizeRow {...props} activeModel={activeModel} />
+      <HostCdpPredictionRow {...props} />
+      <HostPoolQuotaSettingRow {...props} withLeadingIcon />
+      <HostPetSettingRow {...props} withLeadingIcon />
+      <HostCdpFileActionsRow {...props} />
     </div>
   );
 };

@@ -86,6 +86,7 @@
       renderPerformanceMetrics(e, view);
     }
     syncOctopus();
+    syncPromptPrediction(view);
   }
 
   function applyEmptyQuotaAccount(e, data, quotaData, ctxData) {

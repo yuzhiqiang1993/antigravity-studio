@@ -47,7 +47,7 @@ func (s *cdpHostSession) handleBridgeCall(sessionID string, contextID int64, pay
 	}
 
 	action := strings.TrimSpace(envelope.Action)
-	if action == "cancel_optimize" {
+	if action == "cancel_optimize" || action == "cancel_prediction" {
 		target.cancelOptimize(cdpBridgeKey{world.uniqueID, envelope.TargetReqID})
 		return
 	}
@@ -56,7 +56,7 @@ func (s *cdpHostSession) handleBridgeCall(sessionID string, contextID int64, pay
 	}
 	reqCtx := world.ctx
 	var finish func()
-	if action == "optimize_prompt" {
+	if action == "optimize_prompt" || action == "predict_prompt" {
 		reqCtx, finish = target.beginOptimize(world.ctx, cdpBridgeKey{world.uniqueID, envelope.ReqID})
 		if finish == nil {
 			s.wg.Done()
@@ -128,6 +128,9 @@ func (s *cdpHostSession) invokeBridge(ctx context.Context, targetID, action, pay
 func bridgeCallTimeout(action, payloadJSON string) time.Duration {
 	if action == "optimize_prompt" {
 		return model.PromptOptimizeTimeout
+	}
+	if action == "predict_prompt" {
+		return model.PromptPredictionTimeout + 2*time.Second
 	}
 	if action == "file_action_run" {
 		var sub struct {

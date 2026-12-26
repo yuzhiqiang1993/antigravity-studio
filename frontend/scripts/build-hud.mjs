@@ -63,6 +63,7 @@ export const HUD_PART_FILES = [
   'prompt_optimize_shortcut.js',
   'prompt_optimize_presets.js',
   'prompt_optimize.js',
+  'prompt_prediction.js',
   'file_actions_detect.js',
   'file_actions.js',
   'layout_measure.js',

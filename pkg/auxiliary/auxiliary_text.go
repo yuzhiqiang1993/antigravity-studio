@@ -188,7 +188,11 @@ func executeOfficialAuxiliaryText[T string | []string](
 		}
 	} else {
 		accounts = selectUsableOptimizeAccounts(req.Account, req.Accounts, req.Quotas, modelID)
-		accounts = accounts[:min(len(accounts), promptOptimizeMaxAccountsTry)]
+		limit := promptOptimizeMaxAccountsTry
+		if spec.Purpose == "prompt_prediction" {
+			limit = 1
+		}
+		accounts = accounts[:min(len(accounts), limit)]
 	}
 	var lastErr error
 	for i := range accounts {

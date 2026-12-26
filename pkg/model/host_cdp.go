@@ -58,6 +58,8 @@ type ComposerHUDConfig struct {
 	PetStageThresholds       []int                     `json:"pet_stage_thresholds,omitempty"`
 	OptimizeStyle            PromptOptimizeStyle       `json:"optimize_style"`
 	OptimizeModel            string                    `json:"optimize_model"`
+	DisablePromptPrediction  bool                      `json:"disable_prompt_prediction,omitempty"`
+	PredictionModel          string                    `json:"prediction_model,omitempty"`
 	OptimizeCustomPrompt     string                    `json:"optimize_custom_prompt,omitempty"`
 	OptimizeDisableWorkspace bool                      `json:"optimize_disable_workspace,omitempty"`
 	OptimizeIncludeRules     bool                      `json:"optimize_include_rules,omitempty"`
@@ -85,6 +87,7 @@ func NormalizeComposerHUDConfig(cfg ComposerHUDConfig) ComposerHUDConfig {
 	// 提示词优化风格已收敛为统一简洁明了，旧配置中的其他枚举值统一归并为 concise
 	cfg.OptimizeStyle = PromptOptimizeStyleConcise
 	cfg.OptimizeModel = strings.TrimSpace(cfg.OptimizeModel)
+	cfg.PredictionModel = strings.TrimSpace(cfg.PredictionModel)
 	cfg.OptimizeCustomPrompt = normalizeOptimizeCustomPrompt(cfg.OptimizeCustomPrompt)
 	cfg.OptimizeShortcut = NormalizePromptOptimizeShortcut(cfg.OptimizeShortcut)
 	cfg.PetSizeScale = normalizePetSizeScale(cfg.PetSizeScale)
@@ -156,6 +159,9 @@ func normalizePetStageThresholds(raw []int) []int {
 	sort.Ints(out)
 	return out
 }
+
+// PromptPredictionTimeout 覆盖预测的上下文读取和单次模型请求。
+const PromptPredictionTimeout = 12 * time.Second
 
 // PromptOptimizeTimeout 是一次提示词优化（含账号重试）的总预算。
 const PromptOptimizeTimeout = 60 * time.Second

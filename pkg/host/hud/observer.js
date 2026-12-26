@@ -71,6 +71,9 @@
       if (state.fileMenu && ((state.fileMenu.root && state.fileMenu.root.contains(target)) || (state.fileMenu.toast && state.fileMenu.toast.contains(target)))) {
         continue;
       }
+      if (typeof isPredictionGhostNode === "function" && isPredictionGhostNode(target)) {
+        continue;
+      }
       if (inputEl && (target === inputEl || inputEl.contains(target))) {
         continue;
       }
@@ -142,7 +145,7 @@
       }
       if (conv && !isActivelyStreamingGateway()) {
         scheduleLivePulse(curHostRunning ? 160 : 240);
-      } else if (conv && !curHostRunning && state.octopus) {
+      } else if (conv && !curHostRunning && (state.octopus || prediction.enabled)) {
         // 停止按钮先消失时立即核对末帧，避免等待流式快照过期。
         requestMetrics(true);
       }
@@ -207,6 +210,9 @@
     state.lastUserActiveAt = Date.now();
     syncTheme();
     checkConversationSwitch();
+    if (typeof syncCachedPredictionDisplay === "function") {
+      syncCachedPredictionDisplay();
+    }
     if (state.octopusMode || detectConversationId() !== "") {
       requestMetrics(true);
     }
@@ -259,6 +265,7 @@
     if (state.unmounted || !ev) {
       return;
     }
+    if (handlePredictionKey(ev)) return;
     if (ev.key === "Escape") {
       closeAllHudPopovers();
       return;
@@ -290,7 +297,11 @@
     if (!card || !card.contains(ev.target)) {
       return;
     }
-    if (findClickableButton(ev.target)) {
+    var clickedBtn = findClickableButton(ev.target);
+    if (clickedBtn) {
+      if (typeof isPredictionSendButton === "function" && isPredictionSendButton(clickedBtn) && hasComposerInputText(findComposerInput(state.observedFooter))) {
+        notePredictionSend();
+      }
       scheduleSendRefresh();
     }
   }
@@ -419,6 +430,7 @@
       if (state.unmounted) {
         return;
       }
+      if (typeof syncPredictionOnDomMutation === "function") syncPredictionOnDomMutation();
       // 热路径防抖检查：保留 O(1) 节点存活判定，同时捕获无 URL 变化的切换与直连输出变化
       if (state.hudEl && state.hudEl.isConnected && (!state.topEl || state.topEl.isConnected) && state.observedFooter && state.observedFooter.isConnected) {
         if (state.themeInput && !state.themeInput.isConnected) {
@@ -465,6 +477,8 @@
       window.addEventListener("hashchange", onLocationChanged);
       window.addEventListener("resize", onWindowResize);
       window.addEventListener("focus", onHostWakeRefresh);
+      document.addEventListener("beforeinput", onPredictionEdit, true);
+      document.addEventListener("compositionstart", onPredictionEdit, true);
       document.addEventListener("visibilitychange", onHostWakeRefresh);
       document.addEventListener("keydown", onComposerKeyDown, true);
       document.addEventListener("click", onComposerPointerClick, true);

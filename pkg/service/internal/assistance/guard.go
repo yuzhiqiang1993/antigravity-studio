@@ -36,6 +36,10 @@ type OptimizeGuard struct {
 	inFlight int
 	lastAt   map[string]time.Time
 	Cooldown time.Duration
+
+	// 同一用户轮次跨窗口只消费一次，不保留原文或模型结果。
+	predicted  map[string]time.Time
+	predicting map[string]context.CancelFunc
 }
 
 // acquireOfficialOptimizeSlot 为提示词优化施加并发上限与 HUD 来源短冷却防抖。

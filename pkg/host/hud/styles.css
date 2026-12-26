@@ -44,6 +44,18 @@
   box-sizing: border-box;
 }
 .agy-studio-hud, .agy-studio-hud-top{ position: relative; background: transparent; border: none; box-shadow: none; }
+/* 仅在有建议时临时让出宿主占位文字，不改变编辑区尺寸或焦点。 */
+[data-studio-placeholder], [data-studio-predicting]::before, [data-studio-predicting]::after { visibility: hidden !important; }
+[data-studio-predicting]::placeholder { color: transparent !important; }
+.agy-studio-prediction {
+  position: absolute; z-index: 1; display: flex; align-items: center; gap: 8px;
+  min-width: 0; overflow: hidden; opacity: .62; pointer-events: none; user-select: none;
+}
+.agy-studio-prediction > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agy-studio-prediction > kbd {
+  flex: none; background: transparent; color: inherit; border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  border-radius: 4px; padding: 0 4px; font: 500 11px/15px system-ui, sans-serif;
+}
 .agy-studio-hud[data-theme='light'], .agy-studio-hud-top[data-theme='light'], .agy-studio-hud-sidebar[data-theme='light'], .agy-studio-hud-sb-launcher[data-theme='light'], .agy-studio-hud-popover.is-top-portal[data-theme='light'], .agy-studio-hud-cfg-pop[data-theme='light'], .agy-studio-hud-ctx-pop[data-theme='light'], .agy-studio-hud-quota-pop[data-theme='light'], .agy-studio-hud-file-menu[data-theme='light'], .agy-studio-hud-file-toast[data-theme='light'], .agy-studio-hud-opt-pop[data-theme='light']{
   --hud-fg: var(--hud-host-fg, #18181b);
   --hud-fg-strong: color-mix(in srgb, var(--hud-fg) 96%, #ffffff);

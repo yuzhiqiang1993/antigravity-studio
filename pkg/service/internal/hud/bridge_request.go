@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
@@ -28,6 +29,8 @@ func (s *Bridge) Handle(
 		PetHash             string                          `json:"petHash"`
 		PetHashAlt          string                          `json:"pet_hash"`
 		Text                string                          `json:"text"`
+		SinceMs             int64                           `json:"sinceMs"`
+		EndedMs             int64                           `json:"endedMs"`
 		Style               string                          `json:"style"`
 		ModelID             string                          `json:"modelId"`
 		ModelIDAlt          string                          `json:"model_id"`
@@ -58,6 +61,8 @@ func (s *Bridge) Handle(
 	switch strings.TrimSpace(req.Action) {
 	case hudBridgeActionGetMetrics:
 		return s.handleGetMetrics(ctx, hostType, rawConvID, domCtxWin, domModelLabel, petHash)
+	case "predict_prompt":
+		return s.handlePredictPrompt(ctx, hostType, rawConvID, req.SinceMs, req.EndedMs)
 	case hudBridgeActionOptimize:
 		presets := req.PresetIDs
 		if len(presets) == 0 {
@@ -75,6 +80,46 @@ func (s *Bridge) Handle(
 	default:
 		return "", fmt.Errorf(msgUnsupportedBridgeAction.Text(CurrentLanguage(cfgStore)), req.Action)
 	}
+}
+
+func (s *Bridge) predictionEnabled(hostType model.HostType) bool {
+	return hostType == model.HostTypeApp && s.ConfigStore != nil && !s.ConfigStore.GetComposerConfig().DisablePromptPrediction
+}
+
+func (s *Bridge) handlePredictPrompt(
+	ctx context.Context,
+	hostType model.HostType,
+	rawConvID string,
+	sinceMs, endedMs int64,
+) (string, error) {
+	id, valid := NormalizeConversationID(rawConvID)
+	if !valid || id == "" || !s.predictionEnabled(hostType) || s.Predict == nil || sinceMs <= 0 {
+		return "{}", nil
+	}
+	if live := findActiveInFlightSession(s.ProxyServer, id); live != nil && !live.IsRetiring {
+		return "{}", nil
+	}
+	nowMs := time.Now().UnixMilli()
+	if step, _, _, ok := readSessionDBLiveStep(s.Deps, id); ok && step != nil {
+		// 排队的用户消息(14)、等待确认(4)或模型流式生成(15/8)一律不预测。
+		if step.StepType == 14 || step.Status == 4 || (step.StepType == 15 && step.Status == 8) {
+			return "{}", nil
+		}
+		lastEndMs := endedMs
+		if lastEndMs <= 0 {
+			lastEndMs = nowMs
+		}
+		if _, _, _, busy := FindValidLocalLiveStep(s.Deps, id, sinceMs, lastEndMs, true, nowMs); busy {
+			return "{}", nil
+		}
+	}
+	// 仅信任后端保存的模型及本地转录，页面不能提供提示词、历史或服务商。
+	text, pending := s.Predict(ctx, id, sinceMs)
+	out, err := json.Marshal(struct {
+		Text    string `json:"text,omitempty"`
+		Pending bool   `json:"pending,omitempty"`
+	}{Text: text, Pending: pending})
+	return string(out), err
 }
 
 func (s *Bridge) handleGetMetrics(
@@ -98,10 +143,12 @@ func (s *Bridge) handleGetMetrics(
 		PetSpeedScale       int                      `json:"pet_speed_scale,omitempty"`
 		PetStageThresholds  []int                    `json:"pet_stage_thresholds,omitempty"`
 		ReduceMotion        bool                     `json:"reduce_motion,omitempty"`
+		PredictionEnabled   bool                     `json:"prediction_enabled"`
 		FileActionsEnabled  bool                     `json:"file_actions_enabled"`
 		FileActionsPlatform string                   `json:"file_actions_platform,omitempty"`
 	}{
 		ComposerHUDMetrics:  metrics,
+		PredictionEnabled:   s.predictionEnabled(hostType),
 		FileActionsEnabled:  isFileActionsEnabled(cfgStore),
 		FileActionsPlatform: runtime.GOOS,
 	}

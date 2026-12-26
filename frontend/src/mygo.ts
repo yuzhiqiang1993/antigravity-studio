@@ -841,6 +841,8 @@ export interface ComposerHUDConfig {
   pet_stage_thresholds?: number[];
   optimize_style: string;
   optimize_model: string;
+  disable_prompt_prediction?: boolean;
+  prediction_model?: string;
   optimize_custom_prompt?: string;
   optimize_disable_workspace?: boolean;
   optimize_include_rules?: boolean;
