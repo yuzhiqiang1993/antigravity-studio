@@ -10,7 +10,7 @@ export function useAccountsDialogState(params: {
 
   const [debugAccount, setDebugAccount] = useState<{ id: string; email: string } | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
-  const [reauthAccountId, setReauthAccountId] = useState<string | null>(null);
+  const [reauth, setReauth] = useState<{ accountId: string; openBrowser: boolean } | null>(null);
   const [exportMode, setExportMode] = useState<'copy' | 'file' | null>(null);
   const [showWakeModal, setShowWakeModal] = useState(false);
   const [wakeAccountId, setWakeAccountId] = useState<string | null>(null);
@@ -46,8 +46,11 @@ export function useAccountsDialogState(params: {
     setDebugAccount,
     showAddModal,
     setShowAddModal,
-    reauthAccountId,
-    setReauthAccountId,
+    reauthAccountId: reauth?.accountId ?? null,
+    autoOpenReauthBrowser: reauth?.openBrowser ?? false,
+    setReauthAccountId: (accountId: string | null, openBrowser = false) => {
+      setReauth(accountId ? { accountId, openBrowser } : null);
+    },
     exportMode,
     setExportMode,
     showWakeModal,

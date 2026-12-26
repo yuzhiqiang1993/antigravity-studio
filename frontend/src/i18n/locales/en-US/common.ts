@@ -1,8 +1,6 @@
 export const EN_COMMON = {
   assistantCopyCheck: "Copy AI troubleshooting prompt",
   assistantCheckCopied: "Prompt copied. Paste it into your local assistant.",
-  assistantAccountCheck: "Use Antigravity Studio’s `studioctl account check {id} --json` or studio_account_check to inspect this account locally. Explain sign-in, quota and availability. Ask before changing settings, syncing authorization or running a paid test.",
-  assistantAccountChoose: "Use the Antigravity Studio account list to confirm which account I mean, then run the read-only account check. Do not request an email, token or password in chat.",
   assistantModelInspect: "Use `studioctl models list --json` or studio_models_list to check the source, enabled state and client catalog for «{model}». Identify the missing step. Ask before changing settings or running paid tests.",
   assistantModelCheck: "An Antigravity Studio model test failed ({code}). Check model, provider and enabled state via `studioctl models list --json` or studio_models_list. Model hint «{model}». Ask before changing settings or incurring charges.",
   assistantModelChoose: "Ask me for the display name if necessary. Never ask for keys",

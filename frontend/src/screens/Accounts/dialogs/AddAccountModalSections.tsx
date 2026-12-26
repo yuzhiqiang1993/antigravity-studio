@@ -132,7 +132,7 @@ export function renderAuthorization(
   return (
     <div className="space-y-4 pt-1">
       <p className="text-xs text-[var(--studio-text-secondary)] dark:text-[var(--studio-text-secondary)] leading-relaxed">
-        {t('accountsAddDialogBrowserDesc')}
+        {t(reauthAccountId ? 'accountsReauthBrowserHint' : 'accountsAddDialogBrowserDesc')}
       </p>
 
       <OAuthBrowserTargetBar

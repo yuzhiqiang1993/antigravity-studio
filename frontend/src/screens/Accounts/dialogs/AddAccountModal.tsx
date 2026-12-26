@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { Key } from 'lucide-react';
 import { StudioApi } from '../../../ipc/bindings';
 import { StudioEvents } from '../../../ipc/events';
@@ -23,17 +23,27 @@ import {
 interface AddAccountModalProps {
   isOpen: boolean;
   reauthAccountId?: string;
+  reauthAccountLabel?: string;
+  autoOpenBrowser?: boolean;
   onClose: () => void;
   onSuccess: () => void;
 }
 
 export const AddAccountModal: React.FC<AddAccountModalProps> = (props) => {
-  const { isOpen } = props;
+  const { isOpen, reauthAccountId, autoOpenBrowser } = props;
 
   const accountEntryDraftState = useAccountEntryDraft(props);
   const { t, handleClose, isAuthorizing, isSubmittingManual, mode } = accountEntryDraftState;
   const authorizationFlowState = useAuthorizationFlow(props, accountEntryDraftState);
   const credentialImportState = useCredentialImport(props, accountEntryDraftState);
+
+  const launchReauth = useEffectEvent(() => { void authorizationFlowState.startOAuth(true); });
+  useEffect(() => {
+    if (!isOpen || !reauthAccountId || !autoOpenBrowser) return;
+    // 等弹窗挂载稳定后再发起，避免 StrictMode 重放副作用时启动两轮授权。
+    const timer = setTimeout(launchReauth, 0);
+    return () => clearTimeout(timer);
+  }, [isOpen, reauthAccountId, autoOpenBrowser]);
 
   if (!isOpen) return null;
 
@@ -41,8 +51,8 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = (props) => {
 
   return (
     <StudioDialogScaffold
-      title={t(props.reauthAccountId ? 'accountsAnomalyReauthAction' : 'accountsAddDialogTitle')}
-      subtitle={props.reauthAccountId ? t('accountsAICodeRequired') : t('accountsSubtitle')}
+      title={t(reauthAccountId ? 'accountsBrowserReauth' : 'accountsAddDialogTitle')}
+      subtitle={reauthAccountId ? props.reauthAccountLabel : t('accountsSubtitle')}
       icon={<Key size={18} style={{ color: 'var(--md-sys-color-primary)' }} />}
       maxWidth={560}
       onDismiss={handleClose}
@@ -62,7 +72,7 @@ export const AddAccountModal: React.FC<AddAccountModalProps> = (props) => {
       }
     >
       <div className="space-y-4 pt-1">
-        {!props.reauthAccountId && renderModePicker(accountEntryDraftState)}
+        {!reauthAccountId && renderModePicker(accountEntryDraftState)}
 
         {mode === 'BROWSER_OAUTH' && (
           renderAuthorization(accountEntryDraftState, authorizationFlowState)

@@ -320,7 +320,7 @@ export interface AccountCardActions {
   onOpenBankedResets?: (() => void) | null;
   onOpenQuickLinks?: (() => void) | null;
   onDebugAPI?: (() => void) | null;
-  onReauth?: (() => void) | null;
+  onReauth?: ((openBrowser?: boolean) => void) | null;
   onOpenExternalUrl?: ((url: string) => void) | null;
 }
 
