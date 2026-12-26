@@ -4,6 +4,8 @@
 
   var HUD_LANGUAGE_TAGS = {"zh-cn":"zh-CN","zh":"zh-CN","zh-tw":"zh-TW","zh-hant":"zh-TW","zh-hk":"zh-TW","zh-mo":"zh-TW","en-us":"en-US","en":"en-US","ja":"ja","ko":"ko"};
   var HUD_I18N = {};
+  var HUD_PLURALS = {};
+  var hudPluralRules = new Map();
   var HUD_DEFAULT_LANGUAGE = "en-US";
 
   function hudLocaleTag(raw) {
@@ -49,6 +51,18 @@
     var fallback = HUD_I18N[HUD_DEFAULT_LANGUAGE];
     var dict = HUD_I18N[state.language] || fallback;
     var template = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : fallback[key];
+    var forms = HUD_PLURALS[state.language] && HUD_PLURALS[state.language][key];
+    if (forms && vars) {
+      var count = Number(vars[forms.param || "count"]);
+      if (Number.isFinite(count)) {
+        var rules = hudPluralRules.get(state.language);
+        if (!rules) {
+          rules = new Intl.PluralRules(state.language);
+          hudPluralRules.set(state.language, rules);
+        }
+        template = forms[rules.select(count)] || template;
+      }
+    }
     return typeof template === "string" ? formatHudMessage(template, vars) : String(key || "");
   }
 
@@ -248,8 +262,7 @@
     usageDurHour: "{h} 小时",
     usageDurMin: "{m} 分",
 
-    turnShortSingle: "{count} 轮",
-    turnShortPlural: "{count} 轮",
+    turnShort: "{count} 轮",
 
     foldExpandTitle: "展开顶栏",
     foldCollapseTitle: "收起顶栏",
@@ -300,8 +313,7 @@
     subagentRunning: "子代理运行中",
     subagentParallel: "{count} 代理并行",
     subagentLiveTitle: "{label}（等待子代理返回）",
-    subagentPillSingle: "{count} 个子代理",
-    subagentPillPlural: "{count} 个子代理",
+    subagentPill: "{count} 个子代理",
     subagentTriggerTitle: "{count} 个子代理运行中，点击展开",
     subagentActiveBadge: "{count} 运行中",
     subagentDefaultName: "子代理",
@@ -350,12 +362,9 @@
 
     stepsBoth: "{stepsText} · {reqsText}",
     stepsBothTitle: "{stepsText}，共{reqsText}",
-    stepsSingle: "{count} 轮对话",
-    stepsPlural: "{count} 轮对话",
-    reqsSingle: "调用模型 {count} 次",
-    reqsPlural: "调用模型 {count} 次",
-    reqsShortSingle: "{count} 次调用",
-    reqsShortPlural: "{count} 次调用",
+    steps: "{count} 轮对话",
+    reqs: "调用模型 {count} 次",
+    reqsShort: "{count} 次调用",
     stepsOnlyTitle: "共 {count} 轮对话",
     reqsOnlyTitle: "共调用模型 {count} 次",
 
@@ -514,8 +523,7 @@
     routeHandledBy: "账号处理",
     routePoolRelay: "账号池接力",
     routeProvider: "已由网关转换并路由至服务商",
-    routeRetriedSingle: "{reason}（已重试 {count} 次）",
-    routeRetriedPlural: "{reason}（已重试 {count} 次）"
+    routeRetried: "{reason}（已重试 {count} 次）"
   };
 
   HUD_I18N["zh-TW"] = {
@@ -613,8 +621,7 @@
     usageDurHourMin: "{h} 小時 {m} 分",
     usageDurHour: "{h} 小時",
     usageDurMin: "{m} 分",
-    turnShortSingle: "{count} 輪",
-    turnShortPlural: "{count} 輪",
+    turnShort: "{count} 輪",
     foldExpandTitle: "展開頂端列",
     foldCollapseTitle: "收合頂端列",
     foldTitle: "對話概覽",
@@ -661,8 +668,7 @@
     subagentRunning: "子代理執行中",
     subagentParallel: "{count} 個代理並行",
     subagentLiveTitle: "{label}（等待子代理回傳）",
-    subagentPillSingle: "{count} 子代理",
-    subagentPillPlural: "{count} 子代理",
+    subagentPill: "{count} 子代理",
     subagentTriggerTitle: "{count} 個子代理執行中，點選展開",
     subagentActiveBadge: "{count} 個執行中",
     subagentDefaultName: "子代理",
@@ -709,12 +715,9 @@
     usageTurnTip: "本輪即時 Tokens",
     stepsBoth: "{stepsText} · {reqsText}",
     stepsBothTitle: "{stepsText}，共{reqsText}",
-    stepsSingle: "{count} 輪對話",
-    stepsPlural: "{count} 輪對話",
-    reqsSingle: "呼叫模型 {count} 次",
-    reqsPlural: "呼叫模型 {count} 次",
-    reqsShortSingle: "{count} 次呼叫",
-    reqsShortPlural: "{count} 次呼叫",
+    steps: "{count} 輪對話",
+    reqs: "呼叫模型 {count} 次",
+    reqsShort: "{count} 次呼叫",
     stepsOnlyTitle: "本對話共 {count} 輪",
     reqsOnlyTitle: "本對話共呼叫模型 {count} 次",
     optDefaultMode: "使用預設輕量模型",
@@ -865,8 +868,7 @@
     routeHandledBy: "由帳號處理",
     routePoolRelay: "帳號池接力",
     routeProvider: "已由閘道轉換並路由至服務供應商",
-    routeRetriedSingle: "{reason}（已重試 {count} 次）",
-    routeRetriedPlural: "{reason}（已重試 {count} 次）",
+    routeRetried: "{reason}（已重試 {count} 次）",
   };
 
   HUD_I18N["en-US"] = {
@@ -969,8 +971,7 @@
     usageDurHour: "{h}h",
     usageDurMin: "{m}m",
 
-    turnShortSingle: "{count} turn",
-    turnShortPlural: "{count} turns",
+    turnShort: "{count} turns",
 
     foldExpandTitle: "Expand top bar",
     foldCollapseTitle: "Collapse top bar",
@@ -1021,8 +1022,7 @@
     subagentRunning: "Subagent Running",
     subagentParallel: "{count} Agents",
     subagentLiveTitle: "{label} (waiting for subagent result)",
-    subagentPillSingle: "{count} Subagent",
-    subagentPillPlural: "{count} Subagents",
+    subagentPill: "{count} Subagents",
     subagentTriggerTitle: "View running subagents ({count})",
     subagentActiveBadge: "{count} Running",
     subagentDefaultName: "Subagent",
@@ -1071,12 +1071,9 @@
 
     stepsBoth: "{stepsText} · {reqsText}",
     stepsBothTitle: "{stepsText}, {reqsText}",
-    stepsSingle: "{count} turn",
-    stepsPlural: "{count} turns",
-    reqsSingle: "{count} model call",
-    reqsPlural: "{count} model calls",
-    reqsShortSingle: "{count} call",
-    reqsShortPlural: "{count} calls",
+    steps: "{count} turns",
+    reqs: "{count} model calls",
+    reqsShort: "{count} calls",
     stepsOnlyTitle: "User turns in this conversation · {count}",
     reqsOnlyTitle: "Model calls in this conversation · {count}",
 
@@ -1235,8 +1232,18 @@
     routeHandledBy: "Handled by account",
     routePoolRelay: "Account pool relay",
     routeProvider: "Converted and routed via provider",
-    routeRetriedSingle: "{reason} (retried {count} time)",
-    routeRetriedPlural: "{reason} (retried {count} times)"
+    routeRetried: "{reason} (retried {count} times)"
+  };
+
+  HUD_PLURALS["en-US"] = {
+    turnShort: { one: "{count} turn" },
+    subagentPill: { one: "{count} Subagent" },
+    steps: { one: "{count} turn" },
+    reqs: { one: "{count} model call" },
+    reqsShort: { one: "{count} call" },
+    routeRetried: { one: "{reason} (retried {count} time)" },
+    octopusSubagentBadge: { one: "+{count} agent" },
+    subagentTokenCount: { one: "{count} Token" },
   };
 
   HUD_I18N["ja"] = {
@@ -1334,8 +1341,7 @@
     usageDurHourMin: "{h}時間 {m}分",
     usageDurHour: "{h}時間",
     usageDurMin: "{m}分",
-    turnShortSingle: "{count}ターン",
-    turnShortPlural: "{count}ターン",
+    turnShort: "{count}ターン",
     foldExpandTitle: "上部バーを展開",
     foldCollapseTitle: "上部バーを折りたたむ",
     foldTitle: "セッション概要",
@@ -1382,8 +1388,7 @@
     subagentRunning: "サブエージェント実行中",
     subagentParallel: "エージェント{count}件",
     subagentLiveTitle: "{label}（サブエージェントの結果待ち）",
-    subagentPillSingle: "サブ {count}件",
-    subagentPillPlural: "サブ {count}件",
+    subagentPill: "サブ {count}件",
     subagentTriggerTitle: "実行中のサブエージェントを表示（{count}件）",
     subagentActiveBadge: "{count}件実行中",
     subagentDefaultName: "サブエージェント",
@@ -1430,12 +1435,9 @@
     usageTurnTip: "今回のリアルタイムTokens",
     stepsBoth: "{stepsText} · {reqsText}",
     stepsBothTitle: "{stepsText}、{reqsText}",
-    stepsSingle: "{count}ターン",
-    stepsPlural: "{count}ターン",
-    reqsSingle: "モデル呼び出し{count}回",
-    reqsPlural: "モデル呼び出し{count}回",
-    reqsShortSingle: "{count}回呼び出し",
-    reqsShortPlural: "{count}回呼び出し",
+    steps: "{count}ターン",
+    reqs: "モデル呼び出し{count}回",
+    reqsShort: "{count}回呼び出し",
     stepsOnlyTitle: "この会話のユーザーターン数 · {count}",
     reqsOnlyTitle: "この会話のモデル呼び出し数 · {count}",
     optDefaultMode: "既定の軽量モデルを使用",
@@ -1586,8 +1588,7 @@
     routeHandledBy: "アカウントで処理",
     routePoolRelay: "アカウントプール中継",
     routeProvider: "ゲートウェイで変換し、プロバイダーへルーティング",
-    routeRetriedSingle: "{reason}（{count}回再試行済み）",
-    routeRetriedPlural: "{reason}（{count}回再試行済み）",
+    routeRetried: "{reason}（{count}回再試行済み）",
   };
 
   HUD_I18N["ko"] = {
@@ -1685,8 +1686,7 @@
     usageDurHourMin: "{h}시간 {m}분",
     usageDurHour: "{h}시간",
     usageDurMin: "{m}분",
-    turnShortSingle: "{count}턴",
-    turnShortPlural: "{count}턴",
+    turnShort: "{count}턴",
     foldExpandTitle: "상단 바 펼치기",
     foldCollapseTitle: "상단 바 접기",
     foldTitle: "세션 개요",
@@ -1733,8 +1733,7 @@
     subagentRunning: "하위 에이전트 실행 중",
     subagentParallel: "에이전트 {count}개",
     subagentLiveTitle: "{label} (하위 에이전트 결과 대기 중)",
-    subagentPillSingle: "에이전트 {count}개",
-    subagentPillPlural: "에이전트 {count}개",
+    subagentPill: "에이전트 {count}개",
     subagentTriggerTitle: "실행 중인 하위 에이전트 보기 ({count}개)",
     subagentActiveBadge: "{count}개 실행 중",
     subagentDefaultName: "하위 에이전트",
@@ -1781,12 +1780,9 @@
     usageTurnTip: "현재 턴 실시간 Tokens",
     stepsBoth: "{stepsText} · {reqsText}",
     stepsBothTitle: "{stepsText}, {reqsText}",
-    stepsSingle: "{count}턴",
-    stepsPlural: "{count}턴",
-    reqsSingle: "모델 호출 {count}회",
-    reqsPlural: "모델 호출 {count}회",
-    reqsShortSingle: "{count}회 호출",
-    reqsShortPlural: "{count}회 호출",
+    steps: "{count}턴",
+    reqs: "모델 호출 {count}회",
+    reqsShort: "{count}회 호출",
     stepsOnlyTitle: "이 대화의 사용자 턴 수 · {count}",
     reqsOnlyTitle: "이 대화의 모델 호출 수 · {count}",
     optDefaultMode: "기본 경량 모델 사용",
@@ -1937,8 +1933,7 @@
     routeHandledBy: "계정에서 처리",
     routePoolRelay: "계정 풀 중계",
     routeProvider: "게이트웨이에서 변환 후 제공업체로 라우팅",
-    routeRetriedSingle: "{reason} ({count}회 재시도함)",
-    routeRetriedPlural: "{reason} ({count}회 재시도함)",
+    routeRetried: "{reason} ({count}회 재시도함)",
   };
 
   var HUD_ATTR = "data-studio-hud";
@@ -5898,19 +5893,19 @@
   }
 
   function formatStepsLabel(count) {
-    return tHud(count === 1 ? "stepsSingle" : "stepsPlural", { count: count });
+    return tHud("steps", { count: count });
   }
 
   function formatReqsLabel(count) {
-    return tHud(count === 1 ? "reqsSingle" : "reqsPlural", { count: count });
+    return tHud("reqs", { count: count });
   }
 
   function formatReqsShortLabel(count) {
-    return tHud(count === 1 ? "reqsShortSingle" : "reqsShortPlural", { count: count });
+    return tHud("reqsShort", { count: count });
   }
 
   function formatTurnShortLabel(count) {
-    return tHud(count === 1 ? "turnShortSingle" : "turnShortPlural", { count: count });
+    return tHud("turnShort", { count: count });
   }
 
   function renderSessionAverages(e, ttftMs, durationMs, tps, tpsEstimated, tpsTip) {
@@ -6625,7 +6620,7 @@
     setClassFlag(e.subagentTrigger, "is-live", true);
 
     var liveCount = activeItems.length > 0 ? activeItems.length : activeCount;
-    var pillText = tHud(liveCount === 1 ? "subagentPillSingle" : "subagentPillPlural", { count: liveCount });
+    var pillText = tHud("subagentPill", { count: liveCount });
 
     setClassFlag(e.subagentLiveDot, "is-hidden", false);
     setTextIfChanged(e.subagentCount, "");
@@ -8497,7 +8492,7 @@
     if (key && Object.prototype.hasOwnProperty.call(HUD_I18N[HUD_DEFAULT_LANGUAGE], key)) {
       var shortReason = key === "routeHandledBy" && carrierText ? "" : tHud(key);
       if (count > 0) {
-        return tHud(count === 1 ? "routeRetriedSingle" : "routeRetriedPlural", { reason: shortReason, count: count }).trim();
+        return tHud("routeRetried", { reason: shortReason, count: count }).trim();
       }
       return shortReason;
     }
@@ -8510,7 +8505,7 @@
       out = tHud(DECISION_REASON_KEYS[out]);
     }
     if (!retry) return out;
-    return tHud(retry[1] === "1" ? "routeRetriedSingle" : "routeRetriedPlural", { reason: out, count: retry[1] }).trim();
+    return tHud("routeRetried", { reason: out, count: retry[1] }).trim();
   }
 
   // 对齐 Studio App quotaColorVar 规则：>=70 健康绿 / 30..69 警告橙 / <30 告警红

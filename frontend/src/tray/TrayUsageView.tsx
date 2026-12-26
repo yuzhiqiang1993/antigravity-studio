@@ -4,6 +4,7 @@ import type { UsageStats } from '../types';
 import {
   compactTokens,
   DEFAULT_CNY_RATE,
+  countParams,
   formatCount,
   formatCurrencyTwoDecimals,
   formatPercent,
@@ -50,7 +51,7 @@ function UsageRangeHeader({ copy, timeRange, onTimeRangeChange, totalConversatio
         </span>
         {totalConversations != null && (
           <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap">
-            · {t('trayUsageSessionCount', { count: formatCount(totalConversations) })}
+            · {t('trayUsageSessionCount', countParams(totalConversations))}
           </span>
         )}
       </div>
@@ -107,7 +108,7 @@ function UsageBilling({ stats, cnyRate, copy, coverage }: {
       </div>
 
       <div
-        title={copy.t('trayUsageTotalRequests', { count: formatCount(totalCalls) })}
+        title={copy.t('trayUsageTotalRequests', countParams(totalCalls))}
         className="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums"
       >
         <span className="inline-flex items-baseline gap-1 whitespace-nowrap">

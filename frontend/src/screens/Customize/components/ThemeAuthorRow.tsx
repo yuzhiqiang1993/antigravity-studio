@@ -24,7 +24,7 @@ function ThemeMarkButtons({ themeKey, counts }: { themeKey: string; counts?: The
       ? active ? s.hostThemeUnlike : s.hostThemeLike
       : active ? s.hostThemeUnsave : s.hostThemeSave;
     const total = count === undefined ? '' : t(liked ? 'hostThemeLikeCount' : 'hostThemeFavoriteCount', {
-      count: count.toLocaleString(language),
+      count: count.toLocaleString(language), rawCount: count,
     });
     const localOnly = count === undefined || (active && !flags?.sync?.[mark]);
     const status = pending ? s.hostThemeMarkPending : localOnly ? s.hostThemeMarkLocal : '';

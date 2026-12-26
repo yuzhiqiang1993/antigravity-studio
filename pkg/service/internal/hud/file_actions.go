@@ -205,7 +205,7 @@ func executeCopyFilesAction(ctx context.Context, rawPath string, rawPaths []stri
 	}
 	return fileActionRunResult{
 		OK:      true,
-		Message: fmt.Sprintf(msgFilesCopied.Text(lang), len(valid)),
+		Message: fmt.Sprintf(msgFilesCopied.Text(lang, len(valid)), len(valid)),
 	}
 }
 

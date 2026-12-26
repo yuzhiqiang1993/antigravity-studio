@@ -26,7 +26,7 @@ export const EN_ACCOUNT_DIAGNOSTICS = {
   claudeScreeningStatusRateLimited: "Rate Limited",
   claudeScreeningStatusUntested: "Untested",
   claudeScreeningStatusRestricted: "Restricted",
-  claudeScreeningAppliedNotice: "Updated screening results for $count account(s)",
+  claudeScreeningAppliedNotice: "Updated screening results for $count accounts",
   claudeScreeningRunningNotice: "Screening is running in the background. Check progress from the top bar.",
   accountsWakeTitle: "Quick Wake",
   accountsWakeSingleTitle: "Quick Wake Account",

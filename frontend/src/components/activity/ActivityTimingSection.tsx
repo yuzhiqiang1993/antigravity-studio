@@ -1,3 +1,4 @@
+import { formatMessage } from '../../i18n/lookup.ts';
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { interpolateMessage, type I18nDictionary } from '../../i18n';
@@ -64,7 +65,7 @@ function TimingStallAlert({ log, s }: Pick<TimingProps, 'log' | 's'>) {
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
       <div className="space-y-0.5">
         <div className="font-semibold">
-          {interpolateMessage(s.activityDetailStallDetected, { count: log.stall_count ?? 0 })}
+          {formatMessage(s, 'activityDetailStallDetected', { count: log.stall_count ?? 0 })}
         </div>
         <div className="text-[11px]">
           {interpolateMessage(s.activityDetailStallDetail, {

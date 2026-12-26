@@ -30,6 +30,20 @@ test('HUD 词典的键和占位符一致，插值不重复替换参数内容', (
       assert.equal(params(text), params(reference[key]), `${language}.${key}`);
     }
   }
+  for (const [locale, forms] of Object.entries(context.HUD_PLURALS)) {
+    for (const [key, variants] of Object.entries(forms)) {
+      assert.ok(reference[key], key);
+      for (const [category, text] of Object.entries(variants)) {
+        if (category === 'param') continue;
+        assert.ok(new Intl.PluralRules(locale).resolvedOptions().pluralCategories.includes(category));
+        assert.equal(params(text), params(reference[key]), `${locale}.${key}.${category}`);
+      }
+    }
+  }
+  context.state.language = 'en-US';
+  assert.equal(context.tHud('steps', { count: 1 }), '1 turn');
+  assert.equal(context.tHud('steps', { count: 2 }), '2 turns');
+  context.state.language = 'zh-CN';
   assert.equal(context.tHud('relayAccountTip', { host: '{acc}', acc: 'test' }), '宿主 {acc} ⇄ 实际 test');
   delete context.HUD_I18N['zh-CN'].newChat;
   assert.equal(context.tHud('newChat'), 'New Chat');

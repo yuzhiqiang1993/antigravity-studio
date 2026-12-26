@@ -53,3 +53,22 @@ func TestLocalizedMessageFallback(t *testing.T) {
 		t.Fatalf("unknown language returned %q", got)
 	}
 }
+
+func TestPluralMessage(t *testing.T) {
+	message := PluralMessage{
+		"en-US": {One: "file", Other: "files"},
+		"zh-CN": {Other: "个文件"},
+	}
+	for _, tc := range []struct {
+		tag   string
+		count int
+		want  string
+	}{
+		{"en-GB", 1, "file"}, {"en-US", 0, "files"}, {"en-US", 21, "files"},
+		{"ja", 1, "file"}, {"zh-CN", 1, "个文件"}, {"zh-CN", 2, "个文件"},
+	} {
+		if got := message.Text(tc.tag, tc.count); got != tc.want {
+			t.Errorf("%s %d: got %q, want %q", tc.tag, tc.count, got, tc.want)
+		}
+	}
+}

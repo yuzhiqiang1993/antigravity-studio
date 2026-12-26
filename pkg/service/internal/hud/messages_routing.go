@@ -193,18 +193,11 @@ var (
 		"ja":    "今回のリクエストを処理したアカウント: %s",
 		"ko":    "이번 요청 처리 계정: %s",
 	}
-	msgReasonRetriedOnce = model.LocalizedMessage{
-		"zh-CN": "%s（已重试 %d 次）",
-		"en-US": "%s (retried %d time)",
-		"zh-TW": "%s（已重試 %d 次）",
-		"ja":    "%s（%d 回再試行）",
-		"ko":    "%s (%d회 재시도)",
-	}
-	msgReasonRetried = model.LocalizedMessage{
-		"zh-CN": "%s（已重试 %d 次）",
-		"en-US": "%s (retried %d times)",
-		"zh-TW": "%s（已重試 %d 次）",
-		"ja":    "%s（%d 回再試行）",
-		"ko":    "%s (%d회 재시도)",
+	msgReasonRetried = model.PluralMessage{
+		"zh-CN": {Other: "%s（已重试 %d 次）"},
+		"en-US": {One: "%s (retried %d time)", Other: "%s (retried %d times)"},
+		"zh-TW": {Other: "%s（已重試 %d 次）"},
+		"ja":    {Other: "%s（%d 回再試行）"},
+		"ko":    {Other: "%s (%d회 재시도)"},
 	}
 )

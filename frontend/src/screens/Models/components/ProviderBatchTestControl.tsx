@@ -1,3 +1,4 @@
+import { formatMessage } from '../../../i18n/lookup.ts';
 import { useMemo } from 'react';
 import {
   Activity, CheckCircle2,
@@ -156,7 +157,7 @@ function renderFailedTests(
         />
 
         <StudioTooltip
-          text={fillTemplate(s.modelsRetryFailedTooltip, { count: failedCount })}
+          text={formatMessage(s, 'modelsRetryFailedTooltip', { count: failedCount })}
           position="above"
         >
           <button
@@ -219,7 +220,7 @@ function renderPassedTests(
   const actionLabel = allPassed ? s.modelsRetest : s.modelsBatchTest;
   const actionTooltip = allPassed
     ? s.modelsRetestAll
-    : fillTemplate(s.modelsBatchTestTooltip, { count: models.length });
+    : formatMessage(s, 'modelsBatchTestTooltip', { count: models.length });
 
   return (
     <div
@@ -307,7 +308,7 @@ export function ProviderBatchTestControl(props: CustomProviderViewProps) {
 
   return (
     <StudioTooltip
-      text={fillTemplate(s.modelsBatchTestTooltip, { count: models.length })}
+      text={formatMessage(s, 'modelsBatchTestTooltip', { count: models.length })}
       position="above"
     >
       <ModernToolButton

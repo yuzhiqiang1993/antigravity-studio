@@ -40,7 +40,7 @@ function SessionCalls({ session, t }: SessionCallsProps) {
       node = (
         <span className="text-[var(--studio-text-muted)]">
           <strong className="font-semibold text-[var(--studio-text-secondary)]">{steps || calls}</strong>
-          <span className="font-sans ml-0.5">{t(steps ? 'sessionsTurnsUnit' : 'sessionsCallsUnit')}</span>
+          <span className="font-sans ml-0.5">{t(steps ? 'sessionsTurnsUnit' : 'sessionsCallsUnit', { count: steps || calls })}</span>
         </span>
       );
     } else {

@@ -212,11 +212,7 @@ func FormatDecisionReason(reasonCode, rawReason, target string, isOfficial bool,
 		translated = fmt.Sprintf(msgReasonHandledBy.Text(lang), target)
 	}
 	if retryCount > 0 && translated != "" {
-		retry := msgReasonRetried
-		if retryCount == 1 {
-			retry = msgReasonRetriedOnce
-		}
-		translated = fmt.Sprintf(retry.Text(lang), translated, retryCount)
+		translated = fmt.Sprintf(msgReasonRetried.Text(lang, retryCount), translated, retryCount)
 	}
 	return translated, key
 }

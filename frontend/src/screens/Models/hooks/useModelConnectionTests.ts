@@ -1,3 +1,4 @@
+import { formatMessage } from '../../../i18n/lookup.ts';
 import { useCallback, useState } from 'react';
 import type { I18nDictionary } from '../../../i18n';
 import { StudioApi } from '../../../ipc/bindings';
@@ -147,7 +148,7 @@ function useProviderBatchTest(s: I18nDictionary, probes: ProbeState) {
       });
       if (appliedCount > 0) {
         if (successCount === appliedCount) {
-          notify.success(fillTemplate(s.modelsBatchPassed, { count: appliedCount }));
+          notify.success(formatMessage(s, 'modelsBatchPassed', { count: appliedCount }));
         } else {
           notify.warning(fillTemplate(s.modelsBatchSummary, { passed: successCount, failed: appliedCount - successCount }));
         }
@@ -387,7 +388,7 @@ function useFailedModelRetry(s: I18nDictionary, probes: ProbeState) {
         if (result.value.status === 'SUCCESS') recoveredCount++;
       }
       if (recoveredCount === total) {
-        notify.success(fillTemplate(s.modelsRetryRecovered, { count: total }));
+        notify.success(formatMessage(s, 'modelsRetryRecovered', { count: total }));
       } else {
         notify.warning(fillTemplate(s.modelsRetrySummary, { passed: recoveredCount, failed: total - recoveredCount }));
       }

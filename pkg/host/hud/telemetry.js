@@ -186,19 +186,19 @@
   }
 
   function formatStepsLabel(count) {
-    return tHud(count === 1 ? "stepsSingle" : "stepsPlural", { count: count });
+    return tHud("steps", { count: count });
   }
 
   function formatReqsLabel(count) {
-    return tHud(count === 1 ? "reqsSingle" : "reqsPlural", { count: count });
+    return tHud("reqs", { count: count });
   }
 
   function formatReqsShortLabel(count) {
-    return tHud(count === 1 ? "reqsShortSingle" : "reqsShortPlural", { count: count });
+    return tHud("reqsShort", { count: count });
   }
 
   function formatTurnShortLabel(count) {
-    return tHud(count === 1 ? "turnShortSingle" : "turnShortPlural", { count: count });
+    return tHud("turnShort", { count: count });
   }
 
   function renderSessionAverages(e, ttftMs, durationMs, tps, tpsEstimated, tpsTip) {

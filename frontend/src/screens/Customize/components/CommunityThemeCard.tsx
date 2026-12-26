@@ -397,7 +397,7 @@ function CommunityCardActions({
         >
           <Download size={12} className="shrink-0 opacity-75" />
           <span aria-hidden="true" className="@min-[104px]:hidden">{count}</span>
-          <span className="@max-[104px]:sr-only">{t('hostThemeDownloadsCount', { count })}</span>
+          <span className="@max-[104px]:sr-only">{t('hostThemeDownloadsCount', { count, rawCount: item.downloads ?? 0 })}</span>
         </div>
         {onUninstall && item.installed_in_app && (
           <StudioIconButton

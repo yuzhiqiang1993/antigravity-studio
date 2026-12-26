@@ -1,6 +1,7 @@
+import { formatMessage } from '../../../../i18n/lookup.ts';
+import type { I18nDictionary } from '../../../../i18n/types.ts';
 import React from 'react';
 import { useTranslation } from '../../../../i18n';
-import { fillTemplate } from '../../../../i18n/interpolate';
 import {
   cleanModelId,
   formatLatencyDuration,
@@ -24,10 +25,10 @@ export function modelDisplayName(stat: ModelLatencyStat): string {
 }
 
 /** 调用次数徽标文案（全部完成时省略完成数）。 */
-export function modelCallBadge(stat: ModelLatencyStat, callsTemplate: string, completedTemplate: string): string {
+export function modelCallBadge(stat: ModelLatencyStat, s: I18nDictionary): string {
   return stat.completedCount === stat.totalRequests
-    ? fillTemplate(callsTemplate, { count: stat.totalRequests })
-    : fillTemplate(completedTemplate, { completed: stat.completedCount, total: stat.totalRequests });
+    ? formatMessage(s, 'activityModelLatencyCallsCount', { count: stat.totalRequests })
+    : formatMessage(s, 'activityModelLatencyCompletedCalls', { completed: stat.completedCount, total: stat.totalRequests });
 }
 
 /** 进度条比例：相对当前对比范围最大值，最小值保留 4% 可见度。 */
@@ -78,18 +79,13 @@ export function rangeFootnoteText(
 export function tpsFootnoteText(
   stat: ModelLatencyStat,
   medianLabel: string,
-  exactTemplate?: string,
-  estimatedTemplate?: string,
+  s: I18nDictionary,
 ): string {
   const exactSamples = stat.exactSampleCount ?? 0;
   const estSamples = stat.estimatedSampleCount ?? 0;
   if (exactSamples > 0 && estSamples > 0) {
-    const exText = exactTemplate
-      ? fillTemplate(exactTemplate, { count: exactSamples })
-      : `n=${exactSamples}`;
-    const esText = estimatedTemplate
-      ? fillTemplate(estimatedTemplate, { count: estSamples })
-      : `≈n=${estSamples}`;
+    const exText = formatMessage(s, 'activityModelLatencyExactSamples', { count: exactSamples });
+    const esText = formatMessage(s, 'activityModelLatencyEstimatedSamples', { count: estSamples });
     const exVal = stat.exactP50Tps ? formatTpsNumber(stat.exactP50Tps) : '';
     const esVal = stat.estimatedP50Tps ? `≈${formatTpsNumber(stat.estimatedP50Tps)}` : '';
     if (exVal && esVal) {
@@ -99,16 +95,11 @@ export function tpsFootnoteText(
   }
 
   const { minTps, maxTps, p50Tps } = stat;
-  const sampleBadge =
-    exactSamples > 0
-      ? exactTemplate
-        ? fillTemplate(exactTemplate, { count: exactSamples })
-        : `(${exactSamples})`
-      : estSamples > 0
-        ? estimatedTemplate
-          ? fillTemplate(estimatedTemplate, { count: estSamples })
-          : `(${estSamples})`
-        : '';
+  const sampleBadge = exactSamples > 0
+    ? formatMessage(s, 'activityModelLatencyExactSamples', { count: exactSamples })
+    : estSamples > 0
+      ? formatMessage(s, 'activityModelLatencyEstimatedSamples', { count: estSamples })
+      : '';
 
   if (
     minTps !== null &&

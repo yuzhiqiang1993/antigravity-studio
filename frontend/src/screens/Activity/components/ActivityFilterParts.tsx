@@ -1,8 +1,8 @@
+import { formatMessage } from '../../../i18n/lookup.ts';
 import React from 'react';
 import { Search, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import type { I18nDictionary } from '../../../i18n';
-import { fillTemplate } from '../../../i18n/interpolate';
 import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
 
 interface SidebarTabItemProps {
@@ -92,7 +92,7 @@ export const CategoryHeader: React.FC<CategoryHeaderProps> = ({
             onClick={onClear}
             className="text-[11px] text-[var(--studio-status-destructive)] hover:underline cursor-pointer font-medium"
           >
-            {fillTemplate(s.activityFilterClearCategory, { count: selectedCount })}
+            {formatMessage(s, 'activityFilterClearCategory', { count: selectedCount })}
           </button>
         )}
       </div>

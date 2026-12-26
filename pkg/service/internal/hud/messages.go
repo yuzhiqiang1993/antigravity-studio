@@ -281,12 +281,12 @@ var (
 		"ja":    "ファイルのコピーに失敗しました: %s",
 		"ko":    "파일 복사에 실패했습니다: %s",
 	}
-	msgFilesCopied = model.LocalizedMessage{
-		"zh-CN": "已复制 %d 个文件，可直接粘贴",
-		"en-US": "Copied %d files to clipboard",
-		"zh-TW": "已複製 %d 個檔案，可直接貼上",
-		"ja":    "%d 個のファイルをクリップボードにコピーしました",
-		"ko":    "파일 %d개를 클립보드에 복사했습니다",
+	msgFilesCopied = model.PluralMessage{
+		"zh-CN": {Other: "已复制 %d 个文件，可直接粘贴"},
+		"en-US": {One: "Copied %d file to clipboard", Other: "Copied %d files to clipboard"},
+		"zh-TW": {Other: "已複製 %d 個檔案，可直接貼上"},
+		"ja":    {Other: "%d 個のファイルをクリップボードにコピーしました"},
+		"ko":    {Other: "파일 %d개를 클립보드에 복사했습니다"},
 	}
 	msgCopyPathFailed = model.LocalizedMessage{
 		"zh-CN": "复制路径失败: %s",

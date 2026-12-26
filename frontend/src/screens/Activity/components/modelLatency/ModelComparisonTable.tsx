@@ -1,7 +1,7 @@
+import { formatMessage } from '../../../../i18n/lookup.ts';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Zap, Gauge, Clock, Activity } from 'lucide-react';
 import { useTranslation } from '../../../../i18n';
-import { fillTemplate } from '../../../../i18n/interpolate';
 import {
   formatLatencyDuration,
   formatLatencyTps,
@@ -257,12 +257,7 @@ function useComparisonRows({ stats, maxAvgTtft, maxAvgTps, maxAvgDuration, bestM
         return {
           stat,
           value: primaryTps !== null ? formatLatencyTps(primaryTps.value, primaryTps.isEstimated) : '--',
-          footnote: tpsFootnoteText(
-            stat,
-            medianLabel,
-            s.activityModelLatencyExactSamples,
-            s.activityModelLatencyEstimatedSamples,
-          ),
+          footnote: tpsFootnoteText(stat, medianLabel, s),
           ratio: progressRatio(primaryTps?.value ?? 0, maxAvgTps),
           color: tpsValueColor(stat),
           isBest: bestModelIds.tps === stat.modelId,
@@ -295,7 +290,7 @@ function useComparisonRows({ stats, maxAvgTtft, maxAvgTps, maxAvgDuration, bestM
       cells: stats.map((stat) => ({
         stat,
         value: String(stat.totalRequests),
-        footnote: fillTemplate(s.activityModelLatencyCompletedOnly, {
+        footnote: formatMessage(s, 'activityModelLatencyCompletedOnly', {
           count: stat.completedCount,
         }),
         ratio: progressRatio(stat.totalRequests, totalCalls),

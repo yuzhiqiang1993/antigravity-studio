@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { dictionaryFor, formatMessage, translateMessage } from '../src/i18n/lookup.ts';
+import { pluralTemplate } from '../src/i18n/plural.ts';
+
+test('选择基数词形时保留原始数量，显示时保留分组与缩写', () => {
+  const forms = { one: 'one', few: 'few', many: 'many', other: 'other' };
+  const counts = [0, 1, 2, 5, 11, 21, 22, 101, 1.5];
+  for (const [language, expected] of [
+    ['ru', 'many one few many many one few one other'],
+    ['en-US', 'other one other other other other other other other'],
+    ['es', 'other one other other other other other other other'],
+    ['pt-BR', 'one one other other other other other other one'],
+    ['id', 'other other other other other other other other other'],
+    ['vi', 'other other other other other other other other other'],
+  ]) {
+    assert.equal(counts.map(count => pluralTemplate(language, forms, { count })).join(' '), expected, language);
+  }
+  assert.equal(pluralTemplate('pt-BR', forms, { count: '1.001', rawCount: 1001 }), 'other');
+  assert.equal(pluralTemplate('ru', forms, { count: '1 021', rawCount: 1021 }), 'one');
+  assert.equal(pluralTemplate('ru', forms, { count: '1.2K' }), undefined);
+});
+
+test('组件、纯函数和托盘使用同一套数量文案', () => {
+  const s = dictionaryFor('en-GB');
+  assert.equal(formatMessage(s, 'activityToolCount', { count: 1 }), '1 action');
+  assert.equal(translateMessage('en-US', 'activityToolCount', { count: 0 }), '0 actions');
+  assert.equal(translateMessage('en-US', 'trayDispatchPoolCountLabel', { count: '1' }), '1 account');
+  assert.equal(translateMessage('en-US', 'sessionsTurnsUnit', { count: 1 }), ' turn');
+  assert.equal(translateMessage('en-US', 'activityRetentionDays', { days: 1 }), 'Logs kept for 1 day');
+  assert.equal(translateMessage('en-US', 'activityRetentionDays', { days: 7 }), 'Logs kept for 7 days');
+  assert.equal(translateMessage('en-US', 'sessionsBatchMoveSuccess', { count: 1, folder: '$count' }), 'Moved 1 session to $count');
+});

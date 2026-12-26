@@ -234,12 +234,7 @@ function ModelRankingRow({
     stat.sampleCount > 0,
     s.activityModelLatencyMedian,
   );
-  const tpsFootnote = tpsFootnoteText(
-    stat,
-    s.activityModelLatencyMedian,
-    s.activityModelLatencyExactSamples,
-    s.activityModelLatencyEstimatedSamples,
-  );
+  const tpsFootnote = tpsFootnoteText(stat, s.activityModelLatencyMedian, s);
   const durRange = rangeFootnoteText(
     stat.minDurationMs,
     stat.maxDurationMs,
@@ -247,7 +242,7 @@ function ModelRankingRow({
     stat.throughputSampleCount > 0 || stat.completedCount > 0,
     s.activityModelLatencyMedian,
   );
-  const callTooltip = modelCallBadge(stat, s.activityModelLatencyCallsCount, s.activityModelLatencyCompletedCalls);
+  const callTooltip = modelCallBadge(stat, s);
   const tpsSampleSub =
     (stat.exactSampleCount ?? 0) > 0 && (stat.estimatedSampleCount ?? 0) > 0
       ? `${stat.exactSampleCount}+≈${stat.estimatedSampleCount}`

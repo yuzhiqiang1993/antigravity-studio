@@ -96,7 +96,7 @@ export const EN_BACKUP = {
   backupByokRowRelayDesc: "Relay strategy, email-normalized exclusions, subagent and guardian routes",
   backupByokRowVertexPath: "Vertex Local Service Account Files",
   backupByokRowVertexPathDesc: "Local file paths are not portable across machines and were skipped; paste JSON inline in Models instead.",
-  backupByokRowVertexSkippedBadge: "$count path(s) skipped",
+  backupByokRowVertexSkippedBadge: "$count paths skipped",
   backupByokConflictBanner: "BYOK was modified on both devices. Click Sync Now to choose remote or local version.",
   backupByokCountsLocalRemote: "Local $local / Remote $remote",
   backupByokCountsLocalOnly: "$local local",

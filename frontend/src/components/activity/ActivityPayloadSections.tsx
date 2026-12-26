@@ -1,7 +1,7 @@
+import { formatMessage } from '../../i18n/lookup.ts';
 import React, { useState } from 'react';
 import { Check, Copy, FileCode } from 'lucide-react';
 import type { I18nDictionary } from '../../i18n';
-import { fillTemplate } from '../../i18n/interpolate';
 import type { ActivityPayload } from '../../types';
 import {
   MAX_SAFE_RENDER_CHARS,
@@ -98,7 +98,7 @@ function PayloadBodyBlock({ title, raw, onCopy, copiedField, s }: PayloadBlockPr
         style={{ backgroundColor: SURFACE_SUNKEN, borderColor: OUTLINE, color: TEXT_SECONDARY }}
       >
         {display}
-        {truncated && `\n${fillTemplate(s.activityPayloadTruncated, { count: rendered.length })}`}
+        {truncated && `\n${formatMessage(s, 'activityPayloadTruncated', { count: rendered.length })}`}
       </pre>
       {truncated && (
         <button
@@ -106,7 +106,7 @@ function PayloadBodyBlock({ title, raw, onCopy, copiedField, s }: PayloadBlockPr
           className="mt-1 cursor-pointer text-[10px]"
           style={{ color: 'var(--studio-text-accent)' }}
         >
-          {fillTemplate(s.activityPayloadShowFull, { count: rendered.length })}
+          {formatMessage(s, 'activityPayloadShowFull', { count: rendered.length })}
         </button>
       )}
     </div>

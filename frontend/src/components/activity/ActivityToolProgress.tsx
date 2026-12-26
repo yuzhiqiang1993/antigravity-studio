@@ -1,6 +1,7 @@
+import { formatMessage } from '../../i18n/lookup.ts';
 import React from 'react';
 import { Check, Copy, Terminal } from 'lucide-react';
-import { interpolateMessage, type I18nDictionary } from '../../i18n';
+import { type I18nDictionary } from '../../i18n';
 import { maskActivityTextEmails } from '../../domain/activity/displayPrivacy';
 import { type ActivityToolCall } from '../../domain/activity/endpointClassifier';
 import { resolveToolActionSpec } from '../../utils/actionLabels.ts';
@@ -37,7 +38,7 @@ export const ToolProgressBlock: React.FC<{
             {s.activityToolProgressTitle}
           </span>
           <span className="text-[11px] font-normal" style={{ color: TEXT_TERTIARY }}>
-            {interpolateMessage(s.activityToolCount, { count: items.length })}
+            {formatMessage(s, 'activityToolCount', { count: items.length })}
           </span>
         </span>
       }

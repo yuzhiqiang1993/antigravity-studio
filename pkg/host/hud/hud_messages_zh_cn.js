@@ -98,8 +98,7 @@
     usageDurHour: "{h} 小时",
     usageDurMin: "{m} 分",
 
-    turnShortSingle: "{count} 轮",
-    turnShortPlural: "{count} 轮",
+    turnShort: "{count} 轮",
 
     foldExpandTitle: "展开顶栏",
     foldCollapseTitle: "收起顶栏",
@@ -150,8 +149,7 @@
     subagentRunning: "子代理运行中",
     subagentParallel: "{count} 代理并行",
     subagentLiveTitle: "{label}（等待子代理返回）",
-    subagentPillSingle: "{count} 个子代理",
-    subagentPillPlural: "{count} 个子代理",
+    subagentPill: "{count} 个子代理",
     subagentTriggerTitle: "{count} 个子代理运行中，点击展开",
     subagentActiveBadge: "{count} 运行中",
     subagentDefaultName: "子代理",
@@ -200,12 +198,9 @@
 
     stepsBoth: "{stepsText} · {reqsText}",
     stepsBothTitle: "{stepsText}，共{reqsText}",
-    stepsSingle: "{count} 轮对话",
-    stepsPlural: "{count} 轮对话",
-    reqsSingle: "调用模型 {count} 次",
-    reqsPlural: "调用模型 {count} 次",
-    reqsShortSingle: "{count} 次调用",
-    reqsShortPlural: "{count} 次调用",
+    steps: "{count} 轮对话",
+    reqs: "调用模型 {count} 次",
+    reqsShort: "{count} 次调用",
     stepsOnlyTitle: "共 {count} 轮对话",
     reqsOnlyTitle: "共调用模型 {count} 次",
 
@@ -364,6 +359,5 @@
     routeHandledBy: "账号处理",
     routePoolRelay: "账号池接力",
     routeProvider: "已由网关转换并路由至服务商",
-    routeRetriedSingle: "{reason}（已重试 {count} 次）",
-    routeRetriedPlural: "{reason}（已重试 {count} 次）"
+    routeRetried: "{reason}（已重试 {count} 次）"
   };

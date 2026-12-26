@@ -1,3 +1,4 @@
+import { formatMessage } from '../../../i18n/lookup.ts';
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Sparkles, Ticket } from 'lucide-react';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
@@ -87,7 +88,7 @@ const ResetVoucherSpareNotice: React.FC<{ isDark: boolean; text: string }> = ({ 
 function VoucherSummary({ reset, snapshot }: Pick<ResetVoucherRowProps, 'reset' | 'snapshot'>) {
   const { s, language } = useTranslation();
   const scopeText = formatResetScope(reset, snapshot, s);
-  const remainingLabel = fillTemplate(s.accountsBankedResetRemaining, {
+  const remainingLabel = formatMessage(s, 'accountsBankedResetRemaining', {
     count: String(reset.remainingCount),
   });
 
@@ -189,7 +190,7 @@ const ResetClaimConfirmBody: React.FC<{
 }> = ({ displayEmail, reset, snapshot, isDark, s }) => {
   const spareWarning = hasQuotaToSpareForReset(reset, snapshot);
   const scopeText = formatResetScope(reset, snapshot, s);
-  const remainingLabel = fillTemplate(s.accountsBankedResetRemaining, {
+  const remainingLabel = formatMessage(s, 'accountsBankedResetRemaining', {
     count: String(reset.remainingCount),
   });
   return (

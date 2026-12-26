@@ -267,7 +267,7 @@
     setClassFlag(e.subagentTrigger, "is-live", true);
 
     var liveCount = activeItems.length > 0 ? activeItems.length : activeCount;
-    var pillText = tHud(liveCount === 1 ? "subagentPillSingle" : "subagentPillPlural", { count: liveCount });
+    var pillText = tHud("subagentPill", { count: liveCount });
 
     setClassFlag(e.subagentLiveDot, "is-hidden", false);
     setTextIfChanged(e.subagentCount, "");

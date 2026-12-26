@@ -8,7 +8,7 @@ import {
   compactTokens,
   formatCnyAmount,
   formatCompactCnyAxis,
-  formatCount,
+  countParams,
   formatCurrencyTwoDecimals,
   formatShortDate,
   formatUsageAxisLabel,
@@ -272,7 +272,7 @@ function TrendHeader({ copy, coverage, cnyRate, isHourly, metric, setMetric, geo
   const formatPeakBriefValue = (val: number): string => {
     if (metric === 'cost') return costLabel(val);
     if (metric === 'calls')
-      return copy.t('trayUsagePeakCalls', { count: formatCount(Math.round(val)) });
+      return copy.t('trayUsagePeakCalls', countParams(Math.round(val)));
     return compactTokens(val);
   };
   const activeHoverBucket =
@@ -303,7 +303,7 @@ function TrendHeader({ copy, coverage, cnyRate, isHourly, metric, setMetric, geo
               {metric === 'cost'
                 ? costLabel(hoverCny, true)
                 : metric === 'calls'
-                  ? copy.t('trayUsageHoverCalls', { count: formatCount(hoverCalls) })
+                  ? copy.t('trayUsageHoverCalls', countParams(hoverCalls))
                   : compactTokens(hoverTokens)}
             </span>
             {(hoverTokens > 0 || hoverCalls > 0) && (

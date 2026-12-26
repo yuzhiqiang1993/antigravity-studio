@@ -286,20 +286,20 @@ export function activityCompressionMetrics(
   if (beforeTokens != null) {
     tooltipLines.push(translateMessage(language,
       isEstimatedBefore ? 'activityCompressionBeforeEstimated' : 'activityCompressionBefore',
-      { count: beforeTokens.toLocaleString() },
+      { count: beforeTokens.toLocaleString(language), rawCount: beforeTokens },
     ));
   }
   if (afterTokens != null) {
-    tooltipLines.push(translateMessage(language, 'activityCompressionAfter', { count: afterTokens.toLocaleString() }));
+    tooltipLines.push(translateMessage(language, 'activityCompressionAfter', { count: afterTokens.toLocaleString(language), rawCount: afterTokens }));
   }
   if (savedTokens != null && savedTokens > 0) {
-    const count = savedTokens.toLocaleString();
+    const count = savedTokens.toLocaleString(language);
     tooltipLines.push(reductionPercent != null
-      ? translateMessage(language, 'activityCompressionReduction', { count, percent: reductionPercent })
-      : translateMessage(language, 'activityCompressionSaved', { count }));
+      ? translateMessage(language, 'activityCompressionReduction', { count, rawCount: savedTokens, percent: reductionPercent })
+      : translateMessage(language, 'activityCompressionSaved', { count, rawCount: savedTokens }));
   }
   if (summaryTokens != null && summaryTokens > 0) {
-    tooltipLines.push(translateMessage(language, 'activityCompressionOutput', { count: summaryTokens.toLocaleString() }));
+    tooltipLines.push(translateMessage(language, 'activityCompressionOutput', { count: summaryTokens.toLocaleString(language), rawCount: summaryTokens }));
   }
   if (detail?.compressionTaskLogId) {
     tooltipLines.push(`${dictionaryFor(language).activityDetailCompressionLinkedTask}: ${detail.compressionTaskLogId}`);
