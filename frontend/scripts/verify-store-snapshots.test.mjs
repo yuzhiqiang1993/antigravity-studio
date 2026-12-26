@@ -16,7 +16,8 @@ import { useModelStore } from '../src/stores/useModelStore.ts';
 import { useAccountStore, isSameAccountRecord } from '../src/stores/useAccountStore.ts';
 import { resolveAccountAnomaly, toUiModel } from '../src/domain/quota/types.ts';
 import { useEgressRegionStore } from '../src/stores/useEgressRegionStore.ts';
-import { useNetworkStatusStore } from '../src/stores/useNetworkStatusStore.ts';
+import { networkRetryIntervalMs, useNetworkStatusStore } from '../src/stores/useNetworkStatusStore.ts';
+import { SidebarNetworkBeacon } from '../src/components/network/SidebarNetworkBeacon.tsx';
 import { NetworkMetricsCard, resolveOverallVisual } from '../src/components/network/NetworkStatusPopoverSections.tsx';
 import { isDirectBypassedByProxy, resolveDiagnosisConclusion } from '../src/domain/network/diagnosisPresentation.ts';
 import { ZH_DICT, EN_DICT } from '../src/i18n/index.ts';
@@ -1661,6 +1662,93 @@ test('network status separates the public IP region from the Google Terms countr
   }
   const noIP = render({ ...current, public_region_code: undefined, status: 'restricted' });
   assert.equal(noIP.match(/\(CN\)/g)?.length, 1, 'Terms country must not fill the public IP row');
+});
+
+test('侧栏异常时按完成时间复查，展开立即检测，隐藏或恢复后停表', async () => {
+  const originalDocument = globalThis.document;
+  const originalNow = Date.now;
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  const timers = new Map();
+  const pending = deferred();
+  let clock = 100_000, calls = 0, nextTimer = 0, button;
+  const down = { status: 'unavailable', gateway_ok: false, antigravity_status: 'reachable', checked_at: clock };
+  const healthy = { status: 'available', gateway_ok: true, antigravity_status: 'reachable' };
+  const net = useNetworkStatusStore.getState;
+  function Probe({ isCollapsed }) {
+    window.addEventListener = window.removeEventListener = () => {};
+    window.setTimeout = (run, delay) => { timers.set(++nextTimer, { run, delay }); return nextTimer; };
+    window.clearTimeout = (id) => timers.delete(id);
+    button = SidebarNetworkBeacon({ isCollapsed, onOpenNetworkSettings: () => {} }).props.children[0].props;
+    return null;
+  }
+  const delays = () => [...timers.values()].map(timer => timer.delay);
+  const toggle = () => act(async () => { button.onToggle(); });
+  const visibility = (state) => act(async () => {
+    doc.visibilityState = state;
+    doc.dispatchEvent(new Event('visibilitychange'));
+  });
+  try {
+    Date.now = () => clock;
+    globalThis.document = doc;
+    useEgressRegionStore.setState({ antigravityRegions: { countries: ['United States'] } });
+    useNetworkStatusStore.setState({ current: down, lastProbedAt: clock, diagnosis: { status: 'ok', checked_at: clock - 1 } });
+    StudioApi.probeCurrentNetwork = () => { calls++; return pending.promise; };
+    await renderHook(Probe, { isCollapsed: true });
+    assert.deepEqual(delays(), [10_000]);
+    assert.equal(resolveOverallVisual(down, ZH_DICT).label, ZH_DICT.sidebarNetworkPillGatewayDown);
+    await toggle();
+    assert.equal(calls, 1, 'opening bypasses the automatic cooldown');
+    assert.deepEqual(delays(), []);
+    await toggle();
+    await renderHook(Probe, { isCollapsed: false });
+    await toggle();
+    assert.equal(calls, 1, 'reopening joins the in-flight request');
+    clock += 3000;
+    await act(async () => pending.resolve({ ...down, checked_at: clock }));
+    assert.equal(net().diagnosis, null);
+    assert.deepEqual(delays(), [10_000]);
+    await toggle();
+    assert.equal(calls, 1, 'closing never triggers a probe');
+    await visibility('hidden');
+    assert.deepEqual(delays(), []);
+    clock += 4000;
+    await visibility('visible');
+    assert.deepEqual(delays(), [6000]);
+    StudioApi.probeCurrentNetwork = async () => { calls++; return { ...healthy, checked_at: clock }; };
+    clock += 6000;
+    await act(async () => { await [...timers.values()][0].run(); });
+    assert.equal(calls, 2);
+    assert.equal(net().current.status, 'available');
+    assert.deepEqual(delays(), []);
+    await toggle();
+    assert.equal(calls, 3, 'expanded sidebar triggers a fresh check');
+    assert.deepEqual(delays(), []);
+  } finally {
+    await renderHook(() => null);
+    Date.now = originalNow;
+    globalThis.document = originalDocument;
+  }
+});
+
+test('网络检测失败会重试，限流和地区提示降低频率，恢复后丢弃迟到的失败体检', async () => {
+  const net = useNetworkStatusStore.getState;
+  const diagnosis = deferred();
+  StudioApi.diagnoseNetwork = () => diagnosis.promise;
+  StudioApi.getAntigravityRegions = async () => ({ countries: [] });
+  StudioApi.probeCurrentNetwork = async () => { throw new Error('probe timeout'); };
+  await net().probeCurrentNetwork();
+  assert.equal(networkRetryIntervalMs(net()), 10_000);
+  for (const status of ['degraded', 'region_mismatch', 'restricted']) {
+    assert.equal(networkRetryIntervalMs({ current: { status } }), 60_000);
+  }
+  const late = net().runDiagnosis({ silent: true });
+  StudioApi.probeCurrentNetwork = async () => ({ status: 'available', gateway_ok: true, antigravity_status: 'reachable', checked_at: 200 });
+  await net().probeCurrentNetwork({ force: true });
+  diagnosis.resolve({ status: 'fail', issue: 'gateway_down', checked_at: 210 });
+  await late;
+  assert.equal(networkRetryIntervalMs(net()), 0);
+  assert.equal(net().diagnosis, null);
+  assert.equal(net().isDiagnosing, false);
 });
 
 test('network status ignores a late probe and diagnosis after the proxy changes', async () => {

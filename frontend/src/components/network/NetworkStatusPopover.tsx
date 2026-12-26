@@ -159,7 +159,11 @@ function NetworkDiagnosis({ isDiagnosing, onViewDetails }: {
   isDiagnosing: boolean;
   onViewDetails: () => void;
 }) {
-  const diagnosis = useNetworkStatusStore((st) => st.diagnosis);
+  const diagnosis = useNetworkStatusStore((st) => {
+    // 体检与快速检测独立完成，网关仍报错时不并排展示绿色的体检结论。
+    if (st.diagnosis?.status === 'ok' && (st.current?.status === 'unavailable' || st.probeError)) return null;
+    return st.diagnosis;
+  });
   const diagnosisAiAdvice = useNetworkStatusStore((st) => st.diagnosisAiAdvice);
   const diagnosisError = useNetworkStatusStore((st) => st.diagnosisError);
   if (!isDiagnosing && !diagnosis && !diagnosisError) return null;
