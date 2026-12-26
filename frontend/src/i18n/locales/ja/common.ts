@@ -1,8 +1,6 @@
 export const JA_COMMON = {
   assistantCopyCheck: "AI 診断プロンプトをコピー",
   assistantCheckCopied: "診断プロンプトをコピーしました。ローカルのアシスタントに貼り付けてください。",
-  assistantAccountCheck: "Antigravity Studio の `studioctl account check {id} --json` または studio_account_check で、このアカウントを読み取り専用で確認してください。ログイン、クォータ、利用可否を説明してください。設定の変更、認証の同期、有料テストの実行前には確認してください。",
-  assistantAccountChoose: "Antigravity Studio のアカウント一覧で確認対象を特定してから、読み取り専用の account check を実行してください。チャットでメールアドレス、Token、パスワードを求めないでください。",
   assistantModelInspect: "`studioctl models list --json` または studio_models_list で、モデル「{model}」の提供元、有効状態、クライアントのカタログを確認してください。不足している手順を特定し、設定の変更や有料テストの前には確認してください。",
   assistantModelCheck: "Antigravity Studio のモデルテストが失敗しました（{code}）。`studioctl models list --json` または studio_models_list で、モデル、プロバイダー、有効状態を確認してください。モデルの手がかりは「{model}」です。設定の変更や課金されるリクエストの実行前には確認してください。",
   assistantModelChoose: "必要なら表示名を確認してください。キーは求めないでください。",

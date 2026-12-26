@@ -1,8 +1,6 @@
 export const VI_COMMON = {
   assistantCopyCheck: "Sao chép câu lệnh chẩn đoán AI",
   assistantCheckCopied: "Đã sao chép câu lệnh. Hãy dán vào trợ lý trên máy.",
-  assistantAccountCheck: "Dùng `studioctl account check {id} --json` hoặc studio_account_check của Antigravity Studio để kiểm tra tài khoản này ở chế độ chỉ đọc. Giải thích trạng thái đăng nhập, hạn mức và khả năng sử dụng. Hỏi tôi trước khi đổi cài đặt, đồng bộ ủy quyền hoặc chạy thử nghiệm có tính phí.",
-  assistantAccountChoose: "Dùng danh sách tài khoản của Antigravity Studio để xác nhận tài khoản tôi muốn kiểm tra, rồi chạy account check ở chế độ chỉ đọc. Không yêu cầu email, Token hay mật khẩu trong cuộc trò chuyện.",
   assistantModelInspect: "Dùng `studioctl models list --json` hoặc studio_models_list để kiểm tra nguồn, trạng thái bật và danh mục trên ứng dụng khách của mô hình «{model}». Xác định bước còn thiếu. Hỏi tôi trước khi đổi cài đặt hoặc chạy thử nghiệm có tính phí.",
   assistantModelCheck: "Thử nghiệm mô hình Antigravity Studio thất bại ({code}). Kiểm tra mô hình, nhà cung cấp và trạng thái bật qua `studioctl models list --json` hoặc studio_models_list. Gợi ý mô hình: «{model}». Hỏi tôi trước khi đổi cài đặt hoặc gửi yêu cầu có tính phí.",
   assistantModelChoose: "Hỏi tên hiển thị nếu cần. Không yêu cầu khóa.",

@@ -1,8 +1,6 @@
 export const TW_COMMON = {
   assistantCopyCheck: "複製 AI 疑難排解指令",
   assistantCheckCopied: "已複製疑難排解指令，貼上給本機助手即可",
-  assistantAccountCheck: "請用 Antigravity Studio 的 `studioctl account check {id} --json` 或 studio_account_check 唯讀檢查這個帳號。說明登入、額度和可用性。先問我再改設定、同步授權或發起付費測試。",
-  assistantAccountChoose: "請用 Antigravity Studio 的帳號清單讓我確認要檢查的帳號，再執行唯讀的 account check。不要讓我發電子郵件位址、權杖或密碼。",
   assistantModelInspect: "請用 `studioctl models list --json` 或 studio_models_list 檢查模型「{model}」的來源、啟用狀態與用戶端目錄。先確認缺哪一步。改設定和計費測試前問我。",
   assistantModelCheck: "Antigravity Studio 模型測試失敗（{code}）。請用 `studioctl models list --json` 或 studio_models_list 核對模型、服務供應商和啟用狀態。模型線索為「{model}」。先問我再改設定或發起計費請求。",
   assistantModelChoose: "需要時問我顯示名稱，不要索取金鑰",

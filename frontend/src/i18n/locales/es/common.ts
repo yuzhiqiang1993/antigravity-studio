@@ -1,8 +1,6 @@
 export const ES_COMMON = {
   assistantCopyCheck: "Copiar prompt de diagnóstico con IA",
   assistantCheckCopied: "Prompt copiado. Pégalo en tu asistente local.",
-  assistantAccountCheck: "Usa `studioctl account check {id} --json` o studio_account_check de Antigravity Studio para revisar esta cuenta en modo de solo lectura. Explica el inicio de sesión, la cuota y la disponibilidad. Consúltame antes de cambiar ajustes, sincronizar la autorización o ejecutar una prueba de pago.",
-  assistantAccountChoose: "Usa la lista de cuentas de Antigravity Studio para confirmar qué cuenta quiero revisar y luego ejecuta account check en modo de solo lectura. No me pidas correo, Token ni contraseña en el chat.",
   assistantModelInspect: "Usa `studioctl models list --json` o studio_models_list para comprobar el origen, el estado de activación y el catálogo del cliente del modelo «{model}». Identifica el paso que falta. Consúltame antes de cambiar ajustes o ejecutar pruebas de pago.",
   assistantModelCheck: "Falló una prueba de modelo de Antigravity Studio ({code}). Comprueba el modelo, el proveedor y la activación con `studioctl models list --json` o studio_models_list. Modelo de referencia: «{model}». Consúltame antes de cambiar ajustes o generar cargos.",
   assistantModelChoose: "Si hace falta, pregúntame el nombre visible. Nunca me pidas claves.",

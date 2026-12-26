@@ -1,8 +1,6 @@
 export const ID_COMMON = {
   assistantCopyCheck: "Salin prompt diagnosis AI",
   assistantCheckCopied: "Prompt disalin. Tempelkan ke asisten lokal Anda.",
-  assistantAccountCheck: "Gunakan `studioctl account check {id} --json` atau studio_account_check di Antigravity Studio untuk memeriksa akun ini dalam mode baca saja. Jelaskan status login, kuota, dan ketersediaannya. Minta persetujuan saya sebelum mengubah pengaturan, menyinkronkan otorisasi, atau menjalankan pengujian berbayar.",
-  assistantAccountChoose: "Gunakan daftar akun Antigravity Studio untuk memastikan akun yang ingin saya periksa, lalu jalankan account check dalam mode baca saja. Jangan meminta email, Token, atau kata sandi di chat.",
   assistantModelInspect: "Gunakan `studioctl models list --json` atau studio_models_list untuk memeriksa sumber, status aktivasi, dan katalog klien untuk model «{model}». Temukan langkah yang belum dilakukan. Minta persetujuan saya sebelum mengubah pengaturan atau menjalankan pengujian berbayar.",
   assistantModelCheck: "Pengujian model Antigravity Studio gagal ({code}). Periksa model, penyedia, dan status aktivasinya melalui `studioctl models list --json` atau studio_models_list. Petunjuk model: «{model}». Minta persetujuan saya sebelum mengubah pengaturan atau membuat permintaan berbayar.",
   assistantModelChoose: "Tanyakan nama tampilan jika perlu. Jangan pernah meminta kunci.",

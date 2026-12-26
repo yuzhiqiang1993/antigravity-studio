@@ -1,5 +1,6 @@
 import React from 'react';
 import type { AccountInfo } from '../../../types';
+import { displayMaskedEmail } from '../../../utils/privacy';
 import {
   resolveAccountAnomaly,
   toUiModel,
@@ -116,12 +117,18 @@ function AccountCoreDialogs({
   commands: AccountsDialogsHostProps['commands'];
   mutations: AccountDialogMutations;
 }) {
+  const reauthEmail = dialogs.reauthAccountId
+    ? storeCtx.accounts.find((account) => account.id === dialogs.reauthAccountId)?.profile?.email
+    : undefined;
   return (
     <>
       {(dialogs.showAddModal || dialogs.reauthAccountId) && (
         <AddAccountModal
+          key={dialogs.reauthAccountId}
           isOpen
           reauthAccountId={dialogs.reauthAccountId ?? undefined}
+          reauthAccountLabel={displayMaskedEmail(reauthEmail, storeCtx.isPrivacyMode)}
+          autoOpenBrowser={dialogs.autoOpenReauthBrowser}
           onClose={() => {
             dialogs.setReauthAccountId(null);
             dialogs.setShowAddModal(false);

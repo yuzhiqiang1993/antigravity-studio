@@ -1,8 +1,6 @@
 export const KO_COMMON = {
   assistantCopyCheck: "AI 진단 프롬프트 복사",
   assistantCheckCopied: "진단 프롬프트를 복사했습니다. 로컬 어시스턴트에 붙여넣으세요.",
-  assistantAccountCheck: "Antigravity Studio의 `studioctl account check {id} --json` 또는 studio_account_check로 이 계정을 읽기 전용으로 확인하세요. 로그인, 할당량, 사용 가능 여부를 설명하세요. 설정 변경, 인증 동기화 또는 유료 테스트 실행 전에 확인을 받으세요.",
-  assistantAccountChoose: "Antigravity Studio 계정 목록에서 대상 계정을 먼저 물어본 후 읽기 전용 account check를 실행하세요. 채팅에서 이메일, Token 또는 비밀번호를 요청하지 마세요.",
   assistantModelInspect: "`studioctl models list --json` 또는 studio_models_list로 모델 「{model}」의 출처, 활성화 상태 및 클라이언트 카탈로그를 확인하세요. 누락된 단계를 파악하고 설정 변경이나 유료 테스트 전에 확인을 받으세요.",
   assistantModelCheck: "Antigravity Studio 모델 테스트에 실패했습니다({code}). `studioctl models list --json` 또는 studio_models_list로 모델, 제공업체 및 활성화 상태를 확인하세요. 모델 단서는 「{model}」입니다. 설정 변경이나 요금이 발생하는 요청 전에 확인을 받으세요.",
   assistantModelChoose: "필요하면 표시 이름을 물어보세요. 키를 요청하지 마세요.",

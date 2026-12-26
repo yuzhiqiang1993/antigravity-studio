@@ -3,6 +3,7 @@ import { afterEach, test } from 'bun:test';
 import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createHookRenderer } from './react-hook-harness.mjs';
+import { AccountCardMenu } from '../src/screens/Accounts/cards/AccountCardMenu';
 import { AccountQuickLinksDialog } from '../src/screens/Accounts/dialogs/AccountQuickLinksDialog';
 import { AddAccountModal } from '../src/screens/Accounts/dialogs/AddAccountModal';
 import { AccountAnomalyDialog } from '../src/screens/Accounts/dialogs/AccountAnomalyDialog';
@@ -74,6 +75,58 @@ test('常用链接加载前后都按账号打开，仅显式选择才覆盖后�
   await act(() => picker.onSelectTarget(system));
   open();
   assert.deepEqual(calls, [[url, 'a', null], [url, 'a', null], [url, 'a', system]]);
+});
+
+test('账号菜单分组保留常用操作，重新授权先收起菜单再请求打开浏览器', () => {
+  const calls = [];
+  useBrowserProfileStore.setState({ snapshot });
+  const menu = AccountCardMenu({
+    accountId: account.id, open: true, onClose: () => calls.push('close'), state: {},
+    actions: {
+      onTogglePin: noop, onCheckAvailability: noop, onCopyToken: noop, onDelete: noop,
+      onReauth: openBrowser => calls.push(openBrowser),
+    },
+    s: ZH_DICT, t: key => ZH_DICT[key],
+  });
+  const html = renderToStaticMarkup(menu.props.children);
+  for (const text of [ZH_DICT.accountsMenuManage, ZH_DICT.accountsMenuQuota, ZH_DICT.accountsMenuBrowser,
+    ZH_DICT.accountsCopyToken, ZH_DICT.browserActionOpenBrowser, ZH_DICT.accountsDeleteThisTooltip]) {
+    assert.ok(html.includes(text));
+  }
+  assert.ok(!html.includes(ZH_DICT.assistantCopyCheck));
+  find(menu, p => p.text && renderToStaticMarkup(p.text).includes(ZH_DICT.accountsBrowserReauth)).props.onClick();
+  assert.deepEqual(calls, ['close', true]);
+});
+
+test('快捷重新授权只启动一次，取消后不重启，切换浏览器仅覆盖本轮目标', async () => {
+  const calls = [];
+  StudioEvents.onOAuthCompleted = () => noop;
+  StudioApi.waitForOAuthResult = () => new Promise(noop);
+  StudioApi.startAccountReauthorizationWithOptions = async (id, opts) => {
+    calls.push([id, opts]);
+    return { auth_url: url, state: 'quick', browser_open: { opened: true } };
+  };
+  StudioApi.cancelOAuthFlow = async () => { calls.push('cancel'); };
+  useBrowserProfileStore.setState({ snapshot, ensureLoaded: noop });
+  let tree;
+  function Probe() {
+    tree = AddAccountModal({ isOpen: true, reauthAccountId: 'a', autoOpenBrowser: true, onClose: noop, onSuccess: noop });
+    return null;
+  }
+  const StrictProbe = () => React.createElement(React.StrictMode, null, React.createElement(Probe));
+  await render(StrictProbe);
+  await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+  assert.deepEqual(calls, [['a', { open_browser: true, target: undefined, auto_bind_account: false }]]);
+  const bar = () => find(tree, p => p.onTargetChange).props;
+  assert.deepEqual(bar().target, bound);
+  assert.equal(bar().bindingLocked, true);
+  await act(async () => bar().onTargetChange(system));
+  await render(StrictProbe);
+  await act(() => new Promise(resolve => setTimeout(resolve, 0)));
+  assert.deepEqual(calls.slice(1), ['cancel']);
+  await act(async () => find(tree, p => p.onClick && p.children?.props?.children === ZH_DICT.accountsAddOpenBrowser).props.onClick());
+  assert.deepEqual(calls[2], ['a', { open_browser: true, target: system, auto_bind_account: false }]);
+  assert.deepEqual(useBrowserProfileStore.getState().snapshot.account_bindings.a, bound);
 });
 
 test('补授权不覆盖已绑定的浏览器，复制已打开的新增账号授权链接只撤销当次绑定', async () => {

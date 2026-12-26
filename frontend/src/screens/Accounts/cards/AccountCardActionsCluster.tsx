@@ -42,7 +42,7 @@ function useAccountBrowserToggle(accountId: string, s: AccountCardViewModel['s']
           .catch((err: unknown) =>
             notify.error(t('browserToastActionFailed', { error: readErrorMessage(err) || s.commonUnknownError })),
           )
-      : useBrowserProfileStore.getState().launchBrowserSession({ accountId }).then(() => undefined);
+      : useBrowserProfileStore.getState().launchBrowserSession({ accountId, silentSuccess: true }).then(() => undefined);
     void task.finally(() => setBusy(false));
   };
 

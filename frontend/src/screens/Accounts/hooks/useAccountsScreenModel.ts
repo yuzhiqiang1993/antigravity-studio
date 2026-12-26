@@ -49,7 +49,7 @@ interface AccountCardDialogBridge {
   setShowBankedResetModal: Dispatch<SetStateAction<boolean>>;
   setAccountForQuickLinks: Dispatch<SetStateAction<AccountInfo | null>>;
   setShowQuickLinksModal: Dispatch<SetStateAction<boolean>>;
-  setReauthAccountId: Dispatch<SetStateAction<string | null>>;
+  setReauthAccountId: (accountId: string, openBrowser?: boolean) => void;
   setRefreshConfirmTarget: Dispatch<SetStateAction<QuotaRefreshConfirmTarget | null>>;
   setNoteEditorTarget: Dispatch<SetStateAction<AccountNoteEditorTarget | null>>;
 }
@@ -243,7 +243,7 @@ function createStableCardHandlers(
     onOpenAnomaly: (acc) => handlersRef.current.onOpenAnomaly(acc),
     onOpenBankedResets: (acc) => handlersRef.current.onOpenBankedResets(acc),
     onOpenQuickLinks: (acc) => handlersRef.current.onOpenQuickLinks(acc),
-    onReauth: (acc) => handlersRef.current.onReauth(acc),
+    onReauth: (acc, openBrowser) => handlersRef.current.onReauth(acc, openBrowser),
     onOpenExternalUrl: (url, accountId) => handlersRef.current.onOpenExternalUrl(url, accountId),
   };
 }
@@ -292,7 +292,7 @@ export function useCardHandlers(
     onOpenAnomaly: (acc) => { setAccountForAnomaly(acc); setShowAnomalyModal(true); },
     onOpenBankedResets: (acc) => { setAccountForBankedReset(acc); setShowBankedResetModal(true); },
     onOpenQuickLinks: (acc) => { setAccountForQuickLinks(acc); setShowQuickLinksModal(true); },
-    onReauth: (acc) => { setReauthAccountId(acc.id); },
+    onReauth: (acc, openBrowser) => setReauthAccountId(acc.id, openBrowser),
     onOpenExternalUrl: (url, accountId) => {
       void useBrowserProfileStore.getState().openExternalUrl(url, { accountId, silentSuccess: true });
     },
