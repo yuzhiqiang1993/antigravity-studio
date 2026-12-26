@@ -150,6 +150,42 @@ test('异常辅助链接可独立复制，调试申诉沿用账号 ID', async ()
   assert.deepEqual(calls[1], [url, { accountId: 'a', silentSuccess: true }]);
 });
 
+test('浏览器搜索按分组过滤，尊重邮箱脱敏，确认选择后清空搜索', async () => {
+  const saved = [];
+  const profiles = {
+    ...snapshot,
+    browsers: [{ id: 'edge', name: 'Edge', available: true }],
+    managed_profiles: [{
+      id: 'work', name: '设计组', browser_name: 'Chrome', browser_available: true,
+      detected_email: 'designer@example.invalid', effective_proxy: 'http://127.0.0.1:7892', fingerprint_id: 'A1B2C3D4',
+    }],
+  };
+  let menu, sections;
+  function Probe() {
+    const picker = BrowserTargetPicker({ snapshot: profiles, value: bound, onChange: target => saved.push(target) });
+    menu = find(picker, p => p.onQueryChange).props;
+    const groups = find(picker, p => p.directBrowsers);
+    sections = groups.type(groups.props);
+    return null;
+  }
+  await render(Probe);
+  const search = async (query) => {
+    await act(() => menu.onQueryChange(query));
+    return renderToStaticMarkup(sections);
+  };
+  assert.match(await search('  Profile 2  '), /other@example.invalid/);
+  assert.match(await search('EDGE'), />Edge</);
+  assert.match(await search('designer@'), /设计组/);
+  await act(() => usePrivacyStore.setState({ isPrivacyMode: true }));
+  assert.ok(renderToStaticMarkup(sections).includes(ZH_DICT.browserEmptySearch));
+  const result = await search(' chroME  设计 7892 #a1b2 ');
+  assert.ok(result.includes('设计组') && !result.includes('Edge'));
+  assert.deepEqual(saved, []);
+  await act(() => find(sections, p => p.text?.includes('设计组')).props.onClick());
+  assert.deepEqual(saved, [{ mode: 'managed_profile', profile_id: 'work' }]);
+  assert.equal(menu.query, '');
+});
+
 test('手填配置只在确认时应用，清空后使用该浏览器的默认配置', async () => {
   const saved = [];
   const browsers = [{ id: 'chrome', name: 'Chrome', available: true, supports_profiles: true }];
