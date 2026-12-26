@@ -350,10 +350,7 @@ func isInferenceProbeChallenge(status int, body string) bool {
 
 // IsFatalAccountProbeError 判定响应是否属于账号级封号/禁用（如 ToS Violation / Project Suspended）。
 func IsFatalAccountProbeError(body string, statusCode int) bool {
-	if statusCode != http.StatusForbidden && statusCode != http.StatusBadRequest {
-		return false
-	}
-	return model.IsAccountSuspendedMessage(body)
+	return model.IsAccountSuspensionResponse(body, statusCode)
 }
 
 // IsConfirmedSuspensionSnapshot 判定快照是否属于已确认的 ToS 封禁/停用状态

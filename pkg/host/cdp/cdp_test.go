@@ -25,6 +25,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/cdpws"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
@@ -318,7 +319,7 @@ func TestCDPBridgeOneOptimizePerBinding(t *testing.T) {
 		mgr := NewCDPManager()
 		defer mgr.Close()
 		mgr.hudScript = "/* mock-hud */"
-		s := newCDPHostSession(mgr, mgr.rootCtx, model.HostTypeIDE, 0, &cdpWSConn{conn: client, br: bufio.NewReader(client), closedCh: make(chan struct{})})
+		s := newCDPHostSession(mgr, mgr.rootCtx, model.HostTypeIDE, 0, cdpws.NewConn(client, bufio.NewReader(client), hostCDPLimits))
 		s.startReadLoop()
 		defer s.stop(false)
 		ws := &mockWSConn{conn: peer, br: bufio.NewReader(peer)}
@@ -1449,7 +1450,7 @@ func TestCDPWebSocketFragmentAndPingPong(t *testing.T) {
 		}
 		defer conn.Close()
 		h := sha1.New()
-		_, _ = io.WriteString(h, key+wsGUID)
+		_, _ = io.WriteString(h, key+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
 		accept := base64.StdEncoding.EncodeToString(h.Sum(nil))
 		_, _ = io.WriteString(rw, fmt.Sprintf(
 			"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n",
@@ -1464,7 +1465,7 @@ func TestCDPWebSocketFragmentAndPingPong(t *testing.T) {
 		_, _ = conn.Write([]byte{0x89, 2, 'p', 'i'})
 		// 等待客户端回复 Pong 控制帧
 		var pongHdr [2]byte
-		if _, err := io.ReadFull(ws.br, pongHdr[:]); err != nil || (pongHdr[0]&0x0F) != wsOpcodePong {
+		if _, err := io.ReadFull(ws.br, pongHdr[:]); err != nil || (pongHdr[0]&0x0F) != 0xA {
 			return
 		}
 		var mask [4]byte
@@ -1670,7 +1671,7 @@ func (m *mockCDPServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h := sha1.New()
-	_, _ = io.WriteString(h, key+wsGUID)
+	_, _ = io.WriteString(h, key+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
 	accept := base64.StdEncoding.EncodeToString(h.Sum(nil))
 	_, _ = io.WriteString(rw, fmt.Sprintf(
 		"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n",
@@ -2004,11 +2005,11 @@ func (c *mockWSConn) readText() ([]byte, error) {
 				}
 			}
 		}
-		if opcode == wsOpcodeClose {
+		if opcode == 0x8 {
 			return nil, io.EOF
 		}
-		if opcode == wsOpcodePing {
-			_ = c.writeFrame(wsOpcodePong, payload)
+		if opcode == 0x9 {
+			_ = c.writeFrame(0xA, payload)
 			continue
 		}
 		msg = append(msg, payload...)
@@ -2019,7 +2020,7 @@ func (c *mockWSConn) readText() ([]byte, error) {
 }
 
 func (c *mockWSConn) writeText(data []byte) error {
-	return c.writeFrame(wsOpcodeText, data)
+	return c.writeFrame(0x1, data)
 }
 
 func (c *mockWSConn) writeFrame(opcode byte, payload []byte) error {

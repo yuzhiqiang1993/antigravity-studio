@@ -328,7 +328,7 @@ func activeHUDSubagents(
 			} else if st.summaryRunning && isHUDSubagentSummaryFresh(s, st, nowMs) {
 				st.hasInFlightActive = true
 				if st.item.ActionLabel == "" {
-					st.item.ActionLabel = msgSubagentRunning.Text(lang)
+					st.item.ActionLabel = model.SubagentRunningLabel.Text(lang)
 				}
 			}
 		}
@@ -429,7 +429,7 @@ func finalizeHUDSubagentItem(st *hudSubagentWorkState, nowMs int64, hasLiveRegis
 		st.item.Status = "streaming"
 		st.item.SourceKind = "swarm"
 		if st.item.ActionLabel == "" {
-			st.item.ActionLabel = msgSubagentRunning.Text(lang)
+			st.item.ActionLabel = model.SubagentRunningLabel.Text(lang)
 		}
 		return
 	}
@@ -440,7 +440,7 @@ func finalizeHUDSubagentItem(st *hudSubagentWorkState, nowMs int64, hasLiveRegis
 			st.item.SourceKind = "gateway"
 		}
 		if st.item.ActionLabel == "" {
-			st.item.ActionLabel = msgSubagentWaiting.Text(lang)
+			st.item.ActionLabel = model.SubagentWaitingLabel.Text(lang)
 		}
 		return
 	}
@@ -454,7 +454,7 @@ func finalizeHUDSubagentItem(st *hudSubagentWorkState, nowMs int64, hasLiveRegis
 
 	st.item.Status = "done"
 	if st.killed {
-		st.item.ActionLabel = msgSubagentTerminated.Text(lang)
+		st.item.ActionLabel = model.SubagentTerminatedLabel.Text(lang)
 	} else {
 		st.item.ActionLabel = msgSubagentDone.Text(lang)
 	}

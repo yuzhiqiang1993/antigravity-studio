@@ -299,7 +299,7 @@ func handleMockCDPWebSocket(w http.ResponseWriter, r *http.Request, onCmd func(r
 	defer func() { _ = conn.Close() }()
 
 	h := sha1.New()
-	_, _ = io.WriteString(h, strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key"))+fpWSGUID)
+	_, _ = io.WriteString(h, strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key"))+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
 	accept := base64.StdEncoding.EncodeToString(h.Sum(nil))
 	_, _ = fmt.Fprintf(rw, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n", accept)
 	_ = rw.Flush()
@@ -334,7 +334,7 @@ func readMockClientWSFrame(r *bufio.Reader) ([]byte, error) {
 		return nil, err
 	}
 	opcode := hdr[0] & 0x0F
-	if opcode == fpWSOpcodeClose {
+	if opcode == 0x8 {
 		return nil, io.EOF
 	}
 	length := uint64(hdr[1] & 0x7F)
@@ -368,7 +368,7 @@ func readMockClientWSFrame(r *bufio.Reader) ([]byte, error) {
 
 func writeMockServerWSFrame(conn net.Conn, payload []byte) error {
 	frame := make([]byte, 0, 10+len(payload))
-	frame = append(frame, 0x80|fpWSOpcodeText)
+	frame = append(frame, 0x80|0x1)
 	n := len(payload)
 	if n < 126 {
 		frame = append(frame, byte(n))

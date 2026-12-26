@@ -406,7 +406,7 @@ func applySubagentTreeFallbackStatus(s *Service, wn *subagentTreeWorkNode, nowMs
 			freshMs := max(session.LatestSessionDBModTimeMillis(rootDirs, wn.node.ID), wn.summaryModMs, wn.node.UpdatedAtEpochMillis, wn.lastActivityMs)
 			if freshMs > 0 && nowMs-freshMs <= hud.MaxLiveStepAgeMs && freshMs <= nowMs+60_000 {
 				wn.node.Status = "streaming"
-				wn.node.ActionLabel = msgSubagentRunning.Text(lang)
+				wn.node.ActionLabel = model.SubagentRunningLabel.Text(lang)
 				return
 			}
 		}
@@ -414,10 +414,10 @@ func applySubagentTreeFallbackStatus(s *Service, wn *subagentTreeWorkNode, nowMs
 	switch {
 	case wn.killed:
 		wn.node.Status = "killed"
-		wn.node.ActionLabel = msgSubagentTerminated.Text(lang)
+		wn.node.ActionLabel = model.SubagentTerminatedLabel.Text(lang)
 	case !hasLiveRegistry && wn.hasPending && wn.lastPendingMs > 0 && nowMs-wn.lastPendingMs <= hud.SubagentPendingStaleMs:
 		wn.node.Status = "streaming"
-		wn.node.ActionLabel = msgSubagentWaiting.Text(lang)
+		wn.node.ActionLabel = model.SubagentWaitingLabel.Text(lang)
 	case wn.lastErrKind != "":
 		wn.node.Status = "error"
 		wn.node.ActionLabel = hud.FormatSubagentErrorShort(wn.lastErrKind, wn.lastErrCode, lang)

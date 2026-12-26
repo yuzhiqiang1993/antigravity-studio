@@ -1,6 +1,7 @@
 package model
 
 import (
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -271,6 +272,11 @@ type AccountSwitchRequest struct {
 	RestartIDE    bool `json:"restartIde"`
 	RestartApp    bool `json:"restartApp"`
 	RestartVSCode bool `json:"restartVsCode"`
+}
+
+// IsAccountSuspensionResponse 只有账号级的 400/403 停用响应可持久化为封禁。
+func IsAccountSuspensionResponse(body string, status int) bool {
+	return (status == http.StatusForbidden || status == http.StatusBadRequest) && IsAccountSuspendedMessage(body)
 }
 
 // IsAccountSuspendedMessage 判定错误信息是否属于账号级服务条款封禁或服务停用（如 ToS Violation / Project Suspended）。

@@ -64,22 +64,7 @@ func (s *Server) resolveActiveHostIDs() []string {
 		return nil
 	}
 
-	accounts := s.accountStore.AccountsSnapshotReadOnly()
-	seen := make(map[string]bool, len(emails))
-	ids := make([]string, 0, len(emails))
-	for _, email := range emails {
-		email = strings.TrimSpace(email)
-		if email == "" {
-			continue
-		}
-		for i := range accounts {
-			if strings.EqualFold(accounts[i].Profile.Email, email) && !seen[accounts[i].ID] {
-				seen[accounts[i].ID] = true
-				ids = append(ids, accounts[i].ID)
-			}
-		}
-	}
-	return ids
+	return model.ActiveHostAccountIDs(emails, s.accountStore.AccountsSnapshotReadOnly())
 }
 
 // controlPlaneAccount 不把请求头、歧义 UA 或会话缓存中的展示来源当作借用本地凭据的授权。

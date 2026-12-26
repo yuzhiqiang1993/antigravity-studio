@@ -152,18 +152,6 @@ func validateRelativeRegistryPath(raw string) (string, bool) {
 	return cleaned, true
 }
 
-func sanitizeBaseURL(raw string) string {
-	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
-	if trimmed == "" {
-		return ""
-	}
-	u, err := url.Parse(trimmed)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return ""
-	}
-	return trimmed
-}
-
 func sanitizeExternalURL(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -302,15 +290,9 @@ func resolveCommunityContributors(
 			if name == "" {
 				continue
 			}
-			link := sanitizeExternalURL(row.URL)
-			gh := extractGitHubHandle(link, row.GitHub)
-			if link == "" && gh != "" {
-				link = "https://github.com/" + gh
-			}
-			avatar := sanitizeExternalURL(row.AvatarURL)
-			if avatar == "" && gh != "" {
-				avatar = "https://avatars.githubusercontent.com/" + gh + "?s=64"
-			}
+			_, link, gh, avatar := resolveAuthorFields(rawCommunityAuthor{
+				Name: name, URL: row.URL, GitHub: row.GitHub, Avatar: row.AvatarURL,
+			})
 			id := strings.ToLower(strings.TrimSpace(row.ID))
 			if id == "" {
 				id = ResolveAuthorKey(name, link, gh)

@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auxiliary"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sessions"
 )
 
@@ -113,7 +112,7 @@ func (s *Service) PredictPrompt(ctx context.Context, id string, sinceMs int64) (
 func (s *Service) generatePrediction(ctx context.Context, id string, opt model.TitleModelOption, lang, input string) string {
 	client, operation := promptOptimizeClientSource(ctx), uuid.NewString()
 	exec := s.prepareExecution(ctx, opt.ID, id, client, operation, "", opt.GroupName == "BYOK")
-	defer func() { s.releaseReservation(exec.takeReservation()) }()
+	defer func() { s.releaseReservation(takeReservation(exec.Decision)) }()
 	if ctx.Err() != nil || exec.missingAccountCause() != nil {
 		return ""
 	}
@@ -122,12 +121,10 @@ func (s *Service) generatePrediction(ctx context.Context, id string, opt model.T
 		AuxiliaryExecution: exec.AuxiliaryExecution,
 		OnAttempt: func(attempt auxiliary.AuxiliaryTextAttempt) {
 			// 自动请求失败时仅保留账号级停用标志，避免上游回显的会话进入账号状态。
-			if !attempt.LocalProxy && quota.IsFatalAccountProbeError(string(attempt.ResponseBody), attempt.StatusCode) {
+			if !attempt.LocalProxy && model.IsAccountSuspensionResponse(string(attempt.ResponseBody), attempt.StatusCode) {
 				attempt.ResponseBody = []byte("TOS_VIOLATION / SERVICE_DISABLED")
 			}
-			if exec.Decision == nil || exec.Decision.ReasonCode != model.ReasonPoolDisabledUseHost {
-				s.ReportFeedback(attempt, exec.takeReservation())
-			}
+			s.ReportFeedback(attempt, exec.Decision)
 			if shouldRecordAuxiliaryAttempt(attempt) {
 				s.recordAttempt(predictionLog(), id, client, operation, attempt, "", exec.Decision, exec.HostAccountEmail)
 			}

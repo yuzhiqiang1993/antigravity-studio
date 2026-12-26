@@ -140,6 +140,20 @@ func TestResolveContainedFileRejectsSymlinkEscape(t *testing.T) {
 	}
 }
 
+func TestOversizedThemeDirectoryIsNotInstalled(t *testing.T) {
+	src, dest := t.TempDir(), t.TempDir()
+	writeSampleThemePack(t, src)
+	if err := os.Truncate(filepath.Join(src, "plugin.json"), themes.MaxArchiveTotalBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := themes.InstallFromPath(src, dest); err == nil || !strings.Contains(err.Error(), "总大小") {
+		t.Fatalf("应在读取时拒绝超限文件，得到 %v", err)
+	}
+	if files, err := os.ReadDir(dest); err != nil || len(files) != 0 {
+		t.Fatalf("导入失败留下了文件 %v (%v)", files, err)
+	}
+}
+
 func TestExtractArchiveBlocksZipSlip(t *testing.T) {
 	archivePath := filepath.Join(t.TempDir(), "evil.agtheme")
 	f, err := os.Create(archivePath)

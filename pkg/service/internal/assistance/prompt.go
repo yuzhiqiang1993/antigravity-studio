@@ -82,7 +82,7 @@ func (s *Service) OptimizeAt(
 	operationID := uuid.NewString()
 	clientSource := promptOptimizeClientSource(ctx)
 	execCtx := s.prepareExecution(opCtx, selected, convID, clientSource, operationID, officialEndpoint, forceLocalProxy)
-	defer func() { s.releaseReservation(execCtx.takeReservation()) }()
+	defer func() { s.releaseReservation(takeReservation(execCtx.Decision)) }()
 
 	if cause := execCtx.missingAccountCause(); cause != nil {
 		s.RecordPromptAttempt(convID, clientSource, operationID, auxiliary.PromptOptimizeAttempt{
@@ -94,7 +94,7 @@ func (s *Service) OptimizeAt(
 	attempts := 0
 	onAttempt := func(attempt auxiliary.PromptOptimizeAttempt) {
 		attempts++
-		s.ReportFeedback(attempt, execCtx.takeReservation())
+		s.ReportFeedback(attempt, execCtx.Decision)
 		if shouldRecordAuxiliaryAttempt(attempt) {
 			s.RecordPromptAttempt(convID, clientSource, operationID, attempt, execCtx.Decision, execCtx.HostAccountEmail)
 		}

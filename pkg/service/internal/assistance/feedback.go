@@ -11,7 +11,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/catalogmgr"
 )
 
@@ -44,11 +43,10 @@ func (s *Service) releaseReservation(reservation *model.RelayReservation) {
 	s.Pool.GetCircuitBreaker().ReleaseLease(reservation.AccountID, reservation.SchedulingGroup, reservation.Generation)
 }
 
-func (s *Service) ReportFeedback(attempt auxiliary.AuxiliaryTextAttempt, reservations ...*model.RelayReservation) {
-	var reservation *model.RelayReservation
-	if len(reservations) > 0 {
-		reservation = reservations[0]
-	}
+// ReportFeedback 以选号当时的决策为准。直通失败仍可标记确认停用的账号，不参与池结算。
+func (s *Service) ReportFeedback(attempt auxiliary.AuxiliaryTextAttempt, decision *model.AccountSelectionDecision) {
+	direct := decision != nil && decision.ReasonCode == model.ReasonPoolDisabledUseHost
+	reservation := takeReservation(decision)
 	if s == nil || attempt.LocalProxy || attempt.Account == nil {
 		s.releaseReservation(reservation)
 		return
@@ -59,11 +57,11 @@ func (s *Service) ReportFeedback(attempt auxiliary.AuxiliaryTextAttempt, reserva
 		return
 	}
 	rawBody := string(attempt.ResponseBody)
-	fatal := quota.IsFatalAccountProbeError(rawBody, attempt.StatusCode)
+	fatal := model.IsAccountSuspensionResponse(rawBody, attempt.StatusCode)
 	if fatal {
-		s.suspendAccount(accountID, rawBody)
+		s.suspendAccount(accountID, rawBody, !direct)
 	}
-	if s.Pool == nil {
+	if direct || s.Pool == nil {
 		return
 	}
 	var ra *pool.RelayAttempt
@@ -109,7 +107,7 @@ func (s *Service) ReportFeedback(attempt auxiliary.AuxiliaryTextAttempt, reserva
 	ra.Complete(&result)
 }
 
-func (s *Service) suspendAccount(accountID, rawBody string) {
+func (s *Service) suspendAccount(accountID, rawBody string, scheduled bool) {
 	if s == nil || s.Accounts == nil || strings.TrimSpace(accountID) == "" {
 		return
 	}
@@ -120,7 +118,7 @@ func (s *Service) suspendAccount(accountID, rawBody string) {
 	if err := s.Accounts.MarkAccountStatus(accountID, model.AccountStatusError, &errMsg); err != nil {
 		return
 	}
-	if s.Pool != nil {
+	if scheduled && s.Pool != nil {
 		s.Pool.CheckAndRestoreHostRelay()
 	}
 	if s.Events != nil {
@@ -131,7 +129,9 @@ func (s *Service) suspendAccount(accountID, rawBody string) {
 				Quota:     snap,
 			})
 		}
-		s.Events.EmitAccountPoolServingChanged()
+		if scheduled {
+			s.Events.EmitAccountPoolServingChanged()
+		}
 		s.Events.EmitAccountListChanged(s.Accounts.GetAccounts())
 	}
 }

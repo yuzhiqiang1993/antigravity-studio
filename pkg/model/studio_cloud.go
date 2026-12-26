@@ -1,11 +1,41 @@
 package model
 
+import (
+	"net/url"
+	"strings"
+)
+
 const (
 	// DefaultStudioAPIBaseURL Studio 云端统计、公告与社区基准服务默认基址。
 	DefaultStudioAPIBaseURL = "https://studio.agycockpit.com"
 	// EnvStudioAPIBaseURL 覆写或关闭（off/none/false/0）Studio 云端服务基址的环境变量名。
 	EnvStudioAPIBaseURL = "ANTIGRAVITY_STUDIO_API_BASE_URL"
 )
+
+// ResolveStudioAPIBaseURL 本地主题源默认禁用云端统计，显式 API 设置优先。
+func ResolveStudioAPIBaseURL(override, registry string) string {
+	if value := strings.TrimSpace(override); value != "" {
+		switch strings.ToLower(value) {
+		case "off", "none", "false", "0":
+			return ""
+		}
+		return NormalizeHTTPBaseURL(value)
+	}
+	registry = strings.ToLower(registry)
+	if strings.Contains(registry, LoopbackIPv4) || strings.Contains(registry, "localhost") {
+		return ""
+	}
+	return DefaultStudioAPIBaseURL
+}
+
+func NormalizeHTTPBaseURL(raw string) string {
+	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
+	u, err := url.Parse(trimmed)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return ""
+	}
+	return trimmed
+}
 
 // StudioAnnouncementPayload 承载多形态动态公告（官方重置 / X 推文 / 版本图文）的结构化扩展信息。
 type StudioAnnouncementPayload struct {
