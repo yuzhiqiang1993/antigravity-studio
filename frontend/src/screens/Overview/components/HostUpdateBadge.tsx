@@ -3,7 +3,7 @@ import { ChevronDown, Copy, ExternalLink, Terminal } from 'lucide-react';
 import { isMyGo } from 'mygo-runtime';
 import { useOverviewStore } from '../../../stores/useOverviewStore';
 import { useTranslation } from '../../../i18n';
-import { StudioApi } from '../../../ipc/bindings';
+import { ExternalLinkActions, openDefaultLink } from '../../../components/browser/ExternalLinkActions';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { getCliUpgradeCommands } from '../../../domain/topology/hostMeta';
 import type { HostKey } from '../../../domain/topology/types';
@@ -23,16 +23,6 @@ interface HostUpdateBadgeProps {
 const BADGE_CLASS =
   'inline-flex items-center gap-0.5 px-1.5 py-px rounded text-[8.5px] font-mono font-bold studio-badge-warning border hover:bg-[var(--studio-badge-warning-hover-bg)] transition-colors shrink-0 whitespace-nowrap cursor-pointer shadow-2xs';
 
-function openDownloadPage(url: string) {
-  if (isMyGo()) {
-    void StudioApi.openExternalURL(url).catch(() => {
-      window.open(url, '_blank', 'noopener,noreferrer');
-    });
-    return;
-  }
-  window.open(url, '_blank', 'noopener,noreferrer');
-}
-
 export const HostUpdateBadge: React.FC<HostUpdateBadgeProps> = ({
   hostKey,
   latestVersion,
@@ -51,16 +41,14 @@ export const HostUpdateBadge: React.FC<HostUpdateBadgeProps> = ({
 
   if (hostKey !== 'cli') {
     return (
-      <a
-        href={updateUrl}
-        target="_blank"
-        rel="noreferrer"
-        onClick={(e) => e.stopPropagation()}
+      <ExternalLinkActions
+        url={updateUrl}
+        label={t('hostNewVersionAvailableTitle', { version: cleanVersion })}
         className={BADGE_CLASS}
         title={t('hostNewVersionAvailableTitle', { version: cleanVersion })}
       >
         <span>↑ v{cleanVersion}</span>
-      </a>
+      </ExternalLinkActions>
     );
   }
 
@@ -117,7 +105,7 @@ export const HostUpdateBadge: React.FC<HostUpdateBadgeProps> = ({
           text={s.hostCliUpgradeOpenPage}
           onClick={() => {
             setMenuOpen(false);
-            openDownloadPage(updateUrl);
+            openDefaultLink(updateUrl);
           }}
         />
       </StudioDropdownMenu>

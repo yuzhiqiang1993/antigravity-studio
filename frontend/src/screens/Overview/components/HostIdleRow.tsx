@@ -14,6 +14,7 @@ import { HOST_ICON_SRC, type HostKey } from '../../../domain/topology/types';
 import { getHostMeta } from '../../../domain/topology/hostMeta';
 import type { HostChannelActionHandlers } from './HostChannelActions';
 import { HostUpdateBadge } from './HostUpdateBadge';
+import { ExternalLinkActions } from '../../../components/browser/ExternalLinkActions';
 
 interface HostIdleRowProps {
   hostKey: HostKey;
@@ -321,18 +322,17 @@ export const HostIdleRow: React.FC<HostIdleRowProps> = ({
               onToggleProxy={onToggleProxy}
             />
           ) : host && !isChecking ? (
-            <a
-              href={hostKey === 'cli' ? meta.officialUrl : meta.downloadUrl}
+            <ExternalLinkActions
+              url={hostKey === 'cli' ? meta.officialUrl : meta.downloadUrl}
+              label={hostKey === 'cli' ? s.hostCliInstallManual : s.hostDownloadLink}
               title={hostKey === 'cli' ? s.hostCliInstallManualHint : undefined}
-              target="_blank"
-              rel="noreferrer"
               className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md font-medium bg-[var(--md-sys-color-surface-variant)] text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-container-highest)] transition-all cursor-pointer ${
                 compact ? 'h-5 px-2 text-[9.5px]' : 'h-6 px-2 text-[10px]'
               }`}
             >
               <Download size={compact ? 9 : 10} className="shrink-0" />
               <span>{hostKey === 'cli' ? s.hostCliInstallManual : s.hostDownloadLink}</span>
-            </a>
+            </ExternalLinkActions>
           ) : isChecking ? (
             <div
               className={`${

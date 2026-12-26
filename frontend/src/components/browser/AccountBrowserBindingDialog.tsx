@@ -20,6 +20,8 @@ import {
   sameBrowserTarget,
 } from '../../domain/browser/targetDisplay';
 import { BrowserBrandIcon } from './BrowserBrandIcon';
+import { usePrivacyStore } from '../../stores/usePrivacyStore';
+import { displayMaskedEmail } from '../../utils/privacy';
 import {
   BrowserProfileConfigForm,
   buildCreateProfileRequest,
@@ -87,7 +89,8 @@ function useAccountBrowserDialogState(account: AccountInfo, onDismiss: () => voi
   const profileBrowsers = useMemo(() => (snapshot?.browsers ?? []).filter((b) => b.available && b.supports_profiles), [snapshot]);
 
   const [viewMode, setViewMode] = useState<DialogViewMode>('view');
-  const [selectedTarget, setSelectedTarget] = useState<BrowserLaunchTarget>(initialTarget);
+  const [selection, setSelectedTarget] = useState<BrowserLaunchTarget | null>(null);
+  const selectedTarget = selection ?? initialTarget;
   const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
   const [formDraft, setFormDraft] = useState<BrowserProfileFormDraft>(() =>
     createBrowserProfileFormDraft({ mode: 'create', defaultBrowserId: profileBrowsers[0]?.id ?? '', initialAccount: account }),
@@ -149,7 +152,7 @@ function useAccountBrowserDialogState(account: AccountInfo, onDismiss: () => voi
 
   return {
     snapshot, email, globalDisplay, matchedSys, viewMode, setViewMode,
-    selectedTarget, setSelectedTarget, effectiveViewTarget, activeManaged,
+    selectedTarget, setSelectedTarget, activeManaged,
     editingProfile, formDraft, patchForm, bindingChanged, formValid,
     saving, closingWindow, enterCreate, enterEdit, closeRunning, submitPrimary,
   };
@@ -242,6 +245,7 @@ export const AccountBrowserBindingDialog: React.FC<AccountBrowserBindingDialogPr
   onManageProfiles,
 }) => {
   const { s } = useTranslation();
+  const privacy = usePrivacyStore((st) => st.isPrivacyMode);
   const launchBrowserSession = useBrowserProfileStore((st) => st.launchBrowserSession);
   const st = useAccountBrowserDialogState(account, onDismiss);
   const runningManaged = st.activeManaged?.is_running ? st.activeManaged : null;
@@ -253,7 +257,7 @@ export const AccountBrowserBindingDialog: React.FC<AccountBrowserBindingDialogPr
 
   return (
     <StudioDialogScaffold
-      title={st.email}
+      title={displayMaskedEmail(st.email, privacy)}
       subtitle={
         st.viewMode === 'edit'
           ? s.browserEditManagedTitle
@@ -275,7 +279,7 @@ export const AccountBrowserBindingDialog: React.FC<AccountBrowserBindingDialogPr
           runningManaged={runningManaged}
           onBack={() => st.setViewMode('view')}
           onOpenBrowser={() => {
-            void launchBrowserSession({ accountId: account.id, overrideTarget: st.effectiveViewTarget });
+            void launchBrowserSession({ accountId: account.id });
           }}
           onCloseBrowser={() => { if (runningManaged) st.closeRunning(runningManaged); }}
           onManageProfiles={onManageProfiles}

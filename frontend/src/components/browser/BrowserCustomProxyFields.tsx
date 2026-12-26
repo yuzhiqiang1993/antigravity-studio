@@ -6,7 +6,8 @@ import type {
   BrowserLaunchTarget,
 } from '../../types/ipc';
 import { useTranslation } from '../../i18n';
-import { assessAccountTargetLoginState } from '../../domain/browser/targetDisplay';
+import { assessAccountTargetLoginState, browserLoginWarning } from '../../domain/browser/targetDisplay';
+import { usePrivacyStore } from '../../stores/usePrivacyStore';
 
 export interface CustomProxyDraft {
   protocol: 'http' | 'socks5';
@@ -39,22 +40,16 @@ export const BrowserLoginWarningBanner: React.FC<{
   target: BrowserLaunchTarget;
   accountEmail: string;
   hasExplicitBinding: boolean;
-  showUnboundHint?: boolean;
-}> = ({ snapshot, target, accountEmail, hasExplicitBinding, showUnboundHint = false }) => {
-  const { s, t } = useTranslation();
+}> = ({ snapshot, target, accountEmail, hasExplicitBinding }) => {
+  const { t } = useTranslation();
+  const privacy = usePrivacyStore((st) => st.isPrivacyMode);
   const assessment = assessAccountTargetLoginState(snapshot, target, accountEmail, hasExplicitBinding);
-  let message = '';
-  if (assessment.status === 'mismatch' && assessment.detectedEmail) {
-    message = t('browserLoginWarningMismatch', { detected: assessment.detectedEmail });
-  } else if (assessment.status === 'unlogged') {
-    message = t('browserLoginWarningUnlogged', { email: accountEmail });
-  } else if (showUnboundHint && assessment.status === 'unbound_default') {
-    message = s.browserLoginWarningUnbound;
-  }
+  const message = browserLoginWarning(assessment, accountEmail, privacy, t);
   if (!message) return null;
 
   return (
     <div
+      role="status"
       className="flex items-start gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] leading-snug"
       style={{
         backgroundColor: 'color-mix(in srgb, var(--studio-status-warning-container) 38%, transparent)',

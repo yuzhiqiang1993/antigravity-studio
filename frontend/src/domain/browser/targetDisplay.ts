@@ -1,3 +1,5 @@
+import type { TranslationContext } from '../../i18n/types';
+import { displayMaskedEmail } from '../../utils/privacy.ts';
 import type {
   BrowserCustomProxy,
   BrowserEnvironmentSnapshot,
@@ -152,8 +154,10 @@ export function assessAccountTargetLoginState(
   }
   if (target.mode === 'system_profile') {
     const dir = (target.profile_directory ?? '').trim();
+    // 未指定目录时，浏览器可能复用上次使用的窗口，不能假定打开的是 Default。
+    if (!dir) return { status: 'unknown' };
     const sys = snapshot.system_profiles.find(
-      (p) => p.browser_id === target.browser_id && (dir ? p.profile_directory === dir : p.is_default),
+      (p) => p.browser_id === target.browser_id && p.profile_directory === dir,
     );
     if (!sys || sys.engine !== 'chromium') return { status: 'unknown' };
     const detected = (sys.detected_email ?? '').trim();
@@ -172,6 +176,22 @@ export function assessAccountTargetLoginState(
       : { status: 'mismatch', detectedEmail: detected };
   }
   return { status: 'unknown' };
+}
+
+export function browserLoginWarning(
+  assessment: TargetLoginAssessment,
+  email: string,
+  privacy: boolean,
+  t: TranslationContext['t'],
+): string {
+  if (!email || assessment.status === 'match') return '';
+  if (assessment.status === 'mismatch' && assessment.detectedEmail) {
+    return t('browserLoginWarningMismatch', { detected: displayMaskedEmail(assessment.detectedEmail, privacy) });
+  }
+  if (assessment.status === 'unlogged') {
+    return t('browserLoginWarningUnlogged', { email: displayMaskedEmail(email, privacy) });
+  }
+  return t(assessment.status === 'unbound_default' ? 'browserLoginWarningUnbound' : 'browserLoginWarningUnknown');
 }
 
 export function formatCustomProxyLabel(proxy: BrowserCustomProxy | null | undefined): string {

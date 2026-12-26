@@ -1,6 +1,10 @@
 import React from 'react';
 import { Ban, LogIn, ShieldAlert, CircleAlert, ExternalLink, TriangleAlert } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
+import { CopyLinkButton } from '../../../components/browser/ExternalLinkActions';
+import { assessAccountTargetLoginState, browserLoginWarning, resolveEffectiveTarget } from '../../../domain/browser/targetDisplay';
+import { useBrowserProfileStore } from '../../../stores/useBrowserProfileStore';
+import { notify } from '../../../stores/useNotificationStore';
 import { RefreshIcon } from '../../../components/icons/StudioIcons';
 import {
   inferUltraTierFromSnapshot,
@@ -136,7 +140,7 @@ function renderCardIdentity(props: AccountCardBodyProps) {
 
 function resolveAnomalyAction(
   props: AccountCardBodyProps,
-): { label: string; icon: React.ReactNode; onClick: () => void; disabled?: boolean } | null {
+): { label: string; icon: React.ReactNode; onClick: () => void; disabled?: boolean; url?: string } | null {
   const { actions, onOpenAnomaly, vm } = props;
   const { anomaly, isRefreshingNow, t } = vm;
   if (!anomaly) return null;
@@ -144,17 +148,24 @@ function resolveAnomalyAction(
   const openTargetUrl = () => {
     const target = anomaly.verificationUrl?.trim();
     if (target && actions.onOpenExternalUrl) {
+      const { snapshot } = useBrowserProfileStore.getState();
+      const { id, email } = vm.account;
+      const login = assessAccountTargetLoginState(snapshot, resolveEffectiveTarget(snapshot, id), email, Boolean(snapshot?.account_bindings[id]));
+      const warning = browserLoginWarning(login, email, Boolean(props.state.isPrivacyMode), t);
+      if (warning) notify.warning(warning);
       actions.onOpenExternalUrl(target);
       return;
     }
     onOpenAnomaly?.();
   };
 
-  if (anomaly.kind === 'suspended') {
-    return { label: t('accountsAnomalyAppealAction'), icon: <ExternalLink size={12} />, onClick: openTargetUrl };
-  }
-  if (anomaly.kind === 'region') {
-    return { label: t('accountsAnomalyChangeRegionAction'), icon: <ExternalLink size={12} />, onClick: openTargetUrl };
+  if (anomaly.kind === 'suspended' || anomaly.kind === 'region') {
+    return {
+      label: t(anomaly.kind === 'suspended' ? 'accountsAnomalyAppealAction' : 'accountsAnomalyChangeRegionAction'),
+      icon: <ExternalLink size={12} />,
+      onClick: openTargetUrl,
+      url: anomaly.verificationUrl?.trim(),
+    };
   }
   if (anomaly.kind === 'expired') {
     return {
@@ -218,7 +229,7 @@ function renderCompactAnomalyPanel(props: AccountCardBodyProps) {
           role="button"
           tabIndex={0}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
+            if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
               e.preventDefault();
               onOpenAnomaly?.();
             }
@@ -256,6 +267,7 @@ function renderCompactAnomalyPanel(props: AccountCardBodyProps) {
               <span>{primaryAction.label}</span>
             </button>
           )}
+          {primaryAction?.url && <CopyLinkButton url={primaryAction.url} label={primaryAction.label} />}
         </div>
       </StudioTooltip>
     </div>
@@ -313,6 +325,7 @@ function renderFullAnomalyPanel(props: AccountCardBodyProps) {
               <span>{primaryAction.label}</span>
             </button>
           )}
+          {primaryAction?.url && <CopyLinkButton url={primaryAction.url} label={primaryAction.label} />}
           <button
             type="button"
             onClick={() => onOpenAnomaly?.()}

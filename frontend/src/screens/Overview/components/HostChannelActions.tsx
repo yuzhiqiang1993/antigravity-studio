@@ -13,7 +13,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
-import { StudioApi } from '../../../ipc/bindings';
+import { ExternalLinkActions, openDefaultLink } from '../../../components/browser/ExternalLinkActions';
 import {
   StudioDropdownMenu,
   StudioDropdownMenuItem,
@@ -83,16 +83,15 @@ function bayInstallActions({ host, hostKey, onConfigurePath }: HostChannelAction
   return (
     <>
       {host && (
-        <a
-          href={meta.officialUrl}
+        <ExternalLinkActions
+          url={meta.officialUrl}
+          label={hostKey === 'cli' ? s.hostCliInstallManual : s.hostDownloadLink}
           title={hostKey === 'cli' ? s.hostCliInstallManualHint : undefined}
-          target="_blank"
-          rel="noreferrer"
           className="inline-flex items-center gap-1 h-6 px-2 rounded-[5px] text-[10px] font-semibold whitespace-nowrap bg-[var(--md-sys-color-inverse-surface)] text-[var(--md-sys-color-inverse-on-surface)] hover:brightness-110 active:scale-95 transition-all cursor-pointer"
         >
           <Download size={10} className="shrink-0" />
           <span>{hostKey === 'cli' ? s.hostCliInstallManual : s.hostDownloadLink}</span>
-        </a>
+        </ExternalLinkActions>
       )}
 
       {onConfigurePath && (
@@ -205,12 +204,6 @@ function bayProcessActions({ hostKey, actionsDisabled, onControlHost }: HostChan
   );
 }
 
-function openOfficialDocs(url: string) {
-  void StudioApi.openExternalURL(url).catch(() => {
-    window.open(url, '_blank', 'noopener,noreferrer');
-  });
-}
-
 function baySettingsMenu({ hostKey, isRefreshing, actionsDisabled, onRefreshHost, onConfigurePath }: HostChannelActionProps, { s, setShowMenu, showMenu, meta }: ActionView) {
   return (
     <div className="relative shrink-0">
@@ -264,7 +257,7 @@ function baySettingsMenu({ hostKey, isRefreshing, actionsDisabled, onRefreshHost
           text={s.hostOfficialDocsMenu}
           onClick={() => {
             setShowMenu(false);
-            openOfficialDocs(meta.officialUrl);
+            openDefaultLink(meta.officialUrl);
           }}
         />
       </StudioDropdownMenu>
