@@ -303,6 +303,10 @@ func CountLocalPendingChanges(state LocalSyncState, scope model.SyncScopeConfig,
 	}
 	if scope.BYOK {
 		payload, _ := ExtractBYOKPayload(cfg, accounts)
+		// 没有远端分片且本机配置为空时，差异预览也不会安排 BYOK 推送。
+		if state.BaseBYOKHash == "" && IsEmptyBYOK(payload) {
+			return pending
+		}
 		if BYOKContentHash(payload) != state.BaseBYOKHash {
 			pending++
 		}
