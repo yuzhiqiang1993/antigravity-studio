@@ -1,5 +1,15 @@
-import { EllipsisVertical, KeyRound, RefreshCw, Repeat } from 'lucide-react';
+import { useState } from 'react';
+import { EllipsisVertical, Globe, KeyRound, Power, RefreshCw, Repeat } from 'lucide-react';
 import type { AccountCardActions, AccountCardState } from '../../../domain/quota/types';
+import { BrowserBrandIcon } from '../../../components/browser/BrowserBrandIcon';
+import {
+  resolveAccountBindingTarget,
+  resolveEffectiveTarget,
+  resolveTargetDisplay,
+} from '../../../domain/browser/targetDisplay';
+import { useBrowserProfileStore } from '../../../stores/useBrowserProfileStore';
+import { notify } from '../../../stores/useNotificationStore';
+import { readErrorMessage } from '../../../utils/errorMessage';
 import { CardActionButton } from './AccountCardActionButtons';
 import { AccountCardMenu } from './AccountCardMenu';
 import type { AccountCardViewModel } from './useAccountCardViewModel';
@@ -13,7 +23,44 @@ export interface AccountCardControlsProps {
   compact: boolean;
 }
 
-/** 账号卡片右侧的切换、刷新和更多操作。紧凑卡用 13px，完整卡用 14px。 */
+function useAccountBrowserToggle(accountId: string, s: AccountCardViewModel['s'], t: AccountCardViewModel['t']) {
+  const snapshot = useBrowserProfileStore((st) => st.snapshot);
+  const [busy, setBusy] = useState(false);
+  const boundTarget = resolveAccountBindingTarget(snapshot, accountId);
+  const effectiveTarget = resolveEffectiveTarget(snapshot, accountId);
+  const display = resolveTargetDisplay(snapshot, effectiveTarget, s.browserSystemDefault);
+  const runningManagedId = display.isRunning ? display.managedProfileId : undefined;
+
+  const toggle = () => {
+    if (busy) return;
+    setBusy(true);
+    const task = runningManagedId
+      ? useBrowserProfileStore
+          .getState()
+          .closeManagedProfile(runningManagedId)
+          .then(() => notify.success(t('browserToastClosed', { name: display.shortLabel })))
+          .catch((err: unknown) =>
+            notify.error(t('browserToastActionFailed', { error: readErrorMessage(err) || s.commonUnknownError })),
+          )
+      : useBrowserProfileStore.getState().launchBrowserSession({ accountId }).then(() => undefined);
+    void task.finally(() => setBusy(false));
+  };
+
+  const tooltip = runningManagedId
+    ? t('browserChipCloseTooltip', { target: display.shortLabel })
+    : t('browserChipOpenTooltip', { target: display.label });
+
+  return {
+    busy,
+    isRunning: Boolean(runningManagedId),
+    hasBoundBrowser: Boolean(boundTarget && display.browserId),
+    browserId: display.browserId,
+    tooltip,
+    toggle,
+  };
+}
+
+/** 账号卡片右侧的浏览器开关、切换、刷新和更多操作。紧凑卡用 13px，完整卡用 14px。 */
 export function AccountCardActionsCluster({
   actions, menuOpen, setMenuOpen, state, vm, compact,
 }: AccountCardControlsProps) {
@@ -31,15 +78,32 @@ export function AccountCardActionsCluster({
   } = vm;
   const iconSize = compact ? 13 : 14;
   const needsReauth = vm.account.needsAICodeReauth;
+  const browser = useAccountBrowserToggle(vm.account.id, s, t);
 
   return (
     <div
       className={`flex shrink-0 items-center gap-0.5 transition-opacity duration-150 ${
-        menuOpen || isSwitching || isRefreshingNow
+        menuOpen || isSwitching || isRefreshingNow || browser.isRunning
           ? 'opacity-100'
           : 'opacity-75 group-hover/card:opacity-100 group-focus-within/card:opacity-100'
       }`}
     >
+      <CardActionButton
+        size={compact ? 'sm' : undefined}
+        icon={
+          browser.isRunning ? (
+            <Power size={iconSize} style={{ color: 'var(--studio-status-warning)' }} />
+          ) : browser.hasBoundBrowser ? (
+            <BrowserBrandIcon browserId={browser.browserId} size={iconSize} />
+          ) : (
+            <Globe size={iconSize} />
+          )
+        }
+        tooltip={browser.tooltip}
+        enabled={!browser.busy}
+        onClick={browser.toggle}
+      />
+
       <CardActionButton
         size={compact ? 'sm' : undefined}
         icon={switchFeedback ? feedbackIcon(switchFeedback) : needsReauth

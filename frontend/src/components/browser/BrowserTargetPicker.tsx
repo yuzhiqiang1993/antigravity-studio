@@ -27,6 +27,7 @@ interface BrowserTargetPickerProps {
   onChange: (target: BrowserLaunchTarget) => void;
   matchEmail?: string | null;
   includeSystemDefault?: boolean;
+  systemDefaultLabel?: string;
   includeDirectBrowsers?: boolean;
   size?: 'sm' | 'md';
   align?: 'left' | 'right';
@@ -150,11 +151,28 @@ function SystemProfileMenuSection({
   );
 }
 
+function formatManagedPickerTrailing(
+  mp: BrowserEnvironmentSnapshot['managed_profiles'][number],
+  s: ReturnType<typeof useTranslation>['s'],
+): string {
+  if (!mp.browser_available) return s.browserUnavailableBadge;
+  const parts: string[] = [];
+  if (mp.is_running) parts.push(s.browserRunningBadge);
+  if (mp.effective_proxy) {
+    parts.push(mp.effective_proxy.replace(/^[a-z0-9+.-]+:\/\//i, ''));
+  }
+  if (mp.fingerprint_id) {
+    parts.push(`#${mp.fingerprint_id.slice(0, 6)}`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : s.browserManagedBadge;
+}
+
 function PickerMenuSections({
   snapshot,
   value,
   normalizedEmail,
   includeSystemDefault,
+  systemDefaultLabel,
   directBrowsers,
   onSelect,
 }: {
@@ -162,6 +180,7 @@ function PickerMenuSections({
   value: BrowserLaunchTarget;
   normalizedEmail: string;
   includeSystemDefault: boolean;
+  systemDefaultLabel?: string;
   directBrowsers: DetectedBrowser[];
   onSelect: (target: BrowserLaunchTarget) => void;
 }) {
@@ -173,7 +192,7 @@ function PickerMenuSections({
     <>
       {includeSystemDefault && (
         <StudioDropdownMenuItem
-          text={s.browserSystemDefault}
+          text={systemDefaultLabel || s.browserSystemDefault}
           leadingIcon={<Globe size={14} />}
           isSelected={sameBrowserTarget(value, SYSTEM_DEFAULT_TARGET)}
           showCheckSlot
@@ -186,17 +205,12 @@ function PickerMenuSections({
           <StudioMenuSectionLabel text={`${s.browserTabManaged} (${managed.length})`} />
           {managed.map((mp) => {
             const itemTarget: BrowserLaunchTarget = { mode: 'managed_profile', profile_id: mp.id };
-            const trailing = !mp.browser_available
-              ? s.browserUnavailableBadge
-              : mp.is_running
-                ? s.browserRunningBadge
-                : s.browserManagedBadge;
             return (
               <StudioDropdownMenuItem
                 key={mp.id}
                 text={`${mp.name} · ${mp.browser_name}`}
                 leadingIcon={<BrowserBrandIcon browserId={mp.browser_id} engine={mp.browser_engine} size={14} />}
-                trailingText={trailing}
+                trailingText={formatManagedPickerTrailing(mp, s)}
                 isSelected={sameBrowserTarget(value, itemTarget)}
                 showCheckSlot
                 onClick={() => onSelect(itemTarget)}
@@ -226,7 +240,7 @@ function PickerMenuSections({
                 key={browserTargetKey(itemTarget)}
                 text={b.name}
                 leadingIcon={<BrowserBrandIcon browserId={b.id} engine={b.engine} size={14} />}
-                trailingText={b.is_custom ? s.browserCustomBadge : undefined}
+                trailingText={b.is_custom ? s.browserCustomBadge : s.browserTargetDefaultProfileHint}
                 isSelected={sameBrowserTarget(value, itemTarget)}
                 showCheckSlot
                 onClick={() => onSelect(itemTarget)}
@@ -246,6 +260,7 @@ export const BrowserTargetPicker: React.FC<BrowserTargetPickerProps> = ({
   onChange,
   matchEmail,
   includeSystemDefault = true,
+  systemDefaultLabel,
   includeDirectBrowsers = true,
   size = 'md',
   align = 'left',
@@ -256,15 +271,13 @@ export const BrowserTargetPicker: React.FC<BrowserTargetPickerProps> = ({
   const { s } = useTranslation();
   const [open, setOpen] = useState(false);
   const display = useMemo(
-    () => resolveTargetDisplay(snapshot, value, s.browserSystemDefault),
-    [snapshot, value, s.browserSystemDefault],
+    () => resolveTargetDisplay(snapshot, value, systemDefaultLabel || s.browserSystemDefault),
+    [snapshot, value, systemDefaultLabel, s.browserSystemDefault],
   );
   const directBrowsers = useMemo(
     () =>
       includeDirectBrowsers
-        ? (snapshot?.browsers ?? []).filter(
-            (b) => b.available && (b.is_custom || !b.supports_profiles || b.profile_count === 0),
-          )
+        ? (snapshot?.browsers ?? []).filter((b) => b.available)
         : [],
     [snapshot, includeDirectBrowsers],
   );
@@ -278,12 +291,13 @@ export const BrowserTargetPicker: React.FC<BrowserTargetPickerProps> = ({
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
       />
-      <StudioDropdownMenu open={open} onClose={() => setOpen(false)} align={align} minWidth={280} maxHeight={340}>
+      <StudioDropdownMenu open={open} onClose={() => setOpen(false)} align={align} minWidth={300} maxHeight={340}>
         <PickerMenuSections
           snapshot={snapshot}
           value={value}
           normalizedEmail={(matchEmail ?? '').trim().toLowerCase()}
           includeSystemDefault={includeSystemDefault}
+          systemDefaultLabel={systemDefaultLabel}
           directBrowsers={directBrowsers}
           onSelect={(next) => {
             setOpen(false);

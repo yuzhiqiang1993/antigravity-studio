@@ -1,8 +1,12 @@
 import React from 'react';
 import type { TranslationContext } from '../../../i18n';
 import { copyTextToClipboard } from '../../../utils/clipboard';
-import { Bot, Globe, Key, Zap, Network, Trash2, Tags, Pin, Braces, Ticket, ShieldCheck, NotebookPen, Sparkles } from 'lucide-react';
+import { Bot, ExternalLink, Globe, Key, Link2, Zap, Network, Power, Trash2, Tags, Pin, Braces, Ticket, ShieldCheck, NotebookPen, Sparkles } from 'lucide-react';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuDivider } from '../../../components/ui/StudioMenu';
+import { useBrowserProfileStore } from '../../../stores/useBrowserProfileStore';
+import { notify } from '../../../stores/useNotificationStore';
+import { readErrorMessage } from '../../../utils/errorMessage';
+import { resolveEffectiveTarget, resolveTargetDisplay } from '../../../domain/browser/targetDisplay';
 import type { AccountCardActions, AccountCardState, UltraTier } from '../../../domain/quota/types';
 
 function closeThen(onClose: () => void, action: () => void) {
@@ -91,13 +95,7 @@ export const AccountCardMenu: React.FC<{
           onClick={closeThen(onClose, actions.onConfigureProxy)}
         />
       )}
-      {actions.onConfigureBrowser && (
-        <StudioDropdownMenuItem
-          text={s.browserAccountMenuLabel}
-          leadingIcon={<Globe size={16} />}
-          onClick={closeThen(onClose, actions.onConfigureBrowser)}
-        />
-      )}
+      {renderBrowserMenuItems({ accountId, s, t, onClose, actions })}
       {state.isDebugMode && actions.onDebugAPI && (
         <StudioDropdownMenuItem
           text={t('accountsDebugApiMenu')}
@@ -115,6 +113,61 @@ export const AccountCardMenu: React.FC<{
     </StudioDropdownMenu>
   );
 };
+
+function renderBrowserMenuItems(params: {
+  accountId: string;
+  s: TranslationContext['s'];
+  t: TranslationContext['t'];
+  onClose: () => void;
+  actions: AccountCardActions;
+}) {
+  const { accountId, s, t, onClose, actions } = params;
+  const snapshot = useBrowserProfileStore.getState().snapshot;
+  const effectiveTarget = resolveEffectiveTarget(snapshot, accountId);
+  const display = resolveTargetDisplay(snapshot, effectiveTarget, s.browserSystemDefault);
+  const runningManagedId = display.isRunning ? display.managedProfileId : undefined;
+
+  return (
+    <>
+      <StudioDropdownMenuItem
+        text={s.browserActionOpenBrowser}
+        leadingIcon={<ExternalLink size={16} />}
+        onClick={closeThen(onClose, () => {
+          void useBrowserProfileStore.getState().launchBrowserSession({ accountId });
+        })}
+      />
+      {runningManagedId && (
+        <StudioDropdownMenuItem
+          text={s.browserActionCloseBrowser}
+          leadingIcon={<Power size={16} />}
+          onClick={closeThen(onClose, () => {
+            void useBrowserProfileStore
+              .getState()
+              .closeManagedProfile(runningManagedId)
+              .then(() => notify.success(t('browserToastClosed', { name: display.shortLabel })))
+              .catch((err: unknown) =>
+                notify.error(t('browserToastActionFailed', { error: readErrorMessage(err) || s.commonUnknownError })),
+              );
+          })}
+        />
+      )}
+      {actions.onOpenQuickLinks && (
+        <StudioDropdownMenuItem
+          text={s.browserActionQuickLinks}
+          leadingIcon={<Link2 size={16} />}
+          onClick={closeThen(onClose, actions.onOpenQuickLinks)}
+        />
+      )}
+      {actions.onConfigureBrowser && (
+        <StudioDropdownMenuItem
+          text={s.browserAccountMenuLabel}
+          leadingIcon={<Globe size={16} />}
+          onClick={closeThen(onClose, actions.onConfigureBrowser)}
+        />
+      )}
+    </>
+  );
+}
 
 function renderNoteMenuItems(params: {
   hasNote: boolean;

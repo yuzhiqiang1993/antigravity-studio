@@ -47,7 +47,9 @@ interface AccountCardDialogBridge {
   setShowAnomalyModal: Dispatch<SetStateAction<boolean>>;
   setAccountForBankedReset: Dispatch<SetStateAction<AccountInfo | null>>;
   setShowBankedResetModal: Dispatch<SetStateAction<boolean>>;
-  setShowAddModal: Dispatch<SetStateAction<boolean>>;
+  setAccountForQuickLinks: Dispatch<SetStateAction<AccountInfo | null>>;
+  setShowQuickLinksModal: Dispatch<SetStateAction<boolean>>;
+  setReauthAccountId: Dispatch<SetStateAction<string | null>>;
   setRefreshConfirmTarget: Dispatch<SetStateAction<QuotaRefreshConfirmTarget | null>>;
   setNoteEditorTarget: Dispatch<SetStateAction<AccountNoteEditorTarget | null>>;
 }
@@ -241,7 +243,8 @@ function createStableCardHandlers(
     onDebugAPI: (acc) => handlersRef.current.onDebugAPI(acc),
     onOpenAnomaly: (acc) => handlersRef.current.onOpenAnomaly(acc),
     onOpenBankedResets: (acc) => handlersRef.current.onOpenBankedResets(acc),
-    onReauth: () => handlersRef.current.onReauth(),
+    onOpenQuickLinks: (acc) => handlersRef.current.onOpenQuickLinks(acc),
+    onReauth: (acc) => handlersRef.current.onReauth(acc),
     onOpenExternalUrl: (url, accountId) => handlersRef.current.onOpenExternalUrl(url, accountId),
   };
 }
@@ -252,7 +255,8 @@ export function useCardHandlers(
     setAccountForBrowser, setShowAccountBrowserModal,
     setWakeAccountId, setShowWakeModal, setAccountForTags, setShowTagsModal,
     setClaudeScreeningAccountId, setShowClaudeScreeningModal, setDebugAccount, setAccountForAnomaly,
-    setShowAnomalyModal, setAccountForBankedReset, setShowBankedResetModal, setShowAddModal,
+    setShowAnomalyModal, setAccountForBankedReset, setShowBankedResetModal,
+    setAccountForQuickLinks, setShowQuickLinksModal, setReauthAccountId,
     setRefreshConfirmTarget, setNoteEditorTarget }: AccountCardDialogBridge,
   { handleCheckAccountAvailability, handleCopyToken, handleDeleteAccount, handleDeleteAccountNote, handleUpdateAccountUltraTier, handleTogglePin }: ReturnType<typeof useAccountCommands>
 ) {
@@ -288,7 +292,8 @@ export function useCardHandlers(
     onDebugAPI: (acc) => setDebugAccount({ id: acc.id, email: acc.profile?.email || acc.id }),
     onOpenAnomaly: (acc) => { setAccountForAnomaly(acc); setShowAnomalyModal(true); },
     onOpenBankedResets: (acc) => { setAccountForBankedReset(acc); setShowBankedResetModal(true); },
-    onReauth: () => setShowAddModal(true),
+    onOpenQuickLinks: (acc) => { setAccountForQuickLinks(acc); setShowQuickLinksModal(true); },
+    onReauth: (acc) => { setReauthAccountId(acc.id); },
     onOpenExternalUrl: (url, accountId) => {
       void useBrowserProfileStore.getState().openExternalUrl(url, { accountId, silentSuccess: true });
     },

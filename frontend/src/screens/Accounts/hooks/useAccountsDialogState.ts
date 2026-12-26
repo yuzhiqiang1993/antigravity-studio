@@ -10,6 +10,7 @@ export function useAccountsDialogState(params: {
 
   const [debugAccount, setDebugAccount] = useState<{ id: string; email: string } | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [reauthAccountId, setReauthAccountId] = useState<string | null>(null);
   const [exportMode, setExportMode] = useState<'copy' | 'file' | null>(null);
   const [showWakeModal, setShowWakeModal] = useState(false);
   const [wakeAccountId, setWakeAccountId] = useState<string | null>(null);
@@ -21,6 +22,7 @@ export function useAccountsDialogState(params: {
   const [accountForTags, setAccountForTags] = useState<AccountInfo | null>(null);
   const [showManageTagsModal, setShowManageTagsModal] = useState(false);
   const [showQuickLinksModal, setShowQuickLinksModal] = useState(false);
+  const [accountForQuickLinks, setAccountForQuickLinks] = useState<AccountInfo | null>(null);
   const [showBrowserProfilesModal, setShowBrowserProfilesModal] = useState(false);
   const [showAccountBrowserModal, setShowAccountBrowserModal] = useState(false);
   const [accountForBrowser, setAccountForBrowser] = useState<AccountInfo | null>(null);
@@ -44,6 +46,8 @@ export function useAccountsDialogState(params: {
     setDebugAccount,
     showAddModal,
     setShowAddModal,
+    reauthAccountId,
+    setReauthAccountId,
     exportMode,
     setExportMode,
     showWakeModal,
@@ -66,6 +70,8 @@ export function useAccountsDialogState(params: {
     setShowManageTagsModal,
     showQuickLinksModal,
     setShowQuickLinksModal,
+    accountForQuickLinks,
+    setAccountForQuickLinks,
     showBrowserProfilesModal,
     setShowBrowserProfilesModal,
     showAccountBrowserModal,

@@ -21,6 +21,13 @@ export const browserApi = {
   ): Promise<ExternalURLOpenResult> =>
     StudioService.openExternalURLForAccount(targetURL, accountID, overrideTarget),
 
+  launchBrowserProfileSession: (
+    accountID: string = "",
+    overrideTarget: BrowserLaunchTarget | null = null,
+    primaryURL: string = "",
+  ): Promise<ExternalURLOpenResult> =>
+    StudioService.launchBrowserProfileSession(accountID, overrideTarget, primaryURL),
+
   setDefaultExternalBrowser: (target: BrowserLaunchTarget): Promise<void> =>
     StudioService.setDefaultExternalBrowser(target),
 
@@ -44,6 +51,15 @@ export const browserApi = {
   closeManagedBrowserProfile: (profileID: string): Promise<void> =>
     StudioService.closeManagedBrowserProfile(profileID),
 
+  closeAllManagedBrowserProfiles: (): Promise<number> =>
+    StudioService.closeAllManagedBrowserProfiles(),
+
+  setBrowserProfilesRootDir: (dir: string): Promise<void> =>
+    StudioService.setBrowserProfilesRootDir(dir),
+
+  setBrowserLaunchURLs: (urls: string[]): Promise<void> =>
+    StudioService.setBrowserLaunchURLs(urls),
+
   addCustomBrowser: (req: AddCustomBrowserRequest): Promise<CustomBrowserEntry> =>
     StudioService.addCustomBrowser(req),
 
@@ -52,4 +68,7 @@ export const browserApi = {
 
   pickBrowserExecutable: (title: string): Promise<string> =>
     StudioService.pickBrowserExecutable(title),
+
+  pickBrowserProfilesDirectory: (title: string): Promise<string> =>
+    StudioService.pickBrowserProfilesDirectory(title),
 };

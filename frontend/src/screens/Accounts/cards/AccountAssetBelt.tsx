@@ -1,13 +1,7 @@
 import React from 'react';
 import { Network } from 'lucide-react';
 import { useEgressRegionStore } from '../../../stores/useEgressRegionStore';
-import { useBrowserProfileStore } from '../../../stores/useBrowserProfileStore';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
-import { BrowserBrandIcon } from '../../../components/browser/BrowserBrandIcon';
-import {
-  resolveAccountBindingTarget,
-  resolveTargetDisplay,
-} from '../../../domain/browser/targetDisplay';
 import { isProxyValid, type AccountProxyConfig } from '../../../domain/quota/types';
 import type { AccountCardNoteMode } from '../../../domain/quota/cardViewConfig';
 import type { EgressRegionResult } from '../../../types/ipc';
@@ -37,7 +31,6 @@ interface AccountAssetBeltProps {
   noteMode?: AccountCardNoteMode;
   onOpenBankedResets?: (() => void) | null;
   onConfigureProxy?: (() => void) | null;
-  onConfigureBrowser?: (() => void) | null;
   onEditNote?: ((anchorEl?: HTMLElement | null) => void) | null;
 }
 
@@ -90,55 +83,6 @@ function CompactProxyChip(params: {
   );
 }
 
-function BoundBrowserChip({
-  accountId,
-  onConfigureBrowser,
-}: {
-  accountId: string;
-  onConfigureBrowser?: (() => void) | null;
-}) {
-  const { s } = useTranslation();
-  const browserSnapshot = useBrowserProfileStore((st) => st.snapshot);
-  const boundTarget = resolveAccountBindingTarget(browserSnapshot, accountId);
-  if (!boundTarget) return null;
-  const display = resolveTargetDisplay(browserSnapshot, boundTarget, s.browserSystemDefault);
-  const tooltip = `${s.browserAccountDialogTitle}: ${display.label}${
-    display.isRunning ? ` (${s.browserRunningBadge})` : ''
-  }`;
-  return (
-    <StudioTooltip text={tooltip}>
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onConfigureBrowser?.();
-        }}
-        className="inline-flex h-[19px] max-w-[140px] shrink-0 cursor-pointer items-center gap-1 rounded-[5px] border px-1.5 text-[10.5px] font-medium transition-opacity hover:opacity-85"
-        style={{
-          backgroundColor: !display.isAvailable
-            ? 'color-mix(in srgb, var(--studio-status-warning-container) 45%, transparent)'
-            : 'color-mix(in srgb, var(--md-sys-color-primary-container) 42%, transparent)',
-          borderColor: !display.isAvailable
-            ? 'color-mix(in srgb, var(--studio-status-warning) 35%, transparent)'
-            : 'color-mix(in srgb, var(--md-sys-color-primary) 26%, transparent)',
-          color: !display.isAvailable
-            ? 'var(--studio-status-warning)'
-            : 'var(--studio-text-accent)',
-        }}
-      >
-        <BrowserBrandIcon browserId={display.browserId} size={10} />
-        {display.isRunning && (
-          <span
-            className="h-1.5 w-1.5 shrink-0 rounded-full"
-            style={{ backgroundColor: 'var(--studio-status-success)' }}
-          />
-        )}
-        <span className="truncate">{display.shortLabel}</span>
-      </button>
-    </StudioTooltip>
-  );
-}
-
 /**
  * 卡片元数据胶囊流（重置券、专属代理及出口）与独立账号备注条。
  *
@@ -158,18 +102,16 @@ export const AccountAssetBelt: React.FC<AccountAssetBeltProps> = ({
   noteMode = 'filled',
   onOpenBankedResets,
   onConfigureProxy,
-  onConfigureBrowser,
   onEditNote,
 }) => {
   const { t, s } = useTranslation();
-  const hasBrowser = useBrowserProfileStore((st) => Boolean(resolveAccountBindingTarget(st.snapshot, accountId)));
   const hasTickets = showBankedReset && bankedResetSummary.activeCount > 0;
   const hasProxy = showProxy && isProxyValid(proxy) && proxy != null;
   const note = (customNote ?? '').trim();
   const hasNote = note.length > 0;
   const showNote = noteMode === 'always' || (noteMode === 'filled' && hasNote);
 
-  if (!hasTickets && !hasProxy && !hasBrowser && !showNote) {
+  if (!hasTickets && !hasProxy && !showNote) {
     return null;
   }
 
@@ -177,7 +119,7 @@ export const AccountAssetBelt: React.FC<AccountAssetBeltProps> = ({
 
   return (
     <div className="flex w-full shrink-0 flex-col gap-1.5">
-      {(hasTickets || hasProxy || hasBrowser) && (
+      {(hasTickets || hasProxy) && (
         <div className="flex w-full flex-wrap items-center gap-1.5">
           {hasTickets && (
             <BankedResetBadge
@@ -208,7 +150,6 @@ export const AccountAssetBelt: React.FC<AccountAssetBeltProps> = ({
               />
             )
           )}
-          {hasBrowser && <BoundBrowserChip accountId={accountId} onConfigureBrowser={onConfigureBrowser} />}
         </div>
       )}
 

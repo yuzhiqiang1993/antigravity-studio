@@ -148,7 +148,11 @@ export const AccountAnomalyDialog: React.FC<AccountAnomalyDialogProps> = ({
           poller={canWatchUnlock ? poller : null}
         />
         {onOpenExternalUrl && (actionUrl || (anomaly.checkLinks && anomaly.checkLinks.length > 0)) && (
-          <AccountBrowserEnvBar accountId={accountId} onConfigureBrowser={onConfigureBrowser} />
+          <AccountBrowserEnvBar
+            accountId={accountId}
+            accountEmail={accountEmail}
+            onConfigureBrowser={onConfigureBrowser}
+          />
         )}
         <RawAnomalyBox
           t={t}

@@ -11,6 +11,7 @@ import { useNetworkStatusStore } from '../stores/useNetworkStatusStore';
 import { useNodeCheckStore } from '../stores/useNodeCheckStore';
 import { useThemeStore } from '../stores/useThemeStore';
 import { useThemeWorkbenchStore } from '../stores/useThemeWorkbenchStore';
+import { useBrowserProfileStore } from '../stores/useBrowserProfileStore';
 import { useUpstreamHealthStore } from '../stores/useUpstreamHealthStore';
 import { bindHostCdpEvents, useHostCdpStore } from '../stores/useHostCdpStore';
 import { notify } from '../stores/useNotificationStore';
@@ -136,6 +137,13 @@ function bindStoreEvents() {
     StudioEvents.onExternalControlAction((event) => {
       if (event?.summary) {
         notify.info(event.summary);
+      }
+      const action = event?.action ?? '';
+      if (
+        (action.startsWith('browser_') || action === 'account_proxy' || action === 'outbound_proxy') &&
+        useBrowserProfileStore.getState().loaded
+      ) {
+        void useBrowserProfileStore.getState().refresh();
       }
     }),
     StudioEvents.onThemesUpdated(() => {

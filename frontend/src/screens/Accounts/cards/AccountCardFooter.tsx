@@ -43,7 +43,6 @@ export function AccountCardFooter(props: AccountCardFooterProps) {
         noteMode={viewConfig.noteMode}
         onOpenBankedResets={actions.onOpenBankedResets}
         onConfigureProxy={actions.onConfigureProxy}
-        onConfigureBrowser={actions.onConfigureBrowser}
         onEditNote={actions.onEditNote}
       />
       <div

@@ -155,6 +155,33 @@ function useAccountEntryDraft(
   };
 }
 
+function awaitOAuthCompletion(
+  t: ReturnType<typeof useTranslation>['t'],
+  setIsAuthorizing: (v: boolean) => void,
+  onSuccess: () => void,
+  onClose: () => void,
+) {
+  StudioApi.waitForOAuthResult(180)
+    .then((acc) => {
+      if (!acc) return;
+      notify.success(t('accountsAuthSuccess'));
+      setIsAuthorizing(false);
+      void useBrowserProfileStore.getState().refresh();
+      onSuccess();
+      onClose();
+    })
+    .catch((waitErr: unknown) => {
+      const msg = typeof waitErr === 'string' ? waitErr : (readErrorMessage(waitErr) || '');
+      if (/取消|cancel/i.test(msg)) return;
+      setIsAuthorizing(false);
+      if (msg) {
+        notify.error(t('accountsAddAuthIncomplete', { error: msg }));
+      } else {
+        console.warn('[AddAccountModal] waitForOAuthResult error:', waitErr);
+      }
+    });
+}
+
 function useAuthorizationFlow(
   { isOpen, onSuccess, onClose, reauthAccountId }: AddAccountModalProps,
   { setIsAuthorizing, setAuthUrl, triggerUrlCopy, t, authUrl, manualCallback,
@@ -165,48 +192,33 @@ function useAuthorizationFlow(
   const startOAuth = async (openBrowser: boolean) => {
     try {
       const opts = {
-        open_browser: openBrowser,
+        // 统一由前端经 useBrowserProfileStore.openExternalUrl 打开，确保失效回退与认证代理跳过提示完整触达用户。
+        open_browser: false,
         target: oauthBrowserTarget,
         auto_bind_account: !reauthAccountId && autoBindOAuthBrowser && oauthBrowserTarget.mode !== 'system_default',
       };
       const res = reauthAccountId
         ? await StudioApi.startAccountReauthorizationWithOptions(reauthAccountId, opts)
         : await StudioApi.startGoogleOAuthWithOptions(opts);
-      if (res && res.auth_url) {
-        setAuthUrl(res.auth_url);
-        setIsAuthorizing(true);
-
-        if (!openBrowser) {
-          if (await triggerUrlCopy('url', res.auth_url)) {
-            notify.success(t('noticeAuthLinkCopiedBrowser'));
-          } else {
-            notify.info(t('accountsAddAuthLinkReady'));
-          }
-        }
-
-        StudioApi.waitForOAuthResult(180)
-          .then((acc) => {
-            if (acc) {
-              notify.success(t('accountsAuthSuccess'));
-              setIsAuthorizing(false);
-              void useBrowserProfileStore.getState().refresh();
-              onSuccess();
-              onClose();
-            }
-          })
-          .catch((waitErr: unknown) => {
-            const msg = typeof waitErr === 'string' ? waitErr : (readErrorMessage(waitErr) || '');
-            if (/取消|cancel/i.test(msg)) return;
-            setIsAuthorizing(false);
-            if (msg) {
-              notify.error(t('accountsAddAuthIncomplete', { error: msg }));
-            } else {
-              console.warn('[AddAccountModal] waitForOAuthResult error:', waitErr);
-            }
-          });
-      } else {
+      if (!res || !res.auth_url) {
         notify.error(t('accountsAuthFailed'));
+        return;
       }
+      setAuthUrl(res.auth_url);
+      setIsAuthorizing(true);
+
+      if (openBrowser) {
+        void useBrowserProfileStore.getState().openExternalUrl(res.auth_url, {
+          accountId: reauthAccountId,
+          overrideTarget: oauthBrowserTarget,
+          silentSuccess: true,
+        });
+      } else if (await triggerUrlCopy('url', res.auth_url)) {
+        notify.success(t('noticeAuthLinkCopiedBrowser'));
+      } else {
+        notify.info(t('accountsAddAuthLinkReady'));
+      }
+      awaitOAuthCompletion(t, setIsAuthorizing, onSuccess, onClose);
     } catch (err: unknown) {
       notify.error(t('accountsAddErrorDetail', {
         summary: t('accountsAuthFailed'), error: readErrorMessage(err) || t('commonUnknownError'),

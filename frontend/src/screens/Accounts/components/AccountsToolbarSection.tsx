@@ -2,6 +2,7 @@ import React, { useEffect, useMemo } from 'react';
 import { AccountsTopBar } from './AccountsTopBar';
 import { AccountPoolDashboard } from './AccountPoolDashboard';
 import { TierFilterChips } from './TierFilterChips';
+import { BrowserProfilesEntryPill } from '../../../components/browser/BrowserProfilesEntryPill';
 import { QuotaValueEntryPill } from '../../../components/shared/QuotaValueEntryPill';
 import type { QuotaValueTierKey } from '../../../domain/usage/quotaValueLogic';
 import { noDragStyle, topBarDragRegionStyle } from '../../../utils/windowControls';
@@ -104,9 +105,15 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
       <AccountsToolbarHeading
         title={s.navAccounts}
         trailing={
-          <AccountsQuotaValueTrigger
-            modelTab={modelTab} tierFilter={tierFilter} isDark={isDark} onOpenQuotaValue={onOpenQuotaValue}
-          />
+          <div className="flex items-center gap-2">
+            <BrowserProfilesEntryPill
+              isDark={isDark}
+              onOpenManage={() => dialogs.setShowBrowserProfilesModal(true)}
+            />
+            <AccountsQuotaValueTrigger
+              modelTab={modelTab} tierFilter={tierFilter} isDark={isDark} onOpenQuotaValue={onOpenQuotaValue}
+            />
+          </div>
         }
       >
         <TierFilterChips options={list.tierFilterOptions} value={tierFilter} onChange={setTierFilter} />
@@ -146,7 +153,7 @@ export const AccountsToolbarSection: React.FC<AccountsToolbarSectionProps> = ({
         onSelectTag={setSelectedTag}
         onManageTags={() => dialogs.setShowManageTagsModal(true)}
         onOpenBrowserProfiles={() => dialogs.setShowBrowserProfilesModal(true)}
-        onOpenQuickLinks={() => dialogs.setShowQuickLinksModal(true)}
+        onOpenQuickLinks={() => { dialogs.setAccountForQuickLinks(null); dialogs.setShowQuickLinksModal(true); }}
         onOpenWakeDialog={() => { dialogs.setWakeAccountId(null); dialogs.setShowWakeModal(true); }}
         isWakeRunning={relay.accountWakeProgress?.is_running ?? false}
         wakeFinishedCount={relay.accountWakeProgress?.finished_count ?? 0}

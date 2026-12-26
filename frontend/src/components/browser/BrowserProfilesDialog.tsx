@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Globe, Plus, RefreshCw, Search } from 'lucide-react';
+import { Globe, Search } from 'lucide-react';
 import type {
   AccountInfo,
   BrowserEnvironmentSnapshot,
@@ -12,20 +12,20 @@ import { useAccountStore } from '../../stores/useAccountStore';
 import { notify } from '../../stores/useNotificationStore';
 import { readErrorMessage } from '../../utils/errorMessage';
 import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
-import { StudioButton } from '../ui/StudioButton';
 import { StudioSegmented } from '../ui/StudioSegmented';
 import { StudioTextField } from '../ui/StudioTextField';
-import { StudioTooltip } from '../ui/StudioTooltip';
 import {
   SYSTEM_DEFAULT_TARGET,
   formatProfileBytes,
   type BrowserEngine,
-  type BrowserProxyMode,
 } from '../../domain/browser/targetDisplay';
 import { BrowserManagedTab } from './BrowserManagedTab';
 import { BrowserSystemTab } from './BrowserSystemTab';
 import { BrowserKernelsTab } from './BrowserKernelsTab';
-import { ManagedProfileEditorPanel } from './ManagedProfileEditorPanel';
+import { BrowserDialogHeaderTools, SharedStorageFooter } from './BrowserDialogChrome';
+import { BrowserLaunchUrlsBar } from './BrowserLaunchUrlsBar';
+import { ManagedProfileEditorPanel, type ManagedProfileEditorSubmit } from './ManagedProfileEditorPanel';
+import { buildCreateProfileRequest, buildUpdateProfileRequest } from './BrowserProfileConfigForm';
 
 type BrowserDialogTab = 'managed' | 'system' | 'kernels';
 
@@ -34,8 +34,6 @@ interface BrowserProfilesDialogProps {
   initialTab?: BrowserDialogTab;
   initialCreateForAccountId?: string;
 }
-
-const DEFAULT_OPEN_URL = 'https://accounts.google.com/';
 
 function filterManagedProfiles(
   list: ManagedBrowserProfileView[],
@@ -48,6 +46,7 @@ function filterManagedProfiles(
     return (
       p.name.toLowerCase().includes(query) ||
       p.browser_name.toLowerCase().includes(query) ||
+      (p.detected_email ?? '').toLowerCase().includes(query) ||
       (p.note ?? '').toLowerCase().includes(query) ||
       bound.toLowerCase().includes(query)
     );
@@ -63,6 +62,21 @@ function filterSystemProfiles(list: SystemBrowserProfile[], query: string): Syst
       p.profile_directory.toLowerCase().includes(query) ||
       (p.detected_email ?? '').toLowerCase().includes(query),
   );
+}
+
+function useDialogLiveRefresh(refresh: () => Promise<BrowserEnvironmentSnapshot | null>) {
+  useEffect(() => {
+    void refresh();
+    const onFocus = () => void refresh();
+    window.addEventListener('focus', onFocus);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 5000);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.clearInterval(timer);
+    };
+  }, [refresh]);
 }
 
 function useBrowserDialogActions(
@@ -91,43 +105,25 @@ function useBrowserDialogActions(
   const submitEditor = async (
     mode: 'create' | 'edit',
     editing: ManagedBrowserProfileView | null,
-    payload: {
-      name: string;
-      browserId: string;
-      proxyMode: BrowserProxyMode;
-      note: string;
-      bindAccountId: string;
-      openImmediately: boolean;
-    },
+    payload: ManagedProfileEditorSubmit,
   ) => {
     setSubmitting(true);
     try {
       if (mode === 'create') {
-        const created = await store.getState().createManagedProfile({
-          name: payload.name,
-          browser_id: payload.browserId,
-          proxy_mode: payload.proxyMode,
-          note: payload.note,
-          bind_account_id: payload.bindAccountId,
-        });
+        const created = await store.getState().createManagedProfile(buildCreateProfileRequest(payload.draft));
         notify.success(t('browserToastCreated', { name: created.name }));
         onEditorClosed();
         onSwitchManagedTab();
         if (payload.openImmediately) {
-          await store.getState().openExternalUrl(DEFAULT_OPEN_URL, {
-            accountId: payload.bindAccountId,
+          await store.getState().launchBrowserSession({
+            accountId: payload.draft.bindAccountId,
             overrideTarget: { mode: 'managed_profile', profile_id: created.id },
           });
         }
       } else if (editing) {
-        const updated = await store.getState().updateManagedProfile({
-          id: editing.id,
-          name: payload.name,
-          proxy_mode: payload.proxyMode,
-          note: payload.note,
-          update_binding: true,
-          bind_account_id: payload.bindAccountId,
-        });
+        const updated = await store.getState().updateManagedProfile(
+          buildUpdateProfileRequest(editing.id, payload.draft, true),
+        );
         notify.success(t('browserToastUpdated', { name: updated.name }));
         onEditorClosed();
       }
@@ -192,7 +188,7 @@ function ManagedTabView({
       busyId={busyId}
       onCreateNew={onCreateNew}
       onOpen={(p) => {
-        void st.openExternalUrl(DEFAULT_OPEN_URL, {
+        void st.launchBrowserSession({
           accountId: p.bound_account_ids?.[0] ?? '',
           overrideTarget: { mode: 'managed_profile', profile_id: p.id },
         });
@@ -278,7 +274,7 @@ function BrowserDialogTabContent({
         accounts={accounts}
         hasQuery={query.length > 0}
         onOpen={(p) => {
-          void st.openExternalUrl(DEFAULT_OPEN_URL, {
+          void st.launchBrowserSession({
             overrideTarget: { mode: 'system_profile', browser_id: p.browser_id, profile_directory: p.profile_directory },
           });
         }}
@@ -312,33 +308,46 @@ function BrowserDialogTabContent({
   );
 }
 
-function BrowserDialogHeaderTools({
-  loading,
-  onRefresh,
-  onCreate,
+function BrowserTabsToolbar({
+  tab,
+  snapshot,
+  searchQuery,
+  onChangeTab,
+  onChangeQuery,
 }: {
-  loading: boolean;
-  onRefresh: () => void;
-  onCreate: () => void;
+  tab: BrowserDialogTab;
+  snapshot: BrowserEnvironmentSnapshot | null;
+  searchQuery: string;
+  onChangeTab: (next: BrowserDialogTab) => void;
+  onChangeQuery: (next: string) => void;
 }) {
   const { s } = useTranslation();
   return (
-    <div className="flex items-center gap-1.5">
-      <StudioTooltip text={s.browserRefreshScan}>
-        <button
-          type="button"
-          disabled={loading}
-          onClick={onRefresh}
-          className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border text-[var(--studio-text-secondary)] transition-colors hover:bg-black/5 disabled:opacity-50 dark:hover:bg-white/10"
-          style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent)' }}
-          aria-label={s.browserRefreshScan}
-        >
-          <RefreshCw size={14} className={loading ? 'animate-spin' : undefined} />
-        </button>
-      </StudioTooltip>
-      <StudioButton type="button" size="sm" variant="primary" icon={<Plus size={14} />} onClick={onCreate}>
-        {s.browserCreateManagedBtn}
-      </StudioButton>
+    <div className="flex flex-wrap items-center justify-between gap-2.5">
+      <StudioSegmented<BrowserDialogTab>
+        value={tab}
+        onChange={onChangeTab}
+        size="sm"
+        height={32}
+        options={[
+          { value: 'managed', label: `${s.browserTabManaged} (${snapshot?.managed_profiles.length ?? 0})` },
+          { value: 'system', label: `${s.browserTabSystem} (${snapshot?.system_profiles.length ?? 0})` },
+          { value: 'kernels', label: `${s.browserTabKernels} (${snapshot?.browsers.length ?? 0})` },
+        ]}
+      />
+      {tab !== 'kernels' && (
+        <StudioTextField
+          value={searchQuery}
+          onValueChange={onChangeQuery}
+          placeholder={s.browserSearchPlaceholder}
+          leadingIcon={<Search size={13} className="text-[var(--studio-text-muted)]" />}
+          clearable
+          onClear={() => onChangeQuery('')}
+          height={32}
+          fontSize={12}
+          className="w-full sm:w-[230px]"
+        />
+      )}
     </div>
   );
 }
@@ -348,7 +357,7 @@ export const BrowserProfilesDialog: React.FC<BrowserProfilesDialogProps> = ({
   initialTab = 'managed',
   initialCreateForAccountId,
 }) => {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const snapshot = useBrowserProfileStore((st) => st.snapshot);
   const loading = useBrowserProfileStore((st) => st.loading);
   const refresh = useBrowserProfileStore((st) => st.refresh);
@@ -360,10 +369,9 @@ export const BrowserProfilesDialog: React.FC<BrowserProfilesDialogProps> = ({
   const [editingProfile, setEditingProfile] = useState<ManagedBrowserProfileView | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [closingAll, setClosingAll] = useState(false);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  useDialogLiveRefresh(refresh);
 
   const accountsById = useMemo(() => new Map(accounts.map((acc) => [acc.id, acc])), [accounts]);
   const actions = useBrowserDialogActions(
@@ -373,25 +381,51 @@ export const BrowserProfilesDialog: React.FC<BrowserProfilesDialogProps> = ({
     () => setTab('managed'),
   );
   const openCreator = () => { setEditingProfile(null); setEditorMode('create'); };
-  const browsers = snapshot?.browsers ?? [];
+  const runningCount = useMemo(
+    () => (snapshot?.managed_profiles ?? []).filter((p) => p.is_running).length,
+    [snapshot],
+  );
+  const handleCloseAll = async () => {
+    setClosingAll(true);
+    try {
+      const closed = await useBrowserProfileStore.getState().closeAllManagedProfiles();
+      notify.success(t('browserToastClosedAll', { count: closed }));
+    } catch (err: unknown) {
+      actions.failToast(err);
+    } finally {
+      setClosingAll(false);
+    }
+  };
 
   return (
     <StudioDialogScaffold
       title={s.browserDialogTitle}
       subtitle={s.browserDialogSubtitle}
       icon={<Globe size={18} />}
-      maxWidth={780}
+      maxWidth={840}
       maxHeight="86vh"
       onDismiss={onClose}
-      headerAccessory={editorMode === 'none' ? <BrowserDialogHeaderTools loading={loading} onRefresh={() => void refresh()} onCreate={openCreator} /> : undefined}
-      actions={editorMode === 'none' ? <StudioButton type="button" variant="outlined" size="sm" onClick={onClose}>{s.commonClose}</StudioButton> : undefined}
+      headerAccessory={
+        editorMode === 'none' ? (
+          <BrowserDialogHeaderTools
+            loading={loading}
+            runningCount={runningCount}
+            closingAll={closingAll}
+            onCloseAll={() => void handleCloseAll()}
+            onRefresh={() => void refresh()}
+            onCreate={openCreator}
+          />
+        ) : undefined
+      }
+      actions={editorMode === 'none' ? <SharedStorageFooter snapshot={snapshot} onClose={onClose} onFail={actions.failToast} /> : undefined}
     >
       {editorMode !== 'none' ? (
         <ManagedProfileEditorPanel
           mode={editorMode}
           editingProfile={editingProfile}
-          browsers={browsers}
+          browsers={snapshot?.browsers ?? []}
           accounts={accounts}
+          localProxyHints={snapshot?.local_proxy_hints ?? []}
           initialAccountId={editorMode === 'create' ? initialCreateForAccountId : undefined}
           submitting={submitting}
           onCancel={() => { setEditorMode('none'); setEditingProfile(null); }}
@@ -399,32 +433,8 @@ export const BrowserProfilesDialog: React.FC<BrowserProfilesDialogProps> = ({
         />
       ) : (
         <div className="flex flex-col gap-3.5 py-1">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <StudioSegmented<BrowserDialogTab>
-              value={tab}
-              onChange={setTab}
-              size="sm"
-              height={32}
-              options={[
-                { value: 'managed', label: `${s.browserTabManaged} (${snapshot?.managed_profiles.length ?? 0})` },
-                { value: 'system', label: `${s.browserTabSystem} (${snapshot?.system_profiles.length ?? 0})` },
-                { value: 'kernels', label: `${s.browserTabKernels} (${browsers.length})` },
-              ]}
-            />
-            {tab !== 'kernels' && (
-              <StudioTextField
-                value={searchQuery}
-                onValueChange={setSearchQuery}
-                placeholder={s.browserSearchPlaceholder}
-                leadingIcon={<Search size={13} className="text-[var(--studio-text-muted)]" />}
-                clearable
-                onClear={() => setSearchQuery('')}
-                height={32}
-                fontSize={12}
-                className="w-full sm:w-[230px]"
-              />
-            )}
-          </div>
+          <BrowserTabsToolbar tab={tab} snapshot={snapshot} searchQuery={searchQuery} onChangeTab={setTab} onChangeQuery={setSearchQuery} />
+          {tab !== 'kernels' && <BrowserLaunchUrlsBar compact />}
           <BrowserDialogTabContent
             tab={tab}
             snapshot={snapshot}
