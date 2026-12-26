@@ -7,7 +7,7 @@ import { useThemeStore } from "../../stores/useThemeStore";
 import { useUpdateStore } from "../../stores/useUpdateStore";
 import { configSaveErrorMessage, runConfigSave } from "../../utils/configSave";
 import { useGatewayPort } from "./hooks/useGatewayPort";
-import { dragRegionStyle, noDragStyle, titleBarRightSafePadding } from "../../utils/windowControls";
+import { dragRegionStyle, noDragStyle } from "../../utils/windowControls";
 import { GeneralSettingsSection } from "./sections/GeneralSettingsSection";
 import { DataSettingsSection } from "./sections/DataSettingsSection";
 import { SubagentModelSettingsSection } from "./sections/SubagentModelSettingsSection";
@@ -157,17 +157,14 @@ function SettingsTabHeader({ developerMode, activeTab, setActiveTab }: SettingsT
 
   return (
     <header
-      className="z-20 shrink-0 border-b px-4 pt-5 pb-3 sm:px-6 lg:px-8 app-region-drag"
+      className="z-20 shrink-0 border-b titlebar-px-4 pt-5 pb-3 sm:titlebar-px-6 lg:titlebar-px-8 app-region-drag"
       data-app-region="drag"
       style={{
         ...dragRegionStyle,
         borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
       }}
     >
-      <div
-        className="flex w-full flex-wrap items-center gap-x-5 gap-y-2.5"
-        style={{ paddingRight: titleBarRightSafePadding() }}
-      >
+      <div className="flex w-full flex-wrap items-center gap-x-5 gap-y-2.5">
         <h1 className="shrink-0 text-xl font-bold tracking-tight text-[var(--studio-text-accent)] sm:text-2xl">
           {s.settingsTitle}
         </h1>

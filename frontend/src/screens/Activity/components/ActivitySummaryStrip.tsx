@@ -102,7 +102,7 @@ export const ActivityTopHeader: React.FC<ActivityTopHeaderProps> = ({
         </StudioTooltip>
       </>
     }
-    className="-mx-4 px-4 pt-4 pb-0 sm:-mx-5 sm:px-5"
+    className="-mx-4 titlebar-px-4 pt-4 pb-0 sm:-mx-5 sm:titlebar-px-5"
   />
 );
 

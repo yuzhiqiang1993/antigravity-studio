@@ -1,7 +1,7 @@
 import React from 'react';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { dragRegionStyle, noDragStyle, titleBarRightSafePadding } from '../../utils/windowControls';
+import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 
 interface PageHeaderProps {
   title: React.ReactNode;
@@ -47,7 +47,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
         <div
           className="flex items-center gap-2 shrink-0 app-region-no-drag"
           data-app-region="no-drag"
-          style={{ ...noDragStyle, marginRight: titleBarRightSafePadding() }}
+          style={noDragStyle}
         >
           {actions}
         </div>

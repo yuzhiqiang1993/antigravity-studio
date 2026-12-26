@@ -198,7 +198,7 @@ function SessionPageHeader({
   return (
     <PageHeader
       title={title}
-      className="-mx-4 px-4 pt-4 pb-0 sm:-mx-5 sm:px-5"
+      className="-mx-4 titlebar-px-4 pt-4 pb-0 sm:-mx-5 sm:titlebar-px-5"
       badge={
         <div className="flex items-center gap-2 shrink-0">
           <AnimatedCount

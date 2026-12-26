@@ -4,7 +4,7 @@ import { useTranslation } from '../../i18n';
 import { useConfigStore } from '../../stores/useConfigStore';
 import { useThemeWorkbenchStore } from '../../stores/useThemeWorkbenchStore';
 import { THEMES_REPO_URL } from '../../domain/update/projectLinks';
-import { dragRegionStyle, noDragStyle, titleBarRightSafePadding } from '../../utils/windowControls';
+import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 import { StudioSegmented } from '../../components/ui/StudioSegmented';
 import { StudioTooltip } from '../../components/ui/StudioTooltip';
 import { useCustomHostPathDialog } from '../../components/host/CustomHostPathDialog';
@@ -33,7 +33,7 @@ function ThemesRepoStarPill({
   return (
     <div
       data-app-region="no-drag"
-      style={{ ...noDragStyle, marginRight: titleBarRightSafePadding() }}
+      style={noDragStyle}
       className="ml-auto shrink-0"
     >
       <StudioTooltip text={s.hostThemeRepoStarTooltip} position="below" delay={200}>
@@ -72,7 +72,7 @@ function HostEnhanceHeader({
   const { s } = useTranslation();
   return (
     <header
-      className="z-20 shrink-0 border-b px-4 pt-5 pb-3 sm:px-6 lg:px-8 app-region-drag"
+      className="z-20 shrink-0 border-b titlebar-px-4 pt-5 pb-3 sm:titlebar-px-6 lg:titlebar-px-8 app-region-drag"
       data-app-region="drag"
       style={{
         ...dragRegionStyle,

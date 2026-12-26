@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./styles/ambient.css";
+@import "./styles/window.css";
 @import "./styles/topology.css";
 @import "./styles/animations.css";
 

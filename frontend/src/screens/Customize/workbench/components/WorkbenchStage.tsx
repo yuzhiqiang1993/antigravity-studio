@@ -169,7 +169,7 @@ function StageToolbar({
     );
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className={clsx('flex flex-wrap items-center justify-between gap-2', fullscreen && 'studio-preview-titlebar')}>
       <StudioSegmented<WorkbenchSceneId> size="sm" value={effectiveScene} onChange={onSceneChange} options={sceneOptions} />
       <div className="flex items-center gap-1.5">
         {effectiveScene !== 'compare' && (

@@ -1,5 +1,6 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
+import { isMyGo, runtime } from 'mygo-runtime'
 import { WindowTheme } from './hooks/useIsDarkTheme'
 import { ErrorBoundary } from './components/layout/ErrorBoundary'
 import { enforceTransparentViewport } from './tray/transparentViewport'
@@ -18,6 +19,11 @@ if (isTrayPopover || isTrayContextMenu) {
 
 const root = ReactDOM.createRoot(document.getElementById('root') as HTMLElement);
 const isTrayWindow = isTrayPopover || isTrayContextMenu;
+
+// Windows 主窗的三个标题栏按钮各占 46 DIP。只在 MyGo 尚未注入宽度时兜底，尊重全屏的 0px。
+if (!isTrayWindow && isMyGo() && runtime().platform === 'win32') {
+  document.documentElement.style.setProperty('--studio-caption-fallback', '138px');
+}
 
 function reloadCurrentView() {
   if (typeof window !== 'undefined') {

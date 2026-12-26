@@ -71,7 +71,7 @@ export const StudioDialogScaffold: React.FC<StudioDialogScaffoldProps> = ({
   icon,
   headerAccessory,
   maxWidth = 500,
-  maxHeight,
+  maxHeight = '88vh',
   height,
   contentClassName,
   actions,
@@ -87,18 +87,8 @@ export const StudioDialogScaffold: React.FC<StudioDialogScaffoldProps> = ({
 }) => {
   const { visible, cardRef } = useDialogFocus();
 
-  const resolvedMaxHeight =
-    maxHeight !== undefined
-      ? typeof maxHeight === 'number'
-        ? `${maxHeight}px`
-        : maxHeight
-      : '88vh';
-  const resolvedHeight =
-    height !== undefined
-      ? typeof height === 'number'
-        ? `${height}px`
-        : height
-      : undefined;
+  const resolvedMaxHeight = typeof maxHeight === 'number' ? `${maxHeight}px` : maxHeight;
+  const resolvedHeight = typeof height === 'number' ? `${height}px` : height;
 
   return (
     <StudioModalBackdrop
@@ -115,7 +105,8 @@ export const StudioDialogScaffold: React.FC<StudioDialogScaffoldProps> = ({
           width: `min(${maxWidth}px, 92vw)`,
           minWidth: Math.min(360, maxWidth),
           height: resolvedHeight,
-          maxHeight: resolvedMaxHeight,
+          // 对话框居中，按上下对称空间限制高度，避免大弹窗的关闭键落入系统按钮区。
+          maxHeight: `min(${resolvedMaxHeight}, 100vh - 2 * var(--studio-titlebar-height, 0px))`,
           backgroundColor: 'var(--md-sys-color-surface-container-high)',
           borderColor: 'var(--md-sys-color-outline-variant)',
           color: 'var(--studio-text-primary)',

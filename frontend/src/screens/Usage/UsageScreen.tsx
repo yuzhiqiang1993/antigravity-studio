@@ -5,7 +5,7 @@ import { useConfigStore } from '../../stores/useConfigStore';
 import { useUsageStore, type UsageSubView } from '../../stores/useUsageStore';
 import { useIsDarkTheme } from '../../hooks/useIsDarkTheme';
 import { useTranslation } from '../../i18n';
-import { noDragStyle, topBarDragRegionStyle } from '../../utils/windowControls';
+import { dragRegionStyle, noDragStyle } from '../../utils/windowControls';
 import { StudioDateRangePicker } from '../../components/ui/StudioDateRangePicker';
 import { StudioSegmented } from '../../components/ui/StudioSegmented';
 import { QuotaValueEntryPill } from '../../components/shared/QuotaValueEntryPill';
@@ -228,9 +228,9 @@ export const UsageScreen: React.FC<UsageScreenProps> = ({
     <div className="flex flex-col h-full overflow-hidden bg-transparent select-none">
       {/* 顶部统一主标题行：分段器紧邻标题便于直觉切换，总览态右侧附显眼套餐额度直达入口 */}
       <div
-        className="shrink-0 flex flex-wrap items-center justify-between gap-3 px-6 pt-3.5 pb-2 app-region-drag cursor-default z-20"
+        className="shrink-0 flex flex-wrap items-center justify-between gap-3 titlebar-px-6 pt-3.5 pb-2 app-region-drag cursor-default z-20"
         data-app-region="drag"
-        style={topBarDragRegionStyle('1.5rem')}
+        style={dragRegionStyle}
       >
         <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2">
           <h1
