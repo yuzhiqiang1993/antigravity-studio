@@ -48,6 +48,32 @@ func newFilterFixture(t *testing.T) (*store.ActivityStore, time.Time) {
 	return persistedActivityLogs(t, &official, &byokRedirect, &byokFailed, &title, &anthropic, &subagent), now
 }
 
+func TestActivityExcludingMonitoringKeepsUnclassifiedLogs(t *testing.T) {
+	var rows []*model.ActivityLog
+	for i, state := range []*string{nil, new(""), new("agent_monitoring"), new("title_generation")} {
+		rows = append(rows, &model.ActivityLog{ID: fmt.Sprint(i), Timestamp: 1000 + int64(i), Method: "POST", Path: "/v1/messages", StatusCode: 200, CompressionState: state})
+	}
+	db := persistedActivityLogs(t, rows...)
+	for _, tc := range []struct {
+		exclude, want []string
+	}{
+		{[]string{"agent_monitoring"}, []string{"3", "1", "0"}},
+		{[]string{"agent_monitoring", ""}, []string{"3"}},
+	} {
+		page, err := db.QueryLogsFilter(model.ActivityLogFilter{Page: 1, PageSize: 20, ExcludeCompressionStates: tc.exclude})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, row := range page.Items {
+			ids = append(ids, row.ID)
+		}
+		if !reflect.DeepEqual(ids, tc.want) || int(page.Total) != len(tc.want) || int(page.Statistics.TotalCount) != len(tc.want) {
+			t.Errorf("排除 %q 后得到 %v，总数 %d，统计 %d", tc.exclude, ids, page.Total, page.Statistics.TotalCount)
+		}
+	}
+}
+
 func TestRecentSessionActivityFiltersAndOrdering(t *testing.T) {
 	reader, _ := newFilterFixture(t)
 	const sessionID = "recent-session"

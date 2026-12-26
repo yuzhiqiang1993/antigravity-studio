@@ -42,7 +42,7 @@ arch=${platform#*/}
 out="build/$os-$arch"
 # MyGo replaces this target from staging on success. Do not erase an earlier good build on failure.
 [ ! -L build ] && [ ! -L "$out" ] || fail 'refusing a symlinked build directory'
-./node_modules/.bin/mygo build -platform "$platform"
+bun run build -platform "$platform"
 [ -d "$out" ] && [ ! -L "$out" ] || fail "missing or invalid MyGo output directory: $out"
 cd "$out"
 

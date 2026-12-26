@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/yuzhiqiang1993/antigravity-studio/internal/webview"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
@@ -18,6 +17,8 @@ import (
 
 // Deps 定义系统托盘控制器的依赖集合。
 type Deps struct {
+	StudioService             *service.StudioService
+	IsPrivate                 func() bool
 	TrayIconSolidMac          []byte
 	ConfigStore               *store.ConfigStore
 	AccountStore              *store.AccountStore
@@ -50,27 +51,25 @@ type Controller struct {
 	wg        sync.WaitGroup
 	closeOnce sync.Once
 
-	// flyoutMu 仅保护 flyout / menuFlyout 状态标志、恢复守卫引用、flyoutIdleTimer 与递增序列号本身，
+	// flyoutMu 仅保护 flyout / menuFlyout 状态标志、flyoutIdleTimer 与递增序列号本身，
 	// 严禁在持锁状态下调用任何阻塞的 mygo GUI 方法，避免与主线程回调死锁。
-	flyoutMu           sync.Mutex
-	flyout             *mygo.Window
-	flyoutRecovery     *webview.PageRecoveryGuard
-	flyoutIdleTimer    *time.Timer
-	flyoutIdleSeq      uint64
-	flyoutSeq          uint64
-	mainFlyoutWidth    int
-	mainFlyoutHeight   int
-	menuFlyout         *mygo.Window
-	menuFlyoutRecovery *webview.PageRecoveryGuard
-	menuFlyoutReady    bool
-	menuFlyoutSeq      uint64
-	menuFlyoutWidth    int
-	menuFlyoutHeight   int
-	pendingMenuShow    bool
+	flyoutMu         sync.Mutex
+	flyout           *mygo.Window
+	flyoutIdleTimer  *time.Timer
+	flyoutIdleSeq    uint64
+	flyoutSeq        uint64
+	mainFlyoutWidth  int
+	mainFlyoutHeight int
+	menuFlyout       *mygo.Window
+	menuFlyoutSeq    uint64
+	menuFlyoutWidth  int
+	menuFlyoutHeight int
+	pendingMenuShow  bool
 
 	flyoutVisible     atomic.Bool
 	menuFlyoutVisible atomic.Bool
 
+	traySurface
 	unsubEventBus   func()
 	offClick        func()
 	offRightClick   func()
@@ -124,6 +123,8 @@ func NewController(deps Deps) (*Controller, error) {
 		ctx:       ctx,
 		cancel:    cancel,
 	}
+
+	ctrl.startSurface()
 
 	if runtime.GOOS != "linux" {
 		ctrl.offClick = tray.OnClick(func() {
@@ -255,19 +256,9 @@ func (c *Controller) runLoop() {
 // Close 幂等注销监听并停止后台防抖协程（注意不要在此处调用 tray.Destroy）。
 func (c *Controller) Close() {
 	c.closeOnce.Do(func() {
+		c.cancel()
 		c.cancelFlyoutIdleTimer()
-		c.flyoutMu.Lock()
-		mainGuard := c.flyoutRecovery
-		menuGuard := c.menuFlyoutRecovery
-		c.flyoutRecovery = nil
-		c.menuFlyoutRecovery = nil
-		c.flyoutMu.Unlock()
-		if mainGuard != nil {
-			mainGuard.Stop()
-		}
-		if menuGuard != nil {
-			menuGuard.Stop()
-		}
+		c.stopSurface()
 		if c.unsubEventBus != nil {
 			c.unsubEventBus()
 		}
@@ -283,7 +274,6 @@ func (c *Controller) Close() {
 		if c.offThemeUpdated != nil {
 			c.offThemeUpdated()
 		}
-		c.cancel()
 		c.wg.Wait()
 	})
 }
@@ -348,6 +338,7 @@ func (c *Controller) refresh() {
 	}
 
 	// 3. 悬停提示
+	snap.ToolTip = c.trayTooltip(snap.ToolTip)
 	if snap.ToolTip != c.lastToolTip {
 		c.tray.SetToolTip(snap.ToolTip)
 		c.lastToolTip = snap.ToolTip

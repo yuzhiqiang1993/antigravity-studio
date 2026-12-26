@@ -13,8 +13,8 @@ const (
 	trayScaleMin           = 0.75
 	trayScaleMax           = 2.0
 	trayScaleDeadband      = 0.015
-	trayViewportMinCSSPx   = 100.0
-	trayMenuMaxCSSWidth    = 340.0
+	trayViewportMinWidth   = 100.0
+	trayMenuMaxWidth       = 340.0
 	trayMenuMinDIPWidth    = 220
 	trayMenuMaxDIPWidth    = 560
 	trayMenuMinDIPHeight   = 120
@@ -75,12 +75,11 @@ func defaultMenuFlyoutSize(scale float64) (int, int) {
 	return w, h
 }
 
-// resolveTrayFlyoutEffectiveScale 基于当前窗口 DIP 宽与前端 CSS 视口宽推算真实渲染倍率，
-// 分子分母同时抵消显示器物理 DPI，从而统一覆盖 Windows TextScaleFactor 与同源 WebView 缩放。
-func resolveTrayFlyoutEffectiveScale(actualDIPWidth int, viewportCSSWidth, fallbackTextScale float64) float64 {
+// 用窗口 DIP 和上报视口宽度换算实际渲染倍率，兼容系统文字大小与页面缩放。
+func resolveTrayFlyoutEffectiveScale(actualDIPWidth int, viewportWidth, fallbackTextScale float64) float64 {
 	fallback := normalizeTrayTextScale(fallbackTextScale)
-	if actualDIPWidth > 0 && !math.IsNaN(viewportCSSWidth) && !math.IsInf(viewportCSSWidth, 0) && viewportCSSWidth >= trayViewportMinCSSPx {
-		raw := float64(actualDIPWidth) / viewportCSSWidth
+	if actualDIPWidth > 0 && !math.IsNaN(viewportWidth) && !math.IsInf(viewportWidth, 0) && viewportWidth >= trayViewportMinWidth {
+		raw := float64(actualDIPWidth) / viewportWidth
 		if fallback <= 1.0 && math.Abs(raw-1.0) < trayScaleDeadband {
 			return 1.0
 		}
@@ -89,7 +88,7 @@ func resolveTrayFlyoutEffectiveScale(actualDIPWidth int, viewportCSSWidth, fallb
 	return fallback
 }
 
-// computeTrayFlyoutTargetSize 根据前端实测内容尺寸与视口宽度计算目标原生窗口 DIP 尺寸。
+// computeTrayFlyoutTargetSize 根据实测内容尺寸与视口宽度计算目标原生窗口 DIP 尺寸。
 func computeTrayFlyoutTargetSize(
 	kind string,
 	actualDIPWidth int,
@@ -97,23 +96,23 @@ func computeTrayFlyoutTargetSize(
 ) (int, int, bool) {
 	if math.IsNaN(contentWidth) || math.IsInf(contentWidth, 0) || contentWidth <= 0 ||
 		math.IsNaN(contentHeight) || math.IsInf(contentHeight, 0) || contentHeight <= 0 ||
-		math.IsNaN(viewportWidth) || math.IsInf(viewportWidth, 0) || viewportWidth < trayViewportMinCSSPx {
+		math.IsNaN(viewportWidth) || math.IsInf(viewportWidth, 0) || viewportWidth < trayViewportMinWidth {
 		return 0, 0, false
 	}
 
 	scale := resolveTrayFlyoutEffectiveScale(actualDIPWidth, viewportWidth, fallbackTextScale)
 	switch kind {
 	case trayFlyoutKindMenu:
-		cssW := math.Max(float64(trayContextMenuWidth), math.Min(contentWidth, trayMenuMaxCSSWidth))
-		cssH := math.Max(float64(trayContextMenuMinHeight), math.Min(contentHeight, float64(trayContextMenuMaxHeight)))
-		w := clampTrayDIP(int(math.Ceil(cssW*scale-1.0/128)), trayMenuMinDIPWidth, trayMenuMaxDIPWidth)
-		h := clampTrayDIP(int(math.Ceil(cssH*scale-1.0/128)), trayMenuMinDIPHeight, trayMenuMaxDIPHeight)
+		baseW := math.Max(float64(trayContextMenuWidth), math.Min(contentWidth, trayMenuMaxWidth))
+		baseH := math.Max(float64(trayContextMenuMinHeight), math.Min(contentHeight, float64(trayContextMenuMaxHeight)))
+		w := clampTrayDIP(int(math.Ceil(baseW*scale-1.0/128)), trayMenuMinDIPWidth, trayMenuMaxDIPWidth)
+		h := clampTrayDIP(int(math.Ceil(baseH*scale-1.0/128)), trayMenuMinDIPHeight, trayMenuMaxDIPHeight)
 		return w, h, true
 	case trayFlyoutKindPanel:
-		cssW := math.Max(float64(trayFlyoutWidth), contentWidth)
-		cssH := math.Max(float64(trayFlyoutHeight), contentHeight)
-		w := clampTrayDIP(int(math.Ceil(cssW*scale-1.0/128)), trayPanelMinDIPWidth, trayPanelMaxDIPWidth)
-		h := clampTrayDIP(int(math.Ceil(cssH*scale-1.0/128)), trayPanelMinDIPHeight, trayPanelMaxDIPHeight)
+		baseW := math.Max(float64(trayFlyoutWidth), contentWidth)
+		baseH := math.Max(float64(trayFlyoutHeight), contentHeight)
+		w := clampTrayDIP(int(math.Ceil(baseW*scale-1.0/128)), trayPanelMinDIPWidth, trayPanelMaxDIPWidth)
+		h := clampTrayDIP(int(math.Ceil(baseH*scale-1.0/128)), trayPanelMinDIPHeight, trayPanelMaxDIPHeight)
 		return w, h, true
 	default:
 		return 0, 0, false
@@ -155,18 +154,6 @@ func (c *Controller) desiredMainFlyoutSize() (int, int) {
 	return w, h
 }
 
-func (c *Controller) desiredMenuFlyoutSize() (int, int) {
-	scale := c.currentTextScale()
-	defW, defH := defaultMenuFlyoutSize(scale)
-	c.flyoutMu.Lock()
-	w, h := c.menuFlyoutWidth, c.menuFlyoutHeight
-	c.flyoutMu.Unlock()
-	if w <= 0 || h <= 0 {
-		return defW, defH
-	}
-	return w, h
-}
-
 func (c *Controller) setStoredFlyoutSize(kind string, w, h int) {
 	c.flyoutMu.Lock()
 	switch kind {
@@ -178,7 +165,7 @@ func (c *Controller) setStoredFlyoutSize(kind string, w, h int) {
 	c.flyoutMu.Unlock()
 }
 
-// SyncFlyoutSize 接收托盘页面实测尺寸并按真实缩放倍率同步调整对应原生浮窗大小。
+// SyncFlyoutSize 保留页面实测尺寸桥接，原生菜单由 FitContent 自行量测。
 func (c *Controller) SyncFlyoutSize(kind string, contentWidth, contentHeight, viewportWidth float64) {
 	var target *mygo.Window
 	var lastW, lastH int
@@ -246,6 +233,6 @@ func (c *Controller) onThemePreferencesUpdated() {
 		f.SetSize(mainW, mainH)
 	}
 	if mf != nil && !mf.IsDestroyed() {
-		mf.SetSize(menuW, menuH)
+		c.sizeMenu(mf)
 	}
 }

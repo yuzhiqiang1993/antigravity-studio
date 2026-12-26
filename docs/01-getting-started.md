@@ -14,10 +14,10 @@ Studio 是装在你电脑上的本地网关。Antigravity 客户端（App、IDE�
 | :--- | :--- | :--- |
 | macOS（Apple 芯片） | `Antigravity-Studio-<version>-macos-arm64.dmg` | 打开 DMG，拖进「应用程序」 |
 | macOS（Intel） | `Antigravity-Studio-<version>-macos-x64.dmg` | 同上 |
-| Windows（x64） | `Antigravity-Studio-<version>-windows-x64.exe` | 双击安装。依赖 Edge WebView2，Win10/11 一般自带 |
+| Windows（x64） | `Antigravity-Studio-<version>-windows-x64.exe` | 双击安装。原生版无需 WebView2，旧版需要 Edge WebView2 运行库 |
 | Linux | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Debian / Ubuntu 用 `.deb`，其他发行版解压 `.tar.gz` |
 
-M 系列 Mac 别下 x64 包。能跑，走 Rosetta，白耗资源。
+Mac 需要 macOS 13 或更高版本。M 系列芯片选 `arm64` 包，避免通过 Rosetta 转译。
 
 ## 第一次打开被拦了
 
@@ -43,6 +43,8 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 SmartScreen 蓝框点「更多信息」→「仍要运行」。被 Defender 隔离的话，把安装目录 `%LOCALAPPDATA%\Programs\Antigravity Studio` 加进排除项。按目录排除就行，别按威胁类型全局放行。
 
 ### Linux
+
+当前源码默认构建原生桌面版，需要 GTK 4.14 或更高版本。旧版 WebView 构建还需要 WebKitGTK 6.0。Ubuntu 24.04 和 Debian 13 的软件源提供这些依赖。用 `.tar.gz` 安装时也要准备对应的依赖。
 
 ```bash
 sudo apt install ./Antigravity-Studio-<version>-linux-x64.deb

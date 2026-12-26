@@ -1,0 +1,159 @@
+package accounts
+
+import (
+	"slices"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
+)
+
+// 模型切换、密度、套餐筛选同时变化时按此顺序决定动画，搜索和额度刷新不触发入场。
+func (v *page) results() {
+	type mode struct {
+		tab     int
+		compact bool
+		tier    string
+	}
+	animation := ui.Animation{Duration: 260 * time.Millisecond, Ease: powerOut}
+	x, y, scale, opacity := ui.NewAnimated(0, animation), ui.NewAnimated(0, animation), ui.NewAnimated(1, animation), ui.NewAnimated(1, animation)
+	ui.Watch(func() mode { return mode{v.tab.Get(), v.prefs.Get().compact, v.group.Get()} }, func(next, old mode) {
+		if old.tier == "" {
+			return
+		}
+		dx, dy, zoom, alpha := float32(0), float32(8), float32(1), float32(.35)
+		a := animation
+		switch {
+		case next.tab != old.tab:
+			dx, dy, alpha = float32(next.tab-old.tab)*16, 0, .2
+		case next.compact != old.compact:
+			zoom = .985
+			if next.compact {
+				dy = -8
+			}
+			a.Duration = 320 * time.Millisecond
+		}
+		x.Jump(dx)
+		y.Jump(dy)
+		scale.Jump(zoom)
+		opacity.Jump(alpha)
+		x.Animate(0, a)
+		y.Animate(0, a)
+		scale.Animate(1, a)
+		opacity.Animate(1, a)
+	})
+	frame := ui.Column().Style(s.Width(s.Fill), s.MinHeight(0), s.Grow(1), ui.LivePose(ui.AnimatedPose{X: x, Y: y, Scale: scale}), ui.LiveOpacity(opacity))
+	size := frame.Size()
+	frame.Children(func() {
+		ui.Show(func() bool { return len(v.visible.Get()) > 0 }, func() { v.grid(size) }, v.empty)
+	})
+}
+
+func cardColumns(width float32, compact bool) int {
+	limits := []float32{560, 860, 1220}
+	if compact {
+		limits = []float32{480, 740, 1000, 1320}
+	}
+	for i, minWidth := range limits {
+		if width < minWidth {
+			return i + 1
+		}
+	}
+	return len(limits) + 1
+}
+
+// 按行虚拟化，行内卡片由最高的内容撑开，备注、代理和重置券同时存在也不裁切。
+func (v *page) grid(size ui.Reader[ui.Size]) {
+	type cardRow [5]*entry
+	columns := ui.NewMemo(func() int { return cardColumns(size.Get().Width, v.prefs.Get().compact) })
+	ui.Dynamic(func() {
+		pref, tab, n := v.prefs.Get(), v.tab.Get(), columns.Get()
+		gap := float32(16)
+		if pref.compact {
+			gap = 12
+		}
+		rows := func() []cardRow {
+			accounts := v.visible.Get()
+			out := make([]cardRow, 0, (len(accounts)+n-1)/n)
+			for group := range slices.Chunk(accounts, n) {
+				var row cardRow
+				copy(row[:], group)
+				out = append(out, row)
+			}
+			return out
+		}
+		ui.List(rows, func(row cardRow) string { return row[0].ID }, func(row cardRow, _ ui.ListRow) {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Stretch), s.Gap(gap), s.Padding(0, 0, gap, 0)).Children(func() {
+				for _, e := range row[:n] {
+					if e == nil {
+						ui.Box().Style(stretch)
+						continue
+					}
+					v.card(e, tab, pref)
+				}
+			})
+		}).EstimatedRowHeight(264).Label(v.T("navAccounts")).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(8, 0, 48, 0))
+	})
+}
+
+func (v *page) card(e *entry, tab int, pref preferences) {
+	family := []string{gemini, claude}[tab]
+	serving := ui.NewMemo(func() bool { return v.sessionCount(e, family) > 0 })
+	frame := ui.Column().Group().Label(v.Mask(e.Profile.Email)).Style(stretch, s.FontSize(13), s.Padding(14, 16), s.Gap(8), s.Radius(16),
+		s.When(pref.compact, s.Padding(10, 12), s.Gap(6), s.Radius(12), s.MinHeight(112)), cardFrame(e, serving, tab))
+	v.cardMenu(ui.ContextMenuBase(frame, ui.NewSignal(false)), e)
+	decorate(frame, serving, e, tab, pref.compact)
+	frame.Children(func() {
+		v.identity(e, tab, pref)
+		if e.issue != "" {
+			v.issueCard(e, tab, pref.compact)
+		} else {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.When(!pref.compact, s.Padding(2, 0))).Children(func() {
+				if pref.runtime {
+					v.status(e, tab, pref.compact)
+				}
+				v.quotaMatrix(e, tab, pref)
+				v.features(e, tab, pref)
+			})
+			if !v.Private && pref.tags && len(e.Tags) > 0 {
+				v.tagChips(e, pref.compact)
+			}
+			if d := v.data.Peek(); pref.diagnostics && d != nil && d.developer {
+				v.diagnostics(e.windows[tab], tab)
+			}
+		}
+		v.assets(e, pref)
+		v.cardFooter(e, pref)
+	})
+}
+
+func (v *page) issueCard(e *entry, tab int, compact bool) {
+	keys := issueText(e.issue)
+	tone := bad
+	if e.issue == "accountsBadgeRestricted" || e.issue == "accountsBadgeRegionUnsupported" {
+		tone = warn
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Padding(10), s.Radius(10), s.BorderWidth(1), s.BorderColor(tone.Alpha(.25)), s.Background(tone.Alpha(.06)), s.Margin(s.AutoMargin, 0)).Children(func() {
+		ui.Row().Style(line, s.TextColor(tone), s.FontWeight(s.Semibold)).Children(func() {
+			switch e.issue {
+			case "accountsBadgeExpired":
+				kit.Icon("log-in", 15)
+			case "accountsBadgeSuspendedAccount":
+				kit.Icon("ban", 15)
+			case "accountsBadgeRestricted":
+				kit.Icon("shield-alert", 15)
+			default:
+				kit.Icon("circle-alert", 15)
+			}
+			ui.Text(v.T(e.issue)).Style(stretch, s.SingleLine(true))
+		})
+		ui.Text(v.T(keys[0])).Style(s.FontSize(12), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted), s.When(compact, s.MaxLines(2))).Tooltip(v.T(keys[1]))
+		kit.Toolbar(func() {
+			if e.issue == "accountsBadgeExpired" {
+				ui.PrimaryButton(v.T("accountsAnomalyReauthAction")).Style(s.FontSize(12)).OnClick(func() { v.authorize(e, false) })
+			}
+			ui.Button(v.T("accountsAnomalyViewDetails")).Style(s.FontSize(12)).OnClick(func() { v.details(e, tab) })
+		})
+	})
+}

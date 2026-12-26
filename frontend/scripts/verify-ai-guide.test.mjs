@@ -21,7 +21,7 @@ test('打开指南只读取本机状态；一键安装按需启用并跳过受�
   const info = { enabled: false, running: false, cli_status: 'missing', skill_targets: targets };
   let failEnable = true;
   globalThis.mygo = {
-    call: async (method, ...args) => {
+    callWith: async (method, args) => {
       calls.push([method, ...args]);
       switch (method) {
         case 'StudioService.GetLocalControlInfo': return structuredClone(info);

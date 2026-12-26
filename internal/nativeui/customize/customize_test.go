@@ -1,0 +1,315 @@
+package customize
+
+import (
+	"encoding/base64"
+	"image"
+	"image/color"
+	"strings"
+	"testing"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+)
+
+func TestPreviewAssets(t *testing.T) {
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><defs><filter id="f"><feGaussianBlur stdDeviation="3"/></filter></defs><rect width="10" height="10" filter="url(#f)"/></svg>`
+	art := decodeArt("data:image/svg+xml;base64,"+base64.StdEncoding.EncodeToString([]byte(svg)), 480, false)
+	if art.source == nil || !strings.Contains(strings.ToLower(strings.Join(art.unsupported, ",")), "filter") {
+		t.Fatalf("SVG 缺失特性未提示 %v", art)
+	}
+	for _, raw := range []string{"", "data:image/png;base64,?", "https://example.invalid/test.svg"} {
+		if decodeArt(raw, 480, false).source != nil {
+			t.Fatal("无效输入不应生成图像")
+		}
+	}
+	// 本地生成的 128 × 80 无损 WebP，覆盖共享解码器注册和第五行等待帧。
+	const webp = "data:image/webp;base64,UklGRiQAAABXRUJQVlA4TBcAAAAvf8ATEAfQrZIUtLRhABLC//1SRP9TfwA="
+	if !validSprite(webp) || decodeArt(webp, 480, true).source == nil || validSprite(strings.Replace(webp, "webp", "png", 1)) {
+		t.Fatal("WebP 精灵解码或格式校验异常")
+	}
+	for _, rows := range []int{4, 5, 8, 10} {
+		start := 0
+		if rows >= 8 {
+			start = rows / 2
+		}
+		frame := spriteFrame(512, rows*64, true, "thinking", 5)
+		if frame.X != 7*64 || frame.Y != float32((start+3)*64) {
+			t.Fatalf("思考帧 %d %v", rows, frame)
+		}
+		wait := spriteFrame(512, rows*64, true, "waitConfirm", 2)
+		row := 2
+		if rows == 5 || rows == 10 {
+			row = 4
+		}
+		if wait.Y != float32((start+row)*64) {
+			t.Fatalf("等待帧 %d %v", rows, wait)
+		}
+	}
+	photo := image.NewRGBA(image.Rect(0, 0, 2, 1))
+	photo.Set(0, 0, color.White)
+	photo.Set(1, 0, color.Black)
+	if renderCrop(photo, crop{x: 100, zoom: 100}, 1, 1).RGBAAt(0, 0).R != 0 {
+		t.Fatal("应裁切最右侧")
+	}
+	data, err := jpegURL(renderCrop(photo, crop{x: 50, zoom: 125, blur: 10, wash: 30, tint: s.Hex("#0369a1")}, 480, 270))
+	if err != nil || decodeArt(data, 256, false).source == nil {
+		t.Fatalf("处理后位图不能预览 %v", err)
+	}
+}
+
+// 只挂载内存视图，不构造服务或访问宿主目录。
+func TestWorkbenchRoundTrip(t *testing.T) {
+	var g *gallery
+	tt := ui.NewTester(func() {
+		g = newGallery(kit.NewPage(nil, nil, "zh-CN", false, nil))
+		g.local = ui.NewSignal(&model.ThemeCatalogSnapshot{DiscoverAppPlugins: true})
+		g.loading = ui.NewSignal(false)
+		g.fetching = ui.NewSignal(false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12)).Children(func() {
+			ui.DynamicOn(g.editor.Get, func(e *workbench) {
+				if e == nil {
+					g.view()
+				} else {
+					e.view()
+				}
+			})
+		})
+	}, 1080, 700)
+	defer tt.Close()
+	tt.Frame()
+	click := func(text string) {
+		t.Helper()
+		if err := tt.Click(text); err != nil {
+			t.Fatalf("%q %v %q", text, err, tt.Texts())
+		}
+		tt.Advance(time.Second)
+	}
+	click(g.T("hostThemeCreateBtn"))
+	e := g.editor.Peek()
+	if e == nil {
+		t.Fatal("未进入主题编辑")
+	}
+	key := "themeWorkbenchGenerateDark"
+	if e.current().Mode == "dark" {
+		key = "themeWorkbenchGenerateLight"
+	}
+	click("+ " + g.T(key))
+	if len(e.doc.Peek().Variants) != 2 || e.variant.Peek() != 1 {
+		t.Fatal("未生成并切换明暗配对")
+	}
+	click(g.T("themeWorkbenchSceneCompare"))
+	click(g.T("themeWorkbenchTabSyntax"))
+	click(g.T("themeWorkbenchSceneChat"))
+	click(g.T("themeWorkbenchTabWallpaper"))
+	click(g.T("themeWorkbenchTabSource"))
+	click(g.T("themeWorkbenchJsonTitle"))
+	original := e.current()
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("{")
+	tt.Frame()
+	if e.sourceIssue.Peek() == "" || e.current().Seeds.Primary != original.Seeds.Primary {
+		t.Fatal("不完整的 JSON 未提示或写入草稿")
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type(strings.Replace(sourceJSON(original), original.Seeds.Primary, "#194fa2", 1))
+	tt.Frame()
+	if e.sourceIssue.Peek() != "" || e.current().Seeds.Primary != "#194fa2" {
+		t.Fatalf("合法源码未刷新变体 %q %q", e.sourceIssue.Peek(), e.current().Seeds.Primary)
+	}
+	click(g.T("themeWorkbenchUndo"))
+	if e.current().Seeds.Primary != original.Seeds.Primary {
+		t.Fatal("未撤销源码更改")
+	}
+	click(g.T("themeWorkbenchTabColors"))
+	click("primary")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("#9654ab")
+	tt.Frame()
+	if e.current().Seeds.Primary != "#9654ab" {
+		t.Fatalf("主题色未更新 %q", e.current().Seeds.Primary)
+	}
+	click(g.T("themeWorkbenchUndo"))
+	if e.current().Seeds.Primary == "#9654ab" {
+		t.Fatal("未能撤销连续输入")
+	}
+	click(g.T("themeWorkbenchUndo"))
+	if len(e.doc.Peek().Variants) != 1 {
+		t.Fatal("未能撤销配对")
+	}
+	click(g.T("themeWorkbenchBack"))
+	click(g.T("commonCancel"))
+	if g.editor.Peek() == nil {
+		t.Fatal("取消丢弃后应保留草稿")
+	}
+	click(g.T("themeWorkbenchBack"))
+	click(g.T("commonConfirm"))
+	if g.editor.Peek() != nil {
+		t.Fatal("确认后应返回画廊")
+	}
+	if writes := tt.OwnedWrites(); len(writes) > 0 {
+		t.Errorf("错误位置写入信号 %v", writes)
+	}
+	if reads := tt.Untracked(); len(reads) > 0 {
+		t.Errorf("存在未跟踪读取 %v", reads)
+	}
+}
+
+func TestCommunityCopyPreservesAssets(t *testing.T) {
+	v := baseVariant("dawn", "Dawn", "light")
+	v.Wallpapers.Home = &model.ThemeWallpaperSpec{Src: "assets/home.svg", Opacity: .5, OpacityDefault: .6, OpacityStrong: .2}
+	pack := model.EditableThemePack{PackID: "dawn", ReadOnly: true, Variants: []model.EditableThemeVariant{v},
+		Manifest:      model.ThemePackManifest{DisplayName: "Dawn", UID: "artist/dawn", ComposerPet: &model.ThemeComposerPet{Sprite: "assets/pet.png"}},
+		WallpaperURLs: map[string]string{"assets/home.svg": "home"}, PetSpriteURLs: map[string]string{"assets/pet.png": "sprite"}}
+	var e *workbench
+	tt := ui.NewTester(func() {
+		g := newGallery(kit.NewPage(nil, nil, "zh-CN", false, nil))
+		g.editPack(card{ThemePackSummary: model.ThemePackSummary{Source: community, PackID: "dawn", UID: "artist/dawn"}}, pack)
+		e = g.editor.Peek()
+	}, 1080, 700)
+	defer tt.Close()
+	tt.Frame()
+	e.change("", func(d *draft, v *model.EditableThemeVariant) { assignImage(d, v, "home", "new", ".png", 0) })
+	d := e.doc.Peek()
+	if d.PackID == "dawn" || d.SourcePackID != "dawn" || d.Manifest.UID != "local/"+d.PackID || d.Manifest.ComposerPet == nil || d.InlineWallpapers["assets/pet.png"] != "sprite" {
+		t.Fatal("社区主题副本身份或精灵丢失")
+	}
+	if wallOpacity(*e.current().Wallpapers.Home, true) != .2 || v.Wallpapers.Home.Src != "assets/home.svg" {
+		t.Fatal("替换壁纸破坏原包或强对比度")
+	}
+	e.undo()
+	if !e.doc.Peek().readOnly || e.doc.Peek().dirty || e.current().ID != v.ID || e.current().Wallpapers.Home.Src != "assets/home.svg" {
+		t.Fatal("撤销后未恢复只读原版")
+	}
+}
+
+func TestGalleryFilteringAndActionTargets(t *testing.T) {
+	var g *gallery
+	tt := ui.NewTester(func() {
+		g = newGallery(kit.NewPage(nil, nil, "zh-CN", false, nil))
+		g.loading = ui.NewSignal(false)
+		g.fetching = ui.NewSignal(false)
+		g.local = ui.NewSignal(&model.ThemeCatalogSnapshot{DiscoverAppPlugins: true, Packs: []model.ThemePackSummary{
+			{Source: plugin, PackID: "installed-id", DisplayName: "Aurora", CanUninstall: true, HasLight: true, HasDark: true, InstalledInApp: true},
+			{Source: model.ThemeSourcePack, PackID: "installed-id", DisplayName: "Legacy"},
+		}})
+		g.cloud = ui.NewSignal(&model.CommunityThemeCatalog{Themes: []model.CommunityThemeItem{
+			{ID: "catalog-id", UID: "artist/name", InstalledPackID: "installed-id", InstalledInApp: true, HasLight: true, HasDark: true, DisplayName: "Dawn", HasComposerPet: true, AuthorName: "Artist", SearchAliases: []string{"sunrise"},
+				Variants: []model.ThemeVariantSummary{{Mode: "dark", Preview: model.ThemePreviewPalette{Background: "#121212", Foreground: "#efefef", Primary: "#bedffe"}}}},
+			{ID: "another-id", DisplayName: "Sunset", AuthorName: "Other"},
+		}})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12)).Children(g.view)
+	}, 1080, 700)
+	defer tt.Close()
+	tt.Frame()
+	click := func(key string) {
+		t.Helper()
+		if err := tt.Click(g.T(key)); err != nil {
+			t.Fatalf("%s %v %q", key, err, tt.Texts())
+		}
+		tt.Advance(time.Second)
+	}
+	if g.tab.Peek() != discover {
+		t.Fatal("画廊应默认进入主题广场")
+	}
+	click("hostThemeTabDiscover")
+	if !tt.HasText("Dawn") || !tt.HasText("Sunset") {
+		t.Fatal("社区卡片未显示")
+	}
+	click("hostThemeFilterPet")
+	if !tt.HasText("Dawn") || tt.HasText("Sunset") {
+		t.Fatal("精灵筛选未生效")
+	}
+	tt.Resize(780, 600)
+	tt.Frame()
+	click("hostThemeApplyBtn")
+	if c := g.apply.Peek(); c == nil || c.installedID() != "installed-id" {
+		t.Fatal("社区安装目录未正确映射")
+	}
+	click("commonCancel")
+	if g.apply.Peek() != nil {
+		t.Fatal("取消后主题菜单状态未清理")
+	}
+	click("hostThemeApplyBtn")
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(time.Second)
+	if g.apply.Peek() != nil {
+		t.Fatal("Escape 关闭菜单后仍保留应用目标")
+	}
+	click("hostThemeApplyBtn")
+	g.query.Set("no-such-theme")
+	tt.Advance(time.Second)
+	if g.apply.Peek() != nil {
+		t.Fatal("筛选移除当前卡片后仍保留应用目标")
+	}
+	click("hostThemeClearFilterBtn")
+	click("hostThemeSearchPlaceholder")
+	tt.Type("sunrise")
+	tt.Frame()
+	if !tt.HasText("Dawn") || tt.HasText("Sunset") {
+		t.Fatal("主题别名搜索未生效")
+	}
+	click("hostThemeBatchBtn")
+	if err := tt.Click("Dawn"); err != nil {
+		t.Fatal(err)
+	}
+	if !g.selection.PeekHas(community + ":catalog-id") {
+		t.Fatal("批量选择未写入")
+	}
+	if !tt.HasText(g.count("hostThemeBatchUninstallBtn", 1)) {
+		t.Fatal("已安装的社区主题未匹配到可卸载的本地插件")
+	}
+	locked := *g.local.Peek()
+	locked.Packs = append([]model.ThemePackSummary(nil), locked.Packs...)
+	locked.Packs[0].CanUninstall = false
+	g.local.Set(&locked)
+	tt.Frame()
+	if tt.HasText(g.count("hostThemeBatchUninstallBtn", 1)) {
+		t.Fatal("本地权限变化后仍允许卸载")
+	}
+	click("hostThemeTabLocal")
+	if g.selection.PeekLen() != 0 || !tt.HasText("Legacy") {
+		t.Fatal("跨来源保留了过期选择")
+	}
+	if writes := tt.OwnedWrites(); len(writes) > 0 {
+		t.Errorf("错误位置写入信号 %v", writes)
+	}
+	if reads := tt.Untracked(); len(reads) > 0 {
+		t.Errorf("存在未跟踪读取 %v", reads)
+	}
+}
+
+func TestGalleryLoadRecovery(t *testing.T) {
+	var g *gallery
+	tt := ui.NewTester(func() {
+		g = newGallery(kit.NewPage(nil, nil, "zh-CN", false, nil))
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(g.view)
+	}, 1080, 700)
+	defer tt.Close()
+	tt.Frame()
+	if tt.HasText(g.T("hostThemeFilterEmpty")) {
+		t.Fatal("加载过程中错误显示了筛选空态")
+	}
+	g.loading.Set(false)
+	g.fetching.Set(false)
+	g.cloud.Set(&model.CommunityThemeCatalog{Error: "offline"})
+	tt.Frame()
+	if !tt.HasText(g.T("hostThemeCommunityRetryBtn")) || tt.HasText(g.T("hostThemeFilterEmpty")) {
+		t.Fatal("首次拉取失败应只显示错误和重试")
+	}
+	g.cloud.Set(&model.CommunityThemeCatalog{Error: "offline", FromCache: true, Themes: []model.CommunityThemeItem{{ID: "cached", DisplayName: "Aurora"}}})
+	tt.Frame()
+	if !tt.HasText(g.T("hostThemeCommunityOfflineNotice")) || !tt.HasText("Aurora") {
+		t.Fatal("离线回退时应保留缓存主题")
+	}
+	g.cloud.Set(&model.CommunityThemeCatalog{Themes: []model.CommunityThemeItem{{ID: "live", DisplayName: "Dawn"}}})
+	tt.Advance(time.Second)
+	if tt.HasText(g.T("hostThemeCommunityRetryBtn")) || tt.HasText("Aurora") || !tt.HasText("Dawn") {
+		t.Fatal("重新拉取后仍停留在旧状态")
+	}
+	if reads := tt.Untracked(); len(reads) > 0 {
+		t.Errorf("未跟踪读取 %v", reads)
+	}
+}

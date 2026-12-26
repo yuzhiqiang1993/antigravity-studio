@@ -4,7 +4,6 @@ import (
 	"log"
 
 	"github.com/egoist/mygo"
-	"github.com/yuzhiqiang1993/antigravity-studio/internal/webview"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -80,9 +79,8 @@ func (a *desktopApp) ensureMainWindow() *mygo.Window {
 		winHeight = DefaultWindowHeight
 	}
 
-	mainWindow := mygo.NewWindow(mygo.WindowOptions{
+	mainWindow := a.createWindow(mygo.WindowOptions{
 		Title:           model.AppName,
-		URL:             "/",
 		Width:           winWidth,
 		Height:          winHeight,
 		MinWidth:        MinWindowWidth,
@@ -96,33 +94,14 @@ func (a *desktopApp) ensureMainWindow() *mygo.Window {
 	a.isWindowMinimized.Store(false)
 	service.SetMainWindow(a.studioService, mainWindow)
 
-	guard := webview.BindWindowRecovery(
-		mainWindow,
-		"main",
-		"/",
-		a.isMainWindowVisibleOnScreen,
-		a.isQuitting.Load,
-		nil,
-		nil,
-	)
-	if prev := a.mainWinRecoveryPtr.Swap(guard); prev != nil {
-		prev.Stop()
+	mainWindow.OnMinimize(func() { a.isWindowMinimized.Store(true) })
+	onVisible := func() {
+		a.isWindowMinimized.Store(false)
+		a.recoverWindow()
 	}
-	mainWindow.OnMinimize(func() {
-		a.isWindowMinimized.Store(true)
-	})
-	mainWindow.OnRestore(func() {
-		a.isWindowMinimized.Store(false)
-		guard.EnsureRecovered()
-	})
-	mainWindow.OnShow(func() {
-		a.isWindowMinimized.Store(false)
-		guard.EnsureRecovered()
-	})
-	mainWindow.OnFocus(func() {
-		a.isWindowMinimized.Store(false)
-		guard.EnsureRecovered()
-	})
+	mainWindow.OnRestore(onVisible)
+	mainWindow.OnShow(onVisible)
+	mainWindow.OnFocus(onVisible)
 
 	mainWindow.OnClose(func(e *mygo.CloseEvent) {
 		if a.isQuitting.Load() {
@@ -149,9 +128,7 @@ func (a *desktopApp) ensureMainWindow() *mygo.Window {
 }
 
 func (a *desktopApp) destroyMainWindow() {
-	if prev := a.mainWinRecoveryPtr.Swap(nil); prev != nil {
-		prev.Stop()
-	}
+	a.stopRecovery()
 	win := a.mainWindowPtr.Swap(nil)
 	if win == nil || win.IsDestroyed() {
 		a.isWindowVisible.Store(false)
@@ -188,9 +165,7 @@ func (a *desktopApp) showMainWindow() {
 	}
 	a.isWindowMinimized.Store(false)
 	a.isWindowVisible.Store(true)
-	if guard := a.mainWinRecoveryPtr.Load(); guard != nil {
-		guard.EnsureRecovered()
-	}
+	a.recoverWindow()
 	win.Show()
 	win.Focus()
 	service.ApplyGCProfile(false)

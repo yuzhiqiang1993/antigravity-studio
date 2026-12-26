@@ -54,12 +54,12 @@ func (s *StudioService) SaveSyncTargetConfig(req model.SyncTargetSaveRequest) (m
 
 // PreviewSyncPlan 读取远端加密快照并与本机对比，返回可视化变更预览（不改写本机或远端）。
 func (s *StudioService) PreviewSyncPlan(scope model.SyncScopeConfig) (model.SyncPreviewResult, error) {
-	return s.syncCoord.PreviewSyncPlan(scope)
+	return s.syncCoord.PreviewSyncPlan(scope, nil)
 }
 
 // ExecuteSync 执行一次端到端加密双向同步，合入前自动保留本机原文件回滚副本。
 func (s *StudioService) ExecuteSync(req model.SyncExecuteRequest) (model.SyncExecuteResult, error) {
-	return s.syncCoord.ExecuteSync(req)
+	return s.syncCoord.ExecuteSync(req, nil)
 }
 
 // PickSyncLocalDirectory 打开系统目录选择器，选取本地同步文件夹（如 iCloud / OneDrive / Syncthing）。
@@ -79,10 +79,44 @@ func (s *StudioService) ExportEncryptedBackup(req model.EncryptedBackupExportReq
 
 // InspectEncryptedBackup 读取 .agysync 文件（自动识别是否加密）并生成与当前本机的合并预览。
 func (s *StudioService) InspectEncryptedBackup(req model.EncryptedBackupInspectRequest) (model.EncryptedBackupInspectResult, error) {
-	return s.syncCoord.InspectEncryptedBackup(req)
+	return s.syncCoord.InspectEncryptedBackup(req, nil)
 }
 
 // ImportEncryptedBackup 以合并模式恢复本地 .agysync 备份文件（自动识别加密与未加密包，写前自动备份本机原文件）。
 func (s *StudioService) ImportEncryptedBackup(req model.EncryptedBackupImportRequest) (model.EncryptedBackupImportResult, error) {
-	return s.syncCoord.ImportEncryptedBackup(req)
+	return s.syncCoord.ImportEncryptedBackup(req, nil)
+}
+
+// DesktopSyncPreview 把原生确认页与本次读取的数据绑定。版本仅在进程内传递，不进入 RPC。
+type DesktopSyncPreview struct {
+	model.SyncPreviewResult
+	version syncmgr.PreviewVersion
+}
+
+func PreviewDesktopSync(s *StudioService, scope model.SyncScopeConfig) (DesktopSyncPreview, error) {
+	var preview DesktopSyncPreview
+	var err error
+	preview.SyncPreviewResult, err = s.syncCoord.PreviewSyncPlan(scope, &preview.version)
+	return preview, err
+}
+
+func ExecuteDesktopSync(s *StudioService, req model.SyncExecuteRequest, preview DesktopSyncPreview) (model.SyncExecuteResult, error) {
+	return s.syncCoord.ExecuteSync(req, &preview.version)
+}
+
+// DesktopBackupPreview 保留本次检查的文件身份，不缓存解密后的归档内容。
+type DesktopBackupPreview struct {
+	model.EncryptedBackupInspectResult
+	version syncmgr.PreviewVersion
+}
+
+func InspectDesktopBackup(s *StudioService, req model.EncryptedBackupInspectRequest) (DesktopBackupPreview, error) {
+	var preview DesktopBackupPreview
+	var err error
+	preview.EncryptedBackupInspectResult, err = s.syncCoord.InspectEncryptedBackup(req, &preview.version)
+	return preview, err
+}
+
+func ImportDesktopBackup(s *StudioService, req model.EncryptedBackupImportRequest, preview DesktopBackupPreview) (model.EncryptedBackupImportResult, error) {
+	return s.syncCoord.ImportEncryptedBackup(req, &preview.version)
 }

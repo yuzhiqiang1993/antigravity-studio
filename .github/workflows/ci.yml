@@ -72,6 +72,24 @@ jobs:
         working-directory: ${{ steps.sandbox.outputs.source }}
         run: |
           go vet ./...
+          # 即使用户直接 go run .，默认入口也必须是原生 UI。
+          go list -deps . > "$RUNNER_TEMP/studio-deps"
+          grep -Fxq "$(go list -m)/internal/nativeui" "$RUNNER_TEMP/studio-deps"
+          if grep -Fxq "$(go list -m)/internal/webview" "$RUNNER_TEMP/studio-deps"; then exit 1; fi
           go test ./... -count=1 -timeout=240s
+          go test -tags=studio_webview . ./internal/tray ./internal/webview -count=1 -timeout=240s
           CGO_ENABLED=1 go test -race ./pkg/pool ./pkg/proxy/... ./pkg/quota ./pkg/service/... ./pkg/store -count=1 -timeout=240s
           go run ./test/e2e/rpcprobe
+
+      - name: Verify native desktop without WebView
+        working-directory: ${{ steps.sandbox.outputs.source }}
+        env:
+          GOFLAGS: '-mod=readonly -tags=mygo_nowebview'
+        run: |
+          bun scripts/sync-native-locales.mjs
+          bunx --no-install mygo vet .
+          go vet ./...
+          go test . ./internal/nativeui/... ./internal/tray -count=1 -timeout=240s
+          CGO_ENABLED=1 go test -race ./internal/nativeui/... ./internal/tray -count=1 -timeout=240s
+          go build -trimpath -o "$RUNNER_TEMP/studio-native" .
+          sh scripts/check-release-binary.sh "$RUNNER_TEMP/studio-native"

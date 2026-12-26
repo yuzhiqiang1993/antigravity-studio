@@ -216,14 +216,31 @@ func (s *AccountStore) SetCustomTags(tags []string) error {
 
 // UpdateAccountTags 原子更新账号标签/备注，并把新标签并入全局标签库。
 func (s *AccountStore) UpdateAccountTags(id string, tags []string, note string) error {
+	return s.updateAccountTags(id, tags, note, "", nil)
+}
+
+// UpdateConfirmedAccountNote 在账号写锁内确认身份和备注。nil 标签表示只改备注，非 nil 空列表明确清空标签。
+func (s *AccountStore) UpdateConfirmedAccountNote(id, email, expected, next string, tags []string) error {
+	return s.updateAccountTags(id, tags, next, email, &expected)
+}
+
+func (s *AccountStore) updateAccountTags(id string, tags []string, note, email string, expected *string) error {
 	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
-		index := findAccountIndex(accounts, id, accountLookupByIDOrTrimmedEmail)
+		lookup := accountLookupByIDOrTrimmedEmail
+		if expected != nil {
+			lookup = accountLookupByID
+		}
+		index := findAccountIndex(accounts, id, lookup)
 		if index < 0 {
 			return nil, "", nil, false, fmt.Errorf("account not found: %s", id)
 		}
-
-		cleanedTags := dedupTrimmedTags(tags)
-		accounts[index].Tags = cleanedTags
+		if expected != nil && (!strings.EqualFold(accounts[index].Profile.Email, email) || model.StringOrEmpty(accounts[index].CustomNote) != *expected) {
+			return nil, "", nil, false, fmt.Errorf("账号或备注已变更，请重新检查")
+		}
+		if expected == nil || tags != nil {
+			accounts[index].Tags = dedupTrimmedTags(tags)
+			customTags = dedupTrimmedTags(customTags, accounts[index].Tags)
+		}
 		trimmedNote := strings.TrimSpace(note)
 		if trimmedNote == "" {
 			accounts[index].CustomNote = nil
@@ -231,7 +248,7 @@ func (s *AccountStore) UpdateAccountTags(id string, tags []string, note string) 
 			accounts[index].CustomNote = &trimmedNote
 		}
 
-		return accounts, activeID, dedupTrimmedTags(customTags, cleanedTags), true, nil
+		return accounts, activeID, customTags, true, nil
 	})
 }
 

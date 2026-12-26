@@ -1,0 +1,333 @@
+package models
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+)
+
+func TestCatalogIdentityAndPolicy(t *testing.T) {
+	makeModel := func(id, name string) model.OfficialCatalogModel {
+		return model.OfficialCatalogModel{CatalogModelID: id, DisplayName: name, ProviderVendor: "google", IsRecommended: true, Roles: []string{"agent"}}
+	}
+	models := []model.OfficialCatalogModel{makeModel("gemini-low", "Gemini (Argon) (Low)"), makeModel("gemini-high", "Gemini (Argon) (High)"), makeModel("gemini-carbon", "Gemini (Carbon)"), makeModel("other-low", "Gemini (Argon) (Low)"), makeModel("retired", "Retired")}
+	models[4].IsDeprecated = true
+	cfg := model.AppConfig{DisabledOfficialCatalogModelIDs: []string{"gemini-low"}, CompressionPolicyAssignments: []model.ModelCompressionPolicyAssignment{
+		{TargetType: model.CompressionTargetOfficialCatalog, TargetID: "gemini-medium"},
+		{TargetType: model.CompressionTargetOfficialCatalog, TargetID: "gemini-low"},
+	}}
+	groups := officialCards(models, cfg, map[string]model.AccountQuotaSnapshot{
+		"a": {ModelAvailabilities: map[string]string{"GEMINI-LOW": "HIGH_TRAFFIC"}},
+		"b": {IsError: true, ModelAvailabilities: map[string]string{"gemini-high": "CONGESTED"}},
+	})
+	if len(groups) != 3 {
+		t.Fatalf("分组数量 %d", len(groups))
+	}
+	g := groups[1]
+	if g.name != "Gemini (Argon)" || !slices.Equal(g.levels, []string{"High", "Low"}) || g.enabled || g.target.id != "gemini-low" || g.availability != model.ModelAvailabilityHighTraffic {
+		t.Errorf("分组状态不符合目录 %+v", g)
+	}
+}
+
+func TestCredentialsAndRedaction(t *testing.T) {
+	p := model.Provider{Name: "test", Protocol: protocols[0], BaseURL: "https://example.invalid/v1", APIKey: new("local-only-secret"), Headers: map[string]string{"X-Api-Key": "custom-value", "X-Client": "sdk"}}
+	c := newConnection(p)
+	c.generate.Set("https://other.invalid/generate")
+	if _, key := c.build(&p, "p", "save"); key != "providerCredentialsTargetChanged" {
+		t.Fatal("跨域保存未阻止")
+	}
+	if _, key := c.build(&p, "p", "generate"); key != "providerCredentialsTargetChanged" {
+		t.Fatal("跨域探测未阻止")
+	}
+	if _, key := c.build(&p, "p", "models"); key != "" {
+		t.Fatal("未变更的目录来源应可探测")
+	}
+	c.generate.Set("")
+	c.apiKey.Set("new-local-value")
+	edited, key := c.build(&p, "p", "save")
+	if key != "" || edited.Headers["X-Api-Key"] != "" || edited.Headers["X-Client"] != "sdk" {
+		t.Fatal("更新凭据未正确处理覆盖头")
+	}
+	c.base.Set("https://other.invalid/v1")
+	c.apiKey.Set("")
+	edited, key = c.build(&p, "p", "save")
+	if key != "" || edited.Headers != nil || edited.APIKey != nil {
+		t.Fatal("新来源继承了已保存的凭据")
+	}
+	raw := `{"id":"model-1","items":[{"API_KEY":"sample-key","credential":"hidden","detail":"local-only-secret","url":"https://example.invalid/path?access_token=exposed","response":"custom-value"}]}`
+	cleaned := safeJSON(raw, p)
+	if !json.Valid([]byte(cleaned)) || !strings.Contains(cleaned, "model-1") {
+		t.Fatal("清理后的目录无法读取")
+	}
+	for _, bad := range []string{"sample-key", "hidden", "local-only-secret", "custom-value", "exposed"} {
+		if strings.Contains(cleaned, bad) {
+			t.Fatal("目录含凭据")
+		}
+	}
+}
+
+func TestRediscoveryPreservesConfiguredValues(t *testing.T) {
+	b := manualBinding("p", "one")
+	b.Enabled = false
+	b.DisplayName = "custom"
+	b.TokenLimits.OutputTokenLimitSource = "catalog"
+	b.Capabilities.Reasoning.Supported = new(false)
+	old := newChoice(b, true)
+	local := newChoice(manualBinding("p", "local"), false)
+	rows, n, kept := mergeDiscovery([]*choice{old, local}, []model.DiscoveredModelInfo{
+		{ID: "one", ContextWindow: new(8000), MaxTokens: new(2000), SupportsReasoning: new(true)},
+		{ID: "two", SupportsReasoning: new(true), SupportedReasoningLevels: []string{"medium"}, InputModalities: []string{"text"}},
+	}, model.Provider{ID: "p", Protocol: protocols[0]})
+	if n != 2 || kept != 1 || len(rows) != 3 || rows[2] != local {
+		t.Fatal("遗漏本地模型")
+	}
+	first := rows[0].binding.Peek()
+	if first.Enabled || first.BindingID != b.BindingID || first.DisplayName != "custom" || hasReasoning(first.Capabilities.Reasoning) || *first.TokenLimits.ContextWindow != 131072 || *first.TokenLimits.OutputTokenLimit != 2000 {
+		t.Fatal("错误覆盖本地绑定")
+	}
+	second := rows[1].binding.Peek()
+	levels, err := model.ParseReasoningMappings(second.Capabilities.Reasoning.Levels)
+	if err != nil || levels["medium"].Kind != "effort" || rows[1].checked.Peek() || !incomplete(*second) {
+		t.Fatal("新增模型的档位、选择或缺失上限不正确")
+	}
+}
+
+func TestPolicyUnitsAndReserve(t *testing.T) {
+	p := &kit.Page{Lang: "zh-CN"}
+	target := policyTarget{capacity: 1000000, output: 64000}
+	tiny := policyTarget{capacity: 1024, output: 1024}
+	if newPolicyDraft(&tiny).validate(p) == "" {
+		t.Fatal("无工作窗口仍允许保存默认值")
+	}
+	d := newPolicyDraft(&target)
+	d.preset.Set(7)
+	if parseTokens("1M", 1024) != 1<<20 || parseTokens("1M", 1000) != 1000000 {
+		t.Fatal("上限单位混用")
+	}
+	d.limit.Set("94")
+	d.limitUnit.Set(1)
+	d.threshold.Set("50")
+	d.thresholdUnit.Set(1)
+	if d.validate(p) == "" {
+		t.Fatal("未扣除主模型预留")
+	}
+	d.limit.Set("80")
+	d.threshold.Set("99")
+	if d.validate(p) == "" {
+		t.Fatal("未扣除摘要预留")
+	}
+	d.threshold.Set("60")
+	a, b := d.values()
+	if a != 800000 || b != 480000 || d.validate(p) != "" {
+		t.Fatal("有效百分比未通过校验")
+	}
+}
+
+// 只挂载内存中的视图，不构造服务，不读宿主目录，不发起真实探测。
+func testScreen(t *testing.T, data *snapshot, private bool) (*screen, *ui.Tester) {
+	t.Helper()
+	var v *screen
+	tt := ui.NewTester(func() {
+		p := kit.NewPage(nil, nil, "zh-CN", private, nil)
+		v = newScreen(p)
+		v.data.Set(data)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12), s.FontSize(13)).Children(v.mount)
+	}, 1080, 700)
+	t.Cleanup(tt.Close)
+	tt.Advance(time.Second)
+	return v, tt
+}
+
+func TestNativeProviderWizard(t *testing.T) {
+	v, tt := testScreen(t, &snapshot{presets: model.ProviderPresets()}, false)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%s %v", label, err)
+		}
+		tt.Advance(time.Second)
+	}
+	click("+  " + v.T("modelsAddProvider"))
+	preset, _ := model.FindProviderPreset("openai")
+	click(preset.Name)
+	click(v.T("providerSkipFetchManualAdd"))
+	click("+  " + v.T("providerAddNewModel"))
+	click(v.T("providerModelIdLabel"))
+	tt.Type("gpt-5")
+	click(v.T("modelsShowFast"))
+	click(v.T("providerAddAndSelect"))
+	e := v.editor.Peek()
+	if e == nil || len(e.selected()) != 1 || !e.selected()[0].binding.Peek().ShowFast || !tt.HasText("gpt-5") {
+		t.Fatal("手动添加模型未回填列表")
+	}
+	click(v.T("commonCancel"))
+	click(v.T("commonCancel"))
+	if v.editor.Peek() != e || len(e.selected()) != 1 {
+		t.Fatal("取消放弃应保留草稿")
+	}
+	click(v.T("commonCancel"))
+	click(v.T("commonConfirm"))
+	if v.editor.Peek() != nil {
+		t.Fatal("放弃确认后未关闭向导")
+	}
+	if untracked := tt.Untracked(); len(untracked) > 0 {
+		t.Errorf("未追踪的读取 %v", untracked)
+	}
+}
+
+func TestNativeCardPolicyAndProbes(t *testing.T) {
+	p := model.Provider{ID: "p", Name: "Vendor", Protocol: model.ProtocolOpenAIResponses, BaseURL: "https://example.invalid", Enabled: true, APIKey: new("local-marker-key")}
+	b := manualBinding(p.ID, "gpt-5")
+	b.ShowFast = true
+	d := &snapshot{providers: []model.Provider{p}, bindings: byProvider([]model.ProviderModelBinding{b}), source: catalogSource{key: sourceKey{host: "app", preference: "auto"}}}
+	for _, id := range []string{"A", "B", "C", "D", "E", "F"} {
+		d.groups = append(d.groups, &card{name: "Gemini " + id, id: id, tools: true, vision: true, enabled: true, reasoning: true, levels: []string{"High", "Low"}, target: policyTarget{kind: model.CompressionTargetOfficialCatalog, id: id, name: id, capacity: 1000000, output: 64000}})
+	}
+	v, tt := testScreen(t, d, false)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%s %v", label, err)
+		}
+		tt.Advance(time.Second)
+	}
+	a, found := tt.Find("Gemini A")
+	c, ok := tt.Find("Gemini C")
+	f, last := tt.Find("Gemini F")
+	if !found || !ok || !last || a.Y != c.Y || f.Y <= a.Y || f.Y > 700 {
+		t.Fatalf("三列布局异常 A=%v C=%v F=%v", a, c, f)
+	}
+	click(v.T("modelsOfficialDefault") + " · 1M")
+	click("512K")
+	if !tt.HasText(v.T("policyCheckpoint") + "  280K") {
+		t.Error("预设未更新压缩预备线")
+	}
+	click(v.T("policyPresetCustom"))
+	click(v.T("commonCancel"))
+	click(withCount(p.Name, 1))
+	if !tt.HasText(v.T("modelsToolProbeShort")) || !tt.HasText(v.T("modelsFastProbeShort")) {
+		t.Fatal("可用探测入口缺失")
+	}
+	set := v.probes[p.ID]
+	set.rows[b.BindingID][ping].Set(&probe{result: model.ModelTestResult{Status: "error", StatusCode: 401}})
+	tt.Frame()
+	click(v.T("modelsPingProbeShort") + " !")
+	if !tt.HasText(v.T("modelsTestDiagnosis401")) {
+		t.Fatal("失败详情没有呈现诊断")
+	}
+	click(v.T("commonClose"))
+	click(v.T("modelsEditConfig"))
+	if strings.Contains(strings.Join(tt.Texts(), " "), *p.APIKey) {
+		t.Fatal("已保存凭据未遮蔽")
+	}
+	click(v.T("providerStepManageExistingModels"))
+	click(v.T("browserActionEdit"))
+	click(v.T("modelsReasoningConfig"))
+	click(v.T("modelReasoningHigh"))
+	click(v.T("commonApply"))
+	if !hasReasoning(v.editor.Peek().selected()[0].binding.Peek().Capabilities.Reasoning) {
+		t.Fatal("推理档位未保存到草稿")
+	}
+	if reads := tt.Untracked(); len(reads) > 0 {
+		t.Errorf("未追踪的读取 %v", reads)
+	}
+}
+
+func TestPrivateEditorSurvivesReload(t *testing.T) {
+	p := model.Provider{ID: "saved", Name: "sensitive name", BaseURL: "https://private.invalid/v1", APIKey: new("isolated-credential"), Enabled: true, Protocol: protocols[0]}
+	d := &snapshot{developer: true, providers: []model.Provider{p}, source: catalogSource{key: sourceKey{host: "app", account: "id"}, accounts: []catalogAccount{{id: "id", email: "private@example.invalid"}}}}
+	v, tt := testScreen(t, d, true)
+	if tt.HasText("JSON") || tt.HasText("private@example.invalid") {
+		t.Fatal("隐私模式暴露目录或邮箱")
+	}
+	v.tab.Set(p.ID)
+	tt.Frame()
+	if err := tt.Click(v.T("modelsEditConfig")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	editor := v.editor.Peek()
+	if editor == nil {
+		t.Fatal("未打开服务商配置")
+	}
+	editor.name.Set("private edit")
+	fresh := *d
+	fresh.nodeIssue = "diagnostic"
+	v.data.Set(&fresh)
+	tt.Frame()
+	if v.editor.Peek() != editor || editor.name.Peek() != "private edit" {
+		t.Fatal("刷新快照覆盖了在编草稿")
+	}
+	text := strings.Join(tt.Texts(), " ")
+	for _, secret := range []string{p.Name, p.BaseURL, *p.APIKey, "private edit", v.T("providerViewModelsResponse")} {
+		if strings.Contains(text, secret) {
+			t.Fatal("编辑器暴露隐私字段")
+		}
+	}
+	if v.modelHint("gpt-5") != v.T("assistantModelChoose") {
+		t.Fatal("排查指令泄露模型名")
+	}
+}
+
+func TestSingleModelDraftSurvivesReload(t *testing.T) {
+	p := model.Provider{ID: "saved", Protocol: model.ProtocolOpenAIResponses}
+	b := manualBinding(p.ID, "gpt-5")
+	v, tt := testScreen(t, &snapshot{providers: []model.Provider{p}, bindings: byProvider([]model.ProviderModelBinding{b})}, false)
+	v.editSaved(p, b)
+	form := v.modelForm.Peek()
+	form.name.Set("我的草稿")
+	changed := b
+	changed.DisplayName = "其他窗口已保存"
+	v.data.Set(&snapshot{providers: []model.Provider{p}, bindings: byProvider([]model.ProviderModelBinding{changed})})
+	tt.Frame()
+	var draft model.ProviderModelBinding
+	form.apply = func(next model.ProviderModelBinding) { draft = next }
+	form.submit()
+	if v.modelForm.Peek() != form || form.original.DisplayName != b.DisplayName || draft.DisplayName != "我的草稿" || draft.ProviderModelID != b.ProviderModelID {
+		t.Fatal("列表更新覆盖了原始模型、绑定或未保存的输入")
+	}
+}
+
+func TestCatalogSourceAndReauthorization(t *testing.T) {
+	accounts := []model.AccountInfo{{ID: "id", Profile: model.AccountProfile{Email: "account@example.invalid"}, HasUsableCredential: true}}
+	hosts := []model.HostDetailedStatus{{Type: model.HostTypeVSCode, IsRunning: true, IsInstalled: true, ActiveEmail: &accounts[0].Profile.Email}}
+	d := resolveSource(model.AppConfig{}, hosts, map[string]string{"vscode": ""}, accounts, nil)
+	if d.problem != "modelsOfficialAccountNotLoggedIn" || d.key.account != "" {
+		t.Fatal("权威登出状态被旧登录信息覆盖")
+	}
+	d = resolveSource(model.AppConfig{}, hosts, nil, accounts, nil)
+	if d.key.host != model.HostTypeExtension || d.key.account != "id" || d.problem != "" {
+		t.Fatal("宿主别名未正确归并")
+	}
+	d = resolveSource(model.AppConfig{OfficialCatalogAccountID: "id"}, hosts, nil, accounts, map[string]model.AccountQuotaSnapshot{"id": {IsForbidden: true, IneligibleReason: "SUBSCRIPTION_REQUIRED"}})
+	if d.problem != "accountsBadgeNoLicense" {
+		t.Fatal("不可用账号被错误分类")
+	}
+}
+
+func TestProbeInvalidation(t *testing.T) {
+	p := model.Provider{ID: "p", Protocol: protocols[0], BaseURL: "https://example.invalid", APIKey: new("test-value")}
+	b := manualBinding(p.ID, "gpt-5")
+	b.ShowFast = true
+	set := newProbeSet(p, []model.ProviderModelBinding{b})
+	for _, s := range set.rows[b.BindingID] {
+		s.Set(&probe{result: model.ModelTestResult{Status: "success"}})
+	}
+	b.Enabled = false
+	b.ShowFast = false
+	next := set.reconcile(p, []model.ProviderModelBinding{b})
+	if next == nil || next.rows[b.BindingID][ping].Peek() == nil || next.rows[b.BindingID][fast].Peek() != nil {
+		t.Fatal("普通版和 Fast 探测状态未隔离")
+	}
+	p.APIKey = new("changed-value")
+	if set.reconcile(p, []model.ProviderModelBinding{b}) != nil {
+		t.Fatal("凭据变更后沿用旧结果")
+	}
+}

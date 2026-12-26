@@ -1,0 +1,458 @@
+package usage
+
+import (
+	"cmp"
+	"errors"
+	"maps"
+	"math"
+	"reflect"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+)
+
+const (
+	aliasMode = iota
+	customMode
+	freeMode
+)
+
+var rateLabels = [...]string{"usagePricingFieldInput", "usagePricingFieldOutput", "usagePricingFieldCacheRead", "usagePricingFieldCacheWrite", "usagePricingFieldReasoning"}
+
+type priceEditor struct {
+	title, matched string
+	drafts         []*priceDraft
+	scope          *ui.Signal[int]
+}
+
+type priceDraft struct {
+	key                    string
+	before                 model.ModelPricingOverride
+	exists                 bool
+	mode                   *ui.Signal[int]
+	search, alias, problem *ui.Signal[string]
+	rates                  [5]*ui.Signal[string]
+}
+
+func lookupPrice(prices map[string]model.ModelPricingOverride, key string) (model.ModelPricingOverride, bool) {
+	v, ok := prices[strings.ToLower(strings.TrimSpace(key))]
+	if !ok {
+		v, ok = prices[key]
+	}
+	return v, ok
+}
+
+func (d *dashboard) priceDescription(r model.ModelPricingOverride) string {
+	switch r.Mode {
+	case "free":
+		return d.T("usagePricingBadgeFree")
+	case "alias":
+		return d.T("usagePricingRuleAliasSummary", "key", d.Mask(r.AliasKey))
+	}
+	return d.T("usagePricingBadgeCustom")
+}
+
+var hintSuffix = regexp.MustCompile(`(?i)(-[0-9a-f]{8}(-(high|medium|low|xhigh|max|minimal|off))?|-(tiered|disabled|default)|\s*\([^)]*\))$`)
+
+func searchHint(id string) string {
+	leaf := strings.TrimSpace(id[strings.LastIndex(id, "/")+1:])
+	clean := strings.TrimPrefix(strings.TrimPrefix(leaf, "byok-"), "sn-")
+	return cmp.Or(strings.TrimSpace(model.StripReasoningSuffixFromModelID(hintSuffix.ReplaceAllString(clean, ""))), leaf)
+}
+
+func (d *dashboard) openEditor(v *snapshot, b model.UsageModelBucket) {
+	key := cmp.Or(b.PricingTargetKey, b.ID)
+	keys := []string{key}
+	if b.PricingResponseKey != "" && !strings.EqualFold(key, b.PricingResponseKey) {
+		keys = append(keys, b.PricingResponseKey)
+	}
+	selected := 0
+	editor := &priceEditor{title: d.modelName(b.DisplayName, b.ID), matched: d.Mask(b.PricingMatchedKey)}
+	hint := searchHint(cmp.Or(b.ID, b.DisplayName))
+	for i, k := range keys {
+		if strings.EqualFold(k, b.PricingOverrideKey) {
+			selected = i
+		}
+		f := d.draft(v, k, hint)
+		if !f.exists && b.PricingOverrideKey == "" {
+			f.alias.Set(b.PricingMatchedKey)
+		}
+		editor.drafts = append(editor.drafts, f)
+	}
+	editor.scope = ui.NewSignal(selected)
+	d.edit.Set(editor)
+}
+
+func (d *dashboard) draft(v *snapshot, key, hint string) *priceDraft {
+	prior, exists := lookupPrice(v.prices, key)
+	mode := aliasMode
+	switch prior.Mode {
+	case "custom":
+		mode = customMode
+	case "free":
+		mode = freeMode
+	}
+	f := &priceDraft{key: key, before: prior, exists: exists, mode: ui.NewSignal(mode),
+		search: ui.NewSignal(d.Mask(cmp.Or(prior.AliasKey, hint))), alias: ui.NewSignal(prior.AliasKey), problem: ui.NewSignal("")}
+	for j, value := range []*float64{prior.Input, prior.Output, prior.CacheRead, prior.CacheWrite, prior.Reasoning} {
+		raw := ""
+		if value != nil {
+			raw = strconv.FormatFloat(*value, 'f', -1, 64)
+		}
+		f.rates[j] = ui.NewSignal(raw)
+	}
+	return f
+}
+
+func (d *dashboard) ruleDialog(v *snapshot, panel ui.Element) {
+	title := d.T("usagePricingOverridesTitle")
+	panel.Label(title).Style(s.Width(640), s.MaxWidth(s.Percent(96)), s.Height(460), s.MaxHeight(s.Percent(90)), s.Radius(24), s.Padding(24), s.Gap(12))
+	d.dialogTitle(title, d.T("usagePricingOverridesDesc"), func() { kit.Icon("sliders-horizontal", 18) }, func() { d.rules.Set(nil) })
+	keys := slices.Sorted(maps.Keys(v.prices))
+	search := ui.NewSignal("")
+	ui.SearchField(search).Placeholder(d.T("usageModelSearchPlaceholder"))
+	matches := func() []string {
+		term := strings.ToLower(strings.TrimSpace(search.Get()))
+		if term == "" {
+			return keys
+		}
+		var found []string
+		for _, key := range keys {
+			if strings.Contains(strings.ToLower(d.Mask(key)), term) {
+				found = append(found, key)
+			}
+		}
+		return found
+	}
+	ui.Dynamic(func() {
+		if len(matches()) == 0 {
+			kit.Muted(d.T("usageFilterNoMatch"))
+		}
+	})
+	ui.List(matches, func(key string) string { return key }, func(key string, _ ui.ListRow) {
+		name := d.Mask(key)
+		row(func() {
+			ui.Text(name).Style(s.Grow(1), s.SingleLine(true)).Tooltip(name)
+			detail := d.priceDescription(v.prices[key])
+			ui.Text(detail).Style(s.MaxWidth(220), s.SingleLine(true), s.TextColor(s.Palette.TextMuted)).Tooltip(detail)
+			ui.Button(d.T("usagePricingConfigureBtn")).OnClick(func() {
+				d.rules.Set(nil)
+				d.edit.Set(&priceEditor{title: name, scope: ui.NewSignal(0), drafts: []*priceDraft{d.draft(v, key, searchHint(key))}})
+			})
+		})
+	}).RowHeight(40).Label(title).Style(s.Grow(1))
+	row(func() {
+		kit.Spacer()
+		ui.Button(d.T("commonClose")).OnClick(func() { d.rules.Set(nil) })
+	})
+}
+
+func (f *priceDraft) payload() (*model.ModelPricingOverride, string) {
+	switch f.mode.Peek() {
+	case freeMode:
+		return &model.ModelPricingOverride{Mode: "free"}, ""
+	case aliasMode:
+		key := strings.TrimSpace(f.alias.Peek())
+		if key == "" {
+			return nil, "usagePricingValidationAliasRequired"
+		}
+		return &model.ModelPricingOverride{Mode: "alias", AliasKey: key}, ""
+	}
+	var rates [5]string
+	for i, v := range f.rates {
+		rates[i] = v.Peek()
+	}
+	return customRates(rates)
+}
+
+// 留空与显式零价分开处理，推理费率留空才会跟随输出单价。
+func customRates(rates [5]string) (*model.ModelPricingOverride, string) {
+	out := &model.ModelPricingOverride{Mode: "custom"}
+	fields := [...]**float64{&out.Input, &out.Output, &out.CacheRead, &out.CacheWrite, &out.Reasoning}
+	has := false
+	for i, raw := range rates {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		v, err := strconv.ParseFloat(raw, 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+			return nil, "usagePricingValidationNegative"
+		}
+		*fields[i] = &v
+		has = true
+	}
+	if !has {
+		return nil, "usagePricingValidationCustomRequired"
+	}
+	return out, ""
+}
+
+func (d *dashboard) priceDialog(e *priceEditor, panel ui.Element) {
+	title := d.T("usagePricingDialogTitle")
+	size := ui.Current().Size()
+	panel.Label(title).Style(s.Width(560), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(94)), s.Padding(24), s.Gap(14), s.Radius(24), s.FontSize(12))
+	d.dialogTitle(title, d.T("usagePricingDialogSubtitle"), func() { kit.Icon("dollar-sign", 18) }, func() { d.edit.Set(nil) })
+	ui.Column().Style(s.Gap(14), s.Overflow(s.Scroll), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Padding(10, 14), s.Gap(4), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface)).Children(func() {
+			row(func() {
+				ui.Text(e.title).Style(s.Grow(1), s.SingleLine(true), s.FontSize(14), s.FontWeight(s.Bold)).Tooltip(e.title)
+				ui.Text(func() string { return d.Mask(e.drafts[e.scope.Get()].key) }).Style(mono, muted, s.MaxWidth(230), s.SingleLine(true))
+			})
+			if key := e.matched; key != "" {
+				ui.Text(d.T("usagePricingCurrentMatch", "key", d.Mask(key))).Style(muted, mono, s.SingleLine(true)).Tooltip(d.Mask(key))
+			}
+		})
+		if len(e.drafts) > 1 {
+			d.priceScopes(e)
+		}
+		ui.DynamicOn(e.scope.Get, func(idx int) {
+			f := e.drafts[idx]
+			modes := kit.Segmented(f.mode, d.T("usagePricingModeAlias"), d.T("usagePricingModeCustom"), d.T("usagePricingModeFree")).FillEqually()
+			modes.Label(title).OnChange(func() { f.problem.Set("") })
+			modes.Choice(0).Style(beforeIcon).Children(func() { kit.Icon("link-2", 13) })
+			modes.Choice(1).Style(beforeIcon).Children(func() { kit.Icon("dollar-sign", 13) })
+			modes.Choice(2).Style(beforeIcon).Children(func() { kit.Icon("sparkles", 13) })
+			ui.DynamicOn(f.mode.Get, func(mode int) {
+				switch mode {
+				case aliasMode:
+					ui.Column().Style(s.Gap(10), s.Height(func() s.Length { return s.Px(min(300, max(160, size.Get().Height-355))) })).Children(func() { d.catalog(e, f) })
+				case customMode:
+					d.customFields(f)
+				case freeMode:
+					ui.Text(d.T("usagePricingFreeDesc")).Style(s.Padding(12, 14), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.TextColor(s.Palette.TextMuted))
+				}
+			})
+			ui.Text(f.problem).Style(s.TextColor(s.Palette.Danger)).Hidden(func() bool { return f.problem.Get() == "" })
+		})
+	})
+	ui.DynamicOn(e.scope.Get, func(idx int) { d.priceActions(e, e.drafts[idx]) })
+}
+
+func (d *dashboard) priceScopes(e *priceEditor) {
+	ui.Column().Style(s.Gap(6)).Children(func() {
+		ui.Text(d.T("usagePricingScopeLabel")).Style(s.FontWeight(s.Semibold))
+		for i, draft := range e.drafts {
+			key := draft.key
+			if _, leaf, ok := strings.Cut(key, "/"); ok {
+				key = leaf
+			}
+			label := d.T([...]string{"usagePricingScopeBinding", "usagePricingScopeResponse"}[i], "key", d.Mask(key))
+			selected := func() bool { return e.scope.Get() == i }
+			ui.ButtonBase().Label(label).Tooltip(label).Checked(selected).OnClick(func() { e.scope.Set(i) }).Style(s.Direction(s.Horizontal), s.Align(s.Center),
+				s.Gap(8), s.Padding(8, 12), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border), hover, s.Checked(s.BorderColor(s.Palette.Accent),
+					s.Background(s.Palette.Accent.Alpha(.08)))).Children(func() {
+				ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
+					ui.Text(label).Style(mono, s.FontWeight(s.Semibold), s.SingleLine(true))
+					if i == 0 {
+						ui.Text(d.T("usagePricingScopeBindingHint")).Style(muted)
+					}
+				})
+				kit.Icon("check", 14).Style(s.TextColor(s.Palette.Accent)).Hidden(func() bool { return !selected() })
+			})
+		}
+	})
+}
+
+func (d *dashboard) priceActions(e *priceEditor, f *priceDraft) {
+	busy := func() bool { return d.Busy("usage.price") }
+	row(func() {
+		if f.exists {
+			ui.Button(d.T("usagePricingResetDefault")).Style(beforeIcon).Children(func() { kit.Icon("rotate-ccw", 13) }).Disabled(busy).OnClick(func() {
+				d.Confirm(d.T("usagePricingResetDefault"), d.Mask(f.key)+"\n"+d.T("usagePricingDialogSubtitle"), func() { d.savePrice(e, f, nil) })
+			})
+		}
+		kit.Spacer()
+		ui.Button(d.T("commonCancel")).Disabled(busy).OnClick(func() { d.edit.Set(nil) })
+		ui.PrimaryButton(d.T("usagePricingSaveApply")).Disabled(func() bool { return busy() || f.key == "" }).OnClick(func() {
+			payload, problem := f.payload()
+			if problem != "" {
+				f.problem.Set(d.T(problem))
+				return
+			}
+			d.savePrice(e, f, payload)
+		})
+	})
+}
+
+func (d *dashboard) savePrice(editor *priceEditor, f *priceDraft, payload *model.ModelPricingOverride) {
+	svc, key, before, exists := d.Svc, f.key, f.before, f.exists
+	stale := d.T("accountsRelayConfigStale")
+	d.Do("usage.price", func() error {
+		current, ok := lookupPrice(svc.GetConfig().PricingOverrides, key)
+		if ok != exists || !reflect.DeepEqual(before, current) {
+			return errors.New(stale)
+		}
+		return svc.SetModelPricingOverride(key, payload)
+	}, func() {
+		if d.edit.Peek() == editor {
+			d.edit.Set(nil)
+		}
+		if payload == nil {
+			d.Toast(d.T("usagePricingResetSuccess"))
+		} else {
+			d.Toast(d.T("usagePricingSaveSuccess"))
+		}
+		d.data.Set(nil)
+		d.report.Set(nil)
+		d.load(true)
+		if d.tab.Peek() == 0 {
+			d.loadQuota(false)
+		}
+	})
+}
+
+func (d *dashboard) customFields(f *priceDraft) {
+	ui.Column().Style(s.Gap(10)).Children(func() {
+		ui.Text(d.T("usagePricingUnitHint")).Style(muted)
+		for i := 0; i < len(rateLabels); i += 2 {
+			ui.Row().Style(s.Gap(10), s.Align(s.Start)).Children(func() {
+				for j := i; j < min(i+2, len(rateLabels)); j++ {
+					label := d.T(rateLabels[j])
+					ui.Column().Style(s.Grow(1), s.Gap(4)).Children(func() {
+						ui.Text(label).Style(s.FontWeight(s.Semibold), s.FontSize(12))
+						ui.TextInput(f.rates[j]).Placeholder(func() string {
+							if j == 4 {
+								return cmp.Or(f.rates[1].Get(), "0.6")
+							}
+							return [...]string{"0.15", "0.6", "0.003", "0"}[j]
+						}).OnChange(func() { f.problem.Set("") }).Label(label).Style(mono, s.Height(32), s.Width(s.Fill))
+					})
+				}
+			})
+		}
+		ui.Text(d.T("usagePricingReasoningHint")).Style(muted)
+	})
+}
+
+func candidateRates(c model.PricingCatalogCandidate) [5]string {
+	var rates [5]string
+	present := [...]bool{c.HasInput, c.HasOutput, c.HasCacheRead, c.HasCacheWrite, c.HasReasoning && !c.ReasoningFromOutput}
+	for i, v := range [...]float64{c.Input, c.Output, c.CacheRead, c.CacheWrite, c.Reasoning} {
+		if present[i] {
+			rates[i] = strconv.FormatFloat(v, 'f', -1, 64)
+		}
+	}
+	return rates
+}
+
+func (d *dashboard) catalog(e *priceEditor, f *priceDraft) {
+	rows := ui.NewSignalFunc([]model.PricingCatalogCandidate(nil), nil)
+	loading, failed := ui.NewSignal(true), ui.NewSignal(false)
+	retry := ui.NewSignal(0)
+	ui.SearchField(f.search).Placeholder(d.T("usagePricingSearchPlaceholder")).Style(mono, s.Height(36), s.Radius(8))
+	type lookup struct {
+		term  string
+		retry int
+	}
+	ui.Watch(func() lookup {
+		return lookup{strings.TrimSpace(f.search.Get()), retry.Get()}
+	}, func(q, _ lookup) {
+		loading.Set(true)
+		failed.Set(false)
+		active := true
+		cancel := ui.Current().After(180*time.Millisecond, func() {
+			search := d.Svc.SearchPricingCatalog
+			var found []model.PricingCatalogCandidate
+			d.Load("usage.catalog", func() (err error) {
+				found, err = search(q.term, 30)
+				if err == nil && len(found) == 0 {
+					if word, _, ok := strings.Cut(q.term, "-"); ok && word != "" {
+						found, err = search(word, 30)
+					}
+				}
+				return err
+			}, func(err error) {
+				if !active || d.edit.Peek() != e {
+					return
+				}
+				loading.Set(false)
+				failed.Set(err != nil)
+				rows.Set(found)
+			})
+		})
+		ui.OnCleanup(func() {
+			active = false
+			cancel()
+		})
+	})
+	ui.Dynamic(func() {
+		if loading.Get() {
+			kit.Muted(d.T("commonLoading"))
+			kit.Spacer()
+			return
+		}
+		if failed.Get() {
+			row(func() {
+				kit.Muted(d.T("commonError"))
+				ui.Button(d.T("commonRetry")).OnClick(func() { retry.Set(retry.Peek() + 1) })
+			})
+			kit.Spacer()
+			return
+		}
+		if len(rows.Get()) == 0 {
+			kit.Muted(d.T("usagePricingSearchEmpty"))
+			kit.Spacer()
+			return
+		}
+		d.priceList(rows.Get(), f)
+	})
+	row(func() {
+		ui.Text(func() string {
+			if f.alias.Get() == "" {
+				return d.T("usagePricingUnitHint")
+			}
+			return d.T("usagePricingSelectedRef") + "  " + d.Mask(f.alias.Get())
+		}).Style(s.Grow(1), s.SingleLine(true), s.TextColor(s.Palette.Accent))
+		ui.Dynamic(func() {
+			if loading.Get() || failed.Get() {
+				return
+			}
+			alias := f.alias.Get()
+			i := slices.IndexFunc(rows.Get(), func(c model.PricingCatalogCandidate) bool { return c.Key == alias })
+			if i < 0 {
+				return
+			}
+			item := rows.Get()[i]
+			ui.Button(d.T("usagePricingCopyToCustom")).OnClick(func() {
+				for j, raw := range candidateRates(item) {
+					f.rates[j].Set(raw)
+				}
+				f.problem.Set("")
+				f.mode.Set(customMode)
+			})
+		})
+	})
+}
+
+func (d *dashboard) priceList(rows []model.PricingCatalogCandidate, f *priceDraft) {
+	ui.List(rows, func(c model.PricingCatalogCandidate) string { return c.Key }, func(c model.PricingCatalogCandidate, _ ui.ListRow) {
+		var summary []string
+		for i, raw := range candidateRates(c) {
+			if raw != "" {
+				summary = append(summary, d.T(dimKeys[[...]int{0, 3, 1, 2, 4}[i]])+" $"+raw)
+			}
+		}
+		rates := strings.Join(summary, " · ")
+		ui.Column().Style(s.Padding(8, 12), s.Gap(2), mono, s.FontSize(12), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.7))).Children(func() {
+			row(func() {
+				ui.Text(d.Mask(c.Key)).Style(s.SingleLine(true), s.FontWeight(s.Semibold))
+				if c.HasTiers {
+					ui.Text(d.T("usagePricingHasTiersTag")).Style(s.FontSize(10), s.Padding(1, 6), s.Radius(4), s.TextColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(.12)))
+				}
+				kit.Spacer()
+				kit.Icon("check", 15).Style(s.TextColor(s.Palette.Accent)).Hidden(func() bool { return c.Key != f.alias.Get() })
+			})
+			ui.Text(rates).Style(s.FontSize(11), s.SingleLine(true), s.TextColor(s.Palette.TextMuted)).Tooltip(rates)
+		})
+	}).Select(f.alias).RowHeight(51).RowLabel(func(c model.PricingCatalogCandidate) string { return d.Mask(c.Key) }).
+		Label(d.T("usagePricingModeAlias")).Style(s.Grow(1), s.MaxHeight(220), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.MinHeight(0)).OnChange(func() { f.problem.Set("") })
+}

@@ -1,8 +1,13 @@
 package syncmgr
 
 import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"slices"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -152,13 +157,59 @@ func (s *Coordinator) SaveSyncTargetConfig(req model.SyncTargetSaveRequest) (mod
 	return s.buildSyncTargetStatus()
 }
 
+var errPreviewChanged = errors.New("备份或同步数据已变化，请重新预览后再确认")
+
+// PreviewVersion 只供原生界面在进程内回传。旧 RPC 不传版本，继续沿用原执行流程。
+type PreviewVersion struct {
+	path           string
+	digest         [sha256.Size]byte
+	accounts       [sha256.Size]byte
+	configRevision int64
+}
+
+func localVersion(accounts []model.AccountInfo, configRevision int64) PreviewVersion {
+	h := sha256.New()
+	for _, acc := range accounts {
+		// 复用可同步字段的比较口径，避免仅刷新访问令牌就使确认失效。
+		shard, _ := syncvault.ExtractAccountShard(acc, true, 0, "")
+		io.WriteString(h, acc.ID+"\x00"+syncvault.AccountContentHash(shard, true))
+	}
+	return PreviewVersion{configRevision: configRevision, accounts: [sha256.Size]byte(h.Sum(nil))}
+}
+
+// 绑定规划所用的快照，排除每次重新生成的时间和确认页上才填写的冲突选择。
+func syncVersion(cfg model.SyncTargetConfig, sec syncvault.LocalSecrets, in *syncvault.SyncPlanInput) (PreviewVersion, error) {
+	remote := in.Remote
+	// 设备水印并发下载，切片顺序与数据版本无关。JSON 编码会按键排序账号映射。
+	remote.Machines = slices.Clone(remote.Machines)
+	slices.SortFunc(remote.Machines, func(a, b syncvault.MachineWatermarkShard) int {
+		return cmp.Or(cmp.Compare(a.MachineID, b.MachineID), cmp.Compare(a.LastSyncAt, b.LastSyncAt),
+			cmp.Compare(a.MachineName, b.MachineName), cmp.Compare(a.Summary, b.Summary))
+	})
+	h := sha256.New()
+	err := json.NewEncoder(h).Encode(struct {
+		Target           model.SyncTargetConfig
+		Credentials      syncvault.LocalSecrets
+		Scope            model.SyncScopeConfig
+		Remote           syncvault.RemoteSnapshot
+		State            syncvault.LocalSyncState
+		Tags, Suppressed []string
+	}{cfg, sec, in.Scope, remote, in.LocalState, in.LocalCustomTags, in.LocalSuppressed})
+	if err != nil {
+		return PreviewVersion{}, err
+	}
+	v := localVersion(in.LocalAccounts, in.LocalConfig.ConfigRevision)
+	v.digest = [sha256.Size]byte(h.Sum(nil))
+	return v, nil
+}
+
 // PreviewSyncPlan 读取远端加密快照并与本机对比，返回可视化变更预览（不改写本机或远端）。
-func (s *Coordinator) PreviewSyncPlan(scope model.SyncScopeConfig) (model.SyncPreviewResult, error) {
+func (s *Coordinator) PreviewSyncPlan(scope model.SyncScopeConfig, version *PreviewVersion) (model.SyncPreviewResult, error) {
 	backend, cfg, sec, err := s.openConfiguredBackend()
 	if err != nil {
 		return model.SyncPreviewResult{}, err
 	}
-	plan, _, _, err := s.planSyncAgainstRemote(s.Tasks.OperationContext(), backend, cfg, sec.Passphrase, model.SyncExecuteRequest{Scope: scope})
+	plan, _, _, err := s.planSyncAgainstRemote(s.Tasks.OperationContext(), backend, cfg, sec, model.SyncExecuteRequest{Scope: scope}, version)
 	if err != nil {
 		return model.SyncPreviewResult{}, err
 	}
@@ -166,7 +217,7 @@ func (s *Coordinator) PreviewSyncPlan(scope model.SyncScopeConfig) (model.SyncPr
 }
 
 // ExecuteSync 执行一次端到端加密双向同步，合入前自动保留本机原文件回滚副本。
-func (s *Coordinator) ExecuteSync(req model.SyncExecuteRequest) (model.SyncExecuteResult, error) {
+func (s *Coordinator) ExecuteSync(req model.SyncExecuteRequest, expected *PreviewVersion) (model.SyncExecuteResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -178,9 +229,16 @@ func (s *Coordinator) ExecuteSync(req model.SyncExecuteRequest) (model.SyncExecu
 		return model.SyncExecuteResult{}, err
 	}
 	ctx := s.Tasks.OperationContext()
-	plan, remote, cipher, err := s.planSyncAgainstRemote(ctx, backend, cfg, sec.Passphrase, req)
+	var current *PreviewVersion
+	if expected != nil {
+		current = new(PreviewVersion)
+	}
+	plan, remote, cipher, err := s.planSyncAgainstRemote(ctx, backend, cfg, sec, req, current)
 	if err != nil {
 		return model.SyncExecuteResult{}, err
+	}
+	if expected != nil && *expected != *current {
+		return model.SyncExecuteResult{}, errPreviewChanged
 	}
 	if plan.Preview.BrowserConflicts > 0 {
 		return model.SyncExecuteResult{}, errors.New("两端的浏览器配置都改过，请先选择保留哪一端")

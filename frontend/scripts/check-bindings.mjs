@@ -41,7 +41,7 @@ function parseTsMethods(source) {
   }
   const block = source.slice(index);
   const methods = new Set();
-  const pattern = /^ {2}([a-z]\w*)\(/gm;
+  const pattern = /^ {2}([a-z]\w*): bind</gm;
   let match;
   while ((match = pattern.exec(block)) !== null) {
     methods.add(match[1]);

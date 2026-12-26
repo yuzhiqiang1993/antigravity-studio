@@ -1,6 +1,11 @@
 {
+  "scripts": {
+    "dev": "CGO_ENABLED=0 GOFLAGS='-mod=readonly -tags=mygo_nowebview' mygo dev -browser=false",
+    "build": "CGO_ENABLED=0 GOFLAGS='-mod=readonly -tags=mygo_nowebview' mygo build",
+    "dev:web": "CGO_ENABLED=0 GOFLAGS='-mod=readonly -tags=studio_webview' mygo dev -browser=false"
+  },
   "dependencies": {},
   "devDependencies": {
-    "mygo-cli": "0.7.4"
+    "mygo-cli": "1.0.0-beta.16"
   }
 }

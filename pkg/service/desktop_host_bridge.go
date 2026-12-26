@@ -2,7 +2,9 @@ package service
 
 import (
 	"github.com/egoist/mygo"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/desktop"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 )
 
 // DesktopHostBridge 保持桌面组合根使用的回调契约。
@@ -13,6 +15,27 @@ func NotifySurfaceVisibilityChanged(s *StudioService) {
 	if s != nil && s.quotaPoller != nil {
 		s.quotaPoller.Wake()
 	}
+}
+
+// CleanConfirmedAccounts 只接受原生确认框记录的账号 ID 与邮箱，空选择不得退化为全量清理。
+func CleanConfirmedAccounts(s *StudioService, confirmed map[string]string) (int, error) {
+	if len(confirmed) == 0 {
+		return 0, nil
+	}
+	return s.accounts().CleanInvalidAccountsIn(confirmed)
+}
+
+// UpdateConfirmedAccountNote 仅为原生账号页提供带旧值核对的编辑操作。撤销时不传 tags，保留当前标签。
+func UpdateConfirmedAccountNote(s *StudioService, id, email, expected, next string, tags []string) error {
+	return s.accounts().UpdateConfirmedAccountNote(id, email, expected, next, tags)
+}
+
+// DesktopPoolQuota 与宿主 HUD 共享本地快照汇总规则，避免把凭据传给界面判定。
+func DesktopPoolQuota(s *StudioService) *model.ComposerHUDPoolQuota {
+	if s == nil || s.accountStore == nil || s.configStore == nil {
+		return nil
+	}
+	return hud.SummarizeHUDPool(s.accountStore.AccountsSnapshotReadOnly(), s.accountStore.QuotasSnapshotReadOnly(), s.configStore.ReadOnlySnapshot(), "")
 }
 
 // SetDesktopHostBridge 允许桌面组合根或测试在构造后按实例绑定宿主桥接，避免包级全局状态污染。

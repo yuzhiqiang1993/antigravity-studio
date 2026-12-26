@@ -1,0 +1,15 @@
+{
+  "name": "Antigravity Studio",
+  "identifier": "com.yuzhiqiang.antigravity.studio.go",
+  "copyright": "Copyright © 2026 yuzhiqiang. All rights reserved.",
+  "icon": "appicon.png",
+  "windows": {
+    "installerInclude": "installer.nsh"
+  },
+  "linux": {
+    "webview": false,
+    "comment": "Multi-account AI gateway & host manager for Antigravity",
+    "categories": ["Development", "Utility"],
+    "command": "antigravity-studio"
+  }
+}

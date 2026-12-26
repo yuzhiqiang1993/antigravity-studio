@@ -142,6 +142,11 @@ func (s *AccountStore) DeleteCustomTag(tag string) error {
 
 // CleanInvalidAccounts 清理除当前激活账号外所有状态为 ERROR 或已过期的账号
 func (s *AccountStore) CleanInvalidAccounts() (int, error) {
+	return s.CleanInvalidAccountsIn(nil)
+}
+
+// CleanInvalidAccountsIn 在写锁内复核状态和已确认的账号身份。nil 用于旧版全量清理。
+func (s *AccountStore) CleanInvalidAccountsIn(confirmed map[string]string) (int, error) {
 	removedCount := 0
 	var removedIDs []string
 	err := s.mutateAccountsWithSuppression(func(accounts []model.AccountInfo, activeID string, customTags []string, suppressedEmails []string) ([]model.AccountInfo, string, []string, []string, bool, error) {
@@ -151,8 +156,9 @@ func (s *AccountStore) CleanInvalidAccounts() (int, error) {
 		var removedEmails []string
 
 		for _, acc := range accounts {
-			// 激活账号必须保留
-			if acc.ID == activeID || acc.IsActive {
+			// 即使用户确认期间账号发生了变化，也不扩大清理范围。
+			email, ok := confirmed[acc.ID]
+			if acc.ID == activeID || acc.IsActive || confirmed != nil && (!ok || !strings.EqualFold(acc.Profile.Email, email)) {
 				retained = append(retained, acc)
 				continue
 			}
