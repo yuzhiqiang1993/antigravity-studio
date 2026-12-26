@@ -1,3 +1,4 @@
+import { formatTokensExact } from '../../utils/format.ts';
 import { dictionaryFor } from '../../i18n/lookup.ts';
 import type { ActivityLog } from '../../types';
 import type { ModelDisplayNameConfig } from '../model/modelDisplayName';
@@ -167,16 +168,16 @@ function resolveTickerMetrics(
   const s = dictionaryFor(language);
   const tokenTooltip = [
     dispatch.inputTokens != null && dispatch.inputTokens > 0
-      ? `${s.activityTokenInputUncached}: ${dispatch.inputTokens.toLocaleString()}`
+      ? `${s.activityTokenInputUncached}: ${formatTokensExact(dispatch.inputTokens, language)}`
       : null,
     dispatch.cacheReadTokens != null && dispatch.cacheReadTokens > 0
-      ? `${s.usageWbDimCacheRead}: ${dispatch.cacheReadTokens.toLocaleString()}`
+      ? `${s.usageWbDimCacheRead}: ${formatTokensExact(dispatch.cacheReadTokens, language)}`
       : null,
     dispatch.cacheWriteTokens != null && dispatch.cacheWriteTokens > 0
-      ? `${s.activityCacheWriteLabel}: ${dispatch.cacheWriteTokens.toLocaleString()}`
+      ? `${s.activityCacheWriteLabel}: ${formatTokensExact(dispatch.cacheWriteTokens, language)}`
       : null,
     dispatch.outputTokens != null && dispatch.outputTokens > 0
-      ? `${s.quotaValueSpectrumOutput}: ${dispatch.outputTokens.toLocaleString()}`
+      ? `${s.quotaValueSpectrumOutput}: ${formatTokensExact(dispatch.outputTokens, language)}`
       : null,
   ].filter(Boolean).join('\n');
 

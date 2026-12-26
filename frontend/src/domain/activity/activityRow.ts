@@ -126,14 +126,14 @@ export function activityTokenTooltip(log: ActivityTokenFields, total: number | n
   const s = dictionaryFor(language);
   const ctx = activityContextTokens(log);
   const items = [
-    ...(ctx != null ? [`${s.activityDetailContextTokens}: ${formatTokensExact(ctx)}`] : []),
-    `${s.quotaValueSpectrumInput}: ${formatTokensExact(log.input_tokens)}`,
-    `${s.quotaValueSpectrumOutput}: ${formatTokensExact(log.output_tokens)}`,
-    `${s.activityTokenReasoning}: ${formatTokensExact(log.reasoning_tokens)}`,
-    `${s.usageWbDimCacheRead}: ${formatTokensExact(log.cache_read_tokens)}`,
+    ...(ctx != null ? [`${s.activityDetailContextTokens}: ${formatTokensExact(ctx, language)}`] : []),
+    `${s.quotaValueSpectrumInput}: ${formatTokensExact(log.input_tokens, language)}`,
+    `${s.quotaValueSpectrumOutput}: ${formatTokensExact(log.output_tokens, language)}`,
+    `${s.activityTokenReasoning}: ${formatTokensExact(log.reasoning_tokens, language)}`,
+    `${s.usageWbDimCacheRead}: ${formatTokensExact(log.cache_read_tokens, language)}`,
   ];
-  if (log.cache_write_tokens != null) items.push(`${s.activityCacheWriteLabel}: ${formatTokensExact(log.cache_write_tokens)}`);
-  if (log.unattributed_tokens != null) items.push(`${s.usageWbDimUnattributed}: ${formatTokensExact(log.unattributed_tokens)}`);
+  if (log.cache_write_tokens != null) items.push(`${s.activityCacheWriteLabel}: ${formatTokensExact(log.cache_write_tokens, language)}`);
+  if (log.unattributed_tokens != null) items.push(`${s.usageWbDimUnattributed}: ${formatTokensExact(log.unattributed_tokens, language)}`);
   const input = log.input_tokens;
   const read = log.cache_read_tokens;
   const write = log.cache_write_tokens ?? 0;
@@ -141,7 +141,7 @@ export function activityTokenTooltip(log: ActivityTokenFields, total: number | n
     const ratio = read / (input + read + write) * 100;
     items.push(`${s.activityDetailCacheHitRate}: ${Math.round(ratio * 10) / 10}%`);
   }
-  items.push(`${s.activityTokenTotal}: ${formatTokensExact(total)}`);
+  items.push(`${s.activityTokenTotal}: ${formatTokensExact(total, language)}`);
   return items.join('\n');
 }
 

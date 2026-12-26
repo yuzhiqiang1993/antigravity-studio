@@ -126,7 +126,7 @@ interface FacetItemRowProps {
   icon?: React.ReactNode;
   title: string;
   subtitle?: string;
-  count: number;
+  count: string;
 }
 
 export const FacetItemRow: React.FC<FacetItemRowProps> = ({ checked, onToggle, icon, title, subtitle, count }) => (
@@ -168,7 +168,7 @@ export const FacetItemRow: React.FC<FacetItemRowProps> = ({ checked, onToggle, i
           : 'bg-[var(--md-sys-color-surface-container-highest)]/60 text-[var(--studio-text-muted)] group-hover:text-[var(--studio-text-primary)]'
       )}
     >
-      {count.toLocaleString()}
+      {count}
     </span>
   </div>
 );

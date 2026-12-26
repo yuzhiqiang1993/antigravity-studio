@@ -75,7 +75,7 @@ function UsageBilling({ stats, cnyRate, copy, coverage }: {
 
   const totalCalls = stats.total_calls ?? 0;
   const callsFormatted =
-    totalCalls >= 10_000 ? compactTokens(totalCalls) : formatCount(totalCalls);
+    totalCalls >= 10_000 ? compactTokens(totalCalls) : formatCount(totalCalls, copy.language);
   const cacheHitRatio = stats.prompt_cache_hit_ratio ?? null;
   const cacheHitText =
     cacheHitRatio == null

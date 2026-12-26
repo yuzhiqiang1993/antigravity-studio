@@ -2,6 +2,7 @@ import { formatMessage } from '../../i18n/lookup.ts';
 import React from 'react';
 import { interpolateMessage, type I18nDictionary } from '../../i18n';
 import { maskActivityTextEmails } from '../../domain/activity/displayPrivacy';
+import { formatLocalizedNumber } from '../../utils/format.ts';
 import { activityTokenLabel } from '../../domain/activity/activityRow';
 import { SURFACE_SUNKEN, OUTLINE, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_TERTIARY } from '../../domain/activity/activityDetailHelpers';
 import { CopyableTarget, SectionCard, DetailRow } from './ActivityDetailPrimitives';
@@ -12,14 +13,15 @@ interface PurposeProps {
   phaseLabel: string | null;
   isPrivacyMode: boolean;
   s: I18nDictionary;
+  language: string;
   copiedField: string | null;
   onCopy: (text: string, field: string) => void;
 }
 
-function CompressionRows({ purposeMeta, s }: PurposeProps) {
+function CompressionRows({ purposeMeta, s, language }: PurposeProps) {
   const { purpose, compressionMetrics } = purposeMeta;
   if (!compressionMetrics) return null;
-  const tokens = (count: number) => interpolateMessage(s.modelsTokenCount, { tokens: count.toLocaleString() });
+  const tokens = (count: number) => interpolateMessage(s.modelsTokenCount, { tokens: formatLocalizedNumber(count, language) });
   const withShortCount = (count: number) => `${tokens(count)} (${activityTokenLabel(count)})`;
   return (
     <>

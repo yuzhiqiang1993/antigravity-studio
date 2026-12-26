@@ -153,17 +153,17 @@ function SummaryMetricStrip({ stats }: { stats: UsageStats }) {
         label={s.usageKpiTotalTokensTitle}
         value={<StudioAnimatedCounter value={totalTokens} format={(v) => formatTokens(v, language)} />}
         subText={avgTokensNode}
-        tooltip={`${formatCount(totalTokens)} ${s.usageWbLedgerColTokens}`}
+        tooltip={`${formatCount(totalTokens, language)} ${s.usageWbLedgerColTokens}`}
       />
       <CacheHitSlot stats={stats} />
       <TopMetricSlot
         label={s.usageWbCallsAndSessions}
         value={
           <span className="inline-flex items-baseline gap-1">
-            <StudioAnimatedCounter value={totalCalls} format={formatCount} />
+            <StudioAnimatedCounter value={totalCalls} format={(v) => formatCount(v, language)} />
             {totalConversations > 0 && (
               <span className="text-xs font-medium text-[var(--studio-text-muted)]">
-                / <StudioAnimatedCounter value={totalConversations} format={formatCount} />
+                / <StudioAnimatedCounter value={totalConversations} format={(v) => formatCount(v, language)} />
               </span>
             )}
           </span>
