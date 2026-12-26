@@ -146,7 +146,7 @@ func ConvertStreamWithHooks(
 	c := conversionStream{
 		w: w, flusher: flusher, body: body,
 		providerProtocol: providerProtocol, downstream: downstream, start: start, hooks: hooks,
-		adapter: adapter, encoder: encoder, decoder: adapter.NewDecoder(),
+		adapter: adapter, encoder: encoder, decoder: adapter.NewFrameDecoder(),
 		metrics: &SSEMetrics{SpeedMetricsVersion: SpeedMetricsVersionGeneration}, replayObserver: codec.NewHistoryReplayObserver(),
 		responsesObserver: codec.NewResponsesReasoningObserver(),
 		screener:          newToolCallScreener(hooks.OfferedTools),
@@ -157,7 +157,7 @@ func ConvertStreamWithHooks(
 		sseKeepAliveInterval,
 		func(emit func(sseEventReadResult, bool) bool) {
 			for {
-				payload, event, done, completeBoundary, err := readSSEEventBytes(reader)
+				payload, event, done, completeBoundary, err := ReadSSEEventBytes(reader)
 				hasNext := err == nil && completeBoundary && !done
 				if !emit(sseEventReadResult{payload: payload, event: event, done: done, completeBoundary: completeBoundary, err: err}, hasNext) || !hasNext {
 					return

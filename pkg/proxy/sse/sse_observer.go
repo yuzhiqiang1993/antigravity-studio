@@ -2,7 +2,9 @@ package sse
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
+	"log"
 	"strings"
 	"time"
 
@@ -38,17 +40,15 @@ type DefaultStreamObserver struct {
 	lastChunkTime        time.Time
 
 	turnUsage
-	previousTurns          *SSEMetrics
-	toolCallName           string
-	activeToolTarget       string
-	toolCalls              []model.ActivityToolCall
+	previousTurns *SSEMetrics
+	observedTools
 	thoughtSignatures      []string
 	responseModelID        string
 	responseError          bool
 	outputText             strings.Builder
 	generatedImageCount    int
 	generatedImageMimeType string
-	lastActivityKey        string
+	lastActivityKey        [3]string
 
 	onChunk    func(tokens int, isFirst bool)
 	onContext  func(contextTokens int64)
@@ -76,7 +76,7 @@ func (o *DefaultStreamObserver) notifyActivity(kind, toolName, target string) {
 	if o == nil || o.onActivity == nil || kind == "" {
 		return
 	}
-	key := kind + "\x00" + toolName + "\x00" + target
+	key := [3]string{kind, toolName, target}
 	if key == o.lastActivityKey {
 		return
 	}
@@ -337,22 +337,91 @@ func (o *DefaultStreamObserver) observeFrame(raw []byte, now time.Time) {
 	}
 }
 
-func (o *DefaultStreamObserver) recordToolCall(tc model.ActivityToolCall) {
+// observedTools 仅保存本轮活动摘要。超限不影响原始流、结束原因和用量。
+type observedTools struct {
+	toolCallName, activeToolTarget string
+	toolCalls                      []model.ActivityToolCall
+	index                          map[string]int // 名称或 ID 首次出现的位置，命中后仍须核对两者
+	bytes                          int
+	truncated                      bool
+}
+
+func (t *observedTools) warnTruncated() {
+	if !t.truncated {
+		t.truncated = true
+		log.Printf("[ProxyServer] 单轮工具摘要超过 %d 条或 %d 字节上限，部分摘要已省略", maxGuardCalls, maxGuardToolBytes)
+	}
+}
+
+func (t *observedTools) setActiveTool(obs *sseFrameObservation, name, target string) {
+	if len(name)+len(target) > maxGuardToolBytes {
+		t.warnTruncated()
+		name, target = "", ""
+	}
+	t.toolCallName, t.activeToolTarget = name, target
+	obs.frameToolName, obs.frameToolTarget = name, target
+}
+
+func (t *observedTools) indexTool(i int, tc model.ActivityToolCall) {
+	for _, key := range [...]string{tc.Name, tc.ID} {
+		if _, exists := t.index[key]; key != "" && !exists {
+			t.index[key] = i
+		}
+	}
+}
+
+func (t *observedTools) findTool(name, id string) (int, bool) {
+	// 普通短调用不建表。无 ID 的增量补给第一条同名调用。
+	const indexThreshold = 16
+	if len(t.toolCalls) >= indexThreshold {
+		if t.index == nil {
+			t.index = make(map[string]int, len(t.toolCalls))
+			for i, old := range t.toolCalls {
+				t.indexTool(i, old)
+			}
+		}
+		i, ok := t.index[cmp.Or(id, name)]
+		if !ok {
+			return 0, false
+		}
+		if old := t.toolCalls[i]; old.Name == name && (id == "" || old.ID == id) {
+			return i, true
+		}
+		// 不同工具复用 ID，或名称恰好和另一个 ID 一样时，按原顺序核对。
+	}
+	for i, old := range t.toolCalls {
+		if old.Name == name && (id == "" || old.ID == id) {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+func (t *observedTools) recordToolCall(tc model.ActivityToolCall) {
 	if tc.Name == "" {
 		return
 	}
-	for i, existing := range o.toolCalls {
-		if existing.Name == tc.Name && (existing.ID == tc.ID || tc.ID == "") {
-			if tc.Target != "" {
-				o.toolCalls[i].Target = tc.Target
-			}
-			if tc.Summary != "" {
-				o.toolCalls[i].Summary = tc.Summary
-			}
-			return
-		}
+	i, found := t.findTool(tc.Name, tc.ID)
+	delta := len(tc.ID) + len(tc.Name) + len(tc.Target) + len(tc.Summary)
+	if found {
+		old := t.toolCalls[i]
+		tc.Name, tc.ID = old.Name, old.ID
+		tc.Target, tc.Summary = cmp.Or(tc.Target, old.Target), cmp.Or(tc.Summary, old.Summary)
+		delta = len(tc.Target) + len(tc.Summary) - len(old.Target) - len(old.Summary)
 	}
-	o.toolCalls = append(o.toolCalls, tc)
+	if (!found && len(t.toolCalls) >= maxGuardCalls) || delta > maxGuardToolBytes-t.bytes {
+		t.warnTruncated()
+		return
+	}
+	t.bytes += delta
+	if found {
+		t.toolCalls[i] = tc
+		return
+	}
+	if t.index != nil {
+		t.indexTool(len(t.toolCalls), tc)
+	}
+	t.toolCalls = append(t.toolCalls, tc)
 }
 
 func (o *DefaultStreamObserver) recordThoughtSignature(sig string) {

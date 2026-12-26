@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 )
@@ -209,32 +210,27 @@ func (s *toolCallScreener) Resolve() (allowed []codec.NeutralChunk, rejected []S
 
 // NormalizeUpstreamEvent 补齐 Anthropic 与 Responses 仅在 SSE event 字段声明的事件类型。
 func NormalizeUpstreamEvent(providerProtocol, event string, payloadBytes []byte) []byte {
-	if providerProtocol == model.ProtocolOpenAIResponses || providerProtocol == model.ProtocolAnthropicMessages {
-		if (event == "" || event == "message") && !bytes.Contains(payloadBytes, []byte(`"error"`)) {
-			return payloadBytes
-		}
-		var root map[string]json.RawMessage
-		if json.Unmarshal(payloadBytes, &root) == nil && root != nil {
-			hasType := hasNonNullJSONField(root, "type")
-			hasError := hasNonNullJSONField(root, "error")
-			// 显式非 null type 不覆盖；非 null 错误负载优先于 event 中的完成标记。
-			if !hasType && (hasError || (event != "" && event != "message")) {
-				if hasError {
-					event = "error"
-				}
-				root["type"], _ = json.Marshal(event)
-				payloadBytes, _ = json.Marshal(root)
-			}
-		}
+	if providerProtocol != model.ProtocolOpenAIResponses && providerProtocol != model.ProtocolAnthropicMessages {
+		return payloadBytes
 	}
-	return payloadBytes
-}
-
-func hasNonNullJSONField(root map[string]json.RawMessage, key string) bool {
-	raw, ok := root[key]
-	if !ok {
-		return false
+	unnamed := event == "" || event == "message"
+	if unnamed && !bytes.Contains(payloadBytes, []byte(`"error"`)) {
+		return payloadBytes
 	}
-	trimmed := bytes.TrimSpace(raw)
-	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
+	// 显式非 null type 不覆盖；非 null 错误负载优先于 event 中的完成标记。
+	root := jsonwire.ParseObject(payloadBytes)
+	if root == nil || root.Present("type") {
+		return payloadBytes
+	}
+	if root.Present("error") {
+		event = "error"
+	} else if unnamed {
+		return payloadBytes
+	}
+	root["type"] = jsonwire.Scalar(event)
+	normalized, err := json.Marshal(root)
+	if err != nil {
+		return payloadBytes
+	}
+	return normalized
 }

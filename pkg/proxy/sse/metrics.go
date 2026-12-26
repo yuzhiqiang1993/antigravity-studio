@@ -50,12 +50,12 @@ type SSEMetrics struct {
 
 // Speed Metrics Version 5 常量定义
 const (
-	SpeedMetricsVersionGeneration = 5
-	MinPlausibleStreamDurationMs  = 150    // 毫秒：短于 150ms 视为缓冲倾泻 (buffered burst)
-	MaxPlausibleStreamTPS         = 1200.0 // TPS 上限：高于 1200 视为物理不可信异常
-	MinPlausibleChunkCount        = 2      // 最少有效 Chunk 数（至少首/尾两帧可形成时间跨度）
-	StreamStallThresholdMs        = 2000   // 毫秒：两块间隔超 2s 判定为卡顿
-	MaxExactFirstChunkTokens      = 2      // 首块估算 Token 上限：超出视为成块交付估算
+	SpeedMetricsVersionGeneration = model.SpeedMetricsVersionGeneration
+	MinPlausibleStreamDurationMs  = 150                            // 毫秒：短于 150ms 视为缓冲倾泻 (buffered burst)
+	MaxPlausibleStreamTPS         = 1200.0                         // TPS 上限：高于 1200 视为物理不可信异常
+	MinPlausibleChunkCount        = 2                              // 最少有效 Chunk 数（至少首/尾两帧可形成时间跨度）
+	StreamStallThresholdMs        = 2000                           // 毫秒：两块间隔超 2s 判定为卡顿
+	MaxExactFirstChunkTokens      = model.MaxExactFirstChunkTokens // 首块估算 Token 上限：超出视为成块交付估算
 
 	SpeedPrecisionExact     = model.SpeedPrecisionExact
 	SpeedPrecisionEstimated = model.SpeedPrecisionEstimated

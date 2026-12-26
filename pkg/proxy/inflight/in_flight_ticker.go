@@ -314,51 +314,84 @@ func (r *Registry) runTicker(stop <-chan struct{}, wake <-chan struct{}) {
 
 // BroadcastActiveSessions 让周期指标刷新与即时阶段通知共用同一有序、去重出口。
 func (r *Registry) BroadcastActiveSessions() {
-	r.triggerBroadcast()
+	r.mu.Lock()
+	// 提供器可能在读取期间请求重发。单纯的重复请求最多补一轮，避免自旋。
+	if r.broadcasting {
+		r.refreshRequested = true
+		r.mu.Unlock()
+		return
+	}
+	start := r.startBroadcastLocked()
+	r.mu.Unlock()
+	if start {
+		r.broadcastLoop()
+	}
+}
+
+// 锁内合并同一轮的更新，慢回调期间不为每个进度变化创建协程。
+func (r *Registry) queueBroadcastLocked() {
+	if r.startBroadcastLocked() {
+		go r.broadcastLoop()
+	}
+}
+
+func (r *Registry) startBroadcastLocked() bool {
+	if r.closed || r.onBroadcast == nil {
+		return false
+	}
+	if r.broadcasting {
+		r.broadcastPending = true
+		return false
+	}
+	r.broadcasting = true
+	return true
 }
 
 func (r *Registry) triggerBroadcast() {
 	r.mu.Lock()
-	if r.broadcasting {
-		// 回调可重入 registry；不等待回调、不缓存可能过时的并发快照。
-		r.broadcastPending = true
-		r.mu.Unlock()
-		return
+	start := r.startBroadcastLocked()
+	r.mu.Unlock()
+	if start {
+		r.broadcastLoop()
 	}
-	r.broadcasting = true
-	for {
-		bc := r.onBroadcast
-		extFn := r.externalProvider
-		if r.closed || bc == nil {
-			break
-		}
+}
+
+func (r *Registry) broadcastLoop() {
+	r.mu.Lock()
+	refreshed := false
+	for !r.closed && r.onBroadcast != nil {
+		r.broadcastPending = false
+		r.refreshRequested = false
 		now := time.Now()
 		snapshot := r.snapshotLocked(now)
-		if extFn != nil {
+		if extFn := r.externalProvider; extFn != nil {
+			epoch := r.broadcastEpoch
 			r.mu.Unlock()
 			extra := extFn(now, snapshot)
 			r.mu.Lock()
-			if r.closed || r.onBroadcast == nil {
-				break
+			// 回调或外部来源已换代，不能向新接收方投递旧会话。
+			if r.closed || epoch != r.broadcastEpoch {
+				continue
 			}
 			snapshot = mergeExternalActiveSessions(snapshot, extra)
 		}
-		// 空闲初态不推送；非空到空仍会发布一次，以清除前端残留节点。
-		if slices.Equal(snapshot, r.lastBroadcast) {
+		if !slices.Equal(snapshot, r.lastBroadcast) {
+			// 回调拥有 snapshot，不能让它改写用于下次比较的缓存。
+			r.lastBroadcast = slices.Clone(snapshot)
+			bc := r.onBroadcast
+			r.mu.Unlock()
+			bc(snapshot)
+			r.mu.Lock()
+		}
+		// 外部读取和广播回调都在锁外，两个阶段的变更都要补发。
+		if !r.broadcastPending && (!r.refreshRequested || refreshed) {
 			break
 		}
-		// 回调拥有 snapshot，不能让它改写用于下次比较的缓存。
-		r.lastBroadcast = slices.Clone(snapshot)
-		r.broadcastPending = false
-		r.mu.Unlock()
-		bc(snapshot)
-		r.mu.Lock()
-		if !r.broadcastPending {
-			break
-		}
+		refreshed = !r.broadcastPending
 	}
 	r.broadcasting = false
 	r.broadcastPending = false
+	r.refreshRequested = false
 	r.mu.Unlock()
 }
 
@@ -370,6 +403,7 @@ func (r *Registry) Reopen() {
 		return
 	}
 	r.closed = false
+	r.broadcastEpoch++
 	r.lastBroadcast = nil
 	r.broadcastPending = r.broadcasting
 	r.sessions = make(map[string]*activeEntry)

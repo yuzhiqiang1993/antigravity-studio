@@ -23,6 +23,9 @@ func (r *Registry) UpdatePhase(
 		return
 	}
 
+	if entry.flowPhase == phase && (tps <= 0 || tps == entry.tokensPerSecond) && (ttftMs <= 0 || ttftMs == entry.timeToFirstTokenMs) {
+		return
+	}
 	entry.flowPhase = phase
 	if tps > 0 {
 		entry.tokensPerSecond = tps
@@ -31,7 +34,7 @@ func (r *Registry) UpdatePhase(
 		entry.timeToFirstTokenMs = ttftMs
 	}
 
-	go r.triggerBroadcast()
+	r.queueBroadcastLocked()
 }
 
 // SetLiveAction 更新在途请求的当前动作语义（如 compression_task / waiting / retrying / thinking / tool_call / responding）
@@ -69,9 +72,8 @@ func (r *Registry) SetLiveAction(reqID, actionKind, toolName, actionTarget strin
 	if lock {
 		entry.actionLocked = true
 	}
+	r.queueBroadcastLocked()
 	r.mu.Unlock()
-
-	go r.triggerBroadcast()
 }
 
 func syncPhaseForLiveAction(current model.SessionFlowPhase, actionKind string) model.SessionFlowPhase {
@@ -118,19 +120,18 @@ func (r *Registry) SetSessionHierarchy(reqID, parentSessionID, subagentTask stri
 	if subagentTask != "" {
 		entry.subagentTask = subagentTask
 	}
+	r.queueBroadcastLocked()
 	r.mu.Unlock()
-
-	go r.triggerBroadcast()
 }
 
 // SetQuotaBadge 设置在途请求的配额徽章文案（如 "5h 85%" 或 "BYOK"）
 func (r *Registry) SetQuotaBadge(reqID string, badgeText string) {
 	r.mu.Lock()
-	if entry, ok := r.sessions[reqID]; ok {
+	if entry, ok := r.sessions[reqID]; ok && entry.quotaBadgeText != badgeText {
 		entry.quotaBadgeText = badgeText
+		r.queueBroadcastLocked()
 	}
 	r.mu.Unlock()
-	go r.triggerBroadcast()
 }
 
 // SetContextProfile 显式设置在途请求模型的方案 A 上下文画像。
@@ -149,10 +150,10 @@ func (r *Registry) SetContextProfile(reqID string, profile requestctx.ModelConte
 			changed = true
 		}
 	}
-	r.mu.Unlock()
 	if changed {
-		go r.triggerBroadcast()
+		r.queueBroadcastLocked()
 	}
+	r.mu.Unlock()
 }
 
 // SetContextWeights 保存在途请求的五大上下文权重分布。
@@ -184,10 +185,10 @@ func (r *Registry) SetContextTokens(reqID string, contextTokens int64) {
 		entry.contextBreakdown = requestctx.BuildContextBreakdownWithProfile(entry.contextWeights, contextTokens, profile)
 		changed = true
 	}
-	r.mu.Unlock()
 	if changed {
-		go r.triggerBroadcast()
+		r.queueBroadcastLocked()
 	}
+	r.mu.Unlock()
 }
 
 // RecordChunk 流式返回分块时更新指标并切入 STREAMING_BACK 阶段
@@ -217,7 +218,7 @@ func (r *Registry) RecordChunk(reqID string, chunkTokens int, isFirst bool, elap
 	}
 
 	if isFirst || entry.flowPhase != prevPhase {
-		go r.triggerBroadcast()
+		r.queueBroadcastLocked()
 	}
 }
 
@@ -250,7 +251,7 @@ func (r *Registry) CompleteSession(reqID string, totalTokens int64, contextToken
 	entry.exitAlpha = 1.0
 	r.startTickerIfNeededLocked()
 	r.notifyTickerWakeLocked()
-	go r.triggerBroadcast()
+	r.queueBroadcastLocked()
 }
 
 // FailSession 标记请求异常失败或中断并触发退出

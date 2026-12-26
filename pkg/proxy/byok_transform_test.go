@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -344,5 +345,71 @@ func TestStripAnthropicCacheControlOnRejectAndCache(t *testing.T) {
 				t.Fatalf("cached strip did not apply to subsequent request: %s", cached)
 			}
 		})
+	}
+}
+
+func BenchmarkBYOKTransform(b *testing.B) {
+	media := strings.Repeat("x", 64<<10)
+	chat := []byte(`{"model":"old","messages":[{"role":"user","content":"` + media + `"}]}`)
+	gemini := []byte(`{"model":"old","request":{"contents":[{"parts":[{"inlineData":{"data":"` + media + `"}}]}]}}`)
+	b.Run("model", func(b *testing.B) {
+		for b.Loop() {
+			if !bytes.Contains(rewriteModelField(chat, "new"), []byte(`"new"`)) {
+				b.Fatal("模型未改写")
+			}
+		}
+	})
+	b.Run("unwrap", func(b *testing.B) {
+		for b.Loop() {
+			if !bytes.HasPrefix(unwrapGeminiRequestBody(gemini), []byte(`{"contents":`)) {
+				b.Fatal("请求未解包")
+			}
+		}
+	})
+	b.Run("stream", func(b *testing.B) {
+		wire := strings.Repeat(`data: {"candidates":[{"content":{"parts":[{"text":"one reply segment"}]}}]}`+"\n\n", 96) + "data: [DONE]\n\n"
+		for b.Loop() {
+			r := newCloudCodeSSEWrapReader(strings.NewReader(wire))
+			if n, err := io.Copy(io.Discard, r); err != nil || n <= int64(len(wire)) || !r.SawDoneMarker() {
+				b.Fatalf("SSE 包装失败: %d %v", n, err)
+			}
+		}
+	})
+}
+
+func TestBYOKTransformsPreserveJSONFieldsAndSSEBoundaries(t *testing.T) {
+	const input = `{"model":"old","m\u006fdel":null,"tools":[1],"contents":[2],"request":{"tools":null,"id":9007199254740993}}`
+	body := []byte(input)
+	modelBody := rewriteModelField(body, "new")
+	if bytes.Count(modelBody, []byte(`"model"`)) != 1 || !bytes.Contains(modelBody, []byte(`"model":"new"`)) {
+		t.Fatalf("重名或转义的模型字段未正确替换: %s", modelBody)
+	}
+	if out := unwrapGeminiRequestBody(body); string(out) != `{"contents":[2],"id":9007199254740993,"tools":null}` || string(body) != input {
+		t.Fatalf("内层 null、大整数或原请求被覆盖: %s", out)
+	}
+	for _, raw := range []string{`{"model":"m"}extra`, `[]`, `null`} {
+		if string(rewriteModelField([]byte(raw), "x")) != raw || string(unwrapGeminiRequestBody([]byte(raw))) != raw {
+			t.Fatal("非对象或无效 JSON 被改写")
+		}
+	}
+	const wrapped = `data: {"response":{"x":1},"traceId":"","metadata":{}}`
+	for _, tc := range []struct {
+		input, output string
+		done          bool
+	}{
+		{"event: item\r\ndata: {\r\ndata: \"x\":1}\r\n\r\ndata: [DONE]", "event: item\n" + wrapped + "\n\n", true},
+		{"data: \n\nevent: item\ndata: {\"x\":1}\n", "event: item\n" + wrapped, false},
+		{"data: [DONE]\n\ndata: {\"error\":null}\n\n", "data: {\"error\":null}\n\n", true},
+		{"event: error\ndata: {\"response\":null}", "event: error\ndata: {\"response\":null}", false},
+	} {
+		r := newCloudCodeSSEWrapReader(iotest.OneByteReader(strings.NewReader(tc.input)))
+		out, err := io.ReadAll(r)
+		if err != nil || string(out) != tc.output || r.SawDoneMarker() != tc.done {
+			t.Fatalf("SSE 边界或结束标记错误: %v %q", err, out)
+		}
+	}
+	r := newCloudCodeSSEWrapReader(io.MultiReader(strings.NewReader("data: {\"x\":1}\n\n"), iotest.ErrReader(io.ErrUnexpectedEOF)))
+	if out, err := io.ReadAll(r); err != io.ErrUnexpectedEOF || string(out) != wrapped+"\n\n" {
+		t.Fatalf("已完成帧或读取错误丢失: %q %v", out, err)
 	}
 }

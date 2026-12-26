@@ -1,9 +1,15 @@
 package sse
 
 import (
+	"bytes"
+	"log"
+	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func TestExtractToolDigest(t *testing.T) {
@@ -249,4 +255,66 @@ func TestStreamObserverLiveActivityMultiProtocolAndEmptyThoughtGuard(t *testing.
 			}
 		}
 	})
+}
+
+func TestToolSummaryIndexKeepsNameAndIDSeparate(t *testing.T) {
+	var tools observedTools
+	for i := range 32 {
+		tools.recordToolCall(model.ActivityToolCall{Name: "read", ID: strconv.Itoa(i)})
+	}
+	tools.recordToolCall(model.ActivityToolCall{Name: "other", ID: "2"})
+	tools.recordToolCall(model.ActivityToolCall{Name: "2", ID: "other"})
+	tools.recordToolCall(model.ActivityToolCall{Name: "other", ID: "2", Target: "a.go"})
+	tools.recordToolCall(model.ActivityToolCall{Name: "2", Target: "b.go"})
+	if len(tools.toolCalls) != 34 || tools.toolCalls[2].Target != "" || tools.toolCalls[32].Target != "a.go" || tools.toolCalls[33].Target != "b.go" {
+		t.Fatal("同名或同 ID 的工具摘要合并到了错误的调用")
+	}
+}
+
+func TestObservedToolBoundsAndContinuation(t *testing.T) {
+	o := NewStreamObserver(nil)
+	for i := range maxGuardCalls {
+		o.recordToolCall(model.ActivityToolCall{Name: "read_file", ID: strconv.Itoa(i)})
+	}
+	// 无 ID 的分片补给第一条同名调用，显式 ID 仅更新匹配项。
+	o.recordToolCall(model.ActivityToolCall{Name: "read_file", Target: "a.go"})
+	o.recordToolCall(model.ActivityToolCall{Name: "read_file", ID: "1", Target: "b.go"})
+	if o.truncated || len(o.toolCalls) != maxGuardCalls || o.toolCalls[0].ID != "0" || o.toolCalls[0].Target != "a.go" || o.toolCalls[1].Target != "b.go" {
+		t.Fatal("摘要在上限内重复或错配")
+	}
+	o.BeginContinuation()
+	if len(o.previousTurns.ToolCalls) != 0 || o.index != nil || o.bytes != 0 || o.truncated {
+		t.Fatal("跨轮保留了旧索引或摘要")
+	}
+	o.recordToolCall(model.ActivityToolCall{Name: "a", ID: "0", Target: strings.Repeat("x", maxGuardToolBytes-2)})
+	if o.truncated || o.bytes != maxGuardToolBytes {
+		t.Fatal("未达到单轮字节上限就省略摘要")
+	}
+	o.recordToolCall(model.ActivityToolCall{Name: "a", Summary: "!"})
+	if !o.truncated || o.toolCalls[0].Summary != "" || o.bytes != maxGuardToolBytes {
+		t.Fatal("更新已有摘要突破了字节上限")
+	}
+	o.recordToolCall(model.ActivityToolCall{Name: "a", Target: "x"})
+	if o.bytes != 3 || o.toolCalls[0].ID != "0" {
+		t.Fatal("替换短摘要未释放旧字节或覆盖了 ID")
+	}
+}
+
+func TestToolDigestOverflowDoesNotAffectPassthrough(t *testing.T) {
+	var warning bytes.Buffer
+	defer log.SetOutput(log.Writer())
+	log.SetOutput(&warning)
+	var stream strings.Builder
+	for i := range maxGuardCalls + 2 {
+		stream.WriteString(`data: {"choices":[{"delta":{"tool_calls":[{"id":"` + strconv.Itoa(i) + `","function":{"name":"private_tool"}}]}}]}` + "\n\n")
+	}
+	stream.WriteString(`data: {"choices":[{"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":5,"completion_tokens":3,"total_tokens":8}}` + "\n\ndata: [DONE]\n\n")
+	w := httptest.NewRecorder()
+	metrics, err := StreamSSEThrough(w, strings.NewReader(stream.String()), nil)
+	if err != nil || w.Body.String() != stream.String() || metrics.ResponseError || !metrics.UsageComplete || metrics.TotalTokens != 8 {
+		t.Fatalf("工具摘要溢出改变了转发或计费: %v", err)
+	}
+	if len(metrics.ToolCalls) != maxGuardCalls || strings.Count(warning.String(), "部分摘要已省略") != 1 || strings.Contains(warning.String(), "private_tool") {
+		t.Fatalf("摘要上限或无敏感信息的单次告警失效: count=%d", len(metrics.ToolCalls))
+	}
 }

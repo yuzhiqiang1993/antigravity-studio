@@ -12,15 +12,15 @@ import (
 
 // DecodeOpenAIChatChunk 解析单个 SSE data 负载。
 func DecodeOpenAIChatChunk(data []byte) ([]NeutralChunk, error) {
-	return decodeOpenAIChat(data, true)
+	return decodeOpenAIChat(data, true, make([]NeutralChunk, 0, 2))
 }
 
 // DecodeOpenAIChatResponse 解析非流式响应体。
 func DecodeOpenAIChatResponse(data []byte) ([]NeutralChunk, error) {
-	return decodeOpenAIChat(data, false)
+	return decodeOpenAIChat(data, false, make([]NeutralChunk, 0, 4))
 }
 
-func decodeOpenAIChat(data []byte, stream bool) ([]NeutralChunk, error) {
+func decodeOpenAIChat(data []byte, stream bool, chunks []NeutralChunk) ([]NeutralChunk, error) {
 	label, field := "响应", "message"
 	if stream {
 		label, field = "分片", "delta"
@@ -37,32 +37,28 @@ func decodeOpenAIChat(data []byte, stream bool) ([]NeutralChunk, error) {
 		return []NeutralChunk{neutralErrorChunk(errObj, "code", "status", "status_code", "statusCode")}, nil
 	}
 	usage := parseOpenAIUsage(root)
-	choices := root.Array("choices")
-	size := 2
-	if !stream {
-		size = 4
-	}
-	chunks := make([]NeutralChunk, 0, size)
 	if id, model := root.Text("id"), root.Text("model"); id != "" || model != "" {
 		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkMetadata, ModelID: model, ResponseID: id})
 	}
 	choice, message := make(jsonwire.Object), make(jsonwire.Object)
-	for pos, item := range choices {
+	count := 0
+	jsonwire.ScanArray(root["choices"], 0, func(_, _ int, item []byte) {
+		count++
 		if !choice.ReadView(item) {
-			continue
+			return
 		}
-		index := intValueOr(choice, pos, "index")
+		index := intValueOr(choice, count-1, "index")
 		reason := choice.Text("finish_reason")
 		if message.ReadView(choice[field]) {
 			chunks = appendOpenAIMessage(chunks, message, index, stream, reason)
 		}
 		if reason != "" {
-			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkCompleted, Index: index, FinishReason: &reason, Usage: usage})
+			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkCompleted, Index: index, FinishReason: new(reason), Usage: usage})
 		} else if stream && usage != nil {
 			chunks = append(chunks, NeutralChunk{Kind: NeutralChunkCompleted, Index: index, Usage: usage})
 		}
-	}
-	usageOnly := stream && len(choices) == 0 && usage != nil
+	})
+	usageOnly := stream && count == 0 && usage != nil
 	requireEnd := !stream && (len(chunks) == 0 || usage != nil && !hasCompleted(chunks))
 	if usageOnly || requireEnd {
 		chunks = append(chunks, NeutralChunk{Kind: NeutralChunkCompleted, Usage: usage})

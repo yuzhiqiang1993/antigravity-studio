@@ -53,7 +53,7 @@ type toolProbeAnthropicBlock struct {
 
 func readToolProbeStream(ctx context.Context, cancelTurn func(), protocol string, body io.Reader, sample string) ([]byte, error) {
 	adapter, _ := codec.LookupProtocolAdapter(protocol)
-	decoder := adapter.NewDecoder()
+	decoder := adapter.NewFrameDecoder()
 	probe := toolProbeStream{protocol: protocol, sample: sample}
 	limited := &io.LimitedReader{R: body, N: maxToolProbeResponseBytes + 1}
 	reader := bufio.NewReaderSize(limited, 16*1024)
@@ -67,7 +67,7 @@ func readToolProbeStream(ctx context.Context, cancelTurn func(), protocol string
 	}()
 
 	for {
-		payload, event, done, boundary, err := sse.ReadSSEEventBounded(reader)
+		payload, event, done, boundary, err := sse.ReadSSEEventBytes(reader)
 		switch {
 		case ctx.Err() == context.Canceled:
 			return nil, fmt.Errorf("工具测试已取消")
@@ -96,11 +96,11 @@ func readToolProbeStream(ctx context.Context, cancelTurn func(), protocol string
 			return probe.finishTurn(completed || adapter.StreamEnd(nil, nil, true) == codec.StreamEnded)
 		case limited.N == 0 && reader.Buffered() == 0:
 			return nil, fmt.Errorf("上游流式响应超过 1 MiB 上限")
-		case payload == "":
+		case len(payload) == 0:
 			continue
 		}
 
-		typed := sse.NormalizeUpstreamEvent(protocol, event, []byte(payload))
+		typed := sse.NormalizeUpstreamEvent(protocol, event, payload)
 		chunks, err := decoder.Decode(typed)
 		if err != nil {
 			return nil, fmt.Errorf("上游 SSE 事件格式错误或分片不一致")
@@ -130,7 +130,7 @@ func readToolProbeStream(ctx context.Context, cancelTurn func(), protocol string
 			}
 		}
 		if !boundary {
-			// 帧已在 EOF 截止，ReadSSEEventBounded 已返回完整的候选结束负载。
+			// 帧已在 EOF 截止，ReadSSEEventBytes 已返回完整的候选结束负载。
 			return probe.finishTurn(completed)
 		}
 	}

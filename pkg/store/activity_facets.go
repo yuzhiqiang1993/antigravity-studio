@@ -50,10 +50,10 @@ func (s *ActivityStore) QuerySessionTokenStats() (map[string]SessionTokenStats, 
 	defer rows.Close()
 
 	result := make(map[string]SessionTokenStats)
+	var sessionID string
+	var tokens int64
+	var modelCalls int
 	for rows.Next() {
-		var sessionID string
-		var tokens int64
-		var modelCalls int
 		if err := rows.Scan(&sessionID, &tokens, &modelCalls); err != nil {
 			return nil, err
 		}
@@ -63,31 +63,32 @@ func (s *ActivityStore) QuerySessionTokenStats() (map[string]SessionTokenStats, 
 		return nil, err
 	}
 
+	// 沿 (session_id, timestamp) 索引逆序找到首条有效记录，仅为命中行读取上下文明细。
+	const contextTokensSQL = `coalesce(input_tokens, 0) + coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0) + coalesce(output_tokens, 0)`
 	ctxRows, err := s.db.Query(`
-		WITH ranked AS (
-			SELECT session_id,
-			       coalesce(input_tokens, 0) + coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0) + coalesce(output_tokens, 0) AS ctx_tokens,
-			       coalesce(model_id, '') AS model_id,
-			       coalesce(extra_metadata_json, '') AS extra_metadata_json,
-			       row_number() OVER (PARTITION BY session_id ORDER BY timestamp DESC, rowid DESC) AS rn
-			FROM activity_logs
+		WITH sessions AS (
+			SELECT DISTINCT session_id FROM activity_logs
 			WHERE session_id IS NOT NULL AND session_id <> ''
+		)
+		SELECT sessions.session_id, ` + contextTokensSQL + `, coalesce(model_id, ''), coalesce(extra_metadata_json, '')
+		FROM sessions CROSS JOIN activity_logs
+		WHERE activity_logs.rowid = (
+			SELECT rowid FROM activity_logs
+			WHERE session_id = sessions.session_id
 			  AND +status_code >= 200 AND +status_code < 400
 			  AND is_subagent = 0
 			  AND coalesce(lower(compression_state), '') NOT IN (` + activityAuxiliaryCompressionStatesSQL + `)
-			  AND (coalesce(input_tokens, 0) + coalesce(cache_read_tokens, 0) + coalesce(cache_write_tokens, 0) + coalesce(output_tokens, 0)) > 0
-		)
-		SELECT session_id, ctx_tokens, model_id, extra_metadata_json
-		FROM ranked
-		WHERE rn = 1`)
+			  AND (` + contextTokensSQL + `) > 0
+			ORDER BY timestamp DESC, rowid DESC LIMIT 1
+		)`)
 	if err != nil {
 		return result, nil
 	}
 	defer ctxRows.Close()
 
+	var modelID, extraMetaJSON string
+	var ctxTokens int64
 	for ctxRows.Next() {
-		var sessionID, modelID, extraMetaJSON string
-		var ctxTokens int64
 		if err := ctxRows.Scan(&sessionID, &ctxTokens, &modelID, &extraMetaJSON); err != nil {
 			continue
 		}

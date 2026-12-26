@@ -103,10 +103,24 @@ const (
 	StreamEnded
 )
 
-type openAIChunkDecoder struct{}
+// NewFrameDecoder 为逐帧消费的流复用常见的元数据和正文两个分片。
+// 返回切片仅在下次 Decode 前有效。需要持有整帧的调用方仍用 NewDecoder。
+func (a ProtocolAdapter) NewFrameDecoder() UpstreamDecoder {
+	decoder := a.NewDecoder()
+	if _, ok := decoder.(openAIChunkDecoder); ok {
+		return openAIChunkDecoder{frame: make([]NeutralChunk, 2)}
+	}
+	return decoder
+}
 
-func (openAIChunkDecoder) Decode(data []byte) ([]NeutralChunk, error) {
-	return DecodeOpenAIChatChunk(data)
+type openAIChunkDecoder struct{ frame []NeutralChunk }
+
+func (d openAIChunkDecoder) Decode(data []byte) ([]NeutralChunk, error) {
+	if d.frame == nil {
+		return DecodeOpenAIChatChunk(data)
+	}
+	clear(d.frame)
+	return decodeOpenAIChat(data, true, d.frame[:0])
 }
 
 type geminiChunkDecoder struct{}
@@ -210,6 +224,15 @@ func BuildUpstreamBody(protocol string, req *NeutralRequest, exec *ResolvedExecu
 	}
 	// 原生同协议请求走直通；Neutral 路径只重放可移植历史，不能把旧模型的
 	// 思考或签名冒充目标模型的原生推理状态。正文与工具轮次保持不变。
+	stripThinking := func(content NeutralContent) bool {
+		return content.Kind == NeutralContentThinking && !(content.replayable && protocol == model.ProtocolOpenAIChatCompletions)
+	}
+	// 适配器仅读取历史。没有空消息或待剔除的思考块时，直接复用原请求。
+	if !slices.ContainsFunc(req.Messages, func(message NeutralMessage) bool {
+		return len(message.Contents) == 0 || slices.ContainsFunc(message.Contents, stripThinking)
+	}) {
+		return adapter.BuildUpstreamBody(req, exec, diag)
+	}
 	portable := *req
 	portable.Messages = make([]NeutralMessage, 0, len(req.Messages))
 	var boundaries []int
@@ -218,16 +241,11 @@ func BuildUpstreamBody(protocol string, req *NeutralRequest, exec *ResolvedExecu
 	}
 	stripped := false
 	for i, message := range req.Messages {
-		contents := make([]NeutralContent, 0, len(message.Contents))
-		for _, content := range message.Contents {
-			if content.Kind == NeutralContentThinking && !(content.replayable && protocol == model.ProtocolOpenAIChatCompletions) {
-				stripped = true
-				continue
-			}
-			contents = append(contents, content)
+		if slices.ContainsFunc(message.Contents, stripThinking) {
+			stripped = true
+			message.Contents = slices.DeleteFunc(slices.Clone(message.Contents), stripThinking)
 		}
-		if len(contents) > 0 {
-			message.Contents = contents
+		if len(message.Contents) > 0 {
 			portable.Messages = append(portable.Messages, message)
 		}
 		if boundaries != nil {

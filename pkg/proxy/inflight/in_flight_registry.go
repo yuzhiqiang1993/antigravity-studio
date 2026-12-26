@@ -76,6 +76,8 @@ type Registry struct {
 	lastBroadcast          []model.ActiveSessionNodeState
 	broadcasting           bool
 	broadcastPending       bool
+	broadcastEpoch         uint64
+	refreshRequested       bool
 	quotaResolver          QuotaResolverFunc
 	contextLimitResolver   ContextLimitResolverFunc
 	contextProfileResolver ContextProfileResolverFunc
@@ -106,6 +108,7 @@ func (r *Registry) SetBroadcaster(bc func([]model.ActiveSessionNodeState)) {
 	defer r.mu.Unlock()
 	r.onBroadcast = bc
 	r.lastBroadcast = nil
+	r.broadcastEpoch++
 	r.broadcastPending = r.broadcasting
 }
 
@@ -116,6 +119,7 @@ func (r *Registry) SetBroadcasterIfUnset(bc func([]model.ActiveSessionNodeState)
 	if r.onBroadcast == nil {
 		r.onBroadcast = bc
 		r.lastBroadcast = nil
+		r.broadcastEpoch++
 		r.broadcastPending = r.broadcasting
 	}
 }
@@ -133,6 +137,7 @@ func (r *Registry) SetExternalSessionsProvider(provider ExternalSessionsProvider
 	defer r.mu.Unlock()
 	r.externalProvider = provider
 	r.lastBroadcast = nil
+	r.broadcastEpoch++
 	r.broadcastPending = r.broadcasting
 }
 
@@ -327,7 +332,7 @@ func (r *Registry) RegisterSessionWithParams(params RegisterSessionParams) strin
 	}
 
 	r.startTickerIfNeededLocked()
-	go r.triggerBroadcast()
+	r.queueBroadcastLocked()
 	return reqID
 }
 
@@ -364,8 +369,8 @@ func (r *Registry) UpdateAttribution(reqID, accountID, accountEmail string, isOf
 			}
 		}
 	}
+	r.queueBroadcastLocked()
 	r.mu.Unlock()
-	go r.triggerBroadcast()
 }
 
 // GetSessionRequestID 返回指定会话当前关联的主请求 ID（不包括 Studio 辅助任务）。

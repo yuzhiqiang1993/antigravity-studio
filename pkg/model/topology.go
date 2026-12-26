@@ -94,3 +94,8 @@ func (s ActiveSessionNodeState) ToSessionItem() SessionItem {
 func IsLocalExecutionActionKind(kind string) bool {
 	return kind == "local_tool" || kind == "background_task"
 }
+
+// IsComposerAuxiliaryAction 区分单独计费的辅助请求与主会话的在途状态。
+func IsComposerAuxiliaryAction(kind string) bool {
+	return kind == "prompt_optimize" || kind == "prompt_prediction" || kind == "title_generation"
+}

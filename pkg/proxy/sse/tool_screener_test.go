@@ -260,3 +260,17 @@ func TestToolScreenerFragmentNameEmptySkipReindexAndReasoningOrder(t *testing.T)
 		}
 	})
 }
+
+func TestNormalizeUpstreamEventPreservesTypeAndErrors(t *testing.T) {
+	for _, raw := range []string{`{"type":false,"error":{}}`, `{"type":"","error":1}`, `{"type":null,"t\u0079pe":"explicit"}`, `{"error":{}}extra`, `[{"error":{}}]`, `null`} {
+		if out := NormalizeUpstreamEvent(model.ProtocolOpenAIResponses, "response.completed", []byte(raw)); string(out) != raw {
+			t.Fatalf("显式类型或无效事件被覆盖: %s", out)
+		}
+	}
+	for _, event := range []string{"message", "", "response.completed"} {
+		out := NormalizeUpstreamEvent(model.ProtocolOpenAIResponses, event, []byte(`{"type":null,"error":{},"id":9007199254740993}`))
+		if string(out) != `{"error":{},"id":9007199254740993,"type":"error"}` {
+			t.Fatalf("错误优先级或大整数被改写: %s", out)
+		}
+	}
+}

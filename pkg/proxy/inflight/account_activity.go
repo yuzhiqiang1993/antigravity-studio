@@ -40,6 +40,25 @@ func (r *Registry) AccountActivity() AccountActivity {
 	return activity
 }
 
+// HasActiveGatewayRequest 只查询真实网关请求，不触发宿主目录扫描、配额计算或快照排序。
+// 同一会话可有多个并发请求，最新一次已退场并不代表前一次也结束了。
+func (r *Registry) HasActiveGatewayRequest(sessionID string) bool {
+	if r == nil || sessionID == "" {
+		return false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, e := range r.sessions {
+		if e.isRetiring || strings.TrimSpace(e.sessionID) != sessionID || model.IsComposerAuxiliaryAction(e.actionKind) || model.IsLocalExecutionActionKind(e.actionKind) {
+			continue
+		}
+		if !e.isSubagent || !strings.Contains(e.sessionID, "::") {
+			return true
+		}
+	}
+	return false
+}
+
 // SessionActivity 使用广播携带的同一时刻快照，避免再次获取注册表锁。
 func SessionActivity(sessions []model.ActiveSessionNodeState) AccountActivity {
 	var activity AccountActivity

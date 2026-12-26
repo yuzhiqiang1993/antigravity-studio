@@ -263,24 +263,29 @@ func (e *GeminiStreamEncoder) flushTools(choiceIndex, toolIndex int) []string {
 	if len(e.pendingTools) == 0 {
 		return nil
 	}
-	indexes := make([][2]int, 0, len(e.pendingTools))
-	for key := range e.pendingTools {
-		if (choiceIndex >= 0 && key[0] != choiceIndex) || (toolIndex >= 0 && key[1] != toolIndex) {
-			continue
-		}
-		// 已完成的工具在 IsComplete 时已经发出，受限候选不能在 Finish 时补发残缺参数。
-		if !IsRestrictedFinishReason(e.finishReasons[key[0]]) {
-			indexes = append(indexes, key)
-		}
+	// 已发工具仍保留在表中，用于去重和累计限额。受限候选不能补发残缺参数。
+	ready := func(key [2]int, tool *geminiPendingStreamTool) bool {
+		return tool != nil && !tool.emitted && tool.name != "" && !IsRestrictedFinishReason(e.finishReasons[key[0]])
 	}
-	slices.SortFunc(indexes, func(a, b [2]int) int { return cmp.Or(cmp.Compare(a[0], b[0]), cmp.Compare(a[1], b[1])) })
+	var indexes [][2]int
+	if choiceIndex >= 0 && toolIndex >= 0 {
+		key := [2]int{choiceIndex, toolIndex}
+		if !ready(key, e.pendingTools[key]) {
+			return nil
+		}
+		indexes = [][2]int{key}
+	} else {
+		for key, tool := range e.pendingTools {
+			if (choiceIndex < 0 || key[0] == choiceIndex) && (toolIndex < 0 || key[1] == toolIndex) && ready(key, tool) {
+				indexes = append(indexes, key)
+			}
+		}
+		slices.SortFunc(indexes, func(a, b [2]int) int { return cmp.Or(cmp.Compare(a[0], b[0]), cmp.Compare(a[1], b[1])) })
+	}
 
 	frames := make([]string, 0, len(indexes))
 	for _, key := range indexes {
 		pending := e.pendingTools[key]
-		if pending.emitted || pending.name == "" {
-			continue
-		}
 		args, err := ParseToolArgumentsObject(pending.arguments.String())
 		if err != nil {
 			e.err = fmt.Errorf("工具 %s 参数无效: %w", pending.name, err)

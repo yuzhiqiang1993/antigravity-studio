@@ -1,8 +1,10 @@
 package model
 
 const (
-	SpeedPrecisionExact     = "exact"
-	SpeedPrecisionEstimated = "estimated"
+	SpeedMetricsVersionGeneration = 5
+	MaxExactFirstChunkTokens      = 2
+	SpeedPrecisionExact           = "exact"
+	SpeedPrecisionEstimated       = "estimated"
 )
 
 // StreamMetrics 流式响应性能指标（由 SSE 字节流观测器生成并写入日志库）

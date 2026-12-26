@@ -11,7 +11,7 @@ import (
 
 // IsActivityGenerationTpsValid 判断单条记录是否具备有效的 Version 5 流式输出速率样本。
 func IsActivityGenerationTpsValid(version int, reason string, tps float64) bool {
-	return version == 5 && strings.TrimSpace(reason) == "" && tps > 0 && !math.IsNaN(tps) && !math.IsInf(tps, 0)
+	return version == model.SpeedMetricsVersionGeneration && strings.TrimSpace(reason) == "" && tps > 0 && !math.IsNaN(tps) && !math.IsInf(tps, 0)
 }
 
 // ParseActivitySpeedMeta 从 extra_metadata_json 提取速率精度标记与真实用量完整性标记。
@@ -52,7 +52,7 @@ func IsActivitySpeedEstimatedFromFields(
 	if reasoningTokens > 0 {
 		return true
 	}
-	if firstChunkTokens < 1 || firstChunkTokens > 2 {
+	if firstChunkTokens < 1 || firstChunkTokens > model.MaxExactFirstChunkTokens {
 		return true
 	}
 	if isOfficial && strings.TrimSpace(toolCallName) != "" {
@@ -80,7 +80,11 @@ func ResolveActivityEndToEndTps(outputTokens, reasoningTokens int, durationMs in
 		return 0, false
 	}
 	_, usageComplete := ParseActivitySpeedMeta(extraJSON)
-	if usageComplete != nil && !*usageComplete {
+	return activityEndToEndTps(outputTokens, reasoningTokens, durationMs, usageComplete)
+}
+
+func activityEndToEndTps(outputTokens, reasoningTokens int, durationMs int64, usageComplete *bool) (float64, bool) {
+	if durationMs <= 0 || (usageComplete != nil && !*usageComplete) {
 		return 0, false
 	}
 	totalGenerated := max(0, outputTokens) + max(0, reasoningTokens)
@@ -101,9 +105,12 @@ func MedianSortedFloat64(sorted []float64) *float64 {
 
 // MedianFloat64 拷贝并排序样本后返回标准数学中位数（P50）。
 func MedianFloat64(samples []float64) (float64, bool) {
-	copied := slices.Clone(samples)
-	slices.Sort(copied)
-	p := MedianSortedFloat64(copied)
+	return medianFloat64InPlace(slices.Clone(samples))
+}
+
+func medianFloat64InPlace(samples []float64) (float64, bool) {
+	slices.Sort(samples)
+	p := MedianSortedFloat64(samples)
 	if p == nil {
 		return 0, false
 	}
