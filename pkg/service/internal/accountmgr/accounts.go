@@ -138,6 +138,10 @@ func (s *Service) TogglePinAccount(id string) error {
 
 // CleanInvalidAccounts 清理所有错误或过期的失效账号
 func (s *Service) CleanInvalidAccounts() (int, error) {
+	return s.CleanInvalidAccountsIn(nil)
+}
+
+func (s *Service) CleanInvalidAccountsIn(confirmed map[string]string) (int, error) {
 	beforeEmails := map[string]bool{}
 	if s.Accounts != nil {
 		for _, a := range s.Accounts.AccountsSnapshotReadOnly() {
@@ -146,7 +150,7 @@ func (s *Service) CleanInvalidAccounts() (int, error) {
 			}
 		}
 	}
-	count, err := s.Accounts.CleanInvalidAccounts()
+	count, err := s.Accounts.CleanInvalidAccountsIn(confirmed)
 	if err != nil {
 		return 0, err
 	}
@@ -206,6 +210,10 @@ func (s *Service) UpdateAccountTags(id string, tags []string, note string) error
 // UpdateAccountNote 单独更新账号自定义备注（空串清除），保留既有标签不变
 func (s *Service) UpdateAccountNote(id string, note string) error {
 	return s.afterEdit(s.Accounts.UpdateAccountNote(id, note))
+}
+
+func (s *Service) UpdateConfirmedAccountNote(id, email, expected, next string, tags []string) error {
+	return s.afterEdit(s.Accounts.UpdateConfirmedAccountNote(id, email, expected, next, tags))
 }
 
 // UpdateAccountUltraTier 更新账号的 Ultra 倍率档位标记（"5x" | "20x" | ""，空串恢复自动识别）

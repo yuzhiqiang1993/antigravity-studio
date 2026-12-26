@@ -35,7 +35,7 @@ func TestHUDPoolQuotaUsesNetWeightedWindows(t *testing.T) {
 	quotas["ultra"] = ultra
 	quotas["free"] = model.AccountQuotaSnapshot{Models: []model.ModelQuotaInfo{{ID: "gemini-weekly", Window: "weekly", RemainingFraction: 1}}}
 	quotas["locked"].Groups[0].Buckets[3].RemainingFraction = .02
-	result := summarizeHUDPool(accounts, quotas, cfg, "claude")
+	result := SummarizeHUDPool(accounts, quotas, cfg, "claude")
 	if result == nil || len(result.Families) != 2 || result.Sidebar == nil || !result.Sidebar.Enabled || result.Sidebar.PoolFamily != "both" || result.ActiveFamily != "claude" {
 		t.Fatalf("unexpected HUD pool result: %+v", result)
 	}
@@ -55,7 +55,7 @@ func TestHUDPoolQuotaUsesNetWeightedWindows(t *testing.T) {
 	}
 	cfg.AccountPoolRelayConfig.Enabled = false
 	accounts[1].UltraTier = ""
-	result = summarizeHUDPool(accounts, quotas, cfg, "")
+	result = SummarizeHUDPool(accounts, quotas, cfg, "")
 	if result.Threshold != 0 || result.Families[0].FiveHour.Remaining != 1760 || result.Families[1].FiveHour.Capacity != 2000 {
 		t.Fatalf("disabled scheduling or automatic tier incorrect: %+v", result)
 	}

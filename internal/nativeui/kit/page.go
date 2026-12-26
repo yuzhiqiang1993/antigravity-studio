@@ -1,0 +1,234 @@
+// Package kit 管理一个已挂载原生视图的任务、通知、交互反馈与共享样式。
+package kit
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/locale"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+)
+
+// Page 的 UI 状态仅在主线程读写。Lang 和 Private 随视图挂载固定，避免后台持有响应式对象。
+type Page struct {
+	Destination
+	Prefs           *store.DesktopPreferences
+	SavePreferences func()
+	BeforeLeave     func(func())
+	Jump            func(string, Destination)
+	RequestClose    func()
+	QuotaEntry      func(*Page, *model.QuotaValueEstimateReport, int, string) string
+	Svc             *service.StudioService
+	Lang            string
+	Private         bool
+	Ctx             context.Context
+	Navigate        func(string)
+	Network         *ui.Signal[*model.CurrentNetworkStatus]
+	Fullscreen      *ui.Signal[bool]
+	NetworkVisible  *ui.Signal[bool]
+	NetworkView     func(*Page)
+
+	window  *ui.Context
+	bus     *service.EventBus
+	busy    *ui.Set[string]
+	reads   map[string]*readTask
+	confirm *ui.Signal[*confirmation]
+}
+
+// Destination 只携带本次跨页跳转的初始筛选条件，不持久化。
+type Destination struct {
+	QuotaValue, DataSettings          bool
+	QuotaFamily, QuotaTier, SessionID string
+}
+
+func (p *Page) OpenQuotaValue(family, tier string) {
+	p.Jump("usage", Destination{QuotaValue: true, QuotaFamily: family, QuotaTier: tier})
+}
+
+func (p *Page) OpenSession(id string) {
+	p.Jump("sessions", Destination{SessionID: id})
+}
+
+type confirmation struct {
+	title, detail string
+	run           func()
+}
+type readTask struct {
+	work func() error
+	done func(error)
+	next *readTask
+}
+
+func NewPage(svc *service.StudioService, bus *service.EventBus, lang string, private bool, navigate func(string)) *Page {
+	ctx, cancel := context.WithCancel(context.Background())
+	ui.OnCleanup(cancel)
+	p := &Page{
+		Svc: svc, Lang: model.NormalizeStudioLanguage(lang), Private: private, Ctx: ctx, Navigate: navigate,
+		Prefs: new(store.DefaultDesktopPreferences()), SavePreferences: func() {},
+		bus: bus, window: ui.Current(), busy: ui.NewSet[string](), reads: make(map[string]*readTask),
+		confirm: ui.NewSignal[*confirmation](nil),
+	}
+	p.Jump = func(id string, _ Destination) {
+		if navigate != nil {
+			navigate(id)
+		}
+	}
+	p.mountConfirmation()
+	return p
+}
+
+func (p *Page) T(key string, pairs ...string) string { return locale.Text(p.Lang, key, pairs...) }
+
+var (
+	credentials = regexp.MustCompile(`(?i)(?:\b(?:bearer|basic)\s+[^\s"'\\,;]+|\b(?:sk-|AIza|ya29\.|1//|gh[pousr]_|eyJ[A-Za-z0-9_-]+\.)[a-z0-9_.+/=-]{6,}|[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@|-----BEGIN [A-Z ]*PRIVATE KEY-----)`)
+	assignment  = regexp.MustCompile(`(?i)\b(?:authorization|cookie|(?:access|refresh|auth|id)[_ -]?token|token|api[_ -]?key|key|auth|password|passwd|passphrase|(?:client[_ -]?)?secret|private[_ -]?key|credential|signature)[\\"'\s]*(?:[:=]|%3[dD])`)
+)
+
+// 非 JSON、截断体或日志自由文本中发现疑似凭据时，隐藏整段，避免泄露剩余片段。
+func SafeMessage(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	if credentials.MatchString(raw) || assignment.MatchString(raw) {
+		return "[REDACTED]"
+	}
+	return strings.ReplaceAll(raw, "\x00", "")
+}
+
+var email = regexp.MustCompile("(?i)[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\\.[a-z0-9-]+)*")
+
+func (p *Page) Mask(text string) string {
+	if !p.Private {
+		return text
+	}
+	return email.ReplaceAllStringFunc(text, func(addr string) string {
+		user, domain, _ := strings.Cut(addr, "@")
+		if strings.Contains(user, "*") {
+			return addr
+		}
+		n := 1
+		if len(user) > 3 {
+			n = 3
+		}
+		return user[:n] + "***@" + domain
+	})
+}
+
+// Post 在窗口和页面均有效时才执行回调。任务完成与卸载并发时需在主线程再次检查。
+func (p *Page) Post(fn func()) {
+	if p.Ctx.Err() != nil {
+		return
+	}
+	p.window.Post(func() {
+		if p.Ctx.Err() == nil {
+			fn()
+		}
+	})
+}
+
+// Load 对同一查询至多保留一次在途读取和最后一次待执行读取。
+func (p *Page) Load(key string, work func() error, done func(error)) {
+	if p.Ctx.Err() != nil {
+		return
+	}
+	task := &readTask{work: work, done: done}
+	if running := p.reads[key]; running != nil {
+		running.next = task
+		return
+	}
+	p.reads[key] = task
+	if !service.RunDesktopTask(p.Svc, p.Ctx, func() {
+		err := work()
+		p.Post(func() {
+			delete(p.reads, key)
+			if next := task.next; next != nil {
+				p.Load(key, next.work, next.done)
+				return
+			}
+			if done != nil {
+				done(err)
+			} else if err != nil {
+				p.Error(err)
+			}
+		})
+	}) {
+		delete(p.reads, key)
+	}
+}
+
+func (p *Page) Busy(key string) bool { return p.busy.Has(key) }
+
+// Do 同键写操作防重入，失败保留用户当前输入。
+func (p *Page) Do(key string, work func() error, done func()) {
+	if p.Ctx.Err() != nil || p.busy.PeekHas(key) {
+		return
+	}
+	p.busy.Add(key)
+	if !service.RunDesktopTask(p.Svc, p.Ctx, func() {
+		err := work()
+		p.Post(func() {
+			p.busy.Delete(key)
+			if err != nil {
+				p.Error(err)
+				return
+			}
+			if done != nil {
+				done()
+			}
+		})
+	}) {
+		p.busy.Delete(key)
+	}
+}
+
+func (p *Page) Toast(text string) {
+	if text != "" && p.Ctx.Err() == nil {
+		p.window.Toast(p.Mask(SafeMessage(text)))
+	}
+}
+
+func (p *Page) Error(err error) {
+	if err == nil || errors.Is(err, context.Canceled) || p.Ctx.Err() != nil {
+		return
+	}
+	msg := SafeMessage(err.Error())
+	if p.Private {
+		msg = ""
+	}
+	p.window.AddToast(ui.Toast{Title: p.T("commonError"), Description: msg, Type: "error"})
+}
+
+func (p *Page) Confirm(title, detail string, action func()) {
+	p.confirm.Set(&confirmation{p.Mask(title), p.Mask(detail), action})
+}
+
+// Child 给局部视图单独的取消和异步任务作用域。
+func (p *Page) Child() *Page {
+	child := NewPage(p.Svc, p.bus, p.Lang, p.Private, p.Navigate)
+	child.Jump, child.Prefs, child.SavePreferences = p.Jump, p.Prefs, p.SavePreferences
+	child.Network, child.NetworkVisible, child.Fullscreen = p.Network, p.NetworkVisible, p.Fullscreen
+	return child
+}
+
+// 两个列表共享密度，分别记住是否按会话分组。
+func (p *Page) SaveListMode(detailed, timeline, overview bool) {
+	p.Prefs.Density = "compact"
+	if detailed {
+		p.Prefs.Density = "detailed"
+	}
+	mode := "cluster"
+	if timeline {
+		mode = "timeline"
+	}
+	if overview {
+		p.Prefs.OverviewListMode = mode
+	} else {
+		p.Prefs.ActivityListMode = mode
+	}
+	p.SavePreferences()
+}

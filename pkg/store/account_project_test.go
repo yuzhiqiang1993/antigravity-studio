@@ -195,3 +195,69 @@ func TestAccountStoreClearsLegacySyntheticProjectIDsOnLoad(t *testing.T) {
 		t.Fatalf("cleared synthetic project reappeared after reload: %q err=%v", got, err)
 	}
 }
+
+func TestConfirmedAccountNoteUndoPreservesNewerEdits(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	s, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := batchAccount("one", "one@example.test", "One", "fixture-one")
+	a.CustomNote = new("first")
+	if err := s.SaveAccount(a); err != nil {
+		t.Fatal(err)
+	}
+	edit := func(before, after string, tags []string) error {
+		return s.UpdateConfirmedAccountNote(a.ID, a.Profile.Email, before, after, tags)
+	}
+	if err := edit("first", "", []string{"work"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateConfirmedAccountNote(a.ID, "other@example.test", "", "first", nil); err == nil {
+		t.Fatal("账号身份不匹配时恢复了备注")
+	}
+	if err := edit("", "first", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpdateAccountNote(a.ID, "new"); err != nil {
+		t.Fatal(err)
+	}
+	if edit("first", "", []string{}) == nil || edit("", "first", nil) == nil {
+		t.Fatal("旧删除或撤销覆盖了新备注")
+	}
+	reloaded, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := reloaded.GetAccountByEmail(a.Profile.Email)
+	if got == nil || model.StringOrEmpty(got.CustomNote) != "new" || len(got.Tags) != 1 || got.Tags[0] != "work" {
+		t.Fatal("撤销应保留最新备注和已保存标签")
+	}
+}
+
+func TestCleanConfirmedAccountsRechecksIdentityAndEligibility(t *testing.T) {
+	s, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var items []model.AccountInfo
+	for _, id := range []string{"active", "confirmed", "new", "reused", "recovered"} {
+		a := batchAccount(id, id+"@example.test", id, "fixture-"+id)
+		if id != "recovered" {
+			a.Status = model.AccountStatusError
+		}
+		a.IsActive = id == "active"
+		items = append(items, a)
+	}
+	if err := s.SaveAccounts(items); err != nil {
+		t.Fatal(err)
+	}
+	confirmed := map[string]string{"active": "active@example.test", "confirmed": "confirmed@example.test", "reused": "prior@example.test", "recovered": "recovered@example.test"}
+	count, err := s.CleanInvalidAccountsIn(confirmed)
+	if err != nil || count != 1 || s.GetAccountByEmail("confirmed@example.test") != nil || len(s.AccountsSnapshotReadOnly()) != 4 {
+		t.Fatalf("超出用户确认范围或未复核已有账号：%d %v", count, err)
+	}
+	if count, err = s.CleanInvalidAccountsIn(map[string]string{}); err != nil || count != 0 {
+		t.Fatalf("空集合误删 %d %v", count, err)
+	}
+}

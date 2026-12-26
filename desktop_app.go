@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/control"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/tray"
-	"github.com/yuzhiqiang1993/antigravity-studio/internal/webview"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -50,9 +49,10 @@ type desktopApp struct {
 	isQuitting        atomic.Bool
 	trayCreated       atomic.Bool
 
-	mainWindowPtr      atomic.Pointer[mygo.Window]
-	mainWinRecoveryPtr atomic.Pointer[webview.PageRecoveryGuard]
-	trayCtrlPtr        atomic.Pointer[tray.Controller]
+	mainWindowPtr atomic.Pointer[mygo.Window]
+	mainSurface
+	privacyMode atomic.Bool
+	trayCtrlPtr atomic.Pointer[tray.Controller]
 
 	mainWinCreateMu  sync.Mutex
 	quitWatchdogOnce sync.Once
@@ -203,7 +203,7 @@ func (a *desktopApp) startBackgroundServices() {
 }
 
 func (a *desktopApp) bindDesktopHooks() {
-	mygo.Bind(a.studioService)
+	a.bindUI()
 	service.SetDesktopHostBridge(a.studioService, service.DesktopHostBridge{
 		DesktopNotifier:   service.NewDesktopNotifier(),
 		ShowWindow:        a.showMainWindow,
@@ -249,7 +249,7 @@ func (a *desktopApp) bindDesktopHooks() {
 		},
 	})
 
-	// 在 App.Run 初始化原生后端前预设外观源，确保首帧窗口、Windows 标题栏按钮与 WebView 与应用主题一致。
+	// 在 App.Run 前预设外观源，让窗口首帧和 Windows 标题栏按钮跟随应用主题。
 	applyNativeThemeMode(a.configStore.Get().ThemeMode)
 
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
@@ -277,6 +277,8 @@ func (a *desktopApp) bindDesktopHooks() {
 func (a *desktopApp) onAppReady() {
 	tc, err := tray.NewController(tray.Deps{
 		TrayIconSolidMac:       trayIconSolidMac,
+		StudioService:          a.studioService,
+		IsPrivate:              a.privacyMode.Load,
 		ConfigStore:            a.configStore,
 		AccountStore:           a.accountStore,
 		ActivityStore:          a.activityStore,
@@ -323,9 +325,7 @@ func (a *desktopApp) onAppReady() {
 }
 
 func (a *desktopApp) Close() {
-	if prev := a.mainWinRecoveryPtr.Swap(nil); prev != nil {
-		prev.Stop()
-	}
+	a.stopRecovery()
 	if a.trimCancel != nil {
 		a.trimCancel()
 	}

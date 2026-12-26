@@ -58,7 +58,7 @@ const toolRequest = (model) => ['StudioService.TestModelConnection', {
 async function mount(initial = config) {
   const calls = [];
   globalThis.mygo = {
-    call: (method, request) => {
+    callWith: (method, [request]) => {
       const response = Promise.withResolvers();
       calls.push({ args: [method, request], ...response });
       return response.promise;
@@ -142,7 +142,7 @@ test('显示 Fast 版本仅对 GPT 对话协议开放，重新探测与编辑可
 test('编辑中模型的连通测试只把明确成功的响应显示为通过', async () => {
   let result;
   globalThis.mygo = {
-    call: async (method) => {
+    callWith: async (method) => {
       assert.equal(method, 'StudioService.TestProviderModelInline');
       return result;
     },

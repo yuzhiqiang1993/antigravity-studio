@@ -1081,7 +1081,7 @@ async function main() {
 
     const { StudioApi } = await loadModule('src/ipc/bindings.ts');
     const probeError = new Error('fake model RPC rejected');
-    globalThis.mygo = { call: async () => { throw probeError; } };
+    globalThis.mygo = { callWith: async () => { throw probeError; } };
     for (const [name, action] of [
       ['single', () => StudioApi.testModelConnection({ binding_id: 'a' })],
       ['batch', () => StudioApi.testProviderModels('p')],
@@ -1141,7 +1141,7 @@ async function main() {
       const relaySavePending = { current: false };
       let rejectRefresh = false;
       globalThis.mygo = {
-        call: (method, ...args) => {
+        callWith: (method, args) => {
           if (method !== 'StudioService.SetRelayConfig') throw new Error('Unexpected relay fake RPC: ' + method);
           writes.push(args);
           return new Promise((resolve, reject) => { completeRPC = resolve; rejectRPC = reject; });
@@ -1410,7 +1410,7 @@ async function main() {
       const rpcCalls = [];
       let now = 0;
       globalThis.mygo = {
-        call: async (method, request) => {
+        callWith: async (method, [request]) => {
           const expected = batch ? 'StudioService.TestProviderModels' : 'StudioService.TestModelConnection';
           if (method !== expected) throw new Error('Unexpected fake RPC: ' + method);
           rpcCalls.push([method, request]);
@@ -1502,7 +1502,7 @@ async function main() {
       const notices = [];
       let now = 0;
       globalThis.mygo = {
-        call: (method, request) => {
+        callWith: (method, [request]) => {
           if (method !== 'StudioService.TestModelConnection') throw new Error('Unexpected retry RPC: ' + method);
           return new Promise((resolve, reject) => requests.set(request.binding_id, { resolve, reject }));
         },
@@ -1554,7 +1554,7 @@ async function main() {
       providers: [{ id: 'existing' }],
     };
     globalThis.mygo = {
-      call: async (method, cfg) => {
+      callWith: async (method, [cfg]) => {
         if (method === 'StudioService.GetConfig') { configReads++; return backendConfig; }
         if (method === 'StudioService.SaveConfig') {
           if (failNativeSave) throw saveError;
@@ -1654,7 +1654,7 @@ async function main() {
       let deferRead = false;
       let finishRead;
       globalThis.mygo = {
-        call: async (method, id) => {
+        callWith: async (method, [id]) => {
           if (method === 'StudioService.GetAccounts') return [account('a', 'a@test'), account('b', 'b@test')];
           if (method === 'StudioService.GetQuotas') return deferRead
             ? new Promise((resolve) => { finishRead = resolve; }) : structuredClone(cache);
@@ -1855,7 +1855,7 @@ async function main() {
     let revisionedConfig = { config_revision: 4, theme_mode: 'light' };
     const conflictError = new Error('configuration changed; reload before saving');
     globalThis.mygo = {
-      call: async (method, cfg) => {
+      callWith: async (method, [cfg]) => {
         if (method === 'StudioService.GetConfig') return structuredClone(revisionedConfig);
         if (method === 'StudioService.SaveConfig') {
           if ((cfg.config_revision ?? 0) !== revisionedConfig.config_revision) throw conflictError;

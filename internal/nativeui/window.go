@@ -1,0 +1,263 @@
+// Package nativeui 装配原生主窗口、视图作用域和桌面导航。
+package nativeui
+
+import (
+	"sync/atomic"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/locale"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/network"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/updates"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+)
+
+type route struct {
+	id, label, icon, parent string
+	view                    func(*kit.Page)
+}
+
+type identity struct {
+	lang    string
+	private bool
+}
+
+type window struct {
+	svc                                   *service.StudioService
+	bus                                   *service.EventBus
+	privacy                               *atomic.Bool
+	active, modal                         *ui.Signal[*route]
+	private, collapsed, required, upgrade *ui.Signal[bool]
+	lang                                  *ui.Signal[string]
+	routes                                []route
+	root                                  *kit.Page
+	network                               *ui.Signal[*model.CurrentNetworkStatus]
+	showingNetwork                        *ui.Signal[bool]
+	networkMonitor                        *network.Monitor
+	destination                           kit.Destination
+	dialogPage, currentPage               *kit.Page
+	prompts                               updates.Prompts
+}
+
+func (w *window) identity() identity { return identity{w.lang.Get(), w.private.Get()} }
+func (w *window) lookup(id string) *route {
+	for i := range w.routes {
+		if w.routes[i].id == id {
+			return &w.routes[i]
+		}
+	}
+	return nil
+}
+
+func mount(svc *service.StudioService, bus *service.EventBus, privacy *atomic.Bool, routes []route, prefs *store.DesktopPreferences) {
+	cfg := svc.GetConfig()
+	w := &window{svc: svc, bus: bus, privacy: privacy, routes: routes,
+		active: ui.NewSignal(&routes[0]), modal: ui.NewSignal[*route](nil), private: ui.NewSignal(privacy.Load()),
+		collapsed: ui.NewSignal(false), required: ui.NewSignal(false), upgrade: ui.NewSignal(false),
+		lang: ui.NewSignal(model.NormalizeStudioLanguage(cfg.Language)), network: ui.NewSignal[*model.CurrentNetworkStatus](nil), showingNetwork: ui.NewSignal(false),
+	}
+	if !cfg.HasCompletedOnboarding {
+		w.modal = ui.NewSignal(w.lookup("guide"))
+	}
+	w.root = kit.NewPage(svc, bus, w.lang.Peek(), false, w.open)
+	if prefs != nil {
+		w.root.Prefs = prefs
+		w.root.SavePreferences = func() {
+			next := *prefs
+			w.root.Load("preferences", func() error {
+				return store.UpdateDesktopPreferences(svc.GetAppInfo().DataDir, func(saved *store.DesktopPreferences) {
+					// 导入路径由会话页单独更新，不用先前快照覆盖它。
+					source := saved.LastWorkspaceImportSource
+					*saved = next
+					saved.LastWorkspaceImportSource = source
+				})
+			}, nil)
+		}
+	}
+	kit.Ambient()
+	kit.WindowTheme(w.root, svc.GetConfig)
+	w.observe()
+	w.observeActivation()
+	w.shortcuts()
+	frame := ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
+	frame.Children(func() {
+		w.sidebar()
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Overflow(s.Clip)).Children(w.workspace)
+	})
+	w.dialogs(frame)
+}
+
+func (w *window) workspace() {
+	ui.DynamicOn(w.active.Get, func(dest *route) {
+		inset, bottom := float32(32), float32(12)
+		switch dest.id {
+		case "sessions", "activity":
+			inset, bottom = 20, 8
+		case "models", "usage", "backup", "announcements":
+			inset = 24
+		}
+		full := ui.NewSignal(false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12), s.Padding(0, inset, bottom), s.When(full, s.Padding(0), s.Gap(0)),
+			s.Enter(s.Y(8), s.Opacity(0)), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: decelerate}, Pose: true, Opacity: true})).Children(func() {
+			ui.DynamicOn(w.identity, func(id identity) {
+				p := kit.NewPage(w.svc, w.bus, id.lang, id.private, w.open)
+				w.currentPage = p
+				p.Prefs, p.SavePreferences = w.root.Prefs, w.root.SavePreferences
+				p.Destination, p.Jump = w.destination, w.jump
+				p.Network, p.NetworkVisible = w.network, w.showingNetwork
+				p.NetworkView = func(section *kit.Page) { w.networkMonitor.View(section) }
+				p.Fullscreen = full
+				if dest.id == "customize" || dest.id == "composer" || dest.id == "experiments" {
+					w.enhance(p, dest.id)
+					return
+				}
+				dest.view(p)
+			})
+		})
+	})
+}
+
+func (w *window) open(id string) { w.jump(id, kit.Destination{}) }
+
+func (w *window) jump(id string, target kit.Destination) {
+	if w.required.Peek() && id != "updates" {
+		return
+	}
+	switch id {
+	case "privacy":
+		w.togglePrivacy()
+		return
+	case "dismiss":
+		w.modal.Set(nil)
+		return
+	case "data":
+		id, target.DataSettings = "settings", true
+	}
+	r := w.lookup(id)
+	if r == nil {
+		return
+	}
+	switch id {
+	case "browsers", "relay", "updates", "guide":
+		w.modal.Set(r)
+	default:
+		if p := w.currentPage; p != nil && p.BeforeLeave != nil && w.active.Peek().id != id {
+			p.BeforeLeave(func() {
+				if p == w.currentPage && !w.required.Peek() {
+					w.selectPage(r, target)
+				}
+			})
+			return
+		}
+		w.selectPage(r, target)
+	}
+}
+
+func (w *window) selectPage(r *route, target kit.Destination) {
+	w.modal.Set(nil)
+	if r == w.active.Peek() && w.destination != target {
+		copy := *r
+		r = &copy
+	}
+	w.destination = target
+	w.active.Set(r)
+}
+
+func (w *window) label(key string) func() string {
+	return func() string { return locale.Text(w.lang.Get(), key) }
+}
+
+func (w *window) observe() {
+	root := w.root
+	root.On("config_updated", func() { w.lang.Set(model.NormalizeStudioLanguage(w.svc.GetConfig().Language)) })
+	check := func() {
+		snapshot := w.svc.GetUpdateSnapshot()
+		r := snapshot.Release
+		available := r != nil && r.HasUpdate
+		w.upgrade.Set(available)
+		w.required.Set(available && r.Enforcement == model.UpdateEnforcementRequired)
+		prompt := w.prompts.ShouldOpen(snapshot)
+		if w.svc.ConsumePendingUpdateDialog() || prompt {
+			w.open("updates")
+		}
+	}
+	root.On("open_update_dialog update_available update_download_progress", check)
+	root.Post(check)
+}
+
+// 初次挂载由页面读本地快照。只有离开后重新聚焦才同步宿主，复用后端的账号通知。
+func (w *window) observeActivation() {
+	c := ui.Current()
+	w.root.OnControlSummary(func(text string) {
+		if !w.private.Peek() && !c.WindowHidden().Peek() {
+			w.root.Toast(text)
+		}
+	})
+	var last, lastRetry time.Time
+	var seen, retrying bool
+	ui.Watch(c.WindowActive().Get, func(active, _ bool) {
+		first := !seen
+		seen = true
+		if first || !active || c.WindowHidden().Peek() || w.networkMonitor == nil || c.Now().Sub(last) < 800*time.Millisecond {
+			return
+		}
+		last = c.Now()
+		w.probeOnFocus()
+		var health model.UpstreamHealthStatus
+		w.root.Load("activate", func() error {
+			w.svc.SyncHostAccounts()
+			w.svc.RefreshHosts()
+			health = w.svc.GetUpstreamHealth()
+			return nil
+		}, func(error) {
+			if c.WindowHidden().Peek() {
+				return
+			}
+			w.bus.NotifyDesktopRefresh()
+			if !c.WindowActive().Peek() || health.Status == "" || health.Status == model.UpstreamStatusHealthy || health.Kind == model.UpstreamHealthHealthy || retrying || c.Now().Sub(lastRetry) < 10*time.Second {
+				return
+			}
+			lastRetry, retrying = c.Now(), true
+			var next model.UpstreamHealthStatus
+			w.root.Load("recover-catalog", func() error { next = w.svc.RetryUpstreamSync(); return nil }, func(error) {
+				retrying = false
+				if !c.WindowHidden().Peek() && next.Status == model.UpstreamStatusHealthy && next.LastCheckedAt >= health.LastCheckedAt {
+					w.root.Toast(locale.Text(w.lang.Peek(), "upstreamHealthRecoveredNotice"))
+				}
+			})
+		})
+	})
+}
+
+func (w *window) shortcuts() {
+	c := ui.Current()
+	keys := []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9, ui.KeyComma}
+	for i, key := range keys {
+		ui.Shortcut(ui.Cmd, key, func() {
+			if c.FocusTakesText() || w.modal.Peek() != nil {
+				return
+			}
+			if i < len(navigation) {
+				w.open(navigation[i])
+			} else {
+				w.open("settings")
+			}
+		})
+	}
+	ui.Shortcut(ui.Cmd, ui.KeyB, w.toggleSidebar)
+	ui.Shortcut(ui.Cmd, ui.KeyR, w.refresh)
+	ui.Shortcut(ui.Cmd, ui.Key0, func() { c.SetZoom(1) })
+	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() { c.SetZoom(max(.75, c.Zoom()-.1)) })
+	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { c.SetZoom(min(2, c.Zoom()+.1)) })
+}
+
+func (w *window) togglePrivacy() {
+	on := !w.private.Peek()
+	w.privacy.Store(on)
+	w.private.Set(on)
+	w.bus.NotifyPrivacyChanged()
+}

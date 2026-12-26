@@ -1,7 +1,9 @@
 package providers
 
 import (
+	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -158,55 +160,91 @@ func DefaultCompressionPolicy(binding model.ProviderModelBinding) *model.ModelCo
 	return policy
 }
 
-// SaveProviderWithBindings 保存服务商配置及其绑定的全部模型
+var ErrProviderChanged = errors.New("待编辑模型已变更，请刷新后重试")
+
+// ProviderSnapshot 只包含本次整组编辑会替换的配置。新增服务商时 Provider 为空。
+type ProviderSnapshot struct {
+	Provider *model.Provider
+	Bindings []model.ProviderModelBinding
+}
+
+func providerBindings(cfg *model.AppConfig, id string) []model.ProviderModelBinding {
+	var bindings []model.ProviderModelBinding
+	for _, b := range cfg.ProviderModelBindings {
+		if b.ProviderConfigID == id {
+			bindings = append(bindings, b)
+		}
+	}
+	return bindings
+}
+
+// SaveProviderWithBindings 保存服务商配置及其绑定的全部模型。
 func (s *Service) SaveProviderWithBindings(provider model.ProviderConfig, bindings []model.ProviderModelBinding) error {
+	return s.SaveProviderWithBindingsIfCurrent(provider, bindings, nil)
+}
+
+func (s *Service) SaveProviderWithBindingsIfCurrent(provider model.Provider, bindings []model.ProviderModelBinding, before *ProviderSnapshot) error {
 	return s.Update(func(cfg *model.AppConfig) error {
-		officialIDs := s.Probe.OfficialRuntimeModelIDs()
 		i := slices.IndexFunc(cfg.Providers, func(p model.ProviderConfig) bool { return p.ID == provider.ID })
+		if before != nil {
+			current := ProviderSnapshot{Bindings: providerBindings(cfg, provider.ID)}
+			if i >= 0 {
+				current.Provider = &cfg.Providers[i]
+			}
+			if !reflect.DeepEqual(*before, current) {
+				return ErrProviderChanged
+			}
+		}
 		if i < 0 {
 			cfg.Providers = append(cfg.Providers, provider)
 		} else {
 			cfg.Providers[i] = provider
 		}
-		return syncProviderBindingsLocked(cfg, provider, bindings, officialIDs)
+		return syncProviderBindingsLocked(cfg, provider, bindings, s.Probe.OfficialRuntimeModelIDs())
 	})
 }
 
 // SaveSingleProviderModel 仅编辑目标模型；服务商配置、兄弟模型和开关状态均以锁内的当前配置为准。
 func (s *Service) SaveSingleProviderModel(binding model.ProviderModelBinding) error {
+	return s.SaveSingleProviderModelIfCurrent(binding, nil, "")
+}
+
+// 单模型草稿依赖编辑时的协议和绑定，启用状态由独立开关维护。
+func (s *Service) SaveSingleProviderModelIfCurrent(binding model.ProviderModelBinding, before *model.ProviderModelBinding, protocol string) error {
 	if strings.TrimSpace(binding.ProviderConfigID) == "" || strings.TrimSpace(binding.BindingID) == "" {
 		return fmt.Errorf("服务商 ID 和模型绑定 ID 不能为空")
 	}
 	return s.Update(func(cfg *model.AppConfig) error {
-		officialIDs := s.Probe.OfficialRuntimeModelIDs()
 		i := slices.IndexFunc(cfg.Providers, func(p model.ProviderConfig) bool { return p.ID == binding.ProviderConfigID })
+		if before != nil && (i < 0 || cfg.Providers[i].Protocol != protocol) {
+			return ErrProviderChanged
+		}
 		if i < 0 {
 			return fmt.Errorf("服务商 %q 不存在", binding.ProviderConfigID)
 		}
 		provider := cfg.Providers[i]
-		var providerBindings []model.ProviderModelBinding
-		found := false
-		for _, current := range cfg.ProviderModelBindings {
-			if current.ProviderConfigID != provider.ID {
-				continue
+		bindings := providerBindings(cfg, provider.ID)
+		j := slices.IndexFunc(bindings, func(b model.ProviderModelBinding) bool { return b.BindingID == binding.BindingID })
+		if j < 0 {
+			if before != nil {
+				return ErrProviderChanged
 			}
-			if current.BindingID == binding.BindingID {
-				if current.ProviderModelID != binding.ProviderModelID {
-					return fmt.Errorf("待编辑模型已变更，请刷新后重试")
-				}
-				updated := binding
-				// 单模型编辑弹窗不负责开关状态，保留后端最新 Enabled 防止覆盖并发 ToggleCustomModel。
-				updated.Enabled = current.Enabled
-				providerBindings = append(providerBindings, updated)
-				found = true
-				continue
-			}
-			providerBindings = append(providerBindings, current)
-		}
-		if !found {
 			return fmt.Errorf("待编辑模型 %q 不存在，请刷新后重试", binding.BindingID)
 		}
-		return syncProviderBindingsLocked(cfg, provider, providerBindings, officialIDs)
+		current := bindings[j]
+		if current.ProviderModelID != binding.ProviderModelID {
+			return ErrProviderChanged
+		}
+		if before != nil {
+			expected := *before
+			expected.Enabled = current.Enabled
+			if !reflect.DeepEqual(expected, current) {
+				return ErrProviderChanged
+			}
+		}
+		binding.Enabled = current.Enabled
+		bindings[j] = binding
+		return syncProviderBindingsLocked(cfg, provider, bindings, s.Probe.OfficialRuntimeModelIDs())
 	})
 }
 

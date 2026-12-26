@@ -1,0 +1,340 @@
+// Package usage 提供原生用量统计和套餐估值视图。
+package usage
+
+import (
+	"slices"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+)
+
+const (
+	byCost = iota
+	byTokens
+	byCalls
+)
+
+type query struct {
+	period          string
+	custom          *model.CustomDateRange
+	models, sources []string
+}
+
+type snapshot struct {
+	*model.UsageStats
+	query
+	prices     map[string]model.ModelPricingOverride
+	allModels  []model.UsageModelBucket
+	allSources []model.UsageSourceBucket
+}
+
+type dashboard struct {
+	*kit.Page
+	rows                                                       [pageSize]string
+	ledgerScroll                                               *ui.ScrollState
+	values                                                     map[string]float64
+	plotHeights                                                map[string]float64
+	tab, currency, period, metric, focus, group, order, offset *ui.Signal[int]
+	interval, expanded, tier                                   *ui.Signal[string]
+	family, window                                             *ui.Signal[int]
+	fold, dates, pending, failed, manualCost                   *ui.Signal[bool]
+	selection                                                  *ui.Signal[*query]
+	data, rules                                                *ui.Signal[*snapshot]
+	report                                                     *ui.Signal[*model.QuotaValueEstimateReport]
+	edit                                                       *ui.Signal[*priceEditor]
+	samples                                                    *ui.Signal[*sampleList]
+}
+
+func defaultCurrency(lang string) int {
+	if model.IsChineseLanguage(lang) {
+		return 1
+	}
+	return 0
+}
+
+func newDashboard(p *kit.Page) *dashboard {
+	tab, family, tier := 0, 0, ""
+	if p.QuotaValue {
+		tab = 1
+		if p.QuotaFamily == "claude" {
+			family = 1
+		}
+		if slices.Contains(model.AllPlanTiers, p.QuotaTier) {
+			tier = p.QuotaTier
+		}
+	}
+	return &dashboard{
+		Page: p, ledgerScroll: ui.NewScrollState(), values: make(map[string]float64), tab: ui.NewSignal(tab), currency: ui.NewSignal(defaultCurrency(p.Lang)),
+		period: ui.NewSignal(0), interval: ui.NewSignal("60"),
+		metric: ui.NewSignal(byCost), focus: ui.NewSignal(-1), fold: ui.NewSignal(true),
+		group: ui.NewSignal(0), order: ui.NewSignal(byCost), offset: ui.NewSignal(0),
+		expanded: ui.NewSignal(""), tier: ui.NewSignal(tier), family: ui.NewSignal(family), window: ui.NewSignal(0),
+		dates: ui.NewSignal(false), manualCost: ui.NewSignal(false),
+		pending: ui.NewSignal(false), failed: ui.NewSignal(false),
+		selection: ui.NewSignal(&query{period: "today"}), data: ui.NewSignal[*snapshot](nil), rules: ui.NewSignal[*snapshot](nil),
+		report: ui.NewSignal[*model.QuotaValueEstimateReport](nil),
+		edit:   ui.NewSignal[*priceEditor](nil), samples: ui.NewSignal[*sampleList](nil),
+	}
+}
+
+// View 按挂载实例隔离计价草稿、筛选条件和样本显示状态。
+func View(p *kit.Page) {
+	d := newDashboard(p)
+	d.content()
+	d.observe()
+}
+
+func (d *dashboard) content() {
+	d.Header("navUsage", func() {
+		tabs := kit.Segmented(d.tab, d.T("usageSubViewOverview"), d.T("usageSubViewQuotaValue"))
+		tabs.Label(d.T("navUsage"))
+		tabs.Choice(0).Style(beforeIcon).Children(func() { kit.Icon("chart-column", 14) })
+		tabs.Choice(1).Style(beforeIcon).Children(func() { kit.Icon("gauge", 14) })
+	}, d.quotaEntry)
+	ui.DynamicOn(d.tab.Get, func(tab int) {
+		clear(d.values)
+		d.plotHeights = nil
+		ui.Row().Style(kit.ToolbarStyle, s.Padding(6), s.Radius(16), s.NoShrink(true), s.BorderWidth(1),
+			s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface.Alpha(.8)), cardShadow).Children(func() {
+			if tab == 0 {
+				d.usageControls()
+			} else {
+				d.quotaControls()
+				kit.Spacer()
+				d.refreshButton("quotaValueRefreshTooltip")
+			}
+		})
+		body := ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(12), s.FontSize(12))
+		size := body.Size()
+		body.Children(func() {
+			ui.Dynamic(func() {
+				if d.failed.Get() {
+					d.failure(tab)
+					return
+				}
+				if d.pending.Get() && (tab == 0 && d.data.Get() == nil || tab == 1 && d.report.Get() == nil) {
+					skeleton(tab)
+				}
+			})
+			ui.DynamicOn(func() bool { w := size.Get().Width; return w == 0 || w >= 940 }, func(wide bool) {
+				ui.Dynamic(func() {
+					if tab == 1 {
+						if report := d.report.Get(); report != nil {
+							d.quota(report)
+						}
+					} else if data := d.data.Get(); data != nil {
+						d.overview(data, newMoney(data.CnyRate, d.currency.Get()), size, wide)
+					}
+				})
+			})
+		})
+	})
+	ui.Dialog(d.dates, d.dateDialog)
+	ui.DialogFor(d.rules, d.ruleDialog)
+	ui.DialogFor(d.edit, d.priceDialog)
+	ui.DialogFor(d.samples, d.sampleDialog)
+}
+
+func (d *dashboard) overview(v *snapshot, m currency, size ui.Reader[ui.Size], wide bool) {
+	if !wide {
+		d.spotlight(v, m)
+		d.summary(v)
+		ui.Column().Style(s.Height(440)).Children(func() { d.ledger(v, m) })
+		d.trend(v, m)
+		d.sources(v, m)
+		return
+	}
+	top := ui.Row().Style(s.Gap(12), s.Align(s.Stretch))
+	top.Children(func() {
+		ui.Column().Style(s.Grow(5), s.MinWidth(0)).Children(func() { d.spotlight(v, m) })
+		ui.Column().Style(s.Grow(7), s.MinWidth(0)).Children(func() { d.summary(v) })
+	})
+	// 桌面端账本单独滚动，短窗口仍可滚到右侧的来源分布。
+	header := top.Size()
+	ui.Row().Style(s.Gap(12), s.Align(s.Stretch), s.MinHeight(func() s.Length {
+		return s.Px(max(380, size.Get().Height-header.Get().Height-12))
+	})).Children(func() {
+		ui.Column().Style(s.Grow(7), s.MinWidth(0)).Children(func() {
+			ui.Column().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0)).Children(func() { d.ledger(v, m) })
+		})
+		ui.Column().Style(s.Grow(5), s.MinWidth(0), s.Gap(12)).Children(func() { d.trend(v, m); d.sources(v, m) })
+	})
+}
+
+func (d *dashboard) failure(tab int) {
+	if tab == 1 {
+		ui.Column().Style(card(), s.Align(s.Center), s.Padding(48, 24)).Children(func() {
+			kit.Heading(d.T("quotaValueLoadFailed"))
+			ui.Button(d.T("quotaValueRetryBtn")).OnClick(func() { d.load(true) })
+		})
+		return
+	}
+	ui.Row().Style(s.Padding(12), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Danger), s.Background(s.Palette.Danger.Alpha(.08)), s.Gap(8)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Gap(4)).Children(func() {
+			ui.Text(d.T("usageRefreshFailedNotice")).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Danger))
+			ui.Text(d.T("usageRefreshFailedHint"))
+		})
+		ui.Button(d.T("commonRetry")).OnClick(func() { d.load(true) })
+	})
+}
+
+func (d *dashboard) observe() {
+	ctx := ui.Current()
+	hidden := ctx.WindowHidden()
+	ui.Watch(d.tab.Get, func(_, _ int) { d.load(false) })
+	if d.tab.Peek() == 0 {
+		d.loadQuota(false)
+	}
+	d.On("desktop_refresh config_updated model_catalog_updated", func() {
+		d.load(false)
+		if d.tab.Peek() == 0 {
+			d.loadQuota(false)
+		}
+	})
+	d.On("account_list_updated account_quota_updated", func() {
+		if d.tab.Peek() == 1 && !d.pending.Peek() {
+			d.load(false)
+		}
+	})
+	// 从上次本地查询完成时开始计时，隐藏和切页时取消定时器。
+	ui.Watch(func() string {
+		if d.tab.Get() != 0 || hidden.Get() || d.pending.Get() {
+			return "0"
+		}
+		return d.interval.Get()
+	}, func(seconds, _ string) {
+		if seconds == "0" {
+			return
+		}
+		delay, err := time.ParseDuration(seconds + "s")
+		if err == nil && delay > 0 {
+			ui.OnCleanup(ctx.After(delay, func() { d.loadStats(true, true) }))
+		}
+	})
+}
+
+func (d *dashboard) load(force bool) {
+	if d.Ctx.Err() != nil {
+		return
+	}
+	if d.tab.Peek() == 1 {
+		d.pending.Set(true)
+		d.failed.Set(false)
+		d.loadQuota(force)
+		return
+	}
+	d.loadStats(force, !force)
+}
+
+// 总览只读本地估值摘要。只有估值页的手动刷新才请求刷新社区汇总。
+func (d *dashboard) loadQuota(force bool) {
+	var report *model.QuotaValueEstimateReport
+	get := d.Svc.GetQuotaValueEstimates
+	d.Load("usage.quota", func() (err error) {
+		report, err = get(force)
+		return err
+	}, func(err error) {
+		if d.tab.Peek() == 1 {
+			d.finishLoad(err, report == nil)
+		}
+		if err == nil && report != nil {
+			d.report.Set(report)
+		}
+	})
+}
+
+func (d *dashboard) loadStats(force, keepReference bool) {
+	d.pending.Set(true)
+	d.failed.Set(false)
+	q := *d.selection.Peek()
+	svc := d.Svc
+	get := svc.GetUsageStats
+	if force {
+		get = svc.RefreshUsageStats
+	}
+	next := &snapshot{query: q}
+	d.Load("usage.stats", func() (err error) {
+		var filter *model.UsageFilter
+		if len(q.models)+len(q.sources) > 0 {
+			filter = &model.UsageFilter{Models: slices.Clone(q.models), Sources: slices.Clone(q.sources)}
+		}
+		next.UsageStats, err = get(q.period, q.custom, filter)
+		if err == nil {
+			next.prices = svc.GetConfig().PricingOverrides
+		}
+		return err
+	}, func(err error) {
+		if d.tab.Peek() != 0 {
+			return
+		}
+		d.finishLoad(err, next.UsageStats == nil)
+		if err != nil || next.UsageStats == nil {
+			d.data.Set(nil) // 费率加载失败后，旧金额不能当作当前账单。
+			return
+		}
+		if keepReference {
+			next.keepReferences(d.data.Peek())
+		}
+		if i := d.focus.Peek(); i >= 0 && totals(next.UsageStats)[i] == 0 {
+			d.focus.Set(-1)
+		}
+		d.data.Set(next)
+	})
+}
+
+func (d *dashboard) finishLoad(err error, empty bool) {
+	d.pending.Set(false)
+	d.failed.Set(err != nil || empty)
+	if err != nil {
+		d.Error(err)
+	}
+}
+
+// 仅复用其余筛选条件和价格版本相同的对照行。
+func (v *snapshot) keepReferences(old *snapshot) {
+	if old == nil || old.period != v.period || old.custom != v.custom || old.PricingRevision != v.PricingRevision {
+		return
+	}
+	if len(v.models) != 0 && slices.Equal(v.sources, old.sources) {
+		v.allModels = old.allModels
+		if len(old.models) == 0 {
+			v.allModels = old.ModelBuckets
+		}
+	}
+	if len(v.sources) != 0 && slices.Equal(v.models, old.models) {
+		v.allSources = old.allSources
+		if len(old.sources) == 0 {
+			v.allSources = old.SourceBuckets
+		}
+	}
+}
+
+func (d *dashboard) resetRows() {
+	d.ledgerScroll.ScrollTo(0, 0)
+	d.expanded.Set("")
+	d.offset.Set(0)
+}
+
+func (d *dashboard) change(q query) {
+	if prev := d.selection.Peek(); q.period != prev.period || q.custom != prev.custom {
+		d.fold.Set(true)
+		d.focus.Set(-1)
+	}
+	d.selection.Set(&q)
+	d.resetRows()
+	d.manualCost.Set(false)
+	d.load(false)
+}
+
+func row(body func()) {
+	ui.Row().Style(s.Align(s.Center), s.Gap(8), s.MinWidth(0)).Children(body)
+}
+
+func wrap(body func()) {
+	ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(body)
+}
+
+func rule() { ui.Box().Style(s.Height(1), s.Background(s.Palette.Border)) }

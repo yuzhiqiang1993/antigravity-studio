@@ -1,6 +1,7 @@
 package syncmgr
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -32,14 +33,7 @@ func (s *Coordinator) ExportToPath(targetPath string, req model.EncryptedBackupE
 	state, _ := localStore.LoadState()
 	now := time.Now().UnixMilli()
 
-	var accounts []model.AccountInfo
-	if s.Accounts != nil {
-		accounts = s.Accounts.GetAccounts()
-	}
-	var appCfg model.AppConfig
-	if s.Config != nil {
-		appCfg = s.Config.Get()
-	}
+	accounts, appCfg := s.backupInputs()
 
 	payload := syncvault.ArchivePayload{
 		FormatVersion: syncvault.VaultFormatVersion,
@@ -103,51 +97,71 @@ func (s *Coordinator) ExportToPath(targetPath string, req model.EncryptedBackupE
 	}, nil
 }
 
-func (s *Coordinator) readBackup(filePath, passphrase string, useVault bool) (*syncvault.ArchivePayload, int64, bool, error) {
-	if filePath == "" {
-		return nil, 0, false, errors.New("请先选择备份文件")
-	}
-	raw, err := os.ReadFile(filePath)
-	if err != nil {
-		return nil, 0, false, fmt.Errorf("读取备份文件失败: %w", err)
-	}
-	payload, encrypted, err := syncvault.DecodeArchiveWithPassphrase(raw, func() (string, error) {
-		return s.resolveBackupPassphrase(passphrase, useVault)
-	})
-	return payload, int64(len(raw)), encrypted, err
-}
-
-// InspectEncryptedBackup 读取 .agysync 文件（自动识别是否加密）并生成与当前本机的合并预览。
-func (s *Coordinator) InspectEncryptedBackup(req model.EncryptedBackupInspectRequest) (model.EncryptedBackupInspectResult, error) {
-	filePath := strings.TrimSpace(req.FilePath)
-	payload, size, encrypted, err := s.readBackup(filePath, req.Passphrase, req.UseVaultPassphrase)
-	if err != nil {
-		return model.EncryptedBackupInspectResult{}, err
-	}
+func (s *Coordinator) backupInputs() ([]model.AccountInfo, model.AppConfig) {
 	var accounts []model.AccountInfo
 	if s.Accounts != nil {
 		accounts = s.Accounts.GetAccounts()
 	}
-	var appCfg model.AppConfig
+	var cfg model.AppConfig
 	if s.Config != nil {
-		appCfg = s.Config.Get()
+		cfg = s.Config.Get()
 	}
-	res := syncvault.PreviewEncryptedArchiveImport(filePath, size, payload, accounts, appCfg, false)
+	return accounts, cfg
+}
+
+func (s *Coordinator) readBackup(filePath, passphrase string, useVault bool) (*syncvault.ArchivePayload, []byte, bool, error) {
+	if filePath == "" {
+		return nil, nil, false, errors.New("请先选择备份文件")
+	}
+	raw, err := os.ReadFile(filePath)
+	if err != nil {
+		return nil, nil, false, fmt.Errorf("读取备份文件失败: %w", err)
+	}
+	payload, encrypted, err := syncvault.DecodeArchiveWithPassphrase(raw, func() (string, error) {
+		return s.resolveBackupPassphrase(passphrase, useVault)
+	})
+	return payload, raw, encrypted, err
+}
+
+// InspectEncryptedBackup 读取 .agysync 文件（自动识别是否加密）并生成与当前本机的合并预览。
+func (s *Coordinator) InspectEncryptedBackup(req model.EncryptedBackupInspectRequest, version *PreviewVersion) (model.EncryptedBackupInspectResult, error) {
+	filePath := strings.TrimSpace(req.FilePath)
+	payload, raw, encrypted, err := s.readBackup(filePath, req.Passphrase, req.UseVaultPassphrase)
+	if err != nil {
+		return model.EncryptedBackupInspectResult{}, err
+	}
+	accounts, appCfg := s.backupInputs()
+	if version != nil {
+		*version = localVersion(accounts, appCfg.ConfigRevision)
+		version.path, version.digest = filePath, sha256.Sum256(raw)
+	}
+	res := syncvault.PreviewEncryptedArchiveImport(filePath, int64(len(raw)), payload, accounts, appCfg, false)
 	res.Encrypted = encrypted
 	return res, nil
 }
 
 // ImportEncryptedBackup 以合并模式恢复本地 .agysync 备份文件（自动识别加密与未加密包，写前自动备份本机原文件）。
-func (s *Coordinator) ImportEncryptedBackup(req model.EncryptedBackupImportRequest) (model.EncryptedBackupImportResult, error) {
+func (s *Coordinator) ImportEncryptedBackup(req model.EncryptedBackupImportRequest, expected *PreviewVersion) (model.EncryptedBackupImportResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if !req.ImportAccounts && !req.ImportBYOK {
 		return model.EncryptedBackupImportResult{}, errors.New("请至少选择一项要恢复的数据")
 	}
-	payload, _, _, err := s.readBackup(strings.TrimSpace(req.FilePath), req.Passphrase, req.UseVaultPassphrase)
+	filePath := strings.TrimSpace(req.FilePath)
+	payload, raw, _, err := s.readBackup(filePath, req.Passphrase, req.UseVaultPassphrase)
 	if err != nil {
 		return model.EncryptedBackupImportResult{}, err
+	}
+
+	// 直接核对解码所用字节，避免校验通过后按路径再开一次文件。
+	if expected != nil {
+		accounts, cfg := s.backupInputs()
+		current := localVersion(accounts, cfg.ConfigRevision)
+		current.path, current.digest = filePath, sha256.Sum256(raw)
+		if current != *expected {
+			return model.EncryptedBackupImportResult{}, errPreviewChanged
+		}
 	}
 
 	var browsers browserRestore

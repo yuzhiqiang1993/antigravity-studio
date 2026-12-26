@@ -235,8 +235,9 @@ func (s *Coordinator) planSyncAgainstRemote(
 	ctx context.Context,
 	backend syncvault.StorageBackend,
 	cfg model.SyncTargetConfig,
-	passphrase string,
+	secrets syncvault.LocalSecrets,
 	request model.SyncExecuteRequest,
+	version *PreviewVersion,
 ) (*syncvault.SyncPlan, *syncvault.RemoteSnapshot, *syncvault.Cipher, error) {
 	localStore, err := s.syncLocalStore()
 	if err != nil {
@@ -246,7 +247,7 @@ func (s *Coordinator) planSyncAgainstRemote(
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	remote, cipher, err := syncvault.FetchRemoteSnapshot(ctx, backend, passphrase)
+	remote, cipher, err := syncvault.FetchRemoteSnapshot(ctx, backend, secrets.Passphrase)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -273,7 +274,7 @@ func (s *Coordinator) planSyncAgainstRemote(
 	if targetLabel == "" {
 		targetLabel = defaultTargetLabel(cfg, localCfg.Language)
 	}
-	plan := syncvault.BuildSyncPlan(syncvault.SyncPlanInput{
+	input := syncvault.SyncPlanInput{
 		TargetLabel:             targetLabel,
 		Backend:                 cfg.Backend,
 		Encrypted:               wantEncrypted,
@@ -287,8 +288,14 @@ func (s *Coordinator) planSyncAgainstRemote(
 		Remote:                  *remote,
 		BYOKConflictOverride:    request.BYOKConflictResolution,
 		BrowserConflictOverride: request.BrowserConflictResolution,
-	})
-	return plan, remote, cipher, nil
+	}
+	if version != nil {
+		*version, err = syncVersion(cfg, secrets, &input)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	return syncvault.BuildSyncPlan(input), remote, cipher, nil
 }
 
 func (s *Coordinator) applySyncedAccountsToLocal(

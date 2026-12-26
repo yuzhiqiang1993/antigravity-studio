@@ -45,7 +45,7 @@ func buildHUDPoolQuota(
 		accounts = s.AccountStore.AccountsSnapshotReadOnly()
 		quotas = s.AccountStore.QuotasSnapshotReadOnly()
 	}
-	result := summarizeHUDPool(accounts, quotas, cfg, activeFamily)
+	result := SummarizeHUDPool(accounts, quotas, cfg, activeFamily)
 	result.Hidden = cfg.ComposerHUD.HidePoolQuota
 	return attachHostInfo(result)
 }
@@ -72,8 +72,8 @@ func resolveHUDHostAccountEmail(
 	return ""
 }
 
-// 与账号页 calculatePoolQuotaSummaries 保持一致。只读本机快照，不触发刷新或调度准入。
-func summarizeHUDPool(accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot, cfg *model.AppConfig, activeFamily string) *model.ComposerHUDPoolQuota {
+// SummarizeHUDPool 为宿主和桌面托盘汇总账号池。只读本机快照，不触发刷新或调度准入。
+func SummarizeHUDPool(accounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot, cfg *model.AppConfig, activeFamily string) *model.ComposerHUDPoolQuota {
 	relay := cfg.AccountPoolRelayConfig
 	sidebar := cfg.ComposerHUD.EffectivePoolSidebar()
 	result := &model.ComposerHUDPoolQuota{

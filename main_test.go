@@ -54,7 +54,7 @@ func TestGenerateBindingsWithRunningInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"export const StudioService", "getModelLatencyStats(", "diagnoseNetwork(", "host_status_changed"} {
+	for _, want := range []string{"export const StudioService", "getModelLatencyStats: bind<", "diagnoseNetwork: bind<", "host_status_changed"} {
 		if !strings.Contains(string(source), want) {
 			t.Errorf("generated bindings missing %q", want)
 		}

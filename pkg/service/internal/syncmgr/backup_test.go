@@ -1,6 +1,9 @@
 package syncmgr
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/lifecycle"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/syncvault"
 )
 
@@ -35,9 +40,114 @@ func BenchmarkBackupPreview(b *testing.B) {
 	b.ReportAllocs()
 	b.SetBytes(int64(len(raw)))
 	for b.Loop() {
-		res, err := s.InspectEncryptedBackup(request)
+		res, err := s.InspectEncryptedBackup(request, nil)
 		if err != nil || res.AccountsAdded != count || res.Encrypted {
 			b.Fatalf("预览失败，新增 %d 个账号，错误 %v", res.AccountsAdded, err)
 		}
 	}
+}
+
+func newPreviewCoordinator(t *testing.T) *Coordinator {
+	t.Helper()
+	p := store.NewAppDataPaths(t.TempDir())
+	accounts, err := store.NewAccountStore(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Coordinator{Paths: p, Tasks: &lifecycle.Group{}, Accounts: accounts, AccountsChanged: func([]string) {},
+		Store: syncvault.NewLocalStore(syncvault.LocalStorePaths{
+			RootDir: p.RootDir(), ConfigPath: p.SyncVaultConfigFile(), SecretsPath: p.SyncVaultSecretsFile(),
+			StatePath: p.SyncStateFile(), BackupsDir: p.SyncBackupsDir(),
+		}, store.WriteFileAtomically)}
+}
+
+// 替换相同长度的凭据，账号、时间和界面上的差异摘要都不变。
+func TestConfirmedPreviewRejectsChangedInput(t *testing.T) {
+	assertUnchanged := func(t *testing.T, s *Coordinator) {
+		t.Helper()
+		if _, err := os.Stat(s.Paths.SyncBackupsDir()); !os.IsNotExist(err) || len(s.Accounts.GetAccounts()) != 0 {
+			t.Fatal("旧预览进入了写入阶段")
+		}
+	}
+	scope := model.SyncScopeConfig{Accounts: true}
+	const email = "test@example.invalid"
+	shard := syncvault.AccountShard{Email: email, AccountKey: syncvault.AccountKeyForEmail(email), RefreshToken: "before", UpdatedAt: 123}
+	changed := func(raw []byte) []byte { return bytes.Replace(raw, []byte("before"), []byte("edited"), 1) }
+	t.Run("archive", func(t *testing.T) {
+		s := newPreviewCoordinator(t)
+		file := filepath.Join(t.TempDir(), "test.agysync")
+		raw, err := syncvault.EncodeArchive(syncvault.ArchivePayload{Scope: scope, Accounts: []syncvault.AccountShard{shard}}, false, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		var v PreviewVersion
+		inspect := model.EncryptedBackupInspectRequest{FilePath: file}
+		if _, err := s.InspectEncryptedBackup(inspect, &v); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.WriteFileAtomically(file, changed(raw), true); err != nil {
+			t.Fatal(err)
+		}
+		req := model.EncryptedBackupImportRequest{FilePath: file, ImportAccounts: true}
+		if _, err := s.ImportEncryptedBackup(req, &v); !errors.Is(err, errPreviewChanged) {
+			t.Fatalf("未拒绝同路径替换的备份，错误 %v", err)
+		}
+		assertUnchanged(t, s)
+		if _, err := s.InspectEncryptedBackup(inspect, &v); err != nil {
+			t.Fatal(err)
+		}
+		if result, err := s.ImportEncryptedBackup(req, &v); err != nil || result.AccountsAdded != 1 {
+			t.Fatalf("重新预览后恢复失败，新增 %d，错误 %v", result.AccountsAdded, err)
+		}
+	})
+	t.Run("remote", func(t *testing.T) {
+		s := newPreviewCoordinator(t)
+		cfg := model.SyncTargetConfig{Backend: model.SyncBackendLocal, LocalPath: t.TempDir(), EncryptionMode: model.SyncEncryptionNone, Scope: scope}
+		if err := s.Store.SaveTargetConfig(cfg); err != nil {
+			t.Fatal(err)
+		}
+		backend, _, _, err := s.openConfiguredBackend()
+		if err != nil {
+			t.Fatal(err)
+		}
+		header, _, err := syncvault.CreatePlainVault()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := syncvault.SaveVaultHeader(t.Context(), backend, header); err != nil {
+			t.Fatal(err)
+		}
+		key := syncvault.AccountObjectKeyForMode(shard.AccountKey, false)
+		raw, err := json.Marshal(shard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := backend.Put(t.Context(), key, raw); err != nil {
+			t.Fatal(err)
+		}
+		var v PreviewVersion
+		if _, err := s.PreviewSyncPlan(scope, &v); err != nil {
+			t.Fatal(err)
+		}
+		if err := backend.Put(t.Context(), key, changed(raw)); err != nil {
+			t.Fatal(err)
+		}
+		req := model.SyncExecuteRequest{Scope: scope}
+		if _, err := s.ExecuteSync(req, &v); !errors.Is(err, errPreviewChanged) {
+			t.Fatalf("未拒绝远端分片变更，错误 %v", err)
+		}
+		if marks, err := backend.List(t.Context(), syncvault.MachinesPrefix); err != nil || len(marks) != 0 {
+			t.Fatalf("预览失效仍写入水印，错误 %v", err)
+		}
+		assertUnchanged(t, s)
+		if _, err := s.PreviewSyncPlan(scope, &v); err != nil {
+			t.Fatal(err)
+		}
+		if result, err := s.ExecuteSync(req, &v); err != nil || result.AccountsAdded != 1 {
+			t.Fatalf("重新预览后同步失败，新增 %d，错误 %v", result.AccountsAdded, err)
+		}
+	})
 }

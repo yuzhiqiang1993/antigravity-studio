@@ -18,9 +18,14 @@ tasks:
       - task: setup
 
   dev:
-    summary: Runs the MyGo desktop app with live reload
+    desc: 运行原生桌面版，Go 源码变化时自动重编译并重启
     cmds:
-      - bunx --no-install mygo dev
+      - bun run dev
+
+  dev:web:
+    desc: 显式使用旧版 WebView 界面对照
+    cmds:
+      - bun run dev:web
 
   run:
     summary: Alias for the MyGo development runtime
@@ -28,9 +33,32 @@ tasks:
       - task: dev
 
   build:
-    summary: Builds production installers with MyGo
+    desc: 打包纯原生桌面版，输出到 build
     cmds:
-      - 'bunx --no-install mygo build{{if .PLATFORM}} -platform "{{.PLATFORM}}"{{end}}'
+      - 'bun run build{{if .PLATFORM}} -platform "{{.PLATFORM}}"{{end}}'
+
+  native:dev:
+    desc: 只用 Go 启动原生桌面版，不监听文件变化
+    env:
+      CGO_ENABLED: '0'
+    cmds:
+      - go run -tags=mygo_nowebview .
+
+  native:check:
+    desc: 校验原生桌面入口、路由、控件和托盘
+    env:
+      CGO_ENABLED: '0'
+      GOFLAGS: '-mod=readonly -tags=mygo_nowebview'
+    cmds:
+      - bun scripts/sync-native-locales.mjs
+      - bunx --no-install mygo vet .
+      - go vet ./...
+      - go test . ./internal/nativeui/... ./internal/tray -count=1 -timeout=240s
+
+  native:build:
+    desc: 在独立目录打包 MyGo 原生桌面版，可指定 PLATFORM=linux/amd64
+    cmds:
+      - 'go run ./scripts/native{{if .PLATFORM}} -platform "{{.PLATFORM}}"{{end}}'
 
   package:
     summary: Alias for the MyGo production build
@@ -87,13 +115,13 @@ tasks:
       - bun run --cwd frontend check:bindings
 
   frontend:verify:
-    summary: Runs frontend pure-logic and binding checks
+    desc: 检查旧版前端、共享文案和兼容绑定
     cmds:
       - bun run --cwd frontend verify
       - bun run --cwd frontend check:bindings
 
   frontend:build:
-    summary: Builds the React frontend
+    desc: 单独构建旧版 React 前端供对照
     cmds:
       - bun run --cwd frontend build
 

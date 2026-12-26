@@ -1,7 +1,9 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -46,6 +48,7 @@ type EventBus struct {
 	mu               sync.RWMutex
 	nextSubID        uint64
 	trayListeners    map[uint64]func()
+	desktop          []*DesktopEvents
 	visibleWindowsFn func() []*mygo.Window
 	mainWindowFn     func() *mygo.Window
 	lastTrayInFlight atomic.Int64
@@ -114,6 +117,11 @@ func emitToWindows[T visibleWindowPayload | mainWindowPayload](
 	if event == nil {
 		return
 	}
+	eb.notifyDesktop(func(sub *DesktopEvents) {
+		if sub.Changed != nil {
+			sub.Changed(event.Name())
+		}
+	})
 	var resolve func() []*mygo.Window
 	if eb != nil {
 		eb.mu.RLock()
@@ -125,7 +133,7 @@ func emitToWindows[T visibleWindowPayload | mainWindowPayload](
 		return
 	}
 	for _, window := range resolve() {
-		if window != nil && !window.IsDestroyed() {
+		if window != nil && !window.IsDestroyed() && window.Page() != nil {
 			_ = event.Emit(window, payload)
 		}
 	}
@@ -179,6 +187,11 @@ func (eb *EventBus) notifyTrayListeners() {
 
 // EmitActiveSessions 仅在网关在途会话数量变化时刷新托盘，避免 TPS 和时延更新触发重算。
 func (eb *EventBus) EmitActiveSessions(sessions []model.ActiveSessionNodeState) {
+	eb.notifyDesktop(func(sub *DesktopEvents) {
+		if sub.Sessions != nil {
+			sub.Sessions(sessions)
+		}
+	})
 	emitToVisibleWindows(eb, MyGoEventActiveSessions, sessions)
 	var inFlight int64
 	for i := range sessions {
@@ -216,6 +229,11 @@ func (eb *EventBus) EmitAccountWakeProgress(progress model.AccountWakeProgress) 
 
 // EmitTopologyEvent 派发请求转发、思考与流式传输的拓扑光缆飞行事件
 func (eb *EventBus) EmitTopologyEvent(event model.TopologyEvent) {
+	eb.notifyDesktop(func(sub *DesktopEvents) {
+		if sub.Topology != nil {
+			sub.Topology(event)
+		}
+	})
 	emitToVisibleWindows(eb, MyGoEventTopology, event)
 }
 
@@ -250,6 +268,11 @@ func (eb *EventBus) EmitHostStatusChanged(event model.HostStatusEvent) {
 
 // EmitActivityLogRecord 派发实时日志产生事件
 func (eb *EventBus) EmitActivityLogRecord(log model.ActivityLog) {
+	eb.notifyDesktop(func(sub *DesktopEvents) {
+		if sub.Activity != nil {
+			sub.Activity(log)
+		}
+	})
 	emitToVisibleWindows(eb, MyGoEventActivityLogRecord, log)
 	eb.notifyTrayListeners()
 }
@@ -306,6 +329,11 @@ func (eb *EventBus) EmitUpstreamHealthChanged(status model.UpstreamHealthStatus)
 
 // EmitExternalControlAction 派发外部 AI / CLI 通过本地控制面完成写操作后的轻量提示事件。
 func (eb *EventBus) EmitExternalControlAction(event model.ExternalControlActionEvent) {
+	eb.notifyDesktop(func(sub *DesktopEvents) {
+		if sub.ControlSummary != nil && event.Summary != "" {
+			sub.ControlSummary(event.Summary)
+		}
+	})
 	emitToVisibleWindows(eb, MyGoEventExternalControlAction, event)
 }
 
@@ -316,5 +344,80 @@ func (eb *EventBus) EmitThemesUpdated() {
 
 // EmitSessionDeleteProgress 向主窗口派发会话单条或批量删除实时进度。
 func (eb *EventBus) EmitSessionDeleteProgress(progress model.SessionDeleteProgress) {
+	eb.notifyDesktop(func(sub *DesktopEvents) {
+		if sub.SessionDelete != nil {
+			sub.SessionDelete(progress)
+		}
+	})
 	emitToMainWindow(eb, MyGoEventSessionDeleteProgress, progress)
+}
+
+// DesktopEvents 给原生视图发送更新通知。高频流直接共享只读快照，不经 JSON 往返。
+type DesktopEvents struct {
+	ControlSummary func(string)
+	SessionDelete  func(model.SessionDeleteProgress)
+	Changed        func(string)
+	Sessions       func([]model.ActiveSessionNodeState)
+	Activity       func(model.ActivityLog)
+	Topology       func(model.TopologyEvent)
+}
+
+// SubscribeDesktop 随视图挂载、卸载。回调只向窗口投递任务，不在业务线程执行界面逻辑。
+func (eb *EventBus) SubscribeDesktop(sub DesktopEvents) func() {
+	if eb == nil {
+		return func() {}
+	}
+	// 广播远多于切页。只在订阅变化时复制，业务线程取不可变快照后在锁外调用。
+	eb.mu.Lock()
+	eb.desktop = append(slices.Clip(eb.desktop), &sub)
+	eb.mu.Unlock()
+	return sync.OnceFunc(func() {
+		eb.mu.Lock()
+		if i := slices.Index(eb.desktop, &sub); i >= 0 {
+			eb.desktop = slices.Delete(slices.Clone(eb.desktop), i, i+1)
+		}
+		eb.mu.Unlock()
+	})
+}
+
+func (eb *EventBus) notifyDesktop(send func(*DesktopEvents)) {
+	if eb == nil {
+		return
+	}
+	eb.mu.RLock()
+	listeners := eb.desktop
+	eb.mu.RUnlock()
+	for _, sub := range listeners {
+		send(sub)
+	}
+}
+
+// NotifyDesktopRefresh 通知可见的原生视图重新读取本地状态。
+func (eb *EventBus) NotifyDesktopRefresh() {
+	eb.notifyDesktop(func(sub *DesktopEvents) {
+		if sub.Changed != nil {
+			sub.Changed("desktop_refresh")
+		}
+	})
+}
+
+// NotifyPrivacyChanged 仅告知其他原生窗口重读内存中的隐私开关。
+func (eb *EventBus) NotifyPrivacyChanged() {
+	eb.notifyDesktop(func(sub *DesktopEvents) {
+		if sub.Changed != nil {
+			sub.Changed("privacy_changed")
+		}
+	})
+}
+
+// RunDesktopTask 将视图工作纳入服务退出等待，窗口卸载后不再启动排队的调用。
+func RunDesktopTask(s *StudioService, ctx context.Context, work func()) bool {
+	if s == nil || ctx.Err() != nil {
+		return false
+	}
+	return s.lifecycle.Spawn(false, true, func(owner context.Context) {
+		if ctx.Err() == nil && owner.Err() == nil {
+			work()
+		}
+	})
 }

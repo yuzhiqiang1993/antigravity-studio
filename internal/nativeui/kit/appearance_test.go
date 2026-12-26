@@ -1,0 +1,206 @@
+package kit
+
+import (
+	"bytes"
+	"encoding/base64"
+	"image"
+	"image/color"
+	"image/png"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
+)
+
+func testWallpaper(t *testing.T) *model.ActiveThemeWallpaper {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	img.Set(0, 0, color.RGBA{R: 255, A: 255})
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	return &model.ActiveThemeWallpaper{MimeType: "image/png", DataURL: "data:image/png;base64," + base64.StdEncoding.EncodeToString(b.Bytes())}
+}
+
+func TestWallpaperLimits(t *testing.T) {
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 8193, 1))); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []model.ActiveThemeWallpaper{
+		{MimeType: "image/png", DataURL: "https://example.invalid/wall.png"},
+		{MimeType: "image/webp", DataURL: testWallpaper(t).DataURL},
+		{MimeType: "image/png", DataURL: "data:image/png;base64," + base64.StdEncoding.EncodeToString(b.Bytes())},
+	} {
+		if decodeWallpaper(&w, false) != nil {
+			t.Fatal("应忽略外链、伪装格式或尺寸过大的壁纸")
+		}
+	}
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"><rect width="1600" height="900" fill="#fff"/></svg>`
+	wall := &model.ActiveThemeWallpaper{MimeType: "image/svg+xml", DataURL: "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(svg))}
+	if width, height := ui.ImageSize(decodeWallpaper(wall, false)); width != 2048 || height != 1152 {
+		t.Fatalf("矢量壁纸未按原比例限制尺寸，得到 %.0f × %.0f", width, height)
+	}
+}
+
+func TestWindowThemeAppearance(t *testing.T) {
+	wall := testWallpaper(t)
+	synctest.Test(t, func(t *testing.T) {
+		bus := service.NewEventBus()
+		cfg := model.AppConfig{ThemeMode: "system", ThemeProfile: model.ThemeProfileConfig{Source: model.ThemeSourcePack, PackID: "test"}}
+		var calls atomic.Int32
+		var c *ui.Context
+		var sidebar s.Color
+		var glow bool
+		load := func(mode string) model.ActiveThemePayload {
+			calls.Add(1)
+			off := false
+			variant := model.ThemeVariant{Mode: mode, WallpaperOpacity: 1, Studio: &model.ThemeStudioOptions{AmbientGlow: &off},
+				Seeds: model.ThemeSeeds{Background: "#000000", Sidebar: "#112233", Primary: "#aa0044"}}
+			return model.ActiveThemePayload{Found: true, Variant: variant, Wallpaper: wall}
+		}
+		tt := ui.NewTester(func() {
+			c = ui.Current()
+			p := NewPage(&service.StudioService{}, bus, "en-US", false, nil)
+			windowTheme(p, func() model.AppConfig { return cfg }, load)
+			ui.Effect(func() { sidebar, glow = SidebarColor(), AmbientEnabled() })
+		}, 180, 96)
+		defer tt.Close()
+		settle := func() {
+			tt.Frame()
+			synctest.Wait()
+			tt.Frame()
+		}
+		settle()
+		if calls.Load() != 1 || c.Theme().Dark || sidebar != s.Hex("#112233") || glow || c.Theme().Accent != s.Hex("#aa0044") {
+			t.Fatalf("外部主题没有生效，读取 %d 次，侧栏 %v，环境光 %v", calls.Load(), sidebar, glow)
+		}
+		pixel := func() color.RGBA { return tt.Image().RGBAAt(165, 72) }
+		if px := pixel(); px.R != 255 || px.G != 0 {
+			t.Fatalf("背景未铺满窗口，像素为 %v", px)
+		}
+		opacity := .5
+		cfg.ThemeProfile.WallpaperOpacity = &opacity
+		cfg.ReduceMotion = true
+		bus.EmitConfigChanged(cfg)
+		settle()
+		if px := pixel(); px.R < 126 || px.R > 129 || !c.Preferences().ReduceMotion || calls.Load() != 1 {
+			t.Fatalf("透明度或动效偏好未生效，像素为 %v，读取 %d 次", px, calls.Load())
+		}
+		off := false
+		cfg.ThemeProfile.WallpaperEnabled = &off
+		bus.EmitConfigChanged(cfg)
+		settle()
+		if pixel().R != 0 || calls.Load() != 1 || c.Theme().Accent != s.Hex("#aa0044") {
+			t.Fatal("关闭壁纸应直接保留配色并释放图像")
+		}
+		cfg.ThemeProfile.WallpaperEnabled = nil
+		bus.EmitConfigChanged(cfg)
+		settle()
+		if pixel().R == 0 || calls.Load() != 2 {
+			t.Fatal("重新打开壁纸时应恢复图片")
+		}
+		tt.SetPreferences(ui.Preferences{ReduceTransparency: true, TextScale: 1.25})
+		settle()
+		if pixel().R != 0 || calls.Load() != 2 || c.Theme().FontSize != ui.LightTheme().FontSize*1.25 {
+			t.Fatal("系统辅助偏好不应触发重新读包")
+		}
+		tt.SetDark(true)
+		settle()
+		if !c.Theme().Dark || calls.Load() != 3 {
+			t.Fatalf("系统切换后读取 %d 次", calls.Load())
+		}
+		for range 5 {
+			bus.EmitThemesUpdated()
+		}
+		settle()
+		if calls.Load() != 4 {
+			t.Fatal("同一批主题库更新应该只加载一次")
+		}
+		cfg.ThemeProfile = model.ThemeProfileConfig{}
+		bus.EmitConfigChanged(cfg)
+		settle()
+		if sidebar != s.Transparent || !glow || c.Theme().Accent == s.Hex("#aa0044") {
+			t.Fatal("还原内置主题未清理外部样式")
+		}
+		if len(tt.Untracked()) != 0 || len(tt.OwnedWrites()) != 0 || len(tt.StaticEffects()) != 0 {
+			t.Fatalf("原生响应式诊断 %v，%v，%v", tt.Untracked(), tt.OwnedWrites(), tt.StaticEffects())
+		}
+	})
+}
+
+// 两组基准值来自原版 deriveExternalTheme，分别涵盖半透明显式卡片和自动派生卡片。
+func TestExternalPalette(t *testing.T) {
+	for _, tc := range []struct {
+		mode  string
+		seeds model.ThemeSeeds
+		want  [14]string
+	}{
+		{"light", model.ThemeSeeds{Background: "#f5f7fb", Foreground: "#142033", Primary: "#0369a1", PrimaryForeground: "#ffffff", Card: "#ffffff90", CardBorder: "#cbd5e199", Border: "#94a3b880"},
+			[14]string{"#c7eaff", "#002350", "#625092", "#fbfcfd", "#f4f5f6", "#fbfcfd", "#eaebec", "#dee5ec", "#424c5b", "#112f49", "#68559a", "#616772", "#c4cdd9", "#ffffff"}},
+		{"dark", model.ThemeSeeds{Background: "#0d111a", Foreground: "#ebf0f8", Primary: "#38bdf8", PrimaryForeground: "#061522"},
+			[14]string{"#004a73", "#cdffff", "#a7a3fb", "#0d111a", "#13171f", "#191e27", "#242832", "#3e424b", "#bfc3cc", "#cbe7f8", "#a7a3fb", "#8e929b", "#5d616a", "#061522"}},
+	} {
+		theme := externalPalette(model.ThemeVariant{Mode: tc.mode, Seeds: tc.seeds}, ui.Preferences{}, tc.mode)
+		p, ok := paletteKey.Lookup(theme)
+		if !ok {
+			t.Fatal("外部色板未接入窗口共享颜色")
+		}
+		got := [...]s.Color{p.Container, p.OnContainer, p.BrandMiddle, p.Surface, p.Low, p.Card, p.High, p.Border, p.VariantText, p.Secondary, p.Tertiary, theme.TextMuted, theme.BorderStrong, theme.AccentText}
+		for i, hex := range tc.want {
+			if got[i] != s.Hex(hex) {
+				t.Errorf("%s 颜色 %d = #%02x%02x%02x，期望 %s", tc.mode, i, got[i].R, got[i].G, got[i].B, hex)
+			}
+		}
+	}
+}
+
+func TestWindowThemeSingleVariantAndStaleRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		bus := service.NewEventBus()
+		cfg := model.AppConfig{ThemeMode: "system", ThemeProfile: model.ThemeProfileConfig{Source: model.ThemeSourcePack, PackID: "one"}}
+		wait := make(chan struct{})
+		var light, dark atomic.Int32
+		var c *ui.Context
+		tt := ui.NewTester(func() {
+			c = ui.Current()
+			p := NewPage(&service.StudioService{}, bus, "zh-CN", false, nil)
+			windowTheme(p, func() model.AppConfig { return cfg }, func(mode string) model.ActiveThemePayload {
+				if mode == "light" {
+					light.Add(1)
+				} else {
+					dark.Add(1)
+					<-wait
+				}
+				return model.ActiveThemePayload{Found: true, Variant: model.ThemeVariant{Mode: "dark", Seeds: model.ThemeSeeds{Primary: "#ffeebb"}}}
+			})
+		}, 180, 96)
+		defer tt.Close()
+		tt.Frame()
+		synctest.Wait()
+		tt.Frame()
+		synctest.Wait()
+		if !c.Theme().Dark || light.Load() != 1 || dark.Load() != 0 {
+			t.Fatal("单变体回退导致重复读取")
+		}
+		tt.SetDark(true)
+		synctest.Wait()
+		if dark.Load() != 1 {
+			t.Fatal("窗口未继续跟随系统模式")
+		}
+		cfg.ThemeProfile = model.ThemeProfileConfig{}
+		bus.EmitConfigChanged(cfg)
+		tt.Frame()
+		close(wait)
+		synctest.Wait()
+		tt.Frame()
+		if c.Theme().Accent == s.Hex("#ffeebb") {
+			t.Fatal("过期的异步主题覆盖了内置色板")
+		}
+	})
+}

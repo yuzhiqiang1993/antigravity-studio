@@ -2,9 +2,22 @@
 
 普通故障和功能建议请走 [README 的支持入口](README.md#支持)；可能涉及凭据、用户数据或更新安全的问题，先看[安全报告说明](SECURITY.md)。代码变更直接向本仓库提交 PR，发布安装包不属于贡献流程。
 
+## 运行原生桌面版
+
+主窗口、托盘面板和右键菜单默认使用 MyGo Native UI。在仓库根目录执行 `go run .` 即可运行，IDE 调试选择根目录的 Go 包。程序和已安装版本共用数据目录、网关和单实例锁，调试前先从托盘退出其他实例。
+
+- `bun run dev` 或 `task dev` 使用 MyGo 监听 Go 源码变化并自动重新编译、重启。无需启动 Vite。开发窗口用 `⌘⌥I`（macOS）或 `Ctrl+Shift+I`（Windows、Linux）打开原生 Inspector。
+- `CGO_ENABLED=0 go run -tags=mygo_nowebview .` 或 `task native:dev` 只用 Go 启动，不监听文件变化。无标签构建同样使用原生界面。`mygo_nowebview` 还会从 MyGo 中排除浏览器引擎加载代码。
+- `bun run build -platform darwin/arm64` 或 `task build PLATFORM=darwin/arm64` 输出到 `build/`。这些项目命令和发布脚本均启用 `mygo_nowebview`。macOS 最低版本为 13，Linux 需要 GTK 4.14+，Windows 无需 WebView2。
+- 旧版源码保留用于回归。`bun run dev:web` 或 `task dev:web` 显式选择 `studio_webview`，开启旧版 Vite 开发入口。若同时指定两个标签，以 `mygo_nowebview` 为准。
+
+- `task native:check` 校验原生词典、MyGo 响应式读取、Go 静态检查、主窗口及托盘测试。单独运行离屏测试可用 `CGO_ENABLED=0 go test -tags=mygo_nowebview ./internal/nativeui/... ./internal/tray -count=1`。
+- `task native:build PLATFORM=darwin/arm64` 或 `go run ./scripts/native -platform darwin/arm64` 构建单个目标。多个平台用逗号分隔。每次输出到 `bin` 下独立的 `native-*` 子目录，不更新正式发布包。
+- 桌面文案使用同一套十语词典。改动原词典后运行 `bun scripts/sync-native-locales.mjs --write`，再运行无参数版本核对。宿主 HUD 和文档站保留各自的构建入口。
+
 ## 开始修改
 
-- 安装 **Go 1.27.3、Bun 1.3.14、Node.js 22.13+ LTS**（构建 Windows 安装包另需 NSIS `makensis`），在仓库根目录执行 `bun install --frozen-lockfile && bun install --cwd frontend --frozen-lockfile`（或 `task setup`）安装根目录与前端冻结锁文件依赖；本地开发使用 `bunx --no-install mygo dev`（或 `task dev`）。调度规则、宿主边界与核心约束见 [AGENTS.md](AGENTS.md)。
+- 安装 **Go 1.27.3、Bun 1.3.14、Node.js 22.13+ LTS**（构建 Windows 安装包另需 NSIS `makensis`），在仓库根目录执行 `bun install --frozen-lockfile && bun install --cwd frontend --frozen-lockfile`（或 `task setup`）安装根目录与前端冻结锁文件依赖；原生调试只需根目录依赖，单独使用 `go run .` 只需 Go。调度规则、宿主边界与核心约束见 [AGENTS.md](AGENTS.md)。
 - 依赖统一由 Bun 管理，保持根目录、`frontend/` 与 `docs/` 的 `bun.lock` 同步，不要引入 `package-lock.json`、`yarn.lock` 或 `pnpm-lock.yaml`；新增或升级前端依赖须通过 `node scripts/check-dep-age.mjs` 冷却检查（默认 7 天）。
 - 先找负责这项行为的包和已有用例。修改 RPC 时从 Go 契约开始，再运行 `task bindings`（无 Task 时运行 `bunx --no-install mygo generate && bun run --cwd frontend check:bindings`）并人工逐字段审查 `frontend/src/mygo.ts` 差异；不要直接编辑 `frontend/src/mygo.ts`。
 - 网关、浏览器、配额和速率的共享默认值由 Go 模型定义。修改这些常量后，运行 `go test ./scripts -run '^TestFrontendDefaults$' -write-frontend-defaults` 更新 [studioDefaults.json](frontend/src/studioDefaults.json)。常规测试只校验，不写入文件。

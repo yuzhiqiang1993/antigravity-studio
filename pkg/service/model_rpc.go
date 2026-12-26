@@ -102,6 +102,18 @@ func (s *StudioService) SaveSingleProviderModel(binding model.ProviderModelBindi
 	return s.providers().SaveSingleProviderModel(binding)
 }
 
+var ErrProviderChanged = providers.ErrProviderChanged
+
+// SaveProviderWithBindingsIfCurrent 为原生编辑器核对整个服务商的初始快照，保留旧 RPC 契约。
+func SaveProviderWithBindingsIfCurrent(s *StudioService, p model.Provider, bindings []model.ProviderModelBinding, before *model.Provider, original []model.ProviderModelBinding) error {
+	return s.providers().SaveProviderWithBindingsIfCurrent(p, bindings, &providers.ProviderSnapshot{Provider: before, Bindings: original})
+}
+
+// SaveSingleProviderModelIfCurrent 在提交时核对原生单模型编辑或 Fast 开关的基线。
+func SaveSingleProviderModelIfCurrent(s *StudioService, protocol string, before, binding model.ProviderModelBinding) error {
+	return s.providers().SaveSingleProviderModelIfCurrent(binding, &before, protocol)
+}
+
 // ToggleOfficialModelGroup 批量切换官方模型分组的禁用状态
 func (s *StudioService) ToggleOfficialModelGroup(modelIDs []string, enable bool) error {
 	return s.providers().ToggleOfficialModelGroup(modelIDs, enable)

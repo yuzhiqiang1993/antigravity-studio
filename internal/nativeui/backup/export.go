@@ -1,0 +1,115 @@
+package backup
+
+import (
+	"strconv"
+	"strings"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+)
+
+type archivePassword struct {
+	vault *ui.Signal[bool]
+	pass  *ui.Signal[string]
+}
+
+func newArchivePassword(saved bool) archivePassword {
+	return archivePassword{ui.NewSignal(saved), ui.NewSignal("")}
+}
+
+func (a archivePassword) value(encrypted bool) (string, bool) {
+	if !encrypted {
+		return "", false
+	}
+	if a.vault.Peek() {
+		return "", true
+	}
+	return strings.TrimSpace(a.pass.Peek()), false
+}
+
+func (w *workspace) passwordFields(a archivePassword, saved bool, vault, label, hint string) {
+	if saved {
+		toggle(a.vault, w.T(vault), "")
+	}
+	ui.Show(func() bool { return !a.vault.Get() }, func() {
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			ui.Text(w.T(label)).Style(fieldTitle)
+			w.passwordInput(a.pass, label, func() string { return w.T(hint) }, nil)
+		})
+	})
+}
+
+func (w *workspace) exportDialog(panel ui.Element) {
+	status := w.status()
+	scope := newScope(status.Config.Scope)
+	encrypted := ui.NewSignal(status.Config.EncryptionMode != model.SyncEncryptionNone)
+	password := newArchivePassword(status.HasPassphrase)
+	issue := ui.NewSignal("")
+	closeDialog := func() { w.exporting.Set(false) }
+	w.dialog(panel, "backupExportTitle", "backupExportSubtitle", 480, func() { kit.Icon("download", 18) }, closeDialog, w.busy)
+	formBody(w.busy, func() {
+		ui.Column().Style(formCard).Children(func() {
+			checkbox(scope.accounts, w.T("backupScopeAccountsTitle"))
+			checkbox(scope.byok, w.T("backupScopeByokTitle"))
+			ui.Show(scope.accounts, func() {
+				ui.Column().Style(s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.55)), s.PaddingTop(8), s.Gap(8)).Children(func() {
+					toggle(scope.proxy, w.T("backupSyncProxyToggle"), "").Tooltip(w.T("backupSyncProxyTooltip"))
+					toggle(scope.browser, w.T("backupBrowserToggle"), "").Tooltip(w.T("backupBrowserHint"))
+					ui.Show(scope.browser, func() { ui.Text(w.T("backupBrowserHint")).Style(hintStyle) })
+				})
+			})
+			w.scopeWarning(scope)
+			if skipped := len(status.LocalCredentialsFileProviders); skipped > 0 {
+				ui.Show(scope.byok, func() { warning(w.T("backupByokRowVertexSkippedBadge", "count", strconv.Itoa(skipped))) })
+			}
+		})
+		toggle(encrypted, w.T("backupExportEnableEncryption"), "")
+		ui.Show(encrypted, func() {
+			w.passwordFields(password, status.HasPassphrase, "backupExportUseVaultPass", "backupExportPassLabel", "backupExportPassPlaceholder")
+		}, func() { warning(w.T("backupExportPlainWarning")) })
+		ui.Dynamic(func() {
+			if msg := issue.Get(); msg != "" {
+				problem(msg)
+			}
+		})
+	})
+	submit := func() {
+		encrypt := encrypted.Peek()
+		pass, useVault := password.value(encrypt)
+		req := model.EncryptedBackupExportRequest{Scope: scope.value(), Encrypted: &encrypt, Passphrase: pass, UseVaultPassphrase: useVault, Title: w.T("backupExportTitle")}
+		if !encrypt {
+			w.Confirm(req.Title, w.T("backupExportPlainWarning"), func() { w.exportFile(req, issue) })
+			return
+		}
+		w.exportFile(req, issue)
+	}
+	blocked := func() bool {
+		return w.busy() || !scope.accounts.Get() && !scope.byok.Get() || encrypted.Get() && !password.vault.Get() && strings.TrimSpace(password.pass.Get()) == ""
+	}
+	w.actions(closeDialog, submit, w.label(exportKey, "backupExportSubmit", "backupExporting"), blocked, w.busy, nil)
+}
+
+func (w *workspace) exportFile(req model.EncryptedBackupExportRequest, issue *ui.Signal[string]) {
+	svc := w.Svc
+	var result model.EncryptedBackupExportResult
+	w.write(exportKey, "backupExportFailed", issue, func() error {
+		var err error
+		result, err = svc.ExportEncryptedBackup(req)
+		return err
+	}, func() {
+		if result.FilePath == "" {
+			return
+		}
+		w.exporting.Set(false)
+		summary := w.T("backupExportSuccessNotice", "size", bytesLabel(result.SizeBytes), "accounts", strconv.Itoa(result.AccountCount))
+		if result.BrowserCount > 0 {
+			summary += " · " + w.T("backupBrowserCount", "count", strconv.Itoa(result.BrowserCount))
+		}
+		if count := len(result.SkippedCredentialsFiles); count > 0 {
+			summary += " · " + w.T("backupByokRowVertexSkippedBadge", "count", strconv.Itoa(count))
+		}
+		w.Toast(summary)
+	}, req.Passphrase)
+}

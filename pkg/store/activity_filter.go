@@ -327,7 +327,8 @@ func buildActivityWhere(search, modelID string, statusCode int, filter *model.Ac
 			clauses = append(clauses, values.in("compression_state", filter.CompressionStates, true))
 		}
 		if len(filter.ExcludeCompressionStates) > 0 {
-			clauses = append(clauses, "NOT ("+values.in("compression_state", filter.ExcludeCompressionStates, true)+")")
+			// 普通请求的状态可为 NULL。和正向筛选一样，只有显式排除空值时才过滤它。
+			clauses = append(clauses, "NOT ("+values.in("coalesce(compression_state, '')", filter.ExcludeCompressionStates, false)+")")
 		}
 		if len(filter.Models) > 0 {
 			clauses = append(clauses, values.in("model_id", filter.Models, true))
