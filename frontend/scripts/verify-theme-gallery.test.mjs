@@ -260,8 +260,11 @@ test('主题按字段回退，繁体名称和简体简介可以来自不同语�
   const item = { i18n: {
     'zh-TW': { displayName: '雲' }, 'zh-CN': { description: '白云' },
     en: { displayName: 'Cloud', description: 'White cloud' }, ja: { displayName: '雲の空' },
+    id: { displayName: 'Awan' }, vi: { description: 'Mây trắng' },
   } };
   expect(resolveLocalizedThemeText(item, 'zh_Hant_HK')).toEqual({ displayName: '雲', description: '白云' });
+  expect(resolveLocalizedThemeText(item, 'id-ID')).toEqual({ displayName: 'Awan', description: 'White cloud' });
+  expect(resolveLocalizedThemeText(item, 'vi_VN.UTF-8')).toEqual({ displayName: 'Cloud', description: 'Mây trắng' });
   expect(resolveLocalizedThemeText(item, 'ja-JP')).toEqual({ displayName: '雲の空', description: 'White cloud' });
 });
 

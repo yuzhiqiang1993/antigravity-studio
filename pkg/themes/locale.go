@@ -27,9 +27,11 @@ var supportedLocaleOrder = []string{
 	"es",
 	"pt-BR",
 	"ru",
+	"id",
+	"vi",
 }
 
-// NormalizeLocaleTag 将语言标识规范为受支持的 10 语种 BCP 47 标准标签。
+// NormalizeLocaleTag 将语言标识规范为主题支持的 BCP 47 标签。
 // 示例：zh / zh-CN / zh-Hans -> "zh-CN"；zh-TW / zh-HK / zh-Hant -> "zh-TW"；
 // en / en-US -> "en"；ja / ja-JP -> "ja"；pt / pt-BR -> "pt-BR"；未在白名单内的语种返回空串。
 func NormalizeLocaleTag(raw string) string {
@@ -53,7 +55,7 @@ func NormalizeLocaleTag(raw string) string {
 			}
 		}
 		return LocaleZHCN
-	case "ja", "ko", "fr", "de", "es", "ru":
+	case "ja", "ko", "fr", "de", "es", "ru", "id", "vi":
 		return primary
 	case "pt":
 		return "pt-BR"

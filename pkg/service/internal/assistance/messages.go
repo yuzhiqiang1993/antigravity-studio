@@ -11,6 +11,8 @@ var (
 		"ko":    "계정 라우팅이 꺼져 있으며 호스트 계정의 인증 정보가 만료되었습니다. 다시 로그인해 주세요.",
 		"es":    "El enrutamiento está desactivado y las credenciales de la cuenta del cliente caducaron; vuelve a iniciar sesión.",
 		"pt-BR": "O roteamento está desativado e as credenciais da conta do cliente expiraram; entre novamente.",
+		"id":    "Perutean nonaktif dan kredensial akun klien kedaluwarsa; silakan masuk lagi.",
+		"vi":    "Định tuyến đã tắt và thông tin xác thực tài khoản của ứng dụng khách đã hết hạn; hãy đăng nhập lại.",
 	}
 	msgHostAccountUnavailable = model.LocalizedMessage{
 		"zh-CN": "账号调度已关闭，宿主账号 %s 未录入或不可用，请同步账号或开启调度。",
@@ -20,6 +22,8 @@ var (
 		"ko":    "계정 라우팅이 꺼져 있습니다. 호스트 계정 %s 정보가 없거나 사용할 수 없습니다. 계정을 동기화하거나 라우팅을 켜 주세요.",
 		"es":    "El enrutamiento está desactivado y la cuenta del cliente %s no está registrada o no está disponible; sincronízala o activa el enrutamiento.",
 		"pt-BR": "O roteamento está desativado e a conta do cliente %s não está cadastrada ou está indisponível; sincronize-a ou ative o roteamento.",
+		"id":    "Perutean nonaktif dan akun klien %s belum terdaftar atau tidak tersedia; sinkronkan akun atau aktifkan perutean.",
+		"vi":    "Định tuyến đã tắt và tài khoản %s của ứng dụng khách chưa được thêm hoặc không khả dụng; hãy đồng bộ tài khoản hoặc bật định tuyến.",
 	}
 	msgHostNotSignedIn = model.LocalizedMessage{
 		"zh-CN": "账号调度已关闭且宿主未登录账号，请先登录或开启调度。",
@@ -29,6 +33,8 @@ var (
 		"ko":    "계정 라우팅이 꺼져 있으며 호스트에 로그인된 계정이 없습니다. 로그인하거나 라우팅을 켜 주세요.",
 		"es":    "El enrutamiento está desactivado y no hay ninguna cuenta conectada en el cliente; inicia sesión o activa el enrutamiento.",
 		"pt-BR": "O roteamento está desativado e não há uma conta conectada no cliente; entre ou ative o roteamento.",
+		"id":    "Perutean nonaktif dan tidak ada akun yang masuk di klien; silakan masuk atau aktifkan perutean.",
+		"vi":    "Định tuyến đã tắt và ứng dụng khách chưa đăng nhập tài khoản; hãy đăng nhập hoặc bật định tuyến.",
 	}
 	msgAccountRefreshFailed = model.LocalizedMessage{
 		"zh-CN": "调度账号凭据已过期且续期失败，请重新登录。",
@@ -38,6 +44,8 @@ var (
 		"ko":    "선택한 계정의 인증 정보가 만료되었으며 갱신에 실패했습니다. 다시 로그인해 주세요.",
 		"es":    "Las credenciales de la cuenta seleccionada caducaron y no se pudieron renovar; vuelve a iniciar sesión.",
 		"pt-BR": "As credenciais da conta selecionada expiraram e a renovação falhou; entre novamente.",
+		"id":    "Kredensial akun terpilih kedaluwarsa dan gagal diperbarui; silakan masuk lagi.",
+		"vi":    "Thông tin xác thực của tài khoản đã chọn hết hạn và không thể gia hạn; hãy đăng nhập lại.",
 	}
 	msgModelUnsupported = model.LocalizedMessage{
 		"zh-CN": "账号池内没有支持 %s 的账号，请切换模型或改用 BYOK。",
@@ -47,6 +55,8 @@ var (
 		"ko":    "계정 풀에 모델 %s 지원 계정이 없습니다. 모델을 전환하거나 BYOK를 사용해 주세요.",
 		"es":    "Ninguna cuenta del grupo admite %s; cambia de modelo o usa BYOK.",
 		"pt-BR": "Nenhuma conta do grupo é compatível com %s; troque de modelo ou use BYOK.",
+		"id":    "Tidak ada akun dalam grup yang mendukung %s; ganti model atau gunakan BYOK.",
+		"vi":    "Không có tài khoản nào trong nhóm hỗ trợ %s; hãy đổi mô hình hoặc dùng BYOK.",
 	}
 	msgQuotaExhausted = model.LocalizedMessage{
 		"zh-CN": "账号池内可用账号额度已耗尽，请等待重置或改用 BYOK。",
@@ -56,6 +66,8 @@ var (
 		"ko":    "사용 가능한 모든 계정의 할당량이 소진되었습니다. 초기화를 기다리거나 BYOK를 사용해 주세요.",
 		"es":    "Todas las cuentas aptas agotaron su cuota; espera al reinicio o usa BYOK.",
 		"pt-BR": "Todas as contas elegíveis esgotaram a cota; aguarde a redefinição ou use BYOK.",
+		"id":    "Semua akun yang memenuhi syarat kehabisan kuota; tunggu reset atau gunakan BYOK.",
+		"vi":    "Tất cả tài khoản phù hợp đã hết hạn mức; hãy chờ đặt lại hoặc dùng BYOK.",
 	}
 	msgQuotaBelowThreshold = model.LocalizedMessage{
 		"zh-CN": "账号池内可用账号额度均低于阈值，请检查或改用 BYOK。",
@@ -65,6 +77,8 @@ var (
 		"ko":    "사용 가능한 모든 계정의 할당량이 기준값보다 적습니다. 계정을 확인하거나 BYOK를 사용해 주세요.",
 		"es":    "Todas las cuentas aptas están por debajo del umbral de cuota; revísalas o usa BYOK.",
 		"pt-BR": "Todas as contas elegíveis estão abaixo do limite de cota; verifique as contas ou use BYOK.",
+		"id":    "Kuota semua akun yang memenuhi syarat berada di bawah ambang; periksa akun atau gunakan BYOK.",
+		"vi":    "Hạn mức của mọi tài khoản phù hợp đều dưới ngưỡng; hãy kiểm tra tài khoản hoặc dùng BYOK.",
 	}
 	msgNoEligibleAccount = model.LocalizedMessage{
 		"zh-CN": "账号池内暂无可用账号（已排除或冷却中），请检查或改用 BYOK。",
@@ -74,6 +88,8 @@ var (
 		"ko":    "사용 가능한 계정이 없습니다(제외되었거나 재시도 대기 중). 계정을 확인하거나 BYOK를 사용해 주세요.",
 		"es":    "No hay cuentas aptas (están excluidas o en espera); revísalas o usa BYOK.",
 		"pt-BR": "Não há contas elegíveis (excluídas ou em espera); verifique as contas ou use BYOK.",
+		"id":    "Tidak ada akun yang memenuhi syarat (dikecualikan atau dalam masa jeda); periksa akun atau gunakan BYOK.",
+		"vi":    "Không có tài khoản phù hợp (đã bị loại trừ hoặc đang chờ); hãy kiểm tra tài khoản hoặc dùng BYOK.",
 	}
 
 	msgBYOKModelUnlisted = model.LocalizedMessage{
@@ -84,6 +100,8 @@ var (
 		"ko":    "현재 제공업체 목록에 BYOK 모델 %q 항목이 없습니다. 모델 페이지의 제공업체 %q 설정에서 모델 목록을 다시 가져와 주세요. 그래도 없으면 다른 모델을 선택해 주세요",
 		"es":    "El modelo BYOK seleccionado %q no está en la lista actual del proveedor. Abre el proveedor %q en Modelos y vuelve a obtener la lista; si sigue sin aparecer, selecciona otro modelo",
 		"pt-BR": "O modelo BYOK selecionado %q não está na lista atual do provedor. Abra o provedor %q em Modelos e busque a lista novamente; se ainda não aparecer, selecione outro modelo",
+		"id":    "Model BYOK terpilih %q tidak ada dalam daftar penyedia saat ini. Buka penyedia %q di halaman Model dan ambil ulang daftar model; jika tetap tidak muncul, pilih model lain",
+		"vi":    "Mô hình BYOK đã chọn %q không có trong danh sách của nhà cung cấp hiện tại. Mở nhà cung cấp %q ở trang Mô hình rồi tải lại danh sách; nếu vẫn không có, hãy chọn mô hình khác",
 	}
 	msgNoDefaultTitleModel = model.LocalizedMessage{
 		"zh-CN": "当前目录没有可用的默认轻量模型，请在设置或修改会话标题弹窗中手动选择会话标题提炼模型",
@@ -93,6 +111,8 @@ var (
 		"ko":    "사용 가능한 기본 경량 모델이 없습니다. 설정 또는 세션 이름 변경 대화 상자에서 세션 제목 모델을 선택해 주세요",
 		"es":    "No hay un modelo ligero predeterminado disponible; elige un modelo para los títulos de sesión en Ajustes o en el diálogo Cambiar nombre de sesión",
 		"pt-BR": "Não há um modelo leve padrão disponível; escolha um modelo para títulos de sessão em Configurações ou na janela Renomear sessão",
+		"id":    "Tidak ada model ringan bawaan yang tersedia; pilih model judul sesi di Pengaturan atau dialog Ubah Nama Sesi",
+		"vi":    "Không có mô hình nhẹ mặc định khả dụng; hãy chọn mô hình tạo tiêu đề phiên trong Cài đặt hoặc hộp thoại Đổi tên phiên",
 	}
 	msgNoDefaultPromptModel = model.LocalizedMessage{
 		"zh-CN": "当前目录没有可用的默认轻量模型，请在客户端界面增强设置中选择提示词优化模型",
@@ -102,6 +122,8 @@ var (
 		"ko":    "사용 가능한 기본 경량 모델이 없습니다. 클라이언트 UI 개선 설정에서 프롬프트 최적화 모델을 선택해 주세요",
 		"es":    "No hay un modelo ligero predeterminado disponible; elige un modelo de optimización de prompts en Mejoras de la interfaz del cliente",
 		"pt-BR": "Não há um modelo leve padrão disponível; escolha um modelo de otimização de prompts em Melhorias da interface do cliente",
+		"id":    "Tidak ada model ringan bawaan yang tersedia; pilih model optimasi prompt di Penyempurnaan UI Klien",
+		"vi":    "Không có mô hình nhẹ mặc định khả dụng; hãy chọn mô hình tối ưu câu lệnh trong Cải tiến giao diện ứng dụng khách",
 	}
 	msgTitleModelUnavailable = model.LocalizedMessage{
 		"zh-CN": "所选会话标题提炼模型 %q 已不可用，请重新选择",
@@ -111,6 +133,8 @@ var (
 		"ko":    "선택한 세션 제목 모델 %q 사용이 불가능합니다. 다른 모델을 선택해 주세요",
 		"es":    "El modelo seleccionado para los títulos de sesión %q ya no está disponible; selecciona otro",
 		"pt-BR": "O modelo de títulos de sessão selecionado %q não está mais disponível; selecione outro",
+		"id":    "Model judul sesi terpilih %q tidak lagi tersedia; pilih model lain",
+		"vi":    "Mô hình tạo tiêu đề phiên đã chọn %q không còn khả dụng; hãy chọn mô hình khác",
 	}
 	msgPromptModelUnavailable = model.LocalizedMessage{
 		"zh-CN": "所选提示词优化模型 %q 已不可用，请重新选择",
@@ -120,6 +144,8 @@ var (
 		"ko":    "선택한 최적화 모델 %q 사용이 불가능합니다. 다른 모델을 선택해 주세요",
 		"es":    "El modelo de optimización seleccionado %q ya no está disponible; selecciona otro",
 		"pt-BR": "O modelo de otimização selecionado %q não está mais disponível; selecione outro",
+		"id":    "Model optimasi terpilih %q tidak lagi tersedia; pilih model lain",
+		"vi":    "Mô hình tối ưu đã chọn %q không còn khả dụng; hãy chọn mô hình khác",
 	}
 	msgInvalidConversationID = model.LocalizedMessage{
 		"zh-CN": "会话 ID 格式非法",
@@ -129,6 +155,8 @@ var (
 		"ko":    "세션 ID 형식이 올바르지 않습니다",
 		"es":    "ID de conversación no válido",
 		"pt-BR": "ID de conversa inválido",
+		"id":    "ID percakapan tidak valid",
+		"vi":    "ID cuộc trò chuyện không hợp lệ",
 	}
 	msgPromptModelMismatch = model.LocalizedMessage{
 		"zh-CN": "请求的模型与设置中的提示词优化模型不一致，请刷新后重试",
@@ -138,6 +166,8 @@ var (
 		"ko":    "요청한 모델이 저장된 최적화 모델과 다릅니다. 새로고침한 후 다시 시도해 주세요",
 		"es":    "El modelo solicitado no coincide con el modelo de optimización guardado; actualiza y vuelve a intentarlo",
 		"pt-BR": "O modelo solicitado difere do modelo de otimização salvo; atualize e tente novamente",
+		"id":    "Model yang diminta berbeda dari model optimasi tersimpan; perbarui, lalu coba lagi",
+		"vi":    "Mô hình được yêu cầu khác với mô hình tối ưu đã lưu; hãy làm mới rồi thử lại",
 	}
 	msgPromptBusy = model.LocalizedMessage{
 		"zh-CN": "当前提示词优化请求较多，请稍候重试",
@@ -147,6 +177,8 @@ var (
 		"ko":    "진행 중인 프롬프트 최적화 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요",
 		"es":    "Hay demasiadas solicitudes de optimización de prompts en curso; inténtalo de nuevo en unos momentos",
 		"pt-BR": "Há muitas solicitações de otimização de prompts em andamento; tente novamente em instantes",
+		"id":    "Terlalu banyak permintaan optimasi prompt yang berjalan; coba lagi dalam beberapa saat",
+		"vi":    "Có quá nhiều yêu cầu tối ưu câu lệnh đang chạy; hãy thử lại sau giây lát",
 	}
 	msgPromptCooldown = model.LocalizedMessage{
 		"zh-CN": "操作过于频繁，请稍候再试",
@@ -156,6 +188,8 @@ var (
 		"ko":    "요청이 너무 잦습니다. 잠시 후 다시 시도해 주세요",
 		"es":    "Espera un momento antes de volver a mejorar el prompt",
 		"pt-BR": "Aguarde um instante antes de melhorar o prompt novamente",
+		"id":    "Tunggu sebentar sebelum mengoptimalkan lagi",
+		"vi":    "Hãy chờ một lát trước khi tối ưu lại",
 	}
 
 	msgRecentSessionSummary = model.LocalizedMessage{"zh-CN": "【近期会话摘要】", "en-US": "[Recent Session Summary]"}

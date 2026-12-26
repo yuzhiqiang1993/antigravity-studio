@@ -19,7 +19,8 @@ test('HUD 词典的键和占位符一致，插值不重复替换参数内容', (
   assert.deepEqual(Object.keys(context.HUD_I18N).sort(), [...new Set(Object.values(HUD_LANGUAGE_TAGS))].sort());
   for (const [raw, expected] of [['zh-HK', 'zh-TW'], ['zh_Hant_TW.UTF-8', 'zh-TW'], ['zh-Hans', 'zh-CN'],
     ['ja_JP', 'ja'], ['ko-KR', 'ko'],
-    ['es-MX', 'es'], ['pt_BR.UTF-8', 'pt-BR'], ['pt-PT', 'pt-BR'], ['fr', 'en-US'], ['', 'zh-CN']]) {
+    ['es-MX', 'es'], ['pt_BR.UTF-8', 'pt-BR'], ['pt-PT', 'pt-BR'],
+    ['id_ID.UTF-8', 'id'], ['vi-VN', 'vi'], ['fr', 'en-US'], ['', 'zh-CN']]) {
     assert.equal(context.normalizeHudLang(raw), expected, raw);
   }
   const reference = context.HUD_I18N['en-US'];

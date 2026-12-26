@@ -39,19 +39,14 @@ function UsageRangeHeader({ copy, timeRange, onTimeRangeChange, totalConversatio
   const { s, t } = copy;
   return (
     <div className="flex items-center justify-between gap-2">
-      <div className="flex items-center gap-1.5 min-w-0">
-        <Coins
-          size={12.5}
-          strokeWidth={2}
-          style={{ color: 'var(--studio-text-accent)' }}
-          className="shrink-0"
-        />
-        <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0">
+        <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
+          <Coins size={12.5} strokeWidth={2} style={{ color: 'var(--studio-text-accent)' }} />
           {s.trayUsageSummary}
         </span>
         {totalConversations != null && (
           <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap">
-            · {t('trayUsageSessionCount', countParams(totalConversations, copy.language))}
+            {t('trayUsageSessionCount', countParams(totalConversations, copy.language))}
           </span>
         )}
       </div>
@@ -87,7 +82,7 @@ function UsageBilling({ stats, cnyRate, copy, coverage }: {
       ? '—'
       : `${stats.cache_hit_rate_incomplete ? '≈' : ''}${formatPercent(cacheHitRatio * 100)}%`;
   return (
-    <div className="flex items-baseline justify-between gap-2 min-w-0 pt-0.5">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 pt-0.5">
       <div className="flex items-baseline gap-1.5 min-w-0 shrink-0 tabular-nums">
         <span
           className="font-mono text-[16px] font-bold tracking-tight leading-none"
@@ -164,7 +159,7 @@ function UsageTokenSummary({ stats, s, tokenColors }: {
         ))}
       </div>
 
-      <div className="flex items-center justify-between gap-1.5 min-w-0 text-[11px] tabular-nums">
+      <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-0.5 text-[11px] tabular-nums">
         <span className="inline-flex items-baseline gap-1 shrink-0">
           <span className="text-[var(--studio-text-secondary)]">{s.trayMetricTokens}</span>
           <span className="font-mono font-bold text-[var(--studio-text-primary)]">
@@ -172,7 +167,7 @@ function UsageTokenSummary({ stats, s, tokenColors }: {
           </span>
         </span>
 
-        <div className="flex items-center justify-end gap-2 min-w-0 font-mono text-[11px] tabular-nums overflow-hidden">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] tabular-nums">
           {segments.map(({ key, label, amount }) => (
             <span key={key} className="inline-flex items-center gap-1 whitespace-nowrap">
               <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: tokenColors[key] }} />

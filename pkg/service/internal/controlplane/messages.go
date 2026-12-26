@@ -11,6 +11,8 @@ var (
 		"ko":    "먼저 `studioctl status --json` 또는 해당 Studio MCP 도구를 읽기 전용으로 실행해 주세요. 대상이 불분명할 때만 질문해 주세요. ",
 		"es":    "Empieza ejecutando `studioctl status --json` en modo de solo lectura o usa las herramientas equivalentes de Studio MCP. Pregúntame solo si el objetivo no está claro. ",
 		"pt-BR": "Comece executando `studioctl status --json` somente para leitura ou use as ferramentas equivalentes do Studio MCP. Pergunte apenas se o objetivo não estiver claro. ",
+		"id":    "Mulai dengan menjalankan `studioctl status --json` dalam mode hanya baca atau gunakan alat Studio MCP yang setara. Tanyakan hanya jika tujuannya belum jelas. ",
+		"vi":    "Trước tiên, chạy `studioctl status --json` ở chế độ chỉ đọc hoặc dùng công cụ Studio MCP tương ứng. Chỉ hỏi lại nếu mục tiêu chưa rõ. ",
 	}
 	msgPromptSuffix = model.LocalizedMessage{
 		"zh-CN": "只改我同意的范围，操作后复查。重启、覆盖、计费测试和公开发送前单独确认。",
@@ -20,6 +22,8 @@ var (
 		"ko":    " 제가 동의한 범위만 변경하고 결과를 확인해 주세요. 다시 시작, 덮어쓰기, 유료 테스트, 공개 게시 전에는 각각 확인해 주세요.",
 		"es":    " Cambia solo lo que yo apruebe y verifica el resultado. Confirma por separado antes de reiniciar, sobrescribir, hacer pruebas de pago o publicar.",
 		"pt-BR": " Altere apenas o que eu aprovar e verifique o resultado. Confirme separadamente antes de reiniciar, sobrescrever, fazer testes pagos ou publicar.",
+		"id":    " Ubah hanya yang saya setujui dan periksa hasilnya. Minta konfirmasi terpisah sebelum memulai ulang, menimpa, melakukan pengujian berbayar, atau memublikasikan.",
+		"vi":    " Chỉ thay đổi trong phạm vi tôi đồng ý và kiểm tra lại kết quả. Xác nhận riêng trước khi khởi động lại, ghi đè, thử nghiệm có tính phí hoặc đăng công khai.",
 	}
 
 	msgUniversalTitle = model.LocalizedMessage{
@@ -30,6 +34,8 @@ var (
 		"ko":    "Studio 시작하기",
 		"es":    "Primeros pasos con Studio",
 		"pt-BR": "Começar a usar o Studio",
+		"id":    "Mulai menggunakan Studio",
+		"vi":    "Bắt đầu dùng Studio",
 	}
 	msgUniversalPrompt = model.LocalizedMessage{
 		"zh-CN": "我本机装了 Antigravity Studio。请先只读运行 `studioctl status --json` 和 `studioctl --help`（也可用对应的 Studio MCP 工具）了解当前状态和可用命令，告诉我现在还缺什么，再问我想先做什么（如接入客户端、登录或排查账号额度、配置多账号独立浏览器与防关联代理、添加第三方模型、调整精灵/主题或排查报错）并帮我完成。只改我同意的范围，操作后复查；重启、覆盖、计费测试和公开发送前单独确认，不要索取密钥。",
@@ -39,6 +45,8 @@ var (
 		"ko":    "로컬에 Antigravity Studio를 설치했습니다. 먼저 `studioctl status --json`과 `studioctl --help`(또는 해당 Studio MCP 도구)를 읽기 전용으로 실행하여 현재 설정과 사용 가능한 명령을 확인해 주세요. 부족한 부분을 알려 준 후 무엇을 먼저 할지(클라이언트 연결, 로그인 또는 할당량 확인, 여러 계정의 독립 브라우저와 프록시 설정, BYOK 모델 추가, 스프라이트/테마 조정, 오류 해결 등) 물어보고 완료하도록 도와주세요. 제가 동의한 범위만 변경하고 결과를 확인해 주세요. 다시 시작, 덮어쓰기, 유료 테스트, 공개 게시 전에는 각각 확인하고 채팅에서 키를 요청하지 마세요.",
 		"es":    "Tengo Antigravity Studio instalado en mi equipo. Empieza ejecutando `studioctl status --json` y `studioctl --help` en modo de solo lectura (o las herramientas equivalentes de Studio MCP) para revisar la configuración y los comandos disponibles. Dime qué falta y pregúntame qué quiero hacer primero (conectar un cliente, iniciar sesión o revisar la cuota, configurar navegadores y proxies independientes para varias cuentas, añadir modelos BYOK, personalizar la mascota o el tema, o resolver errores), y ayúdame a completarlo. Cambia solo lo que yo apruebe y verifica el resultado; confirma por separado antes de reiniciar, sobrescribir, hacer pruebas de pago o publicar, y nunca pidas claves en el chat.",
 		"pt-BR": "Tenho o Antigravity Studio instalado no computador. Comece executando `studioctl status --json` e `studioctl --help` somente para leitura (ou as ferramentas equivalentes do Studio MCP) para verificar a configuração e os comandos disponíveis. Diga o que falta e pergunte o que quero fazer primeiro (conectar um cliente, entrar ou verificar a cota, configurar navegadores e proxies isolados para várias contas, adicionar modelos BYOK, personalizar o mascote ou tema, ou resolver erros) e me ajude a concluir. Altere apenas o que eu aprovar e verifique o resultado; confirme separadamente antes de reiniciar, sobrescrever, fazer testes pagos ou publicar, e nunca peça chaves no chat.",
+		"id":    "Saya telah memasang Antigravity Studio di komputer ini. Mulai dengan menjalankan `studioctl status --json` dan `studioctl --help` dalam mode hanya baca (atau gunakan alat Studio MCP yang setara) untuk memeriksa pengaturan dan perintah yang tersedia. Jelaskan apa yang masih kurang, lalu tanyakan apa yang ingin saya lakukan terlebih dahulu (menghubungkan klien, masuk atau memeriksa kuota, mengatur browser dan proksi terisolasi untuk beberapa akun, menambahkan model BYOK, menyesuaikan maskot/tema, atau menangani kesalahan) dan bantu sampai selesai. Ubah hanya yang saya setujui dan periksa hasilnya; minta konfirmasi terpisah sebelum memulai ulang, menimpa, melakukan pengujian berbayar, atau memublikasikan, dan jangan pernah meminta kunci di chat.",
+		"vi":    "Tôi đã cài Antigravity Studio trên máy. Trước tiên, chạy `studioctl status --json` và `studioctl --help` ở chế độ chỉ đọc (hoặc dùng công cụ Studio MCP tương ứng) để kiểm tra thiết lập hiện tại và các lệnh có sẵn. Cho tôi biết còn thiếu gì, rồi hỏi tôi muốn làm gì trước (kết nối ứng dụng khách, đăng nhập hoặc kiểm tra hạn mức, thiết lập trình duyệt và proxy riêng cho nhiều tài khoản, thêm mô hình BYOK, tùy chỉnh linh vật/chủ đề hoặc xử lý lỗi) và giúp tôi hoàn tất. Chỉ thay đổi trong phạm vi tôi đồng ý và kiểm tra lại kết quả; xác nhận riêng trước khi khởi động lại, ghi đè, thử nghiệm có tính phí hoặc đăng công khai, và không bao giờ yêu cầu khóa trong cuộc trò chuyện.",
 	}
 
 	msgOnboardingTitle = model.LocalizedMessage{
@@ -49,6 +57,8 @@ var (
 		"ko":    "클라이언트 연결하기",
 		"es":    "Conectar un cliente",
 		"pt-BR": "Conectar um cliente",
+		"id":    "Hubungkan klien",
+		"vi":    "Kết nối ứng dụng khách",
 	}
 	msgOnboardingPrompt = model.LocalizedMessage{
 		"zh-CN": "帮我接入正在用的客户端。沿用可用账号或第三方模型，缺登录时帮我打开授权页。接入后等我正常发一条消息，按接入时间用 verify 核对成功记录。",
@@ -58,6 +68,8 @@ var (
 		"ko":    "사용 중인 클라이언트를 연결해 주세요. 사용 가능한 계정이나 제공업체를 재사용하고 로그인이 필요하면 인증 페이지를 열어 주세요. 연결 후 제가 다음 메시지를 보내면 설정 시각을 기준으로 verify를 사용하여 성공 기록을 확인해 주세요.",
 		"es":    "Conecta el cliente que uso. Reutiliza una cuenta o un proveedor disponible. Si necesito iniciar sesión, abre la página de autorización. Después de mi siguiente mensaje, usa verify desde la hora de configuración para confirmar que funcionó.",
 		"pt-BR": "Conecte o cliente que uso. Reutilize uma conta ou um provedor disponível. Se for necessário entrar, abra a página de autorização. Depois da minha próxima mensagem, use verify a partir do horário da configuração para confirmar o sucesso.",
+		"id":    "Hubungkan klien yang saya gunakan. Gunakan kembali akun atau penyedia yang tersedia. Jika perlu masuk, bukakan halaman otorisasi. Setelah saya mengirim pesan berikutnya, gunakan verify dengan waktu awal pengaturan untuk memastikan keberhasilannya.",
+		"vi":    "Kết nối ứng dụng khách tôi đang dùng. Tận dụng tài khoản hoặc nhà cung cấp sẵn có. Nếu cần đăng nhập, hãy mở trang ủy quyền. Sau tin nhắn tiếp theo của tôi, dùng verify từ thời điểm thiết lập để xác nhận thành công.",
 	}
 
 	msgModelsTitle = model.LocalizedMessage{
@@ -68,6 +80,8 @@ var (
 		"ko":    "모델을 찾을 수 없음",
 		"es":    "Modelo no encontrado",
 		"pt-BR": "Modelo não encontrado",
+		"id":    "Model tidak ditemukan",
+		"vi":    "Không tìm thấy mô hình",
 	}
 	msgModelsPrompt = model.LocalizedMessage{
 		"zh-CN": "运行 `studioctl models list --query NAME --json`（用实际名称替换 NAME），核对来源、启用状态和客户端目录，帮我修好缺的那一步。",
@@ -77,6 +91,8 @@ var (
 		"ko":    "`studioctl models list --query NAME --json`에서 NAME을 실제 모델 이름으로 바꾼 후 출처, 활성화 상태, 클라이언트 목록과 라우팅을 확인하고 누락된 단계를 해결해 주세요.",
 		"es":    "Sustituye NAME por el nombre del modelo en `studioctl models list --query NAME --json`, revisa su origen, visibilidad y enrutamiento, y corrige el paso que falte.",
 		"pt-BR": "Substitua NAME pelo nome do modelo em `studioctl models list --query NAME --json`, verifique a origem, a visibilidade e o roteamento e corrija a etapa que faltar.",
+		"id":    "Ganti NAME dengan nama model pada `studioctl models list --query NAME --json`, lalu periksa sumber, visibilitas, dan peruteannya. Perbaiki langkah yang terlewat.",
+		"vi":    "Thay NAME bằng tên mô hình trong `studioctl models list --query NAME --json`, rồi kiểm tra nguồn, trạng thái hiển thị và định tuyến. Khắc phục bước còn thiếu.",
 	}
 
 	msgHUDTitle = model.LocalizedMessage{
@@ -87,6 +103,8 @@ var (
 		"ko":    "HUD 연결 또는 스프라이트 조정",
 		"es":    "Configurar el HUD o la mascota",
 		"pt-BR": "Configurar o HUD ou o mascote",
+		"id":    "Atur HUD atau maskot",
+		"vi":    "Thiết lập HUD hoặc linh vật",
 	}
 	msgHUDPrompt = model.LocalizedMessage{
 		"zh-CN": "运行 `studioctl hud status --json`，检查客户端实际注入和主题支持。按我的要求接入或调整精灵显隐、大小、速度和三阶段阈值。说明哪些设置影响其他客户端。",
@@ -96,6 +114,8 @@ var (
 		"ko":    "`studioctl hud status --json`을 실행하여 클라이언트의 실제 주입 상태와 테마 지원을 확인해 주세요. 제 요청에 따라 HUD를 연결하거나 스프라이트의 표시 여부, 크기, 속도, 3단계 성장 기준값을 조정해 주세요. 다른 클라이언트에도 영향을 주는 설정을 설명해 주세요.",
 		"es":    "Ejecuta `studioctl hud status --json`. Revisa la inyección real en el cliente y la compatibilidad con temas. Configura el HUD o ajusta la visibilidad, el tamaño, la velocidad y los tres umbrales de crecimiento de la mascota según lo que pida. Explica qué ajustes afectan a otros clientes.",
 		"pt-BR": "Execute `studioctl hud status --json`. Verifique a injeção real no cliente e o suporte a temas. Configure o HUD ou ajuste a visibilidade, o tamanho, a velocidade e os três limites de crescimento do mascote conforme solicitado. Explique quais configurações afetam outros clientes.",
+		"id":    "Jalankan `studioctl hud status --json`. Periksa injeksi aktual pada klien dan dukungan tema. Atur HUD atau sesuaikan visibilitas, ukuran, kecepatan, serta tiga ambang pertumbuhan maskot sesuai permintaan saya. Jelaskan pengaturan yang memengaruhi klien lain.",
+		"vi":    "Chạy `studioctl hud status --json`. Kiểm tra việc chèn thực tế vào ứng dụng khách và khả năng hỗ trợ chủ đề. Thiết lập HUD hoặc điều chỉnh hiển thị, kích thước, tốc độ và ba ngưỡng phát triển của linh vật theo yêu cầu. Giải thích cài đặt nào ảnh hưởng đến ứng dụng khách khác.",
 	}
 
 	msgFailureTitle = model.LocalizedMessage{
@@ -106,6 +126,8 @@ var (
 		"ko":    "최근 실패",
 		"es":    "Último fallo",
 		"pt-BR": "Última falha",
+		"id":    "Kegagalan terakhir",
+		"vi":    "Lỗi gần nhất",
 	}
 	msgFailurePrompt = model.LocalizedMessage{
 		"zh-CN": "运行 `studioctl failure --json`，按实际客户端指定 `--host`，可加 `--id ID` 或 `--model ID` 筛选。核对记录再解释原因和下一步。",
@@ -115,6 +137,8 @@ var (
 		"ko":    "`studioctl failure --json`을 실행하고 확인된 실제 클라이언트를 `--host`로 지정해 주세요. 필요하면 `--id ID` 또는 `--model ID`로 필터링하고 기록을 확인한 후 원인과 다음 단계를 설명해 주세요.",
 		"es":    "Ejecuta `studioctl failure --json` y especifica el cliente confirmado en `--host`. Filtra por solicitud (`--id ID`) o modelo (`--model ID`) si es necesario. Verifica que sea el registro correcto y explica la causa y el siguiente paso.",
 		"pt-BR": "Execute `studioctl failure --json` com o cliente confirmado em `--host`. Filtre por solicitação (`--id ID`) ou modelo (`--model ID`) se necessário. Verifique se é o registro correto e explique a causa e a próxima etapa.",
+		"id":    "Jalankan `studioctl failure --json` dengan `--host` sesuai klien yang sudah dikonfirmasi. Saring berdasarkan permintaan (`--id ID`) atau model (`--model ID`) jika perlu. Pastikan catatannya sesuai, lalu jelaskan penyebab dan langkah berikutnya.",
+		"vi":    "Chạy `studioctl failure --json` với `--host` là ứng dụng khách đã xác nhận. Lọc theo yêu cầu (`--id ID`) hoặc mô hình (`--model ID`) nếu cần. Xác minh đúng bản ghi rồi giải thích nguyên nhân và bước tiếp theo.",
 	}
 
 	msgIssueTitle = model.LocalizedMessage{
@@ -125,6 +149,8 @@ var (
 		"ko":    "피드백 초안 작성",
 		"es":    "Preparar comentarios",
 		"pt-BR": "Preparar feedback",
+		"id":    "Siapkan masukan",
+		"vi":    "Soạn phản hồi",
 	}
 	msgIssuePrompt = model.LocalizedMessage{
 		"zh-CN": "用 `studioctl failure --json` 和我核对失败记录。经我同意，用记录的实际 ID 运行 `studioctl issue --id ID --json`，只预览脱敏草稿，不打开链接或提交。",
@@ -134,6 +160,8 @@ var (
 		"ko":    "`studioctl failure --json`으로 저와 실패 기록을 확인해 주세요. 제가 동의하면 실제 기록 ID를 `studioctl issue --id ID --json`에 넣어 실행해 주세요. 민감 정보를 제거한 초안만 미리 보고 링크를 열거나 제출하지 마세요.",
 		"es":    "Usa `studioctl failure --json` para identificar conmigo el registro del fallo. Con mi aprobación, sustituye su ID en `studioctl issue --id ID --json`. Muestra solo una vista previa del borrador sin datos sensibles. No abras enlaces ni lo envíes.",
 		"pt-BR": "Use `studioctl failure --json` para identificar comigo o registro da falha. Com minha aprovação, substitua o ID em `studioctl issue --id ID --json`. Mostre apenas a prévia do rascunho sem dados sensíveis. Não abra links nem envie.",
+		"id":    "Gunakan `studioctl failure --json` untuk mengidentifikasi catatan kegagalan bersama saya. Setelah saya setujui, masukkan ID sebenarnya pada `studioctl issue --id ID --json`. Hanya tampilkan pratinjau draf yang sudah disamarkan. Jangan membuka tautan atau mengirimkannya.",
+		"vi":    "Dùng `studioctl failure --json` để cùng tôi xác định bản ghi lỗi. Khi tôi đồng ý, thay ID thực tế vào `studioctl issue --id ID --json`. Chỉ xem trước bản nháp đã ẩn thông tin nhạy cảm. Không mở liên kết hoặc gửi đi.",
 	}
 
 	msgThemeTitle = model.LocalizedMessage{
@@ -144,6 +172,8 @@ var (
 		"ko":    "테마 맞춤 설정",
 		"es":    "Personalizar temas",
 		"pt-BR": "Personalizar temas",
+		"id":    "Sesuaikan tema",
+		"vi":    "Tùy chỉnh chủ đề",
 	}
 	msgThemePrompt = model.LocalizedMessage{
 		"zh-CN": "运行 `studioctl theme list --json`，先列出本机主题，让我选择要应用的主题和范围。",
@@ -153,6 +183,8 @@ var (
 		"ko":    "`studioctl theme list --json`으로 로컬 테마를 나열한 후 적용할 테마와 범위를 물어봐 주세요.",
 		"es":    "Usa `studioctl theme list --json` para listar los temas locales. Pregúntame qué tema aplicar y dónde.",
 		"pt-BR": "Use `studioctl theme list --json` para listar os temas locais. Pergunte qual tema aplicar e onde.",
+		"id":    "Gunakan `studioctl theme list --json` untuk menampilkan tema lokal. Tanyakan tema yang ingin diterapkan dan di mana.",
+		"vi":    "Dùng `studioctl theme list --json` để liệt kê chủ đề trên máy. Hỏi tôi muốn áp dụng chủ đề nào và ở đâu.",
 	}
 
 	msgBYOKTitle = model.LocalizedMessage{
@@ -163,6 +195,8 @@ var (
 		"ko":    "BYOK 추가",
 		"es":    "Añadir BYOK",
 		"pt-BR": "Adicionar BYOK",
+		"id":    "Tambahkan BYOK",
+		"vi":    "Thêm BYOK",
 	}
 	msgBYOKPrompt = model.LocalizedMessage{
 		"zh-CN": "用 `studioctl byok presets --json` 查看预设，帮我添加服务商和模型。密钥由我在 Studio 本机填写，不要在聊天里索取。",
@@ -172,6 +206,8 @@ var (
 		"ko":    "`studioctl byok presets --json`으로 사전 설정을 확인하고 제공업체와 모델을 추가해 주세요. 인증 정보는 제가 로컬 Studio에 입력하겠습니다. 채팅에서 키를 요청하지 마세요.",
 		"es":    "Consulta los preajustes con `studioctl byok presets --json` y añade mi proveedor y mis modelos. Introduciré las credenciales localmente en Studio. Nunca pidas claves en el chat.",
 		"pt-BR": "Consulte as predefinições com `studioctl byok presets --json` e adicione meu provedor e meus modelos. Vou inserir as credenciais localmente no Studio. Nunca peça chaves no chat.",
+		"id":    "Lihat preset dengan `studioctl byok presets --json` dan tambahkan penyedia serta model saya. Saya akan memasukkan kredensial secara lokal di Studio. Jangan pernah meminta kunci di chat.",
+		"vi":    "Xem cấu hình mẫu bằng `studioctl byok presets --json` rồi thêm nhà cung cấp và mô hình của tôi. Tôi sẽ nhập thông tin xác thực trực tiếp trong Studio trên máy. Không bao giờ yêu cầu khóa trong cuộc trò chuyện.",
 	}
 
 	msgDoctorTitle = model.LocalizedMessage{
@@ -182,6 +218,8 @@ var (
 		"ko":    "연결 문제 해결",
 		"es":    "Resolver problemas de conexión",
 		"pt-BR": "Resolver problemas de conexão",
+		"id":    "Atasi masalah koneksi",
+		"vi":    "Khắc phục kết nối",
 	}
 	msgDoctorPrompt = model.LocalizedMessage{
 		"zh-CN": "先解释本机看到的异常。`studioctl doctor --json` 会联网探测，先问我是否同意，再按结果帮我处理并验证。",
@@ -191,6 +229,8 @@ var (
 		"ko":    "먼저 로컬에서 확인한 경고를 설명해 주세요. `studioctl doctor --json`은 네트워크 검사를 수행하므로 실행 전에 제 동의를 구한 후 결과에 따라 연결 문제를 해결하고 확인해 주세요.",
 		"es":    "Primero explica las advertencias locales. Pide permiso antes de ejecutar las pruebas de red de `studioctl doctor --json`, y luego ayúdame a corregir y verificar la conexión.",
 		"pt-BR": "Primeiro explique os avisos locais. Peça permissão antes de executar os testes de rede de `studioctl doctor --json` e depois me ajude a corrigir e verificar a conexão.",
+		"id":    "Jelaskan peringatan lokal terlebih dahulu. Minta persetujuan sebelum menjalankan pemeriksaan jaringan dengan `studioctl doctor --json`, lalu bantu memperbaiki dan memverifikasi koneksi.",
+		"vi":    "Giải thích cảnh báo trên máy trước. Hỏi ý kiến tôi trước khi chạy kiểm tra mạng bằng `studioctl doctor --json`, rồi giúp tôi sửa và xác minh kết nối.",
 	}
 
 	msgVerifyTitle = model.LocalizedMessage{
@@ -201,6 +241,8 @@ var (
 		"ko":    "응답한 계정 확인",
 		"es":    "Ver qué cuenta respondió",
 		"pt-BR": "Ver qual conta respondeu",
+		"id":    "Periksa akun yang membalas",
+		"vi":    "Xác minh tài khoản đã trả lời",
 	}
 	msgVerifyPrompt = model.LocalizedMessage{
 		"zh-CN": "用 `studioctl verify --host HOST --json` 查最近成功的主对话，用实际客户端替换 HOST。区分登录账号、实际执行账号和第三方线路，说明对应时间。",
@@ -210,6 +252,8 @@ var (
 		"ko":    "`studioctl verify --host HOST --json`의 HOST를 실제 클라이언트로 바꾸어 실행해 주세요. 최근 기본 대화가 성공한 시각을 보고하고 로그인 계정, 실제 처리 계정, 타사 경로를 구분해 주세요.",
 		"es":    "Ejecuta `studioctl verify --host HOST --json` para mi cliente real. Indica cuándo tuvo éxito el último chat principal y distingue entre la cuenta conectada, la cuenta que atendió la solicitud y las rutas de terceros.",
 		"pt-BR": "Execute `studioctl verify --host HOST --json` para o cliente que uso. Informe quando a última conversa principal foi concluída com sucesso e diferencie a conta conectada, a conta que atendeu à solicitação e as rotas de terceiros.",
+		"id":    "Jalankan `studioctl verify --host HOST --json` untuk klien yang saya gunakan. Laporkan waktu keberhasilan chat utama terakhir dan bedakan akun yang masuk, akun yang menangani permintaan, serta rute pihak ketiga.",
+		"vi":    "Chạy `studioctl verify --host HOST --json` cho ứng dụng khách tôi đang dùng. Báo thời điểm cuộc trò chuyện chính gần nhất thành công và phân biệt tài khoản đăng nhập, tài khoản xử lý yêu cầu cùng các tuyến bên thứ ba.",
 	}
 
 	msgAccountTitle = model.LocalizedMessage{
@@ -220,6 +264,8 @@ var (
 		"ko":    "남은 할당량을 사용할 수 없는 원인 조사",
 		"es":    "Investigar la cuota sin usar",
 		"pt-BR": "Investigar cota não utilizada",
+		"id":    "Periksa kuota yang tak terpakai",
+		"vi":    "Tìm nguyên nhân không dùng được hạn mức",
 	}
 	msgAccountPrompt = model.LocalizedMessage{
 		"zh-CN": "从账号列表定位目标，用 `studioctl account check ACCOUNT --json` 检查实际账号，按需指定模型。核对授权、5 小时和周额度、排除名单与冷却，帮我处理原因。",
@@ -229,6 +275,8 @@ var (
 		"ko":    "계정 목록에서 대상을 찾아 실제 ID를 `studioctl account check ACCOUNT --json`에 넣고 필요하면 모델을 지정해 주세요. 모델 접근 권한, 인증, 5시간 및 주간 할당량, 제외 목록, 재시도 대기 상태를 확인하고 원인을 해결해 주세요.",
 		"es":    "Busca mi cuenta y sustituye su ID en `studioctl account check ACCOUNT --json`. Especifica el modelo si es necesario. Revisa el acceso al modelo, la autorización, las cuotas de cinco horas y semanal, las exclusiones y los tiempos de espera. Ayúdame a resolver la causa.",
 		"pt-BR": "Localize minha conta e substitua o ID em `studioctl account check ACCOUNT --json`. Especifique o modelo se necessário. Verifique o acesso ao modelo, a autorização, as cotas de cinco horas e semanal, as exclusões e os períodos de espera. Ajude-me a resolver a causa.",
+		"id":    "Cari akun saya dan masukkan ID sebenarnya pada `studioctl account check ACCOUNT --json`. Tentukan model jika perlu. Periksa akses model, otorisasi, kuota lima jam dan mingguan, pengecualian, serta masa jeda. Bantu selesaikan penyebabnya.",
+		"vi":    "Tìm tài khoản của tôi và thay ID vào `studioctl account check ACCOUNT --json`. Chỉ định mô hình nếu cần. Kiểm tra quyền truy cập mô hình, ủy quyền, hạn mức 5 giờ và hằng tuần, danh sách loại trừ và thời gian chờ. Giúp tôi giải quyết nguyên nhân.",
 	}
 
 	msgProxyTitle = model.LocalizedMessage{
@@ -239,6 +287,8 @@ var (
 		"ko":    "계정 하나에 프록시 설정",
 		"es":    "Asignar un proxy a una cuenta",
 		"pt-BR": "Definir proxy para uma conta",
+		"id":    "Atur proksi untuk satu akun",
+		"vi":    "Đặt proxy cho một tài khoản",
 	}
 	msgProxyPrompt = model.LocalizedMessage{
 		"zh-CN": "先核对目标账号和已有线路。帮我给这个账号单独配代理，使用 account proxy set 的 --test 选项，测试通过才保存。不要改全局代理或让我发送密码。",
@@ -248,6 +298,8 @@ var (
 		"ko":    "대상 계정과 현재 경로를 먼저 확인해 주세요. account proxy set의 --test 옵션으로 전용 프록시를 설정하고 테스트에 성공할 때만 저장하여 실패하면 기존 경로가 유지되도록 해 주세요. 전역 프록시를 변경하거나 채팅에서 비밀번호를 요청하지 마세요.",
 		"es":    "Revisa la cuenta y su ruta actual. Configura un proxy exclusivo con account proxy set y --test para guardar solo si la prueba tiene éxito y conservar la ruta anterior si falla. No cambies el proxy global ni pidas contraseñas en el chat.",
 		"pt-BR": "Verifique a conta e a rota atual. Configure um proxy exclusivo com account proxy set e --test para salvar somente se o teste passar e preservar a rota anterior em caso de falha. Não altere o proxy global nem peça senhas no chat.",
+		"id":    "Periksa akun dan rutenya saat ini. Atur proksi khusus dengan account proxy set dan --test agar hanya disimpan jika pengujian berhasil, dan rute lama tetap dipertahankan jika gagal. Jangan ubah proksi global atau meminta kata sandi di chat.",
+		"vi":    "Kiểm tra tài khoản và tuyến hiện tại. Đặt proxy riêng bằng account proxy set và --test để chỉ lưu khi kiểm tra thành công, giữ nguyên tuyến cũ nếu thất bại. Không đổi proxy toàn cục hoặc yêu cầu mật khẩu trong cuộc trò chuyện.",
 	}
 
 	msgBrowserTitle = model.LocalizedMessage{
@@ -258,6 +310,8 @@ var (
 		"ko":    "계정별 독립 브라우저 설정",
 		"es":    "Configurar navegadores aislados",
 		"pt-BR": "Configurar navegadores isolados",
+		"id":    "Atur browser terisolasi",
+		"vi":    "Thiết lập trình duyệt riêng biệt",
 	}
 	msgBrowserPrompt = model.LocalizedMessage{
 		"zh-CN": "运行 `studioctl browser list --json` 和 `studioctl account list --json`，看看本机有哪些浏览器、可用代理端口（local_proxy_hints）和还没绑定的账号，再按代理地区给我一套配置方案（独立浏览器、代理、区域时区/语言、指纹和启动网址；我有现成目录就挂载不复制）。我确认后再动手配，配完核对一遍。",
@@ -267,6 +321,8 @@ var (
 		"ko":    "`studioctl browser list --json`과 `studioctl account list --json`을 실행하여 설치된 브라우저, 연결 가능한 프록시 포트(local_proxy_hints), 연결되지 않은 계정을 확인해 주세요. 프록시 지역에 맞는 계정별 설정안(독립 브라우저, 프록시, 지역 시간대/언어, 지문, 시작 URL)을 제안하고 기존 폴더가 있으면 복사하지 말고 마운트해 주세요. 제가 승인한 후 적용하고 결과를 확인해 주세요.",
 		"es":    "Ejecuta `studioctl browser list --json` y `studioctl account list --json` para revisar los navegadores instalados, los puertos de proxy accesibles (local_proxy_hints) y las cuentas sin vincular. Propón una configuración por cuenta según la región del proxy (navegador independiente, proxy, zona horaria e idioma de la región, huella digital y URL de inicio; si tengo carpetas existentes, móntalas sin copiarlas). Espera mi aprobación antes de aplicar los cambios y luego verifícalos.",
 		"pt-BR": "Execute `studioctl browser list --json` e `studioctl account list --json` para verificar os navegadores instalados, as portas de proxy acessíveis (local_proxy_hints) e as contas sem vínculo. Proponha uma configuração por conta de acordo com a região do proxy (navegador isolado, proxy, fuso horário e idioma da região, impressão digital e URLs de inicialização; se eu tiver pastas existentes, monte sem copiá-las). Aguarde minha aprovação antes de aplicar e depois verifique.",
+		"id":    "Jalankan `studioctl browser list --json` dan `studioctl account list --json` untuk memeriksa browser terpasang, port proksi yang dapat dijangkau (local_proxy_hints), dan akun yang belum terhubung. Usulkan pengaturan per akun sesuai wilayah proksi (browser terisolasi, proksi, zona waktu/bahasa wilayah, sidik jari, dan URL awal; kaitkan folder yang sudah ada tanpa menyalinnya). Tunggu persetujuan saya sebelum menerapkan, lalu periksa hasilnya.",
+		"vi":    "Chạy `studioctl browser list --json` và `studioctl account list --json` để kiểm tra trình duyệt đã cài, cổng proxy truy cập được (local_proxy_hints) và tài khoản chưa liên kết. Đề xuất thiết lập cho từng tài khoản theo khu vực proxy (trình duyệt riêng, proxy, múi giờ/ngôn ngữ khu vực, dấu vân tay và URL khởi động; nếu có thư mục sẵn thì gắn vào, không sao chép). Chờ tôi đồng ý rồi mới áp dụng và kiểm tra lại.",
 	}
 
 	msgUsageTitle = model.LocalizedMessage{
@@ -277,6 +333,8 @@ var (
 		"ko":    "비용 및 응답 속도 확인",
 		"es":    "Revisar costos y tiempos",
 		"pt-BR": "Ver custos e tempo de resposta",
+		"id":    "Tinjau biaya dan kecepatan",
+		"vi":    "Xem chi phí và tốc độ phản hồi",
 	}
 	msgUsagePrompt = model.LocalizedMessage{
 		"zh-CN": "用 `studioctl usage --json` 查近七天的用量。找出费用高或响应慢的模型，注明样本数、缺失价格和估算范围。",
@@ -286,6 +344,8 @@ var (
 		"ko":    "`studioctl usage --json`으로 최근 7일간 사용량을 확인해 주세요. 비용이 높거나 응답이 느린 모델을 찾고 표본 수, 누락된 가격, 추정 범위를 명시해 주세요.",
 		"es":    "Ejecuta `studioctl usage --json` para los últimos siete días. Identifica los modelos costosos o lentos. Indica el número de muestras, los precios que faltan y el alcance de las estimaciones.",
 		"pt-BR": "Execute `studioctl usage --json` para os últimos sete dias. Identifique os modelos caros ou lentos. Informe o número de amostras, os preços ausentes e o alcance das estimativas.",
+		"id":    "Jalankan `studioctl usage --json` untuk tujuh hari terakhir. Identifikasi model yang mahal atau lambat. Sertakan jumlah sampel, harga yang belum tersedia, dan cakupan estimasi.",
+		"vi":    "Chạy `studioctl usage --json` cho bảy ngày gần nhất. Xác định mô hình tốn phí hoặc phản hồi chậm. Nêu số mẫu, giá còn thiếu và phạm vi ước tính.",
 	}
 
 	msgSessionsTitle = model.LocalizedMessage{
@@ -296,6 +356,8 @@ var (
 		"ko":    "대화 찾기 또는 다른 클라이언트에서 이어가기",
 		"es":    "Buscar o continuar una conversación",
 		"pt-BR": "Encontrar ou continuar uma conversa",
+		"id":    "Cari atau lanjutkan percakapan",
+		"vi":    "Tìm hoặc tiếp tục cuộc trò chuyện",
 	}
 	msgSessionsPrompt = model.LocalizedMessage{
 		"zh-CN": "用 `studioctl session list --json` 帮我按标题或项目找会话。换端时先预览目标项目，等我确认再复制会话和附件，保留原件。",
@@ -305,6 +367,8 @@ var (
 		"ko":    "`studioctl session list --json`으로 제목이나 프로젝트별로 대화를 찾아 주세요. 다른 클라이언트로 옮길 때는 대상 프로젝트를 먼저 미리 보고 제가 승인한 후 대화와 첨부 파일을 복사해 주세요. 원본은 보존해 주세요.",
 		"es":    "Usa `studioctl session list --json` para buscar una conversación por título o proyecto. Al cambiar de cliente, muestra primero una vista previa del proyecto de destino y espera mi aprobación antes de copiar la conversación con sus adjuntos. Conserva el original.",
 		"pt-BR": "Use `studioctl session list --json` para encontrar uma conversa por título ou projeto. Ao trocar de cliente, mostre primeiro uma prévia do projeto de destino e aguarde minha aprovação antes de copiar a conversa com os anexos. Preserve o original.",
+		"id":    "Gunakan `studioctl session list --json` untuk mencari percakapan menurut judul atau proyek. Saat berpindah klien, tampilkan pratinjau proyek tujuan dan tunggu persetujuan saya sebelum menyalin percakapan beserta lampirannya. Pertahankan yang asli.",
+		"vi":    "Dùng `studioctl session list --json` để tìm cuộc trò chuyện theo tiêu đề hoặc dự án. Khi đổi ứng dụng khách, xem trước dự án đích và chờ tôi xác nhận rồi mới sao chép cuộc trò chuyện cùng tệp đính kèm. Giữ nguyên bản gốc.",
 	}
 
 	msgMaintenanceTitle = model.LocalizedMessage{
@@ -315,6 +379,8 @@ var (
 		"ko":    "이전 전 백업 확인",
 		"es":    "Revisar copias antes de migrar",
 		"pt-BR": "Verificar backups antes de migrar",
+		"id":    "Periksa cadangan sebelum pindah",
+		"vi":    "Kiểm tra bản sao lưu trước khi chuyển máy",
 	}
 	msgMaintenancePrompt = model.LocalizedMessage{
 		"zh-CN": "用 `studioctl maintenance --json` 检查已有备份范围。先问我再读取同步目标预览差异。说明哪些数据需要另行迁移，不要执行同步或清理。",
@@ -324,5 +390,7 @@ var (
 		"ko":    "`studioctl maintenance --json`으로 백업 범위를 확인해 주세요. 차이를 미리 보기 위해 동기화 대상을 읽기 전에 제 동의를 구해 주세요. 별도로 이전해야 하는 데이터를 나열하고 동기화나 삭제는 실행하지 마세요.",
 		"es":    "Usa `studioctl maintenance --json` para revisar qué incluyen las copias de seguridad. Pregunta antes de leer el destino de sincronización para mostrar las diferencias. Indica qué datos necesitan una migración aparte. No sincronices ni elimines nada.",
 		"pt-BR": "Use `studioctl maintenance --json` para verificar o que os backups incluem. Peça permissão antes de ler o destino de sincronização para mostrar as diferenças. Liste os dados que precisam de migração separada. Não sincronize nem exclua nada.",
+		"id":    "Gunakan `studioctl maintenance --json` untuk memeriksa cakupan cadangan. Minta izin sebelum membaca tujuan sinkronisasi untuk melihat perbedaannya. Sebutkan data yang perlu dipindahkan secara terpisah. Jangan menyinkronkan atau menghapus apa pun.",
+		"vi":    "Dùng `studioctl maintenance --json` để kiểm tra phạm vi sao lưu. Hỏi tôi trước khi đọc đích đồng bộ để xem trước khác biệt. Liệt kê dữ liệu cần chuyển riêng. Không đồng bộ hoặc xóa bất cứ thứ gì.",
 	}
 )

@@ -13,6 +13,8 @@ for (const [language, date, sessions, tasks, failure] of [
   ['ko', '10월 23일', '세션 2,345개', '백그라운드 3개', '실패 (429)'],
   ['es', '23 oct', 'Sesiones: 2345', 'Tareas · 3', 'Error (429)'],
   ['pt-BR', '23 de out.', 'Sessões: 2.345', 'Tarefas · 3', 'Erro (429)'],
+  ['id', '23 Okt', '2.345 sesi', '3 tugas latar', 'Gagal (429)'],
+  ['vi', '23 thg 10', '2.345 phiên', '3 tác vụ nền', 'Lỗi (429)'],
 ]) {
   test(`托盘用量和调度保留短标签、日期和数值精度 (${language})`, () => {
     const copy = getTrayCopy(language);
