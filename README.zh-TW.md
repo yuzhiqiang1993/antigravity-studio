@@ -1,0 +1,235 @@
+<div align="center">
+
+<img src="img/icon.png" alt="Antigravity Studio" width="88">
+
+# Antigravity Studio
+
+為 Antigravity 打造的桌面多帳號調度與模型代理工具。完全在本機執行，沒有中繼伺服器。
+
+[简体中文](README.md) · **繁體中文** · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md)<br>
+[Español](README.es.md) · [Português (Brasil)](README.pt-BR.md) · [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [Русский](README.ru.md)
+
+[![版本](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
+[![下載次數](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
+[![授權條款](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
+[![QQ 社群](https://img.shields.io/badge/QQ%E7%BE%A4-613214996-12B7F5?style=flat-square)](#support)
+
+[功能示範](#demo-video) · [功能](#features) · [主題廣場](https://yuzhiqiang1993.github.io/antigravity-themes/) · [下載](#download) · [使用方式](#usage) · [使用指南](https://yuzhiqiang1993.github.io/antigravity-studio/) · [介面截圖](#screenshots) · [常見問題](#faq) · [更新紀錄](CHANGELOG.md)
+
+</div>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/zh/overview-dark.png">
+    <img alt="Antigravity Studio 調度中樞預覽" src="img/zh/overview.png" width="92%">
+  </picture>
+</p>
+
+<a name="demo-video"></a>
+
+## 功能示範
+
+https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
+
+> 2 分 18 秒中文旁白示範，涵蓋四種用戶端接入、多帳號自動接手、個別帳號代理與 Google 常用連結、BYOK 接入 DeepSeek / Ollama、Composer HUD、跨用戶端對話與本機用量統計。
+
+<a name="features"></a>
+
+## 功能
+
+- **10 種介面語言** — 支援簡體中文、繁體中文、英語、日語、韓語、西班牙語、巴西葡萄牙語、印尼語、越南語及俄語。在「設定 → 一般 → 介面語言」切換後，主視窗、系統匣與 Composer HUD 會一起切換。這項設定不控制模型的回覆語言。公告依發布者提供的譯文顯示，缺少對應譯文時會使用備用語言。
+- **支援四種用戶端** — 自動辨識 Antigravity App、Antigravity IDE、Antigravity CLI 與 VS Code 擴充功能，一鍵接入本機代理或恢復官方直接連線。桌面用戶端可加入額外啟動參數，啟動前會先檢查節點與模型目錄是否異常。
+- **多帳號池，遇到流量限制自動切換** — 集中管理多個 Google 帳號，查看 Gemini 與 Claude 額度池的 5 小時及每週額度。提供主帳號優先的容錯移轉、先用即將重設帳號的重設優先、維持提示詞快取命中的對話綁定，以及依權重分配的負載平衡。切換門檻同時檢查 5 小時與每週額度，每個帳號可設定獨立的 HTTP/SOCKS5 出站代理，並附批次喚醒與 18 個 Google 常用連結。
+- **自備 API Key 接入第三方與本機模型（BYOK）** — 內建超過 30 種預設，涵蓋 OpenAI、Anthropic、Gemini、Vertex AI（可直接拖入服務帳號 JSON，使用專案贈送額度）、DeepSeek、OpenRouter、SiliconFlow、百煉、火山方舟、Kimi、智譜，以及本機的 Ollama、LM Studio、vLLM。填入 Key 即可使用，還能測試延遲、調整模型能力與上下文壓縮門檻。門檻控制用戶端何時提前壓縮提示詞，不會提高模型本身的上下文上限。
+- **即時拓樸與輸入框狀態列（Composer HUD）** — 在調度中樞查看每段對話使用哪個帳號、選用原因，以及上游實際回覆的模型。分享截圖前，可用頂端的隱私模式隱藏敏感資訊。支援的用戶端也能在輸入框上方顯示輕量狀態列，查看目前路由帳號、剩餘額度、輸出速率與上下文用量，並一鍵最佳化提示詞。
+- **用戶端主題廣場與輸入框互動精靈** — 內建社群主題庫 [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes)，支援一鍵安裝日夜雙模式主題、更新檢查、視覺化微調配色與桌布，以及匯出 `.agtheme`。開啟 Composer HUD 後，主題附帶的互動精靈會在輸入框上緣隨思考、工具呼叫與輸出速率即時互動。可以先逛 [線上主題廣場](https://yuzhiqiang1993.github.io/antigravity-themes/)，或按 [貢獻指南](https://github.com/yuzhiqiang1993/antigravity-themes/blob/main/CONTRIBUTING.md) 請 AI 協助製作主題並提交 PR。
+- **子代理分流，節省主要模型額度** — 調研、瀏覽與審查等子代理任務可改用成本較低的模型。在設定中先指定全域備援策略，也能依角色或精確類型，分別選擇官方預設、沿用主對話模型或指定其他模型。
+- **跨用戶端對話整合與 AI 命名** — 將四種用戶端的聊天紀錄整合到同一份可搜尋清單，依專案、來源、上下文用量或清理規則篩選，展開主對話與子代理的呼叫樹並比較開銷。預設標題不夠清楚時，可讓指定模型產生幾個簡短標題供選擇。
+- **本機用量、記錄與網路診斷** — 依時段統計 Token 細項，包括一般輸入、快取讀取、回覆輸出與思考推理，並查看快取命中率、預估費用及模型速度比較。自訂或中繼模型也能設定計費單價。請求異常時，可在「呼叫記錄」查看完整請求內容與帳號選擇依據，或執行「網路診斷」，確認問題出在 DNS、直接 TLS 連線還是本機閘道。
+- **跨裝置備份與選用的端對端加密同步** — 一鍵同步 Google 帳號池與 BYOK 路由策略，支援本機同步資料夾（iCloud / OneDrive / Syncthing）、GitHub / Gitee 私人儲存庫、S3 相容物件儲存（R2 / OSS / COS / MinIO）及 WebDAV。也能匯出 `.agysync` 單一檔案作為離線備份，合併前會自動保留本機還原副本。
+- **背景執行省記憶體，更新驗證簽章** — macOS、Windows、Linux 均支援系統匣選單。開啟輕量模式後，關閉主視窗會釋放前端記憶體，macOS 也會隱藏 Dock 圖示，代理與調度仍在背景運作。應用程式內更新會強制驗證 Ed25519 簽章與 SHA-256 摘要，驗證失敗時不會改用未簽章的檔案。
+
+<a name="download"></a>
+
+## 下載
+
+前往 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 下載適用於作業系統的安裝檔，並將下列 `<version>` 換成實際版本號。
+
+| 平台 | 安裝檔 | 說明 |
+| :--- | :--- | :--- |
+| macOS (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | 開啟 DMG，拖入「應用程式」 |
+| macOS (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | 開啟 DMG，拖入「應用程式」 |
+| Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | 按兩下安裝，需要 Microsoft Edge WebView2 執行階段 |
+| Linux (x64 / ARM64) | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Debian / Ubuntu 使用 `.deb`（例如 `linux-x64.deb`），其他發行版使用 `.tar.gz` |
+
+**macOS 首次開啟**
+
+目前版本未經付費 Apple 開發者帳號公證，首次開啟時，macOS 可能顯示「已損毀」或「無法打開」。請先比對 GitHub Releases 安裝檔旁的 SHA-256 摘要，確認檔案完整，將程式拖入「應用程式」後，再於終端機執行下列指令，僅解除這個應用程式的隔離。請勿全域停用 Gatekeeper。
+
+```bash
+sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"
+```
+
+**Windows 安全性提示**
+
+這是免費的個人專案，未購買商用程式碼簽章憑證，Windows 可能顯示下列提示。
+
+- **SmartScreen 顯示「Windows 已保護您的電腦」** — 確認安裝檔來自官方 Release 且摘要相符後，點選「其他資訊」→「仍要執行」。
+- **Windows Defender 誤判並隔離** — 先在 PowerShell 執行 `Get-FileHash` 比對 SHA-256，確認相符後，將 `%LOCALAPPDATA%\Programs\Antigravity Studio` 與存放安裝檔的專用下載資料夾，加入 **Windows 安全性 → 病毒與威脅防護 → 管理設定 → 排除項目**。請勿依 ThreatID 全域允許執行。
+
+```powershell
+Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
+```
+
+**Linux 安裝與系統匣**
+
+提供 `x64` 與 `arm64` 的 `.deb` 及 `.tar.gz`。系統匣使用原生桌面選單，GNOME 需啟用 AppIndicator / StatusNotifier 擴充功能才能顯示圖示。
+
+**覆蓋升級前先結束舊版**
+
+關閉視窗預設只會將 Studio 隱藏到系統匣，程式仍在執行。手動覆蓋安裝前，請從系統匣選單完全結束程式，並先備份重要資料。
+
+<a name="usage"></a>
+
+## 使用方式
+
+> 帳號池調度、BYOK 模型接入、子代理分流、網路診斷與疑難排解的完整步驟，請參閱線上 [《Antigravity Studio 使用指南》](https://yuzhiqiang1993.github.io/antigravity-studio/)，也可直接閱讀儲存庫中的 [docs/README.md](docs/README.md)。
+
+**三個步驟開始使用**
+
+1. **加入帳號或模型** — 在「帳號額度」登入或匯入 Google 帳號，啟用帳號池並選擇調度策略。也可在「模型服務」選擇預設，填入 API Key 並啟用需要的模型。
+2. **讓用戶端接入代理** — 在「調度中樞」點選對應用戶端的「接入」。使用 Antigravity CLI 時，先複製「啟動命令」，再於終端機執行 `agy-studio`。
+3. **傳送訊息確認連線** — 回到用戶端選擇模型並傳送一則訊息，再到「調度中樞」或「呼叫記錄」確認請求是否正常。若提示需要重新啟動用戶端，請先儲存程式碼。
+
+**運作方式**
+
+```text
+Antigravity 用戶端 (App / IDE / CLI / VS Code 擴充功能)
+                       │
+                       ▼  本機請求送往 127.0.0.1:8321（僅監聽環回介面，連接埠可調整）
+            Antigravity Studio 本機閘道
+                       │
+          ┌────────────┴────────────┐
+          ▼                         ▼
+    官方模型請求                自訂模型請求 (BYOK)
+          │                         │
+          ▼                         ▼  本機協定轉換與串流觀測
+    帳號池調度策略              OpenAI / Anthropic / Gemini /
+ (容錯移轉/重設優先/對話綁定/平衡)    DeepSeek / Vertex AI / Ollama ...
+          │
+          ▼  支援個別帳號的獨立 HTTP / SOCKS5 代理
+     Google 官方服務
+```
+
+<a name="screenshots"></a>
+
+## 介面截圖
+
+<details>
+<summary>調度中樞、Composer HUD 狀態列與系統匣</summary>
+
+![用戶端介面增強功能（Composer HUD）](img/zh/composer_hud.png)
+
+<p align="center">
+  <img src="img/zh/tray_popover.png" alt="系統匣彈出視窗與輕量模式" width="388">
+</p>
+
+</details>
+
+<details>
+<summary>帳號額度、調度設定與用戶端帳號切換</summary>
+
+![帳號額度與調度策略](img/zh/account_quota.png)
+![帳號池調度設定](img/zh/account_pool_relay.png)
+![切換用戶端登入帳號](img/zh/account_switch.png)
+
+</details>
+
+<details>
+<summary>模型管理、服務商預設與子代理路由</summary>
+
+![模型管理](img/zh/model_management.png)
+![服務商預設](img/zh/provider_presets.png)
+![依角色設定子代理路由](img/zh/settings_subagent.png)
+
+</details>
+
+<details>
+<summary>跨用戶端對話與 AI 產生標題</summary>
+
+![跨用戶端對話管理](img/zh/session_management.png)
+![AI 產生標題](img/zh/session_rename_ai.png)
+
+</details>
+
+<details>
+<summary>用量統計、呼叫記錄、網路診斷與一般設定</summary>
+
+![用量統計](img/zh/usage_statistics.png)
+![呼叫記錄](img/zh/activity_logs.png)
+![網路診斷](img/zh/health_doctor.png)
+![一般設定](img/zh/settings_general.png)
+
+</details>
+
+<a name="faq"></a>
+
+## 常見問題
+
+<details>
+<summary>預設連接埠 8321 已被占用，該怎麼辦？</summary>
+
+Studio 不會自動更換連接埠，以免影響現有的用戶端設定。請到「設定 → 網路代理」選擇空閒連接埠，再依提示同步更新用戶端的代理設定。仍指向舊連接埠的用戶端將無法連線。
+
+</details>
+
+<details>
+<summary>帳號池自動調度與「切換用戶端登入帳號」有什麼差別？</summary>
+
+- **帳號池調度** — 在模型請求送出時選擇帳號，不會變更用戶端目前登入的帳號。遇到流量限制或錯誤時，會嘗試改用池中其他符合條件的帳號，但無法保證每次重試都成功或不中斷。
+- **切換用戶端登入帳號** — 直接更新用戶端的本機憑證，並依勾選項目重新啟動 Antigravity App、IDE 或整個 VS Code。CLI 需自行在終端機重開，切換前請先儲存工作。
+
+</details>
+
+<details>
+<summary>啟用代理後，為什麼找不到模型或無法傳送請求？</summary>
+
+請依序檢查下列四項。
+
+1. 在「模型服務」確認目標模型已啟用。
+2. 在「調度中樞」確認本機代理正在執行，且用戶端已接入目前的連接埠。
+3. 確認帳號擁有對應模型的存取權、仍有額度，並查看第三方服務商的連線測試結果。
+4. 在「網路診斷」與「呼叫記錄」查看具體錯誤，必要時先儲存工作，再完全重新啟動用戶端。
+
+</details>
+
+<details>
+<summary>資料存在哪裡？哪些內容會傳出電腦？</summary>
+
+帳號憑證、設定、用量紀錄與呼叫記錄皆保存在本機，不會經過中繼伺服器。傳出的流量主要包括用戶端的模型請求，透過所選出站代理直接送往 Google 或自行設定的服務商，以及手動觸發 AI 命名或提示詞最佳化時送出的文字。另有版本更新檢查、公告取得、社群主題統計及匿名安裝活躍計數等基本請求，不含帳號憑證或對話內容。分享截圖或匯出的記錄前，請先移除 Token、API Key 與私人資訊，也可直接在「調度中樞」頂端開啟隱私模式。
+
+</details>
+
+<a name="support"></a>
+
+## 支援
+
+覺得實用的話，歡迎給個 Star。
+
+- **社群主題與投稿** — 瀏覽 [線上主題廣場](https://yuzhiqiang1993.github.io/antigravity-themes/)，或到 [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes) 提交 PR，分享日夜雙模式主題與互動精靈。合併後會自動上架 Studio 主題廣場，並計入社群創作者排行榜。
+- **問題回報與建議** — 請在 [GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues) 附上應用程式版本、作業系統版本、重現步驟與移除敏感資訊後的錯誤訊息。請勿公開 Token、API Key 或私人對話。
+- **日常交流** — QQ 群組 `613214996`，提供使用協助與版本通知。
+
+<a href="https://star-history.com/#yuzhiqiang1993/antigravity-studio&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=yuzhiqiang1993/antigravity-studio&type=Date&theme=dark">
+    <img alt="GitHub Star 歷史紀錄" src="https://api.star-history.com/svg?repos=yuzhiqiang1993/antigravity-studio&type=Date" width="640">
+  </picture>
+</a>
+
+<a name="license--disclaimer"></a>
+
+## 授權條款與免責聲明
+
+- **授權條款** — [MIT License](LICENSE)。
+- **免責聲明** — 本工具由獨立第三方開發，與 Google 或 Antigravity 官方無關。請遵守各服務商的使用條款。多帳號調度與獨立出站代理無法繞過服務商的權限、額度及風險控管，也不保證帳號不被停權、服務持續可用或請求不中斷。請自行評估重要帳號與資料的使用風險，並做好備份。

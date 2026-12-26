@@ -1,0 +1,237 @@
+<div align="center">
+
+<img src="img/icon.png" alt="Antigravity Studio" width="88">
+
+# Antigravity Studio
+
+Ứng dụng máy tính giúp định tuyến nhiều tài khoản và làm proxy mô hình cho Antigravity. Chạy hoàn toàn trên máy, không qua máy chủ trung gian.
+
+[简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md)<br>
+[Español](README.es.md) · [Português (Brasil)](README.pt-BR.md) · [Bahasa Indonesia](README.id.md) · **Tiếng Việt** · [Русский](README.ru.md)
+
+[![Phiên bản](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
+[![Lượt tải](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
+[![Giấy phép](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
+[![Nhóm QQ](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
+
+[Video giới thiệu](#demo-video) · [Tính năng](#features) · [Thư viện chủ đề](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Tải xuống](#download) · [Cách dùng](#usage) · [Hướng dẫn sử dụng bằng tiếng Trung](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Ảnh giao diện](#screenshots) · [Câu hỏi thường gặp](#faq) · [Lịch sử cập nhật](CHANGELOG.md)
+
+</div>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/zh/overview-dark.png">
+    <img alt="Xem trước trung tâm định tuyến Antigravity Studio" src="img/zh/overview.png" width="92%">
+  </picture>
+</p>
+
+<a name="demo-video"></a>
+
+## Video giới thiệu
+
+https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
+
+> Video dài 2 phút 18 giây, thuyết minh tiếng Trung, giới thiệu kết nối bốn ứng dụng khách, tự chuyển tài khoản dự phòng, proxy riêng và liên kết Google, mô hình BYOK DeepSeek / Ollama, Composer HUD, phiên giữa các ứng dụng và thống kê sử dụng trên máy.
+
+<a name="features"></a>
+
+## Tính năng
+
+- **10 ngôn ngữ giao diện**. Hỗ trợ tiếng Trung giản thể, tiếng Trung phồn thể, tiếng Anh, tiếng Nhật, tiếng Hàn, tiếng Tây Ban Nha, tiếng Bồ Đào Nha Brazil, tiếng Indonesia, tiếng Việt và tiếng Nga. Đổi tại **Cài đặt → Chung → Ngôn ngữ** để chuyển đồng thời cửa sổ chính, khay hệ thống và Composer HUD. Cài đặt này không điều khiển ngôn ngữ trả lời của mô hình. Thông báo hiển thị bản dịch do bên phát hành cung cấp và có thể dùng ngôn ngữ dự phòng khi thiếu bản dịch.
+- **Kết nối cả bốn ứng dụng khách**. Tự nhận diện Antigravity App, Antigravity IDE, Antigravity CLI và tiện ích VS Code. Bật proxy cục bộ hoặc khôi phục kết nối trực tiếp chỉ bằng một lần nhấp. Ứng dụng máy tính hỗ trợ tham số khởi chạy bổ sung và kiểm tra nhanh nút mạng cùng danh mục mô hình trước khi mở.
+- **Nhóm nhiều tài khoản, tự đổi khi bị giới hạn**. Quản lý tập trung tài khoản Google và theo dõi hạn mức 5 giờ lẫn hằng tuần của cả nhóm Gemini và Claude. Có bốn chiến lược gồm **Dự phòng** ưu tiên tài khoản chính, **Theo kỳ đặt lại** ưu tiên hạn mức sắp đặt lại, **Giữ phiên** để tận dụng bộ nhớ đệm câu lệnh, và **Cân bằng** để chia tải theo trọng số. Ngưỡng chuyển tài khoản kiểm tra cả hạn mức 5 giờ và tuần. Mỗi tài khoản có thể dùng proxy HTTP/SOCKS5 riêng. Có sẵn kích hoạt tài khoản hàng loạt và 18 liên kết Google thường dùng.
+- **Dùng khóa API riêng cho mô hình bên thứ ba và cục bộ (BYOK)**. Hơn 30 cấu hình sẵn cho OpenAI, Anthropic, Gemini, Vertex AI, DeepSeek, OpenRouter, SiliconFlow, DashScope, Volcengine Ark, Kimi, Zhipu, cùng Ollama, LM Studio và vLLM trên máy. Với Vertex AI, có thể thả tệp JSON của tài khoản dịch vụ để dùng tín dụng dự án. Hỗ trợ kiểm tra độ trễ, cấu hình khả năng của mô hình và điều chỉnh ngưỡng nén ngữ cảnh. Ngưỡng này quyết định lúc ứng dụng khách nén câu lệnh, không nâng giới hạn thực của mô hình.
+- **Sơ đồ định tuyến trực tiếp và Composer HUD**. Xem ứng dụng nào dùng tài khoản nào, lý do chọn tài khoản và mô hình thực sự trả lời từ nhà cung cấp. Bật chế độ riêng tư ở đầu trang để ẩn thông tin nhạy cảm trước khi chụp ảnh. Trong các ứng dụng được hỗ trợ, thanh gọn phía trên ô nhập còn hiển thị tài khoản đang xử lý, hạn mức còn lại, tốc độ đầu ra, mức dùng ngữ cảnh và nút tối ưu câu lệnh.
+- **Thư viện chủ đề và linh vật tương tác**. Tích hợp kho cộng đồng [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes), cài chủ đề sáng/tối bằng một lần nhấp, kiểm tra cập nhật, chỉnh màu và hình nền trực quan rồi xuất `.agtheme`. Khi bật Composer HUD, linh vật đi kèm chủ đề di chuyển phía trên ô nhập và phản ứng theo suy nghĩ, thao tác công cụ, tốc độ đầu ra. Có thể [xem thử trực tuyến](https://yuzhiqiang1993.github.io/antigravity-themes/) hoặc [gửi PR theo hướng dẫn đóng góp](https://github.com/yuzhiqiang1993/antigravity-themes/blob/main/CONTRIBUTING.en.md).
+- **Định tuyến tác nhân phụ để tiết kiệm hạn mức chính**. Các tác vụ nghiên cứu, duyệt web và rà soát có thể dùng mô hình nhẹ hơn. Đặt chính sách dự phòng chung hoặc ghi đè theo vai trò và loại tác nhân chính xác để dùng mặc định chính thức, theo phiên chính hay chỉ định một mô hình khác.
+- **Gộp phiên giữa các ứng dụng và đặt tiêu đề bằng AI**. Tìm kiếm lịch sử từ cả bốn ứng dụng trong một danh sách. Lọc theo dự án, nguồn, mức dùng ngữ cảnh hoặc quy tắc dọn dẹp. Mở cây phiên chính và tác nhân phụ để so sánh lượt gọi cùng chi phí. Khi tiêu đề mặc định khó nhận biết, chọn mô hình để tạo vài gợi ý ngắn chỉ bằng một lần nhấp.
+- **Thống kê, nhật ký và chẩn đoán mạng trên máy**. Phân tách Token đầu vào thông thường, đọc bộ nhớ đệm, đầu ra và suy luận theo thời gian. Theo dõi tỷ lệ trúng đệm, chi phí ước tính, so sánh tốc độ mô hình và đặt đơn giá riêng cho mô hình tùy chỉnh hoặc qua trung gian. Khi yêu cầu gặp lỗi, xem toàn bộ nội dung yêu cầu, phản hồi và quyết định chọn tài khoản trong nhật ký, hoặc chạy chẩn đoán để xác định vấn đề ở DNS, TLS trực tiếp hay cổng kết nối cục bộ.
+- **Sao lưu nhiều máy và đồng bộ mã hóa đầu cuối tùy chọn**. Đồng bộ nhóm tài khoản Google cùng chính sách BYOK qua thư mục cục bộ như iCloud / OneDrive / Syncthing, kho riêng GitHub hoặc Gitee, lưu trữ tương thích S3 như R2 / OSS / COS / MinIO, hay WebDAV. Hỗ trợ tệp sao lưu ngoại tuyến `.agysync` và tự giữ bản sao trên máy để hoàn tác trước khi hợp nhất.
+- **Tiết kiệm bộ nhớ khi chạy nền, xác minh bản cập nhật**. Có khay hệ thống trên macOS, Windows và Linux. Chế độ nhẹ giải phóng bộ nhớ giao diện khi đóng cửa sổ chính, đồng thời ẩn biểu tượng Dock trên macOS, còn proxy và định tuyến vẫn chạy nền. Cập nhật trong ứng dụng bắt buộc kiểm tra chữ ký Ed25519 và mã băm SHA-256, không chuyển sang dùng tệp thiếu chữ ký khi xác minh thất bại.
+
+<a name="download"></a>
+
+## Tải xuống
+
+Tải bộ cài phù hợp từ [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest). Thay `<version>` bên dưới bằng phiên bản phát hành thực tế.
+
+| Nền tảng | Bộ cài | Ghi chú |
+| :--- | :--- | :--- |
+| macOS (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Mở DMG rồi kéo ứng dụng vào Applications |
+| macOS (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Mở DMG rồi kéo ứng dụng vào Applications |
+| Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | Bộ cài thông thường, cần Microsoft Edge WebView2 Runtime |
+| Linux (x64 / ARM64) | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Dùng `.deb` trên Debian/Ubuntu, ví dụ `linux-x64.deb`, và `.tar.gz` trên bản phân phối khác |
+
+**Mở lần đầu trên macOS**
+
+Ứng dụng chưa được công chứng bằng chứng chỉ Apple Developer thương mại, nên macOS có thể báo ứng dụng “bị hỏng” hoặc “không thể mở” trong lần chạy đầu. Đối chiếu mã SHA-256 cạnh tệp tải trên GitHub Releases, chuyển ứng dụng vào Applications rồi chạy lệnh sau để gỡ cách ly riêng cho ứng dụng này. Không tắt Gatekeeper trên toàn hệ thống.
+
+```bash
+sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"
+```
+
+**Cảnh báo bảo mật trên Windows**
+
+Đây là dự án cá nhân miễn phí, chưa có chứng chỉ ký mã thương mại. Windows có thể hiển thị hai dạng cảnh báo.
+
+- **SmartScreen với thông báo “Windows đã bảo vệ máy tính của bạn”**. Sau khi xác nhận tệp đến từ bản phát hành chính thức và mã băm trùng khớp, chọn **Thông tin thêm → Vẫn chạy**.
+- **Windows Defender cách ly tệp**. Trước tiên dùng PowerShell kiểm tra SHA-256. Khi đã khớp, thêm `%LOCALAPPDATA%\Programs\Antigravity Studio` và thư mục riêng chứa bộ cài vào **Bảo mật Windows → Bảo vệ khỏi mối đe dọa và vi-rút → Quản lý cài đặt → Ngoại lệ**. Không cho phép một ThreatID trên toàn hệ thống.
+
+```powershell
+Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
+```
+
+**Cài đặt và khay hệ thống trên Linux**
+
+Cả `x64` và `arm64` đều có gói `.deb` và `.tar.gz`. Khay dùng trình đơn gốc của môi trường máy tính. Trên GNOME, cần bật tiện ích AppIndicator / StatusNotifier để thấy biểu tượng.
+
+**Thoát phiên bản cũ trước khi cài đè**
+
+Đóng cửa sổ mặc định chỉ ẩn Studio vào khay hệ thống. Hãy thoát hẳn qua trình đơn khay trước khi cài đè bản cập nhật và sao lưu dữ liệu quan trọng nếu cần.
+
+<a name="usage"></a>
+
+## Cách dùng
+
+> Để xem đầy đủ cách định tuyến nhóm tài khoản, kết nối mô hình BYOK, định tuyến tác nhân phụ, chẩn đoán mạng và xử lý lỗi, đọc [hướng dẫn sử dụng trực tuyến bằng tiếng Trung](https://yuzhiqiang1993.github.io/antigravity-studio/) hoặc [docs/README.md](docs/README.md) trong kho mã.
+
+**Bắt đầu qua ba bước**
+
+1. **Thêm tài khoản hoặc mô hình**. Đăng nhập hay nhập tài khoản Google trong **Tài khoản**, bật nhóm tài khoản và chọn chiến lược nếu muốn tự chuyển. Hoặc vào **Mô hình**, chọn cấu hình sẵn, nhập API Key và bật các mô hình cần dùng.
+2. **Kết nối ứng dụng khách**. Bật kết nối qua proxy cho từng ứng dụng trong **Trung tâm định tuyến**. Với Antigravity CLI, sao chép lệnh khởi chạy rồi chạy `agy-studio` trong terminal.
+3. **Gửi tin nhắn thử**. Chọn mô hình trong ứng dụng khách, gửi một câu ngắn rồi kiểm tra tuyến trong **Trung tâm định tuyến** hoặc **Nhật ký hoạt động**. Nếu cần khởi động lại ứng dụng khách, hãy lưu tệp đang mở trước.
+
+**Cách hoạt động**
+
+```text
+Ứng dụng Antigravity (App / IDE / CLI / tiện ích VS Code)
+                         │
+                         ▼  Yêu cầu đến 127.0.0.1:8321
+                         │  Chỉ lắng nghe loopback, có thể đổi cổng
+             Cổng cục bộ Antigravity Studio
+                         │
+            ┌────────────┴────────────┐
+            ▼                         ▼
+   Gọi mô hình chính thức      Gọi mô hình tùy chỉnh (BYOK)
+            │                         │
+            ▼                         ▼  Chuyển giao thức và truyền theo luồng trên máy
+   Định tuyến nhóm tài khoản    OpenAI / Anthropic / Gemini /
+  (Dự phòng/Đặt lại/Giữ phiên/   DeepSeek / Vertex AI / Ollama ...
+          Cân bằng)
+            │
+            ▼  Proxy HTTP / SOCKS5 riêng theo tài khoản, tùy chọn
+      API chính thức Google
+```
+
+<a name="screenshots"></a>
+
+## Ảnh giao diện
+
+<details>
+<summary>Trung tâm định tuyến, Composer HUD và khay hệ thống</summary>
+
+![Composer HUD trong ứng dụng khách](img/zh/composer_hud.png)
+
+<p align="center">
+  <img src="img/zh/tray_popover.png" alt="Bảng khay hệ thống và chế độ nhẹ" width="388">
+</p>
+
+</details>
+
+<details>
+<summary>Hạn mức tài khoản, cài đặt nhóm và chuyển tài khoản đăng nhập</summary>
+
+![Hạn mức và định tuyến tài khoản](img/zh/account_quota.png)
+![Cài đặt nhóm tài khoản](img/zh/account_pool_relay.png)
+![Chuyển tài khoản đăng nhập của ứng dụng khách](img/zh/account_switch.png)
+
+</details>
+
+<details>
+<summary>Quản lý mô hình, cấu hình sẵn của nhà cung cấp và định tuyến tác nhân phụ</summary>
+
+![Quản lý mô hình](img/zh/model_management.png)
+![Cấu hình sẵn của nhà cung cấp](img/zh/provider_presets.png)
+![Định tuyến tác nhân phụ theo vai trò](img/zh/settings_subagent.png)
+
+</details>
+
+<details>
+<summary>Phiên giữa các ứng dụng và tạo tiêu đề bằng AI</summary>
+
+![Quản lý phiên giữa các ứng dụng](img/zh/session_management.png)
+![Tạo tiêu đề bằng AI](img/zh/session_rename_ai.png)
+
+</details>
+
+<details>
+<summary>Thống kê sử dụng, nhật ký hoạt động, chẩn đoán mạng và cài đặt chung</summary>
+
+![Thống kê sử dụng](img/zh/usage_statistics.png)
+![Nhật ký hoạt động](img/zh/activity_logs.png)
+![Chẩn đoán mạng](img/zh/health_doctor.png)
+![Cài đặt chung](img/zh/settings_general.png)
+
+</details>
+
+<a name="faq"></a>
+
+## Câu hỏi thường gặp
+
+<details>
+<summary>Nếu cổng 8321 đã được dùng thì sao?</summary>
+
+Studio giữ nguyên cổng để các cấu hình ứng dụng khách hiện có tiếp tục nhất quán. Chọn một cổng trống trong **Cài đặt → Mạng**, rồi làm theo hướng dẫn để cập nhật cấu hình proxy của ứng dụng khách. Ứng dụng vẫn trỏ đến cổng cũ sẽ không kết nối được.
+
+</details>
+
+<details>
+<summary>Định tuyến nhóm khác gì với đổi tài khoản đăng nhập của ứng dụng khách?</summary>
+
+- **Định tuyến nhóm tài khoản** chọn tài khoản xử lý từng yêu cầu gửi đi, giữ nguyên tài khoản đang đăng nhập trong ứng dụng khách. Khi bị giới hạn hoặc gặp lỗi, hệ thống thử một tài khoản khác đủ điều kiện. Việc thử lại vẫn có thể gián đoạn hoặc thất bại.
+- **Đổi tài khoản đăng nhập** cập nhật trực tiếp thông tin xác thực trên máy. Nếu bạn chọn, Studio sẽ khởi động lại Antigravity App, IDE hoặc toàn bộ cửa sổ VS Code. Cần tự khởi động lại CLI trong terminal. Hãy lưu công việc trước.
+
+</details>
+
+<details>
+<summary>Tại sao thiếu mô hình hoặc không gửi được yêu cầu sau khi bật proxy?</summary>
+
+Kiểm tra lần lượt bốn mục sau.
+
+1. Mô hình cần dùng đã được bật trong **Mô hình**.
+2. Proxy cục bộ đang chạy và ứng dụng khách đã kết nối đúng cổng hiện tại trong **Trung tâm định tuyến**.
+3. Tài khoản có quyền dùng mô hình, còn hạn mức, và kết quả kiểm tra kết nối nhà cung cấp không báo lỗi.
+4. Xem lỗi cụ thể trong **Chẩn đoán mạng** và **Nhật ký hoạt động**. Nếu cần, lưu công việc rồi thoát hẳn và mở lại ứng dụng khách.
+
+</details>
+
+<details>
+<summary>Dữ liệu lưu ở đâu và những gì được gửi ra ngoài?</summary>
+
+Thông tin xác thực, cài đặt, lịch sử sử dụng và nhật ký đều lưu trên máy, không qua máy chủ trung gian. Lưu lượng ra ngoài gồm yêu cầu mô hình từ ứng dụng khách, gửi trực tiếp đến Google hoặc nhà cung cấp đã cấu hình qua proxy đầu ra bạn chọn, nội dung khi bạn chủ động tạo tiêu đề bằng AI hoặc tối ưu câu lệnh, cùng các yêu cầu nhẹ để kiểm tra cập nhật, tải thông báo, thống kê chủ đề và đếm ẩn danh số bản cài đang hoạt động. Các yêu cầu thống kê này không chứa thông tin xác thực hay nội dung trò chuyện. Trước khi chia sẻ nhật ký hoặc ảnh chụp, hãy ẩn Token, API Key và thông tin riêng tư. Bạn cũng có thể bật chế độ riêng tư ở đầu trang **Trung tâm định tuyến**.
+
+</details>
+
+<a name="support"></a>
+
+## Hỗ trợ
+
+Nếu ứng dụng giúp bạn tiết kiệm thời gian, hãy tặng một Star.
+
+- **Chủ đề cộng đồng và đóng góp**. Duyệt [thư viện chủ đề tương tác](https://yuzhiqiang1993.github.io/antigravity-themes/) hoặc gửi PR đến [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes) để chia sẻ chủ đề sáng/tối cùng linh vật của bạn. Sau khi hợp nhất, chủ đề tự xuất hiện trong thư viện của Studio và được tính vào bảng xếp hạng tác giả.
+- **Báo lỗi và đề xuất**. Mở [GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues), kèm phiên bản ứng dụng, hệ điều hành, bước tái hiện và thông báo lỗi đã ẩn dữ liệu nhạy cảm. Không đăng Token, API Key hay cuộc trò chuyện riêng tư.
+- **Nhóm QQ**. `613214996` để trao đổi cách thiết lập và nhận thông tin phát hành.
+
+<a href="https://star-history.com/#yuzhiqiang1993/antigravity-studio&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=yuzhiqiang1993/antigravity-studio&type=Date&theme=dark">
+    <img alt="Lịch sử Star trên GitHub" src="https://api.star-history.com/svg?repos=yuzhiqiang1993/antigravity-studio&type=Date" width="640">
+  </picture>
+</a>
+
+<a name="license--disclaimer"></a>
+
+## Giấy phép và tuyên bố miễn trừ
+
+- **Giấy phép**. [MIT License](LICENSE).
+- **Tuyên bố miễn trừ**. Đây là công cụ độc lập của bên thứ ba, không liên kết chính thức với Google hay Antigravity. Hãy tuân thủ điều khoản của từng nhà cung cấp. Nhóm tài khoản và proxy riêng không vượt qua được quyền truy cập, hạn mức hoặc cơ chế kiểm soát rủi ro của nhà cung cấp. Công cụ không bảo đảm tránh khóa tài khoản, luôn sẵn sàng hay yêu cầu không bị gián đoạn. Hãy cân nhắc rủi ro và sao lưu tài khoản cùng dữ liệu quan trọng.

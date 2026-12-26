@@ -12,11 +12,13 @@
 
 ## 界面语言与文案
 
-Studio 首批支持简体中文、繁體中文、English、日本語、한국어。先覆盖主窗口、托盘与输入框 HUD，再根据用户反馈和校对能力评估西班牙语、巴西葡萄牙语、俄语、德语及法语。主题包的语言白名单独立维护，浏览器地区设置和模型回复语言也不跟随界面切换。
+主窗口、托盘和 Composer HUD 支持简体中文、繁體中文、English、日本語、한국어、Español、Português (Brasil)、Bahasa Indonesia、Tiếng Việt、Русский。主题包另接受法语和德语资源。界面语言与浏览器地区、模型回复语言分别设置。
 
 - 在 [studio_languages.json](pkg/model/studio_languages.json) 登记语言自称和别名。区域名按完整标签逐级匹配，例如 `zh_Hant_HK.UTF-8` 匹配 `zh-Hant` 后使用 `zh-TW`。首启无法识别系统语言时使用英文，旧调用没有传语言时沿用中文。
 - 前端按业务模块补齐 `frontend/src/i18n/locales`，主词典接入 `lookup.ts`，加载失败时需要的最小词典接入 `entry.ts`。组件用 `useTranslation()`，后台通知用 `currentMessage`，纯函数显式传语言。新文案用 `{name}` 参数，翻译完整句子，让参数位置符合目标语言的语法。
-- Go 展示文案放在所属包的 `messages.go`，用 `LocalizedMessage.Text(lang)` 取值。多端共用的工具标签在 `pkg/model/action_labels.json`。HUD 的独立词典放在 `pkg/host/hud/hud_messages_*.js`。状态判断优先使用状态码或稳定的键，保留历史记录匹配和上游原文。
+- 涉及数量时，在对应语言的 `plurals.ts` 注册需要变化的整句，在 `lookup.ts` 关联词典。业务词典保留默认文案。传入数字 `count`，或在变体中用 `param` 指定数量字段。显示千分位时用 `countParams`，自定义缩写同时传 `rawCount`。例如俄语的 11、21、22 要分别验证，不能从带分隔符的显示值反推原始数量。
+- Go 展示文案放在所属包的 `messages.go`，用 `LocalizedMessage.Text(lang)` 取值。整数计数用 `PluralMessage.Text(lang, count)` 选择词形，保留 `Other` 作为默认值。多端共用的工具标签在 `pkg/model/action_labels.json`。HUD 的独立词典放在 `pkg/host/hud/hud_messages_*.js`。状态判断优先使用状态码或稳定的键，保留历史记录匹配和上游原文。
+- 公告按 Studio 的语言标签请求，已读状态由 `id:updated_at` 标识。增补语言时同步检查服务端公告发布契约和 Web 编辑器。主题包可选的本地化资源按字段回退。
 - 检查字号、计数和长名称。主窗口按 1360 × 760 验证，托盘按 368 × 600 验证，右键菜单按 264 像素宽验证。窄位置保留动作与对象，原因和操作建议放在说明里。切换语言后复核菜单、插值、日期、单位和保存失败时的回滚。
 - 提交前运行 `bun run --cwd frontend check:i18n`、`bun run --cwd frontend verify` 及下表对应的构建和 Go 测试。HUD 修改需重新拼装并检查同步。
 

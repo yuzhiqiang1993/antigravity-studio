@@ -1,0 +1,237 @@
+<div align="center">
+
+<img src="img/icon.png" alt="Antigravity Studio" width="88">
+
+# Antigravity Studio
+
+Herramienta de escritorio para gestionar varias cuentas y usar un proxy local de modelos con Antigravity. Se ejecuta en tu equipo, sin servidor intermediario.
+
+[简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md)<br>
+**Español** · [Português (Brasil)](README.pt-BR.md) · [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [Русский](README.ru.md)
+
+[![Versión](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
+[![Descargas](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
+[![Licencia](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
+[![Grupo de QQ](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
+
+[Demostración](#demo-video) · [Funciones](#features) · [Temas](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Descarga](#download) · [Uso](#usage) · [Guía de uso en chino](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Capturas](#screenshots) · [Preguntas frecuentes](#faq) · [Historial de cambios](CHANGELOG.md)
+
+</div>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/zh/overview-dark.png">
+    <img alt="Vista previa del panel de enrutamiento de Antigravity Studio" src="img/zh/overview.png" width="92%">
+  </picture>
+</p>
+
+<a name="demo-video"></a>
+
+## Video de demostración
+
+https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
+
+> Recorrido de `02:18`, narrado en chino. Muestra la conexión de los cuatro clientes, el cambio automático entre cuentas, los proxies por cuenta y los enlaces de Google, BYOK con DeepSeek / Ollama, Composer HUD, las sesiones entre clientes y las estadísticas locales.
+
+<a name="features"></a>
+
+## Funciones
+
+- **Interfaz en 10 idiomas**. Chino simplificado, chino tradicional, inglés, japonés, coreano, español, portugués de Brasil, indonesio, vietnamita y ruso. Elige el idioma en **Ajustes → General → Idioma** para cambiar a la vez la ventana principal, la bandeja del sistema y Composer HUD. Este ajuste no determina el idioma de las respuestas de los modelos. Los avisos se muestran según las traducciones que proporcione su autor y usan la versión de respaldo disponible cuando falta una traducción.
+- **Conexión con los cuatro clientes**. Detecta automáticamente Antigravity App, Antigravity IDE, Antigravity CLI y la extensión de VS Code. Puedes activar el proxy local o restaurar la conexión oficial directa con un clic. Los clientes de escritorio admiten argumentos de inicio personalizados y una comprobación rápida del nodo y del catálogo antes de abrirse.
+- **Grupo de cuentas con cambio automático ante límites de solicitudes**. Gestiona tus cuentas de Google y consulta las cuotas de 5 horas y semanales de los grupos Gemini y Claude. Hay cuatro estrategias de enrutamiento. **Respaldo** prioriza la cuenta principal, **Renovación** usa primero la cuota que antes se restablezca, **Sesión fija** conserva la cuenta para aprovechar la caché y **Rotación** reparte las solicitudes según los pesos de las cuentas. El umbral de cambio comprueba ambas cuotas, de 5 horas y semanal. Cada cuenta puede tener su propio proxy HTTP/SOCKS5. También incluye activación de cuentas en lote y 18 enlaces útiles de Google.
+- **Modelos externos y locales con tu propia API Key, BYOK**. Más de 30 preajustes para OpenAI, Anthropic, Gemini, Vertex AI, DeepSeek, OpenRouter, SiliconFlow, DashScope, Volcengine Ark, Kimi y Zhipu, además de Ollama, LM Studio y vLLM en local. Con Vertex AI puedes arrastrar el JSON de una cuenta de servicio para usar los créditos del proyecto. Permite medir la latencia, adaptar las capacidades del modelo y ajustar el umbral de preparación de la compresión del contexto. Este último controla cuándo comprime el cliente, sin aumentar el límite real del modelo.
+- **Topología en tiempo real y Composer HUD**. Consulta qué cliente usa cada cuenta, por qué se eligió y qué modelo respondió realmente desde el proveedor. El modo de privacidad de la cabecera oculta los datos sensibles antes de compartir capturas. Los clientes compatibles también pueden mostrar una barra sobre el cuadro de entrada con la cuenta utilizada, la cuota restante, la velocidad y el uso del contexto, además de mejorar el prompt con un clic.
+- **Galería de temas y mascotas interactivas de Composer**. Integra el registro comunitario [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes), con temas claros y oscuros, instalación con un clic, avisos de actualización, edición visual de colores y fondos, y exportación `.agtheme`. Al activar Composer HUD, las mascotas incluidas en los temas recorren el borde superior del cuadro de entrada y reaccionan al razonamiento, las herramientas y la velocidad de salida. Puedes [probarlas en la galería](https://yuzhiqiang1993.github.io/antigravity-themes/) o [seguir la guía de contribución](https://github.com/yuzhiqiang1993/antigravity-themes/blob/main/CONTRIBUTING.en.md) para crear un tema y enviarlo mediante un PR.
+- **Enrutamiento de subagentes para ahorrar cuota del modelo principal**. Asigna modelos más ligeros a las tareas de investigación, navegación o revisión. Define una política de respaldo global o reglas por rol y tipo exacto para usar el modelo oficial predeterminado, seguir el de la sesión principal o elegir otro.
+- **Sesiones entre clientes y títulos con IA**. Reúne las conversaciones de los cuatro clientes en una lista con búsqueda y filtros por proyecto, origen, uso del contexto y reglas de limpieza. Despliega el árbol de sesiones principales y subagentes para comparar sus llamadas y costos. Puedes pedir al modelo que elijas varias propuestas de título cuando el original no resulte útil.
+- **Uso local, registros y diagnóstico de red**. Desglosa los Token de entrada sin caché, lectura de caché, salida y razonamiento, junto con la tasa de aciertos de caché, los costos estimados y las comparaciones de velocidad. Admite precios propios para modelos personalizados o intermediados. Consulta las solicitudes completas y las decisiones de cuenta en **Registro de llamadas**, o usa **Diagnóstico de red** para detectar problemas de DNS, TLS directo o de la pasarela local.
+- **Copias entre equipos y sincronización con cifrado de extremo a extremo opcional**. Sincroniza el grupo de cuentas de Google y las políticas BYOK mediante una carpeta local de sincronización, como iCloud / OneDrive / Syncthing, repositorios privados de GitHub o Gitee, almacenamiento compatible con S3, como R2 / OSS / COS / MinIO, o WebDAV. También permite exportar copias sin conexión `.agysync` y crea una copia local de reversión antes de combinar los datos.
+- **Menor consumo en segundo plano y actualizaciones firmadas**. Incluye bandeja del sistema en macOS, Windows y Linux. El **Modo ligero** libera la memoria de la interfaz al cerrar la ventana principal y oculta el icono del Dock en macOS, mientras el proxy y el enrutamiento siguen funcionando. Las actualizaciones desde la aplicación verifican las firmas Ed25519 y los resúmenes SHA-256. Una verificación fallida no permite instalar un archivo sin firma.
+
+<a name="download"></a>
+
+## Descarga
+
+Descarga el instalador de tu sistema desde [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest). Sustituye `<version>` por la versión publicada.
+
+| Plataforma | Instalador | Indicaciones |
+| :--- | :--- | :--- |
+| macOS (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Abre el DMG y arrastra la aplicación a Aplicaciones |
+| macOS (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Abre el DMG y arrastra la aplicación a Aplicaciones |
+| Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | Instalador estándar. Requiere Microsoft Edge WebView2 Runtime |
+| Linux (x64 / ARM64) | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Usa `.deb` en Debian/Ubuntu, por ejemplo `linux-x64.deb`, y `.tar.gz` en otras distribuciones |
+
+**Primer inicio en macOS**
+
+La aplicación no dispone de notarización mediante un certificado comercial de Apple Developer. En el primer inicio, macOS puede indicar que está dañada o que no se puede abrir. Comprueba el resumen SHA-256 que aparece junto al archivo en GitHub Releases, mueve la aplicación a Aplicaciones y ejecuta este comando para quitar la cuarentena solo a esta aplicación. Mantén Gatekeeper activado para el resto del sistema.
+
+```bash
+sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"
+```
+
+**Avisos de seguridad de Windows**
+
+Este proyecto personal y gratuito no tiene un certificado comercial de firma de código. Windows puede mostrar dos tipos de aviso.
+
+- **SmartScreen, «Windows protegió su PC»**. Tras comprobar que el resumen coincide con el publicado en Releases, pulsa **Más información → Ejecutar de todas formas**.
+- **Cuarentena de Windows Defender**. Verifica primero el SHA-256 en PowerShell. Si coincide, añade `%LOCALAPPDATA%\Programs\Antigravity Studio` y la carpeta dedicada que contiene el instalador en **Seguridad de Windows → Protección contra virus y amenazas → Administrar la configuración → Exclusiones**. Evita autorizar un ThreatID de forma global.
+
+```powershell
+Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
+```
+
+**Instalación y bandeja del sistema en Linux**
+
+Se ofrecen paquetes `.deb` y `.tar.gz` para `x64` y `arm64`. La bandeja usa menús nativos del escritorio. En GNOME, activa una extensión AppIndicator / StatusNotifier para que aparezca el icono.
+
+**Cierra la aplicación antes de actualizar**
+
+El botón de cierre oculta Studio en la bandeja del sistema. Antes de instalar manualmente una actualización sobre la versión anterior, sal desde el menú de la bandeja y guarda una copia de los datos importantes si es necesario.
+
+<a name="usage"></a>
+
+## Uso
+
+> La [guía de uso en línea, en chino](https://yuzhiqiang1993.github.io/antigravity-studio/) explica el enrutamiento del grupo de cuentas, la configuración BYOK, los subagentes y la resolución de problemas. También puedes leer [docs/README.md](docs/README.md) directamente en el repositorio.
+
+**Primeros pasos**
+
+1. **Añade cuentas o modelos**. En **Cuentas**, inicia sesión o importa tus cuentas de Google y activa el grupo si quieres cambios automáticos de cuenta. También puedes elegir un preajuste en **Modelos**, introducir una API Key y activar los modelos que necesites.
+2. **Conecta los clientes**. Activa la conexión al proxy para cada cliente en **Enrutamiento**. Para Antigravity CLI, copia el comando de inicio y ejecuta `agy-studio` en la terminal.
+3. **Envía un mensaje de prueba**. Elige un modelo en tu cliente y comprueba la solicitud en **Enrutamiento** o **Registro de llamadas**. Si se te pide reiniciar el cliente, guarda primero los archivos abiertos.
+
+**Funcionamiento**
+
+```text
+Clientes Antigravity (App / IDE / CLI / extensión de VS Code)
+                       │
+                       ▼  Solicitudes locales a 127.0.0.1:8321
+                       │  Solo escucha de bucle local, puerto configurable
+            Pasarela local de Antigravity Studio
+                       │
+          ┌────────────┴────────────┐
+          ▼                         ▼
+ Solicitudes oficiales       Modelos personalizados (BYOK)
+          │                         │
+          ▼                         ▼  Conversión local de protocolos y streaming
+ Enrutamiento de cuentas       OpenAI / Anthropic / Gemini /
+ Respaldo / Renovación /       DeepSeek / Vertex AI / Ollama ...
+ Sesión fija / Rotación
+          │
+          ▼  Proxy HTTP / SOCKS5 opcional por cuenta
+       API oficial de Google
+```
+
+<a name="screenshots"></a>
+
+## Capturas de pantalla
+
+<details>
+<summary>Enrutamiento, Composer HUD y panel de la bandeja del sistema</summary>
+
+![Composer HUD en el cliente](img/zh/composer_hud.png)
+
+<p align="center">
+  <img src="img/zh/tray_popover.png" alt="Panel de la bandeja del sistema y Modo ligero" width="388">
+</p>
+
+</details>
+
+<details>
+<summary>Cuotas, ajustes del grupo y cambio de cuenta del cliente</summary>
+
+![Cuotas y enrutamiento de cuentas](img/zh/account_quota.png)
+![Ajustes del grupo de cuentas](img/zh/account_pool_relay.png)
+![Cambio de la cuenta iniciada en el cliente](img/zh/account_switch.png)
+
+</details>
+
+<details>
+<summary>Modelos, preajustes de proveedores y enrutamiento de subagentes</summary>
+
+![Gestión de modelos](img/zh/model_management.png)
+![Preajustes de proveedores](img/zh/provider_presets.png)
+![Enrutamiento de subagentes por rol](img/zh/settings_subagent.png)
+
+</details>
+
+<details>
+<summary>Sesiones entre clientes y títulos generados con IA</summary>
+
+![Gestión de sesiones entre clientes](img/zh/session_management.png)
+![Generación de títulos con IA](img/zh/session_rename_ai.png)
+
+</details>
+
+<details>
+<summary>Estadísticas de uso, llamadas, diagnóstico de red y ajustes</summary>
+
+![Estadísticas de uso](img/zh/usage_statistics.png)
+![Registro de llamadas](img/zh/activity_logs.png)
+![Diagnóstico de red](img/zh/health_doctor.png)
+![Ajustes generales](img/zh/settings_general.png)
+
+</details>
+
+<a name="faq"></a>
+
+## Preguntas frecuentes
+
+<details>
+<summary>¿Qué hago si el puerto 8321 ya está en uso?</summary>
+
+Studio conserva el puerto configurado para mantener la conexión con los clientes. Elige un puerto libre en **Ajustes → Red** y sigue las indicaciones para actualizar la configuración de los clientes. Los que sigan usando el puerto anterior no podrán conectarse.
+
+</details>
+
+<details>
+<summary>¿En qué se diferencian el enrutamiento del grupo y el cambio de cuenta del cliente?</summary>
+
+- **Enrutamiento del grupo**. Elige qué cuenta atiende cada solicitud sin cambiar la cuenta iniciada en el cliente. Ante límites de solicitudes o errores, intenta usar otra cuenta apta. Los reintentos pueden fallar y la respuesta puede interrumpirse.
+- **Cambio de cuenta del cliente**. Actualiza sus credenciales locales y, si lo seleccionas, reinicia Antigravity App, el IDE o toda la ventana de VS Code. La CLI se reinicia manualmente. Guarda tu trabajo antes de cambiar.
+
+</details>
+
+<details>
+<summary>¿Por qué faltan modelos o fallan las solicitudes al activar el proxy?</summary>
+
+Revisa estos cuatro puntos en orden.
+
+1. Comprueba que el modelo esté activado en **Modelos**.
+2. En **Enrutamiento**, comprueba que el proxy local esté funcionando y que el cliente use el puerto activo.
+3. Revisa los permisos reales de la cuenta para ese modelo, la cuota restante y los resultados de las pruebas de conexión del proveedor.
+4. Consulta **Diagnóstico de red** y **Registro de llamadas** para conocer el error concreto. Si hace falta, guarda tu trabajo y reinicia el cliente por completo.
+
+</details>
+
+<details>
+<summary>¿Dónde se guardan mis datos y qué se envía fuera del equipo?</summary>
+
+Las credenciales, los ajustes, el historial de uso y los registros se guardan localmente, sin pasar por un servidor intermediario. El tráfico saliente incluye las solicitudes de modelos de tus clientes a Google o al proveedor configurado, mediante el proxy de salida que elijas, y el texto enviado cuando activas manualmente los títulos con IA o la mejora de prompts. También hay solicitudes ligeras para buscar actualizaciones, obtener avisos, consultar estadísticas de temas y contar instalaciones activas de forma anónima. Estas solicitudes auxiliares no incluyen credenciales ni conversaciones. Antes de compartir registros o capturas, elimina los Token, las API Key y los datos privados. También puedes activar el modo de privacidad en la cabecera de **Enrutamiento**.
+
+</details>
+
+<a name="support"></a>
+
+## Comunidad y soporte
+
+Si Studio te ahorra tiempo, puedes apoyar el proyecto con una estrella en GitHub.
+
+- **Temas de la comunidad**. Explora la [galería interactiva](https://yuzhiqiang1993.github.io/antigravity-themes/) o envía tu tema claro y oscuro con mascota mediante un PR a [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes). Tras la fusión, aparecerá en la galería de Studio y en la clasificación de creadores.
+- **Errores e ideas**. Abre una incidencia en [GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues) con la versión de la aplicación y del sistema, los pasos para reproducir el problema y los errores sin datos sensibles. No publiques Token, API Key ni conversaciones privadas.
+- **Grupo de QQ**. `613214996` para consultas de configuración y avisos de versiones.
+
+<a href="https://star-history.com/#yuzhiqiang1993/antigravity-studio&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=yuzhiqiang1993/antigravity-studio&type=Date&theme=dark">
+    <img alt="Historial de estrellas del proyecto en GitHub" src="https://api.star-history.com/svg?repos=yuzhiqiang1993/antigravity-studio&type=Date" width="640">
+  </picture>
+</a>
+
+<a name="license--disclaimer"></a>
+
+## Licencia y aviso legal
+
+- **Licencia**. [Licencia MIT](LICENSE).
+- **Aviso legal**. Herramienta independiente de terceros, sin afiliación con Google ni Antigravity. Respeta las condiciones de cada proveedor. Los grupos de cuentas y los proxies por cuenta no permiten eludir sus reglas de acceso, cuotas ni controles de riesgo. El proyecto no garantiza evitar suspensiones, mantener la disponibilidad ni impedir las interrupciones de solicitudes. Evalúa los riesgos y guarda copias de tus cuentas y datos importantes.

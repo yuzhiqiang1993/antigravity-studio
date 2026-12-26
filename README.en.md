@@ -6,7 +6,8 @@
 
 Desktop multi-account scheduler and local model proxy for Antigravity. Runs locally with no third-party relay server.
 
-[简体中文](README.md) · **English**
+[简体中文](README.md) · [繁體中文](README.zh-TW.md) · **English** · [日本語](README.ja.md) · [한국어](README.ko.md)<br>
+[Español](README.es.md) · [Português (Brasil)](README.pt-BR.md) · [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [Русский](README.ru.md)
 
 [![Release](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
@@ -32,6 +33,7 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 
 ## Features
 
+- **10 interface languages.** Choose Simplified Chinese, Traditional Chinese, English, Japanese, Korean, Spanish, Brazilian Portuguese, Indonesian, Vietnamese, or Russian in **Settings → General → Language**. The main window, system tray, and Composer HUD switch together. Model responses keep their own language settings. Announcements use the publisher’s translation when available.
 - **Covers all four clients**: Detects Antigravity App, Antigravity IDE, Antigravity CLI, and the VS Code extension automatically so you can switch local proxying on or restore direct access in one click. Desktop clients accept custom launch arguments and run a quick node/catalog check before launch.
 - **Multi-account pool when you hit rate limits**: Manage your Google accounts in one place and track 5-hour and weekly quotas for both the Gemini and Claude pools. Pick from four scheduling strategies—Failover (primary first), Reset First (spend whichever resets sooner), Sticky Session (keep prompt cache warm), or Load Balancing. Threshold checks cover both 5h and weekly windows, each account can use its own HTTP/SOCKS5 proxy, and you get batch wake-up plus 18 handy Google links built in.
 - **Bring your own API key (BYOK)**: Over 30 built-in presets covering OpenAI, Anthropic, Gemini, Vertex AI (drop in a service account JSON to use project credits), DeepSeek, OpenRouter, SiliconFlow, DashScope, Volcengine Ark, Kimi, Zhipu, plus local Ollama, LM Studio, and vLLM. Test latency, adapt model capabilities, and tune context compaction thresholds (controls when the client compacts prompts, without raising the model's real limit).
@@ -88,8 +90,8 @@ Closing the window hides Studio to the tray rather than quitting it. Exit from t
 **Up and Running in 3 Steps**
 
 1. **Add accounts or models**: Sign in or import Google accounts under **Accounts** and enable the pool if you want auto-switching; or pick a preset under **Models**, paste an API key, and enable the models you need.
-2. **Connect your clients**: Toggle proxy routing for your clients in **Overview**. For Antigravity CLI, copy the launch command and run `agy-studio` in your terminal.
-3. **Send a test message**: Pick a model in your client and confirm the route in **Overview** or **Activity**. Save open files before restarting a client if prompted.
+2. **Connect your clients**: Toggle proxy routing for your clients in **Gateway Hub**. For Antigravity CLI, copy the launch command and run `agy-studio` in your terminal.
+3. **Send a test message**: Pick a model in your client and confirm the route in **Gateway Hub** or **Activity Log**. Save open files before restarting a client if prompted.
 
 **How It Works**
 
@@ -183,16 +185,16 @@ Studio won't silently hop ports in the background and break existing client conf
 Walk through these four checks in order:
 
 1. Make sure the target model is enabled in **Models**.
-2. Make sure the local proxy is running and the client is connected to the active port in **Overview**.
+2. Make sure the local proxy is running and the client is connected to the active port in **Gateway Hub**.
 3. Check the account's actual model access, remaining quota, and provider connectivity test results.
-4. Check **Network Check** and **Activity** logs for the concrete error, then save your work and restart the client completely if needed.
+4. Check **Network Check** and **Activity Log** for the concrete error, then save your work and restart the client completely if needed.
 
 </details>
 
 <details>
 <summary>Where is my data stored, and what leaves my computer?</summary>
 
-Credentials, settings, usage history, and logs stay on your machine with no relay server. Outbound traffic consists of model requests from your clients (sent straight to Google or your configured provider through your chosen outbound proxy), text sent when you manually trigger AI titles or prompt optimization, and lightweight requests for update checks, announcements, theme stats, and anonymous active-install counts (never including credentials or chat content). Strip tokens, API keys, and private details before sharing logs or screenshots (or toggle Privacy Mode from the **Overview** header).
+Credentials, settings, usage history, and logs stay on your machine with no relay server. Outbound traffic consists of model requests from your clients (sent straight to Google or your configured provider through your chosen outbound proxy), text sent when you manually trigger AI titles or prompt optimization, and lightweight requests for update checks, announcements, theme stats, and anonymous active-install counts (never including credentials or chat content). Strip tokens, API keys, and private details before sharing logs or screenshots (or toggle Privacy Mode from the **Gateway Hub** header).
 
 </details>
 

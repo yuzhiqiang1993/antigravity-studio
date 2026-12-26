@@ -1,0 +1,237 @@
+<div align="center">
+
+<img src="img/icon.png" alt="Antigravity Studio" width="88">
+
+# Antigravity Studio
+
+Aplikasi desktop untuk perutean multiakun dan proksi model lokal Antigravity. Berjalan di komputer Anda tanpa server perantara pihak ketiga.
+
+[简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md)<br>
+[Español](README.es.md) · [Português (Brasil)](README.pt-BR.md) · **Bahasa Indonesia** · [Tiếng Việt](README.vi.md) · [Русский](README.ru.md)
+
+[![Rilis](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
+[![Unduhan](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
+[![Lisensi](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
+[![Grup QQ](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
+
+[Video demo](#demo-video) · [Fitur](#features) · [Tema](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Unduh](#download) · [Penggunaan](#usage) · [Panduan pengguna (Mandarin)](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Tangkapan layar](#screenshots) · [Tanya jawab](#faq) · [Catatan perubahan](CHANGELOG.md)
+
+</div>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="img/zh/overview-dark.png">
+    <img alt="Pratinjau Pusat perutean Antigravity Studio" src="img/zh/overview.png" width="92%">
+  </picture>
+</p>
+
+<a name="demo-video"></a>
+
+## Video demo
+
+https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
+
+> Panduan 2 menit 18 detik dengan narasi Mandarin. Menampilkan integrasi empat klien, pergantian akun otomatis, proksi per akun dan tautan Google, BYOK DeepSeek / Ollama, Composer HUD, sesi lintas klien, serta penggunaan lokal.
+
+<a name="features"></a>
+
+## Fitur
+
+- **Antarmuka dalam 10 bahasa** — Mendukung Mandarin sederhana, Mandarin tradisional, Inggris, Jepang, Korea, Spanyol, Portugis Brasil, Indonesia, Vietnam, dan Rusia. Ganti melalui **Pengaturan → Umum → Bahasa**. Jendela utama, baki sistem, dan Composer HUD mengikuti pilihan yang sama. Pengaturan ini tidak menentukan bahasa jawaban model. Terjemahan pengumuman mengikuti versi bahasa yang disediakan penerbit, dengan bahasa cadangan bila terjemahan tidak tersedia.
+- **Terhubung ke empat klien** — Mendeteksi Antigravity App, Antigravity IDE, Antigravity CLI, dan ekstensi VS Code secara otomatis. Aktifkan proksi lokal atau pulihkan koneksi langsung dengan sekali klik. Klien desktop mendukung argumen peluncuran tambahan dan pemeriksaan node serta katalog model sebelum dijalankan.
+- **Grup multiakun untuk menghadapi batas permintaan** — Kelola akun Google dalam satu panel dan pantau kuota 5 jam serta mingguan untuk grup Gemini dan Claude. Tersedia empat strategi, yaitu **Cadangan** yang mendahulukan akun utama, **Urut reset** yang mendahulukan kuota dengan waktu reset terdekat, **Sesi tetap** untuk mempertahankan cache prompt, dan **Merata** untuk membagi beban sesuai bobot. Ambang pergantian memeriksa kuota 5 jam dan mingguan. Tiap akun dapat memakai proksi HTTP/SOCKS5 sendiri. Tersedia pula aktivasi akun massal dan 18 tautan Google yang sering digunakan.
+- **Gunakan API Key sendiri untuk BYOK** — Lebih dari 30 prasetel mencakup OpenAI, Anthropic, Gemini, Vertex AI dengan JSON akun layanan untuk memakai kredit proyek, DeepSeek, OpenRouter, SiliconFlow, DashScope, Volcengine Ark, Kimi, Zhipu, serta Ollama, LM Studio, dan vLLM lokal. Uji latensi, sesuaikan kemampuan model, dan atur ambang persiapan pemadatan konteks. Ambang ini mengatur kapan klien menyiapkan pemadatan prompt tanpa menaikkan batas fisik model.
+- **Topologi langsung dan Composer HUD** — Lihat klien yang mengirim permintaan, akun yang dipilih, alasan pemilihan, dan model yang benar-benar menjawab. Mode privasi di bagian atas menyembunyikan informasi sensitif sebelum Anda mengambil tangkapan layar. Pada klien yang didukung, bilah ringkas di atas kolom pesan menampilkan akun aktif, sisa kuota, kecepatan keluaran, penggunaan konteks, dan tombol penyempurnaan prompt.
+- **Galeri tema klien dan maskot interaktif** — Jelajahi repositori komunitas [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes) dari aplikasi. Pasang tema terang/gelap sekali klik, terima pemberitahuan pembaruan, sesuaikan warna serta latar secara langsung, dan ekspor `.agtheme`. Dengan Composer HUD aktif, maskot bawaan tema bergerak di atas kolom pesan dan bereaksi terhadap penalaran, panggilan alat, serta kecepatan keluaran. Coba di [galeri interaktif](https://yuzhiqiang1993.github.io/antigravity-themes/) atau [kirim tema melalui PR](https://github.com/yuzhiqiang1993/antigravity-themes/blob/main/CONTRIBUTING.en.md).
+- **Perutean subagen untuk menghemat kuota utama** — Tugas riset, penjelajahan web, dan tinjauan tidak selalu memerlukan model termahal. Tentukan kebijakan cadangan global atau aturan berdasarkan peran dan tipe agen yang persis cocok. Gunakan bawaan resmi, ikuti model sesi utama, atau tetapkan model lain.
+- **Sesi lintas klien dan judul dari AI** — Satukan riwayat empat klien dalam daftar yang dapat dicari. Filter menurut proyek, sumber, penggunaan konteks, atau aturan pembersihan. Buka pohon sesi utama dan subagen untuk membandingkan biaya. Jika judul bawaan kurang jelas, minta model pilihan Anda membuat beberapa judul singkat dengan sekali klik.
+- **Statistik lokal, log, dan diagnosis jaringan** — Periksa rincian Token masukan, pembacaan cache, keluaran, dan penalaran, berikut rasio hit cache, perkiraan biaya, serta perbandingan kecepatan model. Aturan harga dapat disesuaikan untuk model kustom atau perantara. Jika permintaan bermasalah, buka **Log panggilan** untuk melihat payload lengkap dan alasan pemilihan akun. Jalankan **Diagnosis jaringan** untuk menemukan masalah pada DNS, TLS langsung, atau gateway lokal.
+- **Cadangan lintas perangkat dan sinkronisasi dengan E2EE opsional** — Sinkronkan grup akun Google dan kebijakan perutean BYOK melalui folder lokal seperti iCloud / OneDrive / Syncthing, repositori privat GitHub atau Gitee, penyimpanan kompatibel S3 seperti R2 / OSS / COS / MinIO, atau WebDAV. Cadangan offline satu file `.agysync` juga tersedia. Salinan lokal untuk pemulihan dibuat otomatis sebelum penggabungan.
+- **Hemat memori di latar belakang dan pembaruan bertanda tangan** — Tersedia baki sistem di macOS, Windows, dan Linux. Mode ringan membebaskan memori antarmuka saat jendela ditutup, sekaligus menyembunyikan ikon Dock di macOS, sementara proksi dan perutean tetap berjalan. Pembaruan dalam aplikasi wajib lolos verifikasi tanda tangan Ed25519 dan ringkasan SHA-256. Biner tanpa tanda tangan tidak digunakan sebagai pengganti.
+
+<a name="download"></a>
+
+## Unduh
+
+Ambil penginstal yang sesuai dengan sistem Anda dari [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest). Ganti `<version>` dengan versi rilis sebenarnya.
+
+| Platform | Penginstal | Catatan |
+| :--- | :--- | :--- |
+| macOS (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Buka DMG lalu seret aplikasi ke Applications |
+| macOS (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Buka DMG lalu seret aplikasi ke Applications |
+| Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | Penginstal standar yang memerlukan Microsoft Edge WebView2 Runtime |
+| Linux (x64 / ARM64) | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Gunakan `.deb` untuk Debian/Ubuntu, misalnya `linux-x64.deb`, atau `.tar.gz` untuk distribusi lain |
+
+**Pertama kali membuka di macOS**
+
+Aplikasi ini belum dinotarisasi dengan sertifikat Apple Developer komersial. Saat pertama dibuka, macOS dapat menampilkan pesan bahwa aplikasi rusak atau tidak dapat dibuka. Cocokkan ringkasan SHA-256 dengan yang tercantum di samping berkas pada GitHub Releases, pindahkan aplikasi ke Applications, lalu hapus karantina hanya untuk aplikasi ini. Biarkan Gatekeeper tetap aktif secara global.
+
+```bash
+sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"
+```
+
+**Peringatan keamanan Windows**
+
+Proyek pribadi gratis ini tidak memakai sertifikat penandatanganan kode berbayar. Windows dapat menampilkan dua jenis peringatan berikut.
+
+- **SmartScreen dengan pesan “Windows protected your PC”** — Setelah checksum sesuai dengan rilis resmi, pilih **More info → Run anyway**.
+- **Karantina Windows Defender** — Periksa SHA-256 di PowerShell terlebih dahulu. Jika cocok, tambahkan `%LOCALAPPDATA%\Programs\Antigravity Studio` dan folder khusus tempat penginstal disimpan ke **Windows Security → Virus & threat protection → Manage settings → Exclusions**. Jangan mengizinkan ThreatID secara global.
+
+```powershell
+Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
+```
+
+**Instalasi dan baki sistem Linux**
+
+Arsitektur `x64` dan `arm64` tersedia dalam format `.deb` dan `.tar.gz`. Baki sistem memakai menu desktop bawaan. Pada GNOME, aktifkan ekstensi AppIndicator / StatusNotifier agar ikonnya muncul.
+
+**Keluar sebelum menimpa versi lama**
+
+Menutup jendela biasanya hanya menyembunyikan Studio ke baki sistem. Keluar sepenuhnya melalui menu baki sebelum memasang pembaruan secara manual di atas versi lama. Cadangkan data lokal penting bila diperlukan.
+
+<a name="usage"></a>
+
+## Penggunaan
+
+> Panduan lengkap perutean grup akun, penyiapan BYOK, perutean subagen, diagnosis jaringan, dan pemecahan masalah tersedia di [panduan pengguna daring berbahasa Mandarin](https://yuzhiqiang1993.github.io/antigravity-studio/). Anda juga dapat membaca [docs/README.md](docs/README.md) langsung di repositori.
+
+**Mulai dalam tiga langkah**
+
+1. **Tambahkan akun atau model.** Masuk atau impor akun Google di **Akun**, lalu aktifkan grup akun dan pilih strategi bila ingin berganti akun otomatis. Untuk BYOK, pilih prasetel di **Model**, masukkan API Key, dan aktifkan model yang diperlukan.
+2. **Hubungkan klien.** Aktifkan proksi untuk klien yang diinginkan di **Pusat perutean**. Untuk Antigravity CLI, salin perintah peluncuran lalu jalankan `agy-studio` di terminal.
+3. **Kirim pesan percobaan.** Pilih model di klien dan periksa rutenya di **Pusat perutean** atau **Log panggilan**. Jika diminta memulai ulang klien, simpan berkas yang terbuka terlebih dahulu.
+
+**Cara kerja**
+
+```text
+Klien Antigravity (App / IDE / CLI / ekstensi VS Code)
+                          │
+                          ▼  Permintaan lokal ke 127.0.0.1:8321
+                          │  Hanya loopback, port dapat diubah
+             Gateway lokal Antigravity Studio
+                          │
+           ┌──────────────┴──────────────┐
+           ▼                             ▼
+  Permintaan model resmi       Permintaan model kustom (BYOK)
+           │                             │
+           ▼                             ▼  Konversi protokol dan streaming lokal
+  Perutean grup akun           OpenAI / Anthropic / Gemini /
+  Cadangan / Urut reset /       DeepSeek / Vertex AI / Ollama ...
+  Sesi tetap / Merata
+           │
+           ▼  Proksi HTTP / SOCKS5 per akun bersifat opsional
+      API resmi Google
+```
+
+<a name="screenshots"></a>
+
+## Tangkapan layar
+
+<details>
+<summary>Pusat perutean, Composer HUD, dan panel baki sistem</summary>
+
+![Composer HUD pada klien](img/zh/composer_hud.png)
+
+<p align="center">
+  <img src="img/zh/tray_popover.png" alt="Panel baki sistem dan mode ringan" width="388">
+</p>
+
+</details>
+
+<details>
+<summary>Kuota akun, pengaturan grup, dan pergantian akun klien</summary>
+
+![Kuota akun dan perutean](img/zh/account_quota.png)
+![Pengaturan perutean grup akun](img/zh/account_pool_relay.png)
+![Pergantian akun login klien](img/zh/account_switch.png)
+
+</details>
+
+<details>
+<summary>Pengelolaan model, prasetel penyedia, dan perutean subagen</summary>
+
+![Pengelolaan model](img/zh/model_management.png)
+![Prasetel penyedia](img/zh/provider_presets.png)
+![Perutean subagen berdasarkan peran](img/zh/settings_subagent.png)
+
+</details>
+
+<details>
+<summary>Sesi lintas klien dan judul dari AI</summary>
+
+![Pengelolaan sesi lintas klien](img/zh/session_management.png)
+![Pembuatan judul dengan AI](img/zh/session_rename_ai.png)
+
+</details>
+
+<details>
+<summary>Statistik penggunaan, log panggilan, diagnosis jaringan, dan pengaturan</summary>
+
+![Statistik penggunaan](img/zh/usage_statistics.png)
+![Log panggilan](img/zh/activity_logs.png)
+![Diagnosis jaringan](img/zh/health_doctor.png)
+![Pengaturan umum](img/zh/settings_general.png)
+
+</details>
+
+<a name="faq"></a>
+
+## Tanya jawab
+
+<details>
+<summary>Bagaimana jika port 8321 sudah digunakan?</summary>
+
+Studio mempertahankan port yang dipilih agar konfigurasi klien tetap sesuai. Pilih port kosong di **Pengaturan → Jaringan**, lalu ikuti petunjuk untuk menyinkronkan konfigurasi proksi klien. Klien yang masih mengarah ke port lama tidak dapat terhubung.
+
+</details>
+
+<details>
+<summary>Apa perbedaan perutean grup dan mengganti akun login klien?</summary>
+
+- **Perutean grup akun** memilih akun yang menangani tiap permintaan tanpa mengubah akun login klien. Saat terkena batas permintaan atau kesalahan, Studio mencoba akun lain yang memenuhi syarat. Percobaan ulang tetap dapat gagal atau terputus.
+- **Mengganti akun login klien** memperbarui kredensial lokal klien dan, jika dipilih, memulai ulang Antigravity App, IDE, atau seluruh jendela VS Code. CLI perlu dimulai ulang secara manual. Simpan pekerjaan sebelum berganti akun.
+
+</details>
+
+<details>
+<summary>Mengapa model hilang atau permintaan gagal setelah proksi diaktifkan?</summary>
+
+Periksa empat hal berikut secara berurutan.
+
+1. Pastikan model tujuan diaktifkan di **Model**.
+2. Pastikan proksi lokal berjalan dan klien terhubung ke port aktif di **Pusat perutean**.
+3. Periksa izin model yang benar-benar dimiliki akun, sisa kuota, dan hasil uji koneksi penyedia.
+4. Lihat kesalahan spesifik di **Diagnosis jaringan** dan **Log panggilan**. Bila perlu, simpan pekerjaan dan mulai ulang klien sepenuhnya.
+
+</details>
+
+<details>
+<summary>Di mana data disimpan dan apa yang dikirim keluar?</summary>
+
+Kredensial, pengaturan, riwayat penggunaan, dan log disimpan di komputer Anda tanpa server perantara. Lalu lintas keluar meliputi permintaan model dari klien yang dikirim langsung ke Google atau penyedia pilihan melalui proksi keluar yang Anda atur, teks untuk judul AI atau penyempurnaan prompt yang Anda jalankan sendiri, serta permintaan ringan untuk pemeriksaan pembaruan, pengumuman, statistik tema, dan jumlah pemasangan aktif anonim. Permintaan ringan tersebut tidak menyertakan kredensial atau isi percakapan. Sebelum membagikan log atau tangkapan layar, hapus Token, API Key, dan data pribadi. Anda juga dapat mengaktifkan mode privasi dari bagian atas **Pusat perutean**.
+
+</details>
+
+<a name="support"></a>
+
+## Dukungan
+
+Jika membantu menghemat waktu, dukung proyek ini dengan Star.
+
+- **Tema komunitas** — Jelajahi [galeri tema interaktif](https://yuzhiqiang1993.github.io/antigravity-themes/) atau kirim tema terang/gelap beserta maskot interaktif melalui PR di [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes). Tema yang sudah digabungkan otomatis tersedia di tab Galeri tema dan masuk peringkat kreator Studio.
+- **Bug dan ide** — Buka [GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues) dengan versi aplikasi, versi sistem operasi, langkah reproduksi, dan pesan kesalahan yang sudah disamarkan. Jangan sertakan Token, API Key, atau percakapan pribadi.
+- **Komunitas QQ** — Grup `613214996` untuk bantuan konfigurasi dan kabar rilis.
+
+<a href="https://star-history.com/#yuzhiqiang1993/antigravity-studio&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=yuzhiqiang1993/antigravity-studio&type=Date&theme=dark">
+    <img alt="Riwayat Star" src="https://api.star-history.com/svg?repos=yuzhiqiang1993/antigravity-studio&type=Date" width="640">
+  </picture>
+</a>
+
+<a name="license--disclaimer"></a>
+
+## Lisensi dan penafian
+
+- **Lisensi** — [MIT License](LICENSE).
+- **Penafian** — Alat pihak ketiga independen yang tidak berafiliasi dengan Google atau Antigravity. Patuhi ketentuan layanan tiap penyedia. Grup akun dan proksi per akun tetap tunduk pada aturan akses, kuota, serta kontrol risiko penyedia. Tidak ada jaminan terhindar dari pemblokiran, selalu tersedia, atau bebas gangguan permintaan. Nilai risikonya dan cadangkan akun serta data penting.

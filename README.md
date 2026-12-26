@@ -6,7 +6,8 @@
 
 给 Antigravity 用的桌面端多账号调度与模型代理工具。纯本地运行，没有中转服务器。
 
-**简体中文** · [English](README.en.md)
+**简体中文** · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md)<br>
+[Español](README.es.md) · [Português (Brasil)](README.pt-BR.md) · [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [Русский](README.ru.md)
 
 [![Release](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
@@ -32,6 +33,7 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 
 ## 功能
 
+- **10 种界面语言**。在「设置 → 常规偏好 → 界面语言」中选择简体中文、繁体中文、英语、日语、韩语、西班牙语、巴西葡萄牙语、印尼语、越南语或俄语。主窗口、托盘和 Composer HUD 同步切换，模型回复语言保持原设置。公告优先显示发布者提供的对应译文。
 - **四个客户端都能接**：Antigravity App、Antigravity IDE、Antigravity CLI 和 VS Code 插件自动识别，点一下就能接入本地代理或切回官方直连。桌面端支持填附加启动参数，启动前还会先帮你查一遍节点和模型目录有没有异常。
 - **多账号池，撞限流自己切**：把多个 Google 账号放进一个面板，统一看 Gemini 和 Claude 两个池子的 5 小时与周额度。开账号池后有四种策略可选：主号优先的故障转移、谁快重置先用谁的重置优先、保缓存命中的粘性会话，还有按权重分摊的负载均衡。换号阈值同时盯 5h 和周额度，单账号能配独立的 HTTP/SOCKS5 出站代理，顺手也带了批量唤醒和 18 条 Google 常用链接。
 - **自带 Key 接第三方和本地模型（BYOK）**：内置 30 多个预设，OpenAI、Anthropic、Gemini、Vertex AI（支持直接拖入服务账号 JSON 走项目赠金）、DeepSeek、OpenRouter、硅基流动、百炼、方舟、Kimi、智谱，加上本地的 Ollama、LM Studio、vLLM，填上 Key 就能用。还能测延迟、调上下文压缩预备线（提前触发客户端压缩，改不了模型物理上限）。
@@ -87,9 +89,9 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 
 **三步跑通**
 
-1. **先加账号或模型**：去「账号」页登几个 Google 号并打开账号池选好策略；或者去「模型」页挑个预设填上 API Key，把要用的模型打开。
-2. **给客户端开代理**：去「中枢」页点对应客户端的「接入」。用 CLI 的话点「启动命令」复制，在终端里跑 `agy-studio` 就行。
-3. **发条消息确认走通**：切回客户端选模型发一句话，回「中枢」或「日志」看请求有没有正常走通。如果提示重启客户端，记得先保存代码。
+1. **先加账号或模型**：去「账号额度」页登几个 Google 号并打开账号池选好策略；或者去「模型服务」页挑个预设填上 API Key，把要用的模型打开。
+2. **给客户端开代理**：去「调度中枢」页点对应客户端的「接入」。用 CLI 的话点「启动命令」复制，在终端里跑 `agy-studio` 就行。
+3. **发条消息确认走通**：切回客户端选模型发一句话，回「调度中枢」或「调用日志」看请求有没有正常走通。如果提示重启客户端，记得先保存代码。
 
 **工作原理**
 
@@ -182,10 +184,10 @@ Studio 不会在后台悄悄换端口，免得把现有客户端配置搅乱。�
 
 按这四步查一遍，基本都能定位：
 
-1. 去「模型」页看目标模型有没有启用；
-2. 去「中枢」页看本地代理在不在跑、客户端有没有接入当前端口；
+1. 去「模型服务」页看目标模型有没有启用；
+2. 去「调度中枢」页看本地代理在不在跑、客户端有没有接入当前端口；
 3. 看账号本身有没有对应模型权限、还剩多少额度，以及第三方服务商的连通测试结果；
-4. 用「网络体检」和「日志」看具体报错，必要时保存好工作彻底重启一次客户端。
+4. 用「网络体检」和「调用日志」看具体报错，必要时保存好工作彻底重启一次客户端。
 
 </details>
 
