@@ -146,16 +146,18 @@ export const AnnouncementHubDialog: React.FC<AnnouncementHubDialogProps> = ({ on
   return (
     <StudioDialogScaffold
       title={
-        <span className="inline-flex items-center gap-2">
-          <span>{s.announcementDialogTitle}</span>
-          {data.unreadCount > 0 && (
-            <span className="text-xs font-medium text-rose-600 dark:text-rose-400">
-              {t('announcementUnreadCount', { count: data.unreadCount })}
-            </span>
-          )}
-        </span>
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="font-semibold">{s.announcementDialogTitle}</span>
+            {data.unreadCount > 0 && (
+              <span className="whitespace-nowrap text-xs font-medium text-rose-600 dark:text-rose-400">
+                {t('announcementUnreadCount', { count: data.unreadCount })}
+              </span>
+            )}
+          </div>
+          <p className="text-xs leading-snug text-[var(--studio-text-tertiary)]">{s.announcementDialogSubtitle}</p>
+        </div>
       }
-      subtitle={s.announcementDialogSubtitle}
       icon={<Megaphone size={18} />}
       headerAccessory={
         <DialogHeaderActions

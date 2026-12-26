@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { useThemeStore } from './useThemeStore';
 import { StudioApi } from '../ipc/bindings';
 import type { StudioAnnouncement, StudioAnnouncementPayload } from '../types/ipc';
 import { announcementReadToken } from '../domain/announcements/announcementLogic';
@@ -70,6 +71,7 @@ interface AnnouncementState {
 }
 
 let inFlightLoad: Promise<void> | null = null;
+let feedLanguage: string | undefined;
 
 export const useAnnouncementStore = create<AnnouncementState>((set, get) => ({
   items: [],
@@ -82,10 +84,15 @@ export const useAnnouncementStore = create<AnnouncementState>((set, get) => ({
   quietSidebar: readQuietSidebar(),
 
   loadFeed: async (force = false) => {
-    if (inFlightLoad && !force) return inFlightLoad;
-    set({ loading: true });
+    const language = useThemeStore.getState().language;
+    const changed = language !== feedLanguage;
+    if (!changed && inFlightLoad && !force) return inFlightLoad;
+    feedLanguage = language;
+    set(changed ? { loading: true, loaded: false, items: [], resetSummary: undefined } : { loading: true });
     const task = StudioApi.getStudioAnnouncementFeed(force)
       .then((feed) => {
+        // 切换语言或手动刷新时，旧请求晚到不能覆盖当前列表。
+        if (inFlightLoad !== task || useThemeStore.getState().language !== language) return;
         set({
           items: Array.isArray(feed.items) ? feed.items : [],
           resetSummary: feed.reset_summary,
@@ -93,8 +100,9 @@ export const useAnnouncementStore = create<AnnouncementState>((set, get) => ({
         });
       })
       .finally(() => {
+        if (inFlightLoad !== task) return;
+        inFlightLoad = null;
         set({ loading: false });
-        if (inFlightLoad === task) inFlightLoad = null;
       });
     inFlightLoad = task;
     return task;

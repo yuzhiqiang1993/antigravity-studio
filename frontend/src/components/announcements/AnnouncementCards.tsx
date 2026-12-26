@@ -50,10 +50,10 @@ const ActionLabelLink: React.FC<{
   return (
     <span
       onClick={onClick}
-      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-semibold text-[var(--studio-text-accent)] hover:underline"
+      className="inline-flex min-w-0 max-w-full items-center gap-1 wrap-anywhere text-xs font-semibold text-[var(--studio-text-accent)] hover:underline"
     >
       <span>{label}</span>
-      {isDeep ? <ArrowRight size={12} /> : <ExternalLink size={11} />}
+      {isDeep ? <ArrowRight size={12} className="shrink-0" /> : <ExternalLink size={11} className="shrink-0" />}
     </span>
   );
 };
@@ -83,7 +83,7 @@ const ResetCardFooter: React.FC<{
   onOpenExternalOnly,
   onRefreshQuotas,
 }) => {
-  const { s, t } = useTranslation();
+  const { s, t, language } = useTranslation();
   const hasAvg = typeof avgDays === 'number' && avgDays > 0;
   const hasLeft = hasAvg || Boolean(attrText);
   const hasRight = Boolean(targetURL) || showRefreshQuota;
@@ -92,7 +92,7 @@ const ResetCardFooter: React.FC<{
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--md-sys-color-outline-variant)]/45 pt-2">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--studio-text-tertiary)]">
-        {hasAvg && <span>{t('announcementResetAvgInterval', { days: avgDays })}</span>}
+        {hasAvg && <span>{t('announcementResetAvgInterval', { days: avgDays.toLocaleString(language), rawCount: avgDays })}</span>}
         {hasAvg && attrText && <span>·</span>}
         {attrText && (
           attrURL ? (
@@ -113,7 +113,7 @@ const ResetCardFooter: React.FC<{
       </div>
 
       {hasRight && (
-        <div className="flex shrink-0 items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           {targetURL && (
             <button
               type="button"
@@ -154,7 +154,7 @@ const GeminiResetCard: React.FC<AnnouncementCardProps> = ({
   onOpenExternalOnly,
   onRefreshQuotas,
 }) => {
-  const { s, t } = useTranslation();
+  const { s, t, language } = useTranslation();
   const payload = item.payload;
   const isScheduled = payload?.event_kind === 'scheduled';
   const eventTs = payload?.scheduled_for || payload?.event_at || item.updated_at;
@@ -163,8 +163,8 @@ const GeminiResetCard: React.FC<AnnouncementCardProps> = ({
     minutesAgo: (n) => t('announcementTimeMinutesAgo', { n }),
     hoursAgo: (n) => t('announcementTimeHoursAgo', { n }),
     daysAgo: (n) => t('announcementTimeDaysAgo', { n }),
-  });
-  const shortTime = formatShortDateTime(eventTs);
+  }, language);
+  const shortTime = formatShortDateTime(eventTs, language);
   const timeDisplay = relTime && shortTime && relTime !== shortTime ? `${relTime} · ${shortTime}` : relTime || shortTime;
   const labelText = isScheduled ? s.announcementBadgeScheduled : s.announcementBadgeReset;
   const attrText = payload?.attribution_text?.trim() || '';
@@ -177,7 +177,7 @@ const GeminiResetCard: React.FC<AnnouncementCardProps> = ({
     <article
       onClick={() => onActivateItem(item, targetURL || undefined)}
       className={clsx(
-        'relative flex cursor-pointer flex-col gap-2 rounded-[14px] border py-3.5 pr-4 pl-[22px] transition-colors duration-150',
+        'relative flex cursor-pointer flex-col wrap-anywhere gap-2 rounded-[14px] border py-3.5 pr-4 pl-[22px] transition-colors duration-150',
         isUnread
           ? 'border-[color-mix(in_srgb,var(--md-sys-color-primary)_32%,var(--md-sys-color-outline-variant))] bg-[color-mix(in_srgb,var(--md-sys-color-primary-container)_42%,var(--md-sys-color-surface-container-low))] hover:border-[var(--md-sys-color-primary)]/60'
           : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface)] hover:border-[var(--md-sys-color-primary)]/40',
@@ -189,7 +189,7 @@ const GeminiResetCard: React.FC<AnnouncementCardProps> = ({
           <span className="shrink-0 text-xs font-semibold" style={{ color: 'var(--studio-text-success)' }}>
             {labelText}
           </span>
-          <h4 className={clsx('truncate text-sm', isUnread ? 'font-semibold text-[var(--studio-text-primary)]' : 'font-medium text-[var(--studio-text-secondary)]')}>
+          <h4 className={clsx('text-sm', isUnread ? 'font-semibold text-[var(--studio-text-primary)]' : 'font-medium text-[var(--studio-text-secondary)]')}>
             {item.title}
           </h4>
         </div>
@@ -237,10 +237,10 @@ const XPostMediaGrid: React.FC<{ urls: readonly string[] }> = ({ urls }) => {
 };
 
 const XPostCard: React.FC<AnnouncementCardProps> = ({ item, isUnread, onActivateItem }) => {
-  const { s } = useTranslation();
+  const { s, language } = useTranslation();
   const payload = item.payload;
   const postURL = item.action_url?.trim() || '';
-  const timeText = formatShortDateTime(payload?.published_at || item.updated_at);
+  const timeText = formatShortDateTime(payload?.published_at || item.updated_at, language);
   const ctaLabel = item.action_label?.trim() || s.announcementOpenAction;
   const segments = splitHashtagSegments(item.body);
 
@@ -248,17 +248,17 @@ const XPostCard: React.FC<AnnouncementCardProps> = ({ item, isUnread, onActivate
     <article
       onClick={() => onActivateItem(item, postURL || undefined)}
       className={clsx(
-        'relative flex cursor-pointer flex-col gap-2 rounded-[14px] border py-3.5 pr-4 pl-[22px] transition-colors duration-150',
+        'relative flex cursor-pointer flex-col wrap-anywhere gap-2 rounded-[14px] border py-3.5 pr-4 pl-[22px] transition-colors duration-150',
         isUnread
           ? 'border-transparent bg-[var(--md-sys-color-surface-container-low)] hover:border-[var(--md-sys-color-primary)]/40'
           : 'border-[var(--md-sys-color-outline-variant)]/70 bg-[var(--md-sys-color-surface)] hover:border-[var(--md-sys-color-primary)]/40',
       )}
     >
       <UnreadRedDot visible={isUnread} />
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span aria-hidden="true" className="shrink-0 text-xs font-bold text-[var(--studio-text-secondary)]">𝕏</span>
-          <h4 className={clsx('truncate text-sm', isUnread ? 'font-semibold text-[var(--studio-text-primary)]' : 'font-medium text-[var(--studio-text-secondary)]')}>
+          <h4 className={clsx('text-sm', isUnread ? 'font-semibold text-[var(--studio-text-primary)]' : 'font-medium text-[var(--studio-text-secondary)]')}>
             {item.title}
           </h4>
           {timeText && <span className="shrink-0 text-xs text-[var(--studio-text-tertiary)]">{timeText}</span>}
@@ -282,11 +282,11 @@ const XPostCard: React.FC<AnnouncementCardProps> = ({ item, isUnread, onActivate
 };
 
 const StandardNoticeCard: React.FC<AnnouncementCardProps> = ({ item, kind, isUnread, onActivateItem }) => {
-  const { s } = useTranslation();
+  const { s, language } = useTranslation();
   const [coverBroken, setCoverBroken] = useState(false);
   const coverURL = kind === 'release' && !coverBroken ? item.payload?.cover_image_url : '';
   const highlights = kind === 'release' ? (item.payload?.highlights ?? []).filter(Boolean) : [];
-  const timeText = formatShortDateTime(item.updated_at);
+  const timeText = formatShortDateTime(item.updated_at, language);
   const targetURL = item.action_url || '';
   const ctaLabel = item.action_label?.trim() || s.announcementOpenAction;
   const tag = resolveNoticeTag(item, kind, s);
@@ -297,7 +297,7 @@ const StandardNoticeCard: React.FC<AnnouncementCardProps> = ({ item, kind, isUnr
     <article
       onClick={() => onActivateItem(item, targetURL || undefined)}
       className={clsx(
-        'relative flex cursor-pointer flex-col gap-2.5 rounded-[14px] border py-3.5 pr-4 pl-[22px] transition-colors duration-150',
+        'relative flex cursor-pointer flex-col wrap-anywhere gap-2.5 rounded-[14px] border py-3.5 pr-4 pl-[22px] transition-colors duration-150',
         isUnread && isImportant
           ? 'border-rose-500/35 bg-rose-500/[0.06] hover:border-rose-500/55 dark:border-rose-400/35 dark:bg-rose-400/[0.08]'
           : isUnread
@@ -318,8 +318,8 @@ const StandardNoticeCard: React.FC<AnnouncementCardProps> = ({ item, kind, isUnr
         </div>
       )}
 
-      <div className="flex flex-col justify-between gap-2.5 sm:flex-row sm:items-center">
-        <div className="min-w-0 space-y-1">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="min-w-0 flex-[1_1_18rem] space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             {tag && <span className="shrink-0 text-xs font-semibold" style={{ color: tag.color }}>{tag.label}</span>}
             <h4 className={clsx('text-sm', isUnread ? 'font-semibold text-[var(--studio-text-primary)]' : 'font-medium text-[var(--studio-text-secondary)]')}>
