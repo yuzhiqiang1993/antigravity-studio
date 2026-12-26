@@ -1,3 +1,4 @@
+import type { SupportedLanguage } from '../../i18n/language.ts';
 import type { NavTab } from '../../types';
 import type { StudioAnnouncement } from '../../types/ipc';
 
@@ -99,26 +100,24 @@ export interface RelativeTimeLabels {
 export function formatAnnouncementRelativeTime(
   unixSec: number | undefined,
   labels: RelativeTimeLabels,
+  language: SupportedLanguage,
   nowMs = Date.now(),
 ): string {
   if (!unixSec || unixSec <= 0) return '';
   const diffSec = Math.floor(nowMs / 1000) - unixSec;
-  if (diffSec < 0) return formatShortDateTime(unixSec);
+  if (diffSec < 0) return formatShortDateTime(unixSec, language);
   if (diffSec < 60) return labels.justNow;
   if (diffSec < 3600) return labels.minutesAgo(Math.floor(diffSec / 60));
   if (diffSec < 86400) return labels.hoursAgo(Math.floor(diffSec / 3600));
   if (diffSec < 86400 * 30) return labels.daysAgo(Math.floor(diffSec / 86400));
-  return formatShortDateTime(unixSec);
+  return formatShortDateTime(unixSec, language);
 }
 
-export function formatShortDateTime(unixSec: number | undefined): string {
+export function formatShortDateTime(unixSec: number | undefined, language: SupportedLanguage): string {
   if (!unixSec || unixSec <= 0) return '';
-  const d = new Date(unixSec * 1000);
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mi = String(d.getMinutes()).padStart(2, '0');
-  return `${mm}/${dd} ${hh}:${mi}`;
+  return new Date(unixSec * 1000).toLocaleString(language, {
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  });
 }
 
 export interface TextSegment {
@@ -129,7 +128,7 @@ export interface TextSegment {
 /** 将推文正文按 #标签 切分为安全纯文本片段，避免 dangerouslySetInnerHTML。 */
 export function splitHashtagSegments(text: string): TextSegment[] {
   const parts: TextSegment[] = [];
-  const regex = /(#[\w\u4e00-\u9fa5]+)/g;
+  const regex = /(#[\p{L}\p{M}\p{N}_]+)/gu;
   let lastIndex = 0;
   let match: RegExpExecArray | null = regex.exec(text);
   while (match !== null) {

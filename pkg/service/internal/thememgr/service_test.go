@@ -587,6 +587,35 @@ func TestServiceCloudLiveStatsReportAndAnnouncements(t *testing.T) {
 	}
 }
 
+func TestAnnouncementFeedUsesStudioLocaleAndSeparatesCachedLanguages(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		locale := r.URL.Query().Get("locale")
+		_ = json.NewEncoder(w).Encode(model.StudioAnnouncementFeed{
+			Items: []model.StudioAnnouncement{{ID: "latest", Title: locale, UpdatedAt: 100}},
+		})
+	}))
+	defer srv.Close()
+	t.Setenv(themes.EnvStudioAPIBaseURL, srv.URL)
+	cfg, err := store.NewConfigStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := &thememgr.Service{Config: cfg, HTTPTransport: srv.Client().Transport}
+	for i, tag := range model.StudioLanguages() {
+		if err := cfg.Update(func(c *model.AppConfig) error { c.Language = tag; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			items := mgr.GetStudioAnnouncementFeed(false).Items
+			if len(items) != 1 || items[0].Title != tag || items[0].UpdatedAt != 100 || hits.Load() != int32(i+1) {
+				t.Fatalf("%s: items=%+v requests=%d", tag, items, hits.Load())
+			}
+		}
+	}
+}
+
 func TestThemeManagerActivateHostThemeAutoExportsAndMarksActive(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
 	cfgStore, err := store.NewConfigStore(paths)

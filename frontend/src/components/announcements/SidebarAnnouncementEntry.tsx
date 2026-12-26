@@ -23,9 +23,10 @@ function useAnnouncementAutoSync(language: string, loadFeed: (force?: boolean) =
   useEffect(() => {
     if (!isMyGo()) return;
     let active = true;
+    const { loaded, loading } = useAnnouncementStore.getState();
     const initTimer = window.setTimeout(() => {
       if (active) void loadFeed(false);
-    }, INITIAL_FETCH_DELAY_MS);
+    }, loaded || loading ? 0 : INITIAL_FETCH_DELAY_MS);
     const pollTimer = window.setInterval(() => {
       if (active && document.visibilityState === 'visible') void loadFeed(true);
     }, VISIBLE_POLL_INTERVAL_MS);
@@ -126,7 +127,7 @@ function HighlightedEntryCard({
           </span>
         </div>
         <div className="flex items-center justify-between gap-1 pl-[34px] text-[11.5px] font-medium text-[var(--studio-text-secondary)]">
-          <span className="truncate">{subtitle}</span>
+          <span className="line-clamp-2 wrap-anywhere leading-snug" title={subtitle}>{subtitle}</span>
           <ChevronRight size={13} className="shrink-0 opacity-55" />
         </div>
       </button>

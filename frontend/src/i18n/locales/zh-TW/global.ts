@@ -224,7 +224,7 @@ export const TW_GLOBAL = {
   announcementResetRefreshingBtn: "重新整理中…",
   announcementResetRefreshSuccess: "已觸發全部帳號額度重新整理",
   announcementResetRefreshFailed: "重新整理帳號額度失敗：$error",
-  announcementOpenAction: "去檢視",
+  announcementOpenAction: "查看",
   announcementQuietSidebarLabel: "收起側欄高亮卡片（僅留小紅點）",
   announcementSyncIntervalHint: "每 30 分鐘背景靜默同步",
   announcementEmptyTitle: "尚無動態或公告",

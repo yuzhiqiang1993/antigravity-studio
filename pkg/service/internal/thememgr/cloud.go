@@ -240,11 +240,17 @@ func (s *Service) GetStudioAnnouncements() []model.StudioAnnouncement {
 
 // GetStudioAnnouncementFeed 拉取多形态系统公告列表与官方重置摘要（支持 force 绕过 5 分钟缓存）。
 func (s *Service) GetStudioAnnouncementFeed(force bool) model.StudioAnnouncementFeed {
-	// 公告服务只区分中文和英文。其它语言显式请求英文，避免旧服务默认返回中文。
-	locale := themes.LocaleEN
-	if model.IsChineseLanguage(s.studioLocaleTag()) {
-		locale = themes.LocaleZHCN
+	// 使用 Studio 的标准语言标签，独立于主题包和浏览器的语言设置。
+	var locale string
+	if s.Config != nil {
+		if cfg := s.Config.ReadOnlySnapshot(); cfg != nil {
+			locale = cfg.Language
+		}
 	}
+	if strings.TrimSpace(locale) == "" {
+		locale = store.DetectDefaultStudioLanguage()
+	}
+	locale = model.ResolveStudioDefaultLanguage(locale)
 	cacheKey := themes.StudioAPIBaseURL() + "|" + model.AppVersion + "|" + runtime.GOOS + "|" + locale
 
 	if !force {
