@@ -1,6 +1,7 @@
 package syncvault
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"sort"
@@ -28,30 +29,34 @@ func resolveLocalAccountUpdatedAt(acc model.AccountInfo, base AccountSyncBaselin
 	return now
 }
 
-func describeAccountChange(before, after AccountShard, includeProxy bool) string {
+func syncList(language string, values []string) string {
+	return strings.Join(values, msgListSeparator.Text(language))
+}
+
+func describeAccountChange(before, after AccountShard, includeProxy bool, language string) string {
 	var parts []string
 	if strings.TrimSpace(before.RefreshToken) != strings.TrimSpace(after.RefreshToken) {
-		parts = append(parts, "登录凭据")
+		parts = append(parts, msgChangeCredentials.Text(language))
 	}
 	if !equalStringPtr(before.CustomNote, after.CustomNote) {
-		parts = append(parts, "备注")
+		parts = append(parts, msgChangeNote.Text(language))
 	}
 	if !slices.Equal(sortedClone(before.Tags), sortedClone(after.Tags)) {
-		parts = append(parts, "标签")
+		parts = append(parts, msgChangeTags.Text(language))
 	}
 	if before.UltraTier != after.UltraTier || before.Tier != after.Tier {
-		parts = append(parts, "套餐/档位")
+		parts = append(parts, msgChangeTier.Text(language))
 	}
 	if before.IsPinned != after.IsPinned || before.SortOrder != after.SortOrder {
-		parts = append(parts, "置顶排序")
+		parts = append(parts, msgChangeOrder.Text(language))
 	}
 	if includeProxy && !equalProxy(before.ProxyConfig, after.ProxyConfig) {
-		parts = append(parts, "单账号代理")
+		parts = append(parts, msgChangeProxy.Text(language))
 	}
 	if len(parts) == 0 {
-		return "更新账号元数据"
+		return msgChangeMetadata.Text(language)
 	}
-	return "变更项：" + strings.Join(parts, "、")
+	return fmt.Sprintf(msgChangedFields.Text(language), syncList(language, parts))
 }
 
 func makeDiffItem(shard AccountShard, action, detail string, localAt, remoteAt int64, credChanged bool) model.SyncAccountDiffItem {

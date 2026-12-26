@@ -23,7 +23,7 @@ func planAccountBrowser(in SyncPlanInput, plan *SyncPlan, dec *accountDecision, 
 	l, r := local.Browser, remote.Browser
 	if !l.Valid() || !r.Valid() || (r != nil && AccountKeyForEmail(remote.Email) != dec.diff.AccountKey) {
 		dec.diff.BrowserAction = model.SyncActionSkipped
-		plan.Preview.Warnings = append(plan.Preview.Warnings, "有账号的浏览器配置无效，已跳过该配置。")
+		plan.Preview.Warnings = append(plan.Preview.Warnings, msgBrowserSkipped.Text(in.LocalConfig.Language))
 		return
 	}
 	if l == nil && r == nil {

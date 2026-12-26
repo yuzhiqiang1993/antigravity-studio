@@ -242,6 +242,15 @@ func TestSyncRPC_PlainModeAndModeMismatchAndPlainArchive(t *testing.T) {
 	vaultDir := t.TempDir()
 	svcA, _ := newTestSyncStudioService(t)
 	svcB, _ := newTestSyncStudioService(t)
+	// 两台设备共用同一份数据，摘要应分别跟随本机语言。
+	for svc, language := range map[*StudioService]string{svcA: "en-US", svcB: "zh-CN"} {
+		if _, err := svc.updateConfig(func(cfg *model.AppConfig) error {
+			cfg.Language = language
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	if err := svcA.SaveAccount(model.AccountInfo{
 		ID:      "acc_plain_1",
@@ -321,8 +330,9 @@ func TestSyncRPC_PlainModeAndModeMismatchAndPlainArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := model.SyncExecuteRequest{Scope: model.SyncScopeConfig{Accounts: true}}
-	if _, err := svcA.ExecuteSync(req); err != nil {
-		t.Fatal(err)
+	pushed, err := svcA.ExecuteSync(req)
+	if err != nil || !strings.Contains(pushed.Status.LastSyncSummary, "Account tags") {
+		t.Fatalf("tag-only upload summary=%q err=%v", pushed.Status.LastSyncSummary, err)
 	}
 	preview, err := svcB.PreviewSyncPlan(req.Scope)
 	if err != nil || !preview.HasChanges || !preview.AccountMetaChanged || preview.AccountsUnchanged != 1 {

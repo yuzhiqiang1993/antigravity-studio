@@ -1,7 +1,7 @@
 package syncvault
 
 import (
-	"strings"
+	"fmt"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
@@ -16,13 +16,13 @@ func planBYOK(in SyncPlanInput, plan *SyncPlan, now int64) {
 	preview := buildBYOKBasePreview(localPayload, skippedCreds, localUpdatedAt, in.Remote.BYOK)
 	if !in.Scope.BYOK {
 		preview.Action = model.SyncActionSkipped
-		preview.Summary = "未勾选 BYOK 同步"
+		preview.Summary = msgBYOKSkipped.Text(in.LocalConfig.Language)
 		plan.Preview.BYOK = preview
 		return
 	}
 	if len(skippedCreds) > 0 {
 		plan.Preview.Warnings = append(plan.Preview.Warnings,
-			"以下 Vertex 服务商使用本机凭据文件路径，同步时已自动跳过路径："+strings.Join(skippedCreds, "、"))
+			fmt.Sprintf(msgBYOKPaths.Text(in.LocalConfig.Language), syncList(in.LocalConfig.Language, skippedCreds)))
 	}
 
 	if in.Remote.BYOK == nil {
@@ -37,7 +37,7 @@ func planBYOK(in SyncPlanInput, plan *SyncPlan, now int64) {
 	}
 	if localHash == remoteHash {
 		preview.Action = model.SyncActionUpToDate
-		preview.Summary = "双端 BYOK 服务商、路由与调度策略完全一致"
+		preview.Summary = msgBYOKSame.Text(in.LocalConfig.Language)
 		recordBYOKState(&plan.NextLocalState, localHash, localUpdatedAt)
 		plan.Preview.BYOK = preview
 		return
@@ -71,11 +71,11 @@ func buildBYOKBasePreview(localPayload BYOKPayload, skippedCreds []string, local
 func applyBYOKWhenRemoteMissing(in SyncPlanInput, plan *SyncPlan, preview *model.SyncBYOKPreview, localPayload BYOKPayload, localHash string, localUpdatedAt int64) {
 	if IsEmptyBYOK(localPayload) {
 		preview.Action = model.SyncActionUpToDate
-		preview.Summary = "双端均暂无自定义 BYOK 配置"
+		preview.Summary = msgBYOKEmpty.Text(in.LocalConfig.Language)
 		return
 	}
 	preview.Action = model.SyncActionPushRemote
-	preview.Summary = "远端尚无 BYOK 配置，将加密推送本机配置"
+	preview.Summary = msgBYOKNew.Text(in.LocalConfig.Language)
 	plan.BYOKPushToRemote = &BYOKShard{
 		Payload:          localPayload,
 		ContentHash:      localHash,
@@ -96,14 +96,14 @@ func applyBYOKDivergence(in SyncPlanInput, plan *SyncPlan, preview *model.SyncBY
 	if !localChanged && remoteChanged {
 		rp := in.Remote.BYOK.Payload
 		preview.Action = model.SyncActionUpdateLocal
-		preview.Summary = "远端 BYOK 配置有更新，将合入本机"
+		preview.Summary = msgBYOKPull.Text(in.LocalConfig.Language)
 		plan.BYOKApplyToLocal = &rp
 		recordBYOKState(&plan.NextLocalState, remoteHash, in.Remote.BYOK.UpdatedAt)
 		return
 	}
 	if localChanged && !remoteChanged {
 		preview.Action = model.SyncActionPushRemote
-		preview.Summary = "本机 BYOK 配置有更新，将推送到远端"
+		preview.Summary = msgBYOKPush.Text(in.LocalConfig.Language)
 		plan.BYOKPushToRemote = &BYOKShard{
 			Payload:          localPayload,
 			ContentHash:      localHash,
@@ -118,12 +118,12 @@ func applyBYOKDivergence(in SyncPlanInput, plan *SyncPlan, preview *model.SyncBY
 	case model.SyncConflictUseRemote:
 		rp := in.Remote.BYOK.Payload
 		preview.Action = model.SyncActionUpdateLocal
-		preview.Summary = "已选择以远端 BYOK 配置覆盖本机（写前自动备份）"
+		preview.Summary = msgBYOKUseRemote.Text(in.LocalConfig.Language)
 		plan.BYOKApplyToLocal = &rp
 		recordBYOKState(&plan.NextLocalState, remoteHash, in.Remote.BYOK.UpdatedAt)
 	case model.SyncConflictUseLocal:
 		preview.Action = model.SyncActionPushRemote
-		preview.Summary = "已选择以本机 BYOK 配置覆盖远端"
+		preview.Summary = msgBYOKUseLocal.Text(in.LocalConfig.Language)
 		plan.BYOKPushToRemote = &BYOKShard{
 			Payload:          localPayload,
 			ContentHash:      localHash,
@@ -134,7 +134,7 @@ func applyBYOKDivergence(in SyncPlanInput, plan *SyncPlan, preview *model.SyncBY
 	default:
 		preview.Action = model.SyncActionConflict
 		preview.Conflict = true
-		preview.Summary = "双端均修改了 BYOK 配置，请在同步确认中选择保留远端或推送本机"
+		preview.Summary = msgBYOKConflict.Text(in.LocalConfig.Language)
 	}
 }
 

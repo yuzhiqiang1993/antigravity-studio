@@ -212,27 +212,27 @@ func PreviewEncryptedArchiveImport(
 		shard.AccountKey = key
 		localShard, exists := localByKey[key]
 		if !exists {
-			res.Accounts = append(res.Accounts, makeDiffItem(shard, model.SyncActionAddLocal, "将新增到本机账号池", 0, shard.UpdatedAt, false))
+			res.Accounts = append(res.Accounts, makeDiffItem(shard, model.SyncActionAddLocal, msgArchiveAdd.Text(localCfg.Language), 0, shard.UpdatedAt, false))
 			res.AccountsAdded++
 			continue
 		}
 		if AccountContentHash(localShard, includeProxy) == AccountContentHash(shard, includeProxy) {
-			res.Accounts = append(res.Accounts, makeDiffItem(shard, model.SyncActionUpToDate, "与本机当前账号一致", 0, shard.UpdatedAt, false))
+			res.Accounts = append(res.Accounts, makeDiffItem(shard, model.SyncActionUpToDate, msgArchiveSame.Text(localCfg.Language), 0, shard.UpdatedAt, false))
 			res.AccountsUnchanged++
 			continue
 		}
 		credChanged := strings.TrimSpace(localShard.RefreshToken) != strings.TrimSpace(shard.RefreshToken)
-		res.Accounts = append(res.Accounts, makeDiffItem(shard, model.SyncActionUpdateLocal, describeAccountChange(localShard, shard, includeProxy), 0, shard.UpdatedAt, credChanged))
+		res.Accounts = append(res.Accounts, makeDiffItem(shard, model.SyncActionUpdateLocal, describeAccountChange(localShard, shard, includeProxy, localCfg.Language), 0, shard.UpdatedAt, credChanged))
 		res.AccountsUpdated++
 	}
 	for _, tomb := range payload.Tombstones {
 		key := AccountKeyForEmail(tomb.Email)
 		if localShard, exists := localByKey[key]; exists {
-			res.Accounts = append(res.Accounts, makeDiffItem(localShard, model.SyncActionDeleteLocal, "备份中包含删除记录（勾选应用删除记录后才移除）", 0, tomb.DeletedAt, false))
+			res.Accounts = append(res.Accounts, makeDiffItem(localShard, model.SyncActionDeleteLocal, msgArchiveRemoval.Text(localCfg.Language), 0, tomb.DeletedAt, false))
 			res.AccountsTombstoned++
 		}
 	}
-	previewArchiveBrowsers(&res, payload, localByKey, localCfg.ExternalBrowser)
+	previewArchiveBrowsers(&res, payload, localByKey, localCfg.ExternalBrowser, localCfg.Language)
 	sortAccountDiffs(res.Accounts)
 
 	localBYOK, skippedCreds := ExtractBYOKPayload(localCfg, localAccounts)
@@ -252,14 +252,14 @@ func PreviewEncryptedArchiveImport(
 		byokPreview.RelayStrategyRemote = string(payload.BYOK.AccountPoolRelayConfig.Strategy)
 		if BYOKContentHash(localBYOK) == BYOKContentHash(*payload.BYOK) {
 			byokPreview.Action = model.SyncActionUpToDate
-			byokPreview.Summary = "备份中的 BYOK 配置与本机完全一致"
+			byokPreview.Summary = msgArchiveBYOKSame.Text(localCfg.Language)
 		} else {
 			byokPreview.Action = model.SyncActionUpdateLocal
-			byokPreview.Summary = "恢复将使用备份中的 BYOK 服务商与路由策略（保留本机代理与路径设置）"
+			byokPreview.Summary = msgArchiveBYOKApply.Text(localCfg.Language)
 		}
 	} else {
 		byokPreview.Action = model.SyncActionSkipped
-		byokPreview.Summary = "该备份文件未包含 BYOK 配置"
+		byokPreview.Summary = msgArchiveBYOKMissing.Text(localCfg.Language)
 	}
 	res.BYOK = byokPreview
 	return res

@@ -68,6 +68,8 @@ export const TW_BACKUP = {
   backupRowStateReady: "就緒",
   backupRowStateSkip: "缺少憑證 · 跳過",
   backupSourceMachineSub: "來自 $machine",
+  backupActionCount: "{action} {count} 個",
+  backupImportAccountChanges: "{name}（新增 {added}，更新 {updated}）",
   backupActionAddLocal: "新增到本機",
   backupActionUpdateLocal: "更新本機",
   backupActionDeleteLocal: "同步移除",

@@ -283,7 +283,11 @@ const ImportPreviewSection: React.FC<ImportPreviewSectionProps> = ({
           <StudioCheckbox
             checked={importAccounts}
             onCheckedChange={onImportAccountsChange}
-            label={`${t('backupScopeAccountsTitle')} (+${inspect.accounts_added} · ${inspect.accounts_updated} ${t('backupActionUpdateLocal')})`}
+            label={t('backupImportAccountChanges', {
+              name: t('backupScopeAccountsTitle'),
+              added: inspect.accounts_added.toLocaleString(language),
+              updated: inspect.accounts_updated.toLocaleString(language),
+            })}
           />
         )}
         {inspect.has_byok && (

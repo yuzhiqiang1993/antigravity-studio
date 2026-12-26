@@ -1,6 +1,7 @@
 package syncvault
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -82,7 +83,7 @@ func BuildSyncPlan(in SyncPlanInput) *SyncPlan {
 	if in.Scope.Accounts {
 		planAccounts(in, plan, now)
 		if len(state.PendingBrowserUnbindIDs) > 0 {
-			plan.Preview.Warnings = append(plan.Preview.Warnings, "上次同步未完成，将重新核对已删除账号的浏览器绑定。")
+			plan.Preview.Warnings = append(plan.Preview.Warnings, msgSyncInterrupted.Text(in.LocalConfig.Language))
 		}
 	}
 	planBYOK(in, plan, now)
@@ -126,7 +127,7 @@ func planAccounts(in SyncPlanInput, plan *SyncPlan, now int64) {
 	}
 	if len(skippedNoRT) > 0 {
 		plan.Preview.Warnings = append(plan.Preview.Warnings,
-			"部分本地账号缺少 Refresh Token，未纳入同步："+strings.Join(skippedNoRT, "、"))
+			fmt.Sprintf(msgMissingTokens.Text(in.LocalConfig.Language), syncList(in.LocalConfig.Language, skippedNoRT)))
 	}
 
 	allKeys := collectAccountKeys(localByKey, in.Remote.Accounts, in.LocalState.Tombstones)
@@ -151,6 +152,7 @@ func planAccounts(in SyncPlanInput, plan *SyncPlan, now int64) {
 		base := in.LocalState.Accounts[key]
 		dec := decideSingleAccount(accountDecisionInput{
 			key:            key,
+			language:       in.LocalConfig.Language,
 			hasLocal:       hasLocal,
 			local:          localShard,
 			localUpdatedAt: localUpdatedAt[key],
@@ -176,6 +178,7 @@ func planAccounts(in SyncPlanInput, plan *SyncPlan, now int64) {
 }
 
 type accountDecisionInput struct {
+	language       string
 	key            string
 	hasLocal       bool
 	local          AccountShard
@@ -209,7 +212,7 @@ func decideSingleAccount(d accountDecisionInput) accountDecision {
 		shard := d.local
 		hash := AccountContentHash(shard, d.includeProxy)
 		return accountDecision{
-			diff:      makeDiffItem(shard, model.SyncActionPushRemote, "本机新增，将加密推送到远端", d.localUpdatedAt, 0, false),
+			diff:      makeDiffItem(shard, model.SyncActionPushRemote, msgAccountNewLocal.Text(d.language), d.localUpdatedAt, 0, false),
 			putRemote: &shard,
 			newBase:   &AccountSyncBaseline{Email: shard.Email, SyncedHash: hash, SyncedAt: d.now, LastLocalHash: hash, LocalUpdatedAt: d.localUpdatedAt},
 			clearTomb: d.key,
@@ -230,7 +233,7 @@ func decideSingleAccount(d accountDecisionInput) accountDecision {
 			}
 			tombCopy := d.tomb
 			return accountDecision{
-				diff:      makeDiffItem(d.remote, model.SyncActionDeleteRemote, "本机已手动删除，将同步移除远端记录", d.tomb.DeletedAt, d.remote.UpdatedAt, false),
+				diff:      makeDiffItem(d.remote, model.SyncActionDeleteRemote, msgAccountDeletedLocal.Text(d.language), d.tomb.DeletedAt, d.remote.UpdatedAt, false),
 				putRemote: &tombShard,
 				newTomb:   &tombCopy,
 			}
@@ -238,7 +241,7 @@ func decideSingleAccount(d accountDecisionInput) accountDecision {
 		shard := d.remote
 		hash := AccountContentHash(shard, d.includeProxy)
 		return accountDecision{
-			diff:        makeDiffItem(shard, model.SyncActionAddLocal, "远端新增，将合入本机账号池", 0, shard.UpdatedAt, false),
+			diff:        makeDiffItem(shard, model.SyncActionAddLocal, msgAccountNewRemote.Text(d.language), 0, shard.UpdatedAt, false),
 			upsertLocal: &shard,
 			newBase:     &AccountSyncBaseline{Email: shard.Email, SyncedHash: hash, SyncedAt: d.now, LastLocalHash: hash, LocalUpdatedAt: shard.UpdatedAt},
 			clearTomb:   d.key,
@@ -250,7 +253,7 @@ func decideSingleAccount(d accountDecisionInput) accountDecision {
 		if d.remote.DeletedAt >= d.localUpdatedAt {
 			tomb := TombstoneRecord{AccountKey: d.key, Email: d.local.Email, DeletedAt: d.remote.DeletedAt, MachineName: d.remote.UpdatedByMachine}
 			return accountDecision{
-				diff:        makeDiffItem(d.local, model.SyncActionDeleteLocal, "已在其他设备删除，本机同步移除并加入抑制名单", d.localUpdatedAt, d.remote.DeletedAt, false),
+				diff:        makeDiffItem(d.local, model.SyncActionDeleteLocal, msgAccountDeletedRemote.Text(d.language), d.localUpdatedAt, d.remote.DeletedAt, false),
 				deleteLocal: d.local.Email,
 				newTomb:     &tomb,
 			}
@@ -258,7 +261,7 @@ func decideSingleAccount(d accountDecisionInput) accountDecision {
 		shard := d.local
 		hash := AccountContentHash(shard, d.includeProxy)
 		return accountDecision{
-			diff:      makeDiffItem(shard, model.SyncActionPushRemote, "本机重新登录/更新晚于远端删除，将恢复到远端", d.localUpdatedAt, d.remote.DeletedAt, true),
+			diff:      makeDiffItem(shard, model.SyncActionPushRemote, msgAccountRestore.Text(d.language), d.localUpdatedAt, d.remote.DeletedAt, true),
 			putRemote: &shard,
 			newBase:   &AccountSyncBaseline{Email: shard.Email, SyncedHash: hash, SyncedAt: d.now, LastLocalHash: hash, LocalUpdatedAt: d.localUpdatedAt},
 			clearTomb: d.key,
@@ -283,7 +286,7 @@ func decideBothAliveAccount(d accountDecisionInput) accountDecision {
 	remoteHash := AccountContentHash(d.remote, d.includeProxy)
 	if localHash == remoteHash {
 		return accountDecision{
-			diff:      makeDiffItem(d.local, model.SyncActionUpToDate, "双端凭据与元数据完全一致", d.localUpdatedAt, d.remote.UpdatedAt, false),
+			diff:      makeDiffItem(d.local, model.SyncActionUpToDate, msgAccountSame.Text(d.language), d.localUpdatedAt, d.remote.UpdatedAt, false),
 			newBase:   &AccountSyncBaseline{Email: d.local.Email, SyncedHash: localHash, SyncedAt: d.now, LastLocalHash: localHash, LocalUpdatedAt: d.localUpdatedAt},
 			clearTomb: d.key,
 		}
@@ -297,7 +300,7 @@ func decideBothAliveAccount(d accountDecisionInput) accountDecision {
 	if !localChanged && remoteChanged {
 		shard := d.remote
 		return accountDecision{
-			diff:        makeDiffItem(shard, model.SyncActionUpdateLocal, describeAccountChange(d.local, shard, d.includeProxy), d.localUpdatedAt, shard.UpdatedAt, credChanged),
+			diff:        makeDiffItem(shard, model.SyncActionUpdateLocal, describeAccountChange(d.local, shard, d.includeProxy, d.language), d.localUpdatedAt, shard.UpdatedAt, credChanged),
 			upsertLocal: &shard,
 			newBase:     &AccountSyncBaseline{Email: shard.Email, SyncedHash: remoteHash, SyncedAt: d.now, LastLocalHash: remoteHash, LocalUpdatedAt: shard.UpdatedAt},
 			clearTomb:   d.key,
@@ -307,7 +310,7 @@ func decideBothAliveAccount(d accountDecisionInput) accountDecision {
 	if localChanged && !remoteChanged {
 		shard := d.local
 		return accountDecision{
-			diff:      makeDiffItem(shard, model.SyncActionPushRemote, describeAccountChange(d.remote, shard, d.includeProxy), d.localUpdatedAt, d.remote.UpdatedAt, credChanged),
+			diff:      makeDiffItem(shard, model.SyncActionPushRemote, describeAccountChange(d.remote, shard, d.includeProxy, d.language), d.localUpdatedAt, d.remote.UpdatedAt, credChanged),
 			putRemote: &shard,
 			newBase:   &AccountSyncBaseline{Email: shard.Email, SyncedHash: localHash, SyncedAt: d.now, LastLocalHash: localHash, LocalUpdatedAt: d.localUpdatedAt},
 			clearTomb: d.key,
@@ -319,7 +322,7 @@ func decideBothAliveAccount(d accountDecisionInput) accountDecision {
 		merged := mergeAliveAccountFields(d.local, d.remote, d.includeProxy)
 		mergedHash := AccountContentHash(merged, d.includeProxy)
 		dec := accountDecision{
-			diff:        makeDiffItem(merged, model.SyncActionUpdateLocal, describeAccountChange(d.local, merged, d.includeProxy), d.localUpdatedAt, d.remote.UpdatedAt, credChanged),
+			diff:        makeDiffItem(merged, model.SyncActionUpdateLocal, describeAccountChange(d.local, merged, d.includeProxy, d.language), d.localUpdatedAt, d.remote.UpdatedAt, credChanged),
 			upsertLocal: &merged,
 			newBase:     &AccountSyncBaseline{Email: merged.Email, SyncedHash: mergedHash, SyncedAt: d.now, LastLocalHash: mergedHash, LocalUpdatedAt: merged.UpdatedAt},
 			clearTomb:   d.key,
@@ -333,7 +336,7 @@ func decideBothAliveAccount(d accountDecisionInput) accountDecision {
 	merged := mergeAliveAccountFields(d.remote, d.local, d.includeProxy)
 	mergedHash := AccountContentHash(merged, d.includeProxy)
 	dec := accountDecision{
-		diff:      makeDiffItem(merged, model.SyncActionPushRemote, describeAccountChange(d.remote, merged, d.includeProxy), d.localUpdatedAt, d.remote.UpdatedAt, credChanged),
+		diff:      makeDiffItem(merged, model.SyncActionPushRemote, describeAccountChange(d.remote, merged, d.includeProxy, d.language), d.localUpdatedAt, d.remote.UpdatedAt, credChanged),
 		putRemote: &merged,
 		newBase:   &AccountSyncBaseline{Email: merged.Email, SyncedHash: mergedHash, SyncedAt: d.now, LastLocalHash: mergedHash, LocalUpdatedAt: merged.UpdatedAt},
 		clearTomb: d.key,

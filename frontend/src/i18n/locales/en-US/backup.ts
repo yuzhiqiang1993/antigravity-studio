@@ -76,6 +76,8 @@ export const EN_BACKUP = {
   backupSourceMachineSub: "From $machine",
 
   // Actions
+  backupActionCount: "{action} ({count})",
+  backupImportAccountChanges: "{name} (add {added}, update {updated})",
   backupActionAddLocal: "Add Locally",
   backupActionUpdateLocal: "Update Local",
   backupActionDeleteLocal: "Remove Local",
@@ -187,12 +189,12 @@ export const EN_BACKUP = {
 
   // Sync confirm dialog
   backupConfirmTitle: "Confirm Sync",
-  backupConfirmSubtitle: "Only syncs Studio accounts and BYOK settings; no need to close Antigravity hosts.",
+  backupConfirmSubtitle: "Only Studio accounts and BYOK settings will sync. You can keep Antigravity open.",
   backupConfirmTarget: "Sync Target",
   backupConfirmTargetEncrypted: "$name (E2EE)",
   backupConfirmTargetPlain: "$name (Unencrypted JSON)",
   backupConfirmAccountsRow: "Google Accounts",
-  backupConfirmAccountMeta: "Sync global tags and accounts excluded from automatic import",
+  backupConfirmAccountMeta: "Shared tags and auto-import exclusions",
   backupConfirmByokRow: "BYOK & Policies",
   backupConfirmSafetyRow: "Safety",
   backupConfirmSafetyValue: "Automatic local rollback snapshot before writing",
