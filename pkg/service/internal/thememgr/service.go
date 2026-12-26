@@ -41,7 +41,7 @@ func (s *Service) studioLocaleTag() string {
 			if norm := themes.NormalizeLocaleTag(snap.Language); norm != "" {
 				return norm
 			}
-			if model.IsEnglishLanguage(snap.Language) {
+			if strings.TrimSpace(snap.Language) != "" {
 				return themes.LocaleEN
 			}
 		}

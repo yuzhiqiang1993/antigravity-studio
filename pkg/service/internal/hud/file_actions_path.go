@@ -10,8 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func resolveLocalFilePath(raw string) (string, error) {
@@ -290,8 +288,8 @@ func platformFileManagerLabel(lang string) string {
 	case "darwin":
 		return "Finder"
 	case "windows":
-		return model.LocalizedText(lang, "文件资源管理器", "File Explorer")
+		return msgFileExplorer.Text(lang)
 	default:
-		return model.LocalizedText(lang, "文件管理器", "File Manager")
+		return msgFileManager.Text(lang)
 	}
 }

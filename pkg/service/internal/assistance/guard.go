@@ -54,9 +54,7 @@ func (h *OptimizeGuard) acquireOfficialOptimizeSlot(ctx context.Context, convID,
 	h.mu.Lock()
 	if h.inFlight >= maxOfficialOptimizeInFlight {
 		h.mu.Unlock()
-		return nil, errors.New(model.LocalizedText(lang,
-			"当前提示词优化请求较多，请稍候重试",
-			"Too many prompt optimization requests in progress; try again shortly"))
+		return nil, errors.New(msgPromptBusy.Text(lang))
 	}
 	cooldown := h.Cooldown
 	if cooldown == 0 {
@@ -66,9 +64,7 @@ func (h *OptimizeGuard) acquireOfficialOptimizeSlot(ctx context.Context, convID,
 	if hasHost && cooldown > 0 {
 		if lastAt, ok := h.lastAt[scopeKey]; ok && time.Since(lastAt) < cooldown {
 			h.mu.Unlock()
-			return nil, errors.New(model.LocalizedText(lang,
-				"操作过于频繁，请稍候再试",
-				"Please wait a moment before polishing again"))
+			return nil, errors.New(msgPromptCooldown.Text(lang))
 		}
 	}
 	h.inFlight++

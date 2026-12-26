@@ -121,7 +121,7 @@ function renderAssignedTags(t: (key: I18nKey, params?: TranslationParams) => str
             {tag}
             <button
               type="button"
-              aria-label={`Remove ${tag}`}
+              aria-label={t('accountsTagRemove', { tag })}
               onClick={() => removeTag(tag)}
               className="flex h-4 w-4 cursor-pointer items-center justify-center rounded-full"
             >

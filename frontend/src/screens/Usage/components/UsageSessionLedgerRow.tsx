@@ -22,20 +22,18 @@ export const SESSION_LEDGER_GRID_COLS =
 function SessionExpandedDetail({
   bucket,
   isDark,
-  isEnglish,
   onNavigateToSession,
 }: {
   bucket: UsageSessionBucket;
   isDark: boolean;
-  isEnglish: boolean;
   onNavigateToSession?: (sessionId: string) => void;
 }) {
-  const { s, t } = useTranslation();
+  const { s, t, language } = useTranslation();
   const fullTitle = bucket.title || s.usageWbSessionUntitled;
   const primaryModel = bucket.primary_model_id
     ? readableModelName(bucket.primary_model_id, bucket.primary_model_name ?? '', null)
     : '';
-  const timeText = formatUsageTimestampBrief(bucket.last_active_ms, isEnglish);
+  const timeText = formatUsageTimestampBrief(bucket.last_active_ms, language);
   const metaParts = [
     usageSourceLabel(bucket.source, s),
     primaryModel,
@@ -87,7 +85,7 @@ function SessionExpandedDetail({
         )}
       </div>
 
-      <UsageTokenBreakdownStrip bucket={bucket} isDark={isDark} isEnglish={isEnglish} />
+      <UsageTokenBreakdownStrip bucket={bucket} isDark={isDark} />
     </div>
   );
 }
@@ -100,7 +98,6 @@ interface UsageSessionLedgerRowProps {
   currency: UsageCurrency;
   cnyRate: number;
   isDark: boolean;
-  isEnglish: boolean;
   isExpanded: boolean;
   onToggleExpand: () => void;
   onNavigateToSession?: (sessionId: string) => void;
@@ -114,17 +111,16 @@ export const UsageSessionLedgerRow: React.FC<UsageSessionLedgerRowProps> = ({
   currency,
   cnyRate,
   isDark,
-  isEnglish,
   isExpanded,
   onToggleExpand,
   onNavigateToSession,
 }) => {
-  const { s } = useTranslation();
+  const { s, language } = useTranslation();
   const title = bucket.title || `${s.usageWbSessionUntitled} · ${shortSessionIdLabel(bucket.id)}`;
   const primaryModel = bucket.primary_model_id
     ? readableModelName(bucket.primary_model_id, bucket.primary_model_name ?? '', null)
     : '';
-  const timeText = formatUsageTimestampBrief(bucket.last_active_ms, isEnglish);
+  const timeText = formatUsageTimestampBrief(bucket.last_active_ms, language);
   const subtitle = [bucket.workspace_name || s.usageWbProjectUnassigned, primaryModel, timeText]
     .filter(Boolean)
     .join(' · ');
@@ -141,7 +137,6 @@ export const UsageSessionLedgerRow: React.FC<UsageSessionLedgerRowProps> = ({
         <SessionExpandedDetail
           bucket={bucket}
           isDark={isDark}
-          isEnglish={isEnglish}
           onNavigateToSession={onNavigateToSession}
         />
       )}
@@ -172,7 +167,7 @@ export const UsageSessionLedgerRow: React.FC<UsageSessionLedgerRowProps> = ({
         index={index}
         maxMetric={maxMetric}
         sortBy={sortBy}
-        isEnglish={isEnglish}
+        language={language}
       />
       <LedgerAmounts bucket={bucket} currency={currency} cnyRate={cnyRate} />
       <div className="flex justify-end">

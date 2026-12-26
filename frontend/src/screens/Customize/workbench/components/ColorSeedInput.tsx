@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from '../../../../i18n';
 import { clsx } from 'clsx';
 import { RotateCcw } from 'lucide-react';
 import { formatHex, parseHexColor } from '../../../../theme/colorMath';
@@ -24,6 +25,7 @@ function AlphaSliderRow({
   alphaPct: number;
   onChange: (pct: number) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="flex items-center gap-2 pl-9">
       <span className="text-[10px] text-[var(--studio-text-muted)]">α</span>
@@ -33,7 +35,7 @@ function AlphaSliderRow({
         max={100}
         step={1}
         value={alphaPct}
-        aria-label={`${label} alpha`}
+        aria-label={t('themeColorOpacityLabel', { label })}
         onChange={(e) => onChange(Number(e.target.value))}
         className="h-1 flex-1 cursor-pointer accent-[var(--md-sys-color-primary)]"
       />
@@ -59,6 +61,7 @@ function HexTextControls({
   onBlur: () => void;
   onReset: () => void;
 }) {
+  const { s } = useTranslation();
   return (
     <div className="flex shrink-0 items-center gap-1">
       <input
@@ -74,7 +77,7 @@ function HexTextControls({
         <button
           type="button"
           onClick={onReset}
-          title="Reset"
+          title={s.commonReset}
           className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-[var(--studio-text-muted)] transition-colors hover:bg-[var(--md-sys-color-surface-variant)] hover:text-[var(--studio-text-primary)]"
         >
           <RotateCcw size={11} />

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -47,16 +48,21 @@ type SessionTitleGenerationRequest struct {
 }
 
 var sessionTitleAuxiliarySpec = AuxiliaryTextSpec{
-	Purpose:           "title_generation",
-	Temperature:       0.2,
-	MaxOutputTokens:   titleRequestMaxTokens,
-	Timeout:           model.PromptOptimizeTimeout,
-	ActionZh:          "会话标题生成",
-	ActionEn:          "Session title generation",
-	MissingModelZh:    "请先选择会话标题提炼模型",
-	MissingModelEn:    "Select a session title model first",
-	SwitchModelHintZh: "请更换会话标题提炼模型配置后重试",
-	SwitchModelHintEn: "please switch the session title model and retry",
+	Purpose:         "title_generation",
+	Temperature:     0.2,
+	MaxOutputTokens: titleRequestMaxTokens,
+	Timeout:         model.PromptOptimizeTimeout,
+	Action:          msgTitleGeneration,
+	MissingModel:    msgMissingTitleModel,
+	SwitchModelHint: msgSwitchTitleModel,
+}
+
+// ValidateTitleConversation 检查会话是否有可用于生成标题的内容。
+func ValidateTitleConversation(conversation, lang string) error {
+	if strings.TrimSpace(conversation) == "" {
+		return errors.New(msgEmptyTitleConversation.Text(lang))
+	}
+	return nil
 }
 
 // GenerateTitles 复用辅助文本生成内核，按指定模型（官方直连多账号重试或 BYOK 本地代理）生成候选会话标题。
@@ -66,8 +72,8 @@ func GenerateTitles(ctx context.Context, req SessionTitleGenerationRequest) ([]s
 		return nil, err
 	}
 	titleReq := req.TitleRequest
-	if strings.TrimSpace(titleReq.Conversation) == "" {
-		return nil, fmt.Errorf("%s", model.LocalizedText(req.Language, "没有可用于生成标题的会话内容", "No session content available for title generation"))
+	if err := ValidateTitleConversation(titleReq.Conversation, req.Language); err != nil {
+		return nil, err
 	}
 	if titleReq.RequestedCount <= 0 {
 		titleReq.RequestedCount = targetTitleCandidates
@@ -78,10 +84,10 @@ func GenerateTitles(ctx context.Context, req SessionTitleGenerationRequest) ([]s
 		return nil, err
 	}
 
-	parseTitles := func(rawText string, emptyErrZh, emptyErrEn string) ([]string, error) {
+	parseTitles := func(rawText string, emptyErr model.LocalizedMessage) ([]string, error) {
 		titles := sanitizeTitleCandidates(ParseLlmTitleResponse(rawText), req.IsZh, titleReq.CurrentTitle, titleReq.RejectedTitles)
 		if len(titles) == 0 {
-			return nil, fmt.Errorf("%s", model.LocalizedText(req.Language, emptyErrZh, emptyErrEn))
+			return nil, errors.New(emptyErr.Text(req.Language))
 		}
 		if len(titles) > titleReq.RequestedCount {
 			titles = titles[:titleReq.RequestedCount]
@@ -104,14 +110,14 @@ func GenerateTitles(ctx context.Context, req SessionTitleGenerationRequest) ([]s
 		auxReq,
 		sessionTitleAuxiliarySpec,
 		func(respBytes []byte) ([]string, error) {
-			return parseTitles(string(respBytes), "未能从大模型响应中解析出有效标题", "Failed to parse valid session titles from model response")
+			return parseTitles(string(respBytes), msgInvalidTitles)
 		},
 		func(raw []byte) ([]string, error) {
 			content := extractChatCompletionContent(raw)
 			if content == "" {
-				return nil, fmt.Errorf("%s", model.LocalizedText(req.Language, "本地代理响应中没有可用的标题内容", "Local proxy response has no usable title content"))
+				return nil, errors.New(msgEmptyProxyTitles.Text(req.Language))
 			}
-			return parseTitles(content, "未能从本地代理响应中解析出有效标题", "Failed to parse valid session titles from local proxy response")
+			return parseTitles(content, msgInvalidProxyTitles)
 		},
 	)
 	return titles, err

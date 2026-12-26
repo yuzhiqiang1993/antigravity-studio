@@ -232,53 +232,6 @@
     return result;
   }
 
-  var FILE_ACTION_I18N = {
-    "zh-CN": {
-      revealFinder: "在 Finder 中显示",
-      revealExplorer: "在文件资源管理器中显示",
-      revealManager: "在文件管理器中显示",
-      openDefault: "打开",
-      openProtected: "安全保护 · 请通过{fm}打开",
-      openWith: "打开方式",
-      openWithLoading: "正在读取可用应用…",
-      openWithEmpty: "未找到关联应用",
-      defaultTag: "默认",
-      copyFile: "复制文件",
-      copyAllFiles: "复制本条消息全部文件 ({count})",
-      copyPath: "复制路径",
-      copyContent: "复制文件内容",
-      saveAs: "另存为…",
-      loadingMeta: "读取中…",
-      notFoundBadge: "未找到",
-      notFoundHint: "本地文件已移动或不存在，仍可复制路径",
-      folderLabel: "文件夹",
-      shiftHint: "Shift+右键打开原菜单",
-      actionFailed: "文件操作失败"
-    },
-    "en-US": {
-      revealFinder: "Reveal in Finder",
-      revealExplorer: "Show in File Explorer",
-      revealManager: "Show in File Manager",
-      openDefault: "Open",
-      openProtected: "Protected · Open via {fm}",
-      openWith: "Open With",
-      openWithLoading: "Loading apps…",
-      openWithEmpty: "No associated apps found",
-      defaultTag: "Default",
-      copyFile: "Copy File",
-      copyAllFiles: "Copy All Files in Message ({count})",
-      copyPath: "Copy Path",
-      copyContent: "Copy File Content",
-      saveAs: "Save As…",
-      loadingMeta: "Checking…",
-      notFoundBadge: "Missing",
-      notFoundHint: "File not found on disk; you can still copy its path",
-      folderLabel: "Folder",
-      shiftHint: "Shift+Right-Click for native menu",
-      actionFailed: "File action failed"
-    }
-  };
-
   function detectFallbackFilePlatform() {
     try {
       var nav = typeof navigator !== "undefined" ? navigator : null;
@@ -291,34 +244,21 @@
     return "linux";
   }
 
-  function tFileAction(key, vars) {
-    var dict = FILE_ACTION_I18N[state.language] || FILE_ACTION_I18N["zh-CN"];
-    var tpl = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : FILE_ACTION_I18N["zh-CN"][key];
-    var out = String(tpl === undefined ? key : tpl);
-    if (vars && typeof vars === "object") {
-      Object.keys(vars).forEach(function (k) {
-        out = out.split("{" + k + "}").join(vars[k] === undefined || vars[k] === null ? "" : String(vars[k]));
-      });
-    }
-    return out;
-  }
-
   function fileActionPlatform() {
     return state.fileActionsPlatform || detectFallbackFilePlatform();
   }
 
   function fileManagerRevealLabel() {
     var plat = fileActionPlatform();
-    if (plat === "darwin") return tFileAction("revealFinder");
-    if (plat === "windows") return tFileAction("revealExplorer");
-    return tFileAction("revealManager");
+    if (plat === "darwin") return tHud("fileRevealFinder");
+    if (plat === "windows") return tHud("fileRevealExplorer");
+    return tHud("fileRevealManager");
   }
 
   function fileManagerShortName() {
     var plat = fileActionPlatform();
-    if (plat === "darwin") return "Finder";
-    if (plat === "windows") return state.language === "en-US" ? "Explorer" : "资源管理器";
-    return state.language === "en-US" ? "File Manager" : "文件管理器";
+    if (plat === "darwin") return tHud("fileFinderName");
+    return tHud(plat === "windows" ? "fileExplorerName" : "fileManagerName");
   }
 
   function createFileMenuIconSvg(kind) {

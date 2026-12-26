@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { canOfferFast } from '../../../domain/model/providerUtils';
 import { useTranslation } from '../../../i18n';
+import { levelLabel } from '../lib/reasoningSupport';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { maskTextEmails } from '../../../utils/privacy';
 
@@ -222,11 +223,7 @@ function CatalogCapabilityControls(props: CatalogModelRowCardProps) {
     );
     const levelsStr =
       ordered.length > 0
-        ? ordered
-            .map((level) =>
-              level === 'X_HIGH' ? 'X-High' : level.charAt(0) + level.slice(1).toLowerCase(),
-            )
-            .join(' · ')
+        ? ordered.map((level) => levelLabel(level, s)).join(' · ')
         : config.reasoningDraft.customValue ?? null;
     return levelsStr ? `${s.modelsReasoning} · ${levelsStr}` : s.modelsReasoning;
   })();

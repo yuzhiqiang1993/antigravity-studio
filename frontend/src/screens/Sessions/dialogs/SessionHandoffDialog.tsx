@@ -8,6 +8,7 @@ import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
 import { StudioApi } from '../../../ipc/bindings';
 import { useTranslation } from '../../../i18n';
 import { readErrorMessage } from '../../../utils/errorMessage';
+import { sessionTitleOrFallback } from '../../../domain/session/filterAndSorter';
 import type { SessionSummary } from '../../../domain/session/types';
 import type { SessionHandoffProjectOption, SessionHandoffResult } from '../../../types/ipc';
 
@@ -188,7 +189,7 @@ const HandoffFormBody: React.FC<HandoffFormBodyProps> = ({
           {t('sessionsHandoffSourceLabel')}
         </div>
         <div className="mt-0.5 truncate text-[13px] font-semibold text-[var(--studio-text-primary)]">
-          {session.title}
+          {sessionTitleOrFallback(session, t)}
         </div>
         <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--studio-text-tertiary)]">
           <span className="truncate font-mono">{session.id.slice(0, 8)}</span>

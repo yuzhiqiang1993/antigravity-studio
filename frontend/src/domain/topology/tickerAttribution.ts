@@ -1,15 +1,17 @@
-import { unknownModelName, type ModelDisplayNameConfig } from '../model/modelDisplayName';
+import { dictionaryFor, translateMessage } from '../../i18n/lookup.ts';
+import { unknownModelName, type ModelDisplayNameConfig } from '../model/modelDisplayName.ts';
 import type { ActivityLog } from '../../types';
 import type { ContextBreakdown } from '../../types/ipc';
-import { accountPoolStrategyLabel } from '../quota/accountPoolStrategy';
+import { accountPoolStrategyLabel } from '../quota/accountPoolStrategy.ts';
 import { resolveLiveSessionActionLabel } from '../../utils/actionLabels.ts';
-import { maskOverviewTextEmails } from '../../utils/privacy';
-import { activityFirstOutputMs, activityGenerationTps, selectionReason } from '../activity/activityPresentation';
-import { parseActivityExtraMetadata } from '../activity/activityMetadata';
-import { activityCacheHitPercent } from '../activity/activityRow';
+import { maskOverviewTextEmails } from '../../utils/privacy.ts';
+import { activityFirstOutputMs, activityGenerationTps, selectionReason } from '../activity/activityPresentation.ts';
+import { parseActivityExtraMetadata } from '../activity/activityMetadata.ts';
+import { activityCacheHitPercent } from '../activity/activityRow.ts';
 import {
   formatClockTime,
   HOST_DISPLAY_NAME,
+  UNKNOWN_CLIENT,
   identityDisplayName,
   requestedModelDisplayName,
   parseModelIdentity,
@@ -17,7 +19,7 @@ import {
   isPhaseInFlight,
   type TickerQueueItem,
   type TopologySession,
-} from './types';
+} from './types.ts';
 
 export interface TickerAttribution extends TickerQueueItem {
   official: boolean;
@@ -45,6 +47,8 @@ export interface TickerAttribution extends TickerQueueItem {
   accountId?: string;
   hostAccount: string;
   provider: string;
+  /** 只用于筛选，切换语言时保留当前选项。未记录策略时为空。 */
+  strategyKey?: string;
   strategyLabel: string;
   reason: string;
   reasonDetail: string;
@@ -90,32 +94,38 @@ function nonnegative(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
-function strategyLabel(strategy: string, en: boolean, rawReason = ''): string {
-  if (strategy.trim()) {
-    return accountPoolStrategyLabel(strategy, undefined, en ? 'en-US' : 'zh-CN');
+function dispatchStrategy(strategy: string, rawReason: string, language: string, mask: (text: string) => string) {
+  const s = dictionaryFor(language);
+  if (!strategy.trim()) {
+    return isRelayDisabledReason(rawReason)
+      ? { strategyKey: 'direct', strategyLabel: s.hostDirectLabel }
+      : { strategyLabel: s.trayDispatchStrategyUnrecorded };
   }
-  if (isRelayDisabledReason(rawReason)) {
-    return en ? 'Direct' : '官方直连';
-  }
-  return en ? 'Strategy not recorded' : '策略未记录';
+  let strategyKey: string | undefined;
+  const strategyLabel = mask(accountPoolStrategyLabel(strategy, (key) => {
+    strategyKey = key;
+    return s[key];
+  }));
+  return { strategyKey: strategyKey ?? `strategy:${strategyLabel}`, strategyLabel };
 }
 
-/** Only describe the observed request outcome, never infer an account's remaining quota. */
-function outcomeReason(log: ActivityLog | undefined, status: ReturnType<typeof requestStatus>, en: boolean): string {
+/** 仅说明本次请求的结果，不推断账号剩余额度。 */
+function outcomeReason(log: ActivityLog | undefined, status: ReturnType<typeof requestStatus>, language: string): string {
   if (status.isPending || status.statusTone === 'success') return '';
   if (status.statusTone === 'neutral') return status.statusText;
+  const s = dictionaryFor(language);
   switch (log?.error_source) {
-    case 'REQUEST_CANCELLED': return en ? 'Request cancelled' : '请求已取消';
-    case 'UPSTREAM_TRANSPORT': return en ? 'Communication with upstream failed' : '与模型服务通信失败';
-    case 'DOWNSTREAM_TRANSPORT': return en ? 'Connection interrupted while returning the reply' : '回传结果时网络中断';
-    case 'UPSTREAM_PROTOCOL': return en ? 'Could not parse the upstream response' : '模型返回数据解析失败';
-    case 'ACCOUNT_POOL_PREFLIGHT': return en ? 'No eligible account (quota, rate limit, or model permission)' : '无符合额度或模型权限的可用账号';
-    case 'STUDIO_ADAPTER': return en ? 'Response conversion failed' : '响应数据格式转换失败';
-    case 'STUDIO_PROXY': return en ? 'The local proxy could not complete the request' : '本地代理处理请求失败';
+    case 'REQUEST_CANCELLED': return s.activityRequestCancelled;
+    case 'UPSTREAM_TRANSPORT': return s.topologyTickerUpstreamTransport;
+    case 'DOWNSTREAM_TRANSPORT': return s.topologyTickerDownstreamTransport;
+    case 'UPSTREAM_PROTOCOL': return s.topologyTickerUpstreamProtocol;
+    case 'ACCOUNT_POOL_PREFLIGHT': return s.topologyTickerNoEligibleAccount;
+    case 'STUDIO_ADAPTER': return s.topologyTickerConversionFailed;
+    case 'STUDIO_PROXY': return s.topologyTickerProxyFailed;
     case 'UPSTREAM_RESPONSE':
-      if (log.status_code === 429) return en ? 'Upstream returned HTTP 429 (rate limited)' : '模型服务触发 429 限流';
-      if (log.status_code >= 400) return en ? `Upstream returned HTTP ${log.status_code}` : `模型服务返回 HTTP ${log.status_code}`;
-      return en ? 'Upstream reported an error' : '模型服务返回异常';
+      if (log.status_code === 429) return s.topologyTickerRateLimited;
+      if (log.status_code >= 400) return translateMessage(language, 'topologyTickerUpstreamStatus', { code: log.status_code });
+      return s.topologyTickerUpstreamError;
     default: return status.statusText;
   }
 }
@@ -123,7 +133,7 @@ function outcomeReason(log: ActivityLog | undefined, status: ReturnType<typeof r
 function requestStatus(
   session: TopologySession | undefined,
   log: ActivityLog | undefined,
-  en: boolean,
+  language: string,
 ): Pick<TickerAttribution, 'isPending' | 'statusText' | 'statusTone'> {
   const phase = session?.phase;
   if (!log && phase && isPhaseInFlight(phase)) {
@@ -135,33 +145,35 @@ function requestStatus(
         actionLabel: session?.actionLabel,
         backgroundTaskCount: session?.backgroundTaskCount,
       },
-      en,
+      language,
     );
     return { isPending: true, statusText, statusTone: 'pending' };
   }
+  const s = dictionaryFor(language);
   const code = log?.status_code ?? session?.statusCode;
   const errorSource = log?.error_source?.trim();
   let statusText: string;
   let statusTone: TickerAttribution['statusTone'];
   if (phase === 'CANCELLED' || code === 499 || errorSource === 'REQUEST_CANCELLED') {
-    statusText = en ? 'Cancelled' : '已取消';
+    statusText = s.topologyTickerCancelled;
     statusTone = 'neutral';
   } else if (phase === 'INTERRUPTED'
     || (phase !== 'FAILED' && code != null && code >= 200 && code < 300
       && (errorSource === 'UPSTREAM_TRANSPORT' || errorSource === 'DOWNSTREAM_TRANSPORT'))) {
-    statusText = en ? 'Interrupted' : '连接中断';
+    statusText = s.topologyTickerInterrupted;
     statusTone = 'error';
   } else if (phase === 'FAILED' || (code != null && (code >= 400 || code < 0))
     || errorSource || log?.error_message?.trim()) {
-    const codeText = code != null && code >= 400 ? ` (${code})` : '';
-    statusText = (en ? 'Request failed' : '请求失败') + codeText;
+    statusText = code != null && code >= 400
+      ? translateMessage(language, 'topologyTickerFailedCode', { code })
+      : s.topologyTickerFailed;
     statusTone = 'error';
   } else if ((code != null && code >= 200 && code < 300)
     || phase === 'COMPLETED' || phase === 'FINISHED') {
-    statusText = en ? 'Request succeeded' : '请求成功';
+    statusText = s.topologyTickerSucceeded;
     statusTone = 'success';
   } else {
-    statusText = en ? 'Status unknown' : '状态待确认';
+    statusText = s.topologyTickerUnknownStatus;
     statusTone = 'neutral';
   }
   return { isPending: false, statusText, statusTone };
@@ -208,7 +220,6 @@ export function buildTickerAttributions(
   privacy: boolean,
   config: ModelDisplayNameConfig | null = null,
 ): TickerAttribution[] {
-  const en = language === 'en-US';
   const mask = (text: string) => maskOverviewTextEmails(text, privacy);
   const live = new Map<string, TopologySession>();
   for (const session of sessions) {
@@ -229,12 +240,12 @@ export function buildTickerAttributions(
   }
 
   return [...new Set([...live.keys(), ...terminal.keys()])]
-    .map((id) => describeDispatch(id, live.get(id), terminal.get(id), en, mask, config))
+    .map((id) => describeDispatch(id, live.get(id), terminal.get(id), language, mask, config))
     .sort((a, b) => a.timestamp - b.timestamp);
 }
 
 function dispatchModels(metadata: Record<string, unknown>, session: TopologySession | undefined,
-  log: ActivityLog | undefined, config: ModelDisplayNameConfig | null, en: boolean) {
+  log: ActivityLog | undefined, config: ModelDisplayNameConfig | null, language: string) {
   const requestedModel = capturedText(metadata.requested_model_id, session?.requestModelId);
   const runtimeModel = capturedText(metadata.runtime_model_id, session?.runtimeModelId);
   const upstreamModel = capturedText(metadata.upstream_model_id, session?.upstreamModelId);
@@ -252,7 +263,7 @@ function dispatchModels(metadata: Record<string, unknown>, session: TopologySess
   const display = identityDisplayName({ ...identity, display_name: capturedText(metadata.display_name, session?.modelName) },
     config, log?.model_id ?? '');
   return { requestedModel, requestedModelLabel, runtimeModel, upstreamModel, responseModel,
-    displayModel: composeModelLabel(display, tier) || unknownModelName(en) };
+    displayModel: composeModelLabel(display, tier) || unknownModelName(language) };
 }
 
 /** 成功或在途时说明选择原因，失败时先报告实际结果，再标注承接方。 */
@@ -262,39 +273,37 @@ function dispatchReason(
   official: boolean,
   target: string,
   rawReason: string,
-  en: boolean,
+  language: string,
 ): string {
-  const outcome = outcomeReason(log, status, en);
+  const s = dictionaryFor(language);
+  const outcome = outcomeReason(log, status, language);
   if (!official) {
     if (outcome) {
       const serving = target
-        ? (en ? `Provider ${target}` : `服务商 ${target}`)
-        : (en ? 'Provider not recorded' : '服务商未记录');
+        ? translateMessage(language, 'topologyTickerProvider', { provider: target })
+        : s.topologyTickerProviderMissing;
       return `${outcome} · ${serving}`;
     }
-    if (!target) return en ? 'Provider not recorded' : '未记录服务商';
-    return status.isPending
-      ? (en ? `Calling via ${target}` : `正在通过 ${target} 发起请求`)
-      : (en ? `Call completed via ${target}` : `已通过 ${target} 完成调用`);
+    if (!target) return s.topologyTickerProviderMissing;
+    return translateMessage(language, status.isPending ? 'topologyTickerCallingVia' : 'topologyTickerCompletedVia', {
+      provider: target,
+    });
   }
 
   const direct = isRelayDisabledReason(rawReason);
   if (outcome) {
     const serving = target
-      ? (en ? `Account ${target}` : `账号 ${target}`)
-      : direct
-        ? (en ? 'Client direct passthrough' : '客户端凭据直连')
-        : (en ? 'Serving account not recorded' : '账号未记录');
+      ? translateMessage(language, 'topologyTickerAccount', { account: target })
+      : direct ? s.topologyTickerClientDirect : s.topologyTickerAccountMissing;
     return `${outcome} · ${serving}`;
   }
-  if (target) return selectionReason(rawReason, target, en);
-  return direct
-    ? (en ? 'Relay disabled, passing through client credentials' : '未开启账号轮换，按客户端凭据直连')
-    : (en ? 'Serving account not recorded' : '尚未记录账号');
+  if (target) return selectionReason(rawReason, target, language);
+  return direct ? s.topologyTickerRelayDisabled : s.topologyTickerAccountMissing;
 }
 
 function describeDispatch(id: string, session: TopologySession | undefined, log: ActivityLog | undefined,
-  en: boolean, mask: (text: string) => string, config: ModelDisplayNameConfig | null): TickerAttribution {
+  language: string, mask: (text: string) => string, config: ModelDisplayNameConfig | null): TickerAttribution {
+  const s = dictionaryFor(language);
   const metadata: Record<string, unknown> = {
     ...parseActivityExtraMetadata(log?.extra_metadata_json),
     ...parseModelIdentity(log?.model_identity_json),
@@ -308,7 +317,7 @@ function describeDispatch(id: string, session: TopologySession | undefined, log:
   );
   const accountKnown = rawAccount.trim() && rawAccount !== rawProvider
     && !/^(BYOK|官方账号|Official Account)$/i.test(rawAccount.trim());
-  const account = mask(accountKnown ? rawAccount : (en ? 'Account unconfirmed' : '账号待确认'));
+  const account = mask(accountKnown ? rawAccount : s.topologyTickerAccountUnconfirmed);
   const provider = mask(rawProvider);
   const official = log?.is_official_passthrough ?? session?.isOfficial ?? false;
   const target = official ? (accountKnown ? account : '') : provider;
@@ -317,8 +326,8 @@ function describeDispatch(id: string, session: TopologySession | undefined, log:
   const source = capturedText(log?.client_source, session?.clientSourceName,
     session?.sourceHost ? HOST_DISPLAY_NAME[session.sourceHost] : undefined);
   const timestamp = nonnegative(log?.timestamp) ?? nonnegative(session?.startedAtMs) ?? 0;
-  const status = requestStatus(session, log, en);
-  const reason = dispatchReason(log, status, official, target, rawReason, en);
+  const status = requestStatus(session, log, language);
+  const reason = dispatchReason(log, status, official, target, rawReason, language);
 
   const parentSessionId = firstNonBlankText(metadata.parent_session_id, session?.parentSessionId).trim() || undefined;
   const subagentTask = firstNonBlankText(metadata.subagent_task, session?.subagentTask).trim() || undefined;
@@ -330,7 +339,7 @@ function describeDispatch(id: string, session: TopologySession | undefined, log:
     timestamp,
     ...status,
     official,
-    source: mask(source || (en ? 'Unknown source' : '来源未知')),
+    source: mask(source && source !== UNKNOWN_CLIENT ? source : s.topologyTickerUnknownSource),
     sessionId,
     parentSessionId,
     subagentTask,
@@ -341,17 +350,17 @@ function describeDispatch(id: string, session: TopologySession | undefined, log:
     sessionTitle,
     isSubagent: log?.is_subagent ?? session?.isSubagent ?? false,
     isRelayed: log?.is_relayed ?? session?.isRelayed ?? false,
-    ...dispatchModels(metadata, session, log, config, en),
+    ...dispatchModels(metadata, session, log, config, language),
     account,
     accountRaw: official && accountKnown ? rawAccount.trim() : undefined,
     accountId: official ? (log?.routed_account_id?.trim() || undefined) : undefined,
     hostAccount: mask(firstNonBlankText(log?.host_account_email, session?.hostAccountEmail)),
     provider,
-    strategyLabel: mask(strategyLabel(strategy, en, rawReason)),
+    ...dispatchStrategy(strategy, rawReason, language, mask),
     reason,
     reasonDetail: mask([
-      rawReason && `${en ? 'Selection record' : '选号记录'}: ${rawReason}`,
-      log?.error_message && `${en ? 'Request error' : '请求错误'}: ${log.error_message}`,
+      rawReason && translateMessage(language, 'topologyTickerSelectionRecord', { reason: rawReason }),
+      log?.error_message && translateMessage(language, 'topologyTickerRequestError', { error: log.error_message }),
       log?.error_source,
     ].filter(Boolean).join('\n')),
     durationMs: nonnegative(log?.duration_ms) ?? nonnegative((session?.elapsedSeconds ?? 0) * 1000) ?? 0,

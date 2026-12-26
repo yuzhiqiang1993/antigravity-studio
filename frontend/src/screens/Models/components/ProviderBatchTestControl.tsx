@@ -108,7 +108,7 @@ function renderFailedTests(
 
   const failedNames = failedModels
     .map((model) => model.display_name || model.provider_model_id)
-    .join('、');
+    .join(s.modelsListSeparator);
   const failedTooltip = fillTemplate(s.modelsFailedSummaryTooltip, { models: maskTextEmails(failedNames, summary.isPrivacyMode) });
   const summaryLabel = fillTemplate(s.modelsSummaryWithFailed, {
     passed: passedCount,

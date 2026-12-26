@@ -1,3 +1,4 @@
+import { normalizeLanguage, type SupportedLanguage } from '../i18n/language.ts';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { type ThemePaletteId, normalizePaletteId } from '../theme/tokens';
@@ -6,12 +7,12 @@ import { applyTheme } from '../theme/applyTheme';
 interface ThemeState {
   themeMode: 'system' | 'light' | 'dark';
   palette: ThemePaletteId;
-  language: 'zh-CN' | 'en-US';
+  language: SupportedLanguage;
   reduceMotion: boolean;
 
   setThemeMode: (mode: 'system' | 'light' | 'dark') => void;
   setPalette: (palette: ThemePaletteId) => void;
-  setLanguage: (lang: 'zh-CN' | 'en-US') => void;
+  setLanguage: (lang: SupportedLanguage) => void;
   setReduceMotion: (reduce: boolean) => void;
   syncFromConfig: (cfg: {
     theme_mode?: string;
@@ -21,19 +22,12 @@ interface ThemeState {
   }) => void;
 }
 
-function detectInitialStudioLanguage(): 'zh-CN' | 'en-US' {
-  if (typeof navigator !== 'undefined' && typeof navigator.language === 'string' && navigator.language.trim() !== '') {
-    return navigator.language.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US';
-  }
-  return 'zh-CN';
-}
-
 export const useThemeStore = create<ThemeState>()(
   persist(
     (set, get) => ({
       themeMode: 'dark',
       palette: 'white',
-      language: detectInitialStudioLanguage(),
+      language: normalizeLanguage(globalThis.navigator?.language),
       reduceMotion: false,
 
       setThemeMode: (themeMode) => {
@@ -47,7 +41,7 @@ export const useThemeStore = create<ThemeState>()(
         applyTheme(get().themeMode, normalized);
       },
 
-      setLanguage: (language) => set({ language }),
+      setLanguage: (language) => set({ language: normalizeLanguage(language) }),
       setReduceMotion: (reduceMotion) => set({ reduceMotion }),
 
       syncFromConfig: (cfg) => {
@@ -64,12 +58,9 @@ export const useThemeStore = create<ThemeState>()(
           const normalized = normalizePaletteId(cfg.theme_palette);
           if (normalized !== current.palette) updates.palette = normalized;
         }
-        if (
-          cfg.language &&
-          (cfg.language === 'zh-CN' || cfg.language === 'en-US') &&
-          cfg.language !== current.language
-        ) {
-          updates.language = cfg.language;
+        if (cfg.language?.trim()) {
+          const language = normalizeLanguage(cfg.language);
+          if (language !== current.language) updates.language = language;
         }
         if (typeof cfg.reduce_motion === 'boolean' && cfg.reduce_motion !== current.reduceMotion) {
           updates.reduceMotion = cfg.reduce_motion;
@@ -81,6 +72,11 @@ export const useThemeStore = create<ThemeState>()(
     }),
     {
       name: 'antigravity_studio_theme',
+      merge: (saved, current) => {
+        const state = { ...current, ...(saved as Partial<ThemeState>) };
+        state.language = normalizeLanguage(state.language);
+        return state;
+      },
       onRehydrateStorage: () => (state) => {
         if (state) applyTheme(state.themeMode, state.palette);
       },

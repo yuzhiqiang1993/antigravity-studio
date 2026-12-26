@@ -19,7 +19,6 @@ import {
   getTrayLedgerContainerStyle,
   resolvePoolStrategyDisplay,
   type TrayCopy,
-  type TrayLanguage,
 } from './trayTokens';
 import {
   buildAccountQuotaDisplay,
@@ -31,7 +30,6 @@ const TRAY_DISPATCH_LIMIT = 20;
 
 interface TrayDispatchViewProps {
   copy: TrayCopy;
-  language: TrayLanguage;
   isDark: boolean;
   isPrivacy: boolean;
   relayEnabled: boolean;
@@ -88,7 +86,7 @@ function PoolQuotaRows({ copy, geminiPool, claudePool }: ReturnType<typeof usePo
               className="w-1.5 h-1.5 rounded-full shrink-0"
               style={{ backgroundColor: 'var(--studio-brand-gemini)' }}
             />
-            <span>Gemini</span>
+            <span>{copy.s.accountsWakeTargetGemini}</span>
           </span>
           <div className="flex items-center gap-3 shrink-0">
             <PoolWindowValue
@@ -117,7 +115,7 @@ function PoolQuotaRows({ copy, geminiPool, claudePool }: ReturnType<typeof usePo
               className="w-1.5 h-1.5 rounded-full shrink-0"
               style={{ backgroundColor: 'var(--studio-brand-claude)' }}
             />
-            <span>Claude</span>
+            <span>{copy.s.accountsWakeTargetClaude}</span>
           </span>
           <div className="flex items-center gap-3 shrink-0">
             <PoolWindowValue
@@ -190,7 +188,7 @@ function HostQuotaRow({ copy, isDark, isPrivacy, accounts, quotas, hostActiveEma
         <span className="text-[11.5px] font-semibold text-[var(--studio-text-primary)] truncate">
           {hostAccount
             ? maskEmailIfNeeded(hostAccount.profile?.email || hostAccount.id)
-            : copy.dispatch.noHostAccount}
+            : copy.s.trayDispatchNoHostAccount}
         </span>
       </div>
 
@@ -217,7 +215,8 @@ function HostQuotaRow({ copy, isDark, isPrivacy, accounts, quotas, hostActiveEma
 }
 
 function SchedulingCard(props: TrayDispatchViewProps) {
-  const { copy, isDark, language, strategy, candidateMinPercent, relayEnabled } = props;
+  const { copy, isDark, strategy, candidateMinPercent, relayEnabled } = props;
+  const { language, s, t } = copy;
   const [showStrategyNote, setShowStrategyNote] = useState<boolean>(false);
   const bentoStyle = useMemo(() => getTrayBentoCardStyle(isDark), [isDark]);
   // 严格复用项目权威策略枚举与标签映射（大写 RESET_FIRST / FAILOVER_RELAY / STICKY_SESSION / ROUND_ROBIN）
@@ -245,11 +244,11 @@ function SchedulingCard(props: TrayDispatchViewProps) {
             className="shrink-0"
           />
           <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
-            {copy.dispatch.schedulingTitle}
+            {s.trayDispatchSchedulingTitle}
           </span>
           {relayEnabled && (
             <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap">
-              · {copy.dispatch.poolCountLabel(poolAccountCount)}
+              · {t('trayDispatchPoolCountLabel', { count: poolAccountCount })}
             </span>
           )}
         </div>
@@ -258,15 +257,11 @@ function SchedulingCard(props: TrayDispatchViewProps) {
           {relayEnabled ? (
             <>
               <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap">
-                {copy.dispatch.thresholdBadge(effectiveMinPercent)}
+                {t('trayDispatchThresholdBadge', { pct: effectiveMinPercent })}
               </span>
               <button
                 type="button"
-                title={
-                  copy.isEn
-                    ? `${strategyDisplay.summary} (${copy.dispatch.strategyNoteToggle})`
-                    : `${strategyDisplay.summary}（${copy.dispatch.strategyNoteToggle}）`
-                }
+                title={t('trayDispatchStrategyNoteToggle', { summary: strategyDisplay.summary })}
                 onClick={() => setShowStrategyNote((v) => !v)}
                 className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
                 style={{
@@ -288,7 +283,7 @@ function SchedulingCard(props: TrayDispatchViewProps) {
                 color: 'var(--studio-text-secondary)',
               }}
             >
-              {copy.dispatch.disabledBadge}
+              {s.trayDispatchDisabledBadge}
             </span>
           )}
         </div>
@@ -306,7 +301,7 @@ function SchedulingCard(props: TrayDispatchViewProps) {
         <div
           className="text-[11px] leading-relaxed text-[var(--studio-text-secondary)] pt-1 border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_32%,transparent)]"
         >
-          {relayEnabled ? strategyDisplay.summary : copy.dispatch.disabledSummary}
+          {relayEnabled ? strategyDisplay.summary : s.trayDispatchDisabledSummary}
         </div>
       )}
     </div>
@@ -328,7 +323,7 @@ function DispatchFilter({ copy, filterMode, setFilterMode, count, errorCount }: 
           className="shrink-0"
         />
         <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
-          {copy.dispatch.recentLogsTitle}
+          {copy.s.trayDispatchRecentLogsTitle}
         </span>
       </div>
 
@@ -350,7 +345,7 @@ function DispatchFilter({ copy, filterMode, setFilterMode, count, errorCount }: 
               : 'text-[var(--studio-text-secondary)] hover:text-[var(--studio-text-primary)]'
           }`}
         >
-          {copy.dispatch.filterAll(count)}
+          {copy.t('trayDispatchFilterAll', { count })}
         </button>
         <button
           type="button"
@@ -367,7 +362,7 @@ function DispatchFilter({ copy, filterMode, setFilterMode, count, errorCount }: 
                 : 'text-[var(--md-sys-color-error)] hover:opacity-85 cursor-pointer'
           }`}
         >
-          {copy.dispatch.filterErrors(errorCount)}
+          {copy.t('trayDispatchFilterErrors', { count: errorCount })}
         </button>
       </div>
     </div>
@@ -375,7 +370,8 @@ function DispatchFilter({ copy, filterMode, setFilterMode, count, errorCount }: 
 }
 
 export const TrayDispatchView: React.FC<TrayDispatchViewProps> = (props) => {
-  const { copy, isDark, language, isPrivacy, accounts, quotas, activeSessions, recentLogs, appConfig } = props;
+  const { copy, isDark, isPrivacy, accounts, quotas, activeSessions, recentLogs, appConfig } = props;
+  const { language } = copy;
   const [filterMode, setFilterMode] = useState<'all' | 'error'>('all');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const ledgerStyle = useMemo(() => getTrayLedgerContainerStyle(isDark), [isDark]);
@@ -423,8 +419,8 @@ export const TrayDispatchView: React.FC<TrayDispatchViewProps> = (props) => {
         >
           <span className="text-[11.5px] text-[var(--studio-text-secondary)] leading-relaxed">
             {filterMode === 'error'
-              ? copy.dispatch.emptyErrorLogs
-              : copy.dispatch.emptyLogs}
+              ? copy.s.trayDispatchEmptyErrorLogs
+              : copy.s.trayDispatchEmptyLogs}
           </span>
         </div>
       ) : (

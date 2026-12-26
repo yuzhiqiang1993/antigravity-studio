@@ -91,11 +91,10 @@
   }
 
   function normalizePetLocale(raw) {
-    var cleaned = String(raw || "").trim().replace(/[.@:].*$/, "").replace(/_/g, "-").toLowerCase();
+    var cleaned = hudLocaleTag(raw);
     if (!cleaned) return "";
     var parts = cleaned.split("-");
     var p = parts[0];
-    if (p === "en") return "en";
     if (p === "zh") {
       for (var i = 1; i < parts.length; i++) {
         if (parts[i] === "tw" || parts[i] === "hk" || parts[i] === "mo" || parts[i] === "hant") return "zh-TW";
@@ -104,27 +103,14 @@
     }
     if (p === "ja" || p === "ko" || p === "fr" || p === "de" || p === "es" || p === "ru") return p;
     if (p === "pt") return "pt-BR";
-    return "";
+    return "en";
   }
 
   function petLocaleFallbackChain() {
-    var chain = [];
-    var push = function (loc) {
-      if (loc && chain.indexOf(loc) < 0) chain.push(loc);
-    };
-    // 1. 优先采用后端按 Studio 语言统一下发的 pet_locale，确保壁纸、预设名与精灵同屏完全一致
-    var resolved = state.petLocale || "";
-    if (resolved) {
-      push(resolved);
-      if (resolved === "zh-TW") push("zh-CN");
-      push("en");
-      return chain;
-    }
-    // 2. 兼容未下发 pet_locale 的旧版后端或隔离单测：按当前 Studio/HUD 语言回退
-    var uiLang = state.language === "en-US" ? "en" : "zh-CN";
-    push(uiLang);
-    push("en");
-    return chain;
+    // 主题语言由当前窗口的 get_metrics 指定，旧宿主未下发时才跟随 HUD。
+    var locale = state.petLocale || normalizePetLocale(state.language);
+    if (locale === "zh-TW") return [locale, "zh-CN", "en"];
+    return locale === "en" ? ["en"] : [locale, "en"];
   }
 
   function lookupPetCaption(map, chain, key) {
@@ -142,13 +128,7 @@
     var tpl = lookupPetCaption(pet && pet.stage && pet.stage.captions, chain, customKey) ||
       lookupPetCaption(pet && pet.slot && pet.slot.captions, chain, customKey);
     if (!tpl) return fallbackKey ? tHud(fallbackKey, vars) : "";
-    var out = String(tpl);
-    if (vars && typeof vars === "object") {
-      Object.keys(vars).forEach(function (k) {
-        out = out.split("{" + k + "}").join(vars[k] === undefined || vars[k] === null ? "" : String(vars[k]));
-      });
-    }
-    return out;
+    return formatHudMessage(String(tpl), vars);
   }
 
   function buildSubagentSkinPool(resolved, theme, stageIndex) {
@@ -270,13 +250,10 @@
 
     if (promoted) {
       triggerOctopusTransition(pet, "wake");
-      var upText = petCaption("stageUp");
-      if (upText) {
-        pet.stageUpText = upText;
+      if (petCaption("stageUp")) {
         clearTimeout(pet.stageUpTimer);
         pet.stageUpTimer = setTimeout(function () {
           pet.stageUpTimer = null;
-          pet.stageUpText = "";
           if (state.octopus === pet) syncOctopus();
         }, 3200);
       }
@@ -284,7 +261,6 @@
       // 上下文压缩后回退低阶（回春）：清除残余晋级提示并给一个轻柔过渡。
       clearTimeout(pet.stageUpTimer);
       pet.stageUpTimer = null;
-      pet.stageUpText = "";
       triggerOctopusTransition(pet, "shift");
     }
   }

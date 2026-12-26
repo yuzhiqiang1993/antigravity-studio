@@ -1,6 +1,9 @@
 /**
  * 会话多维过滤、排序与工作区分组算法（纯函数式、零状态）。
  */
+import { LEGACY_LANGUAGE } from '../../i18n/language.ts';
+import { translateMessage } from '../../i18n/lookup.ts';
+import type { TranslationContext } from '../../i18n/types.ts';
 import {
   getSessionSources,
   type SessionCleanupRule,
@@ -10,16 +13,16 @@ import {
   type SessionSummary,
   type SessionUiState,
   type SourceCounts,
-} from './types';
+} from './types.ts';
 import {
   UNCATEGORIZED_WORKSPACE_KEY,
   normalizeWorkspaceKey,
   sanitizeWorkspacePath,
   workspaceFileName,
-} from '../../utils/path';
-import { sameContextBreakdown } from '../model/contextBreakdown';
+} from '../../utils/path.ts';
+import { sameContextBreakdown } from '../model/contextBreakdown.ts';
 import { BYTES_PER_MIB } from '../../utils/format.ts';
-import { sameStringList } from '../../utils/sameStringList';
+import { sameStringList } from '../../utils/sameStringList.ts';
 
 export { normalizeWorkspaceKey, sanitizeWorkspacePath, workspaceFileName };
 
@@ -36,6 +39,13 @@ const ROLE_PREFIX_ZH_RE =
 const ROLE_PREFIX_EN_RE = /^(?:You are|Act as) (?:a|an|the) [^\n.,;]{2,42}[.,;\s]+/i;
 const DEEP_ABS_PATH_RE = /\/(?:Users|home)\/[^/\s,，。；;)]+\/(?:[^/\s,，。；;)]+\/)+([^/\s,，。；;)]+\/[^/\s,，。；;)]+)/g;
 
+// 无标题会话沿用原来的搜索和排序名称。界面传入 t，随当前语言显示。
+export function sessionTitleOrFallback(session: Pick<SessionSummary, 'title' | 'id'>, t?: TranslationContext['t']): string {
+  if (session.title) return session.title;
+  const id = session.id.slice(0, 8);
+  return t ? t('sessionsDefaultTitle', { id }) : translateMessage(LEGACY_LANGUAGE, 'sessionsDefaultTitle', { id });
+}
+
 /**
  * 清洗会话原始标题。
  * 自动剥离 XML 标签（如 <USER_REQUEST>）、Slash 指令（如 /boost）、角色套话前缀与本机长路径前缀，
@@ -44,14 +54,10 @@ const DEEP_ABS_PATH_RE = /\/(?:Users|home)\/[^/\s,，。；;)]+\/(?:[^/\s,，。
 export function cleanDisplayTitle(
   rawTitle: string,
   sessionId: string,
-  isZh = true,
+  language?: string,
   workspacePath?: string
 ): string {
-  if (!rawTitle) {
-    return isZh ? `研发任务 ${sessionId.slice(0, 8)}` : `Dev Task ${sessionId.slice(0, 8)}`;
-  }
-
-  let text = rawTitle.trim();
+  let text = (rawTitle || '').trim();
 
   // 1. 提取 <USER_REQUEST> 内容或去除 XML 标签
   const userRequestMatch = text.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i);
@@ -100,7 +106,7 @@ export function cleanDisplayTitle(
     text = text.slice(0, maxLength) + '...';
   }
 
-  return text || (isZh ? `研发任务 ${sessionId.slice(0, 8)}` : `Dev Task ${sessionId.slice(0, 8)}`);
+  return text || translateMessage(language, 'sessionsDevTaskTitle', { id: sessionId.slice(0, 8) });
 }
 
 /** 各来源计数的零值。 */
@@ -244,7 +250,7 @@ export function filterSessionsWithoutSource(
 
     if (query !== '') {
       const matchQuery =
-        session.title.toLowerCase().includes(query) ||
+        sessionTitleOrFallback(session).toLowerCase().includes(query) ||
         session.workspacePath.toLowerCase().includes(query) ||
         session.workspaceName.toLowerCase().includes(query) ||
         session.id.toLowerCase().includes(query);
@@ -290,7 +296,7 @@ export function applyFilterAndSort(
       case 'SIZE':
         return ((b.sizeBytes ?? 0) - (a.sizeBytes ?? 0)) || (b.updatedAtEpochMillis - a.updatedAtEpochMillis);
       case 'TITLE':
-        return SESSION_TITLE_ORDER.compare(a.title, b.title);
+        return SESSION_TITLE_ORDER.compare(sessionTitleOrFallback(a), sessionTitleOrFallback(b));
       default:
         return 0;
     }

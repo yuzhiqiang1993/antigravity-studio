@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from '../../i18n';
+import { isChineseLanguage } from '../../i18n/language';
 import { StudioSegmented } from '../ui/StudioSegmented';
 import { parseBilingualChangelog, parseInlineMarkdown, parseMarkdownBlocks } from '../../domain/update/updatePresentation';
 
@@ -35,17 +36,9 @@ export function UpdateChangelog({ notes }: { notes: string }) {
     () => parseBilingualChangelog(notes),
     [notes],
   );
-  const [lang, setLang] = useState<'zh' | 'en'>(() => {
-    if (language === 'en-US') return 'en';
-    if (language === 'zh-CN') return 'zh';
-    return typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('zh')
-      ? 'zh'
-      : 'en';
-  });
-  useEffect(() => {
-    if (language === 'en-US') setLang('en');
-    else if (language === 'zh-CN') setLang('zh');
-  }, [language]);
+  const preferred = isChineseLanguage(language) ? 'zh' : 'en';
+  const [lang, setLang] = useState<'zh' | 'en'>(preferred);
+  useEffect(() => { setLang(preferred); }, [preferred]);
   const displayChangelog = changelog.hasBilingual
     ? (lang === 'zh' ? changelog.zh : changelog.en) || changelog.raw
     : changelog.raw;

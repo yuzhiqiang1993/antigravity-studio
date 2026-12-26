@@ -179,9 +179,9 @@ func TestControlInstallCLIIndependentOfControl(t *testing.T) {
 }
 
 func TestControlPromptCommands(t *testing.T) {
-	for _, english := range []bool{false, true} {
+	for _, language := range []string{"zh-CN", "en-US"} {
 		prompts := map[string]string{}
-		for _, p := range buildControlPromptTemplates("~/bin/studioctl", english) {
+		for _, p := range buildControlPromptTemplates("~/bin/studioctl", language) {
 			prompts[p.ID] = p.Prompt
 			if !strings.Contains(p.Prompt, "`~/bin/studioctl status --json`") {
 				t.Fatalf("%s missing read-only status", p.ID)

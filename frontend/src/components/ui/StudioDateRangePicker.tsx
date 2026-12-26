@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
-import { useTranslation } from '../../i18n';
+import { useTranslation, type I18nDictionary } from '../../i18n';
 import { StudioDialogScaffold } from './StudioDialogScaffold';
 import { StudioSegmented } from './StudioSegmented';
 import { StudioTextField } from './StudioTextField';
@@ -35,16 +35,15 @@ interface StudioDateRangePickerProps {
   onDismiss: () => void;
 }
 
-const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
-const WEEKDAYS_EN = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-
-const PRESET_CAPSULES: { key: string; labelZh: string; labelEn: string }[] = [
-  { key: 'today', labelZh: '当天', labelEn: 'Today' },
-  { key: '1d', labelZh: '1 天', labelEn: '1 Day' },
-  { key: '7d', labelZh: '7 天', labelEn: '7 Days' },
-  { key: '14d', labelZh: '14 天', labelEn: '14 Days' },
-  { key: '30d', labelZh: '30 天', labelEn: '30 Days' },
-];
+export function dateRangePresets(s: I18nDictionary) {
+  return [
+    { value: 'today', label: s.usagePresetToday },
+    { value: '1d', label: s.usagePreset1Day },
+    { value: '7d', label: s.usagePreset7Days },
+    { value: '14d', label: s.usagePreset14Days },
+    { value: '30d', label: s.usagePreset30Days },
+  ];
+}
 
 function toDateKey(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -84,8 +83,7 @@ export const StudioDateRangePicker: React.FC<StudioDateRangePickerProps> = ({ op
   open ? <DateRangeEditor {...props} /> : null;
 
 function DateRangeEditor({ initial, onSelectPreset, onConfirm, onDismiss }: Omit<StudioDateRangePickerProps, 'open'>) {
-  const { s, language } = useTranslation();
-  const isEnglish = language === 'en-US';
+  const { s } = useTranslation();
   const [now] = useState(() => new Date());
   const { draft, patch, todayKey, startKey, effectiveEndKey, applyPreset, pickDay } = useRangeDraft(initial, now);
   const { startDate, endDate, startTime, endTime, followNow, activeField, selectedPreset, view } = draft;
@@ -101,8 +99,6 @@ function DateRangeEditor({ initial, onSelectPreset, onConfirm, onDismiss }: Omit
     return start < end ? '' : s.studioDateRangeReversed;
   };
   const rangeError = getRangeError();
-
-
 
   // 若选中了快捷预设则走 onSelectPreset，否则构造 CustomDateRange
   const handleConfirm = () => {
@@ -122,7 +118,7 @@ function DateRangeEditor({ initial, onSelectPreset, onConfirm, onDismiss }: Omit
 
   return (
     <StudioDialogScaffold
-      title={isEnglish ? 'Select Date & Time Range' : '选择日期区间'}
+      title={s.studioDateRangeTitle}
       icon={<Calendar size={18} />}
       maxWidth={620}
       onDismiss={onDismiss}
@@ -138,10 +134,7 @@ function DateRangeEditor({ initial, onSelectPreset, onConfirm, onDismiss }: Omit
             size="sm"
             value={selectedPreset}
             onChange={(key) => applyPreset(key)}
-            options={PRESET_CAPSULES.map((p) => ({
-              value: p.key,
-              label: isEnglish ? p.labelEn : p.labelZh,
-            }))}
+            options={dateRangePresets(s)}
           />
         </div>
 
@@ -178,7 +171,7 @@ function DateRangeEditor({ initial, onSelectPreset, onConfirm, onDismiss }: Omit
 
           {/* 右侧：月度交互式日历网格 */}
           <RangeCalendar view={view} todayKey={todayKey} startKey={startKey} effectiveEndKey={effectiveEndKey}
-            isEnglish={isEnglish} pickDay={pickDay} setView={view => patch({ view })} />
+            pickDay={pickDay} setView={view => patch({ view })} />
         </div>
     </StudioDialogScaffold>
   );
@@ -222,10 +215,16 @@ function useRangeDraft(initial: StudioDateRangePickerProps['initial'], now: Date
 }
 
 
-function RangeCalendar({ view, todayKey, startKey, effectiveEndKey, isEnglish, pickDay, setView }: {
-  view: Date; todayKey: string; startKey: string; effectiveEndKey: string; isEnglish: boolean;
+function RangeCalendar({ view, todayKey, startKey, effectiveEndKey, pickDay, setView }: {
+  view: Date; todayKey: string; startKey: string; effectiveEndKey: string;
   pickDay: (day: Date) => void; setView: (month: Date) => void;
 }) {
+  const { s, language } = useTranslation();
+  const weekdays = useMemo(() => {
+    const formatter = new Intl.DateTimeFormat(language, { weekday: 'short', timeZone: 'UTC' });
+    // 与 getDay() 对齐，从星期日开始。
+    return Array.from({ length: 7 }, (_, i) => formatter.format(Date.UTC(2023, 0, 1 + i)));
+  }, [language]);
   const viewYear = view.getFullYear();
   const viewMonth = view.getMonth();
   const cells = useMemo(() => buildMonthGrid(viewYear, viewMonth), [viewYear, viewMonth]);
@@ -234,19 +233,17 @@ function RangeCalendar({ view, todayKey, startKey, effectiveEndKey, isEnglish, p
     <div className="flex-1 rounded-xl border border-[var(--md-sys-color-outline-variant)]/80 p-3 bg-[var(--md-sys-color-surface-container-low)]">
       {/* 年月头部导航 */}
       <div className="flex items-center justify-between mb-3">
-        <StudioIconButton size="xs" icon={<ChevronLeft size={14} />} contentDescription={isEnglish ? 'Previous month' : '上个月'} onClick={() => shiftMonth(-1)} />
+        <StudioIconButton size="xs" icon={<ChevronLeft size={14} />} contentDescription={s.studioDateRangePreviousMonth} onClick={() => shiftMonth(-1)} />
         <span className="text-xs font-bold text-[var(--studio-text-primary)]">
-          {isEnglish
-            ? `${new Date(viewYear, viewMonth).toLocaleString('en-US', { month: 'long', year: 'numeric' })}`
-            : `${viewYear} 年 ${viewMonth + 1} 月`}
+          {view.toLocaleDateString(language, { month: 'long', year: 'numeric' })}
         </span>
-        <StudioIconButton size="xs" icon={<ChevronRight size={14} />} contentDescription={isEnglish ? 'Next month' : '下个月'} onClick={() => shiftMonth(1)} />
+        <StudioIconButton size="xs" icon={<ChevronRight size={14} />} contentDescription={s.studioDateRangeNextMonth} onClick={() => shiftMonth(1)} />
       </div>
 
       {/* 星期行 */}
       <div className="grid grid-cols-7 gap-1 text-center mb-1">
-        {(isEnglish ? WEEKDAYS_EN : WEEKDAYS).map((w) => (
-          <div key={w} className="text-[10px] text-[var(--studio-text-muted)] py-0.5">
+        {weekdays.map((w, i) => (
+          <div key={i} className="text-[10px] text-[var(--studio-text-muted)] py-0.5">
             {w}
           </div>
         ))}

@@ -1,4 +1,4 @@
-import { resolveClusterSessionId } from './streamRowSession';
+import { resolveClusterSessionId } from './streamRowSession.ts';
 import type { ActivityStreamRowItem } from './streamRowTypes';
 
 export type ActivityListMode = 'cluster' | 'timeline';

@@ -15,7 +15,6 @@ interface ActivityViewMenuButtonProps {
   onDensityChange: (density: ActivityListDensity) => void;
   listMode: ActivityListMode;
   onListModeChange: (mode: ActivityListMode) => void;
-  en?: boolean;
   align?: 'left' | 'right';
   s: Pick<I18nDictionary,
       'activityViewLabel' | 'activityViewDensityLabel' | 'activityViewModeLabel' |
@@ -32,7 +31,6 @@ export const ActivityViewMenuButton: React.FC<ActivityViewMenuButtonProps> = ({
   onDensityChange,
   listMode,
   onListModeChange,
-  en = false,
   align = 'left',
   s,
 }) => {
@@ -57,7 +55,6 @@ export const ActivityViewMenuButton: React.FC<ActivityViewMenuButtonProps> = ({
         <SlidersHorizontal size={13} className="shrink-0" />
         <span>
           {s.activityViewLabel}
-          {en ? ': ' : '：'}
           <strong className="font-semibold text-[var(--studio-text-primary)]">
             {densityLabel} · {modeLabel}
           </strong>

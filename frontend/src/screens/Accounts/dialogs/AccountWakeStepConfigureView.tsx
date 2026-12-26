@@ -236,7 +236,7 @@ function renderConcurrencyControl(t: (key: I18nKey, params?: TranslationParams) 
           ? 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/10'
           : 'cursor-not-allowed opacity-40'}`}
         style={{ color: 'var(--studio-text-secondary)' }}
-        aria-label="decrease"
+        aria-label={t('accountsWakeDecreaseConcurrency')}
       >
         <Minus size={13} />
       </button>
@@ -254,7 +254,7 @@ function renderConcurrencyControl(t: (key: I18nKey, params?: TranslationParams) 
           ? 'cursor-pointer hover:bg-black/5 dark:hover:bg-white/10'
           : 'cursor-not-allowed opacity-40'}`}
         style={{ color: 'var(--studio-text-secondary)' }}
-        aria-label="increase"
+        aria-label={t('accountsWakeIncreaseConcurrency')}
       >
         <Plus size={13} />
       </button>

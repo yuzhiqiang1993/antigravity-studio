@@ -18,7 +18,6 @@ import {
 interface TrayUsageModelsTabProps {
   copy: TrayCopy;
   isDark: boolean;
-  isEn: boolean;
   cnyRate: number;
   modelBuckets: UsageModelBucket[];
   expandedModelId: string | null;
@@ -27,7 +26,7 @@ interface TrayUsageModelsTabProps {
 }
 
 type ModelRowProps = Pick<TrayUsageModelsTabProps,
-  'isDark' | 'isEn' | 'cnyRate' | 'copy' | 'onToggleExpandModel' | 'tokenColors'
+  'isDark' | 'cnyRate' | 'copy' | 'onToggleExpandModel' | 'tokenColors'
 > & { cardKey: string; isExpanded: boolean; b: UsageModelBucket; idx: number; maxModelTokens: number };
 
 function modelRowValues({ b, isExpanded, cnyRate, maxModelTokens, isDark }: ModelRowProps) {
@@ -69,7 +68,7 @@ function modelRowValues({ b, isExpanded, cnyRate, maxModelTokens, isDark }: Mode
 
 type ModelRowView = ModelRowProps & ReturnType<typeof modelRowValues>;
 
-function ModelRowSummary({ idx, b, modelName, modelTokens, isEn, copy, isUnpriced, costPrefix, cnyVal, sharePct }: ModelRowView) {
+function ModelRowSummary({ idx, b, modelName, modelTokens, copy, isUnpriced, costPrefix, cnyVal, sharePct }: ModelRowView) {
   return (
     <div className="px-3 pt-1.5 pb-1.5 flex flex-col gap-1">
       <div className="flex items-center gap-2 min-w-0">
@@ -93,11 +92,7 @@ function ModelRowSummary({ idx, b, modelName, modelTokens, isEn, copy, isUnprice
         </span>
 
         <span
-          title={
-            isEn
-              ? `${formatCount(b.calls ?? 0)} requests`
-              : `${formatCount(b.calls ?? 0)} 次调用`
-          }
+          title={copy.t('trayUsageModelCalls', { count: formatCount(b.calls ?? 0) })}
           className="shrink-0 font-mono text-[11px] text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap"
         >
           {compactTokens(modelTokens)}
@@ -106,7 +101,7 @@ function ModelRowSummary({ idx, b, modelName, modelTokens, isEn, copy, isUnprice
         <div className="w-[62px] shrink-0 font-mono text-[11.5px] tabular-nums text-right whitespace-nowrap">
           {isUnpriced ? (
             <span className="text-[11px] font-sans text-[var(--studio-text-secondary)]">
-              {copy.usage.unpriced}
+              {copy.s.usageCostUnavailable}
             </span>
           ) : (
             <span className="font-semibold text-[var(--studio-text-primary)]">
@@ -141,12 +136,12 @@ function ModelRowSummary({ idx, b, modelName, modelTokens, isEn, copy, isUnprice
 }
 
 function TokenBreakdown({ inputTokens, cacheReadTokens, outputTokens, reasoningTokens, unattributedTokens,
-  modelTokens, isEn, tokenColors }: ModelRowView) {
+  modelTokens, copy: { s }, tokenColors }: ModelRowView) {
   const tokens = [
-    { key: 'input', amount: inputTokens, color: tokenColors.input, label: isEn ? 'In' : '输入' },
-    { key: 'cacheRead', amount: cacheReadTokens, color: tokenColors.cacheRead, label: isEn ? 'Hit' : '缓存' },
-    { key: 'output', amount: outputTokens, color: tokenColors.output, label: isEn ? 'Out' : '输出' },
-    { key: 'reasoning', amount: reasoningTokens, color: tokenColors.reasoning, label: isEn ? 'Think' : '思考' },
+    { key: 'input', amount: inputTokens, color: tokenColors.input, label: s.topologyTickerInput },
+    { key: 'cacheRead', amount: cacheReadTokens, color: tokenColors.cacheRead, label: s.trayUsageModelCacheShort },
+    { key: 'output', amount: outputTokens, color: tokenColors.output, label: s.topologyTickerOutput },
+    { key: 'reasoning', amount: reasoningTokens, color: tokenColors.reasoning, label: s.trayUsageReasoningShort },
     { key: 'unattributed', amount: unattributedTokens, color: tokenColors.unattributed, label: null },
   ];
   return (
@@ -175,7 +170,7 @@ function TokenBreakdown({ inputTokens, cacheReadTokens, outputTokens, reasoningT
 
 const ModelRow = React.memo(function ModelRow(props: ModelRowProps) {
   const row = { ...props, ...modelRowValues(props) };
-  const { cardKey, isExpanded, onToggleExpandModel, rowBg, b, isEn, isUnpriced, usdVal, costPrefix, cachePct, copy } = row;
+  const { cardKey, isExpanded, onToggleExpandModel, rowBg, b, isUnpriced, usdVal, costPrefix, cachePct, copy } = row;
   return (
     <div
       onClick={() => onToggleExpandModel(isExpanded ? null : cardKey)}
@@ -189,9 +184,7 @@ const ModelRow = React.memo(function ModelRow(props: ModelRowProps) {
       <TrayExpandDetail isExpanded={isExpanded} spacingClassName="space-y-1.5">
         <div className="flex items-center justify-between gap-2 text-[var(--studio-text-secondary)]">
           <span className="truncate font-medium">
-            {isEn
-              ? `${formatCount(b.calls ?? 0)} reqs`
-              : `${formatCount(b.calls ?? 0)} 次调用`}
+            {copy.t('trayUsageModelCallsShort', { count: formatCount(b.calls ?? 0) })}
           </span>
           <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
             {!isUnpriced && (
@@ -202,7 +195,7 @@ const ModelRow = React.memo(function ModelRow(props: ModelRowProps) {
                 className="font-sans font-semibold"
                 style={{ color: 'var(--studio-text-success)' }}
               >
-                {copy.dispatch.cacheBadge(cachePct)}
+                {copy.t('trayDispatchCacheBadge', { pct: cachePct })}
               </span>
             )}
           </div>
@@ -222,7 +215,6 @@ const ModelRow = React.memo(function ModelRow(props: ModelRowProps) {
 export const TrayUsageModelsTab: React.FC<TrayUsageModelsTabProps> = ({
   copy,
   isDark,
-  isEn,
   cnyRate,
   modelBuckets,
   expandedModelId,
@@ -242,7 +234,7 @@ export const TrayUsageModelsTab: React.FC<TrayUsageModelsTabProps> = ({
         style={ledgerStyle}
       >
         <span className="text-[11.5px] text-[var(--studio-text-secondary)] leading-relaxed">
-          {isEn ? 'No model usage in this period' : '当前时间段暂无模型使用记录'}
+          {copy.s.trayUsageEmptyModels}
         </span>
       </div>
     );
@@ -260,7 +252,7 @@ export const TrayUsageModelsTab: React.FC<TrayUsageModelsTabProps> = ({
             <ModelRow
               key={cardKey}
               isExpanded={expandedModelId === cardKey}
-              {...{ cardKey, b, idx, maxModelTokens, onToggleExpandModel, copy, tokenColors, isDark, isEn, cnyRate }}
+              {...{ cardKey, b, idx, maxModelTokens, onToggleExpandModel, copy, tokenColors, isDark, cnyRate }}
             />
           );
         })}

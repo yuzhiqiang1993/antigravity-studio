@@ -1,4 +1,5 @@
 import React from 'react';
+import { interpolateMessage, type I18nDictionary } from '../../i18n';
 import { Bot, Check, Copy } from 'lucide-react';
 import { ContextUsageIndicator } from '../shared/ContextUsageIndicator';
 import { StudioTooltip } from '../ui/StudioTooltip';
@@ -117,7 +118,7 @@ export const ActivityContextCell: React.FC<{ item: ActivityStreamRowItem }> = ({
 
 interface ActivityActionBadgeGroupProps {
   item: ActivityStreamRowItem;
-  en: boolean;
+  s: I18nDictionary;
   showStatusBadge: boolean;
   statusBadgeClass: string;
   showSubagentBadge?: boolean;
@@ -127,7 +128,7 @@ interface ActivityActionBadgeGroupProps {
 
 export function activityActionBadgeProps(input: {
   item: ActivityStreamRowItem;
-  en: boolean;
+  s: I18nDictionary;
   meta: { showStatusBadge: boolean; statusBadgeClass: string };
   hasTimeDot: boolean;
   showClusteredSubagentBadge: boolean;
@@ -136,7 +137,7 @@ export function activityActionBadgeProps(input: {
 }): ActivityActionBadgeGroupProps {
   return {
     item: input.item,
-    en: input.en,
+    s: input.s,
     showStatusBadge: input.meta.showStatusBadge && !(input.hasTimeDot && input.item.statusTone === 'pending'),
     statusBadgeClass: input.meta.statusBadgeClass,
     showSubagentBadge: input.showClusteredSubagentBadge,
@@ -148,7 +149,7 @@ export function activityActionBadgeProps(input: {
 /** 端点动作、检查点、状态与子代理徽章组合。 */
 export const ActivityActionBadgeGroup: React.FC<ActivityActionBadgeGroupProps> = ({
   item,
-  en,
+  s,
   showStatusBadge,
   statusBadgeClass,
   showSubagentBadge = false,
@@ -158,7 +159,7 @@ export const ActivityActionBadgeGroup: React.FC<ActivityActionBadgeGroupProps> =
   const subagentPill = showSubagentBadge ? (
     <span className="inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-[1px] text-[11px] font-semibold border studio-badge-info select-none">
       <Bot size={10.5} className="shrink-0" />
-      <span>{subagentLabel || (en ? 'Sub' : '子代理')}</span>
+      <span>{subagentLabel || s.activitySubagentShort}</span>
     </span>
   ) : null;
 
@@ -168,13 +169,12 @@ export const ActivityActionBadgeGroup: React.FC<ActivityActionBadgeGroupProps> =
         label={item.phaseLabel}
         category={item.visualCategory}
         target={item.actionTarget}
-        retryCount={item.retryCount}
-        retryLabel={`${en ? 'Retry' : '重试'} ${item.retryCount}`}
+        retryLabel={item.retryCount > 0 ? interpolateMessage(s.activityRetryBadge, { count: item.retryCount }) : undefined}
       />
       {item.isCompressionTask && item.checkpointIndex != null && (
         <span
           className="shrink-0 font-mono text-[11px] font-bold px-1.5 py-[1px] rounded border studio-badge-info select-none"
-          title={`${en ? 'Checkpoint' : '检查点序号'}: #${item.checkpointIndex}`}
+          title={interpolateMessage(s.activityCheckpointIndex, { index: item.checkpointIndex })}
         >
           #{item.checkpointIndex}
         </span>
@@ -232,9 +232,9 @@ export const ActivityClientBadge: React.FC<{
   clientLabel: string;
   shortClientLabel: string;
   isSubagent?: boolean;
-  en: boolean;
+  s: I18nDictionary;
   className: string;
-}> = ({ clientKind, clientLabel, shortClientLabel, isSubagent, en, className }) => {
+}> = ({ clientKind, clientLabel, shortClientLabel, isSubagent, s, className }) => {
   const ClientIcon = clientSourceIcon(clientKind);
   return (
     <span
@@ -246,7 +246,7 @@ export const ActivityClientBadge: React.FC<{
       {isSubagent && (
         <span className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-[1px] text-[11px] font-semibold border studio-badge-info">
           <Bot size={10} />
-          {en ? 'Sub' : '子代理'}
+          {s.activitySubagentShort}
         </span>
       )}
     </span>
@@ -256,7 +256,7 @@ export const ActivityClientBadge: React.FC<{
 /** 带悬停提示的会话标题复制按钮（compact / detailed 共用）。 */
 export const ActivitySessionCopyButton: React.FC<{
   sessionId: string;
-  en: boolean;
+  language: string;
   copied: boolean;
   isPrivacyMode?: boolean;
   sessionTitle?: string;
@@ -266,7 +266,7 @@ export const ActivitySessionCopyButton: React.FC<{
   onCopySessionId: (sessionId: string, e: React.MouseEvent) => void;
 }> = ({
   sessionId,
-  en,
+  language,
   copied,
   isPrivacyMode,
   sessionTitle,
@@ -281,7 +281,7 @@ export const ActivitySessionCopyButton: React.FC<{
     className="min-w-0 flex items-center overflow-hidden"
     text={buildSessionCopyTooltip(
       sessionId,
-      en,
+      language,
       copied,
       isPrivacyMode,
       sessionTitle,

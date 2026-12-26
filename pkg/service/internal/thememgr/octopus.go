@@ -40,7 +40,10 @@ func (o *OctopusTheme) PreviewWithConfig(paths *store.AppDataPaths, configStore 
 	if configStore != nil {
 		if snap := configStore.ReadOnlySnapshot(); snap != nil {
 			discover = snap.ThemeProfile.IsDiscoverAppPluginsEnabled()
-			locale = model.NormalizeHUDLanguage(snap.Language)
+			locale = themes.NormalizeLocaleTag(snap.Language)
+			if locale == "" {
+				locale = themes.LocaleEN
+			}
 		}
 	}
 	return o.Preview(paths, discover, locale)

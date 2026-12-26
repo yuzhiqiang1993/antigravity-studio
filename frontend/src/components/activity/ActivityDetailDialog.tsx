@@ -37,12 +37,12 @@ type DialogActionsProps = Pick<ActivityDetailDialogProps, 'payload' | 'onClose' 
   isDebugMode: boolean;
   copiedField: string | null;
   handleCopy: (text: string, field: string) => void;
-  en: boolean;
+  language: string;
   s: I18nDictionary;
 };
 
 function DialogActions({
-  log, payload, onClose, onOpenNetworkSettings, isDebugMode, copiedField, handleCopy, en, s,
+  log, payload, onClose, onOpenNetworkSettings, isDebugMode, copiedField, handleCopy, language, s,
 }: DialogActionsProps) {
   return (
     <>
@@ -63,7 +63,7 @@ function DialogActions({
               size="sm"
               variant="outlined"
               icon={copiedField === 'curl' ? <Check size={14} /> : <Terminal size={14} />}
-              onClick={() => handleCopy(buildCurlCommand(log, payload, en), 'curl')}
+              onClick={() => handleCopy(buildCurlCommand(log, payload, language), 'curl')}
             >
               {copiedField === 'curl'
                 ? s.commonCopied
@@ -160,7 +160,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   onClose,
   onOpenNetworkSettings,
 }) => {
-  const { detailVm, en, s, isDebugMode } = useActivityDetailModel(log);
+  const { detailVm, language, s, isDebugMode } = useActivityDetailModel(log);
   const { handleCopy, copiedField } = useDetailCopyFeedback(log?.id, s.commonCopied);
   const copyProps = { onCopy: handleCopy, copiedField };
 
@@ -186,7 +186,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
           isDebugMode={isDebugMode}
           copiedField={copiedField}
           handleCopy={handleCopy}
-          en={en}
+          language={language}
           s={s}
         />
       }
@@ -210,7 +210,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
 
       <ToolProgressBlock
         s={s}
-        en={en}
+        language={language}
         toolCalls={detailVm.toolCalls}
         toolCallName={log.tool_call_name}
         actionTarget={detailVm.actionTarget}
@@ -227,7 +227,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
         byok={detailVm.byok}
         isDebugMode={isDebugMode}
         isPrivacyMode={isPrivacyMode}
-        en={en}
+        language={language}
         s={s}
       />
 

@@ -1,14 +1,13 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight, Sparkles } from 'lucide-react';
 import type { EditableThemeVariant, ThemeSeeds } from '../../../../types/ipc';
-import { useTranslation } from '../../../../i18n';
+import { useTranslation, type I18nKey } from '../../../../i18n';
 import { shiftVariantHue } from '../lib/draftUtils';
 import { ColorSeedInput } from './ColorSeedInput';
 
 interface SeedFieldDef {
   key: keyof ThemeSeeds;
-  label: string;
-  hint: string;
+  hintKey: I18nKey;
   darkFallback: string;
   lightFallback: string;
   allowAlpha?: boolean;
@@ -16,32 +15,32 @@ interface SeedFieldDef {
 
 /** 官方规范 Core 5 键：仅接受不透明 #rgb / #rrggbb（带 alpha 会被 Antigravity App 丢弃）。 */
 const CORE_SEEDS: SeedFieldDef[] = [
-  { key: 'background', label: 'background', hint: '背景色', darkFallback: '#0d111a', lightFallback: '#f5f7fb' },
-  { key: 'foreground', label: 'foreground', hint: '正文文字', darkFallback: '#ebf0f8', lightFallback: '#142033' },
-  { key: 'primary', label: 'primary', hint: '主题强调色', darkFallback: '#38bdf8', lightFallback: '#0284c7' },
-  { key: 'primaryForeground', label: 'primaryForeground', hint: '按钮文字', darkFallback: '#061522', lightFallback: '#ffffff' },
-  { key: 'codeForeground', label: 'codeForeground', hint: '行内代码', darkFallback: '#7dd3fc', lightFallback: '#0369a1' },
+  { key: 'background', hintKey: 'themeSeedBackgroundHint', darkFallback: '#0d111a', lightFallback: '#f5f7fb' },
+  { key: 'foreground', hintKey: 'themeSeedForegroundHint', darkFallback: '#ebf0f8', lightFallback: '#142033' },
+  { key: 'primary', hintKey: 'themeSeedPrimaryHint', darkFallback: '#38bdf8', lightFallback: '#0284c7' },
+  { key: 'primaryForeground', hintKey: 'themeSeedPrimaryForegroundHint', darkFallback: '#061522', lightFallback: '#ffffff' },
+  { key: 'codeForeground', hintKey: 'themeSeedCodeForegroundHint', darkFallback: '#7dd3fc', lightFallback: '#0369a1' },
 ];
 
 /** 官方规范 Extra 9 键：支持 #rrggbbaa 透明通道。 */
 const EXTRA_SEEDS: SeedFieldDef[] = [
-  { key: 'sidebar', label: 'sidebar', hint: '侧栏底色', darkFallback: '#0a0e16e0', lightFallback: '#edf2f9e6', allowAlpha: true },
-  { key: 'card', label: 'card', hint: '卡片与输入框', darkFallback: '#151b29', lightFallback: '#ffffff', allowAlpha: true },
-  { key: 'homeGlow', label: 'homeGlow', hint: '主页顶部光晕', darkFallback: '#38bdf82e', lightFallback: '#38bdf826', allowAlpha: true },
-  { key: 'border', label: 'border', hint: '分割线', darkFallback: '#33415588', lightFallback: '#94a3b880', allowAlpha: true },
-  { key: 'cardBorder', label: 'cardBorder', hint: '卡片边框', darkFallback: '#29354899', lightFallback: '#cbd5e199', allowAlpha: true },
-  { key: 'link', label: 'link', hint: '链接色', darkFallback: '#60a5fa', lightFallback: '#2563eb', allowAlpha: true },
-  { key: 'success', label: 'success', hint: '成功色', darkFallback: '#34d399', lightFallback: '#15803d', allowAlpha: true },
-  { key: 'warning', label: 'warning', hint: '警告色', darkFallback: '#fbbf24', lightFallback: '#b45309', allowAlpha: true },
-  { key: 'error', label: 'error', hint: '错误色', darkFallback: '#fb7185', lightFallback: '#dc2626', allowAlpha: true },
+  { key: 'sidebar', hintKey: 'themeSeedSidebarHint', darkFallback: '#0a0e16e0', lightFallback: '#edf2f9e6', allowAlpha: true },
+  { key: 'card', hintKey: 'themeSeedCardHint', darkFallback: '#151b29', lightFallback: '#ffffff', allowAlpha: true },
+  { key: 'homeGlow', hintKey: 'themeSeedHomeGlowHint', darkFallback: '#38bdf82e', lightFallback: '#38bdf826', allowAlpha: true },
+  { key: 'border', hintKey: 'themeSeedBorderHint', darkFallback: '#33415588', lightFallback: '#94a3b880', allowAlpha: true },
+  { key: 'cardBorder', hintKey: 'themeSeedCardBorderHint', darkFallback: '#29354899', lightFallback: '#cbd5e199', allowAlpha: true },
+  { key: 'link', hintKey: 'themeSeedLinkHint', darkFallback: '#60a5fa', lightFallback: '#2563eb', allowAlpha: true },
+  { key: 'success', hintKey: 'themeSeedSuccessHint', darkFallback: '#34d399', lightFallback: '#15803d', allowAlpha: true },
+  { key: 'warning', hintKey: 'themeSeedWarningHint', darkFallback: '#fbbf24', lightFallback: '#b45309', allowAlpha: true },
+  { key: 'error', hintKey: 'themeSeedErrorHint', darkFallback: '#fb7185', lightFallback: '#dc2626', allowAlpha: true },
 ];
 
 /** 官方规范高对比度模式（Strong Contrast）专属 4 键。 */
 const STRONG_SEEDS: SeedFieldDef[] = [
-  { key: 'sidebarStrong', label: 'sidebarStrong', hint: '高对比侧栏', darkFallback: '#05080f', lightFallback: '#e2e8f0', allowAlpha: true },
-  { key: 'cardStrong', label: 'cardStrong', hint: '高对比卡片', darkFallback: '#182032', lightFallback: '#ffffff', allowAlpha: true },
-  { key: 'borderStrong', label: 'borderStrong', hint: '高对比分割线', darkFallback: '#475569cc', lightFallback: '#64748bcc', allowAlpha: true },
-  { key: 'cardBorderStrong', label: 'cardBorderStrong', hint: '高对比边框', darkFallback: '#475569cc', lightFallback: '#64748bcc', allowAlpha: true },
+  { key: 'sidebarStrong', hintKey: 'themeSeedSidebarStrongHint', darkFallback: '#05080f', lightFallback: '#e2e8f0', allowAlpha: true },
+  { key: 'cardStrong', hintKey: 'themeSeedCardStrongHint', darkFallback: '#182032', lightFallback: '#ffffff', allowAlpha: true },
+  { key: 'borderStrong', hintKey: 'themeSeedBorderStrongHint', darkFallback: '#475569cc', lightFallback: '#64748bcc', allowAlpha: true },
+  { key: 'cardBorderStrong', hintKey: 'themeSeedCardBorderStrongHint', darkFallback: '#475569cc', lightFallback: '#64748bcc', allowAlpha: true },
 ];
 
 function SeedSection({
@@ -57,6 +56,7 @@ function SeedSection({
   seeds: ThemeSeeds;
   onSetSeed: (key: keyof ThemeSeeds, value: string | undefined, recordUndo?: boolean) => void;
 }) {
+  const { s } = useTranslation();
   return (
     <div className="space-y-2">
       <div className="px-0.5 text-[11px] font-semibold tracking-wide text-[var(--studio-text-muted)] uppercase">
@@ -66,8 +66,8 @@ function SeedSection({
         {fields.map((field) => (
           <ColorSeedInput
             key={field.key}
-            label={field.label}
-            hint={field.hint}
+            label={field.key}
+            hint={s[field.hintKey]}
             value={seeds[field.key]}
             fallbackHex={isDark ? field.darkFallback : field.lightFallback}
             allowAlpha={field.allowAlpha}

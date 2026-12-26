@@ -132,7 +132,7 @@ export function IdleHostDrawer({ idleKeys, hostMap, refreshButton, onMotion, chi
             </span>
           ) : (
             <span className="min-w-0 truncate text-[10px] text-[var(--studio-text-muted)] font-mono">
-              ({idleKeys.map((k) => HOST_DISPLAY_NAME[k].replace('Antigravity ', '')).join(', ')})
+              ({idleKeys.map((k) => HOST_DISPLAY_NAME[k].replace('Antigravity ', '')).join(s.usageListSeparator)})
             </span>
           )}
         </button>

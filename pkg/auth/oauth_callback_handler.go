@@ -44,6 +44,7 @@ func ExtractAuthCode(rawInput string) (string, error) {
 }
 
 func (m *OAuthFlowManager) callbackHandler(flow *activeOAuthFlow) http.Handler {
+	lang := flow.language
 	mux := http.NewServeMux()
 	mux.HandleFunc("/app-icon.png", handleAppIcon)
 	mux.HandleFunc(oauthCallbackPath, func(w http.ResponseWriter, r *http.Request) {
@@ -53,19 +54,15 @@ func (m *OAuthFlowManager) callbackHandler(flow *activeOAuthFlow) http.Handler {
 		authErr := q.Get("error")
 
 		if authErr != "" {
-			writeOAuthCallbackPage(w, http.StatusBadRequest, false,
-				"授权失败",
-				"Google 返回错误："+authErr,
-				"关掉这个标签页，回到客户端重新发起授权。")
+			writeOAuthCallbackPage(w, http.StatusBadRequest, false, lang,
+				msgAuthFailed.Text(lang), fmt.Sprintf(msgGoogleAuthError.Text(lang), authErr), msgAuthRetry.Text(lang))
 			flow.reportError(fmt.Errorf("google auth error: %s", authErr))
 			return
 		}
 
 		if callbackState != flow.state || code == "" {
-			writeOAuthCallbackPage(w, http.StatusBadRequest, false,
-				"授权校验未通过",
-				"回调状态校验失败，授权链接可能已失效或来自其他窗口。",
-				"关掉这个标签页，回到客户端重新发起授权。")
+			writeOAuthCallbackPage(w, http.StatusBadRequest, false, lang,
+				msgAuthInvalid.Text(lang), msgAuthStale.Text(lang), msgAuthRetry.Text(lang))
 			flow.reportError(fmt.Errorf("state mismatch or missing code"))
 			return
 		}
@@ -73,18 +70,14 @@ func (m *OAuthFlowManager) callbackHandler(flow *activeOAuthFlow) http.Handler {
 		// 监听器可能已被下一轮授权取代，换票必须沿用校验 state 的同一流程。
 		acc, err := m.exchangeTokenAndFetchProfile(flow, code)
 		if err != nil {
-			writeOAuthCallbackPage(w, http.StatusBadGateway, false,
-				"授权未完成",
-				"向 Google 换取凭据失败："+err.Error(),
-				"请检查系统代理或 Studio「设置 → 网络代理」配置后，回到客户端重新发起授权，或复制浏览器地址栏链接粘贴至客户端重试。")
+			writeOAuthCallbackPage(w, http.StatusBadGateway, false, lang,
+				msgAuthIncomplete.Text(lang), fmt.Sprintf(msgExchangeFailed.Text(lang), err), msgCheckProxy.Text(lang))
 			flow.reportError(err)
 			return
 		}
 
-		writeOAuthCallbackPage(w, http.StatusOK, true,
-			"授权成功",
-			"Google 账号已成功关联，额度数据正在同步。",
-			"可以关掉这个标签页了，回到客户端即可继续使用。")
+		writeOAuthCallbackPage(w, http.StatusOK, true, lang,
+			msgAuthOK.Text(lang), msgAuthLinked.Text(lang), msgAuthClose.Text(lang))
 
 		select {
 		case flow.accountChan <- acc:

@@ -345,24 +345,24 @@ func applyInFlightSessionToSubagentState(
 func FormatSubagentErrorShort(classified string, statusCode int, lang string) string {
 	switch classified {
 	case "rate_limited":
-		return model.LocalizedText(lang, "限流 (429)", "Rate Limited (429)")
+		return msgSubagentRateLimited.Text(lang)
 	case "quota_exhausted":
-		return model.LocalizedText(lang, "配额耗尽", "Quota Exhausted")
+		return msgSubagentQuotaExhausted.Text(lang)
 	case "context_overflow":
-		return model.LocalizedText(lang, "上下文超限", "Context Limit")
+		return msgSubagentContextOverflow.Text(lang)
 	case "auth_error":
-		return model.LocalizedText(lang, "鉴权失败", "Auth Failed")
+		return msgSubagentAuthError.Text(lang)
 	case "service_unavailable":
-		return model.LocalizedText(lang, "上游繁忙", "Upstream Busy")
+		return msgSubagentUpstreamBusy.Text(lang)
 	case "network_error":
-		return model.LocalizedText(lang, "网络中断", "Network Error")
+		return msgSubagentNetworkError.Text(lang)
 	case "canceled":
-		return model.LocalizedText(lang, "已取消", "Canceled")
+		return msgSubagentCanceled.Text(lang)
 	default:
 		if statusCode >= 400 {
-			return model.LocalizedText(lang, "请求异常", "Request Error")
+			return msgSubagentRequestError.Text(lang)
 		}
-		return model.LocalizedText(lang, "运行异常", "Run Error")
+		return msgSubagentRunError.Text(lang)
 	}
 }
 

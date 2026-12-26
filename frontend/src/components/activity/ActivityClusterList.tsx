@@ -1,7 +1,8 @@
 import React, { useCallback, useMemo } from 'react';
 import { Bot, ChevronDown, Folder, MessageSquare } from 'lucide-react';
 import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../hooks/useCopyFeedback';
-import { useTranslation } from '../../i18n';
+import { dictionaryFor, interpolateMessage } from '../../i18n/lookup.ts';
+import type { I18nDictionary } from '../../i18n/types.ts';
 import { formatSessionCopyText } from '../../utils/sessionCopy';
 import { resolveClusterSessionId } from '../../domain/activity/streamRowSession';
 import { useActivityViewStore } from '../../stores/useActivityViewStore';
@@ -38,7 +39,7 @@ interface ActivityClusterEntryInput {
 
 interface ActivityClusterListProps {
   entries: ActivityClusterEntryInput[];
-  en: boolean;
+  language: string;
   mode?: ActivityListMode;
   density?: ActivityListDensity;
   embedded?: boolean;
@@ -48,8 +49,9 @@ interface ActivityClusterListProps {
 }
 
 type RowOptions = Pick<ActivityClusterListProps,
-  'density' | 'en' | 'labels' | 'searchTerm' | 'onSelectEntry'
+  'density' | 'language' | 'labels' | 'searchTerm' | 'onSelectEntry'
 > & {
+  s: I18nDictionary;
   hasDatePrefix: boolean;
   copiedSessionId: string | null;
   onCopySessionId: (sessionId: string, e: React.MouseEvent) => void;
@@ -88,7 +90,7 @@ function CompactHeader({ options, isClusterHead, actionTier, routeLayout, embedd
   routeLayout: CompactRouteLayout;
   embedded?: boolean;
 }) {
-  const { density, en, labels, hasDatePrefix } = options;
+  const { density, s, labels, hasDatePrefix } = options;
   if (density !== 'compact') return null;
   const { gridClass, gridStyle, headerColClass } = resolveCompactGridLayout(
     isClusterHead,
@@ -97,10 +99,10 @@ function CompactHeader({ options, isClusterHead, actionTier, routeLayout, embedd
     routeLayout.accountTier,
   );
   const routeColLabel = routeLayout.profile === 'byok'
-    ? (labels?.colProvider ?? (en ? 'Provider' : '服务商'))
+    ? (labels?.colProvider ?? s.activityColProvider)
     : routeLayout.profile === 'mixed'
-      ? (labels?.colRouteTarget ?? (en ? 'Account / Provider' : '账号 / 服务商'))
-      : (labels?.colAccount ?? (en ? 'Account' : '实际账号'));
+      ? (labels?.colRouteTarget ?? s.activityColRouteTarget)
+      : (labels?.colAccount ?? s.activityColAccount);
   return (
     <div
       aria-hidden="true"
@@ -109,22 +111,22 @@ function CompactHeader({ options, isClusterHead, actionTier, routeLayout, embedd
         !isClusterHead && embedded ? 'px-4' : 'px-3.5'
       } py-1.5 bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_34%,var(--md-sys-color-surface))] border-b border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_45%,transparent)] text-xs font-semibold text-[var(--studio-text-tertiary)] select-none`}
     >
-      <div>{labels?.colTime ?? (en ? 'Time' : '时间')}</div>
-      <div>{labels?.colAction ?? (en ? 'Action' : '动作')}</div>
-      {!isClusterHead && <div>{labels?.colSession ?? (en ? 'Session' : '所属会话')}</div>}
-      <div className={headerColClass}>{labels?.colModel ?? (en ? 'Model' : '实际模型')}</div>
+      <div>{labels?.colTime ?? s.activityColTime}</div>
+      <div>{labels?.colAction ?? s.activityColAction}</div>
+      {!isClusterHead && <div>{labels?.colSession ?? s.activityColSession}</div>}
+      <div className={headerColClass}>{labels?.colModel ?? s.activityColModel}</div>
       <div className={headerColClass}>{routeColLabel}</div>
-      <div className="text-right">{labels?.colTtft ?? (en ? 'TTFT' : '首字')}</div>
-      <div className="text-right">{labels?.colDuration ?? (en ? 'Duration' : '耗时')}</div>
-      <div className="text-right whitespace-nowrap">{labels?.colRate ?? (en ? 'Out TPS' : '输出速率')}</div>
-      <div className="text-right">{labels?.colCache ?? (en ? 'Cache' : '缓存')}</div>
-      <div className="text-right">{labels?.colContext ?? (en ? 'Context' : '上下文')}</div>
+      <div className="text-right">{labels?.colTtft ?? s.activityColTtft}</div>
+      <div className="text-right">{labels?.colDuration ?? s.activityColDuration}</div>
+      <div className="text-right whitespace-nowrap">{labels?.colRate ?? s.activityColRate}</div>
+      <div className="text-right">{labels?.colCache ?? s.activityColCache}</div>
+      <div className="text-right">{labels?.colContext ?? s.activityColContext}</div>
     </div>
   );
 }
 
 function ClusterSessionTitle({ header, options }: { header: ActivityStreamRowItem; options: RowOptions }) {
-  const { en, searchTerm = '', copiedSessionId, onCopySessionId } = options;
+  const { language, s, searchTerm = '', copiedSessionId, onCopySessionId } = options;
   const headerSessionId = resolveClusterSessionId(header);
   const sessionTitleNode = header.sessionTitle ? (
     <>
@@ -137,7 +139,7 @@ function ClusterSessionTitle({ header, options }: { header: ActivityStreamRowIte
     <>
       <MessageSquare size={13.5} className="shrink-0 text-[var(--studio-icon-muted)]" />
       <span className="truncate font-medium text-[12.5px] text-[var(--studio-text-secondary)]">
-        {en ? 'Untitled session' : '未命名会话'}
+        {s.usageWbSessionUntitled}
       </span>
     </>
   );
@@ -147,7 +149,7 @@ function ClusterSessionTitle({ header, options }: { header: ActivityStreamRowIte
       <div className="min-w-0 flex-1 overflow-hidden">
         <ActivitySessionCopyButton
           sessionId={headerSessionId}
-          en={en}
+          language={language}
           copied={copiedSessionId === headerSessionId}
           isPrivacyMode={header.isPrivacyMode}
           sessionTitle={header.sessionTitle}
@@ -166,7 +168,7 @@ function ClusterHeader({ group, options, isCollapsed, onToggle }: {
   isCollapsed: boolean;
   onToggle: () => void;
 }) {
-  const { en, labels, searchTerm = '' } = options;
+  const { s, labels, searchTerm = '' } = options;
   const header = group.headerItem;
   const ClientIcon = clientSourceIcon(header.clientKind);
   const hasMultiple = group.entries.length > 1;
@@ -214,17 +216,17 @@ function ClusterHeader({ group, options, isCollapsed, onToggle }: {
         {header.isSubagent && (
           <span
             className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-[1px] text-[11.5px] font-semibold border studio-badge-info select-none"
-            title={labels?.subagentTitle || (en ? 'Subagent session' : '该请求来自子代理（Subagent）会话')}
+            title={labels?.subagentTitle || s.activityBadgeSubagentTitle}
           >
             <Bot size={11.5} className="shrink-0" />
-            <span>{labels?.subagent || (en ? 'Subagent' : '子代理')}</span>
+            <span>{labels?.subagent || s.activityBadgeSubagent}</span>
           </span>
         )}
       </div>
 
       {hasMultiple && (
         <span className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-mono font-semibold bg-[color-mix(in_srgb,var(--md-sys-color-surface)_85%,transparent)] border border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_65%,transparent)] text-[var(--studio-text-secondary)] select-none">
-          <span>{group.entries.length} {en ? (group.entries.length === 1 ? 'item' : 'items') : '条'}</span>
+          <span>{interpolateMessage(s.activityClusterCount, { count: group.entries.length })}</span>
           <ChevronDown
             size={12}
             className={`transition-transform duration-150 ${isCollapsed ? '-rotate-90' : ''}`}
@@ -238,7 +240,7 @@ function ClusterHeader({ group, options, isCollapsed, onToggle }: {
 const DEFAULT_VISIBLE_CLUSTER_ITEMS = 5;
 
 function ClusterRows({ group, options, clusterIdentity }: { group: Group; options: RowOptions; clusterIdentity: string }) {
-  const { en } = options;
+  const { s } = options;
   const expanded = useActivityViewStore((st) => Boolean(st.expandedClusterKeys[clusterIdentity]));
   const toggleExpandMore = useActivityViewStore((st) => st.toggleClusterExpanded);
   const isOverflow = group.entries.length > DEFAULT_VISIBLE_CLUSTER_ITEMS;
@@ -284,12 +286,8 @@ function ClusterRows({ group, options, clusterIdentity }: { group: Group; option
           />
           <span>
             {isExpandedMore
-              ? en
-                ? `Show recent ${DEFAULT_VISIBLE_CLUSTER_ITEMS}`
-                : `收起（仅显示最近 ${DEFAULT_VISIBLE_CLUSTER_ITEMS} 条）`
-              : en
-                ? `Show ${hiddenCount} earlier`
-                : `展开其余 ${hiddenCount} 条`}
+              ? interpolateMessage(s.activityClusterCollapse, { count: DEFAULT_VISIBLE_CLUSTER_ITEMS })
+              : interpolateMessage(s.activityClusterExpand, { count: hiddenCount })}
           </span>
         </button>
       )}
@@ -327,7 +325,7 @@ function ClusterCard({ group, options, embedded }: { group: Group; options: RowO
  */
 export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
   entries,
-  en,
+  language,
   mode = 'cluster',
   density = 'compact',
   embedded = false,
@@ -335,7 +333,7 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
   labels,
   onSelectEntry,
 }) => {
-  const { s } = useTranslation();
+  const s = dictionaryFor(language);
   const { copiedKey: copiedSessionId, triggerCopy } = useCopyFeedback(COPY_FEEDBACK_MS.activity);
   const onCopySessionId = useCallback((id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -347,7 +345,7 @@ export const ActivityClusterList: React.FC<ActivityClusterListProps> = ({
     return { mode, actionTier: resolveCompactActionTier(items, false), routeLayout: resolveCompactRouteLayout(items) };
   }, [entries, mode]);
   const hasDatePrefix = useMemo(() => entries.some((e) => e.item.mainTime.includes(' ')), [entries]);
-  const options = { density, en, labels, searchTerm, copiedSessionId, onCopySessionId, onSelectEntry, hasDatePrefix };
+  const options = { density, language, s, labels, searchTerm, copiedSessionId, onCopySessionId, onSelectEntry, hasDatePrefix };
   if (view.mode === 'timeline') {
     return (
       <div

@@ -59,10 +59,11 @@ function SessionCalls({ session, t }: SessionCallsProps) {
 }
 
 interface SessionCardTelemetryProps extends SessionCallsProps {
+  language: TranslationContext['language'];
   contextProfile?: ModelContextProfile;
 }
 
-function SessionContextUsage({ session, contextProfile, t }: SessionCardTelemetryProps) {
+function SessionContextUsage({ session, contextProfile, t, language }: SessionCardTelemetryProps) {
   const ctxTokens = session.contextTokens || 0;
   const totalTokens = session.totalTokens || 0;
   const limit = contextProfile?.workingLimit ?? session.contextBreakdown?.context_limit;
@@ -89,15 +90,15 @@ function SessionContextUsage({ session, contextProfile, t }: SessionCardTelemetr
           className="flex-row-reverse !px-0.5 !py-0.5 rounded-md hover:bg-[var(--md-sys-color-surface-variant)]/80"
         >
           <span className={`text-[11.5px] font-mono tabular-nums leading-none ${contextToneClass}`}>
-            Ctx {formatCompactTokens(ctxTokens)}
+            {t('trayDispatchContextShort')} {formatCompactTokens(ctxTokens)}
           </span>
         </ContextUsageIndicator>
       ) : totalTokens > 0 ? (
         <span
           className={`text-[11.5px] font-mono tabular-nums ${contextToneClass}`}
-          title={t('sessionsCumulativeTokens', { tokens: totalTokens.toLocaleString() })}
+          title={t('sessionsCumulativeTokens', { tokens: totalTokens.toLocaleString(language) })}
         >
-          {formatCompactTokens(totalTokens)} tok
+          {formatCompactTokens(totalTokens)} {t('quotaValueTokenUnit')}
         </span>
       ) : (
         <span className="text-[var(--studio-text-muted)] opacity-60">—</span>
@@ -106,7 +107,7 @@ function SessionContextUsage({ session, contextProfile, t }: SessionCardTelemetr
   );
 }
 
-export function SessionCardTelemetry({ session, contextProfile, t }: SessionCardTelemetryProps) {
+export function SessionCardTelemetry({ session, contextProfile, t, language }: SessionCardTelemetryProps) {
   const sizeText = useMemo(() => formatBytes(session.sizeBytes), [session.sizeBytes]);
   const hasSize = (session.sizeBytes || 0) > 0;
   const isLargeFile = (session.sizeBytes || 0) >= LARGE_SESSION_MB * BYTES_PER_MIB;
@@ -120,7 +121,7 @@ export function SessionCardTelemetry({ session, contextProfile, t }: SessionCard
       <SessionCalls session={session} t={t} />
 
       {/* 2. 上下文水位（圆环右置与日志页同源，对称间距避免贴线） */}
-      <SessionContextUsage session={session} contextProfile={contextProfile} t={t} />
+      <SessionContextUsage session={session} contextProfile={contextProfile} t={t} language={language} />
 
       {/* 3. 文件体积 */}
       <StudioTooltip text={sizeTooltip} enabled={hasSize} delay={380} className="inline-flex shrink-0">

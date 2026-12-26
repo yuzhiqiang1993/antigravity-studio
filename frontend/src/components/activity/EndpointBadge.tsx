@@ -104,16 +104,12 @@ export function EndpointBadge({
   label,
   category,
   target,
-  retryCount,
   retryLabel,
-  en,
 }: {
   label: string;
   category: ActivityEndpointVisualCategory;
   target?: string | null;
-  retryCount?: number;
   retryLabel?: string;
-  en?: boolean;
 }) {
   const style = ENDPOINT_VISUAL_STYLES[category] || ENDPOINT_VISUAL_STYLES.default;
   const Icon = style.icon;
@@ -127,10 +123,10 @@ export function EndpointBadge({
         <Icon size={12} className="shrink-0" />
         <span className="truncate">{label}</span>
       </span>
-      {(retryCount ?? 0) > 0 && (
+      {retryLabel && (
         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11px] font-bold studio-badge-warning shrink-0">
           <RefreshCw size={11} className="shrink-0" />
-          <span>{retryLabel ?? (en ? `Retry ${retryCount}` : `重试 ${retryCount}`)}</span>
+          <span>{retryLabel}</span>
         </span>
       )}
     </div>

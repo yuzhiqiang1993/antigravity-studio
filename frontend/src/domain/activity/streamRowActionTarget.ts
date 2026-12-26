@@ -1,5 +1,5 @@
-import { parseActivityExtraMetadata } from './activityMetadata';
-import { classifyAgentAction } from './endpointClassifier';
+import { parseActivityExtraMetadata } from './activityMetadata.ts';
+import { classifyAgentAction } from './endpointClassifier.ts';
 
 /** 提取动作的操作目标（如读写的文件名、审查的目标命令等） */
 export function extractActionTarget(

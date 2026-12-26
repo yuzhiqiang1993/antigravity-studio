@@ -2,6 +2,7 @@
  * Overview 全景调度驾驶舱基础领域模型与会话载荷归一化工具。
  */
 
+import { normalizeLanguage } from '../../i18n/language.ts';
 import type { ContextBreakdown } from '../../types/ipc';
 import { composeModelLabel, resolveCapturedModelName } from './modelIdentity.ts';
 import type { ModelDisplayNameConfig } from '../model/modelDisplayName.ts';
@@ -9,6 +10,9 @@ import type { HostKey } from '../../types';
 import { HOST_DISPLAY_NAME, normalizeHostKey } from '../host/hostIdentity.ts';
 
 export * from '../host/hostIdentity.ts';
+
+/** 保留历史聚合键，渲染时再翻译。 */
+export const UNKNOWN_CLIENT = 'Unknown Client';
 
 // =============================================================================
 // 会话流转阶段（1:1 对齐 SessionFlowPhase）
@@ -325,7 +329,7 @@ function normalizeTopologySession(
       sourceHost ? HOST_DISPLAY_NAME[sourceHost] : '',
       raw.source_host,
       raw.client,
-      'Unknown Client',
+      UNKNOWN_CLIENT,
     ),
     requestId,
     isSubagent: Boolean(raw.is_subagent ?? raw.isSubagent),
@@ -424,8 +428,8 @@ export function formatClockTime(timestampMs: number): string {
 }
 
 /** 千分位整数格式化 */
-export function formatGroupedInt(value: number): string {
-  return Math.trunc(Number.isFinite(value) ? value : 0).toLocaleString('en-US');
+export function formatGroupedInt(value: number, language?: string): string {
+  return Math.trunc(Number.isFinite(value) ? value : 0).toLocaleString(normalizeLanguage(language));
 }
 
 /** 解析后端 `avg_latency_text`（如 "1.4 s" / "320ms" / "--"）为数值 + 单位 */

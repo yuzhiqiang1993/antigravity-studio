@@ -84,7 +84,7 @@ function useComposerActions() {
       if (res.ok) {
         notify.success(t('composerHudEnableDebugSuccess', { name: hostName }));
       } else {
-        notify.error(t('composerHudEnableDebugFailed', { error: res.error || 'Unknown error' }));
+        notify.error(t('composerHudEnableDebugFailed', { error: res.error || t('commonUnknownError') }));
       }
     },
     [t],
@@ -100,7 +100,7 @@ function useComposerActions() {
           notify.success(s.composerHudInjectSuccess);
         }
       } else {
-        notify.error(t('composerHudInjectFailed', { error: res.error || 'Unknown error' }));
+        notify.error(t('composerHudInjectFailed', { error: res.error || t('commonUnknownError') }));
       }
     },
     [s.composerHudInjectPending, s.composerHudInjectSuccess, t],
@@ -112,7 +112,7 @@ function useComposerActions() {
       if (res.ok) {
         notify.success(s.composerHudStopSuccess);
       } else {
-        notify.error(t('composerHudStopFailed', { error: res.error || 'Unknown error' }));
+        notify.error(t('composerHudStopFailed', { error: res.error || t('commonUnknownError') }));
       }
     },
     [s.composerHudStopSuccess, t],
@@ -129,7 +129,7 @@ function useComposerActions() {
         notify.warning(s.composerHudConfigUnconfirmed);
         return true;
       }
-      notify.error(t('composerHudConfigSaveFailed', { error: res.error || 'Unknown error' }));
+      notify.error(t('composerHudConfigSaveFailed', { error: res.error || t('commonUnknownError') }));
       return false;
     },
     [s.composerHudConfigSaved, s.composerHudConfigUnconfirmed, t],

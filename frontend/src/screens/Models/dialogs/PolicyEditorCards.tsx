@@ -185,6 +185,7 @@ export const CustomFieldCard: React.FC<{
   onValueChange: (value: string) => void;
   helperText: string;
 }> = ({ title, badgeText, description, unit, onUnitChange, inputValue, onValueChange, helperText }) => {
+  const { s } = useTranslation();
   const [focused, setFocused] = useState(false);
 
   return (
@@ -260,7 +261,7 @@ export const CustomFieldCard: React.FC<{
                     : 'var(--md-sys-color-on-surface-variant)',
                 }}
               >
-                {mode === 'TOKENS' ? 'Tokens' : '%'}
+                {mode === 'TOKENS' ? s.modelsTokenUnit : '%'}
               </button>
             );
           })}

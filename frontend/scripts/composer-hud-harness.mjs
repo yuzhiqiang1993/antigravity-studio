@@ -1,11 +1,7 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
+import { assembleHudSource } from './build-hud.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const hudSourcePath = path.resolve(__dirname, '../../pkg/host/composer_hud.js');
-export const hudSource = fs.readFileSync(hudSourcePath, 'utf8');
+export const hudSource = assembleHudSource();
 
 export function createFakeDOMSandbox(options = {}) {
   const listeners = new Map();

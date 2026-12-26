@@ -728,6 +728,11 @@ test('HUD perf popover refines decision reason copy without duplicate email in z
   const reasonNode = topHud.querySelector('.agy-studio-hud-hop-reason');
   assert.equal(reasonNode?.textContent, '按周重置时间优先');
   assert.equal(reasonNode?.classList.contains('is-hidden'), false);
+  env.window.__studioOnMetricsUpdate({ request_refresh: true, language: 'ja-JP' });
+  env.flushRAF();
+  assert.equal(reasonNode.textContent, 'Earliest weekly reset');
+  assert.equal(topHud.querySelector('.agy-studio-hud-strategy-tag').textContent, 'Reset First');
+  assert.doesNotMatch(topHud.textContent, /[\u4e00-\u9fff]/);
 
   env.window.__studioOnMetricsUpdate({
     conversation_id: convId,

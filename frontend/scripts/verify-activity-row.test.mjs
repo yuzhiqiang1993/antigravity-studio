@@ -100,10 +100,10 @@ test('activity purpose triggers and verdicts follow the active dictionary', () =
     compression_state: 'agent_monitoring',
     extra_metadata_json: JSON.stringify({ pending_tool: 'search', step_number: 2, severity: 8, confidence: 7 }),
   });
-  const zh = resolveActivityPurposeMeta(request, '', false, ZH_DICT);
+  const zh = resolveActivityPurposeMeta(request, '', 'zh-CN', ZH_DICT);
   assert.equal(zh.purposeTriggerReason, '主代理准备调用 search 前自动触发护栏评估 · 步 #2');
   assert.equal(zh.verdictText, '需确认 · 风险 8/10 · 置信度 7/10');
-  const en = resolveActivityPurposeMeta({ ...request, compression_state: 'web_search' }, '', true, EN_DICT);
+  const en = resolveActivityPurposeMeta({ ...request, compression_state: 'web_search' }, '', 'en-US', EN_DICT);
   assert.equal(en.purposeTriggerReason, 'Background search engine query for assistant');
 });
 
@@ -118,11 +118,11 @@ test('model cells keep request, sent model and observed response distinct in bot
           provider_model_id: 'configured-alias', response_model_id: response }),
         extra_metadata_json: JSON.stringify({ upstream_model_id: 'forwarded-alias' }),
       });
-      const item = buildStreamRowFromActivityLog({ log: request, en: false, isPrivacyMode: false, modelConfig: null, officialCatalog: null });
+      const item = buildStreamRowFromActivityLog({ log: request, language: 'zh-CN', isPrivacyMode: false, modelConfig: null, officialCatalog: null });
       const observed = response === 'reported-version';
       for (const density of ['compact', 'detailed']) {
         const html = renderToStaticMarkup(React.createElement(ActivityClusterList, {
-          entries: [{ key: item.id, item }], en: false, mode: 'timeline', density,
+          entries: [{ key: item.id, item }], language: 'zh-CN', mode: 'timeline', density,
         }));
         assert.ok(html.includes(`调用模型：Model A (High)\n发给服务商：forwarded-alias\n实际响应模型：${observed ? response : '未记录'}`));
         assert.equal(html.includes('→ reported-version'), observed && density === 'detailed');
@@ -137,7 +137,7 @@ test('model cells keep request, sent model and observed response distinct in bot
 });
 
 test('overview and activity render the same BYOK model, live metrics and subagent status', () => {
-  const opts = { en: false, isPrivacyMode: false, modelConfig: null, officialCatalog: null };
+  const opts = { language: 'zh-CN', isPrivacyMode: false, modelConfig: null, officialCatalog: null };
   const rawPending = log({ id: 'live-byok', status_code: 0, duration_ms: 0, timestamp: 1000,
     path: '/v1/responses', session_id: 'parent::child' });
   const sessions = normalizeTopologySessions([{
@@ -176,7 +176,7 @@ test('unknown metrics stay absent, known zero stays visible', () => {
   assert.equal(activityTotalTokens(log({ total_tokens: 0 })), 0);
   assert.equal(activityTotalTokens(log({ input_tokens: 1200, output_tokens: 35, cache_read_tokens: 400 })), 1635);
   assert.equal(activityTokenLabel(1200), '1.2k');
-  const tooltip = activityTokenTooltip(log({ input_tokens: 100, cache_read_tokens: 100 }), 200);
+  const tooltip = activityTokenTooltip(log({ input_tokens: 100, cache_read_tokens: 100 }), 200, 'zh-CN');
   assert.match(tooltip, /输出: —/);
   assert.match(tooltip, /缓存命中率: 50%/);
   assert.match(tooltip, /总计: 200/);
@@ -242,10 +242,8 @@ test('prompt optimization uses the same purpose, badge and session for official 
     assert.equal(resolveActivityEndpoint(request.path).category, 'ai_chat');
     assert.equal(parseActivityPurposeDetail(request).promptOptimizeOperationId, 'op-1');
     assert.equal(parseActivityPurposeDetail(request).subtype, 'prompt_optimize');
-    for (const en of [false, true]) {
-      const dict = en ? EN_ACTIVITY : ZH_ACTIVITY;
-      const expected = en ? 'Prompt Optimization' : '提示词优化';
-      const rowParams = { en, isPrivacyMode: false, modelConfig: null, officialCatalog: null };
+    for (const [language, dict, expected] of [['zh-CN', ZH_DICT, '提示词优化'], ['en-US', EN_DICT, 'Prompt Optimization']]) {
+      const rowParams = { language, isPrivacyMode: false, modelConfig: null, officialCatalog: null };
       const row = buildStreamRowFromActivityLog({ ...rowParams, log: request });
       assert.equal(row.phaseLabel, expected);
       assert.equal(row.visualCategory, 'prompt_optimize');
@@ -256,18 +254,18 @@ test('prompt optimization uses the same purpose, badge and session for official 
       assert.equal(row.totalTokens, null);
       assert.equal(row.inputTokens, null);
       assert.equal(row.outputTokens, null);
-      assert.match(row.tokenTooltip, en ? /Total: —/ : /总计: —/);
-      assert.equal(buildCompressionFilterLabels(en).prompt_optimize, expected);
-      const purpose = resolveActivityPurposeMeta(request, '', en, en ? EN_DICT : ZH_DICT);
+      assert.match(row.tokenTooltip, language === 'en-US' ? /Total: —/ : /总计: —/);
+      assert.equal(buildCompressionFilterLabels(language).prompt_optimize, expected);
+      const purpose = resolveActivityPurposeMeta(request, '', language, dict);
       assert.equal(purpose.showPurposeSection, true);
       assert.equal(purpose.compressionText, dict.activityContextPromptOptimizeDesc);
-      assert.match(purpose.compressionText, en ? /Prompt optimization/i : /提示词优化/);
+      assert.match(purpose.compressionText, language === 'en-US' ? /Prompt optimization/i : /提示词优化/);
       assert.equal(purpose.sessionTitle, '');
       const titled = { ...request, session_title: '  当前会话  ' };
-      assert.equal(resolveActivityPurposeMeta(titled, '父会话', en, en ? EN_DICT : ZH_DICT).sessionTitle, '当前会话');
+      assert.equal(resolveActivityPurposeMeta(titled, '父会话', language, dict).sessionTitle, '当前会话');
       const inherited = { ...request, session_title: ' ', extra_metadata_json: JSON.stringify({ parent_session_id: 'parent' }) };
-      assert.equal(resolveActivityPurposeMeta(inherited, ' 父会话 ', en, en ? EN_DICT : ZH_DICT).sessionTitle, '父会话');
-      assert.equal(resolveActivityTokenMetrics(request, null, null, en).displayTotalTokens, null);
+      assert.equal(resolveActivityPurposeMeta(inherited, ' 父会话 ', language, dict).sessionTitle, '父会话');
+      assert.equal(resolveActivityTokenMetrics(request, null, null, language).displayTotalTokens, null);
       assert.equal(buildStreamRowFromActivityLog({
         ...rowParams, log: { ...request, status_code: 0 },
         activeSession: { phase: 'THINKING', actionKind: 'thinking' },
@@ -285,7 +283,7 @@ test('prompt optimization uses the same purpose, badge and session for official 
       assert.equal(groups.length, 1);
       assert.equal(groups[0].headerItem.id, 'main', 'auxiliary model must not become the primary route');
       assert.equal(groups[0].entries.length, 2);
-      assert.match(renderToStaticMarkup(React.createElement(ActivityClusterList, { entries, en })), new RegExp(expected));
+      assert.match(renderToStaticMarkup(React.createElement(ActivityClusterList, { entries, language })), new RegExp(expected));
     }
   }
   assert.equal(parseActivityPurposeDetail({ extra_metadata_json: '{invalid' }), null);
@@ -346,17 +344,16 @@ test('BYOK activity keeps the request-time window and only renders known diagnos
     }),
   });
   const config = { provider_model_bindings: [{ binding_id: 'b', provider_model_id: 'example', token_limits: { context_window: 512000 } }] };
-  const row = buildStreamRowFromActivityLog({ log: request, en: false, isPrivacyMode: false, modelConfig: config });
+  const row = buildStreamRowFromActivityLog({ log: request, language: 'zh-CN', isPrivacyMode: false, modelConfig: config });
   assert.equal(row.contextLimitProfile.workingLimit, 224000);
-  const metrics = resolveActivityTokenMetrics(request, config, null, false);
+  const metrics = resolveActivityTokenMetrics(request, config, null, 'zh-CN');
   assert.equal(metrics.contextUsagePercent, 50);
   assert.equal(metrics.resolvedContextUsage.compressionThreshold, 200000);
   assert.equal(metrics.cacheHitRate, null);
   const scaffold = spyOn(dialogScaffold, 'StudioDialogScaffold').mockImplementation(({ children }) => children);
   try {
-    for (const en of [false, true]) {
-      theme.language = en ? 'en-US' : 'zh-CN';
-      const dict = en ? EN_ACTIVITY : ZH_ACTIVITY;
+    for (const [language, dict] of [['zh-CN', ZH_ACTIVITY], ['en-US', EN_ACTIVITY]]) {
+      theme.language = language;
       const html = renderToStaticMarkup(React.createElement(ActivityDetailDialog, {
         log: request, loadingPayload: false, isPrivacyMode: true, onClose() {},
       }));
@@ -380,9 +377,8 @@ test('prompt optimization details retain developer-only payloads and never claim
   const scaffold = spyOn(dialogScaffold, 'StudioDialogScaffold').mockImplementation(({ title, subtitle, children, actions }) =>
     React.createElement('section', null, title, subtitle, children, actions));
   try {
-    for (const en of [false, true]) {
-      themeSnapshot.language = en ? 'en-US' : 'zh-CN';
-      const dict = en ? EN_ACTIVITY : ZH_ACTIVITY;
+    for (const [language, dict] of [['zh-CN', ZH_ACTIVITY], ['en-US', EN_ACTIVITY]]) {
+      themeSnapshot.language = language;
       for (const developerMode of [false, true]) {
         configSnapshot.config = { developer_mode: developerMode };
         const html = renderToStaticMarkup(React.createElement(ActivityDetailDialog, {
@@ -409,8 +405,8 @@ test('prompt optimization details retain developer-only payloads and never claim
         onChange() {}, onResetAll() {}, onDismiss() {},
       }));
       assert.ok(html.includes(dict.activityFilterPurpose));
-      assert.ok(html.includes(en ? 'Prompt Optimization' : '提示词优化'));
-      assert.match(html, en ? /1 selected/ : /已选 1 项/);
+      assert.ok(html.includes(language === 'en-US' ? 'Prompt Optimization' : '提示词优化'));
+      assert.match(html, language === 'en-US' ? /1 selected/ : /已选 1 项/);
     }
   } finally {
     scaffold.mockRestore();
@@ -486,7 +482,7 @@ test('activityAccountTooltip formats relayed and direct dispatches 1:1 with over
     routed_account_email: 'bob.serving@example.com',
     extra_metadata_json: JSON.stringify({ decision_reason: 'Selected by earliest weekly reset priority' }),
   });
-  const relayedTipZh = activityAccountTooltip(relayedLog, '重置优先', false);
+  const relayedTipZh = activityAccountTooltip(relayedLog, '重置优先', 'zh-CN');
   assert.equal(
     relayedTipZh,
     [
@@ -498,7 +494,7 @@ test('activityAccountTooltip formats relayed and direct dispatches 1:1 with over
     ].join('\n'),
   );
 
-  const relayedTipEn = activityAccountTooltip(relayedLog, 'Reset First', true);
+  const relayedTipEn = activityAccountTooltip(relayedLog, 'Reset First', 'en-US');
   assert.equal(
     relayedTipEn,
     [
@@ -515,7 +511,7 @@ test('activityAccountTooltip formats relayed and direct dispatches 1:1 with over
     routed_account_email: 'bob.serving@example.com',
     extra_metadata_json: JSON.stringify({ decision_reason: 'Reused sticky session binding' }),
   });
-  const directTipZh = activityAccountTooltip(directLog, '粘性会话', false);
+  const directTipZh = activityAccountTooltip(directLog, '粘性会话', 'zh-CN');
   assert.equal(
     directTipZh,
     [
@@ -528,7 +524,7 @@ test('activityAccountTooltip formats relayed and direct dispatches 1:1 with over
   const privacyTip = activityAccountTooltip(
     relayedLog,
     '重置优先',
-    false,
+    'zh-CN',
     (email) => displayActivityEmail(email, true),
     true,
   );
@@ -557,11 +553,11 @@ test('activity details present review verdicts, checkpoints and generated titles
   assert.equal(parsed?.stepNumber, 1);
   assert.equal(parsed?.severity, 0);
 
-  for (const [en, dict] of [[false, ZH_DICT], [true, EN_DICT]]) {
-    const review = resolveActivityPurposeMeta(monitoringLog, '', en, dict);
+  for (const [language, dict] of [['zh-CN', ZH_DICT], ['en-US', EN_DICT]]) {
+    const review = resolveActivityPurposeMeta(monitoringLog, '', language, dict);
     assert.equal(review.compressionText, dict.activityContextAgentReviewDesc);
     assert.equal(review.inspectTargetText, 'run_command (git status)');
-    assert.match(review.purposeTriggerReason, en ? /Step #1/ : /步 #1/);
+    assert.match(review.purposeTriggerReason, language === 'en-US' ? /Step #1/ : /步 #1/);
     assert.equal(review.verdictText, `${dict.activityVerdictPassed} · ${dict.activityVerdictRisk} 0/10`);
   }
 
@@ -573,8 +569,8 @@ test('activity details present review verdicts, checkpoints and generated titles
       parent_session_id: 'c0de0001-0000-4000-8000-000000000001',
     }),
   });
-  for (const [en, dict] of [[false, ZH_DICT], [true, EN_DICT]]) {
-    const summary = resolveActivityPurposeMeta(compressionLog, '', en, dict);
+  for (const [language, dict] of [['zh-CN', ZH_DICT], ['en-US', EN_DICT]]) {
+    const summary = resolveActivityPurposeMeta(compressionLog, '', language, dict);
     assert.equal(summary.compressionText, `${dict.activityContextCompressionTaskDesc} [#3]`);
     assert.equal(summary.purpose.parentSessionId, 'c0de0001-0000-4000-8000-000000000001');
   }
@@ -586,8 +582,8 @@ test('activity details present review verdicts, checkpoints and generated titles
       generated_title: '排查 gemini 3.5 调度',
     }),
   });
-  for (const [en, dict] of [[false, ZH_DICT], [true, EN_DICT]]) {
-    const title = resolveActivityPurposeMeta(titleLog, '', en, dict);
+  for (const [language, dict] of [['zh-CN', ZH_DICT], ['en-US', EN_DICT]]) {
+    const title = resolveActivityPurposeMeta(titleLog, '', language, dict);
     assert.equal(title.compressionText, dict.activityContextTitleGenDesc);
     assert.equal(title.purpose.generatedTitle, '排查 gemini 3.5 调度');
   }
@@ -598,30 +594,30 @@ test('endpointClassifier recognizes agent_monitoring, second review, and chapter
     compression_state: 'agent_monitoring',
     extra_metadata_json: JSON.stringify({ is_second_review: false }),
   };
-  assert.equal(resolveEndpointPhaseLabel(firstReview, false), '安全审查');
-  assert.equal(resolveEndpointPhaseLabel(firstReview, true), 'Safety Review');
+  assert.equal(resolveEndpointPhaseLabel(firstReview, 'zh-CN'), '安全审查');
+  assert.equal(resolveEndpointPhaseLabel(firstReview, 'en-US'), 'Safety Review');
 
   const secondReview = {
     compression_state: 'agent_monitoring',
     extra_metadata_json: JSON.stringify({ is_second_review: true }),
   };
-  assert.equal(resolveEndpointPhaseLabel(secondReview, false), '安全复审');
-  assert.equal(resolveEndpointPhaseLabel(secondReview, true), 'Safety Re-review');
+  assert.equal(resolveEndpointPhaseLabel(secondReview, 'zh-CN'), '安全复审');
+  assert.equal(resolveEndpointPhaseLabel(secondReview, 'en-US'), 'Safety Re-review');
 
   const chapterTitle = {
     compression_state: 'chapter_title',
   };
-  assert.equal(resolveEndpointPhaseLabel(chapterTitle, false), '章节标题');
-  assert.equal(resolveEndpointPhaseLabel(chapterTitle, true), 'Chapter Title');
+  assert.equal(resolveEndpointPhaseLabel(chapterTitle, 'zh-CN'), '章节标题');
+  assert.equal(resolveEndpointPhaseLabel(chapterTitle, 'en-US'), 'Chapter Title');
 
-  const zhFilters = buildCompressionFilterLabels(false);
+  const zhFilters = buildCompressionFilterLabels('zh-CN');
   assert.equal(zhFilters.agent_monitoring, '安全审查');
   assert.equal(zhFilters.chapter_title, '章节标题');
   assert.equal(zhFilters.title_generation, '生成标题');
   assert.equal(zhFilters.terminal_classifier, '终端检测');
   assert.equal(zhFilters.compression_task, '上下文压缩');
 
-  const enFilters = buildCompressionFilterLabels(true);
+  const enFilters = buildCompressionFilterLabels('en-US');
   assert.equal(enFilters.agent_monitoring, 'Safety Review');
   assert.equal(enFilters.chapter_title, 'Chapter Title');
   assert.equal(enFilters.title_generation, 'Session Title');
@@ -645,7 +641,7 @@ test('activityCompressionMetrics extracts before and after tokens with reduction
     }),
   });
 
-  const taskMetrics = activityCompressionMetrics(taskLog, false);
+  const taskMetrics = activityCompressionMetrics(taskLog, 'zh-CN');
   assert.equal(taskMetrics?.beforeTokens, 259073);
   assert.equal(taskMetrics?.afterTokens, 33833);
   assert.equal(taskMetrics?.reductionPercent, 87);
@@ -656,8 +652,8 @@ test('activityCompressionMetrics extracts before and after tokens with reduction
   assert.match(taskMetrics?.tooltip || '', /释放上下文: 225,240 tokens \(压缩率 87%\)/);
   assert.match(taskMetrics?.tooltip || '', /摘要输出: 5,121 tokens/);
 
-  for (const [en, dict] of [[false, ZH_DICT], [true, EN_DICT]]) {
-    const task = resolveActivityPurposeMeta(taskLog, '', en, dict);
+  for (const [language, dict] of [['zh-CN', ZH_DICT], ['en-US', EN_DICT]]) {
+    const task = resolveActivityPurposeMeta(taskLog, '', language, dict);
     assert.equal(task.compressionText, `${dict.activityContextCompressionTaskDesc} [#2]`);
     assert.equal(task.purpose.parentSessionId.slice(0, 8), 'c0de0001');
     assert.equal(task.compressionMetrics.summaryLabel, '259.1k → 33.8k (-87%)');
@@ -675,7 +671,7 @@ test('activityCompressionMetrics extracts before and after tokens with reduction
       parent_session_id: 'c0de0001-0000-4000-8000-000000000001',
     }),
   });
-  const legacyMetrics = activityCompressionMetrics(legacyTaskLog, false);
+  const legacyMetrics = activityCompressionMetrics(legacyTaskLog, 'zh-CN');
   assert.equal(legacyMetrics?.beforeTokens, 260000);
   assert.equal(legacyMetrics?.afterTokens, null);
   assert.equal(legacyMetrics?.summaryLabel, '压缩前 260k · 摘要 4.2k');
@@ -692,13 +688,13 @@ test('activityCompressionMetrics extracts before and after tokens with reduction
       compression_task_log_id: 'req_compress_1',
     }),
   });
-  const resumedMetrics = activityCompressionMetrics(resumedTurnLog, false);
+  const resumedMetrics = activityCompressionMetrics(resumedTurnLog, 'zh-CN');
   assert.equal(resumedMetrics?.justHappened, true);
   assert.equal(resumedMetrics?.beforeTokens, 259073);
   assert.equal(resumedMetrics?.afterTokens, 33833);
   assert.equal(resumedMetrics?.summaryLabel, '259.1k → 33.8k (-87%)');
-  for (const [en, dict] of [[false, ZH_DICT], [true, EN_DICT]]) {
-    const resumed = resolveActivityPurposeMeta(resumedTurnLog, '', en, dict);
+  for (const [language, dict] of [['zh-CN', ZH_DICT], ['en-US', EN_DICT]]) {
+    const resumed = resolveActivityPurposeMeta(resumedTurnLog, '', language, dict);
     assert.equal(resumed.compressionText, dict.activityContextCompressedDesc);
     assert.equal(resumed.compressionMetrics.summaryLabel, '259.1k → 33.8k (-87%)');
   }
@@ -771,7 +767,7 @@ test('child session rows in both sources inherit the parent workspace without ex
   const workspace = { name: 'private-project', path: '/private/project' };
   for (const isPrivacyMode of [false, true]) {
     const options = {
-      isPrivacyMode, en: true, modelConfig: null, officialCatalog: null,
+      isPrivacyMode, language: 'en-US', modelConfig: null, officialCatalog: null,
       sessionWorkspaceMap: new Map([['parent', workspace]]),
     };
     const rows = [
@@ -798,7 +794,7 @@ test('in-flight activity rows and ticker dispatches keep unified real-time actio
   assert.equal(
     buildStreamRowFromTickerDispatch({
       dispatch: baseDispatch,
-      en: false,
+      language: 'zh-CN',
       modelConfig: null,
       officialCatalog: null,
     }).phaseLabel,
@@ -807,7 +803,7 @@ test('in-flight activity rows and ticker dispatches keep unified real-time actio
   assert.equal(
     buildStreamRowFromTickerDispatch({
       dispatch: { ...baseDispatch, actionKind: 'responding' },
-      en: false,
+      language: 'zh-CN',
       modelConfig: null,
       officialCatalog: null,
     }).phaseLabel,
@@ -816,7 +812,7 @@ test('in-flight activity rows and ticker dispatches keep unified real-time actio
   assert.equal(
     buildStreamRowFromTickerDispatch({
       dispatch: { ...baseDispatch, actionKind: 'local_tool', actionLabel: '等待确认', toolCallName: 'run_command' },
-      en: false,
+      language: 'zh-CN',
       modelConfig: null,
       officialCatalog: null,
     }).phaseLabel,
@@ -825,7 +821,7 @@ test('in-flight activity rows and ticker dispatches keep unified real-time actio
   assert.equal(
     buildStreamRowFromTickerDispatch({
       dispatch: { ...baseDispatch, actionKind: 'background_task', backgroundTaskCount: 2, actionTarget: 'CI build' },
-      en: false,
+      language: 'zh-CN',
       modelConfig: null,
       officialCatalog: null,
     }).phaseLabel,
@@ -834,7 +830,7 @@ test('in-flight activity rows and ticker dispatches keep unified real-time actio
   assert.equal(
     buildStreamRowFromTickerDispatch({
       dispatch: { ...baseDispatch, actionKind: 'background_task', backgroundTaskCount: 1, actionTarget: 'CI build' },
-      en: true,
+      language: 'en-US',
       modelConfig: null,
       officialCatalog: null,
     }).phaseLabel,
@@ -843,7 +839,7 @@ test('in-flight activity rows and ticker dispatches keep unified real-time actio
   assert.equal(
     buildStreamRowFromTickerDispatch({
       dispatch: { ...baseDispatch, isPending: false, phase: 'COMPLETED', actionKind: 'responding' },
-      en: false,
+      language: 'zh-CN',
       modelConfig: null,
       officialCatalog: null,
     }).phaseLabel,
@@ -852,7 +848,7 @@ test('in-flight activity rows and ticker dispatches keep unified real-time actio
 
   const pendingLogRow = buildStreamRowFromActivityLog({
     log: log({ id: 'req-1', path: '/v1internal/x:streamGenerateContent', status_code: 0, timestamp: 1000, duration_ms: 0 }),
-    en: false,
+    language: 'zh-CN',
     isPrivacyMode: false,
     modelConfig: null,
     officialCatalog: null,
@@ -862,7 +858,7 @@ test('in-flight activity rows and ticker dispatches keep unified real-time actio
 
   const doneLogRow = buildStreamRowFromActivityLog({
     log: log({ id: 'req-1', path: '/v1internal/x:streamGenerateContent', status_code: 200, timestamp: 1000, duration_ms: 1200 }),
-    en: false,
+    language: 'zh-CN',
     isPrivacyMode: false,
     modelConfig: null,
     officialCatalog: null,
@@ -969,7 +965,7 @@ test('ActivityClusterList compact mode hides intermediate routing while preservi
   const detailedHtml = renderToStaticMarkup(
     React.createElement(ActivityClusterList, {
       entries,
-      en: false,
+      language: 'zh-CN',
       mode: 'cluster',
       density: 'detailed',
     }),
@@ -985,7 +981,7 @@ test('ActivityClusterList compact mode hides intermediate routing while preservi
   const compactClusterHtml = renderToStaticMarkup(
     React.createElement(ActivityClusterList, {
       entries,
-      en: false,
+      language: 'zh-CN',
       mode: 'cluster',
       density: 'compact',
     }),
@@ -1016,7 +1012,7 @@ test('ActivityClusterList compact mode hides intermediate routing while preservi
           },
         },
       ],
-      en: false,
+      language: 'zh-CN',
       mode: 'timeline',
       density: 'compact',
     }),
@@ -1040,16 +1036,16 @@ test('ActivityClusterList compact mode hides intermediate routing while preservi
     },
   ];
   const compactZeroHtml = renderToStaticMarkup(
-    React.createElement(ActivityClusterList, { entries: zeroCacheEntries, en: false, mode: 'timeline', density: 'compact' }),
+    React.createElement(ActivityClusterList, { entries: zeroCacheEntries, language: 'zh-CN', mode: 'timeline', density: 'compact' }),
   );
   const detailedZeroHtml = renderToStaticMarkup(
-    React.createElement(ActivityClusterList, { entries: zeroCacheEntries, en: false, mode: 'timeline', density: 'detailed' }),
+    React.createElement(ActivityClusterList, { entries: zeroCacheEntries, language: 'zh-CN', mode: 'timeline', density: 'detailed' }),
   );
   const compactNullHtml = renderToStaticMarkup(
-    React.createElement(ActivityClusterList, { entries: nullCacheEntries, en: false, mode: 'timeline', density: 'compact' }),
+    React.createElement(ActivityClusterList, { entries: nullCacheEntries, language: 'zh-CN', mode: 'timeline', density: 'compact' }),
   );
   const detailedNullHtml = renderToStaticMarkup(
-    React.createElement(ActivityClusterList, { entries: nullCacheEntries, en: false, mode: 'timeline', density: 'detailed' }),
+    React.createElement(ActivityClusterList, { entries: nullCacheEntries, language: 'zh-CN', mode: 'timeline', density: 'detailed' }),
   );
   assert.match(compactZeroHtml, />0%</);
   assert.match(detailedZeroHtml, />0%</);
@@ -1153,7 +1149,7 @@ test('compact layout adapts action width by content tier, scales for wide viewpo
 
   const tooltip = buildSessionCopyTooltip(
     'sess-abcdef123456',
-    false,
+    'zh-CN',
     false,
     false,
     '为宿主注入上下文，实时显示当前模型和调度明细',
@@ -1162,7 +1158,7 @@ test('compact layout adapts action width by content tier, scales for wide viewpo
   assert.match(tooltip, /^为宿主注入上下文，实时显示当前模型和调度明细\n项目: integration-sample-repo\n点击复制会话 ID\nID: sess-abcdef123456$/);
 
   assert.equal(
-    buildSessionCopyTooltip('sess-abcdef123456', false, true, false, '为宿主注入上下文'),
+    buildSessionCopyTooltip('sess-abcdef123456', 'zh-CN', true, false, '为宿主注入上下文'),
     '已复制',
   );
 });
@@ -1185,7 +1181,7 @@ test('Option B: subagents with distinct child IDs merge into parent card and dis
       model_id: 'gemini-4-flash',
       routed_account_email: 'worker@example.test',
     }),
-    en: false,
+    language: 'zh-CN',
     isPrivacyMode: false,
     modelConfig: null,
     officialCatalog: null,
@@ -1208,7 +1204,7 @@ test('Option B: subagents with distinct child IDs merge into parent card and dis
         subagent_task: '审查聚类逻辑与边界条件',
       }),
     }),
-    en: false,
+    language: 'zh-CN',
     isPrivacyMode: false,
     modelConfig: null,
     officialCatalog: null,
@@ -1227,7 +1223,7 @@ test('Option B: subagents with distinct child IDs merge into parent card and dis
       model_id: 'gemini-4-flash',
       routed_account_email: 'worker@example.test',
     }),
-    en: false,
+    language: 'zh-CN',
     isPrivacyMode: false,
     modelConfig: null,
     officialCatalog: null,
@@ -1256,7 +1252,7 @@ test('Option B: subagents with distinct child IDs merge into parent card and dis
   const detailedHtml = renderToStaticMarkup(
     React.createElement(ActivityClusterList, {
       entries,
-      en: false,
+      language: 'zh-CN',
       mode: 'cluster',
       density: 'detailed',
     }),
@@ -1277,7 +1273,7 @@ test('Option B: subagents with distinct child IDs merge into parent card and dis
   const compactHtml = renderToStaticMarkup(
     React.createElement(ActivityClusterList, {
       entries,
-      en: false,
+      language: 'zh-CN',
       mode: 'cluster',
       density: 'compact',
     }),
@@ -1290,7 +1286,7 @@ test('Option B: subagents with distinct child IDs merge into parent card and dis
   assert.equal(bodyPart.match(/role="status"/g)?.length, 1);
   for (const density of ['compact', 'detailed']) {
     const timeline = renderToStaticMarkup(React.createElement(ActivityClusterList, {
-      entries, en: false, mode: 'timeline', density,
+      entries, language: 'zh-CN', mode: 'timeline', density,
     }));
     assert.equal(timeline.match(/studio-dot-ripple/g)?.length, 1);
     assert.equal(timeline.match(/role="status"/g)?.length, 1);
@@ -1330,7 +1326,7 @@ test('flicker-free refresh: stable cluster group key + useSmoothListMotion preve
   const html = renderToStaticMarkup(
     React.createElement(ActivityClusterList, {
       entries: [mk('b', 200), mk('a', 100)],
-      en: false,
+      language: 'zh-CN',
       mode: 'timeline',
       density: 'compact',
     }),
@@ -1406,7 +1402,7 @@ test('expanded or collapsed cluster card preserves its exact state when new logs
   const defaultHtml = renderToStaticMarkup(
     React.createElement(ActivityClusterList, {
       entries: initial11,
-      en: false,
+      language: 'zh-CN',
       mode: 'cluster',
       density: 'compact',
       embedded: true,
@@ -1431,7 +1427,7 @@ test('expanded or collapsed cluster card preserves its exact state when new logs
     const expandedAfterIncomingHtml = renderToStaticMarkup(
       React.createElement(ActivityClusterList, {
         entries: with12th,
-        en: false,
+        language: 'zh-CN',
         mode: 'cluster',
         density: 'compact',
         embedded: true,
@@ -1450,7 +1446,7 @@ test('expanded or collapsed cluster card preserves its exact state when new logs
     const collapsedAfterIncomingHtml = renderToStaticMarkup(
       React.createElement(ActivityClusterList, {
         entries: [mkEntry(13), ...with12th],
-        en: false,
+        language: 'zh-CN',
         mode: 'cluster',
         density: 'compact',
         embedded: true,
@@ -1463,7 +1459,7 @@ test('expanded or collapsed cluster card preserves its exact state when new logs
     const activityHtml = renderToStaticMarkup(
       React.createElement(ActivityClusterList, {
         entries: with12th,
-        en: false,
+        language: 'zh-CN',
         mode: 'cluster',
         density: 'compact',
         embedded: false,
@@ -1491,7 +1487,7 @@ test('redundant cancelled/verbose status tag is omitted when error banner alread
       model_id: 'gemini-3.8-flash-high',
       routed_account_email: 'worker@example.test',
     }),
-    en: false,
+    language: 'zh-CN',
     isPrivacyMode: false,
     modelConfig: null,
     officialCatalog: null,
@@ -1510,7 +1506,7 @@ test('redundant cancelled/verbose status tag is omitted when error banner alread
       client_source: 'VS Code',
       model_id: 'deepseek-4.1-flash',
     }),
-    en: false,
+    language: 'zh-CN',
     isPrivacyMode: false,
     modelConfig: null,
     officialCatalog: null,
@@ -1525,7 +1521,7 @@ test('redundant cancelled/verbose status tag is omitted when error banner alread
         { key: cancelledRow.id, item: cancelledRow },
         { key: error502Row.id, item: error502Row },
       ],
-      en: false,
+      language: 'zh-CN',
       mode: 'cluster',
       density: 'compact',
     }),
@@ -1557,7 +1553,7 @@ test('redundant cancelled/verbose status tag is omitted when error banner alread
   const tabTickerRow = buildStreamRowFromTickerDispatch({
     dispatch: tabDispatch,
     rawLog: tabCancelLog,
-    en: false,
+    language: 'zh-CN',
     modelConfig: null,
     officialCatalog: null,
   });
@@ -1565,12 +1561,12 @@ test('redundant cancelled/verbose status tag is omitted when error banner alread
   assert.equal(tabTickerRow.phaseLabel, 'Tab 补全');
   assert.equal(tabTickerRow.visualCategory, 'code_edit');
   assert.equal(tabTickerRow.statusTone, 'cancelled');
-  assert.equal(resolveEndpointPhaseLabel(tabCancelLog, true), 'Tab Autocomplete');
+  assert.equal(resolveEndpointPhaseLabel(tabCancelLog, 'en-US'), 'Tab Autocomplete');
 
   const tabHtml = renderToStaticMarkup(
     React.createElement(ActivityClusterList, {
       entries: [{ key: tabTickerRow.id, item: tabTickerRow }],
-      en: false,
+      language: 'zh-CN',
       mode: 'flat',
       density: 'compact',
     }),
@@ -1592,7 +1588,7 @@ test('redundant cancelled/verbose status tag is omitted when error banner alread
       error_message: null,
       session_id: 'sess-cancel-fallback',
     }),
-    en: false,
+    language: 'zh-CN',
     isPrivacyMode: false,
     modelConfig: null,
     officialCatalog: null,
@@ -1600,7 +1596,7 @@ test('redundant cancelled/verbose status tag is omitted when error banner alread
   const fallbackHtml = renderToStaticMarkup(
     React.createElement(ActivityClusterList, {
       entries: [{ key: cancelledNoMsgRow.id, item: cancelledNoMsgRow }],
-      en: false,
+      language: 'zh-CN',
       mode: 'cluster',
       density: 'compact',
     }),
@@ -1662,7 +1658,7 @@ test('compact table adapts column header, width tier, BYOK marker, and secondary
   const byokHtml = renderToStaticMarkup(
     React.createElement(ActivityClusterList, {
       entries: [{ key: 'b1', item: byok1 }, { key: 'b2', item: byok2 }],
-      en: false,
+      language: 'zh-CN',
       mode: 'cluster',
       density: 'compact',
     }),
@@ -1685,7 +1681,7 @@ test('compact table adapts column header, width tier, BYOK marker, and secondary
             modelRoute: { requested: 'Gemini 4 Neon (X-High)', upstream: 'gemini-4-neon-xhigh', response: 'gemini-4-neon-xhigh' },
           }),
         }],
-        en: false,
+        language: 'zh-CN',
         mode: 'cluster',
         density: 'compact',
       }),
@@ -1696,7 +1692,7 @@ test('compact table adapts column header, width tier, BYOK marker, and secondary
   const mixedHtml = renderToStaticMarkup(
     React.createElement(ActivityClusterList, {
       entries: [{ key: 'o1', item: officialLong }, { key: 'b1', item: byok1 }],
-      en: false,
+      language: 'zh-CN',
       mode: 'cluster',
       density: 'compact',
     }),
@@ -1709,7 +1705,7 @@ test('compact table adapts column header, width tier, BYOK marker, and secondary
   const officialHtml = renderToStaticMarkup(
     React.createElement(ActivityClusterList, {
       entries: [{ key: 'o1', item: officialLong }, { key: 'o2', item: officialMasked }],
-      en: false,
+      language: 'zh-CN',
       mode: 'cluster',
       density: 'compact',
     }),

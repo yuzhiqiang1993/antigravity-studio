@@ -115,7 +115,8 @@ func buildTraySnapshot(in traySnapshotInput) traySnapshot {
 	if strategy == "" {
 		strategy = model.StrategyFailoverRelay
 	}
-	strategyLabel := strategyDisplayName(strategy)
+	lang := model.NormalizeStudioLanguage(in.Config.Language)
+	strategyLabel := model.SelectionStrategyLabel(strategy, lang)
 
 	var cooldownTracker *pool.CooldownTracker
 	var circuitBreaker *pool.AccountCircuitBreaker
@@ -157,6 +158,7 @@ func buildTraySnapshot(in traySnapshotInput) traySnapshot {
 	}
 
 	tooltip := formatTrayToolTip(
+		lang,
 		in.ProxyRunning,
 		in.ProxyPort,
 		in.InFlightCount,
@@ -186,7 +188,7 @@ func buildTraySnapshot(in traySnapshotInput) traySnapshot {
 		AvgLatencySec:      in.Metrics.AvgLatencySec,
 		AvgTPS:             in.Metrics.AvgTPS,
 		LatestModel:        in.Metrics.LatestModel,
-		Language:           in.Config.Language,
+		Language:           lang,
 	}
 }
 
@@ -274,7 +276,7 @@ func (in *traySnapshotInput) relayStatus() trayRelayStatus {
 		return status
 	}
 	status.active = true
-	status.reasonLabel = suspendedReasonDisplayName(chosen.SuspendedReason)
+	status.reasonLabel = suspendedReasonDisplayName(chosen.SuspendedReason, in.Config.Language)
 	status.servingEmail = chosen.ServingAccountID
 	for _, acc := range in.Accounts {
 		if acc.ID == chosen.ServingAccountID {
@@ -429,25 +431,21 @@ func hasSchedulableCandidateForFamily(
 	return false
 }
 
-// strategyDisplayName 返回调度策略的标准中文名称。
-func strategyDisplayName(s model.AccountSelectionStrategy) string {
-	return model.SelectionStrategyDisplayName(s)
-}
-
-func suspendedReasonDisplayName(reason string) string {
+func suspendedReasonDisplayName(reason, lang string) string {
 	switch reason {
 	case model.SuspendedReasonRateLimited:
-		return "官方限流"
+		return msgRateLimited.Text(lang)
 	case model.SuspendedReasonQuotaLow:
-		return "额度告急"
+		return msgLowQuota.Text(lang)
 	case model.SuspendedReasonPreemptive:
-		return "待命中"
+		return msgStandby.Text(lang)
 	default:
 		return reason
 	}
 }
 
 func formatTrayToolTip(
+	lang string,
 	running bool,
 	port int,
 	inFlight int,
@@ -456,48 +454,37 @@ func formatTrayToolTip(
 	primaryEmail string,
 	rateLimitedBlocked bool,
 	accountCount int,
-	metrics ...model.TodayTrayMetrics,
+	m model.TodayTrayMetrics,
 ) string {
 	if !running || port <= 0 {
-		return "Antigravity Studio · 代理未就绪"
+		return model.AppName + " · " + msgProxyNotReady.Text(lang)
 	}
-
-	var base string
+	label := strategyLabel
 	if !relayEnabled {
-		if primaryEmail != "" {
-			base = fmt.Sprintf("Antigravity Studio · 调度已关闭 (%s)", primaryEmail)
-		} else {
-			base = "Antigravity Studio · 调度已关闭"
-		}
-	} else if accountCount > 1 {
-		base = fmt.Sprintf("Antigravity Studio · %s (%d 个账号)", strategyLabel, accountCount)
+		label = model.SchedulingDisabledLabel(lang)
+	}
+	if relayEnabled && accountCount > 1 {
+		label = fmt.Sprintf(msgPoolCount.Text(lang), label, accountCount)
 	} else if primaryEmail != "" {
-		base = fmt.Sprintf("Antigravity Studio · %s (%s)", strategyLabel, primaryEmail)
-	} else {
-		base = fmt.Sprintf("Antigravity Studio · %s", strategyLabel)
+		label += " (" + primaryEmail + ")"
 	}
-
-	if inFlight > 0 {
-		base += fmt.Sprintf(" · %d 个会话", inFlight)
-	} else if rateLimitedBlocked {
-		base += " · 429 冷却中"
+	parts := []string{model.AppName, label}
+	switch {
+	case inFlight == 1:
+		parts = append(parts, msgOneSession.Text(lang))
+	case inFlight > 1:
+		parts = append(parts, fmt.Sprintf(msgSessions.Text(lang), inFlight))
+	case rateLimitedBlocked:
+		parts = append(parts, msgCooldown.Text(lang))
 	}
-
-	if len(metrics) > 0 {
-		m := metrics[0]
-		if m.AvgLatencySec > 0 {
-			base += fmt.Sprintf(" · 耗时 %.2fs", m.AvgLatencySec)
-		}
-		if m.AvgTPS > 0 {
-			base += fmt.Sprintf(" · TPS %.1f", m.AvgTPS)
-		}
-		if m.LatestModel != "" {
-			clean := cleanModelDisplayName(m.LatestModel)
-			if clean != "" {
-				base += fmt.Sprintf(" · %s", clean)
-			}
-		}
+	if m.AvgLatencySec > 0 {
+		parts = append(parts, fmt.Sprintf(msgLatency.Text(lang), m.AvgLatencySec))
 	}
-
-	return base
+	if m.AvgTPS > 0 {
+		parts = append(parts, fmt.Sprintf("TPS %.1f", m.AvgTPS))
+	}
+	if clean := cleanModelDisplayName(m.LatestModel); clean != "" {
+		parts = append(parts, clean)
+	}
+	return strings.Join(parts, " · ")
 }

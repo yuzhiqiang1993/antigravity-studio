@@ -19,7 +19,7 @@ import { readErrorMessage } from '../../../utils/errorMessage';
 import { StudioApi } from '../../../ipc/bindings';
 import type { TitleModelOption } from '../../../types/ipc';
 import type { SessionSummary } from '../../../domain/session/types';
-import { cleanDisplayTitle, workspaceFileName } from '../../../domain/session/filterAndSorter';
+import { cleanDisplayTitle, sessionTitleOrFallback, workspaceFileName } from '../../../domain/session/filterAndSorter';
 
 interface RenameDialogProps {
   session: SessionSummary;
@@ -113,7 +113,7 @@ export const RenameDialog: React.FC<RenameDialogProps> = ({
 };
 
 function RenameContext({ session }: Pick<RenameDialogProps, 'session'>) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   return (
     <div className="flex items-center gap-2.5 rounded-xl border px-3 py-2 border-[var(--md-sys-color-outline-variant)]/40 bg-[var(--md-sys-color-surface-container-high)] dark:bg-[var(--md-sys-color-surface-container-high)]">
       <div className="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold bg-[var(--md-sys-color-primary)]/10 text-[var(--studio-text-accent)] border border-[var(--md-sys-color-primary)]/20">
@@ -124,7 +124,7 @@ function RenameContext({ session }: Pick<RenameDialogProps, 'session'>) {
       </div>
       <span className="truncate text-xs text-[var(--studio-text-muted)]">
         {t('sessionsRenameOriginalLabel', {
-          original: cleanDisplayTitle(session.title, session.id, true, session.workspacePath),
+          original: cleanDisplayTitle(sessionTitleOrFallback(session, t), session.id, language, session.workspacePath),
         })}
       </span>
     </div>

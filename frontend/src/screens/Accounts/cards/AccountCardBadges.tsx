@@ -213,12 +213,11 @@ export const ProxyConfigBadge: React.FC<{
   onConfigureProxy?: (() => void) | null;
 }> = ({ protocol, host, port, isDark, egressRegion, onConfigureProxy }) => {
   const { t, language } = useTranslation();
-  const isEn = language === 'en-US';
   const shortCode = egressShortCode(egressRegion);
   const regions = useEgressRegionStore((state) => state.antigravityRegions);
   const availability = egressAvailability(egressRegion, regions?.countries);
   const restricted = availability === 'unlisted';
-  const fullRegion = formatEgressCountryDisplay(egressRegion, isEn);
+  const fullRegion = formatEgressCountryDisplay(egressRegion, language);
   const style = restricted ? errorBadgeStyle(isDark) : proxyBadgeStyle(isDark);
   const baseTooltip = `${t('accountsProxyConfigTitle')}: ${protocol}://${host}:${port}`;
   const tooltip = fullRegion

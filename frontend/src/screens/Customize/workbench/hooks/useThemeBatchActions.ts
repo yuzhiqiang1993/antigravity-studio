@@ -3,6 +3,7 @@ import { isMyGo } from 'mygo-runtime';
 import type { CommunityThemeItem, ThemePackSummary } from '../../../../types/ipc';
 import { useTranslation } from '../../../../i18n';
 import { StudioApi } from '../../../../ipc/bindings';
+import { formatErrorMessage } from '../../../../utils/errorMessage.ts';
 import { notify } from '../../../../stores/useNotificationStore';
 import { useThemeWorkbenchStore } from '../../../../stores/useThemeWorkbenchStore';
 
@@ -12,12 +13,9 @@ export interface ThemeBatchProgress {
   total: number;
 }
 
-function readError(err: unknown): string {
-  return err instanceof Error ? err.message : String(err || 'unknown error');
-}
-
 async function runBatchInstall(
   targets: CommunityThemeItem[],
+  fallback: string,
   onProgress: (done: number) => void,
 ): Promise<{ okCount: number; errors: string[] }> {
   let okCount = 0;
@@ -28,7 +26,7 @@ async function runBatchInstall(
       await StudioApi.installCommunityTheme(item.uid || item.id);
       okCount++;
     } catch (err) {
-      errors.push(`${item.display_name || item.id}: ${readError(err)}`);
+      errors.push(`${item.display_name || item.id}: ${formatErrorMessage(err, fallback)}`);
     }
     onProgress(i + 1);
   }
@@ -37,6 +35,7 @@ async function runBatchInstall(
 
 async function runBatchUninstall(
   packs: ThemePackSummary[],
+  fallback: string,
   onProgress: (done: number) => void,
 ): Promise<{ okCount: number; errors: string[] }> {
   let okCount = 0;
@@ -51,7 +50,7 @@ async function runBatchUninstall(
       }
       okCount++;
     } catch (err) {
-      errors.push(`${pack.display_name || pack.pack_id}: ${readError(err)}`);
+      errors.push(`${pack.display_name || pack.pack_id}: ${formatErrorMessage(err, fallback)}`);
     }
     onProgress(i + 1);
   }
@@ -90,7 +89,7 @@ export function useThemeBatchActions(setBusyKey: (k: string | null) => void) {
       setBusyKey(`batch:${kind}`);
       setBatchProgress({ kind, done: 0, total: targets.length });
       try {
-        const { okCount, errors } = await runBatchInstall(targets, (done) =>
+        const { okCount, errors } = await runBatchInstall(targets, s.commonUnknownError, (done) =>
           setBatchProgress({ kind, done, total: targets.length }),
         );
         const store = useThemeWorkbenchStore.getState();
@@ -106,7 +105,7 @@ export function useThemeBatchActions(setBusyKey: (k: string | null) => void) {
               : t(allUpdates ? 'hostThemeBatchUpdateSuccess' : 'hostThemeBatchInstallSuccess', { count: okCount }),
           t('hostThemeBatchPartialResult', { ok: String(okCount), failed: String(errors.length), error: errors[0] || '' }),
           t(allUpdates ? 'hostThemeUpdateFailed' : 'hostThemeInstallFailed', {
-            error: errors[0] || 'unknown',
+            error: errors[0] || s.commonUnknownError,
           }),
           onFinished,
         );
@@ -115,7 +114,7 @@ export function useThemeBatchActions(setBusyKey: (k: string | null) => void) {
         setBusyKey(null);
       }
     },
-    [setBusyKey, t],
+    [s.commonUnknownError, setBusyKey, t],
   );
 
   const batchInstallThemes = useCallback(
@@ -142,7 +141,7 @@ export function useThemeBatchActions(setBusyKey: (k: string | null) => void) {
           setBusyKey('batch:uninstall');
           setBatchProgress({ kind: 'uninstall', done: 0, total: removable.length });
           try {
-            const { okCount, errors } = await runBatchUninstall(removable, (done) =>
+            const { okCount, errors } = await runBatchUninstall(removable, s.commonUnknownError, (done) =>
               setBatchProgress({ kind: 'uninstall', done, total: removable.length }),
             );
             await useThemeWorkbenchStore.getState().fetchCatalog();
@@ -151,7 +150,7 @@ export function useThemeBatchActions(setBusyKey: (k: string | null) => void) {
               errors,
               t('hostThemeBatchUninstallSuccess', { count: String(okCount) }),
               t('hostThemeBatchPartialResult', { ok: String(okCount), failed: String(errors.length), error: errors[0] || '' }),
-              t('hostThemeUninstallFailed', { error: errors[0] || 'unknown' }),
+              t('hostThemeUninstallFailed', { error: errors[0] || s.commonUnknownError }),
               onFinished,
             );
           } finally {
@@ -161,7 +160,7 @@ export function useThemeBatchActions(setBusyKey: (k: string | null) => void) {
         },
       });
     },
-    [s.hostThemeUninstall, setBusyKey, t],
+    [s.commonUnknownError, s.hostThemeUninstall, setBusyKey, t],
   );
 
   return { batchProgress, batchInstallThemes, batchUpdateThemes, batchUninstallPacks };

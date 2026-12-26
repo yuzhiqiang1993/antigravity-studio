@@ -1,3 +1,5 @@
+import { LEGACY_LANGUAGE } from '../../i18n/language.ts';
+import { normalizeThemeLocaleTag } from './locale.ts';
 import type { CommunityThemeCatalog } from '../../types/ipc';
 
 const COMMUNITY_SNAPSHOT_KEY = 'studio:community_themes_snapshot:v1';
@@ -11,7 +13,7 @@ interface StoredCommunitySnapshot {
 }
 
 function normalizeLang(lang: string): string {
-  return (lang || 'zh-CN').trim().toLowerCase().startsWith('en') ? 'en' : 'zh-cn';
+  return normalizeThemeLocaleTag(lang || LEGACY_LANGUAGE) || 'en';
 }
 
 /** 读取本机最近一次成功的主题广场快照，用于冷启动首帧秒开（不保留报错态）。 */

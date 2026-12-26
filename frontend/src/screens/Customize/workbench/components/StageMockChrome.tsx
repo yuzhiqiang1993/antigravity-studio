@@ -18,6 +18,7 @@ import {
   Sliders,
   Sparkles,
 } from 'lucide-react';
+import { useTranslation } from '../../../../i18n';
 
 export function MacTrafficLights() {
   return (
@@ -31,6 +32,7 @@ export function MacTrafficLights() {
 
 /** 折叠左侧栏时的顶部原生标题栏（1:1 还原 Antigravity App 侧栏收起态）。 */
 export function AppCollapsedTopBar({ onToggleSidebar }: { onToggleSidebar?: () => void }) {
+  const { s } = useTranslation();
   return (
     <div className="flex h-[32px] shrink-0 items-center justify-between px-3 select-none" style={{ color: 'var(--ag-muted)' }}>
       <div className="flex items-center gap-2.5">
@@ -39,7 +41,7 @@ export function AppCollapsedTopBar({ onToggleSidebar }: { onToggleSidebar?: () =
           type="button"
           onClick={onToggleSidebar}
           className="cursor-pointer rounded p-0.5 hover:bg-black/5 dark:hover:bg-white/10"
-          aria-label="Toggle sidebar"
+          aria-label={s.themeWorkbenchToggleSidebar}
         >
           <PanelLeft size={12} />
         </button>
@@ -56,13 +58,14 @@ export function AppCollapsedTopBar({ onToggleSidebar }: { onToggleSidebar?: () =
 }
 
 const MOCK_CONVERSATIONS = [
-  { title: 'Add exponential backoff to w…', workspace: 'acme-payments', time: '5m', active: false, dot: false },
-  { title: 'Refine light theme presets', workspace: 'antigravity-studio', time: '', active: true, dot: true },
-  { title: 'Verify webhook HMAC signat…', workspace: 'acme-payments', time: '', active: false, dot: true },
-];
+  { titleKey: 'themePreviewBackoff', workspace: 'acme-payments', minutes: 5, active: false },
+  { titleKey: 'themePreviewLightPresets', workspace: 'antigravity-studio', minutes: 0, active: true },
+  { titleKey: 'themePreviewWebhook', workspace: 'acme-payments', minutes: 0, active: false },
+] as const;
 
 /** 1:1 复刻 Antigravity App 左侧栏（坐落在整窗 sidebar 底色上，无多余竖分割线）。 */
 export function AppNativeSidebar({ onToggleSidebar }: { onToggleSidebar?: () => void }) {
+  const { s, t } = useTranslation();
   return (
     <aside className="flex w-[168px] shrink-0 flex-col justify-between px-2.5 pt-2 pb-2.5 text-[10.5px] select-none">
       <div className="space-y-2.5">
@@ -73,7 +76,7 @@ export function AppNativeSidebar({ onToggleSidebar }: { onToggleSidebar?: () => 
               type="button"
               onClick={onToggleSidebar}
               className="ml-0.5 cursor-pointer rounded p-0.5 hover:bg-black/5 dark:hover:bg-white/10"
-              aria-label="Collapse sidebar"
+              aria-label={s.sidebarCollapse}
             >
               <PanelLeft size={11} />
             </button>
@@ -88,23 +91,23 @@ export function AppNativeSidebar({ onToggleSidebar }: { onToggleSidebar?: () => 
           style={{ backgroundColor: 'var(--ag-card)', borderColor: 'var(--ag-card-border)', color: 'var(--ag-fg)' }}
         >
           <Plus size={11} style={{ color: 'var(--ag-muted)' }} />
-          <span className="truncate text-[10.5px]">New Conversation</span>
+          <span className="truncate text-[10.5px]">{s.themePreviewNewConversation}</span>
         </div>
 
         <div className="space-y-0.5 px-1" style={{ color: 'var(--ag-fg)' }}>
           <div className="flex items-center gap-2 rounded-md px-1.5 py-1 opacity-85">
             <Clock size={11} style={{ color: 'var(--ag-muted)' }} />
-            <span>Automations</span>
+            <span>{s.themePreviewAutomations}</span>
           </div>
           <div className="flex items-center gap-2 rounded-md px-1.5 py-1 opacity-85">
             <Sliders size={11} style={{ color: 'var(--ag-muted)' }} />
-            <span>Customizations</span>
+            <span>{s.themePreviewCustomizations}</span>
           </div>
         </div>
 
         <div className="space-y-1 pt-1">
           <div className="flex items-center justify-between px-2 text-[9.5px] font-medium" style={{ color: 'var(--ag-muted)' }}>
-            <span>Workspaces</span>
+            <span>{s.themePreviewWorkspaces}</span>
             <div className="flex items-center gap-1.5 opacity-80">
               <ListFilter size={10} />
               <FolderPlus size={10} />
@@ -114,13 +117,13 @@ export function AppNativeSidebar({ onToggleSidebar }: { onToggleSidebar?: () => 
 
         <div className="space-y-1">
           <div className="flex items-center justify-between px-2 text-[9.5px] font-medium" style={{ color: 'var(--ag-muted)' }}>
-            <span>Conversations</span>
+            <span>{s.themePreviewConversations}</span>
             <Plus size={10} className="opacity-80" />
           </div>
           <div className="space-y-0.5">
             {MOCK_CONVERSATIONS.map((item) => (
               <div
-                key={item.title}
+                key={item.titleKey}
                 className="rounded-lg px-2 py-1.5"
                 style={
                   item.active
@@ -129,17 +132,17 @@ export function AppNativeSidebar({ onToggleSidebar }: { onToggleSidebar?: () => 
                 }
               >
                 <div className="flex items-center justify-between gap-1.5">
-                  <span className="truncate font-medium" style={{ color: 'var(--ag-fg)' }}>{item.title}</span>
-                  {item.time ? (
-                    <span className="shrink-0 text-[9px]" style={{ color: 'var(--ag-muted)' }}>{item.time}</span>
-                  ) : item.dot ? (
+                  <span className="truncate font-medium" style={{ color: 'var(--ag-fg)' }}>{s[item.titleKey]}</span>
+                  {item.minutes ? (
+                    <span className="shrink-0 text-[9px]" style={{ color: 'var(--ag-muted)' }}>{t('sessionsMinutesAgo', { count: item.minutes })}</span>
+                  ) : (
                     <span
                       className="flex h-3 w-3 shrink-0 items-center justify-center rounded-full"
                       style={{ backgroundColor: 'color-mix(in srgb, var(--ag-success) 22%, transparent)' }}
                     >
                       <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--ag-success)' }} />
                     </span>
-                  ) : null}
+                  )}
                 </div>
                 <div className="mt-0.5 flex items-center gap-1 text-[9.5px]" style={{ color: 'var(--ag-muted)' }}>
                   <Folder size={9} />
@@ -153,7 +156,7 @@ export function AppNativeSidebar({ onToggleSidebar }: { onToggleSidebar?: () => 
 
       <div className="flex items-center gap-1.5 px-2 py-1 text-[10.5px]" style={{ color: 'var(--ag-fg)' }}>
         <Settings size={11} style={{ color: 'var(--ag-muted)' }} />
-        <span>Settings</span>
+        <span>{s.navSettings}</span>
       </div>
     </aside>
   );
@@ -186,6 +189,7 @@ export function AntigravityComposer({
   mode?: 'home' | 'chat';
   compact?: boolean;
 }) {
+  const { s } = useTranslation();
   return (
     <div
       className="w-full rounded-[16px] border p-1 shadow-xs backdrop-blur-xs"
@@ -198,7 +202,7 @@ export function AntigravityComposer({
         <div className="flex items-center gap-2 px-2.5 pt-1 pb-1.5 text-[10px]" style={{ color: 'var(--ag-muted)' }}>
           <span className="inline-flex items-center gap-1 font-medium" style={{ color: 'var(--ag-fg)' }}>
             <Sparkles size={10} style={{ color: 'var(--ag-primary)' }} />
-            <span>New Workspace</span>
+            <span>{s.themePreviewNewWorkspace}</span>
             <ChevronDown size={10} style={{ color: 'var(--ag-muted)' }} />
           </span>
           {!compact && (
@@ -219,7 +223,7 @@ export function AntigravityComposer({
         style={{ backgroundColor: 'var(--ag-card)', borderColor: 'var(--ag-border)' }}
       >
         <div className="truncate text-[11px]" style={{ color: 'var(--ag-muted)' }}>
-          {mode === 'home' ? 'Ask anything, @ to mention, / for actions' : 'Reply or type /theme to tune…'}
+          {mode === 'home' ? s.themePreviewAsk : s.themePreviewReply}
         </div>
         <div className="mt-2.5 flex items-center justify-between gap-2 text-[10px]">
           <div className="flex min-w-0 items-center gap-2" style={{ color: 'var(--ag-fg)' }}>
@@ -233,7 +237,7 @@ export function AntigravityComposer({
             {!compact && (
               <span className="inline-flex items-center gap-1">
                 {mode === 'home' ? <Lock size={10} /> : <Shield size={10} />}
-                <span>{mode === 'home' ? 'Default' : 'Turbo'}</span>
+                <span>{mode === 'home' ? s.policyPresetDefault : s.themePreviewTurbo}</span>
                 <ChevronDown size={9.5} />
               </span>
             )}
@@ -253,6 +257,7 @@ export function AntigravityComposer({
 
 /** 官方 4% 微透底色代码块（覆盖关键 Prism 语法 + Git Diff）。 */
 export function AppChatCodeSample() {
+  const { s } = useTranslation();
   return (
     <div
       className="overflow-hidden rounded-xl border"
@@ -269,7 +274,7 @@ export function AppChatCodeSample() {
         <span>TypeScript</span>
       </div>
       <pre className="overflow-hidden p-2.5 font-mono text-[10.5px] leading-[1.55]">
-        <div><span style={{ color: 'var(--ag-syn-comment)' }}>{'// Prism syntax + inline diff preview'}</span></div>
+        <div><span style={{ color: 'var(--ag-syn-comment)' }}>{'// '}{s.themePreviewCodeComment}</span></div>
         <div>
           <span style={{ color: 'var(--ag-syn-keyword)' }}>export function</span>{' '}
           <span style={{ color: 'var(--ag-syn-function)' }}>resolveTheme</span>

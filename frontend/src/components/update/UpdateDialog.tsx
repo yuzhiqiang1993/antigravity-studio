@@ -205,7 +205,7 @@ async function openReleasesPage(releaseURL: string | undefined, fallbackError: s
 }
 
 function useUpdateInstallation(hasActiveInFlight: boolean, liveCount: number) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const installing = useUpdateStore((st) => st.installing);
   const launchingInstaller = useUpdateStore((st) => st.launchingInstaller);
   const quittingForUpdate = useUpdateStore((st) => st.quittingForUpdate);
@@ -221,7 +221,7 @@ function useUpdateInstallation(hasActiveInFlight: boolean, liveCount: number) {
       const displayCount = Math.max(1, liveCount);
       notify.confirm({
         title: s.updateDialogForceRestartTitle,
-        message: s.updateDialogForceRestartMessage.replace('$count', String(displayCount)),
+        message: t('updateDialogForceRestartMessage', { count: displayCount }),
         confirmLabel: s.updateDialogForceRestartConfirm,
         cancelLabel: s.updateDialogForceRestartCancel,
         isDestructive: true,

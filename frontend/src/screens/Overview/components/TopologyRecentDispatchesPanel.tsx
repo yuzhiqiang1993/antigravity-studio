@@ -29,7 +29,7 @@ interface TopologyRecentDispatchesPanelProps {
   onDensityChange: (density: ActivityListDensity) => void;
   listMode: ActivityListMode;
   onListModeChange: (mode: ActivityListMode) => void;
-  en: boolean;
+  language: string;
   effectivePrivacy: boolean;
   config: ModelDisplayNameConfig | null;
   officialCatalog: OfficialCatalogSnapshot | null;
@@ -39,9 +39,9 @@ interface TopologyRecentDispatchesPanelProps {
   onLayoutMotion?: (durationMs: number) => void;
 }
 
-// 缺名服务商沿用历史分组键，切换语言时只更新标签。
+// 筛选值与可见文案分开，切换语言时保留选中的策略或服务商。
 function dispatchFilterKey(item: TickerAttribution) {
-  return item.official ? item.strategyLabel : item.provider || '第三方服务';
+  return item.official ? item.strategyKey : `provider:${item.provider}`;
 }
 
 function useDispatchFilter({ allDispatches, s }: TopologyRecentDispatchesPanelProps) {
@@ -53,9 +53,9 @@ function useDispatchFilter({ allDispatches, s }: TopologyRecentDispatchesPanelPr
     for (const item of allDispatches) {
       if (item.statusTone === 'error') errorCount++;
       const value = dispatchFilterKey(item);
-      if (!value || value === '策略未记录' || value === 'Strategy not recorded') continue;
-      const facet = facets.get(value) ?? { value, label: s.topologyTickerThirdPartyService, count: 0 };
-      if (item.official || item.provider) facet.label = value;
+      if (!value) continue;
+      const label = item.official ? item.strategyLabel : item.provider || s.topologyTickerThirdPartyService;
+      const facet = facets.get(value) ?? { value, label, count: 0 };
       facet.count++;
       facets.set(value, facet);
     }
@@ -232,7 +232,7 @@ function useDispatchListMotion({ listMode, density }: TopologyRecentDispatchesPa
   return tableBodyRef;
 }
 
-function dispatchHeader({ density, onDensityChange, listMode, onListModeChange, en, s, onViewAllLogs }: TopologyRecentDispatchesPanelProps,
+function dispatchHeader({ density, onDensityChange, listMode, onListModeChange, s, onViewAllLogs }: TopologyRecentDispatchesPanelProps,
   { effectiveFilterMode, filterSegmentOptions, showStrategyFacetsInFilter, strategyFacets }: ReturnType<typeof useDispatchFilter>,
   isTableExpanded: boolean, tableArrowIconRef: React.RefObject<HTMLSpanElement | null>, handleToggleTable: () => void,
   handleFilterSelect: (mode: string) => void) {
@@ -290,7 +290,6 @@ function dispatchHeader({ density, onDensityChange, listMode, onListModeChange, 
           onDensityChange={onDensityChange}
           listMode={listMode}
           onListModeChange={onListModeChange}
-          en={en}
           align="right"
           s={s}
         />
@@ -314,7 +313,7 @@ function dispatchHeader({ density, onDensityChange, listMode, onListModeChange, 
 }
 
 export const TopologyRecentDispatchesPanel: React.FC<TopologyRecentDispatchesPanelProps> = (props) => {
-  const { logMap, sessionTitleMap, sessionWorkspaceMap, streamLabels, density, listMode, en, effectivePrivacy,
+  const { logMap, sessionTitleMap, sessionWorkspaceMap, streamLabels, density, listMode, language, effectivePrivacy,
     config, officialCatalog, s, onInspectLog, onLayoutMotion } = props;
   const reducedMotion = useReducedMotion();
   const [isTableExpanded, setIsTableExpanded] = useState(true);
@@ -352,7 +351,7 @@ export const TopologyRecentDispatchesPanel: React.FC<TopologyRecentDispatchesPan
           item: buildStreamRowFromTickerDispatch({
             dispatch,
             rawLog,
-            en,
+            language,
             isPrivacyMode: effectivePrivacy,
             modelConfig: config,
             officialCatalog,
@@ -367,7 +366,7 @@ export const TopologyRecentDispatchesPanel: React.FC<TopologyRecentDispatchesPan
     [
       displayDispatches,
       logMap,
-      en,
+      language,
       effectivePrivacy,
       config,
       officialCatalog,
@@ -391,7 +390,7 @@ export const TopologyRecentDispatchesPanel: React.FC<TopologyRecentDispatchesPan
             <div ref={tableBodyRef} className={listMode === 'timeline' ? 'p-0' : 'px-4 py-2.5'}>
               <ActivityClusterList
                 entries={clusterEntries}
-                en={en}
+                language={language}
                 mode={listMode}
                 density={density}
                 embedded

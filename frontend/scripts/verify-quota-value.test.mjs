@@ -417,7 +417,7 @@ test('档位标准化、已拥有档位排序、三段 Token 归并与标尺布�
 test('账号页实时窗口 tooltip 轻联动保持完好', () => {
   const live = findAccountLiveWindow(sampleReport, 'acc-pro-1', 'claude');
   expect(live?.fiveHour?.observed_tokens).toBe(1_000_000);
-  const line = formatAccountLiveTooltipLine(live?.fiveHour, 'cny', 7.2, false, {
+  const line = formatAccountLiveTooltipLine(live?.fiveHour, 'cny', 7.2, 'zh-CN', {
     observed: (tokens, cost) => `本机已计 ${tokens} (≈${cost})`,
     projectedSuffix: (cost) => ` · 推算满额 ≈${cost}`,
   });
@@ -522,7 +522,6 @@ test('方案一上半舞台 LocalHero：双翼满额估算、3 段光谱明细�
       onCurrencyChange: () => {},
       cnyRate: 7.2,
       isDark: false,
-      isEnglish: false,
     }),
   );
   expect(proHeroHtml).toContain('role="radiogroup"');
@@ -551,7 +550,6 @@ test('方案一上半舞台 LocalHero：双翼满额估算、3 段光谱明细�
       currency: 'usd',
       cnyRate: 7.2,
       isDark: true,
-      isEnglish: false,
     }),
   );
   expect(liveOnlyHeroHtml).toContain('Claude 池');
@@ -567,7 +565,6 @@ test('方案一上半舞台 LocalHero：双翼满额估算、3 段光谱明细�
       currency: 'cny',
       cnyRate: 7.2,
       isDark: false,
-      isEnglish: false,
     }),
   );
   expect(freeHeroHtml).toContain('无 5 小时额度');
@@ -623,7 +620,6 @@ test('方案一上半舞台 LocalHero：双翼满额估算、3 段光谱明细�
       currency: 'cny',
       cnyRate: 7.2,
       isDark: false,
-      isEnglish: false,
     }),
   );
   expect(pendingHtml).toContain('本机套餐估算');
@@ -633,7 +629,7 @@ test('方案一上半舞台 LocalHero：双翼满额估算、3 段光谱明细�
 
 test('周满额等待原因按单号展示，不累加消耗比例、不显示账号信息', () => {
   const render = (...snapshots) => renderToStaticMarkup(createElement(QuotaValueLocalHero, {
-    family: 'gemini', currency: 'usd', cnyRate: 7.2, isDark: false, isEnglish: false,
+    family: 'gemini', currency: 'usd', cnyRate: 7.2, isDark: false,
     hasOwnedAccounts: true,
     tier: {
       tier_key: 'PRO', account_count: snapshots.length, five_hour_supported: true,
@@ -682,7 +678,6 @@ test('方案一下半舞台 CommunityBenchmarks：4 行标尺、单样本不重�
       currency: 'cny',
       cnyRate: 7.2,
       isDark: false,
-      isEnglish: false,
     }),
   );
   expect(fiveHourHtml).toContain('社区实测');
@@ -723,7 +718,6 @@ test('方案一下半舞台 CommunityBenchmarks：4 行标尺、单样本不重�
       currency: 'cny',
       cnyRate: 7.2,
       isDark: true,
-      isEnglish: false,
     }),
   );
   expect(weeklyDarkHtml).toContain('积累中 2/5 人');
@@ -747,7 +741,6 @@ test('方案一下半舞台 CommunityBenchmarks：4 行标尺、单样本不重�
       currency: 'cny',
       cnyRate: 7.2,
       isDark: false,
-      isEnglish: false,
     }),
   );
   expect(offlineEmptyHtml).toContain('data-community-empty-state="true"');
@@ -928,7 +921,6 @@ test('样本弹窗入口：1 条 / 2~3 条 / >3 条摘要文案准确且零邮�
       currency: 'usd',
       cnyRate: 7.2,
       isDark: false,
-      isEnglish: false,
     }),
   );
   // > 3 条样本：显示账号数、消耗区间、样本条数、实耗
@@ -963,7 +955,6 @@ test('样本弹窗入口：1 条 / 2~3 条 / >3 条摘要文案准确且零邮�
       currency: 'usd',
       cnyRate: 7.2,
       isDark: false,
-      isEnglish: false,
     }),
   );
   expect(twoSamplesHtml).toContain('2 个账号 · 已耗 14.2% / 22% · 实耗 ≈ $3.8');
@@ -971,7 +962,7 @@ test('样本弹窗入口：1 条 / 2~3 条 / >3 条摘要文案准确且零邮�
 
 const sampleProps = {
   contextLabel: 'Pro · Gemini', windowKey: 'five_hour', currency: 'usd', cnyRate: 7.2,
-  isDark: false, isEnglish: false, samples: sampleEvidencesFiveHour,
+  isDark: false, samples: sampleEvidencesFiveHour,
 };
 
 // 只替换需要真实 DOM 的 Portal，保留标准弹窗的标题、内容和关闭按钮。
@@ -1099,7 +1090,6 @@ test('消耗模型与推理等级：上半屏双翼与弹窗样本明细均清�
       currency: 'usd',
       cnyRate: 7.2,
       isDark: false,
-      isEnglish: false,
     }),
   );
   expect(html).toContain('data-hero-model-mix="true"');

@@ -369,6 +369,15 @@ test('composer_hud supports en-US initialization and hot language switching with
   assert.equal(hasHan(enTop.textContent), false, `HUD top bar should have no Chinese in en-US: ${enTop.textContent}`);
   assert.equal(enHud.querySelector('.agy-studio-hud-opt-tip-title').textContent, 'Polish Prompt');
   assert.equal(enHud.querySelector('.agy-studio-hud-opt-tip-model').textContent, 'Use the default lightweight model');
+  enEnv.window.__studioOnMetricsUpdate({ request_refresh: true, language: 'zh-HK' });
+  enEnv.flushRAF();
+  assert.equal(enChip.textContent, '新会话');
+  enEnv.window.__studioOnMetricsUpdate({ request_refresh: true, language: 'zhx' });
+  enEnv.flushRAF();
+  assert.equal(enChip.textContent, 'New Chat');
+  enEnv.window.__studioOnMetricsUpdate({ request_refresh: true, language: '' });
+  enEnv.flushRAF();
+  assert.equal(enChip.textContent, 'New Chat');
   enEnv.window.__studioHudUnmount();
 
   // 场景 B：默认中文挂载后，通过热刷新信标与指标推送切换到 en-US，再切回 zh-CN

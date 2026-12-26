@@ -30,17 +30,14 @@ export function UpdatePolicyBanner({
   result: UpdateCheckResult;
   enforcement: UpdateEnforcementLevel;
 }) {
-  const { s, language } = useTranslation();
+  const { t, language } = useTranslation();
   if (enforcement === 'none') return null;
 
   const isRequired = enforcement === 'required';
   const minVersion = isRequired
     ? result.min_supported_version || result.latest_version
     : result.min_recommended_version || result.latest_version;
-  const baseHint = (isRequired ? s.updateDialogRequiredHint : s.updateDialogRecommendedHint).replace(
-    '$minVersion',
-    minVersion,
-  );
+  const baseHint = t(isRequired ? 'updateDialogRequiredHint' : 'updateDialogRecommendedHint', { minVersion });
   const customNotice = resolveUpdatePolicyNotice(result, language);
 
   return (
@@ -298,7 +295,7 @@ export function UpdateStatusPanel(props: UpdateStatusPanelProps) {
     launched,
     openReleases,
   } = props;
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const showAutoInstallFallback = completed && canAutoInstall && Boolean(autoInstallError) && !installing;
   const toneClass = installing
     ? 'studio-badge-active'
@@ -332,13 +329,13 @@ export function UpdateStatusPanel(props: UpdateStatusPanelProps) {
       {showAutoInstallFallback && (
         <div className="flex items-start gap-2 font-medium">
           <CircleAlert size={15} className="mt-0.5 shrink-0" />
-          <span>{s.updateDialogAutoInstallFallbackHint.replace('$error', autoInstallError || '')}</span>
+          <span>{t('updateDialogAutoInstallFallbackHint', { error: autoInstallError || '' })}</span>
         </div>
       )}
       {!installing && !showAutoInstallFallback && hasActiveInFlight && (
         <div className="flex items-start gap-2 font-semibold">
           <AlertTriangle size={15} className="mt-0.5 shrink-0" />
-          <span>{s.updateDialogInFlightWarning.replace('$count', String(Math.max(1, liveCount)))}</span>
+          <span>{t('updateDialogInFlightWarning', { count: Math.max(1, liveCount) })}</span>
         </div>
       )}
       {completed && !installing && !showAutoInstallFallback && !hasActiveInFlight && (
@@ -357,7 +354,7 @@ export function UpdateStatusPanel(props: UpdateStatusPanelProps) {
         <div className="flex items-center justify-between gap-3 font-medium">
           <div className="flex min-w-0 items-center gap-2">
             <CircleAlert size={15} className="shrink-0" />
-            <span className="truncate">{s.updateDialogDownloadFailed.replace('$error', downloadState.error || '')}</span>
+            <span className="truncate">{t('updateDialogDownloadFailed', { error: downloadState.error || '' })}</span>
           </div>
           <button type="button" onClick={() => void openReleases()} className="shrink-0 underline cursor-pointer">
             {s.updateDialogRestrictedOpenReleases}

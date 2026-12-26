@@ -146,7 +146,7 @@ func (s *Service) ExplainNetworkDiagnosis(diag model.NetworkDiagnosis) string {
 	if modelID == "" {
 		return ""
 	}
-	isZh := !strings.HasPrefix(strings.ToLower(strings.TrimSpace(cfg.Language)), "en")
+	isZh := model.IsChineseLanguage(cfg.Language)
 	ctx, cancel := context.WithTimeout(s.Tasks.OperationContext(), adviceTimeout)
 	defer cancel()
 	advice, err := network.AdviseNetwork(ctx, baseURL, modelID, diag, isZh)

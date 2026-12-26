@@ -163,12 +163,12 @@ function CompactMetrics({ item, meta, tooltip }: {
 }
 
 function compactRouteNodes({
-  item, meta, en, isClustered, isFlatTimeline, compactRouteProfile, highlight,
+  item, meta, language, isClustered, isFlatTimeline, compactRouteProfile, highlight,
 }: ActivityCompactRowContentProps) {
   const { modelTooltipText, accountTooltipText, metricsTooltipText } = buildCompactRowTooltips(
     item,
     meta,
-    en,
+    language,
   );
   const isStandalone = !isClustered && !isFlatTimeline;
   const showByokBadge = Boolean(
@@ -193,7 +193,7 @@ export const ActivityCompactRowContent: React.FC<ActivityCompactRowContentProps>
   const {
     item,
     meta,
-    en,
+    s,
     searchTerm,
     isClustered,
     isFlatTimeline,
@@ -245,7 +245,7 @@ export const ActivityCompactRowContent: React.FC<ActivityCompactRowContentProps>
         />
         <ActivityActionBadgeGroup
           {...activityActionBadgeProps({
-            item, en, meta, hasTimeDot: isClustered, showClusteredSubagentBadge, subagentBadgeLabel, subagentBadgeTooltip,
+            item, s, meta, hasTimeDot: isClustered, showClusteredSubagentBadge, subagentBadgeLabel, subagentBadgeTooltip,
           })}
         />
 

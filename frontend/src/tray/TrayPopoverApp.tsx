@@ -105,7 +105,7 @@ function PopoverHeader({ copy, isOnline, proxyPort, inFlightCount, activeTab, ha
         <div className="flex items-center gap-1.5 min-w-0">
           <StudioBrandMark className="w-[18px] h-[18px] shrink-0" />
           <span className="text-[13.5px] font-semibold tracking-tight text-[var(--studio-text-primary)] truncate">
-            Antigravity
+            {copy.s.trayHeaderBrand}
           </span>
         </div>
         <TrayGatewayStatusPill
@@ -137,8 +137,8 @@ function PopoverHeader({ copy, isOnline, proxyPort, inFlightCount, activeTab, ha
 type PopoverRuntime = ReturnType<typeof useTrayPopoverRuntime>;
 
 const DispatchPanel = React.memo(function DispatchPanel({
-  copy, visible, language, isDark, relayConfig, appConfig,
-}: Pick<PopoverRuntime, 'language' | 'isDark'> & Pick<PopoverRuntime['core'], 'relayConfig' | 'appConfig'> & {
+  copy, visible, isDark, relayConfig, appConfig,
+}: Pick<PopoverRuntime, 'isDark'> & Pick<PopoverRuntime['core'], 'relayConfig' | 'appConfig'> & {
   copy: TrayCopy;
   visible: boolean;
 }) {
@@ -159,7 +159,6 @@ const DispatchPanel = React.memo(function DispatchPanel({
   return (
     <TrayDispatchView
       copy={copy}
-      language={language}
       isDark={isDark}
       isPrivacy={isPrivacyMode}
       relayEnabled={relayConfig.enabled}
@@ -210,7 +209,7 @@ export const TrayPopoverApp: React.FC = () => {
 
       {/* 2. 核心业务只读观测视图 */}
       <main className="relative z-10 flex-1 min-h-0 flex flex-col">
-        <DispatchPanel visible={activeTab === 'dispatch'} {...{ copy, language, isDark, relayConfig, appConfig }} />
+        <DispatchPanel visible={activeTab === 'dispatch'} {...{ copy, isDark, relayConfig, appConfig }} />
         {activeTab === 'usage' && (
           <TrayUsageView
             copy={copy}
@@ -249,7 +248,7 @@ export const TrayPopoverApp: React.FC = () => {
               className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] font-medium transition-colors cursor-pointer text-[var(--studio-text-secondary)] hover:text-[var(--studio-icon-hover)] hover:bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] whitespace-nowrap"
             >
               <ExternalLink size={12.5} strokeWidth={1.9} />
-              <span>{copy.isEn ? 'Studio' : '主窗口'}</span>
+              <span>{copy.s.trayFooterMainWindow}</span>
             </button>
           </>
         }

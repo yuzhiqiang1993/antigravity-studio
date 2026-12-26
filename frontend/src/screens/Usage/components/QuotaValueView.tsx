@@ -126,7 +126,6 @@ function useQuotaTierSelection(
 
 export function useQuotaValueModel() {
   const { language } = useTranslation();
-  const isEnglish = language === 'en-US';
   const report = useUsageStore((st) => st.quotaValueReport);
   const isLoading = useUsageStore((st) => st.quotaValueLoading);
   const loadError = useUsageStore((st) => st.quotaValueError);
@@ -171,13 +170,12 @@ export function useQuotaValueModel() {
   }, [loadEstimates]);
 
   return {
-    isEnglish,
     report,
     isLoading,
     loadError,
     family,
     windowKey,
-    currency: resolveDisplayCurrency(displayCurrencyPref, isEnglish),
+    currency: resolveDisplayCurrency(displayCurrencyPref, language),
     cnyRate: resolveReportCnyRate(report),
     tiers,
     ownedTiers,
@@ -237,7 +235,6 @@ export function QuotaValueView({
               onCurrencyChange={vm.setDisplayCurrency}
               cnyRate={vm.cnyRate}
               isDark={isDark}
-              isEnglish={vm.isEnglish}
             />
 
             <QuotaValueCommunityBenchmarks
@@ -250,7 +247,6 @@ export function QuotaValueView({
               currency={vm.currency}
               cnyRate={vm.cnyRate}
               isDark={isDark}
-              isEnglish={vm.isEnglish}
             />
 
             <QuotaValueFooter

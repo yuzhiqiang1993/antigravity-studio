@@ -1,5 +1,6 @@
 import React from 'react';
 import { Eye, EyeOff, X } from 'lucide-react';
+import { useTranslation } from '../../i18n';
 import { clsx } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
@@ -7,12 +8,14 @@ interface StudioInputClearButtonProps {
   onClick: () => void;
   className?: string;
   size?: number;
+  label: string;
 }
 
 const StudioInputClearButton: React.FC<StudioInputClearButtonProps> = ({
   onClick,
   className,
   size = 14,
+  label,
 }) => (
   <button
     type="button"
@@ -27,7 +30,7 @@ const StudioInputClearButton: React.FC<StudioInputClearButtonProps> = ({
         className
       )
     )}
-    aria-label="Clear input"
+    aria-label={label}
   >
     <X size={size} />
   </button>
@@ -96,6 +99,7 @@ export const StudioTextField: React.FC<StudioTextFieldProps> = ({
   maxDigitsValue, surface = 'default', inputMode, autoComplete, ariaLabel,
 }) => {
   const [focused, setFocused] = React.useState(false);
+  const { s } = useTranslation();
   const [revealed, setRevealed] = React.useState(false);
 
   const borderColor = isError
@@ -172,7 +176,7 @@ export const StudioTextField: React.FC<StudioTextFieldProps> = ({
         />
       )}
       {(clearable ? Boolean(value) : true) && onClear && !disabled && (
-        <StudioInputClearButton onClick={onClear} />
+        <StudioInputClearButton onClick={onClear} label={s.commonClearInput} />
       )}
       {passwordToggle && !multiline && (
         <PasswordToggle disabled={disabled} revealed={revealed} onToggle={() => setRevealed((prev) => !prev)} />
@@ -187,6 +191,7 @@ function PasswordToggle({ disabled, revealed, onToggle }: {
   revealed: boolean;
   onToggle: () => void;
 }) {
+  const { s } = useTranslation();
   return (
     <button
       type="button"
@@ -194,7 +199,7 @@ function PasswordToggle({ disabled, revealed, onToggle }: {
       disabled={disabled}
       onClick={onToggle}
       className="flex shrink-0 cursor-pointer items-center rounded p-0.5 text-[var(--studio-text-muted)] transition-colors hover:text-[var(--md-sys-color-on-surface)] disabled:cursor-not-allowed"
-      aria-label={revealed ? 'Hide secret' : 'Show secret'}
+      aria-label={revealed ? s.commonHideSecret : s.commonShowSecret}
     >
       {revealed ? <EyeOff size={14} /> : <Eye size={14} />}
     </button>

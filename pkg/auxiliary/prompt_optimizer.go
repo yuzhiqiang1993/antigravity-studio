@@ -3,7 +3,6 @@ package auxiliary
 import (
 	"context"
 	"errors"
-	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -65,16 +64,25 @@ func NormalizePromptOptimizeStyle(style string) string {
 }
 
 var promptOptimizeAuxiliarySpec = AuxiliaryTextSpec{
-	Purpose:           "prompt_optimize",
-	Temperature:       0.2,
-	MaxOutputTokens:   promptOptimizeMaxOutputTokens,
-	Timeout:           model.PromptOptimizeTimeout,
-	ActionZh:          "提示词优化",
-	ActionEn:          "Prompt optimization",
-	MissingModelZh:    "请先选择提示词优化模型",
-	MissingModelEn:    "Select a prompt optimization model first",
-	SwitchModelHintZh: "请更换提示词优化模型配置后重试",
-	SwitchModelHintEn: "please switch the optimization model and retry",
+	Purpose:         "prompt_optimize",
+	Temperature:     0.2,
+	MaxOutputTokens: promptOptimizeMaxOutputTokens,
+	Timeout:         model.PromptOptimizeTimeout,
+	Action:          msgPromptOptimization,
+	MissingModel:    msgMissingPromptModel,
+	SwitchModelHint: msgSwitchPromptModel,
+}
+
+// ValidatePromptText 返回去掉首尾空白、符合优化长度限制的提示词。
+func ValidatePromptText(text, lang string) (string, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return "", errors.New(msgEmptyPrompt.Text(lang))
+	}
+	if utf8.RuneCountInString(text) > model.PromptOptimizeMaxRunes || len(text) > model.PromptOptimizeMaxBytes {
+		return "", errors.New(msgPromptTooLong.Text(lang))
+	}
+	return text, nil
 }
 
 // OptimizePrompt 只使用指定模型优化提示词；官方模型失败时可在其他账号重试同一 ID。
@@ -83,14 +91,9 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 	if err != nil {
 		return nil, err
 	}
-	rawText := strings.TrimSpace(req.Text)
-	if rawText == "" {
-		return nil, errors.New(model.LocalizedText(req.Language, "待优化的提示词不能为空", "Prompt to optimize cannot be empty"))
-	}
-	if utf8.RuneCountInString(rawText) > model.PromptOptimizeMaxRunes || len(rawText) > model.PromptOptimizeMaxBytes {
-		return nil, errors.New(model.LocalizedText(req.Language,
-			"待优化的提示词过长（上限 24000 字符 / 32KB），请精简后重试",
-			"Prompt is too long to optimize (limit: 24,000 chars / 32KB); shorten it and retry"))
+	rawText, err := ValidatePromptText(req.Text, req.Language)
+	if err != nil {
+		return nil, err
 	}
 
 	modelID := strings.TrimSpace(req.ModelID)
@@ -127,18 +130,18 @@ func OptimizePrompt(ctx context.Context, req PromptOptimizeRequest) (*PromptOpti
 		func(respBytes []byte) (string, error) {
 			cleaned := finishOptimized(extractOptimizeResponseText(respBytes))
 			if cleaned == "" {
-				return "", fmt.Errorf("%s", model.LocalizedText(req.Language, "未能从模型响应中解析出有效优化提示词", "Failed to parse an optimized prompt from model response"))
+				return "", errors.New(msgInvalidOptimizedPrompt.Text(req.Language))
 			}
 			return cleaned, nil
 		},
 		func(raw []byte) (string, error) {
 			content := extractChatCompletionContent(raw)
 			if content == "" {
-				return "", fmt.Errorf("%s", model.LocalizedText(req.Language, "本地代理响应中没有可用优化内容", "Local proxy response has no usable optimization content"))
+				return "", errors.New(msgEmptyProxyPrompt.Text(req.Language))
 			}
 			cleaned := finishOptimized(content)
 			if cleaned == "" {
-				return "", fmt.Errorf("%s", model.LocalizedText(req.Language, "未能从本地代理响应中解析出有效优化提示词", "Failed to parse an optimized prompt from local proxy response"))
+				return "", errors.New(msgInvalidProxyPrompt.Text(req.Language))
 			}
 			return cleaned, nil
 		},
@@ -260,14 +263,7 @@ func resolveOptimizeLanguage(lang, text string) bool {
 	if containsLatinLetter(plain) {
 		return false
 	}
-	trimmed := strings.ToLower(strings.TrimSpace(lang))
-	if strings.HasPrefix(trimmed, "en") {
-		return false
-	}
-	if strings.HasPrefix(trimmed, "zh") {
-		return true
-	}
-	return false
+	return model.ResolveStudioDefaultLanguage(lang) == model.LanguageChinese
 }
 
 func computeOptimizeMaxOutputTokens(rawText string) int {

@@ -113,11 +113,10 @@ export const QuotaValueEntryPill: React.FC<QuotaValueEntryPillProps> = ({
   onClick,
 }) => {
   const { s, language } = useTranslation();
-  const isEnglish = language === 'en-US';
   const storeReport = useUsageStore((st) => st.quotaValueReport);
   const displayCurrencyPref = useUsageStore((st) => st.displayCurrency);
   const report = reportProp !== undefined ? reportProp : storeReport;
-  const currency = currencyProp ?? resolveDisplayCurrency(displayCurrencyPref, isEnglish);
+  const currency = currencyProp ?? resolveDisplayCurrency(displayCurrencyPref, language);
 
   const summary = useMemo(
     () =>

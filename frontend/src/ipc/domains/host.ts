@@ -1,3 +1,4 @@
+import { currentMessage } from '../../i18n/index.ts';
 import { StudioService } from "../../mygo";
 import type {
   ComposerHUDConfig,
@@ -116,7 +117,7 @@ export const hostApi = {
   getComposerConfig: async (): Promise<ComposerHUDConfig> => {
     const cfg = await StudioService.getComposerConfig();
     if (!cfg || typeof cfg.auto_inject !== 'boolean' || typeof cfg.optimize_model !== 'string' || typeof cfg.optimize_style !== 'string') {
-      throw new Error('Incomplete Composer HUD configuration');
+      throw new Error(currentMessage('hostConfigIncomplete'));
     }
     return cfg;
   },
@@ -135,7 +136,7 @@ export const hostApi = {
   optimizePrompt: async (req: PromptOptimizeRequest): Promise<PromptOptimizeResult> => {
     const res = await StudioService.optimizePrompt(req);
     if (!res) {
-      throw new Error('提示词优化返回空结果');
+      throw new Error(currentMessage('ipcOptimizeEmpty'));
     }
     return res;
   },

@@ -91,7 +91,7 @@ func CurrentLanguage(configStore *store.ConfigStore) string {
 		return store.DetectDefaultStudioLanguage()
 	}
 	if snap := configStore.ReadOnlySnapshot(); snap != nil {
-		return model.NormalizeHUDLanguage(snap.Language)
+		return model.NormalizeStudioLanguage(snap.Language)
 	}
 	return store.DetectDefaultStudioLanguage()
 }

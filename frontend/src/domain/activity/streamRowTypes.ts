@@ -1,7 +1,7 @@
 import type { ModelRouteDetails } from '../model/modelRouteDetails';
 import type { ContextBreakdown } from '../../types/ipc';
-import { resolveModelContextProfile } from '../model/contextWindow';
-import { type ActivityEndpointVisualCategory } from './endpointClassifier';
+import type { resolveModelContextProfile } from '../model/contextWindow.ts';
+import type { ActivityEndpointVisualCategory } from './endpointClassifier.ts';
 
 export interface ActivityStreamLabels {
   statusFailed?: string;
@@ -77,7 +77,6 @@ export interface ActivityStreamRowItem {
   providerName?: string | null;
   accountTooltip?: string;
   routingReason?: string | null;
-  routingReasonTitle?: string;
 
   durationMs: number;
   firstTokenMs?: number | null;

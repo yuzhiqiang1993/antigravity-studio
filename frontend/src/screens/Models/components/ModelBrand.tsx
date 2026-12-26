@@ -1,5 +1,6 @@
 import React from 'react';
 import { Sparkles, Brain, Boxes, Terminal, Cloud, Server } from 'lucide-react';
+import { useTranslation } from '../../../i18n';
 import type { ModelBrandDescriptor, ModelBrandId } from '../../../domain/model/types';
 
 /**
@@ -13,7 +14,7 @@ export const MODEL_BRANDS: Record<ModelBrandId, ModelBrandDescriptor & { Icon: R
   OPENAI: { id: 'OPENAI', brandName: 'OpenAI', colorVar: 'var(--studio-brand-openai)', Icon: Boxes },
   DEEPSEEK: { id: 'DEEPSEEK', brandName: 'DeepSeek', colorVar: 'var(--studio-brand-deepseek)', Icon: Terminal },
   QWEN: { id: 'QWEN', brandName: 'Alibaba Cloud', colorVar: 'var(--studio-brand-qwen)', Icon: Cloud },
-  CUSTOM: { id: 'CUSTOM', brandName: 'Custom Model', colorVar: 'var(--studio-brand-custom)', Icon: Server },
+  CUSTOM: { id: 'CUSTOM', brandName: '', colorVar: 'var(--studio-brand-custom)', Icon: Server },
 };
 
 interface ModelBrandHints {
@@ -78,6 +79,7 @@ interface ModelBrandChipProps {
  * 10px 圆角容器 + 12% 品牌色底 + 品牌色图标。
  */
 export const ModelBrandChip: React.FC<ModelBrandChipProps> = ({ brand, size = 36, className }) => {
+  const { s } = useTranslation();
   const descriptor = MODEL_BRANDS[brand] ?? MODEL_BRANDS.CUSTOM;
   const { Icon } = descriptor;
   const iconSize = Math.round(size * 0.56);
@@ -91,7 +93,7 @@ export const ModelBrandChip: React.FC<ModelBrandChipProps> = ({ brand, size = 36
         backgroundColor: `color-mix(in srgb, ${descriptor.colorVar} 12%, transparent)`,
         color: descriptor.colorVar,
       }}
-      title={descriptor.brandName}
+      title={descriptor.brandName || s.modelsCustomModel}
     >
       <Icon size={iconSize} />
     </div>

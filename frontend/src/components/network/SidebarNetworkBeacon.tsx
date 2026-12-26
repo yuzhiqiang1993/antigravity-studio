@@ -32,12 +32,12 @@ function buildBeaconPresentation(
   current: CurrentNetworkStatus | null,
   isProbing: boolean,
   nodeCheckSnapshot: NodeCheckSnapshot,
-  isEn: boolean,
+  language: string,
   s: I18nDictionary,
   t: ReturnType<typeof useTranslation>['t'],
 ): BeaconPresentation {
   const shortCode = current?.public_region_code || '';
-  const fullRegion = formatEgressCountryDisplay({ region_code: shortCode }, isEn);
+  const fullRegion = formatEgressCountryDisplay({ region_code: shortCode }, language);
 
   if (isNodeCheckRunning(nodeCheckSnapshot.stage)) {
     const runningLabel = t('sidebarNetworkPillNodeCheckRunning', {
@@ -81,7 +81,7 @@ function buildBeaconPresentation(
     case 'region_mismatch':
     case 'restricted': {
       const label = current.status === 'region_mismatch' ? s.sidebarNetworkRegionMismatch : s.sidebarNetworkPillRestricted;
-      const terms = formatEgressCountryDisplay(current.egress, isEn);
+      const terms = formatEgressCountryDisplay(current.egress, language);
       return {
         tone: 'warning',
         shortCode,
@@ -269,7 +269,6 @@ export const SidebarNetworkBeacon: React.FC<SidebarNetworkBeaconProps> = ({
   onOpenNetworkSettings,
 }) => {
   const { s, t, language } = useTranslation();
-  const isEn = language === 'en-US';
   const current = useNetworkStatusStore((st) => st.current);
   const isProbing = useNetworkStatusStore((st) => st.isProbing);
   const nodeCheckSnapshot = useNodeCheckStore((st) => st.snapshot);
@@ -285,7 +284,7 @@ export const SidebarNetworkBeacon: React.FC<SidebarNetworkBeaconProps> = ({
     getLastFinishedAt: () => useNetworkStatusStore.getState().lastProbedAt,
   });
 
-  const view = buildBeaconPresentation(current, isProbing, nodeCheckSnapshot, isEn, s, t);
+  const view = buildBeaconPresentation(current, isProbing, nodeCheckSnapshot, language, s, t);
   const visual = toneClasses(view.tone, open);
   const showSpinner = isProbing || isNodeCheckRunning(nodeCheckSnapshot.stage);
   const buttonProps: NetworkButtonProps = {

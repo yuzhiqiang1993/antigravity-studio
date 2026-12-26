@@ -82,10 +82,9 @@
     pet.ideaPending = false;
     clearTimeout(pet.alertTimer);
     pet.alertTimer = null;
-    pet.alertText = "";
+    pet.alertKeys = null;
     clearTimeout(pet.stageUpTimer);
     pet.stageUpTimer = null;
-    pet.stageUpText = "";
     clearTimeout(pet.poseTimer);
     pet.poseTimer = null;
     pet.pendingPose = null;
@@ -446,7 +445,7 @@
     if (activity) {
       clearTimeout(pet.alertTimer);
       pet.alertTimer = null;
-      pet.alertText = "";
+      pet.alertKeys = null;
     }
     // 长思考满 15 秒自动过渡为“深度思考 · Ns”，离开思考立即停表。
     clearInterval(pet.thinkTimer);
@@ -476,11 +475,11 @@
     if (!activity && TOP_ALERT_KEYS[status] && status !== "canceled") {
       result = "error";
       if (prevActivity && OCTOPUS_ERROR_KEYS[status]) {
-        pet.alertText = petCaption(OCTOPUS_ERROR_KEYS[status][0], OCTOPUS_ERROR_KEYS[status][1]);
+        pet.alertKeys = OCTOPUS_ERROR_KEYS[status];
         clearTimeout(pet.alertTimer);
         pet.alertTimer = setTimeout(function () {
           pet.alertTimer = null;
-          pet.alertText = "";
+          pet.alertKeys = null;
           if (state.octopus === pet) syncOctopus();
         }, 4500);
       }

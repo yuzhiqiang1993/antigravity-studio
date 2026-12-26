@@ -93,6 +93,7 @@ type Controller struct {
 	lastMetricsDay     int64
 	lastMetrics        model.TodayTrayMetrics
 
+	linuxMenuLanguage      string
 	linuxHideWinItem       *mygo.MenuItem
 	lastHideWinEnabled     bool
 	linuxLightweightItem   *mygo.MenuItem
@@ -124,9 +125,7 @@ func NewController(deps Deps) (*Controller, error) {
 		cancel:    cancel,
 	}
 
-	if runtime.GOOS == "linux" {
-		ctrl.setupLinuxTrayMenu(deps, ctrl.isLightweightPreferred())
-	} else {
+	if runtime.GOOS != "linux" {
 		ctrl.offClick = tray.OnClick(func() {
 			ctrl.ToggleFlyout()
 		})
@@ -156,11 +155,13 @@ func NewController(deps Deps) (*Controller, error) {
 	return ctrl, nil
 }
 
-func (c *Controller) setupLinuxTrayMenu(deps Deps, lightweight bool) {
+func (c *Controller) setupLinuxTrayMenu(lang string) {
+	deps, lightweight := c.deps, c.isLightweightPreferred()
+	c.linuxMenuLanguage = lang
 	icons := newTrayMenuIcons()
 	winVisible := deps.IsWindowVisible != nil && deps.IsWindowVisible()
 	c.linuxHideWinItem = &mygo.MenuItem{
-		Label:    "隐藏主窗口",
+		Label:    msgHideWindow.Text(lang),
 		Icon:     icons.WindowHide,
 		Disabled: !winVisible,
 		Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
@@ -171,7 +172,7 @@ func (c *Controller) setupLinuxTrayMenu(deps Deps, lightweight bool) {
 	}
 	c.lastHideWinEnabled = winVisible
 	c.linuxLightweightItem = &mygo.MenuItem{
-		Label:   "轻量模式",
+		Label:   msgLightweight.Text(lang),
 		Icon:    icons.Lightweight,
 		Type:    mygo.MenuItemCheckbox,
 		Checked: lightweight,
@@ -184,14 +185,14 @@ func (c *Controller) setupLinuxTrayMenu(deps Deps, lightweight bool) {
 	c.lastLightweightChecked = lightweight
 	menu := mygo.NewMenu([]*mygo.MenuItem{
 		{
-			Label: "打开托盘面板",
+			Label: msgOpenTray.Text(lang),
 			Icon:  icons.Flyout,
 			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 				c.ToggleFlyout()
 			},
 		},
 		{
-			Label: "打开主窗口",
+			Label: msgOpenWindow.Text(lang),
 			Icon:  icons.WindowShow,
 			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 				if deps.OnShowWindow != nil {
@@ -204,7 +205,7 @@ func (c *Controller) setupLinuxTrayMenu(deps Deps, lightweight bool) {
 		c.linuxLightweightItem,
 		mygo.Separator(),
 		{
-			Label: "退出 Antigravity Studio",
+			Label: msgQuit.Text(lang),
 			Icon:  icons.Quit,
 			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 				if deps.OnQuitApp != nil {
@@ -352,7 +353,10 @@ func (c *Controller) refresh() {
 		c.lastToolTip = snap.ToolTip
 	}
 
-	// Linux 原生菜单下增量同步“隐藏主窗口”与“轻量模式”可用/勾选态
+	// 初次显示和切换语言时重建菜单，日常刷新只更新可用和勾选状态。
+	if runtime.GOOS == "linux" && c.linuxMenuLanguage != snap.Language {
+		c.setupLinuxTrayMenu(snap.Language)
+	}
 	if c.linuxHideWinItem != nil {
 		winVisible := c.deps.IsWindowVisible != nil && c.deps.IsWindowVisible()
 		if winVisible != c.lastHideWinEnabled {

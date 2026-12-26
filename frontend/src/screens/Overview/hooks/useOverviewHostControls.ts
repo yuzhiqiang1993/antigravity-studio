@@ -88,7 +88,8 @@ export function useHostDetection(hosts: HostDetailedStatus[], onRefresh: () => v
       if (refreshRequests.isCurrent(request)) detectionCallbacksRef.current.onRefresh();
     } catch (error) {
       if (refreshRequests.isCurrent(request)) {
-        notify.error(detectionCallbacksRef.current.t('hostStatusCheckFailed', { error: formatErrorMessage(error) }));
+        const { t } = detectionCallbacksRef.current;
+        notify.error(t('hostStatusCheckFailed', { error: formatErrorMessage(error, t('commonUnknownError')) }));
       }
     } finally {
       if (refreshRequests.isCurrent(request)) {

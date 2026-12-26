@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { CircleHelp, Filter, Settings } from 'lucide-react';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
-import { useTranslation } from '../../../i18n';
+import { useTranslation, type TranslationContext } from '../../../i18n';
 import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../../types';
 import {
   formatPoolCapacityNumber,
@@ -37,16 +37,16 @@ interface PoolQuotaPanelProps {
   onClose: () => void;
 }
 
-function formatTierBreakdownParts(
-  b: PoolTierBreakdown,
-  formatItem: (count: number, tier: string) => string,
-): string[] {
+function formatTierBreakdownParts(b: PoolTierBreakdown, t: TranslationContext['t']): string[] {
   const parts: string[] = [];
-  if (b.ultra20x > 0) parts.push(formatItem(b.ultra20x, 'Ultra 20x'));
-  if (b.ultra5x > 0) parts.push(formatItem(b.ultra5x, 'Ultra 5x'));
-  if (b.enterprise > 0) parts.push(formatItem(b.enterprise, 'Enterprise'));
-  if (b.pro > 0) parts.push(formatItem(b.pro, 'Pro'));
-  if (b.free > 0) parts.push(formatItem(b.free, 'Free'));
+  const add = (count: number, tier: string) => {
+    if (count > 0) parts.push(t('accountsPoolQuotaTierCountItem', { count, tier }));
+  };
+  add(b.ultra20x, t('accountsTierUltra20x'));
+  add(b.ultra5x, t('accountsTierUltra5x'));
+  add(b.enterprise, t('accountsTierEnterprise'));
+  add(b.pro, t('accountsTierPro'));
+  add(b.free, t('accountsTierFree'));
   return parts;
 }
 
@@ -333,11 +333,8 @@ const PoolQuotaBreakdownBar: React.FC<{
   summary: PoolFamilyQuotaSummary;
   isDark: boolean;
 }> = ({ summary, isDark }) => {
-  const { t, language } = useTranslation();
-  const sep = language === 'en-US' ? ', ' : '、';
-  const breakdownParts = formatTierBreakdownParts(summary.tierBreakdown, (count, tier) =>
-    t('accountsPoolQuotaTierCountItem', { count, tier }),
-  );
+  const { t, s } = useTranslation();
+  const breakdownParts = formatTierBreakdownParts(summary.tierBreakdown, t);
   const { schedulableMembers: ready, totalPoolMembers: total } = summary;
   const isNoBackup = ready === 1 && total >= 2;
   const readinessText = isNoBackup
@@ -360,10 +357,10 @@ const PoolQuotaBreakdownBar: React.FC<{
       <div className="flex items-center justify-between gap-2">
         <span className="truncate font-medium" style={{ color: 'var(--md-sys-color-on-surface)' }}>
           {breakdownParts.length > 0
-            ? breakdownParts.join(sep)
+            ? breakdownParts.join(s.accountsListSeparator)
             : t('accountsPoolQuotaSampleCount', { count: total })}
           {summary.unsyncedMembers > 0
-            ? `（${t('accountsPoolQuotaUnsyncedCount', { count: summary.unsyncedMembers })}）`
+            ? t('accountsPoolQuotaUnsyncedCount', { count: summary.unsyncedMembers })
             : ''}
         </span>
         <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums" style={{ color: readinessColor }}>

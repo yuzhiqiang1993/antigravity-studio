@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowRight, Plus, Search, X } from 'lucide-react';
 import { Palettes } from '../../../theme/palettes';
-import { useTranslation } from '../../../i18n';
+import { useTranslation, type I18nKey } from '../../../i18n';
+import { isChineseLanguage, localizedField } from '../../../i18n/language.ts';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import type { PresetTagType } from '../../../domain/model/types';
 import type { PresetCategory, ProviderPresetTemplate } from '../../../types/ipc';
@@ -23,17 +24,12 @@ const CATEGORY_TABS: { category: PresetCategory; labelKey: 'providerPresetCatego
   { category: 'LOCAL_CUSTOM', labelKey: 'providerPresetCategoryLocalCustom' },
 ];
 
-const TAG_BADGE_LABELS = {
-  OFFICIAL: 'Official',
-  AGGREGATOR: 'Router',
-  LOCAL: 'Local',
-  CUSTOM: 'Custom',
-} satisfies Record<PresetTagType, string>;
-
-function tagBadgeLabel(preset: ProviderPresetTemplate, isZh: boolean): string {
-  if (isZh || !Object.prototype.hasOwnProperty.call(TAG_BADGE_LABELS, preset.tag_type)) return preset.tag_text;
-  return TAG_BADGE_LABELS[preset.tag_type as PresetTagType];
-}
+const TAG_BADGE_KEYS = {
+  OFFICIAL: 'providerPresetTagOfficial',
+  AGGREGATOR: 'providerPresetTagRouter',
+  LOCAL: 'providerPresetTagLocal',
+  CUSTOM: 'providerPresetCustomName',
+} satisfies Record<PresetTagType, I18nKey>;
 
 /**
  * Provider 预设选择步骤：
@@ -44,8 +40,7 @@ function tagBadgeLabel(preset: ProviderPresetTemplate, isZh: boolean): string {
 function usePresetSearch(props: ProviderPresetStepProps) {
   const { presets, onSelectPreset, onSelectCustom } = props;
 
-  const { s, language } = useTranslation();
-  const isZh = language !== 'en-US';
+  const { s, t, language } = useTranslation();
   const [category, setCategory] = useState<PresetCategory>('ALL');
   const [query, setQuery] = useState('');
 
@@ -81,13 +76,15 @@ function usePresetSearch(props: ProviderPresetStepProps) {
   };
 
   return {
-    s, isZh, category, setCategory, query, setQuery, filteredPresets, handleSearchKeyDown,
+    s, t, language, category, setCategory, query, setQuery, filteredPresets, handleSearchKeyDown,
   };
 }
 
 function renderPresetGrid(props: ProviderPresetStepProps, search: ReturnType<typeof usePresetSearch>) {
   const { selectedPresetId, onSelectPreset, onSelectCustom } = props;
-  const { s, isZh, query, filteredPresets } = search;
+  const { s, t, language, query, filteredPresets } = search;
+  // 服务商目录的 tag_text 保留了中文细分标签，其他语言按 tag_type 显示。
+  const useChineseCatalogFields = isChineseLanguage(language);
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto pr-0.5 pb-2">
@@ -97,14 +94,12 @@ function renderPresetGrid(props: ProviderPresetStepProps, search: ReturnType<typ
           const isCustomCard = preset.is_custom_card || preset.id === 'custom_openai';
           const displayName = isCustomCard
             ? s.providerPresetCustomName
-            : isZh
-              ? preset.name
-              : preset.name_en || preset.name;
-          const description = isZh
-            ? preset.description
-            : preset.description_en || preset.description;
-          const iconChar = isZh ? preset.icon_char : (preset.icon_char || preset.name_en || preset.name).slice(0, 1);
-          const badge = tagBadgeLabel(preset, isZh);
+            : localizedField(language, { zh: preset.name, en: preset.name_en });
+          const description = localizedField(language, { zh: preset.description, en: preset.description_en });
+          const iconChar = useChineseCatalogFields ? preset.icon_char : (preset.icon_char || displayName).slice(0, 1);
+          const badge = useChineseCatalogFields || !Object.prototype.hasOwnProperty.call(TAG_BADGE_KEYS, preset.tag_type)
+            ? preset.tag_text
+            : s[TAG_BADGE_KEYS[preset.tag_type as PresetTagType]];
 
           return (
             <button
@@ -160,7 +155,7 @@ function renderPresetGrid(props: ProviderPresetStepProps, search: ReturnType<typ
       {filteredPresets.length === 0 && (
         <div className="flex w-full flex-col items-center gap-3 py-14">
           <span className="text-[13px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
-            {s.providerNoModelsFound.replace('$query', query)}
+            {query.trim() ? t('providerPresetSearchNoResults', { query }) : s.providerPresetEmpty}
           </span>
           {query.trim() !== '' && (
             <button
@@ -168,7 +163,7 @@ function renderPresetGrid(props: ProviderPresetStepProps, search: ReturnType<typ
               onClick={() => onSelectCustom(query.trim())}
               className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold studio-badge-active hover:bg-[var(--studio-badge-active-hover-bg)] transition-colors"
             >
-              <span>{s.providerPresetSearchEmptyAction.replace('$query', query.trim())}</span>
+              <span>{t('providerPresetSearchEmptyAction', { query: query.trim() })}</span>
               <ArrowRight size={13} />
             </button>
           )}
@@ -211,7 +206,7 @@ export const ProviderPresetStep: React.FC<ProviderPresetStepProps> = (props) => 
             <button
               type="button"
               onClick={() => setQuery('')}
-              aria-label="Clear search"
+              aria-label={s.providerPresetClearSearch}
               className="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded text-[var(--studio-icon-muted)] hover:text-[var(--studio-text-primary)]"
             >
               <X size={12} />

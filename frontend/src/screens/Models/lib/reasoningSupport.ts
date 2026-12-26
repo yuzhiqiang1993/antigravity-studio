@@ -1,3 +1,4 @@
+import type { I18nDictionary, I18nKey } from '../../../i18n/types.ts';
 import type { ReasoningLevel } from '../../../domain/model/types';
 
 /**
@@ -46,26 +47,24 @@ function levelFromKey(key: string): ReasoningLevel | null {
   return hit ?? null;
 }
 
-/** 档位展示标签。 */
-export function levelLabel(level: ReasoningLevel): string {
-  switch (level) {
-    case 'OFF':
-      return 'Off';
-    case 'LOW':
-      return 'Low';
-    case 'MEDIUM':
-      return 'Medium';
-    case 'HIGH':
-      return 'High';
-    case 'X_HIGH':
-      return 'X-High';
-    case 'MAX':
-      return 'Max';
-    case 'ADAPTIVE':
-      return 'Adaptive';
-    default:
-      return 'Auto';
-  }
+const LEVEL_LABELS = {
+  OFF: 'modelReasoningOff',
+  LOW: 'modelReasoningLow',
+  MEDIUM: 'modelReasoningMedium',
+  HIGH: 'modelReasoningHigh',
+  X_HIGH: 'modelReasoningExtraHigh',
+  MAX: 'modelReasoningMax',
+  ADAPTIVE: 'modelReasoningAdaptive',
+  AUTO: 'modelReasoningAuto',
+} satisfies Record<ReasoningLevel, I18nKey>;
+
+/** 仅在渲染时翻译已知档位，保留目录中的原始名称和协议值。 */
+export function levelLabel(level: string, s: I18nDictionary): string {
+  const key = level.toLowerCase().replace('-', '_');
+  if (key === 'thinking') return s.modelsReasoning;
+  if (key === 'default') return s.policyPresetDefault;
+  const known = levelFromKey(key);
+  return known ? s[LEVEL_LABELS[known]] : level;
 }
 
 /** 档位标准排序。 */

@@ -1,7 +1,7 @@
-  function createQuotaPopoverWindowRow(labelKey, fixedText) {
+  function createQuotaPopoverWindowRow(labelKey) {
     var row = el("div", "agy-studio-hud-quota-win is-hidden");
     var top = el("div", "agy-studio-hud-quota-win-top");
-    var label = fixedText ? el("span", "agy-studio-hud-quota-win-label", fixedText) : bindI18n(el("span", "agy-studio-hud-quota-win-label", ""), labelKey);
+    var label = bindI18n(el("span", "agy-studio-hud-quota-win-label", ""), labelKey);
     var pct = el("span", "agy-studio-hud-quota-win-pct", "");
     top.appendChild(label);
     top.appendChild(pct);
@@ -28,7 +28,7 @@
     var activeTag = bindI18n(el("span", "agy-studio-hud-quota-pool-active is-hidden", ""), "usageActivePool");
     head.appendChild(activeTag);
     var wins = el("div", "agy-studio-hud-quota-wins");
-    var fiveHour = createQuotaPopoverWindowRow("", "5h");
+    var fiveHour = createQuotaPopoverWindowRow("usageFiveHourShort");
     var weekly = createQuotaPopoverWindowRow("usageWeeklyShort");
     wins.appendChild(fiveHour.row);
     wins.appendChild(weekly.row);

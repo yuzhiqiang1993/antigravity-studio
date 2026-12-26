@@ -52,7 +52,10 @@ function buildSplitSummaryTexts(
     : undefined;
   const splitDetail =
     !summaryHidden && hasDualSplit
-      ? `${s.activitySplitP50ExactLabel.replace(/\s*P50$/i, '')} ${formatTpsNumber(splitTpsSummary.exactP50!)} (${splitTpsSummary.exactSamples}) · ${s.activitySplitP50EstimatedLabel.replace(/\s*P50$/i, '')} ≈${formatTpsNumber(splitTpsSummary.estimatedP50!)} (${splitTpsSummary.estimatedSamples})`
+      ? fillTemplate(s.activityModelLatencySplitDetail, {
+          exact: formatTpsNumber(splitTpsSummary.exactP50!), exactCount: splitTpsSummary.exactSamples,
+          estimated: formatTpsNumber(splitTpsSummary.estimatedP50!), estimatedCount: splitTpsSummary.estimatedSamples,
+        })
       : null;
 
   return {

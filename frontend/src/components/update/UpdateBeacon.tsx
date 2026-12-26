@@ -192,14 +192,14 @@ function CollapsedUpdateBeacon({version, enforcement, downloading, progressInfo,
   openUpdateDialog: () => void;
   pulsing: boolean;
 }) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   let toneClass =
     enforcement === 'required'
       ? 'studio-badge-error hover:border-[var(--studio-status-error)]'
       : enforcement === 'recommended'
         ? 'studio-badge-warning hover:border-[var(--studio-status-warning)]'
         : 'studio-badge-active hover:border-[var(--md-sys-color-primary)]';
-  let tooltipText = s.updateBeaconCollapsedDiscovered.replace('$version', version);
+  let tooltipText = t('updateBeaconCollapsedDiscovered', { version });
   let iconNode: React.ReactNode =
     enforcement === 'required' ? <AlertTriangle size={18} strokeWidth={2} /> : <ArrowUpCircle size={18} strokeWidth={2} />;
 
@@ -210,24 +210,20 @@ function CollapsedUpdateBeacon({version, enforcement, downloading, progressInfo,
       : progressInfo.percent !== null
         ? `${progressInfo.percent}% · ${formatUpdateSpeed(downloadState.speed_bytes_per_sec)}`
         : `${formatBytes(downloadState.bytes_downloaded)} · ${formatUpdateSpeed(downloadState.speed_bytes_per_sec)}`;
-    tooltipText = s.updateBeaconCollapsedDownloading
-      .replace('$version', version)
-      .replace('$progress', progressLabel);
+    tooltipText = t('updateBeaconCollapsedDownloading', { version, progress: progressLabel });
     iconNode = <DownloadProgressRing progressInfo={progressInfo} />;
   } else if (isWaitingInFlight) {
     toneClass = 'studio-badge-warning hover:border-[var(--studio-status-warning)]';
-    tooltipText = s.updateBeaconCollapsedWaiting
-      .replace('$version', version)
-      .replace('$count', String(Math.max(1, liveCount)));
+    tooltipText = t('updateBeaconCollapsedWaiting', { version, count: Math.max(1, liveCount) });
     iconNode = <Clock size={18} strokeWidth={2} />;
   } else if (completed) {
     toneClass =
       'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] border-[var(--md-sys-color-primary)] hover:brightness-105';
-    tooltipText = s.updateBeaconCollapsedReady.replace('$version', version);
+    tooltipText = t('updateBeaconCollapsedReady', { version });
     iconNode = <RotateCw size={17} strokeWidth={2.1} />;
   } else if (failed) {
     toneClass = 'studio-badge-error hover:border-[var(--studio-status-error)]';
-    tooltipText = s.updateBeaconCollapsedFailed.replace('$version', version);
+    tooltipText = t('updateBeaconCollapsedFailed', { version });
     iconNode = <CircleAlert size={18} strokeWidth={2} />;
   }
 
@@ -254,7 +250,7 @@ function MinimizedUpdateBeacon({openUpdateDialog, version}: {
   openUpdateDialog: () => void;
   version: string;
 }) {
-  const { s } = useTranslation();
+  const { t } = useTranslation();
   return (
     <div className="w-full mb-2 studio-beacon-enter" data-app-region="no-drag" style={noDragStyle}>
       <button
@@ -265,7 +261,7 @@ function MinimizedUpdateBeacon({openUpdateDialog, version}: {
         <span className="flex min-w-0 items-center gap-1.5">
           <ArrowUpCircle size={14} strokeWidth={2.1} className="shrink-0" />
           <span className="truncate font-mono tabular-nums">
-            {s.updateBeaconAvailableMini.replace('$version', version)}
+            {t('updateBeaconAvailableMini', { version })}
           </span>
         </span>
         <ChevronRight size={14} className="shrink-0 opacity-75" />
@@ -281,7 +277,7 @@ function DownloadingBeacon({progressInfo, downloadState, openUpdateDialog, versi
   openUpdateDialog: () => void;
   version: string;
 }) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const connecting = isDownloadConnecting(downloadState);
   const metaText = connecting
     ? s.updateBeaconConnecting
@@ -300,7 +296,7 @@ function DownloadingBeacon({progressInfo, downloadState, openUpdateDialog, versi
           <span className="flex min-w-0 items-center gap-1.5 text-xs font-bold leading-tight">
             <Download size={14} strokeWidth={2.1} className="shrink-0" />
             <span className="truncate">
-              {s.updateBeaconDownloading.replace('$version', version)}
+              {t('updateBeaconDownloading', { version })}
             </span>
           </span>
           {progressInfo.percent !== null && (
@@ -337,10 +333,10 @@ function WaitingBeacon({isSettling, liveCount, openUpdateDialog, version}: {
   openUpdateDialog: () => void;
   version: string;
 }) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const waitingText = isSettling
     ? s.updateBeaconSettling
-    : s.updateBeaconWaitingIdle.replace('$count', String(Math.max(1, liveCount)));
+    : t('updateBeaconWaitingIdle', { count: Math.max(1, liveCount) });
 
   return (
     <div className="w-full mb-2 studio-beacon-enter" data-app-region="no-drag" style={noDragStyle}>
@@ -352,7 +348,7 @@ function WaitingBeacon({isSettling, liveCount, openUpdateDialog, version}: {
         <div className="flex items-center gap-1.5 min-w-0 text-xs font-bold leading-tight">
           <Clock size={14} strokeWidth={2.1} className="shrink-0" />
           <span className="truncate font-mono tabular-nums">
-            {s.updateBeaconReady.replace('$version', version)}
+            {t('updateBeaconReady', { version })}
           </span>
         </div>
         <div className="flex items-center justify-between gap-1 text-[11px] font-medium">
@@ -374,7 +370,7 @@ function ReadyBeacon({installing, canAutoInstall, canInstall, pulsing, openUpdat
   version: string;
   handleReadyPrimaryClick: () => Promise<void>;
 }) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const actionLabel = installing
     ? s.updateDialogInstalling
     : canAutoInstall
@@ -406,7 +402,7 @@ function ReadyBeacon({installing, canAutoInstall, canInstall, pulsing, openUpdat
               className="shrink-0 text-[var(--studio-status-success)]"
             />
             <span className="truncate font-mono tabular-nums">
-              {s.updateBeaconReady.replace('$version', version)}
+              {t('updateBeaconReady', { version })}
             </span>
           </span>
           <ChevronRight

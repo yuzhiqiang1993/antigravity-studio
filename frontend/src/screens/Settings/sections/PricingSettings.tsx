@@ -19,7 +19,7 @@ interface PricingFileSettingProps {
 }
 
 export function PricingFileSetting({ config, onUpdateConfig }: PricingFileSettingProps) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const customPricingPath = ((config as Record<string, unknown> | null)?.custom_pricing_path as string | null) || '';
 
   const [pricingDraft, setPricingDraft] = useState(customPricingPath);
@@ -47,7 +47,7 @@ export function PricingFileSetting({ config, onUpdateConfig }: PricingFileSettin
         <input
           type="text"
           value={pricingDraft}
-          placeholder={s.settingsDataPricingSelected.replace('$file', '')}
+          placeholder={t('settingsDataPricingSelected', { file: '' })}
           onChange={(e) => setPricingDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && pricingDraft.trim() !== customPricingPath) handleSavePricing();
@@ -98,7 +98,7 @@ export function PricingOverrideSettings({
   pricingOverrides,
   setEditingPricingTarget,
 }: PricingOverrideSettingsProps) {
-  const { t, s } = useTranslation();
+  const { t, s, language } = useTranslation();
   const overrideEntries = useMemo(
     () => Object.entries(pricingOverrides).sort(([a], [b]) => a.localeCompare(b)),
     [pricingOverrides],
@@ -131,11 +131,7 @@ export function PricingOverrideSettings({
         >
           {overrideEntries.map(([ruleKey, ov]) => {
             const displayModel = stripProviderScopePrefix(ruleKey);
-            const summary = summarizePricingOverride(ov, {
-              aliasSummary: s.usagePricingRuleAliasSummary,
-              freeSummary: s.usagePricingRuleFreeSummary,
-              customSummary: s.usagePricingBadgeCustom,
-            });
+            const summary = summarizePricingOverride(ov, language);
             return (
               <div
                 key={ruleKey}

@@ -39,7 +39,6 @@ export function useActivityDetailModel(log: ActivityLog | null) {
     if (!sessionLookupId || log?.session_title?.trim()) return '';
     return state.sessions.find((item) => item.id === sessionLookupId)?.title?.trim() ?? '';
   });
-  const en = language === 'en-US';
   const detailVm = useMemo(() => {
     if (!log) return null;
     const statusMeta = resolveActivityStatusMeta(log, s);
@@ -47,7 +46,7 @@ export function useActivityDetailModel(log: ActivityLog | null) {
       log,
       modelConfig,
       officialCatalog,
-      en,
+      language,
       extraMetadata,
     );
     const durationMs = log.duration_ms ?? 0;
@@ -59,8 +58,8 @@ export function useActivityDetailModel(log: ActivityLog | null) {
     const throughputTps = activityThroughputTps(log, extraMetadata);
     const speedReasonText = resolveSpeedReasonText(log.speed_unmeasurable_reason, s);
     const segments = buildActivityTimingSegments(durationMs, firstTokenMs, generationMs, s);
-    const phaseLabel = resolveEndpointPhaseLabel(log, en, extraMetadata);
-    const purposeMeta = resolveActivityPurposeMeta(log, sessionTitle, en, s, purpose);
+    const phaseLabel = resolveEndpointPhaseLabel(log, language, extraMetadata);
+    const purposeMeta = resolveActivityPurposeMeta(log, sessionTitle, language, s, purpose);
     const routeMeta = resolveActivityRouteMeta(log, tokenMetrics.identity, extraMetadata, modelConfig);
 
     return {
@@ -82,7 +81,7 @@ export function useActivityDetailModel(log: ActivityLog | null) {
       toolCalls: extractToolCalls(extraMetadata),
       actionTarget: extractActionTarget(log, extraMetadata),
     };
-  }, [log, extraMetadata, purpose, modelConfig, officialCatalog, sessionTitle, en, s]);
+  }, [log, extraMetadata, purpose, modelConfig, officialCatalog, sessionTitle, language, s]);
 
-  return { detailVm, en, s, isDebugMode };
+  return { detailVm, language, s, isDebugMode };
 }

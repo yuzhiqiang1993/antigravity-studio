@@ -34,8 +34,7 @@ interface OpenFilterProps extends ActivityFilterDialogProps {
 
 function useFilterDraft({ filter, query, activeCategory, setActiveCategory }: OpenFilterProps) {
   const { s, language } = useTranslation();
-  const en = language === 'en-US';
-  const categories = useFilterCategories(en, s);
+  const categories = useFilterCategories(language, s);
   const [facets, setFacets] = useState<Facets | null>(null);
   const [draft, setDraft] = useState<ActivityFilterState>(filter);
   const [categorySearch, setCategorySearch] = useState('');

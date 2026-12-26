@@ -300,7 +300,7 @@ function AboutVersionDetails({
   hasCheckedRecently,
   isDev,
 }: AboutVersionDetailsProps) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
 
   return (
     <div className="min-w-0 flex-1">
@@ -340,7 +340,7 @@ function AboutVersionDetails({
                 color: 'var(--md-sys-color-on-surface-variant)',
               }}
             >
-              {s.settingsIgnoredVersionBadge.replace('$version', config.ignored_version)}
+              {t('settingsIgnoredVersionBadge', { version: config.ignored_version })}
             </button>
           )
         ) : (
@@ -360,7 +360,7 @@ function AboutVersionDetails({
             }}
           >
             <Terminal size={11} />
-            <span>DEV MODE</span>
+            <span>{s.settingsDeveloperBadge}</span>
           </span>
         )}
       </div>

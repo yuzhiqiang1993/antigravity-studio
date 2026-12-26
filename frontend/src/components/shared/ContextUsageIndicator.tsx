@@ -30,8 +30,7 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
   onClose,
   embedded = false,
 }) => {
-  const { language } = useTranslation();
-  const en = language === 'en-US';
+  const { language, s, t } = useTranslation();
   const hasCategories = usage.categories.length > 0;
   const {
     hasLimit,
@@ -42,9 +41,9 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
     overStr,
     physicalStr,
     physicalRatioPct,
-  } = formatContextSummaryText(usage, en);
+  } = formatContextSummaryText(usage, language);
   const totalPctStr = hasLimit ? usage.totalPct.toFixed(1) : '';
-  const { kindBadge, kindTooltip, badgeVariant } = resolveContextLimitMeta(usage, limitStr, en);
+  const { kindBadge, kindTooltip, badgeVariant } = resolveContextLimitMeta(usage, limitStr, language);
 
   const level = contextUsageLevel(usage.totalPct);
   const remainingToneClass =
@@ -64,7 +63,7 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
       onClick={(e) => e.stopPropagation()}
     >
       {/* 头部：标题 + 通俗口径来源标签 + 关闭按钮 */}
-      <ContextCardHeading en={en} hasLimit={hasLimit} kindTooltip={kindTooltip} badgeVariant={badgeVariant} kindBadge={kindBadge} onClose={onClose} />
+      <ContextCardHeading hasLimit={hasLimit} kindTooltip={kindTooltip} badgeVariant={badgeVariant} kindBadge={kindBadge} onClose={onClose} />
 
       {/* 主指标：占用百分比 + 已用 / 当前上限 */}
       <div className="mt-3 flex items-baseline gap-2 flex-wrap">
@@ -74,7 +73,7 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
               {totalPctStr}%
             </span>
             <span className="text-[12.5px] text-[var(--studio-text-secondary)] font-normal font-mono tabular-nums whitespace-nowrap">
-              {en ? `${usedStr} / ${limitStr} used` : `已用 ${usedStr} / ${limitStr}`}
+              {t('modelsContextUsed', { used: usedStr, limit: limitStr })}
             </span>
           </>
         ) : (
@@ -83,7 +82,7 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
               {usedStr}
             </span>
             <span className="text-[12px] text-[var(--studio-text-secondary)] font-normal">
-              {en ? 'tokens used (limit unconfigured)' : '已用（上下文窗口未配置）'}
+              {s.modelsContextLimitUnknown}
             </span>
           </>
         )}
@@ -94,30 +93,22 @@ export const ContextUsageCardBody: React.FC<ContextUsageCardBodyProps> = ({
         <div className="mt-2 flex items-center justify-between gap-3 text-[11.5px] font-mono tabular-nums">
           <span className={`whitespace-nowrap ${remainingToneClass}`}>
             {remainingTokens >= 0
-              ? en
-                ? `${remainingStr} remaining`
-                : `剩余可用 ${remainingStr}`
-              : en
-                ? `Over by ${overStr}`
-                : `超出上限 ${overStr}`}
+              ? t('modelsContextRemaining', { amount: remainingStr })
+              : t('modelsContextOver', { amount: overStr })}
           </span>
           {physicalStr && (
             <span
               className="text-[var(--studio-text-muted)] whitespace-nowrap"
-              title={
-                en
-                  ? `Underlying model hardware window: ${physicalStr} (${physicalRatioPct}% used)`
-                  : `模型完整物理窗口：${physicalStr}（当前占 ${physicalRatioPct}%）`
-              }
+              title={t('modelsContextModelMaxHint', { limit: physicalStr, percent: physicalRatioPct ?? '' })}
             >
-              {en ? `Model max ${physicalStr}` : `物理窗口 ${physicalStr}`}
+              {t('modelsContextModelMax', { limit: physicalStr })}
               {physicalRatioPct ? ` (${physicalRatioPct}%)` : ''}
             </span>
           )}
         </div>
       )}
 
-      <ContextCategoryBreakdown hasCategories={hasCategories} usage={usage} hasLimit={hasLimit} en={en} />
+      <ContextCategoryBreakdown hasCategories={hasCategories} usage={usage} hasLimit={hasLimit} />
     </div>
   );
 };
@@ -151,7 +142,6 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
   className = '',
 }) => {
   const { language } = useTranslation();
-  const en = language === 'en-US';
   const validTokens = contextTokens != null && contextTokens > 0 ? contextTokens : 0;
 
   const usage = useMemo(
@@ -163,7 +153,7 @@ export const ContextUsageIndicator: React.FC<ContextUsageIndicatorProps> = ({
 
   if (!usage) return null;
 
-  const { hasLimit, tooltipText } = formatContextSummaryText(usage, en);
+  const { hasLimit, tooltipText } = formatContextSummaryText(usage, language);
 
   return (
     <>
@@ -265,12 +255,12 @@ function ContextRing({ size, hasLimit, percent }: {
   );
 }
 
-function ContextCategoryBreakdown({hasCategories, usage, hasLimit, en}: {
+function ContextCategoryBreakdown({ hasCategories, usage, hasLimit }: {
   hasCategories: boolean;
   usage: ResolvedContextUsage;
   hasLimit: boolean;
-  en: boolean;
 }) {
+  const { s, t, language } = useTranslation();
   return (
     <>
       {/* 彩色比例进度条 */}
@@ -294,7 +284,10 @@ function ContextCategoryBreakdown({hasCategories, usage, hasLimit, en}: {
                     width: `${clampedPct}%`,
                     backgroundColor: cat.color,
                   }}
-                  title={`${en ? cat.labelEn : cat.labelZh}: ${hasLimit ? `${cat.pct.toFixed(1)}% · ` : ''}${formatContextTokensUpper(cat.tokens)}`}
+                  title={t('modelsLabelValue', {
+                    label: s[cat.labelKey],
+                    value: `${hasLimit ? `${cat.pct.toFixed(1)}% · ` : ''}${formatContextTokensUpper(cat.tokens)}`,
+                  })}
                 />
               );
             })}
@@ -313,17 +306,17 @@ function ContextCategoryBreakdown({hasCategories, usage, hasLimit, en}: {
       {hasCategories ? (
         <div className="mt-3.5 pt-3 border-t border-[var(--md-sys-color-outline-variant)]/60 flex flex-col gap-1.5">
           <div className="flex items-center justify-between text-[10.5px] font-medium text-[var(--studio-text-muted)] uppercase tracking-wider mb-0.5">
-            <span>{en ? 'Component' : '分类构成'}</span>
+            <span>{s.modelsContextCategory}</span>
             <div className="flex items-center gap-3 font-mono">
-              <span>Tokens</span>
-              <span className="w-11 text-right">{en ? 'Ratio' : '占比'}</span>
+              <span>{s.modelsTokenUnit}</span>
+              <span className="w-11 text-right">{s.usageWbLedgerColShare}</span>
             </div>
           </div>
           {usage.categories.map((cat) => (
             <div
               key={cat.key}
               className="flex items-center justify-between gap-3 text-[12.5px] leading-snug px-1.5 py-1 -mx-1.5 rounded-lg hover:bg-[var(--md-sys-color-surface-variant)]/60 transition-colors group"
-              title={`${cat.tokens.toLocaleString()} tokens`}
+              title={t('modelsTokenCount', { tokens: cat.tokens.toLocaleString(language) })}
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <span
@@ -331,7 +324,7 @@ function ContextCategoryBreakdown({hasCategories, usage, hasLimit, en}: {
                   style={{ backgroundColor: cat.color }}
                 />
                 <span className="text-[var(--studio-text-secondary)] truncate font-normal">
-                  {en ? cat.labelEn : cat.labelZh}
+                  {s[cat.labelKey]}
                 </span>
               </div>
               <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
@@ -347,9 +340,7 @@ function ContextCategoryBreakdown({hasCategories, usage, hasLimit, en}: {
         </div>
       ) : (
         <div className="mt-3 text-[12px] text-[var(--studio-text-muted)] leading-relaxed">
-          {en
-            ? 'Detailed category breakdown unavailable (no request body weights captured).'
-            : '当前记录未采集到请求体结构占比，暂无分类明细。'}
+          {s.modelsContextNoBreakdown}
         </div>
       )}
     </>
@@ -357,14 +348,14 @@ function ContextCategoryBreakdown({hasCategories, usage, hasLimit, en}: {
 }
 
 
-function ContextCardHeading({en, hasLimit, kindTooltip, badgeVariant, kindBadge, onClose}: {
-  en: boolean;
+function ContextCardHeading({ hasLimit, kindTooltip, badgeVariant, kindBadge, onClose }: {
   hasLimit: boolean;
   kindTooltip: string;
   badgeVariant: ReturnType<typeof resolveContextLimitMeta>['badgeVariant'];
   kindBadge: string;
   onClose?: () => void;
 }) {
+  const { s } = useTranslation();
   return (
     <div className="flex items-center justify-between gap-2">
       <div className="flex items-center gap-2 min-w-0">
@@ -372,7 +363,7 @@ function ContextCardHeading({en, hasLimit, kindTooltip, badgeVariant, kindBadge,
           <Sparkles className="w-3.5 h-3.5" />
         </div>
         <span className="text-[13px] font-semibold text-[var(--studio-text-primary)] truncate">
-          {en ? 'Context Usage' : '上下文用量'}
+          {s.modelsContextUsage}
         </span>
         {hasLimit && (
           <span
@@ -396,7 +387,7 @@ function ContextCardHeading({en, hasLimit, kindTooltip, badgeVariant, kindBadge,
             e.stopPropagation();
             onClose();
           }}
-          aria-label={en ? 'Close' : '关闭'}
+          aria-label={s.commonClose}
           className="p-1 -mr-1 rounded-md text-[var(--studio-icon-muted)] hover:text-[var(--studio-text-primary)] hover:bg-[var(--md-sys-color-surface-variant)] transition-colors cursor-pointer shrink-0"
         >
           <X className="w-3.5 h-3.5" strokeWidth={2} />

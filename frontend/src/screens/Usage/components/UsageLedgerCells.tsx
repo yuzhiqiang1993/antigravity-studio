@@ -70,12 +70,12 @@ export function LedgerRow({ index, gridCols, isExpanded, onToggleExpand, isDark,
   );
 }
 
-export function LedgerActivity({ bucket, index, maxMetric, sortBy, isEnglish, sessions }: {
+export function LedgerActivity({ bucket, index, maxMetric, sortBy, language, sessions }: {
   bucket: UsageModelBucket | UsageProjectBucket | UsageSessionBucket;
   index: number;
   maxMetric: number;
   sortBy: UsageModelSortKey;
-  isEnglish: boolean;
+  language: string;
   sessions?: number;
 }) {
   const metricVal = usageEntityMetricValue(bucket, sortBy);
@@ -110,7 +110,7 @@ export function LedgerActivity({ bucket, index, maxMetric, sortBy, isEnglish, se
       </span>
 
       <span className="text-right font-mono tabular-nums text-[var(--studio-text-secondary)] whitespace-nowrap">
-        <StudioAnimatedCounter value={bucket.total_tokens ?? 0} format={(v) => formatTokens(v, isEnglish)} />
+        <StudioAnimatedCounter value={bucket.total_tokens ?? 0} format={(v) => formatTokens(v, language)} />
       </span>
     </>
   );

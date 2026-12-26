@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from '../../../../i18n';
 import { CheckCircle2, ChevronRight, Folder, MoreHorizontal } from 'lucide-react';
 import type { ThemeWallpaperSpec } from '../../../../types/ipc';
 import {
@@ -27,6 +28,7 @@ export const AppHomeMockView: React.FC<{
   showSidebar?: boolean;
   onToggleSidebar?: () => void;
 }> = ({ homeWallpaper, compact = false, showSidebar = true, onToggleSidebar }) => {
+  const { s } = useTranslation();
   const sidebarVisible = !compact && showSidebar;
 
   return (
@@ -79,14 +81,14 @@ export const AppHomeMockView: React.FC<{
                     }}
                   >
                     <div className={`font-medium tracking-tight ${compact ? 'text-[13px]' : 'text-[16px]'}`}>
-                      Welcome back. Where should we pick up?
+                      {s.themePreviewWelcome}
                     </div>
                   </div>
                 ) : (
                   <>
                     <AntigravityBrandWatermark />
                     <div className={`font-medium tracking-tight ${compact ? 'text-[13px]' : 'text-[16px]'}`}>
-                      Good to see you. What&apos;s next?
+                      {s.themePreviewGreeting}
                     </div>
                   </>
                 )}
@@ -103,7 +105,16 @@ export const AppHomeMockView: React.FC<{
   );
 };
 
+// 保留示例代码和链接的主题样式，语序由词典决定。
+function previewLine(template: string, fields: Record<string, React.ReactNode>) {
+  return template.split(/(\{\w+\})/).map((part, index) => (
+    <React.Fragment key={index}>{fields[part] ?? part}</React.Fragment>
+  ));
+}
+
 function AppChatConversationBody() {
+  const { s, t } = useTranslation();
+  const file = 'themes/light.json';
   return (
     <div className="relative z-10 mx-auto flex min-h-0 w-full max-w-[490px] flex-1 flex-col justify-between gap-2.5 px-5 py-3.5">
       <div className="space-y-2.5 overflow-hidden">
@@ -111,39 +122,46 @@ function AppChatConversationBody() {
           className="ml-auto max-w-[82%] rounded-xl border px-3 py-2"
           style={{ backgroundColor: 'var(--ag-card)', borderColor: 'var(--ag-card-border)' }}
         >
-          验证一下 <code className="font-mono" style={{ color: 'var(--ag-code-fg)' }}>themes/light.json</code> 在对话正文与代码块中的清晰度。
+          {previewLine(s.themePreviewQuestion, {
+            '{file}': <code className="font-mono" style={{ color: 'var(--ag-code-fg)' }}>{file}</code>,
+          })}
         </div>
 
         <div className="space-y-2">
           <div className="flex items-center gap-1 text-[10px]" style={{ color: 'var(--ag-muted)' }}>
-            <span>Thought for 2s</span>
+            <span>{t('themePreviewThought', { seconds: 2 })}</span>
             <ChevronRight size={10} />
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-[10.5px]" style={{ color: 'var(--ag-muted)' }}>
             <span className="inline-flex items-center gap-1">
               <CheckCircle2 size={12} style={{ color: 'var(--ag-success)' }} />
-              <span>Validated <span style={{ color: 'var(--ag-link)' }}>themes/light.json</span></span>
+              <span>{previewLine(s.themePreviewValidated, {
+                '{file}': <span style={{ color: 'var(--ag-link)' }}>{file}</span>,
+              })}</span>
             </span>
             <span className="inline-flex items-center gap-1 text-[9.5px]">
               <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--ag-warning)' }} />
-              <span>0 warnings</span>
+              <span>{s.themePreviewNoWarnings}</span>
             </span>
             <span className="inline-flex items-center gap-1 text-[9.5px]">
               <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--ag-error)' }} />
-              <span>0 errors</span>
+              <span>{s.themePreviewNoErrors}</span>
             </span>
           </div>
 
           <p className="leading-relaxed">
-            Assistant prose renders directly over the chat backdrop with inline{' '}
-            <code
-              className="rounded px-1 py-0.5 font-mono text-[10.5px]"
-              style={{ color: 'var(--ag-code-fg)', backgroundColor: 'color-mix(in srgb, var(--ag-fg) 6%, transparent)' }}
-            >
-              codeForeground
-            </code>{' '}
-            and links in <span style={{ color: 'var(--ag-link)' }}>accent link</span>.
+            {previewLine(s.themePreviewResponse, {
+              '{code}': (
+                <code
+                  className="rounded px-1 py-0.5 font-mono text-[10.5px]"
+                  style={{ color: 'var(--ag-code-fg)', backgroundColor: 'color-mix(in srgb, var(--ag-fg) 6%, transparent)' }}
+                >
+                  codeForeground
+                </code>
+              ),
+              '{link}': <span style={{ color: 'var(--ag-link)' }}>{s.themePreviewLink}</span>,
+            })}
           </p>
 
           <AppChatCodeSample />
@@ -167,8 +185,9 @@ export const AppChatMockView: React.FC<{
   strongContrast: boolean;
   showSidebar?: boolean;
   onToggleSidebar?: () => void;
-}> = ({ chatWallpaper, chatColumnWallpaper, strongContrast, showSidebar = true, onToggleSidebar }) => (
-  <div
+}> = ({ chatWallpaper, chatColumnWallpaper, strongContrast, showSidebar = true, onToggleSidebar }) => {
+  const { s } = useTranslation();
+  return <div
     className="relative flex h-full w-full flex-col overflow-hidden text-[11px]"
     style={{ color: 'var(--ag-fg)', backgroundColor: 'var(--ag-sidebar)' }}
   >
@@ -218,7 +237,7 @@ export const AppChatMockView: React.FC<{
             }}
           >
             <div className="flex min-w-0 items-center gap-2">
-              <span className="truncate font-medium">Refine light theme presets</span>
+              <span className="truncate font-medium">{s.themePreviewLightPresets}</span>
               <span
                 className="inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9.5px]"
                 style={{ borderColor: 'var(--ag-border)', color: 'var(--ag-muted)' }}
@@ -234,5 +253,5 @@ export const AppChatMockView: React.FC<{
         </div>
       </div>
     </div>
-  </div>
-);
+  </div>;
+};

@@ -72,8 +72,8 @@ function TopMetricSlot({
   );
 }
 
-function CacheHitSlot({ stats, isEnglish }: { stats: UsageStats; isEnglish: boolean }) {
-  const { s, t } = useTranslation();
+function CacheHitSlot({ stats }: { stats: UsageStats }) {
+  const { s, t, language } = useTranslation();
   const totalCacheRead = Math.max(0, stats.total_cache_read ?? 0);
 
   const hitRatio = stats.prompt_cache_hit_ratio;
@@ -88,13 +88,13 @@ function CacheHitSlot({ stats, isEnglish }: { stats: UsageStats; isEnglish: bool
   ) : totalCacheRead > 0 ? (
     <StudioAnimatedCounter
       value={totalCacheRead}
-      format={(v) => t('usageWbCacheHitSub', { tokens: formatTokens(v, isEnglish) })}
+      format={(v) => t('usageWbCacheHitSub', { tokens: formatTokens(v, language) })}
     />
   ) : undefined;
   const cacheTooltip = hasPartialCov
     ? t('usageCacheCoverageTooltip', {
-        reported: formatTokens(stats.cache_reported_input ?? 0, isEnglish),
-        unreported: formatTokens(stats.cache_unreported_input ?? 0, isEnglish),
+        reported: formatTokens(stats.cache_reported_input ?? 0, language),
+        unreported: formatTokens(stats.cache_unreported_input ?? 0, language),
       })
     : undefined;
 
@@ -119,14 +119,8 @@ function CacheHitSlot({ stats, isEnglish }: { stats: UsageStats; isEnglish: bool
   );
 }
 
-function SummaryMetricStrip({
-  stats,
-  isEnglish,
-}: {
-  stats: UsageStats;
-  isEnglish: boolean;
-}) {
-  const { s, t } = useTranslation();
+function SummaryMetricStrip({ stats }: { stats: UsageStats }) {
+  const { s, t, language } = useTranslation();
   const totalTokens = Math.max(0, stats.total_tokens ?? 0);
   const totalCalls = Math.max(0, stats.total_calls ?? 0);
   const totalConversations = Math.max(0, stats.total_conversations ?? 0);
@@ -135,7 +129,7 @@ function SummaryMetricStrip({
     totalCalls > 0 ? (
       <StudioAnimatedCounter
         value={Math.round(totalTokens / totalCalls)}
-        format={(v) => t('usageWbAvgTokensPerCall', { tokens: formatTokens(v, isEnglish) })}
+        format={(v) => t('usageWbAvgTokensPerCall', { tokens: formatTokens(v, language) })}
       />
     ) : undefined;
   const avgCallsNode =
@@ -157,11 +151,11 @@ function SummaryMetricStrip({
     >
       <TopMetricSlot
         label={s.usageKpiTotalTokensTitle}
-        value={<StudioAnimatedCounter value={totalTokens} format={(v) => formatTokens(v, isEnglish)} />}
+        value={<StudioAnimatedCounter value={totalTokens} format={(v) => formatTokens(v, language)} />}
         subText={avgTokensNode}
-        tooltip={`${formatCount(totalTokens)} Tokens`}
+        tooltip={`${formatCount(totalTokens)} ${s.usageWbLedgerColTokens}`}
       />
-      <CacheHitSlot stats={stats} isEnglish={isEnglish} />
+      <CacheHitSlot stats={stats} />
       <TopMetricSlot
         label={s.usageWbCallsAndSessions}
         value={
@@ -178,7 +172,7 @@ function SummaryMetricStrip({
       />
       <TopMetricSlot
         label={s.usageWbEffectiveOutputShare}
-        value={<StudioAnimatedCounter value={outCombined} format={(v) => formatTokens(v, isEnglish)} />}
+        value={<StudioAnimatedCounter value={outCombined} format={(v) => formatTokens(v, language)} />}
         subText={
           <StudioAnimatedCounter
             value={outRatio}
@@ -187,22 +181,21 @@ function SummaryMetricStrip({
           />
         }
         tooltip={t('usageWbTotalOutputTooltip', {
-          output: formatTokens(Math.max(0, stats.total_output ?? 0), isEnglish),
-          reasoning: formatTokens(Math.max(0, stats.total_reasoning ?? 0), isEnglish),
+          output: formatTokens(Math.max(0, stats.total_output ?? 0), language),
+          reasoning: formatTokens(Math.max(0, stats.total_reasoning ?? 0), language),
         })}
       />
     </div>
   );
 }
 
-function DimensionButton({ dim, dimColor, isFocused, isEnglish, onToggleDimension }: {
+function DimensionButton({ dim, dimColor, isFocused, onToggleDimension }: {
   dim: TokenDimensionEntry;
   dimColor: string;
   isFocused: boolean;
-  isEnglish: boolean;
   onToggleDimension: UsageSummaryCompositionCardProps['onToggleDimension'];
 }) {
-  const { s } = useTranslation();
+  const { s, language } = useTranslation();
   const label = dimensionLabel(dim.key, s);
   const isDisabled = dim.tokens <= 0;
   const pctText = formatSharePercent(dim.ratio, dim.tokens);
@@ -248,7 +241,7 @@ function DimensionButton({ dim, dimColor, isFocused, isEnglish, onToggleDimensio
         <StudioAnimatedCounter
           value={dim.tokens}
           className="text-[11.5px] font-bold font-mono tabular-nums text-[var(--studio-text-primary)] whitespace-nowrap"
-          format={(v) => formatTokens(v, isEnglish)}
+          format={(v) => formatTokens(v, language)}
         />
         <StudioAnimatedCounter
           value={dim.ratio}
@@ -265,18 +258,16 @@ function DimensionSpectrumSection({
   totalTokens,
   visibleDimensions,
   colors,
-  isEnglish,
   focusedDimension,
   onToggleDimension,
 }: {
   totalTokens: number;
   visibleDimensions: TokenDimensionEntry[];
   colors: UsageSpectrumColors;
-  isEnglish: boolean;
   focusedDimension: UsageTokenDimension | null;
   onToggleDimension: (dim: UsageTokenDimension) => void;
 }) {
-  const { s } = useTranslation();
+  const { s, language } = useTranslation();
   return (
     <div className="pt-3 space-y-2.5">
       <div className="flex items-center gap-2">
@@ -296,7 +287,7 @@ function DimensionSpectrumSection({
                   type="button"
                   onClick={() => onToggleDimension(dim.key)}
                   aria-pressed={isFocused}
-                  title={`${dimensionLabel(dim.key, s)}: ${formatTokens(dim.tokens, isEnglish)} (${formatSharePercent(dim.ratio, dim.tokens)})`}
+                  title={`${dimensionLabel(dim.key, s)}: ${formatTokens(dim.tokens, language)} (${formatSharePercent(dim.ratio, dim.tokens)})`}
                   className="h-full min-w-[4px] first:rounded-l-full last:rounded-r-full transition-all duration-200 cursor-pointer hover:brightness-110"
                   style={{
                     width: `${dim.ratio * 100}%`,
@@ -319,7 +310,6 @@ function DimensionSpectrumSection({
             dim={dim}
             dimColor={colors[dim.key]}
             isFocused={focusedDimension === dim.key}
-            isEnglish={isEnglish}
             onToggleDimension={onToggleDimension}
           />
         ))}
@@ -339,8 +329,6 @@ export const UsageSummaryCompositionCard = React.memo<UsageSummaryCompositionCar
   focusedDimension,
   onToggleDimension,
 }) => {
-  const { language } = useTranslation();
-  const isEnglish = language === 'en-US';
   const colors = useMemo(() => usageSpectrumColors(isDark), [isDark]);
   const dimensions = useMemo(() => extractStatsDimensions(stats), [stats]);
   const visibleDimensions = useMemo(
@@ -364,12 +352,11 @@ export const UsageSummaryCompositionCard = React.memo<UsageSummaryCompositionCar
         borderColor: 'var(--md-sys-color-outline-variant)',
       }}
     >
-      <SummaryMetricStrip stats={stats} isEnglish={isEnglish} />
+      <SummaryMetricStrip stats={stats} />
       <DimensionSpectrumSection
         totalTokens={Math.max(0, stats.total_tokens ?? 0)}
         visibleDimensions={visibleDimensions}
         colors={colors}
-        isEnglish={isEnglish}
         focusedDimension={focusedDimension}
         onToggleDimension={onToggleDimension}
       />

@@ -1,3 +1,4 @@
+import { currentMessage } from '../i18n/index.ts';
 import { create } from 'zustand';
 import type { AppConfig, ProviderConfig } from '../types';
 import { StudioApi } from '../ipc/bindings';
@@ -52,7 +53,7 @@ export const useConfigStore = create<ConfigState>()((set, get) => {
     patchAndSave: async (patch: Partial<AppConfig>, fallbackConfig?: AppConfig | null) => {
       const current = get().config ?? fallbackConfig ?? (await get().fetchConfig());
       if (!current) {
-        throw new Error('Configuration not loaded');
+        throw new Error(currentMessage('storeConfigNotLoaded'));
       }
       await get().saveConfig({ ...current, ...patch });
     },

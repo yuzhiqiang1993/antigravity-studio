@@ -159,7 +159,7 @@ function useReasoningConfirmation(props: ReasoningConfigDialogProps, draft: Retu
       (level) => resolveMapping(protocol, level, initialDraft.mappings, outputTokenLimit ?? null) === null,
     );
     if (invalidLevel) {
-      setValidationError(fillTemplate(s.reasoningLevelInvalid, { level: levelLabel(invalidLevel) }));
+      setValidationError(fillTemplate(s.reasoningLevelInvalid, { level: levelLabel(invalidLevel, s) }));
       return;
     }
 
@@ -219,7 +219,7 @@ function renderReasoningLevels(draft: ReturnType<typeof useReasoningDraft>) {
                   : 'var(--md-sys-color-on-surface)',
               }}
             >
-              <span className="truncate">{levelLabel(level)}</span>
+              <span className="truncate">{levelLabel(level, s)}</span>
               {isSelected && (
                 <span
                   className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full"

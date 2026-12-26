@@ -39,7 +39,7 @@ func queryHUDCascadeRPCSnapshot(
 
 	rpcAgg, latestCost := cascadeHUDUsage(s.Pricing, snap)
 
-	srcLabel := model.LocalizedText(lang, "实时同步", "Live Sync")
+	srcLabel := msgLiveSync.Text(lang)
 	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.Identities, s.ConfigStore, s.CatalogProbe, snap.LatestModelID, snap.MaxContextTokens, domLimit)
 	remaining, usedPct := computeHUDContextPercent(snap.LatestContextTokens, limitTokens)
 	ctxMetrics := &model.ComposerHUDContextMetrics{
@@ -213,7 +213,7 @@ func buildHUDMetricsFromSessionDB(
 		stepsCount = len(detail.Rows)
 	}
 
-	srcLabel := model.LocalizedText(lang, "本地记录", "Local History")
+	srcLabel := msgLocalHistory.Text(lang)
 	ctxMetrics := &model.ComposerHUDContextMetrics{
 		UsedTokens:           usedTokens,
 		LimitTokens:          limitTokens,
@@ -384,7 +384,7 @@ func buildHUDMetricsFromTranscript(
 
 	limitTokens, physicalLimit, compThreshold, limitKind := resolveHUDContextProfile(s.Identities, s.ConfigStore, s.CatalogProbe, breakdown.ModelID, 0, domLimit)
 	breakdown.ApplyBudgetLimit(limitTokens)
-	srcLabel := model.LocalizedText(lang, "本地估算", "Local Estimate")
+	srcLabel := msgLocalEstimate.Text(lang)
 	ctxMetrics := breakdown.ToHUDContextMetrics()
 	ctxMetrics.SourceKind = "transcript"
 	ctxMetrics.SourceLabel = srcLabel

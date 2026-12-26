@@ -168,9 +168,7 @@ func (s *Service) byokOption(cfg model.AppConfig, id string) (model.TitleModelOp
 	}
 	listed := s.Listings.Models(route.Provider)
 	if _, found := listed[route.ProviderModelID]; !found {
-		return model.TitleModelOption{}, false, fmt.Errorf(model.LocalizedText(cfg.Language,
-			"当前服务商列表中没有所选自定义模型 %q，请在「模型」页打开服务商 %q 并重新获取模型列表；若仍未列出，请改选其他模型",
-			"The selected BYOK model %q is not in the current provider list. Open provider %q in Models and fetch the model list again; if it is still missing, select another model"),
+		return model.TitleModelOption{}, false, fmt.Errorf(msgBYOKModelUnlisted.Text(cfg.Language),
 			id, model.FirstNonEmptyTrimmed(route.Provider.Name, route.Provider.ID))
 	}
 	opt, valid := evaluateBYOKAuxiliaryRoute(id, route, listed)
@@ -195,13 +193,9 @@ func (s *Service) selectModel(cfg model.AppConfig, id string, purpose modelPurpo
 			}
 		}
 		if purpose == sessionTitle {
-			return model.TitleModelOption{}, errors.New(model.LocalizedText(cfg.Language,
-				"当前目录没有可用的默认轻量模型，请在设置或修改会话标题弹窗中手动选择会话标题提炼模型",
-				"No lightweight default is available; choose a session title model in Settings or the Rename Session dialog"))
+			return model.TitleModelOption{}, errors.New(msgNoDefaultTitleModel.Text(cfg.Language))
 		}
-		return model.TitleModelOption{}, errors.New(model.LocalizedText(cfg.Language,
-			"当前目录没有可用的默认轻量模型，请在客户端界面增强设置中选择提示词优化模型",
-			"No lightweight default is available; choose a prompt optimization model in Client UI Enhancements"))
+		return model.TitleModelOption{}, errors.New(msgNoDefaultPromptModel.Text(cfg.Language))
 	}
 	if opt, ok := officialByID[id]; ok {
 		return opt, nil
@@ -212,13 +206,9 @@ func (s *Service) selectModel(cfg model.AppConfig, id string, purpose modelPurpo
 		return opt, nil
 	}
 	if purpose == sessionTitle {
-		return model.TitleModelOption{}, fmt.Errorf(model.LocalizedText(cfg.Language,
-			"所选会话标题提炼模型 %q 已不可用，请重新选择",
-			"The selected session title model %q is no longer available; select another model"), id)
+		return model.TitleModelOption{}, fmt.Errorf(msgTitleModelUnavailable.Text(cfg.Language), id)
 	}
-	return model.TitleModelOption{}, fmt.Errorf(model.LocalizedText(cfg.Language,
-		"所选提示词优化模型 %q 已不可用，请重新选择",
-		"The selected optimization model %q is no longer available; select another model"), id)
+	return model.TitleModelOption{}, fmt.Errorf(msgPromptModelUnavailable.Text(cfg.Language), id)
 }
 
 func (s *Service) catalogSnapshot() model.OfficialCatalogSnapshot {

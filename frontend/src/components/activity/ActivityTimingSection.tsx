@@ -1,9 +1,9 @@
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
-import type { I18nDictionary } from '../../i18n';
+import { interpolateMessage, type I18nDictionary } from '../../i18n';
 import type { ActivityLog } from '../../types';
 import { formatDuration } from '../../utils/format';
-import { SURFACE_SUNKEN, TEXT_TERTIARY } from '../../domain/activity/activityDetailHelpers';
+import { activitySpeedNote, SURFACE_SUNKEN, TEXT_TERTIARY } from '../../domain/activity/activityDetailHelpers';
 import { SectionCard, DetailRow, MetricTile } from './ActivityDetailPrimitives';
 
 /** 2. 时延与吞吐板块 */
@@ -20,10 +20,6 @@ interface TimingProps {
   speedReasonText: string;
   segments: Array<{ label: string; ms: number; color: string }>;
   s: I18nDictionary;
-}
-
-function timingNote(template: string, windowLabel: string | null): string {
-  return windowLabel ? template.replace('$window', windowLabel) : template;
 }
 
 function TimingBreakdown({ segments, durationMs, s }: TimingProps) {
@@ -54,19 +50,6 @@ function TimingBreakdown({ segments, durationMs, s }: TimingProps) {
   );
 }
 
-function resolveTimingSpeedNote(
-  generationTps: number | null,
-  isSpeedEstimated: boolean,
-  generationMs: number | null,
-  s: I18nDictionary,
-): string | null {
-  if (generationTps == null) return null;
-  const windowLabel = generationMs != null && generationMs > 0 ? `${(generationMs / 1000).toFixed(3)}s` : null;
-  return isSpeedEstimated
-    ? timingNote(windowLabel ? s.activitySpeedEstimatedNote : s.activitySpeedEstimatedNoteNoWindow, windowLabel)
-    : timingNote(windowLabel ? s.activitySpeedExactNote : s.activitySpeedExactNoteNoWindow, windowLabel);
-}
-
 function TimingStallAlert({ log, s }: Pick<TimingProps, 'log' | 's'>) {
   if ((log.stall_count ?? 0) <= 0) return null;
   return (
@@ -81,12 +64,12 @@ function TimingStallAlert({ log, s }: Pick<TimingProps, 'log' | 's'>) {
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
       <div className="space-y-0.5">
         <div className="font-semibold">
-          {s.activityDetailStallDetected.replace('$count', String(log.stall_count))}
+          {interpolateMessage(s.activityDetailStallDetected, { count: log.stall_count ?? 0 })}
         </div>
         <div className="text-[11px]">
-          {s.activityDetailStallDetail
-            .replace('$duration', formatDuration(log.stall_duration_ms ?? 0))
-            .replace('$gap', `${log.max_chunk_gap_ms ?? 0}ms`)}
+          {interpolateMessage(s.activityDetailStallDetail, {
+            duration: formatDuration(log.stall_duration_ms ?? 0), gap: `${log.max_chunk_gap_ms ?? 0}ms`,
+          })}
         </div>
       </div>
     </div>
@@ -106,7 +89,7 @@ export const ActivityTimingSection: React.FC<TimingProps> = (props) => {
     speedReasonText,
     s,
   } = props;
-  const speedNote = resolveTimingSpeedNote(generationTps, isSpeedEstimated, generationMs, s);
+  const speedNote = generationTps == null ? null : activitySpeedNote(isSpeedEstimated, generationMs, s);
   const pending = s.activityProcessing;
 
   return (

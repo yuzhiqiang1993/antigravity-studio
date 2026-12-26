@@ -134,7 +134,7 @@
 
       var isStreamingCtx = Boolean(perfData && pick(perfData, "status") === "streaming");
       var rawCtxSrc = isStreamingCtx ? (pick(ctxData, "source_label", "sourceLabel") || rootSrcLabel || "") : "";
-      var ctxSrcLabel = isStreamingCtx && !isHiddenOriginLabel(rawCtxSrc) ? rawCtxSrc : "";
+      var ctxSrcLabel = isStreamingCtx && !isHiddenOriginLabel(rawCtxSrc) ? hudSourceLabel(rawCtxSrc) : "";
       setTextIfChanged(e.ctxModelBadge, ctxModel);
       setClassFlag(e.ctxModelBadge, "is-hidden", !ctxModel);
       e.ctxModelBadge.title = ctxModel;

@@ -16,8 +16,8 @@ export const ToolProgressBlock: React.FC<{
   onCopy: (text: string, field: string) => void;
   copiedField: string | null;
   s: I18nDictionary;
-  en: boolean;
-}> = ({ toolCalls, toolCallName, actionTarget, isPrivacyMode, onCopy, copiedField, s, en }) => {
+  language: string;
+}> = ({ toolCalls, toolCallName, actionTarget, isPrivacyMode, onCopy, copiedField, s, language }) => {
   const displayToolText = (text: string) => maskActivityTextEmails(text, isPrivacyMode);
   const items: ActivityToolCall[] =
     toolCalls.length > 0
@@ -45,7 +45,7 @@ export const ToolProgressBlock: React.FC<{
       {items.map((tool, idx) => {
         const spec = resolveToolActionSpec(tool.name);
         const action = spec.category;
-        const friendlyAction = en ? spec.en : spec.zh;
+        const friendlyAction = spec.label(language);
 
         const copyKey = `tool-target-${idx}`;
         const target = tool.target ? displayToolText(tool.target) : '';

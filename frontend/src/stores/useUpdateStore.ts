@@ -1,10 +1,9 @@
+import { currentMessage } from '../i18n/index.ts';
 import type { ActionSlice } from './actionSlice';
 import { create } from 'zustand';
 import type { UpdateCheckResult, UpdateDownloadState } from '../types/ipc';
 import { StudioApi } from '../ipc/bindings';
 import { notify } from './useNotificationStore';
-import { useThemeStore } from './useThemeStore';
-import { translateMessage } from '../i18n/lookup';
 import { createLatestRequestGuard, type LatestRequestGuard } from '../utils/latestRequestGuard';
 import { formatErrorMessage } from '../utils/errorMessage';
 import {
@@ -13,20 +12,6 @@ import {
   isSignificantlyBehind,
   updateAvailability,
 } from '../domain/update/updatePresentation';
-
-const storeMessage = (
-  key:
-    | 'storeUpdateCheckFailed'
-    | 'storeUpdateCheckFailedDetail'
-    | 'storeUpdateIgnoredNotice'
-    | 'storeUpdateStartDownloadFailed'
-    | 'storeUpdateCancelDownloadFailed'
-    | 'storeUpdateAutoInstallFailed'
-    | 'storeUpdateLaunchInstallerFailed'
-    | 'storeUpdateQuitFailed'
-    | 'storeUpdateAlreadyLatest',
-  params?: Record<string, string | number>,
-) => translateMessage(useThemeStore.getState().language, key, params);
 
 const IDLE_DOWNLOAD_STATE: UpdateDownloadState = {
   status: 'idle',
@@ -136,7 +121,7 @@ function resolveAutoPromptPatch(
 
 // 保留旧版 RPC 的方括号错误码，正文中的同名片段不是状态。
 function readUpdateError(error: unknown) {
-  const message = formatErrorMessage(error, storeMessage('storeUpdateCheckFailed'));
+  const message = formatErrorMessage(error, currentMessage('storeUpdateCheckFailed'));
   const tag = /^\[(rate_limited|server_error|network_error)\]\s*/.exec(message);
   return { code: tag?.[1], message: tag ? message.slice(tag[0].length) : message };
 }
@@ -256,7 +241,7 @@ const createDialogActions: ActionSlice<UpdateStore,
     if (get().activeRelease?.latest_version === release.latest_version) {
       get().applyEvent(null);
     }
-    notify.info(storeMessage('storeUpdateIgnoredNotice', { version: release.latest_version }));
+    notify.info(currentMessage('storeUpdateIgnoredNotice', { version: release.latest_version }));
   },
 });
 
@@ -330,7 +315,7 @@ const createDownloadActions = (
         guards.downloadStateSeq++;
         set({ downloadState: latest?.status ? latest : prevState });
       }
-      notify.error(formatErrorMessage(err, storeMessage('storeUpdateStartDownloadFailed')));
+      notify.error(formatErrorMessage(err, currentMessage('storeUpdateStartDownloadFailed')));
     } finally {
       set({ startingDownload: false });
     }
@@ -343,8 +328,8 @@ const createDownloadActions = (
       await StudioApi.cancelUpdateDownload();
     } catch (err: unknown) {
       notify.error(
-        storeMessage('storeUpdateCancelDownloadFailed', {
-          error: formatErrorMessage(err, 'Unknown error'),
+        currentMessage('storeUpdateCancelDownloadFailed', {
+          error: formatErrorMessage(err, currentMessage('commonUnknownError')),
         }),
       );
     } finally {
@@ -363,7 +348,7 @@ const createInstallActions: ActionSlice<UpdateStore,
       await StudioApi.autoInstallUpdate();
       // 成功后后端短暂延迟即自动退出应用，由安装接力脚本覆盖并重启。
     } catch (err: unknown) {
-      const error = formatErrorMessage(err, 'Unknown error');
+      const error = formatErrorMessage(err, currentMessage('commonUnknownError'));
       const currentStatus = get().downloadState.status;
       set({
         installing: false,
@@ -371,7 +356,7 @@ const createInstallActions: ActionSlice<UpdateStore,
         // 从侧栏或关于页触发自动安装失败时主动展开弹窗，直接露出「打开安装器」或「重试下载」入口。
         ...(get().activeRelease?.has_update ? { showUpdateDialog: true } : {}),
       });
-      notify.error(storeMessage('storeUpdateAutoInstallFailed', { error }));
+      notify.error(currentMessage('storeUpdateAutoInstallFailed', { error }));
     }
   },
 
@@ -382,8 +367,8 @@ const createInstallActions: ActionSlice<UpdateStore,
       await StudioApi.installUpdate();
       set({ installerLaunched: true, autoInstallError: null });
     } catch (err: unknown) {
-      const error = formatErrorMessage(err, 'Unknown error');
-      notify.error(storeMessage('storeUpdateLaunchInstallerFailed', { error }));
+      const error = formatErrorMessage(err, currentMessage('commonUnknownError'));
+      notify.error(currentMessage('storeUpdateLaunchInstallerFailed', { error }));
     } finally {
       set({ launchingInstaller: false });
     }
@@ -396,8 +381,8 @@ const createInstallActions: ActionSlice<UpdateStore,
       await StudioApi.quitAfterUpdate();
     } catch (err: unknown) {
       set({ quittingForUpdate: false });
-      const error = formatErrorMessage(err, 'Unknown error');
-      notify.error(storeMessage('storeUpdateQuitFailed', { error }));
+      const error = formatErrorMessage(err, currentMessage('commonUnknownError'));
+      notify.error(currentMessage('storeUpdateQuitFailed', { error }));
     }
   },
 });
@@ -413,7 +398,7 @@ const createCheckActions = (
       set({ updateRestrictedError: null });
       get().applyEvent(result);
       if (!result?.has_update) {
-        if (isManual) notify.success(storeMessage('storeUpdateAlreadyLatest'));
+        if (isManual) notify.success(currentMessage('storeUpdateAlreadyLatest'));
         return;
       }
       if (isManual) set({ showUpdateDialog: true });
@@ -426,7 +411,7 @@ const createCheckActions = (
       });
       if (isManual) {
         set({ showUpdateRestrictedDialog: code === 'rate_limited' });
-        notify.error(storeMessage('storeUpdateCheckFailedDetail', { error: displayMessage }));
+        notify.error(currentMessage('storeUpdateCheckFailedDetail', { error: displayMessage }));
       }
     } finally {
       set({ isChecking: false });

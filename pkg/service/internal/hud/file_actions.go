@@ -3,6 +3,7 @@ package hud
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,7 +13,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -90,13 +90,13 @@ func handleFileActionInspect(
 	rawPath string,
 	includeApps bool,
 ) (string, error) {
-	if !isFileActionsEnabled(cfgStore) {
-		return "", hudLocalizedError(cfgStore, "聊天文件快捷菜单已关闭", "Chat file actions are disabled")
-	}
 	lang := CurrentLanguage(cfgStore)
+	if !isFileActionsEnabled(cfgStore) {
+		return "", errors.New(msgFileActionsDisabled.Text(lang))
+	}
 	resolved, err := resolveLocalFilePath(rawPath)
 	if err != nil {
-		return "", hudLocalizedError(cfgStore, "无效的本地文件路径", "Invalid local file path")
+		return "", errors.New(msgInvalidFilePath.Text(lang))
 	}
 	res := inspectLocalFile(ctx, resolved, includeApps, lang)
 	raw, err := json.Marshal(res)
@@ -113,10 +113,10 @@ func handleFileActionRun(
 	rawPaths []string,
 	appPath string,
 ) (string, error) {
-	if !isFileActionsEnabled(cfgStore) {
-		return "", hudLocalizedError(cfgStore, "聊天文件快捷菜单已关闭", "Chat file actions are disabled")
-	}
 	lang := CurrentLanguage(cfgStore)
+	if !isFileActionsEnabled(cfgStore) {
+		return "", errors.New(msgFileActionsDisabled.Text(lang))
+	}
 	var res fileActionRunResult
 	switch strings.TrimSpace(op) {
 	case "copy_files":
@@ -155,18 +155,14 @@ func inspectLocalFile(ctx context.Context, resolved string, includeApps bool, la
 	base.Ext = ext
 	base.Size = info.Size()
 	if isDir {
-		base.SizeFormatted = model.LocalizedText(lang, "文件夹", "Folder")
+		base.SizeFormatted = msgFolder.Text(lang)
 	} else {
 		base.SizeFormatted = formatFileActionSize(info.Size())
 		base.IsText = isInspectableTextFile(resolved, info.Size())
 	}
 	if blocked {
 		base.OpenBlocked = true
-		base.OpenBlockedReason = model.LocalizedText(
-			lang,
-			"安全保护：可执行文件请通过文件管理器手动打开",
-			"Protected: open executable files manually from your file manager",
-		)
+		base.OpenBlockedReason = msgOpenExecutableManually.Text(lang)
 	}
 	if includeApps && !isDir && !blocked {
 		defApp, apps := getCachedOpenWithApps(ctx, resolved)
@@ -202,35 +198,31 @@ func executeCopyFilesAction(ctx context.Context, rawPath string, rawPaths []stri
 		valid = append(valid, p)
 	}
 	if len(valid) == 0 {
-		return fileActionRunResult{OK: false, Message: model.LocalizedText(lang, "没有可复制的本地文件", "No valid local files to copy")}
+		return fileActionRunResult{OK: false, Message: msgNoFilesToCopy.Text(lang)}
 	}
 	if err := platformCopyFilesToClipboard(ctx, valid); err != nil {
-		return fileActionRunResult{OK: false, Message: model.LocalizedText(lang, "批量复制文件失败: ", "Failed to copy files: ") + err.Error()}
+		return fileActionRunResult{OK: false, Message: fmt.Sprintf(msgCopyFilesFailed.Text(lang), err.Error())}
 	}
 	return fileActionRunResult{
-		OK: true,
-		Message: model.LocalizedText(
-			lang,
-			fmt.Sprintf("已复制 %d 个文件，可直接粘贴", len(valid)),
-			fmt.Sprintf("Copied %d files to clipboard", len(valid)),
-		),
+		OK:      true,
+		Message: fmt.Sprintf(msgFilesCopied.Text(lang), len(valid)),
 	}
 }
 
 func executeSingleFileAction(ctx context.Context, op, rawPath, appPath, lang string) fileActionRunResult {
 	target, err := resolveLocalFilePath(rawPath)
 	if err != nil {
-		return fileActionRunResult{OK: false, Message: model.LocalizedText(lang, "无效的本地文件路径", "Invalid local file path")}
+		return fileActionRunResult{OK: false, Message: msgInvalidFilePath.Text(lang)}
 	}
 	if op == "copy_path" {
 		if err := platformCopyTextToClipboard(ctx, target); err != nil {
-			return fileActionRunResult{OK: false, Message: model.LocalizedText(lang, "复制路径失败: ", "Failed to copy path: ") + err.Error()}
+			return fileActionRunResult{OK: false, Message: fmt.Sprintf(msgCopyPathFailed.Text(lang), err.Error())}
 		}
-		return fileActionRunResult{OK: true, Message: model.LocalizedText(lang, "已复制路径", "Copied path")}
+		return fileActionRunResult{OK: true, Message: msgPathCopied.Text(lang)}
 	}
 	info, err := os.Stat(target)
 	if err != nil {
-		return fileActionRunResult{OK: false, Message: model.LocalizedText(lang, "找不到本地文件: ", "File not found: ") + filepath.Base(target)}
+		return fileActionRunResult{OK: false, Message: fmt.Sprintf(msgFileNotFound.Text(lang), filepath.Base(target))}
 	}
 	switch op {
 	case "reveal":
@@ -246,61 +238,57 @@ func executeSingleFileAction(ctx context.Context, op, rawPath, appPath, lang str
 	case "save_as":
 		return runSaveAsAction(ctx, target, info, lang)
 	default:
-		return fileActionRunResult{OK: false, Message: model.LocalizedText(lang, "不支持的文件操作: ", "Unsupported file action: ") + op}
+		return fileActionRunResult{OK: false, Message: fmt.Sprintf(msgUnsupportedFileAction.Text(lang), op)}
 	}
 }
 
 func runRevealAction(ctx context.Context, target, lang string) fileActionRunResult {
 	if err := platformRevealFile(ctx, target); err != nil {
-		return fileActionRunResult{OK: false, Message: model.LocalizedText(lang, "打开文件管理器失败: ", "Failed to reveal file: ") + err.Error()}
+		return fileActionRunResult{OK: false, Message: fmt.Sprintf(msgRevealFailed.Text(lang), err.Error())}
 	}
 	return fileActionRunResult{
 		OK:      true,
-		Message: model.LocalizedText(lang, fmt.Sprintf("已在%s中显示", platformFileManagerLabel(lang)), fmt.Sprintf("Revealed in %s", platformFileManagerLabel(lang))),
+		Message: fmt.Sprintf(msgFileRevealed.Text(lang), platformFileManagerLabel(lang)),
 	}
 }
 
 func runOpenAction(ctx context.Context, target string, info os.FileInfo, appPath, lang string) fileActionRunResult {
 	if isBlockedOpenTarget(target, info) {
 		if err := platformRevealFile(ctx, target); err != nil {
-			return fileActionRunResult{OK: false, Message: model.LocalizedText(lang, "出于安全考虑已拦截直接运行", "Blocked direct execution for safety")}
+			return fileActionRunResult{OK: false, Message: msgExecutionBlocked.Text(lang)}
 		}
 		return fileActionRunResult{
 			OK:             true,
 			FallbackReveal: true,
-			Message: model.LocalizedText(
-				lang,
-				fmt.Sprintf("安全保护：未直接运行，已在%s中定位", platformFileManagerLabel(lang)),
-				fmt.Sprintf("Safety guard: revealed in %s instead of executing", platformFileManagerLabel(lang)),
-			),
+			Message:        fmt.Sprintf(msgRevealedInstead.Text(lang), platformFileManagerLabel(lang)),
 		}
 	}
 	if appPath != "" {
 		app, ok := validateAllowedOpenWithApp(ctx, target, appPath)
 		if !ok {
-			return fileActionRunResult{OK: false, Message: model.LocalizedText(lang, "所选打开方式不在本机关联应用列表中", "Selected app is not an authorized handler for this file")}
+			return fileActionRunResult{OK: false, Message: msgAppNotAllowed.Text(lang)}
 		}
 		if err := platformOpenFileWithApp(ctx, target, app.Path); err != nil {
-			return fileActionRunResult{OK: false, Message: model.LocalizedText(lang, "打开失败: ", "Failed to open: ") + err.Error()}
+			return fileActionRunResult{OK: false, Message: fmt.Sprintf(msgOpenFailed.Text(lang), err.Error())}
 		}
 		return fileActionRunResult{
 			OK:      true,
-			Message: model.LocalizedText(lang, fmt.Sprintf("已在 %s 中打开", app.Name), fmt.Sprintf("Opened in %s", app.Name)),
+			Message: fmt.Sprintf(msgOpenedInApp.Text(lang), app.Name),
 		}
 	}
 	if err := platformOpenFile(ctx, target); err != nil {
-		return fileActionRunResult{OK: false, Message: model.LocalizedText(lang, "打开文件失败: ", "Failed to open file: ") + err.Error()}
+		return fileActionRunResult{OK: false, Message: fmt.Sprintf(msgOpenFileFailed.Text(lang), err.Error())}
 	}
-	return fileActionRunResult{OK: true, Message: model.LocalizedText(lang, "已打开: ", "Opened: ") + filepath.Base(target)}
+	return fileActionRunResult{OK: true, Message: fmt.Sprintf(msgFileOpened.Text(lang), filepath.Base(target))}
 }
 
 func runCopyFileAction(ctx context.Context, target, lang string) fileActionRunResult {
 	if err := platformCopyFilesToClipboard(ctx, []string{target}); err != nil {
-		return fileActionRunResult{OK: false, Message: model.LocalizedText(lang, "复制文件失败: ", "Failed to copy file: ") + err.Error()}
+		return fileActionRunResult{OK: false, Message: fmt.Sprintf(msgCopyFileFailed.Text(lang), err.Error())}
 	}
 	return fileActionRunResult{
 		OK:      true,
-		Message: model.LocalizedText(lang, "已复制文件，可直接粘贴", "Copied file to clipboard"),
+		Message: msgFileCopied.Text(lang),
 	}
 }
 
@@ -310,41 +298,41 @@ func runCopyContentAction(ctx context.Context, target string, info os.FileInfo, 
 	}
 	data, err := os.ReadFile(target)
 	if err != nil {
-		return fileActionRunResult{OK: false, Message: model.LocalizedText(lang, "读取文件内容失败: ", "Failed to read file: ") + err.Error()}
+		return fileActionRunResult{OK: false, Message: fmt.Sprintf(msgReadContentFailed.Text(lang), err.Error())}
 	}
 	if err := platformCopyTextToClipboard(ctx, string(data)); err != nil {
-		return fileActionRunResult{OK: false, Message: model.LocalizedText(lang, "复制文件内容失败: ", "Failed to copy content: ") + err.Error()}
+		return fileActionRunResult{OK: false, Message: fmt.Sprintf(msgCopyContentFailed.Text(lang), err.Error())}
 	}
 	return fileActionRunResult{
 		OK:      true,
-		Message: model.LocalizedText(lang, "已复制文件内容", "Copied file content"),
+		Message: msgContentCopied.Text(lang),
 	}
 }
 
 func runSaveAsAction(ctx context.Context, target string, info os.FileInfo, lang string) fileActionRunResult {
 	if !fileActionSaveAsBusy.CompareAndSwap(false, true) {
-		return fileActionRunResult{OK: false, Message: model.LocalizedText(lang, "已有另存为窗口正在打开", "A Save As dialog is already open")}
+		return fileActionRunResult{OK: false, Message: msgSaveAsBusy.Text(lang)}
 	}
 	defer fileActionSaveAsBusy.Store(false)
 
 	dest, cancelled, err := platformPromptSaveAs(ctx, target, lang)
 	if err != nil {
-		return fileActionRunResult{OK: false, Message: model.LocalizedText(lang, "另存为失败: ", "Save As failed: ") + err.Error()}
+		return fileActionRunResult{OK: false, Message: fmt.Sprintf(msgSaveAsFailed.Text(lang), err.Error())}
 	}
 	if cancelled || strings.TrimSpace(dest) == "" {
-		return fileActionRunResult{OK: true, Cancelled: true, Message: model.LocalizedText(lang, "已取消另存为", "Save As cancelled")}
+		return fileActionRunResult{OK: true, Cancelled: true, Message: msgSaveAsCanceled.Text(lang)}
 	}
 	destClean := filepath.Clean(dest)
 	if sameLocalPath(target, destClean) {
-		return fileActionRunResult{OK: true, DestPath: destClean, Message: model.LocalizedText(lang, "目标与原文件相同，无需重复保存", "Destination matches source file")}
+		return fileActionRunResult{OK: true, DestPath: destClean, Message: msgSameDestination.Text(lang)}
 	}
 	if err := copyLocalTargetSafely(target, destClean, info); err != nil {
-		return fileActionRunResult{OK: false, Message: model.LocalizedText(lang, "保存文件失败: ", "Failed to save file: ") + err.Error()}
+		return fileActionRunResult{OK: false, Message: fmt.Sprintf(msgSaveFileFailed.Text(lang), err.Error())}
 	}
 	return fileActionRunResult{
 		OK:       true,
 		DestPath: destClean,
-		Message:  model.LocalizedText(lang, "已另存为: ", "Saved as: ") + filepath.Base(destClean),
+		Message:  fmt.Sprintf(msgSavedAs.Text(lang), filepath.Base(destClean)),
 	}
 }
 

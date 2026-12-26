@@ -106,11 +106,10 @@ func (s *cdpHostSession) handleBridgeCall(sessionID string, contextID int64, pay
 
 func (s *cdpHostSession) invokeBridge(ctx context.Context, targetID, action, payloadJSON string) string {
 	s.manager.mu.RLock()
-	handler := s.manager.bridgeHandler
+	handler, lang := s.manager.bridgeHandler, s.manager.hudLang
 	s.manager.mu.RUnlock()
 	if handler == nil {
-		return encodeBridgeErrorJSON(errors.New(model.LocalizedText(s.manager.hudLanguage(),
-			"Studio Bridge 处理器未就绪", "Studio Bridge handler is not ready")))
+		return encodeBridgeErrorJSON(errors.New(msgBridgeNotReady.Text(lang)))
 	}
 
 	timeout := bridgeCallTimeout(action, payloadJSON)

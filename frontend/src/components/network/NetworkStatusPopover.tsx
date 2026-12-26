@@ -234,7 +234,7 @@ function PopoverHeader({
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close"
+          aria-label={s.commonClose}
           className="cursor-pointer rounded-lg p-1 text-[var(--studio-text-muted)] transition-colors hover:bg-[var(--md-sys-color-surface-container-low)] hover:text-[var(--studio-text-primary)]"
         >
           <X size={14} />

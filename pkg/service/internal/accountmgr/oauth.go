@@ -40,13 +40,18 @@ func (s *Service) startOAuth(account *model.AccountInfo, opts model.StartOAuthBr
 	if s.ClearPendingOAuthBind != nil {
 		s.ClearPendingOAuthBind()
 	}
-	var accountID string
+	var accountID, language string
 	if account != nil {
 		accountID = account.ID
-	} else if opts.Target == nil && opts.AutoBindAccount && s.Config != nil {
-		// 只解析一次，启动和绑定使用同一份全局设置。
-		target := s.Config.Get().ExternalBrowser.EffectiveDefaultTarget()
-		opts.Target = &target
+	}
+	if s.Config != nil {
+		// 启动、绑定和回调页使用同一份设置，不读取浏览器 Profile 的语言。
+		cfg := s.Config.ReadOnlySnapshot()
+		language = cfg.Language
+		if account == nil && opts.Target == nil && opts.AutoBindAccount {
+			target := cfg.ExternalBrowser.EffectiveDefaultTarget()
+			opts.Target = &target
+		}
 	}
 	var opener func(context.Context, string) error
 	var result *model.ExternalURLOpenResult
@@ -61,7 +66,7 @@ func (s *Service) startOAuth(account *model.AccountInfo, opts model.StartOAuthBr
 			return err
 		}
 	}
-	resp, err := s.OAuth.StartOAuthFlowWithOpener(opts.OpenBrowser, account, opener)
+	resp, err := s.OAuth.StartOAuthFlowWithOpener(opts.OpenBrowser, account, opener, language)
 	if err != nil {
 		return nil, err
 	}

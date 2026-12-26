@@ -105,20 +105,22 @@ type Overview struct {
 }
 
 func (s *Overview) routingStrategyName() string {
+	var lang string
 	if s.Config != nil {
-		if snap := s.Config.ReadOnlySnapshot(); snap != nil && !snap.AccountPoolRelayConfig.Enabled {
-			return "调度已关闭"
+		if snap := s.Config.ReadOnlySnapshot(); snap != nil {
+			lang = snap.Language
+			if !snap.AccountPoolRelayConfig.Enabled {
+				return model.SchedulingDisabledLabel(lang)
+			}
 		}
 	}
-	if s.Pool == nil {
-		return "故障转移"
+	if s.Pool != nil {
+		switch strategy := s.Pool.GetStrategy(); strategy {
+		case model.StrategyResetFirst, model.StrategyFailoverRelay, model.StrategyStickySession, model.StrategyRoundRobin:
+			return model.SelectionStrategyLabel(strategy, lang)
+		}
 	}
-	switch strategy := s.Pool.GetStrategy(); strategy {
-	case model.StrategyResetFirst, model.StrategyFailoverRelay, model.StrategyStickySession, model.StrategyRoundRobin:
-		return model.SelectionStrategyDisplayName(strategy)
-	default:
-		return "故障转移"
-	}
+	return model.SelectionStrategyLabel(model.StrategyFailoverRelay, lang)
 }
 
 // gatewayOverview 从同一份在途快照统计请求和宿主接力的本地步骤，退场节点仅用于展示。

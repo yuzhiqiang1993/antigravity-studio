@@ -186,7 +186,7 @@ function SessionEmptyState({
   );
 }
 
-function useActiveSessionMap(en: boolean, visible: () => ReadonlySet<string>) {
+function useActiveSessionMap(language: string, visible: () => ReadonlySet<string>) {
   // 仅比较展示用的会话 ID 和动作标签，忽略 Token 和时延心跳。
   return useInFlightSessionStore(useShallow((st) => {
     const active = new Map<string, string>();
@@ -208,7 +208,7 @@ function useActiveSessionMap(en: boolean, visible: () => ReadonlySet<string>) {
                 ? raw.backgroundTaskCount
                 : undefined,
         },
-        en,
+        language,
       );
       active.set(sid, label);
     }
@@ -315,7 +315,7 @@ const SessionRows = React.memo(function SessionRows({
       return ids;
     };
   }, [grouped, deferredGroups, deferredSessions]);
-  const activeSessionMap = useActiveSessionMap(language === 'en-US', visible);
+  const activeSessionMap = useActiveSessionMap(language, visible);
   // 首屏直接展示，后续由滚动容器按需挂载。所有展开的分组共用这批名额。
   let rowIndex = 0;
   const renderRow = (session: SessionSummary) =>

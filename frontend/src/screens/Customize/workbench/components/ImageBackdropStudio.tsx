@@ -171,7 +171,7 @@ function useImageBackdropState(
   variant: EditableThemeVariant,
   controller: ThemeWorkbenchController,
 ) {
-  const { s } = useTranslation();
+  const { s, language } = useTranslation();
   const [loaded, setLoaded] = useState<LoadedRawImage | null>(null);
   const [settings, setSettings] = useState<ImageProcessSettings>(() => ({
     ...DEFAULT_IMAGE_SETTINGS,
@@ -186,15 +186,15 @@ function useImageBackdropState(
   const previewUrl = useMemo(() => {
     if (!loaded) return null;
     try {
-      return renderProcessedWallpaper(loaded.element, settings, 640, 360).dataUrl;
+      return renderProcessedWallpaper(loaded.element, settings, 640, 360, language).dataUrl;
     } catch {
       return null;
     }
-  }, [loaded, settings]);
+  }, [loaded, settings, language]);
 
   const handleFile = async (file: File) => {
     try {
-      const img = await loadRawImageFile(file);
+      const img = await loadRawImageFile(file, language);
       setLoaded(img);
       setSettings({
         ...DEFAULT_IMAGE_SETTINGS,
@@ -210,7 +210,7 @@ function useImageBackdropState(
   const applyToCurrentSlot = () => {
     if (!loaded) return;
     try {
-      controller.applyProcessedWallpaperToSlot(slot, renderProcessedWallpaper(loaded.element, settings, 1600, 900), loaded.name);
+      controller.applyProcessedWallpaperToSlot(slot, renderProcessedWallpaper(loaded.element, settings, 1600, 900, language), loaded.name);
       notify.success(s.themeImgAppliedSlot);
     } catch (err) {
       notify.error(err instanceof Error ? err.message : String(err));
@@ -220,12 +220,13 @@ function useImageBackdropState(
   const applyHomeAndSoftChat = () => {
     if (!loaded) return;
     try {
-      const homeOut = renderProcessedWallpaper(loaded.element, settings, 1600, 900);
+      const homeOut = renderProcessedWallpaper(loaded.element, settings, 1600, 900, language);
       const chatOut = renderProcessedWallpaper(
         loaded.element,
         { ...settings, blurPx: Math.max(settings.blurPx, 10), washOpacity: Math.max(settings.washOpacity, 44) },
         1440,
         810,
+        language,
       );
       controller.applyProcessedHomeAndChat(homeOut, chatOut, loaded.name);
       notify.success(s.themeImgAppliedBoth);
@@ -292,7 +293,7 @@ export const ImageBackdropStudio: React.FC<{
               type="button"
               onClick={() => state.setLoaded(null)}
               className="ml-1 inline-flex cursor-pointer items-center text-[var(--studio-text-muted)] hover:text-[var(--studio-text-primary)]"
-              aria-label="Clear"
+              aria-label={s.commonClear}
             >
               <X size={12} />
             </button>

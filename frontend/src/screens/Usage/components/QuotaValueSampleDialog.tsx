@@ -24,10 +24,9 @@ interface SampleContext {
   currency: UsageCurrency;
   cnyRate: number;
   isDark: boolean;
-  isEnglish: boolean;
 }
 
-function summaryLine(summary: WindowSampleSummary, props: SampleContext, { s, t }: TranslationContext) {
+function summaryLine(summary: WindowSampleSummary, props: SampleContext, { s, t, language }: TranslationContext) {
   const { uniqueAccountCount: count, sampleCount, minConsumed, maxConsumed, consumedPercents } = summary;
   const parts = [count === 1 ? s.quotaValueSamplesAccountCountOne : t('quotaValueSamplesAccountCount', { count })];
   if (sampleCount === 1) {
@@ -40,7 +39,7 @@ function summaryLine(summary: WindowSampleSummary, props: SampleContext, { s, t 
   }
   const value = summary.totalObservedCostUsd > 0
     ? `${summary.costLowerBound ? '≥' : '≈'} ${formatQuotaValueMoney(summary.totalObservedCostUsd, props.currency, props.cnyRate)}`
-    : `${formatTokens(summary.totalObservedTokens, props.isEnglish)} tok`;
+    : `${formatTokens(summary.totalObservedTokens, language)} ${s.quotaValueTokenUnit}`;
   parts.push(t('quotaValueSamplesSummaryObserved', { value }));
   return parts.join(' · ');
 }
@@ -80,12 +79,13 @@ export function QuotaValueSampleSummaryStrip(props: SampleContext) {
   );
 }
 
-function SampleAmount({ amount, tokens, lowerBound, prominent, currency, cnyRate, isEnglish }: {
+function SampleAmount({ amount, tokens, lowerBound, prominent, currency, cnyRate }: {
   amount: number;
   tokens: number;
   lowerBound: boolean;
   prominent?: boolean;
-} & Pick<SampleContext, 'currency' | 'cnyRate' | 'isEnglish'>) {
+} & Pick<SampleContext, 'currency' | 'cnyRate'>) {
+  const { s, language } = useTranslation();
   const value = currency === 'cny' ? amount * cnyRate : amount;
   return (
     <td className="align-top whitespace-nowrap py-4 pl-4 text-right font-mono tabular-nums">
@@ -102,7 +102,7 @@ function SampleAmount({ amount, tokens, lowerBound, prominent, currency, cnyRate
         {currency === 'cny' ? '¥' : '$'}{formatUsdSubtitle(value)}
       </div>
       <div className="mt-1 text-xs leading-tight text-[var(--studio-text-muted)]">
-        {formatTokens(Math.round(tokens), isEnglish)} tok
+        {formatTokens(Math.round(tokens), language)} {s.quotaValueTokenUnit}
       </div>
     </td>
   );
@@ -111,7 +111,7 @@ function SampleAmount({ amount, tokens, lowerBound, prominent, currency, cnyRate
 function SampleRow({ row, showEmail, isDark, ...money }: {
   row: QuotaSampleDisplayRow;
   showEmail: boolean;
-} & Pick<SampleContext, 'currency' | 'cnyRate' | 'isDark' | 'isEnglish'>) {
+} & Pick<SampleContext, 'currency' | 'cnyRate' | 'isDark'>) {
   const { s, t } = useTranslation();
   const email = row.isRemovedAccount ? s.quotaValueSamplesRemovedAccount : showEmail ? row.rawEmail : row.maskedEmail;
   const metaLine = [row.shortDate, t('usageFilterCallCount', { count: row.requestCount })].filter(Boolean).join(' · ');
@@ -162,7 +162,7 @@ function SampleRow({ row, showEmail, isDark, ...money }: {
 }
 
 export function QuotaValueSampleDialog({
-  title, contextLabel, summary, samples, onDismiss, isDark, isEnglish, currency, cnyRate,
+  title, contextLabel, summary, samples, onDismiss, isDark, currency, cnyRate,
 }: SampleContext & { title: string; summary: WindowSampleSummary; onDismiss: () => void }) {
   const { s, t } = useTranslation();
   const locked = usePrivacyStore((st) => st.isPrivacyMode);
@@ -213,7 +213,7 @@ export function QuotaValueSampleDialog({
         </thead>
         <tbody>
           {rows.map((row) => (
-            <SampleRow key={row.key} row={row} showEmail={showEmail} isDark={isDark} isEnglish={isEnglish} currency={currency} cnyRate={cnyRate} />
+            <SampleRow key={row.key} row={row} showEmail={showEmail} isDark={isDark} currency={currency} cnyRate={cnyRate} />
           ))}
         </tbody>
       </table>

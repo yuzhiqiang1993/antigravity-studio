@@ -63,7 +63,7 @@
     var tps = fallback ? 0 : numVal(pick(perf, "tokens_per_second", "tokensPerSecond", "tps"), 0);
     if (tps <= 0) return { rate: 1.45, turbo: false, text: "" };
     var est = Boolean(pick(perf, "tps_estimated", "tpsEstimated"));
-    var fmt = (est ? "≈" : "") + (tps >= 100 ? Math.round(tps) : tps.toFixed(1)) + " t/s";
+    var fmt = (est ? "≈" : "") + formatCompactTps(tps);
     if (tps >= 100) return { rate: 2.15, turbo: true, text: petCaption("replyTurbo", "octopusReplyTurbo", { tps: fmt }) };
     if (tps >= 35) return { rate: 1.55, turbo: false, text: petCaption("replySpeed", "octopusReplySpeed", { tps: fmt }) };
     return { rate: 1.15, turbo: false, text: petCaption("replySpeed", "octopusReplySpeed", { tps: fmt }) };
@@ -71,9 +71,10 @@
 
   function octopusCaptionState(pet, perf, routing, subs) {
     var activity = pet.activity;
+    var stageUpText = pet.stageUpTimer && petCaption("stageUp");
     if (!activity) {
-      if (pet.alertText) return { text: pet.alertText, sub: "", idea: false, tone: "danger" };
-      if (pet.stageUpText) return { text: pet.stageUpText, sub: "", idea: true, tone: "" };
+      if (pet.alertKeys) return { text: petCaption(pet.alertKeys[0], pet.alertKeys[1]), sub: "", idea: false, tone: "danger" };
+      if (stageUpText) return { text: stageUpText, sub: "", idea: true, tone: "" };
       var idleText = pet.typingTimer ? petCaption("typing", "octopusTyping") : petCaption("sleep");
       return { text: idleText, sub: "", idea: false, tone: "" };
     }
@@ -84,7 +85,7 @@
       var waitText = waitTarget ? waitBase.replace(/[！!]$/, "") + " · " + waitTarget : waitBase;
       return { text: waitText, sub: badge, idea: false, tone: "warn" };
     }
-    if (pet.stageUpText) return { text: pet.stageUpText, sub: badge, idea: true, tone: "" };
+    if (stageUpText) return { text: stageUpText, sub: badge, idea: true, tone: "" };
     if (activity === "think") {
       var sec = octopusThinkingElapsedSec(pet, perf);
       var thinkText = sec >= 15 ? petCaption("deepThinking", "octopusDeepThink", { sec: sec }) : petCaption("thinking", "octopusThinking");

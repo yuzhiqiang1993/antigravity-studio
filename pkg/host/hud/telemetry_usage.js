@@ -160,8 +160,8 @@
     if (sessSteps > 0 && sessReqs > 0 && sessReqs !== sessSteps) {
       var stText = formatStepsLabel(sessSteps);
       var rqText = formatReqsLabel(sessReqs);
-      stepsText = formatTurnShortLabel(sessSteps) + " · " + formatReqsShortLabel(sessReqs);
-      stepsTitle = tHud("stepsBothTitle", { steps: sessSteps, reqs: sessReqs, stepsText: stText, reqsText: rqText });
+      stepsText = tHud("stepsBoth", { stepsText: formatTurnShortLabel(sessSteps), reqsText: formatReqsShortLabel(sessReqs) });
+      stepsTitle = tHud("stepsBothTitle", { stepsText: stText, reqsText: rqText });
       heroStepsSub = stepsText;
     } else if (sessSteps > 0) {
       stepsText = formatTurnShortLabel(sessSteps);

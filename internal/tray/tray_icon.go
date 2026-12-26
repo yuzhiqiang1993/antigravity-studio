@@ -180,29 +180,20 @@ func formatDarwinTrayTitle(snap traySnapshot) string {
 
 	var items []string
 	isLabeled := cfg.Style == model.TrayTitleStyleLabeled
-	isZh := snap.Language == "" || strings.HasPrefix(strings.ToLower(snap.Language), "zh")
 
-	// 1. 活跃会话数 (按用户定稿: 中文用“会话 2”，英文用“SES 2”)
+	// 1. 活跃会话数
 	if cfg.ShowActiveSessions && snap.InFlightCount > 0 {
 		if isLabeled {
-			if isZh {
-				items = append(items, "会话 "+strconv.Itoa(snap.InFlightCount))
-			} else {
-				items = append(items, "SES "+strconv.Itoa(snap.InFlightCount))
-			}
+			items = append(items, fmt.Sprintf(msgActiveSessions.Text(snap.Language), snap.InFlightCount))
 		} else {
 			items = append(items, strconv.Itoa(snap.InFlightCount))
 		}
 	}
 
-	// 2. 今日平均耗时（秒，保留两位小数；中文用“耗时 1.25s”，英文用“LAT 1.25s”）
+	// 2. 今日平均耗时（秒，保留两位小数）
 	if cfg.ShowAvgDuration && snap.AvgLatencySec > 0 {
 		if isLabeled {
-			if isZh {
-				items = append(items, fmt.Sprintf("耗时 %.2fs", snap.AvgLatencySec))
-			} else {
-				items = append(items, fmt.Sprintf("LAT %.2fs", snap.AvgLatencySec))
-			}
+			items = append(items, fmt.Sprintf(msgAvgLatency.Text(snap.Language), snap.AvgLatencySec))
 		} else {
 			items = append(items, fmt.Sprintf("%.2fs", snap.AvgLatencySec))
 		}

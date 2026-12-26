@@ -298,7 +298,7 @@ func applyDirectHostHUDOverride(
 	}
 
 	out.Routing = buildDirectHostHUDRouting(s.Identities, effectiveModel, hostEmail, quotaBadge, lang)
-	localLabel := model.LocalizedText(lang, "本地记录", "Local History")
+	localLabel := msgLocalHistory.Text(lang)
 	if wasGateway {
 		out.SourceKind = "session_db"
 		out.SourceLabel = localLabel

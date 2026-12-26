@@ -70,24 +70,6 @@
     }
   }
 
-  function normalizeHudLang(raw) {
-    return String(raw || "").trim().toLowerCase().indexOf("en") === 0 ? "en-US" : "zh-CN";
-  }
-
-  function readInitialHudLang() {
-    try {
-      if (typeof window !== "undefined" && window.__studioHudLang) {
-        return normalizeHudLang(window.__studioHudLang);
-      }
-      if (typeof globalThis !== "undefined" && globalThis.__studioHudLang) {
-        return normalizeHudLang(globalThis.__studioHudLang);
-      }
-    } catch (_) {
-      // 忽略全局语言读取异常
-    }
-    return "zh-CN";
-  }
-
   var state = {
     unmounted: false,
     language: readInitialHudLang(),

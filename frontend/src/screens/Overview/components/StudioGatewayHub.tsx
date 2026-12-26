@@ -96,11 +96,12 @@ function GatewayAddress({ gatewayPort, isGatewayRunning, isDark, onCopyAddress, 
   );
 }
 
-function GatewayDailyMetrics({ totalRequestsToday, avgLatencyText, s }:
-  Pick<StudioGatewayHubProps, 'totalRequestsToday' | 'avgLatencyText'> & { s: HubLabels }
+function GatewayDailyMetrics({ totalRequestsToday, avgLatencyText }:
+  Pick<StudioGatewayHubProps, 'totalRequestsToday' | 'avgLatencyText'>
 ) {
+  const { s, language } = useTranslation();
   const latency = useMemo(() => splitLatencyText(avgLatencyText), [avgLatencyText]);
-  const formattedCount = useMemo(() => formatGroupedInt(totalRequestsToday), [totalRequestsToday]);
+  const formattedCount = useMemo(() => formatGroupedInt(totalRequestsToday, language), [totalRequestsToday, language]);
   return (
     <div className="flex w-full gap-2.5">
       <div className="min-w-0 flex-1">
@@ -204,7 +205,7 @@ function GatewayMetrics({ activeSessionCount, isDark, routingStrategyName, avgLa
           </div>
         </div>
 
-        <GatewayDailyMetrics totalRequestsToday={totalRequestsToday} avgLatencyText={avgLatencyText} s={s} />
+        <GatewayDailyMetrics totalRequestsToday={totalRequestsToday} avgLatencyText={avgLatencyText} />
       </div>
     </div>
   );

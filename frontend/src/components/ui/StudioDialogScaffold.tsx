@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { X } from 'lucide-react';
+import { useTranslation } from '../../i18n';
 import { StudioModalBackdrop } from './StudioModalBackdrop';
 
 interface StudioDialogScaffoldProps {
@@ -251,6 +252,7 @@ function DialogHeader({icon, title, subtitle, headerAccessory, hideCloseButton, 
   hideCloseButton: boolean;
   onDismiss: () => void;
 }) {
+  const { s } = useTranslation();
   return (
     <div className="flex shrink-0 items-center justify-between gap-3 px-6 pt-6 pb-4">
       <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -293,7 +295,7 @@ function DialogHeader({icon, title, subtitle, headerAccessory, hideCloseButton, 
             onClick={onDismiss}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
             style={{ color: 'var(--studio-text-tertiary)' }}
-            aria-label="Close"
+            aria-label={s.commonClose}
           >
             <X size={18} />
           </button>

@@ -1,60 +1,71 @@
-  var DECISION_REASON_SHORT_MAP = {
-    "按周额度重置时间优先": "按周重置时间优先",
-    "按周额度重置时间优先分配": "按周重置时间优先",
-    "沿用当前会话绑定账号": "沿用会话绑定",
-    "已为当前会话绑定账号": "新建会话绑定",
-    "当前模型权限临时切号（保留原绑定）": "按模型权限临时切号",
-    "优先使用客户端登录账号": "使用宿主当前账号",
-    "未开启账号轮换，直连宿主账号": "未开轮换，直连宿主",
-    "账号调度已关闭，使用宿主账号": "调度已关，直连宿主",
-    "单账号准入通过，使用账号": "单账号直连",
-    "继续使用当前接力备用账号": "沿用备用接力",
-    "请求异常自动重试，切换至下一备用账号": "异常重试，切换备用",
-    "主账号已恢复可用，切回宿主账号": "主账号恢复，已切回",
-    "辅助轻量请求，免占绑定": "轻量任务，不占绑定",
-    "辅助轻量请求，免占绑定分配": "轻量任务，不占绑定",
-    "继承父会话绑定账号": "跟随主会话账号",
-    "按负载均衡": "负载均衡轮询",
-    "按负载均衡分配": "负载均衡轮询",
-    "遇到错误重试，按负载均衡": "异常重试，负载均衡",
-    "遇到错误重试，按负载均衡分配": "异常重试，负载均衡",
-    "全部账号冷却中，启用保底账号": "全池冷却，启用保底",
-    "断路器软放行试探": "冷却恢复试探",
-    "单账号或未开启轮换，使用": "单账号直连",
-    "单账号或未开启轮换": "单账号直连",
-    "按候选顺序分配给可用账号": "按候选顺序分配",
-    "Prioritized by earliest weekly reset": "Earliest weekly reset",
-    "Reused session account": "Session binding",
-    "Bound session account": "New session binding",
-    "Temporary model-scoped account (binding preserved)": "Temp account for model scope",
-    "Preferred client account": "Client active account",
-    "Relay off, using host account": "Relay off · host",
-    "Scheduling off, using host account": "Scheduling off · host",
-    "Single account admitted": "Single account",
-    "Keeping backup relay account": "Keeping backup relay",
-    "Retrying on next backup account": "Retry · next backup",
-    "Primary restored, switched back": "Primary restored",
-    "Primary restored, switched back to": "Primary restored",
-    "Primary unavailable, failed over": "Failover · backup",
-    "Auxiliary task routed without binding": "Lightweight · unbound",
-    "Inherited parent session account": "Parent session binding",
-    "Routed via round robin": "Load balanced",
-    "Retried via round robin": "Retry · load balanced",
-    "All accounts cooling down, fallback": "All cooling · fallback",
-    "Circuit breaker soft-bypass attempt": "Recovery probe",
-    "Single account or relay off": "Single account",
-    "Fallback to eligible candidate": "Fallback candidate"
+  var hudStrategyLabel = hudLabelLookup([
+    "strategyFailover", "strategyResetFirst", "strategySticky", "strategyRoundRobin", "strategyOfficialDirect", "strategyGatewayRelay"
+  ]);
+
+  // 兼容后端不同时期的决策文案。左侧只用于匹配，右侧是 HUD 短文案的键。
+  var DECISION_REASON_KEYS = {
+    "按周额度重置时间优先": "routeWeeklyReset",
+    "按周额度重置时间优先分配": "routeWeeklyReset",
+    "沿用当前会话绑定账号": "routeSessionBinding",
+    "已为当前会话绑定账号": "routeNewBinding",
+    "当前模型权限临时切号（保留原绑定）": "routeModelScope",
+    "优先使用客户端登录账号": "routeHostAccount",
+    "未开启账号轮换，直连宿主账号": "routeRelayOff",
+    "账号调度已关闭，使用宿主账号": "routeSchedulingOff",
+    "单账号准入通过，使用账号": "routeSingleAccount",
+    "主账号暂不可用，切至备用账号": "routeFailover",
+    "已由网关转换并路由至服务商": "routeProvider",
+    "继续使用当前接力备用账号": "routeKeepBackup",
+    "请求异常自动重试，切换至下一备用账号": "routeRetryBackup",
+    "主账号已恢复可用，切回宿主账号": "routePrimaryRestored",
+    "辅助轻量请求，免占绑定": "routeUnbound",
+    "辅助轻量请求，免占绑定分配": "routeUnbound",
+    "继承父会话绑定账号": "routeParentBinding",
+    "按负载均衡": "routeLoadBalanced",
+    "按负载均衡分配": "routeLoadBalanced",
+    "遇到错误重试，按负载均衡": "routeRetryBalanced",
+    "遇到错误重试，按负载均衡分配": "routeRetryBalanced",
+    "全部账号冷却中，启用保底账号": "routeCooldown",
+    "断路器软放行试探": "routeRecoveryProbe",
+    "单账号或未开启轮换，": "routeSingleAccount",
+    "单账号或未开启轮换，使用": "routeSingleAccount",
+    "单账号或未开启轮换": "routeSingleAccount",
+    "按候选顺序分配给可用账号": "routeCandidate",
+    "Prioritized by earliest weekly reset": "routeWeeklyReset",
+    "Reused session account": "routeSessionBinding",
+    "Bound session account": "routeNewBinding",
+    "Temporary model-scoped account (binding preserved)": "routeModelScope",
+    "Preferred client account": "routeHostAccount",
+    "Relay off, using host account": "routeRelayOff",
+    "Scheduling off, using host account": "routeSchedulingOff",
+    "Single account admitted": "routeSingleAccount",
+    "Keeping backup relay account": "routeKeepBackup",
+    "Retrying on next backup account": "routeRetryBackup",
+    "Primary restored, switched back": "routePrimaryRestored",
+    "Primary restored, switched back to": "routePrimaryRestored",
+    "Primary unavailable, failed over to": "routeFailover",
+    "Converted and routed via provider": "routeProvider",
+    "Primary unavailable, failed over": "routeFailover",
+    "Auxiliary task routed without binding": "routeUnbound",
+    "Inherited parent session account": "routeParentBinding",
+    "Routed via round robin": "routeLoadBalanced",
+    "Retried via round robin": "routeRetryBalanced",
+    "All accounts cooling down, fallback": "routeCooldown",
+    "Circuit breaker soft-bypass attempt": "routeRecoveryProbe",
+    "Single account or relay off,": "routeSingleAccount",
+    "Single account or relay off": "routeSingleAccount",
+    "Fallback to eligible candidate": "routeCandidate"
   };
 
   function stripDecisionCarrierTail(text, carrierText) {
     if (!carrierText) {
       return text;
     }
-    if (text === "由账号 " + carrierText + " 承接本轮请求") {
+    if (text === "由账号 " + carrierText + " 承接本轮请求" || text === "Handled by account " + carrierText) {
       return "";
     }
-    if (text === "已触发账号池接力，由 " + carrierText + " 承接本轮请求") {
-      return "账号池接力";
+    if (text === "已触发账号池接力，由 " + carrierText + " 承接本轮请求" || text === "Account pool relay active via " + carrierText) {
+      return tHud("routePoolRelay");
     }
     var idx = text.lastIndexOf(carrierText);
     if (idx >= 0 && idx + carrierText.length === text.length) {
@@ -70,26 +81,14 @@
       return "";
     }
     var out = String(reason).trim();
-    var retrySuffix = "";
-    var zhRetry = out.match(/（已重试\s*\d+\s*次）$/);
-    if (zhRetry) {
-      retrySuffix = zhRetry[0];
-      out = out.slice(0, out.length - retrySuffix.length).trim();
-    } else {
-      var enRetry = out.match(/\s*\(retried\s+\d+\s+times?\)$/i);
-      if (enRetry) {
-        retrySuffix = " " + enRetry[0].trim();
-        out = out.slice(0, out.length - enRetry[0].length).trim();
-      }
-    }
+    var retry = out.match(/（已重试\s*(\d+)\s*次）$/) || out.match(/\s*\(retried\s+(\d+)\s+times?\)$/i);
+    if (retry) out = out.slice(0, retry.index).trim();
     out = stripDecisionCarrierTail(out, carrierText);
-    if (!out) {
-      return retrySuffix.trim();
+    if (Object.prototype.hasOwnProperty.call(DECISION_REASON_KEYS, out)) {
+      out = tHud(DECISION_REASON_KEYS[out]);
     }
-    if (Object.prototype.hasOwnProperty.call(DECISION_REASON_SHORT_MAP, out)) {
-      out = DECISION_REASON_SHORT_MAP[out];
-    }
-    return out + retrySuffix;
+    if (!retry) return out;
+    return tHud(retry[1] === "1" ? "routeRetriedSingle" : "routeRetriedPlural", { reason: out, count: retry[1] }).trim();
   }
 
   // 对齐 Studio App quotaColorVar 规则：>=70 健康绿 / 30..69 警告橙 / <30 告警红
@@ -174,7 +173,8 @@
     if (quotaText === stratLabel) quotaText = "";
     var carrierText = accEmail || provider || hostEmail || "";
 
-    setTextIfChanged(e.strategyTag, stratLabel);
+    var displayStrategy = hudStrategyLabel(stratLabel);
+    setTextIfChanged(e.strategyTag, displayStrategy);
     setClassFlag(e.strategyTag, "is-hidden", !stratLabel);
     e.strategyTag.classList.remove("is-relay", "is-muted");
     if (isRelayed || retryCount > 0) {
@@ -186,7 +186,7 @@
     ) {
       e.strategyTag.classList.add("is-muted");
     }
-    e.strategyTag.title = decisionReason || stratLabel;
+    e.strategyTag.title = decisionReason || displayStrategy;
 
     setClassFlag(e.relayMark, "is-hidden", !(isRelayed && carrierText));
     setTextIfChanged(e.accountName, carrierText);
@@ -206,7 +206,7 @@
     setClassFlag(e.modelArrow, "is-hidden", !(displayModel && (stratLabel || carrierText)));
 
     renderRouteDetails(e, {
-      stratLabel, displayModel, upstreamModel, responseModel,
+      stratLabel: displayStrategy, displayModel, upstreamModel, responseModel,
       decisionReason, carrierText, isRelayed, retryCount
     });
   }

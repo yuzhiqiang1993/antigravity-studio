@@ -41,11 +41,11 @@ func (s *Service) selectOfficialAccount(
 		return accountSelection{}
 	}
 	var relayCfg model.AccountPoolRelayConfig
-	lang := "zh-CN"
+	var lang string
 	if s.Config != nil {
 		cfg := s.Config.ReadOnlySnapshot()
 		relayCfg = cfg.AccountPoolRelayConfig
-		lang = model.NormalizeHUDLanguage(cfg.Language)
+		lang = cfg.Language
 	}
 	allAccounts := s.Accounts.GetAccounts()
 	quotas := s.Accounts.GetQuotas()
@@ -65,9 +65,7 @@ func (s *Service) selectOfficialAccount(
 				accounts:         updated,
 				quotas:           quotas,
 				hostAccountEmail: hostEmail,
-				noAccountReason: model.LocalizedText(lang,
-					"账号调度已关闭，当前宿主账号凭据失效，请重新登录。",
-					"Relay is off and the host account credentials expired; sign in again."),
+				noAccountReason:  msgHostCredentialsExpired.Text(lang),
 			}
 		}
 		return accountSelection{
@@ -128,9 +126,7 @@ func (s *Service) selectViaPool(
 		return accountSelection{
 			quotas:           quotas,
 			hostAccountEmail: dCtx.HostAccountEmail,
-			noAccountReason: model.LocalizedText(lang,
-				"调度账号凭据已过期且续期失败，请重新登录。",
-				"Selected account credentials expired and refresh failed; sign in again."),
+			noAccountReason:  msgAccountRefreshFailed.Text(lang),
 		}
 	}
 	decision.SelectedAccount = &freshAcc
@@ -227,22 +223,14 @@ func (s *Service) noAccountReason(modelID, lang string) string {
 		diag := s.Pool.DiagnosePreflight(pool.ResolveModelFamily(modelID), modelID)
 		switch diag.Reason {
 		case model.PreflightNoAccountReasonModelUnsupported:
-			return model.LocalizedText(lang,
-				fmt.Sprintf("账号池内没有支持 %s 的账号，请切换模型或改用 BYOK。", modelID),
-				fmt.Sprintf("No account in the pool supports %s; switch models or use BYOK.", modelID))
+			return fmt.Sprintf(msgModelUnsupported.Text(lang), modelID)
 		case model.PreflightNoAccountReasonAllTrulyExhausted:
-			return model.LocalizedText(lang,
-				"账号池内可用账号额度已耗尽，请等待重置或改用 BYOK。",
-				"All eligible accounts are out of quota; wait for reset or use BYOK.")
+			return msgQuotaExhausted.Text(lang)
 		case model.PreflightNoAccountReasonAllBelowThreshold:
-			return model.LocalizedText(lang,
-				"账号池内可用账号额度均低于阈值，请检查或改用 BYOK。",
-				"All eligible accounts are below the quota threshold; check accounts or use BYOK.")
+			return msgQuotaBelowThreshold.Text(lang)
 		}
 	}
-	return model.LocalizedText(lang,
-		"账号池内暂无可用账号（已排除或冷却中），请检查或改用 BYOK。",
-		"No eligible account available (excluded or cooling down); check accounts or use BYOK.")
+	return msgNoEligibleAccount.Text(lang)
 }
 
 func needsAuxiliaryRefresh(tokens model.OAuthTokens) bool {
@@ -287,16 +275,12 @@ func (s *Service) hostLockedAccounts(
 			}
 		}
 		if len(matched) == 0 {
-			return nil, model.LocalizedText(lang,
-				fmt.Sprintf("账号调度已关闭，宿主账号 %s 未录入或不可用，请同步账号或开启调度。", hostEmail),
-				fmt.Sprintf("Relay is off and host account %s is missing or unavailable; sync it or enable relay.", hostEmail))
+			return nil, fmt.Sprintf(msgHostAccountUnavailable.Text(lang), hostEmail)
 		}
 		return matched, ""
 	}
 	if hostKnown {
-		return nil, model.LocalizedText(lang,
-			"账号调度已关闭且宿主未登录账号，请先登录或开启调度。",
-			"Relay is off and no host account is signed in; sign in or enable relay.")
+		return nil, msgHostNotSignedIn.Text(lang)
 	}
 
 	matched := make([]model.AccountInfo, 0, len(accounts))

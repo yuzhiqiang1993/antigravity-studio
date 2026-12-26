@@ -36,29 +36,16 @@ func CompactModelLabel(identities *store.OfficialIdentityRegistry, requested, ru
 }
 
 func FormatRoutingStrategyLabel(strategy string, isOfficial bool, providerName, reasonCode, rawReason, lang string) string {
-	isEn := model.IsEnglishLanguage(lang)
 	key := strings.ToUpper(strings.TrimSpace(strategy))
 	switch key {
 	case "FAILOVER_RELAY", "FAILOVER":
-		if isEn {
-			return "Failover"
-		}
-		return "故障转移"
+		return model.SelectionStrategyLabel(model.StrategyFailoverRelay, lang)
 	case "RESET_FIRST":
-		if isEn {
-			return "Reset First"
-		}
-		return "重置优先"
+		return model.SelectionStrategyLabel(model.StrategyResetFirst, lang)
 	case "STICKY_SESSION", "STICKY":
-		if isEn {
-			return "Sticky Session"
-		}
-		return "粘性会话"
+		return model.SelectionStrategyLabel(model.StrategyStickySession, lang)
 	case "ROUND_ROBIN", "SWRR":
-		if isEn {
-			return "Round Robin"
-		}
-		return "负载均衡"
+		return model.SelectionStrategyLabel(model.StrategyRoundRobin, lang)
 	case "DIRECT_BYPASS":
 		return ""
 	}
@@ -69,22 +56,9 @@ func FormatRoutingStrategyLabel(strategy string, isOfficial bool, providerName, 
 		strings.TrimSpace(reasonCode) == model.ReasonPoolDisabledUseHost ||
 		strings.HasPrefix(strings.ToLower(strings.TrimSpace(rawReason)), "relay disabled") ||
 		isOfficial {
-		if isEn {
-			return "Official Direct"
-		}
-		return "官方直连"
+		return msgOfficialDirect.Text(lang)
 	}
-	if isEn {
-		return "Gateway Relay"
-	}
-	return "网关转发"
-}
-
-func appendHUDReasonTarget(prefix, target string) string {
-	if target == "" {
-		return prefix
-	}
-	return prefix + ": " + target
+	return msgGatewayRelay.Text(lang)
 }
 
 func legacyReasonCodeFromRaw(raw string) model.SelectionReasonCode {
@@ -148,159 +122,96 @@ func legacyReasonCodeFromRaw(raw string) model.SelectionReasonCode {
 	}
 }
 
+func hudDecisionMessage(code model.SelectionReasonCode) model.LocalizedMessage {
+	switch code {
+	case model.ReasonResetFirstEarliestWeekly:
+		return msgReasonWeeklyReset
+	case model.ReasonStickyReusedBinding,
+		model.ReasonAuxiliaryReusedSameFamily,
+		model.ReasonAuxiliaryReusedOtherFamily:
+		return msgReasonReuseBinding
+	case model.ReasonStickyBoundNew:
+		return msgReasonBindAccount
+	case model.ReasonStickyTempModelPermission,
+		model.ReasonTempBackupModelPermission:
+		return msgReasonTemporaryAccount
+	case model.ReasonSelectedPrimaryHost:
+		return msgReasonPrimaryHost
+	case model.ReasonRelayDisabledKeepHost:
+		return msgReasonRelayDisabled
+	case model.ReasonPoolDisabledUseHost:
+		return msgReasonPoolDisabled
+	case model.ReasonSingleAccountAdmitted,
+		model.ReasonSingleAccountKeepAdmitted:
+		return msgReasonSingleAccount
+	case model.ReasonPrimaryUnavailableFailover:
+		return msgReasonFailover
+	case model.ReasonKeepCurrentRelayServing,
+		model.ReasonKeepRelayServingAfterFailure:
+		return msgReasonKeepBackup
+	case model.ReasonFailoverNextBackup,
+		model.ReasonFailoverNextBackupKeepMapping:
+		return msgReasonNextBackup
+	case model.ReasonRestoredPrimaryAfterFailure:
+		return msgReasonPrimaryRestored
+	case model.ReasonAuxiliaryWithoutBinding:
+		return msgReasonAuxiliary
+	case model.ReasonStickyInheritedParent:
+		return msgReasonInheritBinding
+	case model.ReasonSWRRSelected:
+		return msgReasonRoundRobin
+	case model.ReasonSWRRSelectedAfterFailure:
+		return msgReasonRoundRobinRetry
+	case model.ReasonLastGaspHost,
+		model.ReasonLastGaspBackup:
+		return msgReasonLastGasp
+	case model.ReasonCircuitBreakerSoftBypass:
+		return msgReasonSoftBypass
+	default:
+		return nil
+	}
+}
+
 func FormatDecisionReason(reasonCode, rawReason, target string, isOfficial bool, providerName string, retryCount int, isRelayed bool, lang string) string {
 	code := strings.TrimSpace(reasonCode)
 	raw := strings.TrimSpace(rawReason)
 	if code == "" && raw != "" {
 		code = legacyReasonCodeFromRaw(raw)
 	}
-	t := strings.TrimSpace(target)
-	if t == "" {
-		t = strings.TrimSpace(providerName)
+	providerName = strings.TrimSpace(providerName)
+	target = model.FirstNonEmptyTrimmed(target, providerName)
+	msg := hudDecisionMessage(code)
+	if msg == nil && raw == "Fallback to first eligible candidate" {
+		msg = msgReasonEligibleCandidate
 	}
-	if model.IsEnglishLanguage(lang) {
-		return englishHUDDecisionReason(code, raw, t, isOfficial, providerName, retryCount, isRelayed)
-	}
-
 	var translated string
-	switch code {
-	case model.ReasonResetFirstEarliestWeekly:
-		translated = "按周额度重置时间优先分配给 " + t
-	case model.ReasonStickyReusedBinding,
-		model.ReasonAuxiliaryReusedSameFamily,
-		model.ReasonAuxiliaryReusedOtherFamily:
-		translated = "沿用当前会话绑定账号：" + t
-	case model.ReasonStickyBoundNew:
-		translated = "已为当前会话绑定账号：" + t
-	case model.ReasonStickyTempModelPermission,
-		model.ReasonTempBackupModelPermission:
-		translated = "当前模型权限临时切号（保留原绑定）：" + t
-	case model.ReasonSelectedPrimaryHost:
-		translated = "优先使用客户端登录账号：" + t
-	case model.ReasonRelayDisabledKeepHost:
-		translated = "未开启账号轮换，直连宿主账号：" + t
-	case model.ReasonPoolDisabledUseHost:
-		translated = "账号调度已关闭，使用宿主账号：" + t
-	case model.ReasonSingleAccountAdmitted,
-		model.ReasonSingleAccountKeepAdmitted:
-		translated = "单账号准入通过，使用账号：" + t
-	case model.ReasonPrimaryUnavailableFailover:
-		translated = "主账号暂不可用，切至备用账号：" + t
-	case model.ReasonKeepCurrentRelayServing,
-		model.ReasonKeepRelayServingAfterFailure:
-		translated = "继续使用当前接力备用账号：" + t
-	case model.ReasonFailoverNextBackup,
-		model.ReasonFailoverNextBackupKeepMapping:
-		translated = "请求异常自动重试，切换至下一备用账号：" + t
-	case model.ReasonRestoredPrimaryAfterFailure:
-		translated = "主账号已恢复可用，切回宿主账号：" + t
-	case model.ReasonAuxiliaryWithoutBinding:
-		translated = "辅助轻量请求，免占绑定分配给 " + t
-	case model.ReasonStickyInheritedParent:
-		translated = "继承父会话绑定账号：" + t
-	case model.ReasonSWRRSelected:
-		translated = "按负载均衡分配给 " + t
-	case model.ReasonSWRRSelectedAfterFailure:
-		translated = "遇到错误重试，按负载均衡分配给 " + t
-	case model.ReasonLastGaspHost,
-		model.ReasonLastGaspBackup:
-		translated = "全部账号冷却中，启用保底账号：" + t
-	case model.ReasonCircuitBreakerSoftBypass:
-		translated = "断路器软放行试探：" + t
-	default:
-		switch {
-		case raw == "Relay disabled or single account":
-			translated = "单账号或未开启轮换，使用 " + t
-		case raw == "Fallback to first eligible candidate":
-			translated = "按候选顺序分配给可用账号：" + t
-		case raw != "":
-			translated = raw
-		case !isOfficial && strings.TrimSpace(providerName) != "":
-			translated = "已由网关转换并路由至服务商 " + strings.TrimSpace(providerName)
-		case isRelayed && t != "":
-			translated = "已触发账号池接力，由 " + t + " 承接本轮请求"
-		case t != "":
-			translated = "由账号 " + t + " 承接本轮请求"
+	switch {
+	case msg != nil:
+		translated = fmt.Sprintf(msg.Text(lang), target)
+		if target == "" {
+			translated = strings.TrimSuffix(translated, ": ")
 		}
+	case raw == "Relay disabled or single account":
+		if target == "" {
+			translated = msgReasonSingleOrRelayOffNoTarget.Text(lang)
+		} else {
+			translated = fmt.Sprintf(msgReasonSingleOrRelayOff.Text(lang), target)
+		}
+	case raw != "":
+		translated = raw
+	case !isOfficial && providerName != "":
+		translated = fmt.Sprintf(msgReasonProvider.Text(lang), providerName)
+	case isRelayed && target != "":
+		translated = fmt.Sprintf(msgReasonPoolRelay.Text(lang), target)
+	case target != "":
+		translated = fmt.Sprintf(msgReasonHandledBy.Text(lang), target)
 	}
 	if retryCount > 0 && translated != "" {
-		translated = fmt.Sprintf("%s（已重试 %d 次）", translated, retryCount)
-	}
-	return translated
-}
-
-func englishHUDDecisionReason(code model.SelectionReasonCode, raw, t string, isOfficial bool, providerName string, retryCount int, isRelayed bool) string {
-	var translated string
-	switch code {
-	case model.ReasonResetFirstEarliestWeekly:
-		translated = appendHUDReasonTarget("Prioritized by earliest weekly reset", t)
-	case model.ReasonStickyReusedBinding,
-		model.ReasonAuxiliaryReusedSameFamily,
-		model.ReasonAuxiliaryReusedOtherFamily:
-		translated = appendHUDReasonTarget("Reused session account", t)
-	case model.ReasonStickyBoundNew:
-		translated = appendHUDReasonTarget("Bound session account", t)
-	case model.ReasonStickyTempModelPermission,
-		model.ReasonTempBackupModelPermission:
-		translated = appendHUDReasonTarget("Temporary model-scoped account (binding preserved)", t)
-	case model.ReasonSelectedPrimaryHost:
-		translated = appendHUDReasonTarget("Preferred client account", t)
-	case model.ReasonRelayDisabledKeepHost:
-		translated = appendHUDReasonTarget("Relay off, using host account", t)
-	case model.ReasonPoolDisabledUseHost:
-		translated = appendHUDReasonTarget("Scheduling off, using host account", t)
-	case model.ReasonSingleAccountAdmitted,
-		model.ReasonSingleAccountKeepAdmitted:
-		translated = appendHUDReasonTarget("Single account admitted", t)
-	case model.ReasonPrimaryUnavailableFailover:
-		translated = appendHUDReasonTarget("Primary unavailable, failed over to", t)
-	case model.ReasonKeepCurrentRelayServing,
-		model.ReasonKeepRelayServingAfterFailure:
-		translated = appendHUDReasonTarget("Keeping backup relay account", t)
-	case model.ReasonFailoverNextBackup,
-		model.ReasonFailoverNextBackupKeepMapping:
-		translated = appendHUDReasonTarget("Retrying on next backup account", t)
-	case model.ReasonRestoredPrimaryAfterFailure:
-		translated = appendHUDReasonTarget("Primary restored, switched back to", t)
-	case model.ReasonAuxiliaryWithoutBinding:
-		translated = appendHUDReasonTarget("Auxiliary task routed without binding", t)
-	case model.ReasonStickyInheritedParent:
-		translated = appendHUDReasonTarget("Inherited parent session account", t)
-	case model.ReasonSWRRSelected:
-		translated = appendHUDReasonTarget("Routed via round robin", t)
-	case model.ReasonSWRRSelectedAfterFailure:
-		translated = appendHUDReasonTarget("Retried via round robin", t)
-	case model.ReasonLastGaspHost,
-		model.ReasonLastGaspBackup:
-		translated = appendHUDReasonTarget("All accounts cooling down, fallback", t)
-	case model.ReasonCircuitBreakerSoftBypass:
-		translated = appendHUDReasonTarget("Circuit breaker soft-bypass attempt", t)
-	default:
-		switch {
-		case raw == "Relay disabled or single account":
-			if t != "" {
-				translated = "Single account or relay off, using " + t
-			} else {
-				translated = "Single account or relay off"
-			}
-		case raw == "Fallback to first eligible candidate":
-			translated = appendHUDReasonTarget("Fallback to eligible candidate", t)
-		case raw != "":
-			translated = raw
-		case !isOfficial && strings.TrimSpace(providerName) != "":
-			translated = "Converted and routed via provider " + strings.TrimSpace(providerName)
-		case isRelayed && t != "":
-			translated = "Account pool relay active via " + t
-		case t != "":
-			translated = "Handled by account " + t
-		}
-	}
-	if retryCount > 0 && translated != "" {
-		unit := "times"
+		retry := msgReasonRetried
 		if retryCount == 1 {
-			unit = "time"
+			retry = msgReasonRetriedOnce
 		}
-		translated = fmt.Sprintf("%s (retried %d %s)", translated, retryCount, unit)
+		translated = fmt.Sprintf(retry.Text(lang), translated, retryCount)
 	}
 	return translated
 }
@@ -384,11 +295,9 @@ func buildDirectHostHUDRouting(identities *store.OfficialIdentityRegistry, model
 
 func localizeHUDQuotaBadge(badge, lang string) string {
 	trimmed := strings.TrimSpace(badge)
-	if trimmed == "" || !model.IsEnglishLanguage(lang) {
-		return trimmed
-	}
+	// 网关和旧会话用“周 ”标记周额度，保留原始百分比。
 	if rest, ok := strings.CutPrefix(trimmed, "周 "); ok {
-		return "Wk " + rest
+		return fmt.Sprintf(msgWeeklyBadge.Text(lang), rest)
 	}
 	return trimmed
 }

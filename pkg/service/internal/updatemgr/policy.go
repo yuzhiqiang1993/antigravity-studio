@@ -141,33 +141,22 @@ func (s *Service) emitDesktopUpdateNotice(version, kind string) {
 	if !s.Manager.ClaimNotification(version, ready) {
 		return
 	}
-	isEn := false
-	if s.Config != nil {
-		if cfg := s.Config.ReadOnlySnapshot(); cfg != nil {
-			isEn = strings.HasPrefix(strings.ToLower(strings.TrimSpace(cfg.Language)), "en")
-		}
+	var language string
+	if cfg := s.Config.ReadOnlySnapshot(); cfg != nil {
+		language = cfg.Language
 	}
-	s.NotifyDesktop(formatUpdateDesktopMessage(version, kind, isEn))
+	s.NotifyDesktop(formatUpdateDesktopMessage(version, kind, language))
 }
 
-func formatUpdateDesktopMessage(version, kind string, isEn bool) string {
+func formatUpdateDesktopMessage(version, kind, language string) string {
+	message := msgUpdateAvailable
 	switch kind {
 	case "required":
-		if isEn {
-			return fmt.Sprintf("Update v%s is required. Open Antigravity Studio to upgrade.", version)
-		}
-		return fmt.Sprintf("需要更新至 v%s 才能继续使用，请打开应用完成升级。", version)
+		message = msgUpdateRequired
 	case "ready":
-		if isEn {
-			return fmt.Sprintf("Version v%s is downloaded and ready. Restart to update.", version)
-		}
-		return fmt.Sprintf("新版本 v%s 已下载就绪，重启即可完成升级。", version)
-	default:
-		if isEn {
-			return fmt.Sprintf("New version v%s is available. Open the app to review.", version)
-		}
-		return fmt.Sprintf("发现新版本 v%s，可打开应用查看更新详情。", version)
+		message = msgUpdateReady
 	}
+	return fmt.Sprintf(message.Text(language), version)
 }
 
 func (m *Manager) runDownloadWorker(

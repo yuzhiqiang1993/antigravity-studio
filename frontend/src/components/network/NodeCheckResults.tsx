@@ -104,7 +104,7 @@ function DetailsSection({
             <button
               type="button"
               onClick={() => setQuery('')}
-              aria-label="Clear"
+              aria-label={s.commonClear}
               className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer text-[var(--studio-text-muted)] hover:text-[var(--studio-text-primary)]"
             >
               <X size={12} />

@@ -4,13 +4,10 @@ import type { CommunityThemeItem } from '../../../../types/ipc';
 import { useTranslation } from '../../../../i18n';
 import { StudioApi } from '../../../../ipc/bindings';
 import { resolveLocalizedThemeText } from '../../../../domain/theme/locale';
+import { formatErrorMessage } from '../../../../utils/errorMessage.ts';
 import { notify } from '../../../../stores/useNotificationStore';
 import { useThemeWorkbenchStore, type WorkbenchOpeningPreview } from '../../../../stores/useThemeWorkbenchStore';
 import { createBlankDraftSnapshot } from '../lib/draftUtils';
-
-function readError(err: unknown): string {
-  return err instanceof Error ? err.message : String(err || 'unknown error');
-}
 
 function buildCommunityOpeningPreview(item: CommunityThemeItem, language: string): WorkbenchOpeningPreview {
   const { displayName } = resolveLocalizedThemeText(item, language, item.id);
@@ -49,7 +46,7 @@ export function useCommunityThemeActions(setBusyKey: Dispatch<SetStateAction<str
         await store.refreshCommunityIfLoaded();
         notify.success(t(item.has_update ? 'hostThemeUpdateSuccess' : 'hostThemeInstallSuccess'));
       } catch (err) {
-        notify.error(t(item.has_update ? 'hostThemeUpdateFailed' : 'hostThemeInstallFailed', { error: readError(err) }));
+        notify.error(t(item.has_update ? 'hostThemeUpdateFailed' : 'hostThemeInstallFailed', { error: formatErrorMessage(err, t('commonUnknownError')) }));
       } finally {
         setBusyKey((prev) => (prev === key ? null : prev));
       }
@@ -60,7 +57,7 @@ export function useCommunityThemeActions(setBusyKey: Dispatch<SetStateAction<str
   const previewCommunityTheme = useCallback(
     async (item: CommunityThemeItem) => {
       if (!isMyGo()) {
-        useThemeWorkbenchStore.getState().openWithSnapshot(createBlankDraftSnapshot(item.has_dark ? 'dark' : 'light'));
+        useThemeWorkbenchStore.getState().openWithSnapshot(createBlankDraftSnapshot(item.has_dark ? 'dark' : 'light', language));
         return;
       }
       const key = `community-open:${item.id}`;
@@ -75,7 +72,7 @@ export function useCommunityThemeActions(setBusyKey: Dispatch<SetStateAction<str
         const store = useThemeWorkbenchStore.getState();
         if (store.isOpeningCurrent(token)) {
           store.closeWorkbench();
-          notify.error(t('themeWorkbenchOpenFailed', { error: readError(err) }));
+          notify.error(t('themeWorkbenchOpenFailed', { error: formatErrorMessage(err, t('commonUnknownError')) }));
         }
       } finally {
         setBusyKey((prev) => (prev === key ? null : prev));

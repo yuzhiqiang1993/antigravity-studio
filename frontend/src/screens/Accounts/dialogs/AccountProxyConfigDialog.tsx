@@ -132,7 +132,6 @@ function useProxyDraft(
   { account, onTestProxy }: AccountProxyConfigDialogProps
 ) {
   const { t, language } = useTranslation();
-  const isEn = language === 'en-US';
   const initial = account.proxy_config;
 
   const [isCustomMode, setIsCustomMode] = useState(initial?.enabled === true);
@@ -176,7 +175,7 @@ function useProxyDraft(
       const result = await onTestProxy(buildProxyPayload());
       const egressLabel = formatEgressCountryDisplay(
         { region_code: result.regionCode, country_name: result.countryName },
-        isEn,
+        language,
       );
       const egressSuffix = egressLabel
         ? t('accountsProxyEgressTooltipSuffix', { region: egressLabel })

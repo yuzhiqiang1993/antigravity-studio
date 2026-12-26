@@ -37,10 +37,6 @@ type communityStatsFlightCall struct {
 	done chan struct{}
 }
 
-func (s *Service) studioLocaleCode() string {
-	return s.studioLocaleTag()
-}
-
 func (s *Service) anonymousInstallID() string {
 	return store.LoadOrCreateInstallID(s.Paths)
 }
@@ -244,7 +240,11 @@ func (s *Service) GetStudioAnnouncements() []model.StudioAnnouncement {
 
 // GetStudioAnnouncementFeed 拉取多形态系统公告列表与官方重置摘要（支持 force 绕过 5 分钟缓存）。
 func (s *Service) GetStudioAnnouncementFeed(force bool) model.StudioAnnouncementFeed {
-	locale := s.studioLocaleCode()
+	// 公告服务只区分中文和英文。其它语言显式请求英文，避免旧服务默认返回中文。
+	locale := themes.LocaleEN
+	if model.IsChineseLanguage(s.studioLocaleTag()) {
+		locale = themes.LocaleZHCN
+	}
 	cacheKey := themes.StudioAPIBaseURL() + "|" + model.AppVersion + "|" + runtime.GOOS + "|" + locale
 
 	if !force {
@@ -303,7 +303,7 @@ func (s *Service) StartTelemetryHeartbeat(ctx context.Context, goTracked func(fu
 			if installID == "" {
 				return
 			}
-			_ = themes.SendTelemetryPing(ctx, s.HTTPTransport, installID, model.AppVersion, runtime.GOOS, runtime.GOARCH, s.studioLocaleCode())
+			_ = themes.SendTelemetryPing(ctx, s.HTTPTransport, installID, model.AppVersion, runtime.GOOS, runtime.GOARCH, s.studioLocaleTag())
 		}
 
 		delay := time.NewTimer(telemetryInitialDelay)

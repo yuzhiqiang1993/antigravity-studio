@@ -1,7 +1,7 @@
 import type { ActivityLog } from '../../types';
-import { maskActivityLabel } from './displayPrivacy';
+import { maskActivityLabel } from './displayPrivacy.ts';
 import type { ActivityPurposeDetail } from './activityRow';
-import { type ActivityStreamRowItem } from './streamRowTypes';
+import { type ActivityStreamRowItem } from './streamRowTypes.ts';
 
 /** 解析子代理对应的根父会话 ID：优先显式 `parentSessionId`，次之拆解 `"parent::child"` 复合格式。 */
 function resolveParentSessionId(

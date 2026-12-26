@@ -10,6 +10,7 @@ import { UsageMultiFilterMenu } from './UsageMultiFilterMenu';
 import type { UsageStats } from '../../../types';
 import { StudioGlassSurface } from '../../../components/ui/StudioGlassSurface';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
+import { dateRangePresets } from '../../../components/ui/StudioDateRangePicker';
 import {
   StudioDropdownMenu,
   StudioDropdownMenuItem,
@@ -39,24 +40,19 @@ function UsageTimePresets({
   setCustomRange,
 }: UsageTimePresetsProps) {
   const { s, language } = useTranslation();
-  const isEnglish = language === 'en-US';
   // 一体化滑动时间切换指示器
   const timePresets = useMemo(() => {
     let customLabel: string = s.usageTimeRangeCustom;
     if (customRange?.start_date) {
-      const startFmt = formatShortDate(customRange.start_date, isEnglish);
+      const startFmt = formatShortDate(customRange.start_date, language);
       const endFmt =
         customRange.follow_now || !customRange.end_date
           ? s.usagePresetToday
-          : formatShortDate(customRange.end_date, isEnglish);
+          : formatShortDate(customRange.end_date, language);
       customLabel = `${startFmt}~${endFmt}`;
     }
     return [
-      { value: 'today', label: s.usagePresetToday },
-      { value: '1d', label: s.usagePreset1Day },
-      { value: '7d', label: s.usagePreset7Days },
-      { value: '14d', label: s.usagePreset14Days },
-      { value: '30d', label: s.usagePreset30Days },
+      ...dateRangePresets(s),
       {
         value: 'custom',
         label: customLabel,
@@ -64,7 +60,7 @@ function UsageTimePresets({
         trailingIcon: <ChevronDown size={12} />,
       },
     ];
-  }, [customRange, s, isEnglish]);
+  }, [customRange, s, language]);
 
   return (
     <StudioSegmented<string>

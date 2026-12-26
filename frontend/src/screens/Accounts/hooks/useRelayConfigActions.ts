@@ -69,14 +69,14 @@ function useRelayPersistence(
         return saveRelayConfig(next, configRevision, successMessage);
       },
       () => { },
-      (error) => notify.error(t('accountsRelayConfigSaveFailed', { error: configSaveErrorMessage(error) })),
+      (error) => notify.error(t('accountsRelayConfigSaveFailed', { error: configSaveErrorMessage(error, t('commonUnknownError')) })),
     );
 
   return { relaySavePending, relaySaving, saveRelayConfig, refreshRelayConfig, handleQuickRelaySave };
 }
 
 function useRelayQuickHandlers(
-  { t, language }: UseRelayConfigActionsOptions,
+  { t }: UseRelayConfigActionsOptions,
   relayConfig: AccountPoolRelayConfig,
   relayDisableReason: ReturnType<typeof resolveRelayPoolDisableReason>,
   handleQuickRelaySave: (next: AccountPoolRelayConfig, successMessage?: string) => Promise<boolean>,
@@ -84,7 +84,7 @@ function useRelayQuickHandlers(
   const handleSelectStrategy = (strategy: AccountPoolRelayStrategy) =>
     handleQuickRelaySave(
       { ...relayConfig, enabled: relayDisableReason !== null ? false : relayConfig.enabled, strategy },
-      `${t('accountsPoolStrategyLabel')}: ${accountPoolStrategyLabel(strategy, t, language)}`,
+      t('accountsPoolStrategyLabel', { strategy: accountPoolStrategyLabel(strategy, t) }),
     );
 
   const handleToggleRelayEnabled = (enabled: boolean) => {
@@ -95,7 +95,7 @@ function useRelayQuickHandlers(
   const handleUpdateCandidateMinPercent = (percent: number) =>
     handleQuickRelaySave(
       { ...relayConfig, enabled: relayDisableReason !== null ? false : relayConfig.enabled, candidate_min_percent: percent },
-      `${t('accountsPoolThreshold')} ${percent}%`,
+      t('accountsPoolThreshold', { percent }),
     );
 
   return { handleSelectStrategy, handleToggleRelayEnabled, handleUpdateCandidateMinPercent };
@@ -119,7 +119,6 @@ type UseRelayConfigActionsOptions = {
   refreshServingState: () => Promise<void>;
   showRelayConfigModal?: boolean;
   t: TranslationContext['t'];
-  language: string;
 };
 
 function useRelaySettingsSnapshot(accounts: AccountInfo[]) {

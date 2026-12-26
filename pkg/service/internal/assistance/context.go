@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -97,24 +98,22 @@ func (s *Service) buildOptimizeContext(
 		workspaceDir = s.Sessions.SessionWorkspacePath(convID)
 	}
 
-	isZh := !model.IsEnglishLanguage(lang)
 	var sections []string
 	if includeWorkspace && workspaceDir != "" {
-		if ws := collectWorkspaceLightContext(subCtx, workspaceDir, isZh); ws != "" {
+		if ws := collectWorkspaceLightContext(subCtx, workspaceDir, lang); ws != "" {
 			sections = append(sections, ws)
 		}
 	}
 	if includeRules && workspaceDir != "" {
-		if rules := collectWorkspaceRulesContext(workspaceDir, isZh); rules != "" {
+		if rules := collectWorkspaceRulesContext(workspaceDir, lang); rules != "" {
 			sections = append(sections, rules)
 		}
 	}
 	if includeHistory && convID != "" && s.Sessions != nil && subCtx.Err() == nil {
-		if hist := s.Sessions.OptimizeHistorySummary(subCtx, convID, isZh); hist != "" {
+		if hist := s.Sessions.OptimizeHistorySummary(subCtx, convID, model.IsChineseLanguage(lang)); hist != "" {
 			cleaned := truncateContextRunes(redactOptimizeContext(hist), optimizeHistoryBudgetRunes)
 			if cleaned != "" {
-				header := model.LocalizedText(lang, "【近期会话摘要】", "[Recent Session Summary]")
-				sections = append(sections, header+"\n"+cleaned)
+				sections = append(sections, msgRecentSessionSummary.Text(lang)+"\n"+cleaned)
 			}
 		}
 	}
@@ -124,7 +123,7 @@ func (s *Service) buildOptimizeContext(
 	return truncateContextRunes(strings.Join(sections, "\n\n"), optimizeTotalContextRunes)
 }
 
-func collectWorkspaceLightContext(ctx context.Context, workspaceDir string, isZh bool) string {
+func collectWorkspaceLightContext(ctx context.Context, workspaceDir, lang string) string {
 	entries, err := os.ReadDir(workspaceDir)
 	if err != nil {
 		return ""
@@ -150,26 +149,22 @@ func collectWorkspaceLightContext(ctx context.Context, workspaceDir string, isZh
 
 	stacks := detectWorkspaceTechStack(workspaceDir, present)
 	branch, changed := collectWorkspaceGitSummary(ctx, workspaceDir)
-	header := "[Workspace Overview]"
-	if isZh {
-		header = "【工作区概况】"
-	}
-	lines := []string{header}
+	lines := []string{msgWorkspaceOverview.Text(lang)}
 	if projectName := filepath.Base(workspaceDir); projectName != "" && projectName != "." {
-		lines = append(lines, formatContextKV(isZh, "项目", "Project", projectName))
+		lines = append(lines, fmt.Sprintf(msgWorkspaceProject.Text(lang), projectName))
 	}
-	lines = append(lines, formatContextKV(isZh, "系统", "OS", runtime.GOOS))
+	lines = append(lines, fmt.Sprintf(msgWorkspaceOS.Text(lang), runtime.GOOS))
 	if len(stacks) > 0 {
-		lines = append(lines, formatContextKV(isZh, "技术栈", "Stack", strings.Join(stacks, "; ")))
+		lines = append(lines, fmt.Sprintf(msgWorkspaceStack.Text(lang), strings.Join(stacks, "; ")))
 	}
 	if branch != "" {
-		lines = append(lines, formatContextKV(isZh, "Git 分支", "Git Branch", branch))
+		lines = append(lines, fmt.Sprintf(msgWorkspaceBranch.Text(lang), branch))
 	}
 	if len(changed) > 0 {
-		lines = append(lines, formatContextKV(isZh, "近期变更文件", "Changed Files", strings.Join(changed, ", ")))
+		lines = append(lines, fmt.Sprintf(msgWorkspaceChanges.Text(lang), strings.Join(changed, ", ")))
 	}
 	if len(topItems) > 0 {
-		lines = append(lines, formatContextKV(isZh, "顶层结构", "Top-level", strings.Join(topItems, ", ")))
+		lines = append(lines, fmt.Sprintf(msgWorkspaceTopLevel.Text(lang), strings.Join(topItems, ", ")))
 	}
 	return truncateContextRunes(redactOptimizeContext(strings.Join(lines, "\n")), optimizeWorkspaceBudgetRunes)
 }
@@ -313,7 +308,7 @@ func parseGitBranchHeader(raw string) string {
 	return b
 }
 
-func collectWorkspaceRulesContext(workspaceDir string, isZh bool) string {
+func collectWorkspaceRulesContext(workspaceDir, lang string) string {
 	var blocks []string
 	remaining := optimizeRulesBudgetRunes
 	for _, relPath := range optimizeRuleCandidates {
@@ -335,11 +330,7 @@ func collectWorkspaceRulesContext(workspaceDir string, isZh bool) string {
 	if len(blocks) == 0 {
 		return ""
 	}
-	header := "[Project Rules Excerpt]"
-	if isZh {
-		header = "【项目规则摘要】"
-	}
-	return truncateContextRunes(header+"\n"+strings.Join(blocks, "\n\n"), optimizeRulesBudgetRunes)
+	return truncateContextRunes(msgProjectRules.Text(lang)+"\n"+strings.Join(blocks, "\n\n"), optimizeRulesBudgetRunes)
 }
 
 func readSafeWorkspaceFile(workspaceDir, relPath string) string {
@@ -429,11 +420,4 @@ func truncateContextRunes(text string, limit int) string {
 		cut = cut[:lastNL]
 	}
 	return strings.TrimSpace(cut) + "…"
-}
-
-func formatContextKV(isZh bool, zhKey, enKey, value string) string {
-	if isZh {
-		return "- " + zhKey + "：" + value
-	}
-	return "- " + enKey + ": " + value
 }

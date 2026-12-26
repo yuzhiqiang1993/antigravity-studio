@@ -230,7 +230,7 @@ func buildLocalBackgroundTopologyNode(
 	modelID, ctxTokens, isSub, quotaBadge := resolveLocalCandidateNodeMeta(s, cand, summary.DBPath)
 	return localTopologyNode(cand, sourceHost, clientName, modelID, quotaBadge, ctxTokens, isSub, localTopologyAction{
 		kind:            "background_task",
-		label:           model.FormatBackgroundTaskLabelForLang(summary.Count, "zh-CN"),
+		label:           model.FormatBackgroundTaskLabelForLang(summary.Count, model.LanguageChinese),
 		target:          summary.ActionTarget,
 		backgroundCount: summary.Count,
 		elapsedSec:      int(max(0, nowMs-summary.EarliestStartedAtMs) / 1000),

@@ -12,7 +12,6 @@ import { useTranslation } from '../../../i18n';
 interface UsageTokenBreakdownStripProps {
   bucket: TokenBreakdownLike;
   isDark: boolean;
-  isEnglish: boolean;
 }
 
 /**
@@ -21,9 +20,8 @@ interface UsageTokenBreakdownStripProps {
 export const UsageTokenBreakdownStrip: React.FC<UsageTokenBreakdownStripProps> = ({
   bucket,
   isDark,
-  isEnglish,
 }) => {
-  const { s } = useTranslation();
+  const { s, language } = useTranslation();
   const colors = useMemo(() => usageSpectrumColors(isDark), [isDark]);
   const dims = useMemo(() => extractBucketDimensions(bucket).filter((d) => d.tokens > 0), [bucket]);
 
@@ -40,7 +38,7 @@ export const UsageTokenBreakdownStrip: React.FC<UsageTokenBreakdownStripProps> =
             key={d.key}
             className="h-full min-w-[4px] first:rounded-l-full last:rounded-r-full transition-[width] duration-300 ease-out"
             style={{ width: `${d.ratio * 100}%`, backgroundColor: colors[d.key] }}
-            title={`${dimensionLabel(d.key, s)}: ${formatTokens(d.tokens, isEnglish)} (${formatSharePercent(d.ratio, d.tokens)})`}
+            title={`${dimensionLabel(d.key, s)}: ${formatTokens(d.tokens, language)} (${formatSharePercent(d.ratio, d.tokens)})`}
           />
         ))}
       </div>
@@ -53,7 +51,7 @@ export const UsageTokenBreakdownStrip: React.FC<UsageTokenBreakdownStripProps> =
             <StudioAnimatedCounter
               value={d.tokens}
               className="font-mono font-semibold tabular-nums text-[var(--studio-text-primary)]"
-              format={(v) => formatTokens(v, isEnglish)}
+              format={(v) => formatTokens(v, language)}
             />
             <StudioAnimatedCounter
               value={d.ratio}

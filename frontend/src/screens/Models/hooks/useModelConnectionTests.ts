@@ -71,7 +71,7 @@ function useOfficialConnectionTest(s: I18nDictionary) {
       const failedText = s.modelsTestFailed;
       setOfficialTestSummaryText(failedText);
       setIsOfficialTestSuccess(false);
-      notify.error(maskTestNotice(`${failedText}: ${readErrorMessage(err) || s.modelsOfficialTestUnknown}`));
+      notify.error(maskTestNotice(fillTemplate(s.modelsLabelValue, { label: failedText, value: readErrorMessage(err) || s.modelsOfficialTestUnknown })));
     } finally {
       setIsTestingOfficial(false);
     }

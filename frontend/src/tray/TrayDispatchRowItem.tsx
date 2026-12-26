@@ -1,4 +1,6 @@
 import React from 'react';
+import { isChineseLanguage, LANGUAGE_OPTIONS } from '../i18n/language.ts';
+import { dictionaryFor } from '../i18n/lookup.ts';
 import type { TickerAttribution } from '../domain/topology/tickerAttribution';
 import type { AccountInfo, AccountQuotaSnapshot } from '../types';
 import { formatDuration, formatTokens } from '../utils/format';
@@ -7,13 +9,18 @@ import { ResolvedAccountTierBadge } from '../components/shared/ResolvedAccountTi
 import { TrayExpandDetail } from './TrayExpandDetail';
 import type { TrayCopy } from './trayTokens';
 
-function compactSourceLabel(source: string): string {
-  const s = source.trim();
-  if (/antigravity for vs code/i.test(s)) return 'VS Code';
-  if (/antigravity ide/i.test(s)) return 'IDE';
-  if (/antigravity cli/i.test(s)) return 'CLI';
-  if (/antigravity app/i.test(s)) return 'App';
-  return s;
+// 历史记录可能带有切换语言前的占位文案。
+const UNRECORDED_STRATEGIES = new Set(
+  LANGUAGE_OPTIONS.map(({ value }) => dictionaryFor(value).trayDispatchStrategyUnrecorded),
+);
+
+function compactSourceLabel(source: string, s: TrayCopy['s']): string {
+  const name = source.trim();
+  if (/antigravity for vs code/i.test(name)) return s.modelsOfficialHostExtensionShort;
+  if (/antigravity ide/i.test(name)) return s.modelsOfficialHostIdeShort;
+  if (/antigravity cli/i.test(name)) return s.modelsOfficialHostCliShort;
+  if (/antigravity app/i.test(name)) return s.modelsOfficialHostAppShort;
+  return name;
 }
 
 /**
@@ -32,7 +39,7 @@ function compactMinuteTime(timeStr: string): string {
 /**
  * 压缩单行调度说明：去掉已展示的账号后缀与翻译腔冗余词。
  */
-function compactDispatchReason(reason: string, accountDisplay: string): string {
+function compactDispatchReason(reason: string, accountDisplay: string, s: TrayCopy['s']): string {
   if (!reason) return '';
   let text = reason.trim();
   if (accountDisplay && accountDisplay !== '--') {
@@ -47,13 +54,13 @@ function compactDispatchReason(reason: string, accountDisplay: string): string {
       .replace(new RegExp(`\\s+to\\s+${escaped}$`, 'i'), '');
   }
   return text
-    .replace(/^按周额度刷新时间$/, '按周重置时间选号')
-    .replace(/^优先使用客户端登录账号$/, '使用当前登录账号')
-    .replace(/^沿用当前绑定的账号$/, '沿用会话绑定账号')
-    .replace(/^已为当前会话绑定账号$/, '新绑定会话账号')
-    .replace(/^主账号暂不可用，切至备用账号$/, '主号不可用，已切备用号')
-    .replace(/^遇到错误自动重试，改用备用账号$/, '重试并改用备用号')
-    .replace(/^按负载均衡$/, '按权重轮流分配');
+    .replace(/^按周额度刷新时间$/, s.trayDispatchReasonWeeklyReset)
+    .replace(/^优先使用客户端登录账号$/, s.trayDispatchReasonHost)
+    .replace(/^沿用当前绑定的账号$/, s.trayDispatchReasonSticky)
+    .replace(/^已为当前会话绑定账号$/, s.trayDispatchReasonBound)
+    .replace(/^主账号暂不可用，切至备用账号$/, s.trayDispatchReasonFailover)
+    .replace(/^遇到错误自动重试，改用备用账号$/, s.trayDispatchReasonRetry)
+    .replace(/^按负载均衡$/, s.trayDispatchReasonRoundRobin);
 }
 
 interface TrayDispatchRowItemProps {
@@ -67,6 +74,7 @@ interface TrayDispatchRowItemProps {
 }
 
 function dispatchRowValues({ dispatch, copy, isDark, isExpanded }: TrayDispatchRowItemProps) {
+  const { language, s, t } = copy;
   const accountDisplay = dispatch.official
     ? dispatch.account
     : dispatch.provider || '--';
@@ -75,15 +83,8 @@ function dispatchRowValues({ dispatch, copy, isDark, isExpanded }: TrayDispatchR
     dispatch.hostAccount && dispatch.account && dispatch.hostAccount !== dispatch.account,
   );
 
-  const rawStrategyText = dispatch.official
-    ? dispatch.strategyLabel
-    : copy.dispatch.thirdPartyService;
-  const showStrategyText = Boolean(
-    rawStrategyText &&
-      rawStrategyText !== copy.dispatch.strategyUnrecorded &&
-      rawStrategyText !== '策略未记录' &&
-      rawStrategyText !== 'Strategy not recorded',
-  );
+  const rawStrategyText = dispatch.official ? dispatch.strategyLabel : s.trayDispatchThirdPartyService;
+  const showStrategyText = Boolean(rawStrategyText && !UNRECORDED_STRATEGIES.has(rawStrategyText));
 
   const dotColor = dispatch.isPending
     ? 'var(--studio-badge-active-dot)'
@@ -93,37 +94,26 @@ function dispatchRowValues({ dispatch, copy, isDark, isExpanded }: TrayDispatchR
         ? 'var(--studio-badge-success-dot)'
         : 'var(--studio-text-muted)';
 
-  const baseReason = compactDispatchReason(dispatch.reason, accountDisplay);
+  const baseReason = compactDispatchReason(dispatch.reason, accountDisplay, s);
 
+  const raw = (dispatch.statusText || '').trim();
   const pendingShortText = (() => {
-    const raw = (dispatch.statusText || '').trim();
-    if (!raw) return copy.dispatch.inFlightStatus;
+    if (!raw) return s.trayDispatchInFlightStatus;
     if (dispatch.actionKind === 'background_task') {
-      const count =
-        typeof dispatch.backgroundTaskCount === 'number' && dispatch.backgroundTaskCount > 1
-          ? Math.floor(dispatch.backgroundTaskCount)
-          : 0;
-      if (copy.isEn) return count > 1 ? `${count} Bg Tasks` : 'Bg Task';
-      return raw;
+      const count = Math.floor(dispatch.backgroundTaskCount ?? 0) || Number.parseInt(raw, 10);
+      return count > 1 ? t('trayDispatchBackgroundTasksShort', { count }) : s.trayDispatchBackgroundTaskShort;
     }
-    if (/思考|think/i.test(raw)) return copy.isEn ? 'Think' : '思考中';
-    if (/生成|输出|stream/i.test(raw)) return copy.isEn ? 'Stream' : '生成中';
-    return raw.length > 4 && !copy.isEn ? raw.slice(0, 4) : raw;
+    if (/思考|think/i.test(raw)) return s.trayDispatchThinkingShort;
+    if (/生成|输出|stream/i.test(raw)) return s.trayDispatchStreamingShort;
+    return raw.length > 4 && isChineseLanguage(language) ? raw.slice(0, 4) : raw;
   })();
 
   const pendingTitle = dispatch.actionTarget
     ? `${dispatch.statusText || pendingShortText} · ${dispatch.actionTarget}`
     : dispatch.statusText || pendingShortText;
 
-  const errorShortText = (() => {
-    const raw = (dispatch.statusText || '').trim();
-    if (!raw) return copy.isEn ? 'Failed' : '失败';
-    const codeMatch = raw.match(/\((\d{3})\)/);
-    if (codeMatch) {
-      return copy.isEn ? `Err ${codeMatch[1]}` : `失败 (${codeMatch[1]})`;
-    }
-    return raw;
-  })();
+  const code = raw.match(/\((\d{3})\)/)?.[1];
+  const errorShortText = code ? t('trayDispatchFailedCode', { code }) : raw || s.activityFilterFailedStatus;
 
   const rowBg = isExpanded
     ? isDark
@@ -136,7 +126,7 @@ function dispatchRowValues({ dispatch, copy, isDark, isExpanded }: TrayDispatchR
     requested: dispatch.requestedModelLabel,
     upstream: dispatch.upstreamModel,
     response: dispatch.responseModel,
-  }, copy.isEn);
+  }, language);
   return {
     routeDetails,
     accountDisplay,
@@ -193,7 +183,7 @@ function DispatchRowSummary({
               color: 'var(--md-sys-color-secondary)',
             }}
           >
-            {copy.dispatch.subagentBadge}
+            {copy.s.trayDispatchSubagentBadge}
           </span>
         )}
       </div>
@@ -248,14 +238,14 @@ function DispatchMetrics({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] tabular-nums">
           {dispatch.contextTokens != null && dispatch.contextTokens > 0 ? (
             <span className="inline-flex items-baseline gap-1">
-              <span className="text-[var(--studio-text-secondary)]">Ctx</span>
+              <span className="text-[var(--studio-text-secondary)]">{copy.s.trayDispatchContextShort}</span>
               <span className="font-semibold text-[var(--studio-text-primary)]">
                 {formatTokens(dispatch.contextTokens)}
               </span>
             </span>
           ) : dispatch.totalTokens != null && dispatch.totalTokens > 0 ? (
             <span className="inline-flex items-baseline gap-1">
-              <span className="text-[var(--studio-text-secondary)]">Total</span>
+              <span className="text-[var(--studio-text-secondary)]">{copy.s.trayDispatchTotalShort}</span>
               <span className="font-semibold text-[var(--studio-text-primary)]">
                 {formatTokens(dispatch.totalTokens)}
               </span>
@@ -263,7 +253,7 @@ function DispatchMetrics({
           ) : null}
           {dispatch.outputTokens != null && dispatch.outputTokens > 0 && (
             <span className="inline-flex items-baseline gap-1">
-              <span className="text-[var(--studio-text-secondary)]">Out</span>
+              <span className="text-[var(--studio-text-secondary)]">{copy.s.trayDispatchOutputShort}</span>
               <span className="font-semibold text-[var(--studio-text-primary)]">
                 {formatTokens(dispatch.outputTokens)}
               </span>
@@ -274,11 +264,11 @@ function DispatchMetrics({
               <span className="font-semibold text-[var(--studio-text-primary)]">
                 {Math.round(dispatch.tokensPerSecond)}
               </span>
-              <span className="text-[var(--studio-text-secondary)]">t/s</span>
+              <span className="text-[var(--studio-text-secondary)]">{copy.s.trayTokensPerSecondUnit}</span>
             </span>
           ) : dispatch.firstTokenMs != null && dispatch.firstTokenMs > 0 ? (
             <span className="inline-flex items-baseline gap-1">
-              <span className="text-[var(--studio-text-secondary)]">TTFT</span>
+              <span className="text-[var(--studio-text-secondary)]">{copy.s.trayDispatchTtftShort}</span>
               <span className="font-semibold text-[var(--studio-text-primary)]">
                 {formatDuration(dispatch.firstTokenMs)}
               </span>
@@ -289,7 +279,7 @@ function DispatchMetrics({
               className="font-sans font-semibold"
               style={{ color: 'var(--studio-text-success)' }}
             >
-              {copy.dispatch.cacheBadge(Math.round(dispatch.cacheHitPercent))}
+              {copy.t('trayDispatchCacheBadge', { pct: Math.round(dispatch.cacheHitPercent) })}
             </span>
           )}
         </div>
@@ -318,7 +308,7 @@ function DispatchReceipt({
       <div className="flex items-center justify-between gap-2 min-w-0">
         <div className="flex items-center gap-1.5 min-w-0 truncate">
           <span className="font-semibold text-[var(--studio-text-primary)] shrink-0">
-            {compactSourceLabel(dispatch.source)}
+            {compactSourceLabel(dispatch.source, copy.s)}
           </span>
           {showStrategyText && (
             <>
@@ -347,12 +337,12 @@ function DispatchReceipt({
         className="flex items-center gap-1.5 min-w-0 truncate"
         title={
           hasDifferentHost
-            ? `${copy.dispatch.detailHost}: ${dispatch.hostAccount} ➔ ${accountDisplay}`
+            ? copy.t('trayDispatchDetailHost', { host: dispatch.hostAccount, serving: accountDisplay })
             : accountDisplay
         }
       >
         <span className="text-[var(--studio-text-secondary)] shrink-0">
-          {copy.dispatch.detailServing}:
+          {copy.s.trayDispatchDetailServing}
         </span>
         <span className="font-mono font-semibold text-[var(--studio-text-primary)] truncate">
           {accountDisplay}

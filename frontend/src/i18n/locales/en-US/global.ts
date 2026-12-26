@@ -5,6 +5,15 @@
  *        and cross-screen host / provider / filter / scheduling status strings.
  */
 export const EN_GLOBAL = {
+  welcomeFallbackPrompt: "I have Antigravity Studio installed locally. Start read-only with `studioctl status --json` and `studioctl --help` (or equivalent Studio MCP tools) to check the current setup and commands, tell me what is missing, then ask what I want to do next (connect a client, sign in or check quota, configure isolated multi-account browsers & proxies, add BYOK models, customize the sprite/theme, or troubleshoot) and handle it for me. Change only what I approve and verify the result; confirm restarts, overwrites, paid tests and public posts separately, and never request keys in chat.",
+  ipcDebugEmpty: "Account API debug returned no result.",
+  ipcAvailabilityEmpty: "The availability check returned no result.",
+  ipcOptimizeEmpty: "Prompt optimization returned no result.",
+  hostActionInProgress: "Another host action is already in progress",
+  hostConfigNotReady: "Composer HUD configuration is not ready for editing",
+  hostConfigIncomplete: "Incomplete Composer HUD configuration",
+  storeConfigNotLoaded: "Configuration not loaded",
+  hostProxyInProgress: "Host proxy operation already in progress",
   hostStopSuccess: 'Closed $hostName',
   hostActionFailed: '$host action failed: $error',
   hostStatusChecking: 'Checking...',
@@ -14,8 +23,6 @@ export const EN_GLOBAL = {
   storeFetchSessionsFailed: 'Failed to load sessions',
   pageLoadFailed: "Could not load the page",
   usagePageLoadFailed: "Could not load the usage page",
-  renderErrorDetail: "An unexpected error occurred while rendering this view.",
-  retryLoading: "Retry",
   storeSaveLanguageFailed: 'Failed to save language: $error',
   storeUpdateCheckFailed: 'Update check failed',
   storeUpdateCheckFailedDetail: 'Update check failed: $error',
@@ -221,6 +228,7 @@ export const EN_GLOBAL = {
   announcementEntryUnreadSub: '$count unread updates',
   announcementDialogTitle: 'Updates & Notices',
   announcementDialogSubtitle: 'Click an item to mark read; edited notices will notify again',
+  announcementUnread: "Unread",
   announcementUnreadCount: '$count unread',
   announcementMarkAllRead: 'Mark all read',
   announcementRefreshTooltip: 'Sync latest updates now',
@@ -241,7 +249,7 @@ export const EN_GLOBAL = {
   announcementEmptyTitle: 'No announcements yet',
   announcementEmptyDesc: 'Official Gemini quota resets and Studio notices will appear here.',
   announcementTimeJustNow: 'Just now',
-  announcementTimeMinutesAgo: '$nm ago',
-  announcementTimeHoursAgo: '$nh ago',
-  announcementTimeDaysAgo: '$nd ago',
+  announcementTimeMinutesAgo: '{n}m ago',
+  announcementTimeHoursAgo: '{n}h ago',
+  announcementTimeDaysAgo: '{n}d ago',
 } as const;

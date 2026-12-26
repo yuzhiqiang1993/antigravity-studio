@@ -227,7 +227,7 @@ function useHostExperimentsController(config: AppConfig | null, s: I18nDictionar
       }
       notify.success(successNotice);
     } catch (error) {
-      notify.error(fillTemplate(s.settingsHostDevModeSaveFailed, { error: configSaveErrorMessage(error) }));
+      notify.error(fillTemplate(s.settingsHostDevModeSaveFailed, { error: configSaveErrorMessage(error, s.commonUnknownError) }));
     } finally {
       setSaving(false);
     }

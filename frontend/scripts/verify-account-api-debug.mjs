@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { translateMessage } from '../src/i18n/lookup.ts';
 
 // Execute the actual TSX handlers with controlled IPC promises, without a browser or live credentials.
 const source = ts.createSourceFile('AccountAPIDebugDialog.tsx', readFileSync(
@@ -186,7 +187,9 @@ test('identifies banned accounts and detects streamGenerateContent endpoint', as
   // 未同步任何模型时，绝不硬编码注入具体型号或展示静态 <option>
   const rawSource = readFileSync(fileURLToPath(new URL('../src/screens/Accounts/dialogs/AccountAPIDebugDialog.tsx', import.meta.url)), 'utf8');
   assert.doesNotMatch(rawSource, /<option[^>]+value="gemini-/i);
-  assert.match(rawSource, /暂无可用模型，请先刷新配额/);
+  assert.match(rawSource, /availableModels\.length === 0[\s\S]*?t\('accountsDebugApiNoModels'\)/);
+  assert.equal(translateMessage('zh-CN', 'accountsDebugApiNoModels'), '暂无可用模型，请先刷新配额');
+  assert.equal(translateMessage('en-US', 'accountsDebugApiNoModels'), 'No models synced. Refresh quota first.');
 
   const hEmpty = harness('acc-probe', 'streamGenerateContent', '');
   const emptyRun = hEmpty.send();

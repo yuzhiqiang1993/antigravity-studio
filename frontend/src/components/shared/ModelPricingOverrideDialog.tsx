@@ -287,7 +287,7 @@ function usePricingCandidates(searchQuery: string) {
 function PricingAliasPicker({ draft: { searchQuery, selectedAliasKey }, edit }: {
   draft: PricingDraft; edit: (patch: Partial<PricingDraft>) => void;
 }) {
-  const { s } = useTranslation();
+  const { s, language } = useTranslation();
   const { candidates, searching } = usePricingCandidates(searchQuery);
   const selectedCandidate = candidates.find(c => c.key === selectedAliasKey);
   return (
@@ -313,7 +313,7 @@ function PricingAliasPicker({ draft: { searchQuery, selectedAliasKey }, edit }: 
               input: cand.has_input ? cand.input : undefined,
               output: cand.has_output ? cand.output : undefined,
               cache_read: cand.has_cache_read ? cand.cache_read : undefined,
-            });
+            }, language);
             return (
               <button
                 key={cand.key}

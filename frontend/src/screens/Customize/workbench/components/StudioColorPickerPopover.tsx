@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from '../../../../i18n';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Pipette, RotateCcw } from 'lucide-react';
 import { formatHex, parseHexColor } from '../../../../theme/colorMath';
@@ -97,6 +98,7 @@ function SaturationCanvas({
   hsva: HSVA;
   onPickSV: (s: number, v: number, recordUndo: boolean) => void;
 }) {
+  const { s } = useTranslation();
   const boxRef = useRef<HTMLDivElement>(null);
 
   const pickAt = (e: React.PointerEvent<HTMLDivElement>, recordUndo: boolean) => {
@@ -111,7 +113,7 @@ function SaturationCanvas({
     <div
       ref={boxRef}
       role="slider"
-      aria-label="Color saturation and brightness"
+      aria-label={s.themeColorSaturationBrightness}
       aria-valuenow={Math.round(hsva.s * 100)}
       tabIndex={0}
       onPointerDown={(e) => {
@@ -327,6 +329,7 @@ export const StudioColorPickerPopover: React.FC<StudioColorPickerPopoverProps> =
   onChange,
   onClose,
 }) => {
+  const { s } = useTranslation();
   const panelRef = useRef<HTMLDivElement>(null);
   const lastHueRef = useRef(210);
   const pos = usePopoverLifecycle(anchorEl, panelRef, allowAlpha, onClose);
@@ -378,7 +381,7 @@ export const StudioColorPickerPopover: React.FC<StudioColorPickerPopoverProps> =
 
       <div className="space-y-2">
         <HorizontalGradientTrack
-          label="Hue"
+          label={s.themeColorHue}
           ratio={hsva.h / 360}
           background="linear-gradient(90deg, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)"
           thumbColor={hueToHex(hsva.h)}
@@ -387,7 +390,7 @@ export const StudioColorPickerPopover: React.FC<StudioColorPickerPopoverProps> =
 
         {allowAlpha && (
           <HorizontalGradientTrack
-            label="Opacity"
+            label={s.themeColorOpacity}
             ratio={hsva.a}
             checker
             background={`linear-gradient(90deg, transparent 0%, ${opaqueHex} 100%)`}

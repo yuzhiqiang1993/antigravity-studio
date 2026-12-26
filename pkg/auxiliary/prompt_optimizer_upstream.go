@@ -88,10 +88,10 @@ func extractOptimizeResponseText(respBytes []byte) string {
 	return ""
 }
 
-func readOptimizeBodyWithLimit(body io.Reader, overflowPrefix, lang string) ([]byte, error) {
+func readOptimizeBodyWithLimit(body io.Reader, lang, action string, overflow model.LocalizedMessage) ([]byte, error) {
 	raw, exceeded, err := limitio.Read(body, maxAuxiliaryResponseBytes)
 	if exceeded {
-		return raw[:maxAuxiliaryResponseBytes], fmt.Errorf(model.LocalizedText(lang, "%s超过 %d 字节上限", "%s exceeded %d bytes limit"), overflowPrefix, maxAuxiliaryResponseBytes)
+		return raw[:maxAuxiliaryResponseBytes], fmt.Errorf(overflow.Text(lang), action, maxAuxiliaryResponseBytes)
 	}
 	return raw, err
 }

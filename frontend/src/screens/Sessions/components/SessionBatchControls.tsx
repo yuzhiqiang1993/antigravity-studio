@@ -3,6 +3,7 @@ import { CheckSquare, Filter, X, FolderInput, Trash2, Loader2 } from 'lucide-rea
 import { StudioButton } from '../../../components/ui/StudioButton';
 import { useTranslation, type I18nKey } from '../../../i18n';
 import { type SessionSummary, type SessionUiState } from '../../../domain/session/types';
+import { sessionTitleOrFallback } from '../../../domain/session/filterAndSorter';
 import {
   resolveSessionDeletePercent,
   type SessionDeletePhase,
@@ -24,8 +25,10 @@ function useDeleteProgressView() {
   if (!task?.active) return null;
 
   const phaseText = t(DELETE_PHASE_LABEL_KEYS[task.phase]);
-  const summaryText = !task.batch && task.targetTitle
-    ? t('sessionsDeleteSingleProgress', { title: task.targetTitle, phase: phaseText })
+  const id = !task.batch && task.targetIds.values().next().value;
+  const title = id && sessionTitleOrFallback({ id, title: task.targetTitle ?? '' }, t);
+  const summaryText = title
+    ? t('sessionsDeleteSingleProgress', { title, phase: phaseText })
     : phaseText;
   const percent = resolveSessionDeletePercent(task.phase, task.completed, task.total);
   const counterText = task.batch || task.total > 1 ? `${task.completed} / ${task.total}` : null;

@@ -70,7 +70,7 @@ export function SessionRefreshControls({
             }`}
           >
             <Timer className="studio-action-icon" size={13} color={isAutoActive ? 'var(--studio-text-accent)' : 'var(--studio-icon-muted)'} />
-            {isAutoActive && <span className="font-mono tabular-nums">{autoInterval}s</span>}
+            {isAutoActive && <span className="font-mono tabular-nums">{t('sessionsAutoRefreshSeconds', { seconds: autoInterval })}</span>}
             <ChevronDown size={11} className="opacity-70" />
           </button>
         </StudioTooltip>

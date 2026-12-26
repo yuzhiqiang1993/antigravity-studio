@@ -59,7 +59,7 @@ function buildInitialTargetForm(status: SyncTargetStatus | null, preferredBacken
   return {
     backend,
     presetId: preset.id,
-    displayName: (saved && cfg?.display_name) || preset.name,
+    displayName: (saved && cfg?.display_name) || '',
     repo: saved ? cfg?.repo || '' : '',
     branch: saved ? cfg?.branch || '' : '',
     endpoint: (saved && cfg?.endpoint) || (backend === 's3' || backend === 'webdav' ? preset.endpointOrPath : ''),
@@ -118,6 +118,7 @@ function useSyncTargetForm(
   preferredBackend: SyncBackendKind | undefined,
   onSaved: (next: SyncTargetStatus) => void,
 ) {
+  const { s } = useTranslation();
   const [init] = useState(() => buildInitialTargetForm(status, preferredBackend));
 
   const [backend, setBackend] = useState<SyncBackendKind>(init.backend);
@@ -141,14 +142,15 @@ function useSyncTargetForm(
   const hasSavedSecret = Boolean(status?.has_secret && savedBackend === backend);
   const hasSavedPass = Boolean(status?.has_passphrase);
   const storageTab = backendToStorageTab(backend);
+  const preset = findPresetForBackend(backend, presetId);
 
   const buildRequest = (): SyncTargetSaveRequest => ({
     config: {
       backend,
       preset: presetId,
       display_name: isGitBackend(backend)
-        ? formatGitDisplayName(backend, repo)
-        : displayName.trim() || findPreset(storageTab, presetId)?.name || backend.toUpperCase(),
+        ? formatGitDisplayName(backend, repo, s)
+        : displayName.trim() || s[preset.nameKey],
       local_path: backend === 'local' ? localPath.trim() : '',
       endpoint: backend === 's3' || backend === 'webdav' ? endpoint.trim() : '',
       repo: isGitBackend(backend) ? repo.trim() : '',
@@ -176,7 +178,7 @@ function useSyncTargetForm(
     const hit = findPreset(nextTab, id) ?? SYNC_STORAGE_PRESETS[nextTab][0];
     setBackend(hit.backend);
     setPresetId(hit.id);
-    setDisplayName(hit.name);
+    setDisplayName('');
     if (hit.backend === 'local') setLocalPath(hit.endpointOrPath);
     else if (hit.backend === 's3' || hit.backend === 'webdav') setEndpoint(hit.endpointOrPath);
     if (hit.backend === 's3') {
@@ -343,7 +345,7 @@ const PresetPickerRow: React.FC<{ tab: SyncStorageTab; presetId: string; onSelec
               color: active ? 'var(--md-sys-color-on-primary-container)' : 'var(--studio-text-secondary)',
             }}
           >
-            {preset.name}
+            {t(preset.nameKey)}
           </button>
         );
       })}

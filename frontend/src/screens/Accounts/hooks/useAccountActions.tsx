@@ -32,7 +32,7 @@ export function useAccountActions({
   resolvedHostEmails,
   onRefresh,
 }: UseAccountActionsParams) {
-  const { t, language } = useTranslation();
+  const { t } = useTranslation();
 
   const {
     handleRefreshAllQuotas,
@@ -40,7 +40,7 @@ export function useAccountActions({
     handleCheckAccountAvailability,
   } = useQuotaRefreshActions(t, isPrivacyMode);
 
-  const handleDeleteAccount = useDeleteAccountAction(isPrivacyMode, resolvedHostEmails, language, t, onRefresh);
+  const handleDeleteAccount = useDeleteAccountAction(isPrivacyMode, resolvedHostEmails, t, onRefresh);
   const { handleSaveAccountNote, handleDeleteAccountNote } = useAccountNoteActions(isPrivacyMode, t, onRefresh);
 
   const handleUpdateAccountUltraTier = useCallback(
@@ -130,7 +130,7 @@ function useAccountExportActions(
         return await copyTextToClipboard(content, t('accountsExportCopiedNotice', { count: exportAccountCount }));
       } catch (error) {
         const key = exportMode === 'file' ? 'accountsExportFailedNotice' : 'accountsExportCopyFailedNotice';
-        notify.error(t(key, { error: configSaveErrorMessage(error) }));
+        notify.error(t(key, { error: configSaveErrorMessage(error, t('commonUnknownError')) }));
         return false;
       }
     },
@@ -143,7 +143,7 @@ function useAccountExportActions(
         const token = await StudioApi.getAccountToken(acc.id);
         await copyTextToClipboard(token, t('accountsExportCopiedNotice', { count: 1 }));
       } catch (error) {
-        notify.error(t('accountsExportCopyFailedNotice', { error: configSaveErrorMessage(error) }));
+        notify.error(t('accountsExportCopyFailedNotice', { error: configSaveErrorMessage(error, t('commonUnknownError')) }));
       }
     },
     [t]
@@ -411,14 +411,14 @@ function useQuotaRefreshActions(t: TranslateFn, isPrivacyMode: boolean) {
   return { handleRefreshAllQuotas, handleRefreshSingleAccount, handleCheckAccountAvailability };
 }
 
-function useDeleteAccountAction(isPrivacyMode: boolean, resolvedHostEmails: Record<string, string> | undefined, language: string, t: (key: I18nKey, params?: TranslationParams) => string, onRefresh: () => void) {
+function useDeleteAccountAction(isPrivacyMode: boolean, resolvedHostEmails: Record<string, string> | undefined, t: (key: I18nKey, params?: TranslationParams) => string, onRefresh: () => void) {
   return useCallback(
     (acc: AccountInfo) => {
       const rawEmail = acc.profile?.email || acc.id;
       const email = isPrivacyMode ? maskEmail(rawEmail) : rawEmail;
       const activeHostNames = resolveActiveHostNamesForAccount(acc, resolvedHostEmails);
       const isHostLoggedIn = activeHostNames.length > 0;
-      const hostList = activeHostNames.join(language === 'en-US' ? ', ' : '、');
+      const hostList = activeHostNames.join(t('accountsListSeparator'));
       const template = t('accountsDeleteConfirmMsg');
       const parts = template.split('$email');
 
@@ -471,6 +471,6 @@ function useDeleteAccountAction(isPrivacyMode: boolean, resolvedHostEmails: Reco
         },
       });
     },
-    [isPrivacyMode, language, onRefresh, resolvedHostEmails, t]
+    [isPrivacyMode, onRefresh, resolvedHostEmails, t]
   );
 }

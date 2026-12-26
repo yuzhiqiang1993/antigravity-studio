@@ -24,3 +24,21 @@ func TestResolveStudioDefaultLanguage(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalizedMessageFallback(t *testing.T) {
+	msg := LocalizedMessage{LanguageChinese: "文件", LanguageEnglish: "File"}
+	for raw, want := range map[string]string{
+		"": "文件", " ZH_Hant_HK.UTF-8 ": "文件", "en-GB": "File", "zhx": "File", "xx-YY": "File",
+	} {
+		if got := msg.Text(raw); got != want {
+			t.Errorf("Text(%q) = %q, want %q", raw, got, want)
+		}
+	}
+	delete(msg, LanguageChinese)
+	if got := msg.Text("zh-CN"); got != "File" {
+		t.Fatalf("missing translation returned %q", got)
+	}
+	if got := ResolveToolActionLabelForLang("read_file", "xx-YY"); got != "View File" {
+		t.Fatalf("unknown language returned %q", got)
+	}
+}

@@ -44,7 +44,7 @@ func buildTitleGenerationRequestKey(
 	key := struct {
 		SessionID, Language, ModelID string
 		Rejected                     []string
-	}{strings.TrimSpace(sessionID), model.NormalizeHUDLanguage(cfg.Language), strings.TrimSpace(cfg.AITitleModel), normalizedRejected}
+	}{strings.TrimSpace(sessionID), model.NormalizeStudioLanguage(cfg.Language), strings.TrimSpace(cfg.AITitleModel), normalizedRejected}
 	payload, _ := json.Marshal(key)
 	return string(payload)
 }
@@ -61,13 +61,13 @@ func (s *Service) generateTitles(
 	}
 
 	cfg := s.readConfig()
-	lang := model.NormalizeHUDLanguage(cfg.Language)
-	isZh := !model.IsEnglishLanguage(lang)
+	lang := model.NormalizeStudioLanguage(cfg.Language)
+	isZh := model.IsChineseLanguage(lang)
 
 	currentTitle := catalog.CurrentTitle(sessionID, root)
 	contextText := catalog.TitleInput(opCtx, sessionID, currentTitle, root, isZh)
-	if strings.TrimSpace(contextText) == "" {
-		return nil, fmt.Errorf("%s", model.LocalizedText(lang, "没有可用于生成标题的会话内容", "No session content available for title generation"))
+	if err := auxiliary.ValidateTitleConversation(contextText, lang); err != nil {
+		return nil, err
 	}
 
 	opt, err := s.SelectTitle(cfg, cfg.AITitleModel)
