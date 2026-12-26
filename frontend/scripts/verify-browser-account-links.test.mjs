@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
-import { afterEach, test } from 'bun:test';
+import { afterEach, spyOn, test } from 'bun:test';
 import React, { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createHookRenderer } from './react-hook-harness.mjs';
+import { AccountsScreen } from '../src/screens/Accounts/AccountsScreen';
+import * as accountModel from '../src/screens/Accounts/hooks/useAccountsScreenModel';
+import { BrowserProfilesDialog } from '../src/components/browser/BrowserProfilesDialog';
+import { useUsageStore } from '../src/stores/useUsageStore';
+import { AccountCardActionsCluster } from '../src/screens/Accounts/cards/AccountCardActionsCluster';
 import { AccountCardMenu } from '../src/screens/Accounts/cards/AccountCardMenu';
 import { AccountQuickLinksDialog } from '../src/screens/Accounts/dialogs/AccountQuickLinksDialog';
 import { AddAccountModal } from '../src/screens/Accounts/dialogs/AddAccountModal';
@@ -59,6 +64,98 @@ afterEach(() => {
   else delete navigator.clipboard;
 });
 
+test('浏览器并发读共享结果，写入后合并补读且丢弃写前的快照或错误', async () => {
+  const store = useBrowserProfileStore.getState;
+  const old = Promise.withResolvers(), retry = Promise.withResolvers();
+  let reads = 0, saved = false;
+  StudioApi.listBrowserEnvironment = () => [old.promise, retry.promise, Promise.resolve(snapshot)][reads++];
+  StudioApi.bindAccountBrowserProfile = StudioApi.setDefaultExternalBrowser = async () => {};
+  const initial = store().refresh();
+  const joined = store().refresh();
+  const save = store().bindAccountTarget('a', bound).then(() => { saved = true; });
+  const change = store().setDefaultTarget(system);
+  await Promise.resolve();
+  assert.equal(reads, 1);
+  await act(async () => old.resolve({ ...snapshot, account_bindings: {} }));
+  assert.deepEqual([reads, saved, store().snapshot, store().loading], [2, false, null, true]);
+  const another = store().bindAccountTarget('a', bound);
+  await Promise.resolve();
+  retry.reject(new Error('过期错误'));
+  const results = await Promise.all([initial, joined, save, change, another]);
+  assert.deepEqual(results.slice(0, 2), [snapshot, snapshot]);
+  assert.deepEqual([reads, saved, store().snapshot, store().loading, store().error], [3, true, snapshot, false, null]);
+});
+
+test('浏览器写入失败不刷新，读取失败保留已有快照且可以重试', async () => {
+  const store = useBrowserProfileStore.getState;
+  useBrowserProfileStore.setState({ loaded: true, snapshot });
+  let reads = 0;
+  StudioApi.listBrowserEnvironment = async () => { reads++; throw new Error('读取失败'); };
+  StudioApi.bindAccountBrowserProfile = async () => { throw new Error('写入失败'); };
+  await assert.rejects(store().bindAccountTarget('a', bound), /写入失败/);
+  assert.equal(reads, 0);
+  StudioApi.closeAllManagedBrowserProfiles = async () => 2;
+  assert.equal(await store().closeAllManagedProfiles(), 2);
+  assert.deepEqual([store().snapshot, store().loading, store().error], [snapshot, false, '读取失败']);
+  const updated = { ...snapshot, account_bindings: {} };
+  StudioApi.listBrowserEnvironment = async () => updated;
+  assert.equal(await store().ensureLoaded(), updated);
+  assert.equal(store().error, null);
+});
+
+test('账号页与浏览器弹窗只保留一组轮询和焦点刷新，关闭后恢复，卸载后清理', async () => {
+  const originalDocument = globalThis.document;
+  const usage = useUsageStore.getState();
+  const relay = spyOn(accountModel, 'useScreenRelay').mockReturnValue({});
+  const list = spyOn(accountModel, 'useAccountList').mockReturnValue({});
+  const intervals = new Set(), focus = new Set();
+  let dialogs, reads = 0;
+  function Dialog() { BrowserProfilesDialog({ onClose: noop }); return null; }
+  function Probe() {
+    window.addEventListener = (name, cb) => { if (name === 'focus') focus.add(cb); };
+    window.removeEventListener = (_, cb) => focus.delete(cb);
+    window.setInterval = (cb, ms) => { assert.equal(ms, 5000); intervals.add(cb); return cb; };
+    window.clearInterval = cb => intervals.delete(cb);
+    dialogs = find(AccountsScreen({}), p => p.dialogs).props.dialogs;
+    return dialogs.showBrowserProfilesModal ? React.createElement(Dialog) : null;
+  }
+  try {
+    globalThis.document = new EventTarget();
+    useUsageStore.setState({ quotaValueLoading: true });
+    useBrowserProfileStore.setState({
+      snapshot: { ...snapshot, managed_profiles: [{ is_running: true }] }, loaded: true,
+      refresh: async () => { reads++; },
+    });
+    await render(Probe);
+    assert.equal(intervals.size, 1);
+    await act(() => dialogs.setShowBrowserProfilesModal(true));
+    assert.deepEqual([reads, intervals.size], [1, 1]);
+    document.hidden = true;
+    intervals.forEach(cb => cb());
+    assert.equal(reads, 1);
+    document.hidden = false;
+    intervals.forEach(cb => cb());
+    await act(() => focus.forEach(cb => cb()));
+    assert.equal(reads, 3);
+    await act(() => dialogs.setShowBrowserProfilesModal(false));
+    assert.equal(intervals.size, 1);
+    await act(() => focus.forEach(cb => cb()));
+    assert.equal(reads, 4);
+    await act(() => useBrowserProfileStore.setState({ snapshot }));
+    assert.equal(intervals.size, 0);
+    await render(Dialog);
+    assert.deepEqual([reads, intervals.size], [5, 1]);
+    await render(() => null);
+    assert.deepEqual([intervals.size, focus.size], [0, 0]);
+  } finally {
+    await render(() => null);
+    relay.mockRestore();
+    list.mockRestore();
+    globalThis.document = originalDocument;
+    useUsageStore.setState(usage, true);
+  }
+});
+
 test('常用链接加载前后都按账号打开，仅显式选择才覆盖后端绑定', async () => {
   const calls = [];
   useBrowserProfileStore.setState({ snapshot: null, ensureLoaded: noop });
@@ -75,6 +172,32 @@ test('常用链接加载前后都按账号打开，仅显式选择才覆盖后�
   await act(() => picker.onSelectTarget(system));
   open();
   assert.deepEqual(calls, [[url, 'a', null], [url, 'a', null], [url, 'a', system]]);
+});
+
+test('等值快照不重绘账号卡片，启动单个环境只更新对应开关', async () => {
+  const ids = Array.from({ length: 40 }, (_, i) => `account-${i}`);
+  const renders = [];
+  const environment = running => ({
+    ...snapshot,
+    account_bindings: Object.fromEntries(ids.map(id => [id, { mode: 'managed_profile', profile_id: id }])),
+    managed_profiles: ids.map(id => ({ id, browser_id: 'chrome', browser_name: 'Chrome', name: id, is_running: id === running })),
+  });
+  function Card({ id }) {
+    renders.push(id);
+    AccountCardActionsCluster({
+      vm: { account: { id }, t: k => k, s: ZH_DICT, bankedResetSummary: {} },
+      menuOpen: false, state: {}, actions: {},
+    });
+    return null;
+  }
+  useBrowserProfileStore.setState({ snapshot: environment() });
+  await render(() => ids.map(id => React.createElement(Card, { id, key: id })));
+  renders.length = 0;
+  await act(() => useBrowserProfileStore.setState({ snapshot: environment() }));
+  assert.deepEqual(renders, []);
+  await act(() => useBrowserProfileStore.setState({ snapshot: environment(ids[9]) }));
+  assert.deepEqual(renders, [ids[9]]);
+  await render(() => null);
 });
 
 test('账号菜单分组保留常用操作，重新授权先收起菜单再请求打开浏览器', () => {

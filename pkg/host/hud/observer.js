@@ -1,22 +1,3 @@
-  function detectModelTriggerLabel(footer) {
-    try {
-      var scope = footer || findComposerFooter() || document;
-      var btn = scope.querySelector(MODEL_TRIGGER_SELECTOR);
-      if (!btn && scope !== document) {
-        var card = findComposerCard(scope);
-        if (card) {
-          btn = card.querySelector(MODEL_TRIGGER_SELECTOR);
-        }
-      }
-      if (btn && typeof btn.textContent === "string") {
-        return btn.textContent.trim().slice(0, 80);
-      }
-    } catch (_) {
-      // 忽略模型标题读取异常
-    }
-    return "";
-  }
-
   function isActivelyStreamingGateway() {
     return Boolean(
       state.metrics &&
@@ -90,8 +71,9 @@
     }
     var href = window.location.href;
     var conv = detectConversationId(footer);
-    var domWin = detectDOMContextWindow(footer);
-    var modelLabel = detectModelTriggerLabel(footer);
+    var trigger = findModelTrigger(footer);
+    var domWin = readModelContextWindow(trigger);
+    var modelLabel = readModelTriggerLabel(trigger);
     var convChanged = conv !== state.lastConversationId;
     var routeChangedWithoutConv = !conv && !state.lastConversationId && href !== state.lastHref;
     if (convChanged || routeChangedWithoutConv) {
@@ -389,32 +371,31 @@
       : setTimeout(finishFrame, 16);
   }
 
+  function wrapHistoryMethod(original) {
+    // 宿主可能在 HUD 之后再包装 history。卸载后旧包装仍需能透传原方法。
+    return function () {
+      var result = original.apply(window.history, arguments);
+      if (!state.unmounted) onLocationChanged();
+      return result;
+    };
+  }
+
   function patchHistoryNavigation() {
-    if (state.historyPatched || !window.history) {
-      return;
-    }
+    if (state.historyPatched || !window.history) return;
     state.historyPatched = true;
     try {
       if (typeof window.history.pushState === "function") {
         state.origPushState = window.history.pushState;
-        state.patchedPushState = function () {
-          var ret = state.origPushState.apply(window.history, arguments);
-          onLocationChanged();
-          return ret;
-        };
+        state.patchedPushState = wrapHistoryMethod(state.origPushState);
         window.history.pushState = state.patchedPushState;
       }
       if (typeof window.history.replaceState === "function") {
         state.origReplaceState = window.history.replaceState;
-        state.patchedReplaceState = function () {
-          var ret = state.origReplaceState.apply(window.history, arguments);
-          onLocationChanged();
-          return ret;
-        };
+        state.patchedReplaceState = wrapHistoryMethod(state.origReplaceState);
         window.history.replaceState = state.patchedReplaceState;
       }
     } catch (_) {
-      // 忽略受限宿主只读 history 属性异常
+      // 受限宿主可能禁止替换 history。
     }
   }
 
@@ -441,7 +422,10 @@
           checkConversationSwitch();
           return;
         }
-        syncOptimizeButtonVisibility(state.observedFooter);
+        // 自身文本更新不触发布局读取。混合批次与地址变化仍要检查宿主。
+        if (window.location.href === state.lastHref && !hasExternalMutation(mutations, null)) return;
+        var input = findComposerInput(state.observedFooter);
+        syncOptimizeButtonVisibility(state.observedFooter, input);
         if (window.location.href !== state.lastHref) {
           onLocationChanged();
         } else if (!state.switchTimer) {
@@ -452,7 +436,7 @@
             }
           }, 50);
         }
-        if (state.lastConversationId && !isActivelyStreamingGateway() && hasExternalMutation(mutations, findComposerInput(state.observedFooter))) {
+        if (state.lastConversationId && !isActivelyStreamingGateway() && hasExternalMutation(mutations, input)) {
           scheduleLivePulse();
         }
         return;

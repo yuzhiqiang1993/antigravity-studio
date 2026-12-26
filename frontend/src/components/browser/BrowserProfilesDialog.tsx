@@ -7,7 +7,7 @@ import type {
   SystemBrowserProfile,
 } from '../../types/ipc';
 import { useTranslation } from '../../i18n';
-import { useBrowserProfileStore } from '../../stores/useBrowserProfileStore';
+import { BROWSER_REFRESH_INTERVAL_MS, useBrowserProfileStore } from '../../stores/useBrowserProfileStore';
 import { useAccountStore } from '../../stores/useAccountStore';
 import { notify } from '../../stores/useNotificationStore';
 import { readErrorMessage } from '../../utils/errorMessage';
@@ -71,7 +71,7 @@ function useDialogLiveRefresh(refresh: () => Promise<BrowserEnvironmentSnapshot 
     window.addEventListener('focus', onFocus);
     const timer = window.setInterval(() => {
       if (!document.hidden) void refresh();
-    }, 5000);
+    }, BROWSER_REFRESH_INTERVAL_MS);
     return () => {
       window.removeEventListener('focus', onFocus);
       window.clearInterval(timer);

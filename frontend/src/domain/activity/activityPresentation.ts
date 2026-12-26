@@ -1,3 +1,4 @@
+import defaults from '../../studioDefaults.json' with { type: 'json' };
 import { translateMessage } from '../../i18n/lookup.ts';
 import type { I18nKey } from '../../i18n/types.ts';
 import { parseActivityExtraMetadata, type ActivityMetadata } from './activityMetadata.ts';
@@ -5,7 +6,6 @@ import { parseActivityExtraMetadata, type ActivityMetadata } from './activityMet
 /**
  * 首个有效输出的耗时：优先首字，缺失时回退首文本。
  *
- * 238`（`firstTokenMs ?: firstTextMs`）。
  * 0 仍是 Go 历史数据的“未观测”哨兵，所以只有 >0 才视为有效值。
  */
 export function activityFirstOutputMs(log: {
@@ -17,12 +17,7 @@ export function activityFirstOutputMs(log: {
   return null;
 }
 
-/**
- * 可信的生成速率：只接受 Version 5 且无不可测原因的样本。
- *
- * 99-103`，避免把历史 v4 口径或缓冲倾泻值
- * 当成当前生成速率展示。
- */
+/** 只接受当前版本、没有不可测原因的有限正速率。 */
 export function activityGenerationTps(log: {
   tokens_per_second?: number | null;
   speed_metrics_version?: number | null;
@@ -30,7 +25,7 @@ export function activityGenerationTps(log: {
 }): number | null {
   const tps = log.tokens_per_second;
   if (tps == null || !Number.isFinite(tps) || tps <= 0) return null;
-  if (log.speed_metrics_version !== 5) return null;
+  if (log.speed_metrics_version !== defaults.SpeedMetricsVersion) return null;
   if (log.speed_unmeasurable_reason) return null;
   return tps;
 }
@@ -52,7 +47,7 @@ export function isActivitySpeedEstimated(log: {
   if (extra?.usage_complete !== true) return true;
   if ((log.reasoning_tokens ?? 0) > 0) return true;
   const fc = log.first_chunk_performance_tokens;
-  if (fc == null || fc < 1 || fc > 2) return true;
+  if (fc == null || fc < 1 || fc > defaults.MaxExactFirstChunkTokens) return true;
   if (log.is_official_passthrough && Boolean(log.tool_call_name?.trim())) return true;
   return false;
 }
@@ -81,8 +76,11 @@ export function activityThroughputTps(log: {
 
 /** 标准数学中位数（P50），与后端 store.MedianSortedFloat64 一致。 */
 export function medianOfNumbers(values: readonly number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
+  return medianOfSortedNumbers([...values].sort((a, b) => a - b));
+}
+
+export function medianOfSortedNumbers(sorted: readonly number[]): number | null {
+  if (sorted.length === 0) return null;
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }

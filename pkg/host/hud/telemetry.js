@@ -312,8 +312,9 @@
     }
     var reqGen = ++state.metricsGen;
     var appearanceGen = ++state.appearanceGen;
-    var domCtxWin = detectDOMContextWindow(footer);
-    var domModelLabel = detectModelTriggerLabel(footer);
+    var trigger = findModelTrigger(footer);
+    var domCtxWin = readModelContextWindow(trigger);
+    var domModelLabel = readModelTriggerLabel(trigger);
     callBridge("get_metrics", {
       conversationId: convId,
       domContextWindow: domCtxWin,

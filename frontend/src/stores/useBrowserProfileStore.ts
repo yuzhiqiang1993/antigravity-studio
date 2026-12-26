@@ -20,12 +20,15 @@ export interface OpenExternalOptions {
   silentSuccess?: boolean;
 }
 
+export const BROWSER_REFRESH_INTERVAL_MS = 5_000;
+
 interface BrowserProfileStoreState {
   snapshot: BrowserEnvironmentSnapshot | null;
   loading: boolean;
   loaded: boolean;
   error: string | null;
   refresh: () => Promise<BrowserEnvironmentSnapshot | null>;
+  refreshAfterWrite: () => Promise<BrowserEnvironmentSnapshot | null>;
   ensureLoaded: () => Promise<BrowserEnvironmentSnapshot | null>;
   setDefaultTarget: (target: BrowserLaunchTarget) => Promise<void>;
   bindAccountTarget: (accountID: string, target: BrowserLaunchTarget) => Promise<void>;
@@ -44,6 +47,7 @@ interface BrowserProfileStoreState {
 }
 
 let inFlightRefresh: Promise<BrowserEnvironmentSnapshot | null> | null = null;
+let refreshQueued = false;
 
 registerExternalOpenFallbackHandler((reason) => {
   const lang = useThemeStore.getState().language;
@@ -54,24 +58,36 @@ registerExternalOpenFallbackHandler((reason) => {
   );
 });
 
+async function readEnvironment() {
+  try {
+    return { snapshot: await StudioApi.listBrowserEnvironment(), error: null };
+  } catch (err) {
+    const error = err instanceof Error ? err.message : String(err || currentMessage('commonUnknownError'));
+    return { snapshot: null, error };
+  }
+}
+
 function refreshEnvironment(
   set: (partial: Partial<BrowserProfileStoreState>) => void,
+  afterWrite = false,
 ): Promise<BrowserEnvironmentSnapshot | null> {
-  if (inFlightRefresh) return inFlightRefresh;
+  if (inFlightRefresh) {
+    // 普通读共享结果。写入使本轮结果失效，多次写入只需在本轮结束后补读一次。
+    refreshQueued ||= afterWrite;
+    return inFlightRefresh;
+  }
+  inFlightRefresh = (async () => {
+    let result;
+    do {
+      refreshQueued = false;
+      result = await readEnvironment();
+    } while (refreshQueued);
+    inFlightRefresh = null;
+    if (result.snapshot) set({ ...result, loading: false, loaded: true });
+    else set({ loading: false, error: result.error });
+    return result.snapshot;
+  })();
   set({ loading: true, error: null });
-  inFlightRefresh = StudioApi.listBrowserEnvironment()
-    .then((snap) => {
-      set({ snapshot: snap, loading: false, loaded: true, error: null });
-      return snap;
-    })
-    .catch((err: unknown) => {
-      const msg = err instanceof Error ? err.message : String(err || currentMessage('commonUnknownError'));
-      set({ loading: false, error: msg });
-      return null;
-    })
-    .finally(() => {
-      inFlightRefresh = null;
-    });
   return inFlightRefresh;
 }
 
@@ -92,7 +108,7 @@ export function reportBrowserLaunchFeedback(res: ExternalURLOpenResult, opts?: O
   }
   if (opts?.overrideTarget?.mode === 'managed_profile' || useBrowserProfileStore.getState().snapshot?.managed_profiles.length) {
     window.setTimeout(() => {
-      void useBrowserProfileStore.getState().refresh();
+      void useBrowserProfileStore.getState().refreshAfterWrite();
     }, 900);
   }
 }
@@ -142,61 +158,62 @@ export const useBrowserProfileStore = create<BrowserProfileStoreState>((set, get
   loaded: false,
   error: null,
   refresh: () => refreshEnvironment(set),
+  refreshAfterWrite: () => refreshEnvironment(set, true),
   ensureLoaded: async () => {
     const cur = get();
-    return cur.loaded && cur.snapshot ? cur.snapshot : cur.refresh();
+    return cur.loaded && !cur.loading && !cur.error && cur.snapshot ? cur.snapshot : cur.refresh();
   },
   setDefaultTarget: async (target) => {
     await StudioApi.setDefaultExternalBrowser(target);
-    await get().refresh();
+    await get().refreshAfterWrite();
   },
   bindAccountTarget: async (accountID, target) => {
     await StudioApi.bindAccountBrowserProfile(accountID, target);
-    await get().refresh();
+    await get().refreshAfterWrite();
   },
   createManagedProfile: async (req) => {
     const created = await StudioApi.createManagedBrowserProfile(req);
-    await get().refresh();
+    await get().refreshAfterWrite();
     return created;
   },
   updateManagedProfile: async (req) => {
     const updated = await StudioApi.updateManagedBrowserProfile(req);
-    await get().refresh();
+    await get().refreshAfterWrite();
     return updated;
   },
   deleteManagedProfile: async (profileID) => {
     await StudioApi.deleteManagedBrowserProfile(profileID);
-    await get().refresh();
+    await get().refreshAfterWrite();
   },
   clearManagedProfileCache: async (profileID) => {
     const freed = await StudioApi.clearManagedBrowserProfileCache(profileID);
-    await get().refresh();
+    await get().refreshAfterWrite();
     return freed;
   },
   closeManagedProfile: async (profileID) => {
     await StudioApi.closeManagedBrowserProfile(profileID);
-    await get().refresh();
+    await get().refreshAfterWrite();
   },
   closeAllManagedProfiles: async () => {
     const closed = await StudioApi.closeAllManagedBrowserProfiles();
-    await get().refresh();
+    await get().refreshAfterWrite();
     return closed;
   },
   setProfilesRootDir: async (dir) => {
     await StudioApi.setBrowserProfilesRootDir(dir);
-    await get().refresh();
+    await get().refreshAfterWrite();
   },
   setLaunchURLs: async (urls) => {
     await StudioApi.setBrowserLaunchURLs(urls);
-    await get().refresh();
+    await get().refreshAfterWrite();
   },
   addCustomBrowser: async (req) => {
     await StudioApi.addCustomBrowser(req);
-    await get().refresh();
+    await get().refreshAfterWrite();
   },
   removeCustomBrowser: async (browserID) => {
     await StudioApi.removeCustomBrowser(browserID);
-    await get().refresh();
+    await get().refreshAfterWrite();
   },
   openExternalUrl: openExternalWithFeedback,
   launchBrowserSession: launchBrowserSessionWithFeedback,

@@ -16,11 +16,14 @@ var writeFrontendDefaults = flag.Bool("write-frontend-defaults", false, "更新�
 func TestFrontendDefaults(t *testing.T) {
 	const path = "../frontend/src/studioDefaults.json"
 	defaults := struct {
+		SpeedMetricsVersion, MaxExactFirstChunkTokens                                             int
 		LoopbackIPv4, BrowserLaunchURL, RepositoryURL, ThemesRepositoryURL, GithubOwner           string
 		AppDownloadURL, IDEDownloadURL, ExtensionDownloadURL                                      string
 		GatewayPort, MinGatewayPort, MaxTCPPort, OutboundProxyPort, MaxBrowserLaunchURLs          int
 		QuotaActiveSeconds, QuotaBackgroundSeconds, CandidateMinPercent, RateLimitCooldownSeconds int
 	}{
+		SpeedMetricsVersion:      model.SpeedMetricsVersionGeneration,
+		MaxExactFirstChunkTokens: model.MaxExactFirstChunkTokens,
 		LoopbackIPv4:             model.LoopbackIPv4,
 		BrowserLaunchURL:         model.DefaultBrowserLaunchURL,
 		RepositoryURL:            model.UpdateRepositoryURL,

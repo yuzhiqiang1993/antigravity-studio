@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { EllipsisVertical, Globe, KeyRound, Power, RefreshCw, Repeat } from 'lucide-react';
 import type { AccountCardActions, AccountCardState } from '../../../domain/quota/types';
 import { BrowserBrandIcon } from '../../../components/browser/BrowserBrandIcon';
@@ -23,13 +24,23 @@ export interface AccountCardControlsProps {
   compact: boolean;
 }
 
-function useAccountBrowserToggle(accountId: string, s: AccountCardViewModel['s'], t: AccountCardViewModel['t']) {
-  const snapshot = useBrowserProfileStore((st) => st.snapshot);
+function useAccountBrowserToggle(accountId: string, menuOpen: boolean, s: AccountCardViewModel['s'], t: AccountCardViewModel['t']) {
   const [busy, setBusy] = useState(false);
-  const boundTarget = resolveAccountBindingTarget(snapshot, accountId);
-  const effectiveTarget = resolveEffectiveTarget(snapshot, accountId);
-  const display = resolveTargetDisplay(snapshot, effectiveTarget, s.browserSystemDefault);
-  const runningManagedId = display.isRunning ? display.managedProfileId : undefined;
+  const display = useBrowserProfileStore(useShallow(({ snapshot }) => {
+    const bound = resolveAccountBindingTarget(snapshot, accountId);
+    const target = bound ?? resolveEffectiveTarget(snapshot);
+    const info = resolveTargetDisplay(snapshot, target, s.browserSystemDefault);
+    return {
+      label: info.label,
+      shortLabel: info.shortLabel,
+      browserId: info.browserId,
+      hasBoundBrowser: Boolean(bound && info.browserId),
+      runningManagedId: info.isRunning ? info.managedProfileId : undefined,
+      // 打开的重新授权菜单还展示浏览器名称，快照更新时同步刷新。
+      menuSnapshot: menuOpen ? snapshot : null,
+    };
+  }));
+  const { runningManagedId } = display;
 
   const toggle = () => {
     if (busy) return;
@@ -53,7 +64,7 @@ function useAccountBrowserToggle(accountId: string, s: AccountCardViewModel['s']
   return {
     busy,
     isRunning: Boolean(runningManagedId),
-    hasBoundBrowser: Boolean(boundTarget && display.browserId),
+    hasBoundBrowser: display.hasBoundBrowser,
     browserId: display.browserId,
     tooltip,
     toggle,
@@ -78,7 +89,7 @@ export function AccountCardActionsCluster({
   } = vm;
   const iconSize = compact ? 13 : 14;
   const needsReauth = vm.account.needsAICodeReauth;
-  const browser = useAccountBrowserToggle(vm.account.id, s, t);
+  const browser = useAccountBrowserToggle(vm.account.id, menuOpen, s, t);
 
   return (
     <div

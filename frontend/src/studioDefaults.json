@@ -1,4 +1,6 @@
 {
+  "SpeedMetricsVersion": 5,
+  "MaxExactFirstChunkTokens": 2,
   "LoopbackIPv4": "127.0.0.1",
   "BrowserLaunchURL": "https://www.google.com/",
   "RepositoryURL": "https://github.com/yuzhiqiang1993/antigravity-studio",

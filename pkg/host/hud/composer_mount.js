@@ -154,8 +154,9 @@
     var activeConv = detectConversationId(footer);
     state.lastHref = window.location.href;
     state.lastConversationId = activeConv;
-    state.lastDomCtxWin = detectDOMContextWindow(footer);
-    state.lastModelText = detectModelTriggerLabel(footer);
+    var trigger = findModelTrigger(footer);
+    state.lastDomCtxWin = readModelContextWindow(trigger);
+    state.lastModelText = readModelTriggerLabel(trigger);
     syncOptimizeBtnForCurrentConv(footer);
     var cachedConv = state.metrics ? sanitizeConvId(pick(state.metrics, "conversation_id", "conversationId") || "") : "";
     if (state.metrics && activeConv && cachedConv === activeConv) {
