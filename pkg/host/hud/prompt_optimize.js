@@ -97,6 +97,7 @@
       return;
     }
     state.lastUserActiveAt = Date.now();
+    if (ev) onPredictionEdit(ev);
     if (state.octopus && ev && ev.target && (ev.type === "input" || ev.type === "compositionend")) {
       octopusInput(ev.target);
     }

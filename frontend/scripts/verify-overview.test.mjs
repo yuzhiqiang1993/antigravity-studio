@@ -1219,6 +1219,38 @@ test('optimization selector follows only the marked default and never substitute
   assert.ok(!render('removed-id', null).includes(unavailable), 'an RPC failure cannot prove the model was removed');
 });
 
+test('下一句预测默认跟随优化模型，关闭后隐藏选择器并保留独立模型', async () => {
+  const options = [{ id: 'light', is_default: true }, { id: 'chosen' }, { id: 'custom' }];
+  const choices = buildOptimizeModelChoices(options, zhCN.composerHudPredictionFollowOptimize);
+  assert.deepEqual(choices.map(({ value }) => value), ['', 'light', 'chosen', 'custom']);
+  const store = useHostCdpStore.getState();
+  const base = normalizeComposerConfig({ optimize_model: 'chosen' });
+  let saved = base;
+  StudioApi.saveComposerConfig = async (cfg) => { saved = cfg; };
+  StudioService.getComposerConfig = async () => saved;
+  store.applyComposerConfig(base);
+  const render = (View) => renderToStaticMarkup(React.createElement(View, {
+    statuses: [], config: useHostCdpStore.getState().config, optimizeModelOptions: options,
+  }));
+  for (const View of [HostComposerCdpPanelView, HostComposerCdpDialogContent]) {
+    const html = render(View);
+    assert.match(html, /role="switch" aria-checked="true" aria-label="下一句预测"/);
+    assert.ok(html.includes(zhCN.composerHudPredictionDesc));
+    assert.ok(html.includes('aria-label="预测模型: 跟随提示词优化模型"'));
+  }
+  await store.saveConfig({ prediction_model: ' custom ' });
+  await store.saveConfig({ disable_prompt_prediction: true });
+  await store.saveConfig({ optimize_model: 'light' });
+  assert.deepEqual(saved, { ...base, optimize_model: 'light', prediction_model: 'custom', disable_prompt_prediction: true });
+  const off = render(HostComposerCdpDialogContent);
+  assert.match(off, /role="switch" aria-checked="false" aria-label="下一句预测"(?! disabled)/);
+  assert.ok(!off.includes('aria-label="预测模型:'));
+  await store.saveConfig({ disable_prompt_prediction: false });
+  assert.ok(render(HostComposerCdpPanelView).includes('aria-label="预测模型: custom"'));
+  await store.saveConfig({ prediction_model: '' });
+  assert.deepEqual(saved, { ...base, optimize_model: 'light' });
+});
+
 test('reloading optimization options does not write or migrate the saved ID', async () => {
   const store = useHostCdpStore.getState();
   let saves = 0;
@@ -1637,7 +1669,7 @@ test('HostComposerCdpHeaderControlView and HostComposerCdpDialogContent render c
   assert.ok(dialogContentHtml.includes(zhCN.composerHudAutoInjectHint));
   assert.ok(dialogContentHtml.includes(zhCN.composerHudManualStopHint));
   assert.ok(dialogContentHtml.indexOf(zhCN.composerHudAutoInjectLabel) < dialogContentHtml.indexOf(zhCN.composerHudDialogHostsSection));
-  assert.equal((dialogContentHtml.match(/role="switch"/g) ?? []).length, 4);
+  assert.equal((dialogContentHtml.match(/role="switch"/g) ?? []).length, 5);
   assert.ok(dialogContentHtml.includes(`aria-label="${zhCN.composerHudPoolTitle}"`));
   assert.ok(dialogContentHtml.includes('data-testid="pool-quota-settings-trigger"'));
   assert.ok(dialogContentHtml.includes('aria-haspopup="dialog"'));

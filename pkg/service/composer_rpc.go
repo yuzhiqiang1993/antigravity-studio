@@ -22,6 +22,9 @@ func (s *StudioService) composer() *hud.Bridge {
 		SelectModel: func(cfg model.AppConfig, id string) (model.TitleModelOption, error) {
 			return s.assist().SelectPrompt(cfg, id)
 		},
+		Predict: func(ctx context.Context, conversationID string, sinceMs int64) (string, bool) {
+			return s.assist().PredictPrompt(assistance.WithHost(ctx, model.HostTypeApp), conversationID, sinceMs)
+		},
 		Optimize: func(ctx context.Context, h model.HostType, req model.PromptOptimizeRequest) (*model.PromptOptimizeResult, error) {
 			return s.assist().OptimizePrompt(assistance.WithHost(ctx, h), req)
 		},

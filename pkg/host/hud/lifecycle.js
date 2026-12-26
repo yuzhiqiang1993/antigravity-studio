@@ -49,6 +49,8 @@
       window.removeEventListener("hashchange", onLocationChanged);
       window.removeEventListener("resize", onWindowResize);
       window.removeEventListener("focus", onHostWakeRefresh);
+      document.removeEventListener("beforeinput", onPredictionEdit, true);
+      document.removeEventListener("compositionstart", onPredictionEdit, true);
       document.removeEventListener("visibilitychange", onHostWakeRefresh);
       document.removeEventListener("keydown", onComposerKeyDown, true);
       document.removeEventListener("click", onComposerPointerClick, true);
@@ -79,6 +81,7 @@
 
   function studioHudUnmountHandler() {
     state.unmounted = true;
+    resetPrediction();
     state.metricsGen += 1;
     if (state.optimizeByConv && typeof state.optimizeByConv.forEach === "function") {
       state.optimizeByConv.forEach(function (entry) {

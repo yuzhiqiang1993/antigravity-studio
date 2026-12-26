@@ -22,6 +22,7 @@ type Bridge struct {
 	UpdateConfig func(func(*model.AppConfig) error) (model.AppConfig, error)
 	SelectModel  func(model.AppConfig, string) (model.TitleModelOption, error)
 	Optimize     func(context.Context, model.HostType, model.PromptOptimizeRequest) (*model.PromptOptimizeResult, error)
+	Predict      func(ctx context.Context, conversationID string, sinceMs int64) (string, bool)
 }
 
 const (
@@ -133,6 +134,11 @@ func (s *Bridge) SaveComposerConfig(cfg model.ComposerHUDConfig) error {
 	// 只校验新选择；旧型号下架不能阻止用户单独关闭 HUD。
 	if normalized.OptimizeModel != "" && normalized.OptimizeModel != current.ComposerHUD.OptimizeModel {
 		if _, err := s.SelectModel(current, normalized.OptimizeModel); err != nil {
+			return err
+		}
+	}
+	if normalized.PredictionModel != "" && normalized.PredictionModel != current.ComposerHUD.PredictionModel {
+		if _, err := s.SelectModel(current, normalized.PredictionModel); err != nil {
 			return err
 		}
 	}

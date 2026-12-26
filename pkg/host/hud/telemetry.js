@@ -91,6 +91,7 @@
   }
 
   function resetHUDToEmpty(convId) {
+    resetPrediction();
     resetOctopusForConversation();
     stopLiveDurationTimer();
     syncOptimizeBtnForCurrentConv(state.observedFooter);
@@ -290,6 +291,7 @@
     }
     if (typeof window.__studioBridge !== "function") {
       syncOctopusPreference(null);
+      syncPredictionPreference(null);
       if (!state.retryBridgeTimer) {
         state.retryBridgeTimer = setTimeout(function () {
           state.retryBridgeTimer = null;
@@ -324,6 +326,7 @@
         if (appearanceGen === state.appearanceGen) {
           syncOctopusPreference(res);
           syncFileActionsPreference(res);
+          syncPredictionPreference(res);
         }
         if (reqGen !== state.metricsGen) return;
         setHudLanguage(pick(res, "language"));
@@ -344,7 +347,10 @@
       })
       .catch(function (err) {
         if (state.unmounted) return;
-        if (appearanceGen === state.appearanceGen) syncOctopusPreference(null);
+        if (appearanceGen === state.appearanceGen) {
+          syncOctopusPreference(null);
+          syncPredictionPreference(null);
+        }
         if (reqGen !== state.metricsGen) return;
         var msg = err && err.message ? String(err.message) : "";
         if ((err && err.code === "BRIDGE_DISCONNECTED") || msg === "请求 Studio 后端超时" || msg === tHud("errBridgeTimeout") || msg === tHud("errBridgeNotReady")) {

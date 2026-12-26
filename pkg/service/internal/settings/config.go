@@ -65,6 +65,12 @@ func (s *Service) UpdateWithAccounts(mutator func(*model.AppConfig, []model.Acco
 			s.HUD.WakeAutoInject()
 		}
 	}
+	predictionChanged := prev != nil && (prev.ComposerHUD.DisablePromptPrediction != committed.ComposerHUD.DisablePromptPrediction ||
+		prev.ComposerHUD.PredictionModel != committed.ComposerHUD.PredictionModel ||
+		(committed.ComposerHUD.PredictionModel == "" && prev.ComposerHUD.OptimizeModel != committed.ComposerHUD.OptimizeModel))
+	if predictionChanged && s.Assistance != nil {
+		s.Assistance().Guard.CancelPredictions()
+	}
 	if s.Emit != nil {
 		s.Emit(committed)
 	}
@@ -75,7 +81,7 @@ func (s *Service) UpdateWithAccounts(mutator func(*model.AppConfig, []model.Acco
 		}
 	}
 	languageChanged := prevLang != "" && prevLang != nextLang
-	if languageChanged || (prev != nil && (prev.ReduceMotion != committed.ReduceMotion ||
+	if languageChanged || predictionChanged || (prev != nil && (prev.ReduceMotion != committed.ReduceMotion ||
 		prev.ThemeProfile.IsDiscoverAppPluginsEnabled() != committed.ThemeProfile.IsDiscoverAppPluginsEnabled())) {
 		s.HUD.EnqueuePush(s.CDP, "")
 	}
