@@ -1,19 +1,14 @@
 package syncvault
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
-
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 const (
@@ -33,55 +28,12 @@ type GitHubConfig struct {
 // GitHubBackend 基于 Go 标准库实现零依赖 GitHub REST & Git Data API 后端。
 // 强制要求目标仓库为 Private 且具备写权限，批量同步自动合并为单条原子 Commit。
 type GitHubBackend struct {
-	apiBase string
-	owner   string
-	repo    string
-	prefix  string
-	token   string
-	client  *http.Client
-
-	mu       sync.Mutex
-	writeMu  sync.Mutex
-	branch   string
-	verified bool
-	shaCache map[string]string
+	gitRepository
 }
 
 // NormalizeGitHubRepo 将 owner/repo 或完整 GitHub URL 规范化为 owner/repo。
 func NormalizeGitHubRepo(raw string) (owner, repo string, ok bool) {
 	return normalizeGitRepo(raw, "github.com")
-}
-
-func normalizeGitRepo(raw, host string) (owner, repo string, ok bool) {
-	s := strings.TrimSpace(raw)
-	s = strings.TrimSuffix(s, "/")
-	s = strings.TrimSuffix(s, ".git")
-	if strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://") {
-		parsed, err := url.Parse(s)
-		if err != nil {
-			return "", "", false
-		}
-		h := strings.ToLower(parsed.Hostname())
-		if h != "" && host != "" && h != host && h != "www."+host {
-			return "", "", false
-		}
-		s = strings.Trim(parsed.Path, "/")
-	} else if strings.HasPrefix(s, "git@"+host+":") {
-		s = strings.TrimPrefix(s, "git@"+host+":")
-	} else {
-		s = strings.TrimPrefix(s, "www."+host+"/")
-		s = strings.TrimPrefix(s, host+"/")
-	}
-	parts := strings.Split(strings.Trim(s, "/"), "/")
-	if len(parts) < 2 {
-		return "", "", false
-	}
-	owner = strings.TrimSpace(parts[0])
-	repo = strings.TrimSpace(parts[1])
-	if owner == "" || repo == "" || strings.ContainsAny(owner+repo, " \t\r\n?#") {
-		return "", "", false
-	}
-	return owner, repo, true
 }
 
 // NewGitHubBackend 构造 GitHub 私有仓库后端。
@@ -109,7 +61,7 @@ func NewGitHubBackend(cfg GitHubConfig, httpClient *http.Client) (*GitHubBackend
 	if httpClient == nil {
 		return nil, fmt.Errorf("未配置同步存储客户端")
 	}
-	return &GitHubBackend{
+	return &GitHubBackend{gitRepository: gitRepository{
 		apiBase:  apiBase,
 		owner:    owner,
 		repo:     repo,
@@ -118,19 +70,7 @@ func NewGitHubBackend(cfg GitHubConfig, httpClient *http.Client) (*GitHubBackend
 		token:    token,
 		client:   httpClient,
 		shaCache: make(map[string]string),
-	}, nil
-}
-
-func (b *GitHubBackend) stripPrefix(full string) string {
-	trimmed := strings.TrimPrefix(full, "/")
-	if b.prefix == "" {
-		return trimmed
-	}
-	return strings.TrimPrefix(trimmed, b.prefix+"/")
-}
-
-func (b *GitHubBackend) repoURL(suffix string) string {
-	return fmt.Sprintf("%s/repos/%s/%s%s", b.apiBase, url.PathEscape(b.owner), url.PathEscape(b.repo), suffix)
+	}}, nil
 }
 
 func writeGitHubJSON[T map[string]string | githubTreeRequest | githubCommitRequest | githubRefUpdate](b *GitHubBackend, ctx context.Context, method, targetURL string, payload T) (*http.Response, []byte, error) {
@@ -142,31 +82,10 @@ func writeGitHubJSON[T map[string]string | githubTreeRequest | githubCommitReque
 }
 
 func (b *GitHubBackend) doAPI(ctx context.Context, method, targetURL, accept string, body []byte) (*http.Response, []byte, error) {
-	var bodyReader io.Reader
-	if body != nil {
-		bodyReader = bytes.NewReader(body)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, targetURL, bodyReader)
-	if err != nil {
-		return nil, nil, err
-	}
 	if accept == "" {
 		accept = "application/vnd.github+json"
 	}
-	req.Header.Set(model.HeaderAccept, accept)
-	req.Header.Set(model.HeaderAuthorization, model.BearerPrefix+b.token)
-	req.Header.Set("X-GitHub-Api-Version", githubAPIVersion)
-	req.Header.Set(model.HeaderUserAgent, "Antigravity-Studio-Sync")
-	if body != nil {
-		req.Header.Set(model.HeaderContentType, model.ContentTypeJSONUTF8)
-	}
-	resp, err := b.client.Do(req)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer resp.Body.Close()
-	data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxRemoteBody))
-	return resp, data, readErr
+	return b.request(ctx, method, targetURL, accept, githubAPIVersion, body)
 }
 
 type githubRepoMeta struct {
@@ -232,16 +151,6 @@ func (b *GitHubBackend) Check(ctx context.Context) error {
 	return err
 }
 
-type githubTreeEntry struct {
-	Path string `json:"path"`
-	Type string `json:"type"`
-	SHA  string `json:"sha"`
-	Size int64  `json:"size"`
-}
-type githubTreeResp struct {
-	Tree []githubTreeEntry `json:"tree"`
-}
-
 // List 通过单次 recursive Git Tree 请求列举目标前缀下的全部加密对象。
 func (b *GitHubBackend) List(ctx context.Context, prefix string) ([]RemoteObject, error) {
 	branch, err := b.verifyRepo(ctx, false)
@@ -269,37 +178,7 @@ func (b *GitHubBackend) List(ctx context.Context, prefix string) ([]RemoteObject
 		return nil, fmt.Errorf("解析 GitHub 文件树失败: %w", err)
 	}
 
-	fullPref := b.prefix
-	if cleanPref != "" {
-		if fullPref != "" {
-			fullPref += "/" + cleanPref
-		} else {
-			fullPref = cleanPref
-		}
-	}
-
-	var out []RemoteObject
-	b.mu.Lock()
-	for _, entry := range tree.Tree {
-		if entry.Type != "blob" {
-			continue
-		}
-		b.shaCache[entry.Path] = entry.SHA
-		if fullPref != "" && !strings.HasPrefix(entry.Path, fullPref+"/") {
-			continue
-		}
-		rel := b.stripPrefix(entry.Path)
-		if rel == "" || strings.HasSuffix(rel, ".tmp") {
-			continue
-		}
-		out = append(out, RemoteObject{
-			Key:  rel,
-			Size: entry.Size,
-			ETag: entry.SHA,
-		})
-	}
-	b.mu.Unlock()
-	return out, nil
+	return b.listTree(tree, cleanPref), nil
 }
 
 type githubContentMeta struct {
@@ -441,10 +320,7 @@ func (b *GitHubBackend) Delete(ctx context.Context, key string) error {
 
 func (b *GitHubBackend) cachedOrRemoteSHA(ctx context.Context, fullPath, branch string, refresh bool) string {
 	if !refresh {
-		b.mu.Lock()
-		cached := b.shaCache[fullPath]
-		b.mu.Unlock()
-		if cached != "" {
+		if cached := b.cachedSHA(fullPath); cached != "" {
 			return cached
 		}
 	}

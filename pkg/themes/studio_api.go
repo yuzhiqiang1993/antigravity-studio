@@ -61,20 +61,7 @@ type studioTelemetryPingPayload struct {
 // StudioAPIBaseURL 返回 Studio 云端统计与公告服务基址。
 // 设 ANTIGRAVITY_STUDIO_API_BASE_URL=off 可禁用；单测将社区源覆写为本地回环时默认不访问公网。
 func StudioAPIBaseURL() string {
-	raw := strings.TrimSpace(os.Getenv(EnvStudioAPIBaseURL))
-	if raw != "" {
-		lower := strings.ToLower(raw)
-		if lower == "off" || lower == "none" || lower == "false" || lower == "0" {
-			return ""
-		}
-		return sanitizeBaseURL(raw)
-	}
-	if reg := strings.ToLower(strings.TrimSpace(os.Getenv(EnvCommunityRegistryBaseURL))); reg != "" {
-		if strings.Contains(reg, model.LoopbackIPv4) || strings.Contains(reg, "localhost") {
-			return ""
-		}
-	}
-	return DefaultStudioAPIBaseURL
+	return model.ResolveStudioAPIBaseURL(os.Getenv(EnvStudioAPIBaseURL), os.Getenv(EnvCommunityRegistryBaseURL))
 }
 
 // StudioThemeStats 汇总来自 Studio 统计服务的权威安装量、近 7 日活跃度与社区互动计数。

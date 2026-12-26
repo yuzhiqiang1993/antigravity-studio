@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bot, Info, RefreshCw, SlidersHorizontal, Sparkles, TriangleAlert } from 'lucide-react';
+import { Bot, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { ModelModeBanner } from './ModelModeBanner';
 import type { AppConfig, SubagentRoleRule, TitleModelOption } from '../../../types/ipc';
 import { StudioApi } from '../../../ipc/bindings';
 import { AuxiliaryModelSelector } from '../../../components/shared/AuxiliaryModelSelector';
@@ -113,7 +114,7 @@ export const SubagentModelSettingsSection: React.FC<SubagentModelSettingsSection
           />
         </SettingRow>
 
-        <PolicyModeBanner
+        <ModelModeBanner
           mode={selectedMode}
           isModelAvailable={isCurrentModelAvailable || isCatalogLoading}
         />
@@ -211,67 +212,3 @@ function AuxiliaryModelCard({ currentModel, onUpdateConfig }: AuxiliaryModelCard
 }
 
 /** 模式说明与自定义模型失效提示。 */
-const PolicyModeBanner: React.FC<{ mode: SubagentModelMode; isModelAvailable: boolean }> = ({
-  mode,
-  isModelAvailable,
-}) => {
-  const { s } = useTranslation();
-  const isError = mode === 'custom' && !isModelAvailable;
-  const meta = isError
-    ? {
-        icon: <TriangleAlert size={18} />,
-        title: s.commonError,
-        desc: s.settingsSubagentModelNotFound,
-        bg: 'var(--studio-badge-error-bg)',
-        border: 'var(--studio-badge-error-border)',
-        fg: 'var(--studio-badge-error-fg)',
-      }
-    : mode === 'custom'
-      ? {
-          icon: <Info size={18} />,
-          title: s.settingsSubagentModeCustom,
-          desc: s.settingsSubagentModeCustomDesc,
-          bg: 'var(--studio-badge-info-bg)',
-          border: 'var(--studio-badge-info-border)',
-          fg: 'var(--studio-badge-info-fg)',
-        }
-      : mode === 'inherit'
-        ? {
-            icon: <RefreshCw size={18} />,
-            title: s.settingsSubagentModeInherit,
-            desc: s.settingsSubagentModeInheritDesc,
-            bg: 'var(--studio-badge-active-bg)',
-            border: 'var(--studio-badge-active-border)',
-            fg: 'var(--studio-badge-active-fg)',
-          }
-        : {
-            icon: <Sparkles size={18} />,
-            title: s.settingsSubagentModeOfficialDefault,
-            desc: s.settingsSubagentModeOfficialDefaultDesc,
-            bg: 'var(--studio-badge-active-bg)',
-            border: 'var(--studio-badge-active-border)',
-            fg: 'var(--studio-badge-active-fg)',
-          };
-
-  return (
-    <div
-      className="flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5"
-      style={{
-        backgroundColor: meta.bg,
-        borderColor: meta.border,
-      }}
-    >
-      <span className="shrink-0" style={{ color: meta.fg }}>
-        {meta.icon}
-      </span>
-      <div className="min-w-0">
-        <div className="text-[12px] font-semibold" style={{ color: meta.fg }}>
-          {meta.title}
-        </div>
-        <div className="mt-0.5 text-[12px] leading-snug text-[var(--studio-text-secondary)]">
-          {meta.desc}
-        </div>
-      </div>
-    </div>
-  );
-};

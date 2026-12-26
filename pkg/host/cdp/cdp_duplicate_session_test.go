@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/cdpws"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -18,7 +19,7 @@ func TestCDPDuplicateSessionCleanup(t *testing.T) {
 		defer peer.Close()
 		mgr := NewCDPManager()
 		defer mgr.Close()
-		s := newCDPHostSession(mgr, mgr.rootCtx, model.HostTypeIDE, 0, &cdpWSConn{conn: client, br: bufio.NewReader(client), closedCh: make(chan struct{})})
+		s := newCDPHostSession(mgr, mgr.rootCtx, model.HostTypeIDE, 0, cdpws.NewConn(client, bufio.NewReader(client), hostCDPLimits))
 		s.startReadLoop()
 		defer s.stop(false)
 		ws := &mockWSConn{conn: peer, br: bufio.NewReader(peer)}

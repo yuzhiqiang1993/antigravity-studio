@@ -250,3 +250,23 @@ func HostEmailKey(hostType HostType) string {
 	}
 	return hostType
 }
+
+// ActiveHostAccountIDs 按宿主邮箱顺序解析已入库的账号，忽略空位和重复登录。
+func ActiveHostAccountIDs(emails []string, accounts []AccountInfo) []string {
+	var ids []string
+	seen := make(map[string]bool, len(emails))
+	for _, email := range emails {
+		email = strings.TrimSpace(email)
+		if email == "" {
+			continue
+		}
+		for i := range accounts {
+			a := &accounts[i]
+			if a.ID != "" && !seen[a.ID] && strings.EqualFold(a.Profile.Email, email) {
+				seen[a.ID] = true
+				ids = append(ids, a.ID)
+			}
+		}
+	}
+	return ids
+}

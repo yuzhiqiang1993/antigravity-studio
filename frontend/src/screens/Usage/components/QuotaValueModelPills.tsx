@@ -83,14 +83,16 @@ function formatModelTooltipLines(
     .join('\n');
 }
 
-function HeroModelRow({
+function ModelShareRow({
   item,
   isDark,
   isPrimary,
+  showBar = false,
 }: {
   item: QuotaValueModelShare;
   isDark: boolean;
   isPrimary: boolean;
+  showBar?: boolean;
 }) {
   const { s } = useTranslation();
   const name = (item.display_name || item.model_id || '').trim();
@@ -103,7 +105,7 @@ function HeroModelRow({
     <div
       data-model-pill="true"
       data-reasoning-level={item.reasoning_level || ''}
-      className="flex items-center justify-between gap-3 text-[13px] leading-snug"
+      className={`flex ${showBar ? 'items-center' : 'items-baseline'} justify-between gap-3 text-[13px] leading-snug`}
     >
       <div className="flex min-w-0 items-baseline gap-1.5">
         <span
@@ -123,28 +125,40 @@ function HeroModelRow({
         )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-2.5">
-        <div
-          aria-hidden="true"
-          className="h-1.5 w-16 overflow-hidden rounded-full"
-          style={{
-            backgroundColor: isDark
-              ? 'color-mix(in srgb, var(--md-sys-color-on-surface) 11%, transparent)'
-              : 'color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent)',
-          }}
-        >
+      {showBar ? (
+        <div className="flex shrink-0 items-center gap-2.5">
           <div
-            className="h-full rounded-full transition-[width] duration-300 ease-out motion-reduce:transition-none"
+            aria-hidden="true"
+            className="h-1.5 w-16 overflow-hidden rounded-full"
             style={{
-              width: `${barWidth}%`,
-              backgroundColor: isPrimary
-                ? 'var(--md-sys-color-primary)'
-                : 'color-mix(in srgb, var(--md-sys-color-primary) 48%, transparent)',
+              backgroundColor: isDark
+                ? 'color-mix(in srgb, var(--md-sys-color-on-surface) 11%, transparent)'
+                : 'color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent)',
             }}
-          />
+          >
+            <div
+              className="h-full rounded-full transition-[width] duration-300 ease-out motion-reduce:transition-none"
+              style={{
+                width: `${barWidth}%`,
+                backgroundColor: isPrimary
+                  ? 'var(--md-sys-color-primary)'
+                  : 'color-mix(in srgb, var(--md-sys-color-primary) 48%, transparent)',
+              }}
+            />
+          </div>
+          <span
+            className={`w-9 text-right font-mono text-xs tabular-nums ${
+              isPrimary
+                ? 'font-semibold text-[var(--studio-text-primary)]'
+                : 'text-[var(--studio-text-muted)]'
+            }`}
+          >
+            {formatSharePercent(item.share_ratio)}
+          </span>
         </div>
+      ) : (
         <span
-          className={`w-9 text-right font-mono text-xs tabular-nums ${
+          className={`shrink-0 font-mono tabular-nums text-xs ${
             isPrimary
               ? 'font-semibold text-[var(--studio-text-primary)]'
               : 'text-[var(--studio-text-muted)]'
@@ -152,58 +166,7 @@ function HeroModelRow({
         >
           {formatSharePercent(item.share_ratio)}
         </span>
-      </div>
-    </div>
-  );
-}
-
-function SampleModelLine({
-  item,
-  isDark,
-  isPrimary,
-}: {
-  item: QuotaValueModelShare;
-  isDark: boolean;
-  isPrimary: boolean;
-}) {
-  const { s } = useTranslation();
-  const name = (item.display_name || item.model_id || '').trim();
-  if (!name) return null;
-  const levelLabel = formatReasoningLevelLabel(item.reasoning_level, s);
-  const levelColor = reasoningToneColor(item.reasoning_level, isDark);
-
-  return (
-    <div
-      data-model-pill="true"
-      data-reasoning-level={item.reasoning_level || ''}
-      className="flex items-baseline justify-between gap-3 text-[13px] leading-snug"
-    >
-      <div className="flex min-w-0 items-baseline gap-1.5">
-        <span
-          className={`truncate ${
-            isPrimary
-              ? 'font-medium text-[var(--studio-text-primary)]'
-              : 'font-normal text-[var(--studio-text-secondary)]'
-          }`}
-          title={name}
-        >
-          {name}
-        </span>
-        {levelLabel && (
-          <span className="shrink-0 text-xs font-medium" style={{ color: levelColor }}>
-            {levelLabel}
-          </span>
-        )}
-      </div>
-      <span
-        className={`shrink-0 font-mono tabular-nums text-xs ${
-          isPrimary
-            ? 'font-semibold text-[var(--studio-text-primary)]'
-            : 'text-[var(--studio-text-muted)]'
-        }`}
-      >
-        {formatSharePercent(item.share_ratio)}
-      </span>
+      )}
     </div>
   );
 }
@@ -248,7 +211,7 @@ export const HeroModelUsageRow: React.FC<HeroModelUsageRowProps> = ({
         </div>
         <div className="flex flex-col gap-1.5">
           {visible.map((item, idx) => (
-            <HeroModelRow
+            <ModelShareRow showBar
               key={`${item.model_id}|${item.reasoning_level ?? ''}`}
               item={item}
               isDark={isDark}
@@ -276,7 +239,7 @@ export const SampleRowModelTags: React.FC<SampleRowModelTagsProps> = ({ models, 
       className="flex flex-col gap-1.5"
     >
       {valid.slice(0, MAX_INLINE_MODEL_PILLS).map((item, idx) => (
-        <SampleModelLine
+        <ModelShareRow
           key={`${item.model_id}|${item.reasoning_level ?? ''}`}
           item={item}
           isDark={isDark}

@@ -518,7 +518,7 @@ func TestSingleQuotaRefreshBypassesBatchQueueAndOfficialModelTestSkipsSuspended(
 	ap := pool.NewAccountPool(accStore)
 	defer ap.Close()
 	(&StudioService{accountPool: ap}).assist().ReportFeedback(
-		sessionAttemptFixture("fast", "claude-opus-5-5", http.StatusForbidden, `{"error":{"status":"PERMISSION_DENIED","message":"You do not have access to this model"}}`),
+		sessionAttemptFixture("fast", "claude-opus-5-5", http.StatusForbidden, `{"error":{"status":"PERMISSION_DENIED","message":"You do not have access to this model"}}`), nil,
 	)
 	ct := ap.GetCooldownTracker()
 	if !ct.IsCoolingDown("fast", "model/claude-opus-5-5") || ct.IsCoolingDown("fast", "gemini") || ct.IsCoolingDown("fast", "claude") {

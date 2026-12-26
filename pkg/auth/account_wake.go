@@ -250,7 +250,7 @@ func (p wakeProbeRequest) run(ctx context.Context, client *http.Client, account 
 		} else {
 			bodyStr := strings.TrimSpace(string(respBody))
 			recordWakeFailure(&chosenFailure, cand, fmt.Sprintf("HTTP %d: %s", resp.StatusCode, bodyStr), resp.StatusCode, bodyStr)
-			if (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusBadRequest) && model.IsAccountSuspendedMessage(bodyStr) {
+			if model.IsAccountSuspensionResponse(bodyStr, resp.StatusCode) {
 				break
 			}
 		}

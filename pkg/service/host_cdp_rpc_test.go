@@ -3067,6 +3067,22 @@ func TestPromptOptimizeHostIsolationFeedbackAndThrottle(t *testing.T) {
 		t.Fatalf("expected strict host token Bearer tok-host, got %v", got)
 	}
 
+	// 直通请求仍须记录失败，但不得给账号池留下冷却。
+	mu.Lock()
+	statusMode = http.StatusTooManyRequests
+	mu.Unlock()
+	_, _ = svc.assist().OptimizeAt(ideCtx, model.PromptOptimizeRequest{Text: "直通请求限流"}, upstream.URL)
+	if got := takeAuths(); !slices.Equal(got, []string{"Bearer tok-host"}) {
+		t.Fatalf("直通限流不得跨号重试，实际请求 %d 次", len(got))
+	}
+	tracker := svc.accountPool.GetCooldownTracker()
+	if tracker.IsCoolingDown("acc-host", "gemini") || tracker.IsCoolingDown("acc-host", "quota/gemini") {
+		t.Fatal("关闭调度时的限流写入了账号池")
+	}
+	mu.Lock()
+	statusMode = http.StatusOK
+	mu.Unlock()
+
 	// 2a. 开启调度 + 首选宿主号 Token 过期但有 RefreshToken -> 优先续期宿主号而非因备用号未过期静默切号
 	if err := svc.configStore.Update(func(c *model.AppConfig) error {
 		c.AccountPoolRelayConfig.Enabled = true

@@ -104,17 +104,8 @@ func InstallHostThemePluginWithIdentity(sourcePath, pluginsRoot, preferredPackID
 	}
 	defer func() { _ = os.RemoveAll(stagingDir) }()
 
-	if fi.IsDir() {
-		if err := copyPackContents(sourcePath, stagingDir); err != nil {
-			return model.ThemePackActionResult{}, err
-		}
-	} else {
-		if err := ExtractArchive(sourcePath, stagingDir); err != nil {
-			return model.ThemePackActionResult{}, err
-		}
-	}
-	report := ValidateDirectory(stagingDir)
-	if err := EnsureErrInvalidPack(report); err != nil {
+	report, err := stageThemePack(sourcePath, stagingDir, fi.IsDir())
+	if err != nil {
 		return model.ThemePackActionResult{}, err
 	}
 	packID, resolvedUID, resolvedSlug, conflictWarn, err := resolveInstallTargetIdentity(

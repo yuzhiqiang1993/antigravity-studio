@@ -144,7 +144,7 @@ func CommunityRegistryBases() []string {
 	}
 	var bases []string
 	for _, part := range strings.Split(raw, ",") {
-		cleaned := sanitizeBaseURL(part)
+		cleaned := model.NormalizeHTTPBaseURL(part)
 		if cleaned != "" {
 			bases = append(bases, cleaned)
 		}

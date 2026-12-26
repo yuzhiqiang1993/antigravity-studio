@@ -222,42 +222,6 @@ var (
 		"vi":    "Tác nhân phụ",
 		"ru":    "Субагент",
 	}
-	msgSubagentRunning = model.LocalizedMessage{
-		"zh-CN": "运行中",
-		"en-US": "Running",
-		"zh-TW": "執行中",
-		"ja":    "実行中",
-		"ko":    "실행 중",
-		"es":    "En ejecución",
-		"pt-BR": "Em execução",
-		"id":    "Berjalan",
-		"vi":    "Đang chạy",
-		"ru":    "Выполняется",
-	}
-	msgSubagentWaiting = model.LocalizedMessage{
-		"zh-CN": "等待响应",
-		"en-US": "Waiting",
-		"zh-TW": "等待回應",
-		"ja":    "応答待ち",
-		"ko":    "응답 대기",
-		"es":    "Esperando respuesta",
-		"pt-BR": "Aguardando resposta",
-		"id":    "Menunggu respons",
-		"vi":    "Chờ phản hồi",
-		"ru":    "Ожидание ответа",
-	}
-	msgSubagentTerminated = model.LocalizedMessage{
-		"zh-CN": "已终止",
-		"en-US": "Terminated",
-		"zh-TW": "已終止",
-		"ja":    "終了",
-		"ko":    "종료됨",
-		"es":    "Finalizado",
-		"pt-BR": "Encerrado",
-		"id":    "Dihentikan",
-		"vi":    "Đã dừng",
-		"ru":    "Остановлен",
-	}
 	msgSubagentDone = model.LocalizedMessage{
 		"zh-CN": "待命 / 已完成",
 		"en-US": "Standby / Done",

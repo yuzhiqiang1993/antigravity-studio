@@ -173,11 +173,8 @@ func TestBrowserEarlyExit(t *testing.T) {
 		t.Skip("使用独立的 POSIX 测试进程")
 	}
 	for _, code := range []string{"0", "1"} {
-		path := filepath.Join(t.TempDir(), "browser-stub")
-		if err := os.WriteFile(path, []byte("#!/bin/sh\nexit "+code+"\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		err := startBrowserProcess(t.Context(), launchPlan{exePath: path}, OpenOptions{})
+		// 直接运行系统 shell，避免新建可执行文件的首次检查消耗启动观察窗口。
+		err := startBrowserProcess(t.Context(), launchPlan{exePath: "/bin/sh", args: []string{"-c", "exit " + code}}, OpenOptions{})
 		if (err == nil) != (code == "0") {
 			t.Fatalf("exit=%s err=%v", code, err)
 		}

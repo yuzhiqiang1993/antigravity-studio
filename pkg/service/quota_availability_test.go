@@ -260,7 +260,7 @@ func TestReportAuxiliaryUpstreamFeedbackPersistsToSSuspension(t *testing.T) {
 	// 1. 即使 accountPool == nil，辅助请求命中 403 TOS_VIOLATION 也必须持久化 ERROR、收口快照并广播事件
 	tosBody := `{"error":{"code":403,"message":"This service has been disabled in this account for violation of Terms of Service.","details":[{"reason":"TOS_VIOLATION"}]}}`
 	(&StudioService{accountStore: accStore, eventBus: bus}).assist().ReportFeedback(
-		sessionAttemptFixture(accA.ID, "gemini-2.5-flash", http.StatusForbidden, tosBody),
+		sessionAttemptFixture(accA.ID, "gemini-2.5-flash", http.StatusForbidden, tosBody), nil,
 	)
 	gotA, _ := accStore.GetAccount(context.Background(), accA.ID)
 	snapA, okA := accStore.GetQuotaSnapshot(accA.ID)
@@ -275,7 +275,7 @@ func TestReportAuxiliaryUpstreamFeedbackPersistsToSSuspension(t *testing.T) {
 	ap := pool.NewAccountPool(accStore)
 	defer ap.Close()
 	(&StudioService{accountStore: accStore, accountPool: ap, eventBus: bus}).assist().ReportFeedback(
-		sessionAttemptFixture(accB.ID, "claude-opus-5-5", http.StatusForbidden, `{"error":{"status":"PERMISSION_DENIED","message":"You do not have access to this model"}}`),
+		sessionAttemptFixture(accB.ID, "claude-opus-5-5", http.StatusForbidden, `{"error":{"status":"PERMISSION_DENIED","message":"You do not have access to this model"}}`), nil,
 	)
 	gotB, _ := accStore.GetAccount(context.Background(), accB.ID)
 	if gotB.Status != model.AccountStatusActive || gotB.IsSuspended() {

@@ -81,7 +81,7 @@ func (s *Service) generateTitles(
 	clientSource := "Studio"
 	forceLocalProxy := opt.GroupName == "BYOK"
 	execCtx := s.prepareExecution(opCtx, selected, sessionID, clientSource, operationID, "", forceLocalProxy)
-	defer func() { s.releaseReservation(execCtx.takeReservation()) }()
+	defer func() { s.releaseReservation(takeReservation(execCtx.Decision)) }()
 
 	if cause := execCtx.missingAccountCause(); cause != nil {
 		s.recordTitleAttempt(sessionID, clientSource, operationID, auxiliary.AuxiliaryTextAttempt{
@@ -136,7 +136,7 @@ func (s *Service) titleRecorder(
 ) func(auxiliary.AuxiliaryTextAttempt) {
 	return func(attempt auxiliary.AuxiliaryTextAttempt) {
 		*attempts++
-		s.ReportFeedback(attempt, execCtx.takeReservation())
+		s.ReportFeedback(attempt, execCtx.Decision)
 		if !shouldRecordAuxiliaryAttempt(attempt) {
 			return
 		}

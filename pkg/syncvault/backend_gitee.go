@@ -1,18 +1,15 @@
 package syncvault
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -35,19 +32,8 @@ type GiteeConfig struct {
 // GiteeBackend 基于 Go 标准库实现零依赖 Gitee Open API v5 后端。
 // 强制要求目标仓库为私有且具备写权限；因 Gitee v5 不开放 Git Data 写接口，批量写入按序串行提交以避免分支冲突。
 type GiteeBackend struct {
-	apiBase        string
-	owner          string
-	repo           string
-	prefix         string
-	token          string
-	client         *http.Client
+	gitRepository
 	retryBaseDelay time.Duration
-
-	mu       sync.Mutex
-	writeMu  sync.Mutex
-	branch   string
-	verified bool
-	shaCache map[string]string
 }
 
 // NormalizeGiteeRepo 将 owner/repo 或完整 Gitee URL 规范化为 owner/repo。
@@ -80,53 +66,20 @@ func NewGiteeBackend(cfg GiteeConfig, httpClient *http.Client) (*GiteeBackend, e
 	if httpClient == nil {
 		return nil, errors.New("未配置同步存储客户端")
 	}
-	return &GiteeBackend{
-		apiBase:        apiBase,
-		owner:          owner,
-		repo:           repo,
-		branch:         strings.TrimSpace(cfg.Branch),
-		prefix:         prefix,
-		token:          token,
-		client:         httpClient,
-		retryBaseDelay: defaultGiteeRetryGap,
-		shaCache:       make(map[string]string),
-	}, nil
-}
-
-func (b *GiteeBackend) stripPrefix(full string) string {
-	trimmed := strings.TrimPrefix(full, "/")
-	if b.prefix == "" {
-		return trimmed
-	}
-	return strings.TrimPrefix(trimmed, b.prefix+"/")
-}
-
-func (b *GiteeBackend) repoURL(suffix string) string {
-	return fmt.Sprintf("%s/repos/%s/%s%s", b.apiBase, url.PathEscape(b.owner), url.PathEscape(b.repo), suffix)
+	return &GiteeBackend{gitRepository: gitRepository{
+		apiBase:  apiBase,
+		owner:    owner,
+		repo:     repo,
+		branch:   strings.TrimSpace(cfg.Branch),
+		prefix:   prefix,
+		token:    token,
+		client:   httpClient,
+		shaCache: make(map[string]string),
+	}, retryBaseDelay: defaultGiteeRetryGap}, nil
 }
 
 func (b *GiteeBackend) doAPI(ctx context.Context, method, targetURL string, body []byte) (*http.Response, []byte, error) {
-	var bodyReader io.Reader
-	if body != nil {
-		bodyReader = bytes.NewReader(body)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, targetURL, bodyReader)
-	if err != nil {
-		return nil, nil, err
-	}
-	req.Header.Set(model.HeaderAccept, model.ContentTypeJSON)
-	req.Header.Set(model.HeaderAuthorization, model.BearerPrefix+b.token)
-	req.Header.Set(model.HeaderUserAgent, "Antigravity-Studio-Sync")
-	if body != nil {
-		req.Header.Set(model.HeaderContentType, model.ContentTypeJSONUTF8)
-	}
-	resp, err := b.client.Do(req)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer resp.Body.Close()
-	data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxRemoteBody))
-	return resp, data, readErr
+	return b.request(ctx, method, targetURL, model.ContentTypeJSON, "", body)
 }
 
 func (b *GiteeBackend) writeJSON(ctx context.Context, method, targetURL string, payload map[string]string) (*http.Response, []byte, error) {
@@ -233,23 +186,7 @@ func (b *GiteeBackend) List(ctx context.Context, prefix string) ([]RemoteObject,
 		return nil, fmt.Errorf("解析 Gitee 文件树失败: %w", err)
 	}
 
-	fullPref := strings.Trim(b.prefix+"/"+cleanPref, "/")
-	var out []RemoteObject
-	b.mu.Lock()
-	for _, entry := range tree.Tree {
-		if entry.Type != "blob" {
-			continue
-		}
-		b.shaCache[entry.Path] = entry.SHA
-		if fullPref != "" && !strings.HasPrefix(entry.Path, fullPref+"/") {
-			continue
-		}
-		if rel := b.stripPrefix(entry.Path); rel != "" && !strings.HasSuffix(rel, ".tmp") {
-			out = append(out, RemoteObject{Key: rel, Size: entry.Size, ETag: entry.SHA})
-		}
-	}
-	b.mu.Unlock()
-	return out, nil
+	return b.listTree(tree, cleanPref), nil
 }
 
 type giteeContentResp struct {
@@ -436,10 +373,7 @@ func (b *GiteeBackend) Delete(ctx context.Context, key string) error {
 
 func (b *GiteeBackend) cachedOrRemoteSHA(ctx context.Context, fullPath, branch string, refresh bool) string {
 	if !refresh {
-		b.mu.Lock()
-		cached := b.shaCache[fullPath]
-		b.mu.Unlock()
-		if cached != "" {
+		if cached := b.cachedSHA(fullPath); cached != "" {
 			return cached
 		}
 	}

@@ -70,11 +70,11 @@ func auxiliaryUnattemptedCause(err error, ctx context.Context) error {
 	return err
 }
 
-func (c *executionContext) takeReservation() *model.RelayReservation {
-	if c == nil || c.Decision == nil || c.Decision.Reservation == nil {
+func takeReservation(decision *model.AccountSelectionDecision) *model.RelayReservation {
+	if decision == nil {
 		return nil
 	}
-	res := c.Decision.Reservation
-	c.Decision.Reservation = nil
+	res := decision.Reservation
+	decision.Reservation = nil
 	return res
 }

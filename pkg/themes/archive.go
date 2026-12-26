@@ -195,42 +195,7 @@ func writeThemeZip(packDir, outPath string) error {
 		return err
 	}
 	zw := zip.NewWriter(outFile)
-	var totalBytes int64
-	fileCount := 0
-
-	walkErr := filepath.WalkDir(packDir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(packDir, p)
-		if err != nil || rel == "." {
-			return err
-		}
-		slashRel := filepath.ToSlash(rel)
-		if !isPackableThemeEntry(slashRel, d.IsDir()) {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.IsDir() {
-			return nil
-		}
-		if d.Type()&os.ModeSymlink != 0 {
-			return fmt.Errorf("禁止打包符号链接: %s", slashRel)
-		}
-		fileCount++
-		if fileCount > MaxArchiveFiles {
-			return fmt.Errorf("主题文件数量超出 %d 上限", MaxArchiveFiles)
-		}
-		data, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		totalBytes += int64(len(data))
-		if totalBytes > MaxArchiveTotalBytes {
-			return fmt.Errorf("主题包总大小超出 %d 字节限制", MaxArchiveTotalBytes)
-		}
+	walkErr := walkPackFiles(packDir, "打包", func(slashRel string, data []byte) error {
 		w, err := zw.Create(slashRel)
 		if err != nil {
 			return err
@@ -265,18 +230,8 @@ func InstallFromPath(sourcePath, destThemesRoot string) (model.ThemePackActionRe
 	}
 	defer func() { _ = os.RemoveAll(stagingDir) }()
 
-	if fi.IsDir() {
-		if err := copyPackContents(sourcePath, stagingDir); err != nil {
-			return model.ThemePackActionResult{}, err
-		}
-	} else {
-		if err := ExtractArchive(sourcePath, stagingDir); err != nil {
-			return model.ThemePackActionResult{}, err
-		}
-	}
-
-	report := ValidateDirectory(stagingDir)
-	if err := EnsureErrInvalidPack(report); err != nil {
+	report, err := stageThemePack(sourcePath, stagingDir, fi.IsDir())
+	if err != nil {
 		return model.ThemePackActionResult{}, err
 	}
 	packID := report.PackID
@@ -341,7 +296,30 @@ func ExportPackToDirectory(packDir, destRoot, packID string) (model.ThemeExportT
 	}, nil
 }
 
+func stageThemePack(sourcePath, stagingDir string, directory bool) (model.ThemeValidationReport, error) {
+	copySource := ExtractArchive
+	if directory {
+		copySource = copyPackContents
+	}
+	if err := copySource(sourcePath, stagingDir); err != nil {
+		return model.ThemeValidationReport{}, err
+	}
+	report := ValidateDirectory(stagingDir)
+	return report, EnsureErrInvalidPack(report)
+}
+
 func copyPackContents(srcDir, dstDir string) error {
+	return walkPackFiles(srcDir, "导入", func(slashRel string, data []byte) error {
+		target := filepath.Join(dstDir, filepath.FromSlash(slashRel))
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o600)
+	})
+}
+
+// 目录导入与打包共用白名单和字节预算，不能在检查总大小之前读入整个文件。
+func walkPackFiles(srcDir, operation string, visit func(string, []byte) error) error {
 	var totalBytes int64
 	fileCount := 0
 	return filepath.WalkDir(srcDir, func(p string, d fs.DirEntry, err error) error {
@@ -363,25 +341,29 @@ func copyPackContents(srcDir, dstDir string) error {
 			return nil
 		}
 		if d.Type()&os.ModeSymlink != 0 {
-			return fmt.Errorf("禁止导入符号链接: %s", slashRel)
+			return fmt.Errorf("禁止%s符号链接: %s", operation, slashRel)
 		}
 		fileCount++
 		if fileCount > MaxArchiveFiles {
 			return fmt.Errorf("主题文件数量超出 %d 上限", MaxArchiveFiles)
 		}
-		data, err := os.ReadFile(p)
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("主题包只允许普通文件: %s", slashRel)
+		}
+		file, err := os.Open(p)
 		if err != nil {
 			return err
 		}
-		totalBytes += int64(len(data))
-		if totalBytes > MaxArchiveTotalBytes {
-			return fmt.Errorf("主题包总大小超出 %d 字节限制", MaxArchiveTotalBytes)
-		}
-		target := filepath.Join(dstDir, rel)
-		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		defer file.Close()
+		data, exceeded, err := limitio.Read(file, MaxArchiveTotalBytes-totalBytes)
+		if err != nil {
 			return err
 		}
-		return os.WriteFile(target, data, 0o600)
+		if exceeded {
+			return fmt.Errorf("主题包总大小超出 %d 字节限制", MaxArchiveTotalBytes)
+		}
+		totalBytes += int64(len(data))
+		return visit(slashRel, data)
 	})
 }
 

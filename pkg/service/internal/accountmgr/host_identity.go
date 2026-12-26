@@ -12,10 +12,7 @@ func proxyHostActiveEmail(emails map[string]string, clientSource string) string 
 	if hostType == "" {
 		return ""
 	}
-	if hostType == model.HostTypeExtension {
-		hostType = model.HostTypeVSCode
-	}
-	return strings.TrimSpace(emails[hostType])
+	return strings.TrimSpace(emails[model.HostEmailKey(hostType)])
 }
 
 func (s *Service) ProxyHostEmail(clientSource string) string {
@@ -30,22 +27,5 @@ func (s *Service) HostEmails() []string {
 
 // HostIDs 使备用候选预览与网关的账户证据一致，按宿主顺序去重。
 func (s *Service) HostIDs() []string {
-	emails := s.HostEmails()
-	accounts := s.Accounts.AccountsSnapshotReadOnly()
-	var ids []string
-	seen := make(map[string]bool, len(emails))
-	for _, email := range emails {
-		email = strings.TrimSpace(email)
-		if email == "" {
-			continue
-		}
-		for i := range accounts {
-			a := &accounts[i]
-			if a.ID != "" && !seen[a.ID] && strings.EqualFold(a.Profile.Email, email) {
-				seen[a.ID] = true
-				ids = append(ids, a.ID)
-			}
-		}
-	}
-	return ids
+	return model.ActiveHostAccountIDs(s.HostEmails(), s.Accounts.AccountsSnapshotReadOnly())
 }
