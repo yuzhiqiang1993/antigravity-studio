@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
@@ -18,18 +17,11 @@ func rewriteModelField(body []byte, providerModelID string) []byte {
 	if providerModelID == "" {
 		return body
 	}
-	var root map[string]json.RawMessage
-	if err := json.Unmarshal(body, &root); err != nil || root == nil {
-		return body
-	}
+	root := jsonwire.ParseObject(body)
 	if _, ok := root["model"]; !ok {
 		return body
 	}
-	encodedModel, err := json.Marshal(providerModelID)
-	if err != nil {
-		return body
-	}
-	root["model"] = encodedModel
+	root["model"] = jsonwire.Scalar(providerModelID)
 	rewritten, err := json.Marshal(root)
 	if err != nil {
 		return body
@@ -62,22 +54,17 @@ var geminiEnvelopeAndRoutingFields = []string{
 // unwrapGeminiRequestBody 解包 Cloud Code (/v1internal) 的 request 外壳并剥离非标准顶层字段，
 // 使用 json.RawMessage 保持 contents（含 thoughtSignature、inlineData 等）字节级无损。
 func unwrapGeminiRequestBody(body []byte) []byte {
-	var root map[string]json.RawMessage
-	if err := json.Unmarshal(body, &root); err != nil || root == nil {
+	root := jsonwire.ParseObject(body)
+	if root == nil {
 		return body
 	}
-	if rawReq, ok := root["request"]; ok && len(bytes.TrimSpace(rawReq)) > 0 {
-		var inner map[string]json.RawMessage
-		if err := json.Unmarshal(rawReq, &inner); err == nil && inner != nil {
-			for _, key := range geminiStandardRequestFields {
-				if val, exists := root[key]; exists {
-					if _, innerExists := inner[key]; !innerExists {
-						inner[key] = val
-					}
-				}
+	if inner := root.Object("request"); inner != nil {
+		for _, key := range geminiStandardRequestFields {
+			if val, exists := root[key]; exists && inner[key] == nil {
+				inner[key] = val
 			}
-			root = inner
 		}
+		root = inner
 	}
 	for _, key := range geminiEnvelopeAndRoutingFields {
 		delete(root, key)
@@ -96,14 +83,8 @@ func wrapCloudCodeJSONBody(raw []byte) []byte {
 	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
 		return raw
 	}
-	fields, ok := jsonwire.IndexObject(trimmed, 0)
-	if !ok {
-		return raw
-	}
-	if _, hasResp := fields["response"]; hasResp {
-		return raw
-	}
-	if _, hasErr := fields["error"]; hasErr {
+	fields := make(jsonwire.Object)
+	if !fields.ReadView(trimmed) || fields["response"] != nil || fields["error"] != nil {
 		return raw
 	}
 	const prefix = `{"response":`
@@ -160,7 +141,7 @@ func (c *cloudCodeSSEWrapReader) Read(p []byte) (int, error) {
 		if c.eof {
 			return 0, io.EOF
 		}
-		payload, event, done, completeBoundary, err := sse.ReadSSEEventBounded(c.reader)
+		payload, event, done, completeBoundary, err := sse.ReadSSEEventBytes(c.reader)
 		if err != nil {
 			if err == io.EOF {
 				c.eof = true
@@ -168,43 +149,26 @@ func (c *cloudCodeSSEWrapReader) Read(p []byte) (int, error) {
 			}
 			return 0, err
 		}
-		if !completeBoundary {
-			c.eof = true
-			if done {
-				c.sawDoneComplete = true
-				return 0, io.EOF
-			}
-			trimmed := strings.TrimSpace(payload)
-			if trimmed == "" {
-				return 0, io.EOF
-			}
-			// 尾帧缺少空行事件边界即 EOF：不补写 \n\n，让下游观测器按无边界尾帧标记 UsageComplete=false。
-			if event != "" {
-				c.buf.WriteString("event: ")
-				c.buf.WriteString(event)
-				c.buf.WriteByte('\n')
-			}
-			c.buf.WriteString("data: ")
-			c.buf.Write(wrapCloudCodeJSONBody([]byte(trimmed)))
-			break
-		}
+		c.eof = !completeBoundary
 		if done {
 			c.sawDoneComplete = true
 			continue
 		}
-		trimmed := strings.TrimSpace(payload)
-		if trimmed == "" {
+		trimmed := bytes.TrimSpace(payload)
+		if len(trimmed) == 0 {
 			continue
 		}
-		wrapped := wrapCloudCodeJSONBody([]byte(trimmed))
 		if event != "" {
 			c.buf.WriteString("event: ")
 			c.buf.WriteString(event)
 			c.buf.WriteByte('\n')
 		}
 		c.buf.WriteString("data: ")
-		c.buf.Write(wrapped)
-		c.buf.WriteString("\n\n")
+		c.buf.Write(wrapCloudCodeJSONBody(trimmed))
+		// 无边界尾帧不能补写空行，否则下游观测器会误判用量完整。
+		if completeBoundary {
+			c.buf.WriteString("\n\n")
+		}
 	}
 	return c.buf.Read(p)
 }

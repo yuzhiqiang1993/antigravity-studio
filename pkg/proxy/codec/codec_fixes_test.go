@@ -450,3 +450,78 @@ func TestResponsesReplaySurvivesFrameReuse(t *testing.T) {
 	}
 	t.Fatal("missing reasoning state")
 }
+
+func TestGeminiFlushToolsKeepsSelectionAndBounds(t *testing.T) {
+	enc := NewGeminiStreamEncoder(false)
+	for _, pair := range [][2]int{{2, 4}, {0, 4}, {1, 4}, {0, 1}} {
+		enc.Encode(NeutralChunk{Kind: NeutralChunkToolCall, Index: pair[0], ToolIndex: pair[1], ToolName: "read"})
+	}
+	enc.Encode(NeutralChunk{Kind: NeutralChunkCompleted, Index: 1, FinishReason: new("length")})
+	if len(enc.flushTools(1, 4)) != 0 || len(enc.flushTools(0, 99)) != 0 {
+		t.Fatal("受限或不存在的工具被发送")
+	}
+	if got := enc.flushTools(-2, 4); len(got) != 2 || !strings.Contains(got[0], `"index":0`) || !strings.Contains(got[1], `"index":2`) {
+		t.Fatalf("跨候选选择或排序错误: %v", got)
+	}
+	if len(enc.flushTools(0, 4)) != 0 || len(enc.flushTools(0, -2)) != 1 || len(enc.flushTools(-1, -1)) != 0 {
+		t.Fatal("通配时重复发送或丢失待发工具")
+	}
+	enc = NewGeminiStreamEncoder(false)
+	for i := range maxGeminiPendingTools {
+		if len(enc.Encode(NeutralChunk{Kind: NeutralChunkToolCall, ToolIndex: i, ToolName: "read", IsComplete: true})) != 1 {
+			t.Fatal("工具未按索引即时发送")
+		}
+	}
+	enc.Encode(NeutralChunk{Kind: NeutralChunkToolCall, ToolIndex: maxGeminiPendingTools, ToolName: "extra"})
+	if enc.Failure() == nil || len(enc.Finish()) != 0 {
+		t.Fatal("已发工具必须计入条目上限")
+	}
+}
+
+func TestBuildUpstreamHistoryKeepsOriginalAndBoundaries(t *testing.T) {
+	request := func() *NeutralRequest {
+		return &NeutralRequest{Messages: []NeutralMessage{
+			{Role: NeutralRoleUser, Contents: []NeutralContent{{Kind: NeutralContentText, Text: "start"}}},
+			{Role: NeutralRoleAssistant, Contents: []NeutralContent{{Kind: NeutralContentThinking, Text: "private"}}},
+			{Role: NeutralRoleUser},
+			{Role: NeutralRoleAssistant, Contents: []NeutralContent{{Kind: NeutralContentThinking, Text: "private"}, {Kind: NeutralContentText, Text: "reply"}}},
+			{Role: NeutralRoleUser, Contents: []NeutralContent{{Kind: NeutralContentText, Text: "end"}}},
+		}, HistoryUpdates: []NeutralHistoryUpdate{{AfterIndex: 2, Text: "first"}, {AfterIndex: 4, Text: "second"}}}
+	}
+	req := request()
+	diag := model.NewDiagnosticCollector()
+	body, err := BuildUpstreamBody(model.ProtocolOpenAIChatCompletions, req, nil, diag)
+	var decoded struct{ Messages []struct{ Content string } }
+	if err != nil || json.Unmarshal(body, &decoded) != nil || len(decoded.Messages) != 5 || !reflect.DeepEqual(req, request()) {
+		t.Fatalf("历史构造失败或污染原请求: %v %s", err, body)
+	}
+	for i, want := range []string{"start", "first", "reply", "second", "end"} {
+		if decoded.Messages[i].Content != want {
+			t.Fatalf("历史边界错位: %s", body)
+		}
+	}
+	if d := diag.GetAll(); len(d) != 1 || d[0].Code != model.DiagnosticHistoryReasoningStripped {
+		t.Fatalf("应只提示一次私有思考裁剪: %v", d)
+	}
+}
+
+func TestChatFrameDecoderDoesNotLeakPreviousFields(t *testing.T) {
+	adapter, _ := LookupProtocolAdapter(model.ProtocolOpenAIChatCompletions)
+	frames := adapter.NewFrameDecoder()
+	owned := adapter.NewDecoder()
+	first := []byte(`{"id":"a","choices":[{"delta":{"content":"one"}}]}`)
+	retained, err := owned.Decode(first)
+	if err != nil || len(retained) != 2 {
+		t.Fatal("缺少首帧")
+	}
+	for _, data := range [][]byte{first, []byte(`{"choices":[{}, {"delta":{"content":"two"},"finish_reason":"stop"}]}`), []byte(`{"choices":[],"usage":{"total_tokens":1}}`)} {
+		want, err := owned.Decode(data)
+		got, frameErr := frames.Decode(data)
+		if err != nil || frameErr != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("帧复用改变了解码结果 %v %v", err, frameErr)
+		}
+	}
+	if retained[1].Text != "one" || retained[0].ResponseID != "a" {
+		t.Fatal("独立解码结果被后续帧覆盖")
+	}
+}

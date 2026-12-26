@@ -388,3 +388,86 @@ func TestAccountActivityUsesLiveGatewayIdentityOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestBroadcastDuringExternalLookup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := NewRegistry()
+		defer r.Close()
+		id := r.RegisterSessionWithParams(RegisterSessionParams{SessionID: "session-1", Host: "app"})
+		synctest.Wait()
+		var last model.SessionFlowPhase
+		r.SetBroadcaster(func(nodes []model.ActiveSessionNodeState) {
+			if len(nodes) > 0 {
+				last = nodes[0].FlowPhase
+			}
+		})
+		entered, release := make(chan struct{}), make(chan struct{})
+		once := true
+		r.SetExternalSessionsProvider(func(time.Time, []model.ActiveSessionNodeState) []model.ActiveSessionNodeState {
+			if once {
+				once = false
+				close(entered)
+				<-release
+			}
+			return nil
+		})
+		go r.BroadcastActiveSessions()
+		<-entered
+		r.UpdatePhase(id, model.PhaseStreamingBack, 12, 25)
+		synctest.Wait()
+		close(release)
+		synctest.Wait()
+		if last != model.PhaseStreamingBack {
+			t.Fatalf("读取外部会话期间的新状态丢失，最后收到 %q", last)
+		}
+	})
+}
+
+func BenchmarkBroadcastWhileBusy(b *testing.B) {
+	r := NewRegistry()
+	defer r.Close()
+	id := r.RegisterSessionWithParams(RegisterSessionParams{SessionID: "session-1", Host: "app"})
+	entered, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	r.SetBroadcaster(func(nodes []model.ActiveSessionNodeState) {
+		select {
+		case <-entered:
+		default:
+			close(entered)
+			<-release
+		}
+	})
+	go r.BroadcastActiveSessions()
+	<-entered
+	b.ReportAllocs()
+	for i := 0; b.Loop(); i++ {
+		r.UpdatePhase(id, model.PhaseStreamingBack, float64(i+1), 25)
+	}
+}
+
+func TestBroadcastReplacesProviderDuringRead(t *testing.T) {
+	r := NewRegistry()
+	defer r.Close()
+	var published []string
+	r.SetBroadcaster(func(nodes []model.ActiveSessionNodeState) {
+		for _, n := range nodes {
+			published = append(published, n.SessionID)
+		}
+	})
+	reads := 0
+	r.SetExternalSessionsProvider(func(time.Time, []model.ActiveSessionNodeState) []model.ActiveSessionNodeState {
+		r.SetExternalSessionsProvider(func(time.Time, []model.ActiveSessionNodeState) []model.ActiveSessionNodeState {
+			reads++
+			if reads > 2 {
+				t.Fatal("提供器重入导致重复广播")
+			}
+			r.BroadcastActiveSessions()
+			return []model.ActiveSessionNodeState{{SessionID: "new-session"}}
+		})
+		return []model.ActiveSessionNodeState{{SessionID: "old-session"}}
+	})
+	r.BroadcastActiveSessions()
+	if !slices.Equal(published, []string{"new-session"}) {
+		t.Fatalf("接收了过期快照或重复回调 %v", published)
+	}
+}

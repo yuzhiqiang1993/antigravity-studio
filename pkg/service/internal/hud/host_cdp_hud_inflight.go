@@ -26,10 +26,6 @@ func findActiveInFlightSession(proxyServer *proxy.Server, convID string) *model.
 	return findActiveInFlightSessionFrom(snapshotActiveInFlightSessions(proxyServer), convID)
 }
 
-func skipHUDInFlightAction(kind string) bool {
-	return kind == "prompt_optimize" || kind == "prompt_prediction" || kind == "title_generation"
-}
-
 func findActiveInFlightSessionFrom(sessions []model.ActiveSessionNodeState, convID string) *model.ActiveSessionNodeState {
 	if convID == "" || len(sessions) == 0 {
 		return nil
@@ -37,7 +33,7 @@ func findActiveInFlightSessionFrom(sessions []model.ActiveSessionNodeState, conv
 	var retiringMatch *model.ActiveSessionNodeState
 	for i := range sessions {
 		sess := &sessions[i]
-		if skipHUDInFlightAction(sess.ActionKind) {
+		if model.IsComposerAuxiliaryAction(sess.ActionKind) {
 			continue
 		}
 		if sess.IsRetiring && sess.FlowPhase != model.PhaseCompleted {

@@ -29,12 +29,14 @@ func StartPushWorker(s *Deps, ctx context.Context) {
 						return
 					}
 					pushCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-					if findActiveInFlightSession(s.ProxyServer, convID) == nil && isHUDHostDirect(s, pushCtx, "", convID) {
+					// 单次推送的直连判断和指标共用同一快照。其他会话可能在慢查询期间变化。
+					active := snapshotActiveInFlightSessions(s.ProxyServer)
+					if findActiveInFlightSessionFrom(active, convID) == nil && isHUDHostDirect(s, pushCtx, "", convID) {
 						cancel()
 						hasRefreshSignal = true
 						continue
 					}
-					metrics := BuildMetrics(s, pushCtx, "", convID, "", "")
+					metrics := buildMetrics(s, pushCtx, "", convID, "", "", active)
 					cancel()
 					if metrics == nil {
 						continue
@@ -276,7 +278,7 @@ func groupHUDInFlightSessions(s *Deps, sessions []model.ActiveSessionNodeState) 
 
 	for i := range sessions {
 		sess := &sessions[i]
-		if skipHUDInFlightAction(sess.ActionKind) {
+		if model.IsComposerAuxiliaryAction(sess.ActionKind) {
 			continue
 		}
 		if sess.IsRetiring && sess.FlowPhase != model.PhaseCompleted {

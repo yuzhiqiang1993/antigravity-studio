@@ -58,12 +58,12 @@ func ReadSSEEvent(reader *bufio.Reader) (payload, event string, done bool, err e
 // ReadSSEEventBounded 额外返回 completeBoundary，仅在读到标准空行事件分隔符时为 true；
 // 未见空行即遇到 io.EOF 的尾帧返回 completeBoundary=false，供上层识别异常断流。
 func ReadSSEEventBounded(reader *bufio.Reader) (payload, event string, done, completeBoundary bool, err error) {
-	raw, event, done, completeBoundary, err := readSSEEventBytes(reader)
+	raw, event, done, completeBoundary, err := ReadSSEEventBytes(reader)
 	return string(raw), event, done, completeBoundary, err
 }
 
-// 转换器按字节解码。跨协程投递的 data 必须持有自己的存储，不能借用 reader 的下一行。
-func readSSEEventBytes(reader *bufio.Reader) (payload []byte, event string, done, completeBoundary bool, err error) {
+// ReadSSEEventBytes 按 ReadSSEEventBounded 的规则拆帧。payload 独立持有字节，可跨协程投递。
+func ReadSSEEventBytes(reader *bufio.Reader) (payload []byte, event string, done, completeBoundary bool, err error) {
 	var eventBytes int
 	hasData := false
 	for {

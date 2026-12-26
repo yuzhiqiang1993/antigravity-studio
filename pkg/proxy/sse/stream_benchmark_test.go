@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -71,6 +72,40 @@ func BenchmarkChatToGeminiStream(b *testing.B) {
 		m, err := ConvertStream(w, bytes.NewReader(wire), model.ProtocolOpenAIChatCompletions, codec.DownstreamGemini, true, "chat-test", nil)
 		if err != nil || w.written == 0 || w.flushes < 96 || m.TotalTokens != 2432 {
 			b.Fatalf("conversion: %d bytes %d flushes err=%v", w.written, w.flushes, err)
+		}
+	}
+}
+
+func BenchmarkNormalizeUpstreamEvent(b *testing.B) {
+	const event = "response.output_text.delta"
+	for name, payload := range map[string][]byte{
+		"typed":   []byte(`{"type":"response.output_text.delta","output_index":0,"delta":"one reply segment"}`),
+		"missing": []byte(`{"output_index":0,"delta":"one reply segment"}`),
+	} {
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if out := NormalizeUpstreamEvent(model.ProtocolOpenAIResponses, event, payload); !bytes.Contains(out, []byte(event)) {
+					b.Fatal("事件类型丢失")
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkObserverToolCalls(b *testing.B) {
+	calls := make([]model.ActivityToolCall, maxGuardCalls)
+	for i := range calls {
+		calls[i] = model.ActivityToolCall{Name: "read_file", ID: strconv.Itoa(i)}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		var observer DefaultStreamObserver
+		for _, call := range calls {
+			observer.recordToolCall(call)
+		}
+		if len(observer.toolCalls) != len(calls) {
+			b.Fatal("工具记录丢失")
 		}
 	}
 }

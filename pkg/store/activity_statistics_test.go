@@ -299,6 +299,45 @@ func TestQuerySessionTokenStats(t *testing.T) {
 	}
 }
 
+func TestSessionContextTiesAndMissingSamples(t *testing.T) {
+	reader := persistedActivityLogs(t)
+	_, err := reader.DB().Exec(`INSERT INTO activity_logs
+		(id,timestamp,method,path,status_code,duration_ms,session_id,model_id,input_tokens,total_tokens,extra_metadata_json,compression_state) VALUES
+		('a',2,'POST','/',200,1,'tie','first',10,10,NULL,NULL),
+		('b',2,'POST','/',302,1,'tie','last',20,20,'{"context_breakdown":{"messages_tokens":19}}',NULL),
+		('c',1,'POST','/',200,1,'tie','older',30,30,NULL,NULL),
+		('d',3,'POST','/',200,1,'tie','zero',0,0,NULL,NULL),
+		('e',4,'POST','/',500,1,'tie','failed',40,40,NULL,NULL),
+		('f',1,'POST','/',200,1,'empty','aux',50,50,NULL,'TITLE_GENERATION'),
+		('g',1,'POST','/',200,1,'prediction','aux',60,60,NULL,'PROMPT_PREDICTION')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats, err := reader.QuerySessionTokenStats()
+	if err != nil || len(stats) != 2 {
+		t.Fatalf("stats=%+v err=%v", stats, err)
+	}
+	got := stats["tie"]
+	if got.TotalTokens != 100 || got.ModelCallCount != 4 || got.ContextTokens != 20 || got.LastModelID != "last" ||
+		got.ContextBreakdown == nil || got.ContextBreakdown.MessagesTokens != 19 {
+		t.Fatalf("tie=%+v", got)
+	}
+	if got := stats["empty"]; got.TotalTokens != 50 || got.ModelCallCount != 0 || got.ContextTokens != 0 || got.LastModelID != "" || got.ContextBreakdown != nil {
+		t.Fatalf("empty=%+v", got)
+	}
+}
+
+func TestGenerationCacheCoverageAndMalformedFallback(t *testing.T) {
+	reader := persistedActivityLogs(t,
+		&model.ActivityLog{ID: "partial", ModelIdentityJSON: new(`{"generations":[{"input":10,"cache_read":30,"cache_reported":true},{"input":500}]}`)},
+		&model.ActivityLog{ID: "invalid", ModelIdentityJSON: new(`{"generations":`), InputTokens: new(50), CacheReadTokens: new(10)},
+	)
+	page, err := reader.QueryLogsMulti(1, 20, "", "", 0, nil)
+	if err != nil || page.Statistics.CacheSamples != 2 || page.Statistics.CacheHitRate != 40 {
+		t.Fatalf("stats=%+v err=%v", page.Statistics, err)
+	}
+}
+
 func TestSplitP50SpeedAndEndToEndEffectiveRateWithReasoning(t *testing.T) {
 	intPtr := func(v int) *int { return &v }
 	int64Ptr := func(v int64) *int64 { return &v }
@@ -343,8 +382,8 @@ func TestSplitP50SpeedAndEndToEndEffectiveRateWithReasoning(t *testing.T) {
 		t.Fatalf("Estimated samples/P50 = %d/%v, want 4/301.5", st.EstimatedTpsSamples, st.EstimatedP50Tps)
 	}
 	// usage_complete=false 的 es4 排除出 E2E 统计，共 6 条有效 E2E（含 reasoning_tokens）
-	if st.E2eTpsSamples != 6 {
-		t.Fatalf("E2eTpsSamples = %d, want 6 (excluding usage_complete=false)", st.E2eTpsSamples)
+	if st.E2eTpsSamples != 6 || st.P50E2eTps != 70 {
+		t.Fatalf("E2E samples/P50 = %d/%v, want 6/70 (excluding usage_complete=false)", st.E2eTpsSamples, st.P50E2eTps)
 	}
 
 	overview, err := reader.GetModelLatencyOverview(model.ActivityLogFilter{})

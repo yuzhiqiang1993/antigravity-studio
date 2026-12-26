@@ -129,8 +129,7 @@ func hasActiveGatewayRequestForConv(s *Deps, convID string) bool {
 	if s == nil || s.ProxyServer == nil {
 		return false
 	}
-	sess := findActiveInFlightSession(s.ProxyServer, convID)
-	return sess != nil && !sess.IsRetiring && !model.IsLocalExecutionActionKind(sess.ActionKind)
+	return s.ProxyServer.GetInFlightRegistry().HasActiveGatewayRequest(convID)
 }
 
 func currentLocalStepWatchSig(s *Deps, convID string, lastTurnTs, lastTurnEndMs, nowMs int64) string {

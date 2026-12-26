@@ -2,6 +2,7 @@ package codec
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -60,5 +61,42 @@ func BenchmarkNamedStreamEvents(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func BenchmarkGeminiCompletedTools(b *testing.B) {
+	for _, count := range []int{16, maxGeminiPendingTools} {
+		b.Run(strconv.Itoa(count), func(b *testing.B) {
+			chunk := NeutralChunk{Kind: NeutralChunkToolCall, ToolName: "read_file", ArgsText: `{}`, IsComplete: true}
+			b.ReportAllocs()
+			for b.Loop() {
+				enc := NewGeminiStreamEncoder(false)
+				for i := range count {
+					chunk.ToolIndex = i
+					if len(enc.Encode(chunk)) != 1 {
+						b.Fatal("工具未即时发出")
+					}
+				}
+				if len(enc.Finish()) != 2 || enc.Failure() != nil {
+					b.Fatal("工具重复发送或编码失败")
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkBuildUpstreamHistory(b *testing.B) {
+	req := &NeutralRequest{TargetModelID: "chat-test", HistoryUpdates: []NeutralHistoryUpdate{{AfterIndex: 64, Text: "update"}}}
+	for range 64 {
+		req.Messages = append(req.Messages,
+			NeutralMessage{Role: NeutralRoleUser, Contents: []NeutralContent{{Kind: NeutralContentText, Text: "read file"}}},
+			NeutralMessage{Role: NeutralRoleAssistant, Contents: []NeutralContent{{Kind: NeutralContentText, Text: "done"}}})
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		body, err := BuildUpstreamBody(model.ProtocolOpenAIChatCompletions, req, nil, nil)
+		if err != nil || !bytes.Contains(body, []byte("update")) {
+			b.Fatalf("历史更新丢失: %v", err)
+		}
 	}
 }

@@ -2,7 +2,6 @@ package sse
 
 import (
 	"bytes"
-	"encoding/json"
 	"math"
 	"time"
 
@@ -46,8 +45,8 @@ func (o *DefaultStreamObserver) observeUsage(frame responseFields, effective jso
 		o.usageProtocol = "anthropic"
 	}
 	// Chat Completions permits a finish_reason followed by EOF; keep that contract.
-	if hasFinishReason(effective.Array("choices"), "finish_reason") ||
-		hasFinishReason(effective.Array("candidates"), "finishReason") {
+	if hasFinishReason(effective["choices"], "finish_reason") ||
+		hasFinishReason(effective["candidates"], "finishReason") {
 		o.streamCompleted = true
 	}
 
@@ -71,14 +70,19 @@ func (o *DefaultStreamObserver) observeUsage(frame responseFields, effective jso
 	o.mergeUsageSnapshot(next)
 }
 
-func hasFinishReason(items []json.RawMessage, key string) bool {
-	value := make(jsonwire.Object)
-	for _, item := range items {
-		if value.ReadView(item) && value.Text(key) != "" {
-			return true
-		}
+func hasFinishReason(raw []byte, key string) bool {
+	// 普通文本帧没有结束标志。转义键仍交给 JSON 解析器判定。
+	if !bytes.Contains(raw, []byte(key)) && !bytes.Contains(raw, []byte(`\`)) {
+		return false
 	}
-	return false
+	value := make(jsonwire.Object)
+	found := false
+	jsonwire.ScanArray(raw, 0, func(_, _ int, item []byte) {
+		if !found && value.ReadView(item) && value.Text(key) != "" {
+			found = true
+		}
+	})
+	return found
 }
 
 // observeUsageStatus 先读取外层事件和响应状态，再由调用方解包 Anthropic 的 message。
@@ -241,14 +245,13 @@ func (o *DefaultStreamObserver) usageComplete() bool {
 
 // BeginContinuation 封存上一轮的实际用量，保留整条下游流的时间线。
 func (o *DefaultStreamObserver) BeginContinuation() {
+	// 只合并用量，先释放工具摘要，避免上一轮快照持有旧切片。
+	o.observedTools = observedTools{}
 	o.previousTurns = o.ApplyUsage(nil, true)
 	o.turnUsage = turnUsage{}
 	o.responseModelID = ""
-	o.toolCalls = nil
-	o.toolCallName = ""
-	o.activeToolTarget = ""
 	o.outputText.Reset()
-	o.lastActivityKey = ""
+	o.lastActivityKey = [3]string{}
 	o.lastChunkTime = time.Now()
 }
 

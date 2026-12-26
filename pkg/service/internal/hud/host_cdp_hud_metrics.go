@@ -19,6 +19,15 @@ func BuildMetrics(
 	domContextWindow string,
 	domModelLabel string,
 ) *model.ComposerHUDMetrics {
+	var active []model.ActiveSessionNodeState
+	convID, _ := model.NormalizeConversationID(conversationID)
+	if convID != "" {
+		active = snapshotActiveInFlightSessions(s.ProxyServer)
+	}
+	return buildMetrics(s, ctx, hostType, convID, domContextWindow, domModelLabel, active)
+}
+
+func buildMetrics(s *Deps, ctx context.Context, hostType model.HostType, convID, domContextWindow, domModelLabel string, activeSessions []model.ActiveSessionNodeState) *model.ComposerHUDMetrics {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -31,8 +40,7 @@ func BuildMetrics(
 	if cfg != nil {
 		configRevision = cfg.ConfigRevision
 	}
-	convID, ok := model.NormalizeConversationID(conversationID)
-	if !ok || convID == "" {
+	if convID == "" {
 		out := buildEmptyComposerHUDMetrics("", style, lang, nowMs)
 		family := resolveHUDQuotaFamilyFromModel(resolveHUDDOMModelID(s.CatalogProbe, s.ConfigStore, domModelLabel))
 		out.Quota = buildComposerHUDQuotaSummary(s, ctx, hostType, "", out, nowMs/1000)
@@ -45,7 +53,6 @@ func BuildMetrics(
 	}
 
 	domLimit := parseDOMContextWindow(domContextWindow)
-	activeSessions := snapshotActiveInFlightSessions(s.ProxyServer)
 	inFlight := findActiveInFlightSessionFrom(activeSessions, convID)
 	hostDirect := inFlight == nil && isHUDHostDirect(s, ctx, hostType, convID)
 	base, sessionAgg := resolveCommittedComposerHUDMetrics(s, ctx, hostType, convID, style, domLimit, inFlight != nil && !inFlight.IsRetiring, hostDirect, lang)

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -16,12 +17,18 @@ const (
 	activitySuccessSQL  = "(status_code >= 200 AND status_code < 400 AND NOT " + activityHasErrorSQL + ")"
 	activityFailedSQL   = "(status_code >= 400 OR " + activityHasErrorSQL + ")"
 	activityPendingSQL  = "((status_code = 0 OR status_code IS NULL) AND NOT " + activityHasErrorSQL + ")"
+	// 即使 JSON 损坏也保留原有的逐行回退路径，只有确定没有 generations 才省去二次筛选。
+	activityHasGenerationsSQL = `(model_identity_json IS NOT NULL AND instr(model_identity_json, '"generations"') > 0)`
 	// Studio 主动发起的辅助请求不参与对话性能样本，既有宿主辅助任务统计口径不变。
 	activityStudioSessionTitleSQL         = "(lower(coalesce(compression_state, '')) = 'title_generation' AND (lower(coalesce(path, '')) = '/studio/session-title' OR (json_valid(extra_metadata_json) AND lower(coalesce(json_extract(extra_metadata_json, '$.purpose_subtype'), '')) = 'studio_session_title')))"
 	activityStudioAuxiliarySQL            = "(lower(coalesce(compression_state, '')) IN ('prompt_optimize', 'prompt_prediction') OR " + activityStudioSessionTitleSQL + ")"
 	activityPerformanceEligibleSQL        = activitySuccessSQL + " AND NOT " + activityStudioAuxiliarySQL
-	activityTpsEligibleSQL                = activityPerformanceEligibleSQL + " AND tokens_per_second > 0 AND speed_metrics_version = 5 AND speed_unmeasurable_reason IS NULL"
 	activityAuxiliaryCompressionStatesSQL = "'title_generation', 'chapter_title', 'agent_monitoring', 'web_search', 'terminal_classifier', 'compression_task', 'prompt_optimize', 'prompt_prediction'"
+)
+
+var (
+	activityGenerationRateSQL = "tokens_per_second > 0 AND speed_metrics_version = " + strconv.Itoa(model.SpeedMetricsVersionGeneration)
+	activityTpsEligibleSQL    = activityPerformanceEligibleSQL + " AND " + activityGenerationRateSQL + " AND speed_unmeasurable_reason IS NULL"
 )
 
 func scanFullActivityLog(scanner *sql.Rows) (model.ActivityLog, error) {
@@ -145,15 +152,14 @@ func (s *ActivityStore) queryLogStatistics(selection activitySelection) (model.A
 	//    - 缓存命中率分母 = 输入 + 缓存读取 + 缓存写入。
 	//    *Samples 为 0 时前端展示“--”，不能用 0 冒充真实测量值。
 	const success = activityPerformanceEligibleSQL
-	const tpsEligible = activityTpsEligibleSQL
+	tpsEligible := activityTpsEligibleSQL
 	const totalGeneratedSQL = "((case when coalesce(output_tokens, 0) > 0 then output_tokens else 0 end) + (case when coalesce(reasoning_tokens, 0) > 0 then reasoning_tokens else 0 end))"
 	const usageNotIncompleteSQL = "NOT (extra_metadata_json IS NOT NULL AND json_valid(extra_metadata_json) = 1 AND coalesce(json_extract(extra_metadata_json, '$.usage_complete'), 1) = 0)"
 	const e2eEligible = success + " and " + totalGeneratedSQL + " > 0 and duration_ms > 0 and " + usageNotIncompleteSQL
 	const ttftEligible = success + " and first_token_ms > 0"
 	const durationEligible = success + " and duration_ms > 0"
 	const cacheEligible = "input_tokens >= 0 and cache_read_tokens >= 0 and coalesce(cache_write_tokens, 0) >= 0"
-	const noGenerationsSQL = `(model_identity_json IS NULL OR instr(model_identity_json, '"generations"') = 0)`
-	const baseCacheEligible = cacheEligible + " and " + noGenerationsSQL
+	const baseCacheEligible = cacheEligible + " and not " + activityHasGenerationsSQL
 
 	// 同一次聚合返回状态过滤后的总数，避免分页再执行一次相同筛选。
 	count := "count(*)"
@@ -172,29 +178,31 @@ func (s *ActivityStore) queryLogStatistics(selection activitySelection) (model.A
 	                      coalesce(count(case when %s then 1 end), 0),
 	                      coalesce(sum(case when %s then cache_read_tokens end), 0),
 	                      coalesce(sum(case when %s then coalesce(input_tokens, 0) + cache_read_tokens + coalesce(cache_write_tokens, 0) end), 0),
-	                      coalesce(count(case when %s then 1 end), 0)
+	                      coalesce(count(case when %s then 1 end), 0),
+	                      count(case when %s then 1 end)
 	               FROM activity_logs%s`,
 		count, activityFailedSQL, ttftEligible, ttftEligible, tpsEligible, tpsEligible, e2eEligible, totalGeneratedSQL, e2eEligible,
-		durationEligible, durationEligible, baseCacheEligible, baseCacheEligible, baseCacheEligible, selection.base)
+		durationEligible, durationEligible, baseCacheEligible, baseCacheEligible, baseCacheEligible, activityHasGenerationsSQL, selection.base)
 	var stats model.ActivityStatistics
-	var baseCacheRead, baseCacheInput int64
-	var baseCacheSamples int
-	var filtered int
+	var totalCacheRead, totalCacheInput int64
+	var generationRows, filtered int
 	err := selection.row(s.db, statsQuery).Scan(
 		&stats.TotalCount, &filtered, &stats.FailedCount,
 		&stats.AverageFirstTokenMs, &stats.FirstTokenSamples,
 		&stats.AverageTps, &stats.TpsSamples,
 		&stats.AverageE2eTps, &stats.E2eTpsSamples,
 		&stats.AverageDuration, &stats.DurationSamples,
-		&baseCacheRead, &baseCacheInput, &baseCacheSamples,
+		&totalCacheRead, &totalCacheInput, &stats.CacheSamples, &generationRows,
 	)
 	if err != nil {
 		return stats, 0, err
 	}
-	genRead, genInput, genSamples := s.queryGenerationCacheStats(selection)
-	totalCacheRead := baseCacheRead + genRead
-	totalCacheInput := baseCacheInput + genInput
-	stats.CacheSamples = baseCacheSamples + genSamples
+	if generationRows > 0 {
+		read, input, samples := s.queryGenerationCacheStats(selection)
+		totalCacheRead += read
+		totalCacheInput += input
+		stats.CacheSamples += samples
+	}
 	if totalCacheInput > 0 {
 		stats.CacheHitRate = float64(totalCacheRead) * 100.0 / float64(totalCacheInput)
 	}
@@ -206,8 +214,7 @@ func (s *ActivityStore) queryLogStatistics(selection activitySelection) (model.A
 
 // queryGenerationCacheStats 对多轮工具纠偏记录按轮汇总已回报缓存，避免缺报轮次稀释命中率。
 func (s *ActivityStore) queryGenerationCacheStats(selection activitySelection) (read, input int64, samples int) {
-	const cond = `model_identity_json IS NOT NULL AND instr(model_identity_json, '"generations"') > 0`
-	whereClause := selection.base + " AND " + cond
+	whereClause := selection.base + " AND " + activityHasGenerationsSQL
 	rows, err := selection.query(s.db, `SELECT input_tokens, cache_read_tokens, cache_write_tokens, model_identity_json FROM activity_logs`+whereClause)
 	if err != nil {
 		return 0, 0, 0
@@ -240,7 +247,9 @@ func (s *ActivityStore) queryGenerationCacheStats(selection activitySelection) (
 }
 
 func (s *ActivityStore) populateActivitySpeedPercentiles(stats *model.ActivityStatistics, selection activitySelection) {
-	condSQL := "(" + activityPerformanceEligibleSQL + " AND (tokens_per_second > 0 OR duration_ms > 0))"
+	condSQL := activityPerformanceEligibleSQL + ` AND (
+		(` + activityGenerationRateSQL + `) OR
+		(duration_ms > 0 AND (output_tokens > 0 OR reasoning_tokens > 0)))`
 	whereClause := selection.base + " AND " + condSQL
 	rows, err := selection.query(s.db, `SELECT
 		coalesce(tokens_per_second, 0),
@@ -259,38 +268,41 @@ func (s *ActivityStore) populateActivitySpeedPercentiles(stats *model.ActivitySt
 	}
 	defer rows.Close()
 
-	var exactList, estList, e2eList []float64
+	exactList := make([]float64, 0, stats.TpsSamples/2)
+	estList := make([]float64, 0, stats.TpsSamples/2)
+	e2eList := make([]float64, 0, stats.E2eTpsSamples)
+	var (
+		tps                              float64
+		ver, outTok, reasTok, firstChunk int
+		isOff                            int
+		durMs                            int64
+		reason, toolName, extraJSON      string
+	)
 	for rows.Next() {
-		var (
-			tps                              float64
-			ver, outTok, reasTok, firstChunk int
-			isOff                            int
-			durMs                            int64
-			reason, toolName, extraJSON      string
-		)
 		if rows.Scan(&tps, &ver, &reason, &outTok, &reasTok, &firstChunk, &durMs, &isOff, &toolName, &extraJSON) != nil {
 			continue
 		}
+		precision, usageComplete := ParseActivitySpeedMeta(extraJSON)
 		if IsActivityGenerationTpsValid(ver, reason, tps) {
-			if IsActivitySpeedEstimated(extraJSON, reasTok, firstChunk, isOff != 0, toolName) {
+			if IsActivitySpeedEstimatedFromFields(precision, usageComplete, reasTok, firstChunk, isOff != 0, toolName) {
 				estList = append(estList, tps)
 			} else {
 				exactList = append(exactList, tps)
 			}
 		}
-		if e2e, ok := ResolveActivityEndToEndTps(outTok, reasTok, durMs, extraJSON); ok {
+		if e2e, ok := activityEndToEndTps(outTok, reasTok, durMs, usageComplete); ok {
 			e2eList = append(e2eList, e2e)
 		}
 	}
 	stats.ExactTpsSamples = len(exactList)
-	if p50, ok := MedianFloat64(exactList); ok {
+	if p50, ok := medianFloat64InPlace(exactList); ok {
 		stats.ExactP50Tps = p50
 	}
 	stats.EstimatedTpsSamples = len(estList)
-	if p50, ok := MedianFloat64(estList); ok {
+	if p50, ok := medianFloat64InPlace(estList); ok {
 		stats.EstimatedP50Tps = p50
 	}
-	if p50, ok := MedianFloat64(e2eList); ok {
+	if p50, ok := medianFloat64InPlace(e2eList); ok {
 		stats.P50E2eTps = p50
 	}
 }
