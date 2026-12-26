@@ -205,10 +205,12 @@ jobs:
             'TestDesktopNotificationTextIsData'
             'TestNativeDesktopNotificationLifecycleAndFailure'
           )
-          Invoke-AuditedTests './pkg/service' @(
-            'TestDesktopNotificationUsesServiceLifecycle'
+          Invoke-AuditedTests './pkg/service/internal/sysmetrics' @(
             'TestRuntimePerformanceNullableMetrics'
             'TestPerformanceMetricParsingRejectsInvalidSamples'
+          )
+          Invoke-AuditedTests './pkg/service' @(
+            'TestDesktopNotificationUsesServiceLifecycle'
             'TestSwitchAccountCloseCancelsWaitingTransaction'
             'TestNewStudioServiceConstructionIsInert'
           )
@@ -225,7 +227,8 @@ jobs:
             'TestUpdateResultRequiresSignatureMetadata'
             'TestLinuxSignedManualFallback'
             'TestInstallerLaunchIsNotInstallation'
-            'TestDownloaderSignaturePolicy'
+            'TestEmbeddedManifestResolutionAndRejection'
+            'TestDownloadEmbeddedManifestAndCacheReuse'
             'TestUpdateArtifactTrustLifecycle'
             'TestDownloaderRejectsUntrustedRedirect'
           )
