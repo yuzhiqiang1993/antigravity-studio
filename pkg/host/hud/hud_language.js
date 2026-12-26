@@ -8,12 +8,14 @@
   function normalizeHudLang(raw) {
     // 旧宿主未注入语言时首帧仍显示中文。显式语言先匹配完整标签，再按语种回退。
     if (!String(raw || "").trim()) return "zh-CN";
-    if (typeof raw === "string" && Object.prototype.hasOwnProperty.call(HUD_I18N, raw)) return raw;
     var tag = hudLocaleTag(raw);
-    var primary = tag.split("-")[0];
-    var languages = Object.keys(HUD_I18N);
-    return languages.find(function (lang) { return lang.toLowerCase() === tag; }) ||
-      languages.find(function (lang) { return lang.split("-")[0] === primary; }) || HUD_DEFAULT_LANGUAGE;
+    while (tag) {
+      if (Object.prototype.hasOwnProperty.call(HUD_LANGUAGE_TAGS, tag)) return HUD_LANGUAGE_TAGS[tag];
+      var end = tag.lastIndexOf("-");
+      if (end < 0) break;
+      tag = tag.slice(0, end);
+    }
+    return HUD_DEFAULT_LANGUAGE;
   }
 
   function readInitialHudLang() {

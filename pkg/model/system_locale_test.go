@@ -9,12 +9,16 @@ func TestResolveStudioDefaultLanguage(t *testing.T) {
 	}{
 		{"zh-CN", "zh-CN"},
 		{"zh_CN.UTF-8", "zh-CN"},
-		{"zh-TW", "zh-CN"},
+		{"zh-TW", "zh-TW"},
+		{"zh-HK", "zh-TW"},
+		{"zh_MO.UTF-8", "zh-TW"},
+		{"zh-Hant-HK", "zh-TW"},
+		{"zh-Hans-TW", "zh-CN"},
 		{"zh-Hans-CN", "zh-CN"},
 		{"en-US", "en-US"},
 		{"en_GB.UTF-8", "en-US"},
-		{"ja-JP", "en-US"},
-		{"ko_KR.UTF-8", "en-US"},
+		{"ja-JP", "ja"},
+		{"ko_KR.UTF-8", "ko"},
 		{"fr-FR", "en-US"},
 		{"", "en-US"},
 	}
@@ -34,9 +38,16 @@ func TestLocalizedMessageFallback(t *testing.T) {
 			t.Errorf("Text(%q) = %q, want %q", raw, got, want)
 		}
 	}
+	msg["zh-TW"] = "檔案"
+	if got := msg.Text("zh-Hant"); got != "檔案" {
+		t.Fatalf("unexpected traditional translation %q", got)
+	}
 	delete(msg, LanguageChinese)
 	if got := msg.Text("zh-CN"); got != "File" {
 		t.Fatalf("missing translation returned %q", got)
+	}
+	if got := ResolveToolActionLabelForLang("read_file", "ja-JP"); got != "ファイルを表示" {
+		t.Fatalf("unexpected tool label %q", got)
 	}
 	if got := ResolveToolActionLabelForLang("read_file", "xx-YY"); got != "View File" {
 		t.Fatalf("unknown language returned %q", got)

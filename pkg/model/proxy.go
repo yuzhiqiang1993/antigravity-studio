@@ -46,15 +46,45 @@ const (
 	StrategyRoundRobin    AccountSelectionStrategy = "ROUND_ROBIN"
 )
 
-var schedulingDisabled = LocalizedMessage{LanguageChinese: "调度已关闭", LanguageEnglish: "Scheduling off"}
+var schedulingDisabled = LocalizedMessage{
+	"zh-CN": "调度已关闭",
+	"en-US": "Scheduling off",
+	"zh-TW": "調度已關閉",
+	"ja":    "ルーティング無効",
+	"ko":    "라우팅 꺼짐",
+}
 
 func SchedulingDisabledLabel(lang string) string { return schedulingDisabled.Text(lang) }
 
 var strategyLabels = map[AccountSelectionStrategy]LocalizedMessage{
-	StrategyFailoverRelay: {LanguageChinese: "故障转移", LanguageEnglish: "Failover"},
-	StrategyResetFirst:    {LanguageChinese: "重置优先", LanguageEnglish: "Reset First"},
-	StrategyStickySession: {LanguageChinese: "粘性会话", LanguageEnglish: "Sticky Session"},
-	StrategyRoundRobin:    {LanguageChinese: "负载均衡", LanguageEnglish: "Round Robin"},
+	StrategyFailoverRelay: {
+		"zh-CN": "故障转移",
+		"en-US": "Failover",
+		"zh-TW": "容錯移轉",
+		"ja":    "自動切替",
+		"ko":    "장애 조치",
+	},
+	StrategyResetFirst: {
+		"zh-CN": "重置优先",
+		"en-US": "Reset First",
+		"zh-TW": "重設優先",
+		"ja":    "リセット順",
+		"ko":    "초기화 우선",
+	},
+	StrategyStickySession: {
+		"zh-CN": "粘性会话",
+		"en-US": "Sticky Session",
+		"zh-TW": "對話綁定",
+		"ja":    "接続先固定",
+		"ko":    "세션 고정",
+	},
+	StrategyRoundRobin: {
+		"zh-CN": "负载均衡",
+		"en-US": "Round Robin",
+		"zh-TW": "負載平衡",
+		"ja":    "負荷分散",
+		"ko":    "부하 분산",
+	},
 }
 
 // SelectionStrategyDisplayName 保留原有中文调用方的显示约定。

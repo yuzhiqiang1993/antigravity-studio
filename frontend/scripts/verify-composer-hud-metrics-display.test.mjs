@@ -371,7 +371,7 @@ test('composer_hud supports en-US initialization and hot language switching with
   assert.equal(enHud.querySelector('.agy-studio-hud-opt-tip-model').textContent, 'Use the default lightweight model');
   enEnv.window.__studioOnMetricsUpdate({ request_refresh: true, language: 'zh-HK' });
   enEnv.flushRAF();
-  assert.equal(enChip.textContent, '新会话');
+  assert.equal(enChip.textContent, '新對話');
   enEnv.window.__studioOnMetricsUpdate({ request_refresh: true, language: 'zhx' });
   enEnv.flushRAF();
   assert.equal(enChip.textContent, 'New Chat');

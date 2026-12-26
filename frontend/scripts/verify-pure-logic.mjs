@@ -56,7 +56,10 @@ async function main() {
   check('i18n day suffix', translateMessage('en-US', 'sessionsCleanupDaysShort', { days: 30 }), '30d');
 
   check('i18n missing webview language', dictionaryFor(undefined) === ZH_DICT, true);
-  check('i18n Chinese aliases', dictionaryFor(' ZH_Hant_HK.UTF-8 ') === ZH_DICT, true);
+  check('i18n Simplified Chinese', dictionaryFor('zh-Hans') === ZH_DICT, true);
+  check('i18n Traditional Chinese', dictionaryFor(' ZH_Hant_HK.UTF-8 ').commonSave, '儲存設定');
+  check('i18n Japanese', dictionaryFor('ja_JP.UTF-8').commonSave, '保存');
+  check('i18n Korean', dictionaryFor('ko-KR').commonSave, '저장');
   check('i18n English aliases', dictionaryFor('en_GB') === EN_DICT, true);
   check('i18n unsupported language', dictionaryFor('xx-YY') === EN_DICT, true);
   check('i18n exact primary tag', dictionaryFor('zhx') === EN_DICT, true);

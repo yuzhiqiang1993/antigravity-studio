@@ -52,7 +52,7 @@ func settingsSchema() mcpInputSchema {
 	mode := propString("official_default | inherit | custom")
 	model := propString("Model ID for custom mode")
 	return objectSchema(map[string]mcpProperty{
-		"language": propString("zh-CN or en-US"), "title_model": propString("Title model, empty restores default"), "hud_optimize_model": propString("Optimizer model, empty restores default"),
+		"language": propString("Studio display language (zh-CN, zh-TW, en-US, ja, ko)"), "title_model": propString("Title model, empty restores default"), "hud_optimize_model": propString("Optimizer model, empty restores default"),
 		"subagent":     {Type: "object", Properties: map[string]mcpProperty{"mode": mode, "model_id": model, "role": propString("Change only research, coder, auditor, browser, image, self, or type:Name"), "remove": propBool("Remove only the named rule")}},
 		"guardian":     {Type: "object", Properties: map[string]mcpProperty{"mode": mode, "model_id": model}},
 		"host_path":    {Type: "object", Properties: map[string]mcpProperty{"host": propString("app, ide, vscode or cli"), "path": propString("Installation path"), "clear": propBool("Explicitly clear path")}, Required: []string{"host"}},

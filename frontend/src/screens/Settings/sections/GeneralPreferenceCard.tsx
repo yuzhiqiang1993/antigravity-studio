@@ -10,7 +10,7 @@ import { type ThemePaletteId, normalizePaletteId } from '../../../theme/tokens';
 import { Palettes } from '../../../theme/palettes';
 import { configSaveErrorMessage, runConfigSave } from '../../../utils/configSave';
 import { SettingsDivider, SettingsPanel, SettingTile } from '../../../components/ui/SettingRow';
-import { StudioSegmented } from '../../../components/ui/StudioSegmented';
+import { StudioSelect } from '../../../components/ui/StudioMenu';
 import { StudioSwitch } from '../../../components/ui/StudioSwitch';
 
 /** Studio 内置四款主题色：极简白 / 绯红 / 翡翠绿 / 海蓝。 */
@@ -316,11 +316,13 @@ export function AppearancePreferenceCard({ onUpdateConfig }: AppearancePreferenc
           title={s.settingsLanguage}
           description={s.settingsLanguageDescription}
         >
-          <StudioSegmented<SupportedLanguage>
+          <StudioSelect<SupportedLanguage>
             size="sm"
+            align="right"
+            minWidth={140}
             value={language}
             onChange={(value) => void setLanguage(value)}
-            options={[...LANGUAGE_OPTIONS]}
+            options={LANGUAGE_OPTIONS}
           />
         </SettingTile>
 

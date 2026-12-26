@@ -268,24 +268,25 @@ type ComposerHUDPerfMetrics struct {
 
 // ComposerHUDRoutingMetrics 宿主 HUD 展示的全链路调度与模型路由信息
 type ComposerHUDRoutingMetrics struct {
-	Strategy         string `json:"strategy,omitempty"`
-	StrategyLabel    string `json:"strategy_label,omitempty"`
-	IsOfficial       bool   `json:"is_official"`
-	IsRelayed        bool   `json:"is_relayed,omitempty"`
-	AccountEmail     string `json:"account_email,omitempty"`
-	HostAccountEmail string `json:"host_account_email,omitempty"`
-	ProviderName     string `json:"provider_name,omitempty"`
-	QuotaBadge       string `json:"quota_badge,omitempty"`
-	RequestedModelID string `json:"requested_model_id,omitempty"`
-	RuntimeModelID   string `json:"runtime_model_id,omitempty"`
-	UpstreamModelID  string `json:"upstream_model_id,omitempty"`
-	ResponseModelID  string `json:"response_model_id,omitempty"`
-	DisplayModel     string `json:"display_model,omitempty"`
-	DecisionReason   string `json:"decision_reason,omitempty"`
-	DecisionRaw      string `json:"decision_raw,omitempty"`
-	RetryCount       int    `json:"retry_count,omitempty"`
-	InheritedFromL1  bool   `json:"inherited_from_l1,omitempty"`
-	StatusCode       int    `json:"status_code,omitempty"`
+	Strategy          string `json:"strategy,omitempty"`
+	StrategyLabel     string `json:"strategy_label,omitempty"`
+	IsOfficial        bool   `json:"is_official"`
+	IsRelayed         bool   `json:"is_relayed,omitempty"`
+	AccountEmail      string `json:"account_email,omitempty"`
+	HostAccountEmail  string `json:"host_account_email,omitempty"`
+	ProviderName      string `json:"provider_name,omitempty"`
+	QuotaBadge        string `json:"quota_badge,omitempty"`
+	RequestedModelID  string `json:"requested_model_id,omitempty"`
+	RuntimeModelID    string `json:"runtime_model_id,omitempty"`
+	UpstreamModelID   string `json:"upstream_model_id,omitempty"`
+	ResponseModelID   string `json:"response_model_id,omitempty"`
+	DisplayModel      string `json:"display_model,omitempty"`
+	DecisionReason    string `json:"decision_reason,omitempty"`
+	DecisionReasonKey string `json:"decision_reason_key,omitempty"`
+	DecisionRaw       string `json:"decision_raw,omitempty"`
+	RetryCount        int    `json:"retry_count,omitempty"`
+	InheritedFromL1   bool   `json:"inherited_from_l1,omitempty"`
+	StatusCode        int    `json:"status_code,omitempty"`
 }
 
 // ComposerHUDSubagentItem 宿主 HUD 展示的单个所属子代理实时与累计状态

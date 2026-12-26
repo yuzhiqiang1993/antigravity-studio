@@ -126,7 +126,7 @@ test('composer_hud file actions: right-click file link opens menu, supports reve
   assert.match(menu.textContent, /Copy All Files in Message \(2\)/);
   env.window.__studioOnMetricsUpdate({ request_refresh: true, language: 'ZH_Hant_TW.UTF-8' });
   env.flushRAF();
-  assert.match(menu.textContent, /在 Finder 中显示/);
+  assert.match(menu.textContent, /在 Finder 中顯示/);
   assert.equal(env.bridgeCalls.filter(c => c.action === 'file_action_inspect').length, 2);
   const iinaBtn = menu.querySelectorAll('.agy-studio-hud-fm-item').find((el) => el.textContent.includes('IINA'));
   assert.ok(iinaBtn, 'Open With submenu should render associated apps');
@@ -145,6 +145,8 @@ test('composer_hud file actions: right-click file link opens menu, supports reve
   const toast = env.document.querySelector('.agy-studio-hud-file-toast');
   assert.ok(toast && toast.classList.contains('is-visible') && toast.textContent.includes('IINA'));
 
+  env.window.__studioOnMetricsUpdate({ request_refresh: true, language: 'zh-CN' });
+  env.flushRAF();
   // 再次右键并点击批量复制
   dispatchContextMenu(env, link1);
   const batchBtn = menu.querySelectorAll('.agy-studio-hud-fm-item').find((el) => el.textContent.includes('复制本条消息全部文件 (2)'));

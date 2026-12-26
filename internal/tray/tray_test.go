@@ -103,9 +103,13 @@ func TestTraySnapshotLanguage(t *testing.T) {
 	if got := buildTraySnapshot(in).ToolTip; got != "Antigravity Studio · Reset First · 1 session · Latency 1.20s" {
 		t.Fatalf("unexpected English tooltip %q", got)
 	}
-	in.Config.Language = "zh-Hant"
+	in.Config.Language = "zh-Hans"
 	if got := buildTraySnapshot(in).ToolTip; got != "Antigravity Studio · 重置优先 · 1 个会话 · 耗时 1.20s" {
 		t.Fatalf("unexpected Chinese tooltip %q", got)
+	}
+	in.Config.Language = "zh-Hant"
+	if got := buildTraySnapshot(in).ToolTip; got != "Antigravity Studio · 重設優先 · 1 個對話 · 耗時 1.20s" {
+		t.Fatalf("unexpected Traditional Chinese tooltip %q", got)
 	}
 }
 

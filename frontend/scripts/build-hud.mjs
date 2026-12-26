@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import languages from '../../pkg/model/studio_languages.json' with { type: 'json' };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -17,10 +18,14 @@ export const REPO_ROOT = resolve(__dirname, '../..');
 export const HUD_DIR = resolve(REPO_ROOT, 'pkg/host/hud');
 export const HUD_OUTPUT_PATH = resolve(REPO_ROOT, 'pkg/host/composer_hud.js');
 
+// 注入脚本不依赖模块加载器，在构建时展开与主窗口共用的语言标签。
+export const HUD_LANGUAGE_TAGS = Object.fromEntries(Object.entries(languages).flatMap(
+  ([language, { aliases }]) => [language, ...aliases].map(tag => [tag.toLowerCase(), language]),
+));
+
 export const HUD_PART_FILES = [
   'hud_language.js',
-  'hud_messages_zh_cn.js',
-  'hud_messages_en_us.js',
+  ...Object.keys(languages).map(tag => `hud_messages_${tag.toLowerCase().replaceAll('-', '_')}.js`),
   'core.js',
   'theme_adapt.js',
   'conversation.js',
@@ -191,6 +196,7 @@ export function assembleHudSource() {
     '(function () {',
     '  "use strict";',
     '',
+    `  var HUD_LANGUAGE_TAGS = ${JSON.stringify(HUD_LANGUAGE_TAGS)};`,
     ...bodyChunks.flatMap((chunk) => [chunk, '']),
     '})();',
     '',
