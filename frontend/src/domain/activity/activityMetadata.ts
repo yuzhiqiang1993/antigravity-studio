@@ -18,6 +18,7 @@ export function parseActivityExtraMetadata(raw?: string | null): ActivityMetadat
 export interface ActivityPurposeDetail {
   subtype?: string;
   promptOptimizeOperationId?: string;
+  promptPredictionOperationId?: string;
   titleGenerationOperationId?: string;
   pendingTool?: string;
   pendingTarget?: string;
@@ -70,6 +71,7 @@ export function parseActivityPurposeDetail(
   const detail: ActivityPurposeDetail = {
     subtype: str('purpose_subtype'),
     promptOptimizeOperationId: str('prompt_optimize_operation_id'),
+    promptPredictionOperationId: str('prompt_prediction_operation_id'),
     titleGenerationOperationId: str('title_generation_operation_id'),
     pendingTool: str('pending_tool'),
     pendingTarget: str('pending_target'),

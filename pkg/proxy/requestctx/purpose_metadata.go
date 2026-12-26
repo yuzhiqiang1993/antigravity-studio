@@ -23,6 +23,7 @@ var (
 type PurposeMetadata struct {
 	PurposeSubtype               string   `json:"purpose_subtype,omitempty"`
 	PromptOptimizeOperationID    string   `json:"prompt_optimize_operation_id,omitempty"`
+	PromptPredictionOperationID  string   `json:"prompt_prediction_operation_id,omitempty"`
 	TitleGenerationOperationID   string   `json:"title_generation_operation_id,omitempty"`
 	PendingTool                  string   `json:"pending_tool,omitempty"`
 	PendingTarget                string   `json:"pending_target,omitempty"`
@@ -69,6 +70,8 @@ func (info RequestPurposeInfo) Metadata() PurposeMetadata {
 	switch info.CompressionState {
 	case CompressionStatePromptOptimize:
 		meta.PromptOptimizeOperationID = info.OperationID
+	case CompressionStatePromptPrediction:
+		meta.PromptPredictionOperationID = info.OperationID
 	case CompressionStateTitleGeneration:
 		meta.TitleGenerationOperationID = info.OperationID
 	}

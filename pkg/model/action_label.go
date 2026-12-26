@@ -109,6 +109,7 @@ func toolActionLabel(toolName, lang string) (string, bool) {
 func IsAuxiliaryCompressionState(state string) bool {
 	switch state {
 	case "prompt_optimize",
+		"prompt_prediction",
 		"compression_task",
 		"agent_monitoring",
 		"web_search",

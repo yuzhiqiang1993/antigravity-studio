@@ -217,6 +217,9 @@ export const ActivityPurposeSection: React.FC<PurposeProps> = (props) => {
           )}
         </>
       )}
+      {compression === 'prompt_prediction' && purpose?.promptPredictionOperationId && (
+        <DetailRow name={s.activityPromptPredictionOperationId} value={purpose.promptPredictionOperationId} mono />
+      )}
       {isStudioTitleGen && (
         <>
           <p className="text-xs leading-relaxed" style={{ color: TEXT_SECONDARY }}>

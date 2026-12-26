@@ -30,11 +30,20 @@ func isStudioAuxiliaryHeader(r *http.Request) (string, bool) {
 		return "", false
 	}
 	switch p := strings.TrimSpace(r.Header.Get(model.HeaderStudioRequestPurpose)); p {
-	case string(requestctx.CompressionStatePromptOptimize), string(requestctx.CompressionStateTitleGeneration):
+	case string(requestctx.CompressionStatePromptOptimize), string(requestctx.CompressionStatePromptPrediction), string(requestctx.CompressionStateTitleGeneration):
 		return p, true
 	default:
 		return "", false
 	}
+}
+
+func isPromptPredictionRequest(r *http.Request) bool {
+	purpose, _ := isStudioAuxiliaryHeader(r)
+	return purpose == string(requestctx.CompressionStatePromptPrediction)
+}
+
+func isPromptPredictionLog(log *model.ActivityLog) bool {
+	return log.CompressionState != nil && *log.CompressionState == string(requestctx.CompressionStatePromptPrediction)
 }
 
 func isStudioSessionTitleActivityLog(log *model.ActivityLog) bool {
@@ -51,9 +60,10 @@ func isStudioSessionTitleActivityLog(log *model.ActivityLog) bool {
 }
 
 // applyActivityMetrics 只映射公共指标；归因、计价、终态和官方 TTFT 回退由调用方保留。
-// 普通请求保持历史零值语义；Studio 辅助请求（提示词优化、会话标题生成）的缺失上游用量保持 nil。
+// 普通请求保持历史零值语义；Studio 辅助请求的缺失上游用量保持 nil。
 func applyActivityMetrics(log *model.ActivityLog, metrics *sse.SSEMetrics, preserveUnknownOpt ...bool) {
-	preserveUnknown := (log.CompressionState != nil && *log.CompressionState == string(requestctx.CompressionStatePromptOptimize)) ||
+	prediction := isPromptPredictionLog(log)
+	preserveUnknown := prediction || (log.CompressionState != nil && *log.CompressionState == string(requestctx.CompressionStatePromptOptimize)) ||
 		isStudioSessionTitleActivityLog(log)
 	totalTokens := 0
 	if !preserveUnknown {
@@ -74,7 +84,7 @@ func applyActivityMetrics(log *model.ActivityLog, metrics *sse.SSEMetrics, prese
 	log.GenerationDurationMs = &metrics.GenerationDurationMs
 	log.InputTokens = &metrics.InputTokens
 	log.OutputTokens = &metrics.OutputTokens
-	if metrics.ToolCallName != "" {
+	if !prediction && metrics.ToolCallName != "" {
 		name := metrics.ToolCallName
 		log.ToolCallName = &name
 	}
@@ -162,7 +172,7 @@ func (s *Server) recordPendingActivity(reqID, method, path, sessionID, clientSou
 // captureActivityPayload 按开发者模式决定是否采集请求/响应原文
 // 体积上限为单侧 16KB，超出截断。
 func (s *Server) captureActivityPayload(enabled bool, request *http.Request, reqBody []byte, respHeaders map[string]string, respBody []byte) *model.ActivityPayload {
-	if !enabled || s.activityStore == nil {
+	if !enabled || s.activityStore == nil || isPromptPredictionRequest(request) {
 		return nil
 	}
 	const maxCapture = 16 * 1024
@@ -270,13 +280,16 @@ func (s *Server) enqueueActivity(log *model.ActivityLog, payload *model.Activity
 	if s.activityStore == nil || log == nil {
 		return
 	}
-	if log.ErrorMessage != nil {
+	if isPromptPredictionLog(log) {
+		log.HasPayload, payload = false, nil
+		if log.ErrorMessage != nil {
+			log.ErrorMessage = new("Next prompt prediction failed")
+		}
+	} else if log.ErrorMessage != nil {
 		if log.CompressionState != nil && *log.CompressionState == string(requestctx.CompressionStatePromptOptimize) {
-			message := "Prompt optimization failed; upstream details omitted"
-			log.ErrorMessage = &message
+			log.ErrorMessage = new("Prompt optimization failed; upstream details omitted")
 		} else if isStudioSessionTitleActivityLog(log) {
-			message := "Session title generation failed; upstream details omitted"
-			log.ErrorMessage = &message
+			log.ErrorMessage = new("Session title generation failed; upstream details omitted")
 		}
 	}
 	if !s.activityPersistenceEnabled() {
@@ -294,7 +307,7 @@ func (s *Server) activityUsageMetadata(modelID string, identity *model.ActivityM
 	if metrics == nil {
 		return metadata
 	}
-	if len(metrics.ToolCalls) > 0 {
+	if purpose.CompressionState != requestctx.CompressionStatePromptPrediction && len(metrics.ToolCalls) > 0 {
 		metadata.ToolCalls = metrics.ToolCalls
 	}
 	if metrics.SpeedMetricsVersion == sse.SpeedMetricsVersionGeneration &&

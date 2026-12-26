@@ -167,6 +167,10 @@ func (s *Server) executeBYOKWithRetries(
 	targetUpstreamModelID, sessionID, thoughtScopeKey string,
 	sendUpstream func([]byte, string) (*http.Response, *byokSendError),
 ) (*http.Response, []byte) {
+	// 自动预测每轮只发一次，不能因为参数或媒体兼容性问题再次消耗额度。
+	if isPromptPredictionRequest(r) {
+		return upstreamResp, upstreamBody
+	}
 	attemptRetry := func(nextBody []byte, reason string) bool {
 		// 有界保存错误正文供失败回退；必须先释放旧连接，再发送重试请求。
 		restoreBody, readErr := readLimitedBody(upstreamResp.Body, maxOfficialErrorBodyBytes)

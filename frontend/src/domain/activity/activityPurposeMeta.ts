@@ -11,6 +11,7 @@ import { parseCompressionState } from './endpointClassifier.ts';
 const COMPRESSION_KEYS: Partial<Record<string, I18nKey>> = {
   compression_task: 'activityContextCompressionTaskDesc',
   prompt_optimize: 'activityContextPromptOptimizeDesc',
+  prompt_prediction: 'activityContextPromptPredictionDesc',
   compressed: 'activityContextCompressedDesc',
   title_generation: 'activityContextTitleGenDesc',
   chapter_title: 'activityContextChapterTitleDesc',
@@ -27,6 +28,7 @@ function resolveTriggerAndVerdict(
   s: I18nDictionary,
 ): { purposeTriggerReason: string; verdictText: string } {
   const triggerByCompression: Partial<Record<string, string>> = {
+    prompt_prediction: s.activityPromptPredictionTrigger,
     title_generation: s.activityTriggerTitleGeneration,
     chapter_title: s.activityTriggerChapterTitle,
     compression_task: s.activityTriggerCompression,
@@ -120,6 +122,7 @@ export function resolveActivityPurposeMeta(
     compression === 'terminal_classifier' ||
     compression === 'compression_task' ||
     compression === 'prompt_optimize' ||
+    compression === 'prompt_prediction' ||
     Boolean(compressionMetrics) ||
     Boolean(purpose?.subagentTask) ||
     Boolean(purpose?.pendingTarget);

@@ -22,6 +22,7 @@ const (
 	CompressionStateTerminalClassifier ContextCompressionState = "terminal_classifier"
 	CompressionStateWebSearch          ContextCompressionState = "web_search"
 	CompressionStatePromptOptimize     ContextCompressionState = "prompt_optimize"
+	CompressionStatePromptPrediction   ContextCompressionState = "prompt_prediction"
 	CompressionStateImageGeneration    ContextCompressionState = "image_generation"
 )
 
@@ -95,8 +96,8 @@ func IsAuxiliaryTask(state ContextCompressionState) bool {
 // StudioSessionTitlePurposeSubtype 标识 Studio 后台会话标题生成请求的用途子类型。
 const StudioSessionTitlePurposeSubtype = "studio_session_title"
 
-// IsStudioAuxiliaryPurposeInfo 判定是否属于 Studio 内部辅助请求（提示词优化或会话标题生成）。
+// IsStudioAuxiliaryPurposeInfo 判定是否属于 Studio 内部辅助请求。
 func IsStudioAuxiliaryPurposeInfo(info RequestPurposeInfo) bool {
-	return info.CompressionState == CompressionStatePromptOptimize ||
+	return info.CompressionState == CompressionStatePromptOptimize || info.CompressionState == CompressionStatePromptPrediction ||
 		(info.CompressionState == CompressionStateTitleGeneration && info.PurposeSubtype == StudioSessionTitlePurposeSubtype)
 }

@@ -77,11 +77,12 @@ func (s *Server) resolveRequestSessionContext(
 	if clientSource == "" {
 		clientSource = s.detectClientSource(r, sessionID)
 	}
-	isMonitoring := compressionState == requestctx.CompressionStateAgentMonitoring
-	isSubagent := !isMonitoring && s.detectIsSubagent(r, sessionID, bodyBytes)
+	// 预测正文包含会话摘录，不把引用的子代理信息当作本次任务或提取到日志里。
+	skipSubagent := compressionState == requestctx.CompressionStateAgentMonitoring || compressionState == requestctx.CompressionStatePromptPrediction
+	isSubagent := !skipSubagent && s.detectIsSubagent(r, sessionID, bodyBytes)
 	parentSessionID := ""
 	subTypeName, subRole := readSubagentHeaderMeta(r)
-	if sessionID != "" && !isMonitoring {
+	if sessionID != "" && !skipSubagent {
 		ident := s.resolveSubagentIdentity(sessionID)
 		parentSessionID = ident.ParentSessionID
 		isSubagent = isSubagent || ident.IsSubagent || parentSessionID != ""

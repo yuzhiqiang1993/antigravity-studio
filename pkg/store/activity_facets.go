@@ -28,7 +28,7 @@ type SessionTokenStats struct {
 
 // QuerySessionTokenStats 按 session_id 汇总累计 Token 并提取该会话最新一轮有效主对话请求的上下文水位。
 //
-// 上下文水位排除子代理 (is_subagent=1) 与辅助任务 (title_generation/chapter_title/agent_monitoring/web_search/terminal_classifier/compression_task/prompt_optimize)，
+// 自动预测的消耗仅计入独立请求与全局用量。上下文水位排除子代理与辅助任务，
 // 避免生成会话标题等百级 Token 的后台请求冲掉真实长对话上下文。
 func (s *ActivityStore) QuerySessionTokenStats() (map[string]SessionTokenStats, error) {
 	rows, err := s.db.Query(`
@@ -42,6 +42,7 @@ func (s *ActivityStore) QuerySessionTokenStats() (map[string]SessionTokenStats, 
 		       END)
 		FROM activity_logs
 		WHERE session_id IS NOT NULL AND session_id <> ''
+		  AND coalesce(lower(compression_state), '') <> 'prompt_prediction'
 		GROUP BY session_id`)
 	if err != nil {
 		return nil, err

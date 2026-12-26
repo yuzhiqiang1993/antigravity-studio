@@ -86,7 +86,7 @@ func (a *byokActivity) register(r *http.Request, bodyBytes []byte, requestedMode
 }
 
 func (a *byokActivity) publish() {
-	if registry := a.s.inFlightRegistry; registry != nil {
+	if registry := a.s.inFlightRegistry; registry != nil && a.reqID != "" {
 		registry.UpdateAttribution(a.reqID, "", "", a.route == nil, a.attribution)
 	}
 }
@@ -162,6 +162,10 @@ func (a *byokActivity) settle(r *http.Request, bodyBytes []byte, forwardRes byok
 	duration := time.Since(a.start).Milliseconds()
 
 	if s.activityStore != nil {
+		logID := a.reqID
+		if logID == "" {
+			logID = s.nextRequestID()
+		}
 		errMsg, errSrc := "", ""
 		if statusCode >= 400 || upstreamErrorSource != nil {
 			errMsg = fmt.Sprintf("上游返回状态码 %d", statusCode)
@@ -179,7 +183,7 @@ func (a *byokActivity) settle(r *http.Request, bodyBytes []byte, forwardRes byok
 			responseErrorMessage = "上游流返回错误事件"
 		}
 		recorder.RecordTerminal(terminalActivityParams{
-			ReqID:               a.reqID,
+			ReqID:               logID,
 			Request:             r,
 			Path:                r.URL.Path,
 			BodyBytes:           bodyBytes,
@@ -206,6 +210,7 @@ func (a *byokActivity) settle(r *http.Request, bodyBytes []byte, forwardRes byok
 			ResponseErrorMsg:    responseErrorMessage,
 		})
 	}
-
-	recorder.EmitTopologyEnd(a.reqID, a.modelID, duration)
+	if a.reqID != "" {
+		recorder.EmitTopologyEnd(a.reqID, a.modelID, duration)
+	}
 }

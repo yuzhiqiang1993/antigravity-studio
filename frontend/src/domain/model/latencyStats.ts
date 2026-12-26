@@ -84,11 +84,11 @@ function pickString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
 
-/** 成功请求（2xx / 3xx），排除 Studio 自身的提示词优化和会话标题生成。 */
+/** 成功请求（2xx / 3xx），排除 Studio 自身的辅助任务。 */
 function isSuccess(log: LatencyLogLike): boolean {
   if (!(log.status_code >= 200 && log.status_code < 400)) return false;
   const state = log.compression_state?.trim().toLowerCase();
-  if (state === 'prompt_optimize') return false;
+  if (state === 'prompt_optimize' || state === 'prompt_prediction') return false;
   return state !== 'title_generation' ||
     (log.path?.trim().toLowerCase() !== '/studio/session-title' && !log.extra_metadata_json?.includes('"studio_session_title"'));
 }

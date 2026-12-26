@@ -66,7 +66,7 @@ func TestRecentSessionActivityFiltersAndOrdering(t *testing.T) {
 	for i := range 32 {
 		insert(fmt.Sprintf("main-%02d", i), int64(i/2), sessionID, "", false, nil)
 	}
-	for _, state := range []string{"TITLE_GENERATION", "chapter_title", "agent_monitoring", "web_search", "terminal_classifier", "compression_task", "prompt_optimize"} {
+	for _, state := range []string{"TITLE_GENERATION", "chapter_title", "agent_monitoring", "web_search", "terminal_classifier", "compression_task", "prompt_optimize", "prompt_prediction"} {
 		insert(state, 100, sessionID, state, false, nil)
 	}
 	insert("linked-subagent", 100, sessionID, "", true, new(`{"parent_session_id":"parent"}`))
@@ -113,8 +113,8 @@ func TestActivitySearchIncludesPromptOptimization(t *testing.T) {
 		t.Helper()
 		_, err := reader.DB().Exec(`INSERT INTO activity_logs
 			(id, timestamp, method, path, status_code, duration_ms, session_id, client_source, compression_state, input_tokens, extra_metadata_json)
-			VALUES (?, ?, 'POST', ?, 200, 1000, ?, ?, ?, 0, '{"purpose_subtype":"prompt_optimize","prompt_optimize_operation_id":"operation-1"}')`,
-			id, timestamp, path, session, client, state)
+			VALUES (?, ?, 'POST', ?, 200, 1000, ?, ?, ?, 0, json_object('purpose_subtype', ?))`,
+			id, timestamp, path, session, client, state, state)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -125,6 +125,13 @@ func TestActivitySearchIncludesPromptOptimization(t *testing.T) {
 	page, err := reader.QueryLogsMulti(1, 50, "提示词优化", "", 0, &model.ActivityLogFilter{OnlyAiChat: true})
 	if err != nil || page.Total != 2 || len(page.Items) != 2 || page.Items[0].ID != "byok" || page.Items[1].ID != "official" {
 		t.Fatalf("default AI search lost optimization logs: %+v, %v", page, err)
+	}
+
+	insert("prediction-official", 103, "session", "app", "prompt_prediction", "/studio/prompt-prediction")
+	insert("prediction-byok", 104, "session", "app", "prompt_prediction", "/v1/chat/completions")
+	predictions, err := reader.QueryLogsMulti(1, 50, "下一句预测", "", 0, &model.ActivityLogFilter{OnlyAiChat: true})
+	if err != nil || predictions.Total != 2 || predictions.Statistics.DurationSamples != 0 {
+		t.Fatalf("预测记录须可独立搜索且不计入主会话耗时: %+v, %v", predictions, err)
 	}
 
 	// Studio 主动发起的会话标题生成（官方直连与 BYOK）对齐提示词优化：在 OnlyAiChat 中可见，同时宿主普通 title-gen 仍排除。
@@ -146,6 +153,9 @@ func TestActivitySearchIncludesPromptOptimization(t *testing.T) {
 	}
 	if titlePage.Statistics.DurationSamples != 0 {
 		t.Fatalf("studio title logs should not enter duration samples: %+v", titlePage.Statistics)
+	}
+	if steps, err := reader.CountHUDCompletedSteps(t.Context(), "session"); err != nil || steps != 1 {
+		t.Fatalf("主会话只有一步，HUD 统计为 %d，错误 %v", steps, err)
 	}
 }
 

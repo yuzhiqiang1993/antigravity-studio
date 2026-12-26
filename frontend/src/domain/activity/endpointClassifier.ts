@@ -60,6 +60,7 @@ export function parseCompressionState(value?: string | null): ContextCompression
     case 'compressed':
     case 'compression_task':
     case 'prompt_optimize':
+    case 'prompt_prediction':
     case 'title_generation':
     case 'chapter_title':
     case 'agent_monitoring':
@@ -80,6 +81,7 @@ export function buildCompressionFilterLabels(language?: string): Record<string, 
     agent_monitoring: pick('agent_monitoring'),
     compression_task: pick('compression_task'),
     prompt_optimize: pick('prompt_optimize'),
+    prompt_prediction: pick('prompt_prediction'),
     title_generation: pick('title_generation'),
     chapter_title: pick('chapter_title'),
     terminal_classifier: pick('terminal_classifier'),
@@ -111,6 +113,11 @@ const ENDPOINTS: readonly {
     matches: (path) => path === 'studio/prompt-optimize',
     category: 'ai_chat',
     name: 'activityEndpointPromptOptimize', description: 'activityContextPromptOptimizeDesc',
+  },
+  {
+    matches: (path) => path === 'studio/prompt-prediction',
+    category: 'ai_chat',
+    name: 'composerHudPredictionLabel', description: 'activityContextPromptPredictionDesc',
   },
   {
     matches: (path) => path === 'studio/session-title',
@@ -208,6 +215,7 @@ export type ActivityEndpointVisualCategory =
   | 'agent_monitoring'
   | 'compression_task'
   | 'prompt_optimize'
+  | 'prompt_prediction'
   | 'title_generation'
   | 'chapter_title'
   | 'terminal_classifier'

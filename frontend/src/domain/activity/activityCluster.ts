@@ -16,7 +16,8 @@ export interface ActivityClusterGroup<T extends Row> {
 function resolveSessionHeader(entries: Row[]): ActivityStreamRowItem {
   // 优先使用已解析路由的主会话行。即使主会话仍在等待，也不要让子代理或辅助任务代表整组。
   const isPrimary = ({ item }: Row) =>
-    !item.isSubagent && item.visualCategory !== 'prompt_optimize' && item.visualCategory !== 'title_generation';
+    !item.isSubagent && item.visualCategory !== 'prompt_optimize' &&
+    item.visualCategory !== 'prompt_prediction' && item.visualCategory !== 'title_generation';
   const isResolved = ({ item }: Row) =>
     item.statusTone !== 'pending' && Boolean(item.upstreamModel || item.routedAccount || item.providerName);
   const header = (
