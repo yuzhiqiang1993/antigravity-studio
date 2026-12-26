@@ -19,20 +19,11 @@ func (s *Service) CreateManagedProfile(req model.CreateManagedBrowserProfileRequ
 		return model.ManagedBrowserProfile{}, fmt.Errorf("profile name and browser id are required")
 	}
 
-	proxyMode, customProxy, err := normalizeProxyInput(req.ProxyMode, req.CustomProxy)
-	if err != nil {
-		return model.ManagedBrowserProfile{}, err
-	}
-	tzMode, tzValue, langValue, extraArgs, err := normalizeEnvGuardInput(req.TimezoneMode, req.Timezone, req.Language, req.ExtraArgs)
-	if err != nil {
-		return model.ManagedBrowserProfile{}, err
-	}
-	fpMode := model.NormalizeBrowserFingerprintMode(req.FingerprintMode)
-	fpSeed, err := model.ValidateBrowserFingerprintSeed(req.FingerprintSeed)
-	if err != nil {
-		return model.ManagedBrowserProfile{}, err
-	}
-	fpOverride, err := normalizeFingerprintOverrideInput(req.FingerprintOverride)
+	settings, err := normalizeProfileSettings(model.ManagedBrowserProfile{
+		ProxyMode: req.ProxyMode, CustomProxy: req.CustomProxy,
+		TimezoneMode: req.TimezoneMode, Timezone: req.Timezone, Language: req.Language, ExtraArgs: req.ExtraArgs,
+		FingerprintMode: req.FingerprintMode, FingerprintSeed: req.FingerprintSeed, FingerprintOverride: req.FingerprintOverride,
+	})
 	if err != nil {
 		return model.ManagedBrowserProfile{}, err
 	}
@@ -60,25 +51,11 @@ func (s *Service) CreateManagedProfile(req model.CreateManagedBrowserProfileRequ
 		})
 	}
 
-	now := nowMillis()
-	created := model.ManagedBrowserProfile{
-		ID:                  profileID,
-		Name:                name,
-		BrowserID:           browserID,
-		ProxyMode:           proxyMode,
-		CustomProxy:         customProxy,
-		TimezoneMode:        tzMode,
-		Timezone:            tzValue,
-		Language:            langValue,
-		FingerprintMode:     fpMode,
-		FingerprintSeed:     fpSeed,
-		FingerprintOverride: fpOverride,
-		ExtraArgs:           extraArgs,
-		DirectoryPath:       dirField,
-		Note:                strings.TrimSpace(req.Note),
-		CreatedAt:           now,
-		UpdatedAt:           now,
-	}
+	created := settings
+	created.ID, created.Name, created.BrowserID = profileID, name, browserID
+	created.DirectoryPath, created.Note = dirField, strings.TrimSpace(req.Note)
+	created.CreatedAt = nowMillis()
+	created.UpdatedAt = created.CreatedAt
 	if err := s.saveBrowserConfig(func(cfg *model.ExternalBrowserConfig) error {
 		cfg.ManagedProfiles = append(cfg.ManagedProfiles, created)
 		if bindAccID != "" {
@@ -168,6 +145,26 @@ func ensureProfileBrowserAvailable(custom []model.CustomBrowserEntry, browserID 
 		}
 	}
 	return fmt.Errorf("browser %q is unavailable", browserID)
+}
+
+// 创建和更新共用一组输入校验。目录、账号绑定和跨设备身份在调用方单独处理。
+func normalizeProfileSettings(p model.ManagedBrowserProfile) (model.ManagedBrowserProfile, error) {
+	var err error
+	p.ProxyMode, p.CustomProxy, err = normalizeProxyInput(p.ProxyMode, p.CustomProxy)
+	if err != nil {
+		return model.ManagedBrowserProfile{}, err
+	}
+	p.TimezoneMode, p.Timezone, p.Language, p.ExtraArgs, err = normalizeEnvGuardInput(p.TimezoneMode, p.Timezone, p.Language, p.ExtraArgs)
+	if err != nil {
+		return model.ManagedBrowserProfile{}, err
+	}
+	p.FingerprintMode = model.NormalizeBrowserFingerprintMode(p.FingerprintMode)
+	p.FingerprintSeed, err = model.ValidateBrowserFingerprintSeed(p.FingerprintSeed)
+	if err != nil {
+		return model.ManagedBrowserProfile{}, err
+	}
+	p.FingerprintOverride, err = normalizeFingerprintOverrideInput(p.FingerprintOverride)
+	return p, err
 }
 
 func normalizeProxyInput(rawMode model.BrowserProxyMode, rawCustom *model.BrowserCustomProxy) (model.BrowserProxyMode, *model.BrowserCustomProxy, error) {
@@ -262,20 +259,11 @@ func (s *Service) UpdateManagedProfile(req model.UpdateManagedBrowserProfileRequ
 	if id == "" || name == "" {
 		return model.ManagedBrowserProfile{}, fmt.Errorf("profile id and name are required")
 	}
-	proxyMode, customProxy, err := normalizeProxyInput(req.ProxyMode, req.CustomProxy)
-	if err != nil {
-		return model.ManagedBrowserProfile{}, err
-	}
-	tzMode, tzValue, langValue, extraArgs, err := normalizeEnvGuardInput(req.TimezoneMode, req.Timezone, req.Language, req.ExtraArgs)
-	if err != nil {
-		return model.ManagedBrowserProfile{}, err
-	}
-	fpMode := model.NormalizeBrowserFingerprintMode(req.FingerprintMode)
-	fpSeed, err := model.ValidateBrowserFingerprintSeed(req.FingerprintSeed)
-	if err != nil {
-		return model.ManagedBrowserProfile{}, err
-	}
-	fpOverride, err := normalizeFingerprintOverrideInput(req.FingerprintOverride)
+	settings, err := normalizeProfileSettings(model.ManagedBrowserProfile{
+		ProxyMode: req.ProxyMode, CustomProxy: req.CustomProxy,
+		TimezoneMode: req.TimezoneMode, Timezone: req.Timezone, Language: req.Language, ExtraArgs: req.ExtraArgs,
+		FingerprintMode: req.FingerprintMode, FingerprintSeed: req.FingerprintSeed, FingerprintOverride: req.FingerprintOverride,
+	})
 	if err != nil {
 		return model.ManagedBrowserProfile{}, err
 	}
@@ -309,15 +297,11 @@ func (s *Service) UpdateManagedProfile(req model.UpdateManagedBrowserProfileRequ
 			mp = relinked
 		}
 		mp.Name = name
-		mp.ProxyMode = proxyMode
-		mp.CustomProxy = customProxy
-		mp.TimezoneMode = tzMode
-		mp.Timezone = tzValue
-		mp.Language = langValue
-		mp.FingerprintMode = fpMode
-		mp.FingerprintSeed = fpSeed
-		mp.FingerprintOverride = fpOverride
-		mp.ExtraArgs = extraArgs
+		mp.ProxyMode, mp.CustomProxy = settings.ProxyMode, settings.CustomProxy
+		mp.TimezoneMode, mp.Timezone = settings.TimezoneMode, settings.Timezone
+		mp.Language, mp.ExtraArgs = settings.Language, settings.ExtraArgs
+		mp.FingerprintMode, mp.FingerprintSeed = settings.FingerprintMode, settings.FingerprintSeed
+		mp.FingerprintOverride = settings.FingerprintOverride
 		mp.Note = strings.TrimSpace(req.Note)
 		mp.UpdatedAt = nowMillis()
 		cfg.ManagedProfiles[idx] = mp

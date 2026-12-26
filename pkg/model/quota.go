@@ -324,3 +324,29 @@ type ModelQuotaInfo struct {
 	IsDeprecated          bool        `json:"isDeprecated,omitempty"`
 	IsRecommended         *bool       `json:"isRecommended,omitempty"`
 }
+
+// MatchesFamilyForUsage 统计时兼容带后缀的历史分组。调度准入保持精确作用域匹配。
+func (g QuotaGroup) MatchesFamilyForUsage(target string) bool {
+	if g.BucketMatchesScope(target) {
+		return true
+	}
+	fam := strings.ToLower(strings.TrimSpace(g.Family))
+	if fam == "" {
+		fam = strings.ToLower(strings.TrimSpace(g.ID))
+	}
+	return strings.HasPrefix(fam, target+"-")
+}
+
+// IsSpecialQuotaSubBucket 活动日志和估值都将独立奖励桶从常规额度中分离。
+func IsSpecialQuotaSubBucket(bucketID string) bool {
+	lower := strings.ToLower(strings.TrimSpace(bucketID))
+	if lower == "" {
+		return false
+	}
+	for _, marker := range []string{"argon", "wtu", "promo", "trial", "experimental", "bonus"} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}

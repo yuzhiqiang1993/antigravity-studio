@@ -46,7 +46,7 @@ func (h *Coordinator) RecordObservedHostStatuses(hosts []model.HostDetailedStatu
 	h.localStepMu.Unlock()
 
 	if becameDirect && proxyServer != nil && proxyServer.GetInFlightRegistry() != nil {
-		proxyServer.GetInFlightRegistry().BroadcastActiveSessions()
+		proxyServer.GetInFlightRegistry().NotifySessionsChanged()
 	}
 	if stateChanged {
 		h.EnqueuePush(cdpManager, "")
@@ -80,7 +80,7 @@ func (h *Coordinator) MarkHostIntegrationState(hostType model.HostType, state mo
 	h.localStepMu.Unlock()
 
 	if state != model.IntegrationManaged && proxyServer != nil && proxyServer.GetInFlightRegistry() != nil {
-		proxyServer.GetInFlightRegistry().BroadcastActiveSessions()
+		proxyServer.GetInFlightRegistry().NotifySessionsChanged()
 	}
 	h.EnqueuePush(cdpManager, "")
 }

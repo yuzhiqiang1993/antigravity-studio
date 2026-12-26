@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-	"time"
 	"unsafe"
 )
 
@@ -85,7 +84,7 @@ func platformCopyFilesToClipboard(ctx context.Context, paths []string) error {
 		`$col = New-Object System.Collections.Specialized.StringCollection; ` +
 		`foreach ($p in @($items)) { [void]$col.Add([string]$p) }; ` +
 		`[System.Windows.Forms.Clipboard]::SetFileDropList($col)`
-	runCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	runCtx, cancel := clipboardContext(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, "powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
@@ -95,7 +94,7 @@ func platformCopyFilesToClipboard(ctx context.Context, paths []string) error {
 
 func platformCopyTextToClipboard(ctx context.Context, text string) error {
 	script := windowsPowerShellReadUTF8Stdin + `Set-Clipboard -Value $raw`
-	runCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	runCtx, cancel := clipboardContext(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, "powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}

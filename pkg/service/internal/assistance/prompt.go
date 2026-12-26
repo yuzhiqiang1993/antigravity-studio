@@ -30,13 +30,13 @@ func (s *Service) validatePrompt(
 	var convValid bool
 	convID, convValid = model.NormalizeConversationID(req.ConversationID)
 	if !convValid {
-		return "", "", "", opt, errors.New(msgInvalidConversationID.Text(lang))
+		return "", "", "", opt, errors.New(model.InvalidConversationIDMessage.Text(lang))
 	}
 	selected := strings.TrimSpace(req.ModelID)
 	if selected == "" {
 		selected = composerCfg.OptimizeModel
 	} else if composerCfg.OptimizeModel != "" && selected != composerCfg.OptimizeModel {
-		return "", "", "", opt, errors.New(msgPromptModelMismatch.Text(lang))
+		return "", "", "", opt, errors.New(model.OptimizeModelMismatchMessage.Text(lang))
 	}
 
 	opt, err = s.SelectPrompt(appCfg, selected)

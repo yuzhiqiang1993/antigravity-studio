@@ -162,21 +162,7 @@ func selectUsableOptimizeAccounts(
 }
 
 func isUsableAccountToken(account *model.AccountInfo) bool {
-	if account == nil {
-		return false
-	}
-	access := strings.TrimSpace(account.Tokens.AccessToken)
-	if access == "" || strings.HasPrefix(access, "host:") || account.Tokens.ExpiryTimestamp < 0 {
-		return false
-	}
-	expirySec := account.Tokens.ExpiryTimestamp
-	if expirySec > 100_000_000_000 {
-		expirySec /= 1000
-	}
-	if expirySec > 0 && expirySec <= time.Now().Unix() {
-		return false
-	}
-	return true
+	return account != nil && account.Tokens.HasUsableAccessToken(time.Now())
 }
 
 // IsGeminiModel 判断模型是否属于 Gemini 系列。

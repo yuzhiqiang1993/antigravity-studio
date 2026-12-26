@@ -26,6 +26,15 @@ const (
 	fileActionMaxCopyDepth     = 32
 )
 
+// Windows 剪贴板操作还需启动 PowerShell，沿用较长的系统调用超时。
+func clipboardContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	timeout := 5 * time.Second
+	if runtime.GOOS == "windows" {
+		timeout = 8 * time.Second
+	}
+	return context.WithTimeout(ctx, timeout)
+}
+
 type fileActionOpenApp struct {
 	Name      string `json:"name"`
 	Path      string `json:"path"`

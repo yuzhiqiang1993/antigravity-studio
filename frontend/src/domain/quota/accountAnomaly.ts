@@ -3,6 +3,7 @@
  */
 import type { AccountProxyConfig } from '../../types/ipc';
 import type { AccountInfo, AccountQuotaSnapshot, QuotaGroup } from '../../types';
+import suspensionMarkers from '../../../../pkg/model/account_suspension_markers.json' with { type: 'json' };
 import { isCredentialFailureMessage } from './credentialFailure.ts';
 import type { ResolvedTier, UltraTier } from './tierResolver.ts';
 
@@ -139,8 +140,6 @@ export function deriveCardAnomalyState(
   };
 }
 
-const TOS_SUSPENSION_RE =
-  /tos_violation|terms of service|violation of terms|service has been disabled|project_suspended|consumer_suspended|service_disabled|billing_disabled|account has been suspended|project has been suspended|account_disabled|account_banned/i;
 const DEFAULT_APPEAL_URL = 'https://forms.gle/hGzM9MEUv2azZsrb9';
 export const DEFAULT_COUNTRY_ASSOCIATION_URL = 'https://policies.google.com/country-association-form';
 export const DEFAULT_COUNTRY_TERMS_URL = 'https://policies.google.com/terms';
@@ -399,8 +398,10 @@ function resolveForbiddenAnomaly(
   };
 }
 
-function isSuspensionMessage(msg?: string | null): boolean {
-  return typeof msg === 'string' && msg.trim() !== '' && TOS_SUSPENSION_RE.test(msg);
+export function isSuspensionMessage(msg?: string | null): boolean {
+  if (typeof msg !== 'string' || !msg) return false;
+  const lower = msg.toLowerCase();
+  return suspensionMarkers.some((marker) => lower.includes(marker));
 }
 
 /** 与后台批量刷新保持一致。已确认封禁的账号只能单独复核，旧版无错误原文的禁止快照也保留保护。 */

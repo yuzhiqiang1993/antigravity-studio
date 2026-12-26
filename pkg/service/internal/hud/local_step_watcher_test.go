@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -62,4 +63,35 @@ func TestWatcherOnlyStopsForLiveGatewayRequests(t *testing.T) {
 	if hasActiveGatewayRequestForConv(d, id) {
 		t.Fatal("退场请求被判为仍在途")
 	}
+}
+
+func TestMetricsTimestampPrecedesExternalLookup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := &Deps{HUD: NewCoordinator(), ProxyServer: proxy.NewServer(nil, nil, nil, nil, nil, nil)}
+		r := d.ProxyServer.GetInFlightRegistry()
+		defer r.Close()
+		const id = "session-1"
+		req := r.RegisterSessionWithParams(inflight.RegisterSessionParams{SessionID: id, Host: "app"})
+		r.UpdatePhase(req, model.PhaseStreamingBack, 12, 25)
+		entered, release := make(chan struct{}), make(chan struct{})
+		var calls atomic.Int32
+		r.SetExternalSessionsProvider(func(time.Time, []model.ActiveSessionNodeState) []model.ActiveSessionNodeState {
+			if calls.Add(1) == 1 {
+				close(entered)
+				<-release
+			}
+			return nil
+		})
+		earlier := make(chan *model.ComposerHUDMetrics, 1)
+		go func() { earlier <- BuildMetrics(d, t.Context(), model.HostTypeApp, id, "", "") }()
+		<-entered
+		time.Sleep(time.Millisecond)
+		r.CompleteSession(req, 42)
+		latest := BuildMetrics(d, t.Context(), model.HostTypeApp, id, "", "")
+		time.Sleep(time.Millisecond)
+		close(release)
+		if old := <-earlier; old.UpdatedAt >= latest.UpdatedAt || calls.Load() != 2 {
+			t.Fatalf("快照时间错序或重复读取，旧 %d 新 %d 读取 %d", old.UpdatedAt, latest.UpdatedAt, calls.Load())
+		}
+	})
 }

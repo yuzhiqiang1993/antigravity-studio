@@ -219,7 +219,7 @@ func (r *Registry) RefreshAccountQuotas(accountID string) {
 	r.mu.Unlock()
 
 	if changed {
-		r.triggerBroadcast()
+		r.NotifySessionsChanged()
 	}
 }
 

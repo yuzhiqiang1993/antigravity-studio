@@ -136,6 +136,12 @@ test('forbidden 403 snapshots fallback to region and no_license from errorMessag
     ZH_ACCOUNTS,
   );
   assert.equal(noLicenseAnomaly?.kind, 'no_license');
+  const pending = {
+    isForbidden: true, ineligibleReason: 'CONSUMER_TERMS_NOT_ACCEPTED',
+    errorMessage: 'Please accept the Terms of Service',
+  };
+  assert.equal(resolveAccountAnomaly(baseAccount, pending, ZH_ACCOUNTS)?.kind, 'no_license');
+  assert.equal(skipBatchQuotaRefresh(baseAccount, pending), false);
 });
 
 test('pool filter option appears only when relay is active with a partial subset of eligible accounts', () => {

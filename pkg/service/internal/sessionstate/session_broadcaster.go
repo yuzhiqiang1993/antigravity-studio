@@ -59,7 +59,7 @@ func (b *SessionBroadcaster) Start() {
 			case <-stop:
 				return
 			case <-ticker.C:
-				b.registry.BroadcastActiveSessions()
+				b.registry.BroadcastUntilStopped(stop)
 			}
 		}
 	}()

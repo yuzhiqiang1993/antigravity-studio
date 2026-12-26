@@ -216,7 +216,7 @@ func extractOfficialPrimaryQuotaBucket(snap *model.AccountQuotaSnapshot, family 
 	}
 	var best *model.ModelQuotaInfo
 	consider := func(b *model.ModelQuotaInfo) {
-		if b.Disabled || b.Window != window || isSpecialOfficialSubBucket(b.ID) {
+		if b.Disabled || b.Window != window || model.IsSpecialQuotaSubBucket(b.ID) {
 			return
 		}
 		if math.IsNaN(b.RemainingFraction) || math.IsInf(b.RemainingFraction, 0) {
@@ -227,7 +227,7 @@ func extractOfficialPrimaryQuotaBucket(snap *model.AccountQuotaSnapshot, family 
 		}
 	}
 	for gi := range snap.Groups {
-		if !officialGroupMatchesFamily(snap.Groups[gi], family) {
+		if !snap.Groups[gi].MatchesFamilyForUsage(family) {
 			continue
 		}
 		for bi := range snap.Groups[gi].Buckets {
@@ -245,36 +245,12 @@ func extractOfficialPrimaryQuotaBucket(snap *model.AccountQuotaSnapshot, family 
 	return best
 }
 
-func officialGroupMatchesFamily(g model.QuotaGroup, target string) bool {
-	if g.BucketMatchesScope(target) {
-		return true
-	}
-	fam := strings.ToLower(strings.TrimSpace(g.Family))
-	if fam == "" {
-		fam = strings.ToLower(strings.TrimSpace(g.ID))
-	}
-	return strings.HasPrefix(fam, target+"-")
-}
-
 func officialModelMatchesFamily(m model.ModelQuotaInfo, target string) bool {
 	if m.Family != nil && strings.TrimSpace(*m.Family) != "" {
 		fam := strings.ToLower(strings.TrimSpace(*m.Family))
 		return fam == target || strings.HasPrefix(fam, target+"-")
 	}
 	return pool.ResolveModelFamily(m.ID) == target
-}
-
-func isSpecialOfficialSubBucket(bucketID string) bool {
-	lower := strings.ToLower(strings.TrimSpace(bucketID))
-	if lower == "" {
-		return false
-	}
-	for _, marker := range []string{"argon", "wtu", "promo", "trial", "experimental", "bonus"} {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	return false
 }
 
 func officialBucketLess(a, b model.ModelQuotaInfo) bool {

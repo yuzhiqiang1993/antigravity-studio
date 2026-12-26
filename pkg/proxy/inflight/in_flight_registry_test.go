@@ -471,3 +471,33 @@ func TestBroadcastReplacesProviderDuringRead(t *testing.T) {
 		t.Fatalf("接收了过期快照或重复回调 %v", published)
 	}
 }
+
+func TestBroadcastIncludesFinalLocalRemoval(t *testing.T) {
+	r := NewRegistry()
+	defer r.Close()
+	var published []string
+	local := "first"
+	r.SetExternalSessionsProvider(func(time.Time, []model.ActiveSessionNodeState) []model.ActiveSessionNodeState {
+		if local == "" {
+			return nil
+		}
+		return []model.ActiveSessionNodeState{{SessionID: local}}
+	})
+	r.SetBroadcaster(func(nodes []model.ActiveSessionNodeState) {
+		if len(nodes) == 0 {
+			published = append(published, "")
+			return
+		}
+		published = append(published, nodes[0].SessionID)
+		if local == "first" {
+			local = "second"
+		} else {
+			local = ""
+		}
+		r.BroadcastActiveSessions()
+	})
+	r.BroadcastActiveSessions()
+	if !slices.Equal(published, []string{"first", "second", ""}) {
+		t.Fatalf("最后一次本地任务移除未广播 %q", published)
+	}
+}

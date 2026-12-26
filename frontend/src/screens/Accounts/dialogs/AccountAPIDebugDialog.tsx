@@ -14,7 +14,7 @@ import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { displayMaskedEmail } from '../../../utils/privacy';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { useModelStore } from '../../../stores/useModelStore';
-import { extractAppealUrl } from '../../../domain/quota/types';
+import { extractAppealUrl, isSuspensionMessage } from '../../../domain/quota/accountAnomaly';
 import { DebugAttemptList } from './DebugAttemptList';
 import { DebugResponseInspector } from './DebugResponseInspector';
 
@@ -39,12 +39,10 @@ const endpointHintKeys = {
   streamGenerateContent: 'accountsDebugApiHintStreamGenerateContent',
 } as const;
 
-const BANNED_PATTERNS = /\b(?:tos_violation|terms of service|service has been disabled|project_suspended|consumer_suspended|service_disabled|billing_disabled|account has been suspended|violation of terms)\b/i;
-
 function isBannedAttempt(attempt?: AccountAPIDebugAttempt): boolean {
   if (!attempt) return false;
   const isErrStatus = attempt.statusCode === 403 || attempt.statusCode === 400;
-  return isErrStatus && (BANNED_PATTERNS.test(attempt.body) || BANNED_PATTERNS.test(attempt.error));
+  return isErrStatus && (isSuspensionMessage(attempt.body) || isSuspensionMessage(attempt.error));
 }
 
 function formatBody(body: string): string {

@@ -141,6 +141,8 @@ func TestPackageDependenciesAcyclic(t *testing.T) {
 
 func TestPackageDependencyBoundaries(t *testing.T) {
 	const module = "github.com/yuzhiqiang1993/antigravity-studio"
+	// 扫描所有平台及测试文件，撤销已不再使用的包间授权。
+	used := make(map[[2]string]bool)
 	fset := token.NewFileSet()
 	err := filepath.WalkDir(".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -189,6 +191,7 @@ func TestPackageDependencyBoundaries(t *testing.T) {
 				if isTest && target == from && strings.HasSuffix(file.Name.Name, "_test") {
 					continue
 				}
+				used[[2]string{from, target}] = true
 				fixture := strings.HasPrefix(target, "test/") && !strings.HasPrefix(from, "test/")
 				serviceSQL := strings.HasPrefix(from, "pkg/service") && target == "pkg/sqliteutil"
 				if !slices.Contains(allowed, target) || !isTest && (fixture || serviceSQL) {
@@ -206,6 +209,13 @@ func TestPackageDependencyBoundaries(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	for from, targets := range allowedImports {
+		for _, target := range targets {
+			if !used[[2]string{from, target}] {
+				t.Errorf("unused dependency permission: %s -> %s", from, target)
+			}
+		}
 	}
 }
 

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { isSuspensionMessage } from '../src/domain/quota/accountAnomaly.ts';
 import { translateMessage } from '../src/i18n/lookup.ts';
 
 // Execute the actual TSX handlers with controlled IPC promises, without a browser or live credentials.
@@ -172,10 +173,10 @@ test('menu, parent and IPC wiring retain developer gates and no global refresh f
 test('identifies banned accounts and detects streamGenerateContent endpoint', async () => {
   const isBannedFn = source.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'isBannedAttempt');
   assert.ok(isBannedFn, 'isBannedAttempt exists');
-  const isBanned = compile(isBannedFn.getText(source), {
-    BANNED_PATTERNS: /\b(?:tos_violation|terms of service|service has been disabled|project_suspended|consumer_suspended|service_disabled|billing_disabled|account has been suspended|violation of terms)\b/i,
-  });
+  const isBanned = compile(isBannedFn.getText(source), { isSuspensionMessage });
 
+  assert.equal(isBanned({ statusCode: 403, body: 'Please accept the Terms of Service' }), false);
+  assert.equal(isBanned({ statusCode: 403, body: 'SERVICE_DISABLED' }), true);
   assert.equal(isBanned({ statusCode: 200, body: 'ok' }), false);
   assert.equal(isBanned({ statusCode: 403, body: '[{"error":{"message":"The caller does not have permission","details":[{"reason":"TOS_VIOLATION"}]}}]' }), true);
   assert.equal(isBanned({ statusCode: 400, body: 'Terms of service violation' }), true);
