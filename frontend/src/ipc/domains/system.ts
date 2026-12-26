@@ -37,6 +37,14 @@ async function runWindowAction(name: string, invoke: () => Promise<void> | undef
   }
 }
 
+type ExternalOpenFallbackHandler = (reason: string) => void;
+let externalOpenFallbackHandler: ExternalOpenFallbackHandler | null = null;
+
+/** 允许 store 层注册全局默认浏览器失效回退提示回调，保持 ipc 层不反向依赖 store。 */
+export function registerExternalOpenFallbackHandler(handler: ExternalOpenFallbackHandler): void {
+  externalOpenFallbackHandler = handler;
+}
+
 export const systemApi = {
   discoverNodeSources: () => StudioService.discoverNodeSources(),
   selectNodeConfig: () => StudioService.selectNodeConfig(),
@@ -106,7 +114,10 @@ export const systemApi = {
   },
 
   openExternalURL: async (target: string): Promise<void> => {
-    await StudioService.openExternalURL(target);
+    const res = await StudioService.openExternalURLForAccount(target, '', null);
+    if (res?.used_fallback) {
+      externalOpenFallbackHandler?.(res.fallback_reason || '');
+    }
   },
 
   restartProxy: async (desiredPort: number): Promise<number> => {

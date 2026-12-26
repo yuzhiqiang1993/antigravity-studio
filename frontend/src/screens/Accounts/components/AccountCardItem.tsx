@@ -40,7 +40,8 @@ export interface AccountCardHandlers {
   onDebugAPI: (acc: AccountInfo) => void;
   onOpenAnomaly: (acc: AccountInfo) => void;
   onOpenBankedResets: (acc: AccountInfo) => void;
-  onReauth: () => void;
+  onOpenQuickLinks: (acc: AccountInfo) => void;
+  onReauth: (acc: AccountInfo) => void;
   onOpenExternalUrl: (url: string, accountId?: string) => void;
 }
 
@@ -182,9 +183,10 @@ function useAccountCardActions(handlers: AccountCardHandlers, acc: AccountInfo, 
     onSelectUltraTier: (ultraTier) => handlers.onSelectUltraTier(acc, ultraTier),
     onScreenClaude: () => handlers.onScreenClaude(acc.id),
     onOpenBankedResets: () => handlers.onOpenBankedResets(acc),
+    onOpenQuickLinks: () => handlers.onOpenQuickLinks(acc),
     onNavigateToSession: hasNavigateToSession ? handlers.onNavigateToSession : null,
     onDebugAPI: isDebugMode ? () => handlers.onDebugAPI(acc) : null,
-    onReauth: handlers.onReauth,
+    onReauth: () => handlers.onReauth(acc),
     onOpenExternalUrl: (url) => handlers.onOpenExternalUrl(url, acc.id),
   }), [acc, handlers, isDebugMode, hasNavigateToSession]);
 }

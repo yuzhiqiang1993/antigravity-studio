@@ -1,8 +1,6 @@
 import { create } from 'zustand';
 import { StudioApi } from '../ipc/bindings';
-import { translateMessage } from '../i18n';
-import { notify } from './useNotificationStore';
-import { useThemeStore } from './useThemeStore';
+import { registerExternalOpenFallbackHandler } from '../ipc/domains/system';
 import type {
   AddCustomBrowserRequest,
   BrowserEnvironmentSnapshot,
@@ -12,8 +10,11 @@ import type {
   ManagedBrowserProfile,
   UpdateManagedBrowserProfileRequest,
 } from '../types/ipc';
+import { translateMessage } from '../i18n';
+import { useThemeStore } from './useThemeStore';
+import { notify } from './useNotificationStore';
 
-interface OpenExternalOptions {
+export interface OpenExternalOptions {
   accountId?: string;
   overrideTarget?: BrowserLaunchTarget | null;
   silentSuccess?: boolean;
@@ -33,14 +34,27 @@ interface BrowserProfileStoreState {
   deleteManagedProfile: (profileID: string) => Promise<void>;
   clearManagedProfileCache: (profileID: string) => Promise<number>;
   closeManagedProfile: (profileID: string) => Promise<void>;
+  closeAllManagedProfiles: () => Promise<number>;
+  setProfilesRootDir: (dir: string) => Promise<void>;
+  setLaunchURLs: (urls: string[]) => Promise<void>;
   addCustomBrowser: (req: AddCustomBrowserRequest) => Promise<void>;
   removeCustomBrowser: (browserID: string) => Promise<void>;
   openExternalUrl: (url: string, opts?: OpenExternalOptions) => Promise<ExternalURLOpenResult | null>;
+  launchBrowserSession: (opts?: OpenExternalOptions & { primaryUrl?: string }) => Promise<ExternalURLOpenResult | null>;
 }
 
 let inFlightRefresh: Promise<BrowserEnvironmentSnapshot | null> | null = null;
 
-async function refreshEnvironment(
+registerExternalOpenFallbackHandler((reason) => {
+  const lang = useThemeStore.getState().language;
+  notify.warning(
+    translateMessage(lang, 'browserToastFallback', {
+      reason: reason || translateMessage(lang, 'commonUnknownError'),
+    }),
+  );
+});
+
+function refreshEnvironment(
   set: (partial: Partial<BrowserProfileStoreState>) => void,
 ): Promise<BrowserEnvironmentSnapshot | null> {
   if (inFlightRefresh) return inFlightRefresh;
@@ -61,6 +75,32 @@ async function refreshEnvironment(
   return inFlightRefresh;
 }
 
+function reportBrowserLaunchFeedback(
+  res: ExternalURLOpenResult,
+  opts: OpenExternalOptions | undefined,
+  get: () => BrowserProfileStoreState,
+) {
+  const lang = useThemeStore.getState().language;
+  if (res.used_fallback) {
+    notify.warning(
+      translateMessage(lang, 'browserToastFallback', {
+        reason: res.fallback_reason || translateMessage(lang, 'commonUnknownError'),
+      }),
+    );
+  } else if (res.proxy_skipped_reason === 'proxy_auth_unsupported') {
+    notify.info(translateMessage(lang, 'browserToastProxyAuthSkipped'));
+  } else if (!opts?.silentSuccess && res.resolved_label && res.resolved_label !== 'system_default') {
+    const fpTag = res.fingerprint_id ? `FP #${res.fingerprint_id.slice(0, 6)}` : '';
+    const details = [res.resolved_label, res.proxy_applied, res.timezone_applied, fpTag].filter(Boolean).join(' · ');
+    notify.success(translateMessage(lang, 'browserToastOpened', { target: details }));
+  }
+  if (opts?.overrideTarget?.mode === 'managed_profile' || get().snapshot?.managed_profiles.length) {
+    window.setTimeout(() => {
+      void get().refresh();
+    }, 900);
+  }
+}
+
 async function openExternalWithFeedback(
   url: string,
   opts: OpenExternalOptions | undefined,
@@ -73,22 +113,27 @@ async function openExternalWithFeedback(
       opts?.accountId ?? '',
       opts?.overrideTarget ?? null,
     );
-    if (res.used_fallback) {
-      notify.warning(
-        translateMessage(lang, 'browserToastFallback', {
-          reason: res.fallback_reason || translateMessage(lang, 'commonUnknownError'),
-        }),
-      );
-    } else if (res.proxy_skipped_reason === 'proxy_auth_unsupported') {
-      notify.info(translateMessage(lang, 'browserToastProxyAuthSkipped'));
-    } else if (!opts?.silentSuccess && res.resolved_label && res.resolved_label !== 'system_default') {
-      notify.success(translateMessage(lang, 'browserToastOpened', { target: res.resolved_label }));
-    }
-    if (opts?.overrideTarget?.mode === 'managed_profile' || get().snapshot?.managed_profiles.length) {
-      window.setTimeout(() => {
-        void get().refresh();
-      }, 900);
-    }
+    reportBrowserLaunchFeedback(res, opts, get);
+    return res;
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err || '');
+    notify.error(translateMessage(lang, 'browserToastActionFailed', { error: msg }));
+    return null;
+  }
+}
+
+async function launchBrowserSessionWithFeedback(
+  opts: (OpenExternalOptions & { primaryUrl?: string }) | undefined,
+  get: () => BrowserProfileStoreState,
+): Promise<ExternalURLOpenResult | null> {
+  const lang = useThemeStore.getState().language;
+  try {
+    const res = await StudioApi.launchBrowserProfileSession(
+      opts?.accountId ?? '',
+      opts?.overrideTarget ?? null,
+      opts?.primaryUrl ?? '',
+    );
+    reportBrowserLaunchFeedback(res, opts, get);
     return res;
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err || '');
@@ -138,6 +183,19 @@ export const useBrowserProfileStore = create<BrowserProfileStoreState>((set, get
     await StudioApi.closeManagedBrowserProfile(profileID);
     await get().refresh();
   },
+  closeAllManagedProfiles: async () => {
+    const closed = await StudioApi.closeAllManagedBrowserProfiles();
+    await get().refresh();
+    return closed;
+  },
+  setProfilesRootDir: async (dir) => {
+    await StudioApi.setBrowserProfilesRootDir(dir);
+    await get().refresh();
+  },
+  setLaunchURLs: async (urls) => {
+    await StudioApi.setBrowserLaunchURLs(urls);
+    await get().refresh();
+  },
   addCustomBrowser: async (req) => {
     await StudioApi.addCustomBrowser(req);
     await get().refresh();
@@ -147,4 +205,5 @@ export const useBrowserProfileStore = create<BrowserProfileStoreState>((set, get
     await get().refresh();
   },
   openExternalUrl: (url, opts) => openExternalWithFeedback(url, opts, get),
+  launchBrowserSession: (opts) => launchBrowserSessionWithFeedback(opts, get),
 }));

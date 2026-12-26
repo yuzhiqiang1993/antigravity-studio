@@ -1,6 +1,7 @@
 import {
   EllipsisVertical,
   Globe,
+  Power,
   Zap,
   Copy,
   FolderOpen, Trash2,
@@ -10,6 +11,9 @@ import {
 } from 'lucide-react';
 import { AccountToolbarButton } from './AccountToolbarButton';
 import { StudioDropdownMenu, StudioDropdownMenuItem, StudioMenuSectionLabel, StudioMenuDivider } from '../../../components/ui/StudioMenu';
+import { useBrowserProfileStore } from '../../../stores/useBrowserProfileStore';
+import { notify } from '../../../stores/useNotificationStore';
+import { readErrorMessage } from '../../../utils/errorMessage';
 import type { I18nDictionary } from '../../../i18n';
 
 interface AccountMoreMenuProps {
@@ -30,6 +34,18 @@ interface AccountMoreMenuToolbarState {
   setMoreMenuOpen: (open: boolean) => void;
   t: (key: keyof I18nDictionary, params?: Record<string, string | number>) => string;
   validAccountCount: number;
+}
+
+async function closeAllBrowsersWithToast(
+  t: (key: keyof I18nDictionary, params?: Record<string, string | number>) => string,
+  unknownErr: string,
+) {
+  try {
+    const closed = await useBrowserProfileStore.getState().closeAllManagedProfiles();
+    notify.success(t('browserToastClosedAll', { count: closed }));
+  } catch (err: unknown) {
+    notify.error(t('browserToastActionFailed', { error: readErrorMessage(err) || unknownErr }));
+  }
 }
 
 export function renderMoreTrigger(
@@ -66,6 +82,41 @@ export function renderMoreTrigger(
         )
       }
     />
+  );
+}
+
+function renderBrowserMoreMenuItems(
+  onOpenBrowserProfiles: (() => void) | undefined,
+  setMoreMenuOpen: (open: boolean) => void,
+  t: (key: keyof I18nDictionary, params?: Record<string, string | number>) => string,
+) {
+  const managedProfiles = useBrowserProfileStore.getState().snapshot?.managed_profiles ?? [];
+  const runningBrowserCount = managedProfiles.filter((p) => p.is_running).length;
+  return (
+    <>
+      {onOpenBrowserProfiles && (
+        <StudioDropdownMenuItem
+          text={t('browserTopMenuManage')}
+          leadingIcon={<Globe size={16} />}
+          onClick={() => {
+            setMoreMenuOpen(false);
+            onOpenBrowserProfiles();
+          }}
+        />
+      )}
+      {managedProfiles.length > 0 && (
+        <StudioDropdownMenuItem
+          text={t('browserTopMenuCloseAll')}
+          disabled={runningBrowserCount === 0}
+          trailingText={runningBrowserCount > 0 ? String(runningBrowserCount) : null}
+          leadingIcon={<Power size={16} style={runningBrowserCount > 0 ? { color: 'var(--studio-status-warning)' } : undefined} />}
+          onClick={() => {
+            setMoreMenuOpen(false);
+            void closeAllBrowsersWithToast(t, t('commonUnknownError'));
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -128,16 +179,7 @@ export function renderMoreMenu(
         }}
       />
 
-      {onOpenBrowserProfiles && (
-        <StudioDropdownMenuItem
-          text={t('browserTopMenuManage')}
-          leadingIcon={<Globe size={16} />}
-          onClick={() => {
-            setMoreMenuOpen(false);
-            onOpenBrowserProfiles();
-          }}
-        />
-      )}
+      {renderBrowserMoreMenuItems(onOpenBrowserProfiles, setMoreMenuOpen, t)}
 
       <StudioDropdownMenuItem
         text={t('accountsQuickLinksMenu')}

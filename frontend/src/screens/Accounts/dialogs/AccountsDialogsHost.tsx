@@ -116,18 +116,18 @@ function AccountCoreDialogs({
   commands: AccountsDialogsHostProps['commands'];
   mutations: AccountDialogMutations;
 }) {
-  const [reauthId, setReauthId] = React.useState<string>();
   return (
     <>
-      {(dialogs.showAddModal || reauthId) && (
+      {(dialogs.showAddModal || dialogs.reauthAccountId) && (
         <AddAccountModal
           isOpen
-          reauthAccountId={reauthId}
+          reauthAccountId={dialogs.reauthAccountId ?? undefined}
           onClose={() => {
-            setReauthId(undefined);
+            dialogs.setReauthAccountId(null);
             dialogs.setShowAddModal(false);
           }}
           onSuccess={() => {
+            dialogs.setReauthAccountId(null);
             dialogs.setShowAddModal(false);
             commands.onRefresh();
           }}
@@ -144,7 +144,7 @@ function AccountCoreDialogs({
           isSwitching={dialogs.switchingAccountId !== null}
           isDark={storeCtx.isDark}
           onConfirm={mutations.confirmAccountSwitch}
-          onReauth={() => setReauthId(dialogs.accountToSwitch?.id)}
+          onReauth={() => dialogs.setReauthAccountId(dialogs.accountToSwitch?.id ?? null)}
           onSynced={commands.onRefresh}
           onDismiss={() => {
             dialogs.setShowSwitchModal(false);
@@ -219,7 +219,11 @@ function AccountTagDialogs({
 
       {dialogs.showQuickLinksModal && (
         <AccountQuickLinksDialog
-          onClose={() => dialogs.setShowQuickLinksModal(false)}
+          account={dialogs.accountForQuickLinks}
+          onClose={() => {
+            dialogs.setShowQuickLinksModal(false);
+            dialogs.setAccountForQuickLinks(null);
+          }}
           onOpenExternalUrl={mutations.openExternalUrl}
         />
       )}
@@ -351,9 +355,10 @@ function AccountMaintenanceDialogs({
           onRefresh={() => dialogs.setRefreshConfirmTarget({ mode: 'single', accountId: anomalyTarget.id })}
           onCheckAvailability={checkAccountAvailability}
           onReauth={() => {
+            const targetId = anomalyTarget.id;
             dialogs.setShowAnomalyModal(false);
             dialogs.setAccountForAnomaly(null);
-            dialogs.setShowAddModal(true);
+            dialogs.setReauthAccountId(targetId);
           }}
           onConfigureBrowser={() => {
             dialogs.setAccountForBrowser(anomalyTarget);

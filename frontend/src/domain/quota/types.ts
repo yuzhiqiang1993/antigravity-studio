@@ -318,6 +318,7 @@ export interface AccountCardActions {
   onWake?: (() => void) | null;
   onScreenClaude?: (() => void) | null;
   onOpenBankedResets?: (() => void) | null;
+  onOpenQuickLinks?: (() => void) | null;
   onDebugAPI?: (() => void) | null;
   onReauth?: (() => void) | null;
   onOpenExternalUrl?: ((url: string) => void) | null;

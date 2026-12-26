@@ -35,10 +35,10 @@ import { useTranslation, type I18nDictionary, type I18nKey, type TranslationPara
 import { useBrowserProfileStore } from '../../../stores/useBrowserProfileStore';
 import { BrowserTargetPicker } from '../../../components/browser/BrowserTargetPicker';
 import {
-  SYSTEM_DEFAULT_TARGET,
+  resolveEffectiveTarget,
   resolveTargetDisplay,
 } from '../../../domain/browser/targetDisplay';
-import type { BrowserLaunchTarget } from '../../../types/ipc';
+import type { AccountInfo, BrowserLaunchTarget } from '../../../types';
 
 interface AccountQuickLinkItem {
   id: string;
@@ -204,6 +204,7 @@ const ACCOUNT_QUICK_LINK_GROUPS: readonly AccountQuickLinkGroup[] = [
 ] as const;
 
 interface AccountQuickLinksDialogProps {
+  account?: AccountInfo | null;
   onClose: () => void;
   onOpenExternalUrl: (url: string) => void;
 }
@@ -382,7 +383,53 @@ function QuickLinksListBody({
   );
 }
 
+function QuickLinksFilterBar({
+  searchQuery,
+  onSearchChange,
+  browserSnapshot,
+  effectiveTarget,
+  accountEmail,
+  onSelectTarget,
+}: {
+  searchQuery: string;
+  onSearchChange: (next: string) => void;
+  browserSnapshot: ReturnType<typeof useBrowserProfileStore.getState>['snapshot'];
+  effectiveTarget: BrowserLaunchTarget;
+  accountEmail: string;
+  onSelectTarget: (target: BrowserLaunchTarget) => void;
+}) {
+  const { t, s } = useTranslation();
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <StudioTextField
+        value={searchQuery}
+        onValueChange={onSearchChange}
+        placeholder={t('accountsQuickLinksSearchPlaceholder')}
+        leadingIcon={<Search size={14} className="text-[var(--studio-text-muted)]" />}
+        clearable
+        onClear={() => onSearchChange('')}
+        height={34}
+        fontSize={12}
+        className="min-w-[200px] flex-1"
+      />
+      <div className="flex w-full items-center gap-1.5 sm:w-auto">
+        <span className="shrink-0 text-[11px] text-[var(--studio-text-muted)]">{s.browserQuickLinksEnvLabel}</span>
+        <BrowserTargetPicker
+          snapshot={browserSnapshot}
+          value={effectiveTarget}
+          onChange={onSelectTarget}
+          matchEmail={accountEmail}
+          size="sm"
+          align="right"
+          className="flex-1 sm:w-[230px]"
+        />
+      </div>
+    </div>
+  );
+}
+
 export const AccountQuickLinksDialog: React.FC<AccountQuickLinksDialogProps> = ({
+  account = null,
   onClose,
 }) => {
   const { t, s } = useTranslation();
@@ -397,26 +444,19 @@ export const AccountQuickLinksDialog: React.FC<AccountQuickLinksDialogProps> = (
     void ensureBrowserLoaded();
   }, [ensureBrowserLoaded]);
 
-  const effectiveTarget = selectedTarget ?? browserSnapshot?.default_target ?? SYSTEM_DEFAULT_TARGET;
+  const effectiveTarget = selectedTarget ?? resolveEffectiveTarget(browserSnapshot, account?.id);
+  const accountEmail = account?.profile?.email || account?.id || '';
   const targetDisplay = resolveTargetDisplay(browserSnapshot, effectiveTarget, s.browserSystemDefault);
   const openTooltip =
     effectiveTarget.mode === 'system_default'
       ? t('accountsQuickLinksOpenTooltip')
       : t('browserQuickLinksOpenTooltipDynamic', { target: targetDisplay.label });
-
-  const filteredGroups = useMemo(
-    () => filterQuickLinkGroups(searchQuery, t),
-    [searchQuery, t],
-  );
-
-  const handleCopyLink = (item: AccountQuickLinkItem) => {
-    void triggerCopy(item.id, item.url, t('accountsQuickLinksCopied', { label: t(item.labelKey) }));
-  };
+  const filteredGroups = useMemo(() => filterQuickLinkGroups(searchQuery, t), [searchQuery, t]);
 
   return (
     <StudioDialogScaffold
       title={t('accountsQuickLinksTitle')}
-      subtitle={t('accountsQuickLinksSubtitle')}
+      subtitle={accountEmail ? t('browserQuickLinksFollowAccount', { email: accountEmail }) : t('accountsQuickLinksSubtitle')}
       icon={<Link2 size={18} style={{ color: 'var(--studio-text-accent)' }} />}
       maxWidth={680}
       maxHeight="84vh"
@@ -424,47 +464,27 @@ export const AccountQuickLinksDialog: React.FC<AccountQuickLinksDialogProps> = (
       actionsClassName="justify-between"
       actions={
         <>
-          <span className="min-w-0 truncate text-[11px] text-[var(--studio-text-muted)]">
-            {t('accountsQuickLinksFooterHint')}
-          </span>
-          <StudioButton type="button" variant="outlined" size="sm" onClick={onClose}>
-            {t('commonClose')}
-          </StudioButton>
+          <span className="min-w-0 truncate text-[11px] text-[var(--studio-text-muted)]">{t('accountsQuickLinksFooterHint')}</span>
+          <StudioButton type="button" variant="outlined" size="sm" onClick={onClose}>{t('commonClose')}</StudioButton>
         </>
       }
     >
       <div className="space-y-4 py-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <StudioTextField
-            value={searchQuery}
-            onValueChange={setSearchQuery}
-            placeholder={t('accountsQuickLinksSearchPlaceholder')}
-            leadingIcon={<Search size={14} className="text-[var(--studio-text-muted)]" />}
-            clearable
-            onClear={() => setSearchQuery('')}
-            height={34}
-            fontSize={12}
-            className="min-w-[200px] flex-1"
-          />
-          <BrowserTargetPicker
-            snapshot={browserSnapshot}
-            value={effectiveTarget}
-            onChange={setSelectedTarget}
-            size="sm"
-            align="right"
-            className="w-full sm:w-[230px]"
-          />
-        </div>
-
+        <QuickLinksFilterBar
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          browserSnapshot={browserSnapshot}
+          effectiveTarget={effectiveTarget}
+          accountEmail={accountEmail}
+          onSelectTarget={setSelectedTarget}
+        />
         <QuickLinksListBody
           groups={filteredGroups}
           copiedKey={copiedKey}
           openTooltip={openTooltip}
           t={t}
-          onCopy={handleCopyLink}
-          onOpen={(url) => {
-            void openExternalUrl(url, { overrideTarget: effectiveTarget, silentSuccess: true });
-          }}
+          onCopy={(item) => void triggerCopy(item.id, item.url, t('accountsQuickLinksCopied', { label: t(item.labelKey) }))}
+          onOpen={(url) => void openExternalUrl(url, { accountId: account?.id ?? '', overrideTarget: effectiveTarget, silentSuccess: true })}
         />
       </div>
     </StudioDialogScaffold>

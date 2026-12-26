@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { maskEmail } from '../../domain/quota/types';
 import { useUsageStore } from '../../stores/useUsageStore';
+import { useBrowserProfileStore } from '../../stores/useBrowserProfileStore';
 import { AccountsToolbarSection } from './components/AccountsToolbarSection';
 import { AccountsGridSection } from './components/AccountsGridSection';
 import { AccountsDialogsHost } from './dialogs/AccountsDialogsHost';
@@ -43,12 +44,7 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = (props) => {
     switchingAccountId, switchFeedbackByAccountId,
   } = dialogActions;
 
-  useEffect(() => {
-    const st = useUsageStore.getState();
-    if (st.quotaValueReport === null && !st.quotaValueLoading) {
-      void st.loadQuotaValueEstimates(false).catch(() => {});
-    }
-  }, []);
+  useAccountsScreenLifecycle();
 
   return (
     <div className="flex flex-col h-full overflow-hidden bg-transparent select-none">
@@ -108,6 +104,38 @@ export const AccountsScreen: React.FC<AccountsScreenProps> = (props) => {
     </div>
   );
 };
+
+function useAccountsScreenLifecycle() {
+  const hasRunningBrowsers = useBrowserProfileStore(
+    (st) => Boolean(st.snapshot?.managed_profiles.some((p) => p.is_running)),
+  );
+
+  useEffect(() => {
+    const st = useUsageStore.getState();
+    if (st.quotaValueReport === null && !st.quotaValueLoading) {
+      void st.loadQuotaValueEstimates(false).catch(() => {});
+    }
+    void useBrowserProfileStore.getState().ensureLoaded();
+    const onFocus = () => {
+      const browserState = useBrowserProfileStore.getState();
+      if (browserState.snapshot?.managed_profiles.length) {
+        void browserState.refresh();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, []);
+
+  useEffect(() => {
+    if (!hasRunningBrowsers) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) {
+        void useBrowserProfileStore.getState().refresh();
+      }
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [hasRunningBrowsers]);
+}
 
 function useAccountDialogActions(
   { isDebugMode, t }: ReturnType<typeof useAccountsView>
