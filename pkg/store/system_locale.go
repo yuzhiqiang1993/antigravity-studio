@@ -15,8 +15,7 @@ var (
 	osLocaleCache string
 )
 
-// DetectDefaultStudioLanguage 按当前操作系统首选语言推导 Studio 的初始默认语言（"zh-CN" 或 "en-US"）。
-// 中文系统默认 "zh-CN"，英文及日韩等其他系统统一优先默认 "en-US"。
+// DetectDefaultStudioLanguage 按系统首选语言匹配 Studio 已注册的界面语言。
 func DetectDefaultStudioLanguage() string {
 	for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"} {
 		if v := strings.TrimSpace(os.Getenv(key)); v != "" {

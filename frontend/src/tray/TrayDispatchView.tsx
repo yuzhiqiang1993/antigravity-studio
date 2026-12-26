@@ -234,9 +234,9 @@ function SchedulingCard(props: TrayDispatchViewProps) {
   const { poolAccountCount, hasPoolQuotaData } = pool;
   return (
     <div className="rounded-[12px] px-3 py-2 shrink-0 space-y-1.5 transition-colors" style={bentoStyle}>
-      {/* 第 1 行：策略与规模楣栏 */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
+      {/* 宽度不足时整组换行，账号数和阈值不会互相遮挡。 */}
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <div className="flex items-center gap-1.5">
           <Layers
             size={12.5}
             strokeWidth={2}

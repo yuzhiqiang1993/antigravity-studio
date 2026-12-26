@@ -23,22 +23,13 @@
     }
   }
 
-  var SOURCE_ORIGIN_LABELS = {
-    "网关实时": true,
-    "实时同步": true,
-    "本地记录": true,
-    "本地估算": true,
-    "生成中": true,
-    "Gateway Live": true,
-    "Live Sync": true,
-    "Local History": true,
-    "Local Estimate": true,
-    "Streaming": true
-  };
+  function isOriginLabel(label) {
+    return ["sourceGatewayLive", "sourceLiveSync", "sourceLocalEstimate", "sourceStreaming"]
+      .some(function (key) { return matchesHudMessage(label, key); });
+  }
 
   function isHiddenOriginLabel(label) {
-    var s = String(label || "").trim();
-    return s === "本地记录" || s === "Local History";
+    return matchesHudMessage(String(label || "").trim(), "sourceLocalHistory");
   }
 
   var TOP_ALERT_KEYS = {
@@ -226,7 +217,7 @@
     var hostRunning = Boolean(opts.hostRunning);
     var subLiveText = activeSub === 1 ? tHud("subagentRunning") : tHud("subagentParallel", { count: activeSub });
     if (opts.hasPerf && status === "streaming") {
-      var liveLabel = opts.actionLabel || (srcLabel && !SOURCE_ORIGIN_LABELS[srcLabel] ? srcLabel : tHud("replying"));
+      var liveLabel = opts.actionLabel || (srcLabel && !isOriginLabel(srcLabel) ? srcLabel : tHud("replying"));
       return {
         showChip: true,
         idle: false,

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { test } from 'bun:test';
-import { HUD_OUTPUT_PATH, HUD_DIR, HUD_PART_FILES } from './build-hud.mjs';
+import { HUD_OUTPUT_PATH, HUD_DIR, HUD_PART_FILES, HUD_LANGUAGE_TAGS } from './build-hud.mjs';
 import { hudSource, createFakeDOMSandbox, matrixTextMap, statTextMap, kvTextMap } from './composer-hud-harness.mjs';
 
 test('composer_hud.js stays synchronized with modular pkg/host/hud/* parts', () => {
@@ -12,9 +12,14 @@ test('composer_hud.js stays synchronized with modular pkg/host/hud/* parts', () 
 });
 
 test('HUD 词典的键和占位符一致，插值不重复替换参数内容', () => {
-  const context = vm.createContext({ state: { language: 'zh-CN' } });
+  const context = vm.createContext({ HUD_LANGUAGE_TAGS, state: { language: 'zh-CN' } });
   for (const file of HUD_PART_FILES.filter(name => name === 'hud_language.js' || name.startsWith('hud_messages_'))) {
     vm.runInContext(fs.readFileSync(`${HUD_DIR}/${file}`, 'utf8'), context);
+  }
+  assert.deepEqual(Object.keys(context.HUD_I18N).sort(), [...new Set(Object.values(HUD_LANGUAGE_TAGS))].sort());
+  for (const [raw, expected] of [['zh-HK', 'zh-TW'], ['zh_Hant_TW.UTF-8', 'zh-TW'], ['zh-Hans', 'zh-CN'],
+    ['ja_JP', 'ja'], ['ko-KR', 'ko'], ['fr', 'en-US'], ['', 'zh-CN']]) {
+    assert.equal(context.normalizeHudLang(raw), expected, raw);
   }
   const reference = context.HUD_I18N['en-US'];
   const params = text => (text.match(/\{\w+\}/g) || []).sort().join(',');

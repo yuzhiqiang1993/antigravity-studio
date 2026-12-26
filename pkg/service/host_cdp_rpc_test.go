@@ -3845,7 +3845,7 @@ func TestComposerHUDDecisionReasonCodePriority(t *testing.T) {
 	svc, _ := newTestStudioServiceForCDP(t)
 
 	// 1. 携带自定义前缀且同时带 decision_reason_code 时，应优先按 ReasonCode 翻译
-	zhReason := hud.FormatDecisionReason(
+	zhReason, zhKey := hud.FormatDecisionReason(
 		model.ReasonPrimaryUnavailableFailover,
 		"[custom-prefix] Primary unavailable; failover relayed to optimal backup account",
 		"backup@example.com",
@@ -3858,7 +3858,7 @@ func TestComposerHUDDecisionReasonCodePriority(t *testing.T) {
 	if zhReason != "主账号暂不可用，切至备用账号：backup@example.com" {
 		t.Fatalf("zhReason = %q", zhReason)
 	}
-	enReason := hud.FormatDecisionReason(
+	enReason, enKey := hud.FormatDecisionReason(
 		model.ReasonPrimaryUnavailableFailover,
 		"[custom-prefix] arbitrary changed raw reason",
 		"backup@example.com",
@@ -3868,6 +3868,9 @@ func TestComposerHUDDecisionReasonCodePriority(t *testing.T) {
 		true,
 		"en-US",
 	)
+	if enKey != "routeFailover" || zhKey != enKey {
+		t.Fatalf("inconsistent HUD decision keys %q and %q", zhKey, enKey)
+	}
 	if enReason != "Primary unavailable, failed over to: backup@example.com (retried 1 time)" {
 		t.Fatalf("enReason = %q", enReason)
 	}

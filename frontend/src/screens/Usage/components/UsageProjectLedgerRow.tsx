@@ -16,7 +16,7 @@ import { useTranslation } from '../../../i18n';
 
 // 精确适配 1360×760 左栏内宽：排名 / 项目 / 占比 / 会话 / 调用 / Token / 费用 / 缓存节省
 export const PROJECT_LEDGER_GRID_COLS =
-  'grid-cols-[36px_minmax(124px,1.65fr)_minmax(44px,0.58fr)_38px_46px_80px_66px_66px]';
+  'grid-cols-[36px_minmax(106px,1.65fr)_minmax(44px,0.58fr)_56px_46px_80px_66px_66px]';
 
 function ProjectExpandedDetail({
   bucket,

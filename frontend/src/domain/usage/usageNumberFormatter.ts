@@ -40,8 +40,9 @@ function trimFixed(value: number, decimals: number): string {
 export function formatTokens(value: number, language?: string): string {
   const safe = Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
   if (isChineseLanguage(language)) {
-    if (safe >= 100_000_000) return `${trimFixed(safe / 100_000_000, 2)} 亿`;
-    if (safe >= 10_000) return `${trimFixed(safe / 10_000, 2)} 万`;
+    const traditional = normalizeLanguage(language) === 'zh-TW';
+    if (safe >= 100_000_000) return `${trimFixed(safe / 100_000_000, 2)} ${traditional ? '億' : '亿'}`;
+    if (safe >= 10_000) return `${trimFixed(safe / 10_000, 2)} ${traditional ? '萬' : '万'}`;
     return String(safe);
   }
   if (safe >= 1_000_000_000) return `${fixed(safe / 1_000_000_000, 2)}B`;

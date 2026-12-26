@@ -188,6 +188,7 @@ func applyActiveSubagentHUDRouting(identities *store.OfficialIdentityRegistry, b
 	if carrierChanged {
 		nextRouting.QuotaBadge = chosen.QuotaBadge
 		nextRouting.DecisionReason = ""
+		nextRouting.DecisionReasonKey = ""
 		nextRouting.DecisionRaw = ""
 		nextRouting.RetryCount = 0
 	} else if chosen.QuotaBadge != "" {

@@ -148,7 +148,8 @@
   position: absolute;
   bottom: calc(100% + 9px);
   right: 0;
-  max-width: 240px;
+  width: max-content;
+  max-width: min(240px, 90vw);
   padding: 5px 10px;
   border-radius: 9px;
   background: var(--hud-pop-bg);
@@ -158,9 +159,9 @@
   -webkit-backdrop-filter: blur(12px);
   color: var(--hud-fg-body);
   font-size: 11px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
   pointer-events: none;
   opacity: 0;
   transform: translateY(4px);
@@ -172,13 +173,11 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  max-width: 310px;
+  max-width: min(310px, 90vw);
   pointer-events: auto;
 }
 .agy-studio-hud-toast-msg{
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .agy-studio-hud-toast-action{
   flex: 0 0 auto;

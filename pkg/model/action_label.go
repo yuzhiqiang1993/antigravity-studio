@@ -12,9 +12,27 @@ import (
 var actionLabelsJSON []byte
 
 var (
-	msgToolCall        = LocalizedMessage{"zh-CN": "调用工具", "en-US": "Tool Call"}
-	msgBackgroundTask  = LocalizedMessage{"zh-CN": "后台任务", "en-US": "Background Task"}
-	msgBackgroundTasks = LocalizedMessage{"zh-CN": "%d 后台任务", "en-US": "%d Background Tasks"}
+	msgToolCall = LocalizedMessage{
+		"zh-CN": "调用工具",
+		"en-US": "Tool Call",
+		"zh-TW": "呼叫工具",
+		"ja":    "ツール呼び出し",
+		"ko":    "도구 호출",
+	}
+	msgBackgroundTask = LocalizedMessage{
+		"zh-CN": "后台任务",
+		"en-US": "Background Task",
+		"zh-TW": "背景工作",
+		"ja":    "バックグラウンドタスク",
+		"ko":    "백그라운드 작업",
+	}
+	msgBackgroundTasks = LocalizedMessage{
+		"zh-CN": "%d 后台任务",
+		"en-US": "%d Background Tasks",
+		"zh-TW": "%d 個背景工作",
+		"ja":    "%d 件のバックグラウンドタスク",
+		"ko":    "백그라운드 작업 %d개",
+	}
 )
 
 // 只在初始化时展开同义工具名，运行期查一次表即可取得本地化标签。

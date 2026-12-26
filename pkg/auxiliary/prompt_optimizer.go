@@ -263,7 +263,7 @@ func resolveOptimizeLanguage(lang, text string) bool {
 	if containsLatinLetter(plain) {
 		return false
 	}
-	return model.ResolveStudioDefaultLanguage(lang) == model.LanguageChinese
+	return model.IsChineseLanguage(model.ResolveStudioDefaultLanguage(lang))
 }
 
 func computeOptimizeMaxOutputTokens(rawText string) int {

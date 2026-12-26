@@ -1,42 +1,52 @@
 package model
 
-import "strings"
+import (
+	_ "embed"
+	"encoding/json"
+	"strings"
+)
 
 const (
 	LanguageChinese = "zh-CN"
 	LanguageEnglish = "en-US"
 )
 
-// 和前端 LANGUAGE_OPTIONS 保持一致。同语种存在多个地区版本时，首项是缺省值。
-var studioLanguages = [...]string{LanguageChinese, LanguageEnglish}
+//go:embed studio_languages.json
+var studioLanguageJSON []byte
 
-// ResolveStudioDefaultLanguage 接受系统区域名和 BCP 47 标签。未提供界面翻译的语种使用英文。
+var studioLanguageTags = loadStudioLanguageTags()
+
+func loadStudioLanguageTags() map[string]string {
+	var languages map[string]struct{ Aliases []string }
+	if err := json.Unmarshal(studioLanguageJSON, &languages); err != nil {
+		panic(err)
+	}
+	tags := make(map[string]string)
+	for language, spec := range languages {
+		for _, tag := range append(spec.Aliases, language) {
+			tags[strings.ToLower(tag)] = language
+		}
+	}
+	return tags
+}
+
+// ResolveStudioDefaultLanguage 从完整标签逐级回退，例如 zh_Hant_HK.UTF-8 → zh-Hant → zh-TW。
 func ResolveStudioDefaultLanguage(raw string) string {
-	for _, tag := range studioLanguages {
-		if tag == raw {
-			return tag
+	tag := strings.TrimSpace(raw)
+	if i := strings.IndexAny(tag, ".@:"); i >= 0 {
+		tag = tag[:i]
+	}
+	tag = strings.ToLower(strings.ReplaceAll(tag, "_", "-"))
+	for {
+		if language, ok := studioLanguageTags[tag]; ok {
+			return language
 		}
-	}
-	s := strings.TrimSpace(raw)
-	if i := strings.IndexAny(s, ".@:"); i >= 0 {
-		s = s[:i]
-	}
-	s = strings.ReplaceAll(s, "_", "-")
-	primary, _, _ := strings.Cut(s, "-")
-	fallback := ""
-	for _, tag := range studioLanguages {
-		if strings.EqualFold(tag, s) {
-			return tag
+		i := strings.LastIndexByte(tag, '-')
+		if i < 0 {
+			return LanguageEnglish
 		}
-		base, _, _ := strings.Cut(tag, "-")
-		if fallback == "" && strings.EqualFold(primary, base) {
-			fallback = tag
-		}
+		tag = tag[:i]
 	}
-	if fallback != "" {
-		return fallback
-	}
-	return LanguageEnglish
 }
 
 // NormalizeStudioLanguage 保留旧调用方未传语言时的中文默认值。系统语言检测另走 ResolveStudioDefaultLanguage。
@@ -57,8 +67,12 @@ func IsChineseLanguage(lang string) bool {
 type LocalizedMessage map[string]string
 
 func (m LocalizedMessage) Text(lang string) string {
-	if text, ok := m[NormalizeStudioLanguage(lang)]; ok {
+	language := NormalizeStudioLanguage(lang)
+	if text, ok := m[language]; ok {
 		return text
+	}
+	if language == "zh-TW" && m[LanguageChinese] != "" {
+		return m[LanguageChinese]
 	}
 	return m[LanguageEnglish]
 }

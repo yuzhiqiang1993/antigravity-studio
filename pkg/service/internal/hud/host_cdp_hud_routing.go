@@ -122,57 +122,58 @@ func legacyReasonCodeFromRaw(raw string) model.SelectionReasonCode {
 	}
 }
 
-func hudDecisionMessage(code model.SelectionReasonCode) model.LocalizedMessage {
+func hudDecisionMessage(code model.SelectionReasonCode) (model.LocalizedMessage, string) {
 	switch code {
 	case model.ReasonResetFirstEarliestWeekly:
-		return msgReasonWeeklyReset
+		return msgReasonWeeklyReset, "routeWeeklyReset"
 	case model.ReasonStickyReusedBinding,
 		model.ReasonAuxiliaryReusedSameFamily,
 		model.ReasonAuxiliaryReusedOtherFamily:
-		return msgReasonReuseBinding
+		return msgReasonReuseBinding, "routeSessionBinding"
 	case model.ReasonStickyBoundNew:
-		return msgReasonBindAccount
+		return msgReasonBindAccount, "routeNewBinding"
 	case model.ReasonStickyTempModelPermission,
 		model.ReasonTempBackupModelPermission:
-		return msgReasonTemporaryAccount
+		return msgReasonTemporaryAccount, "routeModelScope"
 	case model.ReasonSelectedPrimaryHost:
-		return msgReasonPrimaryHost
+		return msgReasonPrimaryHost, "routeHostAccount"
 	case model.ReasonRelayDisabledKeepHost:
-		return msgReasonRelayDisabled
+		return msgReasonRelayDisabled, "routeRelayOff"
 	case model.ReasonPoolDisabledUseHost:
-		return msgReasonPoolDisabled
+		return msgReasonPoolDisabled, "routeSchedulingOff"
 	case model.ReasonSingleAccountAdmitted,
 		model.ReasonSingleAccountKeepAdmitted:
-		return msgReasonSingleAccount
+		return msgReasonSingleAccount, "routeSingleAccount"
 	case model.ReasonPrimaryUnavailableFailover:
-		return msgReasonFailover
+		return msgReasonFailover, "routeFailover"
 	case model.ReasonKeepCurrentRelayServing,
 		model.ReasonKeepRelayServingAfterFailure:
-		return msgReasonKeepBackup
+		return msgReasonKeepBackup, "routeKeepBackup"
 	case model.ReasonFailoverNextBackup,
 		model.ReasonFailoverNextBackupKeepMapping:
-		return msgReasonNextBackup
+		return msgReasonNextBackup, "routeRetryBackup"
 	case model.ReasonRestoredPrimaryAfterFailure:
-		return msgReasonPrimaryRestored
+		return msgReasonPrimaryRestored, "routePrimaryRestored"
 	case model.ReasonAuxiliaryWithoutBinding:
-		return msgReasonAuxiliary
+		return msgReasonAuxiliary, "routeUnbound"
 	case model.ReasonStickyInheritedParent:
-		return msgReasonInheritBinding
+		return msgReasonInheritBinding, "routeParentBinding"
 	case model.ReasonSWRRSelected:
-		return msgReasonRoundRobin
+		return msgReasonRoundRobin, "routeLoadBalanced"
 	case model.ReasonSWRRSelectedAfterFailure:
-		return msgReasonRoundRobinRetry
+		return msgReasonRoundRobinRetry, "routeRetryBalanced"
 	case model.ReasonLastGaspHost,
 		model.ReasonLastGaspBackup:
-		return msgReasonLastGasp
+		return msgReasonLastGasp, "routeCooldown"
 	case model.ReasonCircuitBreakerSoftBypass:
-		return msgReasonSoftBypass
+		return msgReasonSoftBypass, "routeRecoveryProbe"
 	default:
-		return nil
+		return nil, ""
 	}
 }
 
-func FormatDecisionReason(reasonCode, rawReason, target string, isOfficial bool, providerName string, retryCount int, isRelayed bool, lang string) string {
+// FormatDecisionReason 同时返回悬停说明和 HUD 短标签键，避免从翻译结果反推策略或账号。
+func FormatDecisionReason(reasonCode, rawReason, target string, isOfficial bool, providerName string, retryCount int, isRelayed bool, lang string) (string, string) {
 	code := strings.TrimSpace(reasonCode)
 	raw := strings.TrimSpace(rawReason)
 	if code == "" && raw != "" {
@@ -180,9 +181,9 @@ func FormatDecisionReason(reasonCode, rawReason, target string, isOfficial bool,
 	}
 	providerName = strings.TrimSpace(providerName)
 	target = model.FirstNonEmptyTrimmed(target, providerName)
-	msg := hudDecisionMessage(code)
+	msg, key := hudDecisionMessage(code)
 	if msg == nil && raw == "Fallback to first eligible candidate" {
-		msg = msgReasonEligibleCandidate
+		msg, key = msgReasonEligibleCandidate, "routeCandidate"
 	}
 	var translated string
 	switch {
@@ -192,6 +193,7 @@ func FormatDecisionReason(reasonCode, rawReason, target string, isOfficial bool,
 			translated = strings.TrimSuffix(translated, ": ")
 		}
 	case raw == "Relay disabled or single account":
+		key = "routeSingleAccount"
 		if target == "" {
 			translated = msgReasonSingleOrRelayOffNoTarget.Text(lang)
 		} else {
@@ -200,10 +202,13 @@ func FormatDecisionReason(reasonCode, rawReason, target string, isOfficial bool,
 	case raw != "":
 		translated = raw
 	case !isOfficial && providerName != "":
+		key = "routeProvider"
 		translated = fmt.Sprintf(msgReasonProvider.Text(lang), providerName)
 	case isRelayed && target != "":
+		key = "routePoolRelay"
 		translated = fmt.Sprintf(msgReasonPoolRelay.Text(lang), target)
 	case target != "":
+		key = "routeHandledBy"
 		translated = fmt.Sprintf(msgReasonHandledBy.Text(lang), target)
 	}
 	if retryCount > 0 && translated != "" {
@@ -213,7 +218,7 @@ func FormatDecisionReason(reasonCode, rawReason, target string, isOfficial bool,
 		}
 		translated = fmt.Sprintf(retry.Text(lang), translated, retryCount)
 	}
-	return translated
+	return translated, key
 }
 
 func BuildRoutingFromSession(identities *store.OfficialIdentityRegistry, sess *model.ActiveSessionNodeState, quotaBadge, lang string) *model.ComposerHUDRoutingMetrics {
@@ -237,23 +242,25 @@ func BuildRoutingFromSession(identities *store.OfficialIdentityRegistry, sess *m
 	}
 	reasonCode := strings.TrimSpace(sess.DecisionReasonCode)
 	rawReason := strings.TrimSpace(sess.DecisionReason)
+	decision, key := FormatDecisionReason(reasonCode, rawReason, target, sess.IsOfficial, provider, 0, sess.IsRelayed, lang)
 	return &model.ComposerHUDRoutingMetrics{
-		Strategy:         strings.TrimSpace(sess.RoutingStrategy),
-		StrategyLabel:    FormatRoutingStrategyLabel(sess.RoutingStrategy, sess.IsOfficial, provider, reasonCode, rawReason, lang),
-		IsOfficial:       sess.IsOfficial,
-		IsRelayed:        sess.IsRelayed,
-		AccountEmail:     accEmail,
-		HostAccountEmail: hostEmail,
-		ProviderName:     provider,
-		QuotaBadge:       localizeHUDQuotaBadge(quotaBadge, lang),
-		RequestedModelID: reqModel,
-		RuntimeModelID:   runModel,
-		UpstreamModelID:  upModel,
-		ResponseModelID:  respModel,
-		DisplayModel:     identities.FirstNonInternalModelCandidate(displayName, reqModel, runModel),
-		DecisionReason:   FormatDecisionReason(reasonCode, rawReason, target, sess.IsOfficial, provider, 0, sess.IsRelayed, lang),
-		DecisionRaw:      rawReason,
-		StatusCode:       sess.StatusCode,
+		Strategy:          strings.TrimSpace(sess.RoutingStrategy),
+		StrategyLabel:     FormatRoutingStrategyLabel(sess.RoutingStrategy, sess.IsOfficial, provider, reasonCode, rawReason, lang),
+		IsOfficial:        sess.IsOfficial,
+		IsRelayed:         sess.IsRelayed,
+		AccountEmail:      accEmail,
+		HostAccountEmail:  hostEmail,
+		ProviderName:      provider,
+		QuotaBadge:        localizeHUDQuotaBadge(quotaBadge, lang),
+		RequestedModelID:  reqModel,
+		RuntimeModelID:    runModel,
+		UpstreamModelID:   upModel,
+		ResponseModelID:   respModel,
+		DisplayModel:      identities.FirstNonInternalModelCandidate(displayName, reqModel, runModel),
+		DecisionReason:    decision,
+		DecisionReasonKey: key,
+		DecisionRaw:       rawReason,
+		StatusCode:        sess.StatusCode,
 	}
 }
 
@@ -400,24 +407,26 @@ func buildComposerHUDRoutingFromActivity(
 		quota = resolveHUDQuotaBadge(proxyServer, model.StringOrEmpty(routingRow.RoutedAccountID), model.StringOrEmpty(routingRow.RoutedAccountEmail), routingRow.IsOfficialPassthrough, model.StringOrEmpty(routingRow.ModelID))
 	}
 
+	decision, key := FormatDecisionReason(reasonCode, rawReason, target, routingRow.IsOfficialPassthrough, provider, routingRow.RetryCount, routingRow.IsRelayed, lang)
 	return &model.ComposerHUDRoutingMetrics{
-		Strategy:         strategy,
-		StrategyLabel:    FormatRoutingStrategyLabel(strategy, routingRow.IsOfficialPassthrough, provider, reasonCode, rawReason, lang),
-		IsOfficial:       routingRow.IsOfficialPassthrough,
-		IsRelayed:        routingRow.IsRelayed,
-		AccountEmail:     accEmail,
-		HostAccountEmail: hostEmail,
-		ProviderName:     provider,
-		QuotaBadge:       localizeHUDQuotaBadge(quota, lang),
-		RequestedModelID: route.RequestedModelID,
-		RuntimeModelID:   route.RuntimeModelID,
-		UpstreamModelID:  route.UpstreamModelID,
-		ResponseModelID:  route.ResponseModelID,
-		DisplayModel:     route.DisplayModel,
-		DecisionReason:   FormatDecisionReason(reasonCode, rawReason, target, routingRow.IsOfficialPassthrough, provider, routingRow.RetryCount, routingRow.IsRelayed, lang),
-		DecisionRaw:      rawReason,
-		RetryCount:       routingRow.RetryCount,
-		StatusCode:       routingRow.StatusCode,
+		Strategy:          strategy,
+		StrategyLabel:     FormatRoutingStrategyLabel(strategy, routingRow.IsOfficialPassthrough, provider, reasonCode, rawReason, lang),
+		IsOfficial:        routingRow.IsOfficialPassthrough,
+		IsRelayed:         routingRow.IsRelayed,
+		AccountEmail:      accEmail,
+		HostAccountEmail:  hostEmail,
+		ProviderName:      provider,
+		QuotaBadge:        localizeHUDQuotaBadge(quota, lang),
+		RequestedModelID:  route.RequestedModelID,
+		RuntimeModelID:    route.RuntimeModelID,
+		UpstreamModelID:   route.UpstreamModelID,
+		ResponseModelID:   route.ResponseModelID,
+		DisplayModel:      route.DisplayModel,
+		DecisionReason:    decision,
+		DecisionReasonKey: key,
+		DecisionRaw:       rawReason,
+		RetryCount:        routingRow.RetryCount,
+		StatusCode:        routingRow.StatusCode,
 	}
 }
 

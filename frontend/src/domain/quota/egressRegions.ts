@@ -1,4 +1,4 @@
-import { isChineseLanguage, normalizeLanguage, type SupportedLanguage } from '../../i18n/language.ts';
+import { DEFAULT_LANGUAGE, normalizeLanguage, type SupportedLanguage } from '../../i18n/language.ts';
 import { dictionaryFor } from '../../i18n/lookup.ts';
 import type { I18nKey } from '../../i18n/types.ts';
 
@@ -83,7 +83,7 @@ export function formatEgressCountryDisplay(
   const countryName = (result.country_name ?? '').trim();
   if (!code) return countryName;
   const locale = normalizeLanguage(language);
-  const localize = !countryName || (isChineseLanguage(locale) && localizedTermsRegions.has(code));
+  const localize = !countryName || (locale !== DEFAULT_LANGUAGE && localizedTermsRegions.has(code));
   const displayName = localize ? localizedRegionName(code, locale) ?? countryName : countryName;
   return displayName ? `${displayName} (${code})` : code;
 }

@@ -76,10 +76,18 @@
     return text.replace(": " + carrierText, "").replace("：" + carrierText, "").trim();
   }
 
-  function formatConciseDecisionReason(reason, carrierText) {
+  function formatConciseDecisionReason(reason, carrierText, key, count) {
     if (!reason) {
       return "";
     }
+    if (key && Object.prototype.hasOwnProperty.call(HUD_I18N[HUD_DEFAULT_LANGUAGE], key)) {
+      var shortReason = key === "routeHandledBy" && carrierText ? "" : tHud(key);
+      if (count > 0) {
+        return tHud(count === 1 ? "routeRetriedSingle" : "routeRetriedPlural", { reason: shortReason, count: count }).trim();
+      }
+      return shortReason;
+    }
+    // 兼容旧版未提供键的指标。
     var out = String(reason).trim();
     var retry = out.match(/（已重试\s*(\d+)\s*次）$/) || out.match(/\s*\(retried\s+(\d+)\s+times?\)$/i);
     if (retry) out = out.slice(0, retry.index).trim();
@@ -180,8 +188,7 @@
     if (isRelayed || retryCount > 0) {
       e.strategyTag.classList.add("is-relay");
     } else if (
-      stratLabel === "官方直连" ||
-      stratLabel === "Official Direct" ||
+      matchesHudMessage(stratLabel, "strategyOfficialDirect") ||
       (stratKey === "" && (!routing || pick(routing, "is_official", "isOfficial") !== false))
     ) {
       e.strategyTag.classList.add("is-muted");
@@ -207,7 +214,8 @@
 
     renderRouteDetails(e, {
       stratLabel: displayStrategy, displayModel, upstreamModel, responseModel,
-      decisionReason, carrierText, isRelayed, retryCount
+      decisionReason, carrierText, isRelayed, retryCount,
+      reasonKey: pick(routing, "decision_reason_key", "decisionReasonKey")
     });
   }
 
@@ -240,7 +248,7 @@
   function renderRouteDetails(e, route) {
     var { stratLabel, displayModel, upstreamModel, responseModel,
       decisionReason, carrierText, isRelayed, retryCount } = route;
-    var conciseReason = formatConciseDecisionReason(decisionReason, carrierText);
+    var conciseReason = formatConciseDecisionReason(decisionReason, carrierText, route.reasonKey, retryCount);
     var hasHopQuota = Boolean(e.hopQuotaNode && !e.hopQuotaNode.classList.contains("is-hidden"));
     var hasFoldQuota = Boolean(e.foldRouteQuota && !e.foldRouteQuota.classList.contains("is-hidden"));
 
