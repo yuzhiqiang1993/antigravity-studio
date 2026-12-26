@@ -1,0 +1,35 @@
+/* MyGo 随桌面按钮布局、缩放和全屏状态更新这些尺寸。显式的 0px 必须保留。 */
+:root {
+  --studio-titlebar-left: var(--mygo-titlebar-inset-left, 0px);
+  --studio-titlebar-right: var(--mygo-titlebar-inset-right, var(--studio-caption-fallback, 0px));
+  --studio-titlebar-height: var(--mygo-titlebar-height, min(32px, max(var(--studio-titlebar-left), var(--studio-titlebar-right))));
+  --studio-sidebar-top: max(40px, var(--studio-titlebar-height));
+}
+
+/* 未提供拖拽顶栏的页面也要安全。只在这种情况下让整个页面从原生按钮下方开始。 */
+.studio-workspace:not(:has([data-app-region="drag"], .app-region-drag)) {
+  padding-top: var(--studio-titlebar-height);
+}
+
+/* 较高的 GTK 标题栏还需要给下一行工具留出空间。 */
+@layer base {
+  .studio-workspace :is([data-app-region="drag"], .app-region-drag) {
+    min-height: var(--studio-titlebar-height);
+  }
+}
+
+/* 页面只指定原有的左右间距。窗口按钮的占位由整个顶栏承担，与操作组是否存在、是否换行无关。 */
+@utility titlebar-px-* {
+  --studio-titlebar-gap: calc(var(--spacing) * --value(integer));
+}
+
+.studio-workspace :is([data-app-region="drag"], .app-region-drag),
+.studio-preview-titlebar {
+  padding-left: calc(var(--studio-titlebar-gap, 0px) + max(0px, var(--studio-titlebar-left) - var(--studio-sidebar-width, 0px)));
+  padding-right: calc(var(--studio-titlebar-gap, 0px) + var(--studio-titlebar-right));
+}
+
+/* 放大预览脱离侧栏布局，直接使用窗口左侧的完整避让宽度。 */
+.studio-preview-titlebar {
+  --studio-sidebar-width: 0px;
+}

@@ -2,7 +2,7 @@ import React from 'react';
 import { clsx } from 'clsx';
 import { ArrowLeft, Download, Moon, Plus, Save, Sun, Undo2, Zap } from 'lucide-react';
 import { useTranslation } from '../../../../i18n';
-import { dragRegionStyle, noDragStyle, titleBarRightSafePadding } from '../../../../utils/windowControls';
+import { dragRegionStyle, noDragStyle } from '../../../../utils/windowControls';
 import { StudioButton } from '../../../../components/ui/StudioButton';
 import { StudioIconButton } from '../../../../components/ui/StudioIconButton';
 import { useThemeWorkbenchStore } from '../../../../stores/useThemeWorkbenchStore';
@@ -117,7 +117,7 @@ export const WorkbenchTopBar: React.FC<{
 
   return (
     <header
-      className="flex min-h-[58px] shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b px-4 py-2 sm:px-5 app-region-drag"
+      className="flex min-h-[58px] shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b titlebar-px-4 py-2 sm:titlebar-px-5 app-region-drag"
       data-app-region="drag"
       style={{
         ...dragRegionStyle,
@@ -168,7 +168,7 @@ export const WorkbenchTopBar: React.FC<{
       <div
         className="flex flex-wrap items-center gap-2"
         data-app-region="no-drag"
-        style={{ ...noDragStyle, marginRight: titleBarRightSafePadding() }}
+        style={noDragStyle}
       >
         {draft.readOnly && (
           <span className="text-[11.5px] text-[var(--studio-text-muted)]">{s.themeWorkbenchSaveRemix}</span>

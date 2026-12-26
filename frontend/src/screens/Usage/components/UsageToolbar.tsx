@@ -347,7 +347,7 @@ export function UsageToolbar({
       {/* A. 顶部主标题行（保留大面积原生窗口拖拽区） */}
       {!hideHeader && (
         <div
-          className="-mx-6 flex items-center justify-between px-6 pt-3.5 app-region-drag cursor-default"
+          className="-mx-6 flex items-center justify-between titlebar-px-6 pt-3.5 app-region-drag cursor-default"
           data-app-region="drag"
           style={dragRegionStyle}
         >

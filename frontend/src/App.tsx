@@ -65,7 +65,7 @@ export default function App() {
 
   return (
     <div className="h-screen w-screen overflow-hidden text-[var(--md-sys-color-on-background)] select-none font-sans">
-      <StudioAmbientBackground>
+      <StudioAmbientBackground className={isSidebarCollapsed ? '[--studio-sidebar-width:92px]' : '[--studio-sidebar-width:228px]'}>
         {/* Left Navigation Sidebar */}
         <Sidebar
           currentTab={currentTab}
@@ -83,7 +83,7 @@ export default function App() {
 
         {/* 主工作区：顶格沉浸式排布 */}
         <div className="flex flex-col flex-1 h-full min-w-0 overflow-hidden bg-transparent">
-          <main className="flex-1 overflow-hidden relative">
+          <main className="studio-workspace flex-1 overflow-hidden relative">
             {/* 页面切换导航动效（180ms） */}
             <div key={currentTab} className="studio-navigation-enter h-full">
               {/* 错误边界保留：兑住渲染异常与弹窗 chunk 拉取失败（白屏）。

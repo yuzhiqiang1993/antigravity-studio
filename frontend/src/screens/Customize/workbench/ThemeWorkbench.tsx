@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { ArrowLeft, Code2, FileJson, Image as ImageIcon, Loader2, Palette } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
-import { dragRegionStyle, noDragStyle, titleBarRightSafePadding } from '../../../utils/windowControls';
+import { dragRegionStyle, noDragStyle } from '../../../utils/windowControls';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import {
   useThemeWorkbenchStore,
@@ -26,7 +26,7 @@ function WorkbenchOpeningHeader({
   const { s } = useTranslation();
   return (
     <header
-      className="relative flex min-h-[58px] shrink-0 items-center justify-between gap-3 border-b px-4 py-2 sm:px-5 app-region-drag"
+      className="relative flex min-h-[58px] shrink-0 items-center justify-between gap-3 border-b titlebar-px-4 py-2 sm:titlebar-px-5 app-region-drag"
       data-app-region="drag"
       style={{
         ...dragRegionStyle,
@@ -49,10 +49,7 @@ function WorkbenchOpeningHeader({
           </span>
         )}
       </div>
-      <div
-        className="flex shrink-0 items-center gap-2"
-        style={{ marginRight: titleBarRightSafePadding() }}
-      >
+      <div className="flex shrink-0 items-center gap-2">
         <div className="studio-skeleton-shimmer h-8 w-20 rounded-lg" />
         <div className="studio-skeleton-shimmer h-8 w-24 rounded-lg" />
       </div>

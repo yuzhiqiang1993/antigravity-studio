@@ -5,7 +5,7 @@ import { TierFilterChips } from './TierFilterChips';
 import { BrowserProfilesEntryPill } from '../../../components/browser/BrowserProfilesEntryPill';
 import { QuotaValueEntryPill } from '../../../components/shared/QuotaValueEntryPill';
 import type { QuotaValueTierKey } from '../../../domain/usage/quotaValueLogic';
-import { noDragStyle, topBarDragRegionStyle } from '../../../utils/windowControls';
+import { dragRegionStyle, noDragStyle } from '../../../utils/windowControls';
 import { SORT_MODE_DEFAULT_DIRECTION } from '../../../domain/quota/types';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { useBrowserProfileStore } from '../../../stores/useBrowserProfileStore';
@@ -36,9 +36,9 @@ function AccountsToolbarHeading({
 }) {
   return (
     <div
-      className="-mx-8 flex flex-wrap items-center justify-between gap-3 px-8 pt-5 app-region-drag cursor-default"
+      className="-mx-8 flex flex-wrap items-center justify-between gap-3 titlebar-px-8 pt-5 app-region-drag cursor-default"
       data-app-region="drag"
-      style={topBarDragRegionStyle('2rem')}
+      style={dragRegionStyle}
     >
       <div className="flex min-w-0 items-center gap-3">
         <h1

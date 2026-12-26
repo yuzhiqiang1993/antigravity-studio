@@ -11,7 +11,7 @@ import type {
 } from "../../types";
 import { StudioApi } from "../../ipc/bindings";
 import { notify } from "../../stores/useNotificationStore";
-import { noDragStyle, topBarDragRegionStyle } from "../../utils/windowControls";
+import { dragRegionStyle, noDragStyle } from "../../utils/windowControls";
 import { readErrorMessage } from "../../utils/errorMessage";
 import { copyTextToClipboard } from "../../utils/clipboard";
 import { formatGatewayOrigin, resolveGatewayPort } from "../../utils/gatewayPort";
@@ -57,9 +57,9 @@ function OverviewHeader({ s, isPrivacyMode, togglePrivacyMode, onOpen, onOpenNet
 }) {
   return (
     <div
-      className="shrink-0 px-8 pt-7 pb-3 z-20 cursor-default select-none app-region-drag"
+      className="shrink-0 titlebar-px-8 pt-7 pb-3 z-20 cursor-default select-none app-region-drag"
       data-app-region="drag"
-      style={topBarDragRegionStyle('2rem')}
+      style={dragRegionStyle}
     >
       <div className="flex items-center justify-between min-h-[36px]">
         <h1 className="text-2xl font-bold text-[var(--studio-text-accent)] tracking-tight select-none">{s.navOverview}</h1>

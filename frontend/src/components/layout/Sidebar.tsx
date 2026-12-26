@@ -32,7 +32,7 @@ interface SidebarProps {
  * Antigravity Studio 侧边栏组件
  *
  * • 尺寸与间距：展开 228dp (px-3/12px) ↔ 折叠 92dp (px-4/16px)，保证 macOS 红绿灯完整落在侧栏内，bottom=16dp
- * • 贴边浮动手柄：始终贴合侧栏右内边（不外凸侵入内容区），top=49dp 与折叠态 Logo 垂直居中，旋转 0° ↔ 180°
+ * • 贴边浮动手柄：始终贴合侧栏右内边（不外凸侵入内容区），跟随顶部安全区与折叠态 Logo 垂直居中，旋转 0° ↔ 180°
  * • Brand Header：Logo 64dp ↔ 44dp 平滑过渡，折叠点击展开；标题文字 22dp ↔ 0dp 高度收敛与横向三色渐变
  * • 滑动指示器胶囊：主导航条目间物理平滑滑动 (250ms spatial spring)，切换设置时优雅淡出
  * • 导航条目：高 46dp，图标 22dp，圆角 10dp，字体 14px 加粗/半加粗
@@ -54,7 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside
       className="h-full flex flex-col justify-between border-r select-none relative z-20 shrink-0"
       style={{
-        width: isCollapsed ? '92px' : '228px',
+        width: 'var(--studio-sidebar-width)',
         paddingInline: gutter,
         paddingTop: '0px',
         paddingBottom: '16px',
@@ -63,7 +63,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       }}
     >
       {/* 统一贴边折叠/展开把手（始终贴合右内边，折叠态不外凸） */}
-      <div className="absolute top-[49px] right-0 z-30 pointer-events-auto">
+      <div className="absolute top-[calc(var(--studio-sidebar-top)+9px)] right-0 z-30 pointer-events-auto">
         <StudioTooltip
           text={toggleLabel}
           position={isCollapsed ? 'right' : 'left'}
@@ -92,7 +92,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div
         aria-hidden="true"
         data-app-region="drag"
-        className="h-10 shrink-0"
+        className="h-(--studio-sidebar-top) shrink-0"
         style={{ marginLeft: -gutter, marginRight: -gutter - 1, transition: `margin ${collapseTransition}` }}
       />
 
