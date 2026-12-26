@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auxiliary"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 )
 
 func (s *Service) validatePrompt(
@@ -29,7 +28,7 @@ func (s *Service) validatePrompt(
 		style = string(composerCfg.OptimizeStyle)
 	}
 	var convValid bool
-	convID, convValid = hud.NormalizeConversationID(req.ConversationID)
+	convID, convValid = model.NormalizeConversationID(req.ConversationID)
 	if !convValid {
 		return "", "", "", opt, errors.New(msgInvalidConversationID.Text(lang))
 	}

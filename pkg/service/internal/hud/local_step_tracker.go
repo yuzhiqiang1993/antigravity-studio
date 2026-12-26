@@ -379,11 +379,11 @@ func activeTopologySessionIDs(inFlight []model.ActiveSessionNodeState) map[strin
 		if sess.IsRetiring || sess.ActionKind == "terminal_classifier" {
 			continue
 		}
-		if norm, ok := NormalizeConversationID(sess.SessionID); ok && norm != "" {
+		if norm, ok := model.NormalizeConversationID(sess.SessionID); ok && norm != "" {
 			activeInFlightBySession[norm] = true
 		}
 		if _, child, found := strings.Cut(sess.SessionID, "::"); found {
-			if norm, ok := NormalizeConversationID(child); ok && norm != "" {
+			if norm, ok := model.NormalizeConversationID(child); ok && norm != "" {
 				activeInFlightBySession[norm] = true
 			}
 		}

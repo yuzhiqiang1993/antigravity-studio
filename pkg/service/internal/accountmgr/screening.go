@@ -94,12 +94,12 @@ func (s *Service) GetAvailableClaudeModels() []auth.ClaudeModelOption {
 		return nil
 	}
 	var officialModels []model.OfficialCatalogModel
-	if s.Catalog != nil {
-		officialModels = s.Catalog.Snapshot().Models
+	if s.VisibleModels != nil {
+		officialModels = s.VisibleModels()
 	}
 	var quotas map[string]model.AccountQuotaSnapshot
 	if s.Accounts != nil {
-		quotas = s.Accounts.GetQuotas()
+		quotas = s.Accounts.QuotasSnapshotReadOnly()
 	}
 	models := auth.ExtractClaudeModelsWithQuotas(s.Identities, officialModels, quotas)
 	s.Screening.SetAvailableModels(models)

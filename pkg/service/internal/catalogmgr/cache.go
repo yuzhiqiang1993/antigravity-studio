@@ -10,29 +10,30 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
-type Cache struct {
+type catalogCache struct {
 	Source catalog.Source `json:"source"`
 	Body   string         `json:"body"`
 }
 
-// ReadCache 将磁盘快照绑定到本进程当前选择代次。
+// readCache 将磁盘快照绑定到本进程当前选择代次。
 // 磁盘来源只比较宿主和账号；Generation 仅用于阻止本进程的在途旧请求提交。
-func (s *Service) ReadCache() (Cache, bool) {
+func (s *Service) readCache() (catalogCache, bool) {
 	if s == nil || s.Paths == nil {
-		return Cache{}, false
+		return catalogCache{}, false
 	}
 	current := s.Source()
 	if current.AccountID == "" {
-		return Cache{}, false
+		return catalogCache{}, false
 	}
 	data, err := os.ReadFile(s.Paths.OfficialCatalogCacheFile())
-	var cached Cache
+	var cached catalogCache
 	if err != nil || json.Unmarshal(data, &cached) != nil || strings.TrimSpace(cached.Body) == "" ||
 		cached.Source.Host != current.Host || cached.Source.AccountID != current.AccountID {
-		return Cache{}, false
+		return catalogCache{}, false
 	}
 	cached.Source = current
 	return cached, current == s.Source()
@@ -46,17 +47,36 @@ func SaveCache(paths *store.AppDataPaths, rawBody string, source catalog.Source)
 	if err := os.MkdirAll(filepath.Dir(cachePath), 0700); err != nil {
 		return
 	}
-	data, err := json.Marshal(Cache{Source: source, Body: rawBody})
+	data, err := json.Marshal(catalogCache{Source: source, Body: rawBody})
 	if err == nil {
 		_ = store.WriteFileAtomically(cachePath, data, true)
 	}
+}
+
+// IdentitySnapshot 只读当前来源的完整身份和角色信息。磁盘解析期间可能发生切号，返回前须复核来源。
+func (s *Service) IdentitySnapshot() model.OfficialCatalogSnapshot {
+	if s != nil && s.Probe != nil {
+		snap, identities := s.Probe.ReadOnlySnapshot()
+		if len(snap.Models) > 0 {
+			snap.Models = identities // 包含隐藏条目，旧快照不得将其恢复为可选模型。
+			return snap
+		}
+	}
+	if cached, ok := s.readCache(); ok {
+		snap, identities := catalog.ParseCatalog(cached.Body)
+		snap.Models = identities
+		if cached.Source == s.Source() {
+			return snap
+		}
+	}
+	return model.OfficialCatalogSnapshot{}
 }
 
 func (s *Service) LoadCache() {
 	if s.Paths == nil || s.Probe == nil {
 		return
 	}
-	if cached, ok := s.ReadCache(); ok {
+	if cached, ok := s.readCache(); ok {
 		// 禁用名单不参与目录过滤：接口返回的官方模型（含用户已禁用的）都要保留在目录里。
 		if _, err := s.Probe.LoadDiskCatalogForSource(cached.Body, nil, cached.Source); err != nil {
 			return
@@ -95,7 +115,7 @@ func (s *Service) LearnStoredQuotas() {
 	if accountStore == nil || reg == nil {
 		return
 	}
-	quotas := accountStore.GetQuotas()
+	quotas := accountStore.QuotasSnapshotReadOnly()
 	for _, key := range slices.Sorted(maps.Keys(quotas)) {
 		reg.LearnFromQuotaSnapshot(quotas[key])
 	}

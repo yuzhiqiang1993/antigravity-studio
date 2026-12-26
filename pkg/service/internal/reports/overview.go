@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/relay"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sessions"
@@ -93,34 +92,12 @@ func (c *State) cachedTodayStats(activityStore *store.ActivityStore) (int64, flo
 type Overview struct {
 	State         *State
 	Activity      *store.ActivityStore
-	Accounts      *store.AccountStore
-	Config        *store.ConfigStore
-	Pool          *pool.AccountPool
 	Proxy         *proxy.Server
 	Hosts         func() []model.HostDetailedStatus
 	Sessions      func() *sessions.Service
-	Relay         func() *relay.Coordinator
+	Relay         *relay.Coordinator
 	GatewayPort   func() int
 	WindowVisible func() bool
-}
-
-func (s *Overview) routingStrategyName() string {
-	var lang string
-	if s.Config != nil {
-		if snap := s.Config.ReadOnlySnapshot(); snap != nil {
-			lang = snap.Language
-			if !snap.AccountPoolRelayConfig.Enabled {
-				return model.SchedulingDisabledLabel(lang)
-			}
-		}
-	}
-	if s.Pool != nil {
-		switch strategy := s.Pool.GetStrategy(); strategy {
-		case model.StrategyResetFirst, model.StrategyFailoverRelay, model.StrategyStickySession, model.StrategyRoundRobin:
-			return model.SelectionStrategyLabel(strategy, lang)
-		}
-	}
-	return model.SelectionStrategyLabel(model.StrategyFailoverRelay, lang)
 }
 
 // gatewayOverview 从同一份在途快照统计请求和宿主接力的本地步骤，退场节点仅用于展示。
@@ -130,7 +107,7 @@ func (s *Overview) gatewayOverview() model.OverviewData {
 		GatewayPort:         s.GatewayPort(),
 		TotalRequestsToday:  todayReqs,
 		AvgLatencyText:      "--",
-		RoutingStrategyName: s.routingStrategyName(),
+		RoutingStrategyName: s.Relay.RoutingStrategyName(),
 	}
 	if avgLatencySec > 0 {
 		overview.AvgLatencyText = fmt.Sprintf("%.2f s", avgLatencySec)
@@ -172,19 +149,7 @@ func (s *Overview) GetOverviewData() (*model.OverviewData, error) {
 func (s *Overview) GetSummary() model.SystemSummaryDTO {
 	reqCount, tokenCount := s.State.cachedSummaryStats(s.Activity)
 	overview := s.gatewayOverview()
-
-	var accounts []model.AccountInfo
-	if s.Accounts != nil {
-		accounts = s.Accounts.AccountsSnapshotReadOnly()
-	}
-	accountCount := len(accounts)
-
-	var relayStatus relay.Status
-	if s.Config != nil && s.Accounts != nil {
-		if snap := s.Config.ReadOnlySnapshot(); snap != nil {
-			relayStatus = s.Relay().Evaluate(accounts, s.Accounts.QuotasSnapshotReadOnly(), snap.AccountPoolRelayConfig)
-		}
-	}
+	relayStatus := s.Relay.CurrentStatus()
 
 	return model.SystemSummaryDTO{
 		TotalRequests:           reqCount,
@@ -193,7 +158,7 @@ func (s *Overview) GetSummary() model.SystemSummaryDTO {
 		ProxyPort:               overview.GatewayPort,
 		IsRunning:               overview.IsGatewayRunning,
 		WindowVisible:           s.WindowVisible(),
-		AccountCount:            accountCount,
+		AccountCount:            relayStatus.AccountCount,
 		RelayPoolCount:          relayStatus.PoolMemberCount,
 		RelayPoolDisabledReason: relayStatus.DisableReason,
 		ActiveReqs:              overview.ActiveChannelsCount,

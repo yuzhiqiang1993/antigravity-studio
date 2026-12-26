@@ -9,7 +9,6 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hostroute"
 )
 
 func ActiveEmails(sync *account.HostAccountSyncService) map[string]string {
@@ -64,7 +63,6 @@ func (s *Service) SwitchAccount(req model.AccountSwitchRequest) (*model.AccountS
 	}
 	defer release()
 
-	hostroute.SyncLaunchConfig(s.Processes, s.Config)
 	report, err := func() (report *model.AccountSwitchReport, switchErr error) {
 		if s.HostSync != nil {
 			// 先暂停并发导入，校验通过后再失效宿主身份，避免切号被拦截时清空运行态。
@@ -75,7 +73,7 @@ func (s *Service) SwitchAccount(req model.AccountSwitchRequest) (*model.AccountS
 				s.HostSync.EndSwitchCommitted(report != nil && report.PrimaryAccountUpdated, switchErr)
 			}()
 		}
-		coordinator := account.NewAccountSwitchCoordinator(s.Accounts, s.Clients, s.OAuth, s.Processes, s.Ownership, s.Credentials)
+		coordinator := s.NewSwitchCoordinator()
 		if s.HostSync != nil {
 			coordinator.BeforeApply = s.HostSync.PrepareForSwitch
 		}

@@ -1,15 +1,12 @@
 package reports
 
 import (
-	"encoding/json"
 	"fmt"
 	"log"
 	"path/filepath"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/pricebook"
 )
 
 // GetRecentLogs 获取概览最近已结束的调用日志；在途请求由会话事件提供。
@@ -18,8 +15,7 @@ func (s *Usage) GetRecentLogs(limit int) ([]model.ActivityLog, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.Sessions().EnrichActivityLogs(logs)
-	enrichActivityLogsPricing(s.Prices, logs)
+	s.enrichActivityLogs(logs)
 	return logs, nil
 }
 
@@ -35,89 +31,17 @@ func (s *Usage) GetActivityLogs(query *model.ActivityQuery) (*model.ActivityPage
 	if err != nil {
 		return nil, err
 	}
-	s.Sessions().EnrichActivityLogs(res.Items)
-	enrichActivityLogsPricing(s.Prices, res.Items)
+	s.enrichActivityLogs(res.Items)
 	return &res, nil
 }
 
-// enrichActivityLogsPricing 读时按当前最新费率快照（含刚同步的新目录与用户 PricingOverrides）
-// 重算过期或未定价的日志费用投影，使活动日志页与用量大盘/HUD 保持一致。
-func enrichActivityLogsPricing(pricing *pricebook.Coordinator, logs []model.ActivityLog) {
-	if pricing == nil || len(logs) == 0 {
+func (s *Usage) enrichActivityLogs(logs []model.ActivityLog) {
+	if len(logs) == 0 {
 		return
 	}
-	snapshot := pricing.CurrentSnapshot()
-	if snapshot == nil {
-		return
-	}
-	rev := snapshot.Revision()
-	for i := range logs {
-		row := &logs[i]
-		if row.StatusCode < 200 || row.StatusCode >= 400 {
-			continue
-		}
-		if row.InputTokens == nil && row.OutputTokens == nil &&
-			row.CacheReadTokens == nil && row.CacheWriteTokens == nil && row.ReasoningTokens == nil {
-			continue
-		}
-		var meta jsonwire.Object
-		if row.ExtraMetadataJSON != nil {
-			source := *row.ExtraMetadataJSON
-			if strings.TrimSpace(source) != "" && strings.Trim(source, " \r\t\n") != "null" {
-				meta = jsonwire.ParseObject([]byte(source))
-				if meta == nil {
-					continue
-				}
-			}
-		}
-		if meta == nil {
-			meta = make(jsonwire.Object)
-		}
-		oldRev, hasOldRev := meta.String("pricing_revision")
-		if hasOldRev && oldRev == rev {
-			continue
-		}
-
-		modelID := strings.TrimSpace(model.StringOrEmpty(row.ModelID))
-		var identity *model.ActivityModelIdentity
-		if row.ModelIdentityJSON != nil && strings.TrimSpace(*row.ModelIdentityJSON) != "" {
-			var parsed model.ActivityModelIdentity
-			if json.Unmarshal([]byte(*row.ModelIdentityJSON), &parsed) == nil {
-				identity = &parsed
-			}
-		}
-		keys := snapshot.ModelIdentities().UsagePriceKeys(modelID, row.IsOfficialPassthrough, identity)
-		if len(keys) == 0 {
-			continue
-		}
-		est := snapshot.EstimateActivityCost(keys, row)
-		if !est.Matched && !hasOldRev {
-			continue
-		}
-		usageComplete, _ := meta.Bool("usage_complete")
-		meta["pricing_revision"] = jsonwire.Scalar(rev)
-		meta["pricing_matched"] = jsonwire.Scalar(est.Matched)
-		meta["cost_lower_bound"] = jsonwire.Scalar(!est.Matched || !usageComplete || !est.Complete)
-		if est.Matched {
-			cost, err := json.Marshal(est.CostUSD)
-			if err != nil {
-				continue
-			}
-			savings, err := json.Marshal(est.SavingsUSD)
-			if err != nil {
-				continue
-			}
-			meta["pricing_key"] = jsonwire.Scalar(est.Key)
-			meta["cost_usd"], meta["savings_usd"] = cost, savings
-		} else {
-			delete(meta, "pricing_key")
-			delete(meta, "cost_usd")
-			delete(meta, "savings_usd")
-		}
-		if encoded, err := json.Marshal(meta); err == nil {
-			s := string(encoded)
-			row.ExtraMetadataJSON = &s
-		}
+	s.Sessions().EnrichActivityLogs(logs)
+	if s.Prices != nil {
+		s.Prices.CurrentSnapshot().RepriceActivityLogs(logs)
 	}
 }
 

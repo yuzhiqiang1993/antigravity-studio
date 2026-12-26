@@ -22,7 +22,7 @@ func WatchLocalStepsForConversation(s *Deps, convID string, lastTurnTs, lastTurn
 	if s == nil || s.HUD == nil || s.Sessions == nil || s.shouldSkipAutoBackground() {
 		return
 	}
-	cleanID, ok := NormalizeConversationID(convID)
+	cleanID, ok := model.NormalizeConversationID(convID)
 	if !ok || cleanID == "" {
 		return
 	}

@@ -10,8 +10,8 @@ func (s *StudioService) accounts() *accountmgr.Service {
 	a := &accountmgr.Service{
 		Accounts: s.accountStore, Config: s.configStore, Identities: s.identities, Pool: s.accountPool,
 		Clients: s.clientRegistry, OAuth: s.oauthManager, Wake: s.accountWake, Screening: s.claudeScreening,
-		HostSync: s.hostAccountSync, Processes: s.processManager, Ownership: s.ownershipStore, Credentials: s.systemCredentials,
-		Catalog: s.catalogProbe, Sync: &s.syncCoord, Tasks: &s.lifecycle, Quotas: s.quotaService,
+		HostSync: s.hostAccountSync, NewSwitchCoordinator: s.newAccountSwitchCoordinator, VisibleModels: s.visibleOfficialModels,
+		Sync: &s.syncCoord, Tasks: &s.lifecycle, Quotas: s.quotaService,
 		Window: s.window, UserAgent: s.officialUserAgentProvider, GatewayPort: s.gatewayPort, EnforceRelay: s.enforceRelayAccountCountGuard,
 		HostChanged: func() { s.upstream().HostAccountChanged() }, Notify: s.notifyDesktop,
 		OpenBrowserURL:        s.browserManager().OpenURL,

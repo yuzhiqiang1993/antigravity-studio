@@ -10,6 +10,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hostroute"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/quotas"
 )
@@ -19,6 +20,20 @@ func wireAccountServices(svc *StudioService) {
 	if svc.accountStore != nil {
 		wireHostAndAuthServices(svc)
 	}
+}
+
+func (s *StudioService) newAccountSwitchCoordinator() *account.AccountSwitchCoordinator {
+	// 协调器在构造时复制宿主路径，每次切号都要先同步最新启动配置。
+	hostroute.SyncLaunchConfig(s.processManager, s.configStore)
+	return account.NewAccountSwitchCoordinator(s.accountStore, s.clientRegistry, s.oauthManager, s.processManager, s.ownershipStore, s.systemCredentials)
+}
+
+// 筛查和唤醒只读当前来源的可见模型，各自构造候选后再排序。
+func (s *StudioService) visibleOfficialModels() []model.OfficialCatalogModel {
+	if s.catalogProbe == nil {
+		return nil
+	}
+	return s.catalogProbe.Snapshot().Models
 }
 
 func wireQuotaAndCatalogServices(svc *StudioService) {
@@ -118,12 +133,7 @@ func wireHostAndAuthServices(svc *StudioService) {
 			accessToken, err := svc.accounts().RefreshToken(ctx, refreshToken)
 			return accessToken, 0, err
 		},
-		func() []model.OfficialCatalogModel {
-			if svc.catalogProbe != nil {
-				return svc.catalogProbe.Models()
-			}
-			return nil
-		},
+		svc.visibleOfficialModels,
 		func(progress model.AccountWakeProgress) {
 			if eventBus != nil {
 				eventBus.EmitAccountWakeProgress(progress)

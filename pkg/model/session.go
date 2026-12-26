@@ -1,5 +1,35 @@
 package model
 
+import "strings"
+
+// IsValidSessionID 过滤明显非法的会话 ID。
+func IsValidSessionID(id string) bool {
+	if len(id) < 8 || len(id) > 128 {
+		return false
+	}
+	for _, ch := range id {
+		if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+			(ch >= '0' && ch <= '9') || ch == '-' || ch == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// NormalizeConversationID 将新会话占位符视作空绑定，无效非空 ID 则拒绝。
+func NormalizeConversationID(raw string) (string, bool) {
+	id := strings.TrimSpace(raw)
+	switch strings.ToLower(id) {
+	case "", "conversation", "new", "new-chat", "new_chat", "default", "placeholder", "null", "undefined":
+		return "", true
+	}
+	if !IsValidSessionID(id) {
+		return "", false
+	}
+	return id, true
+}
+
 // SessionSourceType 来源类型
 type SessionSourceType = string
 

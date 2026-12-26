@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auxiliary"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/catalogmgr"
@@ -23,7 +22,7 @@ func (s *Service) resolveHost(ctx context.Context) (model.HostType, string, bool
 	if !ok || strings.TrimSpace(string(rawHost)) == "" {
 		return "", "", false
 	}
-	normalized, valid := host.NormalizeCDPHostType(rawHost)
+	normalized, valid := model.NormalizeCDPHostType(rawHost)
 	if !valid {
 		return "", "", false
 	}

@@ -46,7 +46,7 @@ func findActiveInFlightSessionFrom(sessions []model.ActiveSessionNodeState, conv
 		if sess.IsSubagent && strings.Contains(sess.SessionID, "::") {
 			continue
 		}
-		if id, ok := NormalizeConversationID(sess.SessionID); ok && id == convID {
+		if id, ok := model.NormalizeConversationID(sess.SessionID); ok && id == convID {
 			if !sess.IsRetiring {
 				copySess := *sess
 				return &copySess

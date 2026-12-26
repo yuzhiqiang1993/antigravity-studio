@@ -3,6 +3,8 @@ package model
 import (
 	"encoding/json"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 // =========================================================================
@@ -141,4 +143,24 @@ func (m OfficialCatalogModel) HasFlag(keys ...string) bool {
 		}
 	}
 	return false
+}
+
+// ExtraStrings 保留单字符串与数组两种上游格式，区分未声明与显式空列表。
+func (m OfficialCatalogModel) ExtraStrings(keys ...string) []string {
+	raw := jsonwire.Object(m.RawExtra)
+	for _, key := range keys {
+		if text, ok := raw.String(key); ok {
+			return []string{text}
+		}
+		if items := raw.Array(key); items != nil {
+			values := make([]string, 0, len(items))
+			for _, item := range items {
+				if text, ok := jsonwire.String(item); ok {
+					values = append(values, text)
+				}
+			}
+			return values
+		}
+	}
+	return nil
 }

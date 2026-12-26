@@ -33,6 +33,7 @@ type Coordinator struct {
 }
 
 type Status struct {
+	AccountCount    int
 	PoolMemberCount int
 	DisableReason   string
 }
@@ -106,18 +107,47 @@ func isPermanentCredentialSnapshotFailure(account model.AccountInfo, snap model.
 	return model.IsPermanentTokenRefreshMessage(*snap.ErrorMessage)
 }
 
-func (s *Coordinator) Evaluate(
-	accounts []model.AccountInfo,
-	quotas map[string]model.AccountQuotaSnapshot,
-	relay model.AccountPoolRelayConfig,
-) Status {
+// RoutingStrategyName 只读调度开关和运行时策略，概览无需遍历账号池。
+func (s *Coordinator) RoutingStrategyName() string {
+	var lang string
+	if s != nil && s.Config != nil {
+		snap := s.Config.ReadOnlySnapshot()
+		lang = snap.Language
+		if !snap.AccountPoolRelayConfig.Enabled {
+			return model.SchedulingDisabledLabel(lang)
+		}
+	}
+	if s != nil && s.Pool != nil {
+		switch strategy := s.Pool.GetStrategy(); strategy {
+		case model.StrategyResetFirst, model.StrategyFailoverRelay, model.StrategyStickySession, model.StrategyRoundRobin:
+			return model.SelectionStrategyLabel(strategy, lang)
+		}
+	}
+	return model.SelectionStrategyLabel(model.StrategyFailoverRelay, lang)
+}
+
+// CurrentStatus 从同一份账号快照统计总数和可调度成员，关闭调度时仍展示禁用原因。
+func (s *Coordinator) CurrentStatus() Status {
+	if s == nil || s.Accounts == nil {
+		return Status{}
+	}
+	accounts := s.Accounts.AccountsSnapshotReadOnly()
+	cfg := s.Config.ReadOnlySnapshot()
+	if cfg == nil {
+		return Status{AccountCount: len(accounts)}
+	}
+	return s.evaluate(accounts, cfg.AccountPoolRelayConfig)
+}
+
+func (s *Coordinator) evaluate(accounts []model.AccountInfo, relay model.AccountPoolRelayConfig) Status {
+	quotas := s.Accounts.QuotasSnapshotReadOnly()
 	normalizedExcluded := model.NormalizeRelayExcludedAccountIDs(relay.ExcludedAccountIDs, accounts)
 	excludedMap := make(map[string]bool, len(normalizedExcluded))
 	for _, id := range normalizedExcluded {
 		excludedMap[id] = true
 	}
 
-	status := Status{}
+	status := Status{AccountCount: len(accounts)}
 	var onlyID string
 	for _, acc := range accounts {
 		if isAccountEligiblePoolMember(acc, quotas, excludedMap) {
@@ -153,7 +183,7 @@ func (s *Coordinator) Validate(accounts []model.AccountInfo, relay model.Account
 	if s.Accounts == nil {
 		return nil
 	}
-	status := s.Evaluate(accounts, s.Accounts.QuotasSnapshotReadOnly(), normalized)
+	status := s.evaluate(accounts, normalized)
 	switch status.DisableReason {
 	case DisabledNoAccounts, DisabledSingleAccount:
 		return ErrRelayRequiresMultipleAccounts
@@ -194,7 +224,7 @@ func (s *Coordinator) Enforce() {
 		if !cfg.AccountPoolRelayConfig.Enabled {
 			return errRelayGuardNoChange
 		}
-		status := s.Evaluate(accounts, s.Accounts.QuotasSnapshotReadOnly(), cfg.AccountPoolRelayConfig)
+		status := s.evaluate(accounts, cfg.AccountPoolRelayConfig)
 		if status.DisableReason == "" {
 			return errRelayGuardNoChange
 		}
