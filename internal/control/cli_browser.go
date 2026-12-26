@@ -138,11 +138,12 @@ func (c *cliContext) cmdBrowserCreate(args []string) int {
 
 func (c *cliContext) cmdBrowserUpdate(args []string) int {
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-		return c.emitArgError("用法: studioctl browser update <profile_id|account_email> [--name 名称] [--proxy-mode ...] [--proxy-host H --proxy-port P] [--timezone-mode ...] [--timezone TZ] [--lang en-US] [--fingerprint-mode isolated|off] [--fp-gpu \"Apple M4\" --fp-cores 16 --fp-memory 32 --fp-width 1440 --fp-height 900] [--reset-fp] [--bind 账号|--unbind]")
+		return c.emitArgError("用法: studioctl browser update <profile_id|account_email> [--browser 本机浏览器ID] [--name 名称] [--proxy-mode ...] [--proxy-host H --proxy-port P] [--timezone-mode ...] [--timezone TZ] [--lang en-US] [--fingerprint-mode isolated|off] [--fp-gpu \"Apple M4\" --fp-cores 16 --fp-memory 32 --fp-width 1440 --fp-height 900] [--reset-fp] [--bind 账号|--unbind]")
 	}
 	profileID := strings.TrimSpace(args[0])
 	fs := flag.NewFlagSet("browser update", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
+	browserID := fs.String("browser", "", "")
 	name := fs.String("name", "", "")
 	proxyMode := fs.String("proxy-mode", "", "")
 	proxyProto := fs.String("proxy-protocol", "http", "")
@@ -168,6 +169,7 @@ func (c *cliContext) cmdBrowserUpdate(args []string) int {
 
 	req := browserProfileUpdateRequest{
 		ID:                       profileID,
+		BrowserID:                strings.TrimSpace(*browserID),
 		Name:                     strings.TrimSpace(*name),
 		ProxyMode:                strings.TrimSpace(*proxyMode),
 		Region:                   strings.TrimSpace(*region),

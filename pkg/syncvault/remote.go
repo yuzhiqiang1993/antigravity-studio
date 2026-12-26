@@ -290,7 +290,8 @@ func CountLocalPendingChanges(state LocalSyncState, scope model.SyncScopeConfig,
 			}
 			seen[shard.AccountKey] = true
 			hash := AccountContentHash(shard, scope.IncludeAccountProxy)
-			if base, exists := state.Accounts[shard.AccountKey]; !exists || base.SyncedHash != hash {
+			if base, exists := state.Accounts[shard.AccountKey]; !exists || base.SyncedHash != hash ||
+				(scope.IncludeAccountBrowser && browserPending(base, ExtractAccountBrowser(cfg.ExternalBrowser, acc.ID))) {
 				pending++
 			}
 		}

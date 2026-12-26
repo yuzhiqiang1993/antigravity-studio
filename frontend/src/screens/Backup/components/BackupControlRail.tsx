@@ -263,6 +263,25 @@ const ConnectedTargetSection: React.FC<{
   );
 };
 
+function AccountScopeOption({ label, hint, checked, onChange }: {
+  label: string;
+  hint: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <StudioTooltip text={hint} position="right">
+        <span className="inline-flex items-center gap-1 text-xs text-[var(--studio-text-secondary)] cursor-help">
+          {label}
+          <Info size={11.5} className="text-[var(--studio-text-muted)] shrink-0" />
+        </span>
+      </StudioTooltip>
+      <StudioSwitch size="sm" checked={checked} onCheckedChange={onChange} ariaLabel={label} />
+    </div>
+  );
+}
+
 const ScopeControlsSection: React.FC<{
   scope: SyncScopeConfig;
   totalAccounts: number;
@@ -299,22 +318,11 @@ const ScopeControlsSection: React.FC<{
         </div>
 
         {scope.accounts && (
-          <div
-            className="mt-2.5 ml-1 pl-2.5 border-l-2 flex items-center justify-between gap-2"
-            style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 80%, transparent)' }}
-          >
-            <StudioTooltip text={t('backupSyncProxyTooltip')} position="right">
-              <span className="inline-flex items-center gap-1 text-xs text-[var(--studio-text-secondary)] cursor-help">
-                <span>{t('backupSyncProxyToggle')}</span>
-                <Info size={11.5} className="text-[var(--studio-text-muted)] shrink-0" />
-              </span>
-            </StudioTooltip>
-            <StudioSwitch
-              size="sm"
-              checked={scope.include_account_proxy}
-              onCheckedChange={(checked) => onToggleScope({ include_account_proxy: checked })}
-              ariaLabel={t('backupSyncProxyToggle')}
-            />
+          <div className="mt-2.5 ml-1 pl-2.5 border-l-2 flex flex-col gap-2" style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 80%, transparent)' }}>
+            <AccountScopeOption label={t('backupSyncProxyToggle')} hint={t('backupSyncProxyTooltip')}
+              checked={scope.include_account_proxy} onChange={(checked) => onToggleScope({ include_account_proxy: checked })} />
+            <AccountScopeOption label={t('backupBrowserToggle')} hint={t('backupBrowserHint')}
+              checked={scope.include_account_browser} onChange={(checked) => onToggleScope({ include_account_browser: checked })} />
           </div>
         )}
       </div>

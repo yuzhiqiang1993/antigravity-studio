@@ -201,6 +201,9 @@ func PreviewEncryptedArchiveImport(
 	localByKey := make(map[string]AccountShard, len(localAccounts))
 	for _, acc := range localAccounts {
 		if shard, ok := ExtractAccountShard(acc, includeProxy, 0, ""); ok {
+			if payload.Scope.IncludeAccountBrowser {
+				shard.Browser = ExtractAccountBrowser(localCfg.ExternalBrowser, acc.ID)
+			}
 			localByKey[shard.AccountKey] = shard
 		}
 	}
@@ -229,6 +232,7 @@ func PreviewEncryptedArchiveImport(
 			res.AccountsTombstoned++
 		}
 	}
+	previewArchiveBrowsers(&res, payload, localByKey, localCfg.ExternalBrowser)
 	sortAccountDiffs(res.Accounts)
 
 	localBYOK, skippedCreds := ExtractBYOKPayload(localCfg, localAccounts)

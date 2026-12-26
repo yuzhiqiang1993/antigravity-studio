@@ -112,10 +112,11 @@ const (
 
 // BrowserLaunchTarget 描述一处外链打开目标（全局默认、账号绑定或单次临时选择均共用此结构）。
 type BrowserLaunchTarget struct {
-	Mode             BrowserTargetMode `json:"mode"`
-	ProfileID        string            `json:"profile_id,omitempty"`
-	BrowserID        string            `json:"browser_id,omitempty"`
-	ProfileDirectory string            `json:"profile_directory,omitempty"`
+	Mode              BrowserTargetMode `json:"mode"`
+	ProfileID         string            `json:"profile_id,omitempty"`
+	BrowserID         string            `json:"browser_id,omitempty"`
+	ProfileDirectory  string            `json:"profile_directory,omitempty"`
+	NeedsConfirmation bool              `json:"needs_confirmation,omitempty"` // 跨设备恢复的本机 Profile 须重新确认
 }
 
 // CustomBrowserEntry 描述用户手动添加的本机浏览器可执行路径。
@@ -131,6 +132,9 @@ type CustomBrowserEntry struct {
 // 创建时锁定 BrowserID，避免不同 Chromium 浏览器混用同一目录导致加密 Cookie 失效。
 type ManagedBrowserProfile struct {
 	ID                  string                      `json:"id"`
+	SyncID              string                      `json:"sync_id,omitempty"`         // 跨设备关联标识，不参与目录解析
+	SyncBrowserID       string                      `json:"sync_browser_id,omitempty"` // 来源自定义浏览器 ID，仅用于同步
+	SyncBrowserEngine   BrowserEngine               `json:"sync_browser_engine,omitempty"`
 	Name                string                      `json:"name"`
 	BrowserID           string                      `json:"browser_id"`
 	ProxyMode           BrowserProxyMode            `json:"proxy_mode"`
@@ -148,7 +152,7 @@ type ManagedBrowserProfile struct {
 	UpdatedAt           int64                       `json:"updated_at"`
 }
 
-// ExternalBrowserConfig 持久化于本机 config.v2.json（绝不参与跨设备加密同步）。
+// ExternalBrowserConfig 持久化于本机。备份只按账号提取勾选的浏览器配置，路径和启动参数始终留在本机。
 type ExternalBrowserConfig struct {
 	ProfilesRootDir string                         `json:"profiles_root_dir,omitempty"`
 	LaunchURLs      []string                       `json:"launch_urls,omitempty"`
@@ -190,6 +194,7 @@ type ManagedBrowserProfileView struct {
 	BrowserName          string                      `json:"browser_name"`
 	BrowserEngine        BrowserEngine               `json:"browser_engine"`
 	BrowserAvailable     bool                        `json:"browser_available"`
+	NeedsBrowser         bool                        `json:"needs_browser,omitempty"` // 恢复的空环境等待关联本机浏览器
 	ProxyMode            BrowserProxyMode            `json:"proxy_mode"`
 	CustomProxy          *BrowserCustomProxy         `json:"custom_proxy,omitempty"`
 	TimezoneMode         BrowserTimezoneMode         `json:"timezone_mode"`
@@ -253,6 +258,7 @@ type CreateManagedBrowserProfileRequest struct {
 // UpdateManagedBrowserProfileRequest 更新托管独立 Profile 的请求参数。
 type UpdateManagedBrowserProfileRequest struct {
 	ID                  string                      `json:"id"`
+	BrowserID           string                      `json:"browser_id,omitempty"` // 仅允许为恢复后待关联的空环境选定本机浏览器
 	Name                string                      `json:"name"`
 	ProxyMode           BrowserProxyMode            `json:"proxy_mode"`
 	CustomProxy         *BrowserCustomProxy         `json:"custom_proxy,omitempty"`
@@ -466,23 +472,15 @@ func NormalizeBrowserLaunchTarget(target BrowserLaunchTarget) (BrowserLaunchTarg
 			return BrowserLaunchTarget{}, fmt.Errorf("managed browser profile id is required")
 		}
 		return BrowserLaunchTarget{Mode: BrowserTargetManagedProfile, ProfileID: out.ProfileID}, nil
-	case BrowserTargetSystemProfile:
+	case BrowserTargetSystemProfile, BrowserTargetCustomBrowser:
 		if out.BrowserID == "" {
-			return BrowserLaunchTarget{}, fmt.Errorf("browser id is required for system profile target")
+			return BrowserLaunchTarget{}, fmt.Errorf("browser id is required for %s target", out.Mode)
 		}
 		return BrowserLaunchTarget{
-			Mode:             BrowserTargetSystemProfile,
-			BrowserID:        out.BrowserID,
-			ProfileDirectory: out.ProfileDirectory,
-		}, nil
-	case BrowserTargetCustomBrowser:
-		if out.BrowserID == "" {
-			return BrowserLaunchTarget{}, fmt.Errorf("browser id is required for custom browser target")
-		}
-		return BrowserLaunchTarget{
-			Mode:             BrowserTargetCustomBrowser,
-			BrowserID:        out.BrowserID,
-			ProfileDirectory: out.ProfileDirectory,
+			Mode:              out.Mode,
+			BrowserID:         out.BrowserID,
+			ProfileDirectory:  out.ProfileDirectory,
+			NeedsConfirmation: target.NeedsConfirmation,
 		}, nil
 	default:
 		return BrowserLaunchTarget{}, fmt.Errorf("unsupported browser target mode: %q", target.Mode)

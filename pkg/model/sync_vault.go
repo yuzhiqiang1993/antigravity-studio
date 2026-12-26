@@ -39,14 +39,15 @@ const (
 	SyncConflictUseLocal  = "use_local"
 )
 
-// SyncScopeConfig 定义一期同步范围（账号池与 BYOK 路由策略）。
+// SyncScopeConfig 定义同步范围。代理和浏览器配置仅在勾选账号时生效。
 type SyncScopeConfig struct {
-	Accounts            bool `json:"accounts"`
-	BYOK                bool `json:"byok"`
-	IncludeAccountProxy bool `json:"include_account_proxy"`
+	Accounts              bool `json:"accounts"`
+	BYOK                  bool `json:"byok"`
+	IncludeAccountProxy   bool `json:"include_account_proxy"`
+	IncludeAccountBrowser bool `json:"include_account_browser"`
 }
 
-// DefaultSyncScopeConfig 返回默认同步范围：账号池 + BYOK 开启，单账号代理默认关闭。
+// DefaultSyncScopeConfig 默认开启账号池与 BYOK，账号代理和浏览器配置需主动勾选。
 func DefaultSyncScopeConfig() SyncScopeConfig {
 	return SyncScopeConfig{
 		Accounts:            true,
@@ -116,17 +117,19 @@ type SyncTargetStatus struct {
 
 // SyncAccountDiffItem 描述单个账号在同步或恢复预览中的变化明细。
 type SyncAccountDiffItem struct {
-	AccountKey        string   `json:"account_key"`
-	Email             string   `json:"email"`
-	Name              string   `json:"name,omitempty"`
-	Tier              string   `json:"tier,omitempty"`
-	Tags              []string `json:"tags"`
-	Action            string   `json:"action"`
-	Detail            string   `json:"detail,omitempty"`
-	SourceMachine     string   `json:"source_machine,omitempty"`
-	LocalUpdatedAt    int64    `json:"local_updated_at,omitempty"`
-	RemoteUpdatedAt   int64    `json:"remote_updated_at,omitempty"`
-	CredentialChanged bool     `json:"credential_changed,omitempty"`
+	AccountKey               string   `json:"account_key"`
+	Email                    string   `json:"email"`
+	Name                     string   `json:"name,omitempty"`
+	Tier                     string   `json:"tier,omitempty"`
+	Tags                     []string `json:"tags"`
+	Action                   string   `json:"action"`
+	Detail                   string   `json:"detail,omitempty"`
+	SourceMachine            string   `json:"source_machine,omitempty"`
+	LocalUpdatedAt           int64    `json:"local_updated_at,omitempty"`
+	RemoteUpdatedAt          int64    `json:"remote_updated_at,omitempty"`
+	CredentialChanged        bool     `json:"credential_changed,omitempty"`
+	BrowserAction            string   `json:"browser_action,omitempty"`
+	BrowserNeedsConfirmation bool     `json:"browser_needs_confirmation,omitempty"`
 }
 
 // SyncBYOKPreview 描述 BYOK 服务商、路由绑定与调度策略的同步预览。
@@ -166,6 +169,9 @@ type SyncPreviewResult struct {
 	AccountsDeletedRemote int                   `json:"accounts_deleted_remote"`
 	AccountsUnchanged     int                   `json:"accounts_unchanged"`
 	AccountMetaChanged    bool                  `json:"account_meta_changed"`
+	BrowsersPulled        int                   `json:"browsers_pulled"`
+	BrowsersPushed        int                   `json:"browsers_pushed"`
+	BrowserConflicts      int                   `json:"browser_conflicts"`
 	BYOK                  SyncBYOKPreview       `json:"byok"`
 	Warnings              []string              `json:"warnings"`
 	HasChanges            bool                  `json:"has_changes"`
@@ -173,8 +179,9 @@ type SyncPreviewResult struct {
 
 // SyncExecuteRequest 是用户确认后的同步执行参数。
 type SyncExecuteRequest struct {
-	Scope                  SyncScopeConfig `json:"scope"`
-	BYOKConflictResolution string          `json:"byok_conflict_resolution,omitempty"`
+	Scope                     SyncScopeConfig `json:"scope"`
+	BYOKConflictResolution    string          `json:"byok_conflict_resolution,omitempty"`
+	BrowserConflictResolution string          `json:"browser_conflict_resolution,omitempty"`
 }
 
 // SyncExecuteResult 是同步执行完成后的汇总报告。
@@ -204,6 +211,7 @@ type EncryptedBackupExportResult struct {
 	FilePath                string   `json:"file_path"`
 	SizeBytes               int64    `json:"size_bytes"`
 	AccountCount            int      `json:"account_count"`
+	BrowserCount            int      `json:"browser_count"`
 	ProviderCount           int      `json:"provider_count"`
 	BindingCount            int      `json:"binding_count"`
 	SkippedCredentialsFiles []string `json:"skipped_credentials_files"`
@@ -225,6 +233,7 @@ type EncryptedBackupInspectResult struct {
 	SourceMachine      string                `json:"source_machine,omitempty"`
 	SizeBytes          int64                 `json:"size_bytes"`
 	HasAccounts        bool                  `json:"has_accounts"`
+	BrowserCount       int                   `json:"browser_count"`
 	HasBYOK            bool                  `json:"has_byok"`
 	Accounts           []SyncAccountDiffItem `json:"accounts"`
 	AccountsAdded      int                   `json:"accounts_added"`
@@ -237,22 +246,24 @@ type EncryptedBackupInspectResult struct {
 
 // EncryptedBackupImportRequest 是合并恢复本地加密备份文件的请求。
 type EncryptedBackupImportRequest struct {
-	FilePath            string `json:"file_path"`
-	Passphrase          string `json:"passphrase,omitempty"`
-	UseVaultPassphrase  bool   `json:"use_vault_passphrase"`
-	ImportAccounts      bool   `json:"import_accounts"`
-	ImportBYOK          bool   `json:"import_byok"`
-	IncludeAccountProxy bool   `json:"include_account_proxy"`
-	ApplyTombstones     bool   `json:"apply_tombstones"`
+	FilePath              string `json:"file_path"`
+	Passphrase            string `json:"passphrase,omitempty"`
+	UseVaultPassphrase    bool   `json:"use_vault_passphrase"`
+	ImportAccounts        bool   `json:"import_accounts"`
+	ImportBYOK            bool   `json:"import_byok"`
+	IncludeAccountProxy   bool   `json:"include_account_proxy"`
+	IncludeAccountBrowser bool   `json:"include_account_browser"`
+	ApplyTombstones       bool   `json:"apply_tombstones"`
 }
 
 // EncryptedBackupImportResult 是合并恢复离线备份的结果。
 type EncryptedBackupImportResult struct {
-	RestoredAt      int64    `json:"restored_at"`
-	AccountsAdded   int      `json:"accounts_added"`
-	AccountsUpdated int      `json:"accounts_updated"`
-	AccountsDeleted int      `json:"accounts_deleted"`
-	BYOKRestored    bool     `json:"byok_restored"`
-	BackupDir       string   `json:"backup_dir,omitempty"`
-	Warnings        []string `json:"warnings"`
+	RestoredAt       int64    `json:"restored_at"`
+	AccountsAdded    int      `json:"accounts_added"`
+	AccountsUpdated  int      `json:"accounts_updated"`
+	AccountsDeleted  int      `json:"accounts_deleted"`
+	BYOKRestored     bool     `json:"byok_restored"`
+	BrowsersRestored int      `json:"browsers_restored"`
+	BackupDir        string   `json:"backup_dir,omitempty"`
+	Warnings         []string `json:"warnings"`
 }

@@ -216,3 +216,45 @@ func TestControlBrowserLaunchURLsDefaultAndCustom(t *testing.T) {
 		t.Fatalf("expected reset launch_urls to default Google homepage, got %v", snapReset.LaunchURLs)
 	}
 }
+
+func TestControlBrowserRelinkRestoredProfile(t *testing.T) {
+	h := fixtureControls(t)
+	const id = "bp_restored"
+	if err := os.MkdirAll(filepath.Join(h.paths.BrowserProfilesDir(), id), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fake := filepath.Join(t.TempDir(), "fake-browser")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.configStore.Update(func(c *model.AppConfig) error {
+		c.ExternalBrowser = model.ExternalBrowserConfig{
+			CustomBrowsers:  []model.CustomBrowserEntry{{ID: "custom_local", Engine: model.BrowserEngineChromium, ExecutablePath: fake}},
+			ManagedProfiles: []model.ManagedBrowserProfile{{ID: id, Name: "Shared", DirectoryPath: id, SyncID: "test", SyncBrowserID: "custom_old", SyncBrowserEngine: model.BrowserEngineChromium, Language: "en-US", Note: "keep"}},
+			AccountBindings: map[string]model.BrowserLaunchTarget{"a": {Mode: model.BrowserTargetManagedProfile, ProfileID: id}, "b": {Mode: model.BrowserTargetManagedProfile, ProfileID: id}},
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	list := h.cliResult(t, "browser", "list")
+	var snap model.BrowserEnvironmentSnapshot
+	if !list.OK || json.Unmarshal(list.Data, &snap) != nil || len(snap.ManagedProfiles) != 1 || !snap.ManagedProfiles[0].NeedsBrowser || snap.ManagedProfiles[0].BrowserAvailable {
+		t.Fatal("待关联状态未展示")
+	}
+	if result := h.mcpResult(t, "studio_browser_profile_update", `{"id":"a@example.invalid","browser_id":"missing"}`); result.OK {
+		t.Fatal("无效程序不能完成关联")
+	}
+	if result := h.cliResult(t, "browser", "update", id, "--browser", "custom_local"); !result.OK {
+		t.Fatal(result.Error)
+	}
+	list = h.cliResult(t, "browser", "list")
+	var after model.BrowserEnvironmentSnapshot
+	if !list.OK || json.Unmarshal(list.Data, &after) != nil || len(after.ManagedProfiles) != 1 {
+		t.Fatal("无法获取重新关联后的状态")
+	}
+	p := after.ManagedProfiles[0]
+	if p.NeedsBrowser || !p.BrowserAvailable || p.BrowserID != "custom_local" || len(p.BoundAccountIDs) != 2 || p.Language != "en-US" || p.Note != "keep" {
+		t.Fatal("重新关联时丢失原配置或账号绑定")
+	}
+}

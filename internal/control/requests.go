@@ -266,6 +266,7 @@ type browserProfileCreateRequest struct {
 
 type browserProfileUpdateRequest struct {
 	ID                       string                            `json:"id"`
+	BrowserID                string                            `json:"browser_id,omitempty"`
 	Name                     string                            `json:"name,omitempty"`
 	ProxyMode                model.BrowserProxyMode            `json:"proxy_mode,omitempty"`
 	CustomProxy              *model.BrowserCustomProxy         `json:"custom_proxy,omitempty"`

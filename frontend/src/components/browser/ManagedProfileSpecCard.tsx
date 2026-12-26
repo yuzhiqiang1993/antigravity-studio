@@ -184,7 +184,7 @@ export const ManagedProfileSpecCard: React.FC<{
             }}
           />
           <span className="font-medium text-[var(--studio-text-secondary)]">
-            {profile.is_running ? s.browserRunningBadge : s.browserAccountIdleBadge}
+            {profile.needs_browser ? s.browserRelinkBadge : profile.is_running ? s.browserRunningBadge : s.browserAccountIdleBadge}
           </span>
           {profile.is_external_dir && <QuietPill text={s.browserExternalDirBadge} />}
         </div>

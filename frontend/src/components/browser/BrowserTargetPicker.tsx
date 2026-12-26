@@ -160,6 +160,7 @@ function formatManagedPickerTrailing(
   mp: BrowserEnvironmentSnapshot['managed_profiles'][number],
   s: ReturnType<typeof useTranslation>['s'],
 ): string {
+  if (mp.needs_browser) return s.browserRelinkBadge;
   if (!mp.browser_available) return s.browserUnavailableBadge;
   const parts: string[] = [];
   if (mp.is_running) parts.push(s.browserRunningBadge);

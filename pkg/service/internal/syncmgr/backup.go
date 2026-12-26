@@ -47,9 +47,19 @@ func (s *Coordinator) ExportToPath(targetPath string, req model.EncryptedBackupE
 		SourceMachine: state.MachineName,
 		Scope:         req.Scope,
 	}
+	browserCount := 0
 	if req.Scope.Accounts {
 		for _, acc := range accounts {
 			if shard, ok := syncvault.ExtractAccountShard(acc, req.Scope.IncludeAccountProxy, now, state.MachineName); ok {
+				if req.Scope.IncludeAccountBrowser {
+					shard.Browser = syncvault.ExtractAccountBrowser(appCfg.ExternalBrowser, acc.ID)
+					if !shard.Browser.Valid() {
+						return model.EncryptedBackupExportResult{}, errors.New("有账号的浏览器配置无效，请先检查绑定，或取消勾选浏览器配置")
+					}
+					if shard.Browser != nil {
+						browserCount++
+					}
+				}
 				payload.Accounts = append(payload.Accounts, shard)
 			}
 		}
@@ -85,6 +95,7 @@ func (s *Coordinator) ExportToPath(targetPath string, req model.EncryptedBackupE
 	return model.EncryptedBackupExportResult{
 		FilePath:                targetPath,
 		SizeBytes:               int64(len(encoded)),
+		BrowserCount:            browserCount,
 		AccountCount:            len(payload.Accounts),
 		ProviderCount:           providerCount,
 		BindingCount:            bindingCount,
@@ -139,6 +150,24 @@ func (s *Coordinator) ImportEncryptedBackup(req model.EncryptedBackupImportReque
 		return model.EncryptedBackupImportResult{}, err
 	}
 
+	var browsers browserRestore
+	if req.ImportAccounts {
+		localStore, err := s.syncLocalStore()
+		if err != nil {
+			return model.EncryptedBackupImportResult{}, err
+		}
+		state, err := localStore.LoadState()
+		if err != nil {
+			return model.EncryptedBackupImportResult{}, err
+		}
+		browsers.pending = state.PendingBrowserUnbindIDs
+	}
+	if req.ImportAccounts && req.IncludeAccountBrowser {
+		browsers.items, err = syncvault.ArchiveBrowsers(payload)
+		if err != nil {
+			return model.EncryptedBackupImportResult{}, err
+		}
+	}
 	backupDir, err := s.createPreSyncBackup()
 	if err != nil {
 		return model.EncryptedBackupImportResult{}, err
@@ -149,7 +178,7 @@ func (s *Coordinator) ImportEncryptedBackup(req model.EncryptedBackupImportReque
 		Warnings:   []string{},
 	}
 
-	if req.ImportAccounts && len(payload.Accounts)+len(payload.Tombstones) > 0 {
+	if req.ImportAccounts && len(payload.Accounts)+len(payload.Tombstones)+len(browsers.pending) > 0 {
 		var deleteEmails []string
 		var suppressed []string
 		if req.ApplyTombstones {
@@ -158,10 +187,11 @@ func (s *Coordinator) ImportEncryptedBackup(req model.EncryptedBackupImportReque
 			}
 			suppressed = payload.SuppressedHostSyncEmails
 		}
-		mergeRes, err := s.applySyncedAccountsToLocal(payload.Accounts, deleteEmails, req.IncludeAccountProxy, payload.CustomTags, suppressed)
+		mergeRes, err := s.applySyncedAccountsToLocal(payload.Accounts, deleteEmails, req.IncludeAccountProxy, payload.CustomTags, suppressed, browsers)
 		if err != nil {
-			return model.EncryptedBackupImportResult{}, fmt.Errorf("恢复账号池失败: %w", err)
+			return model.EncryptedBackupImportResult{}, fmt.Errorf("本机恢复未完成: %w", err)
 		}
+		res.BrowsersRestored = len(browsers.items)
 		res.AccountsAdded = mergeRes.Added
 		res.AccountsUpdated = mergeRes.Updated
 		res.AccountsDeleted = mergeRes.Deleted

@@ -33,6 +33,7 @@ function useImportBackupForm(hasVaultPassphrase: boolean, onDismiss: () => void,
   const [importBYOK, setImportBYOK] = useState(true);
   const [applyTombstones, setApplyTombstones] = useState(false);
   const [includeProxy, setIncludeProxy] = useState(false);
+  const [includeBrowser, setIncludeBrowser] = useState(false);
   const [isInspecting, setIsInspecting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -48,6 +49,7 @@ function useImportBackupForm(hasVaultPassphrase: boolean, onDismiss: () => void,
         use_vault_passphrase: tryVault,
       });
       setInspectRes(res);
+      setIncludeBrowser(false);
       setNeedsPassphrase(res.encrypted);
       setImportAccounts(res.has_accounts);
       setImportBYOK(res.has_byok);
@@ -92,16 +94,19 @@ function useImportBackupForm(hasVaultPassphrase: boolean, onDismiss: () => void,
         import_accounts: importAccounts,
         import_byok: importBYOK,
         include_account_proxy: includeProxy,
+        include_account_browser: importAccounts && inspectRes.browser_count > 0 && includeBrowser,
         apply_tombstones: applyTombstones,
       });
       await onImported();
-      notify.success(t('backupImportSuccessNotice', {
+      const summary = t('backupImportSuccessNotice', {
         added: res.accounts_added,
         updated: res.accounts_updated,
         deleted: res.accounts_deleted,
-      }));
+      });
+      notify.success(res.browsers_restored ? `${summary} · ${t('backupBrowserCount', { count: res.browsers_restored })}` : summary);
       onDismiss();
     } catch (err: unknown) {
+      await onImported();
       setErrorMsg(t('backupImportFailed', { error: readErrorMessage(err) || t('commonError') }));
     } finally {
       setIsImporting(false);
@@ -112,7 +117,7 @@ function useImportBackupForm(hasVaultPassphrase: boolean, onDismiss: () => void,
     filePath, setFilePath, needsPassphrase, setNeedsPassphrase,
     useVaultPass, setUseVaultPass, passphrase, setPassphrase,
     inspectRes, setInspectRes, importAccounts, setImportAccounts, importBYOK, setImportBYOK,
-    applyTombstones, setApplyTombstones, includeProxy, setIncludeProxy,
+    applyTombstones, setApplyTombstones, includeProxy, setIncludeProxy, includeBrowser, setIncludeBrowser,
     isInspecting, isImporting, errorMsg, handlePickFile, handleInspect, handleImport,
   };
 }
@@ -183,6 +188,8 @@ export const ImportBackupDialog: React.FC<ImportBackupDialogProps> = ({
             onApplyTombstonesChange={f.setApplyTombstones}
             includeProxy={f.includeProxy}
             onIncludeProxyChange={f.setIncludeProxy}
+            includeBrowser={f.includeBrowser}
+            onIncludeBrowserChange={f.setIncludeBrowser}
           />
         )}
 
@@ -237,6 +244,8 @@ interface ImportPreviewSectionProps {
   onApplyTombstonesChange: (v: boolean) => void;
   includeProxy: boolean;
   onIncludeProxyChange: (v: boolean) => void;
+  includeBrowser: boolean;
+  onIncludeBrowserChange: (v: boolean) => void;
 }
 
 const ImportPreviewSection: React.FC<ImportPreviewSectionProps> = ({
@@ -250,9 +259,9 @@ const ImportPreviewSection: React.FC<ImportPreviewSectionProps> = ({
   onApplyTombstonesChange,
   includeProxy,
   onIncludeProxyChange,
+  includeBrowser, onIncludeBrowserChange,
 }) => {
   const { t } = useTranslation();
-  const isPrivacyMode = usePrivacyStore((s) => s.isPrivacyMode);
   return (
     <div className="flex flex-col gap-3">
       <div
@@ -300,31 +309,60 @@ const ImportPreviewSection: React.FC<ImportPreviewSectionProps> = ({
             label={<span className="text-xs text-[var(--studio-text-secondary)]">{t('backupImportIncludeProxy')}</span>}
           />
         )}
+        {importAccounts && inspect.browser_count > 0 && (
+          <>
+            <StudioSwitch size="sm" checked={includeBrowser} onCheckedChange={onIncludeBrowserChange}
+              label={<span className="text-xs text-[var(--studio-text-secondary)]">{t('backupBrowserRestore', { count: inspect.browser_count })}</span>} />
+            {includeBrowser && <p className="text-[11px] text-[var(--studio-text-secondary)]">{t('backupBrowserRestoreHint')}</p>}
+          </>
+        )}
       </div>
+      {inspect.warnings.map((warning, i) => <StudioInlineAlert key={i} variant="warning" compact>{warning}</StudioInlineAlert>)}
 
       {inspect.accounts.length > 0 && (
-        <div
-          className="max-h-48 overflow-y-auto rounded-xl border divide-y"
-          style={{
-            backgroundColor: 'var(--md-sys-color-surface)',
-            borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
-          }}
-        >
-          {inspect.accounts.map((acc) => {
-            const badge = getSyncActionBadgeMeta(acc.action);
-            const displayEmail = isPrivacyMode ? maskEmail(acc.email) : acc.email;
-            return (
-              <div key={acc.account_key || acc.email} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
-                <div className="min-w-0">
-                  <div className="font-medium text-[var(--studio-text-primary)] truncate">{displayEmail}</div>
-                  {acc.detail && <div className="text-[11px] text-[var(--studio-text-tertiary)] truncate">{acc.detail}</div>}
-                </div>
-                <StatusBadge variant={badge.variant} label={t(badge.labelKey)} size="sm" />
-              </div>
-            );
-          })}
-        </div>
+        <ImportAccountDiffs accounts={inspect.accounts} includeBrowser={importAccounts && includeBrowser} />
       )}
     </div>
   );
 };
+
+function ImportAccountDiffs({ accounts, includeBrowser }: {
+  accounts: EncryptedBackupInspectResult['accounts'];
+  includeBrowser: boolean;
+}) {
+  const { t } = useTranslation();
+  const isPrivacyMode = usePrivacyStore((s) => s.isPrivacyMode);
+  return (
+    <div
+      className="max-h-48 overflow-y-auto rounded-xl border divide-y"
+      style={{
+        backgroundColor: 'var(--md-sys-color-surface)',
+        borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 70%, transparent)',
+      }}
+    >
+      {accounts.map((acc) => {
+        const browserAction = includeBrowser && acc.browser_action;
+        const onlyBrowser = acc.action === 'up_to_date' && browserAction;
+        const badge = getSyncActionBadgeMeta(onlyBrowser || acc.action);
+        const displayEmail = isPrivacyMode ? maskEmail(acc.email) : acc.email;
+        return (
+          <div key={acc.account_key || acc.email} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+            <div className="min-w-0">
+              <div className="font-medium text-[var(--studio-text-primary)] truncate">{displayEmail}</div>
+              {acc.detail && !onlyBrowser && (
+                <div className="text-[11px] text-[var(--studio-text-tertiary)] truncate">{acc.detail}</div>
+              )}
+              {browserAction && (
+                <div className="text-[11px] text-[var(--studio-text-secondary)]">
+                  {t('backupBrowserToggle')} · {t(getSyncActionBadgeMeta(browserAction).labelKey)}
+                  {acc.browser_needs_confirmation && ` · ${t('backupBrowserReview')}`}
+                </div>
+              )}
+            </div>
+            <StatusBadge variant={badge.variant} label={t(badge.labelKey)} size="sm" />
+          </div>
+        );
+      })}
+    </div>
+  );
+}

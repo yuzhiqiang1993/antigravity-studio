@@ -227,6 +227,9 @@ studioctl browser create --name work-us --browser chrome --region US --proxy-mod
 # 挂载已有 Chrome 目录（不复制文件，移除时只删 Studio 记录）
 studioctl browser create --name existing-us --browser chrome --dir /path/to/profile --region US-WEST --proxy-mode custom --proxy-protocol http --proxy-host 127.0.0.1 --proxy-port 7894 --bind ACCOUNT --json
 
+# 换机恢复后，仅对 needs_browser=true 的空环境，按用户选择关联本机同内核浏览器。MCP 更新时传 browser_id。
+studioctl browser update PROFILE_ID_OR_EMAIL --browser LOCAL_BROWSER_ID --json
+
 # 4. 修改区域、代理、模拟硬件指纹、时区、语言或绑定（支持传 PROFILE_ID 或已绑定账号邮箱）
 studioctl browser update PROFILE_ID_OR_EMAIL --region JP --json
 studioctl browser update PROFILE_ID_OR_EMAIL --proxy-mode custom --proxy-protocol socks5 --proxy-host 127.0.0.1 --proxy-port 7895 --timezone-mode custom --timezone America/New_York --json

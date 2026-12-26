@@ -280,7 +280,7 @@ function ManagedProfileTitleRow({
           className="rounded-md px-1.5 py-0.5 text-[10px] font-semibold leading-none"
           style={{ backgroundColor: 'color-mix(in srgb, var(--studio-status-warning) 16%, transparent)', color: 'var(--studio-status-warning)' }}
         >
-          {s.browserUnavailableBadge}
+          {profile.needs_browser ? s.browserRelinkBadge : s.browserUnavailableBadge}
         </span>
       )}
     </div>

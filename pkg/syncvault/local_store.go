@@ -195,6 +195,18 @@ func (s *LocalStore) saveStateLocked(state LocalSyncState) error {
 	return s.writeAtomic(s.statePath, raw, true)
 }
 
+// SetPendingBrowserUnbinds 只更新本机待解绑记录，保留同步水位和并发写入的墓碑。
+func (s *LocalStore) SetPendingBrowserUnbinds(ids []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state, err := s.loadStateLocked()
+	if err != nil {
+		return err
+	}
+	state.PendingBrowserUnbindIDs = ids
+	return s.saveStateLocked(state)
+}
+
 // RecordAccountDeletion 在本机删除账号时记录墓碑时间戳，供后续多机同步防复活。
 func (s *LocalStore) RecordAccountDeletion(emails ...string) error {
 	if len(emails) == 0 {

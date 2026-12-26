@@ -1,6 +1,7 @@
 package browsermgr
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -208,6 +209,14 @@ func buildBindingIndexes(raw map[string]model.BrowserLaunchTarget) (map[string][
 	return boundByProfile, bindings
 }
 
+func profileBrowserInfo(mp model.ManagedBrowserProfile, b model.DetectedBrowser, dir string, usable bool) (model.DetectedBrowser, bool) {
+	if !b.Available && usable && canRelinkBrowser(mp, dir) {
+		b.Engine = mp.SyncBrowserEngine
+		return b, true
+	}
+	return b, false
+}
+
 func buildManagedProfileViews(
 	profiles []model.ManagedBrowserProfile,
 	rootDir string,
@@ -220,17 +229,15 @@ func buildManagedProfileViews(
 ) []model.ManagedBrowserProfileView {
 	views := make([]model.ManagedBrowserProfileView, 0, len(profiles))
 	for _, mp := range profiles {
-		bInfo := browserByID[mp.BrowserID]
 		dirPath, isExternal, dirErr := browser.ResolveManagedProfileDir(rootDir, mp)
 		usableDir := dirErr == nil && browser.CheckManagedProfileDir(dirPath) == nil
+		isRunning := browser.IsProfileDirRunning(running, dirPath)
+		bInfo, needsBrowser := profileBrowserInfo(mp, browserByID[mp.BrowserID], dirPath, usableDir && !isExternal && !isRunning)
 		bound := boundByProfile[mp.ID]
 		if bound == nil {
 			bound = []string{}
 		}
-		browserName := bInfo.Name
-		if browserName == "" {
-			browserName = mp.BrowserID
-		}
+		browserName := cmp.Or(bInfo.Name, mp.BrowserID, mp.SyncBrowserEngine, mp.SyncBrowserID)
 		var detectedEmail string
 		if usableDir && (bInfo.Engine == model.BrowserEngineChromium || bInfo.Engine == "") {
 			detectedEmail = browser.DetectManagedProfileEmail(dirPath)
@@ -240,12 +247,11 @@ func buildManagedProfileViews(
 			cp := *mp.CustomProxy
 			customProxy = &cp
 		}
-		var accProxy *model.AccountProxyConfig
 		var boundEmail string
+		var accProxy *model.AccountProxyConfig
 		if len(bound) == 1 {
 			acc := accountsByID[bound[0]]
-			accProxy = acc.ProxyConfig
-			boundEmail = acc.Profile.Email
+			accProxy, boundEmail = acc.ProxyConfig, acc.Profile.Email
 		}
 		proxyRes := browser.ResolveEffectiveProxy(bInfo.Engine, mp.ProxyMode, mp.CustomProxy, accProxy, globalOutbound)
 		hintTZ, hintRegion := "", ""
@@ -276,6 +282,7 @@ func buildManagedProfileViews(
 			BrowserName:          browserName,
 			BrowserEngine:        bInfo.Engine,
 			BrowserAvailable:     bInfo.Available && usableDir,
+			NeedsBrowser:         needsBrowser,
 			ProxyMode:            model.NormalizeBrowserProxyMode(mp.ProxyMode),
 			CustomProxy:          customProxy,
 			TimezoneMode:         tzMode,
@@ -298,7 +305,7 @@ func buildManagedProfileViews(
 			IsExternalDir:        isExternal,
 			DetectedEmail:        detectedEmail,
 			DiskBytes:            browser.ComputeDirSize(dirPath),
-			IsRunning:            browser.IsProfileDirRunning(running, dirPath),
+			IsRunning:            isRunning,
 			BoundAccountIDs:      bound,
 			CreatedAt:            mp.CreatedAt,
 			UpdatedAt:            mp.UpdatedAt,
@@ -472,6 +479,7 @@ func (s *Service) BindAccountTarget(accountID string, target model.BrowserLaunch
 		if cfg.AccountBindings == nil {
 			cfg.AccountBindings = make(map[string]model.BrowserLaunchTarget)
 		}
+		norm.NeedsConfirmation = false // 用户已在本机确认选择
 		cfg.AccountBindings[trimmedID] = norm
 		return nil
 	})

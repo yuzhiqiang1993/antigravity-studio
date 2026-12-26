@@ -7,6 +7,7 @@ export const DEFAULT_SCOPE: SyncScopeConfig = {
   accounts: true,
   byok: true,
   include_account_proxy: false,
+  include_account_browser: false,
 };
 
 export function localBackupCounts(status: SyncTargetStatus | null, preview: SyncPreviewResult | null) {

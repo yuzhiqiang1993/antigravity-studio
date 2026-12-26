@@ -15,7 +15,7 @@ func (s *Coordinator) GetSyncStatus() (model.SyncTargetStatus, error) {
 	return s.buildSyncTargetStatus()
 }
 
-// SaveSyncScope 持久化同步范围偏好（Google 账号池 / BYOK 策略 / 单账号代理开关）。
+// SaveSyncScope 持久化账号、代理、浏览器和 BYOK 同步范围。
 func (s *Coordinator) SaveSyncScope(scope model.SyncScopeConfig) (model.SyncTargetStatus, error) {
 	localStore, err := s.syncLocalStore()
 	if err != nil {
@@ -155,7 +155,7 @@ func (s *Coordinator) PreviewSyncPlan(scope model.SyncScopeConfig) (model.SyncPr
 	if err != nil {
 		return model.SyncPreviewResult{}, err
 	}
-	plan, _, _, err := s.planSyncAgainstRemote(s.Tasks.OperationContext(), backend, cfg, sec.Passphrase, scope, "")
+	plan, _, _, err := s.planSyncAgainstRemote(s.Tasks.OperationContext(), backend, cfg, sec.Passphrase, model.SyncExecuteRequest{Scope: scope})
 	if err != nil {
 		return model.SyncPreviewResult{}, err
 	}
@@ -175,9 +175,12 @@ func (s *Coordinator) ExecuteSync(req model.SyncExecuteRequest) (model.SyncExecu
 		return model.SyncExecuteResult{}, err
 	}
 	ctx := s.Tasks.OperationContext()
-	plan, remote, cipher, err := s.planSyncAgainstRemote(ctx, backend, cfg, sec.Passphrase, req.Scope, req.BYOKConflictResolution)
+	plan, remote, cipher, err := s.planSyncAgainstRemote(ctx, backend, cfg, sec.Passphrase, req)
 	if err != nil {
 		return model.SyncExecuteResult{}, err
+	}
+	if plan.Preview.BrowserConflicts > 0 {
+		return model.SyncExecuteResult{}, errors.New("两端的浏览器配置都改过，请先选择保留哪一端")
 	}
 	if plan.Preview.BYOK.Conflict {
 		return model.SyncExecuteResult{}, errors.New("BYOK 配置存在双端冲突，请先选择以远端或本机为准后再同步")
@@ -195,7 +198,8 @@ func (s *Coordinator) ExecuteSync(req model.SyncExecuteRequest) (model.SyncExecu
 	}
 
 	var backupDir string
-	applyAccounts := len(plan.LocalAccountsUpsert) > 0 || len(plan.LocalAccountsDelete) > 0 || plan.ShouldApplyLocalMeta
+	applyAccounts := req.Scope.Accounts && (len(plan.LocalAccountsUpsert) > 0 || len(plan.LocalAccountsDelete) > 0 ||
+		plan.ShouldApplyLocalMeta || len(plan.LocalBrowsers) > 0 || len(plan.NextLocalState.PendingBrowserUnbindIDs) > 0)
 	if applyAccounts || plan.BYOKApplyToLocal != nil {
 		if backupDir, err = s.createPreSyncBackup(); err != nil {
 			return model.SyncExecuteResult{}, err
@@ -210,10 +214,12 @@ func (s *Coordinator) ExecuteSync(req model.SyncExecuteRequest) (model.SyncExecu
 			req.Scope.IncludeAccountProxy,
 			plan.MergedCustomTags,
 			plan.MergedSuppressed,
+			browserRestore{items: plan.LocalBrowsers, pending: plan.NextLocalState.PendingBrowserUnbindIDs},
 		)
 		if err != nil {
-			return model.SyncExecuteResult{}, fmt.Errorf("合入本机账号失败: %w", err)
+			return model.SyncExecuteResult{}, fmt.Errorf("本机同步未完成: %w", err)
 		}
+		plan.NextLocalState.PendingBrowserUnbindIDs = nil
 	}
 	if req.Scope.BYOK && plan.BYOKApplyToLocal != nil {
 		if err := s.applySyncedBYOKToLocal(*plan.BYOKApplyToLocal); err != nil {
@@ -222,7 +228,8 @@ func (s *Coordinator) ExecuteSync(req model.SyncExecuteRequest) (model.SyncExecu
 	}
 
 	now := time.Now().UnixMilli()
-	summary := formatSyncSummary(mergeRes.Added, mergeRes.Updated, mergeRes.Deleted, len(plan.RemoteAccountsPut), plan.Preview)
+	pushed := len(plan.RemoteAccountsPut) - plan.BrowserOnlyPuts
+	summary := formatSyncSummary(mergeRes.Added, mergeRes.Updated, mergeRes.Deleted, pushed, plan.Preview)
 	watermark := syncvault.MachineWatermarkShard{
 		MachineID:   plan.NextLocalState.MachineID,
 		MachineName: plan.NextLocalState.MachineName,
@@ -242,7 +249,7 @@ func (s *Coordinator) ExecuteSync(req model.SyncExecuteRequest) (model.SyncExecu
 		AccountsAdded:   mergeRes.Added,
 		AccountsUpdated: mergeRes.Updated,
 		AccountsDeleted: mergeRes.Deleted,
-		AccountsPushed:  len(plan.RemoteAccountsPut),
+		AccountsPushed:  pushed,
 		BYOKAction:      plan.Preview.BYOK.Action,
 		BackupDir:       backupDir,
 		Warnings:        plan.Preview.Warnings,

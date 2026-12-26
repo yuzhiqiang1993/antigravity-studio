@@ -37,7 +37,7 @@ func (s *StudioService) GetSyncStatus() (model.SyncTargetStatus, error) {
 	return s.syncCoord.GetSyncStatus()
 }
 
-// SaveSyncScope 持久化同步范围偏好（Google 账号池 / BYOK 策略 / 单账号代理开关）。
+// SaveSyncScope 持久化账号、代理、浏览器和 BYOK 同步范围。
 func (s *StudioService) SaveSyncScope(scope model.SyncScopeConfig) (model.SyncTargetStatus, error) {
 	return s.syncCoord.SaveSyncScope(scope)
 }
