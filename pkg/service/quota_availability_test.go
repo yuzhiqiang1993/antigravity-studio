@@ -257,6 +257,16 @@ func TestReportAuxiliaryUpstreamFeedbackPersistsToSSuspension(t *testing.T) {
 	unsub := bus.SubscribeTrayState(func() { trayNotifications.Add(1) })
 	defer unsub()
 
+	// 未接受条款是权限限制，不得触发永久账号错误或清空配额。
+	terms := `{"error":{"message":"Please accept the Terms of Service","details":[{"reason":"CONSUMER_TERMS_NOT_ACCEPTED"}]}}`
+	(&StudioService{accountStore: accStore, eventBus: bus}).assist().ReportFeedback(
+		sessionAttemptFixture(accB.ID, "gemini-2.5-flash", http.StatusForbidden, terms),
+		&model.AccountSelectionDecision{ReasonCode: model.ReasonPoolDisabledUseHost},
+	)
+	if got, _ := accStore.GetAccount(t.Context(), accB.ID); got.IsSuspended() || got.Status != model.AccountStatusActive {
+		t.Fatal("待确认服务条款被误判为封禁")
+	}
+
 	// 1. 即使 accountPool == nil，辅助请求命中 403 TOS_VIOLATION 也必须持久化 ERROR、收口快照并广播事件
 	tosBody := `{"error":{"code":403,"message":"This service has been disabled in this account for violation of Terms of Service.","details":[{"reason":"TOS_VIOLATION"}]}}`
 	(&StudioService{accountStore: accStore, eventBus: bus}).assist().ReportFeedback(

@@ -281,29 +281,8 @@ func IsAccountSuspensionResponse(body string, status int) bool {
 
 // IsAccountSuspendedMessage 判定错误信息是否属于账号级服务条款封禁或服务停用（如 ToS Violation / Project Suspended）。
 func IsAccountSuspendedMessage(body string) bool {
-	lower := strings.ToLower(strings.TrimSpace(body))
-	if lower == "" {
-		return false
-	}
-	for _, marker := range []string{
-		"tos_violation",
-		"terms of service",
-		"violation of terms",
-		"service has been disabled",
-		"project_suspended",
-		"consumer_suspended",
-		"service_disabled",
-		"billing_disabled",
-		"account has been suspended",
-		"project has been suspended",
-		"account_disabled",
-		"account_banned",
-	} {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	return false
+	// 单独提及服务条款（如等待用户同意）不能证明账号停用。
+	return matchesFailureMarker(body, suspensionMarkers)
 }
 
 // IsSuspended 判定账号当前是否携带已确认的服务封禁/停用记录。

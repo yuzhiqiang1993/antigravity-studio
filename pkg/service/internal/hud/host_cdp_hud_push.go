@@ -29,16 +29,10 @@ func StartPushWorker(s *Deps, ctx context.Context) {
 						return
 					}
 					pushCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-					// 单次推送的直连判断和指标共用同一快照。其他会话可能在慢查询期间变化。
-					active := snapshotActiveInFlightSessions(s.ProxyServer)
-					if findActiveInFlightSessionFrom(active, convID) == nil && isHUDHostDirect(s, pushCtx, "", convID) {
-						cancel()
-						hasRefreshSignal = true
-						continue
-					}
-					metrics := buildMetrics(s, pushCtx, "", convID, "", "", active)
+					metrics := buildMetrics(s, pushCtx, "", convID, "", "", true)
 					cancel()
 					if metrics == nil {
+						hasRefreshSignal = true
 						continue
 					}
 					if payload, err := json.Marshal(metrics); err == nil {

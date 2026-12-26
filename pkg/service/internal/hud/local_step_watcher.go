@@ -151,7 +151,7 @@ func pushLocalStepWatchUpdate(s *Deps, convID string) {
 	}
 	if s.ProxyServer != nil {
 		if reg := s.ProxyServer.GetInFlightRegistry(); reg != nil {
-			reg.BroadcastActiveSessions()
+			reg.NotifySessionsChanged()
 		}
 	}
 }

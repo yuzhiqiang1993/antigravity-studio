@@ -91,7 +91,7 @@ func platformListOpenWithApps(ctx context.Context, target string) (*fileActionOp
 }
 
 func platformCopyFilesToClipboard(ctx context.Context, paths []string) error {
-	runCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	runCtx, cancel := clipboardContext(ctx)
 	defer cancel()
 	args := append([]string{"-l", "JavaScript", "-e", darwinCopyFilesJXA}, paths...)
 	out, err := exec.CommandContext(runCtx, "osascript", args...).CombinedOutput()
@@ -105,7 +105,7 @@ func platformCopyFilesToClipboard(ctx context.Context, paths []string) error {
 }
 
 func platformCopyTextToClipboard(ctx context.Context, text string) error {
-	runCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	runCtx, cancel := clipboardContext(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, "pbcopy")
 	cmd.Stdin = strings.NewReader(text)

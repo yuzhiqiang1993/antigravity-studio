@@ -130,7 +130,7 @@ func (s *Bridge) handleGetMetrics(
 	cfgStore := s.ConfigStore
 	convID, ok := model.NormalizeConversationID(rawConvID)
 	if !ok {
-		return "", errors.New(msgInvalidConversationID.Text(CurrentLanguage(cfgStore)))
+		return "", errors.New(model.InvalidConversationIDMessage.Text(CurrentLanguage(cfgStore)))
 	}
 	metrics := BuildMetrics(s.Deps, ctx, hostType, convID, domCtxWin, domModelLabel)
 	// 外观与交互开关随当前窗口回复返回，避免混入跨宿主广播快照。
@@ -192,7 +192,7 @@ func (s *Bridge) handleOptimizePrompt(
 		savedModel = strings.TrimSpace(cfgStore.GetComposerConfig().OptimizeModel)
 	}
 	if modelID != "" && (savedModel == "" || modelID != savedModel) {
-		return "", errors.New(msgOptimizeModelMismatch.Text(CurrentLanguage(cfgStore)))
+		return "", errors.New(model.OptimizeModelMismatchMessage.Text(CurrentLanguage(cfgStore)))
 	}
 	// 仅接收后端白名单内的场景预设 ID，忽略任意非白名单字符串，守住安全边界。
 	safePresets := model.NormalizePromptOptimizePresetIDs(presetIDs)

@@ -89,3 +89,43 @@ func TestSessionBroadcasterLifecycleIsIdempotent(t *testing.T) {
 		t.Fatalf("broadcaster did not fully stop: %+v", broadcaster)
 	}
 }
+
+func TestStopDoesNotWaitForNextBroadcast(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := inflight.NewRegistry()
+		defer r.Close()
+		id := r.RegisterSessionWithParams(inflight.RegisterSessionParams{SessionID: "session-test", Host: "app"})
+		synctest.Wait()
+		b := NewSessionBroadcaster(r, func([]model.ActiveSessionNodeState) {})
+		first, next := make(chan struct{}), make(chan struct{})
+		reads := 0
+		r.SetExternalSessionsProvider(func(time.Time, []model.ActiveSessionNodeState) []model.ActiveSessionNodeState {
+			reads++
+			if reads == 1 {
+				<-first
+			} else {
+				<-next
+			}
+			return nil
+		})
+		b.Start()
+		time.Sleep(b.interval)
+		synctest.Wait()
+		done := make(chan struct{})
+		go func() { b.Stop(); close(done) }()
+		synctest.Wait()
+		r.UpdatePhase(id, model.PhaseStreamingBack, 10, 20)
+		close(first)
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			t.Error("停止周期广播器仍在等待后续变更")
+		}
+		close(next)
+		synctest.Wait()
+		if reads != 2 {
+			t.Fatalf("在途变更丢失或重复采样 %d 次", reads)
+		}
+	})
+}

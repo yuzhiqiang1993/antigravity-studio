@@ -301,7 +301,7 @@ func (r *Registry) runTicker(stop <-chan struct{}, wake <-chan struct{}) {
 			dirty, stillRunning, next := r.stepTickerLocked(stop)
 			r.mu.Unlock()
 			if dirty {
-				r.triggerBroadcast()
+				r.NotifySessionsChanged()
 			}
 			if !stillRunning {
 				return
@@ -314,8 +314,18 @@ func (r *Registry) runTicker(stop <-chan struct{}, wake <-chan struct{}) {
 
 // BroadcastActiveSessions 让周期指标刷新与即时阶段通知共用同一有序、去重出口。
 func (r *Registry) BroadcastActiveSessions() {
+	r.BroadcastUntilStopped(nil)
+}
+
+// BroadcastUntilStopped 在当前轮结束后响应周期广播器的停止信号，真实变更交由注册表继续发布。
+func (r *Registry) BroadcastUntilStopped(stop <-chan struct{}) {
+	select {
+	case <-stop:
+		return
+	default:
+	}
 	r.mu.Lock()
-	// 提供器可能在读取期间请求重发。单纯的重复请求最多补一轮，避免自旋。
+	// 提供器可能请求重发。只有快照不变时，才合并连续的重复请求。
 	if r.broadcasting {
 		r.refreshRequested = true
 		r.mu.Unlock()
@@ -324,14 +334,14 @@ func (r *Registry) BroadcastActiveSessions() {
 	start := r.startBroadcastLocked()
 	r.mu.Unlock()
 	if start {
-		r.broadcastLoop()
+		r.broadcastLoop(stop)
 	}
 }
 
 // 锁内合并同一轮的更新，慢回调期间不为每个进度变化创建协程。
 func (r *Registry) queueBroadcastLocked() {
 	if r.startBroadcastLocked() {
-		go r.broadcastLoop()
+		go r.broadcastLoop(nil)
 	}
 }
 
@@ -347,16 +357,17 @@ func (r *Registry) startBroadcastLocked() bool {
 	return true
 }
 
-func (r *Registry) triggerBroadcast() {
+// NotifySessionsChanged 标记真实的宿主步骤或网关状态变化，读快照期间的通知也不能被轮询去重吞掉。
+func (r *Registry) NotifySessionsChanged() {
 	r.mu.Lock()
 	start := r.startBroadcastLocked()
 	r.mu.Unlock()
 	if start {
-		r.broadcastLoop()
+		r.broadcastLoop(nil)
 	}
 }
 
-func (r *Registry) broadcastLoop() {
+func (r *Registry) broadcastLoop(stop <-chan struct{}) {
 	r.mu.Lock()
 	refreshed := false
 	for !r.closed && r.onBroadcast != nil {
@@ -375,7 +386,8 @@ func (r *Registry) broadcastLoop() {
 			}
 			snapshot = mergeExternalActiveSessions(snapshot, extra)
 		}
-		if !slices.Equal(snapshot, r.lastBroadcast) {
+		changed := !slices.Equal(snapshot, r.lastBroadcast)
+		if changed {
 			// 回调拥有 snapshot，不能让它改写用于下次比较的缓存。
 			r.lastBroadcast = slices.Clone(snapshot)
 			bc := r.onBroadcast
@@ -384,10 +396,21 @@ func (r *Registry) broadcastLoop() {
 			r.mu.Lock()
 		}
 		// 外部读取和广播回调都在锁外，两个阶段的变更都要补发。
-		if !r.broadcastPending && (!r.refreshRequested || refreshed) {
+		if !r.broadcastPending && (!r.refreshRequested || (refreshed && !changed)) {
 			break
 		}
-		refreshed = !r.broadcastPending
+		select {
+		case <-stop:
+			if r.broadcastPending && !r.closed && r.onBroadcast != nil {
+				go r.broadcastLoop(nil)
+				r.mu.Unlock()
+				return
+			}
+		default:
+			refreshed = !r.broadcastPending
+			continue
+		}
+		break
 	}
 	r.broadcasting = false
 	r.broadcastPending = false

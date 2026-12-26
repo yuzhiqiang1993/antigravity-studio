@@ -19,15 +19,12 @@ func BuildMetrics(
 	domContextWindow string,
 	domModelLabel string,
 ) *model.ComposerHUDMetrics {
-	var active []model.ActiveSessionNodeState
-	convID, _ := model.NormalizeConversationID(conversationID)
-	if convID != "" {
-		active = snapshotActiveInFlightSessions(s.ProxyServer)
-	}
-	return buildMetrics(s, ctx, hostType, convID, domContextWindow, domModelLabel, active)
+	return buildMetrics(s, ctx, hostType, conversationID, domContextWindow, domModelLabel, false)
 }
 
-func buildMetrics(s *Deps, ctx context.Context, hostType model.HostType, convID, domContextWindow, domModelLabel string, activeSessions []model.ActiveSessionNodeState) *model.ComposerHUDMetrics {
+// 主动读取和推送都先记录采样时间，再查询可能阻塞的宿主快照。
+// 直连宿主没有在途请求时，推送只发刷新信号，由宿主提供上下文再读取。
+func buildMetrics(s *Deps, ctx context.Context, hostType model.HostType, conversationID, domContextWindow, domModelLabel string, push bool) *model.ComposerHUDMetrics {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -40,6 +37,7 @@ func buildMetrics(s *Deps, ctx context.Context, hostType model.HostType, convID,
 	if cfg != nil {
 		configRevision = cfg.ConfigRevision
 	}
+	convID, _ := model.NormalizeConversationID(conversationID)
 	if convID == "" {
 		out := buildEmptyComposerHUDMetrics("", style, lang, nowMs)
 		family := resolveHUDQuotaFamilyFromModel(resolveHUDDOMModelID(s.CatalogProbe, s.ConfigStore, domModelLabel))
@@ -53,8 +51,12 @@ func buildMetrics(s *Deps, ctx context.Context, hostType model.HostType, convID,
 	}
 
 	domLimit := parseDOMContextWindow(domContextWindow)
+	activeSessions := snapshotActiveInFlightSessions(s.ProxyServer)
 	inFlight := findActiveInFlightSessionFrom(activeSessions, convID)
 	hostDirect := inFlight == nil && isHUDHostDirect(s, ctx, hostType, convID)
+	if push && hostDirect {
+		return nil
+	}
 	base, sessionAgg := resolveCommittedComposerHUDMetrics(s, ctx, hostType, convID, style, domLimit, inFlight != nil && !inFlight.IsRetiring, hostDirect, lang)
 	subagents, inFlightSubTokens := collectHUDSubagentsSummary(s, ctx, convID, nowMs, lang, activeSessions)
 	subagentOverlayApplied := false

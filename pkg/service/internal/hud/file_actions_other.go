@@ -65,7 +65,7 @@ func platformCopyFilesToClipboard(ctx context.Context, paths []string) error {
 		b.WriteString("\r\n")
 	}
 	uriList := b.String()
-	runCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	runCtx, cancel := clipboardContext(ctx)
 	defer cancel()
 	if _, err := exec.LookPath("wl-copy"); err == nil {
 		cmd := exec.CommandContext(runCtx, "wl-copy", "--type", "text/uri-list")
@@ -81,7 +81,7 @@ func platformCopyFilesToClipboard(ctx context.Context, paths []string) error {
 }
 
 func platformCopyTextToClipboard(ctx context.Context, text string) error {
-	runCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	runCtx, cancel := clipboardContext(ctx)
 	defer cancel()
 	candidates := [][]string{
 		{"wl-copy"},

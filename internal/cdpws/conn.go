@@ -58,6 +58,9 @@ func Dial(ctx context.Context, rawURL string, limits Limits) (*Conn, error) {
 		return nil, fmt.Errorf("不支持的 WebSocket 协议 %q（仅支持本地 ws://）", parsed.Scheme)
 	}
 	host := parsed.Hostname()
+	if limits.MessageBytes <= 0 || limits.Connect <= 0 || limits.Upgrade <= 0 || limits.Close <= 0 {
+		return nil, errors.New("CDP WebSocket 限制无效")
+	}
 	if !strings.EqualFold(host, "localhost") && !net.ParseIP(host).IsLoopback() {
 		return nil, errors.New("CDP WebSocket 仅限本机环回地址")
 	}
@@ -160,7 +163,7 @@ func (c *Conn) ReadText() ([]byte, error) {
 	var msgOpcode byte
 
 	for {
-		fin, opcode, payload, err := c.readFrame()
+		fin, opcode, payload, err := c.readFrame(len(msgBuf))
 		if err != nil {
 			return nil, err
 		}
@@ -188,9 +191,6 @@ func (c *Conn) ReadText() ([]byte, error) {
 			if msgOpcode == 0 {
 				return nil, errors.New("收到无起始帧的 WebSocket 延续帧")
 			}
-			if len(payload) > c.limits.MessageBytes-len(msgBuf) {
-				return nil, fmt.Errorf("CDP 分片消息总体积超出上限")
-			}
 			msgBuf = append(msgBuf, payload...)
 		default:
 			return nil, fmt.Errorf("不支持的 WebSocket 操作码: 0x%x", opcode)
@@ -202,7 +202,7 @@ func (c *Conn) ReadText() ([]byte, error) {
 	}
 }
 
-func (c *Conn) readFrame() (fin bool, opcode byte, payload []byte, err error) {
+func (c *Conn) readFrame(buffered int) (fin bool, opcode byte, payload []byte, err error) {
 	var header [2]byte
 	if _, err = io.ReadFull(c.br, header[:]); err != nil {
 		return false, 0, nil, err
@@ -228,6 +228,10 @@ func (c *Conn) readFrame() (fin bool, opcode byte, payload []byte, err error) {
 		length = binary.BigEndian.Uint64(ext[:])
 	}
 
+	// 延续帧在分配和读取前校验累计体积。穿插的 Ping/Pong 不消耗消息预算。
+	if opcode == wsOpcodeCont && length > uint64(c.limits.MessageBytes-buffered) {
+		return false, 0, nil, errors.New("CDP 分片消息总体积超出上限")
+	}
 	if length > uint64(c.limits.MessageBytes) {
 		return false, 0, nil, fmt.Errorf("WebSocket 帧长度过大: %d", length)
 	}

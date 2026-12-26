@@ -56,19 +56,6 @@ func isHighPrecisionFraction(f float64) bool {
 	return math.Abs(scaled-math.Round(scaled)) > 1e-4
 }
 
-func isSpecialQuotaSubBucket(bucketID string) bool {
-	lower := strings.ToLower(strings.TrimSpace(bucketID))
-	if lower == "" {
-		return false
-	}
-	for _, marker := range []string{"argon", "wtu", "promo", "trial", "experimental", "bonus"} {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	return false
-}
-
 // extractQuotaTracks 从单账号有效配额快照提取按 (family, window, bucket_id) 隔离的轨道列表。
 // 优先从 Groups 按窗口提取，仅在该窗口缺失时回退 Models，绝不跨窗口复制 5h 补造 weekly。
 func extractQuotaTracks(snap *model.AccountQuotaSnapshot) []quotaTrackSnapshot {
@@ -85,7 +72,7 @@ func extractQuotaTracks(snap *model.AccountQuotaSnapshot) []quotaTrackSnapshot {
 			primary := selectEstimateBucket(buckets, family+"-"+window)
 			for i, b := range buckets {
 				// 多个模型经常复用同一个额度池。同一批日志只能给一个主桶提供样本。
-				if i != primary && !isSpecialQuotaSubBucket(b.ID) {
+				if i != primary && !model.IsSpecialQuotaSubBucket(b.ID) {
 					continue
 				}
 				frac := clampFraction(b.RemainingFraction, b.IsExhausted)
@@ -101,7 +88,7 @@ func extractQuotaTracks(snap *model.AccountQuotaSnapshot) []quotaTrackSnapshot {
 					Family:             family,
 					Window:             window,
 					BucketID:           bid,
-					IsSpecialSubBucket: isSpecialQuotaSubBucket(bid),
+					IsSpecialSubBucket: model.IsSpecialQuotaSubBucket(bid),
 					RemainingFraction:  frac,
 					ResetEpochSec:      resetSec,
 				})
@@ -115,7 +102,7 @@ func extractQuotaTracks(snap *model.AccountQuotaSnapshot) []quotaTrackSnapshot {
 func selectEstimateBucket(buckets []model.ModelQuotaInfo, preferred string) int {
 	best := -1
 	for i, b := range buckets {
-		if isSpecialQuotaSubBucket(b.ID) {
+		if model.IsSpecialQuotaSubBucket(b.ID) {
 			continue
 		}
 		if strings.EqualFold(b.ID, preferred) {
@@ -171,14 +158,7 @@ func collectFamilyWindowBuckets(snap *model.AccountQuotaSnapshot, family, window
 }
 
 func groupMatchesQuotaFamily(g model.QuotaGroup, target string) bool {
-	if g.BucketMatchesScope(target) {
-		return true
-	}
-	fam := strings.ToLower(strings.TrimSpace(g.Family))
-	if fam == "" {
-		fam = strings.ToLower(strings.TrimSpace(g.ID))
-	}
-	return strings.HasPrefix(fam, target+"-")
+	return g.MatchesFamilyForUsage(target)
 }
 
 func modelMatchesQuotaFamily(m model.ModelQuotaInfo, target string) bool {
