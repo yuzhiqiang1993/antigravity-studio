@@ -144,30 +144,24 @@ func collectEnvProxyHints(add func(model.LocalProxyHint)) {
 
 func probeCommonLocalPorts(existing map[string]model.LocalProxyHint, add func(model.LocalProxyHint)) {
 	var wg sync.WaitGroup
-	var mu sync.Mutex
-	for _, item := range commonLocalProxyPorts {
+	// existing 与 add 共用同一张表，等所有探测结束后再写入。
+	listening := make([]bool, len(commonLocalProxyPorts))
+	for i, item := range commonLocalProxyPorts {
 		key := fmt.Sprintf("http://127.0.0.1:%d", item.port)
 		if _, ok := existing[key]; ok {
 			continue
 		}
-		wg.Add(1)
-		go func(port int, label string) {
-			defer wg.Done()
-			if dialLoopbackPort("127.0.0.1", port) {
-				mu.Lock()
-				add(model.LocalProxyHint{
-					Label:     label,
-					Source:    "local_port",
-					Protocol:  model.OutboundProxyProtocolHTTP,
-					Host:      "127.0.0.1",
-					Port:      port,
-					Reachable: true,
-				})
-				mu.Unlock()
-			}
-		}(item.port, item.label)
+		wg.Go(func() { listening[i] = dialLoopbackPort("127.0.0.1", item.port) })
 	}
 	wg.Wait()
+	for i, item := range commonLocalProxyPorts {
+		if listening[i] {
+			add(model.LocalProxyHint{
+				Label: item.label, Source: "local_port", Protocol: model.OutboundProxyProtocolHTTP,
+				Host: "127.0.0.1", Port: item.port, Reachable: true,
+			})
+		}
+	}
 }
 
 func probeHintsReachability(hints []model.LocalProxyHint) {
