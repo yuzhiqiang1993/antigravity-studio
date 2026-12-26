@@ -1,11 +1,11 @@
   function detectModelTriggerLabel(footer) {
     try {
       var scope = footer || findComposerFooter() || document;
-      var btn = scope.querySelector('button[data-testid="model-selector-trigger"]');
+      var btn = scope.querySelector(MODEL_TRIGGER_SELECTOR);
       if (!btn && scope !== document) {
         var card = findComposerCard(scope);
         if (card) {
-          btn = card.querySelector('button[data-testid="model-selector-trigger"]');
+          btn = card.querySelector(MODEL_TRIGGER_SELECTOR);
         }
       }
       if (btn && typeof btn.textContent === "string") {

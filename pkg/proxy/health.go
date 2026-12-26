@@ -57,7 +57,7 @@ type HealthResponse struct {
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	cleanPath := r.URL.Path
-	if cleanPath != "/" && cleanPath != model.GatewayHealthPath && cleanPath != "/healthz" {
+	if cleanPath != "/" && cleanPath != model.GatewayHealthPath && cleanPath != model.GatewayHealthAliasPath {
 		s.handleFallback(w, r)
 		return
 	}

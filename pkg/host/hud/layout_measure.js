@@ -443,7 +443,7 @@
     var permLabel = "";
     try {
       var permBtn = container && typeof container.querySelector === "function"
-        ? container.querySelector('button[data-testid="permissions-selector-trigger"]')
+        ? container.querySelector(PERMISSION_TRIGGER_SELECTOR)
         : null;
       if (permBtn && typeof permBtn.textContent === "string") {
         permLabel = permBtn.textContent.trim().slice(0, 40);

@@ -1,3 +1,4 @@
+import defaults from '../../studioDefaults.json' with { type: 'json' };
 import type { CatalogModelConfig, PresetProviderTemplate, ProviderProtocol, TokenLimitOption } from './types';
 
 /** 和后端 CanOfferFast 一致，只判断能否显示选项，服务商仍需支持该档位。 */
@@ -85,7 +86,7 @@ export function normalizeBaseUrl(url: string): string {
   if (!trimmed) return '';
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
   const hostCandidate = trimmed.split('/')[0].split(':')[0].toLowerCase();
-  const scheme = hostCandidate === 'localhost' || hostCandidate === '127.0.0.1' || hostCandidate === '::1'
+  const scheme = hostCandidate === 'localhost' || hostCandidate === defaults.LoopbackIPv4 || hostCandidate === '::1'
     ? 'http://'
     : 'https://';
   return `${scheme}${trimmed}`;

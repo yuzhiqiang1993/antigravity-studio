@@ -1,11 +1,12 @@
+import defaults from '../../studioDefaults.json' with { type: 'json' };
 import type { HostKey } from '../../types';
 
 /** 宿主官方下载页（1:1 对齐 HostType.officialUrl） */
 export const HOST_OFFICIAL_URL: Record<HostKey, string> = {
-  app: 'https://antigravity.google/download#antigravity-2',
-  extension: 'https://marketplace.visualstudio.com/items?itemName=google.google-antigravity',
+  app: defaults.AppDownloadURL,
+  extension: defaults.ExtensionDownloadURL,
   cli: 'https://antigravity.google/download?os=mac#antigravity-cli',
-  ide: 'https://antigravity.google/download#antigravity-ide',
+  ide: defaults.IDEDownloadURL,
 };
 
 export const HOST_DOWNLOAD_URL: Record<HostKey, string> = {

@@ -1,3 +1,4 @@
+import defaults from '../../studioDefaults.json' with { type: 'json' };
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowUp, Check, ChevronDown, ChevronRight, Globe, Plus, RotateCcw, X } from 'lucide-react';
 import { useTranslation } from '../../i18n';
@@ -7,8 +8,8 @@ import { readErrorMessage } from '../../utils/errorMessage';
 import { StudioButton } from '../ui/StudioButton';
 import { StudioTextField } from '../ui/StudioTextField';
 
-const DEFAULT_LAUNCH_URL = 'https://www.google.com/';
-const MAX_LAUNCH_URLS = 8;
+const DEFAULT_LAUNCH_URL = defaults.BrowserLaunchURL;
+const MAX_LAUNCH_URLS = defaults.MaxBrowserLaunchURLs;
 
 interface LaunchUrlPreset {
   url: string;
@@ -20,7 +21,7 @@ interface LaunchUrlPreset {
 }
 
 const LAUNCH_URL_PRESETS: readonly LaunchUrlPreset[] = [
-  { url: 'https://www.google.com/', labelKey: 'browserLaunchUrlsPresetGoogle' },
+  { url: DEFAULT_LAUNCH_URL, labelKey: 'browserLaunchUrlsPresetGoogle' },
   { url: 'https://mail.google.com/', labelKey: 'browserLaunchUrlsPresetGmail' },
   { url: 'https://ippure.com/IP-Outbound-Detect', labelKey: 'browserLaunchUrlsPresetIPPure' },
   { url: 'https://myaccount.google.com/', labelKey: 'browserLaunchUrlsPresetGoogleAccount' },

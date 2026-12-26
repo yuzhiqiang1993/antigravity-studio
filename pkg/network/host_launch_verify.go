@@ -89,7 +89,7 @@ func verifyLoopbackAndGatewayCheck(
 	env := map[string]string{"NO_PROXY": noProxy, "no_proxy": noProxy}
 	samples := []string{
 		"http://localhost:43123/auth/callback",
-		"http://127.0.0.1:43123/auth/callback",
+		model.LoopbackHTTPURL(43123) + "/auth/callback",
 		"http://[::1]:43123/auth/callback",
 	}
 	trimmedGateway := strings.TrimSpace(gatewayEndpoint)
@@ -324,7 +324,7 @@ func probeOAuthEndpoint(ctx context.Context, proxyURL *url.URL, targetURL string
 
 // HostLaunchNoProxyPreview 返回与宿主启动一致的必保回环 NO_PROXY 字符串，供只读校验复用。
 func HostLaunchNoProxyPreview(existingNoProxy string) string {
-	required := []string{"localhost", "127.0.0.1", "::1", "*.local"}
+	required := []string{"localhost", model.LoopbackIPv4, "::1", "*.local"}
 	seen := make(map[string]struct{}, len(required)+4)
 	entries := make([]string, 0, len(required)+4)
 	add := func(raw string) {

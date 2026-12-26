@@ -14,9 +14,9 @@ import (
 )
 
 const (
-	DefaultCommunityRepoURL     = "https://github.com/yuzhiqiang1993/antigravity-themes"
-	DefaultCommunitySubmitURL   = "https://github.com/yuzhiqiang1993/antigravity-themes/blob/main/CONTRIBUTING.md"
-	DefaultCommunitySubmitURLEN = "https://github.com/yuzhiqiang1993/antigravity-themes/blob/main/CONTRIBUTING.en.md"
+	DefaultCommunityRepoURL     = model.ThemesRepositoryURL
+	DefaultCommunitySubmitURL   = DefaultCommunityRepoURL + "/blob/main/CONTRIBUTING.md"
+	DefaultCommunitySubmitURLEN = DefaultCommunityRepoURL + "/blob/main/CONTRIBUTING.en.md"
 	EnvCommunityRegistryBaseURL = "ANTIGRAVITY_THEMES_REGISTRY_BASE_URL"
 
 	maxCommunityRegistryBytes = 2 << 20

@@ -3701,6 +3701,9 @@
     turnShort: { one: "{count} ход", few: "{count} хода" },
   };
 
+  var MODEL_TRIGGER_SELECTOR = 'button[data-testid="model-selector-trigger"]';
+  var PERMISSION_TRIGGER_SELECTOR = 'button[data-testid="permissions-selector-trigger"]';
+  var COMPOSER_CARD_SELECTOR = '.surface-composer-card, [data-testid="agent-input-box"]';
   var HUD_ATTR = "data-studio-hud";
   var HUD_TOP_ATTR = "data-studio-hud-top";
   var STYLE_ID = "agy-studio-hud-style";
@@ -4664,11 +4667,11 @@
   function detectDOMContextWindow(footer) {
     try {
       var scope = footer || findComposerFooter() || document;
-      var btn = scope.querySelector('button[data-testid="model-selector-trigger"]');
+      var btn = scope.querySelector(MODEL_TRIGGER_SELECTOR);
       if (!btn && scope !== document) {
         var card = findComposerCard(scope);
         if (card) {
-          btn = card.querySelector('button[data-testid="model-selector-trigger"]');
+          btn = card.querySelector(MODEL_TRIGGER_SELECTOR);
         }
       }
       if (!btn) {
@@ -6044,7 +6047,7 @@
       var rect = triggerEl.getBoundingClientRect();
       var vw = window.innerWidth || document.documentElement.clientWidth || 800;
       var cardEl = (state.observedFooter && findComposerCard(state.observedFooter)) ||
-        (typeof triggerEl.closest === "function" ? triggerEl.closest(".surface-composer-card, [data-testid='agent-input-box']") : null);
+        (typeof triggerEl.closest === "function" ? triggerEl.closest(COMPOSER_CARD_SELECTOR) : null);
       var cardRect = cardEl && typeof cardEl.getBoundingClientRect === "function" ? cardEl.getBoundingClientRect() : null;
       var boundLeft = (cardRect && cardRect.width > 0) ? Math.max(0, cardRect.left + 6) : 8;
       var boundRight = (cardRect && cardRect.width > 0) ? Math.min(vw - 8, cardRect.right - 6) : (vw - 8);
@@ -6089,7 +6092,7 @@
       }
     }
     var cardEl = (state.observedFooter && findComposerCard(state.observedFooter)) ||
-      (triggerEl && typeof triggerEl.closest === "function" ? triggerEl.closest(".surface-composer-card, [data-testid='agent-input-box']") : null);
+      (triggerEl && typeof triggerEl.closest === "function" ? triggerEl.closest(COMPOSER_CARD_SELECTOR) : null);
     return cardEl && typeof cardEl.getBoundingClientRect === "function" ? cardEl.getBoundingClientRect() : null;
   }
 
@@ -6126,7 +6129,7 @@
         var vw = window.innerWidth || document.documentElement.clientWidth || 800;
         var vh = window.innerHeight || document.documentElement.clientHeight || 700;
         var cardEl = (state.observedFooter && findComposerCard(state.observedFooter)) ||
-          (typeof ctxSeg.closest === "function" ? ctxSeg.closest(".surface-composer-card, [data-testid='agent-input-box']") : null);
+          (typeof ctxSeg.closest === "function" ? ctxSeg.closest(COMPOSER_CARD_SELECTOR) : null);
         var cardRect = cardEl && typeof cardEl.getBoundingClientRect === "function" ? cardEl.getBoundingClientRect() : null;
         var boundLeft = (cardRect && cardRect.width > 0 && typeof cardRect.left === "number") ? Math.max(8, cardRect.left + 6) : 8;
         var boundRight = (cardRect && cardRect.width > 0 && typeof cardRect.left === "number") ? Math.min(vw - 8, (typeof cardRect.right === "number" ? cardRect.right : cardRect.left + cardRect.width) - 6) : (vw - 8);
@@ -11067,7 +11070,7 @@
 
   function findComposerCard(footer) {
     if (footer && typeof footer.closest === "function") {
-      var card = footer.closest('.surface-composer-card, [data-testid="agent-input-box"]');
+      var card = footer.closest(COMPOSER_CARD_SELECTOR);
       if (card) {
         return card;
       }
@@ -15418,7 +15421,7 @@
     var permLabel = "";
     try {
       var permBtn = container && typeof container.querySelector === "function"
-        ? container.querySelector('button[data-testid="permissions-selector-trigger"]')
+        ? container.querySelector(PERMISSION_TRIGGER_SELECTOR)
         : null;
       if (permBtn && typeof permBtn.textContent === "string") {
         permLabel = permBtn.textContent.trim().slice(0, 40);
@@ -15856,8 +15859,8 @@
   }
 
   function insertHUDIntoFooter(footer, hud) {
-    var modelBtn = footer.querySelector('button[data-testid="model-selector-trigger"]');
-    var permBtn = footer.querySelector('button[data-testid="permissions-selector-trigger"]');
+    var modelBtn = footer.querySelector(MODEL_TRIGGER_SELECTOR);
+    var permBtn = footer.querySelector(PERMISSION_TRIGGER_SELECTOR);
     var leftGroup = modelBtn ? directChildOf(footer, modelBtn) : null;
     var rightGroup = permBtn ? directChildOf(footer, permBtn) : null;
 
@@ -15981,11 +15984,11 @@
   function detectModelTriggerLabel(footer) {
     try {
       var scope = footer || findComposerFooter() || document;
-      var btn = scope.querySelector('button[data-testid="model-selector-trigger"]');
+      var btn = scope.querySelector(MODEL_TRIGGER_SELECTOR);
       if (!btn && scope !== document) {
         var card = findComposerCard(scope);
         if (card) {
-          btn = card.querySelector('button[data-testid="model-selector-trigger"]');
+          btn = card.querySelector(MODEL_TRIGGER_SELECTOR);
         }
       }
       if (btn && typeof btn.textContent === "string") {

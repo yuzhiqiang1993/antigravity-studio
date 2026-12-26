@@ -70,7 +70,7 @@ func StudioAPIBaseURL() string {
 		return sanitizeBaseURL(raw)
 	}
 	if reg := strings.ToLower(strings.TrimSpace(os.Getenv(EnvCommunityRegistryBaseURL))); reg != "" {
-		if strings.Contains(reg, "127.0.0.1") || strings.Contains(reg, "localhost") {
+		if strings.Contains(reg, model.LoopbackIPv4) || strings.Contains(reg, "localhost") {
 			return ""
 		}
 	}

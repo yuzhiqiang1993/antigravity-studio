@@ -92,7 +92,7 @@
       var rect = triggerEl.getBoundingClientRect();
       var vw = window.innerWidth || document.documentElement.clientWidth || 800;
       var cardEl = (state.observedFooter && findComposerCard(state.observedFooter)) ||
-        (typeof triggerEl.closest === "function" ? triggerEl.closest(".surface-composer-card, [data-testid='agent-input-box']") : null);
+        (typeof triggerEl.closest === "function" ? triggerEl.closest(COMPOSER_CARD_SELECTOR) : null);
       var cardRect = cardEl && typeof cardEl.getBoundingClientRect === "function" ? cardEl.getBoundingClientRect() : null;
       var boundLeft = (cardRect && cardRect.width > 0) ? Math.max(0, cardRect.left + 6) : 8;
       var boundRight = (cardRect && cardRect.width > 0) ? Math.min(vw - 8, cardRect.right - 6) : (vw - 8);
@@ -137,7 +137,7 @@
       }
     }
     var cardEl = (state.observedFooter && findComposerCard(state.observedFooter)) ||
-      (triggerEl && typeof triggerEl.closest === "function" ? triggerEl.closest(".surface-composer-card, [data-testid='agent-input-box']") : null);
+      (triggerEl && typeof triggerEl.closest === "function" ? triggerEl.closest(COMPOSER_CARD_SELECTOR) : null);
     return cardEl && typeof cardEl.getBoundingClientRect === "function" ? cardEl.getBoundingClientRect() : null;
   }
 
@@ -174,7 +174,7 @@
         var vw = window.innerWidth || document.documentElement.clientWidth || 800;
         var vh = window.innerHeight || document.documentElement.clientHeight || 700;
         var cardEl = (state.observedFooter && findComposerCard(state.observedFooter)) ||
-          (typeof ctxSeg.closest === "function" ? ctxSeg.closest(".surface-composer-card, [data-testid='agent-input-box']") : null);
+          (typeof ctxSeg.closest === "function" ? ctxSeg.closest(COMPOSER_CARD_SELECTOR) : null);
         var cardRect = cardEl && typeof cardEl.getBoundingClientRect === "function" ? cardEl.getBoundingClientRect() : null;
         var boundLeft = (cardRect && cardRect.width > 0 && typeof cardRect.left === "number") ? Math.max(8, cardRect.left + 6) : 8;
         var boundRight = (cardRect && cardRect.width > 0 && typeof cardRect.left === "number") ? Math.min(vw - 8, (typeof cardRect.right === "number" ? cardRect.right : cardRect.left + cardRect.width) - 6) : (vw - 8);

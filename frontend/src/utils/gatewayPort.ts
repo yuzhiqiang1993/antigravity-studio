@@ -1,13 +1,14 @@
+import defaults from '../studioDefaults.json' with { type: 'json' };
 /**
  * 网关端口口径（前端唯一权威来源）。
  *
- * 默认值与后端 `model.DefaultGoProxyPort` 保持一致（8321）。
+ * 默认值由 Go 的公开模型常量生成。
  * 自定义端口由后端实际监听值或配置值覆盖。
  */
-export const GATEWAY_HOST = '127.0.0.1';
-export const DEFAULT_GATEWAY_PORT = 8321;
-export const MIN_GATEWAY_PORT = 1024;
-export const MAX_TCP_PORT = 65535;
+export const GATEWAY_HOST = defaults.LoopbackIPv4;
+export const DEFAULT_GATEWAY_PORT = defaults.GatewayPort;
+export const MIN_GATEWAY_PORT = defaults.MinGatewayPort;
+export const MAX_TCP_PORT = defaults.MaxTCPPort;
 
 export function isValidTcpPort(port: number): boolean {
   return Number.isInteger(port) && port >= 1 && port <= MAX_TCP_PORT;

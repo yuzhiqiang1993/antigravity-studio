@@ -188,7 +188,7 @@ func (r *run) prepare(ctx context.Context, nodes []Node) (all, native, compat []
 
 func (r *run) checkKernel(ctx context.Context) string {
 	// 先用假节点验证 stdin 和动态监听能力，不能把用户配置交给不兼容的程序。
-	dummy := []Node{{Proxy: profileFields{"type": newTextField("http"), "server": newTextField("127.0.0.1"), "port": numberField(1)}}}
+	dummy := []Node{{Proxy: profileFields{"type": newTextField("http"), "server": newTextField(model.LoopbackIPv4), "port": numberField(1)}}}
 	closeRun, err := StartMihomo(ctx, r.Kernel, dummy)
 	if err == ErrKernelCleanup || (err == nil && closeRun() != nil) {
 		return "cleanup"
@@ -294,7 +294,7 @@ func localPorts(input string, gateway int) []Node {
 	seen := map[string]bool{}
 	for _, raw := range strings.Fields(input) {
 		if _, err := strconv.ParseUint(raw, 10, 16); err == nil {
-			raw = "http://127.0.0.1:" + raw
+			raw = "http://" + model.LoopbackIPv4 + ":" + raw
 		}
 		u, err := url.Parse(strings.TrimSuffix(raw, "/"))
 		if err != nil || u.User != nil || u.ForceQuery || !validProbeProxy(u, gateway) {

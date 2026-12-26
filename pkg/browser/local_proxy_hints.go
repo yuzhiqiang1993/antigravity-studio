@@ -39,7 +39,7 @@ var commonLocalProxyPorts = []struct {
 func ScanLocalProxyHints(globalOutbound model.OutboundProxyConfig, accounts []model.AccountInfo) []model.LocalProxyHint {
 	byKey := make(map[string]model.LocalProxyHint)
 	addHint := func(h model.LocalProxyHint) {
-		if h.Host == "" || h.Port < 1 || h.Port > 65535 {
+		if h.Host == "" || !model.ValidTCPPort(h.Port) {
 			return
 		}
 		if h.Protocol != model.OutboundProxyProtocolSOCKS5 {
@@ -127,7 +127,7 @@ func collectEnvProxyHints(add func(model.LocalProxyHint)) {
 			continue
 		}
 		port, err := strconv.Atoi(parsed.Port())
-		if err != nil || port < 1 || port > 65535 {
+		if err != nil || !model.ValidTCPPort(port) {
 			continue
 		}
 		proto := model.OutboundProxyProtocolHTTP
@@ -149,18 +149,18 @@ func probeCommonLocalPorts(existing map[string]model.LocalProxyHint, add func(mo
 	// existing 与 add 共用同一张表，等所有探测结束后再写入。
 	listening := make([]bool, len(commonLocalProxyPorts))
 	for i, item := range commonLocalProxyPorts {
-		key := fmt.Sprintf("http://127.0.0.1:%d", item.port)
+		key := model.LoopbackHTTPURL(item.port)
 		if _, ok := existing[key]; ok {
 			continue
 		}
-		wg.Go(func() { listening[i] = dialLoopbackPort("127.0.0.1", item.port) })
+		wg.Go(func() { listening[i] = dialLoopbackPort(model.LoopbackIPv4, item.port) })
 	}
 	wg.Wait()
 	for i, item := range commonLocalProxyPorts {
 		if listening[i] {
 			add(model.LocalProxyHint{
 				Label: item.label, Source: "local_port", Protocol: model.OutboundProxyProtocolHTTP,
-				Host: "127.0.0.1", Port: item.port, Reachable: true,
+				Host: model.LoopbackIPv4, Port: item.port, Reachable: true,
 			})
 		}
 	}
@@ -261,7 +261,7 @@ func ParseClashListenersYAML(yamlText string) []model.LocalProxyHint {
 	curProxy := ""
 	byPort := make(map[int]model.LocalProxyHint)
 	flush := func() {
-		if curPort >= 1 && curPort <= 65535 && curProxy != "" {
+		if model.ValidTCPPort(curPort) && curProxy != "" {
 			byPort[curPort] = buildListenerHint(curPort, curProxy)
 		}
 		curPort, curProxy = 0, ""
@@ -327,7 +327,7 @@ func parseFlowListener(line string) (int, string, bool) {
 	for _, part := range strings.Split(line[start+1:end], ",") {
 		applyListenerKV(part, &port, &proxy)
 	}
-	return port, proxy, port >= 1 && port <= 65535 && proxy != ""
+	return port, proxy, model.ValidTCPPort(port) && proxy != ""
 }
 
 func applyListenerKV(segment string, port *int, proxy *string) {
@@ -356,7 +356,7 @@ func buildListenerHint(port int, rawName string) model.LocalProxyHint {
 		Label:    fmt.Sprintf("%d · %s", port, name),
 		Source:   "clash_listener",
 		Protocol: model.OutboundProxyProtocolHTTP,
-		Host:     "127.0.0.1",
+		Host:     model.LoopbackIPv4,
 		Port:     port,
 		Region:   region,
 		Timezone: tz,

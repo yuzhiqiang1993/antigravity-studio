@@ -9,7 +9,7 @@ import (
 // DefaultBrowserLaunchURL 是主动拉起浏览器且用户未自定义启动网址时的默认首页。
 const DefaultBrowserLaunchURL = "https://www.google.com/"
 
-const maxBrowserLaunchURLs = 8
+const MaxBrowserLaunchURLs = 8
 
 // BrowserEngine 标识浏览器的内核家族，用于决定 Profile 扫描与启动参数规则。
 type BrowserEngine = string
@@ -446,7 +446,7 @@ func NormalizeBrowserCustomProxy(raw *BrowserCustomProxy) (*BrowserCustomProxy, 
 	if host == "" || strings.ContainsAny(host, " \t\r\n/@\\") {
 		return nil, fmt.Errorf("invalid custom proxy host: %q", raw.Host)
 	}
-	if raw.Port < 1 || raw.Port > 65535 {
+	if !ValidTCPPort(raw.Port) {
 		return nil, fmt.Errorf("invalid custom proxy port: %d", raw.Port)
 	}
 	proto := strings.ToLower(strings.TrimSpace(string(raw.Protocol)))
@@ -525,8 +525,8 @@ func NormalizeBrowserLaunchURLs(raw []string) ([]string, error) {
 		}
 		seen[trimmed] = true
 		out = append(out, trimmed)
-		if len(out) > maxBrowserLaunchURLs {
-			return nil, fmt.Errorf("too many launch urls (max %d)", maxBrowserLaunchURLs)
+		if len(out) > MaxBrowserLaunchURLs {
+			return nil, fmt.Errorf("too many launch urls (max %d)", MaxBrowserLaunchURLs)
 		}
 	}
 	return out, nil

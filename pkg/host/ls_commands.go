@@ -126,7 +126,7 @@ func parseListeningSocket(goos, line string) (listeningSocket, bool) {
 		return listeningSocket{}, false
 	}
 	wildcard := !windows && host == "*"
-	if (windows || family == "IPv4") && (host == "127.0.0.1" || host == "0.0.0.0" || wildcard) {
+	if (windows || family == "IPv4") && (host == model.LoopbackIPv4 || host == "0.0.0.0" || wildcard) {
 		return listeningSocket{port: port, owner: owner, ipv4: true}, true
 	}
 

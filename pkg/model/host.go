@@ -15,6 +15,12 @@ const (
 )
 
 const (
+	AppDownloadURL       = "https://antigravity.google/download#antigravity-2"
+	IDEDownloadURL       = "https://antigravity.google/download#antigravity-ide"
+	ExtensionDownloadURL = "https://marketplace.visualstudio.com/items?itemName=google.google-antigravity"
+)
+
+const (
 	HostTypeIDE       HostType = "ide"
 	HostTypeVSCode    HostType = "vscode"
 	HostTypeCLI       HostType = "cli"

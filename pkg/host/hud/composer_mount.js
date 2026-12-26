@@ -44,8 +44,8 @@
   }
 
   function insertHUDIntoFooter(footer, hud) {
-    var modelBtn = footer.querySelector('button[data-testid="model-selector-trigger"]');
-    var permBtn = footer.querySelector('button[data-testid="permissions-selector-trigger"]');
+    var modelBtn = footer.querySelector(MODEL_TRIGGER_SELECTOR);
+    var permBtn = footer.querySelector(PERMISSION_TRIGGER_SELECTOR);
     var leftGroup = modelBtn ? directChildOf(footer, modelBtn) : null;
     var rightGroup = permBtn ? directChildOf(footer, permBtn) : null;
 

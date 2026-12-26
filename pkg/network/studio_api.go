@@ -23,7 +23,7 @@ func StudioAPIBaseURL() string {
 		return sanitizeStudioAPIBaseURL(raw)
 	}
 	if reg := strings.ToLower(strings.TrimSpace(os.Getenv(envThemeRegistryBaseURL))); reg != "" {
-		if strings.Contains(reg, "127.0.0.1") || strings.Contains(reg, "localhost") {
+		if strings.Contains(reg, model.LoopbackIPv4) || strings.Contains(reg, "localhost") {
 			return ""
 		}
 	}
