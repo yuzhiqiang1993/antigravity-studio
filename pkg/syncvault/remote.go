@@ -13,6 +13,14 @@ import (
 
 const remoteMaxConcurrency = 3
 
+// 兼容模式逐个完成分片，避免多个临时 PUT 交叉排在各自的 MOVE 之前。
+func remoteConcurrency(backend StorageBackend) int {
+	if dav, ok := backend.(*WebDAVBackend); ok && dav.serial {
+		return 1
+	}
+	return remoteMaxConcurrency
+}
+
 // LoadVaultHeader 读取远端 vault.json；尚未初始化时返回 (nil, nil)。
 func LoadVaultHeader(ctx context.Context, backend StorageBackend) (*VaultHeader, error) {
 	raw, err := backend.Get(ctx, VaultHeaderKey)
@@ -101,13 +109,13 @@ func loadRemoteAccounts(ctx context.Context, backend StorageBackend, cipher *Cip
 	}
 
 	var mu sync.Mutex
-	err = runBounded(ctx, remoteMaxConcurrency, accountKeys, func(ctx context.Context, key string) error {
+	err = runBounded(ctx, remoteConcurrency(backend), accountKeys, func(ctx context.Context, key string) error {
 		var shard AccountShard
 		if err := getEncryptedJSON(ctx, backend, cipher, key, &shard); err != nil {
 			if errors.Is(err, ErrNotFound) {
 				return nil
 			}
-			return fmt.Errorf("读取远端账号分片 %s 失败: %w", key, err)
+			return fmt.Errorf("读取远端账号分片 %s 失败: %w", syncPathLabel(key), err)
 		}
 		if shard.AccountKey == "" && shard.Email != "" {
 			shard.AccountKey = AccountKeyForEmail(shard.Email)
@@ -165,7 +173,7 @@ func loadRemoteMachines(ctx context.Context, backend StorageBackend, cipher *Cip
 		}
 	}
 	var mu sync.Mutex
-	_ = runBounded(ctx, remoteMaxConcurrency, keys, func(ctx context.Context, key string) error {
+	_ = runBounded(ctx, remoteConcurrency(backend), keys, func(ctx context.Context, key string) error {
 		var wm MachineWatermarkShard
 		if err := getEncryptedJSON(ctx, backend, cipher, key, &wm); err == nil && wm.MachineID != "" {
 			mu.Lock()
@@ -201,16 +209,27 @@ func PushSyncChanges(
 		return bp.PutBatch(ctx, batch, msg)
 	}
 
+	// 逐文件上传时最后写设备水印，部分分片失败不能留下本轮已完成的记录。
+	watermarkKey := MachineObjectKeyForMode(watermark.MachineID, cipher.IsEncrypted())
 	keys := make([]string, 0, len(batch))
 	for k := range batch {
-		keys = append(keys, k)
+		if k != watermarkKey {
+			keys = append(keys, k)
+		}
 	}
-	return runBounded(ctx, remoteMaxConcurrency, keys, func(ctx context.Context, key string) error {
+	put := func(ctx context.Context, key string) error {
 		if err := backend.Put(ctx, key, batch[key]); err != nil {
-			return fmt.Errorf("上传同步分片 (%s) 失败: %w", key, err)
+			return fmt.Errorf("上传同步分片 (%s) 失败: %w", syncPathLabel(key), err)
 		}
 		return nil
-	})
+	}
+	if err := runBounded(ctx, remoteConcurrency(backend), keys, put); err != nil {
+		return err
+	}
+	if _, ok := batch[watermarkKey]; ok {
+		return put(ctx, watermarkKey)
+	}
+	return nil
 }
 
 func encryptSyncBatch(cipher *Cipher, plan *SyncPlan, watermark MachineWatermarkShard) (map[string][]byte, error) {

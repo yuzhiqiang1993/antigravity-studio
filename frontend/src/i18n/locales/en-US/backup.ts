@@ -162,6 +162,8 @@ export const EN_BACKUP = {
   backupFieldPathStyle: "Use Path-Style URLs (recommended for MinIO / R2; off for OSS / COS)",
   backupFieldAccessKey: "Access Key",
   backupFieldSecretKey: "Secret Key",
+  backupWebDAVCompatibility: "WebDAV compatibility mode",
+  backupWebDAVCompatibilityDesc: "For services such as FN Connect that pass the connection test but intermittently return HTTP 401 during sync. Transfers run one at a time over fresh connections and may take longer.",
   backupFieldWebDAVUser: "Username / Email",
   backupFieldWebDAVPass: "App Password",
   backupFieldSecretSavedPlaceholder: "Saved locally (leave blank to keep)",

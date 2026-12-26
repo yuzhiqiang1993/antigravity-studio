@@ -58,21 +58,22 @@ func DefaultSyncScopeConfig() SyncScopeConfig {
 
 // SyncTargetConfig 保存非敏感的同步目标配置（写入本机独立配置，不含密码/Secret/口令）。
 type SyncTargetConfig struct {
-	Backend        string          `json:"backend"` // github | gitee | local | webdav | s3
-	Preset         string          `json:"preset"`
-	DisplayName    string          `json:"display_name"`
-	LocalPath      string          `json:"local_path,omitempty"`
-	Endpoint       string          `json:"endpoint,omitempty"`
-	Bucket         string          `json:"bucket,omitempty"`
-	Region         string          `json:"region,omitempty"`
-	Repo           string          `json:"repo,omitempty"`   // Git 私有仓库（GitHub / Gitee）owner/repo
-	Branch         string          `json:"branch,omitempty"` // Git 仓库分支（留空自动取默认分支）
-	Prefix         string          `json:"prefix,omitempty"`
-	PathStyle      bool            `json:"path_style,omitempty"`
-	Username       string          `json:"username,omitempty"` // WebDAV 账号或 S3 Access Key
-	NetworkMode    string          `json:"network_mode"`       // direct | follow_studio
-	EncryptionMode string          `json:"encryption_mode"`    // encrypted | none
-	Scope          SyncScopeConfig `json:"scope"`
+	Backend             string          `json:"backend"` // github | gitee | local | webdav | s3
+	Preset              string          `json:"preset"`
+	DisplayName         string          `json:"display_name"`
+	LocalPath           string          `json:"local_path,omitempty"`
+	Endpoint            string          `json:"endpoint,omitempty"`
+	Bucket              string          `json:"bucket,omitempty"`
+	Region              string          `json:"region,omitempty"`
+	Repo                string          `json:"repo,omitempty"`   // Git 私有仓库（GitHub / Gitee）owner/repo
+	Branch              string          `json:"branch,omitempty"` // Git 仓库分支（留空自动取默认分支）
+	Prefix              string          `json:"prefix,omitempty"`
+	PathStyle           bool            `json:"path_style,omitempty"`
+	WebDAVCompatibility *bool           `json:"webdav_compatibility,omitempty"` // 未指定时仅 NAS 预设启用串行短连接
+	Username            string          `json:"username,omitempty"`             // WebDAV 账号或 S3 Access Key
+	NetworkMode         string          `json:"network_mode"`                   // direct | follow_studio
+	EncryptionMode      string          `json:"encryption_mode"`                // encrypted | none
+	Scope               SyncScopeConfig `json:"scope"`
 }
 
 // SyncTargetSaveRequest 表示前端提交的存储配置与加密口令保存/测试请求。

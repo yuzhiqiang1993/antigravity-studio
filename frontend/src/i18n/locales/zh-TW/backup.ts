@@ -148,6 +148,8 @@ export const TW_BACKUP = {
   backupFieldPathStyle: "使用 Path-Style 路徑存取（MinIO / R2 建議開啟，OSS / COS 關閉）",
   backupFieldAccessKey: "Access Key",
   backupFieldSecretKey: "Secret Key",
+  backupWebDAVCompatibility: "WebDAV 相容模式",
+  backupWebDAVCompatibilityDesc: "適用於飛牛 FN Connect 等連線測試成功、同步時偶發 401 的服務。逐個讀寫檔案，每次新增連線，速度稍慢。",
   backupFieldWebDAVUser: "帳號 / 電子郵件",
   backupFieldWebDAVPass: "應用程式專用密碼",
   backupFieldSecretSavedPlaceholder: "已儲存在本機（留空保持不變）",

@@ -22,6 +22,7 @@ import (
 // Coordinator 为一个实例串行化执行与导入，读操作不占用写入锁。
 type Coordinator struct {
 	mu              sync.Mutex
+	backends        syncvault.BackendFactory
 	Store           *syncvault.LocalStore
 	Paths           *store.AppDataPaths
 	Accounts        *store.AccountStore
@@ -223,7 +224,7 @@ func (s *Coordinator) openConfiguredBackend() (syncvault.StorageBackend, model.S
 	if !configured || (isEncrypted && strings.TrimSpace(sec.Passphrase) == "") {
 		return nil, cfg, sec, errors.New("请先配置同步存储目标")
 	}
-	backend, err := syncvault.NewBackend(cfg, sec.Secret, s.syncHTTPClient(cfg.NetworkMode))
+	backend, err := s.backends.Open(cfg, sec.Secret, s.syncHTTPClient(cfg.NetworkMode))
 	if err != nil {
 		return nil, cfg, sec, err
 	}

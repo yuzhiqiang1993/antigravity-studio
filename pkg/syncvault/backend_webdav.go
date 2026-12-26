@@ -29,9 +29,10 @@ type WebDAVBackend struct {
 	username string
 	password string
 	client   *http.Client
+	serial   bool
 
 	mu           sync.Mutex
-	createdDirs  map[string]bool
+	createdDirs  map[string]*webDAVDir
 	moveDisabled bool
 }
 
@@ -43,7 +44,7 @@ func NewWebDAVBackend(rawEndpoint, username, password string, httpClient *http.C
 	}
 	parsed, err := url.Parse(trimmed)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return nil, fmt.Errorf("无效的 WebDAV 地址: %q", rawEndpoint)
+		return nil, errors.New("无效的 WebDAV 目录地址")
 	}
 	if !strings.HasSuffix(parsed.Path, "/") {
 		parsed.Path += "/"
@@ -56,7 +57,7 @@ func NewWebDAVBackend(rawEndpoint, username, password string, httpClient *http.C
 		username:    strings.TrimSpace(username),
 		password:    password,
 		client:      httpClient,
-		createdDirs: make(map[string]bool),
+		createdDirs: make(map[string]*webDAVDir),
 	}, nil
 }
 
@@ -86,8 +87,7 @@ func (b *WebDAVBackend) dirURL(dir string) string {
 }
 
 func (b *WebDAVBackend) doWithRetry(ctx context.Context, method, targetURL string, headers map[string]string, body []byte) (*http.Response, error) {
-	var lastErr error
-	for attempt := 0; attempt <= webdavMaxRetries; attempt++ {
+	for attempt := 0; ; attempt++ {
 		var bodyReader io.Reader
 		if body != nil {
 			bodyReader = bytes.NewReader(body)
@@ -104,14 +104,19 @@ func (b *WebDAVBackend) doWithRetry(ctx context.Context, method, targetURL strin
 		}
 		resp, err := b.client.Do(req)
 		if err != nil {
-			lastErr = err
 			if attempt < webdavMaxRetries && ctx.Err() == nil {
 				if !sleepContext(ctx, retryBackoff(attempt, "")) {
 					return nil, ctx.Err()
 				}
 				continue
 			}
-			return nil, err
+			// url.Error 包含完整地址，可能带有用户名、私有目录或查询凭据。
+			var requestErr *url.Error
+			if errors.As(err, &requestErr) {
+				err = requestErr.Err
+			}
+			key := strings.TrimPrefix(req.URL.Path, b.baseURL.Path)
+			return nil, fmt.Errorf("WebDAV %s %s 失败: %w", method, syncPathLabel(key), err)
 		}
 		if (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable) && attempt < webdavMaxRetries {
 			retryAfter := resp.Header.Get(model.HeaderRetryAfter)
@@ -124,7 +129,6 @@ func (b *WebDAVBackend) doWithRetry(ctx context.Context, method, targetURL strin
 		}
 		return resp, nil
 	}
-	return nil, lastErr
 }
 
 // Check 验证 WebDAV 鉴权、根目录可创建及实际读写权限。
@@ -140,18 +144,20 @@ func (b *WebDAVBackend) Check(ctx context.Context) error {
 	_ = resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return fmt.Errorf("WebDAV 鉴权失败（HTTP %d），请检查账号与应用专用密码", resp.StatusCode)
+		return fmt.Errorf("%w，请检查账号与应用专用密码", webDAVStatusError("PROPFIND", "", resp.StatusCode))
 	case http.StatusNotFound:
 		if mkErr := b.ensureDir(ctx, ""); mkErr != nil {
 			return fmt.Errorf("创建 WebDAV 根目录失败: %w", mkErr)
 		}
 	default:
-		if resp.StatusCode >= 400 {
-			return fmt.Errorf("WebDAV 探测失败（HTTP %d）", resp.StatusCode)
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return webDAVStatusError("PROPFIND", "", resp.StatusCode)
 		}
+		b.rememberDir("")
 	}
 	probeKey := fmt.Sprintf(".agysync_probe_%d.tmp", time.Now().UnixNano())
-	if err := b.putDirect(ctx, probeKey, []byte("ok")); err != nil {
+	// 与正式同步共用临时 PUT + MOVE，避免连接测试漏掉服务端对 MOVE 的拒绝。
+	if err := b.Put(ctx, probeKey, []byte("ok")); err != nil {
 		return fmt.Errorf("WebDAV 写入权限测试失败: %w", err)
 	}
 	_ = b.Delete(ctx, probeKey)
@@ -159,52 +165,17 @@ func (b *WebDAVBackend) Check(ctx context.Context) error {
 }
 
 func (b *WebDAVBackend) ensureDir(ctx context.Context, relDir string) error {
-	trimmed := strings.Trim(relDir, "/")
-	b.mu.Lock()
-	if b.createdDirs[trimmed] {
-		b.mu.Unlock()
-		return nil
+	if err := b.ensureCollection(ctx, ""); err != nil {
+		return err
 	}
-	b.mu.Unlock()
-
-	parts := []string{""}
-	if trimmed != "" {
-		acc := ""
-		for _, seg := range strings.Split(trimmed, "/") {
-			if seg == "" {
-				continue
-			}
-			if acc == "" {
-				acc = seg
-			} else {
-				acc += "/" + seg
-			}
-			parts = append(parts, acc)
-		}
-	}
-	for _, dir := range parts {
-		b.mu.Lock()
-		done := b.createdDirs[dir]
-		b.mu.Unlock()
-		if done {
+	var dir string
+	for part := range strings.SplitSeq(relDir, "/") {
+		if part == "" {
 			continue
 		}
-		resp, err := b.doWithRetry(ctx, "MKCOL", b.dirURL(dir), nil, nil)
-		if err != nil {
+		dir = path.Join(dir, part)
+		if err := b.ensureCollection(ctx, dir); err != nil {
 			return err
-		}
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, remoteErrorPrefixBytes))
-		_ = resp.Body.Close()
-		// 201 创建成功，405 已存在，301/302/200/204/409(目录已存在) 视为可用。
-		if resp.StatusCode == http.StatusCreated || resp.StatusCode == http.StatusMethodNotAllowed ||
-			resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent {
-			b.mu.Lock()
-			b.createdDirs[dir] = true
-			b.mu.Unlock()
-			continue
-		}
-		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-			return fmt.Errorf("WebDAV 创建目录被拒绝（HTTP %d）", resp.StatusCode)
 		}
 	}
 	return nil
@@ -254,9 +225,10 @@ func (b *WebDAVBackend) propfindDir(ctx context.Context, relDir string) ([]Remot
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, nil, ErrNotFound
 	}
-	if resp.StatusCode >= 400 {
-		return nil, nil, fmt.Errorf("WebDAV 列举目录失败（HTTP %d）", resp.StatusCode)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, nil, webDAVStatusError("PROPFIND", relDir+"/", resp.StatusCode)
 	}
+	b.rememberDir(relDir)
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxRemoteBody))
 	if err != nil {
 		return nil, nil, err
@@ -278,9 +250,10 @@ func (b *WebDAVBackend) Get(ctx context.Context, key string) ([]byte, error) {
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, ErrNotFound
 	}
-	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("WebDAV 下载对象失败（HTTP %d）", resp.StatusCode)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, webDAVStatusError(http.MethodGet, key, resp.StatusCode)
 	}
+	b.rememberDir(path.Dir(key))
 	return io.ReadAll(io.LimitReader(resp.Body, maxRemoteBody))
 }
 
@@ -304,9 +277,6 @@ func (b *WebDAVBackend) Put(ctx context.Context, key string, data []byte) error 
 	}
 
 	tmpKey := path.Join(parent, fmt.Sprintf(".%s.%d.tmp", path.Base(cleaned), time.Now().UnixNano()))
-	if parent == "." {
-		tmpKey = fmt.Sprintf(".%s.%d.tmp", path.Base(cleaned), time.Now().UnixNano())
-	}
 	if err := b.putDirect(ctx, tmpKey, data); err != nil {
 		return err
 	}
@@ -316,19 +286,23 @@ func (b *WebDAVBackend) Put(ctx context.Context, key string, data []byte) error 
 		"Destination": destURL,
 		"Overwrite":   "T",
 	}, nil)
-	if err == nil {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, remoteErrorPrefixBytes))
-		_ = resp.Body.Close()
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-			return nil
-		}
-		if resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusNotImplemented || resp.StatusCode == http.StatusForbidden {
-			b.mu.Lock()
-			b.moveDisabled = true
-			b.mu.Unlock()
-		}
+	if err != nil {
+		_ = b.Delete(ctx, tmpKey)
+		return err
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, remoteErrorPrefixBytes))
+	_ = resp.Body.Close()
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return nil
 	}
 	_ = b.Delete(ctx, tmpKey)
+	// 只有服务端明确不支持 MOVE 时才允许直接写入，鉴权失败不能改为覆盖目标文件。
+	if resp.StatusCode != http.StatusMethodNotAllowed && resp.StatusCode != http.StatusNotImplemented {
+		return webDAVStatusError("MOVE", cleaned, resp.StatusCode)
+	}
+	b.mu.Lock()
+	b.moveDisabled = true
+	b.mu.Unlock()
 	return b.putDirect(ctx, cleaned, data)
 }
 
@@ -345,9 +319,10 @@ func (b *WebDAVBackend) putDirect(ctx context.Context, key string, data []byte) 
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, remoteErrorPrefixBytes))
-	if resp.StatusCode >= 400 {
-		return fmt.Errorf("WebDAV 上传对象失败（HTTP %d）", resp.StatusCode)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return webDAVStatusError(http.MethodPut, key, resp.StatusCode)
 	}
+	b.rememberDir(path.Dir(key))
 	return nil
 }
 
@@ -366,7 +341,7 @@ func (b *WebDAVBackend) Delete(ctx context.Context, key string) error {
 	if resp.StatusCode == http.StatusNotFound || (resp.StatusCode >= 200 && resp.StatusCode < 300) {
 		return nil
 	}
-	return fmt.Errorf("WebDAV 删除对象失败（HTTP %d）", resp.StatusCode)
+	return webDAVStatusError(http.MethodDelete, key, resp.StatusCode)
 }
 
 type davMultiStatus struct {
