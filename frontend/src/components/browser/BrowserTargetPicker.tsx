@@ -6,6 +6,10 @@ import type {
   DetectedBrowser,
 } from '../../types/ipc';
 import { useTranslation } from '../../i18n';
+import { usePrivacyStore } from '../../stores/usePrivacyStore';
+import { displayMaskedEmail, maskTextEmails } from '../../utils/privacy';
+import { StudioButton } from '../ui/StudioButton';
+import { StudioTextField } from '../ui/StudioTextField';
 import {
   StudioDropdownMenu,
   StudioDropdownMenuItem,
@@ -122,6 +126,7 @@ function SystemProfileMenuSection({
   onSelect: (target: BrowserLaunchTarget) => void;
 }) {
   const { s } = useTranslation();
+  const privacy = usePrivacyStore((st) => st.isPrivacyMode);
   if (systemProfiles.length === 0) return null;
   return (
     <>
@@ -138,9 +143,9 @@ function SystemProfileMenuSection({
         return (
           <StudioDropdownMenuItem
             key={browserTargetKey(itemTarget)}
-            text={`${sp.browser_name} · ${sp.display_name}`}
+            text={maskTextEmails(`${sp.browser_name} · ${sp.display_name}`, privacy)}
             leadingIcon={<BrowserBrandIcon browserId={sp.browser_id} engine={sp.engine} size={14} />}
-            trailingText={matched ? s.browserEmailMatchBadge : sp.detected_email || sp.profile_directory}
+            trailingText={matched ? s.browserEmailMatchBadge : displayMaskedEmail(sp.detected_email, privacy, sp.profile_directory)}
             isSelected={sameBrowserTarget(value, itemTarget)}
             showCheckSlot
             onClick={() => onSelect(itemTarget)}
@@ -186,6 +191,7 @@ function PickerMenuSections({
 }) {
   const { s } = useTranslation();
   const managed = snapshot?.managed_profiles ?? [];
+  const privacy = usePrivacyStore((st) => st.isPrivacyMode);
   const systemProfiles = snapshot?.system_profiles ?? [];
 
   return (
@@ -208,7 +214,7 @@ function PickerMenuSections({
             return (
               <StudioDropdownMenuItem
                 key={mp.id}
-                text={`${mp.name} · ${mp.browser_name}`}
+                text={maskTextEmails(`${mp.name} · ${mp.browser_name}`, privacy)}
                 leadingIcon={<BrowserBrandIcon browserId={mp.browser_id} engine={mp.browser_engine} size={14} />}
                 trailingText={formatManagedPickerTrailing(mp, s)}
                 isSelected={sameBrowserTarget(value, itemTarget)}
@@ -253,6 +259,30 @@ function PickerMenuSections({
   );
 }
 
+function ManualProfileField({ value, onSelect }: {
+  value: BrowserLaunchTarget;
+  onSelect: (target: BrowserLaunchTarget) => void;
+}) {
+  const { s } = useTranslation();
+  const [draft, setDraft] = useState<string | null>(null);
+  const apply = () => onSelect({ ...value, profile_directory: draft?.trim() || undefined });
+  if (draft === null) {
+    return <StudioDropdownMenuItem text={s.browserManualProfileToggle} onClick={() => setDraft(value.profile_directory ?? '')} />;
+  }
+  return (
+    <div className="space-y-1.5 px-2 py-1.5">
+      <p className="text-[11px] leading-4 text-[var(--studio-text-secondary)]">{s.browserManualProfilePlaceholder}</p>
+      <div className="flex items-center gap-1.5">
+        <StudioTextField
+          value={draft} onValueChange={setDraft} onEnter={apply} autoFocus
+          ariaLabel={s.browserManualProfileToggle} height={30} fontSize={12} className="min-w-0 flex-1"
+        />
+        <StudioButton type="button" size="xs" onClick={apply}>{s.commonApply}</StudioButton>
+      </div>
+    </div>
+  );
+}
+
 /** 统一的浏览器/Profile 分组下拉选择器。 */
 export const BrowserTargetPicker: React.FC<BrowserTargetPickerProps> = ({
   snapshot,
@@ -282,16 +312,30 @@ export const BrowserTargetPicker: React.FC<BrowserTargetPickerProps> = ({
     [snapshot, includeDirectBrowsers],
   );
 
+  const privacy = usePrivacyStore((st) => st.isPrivacyMode);
+  const supportsManual = (value.mode === 'system_profile' || value.mode === 'custom_browser') &&
+    directBrowsers.some((browser) => browser.id === value.browser_id && browser.supports_profiles);
+  const selectTarget = (target: BrowserLaunchTarget) => {
+    setOpen(false);
+    onChange(target);
+  };
+
   return (
     <div className={`relative ${className}`}>
       <PickerTriggerButton
         display={display}
-        label={triggerLabelOverride ?? display.label}
+        label={snapshot ? maskTextEmails(triggerLabelOverride ?? display.label, privacy) : s.browserPendingTarget}
         size={size}
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
       />
       <StudioDropdownMenu open={open} onClose={() => setOpen(false)} align={align} minWidth={300} maxHeight={340}>
+        {supportsManual && (
+          <>
+            <ManualProfileField key={browserTargetKey(value)} value={value} onSelect={selectTarget} />
+            <StudioMenuDivider />
+          </>
+        )}
         <PickerMenuSections
           snapshot={snapshot}
           value={value}
@@ -299,10 +343,7 @@ export const BrowserTargetPicker: React.FC<BrowserTargetPickerProps> = ({
           includeSystemDefault={includeSystemDefault}
           systemDefaultLabel={systemDefaultLabel}
           directBrowsers={directBrowsers}
-          onSelect={(next) => {
-            setOpen(false);
-            onChange(next);
-          }}
+          onSelect={selectTarget}
         />
       </StudioDropdownMenu>
     </div>

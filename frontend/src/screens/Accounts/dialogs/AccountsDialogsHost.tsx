@@ -224,7 +224,6 @@ function AccountTagDialogs({
             dialogs.setShowQuickLinksModal(false);
             dialogs.setAccountForQuickLinks(null);
           }}
-          onOpenExternalUrl={mutations.openExternalUrl}
         />
       )}
 
@@ -364,12 +363,10 @@ function AccountMaintenanceDialogs({
             dialogs.setAccountForBrowser(anomalyTarget);
             dialogs.setShowAccountBrowserModal(true);
           }}
-          onOpenExternalUrl={(url) => {
-            void useBrowserProfileStore.getState().openExternalUrl(url, {
-              accountId: anomalyTarget.id,
-              silentSuccess: true,
-            });
-          }}
+          onOpenExternalUrl={(url) => useBrowserProfileStore.getState().openExternalUrl(url, {
+            accountId: anomalyTarget.id,
+            silentSuccess: true,
+          })}
         />
       )}
       {resetTarget && (

@@ -34,6 +34,9 @@ import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedbac
 import { useTranslation, type I18nDictionary, type I18nKey, type TranslationParams } from '../../../i18n';
 import { useBrowserProfileStore } from '../../../stores/useBrowserProfileStore';
 import { BrowserTargetPicker } from '../../../components/browser/BrowserTargetPicker';
+import { BrowserLoginWarningBanner } from '../../../components/browser/BrowserCustomProxyFields';
+import { usePrivacyStore } from '../../../stores/usePrivacyStore';
+import { displayMaskedEmail } from '../../../utils/privacy';
 import {
   resolveEffectiveTarget,
   resolveTargetDisplay,
@@ -206,7 +209,6 @@ const ACCOUNT_QUICK_LINK_GROUPS: readonly AccountQuickLinkGroup[] = [
 interface AccountQuickLinksDialogProps {
   account?: AccountInfo | null;
   onClose: () => void;
-  onOpenExternalUrl: (url: string) => void;
 }
 
 function filterQuickLinkGroups(
@@ -445,10 +447,12 @@ export const AccountQuickLinksDialog: React.FC<AccountQuickLinksDialogProps> = (
   }, [ensureBrowserLoaded]);
 
   const effectiveTarget = selectedTarget ?? resolveEffectiveTarget(browserSnapshot, account?.id);
-  const accountEmail = account?.profile?.email || account?.id || '';
+  const accountEmail = account?.profile?.email || '';
+  const privacy = usePrivacyStore((st) => st.isPrivacyMode);
   const targetDisplay = resolveTargetDisplay(browserSnapshot, effectiveTarget, s.browserSystemDefault);
-  const openTooltip =
-    effectiveTarget.mode === 'system_default'
+  const openTooltip = !browserSnapshot && !selectedTarget
+    ? s.browserPendingTarget
+    : effectiveTarget.mode === 'system_default'
       ? t('accountsQuickLinksOpenTooltip')
       : t('browserQuickLinksOpenTooltipDynamic', { target: targetDisplay.label });
   const filteredGroups = useMemo(() => filterQuickLinkGroups(searchQuery, t), [searchQuery, t]);
@@ -456,7 +460,7 @@ export const AccountQuickLinksDialog: React.FC<AccountQuickLinksDialogProps> = (
   return (
     <StudioDialogScaffold
       title={t('accountsQuickLinksTitle')}
-      subtitle={accountEmail ? t('browserQuickLinksFollowAccount', { email: accountEmail }) : t('accountsQuickLinksSubtitle')}
+      subtitle={accountEmail ? t('browserQuickLinksFollowAccount', { email: displayMaskedEmail(accountEmail, privacy) }) : t('accountsQuickLinksSubtitle')}
       icon={<Link2 size={18} style={{ color: 'var(--studio-text-accent)' }} />}
       maxWidth={680}
       maxHeight="84vh"
@@ -478,13 +482,21 @@ export const AccountQuickLinksDialog: React.FC<AccountQuickLinksDialogProps> = (
           accountEmail={accountEmail}
           onSelectTarget={setSelectedTarget}
         />
+        {account && (
+          <BrowserLoginWarningBanner
+            snapshot={browserSnapshot}
+            target={effectiveTarget}
+            accountEmail={accountEmail}
+            hasExplicitBinding={Boolean(selectedTarget || browserSnapshot?.account_bindings[account.id])}
+          />
+        )}
         <QuickLinksListBody
           groups={filteredGroups}
           copiedKey={copiedKey}
           openTooltip={openTooltip}
           t={t}
           onCopy={(item) => void triggerCopy(item.id, item.url, t('accountsQuickLinksCopied', { label: t(item.labelKey) }))}
-          onOpen={(url) => void openExternalUrl(url, { accountId: account?.id ?? '', overrideTarget: effectiveTarget, silentSuccess: true })}
+          onOpen={(url) => void openExternalUrl(url, { accountId: account?.id, overrideTarget: selectedTarget, silentSuccess: true })}
         />
       </div>
     </StudioDialogScaffold>

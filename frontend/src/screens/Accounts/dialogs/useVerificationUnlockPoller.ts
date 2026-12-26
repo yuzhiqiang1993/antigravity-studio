@@ -161,7 +161,7 @@ export function useVerificationUnlockPoller({
   );
 
   const startWatching = useCallback((runImmediately = false) => {
-    if (!enabled || !accountId) return;
+    if (!refs.current.mounted || !enabled || !accountId) return;
     if (refs.current.watching) {
       if (runImmediately) void runProbe(true);
       return;

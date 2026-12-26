@@ -1,6 +1,8 @@
 import React, { useEffect } from 'react';
 import { Globe } from 'lucide-react';
 import { useTranslation } from '../../i18n';
+import { usePrivacyStore } from '../../stores/usePrivacyStore';
+import { maskTextEmails } from '../../utils/privacy';
 import { useBrowserProfileStore } from '../../stores/useBrowserProfileStore';
 import {
   resolveAccountBindingTarget,
@@ -23,6 +25,7 @@ export const AccountBrowserEnvBar: React.FC<AccountBrowserEnvBarProps> = ({
   onConfigureBrowser,
 }) => {
   const { s } = useTranslation();
+  const privacy = usePrivacyStore((st) => st.isPrivacyMode);
   const snapshot = useBrowserProfileStore((st) => st.snapshot);
   const ensureLoaded = useBrowserProfileStore((st) => st.ensureLoaded);
 
@@ -51,7 +54,7 @@ export const AccountBrowserEnvBar: React.FC<AccountBrowserEnvBarProps> = ({
             <BrowserBrandIcon browserId={display.browserId} size={13} />
           )}
           <span className="truncate font-medium text-[var(--studio-text-primary)]">
-            {display.label}
+            {snapshot ? maskTextEmails(display.label, privacy) : s.browserPendingTarget}
           </span>
         </div>
         {onConfigureBrowser && (
@@ -70,7 +73,6 @@ export const AccountBrowserEnvBar: React.FC<AccountBrowserEnvBarProps> = ({
           target={effectiveTarget}
           accountEmail={accountEmail}
           hasExplicitBinding={hasExplicitBinding}
-          showUnboundHint
         />
       )}
     </div>

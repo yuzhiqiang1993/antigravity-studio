@@ -10,6 +10,8 @@ import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { StudioInlineAlert } from '../../../components/ui/StudioInlineAlert';
 import { useTranslation } from '../../../i18n';
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
+import { usePrivacyStore } from '../../../stores/usePrivacyStore';
+import { displayMaskedEmail } from '../../../utils/privacy';
 import { useAccountStore } from '../../../stores/useAccountStore';
 import { useModelStore } from '../../../stores/useModelStore';
 import { extractAppealUrl } from '../../../domain/quota/types';
@@ -64,6 +66,7 @@ interface AccountAPIDebugDialogProps {
  */
 export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = (props) => {
   const { accountEmail, onDismiss } = props;
+  const privacy = usePrivacyStore((st) => st.isPrivacyMode);
 
   const debugModelSelectionState = useDebugModelSelection(props);
   const { t, endpoint } = debugModelSelectionState;
@@ -74,7 +77,7 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = (prop
   return (
     <StudioDialogScaffold
       title={t('accountsDebugApiTitle')}
-      subtitle={accountEmail}
+      subtitle={displayMaskedEmail(accountEmail, privacy)}
       icon={<Braces size={18} />}
       maxWidth={1040}
       contentClassName="flex min-h-0 flex-col"
@@ -125,7 +128,7 @@ export const AccountAPIDebugDialog: React.FC<AccountAPIDebugDialogProps> = (prop
           </StudioInlineAlert>
         )}
 
-        {renderDebugAttempts(debugRequestState)}
+        {renderDebugAttempts(debugRequestState, props)}
 
         <p
           className="line-clamp-2 text-[10px] leading-4"
@@ -376,7 +379,8 @@ function renderDebugForm(
 function renderDebugAttempts(
   { result, loading, attemptIndex, setAttemptIndex, clearCopied, attempt, isPreflight, banned, appealUrl,
     attemptError, detailTab, formatted, isStructuredBody, detailBody, copied, setDetailTab,
-    setFormatted, copyResult, sendRequest }: ReturnType<typeof useDebugRequest>
+    setFormatted, copyResult, sendRequest }: ReturnType<typeof useDebugRequest>,
+  { accountId, accountEmail }: AccountAPIDebugDialogProps,
 ) {
   return (
     <div className="flex min-h-0 gap-3 h-[clamp(300px,50vh,520px)]">
@@ -391,6 +395,8 @@ function renderDebugAttempts(
         }}
       />
       <DebugResponseInspector
+        accountId={accountId}
+        accountEmail={accountEmail}
         attempt={attempt}
         isPreflight={isPreflight}
         banned={banned}

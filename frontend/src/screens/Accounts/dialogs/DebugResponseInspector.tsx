@@ -11,12 +11,17 @@ import {
 } from 'lucide-react';
 import type { AccountAPIDebugAttempt } from '../../../types/ipc';
 import { StudioButton } from '../../../components/ui/StudioButton';
+import { AccountBrowserEnvBar } from '../../../components/browser/AccountBrowserEnvBar';
+import { ExternalLinkActions } from '../../../components/browser/ExternalLinkActions';
+import { useBrowserProfileStore } from '../../../stores/useBrowserProfileStore';
 import { StudioSegmented } from '../../../components/ui/StudioSegmented';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { TranslationParams, I18nKey, useTranslation } from '../../../i18n';
 import { DEBUG_DIVIDER_STYLE, DEBUG_PANEL_STYLE, DebugPreflightBadge, StatusChip } from './DebugAttemptList';
 
 interface DebugResponseInspectorProps {
+  accountId: string;
+  accountEmail: string;
   attempt: AccountAPIDebugAttempt | undefined;
   isPreflight: boolean;
   banned: boolean;
@@ -35,6 +40,8 @@ interface DebugResponseInspectorProps {
 }
 
 export const DebugResponseInspector: React.FC<DebugResponseInspectorProps> = ({
+  accountId,
+  accountEmail,
   attempt,
   isPreflight,
   banned,
@@ -66,7 +73,7 @@ export const DebugResponseInspector: React.FC<DebugResponseInspectorProps> = ({
           {renderInspectorTabs(detailTab, onChangeDetailTab, t, isStructuredBody, formatted, onChangeFormatted, detailBody, onCopyBody, copiedBody)}
 
           {banned && (
-            renderDiagnosticAlert(t, appealUrl)
+            renderDiagnosticAlert(t, appealUrl, accountId, accountEmail)
           )}
 
           {attempt.truncated && (
@@ -200,7 +207,7 @@ function renderInspectorTabs(detailTab: 'request' | 'response', onChangeDetailTa
   </div>;
 }
 
-function renderDiagnosticAlert(t: (key: I18nKey, params?: TranslationParams) => string, appealUrl: string | null) {
+function renderDiagnosticAlert(t: (key: I18nKey, params?: TranslationParams) => string, appealUrl: string | null, accountId: string, accountEmail: string) {
   return <div
     role="alert"
     className="flex shrink-0 flex-col gap-1.5 border-b p-3 text-[11px] leading-5"
@@ -216,17 +223,19 @@ function renderDiagnosticAlert(t: (key: I18nKey, params?: TranslationParams) => 
     </div>
     <p className="text-[11px] opacity-90">{t('accountsDebugApiBannedDesc')}</p>
     {appealUrl && (
-      <div className="pt-1">
-        <a
-          href={appealUrl}
-          target="_blank"
-          rel="noreferrer noopener"
-          className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors hover:brightness-110 active:brightness-95"
-          style={{ backgroundColor: 'var(--studio-status-error)', color: 'var(--color-white)' }}
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <div className="min-w-[180px] flex-1">
+          <AccountBrowserEnvBar accountId={accountId} accountEmail={accountEmail} />
+        </div>
+        <ExternalLinkActions
+          url={appealUrl}
+          label={t('accountsDebugApiAppealAction')}
+          onOpen={(url) => void useBrowserProfileStore.getState().openExternalUrl(url, { accountId, silentSuccess: true })}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[var(--studio-status-error)] px-2.5 py-1 text-[11px] font-medium text-white hover:brightness-110"
         >
           <span>{t('accountsDebugApiAppealAction')}</span>
           <ExternalLink size={12} />
-        </a>
+        </ExternalLinkActions>
       </div>
     )}
   </div>;

@@ -1,0 +1,191 @@
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'bun:test';
+import React, { act } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createHookRenderer } from './react-hook-harness.mjs';
+import { AccountQuickLinksDialog } from '../src/screens/Accounts/dialogs/AccountQuickLinksDialog';
+import { AddAccountModal } from '../src/screens/Accounts/dialogs/AddAccountModal';
+import { AccountAnomalyDialog } from '../src/screens/Accounts/dialogs/AccountAnomalyDialog';
+import { DebugResponseInspector } from '../src/screens/Accounts/dialogs/DebugResponseInspector';
+import { CopyLinkButton, ExternalLinkActions } from '../src/components/browser/ExternalLinkActions';
+import { BrowserTargetPicker } from '../src/components/browser/BrowserTargetPicker';
+import { BrowserLoginWarningBanner } from '../src/components/browser/BrowserCustomProxyFields';
+import { useBrowserProfileStore } from '../src/stores/useBrowserProfileStore';
+import { usePrivacyStore } from '../src/stores/usePrivacyStore';
+import { useNotificationStore } from '../src/stores/useNotificationStore';
+import { StudioApi } from '../src/ipc/bindings';
+import { StudioEvents } from '../src/ipc/events';
+import { ZH_DICT } from '../src/i18n';
+
+const render = createHookRenderer();
+const originalApi = { ...StudioApi };
+const originalEvents = { ...StudioEvents };
+const originalStore = useBrowserProfileStore.getState();
+const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+const account = { id: 'a', profile: { email: 'alice@example.invalid' } };
+const bound = { mode: 'system_profile', browser_id: 'chrome', profile_directory: 'Profile 2' };
+const system = { mode: 'system_default' };
+const snapshot = {
+  default_target: system, account_bindings: { a: bound }, browsers: [], managed_profiles: [],
+  system_profiles: [{ ...bound, engine: 'chromium', detected_email: 'other@example.invalid' }],
+};
+const noop = () => {};
+const url = 'https://example.invalid/verify';
+
+function find(node, match) {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const result = find(child, match);
+      if (result) return result;
+    }
+  }
+  if (React.isValidElement(node)) return match(node.props, node.type) ? node : find(node.props.children, match);
+}
+
+function captureClipboard() {
+  const writes = [];
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { writes.push(text); } } });
+  return writes;
+}
+
+afterEach(() => {
+  Object.assign(StudioApi, originalApi);
+  Object.assign(StudioEvents, originalEvents);
+  useBrowserProfileStore.setState(originalStore, true);
+  usePrivacyStore.setState({ isPrivacyMode: false });
+  useNotificationStore.getState().reset();
+  if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
+  else delete navigator.clipboard;
+});
+
+test('常用链接加载前后都按账号打开，仅显式选择才覆盖后端绑定', async () => {
+  const calls = [];
+  useBrowserProfileStore.setState({ snapshot: null, ensureLoaded: noop });
+  StudioApi.openExternalURLForAccount = async (...args) => { calls.push(args); return { opened: true }; };
+  let tree;
+  function Probe() { tree = AccountQuickLinksDialog({ account, onClose: noop }); return null; }
+  await render(Probe);
+  const open = () => find(tree, p => p.groups).props.onOpen(url);
+  open();
+  await act(() => useBrowserProfileStore.setState({ snapshot }));
+  open();
+  const picker = find(tree, p => p.onSelectTarget).props;
+  assert.deepEqual(picker.effectiveTarget, bound);
+  await act(() => picker.onSelectTarget(system));
+  open();
+  assert.deepEqual(calls, [[url, 'a', null], [url, 'a', null], [url, 'a', system]]);
+});
+
+test('补授权不覆盖已绑定的浏览器，复制已打开的新增账号授权链接只撤销当次绑定', async () => {
+  const calls = [];
+  const writes = captureClipboard();
+  StudioEvents.onOAuthCompleted = () => noop;
+  StudioApi.waitForOAuthResult = () => new Promise(noop);
+  StudioApi.startAccountReauthorizationWithOptions = async (id, opts) => {
+    calls.push([id, opts]);
+    return { auth_url: url, state: 'one', browser_open: { opened: true } };
+  };
+  StudioApi.startGoogleOAuthWithOptions = async (opts) => {
+    calls.push(['new', opts]);
+    return { auth_url: url, state: 'two', browser_open: { opened: true } };
+  };
+  StudioApi.cancelOAuthFlow = async () => { calls.push(['cancel']); };
+  StudioApi.skipOAuthBrowserBinding = async (state) => { calls.push(['skip', state]); };
+  useBrowserProfileStore.setState({ ensureLoaded: noop });
+  let tree;
+  function Probe(props) { tree = AddAccountModal({ isOpen: true, onClose: noop, onSuccess: noop, ...props }); return null; }
+  await render(Probe, { reauthAccountId: 'a' });
+  const click = (label) => act(async () => find(tree, p => p.onClick && p.children?.props?.children === label).props.onClick());
+  await click(ZH_DICT.accountsAddOpenBrowser);
+  assert.deepEqual(calls[0], ['a', { open_browser: true, target: undefined, auto_bind_account: false }]);
+  await render(Probe, {});
+  await act(async () => find(tree, p => p.onTargetChange).props.onTargetChange(bound));
+  assert.deepEqual(calls[1], ['cancel']);
+  await click(ZH_DICT.accountsAddOpenBrowser);
+  assert.deepEqual(calls[2], ['new', { open_browser: true, target: bound, auto_bind_account: true }]);
+  await click(ZH_DICT.accountsAddReopenBrowser);
+  assert.deepEqual(calls[3], calls[2]);
+  await click(ZH_DICT.accountsAddCopyAuthUrl);
+  assert.deepEqual(calls[4], ['skip', 'two']);
+  assert.deepEqual(writes, [url]);
+});
+
+test('异常辅助链接可独立复制，调试申诉沿用账号 ID', async () => {
+  const writes = captureClipboard();
+  const calls = [];
+  const links = ['terms', 'payments', 'age'].map(label => ({ label, url: `${url}/${label}` }));
+  useBrowserProfileStore.setState({ openExternalUrl: async (...args) => { calls.push(args); } });
+  let actions, buttons, copy;
+  function Probe() {
+    const tree = AccountAnomalyDialog({ accountId: 'a', accountEmail: account.profile.email, onDismiss: noop,
+      anomaly: { kind: 'region', checkLinks: links }, onOpenExternalUrl: async (link) => { calls.push(link); return { opened: true }; } });
+    const card = find(tree, p => p.anomaly);
+    const row = find(card.type(card.props), p => p.links);
+    actions = row.type(row.props).props.children;
+    buttons = ExternalLinkActions(actions[0].props).props.children;
+    copy = CopyLinkButton(buttons[1].props);
+    return null;
+  }
+  await render(Probe);
+  assert.deepEqual(actions.map(a => a.props.url), links.map(link => link.url));
+  let stopped = false;
+  await act(async () => copy.props.onClick({ stopPropagation: () => { stopped = true; } }));
+  assert.ok(stopped);
+  assert.deepEqual(writes, [links[0].url]);
+  assert.deepEqual(calls, []);
+  buttons[0].props.onClick();
+  assert.deepEqual(calls, [links[0].url]);
+  const debug = renderToStaticMarkup(React.createElement(DebugResponseInspector, { accountId: 'a', accountEmail: account.profile.email,
+    attempt: { statusCode: 403, endpoint: 'loadCodeAssist' }, banned: true, appealUrl: url, detailBody: '', detailTab: 'response' }));
+  assert.ok(debug.includes(ZH_DICT.accountsDebugApiAppealAction));
+  assert.ok(!debug.includes('target="_blank"'));
+  let appeal;
+  function Inspect() {
+    const tree = DebugResponseInspector({ accountId: 'a', attempt: { statusCode: 403 }, banned: true, appealUrl: url });
+    appeal = find(tree, (_, type) => type === ExternalLinkActions);
+    return null;
+  }
+  await render(Inspect);
+  appeal.props.onOpen(appeal.props.url);
+  assert.deepEqual(calls[1], [url, { accountId: 'a', silentSuccess: true }]);
+});
+
+test('手填配置只在确认时应用，清空后使用该浏览器的默认配置', async () => {
+  const saved = [];
+  const browsers = [{ id: 'chrome', name: 'Chrome', available: true, supports_profiles: true }];
+  let field;
+  function Probe() {
+    const picker = BrowserTargetPicker({ snapshot: { ...snapshot, browsers }, value: bound, onChange: target => saved.push(target) });
+    const manual = find(picker, p => p.onSelect && p.value && !p.directBrowsers);
+    field = manual.type(manual.props);
+    return null;
+  }
+  await render(Probe);
+  await act(() => field.props.onClick());
+  const input = () => find(field, p => p.onValueChange).props;
+  await act(() => input().onValueChange('  Profile 3  '));
+  assert.deepEqual(saved, []);
+  await act(() => input().onEnter());
+  assert.deepEqual(saved[0], { ...bound, profile_directory: 'Profile 3' });
+  await act(() => input().onValueChange(''));
+  await act(() => input().onEnter());
+  assert.equal(saved[1].profile_directory, undefined);
+});
+
+test('明确错号、未知和匹配分开提示，隐私模式隐藏邮箱', async () => {
+  // Zustand 服务端渲染固定使用初始快照，需挂载组件才能验证切换隐私模式后的状态。
+  let banner;
+  function Probe(props) {
+    banner = BrowserLoginWarningBanner({ snapshot, hasExplicitBinding: true, ...props });
+    return null;
+  }
+  await render(Probe, { target: bound, accountEmail: 'other@example.invalid' });
+  assert.equal(banner, null);
+  await render(Probe, { target: { ...bound, browser_id: 'firefox' }, accountEmail: account.profile.email });
+  assert.ok(renderToStaticMarkup(banner).includes(ZH_DICT.browserLoginWarningUnknown));
+  await render(Probe, { target: bound, accountEmail: account.profile.email });
+  assert.ok(renderToStaticMarkup(banner).includes('other@example.invalid'));
+  await act(() => usePrivacyStore.setState({ isPrivacyMode: true }));
+  const html = renderToStaticMarkup(banner);
+  assert.ok(html.includes('oth***@example.invalid') && !html.includes('other@example.invalid'));
+});

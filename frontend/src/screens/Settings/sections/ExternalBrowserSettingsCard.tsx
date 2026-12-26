@@ -96,7 +96,7 @@ export const ExternalBrowserSettingsCard: React.FC = () => {
               variant="outlined"
               size="sm"
               icon={<ExternalLink size={13} />}
-              onClick={() => void launchBrowserSession({ overrideTarget: currentDefault })}
+              onClick={() => void launchBrowserSession()}
             >
               {s.browserSettingsTestOpen}
             </StudioButton>

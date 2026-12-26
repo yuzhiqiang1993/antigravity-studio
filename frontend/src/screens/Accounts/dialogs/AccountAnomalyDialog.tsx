@@ -15,12 +15,15 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { accountAnomalyTone, type AccountAnomaly, type AccountAnomalyLink } from '../../../domain/quota/accountAnomaly';
-import type { AccountAvailabilityCheckResult } from '../../../types/ipc';
+import type { AccountAvailabilityCheckResult, ExternalURLOpenResult } from '../../../types/ipc';
+import { ExternalLinkActions } from '../../../components/browser/ExternalLinkActions';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { AccountDialogOutlineButton, AccountDialogPrimaryButton } from './AccountDialogButtons';
 import { COPY_FEEDBACK_MS, useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import { useTranslation, type I18nKey, type TranslationParams } from '../../../i18n';
 import { notify } from '../../../stores/useNotificationStore';
+import { usePrivacyStore } from '../../../stores/usePrivacyStore';
+import { displayMaskedEmail } from '../../../utils/privacy';
 import { AccountBrowserEnvBar } from '../../../components/browser/AccountBrowserEnvBar';
 import {
   useVerificationUnlockPoller,
@@ -38,7 +41,7 @@ interface AccountAnomalyDialogProps {
   onCheckAvailability?: ((accountId: string) => Promise<AccountAvailabilityCheckResult>) | null;
   onReauth?: (() => void) | null;
   onConfigureBrowser?: (() => void) | null;
-  onOpenExternalUrl?: ((url: string) => void) | null;
+  onOpenExternalUrl?: ((url: string) => Promise<ExternalURLOpenResult | null>) | null;
 }
 
 function useSuspendedRecheck(
@@ -86,7 +89,9 @@ export const AccountAnomalyDialog: React.FC<AccountAnomalyDialogProps> = ({
 }) => {
   const { t } = useTranslation();
   const { copiedKey, triggerCopy } = useCopyFeedback<'url' | 'error'>(COPY_FEEDBACK_MS.extended);
-  const suspendedRecheck = useSuspendedRecheck(accountId, accountEmail, onCheckAvailability, t);
+  const privacy = usePrivacyStore((st) => st.isPrivacyMode);
+  const displayEmail = displayMaskedEmail(accountEmail, privacy);
+  const suspendedRecheck = useSuspendedRecheck(accountId, displayEmail, onCheckAvailability, t);
   const canWatchUnlock = anomaly.kind === 'verification' && Boolean(onCheckAvailability);
 
   const fallbackCheck = useCallback(async (): Promise<AccountAvailabilityCheckResult> => ({
@@ -106,9 +111,9 @@ export const AccountAnomalyDialog: React.FC<AccountAnomalyDialogProps> = ({
   });
 
   const handleOpenLink = useCallback(
-    (url: string, autoWatch: boolean) => {
-      onOpenExternalUrl?.(url);
-      if (autoWatch && canWatchUnlock) poller.startWatching(false);
+    async (url: string, autoWatch: boolean) => {
+      const result = await onOpenExternalUrl?.(url);
+      if (result?.opened && autoWatch && canWatchUnlock) poller.startWatching(false);
     },
     [canWatchUnlock, onOpenExternalUrl, poller],
   );
@@ -118,7 +123,7 @@ export const AccountAnomalyDialog: React.FC<AccountAnomalyDialogProps> = ({
   return (
     <StudioDialogScaffold
       title={anomaly.title}
-      subtitle={accountEmail}
+      subtitle={displayEmail}
       icon={renderHeaderIcon(anomaly.kind)}
       onDismiss={onDismiss}
       maxWidth={540}
@@ -204,7 +209,7 @@ interface RenderActionsParams {
   onDismiss: () => void;
   onRefresh?: (() => void) | null;
   onReauth?: (() => void) | null;
-  onOpenExternalUrl?: ((url: string) => void) | null;
+  onOpenExternalUrl?: ((url: string) => Promise<ExternalURLOpenResult | null>) | null;
   onRecheckSuspended?: (() => void) | null;
 }
 
@@ -260,7 +265,7 @@ function renderAnomalyActions(p: RenderActionsParams) {
           </AccountDialogOutlineButton>
         )}
         <AccountDialogOutlineButton onClick={onDismiss}>{t('accountsAnomalyAcknowledge')}</AccountDialogOutlineButton>
-        <AccountDialogPrimaryButton className="flex items-center gap-1.5" onClick={() => onOpenExternalUrl(anomaly.verificationUrl!)}>
+        <AccountDialogPrimaryButton className="flex items-center gap-1.5" onClick={() => void onOpenExternalUrl(anomaly.verificationUrl!)}>
           <ExternalLink size={14} />
           {primaryLabel}
         </AccountDialogPrimaryButton>
@@ -344,20 +349,16 @@ const AnomalyCheckLinksRow: React.FC<{
 }> = ({ links, onOpenUrl }) => (
   <div className="flex flex-wrap items-center gap-1.5">
     {links.map((link) => (
-      <button
+      <ExternalLinkActions
         key={link.url}
-        type="button"
-        onClick={() => onOpenUrl(link.url, false)}
-        className="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
-        style={{
-          backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface) 82%, transparent)',
-          borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)',
-          color: 'var(--md-sys-color-on-surface)',
-        }}
+        url={link.url}
+        label={link.label}
+        onOpen={(url) => onOpenUrl(url, false)}
+        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[var(--md-sys-color-outline-variant)]/55 bg-[var(--md-sys-color-surface)]/80 px-2.5 py-1 text-[11px] font-medium text-[var(--md-sys-color-on-surface)] hover:bg-black/5 dark:hover:bg-white/10"
       >
         <ExternalLink size={11} />
         {link.label}
-      </button>
+      </ExternalLinkActions>
     ))}
   </div>
 );

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { usePrivacyStore } from '../../stores/usePrivacyStore';
+import { displayMaskedEmail, maskTextEmails } from '../../utils/privacy';
 import { FolderOpen, Globe, Mail, Plus, Sparkles } from 'lucide-react';
 import type {
   BrowserEnvironmentSnapshot,
@@ -8,7 +9,6 @@ import type {
 } from '../../types/ipc';
 import { useTranslation } from '../../i18n';
 import { StudioButton } from '../ui/StudioButton';
-import { StudioTextField } from '../ui/StudioTextField';
 import { findManagedProfileById } from '../../domain/browser/targetDisplay';
 import { BrowserTargetPicker } from './BrowserTargetPicker';
 import { BrowserLoginWarningBanner } from './BrowserCustomProxyFields';
@@ -48,10 +48,11 @@ function SystemProfileSpecSummary({
   target: BrowserLaunchTarget;
 }) {
   const { s } = useTranslation();
+  const privacy = usePrivacyStore((st) => st.isPrivacyMode);
   const dir = (target.profile_directory ?? '').trim();
-  const matched = snapshot?.system_profiles.find(
-    (p) => p.browser_id === target.browser_id && (dir ? p.profile_directory === dir : p.is_default),
-  );
+  const matched = dir ? snapshot?.system_profiles.find(
+    (p) => p.browser_id === target.browser_id && p.profile_directory === dir,
+  ) : undefined;
   return (
     <div
       className="flex flex-col overflow-hidden rounded-2xl border"
@@ -66,7 +67,7 @@ function SystemProfileSpecSummary({
           <span>{s.browserAccountSpecSystemDir}</span>
         </span>
         <span className="truncate font-mono text-[12px] font-semibold text-[var(--studio-text-primary)]">
-          {matched?.display_name || dir || s.browserTargetDefaultProfileHint}
+          {maskTextEmails(matched?.display_name || dir || s.browserTargetDefaultProfileHint, privacy)}
         </span>
       </div>
       <div
@@ -78,7 +79,7 @@ function SystemProfileSpecSummary({
           <span>{s.browserAccountSpecDetectedLogin}</span>
         </span>
         <span className="truncate font-mono text-[12px] font-semibold text-[var(--studio-text-primary)]">
-          {matched?.detected_email || s.browserAccountSpecNotLogged}
+          {displayMaskedEmail(matched?.detected_email, privacy, s.browserAccountSpecNotLogged)}
         </span>
       </div>
       <div
@@ -87,39 +88,6 @@ function SystemProfileSpecSummary({
       >
         {s.browserSystemReadOnlyHint}
       </div>
-    </div>
-  );
-}
-
-function ManualProfileToggleField({
-  selectedTarget,
-  onSelect,
-}: {
-  selectedTarget: BrowserLaunchTarget;
-  onSelect: (target: BrowserLaunchTarget) => void;
-}) {
-  const { s } = useTranslation();
-  const [manualOpen, setManualOpen] = useState(false);
-  return (
-    <div className="flex flex-col gap-1.5">
-      <button
-        type="button"
-        onClick={() => setManualOpen((v) => !v)}
-        className="w-fit cursor-pointer text-[11px] font-medium text-[var(--studio-text-accent)] hover:underline"
-      >
-        {s.browserManualProfileToggle}
-      </button>
-      {(manualOpen || Boolean(selectedTarget.profile_directory)) && (
-        <StudioTextField
-          value={selectedTarget.profile_directory ?? ''}
-          onValueChange={(profile_directory) => onSelect({ ...selectedTarget, profile_directory })}
-          placeholder={s.browserManualProfilePlaceholder}
-          clearable
-          onClear={() => onSelect({ ...selectedTarget, profile_directory: '' })}
-          height={32}
-          fontSize={11.5}
-        />
-      )}
     </div>
   );
 }
@@ -179,10 +147,6 @@ export function AccountBrowserViewSection({
     effectiveTarget.mode === 'managed_profile'
       ? findManagedProfileById(snapshot, effectiveTarget.profile_id)
       : null;
-  const canEditManualProfile =
-    !isFollowingGlobal &&
-    (selectedTarget.mode === 'system_profile' || selectedTarget.mode === 'custom_browser') &&
-    Boolean(selectedTarget.browser_id);
 
   return (
     <div className="flex flex-col gap-3">
@@ -208,8 +172,6 @@ export function AccountBrowserViewSection({
       ) : (
         <FollowGlobalCard globalLabel={globalLabel} />
       )}
-
-      {canEditManualProfile && <ManualProfileToggleField selectedTarget={selectedTarget} onSelect={onSelect} />}
 
       <BrowserLoginWarningBanner
         snapshot={snapshot}
