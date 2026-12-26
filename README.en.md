@@ -196,6 +196,8 @@ Walk through these four checks in order:
 
 Credentials, settings, usage history, and logs stay on your machine with no relay server. Outbound traffic consists of model requests from your clients (sent straight to Google or your configured provider through your chosen outbound proxy), text sent when you manually trigger AI titles or prompt optimization, and lightweight requests for update checks, announcements, theme stats, and anonymous active-install counts (never including credentials or chat content). Strip tokens, API keys, and private details before sharing logs or screenshots (or toggle Privacy Mode from the **Gateway Hub** header).
 
+In Antigravity App, Composer HUD enables next-message predictions by default. After a reply, it may automatically send excerpts from the last three exchanges in the current conversation to the selected model, which can use quota. Turn predictions off or select a local model in the HUD preferences.
+
 </details>
 
 ## Support

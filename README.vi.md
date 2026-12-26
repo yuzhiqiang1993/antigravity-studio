@@ -210,6 +210,8 @@ Kiểm tra lần lượt bốn mục sau.
 
 Thông tin xác thực, cài đặt, lịch sử sử dụng và nhật ký đều lưu trên máy, không qua máy chủ trung gian. Lưu lượng ra ngoài gồm yêu cầu mô hình từ ứng dụng khách, gửi trực tiếp đến Google hoặc nhà cung cấp đã cấu hình qua proxy đầu ra bạn chọn, nội dung khi bạn chủ động tạo tiêu đề bằng AI hoặc tối ưu câu lệnh, cùng các yêu cầu nhẹ để kiểm tra cập nhật, tải thông báo, thống kê chủ đề và đếm ẩn danh số bản cài đang hoạt động. Các yêu cầu thống kê này không chứa thông tin xác thực hay nội dung trò chuyện. Trước khi chia sẻ nhật ký hoặc ảnh chụp, hãy ẩn Token, API Key và thông tin riêng tư. Bạn cũng có thể bật chế độ riêng tư ở đầu trang **Trung tâm định tuyến**.
 
+Trong Antigravity App, Composer HUD mặc định bật dự đoán tin nhắn tiếp theo. Sau khi có câu trả lời, trích đoạn của tối đa 3 lượt trao đổi gần nhất trong cuộc trò chuyện hiện tại có thể được tự động gửi đến mô hình đã chọn và tiêu tốn hạn mức. Bạn có thể tắt tính năng này hoặc chọn mô hình cục bộ trong tùy chọn HUD.
+
 </details>
 
 <a name="support"></a>

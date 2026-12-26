@@ -210,6 +210,8 @@ Periksa empat hal berikut secara berurutan.
 
 Kredensial, pengaturan, riwayat penggunaan, dan log disimpan di komputer Anda tanpa server perantara. Lalu lintas keluar meliputi permintaan model dari klien yang dikirim langsung ke Google atau penyedia pilihan melalui proksi keluar yang Anda atur, teks untuk judul AI atau penyempurnaan prompt yang Anda jalankan sendiri, serta permintaan ringan untuk pemeriksaan pembaruan, pengumuman, statistik tema, dan jumlah pemasangan aktif anonim. Permintaan ringan tersebut tidak menyertakan kredensial atau isi percakapan. Sebelum membagikan log atau tangkapan layar, hapus Token, API Key, dan data pribadi. Anda juga dapat mengaktifkan mode privasi dari bagian atas **Pusat perutean**.
 
+Di Antigravity App, prediksi pesan berikutnya aktif secara default di Composer HUD. Setelah jawaban selesai, cuplikan dari maksimal tiga pertukaran pesan terakhir dalam percakapan ini dapat dikirim otomatis ke model yang dipilih dan mengurangi kuota. Anda dapat menonaktifkannya atau memilih model lokal di preferensi HUD.
+
 </details>
 
 <a name="support"></a>
