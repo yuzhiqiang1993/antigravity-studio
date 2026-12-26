@@ -20,7 +20,7 @@ import { networkRetryIntervalMs, useNetworkStatusStore } from '../src/stores/use
 import { SidebarNetworkBeacon } from '../src/components/network/SidebarNetworkBeacon.tsx';
 import { NetworkMetricsCard, resolveOverallVisual } from '../src/components/network/NetworkStatusPopoverSections.tsx';
 import { isDirectBypassedByProxy, resolveDiagnosisConclusion } from '../src/domain/network/diagnosisPresentation.ts';
-import { ZH_DICT, EN_DICT } from '../src/i18n/index.ts';
+import { ZH_DICT, EN_DICT, currentMessage } from '../src/i18n/index.ts';
 import { useOverviewStore } from '../src/stores/useOverviewStore.ts';
 import { useInFlightSessionStore } from '../src/stores/useInFlightSessionStore.ts';
 import { useHostCdpStore, bindHostCdpEvents } from '../src/stores/useHostCdpStore.ts';
@@ -228,7 +228,7 @@ test('过期或失败的节点重试不报告恢复，也不触发目录刷新',
   assert.equal(catalogReads, 1);
   StudioApi.retryUpstreamSync = originalApi.retryUpstreamSync;
   StudioService.retryUpstreamSync = async () => null;
-  await assert.rejects(store().retrySync(), /invalid response/);
+  await assert.rejects(store().retrySync(), { message: currentMessage('ipcInvalidResponse', { method: 'StudioService.RetryUpstreamSync' }) });
   StudioService.retryUpstreamSync = async () => { throw new Error('disconnected'); };
   await assert.rejects(store().retrySync(), /disconnected/);
   assert.equal(store().isRetrying, false);
@@ -250,10 +250,10 @@ test('catalog source selection clears snapshots and isolates pending reads throu
   assert.ok(store().catalogVersion > version);
   store().setCatalogSource('account-b');
   await store().fetchOfficialCatalog(); // Suspended background events cannot restore data.
-  await assert.rejects(store().refreshOfficialCatalog(), /not confirmed/);
+  await assert.rejects(store().refreshOfficialCatalog(), { message: currentMessage('storeCatalogUnconfirmed') });
   store().suspendCatalog(false);
   old.resolve(catalog('a'));
-  await assert.rejects(read, /source changed/);
+  await assert.rejects(read, { message: currentMessage('storeCatalogSourceChanged') });
   assert.equal(store().officialCatalog, null);
   StudioApi.syncOfficialModels = async () => {};
   StudioApi.getOfficialCatalog = async () => catalog('b');
@@ -268,7 +268,7 @@ test('same-source catalog reads are latest-request-wins in either completion ord
     const old = deferred(), latest = deferred();
     StudioApi.getOfficialCatalog = () => old.promise;
     const oldRead = store().fetchOfficialCatalog();
-    const rejected = assert.rejects(oldRead, /superseded/);
+    const rejected = assert.rejects(oldRead, { message: currentMessage('storeCatalogSuperseded') });
     StudioApi.getOfficialCatalog = () => latest.promise;
     const latestRead = store().fetchOfficialCatalog();
     if (oldestFirst) {
@@ -340,7 +340,7 @@ test('source changes isolate old sync completion and duplicate entries share the
   let syncs = 0;
   StudioApi.syncOfficialModels = () => { ++syncs; return pending.promise; };
   const old = store().ensureOfficialCatalog('a', null);
-  const rejected = assert.rejects(old, /source changed/);
+  const rejected = assert.rejects(old, { message: currentMessage('storeCatalogSourceChanged') });
   await store().ensureOfficialCatalog('a', null);
   assert.equal(syncs, 1);
   assert.equal(store().catalogRefreshing, true);
@@ -655,7 +655,7 @@ test('host email RPC failures retain the last snapshot; only a successful empty 
   assert.equal(snapshot, previous);
   for (const payload of [null, undefined, [], '', false, 42, { ide: null }, { app: 42 }]) {
     StudioService.getHostActiveEmails = async () => payload;
-    await assert.rejects(refresh(), /StudioService\.GetHostActiveEmails: expected a host email map/);
+    await assert.rejects(refresh(), { message: currentMessage('ipcInvalidResponse', { method: 'StudioService.GetHostActiveEmails' }) });
     assert.equal(snapshot, previous);
   }
   for (const emails of [{ ide: '', app: '', cli: '', vscode: '', app_cli: '' }, {}]) {

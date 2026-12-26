@@ -188,7 +188,7 @@ const createSnapshotActions = (
     const { request: sessionRequest, version } = useInFlightSessionStore.getState().beginOverviewRead();
     try {
       const data = await StudioApi.getOverviewData();
-      if (!data) throw new Error('StudioService.GetOverviewData: no overview data returned');
+      if (!data) throw new Error(currentMessage('ipcOverviewEmpty'));
       // Host-only reads stay independent; a newer session read or event invalidates this snapshot.
       const sessions = data.topology_sessions ?? data.active_sessions;
       if (Array.isArray(sessions)) {

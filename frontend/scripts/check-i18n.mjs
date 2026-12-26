@@ -6,10 +6,34 @@ import ts from 'typescript';
 import { DEFAULT_LANGUAGE, LANGUAGE_OPTIONS } from '../src/i18n/language.ts';
 import { PLACEHOLDER } from '../src/i18n/interpolate.ts';
 import { dictionaryFor } from '../src/i18n/lookup.ts';
+import { entryCopy } from '../src/i18n/entry.ts';
+import languages from '../../pkg/model/studio_languages.json' with { type: 'json' };
+import actions from '../../pkg/model/action_labels.json' with { type: 'json' };
 
 const src = fileURLToPath(new URL('../src/', import.meta.url));
 const locales = resolve(src, 'i18n/locales') + sep;
 const errors = [];
+
+// 语言别名若冲突，Go 的 map 遍历顺序与浏览器的读取顺序可能得到不同结果。
+const tags = new Set();
+for (const [language, { aliases, label }] of Object.entries(languages)) {
+  if (!label.trim()) errors.push(`[${language}] 缺少语言自称`);
+  for (const tag of [language, ...aliases]) {
+    const key = tag.toLowerCase();
+    if (tags.has(key)) errors.push(`[${language}] 重复的语言标签 ${tag}`);
+    tags.add(key);
+  }
+}
+const actionLabels = [
+  ...Object.values(actions.tools).flat().map(tool => tool.labels),
+  ...Object.values(actions.auxiliary),
+  ...Object.values(actions.phases),
+];
+for (const labels of actionLabels) {
+  for (const { value } of LANGUAGE_OPTIONS) {
+    if (!labels[value]?.trim()) errors.push(`[${value}] 缺少动作翻译 ${labels[DEFAULT_LANGUAGE]}`);
+  }
+}
 
 function placeholders(text) {
   const names = Array.from(text.matchAll(PLACEHOLDER), m => m[1] ?? m[2] ?? m[3]);
@@ -30,6 +54,7 @@ async function inspect(language) {
         if (typeof text !== 'string' || (!text.trim() && !/(?:Unit|Suffix)$/.test(key))) {
           errors.push(`${where} 为空或非字符串`);
         }
+        if (file === 'entry.ts' && entryCopy(language)[key] !== text) errors.push(`${where} 启动提示未同步`);
         if (dictionary[key] !== text) errors.push(`${where} 与运行时词典不一致`);
         keys.set(key, file);
       }

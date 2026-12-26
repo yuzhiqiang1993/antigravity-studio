@@ -8,6 +8,9 @@ import { TrayUsageView } from '../src/tray/TrayUsageView.tsx';
 for (const [language, date, sessions, tasks, failure] of [
   ['zh-CN', '10月23日', '2,345 个会话', '3 后台任务', '失败 (429)'],
   ['en-US', 'Oct 23', '2,345 sess', '3 Bg Tasks', 'Err 429'],
+  ['zh-TW', '10月23日', '2,345 個對話', '3 背景任務', '失敗 (429)'],
+  ['ja', '10月23日', '2,345 セッション', 'バックグラウンド 3 件', '失敗 (429)'],
+  ['ko', '10월 23일', '세션 2,345개', '백그라운드 3개', '실패 (429)'],
 ]) {
   test(`托盘用量和调度保留短标签、日期和数值精度 (${language})`, () => {
     const copy = getTrayCopy(language);

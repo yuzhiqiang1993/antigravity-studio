@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'bun:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { currentMessage } from '../src/i18n/index.ts';
 import { StudioApi } from '../src/ipc/bindings.ts';
 import { StudioService } from '../src/mygo.ts';
 import { useThemeStore } from '../src/stores/useThemeStore.ts';
@@ -24,7 +25,7 @@ test('status RPC uses generated method, validates results and preserves errors',
   assert.deepEqual(payload, { query: 'test', source_type: 'ide', selected_workspace: undefined, group_by_path: false, sort_order: 'recent' });
   for (const value of [null, { items: [], source_detection_incomplete: 'false' }]) {
     StudioService.getSessionsWithStatus = async () => value;
-    await assert.rejects(StudioApi.getSessionsWithStatus(), /invalid response/);
+    await assert.rejects(StudioApi.getSessionsWithStatus(), { message: currentMessage('ipcInvalidResponse', { method: 'StudioService.GetSessionsWithStatus' }) });
   }
   const failure = new Error('RPC unavailable');
   StudioService.getSessionsWithStatus = async () => { throw failure; };

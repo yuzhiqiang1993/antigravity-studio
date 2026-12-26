@@ -1,3 +1,4 @@
+import { currentMessage } from '../i18n/index.ts';
 import type { ActionSlice } from './actionSlice';
 import type { AccountInfo } from '../types';
 import type { QuotaRefreshResult } from '../types/ipc';
@@ -13,7 +14,7 @@ import {
 
 const requireResult = (accountId: string, result: QuotaRefreshResult | null | undefined) => {
   if (!result || result.accountId !== accountId) {
-    throw new Error(`Missing quota refresh result: ${accountId}`);
+    throw new Error(currentMessage('storeQuotaResultMissing', { id: accountId }));
   }
   return result;
 };

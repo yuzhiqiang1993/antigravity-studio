@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'bun:test';
 import { useConfigStore } from '../src/stores/useConfigStore.ts';
 import { useModelStore } from '../src/stores/useModelStore.ts';
+import { currentMessage } from '../src/i18n/index.ts';
 import { StudioApi } from '../src/ipc/bindings.ts';
 import { resolveAccountHostEmails } from '../src/domain/quota/accountActivity.ts';
 import {
@@ -88,7 +89,7 @@ test('catalog switching rejects stale reads and syncs; read failures propagate',
     const read = store().fetchOfficialCatalog();
     store().setCatalogSource('account-b');
     resolveRead({ models: [{ catalog_model_id: 'old' }] });
-    await assert.rejects(read, /source changed/);
+    await assert.rejects(read, { message: currentMessage('storeCatalogSourceChanged') });
     assert.equal(store().officialCatalog, null);
 
     let resolveSync;
@@ -96,7 +97,7 @@ test('catalog switching rejects stale reads and syncs; read failures propagate',
     const sync = store().refreshOfficialCatalog();
     store().suspendCatalog(true);
     resolveSync();
-    await assert.rejects(sync, /source changed/);
+    await assert.rejects(sync, { message: currentMessage('storeCatalogSourceChanged') });
     assert.equal(store().officialCatalog, null);
     store().suspendCatalog(false);
 
@@ -117,7 +118,7 @@ test('catalog switching rejects stale reads and syncs; read failures propagate',
     store().suspendCatalog(true);
     await store().fetchOfficialCatalog();
     assert.equal(store().officialCatalog, null);
-    await assert.rejects(store().refreshOfficialCatalog(), /not confirmed/);
+    await assert.rejects(store().refreshOfficialCatalog(), { message: currentMessage('storeCatalogUnconfirmed') });
   } finally {
     StudioApi.getOfficialCatalog = originalRead;
     StudioApi.syncOfficialModels = originalSync;

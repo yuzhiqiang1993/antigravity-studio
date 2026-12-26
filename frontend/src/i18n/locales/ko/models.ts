@@ -223,7 +223,7 @@ export const KO_MODELS = {
   policyModelContext: "전체 용량 {context}, 주 모델 출력용 {output} 확보, 컨텍스트 상한 {available}",
   policyNoWorkingWindow: "주 모델의 최대 출력을 확보하면 대화를 담을 공간이 부족합니다. 모델의 컨텍스트 및 출력 상한을 확인하십시오.",
   policyLimitExceedsContext: "컨텍스트 창 용량({limit})은 모델의 실제 컨텍스트({context})를 초과할 수 없습니다",
-  policyLimitExceedsSafeLimit: "전체 창 {context}에서 주 모델 출력용으로 {reserve}를 확보해야 합니다. 대화 용량을 {limit}에서 {safeLimit} 이하로 낮추십시오.",
+  policyLimitExceedsSafeLimit: "전체 컨텍스트 한도({context}) 중 주 모델의 출력에 필요한 공간은 {reserve}입니다. 현재 대화 한도({limit})를 {safeLimit} 이하로 낮추세요.",
   policyThresholdExceedsLimit: "압축 준비 임계값({threshold})은 대화 용량 상한({limit})보다 작아야 합니다",
   policySumExceedsLimit: "압축 준비 임계값과 요약 출력 예약량의 합({sum})이 대화 용량 상한({limit})을 초과합니다",
   providerPresetCategoryAll: "전체",

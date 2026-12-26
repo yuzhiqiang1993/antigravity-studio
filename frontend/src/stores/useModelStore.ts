@@ -1,3 +1,4 @@
+import { currentMessage } from '../i18n/index.ts';
 import type { ActionSlice } from './actionSlice';
 import { create } from 'zustand';
 import type { OfficialCatalogSnapshot } from '../types/ipc';
@@ -106,19 +107,19 @@ const createCatalogActions: ActionSlice<ModelState,
       const sequence = get().catalogReadSequence + 1;
       set({ catalogReadSequence: sequence });
       const snapshot = await StudioApi.getOfficialCatalog();
-      if (expected !== get().catalogVersion) throw new Error('Official catalog source changed');
-      if (sequence !== get().catalogReadSequence) throw new Error('Official catalog read superseded');
-      if (!snapshot || !Array.isArray(snapshot.models)) throw new Error('Invalid official catalog snapshot');
+      if (expected !== get().catalogVersion) throw new Error(currentMessage('storeCatalogSourceChanged'));
+      if (sequence !== get().catalogReadSequence) throw new Error(currentMessage('storeCatalogSuperseded'));
+      if (!snapshot || !Array.isArray(snapshot.models)) throw new Error(currentMessage('storeCatalogInvalid'));
       set({ officialCatalog: snapshot });
     },
 
     refreshOfficialCatalog: async () => {
-      if (get().catalogSuspended) throw new Error('Official catalog source is not confirmed');
+      if (get().catalogSuspended) throw new Error(currentMessage('storeCatalogUnconfirmed'));
       const version = get().catalogVersion + 1;
       set({ catalogVersion: version, catalogSyncVersion: version, catalogRefreshing: true, catalogError: null });
       try {
         await StudioApi.syncOfficialModels();
-        if (version !== get().catalogVersion) throw new Error('Official catalog source changed');
+        if (version !== get().catalogVersion) throw new Error(currentMessage('storeCatalogSourceChanged'));
         await get().fetchOfficialCatalog(version);
       } catch (error) {
         if (version === get().catalogVersion) set({ catalogError: String(error) });

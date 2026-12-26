@@ -82,7 +82,7 @@ export const KO_TRAY = {
   trayFooterQuit: "종료",
   trayFooterUpdateReady: "준비 완료",
   trayFooterUpdateDownloading: "다운로드 중",
-  trayFooterUpdateAvailableTooltip: "새 버전 v{version}이 있습니다. 클릭하면 업데이트 세부 정보를 엽니다",
+  trayFooterUpdateAvailableTooltip: "새 버전(v{version})을 사용할 수 있습니다. 클릭하여 변경 사항을 확인하세요.",
   trayFooterUpdateReadyTooltip: "v{version} 업데이트가 준비되었습니다. 클릭하면 기본 창을 열어 설치합니다",
   trayFooterUpdateDownloadingPctTooltip: "v{version} 다운로드 중({pct}%). 클릭하면 세부 정보를 표시합니다",
   trayFooterUpdateDownloadingTooltip: "v{version} 다운로드 중입니다. 클릭하면 세부 정보를 표시합니다",

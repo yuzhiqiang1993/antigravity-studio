@@ -1,3 +1,4 @@
+import { currentMessage } from '../../i18n/index.ts';
 import { StudioService } from "../../mygo";
 import { currentWindow, isMyGo } from "mygo-runtime";
 import type {
@@ -23,7 +24,7 @@ import type { SystemSummary } from "../../types";
 
 function requireUpstreamHealth(status: UpstreamHealthStatus, method: string): UpstreamHealthStatus {
   if (!status || typeof status.status !== 'string' || !status.status) {
-    throw new Error(`StudioService.${method}: invalid response`);
+    throw new Error(currentMessage('ipcInvalidResponse', { method: `StudioService.${method}` }));
   }
   return status;
 }
