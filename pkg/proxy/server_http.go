@@ -221,7 +221,7 @@ func (s *Server) writeRequestBodyReadError(w http.ResponseWriter, r *http.Reques
 
 	cleanPath := requestctx.NormalizeProxyPath(r.URL.Path)
 	log.Printf("[ProxyServer] 读取请求体失败 status=%d path=%s content_length=%d: %v",
-		statusCode, cleanPath, r.ContentLength, err)
+		statusCode, cleanPath, r.ContentLength, requestLogError(r, err))
 
 	msg := "无法读取请求体: " + err.Error()
 	http.Error(w, msg, statusCode)
@@ -244,6 +244,12 @@ func (s *Server) writeRequestBodyReadError(w http.ResponseWriter, r *http.Reques
 			IsOfficialPassthrough: isOfficial,
 			ErrorMessage:          &msg,
 			ErrorSource:           &errorSource,
+		}
+		if isPromptPredictionRequest(r) {
+			purpose := resolveRequestPurpose(r, nil, cleanPath, modelID)
+			failedLog.CompressionState = new(string(purpose.CompressionState))
+			meta := activityMetadata{PurposeMetadata: purpose.Metadata()}
+			meta.writeTo(failedLog, model.SessionAttribution{})
 		}
 		s.enqueueActivity(failedLog, nil)
 	}

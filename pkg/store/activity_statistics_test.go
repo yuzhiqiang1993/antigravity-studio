@@ -263,6 +263,12 @@ func TestQuerySessionTokenStats(t *testing.T) {
 		ModelID: &modelAux, CompressionState: &compOptimize,
 		InputTokens: intPtr(100), OutputTokens: intPtr(20), TotalTokens: intPtr(120),
 	})
+	entries = append(entries, &model.ActivityLog{
+		ID: "turn-6-prediction", Timestamp: 6000, SessionID: &sid,
+		Method: "POST", Path: "/studio/prompt-prediction", StatusCode: 200,
+		ModelID: &modelAux, CompressionState: new("prompt_prediction"),
+		InputTokens: intPtr(40), OutputTokens: intPtr(10), TotalTokens: intPtr(50),
+	})
 	reader := persistedActivityLogs(t, entries...)
 
 	stats, err := reader.QuerySessionTokenStats()
@@ -273,9 +279,12 @@ func TestQuerySessionTokenStats(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing session stats for %s", sid)
 	}
-	// TotalTokens 包含优化请求消耗，但不改变主对话次数与上下文。
+	// TotalTokens 沿用既有优化请求口径，自动预测消耗只计入独立记录和全局用量。
 	if got.TotalTokens != 81340 {
 		t.Fatalf("TotalTokens = %d, want 81340", got.TotalTokens)
+	}
+	if _, all, err := reader.GetSummary(); err != nil || all != got.TotalTokens+50 {
+		t.Fatalf("全局用量应包含预测的 50 个 Token，实际总量 %d，错误 %v", all, err)
 	}
 	// ModelCallCount 仅统计主对话成功请求: turn-1 + turn-2-main = 2
 	if got.ModelCallCount != 2 {

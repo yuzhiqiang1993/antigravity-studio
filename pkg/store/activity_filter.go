@@ -87,6 +87,7 @@ type searchGroup struct {
 
 var compressionSearchGroups = []searchGroup{
 	{terms: []string{"提示词优化", "prompt optimize", "prompt optimization", "prompt_optimize"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []string{"prompt_optimize"}},
+	{terms: []string{"下一句预测", "下一句預測", "next prompt prediction", "prompt prediction", "prompt_prediction"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []string{"prompt_prediction"}},
 	{terms: []string{"安全审查", "安全复审", "安全护栏", "护栏", "safety", "monitoring", "agent_monitoring"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []string{"agent_monitoring"}},
 	{terms: []string{"上下文压缩", "压缩任务", "checkpoint"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []string{"compression_task"}},
 	{terms: []string{"压缩上下文", "已压缩", "checkpoint"}, clauses: []string{"lower(coalesce(compression_state, '')) = ?"}, args: []string{"compressed"}},
@@ -337,7 +338,7 @@ func buildActivityWhere(search, modelID string, statusCode int, filter *model.Ac
 			clauses = append(clauses, "((json_valid(extra_metadata_json) AND "+parent+") OR ("+session+" AND NOT (json_valid(extra_metadata_json) AND coalesce(json_extract(extra_metadata_json, '$.parent_session_id'), '') <> '')))")
 		}
 		if filter.OnlyAiChat {
-			// Studio 辅助请求（提示词优化、会话标题生成）保留在默认 AI 请求列表；其余宿主后台辅助任务沿用既有排除口径。
+			// Studio 辅助请求保留在默认 AI 请求列表；其余宿主后台辅助任务沿用既有排除口径。
 			clauses = append(clauses, "("+activityStudioAuxiliarySQL+" OR ((lower(path) LIKE '%generatecontent%' OR lower(path) LIKE '%chat%' OR lower(path) LIKE '%complet%' OR lower(path) LIKE '%messages%' OR lower(path) LIKE '%responses%') AND (compression_state IS NULL OR lower(compression_state) NOT IN ("+activityAuxiliaryCompressionStatesSQL+"))))")
 		}
 	}

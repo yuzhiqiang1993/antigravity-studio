@@ -10,6 +10,7 @@ export type ContextCompressionState =
   | 'compressed'
   | 'compression_task'
   | 'prompt_optimize'
+  | 'prompt_prediction'
   | 'title_generation'
   | 'chapter_title'
   | 'agent_monitoring'

@@ -290,17 +290,38 @@ test('prompt optimization uses the same purpose, badge and session for official 
   assert.equal(parseActivityPurposeDetail({ extra_metadata_json: '{"purpose_subtype":"prompt_optimize","prompt_optimize_operation_id":123}' }).promptOptimizeOperationId, undefined);
 });
 
-test('prompt optimization remains a request record without diluting local main-session duration and TPS', () => {
+test('下一句预测独立展示，保留会话归属但不占用会话主路由', () => {
+  const params = { language: 'zh-CN', isPrivacyMode: false, modelConfig: null, officialCatalog: null };
+  const main = log({ id: 'main', session_id: 'conversation', status_code: 200, model_id: 'main-model' });
+  for (const path of ['/studio/prompt-prediction', '/v1/chat/completions']) {
+    const prediction = { ...main, id: 'predict', path, compression_state: 'prompt_prediction', model_id: 'predict-model',
+      is_official_passthrough: path.startsWith('/studio/'),
+      extra_metadata_json: '{"purpose_subtype":"prompt_prediction","prompt_prediction_operation_id":" op-1 "}' };
+    const entries = [prediction, main].map((log) => ({ item: buildStreamRowFromActivityLog({ ...params, log }) }));
+    assert.equal(resolveActivityEndpoint(path).category, 'ai_chat');
+    assert.equal(entries[0].item.visualCategory, 'prompt_prediction');
+    assert.equal(entries[0].item.phaseLabel, '下一句预测');
+    assert.equal(buildCompressionFilterLabels('zh-CN').prompt_prediction, '下一句预测');
+    assert.equal(groupActivityStreamRows(entries)[0].headerItem.id, 'main');
+    const detail = resolveActivityPurposeMeta(prediction, '', 'zh-CN', ZH_DICT);
+    assert.equal(detail.showPurposeSection, true);
+    assert.equal(detail.purpose.promptPredictionOperationId, 'op-1');
+    assert.equal(detail.compressionText, ZH_DICT.activityContextPromptPredictionDesc);
+  }
+});
+
+test('Studio 辅助请求不影响主会话耗时与生成速率', () => {
   const main = log({ model_id: 'main', status_code: 200, duration_ms: 10000, first_token_ms: 200,
     tokens_per_second: 25, speed_metrics_version: 5, stall_count: 0 });
   const auxiliary = [
     { ...main, compression_state: 'prompt_optimize', duration_ms: 10, tokens_per_second: 900 },
+    { ...main, compression_state: 'prompt_prediction', duration_ms: 20, tokens_per_second: 800 },
     { ...main, path: '/studio/session-title', compression_state: 'title_generation',
       extra_metadata_json: '{"purpose_subtype":"studio_session_title","title_generation_operation_id":"title-op-1"}',
       duration_ms: 15, tokens_per_second: 850 },
   ];
   const [stat] = calculateModelLatencyStats([main, ...auxiliary]);
-  assert.equal(stat.totalRequests, 3);
+  assert.equal(stat.totalRequests, 4);
   assert.equal(stat.completedCount, 1);
   assert.equal(stat.averageDurationMs, 10000);
   assert.equal(stat.averageTps, 25);
@@ -397,6 +418,14 @@ test('prompt optimization details retain developer-only payloads and never claim
         assert.equal(html.includes('MODEL_PLACEHOLDER_TEST'), developerMode);
         assert.equal(html.includes('private-request-marker'), developerMode);
         assert.equal(html.includes('private-response-marker'), developerMode);
+        const prediction = renderToStaticMarkup(React.createElement(ActivityDetailDialog, {
+          log: log({ id: 'prediction', status_code: 200, path: '/studio/prompt-prediction', compression_state: 'prompt_prediction',
+            extra_metadata_json: '{"purpose_subtype":"prompt_prediction","prompt_prediction_operation_id":"op-predict"}' }),
+          payload: { request_body: 'private-request-marker', response_body: 'private-response-marker' },
+          loadingPayload: false, isPrivacyMode: false, onClose() {},
+        }));
+        assert.ok(prediction.includes(dict.activityPromptPredictionOperationId) && prediction.includes('op-predict'));
+        assert.ok(!prediction.includes('private-') && !prediction.includes(dict.activityDetailCopyCurl));
       }
       const filter = { ...EMPTY_FILTER, compressionStates: ['prompt_optimize'] };
       assert.equal(isFilterActive(filter), true);

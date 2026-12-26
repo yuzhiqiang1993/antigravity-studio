@@ -279,7 +279,7 @@ func (s *Server) newStreamChunkCallback(reqID, modelID string, start time.Time, 
 		if isFirst && *recordedTTFT == 0 {
 			*recordedTTFT = elapsed
 		}
-		if !observe {
+		if !observe || reqID == "" {
 			return
 		}
 		if s.inFlightRegistry != nil {
@@ -319,10 +319,8 @@ func (s *Server) seedInFlightLiveAction(reqID string, sess requestSessionContext
 		s.inFlightRegistry.SetLiveAction(reqID, "terminal_classifier", "", "", true)
 	case requestctx.CompressionStateChapterTitle:
 		s.inFlightRegistry.SetLiveAction(reqID, "chapter_title", "", "", true)
-	case requestctx.CompressionStateTitleGeneration:
-		s.inFlightRegistry.SetLiveAction(reqID, "title_generation", "", "", true)
-	case requestctx.CompressionStatePromptOptimize:
-		s.inFlightRegistry.SetLiveAction(reqID, "prompt_optimize", "", "", true)
+	case requestctx.CompressionStateTitleGeneration, requestctx.CompressionStatePromptOptimize, requestctx.CompressionStatePromptPrediction:
+		s.inFlightRegistry.SetLiveAction(reqID, string(sess.CompressionState), "", "", true)
 	case requestctx.CompressionStateImageGeneration:
 		s.inFlightRegistry.SetLiveAction(reqID, "image_generation", "", sess.Purpose.ImageAspectRatio, true)
 	default:

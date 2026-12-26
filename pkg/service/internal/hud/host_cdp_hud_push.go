@@ -276,7 +276,7 @@ func groupHUDInFlightSessions(s *Deps, sessions []model.ActiveSessionNodeState) 
 
 	for i := range sessions {
 		sess := &sessions[i]
-		if sess.ActionKind == "prompt_optimize" || sess.ActionKind == "title_generation" {
+		if skipHUDInFlightAction(sess.ActionKind) {
 			continue
 		}
 		if sess.IsRetiring && sess.FlowPhase != model.PhaseCompleted {

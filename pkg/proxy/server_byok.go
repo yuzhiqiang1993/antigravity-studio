@@ -81,8 +81,10 @@ func isBYOKStreamRequest(r *http.Request, bodyBytes []byte) bool {
 }
 
 func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
-	s.activeReqs.Add(1)
-	defer s.activeReqs.Add(-1)
+	if !isPromptPredictionRequest(r) {
+		s.activeReqs.Add(1)
+		defer s.activeReqs.Add(-1)
+	}
 
 	start := time.Now()
 	bodyBytes, releaseLargeBody, err := s.readBoundedRequestBody(r)
@@ -164,19 +166,25 @@ func (s *Server) handleBYOKWithPrepared(d preparedBYOKDispatch) {
 }
 
 func (s *Server) handleBYOKWithPreparedResult(d preparedBYOKDispatch) byokForwardResult {
-	var hostAccountEmail string
-	if d.r != nil {
-		incomingToken := extractBearerToken(d.r.Header.Get(model.HeaderAuthorization))
-		if hostAccount := s.findHostOrActiveAccount(incomingToken, d.sess.ClientSource); hostAccount != nil {
-			hostAccountEmail = hostAccount.Profile.Email
-		}
-	}
 	activity := byokActivity{s: s, modelID: d.modelID, sess: d.sess, route: d.prepared.route, start: d.start, phase: model.PhaseFailed}
-	activity.register(d.r, d.bodyBytes, d.requestedModelID, hostAccountEmail, d.cfg, d.officialIDs)
-	defer activity.complete()
-	recorder := s.activityRecorder()
-	recorder.EmitTopologyStart(activity.reqID, d.modelID, "", "", d.sess.ClientSource, false)
-	recorder.RecordPending(activity.reqID, d.r, d.r.URL.Path, d.sess, d.modelID, d.start.UnixMilli(), false, activity.route)
+	if d.sess.CompressionState == requestctx.CompressionStatePromptPrediction {
+		// 预测仅在结算时生成日志 ID，不登记在途，也不改动主会话的思考签名。
+		activity.attribution.RequestedModelID = d.requestedModelID
+		d.prepared.sessionID = ""
+	} else {
+		var hostAccountEmail string
+		if d.r != nil {
+			incomingToken := extractBearerToken(d.r.Header.Get(model.HeaderAuthorization))
+			if hostAccount := s.findHostOrActiveAccount(incomingToken, d.sess.ClientSource); hostAccount != nil {
+				hostAccountEmail = hostAccount.Profile.Email
+			}
+		}
+		activity.register(d.r, d.bodyBytes, d.requestedModelID, hostAccountEmail, d.cfg, d.officialIDs)
+		defer activity.complete()
+		recorder := s.activityRecorder()
+		recorder.EmitTopologyStart(activity.reqID, d.modelID, "", "", d.sess.ClientSource, false)
+		recorder.RecordPending(activity.reqID, d.r, d.r.URL.Path, d.sess, d.modelID, d.start.UnixMilli(), false, activity.route)
+	}
 	result := s.runBYOKPipeline(byokForwardInput{
 		w: d.w, r: d.r, bodyBytes: d.bodyBytes, requestedModelID: d.modelID, stream: d.isStream,
 		reqID: activity.reqID, clientSource: d.sess.ClientSource, isAuxTask: d.sess.IsAuxTask, start: d.start,

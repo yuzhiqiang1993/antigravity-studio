@@ -16,12 +16,12 @@ const (
 	activitySuccessSQL  = "(status_code >= 200 AND status_code < 400 AND NOT " + activityHasErrorSQL + ")"
 	activityFailedSQL   = "(status_code >= 400 OR " + activityHasErrorSQL + ")"
 	activityPendingSQL  = "((status_code = 0 OR status_code IS NULL) AND NOT " + activityHasErrorSQL + ")"
-	// Studio 主动发起的辅助请求（提示词优化、会话标题生成）不参与对话性能样本，既有宿主辅助任务统计口径不变。
+	// Studio 主动发起的辅助请求不参与对话性能样本，既有宿主辅助任务统计口径不变。
 	activityStudioSessionTitleSQL         = "(lower(coalesce(compression_state, '')) = 'title_generation' AND (lower(coalesce(path, '')) = '/studio/session-title' OR (json_valid(extra_metadata_json) AND lower(coalesce(json_extract(extra_metadata_json, '$.purpose_subtype'), '')) = 'studio_session_title')))"
-	activityStudioAuxiliarySQL            = "(lower(coalesce(compression_state, '')) = 'prompt_optimize' OR " + activityStudioSessionTitleSQL + ")"
+	activityStudioAuxiliarySQL            = "(lower(coalesce(compression_state, '')) IN ('prompt_optimize', 'prompt_prediction') OR " + activityStudioSessionTitleSQL + ")"
 	activityPerformanceEligibleSQL        = activitySuccessSQL + " AND NOT " + activityStudioAuxiliarySQL
 	activityTpsEligibleSQL                = activityPerformanceEligibleSQL + " AND tokens_per_second > 0 AND speed_metrics_version = 5 AND speed_unmeasurable_reason IS NULL"
-	activityAuxiliaryCompressionStatesSQL = "'title_generation', 'chapter_title', 'agent_monitoring', 'web_search', 'terminal_classifier', 'compression_task', 'prompt_optimize'"
+	activityAuxiliaryCompressionStatesSQL = "'title_generation', 'chapter_title', 'agent_monitoring', 'web_search', 'terminal_classifier', 'compression_task', 'prompt_optimize', 'prompt_prediction'"
 )
 
 func scanFullActivityLog(scanner *sql.Rows) (model.ActivityLog, error) {

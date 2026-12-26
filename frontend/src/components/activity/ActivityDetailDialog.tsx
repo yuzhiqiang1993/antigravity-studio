@@ -168,6 +168,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
   if (!log || !detailVm) return null;
 
   const { statusMeta, phaseLabel, purposeMeta, routeMeta, tokenMetrics } = detailVm;
+  const canInspectPayload = isDebugMode && purposeMeta.compression !== 'prompt_prediction';
 
   return (
     <StudioDialogScaffold
@@ -184,7 +185,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
           payload={payload}
           onClose={onClose}
           onOpenNetworkSettings={onOpenNetworkSettings}
-          isDebugMode={isDebugMode}
+          isDebugMode={canInspectPayload}
           copiedField={copiedField}
           handleCopy={handleCopy}
           {...localeProps}
@@ -241,7 +242,7 @@ export const ActivityDetailDialog: React.FC<ActivityDetailDialogProps> = ({
       />
 
       <ActivityDebugSection
-        isDebugMode={isDebugMode}
+        isDebugMode={canInspectPayload}
         loadingPayload={loadingPayload}
         payload={payload}
         {...copyProps}

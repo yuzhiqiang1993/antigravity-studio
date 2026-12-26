@@ -366,7 +366,7 @@ func (p *byokPipeline) emitGuardedStreamError(enc codec.NeutralEncoder, cause er
 }
 
 func (p *byokPipeline) sendUnofferedToolContinuation(outcome *sse.ToolScreenOutcome, stream bool) (*http.Response, int, error) {
-	if p.neutralReq == nil || len(p.neutralReq.Tools) == 0 || outcome == nil || len(outcome.RejectedCalls) == 0 {
+	if isPromptPredictionRequest(p.in.r) || p.neutralReq == nil || len(p.neutralReq.Tools) == 0 || outcome == nil || len(outcome.RejectedCalls) == 0 {
 		return nil, 0, codec.NewConversionFailure(model.ErrorSourceUpstreamProtocol, fmt.Errorf("缺少工具纠偏上下文"))
 	}
 	var assistantBlocks []codec.NeutralContent

@@ -55,6 +55,17 @@ func promptLog() studioAuxiliaryLogSpec {
 	}
 }
 
+func predictionLog() studioAuxiliaryLogSpec {
+	return studioAuxiliaryLogSpec{
+		idPrefix:            "prediction_",
+		path:                "/studio/prompt-prediction",
+		compressionState:    string(requestctx.CompressionStatePromptPrediction),
+		purposeSubtype:      string(requestctx.CompressionStatePromptPrediction),
+		errorSourceFallback: "PROMPT_PREDICTION",
+		actionEn:            "Next prompt prediction",
+	}
+}
+
 func titleLog() studioAuxiliaryLogSpec {
 	return studioAuxiliaryLogSpec{
 		idPrefix:            "title_",
@@ -78,6 +89,9 @@ func auxiliaryActivityError(spec studioAuxiliaryLogSpec, err error, status int) 
 		var networkErr net.Error
 		if errors.As(err, &networkErr) && networkErr.Timeout() {
 			return model.ErrorSourceUpstreamTimeout, spec.actionEn + " timed out"
+		}
+		if spec.compressionState == string(requestctx.CompressionStatePromptPrediction) {
+			return spec.errorSourceFallback, spec.actionEn + " failed"
 		}
 		// 错误可能携带上游响应或 URL；默认日志不保存提示词、凭据或原始错误正文。
 		return spec.errorSourceFallback, spec.actionEn + " failed; inspect the response in developer mode for details"
@@ -136,13 +150,14 @@ func (s *Service) recordTitleAttempt(
 
 type auxiliaryMetadata struct {
 	*store.ActivityUsage
-	PurposeSubtype  string  `json:"purpose_subtype"`
-	PromptOperation *string `json:"prompt_optimize_operation_id,omitempty"`
-	TitleOperation  *string `json:"title_generation_operation_id,omitempty"`
-	Strategy        string  `json:"routing_strategy,omitempty"`
-	ReasonCode      string  `json:"decision_reason_code,omitempty"`
-	Reason          string  `json:"decision_reason,omitempty"`
-	Title           string  `json:"generated_title,omitempty"`
+	PurposeSubtype      string  `json:"purpose_subtype"`
+	PromptOperation     *string `json:"prompt_optimize_operation_id,omitempty"`
+	PredictionOperation *string `json:"prompt_prediction_operation_id,omitempty"`
+	TitleOperation      *string `json:"title_generation_operation_id,omitempty"`
+	Strategy            string  `json:"routing_strategy,omitempty"`
+	ReasonCode          string  `json:"decision_reason_code,omitempty"`
+	Reason              string  `json:"decision_reason,omitempty"`
+	Title               string  `json:"generated_title,omitempty"`
 }
 
 func (s *Service) recordAttempt(
@@ -182,10 +197,16 @@ func (s *Service) recordAttempt(
 	}
 	success := attempt.Err == nil && attempt.StatusCode >= http.StatusOK && attempt.StatusCode < http.StatusBadRequest
 	meta := &auxiliaryMetadata{PurposeSubtype: spec.purposeSubtype}
-	if spec.compressionState == string(requestctx.CompressionStatePromptOptimize) {
+	switch requestctx.ContextCompressionState(purpose) {
+	case requestctx.CompressionStatePromptOptimize:
 		meta.PromptOperation = &operationID
-	} else {
+	case requestctx.CompressionStatePromptPrediction:
+		meta.PredictionOperation = &operationID
+	case requestctx.CompressionStateTitleGeneration:
 		meta.TitleOperation = &operationID
+		if success {
+			meta.Title = truncateLogTitle(generatedTitle)
+		}
 	}
 	if decision != nil {
 		row.IsRelayed = decision.IsRelayed
@@ -200,15 +221,12 @@ func (s *Service) recordAttempt(
 			meta.Reason = reason
 		}
 	}
-	if title := truncateLogTitle(generatedTitle); title != "" && success {
-		meta.Title = title
-	}
 	s.applyUsage(row, meta, &attempt, success)
 	encoded, _ := json.Marshal(meta)
 	metadata := string(encoded)
 	row.ExtraMetadataJSON = &metadata
 	var payload *model.ActivityPayload
-	if s.Config != nil && s.Config.ReadOnlySnapshot().DeveloperMode {
+	if purpose != string(requestctx.CompressionStatePromptPrediction) && s.Config != nil && s.Config.ReadOnlySnapshot().DeveloperMode {
 		payload = &model.ActivityPayload{
 			LogID: row.ID, RequestBody: optimizeBodyExcerpt(attempt.RequestBody), ResponseBody: optimizeBodyExcerpt(attempt.ResponseBody),
 		}

@@ -2,6 +2,7 @@ import {
   ShieldCheck,
   Minimize2,
   Wand2,
+  MessageSquarePlus,
   Bookmark,
   Braces,
   Globe,
@@ -35,6 +36,11 @@ const ENDPOINT_VISUAL_STYLES: Record<
   },
   prompt_optimize: {
     icon: Wand2,
+    className: 'studio-badge-info',
+    bold: true,
+  },
+  prompt_prediction: {
+    icon: MessageSquarePlus,
     className: 'studio-badge-info',
     bold: true,
   },
