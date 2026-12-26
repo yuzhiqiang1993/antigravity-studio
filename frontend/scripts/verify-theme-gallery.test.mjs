@@ -10,6 +10,7 @@ import {
   themeMarkKey,
   themePage,
 } from '../src/domain/theme/gallery';
+import { resolveLocalizedThemeText } from '../src/domain/theme/locale';
 import { readCommunitySnapshot, writeCommunitySnapshot } from '../src/domain/theme/communityCache';
 
 test('广场先对整个目录组合筛选与排序，末页缩短后回到有效页', () => {
@@ -255,6 +256,15 @@ test('综合热度计入近期安装、互动宠物与社区加权，且支持�
   expect(formatThemeUpdatedDate({})).toBe('');
 });
 
+test('主题按字段回退，繁体名称和简体简介可以来自不同语言包', () => {
+  const item = { i18n: {
+    'zh-TW': { displayName: '雲' }, 'zh-CN': { description: '白云' },
+    en: { displayName: 'Cloud', description: 'White cloud' }, ja: { displayName: '雲の空' },
+  } };
+  expect(resolveLocalizedThemeText(item, 'zh_Hant_HK')).toEqual({ displayName: '雲', description: '白云' });
+  expect(resolveLocalizedThemeText(item, 'ja-JP')).toEqual({ displayName: '雲の空', description: 'White cloud' });
+});
+
 test('社区主题快照按语种隔离、忽略错误态与空列表，并支持过期淘汰', () => {
   const original = globalThis.window;
   const mem = new Map();
@@ -281,6 +291,9 @@ test('社区主题快照按语种隔离、忽略错误态与空列表，并支�
     expect(hit?.catalog.themes).toHaveLength(1);
     expect(readCommunitySnapshot('en-US', now + 60_000)).toBeNull();
     expect(readCommunitySnapshot('zh-CN', now + 8 * 24 * 60 * 60 * 1000)).toBeNull();
+    writeCommunitySnapshot('ja-JP', sample, now);
+    expect(readCommunitySnapshot('ja', now)?.catalog.from_cache).toBe(true);
+    expect(readCommunitySnapshot('ko', now)).toBeNull();
   } finally {
     if (original === undefined) delete globalThis.window;
     else globalThis.window = original;

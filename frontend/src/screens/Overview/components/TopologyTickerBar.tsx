@@ -106,7 +106,6 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
   onLayoutMotion,
 }) => {
   const { s, language } = useTranslation();
-  const en = language === 'en-US';
   const developerMode = useConfigStore((state) => Boolean(state.config?.developer_mode));
   const { modelConfig: config, officialCatalog } = useModelContextSources();
   const density = useActivityViewStore((st) => st.density);
@@ -166,7 +165,7 @@ const TopologyTickerBarComponent: React.FC<TopologyTickerBarProps> = ({
         onDensityChange={setDensity}
         listMode={listMode}
         onListModeChange={setListMode}
-        en={en}
+        language={language}
         effectivePrivacy={isPrivacy}
         config={config}
         officialCatalog={officialCatalog}

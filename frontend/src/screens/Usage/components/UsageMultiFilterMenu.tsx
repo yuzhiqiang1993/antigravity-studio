@@ -321,8 +321,7 @@ function FilterMenuTrigger({
   open,
   onReset,
 }: FilterMenuTriggerProps) {
-  const { t, s, language } = useTranslation();
-  const isEnglish = language === 'en-US';
+  const { t, s } = useTranslation();
   const optionLabelMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const opt of options) {
@@ -343,9 +342,9 @@ function FilterMenuTrigger({
     const names = activeIds.map((id) => optionLabelMap.get(id) || id);
     return t('usageFilterSelectedPrefix', {
       count: activeIds.length,
-      items: names.join(isEnglish ? ', ' : '、'),
+      items: names.join(s.usageListSeparator),
     });
-  }, [isFiltered, tooltip, activeIds, optionLabelMap, t, isEnglish]);
+  }, [isFiltered, tooltip, activeIds, optionLabelMap, t, s.usageListSeparator]);
 
   return (
     <StudioTooltip text={resolvedTooltip}>

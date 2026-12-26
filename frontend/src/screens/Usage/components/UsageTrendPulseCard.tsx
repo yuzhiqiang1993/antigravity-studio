@@ -126,7 +126,6 @@ function TrendPeakAnimatedValue({
   currency,
   cnyRate,
   incomplete,
-  isEnglish,
 }: {
   bucket: DailyUsageBucket;
   effectiveMetric: UsageTrendMetric;
@@ -134,16 +133,15 @@ function TrendPeakAnimatedValue({
   currency: UsageCurrency;
   cnyRate: number;
   incomplete: boolean;
-  isEnglish: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const peakKey = focusedDimension ? `dim:${focusedDimension}` : effectiveMetric;
   if (focusedDimension) {
     return (
       <StudioAnimatedCounter
         key={peakKey}
         value={bucketDimensionTokens(bucket, focusedDimension)}
-        format={(v) => formatTokens(v, isEnglish)}
+        format={(v) => formatTokens(v, language)}
       />
     );
   }
@@ -170,7 +168,7 @@ function TrendPeakAnimatedValue({
     <StudioAnimatedCounter
       key={peakKey}
       value={bucket.total_tokens ?? 0}
-      format={(v) => formatTokens(v, isEnglish)}
+      format={(v) => formatTokens(v, language)}
     />
   );
 }
@@ -211,7 +209,6 @@ function TrendOscilloscopeStatus({
   focusedDimension,
   incomplete,
   isHourly,
-  isEnglish,
   currency,
   cnyRate,
   accentColor,
@@ -224,21 +221,20 @@ function TrendOscilloscopeStatus({
   focusedDimension: UsageTokenDimension | null;
   incomplete: boolean;
   isHourly: boolean;
-  isEnglish: boolean;
   currency: UsageCurrency;
   cnyRate: number;
   accentColor: string;
   onClearFocusedDimension: () => void;
 }) {
-  const { s, t } = useTranslation();
+  const { s, t, language } = useTranslation();
   const formatPrimary = (bucket: DailyUsageBucket) => {
-    if (focusedDimension) return formatTokens(bucketDimensionTokens(bucket, focusedDimension), isEnglish);
+    if (focusedDimension) return formatTokens(bucketDimensionTokens(bucket, focusedDimension), language);
     if (effectiveMetric === 'cost') {
       const val = (bucket.cost_usd ?? 0) * (currency === 'cny' ? cnyRate : 1);
       return formatTrendCostCompact(val, currency, incomplete);
     }
     if (effectiveMetric === 'calls') return t('usageWbCallsBrief', { count: formatCount(bucket.call_count ?? 0) });
-    return formatTokens(bucket.total_tokens ?? 0, isEnglish);
+    return formatTokens(bucket.total_tokens ?? 0, language);
   };
 
   if (hoveredRect) {
@@ -246,7 +242,7 @@ function TrendOscilloscopeStatus({
       return (
         <span className="text-[var(--studio-text-secondary)] truncate">
           {t('usageWbTrendIdleGapTooltip', {
-            range: formatIdleGapRange(hoveredRect.slot.startDate, hoveredRect.slot.endDate, isHourly, isEnglish),
+            range: formatIdleGapRange(hoveredRect.slot.startDate, hoveredRect.slot.endDate, isHourly, language),
             count: hoveredRect.slot.count,
           })}
         </span>
@@ -257,14 +253,14 @@ function TrendOscilloscopeStatus({
       <>
         <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: accentColor }} />
         <span className="font-mono font-semibold text-[var(--studio-text-primary)] shrink-0">
-          {formatBucketClockLabel(b.date, isHourly, isEnglish)}
+          {formatBucketClockLabel(b.date, isHourly, language)}
         </span>
         <span className="text-[var(--studio-text-muted)]">·</span>
         <span className="font-mono font-bold shrink-0" style={{ color: accentColor }}>
           {formatPrimary(b)}
         </span>
         <span className="font-mono text-[var(--studio-text-secondary)] truncate">
-          · {formatTokens(b.total_tokens ?? 0, isEnglish)} · {t('usageWbCallsBrief', { count: formatCount(b.call_count ?? 0) })}
+          · {formatTokens(b.total_tokens ?? 0, language)} · {t('usageWbCallsBrief', { count: formatCount(b.call_count ?? 0) })}
         </span>
       </>
     );
@@ -281,7 +277,7 @@ function TrendOscilloscopeStatus({
         <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: accentColor }} />
         <span className="text-[var(--studio-text-secondary)] shrink-0">{s.usageWbTrendPeak}</span>
         <span className="font-mono font-semibold text-[var(--studio-text-primary)] shrink-0">
-          {formatBucketClockLabel(peakBucket.date, isHourly, isEnglish)}
+          {formatBucketClockLabel(peakBucket.date, isHourly, language)}
         </span>
         <span className="text-[var(--studio-text-muted)]">·</span>
         <span className="font-mono font-bold text-[var(--studio-text-primary)] truncate">
@@ -292,7 +288,6 @@ function TrendOscilloscopeStatus({
             currency={currency}
             cnyRate={cnyRate}
             incomplete={incomplete}
-            isEnglish={isEnglish}
           />
         </span>
       </>
@@ -409,7 +404,6 @@ export const UsageTrendPulseCard = React.memo<UsageTrendPulseCardProps>((props) 
     collapseIdle, onCollapseIdleChange, focusedDimension, onClearFocusedDimension,
   } = props;
   const { s, language } = useTranslation();
-  const isEnglish = language === 'en-US';
   const {
     ref, width, cnyRate, isHourly, activeMetric, effectiveMetric, rects, rawMax, axisMax, peakSlotIdx,
     hoverSlotIdx, setHoverSlotIdx, setManualCostRequested, visibleAxisSet, plotRight, canCollapse,
@@ -455,7 +449,6 @@ export const UsageTrendPulseCard = React.memo<UsageTrendPulseCardProps>((props) 
               focusedDimension={focusedDimension}
               incomplete={incomplete}
               isHourly={isHourly}
-              isEnglish={isEnglish}
               currency={currency}
               cnyRate={cnyRate}
               accentColor={accentColor}
@@ -478,7 +471,7 @@ export const UsageTrendPulseCard = React.memo<UsageTrendPulseCardProps>((props) 
         }}
         plotProps={{
           width, plotRight, rects, rawMax, axisMax, peakSlotIdx, hoverSlotIdx, visibleAxisSet,
-          effectiveMetric, focusedDimension, currency, incomplete, isHourly, isEnglish, isDark,
+          effectiveMetric, focusedDimension, currency, incomplete, isHourly, language, isDark,
           accentColor, onHoverSlot: setHoverSlotIdx, onExpandIdle: expandIdle,
         }}
       />

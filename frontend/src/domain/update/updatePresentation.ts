@@ -1,3 +1,4 @@
+import { localizedField } from '../../i18n/language.ts';
 import { BYTES_PER_KIB, BYTES_PER_MIB, formatBytes } from '../../utils/format.ts';
 import type { UpdateCheckResult, UpdateDownloadState } from '../../types/ipc';
 
@@ -76,10 +77,7 @@ export function resolveUpdatePolicyNotice(
   if (!result) return '';
   const zh = (result.policy_notice || '').trim();
   const en = (result.policy_notice_en || '').trim();
-  if (language.toLowerCase().startsWith('en')) {
-    return en || zh;
-  }
-  return zh || en;
+  return localizedField(language, { zh, en });
 }
 
 function parseCoreSemver(version?: string | null): [number, number, number] | null {

@@ -183,22 +183,19 @@ export function usePolicyValidation(
   const isValid = validationError === null;
 
   const limitHelperText = useMemo(() => {
-    if (contextWindow !== undefined && contextWindow !== null && contextWindow > 0) {
-      if (limitMode === 'TOKENS') {
-        const pct = Math.round((displayLimit / contextWindow) * 1000) / 10;
-        return `${formatCommaNumber(displayLimit)} / ${formatCommaNumber(contextWindow)} (${pct}%)`;
-      }
-      return `${formatCommaNumber(displayLimit)} Tokens`;
+    if (contextWindow != null && contextWindow > 0 && limitMode === 'TOKENS') {
+      const pct = Math.round((displayLimit / contextWindow) * 1000) / 10;
+      return `${formatCommaNumber(displayLimit)} / ${formatCommaNumber(contextWindow)} (${pct}%)`;
     }
-    return `${formatCommaNumber(displayLimit)} Tokens`;
-  }, [contextWindow, limitMode, displayLimit]);
+    return fillTemplate(s.modelsTokenCount, { tokens: formatCommaNumber(displayLimit) });
+  }, [contextWindow, limitMode, displayLimit, s]);
 
   const thresholdHelperText = useMemo(() => {
     if (thresholdMode === 'PERCENT') {
-      return `${formatCommaNumber(displayThreshold)} Tokens (${thresholdPercent}%)`;
+      return `${fillTemplate(s.modelsTokenCount, { tokens: formatCommaNumber(displayThreshold) })} (${thresholdPercent}%)`;
     }
     return `${thresholdPercent}%`;
-  }, [thresholdMode, displayThreshold, thresholdPercent]);
+  }, [thresholdMode, displayThreshold, thresholdPercent, s]);
 
   return { validationError, isValid, limitHelperText, thresholdHelperText };
 }

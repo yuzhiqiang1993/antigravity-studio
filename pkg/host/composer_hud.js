@@ -2,6 +2,885 @@
 (function () {
   "use strict";
 
+  var HUD_I18N = {};
+  var HUD_DEFAULT_LANGUAGE = "en-US";
+
+  function hudLocaleTag(raw) {
+    return String(raw || "").trim().replace(/[.@:].*$/, "").replace(/_/g, "-").toLowerCase();
+  }
+
+  function normalizeHudLang(raw) {
+    // 旧宿主未注入语言时首帧仍显示中文。显式语言先匹配完整标签，再按语种回退。
+    if (!String(raw || "").trim()) return "zh-CN";
+    if (typeof raw === "string" && Object.prototype.hasOwnProperty.call(HUD_I18N, raw)) return raw;
+    var tag = hudLocaleTag(raw);
+    var primary = tag.split("-")[0];
+    var languages = Object.keys(HUD_I18N);
+    return languages.find(function (lang) { return lang.toLowerCase() === tag; }) ||
+      languages.find(function (lang) { return lang.split("-")[0] === primary; }) || HUD_DEFAULT_LANGUAGE;
+  }
+
+  function readInitialHudLang() {
+    try {
+      if (typeof window !== "undefined" && window.__studioHudLang) {
+        return normalizeHudLang(window.__studioHudLang);
+      }
+      if (typeof globalThis !== "undefined" && globalThis.__studioHudLang) {
+        return normalizeHudLang(globalThis.__studioHudLang);
+      }
+    } catch (_) {
+      // 忽略全局语言读取异常
+    }
+    return normalizeHudLang("");
+  }
+
+  function formatHudMessage(template, vars) {
+    if (!vars) return template;
+    return template.replace(/\{(\w+)\}/g, function (match, name) {
+      if (!Object.prototype.hasOwnProperty.call(vars, name)) return match;
+      return vars[name] == null ? "" : String(vars[name]);
+    });
+  }
+
+  function tHud(key, vars) {
+    var fallback = HUD_I18N[HUD_DEFAULT_LANGUAGE];
+    var dict = HUD_I18N[state.language] || fallback;
+    var template = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : fallback[key];
+    return typeof template === "string" ? formatHudMessage(template, vars) : String(key || "");
+  }
+
+  function matchesHudMessage(text, key) {
+    return Object.keys(HUD_I18N).some(function (lang) { return HUD_I18N[lang][key] === text; });
+  }
+
+  // 仅重译词典里已知的展示标签，透传宿主的自定义名称和诊断原文。
+  function hudLabelLookup(keys) {
+    var byLabel = Object.create(null);
+    Object.keys(HUD_I18N).forEach(function (lang) {
+      keys.forEach(function (key) {
+        var label = HUD_I18N[lang][key];
+        if (label) byLabel[label] = key;
+      });
+    });
+    return function (text) { return byLabel[text] ? tHud(byLabel[text]) : text; };
+  }
+
+  function applySingleI18nBinding(binding) {
+    if (!binding || !binding.node) {
+      return;
+    }
+    var val = tHud(binding.key);
+    if (binding.attr) {
+      if (binding.attr === "title") {
+        if (binding.node.title !== val) {
+          binding.node.title = val;
+        }
+      } else {
+        binding.node.setAttribute(binding.attr, val);
+      }
+      return;
+    }
+    setTextIfChanged(binding.node, val);
+  }
+
+  function bindI18n(node, key, attr) {
+    if (!node) {
+      return node;
+    }
+    var binding = { node: node, key: key, attr: attr || "" };
+    state.i18nBindings.push(binding);
+    applySingleI18nBinding(binding);
+    return node;
+  }
+
+  function pruneDetachedI18nBindings() {
+    if (!Array.isArray(state.i18nBindings) || state.i18nBindings.length === 0) {
+      return;
+    }
+    var kept = [];
+    for (var i = 0; i < state.i18nBindings.length; i += 1) {
+      var item = state.i18nBindings[i];
+      if (item && item.node && item.node.isConnected !== false) {
+        kept.push(item);
+      }
+    }
+    state.i18nBindings = kept;
+  }
+
+  function applyLanguageBindings() {
+    for (var i = 0; i < state.i18nBindings.length; i += 1) {
+      applySingleI18nBinding(state.i18nBindings[i]);
+    }
+    if (state.fileMenu && state.fileMenu.open) renderFileActionMenu();
+    if (typeof applyCollapseState === "function") {
+      applyCollapseState(state.topCollapsed);
+    }
+    if (typeof syncOptimizeBtnForCurrentConv === "function") {
+      syncOptimizeBtnForCurrentConv(state.observedFooter);
+    }
+    if (typeof syncPrivacyButtonState === "function") {
+      syncPrivacyButtonState(detectHostPrivacyMode(state.metrics));
+    }
+  }
+
+  function setHudLanguage(rawLang) {
+    if (!String(rawLang || "").trim()) {
+      return false;
+    }
+    var next = normalizeHudLang(rawLang);
+    try {
+      if (typeof window !== "undefined") {
+        window.__studioHudLang = next;
+      }
+    } catch (_) {
+      // 忽略全局属性写入异常
+    }
+    if (next === state.language) {
+      return false;
+    }
+    state.language = next;
+    applyLanguageBindings();
+    // 新快照会在同一帧覆盖旧数据。只收到语言通知时也要刷新已展开的浮层。
+    scheduleRenderMetrics(state.metrics);
+    return true;
+  }
+
+  HUD_I18N["zh-CN"] = {
+    newChat: "新会话",
+    syncing: "同步中",
+    sourceGatewayLive: "网关实时",
+    sourceLiveSync: "实时同步",
+    sourceLocalEstimate: "本地估算",
+    sourceStreaming: "生成中",
+    idle: "空闲中",
+    idleFrom: "空闲中 · 来源 {src}",
+    running: "运行中",
+    runningFrom: "运行中 · 来源 {src}",
+    runningFallback: "正在执行",
+    replying: "生成回复",
+
+    octopusTyping: "准备干点什么大事？",
+    octopusWaiting: "等待响应…",
+    octopusThinking: "思考中…",
+    octopusDeepThink: "深度思考 · {sec}s",
+    octopusIdea: "想到了，开干",
+    octopusReplying: "输出中…",
+    octopusReplySpeed: "输出中 · {tps}",
+    octopusReplyTurbo: "飙速输出 · {tps}",
+    octopusWaitConfirm: "等你确认！",
+    octopusCompacting: "整理记忆中…",
+    octopusSwitching: "换号重试中…",
+    octopusSwitched: "已切号续跑…",
+    octopusToolFallback: "调用工具",
+    octopusWorking: "执行中…",
+    octopusRetrying: "重试中…",
+    octopusErrQuota: "额度见底了",
+    octopusErrRate: "限流了 (429)",
+    octopusErrCtx: "上下文满了",
+    octopusErrAuth: "鉴权失效",
+    octopusErrBusy: "上游繁忙",
+    octopusErrNet: "网络断了",
+    octopusErrGeneric: "出错了",
+    octopusSubagentSingle: "1 个子代理",
+    octopusSubagentRunning: "1 个子代理运行中",
+    octopusSubagentParallel: "{count} 个子代理并行",
+    octopusSubagentBadge: "+{count} 子代理",
+
+    inProgressTitle: "{label}（进行中）",
+    currentSession: "当前会话",
+    contextSafeSuffix: "（已保留上轮上下文）",
+    alertContextOverflow: "上下文超限",
+    alertQuotaExhausted: "额度耗尽",
+    alertRateLimited: "限流 (429)",
+    alertAuthError: "鉴权失败",
+    alertServiceUnavailable: "上游繁忙",
+    alertNetworkError: "网络中断",
+    alertCanceled: "已取消",
+    alertRetrying: "重试中",
+    alertError: "最近异常",
+
+    ctxTitle: "上下文",
+    ctxUsedPct: "已用 {pct}",
+    ctxRatioTokens: "{used} / {limit}",
+    ctxFree: "剩余",
+    ctxDimSystem: "系统提示",
+    ctxDimTools: "工具",
+    ctxDimMcp: "MCP",
+    ctxDimSkills: "技能",
+    ctxDimMessages: "对话",
+    ctxDimUser: "用户",
+    ctxDimAssistant: "助手",
+    ctxDimThinking: "思考",
+    ctxDimSummaries: "摘要",
+    ctxDimAttachments: "附件",
+    ctxCompactTip: "压缩阈值 {val}",
+    ctxAttachments: "{count} 个 ({tok})",
+    ctxInputLevel: "输入量",
+    ctxUncachedInput: "未缓存输入",
+    ctxCacheHit: "缓存命中",
+    ctxTurnOutput: "本轮输出",
+    ctxTurns: "对话轮数",
+    ctxCompactLimit: "压缩阈值",
+
+    usageFamilyGemini: "Gemini",
+    usageFamilyClaude: "Claude",
+    usageWeeklyLimit: "周额度",
+    usageFiveHourShort: "5h",
+    usageWeeklyShort: "周",
+    usageFullWindow: "满额",
+    usageExhaustedPrefix: "已用完 · ",
+    usageResetTodayAt: "今天 {time}",
+    usageActivePool: "当前",
+    quotaPopTitle: "账号额度",
+    quotaPopFoot: "各池独立计额",
+    quotaJumpDispatch: "调度与用量 ›",
+    quotaClickTip: "查看各池余量与重置时间",
+    usageResetsIn: "{time}后重置",
+    usageResetsSoon: "即将重置",
+    usageRelayedTip: "当前使用 {acc}",
+    usageDurDayHour: "{d} 天 {h} 小时",
+    usageDurDay: "{d} 天",
+    usageDurHourMin: "{h} 小时 {m} 分",
+    usageDurHour: "{h} 小时",
+    usageDurMin: "{m} 分",
+
+    turnShortSingle: "{count} 轮",
+    turnShortPlural: "{count} 轮",
+
+    foldExpandTitle: "展开顶栏",
+    foldCollapseTitle: "收起顶栏",
+    foldTitle: "会话概览",
+    foldClickExpand: "展开",
+    foldIO: "输入 / 输出",
+    foldCache: "缓存命中",
+    foldUsageCost: "累计用量 / 费用",
+    topFoldTitle: "收起顶栏",
+    privacyEnableTitle: "隐藏邮箱（一键隐私）",
+    privacyDisableTitle: "隐私已开，点此显示完整邮箱",
+
+    dispatchAndUsage: "调度与用量",
+    routeModelLabel: "调用模型",
+    routeUpstream: "实际发往",
+    routeResponse: "实际响应",
+    routeUnknown: "未记录",
+    routeNotReported: "上游未回报",
+    routeInternalModel: "内部标识",
+    relayAccountTip: "宿主 {host} ⇄ 实际 {acc}",
+    availableQuotaTip: "可用额度 {val}",
+
+    totalUsage: "总用量",
+    totalCost: "累计费用",
+    turnCost: "本轮 {val}",
+    turnUsage: "本轮 {val}",
+    sessionCost: "会话累计 {val}",
+    tokenBreakdown: "用量明细",
+    colTurn: "本轮",
+    colSession: "会话累计",
+    kvUsage: "用量",
+    kvCost: "费用",
+    kvInput: "输入",
+    kvOutput: "输出",
+    kvCache: "缓存",
+    kvTtft: "TTFT",
+    kvDur: "耗时",
+    kvSpeed: "速率",
+    statTtft: "首字",
+    statDur: "耗时",
+    statSpeed: "速率",
+    statAvg: "均值",
+    sessionAverages: "当前会话均值",
+    topCtxTitle: "上下文占用，点击看明细",
+
+    subagentHead: "运行中的子代理",
+    subagentFoot: "子代理合计",
+    subagentRunning: "子代理运行中",
+    subagentParallel: "{count} 代理并行",
+    subagentLiveTitle: "{label}（等待子代理返回）",
+    subagentPillSingle: "{count} 个子代理",
+    subagentPillPlural: "{count} 个子代理",
+    subagentTriggerTitle: "{count} 个子代理运行中，点击展开",
+    subagentActiveBadge: "{count} 运行中",
+    subagentDefaultName: "子代理",
+    subagentStandbyDone: "已完成",
+    subagentPolicyGlobalDefault: "全局默认",
+    subagentPolicyGlobalInherit: "跟随主会话",
+    subagentPolicyGlobalCustom: "全局指定",
+    subagentPolicyRoleRule: "角色规则",
+    subagentTokenCount: "{count} Tokens",
+    subagentUsageTip: "子代理累计消耗 {val} Tokens",
+    subagentCostTip: "子代理累计费用 {val}",
+
+    liveElapsed: "已耗时 {val}",
+    inTitleFmt: "未缓存 {uncached} · 缓存读取 {cr} · 缓存写入 {cw}",
+    uncachedNote: "未缓存 {val}",
+    outThinking: "含思考 {val}",
+    thinkNote: "思考 {val}",
+    cacheHitShort: "命中 {cr}",
+    cacheWriteSuffix: " / 写入 {cw}",
+    cacheWriteLabel: "写 {val}",
+    cacheWriteNote: "写入 {val}",
+    cacheHitPctNote: "命中 {pct}%",
+    cacheHitPctWriteNote: "命中 {pct}% · 写 {cw}",
+    cacheWriteOnlyNote: "写入",
+    cacheHitRateSuffix: " · 命中率 {pct}%",
+    turnCacheWriteTip: "本轮写入缓存 {val}",
+    sessCacheWriteTip: "累计写入缓存 {val}",
+    ttftAvgTip: "当前会话平均首字延迟 {val}",
+    ttftTip: "首字延迟 {val}",
+    sessAvgTtftTip: "会话平均首字 {val}",
+    tpsAvgTip: "本轮暂无数据，按会话均值 {val} tok/s",
+    tpsTip: "输出速率 {val} tok/s",
+    tpsEstTip: "估算速率 ≈{val} tok/s",
+    tpsWindowSuffix: " · 采样 {win}",
+    tpsE2eSuffix: " · 全程均速 {e2e} tok/s",
+    sessAvgTpsTip: "会话速率中位数 {val} tok/s",
+    sessP50BothTip: "会话速率 P50 · 实测 {exact} ({en}) · 估算 ≈{est} ({esn}) tok/s",
+    sessP50ExactTip: "会话速率 P50 {val} tok/s（实测 {n} 条）",
+    sessP50EstTip: "会话速率 P50 ≈{val} tok/s（估算 {n} 条）",
+    durAvgSuffix: " (会话均值)",
+    durAvgTip: "当前会话平均耗时 {val}",
+    durTip: "总耗时 {val}",
+    sessAvgDurTip: "会话平均耗时 {val}",
+    usageSessTip: "本会话累计 {val} Tokens",
+    usageTurnTip: "本轮实时 Tokens",
+
+    stepsBoth: "{stepsText} · {reqsText}",
+    stepsBothTitle: "{stepsText}，共{reqsText}",
+    stepsSingle: "{count} 轮对话",
+    stepsPlural: "{count} 轮对话",
+    reqsSingle: "调用模型 {count} 次",
+    reqsPlural: "调用模型 {count} 次",
+    reqsShortSingle: "{count} 次调用",
+    reqsShortPlural: "{count} 次调用",
+    stepsOnlyTitle: "共 {count} 轮对话",
+    reqsOnlyTitle: "共调用模型 {count} 次",
+
+    optDefaultMode: "默认轻量模型",
+    optLoading: "优化中 · 点击停止",
+    optSuccess: "提示词已优化",
+    optError: "优化失败，点击重试",
+    optIdle: "优化提示词",
+    optAriaWithModel: "{title}（{model}）",
+    optStopped: "已停止优化",
+    optEmptyInput: "先写点内容再优化",
+    optEmptyResult: "没拿到优化结果",
+    optInputCleared: "输入框空了，没写回",
+    optInputChanged: "刚改过内容，保留当前输入",
+    optCopiedFallback: "没能直接写回，结果已复制",
+    optWriteFailed: "没能写回输入框，再试一次",
+    optAlreadyClear: "这段已经挺清楚，不用改",
+    optDone: "提示词已优化",
+    optUndoAction: "还原",
+    optRestored: "已还原原草稿",
+    optRestoreChanged: "刚改过内容，保留当前输入",
+    optRestoreFailed: "没能恢复原草稿",
+    optFailed: "优化失败",
+    optTimeout: "优化超时（60 秒），看看 Studio 连着没，再试一次",
+    optInputTooLong: "字数超了（上限 24000 字 / 32KB），删减一点再试",
+
+    errHudUnmounted: "HUD 已卸载",
+    errBridgeNotReady: "还没连上 Studio",
+    errBridgeTimeout: "请求 Studio 超时",
+    errParseReply: "响应解析失败：{err}",
+    errRequestFailed: "Studio 处理失败",
+
+    poolUnit: "1 Pro = 100%",
+    poolTitle: "账号池额度",
+    poolLabel: "{name}池",
+    poolShortLabel: "{name}池",
+    poolFullName: "{name} 账号池",
+    poolMembers: "可用 {count}",
+    poolActiveBadge: "调度中",
+    poolOffBadge: "调度已关闭",
+    poolReserve: "每号预留 {n}%",
+    poolOffFoot: "未扣除换号预留 · 仅供参考",
+    poolFootCombined: "1 Pro = 100% · 各池独立计额",
+    poolOff: "调度已关闭 · 仅供参考",
+    poolMissing: "暂无额度数据",
+    poolDetail: "点击查看双池明细",
+
+    sbPoolTitle: "账号池额度",
+    sbHostTitle: "宿主账号",
+    sbHostLabel: "宿主",
+    sbHostQuotaLabel: "额度",
+    sbExpand: "展开左侧卡片",
+    sbCollapse: "收起左侧卡片",
+    sbLauncherText: "额度",
+    sbLauncherShowTip: "显示左侧额度卡片",
+    sbLauncherHideTip: "隐藏左侧额度卡片",
+    sbSettingsTitle: "配置左侧额度卡片",
+
+    cfgTitleSidebar: "左侧额度卡片",
+    cfgStateCollapse: "收起",
+    cfgStateExpand: "展开",
+    cfgVisibleOn: "显示",
+    cfgVisibleOff: "隐藏",
+    cfgHideSidebar: "隐藏卡片",
+    cfgContentLabel: "显示内容",
+    cfgItemPool: "账号池",
+    cfgItemHost: "宿主账号",
+    cfgItemHostQuota: "宿主额度",
+    cfgFamilyLabel: "模型族",
+    cfgWindowLabel: "窗口",
+    cfgFollow: "跟随",
+    cfgBoth: "双池",
+    cfgWinBoth: "5h + 周",
+    cfgMembers: "可用数",
+    cfgSyncHint: "实时同步至 Studio",
+    cfgSaveFailed: "显示设置保存失败",
+
+    fileRevealFinder: "在 Finder 中显示",
+    fileRevealExplorer: "在文件资源管理器中显示",
+    fileRevealManager: "在文件管理器中显示",
+    fileOpen: "打开",
+    fileOpenProtected: "安全保护 · 请通过{manager}打开",
+    fileOpenWith: "打开方式",
+    fileOpenWithLoading: "正在读取可用应用…",
+    fileOpenWithEmpty: "未找到关联应用",
+    fileDefaultTag: "默认",
+    fileCopy: "复制文件",
+    fileCopyAll: "复制本条消息全部文件 ({count})",
+    fileCopyPath: "复制路径",
+    fileCopyContent: "复制文件内容",
+    fileSaveAs: "另存为…",
+    fileLoadingMeta: "读取中…",
+    fileNotFoundBadge: "未找到",
+    fileNotFoundHint: "本地文件已移动或不存在，仍可复制路径",
+    fileShiftHint: "Shift+右键打开原菜单",
+    fileActionFailed: "文件操作失败",
+    fileFinderName: "Finder",
+    fileExplorerName: "资源管理器",
+    fileManagerName: "文件管理器",
+
+    optPresetMinimal: "极简直给",
+    optPresetMinimalDesc: "一两句说清重点",
+    optPresetEngineering: "严谨开发",
+    optPresetEngineeringDesc: "复用代码，少乱改",
+    optPresetBugfix: "排障修 Bug",
+    optPresetBugfixDesc: "先找根因，别硬兜底",
+    optPresetReview: "只读审查",
+    optPresetReviewDesc: "只分析不改代码",
+    optPresetUi: "UI 与交互",
+    optPresetUiDesc: "排版、深浅色与适配",
+    optPresetWriting: "平实表达",
+    optPresetWritingDesc: "直接给结论，去套话",
+    optPresetAria: "提示词场景模板",
+    optPresetTip: "场景模板（可多选叠加）",
+    optPresetActiveTip: "场景模板（已选 {count} 项）",
+    optPresetCustomTip: "场景模板（已使用 Studio 自定义提示词，可临时叠加）",
+    optPresetDefaultTip: "场景模板（使用默认提示词，可多选叠加）",
+    optPresetTitle: "场景模板",
+    optPresetCount: "已选 {count}",
+    optPresetCustom: "已自定义",
+    optPresetCustomHint: "默认使用 Studio 中保存的自定义提示词，可临时叠加下方的场景。",
+    optPresetDefault: "通用默认",
+    optPresetDefaultHint: "未选场景时使用默认提示词。可同时选择多个场景。",
+    optPresetClear: "清空叠加",
+    optPresetReset: "恢复默认",
+    optPresetCustomCombine: "可临时叠加",
+    optPresetCombine: "可多选叠加",
+    optPresetModelTip: "在 Studio「客户端配置」中切换优化模型与自定义指令",
+    optPresetRun: "立即优化",
+
+    strategyFailover: "故障转移",
+    strategyResetFirst: "重置优先",
+    strategySticky: "粘性会话",
+    strategyRoundRobin: "负载均衡",
+    strategyOfficialDirect: "官方直连",
+    strategyGatewayRelay: "网关转发",
+    routeWeeklyReset: "按周重置时间优先",
+    routeSessionBinding: "沿用会话绑定",
+    routeNewBinding: "新建会话绑定",
+    routeModelScope: "按模型权限临时切号",
+    routeHostAccount: "使用宿主当前账号",
+    routeRelayOff: "未开轮换，直连宿主",
+    routeSchedulingOff: "调度已关，直连宿主",
+    routeSingleAccount: "单账号直连",
+    routeKeepBackup: "沿用备用接力",
+    routeRetryBackup: "异常重试，切换备用",
+    routePrimaryRestored: "主账号恢复，已切回",
+    routeUnbound: "轻量任务，不占绑定",
+    routeParentBinding: "跟随主会话账号",
+    routeLoadBalanced: "负载均衡轮询",
+    routeRetryBalanced: "异常重试，负载均衡",
+    routeCooldown: "全池冷却，启用保底",
+    routeRecoveryProbe: "冷却恢复试探",
+    routeCandidate: "按候选顺序分配",
+    routeFailover: "主账号暂不可用，切至备用账号",
+    routePoolRelay: "账号池接力",
+    routeProvider: "已由网关转换并路由至服务商",
+    routeRetriedSingle: "{reason}（已重试 {count} 次）",
+    routeRetriedPlural: "{reason}（已重试 {count} 次）"
+  };
+
+  HUD_I18N["en-US"] = {
+    newChat: "New Chat",
+    syncing: "Syncing",
+    sourceGatewayLive: "Gateway Live",
+    sourceLiveSync: "Live Sync",
+    sourceLocalEstimate: "Local Estimate",
+    sourceStreaming: "Streaming",
+    idle: "Idle",
+    idleFrom: "Idle · {src}",
+    running: "Running",
+    runningFrom: "Running · {src}",
+    runningFallback: "Session is executing a step",
+    replying: "Replying",
+
+    octopusTyping: "Got big plans?",
+    octopusWaiting: "Waiting…",
+    octopusThinking: "Thinking…",
+    octopusDeepThink: "Deep thinking · {sec}s",
+    octopusIdea: "Got it, on it!",
+    octopusReplying: "Replying…",
+    octopusReplySpeed: "Replying · {tps}",
+    octopusReplyTurbo: "Turbo · {tps}",
+    octopusWaitConfirm: "Confirm needed!",
+    octopusCompacting: "Compacting memory…",
+    octopusSwitching: "Switching account…",
+    octopusSwitched: "Switched account…",
+    octopusToolFallback: "Tool Call",
+    octopusWorking: "Working…",
+    octopusRetrying: "Retrying…",
+    octopusErrQuota: "Quota exhausted",
+    octopusErrRate: "Rate limited (429)",
+    octopusErrCtx: "Context full",
+    octopusErrAuth: "Auth failed",
+    octopusErrBusy: "Upstream busy",
+    octopusErrNet: "Network lost",
+    octopusErrGeneric: "Request failed",
+    octopusSubagentSingle: "1 subagent",
+    octopusSubagentRunning: "1 subagent running",
+    octopusSubagentParallel: "{count} subagents",
+    octopusSubagentBadge: "+{count} agents",
+
+    inProgressTitle: "{label} (in progress)",
+    currentSession: "Current Chat",
+    contextSafeSuffix: " (context preserved from last valid turn)",
+    alertContextOverflow: "Context Limit",
+    alertQuotaExhausted: "Quota Exhausted",
+    alertRateLimited: "Rate Limited (429)",
+    alertAuthError: "Auth Failed",
+    alertServiceUnavailable: "Upstream Busy",
+    alertNetworkError: "Network Error",
+    alertCanceled: "Canceled",
+    alertRetrying: "Retrying",
+    alertError: "Recent Error",
+
+    ctxTitle: "Context Window",
+    ctxUsedPct: "{pct} used",
+    ctxRatioTokens: "{used} / {limit}",
+    ctxFree: "Free",
+    ctxDimSystem: "System",
+    ctxDimTools: "Tools",
+    ctxDimMcp: "MCP",
+    ctxDimSkills: "Skills",
+    ctxDimMessages: "Messages",
+    ctxDimUser: "User",
+    ctxDimAssistant: "Assistant",
+    ctxDimThinking: "Thinking",
+    ctxDimSummaries: "Summaries",
+    ctxDimAttachments: "Attachments",
+    ctxCompactTip: "Compact threshold {val}",
+    ctxAttachments: "{count} ({tok})",
+    ctxInputLevel: "Input Level",
+    ctxUncachedInput: "Uncached Input",
+    ctxCacheHit: "Cache Hit",
+    ctxTurnOutput: "Turn Output",
+    ctxTurns: "Turns",
+    ctxCompactLimit: "Compact Limit",
+
+    usageFamilyGemini: "Gemini",
+    usageFamilyClaude: "Claude",
+    usageWeeklyLimit: "Weekly limit",
+    usageFiveHourShort: "5h",
+    usageWeeklyShort: "Wk",
+    usageFullWindow: "Full",
+    usageExhaustedPrefix: "Exhausted · ",
+    usageResetTodayAt: "Today {time}",
+    usageActivePool: "Active",
+    quotaPopTitle: "Account Quota",
+    quotaPopFoot: "Tracked per pool",
+    quotaJumpDispatch: "Dispatch & usage ›",
+    quotaClickTip: "Click for pools & resets",
+    usageResetsIn: "Resets in {time}",
+    usageResetsSoon: "Resets soon",
+    usageRelayedTip: "Served by {acc}",
+    usageDurDayHour: "{d}d {h}h",
+    usageDurDay: "{d}d",
+    usageDurHourMin: "{h}h {m}m",
+    usageDurHour: "{h}h",
+    usageDurMin: "{m}m",
+
+    turnShortSingle: "{count} turn",
+    turnShortPlural: "{count} turns",
+
+    foldExpandTitle: "Expand top bar",
+    foldCollapseTitle: "Collapse top bar",
+    foldTitle: "Session Overview",
+    foldClickExpand: "Expand",
+    foldIO: "In / Out",
+    foldCache: "Cache Hit",
+    foldUsageCost: "Total / Cost",
+    topFoldTitle: "Collapse top bar",
+    privacyEnableTitle: "Hide account email (privacy)",
+    privacyDisableTitle: "Privacy on (click to show email)",
+
+    dispatchAndUsage: "Dispatch & Usage",
+    routeModelLabel: "Called model",
+    routeUpstream: "Sent to",
+    routeResponse: "Response model",
+    routeUnknown: "Not recorded",
+    routeNotReported: "Not reported by upstream",
+    routeInternalModel: "Internal identifier",
+    relayAccountTip: "Host {host} ⇄ Served by {acc}",
+    availableQuotaTip: "Quota {val}",
+
+    totalUsage: "Total Usage",
+    totalCost: "Total Cost",
+    turnCost: "Turn {val}",
+    turnUsage: "Turn {val}",
+    sessionCost: "Session {val}",
+    tokenBreakdown: "Tokens",
+    colTurn: "Turn",
+    colSession: "Session",
+    kvUsage: "Usage",
+    kvCost: "Cost",
+    kvInput: "Input",
+    kvOutput: "Output",
+    kvCache: "Cache",
+    kvTtft: "TTFT",
+    kvDur: "Duration",
+    kvSpeed: "Speed",
+    statTtft: "TTFT",
+    statDur: "Duration",
+    statSpeed: "Speed",
+    statAvg: "Avg",
+    sessionAverages: "Current session averages",
+    topCtxTitle: "Context window usage (click for details)",
+
+    subagentHead: "Subagents",
+    subagentFoot: "Active Subagents",
+    subagentRunning: "Subagent Running",
+    subagentParallel: "{count} Agents",
+    subagentLiveTitle: "{label} (waiting for subagent result)",
+    subagentPillSingle: "{count} Subagent",
+    subagentPillPlural: "{count} Subagents",
+    subagentTriggerTitle: "View running subagents ({count})",
+    subagentActiveBadge: "{count} Running",
+    subagentDefaultName: "Subagent",
+    subagentStandbyDone: "Standby / Done",
+    subagentPolicyGlobalDefault: "Global Default",
+    subagentPolicyGlobalInherit: "Inherit Main",
+    subagentPolicyGlobalCustom: "Global Custom",
+    subagentPolicyRoleRule: "Role Rule",
+    subagentTokenCount: "{count} Tokens",
+    subagentUsageTip: "Subagents used {val} tokens",
+    subagentCostTip: "Subagents cost {val}",
+
+    liveElapsed: "Elapsed {val}",
+    inTitleFmt: "Uncached {uncached} · Cache read {cr} · Cache write {cw}",
+    uncachedNote: "Uncached {val}",
+    outThinking: "Incl. thinking {val}",
+    thinkNote: "Think {val}",
+    cacheHitShort: "Hit {cr}",
+    cacheWriteSuffix: " / Write {cw}",
+    cacheWriteLabel: "W {val}",
+    cacheWriteNote: "Write {val}",
+    cacheHitPctNote: "Hit {pct}%",
+    cacheHitPctWriteNote: "Hit {pct}% · W {cw}",
+    cacheWriteOnlyNote: "Write",
+    cacheHitRateSuffix: " · Hit rate {pct}%",
+    turnCacheWriteTip: "Turn cache write {val}",
+    sessCacheWriteTip: "Session cache write {val}",
+    ttftAvgTip: "Session avg TTFT {val}",
+    ttftTip: "TTFT {val}",
+    sessAvgTtftTip: "Session avg TTFT {val}",
+    tpsAvgTip: "No turn data, fallback to session output speed {val} tok/s",
+    tpsTip: "Output speed {val} tok/s",
+    tpsEstTip: "Post-first-chunk delivery estimate ≈{val} tok/s",
+    tpsWindowSuffix: " · {win} window",
+    tpsE2eSuffix: " · E2E effective rate {e2e} tok/s",
+    sessAvgTpsTip: "Session output speed P50 {val} tok/s",
+    sessP50BothTip: "Session output speed P50 · Exact {exact} tok/s ({en}) · Est. ≈{est} tok/s ({esn})",
+    sessP50ExactTip: "Session output speed P50 {val} tok/s ({n} exact)",
+    sessP50EstTip: "Session output speed P50 ≈{val} tok/s ({n} est.)",
+    durAvgSuffix: " (session avg)",
+    durAvgTip: "Session avg duration {val}",
+    durTip: "Duration {val}",
+    sessAvgDurTip: "Session avg duration {val}",
+    usageSessTip: "Session total {val} tokens",
+    usageTurnTip: "Turn live tokens",
+
+    stepsBoth: "{stepsText} · {reqsText}",
+    stepsBothTitle: "{stepsText}, {reqsText}",
+    stepsSingle: "{count} turn",
+    stepsPlural: "{count} turns",
+    reqsSingle: "{count} model call",
+    reqsPlural: "{count} model calls",
+    reqsShortSingle: "{count} call",
+    reqsShortPlural: "{count} calls",
+    stepsOnlyTitle: "User turns in this conversation · {count}",
+    reqsOnlyTitle: "Model calls in this conversation · {count}",
+
+    optDefaultMode: "Use the default lightweight model",
+    optLoading: "Polishing · Click to stop",
+    optSuccess: "Prompt polished",
+    optError: "Polish failed, click to retry",
+    optIdle: "Polish Prompt",
+    optAriaWithModel: "{title} ({model})",
+    optStopped: "Stopped prompt polish",
+    optEmptyInput: "Enter a prompt to polish first",
+    optEmptyResult: "No valid polished prompt returned",
+    optInputCleared: "Input cleared, skipped write-back",
+    optInputChanged: "Input changed, kept current text",
+    optCopiedFallback: "Could not auto-fill input. Polished prompt copied.",
+    optWriteFailed: "Could not auto-fill input, please retry",
+    optAlreadyClear: "Prompt is already clear",
+    optDone: "Prompt polished",
+    optUndoAction: "Undo",
+    optRestored: "Original draft restored",
+    optRestoreChanged: "Input changed, kept current text",
+    optRestoreFailed: "Could not restore original draft",
+    optFailed: "Prompt polish failed",
+    optTimeout: "Prompt polish timed out (60s). Check your Studio connection and retry.",
+    optInputTooLong: "Prompt too long (24,000 characters / 32KB max). Shorten it and retry.",
+
+    errHudUnmounted: "HUD unmounted",
+    errBridgeNotReady: "Studio Bridge not ready",
+    errBridgeTimeout: "Studio backend request timed out",
+    errParseReply: "Failed to parse backend response: {err}",
+    errRequestFailed: "Studio request failed",
+
+    poolUnit: "1 Pro = 100%",
+    poolTitle: "Account pool quota",
+    poolLabel: "{name}",
+    poolShortLabel: "{name}",
+    poolFullName: "{name} account pool",
+    poolMembers: "{count} available",
+    poolActiveBadge: "Active",
+    poolOffBadge: "Paused",
+    poolReserve: "{n}% reserved / account",
+    poolOffFoot: "Threshold not deducted · Reference only",
+    poolFootCombined: "1 Pro = 100% · Per pool",
+    poolOff: "Scheduling off · Reference only",
+    poolMissing: "No quota data",
+    poolDetail: "Click for pool details",
+
+    sbPoolTitle: "Account Pool",
+    sbHostTitle: "Host Account",
+    sbHostLabel: "Host",
+    sbHostQuotaLabel: "Quota",
+    sbExpand: "Expand sidebar card",
+    sbCollapse: "Collapse sidebar card",
+    sbLauncherText: "Quota",
+    sbLauncherShowTip: "Show sidebar quota card",
+    sbLauncherHideTip: "Hide sidebar quota card",
+    sbSettingsTitle: "Configure sidebar quota card",
+
+    cfgTitleSidebar: "Sidebar Quota Card",
+    cfgStateCollapse: "Compact",
+    cfgStateExpand: "Expanded",
+    cfgVisibleOn: "Show",
+    cfgVisibleOff: "Hide",
+    cfgHideSidebar: "Hide card",
+    cfgContentLabel: "Show",
+    cfgItemPool: "Pool",
+    cfgItemHost: "Host",
+    cfgItemHostQuota: "Host quota",
+    cfgFamilyLabel: "Family",
+    cfgWindowLabel: "Window",
+    cfgFollow: "Auto",
+    cfgBoth: "Both",
+    cfgWinBoth: "5h + Wk",
+    cfgMembers: "Count",
+    cfgSyncHint: "Synced with Studio",
+    cfgSaveFailed: "Could not save display settings",
+
+    fileRevealFinder: "Reveal in Finder",
+    fileRevealExplorer: "Show in File Explorer",
+    fileRevealManager: "Show in File Manager",
+    fileOpen: "Open",
+    fileOpenProtected: "Protected · Open via {manager}",
+    fileOpenWith: "Open With",
+    fileOpenWithLoading: "Loading apps…",
+    fileOpenWithEmpty: "No associated apps found",
+    fileDefaultTag: "Default",
+    fileCopy: "Copy File",
+    fileCopyAll: "Copy All Files in Message ({count})",
+    fileCopyPath: "Copy Path",
+    fileCopyContent: "Copy File Content",
+    fileSaveAs: "Save As…",
+    fileLoadingMeta: "Checking…",
+    fileNotFoundBadge: "Missing",
+    fileNotFoundHint: "File not found. You can still copy its path.",
+    fileShiftHint: "Shift+Right-Click for native menu",
+    fileActionFailed: "File action failed",
+    fileFinderName: "Finder",
+    fileExplorerName: "Explorer",
+    fileManagerName: "File Manager",
+
+    optPresetMinimal: "Ultra Brief",
+    optPresetMinimalDesc: "1-3 direct sentences",
+    optPresetEngineering: "Scoped Dev",
+    optPresetEngineeringDesc: "Reuse, no extra edits",
+    optPresetBugfix: "Root-Cause Fix",
+    optPresetBugfixDesc: "Root cause, no hacks",
+    optPresetReview: "Read-Only Review",
+    optPresetReviewDesc: "Audit without edits",
+    optPresetUi: "UI & UX",
+    optPresetUiDesc: "Layout & theme parity",
+    optPresetWriting: "Plain Writing",
+    optPresetWritingDesc: "Direct, plain wording",
+    optPresetAria: "Prompt scene presets",
+    optPresetTip: "Scene presets (combinable)",
+    optPresetActiveTip: "Scene presets ({count} active)",
+    optPresetCustomTip: "Scene presets (Studio custom active, combinable)",
+    optPresetDefaultTip: "Scene presets (Default active, combinable)",
+    optPresetTitle: "Scene Presets",
+    optPresetCount: "{count} active",
+    optPresetCustom: "Custom",
+    optPresetCustomHint: "Your custom Studio prompt is active. Select scenes below to combine them.",
+    optPresetDefault: "Default",
+    optPresetDefaultHint: "The default prompt applies when no scenes are selected. You can combine multiple scenes.",
+    optPresetClear: "Clear",
+    optPresetReset: "Use Default",
+    optPresetCustomCombine: "Combinable",
+    optPresetCombine: "Combinable",
+    optPresetModelTip: "Change model or custom prompt in Studio Client Config",
+    optPresetRun: "Polish Now",
+
+    strategyFailover: "Failover",
+    strategyResetFirst: "Reset First",
+    strategySticky: "Sticky Session",
+    strategyRoundRobin: "Round Robin",
+    strategyOfficialDirect: "Official Direct",
+    strategyGatewayRelay: "Gateway Relay",
+    routeWeeklyReset: "Earliest weekly reset",
+    routeSessionBinding: "Session binding",
+    routeNewBinding: "New session binding",
+    routeModelScope: "Temp account for model scope",
+    routeHostAccount: "Client active account",
+    routeRelayOff: "Relay off · host",
+    routeSchedulingOff: "Scheduling off · host",
+    routeSingleAccount: "Single account",
+    routeKeepBackup: "Keeping backup relay",
+    routeRetryBackup: "Retry · next backup",
+    routePrimaryRestored: "Primary restored",
+    routeUnbound: "Lightweight · unbound",
+    routeParentBinding: "Parent session binding",
+    routeLoadBalanced: "Load balanced",
+    routeRetryBalanced: "Retry · load balanced",
+    routeCooldown: "All cooling · fallback",
+    routeRecoveryProbe: "Recovery probe",
+    routeCandidate: "Fallback candidate",
+    routeFailover: "Failover · backup",
+    routePoolRelay: "Account pool relay",
+    routeProvider: "Converted and routed via provider",
+    routeRetriedSingle: "{reason} (retried {count} time)",
+    routeRetriedPlural: "{reason} (retried {count} times)"
+  };
+
   var HUD_ATTR = "data-studio-hud";
   var HUD_TOP_ATTR = "data-studio-hud-top";
   var STYLE_ID = "agy-studio-hud-style";
@@ -72,24 +951,6 @@
     } catch (_) {
       // 忽略旧实例卸载异常
     }
-  }
-
-  function normalizeHudLang(raw) {
-    return String(raw || "").trim().toLowerCase().indexOf("en") === 0 ? "en-US" : "zh-CN";
-  }
-
-  function readInitialHudLang() {
-    try {
-      if (typeof window !== "undefined" && window.__studioHudLang) {
-        return normalizeHudLang(window.__studioHudLang);
-      }
-      if (typeof globalThis !== "undefined" && globalThis.__studioHudLang) {
-        return normalizeHudLang(globalThis.__studioHudLang);
-      }
-    } catch (_) {
-      // 忽略全局语言读取异常
-    }
-    return "zh-CN";
   }
 
   var state = {
@@ -1094,541 +1955,6 @@
     return "";
   }
 
-  var HUD_I18N = {
-    "zh-CN": {
-      newChat: "新会话",
-      syncing: "同步中",
-      idle: "空闲中",
-      idleFrom: "空闲中 · 来源 {src}",
-      running: "运行中",
-      runningFrom: "运行中 · 来源 {src}",
-      runningFallback: "正在执行",
-      replying: "生成回复",
-      octopusTyping: "准备干点什么大事？",
-      octopusWaiting: "等待响应…",
-      octopusThinking: "思考中…",
-      octopusDeepThink: "深度思考 · {sec}s", octopusIdea: "想到了，开干", octopusReplying: "输出中…",
-      octopusReplySpeed: "输出中 · {tps}", octopusReplyTurbo: "飙速输出 · {tps}", octopusWaitConfirm: "等你确认！",
-      octopusCompacting: "整理记忆中…", octopusSwitching: "换号重试中…", octopusSwitched: "已切号续跑…",
-      octopusToolFallback: "调用工具", octopusWorking: "执行中…", octopusRetrying: "重试中…",
-      octopusErrQuota: "额度见底了", octopusErrRate: "限流了 (429)", octopusErrCtx: "上下文满了", octopusErrAuth: "鉴权失效",
-      octopusErrBusy: "上游繁忙", octopusErrNet: "网络断了", octopusErrGeneric: "出错了",
-      octopusSubagentSingle: "1 个子代理", octopusSubagentRunning: "1 个子代理运行中",
-      octopusSubagentParallel: "{count} 个子代理并行", octopusSubagentBadge: "+{count} 子代理",
-      inProgressTitle: "{label}（进行中）",
-      boundLabel: "已绑定",
-      currentSession: "当前会话",
-      contextSafeSuffix: "（已保留上轮上下文）",
-      alertContextOverflow: "上下文超限",
-      alertQuotaExhausted: "额度耗尽",
-      alertRateLimited: "限流 (429)",
-      alertAuthError: "鉴权失败",
-      alertServiceUnavailable: "上游繁忙",
-      alertNetworkError: "网络中断",
-      alertCanceled: "已取消",
-      alertRetrying: "重试中",
-      alertError: "最近异常",
-      ctxTitle: "上下文",
-      ctxUsed: "已用",
-      ctxLimit: "上限",
-      ctxRemaining: "剩余",
-      ctxUsedPct: "已用 {pct}",
-      ctxRatioTokens: "{used} / {limit}",
-      ctxFree: "剩余",
-      ctxDimSystem: "系统提示",
-      ctxDimTools: "工具",
-      ctxDimMcp: "MCP",
-      ctxDimSkills: "技能",
-      ctxDimMessages: "对话",
-      ctxDimUser: "用户",
-      ctxDimAssistant: "助手",
-      ctxDimThinking: "思考",
-      ctxDimSummaries: "摘要",
-      ctxDimAttachments: "附件",
-      ctxBreakdown: "占比明细",
-      ctxUsageCol: "占用",
-      ctxCompactTip: "压缩阈值 {val}",
-      ctxAttachments: "{count} 个 ({tok})",
-      ctxInputLevel: "输入量",
-      ctxUncachedInput: "未缓存输入",
-      ctxCacheHit: "缓存命中",
-      ctxTurnOutput: "本轮输出",
-      ctxTurns: "对话轮数",
-      ctxCompactLimit: "压缩阈值",
-      usageTitle: "额度",
-      usageFamilyGemini: "Gemini",
-      usageFamilyClaude: "Claude",
-      usageWeeklyLimit: "周额度",
-      usageWeeklyShort: "周",
-      usageFiveHourLimit: "5 小时额度",
-      usageFullWindow: "满额",
-      usageExhaustedPrefix: "已用完 · ",
-      usageResetTodayAt: "今天 {time}",
-      usageActivePool: "当前",
-      quotaPopTitle: "账号额度",
-      quotaPopFoot: "各池独立计额",
-      quotaJumpDispatch: "调度与用量 ›",
-      quotaClickTip: "查看各池余量与重置时间",
-      usageLeft: "剩余 {pct}",
-      usageResetsIn: "{time}后重置",
-      usageResetsSoon: "即将重置",
-      usageRelayedTip: "当前使用 {acc}",
-      usageDurDayHour: "{d} 天 {h} 小时",
-      usageDurDay: "{d} 天",
-      usageDurHourMin: "{h} 小时 {m} 分",
-      usageDurHour: "{h} 小时",
-      usageDurMin: "{m} 分",
-      turnShortSingle: "{count} 轮",
-      turnShortPlural: "{count} 轮",
-      foldExpandTitle: "展开顶栏",
-      foldCollapseTitle: "收起顶栏",
-      foldTitle: "会话概览",
-      foldClickExpand: "展开",
-      foldIO: "输入 / 输出",
-      foldCache: "缓存命中",
-      foldUsageCost: "累计用量 / 费用",
-      topFoldTitle: "收起顶栏",
-      privacyEnableTitle: "隐藏邮箱（一键隐私）",
-      privacyDisableTitle: "隐私已开，点此显示完整邮箱",
-      dispatchAndUsage: "调度与用量",
-      routeModelLabel: "调用模型",
-      routeUpstream: "实际发往",
-      routeResponse: "实际响应",
-      routeUnknown: "未记录",
-      routeNotReported: "上游未回报",
-      routeInternalModel: "内部标识",
-      relayAccountTip: "宿主 {host} ⇄ 实际 {acc}",
-      availableQuotaTip: "可用额度 {val}",
-      totalUsage: "总用量",
-      totalCost: "累计费用",
-      turnCost: "本轮 {val}",
-      turnUsage: "本轮 {val}",
-      sessionCost: "会话累计 {val}",
-      tokenBreakdown: "用量明细",
-      colTurn: "本轮",
-      colSession: "会话累计",
-      kvUsage: "用量",
-      kvCost: "费用",
-      kvInput: "输入",
-      kvOutput: "输出",
-      kvCache: "缓存",
-      kvTtft: "TTFT",
-      kvDur: "耗时",
-      kvSpeed: "速率",
-      statTtft: "首字",
-      statDur: "耗时",
-      statSpeed: "速率",
-      statAvg: "均值",
-      sessionAverages: "当前会话均值",
-      topCtxTitle: "上下文占用，点击看明细",
-      subagentHead: "运行中的子代理",
-      subagentFoot: "子代理合计",
-      subagentRunning: "子代理运行中",
-      subagentParallel: "{count} 代理并行",
-      subagentLiveTitle: "{label}（等待子代理返回）",
-      subagentPillSingle: "{count} 个子代理",
-      subagentPillPlural: "{count} 个子代理",
-      subagentTriggerTitle: "{count} 个子代理运行中，点击展开",
-      subagentActiveBadge: "{count} 运行中",
-      subagentDefaultName: "子代理",
-      subagentStandbyDone: "已完成",
-      subagentPolicyGlobalDefault: "全局默认",
-      subagentPolicyGlobalInherit: "跟随主会话",
-      subagentPolicyGlobalCustom: "全局指定",
-      subagentPolicyRoleRule: "角色规则",
-      subagentUsageTip: "子代理累计消耗 {val} Tokens",
-      subagentCostTip: "子代理累计费用 {val}",
-      liveElapsed: "已耗时 {val}",
-      inTitleFmt: "未缓存 {uncached} · 缓存读取 {cr} · 缓存写入 {cw}",
-      uncachedNote: "未缓存 {val}",
-      outThinking: "含思考 {val}",
-      thinkNote: "思考 {val}",
-      cacheHitShort: "命中 {cr}",
-      cacheWriteSuffix: " / 写入 {cw}",
-      cacheWriteLabel: "写 {val}",
-      cacheReadShort: "读 {val}",
-      cacheWriteNote: "写入 {val}",
-      cacheHitPctNote: "命中 {pct}%",
-      cacheHitPctWriteNote: "命中 {pct}% · 写 {cw}",
-      cacheWriteOnlyNote: "写入",
-      cacheHitRateSuffix: " · 命中率 {pct}%",
-      turnCacheWriteTip: "本轮写入缓存 {val}",
-      sessCacheWriteTip: "累计写入缓存 {val}",
-      ttftAvgTip: "当前会话平均首字延迟 {val}",
-      ttftTip: "首字延迟 {val}",
-      sessAvgTtftTip: "会话平均首字 {val}",
-      tpsAvgTip: "本轮暂无数据，按会话均值 {val} tok/s",
-      tpsTip: "输出速率 {val} tok/s",
-      tpsEstTip: "估算速率 ≈{val} tok/s",
-      tpsWindowSuffix: " · 采样 {win}",
-      tpsE2eSuffix: " · 全程均速 {e2e} tok/s",
-      sessAvgTpsTip: "会话速率中位数 {val} tok/s",
-      sessP50BothTip: "会话速率 P50 · 实测 {exact} ({en}) · 估算 ≈{est} ({esn}) tok/s",
-      sessP50ExactTip: "会话速率 P50 {val} tok/s（实测 {n} 条）",
-      sessP50EstTip: "会话速率 P50 ≈{val} tok/s（估算 {n} 条）",
-      durAvgSuffix: " (会话均值)",
-      durAvgTip: "当前会话平均耗时 {val}",
-      durTip: "总耗时 {val}",
-      sessAvgDurTip: "会话平均耗时 {val}",
-      usageSessTip: "本会话累计 {val} Tokens",
-      usageTurnTip: "本轮实时 Tokens",
-      stepsBoth: "{stepsText} · {reqsText}",
-      stepsBothTitle: "{steps} 轮对话，共调用模型 {reqs} 次",
-      stepsSingle: "{count} 轮对话",
-      stepsPlural: "{count} 轮对话",
-      reqsSingle: "{count} 次模型调用",
-      reqsPlural: "{count} 次模型调用",
-      reqsShortSingle: "{count} 次调用",
-      reqsShortPlural: "{count} 次调用",
-      stepsOnlyTitle: "共 {count} 轮对话",
-      reqsOnlyTitle: "共调用模型 {count} 次",
-      optDefaultMode: "默认轻量模型",
-      optLoading: "优化中 · 点击停止",
-      optSuccess: "提示词已优化",
-      optError: "优化失败，点击重试",
-      optIdle: "优化提示词",
-      optAriaWithModel: "{title}（{model}）",
-      optStopped: "已停止优化",
-      optEmptyInput: "先写点内容再优化",
-      optEmptyResult: "没拿到优化结果",
-      optInputCleared: "输入框空了，没写回",
-      optInputChanged: "刚改过内容，保留当前输入",
-      optCopiedFallback: "没能直接写回，结果已复制",
-      optWriteFailed: "没能写回输入框，再试一次",
-      optAlreadyClear: "这段已经挺清楚，不用改",
-      optDone: "提示词已优化",
-      optUndoAction: "还原",
-      optRestored: "已还原原草稿",
-      optRestoreChanged: "刚改过内容，保留当前输入",
-      optRestoreFailed: "没能还原原草稿",
-      optFailed: "优化失败",
-      optTimeout: "优化超时（60 秒），看看 Studio 连着没，再试一次",
-      optInputTooLong: "字数超了（上限 24000 字 / 32KB），删减一点再试",
-      errHudUnmounted: "HUD 已卸载",
-      errBridgeNotReady: "还没连上 Studio",
-      errBridgeTimeout: "请求 Studio 超时",
-      errParseReply: "响应解析失败：{err}",
-      errRequestFailed: "Studio 处理失败"
-    },
-    "en-US": {
-      newChat: "New Chat",
-      syncing: "Syncing",
-      idle: "Idle",
-      idleFrom: "Idle · {src}",
-      running: "Running",
-      runningFrom: "Running · {src}",
-      runningFallback: "Session is executing a step",
-      replying: "Replying",
-      octopusTyping: "Got big plans?",
-      octopusWaiting: "Waiting…",
-      octopusThinking: "Thinking…",
-      octopusDeepThink: "Deep thinking · {sec}s", octopusIdea: "Got it, on it!", octopusReplying: "Replying…",
-      octopusReplySpeed: "Replying · {tps}", octopusReplyTurbo: "Turbo · {tps}", octopusWaitConfirm: "Confirm needed!",
-      octopusCompacting: "Compacting memory…", octopusSwitching: "Switching account…", octopusSwitched: "Switched account…",
-      octopusToolFallback: "Tool Call", octopusWorking: "Working…", octopusRetrying: "Retrying…",
-      octopusErrQuota: "Quota exhausted", octopusErrRate: "Rate limited (429)", octopusErrCtx: "Context full", octopusErrAuth: "Auth failed",
-      octopusErrBusy: "Upstream busy", octopusErrNet: "Network lost", octopusErrGeneric: "Request failed",
-      octopusSubagentSingle: "1 subagent", octopusSubagentRunning: "1 subagent running",
-      octopusSubagentParallel: "{count} subagents", octopusSubagentBadge: "+{count} agents",
-      inProgressTitle: "{label} (in progress)",
-      boundLabel: "Bound",
-      currentSession: "Current Chat",
-      contextSafeSuffix: " (context preserved from last valid turn)",
-      alertContextOverflow: "Context Limit",
-      alertQuotaExhausted: "Quota Exhausted",
-      alertRateLimited: "Rate Limited (429)",
-      alertAuthError: "Auth Failed",
-      alertServiceUnavailable: "Upstream Busy",
-      alertNetworkError: "Network Error",
-      alertCanceled: "Canceled",
-      alertRetrying: "Retrying",
-      alertError: "Recent Error",
-      ctxTitle: "Context Window",
-      ctxUsed: "Used",
-      ctxLimit: "Limit",
-      ctxRemaining: "Remaining",
-      ctxUsedPct: "{pct} used",
-      ctxRatioTokens: "{used} / {limit}",
-      ctxFree: "Free",
-      ctxDimSystem: "System",
-      ctxDimTools: "Tools",
-      ctxDimMcp: "MCP",
-      ctxDimSkills: "Skills",
-      ctxDimMessages: "Messages",
-      ctxDimUser: "User",
-      ctxDimAssistant: "Assistant",
-      ctxDimThinking: "Thinking",
-      ctxDimSummaries: "Summaries",
-      ctxDimAttachments: "Attachments",
-      ctxBreakdown: "Breakdown",
-      ctxUsageCol: "Tokens",
-      ctxCompactTip: "Compact threshold {val}",
-      ctxAttachments: "{count} ({tok})",
-      ctxInputLevel: "Input Level",
-      ctxUncachedInput: "Uncached Input",
-      ctxCacheHit: "Cache Hit",
-      ctxTurnOutput: "Turn Output",
-      ctxTurns: "Turns",
-      ctxCompactLimit: "Compact Limit",
-      usageTitle: "Usage",
-      usageFamilyGemini: "Gemini",
-      usageFamilyClaude: "Claude",
-      usageWeeklyLimit: "Weekly limit",
-      usageWeeklyShort: "Wk",
-      usageFiveHourLimit: "5-hour limit",
-      usageFullWindow: "Full",
-      usageExhaustedPrefix: "Exhausted · ",
-      usageResetTodayAt: "Today {time}",
-      usageActivePool: "Active",
-      quotaPopTitle: "Account Quota",
-      quotaPopFoot: "Tracked per pool",
-      quotaJumpDispatch: "Dispatch & usage ›",
-      quotaClickTip: "Click for pools & resets",
-      usageLeft: "{pct} left",
-      usageResetsIn: "Resets in {time}",
-      usageResetsSoon: "Resets soon",
-      usageRelayedTip: "Served by {acc}",
-      usageDurDayHour: "{d}d {h}h",
-      usageDurDay: "{d}d",
-      usageDurHourMin: "{h}h {m}m",
-      usageDurHour: "{h}h",
-      usageDurMin: "{m}m",
-      turnShortSingle: "{count} turn",
-      turnShortPlural: "{count} turns",
-      foldExpandTitle: "Expand top bar",
-      foldCollapseTitle: "Collapse top bar",
-      foldTitle: "Session Overview",
-      foldClickExpand: "Expand",
-      foldIO: "In / Out",
-      foldCache: "Cache Hit",
-      foldUsageCost: "Total / Cost",
-      topFoldTitle: "Collapse top bar",
-      privacyEnableTitle: "Hide account email (privacy)",
-      privacyDisableTitle: "Privacy on (click to show email)",
-      dispatchAndUsage: "Dispatch & Usage",
-      routeModelLabel: "Called model",
-      routeUpstream: "Sent to",
-      routeResponse: "Response model",
-      routeUnknown: "Not recorded",
-      routeNotReported: "Not reported by upstream",
-      routeInternalModel: "Internal identifier",
-      relayAccountTip: "Host {host} ⇄ Served by {acc}",
-      availableQuotaTip: "Quota {val}",
-      totalUsage: "Total Usage",
-      totalCost: "Total Cost",
-      turnCost: "Turn {val}",
-      turnUsage: "Turn {val}",
-      sessionCost: "Session {val}",
-      tokenBreakdown: "Tokens",
-      colTurn: "Turn",
-      colSession: "Session",
-      kvUsage: "Usage",
-      kvCost: "Cost",
-      kvInput: "Input",
-      kvOutput: "Output",
-      kvCache: "Cache",
-      kvTtft: "TTFT",
-      kvDur: "Duration",
-      kvSpeed: "Speed",
-      statTtft: "TTFT",
-      statDur: "Duration",
-      statSpeed: "Speed",
-      statAvg: "Avg",
-      sessionAverages: "Current session averages",
-      topCtxTitle: "Context window usage (click for details)",
-      subagentHead: "Subagents",
-      subagentFoot: "Active Subagents",
-      subagentRunning: "Subagent Running",
-      subagentParallel: "{count} Agents",
-      subagentLiveTitle: "{label} (waiting for subagent result)",
-      subagentPillSingle: "{count} Subagent",
-      subagentPillPlural: "{count} Subagents",
-      subagentTriggerTitle: "{count} subagent(s) running, click for details",
-      subagentActiveBadge: "{count} Running",
-      subagentDefaultName: "Subagent",
-      subagentStandbyDone: "Standby / Done",
-      subagentPolicyGlobalDefault: "Global Default",
-      subagentPolicyGlobalInherit: "Inherit Main",
-      subagentPolicyGlobalCustom: "Global Custom",
-      subagentPolicyRoleRule: "Role Rule",
-      subagentUsageTip: "Subagents used {val} tokens",
-      subagentCostTip: "Subagents cost {val}",
-      liveElapsed: "Elapsed {val}",
-      inTitleFmt: "Uncached {uncached} · Cache read {cr} · Cache write {cw}",
-      uncachedNote: "Uncached {val}",
-      outThinking: "Incl. thinking {val}",
-      thinkNote: "Think {val}",
-      cacheHitShort: "Hit {cr}",
-      cacheWriteSuffix: " / Write {cw}",
-      cacheWriteLabel: "W {val}",
-      cacheReadShort: "R {val}",
-      cacheWriteNote: "Write {val}",
-      cacheHitPctNote: "Hit {pct}%",
-      cacheHitPctWriteNote: "Hit {pct}% · W {cw}",
-      cacheWriteOnlyNote: "Write",
-      cacheHitRateSuffix: " · Hit rate {pct}%",
-      turnCacheWriteTip: "Turn cache write {val}",
-      sessCacheWriteTip: "Session cache write {val}",
-      ttftAvgTip: "Session avg TTFT {val}",
-      ttftTip: "TTFT {val}",
-      sessAvgTtftTip: "Session avg TTFT {val}",
-      tpsAvgTip: "No turn data, fallback to session output speed {val} tok/s",
-      tpsTip: "Output speed {val} tok/s",
-      tpsEstTip: "Post-first-chunk delivery estimate ≈{val} tok/s",
-      tpsWindowSuffix: " · {win} window",
-      tpsE2eSuffix: " · E2E effective rate {e2e} tok/s",
-      sessAvgTpsTip: "Session output speed P50 {val} tok/s",
-      sessP50BothTip: "Session output speed P50 · Exact {exact} tok/s ({en}) · Est. ≈{est} tok/s ({esn})",
-      sessP50ExactTip: "Session output speed P50 {val} tok/s ({n} exact)",
-      sessP50EstTip: "Session output speed P50 ≈{val} tok/s ({n} est.)",
-      durAvgSuffix: " (session avg)",
-      durAvgTip: "Session avg duration {val}",
-      durTip: "Duration {val}",
-      sessAvgDurTip: "Session avg duration {val}",
-      usageSessTip: "Session total {val} tokens",
-      usageTurnTip: "Turn live tokens",
-      stepsBoth: "{stepsText} · {reqsText}",
-      stepsBothTitle: "{stepsText}, {reqsText}",
-      stepsSingle: "{count} turn",
-      stepsPlural: "{count} turns",
-      reqsSingle: "{count} model call",
-      reqsPlural: "{count} model calls",
-      reqsShortSingle: "{count} call",
-      reqsShortPlural: "{count} calls",
-      stepsOnlyTitle: "{count} user turn(s) in this conversation",
-      reqsOnlyTitle: "{count} model call(s) in this conversation",
-      optDefaultMode: "Use the default lightweight model",
-      optLoading: "Polishing · Click to stop",
-      optSuccess: "Prompt polished",
-      optError: "Polish failed, click to retry",
-      optIdle: "Polish Prompt",
-      optAriaWithModel: "{title} ({model})",
-      optStopped: "Stopped prompt polish",
-      optEmptyInput: "Enter a prompt to polish first",
-      optEmptyResult: "No valid polished prompt returned",
-      optInputCleared: "Input cleared, skipped write-back",
-      optInputChanged: "Input changed, kept current text",
-      optCopiedFallback: "Could not auto-fill input; polished prompt copied",
-      optWriteFailed: "Could not auto-fill input, please retry",
-      optAlreadyClear: "Prompt is already clear",
-      optDone: "Prompt polished",
-      optUndoAction: "Undo",
-      optRestored: "Original draft restored",
-      optRestoreChanged: "Input changed, kept current text",
-      optRestoreFailed: "Could not restore original draft",
-      optFailed: "Prompt polish failed",
-      optTimeout: "Prompt polish timed out (60s); check Studio connection and retry",
-      optInputTooLong: "Prompt is too long (limit: 24,000 chars / 32KB); shorten it and retry",
-      errHudUnmounted: "HUD unmounted",
-      errBridgeNotReady: "Studio Bridge not ready",
-      errBridgeTimeout: "Studio backend request timed out",
-      errParseReply: "Failed to parse backend response: {err}",
-      errRequestFailed: "Studio request failed"
-    }
-  };
-
-  function tHud(key, vars) {
-    var dict = HUD_I18N[state.language] || HUD_I18N["zh-CN"];
-    var tpl = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : HUD_I18N["zh-CN"][key];
-    if (tpl === undefined) {
-      return String(key || "");
-    }
-    var out = String(tpl);
-    if (vars && typeof vars === "object") {
-      Object.keys(vars).forEach(function (k) {
-        out = out.split("{" + k + "}").join(vars[k] === undefined || vars[k] === null ? "" : String(vars[k]));
-      });
-    }
-    return out;
-  }
-
-  function applySingleI18nBinding(binding) {
-    if (!binding || !binding.node) {
-      return;
-    }
-    var val = tHud(binding.key);
-    if (binding.attr) {
-      if (binding.attr === "title") {
-        if (binding.node.title !== val) {
-          binding.node.title = val;
-        }
-      } else {
-        binding.node.setAttribute(binding.attr, val);
-      }
-      return;
-    }
-    setTextIfChanged(binding.node, val);
-  }
-
-  function bindI18n(node, key, attr) {
-    if (!node) {
-      return node;
-    }
-    var binding = { node: node, key: key, attr: attr || "" };
-    state.i18nBindings.push(binding);
-    applySingleI18nBinding(binding);
-    return node;
-  }
-
-  function pruneDetachedI18nBindings() {
-    if (!Array.isArray(state.i18nBindings) || state.i18nBindings.length === 0) {
-      return;
-    }
-    var kept = [];
-    for (var i = 0; i < state.i18nBindings.length; i += 1) {
-      var item = state.i18nBindings[i];
-      if (item && item.node && item.node.isConnected !== false) {
-        kept.push(item);
-      }
-    }
-    state.i18nBindings = kept;
-  }
-
-  function applyLanguageBindings() {
-    for (var i = 0; i < state.i18nBindings.length; i += 1) {
-      applySingleI18nBinding(state.i18nBindings[i]);
-    }
-    if (typeof applyCollapseState === "function") {
-      applyCollapseState(state.topCollapsed);
-    }
-    if (typeof syncOptimizeBtnForCurrentConv === "function") {
-      syncOptimizeBtnForCurrentConv(state.observedFooter);
-    }
-    if (typeof syncPrivacyButtonState === "function") {
-      syncPrivacyButtonState(detectHostPrivacyMode(state.metrics));
-    }
-  }
-
-  function setHudLanguage(rawLang, shouldRerender) {
-    if (!rawLang) {
-      return false;
-    }
-    var next = normalizeHudLang(rawLang);
-    try {
-      if (typeof window !== "undefined") {
-        window.__studioHudLang = next;
-      }
-    } catch (_) {
-      // 忽略全局属性写入异常
-    }
-    if (next === state.language) {
-      return false;
-    }
-    state.language = next;
-    if (state.metrics && typeof state.metrics === "object") {
-      state.metrics.language = next;
-    }
-    applyLanguageBindings();
-    if (shouldRerender !== false && state.els) {
-      if (state.metrics) {
-        scheduleRenderMetrics(state.metrics);
-      } else if (typeof resetHUDToEmpty === "function") {
-        resetHUDToEmpty(detectConversationId(state.observedFooter));
-      }
-    }
-    return true;
-  }
-
   function nextBridgeReqId() {
     return "hud-" + (++state.reqSeq) + "-" + Date.now();
   }
@@ -1720,16 +2046,10 @@
     if (!parsed || typeof parsed !== "object" || parsed.kind) {
       return;
     }
-    var incomingLang = pick(parsed, "language");
+    setHudLanguage(pick(parsed, "language"));
     if (parsed.request_refresh === true || parsed.requestRefresh === true) {
-      if (incomingLang) {
-        setHudLanguage(incomingLang, true);
-      }
       requestMetrics(true);
       return;
-    }
-    if (incomingLang) {
-      setHudLanguage(incomingLang, false);
     }
     var targetConv = sanitizeConvId(pick(parsed, "conversation_id", "conversationId") || "");
     var currentConv = detectConversationId();
@@ -1844,11 +2164,10 @@
   }
 
   function normalizePetLocale(raw) {
-    var cleaned = String(raw || "").trim().replace(/[.@:].*$/, "").replace(/_/g, "-").toLowerCase();
+    var cleaned = hudLocaleTag(raw);
     if (!cleaned) return "";
     var parts = cleaned.split("-");
     var p = parts[0];
-    if (p === "en") return "en";
     if (p === "zh") {
       for (var i = 1; i < parts.length; i++) {
         if (parts[i] === "tw" || parts[i] === "hk" || parts[i] === "mo" || parts[i] === "hant") return "zh-TW";
@@ -1857,27 +2176,14 @@
     }
     if (p === "ja" || p === "ko" || p === "fr" || p === "de" || p === "es" || p === "ru") return p;
     if (p === "pt") return "pt-BR";
-    return "";
+    return "en";
   }
 
   function petLocaleFallbackChain() {
-    var chain = [];
-    var push = function (loc) {
-      if (loc && chain.indexOf(loc) < 0) chain.push(loc);
-    };
-    // 1. 优先采用后端按 Studio 语言统一下发的 pet_locale，确保壁纸、预设名与精灵同屏完全一致
-    var resolved = state.petLocale || "";
-    if (resolved) {
-      push(resolved);
-      if (resolved === "zh-TW") push("zh-CN");
-      push("en");
-      return chain;
-    }
-    // 2. 兼容未下发 pet_locale 的旧版后端或隔离单测：按当前 Studio/HUD 语言回退
-    var uiLang = state.language === "en-US" ? "en" : "zh-CN";
-    push(uiLang);
-    push("en");
-    return chain;
+    // 主题语言由当前窗口的 get_metrics 指定，旧宿主未下发时才跟随 HUD。
+    var locale = state.petLocale || normalizePetLocale(state.language);
+    if (locale === "zh-TW") return [locale, "zh-CN", "en"];
+    return locale === "en" ? ["en"] : [locale, "en"];
   }
 
   function lookupPetCaption(map, chain, key) {
@@ -1895,13 +2201,7 @@
     var tpl = lookupPetCaption(pet && pet.stage && pet.stage.captions, chain, customKey) ||
       lookupPetCaption(pet && pet.slot && pet.slot.captions, chain, customKey);
     if (!tpl) return fallbackKey ? tHud(fallbackKey, vars) : "";
-    var out = String(tpl);
-    if (vars && typeof vars === "object") {
-      Object.keys(vars).forEach(function (k) {
-        out = out.split("{" + k + "}").join(vars[k] === undefined || vars[k] === null ? "" : String(vars[k]));
-      });
-    }
-    return out;
+    return formatHudMessage(String(tpl), vars);
   }
 
   function buildSubagentSkinPool(resolved, theme, stageIndex) {
@@ -2023,13 +2323,10 @@
 
     if (promoted) {
       triggerOctopusTransition(pet, "wake");
-      var upText = petCaption("stageUp");
-      if (upText) {
-        pet.stageUpText = upText;
+      if (petCaption("stageUp")) {
         clearTimeout(pet.stageUpTimer);
         pet.stageUpTimer = setTimeout(function () {
           pet.stageUpTimer = null;
-          pet.stageUpText = "";
           if (state.octopus === pet) syncOctopus();
         }, 3200);
       }
@@ -2037,7 +2334,6 @@
       // 上下文压缩后回退低阶（回春）：清除残余晋级提示并给一个轻柔过渡。
       clearTimeout(pet.stageUpTimer);
       pet.stageUpTimer = null;
-      pet.stageUpText = "";
       triggerOctopusTransition(pet, "shift");
     }
   }
@@ -2179,7 +2475,7 @@
     var tps = fallback ? 0 : numVal(pick(perf, "tokens_per_second", "tokensPerSecond", "tps"), 0);
     if (tps <= 0) return { rate: 1.45, turbo: false, text: "" };
     var est = Boolean(pick(perf, "tps_estimated", "tpsEstimated"));
-    var fmt = (est ? "≈" : "") + (tps >= 100 ? Math.round(tps) : tps.toFixed(1)) + " t/s";
+    var fmt = (est ? "≈" : "") + formatCompactTps(tps);
     if (tps >= 100) return { rate: 2.15, turbo: true, text: petCaption("replyTurbo", "octopusReplyTurbo", { tps: fmt }) };
     if (tps >= 35) return { rate: 1.55, turbo: false, text: petCaption("replySpeed", "octopusReplySpeed", { tps: fmt }) };
     return { rate: 1.15, turbo: false, text: petCaption("replySpeed", "octopusReplySpeed", { tps: fmt }) };
@@ -2187,9 +2483,10 @@
 
   function octopusCaptionState(pet, perf, routing, subs) {
     var activity = pet.activity;
+    var stageUpText = pet.stageUpTimer && petCaption("stageUp");
     if (!activity) {
-      if (pet.alertText) return { text: pet.alertText, sub: "", idea: false, tone: "danger" };
-      if (pet.stageUpText) return { text: pet.stageUpText, sub: "", idea: true, tone: "" };
+      if (pet.alertKeys) return { text: petCaption(pet.alertKeys[0], pet.alertKeys[1]), sub: "", idea: false, tone: "danger" };
+      if (stageUpText) return { text: stageUpText, sub: "", idea: true, tone: "" };
       var idleText = pet.typingTimer ? petCaption("typing", "octopusTyping") : petCaption("sleep");
       return { text: idleText, sub: "", idea: false, tone: "" };
     }
@@ -2200,7 +2497,7 @@
       var waitText = waitTarget ? waitBase.replace(/[！!]$/, "") + " · " + waitTarget : waitBase;
       return { text: waitText, sub: badge, idea: false, tone: "warn" };
     }
-    if (pet.stageUpText) return { text: pet.stageUpText, sub: badge, idea: true, tone: "" };
+    if (stageUpText) return { text: stageUpText, sub: badge, idea: true, tone: "" };
     if (activity === "think") {
       var sec = octopusThinkingElapsedSec(pet, perf);
       var thinkText = sec >= 15 ? petCaption("deepThinking", "octopusDeepThink", { sec: sec }) : petCaption("thinking", "octopusThinking");
@@ -2378,10 +2675,9 @@
     pet.ideaPending = false;
     clearTimeout(pet.alertTimer);
     pet.alertTimer = null;
-    pet.alertText = "";
+    pet.alertKeys = null;
     clearTimeout(pet.stageUpTimer);
     pet.stageUpTimer = null;
-    pet.stageUpText = "";
     clearTimeout(pet.poseTimer);
     pet.poseTimer = null;
     pet.pendingPose = null;
@@ -2742,7 +3038,7 @@
     if (activity) {
       clearTimeout(pet.alertTimer);
       pet.alertTimer = null;
-      pet.alertText = "";
+      pet.alertKeys = null;
     }
     // 长思考满 15 秒自动过渡为“深度思考 · Ns”，离开思考立即停表。
     clearInterval(pet.thinkTimer);
@@ -2772,11 +3068,11 @@
     if (!activity && TOP_ALERT_KEYS[status] && status !== "canceled") {
       result = "error";
       if (prevActivity && OCTOPUS_ERROR_KEYS[status]) {
-        pet.alertText = petCaption(OCTOPUS_ERROR_KEYS[status][0], OCTOPUS_ERROR_KEYS[status][1]);
+        pet.alertKeys = OCTOPUS_ERROR_KEYS[status];
         clearTimeout(pet.alertTimer);
         pet.alertTimer = setTimeout(function () {
           pet.alertTimer = null;
-          pet.alertText = "";
+          pet.alertKeys = null;
           if (state.octopus === pet) syncOctopus();
         }, 4500);
       }
@@ -3927,10 +4223,10 @@
     }
   }
 
-  function createQuotaPopoverWindowRow(labelKey, fixedText) {
+  function createQuotaPopoverWindowRow(labelKey) {
     var row = el("div", "agy-studio-hud-quota-win is-hidden");
     var top = el("div", "agy-studio-hud-quota-win-top");
-    var label = fixedText ? el("span", "agy-studio-hud-quota-win-label", fixedText) : bindI18n(el("span", "agy-studio-hud-quota-win-label", ""), labelKey);
+    var label = bindI18n(el("span", "agy-studio-hud-quota-win-label", ""), labelKey);
     var pct = el("span", "agy-studio-hud-quota-win-pct", "");
     top.appendChild(label);
     top.appendChild(pct);
@@ -3957,7 +4253,7 @@
     var activeTag = bindI18n(el("span", "agy-studio-hud-quota-pool-active is-hidden", ""), "usageActivePool");
     head.appendChild(activeTag);
     var wins = el("div", "agy-studio-hud-quota-wins");
-    var fiveHour = createQuotaPopoverWindowRow("", "5h");
+    var fiveHour = createQuotaPopoverWindowRow("usageFiveHourShort");
     var weekly = createQuotaPopoverWindowRow("usageWeeklyShort");
     wins.appendChild(fiveHour.row);
     wins.appendChild(weekly.row);
@@ -4682,10 +4978,7 @@
           syncFileActionsPreference(res);
         }
         if (reqGen !== state.metricsGen) return;
-        var resLang = pick(res, "language");
-        if (resLang) {
-          setHudLanguage(resLang, false);
-        }
+        setHudLanguage(pick(res, "language"));
         var resConv = sanitizeConvId(pick(res, "conversation_id", "conversationId") || "");
         var liveConv = detectConversationId();
         if (resConv !== liveConv) {
@@ -4952,6 +5245,7 @@
         routeFallback: liveLabel
       };
     }
+    srcLabel = hudSourceLabel(srcLabel);
     var alertLabel = opts.hasPerf && resolveTopAlertLabel(status);
     if (alertLabel) {
       var baseTitle = opts.errHint || alertLabel;
@@ -5115,6 +5409,7 @@
     var row = el("div", "agy-studio-hud-sa-route");
     var left = el("div", "agy-studio-hud-sa-route-l");
     if (stratLabel) {
+      stratLabel = hudStrategyLabel(stratLabel);
       var stratEl = el("span", "agy-studio-hud-sa-strat" + (isRelayed ? " is-relay" : ""), stratLabel);
       stratEl.title = stratLabel;
       left.appendChild(stratEl);
@@ -5224,7 +5519,7 @@
     var subTpsEst = Boolean(pick(sub, "tps_estimated", "tpsEstimated"));
     var liveParts = [];
     if (subDur > 0) liveParts.push(formatSubagentElapsed(subDur));
-    if (subTps > 0) liveParts.push((subTpsEst ? "≈" : "") + (subTps >= 100 ? Math.round(subTps) : subTps.toFixed(1)) + " t/s");
+    if (subTps > 0) liveParts.push((subTpsEst ? "≈" : "") + formatCompactTps(subTps));
 
     var subTok = numVal(pick(sub, "total_tokens", "totalTokens"), 0);
     var subCost = numVal(pick(sub, "estimated_cost_usd", "estimatedCostUsd"), 0);
@@ -5297,7 +5592,7 @@
     var sumCost = numVal(pick(subData, "estimated_cost_usd", "estimatedCostUsd"), 0);
     if (sumTokens > 0 || sumCost > 0) {
       var footParts = [];
-      if (sumTokens > 0) footParts.push(formatTokens(sumTokens) + " Tokens");
+      if (sumTokens > 0) footParts.push(tHud("subagentTokenCount", { count: formatTokens(sumTokens) }));
       if (sumCost > 0) footParts.push(formatCost(sumCost));
       setTextIfChanged(e.subagentFootVal, footParts.join(" · "));
       setClassFlag(e.subagentFoot, "is-hidden", false);
@@ -5479,7 +5774,7 @@
 
       var isStreamingCtx = Boolean(perfData && pick(perfData, "status") === "streaming");
       var rawCtxSrc = isStreamingCtx ? (pick(ctxData, "source_label", "sourceLabel") || rootSrcLabel || "") : "";
-      var ctxSrcLabel = isStreamingCtx && !isHiddenOriginLabel(rawCtxSrc) ? rawCtxSrc : "";
+      var ctxSrcLabel = isStreamingCtx && !isHiddenOriginLabel(rawCtxSrc) ? hudSourceLabel(rawCtxSrc) : "";
       setTextIfChanged(e.ctxModelBadge, ctxModel);
       setClassFlag(e.ctxModelBadge, "is-hidden", !ctxModel);
       e.ctxModelBadge.title = ctxModel;
@@ -5766,7 +6061,7 @@
     if (w5) {
       var s5 = el("span", "agy-studio-hud-qwin");
       applyQuotaTone(s5, w5.tone);
-      s5.appendChild(el("span", "agy-studio-hud-qwin-k", "5h "));
+      s5.appendChild(el("span", "agy-studio-hud-qwin-k", tHud("usageFiveHourShort") + " "));
       s5.appendChild(el("span", "agy-studio-hud-qwin-v", w5.compactText));
       container.appendChild(s5);
     }
@@ -5930,7 +6225,7 @@
     if (activePool) {
       var tipParts = [];
       if (activePool.fiveHour) {
-        tipParts.push("5h " + activePool.fiveHour.exactText);
+        tipParts.push(tHud("usageFiveHourShort") + " " + activePool.fiveHour.exactText);
       }
       if (activePool.weekly) {
         tipParts.push(tHud("usageWeeklyLimit") + " " + activePool.weekly.exactText);
@@ -5982,45 +6277,6 @@
       setHudPopoverOpen(e.quotaPop, false);
     }
   }
-
-  Object.assign(HUD_I18N["zh-CN"], {
-    poolTitle: "账号池额度", poolLabel: "{name}池", poolShortLabel: "{name}池",
-    poolFullName: "{name} 账号池", poolMembers: "可用 {count}",
-    poolActiveBadge: "调度中", poolOffBadge: "调度已关闭",
-    poolReserve: "每号预留 {n}%", poolOffFoot: "未扣除换号预留 · 仅供参考",
-    poolFootCombined: "1 Pro = 100% · 各池独立计额",
-    poolOff: "调度已关闭 · 仅供参考", poolMissing: "暂无额度数据", poolDetail: "点击查看双池明细",
-    sbPoolTitle: "账号池额度", sbHostTitle: "宿主账号", sbHostLabel: "宿主",
-    sbHostQuotaLabel: "额度", sbExpand: "展开左侧卡片", sbCollapse: "收起左侧卡片",
-    sbLauncherText: "额度", sbLauncherShowTip: "显示左侧额度卡片", sbLauncherHideTip: "隐藏左侧额度卡片",
-    sbSettingsTitle: "配置左侧额度卡片", cfgTitleSidebar: "左侧额度卡片",
-    cfgStateCollapse: "收起", cfgStateExpand: "展开",
-    cfgVisibleOn: "显示", cfgVisibleOff: "隐藏", cfgHideSidebar: "隐藏卡片",
-    cfgContentLabel: "显示内容", cfgItemPool: "账号池", cfgItemHost: "宿主账号",
-    cfgItemHostQuota: "宿主额度", cfgFamilyLabel: "模型族", cfgWindowLabel: "窗口",
-    cfgFollow: "跟随", cfgBoth: "双池", cfgWinBoth: "5h + 周", cfgWinWeek: "周",
-    cfgMembers: "可用数", cfgSyncHint: "实时同步至 Studio",
-    cfgSaveFailed: "显示设置保存失败"
-  });
-  Object.assign(HUD_I18N["en-US"], {
-    poolTitle: "Account pool quota", poolLabel: "{name}", poolShortLabel: "{name}",
-    poolFullName: "{name} account pool", poolMembers: "{count} available",
-    poolActiveBadge: "Active", poolOffBadge: "Paused",
-    poolReserve: "{n}% reserved / account", poolOffFoot: "Threshold not deducted · Reference only",
-    poolFootCombined: "1 Pro = 100% · Per pool",
-    poolOff: "Scheduling off · Reference only", poolMissing: "No quota data", poolDetail: "Click for pool details",
-    sbPoolTitle: "Account Pool", sbHostTitle: "Host Account", sbHostLabel: "Host",
-    sbHostQuotaLabel: "Quota", sbExpand: "Expand sidebar card", sbCollapse: "Collapse sidebar card",
-    sbLauncherText: "Quota", sbLauncherShowTip: "Show sidebar quota card", sbLauncherHideTip: "Hide sidebar quota card",
-    sbSettingsTitle: "Configure sidebar quota card", cfgTitleSidebar: "Sidebar Quota Card",
-    cfgStateCollapse: "Compact", cfgStateExpand: "Expanded",
-    cfgVisibleOn: "Show", cfgVisibleOff: "Hide", cfgHideSidebar: "Hide card",
-    cfgContentLabel: "Show", cfgItemPool: "Pool", cfgItemHost: "Host",
-    cfgItemHostQuota: "Host quota", cfgFamilyLabel: "Family", cfgWindowLabel: "Window",
-    cfgFollow: "Auto", cfgBoth: "Both", cfgWinBoth: "5h + Wk", cfgWinWeek: "Wk",
-    cfgMembers: "Count", cfgSyncHint: "Synced with Studio",
-    cfgSaveFailed: "Could not save display settings"
-  });
 
   function openPoolDetailsFrom(anchor, focusFamily) {
     var e = state.els;
@@ -6077,7 +6333,7 @@
     var dot = el("span", "agy-studio-hud-pool-dot" + (off ? " is-off" : ""));
     dot.setAttribute("aria-hidden", "true");
     seg.appendChild(dot);
-    var full = item.family === "claude" ? "Claude" : "Gemini";
+    var full = tHud(item.family === "claude" ? "usageFamilyClaude" : "usageFamilyGemini");
     var label = el("span", "agy-studio-hud-pool-label", isBoth ? full[0] : tHud("poolLabel", { name: full }));
     var short = el("span", "agy-studio-hud-pool-short", isBoth ? full[0] : tHud("poolShortLabel", { name: full[0] }));
     seg.appendChild(label);
@@ -6101,11 +6357,11 @@
 
   function buildPoolTooltip(items, slot, off) {
     var parts = items.map(function (item) {
-      var name = item.family === "claude" ? "Claude" : "Gemini";
+      var name = tHud(item.family === "claude" ? "usageFamilyClaude" : "usageFamilyGemini");
       var segTip = [tHud("poolFullName", { name: name })];
       var w5 = slot.window !== "weekly" ? item.fiveHour : null;
       var ww = slot.window !== "5h" ? item.weekly : null;
-      if (w5) segTip.push("5h " + w5.exactText);
+      if (w5) segTip.push(tHud("usageFiveHourShort") + " " + w5.exactText);
       if (ww) segTip.push(tHud("usageWeeklyShort") + " " + ww.exactText);
       if (!w5 && !ww) segTip.push(tHud("poolMissing"));
       if (item.members > 0) segTip.push(tHud("poolMembers", { count: item.available + "/" + item.members }));
@@ -6160,8 +6416,8 @@
     }
   }
 
-  function createPoolDetailWindow(labelKey, fixedText) {
-    var row = createQuotaPopoverWindowRow(labelKey, fixedText);
+  function createPoolDetailWindow(labelKey) {
+    var row = createQuotaPopoverWindowRow(labelKey);
     var main = el("span", "agy-studio-hud-pool-win-main");
     var cap = el("span", "agy-studio-hud-pool-win-cap");
     row.pct.appendChild(main);
@@ -6182,7 +6438,7 @@
     head.appendChild(titleWrap);
     head.appendChild(countBadge);
     var wins = el("div", "agy-studio-hud-quota-wins");
-    var fiveHour = createPoolDetailWindow("", "5h");
+    var fiveHour = createPoolDetailWindow("usageFiveHourShort");
     var weekly = createPoolDetailWindow("usageWeeklyShort");
     wins.appendChild(fiveHour.row);
     wins.appendChild(weekly.row);
@@ -6278,7 +6534,7 @@
     wrap.appendChild(gemini.block);
     wrap.appendChild(claude.block);
     var foot = el("div", "agy-studio-hud-quota-foot");
-    foot.appendChild(el("span", "agy-studio-hud-pool-unit", "1 Pro = 100%"));
+    foot.appendChild(bindI18n(el("span", "agy-studio-hud-pool-unit"), "poolUnit"));
     var footReserve = el("span", "");
     foot.appendChild(footReserve);
     pop.appendChild(head);
@@ -6687,7 +6943,7 @@
     row.setAttribute("data-family", item.family);
     var left = el("span", "agy-studio-hud-sb-pool-fam");
     left.appendChild(el("span", "agy-studio-hud-pool-dot" + (off ? " is-off" : "")));
-    var full = item.family === "claude" ? "Claude" : "Gemini";
+    var full = tHud(item.family === "claude" ? "usageFamilyClaude" : "usageFamilyGemini");
     left.appendChild(el("span", "agy-studio-hud-sb-fam-name", full));
     left.appendChild(el("span", "agy-studio-hud-sb-fam-short", full[0]));
     row.appendChild(left);
@@ -6976,13 +7232,13 @@
       poolSec.appendChild(createCfgSettingRow(tHud("cfgFamilyLabel"), createCfgSegment([
         { value: "both", label: tHud("cfgBoth") },
         { value: "", label: tHud("cfgFollow") },
-        { value: "gemini", label: "Gemini" },
-        { value: "claude", label: "Claude" }
+        { value: "gemini", label: tHud("usageFamilyGemini") },
+        { value: "claude", label: tHud("usageFamilyClaude") }
       ], sb.pool_family || "", function (v) { patchSb({ pool_family: v }); })));
       poolSec.appendChild(createCfgSettingRow(tHud("cfgWindowLabel"), createCfgSegment([
         { value: "", label: tHud("cfgWinBoth") },
-        { value: "5h", label: "5h" },
-        { value: "weekly", label: tHud("cfgWinWeek") }
+        { value: "5h", label: tHud("usageFiveHourShort") },
+        { value: "weekly", label: tHud("usageWeeklyShort") }
       ], sb.pool_window || "", function (v) { patchSb({ pool_window: v }); })));
       poolSec.appendChild(createCfgSettingRow(tHud("cfgMembers"), createCfgSegment([
         { value: "on", label: tHud("cfgVisibleOn") },
@@ -7105,63 +7361,74 @@
     state.displaySettingsPop = null;
   }
 
-  var DECISION_REASON_SHORT_MAP = {
-    "按周额度重置时间优先": "按周重置时间优先",
-    "按周额度重置时间优先分配": "按周重置时间优先",
-    "沿用当前会话绑定账号": "沿用会话绑定",
-    "已为当前会话绑定账号": "新建会话绑定",
-    "当前模型权限临时切号（保留原绑定）": "按模型权限临时切号",
-    "优先使用客户端登录账号": "使用宿主当前账号",
-    "未开启账号轮换，直连宿主账号": "未开轮换，直连宿主",
-    "账号调度已关闭，使用宿主账号": "调度已关，直连宿主",
-    "单账号准入通过，使用账号": "单账号直连",
-    "继续使用当前接力备用账号": "沿用备用接力",
-    "请求异常自动重试，切换至下一备用账号": "异常重试，切换备用",
-    "主账号已恢复可用，切回宿主账号": "主账号恢复，已切回",
-    "辅助轻量请求，免占绑定": "轻量任务，不占绑定",
-    "辅助轻量请求，免占绑定分配": "轻量任务，不占绑定",
-    "继承父会话绑定账号": "跟随主会话账号",
-    "按负载均衡": "负载均衡轮询",
-    "按负载均衡分配": "负载均衡轮询",
-    "遇到错误重试，按负载均衡": "异常重试，负载均衡",
-    "遇到错误重试，按负载均衡分配": "异常重试，负载均衡",
-    "全部账号冷却中，启用保底账号": "全池冷却，启用保底",
-    "断路器软放行试探": "冷却恢复试探",
-    "单账号或未开启轮换，使用": "单账号直连",
-    "单账号或未开启轮换": "单账号直连",
-    "按候选顺序分配给可用账号": "按候选顺序分配",
-    "Prioritized by earliest weekly reset": "Earliest weekly reset",
-    "Reused session account": "Session binding",
-    "Bound session account": "New session binding",
-    "Temporary model-scoped account (binding preserved)": "Temp account for model scope",
-    "Preferred client account": "Client active account",
-    "Relay off, using host account": "Relay off · host",
-    "Scheduling off, using host account": "Scheduling off · host",
-    "Single account admitted": "Single account",
-    "Keeping backup relay account": "Keeping backup relay",
-    "Retrying on next backup account": "Retry · next backup",
-    "Primary restored, switched back": "Primary restored",
-    "Primary restored, switched back to": "Primary restored",
-    "Primary unavailable, failed over": "Failover · backup",
-    "Auxiliary task routed without binding": "Lightweight · unbound",
-    "Inherited parent session account": "Parent session binding",
-    "Routed via round robin": "Load balanced",
-    "Retried via round robin": "Retry · load balanced",
-    "All accounts cooling down, fallback": "All cooling · fallback",
-    "Circuit breaker soft-bypass attempt": "Recovery probe",
-    "Single account or relay off": "Single account",
-    "Fallback to eligible candidate": "Fallback candidate"
+  var hudStrategyLabel = hudLabelLookup([
+    "strategyFailover", "strategyResetFirst", "strategySticky", "strategyRoundRobin", "strategyOfficialDirect", "strategyGatewayRelay"
+  ]);
+
+  // 兼容后端不同时期的决策文案。左侧只用于匹配，右侧是 HUD 短文案的键。
+  var DECISION_REASON_KEYS = {
+    "按周额度重置时间优先": "routeWeeklyReset",
+    "按周额度重置时间优先分配": "routeWeeklyReset",
+    "沿用当前会话绑定账号": "routeSessionBinding",
+    "已为当前会话绑定账号": "routeNewBinding",
+    "当前模型权限临时切号（保留原绑定）": "routeModelScope",
+    "优先使用客户端登录账号": "routeHostAccount",
+    "未开启账号轮换，直连宿主账号": "routeRelayOff",
+    "账号调度已关闭，使用宿主账号": "routeSchedulingOff",
+    "单账号准入通过，使用账号": "routeSingleAccount",
+    "主账号暂不可用，切至备用账号": "routeFailover",
+    "已由网关转换并路由至服务商": "routeProvider",
+    "继续使用当前接力备用账号": "routeKeepBackup",
+    "请求异常自动重试，切换至下一备用账号": "routeRetryBackup",
+    "主账号已恢复可用，切回宿主账号": "routePrimaryRestored",
+    "辅助轻量请求，免占绑定": "routeUnbound",
+    "辅助轻量请求，免占绑定分配": "routeUnbound",
+    "继承父会话绑定账号": "routeParentBinding",
+    "按负载均衡": "routeLoadBalanced",
+    "按负载均衡分配": "routeLoadBalanced",
+    "遇到错误重试，按负载均衡": "routeRetryBalanced",
+    "遇到错误重试，按负载均衡分配": "routeRetryBalanced",
+    "全部账号冷却中，启用保底账号": "routeCooldown",
+    "断路器软放行试探": "routeRecoveryProbe",
+    "单账号或未开启轮换，": "routeSingleAccount",
+    "单账号或未开启轮换，使用": "routeSingleAccount",
+    "单账号或未开启轮换": "routeSingleAccount",
+    "按候选顺序分配给可用账号": "routeCandidate",
+    "Prioritized by earliest weekly reset": "routeWeeklyReset",
+    "Reused session account": "routeSessionBinding",
+    "Bound session account": "routeNewBinding",
+    "Temporary model-scoped account (binding preserved)": "routeModelScope",
+    "Preferred client account": "routeHostAccount",
+    "Relay off, using host account": "routeRelayOff",
+    "Scheduling off, using host account": "routeSchedulingOff",
+    "Single account admitted": "routeSingleAccount",
+    "Keeping backup relay account": "routeKeepBackup",
+    "Retrying on next backup account": "routeRetryBackup",
+    "Primary restored, switched back": "routePrimaryRestored",
+    "Primary restored, switched back to": "routePrimaryRestored",
+    "Primary unavailable, failed over to": "routeFailover",
+    "Converted and routed via provider": "routeProvider",
+    "Primary unavailable, failed over": "routeFailover",
+    "Auxiliary task routed without binding": "routeUnbound",
+    "Inherited parent session account": "routeParentBinding",
+    "Routed via round robin": "routeLoadBalanced",
+    "Retried via round robin": "routeRetryBalanced",
+    "All accounts cooling down, fallback": "routeCooldown",
+    "Circuit breaker soft-bypass attempt": "routeRecoveryProbe",
+    "Single account or relay off,": "routeSingleAccount",
+    "Single account or relay off": "routeSingleAccount",
+    "Fallback to eligible candidate": "routeCandidate"
   };
 
   function stripDecisionCarrierTail(text, carrierText) {
     if (!carrierText) {
       return text;
     }
-    if (text === "由账号 " + carrierText + " 承接本轮请求") {
+    if (text === "由账号 " + carrierText + " 承接本轮请求" || text === "Handled by account " + carrierText) {
       return "";
     }
-    if (text === "已触发账号池接力，由 " + carrierText + " 承接本轮请求") {
-      return "账号池接力";
+    if (text === "已触发账号池接力，由 " + carrierText + " 承接本轮请求" || text === "Account pool relay active via " + carrierText) {
+      return tHud("routePoolRelay");
     }
     var idx = text.lastIndexOf(carrierText);
     if (idx >= 0 && idx + carrierText.length === text.length) {
@@ -7177,26 +7444,14 @@
       return "";
     }
     var out = String(reason).trim();
-    var retrySuffix = "";
-    var zhRetry = out.match(/（已重试\s*\d+\s*次）$/);
-    if (zhRetry) {
-      retrySuffix = zhRetry[0];
-      out = out.slice(0, out.length - retrySuffix.length).trim();
-    } else {
-      var enRetry = out.match(/\s*\(retried\s+\d+\s+times?\)$/i);
-      if (enRetry) {
-        retrySuffix = " " + enRetry[0].trim();
-        out = out.slice(0, out.length - enRetry[0].length).trim();
-      }
-    }
+    var retry = out.match(/（已重试\s*(\d+)\s*次）$/) || out.match(/\s*\(retried\s+(\d+)\s+times?\)$/i);
+    if (retry) out = out.slice(0, retry.index).trim();
     out = stripDecisionCarrierTail(out, carrierText);
-    if (!out) {
-      return retrySuffix.trim();
+    if (Object.prototype.hasOwnProperty.call(DECISION_REASON_KEYS, out)) {
+      out = tHud(DECISION_REASON_KEYS[out]);
     }
-    if (Object.prototype.hasOwnProperty.call(DECISION_REASON_SHORT_MAP, out)) {
-      out = DECISION_REASON_SHORT_MAP[out];
-    }
-    return out + retrySuffix;
+    if (!retry) return out;
+    return tHud(retry[1] === "1" ? "routeRetriedSingle" : "routeRetriedPlural", { reason: out, count: retry[1] }).trim();
   }
 
   // 对齐 Studio App quotaColorVar 规则：>=70 健康绿 / 30..69 警告橙 / <30 告警红
@@ -7281,7 +7536,8 @@
     if (quotaText === stratLabel) quotaText = "";
     var carrierText = accEmail || provider || hostEmail || "";
 
-    setTextIfChanged(e.strategyTag, stratLabel);
+    var displayStrategy = hudStrategyLabel(stratLabel);
+    setTextIfChanged(e.strategyTag, displayStrategy);
     setClassFlag(e.strategyTag, "is-hidden", !stratLabel);
     e.strategyTag.classList.remove("is-relay", "is-muted");
     if (isRelayed || retryCount > 0) {
@@ -7293,7 +7549,7 @@
     ) {
       e.strategyTag.classList.add("is-muted");
     }
-    e.strategyTag.title = decisionReason || stratLabel;
+    e.strategyTag.title = decisionReason || displayStrategy;
 
     setClassFlag(e.relayMark, "is-hidden", !(isRelayed && carrierText));
     setTextIfChanged(e.accountName, carrierText);
@@ -7313,7 +7569,7 @@
     setClassFlag(e.modelArrow, "is-hidden", !(displayModel && (stratLabel || carrierText)));
 
     renderRouteDetails(e, {
-      stratLabel, displayModel, upstreamModel, responseModel,
+      stratLabel: displayStrategy, displayModel, upstreamModel, responseModel,
       decisionReason, carrierText, isRelayed, retryCount
     });
   }
@@ -7551,8 +7807,8 @@
     if (sessSteps > 0 && sessReqs > 0 && sessReqs !== sessSteps) {
       var stText = formatStepsLabel(sessSteps);
       var rqText = formatReqsLabel(sessReqs);
-      stepsText = formatTurnShortLabel(sessSteps) + " · " + formatReqsShortLabel(sessReqs);
-      stepsTitle = tHud("stepsBothTitle", { steps: sessSteps, reqs: sessReqs, stepsText: stText, reqsText: rqText });
+      stepsText = tHud("stepsBoth", { stepsText: formatTurnShortLabel(sessSteps), reqsText: formatReqsShortLabel(sessReqs) });
+      stepsTitle = tHud("stepsBothTitle", { stepsText: stText, reqsText: rqText });
       heroStepsSub = stepsText;
     } else if (sessSteps > 0) {
       stepsText = formatTurnShortLabel(sessSteps);
@@ -7768,6 +8024,10 @@
     }
   }
 
+  var hudSourceLabel = hudLabelLookup([
+    "newChat", "syncing", "sourceGatewayLive", "sourceLiveSync", "sourceLocalEstimate", "sourceStreaming"
+  ]);
+
   function renderMetrics(data) {
     if (!state.els || !data) {
       return;
@@ -7778,7 +8038,7 @@
     var perfData = pick(data, "performance", "metrics");
     var rootSrcKind = pick(data, "source_kind", "sourceKind") || "";
     var rawRootSrcLabel = pick(data, "source_label", "sourceLabel") || "";
-    var rootSrcLabel = isHiddenOriginLabel(rawRootSrcLabel) ? "" : rawRootSrcLabel;
+    var rootSrcLabel = isHiddenOriginLabel(rawRootSrcLabel) ? "" : hudSourceLabel(rawRootSrcLabel);
 
     var curOptEntry = state.optimizeByConv.size > 0
       ? state.optimizeByConv.get(getOptimizeScopeKey(state.observedFooter))
@@ -7974,7 +8234,7 @@
       liveStatus,
       chipAlertStatus,
       errHint || (isStreaming && perfActionTarget ? liveStatus.topText + " · " + perfActionTarget : liveStatus.title),
-      perfSrcLabel || rootSrcLabel
+      hudSourceLabel(perfSrcLabel || rootSrcLabel)
     );
     return liveStatus;
   }
@@ -9769,61 +10029,17 @@
 
   var OPT_PRESETS_STORAGE_KEY = "agy_studio_hud_opt_presets_v1";
   var OPT_SCENE_PRESETS = [
-    {
-      id: "minimal",
-      zh: "极简直给",
-      en: "Ultra Brief",
-      descZh: "一两句说清重点",
-      descEn: "1-3 direct sentences"
-    },
-    {
-      id: "engineering",
-      zh: "严谨开发",
-      en: "Scoped Dev",
-      descZh: "复用代码，少乱改",
-      descEn: "Reuse, no extra edits"
-    },
-    {
-      id: "bugfix",
-      zh: "排障修 Bug",
-      en: "Root-Cause Fix",
-      descZh: "先找根因，别硬兜底",
-      descEn: "Root cause, no hacks"
-    },
-    {
-      id: "review",
-      zh: "只读审查",
-      en: "Read-Only Review",
-      descZh: "只分析不改代码",
-      descEn: "Audit without edits"
-    },
-    {
-      id: "ui",
-      zh: "UI 与交互",
-      en: "UI & UX",
-      descZh: "排版、深浅色与适配",
-      descEn: "Layout & theme parity"
-    },
-    {
-      id: "writing",
-      zh: "平实表达",
-      en: "Plain Writing",
-      descZh: "直接给结论，去套话",
-      descEn: "Direct, plain wording"
-    }
+    { id: "minimal", nameKey: "optPresetMinimal", descKey: "optPresetMinimalDesc" },
+    { id: "engineering", nameKey: "optPresetEngineering", descKey: "optPresetEngineeringDesc" },
+    { id: "bugfix", nameKey: "optPresetBugfix", descKey: "optPresetBugfixDesc" },
+    { id: "review", nameKey: "optPresetReview", descKey: "optPresetReviewDesc" },
+    { id: "ui", nameKey: "optPresetUi", descKey: "optPresetUiDesc" },
+    { id: "writing", nameKey: "optPresetWriting", descKey: "optPresetWritingDesc" }
   ];
 
   var OPT_PRESET_ID_SET = Object.create(null);
   for (var _pi = 0; _pi < OPT_SCENE_PRESETS.length; _pi += 1) {
     OPT_PRESET_ID_SET[OPT_SCENE_PRESETS[_pi].id] = true;
-  }
-
-  function isHudEn() {
-    return state.language === "en-US";
-  }
-
-  function optPresetCopy(zh, en) {
-    return isHudEn() ? en : zh;
   }
 
   function hasCustomStudioOptimizePrompt() {
@@ -9907,8 +10123,8 @@
     btn.type = "button";
     btn.setAttribute("aria-haspopup", "true");
     btn.setAttribute("aria-expanded", "false");
-    btn.setAttribute("aria-label", optPresetCopy("提示词场景模板", "Prompt scene presets"));
-    btn.title = optPresetCopy("场景模板（可多选叠加）", "Scene presets (combinable)");
+    btn.setAttribute("aria-label", tHud("optPresetAria"));
+    btn.title = tHud("optPresetTip");
     var chev = svgEl("svg", {
       class: "agy-studio-hud-opt-chev",
       width: 9,
@@ -9958,10 +10174,8 @@
     }
     var hasStudioCustom = hasCustomStudioOptimizePrompt();
     var label = hasActive
-      ? optPresetCopy("场景模板（已选 " + ids.length + " 项）", "Scene presets (" + ids.length + " active)")
-      : hasStudioCustom
-        ? optPresetCopy("场景模板（当前：Studio 已自定义，可临时叠加）", "Scene presets (Studio custom active, combinable)")
-        : optPresetCopy("场景模板（当前：通用默认，可多选叠加）", "Scene presets (Default active, combinable)");
+      ? tHud("optPresetActiveTip", { count: ids.length })
+      : tHud(hasStudioCustom ? "optPresetCustomTip" : "optPresetDefaultTip");
     els.optMenuBtn.setAttribute("aria-label", label);
     els.optMenuBtn.title = label;
     if (els.optBtn) {
@@ -10065,21 +10279,21 @@
     var left = el("div", "agy-studio-hud-opt-pop-head-l");
     var hasStudioCustom = hasCustomStudioOptimizePrompt();
     left.appendChild(createOptSparkSvg("agy-studio-hud-opt-pop-ico"));
-    left.appendChild(el("span", "agy-studio-hud-opt-pop-title", optPresetCopy("场景模板", "Scene Presets")));
+    left.appendChild(el("span", "agy-studio-hud-opt-pop-title", tHud("optPresetTitle")));
     if (activeCount > 0) {
-      left.appendChild(el("span", "agy-studio-hud-opt-pop-count", optPresetCopy("已选 " + activeCount, activeCount + " active")));
+      left.appendChild(el("span", "agy-studio-hud-opt-pop-count", tHud("optPresetCount", { count: activeCount })));
     } else if (hasStudioCustom) {
-      var customBadge = el("span", "agy-studio-hud-opt-pop-count", optPresetCopy("已自定义", "Custom"));
-      customBadge.title = optPresetCopy("当前默认生效 Studio 中保存的自定义提示词，点下方场景可临时叠加", "Uses your saved custom prompt in Studio by default; pick scenes below to combine");
+      var customBadge = el("span", "agy-studio-hud-opt-pop-count", tHud("optPresetCustom"));
+      customBadge.title = tHud("optPresetCustomHint");
       left.appendChild(customBadge);
     } else {
-      var defBadge = el("span", "agy-studio-hud-opt-pop-count", optPresetCopy("通用默认", "Default"));
-      defBadge.title = optPresetCopy("未选场景时自动使用通用默认提示词，点下方场景可多选叠加", "Uses the general default prompt when none selected; pick scenes below to combine");
+      var defBadge = el("span", "agy-studio-hud-opt-pop-count", tHud("optPresetDefault"));
+      defBadge.title = tHud("optPresetDefaultHint");
       left.appendChild(defBadge);
     }
     head.appendChild(left);
     if (activeCount > 0) {
-      var clearLabel = hasStudioCustom ? optPresetCopy("清空叠加", "Clear") : optPresetCopy("恢复默认", "Use Default");
+      var clearLabel = tHud(hasStudioCustom ? "optPresetClear" : "optPresetReset");
       var clearBtn = el("button", "agy-studio-hud-opt-pop-clear", clearLabel);
       clearBtn.type = "button";
       clearBtn.addEventListener("click", function () {
@@ -10087,7 +10301,7 @@
       });
       head.appendChild(clearBtn);
     } else {
-      head.appendChild(el("span", "agy-studio-hud-opt-pop-hint", hasStudioCustom ? optPresetCopy("可临时叠加", "Combinable") : optPresetCopy("可多选叠加", "Combinable")));
+      head.appendChild(el("span", "agy-studio-hud-opt-pop-hint", tHud(hasStudioCustom ? "optPresetCustomCombine" : "optPresetCombine")));
     }
     return head;
   }
@@ -10097,14 +10311,14 @@
     item.type = "button";
     item.setAttribute("data-opt-preset", preset.id);
     item.setAttribute("aria-pressed", isOn ? "true" : "false");
-    item.title = optPresetCopy(preset.descZh, preset.descEn);
+    item.title = tHud(preset.descKey);
     var top = el("span", "agy-studio-hud-opt-pop-chip-top");
-    top.appendChild(el("span", "agy-studio-hud-opt-pop-chip-name", optPresetCopy(preset.zh, preset.en)));
+    top.appendChild(el("span", "agy-studio-hud-opt-pop-chip-name", tHud(preset.nameKey)));
     var check = el("span", "agy-studio-hud-opt-pop-chip-check");
     check.appendChild(createOptCheckSvg());
     top.appendChild(check);
     item.appendChild(top);
-    item.appendChild(el("span", "agy-studio-hud-opt-pop-chip-desc", optPresetCopy(preset.descZh, preset.descEn)));
+    item.appendChild(el("span", "agy-studio-hud-opt-pop-chip-desc", item.title));
     item.addEventListener("click", function () {
       toggleOptimizePresetId(preset.id);
     });
@@ -10114,12 +10328,12 @@
   function buildOptimizePresetFooter() {
     var foot = el("div", "agy-studio-hud-opt-pop-foot");
     var modelMeta = el("span", "agy-studio-hud-opt-pop-model", currentOptimizeModelLabel());
-    modelMeta.title = optPresetCopy("在 Studio「客户端配置」中切换优化模型与自定义指令", "Change model or custom prompt in Studio Client Config");
+    modelMeta.title = tHud("optPresetModelTip");
     foot.appendChild(modelMeta);
     var runBtn = el("button", "agy-studio-hud-opt-pop-run");
     runBtn.type = "button";
     runBtn.appendChild(createOptSparkSvg());
-    runBtn.appendChild(el("span", "", optPresetCopy("立即优化", "Polish Now")));
+    runBtn.appendChild(el("span", "", tHud("optPresetRun")));
     var shortcutBadge = typeof currentOptimizeShortcutBadge === "function" ? currentOptimizeShortcutBadge() : "";
     if (shortcutBadge) {
       runBtn.appendChild(el("kbd", "agy-studio-hud-opt-pop-run-kbd", shortcutBadge));
@@ -10706,7 +10920,7 @@
         }
         setOptimizeSessionState(originKey, "error");
         var errMsg = (err && err.message) || tHud("optFailed");
-        if (errMsg === "请求 Studio 后端超时" || errMsg === HUD_I18N["zh-CN"].errBridgeTimeout || errMsg === HUD_I18N["en-US"].errBridgeTimeout) {
+        if (errMsg === "请求 Studio 后端超时" || matchesHudMessage(errMsg, "errBridgeTimeout")) {
           errMsg = tHud("optTimeout");
         }
         showToast(errMsg, 3200);
@@ -10959,53 +11173,6 @@
     return result;
   }
 
-  var FILE_ACTION_I18N = {
-    "zh-CN": {
-      revealFinder: "在 Finder 中显示",
-      revealExplorer: "在文件资源管理器中显示",
-      revealManager: "在文件管理器中显示",
-      openDefault: "打开",
-      openProtected: "安全保护 · 请通过{fm}打开",
-      openWith: "打开方式",
-      openWithLoading: "正在读取可用应用…",
-      openWithEmpty: "未找到关联应用",
-      defaultTag: "默认",
-      copyFile: "复制文件",
-      copyAllFiles: "复制本条消息全部文件 ({count})",
-      copyPath: "复制路径",
-      copyContent: "复制文件内容",
-      saveAs: "另存为…",
-      loadingMeta: "读取中…",
-      notFoundBadge: "未找到",
-      notFoundHint: "本地文件已移动或不存在，仍可复制路径",
-      folderLabel: "文件夹",
-      shiftHint: "Shift+右键打开原菜单",
-      actionFailed: "文件操作失败"
-    },
-    "en-US": {
-      revealFinder: "Reveal in Finder",
-      revealExplorer: "Show in File Explorer",
-      revealManager: "Show in File Manager",
-      openDefault: "Open",
-      openProtected: "Protected · Open via {fm}",
-      openWith: "Open With",
-      openWithLoading: "Loading apps…",
-      openWithEmpty: "No associated apps found",
-      defaultTag: "Default",
-      copyFile: "Copy File",
-      copyAllFiles: "Copy All Files in Message ({count})",
-      copyPath: "Copy Path",
-      copyContent: "Copy File Content",
-      saveAs: "Save As…",
-      loadingMeta: "Checking…",
-      notFoundBadge: "Missing",
-      notFoundHint: "File not found on disk; you can still copy its path",
-      folderLabel: "Folder",
-      shiftHint: "Shift+Right-Click for native menu",
-      actionFailed: "File action failed"
-    }
-  };
-
   function detectFallbackFilePlatform() {
     try {
       var nav = typeof navigator !== "undefined" ? navigator : null;
@@ -11018,34 +11185,21 @@
     return "linux";
   }
 
-  function tFileAction(key, vars) {
-    var dict = FILE_ACTION_I18N[state.language] || FILE_ACTION_I18N["zh-CN"];
-    var tpl = Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : FILE_ACTION_I18N["zh-CN"][key];
-    var out = String(tpl === undefined ? key : tpl);
-    if (vars && typeof vars === "object") {
-      Object.keys(vars).forEach(function (k) {
-        out = out.split("{" + k + "}").join(vars[k] === undefined || vars[k] === null ? "" : String(vars[k]));
-      });
-    }
-    return out;
-  }
-
   function fileActionPlatform() {
     return state.fileActionsPlatform || detectFallbackFilePlatform();
   }
 
   function fileManagerRevealLabel() {
     var plat = fileActionPlatform();
-    if (plat === "darwin") return tFileAction("revealFinder");
-    if (plat === "windows") return tFileAction("revealExplorer");
-    return tFileAction("revealManager");
+    if (plat === "darwin") return tHud("fileRevealFinder");
+    if (plat === "windows") return tHud("fileRevealExplorer");
+    return tHud("fileRevealManager");
   }
 
   function fileManagerShortName() {
     var plat = fileActionPlatform();
-    if (plat === "darwin") return "Finder";
-    if (plat === "windows") return state.language === "en-US" ? "Explorer" : "资源管理器";
-    return state.language === "en-US" ? "File Manager" : "文件管理器";
+    if (plat === "darwin") return tHud("fileFinderName");
+    return tHud(plat === "windows" ? "fileExplorerName" : "fileManagerName");
   }
 
   function createFileMenuIconSvg(kind) {
@@ -11228,7 +11382,7 @@
     var apps = (inspect && Array.isArray(inspect.apps)) ? inspect.apps : null;
     menu.appendChild(createMenuItemRow({
       icon: "apps",
-      label: tFileAction("openWith"),
+      label: tHud("fileOpenWith"),
       hint: fm.appsOpen ? "▾" : "›",
       onClick: function () {
         fm.appsOpen = !fm.appsOpen;
@@ -11243,16 +11397,16 @@
     }
     var sub = el("div", "agy-studio-hud-fm-sublist");
     if (fm.appsLoading && !apps) {
-      sub.appendChild(el("div", "agy-studio-hud-fm-note", tFileAction("openWithLoading")));
+      sub.appendChild(el("div", "agy-studio-hud-fm-note", tHud("fileOpenWithLoading")));
     } else if (!apps || apps.length === 0) {
-      sub.appendChild(el("div", "agy-studio-hud-fm-note", tFileAction("openWithEmpty")));
+      sub.appendChild(el("div", "agy-studio-hud-fm-note", tHud("fileOpenWithEmpty")));
     } else {
       for (var i = 0; i < apps.length; i += 1) {
         (function (appItem) {
           sub.appendChild(createMenuItemRow({
             sub: true,
             label: appItem.name,
-            hint: appItem.is_default ? tFileAction("defaultTag") : "",
+            hint: appItem.is_default ? tHud("fileDefaultTag") : "",
             onClick: function () {
               runFileAction("open_with", targetPath, null, appItem.path);
             }
@@ -11282,8 +11436,8 @@
     headTop.appendChild(createFileMenuIconSvg(inspect && inspect.is_directory ? "folder" : "file"));
     headTop.appendChild(el("span", "agy-studio-hud-fm-name", displayName));
     var badgeText = fm.inspectLoading && !inspect
-      ? tFileAction("loadingMeta")
-      : (!exists ? tFileAction("notFoundBadge") : (inspect && inspect.size_formatted) || "");
+      ? tHud("fileLoadingMeta")
+      : (!exists ? tHud("fileNotFoundBadge") : (inspect && inspect.size_formatted) || "");
     if (badgeText) {
       headTop.appendChild(el("span", "agy-studio-hud-fm-badge" + (!exists ? " is-missing" : ""), badgeText));
     }
@@ -11294,10 +11448,10 @@
     menu.appendChild(head);
 
     if (!exists) {
-      menu.appendChild(el("div", "agy-studio-hud-fm-note is-warn", tFileAction("notFoundHint")));
+      menu.appendChild(el("div", "agy-studio-hud-fm-note is-warn", tHud("fileNotFoundHint")));
       menu.appendChild(createMenuItemRow({
         icon: "link",
-        label: tFileAction("copyPath"),
+        label: tHud("fileCopyPath"),
         onClick: function () { runFileAction("copy_path", targetPath); }
       }));
       positionFileActionMenu();
@@ -11315,7 +11469,7 @@
     var defaultAppName = inspect && inspect.default_app && inspect.default_app.name ? inspect.default_app.name : "";
     menu.appendChild(createMenuItemRow({
       icon: blocked ? "shield" : "open",
-      label: blocked ? tFileAction("openProtected", { fm: fileManagerShortName() }) : tFileAction("openDefault"),
+      label: blocked ? tHud("fileOpenProtected", { manager: fileManagerShortName() }) : tHud("fileOpen"),
       hint: blocked ? "" : defaultAppName,
       disabled: blocked,
       title: (inspect && inspect.open_blocked_reason) || "",
@@ -11327,36 +11481,36 @@
     menu.appendChild(el("div", "agy-studio-hud-fm-sep"));
     menu.appendChild(createMenuItemRow({
       icon: "copy",
-      label: tFileAction("copyFile"),
+      label: tHud("fileCopy"),
       onClick: function () { runFileAction("copy_file", targetPath); }
     }));
     if (fm.siblingPaths && fm.siblingPaths.length >= 2) {
       menu.appendChild(createMenuItemRow({
         icon: "files",
-        label: tFileAction("copyAllFiles", { count: fm.siblingPaths.length }),
+        label: tHud("fileCopyAll", { count: fm.siblingPaths.length }),
         onClick: function () { runFileAction("copy_files", targetPath, fm.siblingPaths); }
       }));
     }
     menu.appendChild(createMenuItemRow({
       icon: "link",
-      label: tFileAction("copyPath"),
+      label: tHud("fileCopyPath"),
       onClick: function () { runFileAction("copy_path", targetPath); }
     }));
     if (inspect && inspect.is_text && !inspect.is_directory) {
       menu.appendChild(createMenuItemRow({
         icon: "text",
-        label: tFileAction("copyContent"),
+        label: tHud("fileCopyContent"),
         onClick: function () { runFileAction("copy_content", targetPath); }
       }));
     }
     menu.appendChild(el("div", "agy-studio-hud-fm-sep"));
     menu.appendChild(createMenuItemRow({
       icon: "save",
-      label: tFileAction("saveAs"),
+      label: tHud("fileSaveAs"),
       onClick: function () { runFileAction("save_as", targetPath); }
     }));
 
-    var foot = el("div", "agy-studio-hud-fm-foot", tFileAction("shiftHint"));
+    var foot = el("div", "agy-studio-hud-fm-foot", tHud("fileShiftHint"));
     menu.appendChild(foot);
     positionFileActionMenu();
   }
@@ -11422,7 +11576,7 @@
         if (state.unmounted) {
           return;
         }
-        showFileActionToast((err && err.message) || tFileAction("actionFailed"), "error");
+        showFileActionToast((err && err.message) || tHud("fileActionFailed"), "error");
       });
   }
 

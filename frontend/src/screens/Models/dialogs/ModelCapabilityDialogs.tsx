@@ -1,6 +1,7 @@
 import React from 'react';
 import { Brain, Image as ImageIcon, FileText, Wrench, Info } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
+import { levelLabel } from '../lib/reasoningSupport';
 import { StudioDialogScaffold } from '../../../components/ui/StudioDialogScaffold';
 import { DialogGotItButton } from '../../../components/ui/DialogGotItButton';
 import { ModelMetaInfoRows } from '../components/ModelMetaInfo';
@@ -116,7 +117,7 @@ export const ReasoningDetailDialog: React.FC<ReasoningDetailDialogProps> = ({
   reasoningLevels,
   onDismiss,
 }) => {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
 
   const levelDescription = (level: string): string => {
     switch (level.toLowerCase()) {
@@ -161,7 +162,7 @@ export const ReasoningDetailDialog: React.FC<ReasoningDetailDialogProps> = ({
             />
             <div className="flex min-w-0 flex-col gap-0.5">
               <span className="text-[14px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
-                {s.modelReasoningLevel.replace('$level', level)}
+                {t('modelReasoningLevel', { level: levelLabel(level, s) })}
               </span>
               <span className="text-[12px]" style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>
                 {levelDescription(level)}

@@ -1,3 +1,4 @@
+import { dictionaryFor } from '../../../../i18n/lookup.ts';
 import type { CSSProperties } from 'react';
 import type {
   CommunityThemeItem,
@@ -76,9 +77,10 @@ export function workbenchSaveAction(
 
 /** 创建一套严格符合官方 /theme 规范的空白起手主题草稿（自动分配不冲突的唯一 packId 与本地 UID）。 */
 export function createBlankDraftSnapshot(
-  mode: 'dark' | 'light' = 'dark',
+  mode: 'dark' | 'light',
+  language: string,
   existingIds: Iterable<string> = [],
-  displayName = '我的主题',
+  displayName = dictionaryFor(language).themeWorkbenchDefaultName,
 ): ThemeDraftSnapshot {
   const isDark = mode === 'dark';
   const packId = allocateUniquePackId('custom-theme', existingIds);
@@ -157,7 +159,7 @@ export function createBlankDraftSnapshot(
       uid: `local/${packId}`,
       slug: packId,
       display_name: displayName,
-      description: '自定义 Antigravity 主题。',
+      description: dictionaryFor(language).themeWorkbenchDefaultDescription,
       version: '1.0.0',
       author_name: 'Custom',
     },
@@ -412,11 +414,12 @@ export function serializeVariantJSON(v: EditableThemeVariant): string {
 export function parseEditedVariantJSON(
   rawText: string,
   fallback: EditableThemeVariant,
+  language: string,
 ): { variant?: EditableThemeVariant; error?: string } {
   try {
     const parsed = JSON.parse(rawText) as Partial<EditableThemeVariant>;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { error: 'JSON 根节点必须是对象' };
+      return { error: dictionaryFor(language).themeWorkbenchJsonRootObject };
     }
     const mode = parsed.mode === 'light' ? 'light' : parsed.mode === 'dark' ? 'dark' : fallback.mode;
     const wp = parsed.wallpapers && typeof parsed.wallpapers === 'object' ? parsed.wallpapers : {};

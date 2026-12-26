@@ -35,12 +35,12 @@ function resolveIneligibleMessage(reason: string | undefined, s: I18nDictionary)
   }
 }
 
-function formatResetExpiry(reset: BankedQuotaReset, s: I18nDictionary): string {
+function formatResetExpiry(reset: BankedQuotaReset, s: I18nDictionary, language: string): string {
   const epoch = reset.expireTimeEpochSeconds;
   const iso = reset.expireTimeIso;
   const ms = epoch && epoch > 0 ? epoch * 1000 : iso ? Date.parse(iso) : NaN;
   if (!Number.isFinite(ms)) return s.accountsBankedResetNoExpiry;
-  const formatted = new Intl.DateTimeFormat(undefined, {
+  const formatted = new Intl.DateTimeFormat(language, {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -54,7 +54,7 @@ function formatResetScope(
   snapshot: AccountQuotaSnapshot | undefined,
   s: I18nDictionary,
 ): string {
-  const coverage = describeBankedResetCoverage(reset, snapshot);
+  const coverage = describeBankedResetCoverage(reset, snapshot, s);
   return coverage.length > 0
     ? fillTemplate(s.accountsBankedResetScopeBuckets, { buckets: coverage.join(' · ') })
     : s.accountsBankedResetScopeAll;
@@ -84,7 +84,8 @@ const ResetVoucherSpareNotice: React.FC<{ isDark: boolean; text: string }> = ({ 
   </div>
 );
 
-function VoucherSummary({ reset, snapshot, s }: Pick<ResetVoucherRowProps, 'reset' | 'snapshot' | 's'>) {
+function VoucherSummary({ reset, snapshot }: Pick<ResetVoucherRowProps, 'reset' | 'snapshot'>) {
+  const { s, language } = useTranslation();
   const scopeText = formatResetScope(reset, snapshot, s);
   const remainingLabel = fillTemplate(s.accountsBankedResetRemaining, {
     count: String(reset.remainingCount),
@@ -112,7 +113,7 @@ function VoucherSummary({ reset, snapshot, s }: Pick<ResetVoucherRowProps, 'rese
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--studio-text-secondary)]">
         <span className="inline-flex items-center gap-1">
           <Clock size={12} />
-          {formatResetExpiry(reset, s)}
+          {formatResetExpiry(reset, s, language)}
         </span>
         <span>{scopeText}</span>
       </div>
@@ -145,7 +146,7 @@ const ResetVoucherRow: React.FC<ResetVoucherRowProps> = ({
       }}
     >
       <div className="flex items-start justify-between gap-3">
-        <VoucherSummary reset={reset} snapshot={snapshot} s={s} />
+        <VoucherSummary reset={reset} snapshot={snapshot} />
 
         {reset.claimable && (
           <StudioButton

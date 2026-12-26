@@ -1,3 +1,5 @@
+import { translateMessage } from '../../i18n/lookup.ts';
+import type { I18nKey } from '../../i18n/types.ts';
 import { parseActivityExtraMetadata, type ActivityMetadata } from './activityMetadata.ts';
 
 /**
@@ -104,50 +106,54 @@ export function pickPrimarySplitP50Tps(
   return null;
 }
 
-export function selectionReason(raw: string, target: string, en: boolean): string {
+function selectionReasonKey(raw: string): I18nKey {
   switch (raw.trim()) {
     case 'Selected by earliest weekly reset priority':
-      return en ? `Assigned to ${target} by weekly reset order` : `按周额度刷新时间，分配给 ${target}`;
+      return 'activitySelectionWeeklyReset';
     case 'Reused sticky session binding':
     case 'Reused existing sticky session binding':
     case 'Auxiliary task reused existing sticky session binding':
     case 'Auxiliary task reused session binding from another family':
-      return en ? `Keeping the session account: ${target}` : `沿用当前绑定的账号：${target}`;
+      return 'activitySelectionSticky';
     case 'Bound new sticky session to account':
-      return en ? `Session bound to ${target}` : `已为当前会话绑定账号：${target}`;
+      return 'activitySelectionBind';
     case 'Selected primary host account':
-      return en ? `Using host account: ${target}` : `优先使用客户端登录账号：${target}`;
+      return 'activitySelectionHost';
     case 'Relay disabled or single account':
-      return en ? `Using account directly: ${target}` : `直接使用账号：${target}`;
+      return 'activitySelectionDirect';
     case 'Relay disabled; keep host account':
-      return en ? `Relay disabled, using host account: ${target}` : `未开启账号轮换，使用客户端账号：${target}`;
+      return 'activitySelectionDisabled';
     case 'Primary unavailable; failover relayed to optimal backup account':
       // Selecting a backup proves neither quota exhaustion nor a particular failure cause.
-      return en ? `Backup account selected: ${target}` : `主账号暂不可用，切至备用账号：${target}`;
+      return 'activitySelectionFailover';
     case 'Keep current relay serving account':
     case 'Keep current relay serving account after failure':
-      return en ? `Continuing with backup account: ${target}` : `继续使用备用账号：${target}`;
+      return 'activitySelectionContinueBackup';
     case 'Failover relayed to next optimal backup account':
-      return en ? `Retrying with backup account: ${target}` : `遇到错误自动重试，改用备用账号：${target}`;
+      return 'activitySelectionRetryBackup';
     case 'Restored primary host account after failure':
-      return en ? `Returned to host account: ${target}` : `主账号已恢复，切回客户端账号：${target}`;
+      return 'activitySelectionRestored';
     case 'Auxiliary task selected without occupying a new session binding':
-      return en ? `Auxiliary request assigned to ${target}` : `辅助轻量请求，分配给 ${target}`;
+      return 'activitySelectionAuxiliary';
     case 'Fallback to first eligible candidate':
-      return en ? `Eligible account selected: ${target}` : `分配给可用账号：${target}`;
+      return 'activitySelectionEligible';
     case 'Last-gasp fallback while all accounts are cooling down or circuit-open':
     case 'Last-gasp fallback to host account with remaining 5h quota':
     case 'Last-gasp fallback to backup with largest remaining 5h quota':
-      return en ? `Fallback account selected: ${target}` : `所有账号均在冷却中，使用保底账号：${target}`;
+      return 'activitySelectionFallback';
   }
   if (raw.startsWith('Inherited parent sticky session binding: ')) {
-    return en ? `Following the parent session account: ${target}` : `继承父会话绑定的账号：${target}`;
+    return 'activitySelectionParent';
   }
   if (/^Selected by SWRR \(weight=\d+\)$/.test(raw)) {
-    return en ? `Round-robin account: ${target}` : `按负载均衡分配给 ${target}`;
+    return 'activitySelectionRoundRobin';
   }
   if (/^Selected by SWRR after failure \(weight=\d+\)$/.test(raw)) {
-    return en ? `Retry assigned by round robin: ${target}` : `遇到错误重试，按负载均衡分配给 ${target}`;
+    return 'activitySelectionRoundRobinRetry';
   }
-  return en ? `Serving account: ${target}` : `由账号 ${target} 处理`;
+  return 'activitySelectionServing';
+}
+
+export function selectionReason(raw: string, target: string, language?: string): string {
+  return translateMessage(language, selectionReasonKey(raw), { target });
 }

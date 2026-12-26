@@ -247,7 +247,7 @@ export const WorkspaceImportDialog: React.FC<WorkspaceImportDialogProps> = ({
   onDismiss,
   onImported,
 }) => {
-  const { t } = useTranslation();
+  const { s, t } = useTranslation();
   const state = useWorkspaceImportState(onImported);
   const { scanResult, items, selections, setSelections, expandedFiles, setExpandedFiles } = state;
   const actions = useWorkspaceImportSelectionActions(items, setSelections, setExpandedFiles);
@@ -303,7 +303,7 @@ export const WorkspaceImportDialog: React.FC<WorkspaceImportDialogProps> = ({
         {state.errorMsg && <StudioInlineAlert variant="error" compact>{state.errorMsg}</StudioInlineAlert>}
         {conflicts.conflictProjectNames.length > 0 && (
           <StudioInlineAlert variant="warning" compact>
-            {t('sessionsImportWorkspaceConflictNotice', { names: conflicts.conflictProjectNames.join('、') })}
+            {t('sessionsImportWorkspaceConflictNotice', { names: conflicts.conflictProjectNames.join(s.usageListSeparator) })}
           </StudioInlineAlert>
         )}
 

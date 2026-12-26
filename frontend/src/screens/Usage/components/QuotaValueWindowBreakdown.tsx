@@ -45,34 +45,32 @@ function spectrumSegmentLabel(
 function buildSpectrumTooltip(
   local: QuotaWindowValueEstimate,
   breakdown: HeroThreeSegmentBreakdown,
-  isEnglish: boolean,
-  s: ReturnType<typeof useTranslation>['s'],
-  t: ReturnType<typeof useTranslation>['t'],
+  { s, t, language }: ReturnType<typeof useTranslation>,
 ): string {
   const lines: string[] = [];
   const inputSeg = breakdown.segments[0];
-  lines.push(`${s.quotaValueSpectrumInput}: ${formatTokens(inputSeg.tokens, isEnglish)} (${inputSeg.percentInt}%)`);
+  lines.push(`${s.quotaValueSpectrumInput}: ${formatTokens(inputSeg.tokens, language)} (${inputSeg.percentInt}%)`);
   if (breakdown.cacheWrite > 0) {
     lines.push(
       t('quotaValueSpectrumTooltipCacheDetail', {
-        read: formatTokens(breakdown.cacheRead, isEnglish),
-        write: formatTokens(breakdown.cacheWrite, isEnglish),
+        read: formatTokens(breakdown.cacheRead, language),
+        write: formatTokens(breakdown.cacheWrite, language),
       }),
     );
   } else {
     const cacheSeg = breakdown.segments[1];
-    lines.push(`${s.quotaValueSpectrumCache}: ${formatTokens(cacheSeg.tokens, isEnglish)} (${cacheSeg.percentInt}%)`);
+    lines.push(`${s.quotaValueSpectrumCache}: ${formatTokens(cacheSeg.tokens, language)} (${cacheSeg.percentInt}%)`);
   }
   if (breakdown.reasoning > 0) {
     lines.push(
       t('quotaValueSpectrumTooltipOutputDetail', {
-        output: formatTokens(breakdown.outputDirect, isEnglish),
-        reasoning: formatTokens(breakdown.reasoning, isEnglish),
+        output: formatTokens(breakdown.outputDirect, language),
+        reasoning: formatTokens(breakdown.reasoning, language),
       }),
     );
   } else {
     const outputSeg = breakdown.segments[2];
-    lines.push(`${s.quotaValueSpectrumOutput}: ${formatTokens(outputSeg.tokens, isEnglish)} (${outputSeg.percentInt}%)`);
+    lines.push(`${s.quotaValueSpectrumOutput}: ${formatTokens(outputSeg.tokens, language)} (${outputSeg.percentInt}%)`);
   }
   const coveragePct = Math.round(Math.max(0, Math.min(1, local.pricing_coverage_ratio)) * 100);
   const metaParts = [t('quotaValueSpectrumTooltipPricedShare', { pct: coveragePct })];
@@ -88,21 +86,21 @@ function buildSpectrumTooltip(
 }
 
 function BreakdownDimensionCards({
-  local, isDark, isEnglish, ariaLabel,
+  local, isDark, ariaLabel,
 }: {
   local: QuotaWindowValueEstimate;
   isDark: boolean;
-  isEnglish: boolean;
   ariaLabel: string;
 }) {
-  const { s, t } = useTranslation();
+  const translation = useTranslation();
+  const { s, language } = translation;
   const breakdown = useMemo(
     () => computeHeroThreeSegmentBreakdown(local.token_breakdown),
     [local.token_breakdown],
   );
   if (!breakdown.hasData) return null;
 
-  const tooltipText = buildSpectrumTooltip(local, breakdown, isEnglish, s, t);
+  const tooltipText = buildSpectrumTooltip(local, breakdown, translation);
   const activeSegments = breakdown.segments.filter((seg) => seg.tokens > 0);
 
   return (
@@ -153,7 +151,7 @@ function BreakdownDimensionCards({
               </div>
               <div className="mt-1 truncate font-mono text-sm font-bold tabular-nums text-[var(--studio-text-primary)]">
                 {seg.tokens > 0 ? (
-                  <StudioAnimatedCounter value={seg.tokens} format={(v) => formatTokens(v, isEnglish)} />
+                  <StudioAnimatedCounter value={seg.tokens} format={(v) => formatTokens(v, language)} />
                 ) : '0'}
               </div>
             </div>
@@ -165,7 +163,7 @@ function BreakdownDimensionCards({
 }
 
 export function QuotaValueWindowBreakdownCard({
-  windowKey, title, supported, local, currency, cnyRate, isDark, isEnglish, contextLabel,
+  windowKey, title, supported, local, currency, cnyRate, isDark, contextLabel,
 }: {
   windowKey: QuotaValueWindowKey;
   title: string;
@@ -174,7 +172,6 @@ export function QuotaValueWindowBreakdownCard({
   currency: UsageCurrency;
   cnyRate: number;
   isDark: boolean;
-  isEnglish: boolean;
   contextLabel: string;
 }) {
   const { s } = useTranslation();
@@ -199,15 +196,15 @@ export function QuotaValueWindowBreakdownCard({
 
       {ready ? (
         <div className="flex flex-1 flex-col">
-          <BreakdownDimensionCards local={local} isDark={isDark} isEnglish={isEnglish} ariaLabel={title} />
+          <BreakdownDimensionCards local={local} isDark={isDark} ariaLabel={title} />
           <HeroModelUsageRow
-            models={local.model_mix} currency={currency} cnyRate={cnyRate} isDark={isDark} isEnglish={isEnglish}
+            models={local.model_mix} currency={currency} cnyRate={cnyRate} isDark={isDark}
           />
           <div className="mt-auto pt-3.5">
             <QuotaValueSampleSummaryStrip
               key={`${contextLabel}:${windowKey}`}
               windowKey={windowKey} samples={local.samples} currency={currency} cnyRate={cnyRate}
-              isDark={isDark} isEnglish={isEnglish} contextLabel={contextLabel}
+              isDark={isDark} contextLabel={contextLabel}
             />
           </div>
         </div>

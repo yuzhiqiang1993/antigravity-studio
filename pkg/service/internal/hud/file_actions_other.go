@@ -11,8 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func platformRevealFile(ctx context.Context, target string) error {
@@ -102,7 +100,7 @@ func platformCopyTextToClipboard(ctx context.Context, text string) error {
 }
 
 func platformPromptSaveAs(ctx context.Context, sourcePath, lang string) (string, bool, error) {
-	title := model.LocalizedText(lang, "另存为...", "Save As...")
+	title := msgSaveAs.Text(lang)
 	if _, err := exec.LookPath("zenity"); err == nil {
 		out, err := exec.CommandContext(ctx, "zenity", "--file-selection", "--save", "--confirm-overwrite", "--title="+title, "--filename="+sourcePath).Output()
 		if err != nil {

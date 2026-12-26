@@ -78,7 +78,7 @@ export const ManualAddModelDialog: React.FC<ManualAddModelDialogProps> = (props)
     >
       <div className="flex flex-col gap-1.5">
         <span className="text-[12px] font-semibold" style={{ color: 'var(--md-sys-color-on-surface)' }}>
-          Model ID <span style={{ color: 'var(--md-sys-color-error)' }}>*</span>
+          {s.providerModelIdLabel} <span style={{ color: 'var(--md-sys-color-error)' }}>*</span>
         </span>
         <input
           value={inputId}

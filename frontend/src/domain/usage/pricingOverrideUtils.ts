@@ -1,4 +1,5 @@
-import type { I18nDictionary } from '../../i18n/types';
+import { dictionaryFor, translateMessage } from '../../i18n/lookup.ts';
+import type { I18nDictionary } from '../../i18n/types.ts';
 import type { ModelPricingOverride, PricingCatalogCandidate } from '../../types/ipc';
 
 export interface ModelPricingTarget {
@@ -55,28 +56,20 @@ export function candidateToCustomDraft(candidate: PricingCatalogCandidate): {
 }
 
 /** 提炼计费覆盖规则的短标签摘要，用于设置页与排行卡片提示。 */
-export function summarizePricingOverride(
-  override: ModelPricingOverride,
-  labels: {
-    aliasSummary: string;
-    freeSummary: string;
-    customSummary: string;
-  },
-): string {
-  if (override.mode === 'free') {
-    return labels.freeSummary;
-  }
+export function summarizePricingOverride(override: ModelPricingOverride, language: string): string {
+  if (override.mode === 'free') return dictionaryFor(language).usagePricingRuleFreeSummary;
   if (override.mode === 'alias') {
-    return labels.aliasSummary.replace('$key', override.alias_key || '');
+    return translateMessage(language, 'usagePricingRuleAliasSummary', { key: override.alias_key || '' });
   }
-  return pricingRateSummary(override) || labels.customSummary;
+  return pricingRateSummary(override, language) || dictionaryFor(language).usagePricingBadgeCustom;
 }
 
-export function pricingRateSummary(rates: Pick<ModelPricingOverride, 'input' | 'output' | 'cache_read'>) {
+export function pricingRateSummary(rates: Pick<ModelPricingOverride, 'input' | 'output' | 'cache_read'>, language: string) {
+  const s = dictionaryFor(language);
   const parts: string[] = [];
-  if (rates.input !== undefined) parts.push(`In $${formatPricingRateNumber(rates.input)}`);
-  if (rates.output !== undefined) parts.push(`Out $${formatPricingRateNumber(rates.output)}`);
-  if (rates.cache_read !== undefined) parts.push(`Cache $${formatPricingRateNumber(rates.cache_read)}`);
+  if (rates.input !== undefined) parts.push(`${s.topologyTickerInput} $${formatPricingRateNumber(rates.input)}`);
+  if (rates.output !== undefined) parts.push(`${s.topologyTickerOutput} $${formatPricingRateNumber(rates.output)}`);
+  if (rates.cache_read !== undefined) parts.push(`${s.topologyTickerCache} $${formatPricingRateNumber(rates.cache_read)}`);
   return parts.join(' · ');
 }
 

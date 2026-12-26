@@ -1,5 +1,6 @@
 import type React from 'react';
 import { Pencil } from 'lucide-react';
+import { fillTemplate } from '../../../i18n/interpolate.ts';
 import type { I18nDictionary } from '../../../i18n';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import type { UniversalModelCardUiState } from '../../../domain/model/types';
@@ -39,7 +40,7 @@ export function ModelContextMeter({ state, s }: { state: UniversalModelCardUiSta
       <button
         type="button"
         onClick={state.onEditCompressionPolicy}
-        aria-label={`${s.modelsCompressionPolicyLabel}: ${state.compressionLabel}`}
+        aria-label={fillTemplate(s.modelsLabelValue, { label: s.modelsCompressionPolicyLabel, value: state.compressionLabel })}
         className="group/ctx flex w-full cursor-pointer flex-col gap-1.5 rounded-[10px] border border-transparent px-2.5 py-2 text-left transition-colors duration-150 hover:border-[var(--studio-badge-active-border)] active:scale-[0.99]"
         style={{
           backgroundColor: 'color-mix(in srgb, var(--md-sys-color-surface-variant) 44%, transparent)',

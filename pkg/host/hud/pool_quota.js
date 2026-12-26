@@ -1,42 +1,3 @@
-  Object.assign(HUD_I18N["zh-CN"], {
-    poolTitle: "账号池额度", poolLabel: "{name}池", poolShortLabel: "{name}池",
-    poolFullName: "{name} 账号池", poolMembers: "可用 {count}",
-    poolActiveBadge: "调度中", poolOffBadge: "调度已关闭",
-    poolReserve: "每号预留 {n}%", poolOffFoot: "未扣除换号预留 · 仅供参考",
-    poolFootCombined: "1 Pro = 100% · 各池独立计额",
-    poolOff: "调度已关闭 · 仅供参考", poolMissing: "暂无额度数据", poolDetail: "点击查看双池明细",
-    sbPoolTitle: "账号池额度", sbHostTitle: "宿主账号", sbHostLabel: "宿主",
-    sbHostQuotaLabel: "额度", sbExpand: "展开左侧卡片", sbCollapse: "收起左侧卡片",
-    sbLauncherText: "额度", sbLauncherShowTip: "显示左侧额度卡片", sbLauncherHideTip: "隐藏左侧额度卡片",
-    sbSettingsTitle: "配置左侧额度卡片", cfgTitleSidebar: "左侧额度卡片",
-    cfgStateCollapse: "收起", cfgStateExpand: "展开",
-    cfgVisibleOn: "显示", cfgVisibleOff: "隐藏", cfgHideSidebar: "隐藏卡片",
-    cfgContentLabel: "显示内容", cfgItemPool: "账号池", cfgItemHost: "宿主账号",
-    cfgItemHostQuota: "宿主额度", cfgFamilyLabel: "模型族", cfgWindowLabel: "窗口",
-    cfgFollow: "跟随", cfgBoth: "双池", cfgWinBoth: "5h + 周", cfgWinWeek: "周",
-    cfgMembers: "可用数", cfgSyncHint: "实时同步至 Studio",
-    cfgSaveFailed: "显示设置保存失败"
-  });
-  Object.assign(HUD_I18N["en-US"], {
-    poolTitle: "Account pool quota", poolLabel: "{name}", poolShortLabel: "{name}",
-    poolFullName: "{name} account pool", poolMembers: "{count} available",
-    poolActiveBadge: "Active", poolOffBadge: "Paused",
-    poolReserve: "{n}% reserved / account", poolOffFoot: "Threshold not deducted · Reference only",
-    poolFootCombined: "1 Pro = 100% · Per pool",
-    poolOff: "Scheduling off · Reference only", poolMissing: "No quota data", poolDetail: "Click for pool details",
-    sbPoolTitle: "Account Pool", sbHostTitle: "Host Account", sbHostLabel: "Host",
-    sbHostQuotaLabel: "Quota", sbExpand: "Expand sidebar card", sbCollapse: "Collapse sidebar card",
-    sbLauncherText: "Quota", sbLauncherShowTip: "Show sidebar quota card", sbLauncherHideTip: "Hide sidebar quota card",
-    sbSettingsTitle: "Configure sidebar quota card", cfgTitleSidebar: "Sidebar Quota Card",
-    cfgStateCollapse: "Compact", cfgStateExpand: "Expanded",
-    cfgVisibleOn: "Show", cfgVisibleOff: "Hide", cfgHideSidebar: "Hide card",
-    cfgContentLabel: "Show", cfgItemPool: "Pool", cfgItemHost: "Host",
-    cfgItemHostQuota: "Host quota", cfgFamilyLabel: "Family", cfgWindowLabel: "Window",
-    cfgFollow: "Auto", cfgBoth: "Both", cfgWinBoth: "5h + Wk", cfgWinWeek: "Wk",
-    cfgMembers: "Count", cfgSyncHint: "Synced with Studio",
-    cfgSaveFailed: "Could not save display settings"
-  });
-
   function openPoolDetailsFrom(anchor, focusFamily) {
     var e = state.els;
     if (!e || !e.poolData) return;
@@ -92,7 +53,7 @@
     var dot = el("span", "agy-studio-hud-pool-dot" + (off ? " is-off" : ""));
     dot.setAttribute("aria-hidden", "true");
     seg.appendChild(dot);
-    var full = item.family === "claude" ? "Claude" : "Gemini";
+    var full = tHud(item.family === "claude" ? "usageFamilyClaude" : "usageFamilyGemini");
     var label = el("span", "agy-studio-hud-pool-label", isBoth ? full[0] : tHud("poolLabel", { name: full }));
     var short = el("span", "agy-studio-hud-pool-short", isBoth ? full[0] : tHud("poolShortLabel", { name: full[0] }));
     seg.appendChild(label);
@@ -116,11 +77,11 @@
 
   function buildPoolTooltip(items, slot, off) {
     var parts = items.map(function (item) {
-      var name = item.family === "claude" ? "Claude" : "Gemini";
+      var name = tHud(item.family === "claude" ? "usageFamilyClaude" : "usageFamilyGemini");
       var segTip = [tHud("poolFullName", { name: name })];
       var w5 = slot.window !== "weekly" ? item.fiveHour : null;
       var ww = slot.window !== "5h" ? item.weekly : null;
-      if (w5) segTip.push("5h " + w5.exactText);
+      if (w5) segTip.push(tHud("usageFiveHourShort") + " " + w5.exactText);
       if (ww) segTip.push(tHud("usageWeeklyShort") + " " + ww.exactText);
       if (!w5 && !ww) segTip.push(tHud("poolMissing"));
       if (item.members > 0) segTip.push(tHud("poolMembers", { count: item.available + "/" + item.members }));
@@ -175,8 +136,8 @@
     }
   }
 
-  function createPoolDetailWindow(labelKey, fixedText) {
-    var row = createQuotaPopoverWindowRow(labelKey, fixedText);
+  function createPoolDetailWindow(labelKey) {
+    var row = createQuotaPopoverWindowRow(labelKey);
     var main = el("span", "agy-studio-hud-pool-win-main");
     var cap = el("span", "agy-studio-hud-pool-win-cap");
     row.pct.appendChild(main);
@@ -197,7 +158,7 @@
     head.appendChild(titleWrap);
     head.appendChild(countBadge);
     var wins = el("div", "agy-studio-hud-quota-wins");
-    var fiveHour = createPoolDetailWindow("", "5h");
+    var fiveHour = createPoolDetailWindow("usageFiveHourShort");
     var weekly = createPoolDetailWindow("usageWeeklyShort");
     wins.appendChild(fiveHour.row);
     wins.appendChild(weekly.row);
@@ -293,7 +254,7 @@
     wrap.appendChild(gemini.block);
     wrap.appendChild(claude.block);
     var foot = el("div", "agy-studio-hud-quota-foot");
-    foot.appendChild(el("span", "agy-studio-hud-pool-unit", "1 Pro = 100%"));
+    foot.appendChild(bindI18n(el("span", "agy-studio-hud-pool-unit"), "poolUnit"));
     var footReserve = el("span", "");
     foot.appendChild(footReserve);
     pop.appendChild(head);

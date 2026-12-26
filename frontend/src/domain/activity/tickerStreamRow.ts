@@ -1,16 +1,18 @@
+import { localizedField } from '../../i18n/language.ts';
+import { dictionaryFor } from '../../i18n/lookup.ts';
 import type { ActivityLog } from '../../types';
 import type { ModelDisplayNameConfig } from '../model/modelDisplayName';
 import type { OfficialCatalogSnapshot } from '../../types/ipc';
 import type { TickerAttribution } from '../topology/tickerAttribution';
-import { resolveModelContextProfile } from '../model/contextWindow';
-import { parseActivityExtraMetadata, type ActivityMetadata } from './activityMetadata';
-import { classifyClientSource } from './clientClassifier';
-import { displayActivityEmail } from './displayPrivacy';
+import { resolveModelContextProfile } from '../model/contextWindow.ts';
+import { parseActivityExtraMetadata, type ActivityMetadata } from './activityMetadata.ts';
+import { classifyClientSource } from './clientClassifier.ts';
+import { displayActivityEmail } from './displayPrivacy.ts';
 import {
   isTabAutocompleteModel,
   parseCompressionState,
   resolveEndpointVisualCategory,
-} from './endpointClassifier';
+} from './endpointClassifier.ts';
 import { FLOW_PHASE_LABELS, resolveLiveSessionActionLabel } from '../../utils/actionLabels.ts';
 import {
   activityCompressionMetrics,
@@ -21,43 +23,16 @@ import {
   isActivitySpeedEstimated,
   parseActivityPurposeDetail,
   type ActivityPurposeDetail,
-} from './activityRow';
-import { type ActivityStreamRowItem, type ActivityStreamLabels } from './streamRowTypes';
-import { buildStreamRowFromActivityLog } from './streamRowBuilders';
-import { extractActionTarget } from './streamRowActionTarget';
-import { resolveRowSessionFields } from './streamRowSession';
-
-/** 精简调度理由摘要（去除重复的账号尾缀） */
-function extractConciseDispatchReason(
-  reason: string,
-  isPending: boolean,
-  statusTone: 'pending' | 'success' | 'error' | 'neutral',
-): string {
-  const trimmed = reason.trim();
-  if (!trimmed || isPending) return '';
-  let text = trimmed
-    .replace(/\s*·\s*(?:账号未记录|服务商未记录|Account unconfirmed|Serving account not recorded|Provider not recorded)$/i, '')
-    .replace(/\s*·\s*(?:账号|服务商|Account|Provider)\s+.+$/i, '')
-    .trim();
-  if (statusTone === 'error' || statusTone === 'neutral') {
-    return text;
-  }
-  text = text
-    .replace(/^Assigned to\s+\S+\s+by\s+/i, '')
-    .replace(/[，,]\s*分配给\s+.+$/i, '')
-    .replace(/\s*分配给\s+.+$/i, '')
-    .replace(/[：:]\s*.+$/, '')
-    .trim();
-  if (!text || /^(?:由账号|Serving account)/i.test(text) || /^Assigned to\s+/i.test(text)) {
-    return '';
-  }
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
+} from './activityRow.ts';
+import { type ActivityStreamRowItem, type ActivityStreamLabels } from './streamRowTypes.ts';
+import { buildStreamRowFromActivityLog } from './streamRowBuilders.ts';
+import { extractActionTarget } from './streamRowActionTarget.ts';
+import { resolveRowSessionFields } from './streamRowSession.ts';
 
 interface TickerRowParams {
   dispatch: TickerAttribution;
   rawLog?: ActivityLog;
-  en: boolean;
+  language: string;
   includeDate?: boolean;
   isPrivacyMode?: boolean;
   modelConfig: ModelDisplayNameConfig | null;
@@ -67,7 +42,8 @@ interface TickerRowParams {
   labels?: ActivityStreamLabels;
 }
 
-function resolveTickerStatus({ dispatch, rawLog, en, labels, includeDate }: TickerRowParams, extra: ActivityMetadata) {
+function resolveTickerStatus({ dispatch, rawLog, language, labels, includeDate }: TickerRowParams, extra: ActivityMetadata) {
+  const s = dictionaryFor(language);
   const statusCode = rawLog?.status_code ?? 0;
   const isCancelled = !dispatch.isPending && (
     rawLog?.error_source === 'REQUEST_CANCELLED'
@@ -84,11 +60,11 @@ function resolveTickerStatus({ dispatch, rawLog, en, labels, includeDate }: Tick
           ? 'neutral'
           : 'success';
   const statusText = dispatch.isPending
-    ? (labels?.pending || (en ? 'Pending' : '请求中'))
+    ? (labels?.pending || s.activityPending)
     : isCancelled
-      ? (labels?.cancelled || (en ? 'Cancelled' : '请求已取消'))
+      ? (labels?.cancelled || s.activityRequestCancelled)
       : dispatch.statusTone === 'error'
-        ? (statusCode > 0 ? String(statusCode) : 'Err')
+        ? (statusCode > 0 ? String(statusCode) : s.activityFilterFailedStatus)
         : String(statusCode > 0 ? statusCode : 200);
 
   const timeParts = activityTimeParts(rawLog?.timestamp || dispatch.timestamp, includeDate);
@@ -108,7 +84,7 @@ function resolveTickerStatus({ dispatch, rawLog, en, labels, includeDate }: Tick
   const isSecondReview = rawAuxKind === 'agent_monitoring' && extra?.is_second_review === true;
   const phaseLabel = dispatch.isPending
     ? (isTabAutocomplete && !hasExplicitAction
-        ? (en ? 'Tab Autocomplete' : 'Tab 补全')
+        ? s.activityTabAutocomplete
         : resolveLiveSessionActionLabel({
             phase: dispatch.phase,
             actionKind: rawAuxKind ?? dispatch.actionKind,
@@ -116,7 +92,7 @@ function resolveTickerStatus({ dispatch, rawLog, en, labels, includeDate }: Tick
             actionLabel: dispatch.actionLabel,
             backgroundTaskCount: dispatch.backgroundTaskCount,
             isSecondReview,
-          }, en))
+          }, language))
     : toolCallName || rawAuxKind || dispatch.actionKind
       ? resolveLiveSessionActionLabel({
           phase: 'COMPLETED',
@@ -125,10 +101,10 @@ function resolveTickerStatus({ dispatch, rawLog, en, labels, includeDate }: Tick
           actionLabel: dispatch.actionLabel,
           backgroundTaskCount: dispatch.backgroundTaskCount,
           isSecondReview,
-        }, en)
+        }, language)
       : isTabAutocomplete
-        ? (en ? 'Tab Autocomplete' : 'Tab 补全')
-        : (en ? FLOW_PHASE_LABELS.COMPLETED.en : FLOW_PHASE_LABELS.COMPLETED.zh);
+        ? s.activityTabAutocomplete
+        : localizedField(language, FLOW_PHASE_LABELS.COMPLETED);
   const visualCategory = resolveEndpointVisualCategory({
     ...rawLog,
     path: '/v1/generateContent',
@@ -138,11 +114,12 @@ function resolveTickerStatus({ dispatch, rawLog, en, labels, includeDate }: Tick
   return { statusCode, statusTone, statusText, mainTime, millisPart, phaseLabel, visualCategory };
 }
 
-function resolveTickerRoute({ dispatch, rawLog, en, labels, isPrivacyMode = false }: TickerRowParams) {
-  const clientInfo = classifyClientSource(rawLog?.client_source ?? dispatch.source);
+function resolveTickerRoute({ dispatch, rawLog, language, labels, isPrivacyMode = false }: TickerRowParams) {
+  const s = dictionaryFor(language);
+  const clientInfo = classifyClientSource(rawLog?.client_source ?? dispatch.source, language);
   const strategyDisplay = dispatch.official
     ? dispatch.strategyLabel
-    : (labels?.thirdPartyService || (en ? 'Third-party' : '第三方服务'));
+    : (labels?.thirdPartyService || s.topologyTickerThirdPartyService);
 
   const hostDisplay = dispatch.hostAccount ? displayActivityEmail(dispatch.hostAccount, isPrivacyMode, '') : null;
   const routedDisplay = dispatch.account ? displayActivityEmail(dispatch.account, isPrivacyMode, '') : null;
@@ -151,7 +128,7 @@ function resolveTickerRoute({ dispatch, rawLog, en, labels, isPrivacyMode = fals
     dispatch.official && dispatch.hostAccount && dispatch.account && dispatch.hostAccount !== dispatch.account,
   );
   const accountTooltip = formatDispatchAccountTooltip({
-    en,
+    language,
     relayed: hasDifferentHost,
     hostAccount: hostDisplay,
     servingAccount: accountDisplay,
@@ -160,7 +137,6 @@ function resolveTickerRoute({ dispatch, rawLog, en, labels, isPrivacyMode = fals
     reason: dispatch.reason,
   });
 
-  const conciseReason = extractConciseDispatchReason(dispatch.reason, dispatch.isPending, dispatch.statusTone);
   return {
     clientKind: clientInfo.kind,
     clientLabel: dispatch.source,
@@ -176,32 +152,32 @@ function resolveTickerRoute({ dispatch, rawLog, en, labels, isPrivacyMode = fals
       : null,
     providerName: dispatch.official ? null : (dispatch.provider || '--'),
     accountTooltip,
-    routingReason: conciseReason || undefined,
-    routingReasonTitle: dispatch.reason || undefined,
+    routingReason: dispatch.reason || undefined,
   };
 }
 
 function resolveTickerMetrics(
-  { dispatch, rawLog, en, modelConfig, officialCatalog }: TickerRowParams,
+  { dispatch, rawLog, language, modelConfig, officialCatalog }: TickerRowParams,
   upstreamModel: string,
   purpose: ActivityPurposeDetail | null,
   extra: ActivityMetadata,
 ) {
-  const compressionMetrics = rawLog ? activityCompressionMetrics(rawLog, en, purpose) : null;
-  const cost = rawLog ? activityCost(rawLog, en, extra) : null;
+  const compressionMetrics = rawLog ? activityCompressionMetrics(rawLog, language, purpose) : null;
+  const cost = rawLog ? activityCost(rawLog, language, extra) : null;
 
+  const s = dictionaryFor(language);
   const tokenTooltip = [
     dispatch.inputTokens != null && dispatch.inputTokens > 0
-      ? `${en ? 'Input (uncached)' : '输入 (未缓存)'}: ${dispatch.inputTokens.toLocaleString()}`
+      ? `${s.activityTokenInputUncached}: ${dispatch.inputTokens.toLocaleString()}`
       : null,
     dispatch.cacheReadTokens != null && dispatch.cacheReadTokens > 0
-      ? `${en ? 'Cache read' : '缓存读取'}: ${dispatch.cacheReadTokens.toLocaleString()}`
+      ? `${s.usageWbDimCacheRead}: ${dispatch.cacheReadTokens.toLocaleString()}`
       : null,
     dispatch.cacheWriteTokens != null && dispatch.cacheWriteTokens > 0
-      ? `${en ? 'Cache write' : '缓存写入'}: ${dispatch.cacheWriteTokens.toLocaleString()}`
+      ? `${s.activityCacheWriteLabel}: ${dispatch.cacheWriteTokens.toLocaleString()}`
       : null,
     dispatch.outputTokens != null && dispatch.outputTokens > 0
-      ? `${en ? 'Output' : '输出'}: ${dispatch.outputTokens.toLocaleString()}`
+      ? `${s.quotaValueSpectrumOutput}: ${dispatch.outputTokens.toLocaleString()}`
       : null,
   ].filter(Boolean).join('\n');
 

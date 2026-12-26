@@ -146,7 +146,7 @@ func buildHUDPerfFromGatewayAnchor(
 		}
 	}
 	quotaBadge := localizeHUDQuotaBadge(resolveHUDQuotaBadge(s.ProxyServer, model.StringOrEmpty(anchor.RoutedAccountID), model.StringOrEmpty(anchor.RoutedAccountEmail), anchor.IsOfficialPassthrough, modelID), lang)
-	srcLabel := model.LocalizedText(lang, "网关实时", "Gateway Live")
+	srcLabel := msgGatewayLive.Text(lang)
 	perf := &model.ComposerHUDPerfMetrics{
 		FirstTokenMs:            ttftPtr,
 		TokensPerSecond:         tpsPtr,
@@ -397,28 +397,24 @@ func estimateHUDActivityCostFromSnapshot(
 }
 
 func defaultHUDErrorHint(status string, statusCode int, lang string) string {
-	isEn := model.IsEnglishLanguage(lang)
 	switch status {
 	case "rate_limited":
-		return model.LocalizedText(lang, "请求触发限流 (429)", "Rate limited (429)")
+		return msgRateLimited.Text(lang)
 	case "context_overflow":
-		return model.LocalizedText(lang, "输入超出模型上下文物理上限", "Input exceeds model context limit")
+		return msgContextOverflow.Text(lang)
 	case "quota_exhausted":
-		return model.LocalizedText(lang, "当前账号配额已耗尽", "Current account quota exhausted")
+		return msgQuotaExhausted.Text(lang)
 	case "auth_error":
-		return model.LocalizedText(lang, "上游鉴权失败，请检查账号凭据", "Upstream authentication failed, check credentials")
+		return msgAuthError.Text(lang)
 	case "service_unavailable":
-		return model.LocalizedText(lang, "上游服务暂时过载或不可用", "Upstream service overloaded or unavailable")
+		return msgUpstreamUnavailable.Text(lang)
 	case "network_error":
-		return model.LocalizedText(lang, "上游网络连接或响应超时", "Upstream network error or response timeout")
+		return msgNetworkError.Text(lang)
 	case "canceled":
-		return model.LocalizedText(lang, "当前请求已被取消", "Request canceled")
+		return msgRequestCanceled.Text(lang)
 	default:
 		if statusCode >= 400 {
-			if isEn {
-				return fmt.Sprintf("Request error (%d)", statusCode)
-			}
-			return fmt.Sprintf("请求异常 (%d)", statusCode)
+			return fmt.Sprintf(msgRequestErrorCode.Text(lang), statusCode)
 		}
 		return ""
 	}

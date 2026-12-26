@@ -485,14 +485,14 @@ export function formatAccountLiveTooltipLine(
   snap: QuotaWindowLiveSnapshot | undefined,
   currency: UsageCurrency,
   cnyRate: number,
-  isEnglish: boolean,
+  language: string,
   labels: {
     observed: (tokens: string, cost: string) => string;
     projectedSuffix: (fullCost: string) => string;
   },
 ): string | null {
   if (!snap || !(snap.observed_tokens > 0)) return null;
-  const tokensText = formatTokens(snap.observed_tokens, isEnglish);
+  const tokensText = formatTokens(snap.observed_tokens, language);
   const costText = formatQuotaValueMoney(snap.observed_cost_usd, currency, cnyRate);
   let line = labels.observed(tokensText, costText);
   if (snap.projected_full_cost_usd && snap.projected_full_cost_usd > 0) {

@@ -8,9 +8,10 @@ import {
   composeModelLabel,
   deduplicateClientSourceNames,
   maskOverviewEmail,
+  quotaBadge,
   quotaBadgeClass,
+  UNKNOWN_CLIENT,
 } from '../../../domain/topology/types';
-import { formatQuotaPercent } from '../../../domain/quota/quotaFormat';
 import { bindElementResizeReport } from './bindElementResizeReport';
 import { deeperServingStreamerColor, hostReturnColor } from './hostTheme';
 import {
@@ -231,7 +232,9 @@ function targetIdentity(card: TargetCardNode, isDark: boolean, isPrivacy: boolea
     ? (isPrivacy && card.isOfficial ? maskOverviewEmail(rawAccountLabel) : rawAccountLabel)
     : (card.isOfficial ? s.overviewOfficialDirect : s.topologyTickerThirdPartyService);
   const modelLabel = composeModelLabel(card.modelName, card.inferenceTier) || s.modelsUnknownName;
-  const clientLabel = clientNames.join(', ');
+  const clientLabel = clientNames
+    .map((name) => name === UNKNOWN_CLIENT ? s.activityDetailUnknownHost : name)
+    .join(s.usageListSeparator);
   const routeLabel = clientLabel ? `${clientLabel} · ${modelLabel}` : modelLabel;
   const phaseBadgeClass = phaseBadge(card);
   return (
@@ -278,7 +281,7 @@ function targetIdentity(card: TargetCardNode, isDark: boolean, isPrivacy: boolea
                 actionLabel: card.actionLabel,
                 backgroundTaskCount: card.backgroundTaskCount,
               },
-              language === 'en-US',
+              language,
             )}
           </span>
         </div>
@@ -322,9 +325,7 @@ function targetQuotaFooter(card: TargetCardNode, isDark: boolean, s: TargetLabel
         <span
           className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-[4px] border px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none tabular-nums ${quotaBadgeClass(quotaValue)}`}
         >
-          {card.quotaWindow === 'weekly'
-            ? `${s.accountsPoolQuotaWeeklyLabel} ${formatQuotaPercent(quotaValue)}%`
-            : `${s.accountsPoolQuotaFiveHourLabel} ${formatQuotaPercent(quotaValue)}%`}
+          {quotaBadge(quotaValue, card.quotaWindow, s)}
         </span>
       )}
     </div>

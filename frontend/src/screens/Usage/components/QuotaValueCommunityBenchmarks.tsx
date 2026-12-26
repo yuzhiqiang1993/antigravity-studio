@@ -32,7 +32,6 @@ interface QuotaValueCommunityBenchmarksProps {
   currency: UsageCurrency;
   cnyRate: number;
   isDark: boolean;
-  isEnglish: boolean;
 }
 
 const GRID_COLS_CLASS =
@@ -61,7 +60,6 @@ function BenchmarkMetricColumns({
   contributorCount,
   currency,
   cnyRate,
-  isEnglish,
 }: {
   layout: CommunityRulerLayout | null;
   community?: QuotaCommunityWindowEstimate;
@@ -70,9 +68,8 @@ function BenchmarkMetricColumns({
   contributorCount: number;
   currency: UsageCurrency;
   cnyRate: number;
-  isEnglish: boolean;
 }) {
-  const { s, t } = useTranslation();
+  const { s, t, language } = useTranslation();
   const rate = currency === 'cny' ? cnyRate : 1;
 
   return (
@@ -94,7 +91,7 @@ function BenchmarkMetricColumns({
                 <StudioAnimatedCounter
                   value={Math.round(community.total_tokens_p50 ?? 0)}
                   bare
-                  format={(v) => `${formatTokens(v, isEnglish)} tok`}
+                  format={(v) => `${formatTokens(v, language)} ${s.quotaValueTokenUnit}`}
                 />
               </div>
             )}
@@ -209,7 +206,6 @@ interface BenchmarkTierRowProps {
   currency: UsageCurrency;
   cnyRate: number;
   isDark: boolean;
-  isEnglish: boolean;
   surfaceBg: string;
   rowDividerColor: string;
 }
@@ -250,7 +246,7 @@ function resolveCommunityWeeklyRatio(
 function BenchmarkTierRow(props: BenchmarkTierRowProps) {
   const {
     tier, isLast, selectedTierKey, onSelectTier, windowKey, communityMeta,
-    currency, cnyRate, isDark, isEnglish, surfaceBg, rowDividerColor,
+    currency, cnyRate, isDark, surfaceBg, rowDividerColor,
   } = props;
   const { s, t } = useTranslation();
   const tierKey = tier.tier_key as QuotaValueTierKey;
@@ -333,7 +329,7 @@ function BenchmarkTierRow(props: BenchmarkTierRowProps) {
       <BenchmarkMetricColumns
         layout={layout} community={community} weeklyFallbackReady={weeklyFallbackReady}
         weeklyFallbackP50={tier.weekly.community?.cost_usd_p50 ?? 0}
-        contributorCount={contributorCount} currency={currency} cnyRate={cnyRate} isEnglish={isEnglish}
+        contributorCount={contributorCount} currency={currency} cnyRate={cnyRate}
       />
     </div>
   );
@@ -413,7 +409,7 @@ function BenchmarksHeader({
 
 export const QuotaValueCommunityBenchmarks: React.FC<QuotaValueCommunityBenchmarksProps> = ({
   tiers, selectedTierKey, onSelectTier, windowKey, onWindowKeyChange,
-  communityMeta, currency, cnyRate, isDark, isEnglish,
+  communityMeta, currency, cnyRate, isDark,
 }) => {
   const { s } = useTranslation();
   const surfaceBg = isDark
@@ -471,7 +467,7 @@ export const QuotaValueCommunityBenchmarks: React.FC<QuotaValueCommunityBenchmar
                   key={tier.tier_key} tier={tier} isLast={idx === tiers.length - 1}
                   selectedTierKey={selectedTierKey} onSelectTier={onSelectTier} windowKey={windowKey}
                   communityMeta={communityMeta} currency={currency} cnyRate={cnyRate}
-                  isDark={isDark} isEnglish={isEnglish} surfaceBg={surfaceBg} rowDividerColor={rowDividerColor}
+                  isDark={isDark} surfaceBg={surfaceBg} rowDividerColor={rowDividerColor}
                 />
               ))}
             </div>

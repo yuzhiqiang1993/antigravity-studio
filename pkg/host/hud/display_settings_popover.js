@@ -117,13 +117,13 @@
       poolSec.appendChild(createCfgSettingRow(tHud("cfgFamilyLabel"), createCfgSegment([
         { value: "both", label: tHud("cfgBoth") },
         { value: "", label: tHud("cfgFollow") },
-        { value: "gemini", label: "Gemini" },
-        { value: "claude", label: "Claude" }
+        { value: "gemini", label: tHud("usageFamilyGemini") },
+        { value: "claude", label: tHud("usageFamilyClaude") }
       ], sb.pool_family || "", function (v) { patchSb({ pool_family: v }); })));
       poolSec.appendChild(createCfgSettingRow(tHud("cfgWindowLabel"), createCfgSegment([
         { value: "", label: tHud("cfgWinBoth") },
-        { value: "5h", label: "5h" },
-        { value: "weekly", label: tHud("cfgWinWeek") }
+        { value: "5h", label: tHud("usageFiveHourShort") },
+        { value: "weekly", label: tHud("usageWeeklyShort") }
       ], sb.pool_window || "", function (v) { patchSb({ pool_window: v }); })));
       poolSec.appendChild(createCfgSettingRow(tHud("cfgMembers"), createCfgSegment([
         { value: "on", label: tHud("cfgVisibleOn") },

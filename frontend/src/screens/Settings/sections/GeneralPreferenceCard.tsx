@@ -2,6 +2,7 @@ import { clsx } from 'clsx';
 import { Bell, Check, Download, Languages, Palette, RefreshCw, Zap } from 'lucide-react';
 import type { AppConfig } from '../../../types';
 import { useTranslation } from '../../../i18n';
+import { LANGUAGE_OPTIONS, type SupportedLanguage } from '../../../i18n/language';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { notify } from '../../../stores/useNotificationStore';
 import { useThemeStore } from '../../../stores/useThemeStore';
@@ -26,7 +27,7 @@ function useAppearancePreferences() {
     void runConfigSave(
       () => useConfigStore.getState().patchAndSave(patch),
       () => {},
-      (error) => notify.error(t(errorKey, { error: configSaveErrorMessage(error) })),
+      (error) => notify.error(t(errorKey, { error: configSaveErrorMessage(error, t('commonUnknownError')) })),
     );
   };
 
@@ -35,7 +36,7 @@ function useAppearancePreferences() {
       saveAppearancePatch({ theme_mode }, 'settingsConfigSaveFailed'),
     setPalette: (palette: ThemePaletteId) =>
       saveAppearancePatch({ theme_palette: normalizePaletteId(palette) }, 'settingsConfigSaveFailed'),
-    setLanguage: (language: 'zh-CN' | 'en-US') =>
+    setLanguage: (language: SupportedLanguage) =>
       saveAppearancePatch({ language }, 'storeSaveLanguageFailed'),
   };
 }
@@ -315,14 +316,11 @@ export function AppearancePreferenceCard({ onUpdateConfig }: AppearancePreferenc
           title={s.settingsLanguage}
           description={s.settingsLanguageDescription}
         >
-          <StudioSegmented<'zh-CN' | 'en-US'>
+          <StudioSegmented<SupportedLanguage>
             size="sm"
             value={language}
             onChange={(value) => void setLanguage(value)}
-            options={[
-              { value: 'zh-CN', label: '简体中文' },
-              { value: 'en-US', label: 'English' },
-            ]}
+            options={[...LANGUAGE_OPTIONS]}
           />
         </SettingTile>
 

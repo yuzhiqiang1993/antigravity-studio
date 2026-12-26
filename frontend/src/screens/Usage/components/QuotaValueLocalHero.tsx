@@ -30,7 +30,6 @@ interface QuotaValueLocalHeroProps {
   onCurrencyChange?: (currency: UsageCurrency) => void;
   cnyRate: number;
   isDark: boolean;
-  isEnglish: boolean;
 }
 
 function formatCyclesLabel(
@@ -80,15 +79,14 @@ function resolvePendingMessage(
   liveActivity: TierLiveActivitySummary | null,
   currency: UsageCurrency,
   cnyRate: number,
-  isEnglish: boolean,
   translation: ReturnType<typeof useTranslation>,
 ): { primary: string; secondary: string } {
-  const { s, t } = translation;
+  const { s, t, language } = translation;
   const detail = supported && liveActivity ? pendingEstimateHint(liveActivity, translation) : '';
   if (supported && liveActivity && liveActivity.activeAccountCount > 0) {
     const valueText = liveActivity.totalObservedCostUsd > 0
       ? `≈ ${formatQuotaValueMoney(liveActivity.totalObservedCostUsd, currency, cnyRate)}`
-      : `${formatTokens(liveActivity.totalObservedTokens, isEnglish)} tok`;
+      : `${formatTokens(liveActivity.totalObservedTokens, language)} ${s.quotaValueTokenUnit}`;
     const count = liveActivity.activeAccountCount;
     const recorded = count > 1
       ? t('quotaValueLocalRecordedMulti', { count, value: valueText })
@@ -144,22 +142,20 @@ function SpotlightSecondaryMeta({
   totalTokens,
   secondaryAmount,
   secondaryCurrency,
-  isEnglish,
   onCurrencyChange,
 }: {
   totalTokens: number;
   secondaryAmount: number;
   secondaryCurrency: UsageCurrency;
-  isEnglish: boolean;
   onCurrencyChange?: (currency: UsageCurrency) => void;
 }) {
-  const { s } = useTranslation();
+  const { s, language } = useTranslation();
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums text-white/85">
       <StudioAnimatedCounter
         value={Math.round(totalTokens)}
         className="font-mono font-medium"
-        format={(v) => `${formatTokens(v, isEnglish)} tok`}
+        format={(v) => `${formatTokens(v, language)} ${s.quotaValueTokenUnit}`}
       />
       <span className="text-white/45" aria-hidden="true">·</span>
       {onCurrencyChange ? (
@@ -185,7 +181,7 @@ function SpotlightSecondaryMeta({
 }
 
 function SpotlightWindowPane({
-  title, supported, local, weeklyRatio, liveActivity, currency, onCurrencyChange, cnyRate, isEnglish, className,
+  title, supported, local, weeklyRatio, liveActivity, currency, onCurrencyChange, cnyRate, className,
 }: {
   title: string;
   supported: boolean;
@@ -195,7 +191,6 @@ function SpotlightWindowPane({
   currency: UsageCurrency;
   onCurrencyChange?: (currency: UsageCurrency) => void;
   cnyRate: number;
-  isEnglish: boolean;
   className?: string;
 }) {
   const translation = useTranslation();
@@ -206,7 +201,7 @@ function SpotlightWindowPane({
   const secondaryAmount = ready ? (secondaryCurrency === 'cny' ? local.estimated_cost_usd * cnyRate : local.estimated_cost_usd) : 0;
   const coveragePct = ready ? Math.round(Math.max(0, Math.min(1, local.pricing_coverage_ratio)) * 100) : 0;
   const pendingMsg = !ready
-    ? resolvePendingMessage(supported, liveActivity, currency, cnyRate, isEnglish, translation)
+    ? resolvePendingMessage(supported, liveActivity, currency, cnyRate, translation)
     : null;
 
   return (
@@ -245,7 +240,6 @@ function SpotlightWindowPane({
             totalTokens={local.estimated_total_tokens}
             secondaryAmount={secondaryAmount}
             secondaryCurrency={secondaryCurrency}
-            isEnglish={isEnglish}
             onCurrencyChange={onCurrencyChange}
           />
         </>
@@ -268,7 +262,7 @@ function SpotlightWindowPane({
 
 function SpotlightSummaryCard({
   heading, familyLabel, tier, fiveHourLive, weeklyLive, weeklyRatio,
-  currency, onCurrencyChange, cnyRate, isDark, isEnglish,
+  currency, onCurrencyChange, cnyRate, isDark,
 }: {
   heading: string;
   familyLabel: string;
@@ -280,7 +274,6 @@ function SpotlightSummaryCard({
   onCurrencyChange?: (currency: UsageCurrency) => void;
   cnyRate: number;
   isDark: boolean;
-  isEnglish: boolean;
 }) {
   const { s, t } = useTranslation();
   const spotlightBg = isDark
@@ -323,7 +316,6 @@ function SpotlightSummaryCard({
           currency={currency}
           onCurrencyChange={onCurrencyChange}
           cnyRate={cnyRate}
-          isEnglish={isEnglish}
           className="md:pr-6"
         />
         <div
@@ -340,7 +332,6 @@ function SpotlightSummaryCard({
           currency={currency}
           onCurrencyChange={onCurrencyChange}
           cnyRate={cnyRate}
-          isEnglish={isEnglish}
           className="md:pl-6"
         />
       </div>
@@ -349,7 +340,7 @@ function SpotlightSummaryCard({
 }
 
 export const QuotaValueLocalHero: React.FC<QuotaValueLocalHeroProps> = ({
-  family, tier, hasOwnedAccounts, currency, onCurrencyChange, cnyRate, isDark, isEnglish,
+  family, tier, hasOwnedAccounts, currency, onCurrencyChange, cnyRate, isDark,
 }) => {
   const { s, t } = useTranslation();
   const badge = useMemo(() => tierKeyToBadgeMeta(tier.tier_key, isDark), [tier.tier_key, isDark]);
@@ -392,7 +383,7 @@ export const QuotaValueLocalHero: React.FC<QuotaValueLocalHeroProps> = ({
         heading={heading} familyLabel={familyLabel} tier={tier}
         fiveHourLive={fiveHourLive} weeklyLive={weeklyLive} weeklyRatio={weeklyRatio}
         currency={currency} onCurrencyChange={onCurrencyChange} cnyRate={cnyRate}
-        isDark={isDark} isEnglish={isEnglish}
+        isDark={isDark}
       />
 
       {hasAnyReady && (
@@ -400,13 +391,13 @@ export const QuotaValueLocalHero: React.FC<QuotaValueLocalHeroProps> = ({
           <QuotaValueWindowBreakdownCard
             windowKey="five_hour" title={s.quotaValueWindowFiveHourFull}
             supported={tier.five_hour_supported} local={tier.five_hour.local}
-            currency={currency} cnyRate={cnyRate} isDark={isDark} isEnglish={isEnglish}
+            currency={currency} cnyRate={cnyRate} isDark={isDark}
             contextLabel={contextLabel}
           />
           <QuotaValueWindowBreakdownCard
             windowKey="weekly" title={s.quotaValueWindowWeeklyFull}
             supported local={tier.weekly.local}
-            currency={currency} cnyRate={cnyRate} isDark={isDark} isEnglish={isEnglish}
+            currency={currency} cnyRate={cnyRate} isDark={isDark}
             contextLabel={contextLabel}
           />
         </div>

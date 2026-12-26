@@ -1,3 +1,4 @@
+import { dictionaryFor } from '../../i18n/lookup.ts';
 import type { AccountQuotaSnapshot, BankedQuotaReset } from '../../types';
 
 type ModelCongestionLevel = 'CONGESTED' | 'HIGH_TRAFFIC';
@@ -51,6 +52,7 @@ export function countAvailableBankedResets(
 export function describeBankedResetCoverage(
   reset: BankedQuotaReset,
   snapshot: AccountQuotaSnapshot | null | undefined,
+  s = dictionaryFor(),
 ): string[] {
   const bucketIDs = reset.bucketIds;
   if (!bucketIDs || bucketIDs.length === 0) return [];
@@ -63,7 +65,8 @@ export function describeBankedResetCoverage(
     for (const bucket of group.buckets || []) {
       if (!bucket.id) continue;
       const base = bucket.displayName || groupLabel || bucket.id;
-      const win = bucket.window === 'weekly' ? 'weekly' : bucket.window === '5h' ? '5h' : '';
+      const win = bucket.window === 'weekly' ? s.accountsPoolQuotaWeeklyLabel
+        : bucket.window === '5h' ? s.accountsPoolQuotaFiveHourLabel : '';
       labelById.set(bucket.id, win ? `${base} (${win})` : base);
     }
   }

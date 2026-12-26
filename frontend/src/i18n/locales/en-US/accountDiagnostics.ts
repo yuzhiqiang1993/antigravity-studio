@@ -40,6 +40,8 @@ export const EN_ACCOUNT_DIAGNOSTICS = {
   accountsWakeTargetSkippedBadge: "Skipped",
   accountsWakeTargetSkippedReason: "No permission",
   accountsWakeConcurrencyLabel: "Concurrency",
+  accountsWakeDecreaseConcurrency: "Decrease concurrency",
+  accountsWakeIncreaseConcurrency: "Increase concurrency",
   accountsWakeSelectAll: "Select All",
   accountsWakeDeselectAll: "Deselect All",
   accountsWakeSelectOnlyInactive: "Inactive 5H Only",
@@ -123,5 +125,6 @@ export const EN_ACCOUNT_DIAGNOSTICS = {
   accountsDebugApiBannedDesc: "Google disabled Antigravity service on this account under Terms of Service. Model calls are unavailable, though the Google account itself still works.",
   accountsDebugApiAppealAction: "Submit Appeal",
   accountsDebugApiModelSelect: "Probe Model",
+  accountsDebugApiNoModels: "No models synced. Refresh quota first.",
   accountsDebugApiAutoModel: "Auto-detect available model",
 } as const;

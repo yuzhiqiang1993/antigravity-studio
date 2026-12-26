@@ -40,12 +40,12 @@ const MENU_STRATEGIES: AccountPoolRelayStrategy[] = [
 
 type MenuModel = Omit<ReturnType<typeof useTrayMenuRuntime>, 'core'> & { copy: ReturnType<typeof getTrayCopy> };
 
-function StrategyGrid({ effectiveRelayEnabled, activeStrategy, language, relaySaving, handleSelectStrategy, isDark }: MenuModel) {
+function StrategyGrid({ effectiveRelayEnabled, activeStrategy, copy, relaySaving, handleSelectStrategy, isDark }: MenuModel) {
   return (
     <div className="grid grid-cols-2 gap-1.5">
       {MENU_STRATEGIES.map((strategy) => {
         const isSelected = effectiveRelayEnabled && activeStrategy === strategy;
-        const label = accountPoolStrategyLabel(strategy, undefined, language);
+        const label = accountPoolStrategyLabel(strategy, copy.t);
         return (
           <button
             key={strategy}
@@ -295,7 +295,7 @@ export const TrayContextMenuApp: React.FC = () => {
           <div className="flex items-center gap-1.5 min-w-0">
             <StudioBrandMark className="w-[17px] h-[17px] shrink-0" />
             <span className="text-[13px] font-semibold tracking-tight text-[var(--studio-text-primary)] truncate">
-              Antigravity
+              {copy.s.trayHeaderBrand}
             </span>
           </div>
 

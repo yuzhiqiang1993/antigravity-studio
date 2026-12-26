@@ -86,7 +86,7 @@ func TestCollectWorkspaceLightAndRulesContextWithRedaction(t *testing.T) {
 		}
 	}
 
-	ws := collectWorkspaceLightContext(context.Background(), dir, true)
+	ws := collectWorkspaceLightContext(context.Background(), dir, "zh-CN")
 	for _, want := range []string{"【工作区概况】", "Go", "Node.js", "react", "vite", "scripts: build, test", "pkg/"} {
 		if !strings.Contains(ws, want) {
 			t.Fatalf("workspace context missing %q:\n%s", want, ws)
@@ -103,7 +103,7 @@ func TestCollectWorkspaceLightAndRulesContextWithRedaction(t *testing.T) {
 		}
 	}
 
-	rules := collectWorkspaceRulesContext(dir, true)
+	rules := collectWorkspaceRulesContext(dir, "zh-CN")
 	if !strings.Contains(rules, "AGENTS.md") || !strings.Contains(rules, "[REDACTED]") {
 		t.Fatalf("expected rules excerpt with redacted credentials, got:\n%s", rules)
 	}

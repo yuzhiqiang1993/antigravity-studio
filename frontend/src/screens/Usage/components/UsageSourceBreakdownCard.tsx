@@ -32,14 +32,14 @@ function SourceRowValueCell({
   cnyRate,
   pricingMatched,
   incomplete,
-  isEnglish,
+  language,
 }: {
   row: ResolvedSourceRow;
   currency: UsageCurrency;
   cnyRate: number;
   pricingMatched: boolean;
   incomplete: boolean;
-  isEnglish: boolean;
+  language: string;
 }) {
   const showMoney = pricingMatched && row.costUsd > 0;
   const prefix = incomplete ? '≈' : '';
@@ -60,7 +60,7 @@ function SourceRowValueCell({
         <StudioAnimatedCounter
           key="tokens"
           value={row.totalTokens}
-          format={(v) => formatTokens(v, isEnglish)}
+          format={(v) => formatTokens(v, language)}
         />
       ) : (
         '—'
@@ -99,7 +99,6 @@ function SourceRowButton({
   cnyRate,
   pricingMatched,
   incomplete,
-  isEnglish,
   onSelectSource,
 }: {
   row: ResolvedSourceRow;
@@ -107,15 +106,14 @@ function SourceRowButton({
   cnyRate: number;
   pricingMatched: boolean;
   incomplete: boolean;
-  isEnglish: boolean;
   onSelectSource: (sourceId: string) => void;
 }) {
-  const { s, t } = useTranslation();
+  const { s, t, language } = useTranslation();
   const label = usageSourceLabel(row.id, s);
   const pct = row.shareRatio * 100;
   const barWidth = row.shareRatio > 0 ? Math.max(4, Math.min(100, pct)) : 0;
 
-  const tooltip = `${label} · ${formatTokens(row.totalTokens, isEnglish)} Tokens · ${t('usageWbCallsBrief', { count: formatCount(row.calls) })} · ${s.usageWbSourceClickToFilter}`;
+  const tooltip = `${label} · ${formatTokens(row.totalTokens, language)} ${s.usageWbLedgerColTokens} · ${t('usageWbCallsBrief', { count: formatCount(row.calls) })} · ${s.usageWbSourceClickToFilter}`;
 
   return (
     <StudioTooltip text={tooltip}>
@@ -168,7 +166,7 @@ function SourceRowButton({
           cnyRate={cnyRate}
           pricingMatched={pricingMatched}
           incomplete={incomplete}
-          isEnglish={isEnglish}
+          language={language}
         />
       </button>
     </StudioTooltip>
@@ -187,8 +185,7 @@ export const UsageSourceBreakdownCard = React.memo<UsageSourceBreakdownCardProps
   onSelectSource,
   onResetSources,
 }) => {
-  const { s, t, language } = useTranslation();
-  const isEnglish = language === 'en-US';
+  const { s, t } = useTranslation();
   const isFiltered = selectedSources.some((id) => id && id !== 'all');
 
   const rows = useMemo(
@@ -247,7 +244,6 @@ export const UsageSourceBreakdownCard = React.memo<UsageSourceBreakdownCardProps
               cnyRate={cnyRate}
               pricingMatched={pricingMatched}
               incomplete={incomplete}
-              isEnglish={isEnglish}
               onSelectSource={onSelectSource}
             />
           ))}

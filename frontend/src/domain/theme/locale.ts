@@ -1,22 +1,30 @@
+import { localeTag } from '../../i18n/language.ts';
 import type { ThemeLocaleEntry } from '../../types/ipc';
 
-/** 将语言标识归一为 Studio 主题系统允许的语言白名单（仅限 "en" 与 "zh-CN"）。 */
-export function normalizeThemeLocaleTag(raw: string): 'en' | 'zh-CN' | '' {
-  const trimmed = (raw || '').trim().replace(/[.@:].*$/, '').replace(/_/g, '-').toLowerCase();
-  const primary = trimmed.split('-')[0];
-  if (primary === 'zh') return 'zh-CN';
-  if (primary === 'en') return 'en';
-  return '';
+// 主题格式的语言集合独立于 Studio 可选界面语言，与 pkg/themes/locale.go 保持一致。
+export function normalizeThemeLocaleTag(raw: string) {
+  const [primary, ...parts] = localeTag(raw).split('-');
+  switch (primary) {
+    case 'zh':
+      return parts.some(part => ['tw', 'hk', 'mo', 'hant'].includes(part)) ? 'zh-TW' : 'zh-CN';
+    case 'pt':
+      return 'pt-BR';
+    case 'en': case 'ja': case 'ko': case 'fr': case 'de': case 'es': case 'ru':
+      return primary;
+    default:
+      return '';
+  }
 }
 
-/** 生成主题双语解析回退链（中文界面优先 zh-CN 再兜底 en；英文界面直接使用 en）。 */
-export function buildThemeLocaleFallbackChain(targetLocale: string): ('zh-CN' | 'en')[] {
-  return normalizeThemeLocaleTag(targetLocale) === 'zh-CN' ? ['zh-CN', 'en'] : ['en'];
+export function buildThemeLocaleFallbackChain(targetLocale: string): string[] {
+  const tag = normalizeThemeLocaleTag(targetLocale);
+  if (tag === 'zh-TW') return [tag, 'zh-CN', 'en'];
+  return tag && tag !== 'en' ? [tag, 'en'] : ['en'];
 }
 
 function lookupEntry(
   i18n: Record<string, ThemeLocaleEntry> | undefined,
-  tag: 'zh-CN' | 'en',
+  tag: string,
 ): ThemeLocaleEntry | undefined {
   if (!i18n) return undefined;
   if (i18n[tag]) return i18n[tag];
@@ -27,7 +35,7 @@ function lookupEntry(
 }
 
 /**
- * 按当前界面语言（zh-CN / en）实时解析主题展示名与简介。
+ * 按语言逐字段回退，保留主题已有的本地化名称或简介。
  * 数据完全来自主题包自身 plugin.json.i18n 或社区索引，不包含任何硬编码预设映射。
  */
 export function resolveLocalizedThemeText(
@@ -57,7 +65,7 @@ export function resolveLocalizedThemeText(
   };
 }
 
-/** 收集主题所有语种（en / zh-CN）的名称、标签与简介作为前端跨语言搜索池。 */
+/** 收集主题所有语种的名称、标签与简介作为前端跨语言搜索池。 */
 export function collectThemeSearchTexts(item: {
   display_name?: string;
   description?: string;

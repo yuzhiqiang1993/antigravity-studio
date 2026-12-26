@@ -9,6 +9,7 @@ import type {
 import type { RenderedWallpaperOutput } from '../lib/imageProcessor';
 import { useTranslation } from '../../../../i18n';
 import { StudioApi } from '../../../../ipc/bindings';
+import { formatErrorMessage } from '../../../../utils/errorMessage.ts';
 import { notify } from '../../../../stores/useNotificationStore';
 import {
   uniqueThemeName,
@@ -26,10 +27,6 @@ import {
 } from '../lib/draftUtils';
 import { useCommunityThemeActions } from './useCommunityThemeActions';
 import { useThemeBatchActions } from './useThemeBatchActions';
-
-function readError(err: unknown): string {
-  return err instanceof Error ? err.message : String(err || 'unknown error');
-}
 
 function sanitizeAssetFileName(raw: string, fallback: string): string {
   const cleaned = raw
@@ -51,7 +48,7 @@ function useHostPluginGalleryActions(setBusyKey: (k: string | null) => void) {
         await useThemeWorkbenchStore.getState().fetchCatalog();
         notify.success(t(pack.has_update ? 'hostThemeUpdateSuccess' : 'hostThemeInstallSuccess'));
       } catch (err) {
-        notify.error(t(pack.has_update ? 'hostThemeUpdateFailed' : 'hostThemeInstallFailed', { error: readError(err) }));
+        notify.error(t(pack.has_update ? 'hostThemeUpdateFailed' : 'hostThemeInstallFailed', { error: formatErrorMessage(err, t('commonUnknownError')) }));
       } finally {
         setBusyKey(null);
       }
@@ -70,7 +67,7 @@ function useHostPluginGalleryActions(setBusyKey: (k: string | null) => void) {
         await useThemeWorkbenchStore.getState().fetchCatalog();
         notify.success(t('hostThemeImportSuccess', { pack: res.pack_id, count: String(res.theme_count) }));
       } catch (err) {
-        notify.error(t('hostThemeImportFailed', { error: readError(err) }));
+        notify.error(t('hostThemeImportFailed', { error: formatErrorMessage(err, t('commonUnknownError')) }));
       } finally {
         setBusyKey(null);
       }
@@ -86,7 +83,7 @@ function useHostPluginGalleryActions(setBusyKey: (k: string | null) => void) {
         const res = await StudioApi.exportThemeArchive(pack.source, pack.pack_id, s.hostThemeExportArchive);
         if (res?.output_path) notify.success(t('hostThemeExportSuccess', { path: res.output_path }));
       } catch (err) {
-        notify.error(t('hostThemeExportFailed', { error: readError(err) }));
+        notify.error(t('hostThemeExportFailed', { error: formatErrorMessage(err, t('commonUnknownError')) }));
       } finally {
         setBusyKey(null);
       }
@@ -113,7 +110,7 @@ function useHostPluginGalleryActions(setBusyKey: (k: string | null) => void) {
             await useThemeWorkbenchStore.getState().fetchCatalog();
             notify.success(t('hostThemeUninstallSuccess', { name: label }));
           } catch (err) {
-            notify.error(t('hostThemeUninstallFailed', { error: readError(err) }));
+            notify.error(t('hostThemeUninstallFailed', { error: formatErrorMessage(err, t('commonUnknownError')) }));
           } finally {
             setBusyKey(null);
           }
@@ -127,7 +124,7 @@ function useHostPluginGalleryActions(setBusyKey: (k: string | null) => void) {
     (dir: string) => {
       if (!dir || !isMyGo()) return;
       void StudioApi.revealInFileManager(dir).catch((err) =>
-        notify.error(t('settingsDataOpenDirFailed', { error: readError(err) })),
+        notify.error(t('settingsDataOpenDirFailed', { error: formatErrorMessage(err, t('commonUnknownError')) })),
       );
     },
     [t],
@@ -163,7 +160,7 @@ function useWorkbenchOpenActions(setBusyKey: Dispatch<SetStateAction<string | nu
   const openPackInWorkbench = useCallback(
     async (pack: ThemePackSummary) => {
       if (!isMyGo()) {
-        useThemeWorkbenchStore.getState().openWithSnapshot(createBlankDraftSnapshot(pack.has_dark ? 'dark' : 'light'));
+        useThemeWorkbenchStore.getState().openWithSnapshot(createBlankDraftSnapshot(pack.has_dark ? 'dark' : 'light', language));
         return;
       }
       const key = `open:${pack.source}:${pack.pack_id}`;
@@ -178,7 +175,7 @@ function useWorkbenchOpenActions(setBusyKey: Dispatch<SetStateAction<string | nu
         const store = useThemeWorkbenchStore.getState();
         if (store.isOpeningCurrent(token)) {
           store.closeWorkbench();
-          notify.error(t('themeWorkbenchOpenFailed', { error: readError(err) }));
+          notify.error(t('themeWorkbenchOpenFailed', { error: formatErrorMessage(err, t('commonUnknownError')) }));
         }
       } finally {
         setBusyKey((prev) => (prev === key ? null : prev));
@@ -191,8 +188,8 @@ function useWorkbenchOpenActions(setBusyKey: Dispatch<SetStateAction<string | nu
     const st = useThemeWorkbenchStore.getState();
     const packs = st.catalog?.packs ?? [];
     const name = uniqueThemeName(s.themeWorkbenchDefaultName, packs);
-    st.openWithSnapshot(createBlankDraftSnapshot(mode, packs.map((p) => p.pack_id), name));
-  }, [s.themeWorkbenchDefaultName]);
+    st.openWithSnapshot(createBlankDraftSnapshot(mode, language, packs.map((p) => p.pack_id), name));
+  }, [language, s.themeWorkbenchDefaultName]);
 
   const closeWorkbench = useCallback(() => {
     const st = useThemeWorkbenchStore.getState();
@@ -254,7 +251,7 @@ function useWorkbenchWallpaperActions(setBusyKey: (k: string | null) => void) {
           };
         });
       } catch (err) {
-        notify.error(t('themeWorkbenchWallpaperFailed', { error: readError(err) }));
+        notify.error(t('themeWorkbenchWallpaperFailed', { error: formatErrorMessage(err, t('commonUnknownError')) }));
       } finally {
         setBusyKey(null);
       }
@@ -426,7 +423,7 @@ function useWorkbenchSaveActions(setBusyKey: (k: string | null) => void) {
         });
       }
     } catch (err) {
-      const error = readError(err);
+      const error = formatErrorMessage(err, t('commonUnknownError'));
       if (saved) notify.warning(t('themeWorkbenchSavedApplyFailed', { error }));
       else if (action === 'apply') notify.error(t('hostThemeActivateFailed', { error }));
       else if (action === 'save') notify.error(t('themeWorkbenchSaveFailed', { error }));
@@ -464,7 +461,7 @@ function useHostThemeActivateAction(setBusyKey: (k: string | null) => void) {
           notify.success(t('hostThemeActivateSuccess', { name }));
         }
       } catch (err) {
-        notify.error(t('hostThemeActivateFailed', { error: readError(err) }));
+        notify.error(t('hostThemeActivateFailed', { error: formatErrorMessage(err, t('commonUnknownError')) }));
       } finally {
         setBusyKey(null);
       }

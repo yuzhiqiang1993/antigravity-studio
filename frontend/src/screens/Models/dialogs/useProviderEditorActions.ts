@@ -90,7 +90,7 @@ export function useProviderSave(
   catalog: ReturnType<typeof useEditorDiscovery>,
 ) {
   const { initialProvider, initialModels, onDismiss, onSave } = props;
-  const { s, t, language, providerId, name, protocol, submissionTarget: { baseUrl }, patchDraft } = form;
+  const { s, t, providerId, name, protocol, submissionTarget: { baseUrl }, patchDraft } = form;
   const { buildProviderPayload, discovery } = catalog;
 
   const [isSaving, setIsSaving] = useState<boolean>(false);
@@ -119,7 +119,7 @@ export function useProviderSave(
     const available = new Set(discovery.fetchedModelConfigs.map((model) => model.id));
     const unknownModels = discovery.selectedModelIds.filter((id) => !available.has(id));
     if (unknownModels.length > 0) {
-      patchDraft({ saveError: t('providerModelsMissing', { models: unknownModels.join(language === 'en-US' ? ', ' : '、') }) });
+      patchDraft({ saveError: t('providerModelsMissing', { models: unknownModels.join(s.modelsListSeparator) }) });
       return;
     }
 
@@ -162,7 +162,6 @@ export function useProviderSave(
     initialModels,
     s,
     t,
-    language,
     onSave,
     onDismiss,
     patchDraft,

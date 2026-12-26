@@ -1,10 +1,11 @@
+import { dictionaryFor } from '../../../../i18n/lookup.ts';
 import type { ThemeSeeds, ThemeSyntax } from '../../../../types/ipc';
 import {
   ensureContrast,
   formatHex,
   hexToOklch,
   oklchToHex,
-} from '../../../../theme/colorMath';
+} from '../../../../theme/colorMath.ts';
 
 export interface ImageProcessSettings {
   focusX: number; // 0..100
@@ -53,20 +54,21 @@ export const DEFAULT_IMAGE_SETTINGS: ImageProcessSettings = {
 };
 
 /** 载入用户拖入或选择的原生本地图片（PNG/JPG/WebP/SVG，最高允许 25 MB 原图进 Canvas 压缩）。 */
-export function loadRawImageFile(file: File): Promise<LoadedRawImage> {
+export function loadRawImageFile(file: File, language: string): Promise<LoadedRawImage> {
+  const s = dictionaryFor(language);
   if (!file.type.startsWith('image/')) {
-    return Promise.reject(new Error('仅支持 PNG、JPEG、WebP 或 SVG 图片文件'));
+    return Promise.reject(new Error(s.themeImgUnsupportedFormat));
   }
   if (file.size <= 0 || file.size > MAX_RAW_INPUT_BYTES) {
-    return Promise.reject(new Error('原生图片大小需在 25 MB 以内'));
+    return Promise.reject(new Error(s.themeImgInvalidSize));
   }
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error('读取本地图片失败'));
+    reader.onerror = () => reject(new Error(s.themeImgReadFailed));
     reader.onload = () => {
       const src = typeof reader.result === 'string' ? reader.result : '';
       if (!src) {
-        reject(new Error('无法解码图片内容'));
+        reject(new Error(s.themeImgDecodeFailed));
         return;
       }
       const img = new Image();
@@ -79,7 +81,7 @@ export function loadRawImageFile(file: File): Promise<LoadedRawImage> {
           element: img,
         });
       };
-      img.onerror = () => reject(new Error('浏览器无法解码该图片格式'));
+      img.onerror = () => reject(new Error(s.themeImgBrowserDecodeFailed));
       img.src = src;
     };
     reader.readAsDataURL(file);
@@ -114,12 +116,13 @@ export function renderProcessedWallpaper(
   settings: ImageProcessSettings,
   width = 1600,
   height = 900,
+  language?: string,
 ): RenderedWallpaperOutput {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('当前环境不支持 Canvas 2D 渲染');
+  if (!ctx) throw new Error(dictionaryFor(language).themeImgCanvasUnavailable);
 
   const srcW = Math.max(1, img.naturalWidth || width);
   const srcH = Math.max(1, img.naturalHeight || height);

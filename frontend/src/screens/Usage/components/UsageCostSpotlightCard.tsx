@@ -102,7 +102,7 @@ function buildCostTooltip(
     .map((b) => readableModelName(b.id, b.display_name, null))
     .filter(Boolean);
   if (unpricedModels.length > 0) {
-    const preview = unpricedModels.slice(0, 3).join(', ');
+    const preview = unpricedModels.slice(0, 3).join(t('usageListSeparator'));
     const more = unpricedModels.length > 3 ? ` +${unpricedModels.length - 3}` : '';
     return t('usageWbCostCoverageTooltipWithModels', {
       priced: pricedCalls,

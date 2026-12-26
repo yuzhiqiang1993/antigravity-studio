@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { dialogRoot } from '../lib/dialogRoot';
 import { CheckCircle2, XCircle, AlertTriangle, Info, X } from 'lucide-react';
+import { useTranslation } from '../../i18n';
 import { useNotificationStore, type NoticeKind } from '../../stores/useNotificationStore';
 
 /** 自动消失时长 */
@@ -94,6 +95,7 @@ function useSnackbar() {
  * 挂载于 App 根节点，全局唯一。
  */
 export const AppSnackbarHost: React.FC = () => {
+  const { s } = useTranslation();
   const { notice, visible, runAction, close } = useSnackbar();
   const portal = notice && dialogRoot();
   if (!notice || !portal) return null;
@@ -137,7 +139,7 @@ export const AppSnackbarHost: React.FC = () => {
           onClick={close}
           className="shrink-0 rounded-md p-0.5 opacity-80 transition-opacity hover:opacity-100"
           style={{ color: style.fg }}
-          aria-label="Dismiss"
+          aria-label={s.commonClose}
         >
           <X size={18} />
         </button>

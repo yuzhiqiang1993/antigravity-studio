@@ -2,6 +2,8 @@
  * Overview 账号模型配额聚合与模型展示格式化纯函数
  */
 
+import { LEGACY_LANGUAGE } from '../../i18n/language.ts';
+import { dictionaryFor } from '../../i18n/lookup.ts';
 import type { AccountInfo, AccountQuotaSnapshot, ModelQuotaInfo } from '../../types';
 export * from './modelIdentity.ts';
 import { lowestQuota } from '../quota/quotaBuckets.ts';
@@ -126,8 +128,10 @@ function resolveSessionQuotaKey(session: TopologySession): string {
   return `${quotaEmail(session.accountEmailOrProvider || '')}@@${groupKey}`;
 }
 
-function quotaBadge(percent: number, window: TopologySession['quotaWindow']): string {
-  return `${window === 'weekly' ? '周' : '5h'} ${formatQuotaPercent(percent)}%`;
+// 聚合时保留旧快照的徽章格式，卡片渲染时传入当前词典。
+export function quotaBadge(percent: number, window: TopologySession['quotaWindow'], s = dictionaryFor(LEGACY_LANGUAGE)): string {
+  const label = window === 'weekly' ? s.accountsPoolQuotaWeeklyLabel : s.accountsPoolQuotaFiveHourLabel;
+  return `${label} ${formatQuotaPercent(percent)}%`;
 }
 
 function hasQuota(session: TopologySession): boolean {

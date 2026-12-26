@@ -1,3 +1,5 @@
+import { dictionaryFor } from '../../i18n/lookup.ts';
+
 export const ACCOUNT_POOL_STRATEGIES = [
   'FAILOVER_RELAY',
   'RESET_FIRST',
@@ -23,11 +25,12 @@ export function normalizeAccountPoolStrategy(raw: unknown): AccountPoolRelayStra
     : DEFAULT_ACCOUNT_POOL_STRATEGY;
 }
 
+// 兼容后端返回的中文策略名，匹配值不能随界面翻译变化。
 const STRATEGY_LABELS = {
-  FAILOVER_RELAY: { label: '故障转移', english: 'Failover', key: 'accountsPoolStrategyRelay' },
-  RESET_FIRST: { label: '重置优先', english: 'Reset First', key: 'accountsPoolStrategyResetFirst' },
-  STICKY_SESSION: { label: '粘性会话', english: 'Sticky Session', key: 'accountsPoolStrategySticky' },
-  ROUND_ROBIN: { label: '负载均衡', english: 'Round Robin', key: 'accountsPoolStrategyRoundRobin' },
+  FAILOVER_RELAY: { legacyName: '故障转移', key: 'accountsPoolStrategyRelay' },
+  RESET_FIRST: { legacyName: '重置优先', key: 'accountsPoolStrategyResetFirst' },
+  STICKY_SESSION: { legacyName: '粘性会话', key: 'accountsPoolStrategySticky' },
+  ROUND_ROBIN: { legacyName: '负载均衡', key: 'accountsPoolStrategyRoundRobin' },
 } as const;
 
 type StrategyLabelKey = (typeof STRATEGY_LABELS)[AccountServingStrategy]['key'];
@@ -36,12 +39,13 @@ type StrategyLabelKey = (typeof STRATEGY_LABELS)[AccountServingStrategy]['key'];
 export function accountPoolStrategyLabel(
   strategy: string | null | undefined,
   t?: (key: StrategyLabelKey) => string,
-  language = 'zh-CN',
+  language?: string,
 ): string {
   const value = strategy ?? DEFAULT_ACCOUNT_POOL_STRATEGY;
   const key = canonicalAccountPoolStrategy(value);
   const entry = Object.prototype.hasOwnProperty.call(STRATEGY_LABELS, key)
     ? STRATEGY_LABELS[key as AccountServingStrategy]
-    : Object.values(STRATEGY_LABELS).find((item) => item.label === value.trim());
-  return entry ? (t ? t(entry.key) : language === 'en-US' ? entry.english : entry.label) : value;
+    : Object.values(STRATEGY_LABELS).find((item) => item.legacyName === value.trim());
+  if (!entry) return value;
+  return t ? t(entry.key) : dictionaryFor(language)[entry.key];
 }

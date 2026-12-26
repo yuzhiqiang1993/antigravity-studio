@@ -9,7 +9,6 @@ import {
   StudioDropdownMenuItem,
   StudioMenuDivider,
 } from '../../../components/ui/StudioMenu';
-import { fillTemplate } from '../../../i18n/interpolate';
 import { formatTokenDisplay, isMissingTokenLimit, INPUT_TOKEN_LIMIT_OPTIONS, OUTPUT_TOKEN_LIMIT_OPTIONS } from '../../../domain/model/providerUtils';
 import type { CatalogModelConfig, ProviderProtocol } from '../../../domain/model/types';
 import { CustomTokenInputDialog } from './CustomTokenInputDialog';
@@ -29,7 +28,7 @@ export interface CatalogModelRowCardProps {
 export function useCatalogTokenInputs(props: CatalogModelRowCardProps) {
   const { config, isChecked } = props;
 
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const [inputMenuOpen, setInputMenuOpen] = useState(false);
   const [outputMenuOpen, setOutputMenuOpen] = useState(false);
   const [tokenDialogTarget, setTokenDialogTarget] = useState<'input' | 'output' | null>(null);
@@ -38,7 +37,7 @@ export function useCatalogTokenInputs(props: CatalogModelRowCardProps) {
   const isOutputMissing = isChecked && isMissingTokenLimit(config.outputTokenLimit);
 
   return {
-    s, inputMenuOpen, setInputMenuOpen, outputMenuOpen, setOutputMenuOpen, tokenDialogTarget,
+    s, t, inputMenuOpen, setInputMenuOpen, outputMenuOpen, setOutputMenuOpen, tokenDialogTarget,
     setTokenDialogTarget, customValue, setCustomValue, isInputMissing, isOutputMissing,
   };
 }
@@ -46,7 +45,7 @@ export function useCatalogTokenInputs(props: CatalogModelRowCardProps) {
 export function renderInputLimit(props: CatalogModelRowCardProps, tokens: ReturnType<typeof useCatalogTokenInputs>) {
   const { config, onUpdateModelConfig } = props;
   const {
-    s, inputMenuOpen, setInputMenuOpen, setTokenDialogTarget, setCustomValue, isInputMissing,
+    s, t, inputMenuOpen, setInputMenuOpen, setTokenDialogTarget, setCustomValue, isInputMissing,
   } = tokens;
 
   return (
@@ -66,7 +65,8 @@ export function renderInputLimit(props: CatalogModelRowCardProps, tokens: Return
           fontWeight: isInputMissing ? 600 : 400,
         }}
       >
-        {`${s.providerInputTokenPrefix.replace('$label', formatTokenDisplay(config.inputTokenLimit, s.commonNotSet))}${isInputMissing ? ' *' : ''}`}
+        {t('providerInputTokenPrefix', { label: formatTokenDisplay(config.inputTokenLimit, s.commonNotSet) })}
+        {isInputMissing && ' *'}
         <ChevronDown size={14} />
       </button>
 
@@ -121,7 +121,7 @@ export function renderInputLimit(props: CatalogModelRowCardProps, tokens: Return
 export function renderOutputLimit(props: CatalogModelRowCardProps, tokens: ReturnType<typeof useCatalogTokenInputs>) {
   const { config, onUpdateModelConfig } = props;
   const {
-    s, outputMenuOpen, setOutputMenuOpen, setTokenDialogTarget, setCustomValue,
+    s, t, outputMenuOpen, setOutputMenuOpen, setTokenDialogTarget, setCustomValue,
     isOutputMissing,
   } = tokens;
 
@@ -142,7 +142,8 @@ export function renderOutputLimit(props: CatalogModelRowCardProps, tokens: Retur
           fontWeight: isOutputMissing ? 600 : 400,
         }}
       >
-        {`${s.providerOutputTokenPrefix.replace('$label', formatTokenDisplay(config.outputTokenLimit, s.commonNotSet))}${isOutputMissing ? ' *' : ''}`}
+        {t('providerOutputTokenPrefix', { label: formatTokenDisplay(config.outputTokenLimit, s.commonNotSet) })}
+        {isOutputMissing && ' *'}
         <ChevronDown size={14} />
       </button>
 
@@ -196,17 +197,13 @@ export function renderOutputLimit(props: CatalogModelRowCardProps, tokens: Retur
 
 export function renderTokenDialog(props: CatalogModelRowCardProps, tokens: ReturnType<typeof useCatalogTokenInputs>) {
   const { config, onUpdateModelConfig } = props;
-  const { s, tokenDialogTarget, setTokenDialogTarget, customValue, setCustomValue } = tokens;
+  const { t, tokenDialogTarget, setTokenDialogTarget, customValue, setCustomValue } = tokens;
 
   return (
     <>
       {tokenDialogTarget !== null && (
         <CustomTokenInputDialog
-          title={
-            tokenDialogTarget === 'input'
-              ? fillTemplate(s.providerCustomInputTokenTitle, { model: config.name })
-              : fillTemplate(s.providerCustomOutputTokenTitle, { model: config.name })
-          }
+          title={t(tokenDialogTarget === 'input' ? 'providerCustomInputTokenTitle' : 'providerCustomOutputTokenTitle', { model: config.name })}
           initialValue={tokenDialogTarget === 'input' ? config.inputTokenLimit ?? null : config.outputTokenLimit ?? null}
           value={customValue}
           onValueChange={setCustomValue}

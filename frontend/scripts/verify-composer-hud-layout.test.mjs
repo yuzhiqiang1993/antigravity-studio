@@ -622,6 +622,9 @@ test('社区主题 composerPet 支持 4x8 单图、朝向、特效开关、自�
     env.window.__studioOnMetricsUpdate(quotaUpdate);
     env.flushRAF();
     assert.equal(caption(), '没狗粮了');
+    env.window.__studioOnMetricsUpdate({ request_refresh: true, language: 'en-US' });
+    env.flushRAF();
+    assert.equal(caption(), 'Quota exhausted', '短时警告按新语言重绘');
 
     // 切回页面触发新一次 get_metrics：必须携带 petHash，收到 unchanged:true 后保留已缓存皮肤与自定义台词
     env.advanceTime(1200);
@@ -634,15 +637,17 @@ test('社区主题 composerPet 支持 4x8 单图、朝向、特效开关、自�
       source_kind: 'gateway',
       updated_at: ++ts,
       octopus_mode: 'both',
+      pet_locale: 'zh-Hant-HK',
       composer_pet: { hash: 'shiba-hash-1', mode: 'both', unchanged: true },
       performance: { status: 'streaming', action_kind: 'thinking' },
     });
     await Promise.resolve();
     env.flushRAF();
     assert.equal(petLane.style.getPropertyValue('--octo-rows'), '4');
-    assert.equal(caption(), '歪头想一下…');
+    assert.equal(env.window.__studioHudLang, 'en-US');
+    assert.equal(caption(), '歪头想一下…', '主题优先按 zh-Hant-HK 查找，缺少繁体台词时回退简体');
 
-    env.window.__studioOnMetricsUpdate({ conversation_id: conv, updated_at: ++ts, performance: { status: 'ok' } });
+    env.window.__studioOnMetricsUpdate({ conversation_id: conv, updated_at: ++ts, language: 'zh-CN', performance: { status: 'ok' } });
     env.flushRAF();
     assert.equal(caption(), '打个盹…', '任务结束后显示主题的休息文案');
     assert.equal(petLane.querySelector('.agy-studio-octo-caption').hidden, false);

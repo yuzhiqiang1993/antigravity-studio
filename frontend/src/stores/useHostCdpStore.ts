@@ -1,3 +1,4 @@
+import { currentMessage } from '../i18n/index.ts';
 import type { ActionSlice } from './actionSlice';
 import { create } from 'zustand';
 import { shallow } from 'zustand/shallow';
@@ -117,7 +118,7 @@ async function runHostComposerAction(
   run: (target: string) => Promise<void>,
 ): Promise<HostCdpActionResult> {
   if (get().pendingActionHost !== null) {
-    return { ok: false, error: 'Another host action is already in progress' };
+    return { ok: false, error: currentMessage('hostActionInProgress') };
   }
   const target = hostType === 'all' ? 'all' : normalizeCdpHostKey(hostType) ?? hostType;
   set({ pendingActionHost: target, pendingActionKind: kind, lastError: null });
@@ -131,7 +132,7 @@ async function runHostComposerAction(
     set({ pendingActionHost: null, pendingActionKind: null });
     return { ok: true, effective };
   } catch (err) {
-    const message = formatErrorMessage(err, 'Unknown error');
+    const message = formatErrorMessage(err, currentMessage('commonUnknownError'));
     await get().fetchStatus(true);
     set({ pendingActionHost: null, pendingActionKind: null, lastError: message });
     return { ok: false, error: message };
@@ -179,7 +180,7 @@ const createStatusActions = (
       set({
         isProbing: false,
         statusesLoaded: true,
-        lastError: formatErrorMessage(err, 'Unknown error'),
+        lastError: formatErrorMessage(err, currentMessage('commonUnknownError')),
       });
     }
   },
@@ -199,7 +200,7 @@ const createStatusActions = (
 
   enableDebug: async (hostType) => {
     if (get().pendingActionHost !== null) {
-      return { ok: false, error: 'Another host action is already in progress' };
+      return { ok: false, error: currentMessage('hostActionInProgress') };
     }
     const hostKey = normalizeCdpHostKey(hostType) ?? hostType;
     set({ pendingActionHost: hostKey, pendingActionKind: 'enable_debug', lastError: null });
@@ -219,7 +220,7 @@ const createStatusActions = (
       }));
       return { ok: true };
     } catch (err) {
-      const message = formatErrorMessage(err, 'Unknown error');
+      const message = formatErrorMessage(err, currentMessage('commonUnknownError'));
       set({ pendingActionHost: null, pendingActionKind: null, lastError: message });
       return { ok: false, error: message };
     }
@@ -260,7 +261,7 @@ const createComposerActions = (
       });
     } catch (err) {
       if (!guards.configGuard.isCurrent(gen)) return;
-      set({ configLoaded: false, lastError: formatErrorMessage(err, 'Unknown error') });
+      set({ configLoaded: false, lastError: formatErrorMessage(err, currentMessage('commonUnknownError')) });
     }
   },
 
@@ -297,7 +298,7 @@ const createComposerActions = (
   saveConfig: async (patch) => {
     const { config: prevConfig, configLoaded, isSavingConfig } = get();
     if (!configLoaded || isSavingConfig) {
-      return { ok: false, error: 'Composer HUD configuration is not ready for editing' };
+      return { ok: false, error: currentMessage('hostConfigNotReady') };
     }
     const nextConfig = normalizeComposerConfig({ ...prevConfig, ...patch });
     let request = guards.configGuard.next();
@@ -314,7 +315,7 @@ const createComposerActions = (
       }
     } catch (err) {
       if (!written || guards.configGuard.isCurrent(request)) {
-        const message = formatErrorMessage(err, 'Unknown error');
+        const message = formatErrorMessage(err, currentMessage('commonUnknownError'));
         set({ configLoaded: !written, isSavingConfig: false, lastError: message });
         return { ok: false, error: message, writtenButUnconfirmed: written };
       }

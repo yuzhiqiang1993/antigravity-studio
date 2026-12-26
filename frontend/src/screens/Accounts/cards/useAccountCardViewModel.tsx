@@ -116,16 +116,15 @@ function useCardLiveQuotaTips(
   return useMemo(() => {
     const live = findAccountLiveWindow(quotaValueReport, accountId, currentFamily);
     if (!live) return { fiveHourLiveTip: null, weeklyLiveTip: null };
-    const isEnglish = language === 'en-US';
-    const currency = resolveDisplayCurrency(displayCurrencyPref, isEnglish);
+    const currency = resolveDisplayCurrency(displayCurrencyPref, language);
     const cnyRate = resolveReportCnyRate(quotaValueReport);
     const labels = {
       observed: (tokens: string, cost: string) => t('accountsQuotaLiveObserved', { tokens, cost }),
       projectedSuffix: (cost: string) => t('accountsQuotaLiveProjectedSuffix', { cost }),
     };
     return {
-      fiveHourLiveTip: formatAccountLiveTooltipLine(live.fiveHour, currency, cnyRate, isEnglish, labels),
-      weeklyLiveTip: formatAccountLiveTooltipLine(live.weekly, currency, cnyRate, isEnglish, labels),
+      fiveHourLiveTip: formatAccountLiveTooltipLine(live.fiveHour, currency, cnyRate, language, labels),
+      weeklyLiveTip: formatAccountLiveTooltipLine(live.weekly, currency, cnyRate, language, labels),
     };
   }, [quotaValueReport, accountId, currentFamily, language, displayCurrencyPref, t]);
 }

@@ -364,7 +364,7 @@
     row.setAttribute("data-family", item.family);
     var left = el("span", "agy-studio-hud-sb-pool-fam");
     left.appendChild(el("span", "agy-studio-hud-pool-dot" + (off ? " is-off" : "")));
-    var full = item.family === "claude" ? "Claude" : "Gemini";
+    var full = tHud(item.family === "claude" ? "usageFamilyClaude" : "usageFamilyGemini");
     left.appendChild(el("span", "agy-studio-hud-sb-fam-name", full));
     left.appendChild(el("span", "agy-studio-hud-sb-fam-short", full[0]));
     row.appendChild(left);

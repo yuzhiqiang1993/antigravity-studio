@@ -48,12 +48,20 @@ async function loadModule(relPath) {
 
 async function main() {
   // ---------- i18n ----------
-  const { interpolateMessage, translateMessage, ZH_DICT, EN_DICT } = await loadModule('src/i18n/lookup.ts');
+  const { interpolateMessage, translateMessage, dictionaryFor, ZH_DICT, EN_DICT } = await loadModule('src/i18n/lookup.ts');
   check('i18n mixed placeholders', interpolateMessage('$done/${total} {done}/{{total}}', { done: 0, total: 3 }), '0/3 0/3');
   check('i18n literal values and complete names',
     interpolateMessage('$host $hostName $error $missing', { host: '$error', error: '$&' }), '$error $hostName $& $missing');
   check('i18n currency', translateMessage('en-US', 'usageCostValue', { cost: '0.50' }), '$0.50');
   check('i18n day suffix', translateMessage('en-US', 'sessionsCleanupDaysShort', { days: 30 }), '30d');
+
+  check('i18n missing webview language', dictionaryFor(undefined) === ZH_DICT, true);
+  check('i18n Chinese aliases', dictionaryFor(' ZH_Hant_HK.UTF-8 ') === ZH_DICT, true);
+  check('i18n English aliases', dictionaryFor('en_GB') === EN_DICT, true);
+  check('i18n unsupported language', dictionaryFor('xx-YY') === EN_DICT, true);
+  check('i18n exact primary tag', dictionaryFor('zhx') === EN_DICT, true);
+  check('i18n time unit suffix', translateMessage('en-US', 'announcementTimeMinutesAgo', { n: 3 }), '3m ago');
+  check('i18n version', translateMessage('en-US', 'updateBeaconDownloading', { version: '1.2' }), 'Downloading v1.2');
 
   // ---------- usageNumberFormatter ----------
   const fmt = await loadModule('src/domain/usage/usageNumberFormatter.ts');
@@ -63,9 +71,9 @@ async function main() {
   check('fmt.zh 3052028577', fmt.formatTokens(3052028577), '30.52 亿');
   check('fmt.zh 20000 trims zero', fmt.formatTokens(20000), '2 万');
   check('fmt.zh negative', fmt.formatTokens(-5), '0');
-  check('fmt.en 1000', fmt.formatTokens(1000, true), '1.0K');
-  check('fmt.en 1e9', fmt.formatTokens(1000000000, true), '1.00B');
-  check('fmt.en 1234567', fmt.formatTokens(1234567, true), '1.2M');
+  check('fmt.en 1000', fmt.formatTokens(1000, 'en-US'), '1.0K');
+  check('fmt.en 1e9', fmt.formatTokens(1000000000, 'en-US'), '1.00B');
+  check('fmt.en 1234567', fmt.formatTokens(1234567, 'en-US'), '1.2M');
   check('count 1234567', fmt.formatCount(1234567), '1,234,567');
   check('count 22595', fmt.formatCount(22595), '22,595');
   check('usd 830.5', fmt.formatUsdAmount(830.5), '831');
@@ -75,7 +83,7 @@ async function main() {
   check('pct 92.34', fmt.formatPercent(92.34), '92.3');
   check('pct 2dp', fmt.formatPercent(12.345, 2), '12.35');
   check('date zh', fmt.formatShortDate('2026-10-17'), '10月17日');
-  check('date en', fmt.formatShortDate('2026-10-17', true), 'Oct 17');
+  check('date en', fmt.formatShortDate('2026-10-17', 'en-US'), 'Oct 17');
   check('date invalid', fmt.formatShortDate('bad'), 'bad');
 
   // ---------- chartGeometry ----------
@@ -558,7 +566,7 @@ async function main() {
     const log = { compression_state: key, tool_call_name: key };
     check(`ep unknown state ${key}`, ep.parseCompressionState(key), 'none');
     check(`ep unknown tool ${key}`, ep.resolveEndpointVisualCategory(log), 'custom_tool');
-    check(`ep unknown label ${key}`, ep.resolveEndpointPhaseLabel(log, true), 'Tool Call');
+    check(`ep unknown label ${key}`, ep.resolveEndpointPhaseLabel(log, 'en-US'), 'Tool Call');
   }
   check('ep phase compression', ep.resolveEndpointPhaseLabel({ path: '/x', compression_state: 'compression_task' }), '上下文压缩');
   check('ep phase tool edit', ep.resolveEndpointPhaseLabel({ path: '/x', tool_call_name: 'replace_file_content' }), '编辑文件');
@@ -903,6 +911,22 @@ async function main() {
   const recordUnhandledSave = (error) => unhandledSaves.push(String(error));
   process.on('unhandledRejection', recordUnhandledSave);
   try {
+    // IPC 使用当前语言翻译空结果，导入前提供隔离存储，覆盖初次还原和后续写入。
+    const memoryStorage = new Map();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (key) => memoryStorage.get(key) ?? null,
+        setItem: (key, value) => memoryStorage.set(key, value),
+        removeItem: (key) => memoryStorage.delete(key),
+      },
+    });
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { localStorage: globalThis.localStorage },
+    });
+    memoryStorage.set('antigravity_studio_theme', JSON.stringify({ state: { language: 'en_GB.UTF-8' }, version: 0 }));
+
     // 只执行页面的保存回调，不加载 React 页面或连接桌面 RPC。
     const modelMapper = await loadModule('src/screens/Models/lib/configMapper.ts');
     let saveInitializer;
@@ -1541,26 +1565,17 @@ async function main() {
       check(name, caught === saveError, true);
     };
     await expectSaveRejection('IPC save preserves original native rejection', () => StudioApi.saveConfig(backendConfig));
-    const memoryStorage = new Map();
-    Object.defineProperty(globalThis, 'localStorage', {
-      configurable: true,
-      value: {
-        getItem: (key) => memoryStorage.get(key) ?? null,
-        setItem: (key, value) => memoryStorage.set(key, value),
-        removeItem: (key) => memoryStorage.delete(key),
-      },
-    });
-    Object.defineProperty(globalThis, 'window', {
-      configurable: true,
-      value: { localStorage: globalThis.localStorage },
-    });
     const { useThemeStore } = await loadModule('src/stores/useThemeStore.ts');
     const { useConfigStore } = await loadModule('src/stores/useConfigStore.ts');
     const { useNotificationStore, notify } = await loadModule('src/stores/useNotificationStore.ts');
     const { runConfigSave: runStoreConfigSave, configSaveErrorMessage: formatConfigSaveError } =
       await loadModule('src/utils/configSave.ts');
+    check('restored language uses registered tag', useThemeStore.getState().language, 'en-US');
+    const { currentMessage } = await loadModule('src/i18n/index.ts');
+    check('restored error language', currentMessage('commonUnknownError'), EN_DICT.commonUnknownError);
     useConfigStore.setState({ config: backendConfig });
     useThemeStore.getState().syncFromConfig(backendConfig);
+    check('runtime error follows config', currentMessage('commonUnknownError'), ZH_DICT.commonUnknownError);
     for (const [field, key, value, previous] of [
       ['theme_mode', 'themeMode', 'dark', 'light'],
       ['theme_palette', 'palette', 'blue', 'red'],

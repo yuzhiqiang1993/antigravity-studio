@@ -1,3 +1,7 @@
+import { isChineseLanguage, normalizeLanguage, type SupportedLanguage } from '../../i18n/language.ts';
+import { dictionaryFor } from '../../i18n/lookup.ts';
+import type { I18nKey } from '../../i18n/types.ts';
+
 interface EgressRegionLike {
   region_code?: string | null;
   country_name?: string | null;
@@ -5,47 +9,33 @@ interface EgressRegionLike {
   error?: string;
 }
 
-const EGRESS_REGION_ZH_NAMES: Record<string, string> = {
-  US: '美国',
-  JP: '日本',
-  SG: '新加坡',
-  TW: '中国台湾',
-  HK: '中国香港',
-  MO: '中国澳门',
-  CN: '中国大陆',
-  GB: '英国',
-  KR: '韩国',
-  CA: '加拿大',
-  DE: '德国',
-  FR: '法国',
-  AU: '澳大利亚',
-  NL: '荷兰',
-  IN: '印度',
-  IE: '爱尔兰',
-  CH: '瑞士',
-  SE: '瑞典',
-  NO: '挪威',
-  FI: '芬兰',
-  DK: '丹麦',
-  IT: '意大利',
-  ES: '西班牙',
-  PL: '波兰',
-  BR: '巴西',
-  MX: '墨西哥',
-  AR: '阿根廷',
-  MY: '马来西亚',
-  TH: '泰国',
-  VN: '越南',
-  ID: '印度尼西亚',
-  PH: '菲律宾',
-  NZ: '新西兰',
-  TR: '土耳其',
-  RU: '俄罗斯',
-  UA: '乌克兰',
-  IL: '以色列',
-  AE: '阿联酋',
-  ZA: '南非',
+// 仅覆盖原地区表中的条款名称，其他地区保留上游原名。此表不参与可用性判断。
+const localizedTermsRegions = new Set([
+  'US', 'JP', 'SG', 'TW', 'HK', 'MO', 'CN', 'GB', 'KR', 'CA', 'DE', 'FR', 'AU',
+  'NL', 'IN', 'IE', 'CH', 'SE', 'NO', 'FI', 'DK', 'IT', 'ES', 'PL', 'BR', 'MX',
+  'AR', 'MY', 'TH', 'VN', 'ID', 'PH', 'NZ', 'TR', 'RU', 'UA', 'IL', 'AE', 'ZA',
+]);
+const regionLabels: Record<string, I18nKey> = {
+  CN: 'accountsEgressRegionCN',
+  HK: 'accountsEgressRegionHK',
+  MO: 'accountsEgressRegionMO',
+  TW: 'accountsEgressRegionTW',
+  AE: 'accountsEgressRegionAE',
 };
+const regionNames = new Map<SupportedLanguage, Intl.DisplayNames>();
+
+function localizedRegionName(code: string, language: SupportedLanguage): string | undefined {
+  if (!/^[A-Z]{2}$/.test(code)) return;
+  const key = regionLabels[code];
+  if (key) return dictionaryFor(language)[key];
+  if (typeof Intl.DisplayNames !== 'function') return;
+  let names = regionNames.get(language);
+  if (!names) {
+    names = new Intl.DisplayNames(language, { type: 'region', fallback: 'none' });
+    regionNames.set(language, names);
+  }
+  return names.of(code);
+}
 
 function normalizeEgressRegionCode(code?: string | null): string {
   return (code ?? '').trim().toUpperCase();
@@ -86,15 +76,14 @@ export function egressShortCode(result?: EgressRegionLike | null): string {
 
 export function formatEgressCountryDisplay(
   result: EgressRegionLike | null | undefined,
-  isEn: boolean,
+  language: string,
 ): string {
   if (!result || result.error) return '';
   const code = normalizeEgressRegionCode(result.region_code);
   const countryName = (result.country_name ?? '').trim();
   if (!code) return countryName;
-  let displayName = isEn ? countryName : (EGRESS_REGION_ZH_NAMES[code] || countryName);
-  if (!displayName && /^[A-Z]{2}$/.test(code) && typeof Intl.DisplayNames === 'function') {
-    displayName = new Intl.DisplayNames(isEn ? 'en' : 'zh-CN', { type: 'region', fallback: 'none' }).of(code) ?? '';
-  }
+  const locale = normalizeLanguage(language);
+  const localize = !countryName || (isChineseLanguage(locale) && localizedTermsRegions.has(code));
+  const displayName = localize ? localizedRegionName(code, locale) ?? countryName : countryName;
   return displayName ? `${displayName} (${code})` : code;
 }

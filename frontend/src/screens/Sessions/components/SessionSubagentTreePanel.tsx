@@ -119,14 +119,14 @@ const SubagentBreakdownHeader: React.FC<SubagentBreakdownHeaderProps> = ({ tree,
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5 font-medium text-[var(--md-sys-color-on-surface)]">
             <span className="h-2 w-2 rounded-full bg-[var(--md-sys-color-primary)]" />
-            {t('sessionsSubagentMainLabel')}：
+            {t('sessionsSubagentMainLabel')}
             <span className="font-mono tabular-nums">
               {tree.main_calls} {callsUnit} · {formatTokensCompact(tree.main_total_tokens)} · {formatUsd(tree.main_cost_usd)}
             </span>
           </span>
           <span className="inline-flex items-center gap-1.5 font-medium text-[var(--md-sys-color-on-surface)]">
             <span className="h-2 w-2 rounded-full bg-[var(--studio-status-success)]" />
-            {t('sessionsSubagentChildrenLabel')}：
+            {t('sessionsSubagentChildrenLabel')}
             <span className="font-mono tabular-nums">
               {tree.subagent_calls} {callsUnit} · {formatTokensCompact(tree.subagent_total_tokens)} · {formatUsd(tree.subagent_cost_usd)}
             </span>
@@ -191,7 +191,7 @@ const SubagentTreeNodeRow: React.FC<{ node: SessionSubagentNode }> = ({ node }) 
           )}
           {node.role_bucket && (
             <span className="rounded bg-[color-mix(in_srgb,var(--md-sys-color-primary)_10%,transparent)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--studio-text-accent)]">
-              role:{node.role_bucket}
+              {t('sessionsSubagentRole', { role: node.role_bucket })}
             </span>
           )}
           <StatusBadge variant={statusBadge.variant} label={statusBadge.label} ping={node.status === 'streaming'} size="sm" />
@@ -202,14 +202,14 @@ const SubagentTreeNodeRow: React.FC<{ node: SessionSubagentNode }> = ({ node }) 
             className="inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 font-mono text-[10px] text-[var(--studio-text-muted)] transition-colors hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_60%,transparent)] hover:text-[var(--md-sys-color-on-surface)]"
           >
             <Copy size={10} />
-            {copied ? 'OK' : node.id.slice(0, 8)}
+            {copied ? t('sessionsIdCopied') : node.id.slice(0, 8)}
           </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums text-[var(--md-sys-color-on-surface-variant)]">
           <span>{node.call_count} {t('sessionsSubagentCallsUnit')}</span>
           <span>·</span>
-          <span>{formatTokensCompact(node.total_tokens)} tok</span>
+          <span>{formatTokensCompact(node.total_tokens)} {t('quotaValueTokenUnit')}</span>
           {node.estimated_cost_usd > 0 && (
             <>
               <span>·</span>

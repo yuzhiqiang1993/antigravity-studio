@@ -136,7 +136,7 @@ function useSaveConfig(activeConfig: AppConfig | null) {
           if ('reduce_motion' in patch) {
             useThemeStore.getState().setReduceMotion(Boolean(activeConfig.reduce_motion));
           }
-          notify.error(t('settingsConfigSaveFailed', { error: configSaveErrorMessage(error) }));
+          notify.error(t('settingsConfigSaveFailed', { error: configSaveErrorMessage(error, t('commonUnknownError')) }));
         },
       );
     },

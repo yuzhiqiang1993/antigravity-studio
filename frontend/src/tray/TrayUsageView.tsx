@@ -35,7 +35,7 @@ function UsageRangeHeader({ copy, timeRange, onTimeRangeChange, totalConversatio
   onTimeRangeChange: TrayUsageViewProps['onTimeRangeChange'];
   totalConversations?: number;
 }) {
-  const { isEn } = copy;
+  const { s, t } = copy;
   return (
     <div className="flex items-center justify-between gap-2">
       <div className="flex items-center gap-1.5 min-w-0">
@@ -46,17 +46,17 @@ function UsageRangeHeader({ copy, timeRange, onTimeRangeChange, totalConversatio
           className="shrink-0"
         />
         <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
-          {isEn ? 'Usage Summary' : '用量总览'}
+          {s.trayUsageSummary}
         </span>
         {totalConversations != null && (
           <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap">
-            · {isEn ? `${formatCount(totalConversations)} sess` : `${formatCount(totalConversations)} 个会话`}
+            · {t('trayUsageSessionCount', { count: formatCount(totalConversations) })}
           </span>
         )}
       </div>
 
       <TrayInlineSegment
-        ariaLabel={copy.usage.timeRangeAria}
+        ariaLabel={s.trayUsageTimeRangeAria}
         options={copy.timeRanges}
         value={timeRange}
         onChange={onTimeRangeChange}
@@ -68,7 +68,6 @@ function UsageRangeHeader({ copy, timeRange, onTimeRangeChange, totalConversatio
 function UsageBilling({ stats, cnyRate, copy, coverage }: {
   stats: UsageStats; cnyRate: number; copy: TrayCopy; coverage: ReturnType<typeof usageCostCoverage>;
 }) {
-  const isEn = copy.isEn;
   const prefix = coverage.incomplete ? '≥' : '';
   const costUsd = stats.estimated_cost_usd ?? 0;
   const costCny = costUsd * cnyRate;
@@ -98,7 +97,7 @@ function UsageBilling({ stats, cnyRate, copy, coverage }: {
                 : 'var(--studio-text-primary)',
           }}
         >
-          {coverage.pricingMatched ? `${prefix}¥${cnyFormatted}` : copy.usage.unpriced}
+          {coverage.pricingMatched ? `${prefix}¥${cnyFormatted}` : copy.s.usageCostUnavailable}
         </span>
         {coverage.pricingMatched && (
           <span className="font-mono text-[11px] font-normal text-[var(--studio-text-secondary)]">
@@ -108,12 +107,12 @@ function UsageBilling({ stats, cnyRate, copy, coverage }: {
       </div>
 
       <div
-        title={`${isEn ? 'Requests' : '总请求'}: ${formatCount(totalCalls)}`}
+        title={copy.t('trayUsageTotalRequests', { count: formatCount(totalCalls) })}
         className="flex items-center gap-2 shrink-0 font-mono text-[11px] tabular-nums"
       >
         <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
           <span className="font-sans text-[var(--studio-text-secondary)]">
-            {isEn ? 'Reqs' : '请求'}
+            {copy.s.trayUsageRequestsShort}
           </span>
           <span className="font-semibold text-[var(--studio-text-primary)]">
             {callsFormatted}
@@ -122,7 +121,7 @@ function UsageBilling({ stats, cnyRate, copy, coverage }: {
 
         <span className="inline-flex items-baseline gap-1 whitespace-nowrap">
           <span className="font-sans text-[var(--studio-text-secondary)]">
-            {isEn ? 'Cache' : '缓存'}
+            {copy.s.topologyTickerCache}
           </span>
           <span
             className="font-semibold"
@@ -136,14 +135,14 @@ function UsageBilling({ stats, cnyRate, copy, coverage }: {
   );
 }
 
-function UsageTokenSummary({ stats, isEn, tokenColors }: {
-  stats: UsageStats; isEn: boolean; tokenColors: ReturnType<typeof usageTokenColors>;
+function UsageTokenSummary({ stats, s, tokenColors }: {
+  stats: UsageStats; s: TrayCopy['s']; tokenColors: ReturnType<typeof usageTokenColors>;
 }) {
   const totalTokens = stats.total_tokens ?? 0;
   const segments = [
-    { key: 'input', amount: (stats.total_input ?? 0) + (stats.total_cache_write ?? 0), label: isEn ? 'In' : '输入' },
-    { key: 'cacheRead', amount: stats.total_cache_read ?? 0, label: isEn ? 'Hit' : '命中' },
-    { key: 'output', amount: (stats.total_output ?? 0) + (stats.total_reasoning ?? 0), label: isEn ? 'Out' : '输出' },
+    { key: 'input', amount: (stats.total_input ?? 0) + (stats.total_cache_write ?? 0), label: s.topologyTickerInput },
+    { key: 'cacheRead', amount: stats.total_cache_read ?? 0, label: s.trayUsageHitShort },
+    { key: 'output', amount: (stats.total_output ?? 0) + (stats.total_reasoning ?? 0), label: s.topologyTickerOutput },
   ] as const;
   return (
     <div className="space-y-1 pt-0.5 min-w-0 overflow-hidden">
@@ -166,7 +165,7 @@ function UsageTokenSummary({ stats, isEn, tokenColors }: {
 
       <div className="flex items-center justify-between gap-1.5 min-w-0 text-[11px] tabular-nums">
         <span className="inline-flex items-baseline gap-1 shrink-0">
-          <span className="text-[var(--studio-text-secondary)]">Tokens</span>
+          <span className="text-[var(--studio-text-secondary)]">{s.trayMetricTokens}</span>
           <span className="font-mono font-bold text-[var(--studio-text-primary)]">
             {compactTokens(totalTokens)}
           </span>
@@ -186,7 +185,7 @@ function UsageTokenSummary({ stats, isEn, tokenColors }: {
   );
 }
 
-function ModelRankingHeader({ count, isEn }: { count: number; isEn: boolean }) {
+function ModelRankingHeader({ count, copy }: { count: number; copy: TrayCopy }) {
   return (
     <div className="flex items-center justify-between gap-2 shrink-0 pt-0.5">
       <div className="flex items-center gap-1.5 min-w-0">
@@ -197,12 +196,12 @@ function ModelRankingHeader({ count, isEn }: { count: number; isEn: boolean }) {
           className="shrink-0"
         />
         <span className="text-[12px] font-semibold text-[var(--studio-text-primary)] whitespace-nowrap">
-          {isEn ? 'Top Models' : '模型用量排行'}
+          {copy.s.trayUsageTopModels}
         </span>
       </div>
 
       <span className="text-[11px] font-medium text-[var(--studio-text-secondary)] tabular-nums whitespace-nowrap">
-        {isEn ? `${count} models` : `${count} 个模型`}
+        {copy.t('usageWbSessionModelCount', { count })}
       </span>
     </div>
   );
@@ -224,7 +223,6 @@ export const TrayUsageView = React.memo(function TrayUsageView({
 }: TrayUsageViewProps) {
   const [expandedModelId, setExpandedModelId] = useState<string | null>(null);
 
-  const isEn = copy.isEn;
   const tokenColors = useMemo(() => usageTokenColors(isDark), [isDark]);
   const bentoStyle = useMemo(() => getTrayBentoCardStyle(isDark), [isDark]);
 
@@ -245,7 +243,7 @@ export const TrayUsageView = React.memo(function TrayUsageView({
       <div className="px-3.5 flex-1 flex flex-col gap-2">
         <UsageRangeHeader {...{ copy, timeRange, onTimeRangeChange }} />
         <p role="status" className="m-auto text-xs text-[var(--studio-text-secondary)]">
-          {loadFailed ? copy.usage.refreshFailed : copy.usage.loadingTrend}
+          {loadFailed ? copy.s.usageRefreshFailedNotice : copy.s.trayUsageLoadingTrend}
         </p>
       </div>
     );
@@ -265,11 +263,11 @@ export const TrayUsageView = React.memo(function TrayUsageView({
         {/* 第 2 行：视觉主角大字总成本 | 请求次数 & 缓存命中率 */}
         <UsageBilling {...{ stats, cnyRate, copy, coverage }} />
         {loadFailed && (
-          <p role="status" className="text-xs text-[var(--md-sys-color-error)]">{copy.usage.refreshFailed}</p>
+          <p role="status" className="text-xs text-[var(--md-sys-color-error)]">{copy.s.usageRefreshFailedNotice}</p>
         )}
 
         {/* 第 3 行：三色 Token 构成比例尺 + 构成明细读数（使用 compactTokens 自动进位 K/M/B，严防长数字越界） */}
-        <UsageTokenSummary {...{ stats, isEn, tokenColors }} />
+        <UsageTokenSummary stats={stats} s={copy.s} tokenColors={tokenColors} />
       </div>
 
       {/* 2. 中部交互式悬停示波趋势卡 */}
@@ -277,18 +275,16 @@ export const TrayUsageView = React.memo(function TrayUsageView({
         copy={copy}
         stats={stats}
         coverage={coverage}
-        isEn={isEn}
         bentoStyle={bentoStyle}
         cnyRate={cnyRate}
         timeRange={timeRange}
       />
 
       {/* 3. 下部常驻热门模型消耗栏头 + 单一账本列表 */}
-      <ModelRankingHeader count={modelBuckets.length} isEn={isEn} />
+      <ModelRankingHeader count={modelBuckets.length} copy={copy} />
       <TrayUsageModelsTab
         copy={copy}
         isDark={isDark}
-        isEn={isEn}
         cnyRate={cnyRate}
         modelBuckets={modelBuckets}
         expandedModelId={expandedModelId}

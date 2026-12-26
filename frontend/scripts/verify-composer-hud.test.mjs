@@ -1,13 +1,34 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import vm from 'node:vm';
 import { test } from 'bun:test';
-import { assembleHudSource, HUD_DIR, HUD_PART_FILES } from './build-hud.mjs';
+import { HUD_OUTPUT_PATH, HUD_DIR, HUD_PART_FILES } from './build-hud.mjs';
 import { hudSource, createFakeDOMSandbox, matrixTextMap, statTextMap, kvTextMap } from './composer-hud-harness.mjs';
 
 test('composer_hud.js stays synchronized with modular pkg/host/hud/* parts', () => {
   const sources = fs.readdirSync(HUD_DIR).filter(name => /\.(?:js|css)$/.test(name));
   assert.deepEqual([...HUD_PART_FILES].sort(), sources.sort(), 'each HUD source must be assembled exactly once');
-  assert.equal(hudSource, assembleHudSource(), 'pkg/host/composer_hud.js is out of sync with pkg/host/hud/*; run build:hud');
+  assert.equal(fs.readFileSync(HUD_OUTPUT_PATH, 'utf8'), hudSource, 'pkg/host/composer_hud.js is out of sync with pkg/host/hud/*; run build:hud');
+});
+
+test('HUD 词典的键和占位符一致，插值不重复替换参数内容', () => {
+  const context = vm.createContext({ state: { language: 'zh-CN' } });
+  for (const file of HUD_PART_FILES.filter(name => name === 'hud_language.js' || name.startsWith('hud_messages_'))) {
+    vm.runInContext(fs.readFileSync(`${HUD_DIR}/${file}`, 'utf8'), context);
+  }
+  const reference = context.HUD_I18N['en-US'];
+  const params = text => (text.match(/\{\w+\}/g) || []).sort().join(',');
+  for (const [language, messages] of Object.entries(context.HUD_I18N)) {
+    assert.deepEqual(Object.keys(messages).sort(), Object.keys(reference).sort(), language);
+    for (const [key, text] of Object.entries(messages)) {
+      assert.ok(text.trim(), `${language}.${key}`);
+      assert.equal(params(text), params(reference[key]), `${language}.${key}`);
+    }
+  }
+  assert.equal(context.tHud('relayAccountTip', { host: '{acc}', acc: 'test' }), '宿主 {acc} ⇄ 实际 test');
+  delete context.HUD_I18N['zh-CN'].newChat;
+  assert.equal(context.tHud('newChat'), 'New Chat');
+  assert.equal(context.tHud('missingKey'), 'missingKey');
 });
 
 test('composer_hud renders v2 seamless dock layout, merged context ratio, and persistent expand/collapse states', async () => {

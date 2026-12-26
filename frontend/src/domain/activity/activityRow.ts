@@ -1,17 +1,19 @@
+import { dictionaryFor, translateMessage } from '../../i18n/lookup.ts';
+import { formatTokensExact } from '../../utils/format.ts';
 import type { AppConfig, ActivityLog } from '../../types';
-import { readableModelName } from '../model/modelDisplayName';
-import { requestedModelDisplayName, resolveLogModelIdentity, stripDisplayLevelSuffix } from '../topology/types';
-import { parseActivityExtraMetadata, parseActivityPurposeDetail } from './activityMetadata';
-import { selectionReason } from './activityPresentation';
-import { maskActivityTextEmails } from './displayPrivacy';
+import { readableModelName } from '../model/modelDisplayName.ts';
+import { requestedModelDisplayName, resolveLogModelIdentity, stripDisplayLevelSuffix } from '../topology/modelIdentity.ts';
+import { parseActivityExtraMetadata, parseActivityPurposeDetail } from './activityMetadata.ts';
+import { selectionReason } from './activityPresentation.ts';
+import { maskActivityTextEmails } from './displayPrivacy.ts';
 
-export { parseActivityPurposeDetail, type ActivityPurposeDetail } from './activityMetadata';
+export { parseActivityPurposeDetail, type ActivityPurposeDetail } from './activityMetadata.ts';
 export {
   activityFirstOutputMs,
   activityGenerationTps,
   activityThroughputTps,
   isActivitySpeedEstimated,
-} from './activityPresentation';
+} from './activityPresentation.ts';
 
 type ActivityTokenFields = Pick<ActivityLog,
   'total_tokens' | 'input_tokens' | 'output_tokens' | 'reasoning_tokens' |
@@ -120,32 +122,32 @@ export function activityTokenLabel(total: number): string {
   return total < 1000 ? String(total) : `${Math.round(total / 100) / 10}k`;
 }
 
-export function activityTokenTooltip(log: ActivityTokenFields, total: number | null, en = false): string {
-  const value = (count: number | null) => count == null || count < 0 ? '—' : count.toLocaleString('en-US');
+export function activityTokenTooltip(log: ActivityTokenFields, total: number | null, language?: string): string {
+  const s = dictionaryFor(language);
   const ctx = activityContextTokens(log);
   const items = [
-    ...(ctx != null ? [`${en ? 'Context (Ctx)' : '上下文 (Ctx)'}: ${value(ctx)}`] : []),
-    `${en ? 'Input' : '输入'}: ${value(log.input_tokens)}`,
-    `${en ? 'Output' : '输出'}: ${value(log.output_tokens)}`,
-    `${en ? 'Reasoning' : '思考'}: ${value(log.reasoning_tokens)}`,
-    `${en ? 'Cache read' : '缓存读取'}: ${value(log.cache_read_tokens)}`,
+    ...(ctx != null ? [`${s.activityDetailContextTokens}: ${formatTokensExact(ctx)}`] : []),
+    `${s.quotaValueSpectrumInput}: ${formatTokensExact(log.input_tokens)}`,
+    `${s.quotaValueSpectrumOutput}: ${formatTokensExact(log.output_tokens)}`,
+    `${s.activityTokenReasoning}: ${formatTokensExact(log.reasoning_tokens)}`,
+    `${s.usageWbDimCacheRead}: ${formatTokensExact(log.cache_read_tokens)}`,
   ];
-  if (log.cache_write_tokens != null) items.push(`${en ? 'Cache write' : '缓存写入'}: ${value(log.cache_write_tokens)}`);
-  if (log.unattributed_tokens != null) items.push(`${en ? 'Unattributed' : '未归因'}: ${value(log.unattributed_tokens)}`);
+  if (log.cache_write_tokens != null) items.push(`${s.activityCacheWriteLabel}: ${formatTokensExact(log.cache_write_tokens)}`);
+  if (log.unattributed_tokens != null) items.push(`${s.usageWbDimUnattributed}: ${formatTokensExact(log.unattributed_tokens)}`);
   const input = log.input_tokens;
   const read = log.cache_read_tokens;
   const write = log.cache_write_tokens ?? 0;
   if (input != null && input >= 0 && read != null && read >= 0 && write >= 0 && input + read + write > 0) {
     const ratio = read / (input + read + write) * 100;
-    items.push(`${en ? 'Cache hit' : '缓存命中率'}: ${Math.round(ratio * 10) / 10}%`);
+    items.push(`${s.activityDetailCacheHitRate}: ${Math.round(ratio * 10) / 10}%`);
   }
-  items.push(`${en ? 'Total' : '总计'}: ${value(total)}`);
+  items.push(`${s.activityTokenTotal}: ${formatTokensExact(total)}`);
   return items.join('\n');
 }
 
 export function activityCost(
   log: ActivityLog,
-  en = false,
+  language?: string,
   extra = parseActivityExtraMetadata(log.extra_metadata_json),
 ): { label: string; tooltip: string } | null {
   const cost = extra?.cost_usd;
@@ -153,10 +155,8 @@ export function activityCost(
   const lower = extra.cost_lower_bound === true;
   const rounded = lower ? Math.floor(cost * 1000) / 1000 : Math.round(cost * 1000) / 1000;
   const label = rounded === 0 ? '<$0.001' : `${lower ? '≥' : '≈'}$${rounded.toFixed(3)}`;
-  const tooltip = [
-    en ? 'Estimated from the local price catalog; not an actual bill.' : '按本地价格目录估算，不代表实际账单。',
-    ...(lower ? [en ? 'Only known costs are included.' : '仅展示已知费用下限。'] : []),
-  ].join('\n');
+  const s = dictionaryFor(language);
+  const tooltip = lower ? `${s.activityCostEstimate}\n${s.activityCostLowerBound}` : s.activityCostEstimate;
   return { label, tooltip };
 }
 
@@ -164,7 +164,7 @@ export function activityCost(
  * 账号调度徽标 Tooltip 文案（1:1 对齐中枢模块 TopologyTickerBar 的调度浮层规范）
  */
 export function formatDispatchAccountTooltip({
-  en,
+  language,
   relayed,
   hostAccount,
   servingAccount,
@@ -172,7 +172,7 @@ export function formatDispatchAccountTooltip({
   strategyLabel,
   reason,
 }: {
-  en: boolean;
+  language?: string;
   relayed: boolean;
   hostAccount?: string | null;
   servingAccount?: string | null;
@@ -180,20 +180,21 @@ export function formatDispatchAccountTooltip({
   strategyLabel?: string | null;
   reason?: string | null;
 }): string {
+  const s = dictionaryFor(language);
   const showReason = Boolean(reason) && (relayed || reason !== strategyLabel);
   return [
-    relayed ? (en ? '【Relayed Dispatch】' : '【代跑调度】') : '',
-    relayed && hostAccount ? `${en ? 'Host Account' : '宿主账号'}: ${hostAccount}` : '',
-    showServing ? `${en ? 'Serving Account' : '承接账号'}: ${servingAccount}` : '',
-    strategyLabel ? `${en ? 'Strategy' : '调度策略'}: ${strategyLabel}` : '',
-    showReason ? `${en ? 'Reason' : '选号原因'}: ${reason}` : '',
+    relayed ? s.activityRelayedDispatch : '',
+    relayed && hostAccount ? `${s.activityDetailHostAccount}: ${hostAccount}` : '',
+    showServing ? `${s.activityServingAccount}: ${servingAccount}` : '',
+    strategyLabel ? `${s.activityDispatchStrategy}: ${strategyLabel}` : '',
+    showReason ? `${s.activitySelectionReason}: ${reason}` : '',
   ].filter(Boolean).join('\n');
 }
 
 export function activityAccountTooltip(
   log: ActivityLog,
   strategyLabel?: string | null,
-  en = false,
+  language?: string,
   displayEmailFn: (email: string) => string = (email) => email,
   isPrivacy = false,
   rawReason = activityRoutingReason(log),
@@ -201,12 +202,12 @@ export function activityAccountTooltip(
   const hostAccount = log.host_account_email ? displayEmailFn(log.host_account_email) : '';
   const accountDisplay = log.routed_account_email ? displayEmailFn(log.routed_account_email) : '';
   const target = accountDisplay || hostAccount;
-  const reasonText = target ? selectionReason(rawReason, target, en) : '';
+  const reasonText = target ? selectionReason(rawReason, target, language) : '';
   const reason = isPrivacy ? maskActivityTextEmails(reasonText, true) : reasonText;
 
   const hasDifferentHost = Boolean(hostAccount && accountDisplay && hostAccount !== accountDisplay);
   return formatDispatchAccountTooltip({
-    en,
+    language,
     relayed: hasDifferentHost,
     hostAccount,
     servingAccount: accountDisplay,
@@ -234,7 +235,7 @@ interface ActivityCompressionMetrics {
 export function activityCompressionMetrics(
   log: Pick<ActivityLog, 'compression_state' | 'checkpoint_index' | 'extra_metadata_json'> &
     Partial<ActivityTokenFields>,
-  en = false,
+  language?: string,
   detail = parseActivityPurposeDetail(log),
 ): ActivityCompressionMetrics | null {
   const state = (log.compression_state || '').trim().toLowerCase();
@@ -275,45 +276,33 @@ export function activityCompressionMetrics(
     const change = `${activityTokenLabel(beforeTokens)} → ${activityTokenLabel(afterTokens)}`;
     summaryLabel = reductionPercent != null ? `${change} (-${reductionPercent}%)` : change;
   } else if (beforeTokens != null) {
-    if (summaryTokens != null && summaryTokens > 0) {
-      summaryLabel = en
-        ? `Before ${activityTokenLabel(beforeTokens)} · Summary ${activityTokenLabel(summaryTokens)}`
-        : `压缩前 ${activityTokenLabel(beforeTokens)} · 摘要 ${activityTokenLabel(summaryTokens)}`;
-    } else {
-      summaryLabel = en
-        ? `Before ${activityTokenLabel(beforeTokens)} · Awaiting next turn`
-        : `压缩前 ${activityTokenLabel(beforeTokens)} · 待续接确认`;
-    }
+    const before = activityTokenLabel(beforeTokens);
+    summaryLabel = summaryTokens != null && summaryTokens > 0
+      ? translateMessage(language, 'activityCompressionSummary', { before, summary: activityTokenLabel(summaryTokens) })
+      : translateMessage(language, 'activityCompressionWaiting', { before });
   }
 
   const tooltipLines: string[] = [];
   if (beforeTokens != null) {
-    tooltipLines.push(
-      en
-        ? `Before: ${beforeTokens.toLocaleString()} tokens${isEstimatedBefore ? ' (Estimated from previous turn)' : ''}`
-        : `压缩前: ${beforeTokens.toLocaleString()} tokens${isEstimatedBefore ? ' (参考上轮估算)' : ''}`,
-    );
+    tooltipLines.push(translateMessage(language,
+      isEstimatedBefore ? 'activityCompressionBeforeEstimated' : 'activityCompressionBefore',
+      { count: beforeTokens.toLocaleString() },
+    ));
   }
   if (afterTokens != null) {
-    tooltipLines.push(
-      en ? `After: ${afterTokens.toLocaleString()} tokens` : `压缩后: ${afterTokens.toLocaleString()} tokens`,
-    );
+    tooltipLines.push(translateMessage(language, 'activityCompressionAfter', { count: afterTokens.toLocaleString() }));
   }
   if (savedTokens != null && savedTokens > 0) {
-    const rateText = reductionPercent != null ? ` (${en ? 'Reduction' : '压缩率'} ${reductionPercent}%)` : '';
-    tooltipLines.push(
-      en ? `Released: ${savedTokens.toLocaleString()} tokens${rateText}` : `释放上下文: ${savedTokens.toLocaleString()} tokens${rateText}`,
-    );
+    const count = savedTokens.toLocaleString();
+    tooltipLines.push(reductionPercent != null
+      ? translateMessage(language, 'activityCompressionReduction', { count, percent: reductionPercent })
+      : translateMessage(language, 'activityCompressionSaved', { count }));
   }
   if (summaryTokens != null && summaryTokens > 0) {
-    tooltipLines.push(
-      en ? `Summary Output: ${summaryTokens.toLocaleString()} tokens` : `摘要输出: ${summaryTokens.toLocaleString()} tokens`,
-    );
+    tooltipLines.push(translateMessage(language, 'activityCompressionOutput', { count: summaryTokens.toLocaleString() }));
   }
   if (detail?.compressionTaskLogId) {
-    tooltipLines.push(
-      en ? `Task ID: ${detail.compressionTaskLogId}` : `关联压缩任务: ${detail.compressionTaskLogId}`,
-    );
+    tooltipLines.push(`${dictionaryFor(language).activityDetailCompressionLinkedTask}: ${detail.compressionTaskLogId}`);
   }
 
   return {

@@ -1,4 +1,5 @@
-import type { I18nDictionary, I18nKey } from '../../i18n';
+import { interpolateMessage } from '../../i18n/lookup.ts';
+import type { I18nDictionary, I18nKey } from '../../i18n/types.ts';
 import type { ActivityLog } from '../../types';
 import { resolveToolActionLabel } from '../../utils/actionLabels.ts';
 import {
@@ -36,10 +37,10 @@ function resolveTriggerAndVerdict(
   let purposeTriggerReason = '';
   if (compression === 'agent_monitoring') {
     const base = purpose?.pendingTool
-      ? s.activityTriggerBeforeTool.replace('$tool', purpose.pendingTool)
+      ? interpolateMessage(s.activityTriggerBeforeTool, { tool: purpose.pendingTool })
       : s.activityTriggerSafetyEvaluation;
     purposeTriggerReason = purpose?.stepNumber != null
-      ? `${base} · ${s.activityTriggerStep.replace('$step', String(purpose.stepNumber))}`
+      ? `${base} · ${interpolateMessage(s.activityTriggerStep, { step: purpose.stepNumber })}`
       : base;
   } else if (compression === 'prompt_optimize') {
     purposeTriggerReason = s.activityPromptOptimizeTrigger;
@@ -69,11 +70,11 @@ function resolveTriggerAndVerdict(
 export function resolveActivityPurposeMeta(
   log: ActivityLog,
   fallbackSessionTitle: string,
-  en: boolean,
+  language: string,
   s: I18nDictionary,
   purpose = parseActivityPurposeDetail(log),
 ) {
-  const compressionMetrics = activityCompressionMetrics(log, en, purpose);
+  const compressionMetrics = activityCompressionMetrics(log, language, purpose);
   const compression = parseCompressionState(log.compression_state);
   const sessionTitle = log.session_title?.trim() || fallbackSessionTitle.trim();
 
@@ -124,7 +125,7 @@ export function resolveActivityPurposeMeta(
     Boolean(purpose?.pendingTarget);
 
   const toolName = (log.tool_call_name || '').trim();
-  const actionText = toolName ? `${resolveToolActionLabel(toolName, en)} (${toolName})` : '';
+  const actionText = toolName ? `${resolveToolActionLabel(toolName, language)} (${toolName})` : '';
 
   return {
     purpose,

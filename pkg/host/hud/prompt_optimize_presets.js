@@ -1,60 +1,16 @@
   var OPT_PRESETS_STORAGE_KEY = "agy_studio_hud_opt_presets_v1";
   var OPT_SCENE_PRESETS = [
-    {
-      id: "minimal",
-      zh: "极简直给",
-      en: "Ultra Brief",
-      descZh: "一两句说清重点",
-      descEn: "1-3 direct sentences"
-    },
-    {
-      id: "engineering",
-      zh: "严谨开发",
-      en: "Scoped Dev",
-      descZh: "复用代码，少乱改",
-      descEn: "Reuse, no extra edits"
-    },
-    {
-      id: "bugfix",
-      zh: "排障修 Bug",
-      en: "Root-Cause Fix",
-      descZh: "先找根因，别硬兜底",
-      descEn: "Root cause, no hacks"
-    },
-    {
-      id: "review",
-      zh: "只读审查",
-      en: "Read-Only Review",
-      descZh: "只分析不改代码",
-      descEn: "Audit without edits"
-    },
-    {
-      id: "ui",
-      zh: "UI 与交互",
-      en: "UI & UX",
-      descZh: "排版、深浅色与适配",
-      descEn: "Layout & theme parity"
-    },
-    {
-      id: "writing",
-      zh: "平实表达",
-      en: "Plain Writing",
-      descZh: "直接给结论，去套话",
-      descEn: "Direct, plain wording"
-    }
+    { id: "minimal", nameKey: "optPresetMinimal", descKey: "optPresetMinimalDesc" },
+    { id: "engineering", nameKey: "optPresetEngineering", descKey: "optPresetEngineeringDesc" },
+    { id: "bugfix", nameKey: "optPresetBugfix", descKey: "optPresetBugfixDesc" },
+    { id: "review", nameKey: "optPresetReview", descKey: "optPresetReviewDesc" },
+    { id: "ui", nameKey: "optPresetUi", descKey: "optPresetUiDesc" },
+    { id: "writing", nameKey: "optPresetWriting", descKey: "optPresetWritingDesc" }
   ];
 
   var OPT_PRESET_ID_SET = Object.create(null);
   for (var _pi = 0; _pi < OPT_SCENE_PRESETS.length; _pi += 1) {
     OPT_PRESET_ID_SET[OPT_SCENE_PRESETS[_pi].id] = true;
-  }
-
-  function isHudEn() {
-    return state.language === "en-US";
-  }
-
-  function optPresetCopy(zh, en) {
-    return isHudEn() ? en : zh;
   }
 
   function hasCustomStudioOptimizePrompt() {
@@ -138,8 +94,8 @@
     btn.type = "button";
     btn.setAttribute("aria-haspopup", "true");
     btn.setAttribute("aria-expanded", "false");
-    btn.setAttribute("aria-label", optPresetCopy("提示词场景模板", "Prompt scene presets"));
-    btn.title = optPresetCopy("场景模板（可多选叠加）", "Scene presets (combinable)");
+    btn.setAttribute("aria-label", tHud("optPresetAria"));
+    btn.title = tHud("optPresetTip");
     var chev = svgEl("svg", {
       class: "agy-studio-hud-opt-chev",
       width: 9,
@@ -189,10 +145,8 @@
     }
     var hasStudioCustom = hasCustomStudioOptimizePrompt();
     var label = hasActive
-      ? optPresetCopy("场景模板（已选 " + ids.length + " 项）", "Scene presets (" + ids.length + " active)")
-      : hasStudioCustom
-        ? optPresetCopy("场景模板（当前：Studio 已自定义，可临时叠加）", "Scene presets (Studio custom active, combinable)")
-        : optPresetCopy("场景模板（当前：通用默认，可多选叠加）", "Scene presets (Default active, combinable)");
+      ? tHud("optPresetActiveTip", { count: ids.length })
+      : tHud(hasStudioCustom ? "optPresetCustomTip" : "optPresetDefaultTip");
     els.optMenuBtn.setAttribute("aria-label", label);
     els.optMenuBtn.title = label;
     if (els.optBtn) {
@@ -296,21 +250,21 @@
     var left = el("div", "agy-studio-hud-opt-pop-head-l");
     var hasStudioCustom = hasCustomStudioOptimizePrompt();
     left.appendChild(createOptSparkSvg("agy-studio-hud-opt-pop-ico"));
-    left.appendChild(el("span", "agy-studio-hud-opt-pop-title", optPresetCopy("场景模板", "Scene Presets")));
+    left.appendChild(el("span", "agy-studio-hud-opt-pop-title", tHud("optPresetTitle")));
     if (activeCount > 0) {
-      left.appendChild(el("span", "agy-studio-hud-opt-pop-count", optPresetCopy("已选 " + activeCount, activeCount + " active")));
+      left.appendChild(el("span", "agy-studio-hud-opt-pop-count", tHud("optPresetCount", { count: activeCount })));
     } else if (hasStudioCustom) {
-      var customBadge = el("span", "agy-studio-hud-opt-pop-count", optPresetCopy("已自定义", "Custom"));
-      customBadge.title = optPresetCopy("当前默认生效 Studio 中保存的自定义提示词，点下方场景可临时叠加", "Uses your saved custom prompt in Studio by default; pick scenes below to combine");
+      var customBadge = el("span", "agy-studio-hud-opt-pop-count", tHud("optPresetCustom"));
+      customBadge.title = tHud("optPresetCustomHint");
       left.appendChild(customBadge);
     } else {
-      var defBadge = el("span", "agy-studio-hud-opt-pop-count", optPresetCopy("通用默认", "Default"));
-      defBadge.title = optPresetCopy("未选场景时自动使用通用默认提示词，点下方场景可多选叠加", "Uses the general default prompt when none selected; pick scenes below to combine");
+      var defBadge = el("span", "agy-studio-hud-opt-pop-count", tHud("optPresetDefault"));
+      defBadge.title = tHud("optPresetDefaultHint");
       left.appendChild(defBadge);
     }
     head.appendChild(left);
     if (activeCount > 0) {
-      var clearLabel = hasStudioCustom ? optPresetCopy("清空叠加", "Clear") : optPresetCopy("恢复默认", "Use Default");
+      var clearLabel = tHud(hasStudioCustom ? "optPresetClear" : "optPresetReset");
       var clearBtn = el("button", "agy-studio-hud-opt-pop-clear", clearLabel);
       clearBtn.type = "button";
       clearBtn.addEventListener("click", function () {
@@ -318,7 +272,7 @@
       });
       head.appendChild(clearBtn);
     } else {
-      head.appendChild(el("span", "agy-studio-hud-opt-pop-hint", hasStudioCustom ? optPresetCopy("可临时叠加", "Combinable") : optPresetCopy("可多选叠加", "Combinable")));
+      head.appendChild(el("span", "agy-studio-hud-opt-pop-hint", tHud(hasStudioCustom ? "optPresetCustomCombine" : "optPresetCombine")));
     }
     return head;
   }
@@ -328,14 +282,14 @@
     item.type = "button";
     item.setAttribute("data-opt-preset", preset.id);
     item.setAttribute("aria-pressed", isOn ? "true" : "false");
-    item.title = optPresetCopy(preset.descZh, preset.descEn);
+    item.title = tHud(preset.descKey);
     var top = el("span", "agy-studio-hud-opt-pop-chip-top");
-    top.appendChild(el("span", "agy-studio-hud-opt-pop-chip-name", optPresetCopy(preset.zh, preset.en)));
+    top.appendChild(el("span", "agy-studio-hud-opt-pop-chip-name", tHud(preset.nameKey)));
     var check = el("span", "agy-studio-hud-opt-pop-chip-check");
     check.appendChild(createOptCheckSvg());
     top.appendChild(check);
     item.appendChild(top);
-    item.appendChild(el("span", "agy-studio-hud-opt-pop-chip-desc", optPresetCopy(preset.descZh, preset.descEn)));
+    item.appendChild(el("span", "agy-studio-hud-opt-pop-chip-desc", item.title));
     item.addEventListener("click", function () {
       toggleOptimizePresetId(preset.id);
     });
@@ -345,12 +299,12 @@
   function buildOptimizePresetFooter() {
     var foot = el("div", "agy-studio-hud-opt-pop-foot");
     var modelMeta = el("span", "agy-studio-hud-opt-pop-model", currentOptimizeModelLabel());
-    modelMeta.title = optPresetCopy("在 Studio「客户端配置」中切换优化模型与自定义指令", "Change model or custom prompt in Studio Client Config");
+    modelMeta.title = tHud("optPresetModelTip");
     foot.appendChild(modelMeta);
     var runBtn = el("button", "agy-studio-hud-opt-pop-run");
     runBtn.type = "button";
     runBtn.appendChild(createOptSparkSvg());
-    runBtn.appendChild(el("span", "", optPresetCopy("立即优化", "Polish Now")));
+    runBtn.appendChild(el("span", "", tHud("optPresetRun")));
     var shortcutBadge = typeof currentOptimizeShortcutBadge === "function" ? currentOptimizeShortcutBadge() : "";
     if (shortcutBadge) {
       runBtn.appendChild(el("kbd", "agy-studio-hud-opt-pop-run-kbd", shortcutBadge));

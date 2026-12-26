@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StudioCheckbox } from '../../../components/ui/StudioCheckbox';
+import { sessionTitleOrFallback } from '../../../domain/session/filterAndSorter';
 import type { TranslationContext } from '../../../i18n';
 import type { ModelContextProfile } from '../../../domain/model/contextWindow';
 import type { SessionSummary } from '../../../domain/session/types';
@@ -41,7 +42,7 @@ interface CompactSessionCardProps {
   initiallyVisible: boolean;
   observeRow: ReturnType<typeof createSessionRowObserver>;
   t: TranslationContext['t'];
-  isZh: boolean;
+  language: TranslationContext['language'];
   contextProfile?: ModelContextProfile;
   isActive?: boolean;
   activeActionLabel?: string;
@@ -68,7 +69,7 @@ interface CompactSessionCardProps {
  * - 第 2 行：[无边框轻排版：宿主 · 工程 · 可复制短 ID] ―― [定宽垂直对齐：轮次/调用 | 上下文水位环 | 存储体积]。
  */
 const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
-  session, initiallyVisible, observeRow, t, isZh, contextProfile,
+  session, initiallyVisible, observeRow, t, language, contextProfile,
   isActive = false, activeActionLabel, isSelectionMode = false, isSelected = false,
   isDeleting = false, isAnyDeleting = false,
   isGroupedChild = false, reducedMotion, showWorkspaceBadge = true,
@@ -110,7 +111,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
         } ${rowSurfaceClass}`}
       >
         {isSelectionMode && (
-          <SessionSelectionBox session={session} isSelected={isSelected} disabled={isAnyDeleting} onToggleSelect={onToggleSelect} />
+          <SessionSelectionBox session={session} t={t} isSelected={isSelected} disabled={isAnyDeleting} onToggleSelect={onToggleSelect} />
         )}
 
         {/* 双行精密结构内容区 */}
@@ -120,7 +121,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
             <SessionTitle
               session={session}
               t={t}
-              isZh={isZh}
+              language={language}
               isActive={isActive}
               activeActionLabel={activeActionLabel}
               subagentsExpanded={subagentsExpanded}
@@ -148,7 +149,7 @@ const CompactSessionCardInner: React.FC<CompactSessionCardProps> = ({
           {/* 第 2 行：[无边框轻排版：宿主 · 工程 · 可复制短 ID] ―――― [定宽垂直对齐：轮次/调用 | 上下文水位 | 体积] */}
           <div className="flex flex-col @[720px]:flex-row @[720px]:items-center @[720px]:justify-between gap-x-3 gap-y-1.5 min-w-0">
             <SessionIdentity session={session} showWorkspaceBadge={showWorkspaceBadge} t={t} />
-            <SessionCardTelemetry session={session} contextProfile={contextProfile} t={t} />
+            <SessionCardTelemetry session={session} contextProfile={contextProfile} t={t} language={language} />
           </div>
         </div>
       </div>
@@ -178,8 +179,8 @@ function sessionRowSurface(isSelected: boolean, isActive: boolean, isAbnormal: b
           : 'hover:bg-[color-mix(in_srgb,var(--md-sys-color-surface-variant)_22%,var(--md-sys-color-surface))]';
 }
 
-function SessionSelectionBox({ session, isSelected, disabled = false, onToggleSelect }: Pick<
-  CompactSessionCardProps, 'session' | 'onToggleSelect'
+function SessionSelectionBox({ session, t, isSelected, disabled = false, onToggleSelect }: Pick<
+  CompactSessionCardProps, 'session' | 't' | 'onToggleSelect'
 > & { isSelected: boolean; disabled?: boolean }) {
   return (
     <div className="flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
@@ -188,7 +189,7 @@ function SessionSelectionBox({ session, isSelected, disabled = false, onToggleSe
         disabled={disabled}
         onChange={() => onToggleSelect(session)}
         size={16}
-        aria-label={session.title}
+        aria-label={sessionTitleOrFallback(session, t)}
       />
     </div>
   );

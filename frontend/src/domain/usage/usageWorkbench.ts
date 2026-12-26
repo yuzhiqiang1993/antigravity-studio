@@ -8,6 +8,8 @@
  * - 客户端来源 4 端稳定槽位合并与双币种严谨格式化。
  */
 
+import { isChineseLanguage } from '../../i18n/language.ts';
+import { translateMessage } from '../../i18n/lookup.ts';
 import type {
   DailyUsageBucket,
   UsageModelBucket,
@@ -43,10 +45,10 @@ export interface TokenDimensionEntry {
 
 export function resolveDisplayCurrency(
   preference: UsageCurrency | null,
-  isEnglish: boolean,
+  language: string,
 ): UsageCurrency {
   if (preference === 'cny' || preference === 'usd') return preference;
-  return isEnglish ? 'usd' : 'cny';
+  return isChineseLanguage(language) ? 'cny' : 'usd';
 }
 
 /** 判断给定币种金额是否达到最小可见阈值（人民币 >= ¥0.01，避免展示 `-¥0`）。 */
@@ -443,7 +445,7 @@ export function sortSessionBuckets(
     });
 }
 
-export function formatUsageTimestampBrief(epochMs: number, isEnglish: boolean): string {
+export function formatUsageTimestampBrief(epochMs: number, language: string): string {
   if (!epochMs || epochMs <= 0) return '';
   const d = new Date(epochMs);
   if (Number.isNaN(d.getTime())) return '';
@@ -454,10 +456,9 @@ export function formatUsageTimestampBrief(epochMs: number, isEnglish: boolean): 
     d.getDate() === now.getDate();
   const hh = String(d.getHours()).padStart(2, '0');
   const mm = String(d.getMinutes()).padStart(2, '0');
-  if (sameDay) return `${hh}:${mm}`;
-  const month = d.getMonth() + 1;
-  const day = d.getDate();
-  return isEnglish ? `${month}/${day} ${hh}:${mm}` : `${month}月${day}日 ${hh}:${mm}`;
+  const time = `${hh}:${mm}`;
+  if (sameDay) return time;
+  return translateMessage(language, 'usageTimestampBrief', { month: d.getMonth() + 1, day: d.getDate(), time });
 }
 
 export function shortSessionIdLabel(id: string): string {

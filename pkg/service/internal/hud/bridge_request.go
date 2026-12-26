@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func (s *Bridge) Handle(
@@ -74,11 +73,7 @@ func (s *Bridge) Handle(
 	case hudBridgeActionSaveDisplay:
 		return s.handleSaveDisplayPrefs(req.HidePoolQuota, req.PoolSidebar)
 	default:
-		return "", hudLocalizedError(
-			cfgStore,
-			fmt.Sprintf("不支持的 Bridge 操作 %q", req.Action),
-			fmt.Sprintf("Unsupported bridge action %q", req.Action),
-		)
+		return "", fmt.Errorf(msgUnsupportedBridgeAction.Text(CurrentLanguage(cfgStore)), req.Action)
 	}
 }
 
@@ -90,7 +85,7 @@ func (s *Bridge) handleGetMetrics(
 	cfgStore := s.ConfigStore
 	convID, ok := NormalizeConversationID(rawConvID)
 	if !ok {
-		return "", hudLocalizedError(cfgStore, "会话 ID 格式非法", "Invalid conversation ID")
+		return "", errors.New(msgInvalidConversationID.Text(CurrentLanguage(cfgStore)))
 	}
 	metrics := BuildMetrics(s.Deps, ctx, hostType, convID, domCtxWin, domModelLabel)
 	// 外观与交互开关随当前窗口回复返回，避免混入跨宿主广播快照。
@@ -150,9 +145,7 @@ func (s *Bridge) handleOptimizePrompt(
 		savedModel = strings.TrimSpace(cfgStore.GetComposerConfig().OptimizeModel)
 	}
 	if modelID != "" && (savedModel == "" || modelID != savedModel) {
-		return "", hudLocalizedError(cfgStore,
-			"请求的模型与设置中的提示词优化模型不一致，请刷新后重试",
-			"The requested model differs from the saved optimization model; refresh and retry")
+		return "", errors.New(msgOptimizeModelMismatch.Text(CurrentLanguage(cfgStore)))
 	}
 	// 仅接收后端白名单内的场景预设 ID，忽略任意非白名单字符串，守住安全边界。
 	safePresets := model.NormalizePromptOptimizePresetIDs(presetIDs)
@@ -178,7 +171,7 @@ func (s *Bridge) handleSaveDisplayPrefs(
 	poolSidebar *model.ComposerHUDSidebarConfig,
 ) (string, error) {
 	if s.ConfigStore == nil || s.UpdateConfig == nil {
-		return "", hudLocalizedError(s.ConfigStore, "配置存储未初始化", "Configuration store is not initialized")
+		return "", errors.New(msgConfigStoreNotReady.Text(CurrentLanguage(s.ConfigStore)))
 	}
 	// 白名单限制：仅允许更新侧栏展示布局字段（hide_pool_quota / pool_sidebar），
 	// 严禁宿主网页端修改自动注入开关、提示词优化模型、自定义指令或任何安全设置。
@@ -213,11 +206,4 @@ func (s *Bridge) handleSaveDisplayPrefs(
 		return "", fmt.Errorf("序列化显示配置响应失败: %w", err)
 	}
 	return string(raw), nil
-}
-
-func hudLocalizedError(configStore *store.ConfigStore, zh, en string) error {
-	if model.IsEnglishLanguage(CurrentLanguage(configStore)) {
-		return errors.New(en)
-	}
-	return errors.New(zh)
 }

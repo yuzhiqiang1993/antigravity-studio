@@ -31,24 +31,24 @@ interface ActivityDetailedRowContentProps extends ActivityRowFrameProps {
   onCopySessionId?: (sessionId: string, e: React.MouseEvent) => void;
 }
 
-function PerformanceCells({ item, meta, en }: ActivityDetailedRowContentProps) {
+function PerformanceCells({ item, meta, language, s }: ActivityDetailedRowContentProps) {
   return (
     <div className="flex items-center justify-end gap-2.5 shrink-0 font-mono text-[12.5px] tabular-nums whitespace-nowrap">
       <div
         className="hidden @[620px]:block w-[80px] text-right"
-        title={en ? 'Time to first token (TTFT)' : '首字输出耗时 (TTFT)'}
+        title={s.activityDetailFirstToken}
       >
         <span className="font-sans text-[12px] font-medium text-[var(--studio-text-tertiary)] mr-0.5">
-          {en ? 'TTFT' : '首字'}
+          {s.activityColTtft}
         </span>
         <strong className={meta.hasFirstToken ? `font-semibold ${meta.firstTone}` : 'font-medium text-[var(--studio-text-muted)]'}>
           {meta.hasFirstToken ? compactDuration(meta.firstTokenMs!) : '—'}
         </strong>
       </div>
 
-      <div className="w-[80px] text-right" title={en ? 'Total duration' : '请求总耗时'}>
+      <div className="w-[80px] text-right" title={s.activityDetailDuration}>
         <span className="font-sans text-[12px] font-medium text-[var(--studio-text-tertiary)] mr-0.5">
-          {en ? 'Dur' : '耗时'}
+          {s.activityDurationShort}
         </span>
         <strong className={`font-semibold ${meta.durationTone}`}>
           {compactDuration(item.durationMs)}
@@ -57,10 +57,10 @@ function PerformanceCells({ item, meta, en }: ActivityDetailedRowContentProps) {
 
       <div
         className="hidden @[760px]:block w-[108px] text-right truncate"
-        title={buildRowSpeedTooltip(item, en) || undefined}
+        title={buildRowSpeedTooltip(item, language) || undefined}
       >
         <span className="font-sans text-[12px] font-medium text-[var(--studio-text-tertiary)] mr-0.5">
-          {en ? 'Out TPS' : '输出速率'}
+          {s.activityColRate}
         </span>
         {meta.hasTps ? (
           <span className="font-semibold text-[var(--studio-text-info)]">
@@ -80,14 +80,14 @@ function PerformanceCells({ item, meta, en }: ActivityDetailedRowContentProps) {
   );
 }
 
-function UsageCells({ item, meta, en }: ActivityDetailedRowContentProps) {
+function UsageCells({ item, meta, language, s }: ActivityDetailedRowContentProps) {
   const ioNode =
     meta.hasIn || meta.hasOut ? (
       <span className="text-[var(--studio-text-secondary)]">
         {meta.hasIn && (
           <>
             <span className="font-sans text-[12px] font-medium text-[var(--studio-text-tertiary)] mr-0.5">
-              {en ? 'In' : '输入'}
+              {s.topologyTickerInput}
             </span>
             <strong className="font-semibold text-[var(--studio-text-primary)]">
               {activityTokenLabel(item.inputTokens!)}
@@ -98,7 +98,7 @@ function UsageCells({ item, meta, en }: ActivityDetailedRowContentProps) {
         {meta.hasOut && (
           <>
             <span className="font-sans text-[12px] font-medium text-[var(--studio-text-tertiary)] mr-0.5">
-              {en ? 'Out' : '输出'}
+              {s.topologyTickerOutput}
             </span>
             <strong className="font-semibold text-[var(--studio-text-primary)]">
               {activityTokenLabel(item.outputTokens!)}
@@ -119,7 +119,7 @@ function UsageCells({ item, meta, en }: ActivityDetailedRowContentProps) {
   ) : meta.hasCacheHit ? (
     <span>
       <span className="font-sans text-[12px] font-medium text-[var(--studio-text-tertiary)] mr-0.5">
-        {en ? 'Cache' : '缓存'}
+        {s.activityColCache}
       </span>
       <span className={`font-semibold ${meta.cacheHitTone}`}>
         {formatCacheHitPct(item.cacheHitPct!)}
@@ -152,15 +152,15 @@ function UsageCells({ item, meta, en }: ActivityDetailedRowContentProps) {
       {meta.hasFirstToken && (
         <span className="@[620px]:hidden">
           <span className="font-sans text-[11.5px] font-medium text-[var(--studio-text-tertiary)] mr-0.5">
-            {en ? 'TTFT' : '首字'}
+            {s.activityColTtft}
           </span>
           <strong className={`font-semibold ${meta.firstTone}`}>{compactDuration(meta.firstTokenMs!)}</strong>
         </span>
       )}
       {meta.hasTps && (
-        <span className="@[760px]:hidden" title={buildRowSpeedTooltip(item, en) || undefined}>
+        <span className="@[760px]:hidden" title={buildRowSpeedTooltip(item, language) || undefined}>
           <span className="font-sans text-[11.5px] font-medium text-[var(--studio-text-tertiary)] mr-0.5">
-            {en ? 'Out TPS' : '输出速率'}
+            {s.activityColRate}
           </span>
           <span className="font-semibold text-[var(--studio-text-info)]">
             {item.isSpeedEstimated ? '≈' : ''}{Math.round(item.tokensPerSecond!)} t/s
@@ -171,11 +171,11 @@ function UsageCells({ item, meta, en }: ActivityDetailedRowContentProps) {
   );
 }
 
-function ModelRoute({ item, meta, en, highlight, showModelOnFirstRow }: ActivityDetailedRowContentProps) {
+function ModelRoute({ item, meta, language, highlight, showModelOnFirstRow }: ActivityDetailedRowContentProps) {
   const modelTargetClass = `${showModelOnFirstRow ? 'min-w-0 shrink' : 'shrink-0'} max-w-[260px] @[1200px]:max-w-[360px] @[1480px]:max-w-[480px] overflow-hidden`;
   const route = item.modelRoute;
   const response = visibleActivityResponseModel(item);
-  const tooltip = route ? modelRouteDetails(route, en) : meta.activeModel;
+  const tooltip = route ? modelRouteDetails(route, language) : meta.activeModel;
   return meta.activeModel ? (
     <StudioTooltip position="above" maxWidth={480} className={modelTargetClass} text={tooltip}>
       <span aria-description={tooltip} tabIndex={0} className="truncate font-semibold text-[var(--studio-text-accent)]">
@@ -190,7 +190,8 @@ function RowIdentity(props: ActivityDetailedRowContentProps) {
   const {
     item,
     meta,
-    en,
+    language,
+    s,
     showSpineOrDot,
     displayTime,
     timeTitle,
@@ -219,13 +220,13 @@ function RowIdentity(props: ActivityDetailedRowContentProps) {
 
       <ActivityActionBadgeGroup
         {...activityActionBadgeProps({
-          item, en, meta, hasTimeDot: showSpineOrDot, showClusteredSubagentBadge, subagentBadgeLabel, subagentBadgeTooltip,
+          item, s, meta, hasTimeDot: showSpineOrDot, showClusteredSubagentBadge, subagentBadgeLabel, subagentBadgeTooltip,
         })}
       />
 
       {meta.isPending && (
         <span className="hidden @[840px]:inline-flex items-center gap-1.5 text-[12.5px] text-[var(--studio-text-tertiary)] shrink-0">
-          <span>{en ? 'Pending…' : '等待首字…'}</span>
+          <span>{s.activityWaitingFirstToken}</span>
           {(showModelOnFirstRow || showSourceAndRoute) && (
             <span className="text-[var(--studio-text-muted)] font-bold">·</span>
           )}
@@ -244,7 +245,7 @@ function RowIdentity(props: ActivityDetailedRowContentProps) {
           clientLabel={item.clientLabel}
           shortClientLabel={shortClientLabel}
           isSubagent={item.isSubagent}
-          en={en}
+          s={s}
           className="text-[12.5px] text-[var(--studio-text-primary)]"
         />
       )}
@@ -262,7 +263,7 @@ function RowIdentity(props: ActivityDetailedRowContentProps) {
           {item.sessionId && onCopySessionId ? (
             <ActivitySessionCopyButton
               sessionId={item.sessionId}
-              en={en}
+              language={language}
               copied={Boolean(isSessionCopied)}
               isPrivacyMode={item.isPrivacyMode}
               sessionTitle={item.sessionTitle}

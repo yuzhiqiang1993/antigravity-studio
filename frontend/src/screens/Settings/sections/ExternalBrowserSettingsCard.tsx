@@ -16,7 +16,7 @@ import { SYSTEM_DEFAULT_TARGET } from '../../../domain/browser/targetDisplay';
 
 /** 常规设置页「外部链接与浏览器」面板：全局默认目标 + 测试打开 + Profile 管理入口。 */
 export const ExternalBrowserSettingsCard: React.FC = () => {
-  const { s, t, language } = useTranslation();
+  const { s, t } = useTranslation();
   const snapshot = useBrowserProfileStore((st) => st.snapshot);
   const ensureLoaded = useBrowserProfileStore((st) => st.ensureLoaded);
   const setDefaultTarget = useBrowserProfileStore((st) => st.setDefaultTarget);
@@ -54,7 +54,7 @@ export const ExternalBrowserSettingsCard: React.FC = () => {
                 variant="tonal"
                 size="sm"
                 icon={<Sparkles size={13} />}
-                onClick={() => void copyBrowserAiSetupPrompt(language === 'en-US', s.browserAiAssistCopied)}
+                onClick={() => void copyBrowserAiSetupPrompt(s.browserAiFallbackPrompt, s.browserAiAssistCopied)}
               >
                 {s.browserAiAssistBtn}
               </StudioButton>

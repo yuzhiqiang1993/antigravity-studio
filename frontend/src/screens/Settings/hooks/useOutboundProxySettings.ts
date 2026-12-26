@@ -109,7 +109,7 @@ export function useOutboundProxySettings({
       (error) => {
         // 触发 savedConfig 同步，恢复卡片中已乐观修改的代理草稿。
         setRollbackNonce((n) => n + 1);
-        notify.error(t('settingsOutboundProxySaveFailed', { error: configSaveErrorMessage(error) }));
+        notify.error(t('settingsOutboundProxySaveFailed', { error: configSaveErrorMessage(error, t('commonUnknownError')) }));
       },
     );
   };

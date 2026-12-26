@@ -28,10 +28,11 @@ export const AnnouncementCard: React.FC<AnnouncementCardProps> = (props) => {
 };
 
 const UnreadRedDot: React.FC<{ visible: boolean; topClass?: string }> = ({ visible, topClass = 'top-[19px]' }) => {
+  const { s } = useTranslation();
   if (!visible) return null;
   return (
     <span
-      aria-label="unread"
+      aria-label={s.announcementUnread}
       className={clsx(
         'pointer-events-none absolute left-[9px] h-[6px] w-[6px] rounded-full bg-rose-600 dark:bg-rose-400',
         topClass,

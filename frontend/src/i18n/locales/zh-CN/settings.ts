@@ -35,6 +35,7 @@ export const ZH_SETTINGS = {
   settingsPerfGcRunning: "整理中...",
   settingsPerfAdvantageTitle: "内存回收机制",
   settingsPerfAdvantageDesc: "主窗口打开时保持低延迟响应；最小化到托盘后自动触发回收，把空闲内存还给系统。",
+  settingsDeveloperBadge: "开发者模式",
   settingsDeveloperEnabled: "开发者模式已启用",
   settingsDeveloperDisabled: "开发者模式已关闭",
   settingsDeveloperHint: "连续点击应用图标 8 次可打开开发者模式入口",

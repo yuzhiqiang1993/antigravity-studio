@@ -181,7 +181,7 @@ function tickerModel({ currentItem, isPrivacy, language }: ActiveTickerProps) {
 
   const upstream = readableModelName('', currentItem.upstreamModel, null);
   const response = readableModelName('', currentItem.responseModel, null);
-  const details = modelRouteDetails({ requested: currentItem.requestedModelLabel, upstream, response }, language === 'en-US');
+  const details = modelRouteDetails({ requested: currentItem.requestedModelLabel, upstream, response }, language);
   return { modelName: currentItem.displayModel, display, details, upstream, response };
 }
 
@@ -257,7 +257,7 @@ function tickerRoute({ currentItem, s, isPrivacy }: ActiveTickerProps,
             strategy,
             currentItem.reason && maskActivityTextEmails(currentItem.reason, isPrivacy),
             currentItem.official && currentItem.hostAccount &&
-              `${s.topologyTickerHostAccount}: ${displayActivityEmail(currentItem.hostAccount, isPrivacy, '')}`,
+              interpolateMessage(s.topologyTickerHostAccount, { account: displayActivityEmail(currentItem.hostAccount, isPrivacy, '') }),
             currentItem.reasonDetail && maskActivityTextEmails(currentItem.reasonDetail, isPrivacy),
           ]
             .filter(Boolean)
@@ -296,7 +296,7 @@ function tickerUsageMetrics({ currentItem, s, config, officialCatalog }: ActiveT
       </span>
       {currentItem.firstTokenMs != null && currentItem.firstTokenMs > 0 && (
         <span>
-          TTFT{' '}
+          {s.activityMetricFirstToken}{' '}
           <span className="font-bold text-[var(--studio-text-primary)]">
             {formatDuration(currentItem.firstTokenMs)}
           </span>
@@ -304,7 +304,7 @@ function tickerUsageMetrics({ currentItem, s, config, officialCatalog }: ActiveT
       )}
       {currentItem.tokensPerSecond != null && currentItem.tokensPerSecond > 0 && (
         <span className="font-bold text-[var(--studio-text-accent)]">
-          {Math.round(currentItem.tokensPerSecond)} tok/s
+          {interpolateMessage(s.topologyTickerTokenRate, { rate: Math.round(currentItem.tokensPerSecond) })}
         </span>
       )}
       {currentItem.contextTokens != null && currentItem.contextTokens > 0 && (
@@ -319,7 +319,7 @@ function tickerUsageMetrics({ currentItem, s, config, officialCatalog }: ActiveT
           size="xs"
         >
           <span className="font-bold text-[var(--studio-text-primary)]">
-            Ctx {formatTokens(currentItem.contextTokens)}
+            {s.trayDispatchContextShort} {formatTokens(currentItem.contextTokens)}
           </span>
         </ContextUsageIndicator>
       )}

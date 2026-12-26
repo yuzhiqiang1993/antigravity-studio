@@ -6,7 +6,6 @@ import (
 	"log"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auxiliary"
@@ -19,14 +18,9 @@ func (s *Service) validatePrompt(
 	lang string,
 	req model.PromptOptimizeRequest,
 ) (rawText, style, convID string, opt model.TitleModelOption, err error) {
-	rawText = strings.TrimSpace(req.Text)
-	if rawText == "" {
-		return "", "", "", opt, errors.New(model.LocalizedText(lang, "待优化的提示词不能为空", "Prompt to optimize cannot be empty"))
-	}
-	if utf8.RuneCountInString(rawText) > model.PromptOptimizeMaxRunes || len(rawText) > model.PromptOptimizeMaxBytes {
-		return "", "", "", opt, errors.New(model.LocalizedText(lang,
-			"待优化的提示词过长（上限 24000 字符 / 32KB），请精简后重试",
-			"Prompt is too long to optimize (limit: 24,000 chars / 32KB); shorten it and retry"))
+	rawText, err = auxiliary.ValidatePromptText(req.Text, lang)
+	if err != nil {
+		return "", "", "", opt, err
 	}
 	composerCfg := model.NormalizeComposerHUDConfig(appCfg.ComposerHUD)
 
@@ -37,13 +31,13 @@ func (s *Service) validatePrompt(
 	var convValid bool
 	convID, convValid = hud.NormalizeConversationID(req.ConversationID)
 	if !convValid {
-		return "", "", "", opt, errors.New(model.LocalizedText(lang, "会话 ID 格式非法", "Invalid conversation ID"))
+		return "", "", "", opt, errors.New(msgInvalidConversationID.Text(lang))
 	}
 	selected := strings.TrimSpace(req.ModelID)
 	if selected == "" {
 		selected = composerCfg.OptimizeModel
 	} else if composerCfg.OptimizeModel != "" && selected != composerCfg.OptimizeModel {
-		return "", "", "", opt, errors.New(model.LocalizedText(lang, "请求的模型与设置中的提示词优化模型不一致，请刷新后重试", "The requested model differs from the saved optimization model; refresh and retry"))
+		return "", "", "", opt, errors.New(msgPromptModelMismatch.Text(lang))
 	}
 
 	opt, err = s.SelectPrompt(appCfg, selected)
@@ -64,7 +58,7 @@ func (s *Service) OptimizeAt(
 	opCtx, cancel := context.WithTimeout(ctx, model.PromptOptimizeTimeout)
 	defer cancel()
 	appCfg := s.readConfig()
-	lang := model.NormalizeHUDLanguage(appCfg.Language)
+	lang := model.NormalizeStudioLanguage(appCfg.Language)
 	rawText, style, convID, opt, err := s.validatePrompt(appCfg, lang, req)
 	if err != nil {
 		return nil, err
@@ -74,7 +68,7 @@ func (s *Service) OptimizeAt(
 	mergedInstructions := model.MergePromptOptimizeInstructions(
 		composerCfg.OptimizeCustomPrompt,
 		req.PresetIDs,
-		!model.IsEnglishLanguage(lang),
+		model.IsChineseLanguage(lang),
 	)
 	selected := opt.ID
 	forceLocalProxy := opt.GroupName == "BYOK"

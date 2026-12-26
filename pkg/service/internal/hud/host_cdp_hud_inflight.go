@@ -178,7 +178,7 @@ func resolveInFlightHUDHeader(
 	sourceLabel = *actionLabel
 	if isCompletedRetiring {
 		status = "ok"
-		sourceLabel = model.LocalizedText(lang, "网关实时", "Gateway Live")
+		sourceLabel = msgGatewayLive.Text(lang)
 		*actionKind = ""
 		*actionLabel = ""
 		*actionTarget = ""

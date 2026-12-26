@@ -10,7 +10,7 @@ import type {
   ManagedBrowserProfile,
   UpdateManagedBrowserProfileRequest,
 } from '../types/ipc';
-import { translateMessage } from '../i18n';
+import { currentMessage, translateMessage } from '../i18n/index.ts';
 import { useThemeStore } from './useThemeStore';
 import { notify } from './useNotificationStore';
 
@@ -65,7 +65,7 @@ function refreshEnvironment(
       return snap;
     })
     .catch((err: unknown) => {
-      const msg = err instanceof Error ? err.message : String(err || 'unknown error');
+      const msg = err instanceof Error ? err.message : String(err || currentMessage('commonUnknownError'));
       set({ loading: false, error: msg });
       return null;
     })

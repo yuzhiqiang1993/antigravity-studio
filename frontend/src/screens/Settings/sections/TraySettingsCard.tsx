@@ -151,22 +151,20 @@ export function TraySettingsCard({ config, onUpdateConfig, currentModel }: TrayS
 }
 
 function TrayPreview({ trayConfig, currentModel }: { trayConfig: TrayTitleConfig; currentModel: string }) {
-  const { t, language } = useTranslation();
+  const { t, s } = useTranslation();
   const iconOnly = Boolean(trayConfig.show_only_icon);
   const previewText = useMemo(() => {
     if (iconOnly) return '';
     const isLabeled = trayConfig.style === 'labeled';
-    const isZh = language === 'zh-CN';
     const parts: string[] = [];
-    if (trayConfig.show_active_sessions) parts.push(isLabeled ? (isZh ? '会话 1' : 'SES 1') : '1');
-    if (trayConfig.show_avg_duration) parts.push(isLabeled ? (isZh ? '耗时 1.25s' : 'LAT 1.25s') : '1.25s');
-    if (trayConfig.show_tps) parts.push(isLabeled ? 'TPS 45.2' : '45.2t/s');
-    if (trayConfig.show_latest_model) {
-      const sampleModel = currentModel || (language === 'zh-CN' ? '自动模型' : 'auto-model');
-      parts.push(sampleModel);
-    }
+    const duration = '1.25s';
+    const rate = 45.2;
+    if (trayConfig.show_active_sessions) parts.push(isLabeled ? t('trayPreviewSessions', { count: 1 }) : '1');
+    if (trayConfig.show_avg_duration) parts.push(isLabeled ? t('trayPreviewLatency', { duration }) : duration);
+    if (trayConfig.show_tps) parts.push(isLabeled ? t('trayPreviewTps', { rate }) : `${rate}${s.trayTokensPerSecondUnit}`);
+    if (trayConfig.show_latest_model) parts.push(currentModel || s.trayPreviewAutoModel);
     return parts.join(' · ');
-  }, [iconOnly, language, trayConfig, currentModel]);
+  }, [iconOnly, t, s, trayConfig, currentModel]);
 
   return (
     <div className="flex items-center gap-2 select-none">

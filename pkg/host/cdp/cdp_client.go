@@ -102,22 +102,12 @@ func (m *CDPManager) SetCustomPaths(paths map[string]string) {
 	m.customPaths = copied
 }
 
-// SetHUDLanguage 同步注入端 HUD 使用的初始界面语言（en-US / zh-CN）。
+// SetHUDLanguage 同步注入端 HUD 使用的初始界面语言。
 func (m *CDPManager) SetHUDLanguage(lang string) {
-	norm := model.NormalizeHUDLanguage(lang)
+	norm := model.NormalizeStudioLanguage(lang)
 	m.mu.Lock()
 	m.hudLang = norm
 	m.mu.Unlock()
-}
-
-func (m *CDPManager) hudLanguage() string {
-	m.mu.RLock()
-	lang := m.hudLang
-	m.mu.RUnlock()
-	if strings.TrimSpace(lang) == "" {
-		return "zh-CN"
-	}
-	return lang
 }
 
 func (m *CDPManager) hudInjectionScript() string {

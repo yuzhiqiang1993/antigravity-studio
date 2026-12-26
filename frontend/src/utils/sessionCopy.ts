@@ -1,3 +1,4 @@
+import { translateMessage } from '../i18n/lookup.ts';
 import { useSessionStore } from '../stores/useSessionStore';
 import { useThemeStore } from '../stores/useThemeStore';
 
@@ -5,22 +6,18 @@ import { useThemeStore } from '../stores/useThemeStore';
 export function formatSessionCopyText(sessionId: string, explicitPath?: string): string {
   if (!sessionId) return '';
   const trimmed = sessionId.trim();
-  const pathLabel = useThemeStore.getState().language === 'en-US' ? 'Path' : '路径';
+  const withPath = (path: string) => translateMessage(useThemeStore.getState().language, 'sessionsCopyWithPath', { id: trimmed, path });
   const explicit = explicitPath?.trim();
-  if (explicit) {
-    return `${trimmed} (${pathLabel}: ${explicit})`;
-  }
+  if (explicit) return withPath(explicit);
   const sessions = useSessionStore.getState().sessions;
   const match = sessions.find((s) => s.id === trimmed);
-  if (match?.brain_path) {
-    return `${trimmed} (${pathLabel}: ${match.brain_path})`;
-  }
+  if (match?.brain_path) return withPath(match.brain_path);
   // 若内存中尚未命中该会话，尝试根据其他会话的 brain_path 根目录推导完整路径
   const sampleWithBrain = sessions.find((s) => s.brain_path && s.brain_path.includes(s.id));
   if (sampleWithBrain?.brain_path) {
     const idx = sampleWithBrain.brain_path.lastIndexOf(sampleWithBrain.id);
     const baseDir = sampleWithBrain.brain_path.substring(0, idx);
-    return `${trimmed} (${pathLabel}: ${baseDir}${trimmed})`;
+    return withPath(baseDir + trimmed);
   }
   return trimmed;
 }

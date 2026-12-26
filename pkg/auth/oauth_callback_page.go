@@ -32,7 +32,7 @@ func handleAppIcon(w http.ResponseWriter, _ *http.Request) {
 // 同时跟随系统深浅色，成功与失败共用同一套视觉，只替换主色与图标。
 
 const oauthCallbackPageTemplate = `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="{{LANG}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -294,13 +294,14 @@ const oauthFailureIcon = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true
 
 // writeOAuthCallbackPage 渲染浏览器回调结果页。
 // 所有文案都经过转义，避免把回调参数里的内容当成 HTML 执行。
-func writeOAuthCallbackPage(w http.ResponseWriter, status int, success bool, title, message, hint string) {
+func writeOAuthCallbackPage(w http.ResponseWriter, status int, success bool, lang, title, message, hint string) {
 	tone, icon := "ok", oauthSuccessIcon
 	if !success {
 		tone, icon = "fail", oauthFailureIcon
 	}
 
 	page := strings.NewReplacer(
+		"{{LANG}}", model.NormalizeStudioLanguage(lang),
 		"{{TONE}}", tone,
 		"{{APP_ICON_SRC}}", getAppIconDataURI(),
 		"{{ICON}}", icon,

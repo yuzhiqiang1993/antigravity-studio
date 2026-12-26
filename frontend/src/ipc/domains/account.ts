@@ -1,3 +1,4 @@
+import { currentMessage } from '../../i18n/index.ts';
 import { StudioService } from "../../mygo";
 import type {
   AccountAPIDebugResult,
@@ -35,7 +36,7 @@ export const accountApi = {
     const result = targetModel
       ? await StudioService.debugAccountAPI(accountId, endpoint, targetModel)
       : await StudioService.debugAccountAPI(accountId, endpoint);
-    if (!result) throw new Error('账号接口调试未返回结果');
+    if (!result) throw new Error(currentMessage('ipcDebugEmpty'));
     return result;
   },
 
@@ -95,7 +96,7 @@ export const accountApi = {
 
   checkAccountAvailability: async (accountId: string): Promise<AccountAvailabilityCheckResult> => {
     const result = await StudioService.checkAccountAvailability(accountId);
-    if (!result) throw new Error('可用性检测未返回结果');
+    if (!result) throw new Error(currentMessage('ipcAvailabilityEmpty'));
     return result;
   },
 

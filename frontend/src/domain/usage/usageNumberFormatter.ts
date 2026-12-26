@@ -1,5 +1,6 @@
 import type { UsageModelBucket, UsageStats } from '../../types/ipc';
 import { fillTemplate } from '../../i18n/interpolate.ts';
+import { isChineseLanguage, normalizeLanguage } from '../../i18n/language.ts';
 
 /**
  * 用量页面唯一的数值展示入口。
@@ -10,8 +11,6 @@ import { fillTemplate } from '../../i18n/interpolate.ts';
 
 /** 后端汇率缓存不可用时的默认 USD→CNY 汇率（与 Go 侧 defaultUSDToCNYRate 对齐）。 */
 export const DEFAULT_CNY_RATE = 7.25;
-
-const MONTH_NAMES_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** 固定小数位。 */
 function fixed(value: number, decimals: number): string {
@@ -38,9 +37,9 @@ function trimFixed(value: number, decimals: number): string {
   return fixed(value, decimals).replace(/0+$/, '').replace(/\.$/, '');
 }
 
-export function formatTokens(value: number, isEnglish = false): string {
+export function formatTokens(value: number, language?: string): string {
   const safe = Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
-  if (!isEnglish) {
+  if (isChineseLanguage(language)) {
     if (safe >= 100_000_000) return `${trimFixed(safe / 100_000_000, 2)} 亿`;
     if (safe >= 10_000) return `${trimFixed(safe / 10_000, 2)} 万`;
     return String(safe);
@@ -120,22 +119,22 @@ export function formatPercent(value: number, decimals = 1): string {
   return fixed(safe, decimals);
 }
 
-export function formatUsageAxisLabel(date: string, hourly: boolean, isEnglish = false): string {
-  if (!hourly) return formatShortDate(date, isEnglish);
+export function formatUsageAxisLabel(date: string, hourly: boolean, language?: string): string {
+  if (!hourly) return formatShortDate(date, language);
   // 仅缩短展示，原始日期和 UTC offset 留在桶中供 tooltip 使用。
   return date.match(/(?:^| )(\d{1,2}:\d{2})(?: |$)/)?.[1].padStart(5, '0') ?? date;
 }
 
 /** 短日期：中文 "M月D日"，英文 "Mon D"。 */
-export function formatShortDate(isoDate: string, isEnglish = false): string {
+export function formatShortDate(isoDate: string, language?: string): string {
   const parts = (isoDate ?? '').split('-');
   if (parts.length < 3) return isoDate;
   const month = Number.parseInt(parts[1], 10);
-  if (Number.isNaN(month)) return isoDate;
   const day = Number.parseInt(parts[2].substring(0, 2), 10);
-  if (Number.isNaN(day)) return isoDate;
-  if (!isEnglish) return `${month}月${day}日`;
-  return `${MONTH_NAMES_EN[month - 1] ?? month} ${day}`;
+  // 桶内的月日按原样展示。用闰年承载 2 月 29 日，避免时区换算跨天。
+  const date = new Date(Date.UTC(2000, month - 1, day));
+  if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return isoDate;
+  return date.toLocaleDateString(normalizeLanguage(language), { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
 function trimTrailingZeros(formatted: string): string {

@@ -1,4 +1,6 @@
 import React from 'react';
+import { dictionaryFor, interpolateMessage } from '../../i18n/lookup.ts';
+import type { I18nDictionary } from '../../i18n/types.ts';
 import { StudioTooltip } from '../ui/StudioTooltip';
 import type { ActivityListDensity } from '../../domain/activity/activityCluster';
 import {
@@ -50,7 +52,8 @@ export {
 export interface ActivityStreamRowProps {
   item: ActivityStreamRowItem;
   motionKey?: string;
-  en: boolean;
+  language: string;
+  s?: I18nDictionary;
   isSelected?: boolean;
   clickable?: boolean;
   searchTerm?: string;
@@ -73,8 +76,10 @@ export interface ActivityStreamRowProps {
   onCopySessionId?: (sessionId: string, e: React.MouseEvent) => void;
 }
 
-function CompactSessionTitle({ item, en, isSessionCopied, onCopySessionId, shortClientLabel, highlight, showClientPrefix }:
-  Pick<ActivityStreamRowProps, 'item' | 'en' | 'isSessionCopied' | 'onCopySessionId'> & {
+type RowBodyProps = ActivityStreamRowProps & { s: I18nDictionary };
+
+function CompactSessionTitle({ item, language, s, isSessionCopied, onCopySessionId, shortClientLabel, highlight, showClientPrefix }:
+  Pick<RowBodyProps, 'item' | 'language' | 's' | 'isSessionCopied' | 'onCopySessionId'> & {
     shortClientLabel: string;
     highlight: (text: string) => React.ReactNode;
     showClientPrefix: boolean;
@@ -84,19 +89,19 @@ function CompactSessionTitle({ item, en, isSessionCopied, onCopySessionId, short
     highlight(item.sessionTitle)
   ) : showClientPrefix ? null : (
     <span className="text-[var(--studio-text-tertiary)]">
-      {en ? 'Untitled session' : '未命名会话'}
+      {s.usageWbSessionUntitled}
     </span>
   );
   if (!titleContent && !showClientPrefix) return null;
 
   const hoverWorkspace = showClientPrefix ? item.workspaceName : undefined;
-  const plainTitleTooltip = buildSessionTitleHoverText(item.sessionTitle, hoverWorkspace, en);
+  const plainTitleTooltip = buildSessionTitleHoverText(item.sessionTitle, hoverWorkspace, language);
 
   const titleTrigger =
     item.sessionId && onCopySessionId && titleContent ? (
       <ActivitySessionCopyButton
         sessionId={item.sessionId}
-        en={en}
+        language={language}
         copied={Boolean(isSessionCopied)}
         isPrivacyMode={item.isPrivacyMode}
         sessionTitle={item.sessionTitle}
@@ -128,7 +133,7 @@ function CompactSessionTitle({ item, en, isSessionCopied, onCopySessionId, short
           clientLabel={item.clientLabel}
           shortClientLabel={shortClientLabel}
           isSubagent={item.isSubagent}
-          en={en}
+          s={s}
           className="text-[var(--studio-text-secondary)]"
         />
       )}
@@ -140,10 +145,11 @@ function CompactSessionTitle({ item, en, isSessionCopied, onCopySessionId, short
   );
 }
 
-function RowBody(props: ActivityStreamRowProps) {
+function RowBody(props: RowBodyProps) {
   const {
     item,
-    en,
+    language,
+    s,
     searchTerm = '',
     isSessionCopied = false,
     variant = 'standalone',
@@ -170,16 +176,17 @@ function RowBody(props: ActivityStreamRowProps) {
   const showModelOnFirstRow = isClustered;
   const showClusteredSubagentBadge = isClustered && Boolean(item.isSubagent);
   const subTag = item.subagentRoleBucket || item.subagentTypeName;
+  const subagent = labels?.subagent || s.activityBadgeSubagent;
   const subagentBadgeLabel = isCompact
-    ? (subTag ? `${en ? 'Sub' : '子'}·${subTag}` : (en ? 'Sub' : '子代理'))
-    : (subTag ? `${labels?.subagent || (en ? 'Subagent' : '子代理')} · ${subTag}` : (labels?.subagent || (en ? 'Subagent' : '子代理')));
+    ? (subTag ? interpolateMessage(s.activitySubagentTag, { tag: subTag }) : s.activitySubagentShort)
+    : (subTag ? `${subagent} · ${subTag}` : subagent);
   const subagentBadgeTooltip = showClusteredSubagentBadge
     ? [
-        labels?.subagentTitle || (en ? 'Subagent session' : '该请求来自子代理（Subagent）会话'),
-        item.subagentRole && `${en ? 'Role' : '角色'}: ${item.subagentRole}`,
-        item.subagentTypeName && `${en ? 'Type' : '类型'}: ${item.subagentTypeName}`,
-        item.subagentPolicyMatch && `${en ? 'Policy' : '命中策略'}: ${item.subagentPolicyMatch}`,
-        item.subagentTask && `${en ? 'Task' : '任务'}: ${item.subagentTask}`,
+        labels?.subagentTitle || s.activityBadgeSubagentTitle,
+        item.subagentRole && `${s.activitySubagentRole}: ${item.subagentRole}`,
+        item.subagentTypeName && `${s.activitySubagentType}: ${item.subagentTypeName}`,
+        item.subagentPolicyMatch && `${s.activitySubagentPolicy}: ${item.subagentPolicyMatch}`,
+        item.subagentTask && `${s.activitySubagentTask}: ${item.subagentTask}`,
       ]
         .filter(Boolean)
         .join('\n')
@@ -192,7 +199,8 @@ function RowBody(props: ActivityStreamRowProps) {
   const shared = {
     item,
     meta,
-    en,
+    language,
+    s,
     searchTerm,
     isFlatTimeline,
     embedded,
@@ -250,7 +258,7 @@ const ActivityStreamRowComponent: React.FC<ActivityStreamRowProps> = (props) => 
   } = props;
   const handleRowClick =
     onClick ?? (onSelect && selectKey !== undefined ? () => onSelect(selectKey) : undefined);
-  const rowBody = <RowBody {...props} />;
+  const rowBody = <RowBody {...props} s={props.s ?? dictionaryFor(props.language)} />;
 
   if (variant !== 'standalone') {
     return (

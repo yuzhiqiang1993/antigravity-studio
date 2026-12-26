@@ -94,7 +94,6 @@ function useUsagePricing(
 
 export function useUsageWorkbenchState(query: ReturnType<typeof useUsageQuery>) {
   const { language } = useTranslation();
-  const isEnglish = language === 'en-US';
   const { timeRange, selectedSources, stats } = query;
 
   const setTimeRange = useUsageStore((st) => st.setTimeRange);
@@ -117,7 +116,7 @@ export function useUsageWorkbenchState(query: ReturnType<typeof useUsageQuery>) 
   const [focusedDimension, setFocusedDimension] = useState<UsageTokenDimension | null>(null);
 
   const snapshots = useReferenceSnapshots(query);
-  const currency = resolveDisplayCurrency(displayCurrencyPref, isEnglish);
+  const currency = resolveDisplayCurrency(displayCurrencyPref, language);
 
   useEffect(() => {
     setCollapseIdleGaps(true);

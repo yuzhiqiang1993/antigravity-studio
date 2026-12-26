@@ -79,6 +79,7 @@ type OAuthFlowManager struct {
 }
 
 type activeOAuthFlow struct {
+	language     string             // 本次授权发起时的 Studio 界面语言，只用于本机回调页。
 	reauth       *model.AccountInfo // 仅定向补授权使用，按该账号的网络策略换票并核验邮箱。
 	state        string
 	codeVerifier string
@@ -120,11 +121,11 @@ func (m *OAuthFlowManager) StartOAuthFlow(openBrowser bool) (*OAuthURLResponse, 
 
 // StartOAuthFlowForAccount 用同一个授权流程处理新增账号和指定账号的重新登录。
 func (m *OAuthFlowManager) StartOAuthFlowForAccount(openBrowser bool, target *model.AccountInfo) (*OAuthURLResponse, error) {
-	return m.StartOAuthFlowWithOpener(openBrowser, target, nil)
+	return m.StartOAuthFlowWithOpener(openBrowser, target, nil, model.LanguageChinese)
 }
 
 // StartOAuthFlowWithOpener 允许调用方注入自定义浏览器打开器（用于指定浏览器/Profile 拉起授权页）。
-func (m *OAuthFlowManager) StartOAuthFlowWithOpener(openBrowser bool, target *model.AccountInfo, customOpen func(context.Context, string) error) (*OAuthURLResponse, error) {
+func (m *OAuthFlowManager) StartOAuthFlowWithOpener(openBrowser bool, target *model.AccountInfo, customOpen func(context.Context, string) error, language string) (*OAuthURLResponse, error) {
 	m.mu.Lock()
 
 	// 原子切换当前授权，旧回调的退出等待放在锁外。
@@ -145,6 +146,7 @@ func (m *OAuthFlowManager) StartOAuthFlowWithOpener(openBrowser bool, target *mo
 
 	ctx, cancel := context.WithCancel(context.Background())
 	flow := &activeOAuthFlow{
+		language:     model.NormalizeStudioLanguage(language),
 		reauth:       target,
 		state:        state,
 		codeVerifier: codeVerifier,

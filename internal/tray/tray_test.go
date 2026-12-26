@@ -95,6 +95,20 @@ func TestTraySnapshotQuotaAndTierContract(t *testing.T) {
 	}
 }
 
+func TestTraySnapshotLanguage(t *testing.T) {
+	in := traySnapshotInput{
+		Config:       model.AppConfig{Language: "en-GB", AccountPoolRelayConfig: model.AccountPoolRelayConfig{Enabled: true, Strategy: model.StrategyResetFirst}},
+		ProxyRunning: true, ProxyPort: 8321, InFlightCount: 1, Metrics: model.TodayTrayMetrics{AvgLatencySec: 1.2},
+	}
+	if got := buildTraySnapshot(in).ToolTip; got != "Antigravity Studio · Reset First · 1 session · Latency 1.20s" {
+		t.Fatalf("unexpected English tooltip %q", got)
+	}
+	in.Config.Language = "zh-Hant"
+	if got := buildTraySnapshot(in).ToolTip; got != "Antigravity Studio · 重置优先 · 1 个会话 · 耗时 1.20s" {
+		t.Fatalf("unexpected Chinese tooltip %q", got)
+	}
+}
+
 func TestTraySnapshotVisualStatePriority(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
 	cfgStore, err := store.NewConfigStore(paths)

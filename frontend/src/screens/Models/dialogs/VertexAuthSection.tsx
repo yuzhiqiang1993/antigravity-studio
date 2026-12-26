@@ -46,7 +46,7 @@ interface VertexAuthSectionProps {
 function useCredentialDrop(props: VertexAuthSectionProps) {
   const { gcp, isFetching } = props;
 
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const [isDraggingJson, setIsDraggingJson] = useState(false);
   const hintColor = 'var(--studio-text-muted)';
   const handleDropCredentials = (event: React.DragEvent<HTMLDivElement>) => {
@@ -65,12 +65,12 @@ function useCredentialDrop(props: VertexAuthSectionProps) {
     gcp.onDropCredentialsFile?.(file);
   };
 
-  return { s, isDraggingJson, setIsDraggingJson, hintColor, handleDropCredentials };
+  return { s, t, isDraggingJson, setIsDraggingJson, hintColor, handleDropCredentials };
 }
 
 function renderCredentialFile(props: VertexAuthSectionProps, drop: ReturnType<typeof useCredentialDrop>) {
   const { gcp, isFetching } = props;
-  const { s, isDraggingJson } = drop;
+  const { s, t, isDraggingJson } = drop;
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -120,8 +120,8 @@ function renderCredentialFile(props: VertexAuthSectionProps, drop: ReturnType<ty
             <CheckCircle2 size={13} className="shrink-0" />
             <span className="truncate">
               {gcp.inlineServiceAccountEmail && !gcp.credentialsFile
-                ? `${s.providerCredentialsInlineLoaded}${gcp.inlineServiceAccountEmail}`
-                : `${s.providerCredentialsServiceAccount}${gcp.serviceAccountEmail}`}
+                ? t('providerCredentialsInlineLoaded', { email: gcp.inlineServiceAccountEmail })
+                : t('providerCredentialsServiceAccount', { email: gcp.serviceAccountEmail ?? '' })}
             </span>
           </div>
           {gcp.inlineServiceAccountEmail && !gcp.credentialsFile && gcp.onClearCredentials && (

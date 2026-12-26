@@ -23,7 +23,6 @@ export const OutboundProxyStatusBar: React.FC<{
   onTest: () => void;
 }> = ({ draft, inspection, testResult, isTesting, onTest }) => {
   const { t, s, language } = useTranslation();
-  const isEn = language === 'en-US';
 
   const isFallback = testResult?.fell_back_to_direct === true;
   const isWarning = !isFallback && testResult?.success === true && Boolean(testResult?.warning);
@@ -51,7 +50,7 @@ export const OutboundProxyStatusBar: React.FC<{
       ? s.settingsOutboundDirectRoute
       : formatEndpoint(draft));
 
-  const egressDisplay = formatEgressCountryDisplay(testResult, isEn);
+  const egressDisplay = formatEgressCountryDisplay(testResult, language);
   const egressSuffix = egressDisplay
     ? t('accountsProxyEgressTooltipSuffix', { region: egressDisplay })
     : '';

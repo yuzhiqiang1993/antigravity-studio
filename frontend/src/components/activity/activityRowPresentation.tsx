@@ -3,10 +3,11 @@ import React from 'react';
 import { AppWindow, Braces, Code2, Monitor, Terminal, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { activityDuration, activityTokenLabel } from '../../domain/activity/activityRow';
-import { resolveSpeedReasonText } from '../../domain/activity/activityDetailHelpers';
+import { activitySpeedNote, resolveSpeedReasonText } from '../../domain/activity/activityDetailHelpers';
 import { maskActivitySessionId } from '../../domain/activity/displayPrivacy';
 import type { ActivityStreamRowItem } from '../../domain/activity/streamRowBuilders';
-import { dictionaryFor } from '../../i18n/lookup';
+import type { I18nDictionary } from '../../i18n/types.ts';
+import { dictionaryFor, translateMessage } from '../../i18n/lookup.ts';
 import { shouldShowActivityStatusBadge } from './activityRowLayout';
 
 export function formatCompactTimeLabel(mainTime: string): string {
@@ -71,35 +72,28 @@ function resolveCacheHitToneClass(pct: number | null | undefined): string {
 /** 构造鼠标移入会话标题时的统一悬停提示（显示完整标题、项目与可复制会话 ID） */
 export function buildSessionCopyTooltip(
   sessionId: string,
-  en: boolean,
+  language: string,
   copied: boolean,
   isPrivacy?: boolean,
   sessionTitle?: string,
   workspaceName?: string,
 ): string {
-  if (copied) {
-    return en ? 'Copied to clipboard' : '已复制';
-  }
+  if (copied) return dictionaryFor(language).activityPayloadCopied;
   const maskedId = isPrivacy ? maskActivitySessionId(sessionId, true) : sessionId;
-  const lines: string[] = [];
-  if (sessionTitle?.trim()) {
-    lines.push(sessionTitle.trim());
-  }
-  if (workspaceName?.trim()) {
-    lines.push(`${en ? 'Project' : '项目'}: ${workspaceName.trim()}`);
-  }
-  lines.push(`${en ? 'Click to copy session ID' : '点击复制会话 ID'}\nID: ${maskedId}`);
-  return lines.join('\n');
+  return [
+    buildSessionTitleHoverText(sessionTitle, workspaceName, language),
+    translateMessage(language, 'activityCopySessionHint', { id: maskedId ?? '' }),
+  ].filter(Boolean).join('\n');
 }
 
 export function buildSessionTitleHoverText(
   sessionTitle?: string,
   workspaceName?: string,
-  en?: boolean,
+  language?: string,
 ): string {
   return [
     sessionTitle?.trim(),
-    workspaceName?.trim() ? `${en ? 'Project' : '项目'}: ${workspaceName.trim()}` : null,
+    workspaceName?.trim() ? translateMessage(language, 'activitySessionProject', { project: workspaceName.trim() }) : null,
   ]
     .filter(Boolean)
     .join('\n');
@@ -141,7 +135,8 @@ export interface ActivityRowVisualMeta {
 export interface ActivityRowFrameProps {
   item: ActivityStreamRowItem;
   meta: ActivityRowVisualMeta;
-  en: boolean;
+  language: string;
+  s: I18nDictionary;
   searchTerm: string;
   isFlatTimeline: boolean;
   embedded: boolean;
@@ -272,41 +267,18 @@ export function buildRowSpeedTooltip(
     ActivityStreamRowItem,
     'tokensPerSecond' | 'isSpeedEstimated' | 'speedUnmeasurableReason' | 'generationDurationMs' | 'endToEndTps'
   >,
-  en: boolean,
+  language: string,
 ): string {
   const parts: string[] = [];
-  const hasTps = item.tokensPerSecond != null && item.tokensPerSecond > 0;
-  const windowSec =
-    item.generationDurationMs != null && item.generationDurationMs > 0
-      ? `${(item.generationDurationMs / 1000).toFixed(3)}s`
-      : null;
-  if (hasTps) {
-    if (item.isSpeedEstimated) {
-      parts.push(
-        en
-          ? `Estimated post-first-chunk delivery rate${windowSec ? ` · window ${windowSec}` : ''}`
-          : `首块后交付速率估算${windowSec ? `，观测窗口 ${windowSec}` : ''}`,
-      );
-    } else {
-      parts.push(
-        en
-          ? `Exact per-token decode speed${windowSec ? ` · post-TTFT window ${windowSec}` : ''}`
-          : `精确逐 Token 解码速率${windowSec ? `，首字后窗口 ${windowSec}` : ''}`,
-      );
-    }
+  const s = dictionaryFor(language);
+  if (item.tokensPerSecond != null && item.tokensPerSecond > 0) {
+    parts.push(activitySpeedNote(Boolean(item.isSpeedEstimated), item.generationDurationMs, s));
   } else if (item.speedUnmeasurableReason) {
-    const lang = en ? 'en-US' : 'zh-CN';
-    const reasonText = resolveSpeedReasonText(item.speedUnmeasurableReason, dictionaryFor(lang));
-    parts.push(
-      en
-        ? `Stream rate unavailable (${reasonText})`
-        : `流式速率不可测（${reasonText}）`,
-    );
+    const reason = resolveSpeedReasonText(item.speedUnmeasurableReason, s);
+    parts.push(translateMessage(language, 'activityStreamRateUnavailable', { reason }));
   }
   if (item.endToEndTps != null && item.endToEndTps > 0) {
-    parts.push(
-      `${en ? 'End-to-end effective rate' : '端到端有效速率'} ${item.endToEndTps.toFixed(1)} tok/s`,
-    );
+    parts.push(`${s.activityDetailThroughput} ${item.endToEndTps.toFixed(1)} tok/s`);
   }
   return parts.join(' · ');
 }
@@ -315,45 +287,46 @@ export function buildRowSpeedTooltip(
 export function buildCompactRowTooltips(
   item: ActivityStreamRowItem,
   meta: ActivityRowVisualMeta,
-  en: boolean,
+  language: string,
 ) {
-  const modelTooltipText = item.modelRoute ? modelRouteDetails(item.modelRoute, en) : meta.activeModel;
+  const s = dictionaryFor(language);
+  const modelTooltipText = item.modelRoute ? modelRouteDetails(item.modelRoute, language) : meta.activeModel;
 
   const accountChain = meta.showRelayedHost
     ? `${item.hostAccount} → ${meta.accountLabel}`
     : meta.accountLabel;
   const accountTooltipText = [
-    item.strategyLabel ? `${en ? 'Dispatch' : '调度策略'}: ${item.strategyLabel}` : null,
+    item.strategyLabel ? `${s.activityDispatchStrategy}: ${item.strategyLabel}` : null,
     accountChain
-      ? `${item.isOfficial ? (en ? 'Account' : '路由账号') : (en ? 'Provider' : '服务商')}: ${accountChain}`
+      ? `${item.isOfficial ? s.activityRouteAccount : s.activityColProvider}: ${accountChain}`
       : null,
     item.accountTooltip,
-    item.routingReasonTitle || item.routingReason,
+    item.routingReason,
   ]
     .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
     .join('\n');
 
   const ioText = [
-    meta.hasIn ? `${en ? 'In' : '输入'} ${activityTokenLabel(item.inputTokens!)}` : null,
-    meta.hasOut ? `${en ? 'Out' : '输出'} ${activityTokenLabel(item.outputTokens!)}` : null,
+    meta.hasIn ? `${s.topologyTickerInput} ${activityTokenLabel(item.inputTokens!)}` : null,
+    meta.hasOut ? `${s.topologyTickerOutput} ${activityTokenLabel(item.outputTokens!)}` : null,
   ]
     .filter(Boolean)
     .join(' / ');
   const cacheText = item.compressionSummary
     ? item.compressionSummary
     : meta.hasCacheHit
-      ? `${en ? 'Cache' : '缓存'} ${formatCacheHitPct(item.cacheHitPct!)}${
+      ? `${s.activityColCache} ${formatCacheHitPct(item.cacheHitPct!)}${
           item.cacheReadTokens != null && item.cacheReadTokens > 0
             ? `·${activityTokenLabel(item.cacheReadTokens)}`
             : ''
         }`
       : '';
-  const timingLine = `${en ? 'TTFT' : '首字'} ${
+  const timingLine = `${s.activityColTtft} ${
     meta.hasFirstToken ? compactDuration(meta.firstTokenMs!) : '—'
-  } · ${en ? 'Duration' : '耗时'} ${compactDuration(item.durationMs)}${
+  } · ${s.activityColDuration} ${compactDuration(item.durationMs)}${
     meta.hasTps ? ` · ${item.isSpeedEstimated ? '≈' : ''}${Math.round(item.tokensPerSecond!)} t/s` : ''
   }`;
-  const speedDetailLine = buildRowSpeedTooltip(item, en);
+  const speedDetailLine = buildRowSpeedTooltip(item, language);
   const usageLine = [ioText, cacheText, item.costLabel].filter(Boolean).join(' · ');
   const metricsTooltipText = [timingLine, speedDetailLine, usageLine, item.tokenTooltip]
     .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
@@ -363,5 +336,5 @@ export function buildCompactRowTooltips(
 }
 
 export function buildDetailedAccountTooltip(item: ActivityStreamRowItem, fallback: string): string {
-  return [item.accountTooltip, item.routingReasonTitle || item.routingReason].filter(Boolean).join('\n') || fallback;
+  return [item.accountTooltip, item.routingReason].filter(Boolean).join('\n') || fallback;
 }

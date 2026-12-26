@@ -60,7 +60,7 @@ export function useAccountsView() {
   const suppressedHostSyncEmails = useAccountStore((s) => s.suppressedHostSyncEmails);
   const quotas = useAccountStore((s) => s.quotas);
   const availabilityNowSeconds = useQuotaResetClock(quotas);
-  const { t, s, language } = useTranslation();
+  const { t, s } = useTranslation();
   const isDark = useIsDarkTheme();
   const isDebugMode = useConfigStore((state) => Boolean(state.config?.developer_mode));
 
@@ -89,7 +89,7 @@ export function useAccountsView() {
   const refreshSettings = useQuotaRefreshSettings();
   return {
     isDebugMode, isDark, t, accounts, suppressedHostSyncEmails, ...refreshSettings,
-    quotas, modelTab, language, customTags,
+    quotas, modelTab, customTags,
     setModelTab, searchQuery, selectedTag, tierFilter, setTierFilter, sortMode, setSortMode,
     sortDirection, setSortDirection, cardViewConfig, updateCardViewConfig, resetCardViewConfig,
     isCompactMode, isPrivacyMode, availabilityNowSeconds, s,
@@ -99,7 +99,7 @@ export function useAccountsView() {
 
 export function useScreenRelay(
   { accounts, suppressedHostSyncEmails, quotaAutoRefreshEnabled, quotaBackgroundAutoRefreshEnabled,
-    quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds, quotas, modelTab, t, language }: ReturnType<typeof useAccountsView>,
+    quotaActiveIntervalSeconds, quotaBackgroundIntervalSeconds, quotas, modelTab, t }: ReturnType<typeof useAccountsView>,
   { hosts, showRelayConfigModal }: AccountRelayDialogBridge
 ) {
   const runtime = useAccountsRuntimeSync({
@@ -119,7 +119,6 @@ export function useScreenRelay(
     refreshServingState: runtime.refreshServingState,
     showRelayConfigModal,
     t,
-    language,
   });
   return { ...runtime, ...relay };
 }

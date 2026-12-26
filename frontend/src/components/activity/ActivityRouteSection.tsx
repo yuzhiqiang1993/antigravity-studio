@@ -56,13 +56,13 @@ function ServiceTierRows({ routeMeta, s }: {
 }) {
   if (!routeMeta.requestedFast && !routeMeta.reportedTier) return null;
   const tier = routeMeta.reportedTier;
-  const tierLabel = tier === 'priority' || tier === 'fast' ? 'Fast'
+  const tierLabel = tier === 'priority' || tier === 'fast' ? s.activityFastTier
     : tier === 'default' ? s.activityStandardTier
     : tier === 'mixed' ? s.activityMixedTiers
     : s.activityUnconfirmedTier;
   return (
     <>
-      {routeMeta.requestedFast && <DetailRow name={s.activityRequestedTier} value="Fast" />}
+      {routeMeta.requestedFast && <DetailRow name={s.activityRequestedTier} value={s.activityFastTier} />}
       <DetailRow name={s.activityReportedTier} value={tierLabel} />
     </>
   );
@@ -75,12 +75,12 @@ interface ActivityRouteProps {
   routeMeta: ReturnType<typeof resolveActivityRouteMeta>;
   isPrivacyMode: boolean;
   isDebugMode: boolean;
-  en: boolean;
+  language: string;
   s: I18nDictionary;
 }
 
-function AccountRouteRows({ log, routeMeta, s, en, isPrivacyMode }: Pick<ActivityRouteProps,
-  'log' | 'routeMeta' | 's' | 'en' | 'isPrivacyMode'
+function AccountRouteRows({ log, routeMeta, s, language, isPrivacyMode }: Pick<ActivityRouteProps,
+  'log' | 'routeMeta' | 's' | 'language' | 'isPrivacyMode'
 >) {
   const {
     strategy,
@@ -98,7 +98,7 @@ function AccountRouteRows({ log, routeMeta, s, en, isPrivacyMode }: Pick<Activit
       {strategy && (
         <DetailRow
           name={s.activityDetailStrategy}
-          value={accountPoolStrategyLabel(strategy, undefined, en ? 'en-US' : 'zh-CN')}
+          value={accountPoolStrategyLabel(strategy, undefined, language)}
         />
       )}
       {showRouteStatus && (
@@ -144,14 +144,14 @@ function AccountRouteRows({ log, routeMeta, s, en, isPrivacyMode }: Pick<Activit
 }
 
 /** 3. 路由与调用信息板块 */
-export const ActivityRouteSection: React.FC<ActivityRouteProps> = ({ log, purposeMeta, routeMeta, byok, isPrivacyMode, isDebugMode, en, s }) => {
+export const ActivityRouteSection: React.FC<ActivityRouteProps> = ({ log, purposeMeta, routeMeta, byok, isPrivacyMode, isDebugMode, language, s }) => {
   const { purpose, sessionTitle, compressionText, toolName, actionText } = purposeMeta;
   const displayPath = isDebugMode ? log.path : log.path?.replace(/(\/models\/)[^/:?#]+/i, '$1{model}');
   return (
     <SectionCard title={s.activityDetailRouteSection}>
       <DetailRow name={s.activityDetailMethod} value={(log.method || '').toUpperCase()} mono />
       <DetailRow name={s.activityDetailPath} value={displayPath} mono />
-      <DetailRow name={s.activityDetailTimestamp} value={formatDateTime(log.timestamp)} />
+      <DetailRow name={s.activityDetailTimestamp} value={formatDateTime(log.timestamp, language)} />
       <DetailRow name={s.activityDetailContextStateLabel} value={compressionText} />
       {toolName && <DetailRow name={s.activityDetailToolCall} value={actionText} />}
       {byok && <DetailRow name={s.activityByokCalls} value={byok.attempts} />}
@@ -190,7 +190,7 @@ export const ActivityRouteSection: React.FC<ActivityRouteProps> = ({ log, purpos
           value={interpolateMessage(s.activityDetailStepNumber, { step: purpose.stepNumber })}
         />
       )}
-      <AccountRouteRows log={log} routeMeta={routeMeta} s={s} en={en} isPrivacyMode={isPrivacyMode} />
+      <AccountRouteRows log={log} routeMeta={routeMeta} s={s} language={language} isPrivacyMode={isPrivacyMode} />
       <DetailRow
         name={s.activityDetailRouteMode}
         value={

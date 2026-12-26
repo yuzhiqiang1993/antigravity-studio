@@ -2,9 +2,13 @@ import React, { useMemo } from 'react';
 import { Sparkles, Laptop, Network, Activity, Cpu, MessageSquare } from 'lucide-react';
 import { clsx } from 'clsx';
 
-import { ZH_DICT, type I18nDictionary, type I18nKey } from '../../../i18n';
+import type { I18nDictionary, I18nKey } from '../../../i18n';
+import { LANGUAGE_OPTIONS } from '../../../i18n/language';
+import { dictionaryFor } from '../../../i18n/lookup';
 import { useActivitySessionMetadata } from '../../../hooks/useActivitySessionMaps';
 import { useModelFilterConfig } from '../../../hooks/useModelContextSources';
+import { HOST_DISPLAY_NAME } from '../../../domain/host/hostIdentity';
+import { CLIENT_SOURCE_LABELS } from '../../../domain/activity/clientClassifier';
 import { buildCompressionFilterLabels } from '../../../domain/activity/endpointClassifier';
 import { readableModelName } from '../../../domain/model/modelDisplayName';
 import type { ActivityFilterFacet, ActivityFilterFacets, AppConfig, SessionItem } from '../../../types/ipc';
@@ -45,15 +49,15 @@ const STATUS_CONFIG: Record<string, { label: I18nKey; desc: I18nKey; dotClass: s
 };
 
 const SOURCE_LABELS: Record<string, { label: string; desc: I18nKey }> = {
-  vscode: { label: 'VS Code', desc: 'activityFilterExtensionDesc' },
-  app: { label: 'Antigravity App', desc: 'activityFilterAppDesc' },
-  ide: { label: 'Antigravity IDE', desc: 'activityFilterIdeDesc' },
-  cli: { label: 'Antigravity CLI', desc: 'activityFilterCliDesc' },
-  cursor: { label: 'Cursor', desc: 'activityFilterEditorDesc' },
-  windsurf: { label: 'Windsurf', desc: 'activityFilterEditorDesc' },
+  vscode: { label: CLIENT_SOURCE_LABELS.vscode, desc: 'activityFilterExtensionDesc' },
+  app: { label: CLIENT_SOURCE_LABELS.app, desc: 'activityFilterAppDesc' },
+  ide: { label: CLIENT_SOURCE_LABELS.ide, desc: 'activityFilterIdeDesc' },
+  cli: { label: HOST_DISPLAY_NAME.cli, desc: 'activityFilterCliDesc' },
+  cursor: { label: CLIENT_SOURCE_LABELS.cursor, desc: 'activityFilterEditorDesc' },
+  windsurf: { label: CLIENT_SOURCE_LABELS.windsurf, desc: 'activityFilterEditorDesc' },
 };
 
-function getModelFamily(modelId: string): { name: string; badgeClass: string } {
+function getModelFamily(modelId: string, s: I18nDictionary): { name: string; badgeClass: string } {
   const lower = modelId.toLowerCase();
   if (lower.includes('gemini')) {
     return { name: 'Gemini', badgeClass: 'studio-badge-info' };
@@ -73,7 +77,7 @@ function getModelFamily(modelId: string): { name: string; badgeClass: string } {
   if (lower.includes('qwen')) {
     return { name: 'Qwen', badgeClass: 'studio-badge-neutral' };
   }
-  return { name: 'Model', badgeClass: 'studio-badge-neutral' };
+  return { name: s.activityFilterModel, badgeClass: 'studio-badge-neutral' };
 }
 
 /** 深度美化并解析模型选项，彻底消除内部 raw id（如 byok-gemini-4-argon-85033c7b-high）。 */
@@ -96,7 +100,7 @@ function resolveModelPresentation(
     ? 'BYOK' : s.activityFilterOfficialChannel;
   return {
     displayName: name || s.modelsUnknownName,
-    family: getModelFamily(name),
+    family: getModelFamily(name, s),
     sourceDesc,
   };
 }
@@ -284,14 +288,14 @@ function statusCategory(s: I18nDictionary): FacetCategoryDescriptor {
     resolveEntries: (fc) =>
       (fc.statuses || []).map((it) => {
         const cfg = STATUS_CONFIG[it.key];
-        // 旧版两种语言都能按中文状态名和原始键检索。
-        const searchLabel = cfg?.label ? ZH_DICT[cfg.label] : it.key;
+        // 按状态码或任一已注册语言的显示名搜索，切换语言后旧关键词仍有效。
+        const labels = cfg?.label ? LANGUAGE_OPTIONS.map(({ value }) => dictionaryFor(value)[cfg.label]) : [];
         return {
           key: it.key,
           count: it.count,
           title: activityFilterStatusLabel(it.key, s),
           subtitle: cfg?.desc ? s[cfg.desc] : undefined,
-          searchText: `${searchLabel} ${it.key}`.toLowerCase(),
+          searchText: [...labels, it.key].join(' ').toLowerCase(),
           icon: (
             <span className={clsx('size-2 rounded-full shadow-xs shrink-0', cfg?.dotClass || 'bg-[var(--studio-badge-neutral-dot)]')} />
           ),
@@ -301,8 +305,8 @@ function statusCategory(s: I18nDictionary): FacetCategoryDescriptor {
   };
 }
 
-function purposeCategory(en: boolean, s: I18nDictionary): FacetCategoryDescriptor {
-  const purposeLabels = buildCompressionFilterLabels(en);
+function purposeCategory(language: string, s: I18nDictionary): FacetCategoryDescriptor {
+  const purposeLabels = buildCompressionFilterLabels(language);
   return {
     id: 'compressionStates',
     sidebarIcon: <Sparkles size={15} />,
@@ -326,7 +330,7 @@ function purposeCategory(en: boolean, s: I18nDictionary): FacetCategoryDescripto
   };
 }
 
-export function useFilterCategories(en: boolean, s: I18nDictionary) {
+export function useFilterCategories(language: string, s: I18nDictionary) {
   const sessions = useActivitySessionMetadata();
   const storeSessions = useMemo(() => {
     const byId = new Map<string, SessionItem>();
@@ -342,6 +346,6 @@ export function useFilterCategories(en: boolean, s: I18nDictionary) {
     routeCategory(s),
     sessionCategory(s, storeSessions),
     statusCategory(s),
-    purposeCategory(en, s),
-  ], [en, s, modelConfig, storeSessions]);
+    purposeCategory(language, s),
+  ], [language, s, modelConfig, storeSessions]);
 }

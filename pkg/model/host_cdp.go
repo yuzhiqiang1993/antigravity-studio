@@ -80,27 +80,6 @@ func (c ComposerHUDConfig) IncludeOptimizeHistory() bool {
 	return !c.OptimizeDisableHistory
 }
 
-// IsEnglishLanguage 判断给定语言标识是否为英文（如 en / en-US）。
-func IsEnglishLanguage(lang string) bool {
-	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(lang)), "en")
-}
-
-// LocalizedText 按语言标识返回英文或中文文案。非英文一律使用中文。
-func LocalizedText(lang, zh, en string) string {
-	if IsEnglishLanguage(lang) {
-		return en
-	}
-	return zh
-}
-
-// NormalizeHUDLanguage 规范化 HUD 与提示词优化使用的语言标识（仅返回 en-US 或 zh-CN）。
-func NormalizeHUDLanguage(lang string) string {
-	if IsEnglishLanguage(lang) {
-		return "en-US"
-	}
-	return "zh-CN"
-}
-
 // NormalizeComposerHUDConfig 规范化 Composer HUD 配置并填充安全默认值
 func NormalizeComposerHUDConfig(cfg ComposerHUDConfig) ComposerHUDConfig {
 	// 提示词优化风格已收敛为统一简洁明了，旧配置中的其他枚举值统一归并为 concise

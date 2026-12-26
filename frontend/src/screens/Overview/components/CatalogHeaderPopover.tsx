@@ -208,7 +208,7 @@ const CatalogPopoverHeader: React.FC<{
           type="button"
           onClick={onClose}
           className="cursor-pointer rounded-lg p-1 text-[var(--studio-text-muted)] transition-colors hover:bg-[var(--md-sys-color-surface-container-low)] hover:text-[var(--studio-text-primary)]"
-          aria-label="Close"
+          aria-label={s.commonClose}
         >
           <X size={14} />
         </button>

@@ -2,6 +2,7 @@
  * Sessions 模块类型定义。
  */
 
+import { dictionaryFor } from '../../i18n/lookup.ts';
 import type { ContextBreakdown } from '../../types/ipc';
 
 /** 会话来源类型。 */
@@ -148,7 +149,7 @@ export interface SessionUiState extends SourceCounts {
 }
 
 /** 未归类工作区的标准化 key。 */
-export { UNCATEGORIZED_WORKSPACE_KEY } from '../../utils/path';
+export { UNCATEGORIZED_WORKSPACE_KEY } from '../../utils/path.ts';
 
 /** 默认清理规则。 */
 const DEFAULT_CLEANUP_RULE: SessionCleanupRule = {
@@ -173,10 +174,10 @@ export const DEFAULT_SESSION_FILTER: SessionFilter = {
 };
 
 /** 会话来源统一宿主品牌展示名。 */
-export function getSourceDisplayName(sourceType: SessionSourceType | null): string {
+export function getSourceDisplayName(sourceType: SessionSourceType | null, language?: string): string {
   switch (sourceType) {
     case null:
-      return '全部';
+      return dictionaryFor(language).commonAll;
     case 'STANDALONE_APP':
       return 'Antigravity App';
     case 'IDE':
@@ -330,11 +331,12 @@ export function isSessionSourceInferred(session: SessionSummary, source: Session
  */
 export function resolveSourceDisplayName(
   sourceType: SessionSourceType | null,
-  hostDetail?: string | null
+  hostDetail?: string | null,
+  language?: string
 ): string {
   const detail = (hostDetail ?? '').trim();
   if (detail && !GENERIC_SOURCE_KEYS.has(sourceKey(detail))) {
     return detail;
   }
-  return getSourceDisplayName(sourceType);
+  return getSourceDisplayName(sourceType, language);
 }

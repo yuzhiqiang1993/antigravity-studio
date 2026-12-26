@@ -32,7 +32,6 @@ function isPendingActivityLog(log: ActivityLog): boolean {
 
 function useStreamEntries({ data: { logs, timeRange }, selectedLogId, setSelectedLog, isPrivacyMode }: ResultsProps) {
   const { s, language } = useTranslation();
-  const en = language === 'en-US';
   const { modelConfig, officialCatalog } = useModelContextSources();
   const { sessionTitleMap, sessionWorkspaceMap } = useActivitySessionMaps(logs);
   const streamLabels = useMemo(() => buildActivityStreamLabels(s), [s]);
@@ -53,7 +52,7 @@ function useStreamEntries({ data: { logs, timeRange }, selectedLogId, setSelecte
 
   const rowOptions = useMemo(
     () => ({
-      en,
+      language,
       includeDate: timeRange !== 'today',
       isPrivacyMode,
       modelConfig,
@@ -62,7 +61,7 @@ function useStreamEntries({ data: { logs, timeRange }, selectedLogId, setSelecte
       sessionWorkspaceMap,
       labels: streamLabels,
     }),
-    [en, timeRange, isPrivacyMode, modelConfig, officialCatalog, sessionTitleMap, sessionWorkspaceMap, streamLabels],
+    [language, timeRange, isPrivacyMode, modelConfig, officialCatalog, sessionTitleMap, sessionWorkspaceMap, streamLabels],
   );
 
   // 已完成历史行与在途覆盖层分离：在途会话每秒心跳只重建 pending 行，不击穿历史行的 React.memo。
@@ -168,7 +167,6 @@ export function ActivityResults(props: ResultsProps) {
   const { data, autoScroll, hasActiveQuery } = props;
   const { logs, isLoading, loadError, showSlowLoadingBar, timeRange, searchTerm, fetchLogs } = data;
   const { s, language } = useTranslation();
-  const en = language === 'en-US';
   const density = useActivityViewStore((st) => st.density);
   const listMode = useActivityViewStore((st) => st.activityListMode);
   const { streamLabels, clusterEntries, handleSelectLogByKey } = useStreamEntries(props);
@@ -199,7 +197,7 @@ export function ActivityResults(props: ResultsProps) {
             )}
             <ActivityClusterList
               entries={clusterEntries}
-              en={en}
+              language={language}
               mode={listMode}
               density={density}
               searchTerm={searchTerm}

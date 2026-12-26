@@ -13,8 +13,6 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
-
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 var (
@@ -111,7 +109,7 @@ func platformPromptSaveAs(ctx context.Context, sourcePath, lang string) (string,
 		Dir   string `json:"dir"`
 		Name  string `json:"name"`
 	}{
-		Title: model.LocalizedText(lang, "另存为...", "Save As..."),
+		Title: msgSaveAs.Text(lang),
 		Dir:   filepath.Dir(sourcePath),
 		Name:  filepath.Base(sourcePath),
 	})

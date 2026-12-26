@@ -1,20 +1,21 @@
-import type { I18nDictionary, I18nKey } from '../../i18n/types';
+import { interpolateMessage, translateMessage } from '../../i18n/lookup.ts';
+import type { I18nDictionary, I18nKey } from '../../i18n/types.ts';
 import type { ActivityLog, ActivityPayload } from '../../types';
 import type { ModelContextConfigSlice } from '../model/contextWindow';
-import { canonicalAccountPoolStrategy } from '../quota/accountPoolStrategy';
+import { canonicalAccountPoolStrategy } from '../quota/accountPoolStrategy.ts';
 import type { OfficialCatalogSnapshot } from '../../types/ipc';
 import type { StatusBadgeVariant } from '../../components/ui/StatusBadge';
-import { DEFAULT_GATEWAY_PORT, formatGatewayOrigin } from '../../utils/gatewayPort';
-import { parseContextBreakdownFromMetadata, recordedContextProfile, resolveContextUsage } from '../model/contextBreakdown';
-import { resolveModelContextProfile } from '../model/contextWindow';
-import { parseModelIdentity, resolveLogModelIdentity } from '../topology/types';
+import { DEFAULT_GATEWAY_PORT, formatGatewayOrigin } from '../../utils/gatewayPort.ts';
+import { parseContextBreakdownFromMetadata, recordedContextProfile, resolveContextUsage } from '../model/contextBreakdown.ts';
+import { resolveModelContextProfile } from '../model/contextWindow.ts';
+import { parseModelIdentity, resolveLogModelIdentity } from '../topology/modelIdentity.ts';
 import {
   activityContextTokens,
   activityCost,
   activityModelRoute,
   activityRoutingReason,
   activityTotalTokens,
-} from './activityRow';
+} from './activityRow.ts';
 import { parseActivityExtraMetadata } from './activityMetadata.ts';
 import { resolveActivityPurposeMeta } from './activityPurposeMeta.ts';
 
@@ -28,6 +29,8 @@ const MAX_INLINE_BODY_CHARS = 2000;
 
 /** 包含历史日志中的 TRANSPORT、PROTOCOL 与 TIMEOUT。 */
 export const ERROR_SOURCE_KEYS = new Map<string, I18nKey>([
+  ['UPSTREAM_AUTH', 'activityErrorSourceUpstreamAuth'],
+  ['UPSTREAM_TIMEOUT', 'activityErrorSourceTimeout'],
   ['UPSTREAM_RESPONSE', 'activityErrorSourceUpstreamResponse'],
   ['UPSTREAM_TRANSPORT', 'activityErrorSourceUpstreamTransport'],
   ['UPSTREAM_PROTOCOL', 'activityErrorSourceUpstreamProtocol'],
@@ -71,7 +74,7 @@ function shellQuote(value: string): string {
  * 组装可离线复现的 cURL 命令：
  * 本地代理地址 + 原始方法与路径 + 脱敏后的请求头 + 请求体。
  */
-export function buildCurlCommand(log: ActivityLog, payload: ActivityPayload | null, en = false): string {
+export function buildCurlCommand(log: ActivityLog, payload: ActivityPayload | null, language?: string): string {
   const url = `${formatGatewayOrigin(DEFAULT_GATEWAY_PORT)}${log.path || ''}`;
   const parts: string[] = [`curl -X ${log.method || 'POST'} ${shellQuote(url)}`];
   parts.push(`-H ${shellQuote('Content-Type: application/json')}`);
@@ -92,11 +95,7 @@ export function buildCurlCommand(log: ActivityLog, payload: ActivityPayload | nu
   const body = payload?.request_body;
   if (body && body.trim() !== '') {
     if (body.length > MAX_INLINE_BODY_CHARS) {
-      parts.push(
-        en
-          ? `# Request body too large (${body.length} chars), omitted; pass --data @file.json to load from file`
-          : `# 请求体过长（${body.length} 字符），已省略；可用 --data @file.json 从文件注入`,
-      );
+      parts.push(translateMessage(language, 'activityCurlBodyOmitted', { count: body.length }));
       parts.push(`--data @-`);
     } else {
       parts.push(`--data-raw ${shellQuote(body)}`);
@@ -112,7 +111,7 @@ export const TEXT_PRIMARY = 'var(--studio-text-primary)';
 export const TEXT_SECONDARY = 'var(--studio-text-secondary)';
 export const TEXT_TERTIARY = 'var(--studio-text-tertiary)';
 
-import { formatTokensExact } from '../../utils/format';
+import { formatTokensExact } from '../../utils/format.ts';
 
 /** 空值用 `—`，其余用千分位。 */
 export const formatTokens = formatTokensExact;
@@ -158,7 +157,7 @@ export function resolveActivityStatusMeta(
         : String(statusCode);
   const errorMessage =
     log.error_message ||
-    (statusCode >= 400 ? `${s.activityDetailStatusPrefix} ${statusCode}` : '');
+    (statusCode >= 400 ? interpolateMessage(s.activityDetailStatus, { code: statusCode }) : '');
   const errorTone = isCancelled
     ? TEXT_SECONDARY
     : 'var(--studio-text-error)';
@@ -200,10 +199,9 @@ export function resolveByokDiagnostics(raw: unknown, s: I18nDictionary) {
   const d = raw as Record<string, unknown>;
   const count = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
   if (!count(d.post_attempts) || !d.post_attempts || !count(d.generations) || !count(d.usage_reports)) return null;
-  const attempts = s.activityByokCounts
-    .replace('$posts', String(d.post_attempts))
-    .replace('$rounds', String(d.generations))
-    .replace('$reports', String(d.usage_reports));
+  const attempts = interpolateMessage(s.activityByokCounts, {
+    posts: d.post_attempts, rounds: d.generations, reports: d.usage_reports,
+  });
   const reasons: string[] = [];
   if (Array.isArray(d.retry_reasons)) {
     for (const reason of d.retry_reasons) {
@@ -232,8 +230,7 @@ export function resolveByokDiagnostics(raw: unknown, s: I18nDictionary) {
     const reset = typeof p.reset_reason === 'string' && resetLabels.get(p.reset_reason);
     if (reset) changes.push(s[reset]);
     if (count(p.matched) && count(p.compared) && p.compared > 0 && p.matched <= p.compared) {
-      changes.push(s.activityPrefixMatch
-        .replace('$matched', String(p.matched)).replace('$compared', String(p.compared)));
+      changes.push(interpolateMessage(s.activityPrefixMatch, { matched: p.matched, compared: p.compared }));
     }
   }
   return { attempts, reasons: reasons.join(' → '), prefix: changes.join(' · ') };
@@ -274,10 +271,10 @@ export function resolveActivityTokenMetrics(
   log: ActivityLog,
   appConfig: ModelContextConfigSlice | null,
   officialCatalog: OfficialCatalogSnapshot | null,
-  en: boolean,
+  language: string,
   extraMetadata = parseActivityExtraMetadata(log.extra_metadata_json),
 ) {
-  const cost = activityCost(log, en, extraMetadata);
+  const cost = activityCost(log, language, extraMetadata);
   const displayTotalTokens = activityTotalTokens(log);
   const identity = parseModelIdentity(log.model_identity_json);
   const savedBreakdown = parseContextBreakdownFromMetadata(extraMetadata);
@@ -352,6 +349,15 @@ export function resolveSpeedReasonText(
   if (!reason) return '';
   const key = SPEED_REASON_KEYS.get(reason);
   return key ? s[key] || reason : reason;
+}
+
+export function activitySpeedNote(estimated: boolean, generationMs: number | null | undefined, s: I18nDictionary) {
+  if (generationMs != null && generationMs > 0) {
+    return interpolateMessage(estimated ? s.activitySpeedEstimatedNote : s.activitySpeedExactNote, {
+      window: `${(generationMs / 1000).toFixed(3)}s`,
+    });
+  }
+  return estimated ? s.activitySpeedEstimatedNoteNoWindow : s.activitySpeedExactNoteNoWindow;
 }
 
 interface ActivityTimingSegment {

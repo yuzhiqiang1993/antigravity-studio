@@ -22,7 +22,7 @@ import { useIsDarkTheme } from './useIsDarkTheme';
 import { useReducedMotion } from './useReducedMotion';
 import { useUpdateStore } from '../stores/useUpdateStore';
 import { resolveThemeAppearance } from '../theme/applyTheme';
-import { EN_DICT, ZH_DICT } from '../i18n';
+import { dictionaryFor } from '../i18n/lookup';
 
 const OVERVIEW_POLL_INTERVAL_MS = 5_000;
 const WINDOW_FOCUS_DEBOUNCE_MS = 800;
@@ -221,7 +221,7 @@ function bindWindowActivation(onVisibilityChanged?: (visible: boolean) => void) 
       .maybeAutoRetryOnFocus()
       .then((recovered) => {
         if (recovered) {
-          const dict = useThemeStore.getState().language === 'en-US' ? EN_DICT : ZH_DICT;
+          const dict = dictionaryFor(useThemeStore.getState().language);
           notify.success(dict.upstreamHealthRecoveredNotice);
         }
       })

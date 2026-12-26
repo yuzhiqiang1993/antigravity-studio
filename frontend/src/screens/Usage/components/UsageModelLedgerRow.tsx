@@ -105,7 +105,6 @@ function ModelDetailActions({
 function ModelExpandedDetail({
   bucket,
   isDark,
-  isEnglish,
   isOnlySelected,
   onFilterSingleModel,
   onResetModelFilter,
@@ -113,13 +112,12 @@ function ModelExpandedDetail({
 }: {
   bucket: UsageModelBucket;
   isDark: boolean;
-  isEnglish: boolean;
   isOnlySelected: boolean;
   onFilterSingleModel: (modelId: string) => void;
   onResetModelFilter: () => void;
   onConfigurePricing: (bucket: UsageModelBucket) => void;
 }) {
-  const { s, t } = useTranslation();
+  const { s, t, language } = useTranslation();
   const cacheInputShare = useMemo(() => computeModelCacheInputShare(bucket), [bucket]);
   const fullName = readableModelName(bucket.id, bucket.display_name, null) || bucket.id;
   // 仅当名称较长可能被父行截断时才在抽屉里补显全名，避免短名与父行紧贴重复
@@ -159,7 +157,7 @@ function ModelExpandedDetail({
             <span className="text-[11px] text-[var(--studio-text-muted)]">
               <StudioAnimatedCounter
                 value={bucket.total_tokens ?? 0}
-                format={(v) => `${formatTokens(v, isEnglish)} Tokens`}
+                format={(v) => `${formatTokens(v, language)} ${s.usageWbLedgerColTokens}`}
               />
             </span>
           )}
@@ -174,7 +172,7 @@ function ModelExpandedDetail({
         />
       </div>
 
-      <UsageTokenBreakdownStrip bucket={bucket} isDark={isDark} isEnglish={isEnglish} />
+      <UsageTokenBreakdownStrip bucket={bucket} isDark={isDark} />
     </div>
   );
 }
@@ -278,7 +276,6 @@ interface UsageModelLedgerRowProps {
   currency: UsageCurrency;
   cnyRate: number;
   isDark: boolean;
-  isEnglish: boolean;
   isExpanded: boolean;
   isFilteredOut: boolean;
   isOnlySelected: boolean;
@@ -297,7 +294,6 @@ export const UsageModelLedgerRow: React.FC<UsageModelLedgerRowProps> = ({
   currency,
   cnyRate,
   isDark,
-  isEnglish,
   isExpanded,
   isFilteredOut,
   isOnlySelected,
@@ -307,7 +303,7 @@ export const UsageModelLedgerRow: React.FC<UsageModelLedgerRowProps> = ({
   onFilterSingleModel,
   onResetModelFilter,
 }) => {
-  const { s } = useTranslation();
+  const { s, language } = useTranslation();
   const name = readableModelName(bucket.id, bucket.display_name, null) || '—';
   const overrideBadge = resolveOverrideBadge(bucket, pricingOverrides, s);
 
@@ -323,7 +319,6 @@ export const UsageModelLedgerRow: React.FC<UsageModelLedgerRowProps> = ({
         <ModelExpandedDetail
           bucket={bucket}
           isDark={isDark}
-          isEnglish={isEnglish}
           isOnlySelected={isOnlySelected}
           onFilterSingleModel={onFilterSingleModel}
           onResetModelFilter={onResetModelFilter}
@@ -355,7 +350,7 @@ export const UsageModelLedgerRow: React.FC<UsageModelLedgerRowProps> = ({
         index={index}
         maxMetric={maxMetric}
         sortBy={sortBy}
-        isEnglish={isEnglish}
+        language={language}
       />
       <ModelCostAndSavingsCells
         bucket={bucket}

@@ -12,13 +12,6 @@ import { StudioDialogScaffold } from '../ui/StudioDialogScaffold';
 import { StudioInlineAlert } from '../ui/StudioInlineAlert';
 import { autoSkillTargets, useWelcomeGuide, type WelcomeState } from './useWelcomeGuide';
 
-function fallbackUniversalPrompt(isEnglish: boolean): string {
-  if (isEnglish) {
-    return 'I have Antigravity Studio installed locally. Start read-only with `studioctl status --json` and `studioctl --help` (or equivalent Studio MCP tools) to check the current setup and commands, tell me what is missing, then ask what I want to do next (connect a client, sign in or check quota, configure isolated multi-account browsers & proxies, add BYOK models, customize the sprite/theme, or troubleshoot) and handle it for me. Change only what I approve and verify the result; confirm restarts, overwrites, paid tests and public posts separately, and never request keys in chat.';
-  }
-  return '我本机装了 Antigravity Studio。请先只读运行 `studioctl status --json` 和 `studioctl --help`（也可用对应的 Studio MCP 工具）了解当前状态和可用命令，告诉我现在还缺什么，再问我想先做什么（如接入客户端、登录或排查账号额度、配置多账号独立浏览器与防关联代理、添加第三方模型、调整精灵/主题或排查报错）并帮我完成。只改我同意的范围，操作后复查；重启、覆盖、计费测试和公开发送前单独确认，不要索取密钥。';
-}
-
 function renderPromptText(text: string): React.ReactNode {
   return text.split(/(`[^`]+`)/g).map((part, index) => {
     if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
@@ -40,13 +33,13 @@ function renderPromptText(text: string): React.ReactNode {
 }
 
 export const WelcomeGuideDialog: React.FC<{ onDismiss: () => void }> = ({ onDismiss }) => {
-  const { s, language } = useTranslation();
+  const { s } = useTranslation();
   const state = useWelcomeGuide();
   const templates = state.control?.prompt_templates ?? [];
   const prompt =
     templates.find((item) => item.id === 'universal')?.prompt ??
     templates[0]?.prompt ??
-    fallbackUniversalPrompt(language === 'en-US');
+    s.welcomeFallbackPrompt;
 
   return (
     <StudioDialogScaffold

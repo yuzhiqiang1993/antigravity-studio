@@ -71,7 +71,7 @@ func FindValidLocalLiveStep(
 }
 
 func resolveLocalStepAction(step *session.SessionDBLiveStep) (actionKind, toolName, actionLabel, actionTarget string) {
-	return ResolveLocalStepActionForLang(step, "zh-CN")
+	return ResolveLocalStepActionForLang(step, model.LanguageChinese)
 }
 
 func ResolveLocalStepActionForLang(step *session.SessionDBLiveStep, lang string) (actionKind, toolName, actionLabel, actionTarget string) {
@@ -79,22 +79,19 @@ func ResolveLocalStepActionForLang(step *session.SessionDBLiveStep, lang string)
 		return "", "", "", ""
 	}
 	if step.Status == 4 {
-		tn := strings.TrimSpace(step.ToolName)
-		if tn == "" {
-			tn = "ask_question"
-		}
-		return "local_tool", tn, model.LocalizedText(lang, "等待确认", "Wait Confirm"), step.Target
+		tn := model.FirstNonEmptyTrimmed(step.ToolName, "ask_question")
+		return "local_tool", tn, model.ResolveToolActionLabelForLang("ask_question", lang), step.Target
 	}
 	if step.StepType == 23 {
-		return "compression_task", "", model.LocalizedText(lang, "上下文压缩", "Context Compression"), ""
+		kind, label, _ := model.ResolveActionLabelForLang("", "compression_task", "", "", lang)
+		return kind, "", label, ""
 	}
 	if step.StepType == 15 {
-		return "thinking", "", model.LocalizedText(lang, "模型思考", "Thinking"), ""
+		kind, label, _ := model.ResolveActionLabelForLang(model.PhaseThinking, "", "", "", lang)
+		return kind, "", label, ""
 	}
-	if tn := strings.TrimSpace(step.ToolName); tn != "" {
-		return "local_tool", tn, model.ResolveToolActionLabelForLang(tn, lang), step.Target
-	}
-	return "local_tool", "run_command", model.LocalizedText(lang, "执行命令", "Run Command"), step.Target
+	tn := model.FirstNonEmptyTrimmed(step.ToolName, "run_command")
+	return "local_tool", tn, model.ResolveToolActionLabelForLang(tn, lang), step.Target
 }
 
 func applyLocalStepHUDMetrics(
@@ -110,7 +107,7 @@ func applyLocalStepHUDMetrics(
 	}
 	actionKind, actionLabel, actionTarget := model.ResolveSessionActionLabelForLang(sess, lang)
 	if actionLabel == "" {
-		actionLabel = model.LocalizedText(lang, "执行命令", "Run Command")
+		actionLabel = model.ResolveToolActionLabelForLang("run_command", lang)
 	}
 	if actionTarget == "" {
 		actionTarget = sess.ActionTarget

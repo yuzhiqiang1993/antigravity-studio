@@ -2,7 +2,7 @@ import type { I18nDictionary } from '../../../i18n';
 import { resolveModelBrand } from '../components/ModelBrand';
 import { resolveGroupCatalogPolicy, resolveGroupPolicy, isGroupDisabled, type OfficialPolicyIndex } from '../../../domain/model/grouping';
 import { defaultForCustomModel, isSamePolicy, resolveEffectivePolicy, resolveOfficialContextLimit } from '../../../domain/model/policyUtils';
-import { configuredLevels, levelLabel, REASONING_LEVEL_ORDER } from './reasoningSupport';
+import { configuredLevels, REASONING_LEVEL_ORDER } from './reasoningSupport';
 import { formatTokenDisplay } from '../../../domain/model/providerUtils';
 import type {
   GroupedOfficialModel,
@@ -121,11 +121,9 @@ interface CustomCardStateParams {
 export function resolveCustomReasoningLevels(model: ProviderModelBinding): string[] {
   const rawLevels = configuredLevels(model.capabilities?.reasoning?.levels);
   if (rawLevels.length > 0) {
-    return [...rawLevels]
-      .sort((a, b) => REASONING_LEVEL_ORDER.indexOf(a) - REASONING_LEVEL_ORDER.indexOf(b))
-      .map((level) => levelLabel(level));
+    return [...rawLevels].sort((a, b) => REASONING_LEVEL_ORDER.indexOf(a) - REASONING_LEVEL_ORDER.indexOf(b));
   }
-  if (model.capabilities?.reasoning?.supported) return ['High', 'Medium', 'Low'];
+  if (model.capabilities?.reasoning?.supported) return ['HIGH', 'MEDIUM', 'LOW'];
   return [];
 }
 

@@ -9,16 +9,9 @@ import { notify } from '../../stores/useNotificationStore';
 import { StudioButton } from '../ui/StudioButton';
 import { StudioTooltip } from '../ui/StudioTooltip';
 
-function fallbackBrowserAiPrompt(isEnglish: boolean): string {
-  if (isEnglish) {
-    return 'Start read-only with `studioctl status --json`, `studioctl browser list --json`, and `studioctl account list --json` (or equivalent Studio MCP tools) to check installed browsers, reachable proxy ports (local_proxy_hints), and unbound accounts. Propose a per-account setup plan (proxy, region timezone/locale, fingerprint, and startup URLs; mount existing folders without copying if I have them). Wait for my approval before applying, then verify.';
-  }
-  return '先只读运行 `studioctl status --json`、`studioctl browser list --json` 和 `studioctl account list --json`（也可以用对应的 Studio MCP 工具），看看本机有哪些浏览器、可用代理端口（local_proxy_hints）和还没绑定的账号，再按代理地区给我一套配置方案（独立浏览器、代理、区域时区/语言、指纹和启动网址；我有现成目录就挂载不复制）。我确认后再动手配，配完核对一遍。';
-}
-
 /** 复制面向「多账号独立浏览器与防关联代理」的专属 AI 提示词（自动对齐本机 studioctl 路径）。 */
-export async function copyBrowserAiSetupPrompt(isEnglish: boolean, copiedMessage: string): Promise<void> {
-  let prompt = fallbackBrowserAiPrompt(isEnglish);
+export async function copyBrowserAiSetupPrompt(fallback: string, copiedMessage: string): Promise<void> {
+  let prompt = fallback;
   try {
     const info = await StudioApi.getLocalControlInfo();
     const matched = info?.prompt_templates?.find((item) => item.id === 'browser')?.prompt;
@@ -44,7 +37,7 @@ export function BrowserDialogHeaderTools({
   onRefresh: () => void;
   onCreate: () => void;
 }) {
-  const { s, t, language } = useTranslation();
+  const { s, t } = useTranslation();
   return (
     <div className="flex items-center gap-1.5">
       {runningCount > 0 && (
@@ -65,7 +58,7 @@ export function BrowserDialogHeaderTools({
           size="sm"
           variant="tonal"
           icon={<Sparkles size={13} />}
-          onClick={() => void copyBrowserAiSetupPrompt(language === 'en-US', s.browserAiAssistCopied)}
+          onClick={() => void copyBrowserAiSetupPrompt(s.browserAiFallbackPrompt, s.browserAiAssistCopied)}
         >
           {s.browserAiAssistBtn}
         </StudioButton>

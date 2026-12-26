@@ -530,6 +530,13 @@ test('composer_hud supports combinable quick scene presets via menu trigger or r
   findPresetChip('minimal').click();
   assert.equal(menuBtn.classList.contains('has-presets'), true);
 
+  env.window.__studioOnMetricsUpdate({ request_refresh: true, language: 'fr-FR' });
+  env.flushRAF();
+  assert.equal(menuBtn.getAttribute('aria-label'), 'Scene presets (2 active)');
+  assert.equal(findPresetChip('minimal').querySelector('.agy-studio-hud-opt-pop-chip-name').textContent, 'Ultra Brief');
+  assert.equal(findPresetChip('bugfix').getAttribute('aria-pressed'), 'true');
+  assert.equal(pop.querySelector('.agy-studio-hud-opt-pop-count').textContent, '2 active');
+
   // 点「立即优化」触发 optimize_prompt 并携带白名单 presetIds
   const runBtn = pop.querySelector('.agy-studio-hud-opt-pop-run');
   assert.ok(runBtn);

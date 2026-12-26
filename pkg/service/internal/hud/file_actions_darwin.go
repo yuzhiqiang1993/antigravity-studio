@@ -11,8 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 const darwinListOpenWithJXA = `
@@ -115,7 +113,7 @@ func platformCopyTextToClipboard(ctx context.Context, text string) error {
 }
 
 func platformPromptSaveAs(ctx context.Context, sourcePath, lang string) (string, bool, error) {
-	promptText := model.LocalizedText(lang, "另存为...", "Save As...")
+	promptText := msgSaveAs.Text(lang)
 	script := strings.Join([]string{
 		"on run argv",
 		"  set defaultName to item 1 of argv",

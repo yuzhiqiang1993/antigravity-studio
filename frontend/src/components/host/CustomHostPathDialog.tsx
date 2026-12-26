@@ -124,7 +124,7 @@ function useHostPathForm({
   onSave,
   onDismiss,
 }: CustomHostPathDialogProps) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const supportsLaunchArgs = normalizeHostKey(hostKey) !== 'cli';
   const [pathInput, setPathInput] = useState(initialPath);
   const [launchArgsInput, setLaunchArgsInput] = useState(initialLaunchArgs);
@@ -148,7 +148,7 @@ function useHostPathForm({
       await runConfigSave(
         async () => onSave(pathInput.trim(), supportsLaunchArgs ? launchArgsInput.trim() : ''),
         onDismiss,
-        (error) => notify.error(s.settingsHostPathSaveError.replace('$error', configSaveErrorMessage(error))),
+        (error) => notify.error(t('settingsHostPathSaveError', { error: configSaveErrorMessage(error, t('commonUnknownError')) })),
       );
     } finally {
       setIsSaving(false);
@@ -156,7 +156,7 @@ function useHostPathForm({
   };
 
   return {
-    s, pathInput, setPathInput, activeDetectedPath, pathStatus, supportsLaunchArgs, launchArgsInput,
+    s, t, pathInput, setPathInput, activeDetectedPath, pathStatus, supportsLaunchArgs, launchArgsInput,
     setLaunchArgsInput, launchArgsError, isSaving, handleReset, handleSave,
   };
 }
@@ -164,16 +164,11 @@ function useHostPathForm({
 const CustomHostPathDialog: React.FC<CustomHostPathDialogProps> = (props) => {
   const { hostKey, hostTitle, onDismiss } = props;
   const {
-    s, pathInput, setPathInput, activeDetectedPath, pathStatus, supportsLaunchArgs, launchArgsInput,
+    s, t, pathInput, setPathInput, activeDetectedPath, pathStatus, supportsLaunchArgs, launchArgsInput,
     setLaunchArgsInput, launchArgsError, isSaving, handleReset, handleSave,
   } = useHostPathForm(props);
-  const dialogTitle = (supportsLaunchArgs ? s.settingsHostLaunchDialogTitle : s.settingsHostPathDialogTitle).replace(
-    '$host',
-    hostTitle,
-  );
-  const dialogSubtitle = (
-    supportsLaunchArgs ? s.settingsHostLaunchDialogSubtitle : s.settingsHostPathDialogSubtitle
-  ).replace('$host', hostTitle);
+  const dialogTitle = t(supportsLaunchArgs ? 'settingsHostLaunchDialogTitle' : 'settingsHostPathDialogTitle', { host: hostTitle });
+  const dialogSubtitle = t(supportsLaunchArgs ? 'settingsHostLaunchDialogSubtitle' : 'settingsHostPathDialogSubtitle', { host: hostTitle });
 
   return (
     <StudioDialogScaffold
@@ -243,7 +238,7 @@ function HostPathField({
   onChange: (next: string) => void;
   onEnter: () => void;
 }) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   return (
     <div className="space-y-1.5">
       <label htmlFor="custom-host-path" className="text-xs font-semibold text-[var(--md-sys-color-on-surface)]">
@@ -258,7 +253,7 @@ function HostPathField({
         inputClassName="font-mono"
         placeholder={
           activeDetectedPath
-            ? s.settingsHostPathDetectedPlaceholder.replace('$path', activeDetectedPath)
+            ? t('settingsHostPathDetectedPlaceholder', { path: activeDetectedPath })
             : s.settingsHostPathPlaceholder
         }
       />
@@ -330,7 +325,7 @@ function HostLaunchArgsField({
   onChange: (next: string) => void;
   onEnter: () => void;
 }) {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const errorText =
     error === 'newline'
       ? s.settingsHostLaunchArgsNewlineError
@@ -359,7 +354,7 @@ function HostLaunchArgsField({
         </p>
       )}
       <p className="text-[11px] text-[var(--md-sys-color-on-surface-variant)]">
-        {s.settingsHostLaunchArgsHelperDesc.replace('$host', hostTitle)}
+        {t('settingsHostLaunchArgsHelperDesc', { host: hostTitle })}
       </p>
     </div>
   );

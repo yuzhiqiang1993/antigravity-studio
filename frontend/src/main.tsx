@@ -4,6 +4,8 @@ import { isMyGo, runtime } from 'mygo-runtime'
 import { WindowTheme } from './hooks/useIsDarkTheme'
 import { ErrorBoundary } from './components/layout/ErrorBoundary'
 import { enforceTransparentViewport } from './tray/transparentViewport'
+import { entryCopy } from './i18n/entry'
+import { useThemeStore } from './stores/useThemeStore'
 import './index.css'
 
 const trayMode =
@@ -17,6 +19,7 @@ if (isTrayPopover || isTrayContextMenu) {
   enforceTransparentViewport();
 }
 
+document.documentElement.lang = useThemeStore.getState().language;
 const root = ReactDOM.createRoot(document.getElementById('root') as HTMLElement);
 const isTrayWindow = isTrayPopover || isTrayContextMenu;
 
@@ -31,15 +34,12 @@ function reloadCurrentView() {
   }
 }
 
-const isEnFallback =
-  typeof navigator !== 'undefined' && !navigator.language.toLowerCase().startsWith('zh');
+type EntryTitle = 'entryTrayFailed' | 'entryTrayMenuFailed' | 'entryAppFailed';
 
-function renderEntryLoadFallback(title: string, error: unknown) {
-  const detail = error instanceof Error && error.message
-    ? error.message
-    : isEnFallback
-      ? 'Failed to load frontend module. Click below to reload.'
-      : '前端模块加载失败，请点击下方按钮重新加载。';
+function renderEntryLoadFallback(key: EntryTitle, error: unknown) {
+  const labels = entryCopy(useThemeStore.getState().language);
+  const title = labels[key];
+  const detail = error instanceof Error && error.message ? error.message : labels.entryModuleLoadFailed;
   console.error(`[Main] Failed to mount entry (${title}):`, error);
   root.render(
     <div
@@ -57,7 +57,7 @@ function renderEntryLoadFallback(title: string, error: unknown) {
           onClick={reloadCurrentView}
           className="px-4 py-1.5 rounded-lg bg-[var(--md-sys-color-primary)] hover:brightness-95 text-[var(--md-sys-color-on-primary)] text-xs font-bold transition-all cursor-pointer active:scale-95"
         >
-          {isEnFallback ? 'Reload' : '重新加载'}
+          {labels.entryReload}
         </button>
       </div>
     </div>,
@@ -66,38 +66,44 @@ function renderEntryLoadFallback(title: string, error: unknown) {
 
 function mountEntry(
   loadComponent: () => Promise<React.ComponentType>,
-  fallbackTitle: string,
+  titleKey: EntryTitle,
 ) {
   void loadComponent()
     .then((EntryComponent) => {
+      function Entry() {
+        const language = useThemeStore((state) => state.language);
+        const labels = entryCopy(language);
+        React.useEffect(() => { document.documentElement.lang = language; }, [language]);
+        return (
+          <ErrorBoundary fallbackTitle={labels[titleKey]} labels={labels} onReset={reloadCurrentView}>
+            <WindowTheme><EntryComponent /></WindowTheme>
+          </ErrorBoundary>
+        );
+      }
       root.render(
         <React.StrictMode>
-          <ErrorBoundary fallbackTitle={fallbackTitle} onReset={reloadCurrentView}>
-            <WindowTheme>
-              <EntryComponent />
-            </WindowTheme>
-          </ErrorBoundary>
+          <Entry />
         </React.StrictMode>,
       );
     })
     .catch((error) => {
-      renderEntryLoadFallback(fallbackTitle, error);
+      renderEntryLoadFallback(titleKey, error);
     });
 }
 
 if (isTrayPopover) {
   mountEntry(
     () => import('./tray/TrayPopoverApp').then(({ TrayPopoverApp }) => TrayPopoverApp),
-    isEnFallback ? 'Tray panel failed to render' : '托盘面板渲染异常',
+    'entryTrayFailed',
   );
 } else if (isTrayContextMenu) {
   mountEntry(
     () => import('./tray/TrayContextMenuApp').then(({ TrayContextMenuApp }) => TrayContextMenuApp),
-    isEnFallback ? 'Tray menu failed to render' : '托盘菜单渲染异常',
+    'entryTrayMenuFailed',
   );
 } else {
   mountEntry(
     () => import('./App').then(({ default: App }) => App),
-    isEnFallback ? 'Application failed to render' : '应用渲染异常',
+    'entryAppFailed',
   );
 }

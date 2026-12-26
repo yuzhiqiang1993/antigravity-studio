@@ -221,7 +221,7 @@ const ProviderEditorFooter: React.FC<ProviderEditorFooterProps> = (props) => {
     onFetchModels, onFinalSave,
   } = props;
 
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
 
   return (
     <div className="flex h-[58px] shrink-0 items-center justify-between border-t border-[color-mix(in_srgb,var(--md-sys-color-outline-variant)_60%,transparent)] px-[22px]">
@@ -233,7 +233,7 @@ const ProviderEditorFooter: React.FC<ProviderEditorFooterProps> = (props) => {
         {currentStep === 'SELECT_MODELS' && !isSingleModelMode && (
           <span className="text-xs text-[var(--studio-text-muted)]">
             {selectedModelsCount > 0
-              ? s.providerFilterSelected.replace('$count', String(selectedModelsCount))
+              ? t('providerFilterSelected', { count: selectedModelsCount })
               : s.providerNoModelsEmpty}
           </span>
         )}

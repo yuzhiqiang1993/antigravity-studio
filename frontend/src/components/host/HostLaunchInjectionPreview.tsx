@@ -274,7 +274,7 @@ export const HostLaunchInjectionPreview: React.FC<HostLaunchInjectionPreviewProp
       const ok = await runConfigSave(
         () => useConfigStore.getState().patchAndSave(patch),
         () => notify.success(s.settingsConfigSaved),
-        (error) => notify.error(t('settingsConfigSaveFailed', { error: configSaveErrorMessage(error) })),
+        (error) => notify.error(t('settingsConfigSaveFailed', { error: configSaveErrorMessage(error, t('commonUnknownError')) })),
       );
       if (ok) {
         await reload();

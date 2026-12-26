@@ -25,7 +25,6 @@ function ProjectExpandedDetail({
   currency,
   cnyRate,
   isDark,
-  isEnglish,
   onNavigateToSession,
 }: {
   bucket: UsageProjectBucket;
@@ -34,10 +33,9 @@ function ProjectExpandedDetail({
   currency: UsageCurrency;
   cnyRate: number;
   isDark: boolean;
-  isEnglish: boolean;
   onNavigateToSession?: (sessionId: string) => void;
 }) {
-  const { s } = useTranslation();
+  const { s, language } = useTranslation();
   const topSessions = useMemo(
     () => sortSessionBuckets(projectSessions, sortBy).slice(0, 4),
     [projectSessions, sortBy],
@@ -58,7 +56,7 @@ function ProjectExpandedDetail({
         fallbackText={s.usageWbProjectUnassignedHint}
       />
 
-      <UsageTokenBreakdownStrip bucket={bucket} isDark={isDark} isEnglish={isEnglish} />
+      <UsageTokenBreakdownStrip bucket={bucket} isDark={isDark} />
 
       {topSessions.length > 0 && (
         <div
@@ -82,7 +80,7 @@ function ProjectExpandedDetail({
                   {title}
                 </span>
                 <span className="font-mono tabular-nums text-[var(--studio-text-muted)] shrink-0">
-                  {formatTokens(sess.total_tokens ?? 0, isEnglish)}
+                  {formatTokens(sess.total_tokens ?? 0, language)}
                 </span>
                 <span className="font-mono font-semibold tabular-nums text-[var(--studio-text-primary)] shrink-0 min-w-[54px] text-right">
                   {showCost ? `${prefix}${formatCurrencyAmount(costAmount, currency)}` : '—'}
@@ -118,7 +116,6 @@ interface UsageProjectLedgerRowProps {
   currency: UsageCurrency;
   cnyRate: number;
   isDark: boolean;
-  isEnglish: boolean;
   isExpanded: boolean;
   onToggleExpand: () => void;
   onNavigateToSession?: (sessionId: string) => void;
@@ -133,12 +130,11 @@ export const UsageProjectLedgerRow: React.FC<UsageProjectLedgerRowProps> = ({
   currency,
   cnyRate,
   isDark,
-  isEnglish,
   isExpanded,
   onToggleExpand,
   onNavigateToSession,
 }) => {
-  const { s } = useTranslation();
+  const { s, language } = useTranslation();
   const isUnassigned = !bucket.workspace_path;
   const displayName = bucket.name || s.usageWbProjectUnassigned;
 
@@ -157,7 +153,6 @@ export const UsageProjectLedgerRow: React.FC<UsageProjectLedgerRowProps> = ({
           currency={currency}
           cnyRate={cnyRate}
           isDark={isDark}
-          isEnglish={isEnglish}
           onNavigateToSession={onNavigateToSession}
         />
       )}
@@ -183,7 +178,7 @@ export const UsageProjectLedgerRow: React.FC<UsageProjectLedgerRowProps> = ({
         index={index}
         maxMetric={maxMetric}
         sortBy={sortBy}
-        isEnglish={isEnglish}
+        language={language}
         sessions={bucket.session_count ?? 0}
       />
       <LedgerAmounts bucket={bucket} currency={currency} cnyRate={cnyRate} />

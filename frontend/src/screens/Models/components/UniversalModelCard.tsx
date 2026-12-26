@@ -30,6 +30,7 @@ import {
   StudioMenuDivider,
 } from '../../../components/ui/StudioMenu';
 import { useTranslation } from '../../../i18n';
+import { levelLabel } from '../lib/reasoningSupport';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { assistantModelHint } from '../../../domain/model/modelDisplayName';
 import { copyTextToClipboard } from '../../../utils/clipboard';
@@ -243,7 +244,7 @@ function renderSpecRow(props: UniversalModelCardProps, card: ReturnType<typeof u
   const { state, toolTest } = props;
   const { s, contextLabel } = card;
   const reasoningText = state.reasoningVariants.length > 0
-    ? state.reasoningVariants.join(' / ')
+    ? state.reasoningVariants.map((level) => levelLabel(level, s)).join(' / ')
     : state.supportsReasoning
       ? s.modelsReasoning
       : '';
@@ -256,7 +257,7 @@ function renderSpecRow(props: UniversalModelCardProps, card: ReturnType<typeof u
         key="spec"
         label={contextLabel}
         mono
-        title={`${s.modelsSpecsShort}: ${contextLabel}`}
+        title={fillTemplate(s.modelsLabelValue, { label: s.modelsSpecsShort, value: contextLabel })}
         onClick={state.onOpenInfoDetail}
       />,
     );
@@ -287,7 +288,7 @@ function renderSpecRow(props: UniversalModelCardProps, card: ReturnType<typeof u
         icon={<Brain size={12} />}
         label={reasoningText}
         truncateText
-        title={`${s.modelsReasoning}: ${reasoningText}`}
+        title={fillTemplate(s.modelsLabelValue, { label: s.modelsReasoning, value: reasoningText })}
         onClick={state.onOpenReasoningDetail}
       />,
     );

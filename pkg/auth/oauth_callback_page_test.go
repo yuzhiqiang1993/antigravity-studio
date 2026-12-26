@@ -11,7 +11,7 @@ import (
 // 同时保留 /app-icon.png 路由。
 func TestOAuthCallbackPageServesAppIcon(t *testing.T) {
 	rec := httptest.NewRecorder()
-	writeOAuthCallbackPage(rec, http.StatusOK, true, "授权成功", "消息", "提示")
+	writeOAuthCallbackPage(rec, http.StatusOK, true, "zh-CN", "授权成功", "消息", "提示")
 	dataURI := getAppIconDataURI()
 	if !strings.HasPrefix(dataURI, "data:image/png;base64,") || len(dataURI) <= len("data:image/png;base64,") {
 		t.Fatal("应用图标 Data URI 为空")
@@ -36,7 +36,7 @@ func TestOAuthCallbackPageServesAppIcon(t *testing.T) {
 // 回调页会把回调参数写进页面，必须转义；失败态需切换配色。
 func TestOAuthCallbackPageEscapesAndSwitchesTone(t *testing.T) {
 	rec := httptest.NewRecorder()
-	writeOAuthCallbackPage(rec, http.StatusBadRequest, false, "授权失败", `<script>alert(1)</script>`, "请重试")
+	writeOAuthCallbackPage(rec, http.StatusBadRequest, false, "zh-CN", "授权失败", `<script>alert(1)</script>`, "请重试")
 	body := rec.Body.String()
 
 	if strings.Contains(body, "<script>alert(1)</script>") {
@@ -50,8 +50,20 @@ func TestOAuthCallbackPageEscapesAndSwitchesTone(t *testing.T) {
 	}
 
 	okRec := httptest.NewRecorder()
-	writeOAuthCallbackPage(okRec, http.StatusOK, true, "授权成功", "消息", "提示")
+	writeOAuthCallbackPage(okRec, http.StatusOK, true, "zh-CN", "授权成功", "消息", "提示")
 	if !strings.Contains(okRec.Body.String(), `class="ok"`) {
 		t.Fatal("成功态未使用 ok 配色")
+	}
+}
+
+func TestOAuthCallbackPageUsesFlowLanguage(t *testing.T) {
+	flow := &activeOAuthFlow{language: "en-US", state: "test", errChan: make(chan error, 1)}
+	rec := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, oauthCallbackPath+"?error=%3Cdenied%3E", nil)
+	new(OAuthFlowManager).callbackHandler(flow).ServeHTTP(rec, r)
+	body := rec.Body.String()
+	if rec.Code != http.StatusBadRequest || !strings.Contains(body, `<html lang="en-US">`) ||
+		!strings.Contains(body, "Authorization failed") || !strings.Contains(body, "&lt;denied&gt;") {
+		t.Fatal("授权回调页应使用本次授权选择的语言，并转义错误内容")
 	}
 }

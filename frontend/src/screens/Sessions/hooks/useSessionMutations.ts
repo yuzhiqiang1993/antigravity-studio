@@ -4,6 +4,7 @@ import { useCallback } from 'react';
 import { notify } from '../../../stores/useNotificationStore';
 import { useSessionStore } from '../../../stores/useSessionStore';
 import { StudioApi } from '../../../ipc/bindings';
+import { sessionTitleOrFallback } from '../../../domain/session/filterAndSorter';
 import { type SessionSummary } from '../../../domain/session/types';
 
 interface UseSessionMutationsProps {
@@ -51,7 +52,9 @@ export function useSessionMutations({
           if (host.trim()) pendingHosts.add(host.trim());
         }
       } catch (err: unknown) {
-        failures.push(`${session.title}: ${readErrorMessage(err) || t('sessionsMoveWorkspaceFailed')}`);
+        failures.push(t('sessionsMoveErrorDetail', {
+          title: sessionTitleOrFallback(session, t), error: readErrorMessage(err) || t('sessionsMoveWorkspaceFailed'),
+        }));
       }
     }
     await loadSessionsAfterMutation();
@@ -143,7 +146,7 @@ function useSessionRowActions(
     const sharedWarning = t('sessionsDeleteSharedWarning');
     const prompt = batch
       ? t('sessionsBatchDeletePrompt', { count: target.length, sharedWarning })
-      : t('sessionsDeletePrompt', { title: target.title, sharedWarning });
+      : t('sessionsDeletePrompt', { title: sessionTitleOrFallback(target, t), sharedWarning });
     const subNotice = subCount > 0 ? `\n${t('sessionsDeleteSubagentsWarning', { count: subCount })}` : '';
     notify.confirm({
       title: t(batch ? 'sessionsBatchDeleteConfirmTitle' : 'sessionsDeleteConfirmTitle'),

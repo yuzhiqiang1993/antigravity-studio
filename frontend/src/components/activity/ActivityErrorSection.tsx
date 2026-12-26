@@ -60,7 +60,9 @@ export const ActivityErrorSection: React.FC<{
           value={
             <span>
               {sourceKey ? s[sourceKey] : log.error_source}
-              <span className="ml-1.5 font-mono text-[10px] text-[var(--studio-text-muted)]">{log.error_source}</span>
+              {sourceKey && (
+                <span className="ml-1.5 font-mono text-[10px] text-[var(--studio-text-muted)]">{log.error_source}</span>
+              )}
             </span>
           }
           tone={errorTone}

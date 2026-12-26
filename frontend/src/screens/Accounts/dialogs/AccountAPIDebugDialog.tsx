@@ -174,7 +174,7 @@ function debugModelScore(id: string) {
 function useDebugModelSelection(
   { accountId }: AccountAPIDebugDialogProps
 ) {
-  const { t, language } = useTranslation();
+  const { t } = useTranslation();
   const [endpoint, setEndpoint] = useState<AccountDebugEndpoint>('loadCodeAssist');
   const quotaSnapshot = useAccountStore((state) => state.quotas[accountId]);
   const officialCatalog = useModelStore((state) => state.officialCatalog);
@@ -201,7 +201,7 @@ function useDebugModelSelection(
       setSelectedModel(availableModels[0].id);
     }
   }, [availableModels, selectedModel]);
-  return { selectedModel, t, endpoint, setEndpoint, setSelectedModel, availableModels, language };
+  return { selectedModel, t, endpoint, setEndpoint, setSelectedModel, availableModels };
 }
 
 function useDebugBody(
@@ -319,7 +319,7 @@ function useDebugRequest(
 }
 
 function renderDebugForm(
-  { t, endpoint, selectedModel, setSelectedModel, availableModels, language }: ReturnType<typeof useDebugModelSelection>,
+  { t, endpoint, selectedModel, setSelectedModel, availableModels }: ReturnType<typeof useDebugModelSelection>,
   { loading, changeEndpoint, sendRequest, result }: ReturnType<typeof useDebugRequest>
 ) {
   return (
@@ -360,7 +360,7 @@ function renderDebugForm(
             ))}
             {availableModels.length === 0 && (
               <option value="" disabled>
-                {language === 'en-US' ? 'No models synced — refresh quota first' : '暂无可用模型，请先刷新配额'}
+                {t('accountsDebugApiNoModels')}
               </option>
             )}
             {availableModels.length > 0 && <option value="">{t('accountsDebugApiAutoModel')}</option>}

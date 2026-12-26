@@ -1,7 +1,7 @@
 import type { I18nDictionary } from '../../i18n';
 import type { ActivityLog, ActivityLogPage, SessionItem } from '../../types';
-import { workspaceFileName } from '../../utils/path';
-import { pickPrimarySplitP50Tps } from './activityPresentation';
+import { workspaceFileName } from '../../utils/path.ts';
+import { pickPrimarySplitP50Tps } from './activityPresentation.ts';
 
 export interface ActivityStatsSnapshot {
   total_count: number;

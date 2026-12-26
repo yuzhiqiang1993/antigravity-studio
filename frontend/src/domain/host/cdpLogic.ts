@@ -1,6 +1,6 @@
 import type { ComposerHUDConfig, ComposerHUDSidebarConfig, HostCDPStatus, TitleModelOption } from '../../types/ipc';
-import { HOST_DISPLAY_NAME, HOST_ICON_SRC, normalizeHostKey } from './hostIdentity';
-import { normalizeOptimizeShortcut } from './optimizeShortcut';
+import { HOST_DISPLAY_NAME, HOST_ICON_SRC, normalizeHostKey } from './hostIdentity.ts';
+import { normalizeOptimizeShortcut } from './optimizeShortcut.ts';
 
 export type CdpHostKey = 'app' | 'ide' | 'extension';
 export type CdpHostState = 'not_installed' | 'not_running' | 'debug_disabled' | 'ready' | 'injected';

@@ -26,23 +26,19 @@ const PLOT_RIGHT_PAD = 6;
 const PLOT_TOP = 6;
 const PLOT_BOTTOM_PAD = 15;
 
-function formatHoverBucketLabel(rawDate: string, isHourly: boolean, isEn: boolean): string {
+function formatHoverBucketLabel(rawDate: string, isHourly: boolean, language: TrayCopy['language']): string {
   if (!rawDate) return '';
   if (rawDate.includes('~')) {
     const [start, end] = rawDate.split('~');
-    return `${formatShortDate(start, isEn)}–${formatShortDate(end, isEn)}`;
+    return `${formatShortDate(start, language)}–${formatShortDate(end, language)}`;
   }
-  if (isHourly) {
-    return formatUsageAxisLabel(rawDate, true, isEn);
-  }
-  return formatShortDate(rawDate, isEn);
+  return formatUsageAxisLabel(rawDate, isHourly, language);
 }
 
 interface TrayUsageTrendTabProps {
   copy: TrayCopy;
   stats: UsageStats;
   coverage: ReturnType<typeof usageCostCoverage>;
-  isEn: boolean;
   bentoStyle: React.CSSProperties;
   cnyRate: number;
   timeRange: TrayTimeRange;
@@ -263,20 +259,20 @@ function TrendBars({ bars, plotHeight, peakIndex, hoverIndex }: TrendGeometry & 
   );
 }
 
-function TrendHeader({ copy, coverage, isEn, cnyRate, isHourly, metric, setMetric, geometry, hoverIndex }: {
-  copy: TrayCopy; coverage: TrayUsageTrendTabProps['coverage']; isEn: boolean; cnyRate: number; isHourly: boolean; metric: TrayTrendMetric;
+function TrendHeader({ copy, coverage, cnyRate, isHourly, metric, setMetric, geometry, hoverIndex }: {
+  copy: TrayCopy; coverage: TrayUsageTrendTabProps['coverage']; cnyRate: number; isHourly: boolean; metric: TrayTrendMetric;
   setMetric: (metric: TrayTrendMetric) => void; geometry: TrendGeometry; hoverIndex: number | null;
 }) {
   const { buckets, rawMax, peakIndex } = geometry;
   const costLabel = (value: number, exact = false) => {
-    if (!coverage.pricingMatched) return copy.usage.unpriced;
+    if (!coverage.pricingMatched) return copy.s.usageCostUnavailable;
     const amount = exact ? formatCurrencyTwoDecimals(value) : formatCnyAmount(value);
     return `${coverage.incomplete ? '≥' : ''}¥${amount}`;
   };
   const formatPeakBriefValue = (val: number): string => {
     if (metric === 'cost') return costLabel(val);
     if (metric === 'calls')
-      return isEn ? `${formatCount(Math.round(val))} reqs` : `${formatCount(Math.round(val))}次`;
+      return copy.t('trayUsagePeakCalls', { count: formatCount(Math.round(val)) });
     return compactTokens(val);
   };
   const activeHoverBucket =
@@ -300,14 +296,14 @@ function TrendHeader({ copy, coverage, isEn, cnyRate, isHourly, metric, setMetri
               }}
             />
             <span className="font-mono font-semibold text-[var(--studio-text-primary)] shrink-0">
-              {formatHoverBucketLabel(activeHoverBucket.date, isHourly, isEn)}
+              {formatHoverBucketLabel(activeHoverBucket.date, isHourly, copy.language)}
             </span>
             <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
             <span className="font-mono font-bold text-[var(--studio-text-accent)] shrink-0">
               {metric === 'cost'
                 ? costLabel(hoverCny, true)
                 : metric === 'calls'
-                  ? copy.usage.hoverCalls(formatCount(hoverCalls))
+                  ? copy.t('trayUsageHoverCalls', { count: formatCount(hoverCalls) })
                   : compactTokens(hoverTokens)}
             </span>
             {(hoverTokens > 0 || hoverCalls > 0) && (
@@ -326,10 +322,10 @@ function TrendHeader({ copy, coverage, isEn, cnyRate, isHourly, metric, setMetri
               style={{ backgroundColor: 'var(--studio-badge-success-dot)' }}
             />
             <span className="text-[var(--studio-text-secondary)] shrink-0">
-              {isEn ? 'Peak' : '峰值'}
+              {copy.s.usageWbTrendPeak}
             </span>
             <span className="font-mono font-semibold text-[var(--studio-text-primary)] shrink-0">
-              {formatHoverBucketLabel(peakBucket.date, isHourly, isEn)}
+              {formatHoverBucketLabel(peakBucket.date, isHourly, copy.language)}
             </span>
             <span className="text-[var(--studio-text-muted)] shrink-0">·</span>
             <span className="font-mono font-bold text-[var(--studio-text-primary)] truncate">
@@ -338,14 +334,14 @@ function TrendHeader({ copy, coverage, isEn, cnyRate, isHourly, metric, setMetri
           </>
         ) : (
           <span className="text-[11.5px] font-semibold text-[var(--studio-text-primary)]">
-            {isEn ? 'Usage Trend' : '使用趋势'}
+            {copy.s.trayUsageTrend}
           </span>
         )}
       </div>
 
       {/* 内联维度切换微胶囊 */}
       <TrayInlineSegment
-        ariaLabel={copy.usage.trendMetricAria}
+        ariaLabel={copy.s.trayUsageTrendMetricAria}
         options={copy.trendMetrics}
         value={metric}
         onChange={setMetric}
@@ -360,7 +356,7 @@ function TrendHeader({ copy, coverage, isEn, cnyRate, isHourly, metric, setMetri
  * - 未悬停时顶栏固定展示当前周期的峰值时段与活跃时段数。
  */
 export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = (props) => {
-  const { copy, coverage, bentoStyle, cnyRate, timeRange, isEn } = props;
+  const { copy, coverage, bentoStyle, cnyRate, timeRange } = props;
   const [metric, setMetric] = useState<TrayTrendMetric>('tokens');
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const { chartBoxRef, chartSize } = useTrendChartSize();
@@ -393,13 +389,13 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = (props) => {
       style={bentoStyle}
     >
       {/* 顶栏：左侧示波器式联动读数区（精简双数值展示，杜绝窄栏末尾数字被截断） | 右侧维度切换 */}
-      <TrendHeader {...{ copy, coverage, isEn, cnyRate, isHourly, metric, setMetric, geometry, hoverIndex }} />
+      <TrendHeader {...{ copy, coverage, cnyRate, isHourly, metric, setMetric, geometry, hoverIndex }} />
 
       {/* 紧凑脉冲柱状图 */}
       <div ref={chartBoxRef} className="relative h-[62px] w-full overflow-hidden">
         {unpriced || buckets.length === 0 ? (
           <div className="w-full h-full flex items-center justify-center text-[11px] text-[var(--studio-text-secondary)]">
-            {unpriced ? copy.usage.unpriced : copy.usage.emptyTrend}
+            {unpriced ? copy.s.usageCostUnavailable : copy.s.trayUsageEmptyTrend}
           </div>
         ) : (
           <svg
@@ -447,7 +443,7 @@ export const TrayUsageTrendTab: React.FC<TrayUsageTrendTabProps> = (props) => {
                   fill="var(--studio-text-secondary)"
                   className="tabular-nums font-mono"
                 >
-                  {formatUsageAxisLabel(b.date, isHourly, copy.isEn)}
+                  {formatUsageAxisLabel(b.date, isHourly, copy.language)}
                 </text>
               );
             })}

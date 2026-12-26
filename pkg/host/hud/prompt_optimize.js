@@ -506,7 +506,7 @@
         }
         setOptimizeSessionState(originKey, "error");
         var errMsg = (err && err.message) || tHud("optFailed");
-        if (errMsg === "请求 Studio 后端超时" || errMsg === HUD_I18N["zh-CN"].errBridgeTimeout || errMsg === HUD_I18N["en-US"].errBridgeTimeout) {
+        if (errMsg === "请求 Studio 后端超时" || matchesHudMessage(errMsg, "errBridgeTimeout")) {
           errMsg = tHud("optTimeout");
         }
         showToast(errMsg, 3200);

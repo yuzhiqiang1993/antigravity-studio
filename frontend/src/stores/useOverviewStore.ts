@@ -1,3 +1,4 @@
+import { currentMessage } from '../i18n/index.ts';
 import type { ActionSlice } from './actionSlice';
 import { create } from 'zustand';
 import { shallow } from 'zustand/shallow';
@@ -372,7 +373,7 @@ const createHostActions: ActionSlice<OverviewState, 'toggleHostProxy'> = (set, g
   return {
     toggleHostProxy: async (hostType: string, enabled: boolean) => {
       const key = hostProxyKey(hostType);
-      if (get()._hostProxyOperations[key]) throw new Error('Host proxy operation already in progress');
+      if (get()._hostProxyOperations[key]) throw new Error(currentMessage('hostProxyInProgress'));
       const matchesHost = (host: HostDetailedStatus) => hostProxyKey(host.type) === key;
       const nextState = enabled ? 'MANAGED' : 'DIRECT';
       const previousHosts = get().hosts;

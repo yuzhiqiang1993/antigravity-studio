@@ -19,19 +19,19 @@ export function formatReasoningLevelLabel(
   switch (norm) {
     case 'x_high':
     case 'xhigh':
-      return 'XHigh';
+      return s.quotaValueReasoningXHigh;
     case 'max':
-      return 'Max';
+      return s.quotaValueReasoningMax;
     case 'high':
-      return 'High';
+      return s.quotaValueReasoningHigh;
     case 'medium':
     case 'med':
-      return 'Medium';
+      return s.quotaValueReasoningMedium;
     case 'low':
     case 'minimal':
-      return 'Low';
+      return s.quotaValueReasoningLow;
     case 'adaptive':
-      return 'Adaptive';
+      return s.quotaValueReasoningAdaptive;
     case 'thinking':
       return s.quotaValueReasoningThinking;
     case 'off':
@@ -65,8 +65,7 @@ function formatModelTooltipLines(
   models: readonly QuotaValueModelShare[],
   currency: UsageCurrency,
   cnyRate: number,
-  isEnglish: boolean,
-  s: ReturnType<typeof useTranslation>['s'],
+  { s, language }: ReturnType<typeof useTranslation>,
 ): string {
   return models
     .map((item) => {
@@ -77,7 +76,7 @@ function formatModelTooltipLines(
       if (item.estimated_cost_usd && item.estimated_cost_usd > 0) {
         parts.push(`≈ ${formatQuotaValueMoney(item.estimated_cost_usd, currency, cnyRate)}`);
       } else if (item.estimated_tokens && item.estimated_tokens > 0) {
-        parts.push(`${formatTokens(item.estimated_tokens, isEnglish)} tok`);
+        parts.push(`${formatTokens(item.estimated_tokens, language)} ${s.quotaValueTokenUnit}`);
       }
       return parts.join('  ');
     })
@@ -214,7 +213,6 @@ interface HeroModelUsageRowProps {
   currency: UsageCurrency;
   cnyRate: number;
   isDark: boolean;
-  isEnglish: boolean;
 }
 
 export const HeroModelUsageRow: React.FC<HeroModelUsageRowProps> = ({
@@ -222,14 +220,14 @@ export const HeroModelUsageRow: React.FC<HeroModelUsageRowProps> = ({
   currency,
   cnyRate,
   isDark,
-  isEnglish,
 }) => {
-  const { s, t } = useTranslation();
+  const translation = useTranslation();
+  const { s, t } = translation;
   const valid = (models ?? []).filter((m) => (m.display_name || m.model_id || '').trim() !== '');
   if (valid.length === 0) return null;
 
   const visible = valid.slice(0, MAX_INLINE_MODEL_PILLS);
-  const tooltipText = `${s.quotaValueModelsAriaLabel}\n${formatModelTooltipLines(valid, currency, cnyRate, isEnglish, s)}`;
+  const tooltipText = `${s.quotaValueModelsAriaLabel}\n${formatModelTooltipLines(valid, currency, cnyRate, translation)}`;
 
   return (
     <StudioTooltip text={tooltipText} position="above" maxWidth={340} className="w-full">

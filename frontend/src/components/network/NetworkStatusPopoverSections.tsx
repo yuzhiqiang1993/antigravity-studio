@@ -80,9 +80,9 @@ export function resolveOverallVisual(status: CurrentNetworkStatus | null, s: I18
   }
 }
 
-function formatClock(timestampMs: number): string {
+function formatClock(timestampMs: number, language: string): string {
   if (!timestampMs) return '';
-  return new Date(timestampMs).toLocaleTimeString([], {
+  return new Date(timestampMs).toLocaleTimeString(language, {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
@@ -133,10 +133,10 @@ function resolveServicePresentation(status: CurrentNetworkStatus | null, s: I18n
 
 function resolveRegionPresentation(
   status: CurrentNetworkStatus | null,
-  isEn: boolean,
+  language: string,
   s: I18nDictionary,
 ): { display: string; badgeTone: NetworkVisualTone; badgeText: string } {
-  const display = formatEgressCountryDisplay(status?.egress, isEn) || s.sidebarNetworkEgressUnknown;
+  const display = formatEgressCountryDisplay(status?.egress, language) || s.sidebarNetworkEgressUnknown;
   if (!status) {
     return { display, badgeTone: 'neutral', badgeText: s.sidebarNetworkRegionUnknown };
   }
@@ -157,9 +157,9 @@ export function NetworkMetricsCard({
   current: CurrentNetworkStatus | null;
   probeError: string | null;
 }) {
-  const { s, t } = useTranslation();
+  const { s, t, language } = useTranslation();
   const service = resolveServicePresentation(current, s);
-  const checkedClock = current?.checked_at ? formatClock(current.checked_at) : '';
+  const checkedClock = current?.checked_at ? formatClock(current.checked_at, language) : '';
   const gatewayTone: NetworkVisualTone = !current ? 'neutral' : current.gateway_ok ? 'success' : 'error';
 
   return (
@@ -213,9 +213,8 @@ export function NetworkMetricsCard({
 
 function NetworkRouteMetrics({ current }: { current: CurrentNetworkStatus | null }) {
   const { s, language } = useTranslation();
-  const isEn = language === 'en-US';
-  const region = resolveRegionPresentation(current, isEn, s);
-  const publicRegion = formatEgressCountryDisplay({ region_code: current?.public_region_code }, isEn);
+  const region = resolveRegionPresentation(current, language, s);
+  const publicRegion = formatEgressCountryDisplay({ region_code: current?.public_region_code }, language);
   const outboundText = formatOutboundText(current?.outbound_endpoint, s);
   const proxyModeText = current?.proxy_mode && formatProxyModeLabel(current.proxy_mode, s);
 
@@ -331,7 +330,7 @@ export function DiagnosisSummaryBlock({
   if (error && !diagnosis) {
     return (
       <div className="rounded-xl bg-[var(--studio-status-error-container)] px-3 py-2.5 text-[11.5px] text-[var(--studio-status-on-error-container)]">
-        {s.settingsNetworkDiagFailed}：{error}
+        {s.settingsNetworkDiagFailed} · {error}
       </div>
     );
   }

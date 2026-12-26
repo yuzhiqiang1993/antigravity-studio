@@ -238,6 +238,7 @@
         routeFallback: liveLabel
       };
     }
+    srcLabel = hudSourceLabel(srcLabel);
     var alertLabel = opts.hasPerf && resolveTopAlertLabel(status);
     if (alertLabel) {
       var baseTitle = opts.errHint || alertLabel;

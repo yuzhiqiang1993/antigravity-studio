@@ -326,10 +326,7 @@
           syncFileActionsPreference(res);
         }
         if (reqGen !== state.metricsGen) return;
-        var resLang = pick(res, "language");
-        if (resLang) {
-          setHudLanguage(resLang, false);
-        }
+        setHudLanguage(pick(res, "language"));
         var resConv = sanitizeConvId(pick(res, "conversation_id", "conversationId") || "");
         var liveConv = detectConversationId();
         if (resConv !== liveConv) {

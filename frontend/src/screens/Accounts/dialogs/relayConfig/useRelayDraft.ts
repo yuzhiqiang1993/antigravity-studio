@@ -31,7 +31,7 @@ export function useRelayDraftSave(
     setSaving(true);
     try {
       await runConfigSave(operation, onSuccess, (err) => {
-        setError(t('accountsRelayConfigSaveFailed', { error: configSaveErrorMessage(err) }));
+        setError(t('accountsRelayConfigSaveFailed', { error: configSaveErrorMessage(err, t('commonUnknownError')) }));
       });
     } finally {
       savingRef.current = false;

@@ -33,7 +33,7 @@ func (s *Service) UpdateWithAccounts(mutator func(*model.AppConfig, []model.Acco
 	prevThemeMode := ""
 	prev := s.Config.ReadOnlySnapshot()
 	if prev != nil {
-		prevLang = model.NormalizeHUDLanguage(prev.Language)
+		prevLang = model.NormalizeStudioLanguage(prev.Language)
 		prevThemeMode = model.NormalizeThemeMode(prev.ThemeMode)
 	}
 	var accounts []model.AccountInfo
@@ -56,7 +56,7 @@ func (s *Service) UpdateWithAccounts(mutator func(*model.AppConfig, []model.Acco
 		return model.AppConfig{}, err
 	}
 	committed := s.Config.Get()
-	nextLang := model.NormalizeHUDLanguage(committed.Language)
+	nextLang := model.NormalizeStudioLanguage(committed.Language)
 	nextThemeMode := model.NormalizeThemeMode(committed.ThemeMode)
 	// 与提交顺序一致地同步策略与配置广播，覆盖 Composer 专用保存、槽位对账和全量 SaveConfig；不在 Update 回调内做副作用。
 	if s.CDP != nil {

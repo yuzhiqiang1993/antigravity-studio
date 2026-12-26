@@ -19,24 +19,25 @@ import {
   type UsageTokenDimension,
   type UsageTrendMetric,
 } from '../../../domain/usage/usageWorkbench';
+import { isChineseLanguage } from '../../../i18n/language.ts';
 import { useTranslation } from '../../../i18n';
 
-export function formatBucketClockLabel(rawDate: string, isHourly: boolean, isEnglish: boolean): string {
+export function formatBucketClockLabel(rawDate: string, isHourly: boolean, language: string): string {
   if (!rawDate) return '';
   if (rawDate.includes('~')) {
     const [a, b] = rawDate.split('~');
-    return `${formatShortDate(a, isEnglish)}–${formatShortDate(b, isEnglish)}`;
+    return `${formatShortDate(a, language)}–${formatShortDate(b, language)}`;
   }
-  return formatUsageAxisLabel(rawDate, isHourly, isEnglish);
+  return formatUsageAxisLabel(rawDate, isHourly, language);
 }
 
-function formatCompactAxisDate(rawDate: string, isHourly: boolean, isEnglish: boolean): string {
+function formatCompactAxisDate(rawDate: string, isHourly: boolean, language: string): string {
   if (!rawDate) return '';
-  if (isHourly) return formatBucketClockLabel(rawDate, true, isEnglish);
+  if (isHourly) return formatBucketClockLabel(rawDate, true, language);
   const compactSingle = (s: string) => {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s.trim());
     if (m) return `${Number(m[2])}/${Number(m[3])}`;
-    return formatShortDate(s, isEnglish);
+    return formatShortDate(s, language);
   };
   if (rawDate.includes('~')) {
     const [a, b] = rawDate.split('~');
@@ -49,10 +50,10 @@ export function formatIdleGapRange(
   startDate: string,
   endDate: string,
   isHourly: boolean,
-  isEnglish: boolean,
+  language: string,
 ): string {
-  const start = formatBucketClockLabel(startDate, isHourly, isEnglish);
-  const end = formatBucketClockLabel(endDate, isHourly, isEnglish);
+  const start = formatBucketClockLabel(startDate, isHourly, language);
+  const end = formatBucketClockLabel(endDate, isHourly, language);
   return isHourly ? `${start.slice(0, 2)}–${end.slice(0, 2)}` : `${start}–${end}`;
 }
 
@@ -79,11 +80,10 @@ export function formatTrendCostCompact(
 }
 
 /** 统一趋势图 Token Y 轴格式：中文保持「万/亿」体系，英文使用 K/M/B，不中途分裂单位制。 */
-function formatTrendTokenAxis(value: number, isEnglish: boolean): string {
+function formatTrendTokenAxis(value: number, language: string): string {
   const safe = Math.max(0, Math.round(value));
   if (safe <= 0) return '0';
-  if (isEnglish) return compactTokens(safe);
-  return formatTokens(safe, false).replace(/\s+/g, '');
+  return isChineseLanguage(language) ? formatTokens(safe, language).replace(/\s+/g, '') : compactTokens(safe);
 }
 
 interface UsageTrendSvgPlotProps {
@@ -100,7 +100,7 @@ interface UsageTrendSvgPlotProps {
   currency: UsageCurrency;
   incomplete: boolean;
   isHourly: boolean;
-  isEnglish: boolean;
+  language: string;
   isDark: boolean;
   accentColor: string;
   onHoverSlot: (idx: number | null) => void;
@@ -115,10 +115,10 @@ function TrendYAxisGrid({
   focusedDimension,
   currency,
   incomplete,
-  isEnglish,
+  language,
 }: Pick<
   UsageTrendSvgPlotProps,
-  'plotRight' | 'rawMax' | 'axisMax' | 'effectiveMetric' | 'focusedDimension' | 'currency' | 'incomplete' | 'isEnglish'
+  'plotRight' | 'rawMax' | 'axisMax' | 'effectiveMetric' | 'focusedDimension' | 'currency' | 'incomplete' | 'language'
 >) {
   const zeroText = !focusedDimension && effectiveMetric === 'cost' ? (currency === 'cny' ? '¥0' : '$0') : '0';
   const formatVal = (val: number) => {
@@ -129,7 +129,7 @@ function TrendYAxisGrid({
     if (!focusedDimension && effectiveMetric === 'calls') {
       return compactTokens(Math.round(val));
     }
-    return formatTrendTokenAxis(val, isEnglish);
+    return formatTrendTokenAxis(val, language);
   };
 
   return (
@@ -169,7 +169,7 @@ function selectNonCollidingAxisLabels(
   rects: TrendBarRect[],
   visibleAxisSet: Set<number>,
   isHourly: boolean,
-  isEnglish: boolean,
+  language: string,
 ) {
   const chosen: { rect: TrendBarRect; idx: number; label: string }[] = [];
   const showAll = rects.length <= 9;
@@ -181,8 +181,8 @@ function selectNonCollidingAxisLabels(
     if (!showAll && !isGap && !isLast && !visibleAxisSet.has(idx)) continue;
     const label =
       r.slot.kind === 'idle_gap'
-        ? formatIdleGapRange(r.slot.startDate, r.slot.endDate, isHourly, isEnglish)
-        : formatCompactAxisDate(r.slot.bucket.date, isHourly, isEnglish);
+        ? formatIdleGapRange(r.slot.startDate, r.slot.endDate, isHourly, language)
+        : formatCompactAxisDate(r.slot.bucket.date, isHourly, language);
     const prev = chosen[chosen.length - 1];
     if (prev && r.cx - prev.rect.cx < minSpacingPx) {
       if (isLast && prev.rect.slot.kind !== 'idle_gap') {
@@ -274,18 +274,18 @@ function TrendBarsAndAxes({
   hoverSlotIdx,
   visibleAxisSet,
   isHourly,
-  isEnglish,
+  language,
   isDark,
   accentColor,
   onExpandIdle,
 }: Pick<
   UsageTrendSvgPlotProps,
-  'rects' | 'peakSlotIdx' | 'hoverSlotIdx' | 'visibleAxisSet' | 'isHourly' | 'isEnglish' | 'isDark' | 'accentColor' | 'onExpandIdle'
+  'rects' | 'peakSlotIdx' | 'hoverSlotIdx' | 'visibleAxisSet' | 'isHourly' | 'language' | 'isDark' | 'accentColor' | 'onExpandIdle'
 >) {
   const { s } = useTranslation();
   const axisLabels = React.useMemo(
-    () => selectNonCollidingAxisLabels(rects, visibleAxisSet, isHourly, isEnglish),
-    [rects, visibleAxisSet, isHourly, isEnglish],
+    () => selectNonCollidingAxisLabels(rects, visibleAxisSet, isHourly, language),
+    [rects, visibleAxisSet, isHourly, language],
   );
 
   return (

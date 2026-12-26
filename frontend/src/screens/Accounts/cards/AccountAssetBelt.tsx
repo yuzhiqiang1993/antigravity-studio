@@ -43,11 +43,10 @@ function CompactProxyChip(params: {
   const { proxy, proxyEgress, isDark, onConfigureProxy } = params;
   const { t, language } = useTranslation();
   const regions = useEgressRegionStore((state) => state.antigravityRegions);
-  const isEn = language === 'en-US';
   const shortCode = egressShortCode(proxyEgress);
   const availability = egressAvailability(proxyEgress, regions?.countries);
   const restricted = availability === 'unlisted';
-  const fullRegion = formatEgressCountryDisplay(proxyEgress, isEn);
+  const fullRegion = formatEgressCountryDisplay(proxyEgress, language);
   const style = restricted ? errorBadgeStyle(isDark) : proxyBadgeStyle(isDark);
   const baseTooltip = `${t('accountsProxyConfigTitle')}: ${proxy.protocol}://${proxy.host}:${proxy.port}`;
   const tooltip = fullRegion

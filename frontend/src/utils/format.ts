@@ -1,3 +1,5 @@
+import { normalizeLanguage } from '../i18n/language.ts';
+
 /** 紧凑 Token 展示（如 1.2M / 12.5k / 800），空值回退 `'0'`。 */
 export function formatTokensCompact(tokens?: number | null): string {
   if (tokens === undefined || tokens === null) return '0';
@@ -24,10 +26,10 @@ export function formatDuration(ms?: number | null): string {
   return `${(ms / 1000).toFixed(2)}s`;
 }
 
-export function formatDateTime(timestampMs?: number | null): string {
+export function formatDateTime(timestampMs?: number | null, language?: string): string {
   if (!timestampMs) return '-';
   const d = new Date(timestampMs);
-  return `${d.getMonth() + 1}/${d.getDate()} ${d.toLocaleTimeString('zh-CN', { hour12: false })}`;
+  return `${d.getMonth() + 1}/${d.getDate()} ${d.toLocaleTimeString(normalizeLanguage(language), { hourCycle: 'h23' })}`;
 }
 
 export const BYTES_PER_KIB = 1024;

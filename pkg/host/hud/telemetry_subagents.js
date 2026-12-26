@@ -102,6 +102,7 @@
     var row = el("div", "agy-studio-hud-sa-route");
     var left = el("div", "agy-studio-hud-sa-route-l");
     if (stratLabel) {
+      stratLabel = hudStrategyLabel(stratLabel);
       var stratEl = el("span", "agy-studio-hud-sa-strat" + (isRelayed ? " is-relay" : ""), stratLabel);
       stratEl.title = stratLabel;
       left.appendChild(stratEl);
@@ -211,7 +212,7 @@
     var subTpsEst = Boolean(pick(sub, "tps_estimated", "tpsEstimated"));
     var liveParts = [];
     if (subDur > 0) liveParts.push(formatSubagentElapsed(subDur));
-    if (subTps > 0) liveParts.push((subTpsEst ? "≈" : "") + (subTps >= 100 ? Math.round(subTps) : subTps.toFixed(1)) + " t/s");
+    if (subTps > 0) liveParts.push((subTpsEst ? "≈" : "") + formatCompactTps(subTps));
 
     var subTok = numVal(pick(sub, "total_tokens", "totalTokens"), 0);
     var subCost = numVal(pick(sub, "estimated_cost_usd", "estimatedCostUsd"), 0);
@@ -284,7 +285,7 @@
     var sumCost = numVal(pick(subData, "estimated_cost_usd", "estimatedCostUsd"), 0);
     if (sumTokens > 0 || sumCost > 0) {
       var footParts = [];
-      if (sumTokens > 0) footParts.push(formatTokens(sumTokens) + " Tokens");
+      if (sumTokens > 0) footParts.push(tHud("subagentTokenCount", { count: formatTokens(sumTokens) }));
       if (sumCost > 0) footParts.push(formatCost(sumCost));
       setTextIfChanged(e.subagentFootVal, footParts.join(" · "));
       setClassFlag(e.subagentFoot, "is-hidden", false);

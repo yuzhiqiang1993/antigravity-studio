@@ -1,6 +1,7 @@
 import { BYTES_PER_KIB, BYTES_PER_MIB } from '../../../utils/format';
 import type { SyncPreviewResult, SyncScopeConfig, SyncTargetStatus } from '../../../types/ipc';
-import type { I18nKey } from '../../../i18n';
+import type { I18nKey, I18nDictionary } from '../../../i18n/types';
+import { normalizeLanguage } from '../../../i18n/language.ts';
 import type { StatusBadgeVariant } from '../../../components/ui/StatusBadge';
 
 export const DEFAULT_SCOPE: SyncScopeConfig = {
@@ -41,7 +42,7 @@ export function ensureLocalBackupFolder(rawPath: string): string {
 interface SyncStoragePreset {
   id: string;
   backend: SyncBackendKind;
-  name: string;
+  nameKey: I18nKey;
   endpointOrPath: string;
   pathStyle?: boolean;
   region?: string;
@@ -53,14 +54,14 @@ export const SYNC_STORAGE_PRESETS: Record<SyncStorageTab, SyncStoragePreset[]> =
     {
       id: 'github',
       backend: 'github',
-      name: 'GitHub',
+      nameKey: 'backupPresetGitHub',
       endpointOrPath: '',
       preferDirect: false,
     },
     {
       id: 'gitee',
       backend: 'gitee',
-      name: 'Gitee（码云）',
+      nameKey: 'backupPresetGitee',
       endpointOrPath: '',
       preferDirect: true,
     },
@@ -69,7 +70,7 @@ export const SYNC_STORAGE_PRESETS: Record<SyncStorageTab, SyncStoragePreset[]> =
     {
       id: 'r2',
       backend: 's3',
-      name: 'Cloudflare R2',
+      nameKey: 'backupPresetR2',
       endpointOrPath: 'https://<account_id>.r2.cloudflarestorage.com',
       pathStyle: true,
       region: 'auto',
@@ -78,7 +79,7 @@ export const SYNC_STORAGE_PRESETS: Record<SyncStorageTab, SyncStoragePreset[]> =
     {
       id: 'oss',
       backend: 's3',
-      name: '阿里云 OSS',
+      nameKey: 'backupPresetOss',
       endpointOrPath: 'https://oss-cn-hangzhou.aliyuncs.com',
       pathStyle: false,
       region: '',
@@ -87,7 +88,7 @@ export const SYNC_STORAGE_PRESETS: Record<SyncStorageTab, SyncStoragePreset[]> =
     {
       id: 'cos',
       backend: 's3',
-      name: '腾讯云 COS',
+      nameKey: 'backupPresetCos',
       endpointOrPath: 'https://cos.ap-shanghai.myqcloud.com',
       pathStyle: false,
       region: '',
@@ -96,7 +97,7 @@ export const SYNC_STORAGE_PRESETS: Record<SyncStorageTab, SyncStoragePreset[]> =
     {
       id: 'minio',
       backend: 's3',
-      name: '自建 MinIO',
+      nameKey: 'backupPresetMinio',
       endpointOrPath: 'http://192.168.1.10:9000',
       pathStyle: true,
       region: 'us-east-1',
@@ -105,7 +106,7 @@ export const SYNC_STORAGE_PRESETS: Record<SyncStorageTab, SyncStoragePreset[]> =
     {
       id: 'aws',
       backend: 's3',
-      name: 'AWS S3',
+      nameKey: 'backupPresetS3',
       endpointOrPath: 'https://s3.us-east-1.amazonaws.com',
       pathStyle: false,
       region: 'us-east-1',
@@ -116,28 +117,28 @@ export const SYNC_STORAGE_PRESETS: Record<SyncStorageTab, SyncStoragePreset[]> =
     {
       id: 'nutstore',
       backend: 'webdav',
-      name: '坚果云',
+      nameKey: 'backupPresetNutstore',
       endpointOrPath: `https://dav.jianguoyun.com/dav/${DEFAULT_SYNC_FOLDER_NAME}/`,
       preferDirect: true,
     },
     {
       id: 'nas',
       backend: 'webdav',
-      name: '群晖 / 飞牛 NAS',
+      nameKey: 'backupPresetNas',
       endpointOrPath: `https://nas.local:5006/${DEFAULT_SYNC_FOLDER_NAME}/`,
       preferDirect: true,
     },
     {
       id: 'nextcloud',
       backend: 'webdav',
-      name: 'Nextcloud',
+      nameKey: 'backupPresetNextcloud',
       endpointOrPath: `https://cloud.example.com/remote.php/dav/files/user/${DEFAULT_SYNC_FOLDER_NAME}/`,
       preferDirect: true,
     },
     {
       id: 'alist',
       backend: 'webdav',
-      name: 'Alist',
+      nameKey: 'backupPresetAlist',
       endpointOrPath: `http://127.0.0.1:5244/dav/${DEFAULT_SYNC_FOLDER_NAME}/`,
       preferDirect: true,
     },
@@ -146,21 +147,21 @@ export const SYNC_STORAGE_PRESETS: Record<SyncStorageTab, SyncStoragePreset[]> =
     {
       id: 'icloud',
       backend: 'local',
-      name: 'iCloud Drive',
+      nameKey: 'backupPresetICloud',
       endpointOrPath: `~/Library/Mobile Documents/com~apple~CloudDocs/${DEFAULT_SYNC_FOLDER_NAME}`,
       preferDirect: true,
     },
     {
       id: 'onedrive',
       backend: 'local',
-      name: 'OneDrive',
+      nameKey: 'backupPresetOneDrive',
       endpointOrPath: `~/OneDrive/${DEFAULT_SYNC_FOLDER_NAME}`,
       preferDirect: true,
     },
     {
       id: 'syncthing',
       backend: 'local',
-      name: 'Syncthing',
+      nameKey: 'backupPresetSyncthing',
       endpointOrPath: `~/Sync/${DEFAULT_SYNC_FOLDER_NAME}`,
       preferDirect: true,
     },
@@ -175,7 +176,7 @@ export function isGitBackend(backend: SyncBackendKind): backend is 'github' | 'g
   return backend === 'github' || backend === 'gitee';
 }
 
-export function formatGitDisplayName(backend: 'github' | 'gitee', rawRepo: string): string {
+export function formatGitDisplayName(backend: 'github' | 'gitee', rawRepo: string, s: I18nDictionary): string {
   const host = backend === 'gitee' ? 'gitee.com' : 'github.com';
   const escapedHost = host.replace('.', '\\.');
   const label = backend === 'gitee' ? 'Gitee' : 'GitHub';
@@ -186,7 +187,7 @@ export function formatGitDisplayName(backend: 'github' | 'gitee', rawRepo: strin
     .replace(new RegExp(`^(?:www\\.)?${escapedHost}/`, 'i'), '')
     .replace(/\.git$/i, '')
     .replace(/\/+$/, '');
-  return cleaned ? `${label} · ${cleaned}` : `${label} 私有仓库`;
+  return cleaned ? `${label} · ${cleaned}` : (backend === 'gitee' ? s.backupBackendGitee : s.backupBackendGitHub);
 }
 
 export function findPreset(tab: SyncStorageTab, id: string): SyncStoragePreset | undefined {
@@ -218,7 +219,7 @@ export function formatSyncBytes(bytes: number): string {
 export function formatSyncTimestamp(tsMs: number, language: string): string {
   if (!tsMs || tsMs <= 0) return '';
   try {
-    return new Intl.DateTimeFormat(language === 'en-US' ? 'en-US' : 'zh-CN', {
+    return new Intl.DateTimeFormat(normalizeLanguage(language), {
       month: '2-digit',
       day: '2-digit',
       hour: '2-digit',

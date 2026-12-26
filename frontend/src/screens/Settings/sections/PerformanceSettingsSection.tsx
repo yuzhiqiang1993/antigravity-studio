@@ -107,7 +107,7 @@ const LightweightModeRow = React.memo(function LightweightModeRow() {
 
 /** 性能与资源分区。 */
 export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProps> = ({ enabled }) => {
-  const { s } = useTranslation();
+  const { s, t } = useTranslation();
   const [snapshot, setSnapshot] = useState<RuntimePerformanceSnapshot | null>(null);
   const [isTrimming, setIsTrimming] = useState(false);
   const isPageVisible = usePageVisibility();
@@ -135,7 +135,7 @@ export const PerformanceSettingsSection: React.FC<PerformanceSettingsSectionProp
       await loadSnapshot();
       notify.success(
         stats && stats.freed_alloc_bytes > 0
-          ? s.settingsMemoryTrimSuccessWithFreed.replace('$freedMb', formatMB(stats.freed_alloc_bytes))
+          ? t('settingsMemoryTrimSuccessWithFreed', { freedMb: formatMB(stats.freed_alloc_bytes) })
           : s.settingsMemoryTrimSuccess,
       );
     } catch (err: unknown) {

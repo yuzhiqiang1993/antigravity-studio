@@ -133,7 +133,7 @@ export function SessionSourceFacets({
   isGrouped,
   onToggleAllGroups,
 }: SessionSourceFacetsProps) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const { sourceScrollRef, updateSourceOverflow, sourceMaskImage } = useSourceOverflow(state);
 
   const scopedFacetCounts = useScopedFacets(state);
@@ -187,7 +187,7 @@ export function SessionSourceFacets({
             }}
             options={visibleSourceTabs.map(({ source, count }) => ({
               value: source ?? 'ALL',
-              label: source === null ? t('commonAll') : getSourceDisplayName(source),
+              label: getSourceDisplayName(source, language),
               count,
             }))}
           />

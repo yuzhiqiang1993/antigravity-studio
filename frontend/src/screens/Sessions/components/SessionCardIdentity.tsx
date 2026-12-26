@@ -18,7 +18,7 @@ import { WorkspacePathActions } from '../../../components/shared/WorkspacePathAc
 import { useCopyFeedback } from '../../../hooks/useCopyFeedback';
 import type { TranslationContext } from '../../../i18n';
 import type { SessionSourceType, SessionSummary } from '../../../domain/session/types';
-import { cleanDisplayTitle, workspaceFileName } from '../../../domain/session/filterAndSorter';
+import { cleanDisplayTitle, sessionTitleOrFallback, workspaceFileName } from '../../../domain/session/filterAndSorter';
 import { getSessionSources, resolveSourceDisplayName } from '../../../domain/session/types';
 import { popElement } from '../../../components/motion/motionPrimitives';
 import { formatSessionCopyText } from '../../../utils/sessionCopy';
@@ -174,7 +174,7 @@ export function SessionIdentity({
 interface SessionTitleProps {
   session: SessionSummary;
   t: TranslationContext['t'];
-  isZh: boolean;
+  language: TranslationContext['language'];
   isActive: boolean;
   activeActionLabel: string | undefined;
   subagentsExpanded?: boolean;
@@ -185,21 +185,22 @@ interface SessionTitleProps {
 export function SessionTitle({
   session,
   t,
-  isZh,
+  language,
   isActive,
   activeActionLabel,
   subagentsExpanded = false,
   onToggleSubagents,
   onRename,
 }: SessionTitleProps) {
+  const title = sessionTitleOrFallback(session, t);
   const displayTitle = useMemo(
-    () => cleanDisplayTitle(session.title, session.id, isZh, session.workspacePath),
-    [session.title, session.id, isZh, session.workspacePath]
+    () => cleanDisplayTitle(title, session.id, language, session.workspacePath),
+    [title, session.id, language, session.workspacePath]
   );
 
   const nativeTitle = onRename
-    ? `${session.title}\n(${t('sessionsDoubleClickRenameHint')})`
-    : session.title;
+    ? `${title}\n(${t('sessionsDoubleClickRenameHint')})`
+    : title;
 
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2">

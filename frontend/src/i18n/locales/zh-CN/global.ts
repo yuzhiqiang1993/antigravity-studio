@@ -5,7 +5,16 @@
  *       以及跨页面复用的宿主 / 服务商 / 筛选器 / 调度状态文案。
  */
 export const ZH_GLOBAL = {
+  welcomeFallbackPrompt: "我本机装了 Antigravity Studio。请先只读运行 `studioctl status --json` 和 `studioctl --help`（也可用对应的 Studio MCP 工具）了解当前状态和可用命令，告诉我现在还缺什么，再问我想先做什么（如接入客户端、登录或排查账号额度、配置多账号独立浏览器与防关联代理、添加第三方模型、调整精灵/主题或排查报错）并帮我完成。只改我同意的范围，操作后复查；重启、覆盖、计费测试和公开发送前单独确认，不要索取密钥。",
   // ── 宿主进程动作 ──
+  ipcDebugEmpty: "账号接口调试未返回结果",
+  ipcAvailabilityEmpty: "可用性检测未返回结果",
+  ipcOptimizeEmpty: "提示词优化返回空结果",
+  hostActionInProgress: "另一项宿主操作正在进行",
+  hostConfigNotReady: "HUD 设置尚未加载，暂时无法编辑",
+  hostConfigIncomplete: "HUD 设置不完整",
+  storeConfigNotLoaded: "尚未加载设置",
+  hostProxyInProgress: "正在切换宿主代理",
   hostStopSuccess: '已关闭 $hostName',
   hostActionFailed: '$host 操作执行失败：$error',
   hostStatusChecking: '检测中…',
@@ -15,8 +24,6 @@ export const ZH_GLOBAL = {
   storeFetchSessionsFailed: '获取会话列表失败',
   pageLoadFailed: "页面加载异常",
   usagePageLoadFailed: "用量页加载异常",
-  renderErrorDetail: "组件渲染过程中发生未捕获的错误。",
-  retryLoading: "重试加载",
   storeSaveLanguageFailed: '保存语言失败：$error',
   storeUpdateCheckFailed: '更新检查失败',
   storeUpdateCheckFailedDetail: '检查更新失败：$error',
@@ -222,6 +229,7 @@ export const ZH_GLOBAL = {
   announcementEntryUnreadSub: '$count 条未读动态',
   announcementDialogTitle: '动态与公告',
   announcementDialogSubtitle: '点击条目查看后红点自动消除，公告更新会重新提示',
+  announcementUnread: "未读",
   announcementUnreadCount: '$count 条未读',
   announcementMarkAllRead: '全部已读',
   announcementRefreshTooltip: '立即同步最新动态与公告',

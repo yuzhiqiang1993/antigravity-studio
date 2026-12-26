@@ -376,7 +376,7 @@ test('dispatch table uses captured identity, handles missing fields and masks ac
     assert.doesNotMatch(model, /response-model/);
     const routeLog = (id, fields) => log(id, { model_identity_json: JSON.stringify(fields) });
     const renderTicker = (entry) => renderToStaticMarkup(React.createElement(TopologyLiveTickerStrip, {
-      currentItem: buildTickerAttributions([], [entry], 'zh-CN', false)[0], s: zhCN, language: 'zh-CN', en: false,
+      currentItem: buildTickerAttributions([], [entry], 'zh-CN', false)[0], s: zhCN, language: 'zh-CN',
       queuedCount: 0, config: null, officialCatalog: null,
     }));
     const upstreamLog = routeLog('upstream', {
@@ -510,7 +510,7 @@ test('proxy operations reject opposite in-flight toggles and only roll back thei
   useOverviewStore.setState({ hosts: [app, ide] });
   const store = useOverviewStore.getState();
   const failed = store.toggleHostProxy('app', false).catch((error) => error);
-  await assert.rejects(store.toggleHostProxy('standalone_app', true), /already in progress/);
+  await assert.rejects(store.toggleHostProxy('standalone_app', true), { message: translateMessage(useThemeStore.getState().language, 'hostProxyInProgress') });
   assert.deepEqual(calls, [['restore', 'app']]);
   useOverviewStore.setState({ hosts: [
     { ...app, integration_state: 'DIRECT', version: '2' },
@@ -554,7 +554,7 @@ test('successful proxy RPCs finish before reconciliation and old snapshots prese
     useOverviewStore.setState({ hosts: [host, ide] });
     const store = useOverviewStore.getState();
     const first = store.toggleHostProxy(alias, enabled);
-    await assert.rejects(store.toggleHostProxy(type, !enabled), /already in progress/);
+    await assert.rejects(store.toggleHostProxy(type, !enabled), { message: translateMessage(useThemeStore.getState().language, 'hostProxyInProgress') });
     firstRpc.resolve();
     await first;
     assert.equal(refreshCalls, 1);
@@ -569,7 +569,7 @@ test('successful proxy RPCs finish before reconciliation and old snapshots prese
     assert.equal(useOverviewStore.getState().hosts[0].integration_state, secondState);
     assert.equal(useOverviewStore.getState().hosts[0].version, '2');
     assert.equal(useOverviewStore.getState().hosts[1].integration_state, 'MANAGED');
-    await assert.rejects(store.toggleHostProxy(alias, enabled), /already in progress/);
+    await assert.rejects(store.toggleHostProxy(alias, enabled), { message: translateMessage(useThemeStore.getState().language, 'hostProxyInProgress') });
 
     secondRpc.resolve();
     await second;
@@ -2139,7 +2139,7 @@ test('toggleHostProxy ownership guard prevents unsettled round-1 from deleting r
     assert.deepEqual(useOverviewStore.getState()._hostProxyOperations, { app: true });
     assert.equal(useOverviewStore.getState().hosts[0].integration_state, 'DIRECT');
     assert.equal(getHostsCalls, 0);
-    await assert.rejects(useOverviewStore.getState().toggleHostProxy('app', true), /already in progress/);
+    await assert.rejects(useOverviewStore.getState().toggleHostProxy('app', true), { message: translateMessage(useThemeStore.getState().language, 'hostProxyInProgress') });
 
     rpc2.resolve();
     await round2;

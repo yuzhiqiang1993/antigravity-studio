@@ -44,7 +44,7 @@ interface OfficialCatalogToolbarProps {
 }
 
 function useOfficialHostOptions({ hostResolution, accountOptions }: OfficialCatalogToolbarProps) {
-  const { s, language } = useTranslation();
+  const { s, t } = useTranslation();
   const hostFullLabel = (hostType: CanonicalOfficialHost): string => {
     switch (hostType) {
       case 'app':
@@ -98,7 +98,7 @@ function useOfficialHostOptions({ hostResolution, accountOptions }: OfficialCata
       {
         value: 'auto',
         icon: renderHostDot(effectiveRunning),
-        triggerLabel: `${s.modelsOfficialHostLabel}: ${s.modelsOfficialHostAutoShort} · ${effectiveShort}`,
+        triggerLabel: t('modelsLabelValue', { label: s.modelsOfficialHostLabel, value: `${s.modelsOfficialHostAutoShort} · ${effectiveShort}` }),
         label: s.modelsOfficialHostAuto,
         description: `${effectiveShort} · ${effectiveRunning ? s.modelsOfficialHostRunning : s.modelsOfficialHostStopped}`,
       },
@@ -109,21 +109,25 @@ function useOfficialHostOptions({ hostResolution, accountOptions }: OfficialCata
       opts.push({
         value: item.type,
         icon: renderHostDot(item.isRunning),
-        triggerLabel: `${s.modelsOfficialHostLabel}: ${fullName}`,
+        triggerLabel: t('modelsLabelValue', { label: s.modelsOfficialHostLabel, value: fullName }),
         label: fullName,
         description: item.version ? `${item.version} · ${stateLabel}` : stateLabel,
       });
     }
     return opts;
-  }, [effectiveRunning, effectiveShort, hostResolution.installedHosts, s]);
+  }, [effectiveRunning, effectiveShort, hostResolution.installedHosts, s, t]);
 
   const accountSelectOptions = useMemo(
-    () => accountOptions.map((option) => toAccountSelectOption(option, s.modelsOfficialAccountLabel)),
-    [accountOptions, s.modelsOfficialAccountLabel],
+    () => accountOptions.map((option) => toAccountSelectOption(option,
+      typeof option.label === 'string'
+        ? t('modelsLabelValue', { label: s.modelsOfficialAccountLabel, value: option.label })
+        : <>{s.modelsOfficialAccountLabel} · {option.label}</>,
+    )),
+    [accountOptions, s.modelsOfficialAccountLabel, t],
   );
 
   return {
-    s, language, hostFullLabel, renderHostDot, selectedHostValue, effectiveHostItem, effectiveRunning,
+    s, t, hostFullLabel, renderHostDot, selectedHostValue, effectiveHostItem, effectiveRunning,
     hostSelectOptions, accountSelectOptions,
   };
 }
@@ -142,7 +146,7 @@ function renderAccountStatusPill(label: string, tone: OfficialCatalogAccountStat
 
 function toAccountSelectOption(
   option: OfficialCatalogAccountOption,
-  accountLabelPrefix: string,
+  triggerLabel: React.ReactNode,
 ): StudioSelectOption<string> {
   const statusPill = option.statusLabel
     ? renderAccountStatusPill(option.statusLabel, option.statusTone)
@@ -172,7 +176,7 @@ function toAccountSelectOption(
       : undefined;
   return {
     ...option,
-    triggerLabel: `${accountLabelPrefix}: ${option.label}`,
+    triggerLabel,
     triggerTrailing,
     trailing: menuTrailing,
   };
@@ -281,7 +285,7 @@ export const OfficialCatalogToolbar: React.FC<OfficialCatalogToolbarProps> = (pr
     selectedAccountID, onSelectAccount,
   } = props;
   const {
-    s, language, hostFullLabel, renderHostDot, selectedHostValue, effectiveHostItem, effectiveRunning,
+    s, t, hostFullLabel, renderHostDot, selectedHostValue, effectiveHostItem, effectiveRunning,
     hostSelectOptions, accountSelectOptions,
   } = useOfficialHostOptions(props);
 
@@ -293,9 +297,7 @@ export const OfficialCatalogToolbar: React.FC<OfficialCatalogToolbarProps> = (pr
         <StudioTooltip
           text={
             !hostResolution.canSwitch && effectiveHostItem?.version
-              ? language === 'en-US'
-                ? `${s.modelsOfficialHostTooltip} (${effectiveHostItem.version})`
-                : `${s.modelsOfficialHostTooltip}（${effectiveHostItem.version}）`
+              ? t('modelsOfficialHostWithVersion', { hint: s.modelsOfficialHostTooltip, version: effectiveHostItem.version })
               : s.modelsOfficialHostTooltip
           }
           position="above"
@@ -322,7 +324,7 @@ export const OfficialCatalogToolbar: React.FC<OfficialCatalogToolbarProps> = (pr
               }}
             >
               {renderHostDot(effectiveRunning)}
-              <span>{`${s.modelsOfficialHostLabel}: ${hostFullLabel(hostResolution.effectiveHost)}`}</span>
+              <span>{t('modelsLabelValue', { label: s.modelsOfficialHostLabel, value: hostFullLabel(hostResolution.effectiveHost) })}</span>
             </span>
           )}
         </StudioTooltip>

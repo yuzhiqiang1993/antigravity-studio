@@ -7,7 +7,8 @@ import {
   toggleMultiFilterItem,
   toggleMultiFilterBatch,
 } from '../src/domain/usage/usageStatsController.ts';
-import { usageCostCoverage, modelCostCoverage, usageCostLabel, formatUsdAmount, formatUsageAxisLabel } from '../src/domain/usage/usageNumberFormatter.ts';
+import { usageCostCoverage, modelCostCoverage, usageCostLabel, formatUsdAmount, formatUsageAxisLabel, formatTokens } from '../src/domain/usage/usageNumberFormatter.ts';
+import { resolveDisplayCurrency, formatUsageTimestampBrief } from '../src/domain/usage/usageWorkbench.ts';
 import { downsampleBuckets, prepareUsageTrendBuckets } from '../src/domain/usage/chartGeometry.ts';
 import {
   derivePricingSearchHint,
@@ -73,12 +74,27 @@ test('long-range downsampling preserves cache writes, unattributed tokens and co
 });
 
 test('hour axes use short labels without changing full dates and offsets', () => {
-  assert.equal(formatUsageAxisLabel('2026-11-01 01:00 -0400', true), '01:00');
-  assert.equal(formatUsageAxisLabel('2026-11-01 01:00 -0500', true, true), '01:00');
-  assert.equal(formatUsageAxisLabel('2026-10-23 15:00 +0530', true), '15:00');
-  assert.equal(formatUsageAxisLabel('09:00', true), '09:00');
-  assert.equal(formatUsageAxisLabel('2026-10-23', false), '10月23日');
-  assert.equal(formatUsageAxisLabel('2026-10-23', false, true), 'Oct 23');
+  assert.equal(formatUsageAxisLabel('2026-11-01 01:00 -0400', true, 'zh-CN'), '01:00');
+  assert.equal(formatUsageAxisLabel('2026-11-01 01:00 -0500', true, 'en-US'), '01:00');
+  assert.equal(formatUsageAxisLabel('2026-10-23 15:00 +0530', true, 'zh-CN'), '15:00');
+  assert.equal(formatUsageAxisLabel('09:00', true, 'zh-CN'), '09:00');
+  assert.equal(formatUsageAxisLabel('2026-10-23', false, 'zh-CN'), '10月23日');
+  assert.equal(formatUsageAxisLabel('2026-10-23', false, 'en-US'), 'Oct 23');
+  assert.equal(formatUsageAxisLabel('2024-02-29', false, 'en-US'), 'Feb 29');
+});
+
+test('用量单位、默认币种和跨日时间跟随语言，手动指定的币种优先', () => {
+  const time = new Date(2020, 9, 23, 8, 5).getTime();
+  for (const [language, tokens, currency, stamp] of [
+    ['zh-CN', '123.46 万', 'cny', '10月23日 08:05'],
+    ['en-US', '1.2M', 'usd', '10/23 08:05'],
+  ]) {
+    assert.equal(formatTokens(1234567, language), tokens);
+    assert.equal(resolveDisplayCurrency(null, language), currency);
+    assert.equal(resolveDisplayCurrency('usd', language), 'usd');
+    assert.equal(resolveDisplayCurrency('cny', language), 'cny');
+    assert.equal(formatUsageTimestampBrief(time, language), stamp);
+  }
 });
 
 test('rolling 24h keeps all 25 buckets in backend order across midnight', () => {
@@ -501,14 +517,17 @@ test('pricing override helpers derive clean search hints, custom drafts, and con
     reasoning: '0.6',
   });
 
-  const labels = { aliasSummary: '关联 → $key', freeSummary: '免费 ($0)', customSummary: '自定义单价' };
-  assert.equal(summarizePricingOverride({ mode: 'free' }, labels), '免费 ($0)');
+  assert.equal(summarizePricingOverride({ mode: 'free' }, 'zh-CN'), '免费 ($0)');
   assert.equal(
-    summarizePricingOverride({ mode: 'alias', alias_key: 'google/gemini-4-hydrogen' }, labels),
+    summarizePricingOverride({ mode: 'alias', alias_key: 'google/gemini-4-hydrogen' }, 'zh-CN'),
     '关联 → google/gemini-4-hydrogen'
   );
   assert.equal(
-    summarizePricingOverride({ mode: 'custom', input: 0.3, output: 1.2 }, labels),
+    summarizePricingOverride({ mode: 'custom', input: 0.3, output: 1.2, cache_read: 0 }, 'zh-CN'),
+    '输入 $0.3 · 输出 $1.2 · 缓存 $0'
+  );
+  assert.equal(
+    summarizePricingOverride({ mode: 'custom', input: 0.3, output: 1.2 }, 'en-US'),
     'In $0.3 · Out $1.2'
   );
 });

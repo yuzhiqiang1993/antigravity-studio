@@ -46,23 +46,30 @@ const (
 	StrategyRoundRobin    AccountSelectionStrategy = "ROUND_ROBIN"
 )
 
-// SelectionStrategyDisplayName 返回账号池调度策略的标准中文名称。
+var schedulingDisabled = LocalizedMessage{LanguageChinese: "调度已关闭", LanguageEnglish: "Scheduling off"}
+
+func SchedulingDisabledLabel(lang string) string { return schedulingDisabled.Text(lang) }
+
+var strategyLabels = map[AccountSelectionStrategy]LocalizedMessage{
+	StrategyFailoverRelay: {LanguageChinese: "故障转移", LanguageEnglish: "Failover"},
+	StrategyResetFirst:    {LanguageChinese: "重置优先", LanguageEnglish: "Reset First"},
+	StrategyStickySession: {LanguageChinese: "粘性会话", LanguageEnglish: "Sticky Session"},
+	StrategyRoundRobin:    {LanguageChinese: "负载均衡", LanguageEnglish: "Round Robin"},
+}
+
+// SelectionStrategyDisplayName 保留原有中文调用方的显示约定。
 func SelectionStrategyDisplayName(s AccountSelectionStrategy) string {
-	switch s {
-	case StrategyFailoverRelay:
-		return "故障转移"
-	case StrategyResetFirst:
-		return "重置优先"
-	case StrategyStickySession:
-		return "粘性会话"
-	case StrategyRoundRobin:
-		return "负载均衡"
-	default:
-		if s == "" {
-			return "故障转移"
-		}
-		return string(s)
+	return SelectionStrategyLabel(s, LanguageChinese)
+}
+
+func SelectionStrategyLabel(s AccountSelectionStrategy, lang string) string {
+	if s == "" {
+		s = StrategyFailoverRelay
 	}
+	if label, ok := strategyLabels[s]; ok {
+		return label.Text(lang)
+	}
+	return s
 }
 
 // AccountDecisionContext 调度决策输入上下文

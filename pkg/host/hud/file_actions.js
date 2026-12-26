@@ -157,7 +157,7 @@
     var apps = (inspect && Array.isArray(inspect.apps)) ? inspect.apps : null;
     menu.appendChild(createMenuItemRow({
       icon: "apps",
-      label: tFileAction("openWith"),
+      label: tHud("fileOpenWith"),
       hint: fm.appsOpen ? "▾" : "›",
       onClick: function () {
         fm.appsOpen = !fm.appsOpen;
@@ -172,16 +172,16 @@
     }
     var sub = el("div", "agy-studio-hud-fm-sublist");
     if (fm.appsLoading && !apps) {
-      sub.appendChild(el("div", "agy-studio-hud-fm-note", tFileAction("openWithLoading")));
+      sub.appendChild(el("div", "agy-studio-hud-fm-note", tHud("fileOpenWithLoading")));
     } else if (!apps || apps.length === 0) {
-      sub.appendChild(el("div", "agy-studio-hud-fm-note", tFileAction("openWithEmpty")));
+      sub.appendChild(el("div", "agy-studio-hud-fm-note", tHud("fileOpenWithEmpty")));
     } else {
       for (var i = 0; i < apps.length; i += 1) {
         (function (appItem) {
           sub.appendChild(createMenuItemRow({
             sub: true,
             label: appItem.name,
-            hint: appItem.is_default ? tFileAction("defaultTag") : "",
+            hint: appItem.is_default ? tHud("fileDefaultTag") : "",
             onClick: function () {
               runFileAction("open_with", targetPath, null, appItem.path);
             }
@@ -211,8 +211,8 @@
     headTop.appendChild(createFileMenuIconSvg(inspect && inspect.is_directory ? "folder" : "file"));
     headTop.appendChild(el("span", "agy-studio-hud-fm-name", displayName));
     var badgeText = fm.inspectLoading && !inspect
-      ? tFileAction("loadingMeta")
-      : (!exists ? tFileAction("notFoundBadge") : (inspect && inspect.size_formatted) || "");
+      ? tHud("fileLoadingMeta")
+      : (!exists ? tHud("fileNotFoundBadge") : (inspect && inspect.size_formatted) || "");
     if (badgeText) {
       headTop.appendChild(el("span", "agy-studio-hud-fm-badge" + (!exists ? " is-missing" : ""), badgeText));
     }
@@ -223,10 +223,10 @@
     menu.appendChild(head);
 
     if (!exists) {
-      menu.appendChild(el("div", "agy-studio-hud-fm-note is-warn", tFileAction("notFoundHint")));
+      menu.appendChild(el("div", "agy-studio-hud-fm-note is-warn", tHud("fileNotFoundHint")));
       menu.appendChild(createMenuItemRow({
         icon: "link",
-        label: tFileAction("copyPath"),
+        label: tHud("fileCopyPath"),
         onClick: function () { runFileAction("copy_path", targetPath); }
       }));
       positionFileActionMenu();
@@ -244,7 +244,7 @@
     var defaultAppName = inspect && inspect.default_app && inspect.default_app.name ? inspect.default_app.name : "";
     menu.appendChild(createMenuItemRow({
       icon: blocked ? "shield" : "open",
-      label: blocked ? tFileAction("openProtected", { fm: fileManagerShortName() }) : tFileAction("openDefault"),
+      label: blocked ? tHud("fileOpenProtected", { manager: fileManagerShortName() }) : tHud("fileOpen"),
       hint: blocked ? "" : defaultAppName,
       disabled: blocked,
       title: (inspect && inspect.open_blocked_reason) || "",
@@ -256,36 +256,36 @@
     menu.appendChild(el("div", "agy-studio-hud-fm-sep"));
     menu.appendChild(createMenuItemRow({
       icon: "copy",
-      label: tFileAction("copyFile"),
+      label: tHud("fileCopy"),
       onClick: function () { runFileAction("copy_file", targetPath); }
     }));
     if (fm.siblingPaths && fm.siblingPaths.length >= 2) {
       menu.appendChild(createMenuItemRow({
         icon: "files",
-        label: tFileAction("copyAllFiles", { count: fm.siblingPaths.length }),
+        label: tHud("fileCopyAll", { count: fm.siblingPaths.length }),
         onClick: function () { runFileAction("copy_files", targetPath, fm.siblingPaths); }
       }));
     }
     menu.appendChild(createMenuItemRow({
       icon: "link",
-      label: tFileAction("copyPath"),
+      label: tHud("fileCopyPath"),
       onClick: function () { runFileAction("copy_path", targetPath); }
     }));
     if (inspect && inspect.is_text && !inspect.is_directory) {
       menu.appendChild(createMenuItemRow({
         icon: "text",
-        label: tFileAction("copyContent"),
+        label: tHud("fileCopyContent"),
         onClick: function () { runFileAction("copy_content", targetPath); }
       }));
     }
     menu.appendChild(el("div", "agy-studio-hud-fm-sep"));
     menu.appendChild(createMenuItemRow({
       icon: "save",
-      label: tFileAction("saveAs"),
+      label: tHud("fileSaveAs"),
       onClick: function () { runFileAction("save_as", targetPath); }
     }));
 
-    var foot = el("div", "agy-studio-hud-fm-foot", tFileAction("shiftHint"));
+    var foot = el("div", "agy-studio-hud-fm-foot", tHud("fileShiftHint"));
     menu.appendChild(foot);
     positionFileActionMenu();
   }
@@ -351,7 +351,7 @@
         if (state.unmounted) {
           return;
         }
-        showFileActionToast((err && err.message) || tFileAction("actionFailed"), "error");
+        showFileActionToast((err && err.message) || tHud("fileActionFailed"), "error");
       });
   }
 

@@ -231,11 +231,11 @@ test('session title cleaning, context/size sorting and faceted source counts wor
   const cleaned = cleanDisplayTitle(
     `你是资深 Go/React 工程师，正在只读审查仓库 ${ws}/pkg/pool 的并发锁与探针边界`,
     'c0de0011',
-    true,
+    'zh-CN',
     ws,
   );
   assert.equal(cleaned, '只读审查仓库 integration-sample/pkg/pool 的并发锁与探针边界');
-  assert.equal(cleanDisplayTitle('Ultra UI 优化改进', 'c0de0012', true, ws), 'Ultra UI 优化改进');
+  assert.equal(cleanDisplayTitle('Ultra UI 优化改进', 'c0de0012', 'zh-CN', ws), 'Ultra UI 优化改进');
 
   const summaries = mapSessionItems([
     { id: 's1', title: 'Small', source_type: 'standalone_app', workspace_path: ws, size_bytes: 1024, context_tokens: 480000, updated_at: 100 },

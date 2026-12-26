@@ -1,6 +1,6 @@
-import { isSameSessionSummary } from './filterAndSorter';
+import { isSameSessionSummary } from './filterAndSorter.ts';
 import type { SessionItem } from '../../types';
-import { getSessionSources, isSessionSourceInferred, normalizeSessionSource, type SessionSourceType, type SessionSummary } from './types';
+import { getSessionSources, isSessionSourceInferred, normalizeSessionSource, type SessionSourceType, type SessionSummary } from './types.ts';
 
 const HOSTS: Record<string, SessionSourceType> = {
   standalone_app: 'STANDALONE_APP',
@@ -36,7 +36,8 @@ export function mapSessionItemToSummary(item: SessionItem): SessionSummary {
   const handoffSource = sourceHosts.length === 1 ? sourceHosts[0] : legacySource;
   return {
     id: item.id,
-    title: item.title || `会话 (${item.id.slice(0, 8)})`,
+    // 缺省标题只在界面补齐，避免接力或重命名时写回译文。
+    title: item.title || '',
     stepCount: item.step_count || 0,
     modelCallCount: item.model_call_count || 0,
     totalTokens: item.total_tokens || 0,

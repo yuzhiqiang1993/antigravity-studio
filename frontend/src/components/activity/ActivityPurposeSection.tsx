@@ -1,5 +1,5 @@
 import React from 'react';
-import type { I18nDictionary } from '../../i18n';
+import { interpolateMessage, type I18nDictionary } from '../../i18n';
 import { maskActivityTextEmails } from '../../domain/activity/displayPrivacy';
 import { activityTokenLabel } from '../../domain/activity/activityRow';
 import { SURFACE_SUNKEN, OUTLINE, TEXT_PRIMARY, TEXT_SECONDARY, TEXT_TERTIARY } from '../../domain/activity/activityDetailHelpers';
@@ -18,6 +18,8 @@ interface PurposeProps {
 function CompressionRows({ purposeMeta, s }: PurposeProps) {
   const { purpose, compressionMetrics } = purposeMeta;
   if (!compressionMetrics) return null;
+  const tokens = (count: number) => interpolateMessage(s.modelsTokenCount, { tokens: count.toLocaleString() });
+  const withShortCount = (count: number) => `${tokens(count)} (${activityTokenLabel(count)})`;
   return (
     <>
       {compressionMetrics.beforeTokens != null && (
@@ -25,7 +27,7 @@ function CompressionRows({ purposeMeta, s }: PurposeProps) {
           name={s.activityDetailCompressionBefore}
           value={
             <span>
-              {compressionMetrics.beforeTokens.toLocaleString()} tokens ({activityTokenLabel(compressionMetrics.beforeTokens)})
+              {withShortCount(compressionMetrics.beforeTokens)}
               {compressionMetrics.isEstimatedBefore && (
                 <span className="ml-1.5 text-[10.5px] text-[var(--studio-text-muted)]">({s.activityCompressionEstimated})</span>
               )}
@@ -38,7 +40,7 @@ function CompressionRows({ purposeMeta, s }: PurposeProps) {
         name={s.activityDetailCompressionAfter}
         value={
           compressionMetrics.afterTokens != null ? (
-            `${compressionMetrics.afterTokens.toLocaleString()} tokens (${activityTokenLabel(compressionMetrics.afterTokens)})`
+            withShortCount(compressionMetrics.afterTokens)
           ) : (
             <span className="text-[var(--studio-text-warning)]">
               {s.activityDetailCompressionAwaiting}
@@ -50,7 +52,7 @@ function CompressionRows({ purposeMeta, s }: PurposeProps) {
       {compressionMetrics.savedTokens != null && compressionMetrics.savedTokens > 0 && (
         <DetailRow
           name={s.activityDetailCompressionReleased}
-          value={`${compressionMetrics.savedTokens.toLocaleString()} tokens (${activityTokenLabel(compressionMetrics.savedTokens)})${compressionMetrics.reductionPercent != null ? ` · -${compressionMetrics.reductionPercent}%` : ''}`}
+          value={`${withShortCount(compressionMetrics.savedTokens)}${compressionMetrics.reductionPercent != null ? ` · -${compressionMetrics.reductionPercent}%` : ''}`}
           tone="var(--studio-text-success)"
           mono
         />
@@ -58,7 +60,7 @@ function CompressionRows({ purposeMeta, s }: PurposeProps) {
       {compressionMetrics.summaryTokens != null && compressionMetrics.summaryTokens > 0 && (
         <DetailRow
           name={s.activityDetailCompressionSummaryOut}
-          value={`${compressionMetrics.summaryTokens.toLocaleString()} tokens`}
+          value={tokens(compressionMetrics.summaryTokens)}
           mono
         />
       )}
@@ -147,7 +149,7 @@ function InspectionResult({ purposeMeta, s, isPrivacyMode, copiedField, onCopy }
                 : '',
             purpose.imageAspectRatio || '',
             purpose.generatedImageCount != null && purpose.generatedImageCount > 0
-              ? s.activityImageOutputCount.replace('$count', String(purpose.generatedImageCount))
+              ? interpolateMessage(s.activityImageOutputCount, { count: purpose.generatedImageCount })
               : '',
             purpose.generatedImageMimeType ? purpose.generatedImageMimeType.replace(/^image\//i, '').toUpperCase() : '',
           ]

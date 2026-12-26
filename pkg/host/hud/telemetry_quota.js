@@ -191,7 +191,7 @@
     if (w5) {
       var s5 = el("span", "agy-studio-hud-qwin");
       applyQuotaTone(s5, w5.tone);
-      s5.appendChild(el("span", "agy-studio-hud-qwin-k", "5h "));
+      s5.appendChild(el("span", "agy-studio-hud-qwin-k", tHud("usageFiveHourShort") + " "));
       s5.appendChild(el("span", "agy-studio-hud-qwin-v", w5.compactText));
       container.appendChild(s5);
     }
@@ -355,7 +355,7 @@
     if (activePool) {
       var tipParts = [];
       if (activePool.fiveHour) {
-        tipParts.push("5h " + activePool.fiveHour.exactText);
+        tipParts.push(tHud("usageFiveHourShort") + " " + activePool.fiveHour.exactText);
       }
       if (activePool.weekly) {
         tipParts.push(tHud("usageWeeklyLimit") + " " + activePool.weekly.exactText);

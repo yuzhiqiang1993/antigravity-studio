@@ -106,7 +106,7 @@ export const InspectorSourceTab: React.FC<{
   variant: EditableThemeVariant;
   onChangeVariant: (mutator: (v: EditableThemeVariant) => EditableThemeVariant) => void;
 }> = ({ variant, onChangeVariant }) => {
-  const { s } = useTranslation();
+  const { s, language } = useTranslation();
   const draft = useThemeWorkbenchStore((st) => st.draft);
 
   const canonicalJson = useMemo(() => serializeVariantJSON(variant), [variant]);
@@ -123,9 +123,9 @@ export const InspectorSourceTab: React.FC<{
 
   const handleJsonChange = (raw: string) => {
     setJsonText(raw);
-    const parsed = parseEditedVariantJSON(raw, variant);
+    const parsed = parseEditedVariantJSON(raw, variant, language);
     if (parsed.error || !parsed.variant) {
-      setJsonError(parsed.error ?? 'Invalid JSON');
+      setJsonError(parsed.error ?? s.themeWorkbenchInvalidJson);
       return;
     }
     setJsonError(null);
@@ -140,7 +140,7 @@ export const InspectorSourceTab: React.FC<{
       notify.success(s.themeWorkbenchJsonCopied);
       setTimeout(() => setCopied(false), 1600);
     } catch {
-      notify.error('Clipboard unavailable');
+      notify.error(s.commonCopyFailed);
     }
   };
 

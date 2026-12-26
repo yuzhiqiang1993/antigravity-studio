@@ -1,6 +1,7 @@
+import { dictionaryFor, translateMessage } from '../../i18n/lookup.ts';
 import type { SessionContextBreakdownSnapshot } from '../../types';
 import type { ContextBreakdown } from '../../types/ipc';
-import { fromEffectiveContextProfile, type ContextLimitKind, type ModelContextProfile } from './contextWindow';
+import { fromEffectiveContextProfile, type ContextLimitKind, type ModelContextProfile } from './contextWindow.ts';
 
 // 总量不变时，分类占比和工作窗口仍可能更新。兼容旧事件的三种窗口字段。
 export function sameContextBreakdown(
@@ -33,11 +34,11 @@ export function sameContextBreakdown(
 }
 
 const CONTEXT_CATEGORIES = [
-  { key: 'system_prompt', labelZh: '系统提示词', labelEn: 'System Prompt', color: '#6366F1' },
-  { key: 'tools', labelZh: '工具与子代理', labelEn: 'Tools & Subagents', color: '#10B981' },
-  { key: 'messages', labelZh: '对话消息', labelEn: 'Conversation Messages', color: '#F59E0B' },
-  { key: 'mcp', labelZh: '连接器与 MCP', labelEn: 'Connectors & MCP', color: '#8B5CF6' },
-  { key: 'skills', labelZh: '技能', labelEn: 'Skills', color: '#EC4899' },
+  { key: 'system_prompt', labelKey: 'modelsContextSystemPrompt', color: '#6366F1' },
+  { key: 'tools', labelKey: 'modelsContextTools', color: '#10B981' },
+  { key: 'messages', labelKey: 'modelsContextMessages', color: '#F59E0B' },
+  { key: 'mcp', labelKey: 'modelsContextMcp', color: '#8B5CF6' },
+  { key: 'skills', labelKey: 'modelsContextSkills', color: '#EC4899' },
 ] as const;
 
 type ContextCategoryItem = (typeof CONTEXT_CATEGORIES)[number] & { tokens: number; pct: number };
@@ -216,35 +217,30 @@ export function resolveContextUsage(
 export function resolveContextLimitMeta(
   usage: Pick<ResolvedContextUsage, 'limitKind'>,
   limitStr: string,
-  en: boolean,
+  language: string,
 ): {
   kindBadge: string;
   kindTooltip: string;
   badgeVariant: 'sky' | 'indigo' | 'neutral';
 } {
+  const s = dictionaryFor(language);
   if (usage.limitKind === 'custom_compression') {
     return {
-      kindBadge: en ? 'Custom Limit' : '自定义上限',
-      kindTooltip: en
-        ? `Using custom context limit configured in Models (${limitStr})`
-        : `已在「模型」页为当前模型自定义上下文上限（${limitStr}）`,
+      kindBadge: s.modelsContextCustomLimit,
+      kindTooltip: translateMessage(language, 'modelsContextCustomLimitHint', { limit: limitStr }),
       badgeVariant: 'indigo',
     };
   }
   if (usage.limitKind === 'official_compression') {
     return {
-      kindBadge: en ? 'Auto-Compact' : '默认压缩上限',
-      kindTooltip: en
-        ? `Default context limit before Antigravity auto-compaction (${limitStr}, adjustable in Models)`
-        : `Antigravity 官方默认在接近 ${limitStr} 时自动压缩上下文（可在「模型」页调整）`,
+      kindBadge: s.modelsContextAutoLimit,
+      kindTooltip: translateMessage(language, 'modelsContextAutoLimitHint', { limit: limitStr }),
       badgeVariant: 'sky',
     };
   }
   return {
-    kindBadge: en ? 'Model Window' : '物理窗口上限',
-    kindTooltip: en
-      ? `Using full model hardware context window (${limitStr})`
-      : `直接使用底层模型的完整物理上下文窗口（${limitStr}）`,
+    kindBadge: s.modelsContextPhysicalLimit,
+    kindTooltip: translateMessage(language, 'modelsContextPhysicalLimitHint', { limit: limitStr }),
     badgeVariant: 'neutral',
   };
 }
@@ -254,7 +250,7 @@ export function resolveContextLimitMeta(
  */
 export function formatContextSummaryText(
   usage: Pick<ResolvedContextUsage, 'totalTokens' | 'contextLimit' | 'totalPct' | 'physicalLimit'>,
-  en: boolean,
+  language: string,
 ): {
   hasLimit: boolean;
   usedStr: string;
@@ -285,26 +281,14 @@ export function formatContextSummaryText(
       ? ((usage.totalTokens / physicalTokens) * 100).toFixed(1)
       : null;
 
-  const physicalSuffix = physicalStr
-    ? en
-      ? ` · Model max ${physicalStr}`
-      : ` · 物理窗口 ${physicalStr}`
-    : '';
-
-  let tooltipText: string;
-  if (!hasLimit) {
-    tooltipText = en
-      ? `${usedStr} · Context used (limit unknown)`
-      : `${usedStr} · 上下文已使用（上限未配置）`;
-  } else if (remainingTokens >= 0) {
-    tooltipText = en
-      ? `${usage.totalPct.toFixed(1)}% · ${usedStr} / ${limitStr} used · ${remainingStr} left${physicalSuffix}`
-      : `${usage.totalPct.toFixed(1)}% · 已用 ${usedStr} / ${limitStr} · 剩余 ${remainingStr}${physicalSuffix}`;
-  } else {
-    tooltipText = en
-      ? `${usage.totalPct.toFixed(1)}% · ${usedStr} / ${limitStr} used · ${overStr} over${physicalSuffix}`
-      : `${usage.totalPct.toFixed(1)}% · 已用 ${usedStr} / ${limitStr} · 超出 ${overStr}${physicalSuffix}`;
-  }
+  const tooltipText = hasLimit
+    ? translateMessage(language, remainingTokens >= 0 ? 'modelsContextRemainingSummary' : 'modelsContextOverSummary', {
+        percent: usage.totalPct.toFixed(1),
+        used: usedStr,
+        limit: limitStr,
+        amount: remainingTokens >= 0 ? remainingStr : overStr,
+      })
+    : translateMessage(language, 'modelsContextUnknownSummary', { used: usedStr });
 
   return {
     hasLimit,
@@ -315,6 +299,8 @@ export function formatContextSummaryText(
     overStr,
     physicalStr,
     physicalRatioPct,
-    tooltipText,
+    tooltipText: hasLimit && physicalStr
+      ? `${tooltipText} · ${translateMessage(language, 'modelsContextModelMax', { limit: physicalStr })}`
+      : tooltipText,
   };
 }

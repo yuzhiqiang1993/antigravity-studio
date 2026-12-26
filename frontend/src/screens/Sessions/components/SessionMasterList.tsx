@@ -234,7 +234,7 @@ function useSessionRowRenderer(
         initiallyVisible={initiallyVisible}
         observeRow={observeRow}
         t={t}
-        isZh={language !== 'en-US'}
+        language={language}
         reducedMotion={reducedMotion}
         contextProfile={session.lastModelId ? profiles.get(session.lastModelId) : undefined}
         isActive={activeActionLabel !== undefined}

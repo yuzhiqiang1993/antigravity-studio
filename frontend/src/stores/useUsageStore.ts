@@ -1,3 +1,4 @@
+import { currentMessage } from '../i18n/index.ts';
 import { create } from 'zustand';
 import type {
   CustomDateRange,
@@ -91,7 +92,7 @@ function createQuotaValueLoader(
         return report;
       } catch (err: unknown) {
         if (guard.isCurrent(token)) {
-          set({ quotaValueError: readErrorMessage(err) || 'Failed to load quota value estimates' });
+          set({ quotaValueError: readErrorMessage(err) || currentMessage('quotaValueLoadFailed') });
         }
         return get().quotaValueReport;
       } finally {

@@ -77,7 +77,7 @@ func LocaleFallbackChain(rawLocale string) []string {
 	}
 }
 
-// SanitizeThemeI18n 规范化并裁剪主题多语言字典，仅保留受支持的 "en" 与 "zh-CN" 条目。
+// SanitizeThemeI18n 规范化并裁剪主题多语言字典，仅保留白名单内的语种。
 func SanitizeThemeI18n(raw map[string]model.ThemeLocaleEntry) map[string]model.ThemeLocaleEntry {
 	if len(raw) == 0 {
 		return nil
@@ -142,7 +142,7 @@ func CloneThemeI18n(src map[string]model.ThemeLocaleEntry) map[string]model.Them
 	return out
 }
 
-// MergeThemeI18n 合并两组多语言字典（后者覆盖前者非空字段），仅保留受支持的中英文键。
+// MergeThemeI18n 合并两组多语言字典（后者覆盖前者非空字段），仅保留白名单内的语言标签。
 func MergeThemeI18n(base, overlay map[string]model.ThemeLocaleEntry) map[string]model.ThemeLocaleEntry {
 	cleanBase := SanitizeThemeI18n(base)
 	cleanOverlay := SanitizeThemeI18n(overlay)
@@ -166,7 +166,7 @@ func MergeThemeI18n(base, overlay map[string]model.ThemeLocaleEntry) map[string]
 	return out
 }
 
-// ResolveLocalizedPackTexts 按中/英回退链解析主题包在目标语言下的展示名与简介。
+// ResolveLocalizedPackTexts 按语言回退链解析主题包在目标语言下的展示名与简介。
 func ResolveLocalizedPackTexts(
 	i18n map[string]model.ThemeLocaleEntry,
 	fallbackDisplay, fallbackDesc, targetLocale string,
@@ -215,7 +215,7 @@ func ResolveLocalizedVariantLabel(
 	return strings.TrimSpace(fallbackLabel)
 }
 
-// CollectI18nSearchAliases 汇总中英文展示名、变体标签与简介，支持前端跨语言搜索。
+// CollectI18nSearchAliases 汇总各语言的展示名、变体标签与简介，支持前端跨语言搜索。
 func CollectI18nSearchAliases(i18n map[string]model.ThemeLocaleEntry, extra ...string) []string {
 	if len(i18n) == 0 && len(extra) == 0 {
 		return nil
@@ -261,7 +261,7 @@ func CollectI18nSearchAliases(i18n map[string]model.ThemeLocaleEntry, extra ...s
 	return aliases
 }
 
-// CollectAllKnownLabels 收集主题包中英文出现过的全部预设 label（用于判断宿主主题是否被用户手工改名）。
+// CollectAllKnownLabels 收集主题包各语言中出现过的全部预设 label（用于判断宿主主题是否被用户手工改名）。
 func CollectAllKnownLabels(i18n map[string]model.ThemeLocaleEntry, extra ...string) []string {
 	seen := make(map[string]bool)
 	var out []string

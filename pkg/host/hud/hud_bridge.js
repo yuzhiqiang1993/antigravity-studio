@@ -89,16 +89,10 @@
     if (!parsed || typeof parsed !== "object" || parsed.kind) {
       return;
     }
-    var incomingLang = pick(parsed, "language");
+    setHudLanguage(pick(parsed, "language"));
     if (parsed.request_refresh === true || parsed.requestRefresh === true) {
-      if (incomingLang) {
-        setHudLanguage(incomingLang, true);
-      }
       requestMetrics(true);
       return;
-    }
-    if (incomingLang) {
-      setHudLanguage(incomingLang, false);
     }
     var targetConv = sanitizeConvId(pick(parsed, "conversation_id", "conversationId") || "");
     var currentConv = detectConversationId();

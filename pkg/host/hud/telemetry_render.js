@@ -40,6 +40,10 @@
     }
   }
 
+  var hudSourceLabel = hudLabelLookup([
+    "newChat", "syncing", "sourceGatewayLive", "sourceLiveSync", "sourceLocalEstimate", "sourceStreaming"
+  ]);
+
   function renderMetrics(data) {
     if (!state.els || !data) {
       return;
@@ -50,7 +54,7 @@
     var perfData = pick(data, "performance", "metrics");
     var rootSrcKind = pick(data, "source_kind", "sourceKind") || "";
     var rawRootSrcLabel = pick(data, "source_label", "sourceLabel") || "";
-    var rootSrcLabel = isHiddenOriginLabel(rawRootSrcLabel) ? "" : rawRootSrcLabel;
+    var rootSrcLabel = isHiddenOriginLabel(rawRootSrcLabel) ? "" : hudSourceLabel(rawRootSrcLabel);
 
     var curOptEntry = state.optimizeByConv.size > 0
       ? state.optimizeByConv.get(getOptimizeScopeKey(state.observedFooter))
@@ -246,7 +250,7 @@
       liveStatus,
       chipAlertStatus,
       errHint || (isStreaming && perfActionTarget ? liveStatus.topText + " · " + perfActionTarget : liveStatus.title),
-      perfSrcLabel || rootSrcLabel
+      hudSourceLabel(perfSrcLabel || rootSrcLabel)
     );
     return liveStatus;
   }

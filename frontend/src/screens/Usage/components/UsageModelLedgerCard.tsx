@@ -296,7 +296,6 @@ interface LedgerRowsBodyProps {
   currency: UsageCurrency;
   cnyRate: number;
   isDark: boolean;
-  isEnglish: boolean;
   expandedId: string | null;
   onToggleExpand: (key: string) => void;
   isModelFiltered: boolean;
@@ -312,7 +311,7 @@ interface LedgerRowsBodyProps {
 function LedgerRowsBody(props: LedgerRowsBodyProps) {
   const {
     dimension, modelRows, projectRows, sessionRows, sessionsByProject,
-    maxMetric, effectiveSort, currency, cnyRate, isDark, isEnglish,
+    maxMetric, effectiveSort, currency, cnyRate, isDark,
     expandedId, onToggleExpand, isModelFiltered, filterSet, activeFilterIds,
     pricingOverrides, onConfigurePricing, onFilterSingleModel,
     onResetModelFilter, onNavigateToSession,
@@ -325,7 +324,7 @@ function LedgerRowsBody(props: LedgerRowsBodyProps) {
           return (
             <UsageModelLedgerRow
               key={key} bucket={bucket} index={index} maxMetric={maxMetric} sortBy={effectiveSort}
-              currency={currency} cnyRate={cnyRate} isDark={isDark} isEnglish={isEnglish}
+              currency={currency} cnyRate={cnyRate} isDark={isDark}
               isExpanded={expandedId === key} isFilteredOut={isModelFiltered && !filterSet.has(bucket.id)}
               isOnlySelected={activeFilterIds.length === 1 && activeFilterIds[0] === bucket.id}
               pricingOverrides={pricingOverrides} onToggleExpand={() => onToggleExpand(key)}
@@ -342,7 +341,7 @@ function LedgerRowsBody(props: LedgerRowsBodyProps) {
             <UsageProjectLedgerRow
               key={key} bucket={bucket} projectSessions={projSessions} index={index}
               maxMetric={maxMetric} sortBy={effectiveSort} currency={currency} cnyRate={cnyRate}
-              isDark={isDark} isEnglish={isEnglish} isExpanded={expandedId === key}
+              isDark={isDark} isExpanded={expandedId === key}
               onToggleExpand={() => onToggleExpand(key)} onNavigateToSession={onNavigateToSession}
             />
           );
@@ -353,7 +352,7 @@ function LedgerRowsBody(props: LedgerRowsBodyProps) {
           return (
             <UsageSessionLedgerRow
               key={key} bucket={bucket} index={index} maxMetric={maxMetric} sortBy={effectiveSort}
-              currency={currency} cnyRate={cnyRate} isDark={isDark} isEnglish={isEnglish}
+              currency={currency} cnyRate={cnyRate} isDark={isDark}
               isExpanded={expandedId === key} onToggleExpand={() => onToggleExpand(key)}
               onNavigateToSession={onNavigateToSession}
             />
@@ -429,8 +428,7 @@ export const UsageModelLedgerCard = React.memo<UsageModelLedgerCardProps>((props
     isDark, sortBy, onSortChange, pricingOverrides, onConfigurePricing,
     onFilterSingleModel, onResetModelFilter, onNavigateToSession,
   } = props;
-  const { s, language } = useTranslation();
-  const isEnglish = language === 'en-US';
+  const { s } = useTranslation();
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -493,7 +491,6 @@ export const UsageModelLedgerCard = React.memo<UsageModelLedgerCardProps>((props
           currency={currency}
           cnyRate={cnyRate}
           isDark={isDark}
-          isEnglish={isEnglish}
           expandedId={expandedId}
           onToggleExpand={(key) => setExpandedId(expandedId === key ? null : key)}
           isModelFiltered={data.isModelFiltered}
