@@ -20,7 +20,8 @@ test('HUD 词典的键和占位符一致，插值不重复替换参数内容', (
   for (const [raw, expected] of [['zh-HK', 'zh-TW'], ['zh_Hant_TW.UTF-8', 'zh-TW'], ['zh-Hans', 'zh-CN'],
     ['ja_JP', 'ja'], ['ko-KR', 'ko'],
     ['es-MX', 'es'], ['pt_BR.UTF-8', 'pt-BR'], ['pt-PT', 'pt-BR'],
-    ['id_ID.UTF-8', 'id'], ['vi-VN', 'vi'], ['fr', 'en-US'], ['', 'zh-CN']]) {
+    ['id_ID.UTF-8', 'id'], ['vi-VN', 'vi'],
+    ['ru_RU.UTF-8', 'ru'], ['fr', 'en-US'], ['', 'zh-CN']]) {
     assert.equal(context.normalizeHudLang(raw), expected, raw);
   }
   const reference = context.HUD_I18N['en-US'];
@@ -45,6 +46,10 @@ test('HUD 词典的键和占位符一致，插值不重复替换参数内容', (
   context.state.language = 'en-US';
   assert.equal(context.tHud('steps', { count: 1 }), '1 turn');
   assert.equal(context.tHud('steps', { count: 2 }), '2 turns');
+  context.state.language = 'ru';
+  assert.equal(context.tHud('steps', { count: 21 }), '21 ход');
+  assert.equal(context.tHud('steps', { count: 22 }), '22 хода');
+  assert.equal(context.tHud('steps', { count: 25 }), '25 ходов');
   context.state.language = 'zh-CN';
   assert.equal(context.tHud('relayAccountTip', { host: '{acc}', acc: 'test' }), '宿主 {acc} ⇄ 实际 test');
   delete context.HUD_I18N['zh-CN'].newChat;

@@ -13,6 +13,7 @@ var (
 		"pt-BR": "Otimização de prompts",
 		"id":    "Optimasi prompt",
 		"vi":    "Tối ưu câu lệnh",
+		"ru":    "Оптимизация промптов",
 	}
 	msgMissingPromptModel = model.LocalizedMessage{
 		"zh-CN": "请先选择提示词优化模型",
@@ -24,6 +25,7 @@ var (
 		"pt-BR": "Primeiro selecione um modelo de otimização de prompts",
 		"id":    "Pilih model optimasi prompt terlebih dahulu",
 		"vi":    "Hãy chọn mô hình tối ưu câu lệnh trước",
+		"ru":    "Сначала выберите модель для оптимизации промптов",
 	}
 	msgSwitchPromptModel = model.LocalizedMessage{
 		"zh-CN": "请更换提示词优化模型配置后重试",
@@ -35,6 +37,7 @@ var (
 		"pt-BR": "troque o modelo de otimização e tente novamente",
 		"id":    "ganti model optimasi, lalu coba lagi",
 		"vi":    "hãy đổi mô hình tối ưu rồi thử lại",
+		"ru":    "смените модель оптимизации и повторите попытку",
 	}
 	msgEmptyPrompt = model.LocalizedMessage{
 		"zh-CN": "待优化的提示词不能为空",
@@ -46,6 +49,7 @@ var (
 		"pt-BR": "O prompt a otimizar não pode estar vazio",
 		"id":    "Prompt yang akan dioptimalkan tidak boleh kosong",
 		"vi":    "Câu lệnh cần tối ưu không được để trống",
+		"ru":    "Промпт для оптимизации не может быть пустым",
 	}
 	msgPromptTooLong = model.LocalizedMessage{
 		"zh-CN": "待优化的提示词过长（上限 24000 字符 / 32KB），请精简后重试",
@@ -57,6 +61,7 @@ var (
 		"pt-BR": "O prompt é longo demais (limite: 24.000 caracteres / 32KB); reduza o texto e tente novamente",
 		"id":    "Prompt terlalu panjang (batas: 24.000 karakter / 32KB); persingkat, lalu coba lagi",
 		"vi":    "Câu lệnh quá dài (tối đa: 24.000 ký tự / 32KB); hãy rút gọn rồi thử lại",
+		"ru":    "Промпт слишком длинный (лимит: 24 000 символов / 32KB); сократите его и повторите попытку",
 	}
 	msgInvalidOptimizedPrompt = model.LocalizedMessage{
 		"zh-CN": "未能从模型响应中解析出有效优化提示词",
@@ -68,6 +73,7 @@ var (
 		"pt-BR": "Não foi possível extrair um prompt otimizado da resposta do modelo",
 		"id":    "Tidak dapat mengurai prompt hasil optimasi dari respons model",
 		"vi":    "Không thể trích xuất câu lệnh đã tối ưu từ phản hồi của mô hình",
+		"ru":    "Не удалось извлечь оптимизированный промпт из ответа модели",
 	}
 	msgEmptyProxyPrompt = model.LocalizedMessage{
 		"zh-CN": "本地代理响应中没有可用优化内容",
@@ -79,6 +85,7 @@ var (
 		"pt-BR": "A resposta do proxy local não contém uma otimização utilizável",
 		"id":    "Respons proksi lokal tidak memuat hasil optimasi yang dapat digunakan",
 		"vi":    "Phản hồi của proxy cục bộ không có nội dung tối ưu dùng được",
+		"ru":    "В ответе локального прокси нет подходящего результата оптимизации",
 	}
 	msgInvalidProxyPrompt = model.LocalizedMessage{
 		"zh-CN": "未能从本地代理响应中解析出有效优化提示词",
@@ -90,6 +97,7 @@ var (
 		"pt-BR": "Não foi possível extrair um prompt otimizado da resposta do proxy local",
 		"id":    "Tidak dapat mengurai prompt hasil optimasi dari respons proksi lokal",
 		"vi":    "Không thể trích xuất câu lệnh đã tối ưu từ phản hồi của proxy cục bộ",
+		"ru":    "Не удалось извлечь оптимизированный промпт из ответа локального прокси",
 	}
 
 	msgTitleGeneration = model.LocalizedMessage{
@@ -102,6 +110,7 @@ var (
 		"pt-BR": "Geração de títulos de sessão",
 		"id":    "Pembuatan judul sesi",
 		"vi":    "Tạo tiêu đề phiên",
+		"ru":    "Генерация заголовков сеансов",
 	}
 	msgMissingTitleModel = model.LocalizedMessage{
 		"zh-CN": "请先选择会话标题提炼模型",
@@ -113,6 +122,7 @@ var (
 		"pt-BR": "Primeiro selecione um modelo para títulos de sessão",
 		"id":    "Pilih model judul sesi terlebih dahulu",
 		"vi":    "Hãy chọn mô hình tạo tiêu đề phiên trước",
+		"ru":    "Сначала выберите модель для заголовков сеансов",
 	}
 	msgSwitchTitleModel = model.LocalizedMessage{
 		"zh-CN": "请更换会话标题提炼模型配置后重试",
@@ -124,6 +134,7 @@ var (
 		"pt-BR": "troque o modelo de títulos de sessão e tente novamente",
 		"id":    "ganti model judul sesi, lalu coba lagi",
 		"vi":    "hãy đổi mô hình tạo tiêu đề phiên rồi thử lại",
+		"ru":    "смените модель заголовков сеансов и повторите попытку",
 	}
 	msgEmptyTitleConversation = model.LocalizedMessage{
 		"zh-CN": "没有可用于生成标题的会话内容",
@@ -135,6 +146,7 @@ var (
 		"pt-BR": "Não há conteúdo da sessão para gerar um título",
 		"id":    "Tidak ada isi sesi untuk membuat judul",
 		"vi":    "Không có nội dung phiên để tạo tiêu đề",
+		"ru":    "Нет содержимого сеанса для генерации заголовка",
 	}
 	msgInvalidTitles = model.LocalizedMessage{
 		"zh-CN": "未能从大模型响应中解析出有效标题",
@@ -146,6 +158,7 @@ var (
 		"pt-BR": "Não foi possível extrair títulos de sessão válidos da resposta do modelo",
 		"id":    "Tidak dapat mengurai judul sesi yang valid dari respons model",
 		"vi":    "Không thể trích xuất tiêu đề phiên hợp lệ từ phản hồi của mô hình",
+		"ru":    "Не удалось извлечь корректные заголовки сеансов из ответа модели",
 	}
 	msgEmptyProxyTitles = model.LocalizedMessage{
 		"zh-CN": "本地代理响应中没有可用的标题内容",
@@ -157,6 +170,7 @@ var (
 		"pt-BR": "A resposta do proxy local não contém títulos utilizáveis",
 		"id":    "Respons proksi lokal tidak memuat judul yang dapat digunakan",
 		"vi":    "Phản hồi của proxy cục bộ không có tiêu đề dùng được",
+		"ru":    "В ответе локального прокси нет подходящих заголовков",
 	}
 	msgInvalidProxyTitles = model.LocalizedMessage{
 		"zh-CN": "未能从本地代理响应中解析出有效标题",
@@ -168,6 +182,7 @@ var (
 		"pt-BR": "Não foi possível extrair títulos de sessão válidos da resposta do proxy local",
 		"id":    "Tidak dapat mengurai judul sesi yang valid dari respons proksi lokal",
 		"vi":    "Không thể trích xuất tiêu đề phiên hợp lệ từ phản hồi của proxy cục bộ",
+		"ru":    "Не удалось извлечь корректные заголовки сеансов из ответа локального прокси",
 	}
 
 	msgGatewayNotRunning = model.LocalizedMessage{
@@ -180,6 +195,7 @@ var (
 		"pt-BR": "O gateway do proxy local está parado e não pode chamar o modelo %s; inicie o gateway ou %s",
 		"id":    "Gateway proksi lokal tidak berjalan, model %s tidak dapat dipanggil; jalankan gateway atau %s",
 		"vi":    "Cổng proxy cục bộ chưa chạy, không thể gọi mô hình %s; hãy khởi động cổng hoặc %s",
+		"ru":    "Локальный прокси-шлюз не запущен, вызов модели %s невозможен; запустите шлюз или %s",
 	}
 	msgModelCallFailed = model.LocalizedMessage{
 		"zh-CN": "模型 %s 调用失败: %w，%s",
@@ -191,6 +207,7 @@ var (
 		"pt-BR": "Falha ao chamar o modelo %s: %w; %s",
 		"id":    "Panggilan model %s gagal: %w; %s",
 		"vi":    "Gọi mô hình %s thất bại: %w; %s",
+		"ru":    "Ошибка вызова модели %s: %w; %s",
 	}
 	msgActionTimeout = model.LocalizedMessage{
 		"zh-CN": "%s超时（总上限 %d 秒），请检查网络连接或更换更快的 Flash 模型: %w",
@@ -202,6 +219,7 @@ var (
 		"pt-BR": "%s excedeu o tempo limite (%ds); verifique a rede ou tente um modelo Flash mais rápido: %w",
 		"id":    "%s kehabisan waktu (batas %ds); periksa jaringan atau gunakan model Flash yang lebih cepat: %w",
 		"vi":    "%s hết thời gian chờ (giới hạn %ds); hãy kiểm tra mạng hoặc dùng mô hình Flash nhanh hơn: %w",
+		"ru":    "Истекло время операции «%s» (лимит %ds); проверьте сеть или выберите более быструю модель Flash: %w",
 	}
 	msgNoAccountOrQuota = model.LocalizedMessage{
 		"zh-CN": "当前没有可用于模型 %s 的健康账号或可用配额，%s",
@@ -213,6 +231,7 @@ var (
 		"pt-BR": "Não há contas em condições de uso nem cota disponível para o modelo %s; %s",
 		"id":    "Tidak ada akun yang siap digunakan atau kuota yang tersedia untuk model %s; %s",
 		"vi":    "Không có tài khoản đủ điều kiện hoặc hạn mức khả dụng cho mô hình %s; %s",
+		"ru":    "Нет доступных аккаунтов или квоты для модели %s; %s",
 	}
 	msgRequestFailed = model.LocalizedMessage{
 		"zh-CN": "%s请求失败: %w",
@@ -224,6 +243,7 @@ var (
 		"pt-BR": "Falha na solicitação de %s: %w",
 		"id":    "Permintaan %s gagal: %w",
 		"vi":    "Yêu cầu %s thất bại: %w",
+		"ru":    "Ошибка запроса «%s»: %w",
 	}
 	msgProxyRequestFailed = model.LocalizedMessage{
 		"zh-CN": "本地代理%s请求失败: %w",
@@ -235,6 +255,7 @@ var (
 		"pt-BR": "Falha na solicitação de %s ao proxy local: %w",
 		"id":    "Permintaan %s ke proksi lokal gagal: %w",
 		"vi":    "Yêu cầu %s qua proxy cục bộ thất bại: %w",
+		"ru":    "Ошибка запроса «%s» через локальный прокси: %w",
 	}
 	msgUpstreamHTTPError = model.LocalizedMessage{
 		"zh-CN": "上游返回 HTTP %d: %s",
@@ -246,6 +267,7 @@ var (
 		"pt-BR": "O servidor de origem retornou HTTP %d: %s",
 		"id":    "Server hulu mengembalikan HTTP %d: %s",
 		"vi":    "Máy chủ thượng nguồn trả về HTTP %d: %s",
+		"ru":    "Внешний сервер вернул HTTP %d: %s",
 	}
 	msgProxyHTTPError = model.LocalizedMessage{
 		"zh-CN": "本地代理返回 HTTP %d: %s",
@@ -257,6 +279,7 @@ var (
 		"pt-BR": "O proxy local retornou HTTP %d: %s",
 		"id":    "Proksi lokal mengembalikan HTTP %d: %s",
 		"vi":    "Proxy cục bộ trả về HTTP %d: %s",
+		"ru":    "Локальный прокси вернул HTTP %d: %s",
 	}
 	msgResponseTooLarge = model.LocalizedMessage{
 		"zh-CN": "%s响应超过 %d 字节上限",
@@ -268,6 +291,7 @@ var (
 		"pt-BR": "A resposta de %s excedeu o limite de %d bytes",
 		"id":    "Respons %s melebihi batas %d byte",
 		"vi":    "Phản hồi %s vượt giới hạn %d byte",
+		"ru":    "Ответ «%s» превысил лимит %d байт",
 	}
 	msgProxyResponseTooLarge = model.LocalizedMessage{
 		"zh-CN": "本地代理%s响应超过 %d 字节上限",
@@ -279,5 +303,6 @@ var (
 		"pt-BR": "A resposta de %s do proxy local excedeu o limite de %d bytes",
 		"id":    "Respons %s dari proksi lokal melebihi batas %d byte",
 		"vi":    "Phản hồi %s từ proxy cục bộ vượt giới hạn %d byte",
+		"ru":    "Ответ «%s» от локального прокси превысил лимит %d байт",
 	}
 )

@@ -22,6 +22,7 @@ var (
 		"pt-BR": "Chamada de ferramenta",
 		"id":    "Panggilan alat",
 		"vi":    "Gọi công cụ",
+		"ru":    "Вызов инструмента",
 	}
 	msgBackgroundTask = LocalizedMessage{
 		"zh-CN": "后台任务",
@@ -33,6 +34,7 @@ var (
 		"pt-BR": "Tarefa em segundo plano",
 		"id":    "Tugas latar belakang",
 		"vi":    "Tác vụ nền",
+		"ru":    "Фоновая задача",
 	}
 	msgBackgroundTasks = PluralMessage{
 		"zh-CN": {Other: "%d 后台任务"},
@@ -44,6 +46,7 @@ var (
 		"pt-BR": {One: "%d tarefa em segundo plano", Other: "%d tarefas em segundo plano"},
 		"id":    {Other: "%d tugas latar belakang"},
 		"vi":    {Other: "%d tác vụ nền"},
+		"ru":    {One: "%d фоновая задача", Few: "%d фоновые задачи", Other: "%d фоновых задач"},
 	}
 )
 

@@ -13,6 +13,7 @@ var (
 		"pt-BR": "As ações de arquivos da conversa estão desativadas",
 		"id":    "Tindakan file chat dinonaktifkan",
 		"vi":    "Thao tác tệp trong trò chuyện đã tắt",
+		"ru":    "Действия с файлами в чате отключены",
 	}
 	msgInvalidFilePath = model.LocalizedMessage{
 		"zh-CN": "无效的本地文件路径",
@@ -24,6 +25,7 @@ var (
 		"pt-BR": "Caminho de arquivo local inválido",
 		"id":    "Jalur file lokal tidak valid",
 		"vi":    "Đường dẫn tệp cục bộ không hợp lệ",
+		"ru":    "Некорректный путь к локальному файлу",
 	}
 	msgFolder = model.LocalizedMessage{
 		"zh-CN": "文件夹",
@@ -35,6 +37,7 @@ var (
 		"pt-BR": "Pasta",
 		"id":    "Folder",
 		"vi":    "Thư mục",
+		"ru":    "Папка",
 	}
 	msgFileExplorer = model.LocalizedMessage{
 		"zh-CN": "文件资源管理器",
@@ -46,6 +49,7 @@ var (
 		"pt-BR": "Explorador de Arquivos",
 		"id":    "Penjelajah File",
 		"vi":    "Trình khám phá tệp",
+		"ru":    "Проводник",
 	}
 	msgFileManager = model.LocalizedMessage{
 		"zh-CN": "文件管理器",
@@ -57,6 +61,7 @@ var (
 		"pt-BR": "Gerenciador de arquivos",
 		"id":    "Pengelola file",
 		"vi":    "Trình quản lý tệp",
+		"ru":    "Файловый менеджер",
 	}
 	msgOpenExecutableManually = model.LocalizedMessage{
 		"zh-CN": "安全保护：可执行文件请通过文件管理器手动打开",
@@ -68,6 +73,7 @@ var (
 		"pt-BR": "Por segurança, abra os executáveis manualmente pelo gerenciador de arquivos",
 		"id":    "Demi keamanan, buka file yang dapat dieksekusi secara manual lewat pengelola file",
 		"vi":    "Vì lý do bảo mật, hãy mở tệp thực thi theo cách thủ công từ trình quản lý tệp",
+		"ru":    "В целях безопасности открывайте исполняемые файлы вручную через файловый менеджер",
 	}
 	msgNoFilesToCopy = model.LocalizedMessage{
 		"zh-CN": "没有可复制的本地文件",
@@ -79,6 +85,7 @@ var (
 		"pt-BR": "Não há arquivos locais válidos para copiar",
 		"id":    "Tidak ada file lokal valid untuk disalin",
 		"vi":    "Không có tệp cục bộ hợp lệ để sao chép",
+		"ru":    "Нет подходящих локальных файлов для копирования",
 	}
 	msgCopyFilesFailed = model.LocalizedMessage{
 		"zh-CN": "批量复制文件失败: %s",
@@ -90,6 +97,7 @@ var (
 		"pt-BR": "Não foi possível copiar os arquivos: %s",
 		"id":    "Gagal menyalin file: %s",
 		"vi":    "Không thể sao chép các tệp: %s",
+		"ru":    "Не удалось скопировать файлы: %s",
 	}
 	msgFilesCopied = model.PluralMessage{
 		"zh-CN": {Other: "已复制 %d 个文件，可直接粘贴"},
@@ -101,6 +109,7 @@ var (
 		"pt-BR": {One: "%d arquivo copiado para a área de transferência", Other: "%d arquivos copiados para a área de transferência"},
 		"id":    {Other: "%d file disalin ke papan klip"},
 		"vi":    {Other: "Đã sao chép %d tệp vào bảng nhớ tạm"},
+		"ru":    {One: "Скопирован %d файл в буфер обмена", Few: "Скопировано %d файла в буфер обмена", Other: "Скопировано %d файлов в буфер обмена"},
 	}
 	msgCopyPathFailed = model.LocalizedMessage{
 		"zh-CN": "复制路径失败: %s",
@@ -112,6 +121,7 @@ var (
 		"pt-BR": "Não foi possível copiar o caminho: %s",
 		"id":    "Gagal menyalin jalur: %s",
 		"vi":    "Không thể sao chép đường dẫn: %s",
+		"ru":    "Не удалось скопировать путь: %s",
 	}
 	msgPathCopied = model.LocalizedMessage{
 		"zh-CN": "已复制路径",
@@ -123,6 +133,7 @@ var (
 		"pt-BR": "Caminho copiado",
 		"id":    "Jalur disalin",
 		"vi":    "Đã sao chép đường dẫn",
+		"ru":    "Путь скопирован",
 	}
 	msgFileNotFound = model.LocalizedMessage{
 		"zh-CN": "找不到本地文件: %s",
@@ -134,6 +145,7 @@ var (
 		"pt-BR": "Arquivo não encontrado: %s",
 		"id":    "File tidak ditemukan: %s",
 		"vi":    "Không tìm thấy tệp: %s",
+		"ru":    "Файл не найден: %s",
 	}
 	msgUnsupportedFileAction = model.LocalizedMessage{
 		"zh-CN": "不支持的文件操作: %s",
@@ -145,6 +157,7 @@ var (
 		"pt-BR": "Ação de arquivo não suportada: %s",
 		"id":    "Tindakan file tidak didukung: %s",
 		"vi":    "Thao tác tệp không được hỗ trợ: %s",
+		"ru":    "Неподдерживаемое действие с файлом: %s",
 	}
 
 	msgRevealFailed = model.LocalizedMessage{
@@ -157,6 +170,7 @@ var (
 		"pt-BR": "Não foi possível mostrar o arquivo: %s",
 		"id":    "Gagal menampilkan lokasi file: %s",
 		"vi":    "Không thể hiển thị vị trí tệp: %s",
+		"ru":    "Не удалось показать файл: %s",
 	}
 	msgFileRevealed = model.LocalizedMessage{
 		"zh-CN": "已在%s中显示",
@@ -168,6 +182,7 @@ var (
 		"pt-BR": "Mostrado em %s",
 		"id":    "Ditampilkan di %s",
 		"vi":    "Đã hiển thị trong %s",
+		"ru":    "Показано в %s",
 	}
 	msgExecutionBlocked = model.LocalizedMessage{
 		"zh-CN": "出于安全考虑已拦截直接运行",
@@ -179,6 +194,7 @@ var (
 		"pt-BR": "Execução direta bloqueada por segurança",
 		"id":    "Eksekusi langsung diblokir demi keamanan",
 		"vi":    "Đã chặn chạy trực tiếp vì lý do bảo mật",
+		"ru":    "Прямой запуск заблокирован в целях безопасности",
 	}
 	msgRevealedInstead = model.LocalizedMessage{
 		"zh-CN": "安全保护：未直接运行，已在%s中定位",
@@ -190,6 +206,7 @@ var (
 		"pt-BR": "Por segurança, mostrado em %s sem executar",
 		"id":    "Demi keamanan, ditampilkan di %s tanpa dijalankan",
 		"vi":    "Vì lý do bảo mật, đã hiển thị trong %s thay vì chạy tệp",
+		"ru":    "В целях безопасности файл показан в %s без запуска",
 	}
 	msgAppNotAllowed = model.LocalizedMessage{
 		"zh-CN": "所选打开方式不在本机关联应用列表中",
@@ -201,6 +218,7 @@ var (
 		"pt-BR": "O aplicativo selecionado não está associado a este arquivo",
 		"id":    "Aplikasi terpilih tidak terdaftar untuk membuka file ini",
 		"vi":    "Ứng dụng đã chọn không được phép mở tệp này",
+		"ru":    "Выбранное приложение не связано с этим файлом",
 	}
 	msgOpenFailed = model.LocalizedMessage{
 		"zh-CN": "打开失败: %s",
@@ -212,6 +230,7 @@ var (
 		"pt-BR": "Não foi possível abrir: %s",
 		"id":    "Gagal membuka: %s",
 		"vi":    "Không thể mở: %s",
+		"ru":    "Не удалось открыть: %s",
 	}
 	msgOpenedInApp = model.LocalizedMessage{
 		"zh-CN": "已在 %s 中打开",
@@ -223,6 +242,7 @@ var (
 		"pt-BR": "Aberto em %s",
 		"id":    "Dibuka di %s",
 		"vi":    "Đã mở trong %s",
+		"ru":    "Открыто в %s",
 	}
 	msgOpenFileFailed = model.LocalizedMessage{
 		"zh-CN": "打开文件失败: %s",
@@ -234,6 +254,7 @@ var (
 		"pt-BR": "Não foi possível abrir o arquivo: %s",
 		"id":    "Gagal membuka file: %s",
 		"vi":    "Không thể mở tệp: %s",
+		"ru":    "Не удалось открыть файл: %s",
 	}
 	msgFileOpened = model.LocalizedMessage{
 		"zh-CN": "已打开: %s",
@@ -245,6 +266,7 @@ var (
 		"pt-BR": "Aberto: %s",
 		"id":    "Dibuka: %s",
 		"vi":    "Đã mở: %s",
+		"ru":    "Открыто: %s",
 	}
 	msgCopyFileFailed = model.LocalizedMessage{
 		"zh-CN": "复制文件失败: %s",
@@ -256,6 +278,7 @@ var (
 		"pt-BR": "Não foi possível copiar o arquivo: %s",
 		"id":    "Gagal menyalin file: %s",
 		"vi":    "Không thể sao chép tệp: %s",
+		"ru":    "Не удалось скопировать файл: %s",
 	}
 	msgFileCopied = model.LocalizedMessage{
 		"zh-CN": "已复制文件，可直接粘贴",
@@ -267,6 +290,7 @@ var (
 		"pt-BR": "Arquivo copiado para a área de transferência",
 		"id":    "File disalin ke papan klip",
 		"vi":    "Đã sao chép tệp vào bảng nhớ tạm",
+		"ru":    "Файл скопирован в буфер обмена",
 	}
 	msgReadContentFailed = model.LocalizedMessage{
 		"zh-CN": "读取文件内容失败: %s",
@@ -278,6 +302,7 @@ var (
 		"pt-BR": "Não foi possível ler o arquivo: %s",
 		"id":    "Gagal membaca file: %s",
 		"vi":    "Không thể đọc tệp: %s",
+		"ru":    "Не удалось прочитать файл: %s",
 	}
 	msgCopyContentFailed = model.LocalizedMessage{
 		"zh-CN": "复制文件内容失败: %s",
@@ -289,6 +314,7 @@ var (
 		"pt-BR": "Não foi possível copiar o conteúdo: %s",
 		"id":    "Gagal menyalin isi: %s",
 		"vi":    "Không thể sao chép nội dung: %s",
+		"ru":    "Не удалось скопировать содержимое: %s",
 	}
 	msgContentCopied = model.LocalizedMessage{
 		"zh-CN": "已复制文件内容",
@@ -300,6 +326,7 @@ var (
 		"pt-BR": "Conteúdo do arquivo copiado",
 		"id":    "Isi file disalin",
 		"vi":    "Đã sao chép nội dung tệp",
+		"ru":    "Содержимое файла скопировано",
 	}
 
 	msgSaveAs = model.LocalizedMessage{
@@ -312,6 +339,7 @@ var (
 		"pt-BR": "Salvar como...",
 		"id":    "Simpan sebagai...",
 		"vi":    "Lưu thành...",
+		"ru":    "Сохранить как...",
 	}
 	msgSaveAsBusy = model.LocalizedMessage{
 		"zh-CN": "已有另存为窗口正在打开",
@@ -323,6 +351,7 @@ var (
 		"pt-BR": "Já existe uma janela Salvar como aberta",
 		"id":    "Dialog Simpan sebagai sudah terbuka",
 		"vi":    "Hộp thoại Lưu thành đã mở",
+		"ru":    "Окно «Сохранить как» уже открыто",
 	}
 	msgSaveAsFailed = model.LocalizedMessage{
 		"zh-CN": "另存为失败: %s",
@@ -334,6 +363,7 @@ var (
 		"pt-BR": "Falha ao salvar como: %s",
 		"id":    "Gagal menyimpan sebagai: %s",
 		"vi":    "Không thể lưu thành: %s",
+		"ru":    "Не удалось сохранить как: %s",
 	}
 	msgSaveAsCanceled = model.LocalizedMessage{
 		"zh-CN": "已取消另存为",
@@ -345,6 +375,7 @@ var (
 		"pt-BR": "Salvar como cancelado",
 		"id":    "Simpan sebagai dibatalkan",
 		"vi":    "Đã hủy lưu thành",
+		"ru":    "Сохранение под другим именем отменено",
 	}
 	msgSameDestination = model.LocalizedMessage{
 		"zh-CN": "目标与原文件相同，无需重复保存",
@@ -356,6 +387,7 @@ var (
 		"pt-BR": "O destino é igual ao arquivo original",
 		"id":    "Tujuan sama dengan file asal",
 		"vi":    "Đích trùng với tệp gốc",
+		"ru":    "Путь назначения совпадает с исходным файлом",
 	}
 	msgSaveFileFailed = model.LocalizedMessage{
 		"zh-CN": "保存文件失败: %s",
@@ -367,6 +399,7 @@ var (
 		"pt-BR": "Não foi possível salvar o arquivo: %s",
 		"id":    "Gagal menyimpan file: %s",
 		"vi":    "Không thể lưu tệp: %s",
+		"ru":    "Не удалось сохранить файл: %s",
 	}
 	msgSavedAs = model.LocalizedMessage{
 		"zh-CN": "已另存为: %s",
@@ -378,5 +411,6 @@ var (
 		"pt-BR": "Salvo como: %s",
 		"id":    "Disimpan sebagai: %s",
 		"vi":    "Đã lưu thành: %s",
+		"ru":    "Сохранено как: %s",
 	}
 )

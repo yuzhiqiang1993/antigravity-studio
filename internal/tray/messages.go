@@ -13,6 +13,7 @@ var (
 		"pt-BR": "Sess. %d",
 		"id":    "Sesi %d",
 		"vi":    "Phiên %d",
+		"ru":    "Сеансы %d",
 	}
 	msgAvgLatency = model.LocalizedMessage{
 		"zh-CN": "耗时 %.2fs",
@@ -24,6 +25,7 @@ var (
 		"pt-BR": "Dur. %.2fs",
 		"id":    "Dur. %.2fs",
 		"vi":    "TG %.2fs",
+		"ru":    "Время %.2fs",
 	}
 	msgHideWindow = model.LocalizedMessage{
 		"zh-CN": "隐藏主窗口",
@@ -35,6 +37,7 @@ var (
 		"pt-BR": "Ocultar janela principal",
 		"id":    "Sembunyikan jendela utama",
 		"vi":    "Ẩn cửa sổ chính",
+		"ru":    "Скрыть главное окно",
 	}
 	msgLightweight = model.LocalizedMessage{
 		"zh-CN": "轻量模式",
@@ -46,6 +49,7 @@ var (
 		"pt-BR": "Modo leve",
 		"id":    "Mode ringan",
 		"vi":    "Chế độ nhẹ",
+		"ru":    "Облегчённый режим",
 	}
 	msgOpenTray = model.LocalizedMessage{
 		"zh-CN": "打开托盘面板",
@@ -57,6 +61,7 @@ var (
 		"pt-BR": "Abrir painel da bandeja",
 		"id":    "Buka panel baki sistem",
 		"vi":    "Mở bảng khay hệ thống",
+		"ru":    "Открыть панель в трее",
 	}
 	msgOpenWindow = model.LocalizedMessage{
 		"zh-CN": "打开主窗口",
@@ -68,6 +73,7 @@ var (
 		"pt-BR": "Abrir janela principal",
 		"id":    "Buka jendela utama",
 		"vi":    "Mở cửa sổ chính",
+		"ru":    "Открыть главное окно",
 	}
 	msgQuit = model.LocalizedMessage{
 		"zh-CN": "退出 Antigravity Studio",
@@ -79,6 +85,7 @@ var (
 		"pt-BR": "Sair do Antigravity Studio",
 		"id":    "Keluar dari Antigravity Studio",
 		"vi":    "Thoát Antigravity Studio",
+		"ru":    "Выйти из Antigravity Studio",
 	}
 	msgRateLimited = model.LocalizedMessage{
 		"zh-CN": "官方限流",
@@ -90,6 +97,7 @@ var (
 		"pt-BR": "Limite de solicitações",
 		"id":    "Permintaan dibatasi",
 		"vi":    "Giới hạn yêu cầu",
+		"ru":    "Лимит запросов",
 	}
 	msgLowQuota = model.LocalizedMessage{
 		"zh-CN": "额度告急",
@@ -101,6 +109,7 @@ var (
 		"pt-BR": "Cota baixa",
 		"id":    "Kuota menipis",
 		"vi":    "Sắp hết hạn mức",
+		"ru":    "Квота на исходе",
 	}
 	msgStandby = model.LocalizedMessage{
 		"zh-CN": "待命中",
@@ -112,6 +121,7 @@ var (
 		"pt-BR": "Em espera",
 		"id":    "Siaga",
 		"vi":    "Chờ",
+		"ru":    "Ожидание",
 	}
 	msgProxyNotReady = model.LocalizedMessage{
 		"zh-CN": "代理未就绪",
@@ -123,6 +133,7 @@ var (
 		"pt-BR": "Gateway não está pronto",
 		"id":    "Gateway belum siap",
 		"vi":    "Cổng chưa sẵn sàng",
+		"ru":    "Шлюз не готов",
 	}
 	msgPoolCount = model.PluralMessage{
 		"zh-CN": {Other: "%s (%d 个账号)"},
@@ -134,6 +145,7 @@ var (
 		"pt-BR": {One: "%s (%d conta)", Other: "%s (%d contas)"},
 		"id":    {Other: "%s (%d akun)"},
 		"vi":    {Other: "%s (%d tài khoản)"},
+		"ru":    {One: "%s (%d аккаунт)", Few: "%s (%d аккаунта)", Other: "%s (%d аккаунтов)"},
 	}
 	msgSessions = model.PluralMessage{
 		"zh-CN": {Other: "%d 个会话"},
@@ -145,6 +157,7 @@ var (
 		"pt-BR": {One: "%d sessão", Other: "%d sessões"},
 		"id":    {Other: "%d sesi"},
 		"vi":    {Other: "%d phiên"},
+		"ru":    {One: "%d сеанс", Few: "%d сеанса", Other: "%d сеансов"},
 	}
 	msgCooldown = model.LocalizedMessage{
 		"zh-CN": "429 冷却中",
@@ -156,6 +169,7 @@ var (
 		"pt-BR": "Espera por 429",
 		"id":    "Jeda 429",
 		"vi":    "Chờ sau lỗi 429",
+		"ru":    "Пауза после 429",
 	}
 	msgLatency = model.LocalizedMessage{
 		"zh-CN": "耗时 %.2fs",
@@ -167,5 +181,6 @@ var (
 		"pt-BR": "Duração %.2fs",
 		"id":    "Durasi %.2fs",
 		"vi":    "Thời gian %.2fs",
+		"ru":    "Длительность %.2fs",
 	}
 )

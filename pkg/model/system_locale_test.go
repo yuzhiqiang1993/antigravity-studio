@@ -24,6 +24,7 @@ func TestResolveStudioDefaultLanguage(t *testing.T) {
 		{"pt-PT", "pt-BR"},
 		{"id_ID.UTF-8", "id"},
 		{"vi-VN", "vi"},
+		{"ru_RU.UTF-8", "ru"},
 		{"fr-FR", "en-US"},
 		{"", "en-US"},
 	}
@@ -63,6 +64,7 @@ func TestPluralMessage(t *testing.T) {
 	message := PluralMessage{
 		"en-US": {One: "file", Other: "files"},
 		"zh-CN": {Other: "个文件"},
+		"ru":    {One: "файл", Few: "файла", Other: "файлов"},
 		"es":    {One: "archivo", Other: "archivos"},
 		"pt-BR": {One: "arquivo", Other: "arquivos"},
 	}
@@ -74,6 +76,8 @@ func TestPluralMessage(t *testing.T) {
 		{"en-GB", 1, "file"}, {"en-US", 0, "files"}, {"en-US", 21, "files"},
 		{"es-AR", 1, "archivo"}, {"es", 0, "archivos"},
 		{"pt", 0, "arquivo"}, {"pt-BR", 1, "arquivo"}, {"pt-BR", 1001, "arquivos"},
+		{"ru-RU", 1, "файл"}, {"ru", 2, "файла"}, {"ru", 5, "файлов"},
+		{"ru", 11, "файлов"}, {"ru", 21, "файл"}, {"ru", 22, "файла"}, {"ru", 101, "файл"},
 		{"ja", 1, "file"}, {"zh-CN", 1, "个文件"}, {"zh-CN", 2, "个文件"},
 	} {
 		if got := message.Text(tc.tag, tc.count); got != tc.want {

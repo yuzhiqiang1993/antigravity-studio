@@ -13,5 +13,6 @@ var (
 		"pt-BR": "O manipulador do Studio Bridge não está pronto",
 		"id":    "Penangan Studio Bridge belum siap",
 		"vi":    "Trình xử lý Studio Bridge chưa sẵn sàng",
+		"ru":    "Обработчик Studio Bridge не готов",
 	}
 )
