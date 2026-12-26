@@ -162,11 +162,11 @@ func ResolveParentSessionID(s *Deps, rawSessionID, extraJSON string) (parentConv
 		return "", cleanChildID
 	}
 
-	normParent, ok := NormalizeConversationID(resolvedParent)
+	normParent, ok := model.NormalizeConversationID(resolvedParent)
 	if !ok || normParent == "" || normParent == cleanChildID {
 		return "", cleanChildID
 	}
-	if normChild, childOK := NormalizeConversationID(cleanChildID); childOK && normChild != "" {
+	if normChild, childOK := model.NormalizeConversationID(cleanChildID); childOK && normChild != "" {
 		cleanChildID = normChild
 	}
 	return normParent, cleanChildID

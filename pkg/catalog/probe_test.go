@@ -408,6 +408,17 @@ func TestProbePreservesCatalogIdentityAcrossEquivalentJSON(t *testing.T) {
 	}
 }
 
+func BenchmarkReadIdentitySnapshot(b *testing.B) {
+	body := benchmarkCatalog(128)
+	b.ReportAllocs()
+	for b.Loop() {
+		snap, identities := ParseCatalog(body)
+		if len(snap.Models) != 112 || len(identities) != 128 {
+			b.Fatal("可见目录与身份条目不匹配")
+		}
+	}
+}
+
 func benchmarkCatalog(count int) string {
 	var models strings.Builder
 	models.WriteString(`{"response":{"models":{`)

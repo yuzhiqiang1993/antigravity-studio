@@ -55,7 +55,7 @@ func drainHUDPushQueue(ch <-chan string, firstID string) (queuedIDs []string, ha
 	queuedIDs = make([]string, 0, 4)
 	seenIDs := make(map[string]struct{}, 4)
 	recordQueued := func(raw string) {
-		clean, ok := NormalizeConversationID(raw)
+		clean, ok := model.NormalizeConversationID(raw)
 		if !ok || clean == "" {
 			hasRefreshSignal = true
 			return
@@ -77,15 +77,15 @@ func drainHUDPushQueue(ch <-chan string, firstID string) (queuedIDs []string, ha
 }
 
 func broadcastHUDRefreshSignal(s *Deps) {
-	refreshPayload, err := json.Marshal(&model.ComposerHUDMetrics{
-		Language:         CurrentLanguage(s.ConfigStore),
-		RequestRefresh:   true,
-		OptimizeStyle:    model.PromptOptimizeStyleConcise,
-		OptimizeModel:    CurrentOptimizeModel(s.ConfigStore),
-		OptimizeCustom:   HasCustomOptimizePrompt(s.ConfigStore),
-		OptimizeShortcut: CurrentOptimizeShortcut(s.ConfigStore),
-		UpdatedAt:        time.Now().UnixMilli(),
-	})
+	cfg := s.ConfigStore.ReadOnlySnapshot()
+	metrics := &model.ComposerHUDMetrics{
+		Language:       hudLanguage(cfg),
+		RequestRefresh: true,
+		OptimizeStyle:  model.PromptOptimizeStyleConcise,
+		UpdatedAt:      time.Now().UnixMilli(),
+	}
+	applyOptimizeConfig(metrics, cfg)
+	refreshPayload, err := json.Marshal(metrics)
 	if err == nil {
 		s.CDPManager.BroadcastMetrics(string(refreshPayload))
 	}
@@ -121,7 +121,7 @@ func NotifyActivityLogged(s *Deps, record *model.ActivityLog) {
 			return
 		}
 	}
-	convID, ok := NormalizeConversationID(rawID)
+	convID, ok := model.NormalizeConversationID(rawID)
 	if !ok || convID == "" {
 		return
 	}
@@ -296,7 +296,7 @@ func groupHUDInFlightSessions(s *Deps, sessions []model.ActiveSessionNodeState) 
 				continue
 			}
 		}
-		convID, ok := NormalizeConversationID(sess.SessionID)
+		convID, ok := model.NormalizeConversationID(sess.SessionID)
 		if !ok || convID == "" {
 			continue
 		}

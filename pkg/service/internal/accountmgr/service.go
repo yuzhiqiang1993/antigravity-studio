@@ -5,10 +5,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/account"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/ownership"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
@@ -35,10 +32,8 @@ type Service struct {
 	Wake                  *auth.AccountWakeRunner
 	Screening             *auth.ClaudeScreeningService
 	HostSync              *account.HostAccountSyncService
-	Processes             *host.ProcessManager
-	Ownership             *ownership.HostOwnershipStore
-	Credentials           *account.SystemCredentials
-	Catalog               *catalog.Probe
+	NewSwitchCoordinator  func() *account.AccountSwitchCoordinator
+	VisibleModels         func() []model.OfficialCatalogModel
 	Events                Events
 	Sync                  *syncmgr.Coordinator
 	Tasks                 *lifecycle.Group

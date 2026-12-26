@@ -116,7 +116,7 @@ func parseLocalStepCandidateRow(row store.LocalStepActivityRow) (string, bool, l
 		cid = strings.TrimSpace(child)
 		isSub = true
 	}
-	norm, ok := NormalizeConversationID(cid)
+	norm, ok := model.NormalizeConversationID(cid)
 	if !ok || norm == "" {
 		return "", false, localSessionCandidate{}
 	}
@@ -163,7 +163,7 @@ func mergeNotFullyIdleCandidates(
 	}
 	var missing []string
 	summarySnap.ForEachNotFullyIdle(func(cid string, _ session.SummaryDBConversationState) {
-		norm, ok := NormalizeConversationID(cid)
+		norm, ok := model.NormalizeConversationID(cid)
 		if !ok || norm == "" || inBase[norm] {
 			return
 		}

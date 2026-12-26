@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auxiliary"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
@@ -28,8 +27,8 @@ func WithHost(ctx context.Context, hostType model.HostType) context.Context {
 
 func promptOptimizeClientSource(ctx context.Context) string {
 	if h, ok := ctx.Value(promptOptimizeHostKey{}).(model.HostType); ok {
-		if normalized, valid := host.NormalizeCDPHostType(h); valid {
-			return host.CDPHostDisplayName(normalized)
+		if normalized, valid := model.NormalizeCDPHostType(h); valid {
+			return model.HostDisplayName(normalized)
 		}
 	}
 	return "Studio"

@@ -93,6 +93,38 @@ func TestRelayConfigNormalizesAndPersists(t *testing.T) {
 	}
 }
 
+func TestOverviewRelayStrategy(t *testing.T) {
+	svc, _ := newRelayConfigService(t)
+	t.Cleanup(svc.accountPool.Close)
+	for _, tc := range []struct {
+		enabled bool
+		runtime string
+		want    string
+	}{
+		{false, model.StrategyRoundRobin, model.SchedulingDisabledLabel(model.LanguageChinese)},
+		{true, model.StrategyRoundRobin, model.SelectionStrategyLabel(model.StrategyRoundRobin, model.LanguageChinese)},
+		{true, "UNKNOWN", model.SelectionStrategyLabel(model.StrategyFailoverRelay, model.LanguageChinese)},
+	} {
+		if err := svc.configStore.Update(func(cfg *model.AppConfig) error {
+			cfg.Language = model.LanguageChinese
+			cfg.AccountPoolRelayConfig.Enabled = tc.enabled
+			cfg.AccountPoolRelayConfig.Strategy = model.StrategyStickySession
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		svc.accountPool = pool.NewAccountPool(svc.accountStore, pool.WithStrategy(tc.runtime))
+		t.Cleanup(svc.accountPool.Close)
+		overview, err := svc.GetOverviewData()
+		if err != nil || overview.RoutingStrategyName != tc.want {
+			t.Fatalf("GetOverviewData = %+v, %v, want %q", overview, err, tc.want)
+		}
+		if summary := svc.GetSummary(); summary.Strategy != tc.want || summary.AccountCount != 2 || summary.RelayPoolCount != 2 {
+			t.Fatalf("GetSummary = %+v, want %q and two pool members", summary, tc.want)
+		}
+	}
+}
+
 func TestRelayConfigRejectsInvalidAndFailedWrites(t *testing.T) {
 	svc, paths := newRelayConfigService(t)
 	before := svc.GetConfig()

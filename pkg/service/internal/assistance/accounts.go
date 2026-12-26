@@ -47,13 +47,17 @@ func (s *Service) selectOfficialAccount(
 		relayCfg = cfg.AccountPoolRelayConfig
 		lang = cfg.Language
 	}
-	allAccounts := s.Accounts.GetAccounts()
-	quotas := s.Accounts.GetQuotas()
-	activeID := strings.TrimSpace(s.Accounts.GetActiveAccountID())
+	quotas := s.Accounts.QuotasSnapshotReadOnly()
 	hostType, hostEmail, hostKnown := s.resolveHost(ctx)
 
+	if relayCfg.Enabled && s.Pool != nil {
+		return s.selectViaPool(ctx, s.Accounts.AccountsSnapshotReadOnly(), quotas, modelID, sessionID, clientSource, hostType, hostEmail, hostKnown, lang)
+	}
+
+	// 只有本地回退路径会原地过滤和刷新账号，不能把已发布的只读切片传给它。
+	activeID := strings.TrimSpace(s.Accounts.GetActiveAccountID())
+	baseAccounts := filterOptimizeBaseAccounts(s.Accounts.GetAccounts(), quotas)
 	if !relayCfg.Enabled {
-		baseAccounts := filterOptimizeBaseAccounts(allAccounts, quotas)
 		scoped, reason := s.hostLockedAccounts(baseAccounts, hostType, hostEmail, hostKnown, activeID, lang)
 		if len(scoped) == 0 {
 			return accountSelection{quotas: quotas, noAccountReason: reason, hostAccountEmail: hostEmail}
@@ -81,11 +85,6 @@ func (s *Service) selectOfficialAccount(
 		}
 	}
 
-	if s.Pool != nil {
-		return s.selectViaPool(ctx, allAccounts, quotas, modelID, sessionID, clientSource, hostType, hostEmail, hostKnown, lang)
-	}
-
-	baseAccounts := filterOptimizeBaseAccounts(allAccounts, quotas)
 	if len(baseAccounts) == 0 {
 		return accountSelection{quotas: quotas, hostAccountEmail: hostEmail}
 	}
@@ -121,8 +120,7 @@ func (s *Service) selectViaPool(
 
 	freshAcc, ok := s.freshAccount(ctx, *decision.SelectedAccount)
 	if !ok {
-		s.releaseReservation(decision.Reservation)
-		decision.Reservation = nil
+		s.releaseReservation(takeReservation(decision))
 		return accountSelection{
 			quotas:           quotas,
 			hostAccountEmail: dCtx.HostAccountEmail,

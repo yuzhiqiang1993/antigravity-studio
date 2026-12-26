@@ -14,7 +14,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/inflight"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hostroute"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -192,9 +191,26 @@ func TestHUDContextPreservesWorkingLimitOverPhysicalFallback(t *testing.T) {
 			ModelID:              "gemini-4-neon-high",
 		},
 	}
-	applyDirectHostHUDOverride(&Deps{Sessions: session.NewReader(), ConfigStore: cfgStore, CatalogProbe: probe, HostSup: &hostroute.HostSupervisor{}}, context.Background(), model.HostTypeIDE, "conv-1", directMetrics, "Orchestrator Gemini 4 Neon High", 1_000_000, "zh-CN")
+	applyDirectHostHUDOverride(&Deps{Sessions: session.NewReader(), ConfigStore: cfgStore, CatalogProbe: probe}, context.Background(), model.HostTypeIDE, "conv-1", directMetrics, "Orchestrator Gemini 4 Neon High", 1_000_000, "zh-CN")
 	if directMetrics.Context.LimitTokens != 896_000 || directMetrics.Context.LimitKind != requestctx.LimitKindOfficialCompression {
 		t.Fatalf("direct host override clobbered working limit with dom/physical: %+v", directMetrics.Context)
+	}
+}
+
+func TestHUDDirectHostOfflineBlocksCredentialFallback(t *testing.T) {
+	deps := &Deps{}
+	if isHUDHostDirect(deps, t.Context(), model.HostTypeApp, "") {
+		t.Fatal("缺少宿主观测时不应假定直连")
+	}
+	deps.ObservedHosts = func() []model.HostDetailedStatus {
+		return []model.HostDetailedStatus{{Type: model.HostTypeApp, ActiveEmail: new("stale@example.test")}}
+	}
+	deps.ReadConfiguredHostEmail = func(context.Context, model.HostType) string {
+		t.Fatal("已观测到宿主离线，不应回退读取本地凭据")
+		return ""
+	}
+	if email, acc := resolveDirectHostHUDAccount(deps, t.Context(), model.HostTypeApp, ""); email != "" || acc != nil {
+		t.Fatal("离线宿主不应使用上次观测到的邮箱")
 	}
 }
 

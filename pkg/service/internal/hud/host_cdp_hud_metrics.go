@@ -23,18 +23,15 @@ func BuildMetrics(
 		ctx = context.Background()
 	}
 	style := model.PromptOptimizeStyleConcise
-	cfgStore := s.ConfigStore
-	optModel := CurrentOptimizeModel(cfgStore)
-	optCustom := HasCustomOptimizePrompt(cfgStore)
-	optShortcut := CurrentOptimizeShortcut(cfgStore)
-	lang := CurrentLanguage(cfgStore)
+	cfg := s.ConfigStore.ReadOnlySnapshot()
+	lang := hudLanguage(cfg)
 	started := time.Now()
 	nowMs := started.UnixMilli()
 	var configRevision int64
-	if cfgStore != nil {
-		configRevision = cfgStore.ReadOnlySnapshot().ConfigRevision
+	if cfg != nil {
+		configRevision = cfg.ConfigRevision
 	}
-	convID, ok := NormalizeConversationID(conversationID)
+	convID, ok := model.NormalizeConversationID(conversationID)
 	if !ok || convID == "" {
 		out := buildEmptyComposerHUDMetrics("", style, lang, nowMs)
 		family := resolveHUDQuotaFamilyFromModel(resolveHUDDOMModelID(s.CatalogProbe, s.ConfigStore, domModelLabel))
@@ -43,9 +40,7 @@ func BuildMetrics(
 			out.Quota.ActiveFamily = family
 		}
 		out.PoolQuota = buildHUDPoolQuota(s, ctx, hostType, "", out, family, nowMs/1000)
-		out.OptimizeModel = optModel
-		out.OptimizeCustom = optCustom
-		out.OptimizeShortcut = optShortcut
+		applyOptimizeConfig(out, cfg)
 		return out
 	}
 
@@ -77,11 +72,11 @@ func BuildMetrics(
 	} else if out != nil {
 		out = overlayLocalActivity(s, base, convID, lang, nowMs)
 	}
-	if cfgStore == nil || cfgStore.ReadOnlySnapshot().ConfigRevision == configRevision {
+	if cfg == nil || s.ConfigStore.ReadOnlySnapshot().ConfigRevision == configRevision {
 		s.HUD.reconcileWorkingWindow(convID, out.Context, configRevision, started, hudMetricsModelIDs(out)...)
 	}
-	if out.Context != nil && cfgStore != nil {
-		out.Context.ModelDisplayName = hudContextModelName(out.Context.ModelID, cfgStore.ReadOnlySnapshot())
+	if out.Context != nil && cfg != nil {
+		out.Context.ModelDisplayName = hudContextModelName(out.Context.ModelID, cfg)
 	}
 	out.Subagents = subagents
 	out.Quota = buildComposerHUDQuotaSummary(s, ctx, hostType, convID, out, nowMs/1000)
@@ -91,9 +86,7 @@ func BuildMetrics(
 		out.Performance.SessionOutputTokens += inFlightSubTokens
 	}
 	out.Language = lang
-	out.OptimizeModel = optModel
-	out.OptimizeCustom = optCustom
-	out.OptimizeShortcut = optShortcut
+	applyOptimizeConfig(out, cfg)
 	out.UpdatedAt = nowMs
 	return out
 }

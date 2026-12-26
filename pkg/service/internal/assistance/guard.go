@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -50,7 +49,7 @@ func (h *OptimizeGuard) acquireOfficialOptimizeSlot(ctx context.Context, convID,
 	rawHost, hasHost := ctx.Value(promptOptimizeHostKey{}).(model.HostType)
 	hostType := rawHost
 	if hasHost {
-		if norm, ok := host.NormalizeCDPHostType(rawHost); ok {
+		if norm, ok := model.NormalizeCDPHostType(rawHost); ok {
 			hostType = norm
 		}
 	}

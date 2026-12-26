@@ -92,7 +92,7 @@ func (s *Bridge) handlePredictPrompt(
 	rawConvID string,
 	sinceMs, endedMs int64,
 ) (string, error) {
-	id, valid := NormalizeConversationID(rawConvID)
+	id, valid := model.NormalizeConversationID(rawConvID)
 	if !valid || id == "" || !s.predictionEnabled(hostType) || s.Predict == nil || sinceMs <= 0 {
 		return "{}", nil
 	}
@@ -128,7 +128,7 @@ func (s *Bridge) handleGetMetrics(
 	rawConvID, domCtxWin, domModelLabel, petHash string,
 ) (string, error) {
 	cfgStore := s.ConfigStore
-	convID, ok := NormalizeConversationID(rawConvID)
+	convID, ok := model.NormalizeConversationID(rawConvID)
 	if !ok {
 		return "", errors.New(msgInvalidConversationID.Text(CurrentLanguage(cfgStore)))
 	}

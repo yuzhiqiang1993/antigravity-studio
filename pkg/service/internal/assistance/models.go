@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/providers"
@@ -41,7 +39,7 @@ func (s *Service) officialOptions(cfg model.AppConfig) ([]model.TitleModelOption
 	}
 	var quotas map[string]model.AccountQuotaSnapshot
 	if s.Accounts != nil {
-		quotas = s.Accounts.GetQuotas()
+		quotas = s.Accounts.QuotasSnapshotReadOnly()
 	}
 	// 一个账号的禁用/耗尽不是全局否决；只有各有效快照均报告不可用时才隐藏。
 	quotaAvailable := map[string]bool{}
@@ -61,7 +59,7 @@ func (s *Service) officialOptions(cfg model.AppConfig) ([]model.TitleModelOption
 	}
 
 	// 目录元数据优先，包括隐藏项：旧额度快照不能重新引入已废弃、非生成或内部模型。
-	snap := s.catalogSnapshot()
+	snap := s.Catalog.IdentitySnapshot()
 	for _, m := range snap.Models {
 		id := model.NormalizeModelID(m.CatalogModelID)
 		available, reported := quotaAvailable[id]
@@ -211,24 +209,6 @@ func (s *Service) selectModel(cfg model.AppConfig, id string, purpose modelPurpo
 	return model.TitleModelOption{}, fmt.Errorf(msgPromptModelUnavailable.Text(cfg.Language), id)
 }
 
-func (s *Service) catalogSnapshot() model.OfficialCatalogSnapshot {
-	if s.Catalog.Probe != nil {
-		snap, identities := s.Catalog.Probe.ReadOnlySnapshot()
-		if len(snap.Models) > 0 {
-			snap.Models = identities // 包含隐藏条目，旧快照不得将其恢复为可选模型。
-			return snap
-		}
-	}
-	if cached, ok := s.Catalog.ReadCache(); ok {
-		snap, _ := catalog.ParseCatalogSnapshot(cached.Body)
-		snap.Models = catalog.ParseCatalogIdentityModels(cached.Body)
-		if cached.Source == s.Catalog.Source() {
-			return snap
-		}
-	}
-	return model.OfficialCatalogSnapshot{}
-}
-
 func officialOptimizeOption(id, display string) model.TitleModelOption {
 	display = model.FirstNonEmptyTrimmed(display, id)
 	group, variant := model.SplitModelName(display)
@@ -259,11 +239,11 @@ func optimizeCatalogTextModel(m model.OfficialCatalogModel) bool {
 	if m.HasFlag("disabled", "isInternal", "is_internal", "isDeprecated", "is_deprecated", "deprecated") {
 		return false
 	}
-	methods := optimizeCatalogStrings(m.RawExtra, "supportedGenerationMethods", "supported_generation_methods")
+	methods := m.ExtraStrings("supportedGenerationMethods", "supported_generation_methods")
 	if methods != nil && !model.ContainsTrimmedFold(methods, "generateContent", "streamGenerateContent") {
 		return false
 	}
-	return optimizeTextCapabilities(m.Roles, optimizeCatalogStrings(m.RawExtra, "inputModalities", "input_modalities"), optimizeCatalogStrings(m.RawExtra, "outputModalities", "output_modalities"), m.CatalogModelID, m.DisplayName, m.ProviderModelID, m.RuntimeModelID, m.CanonicalModelID)
+	return optimizeTextCapabilities(m.Roles, m.ExtraStrings("inputModalities", "input_modalities"), m.ExtraStrings("outputModalities", "output_modalities"), m.CatalogModelID, m.DisplayName, m.ProviderModelID, m.RuntimeModelID, m.CanonicalModelID)
 }
 
 // 按轻量文本用途选取，而不是按型号名字或版本号猜测延迟。
@@ -281,24 +261,6 @@ func optimizeTextCapabilities(roles, inputs, outputs []string, names ...string) 
 	}
 	// 老目录/绑定可能没有能力字段，此时才用名称识别明显的非文本模型。
 	return !model.HasNonTextTitleModality(names...)
-}
-
-func optimizeCatalogStrings(raw jsonwire.Object, keys ...string) []string {
-	for _, key := range keys {
-		if text, ok := raw.String(key); ok {
-			return []string{text}
-		}
-		if items := raw.Array(key); items != nil {
-			values := make([]string, 0, len(items))
-			for _, item := range items {
-				if text, ok := jsonwire.String(item); ok {
-					values = append(values, text)
-				}
-			}
-			return values
-		}
-	}
-	return nil
 }
 
 // AdviceModelID 动态选取网络诊断 AI 建议使用的模型（复用共享辅助模型目录），无可用模型时返回空串。

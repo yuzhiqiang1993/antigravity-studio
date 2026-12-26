@@ -270,3 +270,12 @@ func ActiveHostAccountIDs(emails []string, accounts []AccountInfo) []string {
 	}
 	return ids
 }
+
+// NormalizeCDPHostType 仅桌面宿主拥有 Composer，CLI 不参与 CDP 会话。
+func NormalizeCDPHostType(hostType HostType) (HostType, bool) {
+	norm := NormalizeCoreHostType(hostType)
+	if norm == "" || norm == HostTypeCLI {
+		return "", false
+	}
+	return norm, true
+}

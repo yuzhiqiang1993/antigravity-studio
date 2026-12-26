@@ -31,25 +31,27 @@ type catalogParseContext struct {
 //
 // - 任何解析异常都返回空快照而非 panic。
 func ParseCatalogSnapshot(body string) (model.OfficialCatalogSnapshot, error) {
-	response, entries := readCatalog(body)
-	if len(entries) == 0 {
-		return model.OfficialCatalogSnapshot{}, nil
-	}
-	snapshot, _ := buildCatalogSnapshot(response, entries, nil, nil)
+	snapshot, _ := ParseCatalog(body)
 	return snapshot, nil
 }
 
 // ParseCatalogIdentityModels 包含 isInternal 与 disabled 条目，供身份注册表学习。
 func ParseCatalogIdentityModels(body string) []model.OfficialCatalogModel {
+	_, all := ParseCatalog(body)
+	return all
+}
+
+// ParseCatalog 一次解析同时返回可见目录和完整身份，隐藏模型不进入可见列表。
+func ParseCatalog(body string) (model.OfficialCatalogSnapshot, []model.OfficialCatalogModel) {
 	response, entries := readCatalog(body)
 	if len(entries) == 0 {
-		return nil
+		return model.OfficialCatalogSnapshot{}, nil
 	}
-	_, all := buildCatalogSnapshot(response, entries, nil, nil)
+	snapshot, all := buildCatalogSnapshot(response, entries, nil, nil)
 	if len(all) == 0 {
-		return nil
+		all = nil
 	}
-	return all
+	return snapshot, all
 }
 
 func readCatalog(body string) (response, entries jsonwire.Object) {

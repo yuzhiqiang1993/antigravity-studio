@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 type cliHistoryCacheEntry struct {
@@ -339,20 +340,8 @@ func scanCLIHistoryRefIDs(ctx context.Context, f *os.File, size int64) ([]string
 	return captured, invalid, nil
 }
 
-// IsValidSessionID 过滤明显非法的会话 ID。
-func IsValidSessionID(id string) bool {
-	if len(id) < 8 || len(id) > 128 {
-		return false
-	}
-	for _, ch := range id {
-		if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
-			(ch >= '0' && ch <= '9') || ch == '-' || ch == '_' {
-			continue
-		}
-		return false
-	}
-	return true
-}
+// IsValidSessionID 保留会话读取侧的公共入口。
+func IsValidSessionID(id string) bool { return model.IsValidSessionID(id) }
 
 // SanitizeWorkspacePath 清理工作区路径。
 //

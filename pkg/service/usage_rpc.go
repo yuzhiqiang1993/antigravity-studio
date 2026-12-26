@@ -14,11 +14,9 @@ func (s *StudioService) usageReports() *reports.Usage {
 
 func (s *StudioService) overview() *reports.Overview {
 	return &reports.Overview{
-		State: &s.reports, Activity: s.activityStore, Accounts: s.accountStore, Config: s.configStore,
-		Pool: s.accountPool, Proxy: s.proxyServer, Hosts: s.GetHosts, Sessions: s.sessions, Relay: s.relay,
-		GatewayPort: s.gatewayPort, WindowVisible: s.isMainWindowVisible,
+		State: &s.reports, Activity: s.activityStore, Proxy: s.proxyServer, Relay: s.relay(),
+		Hosts: s.GetHosts, Sessions: s.sessions, GatewayPort: s.gatewayPort, WindowVisible: s.isMainWindowVisible,
 	}
-
 }
 
 // GetOverviewData 聚合全景调度驾驶舱综合状态数据。

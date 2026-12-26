@@ -7,11 +7,9 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/cdp"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hostroute"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -33,19 +31,26 @@ type Deps struct {
 	CDPManager            *cdp.CDPManager
 	CatalogProbe          *catalog.Probe
 	Paths                 *store.AppDataPaths
-	HostSup               *hostroute.HostSupervisor
 	HostManager           *host.HostManager
-	HostAccountSync       *account.HostAccountSyncService
-	SystemCredentials     *account.SystemCredentials
 	Pricing               PricingProvider
 	ParentSessionResolver func(string) string
 
+	ObservedHosts           func() []model.HostDetailedStatus
+	ActiveHostEmails        func() map[string]string
+	ReadConfiguredHostEmail func(context.Context, model.HostType) string
 	HasSessionRootsOverride bool
 	SessionRootsList        func() []session.Root
 	OpContext               func() context.Context
 	GoTracked               func(func())
 	TriggerQuotaRefresh     func(accountID string, since time.Time)
 	SkipAutoBackground      func() bool
+}
+
+func (d *Deps) observedHosts() []model.HostDetailedStatus {
+	if d == nil || d.ObservedHosts == nil {
+		return nil
+	}
+	return d.ObservedHosts()
 }
 
 func (d *Deps) currentPricingSnapshot() *store.PricingCatalog {
@@ -87,51 +92,24 @@ func (d *Deps) goTracked(fn func()) {
 
 // CurrentLanguage 返回规范化后的 HUD 显示语言（未初始化配置时按系统默认语言推导）。
 func CurrentLanguage(configStore *store.ConfigStore) string {
-	if configStore == nil {
+	return hudLanguage(configStore.ReadOnlySnapshot())
+}
+
+func hudLanguage(cfg *model.AppConfig) string {
+	if cfg == nil {
 		return store.DetectDefaultStudioLanguage()
 	}
-	if snap := configStore.ReadOnlySnapshot(); snap != nil {
-		return model.NormalizeStudioLanguage(snap.Language)
-	}
-	return store.DetectDefaultStudioLanguage()
+	return model.NormalizeStudioLanguage(cfg.Language)
 }
 
-// CurrentOptimizeModel 返回当前配置的提示词优化默认模型 ID。
-func CurrentOptimizeModel(cfgStore *store.ConfigStore) string {
-	if cfgStore == nil {
-		return ""
+func applyOptimizeConfig(out *model.ComposerHUDMetrics, cfg *model.AppConfig) {
+	if cfg == nil {
+		return
 	}
-	return model.NormalizeComposerHUDConfig(cfgStore.GetComposerConfig()).OptimizeModel
-}
-
-// HasCustomOptimizePrompt 返回用户是否在 Studio 中保存了自定义优化提示词。
-func HasCustomOptimizePrompt(cfgStore *store.ConfigStore) bool {
-	if cfgStore == nil {
-		return false
-	}
-	return model.NormalizeComposerHUDConfig(cfgStore.GetComposerConfig()).OptimizeCustomPrompt != ""
-}
-
-// CurrentOptimizeShortcut 返回规范化后的提示词优化快捷键（空表示默认 Mod+KeyP，"none" 表示禁用）。
-func CurrentOptimizeShortcut(cfgStore *store.ConfigStore) string {
-	if cfgStore == nil {
-		return ""
-	}
-	return model.NormalizeComposerHUDConfig(cfgStore.GetComposerConfig()).OptimizeShortcut
-}
-
-// NormalizeConversationID 严格校验 Composer HUD 传入的会话 ID：
-// 空字符串及前端常见占位符视为“新会话（空绑定）”返回 ("", true)；
-// 含路径穿越、分隔符或超出合法标识规范的非空值返回 ("", false)。
-func NormalizeConversationID(raw string) (string, bool) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" || isPlaceholderConversationID(trimmed) {
-		return "", true
-	}
-	if !session.IsValidSessionID(trimmed) {
-		return "", false
-	}
-	return trimmed, true
+	composer := model.NormalizeComposerHUDConfig(cfg.ComposerHUD)
+	out.OptimizeModel = composer.OptimizeModel
+	out.OptimizeCustom = composer.OptimizeCustomPrompt != ""
+	out.OptimizeShortcut = composer.OptimizeShortcut
 }
 
 // ChildConversationID 解析并规范化子代理会话 ID。
@@ -140,18 +118,9 @@ func ChildConversationID(rawID, parentID string) (string, bool) {
 	if parent, child, found := strings.Cut(cid, "::"); found && parent == parentID {
 		cid = strings.TrimSpace(child)
 	}
-	norm, ok := NormalizeConversationID(cid)
+	norm, ok := model.NormalizeConversationID(cid)
 	if !ok || norm == "" || norm == parentID {
 		return "", false
 	}
 	return norm, true
-}
-
-func isPlaceholderConversationID(id string) bool {
-	switch strings.ToLower(strings.TrimSpace(id)) {
-	case "", "conversation", "new", "new-chat", "new_chat", "default", "placeholder", "null", "undefined":
-		return true
-	default:
-		return false
-	}
 }
