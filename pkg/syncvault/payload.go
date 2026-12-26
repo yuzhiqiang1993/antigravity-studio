@@ -72,6 +72,7 @@ type AccountShard struct {
 	SortOrder        int                       `json:"sort_order,omitempty"`
 	AddedAt          int64                     `json:"added_at,omitempty"`
 	ProxyConfig      *model.AccountProxyConfig `json:"proxy_config,omitempty"`
+	Browser          *AccountBrowser           `json:"browser,omitempty"`
 	UpdatedAt        int64                     `json:"updated_at"`
 	DeletedAt        int64                     `json:"deleted_at,omitempty"`
 	UpdatedByMachine string                    `json:"updated_by_machine,omitempty"`
@@ -122,6 +123,7 @@ type MachineWatermarkShard struct {
 type AccountSyncBaseline struct {
 	Email          string `json:"email"`
 	SyncedHash     string `json:"synced_hash,omitempty"`
+	BrowserHash    string `json:"browser_hash,omitempty"`
 	SyncedAt       int64  `json:"synced_at,omitempty"`
 	LastLocalHash  string `json:"last_local_hash,omitempty"`
 	LocalUpdatedAt int64  `json:"local_updated_at,omitempty"`
@@ -137,18 +139,19 @@ type TombstoneRecord struct {
 
 // LocalSyncState 保存在本机 <RootDir>/sync_state.v1.json，与 accounts.v1.json / config.v2.json 隔离。
 type LocalSyncState struct {
-	Version            int                            `json:"version"`
-	MachineID          string                         `json:"machine_id"`
-	MachineName        string                         `json:"machine_name"`
-	LastSyncAt         int64                          `json:"last_sync_at,omitempty"`
-	LastSyncMachine    string                         `json:"last_sync_machine,omitempty"`
-	LastSyncSummary    string                         `json:"last_sync_summary,omitempty"`
-	LastBackupDir      string                         `json:"last_backup_dir,omitempty"`
-	Accounts           map[string]AccountSyncBaseline `json:"accounts,omitempty"`
-	Tombstones         map[string]TombstoneRecord     `json:"tombstones,omitempty"`
-	BaseBYOKHash       string                         `json:"base_byok_hash,omitempty"`
-	LastLocalBYOKHash  string                         `json:"last_local_byok_hash,omitempty"`
-	LocalBYOKUpdatedAt int64                          `json:"local_byok_updated_at,omitempty"`
+	Version                 int                            `json:"version"`
+	MachineID               string                         `json:"machine_id"`
+	MachineName             string                         `json:"machine_name"`
+	LastSyncAt              int64                          `json:"last_sync_at,omitempty"`
+	LastSyncMachine         string                         `json:"last_sync_machine,omitempty"`
+	LastSyncSummary         string                         `json:"last_sync_summary,omitempty"`
+	LastBackupDir           string                         `json:"last_backup_dir,omitempty"`
+	PendingBrowserUnbindIDs []string                       `json:"pending_browser_unbind_ids,omitempty"` // 仅本机使用，不进入远端分片或归档
+	Accounts                map[string]AccountSyncBaseline `json:"accounts,omitempty"`
+	Tombstones              map[string]TombstoneRecord     `json:"tombstones,omitempty"`
+	BaseBYOKHash            string                         `json:"base_byok_hash,omitempty"`
+	LastLocalBYOKHash       string                         `json:"last_local_byok_hash,omitempty"`
+	LocalBYOKUpdatedAt      int64                          `json:"local_byok_updated_at,omitempty"`
 }
 
 // ExtractAccountShard 从本机 AccountInfo 构造可跨机同步的分片（剥离 AccessToken 与 CloudCodeProjectID）。

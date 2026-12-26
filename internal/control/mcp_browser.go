@@ -40,6 +40,7 @@ func mcpBrowserToolDefinitions() []mcpToolSpec {
 			Description: "Update an existing managed or mounted browser profile by profile_id OR bound account email/ID (name, proxy_mode, custom_proxy, timezone_mode, timezone, language, fingerprint_mode, fingerprint_seed, fingerprint_override, reset_fingerprint_override, extra_args, note, or bound account). Unspecified fields keep their existing values; fingerprint_override patches individual fields and accepts short GPU presets such as 'Apple M4' or 'RTX 4070'.",
 			InputSchema: objectSchema(map[string]mcpProperty{
 				"id":                         propString("Managed profile ID OR bound Studio account email/ID"),
+				"browser_id":                 propString("Local browser ID for a restored empty profile with needs_browser=true. Select a compatible engine from studio_browser_list."),
 				"name":                       propString("Optional new display name"),
 				"proxy_mode":                 propString("Optional new proxy mode: account | custom | global | system"),
 				"custom_proxy":               {Type: "object", Description: "Optional custom proxy object {protocol, host, port}"},

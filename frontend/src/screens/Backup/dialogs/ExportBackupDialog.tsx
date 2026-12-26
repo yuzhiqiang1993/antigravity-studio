@@ -51,12 +51,8 @@ export const ExportBackupDialog: React.FC<ExportBackupDialogProps> = ({
         title: t('backupExportTitle'),
       });
       if (!res.file_path) return;
-      notify.success(
-        t('backupExportSuccessNotice', {
-          size: formatSyncBytes(res.size_bytes),
-          accounts: res.account_count,
-        }),
-      );
+      const summary = t('backupExportSuccessNotice', { size: formatSyncBytes(res.size_bytes), accounts: res.account_count });
+      notify.success(res.browser_count ? `${summary} · ${t('backupBrowserCount', { count: res.browser_count })}` : summary);
       onDismiss();
     } catch (err: unknown) {
       setErrorMsg(t('backupExportFailed', { error: readErrorMessage(err) || t('commonError') }));
@@ -126,13 +122,20 @@ function ExportScopeFields({ scope, setScope }: {
         label={t('backupScopeByokTitle')}
       />
       {scope.accounts && (
-        <div className="pt-1 border-t" style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)' }}>
+        <div className="flex flex-col gap-2 pt-2 border-t" style={{ borderColor: 'color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent)' }}>
           <StudioSwitch
             size="sm"
             checked={scope.include_account_proxy}
             onCheckedChange={(v) => setScope((prev) => ({ ...prev, include_account_proxy: v }))}
             label={<span className="text-xs text-[var(--studio-text-secondary)]">{t('backupSyncProxyToggle')}</span>}
           />
+          <StudioSwitch
+            size="sm"
+            checked={scope.include_account_browser}
+            onCheckedChange={(v) => setScope((prev) => ({ ...prev, include_account_browser: v }))}
+            label={<span className="text-xs text-[var(--studio-text-secondary)]">{t('backupBrowserToggle')}</span>}
+          />
+          {scope.include_account_browser && <p className="text-[11px] text-[var(--studio-text-secondary)]">{t('backupBrowserHint')}</p>}
         </div>
       )}
     </div>

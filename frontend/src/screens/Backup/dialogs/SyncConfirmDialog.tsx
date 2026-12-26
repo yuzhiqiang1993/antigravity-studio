@@ -10,7 +10,7 @@ interface SyncConfirmDialogProps {
   preview: SyncPreviewResult;
   isSyncing: boolean;
   onDismiss: () => void;
-  onConfirm: (byokConflictResolution?: string) => void;
+  onConfirm: (byokConflictResolution?: string, browserConflictResolution?: string) => void;
 }
 
 export const SyncConfirmDialog: React.FC<SyncConfirmDialogProps> = ({
@@ -20,10 +20,9 @@ export const SyncConfirmDialog: React.FC<SyncConfirmDialogProps> = ({
   onConfirm,
 }) => {
   const { t } = useTranslation();
-  const [resolution, setResolution] = useState<'use_remote' | 'use_local' | ''>('');
-
-  const needConflictChoice = preview.byok.conflict;
-  const confirmDisabled = isSyncing || (needConflictChoice && !resolution);
+  const [resolution, setResolution] = useState('');
+  const [browserResolution, setBrowserResolution] = useState('');
+  const confirmDisabled = isSyncing || (preview.byok.conflict && !resolution) || (preview.browser_conflicts > 0 && !browserResolution);
 
   return (
     <StudioDialogScaffold
@@ -42,7 +41,7 @@ export const SyncConfirmDialog: React.FC<SyncConfirmDialogProps> = ({
             icon={<RefreshCw size={14} />}
             loading={isSyncing}
             disabled={confirmDisabled}
-            onClick={() => onConfirm(resolution || undefined)}
+            onClick={() => onConfirm(resolution || undefined, browserResolution || undefined)}
           >
             {isSyncing ? t('backupSyncing') : t('backupConfirmSubmit')}
           </StudioButton>
@@ -56,33 +55,20 @@ export const SyncConfirmDialog: React.FC<SyncConfirmDialogProps> = ({
           <StudioInlineAlert variant="info" compact>{t('backupConfirmNoChanges')}</StudioInlineAlert>
         )}
 
-        {needConflictChoice && (
-          <div
-            className="rounded-xl border p-3.5 flex flex-col gap-2.5"
-            style={{
-              backgroundColor: 'var(--studio-badge-warning-bg)',
-              borderColor: 'var(--studio-badge-warning-border)',
-            }}
-          >
-            <div className="text-xs font-semibold" style={{ color: 'var(--studio-badge-warning-fg)' }}>
-              {t('backupConfirmConflictTitle')}
-            </div>
-            <p className="text-[11px] text-[var(--studio-text-secondary)] leading-relaxed">
-              {t('backupConfirmConflictDesc')}
-            </p>
-            <div className="flex flex-col gap-2">
-              <ConflictOptionButton
-                selected={resolution === 'use_remote'}
-                label={t('backupConfirmConflictUseRemote')}
-                onClick={() => setResolution('use_remote')}
-              />
-              <ConflictOptionButton
-                selected={resolution === 'use_local'}
-                label={t('backupConfirmConflictUseLocal')}
-                onClick={() => setResolution('use_local')}
-              />
-            </div>
-          </div>
+        {preview.scope.accounts && preview.scope.include_account_browser && (
+          <StudioInlineAlert variant="info" compact>
+            {t(preview.browsers_pulled > 0 || preview.browser_conflicts > 0 ? 'backupBrowserRestoreHint' : 'backupBrowserHint')}
+          </StudioInlineAlert>
+        )}
+        {preview.browser_conflicts > 0 && (
+          <ConflictChoice title={t('backupBrowserConflictTitle', { count: preview.browser_conflicts })}
+            description={t('backupBrowserConflictDesc')} local={t('backupBrowserUseLocal')} remote={t('backupBrowserUseRemote')}
+            value={browserResolution} onChange={setBrowserResolution} />
+        )}
+        {preview.byok.conflict && (
+          <ConflictChoice title={t('backupConfirmConflictTitle')} description={t('backupConfirmConflictDesc')}
+            local={t('backupConfirmConflictUseLocal')} remote={t('backupConfirmConflictUseRemote')}
+            value={resolution} onChange={setResolution} />
         )}
 
         {preview.warnings.length > 0 && (
@@ -98,6 +84,25 @@ export const SyncConfirmDialog: React.FC<SyncConfirmDialogProps> = ({
     </StudioDialogScaffold>
   );
 };
+
+function ConflictChoice({ title, description, local, remote, value, onChange }: {
+  title: string;
+  description: string;
+  local: string;
+  remote: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div className="rounded-xl border p-3.5 flex flex-col gap-2.5"
+      style={{ backgroundColor: 'var(--studio-badge-warning-bg)', borderColor: 'var(--studio-badge-warning-border)' }}>
+      <div className="text-xs font-semibold" style={{ color: 'var(--studio-badge-warning-fg)' }}>{title}</div>
+      <p className="text-[11px] text-[var(--studio-text-secondary)] leading-relaxed">{description}</p>
+      <ConflictOptionButton selected={value === 'use_remote'} label={remote} onClick={() => onChange('use_remote')} />
+      <ConflictOptionButton selected={value === 'use_local'} label={local} onClick={() => onChange('use_local')} />
+    </div>
+  );
+}
 
 function SyncSummary({ preview }: Pick<SyncConfirmDialogProps, 'preview'>) {
   const { t } = useTranslation();
@@ -129,6 +134,11 @@ function SyncSummary({ preview }: Pick<SyncConfirmDialogProps, 'preview'>) {
         })}
       />
       <SummaryRow label={t('backupConfirmAccountsRow')} value={accountSummary} />
+      {preview.scope.accounts && preview.scope.include_account_browser && (
+        <SummaryRow label={t('backupBrowserToggle')} value={t('backupBrowserSummary', {
+          pull: preview.browsers_pulled, push: preview.browsers_pushed, conflicts: preview.browser_conflicts,
+        })} />
+      )}
       <SummaryRow label={t('backupConfirmByokRow')} value={preview.byok.summary || t('backupActionUpToDate')} />
       <SummaryRow label={t('backupConfirmSafetyRow')} value={t('backupConfirmSafetyValue')} />
     </div>
@@ -149,6 +159,7 @@ const ConflictOptionButton: React.FC<{ selected: boolean; label: string; onClick
 }) => (
   <button
     type="button"
+    aria-pressed={selected}
     onClick={onClick}
     className="flex items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-xs font-medium cursor-pointer transition-colors"
     style={{

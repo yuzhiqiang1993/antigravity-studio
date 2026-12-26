@@ -102,6 +102,9 @@ func OpenURL(ctx context.Context, rawURL string, opts OpenOptions) (model.Extern
 		systemOpener = auth.OpenBrowserURL
 	}
 	target := ResolveEffectiveTarget(opts.Config, opts.AccountID, opts.ExplicitTarget)
+	if target.NeedsConfirmation {
+		return model.ExternalURLOpenResult{}, fmt.Errorf("请先在账号的浏览器设置中确认本机浏览器和 Profile")
+	}
 	if target.Mode == model.BrowserTargetSystemDefault {
 		for _, u := range urls {
 			if err := systemOpener(ctx, u); err != nil {
@@ -126,6 +129,12 @@ func OpenURL(ctx context.Context, rawURL string, opts OpenOptions) (model.Extern
 	}
 	if err := ctx.Err(); err != nil {
 		return model.ExternalURLOpenResult{}, err
+	}
+	// 新设备上的独立环境可能尚未安装对应浏览器，不能把它的链接交给其他登录环境。
+	if target.Mode == model.BrowserTargetManagedProfile {
+		if p := findManagedProfileByID(opts.Config.ManagedProfiles, target.ProfileID); p != nil && p.SyncID != "" {
+			return model.ExternalURLOpenResult{}, fmt.Errorf("恢复的浏览器环境无法启动，请检查本机浏览器和环境设置: %w", planErr)
+		}
 	}
 	var guardErr *proxyGuardError
 	if opts.DisableFallbk || errors.As(planErr, &guardErr) {
@@ -169,6 +178,9 @@ func buildManagedLaunchPlan(profileID string, targetURLs []string, opts OpenOpti
 	profile := findManagedProfileByID(opts.Config.ManagedProfiles, profileID)
 	if profile == nil {
 		return launchPlan{}, fmt.Errorf("managed browser profile %q not found", profileID)
+	}
+	if profile.SyncBrowserID != "" && profile.BrowserID == "" {
+		return launchPlan{}, fmt.Errorf("请先编辑恢复的浏览器环境，选择本机浏览器并保存")
 	}
 	cand, ok := findBrowserCandidate(profile.BrowserID, opts.Config.CustomBrowsers)
 	if !ok || !cand.Available {

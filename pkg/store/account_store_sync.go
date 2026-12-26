@@ -17,21 +17,23 @@ type AccountSyncMergeBatch struct {
 	IncludeProxy          bool
 	MergeCustomTags       []string
 	MergeSuppressedEmails []string
+	// BeforeCommit 在账号写锁内核对最终 ID 并准备关联数据，失败时不写入账号库。
+	BeforeCommit func(accounts []model.AccountInfo, removedIDs []string) error
 }
 
 // AccountSyncMergeResult 记录单次同步合入后的实际变更统计与新增账号 ID。
 type AccountSyncMergeResult struct {
-	Added          int
-	Updated        int
-	Deleted        int
-	AddedAccountID []string
+	Added             int
+	Updated           int
+	Deleted           int
+	AddedAccountID    []string
+	RemovedAccountIDs []string
 }
 
 // ApplySyncedAccounts 在单一账号写锁内原子合并远端或离线备份的账号变更，
 // 严格保护本机主号（activeAccountId）、CloudCodeProjectID、封禁态与未勾选时的单账号代理配置。
 func (s *AccountStore) ApplySyncedAccounts(batch AccountSyncMergeBatch) (AccountSyncMergeResult, error) {
 	var result AccountSyncMergeResult
-	var removedIDs []string
 
 	err := s.mutateAccountsWithSuppression(func(
 		oldAccounts []model.AccountInfo,
@@ -40,8 +42,7 @@ func (s *AccountStore) ApplySyncedAccounts(batch AccountSyncMergeBatch) (Account
 		suppressedEmails []string,
 	) ([]model.AccountInfo, string, []string, []string, bool, error) {
 		accounts, delIDs, delEmails := removeAccountsByEmail(oldAccounts, batch.DeleteEmails)
-		removedIDs = delIDs
-		result = AccountSyncMergeResult{Deleted: len(delIDs)}
+		result = AccountSyncMergeResult{Deleted: len(delIDs), RemovedAccountIDs: delIDs}
 		changed := len(delIDs) > 0
 
 		upsertedEmails := make([]string, 0, len(batch.Upserts))
@@ -60,6 +61,10 @@ func (s *AccountStore) ApplySyncedAccounts(batch AccountSyncMergeBatch) (Account
 					changed = true
 				}
 				continue
+			}
+			// 同批删除的 ID 仍可能关联本机浏览器，不能让新账号在配置落盘前继承它。
+			if slices.Contains(delIDs, strings.TrimSpace(incoming.ID)) {
+				incoming.ID = ""
 			}
 			created := buildNewSyncedAccount(accounts, incoming, batch.IncludeProxy)
 			accounts = append(accounts, created)
@@ -87,13 +92,18 @@ func (s *AccountStore) ApplySyncedAccounts(batch AccountSyncMergeBatch) (Account
 		if activeChanged {
 			changed = true
 		}
+		if batch.BeforeCommit != nil {
+			if err := batch.BeforeCommit(accounts, delIDs); err != nil {
+				return nil, "", nil, nil, false, err
+			}
+		}
 		return accounts, nextActiveID, nextTags, nextSuppressed, changed, nil
 	})
 	if err != nil {
 		return AccountSyncMergeResult{}, err
 	}
-	if len(removedIDs) > 0 {
-		_ = s.deleteQuotaSnapshots(removedIDs...)
+	if len(result.RemovedAccountIDs) > 0 {
+		_ = s.deleteQuotaSnapshots(result.RemovedAccountIDs...)
 	}
 	return result, nil
 }

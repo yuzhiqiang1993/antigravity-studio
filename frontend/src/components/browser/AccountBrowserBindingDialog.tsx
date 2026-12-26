@@ -108,7 +108,7 @@ function useAccountBrowserDialogState(account: AccountInfo, onDismiss: () => voi
   const activeManaged = effectiveViewTarget.mode === 'managed_profile'
     ? findManagedProfileById(snapshot, effectiveViewTarget.profile_id)
     : null;
-  const bindingChanged = !sameBrowserTarget(selectedTarget, initialTarget);
+  const bindingChanged = Boolean(initialTarget.needs_confirmation) || !sameBrowserTarget(selectedTarget, initialTarget);
   const formBrowser = snapshot?.browsers.find((b) => b.id === formDraft.browserId) ?? null;
   const formValid = isBrowserProfileDraftValid(viewMode === 'edit' ? 'edit' : 'create', formDraft, formBrowser?.engine === 'gecko');
 
@@ -289,6 +289,9 @@ export const AccountBrowserBindingDialog: React.FC<AccountBrowserBindingDialogPr
       }
     >
       <div className="py-1">
+        {st.viewMode === 'view' && st.selectedTarget.needs_confirmation && (
+          <p className="mb-3 text-xs text-[var(--studio-badge-warning-fg)]">{s.backupBrowserConfirmLocal}</p>
+        )}
         {st.viewMode === 'view' ? (
           <AccountBrowserViewSection
             snapshot={st.snapshot}

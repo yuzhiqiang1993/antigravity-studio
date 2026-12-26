@@ -36,14 +36,14 @@ export {
 } from './profileFormDraft';
 
 function BrowserKernelDropdown({
-  mode,
+  locked,
   browserId,
   selectedBrowser,
   fallbackName,
   profileBrowsers,
   onSelect,
 }: {
-  mode: 'create' | 'edit';
+  locked: boolean;
   browserId: string;
   selectedBrowser: DetectedBrowser | null;
   fallbackName?: string;
@@ -55,10 +55,10 @@ function BrowserKernelDropdown({
     <div className="relative">
       <button
         type="button"
-        disabled={mode === 'edit' || profileBrowsers.length === 0}
+        disabled={locked || profileBrowsers.length === 0}
         onClick={() => setOpen((v) => !v)}
         className={`flex h-9 w-full items-center justify-between gap-2 rounded-lg border px-3 text-[12px] font-medium ${
-          mode === 'edit' ? 'cursor-not-allowed opacity-75' : 'cursor-pointer hover:border-[var(--md-sys-color-outline)]'
+          locked ? 'cursor-not-allowed opacity-75' : 'cursor-pointer hover:border-[var(--md-sys-color-outline)]'
         }`}
         style={{
           backgroundColor: 'var(--md-sys-color-surface)',
@@ -70,7 +70,7 @@ function BrowserKernelDropdown({
           <BrowserBrandIcon browserId={selectedBrowser?.id || browserId} engine={selectedBrowser?.engine} size={14} />
           <span className="truncate">{selectedBrowser?.name || fallbackName || browserId || '-'}</span>
         </span>
-        {mode === 'edit' ? (
+        {locked ? (
           <Lock size={12} className="shrink-0 text-[var(--studio-text-muted)]" />
         ) : (
           <ChevronDown size={13} className="shrink-0 text-[var(--studio-text-muted)]" />
@@ -333,7 +333,9 @@ function useProfileFormComputed(params: {
   const { draft, editingProfile, browsers, accounts, fixedAccount, localProxyHints } = params;
   const { s } = useTranslation();
   const globalProxy = useConfigStore((st) => st.config?.outbound_proxy ?? null);
-  const profileBrowsers = useMemo(() => browsers.filter((b) => b.available && b.supports_profiles), [browsers]);
+  const requiredEngine = editingProfile?.needs_browser ? editingProfile.browser_engine : '';
+  const profileBrowsers = useMemo(() => browsers.filter((b) => b.available && b.supports_profiles &&
+    (!requiredEngine || b.engine === requiredEngine)), [browsers, requiredEngine]);
   const selectedBrowser = useMemo(() => browsers.find((b) => b.id === draft.browserId) ?? null, [browsers, draft.browserId]);
   const selectedAccount = useMemo(
     () => fixedAccount ?? accounts.find((a) => a.id === draft.bindAccountId) ?? null,
@@ -449,10 +451,17 @@ export const BrowserProfileConfigForm: React.FC<{
           </div>
           <div className="flex flex-col gap-1">
             <label className="text-[11px] font-medium text-[var(--studio-text-secondary)]">{s.browserFieldBrowser}</label>
-            <BrowserKernelDropdown mode={mode} browserId={draft.browserId} selectedBrowser={c.selectedBrowser} fallbackName={editingProfile?.browser_name} profileBrowsers={c.profileBrowsers} onSelect={(browserId) => onChange({ browserId })} />
+            <BrowserKernelDropdown locked={mode === 'edit' && !draft.needsBrowser} browserId={draft.browserId} selectedBrowser={c.selectedBrowser}
+              fallbackName={draft.needsBrowser ? s.browserRelinkBadge : editingProfile?.browser_name}
+              profileBrowsers={c.profileBrowsers} onSelect={(browserId) => onChange({ browserId })} />
           </div>
         </div>
 
+        {draft.needsBrowser && !draft.browserId && (
+          <p className="text-xs text-[var(--studio-badge-warning-fg)]">
+            {c.profileBrowsers.length ? s.browserRelinkHint : s.browserRelinkMissing}
+          </p>
+        )}
         {showAccountPicker && (
           <div className="flex flex-col gap-1">
             <label className="text-[11px] font-medium text-[var(--studio-text-secondary)]">{s.browserFieldBindAccount}</label>

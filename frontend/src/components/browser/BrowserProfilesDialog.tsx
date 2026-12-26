@@ -122,7 +122,7 @@ function useBrowserDialogActions(
         }
       } else if (editing) {
         const updated = await store.getState().updateManagedProfile(
-          buildUpdateProfileRequest(editing.id, payload.draft, true),
+          buildUpdateProfileRequest(editing.id, payload.draft, payload.draft.bindAccountId !== (editing.bound_account_ids?.[0] ?? '')),
         );
         notify.success(t('browserToastUpdated', { name: updated.name }));
         onEditorClosed();

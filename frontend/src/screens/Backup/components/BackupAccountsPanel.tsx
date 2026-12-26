@@ -5,6 +5,7 @@ import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { StudioTierBadge } from '../../../components/ui/StudioTierBadge';
 import { StudioTooltip } from '../../../components/ui/StudioTooltip';
 import { useAccountStore } from '../../../stores/useAccountStore';
+import { useConfigStore } from '../../../stores/useConfigStore';
 import { usePrivacyStore } from '../../../stores/usePrivacyStore';
 import { useIsDarkTheme } from '../../../hooks/useIsDarkTheme';
 import { resolveAccountTierBadge, sortAccountsByTier } from '../../../domain/quota/tierBadgeStyle';
@@ -18,6 +19,7 @@ type AccountsFilterMode = 'all' | 'changes' | 'up_to_date';
 
 interface BackupAccountsPanelProps {
   preview: SyncPreviewResult | null;
+  includeAccountBrowser: boolean;
   includeAccountProxy: boolean;
   activeTab: BackupDetailTab;
   onSelectTab: (tab: BackupDetailTab) => void;
@@ -39,6 +41,8 @@ interface AccountRowModel {
   hasProxy: boolean;
   action: string;
   isChanged: boolean;
+  browserAction?: string;
+  browserNeedsConfirmation?: boolean;
 }
 
 const CHANGED_ACTIONS = new Set([
@@ -63,6 +67,14 @@ function actionSortWeight(action: string): number {
   }
 }
 
+function rowAction(item: SyncPreviewResult['accounts'][number]) {
+  if (item.browser_action === 'conflict') return 'conflict';
+  if (item.action !== 'up_to_date' || !item.browser_action) return item.action;
+  if (item.browser_action === 'delete_local') return 'update_local';
+  if (item.browser_action === 'delete_remote') return 'push_remote';
+  return item.browser_action;
+}
+
 function buildAccountRows(
   preview: SyncPreviewResult | null,
   localAccounts: AccountInfo[],
@@ -76,13 +88,15 @@ function buildAccountRows(
       if (email) byEmail.set(email, acc);
     }
     return [...preview.accounts]
-      .sort((a, b) => actionSortWeight(a.action) - actionSortWeight(b.action) || a.email.localeCompare(b.email))
+      .sort((a, b) => actionSortWeight(rowAction(a)) - actionSortWeight(rowAction(b)) || a.email.localeCompare(b.email))
       .map((item) => {
         const local = byEmail.get((item.email || '').trim().toLowerCase());
+        const showAccountDetail = item.action !== 'up_to_date' || !item.browser_action;
+        const detail = item.detail || (item.source_machine ? sourceMachineFormatter(item.source_machine) : (item.name || local?.custom_note || ''));
         return {
           key: item.account_key || item.email,
           email: item.email,
-          sub: item.detail || (item.source_machine ? sourceMachineFormatter(item.source_machine) : (item.name || local?.custom_note || '')),
+          sub: showAccountDetail ? detail : '',
           subIsNote: !item.detail && !item.source_machine && Boolean(local?.custom_note && !item.name),
           tier: item.tier || local?.profile.tier,
           ultraTier: local?.ultra_tier,
@@ -91,8 +105,10 @@ function buildAccountRows(
           isActive: Boolean(local?.is_active),
           hasRefreshToken: local ? local.has_refresh_token : true,
           hasProxy: Boolean(local?.proxy_config?.enabled),
-          action: item.action,
-          isChanged: CHANGED_ACTIONS.has(item.action),
+          action: rowAction(item),
+          browserAction: item.browser_action,
+          browserNeedsConfirmation: item.browser_needs_confirmation,
+          isChanged: CHANGED_ACTIONS.has(rowAction(item)),
         };
       });
   }
@@ -148,6 +164,7 @@ function useBackupAccounts(preview: SyncPreviewResult | null) {
 export const BackupAccountsPanel = React.memo(function BackupAccountsPanel({
   preview,
   includeAccountProxy,
+  includeAccountBrowser,
   activeTab,
   onSelectTab,
   totalAccounts,
@@ -157,6 +174,7 @@ export const BackupAccountsPanel = React.memo(function BackupAccountsPanel({
   const isPrivacyMode = usePrivacyStore((st) => st.isPrivacyMode);
   const isDark = useIsDarkTheme();
 
+  const bindings = useConfigStore((st) => includeAccountBrowser && !preview ? st.config?.external_browser?.account_bindings : undefined);
   const { allRows, filteredRows, changeCount, query, setQuery, filterMode, setFilterMode } = useBackupAccounts(preview);
 
   return (
@@ -221,6 +239,7 @@ export const BackupAccountsPanel = React.memo(function BackupAccountsPanel({
                   row={row}
                   isPreviewMode={Boolean(preview)}
                   includeAccountProxy={includeAccountProxy}
+                  includeBrowser={row.hasRefreshToken && Boolean(bindings?.[row.key])}
                   isPrivacyMode={isPrivacyMode}
                   isDark={isDark}
                   tierLabels={s}
@@ -403,6 +422,7 @@ const LedgerHeaderBar: React.FC<{
 interface AccountTableRowProps {
   row: AccountRowModel;
   isPreviewMode: boolean;
+  includeBrowser: boolean;
   includeAccountProxy: boolean;
   isPrivacyMode: boolean;
   isDark: boolean;
@@ -410,7 +430,7 @@ interface AccountTableRowProps {
 }
 
 const AccountTableRow = React.memo(function AccountTableRow({
-  row, isPreviewMode, includeAccountProxy, isPrivacyMode, isDark, tierLabels,
+  row, isPreviewMode, includeAccountProxy, includeBrowser, isPrivacyMode, isDark, tierLabels,
 }: AccountTableRowProps) {
   const { t } = useTranslation();
   const displayEmail = isPrivacyMode ? maskEmail(row.email) : row.email;
@@ -444,6 +464,15 @@ const AccountTableRow = React.memo(function AccountTableRow({
             </StudioTooltip>
           )}
         </div>
+        {includeBrowser && <div className="mt-0.5 text-[11px] text-[var(--studio-text-accent)]">{t('backupBrowserIncluded')}</div>}
+        {row.browserAction && (
+          <div className="mt-0.5 text-[11px] text-[var(--studio-text-secondary)]">
+            {t('backupBrowserToggle')} · {row.browserAction === 'delete_local' || row.browserAction === 'delete_remote'
+              ? t(row.browserAction === 'delete_local' ? 'backupBrowserUnbindLocal' : 'backupBrowserUnbindRemote')
+              : t(getSyncActionBadgeMeta(row.browserAction).labelKey)}
+            {row.browserNeedsConfirmation && ` · ${t('backupBrowserReview')}`}
+          </div>
+        )}
         {displaySub && (
           <div className="mt-0.5 text-xs text-[var(--studio-text-tertiary)] truncate" title={displaySub}>
             {displaySub}

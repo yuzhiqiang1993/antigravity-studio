@@ -57,7 +57,8 @@ export const BackupScreen: React.FC = () => {
           {ws.activeTab === 'accounts' ? (
             <BackupAccountsPanel
               preview={preview}
-              includeAccountProxy={scope.include_account_proxy}
+              includeAccountProxy={scope.accounts && scope.include_account_proxy}
+              includeAccountBrowser={scope.accounts && scope.include_account_browser}
               activeTab={ws.activeTab}
               onSelectTab={ws.setActiveTab}
               totalAccounts={totalAccounts}
@@ -180,7 +181,7 @@ const BackupDialogHost: React.FC<{ ws: ReturnType<typeof useBackupWorkspace> }> 
         preview={ws.preview}
         isSyncing={ws.isSyncing}
         onDismiss={() => ws.setShowSyncConfirm(false)}
-        onConfirm={(resolution) => void ws.executeSync(resolution)}
+        onConfirm={ws.executeSync}
       />
     )}
     {ws.showExportDialog && (

@@ -29,6 +29,7 @@ export interface FingerprintOverrideDraft {
 export interface BrowserProfileFormDraft {
   name: string;
   browserId: string;
+  needsBrowser?: boolean;
   bindAccountId: string;
   proxyMode: BrowserProxyMode;
   customProxyDraft: CustomProxyDraft;
@@ -115,7 +116,8 @@ export function createBrowserProfileFormDraft(params: {
   if (mode === 'edit' && editingProfile) {
     return {
       name: editingProfile.name ?? '',
-      browserId: editingProfile.browser_id ?? '',
+      browserId: editingProfile.needs_browser ? '' : editingProfile.browser_id ?? '',
+      needsBrowser: editingProfile.needs_browser,
       bindAccountId: editingProfile.bound_account_ids?.[0] ?? '',
       proxyMode: (editingProfile.proxy_mode as BrowserProxyMode) || 'account',
       customProxyDraft: customProxyToDraft(editingProfile.custom_proxy),
@@ -165,7 +167,7 @@ export function isBrowserProfileDraftValid(
     tzValid &&
     fpValid &&
     draft.name.trim().length > 0 &&
-    (mode === 'edit' || draft.browserId.trim().length > 0)
+    ((mode === 'edit' && !draft.needsBrowser) || draft.browserId.trim().length > 0)
   );
 }
 
@@ -199,6 +201,7 @@ export function buildUpdateProfileRequest(
   const fpOverride = parseFingerprintOverrideDraft(draft.fingerprintOverride).value;
   return {
     id,
+    ...(draft.needsBrowser ? { browser_id: draft.browserId.trim() } : {}),
     name: draft.name.trim(),
     proxy_mode: draft.proxyMode,
     custom_proxy: customProxy ?? undefined,

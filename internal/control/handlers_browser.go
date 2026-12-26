@@ -183,6 +183,7 @@ func (s *Server) mergeBrowserProfileUpdate(
 ) (model.UpdateManagedBrowserProfileRequest, error) {
 	out := model.UpdateManagedBrowserProfileRequest{
 		ID:                  cur.ID,
+		BrowserID:           strings.TrimSpace(req.BrowserID),
 		Name:                cur.Name,
 		ProxyMode:           cur.ProxyMode,
 		CustomProxy:         cur.CustomProxy,

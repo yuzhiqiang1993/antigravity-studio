@@ -2,7 +2,9 @@ package browsermgr
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/browser"
@@ -215,7 +217,45 @@ func normalizeEnvGuardInput(
 	return tzMode, tzVal, langVal, trimmedExtra, nil
 }
 
-// UpdateManagedProfile 更新托管 Profile 名称、备注、代理与环境对齐策略以及可选的账号绑定关系（不修改锁定浏览器内核）。
+// 只允许为换机恢复且尚无浏览器数据的独立环境指定本机程序。
+func canRelinkBrowser(p model.ManagedBrowserProfile, dir string) bool {
+	if p.SyncID == "" || (p.SyncBrowserID == "" && !strings.HasPrefix(p.BrowserID, "custom_")) ||
+		p.DirectoryPath != p.ID || browser.CheckManagedProfileDir(dir) != nil {
+		return false
+	}
+	entries, err := os.ReadDir(dir)
+	return err == nil && (len(entries) == 0 || (len(entries) == 1 && entries[0].Name() == browser.SharedProfileMetaFileName && entries[0].Type().IsRegular()))
+}
+
+func (s *Service) relinkBrowser(cfg model.ExternalBrowserConfig, p *model.ManagedBrowserProfile, browserID string) error {
+	root := strings.TrimSpace(cfg.ProfilesRootDir)
+	if root == "" {
+		root = s.defaultProfilesRoot()
+	}
+	dir, external, err := browser.ResolveManagedProfileDir(root, *p)
+	if err != nil || external || !canRelinkBrowser(*p, dir) || browser.IsProfileDirRunning(browser.RunningManagedProfileDirs(root, nil), dir) {
+		return fmt.Errorf("只能为恢复后尚未使用的空环境关联浏览器")
+	}
+	var selected model.DetectedBrowser
+	for _, b := range browser.DetectBrowsers(cfg.CustomBrowsers) {
+		if b.ID == p.BrowserID && b.Available {
+			return fmt.Errorf("该环境已关联可用浏览器")
+		}
+		if b.ID == browserID {
+			selected = b
+		}
+	}
+	if !selected.Available || !selected.SupportsProfiles || (p.SyncBrowserEngine != "" && p.SyncBrowserEngine != selected.Engine) {
+		return fmt.Errorf("请选择本机可用且内核与备份一致的浏览器")
+	}
+	if p.SyncBrowserID == "" {
+		p.SyncBrowserID = p.BrowserID
+	}
+	p.BrowserID = selected.ID
+	return nil
+}
+
+// UpdateManagedProfile 更新托管环境及可选的账号绑定。已使用的环境始终锁定浏览器。
 func (s *Service) UpdateManagedProfile(req model.UpdateManagedBrowserProfileRequest) (model.ManagedBrowserProfile, error) {
 	id := strings.TrimSpace(req.ID)
 	name := strings.TrimSpace(req.Name)
@@ -239,6 +279,22 @@ func (s *Service) UpdateManagedProfile(req model.UpdateManagedBrowserProfileRequ
 	if err != nil {
 		return model.ManagedBrowserProfile{}, err
 	}
+	browserID := strings.TrimSpace(req.BrowserID)
+	var snapshot model.ExternalBrowserConfig
+	var relinked model.ManagedBrowserProfile
+	if browserID != "" {
+		snapshot = s.currentBrowserConfig()
+		idx := findManagedProfileIndex(snapshot.ManagedProfiles, id)
+		if idx < 0 {
+			return model.ManagedBrowserProfile{}, fmt.Errorf("未找到浏览器环境")
+		}
+		relinked = snapshot.ManagedProfiles[idx]
+		if browserID != relinked.BrowserID {
+			if err := s.relinkBrowser(snapshot, &relinked, browserID); err != nil {
+				return model.ManagedBrowserProfile{}, err
+			}
+		}
+	}
 	var updated model.ManagedBrowserProfile
 	err = s.saveBrowserConfig(func(cfg *model.ExternalBrowserConfig) error {
 		idx := findManagedProfileIndex(cfg.ManagedProfiles, id)
@@ -246,6 +302,12 @@ func (s *Service) UpdateManagedProfile(req model.UpdateManagedBrowserProfileRequ
 			return fmt.Errorf("managed browser profile %q not found", id)
 		}
 		mp := cfg.ManagedProfiles[idx]
+		if browserID != "" {
+			if !reflect.DeepEqual(snapshot, *cfg) {
+				return fmt.Errorf("浏览器配置已变化，请重新选择")
+			}
+			mp = relinked
+		}
 		mp.Name = name
 		mp.ProxyMode = proxyMode
 		mp.CustomProxy = customProxy
@@ -266,7 +328,7 @@ func (s *Service) UpdateManagedProfile(req model.UpdateManagedBrowserProfileRequ
 		}
 		return nil
 	})
-	if err == nil {
+	if err == nil && updated.BrowserID != "" {
 		if dirPath, isExternal, rErr := browser.ResolveManagedProfileDir(s.profilesRoot(), updated); rErr == nil && !isExternal {
 			_ = browser.WriteProfileMeta(dirPath, browser.SharedProfileMeta{
 				Version:     1,

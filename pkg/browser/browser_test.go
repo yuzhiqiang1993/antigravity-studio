@@ -122,6 +122,26 @@ func TestProfileSelectionAndFailureFallback(t *testing.T) {
 	}
 }
 
+func TestBrowserRestoredProfileRequiresConfirmation(t *testing.T) {
+	cfg := model.ExternalBrowserConfig{AccountBindings: map[string]model.BrowserLaunchTarget{
+		"a": {Mode: model.BrowserTargetSystemProfile, BrowserID: "missing", ProfileDirectory: "Profile 2", NeedsConfirmation: true},
+	}}
+	opts := OpenOptions{
+		Config: cfg, AccountID: "a",
+		launchProcess: func(string, []string) error { t.Fatal("unexpected launch"); return nil },
+		openSystemURL: func(context.Context, string) error { t.Fatal("unexpected fallback"); return nil },
+	}
+	_, err := OpenURL(t.Context(), "https://example.invalid/", opts)
+	if err == nil || !strings.Contains(err.Error(), "确认") {
+		t.Fatalf("unconfirmed target: %v", err)
+	}
+	opts.Config.ManagedProfiles = []model.ManagedBrowserProfile{{ID: "restored", SyncID: "source", BrowserID: "not-installed-test-browser"}}
+	opts.Config.AccountBindings["a"] = model.BrowserLaunchTarget{Mode: model.BrowserTargetManagedProfile, ProfileID: "restored"}
+	if _, err := OpenURL(t.Context(), "https://example.invalid/", opts); err == nil {
+		t.Fatal("missing browser must not use system fallback")
+	}
+}
+
 func TestUnavailableSystemProfile(t *testing.T) {
 	base := t.TempDir()
 	ini := filepath.Join(base, "profiles.ini")

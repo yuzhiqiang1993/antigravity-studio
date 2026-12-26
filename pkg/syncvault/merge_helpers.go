@@ -118,6 +118,7 @@ func latestRemoteMachine(machines []MachineWatermarkShard) (string, int64) {
 
 func estimateSyncBytes(in SyncPlanInput, plan *SyncPlan) int64 {
 	est := int64(len(plan.RemoteAccountsPut)*1024 + len(plan.LocalAccountsUpsert)*1024)
+	est += int64(plan.Preview.BrowsersPulled+plan.Preview.BrowsersPushed) * 512
 	if plan.BYOKPushToRemote != nil {
 		est += int64(len(plan.BYOKPushToRemote.Payload.Providers)*512 + len(plan.BYOKPushToRemote.Payload.ProviderModelBindings)*640 + 1024)
 	}

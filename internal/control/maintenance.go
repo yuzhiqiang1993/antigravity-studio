@@ -64,6 +64,9 @@ type maintenancePreview struct {
 	AccountsPushedRemote  int    `json:"accounts_pushed_remote"`
 	AccountsDeletedRemote int    `json:"accounts_deleted_remote"`
 	AccountMetaChanged    bool   `json:"account_meta_changed"`
+	BrowsersPulled        int    `json:"browsers_pulled"`
+	BrowsersPushed        int    `json:"browsers_pushed"`
+	BrowserConflicts      int    `json:"browser_conflicts"`
 	BYOKAction            string `json:"byok_action"`
 	BYOKConflict          bool   `json:"byok_conflict"`
 	WarningCount          int    `json:"warning_count"`
@@ -244,6 +247,9 @@ func summarizeMaintenancePreview(p model.SyncPreviewResult, env *Envelope) *main
 	if p.AccountsDeletedLocal > 0 || p.AccountsDeletedRemote > 0 {
 		env.Warnings = append(env.Warnings, "预览包含账号删除，请在备份页逐项核对。")
 	}
+	if p.BrowserConflicts > 0 {
+		env.Warnings = append(env.Warnings, "浏览器配置有冲突，请在备份页确认保留哪一端。")
+	}
 	if p.BYOK.Conflict {
 		env.Warnings = append(env.Warnings, "两端 BYOK 配置冲突，请在备份页确认保留哪一端。")
 	}
@@ -251,6 +257,7 @@ func summarizeMaintenancePreview(p model.SyncPreviewResult, env *Envelope) *main
 		RemoteInitialized: p.RemoteInitialized, HasChanges: p.HasChanges, AccountMetaChanged: p.AccountMetaChanged,
 		AccountsAddedLocal: p.AccountsAddedLocal, AccountsUpdatedLocal: p.AccountsUpdatedLocal, AccountsDeletedLocal: p.AccountsDeletedLocal,
 		AccountsPushedRemote: p.AccountsPushedRemote, AccountsDeletedRemote: p.AccountsDeletedRemote,
+		BrowsersPulled: p.BrowsersPulled, BrowsersPushed: p.BrowsersPushed, BrowserConflicts: p.BrowserConflicts,
 		BYOKAction: p.BYOK.Action, BYOKConflict: p.BYOK.Conflict, WarningCount: len(p.Warnings),
 	}
 }

@@ -1,4 +1,4 @@
-// Package syncmgr 编排账号池与 BYOK 备份、合并和本地提交。
+// Package syncmgr 编排账号池、浏览器配置与 BYOK 的备份、合并和本地提交。
 package syncmgr
 
 import (
@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -234,8 +235,7 @@ func (s *Coordinator) planSyncAgainstRemote(
 	backend syncvault.StorageBackend,
 	cfg model.SyncTargetConfig,
 	passphrase string,
-	scope model.SyncScopeConfig,
-	conflictResolution string,
+	request model.SyncExecuteRequest,
 ) (*syncvault.SyncPlan, *syncvault.RemoteSnapshot, *syncvault.Cipher, error) {
 	localStore, err := s.syncLocalStore()
 	if err != nil {
@@ -273,18 +273,19 @@ func (s *Coordinator) planSyncAgainstRemote(
 		targetLabel = defaultTargetLabel(cfg)
 	}
 	plan := syncvault.BuildSyncPlan(syncvault.SyncPlanInput{
-		TargetLabel:          targetLabel,
-		Backend:              cfg.Backend,
-		Encrypted:            wantEncrypted,
-		Scope:                scope,
-		NowMillis:            time.Now().UnixMilli(),
-		LocalState:           state,
-		LocalAccounts:        localAccounts,
-		LocalCustomTags:      localTags,
-		LocalSuppressed:      localSuppressed,
-		LocalConfig:          localCfg,
-		Remote:               *remote,
-		BYOKConflictOverride: conflictResolution,
+		TargetLabel:             targetLabel,
+		Backend:                 cfg.Backend,
+		Encrypted:               wantEncrypted,
+		Scope:                   request.Scope,
+		NowMillis:               time.Now().UnixMilli(),
+		LocalState:              state,
+		LocalAccounts:           localAccounts,
+		LocalCustomTags:         localTags,
+		LocalSuppressed:         localSuppressed,
+		LocalConfig:             localCfg,
+		Remote:                  *remote,
+		BYOKConflictOverride:    request.BYOKConflictResolution,
+		BrowserConflictOverride: request.BrowserConflictResolution,
 	})
 	return plan, remote, cipher, nil
 }
@@ -295,13 +296,19 @@ func (s *Coordinator) applySyncedAccountsToLocal(
 	includeProxy bool,
 	customTags []string,
 	suppressedEmails []string,
+	browsers browserRestore,
 ) (store.AccountSyncMergeResult, error) {
+	defer browsers.cleanup()
 	if s.Accounts == nil {
 		return store.AccountSyncMergeResult{}, nil
 	}
 	upserts := make([]model.AccountInfo, 0, len(shards))
 	for _, shard := range shards {
-		upserts = append(upserts, accountInfoFromShard(shard, includeProxy))
+		acc := accountInfoFromShard(shard, includeProxy)
+		if slices.Contains(browsers.pending, acc.ID) {
+			acc.ID = ""
+		}
+		upserts = append(upserts, acc)
 	}
 	res, err := s.Accounts.ApplySyncedAccounts(store.AccountSyncMergeBatch{
 		Upserts:               upserts,
@@ -309,12 +316,22 @@ func (s *Coordinator) applySyncedAccountsToLocal(
 		IncludeProxy:          includeProxy,
 		MergeCustomTags:       customTags,
 		MergeSuppressedEmails: suppressedEmails,
+		BeforeCommit: func(accounts []model.AccountInfo, removed []string) error {
+			if err := browsers.prepare(s, accounts, removed); err != nil {
+				return fmt.Errorf("准备浏览器配置失败: %w", err)
+			}
+			return nil
+		},
 	})
 	if err != nil {
 		return store.AccountSyncMergeResult{}, err
 	}
-	if res.Added > 0 || res.Updated > 0 || res.Deleted > 0 {
+	err = browsers.commit(s)
+	if res.Added+res.Updated+res.Deleted > 0 {
 		s.AccountsChanged(res.AddedAccountID)
+	}
+	if err != nil {
+		return res, fmt.Errorf("浏览器配置未写完，重试会继续处理: %w", err)
 	}
 	return res, nil
 }
@@ -430,6 +447,12 @@ func formatSyncSummary(added, updated, deleted, pushed int, preview model.SyncPr
 	}
 	if pushed > 0 {
 		parts = append(parts, fmt.Sprintf("%d 推送", pushed))
+	}
+	if preview.BrowsersPulled > 0 {
+		parts = append(parts, fmt.Sprintf("已拉取 %d 份浏览器配置", preview.BrowsersPulled))
+	}
+	if preview.BrowsersPushed > 0 {
+		parts = append(parts, fmt.Sprintf("已推送 %d 份浏览器配置", preview.BrowsersPushed))
 	}
 	if preview.AccountMetaChanged {
 		parts = append(parts, "已同步账号标签与自动导入设置")

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { StudioApi } from '../../../ipc/bindings';
 import { useAccountStore } from '../../../stores/useAccountStore';
+import { useBrowserProfileStore } from '../../../stores/useBrowserProfileStore';
 import { useConfigStore } from '../../../stores/useConfigStore';
 import { notify } from '../../../stores/useNotificationStore';
 import { useTranslation } from '../../../i18n';
@@ -11,6 +12,9 @@ import { DEFAULT_SCOPE, type SyncBackendKind } from '../lib/syncPresets';
 export type BackupDetailTab = 'accounts' | 'byok';
 
 async function refreshAppStoresAfterSync() {
+  const browser = useBrowserProfileStore.getState();
+  if (browser.loading) await browser.refresh();
+  useBrowserProfileStore.setState({ snapshot: null, loaded: false });
   await Promise.allSettled([
     useAccountStore.getState().fetchAccounts(),
     useAccountStore.getState().fetchCustomTags(),
@@ -124,13 +128,14 @@ export function useBackupWorkspace() {
     }
   }, [openConfigDialog, scope, setErrorMsg, setShowSyncConfirm, status?.configured, t]);
 
-  const executeSync = useCallback(async (byokConflictResolution?: string) => {
+  const executeSync = useCallback(async (byokConflictResolution?: string, browserConflictResolution?: string) => {
     setIsSyncing(true);
     setErrorMsg(null);
     try {
       const res = await StudioApi.executeSync({
         scope,
         byok_conflict_resolution: byokConflictResolution || undefined,
+        browser_conflict_resolution: browserConflictResolution || undefined,
       });
       setStatus(res.status);
       setPreview(null);

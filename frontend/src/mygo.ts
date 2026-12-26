@@ -715,6 +715,8 @@ export interface BrowserLaunchTarget {
   profile_id?: string;
   browser_id?: string;
   profile_directory?: string;
+  /** 跨设备恢复的本机 Profile 须重新确认 */
+  needs_confirmation?: boolean;
 }
 
 export interface CanonicalModel {
@@ -1079,6 +1081,7 @@ export interface EncryptedBackupExportResult {
   file_path: string;
   size_bytes: number;
   account_count: number;
+  browser_count: number;
   provider_count: number;
   binding_count: number;
   skipped_credentials_files: string[];
@@ -1092,6 +1095,7 @@ export interface EncryptedBackupImportRequest {
   import_accounts: boolean;
   import_byok: boolean;
   include_account_proxy: boolean;
+  include_account_browser: boolean;
   apply_tombstones: boolean;
 }
 
@@ -1102,6 +1106,7 @@ export interface EncryptedBackupImportResult {
   accounts_updated: number;
   accounts_deleted: number;
   byok_restored: boolean;
+  browsers_restored: number;
   backup_dir?: string;
   warnings: string[];
 }
@@ -1122,6 +1127,7 @@ export interface EncryptedBackupInspectResult {
   source_machine?: string;
   size_bytes: number;
   has_accounts: boolean;
+  browser_count: number;
   has_byok: boolean;
   accounts: SyncAccountDiffItem[];
   accounts_added: number;
@@ -1132,7 +1138,7 @@ export interface EncryptedBackupInspectResult {
   warnings: string[];
 }
 
-/** ExternalBrowserConfig 持久化于本机 config.v2.json（绝不参与跨设备加密同步）。 */
+/** ExternalBrowserConfig 持久化于本机。备份只按账号提取勾选的浏览器配置，路径和启动参数始终留在本机。 */
 export interface ExternalBrowserConfig {
   profiles_root_dir?: string;
   launch_urls?: string[];
@@ -1439,6 +1445,11 @@ export interface LocalProxyHint {
  */
 export interface ManagedBrowserProfile {
   id: string;
+  /** 跨设备关联标识，不参与目录解析 */
+  sync_id?: string;
+  /** 来源自定义浏览器 ID，仅用于同步 */
+  sync_browser_id?: string;
+  sync_browser_engine?: string;
   name: string;
   browser_id: string;
   proxy_mode: string;
@@ -1464,6 +1475,8 @@ export interface ManagedBrowserProfileView {
   browser_name: string;
   browser_engine: string;
   browser_available: boolean;
+  /** 恢复的空环境等待关联本机浏览器 */
+  needs_browser?: boolean;
   proxy_mode: string;
   custom_proxy?: BrowserCustomProxy;
   timezone_mode: string;
@@ -2652,6 +2665,8 @@ export interface SyncAccountDiffItem {
   local_updated_at?: number;
   remote_updated_at?: number;
   credential_changed?: boolean;
+  browser_action?: string;
+  browser_needs_confirmation?: boolean;
 }
 
 /** SyncBYOKPreview 描述 BYOK 服务商、路由绑定与调度策略的同步预览。 */
@@ -2686,6 +2701,7 @@ export interface SyncConnectionTestResult {
 export interface SyncExecuteRequest {
   scope: SyncScopeConfig;
   byok_conflict_resolution?: string;
+  browser_conflict_resolution?: string;
 }
 
 /** SyncExecuteResult 是同步执行完成后的汇总报告。 */
@@ -2719,16 +2735,20 @@ export interface SyncPreviewResult {
   accounts_deleted_remote: number;
   accounts_unchanged: number;
   account_meta_changed: boolean;
+  browsers_pulled: number;
+  browsers_pushed: number;
+  browser_conflicts: number;
   byok: SyncBYOKPreview;
   warnings: string[];
   has_changes: boolean;
 }
 
-/** SyncScopeConfig 定义一期同步范围（账号池与 BYOK 路由策略）。 */
+/** SyncScopeConfig 定义同步范围。代理和浏览器配置仅在勾选账号时生效。 */
 export interface SyncScopeConfig {
   accounts: boolean;
   byok: boolean;
   include_account_proxy: boolean;
+  include_account_browser: boolean;
 }
 
 /** SyncTargetConfig 保存非敏感的同步目标配置（写入本机独立配置，不含密码/Secret/口令）。 */
@@ -3210,6 +3230,8 @@ export interface UpdateDownloadState {
 /** UpdateManagedBrowserProfileRequest 更新托管独立 Profile 的请求参数。 */
 export interface UpdateManagedBrowserProfileRequest {
   id: string;
+  /** 仅允许为恢复后待关联的空环境选定本机浏览器 */
+  browser_id?: string;
   name: string;
   proxy_mode: string;
   custom_proxy?: BrowserCustomProxy;
@@ -4280,7 +4302,7 @@ export const StudioService = {
   saveSingleProviderModel(binding: ProviderModelBinding): Promise<void> {
     return call("StudioService.SaveSingleProviderModel", binding);
   },
-  /** SaveSyncScope 持久化同步范围偏好（Google 账号池 / BYOK 策略 / 单账号代理开关）。 */
+  /** SaveSyncScope 持久化账号、代理、浏览器和 BYOK 同步范围。 */
   saveSyncScope(scope: SyncScopeConfig): Promise<SyncTargetStatus> {
     return call("StudioService.SaveSyncScope", scope);
   },

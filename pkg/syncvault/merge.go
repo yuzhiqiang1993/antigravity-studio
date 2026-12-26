@@ -20,24 +20,27 @@ type RemoteSnapshot struct {
 
 // SyncPlanInput 提供三方对比规划所需的全部纯内存快照。
 type SyncPlanInput struct {
-	TargetLabel          string
-	Backend              string
-	Encrypted            bool
-	Scope                model.SyncScopeConfig
-	NowMillis            int64
-	LocalState           LocalSyncState
-	LocalAccounts        []model.AccountInfo
-	LocalCustomTags      []string
-	LocalSuppressed      []string
-	LocalConfig          model.AppConfig
-	Remote               RemoteSnapshot
-	BYOKConflictOverride string // "" | "use_remote" | "use_local"
+	TargetLabel             string
+	Backend                 string
+	Encrypted               bool
+	Scope                   model.SyncScopeConfig
+	NowMillis               int64
+	LocalState              LocalSyncState
+	LocalAccounts           []model.AccountInfo
+	LocalCustomTags         []string
+	LocalSuppressed         []string
+	LocalConfig             model.AppConfig
+	Remote                  RemoteSnapshot
+	BYOKConflictOverride    string // "" | "use_remote" | "use_local"
+	BrowserConflictOverride string
 }
 
 // SyncPlan 封装预览 DTO 与可供执行阶段直接落地的双向变更指令。
 type SyncPlan struct {
 	Preview               model.SyncPreviewResult
 	LocalAccountsUpsert   []AccountShard
+	LocalBrowsers         map[string]AccountBrowser
+	BrowserOnlyPuts       int      // 仅改浏览器的分片不重复计入账号凭据推送
 	LocalAccountsDelete   []string // emails to remove & suppress
 	RemoteAccountsPut     []AccountShard
 	MergedCustomTags      []string
@@ -72,19 +75,25 @@ func BuildSyncPlan(in SyncPlanInput) *SyncPlan {
 			Warnings:          []string{},
 		},
 		NextLocalState: state,
+		LocalBrowsers:  make(map[string]AccountBrowser),
 	}
 	plan.Preview.RemoteMachineName, plan.Preview.RemoteUpdatedAt = latestRemoteMachine(in.Remote.Machines)
 
 	if in.Scope.Accounts {
 		planAccounts(in, plan, now)
+		if len(state.PendingBrowserUnbindIDs) > 0 {
+			plan.Preview.Warnings = append(plan.Preview.Warnings, "上次同步未完成，将重新核对已删除账号的浏览器绑定。")
+		}
 	}
 	planBYOK(in, plan, now)
 
 	plan.Preview.EstimatedPayloadBytes = estimateSyncBytes(in, plan)
-	plan.Preview.HasChanges = len(plan.LocalAccountsUpsert) > 0 ||
+	plan.Preview.HasChanges = (in.Scope.Accounts && len(state.PendingBrowserUnbindIDs) > 0) ||
+		len(plan.LocalAccountsUpsert) > 0 ||
 		len(plan.LocalAccountsDelete) > 0 ||
 		len(plan.RemoteAccountsPut) > 0 ||
 		plan.Preview.AccountMetaChanged ||
+		len(plan.LocalBrowsers) > 0 || plan.Preview.BrowserConflicts > 0 ||
 		plan.BYOKApplyToLocal != nil ||
 		plan.BYOKPushToRemote != nil ||
 		plan.Preview.BYOK.Conflict
@@ -109,6 +118,9 @@ func planAccounts(in SyncPlanInput, plan *SyncPlan, now int64) {
 		base := in.LocalState.Accounts[shard.AccountKey]
 		ts := resolveLocalAccountUpdatedAt(acc, base, hash, now)
 		shard.UpdatedAt = ts
+		if in.Scope.IncludeAccountBrowser {
+			shard.Browser = ExtractAccountBrowser(in.LocalConfig.ExternalBrowser, acc.ID)
+		}
 		localByKey[shard.AccountKey] = shard
 		localUpdatedAt[shard.AccountKey] = ts
 	}
@@ -151,6 +163,11 @@ func planAccounts(in SyncPlanInput, plan *SyncPlan, now int64) {
 			now:            now,
 			machineName:    in.LocalState.MachineName,
 		})
+		if !hasLocal && hasRemote && remoteShard.DeletedAt > 0 {
+			// 账号删除已落盘、后续配置写入失败时，重试也要清理旧基线。
+			delete(plan.NextLocalState.Accounts, key)
+		}
+		planAccountBrowser(in, plan, &dec, localShard, remoteShard, base)
 		applyAccountDecision(plan, dec, includeProxy, now, suppressedSet)
 	}
 
