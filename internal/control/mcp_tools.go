@@ -35,7 +35,8 @@ func mcpToolDefinitions() []mcpToolSpec {
 	defs := append(mcpCoreToolDefinitions(), mcpConfigToolDefinitions()...)
 	defs = append(defs, mcpSetupToolDefinitions()...)
 	defs = append(defs, mcpAssistanceTools()...)
-	return append(defs, mcpThemeToolDefinitions()...)
+	defs = append(defs, mcpThemeToolDefinitions()...)
+	return append(defs, mcpBrowserToolDefinitions()...)
 }
 
 func mcpCoreToolDefinitions() []mcpToolSpec {
@@ -298,7 +299,10 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 	case "studio_issue_draft":
 		return do(http.MethodPost, pathIssuesDraft, args)
 	default:
-		return executeMCPThemeTool(ctx, client, name, args)
+		if env, ok := executeMCPThemeTool(ctx, client, name, args); ok {
+			return env, true
+		}
+		return executeMCPBrowserTool(ctx, client, name, args)
 	}
 }
 
