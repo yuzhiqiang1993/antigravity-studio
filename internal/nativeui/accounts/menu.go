@@ -286,7 +286,7 @@ func (v *page) browserItems(m *ui.MenuParts, e *entry) {
 			v.cardAction(m, "accountsQuickLinksMenu", func() { kit.Icon("link-2", 14) }, func() { v.links(e) })
 			v.cardAction(m, "browserAccountMenuLabel", func() { kit.Icon("globe", 14) }, func() { v.binding(e) })
 			v.cardAction(m, "vaultTitle", func() { kit.Icon("key-round", 14) }, func() {
-				v.Jump("passwords", kit.Destination{PasswordAccountID: e.ID})
+				v.openAccountVault(e)
 			})
 			v.cardAction(m, "accountsProxyConfigTitle", func() { kit.Icon("network", 14) }, func() { v.proxy(e) }).Disabled(v.Private)
 		})
