@@ -36,7 +36,7 @@ const (
 var trayIconSolidMac []byte
 
 func init() {
-	// 常规模式的软上限随渲染入口编译，窗口显隐时沿用同一上限。
+	// 启动和窗口显隐切换沿用同一内存软上限。
 	debug.SetMemoryLimit(service.MemoryLimitNormal)
 	debug.SetGCPercent(service.GCPercentForeground)
 }
@@ -151,16 +151,10 @@ func initFileLogging(rootDir string) func() {
 }
 
 func main() {
-	// 生成绑定只反射服务签名；必须在单实例锁、用户存储和后台任务初始化之前返回。
-	// 事件已由 service 包的 NewEvent 声明注册，无需构造业务服务。
+	// 旧版开发进程可能仍请求生成绑定。只退出，不启动第二个实例或访问用户数据。
 	if os.Getenv("MYGO_GENERATE") != "" {
-		mygo.Bind(&service.StudioService{})
-		if err := mygo.App.Run(); err != nil {
-			log.Fatal(err)
-		}
 		return
 	}
-
 	if service.RunNodeCheckSupervisor() {
 		return
 	}

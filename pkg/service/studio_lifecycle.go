@@ -9,7 +9,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/usage"
 )
 
-// StartStudioService 由应用组合根显式启动后台任务，不暴露为 MyGo RPC。
+// StartStudioService 由应用组合根显式启动后台任务。
 func StartStudioService(s *StudioService) {
 	if s != nil {
 		s.start()
@@ -102,7 +102,7 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 	s.themeManager().StartTelemetryHeartbeat(ctx, s.lifecycle.GoTracked)
 }
 
-// CloseStudioService 幂等停止后台任务并等待服务自有协程退出（包级函数，避免暴露为 MyGo 前端 RPC）。
+// CloseStudioService 幂等停止后台任务并等待服务自有协程退出。
 func CloseStudioService(s *StudioService) {
 	if s != nil {
 		s.close()
@@ -179,12 +179,12 @@ func (s *StudioService) spawnBackground(requireStarted bool, fallbackToBackgroun
 	return s.lifecycle.Spawn(requireStarted, fallbackToBackground, fn)
 }
 
-// NeedsSessionBroadcaster 判断后台无可见窗口时是否仍需保持在途与本地工具步骤采样（供宿主 Composer HUD 消费，不暴露为 MyGo RPC）。
+// NeedsSessionBroadcaster 判断后台无可见窗口时是否仍需保持在途与本地工具步骤采样，供宿主 Composer HUD 使用。
 func NeedsSessionBroadcaster(s *StudioService) bool {
 	return s != nil && s.cdpManager != nil && s.cdpManager.NeedsLiveSessionPolling()
 }
 
-// TrimStudioServiceMemory 供桌面宿主或测试调用的内存修剪包级函数，避免注册为 MyGo 前端 RPC。
+// TrimStudioServiceMemory 供桌面宿主或测试调用的内存修剪包级函数。
 func TrimStudioServiceMemory(s *StudioService, lightweight bool) {
 	if s == nil {
 		return

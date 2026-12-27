@@ -3,6 +3,9 @@ package sysmetrics
 import "runtime/debug"
 
 const (
+	// MemoryLimitNormal 为同进程的原生视图、字体和绘制缓存留出空间，避免存活数据接近软上限时逐帧回收。
+	MemoryLimitNormal int64 = 144 << 20
+
 	// MemoryLimitLightweight 轻量模式堆内存软上限（48 MiB），促使空闲堆页更快归还操作系统。
 	MemoryLimitLightweight int64 = 48 * 1024 * 1024
 

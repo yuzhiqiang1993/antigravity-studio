@@ -1,5 +1,3 @@
-//go:build !studio_webview || mygo_nowebview
-
 package tray
 
 import (
@@ -52,12 +50,6 @@ func (c *Controller) configureFlyout(opts *mygo.FlyoutOptions, menu bool) {
 		opts.MaxWidth, opts.MaxHeight = trayMenuMaxDIPWidth, trayMenuMaxDIPHeight
 	}
 }
-
-// 原生视图随窗口挂载并自动清理，首次显示由 MyGo 自行量测。
-func (*Controller) bindSurface(*mygo.Window, bool) {}
-func (*Controller) preparePanel()                  {}
-func (*Controller) sizeMenu(*mygo.Window)          {}
-func (c *Controller) prepareMenu(mf *mygo.Window)  { c.showPendingMenu(mf) }
 
 func (c *Controller) isPrivate() bool {
 	return c.deps.IsPrivate != nil && c.deps.IsPrivate()

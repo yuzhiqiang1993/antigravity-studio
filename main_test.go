@@ -17,7 +17,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
-func TestGenerateBindingsWithRunningInstance(t *testing.T) {
+func TestGenerateModeExitsBeforeStartup(t *testing.T) {
 	if os.Getenv("ANTIGRAVITY_TEST_GENERATE_BINDINGS") == "1" {
 		main()
 		return
@@ -39,7 +39,7 @@ func TestGenerateBindingsWithRunningInstance(t *testing.T) {
 	bindings := filepath.Join(t.TempDir(), "mygo.ts")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, executable, "-test.run=^TestGenerateBindingsWithRunningInstance$")
+	cmd := exec.CommandContext(ctx, executable, "-test.run=^TestGenerateModeExitsBeforeStartup$")
 	cmd.Env = append(os.Environ(),
 		"ANTIGRAVITY_TEST_GENERATE_BINDINGS=1",
 		"MYGO_GENERATE="+bindings,
@@ -50,16 +50,9 @@ func TestGenerateBindingsWithRunningInstance(t *testing.T) {
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("generate bindings: %v\n%s", err, output)
 	}
-	source, err := os.ReadFile(bindings)
-	if err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(bindings); !os.IsNotExist(err) {
+		t.Fatalf("native app should not generate a web client: %v", err)
 	}
-	for _, want := range []string{"export const StudioService", "getModelLatencyStats: bind<", "diagnoseNetwork: bind<", "host_status_changed"} {
-		if !strings.Contains(string(source), want) {
-			t.Errorf("generated bindings missing %q", want)
-		}
-	}
-
 	entries, err := os.ReadDir(dataDir)
 	if err != nil {
 		t.Fatal(err)

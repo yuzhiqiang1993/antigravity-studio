@@ -63,9 +63,6 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.3.14'
-      - name: Test Release Asset Rejection with Standalone Fixtures
-        working-directory: ${{ steps.sandbox.outputs.source }}
-        run: bun run --cwd frontend test:release-assets
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.3'
@@ -75,7 +72,6 @@ jobs:
         working-directory: ${{ steps.sandbox.outputs.source }}
         run: |
           bun install --frozen-lockfile
-          bun install --cwd frontend --frozen-lockfile
 
       - name: Determine & Verify Version
         working-directory: ${{ steps.sandbox.outputs.source }}
@@ -103,9 +99,9 @@ jobs:
       - name: Run Core Verification Gate
         working-directory: ${{ steps.sandbox.outputs.source }}
         run: |
-          bun run --cwd frontend verify
-          bun run --cwd frontend check:bindings
-          bun run --cwd frontend check:hud
+          bun run check:i18n
+          bun run check:hud
+          bun run test:hud
           go test ./... -count=1 -timeout=240s
           go run ./test/e2e/rpcprobe
 
@@ -204,7 +200,6 @@ jobs:
         working-directory: ${{ steps.sandbox.outputs.source }}
         run: |
           bun install --frozen-lockfile
-          bun install --cwd frontend --frozen-lockfile
       - name: Build Windows x64 & Linux x64/ARM64
         working-directory: ${{ steps.sandbox.outputs.source }}
         run: |

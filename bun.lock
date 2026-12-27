@@ -5,6 +5,7 @@
     "": {
       "devDependencies": {
         "mygo-cli": "1.0.0-beta.16",
+        "typescript": "5.9.3",
       },
     },
   },
@@ -22,5 +23,7 @@
     "@egoist/mygo-cli-win32-x64": ["@egoist/mygo-cli-win32-x64@1.0.0-beta.16", "", { "os": "win32", "cpu": "x64" }, "sha512-0GcP0GSjhkmdBg6S3z5y9+PoeX87jF+MkycbjO1DfZ5FtOzIGqfOjMSWWwrxFXdjXIxsfgVmlYZSoAdnVRaTyA=="],
 
     "mygo-cli": ["mygo-cli@1.0.0-beta.16", "", { "optionalDependencies": { "@egoist/mygo-cli-darwin-arm64": "1.0.0-beta.16", "@egoist/mygo-cli-darwin-x64": "1.0.0-beta.16", "@egoist/mygo-cli-linux-arm64": "1.0.0-beta.16", "@egoist/mygo-cli-linux-x64": "1.0.0-beta.16", "@egoist/mygo-cli-win32-arm64": "1.0.0-beta.16", "@egoist/mygo-cli-win32-x64": "1.0.0-beta.16" }, "bin": { "mygo": "bin/mygo.js" } }, "sha512-opiZeol0oKSz98pNtrO+W4DU9sY5/ImygV2sFZJVJHjevQE1ahjMCrb2GlwfX+eio5j38RIp77qGm/Jsp2eFaw=="],
+
+    "typescript": ["typescript@5.9.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
   }
 }

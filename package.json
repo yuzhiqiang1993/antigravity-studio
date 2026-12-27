@@ -2,10 +2,14 @@
   "scripts": {
     "dev": "CGO_ENABLED=0 GOFLAGS='-mod=readonly -tags=mygo_nowebview' mygo dev -browser=false",
     "build": "CGO_ENABLED=0 GOFLAGS='-mod=readonly -tags=mygo_nowebview' mygo build",
-    "dev:web": "CGO_ENABLED=0 GOFLAGS='-mod=readonly -tags=studio_webview' mygo dev -browser=false"
+    "check:i18n": "node scripts/check-native-locales.mjs",
+    "build:hud": "node scripts/hud/build-hud.mjs",
+    "check:hud": "node scripts/hud/build-hud.mjs --check",
+    "test:hud": "bun test ./scripts/hud"
   },
   "dependencies": {},
   "devDependencies": {
-    "mygo-cli": "1.0.0-beta.16"
+    "mygo-cli": "1.0.0-beta.16",
+    "typescript": "5.9.3"
   }
 }

@@ -99,7 +99,6 @@ var compressionSearchGroups = []searchGroup{
 }
 
 // endpointSearchGroups 把端点展示名/描述映射到路径片段；
-// 展示名与 frontend/src/screens/Activity/endpointClassifier.ts 保持同源。
 var endpointSearchGroups = []searchGroup{
 	{terms: []string{"服务连通性探测", "connectivity ping", "客户端网络连通", "liveness check"}, clauses: []string{"path = '/'"}},
 	{terms: []string{"服务健康检查", "health check", "运行状态健康"}, clauses: []string{"lower(path) LIKE ?"}, args: []string{"%health%"}},

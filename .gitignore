@@ -1,8 +1,5 @@
 .task
 bin
-frontend/dist
-frontend/node_modules
-frontend/.bindings-tmp*
 .DS_Store
 .idea/
 .agents/

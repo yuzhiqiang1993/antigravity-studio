@@ -1,5 +1,3 @@
-//go:build !studio_webview || mygo_nowebview
-
 package tray
 
 import (
@@ -196,7 +194,6 @@ func TestNativeTrayMenuCommits(t *testing.T) {
 		t.Fatal(err)
 	}
 	bus := service.NewEventBus()
-	bus.SetWindowTargetResolver(func() []*mygo.Window { return nil }, nil)
 	svc := service.NewStudioServiceWithDependencies(cfg, accounts, nil, nil, nil, service.StudioServiceDependencies{Paths: paths, EventBus: bus,
 		DesktopHost: service.DesktopHostBridge{IsTrayAvailable: func() bool { return true }},
 	})

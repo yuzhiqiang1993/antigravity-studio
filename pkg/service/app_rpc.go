@@ -32,11 +32,6 @@ func (s *StudioService) gatewayPort() int {
 	return netops.GatewayPort(s.proxyServer, s.configStore)
 }
 
-// SetWindowBackgroundColor 让窗口及 WebView 的底色跟随前端主题，避免缩放时露出默认底色。
-func (s *StudioService) SetWindowBackgroundColor(color string) error {
-	return s.desktop().SetWindowBackgroundColor(color)
-}
-
 // GetAppInfo 返回应用运行时元数据信息
 func (s *StudioService) GetAppInfo() model.AppInfo {
 	return s.desktop().GetAppInfo()
@@ -47,17 +42,6 @@ func (s *StudioService) GetAppInfo() model.AppInfo {
 // 仅放行 http/https，避免被当作任意命令执行入口。
 func (s *StudioService) OpenExternalURL(target string) error {
 	return s.desktop().OpenExternalURL(target)
-}
-
-// OpenTrayPanel 收起右键菜单并打开托盘主悬浮面板。
-func (s *StudioService) OpenTrayPanel() {
-	s.desktop().OpenTrayPanel()
-}
-
-// SyncTrayFlyoutSize 根据托盘页面实测内容与视口尺寸校准原生浮窗 DIP 大小，
-// 兼容 Windows 系统文本缩放（TextScaleFactor）与同源 WebView 缩放。
-func (s *StudioService) SyncTrayFlyoutSize(kind string, contentWidth, contentHeight, viewportWidth float64) {
-	s.desktop().SyncTrayFlyoutSize(kind, contentWidth, contentHeight, viewportWidth)
 }
 
 // ShowWindow 呼出并聚焦主窗口

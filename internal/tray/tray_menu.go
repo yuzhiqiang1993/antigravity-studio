@@ -1,5 +1,3 @@
-//go:build !studio_webview || mygo_nowebview
-
 package tray
 
 import (

@@ -70,7 +70,7 @@ func (s *StudioService) desktopHostBridge() DesktopHostBridge {
 	return bridge
 }
 
-// SetMainWindow 设置关联的主窗口引用（包级函数，避免暴露为 MyGo 前端 RPC）。
+// SetMainWindow 设置关联的主窗口引用。
 func SetMainWindow(s *StudioService, win *mygo.Window) {
 	if s == nil {
 		return

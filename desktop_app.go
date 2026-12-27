@@ -45,14 +45,13 @@ type desktopApp struct {
 	isLightweight     atomic.Bool
 	isFlyoutVisible   atomic.Bool
 	isWindowVisible   atomic.Bool
-	isWindowMinimized atomic.Bool
 	isQuitting        atomic.Bool
 	trayCreated       atomic.Bool
 
 	mainWindowPtr atomic.Pointer[mygo.Window]
-	mainSurface
-	privacyMode atomic.Bool
-	trayCtrlPtr atomic.Pointer[tray.Controller]
+	preferences   store.DesktopPreferences
+	privacyMode   atomic.Bool
+	trayCtrlPtr   atomic.Pointer[tray.Controller]
 
 	mainWinCreateMu  sync.Mutex
 	quitWatchdogOnce sync.Once
@@ -100,7 +99,6 @@ func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
 		eventBus:      service.NewEventBus(),
 		recordCh:      make(chan model.ActivityLog, 256),
 	}
-	app.eventBus.SetWindowTargetResolver(app.visibleEventWindows, app.mainEventWindow)
 
 	initialLightweight := configStore.Get().LightweightMode
 	app.isLightweight.Store(initialLightweight)
@@ -203,23 +201,13 @@ func (a *desktopApp) startBackgroundServices() {
 }
 
 func (a *desktopApp) bindDesktopHooks() {
-	a.bindUI()
+	a.loadDesktopPreferences()
 	service.SetDesktopHostBridge(a.studioService, service.DesktopHostBridge{
-		DesktopNotifier:   service.NewDesktopNotifier(),
-		ShowWindow:        a.showMainWindow,
-		HideWindow:        a.hideMainWindow,
-		IsWindowVisible:   a.isWindowVisible.Load,
-		HasVisibleSurface: a.hasVisibleSurface,
-		OpenTrayPanel: func() {
-			if tc := a.trayCtrlPtr.Load(); tc != nil {
-				tc.OpenFlyout()
-			}
-		},
-		SyncTrayFlyoutSize: func(kind string, contentWidth, contentHeight, viewportWidth float64) {
-			if tc := a.trayCtrlPtr.Load(); tc != nil {
-				tc.SyncFlyoutSize(kind, contentWidth, contentHeight, viewportWidth)
-			}
-		},
+		DesktopNotifier:        service.NewDesktopNotifier(),
+		ShowWindow:             a.showMainWindow,
+		HideWindow:             a.hideMainWindow,
+		IsWindowVisible:        a.isWindowVisible.Load,
+		HasVisibleSurface:      a.hasVisibleSurface,
 		IsTrayAvailable:        a.trayCreated.Load,
 		SetLightweightMode:     a.applyLightweightMode,
 		SetThemeMode:           applyNativeThemeMode,
@@ -325,7 +313,6 @@ func (a *desktopApp) onAppReady() {
 }
 
 func (a *desktopApp) Close() {
-	a.stopRecovery()
 	if a.trimCancel != nil {
 		a.trimCancel()
 	}

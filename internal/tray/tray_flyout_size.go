@@ -7,23 +7,17 @@ import (
 )
 
 const (
-	trayFlyoutKindPanel = "panel"
-	trayFlyoutKindMenu  = "menu"
-
-	trayScaleMin           = 0.75
-	trayScaleMax           = 2.0
-	trayScaleDeadband      = 0.015
-	trayViewportMinWidth   = 100.0
-	trayMenuMaxWidth       = 340.0
-	trayMenuMinDIPWidth    = 220
-	trayMenuMaxDIPWidth    = 560
-	trayMenuMinDIPHeight   = 120
-	trayMenuMaxDIPHeight   = 840
-	trayPanelMinDIPWidth   = 320
-	trayPanelMaxDIPWidth   = 736
-	trayPanelMinDIPHeight  = 420
-	trayPanelMaxDIPHeight  = 1000
-	trayResizeHysteresisPx = 1
+	trayScaleMin          = 0.75
+	trayScaleMax          = 2.0
+	trayMenuMaxWidth      = 340.0
+	trayMenuMinDIPWidth   = 220
+	trayMenuMaxDIPWidth   = 560
+	trayMenuMinDIPHeight  = 120
+	trayMenuMaxDIPHeight  = 840
+	trayPanelMinDIPWidth  = 320
+	trayPanelMaxDIPWidth  = 736
+	trayPanelMinDIPHeight = 420
+	trayPanelMaxDIPHeight = 1000
 )
 
 func normalizeTrayScale(raw float64) float64 {
@@ -75,66 +69,6 @@ func defaultMenuFlyoutSize(scale float64) (int, int) {
 	return w, h
 }
 
-// 用窗口 DIP 和上报视口宽度换算实际渲染倍率，兼容系统文字大小与页面缩放。
-func resolveTrayFlyoutEffectiveScale(actualDIPWidth int, viewportWidth, fallbackTextScale float64) float64 {
-	fallback := normalizeTrayTextScale(fallbackTextScale)
-	if actualDIPWidth > 0 && !math.IsNaN(viewportWidth) && !math.IsInf(viewportWidth, 0) && viewportWidth >= trayViewportMinWidth {
-		raw := float64(actualDIPWidth) / viewportWidth
-		if fallback <= 1.0 && math.Abs(raw-1.0) < trayScaleDeadband {
-			return 1.0
-		}
-		return normalizeTrayScale(raw)
-	}
-	return fallback
-}
-
-// computeTrayFlyoutTargetSize 根据实测内容尺寸与视口宽度计算目标原生窗口 DIP 尺寸。
-func computeTrayFlyoutTargetSize(
-	kind string,
-	actualDIPWidth int,
-	contentWidth, contentHeight, viewportWidth, fallbackTextScale float64,
-) (int, int, bool) {
-	if math.IsNaN(contentWidth) || math.IsInf(contentWidth, 0) || contentWidth <= 0 ||
-		math.IsNaN(contentHeight) || math.IsInf(contentHeight, 0) || contentHeight <= 0 ||
-		math.IsNaN(viewportWidth) || math.IsInf(viewportWidth, 0) || viewportWidth < trayViewportMinWidth {
-		return 0, 0, false
-	}
-
-	scale := resolveTrayFlyoutEffectiveScale(actualDIPWidth, viewportWidth, fallbackTextScale)
-	switch kind {
-	case trayFlyoutKindMenu:
-		baseW := math.Max(float64(trayContextMenuWidth), math.Min(contentWidth, trayMenuMaxWidth))
-		baseH := math.Max(float64(trayContextMenuMinHeight), math.Min(contentHeight, float64(trayContextMenuMaxHeight)))
-		w := clampTrayDIP(int(math.Ceil(baseW*scale-1.0/128)), trayMenuMinDIPWidth, trayMenuMaxDIPWidth)
-		h := clampTrayDIP(int(math.Ceil(baseH*scale-1.0/128)), trayMenuMinDIPHeight, trayMenuMaxDIPHeight)
-		return w, h, true
-	case trayFlyoutKindPanel:
-		baseW := math.Max(float64(trayFlyoutWidth), contentWidth)
-		baseH := math.Max(float64(trayFlyoutHeight), contentHeight)
-		w := clampTrayDIP(int(math.Ceil(baseW*scale-1.0/128)), trayPanelMinDIPWidth, trayPanelMaxDIPWidth)
-		h := clampTrayDIP(int(math.Ceil(baseH*scale-1.0/128)), trayPanelMinDIPHeight, trayPanelMaxDIPHeight)
-		return w, h, true
-	default:
-		return 0, 0, false
-	}
-}
-
-// shouldApplyTrayFlyoutResize 使用 1px 单向滞回防抖：绝不因 1px 舍入误差来回震荡，同时保证需要扩大时立即生效。
-func shouldApplyTrayFlyoutResize(curW, curH, lastTargetW, lastTargetH, nextW, nextH int) bool {
-	if nextW <= 0 || nextH <= 0 {
-		return false
-	}
-	if nextW == lastTargetW && nextH == lastTargetH && (curW <= 0 || curH <= 0 || curW >= nextW) {
-		return false
-	}
-	if curW > 0 && curH > 0 &&
-		nextW <= curW && nextH <= curH &&
-		curW-nextW <= trayResizeHysteresisPx && curH-nextH <= trayResizeHysteresisPx {
-		return false
-	}
-	return nextW != curW || nextH != curH
-}
-
 func (c *Controller) currentTextScale() float64 {
 	if !mygo.App.IsReady() {
 		return 1
@@ -142,77 +76,9 @@ func (c *Controller) currentTextScale() float64 {
 	return normalizeTrayTextScale(mygo.Theme.Preferences().TextScale)
 }
 
-func (c *Controller) desiredMainFlyoutSize() (int, int) {
-	scale := c.currentTextScale()
-	defW, defH := defaultMainFlyoutSize(scale)
-	c.flyoutMu.Lock()
-	w, h := c.mainFlyoutWidth, c.mainFlyoutHeight
-	c.flyoutMu.Unlock()
-	if w <= 0 || h <= 0 {
-		return defW, defH
-	}
-	return w, h
-}
-
-func (c *Controller) setStoredFlyoutSize(kind string, w, h int) {
-	c.flyoutMu.Lock()
-	switch kind {
-	case trayFlyoutKindMenu:
-		c.menuFlyoutWidth, c.menuFlyoutHeight = w, h
-	case trayFlyoutKindPanel:
-		c.mainFlyoutWidth, c.mainFlyoutHeight = w, h
-	}
-	c.flyoutMu.Unlock()
-}
-
-// SyncFlyoutSize 保留页面实测尺寸桥接，原生菜单由 FitContent 自行量测。
-func (c *Controller) SyncFlyoutSize(kind string, contentWidth, contentHeight, viewportWidth float64) {
-	var target *mygo.Window
-	var lastW, lastH int
-	c.flyoutMu.Lock()
-	switch kind {
-	case trayFlyoutKindMenu:
-		target = c.menuFlyout
-		lastW, lastH = c.menuFlyoutWidth, c.menuFlyoutHeight
-	case trayFlyoutKindPanel:
-		target = c.flyout
-		lastW, lastH = c.mainFlyoutWidth, c.mainFlyoutHeight
-	}
-	c.flyoutMu.Unlock()
-
-	if target == nil || target.IsDestroyed() {
-		return
-	}
-
-	curW, curH := target.ContentSize()
-	actualW := curW
-	if actualW <= 0 {
-		actualW = lastW
-	}
-	nextW, nextH, ok := computeTrayFlyoutTargetSize(
-		kind,
-		actualW,
-		contentWidth,
-		contentHeight,
-		viewportWidth,
-		c.currentTextScale(),
-	)
-	if !ok {
-		return
-	}
-
-	c.setStoredFlyoutSize(kind, nextW, nextH)
-	if shouldApplyTrayFlyoutResize(curW, curH, lastW, lastH, nextW, nextH) {
-		target.SetSize(nextW, nextH)
-	}
-}
-
 // onThemePreferencesUpdated 在系统无障碍文本大小（TextScale）变化时刷新已创建浮窗的基础尺寸。
 func (c *Controller) onThemePreferencesUpdated() {
 	scale := c.currentTextScale()
-	mainW, mainH := defaultMainFlyoutSize(scale)
-	menuW, menuH := defaultMenuFlyoutSize(scale)
-
 	c.flyoutMu.Lock()
 	if scale == c.lastTextScale {
 		c.flyoutMu.Unlock()
@@ -220,19 +86,9 @@ func (c *Controller) onThemePreferencesUpdated() {
 	}
 	c.lastTextScale = scale
 	f := c.flyout
-	mf := c.menuFlyout
-	if f != nil && !f.IsDestroyed() {
-		c.mainFlyoutWidth, c.mainFlyoutHeight = mainW, mainH
-	}
-	if mf != nil && !mf.IsDestroyed() {
-		c.menuFlyoutWidth, c.menuFlyoutHeight = menuW, menuH
-	}
 	c.flyoutMu.Unlock()
 
 	if f != nil && !f.IsDestroyed() {
-		f.SetSize(mainW, mainH)
-	}
-	if mf != nil && !mf.IsDestroyed() {
-		c.sizeMenu(mf)
+		f.SetSize(defaultMainFlyoutSize(scale))
 	}
 }

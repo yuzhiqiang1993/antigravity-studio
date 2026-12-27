@@ -1,4 +1,4 @@
-// Generated from pkg/host/hud/* by frontend/scripts/build-hud.mjs. Edit pkg/host/hud/* instead.
+// Generated from pkg/host/hud/* by scripts/hud/build-hud.mjs. Edit pkg/host/hud/* instead.
 (function () {
   "use strict";
 

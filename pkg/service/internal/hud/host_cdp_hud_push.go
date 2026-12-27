@@ -87,7 +87,7 @@ func broadcastHUDRefreshSignal(s *Deps) {
 	}
 }
 
-// NotifyActivityLogged 在网关完成并落盘一条活动日志后由应用组合根调用，异步触发 CDP HUD 指标推送（不暴露为 MyGo RPC）。
+// NotifyActivityLogged 在网关完成并落盘一条活动日志后由应用组合根调用，异步触发 CDP HUD 指标推送。
 func NotifyActivityLogged(s *Deps, record *model.ActivityLog) {
 	if s == nil || record == nil {
 		return

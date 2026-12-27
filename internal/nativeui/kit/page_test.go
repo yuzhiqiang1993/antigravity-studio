@@ -5,7 +5,6 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
@@ -111,7 +110,6 @@ func TestTopologyBurstPreservesBoundaries(t *testing.T) {
 // 测量一个绘制帧前 1,000 次同请求的 token 动画事件，窗口无外部通信。
 func BenchmarkTopologyBurst(b *testing.B) {
 	bus := service.NewEventBus()
-	bus.SetWindowTargetResolver(func() []*mygo.Window { return nil }, nil)
 	count := 0
 	tt := ui.NewTester(func() {
 		p := NewPage(nil, bus, "zh-CN", false, nil)

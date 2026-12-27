@@ -59,7 +59,7 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 | :--- | :--- | :--- |
 | macOS (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Откройте DMG и перенесите приложение в «Программы» |
 | macOS (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Откройте DMG и перенесите приложение в «Программы» |
-| Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | Обычный установщик. Нужен Microsoft Edge WebView2 Runtime |
+| Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | Обычный установщик. Нативной версии не требуется WebView2. |
 | Linux (x64 / ARM64) | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Для Debian/Ubuntu используйте `.deb`, например `linux-x64.deb`. Для остальных дистрибутивов доступен `.tar.gz` |
 
 **Первый запуск в macOS**

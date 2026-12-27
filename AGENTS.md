@@ -1,15 +1,15 @@
 # Antigravity Studio - 开发规则与约束
 
-Antigravity Studio 是单进程桌面网关（Go + MyGo + React 19），为 Antigravity App / IDE / CLI 和 VS Code 插件提供多账号调度、BYOK 接入、宿主代理接管、会话与用量管理、加密备份同步、外观主题/Composer HUD 扩展及本机 AI 控制面（`studioctl` CLI / stdio MCP）。
+Antigravity Studio 是单进程桌面网关（Go + MyGo Native UI），为 Antigravity App / IDE / CLI 和 VS Code 插件提供多账号调度、BYOK 接入、宿主代理接管、会话与用量管理、加密备份同步、外观主题/Composer HUD 扩展及本机 AI 控制面（`studioctl` CLI / stdio MCP）。
 
-- **事实来源**：依赖与版本以 `go.mod`、`package.json`、`frontend/package.json`、`docs/package.json` 为准；常用命令看 [Taskfile.yml](Taskfile.yml)，验证矩阵与贡献流程看 [CONTRIBUTING.md](CONTRIBUTING.md)；包依赖与前端分层以 [arch_boundary_test.go](arch_boundary_test.go) 和 [check-arch-boundaries.mjs](frontend/scripts/check-arch-boundaries.mjs) 为准。
+- **事实来源**：依赖与版本以 `go.mod`、`package.json`、`docs/package.json` 为准；常用命令看 [Taskfile.yml](Taskfile.yml)，验证矩阵与贡献流程看 [CONTRIBUTING.md](CONTRIBUTING.md)；包依赖以 [arch_boundary_test.go](arch_boundary_test.go) 为准。
 - **扩展与兼容**：无动态插件运行时，协议、调度策略、宿主适配器与同步后端通过编译期注册和依赖注入扩展；读取旧数据与恢复宿主须保留已有格式兼容。
 
 ## 1. 核心链路与领域不变量
 
 ### 生命周期与内存
 - `StudioService` 构造只负责装配，后台任务由 `service.StartStudioService` 显式启动；`EventBus` 只发通知，不承载调度或持久化逻辑。
-- `desktopApp.Close` 须先停止主窗口恢复监视、内存整理、托盘、在途会话广播器、本地控制面与代理，注销活动日志监听并排空日志补全队列，之后再关闭 `StudioService` 和活动日志库；新增后台任务必须接入所属组件的取消与清理流程。
+- `desktopApp.Close` 须先停止内存整理、托盘、在途会话广播器、本地控制面与代理，注销活动日志监听并排空日志补全队列，之后再关闭 `StudioService` 和活动日志库；新增后台任务必须接入所属组件的取消与清理流程。
 - 关闭主窗口默认隐藏到托盘而非退出；窗口可见时不主动执行全量内存修剪。
 
 ### 代理、协议与账号调度
@@ -33,15 +33,15 @@ Antigravity Studio 是单进程桌面网关（Go + MyGo + React 19），为 Anti
 ## 2. 开发约束与自动化门禁
 
 1. **硬门禁预警**（改动前即遵守，避免返工）：
-   - Go 生产与测试代码禁止 `any` 和空接口 `interface{}`（[arch_boundary_test.go](arch_boundary_test.go)）；前端手写 TS/TSX 禁止显式 `any`（[check-explicit-any.mjs](frontend/scripts/check-explicit-any.mjs)）。
+   - Go 生产与测试代码禁止 `any` 和空接口 `interface{}`（[arch_boundary_test.go](arch_boundary_test.go)）。
    - 生产源码物理行数上限：单文件 ≤ 540 行、单函数含闭包 ≤ 100 行（`task check:lines`）。
-   - Go 包依赖方向、`StudioService` 纯转发门面及前端分层/循环依赖门禁均锁死为 0 违规。
+   - Go 包依赖方向、`StudioService` 纯转发门面及循环依赖门禁均锁死为 0 违规。
 2. **持久化与网络**：SQLite 仅用纯 Go `modernc.org/sqlite`（禁 CGO）。JSON 状态复用 `WriteFileAtomically`；配置经 `ConfigStore.Update` 修改草稿（回调中不做网络请求或广播），先落盘成功再更新内存与发事件。认证、额度与代理外部请求复用 `network.Registry` 账号客户端策略与连接池，并传递 `context.Context`。
-3. **IPC 绑定与 HUD 拼装**：
-   - 修改 RPC / JSON 契约须同步核对 `pkg/service`、`frontend/src/mygo.ts`、`frontend/src/ipc` 与调用方；`mygo.ts` 仅在 Go 侧维护后由 `task bindings` 生成，不可手改；`main.go` 的 `MYGO_GENERATE` 分支必须早于单实例锁、存储与后台任务。
-   - Composer HUD 源码位于 `pkg/host/hud/*`，修改后运行 `bun run --cwd frontend build:hud` 拼装 `pkg/host/composer_hud.js` 并以 `check:hud` 校验。
-4. **前端约定**：桌面 UI 采用自研紧凑控件（`Studio*` 系列、Tailwind v4、`--studio-*` 语义令牌及沿用 `--md-sys-color-*` 命名的主题变量）；经 `StudioApi` / `StudioEvents` 通信，状态归入现有 Zustand store（优先细粒度 selector），清理订阅/定时器/动效，复用分模块的多语言词典，不在页面重复派生调度和额度规则。前端开发地址默认 `127.0.0.1:9245`，勿与网关 `8321` 混淆。
-5. **路径隔离与工作树保护**：路径统一经 `AppDataPaths` 解析，不硬编码本机路径；配置与账号默认在系统应用数据目录，活动日志库默认在共享 `~/.gemini/antigravity`（不要假设全在 `RootDir`）。调试与验证使用隔离目录，不改写真实账号/宿主配置或泄露凭据；保留当前工作树未提交改动，不批量覆盖绑定、不擅自提交或触发发布工作流。
+3. **原生事件与 HUD 拼装**：
+   - 修改服务接口、事件或 JSON 契约须核对 `pkg/service`、原生界面、托盘与控制面调用方。使用 `go run ./test/e2e/rpcprobe` 校验接口。生成模式必须在单实例锁、存储与后台任务之前退出。
+   - Composer HUD 源码位于 `pkg/host/hud/*`，修改后运行 `bun run build:hud` 拼装 `pkg/host/composer_hud.js` 并以 `bun run check:hud` 和 `bun run test:hud` 校验。
+4. **原生 UI**：主窗口、托盘与菜单使用 MyGo Native UI。服务调用经 `StudioService`，视图通过 `EventBus` 订阅通知。卸载时清理订阅、定时器和动效。十语文案在 `internal/nativeui/locale/messages` 维护，用 `bun run check:i18n` 校验。页面不重复派生调度和额度规则。
+5. **路径隔离与工作树保护**：路径统一经 `AppDataPaths` 解析，不硬编码本机路径；配置与账号默认在系统应用数据目录，活动日志库默认在共享 `~/.gemini/antigravity`（不要假设全在 `RootDir`）。调试与验证使用隔离目录，不改写真实账号/宿主配置或泄露凭据；保留当前工作树未提交改动，不批量覆盖生成文件、不擅自提交或触发发布工作流。
 
 ## 3. 测试与验证原则
 

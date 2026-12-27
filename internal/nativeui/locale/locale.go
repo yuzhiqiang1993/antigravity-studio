@@ -1,4 +1,4 @@
-// Package locale 提供原生界面文案。词典由 scripts/sync-native-locales.mjs 同步。
+// Package locale 提供原生界面文案。主窗口与托盘直接读取 messages 中的词典。
 package locale
 
 import (

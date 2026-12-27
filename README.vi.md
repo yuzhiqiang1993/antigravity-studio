@@ -59,7 +59,7 @@ Tải bộ cài phù hợp từ [GitHub Releases](https://github.com/yuzhiqiang1
 | :--- | :--- | :--- |
 | macOS (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Mở DMG rồi kéo ứng dụng vào Applications |
 | macOS (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Mở DMG rồi kéo ứng dụng vào Applications |
-| Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | Bộ cài thông thường, cần Microsoft Edge WebView2 Runtime |
+| Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | Bộ cài thông thường. Phiên bản native không cần WebView2. |
 | Linux (x64 / ARM64) | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Dùng `.deb` trên Debian/Ubuntu, ví dụ `linux-x64.deb`, và `.tar.gz` trên bản phân phối khác |
 
 **Mở lần đầu trên macOS**

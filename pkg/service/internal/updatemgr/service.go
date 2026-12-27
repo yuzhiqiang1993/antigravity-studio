@@ -82,7 +82,7 @@ func (s *Service) ConsumePendingUpdateDialog() bool {
 }
 
 // OpenUpdateDialog 呼出主窗口并引导直接打开更新详情弹窗。
-// 同步设置 pendingOpenDialog 以兼容轻量模式下主窗口 WebView 销毁后重建的场景。
+// 同步设置 pendingOpenDialog 以兼容轻量模式下主窗口销毁后重建的场景。
 func (s *Service) OpenUpdateDialog() {
 	s.Manager.MarkPendingOpenDialog()
 	s.ShowWindow()

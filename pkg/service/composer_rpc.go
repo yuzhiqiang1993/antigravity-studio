@@ -8,7 +8,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 )
 
-// NotifyActivityLogged 在活动日志落库后唤醒 HUD 即时推送通道（不暴露为 MyGo RPC）。
+// NotifyActivityLogged 在活动日志落库后唤醒 HUD 即时推送通道。
 func NotifyActivityLogged(s *StudioService, record *model.ActivityLog) {
 	hud.NotifyActivityLogged(s.hudDeps(), record)
 }

@@ -59,7 +59,7 @@ Baixe o instalador do seu sistema em [GitHub Releases](https://github.com/yuzhiq
 | :--- | :--- | :--- |
 | macOS (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Abra o DMG e arraste para Aplicativos |
 | macOS (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Abra o DMG e arraste para Aplicativos |
-| Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | Instalador padrão que requer Microsoft Edge WebView2 Runtime |
+| Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | Instalador padrão. A versão nativa dispensa o WebView2. |
 | Linux (x64 / ARM64) | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Use `.deb` no Debian/Ubuntu, como `linux-x64.deb`, e `.tar.gz` nas demais distribuições |
 
 **Primeira abertura no macOS**

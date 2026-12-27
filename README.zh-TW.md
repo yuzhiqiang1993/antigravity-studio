@@ -59,7 +59,7 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 | :--- | :--- | :--- |
 | macOS (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | 開啟 DMG，拖入「應用程式」 |
 | macOS (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | 開啟 DMG，拖入「應用程式」 |
-| Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | 按兩下安裝，需要 Microsoft Edge WebView2 執行階段 |
+| Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | 按兩下安裝，原生版無需 WebView2 |
 | Linux (x64 / ARM64) | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Debian / Ubuntu 使用 `.deb`（例如 `linux-x64.deb`），其他發行版使用 `.tar.gz` |
 
 **macOS 首次開啟**

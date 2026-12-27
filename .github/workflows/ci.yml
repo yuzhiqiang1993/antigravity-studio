@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   verify:
-    name: verify (go + frontend + gates)
+    name: verify (Go + Native UI + HUD)
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -35,10 +35,6 @@ jobs:
         with:
           bun-version: '1.3.14'
 
-      - name: Test release asset rejection with standalone fixtures
-        working-directory: ${{ steps.sandbox.outputs.source }}
-        run: bun run --cwd frontend test:release-assets
-
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.3'
@@ -55,17 +51,14 @@ jobs:
         working-directory: ${{ steps.sandbox.outputs.source }}
         run: |
           bun install --frozen-lockfile
-          bun install --cwd frontend --frozen-lockfile
           bun install --cwd docs --frozen-lockfile
 
-      - name: Frontend typecheck, logic, bindings and HUD checks
+      - name: Check native dictionaries, host HUD and docs
         working-directory: ${{ steps.sandbox.outputs.source }}
         run: |
-          ./frontend/node_modules/.bin/tsc -p frontend/tsconfig.json --noEmit
-          bun run --cwd frontend verify
-          bun run --cwd frontend check:bindings
-          bun run --cwd frontend check:hud
-          bun run --cwd frontend build
+          bun run check:i18n
+          bun run check:hud
+          bun run test:hud
           bun run --cwd docs docs:build
 
       - name: Go vet, unit/boundary/line tests and RPC/JSON probe
@@ -75,9 +68,7 @@ jobs:
           # 即使用户直接 go run .，默认入口也必须是原生 UI。
           go list -deps . > "$RUNNER_TEMP/studio-deps"
           grep -Fxq "$(go list -m)/internal/nativeui" "$RUNNER_TEMP/studio-deps"
-          if grep -Fxq "$(go list -m)/internal/webview" "$RUNNER_TEMP/studio-deps"; then exit 1; fi
           go test ./... -count=1 -timeout=240s
-          go test -tags=studio_webview . ./internal/tray ./internal/webview -count=1 -timeout=240s
           CGO_ENABLED=1 go test -race ./pkg/pool ./pkg/proxy/... ./pkg/quota ./pkg/service/... ./pkg/store -count=1 -timeout=240s
           go run ./test/e2e/rpcprobe
 
@@ -86,7 +77,6 @@ jobs:
         env:
           GOFLAGS: '-mod=readonly -tags=mygo_nowebview'
         run: |
-          bun scripts/sync-native-locales.mjs
           bunx --no-install mygo vet .
           go vet ./...
           go test . ./internal/nativeui/... ./internal/tray -count=1 -timeout=240s

@@ -19,7 +19,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
-// 原页面的收藏状态保存在 WebView 本地。服务只返回总数，不提供当前用户的标记查询。
+// 服务仅返回总数，当前用户的收藏和点赞标记保存在本机。
 type marks map[string]mark
 type mark struct {
 	Liked       bool `json:"liked,omitempty"`

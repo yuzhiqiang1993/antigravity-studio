@@ -1,5 +1,3 @@
-//go:build !studio_webview || mygo_nowebview
-
 package main
 
 import (
@@ -11,9 +9,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
-type mainSurface struct{ preferences store.DesktopPreferences }
-
-func (a *desktopApp) bindUI() {
+func (a *desktopApp) loadDesktopPreferences() {
 	// 桌面启动阶段读一次，不让 UI 线程在切换页面、重建窗口时访问文件。
 	dir := a.paths.RootDir()
 	if err := store.ImportDesktopPreferences(dir); err != nil {
@@ -25,9 +21,6 @@ func (a *desktopApp) bindUI() {
 	}
 	a.preferences = prefs
 }
-
-func (a *desktopApp) recoverWindow() {}
-func (a *desktopApp) stopRecovery()  {}
 
 func (a *desktopApp) createWindow(opts mygo.WindowOptions) *mygo.Window {
 	opts.Content = ui.View(func() {

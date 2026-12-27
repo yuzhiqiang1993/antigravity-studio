@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -28,15 +27,6 @@ type Service struct {
 	ExportTheme      func(source, packID, outputPath string) (model.ThemePackActionResult, error)
 	PreviewWallpaper func(filePath string) (model.PickedThemeWallpaper, error)
 	OpenURL          func(ctx context.Context, targetURL string) error
-}
-
-// SetWindowBackgroundColor 让窗口及 WebView 的底色跟随前端主题，避免缩放时露出默认底色。
-func (s *Service) SetWindowBackgroundColor(color string) error {
-	win := s.Window()
-	if win == nil {
-		return errors.New("main window is not initialized")
-	}
-	return win.SetBackgroundColor(color)
 }
 
 // GetAppInfo 返回应用运行时元数据信息
@@ -78,21 +68,6 @@ func (s *Service) OpenExternalURL(target string) error {
 		return s.OpenURL(context.Background(), trimmed)
 	}
 	return auth.OpenBrowserURL(context.Background(), trimmed)
-}
-
-// OpenTrayPanel 收起右键菜单并打开托盘主悬浮面板。
-func (s *Service) OpenTrayPanel() {
-	if fn := s.Host().OpenTrayPanel; fn != nil {
-		fn()
-	}
-}
-
-// SyncTrayFlyoutSize 根据托盘页面实测内容与视口尺寸校准原生浮窗 DIP 大小，
-// 兼容 Windows 系统文本缩放（TextScaleFactor）与同源 WebView 缩放。
-func (s *Service) SyncTrayFlyoutSize(kind string, contentWidth, contentHeight, viewportWidth float64) {
-	if fn := s.Host().SyncTrayFlyoutSize; fn != nil {
-		fn(kind, contentWidth, contentHeight, viewportWidth)
-	}
 }
 
 func (s *Service) Visible() bool {

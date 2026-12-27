@@ -53,21 +53,16 @@ type Controller struct {
 
 	// flyoutMu 仅保护 flyout / menuFlyout 状态标志、flyoutIdleTimer 与递增序列号本身，
 	// 严禁在持锁状态下调用任何阻塞的 mygo GUI 方法，避免与主线程回调死锁。
-	flyoutMu         sync.Mutex
-	flyout           *mygo.Window
-	flyoutIdleTimer  *time.Timer
-	flyoutIdleSeq    uint64
-	flyoutSeq        uint64
-	mainFlyoutWidth  int
-	mainFlyoutHeight int
-	menuFlyout       *mygo.Window
-	menuFlyoutSeq    uint64
-	menuFlyoutWidth  int
-	menuFlyoutHeight int
-	pendingMenuShow  bool
+	flyoutMu        sync.Mutex
+	flyout          *mygo.Window
+	flyoutIdleTimer *time.Timer
+	flyoutIdleSeq   uint64
+	flyoutSeq       uint64
+	menuFlyout      *mygo.Window
+	menuFlyoutSeq   uint64
+	pendingMenuShow bool
 
-	flyoutVisible     atomic.Bool
-	menuFlyoutVisible atomic.Bool
+	flyoutVisible atomic.Bool
 
 	traySurface
 	unsubEventBus   func()

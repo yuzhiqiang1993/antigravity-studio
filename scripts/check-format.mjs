@@ -27,7 +27,7 @@ function report(location, message) {
   process.exitCode = 1;
 }
 
-function checkFrontend(file, label) {
+function checkScript(file, label) {
   const text = readFileSync(file, 'utf8');
   const lines = text.split('\n');
   for (const [i, line] of lines.entries()) {
@@ -45,13 +45,13 @@ function main(args) {
   const untracked = git('ls-files', '--others', '--exclude-standard', '-z', '--');
   for (const file of new Set((tracked + untracked).split('\0'))) {
     const go = file.endsWith('.go');
-    if (!go && !(file.startsWith('frontend/') && /\.(?:[jt]sx?|[cm][jt]s|css)$/.test(file))) continue;
-    if (file === 'frontend/src/mygo.ts' || !isRegularFile(file)) continue;
+    if (!go && !((file.startsWith('scripts/') || file.startsWith('pkg/host/hud/')) && /\.(?:[jt]sx?|[cm][jt]s|css)$/.test(file))) continue;
+    if (!isRegularFile(file)) continue;
     const label = JSON.stringify(file);
     if (go) {
       if (execFileSync('gofmt', ['-l', `./${file}`]).length) report(label, 'not formatted with gofmt');
     } else {
-      checkFrontend(file, label);
+      checkScript(file, label);
     }
   }
 }

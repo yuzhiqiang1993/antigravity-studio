@@ -23,9 +23,9 @@ esac
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 export CGO_ENABLED=0
-[ -x ./node_modules/.bin/mygo ] || fail 'missing local MyGo CLI; run bun install --frozen-lockfile and bun install --cwd frontend --frozen-lockfile'
+[ -x ./node_modules/.bin/mygo ] || fail 'missing local MyGo CLI; run bun install --frozen-lockfile'
 version=$(bun --no-install -e 'import c from "./mygo.config.ts"; if (c.name !== "Antigravity Studio" || !/^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(c.version)) throw new Error("update asset naming contract changed"); console.log(c.version)')
-node frontend/scripts/build-hud.mjs --check
+node scripts/hud/build-hud.mjs --check
 (
 	# These checks run on the build host, even when packaging for a different OS/arch.
 	GOOS=$(go env GOHOSTOS)

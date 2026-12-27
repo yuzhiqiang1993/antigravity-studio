@@ -38,7 +38,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
-// StudioService 面向前端暴露的统一应用服务（MyGo 自动生成前端 TypeScript 绑定）。
+// StudioService 为原生界面和本地控制面提供统一的应用服务。
 // 仅保留门面级别的依赖句柄与子协调器组合，内部状态锁与生命周期全部下沉至各领域子协调器。
 type StudioService struct {
 	automaticTasks bool
@@ -342,8 +342,7 @@ func newStudioHostManager(eventBus *EventBus, clientRegistry *network.Registry, 
 			return
 		}
 		hostManager.InvalidateDetectCache()
-		// 后台版本检查完成仅作为轻量通知（不携带 IntegrationState），
-		// 由前端 resolveHostIntegrationState 识别并回源 fetchHosts 同步完整版本与更新状态。
+		// 版本检查完成后，通知原生视图重读完整的宿主状态。
 		eventBus.EmitHostStatusChanged(model.HostStatusEvent{
 			HostType: model.HostType(hostKey),
 			Name:     hostKey,

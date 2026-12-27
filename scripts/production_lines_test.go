@@ -32,7 +32,7 @@ type fileMeasure struct {
 // Paths from git ls-files use '/' even on Windows. Default to inclusion for new
 // packages, platform-specific sources, public assets and HUD source modules.
 func productionSource(p string) bool {
-	for _, prefix := range []string{"docs/", "scripts/", "frontend/scripts/", "test/"} {
+	for _, prefix := range []string{"docs/", "scripts/", "test/"} {
 		if strings.HasPrefix(p, prefix) {
 			return false
 		}
@@ -42,7 +42,7 @@ func productionSource(p string) bool {
 			return false
 		}
 	}
-	if p == "mygo.config.ts" || p == "frontend/vite.config.ts" {
+	if p == "mygo.config.ts" {
 		return false
 	}
 	ext := path.Ext(p)
@@ -98,28 +98,28 @@ func TestLineMeasurementUsesPhysicalGoPositions(t *testing.T) {
 	}
 }
 
-func measureFrontend(root string, files []string) ([]fileMeasure, error) {
+func measureScripts(root string, files []string) ([]fileMeasure, error) {
 	input, err := json.Marshal(files)
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command("node", "scripts/measure-frontend-lines.mjs")
+	cmd := exec.Command("node", "scripts/measure-script-lines.mjs")
 	cmd.Dir, cmd.Stdin, cmd.Stderr = root, bytes.NewReader(input), os.Stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("frontend AST check (requires frontend lockfile dependencies): %w", err)
+		return nil, fmt.Errorf("script AST check (requires root lockfile dependencies): %w", err)
 	}
 	var measures []fileMeasure
 	if err := json.Unmarshal(out, &measures); err != nil {
 		return nil, err
 	}
 	if len(measures) != len(files) {
-		return nil, fmt.Errorf("expected %d frontend measurements, received %d", len(files), len(measures))
+		return nil, fmt.Errorf("expected %d script measurements, received %d", len(files), len(measures))
 	}
 	return measures, nil
 }
 
-// Both CI and release run this gate via go test ./... after installing the frozen frontend dependencies.
+// Both CI and release run this gate via go test ./... after installing the frozen root dependencies.
 func TestProductionSourceLines(t *testing.T) {
 	const root = ".."
 	cmd := exec.Command("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--deduplicate")
@@ -129,7 +129,7 @@ func TestProductionSourceLines(t *testing.T) {
 		t.Fatal("cannot enumerate repository: ", err)
 	}
 	var measures []fileMeasure
-	frontend := []string{}
+	scripts := []string{}
 	for _, p := range strings.Split(string(out), "\x00") {
 		if !productionSource(p) {
 			continue
@@ -146,7 +146,7 @@ func TestProductionSourceLines(t *testing.T) {
 			t.Fatalf("not a regular source file: %s", p)
 		}
 		if !strings.HasSuffix(p, ".go") {
-			frontend = append(frontend, p)
+			scripts = append(scripts, p)
 			continue
 		}
 		src, err := os.ReadFile(full)
@@ -159,14 +159,14 @@ func TestProductionSourceLines(t *testing.T) {
 		}
 		measures = append(measures, m)
 	}
-	if len(measures) == 0 || len(frontend) == 0 {
-		t.Fatal("incomplete source inventory (missing Go or frontend)")
+	if len(measures) == 0 || len(scripts) == 0 {
+		t.Fatal("incomplete source inventory (missing Go or HUD sources)")
 	}
-	web, err := measureFrontend(root, frontend)
+	assets, err := measureScripts(root, scripts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reportProductionLines(t, append(measures, web...))
+	reportProductionLines(t, append(measures, assets...))
 }
 
 func reportProductionLines(t *testing.T, measures []fileMeasure) {
