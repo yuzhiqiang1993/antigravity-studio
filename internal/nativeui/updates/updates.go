@@ -16,7 +16,8 @@ const (
 	changeKey     = "updates.change"
 	autoKey       = "updates.install"
 	configKey     = "updates.preferences"
-	focusCooldown = 30 * time.Minute
+	checkInterval = time.Hour
+	openDedupGap  = 5 * time.Second
 )
 
 type preferences struct {
@@ -52,7 +53,7 @@ func newScreen(p *kit.Page) *screen {
 	}
 }
 
-// View 挂载时仅读取本地状态，切页不额外触发联网检查。
+// View 挂载时读取本地快照并按策略触发一次最新检查，避免下载或强制更新中被打断。
 func View(p *kit.Page) {
 	v := beacons[ui.Current()]
 	if v == nil || v.Svc != p.Svc || v.Lang != p.Lang || v.Private != p.Private {
@@ -62,6 +63,11 @@ func View(p *kit.Page) {
 		v.readSnapshot()
 	}
 	p.RequestClose = v.dismiss
+	if v.Svc != nil && v.download.Peek().Status != "downloading" && !v.launched.Peek() &&
+		v.release.Peek().Enforcement != model.UpdateEnforcementRequired {
+		c := ui.Current()
+		ui.OnCleanup(c.After(0, func() { v.check(openViewCheck) }))
+	}
 	v.render()
 }
 
@@ -154,12 +160,20 @@ type checkReason uint8
 const (
 	manualCheck checkReason = iota
 	startupCheck
-	focusCheck
+	openWindowCheck
+	openViewCheck
+	periodicCheck
 )
 
-// 首次启用自动检查立即查询一次。之后只在恢复前台时复查，失败也遵守冷却期。
+func (v *screen) canAutoCheck() bool {
+	cfg := v.prefs.Peek()
+	return cfg.check && !v.launched.Peek() && !v.blocked() && v.download.Peek().Status != "downloading"
+}
+
+// 首次启用自动检查与每次重新打开主窗口时立即检查，失焦切回按 1 小时间隔复查。
 func (v *screen) watchChecks(state *Prompts) {
 	c := ui.Current()
+	hidden, active := c.WindowHidden(), c.WindowActive()
 	ui.Watch(func() bool {
 		return v.loaded.Get() && v.prefs.Get().check && !v.launched.Get() && v.download.Get().Status != "downloading" && !v.blocked()
 	}, func(enabled, _ bool) {
@@ -168,8 +182,21 @@ func (v *screen) watchChecks(state *Prompts) {
 			v.check(startupCheck)
 		}
 	})
+	ui.Watch(hidden.Get, func(hide, wasHidden bool) {
+		if !wasHidden || hide || !v.loaded.Peek() {
+			return
+		}
+		if v.release.Peek().HasUpdate {
+			v.readSnapshot()
+		}
+		if !v.canAutoCheck() {
+			return
+		}
+		state.lastAttempt = c.Now()
+		v.check(openWindowCheck)
+	})
 	first := true
-	ui.Watch(func() bool { return c.WindowActive().Get() && !c.WindowHidden().Get() }, func(on, _ bool) {
+	ui.Watch(func() bool { return active.Get() && !hidden.Get() }, func(on, _ bool) {
 		if first {
 			first = false
 			return
@@ -180,14 +207,14 @@ func (v *screen) watchChecks(state *Prompts) {
 		if v.release.Peek().HasUpdate {
 			v.readSnapshot()
 		}
-		cfg := v.prefs.Peek()
-		if !cfg.check || v.launched.Peek() || v.blocked() || v.download.Peek().Status == "downloading" {
+		if !v.canAutoCheck() {
 			return
 		}
 		now := c.Now()
-		if now.Sub(state.lastAttempt) >= focusCooldown && now.Sub(time.UnixMilli(cfg.checkedAt)) >= focusCooldown {
+		cfg := v.prefs.Peek()
+		if now.Sub(state.lastAttempt) >= checkInterval && now.Sub(time.UnixMilli(cfg.checkedAt)) >= checkInterval {
 			state.lastAttempt = now
-			v.check(focusCheck)
+			v.check(periodicCheck)
 		}
 	})
 }
@@ -196,15 +223,32 @@ func (v *screen) check(reason checkReason) {
 	if v.blocked() || v.download.Peek().Status == "downloading" {
 		return
 	}
+	hasUpdate := v.release.Peek().HasUpdate
+	if reason == openViewCheck && hasUpdate {
+		if ts := v.prefs.Peek().checkedAt; ts > 0 && time.Since(time.UnixMilli(ts)) < openDedupGap {
+			return
+		}
+	}
 	v.checkError.Set("")
 	v.checking.Set(true)
 	svc := v.Svc
 	var result *model.UpdateCheckResult
 	v.Load("updates.check", func() error {
-		if reason != manualCheck {
-			cfg := svc.GetConfig()
-			if !cfg.AutoCheckUpdate || reason == focusCheck && time.Since(time.UnixMilli(cfg.LastCheckUpdateTimestamp)) < focusCooldown {
+		switch reason {
+		case startupCheck, openWindowCheck:
+			if !svc.GetConfig().AutoCheckUpdate {
 				return nil
+			}
+		case periodicCheck:
+			cfg := svc.GetConfig()
+			if !cfg.AutoCheckUpdate || time.Since(time.UnixMilli(cfg.LastCheckUpdateTimestamp)) < checkInterval {
+				return nil
+			}
+		case openViewCheck:
+			if hasUpdate {
+				if ts := svc.GetConfig().LastCheckUpdateTimestamp; ts > 0 && time.Since(time.UnixMilli(ts)) < openDedupGap {
+					return nil
+				}
 			}
 		}
 		var err error
@@ -214,12 +258,12 @@ func (v *screen) check(reason checkReason) {
 		v.checking.Set(false)
 		v.readSnapshot()
 		v.readPreferences()
-		if reason != manualCheck {
+		if reason != manualCheck && reason != openViewCheck {
 			return
 		}
 		if err != nil {
 			v.checkError.Set(err.Error())
-		} else if (result == nil || !result.HasUpdate) && v.prefs.Peek().ignored == "" {
+		} else if reason == manualCheck && (result == nil || !result.HasUpdate) && v.prefs.Peek().ignored == "" {
 			v.Toast(v.T("storeUpdateAlreadyLatest"))
 		}
 	})

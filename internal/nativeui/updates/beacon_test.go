@@ -234,23 +234,31 @@ func TestBeaconChecksOnlyOncePerWindow(t *testing.T) {
 	v.apply(model.UpdateSnapshot{})
 	v.prefs.Set(cfg)
 	tt.SetWindowActive(false)
-	tt.Advance(29 * time.Minute)
+	tt.Advance(59 * time.Minute)
 	tt.SetWindowActive(true)
 	if v.checking.Peek() {
-		t.Fatal("切换隐私或冷却期内重新聚焦导致重复检查")
+		t.Fatal("切换隐私或 1 小时冷却期内重新聚焦导致重复检查")
 	}
 	tt.SetWindowActive(false)
 	tt.Advance(time.Minute)
 	focus := tt.Now()
 	tt.SetWindowActive(true)
 	if !v.checking.Peek() || !state.lastAttempt.Equal(focus) {
-		t.Fatal("到期后重新聚焦未检查")
+		t.Fatal("满 1 小时后重新聚焦未检查")
 	}
 	v.checking.Set(false)
 	tt.SetWindowActive(false)
 	tt.SetWindowActive(true)
 	if v.checking.Peek() {
-		t.Fatal("失败后未遵守冷却期")
+		t.Fatal("冷却期内失焦切回不应重复检查")
+	}
+	// 从隐藏状态重新打开 App 主窗口时应立即检查一次。
+	tt.SetWindowHidden(true)
+	tt.Frame()
+	reopen := tt.Now()
+	tt.SetWindowHidden(false)
+	if !v.checking.Peek() || !state.lastAttempt.Equal(reopen) {
+		t.Fatal("从隐藏重新打开主窗口时未触发检查更新")
 	}
 }
 

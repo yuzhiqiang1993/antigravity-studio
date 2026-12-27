@@ -169,12 +169,12 @@ func (s *Service) ClearIgnoredVersion() error {
 
 const (
 	// backgroundUpdateCheckInterval 后台静默更新轮询间隔。
-	backgroundUpdateCheckInterval = 2 * time.Hour
+	backgroundUpdateCheckInterval = time.Hour
 	// backgroundUpdateMinGap 后台轮询与最近一次检查（含前台/手动检查）的最小间隔，避免重复请求。
-	backgroundUpdateMinGap = 30 * time.Minute
+	backgroundUpdateMinGap = 55 * time.Minute
 )
 
-// StartPoller 启动后台定时更新检查。间隔默认 2 小时。
+// StartPoller 启动后台定时更新检查。间隔默认 1 小时。
 func (s *Service) StartPoller(ctx context.Context) {
 	s.Tasks.GoTracked(func() {
 		ticker := time.NewTicker(backgroundUpdateCheckInterval)
