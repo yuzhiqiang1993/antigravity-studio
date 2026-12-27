@@ -103,7 +103,7 @@ func (i *ActivityModelIdentity) PrimaryModelID() string {
 	}
 	candidates := []*string{
 		i.CatalogModelID, i.RuntimeModelID, i.VariantID,
-		i.ProviderModelID, i.ResponseModelID, i.RequestedModelID,
+		i.ProviderModelID, i.UpstreamModelID, i.RequestedModelID, i.ResponseModelID,
 	}
 	for _, candidate := range candidates {
 		if candidate == nil {

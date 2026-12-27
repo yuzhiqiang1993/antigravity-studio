@@ -6,22 +6,28 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 // 只留页面需要的字段。标题以外不携带会话内容、命令参数、原始报文或上游错误正文。
 type record struct {
+	entry                                                      *kit.LogEntry
 	alpha                                                      float32
 	phase                                                      model.SessionFlowPhase
 	id, session, parent, title, host, source, model, quota     string
-	account, hostAccount, provider, strategy, reason           string
+	account, hostAccount, provider, strategy, reason, tool     string
+	accountID, plan                                            string
+	relayed                                                    bool
 	requested, upstream, response, action, kind, status, issue string
 	official, subagent, live, failed                           bool
 	at, duration, ttft, firstText, generation, context, total  int64
+	contextLimit                                               int64
 	input, output, read, write, reasoning, retries, code       int
 	rate                                                       string
 }
@@ -36,8 +42,8 @@ func liveRecord(row model.ActiveSessionNodeState, at int64, lang string) record 
 		alpha: 1, phase: row.FlowPhase, id: row.RequestID, session: cmp.Or(row.SessionID, row.ParentSessionID), parent: row.ParentSessionID, title: row.SessionTitle,
 		host: host, source: row.ClientSourceName, model: cmp.Or(row.ModelName, row.RuntimeModelID, row.RequestedModelID),
 		quota: row.QuotaBadgeText, official: row.IsOfficial, subagent: row.IsSubagent, live: true,
-		account: row.AccountEmail, hostAccount: row.HostAccountEmail, provider: row.ProviderName,
-		strategy: row.RoutingStrategy, reason: row.DecisionReasonCode,
+		account: row.AccountEmail, accountID: row.AccountID, relayed: row.IsRelayed, hostAccount: row.HostAccountEmail, provider: row.ProviderName,
+		strategy: row.RoutingStrategy, reason: row.DecisionReasonCode, tool: row.ToolCallName,
 		requested: row.RequestedModelID, upstream: row.UpstreamModelID, response: row.ResponseModelID,
 		kind: row.ActionKind, action: action, at: at, duration: int64(row.ElapsedSeconds) * 1000,
 		ttft: row.TimeToFirstTokenMs, total: row.TokenCount, context: row.ContextTokens,
@@ -55,13 +61,6 @@ func liveRecord(row model.ActiveSessionNodeState, at int64, lang string) record 
 	return r
 }
 
-type logFacts struct {
-	model.SessionAttribution
-	Precision string `json:"speed_precision"`
-	Complete  bool   `json:"usage_complete"`
-	Parent    string `json:"parent_session_id"`
-}
-
 func number(val *int) int {
 	if val == nil {
 		return -1
@@ -77,7 +76,7 @@ func millis(val *int64) int64 {
 func str(val *string) string { return strings.TrimSpace(model.StringOrEmpty(val)) }
 
 func completedRecord(log model.ActivityLog, lang string) record {
-	var meta logFacts
+	var meta kit.LogMetadata
 	var identity model.ActivityModelIdentity
 	if log.ExtraMetadataJSON != nil {
 		_ = json.Unmarshal([]byte(*log.ExtraMetadataJSON), &meta)
@@ -85,48 +84,29 @@ func completedRecord(log model.ActivityLog, lang string) record {
 	if log.ModelIdentityJSON != nil {
 		_ = json.Unmarshal([]byte(*log.ModelIdentityJSON), &identity)
 	}
+	entry := meta.Entry(&kit.Page{Lang: lang}, &log, &identity)
 	r := record{
-		id: log.ID, session: cmp.Or(str(log.SessionID), meta.Parent), parent: meta.Parent, title: str(log.SessionTitle),
-		host: model.NormalizeOfficialCatalogHostType(str(log.ClientSource)), source: str(log.ClientSource),
-		model:    cmp.Or(identity.DetailedDisplayName(), str(log.ModelID), meta.RuntimeModelID, meta.RequestedModelID),
-		official: log.IsOfficialPassthrough, subagent: log.IsSubagent, account: str(log.RoutedAccountEmail),
-		hostAccount: str(log.HostAccountEmail), provider: str(log.ProviderName), strategy: cmp.Or(meta.RoutingStrategy, str(log.RoutingStrategy)),
-		reason: meta.DecisionReasonCode, requested: cmp.Or(str(identity.RequestedModelID), meta.RequestedModelID),
-		upstream: cmp.Or(str(identity.UpstreamModelID), str(identity.ProviderModelID), meta.UpstreamModelID),
-		response: cmp.Or(str(identity.ResponseModelID), meta.ResponseModelID), kind: str(log.CompressionState),
-		at: log.Timestamp, duration: log.DurationMs, ttft: millis(log.FirstTokenMs), firstText: millis(log.FirstTextMs), generation: millis(log.GenerationDurationMs),
-		input: number(log.InputTokens), output: number(log.OutputTokens), read: number(log.CacheReadTokens), write: number(log.CacheWriteTokens),
-		reasoning: number(log.ReasoningTokens), total: int64(number(log.TotalTokens)), retries: log.RetryCount, code: log.StatusCode,
+		entry: &entry, id: log.ID, session: cmp.Or(str(log.SessionID), meta.Parent), parent: meta.Parent, title: entry.Title,
+		host: model.NormalizeOfficialCatalogHostType(entry.Host), source: entry.Host,
+		model: entry.Model, official: log.IsOfficialPassthrough, subagent: entry.Subagent, account: str(log.RoutedAccountEmail),
+		accountID: entry.AccountID, plan: entry.Plan, relayed: entry.Relayed, hostAccount: str(log.HostAccountEmail), provider: entry.Provider, strategy: entry.Strategy,
+		reason: entry.Reason, tool: entry.Tool, requested: cmp.Or(str(identity.RequestedModelID), meta.Requested), upstream: entry.Upstream, response: entry.Response, kind: entry.Kind,
+		at: entry.At, duration: entry.Metrics.Duration, ttft: entry.Metrics.First, firstText: millis(log.FirstTextMs), generation: millis(log.GenerationDurationMs),
+		contextLimit: entry.Metrics.Limit, context: max(0, entry.Metrics.Context),
+		input: entry.Metrics.Input, output: entry.Metrics.Output, read: number(log.CacheReadTokens), write: number(log.CacheWriteTokens),
+		reasoning: number(log.ReasoningTokens), total: entry.Metrics.Total, retries: entry.Retries, code: entry.Code,
 	}
-	if r.ttft <= 0 {
-		r.ttft = r.firstText
-	}
-	if r.reason == "" && strings.HasPrefix(strings.ToLower(meta.DecisionReason), "relay disabled") {
+	if r.reason == "" && strings.HasPrefix(strings.ToLower(meta.Decision), "relay disabled") {
 		r.reason = model.ReasonPoolDisabledUseHost
 	}
-	if r.input >= 0 || r.read >= 0 || r.write >= 0 {
-		r.context = int64(max(r.input, 0)) + int64(max(r.read, 0)) + int64(max(r.write, 0))
+	if entry.Metrics.Rate > 0 {
+		r.rate = entry.Metrics.RateLabel(false)
 	}
-	r.rate = measuredRate(log, meta)
 	r.status, r.issue, r.failed = outcome(log)
 	if !r.failed && r.status == "topologyTickerSucceeded" && (model.IsAuxiliaryActionKind(r.kind) || str(log.ToolCallName) != "") {
 		_, r.action, _ = model.ResolveActionLabelForLang(model.PhaseCompleted, r.kind, str(log.ToolCallName), "", lang)
 	}
 	return r
-}
-
-func measuredRate(log model.ActivityLog, meta logFacts) string {
-	if log.TokensPerSecond == nil || *log.TokensPerSecond <= 0 || math.IsNaN(*log.TokensPerSecond) || math.IsInf(*log.TokensPerSecond, 0) ||
-		number(log.SpeedMetricsVersion) != model.SpeedMetricsVersionGeneration || str(log.SpeedUnmeasurableReason) != "" {
-		return ""
-	}
-	first := number(log.FirstChunkPerformanceTokens)
-	estimate := !meta.Complete || number(log.ReasoningTokens) > 0 || first < 1 || first > model.MaxExactFirstChunkTokens || (log.IsOfficialPassthrough && str(log.ToolCallName) != "")
-	text := fmt.Sprintf("%.1f t/s", *log.TokensPerSecond)
-	if meta.Precision == model.SpeedPrecisionEstimated || (meta.Precision != model.SpeedPrecisionExact && estimate) {
-		return "≈" + text
-	}
-	return text
 }
 
 func outcome(log model.ActivityLog) (key, issue string, failed bool) {
@@ -211,6 +191,35 @@ func (d *dashboard) account(value string) string {
 	return d.display(value)
 }
 
+// 已落库的记录直接采用调用日志的展示数据。在途数据来自实时会话，只在这里适配一次。
+func (d *dashboard) logMetrics(r record) kit.LogMetrics {
+	if r.entry != nil {
+		return r.entry.Metrics
+	}
+	metrics := kit.LogMetrics{First: r.ttft, Duration: r.duration, Context: r.context, Limit: r.contextLimit, Total: r.total, Input: r.input, Output: r.output}
+	if r.rate != "" {
+		metrics.Estimated = strings.HasPrefix(r.rate, "≈")
+		metrics.Rate, _ = strconv.ParseFloat(strings.TrimSuffix(strings.TrimPrefix(r.rate, "≈"), " t/s"), 64)
+	}
+	if r.input >= 0 && r.read >= 0 && r.context > 0 {
+		metrics.HasCache = true
+		metrics.Cache = math.Round(float64(r.read)*1000/float64(r.context)) / 10
+	}
+	return metrics
+}
+
+func (d *dashboard) logEntry(r record) kit.LogEntry {
+	if r.entry != nil {
+		return *r.entry
+	}
+	return kit.LogEntry{
+		At: r.at, Pending: r.live, Failed: r.failed, Cancelled: r.status == "topologyTickerCancelled", Official: r.official, Relayed: r.relayed, Subagent: r.subagent,
+		Code: r.code, Retries: r.retries, Kind: r.kind, Tool: r.tool, Action: d.status(r), Model: r.model, Response: r.response, Upstream: r.upstream,
+		AccountID: r.accountID, Email: cmp.Or(r.account, r.hostAccount), Plan: r.plan, Provider: r.provider, Host: cmp.Or(r.host, r.source),
+		Title: r.title, Session: r.session, Strategy: r.strategy, Reason: r.reason, DecisionKey: kit.LogReasonKey(r.reason, ""), IssueKey: r.issue,
+	}
+}
+
 func (d *dashboard) target(r record) string {
 	if !r.official {
 		if d.Private || r.provider == "" {
@@ -237,41 +246,7 @@ func (d *dashboard) route(r record) string {
 	if !r.official {
 		return d.target(r)
 	}
-	if r.direct() {
-		return d.T("hostDirectLabel")
-	}
-	if r.strategy == "" {
-		return d.T("trayDispatchStrategyUnrecorded")
-	}
-	strategy := strings.ToUpper(strings.TrimSpace(r.strategy))
-	switch strategy {
-	case "FAILOVER":
-		strategy = model.StrategyFailoverRelay
-	case "STICKY":
-		strategy = model.StrategyStickySession
-	case "SWRR":
-		strategy = model.StrategyRoundRobin
-	case model.StrategyFailoverRelay, model.StrategyStickySession, model.StrategyResetFirst, model.StrategyRoundRobin:
-	default:
-		return d.T("trayDispatchStrategyUnrecorded")
-	}
-	return model.SelectionStrategyLabel(strategy, d.Lang)
-}
-
-var reasonKeys = map[string]string{
-	model.ReasonSelectedPrimaryHost: "activitySelectionHost", model.ReasonKeepCurrentRelayServing: "activitySelectionContinueBackup",
-	model.ReasonTempBackupModelPermission: "activitySelectionFailover", model.ReasonPrimaryUnavailableFailover: "activitySelectionFailover",
-	model.ReasonKeepRelayServingAfterFailure: "activitySelectionContinueBackup", model.ReasonFailoverNextBackup: "activitySelectionRetryBackup",
-	model.ReasonFailoverNextBackupKeepMapping: "activitySelectionRetryBackup", model.ReasonRestoredPrimaryAfterFailure: "activitySelectionRestored",
-	model.ReasonResetFirstEarliestWeekly: "activitySelectionWeeklyReset", model.ReasonAuxiliaryWithoutBinding: "activitySelectionAuxiliary",
-	model.ReasonStickyReusedBinding: "activitySelectionSticky", model.ReasonStickyInheritedParent: "activitySelectionParent",
-	model.ReasonStickyBoundNew: "activitySelectionBind", model.ReasonStickyTempModelPermission: "activitySelectionFailover",
-	model.ReasonAuxiliaryReusedSameFamily: "activitySelectionAuxiliary", model.ReasonAuxiliaryReusedOtherFamily: "activitySelectionAuxiliary",
-	model.ReasonSWRRSelected: "activitySelectionRoundRobin", model.ReasonSWRRSelectedAfterFailure: "activitySelectionRoundRobinRetry",
-	model.ReasonLastGaspHost: "activitySelectionFallback", model.ReasonLastGaspBackup: "activitySelectionFallback",
-	model.ReasonCircuitBreakerSoftBypass: "activitySelectionFallback", model.ReasonSingleAccountAdmitted: "activitySelectionDirect",
-	model.ReasonSingleAccountKeepAdmitted: "activitySelectionDirect", model.ReasonPoolDisabledUseHost: "activitySelectionDisabled",
-	model.ReasonRelayDisabledKeepHost: "activitySelectionDisabled",
+	return kit.LogStrategy(d.Page, r.strategy, r.direct())
 }
 
 func (d *dashboard) decision(r record) string {
@@ -287,7 +262,7 @@ func (d *dashboard) decision(r record) string {
 		}
 		return d.T("topologyTickerAccountMissing")
 	}
-	return d.T(cmp.Or(reasonKeys[r.reason], "activitySelectionServing"), "target", d.target(r))
+	return d.T(cmp.Or(kit.LogReasonKey(r.reason, ""), "activitySelectionServing"), "target", d.target(r))
 }
 
 func (d *dashboard) status(r record) string {

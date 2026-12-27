@@ -61,33 +61,56 @@ func (d *dashboard) facets(rows []record) []facet {
 }
 
 func (d *dashboard) clusters(rows []record, mode string, group bool) []cluster {
-	buckets := make(map[string]int)
+	if mode != "all" {
+		filtered := make([]record, 0, len(rows))
+		for i := range rows {
+			r := &rows[i]
+			if mode == "errors" && r.failed || d.facetKey(*r) == mode {
+				filtered = append(filtered, *r)
+			}
+		}
+		rows = filtered
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	if !group {
+		return []cluster{{rows: rows}}
+	}
+	keyFor := func(r *record) string {
+		if r.session == "" {
+			return "request:" + r.id
+		}
+		root, _, _ := strings.Cut(cmp.Or(r.parent, r.session), "::")
+		return "session:" + root + "::" + cmp.Or(r.host, r.source)
+	}
+	// 连续记录共用只读切片。限制容量，只在同一会话交错出现时复制，避免覆盖相邻组。
 	var out []cluster
-	for _, r := range rows {
-		if mode != "all" && !(mode == "errors" && r.failed) && d.facetKey(r) != mode {
-			continue
+	indices := make(map[string]int)
+	for i := 0; i < len(rows); {
+		key := keyFor(&rows[i])
+		end := i + 1
+		for end < len(rows) && keyFor(&rows[end]) == key {
+			end++
 		}
-		key := "request:" + r.id
-		if group && r.session != "" {
-			root, _, _ := strings.Cut(cmp.Or(r.parent, r.session), "::")
-			key = "session:" + root + "::" + cmp.Or(r.host, r.source)
+		if j, ok := indices[key]; ok {
+			out[j].rows = append(out[j].rows, rows[i:end]...)
+		} else {
+			indices[key] = len(out)
+			out = append(out, cluster{key, rows[i:end:end]})
 		}
-		if i, ok := buckets[key]; ok {
-			out[i].rows = append(out[i].rows, r)
-			continue
-		}
-		buckets[key] = len(out)
-		out = append(out, cluster{key, []record{r}})
+		i = end
 	}
 	return out
 }
 
 func (d *dashboard) dispatches(size ui.Reader[ui.Size]) {
-	open, full, group := ui.NewSignal(true), ui.NewSignal(d.Prefs.Density == "detailed"), ui.NewSignal(d.Prefs.OverviewListMode != "timeline")
+	open, timeline := ui.NewSignal(true), ui.NewSignal(d.Prefs.OverviewListMode == "timeline")
 	mode := ui.NewSignal("all")
 	rows := ui.NewMemoFunc(func() []record {
-		var recent []record
-		for _, r := range d.feed.Get() {
+		feed := d.feed.Get()
+		recent := make([]record, 0, min(len(feed), recentLimit))
+		for _, r := range feed {
 			if r.kind == "agent_monitoring" || r.kind == "agent_review" {
 				continue
 			}
@@ -111,50 +134,27 @@ func (d *dashboard) dispatches(size ui.Reader[ui.Size]) {
 			ui.Text(d.T("dispatchTableTitle")).Style(strong, s.FontWeight(s.Bold), s.LetterSpacing(-.26))
 			d.filterButtons(filters, active, size, func(k string) { mode.Set(k); open.Set(true) })
 			kit.Spacer()
-			d.viewActions(full, group, open)
+			d.viewActions(timeline, open)
 		})
 		ui.Show(d.logsFailed, func() { d.failure(func() { d.loadLogs(true) }) })
 		ui.Show(open, func() {
 			ui.Column().Style(reveal(250)).Children(func() {
 				ui.DynamicOn(func() listView {
-					return listView{active.Get(), group.Get(), full.Get(), widthTier(size.Get().Width, group.Get())}
+					return listView{active.Get(), !timeline.Get()}
 				}, func(v listView) {
 					groups := ui.NewMemoFunc(func() []cluster { return d.clusters(rows.Get(), v.mode, v.group) }, nil)
-					d.history(groups, v)
+					d.history(groups, v, size)
 				})
 			})
 		})
 	})
 }
 
-func (d *dashboard) viewActions(full, group, open *ui.Signal[bool]) {
-	ui.Row().Style(s.Gap(8), s.Wrap(true), s.MaxWidth(s.Fill)).Children(func() {
-		label := func() string {
-			density, layout := "activityDensityCompact", "activityModeCluster"
-			if full.Get() {
-				density = "activityDensityDetailed"
-			}
-			if !group.Get() {
-				layout = "activityModeTimeline"
-			}
-			return d.T("activityViewLabel") + d.T(density) + " · " + d.T(layout)
-		}
-		selectMode := func(state *ui.Signal[bool], value bool) func() {
-			return func() { state.Set(value); d.SaveListMode(full.Peek(), !group.Peek(), true) }
-		}
-		style := s.Of(button, s.Radius(12), s.Height(32), s.Gap(5), s.Background(func() s.Color { return kit.Colors().Surface }))
-		ui.ButtonBase().Style(style).Label(label).Menu(func(m *ui.Menu) {
-			m.Item(d.T("activityDensityCompact")).Checked(!full.Peek()).OnClick(selectMode(full, false))
-			m.Item(d.T("activityDensityDetailed")).Checked(full.Peek()).OnClick(selectMode(full, true))
-			m.Separator()
-			m.Item(d.T("activityModeCluster")).Checked(group.Peek()).OnClick(selectMode(group, true))
-			m.Item(d.T("activityModeTimeline")).Checked(!group.Peek()).OnClick(selectMode(group, false))
-		}).Children(func() {
-			kit.Icon("sliders-horizontal", 13)
-			ui.Text(label).Style(s.SingleLine(true))
-			kit.Icon("chevron-down", 12).Style(s.Opacity(.72))
-		})
+func (d *dashboard) viewActions(timeline, open *ui.Signal[bool]) {
+	ui.Row().Style(s.Gap(8), s.Wrap(true), s.MaxWidth(s.Fill), s.Align(s.Center)).Children(func() {
+		kit.LogViewModeSwitch(d.Page, timeline, func(v bool) { d.SaveListMode(v, true) })
 		separator(16)
+		style := s.Of(button, s.Radius(12), s.Height(32), s.Gap(5), s.Background(func() s.Color { return kit.Colors().Surface }))
 		ui.ButtonBase().Style(style, s.TextColor(kit.TitleColor)).OnClick(func() { d.Navigate("activity") }).Children(func() { ui.Text(d.T("dispatchTableOpenAll")).Style(s.SingleLine(true)) })
 		d.arrow(open, "dispatchTableExpand", "dispatchTableCollapse", 32)
 	})

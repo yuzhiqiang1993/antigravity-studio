@@ -269,7 +269,7 @@ func TestPageLeaveAndViewPreferences(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 	start := current
-	current.SaveListMode(true, true, true)
+	current.SaveListMode(true, true)
 	current.BeforeLeave = func(continueLeave func()) { next = continueLeave }
 	tt.Key(ui.Cmd, ui.Key7)
 	tt.Frame()
@@ -278,8 +278,8 @@ func TestPageLeaveAndViewPreferences(t *testing.T) {
 	}
 	next()
 	tt.Frame()
-	if start == current || current.Prefs.Density != "detailed" || current.Prefs.ActivityListMode != "cluster" || current.Prefs.OverviewListMode != "timeline" {
-		t.Fatal("列表密度没有共享，或者两个列表的组织方式串扰")
+	if start == current || current.Prefs.ActivityListMode != "cluster" || current.Prefs.OverviewListMode != "timeline" {
+		t.Fatal("两个列表的组织方式串扰或未保存")
 	}
 }
 

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"regexp"
 	"strconv"
-	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -127,65 +126,9 @@ func (a *screen) routingDetails(r *record) {
 		}
 		a.field("activityDetailRouteStatus", a.T(status))
 	}
-	if key := reasonKey(r.meta.ReasonCode, r.meta.Decision); key != "" {
+	if key := kit.LogReasonKey(r.meta.ReasonCode, r.meta.Decision); key != "" {
 		a.field("activityDetailDecisionReason", a.T(key, "target", a.target(l)))
 	}
-}
-
-func reasonKey(code, raw string) string {
-	switch code {
-	case model.ReasonResetFirstEarliestWeekly:
-		return "activitySelectionWeeklyReset"
-	case model.ReasonStickyReusedBinding, model.ReasonAuxiliaryReusedOtherFamily, model.ReasonAuxiliaryReusedSameFamily:
-		return "activitySelectionSticky"
-	case model.ReasonStickyInheritedParent:
-		return "activitySelectionParent"
-	case model.ReasonStickyBoundNew:
-		return "activitySelectionBind"
-	case model.ReasonSelectedPrimaryHost:
-		return "activitySelectionHost"
-	case model.ReasonSingleAccountAdmitted, model.ReasonSingleAccountKeepAdmitted:
-		return "activitySelectionDirect"
-	case model.ReasonPoolDisabledUseHost, model.ReasonRelayDisabledKeepHost:
-		return "activitySelectionDisabled"
-	case model.ReasonPrimaryUnavailableFailover:
-		return "activitySelectionFailover"
-	case model.ReasonKeepCurrentRelayServing, model.ReasonKeepRelayServingAfterFailure:
-		return "activitySelectionContinueBackup"
-	case model.ReasonFailoverNextBackup, model.ReasonFailoverNextBackupKeepMapping:
-		return "activitySelectionRetryBackup"
-	case model.ReasonRestoredPrimaryAfterFailure:
-		return "activitySelectionRestored"
-	case model.ReasonAuxiliaryWithoutBinding:
-		return "activitySelectionAuxiliary"
-	case model.ReasonLastGaspHost, model.ReasonLastGaspBackup, model.ReasonCircuitBreakerSoftBypass:
-		return "activitySelectionFallback"
-	case model.ReasonSWRRSelected:
-		return "activitySelectionRoundRobin"
-	case model.ReasonSWRRSelectedAfterFailure:
-		return "activitySelectionRoundRobinRetry"
-	}
-	switch {
-	case raw == "Selected by earliest weekly reset priority":
-		return "activitySelectionWeeklyReset"
-	case strings.HasPrefix(raw, "Inherited parent sticky session binding"):
-		return "activitySelectionParent"
-	case strings.Contains(raw, "reused"), strings.HasPrefix(raw, "Reused"):
-		return "activitySelectionSticky"
-	case strings.HasPrefix(raw, "Selected by SWRR after failure"):
-		return "activitySelectionRoundRobinRetry"
-	case strings.HasPrefix(raw, "Selected by SWRR"):
-		return "activitySelectionRoundRobin"
-	case raw == "Selected primary host account":
-		return "activitySelectionHost"
-	case raw == "Relay disabled; keep host account":
-		return "activitySelectionDisabled"
-	case strings.HasPrefix(raw, "Last-gasp fallback"):
-		return "activitySelectionFallback"
-	case raw != "" || code != "":
-		return "activitySelectionServing"
-	}
-	return ""
 }
 
 var sourceKeys = map[string]string{
@@ -197,41 +140,11 @@ var sourceKeys = map[string]string{
 	"TIMEOUT": "activityErrorSourceTimeout", "PROTOCOL": "activityErrorSourceProtocol", "TRANSPORT": "activityErrorSourceTransport",
 }
 
-func failureKey(l *model.ActivityLog) string {
-	code, src := l.StatusCode, text(l.ErrorSource)
-	switch {
-	case src == model.ErrorSourceRequestCancelled || code == model.StatusClientClosedRequest:
-		return "activityFailureCancelled"
-	case src == "ACCOUNT_POOL_PREFLIGHT":
-		return "activityFailurePool"
-	case code == 429:
-		return "activityFailureLimited"
-	case src == model.ErrorSourceUpstreamAuth || code == 401 || code == 403:
-		return "activityFailureAuth"
-	case src == model.ErrorSourceUpstreamTimeout || src == "TIMEOUT" || code == 408 || code == 504:
-		return "activityFailureTimeout"
-	case src == model.ErrorSourceUpstreamTransport || src == "TRANSPORT":
-		return "activityFailureNetwork"
-	case src == model.ErrorSourceDownstreamTransport:
-		return "activityFailureClient"
-	case src == model.ErrorSourceUpstreamProtocol || src == "PROTOCOL" || src == model.ErrorSourceStudioAdapter:
-		return "activityFailureProtocol"
-	case src == model.ErrorSourceStudioProxy:
-		return "activityFailureGateway"
-	case code >= 500:
-		return "activityFailureService"
-	case code >= 400:
-		return "activityFailureRejected"
-	default:
-		return "activityFailureInterrupted"
-	}
-}
-
 // 请求头也能指定记录 ID，只有 Studio 自产格式允许拼到诊断提示词。
 var safeID = regexp.MustCompile(`^(req_(\d{13}_[a-f0-9]{16}|\d{19}_\d{1,20})|(opt|title)_[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$`)
 
 func (a *screen) errorSection(l *model.ActivityLog) {
-	reason := failureKey(l)
+	reason := kit.LogFailureKey(l)
 	ui.Text(a.T(reason)).Style(s.TextColor(s.Palette.Danger)).Selectable()
 	kit.Muted(a.T("activityFailureVerify"))
 	if key := sourceKeys[text(l.ErrorSource)]; key != "" {

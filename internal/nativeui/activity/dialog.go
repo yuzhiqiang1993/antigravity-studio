@@ -67,7 +67,7 @@ func (a *screen) detailDialog(log *model.ActivityLog, panel ui.Element) {
 				if !a.Private && text(log.ErrorMessage) != "" {
 					a.copyButton("activityDetailCopyError", log.ID+":error", func() string { return redact(text(log.ErrorMessage)) })
 				}
-				if failed(log) && (failureKey(log) == "activityFailureNetwork" || failureKey(log) == "activityFailureTimeout") {
+				if failed(log) && (kit.LogFailureKey(log) == "activityFailureNetwork" || kit.LogFailureKey(log) == "activityFailureTimeout") {
 					label := a.T("activityDetailOpenNetworkSettings")
 					ui.ButtonBase().Group().Label(label).Style(dialogAction).OnClick(func() { closeDialog(); a.Navigate("network") }).Children(func() { kit.Icon("router", 14).Style(actionMotion); ui.Text(label) })
 				}

@@ -17,7 +17,6 @@ func TestActivityTableEmptyResizeAndContext(t *testing.T) {
 		a = newScreen(kit.NewPage(nil, nil, "zh-CN", false, nil))
 		a.data = ui.NewSignal(&model.ActivityPage{})
 		a.loading = ui.NewSignal(false)
-		a.detailed = ui.NewSignal(false)
 		a.timeline = ui.NewSignal(false)
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(a.results)
 	}, 1108, 640)
@@ -84,6 +83,93 @@ func TestActivityInsertMotion(t *testing.T) {
 	tt.Frame()
 	if tt.Animating() || !tt.HasText("1.23s") {
 		t.Fatal("completion replayed the insertion or left a stale duration")
+	}
+	if len(tt.Untracked())+len(tt.OwnedWrites()) > 0 {
+		t.Fatal(tt.Untracked(), tt.OwnedWrites())
+	}
+}
+
+func TestActivitySharedDisplayAndHoverSummary(t *testing.T) {
+	var a *screen
+	ts := time.Date(2026, 12, 27, 13, 25, 44, 0, time.Local).UnixMilli()
+	page := &model.ActivityPage{Items: []model.ActivityLog{
+		{
+			ID: "off-1", Timestamp: ts, StatusCode: 200, DurationMs: 14200, FirstTokenMs: new(int64(14120)),
+			IsOfficialPassthrough: true, IsSubagent: true, ClientSource: new("app"), SessionID: new("s1"), SessionTitle: new("Example table"),
+			ModelID: new("gemini-4-neon-xhigh"), RoutedAccountEmail: new("ui_test_001@gmail.com"), RoutingStrategy: new(model.StrategyResetFirst),
+			ToolCallName: new("run_command"), InputTokens: new(1200), OutputTokens: new(560), CacheReadTokens: new(154800),
+			ModelIdentityJSON: new(`{"requested_model_id":"gemini-4-neon-xhigh","upstream_model_id":"gemini-4-neon-xhigh","response_model_id":"gemini-4-neon"}`),
+			ExtraMetadataJSON: new(`{"decision_reason_code":"RESET_FIRST_EARLIEST_WEEKLY","context_limit_tokens":1000000}`),
+		},
+		{
+			ID: "off-2", Timestamp: ts - 1000, StatusCode: 200, DurationMs: 137350, FirstTokenMs: new(int64(9210)),
+			IsOfficialPassthrough: true, ClientSource: new("app"), SessionID: new("s1"), SessionTitle: new("Example table"),
+			ModelID: new("gemini-4-neon-xhigh"), RoutedAccountEmail: new("ui_test_001@gmail.com"), RoutingStrategy: new(model.StrategyResetFirst),
+			ToolCallName: new("edit_file"), InputTokens: new(1900), OutputTokens: new(1100), CacheReadTokens: new(127300),
+			ModelIdentityJSON: new(`{"requested_model_id":"gemini-4-neon-xhigh","upstream_model_id":"gemini-4-neon-xhigh","response_model_id":"gemini-4-neon"}`),
+			ExtraMetadataJSON: new(`{"decision_reason_code":"RESET_FIRST_EARLIEST_WEEKLY","context_limit_tokens":1000000}`),
+		},
+		{
+			ID: "byok-1", Timestamp: ts - 2000, StatusCode: 200, DurationMs: 5200, FirstTokenMs: new(int64(1100)),
+			IsOfficialPassthrough: false, ClientSource: new("app"), SessionID: new("s2"), SessionTitle: new("BYOK Reasoning Check"),
+			ModelID: new("byok-gpt-6-3-astra-xhigh"), ProviderName: new("Codex"),
+			ModelIdentityJSON: new(`{"upstream_model_id":"gpt-6.3-astra","response_model_id":"codex/gpt-6.3-astra","display_name":"GPT-6.3 Astra (Extra High)","reasoning_profile":{"level":"x_high"}}`),
+		},
+	}}
+	tt := ui.NewTester(func() {
+		a = newScreen(kit.NewPage(nil, nil, "zh-CN", false, nil))
+		a.data = ui.NewSignal(page)
+		a.loading = ui.NewSignal(false)
+		a.timeline = ui.NewSignal(true)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(90, 0, 0, 0)).Children(a.results)
+	}, 980, 440)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	a.plans.Set(map[string]string{"ui_test_001@gmail.com": "advanced"})
+	tt.Frame()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	for _, want := range []string{"gemini-4-neon-xhigh", "GPT-6.3 Astra (Extra High)", "14.12s", "14.20s", "137.35s", "ui_test_001", a.T("accountsTierPro")} {
+		if !tt.HasExactText(want) {
+			t.Fatalf("调用日志紧凑表缺少预期文本 %q，当前文本: %v", want, tt.Texts())
+		}
+	}
+	if tt.HasExactText("ui_test_001@gmail.com") {
+		t.Fatalf("窄宽度下调用日志应省略 @gmail.com，当前文本: %v", tt.Texts())
+	}
+	subBox, ok := tt.Find(a.T("topologySubagentBadge"))
+	if !ok || subBox.W > 24 || subBox.W < 18 {
+		t.Fatalf("调用日志子代理标记尺寸不符合紧凑图标预期: %+v", subBox)
+	}
+
+	rowRect, ok := tt.Find("gemini-4-neon-xhigh")
+	if !ok {
+		t.Fatal("未找到官方记录行")
+	}
+	tt.MoveTo(ui.Point{X: rowRect.Center().X, Y: rowRect.Center().Y})
+	tt.Advance(800 * time.Millisecond)
+	tt.Frame()
+
+	for _, want := range []string{
+		model.SelectionStrategyLabel(model.StrategyResetFirst, "zh-CN"),
+		"ui_test_001@gmail.com",
+		a.T("modelsRouteResponse") + " gemini-4-neon",
+		a.T("topologySubagentBadge"),
+		a.T("dispatchTableClickDetailHint"),
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("调用日志悬停卡片缺少调度信息 %q，当前文本: %v", want, tt.Texts())
+		}
+	}
+
+	tt.MoveTo(ui.Point{X: 1, Y: 1})
+	tt.Resize(1480, 440)
+	tt.Frame()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasExactText("ui_test_001@gmail.com") {
+		t.Fatalf("宽宽度下调用日志应恢复完整 @gmail.com，当前文本: %v", tt.Texts())
 	}
 	if len(tt.Untracked())+len(tt.OwnedWrites()) > 0 {
 		t.Fatal(tt.Untracked(), tt.OwnedWrites())

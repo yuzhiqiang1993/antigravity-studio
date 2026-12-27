@@ -267,50 +267,7 @@ func (a *screen) statusButtons() {
 }
 
 func (a *screen) viewMenu() {
-	open := ui.NewSignal(false)
-	current := func() string {
-		density, mode := a.T("activityDensityCompact"), a.T("activityModeCluster")
-		if a.detailed.Get() {
-			density = a.T("activityDensityDetailed")
-		}
-		if a.timeline.Get() {
-			mode = a.T("activityModeTimeline")
-		}
-		return density + " · " + mode
-	}
-	anchor := ui.ButtonBase().Label(a.T("activityViewLabel")).Style(control, s.Height(32), s.PaddingX(10), s.When(open, active)).OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
-		kit.Icon("sliders-horizontal", 13)
-		ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
-			ui.Text(a.T("activityViewLabel")).Style(s.FontWeight(s.Medium))
-			ui.Text(current).Style(s.SingleLine(true), s.TextColor(s.Palette.Text)).TooltipTruncated()
-		})
-		kit.Icon("chevron-down", 12).Style(s.Opacity(.7), s.When(open, s.Rotate(180)), feedback)
-	})
-	ui.Popover(anchor, open, func(panel ui.Element) {
-		panel.Style(kit.PopoverMotion(), s.MinWidth(208), s.Padding(4), s.Gap(2), s.Radius(12), s.Background(surfaceVariant(0)))
-		for i, keys := range [][3]string{{"activityViewDensityLabel", "activityDensityCompact", "activityDensityDetailed"}, {"activityViewModeLabel", "activityModeCluster", "activityModeTimeline"}} {
-			if i > 0 {
-				separator()
-			}
-			ui.Text(a.T(keys[0])).Style(kit.MutedStyle, s.FontSize(11), s.FontWeight(s.Semibold), s.Padding(4, 8))
-			for j, key := range keys[1:] {
-				value := j == 1
-				state := a.detailed
-				if i == 1 {
-					state = a.timeline
-				}
-				isCurrent := func() bool { return state.Get() == value }
-				ui.ButtonBase().Label(a.T(key)).Style(quiet, s.Height(32), s.PaddingX(8), s.Justify(s.Start), s.When(isCurrent, s.TextColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(.08)))).OnClick(func() {
-					state.Set(value)
-					a.SaveListMode(a.detailed.Peek(), a.timeline.Peek(), false)
-					open.Set(false)
-				}).Children(func() {
-					ui.Text(a.T(key)).Style(s.Grow(1))
-					kit.Icon("check", 14).Style(s.Invisible(func() bool { return !isCurrent() }))
-				})
-			}
-		}
-	}, ui.Placement{Side: ui.SideBottom, Align: s.Start})
+	kit.LogViewModeSwitch(a.Page, a.timeline, func(v bool) { a.SaveListMode(v, false) })
 }
 
 func separator() {

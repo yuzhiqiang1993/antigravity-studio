@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -97,43 +98,11 @@ func summaryRate(v model.ActivityStatistics) string {
 	return missing
 }
 
-func failed(l *model.ActivityLog) bool {
-	return l.StatusCode >= 400 || text(l.ErrorSource) != "" || text(l.ErrorMessage) != ""
-}
+func failed(l *model.ActivityLog) bool               { return kit.LogFailed(l) }
+func pending(l *model.ActivityLog) bool              { return kit.LogPending(l) }
+func (a *screen) status(l *model.ActivityLog) string { return kit.LogStatus(a.Page, l) }
 
-func pending(l *model.ActivityLog) bool { return l.StatusCode == 0 && !failed(l) }
-
-func (a *screen) status(l *model.ActivityLog) string {
-	switch {
-	case pending(l):
-		return a.T("activityPending")
-	case text(l.ErrorSource) == model.ErrorSourceRequestCancelled || l.StatusCode == model.StatusClientClosedRequest:
-		return a.T("activityRequestCancelled")
-	case failed(l) && l.StatusCode < 400:
-		if l.StatusCode == 0 {
-			return a.T("activityStatusFailed")
-		}
-		return a.T("activityStatusFailed") + " (" + strconv.Itoa(l.StatusCode) + ")"
-	}
-	return strconv.Itoa(l.StatusCode)
-}
-
-func (a *screen) host(source string) string {
-	switch strings.ToLower(source) {
-	case "app", "standalone", "antigravity app", "antigravity", "standalone_app", "antigravity_app", "antigravity 2.0", "antigravity_2.0", "antigravity2.0", "hub", "desktop", "electron", "agyhub":
-		return a.T("usageSourceApp")
-	case "ide", "antigravity ide", "antigravity_ide", "antigravityide", "cockpit", "plugin", "cockpit plugin", "cockpit_plugin":
-		return a.T("usageSourceIde")
-	case "cli", "antigravity cli", "antigravity_cli", "antigravitycli", "agy", "terminal":
-		return a.T("usageSourceCli")
-	case "vscode", "extension", "vs code", "vs_code", "visual studio code", "visual_studio_code", "vscodium", "antigravity for vs code":
-		return a.T("usageSourceVsCode")
-	}
-	if a.Private || source == "" {
-		return a.T("activityDetailUnknownHost")
-	}
-	return clean(source)
-}
+func (a *screen) host(source string) string { return kit.LogHost(a.Page, source) }
 
 var purposes = map[string]string{
 	"none": "activityContextNormal", "compression_task": "activityContextCompressionTaskDesc",
@@ -155,32 +124,21 @@ func (a *screen) purpose(state string) string {
 }
 
 type metadata struct {
-	Failure        string                   `json:"failure_kind"`
-	Parent         string                   `json:"parent_session_id"`
-	ToolCalls      []model.ActivityToolCall `json:"tool_calls"`
-	Breakdown      *model.ContextBreakdown  `json:"context_breakdown"`
-	Limit          int64                    `json:"context_limit_tokens"`
-	Complete       *bool                    `json:"usage_complete"`
-	Precision      string                   `json:"speed_precision"`
-	PricingMatched bool                     `json:"pricing_matched"`
-	CostLowerBound bool                     `json:"cost_lower_bound"`
-	Cost           float64                  `json:"cost_usd"`
-	Savings        float64                  `json:"savings_usd"`
-	Plan           string                   `json:"plan_tier"`
-	ReasonCode     string                   `json:"decision_reason_code"`
-	Decision       string                   `json:"decision_reason"`
-	Requested      string                   `json:"requested_model_id"`
-	Upstream       string                   `json:"upstream_model_id"`
-	Response       string                   `json:"response_model_id"`
-	Step           *int                     `json:"step_number"`
-	SecondReview   bool                     `json:"is_second_review"`
-	BYOK           *byokInfo                `json:"byok_diagnostics"`
+	kit.LogMetadata
+	Failure        string    `json:"failure_kind"`
+	PricingMatched bool      `json:"pricing_matched"`
+	CostLowerBound bool      `json:"cost_lower_bound"`
+	Cost           float64   `json:"cost_usd"`
+	Savings        float64   `json:"savings_usd"`
+	Step           *int      `json:"step_number"`
+	BYOK           *byokInfo `json:"byok_diagnostics"`
 }
 
 type record struct {
 	*model.ActivityLog
 	meta     metadata
 	identity model.ActivityModelIdentity
+	entry    kit.LogEntry
 }
 
 func parse(l *model.ActivityLog) *record {
@@ -199,10 +157,7 @@ func (r *record) root() string {
 	return strings.TrimSpace(root)
 }
 
-func (r *record) name() string {
-	i := &r.identity
-	return cmp.Or(text(i.UpstreamModelID), r.meta.Upstream, i.DetailedDisplayName(), text(r.ModelID), text(i.ResponseModelID), r.meta.Response, missing)
-}
+func (r *record) name() string { return cmp.Or(r.meta.Model(r.ActivityLog, &r.identity), missing) }
 
 func (a *screen) target(l *model.ActivityLog) string {
 	if !l.IsOfficialPassthrough && text(l.ProviderName) != "" {
@@ -224,66 +179,9 @@ func (a *screen) email(email string) string {
 	return a.Mask(clean(email))
 }
 
-func (a *screen) action(r *record) string {
-	state, tool := text(r.CompressionState), text(r.ToolCallName)
-	if state == "agent_monitoring" && r.meta.SecondReview {
-		state = "agent_review"
-	}
-	if tool == "" && len(r.meta.ToolCalls) > 0 {
-		tool = r.meta.ToolCalls[0].Name
-	}
-	if state == "image_generation" {
-		return a.T("activityContextImageGenDesc")
-	}
-	phase := model.PhaseCompleted
-	if pending(r.ActivityLog) {
-		phase = model.PhaseThinking
-	}
-	if !model.IsAuxiliaryActionKind(state) && tool == "" {
-		if failed(r.ActivityLog) {
-			return a.status(r.ActivityLog)
-		}
-		path := strings.ToLower(r.Path)
-		switch {
-		case path == "/":
-			return a.T("activityEndpointPing")
-		case path == "/health" || path == "/healthz":
-			return a.T("activityEndpointHealth")
-		case strings.Contains(path, "completecode"), strings.Contains(path, "inlinecompletion"):
-			return a.T("activityTabAutocomplete")
-		case strings.Contains(path, "fetchavailablemodels"):
-			return a.T("activityEndpointModels")
-		case strings.Contains(path, "quota"):
-			return a.T("activityEndpointQuotas")
-		case strings.Contains(path, "metrics"):
-			return a.T("activityEndpointTelemetry")
-		}
-	}
-	_, label, _ := model.ResolveActionLabelForLang(phase, state, tool, "", a.Lang)
-	return label
-}
-
-func (r *record) first() int64 {
-	if value(r.FirstTokenMs) > 0 {
-		return *r.FirstTokenMs
-	}
-	return value(r.FirstTextMs)
-}
-
-func (r *record) speed() (float64, bool) {
-	v := value(r.TokensPerSecond)
-	if value(r.SpeedMetricsVersion) != model.SpeedMetricsVersionGeneration || text(r.SpeedUnmeasurableReason) != "" || v <= 0 || math.IsNaN(v) || math.IsInf(v, 0) {
-		return 0, false
-	}
-	switch r.meta.Precision {
-	case model.SpeedPrecisionExact:
-		return v, false
-	case model.SpeedPrecisionEstimated:
-		return v, true
-	}
-	chunk := value(r.FirstChunkPerformanceTokens)
-	return v, r.meta.Complete == nil || !*r.meta.Complete || value(r.ReasoningTokens) > 0 || chunk < 1 || chunk > model.MaxExactFirstChunkTokens || r.IsOfficialPassthrough && text(r.ToolCallName) != ""
-}
+func (a *screen) action(r *record) string { return r.meta.Action(a.Page, r.ActivityLog) }
+func (r *record) first() int64            { return kit.LogFirst(r.ActivityLog) }
+func (r *record) speed() (float64, bool)  { return r.meta.Speed(r.ActivityLog) }
 
 func (r *record) throughput() float64 {
 	if r.DurationMs <= 0 || r.meta.Complete != nil && !*r.meta.Complete {
@@ -294,18 +192,10 @@ func (r *record) throughput() float64 {
 }
 
 func (r *record) cachePercent() *float64 {
-	read, total, _, _, multi := r.identity.GenerationCacheCoverage()
-	if !multi {
-		if r.InputTokens == nil || r.CacheReadTokens == nil || *r.InputTokens < 0 || *r.CacheReadTokens < 0 || value(r.CacheWriteTokens) < 0 {
-			return nil
-		}
-		read = int64(*r.CacheReadTokens)
-		total = read + int64(*r.InputTokens) + int64(value(r.CacheWriteTokens))
+	if v, ok := kit.LogCache(r.ActivityLog, &r.identity); ok {
+		return &v
 	}
-	if total <= 0 {
-		return nil
-	}
-	return new(math.Round(1000*float64(read)/float64(total)) / 10)
+	return nil
 }
 
 func (r *record) cacheHit() string {
@@ -343,20 +233,7 @@ func (r *record) total() string {
 	return strconv.FormatInt(n, 10)
 }
 
-func (r *record) context() (int64, int64) {
-	n := tokenSum(r.InputTokens, r.CacheReadTokens, r.CacheWriteTokens)
-	limit := r.meta.Limit
-	if b := r.meta.Breakdown; b != nil {
-		if b.TotalTokens > 0 {
-			n = b.TotalTokens
-		}
-		if b.ContextLimit > 0 {
-			limit = b.ContextLimit
-		}
-	}
-	return n, limit
-}
-
+func (r *record) context() (int64, int64) { return r.meta.Context(r.ActivityLog) }
 func contextText(n, limit int64) string {
 	if n < 0 {
 		return missing

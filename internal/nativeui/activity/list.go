@@ -12,8 +12,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-const visibleCount = 5
-
 type groupID struct{ host, root string }
 type group struct {
 	id                          groupID
@@ -25,8 +23,10 @@ type listRow struct {
 	key, title                               string
 	id                                       groupID
 	record                                   *record
-	layout                                   tableLayout
+	layout                                   kit.LogTableLayout
+	width                                    float32
 	count                                    int
+	timeline                                 bool
 	toggle, header, top, bottom, first, last bool
 	subagent, inflight                       bool
 }
@@ -107,6 +107,7 @@ func (a *screen) groups(batch *logBatch) []group {
 	for i := range logs {
 		r := parse(&logs[i])
 		r.resolveContext(profiles)
+		r.entry = r.meta.Entry(a.Page, r.ActivityLog, &r.identity)
 		id := groupID{a.host(text(r.ClientSource)), r.root()}
 		if timeline {
 			groups[0].items = append(groups[0].items, r)
