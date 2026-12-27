@@ -120,10 +120,6 @@ func (g *gallery) editPack(c card, pack model.EditableThemePack) {
 		follow: ui.NewSignal(c.ActiveHostMode == "both"), sourceIssue: ui.NewSignal(""), slot: ui.NewSignal("home"), pose: ui.NewSignal("idle"), stage: ui.NewSignal(""),
 		photo: ui.NewSignal[*photograph](nil),
 	}
-	if c.Source == community && c.CoverDataURL == "" {
-		c.CoverDataURL = previewCover(pack)
-		g.thumbnail(c)
-	}
 	g.editor.Set(e)
 }
 

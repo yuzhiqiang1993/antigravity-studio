@@ -17,38 +17,44 @@ type motionPathState struct {
 	pts      []motionPt
 }
 
-func sampleMotionPath(d string, t float64) (x, y, angleDeg float64, ok bool) {
-	pts := buildMotionPolyline(d)
-	if len(pts) < 2 {
-		if len(pts) == 1 {
-			return pts[0].x, pts[0].y, 0, true
-		}
+type motionPath struct {
+	pts   []motionPt
+	lens  []float64
+	total float64
+}
+
+func parseMotionPath(d string) motionPath {
+	m := motionPath{pts: buildMotionPolyline(d)}
+	for i := 1; i < len(m.pts); i++ {
+		a, b := m.pts[i-1], m.pts[i]
+		seg := math.Hypot(b.x-a.x, b.y-a.y)
+		m.lens = append(m.lens, seg)
+		m.total += seg
+	}
+	return m
+}
+
+func (m motionPath) sample(t float64) (x, y, angleDeg float64, ok bool) {
+	if len(m.pts) == 0 {
 		return 0, 0, 0, false
 	}
-	total := 0.0
-	lens := make([]float64, len(pts)-1)
-	for i := 0; i < len(pts)-1; i++ {
-		seg := math.Hypot(pts[i+1].x-pts[i].x, pts[i+1].y-pts[i].y)
-		lens[i] = seg
-		total += seg
+	if m.total <= 1e-6 {
+		return m.pts[0].x, m.pts[0].y, 0, true
 	}
-	if total <= 1e-6 {
-		return pts[0].x, pts[0].y, 0, true
-	}
-	target := min(1, max(0, t)) * total
+	target := min(1, max(0, t)) * m.total
 	acc := 0.0
-	for i, seg := range lens {
-		if acc+seg >= target || i == len(lens)-1 {
+	for i, seg := range m.lens {
+		if acc+seg >= target || i == len(m.lens)-1 {
 			frac := 0.0
 			if seg > 1e-6 {
 				frac = min(1, max(0, (target-acc)/seg))
 			}
-			dx, dy := pts[i+1].x-pts[i].x, pts[i+1].y-pts[i].y
-			return pts[i].x + dx*frac, pts[i].y + dy*frac, math.Atan2(dy, dx) * 180 / math.Pi, true
+			dx, dy := m.pts[i+1].x-m.pts[i].x, m.pts[i+1].y-m.pts[i].y
+			return m.pts[i].x + dx*frac, m.pts[i].y + dy*frac, math.Atan2(dy, dx) * 180 / math.Pi, true
 		}
 		acc += seg
 	}
-	last := pts[len(pts)-1]
+	last := m.pts[len(m.pts)-1]
 	return last.x, last.y, 0, true
 }
 

@@ -4,32 +4,69 @@ import (
 	"cmp"
 	"slices"
 	"strconv"
+	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-// 服务仅提供经过归档校验的预览。只请求视口附近的封面，最多同时解码两个归档。
+// 一个版本只保留一个封面任务，目录快照被在线数据替换时可复用已完成或在途的工作。
 type coverJob struct {
-	card    card
-	pic     *ui.Signal[ui.ImageSource]
-	started bool
+	card                 card
+	pic                  *ui.Signal[ui.ImageSource]
+	motion               *ui.Signal[*kit.WallpaperMotion]
+	data                 string
+	started, triedMotion bool
 }
 
-func (g *gallery) visibleCover(box ui.Element, c card) *ui.Signal[ui.ImageSource] {
-	if g.Svc == nil {
+func (c card) coverKey() string {
+	key := c.key() + "/" + c.Version
+	if c.Source == community && c.remote != nil {
+		key += "/" + c.remote.SHA256
+	}
+	return key
+}
+
+func (g *gallery) thumbnail(c card) *coverJob {
+	key := c.coverKey()
+	if job := g.covers[key]; job != nil {
+		job.card = c
+		return job
+	}
+	if c.CoverDataURL == "" && (c.Source != community || !c.HasWallpaper || c.remote == nil) {
 		return nil
 	}
-	job := &coverJob{card: c, pic: ui.NewSignal[ui.ImageSource](nil)}
+	if len(g.covers) >= 24 {
+		for id, job := range g.covers {
+			if !job.started && !slices.Contains(g.coverQueue, job) {
+				delete(g.covers, id)
+				break
+			}
+		}
+	}
+	job := &coverJob{card: c, pic: ui.NewSignal[ui.ImageSource](nil), motion: ui.NewSignal[*kit.WallpaperMotion](nil)}
+	g.covers[key] = job
+	return job
+}
+
+func (g *gallery) showCover(box ui.Element, job *coverJob) {
+	near := box.InView(ui.InViewOptions{Margin: s.Edges{Bottom: 120}})
+	visible := box.InView(ui.InViewOptions{})
+	hover := ui.NewSignal(false)
+	box.OnHover(hover.Set)
+	window := ui.Current()
+	hidden := window.WindowHidden()
+	active := func() bool { return !hidden.Get() && !g.opening.Get() && g.editor.Get() == nil }
 	remove := func() {
 		if i := slices.Index(g.coverQueue, job); i >= 0 {
 			g.coverQueue = slices.Delete(g.coverQueue, i, i+1)
 		}
 	}
 	ui.OnCleanup(remove)
-	visible := box.InView(ui.InViewOptions{Margin: s.Edges{Bottom: 120}})
-	ui.Watch(visible.Get, func(show, _ bool) {
+	ui.Watch(func() bool { return active() && near.Get() }, func(show, _ bool) {
 		remove()
 		if !show || job.started || job.pic.Peek() != nil {
 			return
@@ -37,31 +74,74 @@ func (g *gallery) visibleCover(box ui.Element, c card) *ui.Signal[ui.ImageSource
 		g.coverQueue = append(g.coverQueue, job)
 		g.loadCovers()
 	})
-	return job.pic
+	play := func() bool {
+		return active() && visible.Get() && !g.batch.Get() && !window.Preferences().ReduceMotion && (g.autoplay.Get() || hover.Get())
+	}
+	ui.Watch(func() bool { return job.pic.Get() != nil && play() }, func(on, _ bool) {
+		if !on || job.triedMotion || job.data == "" {
+			return
+		}
+		job.triedMotion = true
+		data, pixel := job.data, job.card.CoverRendering == "pixelated"
+		job.data = ""
+		var motion *kit.WallpaperMotion
+		g.Load("cover-motion/"+job.card.coverKey(), func() error {
+			_, raw := imageData(data)
+			motion = previewMotion(raw, 480, pixel)
+			return nil
+		}, func(error) { job.motion.Set(motion) })
+	})
+	ui.Show(func() bool { return job.pic.Get() != nil }, func() {
+		ui.Box().Style(layer, s.Enter(s.Opacity(0)), s.Origin(.5, .35), s.GroupHover(s.Scale(1.035)), ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: ui.Animation{Duration: 260 * time.Millisecond, Ease: ui.EaseOut}})).Children(func() {
+			ui.Show(func() bool { return play() && job.motion.Get() != nil }, func() {
+				job.motion.Peek().CoverView().Style(layer)
+			}, func() {
+				ui.Image(job.pic).Fit(ui.Cover).ObjectPosition(.5, 0).Style(layer)
+			})
+		})
+	})
 }
 
 func (g *gallery) loadCovers() {
-	for len(g.coverQueue) > 0 && g.activeCovers < 2 && g.Ctx.Err() == nil {
+	for len(g.coverQueue) > 0 && g.activeCovers < 4 && g.Ctx.Err() == nil {
 		job := g.coverQueue[0]
 		g.coverQueue = slices.Delete(g.coverQueue, 0, 1)
 		job.started = true
 		g.activeCovers++
-		svc, c := g.Svc, job.card
-		key := c.key() + "/" + c.Version
+		svc, ctx, c := g.Svc, g.Ctx, job.card
+		data := c.CoverDataURL
 		var art artwork
 		g.coverSequence++
 		g.Load("theme-cover/"+strconv.FormatUint(g.coverSequence, 10), func() error {
-			pack, err := svc.PreviewCommunityTheme(cmp.Or(c.UID, c.PackID))
-			if err == nil {
-				art = decodePreview(previewCover(pack), 720, c.CoverRendering == "pixelated", false)
+			if data == "" {
+				var err error
+				id := cmp.Or(c.UID, c.PackID)
+				data, err = svc.CommunityThemeCover(ctx, id, c.remote.SHA256)
+				if err != nil && c.remote.ArchiveURL != "" && ctx.Err() == nil {
+					// 兼容旧索引以及只同步了归档的镜像。
+					var pack model.EditableThemePack
+					pack, err = svc.PreviewCommunityTheme(id)
+					data = previewCover(pack)
+				}
+				if err != nil {
+					return err
+				}
 			}
-			return err
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			art = decodePreview(data, 480, c.CoverRendering == "pixelated", false)
+			return nil
 		}, func(err error) {
 			g.activeCovers--
 			job.started = false
 			if err == nil && art.source != nil {
+				if strings.HasPrefix(data, "data:image/svg+xml;") {
+					job.data = data
+				}
 				job.pic.Set(art.source)
-				g.cacheCover(key, job.pic)
+			} else if c.remote != nil && c.remote.ArchiveURL == "" && job.card.remote != nil && job.card.remote.ArchiveURL != "" {
+				g.coverQueue = append(g.coverQueue, job)
 			}
 			g.loadCovers()
 		})
@@ -83,32 +163,6 @@ func previewCover(pack model.EditableThemePack) string {
 		}
 	}
 	return data
-}
-
-func (g *gallery) cacheCover(key string, pic *ui.Signal[ui.ImageSource]) {
-	if len(g.covers) >= 36 {
-		for id := range g.covers {
-			delete(g.covers, id)
-			break
-		}
-	}
-	g.covers[key] = pic
-}
-
-func (g *gallery) thumbnail(c card) *ui.Signal[ui.ImageSource] {
-	key := c.key() + "/" + c.Version
-	if pic := g.covers[key]; pic != nil {
-		return pic
-	}
-	if c.CoverDataURL == "" {
-		return nil
-	}
-	pic := ui.NewSignal[ui.ImageSource](nil)
-	g.cacheCover(key, pic)
-	data, pixel := c.CoverDataURL, c.CoverRendering == "pixelated"
-	var art artwork
-	g.Load("cover/"+key, func() error { art = decodePreview(data, 480, pixel, false); return nil }, func(error) { pic.Set(art.source) })
-	return pic
 }
 
 func paletteCover(p coverColors) {

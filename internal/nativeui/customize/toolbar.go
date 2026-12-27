@@ -100,6 +100,10 @@ func (g *gallery) commandBar(result *ui.Memo[*galleryPage]) {
 	narrow := ui.NewMemo(func() bool { return size.Get().Width < 896 })
 	bar.Children(func() {
 		g.tabs()
+		ui.Switch(g.autoplay, g.T("hostThemeAutoplay")).Tooltip(g.T("hostThemeAutoplayHint")).Hidden(g.batch).OnChange(func() {
+			g.Prefs.ThemePreviewAutoplay = g.autoplay.Peek()
+			g.SavePreferences()
+		})
 		kit.Spacer()
 		ui.Show(g.batch, func() {
 			ui.Dynamic(func() { r := result.Get(); g.bulkTools(r.items, r.shown, r.tab) })

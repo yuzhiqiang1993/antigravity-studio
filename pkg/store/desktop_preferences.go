@@ -22,6 +22,7 @@ type DesktopPreferences struct {
 	Density                        string                `json:"density"`
 	ActivityListMode               string                `json:"activityListMode"`
 	OverviewListMode               string                `json:"overviewListMode"`
+	ThemePreviewAutoplay           bool                  `json:"themePreviewAutoplay,omitempty"`
 	LastWorkspaceImportSource      string                `json:"lastWorkspaceImportSource,omitempty"`
 }
 

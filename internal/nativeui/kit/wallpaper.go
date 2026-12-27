@@ -27,6 +27,8 @@ type wallLayer struct {
 	image *ui.Bitmap
 	box   ui.Rect
 	loop  *wallLoop
+	pose  WallpaperPose
+	frame func(float64) ui.Rect
 }
 
 const (
@@ -291,7 +293,7 @@ func ParseWallpaperMotion(raw []byte, maxSide int, pixel bool) *WallpaperMotion 
 		}
 		sx, sy := w*1.125/float32(width), h*1.125/float32(height)
 		r := ui.Rect{X: float32(area.Min.X)*sx - w/16, Y: float32(area.Min.Y)*sy - h/16, W: float32(area.Dx()) * sx, H: float32(area.Dy()) * sy}
-		result.layers = append(result.layers, wallLayer{bitmap, r, part.loop})
+		result.layers = append(result.layers, wallLayer{image: bitmap, box: r, loop: part.loop})
 		moving = moving || part.loop != nil
 	}
 	if !moving {
@@ -318,6 +320,15 @@ func wallBounds(img *image.RGBA) image.Rectangle {
 
 // View 在可见区域按 20 帧请求重绘。隐藏、降低动效或卸载时停止续帧，不创建后台计时器。
 func (m *WallpaperMotion) View(fit ui.Fit) ui.Element {
+	return m.view(fit, 20, .5)
+}
+
+// CoverView 与静态封面一样顶端对齐，缩略图使用较低的刷新率。
+func (m *WallpaperMotion) CoverView() ui.Element {
+	return m.view(ui.Cover, 12, 0)
+}
+
+func (m *WallpaperMotion) view(fit ui.Fit, fps, alignY float32) ui.Element {
 	c := ui.Current()
 	hidden := c.WindowHidden()
 	box := ui.Box().IgnoreInput(true).AccessHidden(true)
@@ -336,13 +347,13 @@ func (m *WallpaperMotion) View(fit ui.Fit) ui.Element {
 		seconds := -1.0
 		if playing && !p.ReduceMotion() {
 			seconds = (elapsed + p.Now().Sub(since)).Seconds()
-			p.AnimationFrameRate(20)
+			p.AnimationFrameRate(fps)
 		}
-		m.draw(p, r, fit, seconds)
+		m.draw(p, r, fit, seconds, alignY)
 	})
 }
 
-func (m *WallpaperMotion) draw(p *ui.Painter, r ui.Rect, fit ui.Fit, seconds float64) {
+func (m *WallpaperMotion) draw(p *ui.Painter, r ui.Rect, fit ui.Fit, seconds float64, alignY float32) {
 	if r.W <= 0 || r.H <= 0 {
 		return
 	}
@@ -353,7 +364,7 @@ func (m *WallpaperMotion) draw(p *ui.Painter, r ui.Rect, fit ui.Fit, seconds flo
 	case ui.Contain:
 		x, y = min(x, y), min(x, y)
 	}
-	viewport := ui.Rect{X: r.X + (r.W-m.width*x)/2, Y: r.Y + (r.H-m.height*y)/2, W: m.width * x, H: m.height * y}
+	viewport := ui.Rect{X: r.X + (r.W-m.width*x)/2, Y: r.Y + (r.H-m.height*y)*alignY, W: m.width * x, H: m.height * y}
 	clip := r
 	if fit == ui.Contain {
 		clip = viewport
@@ -364,13 +375,48 @@ func (m *WallpaperMotion) draw(p *ui.Painter, r ui.Rect, fit ui.Fit, seconds flo
 			pose, alpha := ui.Identity, float32(1)
 			if layer.loop != nil {
 				pose, alpha = layer.loop.at(seconds)
+			} else if layer.pose != nil && seconds >= 0 {
+				pose, alpha = layer.pose(seconds)
 			}
 			if alpha <= 0 {
 				continue
 			}
 			p.Transform(pose.Then(canvas), func() {
-				p.ImageRegion(layer.image, ui.Rect{}, layer.box, ui.ImageOptions{Tint: s.RGBA(255, 255, 255, alpha)})
+				var src ui.Rect
+				if layer.frame != nil {
+					src = layer.frame(max(0, seconds))
+				}
+				p.ImageRegion(layer.image, src, layer.box, ui.ImageOptions{Tint: s.RGBA(255, 255, 255, alpha)})
 			})
 		}
 	})
+}
+
+// NewWallpaperMotion 以 SVG 的坐标系装配已在后台合成的图层。
+func NewWallpaperMotion(width, height float32) *WallpaperMotion {
+	return &WallpaperMotion{width: width, height: height}
+}
+
+// AddSprite 复用整张精灵图，裁剪框内的位移只切换源帧，外层变换移动整个精灵。
+func (m *WallpaperMotion) AddSprite(sheet *ui.Bitmap, box ui.Rect, pose WallpaperPose, frame func(float64) ui.Rect) {
+	m.layers = append(m.layers, wallLayer{image: sheet, box: box, pose: pose, frame: frame})
+}
+
+// AddLayer 裁去透明边界，返回常驻像素数供调用方控制整张预览的开销。
+func (m *WallpaperMotion) AddLayer(img *image.RGBA, pixel bool, pose WallpaperPose) int {
+	b := wallBounds(img)
+	if b.Empty() {
+		return 0
+	}
+	sx, sy := m.width/float32(img.Bounds().Dx()), m.height/float32(img.Bounds().Dy())
+	r := ui.Rect{X: float32(b.Min.X) * sx, Y: float32(b.Min.Y) * sy, W: float32(b.Dx()) * sx, H: float32(b.Dy()) * sy}
+	// 调用方会清空并复用画布，整幅图层也必须独立持有像素。
+	cropped := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	draw.Draw(cropped, cropped.Bounds(), img, b.Min, draw.Src)
+	bitmap := ui.NewBitmap(cropped)
+	if pixel {
+		bitmap.Pixelated()
+	}
+	m.layers = append(m.layers, wallLayer{image: bitmap, box: r, pose: pose})
+	return b.Dx() * b.Dy()
 }

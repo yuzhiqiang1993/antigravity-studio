@@ -89,8 +89,8 @@ func (g *gallery) loadingPreview() {
 			palette := coverPalette(c)
 			ui.Box().Style(cardStyle, s.Background(palette.bg), s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				paletteCover(palette)
-				if pic := g.thumbnail(c); pic != nil {
-					ui.Image(pic).Fit(ui.Cover).Style(layer, s.Opacity(.45), s.Blur(8))
+				if job := g.covers[c.coverKey()]; job != nil {
+					ui.Image(job.pic).Fit(ui.Cover).Style(layer, s.Opacity(.45), s.Blur(8))
 				}
 				ui.Column().Style(s.Gap(6), s.Padding(16, 22), s.Align(s.Center), s.Radius(16), s.Background(s.Palette.Surface.Alpha(.95))).Children(func() {
 					kit.Spinner()
