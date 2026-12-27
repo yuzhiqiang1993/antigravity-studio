@@ -43,8 +43,9 @@ func Icon(name string, size int) ui.Element {
 var fast = ui.CubicBezier(.2, 0, 0, 1)
 var feedback = ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: fast}, Colors: true, Pose: true})
 
+// MyGo 颜色过渡只读节点自身 TextColor，未显式设基色时会从透明起步闪烁。
 func IconButton(name, label string, click func()) ui.Element {
-	return ui.ButtonBase().Label(label).Tooltip(label).OnClick(click).Style(s.Width(32), s.Height(32), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), feedback,
+	return ui.ButtonBase().Label(label).Tooltip(label).OnClick(click).Style(s.Width(32), s.Height(32), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.TextColor(s.Palette.Text), feedback,
 		s.Hover(s.Background(s.Palette.Accent.Alpha(.10)), s.TextColor(s.Palette.Accent)), s.Pressed(s.Scale(.95))).Children(func() { Icon(name, 16) })
 }
 
@@ -93,7 +94,7 @@ func (p *Page) privacy(compact bool) {
 	if p.Private {
 		name, label, tip = "eye-off", "privacyModeOn", "privacyModeTooltipOn"
 	}
-	button := ui.ButtonBase().Label(p.T(label)).Tooltip(p.T(tip)).Style(s.Align(s.Center), s.Justify(s.Center), s.Height(30), s.Gap(6), s.Padding(0, 10), s.FontSize(12), s.Radius(8), s.FontWeight(s.Semibold), feedback,
+	button := ui.ButtonBase().Label(p.T(label)).Tooltip(p.T(tip)).Style(s.Align(s.Center), s.Justify(s.Center), s.Height(30), s.Gap(6), s.Padding(0, 10), s.FontSize(12), s.Radius(8), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text), feedback,
 		s.When(p.Private, s.TextColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(.10))), s.Pressed(s.Scale(.95))).OnClick(func() {
 		if p.Navigate != nil {
 			p.Navigate("privacy")

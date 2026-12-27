@@ -42,7 +42,7 @@ func CheckMark(on func() bool) {
 		s.GroupHover(s.BorderColor(s.Palette.Accent)), optionMotion,
 		s.Dynamic(func() s.Attr {
 			fill, ink := primaryButtonColors(ui.Current().Theme(), Colors().Primary)
-			return s.When(on, s.Background(fill), s.BorderColor(fill), s.TextColor(ink))
+			return s.Of(s.TextColor(ink), s.When(on, s.Background(fill), s.BorderColor(fill)))
 		})).Children(func() {
 		Icon("check", 12).Style(s.When(func() bool { return !on() }, s.Opacity(0)))
 	})

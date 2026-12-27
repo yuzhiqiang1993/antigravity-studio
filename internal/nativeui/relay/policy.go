@@ -197,7 +197,7 @@ func (v *page) controls(d *draft, state *ui.Memo[selectionState]) {
 		for _, opt := range strategies {
 			selected := func() bool { return d.strategy.Get() == opt.id }
 			ui.RadioBase(d.strategy, opt.id).Label(v.T(opt.label)).Tooltip(v.T(opt.tooltip)).Style(line, s.Cursor(s.CursorPointer), s.Width(s.Fill),
-				s.Padding(6, 8), s.Radius(12), s.MinHeight(45), feedback,
+				s.Padding(6, 8), s.Radius(12), s.MinHeight(45), s.TextColor(s.Palette.Text), feedback,
 				s.Dynamic(func() s.Attr {
 					c := kit.Colors()
 					return s.Of(s.Hover(s.Background(c.Variant.Alpha(.6))), s.Checked(s.Background(c.Container), s.TextColor(c.OnContainer)))

@@ -106,7 +106,7 @@ func (d *dashboard) sources(v *snapshot, m currency) {
 					d.applyFilter("source", []string{e.id})
 				}
 			}).Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Padding(6, 10), s.Height(30), s.Radius(12), s.BorderWidth(1),
-				s.BorderColor(s.Transparent), hover, s.Pressed(s.Scale(.99)), s.When(e.dim, s.TextColor(s.Palette.TextMuted)),
+				s.BorderColor(s.Transparent), s.TextColor(s.Palette.Text), hover, s.Pressed(s.Scale(.99)), s.When(e.dim, s.TextColor(s.Palette.TextMuted)),
 				s.Checked(s.Background(s.Palette.Accent.Alpha(.1)), s.BorderColor(s.Palette.Accent.Alpha(.42)))).Children(func() {
 				ui.Row().Style(s.Grow(1.25), s.Gap(8), s.MinWidth(0)).Children(func() {
 					sourceIcon(e.id, 13).Style(s.TextColor(s.Palette.TextMuted), s.When(selected, s.TextColor(kit.TitleColor())))

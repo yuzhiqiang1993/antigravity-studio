@@ -231,7 +231,7 @@ func (v *page) status(e *entry, tab int, compact bool) {
 	label := v.T("accountsModelFamily", "label", family)
 	w := e.windows[tab]
 	ui.Row().Style(line, s.Gap(6), s.Height(24)).Children(func() {
-		ui.ButtonBase().Style(s.MinWidth(0), s.Shrink(1), s.Hover(s.TextColor(s.Palette.Accent)), s.When(motionEnabled, s.Pressed(s.Scale(.98))), feedback).
+		ui.ButtonBase().Style(s.MinWidth(0), s.Shrink(1), s.TextColor(s.Palette.Text), s.Hover(s.TextColor(s.Palette.Accent)), s.When(motionEnabled, s.Pressed(s.Scale(.98))), feedback).
 			Label(v.T("accountsAnomalyViewDetails")).Tooltip(v.T("accountsAnomalyViewMoreHint")).OnClick(func() { v.details(e, tab) }).Children(func() {
 			ui.Text(label).Style(s.SingleLine(true), s.FontSize(14), s.When(compact, s.FontSize(12.5)), s.FontWeight(s.Bold), s.When(w.five == nil && w.week == nil, s.TextColor(s.Palette.TextMuted)))
 		})

@@ -267,13 +267,13 @@ func (d *dashboard) pager(start, end, total int) {
 			d.ledgerScroll.ScrollTo(0, 0)
 			d.offset.Set(max(0, start-pageSize))
 			d.expanded.Set("")
-		}).Disabled(start == 0).Style(s.Width(22), s.Height(22))
+		}).Disabled(start == 0).Style(s.Width(22), s.Height(22), s.TextColor(s.Palette.TextMuted))
 		kit.Muted(strconv.Itoa(start+1) + "–" + strconv.Itoa(end) + " / " + strconv.Itoa(total))
 		kit.IconButton("chevron-right", d.T("hostThemeNextPage"), func() {
 			d.ledgerScroll.ScrollTo(0, 0)
 			d.offset.Set(end)
 			d.expanded.Set("")
-		}).Disabled(end == total).Style(s.Width(22), s.Height(22))
+		}).Disabled(end == total).Style(s.Width(22), s.Height(22), s.TextColor(s.Palette.TextMuted))
 	})
 }
 

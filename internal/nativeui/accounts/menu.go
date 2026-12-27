@@ -350,7 +350,7 @@ func (v *page) cardMenuDelete(m *ui.MenuParts, e *entry) {
 }
 
 func menuOption(m *ui.MenuParts, label string, selected bool, choose func()) ui.Element {
-	return m.Item().Label(label).Checked(selected).Style(menuItem, s.When(selected, s.Background(s.Palette.Accent.Alpha(.1)), s.TextColor(s.Palette.Accent), s.FontWeight(s.Semibold))).OnClick(choose).Children(func() {
+	return m.Item().Label(label).Checked(selected).Style(menuItem, s.TextColor(s.Palette.Text), s.When(selected, s.Background(s.Palette.Accent.Alpha(.1)), s.TextColor(s.Palette.Accent), s.FontWeight(s.Semibold))).OnClick(choose).Children(func() {
 		kit.Icon("check", 13).Style(s.When(!selected, s.Opacity(0)))
 		ui.Text(label).Style(stretch, s.SingleLine(true))
 	})

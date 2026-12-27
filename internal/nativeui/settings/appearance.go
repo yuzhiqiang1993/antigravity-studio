@@ -11,7 +11,7 @@ var swatches = []struct{ id, key string }{
 	{"white", "paletteWhite"}, {"red", "paletteRed"}, {"green", "paletteGreen"}, {"blue", "paletteBlue"},
 }
 
-var radioCard = s.Of(s.Cursor(s.CursorPointer), s.Radius(12), s.BorderWidth(1), s.MinWidth(0), s.BorderColor(s.Palette.Border.Alpha(.65)),
+var radioCard = s.Of(s.Cursor(s.CursorPointer), s.Radius(12), s.BorderWidth(1), s.MinWidth(0), s.TextColor(s.Palette.Text), s.BorderColor(s.Palette.Border.Alpha(.65)),
 	s.Dynamic(func() s.Attr {
 		c := kit.Colors()
 		return s.Of(s.Background(c.Surface.Mix(c.Low, .75)), s.Hover(s.BorderColor(c.Primary.Alpha(.62))),

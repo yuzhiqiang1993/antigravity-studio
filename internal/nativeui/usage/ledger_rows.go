@@ -48,7 +48,7 @@ func (d *dashboard) ledgerRow(v *snapshot, m currency, e entry, index, order int
 	})
 	item.Children(func() {
 		ui.Row().Style(s.Width(36), s.Gap(2), muted).Children(func() {
-			kit.Icon("chevron-right", 12).Style(s.GroupHover(s.TextColor(s.Palette.Accent)), s.When(open, s.Rotate(90)),
+			kit.Icon("chevron-right", 12).Style(s.TextColor(s.Palette.TextMuted), s.GroupHover(s.TextColor(s.Palette.Accent)), s.When(open, s.Rotate(90)),
 				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.CubicBezier(.4, 0, .2, 1)}}))
 			ui.Text(strconv.Itoa(index+1)).Style(mono, s.FontWeight(s.Bold), s.When(index < 3, s.TextColor(kit.TitleColor())))
 		})
@@ -64,7 +64,7 @@ func (d *dashboard) ledgerRow(v *snapshot, m currency, e entry, index, order int
 				if e.session != nil {
 					sourceIcon(e.session.Source, 12).Style(s.TextColor(s.Palette.TextMuted))
 				}
-				ui.Text(e.title).Style(s.FontWeight(s.Semibold), s.SingleLine(true), s.GroupHover(s.TextColor(s.Palette.Accent)), hoverMotion).Tooltip(e.title)
+				ui.Text(e.title).Style(s.FontWeight(s.Semibold), s.SingleLine(true), s.TextColor(s.Palette.Text), s.GroupHover(s.TextColor(s.Palette.Accent)), hoverMotion).Tooltip(e.title)
 				if e.model != nil {
 					d.priceBadge(v, e)
 				}

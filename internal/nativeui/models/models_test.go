@@ -447,3 +447,21 @@ func TestProviderEditorHidesScrollbarsAndScrolls(t *testing.T) {
 		t.Fatalf("弹窗模型列表右缘仍检测到疑似滚动条像素数=%d (x=%d)", darkPixels, rightX)
 	}
 }
+
+func TestCardHoverBottomEdgeDoesNotOscillate(t *testing.T) {
+	c := &card{name: "Sample Model", enabled: true, target: policyTarget{capacity: 128000}}
+	tt := ui.NewTester(func() {
+		v := &screen{Page: kit.NewPage(nil, nil, "zh-CN", false, nil)}
+		ui.Box().Style(s.Padding(20), s.Width(320), s.Height(240)).Children(func() {
+			v.cardView(c, nil)
+		})
+	}, 360, 280)
+	defer tt.Close()
+	tt.Frame()
+	// 卡片区域位于 (20,20,320,240)，将鼠标停在底边 1px 内验证不会因上移产生悬停振荡。
+	tt.MoveTo(ui.Point{X: 160, Y: 259.5})
+	tt.Advance(300 * time.Millisecond)
+	if tt.Animating() {
+		t.Fatal("鼠标停在卡片底边时悬停动画未能稳定停止，疑似发生边缘振荡")
+	}
+}

@@ -60,8 +60,8 @@ func (c *controller) demoQuota(v model.ComposerHUDSidebarConfig, click func()) u
 		if click != nil {
 			// 整张示意卡只提供展开或收起，内部账号、数字和齿轮均为展示内容。
 			trigger = ui.ButtonBase().Label(c.T("composerHudPoolSidebarShort")+" · "+c.expandText(!v.Expanded)).Expanded(v.Expanded).Disabled(c.saving).
-				Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Radius(12), s.Cursor(s.CursorPointer),
-					s.Hover(s.BorderColor(s.Palette.Accent.Alpha(.60)), s.BorderWidth(1)), s.Pressed(s.Background(s.Palette.Accent.Alpha(.05))), focusRing, feedback).OnClick(click)
+				Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Transparent), s.Cursor(s.CursorPointer),
+					s.Hover(s.BorderColor(s.Palette.Accent.Alpha(.60))), s.Pressed(s.Background(s.Palette.Accent.Alpha(.05))), focusRing, feedback).OnClick(click)
 		}
 	})
 	if click != nil {

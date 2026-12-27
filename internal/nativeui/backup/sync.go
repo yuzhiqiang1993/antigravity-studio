@@ -235,7 +235,7 @@ func (w *workspace) conflictChoice(value *ui.Signal[string], title, detail, remo
 		ui.RadioGroup(func() {
 			for _, choice := range []struct{ key, label string }{{model.SyncConflictUseRemote, remote}, {model.SyncConflictUseLocal, local}} {
 				selected := func() bool { return value.Get() == choice.key }
-				ui.RadioBase(value, choice.key).Label(w.T(choice.label)).Style(s.Width(s.Fill), s.Padding(8, 12), s.Gap(10), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border), feedback,
+				ui.RadioBase(value, choice.key).Label(w.T(choice.label)).Style(s.Width(s.Fill), s.Padding(8, 12), s.Gap(10), s.Radius(8), s.TextColor(s.Palette.Text), s.BorderWidth(1), s.BorderColor(s.Palette.Border), feedback,
 					s.Dynamic(func() s.Attr {
 						c := kit.Colors()
 						return s.Of(s.Background(c.Surface), s.Hover(s.BorderColor(c.Primary.Alpha(.6))), s.Pressed(s.Background(c.Low)), s.Checked(s.Background(c.Container), s.BorderColor(c.Primary), s.TextColor(c.OnContainer)))

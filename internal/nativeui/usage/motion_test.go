@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"image"
 	"math"
 	"testing"
 	"time"
@@ -81,5 +82,63 @@ func TestCollapsedSlotPointerReadout(t *testing.T) {
 	tt.ClickAt(middle)
 	if d.fold.Peek() || !tt.HasText(d.T("usageWbTrendFoldIdle")) {
 		t.Fatal("点击折叠槽应展开全部时段")
+	}
+}
+
+func TestLedgerRowHoverDoesNotBlinkText(t *testing.T) {
+	const name = "grok/grok-4.7"
+	stats := &snapshot{query: query{period: "today"}, UsageStats: &model.UsageStats{
+		TotalCalls: 9, TotalTokens: 2823900, EstimatedCostUsd: 4.5, CnyRate: 7.2,
+		ModelBuckets: []model.UsageModelBucket{
+			{ID: "grok-4.7", DisplayName: name, Calls: 9, TotalTokens: 2823900, CostUsd: 4.5, PricingMatched: true},
+		},
+	}}
+	tt, _ := mountContent(t, false, stats, nil)
+	tt.Advance(500 * time.Millisecond)
+
+	rowRect, ok := tt.Find(name)
+	if !ok {
+		t.Fatalf("未找到模型行 %q", name)
+	}
+	titleRect := ui.Rect{X: rowRect.X + 54, Y: rowRect.Y + 8, W: 140, H: 22}
+	chevronRect := ui.Rect{X: rowRect.X + 10, Y: rowRect.Y + 8, W: 20, H: 22}
+	inkPixels := func(img *image.RGBA, r ui.Rect) int {
+		b := img.Bounds()
+		x0, y0 := max(b.Min.X, int(r.X)), max(b.Min.Y, int(r.Y))
+		x1, y1 := min(b.Max.X, int(math.Ceil(float64(r.X+r.W)))), min(b.Max.Y, int(math.Ceil(float64(r.Y+r.H))))
+		ref := img.RGBAAt(int(rowRect.X+rowRect.W-36), int(rowRect.Y+rowRect.H-4))
+		count := 0
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				c := img.RGBAAt(x, y)
+				dr, dg, db := int(c.R)-int(ref.R), int(c.G)-int(ref.G), int(c.B)-int(ref.B)
+				if dr*dr+dg*dg+db*db > 25*25 {
+					count++
+				}
+			}
+		}
+		return count
+	}
+
+	beforeTitle := inkPixels(tt.Image(), titleRect)
+	beforeChevron := inkPixels(tt.Image(), chevronRect)
+	if beforeTitle < 20 || beforeChevron < 8 {
+		t.Fatalf("悬停前未检测到足够文字或箭头像素: title=%d chevron=%d", beforeTitle, beforeChevron)
+	}
+	tt.MoveTo(ui.Point{X: rowRect.X + rowRect.W/2, Y: rowRect.Y + rowRect.H/2})
+	for step := range 12 {
+		img := tt.Image()
+		if ti, ci := inkPixels(img, titleRect), inkPixels(img, chevronRect); ti < beforeTitle/2 || ci < beforeChevron/2 {
+			t.Fatalf("移入第 %d 帧闪烁消失: title=%d/%d chevron=%d/%d", step, ti, beforeTitle, ci, beforeChevron)
+		}
+		tt.Advance(16 * time.Millisecond)
+	}
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
+	for step := range 12 {
+		img := tt.Image()
+		if ti, ci := inkPixels(img, titleRect), inkPixels(img, chevronRect); ti < beforeTitle/2 || ci < beforeChevron/2 {
+			t.Fatalf("移出第 %d 帧闪烁消失: title=%d/%d chevron=%d/%d", step, ti, beforeTitle, ci, beforeChevron)
+		}
+		tt.Advance(16 * time.Millisecond)
 	}
 }

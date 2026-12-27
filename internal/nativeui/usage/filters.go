@@ -89,7 +89,7 @@ func (d *dashboard) usageControls() {
 
 func menuChip(open *ui.Signal[bool], hint string, active func() bool) ui.Element {
 	return ui.ButtonBase().Style(s.Direction(s.Horizontal), s.Height(32), s.Padding(0, 10), s.Align(s.Center), s.Gap(6), s.FontSize(12),
-		s.FontWeight(s.Medium), s.Radius(8), s.Background(s.Palette.Surface.Alpha(.8)), s.BorderWidth(1), s.BorderColor(s.Palette.Border), hover,
+		s.FontWeight(s.Medium), s.Radius(8), s.TextColor(s.Palette.Text), s.Background(s.Palette.Surface.Alpha(.8)), s.BorderWidth(1), s.BorderColor(s.Palette.Border), hover,
 		s.When(func() bool { return open.Get() || active() }, s.BorderColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(.09)),
 			s.TextColor(s.Palette.Accent), s.FontWeight(s.Semibold))).Tooltip(hint).OnClick(func() { open.Set(!open.Peek()) })
 }
@@ -188,7 +188,7 @@ func (d *dashboard) filterTrigger(kind, all, hint string) {
 			if len(labels) > 1 {
 				ui.Text("+"+strconv.Itoa(len(labels)-1)).Style(mono, s.FontSize(11), s.Radius(4), s.Padding(1, 4), s.Background(s.Palette.Accent.Alpha(.1)))
 			}
-			kit.IconButton("x", d.T("usageFilterClearTooltip"), func() { d.applyFilter(kind, nil) }).Style(s.Width(16), s.Height(16))
+			kit.IconButton("x", d.T("usageFilterClearTooltip"), func() { d.applyFilter(kind, nil) }).Style(s.Width(16), s.Height(16), s.TextColor(s.Palette.Accent))
 		})
 		arrow(open)
 	})
