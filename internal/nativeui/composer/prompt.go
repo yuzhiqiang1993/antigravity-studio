@@ -163,7 +163,7 @@ func (c *controller) promptEditor(text *ui.Signal[string], defaultPrompt string,
 		ui.Text(func() string { return fmt.Sprintf("%d / %d", utf8.RuneCountInString(text.Get()), limit) }).Style(hintStyle, s.FontSize(11), s.When(func() bool { return utf8.RuneCountInString(text.Get()) > limit }, s.TextColor(s.Palette.Danger)))
 	})
 	ui.TextArea(text).Label(c.T("composerHudOptimizeCustomPromptLabel")).Placeholder(c.T("composerHudOptimizeCustomPromptPlaceholder")).
-		Style(outline, s.Width(s.Fill), s.Height(124), s.Radius(12), s.Background(low), s.Padding(10, 12), s.FontSize(12.5), s.LineHeight(1.625), s.Focused(s.BorderColor(s.Palette.Accent))).Disabled(c.saving)
+		Style(outline, s.Width(s.Fill), s.Height(124), s.Radius(12), s.Background(low), s.Padding(10, 12), s.FontSize(12.5), s.LineHeight(1.625), s.Focused(s.BorderColor(s.Palette.Accent))).Disabled(c.saving).Scrollbars(false)
 	ui.Show(func() bool { return sensitive.MatchString(text.Get()) }, func() { kit.Muted(c.T("commonHideSecret")) })
 	ui.Text(c.T("composerHudOptimizePresetsLabel")).Style(s.FontSize(11), s.TextColor(secondary), s.FontWeight(s.Medium))
 	ui.Box().Style(s.Gap(6), s.Columns(func() s.TrackList {

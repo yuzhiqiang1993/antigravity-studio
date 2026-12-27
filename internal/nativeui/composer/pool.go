@@ -145,7 +145,7 @@ func (c *controller) poolDialog(panel ui.Element, cfg model.ComposerHUDConfig) {
 		rule()
 	}
 	ui.Show(func() bool { return !short() }, preview)
-	ui.ScrollView().Style(s.MinHeight(0), s.Gap(10), s.Padding(0, 2, 2, 0)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.MinHeight(0), s.Gap(10), s.Padding(0, 2, 2, 0)).Children(func() {
 		ui.Show(short, preview)
 		c.poolControls(draft, update)
 	})

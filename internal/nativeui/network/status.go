@@ -352,7 +352,7 @@ func (v *screen) egressDialog() {
 						ui.Text(v.Mask(a.email)).Style(s.Grow(1), s.SingleLine(true))
 						kit.Muted(v.region(a.code, a.country))
 					})
-				}).Label(title).Style(s.Grow(1))
+				}).Label(title).Style(s.Grow(1)).Scrollbars(false)
 			}
 		})
 		kit.Toolbar(func() {

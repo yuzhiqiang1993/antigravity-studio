@@ -62,7 +62,7 @@ func setupSegmented(bar *ui.ChoiceElement, count int) {
 }
 
 func (w *waking) tierFilter() {
-	ui.Row().Style(s.Overflow(s.ScrollX), s.NoShrink(true), s.Padding(0, 0, 2)).Children(func() {
+	ui.Row().Scrollbars(false).Style(s.Overflow(s.ScrollX), s.NoShrink(true), s.Padding(0, 0, 2)).Children(func() {
 		ui.Dynamic(func() {
 			rows := w.live.Get().members
 			counts := map[string]int{"": len(rows)}
@@ -96,7 +96,7 @@ func (w *waking) tierFilter() {
 
 func (w *waking) selection() {
 	rows := ui.NewMemoFunc(func() []member { return w.filter.apply(w.live.Get().members) }, nil)
-	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.MinHeight(s.Fill), s.Gap(12), s.When(compact, s.Gap(8))).Children(func() {
 			w.tierFilter()
 			w.bulkActions(rows)
@@ -105,7 +105,7 @@ func (w *waking) selection() {
 				s.Background(func() s.Color { return low().Alpha(.55) }), s.BorderColor(s.Palette.Border.Alpha(.25))).Children(func() {
 				ui.Show(func() bool { return len(rows.Get()) == 0 }, w.empty, func() {
 					ui.List(rows, func(m member) string { return m.id }, func(m member, _ ui.ListRow) { w.card(m, clock) }).KeepOffset(true).EstimatedRowHeight(78).
-						Label(w.T("accountsMenuManage")).Style(s.Grow(1), s.MinHeight(0))
+						Label(w.T("accountsMenuManage")).Style(s.Grow(1), s.MinHeight(0)).Scrollbars(false)
 				})
 			})
 		})
@@ -198,7 +198,7 @@ func (w *waking) card(m member, clock *ui.Memo[int64]) {
 }
 
 func (w *waking) empty() {
-	ui.Column().Style(s.Grow(1), s.Gap(10), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Scroll), s.MinHeight(0)).Children(func() {
+	ui.Column().Scrollbars(false).Style(s.Grow(1), s.Gap(10), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Scroll), s.MinHeight(0)).Children(func() {
 		ui.Box().Style(outline, s.Radius(16), s.Size(48), s.Background(variant), s.Align(s.Center), s.Justify(s.Center)).
 			Children(func() { kit.Icon("user-search", 24).Style(s.TextColor(s.Palette.TextMuted)) })
 		ui.Text(w.T("accountsWakeFilterEmpty")).Style(s.FontWeight(s.Medium), s.TextColor(secondary))
@@ -265,7 +265,7 @@ func (w *waking) windowText(expiry, now int64) string {
 }
 
 func (w *waking) configure() {
-	ui.Column().Style(content, s.Gap(14), s.Overflow(s.Scroll)).Disabled(w.busy).Children(func() {
+	ui.Column().Scrollbars(false).Style(content, s.Gap(14), s.Overflow(s.Scroll)).Disabled(w.busy).Children(func() {
 		ui.Column().Style(s.MinHeight(s.Fill), s.Gap(14), s.When(compact, s.Gap(8))).Children(func() { w.optionFields(w.wakeOptions, nil) })
 	})
 	ui.Row().Style(wakeFooter).Children(func() {
@@ -280,7 +280,7 @@ func (w *waking) configure() {
 				clock := minuteClock()
 				ui.List(w.chosen, func(m member) string { return m.id }, func(m member, _ ui.ListRow) {
 					ui.Row().Style(listRow, s.Wrap(true)).Children(func() { w.identity(m); w.windowLabels(m, clock, true) })
-				}).Style(s.Grow(1)).Label(w.T("accountsWakeBadgeWindow"))
+				}).Style(s.Grow(1)).Label(w.T("accountsWakeBadgeWindow")).Scrollbars(false)
 			})
 		})
 		kit.Spacer()
@@ -358,7 +358,7 @@ func (w *waking) optionFields(o wakeOptions, m *member) {
 		})
 		ui.TextArea(o.prompt).Label(w.T("accountsWakePromptLabel")).Placeholder(w.T("accountsWakePromptPlaceholder")).Style(outline, s.Grow(1),
 			s.MinHeight(84), s.When(compact, s.MinHeight(64)), s.Background(func() s.Color { return low().Alpha(.92) }), s.FontSize(13.5), s.LineHeight(1.625),
-			s.Padding(10, 14), s.Focused(s.BorderColor(s.Palette.Accent)), feedback)
+			s.Padding(10, 14), s.Focused(s.BorderColor(s.Palette.Accent)), feedback).Scrollbars(false)
 	})
 }
 

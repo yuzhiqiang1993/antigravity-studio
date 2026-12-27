@@ -84,7 +84,7 @@ func (e *editor) content() {
 				ui.Column().Style(area).Children(e.network)
 				return
 			}
-			scroll := ui.ScrollView().Style(area, s.Gap(16), s.Padding(4, 0, 48), s.FontSize(13))
+			scroll := ui.ScrollView().Scrollbars(false).Style(area, s.Gap(16), s.Padding(4, 0, 48), s.FontSize(13))
 			e.size = scroll.Size()
 			scroll.Children(func() {
 				switch tab {

@@ -69,7 +69,7 @@ func (v *page) displayButton(expanded func() bool) {
 	size := ui.Current().Size()
 	ui.Popover(button, open, func(panel ui.Element) {
 		fade := ui.Keyframes([]ui.Keyframe{{Value: 0}, {At: 150 * time.Millisecond, Value: 1, Ease: ui.CubicBezier(.2, .9, .25, 1)}})
-		panel.Label(v.T("accountsCardViewTitle")).Style(popoverStyle, ui.LiveOpacity(fade), s.MaxHeight(s.Percent(92)), s.MaxWidth(s.Percent(96)), s.Overflow(s.Scroll), s.Width(func() s.Length {
+		panel.Scrollbars(false).Label(v.T("accountsCardViewTitle")).Style(popoverStyle, ui.LiveOpacity(fade), s.MaxHeight(s.Percent(92)), s.MaxWidth(s.Percent(96)), s.Overflow(s.Scroll), s.Width(func() s.Length {
 			if size.Get().Width <= 1040 {
 				return 316
 			}

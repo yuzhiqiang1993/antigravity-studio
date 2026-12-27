@@ -72,7 +72,7 @@ func (b *screen) targetPanel(e *environment, req *pickRequest, id string, links 
 	ui.Show(links, func() {
 		b.quickLinks(e, id, current.Peek(), func() { links.Set(false) })
 	}, func() {
-		ui.ScrollView().Style(s.Grow(1), s.Gap(12), s.PaddingY(4)).Children(func() {
+		ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(12), s.PaddingY(4)).Children(func() {
 			if original.NeedsConfirmation {
 				warningRow(b.T("backupBrowserConfirmLocal"))
 			}
@@ -83,7 +83,7 @@ func (b *screen) targetPanel(e *environment, req *pickRequest, id string, links 
 					action(b.T("browserFormNewShort"), tonal, func() { kit.Icon("plus", 13) }).Tooltip(b.T("browserAccountActionCreateBind")).Disabled(b.busy).OnClick(func() { b.picker.Set(nil); b.editor.Set(&editRequest{accountID: id}) })
 				}
 			})
-			ui.ScrollView().Style(s.MaxHeight(156), s.MinHeight(40), s.Padding(4), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.55))).Children(func() {
+			ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(156), s.MinHeight(40), s.Padding(4), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.55))).Children(func() {
 				ui.Dynamic(func() { b.targetOptions(e, id, query.Get(), selected, func(t target) { dir.Set(t.ProfileDirectory) }) })
 			})
 			ui.Show(func() bool { return e.manual(selected.Get()) }, func() {

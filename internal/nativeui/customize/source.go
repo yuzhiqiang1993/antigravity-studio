@@ -66,7 +66,7 @@ func (e *workbench) metaField(key, value string) {
 	ui.Column().Style(s.Gap(4), s.When(pair, s.Grow(1), s.Width(0))).Children(func() {
 		ui.Text(label).Style(kit.MutedStyle, s.FontSize(11))
 		if key == "themeWorkbenchDesc" {
-			ui.TextArea(val).Label(label).OnChange(change).Style(sourceField, s.Height(52))
+			ui.TextArea(val).Label(label).OnChange(change).Style(sourceField, s.Height(52)).Scrollbars(false)
 			return
 		}
 		ui.TextInput(val).Label(label).OnChange(change).Style(sourceField, s.When(key != "themeWorkbenchAuthor", s.Font("monospace")))
@@ -119,12 +119,12 @@ func (e *workbench) sourceEditor() {
 	showError := func() {
 		ui.Text(e.sourceIssue).Style(s.FontSize(11), s.TextColor(s.Palette.Danger), s.MaxLines(3)).Hidden(func() bool { return e.sourceIssue.Get() == "" })
 	}
-	ui.TextArea(raw).Label(title).OnChange(edit).Style(area, s.Height(310))
+	ui.TextArea(raw).Label(title).OnChange(edit).Style(area, s.Height(310)).Scrollbars(false)
 	showError()
 	ui.Dialog(expanded, func(panel ui.Element) {
 		panel.Label(title).Style(s.Width(700), s.Height(570), s.MaxHeight(s.Percent(94)), s.MaxWidth(s.Percent(94)), s.Gap(12))
 		kit.Heading(title)
-		ui.TextArea(raw).Label(title).OnChange(edit).Style(area, s.Grow(1), s.FontSize(13)).Focus()
+		ui.TextArea(raw).Label(title).OnChange(edit).Style(area, s.Grow(1), s.FontSize(13)).Scrollbars(false).Focus()
 		showError()
 		kit.Toolbar(func() {
 			outline("copy", e.T("themeWorkbenchCopyJson"), copyText)

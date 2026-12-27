@@ -295,7 +295,7 @@ func (v *page) sortHint() string {
 func (v *page) sortMenu(trigger ui.Element) {
 	m := trigger.MenuBase(ui.NewSignal(false))
 	m.Popup(func(panel ui.Element) {
-		panel.Style(menuPanel, s.Width(260), s.Origin(0, 0))
+		panel.Scrollbars(false).Style(menuPanel, s.Width(260), s.Origin(0, 0))
 		group := func(title string, keys ...string) {
 			sectionTitle(v.T(title))
 			for _, key := range keys {

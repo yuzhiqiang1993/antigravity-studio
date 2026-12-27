@@ -143,7 +143,7 @@ func (e *workbench) sceneContent(v model.EditableThemeVariant, p palette, state 
 			}
 		}
 		if state.chat {
-			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(10)).Children(func() { e.chatSample(v, p) })
+			ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(10)).Children(func() { e.chatSample(v, p) })
 		} else {
 			ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(10), s.Overflow(s.Clip)).Children(func() {
 				label := e.T("themePreviewGreeting")

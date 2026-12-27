@@ -188,7 +188,7 @@ func (f *modelForm) render(panel ui.Element) {
 		ui.Text(title).Style(fill, s.FontSize(16), s.FontWeight(s.Bold), s.SingleLine(true))
 		kit.IconButton("x", f.T("commonClose"), func() { f.modelForm.Set(nil) }).Style(ghost).Disabled(f.saving)
 	})
-	ui.ScrollView().Style(fill, s.MinHeight(0), s.Gap(14), s.Padding(0, 4, 0, 0)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(fill, s.MinHeight(0), s.Gap(14), s.Padding(0, 4, 0, 0)).Children(func() {
 		ui.Column().Style(s.Gap(6)).Children(func() {
 			label := f.T("providerModelIdLabel")
 			ui.Row().Style(line, s.Gap(4)).Children(func() { ui.Text(label).Style(fieldTitle); ui.Text("*").Style(s.TextColor(s.Palette.Danger)) })

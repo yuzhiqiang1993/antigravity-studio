@@ -296,7 +296,7 @@ func (b *screening) view() {
 	ui.Show(func() bool { return b.result.Get() != nil && b.models.Get() != nil }, func() {
 		ui.Column().Style(content, s.Width(s.Fill), s.MaxWidth(732), s.AlignSelf(s.Center), s.Gap(16)).Children(func() {
 			b.taskHeading(false)
-			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+			ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 				ui.Column().Style(s.MinHeight(s.Fill), s.Gap(16)).Children(func() {
 					b.options()
 					ui.Show(func() bool { r := b.result.Get(); return r.running || r.finished > 0 }, func() {
@@ -383,7 +383,7 @@ func (b *screening) accounts() {
 			b.tagSelect(b.filter)
 		})
 		ui.List(func() []member { return b.filter.apply(b.live.Get().members) }, func(m member) string { return m.id },
-			func(m member, _ ui.ListRow) { b.account(m) }).KeepOffset(true).EstimatedRowHeight(41).Style(s.Grow(1), s.MinHeight(0)).Label(b.T("accountsMenuManage")).Children(func() {
+			func(m member, _ ui.ListRow) { b.account(m) }).KeepOffset(true).EstimatedRowHeight(41).Style(s.Grow(1), s.MinHeight(0)).Label(b.T("accountsMenuManage")).Scrollbars(false).Children(func() {
 			ui.Column().Style(s.Height(128), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				kit.Muted(b.T("accountsNoMatchingAccounts"))
 				ui.Show(func() bool { return b.filter.query.Get() != "" || b.filter.tag.Get() != "" }, func() { action(b.T("accountsTierClearFilters"), plain, b.filter.clear, nil) })

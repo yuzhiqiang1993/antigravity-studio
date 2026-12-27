@@ -48,7 +48,7 @@ func (a *screen) toolbar() {
 	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Radius(16), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip),
 		s.Background(func() s.Color { return kit.Colors().Low.Alpha(.86) }), s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, .045)})).Children(func() {
 		ui.Row().Style(line, s.Wrap(true), s.Gap(10), s.Padding(10, 14)).Children(func() {
-			ui.Row().Style(s.Overflow(s.ScrollX), s.MaxWidth(s.Fill)).Children(a.timeControls)
+			ui.Row().Scrollbars(false).Style(s.Overflow(s.ScrollX), s.MaxWidth(s.Fill)).Children(a.timeControls)
 			a.searchField()
 			ui.Row().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.End), s.Gap(10)).Children(func() {
 				a.filterButton()
@@ -61,7 +61,7 @@ func (a *screen) toolbar() {
 			a.statusButtons()
 			rule(16)
 			a.viewMenu()
-			ui.Row().Style(s.Grow(1), s.Basis(480), s.MaxWidth(s.Fill), s.Overflow(s.ScrollX), s.Justify(s.End)).Children(a.summary)
+			ui.Row().Scrollbars(false).Style(s.Grow(1), s.Basis(480), s.MaxWidth(s.Fill), s.Overflow(s.ScrollX), s.Justify(s.End)).Children(a.summary)
 		})
 	})
 	ui.Dynamic(a.activeFilters)

@@ -41,7 +41,7 @@ func (v *screen) capability(c *card, reasoning bool) {
 func (v *screen) capabilityDialog(d *details, panel ui.Element) {
 	c := d.model
 	v.detailHeader(panel, d, 480, 420)
-	ui.ScrollView().Style(fill, s.Gap(8)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(fill, s.Gap(8)).Children(func() {
 		row := func(icon, title, desc string, enabled bool) {
 			ui.Row().Style(kit.PanelStyle, line, s.Padding(12, 14), s.Gap(12), s.When(!enabled, s.Opacity(.55))).Children(func() {
 				kit.Icon(icon, 18).Style(s.TextColor(s.Palette.Accent))
@@ -180,7 +180,7 @@ func (v *screen) metadataDialog(d *details, panel ui.Element) {
 		}
 		return tokenLabel(n) + " (" + decimal(n) + ")"
 	}
-	ui.ScrollView().Style(fill, s.MinHeight(0)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(fill, s.MinHeight(0)).Children(func() {
 		ui.Column().Style(kit.PanelStyle, s.Padding(14, 16), s.Gap(12), s.BorderColor(s.Palette.Border.Alpha(.35)),
 			s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.45) })).Children(func() {
 			row := func(key, text string) {
@@ -233,14 +233,14 @@ func (v *screen) detailDialog(d *details, panel ui.Element) {
 			v.copyButton(cmp.Or(d.copyBody, d.body), "activityDetailCopyError", "commonCopied").Style(s.AlignSelf(s.End),
 				s.Padding(0, 10), s.Height(24), s.FontSize(11), s.Background(s.Hex("#1e293b")), s.TextColor(s.Hex("#f1f5f9")),
 				s.Hover(s.Background(s.Hex("#334155"))))
-			ui.ScrollView().Style(fill, s.MinHeight(0)).Children(func() {
+			ui.ScrollView().Scrollbars(false).Style(fill, s.MinHeight(0)).Children(func() {
 				ui.Text(cmp.Or(d.body, v.T("modelsTestUnknownError"))).Selectable().Style(s.Font("monospace"), s.FontSize(12), s.TextColor(s.Hex("#fecdd3")))
 			})
 		})
 	} else {
 		v.detailHeader(panel, d, 720, 488)
 		ui.TextArea(ui.NewSignal(d.body)).ReadOnly(true).Label(d.title).Style(fill, s.Width(s.Fill),
-			s.Radius(10), s.Padding(12, 16), s.FontSize(12), s.When(d.json, s.Font("monospace")))
+			s.Radius(10), s.Padding(12, 16), s.FontSize(12), s.When(d.json, s.Font("monospace"))).Scrollbars(false)
 	}
 	ui.Row().Style(kit.ToolbarStyle, s.Justify(s.End), s.Gap(10)).Children(func() {
 		if failed {

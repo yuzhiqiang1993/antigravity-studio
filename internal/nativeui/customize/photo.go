@@ -97,7 +97,7 @@ func (e *workbench) imageStudio(photo *photograph, panel ui.Element) {
 		var bm *ui.Bitmap
 		e.Load("theme-crop", func() error { bm = ui.NewBitmap(renderCrop(photo.img, options, 640, 360)); return nil }, func(error) { preview.Set(bm) })
 	})
-	ui.ScrollView().Style(s.Grow(1), s.Gap(8)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(8)).Children(func() {
 		ui.Image(preview).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(255), s.Radius(8))
 		for _, option := range []struct {
 			key    string

@@ -332,7 +332,7 @@ func (n *nodeCheck) dialogActions() {
 }
 
 func (n *nodeCheck) setupView() {
-	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(14), s.PaddingRight(4)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(14), s.PaddingRight(4)).Children(func() {
 		ui.Show(func() bool { return n.report.Get() != nil }, func() { note("info", n.T("nodeCheckKeepPreviousHint"), s.Palette.Accent) })
 		choice := kit.Segmented(n.mode, n.T("nodeCheckProfiles"), n.T("nodeCheckDirect"), n.T("nodeCheckPorts"))
 		choice.Label(n.T("nodeCheckSource")).Disabled(n.busy).Style(s.AlignSelf(s.Start), s.Wrap(true), s.MaxWidth(s.Fill))
@@ -396,7 +396,7 @@ func (n *nodeCheck) setupView() {
 }
 
 func (n *nodeCheck) profilesView(src *model.NodeCheckSources) {
-	ui.ScrollView().Style(tile, s.MaxHeight(176), s.Padding(8), s.Gap(4), s.Background(surface)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(tile, s.MaxHeight(176), s.Padding(8), s.Gap(4), s.Background(surface)).Children(func() {
 		if len(src.Profiles) == 0 {
 			ui.Text(n.T("nodeCheckNoProfiles")).Style(caption, s.Padding(8))
 			return
@@ -465,7 +465,7 @@ func (n *nodeCheck) portsView() {
 			return true
 		}).OnSubmit(n.start).Label(label).Disabled(n.busy).Style(field)
 	} else {
-		ui.TextArea(n.portList).Placeholder("http://127.0.0.1:7891\nsocks5://127.0.0.1:7892\n7893").OnPaste(blockPaste).OnChange(changed).OnSubmit(n.start).Label(label).Disabled(n.busy).Style(field, s.Height(128), s.Radius(12), s.Padding(12), s.Font("monospace"))
+		ui.TextArea(n.portList).Placeholder("http://127.0.0.1:7891\nsocks5://127.0.0.1:7892\n7893").OnPaste(blockPaste).OnChange(changed).OnSubmit(n.start).Label(label).Disabled(n.busy).Style(field, s.Height(128), s.Radius(12), s.Padding(12), s.Font("monospace")).Scrollbars(false)
 	}
 	ui.Show(invalid, func() { emphasis(n.T("nodeCheckErrorPorts"), s.Palette.Danger) })
 }

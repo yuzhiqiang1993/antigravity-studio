@@ -23,7 +23,7 @@ func (v *page) poolSummary() {
 			s.Background(func() s.Color { return kit.Colors().High }),
 			s.Origin(1, 0), s.When(fullMotion, s.Enter(s.Scale(.97), s.Opacity(0))), transition(150, ui.CubicBezier(0, 0, .58, 1)))
 		selected := ui.NewSignal(v.family.Peek())
-		ui.ScrollView().Style(s.Gap(12), s.MinHeight(0), s.MaxHeight(440)).Children(func() {
+		ui.ScrollView().Scrollbars(false).Style(s.Gap(12), s.MinHeight(0), s.MaxHeight(440)).Children(func() {
 			ui.Dynamic(func() {
 				live := v.live.Get()
 				var families []model.ComposerHUDPoolFamily
@@ -118,7 +118,7 @@ func (v *page) summaryMembers(family string) {
 				ui.Text(v.T(key)+" "+v.quotaText(bucket, false)).Style(mono, s.FontSize(10.5), s.NoShrink(true)).Tooltip(v.quotaText(bucket, true))
 			}
 		})
-	}).EstimatedRowHeight(32).Style(outline, s.Radius(8), s.MaxHeight(196), s.MinHeight(32))
+	}).EstimatedRowHeight(32).Style(outline, s.Radius(8), s.MaxHeight(196), s.MinHeight(32)).Scrollbars(false)
 }
 
 func (v *page) savedMembers() []member {

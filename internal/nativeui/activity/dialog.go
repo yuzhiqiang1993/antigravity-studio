@@ -111,7 +111,7 @@ func (a *screen) sections(r *record, d *debugData) {
 	for i, label := range labels {
 		bar.Choice(i).Tooltip(label).Style(s.MinHeight(22), s.Padding(0, 4)).OnClick(func() { selection.Set(i); jump(i) })
 	}
-	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(16), s.PaddingBottom(8)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(16), s.PaddingBottom(8)).Children(func() {
 		if failed(r.ActivityLog) {
 			a.section("activityDetailErrorSection", func() { a.errorSection(r.ActivityLog) })
 		}

@@ -50,7 +50,7 @@ func picker(value *ui.Signal[string], label, icon string, ids []string, name fun
 		}
 		if len(ids) > 50 {
 			// 大目录使用原生虚拟列表，每项保留完整来源，避免跨供应商同名模型混淆。
-			sel.Items(ids, draw).ItemLabel(name)
+			sel.Items(ids, draw).ItemLabel(name).Scrollbars(false)
 			return
 		}
 		order := []string{}
@@ -62,7 +62,7 @@ func picker(value *ui.Signal[string], label, icon string, ids []string, name fun
 			}
 			bySource[group] = append(bySource[group], id)
 		}
-		panel.Style(s.Overflow(s.Scroll))
+		panel.Scrollbars(false).Style(s.Overflow(s.Scroll))
 		for i, source := range order {
 			if i > 0 {
 				divider()

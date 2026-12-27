@@ -147,7 +147,7 @@ func (d *dashboard) ruleDialog(v *snapshot, panel ui.Element) {
 				d.edit.Set(&priceEditor{title: name, scope: ui.NewSignal(0), drafts: []*priceDraft{d.draft(v, key, searchHint(key))}})
 			})
 		})
-	}).RowHeight(40).Label(title).Style(s.Grow(1))
+	}).RowHeight(40).Label(title).Style(s.Grow(1)).Scrollbars(false)
 	row(func() {
 		kit.Spacer()
 		ui.Button(d.T("commonClose")).OnClick(func() { d.rules.Set(nil) })
@@ -200,7 +200,7 @@ func (d *dashboard) priceDialog(e *priceEditor, panel ui.Element) {
 	size := ui.Current().Size()
 	panel.Label(title).Style(s.Width(560), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(94)), s.Padding(24), s.Gap(14), s.Radius(24), s.FontSize(12))
 	d.dialogTitle(title, d.T("usagePricingDialogSubtitle"), func() { kit.Icon("dollar-sign", 18) }, func() { d.edit.Set(nil) })
-	ui.Column().Style(s.Gap(14), s.Overflow(s.Scroll), s.MinHeight(0)).Children(func() {
+	ui.Column().Scrollbars(false).Style(s.Gap(14), s.Overflow(s.Scroll), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Padding(10, 14), s.Gap(4), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface)).Children(func() {
 			row(func() {
 				ui.Text(e.title).Style(s.Grow(1), s.SingleLine(true), s.FontSize(14), s.FontWeight(s.Bold)).Tooltip(e.title)
@@ -454,5 +454,5 @@ func (d *dashboard) priceList(rows []model.PricingCatalogCandidate, f *priceDraf
 		})
 	}).Select(f.alias).RowHeight(51).RowLabel(func(c model.PricingCatalogCandidate) string { return d.Mask(c.Key) }).
 		Label(d.T("usagePricingModeAlias")).Style(s.Grow(1), s.MaxHeight(220), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.MinHeight(0)).OnChange(func() { f.problem.Set("") })
+		s.MinHeight(0)).OnChange(func() { f.problem.Set("") }).Scrollbars(false)
 }

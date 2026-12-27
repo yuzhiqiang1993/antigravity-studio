@@ -180,7 +180,7 @@ func (v *Monitor) popover(panel ui.Element, open *ui.Signal[bool], settings func
 	v.popoverHeader(open)
 	ui.Divider().Style(hairline)
 	showNodes := func() { open.Set(false); v.nodes.openDefault() }
-	ui.ScrollView().Style(s.MinHeight(0), s.Padding(12, 14), s.Gap(12)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.MinHeight(0), s.Padding(12, 14), s.Gap(12)).Children(func() {
 		ui.Dynamic(v.metrics)
 		ui.Dynamic(func() { v.diagnosisSummary(settings) })
 		v.nodes.popoverSummary(showNodes)

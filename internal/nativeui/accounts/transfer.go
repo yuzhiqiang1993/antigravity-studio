@@ -247,7 +247,7 @@ func (d *sheet) confirmImport(items []importItem, reset func()) {
 	kit.Heading(d.T("accountsAddRecognized", "count", strconv.Itoa(len(items))))
 	off := ui.NewSet[int]()
 	count := ui.NewMemo(func() int { return len(items) - off.Len() })
-	ui.ScrollView().Style(s.MaxHeight(210), s.Gap(8)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(210), s.Gap(8)).Children(func() {
 		for i, item := range items {
 			label := fmt.Sprintf("#%d", i+1)
 			if model.IsValidAccountEmail(item.Email) {
@@ -344,7 +344,7 @@ func (d *sheet) importFolder(parse func([]string), busy func() bool) {
 		if len(names) == 0 {
 			return
 		}
-		ui.ScrollView().Style(s.MaxHeight(120), s.Gap(4)).Children(func() {
+		ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(120), s.Gap(4)).Children(func() {
 			for i, name := range names {
 				label := filepath.Base(name)
 				if d.Private {

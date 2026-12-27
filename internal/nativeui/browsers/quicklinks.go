@@ -75,7 +75,7 @@ func (b *screen) quickLinks(e *environment, id string, initial target, back func
 		ui.SearchField(search).Placeholder(b.T("accountsQuickLinksSearchPlaceholder")).Label(b.T("accountsQuickLinksTitle")).Style(fieldStyle, flex, s.MinWidth(180), s.Height(34), s.FontSize(12))
 		b.quickTarget(e, id, selected)
 	})
-	ui.ScrollView().Style(s.Grow(1), s.Gap(16)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(16)).Children(func() {
 		ui.Dynamic(func() {
 			t := selected.Get()
 			if !e.canPreview(id, t) {
@@ -137,7 +137,7 @@ func (b *screen) quickTarget(e *environment, id string, selected *ui.Signal[targ
 			panel.Style(s.Width(365), s.MaxWidth(s.Percent(88)), s.MaxHeight(310), s.Padding(8), s.Gap(6), s.Radius(12), s.Origin(1, 0), s.When(motionAllowed, s.Enter(s.Scale(.97), s.Opacity(0)), transition(150, ui.CubicBezier(0, 0, .58, 1))))
 			query := ui.NewSignal("")
 			ui.SearchField(query).Label(b.T("browserSearchPlaceholder")).Placeholder(b.T("browserSearchPlaceholder")).Style(fieldStyle, s.Width(s.Fill)).Focus()
-			ui.ScrollView().Style(s.MaxHeight(240)).Children(func() {
+			ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(240)).Children(func() {
 				ui.Dynamic(func() { b.targetOptions(e, id, query.Get(), selected, func(target) { visible.Set(false) }) })
 			})
 		}, ui.Placement{Align: s.End})

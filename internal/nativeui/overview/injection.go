@@ -61,7 +61,7 @@ func (d *dashboard) launchPreview(state *pathSettings, path, args *ui.Signal[str
 		ui.Button(d.T("settingsHostLaunchVerifyBtn")).Style(compact).Disabled(func() bool { return loading.Get() || changed() || d.Busy("host") }).
 			Tooltip(d.T("settingsHostLaunchVerifyingHint")).OnClick(func() { loading.Set(true); read(true) })
 	})
-	ui.ScrollView().Style(s.MaxHeight(180), s.Gap(8)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(180), s.Gap(8)).Children(func() {
 		ui.Dynamic(func() {
 			if loading.Get() {
 				kit.Muted(d.T("settingsHostLaunchVerifying"))

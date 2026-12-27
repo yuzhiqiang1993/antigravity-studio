@@ -40,7 +40,7 @@ func (e *providerEditor) input(label, hint string, value *ui.Signal[string], pri
 
 func (e *providerEditor) connectionPage() {
 	c := e.connection
-	ui.ScrollView().Style(fill, s.MinHeight(0), s.Gap(14)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(fill, s.MinHeight(0), s.Gap(14)).Children(func() {
 		pair(func() {
 			e.input("providerNameLabel", "providerNamePlaceholder", c.name, true)
 			ui.Column().Style(s.Gap(6)).Children(func() {

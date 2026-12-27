@@ -131,7 +131,7 @@ func (v *panel) content() {
 				ui.Button(v.T("settingsHostFlagsRecheck")).OnClick(v.reload)
 			})
 		})
-		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(20), s.Padding(0, 8, 16, 0), s.FontSize(13)).Children(func() {
+		ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(20), s.Padding(0, 8, 16, 0), s.FontSize(13)).Children(func() {
 			ui.Dynamic(v.list)
 		})
 	}, func() { kit.Empty(v.T("commonLoading"), "") })

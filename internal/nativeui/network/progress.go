@@ -160,7 +160,7 @@ func (n *nodeCheck) step(item model.NodeCheckActiveItem) string {
 }
 
 func (n *nodeCheck) progress() {
-	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(14), s.PaddingRight(4)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(14), s.PaddingRight(4)).Children(func() {
 		ui.Column().Style(tile, s.Padding(16), s.Radius(16), s.Gap(12)).Children(func() {
 			ui.DynamicOn(func() bool {
 				stage := n.current.Get().Stage

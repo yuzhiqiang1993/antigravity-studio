@@ -46,7 +46,7 @@ func (d *dashboard) customPrompt(cfg *model.ComposerHUDConfig) {
 		}).Style(muted)
 		ui.Button(d.T("composerHudOptimizeRestoreDefaultPromptBtn")).OnClick(func() { set("") })
 	})
-	ui.TextArea(prompt).Lines(3, 6).Placeholder(model.DefaultPromptOptimizeInstruction(zh)).Label(d.T("composerHudOptimizeCustomPromptLabel")).OnChange(func() { cfg.OptimizeCustomPrompt = prompt.Peek() })
+	ui.TextArea(prompt).Lines(3, 6).Placeholder(model.DefaultPromptOptimizeInstruction(zh)).Label(d.T("composerHudOptimizeCustomPromptLabel")).OnChange(func() { cfg.OptimizeCustomPrompt = prompt.Peek() }).Scrollbars(false)
 	kit.Muted(d.T("composerHudOptimizePresetsLabel"))
 	kit.Toolbar(func() {
 		for _, preset := range []struct{ id, label string }{

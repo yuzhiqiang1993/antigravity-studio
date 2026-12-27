@@ -57,7 +57,7 @@ func (a *screen) ranking(rows []*stat, by *ui.Signal[int]) {
 					a.rankValue(v, i, maxima[i], bests[i])
 				}
 			})
-		}).Style(s.Grow(1), s.MinHeight(0)).Label(a.T("activityModelLatencyViewCards"))
+		}).Style(s.Grow(1), s.MinHeight(0)).Label(a.T("activityModelLatencyViewCards")).Scrollbars(false)
 	})
 }
 
@@ -112,7 +112,7 @@ func (a *screen) comparison(rows []*stat) {
 			maxima[i] = max(maxima[i], metric(v, i))
 		}
 	}
-	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.5)), s.Radius(12)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.5)), s.Radius(12)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(124), s.NoShrink(true), s.Background(surfaceVariant(.36))).Children(func() {
 				ui.Text(a.T("activityModelLatencyColModel")).Style(s.Height(38), s.Padding(10), s.FontWeight(s.Bold), s.SingleLine(true))
@@ -132,7 +132,7 @@ func (a *screen) comparison(rows []*stat) {
 					})
 				}
 			})
-			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Overflow(s.ScrollX)).Children(func() {
+			ui.Row().Scrollbars(false).Style(s.Grow(1), s.MinWidth(0), s.Overflow(s.ScrollX)).Children(func() {
 				for _, v := range rows {
 					ui.Column().Style(s.Grow(1), s.Width(176), s.MinWidth(176), s.BorderWidth(0, 0, 0, 1), s.BorderColor(s.Palette.Border.Alpha(.45)), s.Hover(s.Background(s.Palette.Accent.Alpha(.06))), feedback).Children(func() {
 						ui.Text(a.modelName(v)).Style(s.Height(38), s.Padding(10), s.SingleLine(true), s.FontWeight(s.Semibold), s.TextColor(kit.TitleColor)).Tooltip(a.modelName(v))
@@ -152,7 +152,7 @@ func (a *screen) comparison(rows []*stat) {
 }
 
 func (a *screen) best(rows []*stat) {
-	frame := ui.ScrollView().Style(s.Grow(1), s.MinHeight(0))
+	frame := ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0))
 	size := frame.Size()
 	frame.Children(func() {
 		ui.Box().Style(s.Gap(12), s.Columns(func() s.TrackList {

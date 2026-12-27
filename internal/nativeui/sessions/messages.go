@@ -440,5 +440,5 @@ func (v *screen) messageList(page *messagePage) {
 			}
 			ui.Text(f.text).Style(s.BreakAll(true), s.LineHeight(1.45)).Selectable()
 		})
-	}).EstimatedRowHeight(112).Style(s.Grow(1), s.Width(s.Fill)).Label(v.T("modelsContextMessages"))
+	}).EstimatedRowHeight(112).Style(s.Grow(1), s.Width(s.Fill)).Label(v.T("modelsContextMessages")).Scrollbars(false)
 }

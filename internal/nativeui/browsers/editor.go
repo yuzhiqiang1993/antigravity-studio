@@ -97,7 +97,7 @@ func (b *screen) profileEditor(req *editRequest) {
 		title = b.T("browserCreateManagedTitle")
 	}
 	cancel := func() { b.editor.Set(nil) }
-	ui.ScrollView().Style(s.Grow(1), s.Gap(14), s.PaddingY(4)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(14), s.PaddingY(4)).Children(func() {
 		ui.Row().Style(s.Gap(8)).Children(func() {
 			tool(b.T("commonCancel"), 28, func() { kit.Icon("arrow-left", 15) }).Tooltip(b.T("browserFormBack")).Disabled(b.busy).OnClick(cancel)
 			ui.Text(title).Style(strong, s.FontSize(14))

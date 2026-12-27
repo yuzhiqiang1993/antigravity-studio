@@ -191,7 +191,7 @@ func (w *workspace) ledger() {
 			w.columnLabels(diff)
 			ui.List(filtered, func(row accountRow) int { return row.index }, func(row accountRow, _ ui.ListRow) {
 				w.account(row, scope, diff)
-			}).EstimatedRowHeight(59).RowLabel(func(row accountRow) string { return w.Mask(row.email) }).Label(w.T("backupTabAccounts")).Style(s.Grow(1), s.MinHeight(0))
+			}).EstimatedRowHeight(59).RowLabel(func(row accountRow) string { return w.Mask(row.email) }).Label(w.T("backupTabAccounts")).Style(s.Grow(1), s.MinHeight(0)).Scrollbars(false)
 		})
 	}, w.byok)
 }
@@ -254,7 +254,7 @@ func (w *workspace) search() {
 }
 
 func (w *workspace) emptyAccounts(empty bool) {
-	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		if !empty {
 			ui.Row().Style(s.Wrap(true), s.Justify(s.Center), s.Gap(10), s.Padding(64, 24)).Children(func() {
 				kit.Muted(w.T("backupAccountsNoMatch"))

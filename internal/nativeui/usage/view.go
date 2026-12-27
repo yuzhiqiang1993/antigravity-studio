@@ -107,7 +107,7 @@ func (d *dashboard) content() {
 				d.refreshButton("quotaValueRefreshTooltip")
 			}
 		})
-		body := ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(12), s.FontSize(12))
+		body := ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(12), s.FontSize(12))
 		size := body.Size()
 		body.Children(func() {
 			ui.Dynamic(func() {

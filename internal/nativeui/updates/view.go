@@ -27,7 +27,7 @@ func (v *screen) render() {
 
 func (v *screen) content(r model.UpdateCheckResult) {
 	status := ui.NewMemo(func() string { return phase(r, v.download.Get()) })
-	ui.ScrollView().Style(s.Grow(1), s.Basis(s.Auto), s.MinHeight(0), s.Padding(4, 0, 8)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Basis(s.Auto), s.MinHeight(0), s.Padding(4, 0, 8)).Children(func() {
 		ui.Dynamic(v.checkNotice)
 		if !r.HasUpdate {
 			ui.Show(v.restricted, nil, v.checkSettings)
@@ -173,7 +173,7 @@ func (v *screen) checkNotice() {
 	ui.Column().Role(ui.RoleAlert).Style(s.Gap(6), s.MarginBottom(12)).Children(func() {
 		ui.Text(v.T("updateCheckRestrictedTitle")).Style(s.FontSize(16), s.FontWeight(s.Bold))
 		ui.Text(v.T("updateCheckRestrictedHint")).Style(s.TextColor(tertiary), s.LineHeight(1.375))
-		ui.ScrollView().Style(s.MaxHeight(96), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Padding(12)).Children(func() {
+		ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(96), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Padding(12)).Children(func() {
 			ui.Text(v.safeMessage(message)).Style(mono, s.FontSize(11), s.TextColor(variantText), s.BreakAll(true))
 		})
 	})

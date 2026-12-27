@@ -142,7 +142,7 @@ func (e *providerEditor) selectionPage() {
 			})
 		})
 	})
-	ui.List(visible, func(r *choice) string { return r.binding.Peek().BindingID }, func(r *choice, _ ui.ListRow) { e.catalogRow(r) }).Label(e.T("providerStepModels")).RowStyle(s.Padding(0)).Style(fill, s.MinHeight(0), s.Gap(8), s.Padding(0, 2, 4, 0), s.When(func() bool { return len(visible.Get()) == 0 }, s.Grow(0), s.Height(0)))
+	ui.List(visible, func(r *choice) string { return r.binding.Peek().BindingID }, func(r *choice, _ ui.ListRow) { e.catalogRow(r) }).Label(e.T("providerStepModels")).RowStyle(s.Padding(0)).Style(fill, s.MinHeight(0), s.Gap(8), s.Padding(0, 2, 4, 0), s.When(func() bool { return len(visible.Get()) == 0 }, s.Grow(0), s.Height(0))).Scrollbars(false)
 }
 
 func (e *providerEditor) catalogRow(r *choice) {

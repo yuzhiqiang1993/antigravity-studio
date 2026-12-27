@@ -152,7 +152,7 @@ func (v *page) render() {
 			ui.Text(d.title).Style(stretch, s.FontWeight(s.Semibold), s.FontSize(16), s.MaxLines(2))
 			kit.IconButton("x", v.T("commonClose"), d.close)
 		})
-		ui.ScrollView().Style(s.MaxHeight(510), s.Gap(12), s.Width(s.Fill), s.Padding(0, 6, 0, 0)).Children(func() { d.build(d) })
+		ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(510), s.Gap(12), s.Width(s.Fill)).Children(func() { d.build(d) })
 	})
 }
 

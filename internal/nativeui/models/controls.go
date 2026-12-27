@@ -55,7 +55,7 @@ func dot(color s.Color, size int) ui.Element {
 }
 
 func emptyPanel(body func()) {
-	ui.ScrollView().Style(fill, s.MinHeight(0)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(fill, s.MinHeight(0)).Children(func() {
 		ui.Column().Style(kit.PanelStyle, s.Radius(16), s.Align(s.Center), s.Gap(12), s.Padding(48, 32), s.Background(func() s.Color { return kit.Colors().Surface })).Children(body)
 	})
 }
@@ -77,7 +77,7 @@ func (v *screen) skeleton() {
 				ui.Box().Style(s.Width(s.Percent(70)), s.Height(10), s.Radius(4), s.Background(s.Palette.SurfacePressed))
 			})
 		})
-	}).CellSize(286, 172).Label(v.T("commonLoading")).Style(fill, s.Padding(2, 0, 0, 0), s.Gap(12))
+	}).CellSize(286, 172).Label(v.T("commonLoading")).Style(fill, s.Padding(2, 0, 0, 0), s.Gap(12)).Scrollbars(false)
 }
 
 func (v *screen) toggle(id string, enabled bool, click func()) {

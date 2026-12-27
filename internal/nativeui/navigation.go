@@ -33,7 +33,7 @@ func (w *window) sidebar() {
 			return s.Of(s.Width(228-136*f), s.Padding(0, 12+4*f, 16))
 		})).Children(func() {
 		ui.Row().DragWindow().Style(s.NoShrink(true), s.Height(func() s.Length { return s.Px(max(40, bar.Get().Height)) }))
-		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			w.brand(progress)
 			ui.Box().Style(s.Height(18))
 			sideRule()

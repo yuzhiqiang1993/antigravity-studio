@@ -96,7 +96,7 @@ func (v *page) tagMenu(trigger ui.Element) {
 		if d == nil {
 			return
 		}
-		panel.Style(menuPanel, s.Width(220))
+		panel.Scrollbars(false).Style(menuPanel, s.Width(220))
 		total, untagged := 0, 0
 		counts := map[string]int{}
 		for _, e := range d.accounts {
@@ -153,7 +153,7 @@ func (v *page) editTags(e *entry) {
 			}
 			v.saveNote(e, strings.TrimSpace(note.Peek()), selected, d.close)
 		}
-		ui.TextArea(note).Placeholder(v.T("accountsNoteInputPlaceholder")).Lines(3, 6).OnSubmit(save)
+		ui.TextArea(note).Placeholder(v.T("accountsNoteInputPlaceholder")).Lines(3, 6).OnSubmit(save).Scrollbars(false)
 		kit.Muted(v.T("accountsNoteShortcutHint"))
 		d.footer(v.T("commonSave"), func() bool { return v.Busy("tags:" + id) }, save)
 	})

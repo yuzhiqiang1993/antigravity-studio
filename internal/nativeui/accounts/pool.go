@@ -64,7 +64,7 @@ func remainingCapacity(w *model.ComposerHUDPoolWindow) string {
 
 func (v *page) poolSummary(trigger ui.Element, open *ui.Signal[bool]) {
 	ui.Popover(trigger, open, func(panel ui.Element) {
-		panel.Label(v.T("accountsPoolQuotaOverview")).Style(menuPanel, s.Width(384), s.Padding(14), s.Gap(12))
+		panel.Scrollbars(false).Label(v.T("accountsPoolQuotaOverview")).Style(menuPanel, s.Width(384), s.Padding(14), s.Gap(12))
 		tab := ui.NewSignal(v.tab.Peek())
 		effective := ui.NewMemo(func() int {
 			if d := v.data.Get(); d != nil && tab.Get() == 1 && poolFamily(d.pool, 1) == nil && poolFamily(d.pool, 0) != nil {
@@ -278,5 +278,5 @@ func (v *page) poolMembers(members []*entry, tab int, open *ui.Signal[bool]) {
 				ui.Text(text).Style(s.Font("monospace"), s.TextColor(color), s.FontWeight(s.Semibold), s.NoShrink(true), s.When(i == 0 && w.week != nil && remaining(w.week) == 0, s.Strikethrough(true), s.TextColor(s.Palette.TextMuted)))
 			}
 		})
-	}).RowHeight(32).Style(s.MaxHeight(196), s.Width(s.Fill), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.55)))
+	}).RowHeight(32).Style(s.MaxHeight(196), s.Width(s.Fill), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.55))).Scrollbars(false)
 }

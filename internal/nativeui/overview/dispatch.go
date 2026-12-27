@@ -258,7 +258,7 @@ func (d *dashboard) detailDialog(selected *record, panel ui.Element) {
 			current.Set(r)
 		}
 	}, slices.Equal)
-	ui.ScrollView().Style(s.MaxHeight(442), s.Gap(8)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(442), s.Gap(8)).Children(func() {
 		ui.DynamicOn(current.Get, d.detailContent)
 	})
 	kit.Toolbar(func() {

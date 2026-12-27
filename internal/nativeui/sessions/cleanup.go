@@ -105,7 +105,7 @@ func (v *screen) cleanupDialog(panel ui.Element) {
 	now := v.now().UnixMilli()
 	base := ui.NewMemo(func() *results { f := v.filter(); f.rule = cleanupRule{}; return f.apply(v.data.Get(), now, nil) })
 	stats := ui.NewMemo(func() *preview { return draft.Get().preview(base.Get().items, now, v.live.Get()) })
-	ui.ScrollView().Style(s.Width(s.Fill), s.MinHeight(0), s.Gap(14), s.PaddingY(8)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.MinHeight(0), s.Gap(14), s.PaddingY(8)).Children(func() {
 		ui.Column().Style(ruleCard, s.Padding(12), s.Background(s.Palette.Surface)).Children(func() {
 			ui.Row().Style(line).Children(func() {
 				ui.Text(v.T("sessionsCleanupMatchedHeader")).Style(grow, s.FontWeight(s.Semibold))

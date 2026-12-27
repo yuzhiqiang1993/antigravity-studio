@@ -60,7 +60,7 @@ func View(p *kit.Page) {
 }
 
 func (c *controller) render() {
-	body := ui.ScrollView().Style(s.Grow(1), s.Gap(12), s.Padding(0, 0, 48, 0), s.FontSize(13))
+	body := ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(12), s.Padding(0, 0, 48, 0), s.FontSize(13))
 	c.width = body.Size()
 	body.Children(func() {
 		c.toolbar()
@@ -303,7 +303,7 @@ func (c *controller) editorActions(resetTitle string, reset func(), disabled fun
 }
 
 func scroll(body func()) {
-	ui.ScrollView().Style(s.Grow(1), s.Gap(12), s.Padding(0, 8, 8, 0)).Children(body)
+	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(12), s.Padding(0, 8, 8, 0)).Children(body)
 }
 
 func rule() { ui.Box().Style(s.Height(1), s.Background(s.Palette.Border.Alpha(.5)), s.Width(s.Fill)) }
