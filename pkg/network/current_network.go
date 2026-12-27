@@ -240,12 +240,9 @@ func concludeCurrentNetworkStatus(out model.CurrentNetworkStatus) string {
 	if out.PublicRegionCode != "" && out.Egress != nil && out.Egress.RegionCode != "" && out.Egress.RegionCode != out.PublicRegionCode {
 		return model.CurrentNetworkRegionMismatch
 	}
-	switch out.RegionStatus {
-	case model.RegionStatusUnlisted:
+	// 仅在明确命中不在支持名单时标记受限；官方名单缺失或未能解析时不再降级警告，避免误导用户。
+	if out.RegionStatus == model.RegionStatusUnlisted {
 		return model.CurrentNetworkRestricted
-	case model.RegionStatusListed:
-		return model.CurrentNetworkAvailable
-	default:
-		return model.CurrentNetworkDegraded
 	}
+	return model.CurrentNetworkAvailable
 }

@@ -150,7 +150,6 @@ export const ID_GLOBAL = {
   sidebarNetworkServiceUnreachable: "Tidak dapat terhubung",
   sidebarNetworkRegionListed: "Dalam daftar dukungan",
   sidebarNetworkRegionUnlisted: "Di luar daftar dukungan",
-  sidebarNetworkRegionUnknown: "Belum pasti",
   sidebarNetworkEgressUnknown: "Tidak dikenali",
   sidebarNetworkGatewayHealthy: "Berjalan normal",
   sidebarNetworkGatewayDown: "Belum siap atau bermasalah",

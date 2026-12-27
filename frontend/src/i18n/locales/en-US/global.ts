@@ -165,7 +165,6 @@ export const EN_GLOBAL = {
   sidebarNetworkServiceUnreachable: 'Unreachable',
   sidebarNetworkRegionListed: 'Listed',
   sidebarNetworkRegionUnlisted: 'Unlisted',
-  sidebarNetworkRegionUnknown: 'Unconfirmed',
   sidebarNetworkEgressUnknown: 'Unknown',
   sidebarNetworkGatewayHealthy: 'Healthy',
   sidebarNetworkGatewayDown: 'Unavailable',

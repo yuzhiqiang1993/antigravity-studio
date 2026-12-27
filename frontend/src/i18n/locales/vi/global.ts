@@ -150,7 +150,6 @@ export const VI_GLOBAL = {
   sidebarNetworkServiceUnreachable: "Không thể kết nối",
   sidebarNetworkRegionListed: "Trong danh sách hỗ trợ",
   sidebarNetworkRegionUnlisted: "Ngoài danh sách hỗ trợ",
-  sidebarNetworkRegionUnknown: "Chưa xác nhận",
   sidebarNetworkEgressUnknown: "Chưa nhận diện",
   sidebarNetworkGatewayHealthy: "Hoạt động bình thường",
   sidebarNetworkGatewayDown: "Chưa sẵn sàng hoặc gặp lỗi",

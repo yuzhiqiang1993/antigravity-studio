@@ -150,7 +150,6 @@ export const TW_GLOBAL = {
   sidebarNetworkServiceUnreachable: "無法連線",
   sidebarNetworkRegionListed: "在支援名單內",
   sidebarNetworkRegionUnlisted: "未在支援名單",
-  sidebarNetworkRegionUnknown: "尚無法確認",
   sidebarNetworkEgressUnknown: "未識別",
   sidebarNetworkGatewayHealthy: "執行正常",
   sidebarNetworkGatewayDown: "未就緒或異常",

@@ -150,7 +150,6 @@ export const PT_BR_GLOBAL = {
   sidebarNetworkServiceUnreachable: "Não é possível conectar",
   sidebarNetworkRegionListed: "Na lista de regiões aceitas",
   sidebarNetworkRegionUnlisted: "Fora da lista",
-  sidebarNetworkRegionUnknown: "Não confirmado",
   sidebarNetworkEgressUnknown: "Não identificado",
   sidebarNetworkGatewayHealthy: "Funcionando normalmente",
   sidebarNetworkGatewayDown: "Indisponível ou com falhas",

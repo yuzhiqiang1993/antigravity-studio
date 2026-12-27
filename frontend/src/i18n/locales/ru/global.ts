@@ -150,7 +150,6 @@ export const RU_GLOBAL = {
   sidebarNetworkServiceUnreachable: "Нет соединения",
   sidebarNetworkRegionListed: "В списке поддержки",
   sidebarNetworkRegionUnlisted: "Вне списка поддержки",
-  sidebarNetworkRegionUnknown: "Не подтверждено",
   sidebarNetworkEgressUnknown: "Не определён",
   sidebarNetworkGatewayHealthy: "Работает нормально",
   sidebarNetworkGatewayDown: "Не готов или работает со сбоями",

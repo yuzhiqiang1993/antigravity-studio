@@ -138,7 +138,7 @@ function resolveRegionPresentation(
 ): { display: string; badgeTone: NetworkVisualTone; badgeText: string } {
   const display = formatEgressCountryDisplay(status?.egress, language) || s.sidebarNetworkEgressUnknown;
   if (!status) {
-    return { display, badgeTone: 'neutral', badgeText: s.sidebarNetworkRegionUnknown };
+    return { display, badgeTone: 'neutral', badgeText: '' };
   }
   switch (status.region_status) {
     case 'listed':
@@ -146,7 +146,7 @@ function resolveRegionPresentation(
     case 'unlisted':
       return { display, badgeTone: 'warning', badgeText: s.sidebarNetworkRegionUnlisted };
     default:
-      return { display, badgeTone: 'neutral', badgeText: s.sidebarNetworkRegionUnknown };
+      return { display, badgeTone: 'neutral', badgeText: '' };
   }
 }
 
@@ -239,14 +239,16 @@ function NetworkRouteMetrics({ current }: { current: CurrentNetworkStatus | null
             <span className="truncate text-[11.5px] font-semibold text-[var(--studio-text-primary)]">
               {region.display}
             </span>
-            <span
-              className={clsx(
-                'shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold leading-none',
-                TONE_BADGE_CLASS[region.badgeTone],
-              )}
-            >
-              {region.badgeText}
-            </span>
+            {region.badgeText && (
+              <span
+                className={clsx(
+                  'shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold leading-none',
+                  TONE_BADGE_CLASS[region.badgeTone],
+                )}
+              >
+                {region.badgeText}
+              </span>
+            )}
           </span>
         }
       />
