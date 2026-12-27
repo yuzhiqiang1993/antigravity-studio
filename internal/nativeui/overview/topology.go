@@ -251,10 +251,13 @@ func (d *dashboard) targetNode(g *ui.Store[target], key targetKey) ui.Element {
 				}
 				return s.BorderColor(c.Alpha(pair(dark, .35, .55)))
 			}
-			if !dark {
-				c = c.Mix(s.Hex("#000"), .3)
-			}
-			return s.Of(s.BorderColor(color.Get().Alpha(pair(dark, .4, .6))), s.Shadow(s.BoxShadow{Blur: 24, Spread: -4, Color: c.Alpha(.18)}, s.BoxShadow{Blur: 8, Spread: -2, Color: c.Alpha(.12)}))
+			return s.Of(
+				s.BorderColor(c.Alpha(pair(dark, .28, .38))),
+				s.Shadow(
+					s.BoxShadow{Y: 6, Blur: 20, Spread: -6, Color: c.Alpha(pair(dark, .14, .22))},
+					s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(15, 23, 42, pair(dark, .05, .34))},
+				),
+			)
 		}), s.Dynamic(func() s.Attr { return s.Hover(s.BorderColor(color.Get())) }), s.Pressed(s.Scale(.985)),
 		ui.LivePose(ui.AnimatedPose{Y: ui.Keyframes([]ui.Keyframe{{Value: 12}, {At: 340 * time.Millisecond, Value: 0, Ease: power3}})}), transition(300, ui.Linear))
 	n.IgnoreInput(func() bool { return item.Get().retired }).AccessHidden(func() bool { return item.Get().retired }).Label(d.T("activityDetailTitle")).OnClick(func() { r := item.Peek().current; d.inspect.Set(&r) }).Children(func() {
