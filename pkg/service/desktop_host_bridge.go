@@ -5,8 +5,10 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/browsermgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/desktop"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/passwordbook"
 )
 
 // DesktopHostBridge 保持桌面组合根使用的回调契约。
@@ -40,6 +42,38 @@ func DesktopAccountBrowsers(s *StudioService) model.BrowserEnvironmentSnapshot {
 // DesktopBrowserEnvironment 为原生选择器和管理页提供不含磁盘统计的快照。
 func DesktopBrowserEnvironment(s *StudioService, ctx context.Context, details bool) (model.BrowserEnvironmentSnapshot, error) {
 	return s.browserManager().Environment(ctx, details)
+}
+
+// 密码本会话归原生页面独占，不注册为 StudioService RPC 或控制面能力。
+type PasswordBook = passwordbook.Book
+type PasswordEntry = passwordbook.Entry
+
+var (
+	ErrBookMaster   = passwordbook.ErrMaster
+	ErrBookUnlock   = passwordbook.ErrUnlock
+	ErrBookEmail    = passwordbook.ErrEmail
+	ErrBookPassword = passwordbook.ErrPassword
+	ErrBookRecovery = passwordbook.ErrRecovery
+	ErrBookKeyring  = passwordbook.ErrKeyring
+	ErrBookSeed     = passwordbook.ErrSeed
+	ErrBookProfile  = passwordbook.ErrProfile
+	ErrBookCooling  = passwordbook.ErrCooling
+)
+
+func DesktopPasswordBook(s *StudioService) *PasswordBook {
+	return passwordbook.New(s.paths)
+}
+
+func DesktopPasswordProfiles(s *StudioService, ctx context.Context) (model.BrowserEnvironmentSnapshot, error) {
+	return s.browserManager().PasswordProfiles(ctx)
+}
+
+func PasswordProfile(env model.BrowserEnvironmentSnapshot, e PasswordEntry) (model.BrowserLaunchTarget, bool) {
+	return browsermgr.PasswordProfile(env, e.Email, e.AccountID, e.Profile)
+}
+
+func DesktopOpenPasswordProfile(s *StudioService, ctx context.Context, e PasswordEntry, expected model.BrowserLaunchTarget) error {
+	return s.browserManager().OpenPasswordProfile(ctx, e.Email, e.AccountID, e.Profile, expected)
 }
 
 // DesktopPoolQuota 与宿主 HUD 共享本地快照汇总规则，避免把凭据传给界面判定。
@@ -84,4 +118,12 @@ func (s *StudioService) window() *mygo.Window {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.mainWindow
+}
+
+func DesktopPasswordProxyHints(s *StudioService) []model.LocalProxyHint {
+	return s.browserManager().PasswordProxyHints()
+}
+
+func DesktopSetPasswordProxy(s *StudioService, ctx context.Context, e PasswordEntry, expected model.ManagedBrowserProfile, mode string, custom *model.BrowserCustomProxy) error {
+	return s.browserManager().SetPasswordProxy(ctx, e.Email, e.AccountID, e.Profile, expected, mode, custom)
 }

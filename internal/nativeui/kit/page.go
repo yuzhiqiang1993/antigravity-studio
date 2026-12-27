@@ -17,9 +17,10 @@ import (
 // Page 的 UI 状态仅在主线程读写。Lang 和 Private 随视图挂载固定，避免后台持有响应式对象。
 type Page struct {
 	Destination
-	Prefs           *store.DesktopPreferences
-	SavePreferences func()
-	BeforeLeave     func(func())
+	Prefs              *store.DesktopPreferences
+	SavePreferences    func()
+	PasswordBookPinned *ui.Signal[bool]
+	BeforeLeave        func(func())
 	// 只在同一路由切换隐私时交接本地快照。订阅、任务和控件仍由新页面独立持有。
 	RebindPrivacy  func(*Page)
 	MainScroll     *ui.ScrollState
@@ -47,6 +48,7 @@ type Page struct {
 
 // Destination 只携带本次跨页跳转的初始筛选条件，不持久化。
 type Destination struct {
+	PasswordAccountID                 string
 	QuotaValue, DataSettings          bool
 	QuotaFamily, QuotaTier, SessionID string
 }
@@ -90,7 +92,8 @@ func NewPage(svc *service.StudioService, bus *service.EventBus, lang string, pri
 	p := &Page{
 		Svc: svc, Lang: model.NormalizeStudioLanguage(lang), Private: private, Ctx: ctx, Navigate: navigate,
 		Prefs: new(store.DefaultDesktopPreferences()), SavePreferences: func() {},
-		bus: bus, window: ui.Current(), busy: ui.NewSet[string](), reads: make(map[string]*readTask),
+		PasswordBookPinned: ui.NewSignal(false),
+		bus:                bus, window: ui.Current(), busy: ui.NewSet[string](), reads: make(map[string]*readTask),
 		confirm: ui.NewSignal[*confirmation](nil),
 	}
 	p.Jump = func(id string, _ Destination) {
@@ -134,6 +137,10 @@ func (p *Page) Mask(text string) string {
 	if !p.Private {
 		return text
 	}
+	return MaskEmails(text)
+}
+
+func MaskEmails(text string) string {
 	return email.ReplaceAllStringFunc(text, func(addr string) string {
 		user, domain, _ := strings.Cut(addr, "@")
 		if strings.Contains(user, "*") {
@@ -239,6 +246,7 @@ func (p *Page) Confirm(title, detail string, action func()) {
 func (p *Page) Child() *Page {
 	child := NewPage(p.Svc, p.bus, p.Lang, p.Private, p.Navigate)
 	child.Jump, child.Prefs, child.SavePreferences = p.Jump, p.Prefs, p.SavePreferences
+	child.PasswordBookPinned = p.PasswordBookPinned
 	child.ContentWidth = p.ContentWidth
 	child.Network, child.NetworkVisible, child.Fullscreen = p.Network, p.NetworkVisible, p.Fullscreen
 	return child

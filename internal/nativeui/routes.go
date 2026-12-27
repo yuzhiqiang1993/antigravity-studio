@@ -46,6 +46,7 @@ func routes() []route {
 	return []route{
 		{"overview", "navOverview", "layout-grid", "", overview.View},
 		{"accounts", "navAccounts", "users", "", func(p *kit.Page) { p.QuotaEntry = usage.QuotaEntry; accounts.View(p) }},
+		{"passwords", "vaultNav", "key-round", "accounts", accounts.Passwords},
 		{"models", "navModels", "layers", "", models.View},
 		{"sessions", "navSessions", "message-circle", "", sessions.View},
 		{"usage", "navUsage", "chart-column", "", usage.View},
