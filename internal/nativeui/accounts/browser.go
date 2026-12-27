@@ -92,26 +92,30 @@ func (d *page) browserOptions(env model.BrowserEnvironmentSnapshot, e *entry, bi
 	} else {
 		add(d.T("browserSystemDefault"), model.BrowserLaunchTarget{Mode: model.BrowserTargetSystemDefault})
 	}
-	name := func(kind, raw string, index int) string {
-		if private {
-			return fmt.Sprintf("%s #%d", d.T(kind), index+1)
+	name := func(kind, raw, email string, index int) string {
+		if !private {
+			return oneLine(raw)
 		}
-		return oneLine(raw)
+		label := fmt.Sprintf("%s #%d", d.T(kind), index+1)
+		if model.IsValidAccountEmail(email) {
+			label += " · " + kit.MaskEmail(strings.TrimSpace(email))
+		}
+		return label
 	}
 	for i, p := range env.ManagedProfiles {
 		if !p.BrowserAvailable || p.NeedsBrowser {
 			continue
 		}
-		add(name("browserTabManaged", p.BrowserName+" · "+p.Name, i), model.BrowserLaunchTarget{Mode: model.BrowserTargetManagedProfile, ProfileID: p.ID})
+		add(name("browserTabManaged", p.BrowserName+" · "+p.Name, p.DetectedEmail, i), model.BrowserLaunchTarget{Mode: model.BrowserTargetManagedProfile, ProfileID: p.ID})
 	}
 	for i, p := range env.SystemProfiles {
-		add(name("browserTabSystem", p.BrowserName+" · "+p.DisplayName, i), model.BrowserLaunchTarget{Mode: model.BrowserTargetSystemProfile, BrowserID: p.BrowserID, ProfileDirectory: p.ProfileDirectory})
+		add(name("browserTabSystem", p.BrowserName+" · "+p.DisplayName, p.DetectedEmail, i), model.BrowserLaunchTarget{Mode: model.BrowserTargetSystemProfile, BrowserID: p.BrowserID, ProfileDirectory: p.ProfileDirectory})
 	}
 	for i, b := range env.Browsers {
 		if !b.Available || !b.IsCustom {
 			continue
 		}
-		add(name("browserDialogTitle", b.Name, i), model.BrowserLaunchTarget{Mode: model.BrowserTargetCustomBrowser, BrowserID: b.ID})
+		add(name("browserDialogTitle", b.Name, "", i), model.BrowserLaunchTarget{Mode: model.BrowserTargetCustomBrowser, BrowserID: b.ID})
 	}
 	return o
 }

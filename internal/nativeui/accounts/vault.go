@@ -107,20 +107,18 @@ func (b *vaultView) mount() {
 	}, slices.Equal[[]bookRow])
 	ui.OnCleanup(b.release)
 	ui.OnCleanup(b.eraseCopy)
-	ui.OnCleanup(service.OnDesktopWindowHide(b.Svc, b.eraseCopy))
+	ui.OnCleanup(service.OnDesktopWindowHideOrMinimize(b.Svc, b.lock, b.hideBook))
 	ui.OnCleanup(mygo.Power.OnLockScreen(b.lock))
 	ui.OnCleanup(mygo.Power.OnSuspend(b.lock))
 	ui.Watch(func() *model.ExternalBrowserConfig {
-		if b.ready.Get() && !b.mask.Get() && b.window.WindowActive().Get() {
+		if b.ready.Get() && !b.mask.Get() {
 			return b.browserConfig.Get()
 		}
 		return nil
 	}, b.loadProxyLabels)
 	ui.Watch(b.window.WindowHidden().Get, func(hidden, previous bool) {
-		if hidden {
-			// 切换到粘贴目标也会完全遮住窗口。锁住资料，但继续原来的 30 秒清理计时。
-			b.hideBook()
-		} else if previous && !b.protected.Peek() {
+		// 其他窗口完全遮挡也会触发 WindowHidden，只在确实锁库后恢复本机访问。
+		if !hidden && previous && !b.ready.Peek() && !b.protected.Peek() {
 			b.openBook("")
 		}
 	})

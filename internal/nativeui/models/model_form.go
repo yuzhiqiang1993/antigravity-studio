@@ -192,14 +192,14 @@ func (f *modelForm) render(panel ui.Element) {
 		ui.Column().Style(s.Gap(6)).Children(func() {
 			label := f.T("providerModelIdLabel")
 			ui.Row().Style(line, s.Gap(4)).Children(func() { ui.Text(label).Style(fieldTitle); ui.Text("*").Style(s.TextColor(s.Palette.Danger)) })
-			ui.TextInput(f.id).Password(func() bool { return f.Private && strings.Contains(f.id.Get(), "@") }).ReadOnly(!f.create).Placeholder(f.T("providerModelIdPlaceholder")).OnSubmit(f.submit).Label(label).Style(editorInput)
+			ui.TextInput(f.id).ReadOnly(!f.create).Placeholder(f.T("providerModelIdPlaceholder")).OnSubmit(f.submit).Label(label).Style(editorInput)
 		})
 		fields := func() {
 			for i, value := range []*ui.Signal[string]{f.name, f.vendor} {
 				label := f.T([]string{"providerModelNamePlaceholder", "providerModelVendorPlaceholder"}[i])
 				ui.Column().Style(s.Gap(6)).Children(func() {
 					ui.Text(label).Style(fieldTitle, s.SingleLine(true)).TooltipTruncated()
-					ui.TextInput(value).Password(func() bool { return f.Private && strings.Contains(value.Get(), "@") }).Placeholder(label).OnSubmit(f.submit).Label(label).Style(editorInput)
+					ui.TextInput(value).Placeholder(label).OnSubmit(f.submit).Label(label).Style(editorInput)
 				})
 			}
 		}
@@ -248,7 +248,7 @@ func (f *modelForm) reasoningFields() {
 		}
 	})
 	ui.Text(f.T("reasoningCustomValue"))
-	ui.TextInput(f.custom).Password(func() bool { return f.Private && strings.Contains(f.custom.Get(), "@") }).OnChange(f.markReasoning).Placeholder(f.T("reasoningCustomValueDesc")).Label(f.T("reasoningCustomValue")).Style(s.Width(s.Fill))
+	ui.TextInput(f.custom).OnChange(f.markReasoning).Placeholder(f.T("reasoningCustomValueDesc")).Label(f.T("reasoningCustomValue")).Style(s.Width(s.Fill))
 	if f.protocol == model.ProtocolGeminiGenerateContent {
 		ui.Box().Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(8)).Children(func() {
 			ui.Text(f.T("reasoningDefaultBudget"))

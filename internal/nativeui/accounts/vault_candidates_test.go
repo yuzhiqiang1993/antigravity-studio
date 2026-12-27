@@ -62,23 +62,31 @@ func TestVaultProxyCandidates(t *testing.T) {
 	if host.Peek() != second.Host || protocol.Peek() != second.Protocol {
 		t.Fatal("selection did not fill the form")
 	}
-	assertPrivate := func() {
+	assertProxyVisible := func(want bool) {
 		t.Helper()
+		visible := false
 		for _, node := range tt.AccessAll() {
 			if raw := node.Name + node.Value + node.Description; strings.Contains(raw, first.Host) || strings.Contains(raw, second.Host) {
-				t.Fatal("proxy address exposed while concealed")
+				visible = true
 			}
+		}
+		if visible != want {
+			t.Fatalf("proxy visibility = %t, want %t", visible, want)
 		}
 	}
 	b.mask.Set(true)
 	tt.Advance(300 * time.Millisecond)
-	assertPrivate()
+	assertProxyVisible(false)
 	b.mask.Set(false)
 	tt.SetWindowActive(false)
 	tt.Advance(300 * time.Millisecond)
-	assertPrivate()
+	assertProxyVisible(true)
+	tt.SetWindowHidden(true)
+	tt.Frame()
+	tt.SetWindowHidden(false)
 	tt.SetWindowActive(true)
 	tt.Advance(300 * time.Millisecond)
+	assertProxyVisible(true)
 	click(b.T("vaultProxyCandidateRemove"))
 	rows, err := b.book.ProxyCandidates(e.ID)
 	if err != nil || !slices.Equal(rows, []model.BrowserCustomProxy{first}) {

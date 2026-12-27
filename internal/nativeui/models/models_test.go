@@ -240,8 +240,52 @@ func TestNativeCardPolicyAndProbes(t *testing.T) {
 	}
 }
 
+func TestProviderConnectionVisibility(t *testing.T) {
+	for _, private := range []bool{false, true} {
+		d := &snapshot{}
+		v, tt := testScreen(t, d, private)
+		v.openEditor(d, nil)
+		editor := v.editor.Peek()
+		const base = "http://127.0.0.1:12345/v1"
+		editor.usePreset(model.ProviderPresetTemplate{DefaultBaseURL: base, Protocol: model.ProtocolOpenAIResponses}, "Example")
+		editor.apiKey.Set("fake-credential")
+		editor.advanced.Set(true)
+		tt.Advance(time.Second)
+		for _, text := range []string{"Example", base, protocolName(model.ProtocolOpenAIResponses), base + "/models", base + "/responses"} {
+			if !tt.HasExactText(text) {
+				t.Fatalf("隐私模式 %t 缺少连接配置 %q", private, text)
+			}
+		}
+		editor.models.Set(base + "/custom-models")
+		editor.generate.Set(base + "/custom-responses")
+		tt.Frame()
+		if !tt.HasExactText(editor.models.Peek()) || !tt.HasExactText(editor.generate.Peek()) {
+			t.Fatal("自定义端点不可见")
+		}
+		editor.models.Set("")
+		editor.generate.Set("")
+		editor.base.Set("https://user:fake-password@example.invalid/v1?key=fake-query")
+		editor.name.Set("fake-credential")
+		tt.Frame()
+		for _, secret := range []string{"fake-credential", "fake-password", "fake-query"} {
+			if tt.HasText(secret) {
+				t.Fatal("连接配置暴露了凭据")
+			}
+		}
+		editor.protocol.Set(model.ProtocolGeminiGenerateContent)
+		editor.base.Set("https://aiplatform.googleapis.com")
+		editor.project.Set("example-project")
+		editor.location.Set("us-central1")
+		editor.inline.Set(`{"private_key":"fixture-json-key"}`)
+		tt.Advance(time.Second)
+		if !tt.HasExactText("example-project") || !tt.HasText("/projects/example-project/locations/us-central1/") || tt.HasText("fixture-json-key") {
+			t.Fatal("项目或区域配置不可见，或服务账号私钥未隐藏")
+		}
+	}
+}
+
 func TestPrivateEditorSurvivesReload(t *testing.T) {
-	p := model.Provider{ID: "saved", Name: "sensitive name", BaseURL: "https://private.invalid/v1", APIKey: new("isolated-credential"), Enabled: true, Protocol: protocols[0]}
+	p := model.Provider{ID: "saved", Name: "Example provider", BaseURL: "https://private.invalid/v1", APIKey: new("isolated-credential"), Enabled: true, Protocol: protocols[0]}
 	d := &snapshot{developer: true, providers: []model.Provider{p}, source: catalogSource{key: sourceKey{host: "app", account: "id"}, accounts: []catalogAccount{{id: "id", email: "private@example.invalid"}}}}
 	v, tt := testScreen(t, d, true)
 	if tt.HasText("JSON") || tt.HasText("private@example.invalid") {
@@ -249,6 +293,9 @@ func TestPrivateEditorSurvivesReload(t *testing.T) {
 	}
 	v.tab.Set(p.ID)
 	tt.Frame()
+	if !tt.HasExactText(p.Name) || !tt.HasExactText(p.BaseURL) {
+		t.Fatal("隐私模式不应隐藏服务商名称和地址")
+	}
 	if err := tt.Click(v.T("modelsEditConfig")); err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +313,10 @@ func TestPrivateEditorSurvivesReload(t *testing.T) {
 		t.Fatal("刷新快照覆盖了在编草稿")
 	}
 	text := strings.Join(tt.Texts(), " ")
-	for _, secret := range []string{p.Name, p.BaseURL, *p.APIKey, "private edit", v.T("providerViewModelsResponse")} {
+	if !tt.HasExactText("private edit") || !tt.HasExactText(p.BaseURL) {
+		t.Fatal("隐私模式不应遮挡服务商配置草稿")
+	}
+	for _, secret := range []string{*p.APIKey, v.T("providerViewModelsResponse")} {
 		if strings.Contains(text, secret) {
 			t.Fatal("编辑器暴露隐私字段")
 		}
@@ -278,8 +328,8 @@ func TestPrivateEditorSurvivesReload(t *testing.T) {
 
 func TestSingleModelDraftSurvivesReload(t *testing.T) {
 	p := model.Provider{ID: "saved", Protocol: model.ProtocolOpenAIResponses}
-	b := manualBinding(p.ID, "gpt-5")
-	v, tt := testScreen(t, &snapshot{providers: []model.Provider{p}, bindings: byProvider([]model.ProviderModelBinding{b})}, false)
+	b := manualBinding(p.ID, "example-model@20260101")
+	v, tt := testScreen(t, &snapshot{providers: []model.Provider{p}, bindings: byProvider([]model.ProviderModelBinding{b})}, true)
 	v.editSaved(p, b)
 	form := v.modelForm.Peek()
 	form.name.Set("我的草稿")
@@ -287,6 +337,9 @@ func TestSingleModelDraftSurvivesReload(t *testing.T) {
 	changed.DisplayName = "其他窗口已保存"
 	v.data.Set(&snapshot{providers: []model.Provider{p}, bindings: byProvider([]model.ProviderModelBinding{changed})})
 	tt.Frame()
+	if !tt.HasExactText(b.ProviderModelID) {
+		t.Fatal("模型版本号被当作邮箱隐藏")
+	}
 	var draft model.ProviderModelBinding
 	form.apply = func(next model.ProviderModelBinding) { draft = next }
 	form.submit()

@@ -71,7 +71,7 @@ func TestNativeTrayDispatchAndUsage(t *testing.T) {
 		t.Fatal("再次点击异常没有取消筛选")
 	}
 	click("claude-opus")
-	if !tt.HasText("tes***@example.com") || tt.HasText("tester@example.com") {
+	if !tt.HasText("te***er@example.com") || tt.HasText("tester@example.com") {
 		t.Fatal(tt.Texts())
 	}
 	click("用量")

@@ -103,7 +103,7 @@ func TestSampleIdentityAndPrivacy(t *testing.T) {
 				t.Fatal("paired ratio not rendered")
 			}
 			click(t, tt, d.T("quotaValueSamplesTitleFiveHour"))
-			if tt.HasText("private.example") || tt.HasText("someone") || !tt.HasText(maskedEmail(email)) {
+			if tt.HasText("someone") || !tt.HasText("som***ne@private.example") {
 				t.Fatalf("bad initial disclosure: %q", tt.Texts())
 			}
 			if private {

@@ -147,17 +147,30 @@ func (p *Page) Mask(text string) string {
 }
 
 func MaskEmails(text string) string {
-	return email.ReplaceAllStringFunc(text, func(addr string) string {
-		user, domain, _ := strings.Cut(addr, "@")
-		if strings.Contains(user, "*") {
-			return addr
-		}
-		n := 1
-		if len(user) > 3 {
-			n = 3
-		}
-		return user[:n] + "***@" + domain
-	})
+	return email.ReplaceAllStringFunc(text, MaskEmail)
+}
+
+// MaskEmail 保留域名和可区分同前缀账号的尾号。短用户名至少隐藏一个字符。
+func MaskEmail(addr string) string {
+	if addr == "" {
+		return ""
+	}
+	user, domain, _ := strings.Cut(addr, "@")
+	if user == "" || domain == "" || strings.ContainsAny(domain, "@ \t\n\r") {
+		return "***"
+	}
+	if strings.Contains(user, "***") {
+		return addr
+	}
+	name := []rune(user)
+	n := len(name)
+	head, tail := min(2, n/2), min(2, (n-1)/2)
+	if n >= 10 {
+		head, tail = 4, 3
+	} else if n >= 7 {
+		head, tail = 3, 2
+	}
+	return string(name[:head]) + "***" + string(name[n-tail:]) + "@" + domain
 }
 
 // Post 在窗口和页面均有效时才执行回调。任务完成与卸载并发时需在主线程再次检查。

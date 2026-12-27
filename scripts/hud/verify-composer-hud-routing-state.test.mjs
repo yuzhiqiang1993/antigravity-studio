@@ -667,11 +667,11 @@ test('HUD masks routed, host, and subagent emails when Antigravity Hide name and
   const hopAccNodes = topHud.querySelectorAll('.agy-studio-hud-hop-node').filter((n) => n.classList.contains('is-acc'));
   const subAcc = topHud.querySelector('.agy-studio-hud-sa-acc');
 
-  assert.equal(accName.textContent, 'ali***@example.test');
+  assert.equal(accName.textContent, 'alic***ret@example.test');
   assert.equal(hopAccNodes.length, 2);
-  assert.equal(hopAccNodes[0].textContent, 'ali***@example.test');
-  assert.equal(hopAccNodes[1].textContent, 'ali***@example.test');
-  assert.equal(subAcc.textContent, 'wor***@example.test');
+  assert.equal(hopAccNodes[0].textContent, 'alic***ret@example.test');
+  assert.equal(hopAccNodes[1].textContent, 'alic***ret@example.test');
+  assert.equal(subAcc.textContent, 'work***ool@example.test');
   assert.doesNotMatch(topHud.textContent, /alice\.secret|bob\.host|worker\.pool/);
   assert.doesNotMatch(accPill.title, /alice\.secret|bob\.host/);
   assert.doesNotMatch(subAcc.title, /worker\.pool|bob\.host/);
@@ -691,8 +691,8 @@ test('HUD masks routed, host, and subagent emails when Antigravity Hide name and
   assert.equal(privacyBtn.getAttribute('aria-pressed'), 'true');
   assert.equal(privacyBtn.classList.contains('is-active'), true);
   assert.equal(env.storage.get('agy_studio_hud_privacy'), '1');
-  assert.equal(accName.textContent, 'ali***@example.test');
-  assert.equal(topHud.querySelector('.agy-studio-hud-sa-acc').textContent, 'wor***@example.test');
+  assert.equal(accName.textContent, 'alic***ret@example.test');
+  assert.equal(topHud.querySelector('.agy-studio-hud-sa-acc').textContent, 'work***ool@example.test');
   assert.doesNotMatch(topHud.textContent, /alice\.secret|bob\.host|worker\.pool/);
 
   privacyBtn.click();

@@ -17,7 +17,7 @@ import (
 func (b *vaultView) startCodeClock() {
 	b.seconds = ui.NewSignal(b.window.Now().Unix())
 	ui.Effect(func() {
-		if !b.window.WindowActive().Get() || !slices.ContainsFunc(b.rows.Get(), func(row bookRow) bool { return row.CoolingDays > 0 || (row.HasTOTP && !b.mask.Get()) }) {
+		if b.window.WindowHidden().Get() || !slices.ContainsFunc(b.rows.Get(), func(row bookRow) bool { return row.CoolingDays > 0 || (row.HasTOTP && !b.mask.Get()) }) {
 			return
 		}
 		var cancel, tick func()
@@ -159,8 +159,8 @@ func (b *vaultView) accountRow(row bookRow, narrow bool) {
 }
 
 func (b *vaultView) email(raw string) string {
-	if b.mask.Peek() || !b.window.WindowActive().Peek() {
-		return kit.MaskEmails(raw)
+	if b.mask.Peek() {
+		return kit.MaskEmail(raw)
 	}
 	return raw
 }
@@ -168,8 +168,8 @@ func (b *vaultView) email(raw string) string {
 func (b *vaultView) actionLabel(key, email string) func() string {
 	return func() string {
 		visible := email
-		if b.mask.Get() || !b.window.WindowActive().Get() {
-			visible = kit.MaskEmails(email)
+		if b.mask.Get() {
+			visible = kit.MaskEmail(email)
 		}
 		return b.T(key) + " · " + visible
 	}
@@ -198,6 +198,23 @@ func (b *vaultView) copyCell(e service.PasswordEntry, key string, style s.Attr, 
 	})
 }
 
+func maskedPhone(text string) string {
+	var digits []byte
+	for _, r := range text {
+		switch {
+		case r >= '0' && r <= '9':
+			digits = append(digits, byte(r))
+		case strings.ContainsRune("+ ()-.", r):
+		default:
+			return "••••••"
+		}
+	}
+	if len(digits) < 7 || len(digits) > 15 {
+		return "••••••"
+	}
+	return "•••• " + string(digits[len(digits)-4:])
+}
+
 func (b *vaultView) copyField(e service.PasswordEntry, key, text string) {
 	if text == "" {
 		ui.Text("—").Style(secondary)
@@ -207,9 +224,12 @@ func (b *vaultView) copyField(e service.PasswordEntry, key, text string) {
 	style := s.Of(s.Padding(0, 5), s.MarginLeft(-5), s.MinHeight(22), s.When(key == "vaultNote", s.TextColor(s.Palette.TextMuted)))
 	b.copyCell(e, key, style, func() (string, error) { return text, nil }, func() {
 		ui.Text(func() string {
-			if b.mask.Get() || !b.window.WindowActive().Get() {
+			if b.mask.Get() {
 				if isEmail || key == "vaultRecovery" {
-					return kit.MaskEmails(text)
+					return kit.MaskEmail(text)
+				}
+				if key == "vaultPhone" {
+					return maskedPhone(text)
 				}
 				return "••••••"
 			}
@@ -250,7 +270,7 @@ func (b *vaultView) credential(e service.PasswordEntry, otp bool) {
 			kit.Icon("shield-check", 13)
 		}
 		style := s.Of(stretch, s.SingleLine(true), s.Font("monospace"), s.FontSize(12), s.FontWeight(s.Medium), s.When(otp, s.LetterSpacing(1), s.FontWeight(s.Semibold)))
-		ui.Show(func() bool { return !b.mask.Get() && b.window.WindowActive().Get() }, func() {
+		ui.Show(func() bool { return !b.mask.Get() }, func() {
 			var period *ui.Memo[int64]
 			if otp {
 				period = ui.NewMemo(func() int64 { return b.seconds.Get() / 30 })

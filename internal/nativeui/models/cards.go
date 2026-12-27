@@ -210,7 +210,7 @@ func (v *screen) grid(cards []*card, set *probeSet) {
 		row.Element().Style(s.Padding(0), s.Overflow(s.Visible))
 		v.cardView(c, set)
 	}).
-		CellSize(286, 205).ItemLabel(func(c *card) string { return v.Mask(c.name) }).Label(v.T("modelsTitle")).Style(fill, s.MinHeight(0), s.Gap(12), s.Padding(2, 0, 8, 0))
+		CellSize(286, 205).ItemLabel(func(c *card) string { return c.name }).Label(v.T("modelsTitle")).Style(fill, s.MinHeight(0), s.Gap(12), s.Padding(2, 0, 8, 0))
 	grid.Scrollbars(false)
 	if set == nil || !slices.ContainsFunc(cards, func(c *card) bool { return c.binding.ShowFast && canTestTools(c.binding.Capabilities) }) {
 		return
@@ -285,9 +285,9 @@ func (v *screen) cardView(c *card, set *probeSet) {
 			ui.Box().Style(center, s.Width(34), s.Height(34), s.Radius(10), s.Background(tint.Alpha(.12)),
 				s.TextColor(tint), s.When(!c.enabled, s.Opacity(.5))).Tooltip(cmp.Or(brand, v.T("modelsCustomModel"))).Children(icon)
 			ui.Column().Style(fill, s.Gap(2)).Children(func() {
-				ui.Text(v.Mask(c.name)).Style(s.FontSize(14.5), s.LineHeight(1.375), s.FontWeight(s.Semibold), s.SingleLine(true)).Tooltip(v.Mask(c.name))
-				subtitle := v.Mask(c.subtitle)
-				if subtitle == v.Mask(c.name) {
+				ui.Text(c.name).Style(s.FontSize(14.5), s.LineHeight(1.375), s.FontWeight(s.Semibold), s.SingleLine(true)).Tooltip(c.name)
+				subtitle := c.subtitle
+				if subtitle == c.name {
 					subtitle = ""
 				}
 				ui.Text(subtitle).Style(s.Height(16), s.Font("monospace"), s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).TooltipTruncated()
@@ -464,7 +464,7 @@ func (v *screen) cardMenu(m *ui.Menu, c *card, set *probeSet) {
 	m.Separator()
 	item("modelsDeleteModel", "trash-2").Danger().OnClick(func() {
 		svc := v.Svc
-		v.Confirm(v.T("modelsDeleteModelConfirmTitle"), v.T("modelsRemoveModelMessage", "name", v.Mask(c.name)), func() {
+		v.Confirm(v.T("modelsDeleteModelConfirmTitle"), v.T("modelsRemoveModelMessage", "name", c.name), func() {
 			v.Do(saveKey, func() error { return svc.DeleteSingleModel(b.BindingID) }, func() { v.Toast(v.T("modelsModelDeleted", "name", c.name)); v.reload() })
 		})
 	})
