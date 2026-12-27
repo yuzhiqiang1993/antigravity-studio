@@ -49,8 +49,31 @@ func TestModelsListMatchesCatalogOwnershipAndAliases(t *testing.T) {
 			t.Errorf("%q 匹配结果错误 %+v", q, found)
 		}
 	}
-	if list("shared-id").Total != 2 || list("shared-").Total != 0 || list("runtime").Total != 1 || list("base").Total != 1 || !*list("official-2").Models[0].InModifiedCatalog {
-		t.Fatal("服务商 ID、官方别名和目录键必须精确匹配")
+	if list("shared-id").Total != 2 || list("shared-").Total != 2 || list("runtime").Total != 1 || list("base").Total != 1 || !*list("official-2").Models[0].InModifiedCatalog {
+		t.Fatal("服务商 ID、官方别名和目录键应支持精确优先与子串匹配")
+	}
+}
+
+func TestModelsListSubstringMatchesModelIDsCaseInsensitive(t *testing.T) {
+	snap := model.OfficialCatalogSnapshot{Models: []model.OfficialCatalogModel{
+		{DisplayName: "Gemini Neon (Low)", CatalogModelID: "gemini-4-neon-low", RuntimeModelID: "MODEL_PLACEHOLDER_M530"},
+		{DisplayName: "Gemini Neon (Medium)", CatalogModelID: "gemini-4-neon-medium", RuntimeModelID: "MODEL_PLACEHOLDER_M531"},
+		{DisplayName: "Gemini Neon (High)", CatalogModelID: "gemini-4-neon-high", RuntimeModelID: "MODEL_PLACEHOLDER_M532"},
+		{DisplayName: "Gemini Neon (XHigh)", CatalogModelID: "gemini-4-neon-xhigh", RuntimeModelID: "MODEL_PLACEHOLDER_M533"},
+		{DisplayName: "Gemini Argon (High)", CatalogModelID: "gemini-4-argon-high", RuntimeModelID: "MODEL_PLACEHOLDER_M419"},
+	}}
+	list := func(q string) modelsListResponse { return listLocalModels(q, &model.AppConfig{}, snap, "", nil) }
+	if r := list("gemini-4-neon"); r.Total != 4 {
+		t.Fatalf("catalog_model_id 前缀查询应命中 4 条 neon，收到 %+v", r)
+	}
+	if r := list("GEMINI-4"); r.Total != 5 {
+		t.Fatalf("不区分大小写的 catalog_model_id 子串查询应命中全部 5 条，收到 %+v", r)
+	}
+	if r := list("gemini-4-neon-high"); r.Total != 1 || r.Models[0].CatalogModelID != "gemini-4-neon-high" {
+		t.Fatalf("精确 catalog_model_id 应优先且仅返回 1 条，收到 %+v", r)
+	}
+	if r := list("placeholder_m53"); r.Total != 4 {
+		t.Fatalf("runtime_model_id 子串查询应命中 4 条，收到 %+v", r)
 	}
 }
 

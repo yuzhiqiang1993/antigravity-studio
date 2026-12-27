@@ -206,11 +206,20 @@ func listLocalModels(query string, cfg *model.AppConfig, snap model.OfficialCata
 
 func (m listedModel) matches(query string, aliases []string, names ...string) (exact, partial bool) {
 	id := model.NormalizeModelID(query)
+	lowerID := strings.ToLower(id)
 	if id != "" {
-		for _, key := range append(aliases, m.CatalogModelID, m.RuntimeModelID, m.ProviderModelID, m.BindingID, m.VariantID, m.ProviderID) {
-			if model.NormalizeModelID(key) == id {
+		// 内部绑定/变体/服务商 ID 仅做精确匹配；模型目录、运行时、上游 ID 及别名同时支持不区分大小写的子串检索。
+		for _, key := range []string{m.BindingID, m.VariantID, m.ProviderID} {
+			if strings.EqualFold(model.NormalizeModelID(key), id) {
 				return true, false
 			}
+		}
+		for _, key := range append(aliases, m.CatalogModelID, m.RuntimeModelID, m.ProviderModelID) {
+			norm := model.NormalizeModelID(key)
+			if strings.EqualFold(norm, id) {
+				return true, false
+			}
+			partial = partial || (norm != "" && strings.Contains(strings.ToLower(norm), lowerID))
 		}
 	}
 	lower := strings.ToLower(query)
