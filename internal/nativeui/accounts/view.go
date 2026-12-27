@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
 var (
@@ -49,6 +50,8 @@ type page struct {
 	ordered               *ui.Signal[[]*entry]
 	dialog                *ui.Signal[*sheet]
 	jobs                  *ui.Signal[*jobStatus]
+	vaultBook             func() *service.PasswordBook
+	vaultClip             vaultClipboard
 }
 
 type activityKey struct{ account, family string }
