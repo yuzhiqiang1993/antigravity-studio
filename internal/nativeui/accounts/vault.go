@@ -142,9 +142,7 @@ func (b *vaultView) mount() {
 	}, func() {
 		ui.Show(func() bool { return b.protected.Get() || !b.busy.Get() }, b.unlockBar, func() { kit.Muted(b.T("commonLoading")) })
 	})
-	ui.Show(func() bool { return b.issue.Get() != "" && b.dialog.Get() == nil }, func() {
-		ui.Text(b.issue.Get).Style(kit.DialogBannerStyle(bad))
-	})
+	ui.Show(func() bool { return b.issue.Get() != "" && b.dialog.Get() == nil }, b.issueBanner)
 	b.dialogs()
 	b.Post(func() {
 		if !b.window.WindowHidden().Peek() {
@@ -187,6 +185,13 @@ func (b *vaultView) hideBook() {
 	b.issue.Set("")
 	b.busy.Set(false)
 	b.ready.Set(false)
+}
+
+func (b *vaultView) issueBanner() {
+	ui.Row().Role(ui.RoleAlert).Style(kit.DialogBannerStyle(bad), s.Align(s.Center), s.Padding(9, 12), s.Gap(8)).Children(func() {
+		kit.Icon("circle-alert", 14).Style(s.TextColor(bad))
+		ui.Text(b.issue.Get).Style(stretch, s.FontSize(12), s.LineHeight(1.5), s.TextColor(bad))
+	})
 }
 
 func (b *vaultView) touch() {
@@ -302,7 +307,7 @@ func (b *vaultView) accessDialog() {
 		ui.Text(b.T("vaultWarning")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
 		b.field("vaultMaster", master, true, "", nil)
 		b.field("vaultRepeat", repeat, true, "", save)
-		ui.Show(func() bool { return b.issue.Get() != "" }, func() { ui.Text(b.issue.Get).Style(kit.DialogBannerStyle(bad)) })
+		ui.Show(func() bool { return b.issue.Get() != "" }, b.issueBanner)
 		ui.Row().Style(line, s.Wrap(true)).Children(func() {
 			if b.protected.Peek() {
 				kit.DialogOutlineButton(b.T("vaultRemoveAccess"), "lock-open", func() {

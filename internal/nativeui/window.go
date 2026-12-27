@@ -88,6 +88,7 @@ func mount(svc *service.StudioService, bus *service.EventBus, privacy *atomic.Bo
 		}
 	}
 	kit.BindOverlayPrivacy(w.private)
+	kit.MountToasts(w.lang.Get)
 	kit.Ambient()
 	kit.WindowTheme(w.root, svc.GetConfig)
 	w.observe()

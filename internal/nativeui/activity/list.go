@@ -202,8 +202,9 @@ func (a *screen) empty() {
 }
 
 func (a *screen) retry(retry func()) {
-	ui.Row().Style(line, s.NoShrink(true), s.Padding(8, 16), s.FontSize(12), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Danger.Alpha(.3)), s.Background(s.Palette.Danger.Alpha(.06)), s.TextColor(negative)).Children(func() {
-		ui.Text(a.T("activityLoadFailed")).Style(s.Grow(1))
-		ui.Button(a.T("activityRetryQuery")).Style(quiet, s.TextColor(negative), s.FontWeight(s.Semibold), s.Underline(true)).OnClick(retry)
+	ui.Row().Role(ui.RoleAlert).Style(line, s.NoShrink(true), s.Padding(9, 12), s.FontSize(12), s.Radius(10), s.BorderWidth(1), s.BorderColor(s.Palette.Danger.Alpha(.30)), s.Background(s.Palette.Danger.Alpha(.07)), s.TextColor(negative)).Children(func() {
+		kit.Icon("circle-alert", 14)
+		ui.Text(a.T("activityLoadFailed")).Style(s.Grow(1), s.MinWidth(0))
+		ui.Button(a.T("activityRetryQuery")).Style(quiet, s.TextColor(negative), s.FontWeight(s.Semibold), s.Hover(s.Background(s.Palette.Danger.Alpha(.10)))).OnClick(retry)
 	})
 }

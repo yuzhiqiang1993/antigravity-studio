@@ -133,9 +133,10 @@ func (c *controller) toolbar() {
 	})
 	ui.Dynamic(func() {
 		if msg := c.probeError.Get(); msg != "" {
-			ui.Row().Style(kit.ToolbarStyle, outline, s.Padding(8, 10), s.Background(s.Palette.Danger.Alpha(.08)), s.BorderColor(s.Palette.Danger.Alpha(.3)), s.TextColor(s.Palette.Danger)).Children(func() {
-				ui.Text(msg).Style(s.Grow(1), s.Basis(200), s.FontSize(12))
-				ui.Button(c.T("commonRetry")).Style(compact, s.Background(s.Transparent), s.TextColor(s.Palette.Danger)).Disabled(c.probing).OnClick(c.refresh)
+			ui.Row().Role(ui.RoleAlert).Style(kit.ToolbarStyle, outline, s.Padding(9, 12), s.Radius(10), s.Background(s.Palette.Danger.Alpha(.08)), s.BorderColor(s.Palette.Danger.Alpha(.30)), s.TextColor(s.Palette.Danger)).Children(func() {
+				kit.Icon("circle-alert", 14)
+				ui.Text(msg).Style(s.Grow(1), s.MinWidth(0), s.Basis(200), s.FontSize(12), s.LineHeight(1.45))
+				ui.Button(c.T("commonRetry")).Style(compact, s.BorderWidth(1), s.BorderColor(s.Palette.Danger.Alpha(.35)), s.Background(s.Transparent), s.TextColor(s.Palette.Danger), s.Hover(s.Background(s.Palette.Danger.Alpha(.10)))).Disabled(c.probing).OnClick(c.refresh)
 			})
 		}
 	})

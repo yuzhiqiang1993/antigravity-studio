@@ -24,7 +24,11 @@ func (v *screen) retry() {
 
 func (v *screen) status() {
 	ui.Show(func() bool { return v.failed.Get() && len(v.data.Get().items) > 0 }, func() {
-		ui.Row().Role(ui.RoleAlert).Style(banner, alert).Children(func() { ui.Text(v.T("sessionsLoadFailedStaleNotice")).Style(grow); v.retry() })
+		ui.Row().Role(ui.RoleAlert).Style(banner, alert).Children(func() {
+			kit.Icon("circle-alert", 14)
+			ui.Text(v.T("sessionsLoadFailedStaleNotice")).Style(grow)
+			v.retry()
+		})
 	})
 	ui.Show(func() bool { return v.Busy(editKey) && v.deleting.Get() == nil }, func() {
 		ui.Row().Style(banner).Children(func() {
