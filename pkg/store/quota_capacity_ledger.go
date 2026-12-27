@@ -58,8 +58,10 @@ type QuotaPairedUsage struct {
 	WeeklyDelta       float64 `json:"weekly_delta"`
 	FiveHourRemaining float64 `json:"five_hour_remaining"`
 	WeeklyRemaining   float64 `json:"weekly_remaining"`
+	FiveHourResetSec  int64   `json:"five_hour_reset_sec,omitempty"`
 	WeeklyResetSec    int64   `json:"weekly_reset_sec"`
 	WeeklyBucketID    string  `json:"weekly_bucket_id"`
+	AnchorTS          int64   `json:"anchor_ts,omitempty"`
 	PreciseWeekly     bool    `json:"precise_weekly,omitempty"`
 }
 
