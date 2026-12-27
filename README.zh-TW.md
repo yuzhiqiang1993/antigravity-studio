@@ -47,7 +47,7 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 - **跨用戶端對話整合與 AI 命名** — 將四種用戶端的聊天紀錄整合到同一份可搜尋清單，依專案、來源、上下文用量或清理規則篩選，展開主對話與子代理的呼叫樹並比較開銷。預設標題不夠清楚時，可讓指定模型產生幾個簡短標題供選擇。
 - **本機用量、記錄與網路診斷** — 依時段統計 Token 細項，包括一般輸入、快取讀取、回覆輸出與思考推理，並查看快取命中率、預估費用及模型速度比較。自訂或中繼模型也能設定計費單價。請求異常時，可在「呼叫記錄」查看完整請求內容與帳號選擇依據，或執行「網路診斷」，確認問題出在 DNS、直接 TLS 連線還是本機閘道。
 - **跨裝置備份與選用的端對端加密同步** — 一鍵同步 Google 帳號池與 BYOK 路由策略，支援本機同步資料夾（iCloud / OneDrive / Syncthing）、GitHub / Gitee 私人儲存庫、S3 相容物件儲存（R2 / OSS / COS / MinIO）及 WebDAV。也能匯出 `.agysync` 單一檔案作為離線備份，合併前會自動保留本機還原副本。
-- **背景執行省記憶體，更新驗證簽章** — macOS、Windows、Linux 均支援系統匣選單。開啟輕量模式後，關閉主視窗會釋放前端記憶體，macOS 也會隱藏 Dock 圖示，代理與調度仍在背景運作。應用程式內更新會強制驗證 Ed25519 簽章與 SHA-256 摘要，驗證失敗時不會改用未簽章的檔案。
+- **背景執行省記憶體，更新驗證簽章** — macOS、Windows、Linux 均支援系統匣選單。開啟輕量模式後，Studio 會釋放主視窗資源，並在 macOS 上隱藏 Dock 圖示。代理與調度仍在背景運作。應用程式內更新會強制驗證 Ed25519 簽章與 SHA-256 摘要，驗證失敗時不會改用未簽章的檔案。
 
 <a name="download"></a>
 
@@ -57,10 +57,10 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 
 | 平台 | 安裝檔 | 說明 |
 | :--- | :--- | :--- |
-| macOS (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | 開啟 DMG，拖入「應用程式」 |
-| macOS (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | 開啟 DMG，拖入「應用程式」 |
+| macOS 13+ (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | 開啟 DMG，拖入「應用程式」 |
+| macOS 13+ (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | 開啟 DMG，拖入「應用程式」 |
 | Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | 按兩下安裝，原生版無需 WebView2 |
-| Linux (x64 / ARM64) | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Debian / Ubuntu 使用 `.deb`（例如 `linux-x64.deb`），其他發行版使用 `.tar.gz` |
+| Linux (x64 / ARM64) · GTK 4.14+ | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Debian / Ubuntu 使用 `.deb`（例如 `linux-x64.deb`），其他發行版使用 `.tar.gz` |
 
 **macOS 首次開啟**
 
@@ -87,7 +87,7 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 
 **覆蓋升級前先結束舊版**
 
-關閉視窗預設只會將 Studio 隱藏到系統匣，程式仍在執行。手動覆蓋安裝前，請從系統匣選單完全結束程式，並先備份重要資料。
+系統匣可用時，關閉主視窗後 Studio 仍會在背景執行。手動覆蓋安裝前，請從系統匣選單結束程式並備份重要資料。若系統匣圖示建立失敗，關閉主視窗會直接結束 Studio。
 
 <a name="usage"></a>
 

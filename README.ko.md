@@ -47,7 +47,7 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 - **클라이언트 통합 세션과 AI 제목 생성** 네 가지 클라이언트의 대화를 하나의 검색 가능한 목록에서 관리합니다. 프로젝트, 출처, 컨텍스트 사용량, 정리 규칙으로 필터링하고 상위 세션과 하위 에이전트 호출 트리를 펼쳐 비용을 비교합니다. 기본 제목이 모호하면 선택한 모델로 짧은 제목 후보를 생성할 수 있습니다.
 - **로컬 사용량, 호출 로그, 네트워크 진단** 입력, 캐시 읽기, 출력, 추론 Token과 캐시 적중률, 예상 비용, 모델별 속도를 분석합니다. 사용자 지정 모델과 중계 모델의 요금도 직접 설정할 수 있습니다. 요청에 문제가 있으면 **호출 로그**에서 전체 요청 데이터와 계정 선택 과정을 확인하거나 **네트워크 진단**으로 DNS, 직접 TLS 연결, 로컬 게이트웨이 중 어느 단계에서 문제가 생겼는지 점검합니다.
 - **기기 간 백업과 선택적 종단 간 암호화 동기화** Google 계정 풀과 BYOK 라우팅 정책을 여러 컴퓨터에서 동기화합니다. 로컬 동기화 폴더(iCloud / OneDrive / Syncthing), GitHub 또는 Gitee 비공개 저장소, S3 호환 저장소(R2 / OSS / COS / MinIO), WebDAV를 지원합니다. `.agysync` 단일 파일 오프라인 백업도 가능하며 병합 전에 로컬 파일을 롤백용으로 자동 백업합니다.
-- **백그라운드 메모리 절약과 서명 검증 업데이트** macOS, Windows, Linux에서 시스템 트레이를 지원합니다. 경량 모드를 켜면 창을 닫을 때 UI 메모리를 해제하고 macOS Dock 아이콘도 숨깁니다. 프록시와 라우팅은 백그라운드에서 계속 실행됩니다. 앱 내 업데이트는 Ed25519 서명과 SHA-256 해시를 모두 검증하며, 검증에 실패하면 서명되지 않은 바이너리로 대체하지 않습니다.
+- **백그라운드 메모리 절약과 서명 검증 업데이트** macOS, Windows, Linux에서 시스템 트레이를 지원합니다. 경량 모드를 켜면 기본 창의 리소스를 해제하고 macOS에서는 Dock 아이콘도 숨깁니다. 프록시와 라우팅은 백그라운드에서 계속 실행됩니다. 앱 내 업데이트는 Ed25519 서명과 SHA-256 해시를 모두 검증하며, 검증에 실패하면 서명되지 않은 바이너리로 대체하지 않습니다.
 
 <a name="download"></a>
 
@@ -57,10 +57,10 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 
 | 플랫폼 | 설치 파일 | 안내 |
 | :--- | :--- | :--- |
-| macOS (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | DMG를 열고 응용 프로그램 폴더로 드래그합니다 |
-| macOS (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | DMG를 열고 응용 프로그램 폴더로 드래그합니다 |
+| macOS 13+ (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | DMG를 열고 응용 프로그램 폴더로 드래그합니다 |
+| macOS 13+ (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | DMG를 열고 응용 프로그램 폴더로 드래그합니다 |
 | Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | 일반 설치 프로그램입니다. 네이티브 버전에는 WebView2가 필요하지 않습니다. |
-| Linux (x64 / ARM64) | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Debian/Ubuntu는 `.deb`(예시 `linux-x64.deb`), 나머지 배포판은 `.tar.gz`를 사용합니다 |
+| Linux (x64 / ARM64) · GTK 4.14+ | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Debian/Ubuntu는 `.deb`(예시 `linux-x64.deb`), 나머지 배포판은 `.tar.gz`를 사용합니다 |
 
 **macOS에서 처음 실행할 때**
 
@@ -87,7 +87,7 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 
 **업데이트 설치 전에 이전 버전 종료**
 
-창을 닫으면 기본적으로 트레이로 숨겨지며 프로그램은 계속 실행됩니다. 이전 버전 위에 업데이트를 설치하기 전에 트레이 메뉴에서 완전히 종료하세요. 필요한 로컬 데이터는 미리 백업하세요.
+시스템 트레이를 사용할 수 있으면 기본 창을 닫아도 Studio가 백그라운드에서 계속 실행됩니다. 수동으로 업데이트하기 전에 트레이 메뉴에서 Studio를 종료하고 중요한 데이터를 백업하세요. 트레이 아이콘을 만들지 못한 경우에는 기본 창을 닫으면 Studio가 종료됩니다.
 
 <a name="usage"></a>
 

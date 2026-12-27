@@ -43,7 +43,7 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 - **Cross-client sessions & AI titles**: Pull conversations from all four clients into one searchable list, filter by project, source, context usage, or cleanup rules, and expand parent-child subagent trees to compare cost. When default titles say nothing useful, click once to let a model you pick draft a few short options.
 - **Local usage, logs & network check**: Break down input, cache read, output, and thinking tokens, cache hit rate, estimated spend, and model speed comparisons with custom pricing rules. When a request acts up, inspect full payloads and routing decisions in Activity, or run Network Check to isolate DNS, direct TLS, or local gateway issues.
 - **Cross-device backup & optional E2EE sync**: Sync your Google account pool and BYOK routing policies across machines via a local sync folder (iCloud / OneDrive / Syncthing), GitHub or Gitee private repositories, S3-compatible storage (R2 / OSS / COS / MinIO), or WebDAV, plus offline `.agysync` archives with automatic pre-merge rollback snapshots.
-- **Light in the background, signed updates**: Tray menus on macOS, Windows, and Linux; turn on Lightweight Mode to free frontend memory on window close (and hide the macOS Dock icon) while routing keeps running. In-app updates verify both Ed25519 signatures and SHA-256 digests without falling back to unsigned binaries.
+- **Light in the background, signed updates**: Studio supports the system tray on macOS, Windows, and Linux. Lightweight Mode releases the main window’s resources and hides the Dock icon on macOS. The proxy and routing services keep running. In-app updates verify both Ed25519 signatures and SHA-256 digests without falling back to unsigned binaries.
 
 ## Download
 
@@ -51,10 +51,10 @@ Grab the installer for your OS from [GitHub Releases](https://github.com/yuzhiqi
 
 | Platform | Installer | Notes |
 | :--- | :--- | :--- |
-| macOS (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Open the DMG and drag into Applications |
-| macOS (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Open the DMG and drag into Applications |
+| macOS 13+ (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Open the DMG and drag into Applications |
+| macOS 13+ (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Open the DMG and drag into Applications |
 | Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | Standard installer. The native app runs without WebView2. |
-| Linux (x64 / ARM64) | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | `.deb` for Debian/Ubuntu (e.g. `linux-x64.deb`), `.tar.gz` elsewhere |
+| Linux (x64 / ARM64) · GTK 4.14+ | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | `.deb` for Debian/Ubuntu (e.g. `linux-x64.deb`), `.tar.gz` elsewhere |
 
 **macOS First Launch**
 
@@ -81,7 +81,7 @@ Both `x64` and `arm64` ship as `.deb` and `.tar.gz`. The tray uses native deskto
 
 **Quit Before Upgrading**
 
-Closing the window hides Studio to the tray rather than quitting it. Exit from the tray menu before installing an update over an older build, and back up local data if needed.
+If the system tray is available, Studio keeps running when you close the main window. Before a manual update, quit from the tray menu and back up important data. If Studio cannot create a tray icon, closing the main window quits the app.
 
 ## Usage
 
