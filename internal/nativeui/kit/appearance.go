@@ -190,9 +190,9 @@ func (choice themeChoice) applyExternal(c *ui.Context, v model.ThemeVariant) {
 	case choice.mode != "system":
 		c.SetTheme(t)
 	case choice.request.mode == "dark":
-		c.SetThemes(ui.LightTheme(), t)
+		c.SetThemes(baseTheme(false), t)
 	default:
-		c.SetThemes(t, ui.DarkTheme())
+		c.SetThemes(t, baseTheme(true))
 	}
 	if choice.reduce {
 		c.SetMotion(ui.MotionReduced)

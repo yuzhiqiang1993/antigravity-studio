@@ -105,12 +105,23 @@ func buttonFill(fill, ink s.Color) s.Attr {
 		s.Pressed(s.Background(pressed), s.BorderColor(pressed)))
 }
 
+func baseTheme(dark bool) *ui.Theme {
+	base := ui.LightTheme()
+	if dark {
+		base = ui.DarkTheme()
+	}
+	base.InactiveAccent = s.Color{}
+	return base
+}
+
 func theme(base *ui.Theme, palette Scheme, prefs ui.Preferences) *ui.Theme {
 	accent := palette.Primary
 	if base.Dark {
 		accent = palette.darkAccent()
 	}
 	t := paletteKey.With(base.WithPreferences(prefs).WithAccent(accent), palette)
+	// 窗口失焦时保持原有强调色，不沿用 MyGo 默认的灰色 InactiveAccent。
+	t.InactiveAccent = s.Color{}
 	t.Background = palette.Background
 	t.Surface, t.SurfaceHover, t.SurfacePressed = palette.Card, palette.High, palette.Highest
 	t.Border, t.Danger = palette.Border, palette.Error
