@@ -4093,8 +4093,6 @@
     "announcementResetRefreshSuccess": "已触发全部账号额度刷新",
     "announcementResetRefreshFailed": "刷新账号额度失败：$error",
     "announcementOpenAction": "去查看",
-    "announcementQuietSidebarLabel": "收起侧栏高亮卡片（仅留小红点）",
-    "announcementSyncIntervalHint": "每 30 分钟后台静默同步",
     "announcementEmptyTitle": "暂无动态或公告",
     "announcementEmptyDesc": "当官方重置 Gemini 额度或有新公告发布时，会汇总展示在这里。",
     "announcementTimeJustNow": "刚刚",

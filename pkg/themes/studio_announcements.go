@@ -6,9 +6,12 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
+
+const studioAnnouncementTimeout = 6 * time.Second
 
 type rawStudioAnnouncementsResp struct {
 	Items        []model.StudioAnnouncement       `json:"items"`
@@ -32,12 +35,21 @@ func FetchStudioAnnouncements(ctx context.Context, transport http.RoundTripper, 
 	return FetchStudioAnnouncementFeed(ctx, transport, appVersion, osName, locale).Items
 }
 
-// FetchStudioAnnouncementFeed 按当前版本、系统与语言拉取生效的系统公告与官方重置摘要。
+// FetchStudioAnnouncementFeed 按当前版本、系统与语言拉取生效的系统公告与官方重置摘要（失败时降级返回空列表）。
 func FetchStudioAnnouncementFeed(ctx context.Context, transport http.RoundTripper, appVersion, osName, locale string) model.StudioAnnouncementFeed {
+	feed, err := FetchStudioAnnouncementFeedResult(ctx, transport, appVersion, osName, locale)
+	if err != nil {
+		return model.StudioAnnouncementFeed{Items: []model.StudioAnnouncement{}}
+	}
+	return feed
+}
+
+// FetchStudioAnnouncementFeedResult 按当前版本、系统与语言拉取系统公告并区分服务端禁用与网络失败。
+func FetchStudioAnnouncementFeedResult(ctx context.Context, transport http.RoundTripper, appVersion, osName, locale string) (model.StudioAnnouncementFeed, error) {
 	empty := model.StudioAnnouncementFeed{Items: []model.StudioAnnouncement{}}
 	base := StudioAPIBaseURL()
 	if base == "" {
-		return empty
+		return empty, nil
 	}
 	q := url.Values{}
 	if v := strings.TrimSpace(appVersion); v != "" {
@@ -54,17 +66,17 @@ func FetchStudioAnnouncementFeed(ctx context.Context, transport http.RoundTrippe
 		target += "?" + encoded
 	}
 
-	reqCtx, cancel := withDefaultTimeout(ctx, studioAPIShortTimeout)
+	reqCtx, cancel := withDefaultTimeout(ctx, studioAnnouncementTimeout)
 	defer cancel()
 
 	client := &http.Client{Transport: transport}
-	data, err := fetchSingleURL(reqCtx, client, target, maxAnnouncementBytes)
+	data, err := fetchSingleURLWithOptions(reqCtx, client, target, maxAnnouncementBytes, true)
 	if err != nil {
-		return empty
+		return model.StudioAnnouncementFeed{}, err
 	}
 	var parsed rawStudioAnnouncementsResp
 	if err := json.Unmarshal(data, &parsed); err != nil {
-		return empty
+		return model.StudioAnnouncementFeed{}, err
 	}
 
 	out := make([]model.StudioAnnouncement, 0, len(parsed.Items))
@@ -82,7 +94,7 @@ func FetchStudioAnnouncementFeed(ctx context.Context, transport http.RoundTrippe
 	return model.StudioAnnouncementFeed{
 		Items:        out,
 		ResetSummary: sanitizeAnnouncementPayload(parsed.ResetSummary),
-	}
+	}, nil
 }
 
 func normalizeAnnouncementKind(raw string) string {

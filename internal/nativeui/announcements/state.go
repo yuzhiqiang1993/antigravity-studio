@@ -93,8 +93,11 @@ func saveHistory(path string, h history) error {
 	return store.WriteFileAtomically(path, data, true)
 }
 
+const syncInterval = time.Hour
+
 type inbox struct {
 	p         *kit.Page
+	c         *ui.Context
 	items     *ui.Signal[[]model.StudioAnnouncement]
 	selected  *ui.Signal[string]
 	prefs     *ui.Signal[history]
@@ -104,12 +107,13 @@ type inbox struct {
 	unread    *ui.Memo[int]
 	path      string
 	dirty     bool
+	lastSync  time.Time
 	active    func() bool
 }
 
 func newInbox(p *kit.Page) *inbox {
 	b := &inbox{
-		p: p, items: ui.NewSignalFunc([]model.StudioAnnouncement(nil), func(a, b []model.StudioAnnouncement) bool {
+		p: p, c: ui.Current(), items: ui.NewSignalFunc([]model.StudioAnnouncement(nil), func(a, b []model.StudioAnnouncement) bool {
 			return reflect.DeepEqual(a, b)
 		}),
 		selected: ui.NewSignal(""), prefs: ui.NewSignalFunc(history{}, nil),
@@ -129,37 +133,56 @@ func newInbox(p *kit.Page) *inbox {
 
 func (b *inbox) start(active func() bool) {
 	b.active = active
-	c := ui.Current()
-	hidden := c.WindowHidden()
-	load := func() {
-		if !hidden.Peek() && !b.loading.Peek() {
-			b.load(false)
+	c := b.c
+	hidden, winActive := c.WindowHidden(), c.WindowActive()
+	syncNow := func(force bool) {
+		if !hidden.Peek() {
+			b.load(force, false)
 		}
 	}
-	b.p.On("config_updated", load)
+	b.p.On("config_updated", func() {
+		if !hidden.Peek() && !b.loading.Peek() {
+			b.load(false, false)
+		}
+	})
+	ui.Watch(hidden.Get, func(hide, wasHidden bool) {
+		if wasHidden && !hide {
+			syncNow(true)
+		}
+	})
+	firstActive := true
+	ui.Watch(winActive.Get, func(on, _ bool) {
+		if firstActive {
+			firstActive = false
+			return
+		}
+		if on && !hidden.Peek() && !b.loading.Peek() && (b.lastSync.IsZero() || c.Now().Sub(b.lastSync) >= syncInterval) {
+			syncNow(true)
+		}
+	})
 	if active == nil {
-		ui.OnCleanup(c.After(0, load))
+		ui.OnCleanup(c.After(0, func() { syncNow(true) }))
 	} else {
 		ui.Watch(active, func(on, _ bool) {
 			if on {
 				b.choose()
-				load()
+				syncNow(true)
 			}
 		})
-		ui.OnCleanup(c.After(1500*time.Millisecond, func() {
-			if b.items.Peek() == nil {
-				load()
+		ui.OnCleanup(c.After(0, func() {
+			if b.items.Peek() == nil && !b.loading.Peek() {
+				syncNow(true)
 			}
 		}))
 	}
 	var cancel, tick func()
 	tick = func() {
 		if !hidden.Peek() && !b.loading.Peek() {
-			b.load(true)
+			b.load(true, false)
 		}
-		cancel = c.After(30*time.Minute, tick)
+		cancel = c.After(syncInterval, tick)
 	}
-	cancel = c.After(30*time.Minute, tick)
+	cancel = c.After(syncInterval, tick)
 	ui.OnCleanup(func() { cancel() })
 	ui.Watch(func() bool { return b.p.Busy(historyKey) }, func(busy, wasBusy bool) {
 		if wasBusy && !busy {
@@ -182,7 +205,10 @@ func feedItems(items []model.StudioAnnouncement) []model.StudioAnnouncement {
 	return out
 }
 
-func (b *inbox) load(force bool) {
+func (b *inbox) load(force, notifyError bool) {
+	if b.p.Svc == nil {
+		return
+	}
 	svc, initial, sidebar := b.p.Svc, b.path == "", b.active != nil
 	var items []model.StudioAnnouncement
 	var path string
@@ -211,9 +237,12 @@ func (b *inbox) load(force bool) {
 		b.loading.Set(false)
 		b.failed.Set(err != nil)
 		if err != nil {
-			b.p.Error(err)
+			if notifyError {
+				b.p.Error(err)
+			}
 			return
 		}
+		b.lastSync = b.c.Now()
 		if initial {
 			if historyErr != nil || path == "" {
 				b.p.Error(errors.New(b.p.T("hostThemeMarkSaveFailed")))

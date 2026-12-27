@@ -4093,8 +4093,6 @@
     "announcementResetRefreshSuccess": "Đã bắt đầu làm mới hạn mức của tất cả tài khoản",
     "announcementResetRefreshFailed": "Không thể làm mới hạn mức tài khoản: $error",
     "announcementOpenAction": "Xem",
-    "announcementQuietSidebarLabel": "Chỉ hiện chấm đỏ trên thanh bên",
-    "announcementSyncIntervalHint": "Đồng bộ mỗi 30 phút",
     "announcementEmptyTitle": "Chưa có tin mới hoặc thông báo",
     "announcementEmptyDesc": "Các đợt đặt lại hạn mức Gemini chính thức và thông báo mới của Studio sẽ xuất hiện tại đây.",
     "announcementTimeJustNow": "Vừa xong",

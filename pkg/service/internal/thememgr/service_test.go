@@ -619,6 +619,58 @@ func TestAnnouncementFeedUsesStudioLocaleAndSeparatesCachedLanguages(t *testing.
 	}
 }
 
+func TestAnnouncementFeedFailureDoesNotPoisonCacheOrClearExisting(t *testing.T) {
+	var fail atomic.Bool
+	var hits atomic.Int32
+	fail.Store(true)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if fail.Load() {
+			http.Error(w, "upstream down", http.StatusBadGateway)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(model.StudioAnnouncementFeed{
+			Items: []model.StudioAnnouncement{{ID: "live", Title: "Fresh", UpdatedAt: 200}},
+		})
+	}))
+	defer srv.Close()
+	t.Setenv(themes.EnvStudioAPIBaseURL, srv.URL)
+	cfg, err := store.NewConfigStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Update(func(c *model.AppConfig) error { c.Language = "zh-CN"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	mgr := &thememgr.Service{Config: cfg, HTTPTransport: srv.Client().Transport}
+
+	// 首次拉取失败不应写入 5 分钟缓存，GetStudioAnnouncements 仍保底返回非 nil 空切片。
+	if feed := mgr.GetStudioAnnouncementFeed(false); feed.Items != nil {
+		t.Fatalf("首次失败应返回 nil 列表以区分空公告，实际: %+v", feed.Items)
+	}
+	if list := mgr.GetStudioAnnouncements(); list == nil || len(list) != 0 {
+		t.Fatalf("离线调用 GetStudioAnnouncements 应返回非 nil 空列表，实际: %#v", list)
+	}
+
+	// 上游恢复后，未强制刷新的普通读取也应立即拿到最新公告。
+	fail.Store(false)
+	if feed := mgr.GetStudioAnnouncementFeed(false); len(feed.Items) != 1 || feed.Items[0].ID != "live" {
+		t.Fatalf("上游恢复后未拉到最新公告: %+v", feed)
+	}
+
+	// 已有成功缓存后若强刷失败，不得覆盖缓存；force=true 返回 nil 告知调用方本次刷新失败。
+	fail.Store(true)
+	if feed := mgr.GetStudioAnnouncementFeed(true); feed.Items != nil {
+		t.Fatalf("强刷失败应返回 nil，实际: %+v", feed)
+	}
+	if feed := mgr.GetStudioAnnouncementFeed(false); len(feed.Items) != 1 || feed.Items[0].ID != "live" {
+		t.Fatalf("强刷失败不应覆盖已有缓存: %+v", feed)
+	}
+	if hits.Load() != 4 {
+		t.Fatalf("请求次数异常: %d", hits.Load())
+	}
+}
+
 func TestThemeManagerActivateHostThemeAutoExportsAndMarksActive(t *testing.T) {
 	paths := store.NewAppDataPaths(t.TempDir())
 	cfgStore, err := store.NewConfigStore(paths)

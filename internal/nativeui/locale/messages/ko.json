@@ -4093,8 +4093,6 @@
     "announcementResetRefreshSuccess": "모든 계정의 할당량 새로고침을 시작했습니다",
     "announcementResetRefreshFailed": "계정 할당량 새로고침 실패: $error",
     "announcementOpenAction": "보기",
-    "announcementQuietSidebarLabel": "사이드바에 읽지 않음 표시만 남기기",
-    "announcementSyncIntervalHint": "30분마다 동기화",
     "announcementEmptyTitle": "아직 소식이나 공지가 없습니다",
     "announcementEmptyDesc": "공식 Gemini 할당량 초기화나 새로운 공지가 있으면 여기에 모아 표시합니다.",
     "announcementTimeJustNow": "방금",
