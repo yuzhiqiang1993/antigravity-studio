@@ -130,6 +130,37 @@ func TestNativeGridPrivacyAndFilters(t *testing.T) {
 	}
 }
 
+func TestDisabledAccountCardAndFilter(t *testing.T) {
+	tt, v := isolatedView(t, false, "zh-CN")
+	old := v.data.Peek()
+	next := *old
+	next.accounts = nil
+	first := *old.accounts[0]
+	first.Disabled = true
+	e := next.prepareEntry(old, &first, false)
+	next.accounts = append([]*entry{e}, old.accounts[1:]...)
+	v.data.Set(&next)
+	tt.Advance(time.Second)
+	counts := tierCounts(&next, 0)
+	if counts[allTiers] != 6 || counts[poolTier] != 5 || counts[disabledKey] != 1 || counts[unavailable] != 0 {
+		t.Fatalf("禁用筛选统计错误 %v", counts)
+	}
+	if err := tt.Click(v.T(disabledKey) + "  1"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if len(v.visible.Peek()) != 1 || !tt.HasText(v.T("accountsHostBadgeCurrent")) || !tt.HasText("72.10%") {
+		t.Fatal("禁用账号丢失宿主标识或额度快照")
+	}
+	if err := tt.RightClick(v.Mask(e.Profile.Email)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasText(v.T("accountsDisabledEnable")) {
+		t.Fatal("禁用卡片缺少启用入口")
+	}
+}
+
 func TestNativeDialogs(t *testing.T) {
 	tt, v := isolatedView(t, false, "en-US")
 	e := v.data.Peek().accounts[0]
@@ -298,6 +329,7 @@ func TestCardMenuLayoutAndActions(t *testing.T) {
 		return b
 	}
 	findBox("accountsBrowserReauth")
+	findBox("accountsDisabledDisable")
 	findBox("accountsResetRTAction")
 	pinBox := findBox("accountsPinAccount")
 	browserBox := findBox("browserActionOpenBrowser")

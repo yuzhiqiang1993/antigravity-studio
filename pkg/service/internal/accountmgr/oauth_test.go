@@ -83,6 +83,9 @@ func TestReauthorizeExistingAccountKeepsLocalState(t *testing.T) {
 	if err := accounts.SaveAccounts([]model.AccountInfo{primary, old}); err != nil {
 		t.Fatal(err)
 	}
+	if err := accounts.SetAccountDisabled(old.ID, true); err != nil {
+		t.Fatal(err)
+	}
 	if !ForIPC(old).NeedsAICodeReauth {
 		t.Fatal("未提示需要补授权的个人账号")
 	}
@@ -99,7 +102,7 @@ func TestReauthorizeExistingAccountKeepsLocalState(t *testing.T) {
 		t.Fatal("仅返回短期访问令牌时不能将缺权限的旧授权标记为已修复")
 	}
 	got, err := s.commitSignIn(fresh)
-	if err != nil || got == nil || got.ID != old.ID || got.IsActive || got.NeedsAICodeReauth || got.Tokens != (model.OAuthTokens{}) {
+	if err != nil || got == nil || got.ID != old.ID || !got.Disabled || got.IsActive || got.NeedsAICodeReauth || got.Tokens != (model.OAuthTokens{}) {
 		t.Fatalf("重登没有返回已保存账号的脱敏状态，错误 %v", err)
 	}
 	if got.Profile.Tier != old.Profile.Tier || !reflect.DeepEqual(got.Profile.PlanName, old.Profile.PlanName) || got.ClaudeStatus != old.ClaudeStatus {
@@ -115,7 +118,7 @@ func TestReauthorizeExistingAccountKeepsLocalState(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored := reloaded.GetAccountByEmail(old.Profile.Email)
-	if reloaded.GetActiveAccountID() != primary.ID || len(reloaded.GetAccounts()) != 2 || stored == nil || stored.IsActive ||
+	if reloaded.GetActiveAccountID() != primary.ID || len(reloaded.GetAccounts()) != 2 || stored == nil || !stored.Disabled || stored.IsActive ||
 		stored.ID != old.ID || stored.AddedAt != old.AddedAt || stored.LastRefreshedAt != fresh.LastRefreshedAt ||
 		stored.IsPinned != old.IsPinned || stored.SortOrder != old.SortOrder || stored.UltraTier != old.UltraTier ||
 		!reflect.DeepEqual(stored.Tags, old.Tags) || !reflect.DeepEqual(stored.CustomNote, old.CustomNote) ||

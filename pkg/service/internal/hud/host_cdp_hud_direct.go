@@ -230,7 +230,7 @@ func maybeRefreshDirectHostQuota(
 	out *model.ComposerHUDMetrics,
 	acc model.AccountInfo,
 ) {
-	if s == nil || s.AccountStore == nil || !hasUsableDirectQuotaToken(acc) {
+	if s == nil || s.AccountStore == nil || acc.Disabled || !hasUsableDirectQuotaToken(acc) {
 		return
 	}
 	completedTurns := 0

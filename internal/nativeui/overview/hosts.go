@@ -177,7 +177,7 @@ func (d *dashboard) hostMenu(m *ui.Menu, h model.HostDetailedStatus) {
 	}
 	label := d.T(scope)
 	if addr := str(h.ActiveEmail); addr != "" && !h.ActiveEmailFromFallback {
-		label += "  " + d.account(addr)
+		label += "  " + d.currentAccountLabel(addr)
 	}
 	m.Item(label).Disabled(true)
 	m.Separator()

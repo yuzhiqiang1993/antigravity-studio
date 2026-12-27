@@ -58,6 +58,7 @@ type ControlAccountSummary struct {
 	IsActive            bool                        `json:"is_active"`
 	HasUsableCredential bool                        `json:"has_usable_credential"`
 	HasRefreshToken     bool                        `json:"has_refresh_token"`
+	Disabled            bool                        `json:"disabled"`
 	ExcludedFromPool    bool                        `json:"excluded_from_pool"`
 	IsPinned            bool                        `json:"is_pinned"`
 	UltraTier           UltraTier                   `json:"ultra_tier,omitempty"`

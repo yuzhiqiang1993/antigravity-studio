@@ -401,6 +401,9 @@ func TestOfficialDisabledPassthroughIgnoresPoolState(t *testing.T) {
 				if err := s.accountStore.SaveQuotaSnapshot("backup", snap); err != nil {
 					t.Fatal(err)
 				}
+				if err := s.accountStore.SetAccountDisabled("backup", true); err != nil {
+					t.Fatal(err)
+				}
 				s.accountPool.MarkCooldown("backup", time.Hour)
 				breaker := s.accountPool.GetCircuitBreaker()
 				for range pool.FailuresToTrip {

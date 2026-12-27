@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
 func (v *page) refreshTip(e *entry) string {
@@ -22,7 +23,7 @@ func (v *page) refreshTip(e *entry) string {
 	switch {
 	case r.IsRefreshing:
 		lines = append(lines, v.T("accountsRefreshingTooltip"))
-	case !r.AutoRefreshEnabled:
+	case e.Disabled || !r.AutoRefreshEnabled:
 		lines = append(lines, v.T("accountsQuotaRefreshManualHint"))
 	case r.NextRefreshAt == 0:
 		lines = append(lines, v.T("accountsQuotaRefreshPausedHint"))
@@ -100,8 +101,7 @@ func (v *page) refreshDialog(e *entry) {
 		}
 		n := 0
 		for _, a := range v.data.Get().accounts {
-			q := a.quota
-			if a.IsSuspended() || a.issue == "accountsBadgeSuspendedAccount" || expiredCredential(a.AccountInfo, q) || q != nil && q.IsForbidden && q.ErrorMessage == nil && q.IneligibleReason == "" && q.ValidationURL == "" {
+			if service.SkipBatchQuotaRefresh(a.AccountInfo, a.quota) {
 				n++
 			}
 		}
@@ -130,7 +130,7 @@ func (v *page) refreshDialog(e *entry) {
 					}
 					d.refreshSingle(e.ID, probe.Peek())
 				}
-			}).Disabled(func() bool { return v.Busy(key) || v.Busy("refresh") })
+			}).Disabled(func() bool { return disabled() || v.Busy(key) || e != nil && !e.Disabled && v.Busy("refresh") })
 		},
 	}, func(d *sheet) {
 		if e == nil {

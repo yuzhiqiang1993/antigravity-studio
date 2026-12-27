@@ -130,21 +130,13 @@ func (p *AccountPool) passCooldownWithoutBreaker(accID string, snap *model.Accou
 // 严格保留模型权限、凭据、宿主排他、真实配额门槛与全部 429/403 冷却约束，
 // 仅当账号处于传输故障（502）导致的 OPEN 退避态时放行最优候选直通上游；已有半开探针在途时绝不绕过单探针门控。
 func (p *AccountPool) SelectBestEffortCircuitBrokenAccount(dCtx model.AccountDecisionContext) *model.AccountSelectionDecision {
-	p.mu.RLock()
-	accStore := p.accountStore
-	p.mu.RUnlock()
-	if accStore == nil {
-		return nil
-	}
-	rawAccounts := accStore.AccountsSnapshotReadOnly()
+	quotas := p.getQuotas()
+	rawAccounts := p.lockSelectionAccounts()
+	defer p.selectorMu.Unlock()
 	allAccounts := excludeFailedAccounts(rawAccounts, dCtx)
 	if len(allAccounts) == 0 {
 		return nil
 	}
-	quotas := p.getQuotas()
-	p.selectorMu.Lock()
-	defer p.selectorMu.Unlock()
-
 	relayCfg := p.getRelayConfigForAccounts(rawAccounts)
 	if !relayCfg.Enabled {
 		return nil

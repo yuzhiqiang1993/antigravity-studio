@@ -446,7 +446,11 @@ func (p *officialPipeline) relayModeActive() bool {
 }
 
 func (p *officialPipeline) poolPolicyChanged() bool {
-	return p.isAiChat && !p.relayDisabled && p.server.accountPool != nil && !p.relayPolicyCurrent()
+	if !p.isAiChat || p.relayDisabled || p.server.accountPool == nil {
+		return false
+	}
+	// 选号后可能还要等待重试、续签或查项目。发出生成请求前复核本机禁用状态。
+	return !p.relayPolicyCurrent() || p.finalAccount != nil && p.server.accountStore != nil && p.server.accountStore.IsAccountDisabled(p.finalAccount.ID)
 }
 
 func (p *officialPipeline) relayPolicyCurrent() bool {

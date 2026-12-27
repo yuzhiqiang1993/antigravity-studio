@@ -28,6 +28,11 @@ func TestRelaySelectionAndWindows(t *testing.T) {
 	if result := selection(rows, nil); result.blocked != "" || result.selected != 1 {
 		t.Fatal("主账号不能代替宿主身份")
 	}
+	acc.Disabled = true
+	disabled := makeMember(acc, q)
+	if disabled.issue != "accountsDisabled" || disabled.group == "accountsTierGroupUnavailable" || selection([]member{disabled}, nil).selectable != 0 {
+		t.Fatal("禁用号不能入池或计为异常")
+	}
 	rows[0].host = true
 	if result := selection(rows, nil); result.blocked != "accountsRelayHostOnlyPoolTooltip" {
 		t.Fatal("未阻止仅宿主入池")

@@ -22,6 +22,7 @@ func main() {
 		"GetSummary",
 		"GetAppConfig",
 		"GetAccounts",
+		"SetAccountDisabled",
 		"SwitchAccount",
 		"StartGoogleOAuth",
 		"GetActivityLogs",
@@ -37,12 +38,13 @@ func main() {
 	assertJSONKeys("UpdateCheckResult", model.UpdateCheckResult{HasUpdate: true, CurrentVersion: "1.0.0"}, "has_update", "current_version")
 	assertJSONKeys("OverviewData", model.OverviewData{GatewayPort: model.DefaultGoProxyPort, IsGatewayRunning: true}, "gateway_port", "is_gateway_running")
 	assertJSONKeys("UsageStats", model.UsageStats{TotalTokens: 1, TotalCalls: 2}, "total_tokens", "total_calls")
+	assertJSONKeys("AccountInfo", model.AccountInfo{Disabled: true}, "disabled", "status")
 	assertJSONKeys("AppConfig", model.AppConfig{ProxyPort: model.DefaultGoProxyPort}, "proxy_port")
 
 	fmt.Println("StudioService RPC+JSON OK")
 }
 
-func assertJSONKeys[T model.UpdateCheckResult | model.OverviewData | model.UsageStats | model.AppConfig](label string, v T, requiredKeys ...string) {
+func assertJSONKeys[T model.UpdateCheckResult | model.OverviewData | model.UsageStats | model.AppConfig | model.AccountInfo](label string, v T, requiredKeys ...string) {
 	raw, err := json.Marshal(v)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "marshal %s failed: %v\n", label, err)

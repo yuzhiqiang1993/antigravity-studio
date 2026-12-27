@@ -61,7 +61,7 @@ func vaultFixture(t *testing.T) (*ui.Tester, *vaultView) {
 		t.Fatal(err)
 	}
 	if err = a.SaveAccounts([]model.AccountInfo{
-		{ID: "a", Profile: model.AccountProfile{Email: vaultTestAccount}},
+		{ID: "a", Profile: model.AccountProfile{Email: vaultTestAccount}, Disabled: true},
 		{ID: "b", Profile: model.AccountProfile{Email: "two@example.test"}, CustomNote: new("Studio note")},
 	}); err != nil {
 		t.Fatal(err)
@@ -162,7 +162,7 @@ func TestVaultBrowserPrompt(t *testing.T) {
 
 func TestVaultNativeFlow(t *testing.T) {
 	tt, b := vaultFixture(t)
-	if !tt.HasText(vaultTestAccount) || !tt.HasText("Studio note") || tt.HasText(b.T("vaultMaster")) {
+	if !tt.HasText(vaultTestAccount) || !tt.HasText("Studio note") || !tt.HasText(b.T(disabledKey)) || tt.HasText(b.T("vaultMaster")) {
 		t.Fatal("expected account list without setup", tt.Texts())
 	}
 	if exists, err := b.book.Exists(); exists || err != nil {

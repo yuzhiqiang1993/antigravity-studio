@@ -79,16 +79,16 @@ func (p *AccountPool) selectAccountWithContext(
 	}
 	isSubagent := dCtx.IsSubagent || parentID != ""
 	dCtx.IsSubagent, dCtx.ParentSessionID = isSubagent, parentID
-	if len(dCtx.PoolAccountIDs) == 0 {
-		dCtx.PoolAccountIDs = accountIDs(allAccounts)
-	}
 	effectiveSessionID := dCtx.SessionID
 	if isSubagent && parentID != "" {
 		effectiveSessionID = parentID
 	}
 
-	p.selectorMu.Lock()
+	allAccounts = p.lockSelectionAccounts()
 	defer p.selectorMu.Unlock()
+	if len(allAccounts) == 0 {
+		return nil, nil
+	}
 
 	pipe := p.prepareSelectionPipeline(allAccounts, quotas, &dCtx, false)
 	if pipe.err != nil || pipe.decision != nil || len(pipe.candidates) == 0 {
@@ -276,20 +276,17 @@ func (p *AccountPool) selectNextAfterFailure(
 	if failedAccountID != "" {
 		dCtx.FailedAccountIDs = append(slices.Clone(dCtx.FailedAccountIDs), failedAccountID)
 	}
-	allAccounts, err := p.currentSelectionAccounts()
-	if err != nil || len(allAccounts) == 0 {
-		return nil, err
-	}
-
 	quotas := p.getQuotas()
 	if dCtx.ParentSessionID == "" && dCtx.SessionID != "" {
 		dCtx.ParentSessionID = p.resolveParentSessionID(dCtx.SessionID)
 	}
 	dCtx.IsSubagent = dCtx.IsSubagent || dCtx.ParentSessionID != ""
-	dCtx.PoolAccountIDs = accountIDs(allAccounts)
-
-	p.selectorMu.Lock()
+	allAccounts := p.lockSelectionAccounts()
 	defer p.selectorMu.Unlock()
+	if len(allAccounts) == 0 {
+		return nil, nil
+	}
+	dCtx.PoolAccountIDs = accountIDs(allAccounts)
 
 	pipe := p.prepareSelectionPipeline(allAccounts, quotas, &dCtx, true)
 	if pipe.err != nil || pipe.decision != nil || len(pipe.candidates) == 0 {

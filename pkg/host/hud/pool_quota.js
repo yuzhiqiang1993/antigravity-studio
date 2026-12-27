@@ -111,6 +111,8 @@
       families: families,
       sidebar: input ? pick(input, "sidebar") : null,
       hostAccount: input ? String(pick(input, "host_account", "hostAccount") || "").trim() : "",
+      hostDisabled: Boolean(input && pick(input, "host_disabled", "hostDisabled")),
+      hostExcluded: Boolean(input && pick(input, "host_excluded", "hostExcluded")),
       hostQuota: input ? pick(input, "host_quota", "hostQuota") : null,
       active: input ? (pick(input, "active_family", "activeFamily") || "") : "",
       threshold: input ? numVal(pick(input, "threshold"), 0) : 0

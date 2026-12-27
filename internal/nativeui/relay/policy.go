@@ -284,6 +284,8 @@ func (v *page) rank(m member, included, pending bool) {
 	key, tone := "relayDialogStandbyNormal", neutralBadge
 	var extra string
 	switch {
+	case m.issue == "accountsDisabled":
+		key = m.issue
 	case m.issue != "":
 		key, tone = m.issue, errorBadge
 	case !included:

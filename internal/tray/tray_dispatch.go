@@ -354,7 +354,7 @@ func (v *trayView) receipt(row dispatchItem, clock string) {
 		ui.Text(v.T("trayDispatchDetailServing")).Style(trayCaption)
 		ui.Text(v.Mask(serving)).Style(trayMono, trayLine, s.FontWeight(s.Semibold)).Selectable()
 		if tier != "" {
-			tierBadge(tier)
+			kit.DrawTierBadge(v.Page, tier, true)
 		}
 	})
 	for _, field := range [][2]string{{"modelsRouteRequested", row.RequestedModelID}, {"modelsRouteSent", row.UpstreamModelID}, {"modelsRouteResponse", row.ResponseModelID}} {

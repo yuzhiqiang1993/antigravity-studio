@@ -431,6 +431,8 @@
     cfgHideSidebar: "隐藏卡片",
     cfgContentLabel: "显示内容",
     cfgItemPool: "账号池",
+    hostDisabled: "已禁用",
+    hostExcluded: "已排除",
     cfgItemHost: "宿主账号",
     cfgItemHostQuota: "宿主额度",
     cfgFamilyLabel: "模型族",
@@ -779,6 +781,8 @@
     cfgHideSidebar: "隱藏卡片",
     cfgContentLabel: "顯示內容",
     cfgItemPool: "帳號池",
+    hostDisabled: "已停用",
+    hostExcluded: "已排除",
     cfgItemHost: "主機帳號",
     cfgItemHostQuota: "主機額度",
     cfgFamilyLabel: "模型",
@@ -1140,6 +1144,8 @@
     cfgHideSidebar: "Hide card",
     cfgContentLabel: "Show",
     cfgItemPool: "Pool",
+    hostDisabled: "Disabled",
+    hostExcluded: "Excluded",
     cfgItemHost: "Host",
     cfgItemHostQuota: "Host quota",
     cfgFamilyLabel: "Family",
@@ -1499,6 +1505,8 @@
     cfgHideSidebar: "カードを非表示",
     cfgContentLabel: "表示内容",
     cfgItemPool: "プール",
+    hostDisabled: "無効",
+    hostExcluded: "対象外",
     cfgItemHost: "ホスト",
     cfgItemHostQuota: "ホスト枠",
     cfgFamilyLabel: "モデル",
@@ -1844,6 +1852,8 @@
     cfgHideSidebar: "카드 숨기기",
     cfgContentLabel: "표시 내용",
     cfgItemPool: "계정 풀",
+    hostDisabled: "비활성",
+    hostExcluded: "제외됨",
     cfgItemHost: "호스트",
     cfgItemHostQuota: "호스트 한도",
     cfgFamilyLabel: "모델",
@@ -2189,6 +2199,8 @@
     cfgHideSidebar: "Ocultar tarjeta",
     cfgContentLabel: "Mostrar",
     cfgItemPool: "Grupo",
+    hostDisabled: "Desactivada",
+    hostExcluded: "Excluida",
     cfgItemHost: "Cliente",
     cfgItemHostQuota: "Cuota",
     cfgFamilyLabel: "Familia",
@@ -2548,6 +2560,8 @@
     cfgHideSidebar: "Ocultar cartão",
     cfgContentLabel: "Mostrar",
     cfgItemPool: "Grupo",
+    hostDisabled: "Desativada",
+    hostExcluded: "Excluída",
     cfgItemHost: "Conta do cliente",
     cfgItemHostQuota: "Cota do cliente",
     cfgFamilyLabel: "Família",
@@ -2907,6 +2921,8 @@
     cfgHideSidebar: "Sembunyikan kartu",
     cfgContentLabel: "Tampilkan",
     cfgItemPool: "Grup",
+    hostDisabled: "Nonaktif",
+    hostExcluded: "Dikecualikan",
     cfgItemHost: "Klien",
     cfgItemHostQuota: "Kuota klien",
     cfgFamilyLabel: "Keluarga",
@@ -3252,6 +3268,8 @@
     cfgHideSidebar: "Ẩn thẻ",
     cfgContentLabel: "Nội dung hiện",
     cfgItemPool: "Nhóm",
+    hostDisabled: "Đã tắt",
+    hostExcluded: "Đã loại khỏi nhóm",
     cfgItemHost: "Ứng dụng",
     cfgItemHostQuota: "Hạn mức",
     cfgFamilyLabel: "Họ mô hình",
@@ -3597,6 +3615,8 @@
     cfgHideSidebar: "Скрыть карточку",
     cfgContentLabel: "Что показывать",
     cfgItemPool: "Пул",
+    hostDisabled: "Отключён",
+    hostExcluded: "Исключён",
     cfgItemHost: "Клиент",
     cfgItemHostQuota: "Квота",
     cfgFamilyLabel: "Семейство",
@@ -9210,6 +9230,8 @@
       families: families,
       sidebar: input ? pick(input, "sidebar") : null,
       hostAccount: input ? String(pick(input, "host_account", "hostAccount") || "").trim() : "",
+      hostDisabled: Boolean(input && pick(input, "host_disabled", "hostDisabled")),
+      hostExcluded: Boolean(input && pick(input, "host_excluded", "hostExcluded")),
       hostQuota: input ? pick(input, "host_quota", "hostQuota") : null,
       active: input ? (pick(input, "active_family", "activeFamily") || "") : "",
       threshold: input ? numVal(pick(input, "threshold"), 0) : 0
@@ -9848,6 +9870,9 @@
     ).trim();
     var maskedHost = hostEmail ? (privacy && hostEmail.indexOf("@") > 0 ? maskHudEmail(hostEmail) : hostEmail) : "";
 
+    if (maskedHost && parsed && (parsed.hostDisabled || parsed.hostExcluded)) {
+      maskedHost = tHud(parsed.hostDisabled ? "hostDisabled" : "hostExcluded") + " · " + maskedHost;
+    }
     var hostVis = Boolean(showHost && maskedHost);
     if (hostVis) {
       setTextIfChanged(panel.hostRow.val, maskedHost);

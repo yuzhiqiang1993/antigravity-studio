@@ -78,33 +78,31 @@ func isAccountEligiblePoolMember(
 	if excludedMap[account.ID] {
 		return false
 	}
-	if account.Status == model.AccountStatusExpired || account.Status == model.AccountStatusError || account.IsSuspended() {
-		return false
-	}
-	if !pool.HasUsableCredential(account) {
-		return false
-	}
-	if quotas != nil {
-		if snap, ok := quotas[account.ID]; ok {
-			if snap.IsForbidden {
-				return false
-			}
-			if snap.IsError && isPermanentCredentialSnapshotFailure(account, snap) {
-				return false
-			}
-		}
-	}
-	return true
+	account.HasUsableCredential = pool.HasUsableCredential(account)
+	account.HasRefreshToken = strings.TrimSpace(account.Tokens.RefreshToken) != ""
+	snap := quotas[account.ID]
+	return EligibleMember(account, &snap)
 }
 
-func isPermanentCredentialSnapshotFailure(account model.AccountInfo, snap model.AccountQuotaSnapshot) bool {
-	if strings.TrimSpace(account.Tokens.RefreshToken) == "" {
-		return pool.CredentialExpired(account, &snap)
-	}
-	if snap.ErrorMessage == nil {
+// EligibleMember 只接受已按真实凭据计算可用性标记的账号，供服务守卫和界面预览共用。
+func EligibleMember(account model.AccountInfo, snap *model.AccountQuotaSnapshot) bool {
+	if account.Disabled || !account.HasUsableCredential || account.IsSuspended() ||
+		account.Status == model.AccountStatusExpired || account.Status == model.AccountStatusError {
 		return false
 	}
-	return model.IsPermanentTokenRefreshMessage(*snap.ErrorMessage)
+	if snap == nil {
+		return true
+	}
+	if snap.IsForbidden {
+		return false
+	}
+	if !snap.IsError || snap.ErrorMessage == nil {
+		return true
+	}
+	if account.HasRefreshToken {
+		return !model.IsPermanentTokenRefreshMessage(*snap.ErrorMessage)
+	}
+	return !pool.CredentialExpired(account, snap)
 }
 
 // RoutingStrategyName 只读调度开关和运行时策略，概览无需遍历账号池。

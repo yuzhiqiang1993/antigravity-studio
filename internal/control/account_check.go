@@ -22,6 +22,7 @@ type accountCheckResponse struct {
 	HasUsableCredential bool                 `json:"has_usable_credential"`
 	NeedsAICodeReauth   bool                 `json:"needs_aicode_reauth"`
 	RelayEnabled        bool                 `json:"relay_enabled"`
+	Disabled            bool                 `json:"disabled"`
 	ExcludedFromPool    bool                 `json:"excluded_from_pool,omitempty"`
 	CooldownScopes      []string             `json:"cooldown_scopes,omitempty"`
 	CandidateMinPercent int                  `json:"candidate_min_percent,omitempty"`
@@ -91,9 +92,12 @@ func (s *Server) checkAccount(w http.ResponseWriter, req accountCheckRequest) {
 	out := accountCheckResponse{
 		AccountID: acc.ID, Status: acc.Status, HasUsableCredential: acc.HasUsableCredential,
 		NeedsAICodeReauth: acc.NeedsAICodeReauth,
-		RelayEnabled:      cfg.Enabled,
+		RelayEnabled:      cfg.Enabled, Disabled: acc.Disabled,
 	}
 	env := Envelope{OK: true}
+	if acc.Disabled {
+		env.Warnings = append(env.Warnings, "该账号已手动禁用，不参与调度、批量和自动额度刷新，仍可单独刷新")
+	}
 	if acc.NeedsAICodeReauth {
 		env.NextActions = append(env.NextActions, "个人账号切号前需要补授权，请在 Studio 中重新授权")
 	}

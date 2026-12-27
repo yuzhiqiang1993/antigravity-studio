@@ -39,6 +39,26 @@ func (s *AccountStore) GetAccount(ctx context.Context, id string) (*model.Accoun
 	return nil, fmt.Errorf("account not found: %s", id)
 }
 
+func (s *AccountStore) IsAccountDisabled(id string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	idx := findAccountIndex(s.accounts, id, accountLookupByID)
+	return idx >= 0 && s.accounts[idx].Disabled
+}
+
+// SetAccountDisabled 只更新本机的手动禁用标记，不改凭据与健康状态。
+func (s *AccountStore) SetAccountDisabled(id string, disabled bool) error {
+	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		idx := findAccountIndex(accounts, id, accountLookupByID)
+		if idx < 0 {
+			return nil, "", nil, false, fmt.Errorf("account not found: %s", id)
+		}
+		changed := accounts[idx].Disabled != disabled
+		accounts[idx].Disabled = disabled
+		return accounts, activeID, customTags, changed, nil
+	})
+}
+
 // TogglePinAccount 切换账号的置顶状态
 func (s *AccountStore) TogglePinAccount(id string) error {
 	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {

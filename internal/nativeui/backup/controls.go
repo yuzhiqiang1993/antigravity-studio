@@ -19,21 +19,20 @@ func transition(ms time.Duration, ease ui.Easing) s.Attr {
 }
 
 var (
-	standard      = ui.CubicBezier(.4, 0, .2, 1)
-	easeOut       = ui.CubicBezier(0, 0, .2, 1)
-	emphasis      = ui.CubicBezier(.2, 0, 0, 1)
-	feedback      = transition(150*time.Millisecond, standard)
-	noMotion      = s.When(func() bool { return !motionEnabled() }, ui.Animate(nil))
-	rowFeedback   = transition(100*time.Millisecond, standard)
-	sheenFeedback = transition(700*time.Millisecond, easeOut)
-	secondary     = s.Of(s.FontSize(12), s.LineHeight(1.333), s.TextColor(s.LightDark(s.Hex("#475569"), s.Hex("#94a3b8"))))
-	sectionTitle  = s.Of(secondary, s.FontWeight(s.Semibold))
-	fieldTitle    = s.Of(s.FontSize(12), s.LineHeight(1.333), s.FontWeight(s.Semibold))
-	hintStyle     = s.Of(secondary, s.FontSize(11), s.LineHeight(1.625))
-	formCard      = s.Of(s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.7)), s.Background(low), s.Padding(14), s.Gap(10), s.FontSize(12))
-	success       = s.Palette.Success
-	warningColor  = s.Palette.Warning
-	inputStyle    = s.Of(s.MinWidth(0), s.Height(36), s.FontSize(13), s.Padding(0, 10), s.Radius(8), s.BorderWidth(1), s.Background(surface),
+	standard    = ui.CubicBezier(.4, 0, .2, 1)
+	emphasis    = ui.CubicBezier(.2, 0, 0, 1)
+	feedback    = transition(150*time.Millisecond, standard)
+	noMotion    = s.When(func() bool { return !motionEnabled() }, ui.Animate(nil))
+	rowFeedback = transition(100*time.Millisecond, standard)
+
+	secondary    = s.Of(s.FontSize(12), s.LineHeight(1.333), s.TextColor(s.LightDark(s.Hex("#475569"), s.Hex("#94a3b8"))))
+	sectionTitle = s.Of(secondary, s.FontWeight(s.Semibold))
+	fieldTitle   = s.Of(s.FontSize(12), s.LineHeight(1.333), s.FontWeight(s.Semibold))
+	hintStyle    = s.Of(secondary, s.FontSize(11), s.LineHeight(1.625))
+	formCard     = s.Of(s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.7)), s.Background(low), s.Padding(14), s.Gap(10), s.FontSize(12))
+	success      = s.Palette.Success
+	warningColor = s.Palette.Warning
+	inputStyle   = s.Of(s.MinWidth(0), s.Height(36), s.FontSize(13), s.Padding(0, 10), s.Radius(8), s.BorderWidth(1), s.Background(surface),
 		s.BorderColor(s.Palette.Border.Alpha(.65)), s.Focused(s.BorderColor(s.Palette.Accent), s.Shadow(s.BoxShadow{Spread: 1, Color: s.Palette.Accent.Alpha(.2)})), feedback, noMotion)
 )
 

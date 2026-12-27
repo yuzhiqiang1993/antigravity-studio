@@ -16,6 +16,7 @@ type catalogState struct {
 	health                  model.UpstreamHealthStatus
 	official, custom        []catalogEntry
 	tiers                   kit.AccountTiers
+	poolLabels              map[string]string
 	active                  int
 	pinned, manual, missing bool
 }
@@ -37,9 +38,16 @@ func (d *dashboard) loadCatalog() {
 		value.missing = value.pinned
 		accounts := svc.GetAccounts()
 		value.tiers = kit.IndexAccountTiers(accounts, svc.GetQuotas())
+		value.poolLabels = make(map[string]string)
 		for _, acc := range accounts {
 			if acc.ID == cfg.OfficialCatalogAccountID {
 				value.missing = false
+			}
+			email := strings.ToLower(strings.TrimSpace(acc.Profile.Email))
+			if acc.Disabled {
+				value.poolLabels[email] = "accountsDisabled"
+			} else if slices.Contains(cfg.AccountPoolRelayConfig.ExcludedAccountIDs, acc.ID) {
+				value.poolLabels[email] = "relayDialogStandbyExcluded"
 			}
 		}
 		value.official = officialModels(svc.GetOfficialCatalog(), cfg.DisabledOfficialCatalogModelIDs)
@@ -148,6 +156,16 @@ func enabledCustom(cfg model.AppConfig) []catalogEntry {
 	return out
 }
 
+func (d *dashboard) currentAccountLabel(addr string) string {
+	label := d.account(addr)
+	if c := d.catalog.Peek(); c != nil {
+		if key := c.poolLabels[strings.ToLower(strings.TrimSpace(addr))]; key != "" {
+			label += " · " + d.T(key)
+		}
+	}
+	return label
+}
+
 func (d *dashboard) accountTiers() kit.AccountTiers {
 	if catalog := d.catalog.Get(); catalog != nil {
 		return catalog.tiers
@@ -185,7 +203,7 @@ func (d *dashboard) catalogLabel() string {
 		parts = append(parts, name)
 	}
 	if h.CatalogAccountEmail != "" {
-		parts = append(parts, d.account(h.CatalogAccountEmail))
+		parts = append(parts, d.currentAccountLabel(h.CatalogAccountEmail))
 	}
 	return strings.Join(append(parts, d.catalogCount(c)), "  ·  ")
 }
@@ -323,7 +341,7 @@ func (d *dashboard) catalogSource(c *catalogState) {
 	if c.missing {
 		account = d.T("catalogHeaderEmptyMissingAccount")
 	} else if h.CatalogAccountEmail != "" {
-		account = d.account(h.CatalogAccountEmail)
+		account = d.currentAccountLabel(h.CatalogAccountEmail)
 		if c.pinned {
 			account += "  ·  " + d.T("catalogHeaderAccountFixed")
 		} else if _, ok := c.tiers[strings.ToLower(h.CatalogAccountEmail)]; !ok {

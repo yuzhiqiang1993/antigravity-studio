@@ -32,6 +32,10 @@ func buildHUDPoolQuota(
 		}
 		if dst.Sidebar.ShowHostAccount {
 			dst.HostAccount = resolveHUDHostAccountEmail(s, ctx, hostType, convID, metrics)
+			if acc := findAccountByEmailReadOnly(s.AccountStore, dst.HostAccount); acc != nil {
+				dst.HostDisabled = acc.Disabled
+				dst.HostExcluded = slices.Contains(cfg.AccountPoolRelayConfig.ExcludedAccountIDs, acc.ID)
+			}
 		}
 		if dst.Sidebar.ShowAccountQuota {
 			dst.HostQuota = buildHUDHostQuotaSummary(s, ctx, hostType, convID, metrics, activeFamily, nowSec)
@@ -92,7 +96,7 @@ func SummarizeHUDPool(accounts []model.AccountInfo, quotas map[string]model.Acco
 	for i := range accounts {
 		acc := &accounts[i]
 		snap, synced := quotas[acc.ID]
-		if excluded[acc.ID] || snap.IsForbidden || snap.IsError || acc.Status == model.AccountStatusExpired ||
+		if acc.Disabled || excluded[acc.ID] || snap.IsForbidden || snap.IsError || acc.Status == model.AccountStatusExpired ||
 			acc.Status == model.AccountStatusError || acc.IsSuspended() || !pool.HasUsableCredential(*acc) {
 			continue
 		}

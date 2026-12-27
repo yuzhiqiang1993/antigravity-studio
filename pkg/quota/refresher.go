@@ -18,6 +18,7 @@ type EventBroadcaster interface {
 type refreshCall struct {
 	directOnly             bool // 独立探测不产生完整额度快照，刷新调用方须等待后再抓取。
 	probe                  bool
+	batchProbe             bool
 	done                   chan struct{}
 	snapshot               *model.AccountQuotaSnapshot
 	probeOutcome           ProbeOutcome
@@ -45,7 +46,8 @@ func NewRefresher(fetcher *Fetcher, accountStore *store.AccountStore, broadcaste
 }
 
 func (r *Refresher) RefreshAccount(ctx context.Context, account model.AccountInfo) (*model.AccountQuotaSnapshot, error) {
-	return r.refresh(ctx, account, 0, time.Time{})
+	snap, _, _, err := r.RefreshSingleSince(ctx, account, time.Time{})
+	return snap, err
 }
 
 // RefreshAccountSince 复用手动任务入队之后已完成的抓取，避免排队期间自动刷新后再补刷。
@@ -64,15 +66,20 @@ func (r *Refresher) RefreshAccountIfDue(ctx context.Context, account model.Accou
 
 // RefreshAccountSinceWithProbe 在执行带/不带推理探针的刷新后，返回快照、探针结论及解封恢复标记。
 func (r *Refresher) RefreshAccountSinceWithProbe(ctx context.Context, account model.AccountInfo, since time.Time) (*model.AccountQuotaSnapshot, ProbeOutcome, bool, error) {
-	return r.refreshWithOutcome(ctx, account, 0, since)
+	return r.refreshWithOutcome(ctx, account, 0, since, false)
+}
+
+// RefreshSingleSince 只有用户明确发起的单号操作才可以刷新已禁用的账号。
+func (r *Refresher) RefreshSingleSince(ctx context.Context, account model.AccountInfo, since time.Time) (*model.AccountQuotaSnapshot, ProbeOutcome, bool, error) {
+	return r.refreshWithOutcome(ctx, account, 0, since, true)
 }
 
 func (r *Refresher) refresh(ctx context.Context, account model.AccountInfo, interval time.Duration, since time.Time) (*model.AccountQuotaSnapshot, error) {
-	snap, _, _, err := r.refreshWithOutcome(ctx, account, interval, since)
+	snap, _, _, err := r.refreshWithOutcome(ctx, account, interval, since, false)
 	return snap, err
 }
 
-func (r *Refresher) refreshWithOutcome(ctx context.Context, account model.AccountInfo, interval time.Duration, since time.Time) (*model.AccountQuotaSnapshot, ProbeOutcome, bool, error) {
+func (r *Refresher) refreshWithOutcome(ctx context.Context, account model.AccountInfo, interval time.Duration, since time.Time, explicit bool) (*model.AccountQuotaSnapshot, ProbeOutcome, bool, error) {
 	if r == nil || r.fetcher == nil {
 		return nil, ProbeOutcome{}, false, fmt.Errorf("quota fetcher not initialized")
 	}
@@ -80,6 +87,10 @@ func (r *Refresher) refreshWithOutcome(ctx context.Context, account model.Accoun
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, ProbeOutcome{}, false, err
+		}
+		// 同号探针可能在等待普通刷新结束。每次重新竞争都要检查，跳过不更新刷新时钟。
+		if !explicit && (account.Disabled || r.accountStore != nil && r.accountStore.IsAccountDisabled(account.ID)) {
+			return nil, ProbeOutcome{}, false, nil
 		}
 		r.mu.Lock()
 		call := r.inFlight[account.ID]
@@ -112,7 +123,7 @@ func (r *Refresher) refreshWithOutcome(ctx context.Context, account model.Accoun
 		r.mu.Unlock()
 		return last.snapshot, last.probeOutcome, last.restoredFromSuspension, last.err
 	}
-	call := &refreshCall{probe: probe, done: make(chan struct{})}
+	call := &refreshCall{probe: probe, batchProbe: probe && !explicit, done: make(chan struct{})}
 	r.inFlight[account.ID] = call
 	r.mu.Unlock()
 	return r.runRefreshCall(ctx, account, call)
@@ -121,10 +132,18 @@ func (r *Refresher) refreshWithOutcome(ctx context.Context, account model.Accoun
 func (r *Refresher) runRefreshCall(ctx context.Context, account model.AccountInfo, call *refreshCall) (*model.AccountQuotaSnapshot, ProbeOutcome, bool, error) {
 	r.emitRefreshState(account.ID)
 
+	var state *inferenceProbeState
 	if call.probe {
-		ctx = WithInferenceProbe(ctx) // 验证证据只属于这一次抓取，不能从上一次调用继承。
+		state = &inferenceProbeState{}
+		if call.batchProbe && r.accountStore != nil {
+			state.skip = func() bool { return r.accountStore.IsAccountDisabled(account.ID) }
+		}
+		ctx = context.WithValue(ctx, inferenceProbeContextKey{}, state)
 	}
 	snap, restored, err := r.fetchAndCommitWithOutcome(ctx, account)
+	if state != nil && state.skipped {
+		call.probe = false // 不用仅有额度的结果替代显式单号探针。
+	}
 	call.snapshot = snap
 	call.restoredFromSuspension = restored
 	call.err = err

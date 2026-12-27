@@ -44,10 +44,18 @@ type Service struct {
 	OnUpstreamOutcome         func(*model.AccountInfo, error)
 }
 
+type refreshOrigin uint8
+
+const (
+	refreshBatch refreshOrigin = iota
+	refreshAutomatic
+	refreshSingle
+)
+
 type quotaRefreshCall struct {
 	probe        bool
 	forceProbe   bool
-	explicit     bool
+	origin       refreshOrigin
 	skipped      bool
 	skipReason   string
 	done         chan struct{}
@@ -131,10 +139,20 @@ func (s *Service) RefreshAll(ctx context.Context) (map[string]model.QuotaRefresh
 }
 
 // quotaCallLocked 要求持有 refreshMu。已完成任务仅保留至本次全刷结束，不是时间缓存。
-func (s *Service) quotaCallLocked(accountID string, probe, forceProbe, explicit bool) (*quotaRefreshCall, bool) {
+func (s *Service) quotaCallLocked(accountID string, probe, forceProbe bool, origin refreshOrigin) (*quotaRefreshCall, bool) {
+	explicit := origin == refreshSingle
 	canReuse := func(call *quotaRefreshCall) bool {
 		if call == nil || (probe && !call.probe) || (forceProbe && !call.forceProbe) || (explicit && call.skipped) {
 			return false
+		}
+		// 等待者不得改变任务来源，尤其不能用普通单刷授权排队中的批量探针。
+		if call.origin != origin {
+			if !explicit || call.origin != refreshBatch || call.probe != probe {
+				return false
+			}
+			if s.accountStore != nil && s.accountStore.IsAccountDisabled(accountID) {
+				return false
+			}
 		}
 		// 其余账号仍在排队时，已完成的探测不能替代用户新发起的单号复核。
 		if explicit && probe {
@@ -147,36 +165,42 @@ func (s *Service) quotaCallLocked(accountID string, probe, forceProbe, explicit 
 		return true
 	}
 	if call := s.refreshCalls[accountID]; canReuse(call) {
-		if explicit {
-			call.explicit = true
-		}
 		return call, false
 	}
 	if !probe && s.refreshAll != nil {
 		if call := s.refreshAll.calls[accountID]; canReuse(call) {
-			if explicit {
-				call.explicit = true
-			}
 			return call, false
 		}
 	}
 	if s.refreshCalls == nil {
 		s.refreshCalls = make(map[string]*quotaRefreshCall)
 	}
-	call := &quotaRefreshCall{probe: probe, forceProbe: forceProbe, explicit: explicit, done: make(chan struct{}), requestedAt: time.Now()}
+	call := &quotaRefreshCall{probe: probe, forceProbe: forceProbe, origin: origin, done: make(chan struct{}), requestedAt: time.Now()}
 	s.refreshCalls[accountID] = call
 	return call, true
 }
 
-func (s *Service) markCallSkippedIfBatch(call *quotaRefreshCall, reason string) bool {
-	s.refreshMu.Lock()
-	defer s.refreshMu.Unlock()
-	if call.explicit {
+func (s *Service) skipRefresh(call *quotaRefreshCall, account model.AccountInfo) bool {
+	if call.origin == refreshSingle {
 		return false
 	}
+	// 登录后的普通补刷可以更新受限快照，但不能绕过本机禁用或触发推理探针。
+	if call.origin == refreshAutomatic && !account.Disabled {
+		return false
+	}
+	reason := s.batchSkipReasonFor(account)
+	if reason == "" {
+		return false
+	}
+	s.markSkipped(call, reason)
+	return true
+}
+
+func (s *Service) markSkipped(call *quotaRefreshCall, reason string) {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
 	call.skipped = true
 	call.skipReason = reason
-	return true
 }
 
 func (s *Service) runQuotaCall(ctx context.Context, account model.AccountInfo, call *quotaRefreshCall, slots chan struct{}, batchJitter, probeBatch bool) {
@@ -189,7 +213,7 @@ func (s *Service) runQuotaCall(ctx context.Context, account model.AccountInfo, c
 		select {
 		case slots <- struct{}{}:
 			if latest, err := s.accountStore.GetAccount(ctx, account.ID); err == nil {
-				if reason := s.batchSkipReasonFor(*latest); reason != "" && s.markCallSkippedIfBatch(call, reason) {
+				if s.skipRefresh(call, *latest) {
 					<-slots
 					break
 				}
@@ -210,16 +234,20 @@ func (s *Service) runQuotaCall(ctx context.Context, account model.AccountInfo, c
 					call.err = err
 				} else if latest.ID != account.ID || !strings.EqualFold(strings.TrimSpace(latest.Profile.Email), strings.TrimSpace(account.Profile.Email)) {
 					call.err = fmt.Errorf("账号 %s 在等待刷新时已换绑", account.ID)
-				} else if reason := s.batchSkipReasonFor(*latest); reason != "" && s.markCallSkippedIfBatch(call, reason) {
-					// 排队或抖动期间账号转为需重登或已封禁，跳过批量上游拉取。
+				} else if s.skipRefresh(call, *latest) {
+					// 排队或抖动期间账号状态发生变化，跳过上游拉取。
 				} else {
-					if call.forceProbe || (call.probe && s.restricted(*latest)) {
-						runCtx := quota.WithInferenceProbe(ctx)
-						call.snapshot, call.probeOutcome, _, call.err = s.Refresher.RefreshAccountSinceWithProbe(runCtx, *latest, call.requestedAt)
-					} else {
-						call.snapshot, call.err = s.Refresher.RefreshAccountSince(ctx, *latest, call.requestedAt)
+					refresh := s.Refresher.RefreshAccountSinceWithProbe
+					if call.origin == refreshSingle {
+						refresh = s.Refresher.RefreshSingleSince
 					}
-					if s.OnUpstreamOutcome != nil && ctx.Err() == nil {
+					if call.forceProbe || (call.probe && s.restricted(*latest)) {
+						ctx = quota.WithInferenceProbe(ctx)
+					}
+					call.snapshot, call.probeOutcome, _, call.err = refresh(ctx, *latest, call.requestedAt)
+					if call.snapshot == nil && call.err == nil {
+						s.markSkipped(call, disabledSkipReason)
+					} else if s.OnUpstreamOutcome != nil && ctx.Err() == nil {
 						s.OnUpstreamOutcome(latest, call.err)
 					}
 				}
@@ -297,7 +325,17 @@ func (s *Service) batchSkipReasonFor(account model.AccountInfo) string {
 	return batchSkipReason(account, snap)
 }
 
+const disabledSkipReason = "账号已手动禁用，仍可单独刷新"
+
+// SkipBatchRefresh 供原生确认框与后台派发共用同一跳过规则。
+func SkipBatchRefresh(account model.AccountInfo, snap *model.AccountQuotaSnapshot) bool {
+	return batchSkipReason(account, snap) != ""
+}
+
 func batchSkipReason(account model.AccountInfo, snap *model.AccountQuotaSnapshot) string {
+	if account.Disabled {
+		return disabledSkipReason
+	}
 	if quota.AccountNeedsReauth(account, snap) {
 		return "账号登录已过期，请重新登录"
 	}
@@ -317,15 +355,21 @@ func (s *Service) restricted(account model.AccountInfo) bool {
 
 // RefreshAfterSignIn 沿用服务的后台上下文，不触发仅显式刷新使用的可用性探针。
 func (s *Service) RefreshAfterSignIn(ctx context.Context, accountID string) error {
-	_, err := s.refreshAccount(ctx, accountID, false, nil)
+	_, err := s.refreshAccount(ctx, accountID, refreshAutomatic, nil)
 	return err
 }
 
-func (s *Service) RefreshAccount(ctx context.Context, accountID string) (*model.QuotaRefreshResult, error) {
-	return s.refreshAccount(ctx, accountID, true, nil)
+// RefreshAfterWake 是唤醒后的自动补刷，不授予手动单刷权限。
+func (s *Service) RefreshAfterWake(ctx context.Context, accountID string) (*model.QuotaRefreshResult, error) {
+	return s.refreshAccount(ctx, accountID, refreshAutomatic, nil)
 }
 
-func (s *Service) refreshAccount(ctx context.Context, accountID string, explicit bool, probeOverride *bool) (*model.QuotaRefreshResult, error) {
+func (s *Service) RefreshAccount(ctx context.Context, accountID string) (*model.QuotaRefreshResult, error) {
+	return s.refreshAccount(ctx, accountID, refreshSingle, nil)
+}
+
+func (s *Service) refreshAccount(ctx context.Context, accountID string, origin refreshOrigin, probeOverride *bool) (*model.QuotaRefreshResult, error) {
+	explicit := origin == refreshSingle
 	if s == nil || s.accountStore == nil || s.Refresher == nil {
 		return nil, fmt.Errorf("quota service not initialized")
 	}
@@ -337,6 +381,10 @@ func (s *Service) refreshAccount(ctx context.Context, accountID string, explicit
 		result := failedQuotaRefresh(*account, nil, err)
 		return &result, err
 	}
+	if !explicit && account.Disabled {
+		result := skippedQuotaRefreshWithReason(*account, disabledSkipReason)
+		return &result, nil
+	}
 	probe := explicit && s.restricted(*account)
 	forceProbe := false
 	if probeOverride != nil {
@@ -344,7 +392,7 @@ func (s *Service) refreshAccount(ctx context.Context, accountID string, explicit
 		forceProbe = *probeOverride
 	}
 	s.refreshMu.Lock()
-	call, owner := s.quotaCallLocked(account.ID, probe, forceProbe, true)
+	call, owner := s.quotaCallLocked(account.ID, probe, forceProbe, origin)
 	s.refreshMu.Unlock()
 	if owner {
 		run := func(parent context.Context) {
@@ -373,6 +421,14 @@ func (s *Service) refreshAccount(ctx context.Context, accountID string, explicit
 		result := failedQuotaRefresh(*account, nil, ctx.Err())
 		return &result, ctx.Err()
 	}
+	if call.skipped {
+		if explicit {
+			// 复用的批量任务在排队期间被跳过，单刷仍应独立执行。
+			return s.refreshAccount(ctx, accountID, origin, probeOverride)
+		}
+		result := skippedQuotaRefreshWithReason(*account, call.skipReason)
+		return &result, nil
+	}
 	if call.err != nil {
 		if call.snapshot != nil {
 			return nil, fmt.Errorf("保存配额失败: %w", call.err)
@@ -398,6 +454,9 @@ func (s *Service) RefreshAccountSince(ctx context.Context, accountID string, sin
 	latest, err := s.accountStore.GetAccount(ctx, accountID)
 	if err != nil || latest == nil {
 		return nil, fmt.Errorf("account not found: %s", accountID)
+	}
+	if latest.Disabled {
+		return nil, nil
 	}
 	return s.Refresher.RefreshAccountSince(ctx, *latest, since)
 }

@@ -251,6 +251,8 @@
     cfgHideSidebar: "Скрыть карточку",
     cfgContentLabel: "Что показывать",
     cfgItemPool: "Пул",
+    hostDisabled: "Отключён",
+    hostExcluded: "Исключён",
     cfgItemHost: "Клиент",
     cfgItemHostQuota: "Квота",
     cfgFamilyLabel: "Семейство",

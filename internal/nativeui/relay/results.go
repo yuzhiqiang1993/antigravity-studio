@@ -464,8 +464,8 @@ func (w *waking) startQuick(q *quickWake) {
 			// 先展示调用结果，再同步该账号额度。同步期间唤醒已经结束，停止按钮不再有效。
 			refreshFailed := errors.New(w.T("accountsQuotaFetchFailed"))
 			w.Do("relay.quick.refresh."+id, func() error {
-				refresh, err := svc.RefreshAccountQuota(id)
-				if err != nil || refresh == nil || !refresh.Success {
+				refresh, err := svc.RefreshQuotaAfterWake(id)
+				if err != nil || refresh == nil || (!refresh.Success && !refresh.Skipped) {
 					return refreshFailed
 				}
 				return nil

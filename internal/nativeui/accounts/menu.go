@@ -265,6 +265,13 @@ func (v *page) managementItems(m *ui.MenuParts, e *entry) {
 			}
 		}
 		v.cardAction(m, "accountsSwitchDialogTitle", func() { kit.Icon("repeat", 14) }, func() { v.switchAccount(e) }).Disabled(func() bool { return v.Busy("switch") })
+		action := "accountsDisabledDisable"
+		if e.Disabled {
+			action = "accountsDisabledEnable"
+		}
+		v.cardAction(m, action, func() { kit.Icon("power", 14).Style(s.TextColor(warn), s.When(e.Disabled, s.TextColor(good))) }, func() {
+			v.setDisabled(e, !e.Disabled)
+		}).Disabled(func() bool { return v.Busy("disabled:" + e.ID) })
 		v.cardAction(m, "accountsResetRTAction", func() { kit.Icon("rotate-ccw", 14).Style(s.TextColor(bad.Alpha(.85))) }, func() {
 			v.resetRT(e)
 		}).Disabled(func() bool { return v.Busy("revoke:" + e.ID) })

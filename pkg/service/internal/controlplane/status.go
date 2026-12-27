@@ -44,6 +44,7 @@ func BuildControlAccounts(s *Service) []model.ControlAccountSummary {
 			IsActive:            acc.IsActive,
 			HasUsableCredential: acc.HasUsableCredential,
 			HasRefreshToken:     acc.HasRefreshToken,
+			Disabled:            acc.Disabled,
 			ExcludedFromPool:    excluded[acc.ID],
 			IsPinned:            acc.IsPinned,
 			UltraTier:           acc.UltraTier,

@@ -773,10 +773,10 @@ test('左侧边栏仅展示账号池与宿主账号/宿主额度，输入框照�
   // 隐私模式下宿主邮箱自动脱敏；旧快照缺 host_quota 且发生跨号接力时绝不误用接力号额度。
   env.window.__studioOnMetricsUpdate({
     ...payload, updated_at: 9000, privacy_mode: true,
-    pool_quota: { ...payload.pool_quota, host_quota: undefined },
+    pool_quota: { ...payload.pool_quota, host_quota: undefined, host_disabled: true },
   });
   env.flushRAF();
-  assert.match(panel.querySelector('.agy-studio-hud-sb-row-host').textContent, /宿主.*hos\*\*\*er@gmail\.com/);
+  assert.match(panel.querySelector('.agy-studio-hud-sb-row-host').textContent, /宿主.*已禁用.*hos\*\*\*er@gmail\.com/);
   assert.equal(panel.querySelector('.agy-studio-hud-sb-quota-btn').classList.contains('is-hidden'), true);
 
   // BYOK 路由下左侧卡片继续完整展示账号池、宿主账号与宿主额度；输入框继续完整展示 Magpie 与模型名。

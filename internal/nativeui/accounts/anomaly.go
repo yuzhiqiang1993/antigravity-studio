@@ -85,7 +85,7 @@ func resolveAnomalyView(e *entry) anomalyView {
 func (v *page) anomalyDialog(e *entry) {
 	info := resolveAnomalyView(e)
 	watcher := newUnlockWatcher(e)
-	canWatch := e.issue == "accountsBadgeRestricted"
+	canWatch := !e.Disabled && e.issue == "accountsBadgeRestricted"
 	var envChoice *browserChoice
 	openTarget := func() *model.BrowserLaunchTarget {
 		if envChoice != nil {

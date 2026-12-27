@@ -172,7 +172,7 @@ func (s *StickySessionAccountSelector) importPersistedBindings(bindings []Persis
 	}
 }
 
-func (s *servingMapStore) importServingMap(entries map[string]string, validAccountIDs map[string]bool) {
+func (s *servingMapStore) importServingMap(entries map[string]string, validAccountIDs, targetIDs map[string]bool) {
 	if s == nil || len(entries) == 0 {
 		return
 	}
@@ -183,7 +183,7 @@ func (s *servingMapStore) importServingMap(entries map[string]string, validAccou
 		if hostID == "" || servingID == "" || hostID == servingID {
 			continue
 		}
-		if validAccountIDs != nil && (!validAccountIDs[hostID] || !validAccountIDs[servingID]) {
+		if validAccountIDs != nil && (!validAccountIDs[hostID] || !targetIDs[servingID]) {
 			continue
 		}
 		if _, exists := s.serving[k]; !exists {
@@ -192,29 +192,31 @@ func (s *servingMapStore) importServingMap(entries map[string]string, validAccou
 	}
 }
 
-func (p *AccountPool) validAccountIDSet() map[string]bool {
-	accounts := p.getAccountsReadOnly()
+// 禁用账号可作为宿主和冷却记录的归属，不能恢复为执行号。
+func runtimeAccountIDs(accounts []model.AccountInfo) (valid, targets map[string]bool) {
 	if len(accounts) == 0 {
-		return nil
+		return nil, nil
 	}
-	ids := make(map[string]bool, len(accounts))
-	for i := range accounts {
-		if accounts[i].ID != "" {
-			ids[accounts[i].ID] = true
+	valid = make(map[string]bool, len(accounts))
+	targets = make(map[string]bool, len(accounts))
+	for _, acc := range accounts {
+		if acc.ID != "" {
+			valid[acc.ID] = true
+			targets[acc.ID] = !acc.Disabled
 		}
 	}
-	return ids
+	return valid, targets
 }
 
 // ExportRuntimeState 导出当前账号池可跨重启恢复的轻量调度状态快照。
 func (p *AccountPool) ExportRuntimeState() PoolRuntimeState {
 	now := time.Now()
-	validIDs := p.validAccountIDSet()
+	validIDs, targetIDs := runtimeAccountIDs(p.getAccountsReadOnly())
 	cooldowns, versions := p.cooldownTracker.exportPersistedState(now, validIDs)
 
 	var stickyBindings []PersistedStickyBinding
 	if sticky := p.GetStickySelector(); sticky != nil {
-		stickyBindings = sticky.exportPersistedBindings(validIDs, maxPersistedStickyBindings)
+		stickyBindings = sticky.exportPersistedBindings(targetIDs, maxPersistedStickyBindings)
 	}
 
 	var failoverServing map[string]string
@@ -224,7 +226,7 @@ func (p *AccountPool) ExportRuntimeState() PoolRuntimeState {
 			failoverServing = make(map[string]string, len(raw))
 			for k, v := range raw {
 				hostID, _ := splitServingKey(k)
-				if validIDs == nil || (validIDs[hostID] && validIDs[v]) {
+				if validIDs == nil || (validIDs[hostID] && targetIDs[v]) {
 					failoverServing[k] = v
 				}
 			}
@@ -249,18 +251,17 @@ func (p *AccountPool) ImportRuntimeState(state PoolRuntimeState) {
 	if state.Version != poolRuntimeStateVersion {
 		return
 	}
-	validIDs := p.validAccountIDSet()
-	now := time.Now()
-
-	p.selectorMu.Lock()
+	accounts := p.lockSelectionAccounts()
 	defer p.selectorMu.Unlock()
+	validIDs, targetIDs := runtimeAccountIDs(accounts)
+	now := time.Now()
 
 	p.cooldownTracker.importPersistedState(now, state.Cooldowns, state.ExhaustedVersions, validIDs)
 	if sticky := p.GetStickySelector(); sticky != nil {
-		sticky.importPersistedBindings(state.StickyBindings, validIDs)
+		sticky.importPersistedBindings(state.StickyBindings, targetIDs)
 	}
 	if failover, ok := p.selectors.Get(model.StrategyFailoverRelay).(*FailoverRelayAccountSelector); ok && failover != nil {
-		failover.importServingMap(state.FailoverServing, validIDs)
+		failover.importServingMap(state.FailoverServing, validIDs, targetIDs)
 	}
 }
 

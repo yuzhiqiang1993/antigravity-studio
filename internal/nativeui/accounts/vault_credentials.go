@@ -33,7 +33,8 @@ func (b *vaultView) startCodeClock() {
 
 type bookRow struct {
 	service.PasswordEntry
-	note string
+	note     string
+	disabled bool
 }
 
 // 账号列表决定主表顺序。独立保存或已从 Studio 移除的条目仍能在末尾访问。
@@ -62,7 +63,7 @@ func bookRows(data *snapshot, entries []service.PasswordEntry, query, target str
 			e.Email = a.Profile.Email
 			e.AccountID = a.ID
 			// 同邮箱账号共用 Studio 备注，清空后也保持为空。
-			add(bookRow{PasswordEntry: e, note: value(a.CustomNote)})
+			add(bookRow{PasswordEntry: e, note: value(a.CustomNote), disabled: a.Disabled})
 		}
 	}
 	for _, e := range entries {
@@ -124,6 +125,9 @@ func (b *vaultView) accountRow(row bookRow, narrow bool) {
 			ui.Column().Style(bookEmail, s.Gap(3)).Children(func() {
 				b.copyField(e, "vaultCopyEmail", e.Email)
 				ui.Row().Style(line, s.Gap(5)).Children(func() {
+					if row.disabled {
+						ui.Text(b.T(disabledKey)).Style(kit.StatusTone(warn), s.FontSize(10), s.FontWeight(s.Semibold), s.Padding(1, 4), s.Radius(4), s.NoShrink(true), s.SingleLine(true))
+					}
 					if e.AccountID == "" || vaultMatch(b.data.Peek(), e.Email) != e.AccountID {
 						ui.Text(b.T("vaultLocal")).Style(secondary, s.FontSize(11), s.NoShrink(true))
 					}

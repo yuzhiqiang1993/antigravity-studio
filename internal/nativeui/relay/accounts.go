@@ -23,7 +23,7 @@ type member struct {
 	host, canWake, hasQuota, hasClaude bool
 	claudeStatus                       model.ProviderStatus
 	ultraTier                          model.UltraTier
-	quotaError, advanced, geminiOnly   bool
+	quotaError                         bool
 	gemini, claude                     quotaView
 }
 
@@ -41,14 +41,13 @@ func makeMember(a model.AccountInfo, snap *model.AccountQuotaSnapshot) member {
 	m.search = strings.ToLower(strings.Join([]string{m.email, a.Profile.Name, m.note, strings.Join(a.Tags, " ")}, " "))
 	m.tier, m.group = tierKeys(a, snap)
 	m.issue = memberIssue(a, snap)
-	if snap != nil {
-		m.advanced = snap.EffectiveAdvancedModelsCohort()
-		m.geminiOnly = !m.advanced && snap.ProChannelTier == model.ProChannelPromoGemini
-	}
 	if m.issue != "" || m.quotaError {
 		m.group = "accountsTierGroupUnavailable"
 	} else if snap == nil {
 		m.group = "accountsTierGroupUnknown"
+	}
+	if a.Disabled {
+		m.issue = "accountsDisabled"
 	}
 	if snap != nil && !snap.IsForbidden && !snap.IsError {
 		now := time.Now().Unix()
@@ -73,35 +72,26 @@ func memberIssue(a model.AccountInfo, q *model.AccountQuotaSnapshot) string {
 		return "accountsModelAccountError"
 	case q != nil && q.IsForbidden:
 		return "accountsModelDisabled"
-	case q != nil && q.IsError && q.ErrorMessage != nil:
-		// 短暂的拉取失败不会使仍可刷新的凭据失效。
-		if a.HasRefreshToken && model.IsPermanentTokenRefreshMessage(*q.ErrorMessage) || !a.HasRefreshToken && model.IsCredentialFailureMessage(*q.ErrorMessage) {
-			return "relayDialogStandbyInvalidToken"
-		}
+	case !a.Disabled && !service.EligibleRelayMember(a, q):
+		return "relayDialogStandbyInvalidToken"
 	}
 	return ""
 }
 
 func tierKeys(a model.AccountInfo, q *model.AccountQuotaSnapshot) (string, string) {
-	switch model.ResolveBaseAccountTier(a, q) {
-	case model.TierUltra:
-		plan, _, known := model.ResolveEffectivePlanTier(a, q)
-		if !known {
-			return "accountsTierUltra", "accountsTierGroupUltra"
+	key := kit.ResolveAccountTierKey(a, q)
+	switch key {
+	case model.PlanTierUltra5x, model.PlanTierUltra20x:
+		if _, _, known := model.ResolveEffectivePlanTier(a, q); !known {
+			key = model.TierUltra
 		}
-		if plan == model.PlanTierUltra20x {
-			return "accountsTierUltra20x", "accountsTierGroupUltra"
-		}
-		return "accountsTierUltra5x", "accountsTierGroupUltra"
-	case model.TierPro:
-		return "accountsTierPro", "accountsTierGroupPro"
-	case model.TierEnterprise:
-		return "accountsTierEnterprise", "accountsTierGroupPro"
+		return key, "accountsTierGroupUltra"
+	case model.TierFree:
+		return key, "accountsTierGroupFree"
+	case "":
+		return key, "accountsTierGroupUnknown"
 	default:
-		if q == nil && a.Profile.Tier == "" {
-			return "accountsTierGroupUnknown", "accountsTierGroupUnknown"
-		}
-		return "accountsTierFree", "accountsTierGroupFree"
+		return key, "accountsTierGroupPro"
 	}
 }
 
@@ -110,24 +100,10 @@ var tierOrder = []string{"accountsTierGroupUltra", "accountsTierGroupPro", "acco
 // 只有候选配置和额度面板按套餐展示。筛查和唤醒遵循账号快照原始顺序。
 func compareMembers(a, b member) int {
 	rank := func(m member) int {
-		switch {
-		case m.issue != "":
+		if m.issue != "" {
 			return 7
-		case m.tier == "accountsTierUltra20x":
-			return 0
-		case m.tier == "accountsTierUltra5x" || m.tier == "accountsTierUltra":
-			return 1
-		case m.tier == "accountsTierEnterprise":
-			return 2
-		case m.tier != "accountsTierPro":
-			return 6
-		case m.advanced:
-			return 3
-		case m.geminiOnly:
-			return 5
-		default:
-			return 4
 		}
+		return kit.TierRank(m.tier)
 	}
 	if order := cmp.Compare(rank(a), rank(b)); order != 0 {
 		return order

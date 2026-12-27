@@ -26,6 +26,9 @@ func TestAccountStore_ApplySyncedAccounts_PreservesLocalInvariants(t *testing.T)
 	if err != nil {
 		t.Fatalf("SaveAccount primary: %v", err)
 	}
+	if err := as.SetAccountDisabled(primaryAcc.ID, true); err != nil {
+		t.Fatal(err)
+	}
 	if err := as.UpdateCloudCodeProjectID(primaryAcc, "verified-local-project"); err != nil {
 		t.Fatalf("UpdateCloudCodeProjectID: %v", err)
 	}
@@ -54,6 +57,7 @@ func TestAccountStore_ApplySyncedAccounts_PreservesLocalInvariants(t *testing.T)
 			},
 			{
 				ID:                 "acc_added_remote",
+				Disabled:           true,
 				Profile:            model.AccountProfile{Email: "added@example.com", Name: "Added", Tier: model.TierPro},
 				Tokens:             model.OAuthTokens{RefreshToken: "1//added-rt"},
 				CloudCodeProjectID: "should-be-cleared",
@@ -79,6 +83,9 @@ func TestAccountStore_ApplySyncedAccounts_PreservesLocalInvariants(t *testing.T)
 	if mainAcc.ID != "acc_local_primary" || !mainAcc.IsActive {
 		t.Fatalf("expected local ID & active state preserved, got id=%s active=%v", mainAcc.ID, mainAcc.IsActive)
 	}
+	if !mainAcc.Disabled {
+		t.Fatal("remote metadata cleared local disabled flag")
+	}
 	if mainAcc.CloudCodeProjectID != "verified-local-project" {
 		t.Fatalf("expected local CloudCodeProjectID preserved, got %q", mainAcc.CloudCodeProjectID)
 	}
@@ -94,7 +101,7 @@ func TestAccountStore_ApplySyncedAccounts_PreservesLocalInvariants(t *testing.T)
 
 	// 验证新增账号清除了外来 project ID 与代理
 	addedAcc := as.GetAccountByEmail("added@example.com")
-	if addedAcc == nil || addedAcc.CloudCodeProjectID != "" || addedAcc.ProxyConfig != nil || addedAcc.IsActive {
+	if addedAcc == nil || addedAcc.Disabled || addedAcc.CloudCodeProjectID != "" || addedAcc.ProxyConfig != nil || addedAcc.IsActive {
 		t.Fatalf("added account did not strip untrusted fields: %+v", addedAcc)
 	}
 

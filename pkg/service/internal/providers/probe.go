@@ -214,7 +214,7 @@ func resolveOfficialTestAccount(accountStore *store.AccountStore, accounts []mod
 		excluded[id] = true
 	}
 	isHealthy := func(acc model.AccountInfo, allowExcluded bool) bool {
-		if acc.IsSuspended() || acc.Status == model.AccountStatusExpired {
+		if acc.Disabled || acc.IsSuspended() || acc.Status == model.AccountStatusExpired {
 			return false
 		}
 		if !allowExcluded && excluded[acc.ID] {
@@ -237,7 +237,7 @@ func resolveOfficialTestAccount(accountStore *store.AccountStore, accounts []mod
 			return &accounts[i], false
 		}
 	}
-	if len(accounts) > 0 && !accounts[0].IsSuspended() {
+	if len(accounts) > 0 && !accounts[0].Disabled && !accounts[0].IsSuspended() {
 		return &accounts[0], false
 	}
 	return nil, false

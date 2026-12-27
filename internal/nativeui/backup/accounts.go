@@ -57,26 +57,8 @@ func accountRows(accounts []model.AccountInfo, quotas map[string]model.AccountQu
 }
 
 func tier(acc model.AccountInfo, snap *model.AccountQuotaSnapshot) (string, int) {
-	switch model.ResolveBaseAccountTier(acc, snap) {
-	case model.TierUltra:
-		plan, _, _ := model.ResolveEffectivePlanTier(acc, snap)
-		if plan == model.PlanTierUltra20x {
-			return "accountsTierUltra20x", 0
-		}
-		return "accountsTierUltra5x", 1
-	case model.TierEnterprise:
-		return "accountsTierEnterprise", 2
-	case model.TierPro:
-		if snap.EffectiveAdvancedModelsCohort() {
-			return "accountsTierPro", 3
-		}
-		if snap != nil && snap.ProChannelTier == model.ProChannelPromoGemini {
-			return "accountsTierPro", 5
-		}
-		return "accountsTierPro", 4
-	default:
-		return "accountsTierFree", 6
-	}
+	key := cmp.Or(kit.ResolveAccountTierKey(acc, snap), model.TierFree)
+	return key, kit.TierRank(key)
 }
 
 func compareAccount(a, b accountRow) int {
@@ -339,7 +321,7 @@ func (w *workspace) account(r accountRow, scope model.SyncScopeConfig, preview b
 		})
 		ui.Row().Style(accountCell(31, 28, 12, 12), s.Gap(8)).Children(func() {
 			if r.tier != "" {
-				w.tierBadge(r)
+				kit.DrawTierBadge(w.Page, r.tier, true)
 			}
 			if !w.Private && r.tags != "" {
 				tags := strings.Split(r.tags, " · ")

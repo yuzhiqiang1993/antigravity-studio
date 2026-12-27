@@ -97,7 +97,7 @@ func (p *AccountPool) AcquireRetryLease(accountID string, dCtx model.AccountDeci
 		return nil, false
 	}
 	quotas := p.getQuotas()
-	p.selectorMu.Lock()
+	accounts = p.lockSelectionAccounts()
 	defer p.selectorMu.Unlock()
 	cfg := p.getRelayConfigForAccounts(accounts)
 	if !cfg.Enabled {

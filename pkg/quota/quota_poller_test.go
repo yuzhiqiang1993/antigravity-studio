@@ -673,6 +673,7 @@ func TestQuotaPoller_SkipsSuspendedAndRevokedAccounts(t *testing.T) {
 	accounts := []model.AccountInfo{
 		{ID: "acc-tos", Status: model.AccountStatusError, LastErrorMessage: &tosMsg, Tokens: model.OAuthTokens{AccessToken: "tok"}},
 		{ID: "acc-expired", Status: model.AccountStatusExpired, Tokens: model.OAuthTokens{AccessToken: "tok"}},
+		{ID: "acc-disabled", Disabled: true, Status: model.AccountStatusActive, Tokens: model.OAuthTokens{AccessToken: "disabled"}},
 		{ID: "acc-transient", Status: model.AccountStatusActive, LastErrorMessage: &transientMsg, Tokens: model.OAuthTokens{AccessToken: "tok"}},
 	}
 	if err := accountStore.SaveAccounts(accounts); err != nil {
@@ -710,6 +711,12 @@ func TestQuotaPoller_SkipsSuspendedAndRevokedAccounts(t *testing.T) {
 	}
 	poller := NewQuotaPoller(NewFetcher(nil, nil, network.NewRegistry(), fixtureUserAgent), accountStore, configStore, nil, nil)
 
+	if state := poller.RefreshState("acc-disabled"); state.AutoRefreshEnabled || state.NextRefreshAt != 0 {
+		t.Fatalf("disabled account still scheduled: %+v", state)
+	}
+	if poller.refreshDueAccount(context.Background(), "acc-disabled", false, time.Now()) {
+		t.Fatal("queued catalog refresh ran after disabling account")
+	}
 	if got := poller.RefreshState("acc-tos").NextRefreshAt; got != 0 {
 		t.Fatalf("ToS account NextRefreshAt = %d, want 0", got)
 	}

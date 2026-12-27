@@ -87,7 +87,7 @@ func selectUsableOptimizeAccounts(
 	ranked := make([]rankedAcc, 0, len(list)+1)
 	rank := 0
 	add := func(acc *model.AccountInfo, isPrimary bool) {
-		if !isUsableAccountToken(acc) || acc.Status == model.AccountStatusError {
+		if !isUsableAccountToken(acc) || acc.Disabled || acc.Status == model.AccountStatusError {
 			return
 		}
 		key := strings.TrimSpace(acc.ID)

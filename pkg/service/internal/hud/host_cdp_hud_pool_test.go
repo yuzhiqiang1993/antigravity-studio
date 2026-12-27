@@ -16,7 +16,7 @@ func TestHUDPoolQuotaUsesNetWeightedWindows(t *testing.T) {
 	}}
 	accounts := []model.AccountInfo{}
 	quotas := map[string]model.AccountQuotaSnapshot{}
-	for _, id := range []string{"pro", "ultra", "free", "excluded", "invalid", "locked"} {
+	for _, id := range []string{"pro", "ultra", "free", "excluded", "invalid", "locked", "disabled"} {
 		accounts = append(accounts, model.AccountInfo{ID: id, Profile: model.AccountProfile{Email: id + "@example.test"}, Tokens: model.OAuthTokens{RefreshToken: "private"}})
 		quotas[id] = model.AccountQuotaSnapshot{Tier: model.TierPro, Groups: []model.QuotaGroup{
 			{Family: "gemini", Buckets: []model.ModelQuotaInfo{
@@ -29,6 +29,7 @@ func TestHUDPoolQuotaUsesNetWeightedWindows(t *testing.T) {
 	}
 	accounts[1].UltraTier = "5x"
 	accounts[4].Tokens = model.OAuthTokens{}
+	accounts[6].Disabled = true
 	ultra := quotas["ultra"]
 	ultra.PaidTierID = "g1-ultra-tier"
 	ultra.Groups = append(ultra.Groups, model.QuotaGroup{Family: "claude", Buckets: []model.ModelQuotaInfo{{Window: "5h", RemainingFraction: .0201}}})
@@ -101,6 +102,9 @@ func TestHUDPoolQuotaAvailableAcrossAllRoutes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := accounts.SetAccountDisabled("host", true); err != nil {
+		t.Fatal(err)
+	}
 	deps := &Deps{ConfigStore: cfg, AccountStore: accounts}
 	nowSec := time.Now().Unix()
 	official := &model.ComposerHUDRoutingMetrics{
@@ -131,7 +135,7 @@ func TestHUDPoolQuotaAvailableAcrossAllRoutes(t *testing.T) {
 		}
 		if tc.hasHost {
 			// 无论官方跨号接力还是 BYOK，左侧始终只下发宿主账号及其本人的真实配额，不混入接力号配额。
-			if got.HostAccount != "host@example.test" {
+			if !got.HostDisabled || got.HostExcluded || got.HostAccount != "host@example.test" || got.Families[0].Members != 1 {
 				t.Fatalf("%s HostAccount=%q want host@example.test", tc.name, got.HostAccount)
 			}
 			if got.HostQuota == nil || got.HostQuota.IsRelayed || got.HostQuota.AccountEmail != "host@example.test" ||

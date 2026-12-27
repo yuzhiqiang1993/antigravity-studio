@@ -103,7 +103,7 @@ func (v *page) refreshCountdown(e *entry, compact, busy bool) {
 	if !exists && !busy {
 		return
 	}
-	scheduled := state.AutoRefreshEnabled && state.NextRefreshAt > 0
+	scheduled := !e.Disabled && state.AutoRefreshEnabled && state.NextRefreshAt > 0
 	ui.Row().Style(s.Gap(4), s.FontSize(10), s.NoShrink(true), s.When(compact, s.Padding(0, 6), s.Height(18), s.Radius(6), s.Background(s.Palette.Border.Alpha(.24))),
 		s.When(busy || state.IsActive, s.TextColor(s.Palette.Accent)), s.When(state.LastError != "", s.TextColor(warn))).Children(func() {
 		if !busy && !scheduled {
@@ -115,7 +115,7 @@ func (v *page) refreshCountdown(e *entry, compact, busy bool) {
 			switch {
 			case busy:
 				return v.T("accountsQuotaRefreshRunning")
-			case !state.AutoRefreshEnabled:
+			case e.Disabled || !state.AutoRefreshEnabled:
 				return v.T("accountsQuotaRefreshManual")
 			case !scheduled:
 				return v.T("accountsQuotaRefreshPaused")
@@ -213,7 +213,7 @@ func (v *page) cardActions(e *entry, compact bool, result ui.Reader[operation], 
 				return v.T("accountsAnomalySuspendedRefreshHint")
 			}
 			return v.T("accountsRefreshThisTooltip")
-		}).Disabled(func() bool { return busy() || v.Busy("refresh") }).OnClick(func() { v.refreshDialog(e) }).Children(func() {
+		}).Disabled(func() bool { return busy() || !e.Disabled && v.Busy("refresh") }).OnClick(func() { v.refreshDialog(e) }).Children(func() {
 			feedbackIcon(false, busy, func() { actionIcon(kit.Icon("refresh-cw", icon)) })
 		})
 		trigger := button("accountsMoreActionsTooltip").Children(func() { actionIcon(kit.Icon("ellipsis-vertical", icon)) })

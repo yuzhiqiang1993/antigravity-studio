@@ -239,7 +239,7 @@ func CanServeModelFamily(acc model.AccountInfo, snap *model.AccountQuotaSnapshot
 
 // AccountSupportsModel 判断账号在当前凭据与配额快照下是否具备指定官方模型的访问资格（不含额度门槛与冷却）。
 func AccountSupportsModel(identities *store.OfficialIdentityRegistry, acc model.AccountInfo, snap *model.AccountQuotaSnapshot, modelID string, poolQuotas map[string]model.AccountQuotaSnapshot) bool {
-	return passStage2Credential(acc, snap) &&
+	return hasValidCredential(acc, snap) &&
 		passStage1ProviderMatch(acc, snap, modelID) &&
 		passModelSupport(identities, snap, modelID, poolQuotas)
 }
@@ -273,6 +273,10 @@ func passStage1ProviderMatch(acc model.AccountInfo, snap *model.AccountQuotaSnap
 }
 
 func passStage2Credential(acc model.AccountInfo, snap *model.AccountQuotaSnapshot) bool {
+	return !acc.Disabled && hasValidCredential(acc, snap)
+}
+
+func hasValidCredential(acc model.AccountInfo, snap *model.AccountQuotaSnapshot) bool {
 	if acc.Status != model.AccountStatusActive && acc.Status != "" {
 		return false
 	}

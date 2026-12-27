@@ -176,7 +176,7 @@ func TestOfficialUnauthorizedPoolRecovery(t *testing.T) {
 
 func TestOfficialUnauthorizedRefreshRechecksEligibility(t *testing.T) {
 	for _, strategy := range []model.AccountSelectionStrategy{model.StrategyStickySession, model.StrategyRoundRobin, model.StrategyFailoverRelay, model.StrategyResetFirst} {
-		for _, condition := range []string{"eligible", "excluded", "cooldown", "restricted", "eligible-backup", "disabled-during-refresh", "strategy-changed"} {
+		for _, condition := range []string{"eligible", "excluded", "cooldown", "restricted", "eligible-backup", "disabled-account", "disabled-during-refresh", "strategy-changed"} {
 			t.Run(string(strategy)+"/"+condition, func(t *testing.T) {
 				s := newOfficialRecoverySandbox(t, strategy)
 				var attempts []string
@@ -217,6 +217,10 @@ func TestOfficialUnauthorizedRefreshRechecksEligibility(t *testing.T) {
 						t.Fatal(err)
 					}
 					switch condition {
+					case "disabled-account":
+						if err := s.accountStore.SetAccountDisabled("primary", true); err != nil {
+							t.Fatal(err)
+						}
 					case "cooldown":
 						s.accountPool.MarkCooldown("primary", time.Hour, "claude")
 					case "restricted":

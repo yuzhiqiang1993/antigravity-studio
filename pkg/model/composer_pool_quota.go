@@ -64,6 +64,8 @@ type ComposerHUDPoolQuota struct {
 	Sidebar      *ComposerHUDSidebarConfig `json:"sidebar,omitempty"`
 	ActiveFamily string                    `json:"active_family,omitempty"`
 	HostAccount  string                    `json:"host_account,omitempty"`
+	HostDisabled bool                      `json:"host_disabled,omitempty"`
+	HostExcluded bool                      `json:"host_excluded,omitempty"`
 	HostQuota    *ComposerHUDQuotaSummary  `json:"host_quota,omitempty"`
 	Threshold    int                       `json:"threshold"`
 	Families     []ComposerHUDPoolFamily   `json:"families,omitempty"`

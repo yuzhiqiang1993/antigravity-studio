@@ -15,6 +15,9 @@ import (
 )
 
 func (v *page) runtimeLabel(e *entry, family string) (string, bool) {
+	if e.Disabled {
+		return "", false
+	}
 	activity := v.serving.Get()
 	for _, a := range activity.assignments {
 		group := a.SchedulingGroup
@@ -170,6 +173,15 @@ func (v *page) identity(e *entry, pref preferences) {
 		email := cmp.Or(e.Profile.Email, e.ID)
 		text := s.Of(s.SingleLine(true), s.MinWidth(0), s.Shrink(1), s.FontWeight(s.Semibold), s.FontSize(14), s.When(pref.compact, s.FontSize(13)))
 		ui.Row().Style(stretch).Children(func() { v.emailButton(email, text) })
+		if e.Disabled || e.excluded {
+			key := "relayDialogStandbyExcluded"
+			if e.Disabled {
+				key = disabledKey
+			}
+			ui.Text(v.T(key)).Style(s.FontSize(10.5), s.FontWeight(s.Semibold), s.Padding(2, 6), s.Radius(5),
+				s.SingleLine(true), s.MaxWidth(88), s.TextColor(s.Palette.TextMuted), s.Background(s.Palette.Border.Alpha(.28)),
+				s.When(e.Disabled, kit.StatusTone(warn), s.BorderWidth(1), s.FontWeight(s.Bold))).TooltipTruncated()
+		}
 		if e.login != "" {
 			key := "accountsHostBadgeCurrent"
 			if pref.compact || len([]rune(v.T(key))) > 12 {
@@ -265,6 +277,9 @@ func (v *page) statusDot(e *entry, tab int) {
 		if e.issue != "" {
 			return e.issue
 		}
+		if e.Disabled {
+			return "accountsDisabled"
+		}
 		if v.sessionCount(e, []string{gemini, claude}[tab]) > 0 {
 			return "accountsModelUsing"
 		}
@@ -288,6 +303,8 @@ func (v *page) statusDot(e *entry, tab int) {
 			color = familyAccent(tab)
 		case "accountsModelAvailable":
 			color = good
+		case disabledKey:
+			color = warn
 		default:
 			if e.issue != "" {
 				color = bad

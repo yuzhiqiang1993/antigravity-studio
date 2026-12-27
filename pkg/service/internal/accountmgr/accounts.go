@@ -131,6 +131,25 @@ func (s *Service) afterEdit(err error) error {
 	return err
 }
 
+// SetAccountDisabled 在本机落盘后重算调度和轮询，不会自动开启已关闭的调度。
+func (s *Service) SetAccountDisabled(id string, disabled bool) error {
+	if err := s.Accounts.SetAccountDisabled(id, disabled); err != nil {
+		return err
+	}
+	if s.Pool != nil {
+		s.Pool.AccountAvailabilityChanged(id, disabled)
+	}
+	s.EnforceRelay()
+	if s.RefreshScheduling != nil {
+		s.RefreshScheduling()
+	}
+	if s.Quotas != nil {
+		s.Quotas.EmitQuotaRefreshState(id)
+	}
+	s.emitStoreChanged()
+	return nil
+}
+
 // TogglePinAccount 切换账号的置顶状态
 func (s *Service) TogglePinAccount(id string) error {
 	return s.afterEdit(s.Accounts.TogglePinAccount(id))
