@@ -171,7 +171,7 @@ func printRootHelp(w io.Writer) {
   status               查看网关、四个宿主、脱敏账号额度、BYOK 与 HUD 全局状态
   doctor               网络体检、启动链路校验与脱敏异常日志排障 [--host app|ide|vscode|cli]
   failure              本机排查指定或最近的失败记录 [--id ID] [--host app|ide|vscode|cli] [--model ID]
-  issue                预览脱敏反馈，不会发布 [--id ID] 或 --title TEXT --body TEXT [--repo studio|themes]
+  issue                预览脱敏反馈，不会发布 [--id ID] 或 --title TEXT (--body TEXT|--body-file PATH|--body-stdin) [--repo studio|themes]
   verify               查指定客户端实际成功请求与脱敏执行账号 --host HOST [--model ID] [--since 毫秒]
   maintenance          本机维护检查 [--storage | --preview-sync | --check-update | --open-update]
   usage                用量、费用与时延 [--days 1|7|30] [--host HOST] [--model ID]

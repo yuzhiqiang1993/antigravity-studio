@@ -371,14 +371,66 @@ func proxyPassword(env string, fromStdin bool, in io.Reader) (string, error) {
 	return strings.TrimRight(line, "\r\n"), nil
 }
 
+func readIssueBodyText(in io.Reader, source string) (string, error) {
+	if in == nil {
+		return "", fmt.Errorf("未收到 %s 内容", source)
+	}
+	const limit = 64 << 10
+	data, err := io.ReadAll(io.LimitReader(in, limit+1))
+	if err != nil {
+		return "", fmt.Errorf("读取 %s 失败: %w", source, err)
+	}
+	if len(data) > limit {
+		return "", fmt.Errorf("%s 内容过长，请精简至 6000 字符以内", source)
+	}
+	return strings.ReplaceAll(string(data), "\r\n", "\n"), nil
+}
+
 func (c *cliContext) cmdIssue(args []string) int {
 	fs := newQuietFlagSet("issue")
 	id := fs.String("id", "", "用本机失败记录生成公开摘要")
 	title := fs.String("title", "", "issue 标题")
 	body := fs.String("body", "", "issue 正文")
+	bodyFile := fs.String("body-file", "", "从本地 UTF-8 文件读取多行正文")
+	bodyStdin := fs.Bool("body-stdin", false, "从标准输入读取多行正文")
 	repo := fs.String("repo", "studio", "studio 或 themes")
 	if err := fs.Parse(args); err != nil {
 		return c.emitFlagError(err)
 	}
-	return postAndEmit(c, pathIssuesDraft, issueDraftRequest{ID: *id, Title: *title, Body: *body, Repo: *repo})
+	if fs.NArg() != 0 {
+		return c.emitArgError("用法：studioctl issue [--id ID] [--title TEXT] [--body TEXT | --body-file PATH | --body-stdin] [--repo studio|themes]")
+	}
+	sources := 0
+	if *body != "" {
+		sources++
+	}
+	if strings.TrimSpace(*bodyFile) != "" {
+		sources++
+	}
+	if *bodyStdin {
+		sources++
+	}
+	if sources > 1 {
+		return c.emitArgError("--body、--body-file 和 --body-stdin 只能同时指定一个")
+	}
+	bodyText := *body
+	switch {
+	case strings.TrimSpace(*bodyFile) != "":
+		f, err := os.Open(strings.TrimSpace(*bodyFile))
+		if err != nil {
+			return c.emitArgError("无法读取 --body-file 指定的文件")
+		}
+		defer f.Close()
+		bodyText, err = readIssueBodyText(f, "--body-file")
+		if err != nil {
+			return c.emitArgError(err.Error())
+		}
+	case *bodyStdin:
+		var err error
+		bodyText, err = readIssueBodyText(c.stdin, "--body-stdin")
+		if err != nil {
+			return c.emitArgError(err.Error())
+		}
+	}
+	return postAndEmit(c, pathIssuesDraft, issueDraftRequest{ID: *id, Title: *title, Body: bodyText, Repo: *repo})
 }
