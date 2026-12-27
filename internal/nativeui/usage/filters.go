@@ -298,7 +298,7 @@ func (d *dashboard) filterDialog(kind string, panel ui.Element, open *ui.Signal[
 				kit.Muted(item.count)
 			}
 		})
-	}).RowHeight(32).Label(title).Style(s.Grow(1))
+	}).RowHeight(32).Label(title).Style(s.Grow(1)).Scrollbars(false)
 	row(func() {
 		ui.Button(func() string {
 			count := 0

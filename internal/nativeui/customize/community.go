@@ -298,7 +298,7 @@ func (g *gallery) leaderboard(panel ui.Element) {
 	query := ui.NewSignal("")
 	ui.SearchField(query).Placeholder(g.T("hostThemeLeaderboardSearchPlaceholder"))
 	kit.Muted(g.T("hostThemeLeaderboardFooterHint"))
-	ui.ScrollView().Style(s.Grow(1), s.Gap(12)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(12)).Children(func() {
 		ui.Dynamic(func() {
 			q := strings.ToLower(strings.TrimSpace(query.Get()))
 			found := false

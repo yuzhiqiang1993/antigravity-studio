@@ -412,7 +412,7 @@ func (n *nodeCheck) results(r *nodeReport) {
 		}
 		item := r.rows[index]
 		return n.name(item.Name, item.Protocol, index)
-	}).Label(n.T("nodeCheckMore")).Style(s.Grow(1), s.MinHeight(0))
+	}).Label(n.T("nodeCheckMore")).Style(s.Grow(1), s.MinHeight(0)).Scrollbars(false)
 	ui.Text(n.T("nodeCheckLimit")).Style(hint)
 }
 

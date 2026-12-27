@@ -212,7 +212,7 @@ func (g *gallery) results() *galleryPage {
 func (g *gallery) view() {
 	result := ui.NewMemo(g.results)
 	ui.Watch(func() int { return result.Get().page }, func(page, _ int) { g.page.Set(page) })
-	g.scroll = ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(12), s.Padding(0, 0, 48, 0))
+	g.scroll = ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(12), s.Padding(0, 0, 48, 0))
 	g.scroll.Children(func() {
 		g.commandBar(result)
 		g.filters(result)
@@ -239,7 +239,7 @@ func (g *gallery) view() {
 	ui.Dialog(g.warnings, func(panel ui.Element) {
 		warnings := g.local.Peek().Warnings
 		kit.Heading(g.count("hostThemeWarningsTitle", len(warnings)))
-		ui.ScrollView().Style(s.MaxHeight(360), s.Gap(8)).Children(func() {
+		ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(360), s.Gap(8)).Children(func() {
 			if !g.Private {
 				for _, msg := range warnings {
 					ui.Text(g.Mask(msg))

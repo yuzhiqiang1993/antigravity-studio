@@ -349,7 +349,7 @@ func (v *page) candidates(d *draft, state *ui.Memo[selectionState], pending func
 		s.Height(320), s.NoShrink(true)), s.Background(func() s.Color { return kit.Colors().Surface })).Children(func() {
 		ui.List(rows, func(m member) string { return m.id }, func(m member, _ ui.ListRow) {
 			v.candidateRow(m, d, pending, claude)
-		}).KeepOffset(true).EstimatedRowHeight(36).Label(v.T("relayDialogCandidateSectionTitle")).Style(s.Grow(1), s.MinHeight(0)).Children(v.emptyCandidates)
+		}).KeepOffset(true).EstimatedRowHeight(36).Label(v.T("relayDialogCandidateSectionTitle")).Style(s.Grow(1), s.MinHeight(0)).Scrollbars(false).Children(v.emptyCandidates)
 	})
 }
 
@@ -378,7 +378,7 @@ func (v *page) tagChips() {
 		if len(counts) == 0 {
 			return
 		}
-		ui.Row().Style(line, s.Wrap(true), s.Gap(6), s.FontSize(11), s.MaxHeight(96), s.Overflow(s.Scroll), s.NoShrink(true)).Children(func() {
+		ui.Row().Scrollbars(false).Style(line, s.Wrap(true), s.Gap(6), s.FontSize(11), s.MaxHeight(96), s.Overflow(s.Scroll), s.NoShrink(true)).Children(func() {
 			ui.Text(v.T("accountsTagSection") + ":").Style(subtle)
 			filterChip(fmt.Sprintf("%s (%d)", v.T("accountsTagAll"), len(v.live.Peek().members)), func() bool { return v.filter.tag.Get() == "" }, func() { v.filter.tag.Set("") })
 			for _, tag := range slices.Sorted(maps.Keys(counts)) {

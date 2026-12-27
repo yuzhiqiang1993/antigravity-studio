@@ -318,7 +318,7 @@ func (d *sheet) jobSelection(screen bool, selected *ui.Set[string]) {
 			}
 		})
 	})
-	ui.ScrollView().Style(s.Height(135), s.Gap(6)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Height(135), s.Gap(6)).Children(func() {
 		ui.Dynamic(func() {
 			if len(shown.Get()) == 0 {
 				kit.Muted(d.T("accountsWakeFilterEmpty"))
@@ -350,7 +350,7 @@ func (d *sheet) jobResults(screen bool, results *ui.Signal[bool]) {
 			kit.Heading(wakeText(d.Page, j.wake))
 		}
 		ui.ProgressBar(float64(finished) / float64(max(total, 1))).Label(d.title)
-		ui.ScrollView().Style(s.MaxHeight(300), s.Gap(8)).Children(func() {
+		ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(300), s.Gap(8)).Children(func() {
 			for _, e := range entries {
 				var text string
 				if screen {

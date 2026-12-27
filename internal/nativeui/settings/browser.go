@@ -189,7 +189,7 @@ func (e *editor) browserMenu(v *browserInfo, choose func(model.BrowserLaunchTarg
 			choose(v.targets[ids[0]])
 		}
 	}).Placeholder(e.T("browserSearchPlaceholder")).Label(e.T("browserSearchPlaceholder")).Style(fieldStyle, s.Width(s.Fill)).Focus()
-	ui.ScrollView().Style(s.Width(s.Fill), s.MaxHeight(284), s.MinHeight(32)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.MaxHeight(284), s.MinHeight(32)).Children(func() {
 		if v.manual {
 			ui.Show(func() bool { return strings.TrimSpace(query.Get()) == "" }, func() {
 				edit := ui.NewSignal(false)

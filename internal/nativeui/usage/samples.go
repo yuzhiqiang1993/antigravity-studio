@@ -164,7 +164,7 @@ func (d *dashboard) sampleDialog(items *sampleList, panel ui.Element) {
 		}
 		kit.IconButton("x", d.T("commonClose"), func() { d.samples.Set(nil) })
 	})
-	ui.Column().Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinHeight(0)).Children(func() {
+	ui.Column().Scrollbars(false).Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.MinWidth(s.Fill), s.Width(780), s.Grow(1)).Children(func() {
 			ui.Row().Style(s.Gap(12), s.Padding(0, 12, 10, 0), s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.BorderWidth(0, 0, 1, 0),
 				s.BorderColor(s.Palette.Border.Alpha(.7))).Children(func() {
@@ -178,7 +178,7 @@ func (d *dashboard) sampleDialog(items *sampleList, panel ui.Element) {
 			for i := range ids {
 				ids[i] = i
 			}
-			ui.List(ids, func(i int) int { return i }, func(i int, _ ui.ListRow) { d.sampleRow(items, i, show) }).EstimatedRowHeight(92).Label(items.title).Style(s.Grow(1))
+			ui.List(ids, func(i int) int { return i }, func(i int, _ ui.ListRow) { d.sampleRow(items, i, show) }).EstimatedRowHeight(92).Label(items.title).Style(s.Grow(1)).Scrollbars(false)
 		})
 	})
 	if items.lower {

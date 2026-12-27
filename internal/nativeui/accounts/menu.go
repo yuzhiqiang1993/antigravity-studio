@@ -38,7 +38,7 @@ func (v *page) more(trigger ui.Element) {
 		if d == nil {
 			return
 		}
-		panel.Style(menuPanel, s.Width(260))
+		panel.Scrollbars(false).Style(menuPanel, s.Width(260))
 		v.item(m, "accountsWakeTitle", func() { kit.Icon("zap", 16).Style(s.TextColor(s.Palette.Accent)) }, func() { v.jobDialog(false) }).Disabled(len(d.accounts) == 0)
 		v.item(m, "claudeScreeningTitle", func() { kit.Icon("shield-check", 16) }, func() { v.jobDialog(true) }).Disabled(len(d.accounts) == 0)
 		ui.Divider()
@@ -68,7 +68,7 @@ func (v *page) more(trigger ui.Element) {
 // 按钮和右键菜单共用同一套操作，键盘导航、焦点恢复及菜单关闭由 MyGo 处理。
 func (v *page) cardMenu(m *ui.MenuParts, e *entry) {
 	m.Popup(func(panel ui.Element) {
-		panel.Style(menuPanel, s.Width(392))
+		panel.Scrollbars(false).Style(menuPanel, s.Width(392))
 		m.Item().Style(menuItem, s.MinHeight(44), s.Background(s.Palette.Accent.Alpha(.07)), s.Focused(s.Background(s.Palette.Accent.Alpha(.14)))).Label(v.T("accountsBrowserReauth")).OnClick(func() { v.authorize(e, false) }).Children(func() {
 			kit.Icon("globe", 21)
 			ui.Text(func() string { return v.browserFor(e.ID).name }).Style(stretch, s.SingleLine(true), s.FontWeight(s.Semibold))
@@ -93,7 +93,7 @@ func (v *page) cardMenu(m *ui.MenuParts, e *entry) {
 				kit.Icon("chevron-right", 12)
 			})
 			sub.Popup(func(box ui.Element) {
-				box.Style(menuPanel, s.Width(224))
+				box.Scrollbars(false).Style(menuPanel, s.Width(224))
 				for i, tier := range []string{model.UltraTier5x, model.UltraTier20x, model.UltraTierAuto} {
 					key := []string{"accountsUltraTier5xOption", "accountsUltraTier20xOption", "accountsUltraTierAutoOption"}[i]
 					v.item(sub, key, func() { kit.Icon("check", 14).Style(s.When(e.UltraTier != tier, s.Opacity(0))) }, func() { v.applyUltra(e, tier) })

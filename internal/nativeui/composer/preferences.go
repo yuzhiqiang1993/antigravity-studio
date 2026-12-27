@@ -201,7 +201,7 @@ func (c *controller) modelPicker(labelKey, active string, follow bool, apply fun
 						ui.Text(labels[id]).Style(s.Grow(1), s.MinWidth(0))
 						ui.Show(func() bool { return id == selected.Get() }, func() { kit.Icon("check", 12) })
 					})
-				}).ItemLabel(func(id string) string { return labels[id] })
+				}).ItemLabel(func(id string) string { return labels[id] }).Scrollbars(false)
 			}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4})
 			if missing {
 				ui.Text(c.T("composerHudOptimizeModelUnavailable", "model", c.safeText(active))).Style(s.TextColor(warning), s.FontSize(12))

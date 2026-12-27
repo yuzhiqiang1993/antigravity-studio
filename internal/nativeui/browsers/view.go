@@ -119,7 +119,7 @@ func (b *screen) render() {
 				return
 			}
 			b.actions()
-			ui.ScrollView().Style(s.Grow(1), s.Gap(14), s.Padding(14, 0, 4, 0)).Children(func() {
+			ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(14), s.Padding(14, 0, 4, 0)).Children(func() {
 				b.toolbar()
 				ui.Show(b.failed, func() {
 					kit.Toolbar(func() {

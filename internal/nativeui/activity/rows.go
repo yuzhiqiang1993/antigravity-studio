@@ -466,7 +466,7 @@ func (a *screen) contextCell(r *record) {
 		anchor.Label(tip).Role(ui.RoleButton).Focusable().OnClick(func() { open.Set(!open.Peek()) }).Style(s.Hover(s.Background(s.Palette.Border.Alpha(.2))), s.When(open, s.Background(s.Palette.Border.Alpha(.3))), feedback)
 		ui.Popover(anchor, open, func(panel ui.Element) {
 			panel.Style(s.Width(336), s.MaxHeight(352), s.Gap(8), s.Padding(18), s.Radius(16), s.FontSize(12), s.Background(surfaceVariant(0)))
-			ui.ScrollView().Style(s.MinHeight(0), s.Gap(8)).Children(func() { a.contextBreakdown(r, n, limit) })
+			ui.ScrollView().Scrollbars(false).Style(s.MinHeight(0), s.Gap(8)).Children(func() { a.contextBreakdown(r, n, limit) })
 			kit.IconButton("x", a.T("commonClose"), func() { open.Set(false) }).Style(s.Width(22), s.Height(22), s.Position(s.Absolute), s.Top(14), s.Right(12))
 		}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 8})
 	}

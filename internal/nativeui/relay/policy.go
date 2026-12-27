@@ -128,14 +128,14 @@ func (v *page) policy(d *draft) {
 	}
 	edited := ui.NewMemo(d.dirty)
 	busy := func() bool { return v.Busy(saveKey) }
-	ui.Row().Style(content, s.Align(s.Stretch), s.Gap(16), s.When(compact, s.Direction(s.Vertical), s.Overflow(s.Scroll))).Disabled(busy).Children(func() {
-		ui.ScrollView().Style(outline, s.Width(288), s.NoShrink(true), s.Radius(16), s.MinHeight(0), s.Padding(12), s.Background(func() s.Color {
+	ui.Row().Scrollbars(false).Style(content, s.Align(s.Stretch), s.Gap(16), s.When(compact, s.Direction(s.Vertical), s.Overflow(s.Scroll))).Disabled(busy).Children(func() {
+		ui.ScrollView().Scrollbars(false).Style(outline, s.Width(288), s.NoShrink(true), s.Radius(16), s.MinHeight(0), s.Padding(12), s.Background(func() s.Color {
 			if ui.Current().Theme().Dark {
 				return kit.Colors().Card.Alpha(.68)
 			}
 			return low()
 		}), s.When(compact, s.Width(s.Fill), s.Overflow(s.Visible))).Children(func() { v.controls(d, state) })
-		ui.Column().Style(content, s.Overflow(s.Scroll), s.When(compact, s.NoShrink(true), s.Overflow(s.Visible))).Children(func() {
+		ui.Column().Scrollbars(false).Style(content, s.Overflow(s.Scroll), s.When(compact, s.NoShrink(true), s.Overflow(s.Visible))).Children(func() {
 			ui.Column().Style(s.Gap(8), s.When(func() bool { return !compact() }, s.MinHeight(s.Fill))).Children(func() {
 				v.candidates(d, state, func() bool { return stale() || edited.Get() })
 			})
@@ -273,7 +273,7 @@ func (v *page) rules(d *draft) {
 			}
 			return s.Px(min(360, size.Height*.4))
 		}), s.Padding(16), s.Radius(12), s.Background(func() s.Color { return kit.Colors().High }))
-		ui.ScrollView().Style(s.MaxHeight(328), s.MinHeight(0), s.Gap(8), s.FontSize(12), s.LineHeight(1.625), s.TextColor(secondary)).Children(func() {
+		ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(328), s.MinHeight(0), s.Gap(8), s.FontSize(12), s.LineHeight(1.625), s.TextColor(secondary)).Children(func() {
 			for _, opt := range strategies {
 				if opt.id == d.strategy.Peek() {
 					ui.Text(v.T(opt.label)).Style(small, s.TextColor(s.Palette.Text))

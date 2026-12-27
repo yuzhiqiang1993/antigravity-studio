@@ -278,12 +278,12 @@ func (w *importer) listImports() {
 					ui.Box().Style(s.Width(20))
 				})
 			})
-			ui.List(&w.rows, func(r *importRow) string { return r.WorkspaceFile }, func(r *importRow, _ ui.ListRow) { w.row(r) }).EstimatedRowHeight(64).Style(s.Width(s.Fill), s.MinHeight(0), s.Grow(1)).Label(w.T("sessionsImportWorkspaceColFile"))
+			ui.List(&w.rows, func(r *importRow) string { return r.WorkspaceFile }, func(r *importRow, _ ui.ListRow) { w.row(r) }).EstimatedRowHeight(64).Style(s.Width(s.Fill), s.MinHeight(0), s.Grow(1)).Label(w.T("sessionsImportWorkspaceColFile")).Scrollbars(false)
 		})
 	}, func() {
 		ui.Dynamic(func() {
 			if w.source.Get() == "" {
-				ui.ScrollView().Style(s.Width(s.Fill), s.MinHeight(0)).Children(func() {
+				ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.MinHeight(0)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center), s.Padding(48, 24), s.BorderWidth(1), s.BorderStyle(s.Dashed), s.BorderColor(s.Palette.Border), s.Radius(16)).Children(func() {
 						ui.Text(w.T("sessionsImportWorkspaceEmptyTitle")).Style(s.FontSize(14), s.FontWeight(s.Semibold))
 						ui.Text(w.T("sessionsImportWorkspaceEmptyHint")).Style(s.MaxWidth(448), s.TextAlign(s.Center), s.FontSize(12), s.TextColor(tertiary))

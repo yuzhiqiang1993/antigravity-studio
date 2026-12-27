@@ -117,6 +117,7 @@ func (v *screen) list(body ui.Element) {
 				}
 			})
 		}).EstimatedRowHeight(70).Label(v.T("sessionsTitle")).Style(s.Width(s.Fill), s.MinHeight(0), s.Padding(0, 4, 24, 0))
+		list.Scrollbars(false)
 		ui.Watch(v.layout.Get, func(int, int) { list.ScrollTo(0, s.Start) })
 		ui.Watch(v.filter, func(f, prev filter) {
 			if f != prev {

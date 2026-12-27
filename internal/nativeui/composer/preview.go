@@ -268,7 +268,7 @@ func (c *controller) polishPreview(section *ui.Signal[int], cfg model.ComposerHU
 			return
 		}
 		label := c.T("accountsWakePromptLabel")
-		ui.TextArea(input).Label(label).Placeholder(c.T("accountsWakePromptPlaceholder")).Style(s.Width(s.Fill), s.Height(90)).Disabled(busy).OnChange(func() { result.Set(nil) })
+		ui.TextArea(input).Label(label).Placeholder(c.T("accountsWakePromptPlaceholder")).Style(s.Width(s.Fill), s.Height(90)).Disabled(busy).OnChange(func() { result.Set(nil) }).Scrollbars(false)
 		ui.Show(func() bool {
 			return sensitive.MatchString(input.Get()) || sensitive.MatchString(cfg.OptimizeCustomPrompt)
 		}, func() { kit.Muted(c.T("commonHideSecret")) })
@@ -326,7 +326,7 @@ func (c *controller) polishPreview(section *ui.Signal[int], cfg model.ComposerHU
 				kit.Spacer()
 				ui.Button(c.T("commonCopy")).Disabled(sensitive.MatchString(out.OptimizedText)).OnClick(func() { c.copyText(text, "commonCopied") })
 			})
-			ui.TextArea(ui.NewSignal(text)).Label(c.T("composerHudPreviewPolishedTag")).ReadOnly(true).Style(s.Width(s.Fill), s.Height(108))
+			ui.TextArea(ui.NewSignal(text)).Label(c.T("composerHudPreviewPolishedTag")).ReadOnly(true).Style(s.Width(s.Fill), s.Height(108)).Scrollbars(false)
 		})
 	})
 }

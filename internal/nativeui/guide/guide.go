@@ -50,7 +50,7 @@ func View(p *kit.Page) {
 	})
 	p.RequestClose = g.start
 	g.load()
-	viewport := ui.ScrollView().Style(s.MinHeight(0), s.MinWidth(0), s.Radius(0, 0, 23, 23),
+	viewport := ui.ScrollView().Scrollbars(false).Style(s.MinHeight(0), s.MinWidth(0), s.Radius(0, 0, 23, 23),
 		s.FontSize(13), s.FontWeight(s.Regular), s.LineHeight(1.5)).OverlayShortcut(0, ui.KeyEscape, g.start)
 	window, bounds := ui.Current().Size(), viewport.Size()
 	compact := ui.NewMemo(func() bool { return window.Get().Width < 640 })

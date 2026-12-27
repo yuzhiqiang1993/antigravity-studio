@@ -211,6 +211,7 @@ func (v *screen) grid(cards []*card, set *probeSet) {
 		v.cardView(c, set)
 	}).
 		CellSize(286, 205).ItemLabel(func(c *card) string { return v.Mask(c.name) }).Label(v.T("modelsTitle")).Style(fill, s.MinHeight(0), s.Gap(12), s.Padding(2, 0, 8, 0))
+	grid.Scrollbars(false)
 	if set == nil || !slices.ContainsFunc(cards, func(c *card) bool { return c.binding.ShowFast && canTestTools(c.binding.Capabilities) }) {
 		return
 	}

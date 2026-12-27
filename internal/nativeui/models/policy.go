@@ -405,7 +405,7 @@ func (v *screen) policyDialog(t *policyTarget, panel ui.Element) {
 		})
 		kit.IconButton("x", v.T("commonClose"), func() { v.policy.Set(nil) }).Style(ghost).Disabled(v.saving)
 	})
-	ui.ScrollView().Style(fill, s.MinHeight(0), s.Gap(14)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(fill, s.MinHeight(0), s.Gap(14)).Children(func() {
 		d.controls(v.Page)
 		if t.kind == model.CompressionTargetProviderBinding {
 			kit.Muted(v.T("policyCliGatewayHelp"))

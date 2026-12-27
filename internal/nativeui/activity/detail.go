@@ -255,7 +255,7 @@ func (a *screen) errorSection(l *model.ActivityLog) {
 		kit.Muted(hint)
 	})
 	if msg != "" {
-		ui.ScrollView().Style(s.MaxHeight(192)).Children(func() { codeBlock(pretty(msg)) })
+		ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(192)).Children(func() { codeBlock(pretty(msg)) })
 	}
 }
 

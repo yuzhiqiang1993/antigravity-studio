@@ -93,7 +93,7 @@ func (v *page) grid(size ui.Reader[ui.Size]) {
 					v.card(e, tab, pref)
 				}
 			})
-		}).EstimatedRowHeight(264).Label(v.T("navAccounts")).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(8, 0, 48, 0))
+		}).EstimatedRowHeight(264).Label(v.T("navAccounts")).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(8, 0, 48, 0)).Scrollbars(false)
 	})
 }
 

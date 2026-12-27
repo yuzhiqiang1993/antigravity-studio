@@ -243,7 +243,7 @@ func (e *editor) priceDialog(p *priceEditor, panel ui.Element) {
 	for i, icon := range []string{"link-2", "dollar-sign", "sparkles"} {
 		modes.Choice(i).Disabled(e.locked).Style(s.MinHeight(22), s.Height(22), s.Padding(0, 10), s.FontSize(12), s.Gap(6)).Children(func() { kit.Icon(icon, 13).Style(s.Order(-1)) })
 	}
-	ui.ScrollView().Style(s.Width(s.Fill), s.MinHeight(52), s.MaxHeight(320), s.Gap(12)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.MinHeight(52), s.MaxHeight(320), s.Gap(12)).Children(func() {
 		ui.DynamicOn(p.mode.Get, func(mode int) {
 			switch mode {
 			case aliasMode:
@@ -302,7 +302,7 @@ func (e *editor) priceSearch(p *priceEditor) {
 		p.loading.Set(true)
 		ui.OnCleanup(ui.Current().After(120*time.Millisecond, func() { e.searchRates(p, q) }))
 	})
-	ui.ScrollView().Style(s.Height(200), s.Gap(1), s.Width(s.Fill), s.BorderWidth(1), s.Radius(12), s.BorderColor(s.Palette.Border)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Height(200), s.Gap(1), s.Width(s.Fill), s.BorderWidth(1), s.Radius(12), s.BorderColor(s.Palette.Border)).Children(func() {
 		ui.Dynamic(func() {
 			switch {
 			case p.loading.Get():

@@ -106,7 +106,7 @@ func (a *screen) activeFilters() {
 		return
 	}
 	ui.Row().Style(line, s.NoShrink(true), s.Padding(6, 14), s.Gap(12), s.Radius(12), s.Background(surfaceVariant(.26)), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.65))).Children(func() {
-		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(6), s.Overflow(s.ScrollX)).Children(func() {
+		ui.Row().Scrollbars(false).Style(s.Grow(1), s.MinWidth(0), s.Gap(6), s.Overflow(s.ScrollX)).Children(func() {
 			if q.Search != "" {
 				term := a.Mask(q.Search)
 				if a.Private {
@@ -283,7 +283,7 @@ func (a *screen) filterBody(q model.ActivityQuery, f *model.ActivityFilterFacets
 	current, core := ui.NewSignal(0), ui.NewSignal(q.OnlyAiChat)
 	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.4)), s.Radius(12), s.Overflow(s.Clip)).Children(func() {
 		ui.Column().Style(s.Width(208), s.MaxWidth(s.Percent(40)), s.Padding(8), s.Gap(6), s.Background(surfaceVariant(.32)), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.4))).Children(func() {
-			ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(4)).Children(func() {
+			ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(4)).Children(func() {
 				for i, d := range groups {
 					a.facetTab(d.label, all[i], current, i)
 				}
@@ -365,7 +365,7 @@ func (a *screen) optionList(items []option, search *ui.Signal[string], label str
 				kit.Muted(strconv.FormatInt(it.count, 10))
 			}
 		})
-	}).Style(s.Grow(1)).Label(label).Hidden(func() bool { return len(results.Get()) == 0 })
+	}).Style(s.Grow(1)).Label(label).Hidden(func() bool { return len(results.Get()) == 0 }).Scrollbars(false)
 	ui.Show(func() bool { return len(results.Get()) == 0 }, func() { kit.Empty(a.T("activityFilterNoMatches"), "") })
 }
 
@@ -441,7 +441,7 @@ func (a *screen) selectedFacets(all [][]option) {
 		ui.Row().Style(line, s.Padding(6, 12), s.Height(36), s.NoShrink(true), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.3)), s.Background(surfaceVariant(.35))).Children(func() {
 			kit.Icon("funnel", 11).Style(s.TextColor(kit.TitleColor))
 			ui.Text(a.T("activityFilterSelected")).Style(kit.MutedStyle, s.FontSize(11), s.NoWrap(true))
-			ui.Row().Style(s.Gap(6), s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0)).Children(func() {
+			ui.Row().Scrollbars(false).Style(s.Gap(6), s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0)).Children(func() {
 				for _, it := range picked {
 					chip(short(it.label, 18)).Style(s.FontSize(11)).Tooltip(it.label).OnClick(func() { it.checked.Set(false) })
 				}

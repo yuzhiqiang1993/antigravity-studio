@@ -132,7 +132,7 @@ func (d *dashboard) render() {
 		d.composerButton()
 		d.PrivacyButton()
 	})
-	root := ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Gap(24), s.Padding(0, 0, 48), s.FontSize(13))
+	root := ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(24), s.Padding(0, 0, 48), s.FontSize(13))
 	size := root.Size()
 	root.Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Overflow(s.Clip), s.Radius(16), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.8)),

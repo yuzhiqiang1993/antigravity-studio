@@ -229,7 +229,7 @@ func (w *workspace) restoreDiffs(f *restoreForm, items []model.SyncAccountDiffIt
 				w.actionLabel(action)
 			})
 		})
-	}).EstimatedRowHeight(52).RowLabel(func(i int) string { return w.Mask(items[i].Email) }).Label(w.T("backupColAction")).Style(s.Height(s.Length(min(192, 56*len(items)))), s.Background(surface), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.7)))
+	}).EstimatedRowHeight(52).RowLabel(func(i int) string { return w.Mask(items[i].Email) }).Label(w.T("backupColAction")).Style(s.Height(s.Length(min(192, 56*len(items)))), s.Background(surface), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.7))).Scrollbars(false)
 }
 
 func (w *workspace) restoreAccountsLabel(r *model.EncryptedBackupInspectResult) string {

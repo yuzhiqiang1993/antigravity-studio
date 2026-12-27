@@ -204,3 +204,16 @@ func TestWindowThemeSingleVariantAndStaleRead(t *testing.T) {
 		}
 	})
 }
+
+func TestThemeHidesBuiltinScrollbars(t *testing.T) {
+	check := func(name string, th *ui.Theme) {
+		t.Helper()
+		st := (ui.ScrollbarStyle{}).Resolve(th)
+		if th.Scrollbar.A != 0 || st.Thumb.A != 0 || st.Hover.A != 0 || st.Active.A != 0 || st.Track.A != 0 || st.TrackWidth >= 1 {
+			t.Fatalf("%s 滚动条未隐藏: theme=%+v resolved=%+v", name, th.Scrollbar, st)
+		}
+	}
+	check("light", theme(ui.LightTheme(), schemes["white"][0], ui.Preferences{HighContrast: true}))
+	check("dark", theme(ui.DarkTheme(), schemes["white"][1], ui.Preferences{HighContrast: true}))
+	check("external", externalPalette(model.ThemeVariant{Mode: "dark", Seeds: model.ThemeSeeds{Background: "#090d16"}}, ui.Preferences{HighContrast: true}, "dark"))
+}

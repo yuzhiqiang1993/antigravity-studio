@@ -178,10 +178,10 @@ func (d *dashboard) ledger(v *snapshot, m currency) {
 			ui.Dynamic(func() {
 				start := min(d.offset.Get(), (len(rows)-1)/pageSize*pageSize)
 				end := min(len(rows), start+pageSize)
-				ui.Column().Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinHeight(0)).Children(func() {
+				ui.Column().Scrollbars(false).Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinHeight(0)).Children(func() {
 					ui.Column().Style(s.MinWidth(s.Fill), s.Width(545), s.Grow(1), s.MinHeight(0)).Children(func() {
 						d.columns(group)
-						ui.ScrollView().TrackScroll(d.ledgerScroll).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+						ui.ScrollView().Scrollbars(false).TrackScroll(d.ledgerScroll).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 							for i := start; i < end; i++ {
 								d.ledgerRow(v, m, rows[i], i, order, largest)
 							}

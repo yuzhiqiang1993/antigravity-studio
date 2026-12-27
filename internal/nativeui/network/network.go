@@ -113,7 +113,7 @@ func (v *screen) mount() {
 }
 
 func (v *screen) content() {
-	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(16), s.Padding(4, 0, 48), s.FontSize(13)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(16), s.Padding(4, 0, 48), s.FontSize(13)).Children(func() {
 		ui.Dynamic(v.healthWarning)
 		grid(860, 16, func() {
 			v.diagnosisCard()

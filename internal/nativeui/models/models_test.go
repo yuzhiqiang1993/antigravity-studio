@@ -331,3 +331,49 @@ func TestProbeInvalidation(t *testing.T) {
 		t.Fatal("凭据变更后沿用旧结果")
 	}
 }
+
+func TestProviderEditorHidesScrollbarsAndScrolls(t *testing.T) {
+	p := model.Provider{ID: "p_scroll", Name: "Magpie", Protocol: model.ProtocolOpenAIResponses, BaseURL: "https://example.invalid/v1", Enabled: true}
+	var bindings []model.ProviderModelBinding
+	for i := range 7 {
+		b := manualBinding(p.ID, "m-"+string(rune('a'+i)))
+		b.DisplayName = "Model " + string(rune('A'+i))
+		bindings = append(bindings, b)
+	}
+	d := &snapshot{presets: model.ProviderPresets(), providers: []model.Provider{p}, bindings: byProvider(bindings)}
+	v, tt := testScreen(t, d, false)
+	tt.SetPreferences(ui.Preferences{AlwaysShowScrollbars: true})
+	v.openEditor(d, &p)
+	v.editor.Peek().goStep(2)
+	tt.Advance(time.Second)
+
+	first, ok := tt.Find("Model A")
+	if !ok {
+		t.Fatal("未渲染首个模型卡片")
+	}
+	tt.Scroll(ui.Point{X: first.X + 80, Y: first.Y + 40}, 0, 420)
+	tt.Advance(200 * time.Millisecond)
+	last, ok := tt.Find("Model G")
+	if !ok || last.Y >= 640 || last.Y < 160 {
+		t.Fatalf("滚轮滚动后底部模型未进入可见区: ok=%v box=%+v", ok, last)
+	}
+	// 使用默认浅色主题（滚动条原色为明显灰块）并悬停列表右缘；无滚动条时测试按钮右侧不应被灰条覆盖。
+	panel, ok := tt.Find(v.T("providerEditTitle", "name", p.Name))
+	if !ok {
+		t.Fatal("未找到编辑弹窗")
+	}
+	rightX := int(panel.X + panel.W - 26)
+	tt.MoveTo(ui.Point{X: float32(rightX), Y: last.Y})
+	tt.Advance(100 * time.Millisecond)
+	img := tt.Image()
+	darkPixels := 0
+	for y := int(panel.Y + 180); y < int(panel.Y+panel.H-80); y++ {
+		c := img.RGBAAt(rightX, y)
+		if c.R < 200 && c.G < 200 && c.B < 200 {
+			darkPixels++
+		}
+	}
+	if darkPixels > 40 {
+		t.Fatalf("弹窗模型列表右缘仍检测到疑似滚动条像素数=%d (x=%d)", darkPixels, rightX)
+	}
+}

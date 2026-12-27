@@ -41,7 +41,7 @@ func (v *screen) renameDialog(panel ui.Element, d *dialog) {
 			v.Toast(v.T("sessionsRenameSuccess", "title", clip(safeText(name), 100)))
 		})
 	}
-	ui.ScrollView().Style(s.Width(s.Fill), s.MinHeight(0), s.Gap(16), s.PaddingY(8)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.MinHeight(0), s.Gap(16), s.PaddingY(8)).Children(func() {
 		ui.Row().Style(line, s.Padding(8, 12), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.4)), s.Gap(10)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Padding(2, 8), s.Gap(4), s.Radius(6), s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(.2)), s.Background(s.Palette.Accent.Alpha(.10)), s.TextColor(kit.TitleColor)).Children(func() {
 				kit.Icon("folder", 12)

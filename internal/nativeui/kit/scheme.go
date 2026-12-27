@@ -71,6 +71,11 @@ func theme(base *ui.Theme, palette Scheme, prefs ui.Preferences) *ui.Theme {
 	t.Spacing = 3.5
 	t.Font = loadFont()
 	t.TooltipDelay = 420 * time.Millisecond
+	t.Scrollbar = s.Transparent
+	t.ScrollbarStyle = ui.ScrollbarStyle{
+		TrackWidth: 0.01, ThumbWidth: 0.01,
+		Track: s.Transparent, Thumb: s.Transparent, Hover: s.Transparent, Active: s.Transparent,
+	}
 	return t
 }
 

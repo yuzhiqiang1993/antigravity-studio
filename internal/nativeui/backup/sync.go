@@ -319,7 +319,7 @@ func (w *workspace) reviewChanges(items []model.SyncAccountDiffItem) {
 				}
 			})
 		})
-	}).EstimatedRowHeight(46).RowLabel(func(i int) string { return w.Mask(items[i].Email) }).Label(w.T("backupColAction")).Style(s.Height(s.Length(min(180, 64*len(affected)))))
+	}).EstimatedRowHeight(46).RowLabel(func(i int) string { return w.Mask(items[i].Email) }).Label(w.T("backupColAction")).Style(s.Height(s.Length(min(180, 64*len(affected))))).Scrollbars(false)
 }
 
 func (w *workspace) execute(req model.SyncExecuteRequest, preview *service.DesktopSyncPreview) {

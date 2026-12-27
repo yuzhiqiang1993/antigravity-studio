@@ -258,7 +258,7 @@ func (d *dashboard) catalogDialog(panel ui.Element) {
 		})
 		kit.IconButton("x", d.T("commonClose"), closeDialog).Style(s.Width(24), s.Height(24))
 	})
-	ui.ScrollView().Style(s.MaxHeight(func() s.Length { return s.Px(min(438, max(120, size.Get().Height-230))) }), s.Gap(10), s.Padding(12, 16), s.MinHeight(0)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(func() s.Length { return s.Px(min(438, max(120, size.Get().Height-230))) }), s.Gap(10), s.Padding(12, 16), s.MinHeight(0)).Children(func() {
 		ui.Dynamic(func() {
 			c := d.catalog.Get()
 			if c == nil {

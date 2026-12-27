@@ -270,7 +270,7 @@ func (e *providerEditor) presetPage() {
 		kit.Spacer()
 		ui.SearchField(e.search).Placeholder(e.T("providerSearchPlaceholder")).OnSubmit(selectMatch).Style(s.Width(240), s.Height(36), s.Radius(8), s.FontSize(12)).Focus()
 	})
-	ui.ScrollView().Style(fill, s.MinHeight(0), s.Padding(0, 2, 8, 0)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(fill, s.MinHeight(0), s.Padding(0, 2, 8, 0)).Children(func() {
 		ui.Dynamic(func() {
 			matches := e.matchingPresets()
 			if len(matches) == 0 {

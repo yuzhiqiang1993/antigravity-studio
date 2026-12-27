@@ -260,7 +260,7 @@ func (e *workbench) view() {
 	body := ui.Row().Style(s.Grow(1), s.Height(0), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Stretch), s.Enter(s.Opacity(.35)), ui.Animate(&ui.Transition{Opacity: true, Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: quick}}))
 	size := body.Size()
 	narrow := ui.NewMemo(func() bool { w := size.Get().Width; return w > 0 && w < 896 })
-	body.Style(s.Overflow(s.Clip), s.When(narrow, s.Direction(s.Vertical), s.Overflow(s.Scroll))).Children(func() {
+	body.Scrollbars(false).Style(s.Overflow(s.Clip), s.When(narrow, s.Direction(s.Vertical), s.Overflow(s.Scroll))).Children(func() {
 		ui.Column().Style(s.Width(0), s.Grow(1), s.Height(s.Fill), s.Padding(20), s.Gap(12), s.When(narrow, s.Width(s.Fill), s.Height(500), s.NoShrink(true), s.Padding(16))).Children(func() { ui.Show(func() bool { return !e.expanded.Get() }, e.stageView) })
 		ui.Column().Style(s.NoShrink(true), s.Background(func() s.Color { return kit.Colors().Surface }), s.BorderColor(s.Palette.Border.Alpha(.6)), s.Dynamic(func() s.Attr {
 			if narrow.Get() {
@@ -364,7 +364,7 @@ func (e *workbench) inspector() {
 	})
 	last := e.tab.Peek()
 	ui.DynamicOn(func() [2]int { return [2]int{e.tab.Get(), e.variant.Get()} }, func(k [2]int) {
-		scroll := ui.ScrollView().Style(s.Grow(1), s.Gap(6), s.Padding(14), s.MinHeight(0))
+		scroll := ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(6), s.Padding(14), s.MinHeight(0))
 		if last != k[0] {
 			scroll.Style(kit.TabEnter(k[0] > last))
 		}

@@ -110,7 +110,7 @@ func (w *waking) results() {
 				}
 				w.resultCard(st, m, clock)
 			})
-		}).EstimatedRowHeight(75).Style(s.Grow(1), s.MinHeight(0)).Label(w.T("accountsWakeStep3Title"))
+		}).EstimatedRowHeight(75).Style(s.Grow(1), s.MinHeight(0)).Label(w.T("accountsWakeStep3Title")).Scrollbars(false)
 	})
 	ui.Row().Style(wakeFooter).Children(func() {
 		ui.Show(running, func() {
@@ -358,7 +358,7 @@ func (w *waking) quickDialog(q *quickWake, panel ui.Element) {
 		w.accountName(q.member, s.Of(s.FontSize(13.5), s.FontWeight(s.Semibold)))
 		w.tierBadge(q.member, true)
 	})
-	ui.ScrollView().Style(s.MaxHeight(380), s.Gap(14), s.MinHeight(0), s.When(compact, s.Gap(8))).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(380), s.Gap(14), s.MinHeight(0), s.When(compact, s.Gap(8))).Children(func() {
 		ui.Show(func() bool { return busy() || q.result.Get() != nil }, func() { w.quickResult(q, busy) }, func() { w.optionFields(q.wakeOptions, &q.member) })
 	})
 	ui.Row().Style(wakeFooter).Children(func() {

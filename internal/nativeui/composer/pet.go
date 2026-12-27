@@ -184,7 +184,7 @@ func (c *controller) petDialog(panel ui.Element, cfg model.ComposerHUDConfig, p 
 			c.spritePreview(p.Pet, active, night, d)
 		})
 	})
-	ui.ScrollView().Style(s.Width(s.Fill), s.MinHeight(0), s.Padding(16, 20), s.Gap(16)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.MinHeight(0), s.Padding(16, 20), s.Gap(16)).Children(func() {
 		c.petScale("composerHudPetScaleLabel", d.size, 75, 150, 5, []petPreset{
 			{80, "composerHudPetScalePresetSmall"}, {100, "composerHudPetScaleDefault"}, {125, "composerHudPetScalePresetMedium"}, {150, "composerHudPetScalePresetLarge"},
 		})

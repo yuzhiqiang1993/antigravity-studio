@@ -187,7 +187,7 @@ func (v *screen) projectList(query, selection *ui.Signal[string], current string
 	}
 	list := ui.List(paths.Get, func(key string) string { return key }, func(key string, _ ui.ListRow) { v.projectOption(key, selection, current, pick) }).
 		Label(v.T("sessionsMoveExisting")).EstimatedRowHeight(41).Style(s.Width(s.Fill), s.MinHeight(40), s.Height(func() float32 { return float32(min(264, 41*max(1, len(paths.Get())))) })).
-		Children(func() { ui.Text(v.T("activityFilterNoMatches")).Style(kit.MutedStyle, s.Padding(10)) })
+		Children(func() { ui.Text(v.T("activityFilterNoMatches")).Style(kit.MutedStyle, s.Padding(10)) }).Scrollbars(false)
 	if moving {
 		list.Style(s.Background(s.Palette.Surface), s.Padding(4), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.6)), s.Height(func() float32 { return float32(min(260, 10+50*max(1, len(paths.Get())))) }))
 	}

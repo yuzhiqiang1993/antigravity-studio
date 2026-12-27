@@ -105,7 +105,7 @@ func (d *dashboard) hudDialog(panel ui.Element) {
 	}
 	load()
 	ui.Show(func() bool { return section.Get() == 0 }, func() {
-		ui.ScrollView().Style(s.MaxHeight(410), s.Gap(12)).Children(d.hostEnhancements)
+		ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(410), s.Gap(12)).Children(d.hostEnhancements)
 	})
 	ui.Show(failed, func() { d.failure(load) })
 	ui.DynamicOn(value.Get, func(pref *preferences) {
@@ -206,7 +206,7 @@ func (d *dashboard) preferencePages(pref *preferences, section *ui.Signal[int]) 
 	sidebar := draft.EffectivePoolSidebar()
 	draft.PoolSidebar = &sidebar
 	ui.Show(func() bool { return section.Get() != 0 }, func() {
-		ui.ScrollView().Style(s.Gap(12), s.MaxHeight(432)).Children(func() {
+		ui.ScrollView().Scrollbars(false).Style(s.Gap(12), s.MaxHeight(432)).Children(func() {
 			ui.DynamicOn(section.Get, func(tab int) {
 				switch tab {
 				case 1:
