@@ -265,7 +265,6 @@ func (v *page) managementItems(m *ui.MenuParts, e *entry) {
 			}
 		}
 		v.cardAction(m, "accountsSwitchDialogTitle", func() { kit.Icon("repeat", 14) }, func() { v.switchAccount(e) }).Disabled(func() bool { return v.Busy("switch") })
-		v.cardAction(m, "accountsSyncHostAuth", func() { kit.Icon("refresh-cw", 14) }, func() { v.syncAuth(e, nil) })
 		v.cardAction(m, "accountsResetRTAction", func() { kit.Icon("rotate-ccw", 14).Style(s.TextColor(bad.Alpha(.85))) }, func() {
 			v.resetRT(e)
 		}).Disabled(func() bool { return v.Busy("revoke:" + e.ID) })

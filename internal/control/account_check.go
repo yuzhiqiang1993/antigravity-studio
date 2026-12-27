@@ -11,10 +11,8 @@ import (
 )
 
 type accountCheckRequest struct {
-	Target   string `json:"target"`
-	Model    string `json:"model,omitempty"`
-	SyncAuth bool   `json:"sync_auth,omitempty"`
-	Confirm  bool   `json:"confirm,omitempty"`
+	Target string `json:"target"`
+	Model  string `json:"model,omitempty"`
 }
 
 // 只投影诊断所需字段，账号备注、代理、上游错误和验证链接均不出控制面。
@@ -23,7 +21,6 @@ type accountCheckResponse struct {
 	Status              model.AccountStatus  `json:"status"`
 	HasUsableCredential bool                 `json:"has_usable_credential"`
 	NeedsAICodeReauth   bool                 `json:"needs_aicode_reauth"`
-	AuthSynced          bool                 `json:"auth_synced"`
 	RelayEnabled        bool                 `json:"relay_enabled"`
 	ExcludedFromPool    bool                 `json:"excluded_from_pool,omitempty"`
 	CooldownScopes      []string             `json:"cooldown_scopes,omitempty"`
@@ -50,8 +47,6 @@ func (c *cliContext) cmdAccountCheck(args []string) int {
 	req := accountCheckRequest{Target: target}
 	fs := newQuietFlagSet("account check")
 	fs.StringVar(&req.Model, "model", "", "具体官方模型 ID")
-	fs.BoolVar(&req.SyncAuth, "sync-auth", false, "验证并同步同一账号的客户端授权")
-	fs.BoolVar(&req.Confirm, "confirm", false, "确认更新此账号的授权")
 	if err := fs.Parse(flags); err != nil {
 		return c.emitFlagError(err)
 	}
@@ -59,7 +54,7 @@ func (c *cliContext) cmdAccountCheck(args []string) int {
 		req.Target = fs.Arg(0)
 	}
 	if strings.TrimSpace(req.Target) == "" || target != "" && fs.NArg() != 0 {
-		return c.emitArgError("用法: studioctl account check <id|email> [--model ID] [--sync-auth --confirm]")
+		return c.emitArgError("用法: studioctl account check <id|email> [--model ID]")
 	}
 	return postAndEmit(c, pathAccountCheck, req)
 }
@@ -70,14 +65,10 @@ func (s *Server) handleAccountCheck(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定要检查的账号 ID 或邮箱，并检查参数格式")
 		return
 	}
-	s.checkAccount(w, req, s.studioService.SyncHostAuthorization)
+	s.checkAccount(w, req)
 }
 
-func (s *Server) checkAccount(w http.ResponseWriter, req accountCheckRequest, syncAuth func(string) error) {
-	if req.SyncAuth && !req.Confirm {
-		writeError(w, http.StatusPreconditionRequired, "CONFIRMATION_REQUIRED", "同步会联网验证同一账号的客户端授权，更新 Studio 凭据并异步刷新额度。请先征得用户确认。")
-		return
-	}
+func (s *Server) checkAccount(w http.ResponseWriter, req accountCheckRequest) {
 	svc := s.studioService
 	find := func(target string) *model.AccountInfo {
 		var match *model.AccountInfo
@@ -96,35 +87,15 @@ func (s *Server) checkAccount(w http.ResponseWriter, req accountCheckRequest, sy
 		writeError(w, http.StatusNotFound, "ACCOUNT_NOT_FOUND", "无法唯一确定本地账号，请核对账号 ID 或邮箱")
 		return
 	}
-	if req.SyncAuth {
-		if !acc.NeedsAICodeReauth {
-			writeError(w, http.StatusBadRequest, "AUTH_SYNC_NOT_REQUIRED", "未发现需要补齐的个人账号切换授权，无需同步")
-			return
-		}
-		if err := syncAuth(acc.ID); err != nil {
-			writeError(w, http.StatusBadRequest, "AUTH_SYNC_FAILED", "未能验证并同步同一账号的客户端授权", "请核对客户端登录的个人账号，或在 Studio 中重新授权")
-			return
-		}
-		service.EmitExternalControlAction(svc, "account_sync_auth", "外部 AI 已同步同一账号的客户端授权", "")
-		before := acc
-		acc = find(before.ID)
-		if acc == nil || acc.ID != before.ID || !strings.EqualFold(acc.Profile.Email, before.Profile.Email) {
-			writeError(w, http.StatusConflict, "ACCOUNT_CHANGED", "授权已同步，但无法重新读取该账号，请核对账号列表")
-			return
-		}
-	}
 	cfg := svc.GetConfig().AccountPoolRelayConfig
 	out := accountCheckResponse{
 		AccountID: acc.ID, Status: acc.Status, HasUsableCredential: acc.HasUsableCredential,
-		NeedsAICodeReauth: acc.NeedsAICodeReauth, AuthSynced: req.SyncAuth,
-		RelayEnabled: cfg.Enabled,
+		NeedsAICodeReauth: acc.NeedsAICodeReauth,
+		RelayEnabled:      cfg.Enabled,
 	}
 	env := Envelope{OK: true}
-	if req.SyncAuth {
-		env.NextActions = append(env.NextActions, "授权已同步，额度在后台刷新，本次检查可能仍显示旧快照")
-	}
 	if acc.NeedsAICodeReauth {
-		env.NextActions = append(env.NextActions, "个人账号切号前需要补授权。客户端已登录同一账号时，经用户确认可用 --sync-auth --confirm 同步，也可在 Studio 重新授权")
+		env.NextActions = append(env.NextActions, "个人账号切号前需要补授权，请在 Studio 中重新授权")
 	}
 	if acc.IsSuspended() {
 		env.Warnings = append(env.Warnings, "该账号有服务停用记录，请在官方客户端核实账号状态")
@@ -178,7 +149,7 @@ func (out *accountCheckResponse) inspectQuota(svc *service.StudioService, modelI
 		out.QuotaStatus = "cached"
 	}
 	if out.QuotaStatus != "cached" {
-		if !out.AuthSynced && !snap.IsForbidden {
+		if !snap.IsForbidden {
 			env.NextActions = append(env.NextActions, "如需最新额度，请先向用户确认，再单独联网刷新该账号")
 		}
 		return

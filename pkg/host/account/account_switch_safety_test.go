@@ -254,10 +254,11 @@ func TestSwitchChecksAICodeBeforeWritingHost(t *testing.T) {
 			if syncer.ObservedHostEmail(model.HostTypeIDE) != primary.Profile.Email {
 				t.Fatal("校验失败时清除了仍然生效的宿主身份")
 			}
-			// 在宿主完成同邮箱的授权后，恢复并再次切换，下一次续期必须使用新授权。
+			// 在 Studio 重新授权补齐同邮箱的权限后，再次切换必须使用新授权。
 			target.Tokens.RefreshToken = "new-grant"
-			backend.payload = BuildCredentialPayload(target, false)
-			if err := syncer.SyncHostAuthorization(t.Context(), target.ID, c.oauthManager); err != nil {
+			target.Tokens.AccessToken = "upgraded"
+			target.Tokens.AICodeScope = model.AICodeScopeGranted
+			if err := c.accountStore.ImportAuthenticatedAccount(target); err != nil {
 				t.Fatal(err)
 			}
 			report, err = c.ExecuteSwitch(req, nil)

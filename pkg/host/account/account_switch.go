@@ -20,7 +20,7 @@ import (
 // ErrSwitchRollbackIncomplete 表示宿主凭据未完整恢复，自动同步须暂停至后续切号成功。
 var ErrSwitchRollbackIncomplete = errors.New("切号回滚不完整")
 
-var ErrMissingAICodeScope = errors.New("此账号授权已过旧，直接切过去会掉登录，请重新登录或同步宿主授权后再切换")
+var ErrMissingAICodeScope = errors.New("此账号授权已过旧，直接切过去会掉登录，请重新登录后再切换")
 
 // NeedsAICodeReauth 只拦截已确认缺少权限的个人授权，旧数据、统一登录和企业账号不受影响。
 func NeedsAICodeReauth(account model.AccountInfo) bool {

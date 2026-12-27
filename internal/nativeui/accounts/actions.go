@@ -70,25 +70,6 @@ func (v *page) clean() {
 	})
 }
 
-func (v *page) syncAuth(e *entry, d *sheet) {
-	svc, id := v.Svc, e.ID
-	failure := errors.New(v.T("accountsSyncHostAuthFailed"))
-	v.Confirm(v.T("accountsSyncHostAuth"), v.Mask(e.Profile.Email), func() {
-		v.Do("sync:"+id, func() error {
-			if svc.SyncHostAuthorization(id) != nil {
-				return failure
-			}
-			return nil
-		}, func() {
-			if d != nil {
-				d.close()
-			}
-			v.Toast(v.T("accountsSyncHostAuthDone"))
-			v.reload()
-		})
-	})
-}
-
 func (v *page) tagMenu(trigger ui.Element) {
 	m := trigger.MenuBase(ui.NewSignal(false))
 	m.Popup(func(panel ui.Element) {
@@ -347,7 +328,6 @@ func (v *page) switchAccount(e *entry) {
 			})
 			ui.Row().Style(line, s.Justify(s.End), s.PaddingTop(6)).Children(func() {
 				kit.DialogOutlineButton(v.T("commonCancel"), "", d.close)
-				kit.DialogOutlineButton(v.T("accountsSyncHostAuth"), "refresh-cw", func() { v.syncAuth(e, d) }).Disabled(func() bool { return v.Busy("sync:" + e.ID) })
 				kit.DialogPrimaryButton(v.T("accountsBrowserReauth"), "log-in", func() { v.authorize(e, false) })
 			})
 			return
