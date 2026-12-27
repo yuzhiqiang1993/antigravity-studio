@@ -103,7 +103,13 @@ func (v *page) cardMenu(m *ui.MenuParts, e *entry) {
 		if d := v.data.Peek(); d != nil && d.developer {
 			v.item(m, "accountsDebugApiMenu", func() { kit.Icon("braces", 14) }, func() { v.debug(e) })
 		}
-		v.item(m, "accountsAnomalyViewDetails", func() { kit.Icon("info", 14) }, func() { v.details(e, v.tab.Peek()) })
+		v.item(m, "accountsAnomalyViewDetails", func() { kit.Icon("info", 14) }, func() {
+			if e.issue != "" {
+				v.anomalyDialog(e)
+				return
+			}
+			v.details(e, v.tab.Peek())
+		})
 		ui.Dynamic(func() {
 			if bound := v.boundSessions(e, []string{gemini, claude}[v.tab.Get()]); len(bound) > 0 {
 				v.item(m, "accountsClickToViewSession", func() { kit.Icon("message-circle", 14) }, func() { v.OpenSession(bound[0].id) })

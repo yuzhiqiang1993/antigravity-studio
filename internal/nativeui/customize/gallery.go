@@ -238,15 +238,23 @@ func (g *gallery) view() {
 	ui.Dialog(g.leaders, g.leaderboard)
 	ui.Dialog(g.warnings, func(panel ui.Element) {
 		warnings := g.local.Peek().Warnings
-		kit.Heading(g.count("hostThemeWarningsTitle", len(warnings)))
-		ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(360), s.Gap(8)).Children(func() {
+		closeDialog := func() { g.warnings.Set(false) }
+		kit.DialogScaffold(panel, kit.DialogSpec{
+			Title:      g.count("hostThemeWarningsTitle", len(warnings)),
+			Icon:       "triangle-alert",
+			IconColor:  s.Palette.Warning,
+			Width:      520,
+			CloseLabel: g.T("commonClose"),
+			OnClose:    closeDialog,
+		}, func() {
 			if !g.Private {
 				for _, msg := range warnings {
-					ui.Text(g.Mask(msg))
+					ui.Column().Style(kit.DialogSoftCardStyle).Children(func() { ui.Text(g.Mask(msg)).Style(s.FontSize(12), s.LineHeight(1.5)) })
 				}
 			}
+		}, func() {
+			kit.DialogPrimaryButton(g.T("commonClose"), "", closeDialog)
 		})
-		ui.Button(g.T("commonClose")).OnClick(func() { g.warnings.Set(false) })
 	})
 }
 

@@ -130,9 +130,12 @@ func gallery(p *kit.Page, urls []string, title string, cover bool) {
 		}
 	})
 	ui.DialogFor(preview, func(picture *ui.Bitmap, panel ui.Element) {
-		panel.Label(title).Style(s.Width(s.Percent(85)), s.Height(s.Percent(85)), s.Gap(12))
-		ui.Image(picture).Fit(ui.Contain).Label(title).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
-		ui.Button(p.T("commonClose")).Style(s.AlignSelf(s.End)).OnClick(func() { preview.Set(nil) })
+		closeDialog := func() { preview.Set(nil) }
+		kit.StyleDialogPanel(panel, title, 860, .88).Style(s.Width(s.Percent(85)), s.Height(s.Percent(85)))
+		kit.DialogHeader(kit.DialogSpec{Title: title, Icon: "image", CloseLabel: p.T("commonClose"), OnClose: closeDialog})
+		ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(0, 24, 22, 24)).Children(func() {
+			ui.Image(picture).Fit(ui.Contain).Label(title).Style(s.Width(s.Fill), s.Height(s.Fill))
+		})
 	})
 }
 

@@ -121,16 +121,23 @@ func (f wakeForm) invalid() bool {
 }
 
 func (v *page) wakeOne(e *entry) {
-	v.open("accountsWakeSingleTitle", func(d *sheet) {
+	v.openDialog(sheetOptions{
+		title:    v.T("accountsWakeSingleTitle"),
+		subtitle: v.Mask(e.Profile.Email),
+		icon:     "zap",
+		width:    520,
+	}, func(d *sheet) {
 		svc, id := v.Svc, e.ID
-		kit.Heading(v.Mask(e.Profile.Email))
-		f := d.wakeOptions()
+		var f wakeForm
+		ui.Column().Style(kit.DialogCardStyle).Children(func() { f = d.wakeOptions() })
 		label := ui.NewSignal("")
-		ui.Text(label)
+		ui.Show(func() bool { return label.Get() != "" }, func() {
+			ui.Column().Style(kit.DialogSoftCardStyle).Children(func() { ui.Text(label).Style(s.FontSize(12.5)) })
+		})
 		busy := func() bool { return v.Busy("wake:" + id) }
 		ui.Show(busy, func() {
 			ui.ProgressBar(-1.0).Label(v.T("accountsWakeDetailsCalling"))
-			ui.Button(v.T("accountsWakeStopBtn")).OnClick(func() { v.Do("stop:"+id, func() error { return svc.StopQuickWakeAccount(id) }, nil) })
+			kit.DialogOutlineButton(v.T("accountsWakeStopBtn"), "square", func() { v.Do("stop:"+id, func() error { return svc.StopQuickWakeAccount(id) }, nil) })
 		}, func() {
 			d.footer(v.T("accountsWakeExecuteNow"), f.invalid, func() {
 				req := f.request()
@@ -160,11 +167,15 @@ func (v *page) wakeOne(e *entry) {
 func (v *page) jobDialog(screen bool) { v.openJob(screen, "") }
 
 func (v *page) openJob(screen bool, accountID string) {
-	title := "accountsWakeTitle"
+	title, icon := "accountsWakeTitle", "zap"
 	if screen {
-		title = "claudeScreeningTitle"
+		title, icon = "claudeScreeningTitle", "shield-check"
 	}
-	v.open(title, func(d *sheet) {
+	v.openDialog(sheetOptions{
+		title: v.T(title),
+		icon:  icon,
+		width: 580,
+	}, func(d *sheet) {
 		initial := v.jobs.Peek()
 		showResult := initial.wake.IsRunning || initial.wake.FinishedCount > 0
 		if screen {

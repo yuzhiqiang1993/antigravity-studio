@@ -231,19 +231,23 @@ func (e *editor) watchPriceDialog() {
 }
 
 func (e *editor) priceDialog(p *priceEditor, panel ui.Element) {
-	panel.Label(e.T("usagePricingDialogTitle")).Style(s.Width(560), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(94)), s.Gap(12), s.FontSize(13))
-	ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
-		iconBox("dollar-sign", 36, 18)
-		textPair(e.T("usagePricingDialogTitle"), e.T("usagePricingDialogSubtitle"))
-	})
-	ui.Text(e.Mask(modelName(p.key))).Style(s.FontSize(14), s.FontWeight(s.Bold), s.SingleLine(true), s.Padding(10, 14), s.Radius(12), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.55) }))
-	modes := kit.Segmented(p.mode, e.T("usagePricingModeAlias"), e.T("usagePricingModeCustom"), e.T("usagePricingModeFree")).FillEqually()
-	modes.Label(e.T("usagePricingDialogTitle")).OnChange(func() { p.validation.Set("") })
-	modes.Style(s.Padding(4), s.Gap(0))
-	for i, icon := range []string{"link-2", "dollar-sign", "sparkles"} {
-		modes.Choice(i).Disabled(e.locked).Style(s.MinHeight(22), s.Height(22), s.Padding(0, 10), s.FontSize(12), s.Gap(6)).Children(func() { kit.Icon(icon, 13).Style(s.Order(-1)) })
-	}
-	ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.MinHeight(52), s.MaxHeight(320), s.Gap(12)).Children(func() {
+	closeDialog := func() { e.pricing.Set(nil) }
+	kit.DialogScaffold(panel, kit.DialogSpec{
+		Title:         e.T("usagePricingDialogTitle"),
+		Subtitle:      e.T("usagePricingDialogSubtitle"),
+		Icon:          "dollar-sign",
+		Width:         560,
+		CloseLabel:    e.T("commonClose"),
+		OnClose:       closeDialog,
+		FooterBetween: true,
+	}, func() {
+		ui.Text(e.Mask(modelName(p.key))).Style(s.FontSize(14), s.FontWeight(s.Bold), s.SingleLine(true), s.Padding(10, 14), s.Radius(12), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.55) }))
+		modes := kit.Segmented(p.mode, e.T("usagePricingModeAlias"), e.T("usagePricingModeCustom"), e.T("usagePricingModeFree")).FillEqually()
+		modes.Label(e.T("usagePricingDialogTitle")).OnChange(func() { p.validation.Set("") })
+		modes.Style(s.Padding(4), s.Gap(0))
+		for i, icon := range []string{"link-2", "dollar-sign", "sparkles"} {
+			modes.Choice(i).Disabled(e.locked).Style(s.MinHeight(22), s.Height(22), s.Padding(0, 10), s.FontSize(12), s.Gap(6)).Children(func() { kit.Icon(icon, 13).Style(s.Order(-1)) })
+		}
 		ui.DynamicOn(p.mode.Get, func(mode int) {
 			switch mode {
 			case aliasMode:
@@ -254,22 +258,22 @@ func (e *editor) priceDialog(p *priceEditor, panel ui.Element) {
 				e.customRates(p)
 			}
 		})
-	})
-	ui.Show(func() bool { return p.validation.Get() != "" }, func() {
-		ui.Text(p.validation).Style(s.TextColor(s.Palette.Danger))
-	})
-	e.saveFeedback()
-	kit.Toolbar(func() {
+		ui.Show(func() bool { return p.validation.Get() != "" }, func() {
+			ui.Text(p.validation).Style(s.TextColor(s.Palette.Danger))
+		})
+		e.saveFeedback()
+	}, func() {
 		button("rotate-ccw", e.T("usagePricingResetDefault"), outline, func() { e.resetPrice(p.key, p.original) }).Disabled(e.locked)
-		kit.Spacer()
-		button("", e.T("commonCancel"), outline, func() { e.pricing.Set(nil) }).Disabled(e.locked)
-		ui.PrimaryButton(e.T("usagePricingSaveApply")).Style(filled).Disabled(e.locked).OnClick(func() {
-			value, warning := p.value()
-			if warning != "" {
-				p.validation.Set(e.T(warning))
-				return
-			}
-			e.applyPrice(p.key, p.original, value)
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			button("", e.T("commonCancel"), outline, closeDialog).Disabled(e.locked)
+			ui.PrimaryButton(e.T("usagePricingSaveApply")).Style(filled).Disabled(e.locked).OnClick(func() {
+				value, warning := p.value()
+				if warning != "" {
+					p.validation.Set(e.T(warning))
+					return
+				}
+				e.applyPrice(p.key, p.original, value)
+			})
 		})
 	})
 }

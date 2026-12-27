@@ -28,14 +28,21 @@ func Empty(title, detail string) {
 
 func (p *Page) mountConfirmation() {
 	ui.DialogFor(p.confirm, func(item *confirmation, panel ui.Element) {
-		panel.Label(item.title).Style(s.Width(430), s.Gap(16))
-		Heading(item.title)
-		if item.detail != "" {
-			ui.Text(item.detail)
-		}
-		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-			ui.Button(p.T("commonCancel")).OnClick(func() { p.confirm.Set(nil) }).Focus()
-			ui.PrimaryButton(p.T("commonConfirm")).OnClick(func() { p.confirm.Set(nil); item.run() })
+		dismiss := func() { p.confirm.Set(nil) }
+		DialogScaffold(panel, DialogSpec{
+			Title:      item.title,
+			Icon:       "triangle-alert",
+			IconColor:  s.Palette.Warning,
+			Width:      420,
+			CloseLabel: p.T("commonClose"),
+			OnClose:    dismiss,
+		}, func() {
+			if item.detail != "" {
+				ui.Text(item.detail).Style(s.FontSize(13), s.LineHeight(1.6), s.TextColor(s.Palette.TextMuted))
+			}
+		}, func() {
+			DialogOutlineButton(p.T("commonCancel"), "", dismiss).Focus()
+			DialogPrimaryButton(p.T("commonConfirm"), "", func() { dismiss(); item.run() })
 		})
 	})
 }

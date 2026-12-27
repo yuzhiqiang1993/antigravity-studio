@@ -48,25 +48,37 @@ func (v *page) copyToken(e *entry) {
 }
 
 func (v *page) export(clipboard bool) {
-	title, button := "accountsExportDialogTitle", "accountsExportSaveAction"
+	title, button, icon := "accountsExportDialogTitle", "accountsExportSaveAction", "download"
 	formats := []string{"studio", "cpa", "sub2api"}
 	labels := map[string]string{"studio": "accountsExportFormatStudio", "cpa": "accountsExportFormatCpa", "sub2api": "accountsExportFormatSub2api", "refresh_tokens": "accountsExportFormatTokens"}
 	hints := map[string]string{"studio": "accountsExportStudioHint", "cpa": "accountsExportCpaHint", "sub2api": "accountsExportSub2apiHint", "refresh_tokens": "accountsExportTokensHint"}
 	if clipboard {
-		title, button = "accountsExportCopyDialogTitle", "commonCopy"
+		title, button, icon = "accountsExportCopyDialogTitle", "commonCopy", "copy"
 		formats = append(formats, "refresh_tokens")
 		hints["cpa"] = "accountsExportCpaCopyHint"
 	}
-	v.open(title, func(d *sheet) {
-		format := ui.NewSignal("studio")
-		ui.Text(func() string { return v.T("accountsExportReadyCount", "count", strconv.Itoa(v.data.Get().exportable)) }).Style(s.FontWeight(s.Semibold))
-		ui.SelectNamed(format, formats, func(key string) string { return v.T(labels[key]) }).Label(v.T("accountsExportFormatLabel"))
-		ui.Text(func() string { return v.T(hints[format.Get()]) }).Style(s.TextColor(s.Palette.TextMuted))
-		ui.Text(v.T("accountsExportSensitiveHint")).Style(s.TextColor(s.Palette.Warning))
-		d.footer(v.T(button), func() bool {
-			n := v.data.Get().exportable
-			return n == 0 || clipboard && format.Get() == "cpa" && n != 1 || v.Busy("export")
-		}, func() { d.runExport(format.Peek(), clipboard, v.data.Peek().exportable) })
+	format := ui.NewSignal("studio")
+	v.openDialog(sheetOptions{
+		title: v.T(title),
+		icon:  icon,
+		width: 480,
+		footer: func(d *sheet) {
+			kit.DialogOutlineButton(v.T("commonCancel"), "", d.close)
+			kit.DialogPrimaryButton(v.T(button), icon, func() { d.runExport(format.Peek(), clipboard, v.data.Peek().exportable) }).Disabled(func() bool {
+				n := v.data.Get().exportable
+				return n == 0 || clipboard && format.Get() == "cpa" && n != 1 || v.Busy("export")
+			})
+		},
+	}, func(d *sheet) {
+		ui.Column().Style(kit.DialogCardStyle).Children(func() {
+			ui.Text(func() string { return v.T("accountsExportReadyCount", "count", strconv.Itoa(v.data.Get().exportable)) }).Style(s.FontSize(13), s.FontWeight(s.Semibold))
+			ui.SelectNamed(format, formats, func(key string) string { return v.T(labels[key]) }).Label(v.T("accountsExportFormatLabel"))
+			ui.Text(func() string { return v.T(hints[format.Get()]) }).Style(s.FontSize(12), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
+		})
+		ui.Row().Style(kit.DialogBannerStyle(warn), s.Align(s.Start)).Children(func() {
+			kit.Icon("triangle-alert", 14).Style(s.TextColor(warn), s.MarginTop(2))
+			ui.Text(v.T("accountsExportSensitiveHint")).Style(stretch, s.FontSize(12), s.LineHeight(1.45), s.TextColor(warn))
+		})
 	})
 }
 
@@ -222,20 +234,23 @@ func (d *sheet) importPanel() {
 			return false
 		}).Placeholder(d.T("accountsAddTokenPlaceholder")).OnSubmit(func() { parse(text.Peek(), nil) }).Disabled(busy)
 		kit.Toolbar(func() {
-			ui.Button(d.T("accountsAddPasteClipboard")).Disabled(busy).OnClick(func() { parse(ui.Current().Clipboard().Text(), nil) })
+			kit.DialogOutlineButton(d.T("accountsAddPasteClipboard"), "copy", func() { parse(ui.Current().Clipboard().Text(), nil) }).Disabled(busy)
 			kit.Spacer()
-			ui.Button(d.T("accountsAddSubmit")).Disabled(func() bool { return busy() || strings.TrimSpace(text.Get()) == "" }).OnClick(func() { parse(text.Peek(), nil) })
+			kit.DialogPrimaryButton(d.T("accountsAddSubmit"), "", func() { parse(text.Peek(), nil) }).Disabled(func() bool { return busy() || strings.TrimSpace(text.Get()) == "" })
 		})
-		ui.Column().Style(s.Gap(8), s.Padding(16), s.Background(s.Palette.Background), s.Radius(8)).OnFileDrop(func(files []string) {
+		ui.Column().Style(kit.DialogSoftCardStyle, s.BorderStyle(s.Dashed), s.Padding(14)).OnFileDrop(func(files []string) {
 			if !busy() {
 				parse("", files)
 			}
 		}).Children(func() {
-			ui.Text("⇩  " + d.T("accountsAddImportJsonFile")).Style(s.FontWeight(s.Semibold))
+			ui.Row().Style(line).Children(func() {
+				kit.Icon("folder-input", 15).Style(s.TextColor(s.Palette.Accent))
+				ui.Text(d.T("accountsAddImportJsonFile")).Style(s.FontSize(13), s.FontWeight(s.Semibold))
+			})
 			d.importFolder(func(paths []string) { parse("", paths) }, busy)
 			ui.Row().Style(line).Children(func() {
 				ui.TextInput(path).Password(d.Private).Placeholder(d.T("sessionsMoveAbsolutePath")).OnSubmit(func() { parse("", []string{strings.TrimSpace(path.Peek())}) }).Disabled(busy).Style(stretch)
-				ui.Button(d.T("accountsAddImportJsonFile")).Disabled(func() bool { return busy() || strings.TrimSpace(path.Get()) == "" }).OnClick(func() { parse("", []string{strings.TrimSpace(path.Peek())}) })
+				kit.DialogOutlineButton(d.T("accountsAddImportJsonFile"), "", func() { parse("", []string{strings.TrimSpace(path.Peek())}) }).Disabled(func() bool { return busy() || strings.TrimSpace(path.Get()) == "" })
 			})
 		})
 	}, func() { d.confirmImport(*preview.Peek(), func() { preview.Set(nil) }) })
@@ -260,9 +275,9 @@ func (d *sheet) confirmImport(items []importItem, reset func()) {
 		}
 	})
 	kit.Toolbar(func() {
-		ui.Button(d.T("commonClearInput")).Disabled(func() bool { return d.Busy("import") }).OnClick(reset)
+		kit.DialogOutlineButton(d.T("commonClearInput"), "", reset).Disabled(func() bool { return d.Busy("import") })
 		kit.Spacer()
-		ui.PrimaryButton(func() string { return d.T("accountsAddConfirmSelection", "count", strconv.Itoa(count.Get())) }).Disabled(func() bool { return d.Busy("import") || count.Get() == 0 }).OnClick(func() {
+		kit.DialogLabelButton(func() string { return d.T("accountsAddConfirmSelection", "count", strconv.Itoa(count.Get())) }, "check", true, func() {
 			var batch []importItem
 			for i, item := range items {
 				if !off.PeekHas(i) {
@@ -270,7 +285,7 @@ func (d *sheet) confirmImport(items []importItem, reset func()) {
 				}
 			}
 			d.importAccounts(batch)
-		})
+		}).Disabled(func() bool { return d.Busy("import") || count.Get() == 0 })
 	})
 }
 

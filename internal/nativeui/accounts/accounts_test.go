@@ -147,6 +147,12 @@ func TestNativeDialogs(t *testing.T) {
 		{func() { v.jobDialog(false) }, "accountsWakeStartBtn"},
 		{func() { v.jobDialog(true) }, "claudeScreeningStart"},
 		{func() { v.details(e, 0) }, "accountsAnomalyRefreshAccount"},
+		{func() {
+			restricted := *e
+			restricted.issue = "accountsBadgeRestricted"
+			restricted.quota = &model.AccountQuotaSnapshot{IsForbidden: true, IneligibleReason: "VALIDATION_REQUIRED", ValidationURL: "https://accounts.google.com/v3/signin/challenge"}
+			v.anomalyDialog(&restricted)
+		}, "accountsAnomalyWatchUnlockAction"},
 		{func() { v.binding(e) }, "browserAccountActionSaveBind"},
 	} {
 		test.open()

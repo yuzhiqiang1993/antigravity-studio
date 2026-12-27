@@ -50,7 +50,7 @@ func (d *sheet) browserPicker(e *entry, key string, locked func() bool, binding 
 		b.options.Set(d.browserOptions(env, e, binding))
 	})
 	kit.Toolbar(func() {
-		ui.Text(d.T(key))
+		ui.Text(d.T(key)).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
 		ui.SelectNamed(b.selected, func() []string {
 			if o := b.options.Get(); o != nil {
 				return o.keys
@@ -62,7 +62,7 @@ func (d *sheet) browserPicker(e *entry, key string, locked func() bool, binding 
 			}
 			return d.T("commonLoading")
 		}).Style(stretch).Label(d.T(key)).Disabled(func() bool { return b.options.Get() == nil || locked() })
-		ui.Button(d.T("browserAccountManageAllLink")).Disabled(locked).OnClick(func() { d.close(); d.Navigate("browsers") })
+		kit.DialogOutlineButton(d.T("browserAccountManageAllLink"), "", func() { d.close(); d.Navigate("browsers") }).Style(s.Height(28), s.Padding(0, 10), s.FontSize(11.5)).Disabled(locked)
 	})
 	return b
 }
@@ -117,33 +117,51 @@ func (d *sheet) browserOptions(env model.BrowserEnvironmentSnapshot, e *entry, b
 }
 
 func (v *page) binding(e *entry) {
-	v.open("browserDialogTitle", func(d *sheet) {
-		kit.Heading(v.Mask(e.Profile.Email))
-		locked := func() bool { return v.Busy("binding") || v.Busy("browser-open") }
-		choice := d.browserPicker(e, "browserQuickLinksEnvLabel", locked, true)
-		kit.Muted(v.T("browserLoginWarningUnknown"))
-		kit.Toolbar(func() {
-			ui.Button(v.T("browserActionOpen")).Disabled(func() bool {
-				return locked() || choice.options.Get() == nil || choice.options.Get().targets[choice.selected.Get()].Mode == model.BrowserTargetSystemDefault
-			}).OnClick(func() {
-				d.openURL("", e.ID, choice.target())
+	locked := func() bool { return v.Busy("binding") || v.Busy("browser-open") }
+	var choice *browserChoice
+	v.openDialog(sheetOptions{
+		title:         v.T("browserDialogTitle"),
+		subtitle:      v.Mask(e.Profile.Email),
+		icon:          "globe",
+		width:         520,
+		footerBetween: true,
+		footer: func(d *sheet) {
+			kit.DialogOutlineButton(v.T("browserActionOpen"), "external-link", func() {
+				if choice != nil {
+					d.openURL("", e.ID, choice.target())
+				}
+			}).Disabled(func() bool {
+				return locked() || choice == nil || choice.options.Get() == nil || choice.options.Get().targets[choice.selected.Get()].Mode == model.BrowserTargetSystemDefault
 			})
-			kit.Spacer()
-			ui.PrimaryButton(v.T("browserAccountActionSaveBind")).Disabled(func() bool { return locked() || choice.selected.Get() == "" }).OnClick(func() {
-				target := choice.target()
-				if target == nil {
-					return
-				}
-				svc, id := v.Svc, e.ID
-				save := func() {
-					d.Do("binding", func() error { return svc.BindAccountBrowserProfile(id, *target) }, func() { d.saved(d.T("browserToastBound")) })
-				}
-				if choice.options.Peek().bound {
-					v.Confirm(v.T("browserAccountActionSaveBind"), v.Mask(e.Profile.Email)+"\n"+choice.options.Peek().labels[choice.selected.Peek()], save)
-				} else {
-					save()
-				}
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				kit.DialogOutlineButton(v.T("commonCancel"), "", d.close)
+				kit.DialogPrimaryButton(v.T("browserAccountActionSaveBind"), "check", func() {
+					if choice == nil {
+						return
+					}
+					target := choice.target()
+					if target == nil {
+						return
+					}
+					svc, id := v.Svc, e.ID
+					save := func() {
+						d.Do("binding", func() error { return svc.BindAccountBrowserProfile(id, *target) }, func() { d.saved(d.T("browserToastBound")) })
+					}
+					if choice.options.Peek().bound {
+						v.Confirm(v.T("browserAccountActionSaveBind"), v.Mask(e.Profile.Email)+"\n"+choice.options.Peek().labels[choice.selected.Peek()], save)
+					} else {
+						save()
+					}
+				}).Disabled(func() bool { return locked() || choice == nil || choice.selected.Get() == "" })
 			})
+		},
+	}, func(d *sheet) {
+		ui.Column().Style(kit.DialogCardStyle).Children(func() {
+			choice = d.browserPicker(e, "browserQuickLinksEnvLabel", locked, true)
+		})
+		ui.Row().Style(kit.DialogSoftCardStyle, s.Align(s.Start)).Children(func() {
+			kit.Icon("info", 14).Style(s.TextColor(s.Palette.TextMuted), s.MarginTop(2))
+			ui.Text(v.T("browserLoginWarningUnknown")).Style(stretch, s.FontSize(12), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
 		})
 	})
 }
@@ -202,17 +220,25 @@ var shortcuts = []struct{ key, url string }{
 }
 
 func (v *page) links(e *entry) {
-	v.open("accountsQuickLinksTitle", func(d *sheet) {
-		id := ""
-		if e != nil {
-			id = e.ID
-			kit.Heading(v.Mask(e.Profile.Email))
-		}
+	id, sub := "", ""
+	if e != nil {
+		id, sub = e.ID, v.Mask(e.Profile.Email)
+	}
+	v.openDialog(sheetOptions{
+		title:    v.T("accountsQuickLinksTitle"),
+		subtitle: sub,
+		icon:     "link-2",
+		width:    580,
+		footer:   func(d *sheet) { kit.DialogPrimaryButton(v.T("commonClose"), "", d.close) },
+	}, func(d *sheet) {
 		busy := func() bool { return d.Busy("browser-open") }
-		choice := d.browserPicker(e, "browserQuickLinksEnvLabel", busy, false)
+		var choice *browserChoice
+		ui.Column().Style(kit.DialogSoftCardStyle).Children(func() {
+			choice = d.browserPicker(e, "browserQuickLinksEnvLabel", busy, false)
+		})
 		query := ui.NewSignal("")
 		ui.SearchField(query).Placeholder(d.T("accountsQuickLinksSearchPlaceholder"))
-		ui.ScrollView().Scrollbars(false).Style(s.Height(335), s.Gap(12)).Children(func() {
+		ui.ScrollView().Scrollbars(false).Style(s.Height(335), s.Gap(8)).Children(func() {
 			ui.Dynamic(func() {
 				matches := 0
 				for _, link := range shortcuts {
@@ -221,10 +247,13 @@ func (v *page) links(e *entry) {
 						continue
 					}
 					matches++
-					ui.Row().Style(line).Children(func() {
-						ui.Column().Style(stretch, s.Gap(3)).Tooltip(link.url).Children(func() { ui.Text(label).Style(short); ui.Text(desc).Style(secondary) })
-						ui.Button(d.T("commonCopy")).OnClick(func() { d.copy(link.url, d.T("accountsQuickLinksCopied", "label", label)) })
-						ui.Button(d.T("browserActionOpen")).Disabled(busy).OnClick(func() { d.openURL(link.url, id, choice.target()) })
+					ui.Row().Style(kit.DialogCardStyle, s.Padding(10, 12), s.Align(s.Center)).Children(func() {
+						ui.Column().Style(stretch, s.Gap(2)).Tooltip(link.url).Children(func() {
+							ui.Text(label).Style(short, s.FontWeight(s.Medium))
+							ui.Text(desc).Style(secondary)
+						})
+						kit.DialogOutlineButton(d.T("commonCopy"), "copy", func() { d.copy(link.url, d.T("accountsQuickLinksCopied", "label", label)) }).Style(s.Height(28), s.Padding(0, 9), s.FontSize(11.5))
+						kit.DialogPrimaryButton(d.T("browserActionOpen"), "external-link", func() { d.openURL(link.url, id, choice.target()) }).Style(s.Height(28), s.Padding(0, 9), s.FontSize(11.5)).Disabled(busy)
 					})
 				}
 				if matches == 0 {
@@ -293,63 +322,71 @@ func (f *proxyDraft) config() (*model.AccountProxyConfig, string) {
 }
 
 func (v *page) proxy(e *entry) {
-	v.open("accountsProxyConfigTitle", func(d *sheet) {
-		kit.Heading(v.Mask(e.Profile.Email))
-		cfg := model.AccountProxyConfig{Protocol: model.OutboundProxyProtocolHTTP}
-		if e.ProxyConfig != nil {
-			cfg = *e.ProxyConfig
-		}
-		enabled := ui.NewSignal(cfg.Enabled)
-		f := newProxyDraft(cfg)
-		ui.Checkbox(enabled, d.T("accountsProxyCustomDedicated"))
-		ui.Show(enabled, func() {
-			ui.Row().Style(line).Children(func() {
-				ui.SelectNamed(f.protocol, []string{model.OutboundProxyProtocolHTTP, model.OutboundProxyProtocolSOCKS5}, strings.ToUpper).Label(d.T("accountsProxyConfigTitle")).OnChange(f.addressChanged)
-				ui.TextInput(f.host).Password(func() bool { return d.Private || strings.Contains(f.host.Get(), "@") }).OnChange(f.addressChanged).Placeholder(d.T("accountsProxyHost")).Label(d.T("accountsProxyHost")).Style(stretch)
-				ui.TextInput(f.port).Password(d.Private).OnChange(f.addressChanged).Placeholder(d.T("accountsProxyPort")).Label(d.T("accountsProxyPort")).Style(s.Width(100))
-			})
-			ui.Row().Style(line).Children(func() {
-				ui.TextInput(f.user).Password(true).Label(d.T("accountsProxyUsername")).Placeholder(d.T("accountsProxyUsername")).Style(stretch)
-				ui.TextInput(f.password).Password(true).Label(d.T("accountsProxyPassword")).Placeholder(d.T("accountsProxyPassword")).Style(stretch)
-			})
-		}, func() { kit.Muted(d.T("accountsProxyInheritGlobalDesc")) })
-		apply := func(test bool) {
-			var next *model.AccountProxyConfig
-			if enabled.Peek() {
-				var reason string
-				next, reason = f.config()
-				if reason != "" {
-					d.Toast(d.T(reason))
-					return
-				}
-			}
-			if test {
-				if next != nil {
-					d.testProxy(e.ID, *next)
-				}
+	cfg := model.AccountProxyConfig{Protocol: model.OutboundProxyProtocolHTTP}
+	if e.ProxyConfig != nil {
+		cfg = *e.ProxyConfig
+	}
+	enabled := ui.NewSignal(cfg.Enabled)
+	f := newProxyDraft(cfg)
+	apply := func(d *sheet, test bool) {
+		var next *model.AccountProxyConfig
+		if enabled.Peek() {
+			var reason string
+			next, reason = f.config()
+			if reason != "" {
+				d.Toast(d.T(reason))
 				return
 			}
-			svc, id := v.Svc, e.ID
-			save := func() {
-				failure := errors.New(d.T("settingsConfigSaveFailed", "error", d.T("commonUnknownError")))
-				d.Do("proxy", func() error {
-					if svc.UpdateAccountProxyConfig(id, next) != nil {
-						return failure
-					}
-					return nil
-				}, func() { d.saved(d.T("settingsConfigSaved")) })
-			}
-			if cfg.Enabled && next == nil {
-				d.Confirm(d.T("accountsProxyInheritGlobal"), d.Mask(e.Profile.Email), save)
-			} else {
-				save()
-			}
 		}
-		kit.Toolbar(func() {
-			ui.Button(d.T("accountsProxyTestBtn")).Disabled(func() bool { return !enabled.Get() || d.Busy("proxy") }).OnClick(func() { apply(true) })
-			kit.Spacer()
-			ui.Button(d.T("commonCancel")).OnClick(d.close)
-			ui.PrimaryButton(d.T("commonSave")).Disabled(func() bool { return d.Busy("proxy") }).OnClick(func() { apply(false) })
+		if test {
+			if next != nil {
+				d.testProxy(e.ID, *next)
+			}
+			return
+		}
+		svc, id := v.Svc, e.ID
+		save := func() {
+			failure := errors.New(d.T("settingsConfigSaveFailed", "error", d.T("commonUnknownError")))
+			d.Do("proxy", func() error {
+				if svc.UpdateAccountProxyConfig(id, next) != nil {
+					return failure
+				}
+				return nil
+			}, func() { d.saved(d.T("settingsConfigSaved")) })
+		}
+		if cfg.Enabled && next == nil {
+			d.Confirm(d.T("accountsProxyInheritGlobal"), d.Mask(e.Profile.Email), save)
+		} else {
+			save()
+		}
+	}
+	v.openDialog(sheetOptions{
+		title:         v.T("accountsProxyConfigTitle"),
+		subtitle:      v.Mask(e.Profile.Email),
+		icon:          "network",
+		width:         540,
+		footerBetween: true,
+		footer: func(d *sheet) {
+			kit.DialogOutlineButton(d.T("accountsProxyTestBtn"), "activity", func() { apply(d, true) }).Disabled(func() bool { return !enabled.Get() || d.Busy("proxy") })
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				kit.DialogOutlineButton(d.T("commonCancel"), "", d.close)
+				kit.DialogPrimaryButton(d.T("commonSave"), "save", func() { apply(d, false) }).Disabled(func() bool { return d.Busy("proxy") })
+			})
+		},
+	}, func(d *sheet) {
+		ui.Column().Style(kit.DialogCardStyle).Children(func() {
+			ui.Checkbox(enabled, d.T("accountsProxyCustomDedicated"))
+			ui.Show(enabled, func() {
+				ui.Row().Style(line).Children(func() {
+					ui.SelectNamed(f.protocol, []string{model.OutboundProxyProtocolHTTP, model.OutboundProxyProtocolSOCKS5}, strings.ToUpper).Label(d.T("accountsProxyConfigTitle")).OnChange(f.addressChanged)
+					ui.TextInput(f.host).Password(func() bool { return d.Private || strings.Contains(f.host.Get(), "@") }).OnChange(f.addressChanged).Placeholder(d.T("accountsProxyHost")).Label(d.T("accountsProxyHost")).Style(stretch)
+					ui.TextInput(f.port).Password(d.Private).OnChange(f.addressChanged).Placeholder(d.T("accountsProxyPort")).Label(d.T("accountsProxyPort")).Style(s.Width(100))
+				})
+				ui.Row().Style(line).Children(func() {
+					ui.TextInput(f.user).Password(true).Label(d.T("accountsProxyUsername")).Placeholder(d.T("accountsProxyUsername")).Style(stretch)
+					ui.TextInput(f.password).Password(true).Label(d.T("accountsProxyPassword")).Placeholder(d.T("accountsProxyPassword")).Style(stretch)
+				})
+			}, func() { kit.Muted(d.T("accountsProxyInheritGlobalDesc")) })
 		})
 	})
 }
