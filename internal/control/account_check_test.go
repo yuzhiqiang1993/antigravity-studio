@@ -3,8 +3,6 @@ package control
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
-	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -71,47 +69,23 @@ func TestAccountCheckLocalModelAndRealWindows(t *testing.T) {
 	}
 }
 
-func TestAccountCheckAuthConfirmationAndRedaction(t *testing.T) {
+func TestAccountCheckReauthAndRedaction(t *testing.T) {
 	h := fixtureControls(t)
 	const secret = "fixture-private-field"
 	email := "b@example.invalid"
 	if err := h.accountStore.UpdateTokens(email, model.OAuthTokens{RefreshToken: secret, AICodeScope: model.AICodeScopeMissing}, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	env := h.cliResult(t, "account", "check", email, "--model", "gemini-4-neon", "--confirm")
-	var out accountCheckResponse
-	if !env.OK || json.Unmarshal(env.Data, &out) != nil || out.AuthSynced || !out.NeedsAICodeReauth || out.ModelSupported != nil || out.QuotaStatus != "missing" {
-		t.Fatal("单独 confirm 应保持只读，缺快照时模型权限未知")
-	}
-	for _, args := range []string{`{"target":"b","sync_auth":true}`, `{"target":"b","sync_auth":true,"confirm":null}`} {
-		if env := h.mcpResult(t, "studio_account_check", args); env.ErrorCode != "CONFIRMATION_REQUIRED" {
-			t.Fatal("同步未要求确认")
-		}
-	}
-	if env := h.cliResult(t, "account", "check", "c", "--sync-auth", "--confirm"); env.ErrorCode != "AUTH_SYNC_NOT_REQUIRED" {
-		t.Fatal("未缺权限的账号不应尝试同步")
-	}
 	if err := h.accountStore.SaveQuotaSnapshot("b", model.AccountQuotaSnapshot{AccountID: "b", IsError: true, ErrorMessage: new(secret), ValidationURL: secret}); err != nil {
 		t.Fatal(err)
 	}
-	req := accountCheckRequest{Target: email, SyncAuth: true, Confirm: true}
-	for _, fail := range []bool{true, false} {
-		w := httptest.NewRecorder()
-		h.server.checkAccount(w, req, func(id string) error {
-			if id != "b" {
-				t.Fatal("同步应绑定账号 ID")
-			}
-			if fail {
-				return errors.New(secret)
-			}
-			return h.accountStore.UpdateTokens(email, model.OAuthTokens{RefreshToken: secret, AICodeScope: model.AICodeScopeGranted}, "", "")
-		})
-		var got Envelope
-		if json.Unmarshal(w.Body.Bytes(), &got) != nil || got.OK == fail || bytes.Contains(w.Body.Bytes(), []byte(secret)) || strings.Contains(w.Body.String(), email) {
-			t.Fatal("同步结果或脱敏错误")
-		}
-		if !fail && (json.Unmarshal(got.Data, &out) != nil || !out.AuthSynced || out.NeedsAICodeReauth || out.QuotaStatus != "error") {
-			t.Fatal("同步成功后应重新查询账号状态，不伪造额度刷新结果")
-		}
+	env := h.cliResult(t, "account", "check", email, "--model", "gemini-4-neon")
+	var out accountCheckResponse
+	if !env.OK || json.Unmarshal(env.Data, &out) != nil || !out.NeedsAICodeReauth || out.ModelSupported != nil || out.QuotaStatus != "error" {
+		t.Fatal("缺少权限或快照报错时返回状态不正确")
+	}
+	raw, _ := json.Marshal(env)
+	if bytes.Contains(raw, []byte(secret)) || strings.Contains(string(raw), email) {
+		t.Fatal("账号检查返回泄露敏感信息")
 	}
 }

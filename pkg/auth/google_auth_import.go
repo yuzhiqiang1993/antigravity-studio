@@ -222,22 +222,6 @@ func (m *OAuthFlowManager) importEntryWithClient(ctx context.Context, entry Refr
 	), nil
 }
 
-// VerifyHostAuthorization 用目标账号的出站策略重新换票，拒绝仅靠本地邮箱或旧访问令牌确认身份。
-func (m *OAuthFlowManager) VerifyHostAuthorization(ctx context.Context, account *model.AccountInfo, refreshToken string) (model.OAuthTokens, bool) {
-	client := m.resolveHTTPClient(account, nil)
-	tokens, err := m.refreshAccessTokenWithClient(ctx, refreshToken, client)
-	if err != nil || tokens.AICodeScope != model.AICodeScopeGranted || !tokens.HasUsableAccessToken(time.Now()) {
-		return model.OAuthTokens{}, false
-	}
-	profile, err := m.fetchGoogleUserInfo(ctx, client, tokens.AccessToken)
-	if err != nil || !strings.EqualFold(strings.TrimSpace(profile.Email), strings.TrimSpace(account.Profile.Email)) {
-		return model.OAuthTokens{}, false
-	}
-	tokens.RefreshToken = refreshToken
-	tokens.TokenType = "Bearer"
-	return tokens, true
-}
-
 type googleUserInfo struct {
 	Email   string `json:"email"`
 	Name    string `json:"name"`

@@ -181,7 +181,7 @@ func printRootHelp(w io.Writer) {
   session set <id>     整理一条会话 --pin | --unpin | --title TEXT
   account              账号登录、查看额度与多账号池调度:
     list               列出脱敏账号与 5h/周额度
-    check <id|email>   核对账号与模型 [--model ID] [--sync-auth --confirm]
+    check <id|email>   核对账号与模型 [--model ID]
     login              启动 Google OAuth 登录 [--wait 120] [--no-browser]
     login-status       查询当前 OAuth 授权状态
     submit-code <url>  提交回调 URL 或授权码完成登录

@@ -30,9 +30,9 @@ func mcpAssistanceTools() []mcpToolSpec {
 		{Name: "studio_models_list", Description: "Find models by display name or ID in local official and BYOK catalogs. Check whether Studio offers them. Client visibility still requires evidence.", InputSchema: objectSchema(map[string]mcpProperty{
 			"query": propString("Model or provider name, alias or ID"),
 		}), Annotations: readOnly},
-		{Name: "studio_account_check", Description: "Inspect account and model evidence locally. Only sync authorization after confirming the same account with the user. Sync contacts the upstream and may refresh quota.", InputSchema: objectSchema(map[string]mcpProperty{
-			"target": propString("Account ID or email"), "model": modelID, "sync_auth": propBool("Sync existing authorization for this account"), "confirm": propBool("Explicit approval for sync_auth"),
-		}, "target")},
+		{Name: "studio_account_check", Description: "Inspect account and model evidence locally.", InputSchema: objectSchema(map[string]mcpProperty{
+			"target": propString("Account ID or email"), "model": modelID,
+		}, "target"), Annotations: readOnly},
 		{Name: "studio_settings_get", Description: "Read current model policies, compression, quota refresh and safe proxy settings before or after a change.", InputSchema: objectSchema(map[string]mcpProperty{}), Annotations: readOnly},
 		{Name: "studio_hud_status", Description: "Check injection per client, sprite visibility, sizes, speed and theme support before tuning or requesting restarts.", InputSchema: objectSchema(map[string]mcpProperty{}), Annotations: readOnly},
 		{Name: "studio_usage", Description: "Summarize local estimated cost, unpriced usage and latency. Do not present estimates as a bill.", InputSchema: objectSchema(map[string]mcpProperty{

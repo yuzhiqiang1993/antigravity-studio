@@ -276,11 +276,6 @@ func (s *StudioService) GetHostActiveEmails() map[string]string {
 	return accountmgr.ActiveEmails(s.hostAccountSync)
 }
 
-// SyncHostAuthorization 由用户主动同步同一账号已补齐 aicode 权限的个人授权。
-func (s *StudioService) SyncHostAuthorization(accountID string) error {
-	return s.accounts().SyncHostAuthorization(accountID)
-}
-
 // SyncHostAccounts 立即触发一次宿主账号同步。
 func (s *StudioService) SyncHostAccounts() []model.AccountInfo {
 	return s.accounts().SyncHostAccounts()

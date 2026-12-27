@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log"
 	"strings"
-	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -16,23 +15,6 @@ func ActiveEmails(sync *account.HostAccountSyncService) map[string]string {
 		return sync.ActiveHostEmails()
 	}
 	return map[string]string{"ide": "", "app_cli": "", "app": "", "cli": "", "vscode": ""}
-}
-
-// SyncHostAuthorization 只在账号页主动请求时验证宿主凭据，不加入后台同步。
-func (s *Service) SyncHostAuthorization(accountID string) error {
-	ctx, release, ok := s.Tasks.AcquireForeground()
-	if !ok {
-		return context.Canceled
-	}
-	defer release()
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	if err := s.HostSync.SyncHostAuthorization(ctx, accountID, s.OAuth); err != nil {
-		return err
-	}
-	s.emitMutation()
-	s.RefreshAfterSignIn(&model.AccountInfo{ID: accountID})
-	return nil
 }
 
 // SyncHostAccounts 立即触发一次宿主账号同步。
