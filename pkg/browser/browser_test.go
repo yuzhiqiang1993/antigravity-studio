@@ -500,3 +500,81 @@ rules:
 		t.Fatalf("unexpected clash listener hints: %+v", parsed)
 	}
 }
+
+func TestMatchExecutableProcessEntriesAndDefaultTargetResolve(t *testing.T) {
+	chromeBin := "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+	raws := []rawExecutableProcess{
+		{PID: 10, Command: chromeBin},
+		{PID: 11, Command: chromeBin + " --type=renderer --field-trial-handle=1"},
+		{PID: 12, Command: chromeBin + " --user-data-dir=/tmp/managed/p1 https://example.com"},
+		{PID: 13, Command: "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper"},
+		{PID: 14, Command: chromeBin + "Extra --flag"},
+		{PID: 15, Command: `"` + chromeBin + `" --profile-directory=Default`},
+	}
+	matched := matchExecutableProcessEntries(raws, []string{chromeBin}, false)
+	if pids := selectGracefulStopPIDs(matched); !slices.Equal(pids, []int{10, 15}) {
+		t.Fatalf("expected only main default browser PIDs [10 15], got %v (matched=%+v)", pids, matched)
+	}
+
+	winExe := `c:\program files\google\chrome\application\chrome.exe`
+	winMatched := matchExecutableProcessEntries([]rawExecutableProcess{
+		{PID: 20, ExecutablePath: `C:\Program Files\Google\Chrome\Application\chrome.exe`, Command: `"C:\Program Files\Google\Chrome\Application\chrome.exe"`},
+		{PID: 21, ExecutablePath: `C:\Program Files\Google\Chrome\Application\chrome.exe`, Command: `"C:\Program Files\Google\Chrome\Application\chrome.exe" --type=gpu-process`},
+		{PID: 22, ExecutablePath: `C:\Program Files\Google\Chrome\Application\chrome.exe`, Command: `"C:\Program Files\Google\Chrome\Application\chrome.exe" --user-data-dir=C:\profiles\a`},
+		{PID: 23, ExecutablePath: `C:\Program Files\Other\chrome.exe`, Command: `"C:\Program Files\Other\chrome.exe"`},
+	}, []string{winExe}, true)
+	if pids := selectGracefulStopPIDs(winMatched); !slices.Equal(pids, []int{20}) {
+		t.Fatalf("expected only Windows main PID [20], got %v", pids)
+	}
+
+	// 全局默认目标本身是托管环境时返回空串，避免重复关闭。
+	managedCfg := model.ExternalBrowserConfig{
+		DefaultTarget: &model.BrowserLaunchTarget{Mode: model.BrowserTargetManagedProfile, ProfileID: "bp_1"},
+	}
+	if got := ResolveDefaultBrowserExecutable(managedCfg); got != "" {
+		t.Fatalf("expected empty executable for managed default target, got %q", got)
+	}
+
+	// 全局默认目标是自定义浏览器时直接解析精确可执行路径。
+	fakeExe := filepath.Join(t.TempDir(), "custom-browser")
+	if err := os.WriteFile(fakeExe, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	customCfg := model.ExternalBrowserConfig{
+		DefaultTarget: &model.BrowserLaunchTarget{Mode: model.BrowserTargetCustomBrowser, BrowserID: "my_browser"},
+		CustomBrowsers: []model.CustomBrowserEntry{{
+			ID: "my_browser", Name: "My Browser", Engine: model.BrowserEngineChromium, ExecutablePath: fakeExe,
+		}},
+	}
+	if got := ResolveDefaultBrowserExecutable(customCfg); got != fakeExe {
+		t.Fatalf("expected %q, got %q", fakeExe, got)
+	}
+
+	// 验证非托管可执行路径去重（同浏览器多系统 Profile 只计一次，忽略 NeedsConfirmation 与托管环境）。
+	fakeExe2 := filepath.Join(t.TempDir(), "custom-browser-2")
+	if err := os.WriteFile(fakeExe2, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dedupCfg := model.ExternalBrowserConfig{
+		DefaultTarget: &model.BrowserLaunchTarget{Mode: model.BrowserTargetCustomBrowser, BrowserID: "b1"},
+		CustomBrowsers: []model.CustomBrowserEntry{
+			{ID: "b1", Name: "B1", Engine: model.BrowserEngineChromium, ExecutablePath: fakeExe},
+			{ID: "b2", Name: "B2", Engine: model.BrowserEngineChromium, ExecutablePath: fakeExe2},
+		},
+		AccountBindings: map[string]model.BrowserLaunchTarget{
+			"a1": {Mode: model.BrowserTargetSystemProfile, BrowserID: "b1", ProfileDirectory: "Default"},
+			"a2": {Mode: model.BrowserTargetSystemProfile, BrowserID: "b1", ProfileDirectory: "Profile 2"},
+			"a3": {Mode: model.BrowserTargetCustomBrowser, BrowserID: "b2", NeedsConfirmation: true},
+			"a4": {Mode: model.BrowserTargetManagedProfile, ProfileID: "mp1"},
+		},
+	}
+	if exes := CollectNonManagedExecutables(dedupCfg); len(exes) != 1 || exes[0] != fakeExe {
+		t.Fatalf("expected deduplicated [fakeExe], got %v", exes)
+	}
+	snap := NonManagedProcessSnapshot{
+		raws: []rawExecutableProcess{{PID: 99, Command: fakeExe + " --profile-directory=Default"}},
+	}
+	if !snap.IsExecutableRunning(fakeExe) || snap.IsExecutableRunning(fakeExe2) {
+		t.Fatal("unexpected NonManagedProcessSnapshot running state")
+	}
+}

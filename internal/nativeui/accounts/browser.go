@@ -112,10 +112,15 @@ func (d *page) browserOptions(env model.BrowserEnvironmentSnapshot, e *entry, bi
 		add(name("browserTabSystem", p.BrowserName+" · "+p.DisplayName, p.DetectedEmail, i), model.BrowserLaunchTarget{Mode: model.BrowserTargetSystemProfile, BrowserID: p.BrowserID, ProfileDirectory: p.ProfileDirectory})
 	}
 	for i, b := range env.Browsers {
-		if !b.Available || !b.IsCustom {
+		if !b.Available {
 			continue
 		}
-		add(name("browserDialogTitle", b.Name, "", i), model.BrowserLaunchTarget{Mode: model.BrowserTargetCustomBrowser, BrowserID: b.ID})
+		mode := model.BrowserTargetSystemProfile
+		if b.IsCustom {
+			mode = model.BrowserTargetCustomBrowser
+		}
+		label := b.Name + " · " + d.T("browserTargetDefaultProfileHint")
+		add(name("browserDialogTitle", label, "", i), model.BrowserLaunchTarget{Mode: mode, BrowserID: b.ID})
 	}
 	return o
 }

@@ -166,16 +166,16 @@ func (v *page) cardActions(e *entry, compact bool, result ui.Reader[operation], 
 	}
 	opened := ui.NewSignal(false)
 	ui.Row().Style(s.Gap(2), s.NoShrink(true), s.Opacity(.75), s.GroupHover(s.Opacity(1)), s.GroupFocusWithin(s.Opacity(1)), feedback,
-		s.When(func() bool { return opened.Get() || busy() || switching() || v.browserFor(e.ID).running != "" }, s.Opacity(1))).Children(func() {
+		s.When(func() bool { return opened.Get() || busy() || switching() || v.browserFor(e.ID).isRunning() }, s.Opacity(1))).Children(func() {
 		ui.Dynamic(func() {
 			target := v.browserFor(e.ID)
 			key := "browserChipOpenTooltip"
-			if target.running != "" {
+			if target.isRunning() {
 				key = "browserChipCloseTooltip"
 			}
 			label := v.T(key, "target", target.name)
 			button("browserActionOpen").Label(label).Tooltip(label).Disabled(func() bool { return v.Busy("browser-open") }).OnClick(func() { v.toggleBrowser(e, target) }).Children(func() {
-				if target.running != "" {
+				if target.isRunning() {
 					actionIcon(kit.Icon("power", icon).Style(s.TextColor(warn)))
 				} else {
 					actionIcon(kit.Icon("globe", icon))
@@ -221,8 +221,18 @@ func (v *page) cardActions(e *entry, compact bool, result ui.Reader[operation], 
 	})
 }
 
-type browserStatus struct{ name, browser, running string }
-type browserCounts struct{ managed, running int }
+type browserStatus struct {
+	name, browser, running string
+	target                 model.BrowserLaunchTarget
+	active                 bool
+}
+
+func (b browserStatus) isRunning() bool { return b.active || b.running != "" }
+
+type browserCounts struct {
+	managed, running int
+	defaultBrowser   string
+}
 
 func (v *page) browserFor(id string) browserStatus {
 	statuses := v.browsers.Get()
@@ -244,17 +254,23 @@ func (v *page) loadBrowsers() {
 	v.Load("browser-status", func() error {
 		env := service.DesktopAccountBrowsers(svc)
 		counts.managed = len(env.ManagedProfiles)
+		managedRunning := 0
 		profiles := make(map[string]browserStatus)
 		for _, b := range env.ManagedProfiles {
-			info := browserStatus{name: b.Name, browser: b.BrowserName}
+			info := browserStatus{name: b.Name, browser: b.BrowserName, target: model.BrowserLaunchTarget{Mode: model.BrowserTargetManagedProfile, ProfileID: b.ID}, active: b.IsRunning}
 			if private {
 				info.name, info.browser = managed, ""
 			}
 			if b.IsRunning {
-				counts.running++
+				managedRunning++
 				info.running = b.ID
 			}
 			profiles[b.ID] = info
+		}
+		if env.RunningInstanceCount > 0 {
+			counts.running = env.RunningInstanceCount
+		} else {
+			counts.running = managedRunning
 		}
 		resolve := func(t model.BrowserLaunchTarget) browserStatus {
 			if !t.NeedsConfirmation && t.Mode == model.BrowserTargetManagedProfile {
@@ -262,14 +278,28 @@ func (v *page) loadBrowsers() {
 					return info
 				}
 			}
-			for _, b := range env.Browsers {
-				if b.ID == t.BrowserID && !private {
-					return browserStatus{name: b.Name}
+			if !t.NeedsConfirmation && (t.Mode == model.BrowserTargetSystemProfile || t.Mode == model.BrowserTargetCustomBrowser) {
+				for _, b := range env.Browsers {
+					if b.ID != t.BrowserID {
+						continue
+					}
+					label := system
+					if !private {
+						label = b.Name
+						if t.ProfileDirectory != "" {
+							label = b.Name + " · " + t.ProfileDirectory
+						}
+					}
+					return browserStatus{name: label, browser: b.Name, target: t, active: b.IsRunning}
 				}
 			}
-			return browserStatus{name: system}
+			return browserStatus{name: system, target: model.BrowserLaunchTarget{Mode: model.BrowserTargetSystemDefault}, active: env.DefaultTargetRunning}
 		}
-		states = map[string]browserStatus{"": resolve(env.DefaultTarget)}
+		defaultStatus := resolve(env.DefaultTarget)
+		if env.DefaultTarget.Mode != model.BrowserTargetManagedProfile {
+			counts.defaultBrowser = defaultStatus.name
+		}
+		states = map[string]browserStatus{"": defaultStatus}
 		for id, t := range env.AccountBindings {
 			states[id] = resolve(t)
 		}
@@ -283,13 +313,23 @@ func (v *page) loadBrowsers() {
 }
 
 func (v *page) toggleBrowser(e *entry, target browserStatus) {
-	if target.running == "" {
+	if !target.isRunning() {
 		v.openURL("", e.ID, nil)
 		return
 	}
 	svc := v.Svc
-	v.Do("browser-open", func() error { return svc.CloseManagedBrowserProfile(target.running) }, func() {
-		v.Toast(v.T("browserToastClosed", "name", target.name))
-		v.loadBrowsers()
+	if target.running != "" {
+		v.Do("browser-open", func() error { return svc.CloseManagedBrowserProfile(target.running) }, func() {
+			v.Toast(v.T("browserToastClosed", "name", target.name))
+			v.loadBrowsers()
+		})
+		return
+	}
+	body := v.T("browserChipCloseTooltip", "target", target.name) + "\n" + v.T("browserCloseAllIncludeDefaultHint", "target", target.name)
+	v.Confirm(v.T("browserActionCloseBrowser"), body, func() {
+		v.Do("browser-open", func() error { return svc.CloseBrowserTarget(target.target) }, func() {
+			v.Toast(v.T("browserToastClosed", "name", target.name))
+			v.loadBrowsers()
+		})
 	})
 }

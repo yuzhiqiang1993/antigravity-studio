@@ -167,8 +167,14 @@ func (b *screen) targetLabel(e *environment, t target) {
 		}
 	} else if i, ok := e.kernels[t.BrowserID]; ok {
 		b.brand(t.BrowserID, e.Browsers[i].Engine, 13, false)
+		if e.Browsers[i].IsRunning {
+			ui.Box().Style(s.Size(6), s.Radius(3), s.Background(statusOK))
+		}
 	} else {
 		kit.Icon("globe", 13).Style(s.TextColor(s.Palette.TextMuted))
+		if e.DefaultTargetRunning {
+			ui.Box().Style(s.Size(6), s.Radius(3), s.Background(statusOK))
+		}
 	}
 	ui.Text(name).Style(flex, s.SingleLine(true))
 	if managed {

@@ -117,10 +117,13 @@ func TestVaultAccountEntrypoints(t *testing.T) {
 	if tt.HasText(v.T("browserEntryPillLabel")) || tt.HasText(title) {
 		t.Fatal("账号管理已固定时仍有重复入口")
 	}
-	v.profiles.Set(browserCounts{running: 2})
+	v.profiles.Set(browserCounts{running: 2, defaultBrowser: v.T("browserSystemDefault")})
 	tt.Advance(300 * time.Millisecond)
 	if _, ok := tt.Find(v.T("browserTopBarCloseAllTooltip", "count", "2")); !ok {
 		t.Fatal("固定浏览器入口后丢失批量关闭能力")
+	}
+	if !tt.HasText(v.T("browserActionCloseBrowser")) {
+		t.Fatal("顶部关闭浏览器按钮缺少文字说明")
 	}
 	v.SetSidebarPinned(kit.AccountManager, false)
 	tt.Advance(300 * time.Millisecond)

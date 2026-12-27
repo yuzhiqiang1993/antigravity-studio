@@ -4345,6 +4345,7 @@
     "browserEntryPillLabel": "浏览器配置",
     "browserEntryPillTooltip": "管理各账号的独立浏览器、代理与指纹",
     "browserTopBarCloseAllTooltip": "一键关闭全部 $count 个运行中的浏览器窗口",
+    "browserCloseAllIncludeDefaultHint": "同时会退出当前默认浏览器（$target）的全部窗口",
     "browserTopMenuCloseAll": "关闭全部浏览器窗口",
     "browserActionOpenBrowser": "打开浏览器",
     "browserActionCloseBrowser": "关闭浏览器",

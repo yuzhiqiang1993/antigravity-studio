@@ -377,12 +377,20 @@ func (b *screen) launchFeedback(res model.ExternalURLOpenResult) string {
 }
 
 func (b *screen) closeAll(count string) {
-	b.Confirm(b.T("browserTopMenuCloseAll"), b.T("browserTopBarCloseAllTooltip", "count", count), func() {
+	body := b.T("browserTopBarCloseAllTooltip", "count", count)
+	if e := b.data.Peek(); e != nil && e.DefaultTarget.Mode != model.BrowserTargetManagedProfile {
+		name := b.targetName(e, e.DefaultTarget)
+		if b.Private && e.DefaultTarget.Mode != model.BrowserTargetSystemDefault {
+			name = b.T("browserSettingsDefaultLabel")
+		}
+		body += "\n" + b.T("browserCloseAllIncludeDefaultHint", "target", name)
+	}
+	b.Confirm(b.T("browserTopMenuCloseAll"), body, func() {
 		svc := b.Svc
 		var closed int
 		b.write(func() error {
 			var err error
-			closed, err = svc.CloseAllManagedBrowserProfiles()
+			closed, err = svc.CloseAllBrowserSessions()
 			return err
 		}, func() { b.Toast(b.T("browserToastClosedAll", "count", strconv.Itoa(closed))) })
 	})
@@ -426,8 +434,27 @@ func newEnvironment(raw model.BrowserEnvironmentSnapshot, accounts []model.Accou
 			e.running++
 		}
 	}
+	if raw.RunningInstanceCount > 0 {
+		e.running = raw.RunningInstanceCount
+	}
 	for i, sp := range e.SystemProfiles {
 		e.system[systemTarget(sp)] = i
 	}
 	return e
+}
+
+func (e *environment) targetRunning(t target) bool {
+	if t.NeedsConfirmation {
+		return false
+	}
+	switch t.Mode {
+	case model.BrowserTargetManagedProfile:
+		idx, ok := e.profiles[t.ProfileID]
+		return ok && e.ManagedProfiles[idx].IsRunning
+	case model.BrowserTargetSystemProfile, model.BrowserTargetCustomBrowser:
+		idx, ok := e.kernels[t.BrowserID]
+		return ok && e.Browsers[idx].IsRunning
+	default:
+		return e.DefaultTargetRunning
+	}
 }

@@ -4345,6 +4345,7 @@
     "browserEntryPillLabel": "ブラウザ設定",
     "browserEntryPillTooltip": "各アカウントの独立ブラウザ、プロキシ、フィンガープリントを管理します",
     "browserTopBarCloseAllTooltip": "実行中のブラウザウィンドウ $count 個をすべて閉じます",
+    "browserCloseAllIncludeDefaultHint": "現在の既定ブラウザ（$target）の全ウィンドウもあわせて終了します",
     "browserTopMenuCloseAll": "すべてのブラウザウィンドウを閉じる",
     "browserActionOpenBrowser": "ブラウザを開く",
     "browserActionCloseBrowser": "ブラウザを閉じる",

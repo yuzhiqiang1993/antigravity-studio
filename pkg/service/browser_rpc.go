@@ -122,3 +122,13 @@ func (s *StudioService) SetBrowserProfilesRootDir(dir string) error {
 func (s *StudioService) CloseAllManagedBrowserProfiles() (int, error) {
 	return s.browserManager().CloseAllManagedProfiles()
 }
+
+// CloseAllBrowserSessions 一键优雅关闭所有运行中的托管浏览器实例，并一并退出当前全局默认及已绑定非托管浏览器。
+func (s *StudioService) CloseAllBrowserSessions() (int, error) {
+	return s.browserManager().CloseAllSessions()
+}
+
+// CloseBrowserTarget 优雅关闭指定目标对应的运行中浏览器（含托管独立环境及非托管浏览器）。
+func (s *StudioService) CloseBrowserTarget(target model.BrowserLaunchTarget) error {
+	return s.browserManager().CloseTarget(target)
+}

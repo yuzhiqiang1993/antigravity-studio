@@ -227,6 +227,18 @@ func (b *screen) closeProfile(id, name string) {
 	})
 }
 
+func (b *screen) closeTarget(t target, name string) {
+	if t.Mode == model.BrowserTargetManagedProfile {
+		b.closeProfile(t.ProfileID, name)
+		return
+	}
+	body := b.T("browserChipCloseTooltip", "target", name) + "\n" + b.T("browserCloseAllIncludeDefaultHint", "target", name)
+	b.Confirm(b.T("browserActionCloseInstance"), body, func() {
+		svc := b.Svc
+		b.write(func() error { return svc.CloseBrowserTarget(t) }, func() { b.Toast(b.T("browserToastClosed", "name", name)) })
+	})
+}
+
 func (b *screen) clearCache(id, name string) {
 	b.Confirm(b.T("browserActionClearCache"), name, func() {
 		svc := b.Svc
@@ -351,6 +363,9 @@ func (b *screen) systemRow(e *environment, sp model.SystemBrowserProfile) {
 	row(func() {
 		name := b.visible(cmp.Or(sp.DisplayName, sp.ProfileDirectory), fmt.Sprintf("#%d", e.system[t]+1))
 		b.title(name, t == e.DefaultTarget, func() {
+			if sp.IsRunning {
+				badge(b.T("browserRunningBadge"), statusOK)
+			}
 			if dir := b.visible(sp.ProfileDirectory, ""); dir != "" {
 				tag(dir, 180).Style(s.FontSize(10))
 			}
@@ -362,6 +377,9 @@ func (b *screen) systemRow(e *environment, sp model.SystemBrowserProfile) {
 			ui.Text(email).Style(mono).Tooltip(join(email, b.boundNames(e, bound)))
 		}
 	}, func() {
+		if sp.IsRunning {
+			action(b.T("browserActionCloseInstance"), outlined, func() { kit.Icon("power", 12) }).Style(xs).Disabled(b.busy).OnClick(func() { b.closeTarget(t, b.targetName(e, t)) })
+		}
 		if match != "" && e.binding(match) != t {
 			label := b.T("browserActionQuickBindAccount", "email", b.accountName(e, match))
 			action(label, tonal, func() { kit.Icon("link-2", 11) }).Style(xs, s.MaxWidth(171)).Tooltip(label).Disabled(b.busy).OnClick(func() { b.saveBinding(e, match, t, nil) })
@@ -385,12 +403,13 @@ func (b *screen) accountRow(e *environment, id string, bound target) {
 	actual := e.effective(bound, id)
 	name := b.targetName(e, actual)
 	idx, managed := e.profiles[actual.ProfileID]
+	running := e.targetRunning(actual)
 	row(func() {
 		b.title(b.accountName(e, id), false, func() {
 			if bound.NeedsConfirmation {
 				badge(b.T("backupBrowserReview"), statusWarning)
 			}
-			if managed && e.ManagedProfiles[idx].IsRunning {
+			if running {
 				badge(b.T("browserRunningBadge"), statusOK)
 			}
 		})
@@ -402,8 +421,9 @@ func (b *screen) accountRow(e *environment, id string, bound target) {
 			ui.Text(text).Style(line, warning, s.FontSize(11)).Tooltip(text)
 		}
 	}, func() {
-		if managed && e.ManagedProfiles[idx].IsRunning {
-			action(b.T("browserActionCloseInstance"), outlined, func() { kit.Icon("power", 12) }).Style(xs).Disabled(b.busy).OnClick(func() { b.closeProfile(actual.ProfileID, name) })
+		if running {
+			closeName := b.targetName(e, actual)
+			action(b.T("browserActionCloseInstance"), outlined, func() { kit.Icon("power", 12) }).Style(xs).Disabled(b.busy).OnClick(func() { b.closeTarget(actual, closeName) })
 		}
 		action(b.T("browserActionOpen"), tonal, func() { kit.Icon("external-link", 12) }).Style(xs).Disabled(func() bool { return actual.NeedsConfirmation || b.busy() }).OnClick(func() { b.launch(id, nil, "") })
 		action(b.T("browserAnomalyEnvSwitch"), outlined, nil).Style(xs).Disabled(b.busy).OnClick(func() { b.picker.Set(&pickRequest{accountID: id}) })

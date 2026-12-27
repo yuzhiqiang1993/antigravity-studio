@@ -4345,6 +4345,7 @@
     "browserEntryPillLabel": "브라우저 설정",
     "browserEntryPillTooltip": "각 계정의 독립 브라우저, 프록시 및 핑거프린트를 관리합니다",
     "browserTopBarCloseAllTooltip": "실행 중인 브라우저 창 $count개를 모두 닫습니다",
+    "browserCloseAllIncludeDefaultHint": "현재 기본 브라우저($target)의 모든 창도 함께 종료됩니다",
     "browserTopMenuCloseAll": "모든 브라우저 창 닫기",
     "browserActionOpenBrowser": "브라우저 열기",
     "browserActionCloseBrowser": "브라우저 닫기",

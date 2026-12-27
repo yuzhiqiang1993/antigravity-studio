@@ -4345,6 +4345,7 @@
     "browserEntryPillLabel": "Perfiles de navegador",
     "browserEntryPillTooltip": "Gestiona el navegador aislado, el proxy y la huella digital de cada cuenta",
     "browserTopBarCloseAllTooltip": "Cerrar todas las ventanas de navegador abiertas ($count)",
+    "browserCloseAllIncludeDefaultHint": "También cerrará el navegador predeterminado actual ($target) y todas sus ventanas",
     "browserTopMenuCloseAll": "Cerrar todos los navegadores",
     "browserActionOpenBrowser": "Abrir navegador",
     "browserActionCloseBrowser": "Cerrar navegador",
