@@ -143,15 +143,25 @@ func TestSwitchIDEUpdatesSharedCredentialsAndStudioPrimary(t *testing.T) {
 	}
 }
 
-func TestSwitchConfiguredHostRemainsUnconfirmedWarning(t *testing.T) {
-	home := credentialSandbox(t)
-	c, account := switchSafetyCoordinator(t, home, &fakeSwitchCredentials{})
-	path, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
-	db := itemtable.Open(t, path)
-	itemtable.Exec(t, db, itemtable.Schema)
-	report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToIDE: true}, nil)
-	if err != nil || report.OverallStatus != model.SwitchOverallWarning || report.Targets["ide"].Status != model.SwitchTargetConfigured || report.ErrorMessage == nil || *report.ErrorMessage != "IDE：运行账号尚未确认" {
-		t.Fatalf("configured host was confirmed or successful storage items polluted summary: report=%+v err=%v", report, err)
+func TestSwitchIDEStateDBIsNotRuntimeConfirmation(t *testing.T) {
+	for _, running := range []bool{false, true} {
+		t.Run(fmt.Sprintf("running=%t", running), func(t *testing.T) {
+			home := credentialSandbox(t)
+			c, account := switchSafetyCoordinator(t, home, &fakeSwitchCredentials{})
+			path, _ := statedb.ResolveStateDbPath(model.HostTypeIDE)
+			db := itemtable.Open(t, path)
+			itemtable.Exec(t, db, itemtable.Schema)
+			if running {
+				var processes []host.ProcessSnapshot
+				fixtures, _ := switchRestartFixture(t, home, c, func(context.Context) ([]host.ProcessSnapshot, error) { return processes, nil })
+				processes = []host.ProcessSnapshot{fixtures[model.HostTypeIDE]}
+			}
+			report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToIDE: true}, nil)
+			if err != nil || report.IDEWasRunning != running || !report.PrimaryAccountUpdated || report.OverallStatus != model.SwitchOverallSuccess ||
+				report.Targets["ide"].Status != model.SwitchTargetConfigured || report.ErrorMessage != nil || report.AppCli.Message != nil {
+				t.Fatalf("unexpected IDE confirmation or warning: report=%+v err=%v", report, err)
+			}
+		})
 	}
 }
 

@@ -9,12 +9,11 @@ import (
 )
 
 var (
-	standard     = ui.CubicBezier(.4, 0, .2, 1)
-	easeOut      = ui.CubicBezier(0, 0, .2, 1)
-	gentle       = ui.CubicBezier(.42, 0, .58, 1)
-	feedback     = transition(150, standard)
-	toggleMotion = transition(200, easeOut)
-	iconMotion   = s.Of(s.GroupHover(s.Y(-1), s.Scale(1.08)), s.GroupFocusWithin(s.Y(-1), s.Scale(1.08)),
+	standard   = ui.CubicBezier(.4, 0, .2, 1)
+	easeOut    = ui.CubicBezier(0, 0, .2, 1)
+	gentle     = ui.CubicBezier(.42, 0, .58, 1)
+	feedback   = transition(150, standard)
+	iconMotion = s.Of(s.GroupHover(s.Y(-1), s.Scale(1.08)), s.GroupFocusWithin(s.Y(-1), s.Scale(1.08)),
 		s.GroupPressed(s.Y(0), s.Scale(.9), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 70 * time.Millisecond, Ease: ui.CubicBezier(.2, 0, 0, 1)}})),
 		transition(160, ui.CubicBezier(.2, 0, 0, 1)), s.When(reduced, s.GroupHover(), s.GroupPressed(), s.GroupFocusWithin()))
 	success    = s.Palette.Success
@@ -79,15 +78,13 @@ func activeStyle() s.Attr {
 	return s.Of(s.Background(bg), s.BorderColor(border), s.TextColor(p.OnContainer), s.Hover(s.Background(hover)))
 }
 
-func switchControl(value *ui.Signal[bool], label string) ui.Element {
-	return ui.SwitchBase(value).Label(label).Group().Style(s.Width(38), s.Height(22), s.Radius(11), s.Cursor(s.CursorPointer),
-		s.Background(s.Palette.SurfacePressed), s.BorderWidth(1), s.BorderColor(s.Palette.BorderStrong.Alpha(.42)),
-		s.Dynamic(func() s.Attr { return s.Checked(s.Background(primary()), s.BorderColor(primary())) }),
-		s.Disabled(s.Opacity(.5)), focusRing, toggleMotion).Children(func() {
-		ui.Box().IgnoreInput(true).Style(s.Position(s.Absolute), s.Top(2), s.Left(2), s.Width(16), s.Height(16),
-			s.Radius(8), s.Background(s.Palette.BorderStrong), s.When(value, s.X(16), s.Background(white)),
-			s.GroupPressed(s.ScaleX(1.25)), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .05)}), toggleMotion)
-	})
+func (c *controller) featureOption(key string, on *ui.Signal[bool]) ui.Element {
+	if key == "composerHudAutoInjectLabel" {
+		return kit.Switch(on, c.T(key))
+	}
+	return kit.Checkbox(on, c.T("composerHudInjectHostBtn")).Label(c.T(key)).Style(
+		s.Height(32), s.PaddingX(6), s.Radius(8), s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(secondary),
+		s.Hover(s.Background(s.Palette.SurfaceHover)), feedback)
 }
 
 func separator() {

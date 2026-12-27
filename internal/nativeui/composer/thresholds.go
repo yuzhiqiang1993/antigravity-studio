@@ -34,14 +34,14 @@ func (c *controller) petThresholds(d petDraft, defaults petValues) {
 				}
 				return c.T("composerHudPetStagesSwitchCustom")
 			}
-			ui.ButtonBase().Label(title).Style(textButton, s.FontSize(11.5), s.Height(22), s.FontWeight(s.Medium), s.Padding(0, 6)).Disabled(c.saving).OnClick(func() {
+			ui.ButtonBase().Label(title).Style(textButton, s.FontSize(12), s.Height(26), s.FontWeight(s.Medium), s.Padding(0, 8), s.Background(s.Palette.Accent.Alpha(.08))).Disabled(c.saving).OnClick(func() {
 				d.custom.Set(!d.custom.Peek())
 				d.low.Set(float64(defaults.low))
 				d.high.Set(float64(defaults.high))
 			}).Children(func() { ui.Text(title) })
 		})
 		c.stageTrack(d, disabled)
-		ui.Box().Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(8), s.When(func() bool { return !d.custom.Get() }, s.Opacity(.5)), feedback).Children(func() {
+		ui.Box().Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(8)).Children(func() {
 			c.stageInput(c.T("composerHudPetStage2ThresholdLabel"), d.low, disabled)
 			c.stageInput(c.T("composerHudPetStage3ThresholdLabel"), d.high, disabled)
 		})
@@ -63,7 +63,7 @@ func (c *controller) stageTrack(d petDraft, disabled func() bool) {
 			})
 			// 两个滑块共用百分比坐标，各自接收离自己最近的按下事件，拖动中保留指针捕获。
 			for i, n := range []*ui.Signal[float64]{d.low, d.high} {
-				ui.SliderBase(n, 0, 100, ui.SliderOptions{Step: 1}).Group().Label(labels[i+1]).Disabled(disabled).Style(sliderStyle, s.Position(s.Absolute), s.Top(0), s.Left(0)).
+				ui.SliderBase(n, 0, 100, ui.SliderOptions{Step: 1}).Group().Label(labels[i+1]).Disabled(disabled).Style(sliderStyle, s.Disabled(s.Opacity(.72), s.Cursor(s.CursorDefault)), s.Position(s.Absolute), s.Top(0), s.Left(0)).
 					Tooltip(func() string { return fmt.Sprintf("%s · %.0f%%", labels[i+1], n.Get()) }).HitTest(func(x, y float32, r ui.Rect) bool {
 					return ((x-r.X)*200 < r.W*float32(d.low.Peek()+d.high.Peek())) == (i == 0)
 				}).OnChange(func() {
@@ -80,7 +80,7 @@ func (c *controller) stageTrack(d petDraft, disabled func() bool) {
 				ui.Text(func() string {
 					limits := [4]float64{0, d.low.Get(), d.high.Get(), 100}
 					return fmt.Sprintf("%s · %.0f–%.0f%%", label, limits[i], limits[i+1])
-				}).Style(demoMuted, s.When(i == 1, s.TextAlign(s.Center)), s.When(i == 2, s.TextAlign(s.End)))
+				}).Style(demoMuted, s.FontSize(11.5), s.When(func() bool { return d.stage.Get() == i }, s.TextColor(s.Palette.Accent), s.FontWeight(s.Semibold)), s.When(i == 1, s.TextAlign(s.Center)), s.When(i == 2, s.TextAlign(s.End)))
 			}
 		})
 	})
@@ -99,7 +99,7 @@ func (c *controller) stageInput(label string, n *ui.Signal[float64], disabled fu
 			format()
 		}
 		ui.TextInput(text).OnSubmit(func() { commit(); ui.Current().Blur() }).Label(label).Disabled(disabled).
-			Style(s.Width(44), s.MinWidth(0), s.Height(22), s.MinHeight(0), s.Padding(2, 4), s.Font("monospace"), s.Background(surface), s.Radius(4), s.TextAlign(s.Center), s.FontWeight(s.Semibold), s.FontSize(11.5)).OnFocusLeave(commit).
+			Style(s.Width(44), s.MinWidth(0), s.Height(22), s.MinHeight(0), s.Padding(2, 4), s.Font("monospace"), s.Background(surface), s.Radius(4), s.TextAlign(s.Center), s.FontWeight(s.Semibold), s.FontSize(12), s.Disabled(s.Opacity(.82), s.TextColor(s.Palette.TextMuted), s.Background(s.Transparent))).OnFocusLeave(commit).
 			OnKey(func(k ui.KeyEvent) bool {
 				if k.Mods != 0 || (k.Key != ui.KeyUp && k.Key != ui.KeyDown) {
 					return false

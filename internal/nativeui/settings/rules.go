@@ -80,17 +80,19 @@ func (e *editor) rule(match, icon, title, desc string) {
 	on := func() bool { r := read(); return r != nil && r.Enabled }
 	custom := strings.HasPrefix(match, "type:")
 	ui.Row().Style(s.Width(s.Fill), s.Padding(10, 12), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
-		ui.Row().Style(s.Grow(1), s.Basis(180), s.Gap(10), s.Align(s.Center)).Children(func() {
-			e.switchControl(title, true, on, func(enabled bool) {
-				previous := read()
-				next := makeRule(match, e.choices().routes.first())
-				if previous != nil {
-					next = *previous
-				}
-				next.Enabled = enabled
-				e.submit(ruleChange(match, previous, &next))
-			})
-			kit.Icon(icon, 14).Style(s.TextColor(s.Palette.Accent))
+		value := follow(on)
+		ui.CheckboxBase(value).Group().Label(title).Style(s.Grow(1), s.Basis(180), s.Gap(9), s.Align(s.Center), s.Cursor(s.CursorPointer)).
+			Disabled(e.locked).OnChange(func() {
+			previous := read()
+			next := makeRule(match, e.choices().routes.first())
+			if previous != nil {
+				next = *previous
+			}
+			next.Enabled = value.Peek()
+			e.submit(ruleChange(match, previous, &next))
+		}).Children(func() {
+			kit.CheckMark(value.Get)
+			kit.Icon(icon, 14).Style(s.TextColor(s.Palette.TextMuted), s.When(on, s.TextColor(s.Palette.Accent)))
 			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 				ui.Text(title).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.SingleLine(true), s.TextColor(variantText), s.When(on, s.TextColor(s.Palette.Text)), s.When(custom, s.Font("monospace"))).Tooltip(title)
 				ui.Text(func() string {

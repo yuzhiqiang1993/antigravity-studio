@@ -37,7 +37,7 @@ func (a *screen) dateDialog(panel ui.Element) {
 			ui.TimeInput(stamp).Label(label).Disabled(func() bool { return i == 1 && live.Get() })
 		})
 	}
-	ui.Checkbox(live, a.T("usageFollowNowLabel"))
+	kit.Checkbox(live, a.T("usageFollowNowLabel"))
 	kit.Muted(a.T("activityRetentionHint"))
 	problem := ui.NewSignal("")
 	ui.Show(func() bool { return problem.Get() != "" }, func() { ui.Text(problem).Style(s.TextColor(s.Palette.Danger)) })
@@ -280,7 +280,7 @@ func (a *screen) filterBody(q model.ActivityQuery, f *model.ActivityFilterFacets
 			ui.Row().Style(line, s.Padding(10), s.Radius(8), s.Background(s.Palette.Border.Alpha(.2)), s.When(core, active)).Children(func() {
 				kit.Icon("sparkles", 14)
 				ui.Text(a.T("activityFilterCoreChat")).Style(s.Grow(1), s.FontSize(12), s.SingleLine(true)).TooltipTruncated().OnClick(func() { core.Set(!core.Peek()) })
-				ui.Checkbox(core, "").Label(a.T("activityFilterCoreChat"))
+				kit.Checkbox(core, "").Label(a.T("activityFilterCoreChat"))
 			})
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Padding(12), s.Gap(8), kit.ChangeFade(current.Get)).Children(func() {
@@ -348,7 +348,7 @@ func (a *screen) optionList(items []option, search *ui.Signal[string], label str
 	results := ui.NewMemoFunc(func() []option { return a.filteredOptions(items, search.Get()) }, nil)
 	ui.List(results, func(it option) string { return it.key }, func(it option, _ ui.ListRow) {
 		ui.Row().Style(line, s.FontSize(12), s.Padding(8), s.Radius(8), s.MarginBottom(5), s.BorderWidth(1), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.Border.Alpha(.18))), s.When(it.checked, s.BorderColor(s.Palette.Accent.Alpha(.4)), s.Background(s.Palette.Accent.Alpha(.07)), s.FontWeight(s.Semibold)), feedback).OnClick(func() { it.checked.Set(!it.checked.Peek()) }).Children(func() {
-			ui.Checkbox(it.checked, "").Label(it.label)
+			kit.Checkbox(it.checked, "").Label(it.label)
 			ui.Text(it.label).Style(s.Grow(1), s.SingleLine(true)).Tooltip(it.label)
 			if it.count >= 0 {
 				kit.Muted(strconv.FormatInt(it.count, 10))

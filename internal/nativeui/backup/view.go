@@ -160,10 +160,8 @@ func (w *workspace) render() {
 	w.Header("backupPageTitle", w.subtitle, w.primaryActions)
 	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch), s.FontSize(13), s.MarginTop(-12),
 		s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.7))).Children(func() {
-		ui.ScrollView().Scrollbars(false).Style(s.Width(s.Percent(40)), s.MinWidth(208), s.MaxWidth(288), s.NoShrink(true),
-			s.Background(low), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.7))).Children(func() {
-			ui.Column().Style(s.MinHeight(s.Fill), s.Padding(16, 16, 14, 16), s.Justify(s.SpaceBetween), s.Gap(16)).Children(w.rail)
-		})
+		ui.Column().Style(s.Width(s.Percent(40)), s.MinWidth(208), s.MaxWidth(288), s.NoShrink(true), s.MinHeight(0),
+			s.Background(low), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.7))).Children(w.rail)
 		ui.Column().Style(cell(1), s.Gap(0), s.Background(surface)).Children(func() {
 			ui.Dynamic(func() {
 				if msg := w.loadError.Get(); msg != "" {

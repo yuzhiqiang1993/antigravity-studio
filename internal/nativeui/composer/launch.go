@@ -1,6 +1,7 @@
 package composer
 
 import (
+	"cmp"
 	"errors"
 	"strings"
 	"time"
@@ -12,14 +13,15 @@ import (
 )
 
 func launchFields(cfg model.AppConfig, host string) (string, string) {
-	args := cfg.CustomHostLaunchArgs[host]
+	path, args := cfg.CustomHostPaths[host], cfg.CustomHostLaunchArgs[host]
 	if host == model.HostTypeCLI {
 		args = ""
 	}
-	if host == model.HostTypeExtension && args == "" {
-		args = cfg.CustomHostLaunchArgs[model.HostTypeVSCode]
+	if host == model.HostTypeExtension {
+		path = cmp.Or(path, cfg.CustomHostPaths[model.HostTypeVSCode])
+		args = cmp.Or(args, cfg.CustomHostLaunchArgs[model.HostTypeVSCode])
 	}
-	return cfg.CustomHostPaths[host], args
+	return path, args
 }
 
 func (c *controller) pathSummary(i int, prefs *preferences) (string, string) {
@@ -204,6 +206,7 @@ func setLaunchFields(cfg *model.AppConfig, host, path, args string) {
 		return
 	}
 	if host == model.HostTypeExtension {
+		delete(cfg.CustomHostPaths, model.HostTypeVSCode)
 		delete(cfg.CustomHostLaunchArgs, model.HostTypeVSCode)
 	}
 	if args == "" {

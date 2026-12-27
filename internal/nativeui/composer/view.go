@@ -40,6 +40,17 @@ type controller struct {
 
 // View 由上级页面挂载。编辑弹窗独立于刷新区域，收到宿主事件时保留草稿和焦点。
 func View(p *kit.Page) {
+	c := newController(p)
+	p.On("host_status_changed host_cdp_status_changed", func() {
+		if !c.hostBusy() {
+			c.probe()
+		}
+	})
+	c.loadAll()
+	c.render()
+}
+
+func newController(p *kit.Page) *controller {
 	c := &controller{
 		Page: p, prefs: ui.NewSignal[*preferences](nil), failed: ui.NewSignal(false),
 		models:  ui.NewSignalFunc([]model.TitleModelOption(nil), func(a, b []model.TitleModelOption) bool { return (a == nil) == (b == nil) && slices.Equal(a, b) }),
@@ -47,16 +58,10 @@ func View(p *kit.Page) {
 		hosts:   ui.NewSignalFunc([]model.HostCDPStatus(nil), slices.Equal),
 		probing: ui.NewSignal(true), probeError: ui.NewSignal(""), dialog: ui.NewSignal(""),
 	}
-	p.On("host_status_changed host_cdp_status_changed", func() {
-		if !c.hostBusy() {
-			c.probe()
-		}
-	})
 	p.On("config_updated", c.loadConfig)
 	p.On("themes_updated", c.loadPet)
 	p.On("model_catalog_updated account_list_updated account_quota_updated", c.loadModels)
-	c.loadAll()
-	c.render()
+	return c
 }
 
 func (c *controller) render() {
@@ -65,18 +70,7 @@ func (c *controller) render() {
 	body.Children(func() {
 		c.toolbar()
 		c.demo()
-		ui.DynamicOn(func() bool { return c.prefs.Get() != nil }, func(loaded bool) {
-			if loaded {
-				c.preferences()
-				return
-			}
-			kit.Toolbar(func() {
-				ui.Show(func() bool { return c.failed != nil && !c.failed.Get() }, func() { spin(kit.Icon("loader-circle", 12).Label(c.T("commonLoading"))) })
-				kit.Muted(c.T("composerHudConfigNotReady"))
-				kit.Spacer()
-				ui.Button(c.T("commonRetry")).Style(textButton).Disabled(c.probing).OnClick(c.loadConfig)
-			})
-		})
+		c.preferenceContent()
 		c.hostPanel()
 		ui.Dynamic(func() {
 			if cfg := c.prefs.Get(); cfg != nil {
@@ -87,11 +81,30 @@ func (c *controller) render() {
 	ui.DialogFor(c.dialog, c.openDialog)
 }
 
+func (c *controller) preferenceContent() {
+	ui.DynamicOn(func() bool { return c.prefs.Get() != nil }, func(loaded bool) {
+		if loaded {
+			c.preferences()
+			return
+		}
+		kit.Toolbar(func() {
+			ui.Show(func() bool { return c.failed != nil && !c.failed.Get() }, func() { spin(kit.Icon("loader-circle", 12).Label(c.T("commonLoading"))) })
+			kit.Muted(c.T("composerHudConfigNotReady"))
+			kit.Spacer()
+			ui.Button(c.T("commonRetry")).Style(textButton).OnClick(c.loadConfig)
+		})
+	})
+}
+
 func (c *controller) loadAll() {
+	c.loadPreferences()
+	c.probe()
+}
+
+func (c *controller) loadPreferences() {
 	c.loadConfig()
 	c.loadModels()
 	c.loadPet()
-	c.probe()
 }
 
 func (c *controller) loadConfig() {
@@ -284,7 +297,7 @@ func (c *controller) editorActions(resetTitle string, reset func(), disabled fun
 }
 
 func scroll(body func()) ui.Element {
-	return ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(12), s.Padding(0, 8, 8, 0)).Children(body)
+	return ui.ScrollView().ScrollbarStyle(kit.DialogScrollbar).Style(s.Grow(1), s.MinHeight(0), s.Gap(12), s.Padding(0, 10, 8, 0)).Children(body)
 }
 
 func rule() { ui.Box().Style(s.Height(1), s.Background(s.Palette.Border.Alpha(.5)), s.Width(s.Fill)) }

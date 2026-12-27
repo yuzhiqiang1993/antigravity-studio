@@ -209,6 +209,11 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(ctx context.Context, req 
 	}
 
 	// 先写一次共享凭据，再逐宿主停止 -> 原生 DB -> 重开，避免新进程读到旧共享认证。
+	// App 可能在共享认证写入后立即热切，必须在写入前记录登录状态。
+	var appStorageBefore time.Time
+	if req.ApplyToAppCli {
+		_, appStorageBefore = c.credentials.readAppStorageEmailWithTime()
+	}
 	sharedRollbackErr, err := c.applySharedSwitchCredentials(ctx, req, account, report)
 	rollbackErr = errors.Join(rollbackErr, sharedRollbackErr)
 	if err != nil {
@@ -227,7 +232,7 @@ func (c *AccountSwitchCoordinator) executeSwitchLocked(ctx context.Context, req 
 		if !target.apply {
 			continue
 		}
-		targetWritten, targetRollbackErr, targetErr := c.processSwitchHostTarget(ctx, target, account, initialErr, report, progress)
+		targetWritten, targetRollbackErr, targetErr := c.processSwitchHostTarget(ctx, target, account, initialErr, appStorageBefore, report, progress)
 		dbUpdated = dbUpdated || targetWritten
 		rollbackErr = errors.Join(rollbackErr, targetRollbackErr)
 		if targetErr != nil {

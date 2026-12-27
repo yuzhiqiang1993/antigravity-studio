@@ -31,7 +31,7 @@ func (a archivePassword) value(encrypted bool) (string, bool) {
 
 func (w *workspace) passwordFields(a archivePassword, saved bool, vault, label, hint string) {
 	if saved {
-		toggle(a.vault, w.T(vault), "")
+		checkbox(a.vault, w.T(vault))
 	}
 	ui.Show(func() bool { return !a.vault.Get() }, func() {
 		ui.Column().Style(s.Gap(4)).Children(func() {
@@ -52,20 +52,20 @@ func (w *workspace) exportDialog(panel ui.Element) {
 	formBody(w.busy, func() {
 		ui.Column().Style(formCard).Children(func() {
 			checkbox(scope.accounts, w.T("backupScopeAccountsTitle"))
-			checkbox(scope.byok, w.T("backupScopeByokTitle"))
 			ui.Show(scope.accounts, func() {
-				ui.Column().Style(s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.55)), s.PaddingTop(8), s.Gap(8)).Children(func() {
-					toggle(scope.proxy, w.T("backupSyncProxyToggle"), "").Tooltip(w.T("backupSyncProxyTooltip"))
-					toggle(scope.browser, w.T("backupBrowserToggle"), "").Tooltip(w.T("backupBrowserHint"))
+				ui.Column().Style(scopeDetails).Children(func() {
+					checkbox(scope.proxy, w.T("backupSyncProxyToggle")).Tooltip(w.T("backupSyncProxyTooltip"))
+					checkbox(scope.browser, w.T("backupBrowserToggle")).Tooltip(w.T("backupBrowserHint"))
 					ui.Show(scope.browser, func() { ui.Text(w.T("backupBrowserHint")).Style(hintStyle) })
 				})
 			})
+			checkbox(scope.byok, w.T("backupScopeByokTitle"))
 			w.scopeWarning(scope)
 			if skipped := len(status.LocalCredentialsFileProviders); skipped > 0 {
 				ui.Show(scope.byok, func() { warning(w.T("backupByokRowVertexSkippedBadge", "count", strconv.Itoa(skipped))) })
 			}
 		})
-		toggle(encrypted, w.T("backupExportEnableEncryption"), "")
+		checkbox(encrypted, w.T("backupExportEnableEncryption"))
 		ui.Show(encrypted, func() {
 			w.passwordFields(password, status.HasPassphrase, "backupExportUseVaultPass", "backupExportPassLabel", "backupExportPassPlaceholder")
 		}, func() { warning(w.T("backupExportPlainWarning")) })

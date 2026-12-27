@@ -181,9 +181,9 @@ func (v *panel) section(cfg model.HostExperimentsConfig, g group, visible []item
 				ui.Button(v.T("settingsHostFlagsEnableAll")).Disabled(v.saving).OnClick(func() { v.toggleGroup(g, true) })
 			}
 		})
-		grid := ui.Box().Style(s.Width(s.Fill), s.GapX(16), s.GapY(2))
+		grid := ui.Box().Style(s.Width(s.Fill), s.GapX(12), s.GapY(8))
 		if g.key == "settingsHostFlagGroupFeatured" {
-			grid.Style(s.Padding(6), s.Radius(12), s.Background(s.Palette.Accent.Alpha(0.08)),
+			grid.Style(s.Padding(8), s.Radius(12), s.Background(s.Palette.Accent.Alpha(.04)),
 				s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(0.22)))
 		}
 		size := grid.Size()
@@ -228,8 +228,8 @@ func (v *panel) row(i item, on bool) {
 		}
 		v.save([]item{i}, !on, v.T(key, "name", title))
 	}
-	ui.Row().Style(s.Align(s.Center), s.Gap(12), s.Radius(8), s.Padding(12), s.Hover(s.Background(s.Palette.SurfaceHover))).
-		Tooltip(v.T("settingsHostFlagsFlagTooltipPrefix") + strings.Join(i.flags, ", ")).Disabled(v.saving).OnClick(toggle).Children(func() {
+	kit.CheckCard(checked, title).Tooltip(v.T("settingsHostFlagsFlagTooltipPrefix") + strings.Join(i.flags, ", ")).
+		Disabled(v.saving).OnChange(toggle).Children(func() {
 		ui.Column().Style(s.MinWidth(0), s.Grow(1), s.Gap(4)).Children(func() {
 			kit.Toolbar(func() {
 				ui.Text(title).Style(s.FontWeight(s.Medium))
@@ -239,6 +239,6 @@ func (v *panel) row(i item, on bool) {
 			})
 			kit.Muted(v.T(i.key + "Desc"))
 		})
-		ui.Switch(checked, "").Label(title).Disabled(v.saving).OnChange(toggle)
+		kit.CheckMark(checked.Get)
 	})
 }

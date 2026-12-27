@@ -191,8 +191,8 @@ func TestRoutingSelectionAndConflictDialog(t *testing.T) {
 	}
 }
 
-// 配置回读只改控件值，不能重建焦点节点或把被禁用的子开关也写回配置。
-func TestTrayToggleAndNetworkTabLifecycle(t *testing.T) {
+// 配置回读只改控件值，不能重建焦点节点或把被禁用的指标也写回配置。
+func TestTrayDisplayAndNetworkTabLifecycle(t *testing.T) {
 	var e *editor
 	var network *kit.Page
 	tt := ui.NewTester(func() {
@@ -201,35 +201,49 @@ func TestTrayToggleAndNetworkTabLifecycle(t *testing.T) {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12)).Children(e.content)
 	}, 1108, 760)
 	defer tt.Close()
-	cfg := model.AppConfig{ConfigRevision: 1, TrayConfig: model.TrayTitleConfig{ShowTPS: true}}
+	cfg := model.AppConfig{ConfigRevision: 1, TrayConfig: model.TrayTitleConfig{ShowTPS: true, Style: model.TrayTitleStyleLabeled}}
 	e.accept(cfg)
 	tt.Advance(time.Second)
-	switchInfo := func(key string) ui.AccessInfo {
+	optionInfo := func(role ui.AccessRole, key string) ui.AccessInfo {
 		t.Helper()
-		v, ok := tt.AccessByRole(ui.RoleSwitch, e.T(key))
+		v, ok := tt.AccessByRole(role, e.T(key))
 		if !ok {
-			t.Fatalf("缺少开关 %s", key)
+			t.Fatalf("缺少选项 %s", key)
 		}
 		return v
 	}
-	before := switchInfo("settingsTrayOnlyIcon")
+	before := optionInfo(ui.RoleRadio, "settingsTrayOnlyIcon")
 	if err := tt.Click(before.Name); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if e.pending.Peek() == nil || !e.preview().TrayConfig.ShowOnlyIcon || e.saved.Peek().TrayConfig.ShowOnlyIcon {
-		t.Fatal("开关没有生成独立的待保存修改")
+	if e.pending.Peek() == nil || !e.preview().TrayConfig.ShowOnlyIcon || e.preview().TrayConfig.Style != model.TrayTitleStyleLabeled || e.saved.Peek().TrayConfig.ShowOnlyIcon {
+		t.Fatal("显示风格没有生成独立的待保存修改")
 	}
 	cfg.TrayConfig = e.preview().TrayConfig
 	cfg.ConfigRevision++
 	e.accept(cfg)
 	e.pending.Set(nil)
 	tt.Advance(time.Second)
-	if current := switchInfo("settingsTrayOnlyIcon"); !current.Checked || current.ID != before.ID {
-		t.Fatal("保存回读重建或重置了开关")
+	if current := optionInfo(ui.RoleRadio, "settingsTrayOnlyIcon"); !current.Checked || current.ID != before.ID {
+		t.Fatal("保存回读重建或重置了显示风格")
 	}
-	if metric := switchInfo("settingsTrayTps"); !metric.Disabled || !metric.Checked {
+	if metric := optionInfo(ui.RoleCheckBox, "settingsTrayTps"); !metric.Disabled || !metric.Checked {
 		t.Fatal("仅显示图标应禁用指标且保留其原值")
+	}
+	if err := tt.Click(e.T("settingsTrayStyleCompact")); err != nil {
+		t.Fatal(err)
+	}
+	if next := e.preview().TrayConfig; next.ShowOnlyIcon || next.Style != model.TrayTitleStyleCompact || !next.ShowTPS {
+		t.Fatal("切回文字模式后指标或风格不正确")
+	}
+	cfg.TrayConfig = e.preview().TrayConfig
+	cfg.ConfigRevision++
+	e.accept(cfg)
+	e.pending.Set(nil)
+	tt.Frame()
+	if metric := optionInfo(ui.RoleCheckBox, "settingsTrayTps"); metric.Disabled || !metric.Checked {
+		t.Fatal("恢复文字模式后指标未重新可用")
 	}
 	tt.SetReduceMotion(true)
 	e.typeName.Set("Worker")

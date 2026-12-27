@@ -359,7 +359,7 @@ func (v *page) candidateRow(m member, d *draft, pending func() bool, claude *ui.
 	ui.Row().Group().Style(line, s.MinHeight(36), s.Wrap(true), s.GapY(4), s.Padding(6, 10), bottomLine, s.BorderColor(s.Palette.Border.Alpha(.28)), s.Radius(8), feedback,
 		s.Hover(highlight), s.FocusWithin(highlight), s.When(func() bool { return !included() }, s.Opacity(.7)), s.When(m.issue != "", s.Opacity(.5))).Children(func() {
 		ui.Row().Style(line, s.Grow(1), s.Padding(0, 20, 0, 0), s.Basis(128), s.When(func() bool { return ui.Current().Size().Get().Width < 640 }, s.Basis(s.Fill))).Children(func() {
-			checkbox(v.displayEmail(m.email), included, func() bool { return m.issue != "" }, func(on bool) { d.include([]member{m}, on) }).Children(func() { mark(included, 14) })
+			checkbox(v.displayEmail(m.email), included, func() bool { return m.issue != "" }, func(on bool) { d.include([]member{m}, on) }).Children(func() { kit.CheckMark(included) })
 			v.accountName(m, s.Of(mono, s.FontSize(12)))
 			v.memberMenu(m)
 		})

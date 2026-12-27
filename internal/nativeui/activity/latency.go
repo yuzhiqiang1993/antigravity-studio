@@ -215,7 +215,7 @@ func (a *screen) modelPicker(options []option, filter *ui.Signal[string]) {
 	if len(options) <= 3 {
 		for _, it := range options {
 			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.MaxWidth(115)).Children(func() {
-				ui.Checkbox(it.checked, "").Label(it.label)
+				kit.Checkbox(it.checked, "").Label(it.label)
 				ui.Text(it.label).Style(s.SingleLine(true), s.FontSize(12)).TooltipTruncated().OnClick(func() { it.checked.Set(!it.checked.Peek()) })
 			})
 		}

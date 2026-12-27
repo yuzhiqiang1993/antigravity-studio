@@ -24,9 +24,12 @@ func TestHostActionsAreScopedToDesktopClients(t *testing.T) {
 	if len(hosts) != 2 || hosts[0].HostType != model.HostTypeApp || hosts[1].HostType != model.HostTypeExtension || hosts[1].State != model.HostCDPStateReady {
 		t.Fatalf("unexpected desktop targets: %v", hosts)
 	}
-	cfg := model.AppConfig{CustomHostLaunchArgs: map[string]string{"vscode": "--verbose"}}
+	cfg := model.AppConfig{CustomHostPaths: map[string]string{"vscode": "client"}, CustomHostLaunchArgs: map[string]string{"vscode": "--verbose"}}
+	if path, args := launchFields(cfg, "extension"); path != "client" || args != "--verbose" {
+		t.Fatal("VS Code launch settings lost on read")
+	}
 	setLaunchFields(&cfg, "extension", "", "")
-	if _, args := launchFields(cfg, "extension"); args != "" {
+	if path, args := launchFields(cfg, "extension"); path != "" || args != "" {
 		t.Fatal("stale VS Code arguments")
 	}
 	setExcluded(&cfg, "vscode", model.HostLaunchInjectionEnvHTTPProxy, true)
@@ -231,5 +234,55 @@ func TestNativePreferenceDialogs(t *testing.T) {
 	}
 	if untracked := tt.Untracked(); len(untracked) != 0 {
 		t.Error(strings.Join(untracked, "\n"))
+	}
+}
+
+func TestQuickSettingsSharesEditors(t *testing.T) {
+	var c *controller
+	open := ui.NewSignal(true)
+	tt := ui.NewTester(func() {
+		c = newController(kit.NewPage(nil, nil, "zh-CN", false, nil))
+		c.prefs = ui.NewSignal(&preferences{hud: model.NormalizeComposerHUDConfig(model.ComposerHUDConfig{AutoInject: true})})
+		c.pet = ui.NewSignal(model.HostComposerPetPreview{Status: "supported", Pet: &model.ActiveComposerPet{Light: &model.ActiveComposerPetSlot{Builtin: true}}})
+		c.quickDialog(open, func(editPath func(string)) {
+			ui.Button("host").OnClick(func() { editPath(model.HostTypeApp) })
+		}, func() {})
+	}, 1360, 760)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	tt.Frame()
+	click := func(key string) {
+		t.Helper()
+		if err := tt.Click(c.T(key)); err != nil {
+			t.Fatalf("%s: %v", key, err)
+		}
+		tt.Frame()
+	}
+	if err := tt.Click("host"); err != nil || c.dialog.Peek() != model.HostTypeApp {
+		t.Fatal("client path did not open in the shared editor")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	click("composerHudDialogPrefsSection")
+	for _, row := range []struct{ key, content string }{
+		{"composerHudOptimizeSettingsBtn", "composerHudOptimizeCustomPromptLabel"},
+		{"composerHudPoolCustomize", "composerHudPoolDefaultStateLabel"},
+		{"composerHudPetTuneTitle", "composerHudPetSpeedLabel"},
+	} {
+		click(row.key)
+		if !tt.HasText(c.T(row.content)) || tt.HasText(c.T("composerHudDialogPrefsSection")) {
+			t.Fatalf("expected single editor for %s", row.key)
+		}
+		tt.MoveTo(ui.Point{X: 20, Y: 20})
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
+		if auto, ok := tt.AccessByRole(ui.RoleSwitch, c.T("composerHudAutoInjectLabel")); !open.Peek() || !ok || !auto.Checked {
+			t.Fatalf("%s did not return to preferences", row.key)
+		}
+	}
+	click("composerHudDialogHostsSection")
+	click("composerHudDialogPrefsSection")
+	if files, ok := tt.AccessByRole(ui.RoleCheckBox, c.T("composerHudFileActionsLabel")); !ok || !files.Checked || len(tt.Untracked())+len(tt.OwnedWrites()) != 0 {
+		t.Fatalf("preferences lost on tab switch: %v %v", tt.Untracked(), tt.OwnedWrites())
 	}
 }

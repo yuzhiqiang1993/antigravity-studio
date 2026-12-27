@@ -229,12 +229,13 @@ func TestSwitchAppAndVSCodeRestartConsentIsIndependent(t *testing.T) {
 			})
 			c.processManager.SetCustomPaths(paths)
 			report, err := c.ExecuteSwitch(model.AccountSwitchRequest{TargetAccountID: account.ID, ApplyToAppCli: true, RestartApp: !vscode, RestartVSCode: vscode}, nil)
-			unacknowledged := "extension"
+			acknowledged, unacknowledged := "app", "extension"
 			ackPID := processes[0].PID
 			if vscode {
-				unacknowledged, ackPID = "app", processes[1].PID
+				acknowledged, unacknowledged, ackPID = "extension", "app", processes[1].PID
 			}
-			if err != nil || report.Targets[unacknowledged].Status != model.SwitchTargetPendingRestart || controller.calls != 2 || credentials.injections != 1 {
+			if err != nil || report.OverallStatus != model.SwitchOverallWarning || report.Targets[acknowledged].Status != model.SwitchTargetPendingRestart ||
+				report.Targets[unacknowledged].Status != model.SwitchTargetConfigured || controller.calls != 2 || credentials.injections != 1 {
 				t.Fatalf("independent consent not respected: report=%+v err=%v signals=%d writes=%d", report, err, controller.calls, credentials.injections)
 			}
 			for _, pid := range controller.pids {
@@ -408,8 +409,18 @@ func TestSwitchContextRechecksRestartSafety(t *testing.T) {
 			if tt.host == model.HostTypeVSCode {
 				key = "extension"
 			}
-			if err != nil || report.OverallStatus != model.SwitchOverallWarning || report.Targets[key].Message == nil {
-				t.Fatalf("runtime reminder missing: report=%+v err=%v", report, err)
+			wantStatus, wantOverall := model.SwitchTargetConfigured, model.SwitchOverallSuccess
+			if tt.stopFirst == model.HostTypeApp && tt.host == model.HostTypeIDE {
+				wantStatus = model.SwitchTargetNotAvailable // 处理 IDE 时 App 尚未停止，IDE 还未出现
+			}
+			if tt.acknowledge {
+				wantStatus = model.SwitchTargetPendingRestart
+			}
+			if tt.acknowledge || tt.stopFirst != "" {
+				wantOverall = model.SwitchOverallWarning // 测试宿主无法重开
+			}
+			if err != nil || report.OverallStatus != wantOverall || report.Targets[key].Status != wantStatus || report.Targets[key].Message == nil {
+				t.Fatalf("runtime result: %s/%s, want %s/%s, err=%v", report.OverallStatus, report.Targets[key].Status, wantOverall, wantStatus, err)
 			}
 			for _, pid := range controller.pids {
 				if pid == fixtures[tt.host].PID && (!tt.acknowledge || tt.host == model.HostTypeCLI) {

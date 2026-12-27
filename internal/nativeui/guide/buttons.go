@@ -15,8 +15,6 @@ var (
 	standard     = ui.CubicBezier(.4, 0, .2, 1)
 	fast         = ui.CubicBezier(.2, 0, 0, 1)
 	buttonMotion = transition(150, standard)
-	easeOut      = ui.CubicBezier(0, 0, .2, 1)
-	switchMotion = ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: easeOut}, Pose: true})
 	iconFeedback = s.Of(
 		transition(160, fast),
 		s.GroupHover(s.Y(-1), s.Scale(1.08)),
@@ -80,27 +78,6 @@ func surfaceText(c kit.Scheme) s.Color {
 	return s.Palette.Text
 }
 
-// 共用色板只暴露 outlineVariant。按内置色板的边框映射对应的 outline。
-func outline(c kit.Scheme) s.Color {
-	switch c.Border {
-	case s.Hex("#cbd5e1"):
-		return s.Hex("#94a3b8")
-	case s.Hex("#475569"):
-		return s.Hex("#64748b")
-	case s.Hex("#e2d0d5"):
-		return s.Hex("#a8a29e")
-	case s.Hex("#5e2734"):
-		return s.Hex("#883849")
-	case s.Hex("#cbddd4"):
-		return s.Hex("#5f947a")
-	case s.Hex("#2b5740"):
-		return s.Hex("#3d7d5c")
-	case s.Hex("#354e7d"):
-		return s.Hex("#4c6dab")
-	}
-	return c.Border.Mix(c.VariantText, .42)
-}
-
 func textButton() s.Attr {
 	return s.Of(s.Height(30), s.Padding(0, 7), s.FontSize(13), s.Gap(5), s.TextColor(kit.TitleColor()),
 		s.Hover(s.Background(kit.Colors().High)))
@@ -115,36 +92,6 @@ func spinner(size int) {
 	kit.Icon("loader-circle", size).Style(s.Rotate(func() float32 { return progress.Get() * 360 }))
 }
 
-func (g *guide) controlSwitch(enabled bool) ui.Element {
-	c := kit.Colors()
-	position := g.switchPosition.Get
-	thumb := outline(c)
-	return ui.SwitchBase(ui.NewSignal(enabled)).Group().Style(s.Width(38), s.Height(22), s.Radius(11), s.Cursor(s.CursorPointer),
-		s.Background(func() s.Color { return c.Highest.Mix(c.Primary, position()) }),
-		s.When(!enabled, s.Shadow(s.BoxShadow{Inset: true, Spread: 1, Color: thumb.Alpha(.42)}))).Children(func() {
-		ui.Box().Style(s.Size(16), s.X(func() float32 { return 3 + 16*position() })).Children(func() {
-			ui.Box().Style(s.Size(16), s.Radius(8), s.GroupPressed(s.ScaleX(1.25)), s.When(moving, switchMotion),
-				s.Background(func() s.Color { return thumb.Mix(ui.Current().Theme().AccentText, position()) }),
-				s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .05)}))
-		})
-	})
-}
-
 func skillBox(box *ui.Signal[bool], name string) ui.Element {
-	c := kit.Colors()
-	return ui.CheckboxBase(box).Label(name).Group().DimDisabled(false).Style(s.Gap(8), s.MinWidth(0), s.Cursor(s.CursorPointer),
-		s.Disabled(s.Opacity(.45))).Children(func() {
-		ui.Box().Style(s.Size(16), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(4),
-			s.BorderWidth(1), s.BorderColor(c.Border.Alpha(.9)), s.When(moving, buttonMotion), s.GroupPressed(s.Scale(.9)),
-			s.Dynamic(func() s.Attr {
-				if !box.Get() {
-					return s.GroupHover(s.BorderColor(brightness(c.Border, 1.05).Alpha(.9)))
-				}
-				hover := brightness(c.Primary, 1.05)
-				return s.Of(s.Background(c.Primary), s.BorderColor(c.Primary), s.GroupHover(s.Background(hover), s.BorderColor(hover)))
-			})).Children(func() {
-			ui.Show(box, func() { kit.Icon("check", 12).Style(s.TextColor(s.Palette.AccentText)) })
-		})
-		ui.Text(name).Style(s.MinWidth(0), s.FontWeight(s.Medium))
-	})
+	return kit.Checkbox(box, name).DimDisabled(false).Style(s.FontWeight(s.Medium), s.Disabled(s.Opacity(.45)))
 }

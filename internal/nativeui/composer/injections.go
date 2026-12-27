@@ -81,7 +81,7 @@ func (c *controller) launchPreview(host string, dirty func() bool) {
 				ui.Text(c.T("settingsHostLaunchProxyEnvShortDesc")).Style(launchHint)
 			})
 			on := ui.NewSignal(v.ProxyEnvEnabled)
-			switchControl(on, c.T("settingsHostLaunchProxyEnvTitle")).Disabled(busy).OnChange(func() {
+			kit.Switch(on, c.T("settingsHostLaunchProxyEnvTitle")).Disabled(busy).OnChange(func() {
 				next := on.Peek()
 				on.Set(v.ProxyEnvEnabled)
 				c.Confirm(c.T("settingsHostLaunchProxyEnvTitle"), c.T("settingsHostLaunchProxyEnvDesc"), func() {

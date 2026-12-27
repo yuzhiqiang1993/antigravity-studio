@@ -95,19 +95,7 @@ func (b *inbox) quietSetting() {
 				b.update(h)
 			}).Children(func() {
 			ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.FixedLineHeight(16), s.TextColor(secondary), s.Grow(1), s.MinWidth(0))
-			ui.Box().Style(s.Width(32), s.Height(18), s.NoShrink(true), s.Radius(9), s.Justify(s.Center), s.Align(s.Start),
-				transition(&ui.Transition{Animation: easeOut, Colors: true}), s.Dynamic(func() s.Attr {
-					c := kit.Colors()
-					if quiet.Get() {
-						return s.Background(c.Primary)
-					}
-					return s.Of(s.Background(c.Highest), s.Shadow(s.BoxShadow{Inset: true, Spread: 1, Color: outline(c).Alpha(.42)}))
-				})).Children(func() {
-				ui.Box().Style(s.Width(14), s.Height(14), s.Radius(7), shadowXS, s.X(2),
-					s.Background(func() s.Color { return outline(kit.Colors()) }),
-					s.When(quiet, s.X(16), s.Background(s.Hex("#fff"))),
-					s.GroupPressed(s.ScaleX(1.25)), transition(&ui.Transition{Animation: easeOut}))
-			})
+			kit.SwitchTrack(quiet.Get)
 		})
 		ui.Text(b.p.T("announcementSyncIntervalHint")).Style(s.FontSize(11.5), s.LineHeight(1.5), s.TextColor(tertiary))
 	})

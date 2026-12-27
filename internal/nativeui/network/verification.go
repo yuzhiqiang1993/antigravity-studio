@@ -120,7 +120,7 @@ func (v *screen) hostSettings() {
 			}
 			action(icon, label, outline, v.verifyHost).Style(s.Radius(16), s.Padding(0, 10), s.TextColor(kit.TitleColor), s.FontSize(11)).Disabled(func() bool { return f.verifying.Get() || v.saving() || f.testing.Get() })
 		})
-		toggle(f.forward, v.T("settingsHostLaunchProxyEnvTitle"), false, v.saving, v.toggleForward)
+		kit.Switch(f.forward, v.T("settingsHostLaunchProxyEnvTitle")).Disabled(v.saving).OnChange(v.toggleForward)
 	})
 	ui.Dynamic(func() {
 		if f.verifying.Get() {

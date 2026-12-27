@@ -122,11 +122,7 @@ func (v *page) poolSwitch(state ui.Reader[poolState]) {
 			v.savePool(d, next, v.T("accountsRelayConfigSaved"))
 		}).Children(func() {
 		ui.Text(v.T("accountsPoolShortLabel"))
-		ui.Row().Style(s.Width(32), s.Height(18), s.Radius(9), s.Background(func() s.Color { return kit.Colors().Highest }),
-			s.When(on, s.Background(s.Palette.Accent)), soft).Children(func() {
-			ui.Box().Style(s.Width(14), s.Height(14), s.Radius(7), s.X(2), s.Background(s.Palette.TextMuted), s.When(motionEnabled, s.GroupPressed(s.ScaleX(1.25))),
-				s.When(on, s.X(16), s.Background(s.Hex("#ffffff"))), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .12)}), soft)
-		})
+		kit.SwitchTrack(on)
 	})
 }
 

@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	hotSwitchVerifyTimeout   = 1200 * time.Millisecond
 	switchVerifyTimeout      = 6 * time.Second
 	appRestartVerifyTimeout  = 15 * time.Second
 	switchVerifyPollInterval = 400 * time.Millisecond
@@ -29,6 +30,7 @@ func (c *AccountSwitchCoordinator) processSwitchHostTarget(
 	target switchHostTargetSpec,
 	account model.AccountInfo,
 	initialErr error,
+	appStorageBefore time.Time,
 	report *model.AccountSwitchReport,
 	progress func(string),
 ) (bool, error, error) {
@@ -48,7 +50,7 @@ func (c *AccountSwitchCoordinator) processSwitchHostTarget(
 	var notes []string
 	discoveryErr := errors.Join(initialErr, scanErr, controlErr)
 	if discoveryErr != nil {
-		notes = append(notes, "进程状态/归属无法完全确认，未知进程未终止，请手动重新启动: "+discoveryErr.Error())
+		notes = append(notes, "进程状态或归属无法确认，未操作未知进程: "+discoveryErr.Error())
 	}
 	var rollbackErr error
 	stopped := false
@@ -61,12 +63,8 @@ func (c *AccountSwitchCoordinator) processSwitchHostTarget(
 		if stopped {
 			rollbackErr = c.repairSharedCredentialsAfterHostStop(ctx, account, report, target.host == model.HostTypeApp)
 		}
-	} else if running {
-		if target.host == model.HostTypeCLI {
-			notes = append(notes, "CLI 未终止，请在终端手动重新启动")
-		} else {
-			notes = append(notes, "未确认重启此运行宿主，未自动重启，请手动重新启动")
-		}
+	} else if running && target.restart {
+		notes = append(notes, "未找到可安全重启的应用进程")
 	}
 	if err := ctx.Err(); err != nil {
 		return false, rollbackErr, err
@@ -78,7 +76,6 @@ func (c *AccountSwitchCoordinator) processSwitchHostTarget(
 	if err := ctx.Err(); err != nil {
 		return written, rollbackErr, err
 	}
-	var appStorageBefore time.Time
 	var appLaunched bool
 	if stopped {
 		if target.host == model.HostTypeApp {
@@ -95,10 +92,13 @@ func (c *AccountSwitchCoordinator) processSwitchHostTarget(
 		return written, rollbackErr, err
 	}
 	if (shared || written) && item.Status != model.SwitchTargetFailed {
-		if len(notes) > 0 && !appLaunched {
+		if len(notes) > 0 && !appLaunched && (target.restart || !running) {
 			item.Status = model.SwitchTargetPendingRestart
 		} else {
 			item, notes = c.verifySwitchHostRuntime(ctx, target.host, account.Profile.Email, stopped, appStorageBefore, item, notes)
+			if discoveryErr != nil && item.Status == model.SwitchTargetConfigured {
+				item.Status = model.SwitchTargetPendingRestart
+			}
 		}
 	}
 	if len(notes) > 0 {
@@ -145,6 +145,8 @@ func (c *AccountSwitchCoordinator) verifySwitchHostRuntime(
 	restartedApp := stopped && hostType == model.HostTypeApp
 	if restartedApp {
 		timeout = appRestartVerifyTimeout
+	} else if !stopped {
+		timeout = hotSwitchVerifyTimeout
 	}
 	verifyCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -159,14 +161,21 @@ func (c *AccountSwitchCoordinator) verifySwitchHostRuntime(
 		if err == nil && len(current.PidsFor(hostType)) > 0 {
 			sawRunning = true
 			email, probeErr := c.hostManager.ReadHostActiveEmailContext(verifyCtx, hostType, current)
-			// 直连 App 可能不提供语言服务邮箱。只认重开后由 App 自己更新的登录记录。
-			if restartedApp && (probeErr != nil || email == nil) {
-				if observed, changed := c.credentials.readAppStorageEmailWithTime(); observed != "" && changed.After(appStorageBefore) {
-					email, probeErr = &observed, nil
+			// 直连 App 可能没有语言服务邮箱。热切时仅接受新登录，避免偏好写盘刷新旧邮箱的时间戳。
+			if hostType == model.HostTypeApp && (probeErr != nil || email == nil) {
+				entry := c.credentials.readAppStorageLogin()
+				changed := entry.loginChangedAt
+				if restartedApp {
+					changed = time.Unix(0, entry.stamp.modNano)
 				}
+				if entry.email != "" && changed.After(appStorageBefore) {
+					email, probeErr = &entry.email, nil
+				}
+			} else if !stopped && email == nil && mismatch == nil {
+				return item, notes
 			}
-			if probeErr == nil && email != nil {
-				if strings.EqualFold(strings.TrimSpace(*email), targetEmail) {
+			if probeErr == nil && email != nil && model.IsValidAccountEmail(strings.TrimSpace(*email)) {
+				if strings.EqualFold(strings.TrimSpace(*email), strings.TrimSpace(targetEmail)) {
 					confirmed := switchTargetResult(model.SwitchTargetConfirmed, "已通过运行态确认此宿主使用目标账号")
 					confirmed.ActualEmail = email
 					return confirmed, notes
@@ -194,10 +203,16 @@ func (c *AccountSwitchCoordinator) verifySwitchHostRuntime(
 		failed := switchTargetResult(model.SwitchTargetFailed, "App 重启后仍在使用其他账号，请在应用内核对登录状态")
 		failed.ActualEmail = mismatch
 		return failed, notes
+	case !stopped && mismatch != nil:
+		item.ActualEmail = mismatch
+		note = "应用仍在使用其他账号，请核对后再尝试重启切换"
+	case lastScanErr != nil && !sawRunning:
+		note = "无法复核运行状态: " + lastScanErr.Error()
+	case !stopped:
+		// 写入已完成。缺少运行证据不能证明切换失败，也不能当作已确认。
+		return item, notes
 	case sawRunning:
-		note = "运行账号尚未确认，请检查账号并在必要时手动重新启动"
-	case lastScanErr != nil:
-		note = "无法复核运行状态，请手动重新启动: " + lastScanErr.Error()
+		note = "重启后尚未确认运行账号，请在应用内核对"
 	case stopped:
 		note = "重开后尚未检测到运行进程，请检查或手动重新启动"
 	}

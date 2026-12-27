@@ -301,7 +301,7 @@ func (v *screen) providerView(d *snapshot, provider model.Provider) {
 		ui.Row().Style(line, s.Wrap(true), s.Gap(6)).Children(func() {
 			v.batchToolbar(set)
 			ui.Box().Style(s.Width(1), s.Height(16), s.Background(s.Palette.Border.Alpha(.75)), s.Margin(0, 2))
-			v.toggle("provider:"+provider.ID, provider.Enabled, func() {
+			v.toggle(provider.Enabled, func() {
 				next := provider
 				next.Enabled = !provider.Enabled
 				v.saveProvider(next, bindings, &provider, bindings, func() {

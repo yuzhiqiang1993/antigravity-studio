@@ -91,15 +91,18 @@ func (f *profileForm) fingerprintSettings() {
 	ui.Column().Style(sectionStyle).Children(func() {
 		ui.Row().Style(s.Gap(10)).Children(func() {
 			label := f.T("browserFormFingerprintTitle")
-			ui.ButtonBase().Label(label).Expanded(func() bool { return f.isolated.Get() && open.Get() }).Style(interactive, flex, s.Gap(10)).OnClick(func() {
-				if f.isolated.Peek() {
-					open.Set(!open.Peek())
-				}
-			}).Children(func() {
+			ui.ButtonBase().Label(label).Expanded(func() bool { return f.isolated.Get() && open.Get() }).
+				Disabled(func() bool { return !f.isolated.Get() }).DimDisabled(false).Style(interactive, flex, s.Gap(10)).
+				OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
 				ui.Box().Style(s.Width(28), s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.NoShrink(true),
 					s.Background(s.Palette.Text.Alpha(.06)), s.TextColor(s.Palette.TextMuted), s.When(f.isolated, s.Background(statusOK.Alpha(.13)), s.TextColor(statusOK))).Children(func() { kit.Icon("fingerprint-pattern", 14) })
 				ui.Column().Style(flex).Children(func() {
-					ui.Text(label).Style(strong, s.FontSize(12), s.LineHeight(1.5))
+					ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+						ui.Text(label).Style(strong, s.FontSize(12), s.LineHeight(1.5))
+						ui.Show(f.isolated, func() {
+							kit.Icon("chevron-right", 12).Style(s.TextColor(secondary), s.When(open, s.Rotate(90)), feedback)
+						})
+					})
 					ui.Text(summary).Style(mono, s.LineHeight(1.5), s.TextColor(secondary)).Tooltip(summary)
 				})
 			})
@@ -108,7 +111,7 @@ func (f *profileForm) fingerprintSettings() {
 					tool(f.T("browserFormFingerprintRandomize"), 28, func() { kit.Icon("dices", 14) }).OnClick(func() { f.resetFingerprint("fp-" + rand.Text()[:10]) })
 					tool(f.T("browserFormFingerprintResetAuto"), 28, func() { kit.Icon("rotate-ccw", 13) }).OnClick(func() { f.resetFingerprint("") })
 				})
-				f.fingerprintSwitch(open)
+				f.fingerprintMode(open)
 			})
 		})
 		ui.Show(func() bool { return f.isolated.Get() && open.Get() }, func() {
@@ -132,18 +135,21 @@ func (f *profileForm) fingerprintSettings() {
 	})
 }
 
-func (f *profileForm) fingerprintSwitch(open *ui.Signal[bool]) {
-	motion := s.When(motionAllowed, transition(200, ui.CubicBezier(0, 0, .2, 1)))
-	ui.SwitchBase(f.isolated).Group().Label(f.T("browserFieldFingerprintMode")).OnChange(func() { open.Set(true) }).Style(motion,
-		s.Width(32), s.Height(18), s.Radius(9), s.MarginLeft(4), s.Direction(s.Horizontal), s.Align(s.Center),
-		s.Background(func() s.Color {
-			if f.isolated.Get() {
-				return kit.Colors().Primary
-			}
-			return kit.Colors().Highest
-		})).Children(func() {
-		ui.Box().Style(motion, s.Width(14), s.Height(14), s.Radius(7), s.X(2), s.Background(s.Palette.TextMuted),
-			s.When(f.isolated, s.X(16), s.Background(s.Hex("#fff"))), s.When(motionAllowed, s.GroupPressed(s.ScaleX(1.25))))
+func (f *profileForm) fingerprintMode(open *ui.Signal[bool]) {
+	mode := ui.NewSignal(0)
+	ui.Watch(f.isolated.Get, func(isolated, _ bool) {
+		if isolated {
+			mode.Set(1)
+		} else {
+			mode.Set(0)
+		}
+	})
+	labels := []string{f.T("browserFingerprintModeNative"), f.T("browserFingerprintModeIsolated")}
+	bar := kit.Segmented(mode, labels...)
+	compactSegments(bar, labels, 32)
+	bar.Label(f.T("browserFieldFingerprintMode")).OnChange(func() {
+		f.isolated.Set(mode.Peek() == 1)
+		open.Set(true)
 	})
 }
 

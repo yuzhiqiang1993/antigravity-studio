@@ -80,39 +80,16 @@ func (v *screen) skeleton() {
 	}).CellSize(286, 172).Label(v.T("commonLoading")).Style(fill, s.Padding(2, 0, 0, 0), s.Gap(12)).Scrollbars(false)
 }
 
-func (v *screen) toggle(id string, enabled bool, click func()) {
+func (v *screen) toggle(enabled bool, click func()) {
 	state := ui.NewSignal(enabled)
 	label := v.T("modelsDisabledDesc")
 	if enabled {
 		label = v.T("modelsEnabledDesc")
 	}
-	ui.SwitchBase(state).Group().Label(label).Tooltip(label).Disabled(v.saving).OnChange(func() {
+	kit.Switch(state, label).Tooltip(label).Disabled(v.saving).OnChange(func() {
 		// 只有落盘成功且重新读到配置后才更新开关。
 		state.Set(enabled)
 		click()
-	}).Children(func() { switchTrack(id, enabled) })
-}
-
-// 刷新目录会重建网格；匹配同一模型的轨道和滑块，让保存成功后的位移从原位置开始。
-type switchID struct {
-	id    string
-	thumb bool
-}
-
-func switchTrack(id string, on bool) {
-	const w, h = 32, 18
-	motion := func(thumb bool) s.Attr {
-		return ui.Animate(&ui.Transition{Match: switchID{id, thumb}, Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: easeOut}})
-	}
-	track := ui.Row().Style(s.Width(w), s.Height(h), s.Radius(99), s.Align(s.Center), motion(false))
-	if on {
-		track.Style(s.Background(func() s.Color { return kit.Colors().Primary }))
-	} else {
-		track.Style(s.Background(s.Palette.SurfacePressed), s.Shadow(s.BoxShadow{Inset: true, Spread: 1, Color: s.Palette.BorderStrong.Alpha(.42)}))
-	}
-	track.Children(func() {
-		dot(s.Palette.BorderStrong, h-4).Style(s.Margin(0, 0, 0, 2), s.When(on, s.Background(s.Hex("#fff")), s.Margin(0, 0, 0, float32(w-h+2))),
-			s.GroupPressed(s.ScaleX(1.25)), motion(true))
 	})
 }
 

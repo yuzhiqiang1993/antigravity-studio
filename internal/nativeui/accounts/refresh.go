@@ -57,7 +57,7 @@ func (v *page) refreshSettings() {
 		},
 	}, func(d *sheet) {
 		ui.Column().Style(kit.DialogCardStyle).Children(func() {
-			ui.Checkbox(auto, v.T("quotaRefreshAutoToggle"))
+			kit.Checkbox(auto, v.T("quotaRefreshAutoToggle"))
 		})
 		ui.Show(auto, func() {
 			ui.Column().Style(kit.DialogCardStyle).Children(func() {
@@ -70,7 +70,7 @@ func (v *page) refreshSettings() {
 			})
 			ui.Column().Style(kit.DialogCardStyle).Children(func() {
 				kit.Toolbar(func() {
-					ui.Checkbox(idle, v.T("quotaRefreshBackgroundTitle")).Style(stretch)
+					kit.Checkbox(idle, v.T("quotaRefreshBackgroundTitle")).Style(stretch)
 					ui.NumberInput(idleSec, 1, 86400, 1).Label(v.T("quotaRefreshBackgroundTitle")).Style(s.Width(134)).Disabled(func() bool { return !idle.Get() })
 					kit.Muted(v.T("quotaRefreshUnitSecond"))
 				})
@@ -152,9 +152,7 @@ func (v *page) refreshDialog(e *entry) {
 			Style(s.Width(s.Fill), s.Direction(s.Vertical), s.Align(s.Stretch), s.Padding(12, 14), s.Gap(6), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.SurfaceHover), s.Disabled(s.Opacity(.55)), s.Checked(s.BorderColor(s.Palette.Accent.Alpha(.42)), s.Background(s.Palette.Accent.Alpha(.07))), feedback).
 			OnClick(func() { probe.Set(!probe.Peek()) }).Children(func() {
 			ui.Row().Style(line, s.FontSize(12.5)).Children(func() {
-				ui.Box().Style(s.Size(16), s.Radius(4), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Justify(s.Center), s.Align(s.Center), s.When(func() bool { return probe.Get() && !disabled() }, s.Background(s.Palette.Accent))).Children(func() {
-					kit.Icon("check", 12).Style(s.TextColor(s.Palette.AccentText)).Hidden(func() bool { return !probe.Get() || disabled() })
-				})
+				kit.CheckMark(func() bool { return probe.Get() && !disabled() })
 				kit.Icon("shield-check", 14).Style(s.TextColor(s.Palette.Accent))
 				ui.Text(v.T("accountsRefreshConfirmCheckOption")).Style(s.FontWeight(s.Medium))
 			})

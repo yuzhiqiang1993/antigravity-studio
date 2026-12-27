@@ -89,13 +89,8 @@ func dot(color s.Color) {
 
 // 开关由持久化快照控制，点击、按键和读屏均走同一入口，不用程序化 Set 模拟用户输入。
 func traySwitch(label string, on func() bool, disabled func() bool, change func()) {
-	down := ui.NewSignal(false)
-	ui.ButtonBase().Role(ui.RoleSwitch).Label(label).Checked(on).Disabled(disabled).OnPress(down.Set).OnClick(change).
-		Style(s.Width(32), s.Height(18), s.Radius(9), s.Background(trayTrack), s.Dynamic(func() s.Attr { return s.Checked(s.Background(trayPrimary())) }), s.Cursor(s.CursorPointer), traySlide).
-		Children(func() {
-			ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Left(2), s.Top(2), s.Width(14), s.Height(14), s.Radius(7), s.Background(s.Hex("#ffffff")),
-				s.When(on, s.X(14)), s.When(down, s.ScaleX(1.25)), s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(15, 23, 42, .19)}), traySlide)
-		})
+	ui.ButtonBase().Group().Role(ui.RoleSwitch).Label(label).Checked(on).Disabled(disabled).OnClick(change).
+		Style(s.Height(24), s.Radius(10), s.Cursor(s.CursorPointer)).Children(func() { kit.SwitchTrack(on) })
 }
 
 // 与旧版 120% × 48% 椭圆光晕保持相同比例，透明度从顶部向阅读区衰减。

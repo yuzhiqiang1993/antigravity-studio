@@ -88,9 +88,8 @@ func TestOverviewLifecycle(t *testing.T) {
 	}
 }
 
-func TestLaunchAndPreferenceDialogs(t *testing.T) {
+func TestLaunchAndEnhancementDialogs(t *testing.T) {
 	var d *dashboard
-	tab := ui.NewSignal(1)
 	open := ui.NewSignal(false)
 	tt := ui.NewTester(func() {
 		d = newDashboard(kit.NewPage(nil, nil, "en-US", false, func(string) {}))
@@ -98,7 +97,7 @@ func TestLaunchAndPreferenceDialogs(t *testing.T) {
 		ui.DialogFor(d.editPath, d.pathDialog)
 		ui.Dialog(open, func(panel ui.Element) {
 			panel.Style(s.Width(710), s.Gap(12))
-			d.preferencePages(&preferences{}, tab)
+			d.hostEnhancements(func(key string) { d.editPath.Set(&pathSettings{key: key}) })
 		})
 	}, 1080, 700)
 	defer tt.Close()
@@ -126,25 +125,14 @@ func TestLaunchAndPreferenceDialogs(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
+	d.cdp.Set([]model.HostCDPStatus{{HostType: model.HostTypeApp, State: model.HostCDPStateInjected}})
 	open.Set(true)
 	tt.Frame()
-	if err := tt.Click(d.T("composerHudAutoInjectLabel")); err != nil {
-		t.Fatal(err)
+	if !tt.HasText(d.T("composerHudStopHostBtn")) || !tt.HasText(d.T("composerHudClientPathBtn")) {
+		t.Fatal("缺少客户端控制或路径入口")
 	}
-	tab.Set(2)
-	tt.Frame()
-	if !tt.HasText(d.T("composerHudOptimizeCustomPromptLabel")) {
-		t.Fatal("提示词设置未加载")
-	}
-	tab.Set(3)
-	tt.Frame()
-	if !tt.HasText(d.T("composerHudPetNoThemeHint")) {
-		t.Fatal("未安装主题时的引导缺失")
-	}
-	tab.Set(1)
-	tt.Frame()
-	if !tt.Checked(d.T("composerHudAutoInjectLabel")) {
-		t.Fatal("切换页签后草稿丢失")
+	if err := tt.Click(d.T("composerHudClientPathBtn")); err != nil || d.editPath.Peek() == nil || d.editPath.Peek().key != model.HostTypeApp {
+		t.Fatal("路径入口未传递当前宿主")
 	}
 	if len(tt.Untracked())+len(tt.OwnedWrites()) != 0 {
 		t.Errorf("未追踪的读取 %v，构建时写入 %v", tt.Untracked(), tt.OwnedWrites())

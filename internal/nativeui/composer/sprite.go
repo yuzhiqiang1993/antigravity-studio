@@ -99,7 +99,7 @@ func (v sprite) bitmap() (*ui.Bitmap, error) {
 }
 
 func (c *controller) spritePreview(pet *model.ActiveComposerPet, slot *model.ActiveComposerPetSlot, dark bool, d petDraft) {
-	stage := ui.NewSignal(0)
+	stage := d.stage
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		ui.DynamicOn(stage.Get, func(index int) {
 			v := spriteFor(pet, slot, dark, index)
@@ -137,8 +137,8 @@ func (c *controller) spritePreview(pet *model.ActiveComposerPet, slot *model.Act
 			labels := []string{c.T("composerHudPetStage1Label"), c.T("composerHudPetStage2Label"), c.T("composerHudPetStage3Label")}
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				for i, label := range labels[:min(3, len(slot.Stages)+1)] {
-					ui.ButtonBase().Label(label).Checked(func() bool { return stage.Get() == i }).Style(compact, s.Background(white.Alpha(.08)), s.TextColor(s.Hex("#e0f2fecc")), s.Height(21), s.Radius(6), s.FontWeight(s.Medium),
-						s.Hover(s.Background(white.Alpha(.15)), s.TextColor(white)), s.Checked(s.Background(white.Alpha(.22)), s.TextColor(white), fineShadow)).OnClick(func() { stage.Set(i) }).Children(func() { ui.Text(label) })
+					ui.ButtonBase().Label(label).Checked(func() bool { return stage.Get() == i }).Style(compact, s.Background(white.Alpha(.08)), s.TextColor(s.Hex("#e0f2fecc")), s.Height(24), s.Radius(7), s.FontSize(12), s.FontWeight(s.Medium),
+						s.Hover(s.Background(white.Alpha(.15)), s.TextColor(white)), s.Checked(s.Background(s.Hex("#e0f2fe")), s.TextColor(s.Hex("#0b355b")), s.FontWeight(s.Semibold), fineShadow)).OnClick(func() { stage.Set(i) }).Children(func() { ui.Text(label) })
 				}
 			})
 		}

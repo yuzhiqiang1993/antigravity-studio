@@ -173,6 +173,18 @@ func (w *workspace) restoreOptions(f *restoreForm, result *model.EncryptedBackup
 					f.scope.browser.Set(false)
 				}
 			})
+			ui.Show(f.scope.accounts, func() {
+				ui.Column().Style(scopeDetails).Children(func() {
+					if result.AccountsTombstoned > 0 {
+						checkbox(f.deletions, w.T("backupImportApplyTombstones")+" · "+strconv.Itoa(result.AccountsTombstoned)).Style(s.TextColor(warningColor))
+					}
+					checkbox(f.scope.proxy, w.T("backupImportIncludeProxy"))
+					if result.BrowserCount > 0 {
+						checkbox(f.scope.browser, w.T("backupBrowserRestore", "count", strconv.Itoa(result.BrowserCount)))
+						ui.Show(f.scope.browser, func() { ui.Text(w.T("backupBrowserRestoreHint")).Style(hintStyle) })
+					}
+				})
+			})
 		}
 		if result.HasBYOK {
 			b := result.BYOK
@@ -180,18 +192,6 @@ func (w *workspace) restoreOptions(f *restoreForm, result *model.EncryptedBackup
 			if b.Summary != "" {
 				ui.Show(f.scope.byok, func() { ui.Text(w.Mask(b.Summary)).Style(hintStyle) })
 			}
-		}
-		if result.HasAccounts {
-			ui.Show(f.scope.accounts, func() {
-				if result.AccountsTombstoned > 0 {
-					toggle(f.deletions, w.T("backupImportApplyTombstones")+" · "+strconv.Itoa(result.AccountsTombstoned), "").Style(s.TextColor(warningColor))
-				}
-				toggle(f.scope.proxy, w.T("backupImportIncludeProxy"), "")
-				if result.BrowserCount > 0 {
-					toggle(f.scope.browser, w.T("backupBrowserRestore", "count", strconv.Itoa(result.BrowserCount)), "")
-					ui.Show(f.scope.browser, func() { ui.Text(w.T("backupBrowserRestoreHint")).Style(hintStyle) })
-				}
-			})
 		}
 		w.scopeWarning(f.scope)
 	})

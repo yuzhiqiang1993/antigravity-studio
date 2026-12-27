@@ -253,7 +253,7 @@ func (w *importer) listImports() {
 			head.Children(func() {
 				all := ui.NewSignal(false)
 				ui.Watch(func() bool { p := w.plan.Get(); return p.pending > 0 && p.pending == len(p.requests) }, func(value, _ bool) { all.Set(value) })
-				ui.Checkbox(all, "").Label(w.T("sessionsImportWorkspaceSelectAll")).Style(s.Width(24)).Disabled(func() bool { return w.busy() || w.plan.Get().pending == 0 }).OnChange(func() {
+				kit.Checkbox(all, "").Label(w.T("sessionsImportWorkspaceSelectAll")).Style(s.Width(24)).Disabled(func() bool { return w.busy() || w.plan.Get().pending == 0 }).OnChange(func() {
 					for _, r := range w.rows.Peek() {
 						r.selected.Set(all.Peek() && r.eligible())
 					}
@@ -386,7 +386,7 @@ func (w *importer) row(r *importRow) {
 					return
 				}
 				ui.Show(exact, func() { kit.Icon("circle-check", 16).Style(s.TextColor(success)) }, func() {
-					ui.Checkbox(r.selected, "").Label(r.DisplayName).Disabled(func() bool { return w.busy() || !r.eligible() })
+					kit.Checkbox(r.selected, "").Label(r.DisplayName).Disabled(func() bool { return w.busy() || !r.eligible() })
 				})
 			})
 			ui.Column().Style(grow, s.MinWidth(126), s.Gap(4)).OnClick(toggle).Children(func() {

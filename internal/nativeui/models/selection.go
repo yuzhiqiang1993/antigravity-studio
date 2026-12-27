@@ -144,12 +144,8 @@ func (e *providerEditor) catalogRow(r *choice) {
 		s.BorderColor(s.Palette.Border.Alpha(.45)), s.Background(func() s.Color { return kit.Colors().Surface }),
 		s.When(r.checked, s.Background(s.Palette.Accent.Alpha(.035)), s.BorderColor(s.Palette.Accent.Alpha(.24))), feedback).Children(func() {
 		ui.Row().Style(line, s.Gap(10)).Children(func() {
-			ui.CheckboxBase(r.checked).Label(func() string { return r.binding.Get().EffectiveDisplayName() }).Disabled(e.busy).OnChange(e.mark).
-				Style(center, s.Width(22), s.Height(22), s.Radius(8), s.BorderWidth(2), s.BorderColor(s.Palette.BorderStrong.Alpha(.6)),
-					s.Checked(s.BorderColor(s.Palette.Accent), s.Background(s.Palette.Accent)), s.Pressed(s.Scale(.93)),
-					feedback).Children(func() {
-				ui.Show(r.checked, func() { kit.Icon("check", 14).Style(s.TextColor(s.Palette.AccentText)) })
-			})
+			kit.Checkbox(r.checked, "").Label(func() string { return r.binding.Get().EffectiveDisplayName() }).
+				Disabled(e.busy).OnChange(e.mark).Style(center, s.Size(24))
 			ui.Column().Style(fill, s.Gap(2)).Children(func() {
 				ui.Text(func() string { return r.binding.Get().EffectiveDisplayName() }).Style(s.SingleLine(true), s.FontSize(14), s.FontWeight(s.Semibold)).TooltipTruncated()
 				ui.Text(func() string {

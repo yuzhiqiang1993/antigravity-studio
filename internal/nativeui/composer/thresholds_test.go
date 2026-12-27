@@ -14,7 +14,7 @@ func TestStageTrackDoesNotCross(t *testing.T) {
 	var d petDraft
 	tt := ui.NewTester(func() {
 		c = &controller{Page: kit.NewPage(nil, nil, "zh-CN", false, nil)}
-		d = petDraft{low: ui.NewSignal(40.), high: ui.NewSignal(70.), custom: ui.NewSignal(true)}
+		d = petDraft{low: ui.NewSignal(40.), high: ui.NewSignal(70.), custom: ui.NewSignal(true), stage: ui.NewSignal(0)}
 		ui.Column().Style(s.Width(s.Fill), s.Padding(20)).Children(func() { c.stageTrack(d, func() bool { return !d.custom.Get() }) })
 	}, 440, 140)
 	defer tt.Close()

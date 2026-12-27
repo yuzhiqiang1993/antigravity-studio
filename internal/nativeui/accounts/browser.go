@@ -377,7 +377,7 @@ func (v *page) proxy(e *entry) {
 		},
 	}, func(d *sheet) {
 		ui.Column().Style(kit.DialogCardStyle).Children(func() {
-			ui.Checkbox(enabled, d.T("accountsProxyCustomDedicated"))
+			kit.Checkbox(enabled, d.T("accountsProxyCustomDedicated"))
 			ui.Show(enabled, func() {
 				ui.Row().Style(line).Children(func() {
 					kit.DialogSelect(f.protocol, []string{model.OutboundProxyProtocolHTTP, model.OutboundProxyProtocolSOCKS5}, strings.ToUpper).Label(d.T("accountsProxyConfigTitle")).OnChange(f.addressChanged)

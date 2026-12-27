@@ -172,22 +172,14 @@ func (v *page) controls(d *draft, state *ui.Memo[selectionState]) {
 	on := ui.NewSignal(false)
 	blocked := func() bool { return state.Get().blocked != "" }
 	ui.Watch(func() bool { return !blocked() && d.enabled.Get() }, func(value, _ bool) { on.Set(value) })
-	ui.SwitchBase(on).Label(title).Style(s.Cursor(s.CursorPointer)).Group().Disabled(blocked).Tooltip(func() string {
+	kit.CheckCard(on, title).Disabled(blocked).Tooltip(func() string {
 		if blocked() {
 			return v.T(state.Get().blocked)
 		}
 		return v.T("accountsRelayEnableHint")
-	}).OnChange(func() { d.enabled.Set(on.Peek()) }).Style(line, s.Gap(12), s.AlignSelf(s.Start), s.MinHeight(24)).Children(func() {
-		ui.Text(title).Style(s.FontWeight(s.Semibold), s.FontSize(13))
-		ui.Box().Style(s.Width(32), s.Height(18), s.NoShrink(true), s.Radius(9), s.Background(func() s.Color { return kit.Colors().Highest }), s.Dynamic(func() s.Attr {
-			if on.Get() {
-				return s.Background(primary())
-			}
-			return s.Attr{}
-		}), switchMotion).Children(func() {
-			ui.Box().Style(s.Size(14), s.Margin(2), s.Radius(7), s.Background(s.Palette.TextMuted), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.Hex("#00000015")}),
-				s.When(on, s.X(14), s.Background(s.Hex("#fff"))), s.GroupPressed(s.ScaleX(1.25)), switchMotion)
-		})
+	}).OnChange(func() { d.enabled.Set(on.Peek()) }).Style(line, s.Width(s.Fill), s.Padding(9, 10)).Children(func() {
+		kit.CheckMark(on.Get)
+		ui.Text(title).Style(flexText, s.FontWeight(s.Semibold), s.FontSize(13))
 	})
 	ui.Dynamic(func() {
 		if reason := state.Get().blocked; reason != "" {

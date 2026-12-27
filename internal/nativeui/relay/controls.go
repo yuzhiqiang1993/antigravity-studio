@@ -10,12 +10,11 @@ import (
 
 // 旧版 Tailwind 的默认过渡和 ease-out。减少动态时连同颜色反馈一起立即落到目标态。
 var (
-	ease         = ui.CubicBezier(.4, 0, .2, 1)
-	easeOut      = ui.CubicBezier(0, 0, .2, 1)
-	feedback     = transition(150, ease)
-	switchMotion = transition(200, easeOut)
-	actionEase   = ui.CubicBezier(.2, 0, 0, 1)
-	actionIcon   = s.When(fullMotion, ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: actionEase}}),
+	ease       = ui.CubicBezier(.4, 0, .2, 1)
+	easeOut    = ui.CubicBezier(0, 0, .2, 1)
+	feedback   = transition(150, ease)
+	actionEase = ui.CubicBezier(.2, 0, 0, 1)
+	actionIcon = s.When(fullMotion, ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: actionEase}}),
 		s.GroupHover(s.Y(-1), s.Scale(1.08)), s.GroupFocusWithin(s.Y(-1), s.Scale(1.08)), s.GroupPressed(s.Y(0), s.Scale(.9),
 			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 70 * time.Millisecond, Ease: actionEase}})))
 	wakeButton   = kit.DialogButtonStyle
@@ -62,13 +61,6 @@ func action(label string, style s.Attr, click func(), icon func()) ui.Element {
 			icon()
 		}
 		ui.Text(label).Style(s.SingleLine(true))
-	})
-}
-
-func mark(checked func() bool, size int) {
-	ui.Box().Style(s.Size(size), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(4), s.BorderWidth(1), s.BorderColor(s.Palette.BorderStrong),
-		s.When(checked, s.Background(s.Palette.Accent), s.BorderColor(s.Palette.Accent)), s.GroupPressed(s.Scale(.9)), feedback).Children(func() {
-		ui.Show(checked, func() { kit.Icon("check", size-3).Style(s.TextColor(s.Palette.AccentText)) })
 	})
 }
 

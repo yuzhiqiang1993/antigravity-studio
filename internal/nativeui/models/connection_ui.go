@@ -102,7 +102,7 @@ func (e *providerEditor) connectionPage() {
 			})
 			ui.Show(c.advanced, func() { ui.Column().Style(s.Gap(12), s.Padding(0, 14, 14, 14)).Children(e.advancedFields) })
 		})
-		ui.Checkbox(c.enabled, e.T("composerHudInjectHostBtn")).Disabled(e.busy).OnChange(e.mark)
+		kit.Checkbox(c.enabled, e.T("composerHudInjectHostBtn")).Disabled(e.busy).OnChange(e.mark)
 	})
 }
 

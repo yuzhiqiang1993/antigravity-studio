@@ -96,8 +96,8 @@ func (d *sheet) wakeOptions() wakeForm {
 	f := wakeForm{ui.NewSignal(d.tab.Peek() == 0), ui.NewSignal(d.tab.Peek() == 1), ui.NewSignal(d.T("accountsWakeDefaultPrompt"))}
 	kit.Muted(d.T("accountsWakeDesc"))
 	kit.Toolbar(func() {
-		ui.Checkbox(f.gemini, "Gemini")
-		ui.Checkbox(f.claude, "Claude")
+		kit.Checkbox(f.gemini, "Gemini")
+		kit.Checkbox(f.claude, "Claude")
 		kit.Spacer()
 		ui.Button(d.T("accountsWakePromptReset")).OnClick(func() { f.prompt.Set(d.T("accountsWakeDefaultPrompt")) })
 	})
@@ -341,7 +341,7 @@ func (d *sheet) jobSelection(screen bool, selected *ui.Set[string]) {
 			for _, e := range shown.Get() {
 				checked := ui.NewSignal(selected.PeekHas(e.ID))
 				ui.Watch(func() bool { return selected.Has(e.ID) }, func(on, _ bool) { checked.Set(on) })
-				ui.Checkbox(checked, d.Mask(e.Profile.Email)).OnChange(func() { selected.Set(e.ID, checked.Peek()) })
+				kit.Checkbox(checked, d.Mask(e.Profile.Email)).OnChange(func() { selected.Set(e.ID, checked.Peek()) })
 			}
 		})
 	})

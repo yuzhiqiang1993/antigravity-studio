@@ -79,12 +79,7 @@ func (c *controller) prefRow(key string, enabled func() bool, icon, description,
 	ui.Row().Style(s.Width(s.Fill), s.GapX(16), s.GapY(10), s.Padding(12, 0), s.Wrap(true), s.Align(s.Center)).Children(func() {
 		ui.Row().Style(s.Basis(240), s.Grow(1), s.MinWidth(0), s.Gap(10), s.Align(s.Start)).Children(func() {
 			ui.Box().Style(outline, s.Width(28), s.Height(28), s.NoShrink(true), s.Y(2), s.Justify(s.Center), s.Align(s.Center),
-				s.Background(low), s.TextColor(secondary), feedback, s.Dynamic(func() s.Attr {
-					if enabled() {
-						return activeStyle()
-					}
-					return s.BorderColor(s.Palette.Border.Alpha(.75))
-				})).Children(icon)
+				s.BorderWidth(0), s.Background(low), s.TextColor(kit.TitleColor), s.When(func() bool { return !enabled() }, s.TextColor(s.Palette.TextMuted)), feedback).Children(icon)
 			ui.Column().Style(s.Gap(2), s.Basis(0), s.Grow(1), s.MinWidth(0)).Children(description)
 		})
 		ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Wrap(true), s.MaxWidth(s.Fill), s.When(func() bool {
@@ -107,7 +102,7 @@ func (c *controller) optimizeRow() {
 		ui.Text(c.T("composerHudOptimizeModelDesc")).Style(hintStyle)
 	}, func() {
 		ui.Dynamic(func() {
-			c.settingsChip("composerHudOptimizeSettingsBtn", c.promptSummary(c.config()), "prompt", custom(), true)
+			c.settingsChip("composerHudOptimizeSettingsBtn", "", "prompt", custom(), true).Tooltip(c.promptSummary(c.config()))
 		})
 		ui.DynamicOn(func() string { return c.config().OptimizeModel }, func(active string) {
 			c.modelPicker("composerHudOptimizeModelLabel", active, false, func(id string) {
@@ -142,7 +137,7 @@ func (c *controller) titleModel(current *preferences) {
 func (c *controller) toggle(key string, read func() bool, change func(*model.ComposerHUDConfig, bool)) {
 	value := ui.NewSignal(ui.Untrack(read))
 	ui.Watch(read, func(on, _ bool) { value.Set(on) })
-	switchControl(value, c.T(key)).Disabled(func() bool { return c.saving() || c.hostBusy() }).OnChange(func() {
+	c.featureOption(key, value).Disabled(func() bool { return c.saving() || c.hostBusy() }).OnChange(func() {
 		on := value.Peek()
 		save := func() { c.save(func(v *model.ComposerHUDConfig) { change(v, on) }, nil) }
 		if key == "composerHudPredictionLabel" && on {
@@ -189,7 +184,7 @@ func (c *controller) modelPicker(labelKey, active string, follow bool, apply fun
 				} else {
 					kit.Icon("zap", 12).Style(s.TextColor(kit.TitleColor))
 				}
-				ui.Text(func() string { return labels[selected.Get()] }).Style(s.MinWidth(0), s.Basis(0), s.Grow(1), s.FontSize(12), s.FontWeight(s.Medium), s.LineHeight(1.35))
+				ui.Text(func() string { return labels[selected.Get()] }).Style(s.MinWidth(0), s.Basis(0), s.Grow(1), s.FontSize(12.5), s.FontWeight(s.Medium), s.LineHeight(1.35), s.SingleLine(true))
 				kit.Icon("chevron-down", 13).Style(s.TextColor(secondary), s.When(sel.Open, s.Rotate(180)), feedback)
 			})
 			sel.Popup(func(panel ui.Element) {
