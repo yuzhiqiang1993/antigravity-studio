@@ -90,22 +90,19 @@ func (v *screen) toggle(id string, enabled bool, click func()) {
 		// 只有落盘成功且重新读到配置后才更新开关。
 		state.Set(enabled)
 		click()
-	}).Children(func() { switchTrack(id, enabled, false) })
+	}).Children(func() { switchTrack(id, enabled) })
 }
 
 // 刷新目录会重建网格；匹配同一模型的轨道和滑块，让保存成功后的位移从原位置开始。
 type switchID struct {
-	id          string
-	mini, thumb bool
+	id    string
+	thumb bool
 }
 
-func switchTrack(id string, on, mini bool) {
-	w, h := 32, 18
-	if mini {
-		w, h = 18, 10
-	}
+func switchTrack(id string, on bool) {
+	const w, h = 32, 18
 	motion := func(thumb bool) s.Attr {
-		return ui.Animate(&ui.Transition{Match: switchID{id, mini, thumb}, Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: easeOut}})
+		return ui.Animate(&ui.Transition{Match: switchID{id, thumb}, Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: easeOut}})
 	}
 	track := ui.Row().Style(s.Width(w), s.Height(h), s.Radius(99), s.Align(s.Center), motion(false))
 	if on {
@@ -119,27 +116,8 @@ func switchTrack(id string, on, mini bool) {
 	})
 }
 
-// 旧版状态徽标与能力标签使用不同的浅色、深色令牌。
 func tone(color s.Color) s.Attr {
 	return s.Of(kit.StatusTone(color), s.Hover(s.Background(color.Alpha(.14))))
-}
-
-func featureTone(key string) s.Attr {
-	var bg, fg s.Color
-	switch key {
-	case "modelsVision":
-		bg = s.LightDark(s.Hex("#f0f6fa"), s.Hex("#0f1e36"))
-		fg = s.LightDark(s.Hex("#075985"), s.Hex("#7dd3fc"))
-	case "modelsTools":
-		bg = s.LightDark(s.Hex("#f0f7f6"), s.Hex("#042f2e"))
-		fg = s.LightDark(s.Hex("#115e59"), s.Hex("#5eead4"))
-	case "modelsReasoningConfig":
-		bg = s.LightDark(s.Hex("#f7f3fa"), s.Hex("#220d3d"))
-		fg = s.LightDark(s.Hex("#6b21a8"), s.Hex("#d8b4fe"))
-	default:
-		return tone(s.Palette.Accent)
-	}
-	return s.Of(s.Background(bg), s.TextColor(fg), s.BorderColor(s.LightDark(s.Hex("#cbd5e1"), s.Hex("#334155"))))
 }
 
 func menuOptions(minWidth int, right bool) ui.PopoverMenuButtonOptions {
@@ -157,13 +135,4 @@ func menuStyle(m *ui.Menu) {
 	if !ui.Current().Preferences().ReduceMotion {
 		m.Style(s.Enter(s.Scale(.97), s.Opacity(0)), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(0, 0, .58, 1)}}))
 	}
-}
-
-// 和 StudioDialogScaffold 一样，弹窗上下等量避开系统标题栏。
-func dialogPanel(panel ui.Element, title string) ui.Element {
-	return panel.Label(title).Style(s.Radius(24), s.Padding(24), s.Gap(16), s.FontSize(13), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Background(func() s.Color { return kit.Colors().High }),
-		s.Shadow(s.BoxShadow{Y: 25, Blur: 50, Spread: -12, Color: s.RGBA(0, 0, 0, .28)}, s.BoxShadow{Spread: 1, Color: s.Palette.Border.Alpha(.5)}),
-		s.MaxWidth(s.Percent(92)), kit.DialogMaxHeight(1),
-		kit.DialogMotion())
 }

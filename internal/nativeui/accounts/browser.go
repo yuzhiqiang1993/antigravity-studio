@@ -50,8 +50,8 @@ func (d *sheet) browserPicker(e *entry, key string, locked func() bool, binding 
 		b.options.Set(d.browserOptions(env, e, binding, d.Private))
 	})
 	kit.Toolbar(func() {
-		ui.Text(d.T(key)).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
-		ui.SelectNamed(b.selected, func() []string {
+		ui.Text(d.T(key)).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
+		kit.DialogSelect(b.selected, func() []string {
 			if o := b.options.Get(); o != nil {
 				return o.keys
 			}
@@ -62,7 +62,7 @@ func (d *sheet) browserPicker(e *entry, key string, locked func() bool, binding 
 			}
 			return d.T("commonLoading")
 		}).Style(stretch).Label(d.T(key)).Disabled(func() bool { return b.options.Get() == nil || locked() })
-		kit.DialogOutlineButton(d.T("browserAccountManageAllLink"), "", func() { d.close(); d.Navigate("browsers") }).Style(s.Height(28), s.Padding(0, 10), s.FontSize(11.5)).Disabled(locked)
+		kit.DialogQuietButton(d.T("browserAccountManageAllLink"), "", func() { d.close(); d.Navigate("browsers") }).Style(s.TextColor(kit.TitleColor)).Disabled(locked)
 	})
 	return b
 }
@@ -232,17 +232,14 @@ func (v *page) links(e *entry) {
 		title:    v.T("accountsQuickLinksTitle"),
 		subtitle: sub,
 		icon:     "link-2",
-		width:    580,
-		footer:   func(d *sheet) { kit.DialogPrimaryButton(v.T("commonClose"), "", d.close) },
+		width:    620,
+		footer:   func(d *sheet) { kit.DialogOutlineButton(v.T("commonClose"), "", d.close) },
 	}, func(d *sheet) {
 		busy := func() bool { return d.Busy("browser-open") }
-		var choice *browserChoice
-		ui.Column().Style(kit.DialogSoftCardStyle).Children(func() {
-			choice = d.browserPicker(e, "browserQuickLinksEnvLabel", busy, false)
-		})
+		choice := d.browserPicker(e, "browserQuickLinksEnvLabel", busy, false)
 		query := ui.NewSignal("")
-		ui.SearchField(query).Placeholder(d.T("accountsQuickLinksSearchPlaceholder"))
-		ui.ScrollView().Scrollbars(false).Style(s.Height(335), s.Gap(8)).Children(func() {
+		ui.SearchField(query).Placeholder(d.T("accountsQuickLinksSearchPlaceholder")).Style(s.Height(36), s.Radius(9), s.FontSize(13))
+		ui.ScrollView().ScrollbarStyle(kit.DialogScrollbar).KeepScrollbars(true).Style(s.Height(320), s.PaddingRight(10), s.MinHeight(100)).Children(func() {
 			ui.Dynamic(func() {
 				matches := 0
 				for _, link := range shortcuts {
@@ -251,13 +248,14 @@ func (v *page) links(e *entry) {
 						continue
 					}
 					matches++
-					ui.Row().Style(kit.DialogCardStyle, s.Padding(10, 12), s.Align(s.Center)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.MinHeight(64), s.Padding(10, 2), s.Align(s.Center), s.Gap(8),
+						s.When(matches > 1, s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.45)))).Children(func() {
 						ui.Column().Style(stretch, s.Gap(2)).Tooltip(link.url).Children(func() {
-							ui.Text(label).Style(short, s.FontWeight(s.Medium))
-							ui.Text(desc).Style(secondary)
+							ui.Text(label).Style(short, s.FontSize(14), s.FontWeight(s.Semibold)).TooltipTruncated()
+							ui.Text(desc).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.MaxLines(2)).TooltipTruncated()
 						})
-						kit.DialogOutlineButton(d.T("commonCopy"), "copy", func() { d.copy(link.url, d.T("accountsQuickLinksCopied", "label", label)) }).Style(s.Height(28), s.Padding(0, 9), s.FontSize(11.5))
-						kit.DialogPrimaryButton(d.T("browserActionOpen"), "external-link", func() { d.openURL(link.url, id, choice.target()) }).Style(s.Height(28), s.Padding(0, 9), s.FontSize(11.5)).Disabled(busy)
+						kit.DialogQuietButton(d.T("commonCopy"), "copy", func() { d.copy(link.url, d.T("accountsQuickLinksCopied", "label", label)) })
+						kit.DialogQuietButton(d.T("browserActionOpen"), "external-link", func() { d.openURL(link.url, id, choice.target()) }).Style(s.TextColor(kit.TitleColor), s.Background(s.Palette.Accent.Alpha(.08))).Disabled(busy)
 					})
 				}
 				if matches == 0 {
@@ -382,7 +380,7 @@ func (v *page) proxy(e *entry) {
 			ui.Checkbox(enabled, d.T("accountsProxyCustomDedicated"))
 			ui.Show(enabled, func() {
 				ui.Row().Style(line).Children(func() {
-					ui.SelectNamed(f.protocol, []string{model.OutboundProxyProtocolHTTP, model.OutboundProxyProtocolSOCKS5}, strings.ToUpper).Label(d.T("accountsProxyConfigTitle")).OnChange(f.addressChanged)
+					kit.DialogSelect(f.protocol, []string{model.OutboundProxyProtocolHTTP, model.OutboundProxyProtocolSOCKS5}, strings.ToUpper).Label(d.T("accountsProxyConfigTitle")).OnChange(f.addressChanged)
 					ui.TextInput(f.host).Password(func() bool { return d.Private || strings.Contains(f.host.Get(), "@") }).OnChange(f.addressChanged).Placeholder(d.T("accountsProxyHost")).Label(d.T("accountsProxyHost")).Style(stretch)
 					ui.TextInput(f.port).Password(d.Private).OnChange(f.addressChanged).Placeholder(d.T("accountsProxyPort")).Label(d.T("accountsProxyPort")).Style(s.Width(100))
 				})

@@ -157,8 +157,8 @@ func (v *page) policy(d *draft) {
 			ui.Show(func() bool { return edited.Get() || invalid() }, func() {
 				action(v.T("accountsRelayConfigRefreshDraft"), outlined, func() { v.discard(d) }, nil).Disabled(busy)
 			})
-			action(v.T("commonCancel"), outlined, func() { v.leave("dismiss") }, nil).Disabled(busy)
-			ui.ButtonBase().Label(v.T("accountsRelaySaveAction")).Style(filled).Disabled(func() bool { return busy() || stale() || v.loadFailed.Get() }).
+			action(v.T("commonCancel"), kit.DialogOutlineStyle, func() { v.leave("dismiss") }, nil).Disabled(busy)
+			ui.ButtonBase().Label(v.T("accountsRelaySaveAction")).Style(kit.DialogPrimaryStyle).Disabled(func() bool { return busy() || stale() || v.loadFailed.Get() }).
 				OnClick(func() { v.save(d) }).Children(func() {
 				ui.Show(busy, func() { spinner(14).Label(v.T("commonSaving")) })
 				ui.Text(v.T("accountsRelaySaveAction"))

@@ -13,7 +13,7 @@ import (
 
 // 外层弹窗负责标题、关闭策略与遮罩。只有正文滚动，底部操作始终留在可视区。
 func (v *screen) render() {
-	ui.Column().Style(s.Width(s.Fill), s.MinHeight(0), s.Grow(1), s.Basis(s.Auto), s.FontSize(12)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.MinHeight(0), s.Grow(1), s.Basis(s.Auto), s.FontSize(13)).Children(func() {
 		ui.Show(v.loaded, func() {
 			ui.DynamicOn(v.release.Get, v.content)
 		}, func() {
@@ -38,8 +38,7 @@ func (v *screen) content(r model.UpdateCheckResult) {
 		v.changelog(r.ReleaseNotes)
 		ui.DynamicOn(status.Get, func(state string) { v.statusPanel(r, state) })
 	})
-	ui.Row().Style(s.NoShrink(true), s.Wrap(true), s.Gap(8), s.MarginX(-24), s.Padding(16, 24, 0, 24),
-		s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border)).Children(func() {
+	ui.Row().Style(kit.DialogActions).Children(func() {
 		if r.HasUpdate {
 			ui.DynamicOn(status.Get, func(state string) { v.actions(r, state) })
 		} else {

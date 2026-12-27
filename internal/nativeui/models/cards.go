@@ -212,22 +212,6 @@ func (v *screen) grid(cards []*card, set *probeSet) {
 	}).
 		CellSize(286, 205).ItemLabel(func(c *card) string { return c.name }).Label(v.T("modelsTitle")).Style(fill, s.MinHeight(0), s.Gap(12), s.Padding(2, 0, 8, 0))
 	grid.Scrollbars(false)
-	if set == nil || !slices.ContainsFunc(cards, func(c *card) bool { return c.binding.ShowFast && canTestTools(c.binding.Capabilities) }) {
-		return
-	}
-	// GridView 同行等高。三项探测同时出现时，窄卡片给整组按钮留出下一行。
-	size := grid.Size()
-	ui.Watch(func() bool {
-		width := size.Get().Width
-		cols := max(1, int((width+12)/(286+12)))
-		return width > 0 && (width+12)/float32(cols)-12 < 342
-	}, func(wrap, _ bool) {
-		if wrap {
-			grid.CellSize(286, 233)
-		} else {
-			grid.CellSize(286, 205)
-		}
-	})
 }
 
 func (c *card) key() string {
@@ -279,7 +263,6 @@ func (v *screen) cardView(c *card, set *probeSet) {
 		wrap.Style(s.Background(func() s.Color { return kit.Colors().Low }), s.BorderColor(s.Palette.Border.Alpha(.50)), s.TextColor(s.Palette.TextMuted))
 		tint = s.Palette.TextMuted
 	}
-	size := wrap.Size()
 	wrap.Children(func() {
 		ui.Row().Style(line, s.Height(38), s.Gap(10)).Children(func() {
 			ui.Box().Style(center, s.Width(34), s.Height(34), s.Radius(10), s.Background(tint.Alpha(.12)),
@@ -299,7 +282,7 @@ func (v *screen) cardView(c *card, set *probeSet) {
 			})
 		})
 		ui.Column().Style(s.Gap(10)).Children(func() { v.specRow(c); v.meter(c) })
-		ui.Row().Style(line, s.Wrap(func() bool { return set != nil && size.Get().Height > 220 }),
+		ui.Row().Style(line,
 			s.Margin(s.AutoMargin, 0, 0, 0), s.Gap(4), s.Justify(s.SpaceBetween), s.BorderWidth(1, 0, 0, 0),
 			s.BorderColor(s.Palette.Border.Alpha(.42)), s.Padding(10, 0, 0, 0), s.MinHeight(35)).Children(func() {
 			if set != nil {
@@ -328,9 +311,6 @@ func (v *screen) specRow(c *card) {
 		}
 		if c.vision {
 			item("image", v.T("modelsVision"), v.T("modelsVision"), func() { v.capability(c, false) })
-		}
-		if c.binding != nil && c.tools && !canTestTools(c.binding.Capabilities) {
-			item("wrench", v.T("modelsTools"), v.T("modelsTools"), func() { v.specs(c) })
 		}
 		if c.reasoning || len(c.levels) > 0 {
 			levels := cmp.Or(v.levelList(c), v.T("modelsReasoning"))
@@ -464,7 +444,7 @@ func (v *screen) cardMenu(m *ui.Menu, c *card, set *probeSet) {
 	m.Separator()
 	item("modelsDeleteModel", "trash-2").Danger().OnClick(func() {
 		svc := v.Svc
-		v.Confirm(v.T("modelsDeleteModelConfirmTitle"), v.T("modelsRemoveModelMessage", "name", c.name), func() {
+		v.ConfirmDanger(v.T("modelsDeleteModelConfirmTitle"), v.T("modelsRemoveModelMessage", "name", c.name), v.T("modelsDeleteModel"), func() {
 			v.Do(saveKey, func() error { return svc.DeleteSingleModel(b.BindingID) }, func() { v.Toast(v.T("modelsModelDeleted", "name", c.name)); v.reload() })
 		})
 	})

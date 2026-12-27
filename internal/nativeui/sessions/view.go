@@ -95,9 +95,6 @@ func (v *screen) mount() {
 		})
 	})
 	ui.DialogFor(&v.action, func(d *dialog, panel ui.Element) {
-		panel.Style(s.FontSize(12), s.Gap(16), s.Padding(24), s.Radius(24), s.Background(high), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-			s.Shadow(s.BoxShadow{Y: 25, Blur: 50, Spread: -12, Color: s.RGBA(0, 0, 0, .28)}),
-			kit.DialogMotion())
 		switch d.kind {
 		case "cleanup":
 			v.cleanupDialog(panel)
@@ -245,39 +242,24 @@ func (v *screen) close()                            { v.action.Set(nil) }
 func (v *screen) open(kind string, items ...*entry) { v.action.Set(&dialog{kind: kind, items: items}) }
 func (v *screen) dialogHeading(panel ui.Element, key string, width float32, subtitle string) {
 	title := v.T(key)
-	panel.Label(title).Style(s.Width(width), s.MaxWidth(s.Percent(92)), s.MaxHeight(s.Percent(92)))
-	ui.Row().Style(line, s.NoShrink(true), s.Gap(12)).Children(func() {
-		ui.Box().Style(s.Width(36), s.Height(36), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.Background(s.Palette.Accent.Alpha(.1)), s.BorderColor(s.Palette.Accent.Alpha(.20)), s.BorderWidth(1), s.TextColor(kit.TitleColor)).Children(func() {
-			switch key {
-			case "sessionsRenameDialogTitle":
-				kit.Icon("pencil", 20)
-			case "sessionsImportWorkspaceTitle":
-				kit.Icon("folder-plus", 20)
-			case "sessionsCleanupRuleDialogTitle":
-				kit.Icon("funnel", 20)
-			case "sessionsBatchMove", "sessionsMoveWorkspace":
-				kit.Icon("folder-input", 20)
-			case "sessionsHandoffTitleToApp":
-				kit.Icon("monitor-up", 19)
-			case "sessionsHandoffTitleToCLI":
-				kit.Icon("terminal", 19)
-			default:
-				kit.Icon("message-circle", 20)
-			}
-		})
-		ui.Column().Style(grow, s.Gap(2)).Children(func() {
-			ui.Text(title).Style(s.FontWeight(s.Bold), s.FontSize(16), s.SingleLine(true)).Tooltip(title)
-			if subtitle != "" {
-				ui.Text(subtitle).Style(s.FontSize(12), s.TextColor(tertiary), s.MaxLines(3)).Tooltip(subtitle)
-			}
-		})
-		if key != "modelsContextMessages" {
-			kit.IconButton("x", v.T("commonClose"), v.close).Disabled(v.editing)
-		}
-	})
+	kit.StyleDialogPanel(panel, title, width, .92).Style(kit.DialogInset)
+	icon := "message-circle"
+	switch key {
+	case "sessionsRenameDialogTitle":
+		icon = "pencil"
+	case "sessionsImportWorkspaceTitle":
+		icon = "folder-plus"
+	case "sessionsCleanupRuleDialogTitle":
+		icon = "funnel"
+	case "sessionsBatchMove", "sessionsMoveWorkspace":
+		icon = "folder-input"
+	case "sessionsHandoffTitleToApp":
+		icon = "monitor-up"
+	case "sessionsHandoffTitleToCLI":
+		icon = "terminal"
+	}
+	kit.DialogHeading(kit.DialogSpec{Title: title, Subtitle: subtitle, Icon: icon, CloseLabel: v.T("commonClose"), OnClose: v.close, CloseDisabled: v.editing})
 }
-
-var dialogButton = s.Of(s.Radius(8), s.Height(36), s.PaddingX(16), s.FontSize(12), s.FontWeight(s.Semibold), s.Pressed(s.Scale(.98)), feedback)
 
 func (v *screen) hasCollapsed() bool {
 	for _, g := range v.grouped.Get() {

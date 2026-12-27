@@ -66,7 +66,11 @@ func (v *screen) remove(items []*entry, batch bool) {
 	if children > 0 {
 		detail += "\n" + v.count("sessionsDeleteSubagentsWarning", children)
 	}
-	v.Confirm(v.T(title), detail, func() {
+	label := v.T("sessionsDelete")
+	if batch {
+		label = v.count("sessionsBatchDeleteConfirmAction", len(ids))
+	}
+	v.ConfirmDanger(v.T(title), detail, label, func() {
 		// 确认期间目录可能刷新，或者会话重新开始工作。旧确认不能越过新的清理保护。
 		if v.editing() {
 			return
@@ -152,10 +156,10 @@ func (v *screen) moveDialog(panel ui.Element, d *dialog) {
 		}
 		return targetPath()
 	}).Style(muted, s.FontSize(11), s.TextColor(kit.TitleColor)).Tooltip(targetPath)
-	kit.Toolbar(func() {
+	ui.Row().Style(kit.DialogActions).Children(func() {
 		kit.Spacer()
-		ui.Button(v.T("commonCancel")).Style(dialogButton).OnClick(v.close)
-		ui.PrimaryButton(v.T("commonConfirm")).Style(dialogButton).Disabled(func() bool { return !valid() }).OnClick(func() {
+		ui.Button(v.T("commonCancel")).Style(kit.DialogOutlineStyle).OnClick(v.close)
+		ui.PrimaryButton(v.T("commonConfirm")).Style(kit.DialogPrimaryStyle).Disabled(func() bool { return !valid() }).OnClick(func() {
 			target := targetPath()
 			v.Confirm(v.T(key), info+"\n→ "+target, func() { v.move(d, target) })
 		})
@@ -250,15 +254,15 @@ func (v *screen) handoffDialog(panel ui.Element, d *dialog) {
 		title := ui.NewSignal(editableTitle(e.Title))
 		kit.Muted(v.T("sessionsHandoffNewTitleLabel"))
 		ui.TextInput(title).Label(v.T("sessionsHandoffNewTitleLabel")).Placeholder(v.T("sessionsHandoffNewTitlePlaceholder")).Style(s.Width(s.Fill), s.Height(36), s.FontSize(13)).Disabled(v.editing)
-		kit.Toolbar(func() {
+		ui.Row().Style(kit.DialogActions).Children(func() {
 			kit.Spacer()
-			ui.Button(v.T("commonCancel")).Style(dialogButton).OnClick(v.close)
+			ui.Button(v.T("commonCancel")).Style(kit.DialogOutlineStyle).OnClick(v.close)
 			ui.PrimaryButton(func() string {
 				if v.editing() {
 					return v.T("sessionsHandoffSubmitting")
 				}
 				return v.T(submit)
-			}).Style(dialogButton).Disabled(v.editing).OnClick(func() {
+			}).Style(kit.DialogPrimaryStyle).Disabled(v.editing).OnClick(func() {
 				req := model.SessionHandoffRequest{SessionID: e.ID, Target: target, TargetProjectID: project.Peek(), NewTitle: strings.TrimSpace(title.Peek())}
 				svc := v.Svc
 				failure := errors.New(v.T("sessionsHandoffFailed"))
@@ -313,7 +317,7 @@ func (v *screen) projectChoices(d *dialog, chosen *ui.Signal[string]) {
 			labels[p.ProjectID] = p.ProjectName + "   " + v.T("sessionsHandoffProjectMeta", "folders", strconv.Itoa(len(p.Folders)), "sessions", strconv.Itoa(p.SessionCount))
 			paths[p.ProjectID] = strings.Join(p.Folders, "\n")
 		}
-		ui.SelectNamed(chosen, ids, func(id string) string { return labels[id] }).Style(s.Width(s.Fill)).Label(v.T("sessionsHandoffTargetProjectLabel")).Tooltip(func() string { return paths[chosen.Get()] }).Disabled(v.editing)
+		kit.DialogSelect(chosen, ids, func(id string) string { return labels[id] }).Style(s.Width(s.Fill)).Label(v.T("sessionsHandoffTargetProjectLabel")).Tooltip(func() string { return paths[chosen.Get()] }).Disabled(v.editing)
 	})
 }
 
@@ -342,7 +346,7 @@ func (v *screen) handoffResult(r *model.SessionHandoffResult) {
 		ui.Text(safeText(r.CLICommand)).Selectable()
 		ui.Button(v.T("sessionsHandoffCopyCommand")).Disabled(safeText(r.CLICommand) != r.CLICommand).OnClick(func() { v.copy(r.CLICommand) })
 	}
-	ui.PrimaryButton(v.T("sessionsHandoffDoneClose")).Style(s.AlignSelf(s.End)).OnClick(v.close)
+	ui.Button(v.T("sessionsHandoffDoneClose")).Style(kit.DialogOutlineStyle, s.AlignSelf(s.End)).OnClick(v.close)
 }
 
 func safeError(err error) error {

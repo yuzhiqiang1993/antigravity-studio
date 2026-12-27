@@ -317,8 +317,8 @@ func (d *dashboard) filterDialog(kind string, panel ui.Element, open *ui.Signal[
 			}
 		})
 		kit.Spacer()
-		ui.Button(d.T("commonCancel")).OnClick(func() { open.Set(false) })
-		ui.PrimaryButton(d.T("commonConfirm")).OnClick(func() {
+		kit.DialogOutlineButton(d.T("commonCancel"), "", func() { open.Set(false) }).Style(s.Height(30), s.PaddingX(10))
+		ui.PrimaryButton(d.T("commonConfirm")).Style(kit.DialogPrimaryStyle, s.Height(30), s.PaddingX(10)).OnClick(func() {
 			var ids []string
 			for _, opt := range options {
 				if opt.checked.Peek() {

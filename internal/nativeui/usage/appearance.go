@@ -107,20 +107,6 @@ func (d *dashboard) refreshIcon(size int) {
 	})
 }
 
-func (d *dashboard) dialogTitle(title, subtitle string, icon func(), closePanel func()) {
-	row(func() {
-		ui.Box().Style(s.Width(36), s.Height(36), s.Align(s.Center), s.Justify(s.Center), s.Radius(9), s.TextColor(s.Palette.Accent),
-			s.Background(s.Palette.Accent.Alpha(.1)), s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(.24))).Children(icon)
-		ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-			ui.Text(title).Style(s.FontSize(16), s.FontWeight(s.Bold))
-			if subtitle != "" {
-				kit.Muted(subtitle)
-			}
-		})
-		kit.IconButton("x", d.T("commonClose"), closePanel)
-	})
-}
-
 func skeleton(tab int) {
 	if tab == 1 {
 		var pulse s.Attr

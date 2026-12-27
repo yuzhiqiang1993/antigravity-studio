@@ -163,7 +163,7 @@ func (e *editor) retention(current int) {
 		}
 		kit.IconButton("refresh-cw", e.T("commonReload"), e.loadSize).Style(outline, s.Padding(0))
 		button("trash-2", e.T("settingsDataClearLogs"), outline, func() {
-			e.Confirm(e.T("settingsDataClearLogsConfirmTitle"), e.T("settingsDataClearLogsConfirmMsg"), func() {
+			e.ConfirmDanger(e.T("settingsDataClearLogsConfirmTitle"), e.T("settingsDataClearLogsConfirmMsg"), e.T("settingsDataClearLogs"), func() {
 				e.Do("settings.clear", e.Svc.ClearLogs, func() {
 					e.loadSize()
 					e.Toast(e.T("settingsDataClearLogsSuccess"))

@@ -54,7 +54,7 @@ func togglePreset(text, id string, zh bool) (string, bool) {
 }
 
 func (c *controller) promptDialog(panel ui.Element, cfg model.ComposerHUDConfig) {
-	panel.Style(s.Width(520), dialogHeight(.88))
+	panel.Style(s.Width(520), kit.DialogMaxHeight(.88))
 	c.dialogTitle(panel, c.T("composerHudOptimizeSettingsDialogTitle"), c.T("composerHudOptimizeSettingsDialogSubtitle"))
 	zh := model.IsChineseLanguage(c.Lang)
 	defaultPrompt := model.DefaultPromptOptimizeInstruction(zh)

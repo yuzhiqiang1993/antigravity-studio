@@ -59,20 +59,13 @@ func (b *screen) quickLinks(e *environment, id string, initial target, back func
 		}
 		return b.T("browserQuickLinksOpenTooltipDynamic", "target", b.targetName(e, t))
 	})
-	ui.Row().Style(s.Gap(12)).Children(func() {
-		ui.Box().Style(s.Size(36), s.Radius(8), s.Background(s.Palette.Accent.Alpha(.10)), s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(.2)), s.Align(s.Center), s.Justify(s.Center)).Children(func() { kit.Icon("link-2", 18).Style(s.TextColor(kit.TitleColor)) })
-		ui.Column().Style(flex, s.Gap(2)).Children(func() {
-			ui.Text(b.T("accountsQuickLinksTitle")).Style(strong, s.FontSize(16), s.FontWeight(s.Bold))
-			sub := b.T("accountsQuickLinksSubtitle")
-			if id != "" {
-				sub = b.T("browserQuickLinksFollowAccount", "email", b.accountName(e, id))
-			}
-			ui.Text(sub).Style(subtle, s.FontSize(12))
-		})
-		tool(b.T("commonClose"), 32, func() { kit.Icon("x", 16) }).OnClick(back)
-	})
+	sub := b.T("accountsQuickLinksSubtitle")
+	if id != "" {
+		sub = b.T("browserQuickLinksFollowAccount", "email", b.accountName(e, id))
+	}
+	kit.DialogHeading(kit.DialogSpec{Title: b.T("accountsQuickLinksTitle"), Subtitle: sub, Icon: "link-2", CloseLabel: b.T("commonClose"), OnClose: back})
 	ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
-		ui.SearchField(search).Placeholder(b.T("accountsQuickLinksSearchPlaceholder")).Label(b.T("accountsQuickLinksTitle")).Style(fieldStyle, flex, s.MinWidth(180), s.Height(34), s.FontSize(12))
+		ui.SearchField(search).Placeholder(b.T("accountsQuickLinksSearchPlaceholder")).Label(b.T("accountsQuickLinksTitle")).Style(fieldStyle, flex, s.MinWidth(180), s.Height(34), s.FontSize(13))
 		b.quickTarget(e, id, selected)
 	})
 	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(16)).Children(func() {
@@ -116,9 +109,9 @@ func (b *screen) quickLinks(e *environment, id string, initial target, back func
 			}
 		})
 	})
-	ui.Row().Style(s.Gap(8), s.PaddingTop(4)).Children(func() {
+	ui.Row().Style(kit.DialogActions).Children(func() {
 		ui.Text(b.T("accountsQuickLinksFooterHint")).Style(caption, flex, s.SingleLine(true))
-		action(b.T("browserFormBack"), outlined, nil).OnClick(back)
+		action(b.T("browserFormBack"), kit.DialogOutlineStyle, nil).OnClick(back)
 	})
 }
 
@@ -188,7 +181,7 @@ func (b *screen) quickCard(item quickLink, copied *ui.Signal[string], copyLink f
 				s.When(item.label == "accountsQuickLinkDeleteServices", s.TextColor(s.Palette.Danger), s.Background(s.Palette.Danger.Alpha(.10)))).Children(item.icon)
 			ui.Column().Style(flex).Children(func() {
 				ui.Text(label).Style(strong, s.FontSize(12), s.LineHeight(1.34))
-				ui.Text(desc).Style(subtle, s.FontSize(11), s.LineHeight(1.375), s.MarginTop(2))
+				ui.Text(desc).Style(subtle, s.FontSize(13), s.LineHeight(1.375), s.MarginTop(2))
 				ui.Text(strings.TrimPrefix(item.url, "https://")).Style(mono, s.FontSize(10), s.LineHeight(1.5), s.MarginTop(4)).Tooltip(item.url)
 			})
 		})

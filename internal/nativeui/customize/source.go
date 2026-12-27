@@ -128,10 +128,10 @@ func (e *workbench) sourceEditor() {
 		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(10), s.Padding(0, 24, 22, 24)).Children(func() {
 			ui.TextArea(raw).Label(title).OnChange(edit).Style(area, s.Grow(1), s.FontSize(13)).Scrollbars(false).Focus()
 			showError()
-			kit.Toolbar(func() {
-				outline("copy", e.T("themeWorkbenchCopyJson"), copyText)
+			ui.Row().Style(kit.DialogActions).Children(func() {
+				kit.DialogQuietButton(e.T("themeWorkbenchCopyJson"), "copy", copyText)
 				kit.Spacer()
-				primary("check", e.T("commonClose"), closeDialog)
+				kit.DialogOutlineButton(e.T("commonClose"), "", closeDialog)
 			})
 		})
 	})

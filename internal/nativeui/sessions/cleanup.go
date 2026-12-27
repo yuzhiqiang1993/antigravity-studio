@@ -173,12 +173,12 @@ func (v *screen) cleanupDialog(panel ui.Element) {
 var ruleCard = s.Of(s.Width(s.Fill), s.Gap(8), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Padding(14))
 
 func (v *screen) cleanupFooter(draft *ui.Memo[cleanupRule], stats *ui.Memo[*preview]) {
-	kit.Toolbar(func() {
+	ui.Row().Style(kit.DialogActions).Children(func() {
 		ui.Button(v.T("commonReset")).Style(plain).OnClick(func() { v.rule.Set(cleanupRule{}); v.close() })
 		kit.Spacer()
-		ui.Button(v.T("commonCancel")).Style(button).OnClick(v.close)
+		ui.Button(v.T("commonCancel")).Style(kit.DialogOutlineStyle).OnClick(v.close)
 		ui.Button(v.T("commonApply")).Style(button).OnClick(func() { v.rule.Set(draft.Peek()); v.close() })
-		ui.PrimaryButton(func() string { return v.count("sessionsCleanupSelectMatched", len(stats.Get().hits)) }).Style(s.Height(32), s.FontSize(12), s.Radius(8), feedback).Disabled(func() bool { return len(stats.Get().hits) == 0 || v.Private }).OnClick(func() {
+		ui.PrimaryButton(func() string { return v.count("sessionsCleanupSelectMatched", len(stats.Get().hits)) }).Style(kit.DialogPrimaryStyle).Disabled(func() bool { return len(stats.Get().hits) == 0 || v.Private }).OnClick(func() {
 			hits := stats.Peek().hits
 			v.rule.Set(draft.Peek())
 			v.selectOnly(hits)

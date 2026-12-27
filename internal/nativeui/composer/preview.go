@@ -278,7 +278,7 @@ func (c *controller) polishPreview(section *ui.Signal[int], cfg model.ComposerHU
 			}).Style(s.TextColor(s.Palette.TextMuted), s.FontSize(12))
 			kit.Spacer()
 			ui.Show(busy, func() { kit.Spinner().Label(c.T("composerHudHeaderBusy")) })
-			ui.PrimaryButton(c.T("composerHudPreviewSpotPolish")).Disabled(func() bool {
+			ui.PrimaryButton(c.T("composerHudPreviewSpotPolish")).Style(kit.DialogPrimaryStyle).Disabled(func() bool {
 				text := strings.TrimSpace(input.Get())
 				return busy() || text == "" || sensitive.MatchString(text) || sensitive.MatchString(cfg.OptimizeCustomPrompt) || utf8.RuneCountInString(text) > model.PromptOptimizeMaxRunes || len(text) > model.PromptOptimizeMaxBytes
 			}).OnClick(func() {

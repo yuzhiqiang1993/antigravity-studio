@@ -246,7 +246,7 @@ func (e *editor) priceDialog(p *priceEditor, panel ui.Element) {
 		modes.Label(e.T("usagePricingDialogTitle")).OnChange(func() { p.validation.Set("") })
 		modes.Style(s.Padding(4), s.Gap(0))
 		for i, icon := range []string{"link-2", "dollar-sign", "sparkles"} {
-			modes.Choice(i).Disabled(e.locked).Style(s.MinHeight(22), s.Height(22), s.Padding(0, 10), s.FontSize(12), s.Gap(6)).Children(func() { kit.Icon(icon, 13).Style(s.Order(-1)) })
+			modes.Choice(i).Disabled(e.locked).Style(s.MinHeight(26), s.Padding(0, 10), s.FontSize(13), s.Gap(6)).Children(func() { kit.Icon(icon, 13).Style(s.Order(-1)) })
 		}
 		kit.TabContent(p.mode.Get, s.Of(s.Width(s.Fill), s.Gap(14)), func(mode int) {
 			switch mode {
@@ -263,10 +263,10 @@ func (e *editor) priceDialog(p *priceEditor, panel ui.Element) {
 		})
 		e.saveFeedback()
 	}, func() {
-		button("rotate-ccw", e.T("usagePricingResetDefault"), outline, func() { e.resetPrice(p.key, p.original) }).Disabled(e.locked)
+		kit.DialogQuietButton(e.T("usagePricingResetDefault"), "rotate-ccw", func() { e.resetPrice(p.key, p.original) }).Disabled(e.locked)
 		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-			button("", e.T("commonCancel"), outline, closeDialog).Disabled(e.locked)
-			ui.PrimaryButton(e.T("usagePricingSaveApply")).Style(filled).Disabled(e.locked).OnClick(func() {
+			kit.DialogOutlineButton(e.T("commonCancel"), "", closeDialog).Disabled(e.locked)
+			ui.PrimaryButton(e.T("usagePricingSaveApply")).Style(kit.DialogPrimaryStyle).Disabled(e.locked).OnClick(func() {
 				value, warning := p.value()
 				if warning != "" {
 					p.validation.Set(e.T(warning))

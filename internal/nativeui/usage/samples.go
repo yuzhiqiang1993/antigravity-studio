@@ -125,11 +125,9 @@ func (d *dashboard) sampleButton(rows []model.QuotaWindowSampleEvidence, weekly 
 }
 
 func (d *dashboard) sampleDialog(items *sampleList, panel ui.Element) {
-	panel.Label(items.title).Style(kit.DialogMotion(), s.Width(960), s.MaxWidth(s.Percent(96)), s.Height(min(620, 148+len(items.rows)*92)), s.MaxHeight(s.Percent(86)),
-		s.Padding(24), s.Radius(24), s.Gap(16), s.FontSize(13))
+	kit.StyleDialogPanel(panel, items.title, 960, .86).Style(kit.DialogInset, s.Height(min(620, 156+len(items.rows)*92)))
 	show := ui.NewSignal(false)
-	wrap(func() {
-		ui.Column().Style(s.Grow(1), s.Basis(172), s.Gap(4)).Children(func() { kit.Heading(items.title); kit.Muted(items.meta) })
+	kit.DialogHeading(kit.DialogSpec{Title: items.title, Subtitle: items.meta, Icon: "gauge", CloseLabel: d.T("commonClose"), OnClose: func() { d.samples.Set(nil) }, HeaderExtra: func() {
 		if d.Private {
 			kit.Muted(d.T("quotaValueSamplesPrivacyLockedTooltip"))
 		} else {
@@ -149,8 +147,7 @@ func (d *dashboard) sampleDialog(items *sampleList, panel ui.Element) {
 				})
 			})
 		}
-		kit.IconButton("x", d.T("commonClose"), func() { d.samples.Set(nil) })
-	})
+	}})
 	ui.Column().Scrollbars(false).Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.MinWidth(s.Fill), s.Width(780), s.Grow(1)).Children(func() {
 			ui.Row().Style(s.Gap(12), s.Padding(0, 12, 10, 0), s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.BorderWidth(0, 0, 1, 0),

@@ -31,11 +31,12 @@ func (v *page) authorize(account *entry, importing bool) {
 			d.oauth(account)
 			return
 		}
-		mode := ui.NewSignal(0)
+		initial := 0
 		if importing {
-			mode.Set(1)
+			initial = 1
 		}
-		kit.Segmented(mode, v.T("accountsAddTabOAuth"), v.T("accountsAddTabTokenImport")).FillEqually().Disabled(func() bool { return v.Busy("oauth-start") || v.Busy("oauth-manual") || v.Busy("import") })
+		mode := ui.NewSignal(initial)
+		kit.Segmented(mode, v.T("accountsAddTabOAuth"), v.T("accountsAddTabTokenImport")).FillEqually().Style(s.FontSize(13)).Disabled(func() bool { return v.Busy("oauth-start") || v.Busy("oauth-manual") || v.Busy("import") })
 		resize := ui.Animate(&ui.Transition{Height: true, Animation: ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.CubicBezier(.4, 0, .2, 1)}})
 		kit.TabContent(mode.Get, s.Of(s.Width(s.Fill), s.Gap(14), s.Overflow(s.Clip), resize), func(tab int) {
 			if tab == 0 {

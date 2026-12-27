@@ -50,7 +50,7 @@ func View(p *kit.Page) {
 	})
 	p.RequestClose = g.start
 	g.load()
-	viewport := ui.ScrollView().Scrollbars(false).Style(s.MinHeight(0), s.MinWidth(0), s.Radius(0, 0, 23, 23),
+	viewport := ui.ScrollView().ScrollbarStyle(kit.DialogScrollbar).KeepScrollbars(true).Style(s.MinHeight(0), s.MinWidth(0),
 		s.FontSize(13), s.FontWeight(s.Regular), s.LineHeight(1.5)).OverlayShortcut(0, ui.KeyEscape, g.start)
 	window, bounds := ui.Current().Size(), viewport.Size()
 	compact := ui.NewMemo(func() bool { return window.Get().Width < 640 })
@@ -84,6 +84,7 @@ func View(p *kit.Page) {
 	viewport.Children(func() {
 		ui.Dynamic(func() { g.content(g.info.Get(), compact.Get(), beside.Get()) })
 	})
+	g.footer()
 }
 
 func (g *guide) busy() bool { return g.checking.Get() || g.Busy(writeKey) }
@@ -205,14 +206,13 @@ func (g *guide) prompts(info model.LocalControlInfo, pad int) {
 		g.copyLocal(text, "welcomePromptCopy", "welcomeAiPromptCopied", visible() != text)
 	}
 	c := kit.Colors()
-	ui.Column().Style(s.Gap(14), s.Padding(pad), s.Radius(16), s.Background(c.Low)).Children(func() {
-		ui.Box().Style(s.Background(c.Surface), s.Padding(14, 16), s.Radius(12),
-			s.Shadow(s.BoxShadow{Inset: true, Spread: 1, Color: c.Border.Alpha(.5)})).Children(func() {
+	ui.Column().Style(s.Gap(12)).Children(func() {
+		ui.Box().Style(kit.DialogSoftCardStyle, s.Padding(pad)).Children(func() {
 			ui.DynamicOn(visible, func(text string) { promptText(text, c) })
 		})
 		ui.Row().Style(wrap, s.Gap(12)).Children(func() {
-			ui.Text(g.T("welcomePromptHint")).Style(s.Grow(1), s.MinWidth(108), s.TextColor(c.VariantText), s.FontSize(12), s.LineHeight(1.625))
-			button := action(primaryButton(c), copyPrompt).Label(label)
+			ui.Text(g.T("welcomePromptHint")).Style(s.Grow(1), s.MinWidth(108), s.TextColor(s.Palette.TextMuted), s.FontSize(13), s.LineHeight(1.5))
+			button := action(kit.DialogPrimaryStyle, copyPrompt).Label(label)
 			button.Children(func() {
 				ui.Show(copied, func() { kit.Icon("check", 14).Style(iconMotion(button)) }, func() { kit.Icon("copy", 14).Style(iconMotion(button)) })
 				ui.Text(label).Style(s.NoWrap(true))
@@ -232,14 +232,14 @@ func promptText(text string, c kit.Scheme) {
 			}
 			ui.Text(prefix)
 			if code != "" {
-				ui.Text(code).Style(s.Font("monospace"), s.FontSize(12.5), s.FontWeight(s.Medium),
+				ui.Text(code).Style(s.Font("monospace"), s.FontSize(13), s.FontWeight(s.Medium),
 					s.Padding(2, 6), s.Radius(6), s.Background(c.Container), s.TextColor(c.OnContainer))
 			} else {
 				ui.Text("``")
 			}
 			text = tail
 		}
-	}).Style(s.FontSize(13.5), s.FixedLineHeight(13.5*1.78), s.MinWidth(0)).Selectable()
+	}).Style(s.FontSize(14), s.FixedLineHeight(24), s.MinWidth(0)).Selectable()
 }
 
 func hasLocalPath(command string) bool {

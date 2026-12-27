@@ -35,13 +35,13 @@ func (v *page) applyUltra(e *entry, tier model.UltraTier) {
 
 func (v *page) remove(e *entry) {
 	svc, id := v.Svc, e.ID
-	title := v.T("accountsDeleteConfirmTitle")
+	title, label := v.T("accountsDeleteConfirmTitle"), v.T("accountsDeleteConfirmBtn")
 	detail := v.T("accountsDeleteConfirmMsg", "email", v.Mask(e.Profile.Email))
 	if e.login != "" {
-		title = v.T("accountsDeleteActiveHostTitle")
+		title, label = v.T("accountsDeleteActiveHostTitle"), v.T("accountsDeleteActiveHostConfirmBtn")
 		detail += "\n\n" + v.T("accountsDeleteActiveHostWarning", "hosts", e.login)
 	}
-	v.Confirm(title, detail, func() {
+	v.ConfirmDanger(title, detail, label, func() {
 		v.Do("remove:"+id, func() error { return svc.DeleteAccount(id) }, func() { v.reload(); v.Toast(v.T("noticeAccountRemoved")) })
 	})
 }
@@ -64,7 +64,7 @@ func (v *page) clean() {
 		detail += "\n…"
 	}
 	svc := v.Svc
-	v.Confirm(v.T("accountsCleanInvalidMenu"), detail, func() {
+	v.ConfirmDanger(v.T("accountsCleanInvalidMenu"), detail, v.T("accountsCleanInvalidMenu"), func() {
 		var count int
 		v.Do("clean", func() error { var err error; count, err = service.CleanConfirmedAccounts(svc, confirmed); return err }, func() { v.reload(); v.Toast(v.T("noticeCleanAccountsSuccess", "count", strconv.Itoa(count))) })
 	})
@@ -198,7 +198,7 @@ func (v *page) saveNote(e *entry, text string, tags []string, closeDialog func()
 		})
 	}
 	if deleting {
-		v.Confirm(v.T("accountsNoteDeleteAction"), v.Mask(email), commit)
+		v.ConfirmDanger(v.T("accountsNoteDeleteAction"), v.Mask(email), v.T("commonDelete"), commit)
 	} else {
 		commit()
 	}
@@ -229,7 +229,7 @@ func (v *page) manageTags() {
 		icon:     "tag",
 		width:    500,
 		footer: func(d *sheet) {
-			kit.DialogPrimaryButton(v.T("commonClose"), "", d.close)
+			kit.DialogOutlineButton(v.T("commonClose"), "", d.close)
 		},
 	}, func(d *sheet) {
 		svc := v.Svc
@@ -287,7 +287,7 @@ func (v *page) manageTags() {
 						ui.Text(count).Style(s.Padding(2, 7), s.Radius(99), s.FontSize(11), s.Background(s.Palette.Accent.Alpha(.12)), s.TextColor(kit.TitleColor))
 						kit.DialogOutlineButton(v.T("accountsTagRename"), "", func() { before.Set(tag); text.Set(tag) }).Style(s.Height(26), s.Padding(0, 8), s.FontSize(11))
 						kit.DialogOutlineButton(v.T("commonDelete"), "", func() {
-							v.Confirm(v.T("accountsTagDelete"), v.T("accountsTagDeleteConfirm", "tag", tag, "count", count), func() {
+							v.ConfirmDanger(v.T("accountsTagDelete"), v.T("accountsTagDeleteConfirm", "tag", tag, "count", count), v.T("commonDelete"), func() {
 								v.Do("tag", func() error { return svc.DeleteCustomTag(tag) }, func() {
 									if before.Peek() == tag {
 										reset()
@@ -462,7 +462,7 @@ func (d *sheet) runSwitch(req model.AccountSwitchRequest) {
 			icon:      "triangle-alert",
 			iconColor: warn,
 			width:     480,
-			footer:    func(r *sheet) { kit.DialogPrimaryButton(r.T("commonClose"), "", r.close) },
+			footer:    func(r *sheet) { kit.DialogOutlineButton(r.T("commonClose"), "", r.close) },
 		}, func(r *sheet) {
 			ui.Column().Style(kit.DialogBannerStyle(warn)).Children(func() {
 				ui.Text(msg).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(warn))

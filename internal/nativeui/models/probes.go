@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,7 +16,6 @@ import (
 
 const (
 	ping = iota
-	tools
 	fast
 )
 
@@ -29,15 +27,15 @@ type probe struct {
 type probeSet struct {
 	provider            model.Provider
 	bindings            []model.ProviderModelBinding
-	rows                map[string][3]*ui.Signal[*probe]
+	rows                map[string][2]*ui.Signal[*probe]
 	batch               *ui.Signal[bool]
 	retryTotal, retried int
 }
 
 func newProbeSet(p model.Provider, bindings []model.ProviderModelBinding) *probeSet {
-	set := &probeSet{provider: p, bindings: bindings, rows: make(map[string][3]*ui.Signal[*probe]), batch: ui.NewSignal(false)}
+	set := &probeSet{provider: p, bindings: bindings, rows: make(map[string][2]*ui.Signal[*probe]), batch: ui.NewSignal(false)}
 	for _, b := range bindings {
-		set.rows[b.BindingID] = [3]*ui.Signal[*probe]{ui.NewSignal[*probe](nil), ui.NewSignal[*probe](nil), ui.NewSignal[*probe](nil)}
+		set.rows[b.BindingID] = [2]*ui.Signal[*probe]{ui.NewSignal[*probe](nil), ui.NewSignal[*probe](nil)}
 	}
 	return set
 }
@@ -113,7 +111,7 @@ func sanitizeResult(provider model.Provider, r *model.ModelTestResult, err error
 }
 
 func (v *screen) failure(result model.ModelTestResult, kind int, name string, retry func()) {
-	text := cmp.Or(result.Error, result.Message, v.T([]string{"modelsTestNoResult", "modelsToolTestNoResult", "modelsFastTestNoResult"}[kind]))
+	text := cmp.Or(result.Error, result.Message, v.T([]string{"modelsTestNoResult", "modelsFastTestNoResult"}[kind]))
 	code := result.StatusCode
 	summary := v.T("modelsTestDiagnosisUpstream")
 	switch code {
@@ -144,18 +142,11 @@ func (v *screen) failure(result model.ModelTestResult, kind int, name string, re
 	if v.Private {
 		text = ""
 	}
-	v.details.Set(&details{title: v.T([]string{"modelsTestFailureDetails", "modelsToolTestFailureDetails", "modelsFastTestFailureDetails"}[kind]),
+	v.details.Set(&details{title: v.T([]string{"modelsTestFailureDetails", "modelsFastTestFailureDetails"}[kind]),
 		summary: summary, prompt: prompt, body: v.Mask(text), subtitle: v.Mask(name), httpCode: code, latency: result.LatencyMs, copyBody: v.Mask(name + "\n" + status + "\n\n" + text), retry: retry})
 }
 
 var chip = s.Of(s.Height(24), s.Gap(3), s.Padding(0, 6), s.Radius(7), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.68)), s.TextColor(s.Palette.TextMuted), s.FontSize(11), s.FontWeight(s.Semibold), s.Pressed(s.Scale(.97)), feedback)
-
-func canTestTools(c model.ModelCapabilities) bool {
-	if len(c.OutputModalities) > 0 {
-		return c.Tools && slices.Contains(c.OutputModalities, "text")
-	}
-	return c.Tools && (!slices.Contains(c.Roles, model.ModelRoleImageGeneration) || slices.Contains(c.Roles, model.ModelRoleAgent) || slices.Contains(c.Roles, "chat"))
-}
 
 func (v *screen) toggleFast(p model.Provider, b model.ProviderModelBinding) {
 	next := b
@@ -168,52 +159,37 @@ func (v *screen) toggleFast(p model.Provider, b model.ProviderModelBinding) {
 }
 
 func (v *screen) probeButtons(set *probeSet, b model.ProviderModelBinding) {
-	if b.ShowFast || b.CanOfferFast(set.provider.Protocol) {
-		ui.ButtonBase().Group().Style(chip, s.Gap(4), s.When(b.ShowFast, activeBadge, s.Padding(0, 6), s.Radius(7)),
-			s.When(!b.Enabled, s.Opacity(.7)), s.Hover(s.Opacity(1), s.BorderColor(s.Palette.Accent.Alpha(.3)))).
-			Label(v.T("modelsShowFast")).Tooltip(v.T("modelsFastHint")).Checked(b.ShowFast).Disabled(v.saving).OnClick(func() { v.toggleFast(set.provider, b) }).Children(func() {
-			kit.Icon("zap", 11)
-			ui.Text("Fast")
-			switchTrack(b.BindingID, b.ShowFast, true)
-		})
-	} else {
-		ui.Row().Style(line, s.Gap(4), s.FontSize(11.5), s.TextColor(s.Palette.TextMuted)).Children(func() {
-			if b.Enabled {
-				kit.Icon("layers", 12)
-				ui.Text(v.T("modelsStandardTierLabel")).Style(s.SingleLine(true)).TooltipTruncated()
-			} else {
-				dot(s.Palette.BorderStrong, 7)
-				ui.Text(v.T("modelsOfficialStatusDisabled")).Style(s.SingleLine(true)).TooltipTruncated()
-			}
-		})
-	}
-	ui.Row().Style(line, s.Gap(3), s.MaxWidth(s.Fill), s.When(!b.Enabled, s.Opacity(.65), s.Hover(s.Opacity(1))), feedback).Children(func() {
+	action("sliders-horizontal", v.T("browserActionEdit"), func() { v.editSaved(set.provider, b) }).
+		Label(v.T("modelsEditModel")+" · "+b.EffectiveDisplayName()).Tooltip(v.T("modelsEditModel")).
+		Style(ghost, s.Height(28), s.Padding(0, 6), s.FontSize(12), s.TextColor(kit.TitleColor)).Disabled(v.saving)
+	ui.Row().Style(line, s.Gap(6), s.MinWidth(0), s.When(!b.Enabled, s.Opacity(.65), s.Hover(s.Opacity(1))), feedback).Children(func() {
 		v.probeButton(set, b, ping)
-		if canTestTools(b.Capabilities) {
-			v.probeButton(set, b, tools)
-		}
 		if b.ShowFast && b.CanOfferFast(set.provider.Protocol) {
-			ui.Row().Style(s.Enter(s.Opacity(.35)), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.CubicBezier(.2, 0, 0, 1)}})).Children(func() { v.probeButton(set, b, fast) })
+			v.probeButton(set, b, fast)
 		}
 	})
 }
 
 func (v *screen) probeButton(set *probeSet, b model.ProviderModelBinding, kind int) {
 	state := set.rows[b.BindingID][kind]
-	label := v.T([]string{"modelsPingProbeShort", "modelsToolProbeShort", "modelsFastProbeShort"}[kind])
-	tip := v.T([]string{"modelsTestConnection", "modelsTestTools", "modelsTestFastTooltip"}[kind])
+	label := v.T([]string{"modelsPingProbeShort", "modelsFastProbeShort"}[kind])
+	tip := v.T([]string{"modelsTestConnection", "modelsTestFastTooltip"}[kind])
 	run := func() { v.testBinding(set, b, kind, nil) }
 	ui.Dynamic(func() {
 		r := state.Get()
 		if kind == ping && set.batch.Get() || r != nil && r.pending {
-			ui.Row().Style(line, chip, tone(s.Palette.Warning)).Tooltip(tip).Children(func() { spinner(11); ui.Text(v.T("modelsProbeTestingShort")).Style(s.SingleLine(true)) })
+			status := v.T("modelsProbeTestingShort")
+			ui.Row().Style(line, chip, kit.StatusTone(s.Palette.Accent), s.Gap(4), s.Padding(0, 5), s.NoShrink(true)).Tooltip(tip + " · " + status).Children(func() {
+				spinner(12)
+				ui.Text(status).Style(s.SingleLine(true))
+			})
 			return
 		}
 		if r != nil && r.result.Status != "success" {
 			v.probeFailure(r.result, kind, b.EffectiveDisplayName(), label, run)
 			return
 		}
-		icon := []string{"activity", "wrench", "zap"}[kind]
+		icon := []string{"activity", "zap"}[kind]
 		caption, tooltip := label, tip
 		btn := ui.ButtonBase().Group().OnClick(run).Style(chip, s.NoShrink(false), s.MinWidth(26),
 			s.Hover(s.Background(s.Palette.Accent.Alpha(.09)), s.TextColor(s.Palette.Accent), s.BorderColor(s.Palette.Accent.Alpha(.3))))
@@ -221,7 +197,7 @@ func (v *screen) probeButton(set *probeSet, b model.ProviderModelBinding, kind i
 			elapsed := duration(r.result.LatencyMs)
 			caption = elapsed
 			btn.Style(tone(s.Palette.Success))
-			tooltip = v.T([]string{"modelsTestClickToRetest", "modelsToolTestClickToRetest", "modelsFastTestClickToRetest"}[kind], "latency", elapsed, "summary", v.tier(r.result))
+			tooltip = v.T([]string{"modelsTestClickToRetest", "modelsFastTestClickToRetest"}[kind], "latency", elapsed, "summary", v.tier(r.result))
 			if kind == ping {
 				icon = "circle-check"
 			}
@@ -250,13 +226,11 @@ func (v *screen) probeButton(set *probeSet, b model.ProviderModelBinding, kind i
 }
 
 func (v *screen) probeFailure(result model.ModelTestResult, kind int, name, label string, run func()) {
-	hint := v.T([]string{"modelsTestFailureDetails", "modelsToolTestFailureDetails", "modelsFastTestFailureDetails"}[kind])
-	retry := v.T([]string{"modelsRetest", "modelsRetryToolTestTooltip", "modelsRetryFastTestTooltip"}[kind])
+	hint := v.T([]string{"modelsTestFailureDetails", "modelsFastTestFailureDetails"}[kind])
+	retry := v.T([]string{"modelsRetest", "modelsRetryFastTestTooltip"}[kind])
 	code := v.T("providerTestFailed")
 	if status := result.StatusCode; status > 0 && (status < 200 || status >= 300) {
 		code = strconv.Itoa(status)
-	} else if kind == tools && status > 0 {
-		code = v.T("modelsToolNotTriggeredShort")
 	}
 	ui.Row().Style(line, chip, tone(s.Palette.Danger), s.Padding(0), s.Gap(0)).Children(func() {
 		ui.ButtonBase().Label(label+" !").Tooltip(hint).Style(s.Height(22), s.NoShrink(false), s.Padding(0, 6),
@@ -279,7 +253,7 @@ func (v *screen) testBinding(set *probeSet, b model.ProviderModelBinding, kind i
 		return
 	}
 	state.Set(&probe{pending: true})
-	req := model.TestModelRequest{BindingID: b.BindingID, ModelID: b.ProviderModelID, CheckTools: kind == tools, ToolProbeStream: kind == tools, CheckFast: kind == fast}
+	req := model.TestModelRequest{BindingID: b.BindingID, ModelID: b.ProviderModelID, CheckFast: kind == fast}
 	svc, provider := v.Svc, set.provider
 	var result model.ModelTestResult
 	v.Load("models.probe."+strconv.Itoa(kind)+"."+b.BindingID, func() error {
@@ -304,9 +278,6 @@ func (v *screen) testBinding(set *probeSet, b model.ProviderModelBinding, kind i
 			return
 		}
 		status := v.T("modelsConnectionPassed", "model", name, "latency", duration(result.LatencyMs))
-		if kind == tools {
-			status = name + " · " + v.T("modelsToolTestPassed") + " · " + duration(result.LatencyMs)
-		}
 		if kind == fast {
 			status = name + " · " + v.tier(result) + " · " + duration(result.LatencyMs)
 		}
@@ -324,10 +295,8 @@ func (set *probeSet) summary() summary {
 	var s summary
 	for _, b := range set.bindings {
 		row := set.rows[b.BindingID]
-		for _, kind := range []int{tools, fast} {
-			if status := row[kind].Get(); status != nil && status.pending {
-				s.pending++
-			}
+		if status := row[fast].Get(); status != nil && status.pending {
+			s.pending++
 		}
 		r := row[ping].Get()
 		switch {

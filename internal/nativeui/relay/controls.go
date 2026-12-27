@@ -18,8 +18,8 @@ var (
 	actionIcon   = s.When(fullMotion, ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: actionEase}}),
 		s.GroupHover(s.Y(-1), s.Scale(1.08)), s.GroupFocusWithin(s.Y(-1), s.Scale(1.08)), s.GroupPressed(s.Y(0), s.Scale(.9),
 			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 70 * time.Millisecond, Ease: actionEase}})))
-	wakeButton   = s.Of(s.Height(36), s.Radius(12), s.Padding(0, 14), s.FontSize(12.5))
-	wakeFooter   = s.Of(footer, topLine, s.Padding(14, 0, 0), s.Gap(8))
+	wakeButton   = kit.DialogButtonStyle
+	wakeFooter   = s.Of(kit.DialogActions, footer)
 	bottomLine   = s.Of(s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.45)))
 	topLine      = s.Of(s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.45)))
 	outline      = s.Of(s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.65)), s.Radius(12))

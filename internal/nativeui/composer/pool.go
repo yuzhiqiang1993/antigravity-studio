@@ -108,7 +108,7 @@ func (c *controller) poolSummary(v model.ComposerHUDSidebarConfig) string {
 }
 
 func (c *controller) poolDialog(panel ui.Element, cfg model.ComposerHUDConfig) {
-	panel.Style(s.Width(510), dialogHeight(.86), s.Gap(14))
+	panel.Style(s.Width(510), kit.DialogMaxHeight(.86), s.Gap(14))
 	c.dialogTitle(panel, c.T("composerHudPoolDialogTitle"), c.T("composerHudPoolDialogSubtitle"))
 	saved := cfg.EffectivePoolSidebar()
 	draft := ui.NewSignal(saved)

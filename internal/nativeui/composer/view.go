@@ -212,15 +212,8 @@ func (c *controller) save(patch func(*model.ComposerHUDConfig), done func()) {
 	})
 }
 
-// 百分比以窗口为基准，MyGo 的弹窗容器已留出边缘安全间距。
-func dialogHeight(fraction float32) s.Attr {
-	return s.MaxHeight(func() s.Length { return s.Px(ui.Current().Size().Get().Height * fraction) })
-}
-
 func (c *controller) openDialog(kind string, panel ui.Element) {
-	panel.Style(s.Width(560), s.MaxWidth(func() s.Length { return s.Px(ui.Current().Size().Get().Width * .92) }), s.MinWidth(0), s.Height(s.Auto), dialogHeight(.88),
-		s.Gap(16), s.Padding(24), s.Radius(24), s.FontSize(13), s.Background(s.Palette.SurfaceHover),
-		kit.DialogMotion())
+	kit.StyleDialogPanel(panel, c.T("composerHudDialogTitle"), 560, .88).Style(kit.DialogInset)
 	if model.NormalizeCoreHostType(kind) != "" {
 		c.hostDialog(panel, kind)
 		return
@@ -228,7 +221,7 @@ func (c *controller) openDialog(kind string, panel ui.Element) {
 	cfg := c.prefs.Peek()
 	if cfg == nil {
 		kit.Empty(c.T("composerHudConfigNotReady"), "")
-		ui.Button(c.T("commonClose")).OnClick(c.dismiss)
+		kit.DialogOutlineButton(c.T("commonClose"), "", c.dismiss).Style(s.AlignSelf(s.End))
 		return
 	}
 	switch kind {
@@ -245,41 +238,29 @@ func (c *controller) openDialog(kind string, panel ui.Element) {
 
 func (c *controller) dialogTitle(panel ui.Element, title, detail string) {
 	panel.Label(title)
-	ui.Row().Style(s.Gap(12), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		ui.Box().Style(outline, s.Dynamic(activeStyle), s.Width(36), s.Height(36), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			switch c.dialog.Peek() {
-			case "pool":
-				kit.Icon("layers", 17)
-			case "prompt":
-				kit.Icon("sliders-horizontal", 17)
-			case "preview":
-				kit.Icon("sparkles", 18)
-			default:
-				kit.Icon("folder", 18)
-			}
-		})
-		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text(title).Style(s.FontSize(16), s.FontWeight(s.Bold), s.SingleLine(true)).Tooltip(title)
-			if detail != "" {
-				ui.Text(detail).Style(kit.MutedStyle, s.LineHeight(1.375), s.MaxLines(3)).Tooltip(detail)
-			}
-		})
-		kit.IconButton("x", c.T("commonClose"), c.dismiss).Disabled(c.saving)
-	})
+	icon := "folder"
+	switch c.dialog.Peek() {
+	case "pool":
+		icon = "layers"
+	case "prompt":
+		icon = "sliders-horizontal"
+	case "preview":
+		icon = "sparkles"
+	}
+	kit.DialogHeading(kit.DialogSpec{Title: title, Subtitle: detail, Icon: icon, CloseLabel: c.T("commonClose"), OnClose: c.dismiss, CloseDisabled: c.saving})
 }
 
 func (c *controller) editorActions(resetTitle string, reset func(), disabled func() bool, label func() string, apply func()) {
 	host := model.NormalizeCoreHostType(c.dialog.Peek()) != ""
-	size := s.When(host, s.Height(32), s.FontSize(12), s.Padding(0, 12), s.Gap(6))
-	ui.Row().Style(kit.ToolbarStyle, s.NoShrink(true)).Children(func() {
-		ui.ButtonBase().Group().Label(resetTitle).Style(textButton, size).Disabled(c.saving).OnClick(func() { c.Confirm(resetTitle, "", reset) }).Children(func() {
+	ui.Row().Style(kit.DialogActions).Children(func() {
+		ui.ButtonBase().Group().Label(resetTitle).Style(textButton, kit.DialogButtonStyle).Disabled(c.saving).OnClick(func() { c.Confirm(resetTitle, "", reset) }).Children(func() {
 			if !host {
 				kit.Icon("rotate-ccw", 12).Style(iconMotion)
 			}
 			ui.Text(resetTitle)
 		})
 		kit.Spacer()
-		ui.ButtonBase().Label(c.T("commonCancel")).Style(outlined, size).Disabled(c.saving).OnClick(c.dismiss).Children(func() { ui.Text(c.T("commonCancel")) })
+		ui.ButtonBase().Label(c.T("commonCancel")).Style(kit.DialogOutlineStyle).Disabled(c.saving).OnClick(c.dismiss).Children(func() { ui.Text(c.T("commonCancel")) })
 		saveLabel := func() string {
 			if c.saving() {
 				return c.T("composerHudOptimizeSavingBtn")
@@ -289,7 +270,7 @@ func (c *controller) editorActions(resetTitle string, reset func(), disabled fun
 			}
 			return c.T("composerHudOptimizeSaveBtn")
 		}
-		ui.ButtonBase().Group().Label(saveLabel).Style(primaryButton, size).Disabled(func() bool { return c.saving() || disabled() }).OnClick(apply).Children(func() {
+		ui.ButtonBase().Group().Label(saveLabel).Style(kit.DialogPrimaryStyle).Disabled(func() bool { return c.saving() || disabled() }).OnClick(apply).Children(func() {
 			ui.DynamicOn(c.saving, func(saving bool) {
 				if saving {
 					spin(kit.Icon("loader-circle", 12))

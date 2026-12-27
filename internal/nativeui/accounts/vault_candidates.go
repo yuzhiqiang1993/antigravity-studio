@@ -67,7 +67,7 @@ func (c *vaultProxyCandidates) picker() {
 			keys = append(keys, key)
 			labels[key] = proxyCandidateLabel(p, i, private)
 		}
-		ui.SelectNamed(c.selected, keys, func(key string) string { return labels[key] }).Label(c.T("vaultProxyCandidates")).Style(stretch).Disabled(func() bool { return c.busy.Get() || !c.loaded.Get() }).OnChange(func() {
+		kit.DialogSelect(c.selected, keys, func(key string) string { return labels[key] }).Label(c.T("vaultProxyCandidates")).Style(stretch).Disabled(func() bool { return c.busy.Get() || !c.loaded.Get() }).OnChange(func() {
 			if i := ui.Untrack(c.index); i >= 0 {
 				p := c.rows.Peek()[i]
 				c.choose(model.LocalProxyHint{Protocol: p.Protocol, Host: p.Host, Port: p.Port})

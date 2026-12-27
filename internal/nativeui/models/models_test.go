@@ -212,10 +212,16 @@ func TestNativeCardPolicyAndProbes(t *testing.T) {
 	click(v.T("policyPresetCustom"))
 	click(v.T("commonCancel"))
 	click(withCount(p.Name, 1))
-	if !tt.HasText(v.T("modelsToolProbeShort")) || !tt.HasText(v.T("modelsFastProbeShort")) {
-		t.Fatal("可用探测入口缺失")
+	if tt.HasExactText("工具") || !tt.HasText(v.T("modelsFastProbeShort")) {
+		t.Fatal("卡片应保留 Fast 测试并移除独立工具测试")
 	}
 	set := v.probes[p.ID]
+	set.batch.Set(true)
+	tt.Frame()
+	if !tt.HasExactText("测试中") || tt.HasExactText("工具") || !tt.HasExactText(v.T("modelsFastProbeShort")) {
+		t.Fatal("批量测试应完整显示状态并保留 Fast 入口")
+	}
+	set.batch.Set(false)
 	set.rows[b.BindingID][ping].Set(&probe{result: model.ModelTestResult{Status: "error", StatusCode: 401}})
 	tt.Frame()
 	click(v.T("modelsPingProbeShort") + " !")
@@ -228,6 +234,17 @@ func TestNativeCardPolicyAndProbes(t *testing.T) {
 		t.Fatal("已保存凭据未遮蔽")
 	}
 	click(v.T("providerStepManageExistingModels"))
+	editor := v.editor.Peek()
+	click(v.T("browserActionEdit"))
+	if tt.HasExactText(v.T("providerBatchSetContext")) || !tt.HasExactText(v.T("modelFormDraftHint")) {
+		t.Fatal("编辑模型时应只显示模型表单，并提示应用到服务商草稿")
+	}
+	click(v.T("modelsTools"))
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(time.Second)
+	if v.editor.Peek() != editor || !tt.HasExactText(v.T("providerBatchSetContext")) || editor.selected()[0].binding.Peek().Capabilities.Tools != b.Capabilities.Tools {
+		t.Fatal("Esc 应回到之前的服务商草稿且不应用模型改动")
+	}
 	click(v.T("browserActionEdit"))
 	click(v.T("modelsReasoningConfig"))
 	click(v.T("modelReasoningHigh"))

@@ -400,7 +400,7 @@ func (d *sheet) close() {
 }
 func (d *sheet) saved(message string) { d.close(); d.reload(); d.Toast(message) }
 func (d *sheet) footer(label string, disabled func() bool, submit func()) {
-	ui.Row().Style(line, s.Justify(s.End), s.PaddingTop(6)).Children(func() {
+	ui.Row().Style(kit.DialogActions).Children(func() {
 		kit.DialogOutlineButton(d.T("commonCancel"), "", d.close)
 		kit.DialogPrimaryButton(label, "", submit).Disabled(disabled)
 	})

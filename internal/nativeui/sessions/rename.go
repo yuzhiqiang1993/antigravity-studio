@@ -59,11 +59,11 @@ func (v *screen) renameDialog(panel ui.Element, d *dialog) {
 		})
 		ui.Column().Style(s.Gap(10), s.Padding(16), s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(.32)), s.Radius(16), s.Background(s.Palette.Accent.Alpha(.04))).Children(func() { v.suggestions(d, title) })
 	})
-	kit.Toolbar(func() {
+	ui.Row().Style(kit.DialogActions).Children(func() {
 		ui.ButtonBase().Style(plain).Label(v.T("sessionsRenameRestoreOriginal")).Hidden(func() bool { return title.Get() == original }).OnClick(func() { title.Set(original) }).Children(func() { kit.Icon("rotate-ccw", 12); ui.Text(v.T("sessionsRenameRestoreOriginal")) })
 		kit.Spacer()
-		ui.Button(v.T("commonCancel")).Style(dialogButton).OnClick(v.close)
-		ui.PrimaryButton(v.T("sessionsRenameConfirm")).Style(dialogButton).Disabled(locked).OnClick(save)
+		ui.Button(v.T("commonCancel")).Style(kit.DialogOutlineStyle).OnClick(v.close)
+		ui.PrimaryButton(v.T("sessionsRenameConfirm")).Style(kit.DialogPrimaryStyle).Disabled(locked).OnClick(save)
 	})
 }
 

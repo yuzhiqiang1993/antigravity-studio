@@ -66,7 +66,7 @@ func (a *screen) clearButton() {
 		}).Disabled(func() bool {
 		return a.Busy("activity.clear") || a.data.Get() == nil || a.failed.Get() || empty()
 	}).OnClick(func() {
-		a.Confirm(a.T("activityClearConfirmTitle"), a.T("activityClearAllConfirmMessage"), func() {
+		a.ConfirmDanger(a.T("activityClearConfirmTitle"), a.T("activityClearAllConfirmMessage"), a.T("settingsDataClearLogs"), func() {
 			a.Do("activity.clear", a.Svc.ClearLogs, func() {
 				a.selected.Set(nil)
 				a.live.Set(nil)

@@ -254,15 +254,12 @@ func (n *nodeCheck) cancel() {
 func (n *nodeCheck) dialog() {
 	ui.Dialog(n.open, func(panel ui.Element) {
 		title := n.T("nodeCheckTitle")
-		panel.Label(title).Style(kit.DialogMotion(),
-			s.Width(820), s.MaxWidth(s.Percent(94)), s.Height(func() s.Length {
-				if n.setup.Get() || running(n.current.Get().Stage) {
-					return s.Auto
-				}
-				return s.Px(690)
-			}), s.MaxHeight(s.Percent(90)), s.Gap(16), s.FontSize(12), s.Radius(24), s.Padding(24),
-			s.Background(surface), s.BorderColor(s.Palette.Border), s.BorderWidth(1), s.Shadow(s.BoxShadow{Y: 25, Blur: 50, Spread: -12, Color: s.RGBA(0, 0, 0, .28)}),
-		)
+		kit.StyleDialogPanel(panel, title, 820, .90).Style(kit.DialogInset, s.Height(func() s.Length {
+			if n.setup.Get() || running(n.current.Get().Stage) {
+				return s.Auto
+			}
+			return s.Px(690)
+		}))
 		dialogHeader("scan-line", title, n.T("nodeCheckDescription"), n.open, n.T("commonClose"))
 		ui.Show(func() bool { return !running(n.current.Get().Stage) && n.report.Get() != nil }, n.tabs)
 		ui.Dynamic(n.notice)
@@ -284,7 +281,7 @@ func (n *nodeCheck) dialog() {
 				})
 			})
 		})
-		ui.Row().Style(s.NoShrink(true), s.Justify(s.End), s.Wrap(true), s.Gap(8)).Children(n.dialogActions)
+		ui.Row().Style(kit.DialogActions).Children(n.dialogActions)
 	})
 }
 
@@ -313,7 +310,7 @@ func (n *nodeCheck) tabs() {
 }
 
 func (n *nodeCheck) dialogActions() {
-	button := s.Of(s.Height(34), s.Radius(10), s.Padding(0, 14))
+	button := kit.DialogButtonStyle
 	closeDialog := func() { n.open.Set(false) }
 	ui.Show(func() bool { return running(n.current.Get().Stage) }, func() {
 		action("", n.T("nodeCheckBackground"), plain, closeDialog).Style(button)
@@ -445,7 +442,7 @@ func (n *nodeCheck) kernelView(src *model.NodeCheckSources) {
 		kit.Spacer()
 		action("", n.T("nodeCheckPickKernel"), outline, func() { n.pick(true) }).Disabled(n.busy)
 	})
-	ui.SelectNamed(n.kernel, ids, func(id string) string { return cmp.Or(labels[id], labels[""]) }).Label(n.T("nodeCheckKernel")).Disabled(n.busy).Style(field, s.Width(s.Fill), s.Height(36))
+	kit.DialogSelect(n.kernel, ids, func(id string) string { return cmp.Or(labels[id], labels[""]) }).Label(n.T("nodeCheckKernel")).Disabled(n.busy).Style(field, s.Width(s.Fill), s.Height(36))
 	ui.Text(n.T("nodeCheckKernelHelp")).Style(hint)
 }
 

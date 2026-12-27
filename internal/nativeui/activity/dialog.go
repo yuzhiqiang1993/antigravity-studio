@@ -12,45 +12,35 @@ import (
 )
 
 var (
-	dialogAction  = s.Of(control, s.Height(32), s.Radius(8), s.PaddingX(12), s.Background(s.Transparent), s.TextColor(s.Palette.Text), s.Pressed(s.Scale(.98)))
-	dialogPrimary = s.Of(s.Height(32), s.Radius(8), s.FontSize(12), s.FontWeight(s.Semibold), s.PaddingX(12), s.Pressed(s.Scale(.98)), feedback)
-	detailNote    = s.Of(s.FontSize(10), s.LineHeight(1.625), s.TextColor(s.Palette.TextMuted))
+	dialogAction = s.Of(kit.DialogOutlineStyle, s.Height(32), s.PaddingX(12))
+	detailNote   = s.Of(s.FontSize(10), s.LineHeight(1.625), s.TextColor(s.Palette.TextMuted))
 )
-
-func dialogLayout(panel ui.Element, width, height float32) {
-	size := ui.Current().Size()
-	panel.Style(s.Width(func() s.Length { return s.Px(min(width, size.Get().Width*.92)) }), s.Height(func() s.Length { return s.Px(min(height, size.Get().Height*.88)) }),
-		s.Gap(16), s.FontSize(12), s.Padding(24), s.Radius(24), s.Background(func() s.Color { return kit.Colors().High }), s.BorderColor(s.Palette.Border),
-		kit.DialogMotion())
-}
 
 func (a *screen) detailDialog(log *model.ActivityLog, panel ui.Element) {
 	r := parse(log)
 	r.resolveContext(a.profiles.Peek())
 	title := a.T("activityDetailTitle")
-	dialogLayout(panel.Label(title), 760, 760)
+	kit.StyleDialogPanel(panel, title, 760, .88).Style(kit.DialogInset, s.Height(760))
 	closeDialog := func() { a.selected.Set(nil) }
-	ui.Row().Style(line, s.NoShrink(true)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
-			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-				ui.Text(title).Style(s.FontSize(16), s.FontWeight(s.Bold), s.SingleLine(true))
-				color := statusColor(log)
-				ui.Row().Style(badge, s.TextColor(color), s.BorderColor(color.Alpha(.28)), s.Background(color.Alpha(.08))).Children(func() {
-					if pending(log) {
-						pendingDot()
-					}
-					ui.Text(a.status(log)).Style(s.SingleLine(true)).TooltipTruncated()
-				})
-				if phase := a.action(r); phase != "" && phase != a.status(log) {
-					ui.Text(phase).Style(badge, s.SingleLine(true)).TooltipTruncated()
-				}
-			})
-			if !a.Private && safeID.MatchString(log.ID) {
-				ui.Text(log.ID).Style(mono, detailNote, s.SingleLine(true)).Selectable()
+	spec := kit.DialogSpec{Title: title, Icon: "file-text", CloseLabel: a.T("commonClose"), OnClose: closeDialog}
+	if !a.Private && safeID.MatchString(log.ID) {
+		spec.SubtitleView = func() {
+			ui.Text(log.ID).Style(mono, s.TextColor(s.Palette.TextMuted), s.FontSize(13), s.SingleLine(true)).Selectable()
+		}
+	}
+	spec.HeaderExtra = func() {
+		color := statusColor(log)
+		ui.Row().Style(badge, s.TextColor(color), s.BorderColor(color.Alpha(.28)), s.Background(color.Alpha(.08))).Children(func() {
+			if pending(log) {
+				pendingDot()
 			}
+			ui.Text(a.status(log)).Style(s.SingleLine(true)).TooltipTruncated()
 		})
-		kit.IconButton("x", a.T("commonClose"), closeDialog)
-	})
+		if phase := a.action(r); phase != "" && phase != a.status(log) {
+			ui.Text(phase).Style(badge, s.SingleLine(true)).TooltipTruncated()
+		}
+	}
+	kit.DialogHeading(spec)
 	ui.DynamicOn(func() bool {
 		return !a.Private && a.prefs.Get().debug && text(log.CompressionState) != "prompt_prediction"
 	}, func(debug bool) {
@@ -59,7 +49,7 @@ func (a *screen) detailDialog(log *model.ActivityLog, panel ui.Element) {
 			debugState = a.loadDebug(r)
 		}
 		a.sections(r, debugState)
-		ui.Row().Style(line, s.NoShrink(true), s.FontSize(12)).Children(func() {
+		ui.Row().Style(kit.DialogActions).Children(func() {
 			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Wrap(true), s.Gap(8)).Children(func() {
 				a.copyButton("activityDetailCopySanitizedDiag", log.ID+":diag", func() string {
 					doc, err := diagnostics(r)
@@ -82,7 +72,7 @@ func (a *screen) detailDialog(log *model.ActivityLog, panel ui.Element) {
 					ui.ButtonBase().Group().Label(label).Style(dialogAction).OnClick(func() { closeDialog(); a.Navigate("network") }).Children(func() { kit.Icon("router", 14).Style(actionMotion); ui.Text(label) })
 				}
 			})
-			ui.PrimaryButton(a.T("commonClose")).Style(dialogPrimary).OnClick(closeDialog)
+			kit.DialogOutlineButton(a.T("commonClose"), "", closeDialog)
 		})
 	})
 }
