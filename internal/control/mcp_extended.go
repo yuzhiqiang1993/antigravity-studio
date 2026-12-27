@@ -175,10 +175,14 @@ func mcpExtendedOpsTools() []mcpToolSpec {
 		},
 		{
 			Name:        "studio_update",
-			Description: "Check updates, start/cancel signed download, ignore/clear ignored version, or open the update dialog. Never installs automatically.",
+			Description: "Check updates, read release notes/changelogs for latest/current/specific versions (action=changelog, optional list=true), start/cancel signed download, ignore/clear ignored version, or open the update dialog. Never installs automatically.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"action":  propString("status | check | download | cancel_download | ignore | clear_ignore | open"),
-				"version": propString("Version for download or ignore"),
+				"action":  propString("status | check | changelog | download | cancel_download | ignore | clear_ignore | open"),
+				"version": propString("Version for changelog (latest|current|x.y.z), download, or ignore"),
+				"list":    propBool("List recent versions with summaries (action=changelog)"),
+				"limit":   propInt("Number of versions to list (action=changelog, default 10, max 50)"),
+				"lang":    propString("zh | en | all (action=changelog)"),
+				"fresh":   propBool("Fetch latest remote release notes directly (action=changelog)"),
 			}, "action"),
 		},
 		{
@@ -277,6 +281,9 @@ func executeMCPExtendedTool(ctx context.Context, client *Client, name string, ar
 	case "studio_announcements_list":
 		return executeMCPQueryGet(ctx, client, pathAnnouncements, args, []string{"fresh"})
 	case "studio_update":
+		if mcpActionArg(args, "action") == "changelog" {
+			return executeMCPQueryGet(ctx, client, pathUpdatesChangelog, args, []string{"version", "list", "limit", "lang", "fresh"})
+		}
 		return do(http.MethodPost, pathUpdates, args)
 	case "studio_system":
 		switch mcpActionArg(args, "action") {

@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/control"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/privatefs"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -35,7 +36,11 @@ const (
 //go:embed assets/tray-icon-solid.png
 var trayIconSolidMac []byte
 
+//go:embed CHANGELOG.md
+var embeddedChangelogMD string
+
 func init() {
+	model.RegisterEmbeddedChangelog(embeddedChangelogMD)
 	// 启动和窗口显隐切换沿用同一内存软上限。
 	debug.SetMemoryLimit(service.MemoryLimitNormal)
 	debug.SetGCPercent(service.GCPercentForeground)

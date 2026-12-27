@@ -162,6 +162,8 @@ func (e *editor) toolbar() {
 						id = "network"
 					case dataTab:
 						id = "pricing"
+					case aboutTab:
+						id = "changelog"
 					}
 					e.AIAssistButton(id)
 				})

@@ -29,6 +29,10 @@ const (
 	UpdateGithubRepo  = "antigravity-studio"
 	// UpdateLatestMetadataURL 静态 release 元数据地址（latest.json）。
 	UpdateLatestMetadataURL = UpdateReleasesPageURL + "/latest/download/latest.json"
+	// UpdateReleaseAssetBaseURL 指定版本 release 产物前缀（拼接 v<ver>/latest.json）。
+	UpdateReleaseAssetBaseURL = UpdateReleasesPageURL + "/download"
+	// UpdateGitHubAPIBaseURL GitHub Releases API 仓库前缀。
+	UpdateGitHubAPIBaseURL = "https://api.github.com/repos/" + UpdateGithubOwner + "/" + UpdateGithubRepo
 	// UpdateReleasesPageURL 发布页地址。
 	UpdateReleasesPageURL = UpdateRepositoryURL + "/releases"
 	// UpdateRepositoryURL 开源仓库首页。
@@ -36,6 +40,7 @@ const (
 	// UpdateIssuesURL 问题反馈入口。
 	UpdateIssuesURL     = UpdateRepositoryURL + "/issues"
 	ThemesRepositoryURL = "https://github.com/" + UpdateGithubOwner + "/antigravity-themes"
+	ThemesGalleryURL    = "https://" + UpdateGithubOwner + ".github.io/antigravity-themes/"
 )
 
 // ReleaseAsset 单个发布产物。
@@ -172,6 +177,51 @@ type UpdateDownloadState struct {
 type UpdateSnapshot struct {
 	Release       *UpdateCheckResult  `json:"release,omitempty"`
 	DownloadState UpdateDownloadState `json:"download_state"`
+}
+
+// ReleaseChangelogEntry 单个版本的变更说明与仓库对照链接（供 AI 控制面查询）。
+type ReleaseChangelogEntry struct {
+	Version            string   `json:"version"`
+	PreviousVersion    string   `json:"previous_version,omitempty"`
+	IsCurrent          bool     `json:"is_current"`
+	IsLatest           bool     `json:"is_latest,omitempty"`
+	Source             string   `json:"source"`
+	PublishedAt        string   `json:"published_at,omitempty"`
+	ReleaseURL         string   `json:"release_url"`
+	RepoURL            string   `json:"repo_url"`
+	CompareURL         string   `json:"compare_url,omitempty"`
+	CommitsURL         string   `json:"commits_url,omitempty"`
+	ThemesRepoURL      string   `json:"themes_repo_url,omitempty"`
+	Language           string   `json:"language"`
+	AvailableLanguages []string `json:"available_languages,omitempty"`
+	Summary            string   `json:"summary,omitempty"`
+	Notes              string   `json:"notes,omitempty"`
+}
+
+// ReleaseChangelogListResult 最近若干版本的变更索引。
+type ReleaseChangelogListResult struct {
+	CurrentVersion string                  `json:"current_version"`
+	LatestVersion  string                  `json:"latest_version,omitempty"`
+	HasUpdate      bool                    `json:"has_update"`
+	Source         string                  `json:"source"`
+	RepoURL        string                  `json:"repo_url"`
+	ReleasesURL    string                  `json:"releases_url"`
+	ThemesRepoURL  string                  `json:"themes_repo_url"`
+	Versions       []ReleaseChangelogEntry `json:"versions"`
+}
+
+var embeddedChangelogMarkdown string
+
+// RegisterEmbeddedChangelog 由根包在启动时注册编译期内嵌的 CHANGELOG.md 内容。
+func RegisterEmbeddedChangelog(raw string) {
+	if strings.TrimSpace(raw) != "" {
+		embeddedChangelogMarkdown = raw
+	}
+}
+
+// EmbeddedChangelog 返回编译期内嵌的 CHANGELOG.md 原文（未注册时为空）。
+func EmbeddedChangelog() string {
+	return embeddedChangelogMarkdown
 }
 
 // DecodeReleaseManifest 解析统一发布清单并规范化版本、策略字段、文件名和摘要。
