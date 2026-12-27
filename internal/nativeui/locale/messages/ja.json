@@ -3994,7 +3994,6 @@
     "sidebarNetworkServiceUnreachable": "接続できません",
     "sidebarNetworkRegionListed": "対応リスト内",
     "sidebarNetworkRegionUnlisted": "対応リスト外",
-    "sidebarNetworkRegionUnknown": "未確認",
     "sidebarNetworkEgressUnknown": "未検出",
     "sidebarNetworkGatewayHealthy": "正常動作中",
     "sidebarNetworkGatewayDown": "未準備 / 異常",

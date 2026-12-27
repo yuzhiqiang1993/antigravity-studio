@@ -176,17 +176,17 @@ func (v *Monitor) metrics() {
 		if e := cur.Egress; e != nil && e.Error == "" {
 			terms = v.region(e.RegionCode, e.CountryName)
 		}
-		label, color = "sidebarNetworkRegionUnknown", s.Palette.TextMuted
+		flag, color := "", s.Palette.TextMuted
 		switch cur.RegionStatus {
 		case model.RegionStatusListed:
-			label, color = "sidebarNetworkRegionListed", s.Palette.Success
+			flag, color = v.T("sidebarNetworkRegionListed"), s.Palette.Success
 		case model.RegionStatusUnlisted:
-			label, color = "sidebarNetworkRegionUnlisted", s.Palette.Warning
+			flag, color = v.T("sidebarNetworkRegionUnlisted"), s.Palette.Warning
 		}
 		if cur.Status == model.CurrentNetworkRegionMismatch {
 			detail = v.T("sidebarNetworkRegionMismatchHint")
 		}
-		metric("globe", v.T("sidebarNetworkFieldTerms"), terms, v.T(label), detail, color)
+		metric("globe", v.T("sidebarNetworkFieldTerms"), terms, flag, detail, color)
 		ui.Divider().Style(hairline)
 		modes := map[string]string{"direct": "sidebarNetworkModeDirect", "manual": "sidebarNetworkModeManual", "system": "sidebarNetworkModeSystem", "auto": "sidebarNetworkModeAuto"}
 		mode := ""

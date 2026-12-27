@@ -3994,7 +3994,6 @@
     "sidebarNetworkServiceUnreachable": "연결할 수 없습니다",
     "sidebarNetworkRegionListed": "지원 목록에 있음",
     "sidebarNetworkRegionUnlisted": "지원 목록에 없음",
-    "sidebarNetworkRegionUnknown": "미확인",
     "sidebarNetworkEgressUnknown": "감지 안 됨",
     "sidebarNetworkGatewayHealthy": "정상 작동 중",
     "sidebarNetworkGatewayDown": "준비 안 됨 / 오류",

@@ -156,7 +156,35 @@ func TestProbeCurrentNetwork(t *testing.T) {
 		}
 	})
 
-	t.Run("degraded when rate limited or region unknown", func(t *testing.T) {
+	t.Run("available when official region list is unavailable but service is reachable", func(t *testing.T) {
+		agSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":{"code":401,"message":"unauthenticated"}}`))
+		}))
+		defer agSrv.Close()
+
+		termsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`<a>Country version:</a> United States</p>`))
+		}))
+		defer termsSrv.Close()
+
+		res := NewRegistry().ProbeCurrentNetwork(context.Background(), CurrentNetworkOptions{
+			Client:         agSrv.Client(),
+			OutboundConfig: model.OutboundProxyConfig{Mode: model.OutboundProxyModeDirect},
+			GatewayPort:    gwPort,
+			Regions:        newTestRegionCache(),
+			AntigravityURL: agSrv.URL,
+			EgressURL:      termsSrv.URL,
+		})
+		if res.Status != model.CurrentNetworkAvailable ||
+			res.AntigravityStatus != model.AntigravityReachable ||
+			res.RegionStatus != model.RegionStatusUnknown {
+			t.Fatalf("expected available without warning when region list missing, got %+v", res)
+		}
+	})
+
+	t.Run("degraded when rate limited", func(t *testing.T) {
 		agSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusTooManyRequests)
 		}))
