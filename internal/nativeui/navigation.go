@@ -11,17 +11,25 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/updates"
 )
 
-// 数字快捷键沿用原来的页面顺序，可选的侧栏入口不占用快捷键。
-var navigation = []string{"overview", "accounts", "models", "customize", "sessions", "usage", "activity", "backup"}
+var navigation = kit.DefaultSidebar()
+var navigationKeys = []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9, ui.KeyComma}
+
+func (w *window) hiddenPages(order []string) []*route {
+	var hidden []*route
+	for _, id := range navigation {
+		if r := w.lookup(id); r != nil && !slices.Contains(order, id) {
+			hidden = append(hidden, r)
+		}
+	}
+	return hidden
+}
 
 func (w *window) sidebarItems() []string {
-	items := make([]string, 0, len(navigation)+1)
-	for _, id := range navigation {
+	order := w.root.Sidebar.Get()
+	items := make([]string, 0, len(order))
+	for _, id := range order {
 		if w.lookup(id) != nil {
 			items = append(items, id)
-		}
-		if id == "accounts" && w.root.PasswordBookPinned.Get() && w.lookup("passwords") != nil {
-			items = append(items, "passwords")
 		}
 	}
 	return items
@@ -48,7 +56,7 @@ func (w *window) sidebar() {
 			return s.Of(s.Width(228-136*f), s.Padding(0, 12+4*f, 16))
 		})).Children(func() {
 		ui.Row().DragWindow().Style(s.NoShrink(true), s.Height(func() s.Length { return s.Px(max(40, bar.Get().Height)) }))
-		ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.ScrollView().KeepScrollbars(true).Style(s.Shrink(1), s.MinHeight(0)).Children(func() {
 			w.brand(progress)
 			ui.Box().Style(s.Height(18))
 			sideRule()
@@ -63,6 +71,12 @@ func (w *window) sidebar() {
 				})
 			})
 		})
+		// 短窗口也能直接找回隐藏页面，不必先滚到导航列表底部。
+		ui.Show(func() bool { return len(w.hiddenPages(w.root.Sidebar.Get())) > 0 }, func() {
+			ui.Box().Style(s.Height(4), s.NoShrink(true))
+			w.navItem(&route{id: "more", label: "sidebarMore", icon: "ellipsis"}, false, progress)
+		})
+		kit.Spacer()
 		w.footer(progress)
 		w.collapseHandle(bar, progress)
 	})
@@ -121,8 +135,7 @@ func (w *window) navItem(r *route, small bool, progress *ui.Animated) {
 			return label()
 		}
 		return ""
-	}).
-		OnClick(func() { w.open(r.id) }).Style(s.Height(h), s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Start), s.Gap(12), s.Padding(0, 12),
+	}).Style(s.Height(h), s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Start), s.Gap(12), s.Padding(0, 12),
 		s.Radius(10), s.FontSize(font), s.FontWeight(s.Medium), s.TextColor(s.LightDark(s.Hex("#334155"), s.Hex("#cbd5e1"))), colors,
 		s.Dynamic(func() s.Attr {
 			if active() {
@@ -140,13 +153,28 @@ func (w *window) navItem(r *route, small bool, progress *ui.Animated) {
 			}
 			return s.LightDark(s.Hex("#334155"), s.Hex("#cbd5e1"))
 		}))
-	if r.id == "settings" {
+	if r.id == "more" {
+		btn.Menu(func(m *ui.Menu) {
+			for _, page := range w.hiddenPages(w.root.Sidebar.Peek()) {
+				m.Item(w.label(page.label)()).Checked(w.active.Peek().id == page.id).OnClick(func() { w.open(page.id) })
+			}
+		})
+	} else {
+		btn.OnClick(func() { w.open(r.id) })
+	}
+	if r.id == "settings" || r.id == "more" {
 		btn.Style(s.Background(func() s.Color {
 			if active() {
 				return kit.Colors().Container
 			}
 			return s.Transparent
 		}))
+	} else if !small {
+		ui.Watch(active, func(selected, _ bool) {
+			if selected {
+				btn.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
+			}
+		})
 	}
 	hovered, focused, pressed := ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false)
 	btn.OnHover(hovered.Set).OnFocus(focused.Set).OnPress(pressed.Set).Children(func() {
@@ -200,11 +228,15 @@ func (w *window) footer(progress *ui.Animated) {
 
 func (w *window) currentGroup() string {
 	r := w.active.Get()
-	if r.id == "passwords" && w.root.PasswordBookPinned.Get() {
-		return r.id
+	if modal := w.modal.Get(); modal != nil && modal.id == "browsers" && w.root.SidebarPinned(modal.id) {
+		return modal.id
 	}
-	if r.parent != "" {
-		return r.parent
+	id := r.id
+	if r.parent != "" && !w.root.SidebarPinned(id) {
+		id = r.parent
 	}
-	return r.id
+	if slices.Contains(navigation, id) && !w.root.SidebarPinned(id) {
+		return "more"
+	}
+	return id
 }

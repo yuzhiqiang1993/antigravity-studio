@@ -2,6 +2,7 @@
 package nativeui
 
 import (
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -66,7 +67,7 @@ func mount(svc *service.StudioService, bus *service.EventBus, privacy *atomic.Bo
 	w.root = kit.NewPage(svc, bus, w.lang.Peek(), false, w.open)
 	if prefs != nil {
 		w.root.Prefs = prefs
-		w.root.PasswordBookPinned = ui.NewSignal(prefs.PasswordBookPinned)
+		w.root.Sidebar = ui.NewSignalFunc(kit.SidebarLayout(*prefs), slices.Equal[[]string])
 		w.root.SavePreferences = func() {
 			next := *prefs
 			w.root.Load("preferences", func() error {
@@ -126,8 +127,7 @@ func (w *window) workspace(size ui.Reader[ui.Size]) {
 				last, w.currentPage = p, p
 				p.PrivacyScale = scale
 				p.ContentWidth = func() float32 { return max(0, size.Get().Width-2*inset) }
-				p.Prefs, p.SavePreferences = w.root.Prefs, w.root.SavePreferences
-				p.PasswordBookPinned = w.root.PasswordBookPinned
+				p.SharePreferences(w.root)
 				p.Destination, p.Jump = w.destination, w.jump
 				p.Network, p.NetworkVisible = w.network, w.showingNetwork
 				p.NetworkView = func(section *kit.Page) { w.networkMonitor.View(section) }
@@ -271,8 +271,7 @@ func (w *window) observeActivation() {
 
 func (w *window) shortcuts() {
 	c := ui.Current()
-	keys := []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9, ui.KeyComma}
-	for i, key := range keys {
+	for i, key := range navigationKeys {
 		ui.Shortcut(ui.Cmd, key, func() {
 			if c.FocusTakesText() || w.modal.Peek() != nil {
 				return

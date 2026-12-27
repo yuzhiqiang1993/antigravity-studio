@@ -42,6 +42,7 @@ func (w *window) dialogs(frame ui.Element) {
 			}
 			ui.DynamicOn(w.identity, func(id identity) {
 				p := kit.NewPage(w.svc, w.bus, id.lang, id.private, w.open)
+				p.SharePreferences(w.root)
 				w.dialogPage = p
 				ui.OnCleanup(func() {
 					if w.dialogPage == p {
@@ -72,6 +73,7 @@ func (w *window) dialogPanel(p *kit.Page, r *route, panel ui.Element) {
 		width = 1040
 	case "browsers":
 		width = 840
+		title = "browserDialogTitle"
 	case "updates":
 		if w.required.Peek() {
 			title = "updateDialogRequiredTitle"
@@ -104,6 +106,9 @@ func (w *window) dialogPanel(p *kit.Page, r *route, panel ui.Element) {
 		}
 		ui.Text(p.T(title)).Style(s.FontWeight(s.Bold), s.FontSize(16), s.When(r.id == "guide", s.FontSize(19)))
 		kit.Spacer()
+		if r.id == "browsers" {
+			p.SidebarPinButton("browsers")
+		}
 		kit.IconButton("x", p.T("commonClose"), w.requestClose).Hidden(w.required)
 	})
 	r.view(p)

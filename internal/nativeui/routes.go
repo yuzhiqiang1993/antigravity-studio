@@ -43,7 +43,7 @@ func View(svc *service.StudioService, bus *service.EventBus, privacy *atomic.Boo
 }
 
 func routes() []route {
-	return []route{
+	pages := []route{
 		{"overview", "navOverview", "layout-grid", "", overview.View},
 		{"accounts", "navAccounts", "users", "", func(p *kit.Page) { p.QuotaEntry = usage.QuotaEntry; accounts.View(p) }},
 		{"passwords", "vaultNav", "key-round", "accounts", accounts.Passwords},
@@ -58,11 +58,14 @@ func routes() []route {
 		{"guide", "sidebarGuideTrigger", "sparkles", "", guide.View},
 		{"updates", "announcementBadgeRelease", "circle-arrow-down", "", updates.View},
 		{"settings", "navSettings", "settings", "", settingsView(false)},
-		{"browsers", "browserDialogTitle", "globe", "accounts", browsers.View},
+		{"browsers", "browserEntryPillLabel", "globe", "accounts", browsers.View},
 		{"relay", "accountsRelayConfigTitle", "waypoints", "accounts", relay.View},
 		{"composer", "composerHudHeaderLabel", "monitor", "customize", composer.View},
 		{"experiments", "settingsExperimentsTab", "panels-top-left", "customize", experiments.View},
 	}
+	return append(pages, route{"sidebar", "sidebarCustomize", "panel-left", "settings", func(p *kit.Page) {
+		sidebarEditor(p, pages)
+	}})
 }
 
 func settingsView(networkFirst bool) func(*kit.Page) {
