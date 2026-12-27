@@ -113,10 +113,10 @@ func (b *vaultView) mount() {
 		}
 	})
 	b.Header("vaultTitle", nil, func() {
-		ui.Show(func() bool { return !b.PasswordBookPinned.Get() }, func() {
+		ui.Show(func() bool { return !b.SidebarPinned("passwords") }, func() {
 			kit.DialogOutlineButton(b.T("navAccounts"), "arrow-left", func() { b.Navigate("accounts") })
 		})
-		b.pinButton()
+		b.SidebarPinButton("passwords")
 		ui.Show(b.ready.Get, func() {
 			ui.Dynamic(func() {
 				key, icon := "privacyModeOff", "eye"
@@ -144,20 +144,6 @@ func (b *vaultView) mount() {
 		if !b.window.WindowHidden().Peek() {
 			b.openBook("")
 		}
-	})
-}
-
-func (b *vaultView) pinButton() {
-	ui.DynamicOn(b.PasswordBookPinned.Get, func(pinned bool) {
-		key := "vaultPinSidebar"
-		if pinned {
-			key = "vaultUnpinSidebar"
-		}
-		kit.DialogOutlineButton(b.T(key), "pin", func() {
-			b.Prefs.PasswordBookPinned = !pinned
-			b.PasswordBookPinned.Set(!pinned)
-			b.SavePreferences()
-		}).Style(s.Height(30), s.When(pinned, kit.StatusTone(s.Palette.Accent)))
 	})
 }
 

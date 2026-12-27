@@ -70,6 +70,13 @@ func (e *editor) appearance() {
 		})
 		e.flag("zap", "settingsReduceMotion", "settingsReduceMotionDescription", func(c *model.AppConfig) *bool { return &c.ReduceMotion }, nil, false)
 	})
+	title := e.T("sidebarCustomize")
+	ui.ButtonBase().Label(title).OnClick(e.navigate("sidebar")).Style(kit.DialogSoftCardStyle, s.Align(s.Center),
+		s.Padding(12, 16), s.Gap(12), s.Hover(s.Background(s.Palette.Accent.Alpha(.09)))).Children(func() {
+		kit.Icon("panel-left", 16).Style(s.TextColor(variantText))
+		textPair(title, e.T("sidebarDescription"))
+		kit.Icon("chevron-right", 16).Style(s.TextColor(variantText))
+	})
 }
 
 func palette(raw string) string {

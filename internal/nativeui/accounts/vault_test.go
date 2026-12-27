@@ -109,10 +109,25 @@ func TestVaultAccountEntrypoints(t *testing.T) {
 	if !tt.HasText(title) {
 		t.Fatal("未固定时应显示账号页入口")
 	}
-	v.PasswordBookPinned.Set(true)
+	v.SetSidebarPinned("passwords", true)
 	tt.Advance(300 * time.Millisecond)
 	if tt.HasText(title) || !tt.HasText(v.T("browserEntryPillLabel")) {
 		t.Fatal("固定后只应隐藏密码本入口")
+	}
+	v.SetSidebarPinned("browsers", true)
+	tt.Advance(300 * time.Millisecond)
+	if tt.HasText(v.T("browserEntryPillLabel")) || tt.HasText(title) {
+		t.Fatal("两个入口均已固定时仍有重复入口")
+	}
+	v.profiles.Set(browserCounts{running: 2})
+	tt.Advance(300 * time.Millisecond)
+	if _, ok := tt.Find(v.T("browserTopBarCloseAllTooltip", "count", "2")); !ok {
+		t.Fatal("固定浏览器入口后丢失批量关闭能力")
+	}
+	v.SetSidebarPinned("browsers", false)
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasText(v.T("browserEntryPillLabel")) || tt.HasText(title) {
+		t.Fatal("取消固定浏览器入口后未恢复")
 	}
 	e := v.data.Peek().accounts[0]
 	var target kit.Destination

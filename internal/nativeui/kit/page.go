@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -17,10 +18,10 @@ import (
 // Page 的 UI 状态仅在主线程读写。Lang 和 Private 随视图挂载固定，避免后台持有响应式对象。
 type Page struct {
 	Destination
-	Prefs              *store.DesktopPreferences
-	SavePreferences    func()
-	PasswordBookPinned *ui.Signal[bool]
-	BeforeLeave        func(func())
+	Prefs           *store.DesktopPreferences
+	SavePreferences func()
+	Sidebar         *ui.Signal[[]string]
+	BeforeLeave     func(func())
 	// 只在同一路由切换隐私时交接本地快照。订阅、任务和控件仍由新页面独立持有。
 	RebindPrivacy  func(*Page)
 	MainScroll     *ui.ScrollState
@@ -92,8 +93,8 @@ func NewPage(svc *service.StudioService, bus *service.EventBus, lang string, pri
 	p := &Page{
 		Svc: svc, Lang: model.NormalizeStudioLanguage(lang), Private: private, Ctx: ctx, Navigate: navigate,
 		Prefs: new(store.DefaultDesktopPreferences()), SavePreferences: func() {},
-		PasswordBookPinned: ui.NewSignal(false),
-		bus:                bus, window: ui.Current(), busy: ui.NewSet[string](), reads: make(map[string]*readTask),
+		Sidebar: ui.NewSignalFunc(DefaultSidebar(), slices.Equal[[]string]),
+		bus:     bus, window: ui.Current(), busy: ui.NewSet[string](), reads: make(map[string]*readTask),
 		confirm: ui.NewSignal[*confirmation](nil),
 	}
 	p.Jump = func(id string, _ Destination) {
@@ -245,8 +246,8 @@ func (p *Page) Confirm(title, detail string, action func()) {
 // Child 给局部视图单独的取消和异步任务作用域。
 func (p *Page) Child() *Page {
 	child := NewPage(p.Svc, p.bus, p.Lang, p.Private, p.Navigate)
-	child.Jump, child.Prefs, child.SavePreferences = p.Jump, p.Prefs, p.SavePreferences
-	child.PasswordBookPinned = p.PasswordBookPinned
+	child.Jump = p.Jump
+	child.SharePreferences(p)
 	child.ContentWidth = p.ContentWidth
 	child.Network, child.NetworkVisible, child.Fullscreen = p.Network, p.NetworkVisible, p.Fullscreen
 	return child

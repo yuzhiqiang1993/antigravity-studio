@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -17,7 +18,7 @@ func TestDesktopPreferencesUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := DefaultDesktopPreferences()
-	if p, err := LoadDesktopPreferences(dir); err != nil || p != want {
+	if p, err := LoadDesktopPreferences(dir); err != nil || !reflect.DeepEqual(p, want) {
 		t.Fatalf("首次使用应返回默认值：%+v %v", p, err)
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
@@ -53,7 +54,7 @@ func TestDesktopPreferencesUpgrade(t *testing.T) {
 	if err := ImportDesktopPreferences(dir); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := LoadDesktopPreferences(dir); err != nil || got != want {
+	if got, err := LoadDesktopPreferences(dir); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("视图偏好不一致：%+v %v", got, err)
 	}
 	var h DesktopAnnouncementHistory
