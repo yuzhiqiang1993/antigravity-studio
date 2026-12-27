@@ -20,7 +20,7 @@ var (
 )
 
 func (w *window) sidebar() {
-	bar := ui.Current().TitleBar()
+	bar := kit.TitleBar()
 	progress := ui.AnimateTo(func() float32 {
 		if w.collapsed.Get() {
 			return 1

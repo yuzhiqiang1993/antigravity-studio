@@ -49,7 +49,7 @@ func IconButton(name, label string, click func()) ui.Element {
 }
 
 func (p *Page) Header(titleKey string, left, right func()) {
-	bar := p.window.TitleBar()
+	bar := TitleBar()
 	pad, height, gap := float32(20), float32(36), 12
 	switch titleKey {
 	case "navOverview":
@@ -80,7 +80,7 @@ func (p *Page) Header(titleKey string, left, right func()) {
 		}
 		if right != nil {
 			Spacer()
-			ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(right)
+			ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true), s.MaxWidth(s.Fill), s.MinWidth(0)).Children(right)
 		}
 	})
 }

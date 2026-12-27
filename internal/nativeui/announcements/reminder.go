@@ -53,12 +53,9 @@ func scrim(backdrop ui.Element) {
 func (b *inbox) reminder(item model.StudioAnnouncement, backdrop, panel ui.Element, closePopup func()) {
 	p := b.p
 	label := p.T("announcementDialogTitle")
-	window, bar := ui.Current().Size(), ui.Current().TitleBar()
 	scrim(backdrop)
-	panel.Label(label).Style(s.Width(600), s.MaxWidth(s.Percent(92)), s.MaxHeight(func() s.Length {
-		h := window.Get().Height
-		return s.Px(max(0, min(.82*h, h-2*bar.Get().Height)))
-	}), s.Radius(24), s.BorderColor(s.Palette.Border), s.BorderWidth(1), s.Overflow(s.Clip),
+	panel.Label(label).Style(s.Width(600), s.MaxWidth(s.Percent(92)), kit.DialogMaxHeight(.82),
+		s.Radius(24), s.BorderColor(s.Palette.Border), s.BorderWidth(1), s.Overflow(s.Clip),
 		s.Background(func() s.Color { return kit.Colors().High }),
 		s.Shadow(s.BoxShadow{Y: 25, Blur: 50, Spread: -12, Color: s.RGBA(0, 0, 0, .28)},
 			s.BoxShadow{Spread: 1, Color: s.Palette.Border.Alpha(.50)}),

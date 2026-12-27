@@ -51,7 +51,7 @@ func (b *inbox) page() {
 
 func (b *inbox) header(size ui.Reader[ui.Size]) {
 	p, c := b.p, ui.Current()
-	bar, window := c.TitleBar(), c.Size()
+	bar, window := kit.TitleBar(), c.Size()
 	unread := func() bool { return b.unread.Get() > 0 }
 	mark := p.T("announcementMarkAllRead")
 	count := func() string { return p.T("announcementUnreadCount", "count", strconv.Itoa(b.unread.Get())) }

@@ -82,15 +82,12 @@ func (w *window) dialogPanel(p *kit.Page, r *route, panel ui.Element) {
 		width = 580
 		title = "welcomeGuideTitle"
 	}
-	size, bar := ui.Current().Size(), ui.Current().TitleBar()
-	panel.Label(p.T(title)).Style(s.Width(width), s.MaxWidth(s.Percent(92)), s.MaxHeight(func() s.Length {
-		h := size.Get().Height
-		cap := float32(.86)
-		if r.id == "guide" {
-			cap = .88
-		}
-		return s.Px(min(h*cap, h-2*bar.Get().Height))
-	}), s.Gap(12), s.When(r.id == "relay" || r.id == "browsers", s.Height(s.Percent(86))), s.Padding(20, 24, 24), s.When(r.id == "guide", s.Padding(20, 0, 0), s.Gap(0)), s.Radius(24), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+	frac := float32(.86)
+	if r.id == "guide" {
+		frac = .88
+	}
+	panel.Label(p.T(title)).Style(s.Width(width), s.MaxWidth(s.Percent(92)), kit.DialogMaxHeight(frac),
+		s.Gap(12), s.When(r.id == "relay" || r.id == "browsers", s.Height(s.Percent(86))), s.Padding(20, 24, 24), s.When(r.id == "guide", s.Padding(20, 0, 0), s.Gap(0)), s.Radius(24), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Background(func() s.Color {
 			if r.id == "guide" {
 				return kit.Colors().Surface
