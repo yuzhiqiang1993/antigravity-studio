@@ -188,6 +188,8 @@ func TestControlPromptCommands(t *testing.T) {
 			}
 		}
 		for id, command := range map[string]string{
+			"settings": "settings get --json", "experiments": "experiments get --json",
+			"pricing": "pricing list --json", "sync": "sync status --json", "network": "network status --json",
 			"models": "models list --query NAME --json", "hud": "hud status --json",
 			"failure": "failure --json", "issue": "issue --id ID --json",
 			"usage": "usage --json", "sessions": "session list --json", "maintenance": "maintenance --json",
@@ -197,6 +199,9 @@ func TestControlPromptCommands(t *testing.T) {
 			if !strings.Contains(prompts[id], "`~/bin/studioctl "+command+"`") {
 				t.Fatalf("%s missing command: %s", id, command)
 			}
+		}
+		if got := PromptTemplateByID("studioctl", language, "pricing"); got.ID != "pricing" || !strings.Contains(got.Prompt, "`studioctl pricing list --json`") {
+			t.Fatalf("PromptTemplateByID failed for pricing: %+v", got)
 		}
 	}
 }

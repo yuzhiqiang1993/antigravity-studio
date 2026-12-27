@@ -106,11 +106,11 @@ func (s *Server) handleAccountMeta(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定要整理的账号")
 		return
 	}
-	if req.Primary == nil && req.Pinned == nil && req.Tags == nil && req.Note == nil && req.Tier == nil {
+	if req.Primary == nil && req.Pinned == nil && req.Disabled == nil && req.Tags == nil && req.Note == nil && req.Tier == nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请选择要修改的账号属性")
 		return
 	}
-	summary, err := service.ApplyControlAccountMeta(s.studioService, req.Target, req.Primary, req.Pinned, req.Tags, req.Note, req.Tier)
+	summary, err := service.ApplyControlAccountMeta(s.studioService, req.Target, req.Primary, req.Pinned, req.Disabled, req.Tags, req.Note, req.Tier)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "ACCOUNT_META_FAILED", err.Error())
 		return
@@ -267,7 +267,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			saved = append(saved, key)
 			return true
 		}
-		writeEnvelope(w, http.StatusBadRequest, Envelope{ErrorCode: key + "_FAILED", Error: err.Error(), Data: responseData(summarizeSettings(s.studioService.GetConfig())), Warnings: savedSettingsWarnings(saved)})
+		writeEnvelope(w, http.StatusBadRequest, Envelope{ErrorCode: key + "_FAILED", Error: err.Error(), Data: responseData(summarizeSettings(s.studioService.GetConfig(), s.dataDir)), Warnings: savedSettingsWarnings(saved)})
 		return false
 	}
 	svc := s.studioService
@@ -307,10 +307,17 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if (req.CatalogAccount != nil || req.ClearCatalogAccount) && !apply("CATALOG_ACCOUNT", service.ApplyControlCatalogSource(svc, "", model.StringOrEmpty(req.CatalogAccount), req.ClearCatalogAccount)) {
 		return
 	}
+	if generalIn, ok := buildGeneralSettingsInput(req); ok && !apply("GENERAL_SETTINGS", service.ApplyControlGeneralSettings(svc, generalIn)) {
+		return
+	}
+	if (req.SidebarOrder != nil || req.PinAccountManager != nil) && !apply("SIDEBAR_PREFERENCES", s.applySidebarPreferences(req.SidebarOrder, req.PinAccountManager)) {
+		return
+	}
 	if len(saved) == 0 {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定设置项，查看设置请使用 settings get")
 		return
 	}
+	service.EmitExternalControlAction(s.studioService, "settings_update", "外部 AI 已更新 Studio 设置", strings.Join(saved, ", "))
 	s.handleSettingsGet(w, r)
 }
 
@@ -336,12 +343,19 @@ func (s *Server) handleOfficialModels(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCompression(w http.ResponseWriter, r *http.Request) {
 	var req compressionRequest
-	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.TargetID) == "" || req.Clear == (req.Enabled != nil || req.TokenThreshold != nil) {
+	hasPatch := req.Enabled != nil || req.MaxTokenLimit != nil || req.TokenThreshold != nil
+	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定压缩策略目标和阈值")
 		return
 	}
+	hasPatch = req.Enabled != nil || req.MaxTokenLimit != nil || req.TokenThreshold != nil
+	if strings.TrimSpace(req.TargetID) == "" || req.Clear == hasPatch {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定压缩策略目标和阈值或工作上限")
+		return
+	}
 	err := service.ApplyControlCompression(s.studioService, service.ControlCompressionInput{
-		TargetType: req.TargetType, TargetID: req.TargetID, Enabled: req.Enabled, TokenThreshold: req.TokenThreshold, Clear: req.Clear,
+		TargetType: req.TargetType, TargetID: req.TargetID, Enabled: req.Enabled,
+		MaxTokenLimit: req.MaxTokenLimit, TokenThreshold: req.TokenThreshold, Clear: req.Clear,
 	})
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "COMPRESSION_FAILED", err.Error())

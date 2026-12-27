@@ -297,7 +297,8 @@ func releasedControlSkill(digest string) bool {
 		"54149e57cae30b0ebd1ef31ce5aee2e7ab6220d340bee9a9e5a1e6448e5129f7", // v1.25.0
 		"1945917c295989432695958ea829bcfd479cf2f108566b1578d1c3668f67bd42", // v1.25.1 (1995932c)
 		"faa0472f16ba9079ad8072a2be891b77d1a5c54fe1470d73ea34388aaa70d7af", // v1.26.0
-		"4bac72905894d7937634f912c7b78e98f58c188d86a75b19c468fc724a7c773c": // f32223c3
+		"4bac72905894d7937634f912c7b78e98f58c188d86a75b19c468fc724a7c773c", // f32223c3
+		"623b3b11bd21a3f3cc4c5531d990224701563a6b1fa8fea431434168984a669f": // pre-v3 control expansion
 		return true
 	}
 	return false
@@ -420,6 +421,19 @@ func BrowserPrompt(cliCmd, language string) model.LocalControlPromptTemplate {
 	}
 }
 
+func PromptTemplateByID(cliCmd, language, id string) model.LocalControlPromptTemplate {
+	all := buildControlPromptTemplates(cliCmd, language)
+	for _, item := range all {
+		if item.ID == id {
+			return item
+		}
+	}
+	if len(all) > 0 {
+		return all[0]
+	}
+	return model.LocalControlPromptTemplate{}
+}
+
 func buildControlPromptTemplates(cliCmd, language string) []model.LocalControlPromptTemplate {
 	start, end := msgPromptPrefix.Text(language), msgPromptSuffix.Text(language)
 	template := func(id string, title, prompt model.LocalizedMessage) model.LocalControlPromptTemplate {
@@ -436,19 +450,24 @@ func buildControlPromptTemplates(cliCmd, language string) []model.LocalControlPr
 	return []model.LocalControlPromptTemplate{
 		template("universal", msgUniversalTitle, msgUniversalPrompt),
 		template("onboarding", msgOnboardingTitle, msgOnboardingPrompt),
+		template("settings", msgSettingsTitle, msgSettingsPrompt),
 		template("models", msgModelsTitle, msgModelsPrompt),
-		template("hud", msgHUDTitle, msgHUDPrompt),
-		template("failure", msgFailureTitle, msgFailurePrompt),
-		template("issue", msgIssueTitle, msgIssuePrompt),
-		template("theme", msgThemeTitle, msgThemePrompt),
 		template("byok", msgBYOKTitle, msgBYOKPrompt),
-		template("doctor", msgDoctorTitle, msgDoctorPrompt),
-		template("verify", msgVerifyTitle, msgVerifyPrompt),
+		template("pricing", msgPricingTitle, msgPricingPrompt),
+		template("hud", msgHUDTitle, msgHUDPrompt),
+		template("experiments", msgExperimentsTitle, msgExperimentsPrompt),
+		template("theme", msgThemeTitle, msgThemePrompt),
 		template("account", msgAccountTitle, msgAccountPrompt),
 		template("proxy", msgProxyTitle, msgProxyPrompt),
+		template("network", msgNetworkTitle, msgNetworkPrompt),
 		BrowserPrompt(cliCmd, language),
+		template("sync", msgSyncTitle, msgSyncPrompt),
 		template("usage", msgUsageTitle, msgUsagePrompt),
 		template("sessions", msgSessionsTitle, msgSessionsPrompt),
+		template("failure", msgFailureTitle, msgFailurePrompt),
+		template("doctor", msgDoctorTitle, msgDoctorPrompt),
+		template("verify", msgVerifyTitle, msgVerifyPrompt),
 		template("maintenance", msgMaintenanceTitle, msgMaintenancePrompt),
+		template("issue", msgIssueTitle, msgIssuePrompt),
 	}
 }

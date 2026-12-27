@@ -149,3 +149,7 @@ func DesktopSetPasswordProxy(s *StudioService, ctx context.Context, e PasswordEn
 func DesktopBrowserPrompt(lang string) model.LocalControlPromptTemplate {
 	return controlplane.BrowserPrompt("studioctl", lang)
 }
+
+func DesktopControlPrompt(lang, id string) model.LocalControlPromptTemplate {
+	return controlplane.PromptTemplateByID("studioctl", lang, id)
+}

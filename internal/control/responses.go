@@ -19,11 +19,18 @@ type controlResponse interface {
 		usageResponse | sessionsResponse | accountCheckResponse | handoffResponse | maintenanceResponse | verifyResponse |
 		[]model.ControlHostSummary |
 		[]model.ControlBYOKProviderSummary | *model.ControlBYOKUpsertResult | *model.TestModelResult |
+		model.ControlBYOKModelSummary | []model.ModelTestResult |
 		model.ThemeValidationReport | model.ThemePackActionResult | model.ThemeExportToAppResult |
 		model.ThemeActivateHostResult | model.CommunityThemeCatalog |
 		model.BrowserEnvironmentSnapshot | model.ManagedBrowserProfile | model.ExternalURLOpenResult |
 		model.CustomBrowserEntry | browserCloseResponse | browserClearCacheResponse |
-		map[string]string | map[string]bool | officialModelsResponse | issueDraftResponse | []map[string]string
+		map[string]string | map[string]bool | officialModelsResponse | issueDraftResponse | []map[string]string |
+		accountTagsResponse | accountCleanResponse | hostLaunchPreviewResponse | modelsSyncResponse |
+		pricingResponse | networkStatusResponse | gatewayPortResponse | nodeCheckControlResponse |
+		syncStatusResponse | syncTargetTestResponse | syncExecuteResponse |
+		quotaValueControlResponse | latencyControlResponse |
+		sessionSubagentsResponse | sessionTitlesResponse | sessionMoveResponse | sessionDeleteResponse | workspaceImportResponse |
+		announcementsControlResponse | updateControlResponse | activityClearResponse | systemPerfResponse
 }
 
 func responseData[T controlResponse](value T) json.RawMessage {
@@ -60,7 +67,7 @@ type issueDraftResponse struct {
 }
 
 // 旧版本会忽略新的写入条件，不能只按产品版本判断是否支持。
-const controlProtocol = 2
+const controlProtocol = 3
 
 type pingResponse struct {
 	Protocol  int    `json:"control_protocol"`
@@ -71,8 +78,10 @@ type pingResponse struct {
 }
 
 type accountsResponse struct {
-	Accounts []model.ControlAccountSummary `json:"accounts"`
-	Relay    model.AccountPoolRelayConfig  `json:"relay_config"`
+	Accounts   []model.ControlAccountSummary `json:"accounts"`
+	Relay      model.AccountPoolRelayConfig  `json:"relay_config"`
+	CustomTags []string                      `json:"custom_tags,omitempty"`
+	PoolQuota  *model.ComposerHUDPoolQuota   `json:"pool_quota,omitempty"`
 }
 
 type hostToggleResponse struct {
@@ -102,9 +111,15 @@ type hudResponse struct {
 	PendingRestart *[]string               `json:"pending_restart_hosts,omitempty"`
 }
 
+type experimentCatalogEntry struct {
+	model.HostExperimentCatalogItem
+	Enabled bool `json:"enabled"`
+}
+
 type experimentsResponse struct {
-	Config model.HostExperimentsConfig `json:"config"`
-	Status model.HostExperimentsStatus `json:"status"`
+	Config  model.HostExperimentsConfig `json:"config"`
+	Status  model.HostExperimentsStatus `json:"status"`
+	Catalog []experimentCatalogEntry    `json:"catalog,omitempty"`
 }
 
 type themesListResponse struct {

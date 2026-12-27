@@ -111,6 +111,20 @@ func RunCLI(args []string, stdout, stderr io.Writer, stdin io.Reader, clientOpts
 		return cctx.cmdBrowser(rest)
 	case "proxy":
 		return cctx.cmdProxy(rest)
+	case "network":
+		return cctx.cmdNetwork(rest)
+	case "sync":
+		return cctx.cmdSync(rest)
+	case "pricing":
+		return cctx.cmdPricing(rest)
+	case "announcements":
+		return cctx.cmdAnnouncements(rest)
+	case "update", "updates":
+		return cctx.cmdUpdate(rest)
+	case "activity":
+		return cctx.cmdActivity(rest)
+	case "system":
+		return cctx.cmdSystem(rest)
 	case "settings":
 		return cctx.cmdSettings(rest)
 	case "models":
@@ -158,7 +172,10 @@ func isHelpToken(s string) bool {
 }
 
 func printRootHelp(w io.Writer) {
-	fmt.Fprint(w, `studioctl - Antigravity Studio 本机 AI / 命令行控制工具
+	fmt.Fprint(w, rootHelpText)
+}
+
+const rootHelpText = `studioctl - Antigravity Studio 本机 AI / 命令行控制工具
 
 用法:
   studioctl <命令> [子命令] [参数] [--json]
@@ -174,13 +191,18 @@ func printRootHelp(w io.Writer) {
   issue                预览脱敏反馈，不会发布 [--id ID] 或 --title TEXT (--body TEXT|--body-file PATH|--body-stdin) [--repo studio|themes]
   verify               查指定客户端实际成功请求与脱敏执行账号 --host HOST [--model ID] [--since 毫秒]
   maintenance          本机维护检查 [--storage | --preview-sync | --check-update | --open-update]
-  usage                用量、费用与时延 [--days 1|7|30] [--host HOST] [--model ID]
+  usage                用量、费用、套餐估值与模型延迟 [--days 1|7|30] [--host HOST] [--model ID] | quota-value [--refresh] | latency [...]
   session projects     列出可接力的本机项目
   session handoff <id> 预览跨端接力 --to app|cli [--project ID]，经同意再加 --confirm
   session list         查找会话 [--query TEXT] [--host HOST] [--days N]
   session set <id>     整理一条会话 --pin | --unpin | --title TEXT
-  account              账号登录、查看额度与多账号池调度:
-    list               列出脱敏账号与 5h/周额度
+  session subagents    查看指定会话的子代理谱系与开销分摊 <id>
+  session generate-title 用 AI 为会话生成候选标题 <id>
+  session move <id>    迁移会话工作区 --workspace /path --confirm
+  session delete <ids> 永久删除指定会话 --confirm
+  session workspace-import 扫描或导入 .code-workspace 到 App 原生项目 --path PATH [--apply --confirm]
+  account              账号登录、标签、查看额度与多账号池调度:
+    list               列出脱敏账号、全局标签、池聚合余量与 5h/周额度
     check <id|email>   核对账号与模型 [--model ID]
     login              启动 Google OAuth 登录 [--wait 120] [--no-browser]
     login-status       查询当前 OAuth 授权状态
@@ -191,22 +213,53 @@ func printRootHelp(w io.Writer) {
     proxy clear        清除账号专属代理 <id|email>
     proxy test         探测账号专属代理，不保存
     switch             切换共享登录 <id|email> --confirm [--ide] [--app] [--restart-ide] [--restart-app] [--restart-vscode]
-    meta               整理账号 <id|email> [--primary] [--pin|--unpin] [--tags a,b] [--note TEXT] [--tier 5x|20x|auto]
+    meta               整理账号 <id|email> [--primary] [--pin|--unpin] [--enable|--disable] [--tags a,b] [--note TEXT] [--tier 5x|20x|auto]
+    tags               全局自定义标签管理 <list|create|rename|delete>
+    sync-host          立即同步当前宿主登录账号
+    clean-invalid      预览或清理失效账号 [--confirm]
     quota              刷新额度 --target id|email 或 --all，或调整自动刷新 [--enable|--disable] [--active N] [--background N] [--idle|--no-idle]
     delete <id|email>  移除账号（需 --confirm）
   proxy                全局出站代理:
     set                [--test] [--username U] [--password-env NAME|--password-stdin] [--clear-auth] [--mode auto|direct|system|manual] [--protocol http|socks5] [--host H] [--port N] [--fallback|--no-fallback]
     test               探测尚未保存的全局代理
-  settings get         查看起名、提示词优化、子代理、审查、目录、压缩、代理和刷新设置
-  settings             局部更新 [--title-model ID] [--hud-model ID] [--subagent-mode MODE --subagent-model ID]
+  network              网络状态、地区探测、网关端口与节点体检:
+    status             查看网关、路由检查 [--probe] [--regions] [--account-egress]
+    gateway-port <p>   修改本地网关监听端口并重启 --confirm
+    node-check         节点体检 <status|start|cancel>
+  pricing              自定义模型计价规则与参考费率目录:
+    list               查看已有计价覆盖与检索参考目录 [--query TEXT]
+    set <target_key>   设置覆盖 --mode alias|custom|free [--alias-key K | --input N --output N ...]
+    clear <target_key> 恢复默认计价
+  sync                 端到端加密云/本地同步配置与执行:
+    status|preview     查看同步状态或预览双端差异
+    scope              配置同步范围 [--accounts=true|false] [--byok=true|false] [--proxy=true|false] [--browser=true|false]
+    target             配置或测试同步存储目标（密钥/口令仅走 --secret-env / --passphrase-env）
+    run                执行双向同步 [--byok-conflict use_remote|use_local] [--browser-conflict ...] --confirm
+  announcements        查看 Studio 公告与官方 Gemini 重置摘要 [--fresh]
+  update               检查/下载/忽略更新 <status|check|download|cancel|ignore|clear-ignore|open>
+  activity clear       永久清空本机历史活动日志 --confirm
+  system               性能快照与内存回收 <perf|gc>
+  settings get         查看全部通用、外观动效、托盘、通知、日志、侧栏、策略、目录、压缩、代理和刷新设置
+  settings             局部更新 [--language LANG] [--reduce-motion=true|false] [--notifications=true|false]
+                       [--auto-check-update=true|false] [--auto-download-update=true|false] [--developer-mode=true|false]
+                       [--lightweight-mode=true|false] [--session-refresh N] [--activity-auto-scroll=true|false]
+                       [--collect-non-chat=true|false] [--activity-persistence=true|false] [--activity-retention 1..30]
+                       [--community-share=true|false] [--custom-pricing-path PATH] [--host-proxy-env=true|false]
+                       [--tray-icon-only=true|false] [--tray-style compact|labeled] [--tray-sessions/duration/tps/model=true|false]
+                       [--sidebar-order overview,accounts,...] [--pin-account-manager=true|false]
+                       [--title-model ID] [--hud-model ID] [--subagent-mode MODE --subagent-model ID]
                        [--role research --subagent-mode MODE --subagent-model ID] [--role research --remove-rule]
-                       [--guardian-mode MODE --guardian-model ID] [--catalog-host HOST] [--catalog-account ID]
-  models               官方模型启停与已有压缩阈值:
+                       [--guardian-mode MODE --guardian-model ID] [--host HOST --host-path PATH | --host-launch-args ARGS | --host-exclude-injections ...]
+                       [--catalog-host HOST] [--catalog-account ID]
+  models               官方模型目录同步、启停与压缩策略:
     list               按显示名或 ID 核对本机模型目录 [--query NAME]
+    sync               刷新官方模型目录 [--retry]
     official           --enable|--disable --id model1,model2
-    compression        --target-type T --target-id ID [--enable|--disable] [--threshold N] [--clear]
+    compression        --target-type T --target-id ID [--enable|--disable] [--max-limit N] [--threshold N] [--clear]
   host                 四个宿主（app / ide / vscode / cli / all）中枢接入与控制:
-    status             扫描宿主安装、接管与冲突状态 [--fresh]
+    status             扫描宿主安装、接管、版本与冲突状态 [--fresh] [--versions]
+    launch-preview <h> 查看宿主自动注入参数、代理透传与可选启动校验 [--verify]
+    migrate-env        迁移冲突的外部共享代理环境变量 --confirm
     connect <host>     接入中枢代理
     disconnect <host>  断开接管恢复直连
     start <host>       启动宿主（含启动前节点与目录预检，可传 --skip-preflight）
@@ -215,17 +268,18 @@ func printRootHelp(w io.Writer) {
     clear-local-key app 清除 App 本地 Gemini API Key 冲突（需 --confirm）
   hud                  宿主界面增强 (Composer HUD):
     status             查看 HUD 配置与各端注入状态
-    tune               仅调整偏好 [--size 75..150] [--speed 50..200] [--stages 30,70|default] [--show|--hide] [--reset] [--file-actions=false]
+    tune               调整精灵、提示词优化器（模型/指令/快捷键/上下文）、下一句预测、侧栏额度卡与文件操作偏好
     enable             开启自动注入与调试端口 --host all|app|ide|vscode [--optimize-model <id>]
     disable            关闭自动注入并卸载注入 --host all|app|ide|vscode
-  experiments          宿主实验标志覆写:
-    get                查看当前覆写配置与拦截统计
-    set                更新覆写 [--enable|--disable] [--flag key=true] [--remove key] [--replace]
+  experiments          宿主实验标志覆写（含 28 项内置目录）:
+    get                查看当前覆写配置、拦截统计与全部 28 项内置实验目录
+    set                更新覆写 [--enable|--disable] [--item id=true|false] [--flag key=true] [--remove key] [--replace] [--enable-all|--disable-all]
   byok                 第三方与本地自定义模型管理:
     presets            查看内置 30+ 服务商预设 ID、协议与默认地址
     list               查看已配置 BYOK 服务商与模型（API Key 自动脱敏）
-    add                一键添加/更新服务商及模型（支持 --preset / --api-key-stdin / --api-key-env / --models / --auto-fetch / --test）
-    test <target>      测试指定 provider_id / binding_id / model_id [--tools] [--stream]
+    add                一键添加/更新服务商及模型（支持 --preset / --enable|--disable / 端点与超时 / --models / --auto-fetch / --test）
+    model              单模型精细配置与删除 <update <binding_id> ... | remove <binding_id> --confirm>
+    test <target>      测试指定 provider_id / binding_id / model_id [--tools] [--stream] [--fast] [--all]
     toggle <binding>   切换单个自定义模型启停
     remove <provider>  删除服务商及其模型（需 --confirm）
   theme                Studio 外观与 Antigravity 宿主主题管理（兼容 /theme 规范）:
@@ -254,5 +308,4 @@ func printRootHelp(w io.Writer) {
     custom add|remove  登记或移除自定义/便携版浏览器可执行路径 [--name N --path PATH --engine chromium|gecko|generic]
     root               修改或重置托管环境存储根目录 [--dir PATH | --reset]
   mcp                  以 stdio MCP Server 模式运行（供无终端 AI 客户端接入）
-`)
-}
+`

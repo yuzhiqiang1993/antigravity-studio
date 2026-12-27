@@ -40,6 +40,11 @@ type sessionSummary struct {
 func (c *cliContext) cmdSession(args []string) int {
 	const usage = `studioctl session list [--query TEXT] [--host app|ide|vscode|cli] [--days N]
 studioctl session set <id> (--pin | --unpin | --title TEXT)
+studioctl session subagents <id>
+studioctl session generate-title <id> [--rejected t1,t2]
+studioctl session move <id> --workspace /path/to/dir --confirm
+studioctl session delete <id1[,id2]> --confirm
+studioctl session workspace-import --path /path/to/workspace [--apply --confirm]
 studioctl session projects
 studioctl session handoff <id> --to cli|app [--project ID] [--confirm]
 默认仅预览。app 指 App、IDE 和 VS Code 共享库，有项目时需指定项目 ID。
@@ -85,6 +90,8 @@ studioctl session handoff <id> --to cli|app [--project ID] [--confirm]
 			return c.emitArgError(usage)
 		}
 		return postAndEmit(c, pathSessionSet, req)
+	case "subagents", "generate-title", "move", "delete", "workspace-import":
+		return c.cmdSessionExtra(args[0], args[1:], usage)
 	default:
 		return c.emitArgError(usage)
 	}

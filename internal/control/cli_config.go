@@ -87,6 +87,8 @@ func (c *cliContext) cmdAccountMeta(args []string) int {
 	primary := fs.Bool("primary", false, "设为主号")
 	pin := fs.Bool("pin", false, "置顶")
 	unpin := fs.Bool("unpin", false, "取消置顶")
+	enable := fs.Bool("enable", false, "启用账号")
+	disable := fs.Bool("disable", false, "手动禁用账号")
 	tags := fs.String("tags", "", "替换标签，逗号分隔；传空字符串可清空")
 	note := fs.String("note", "", "替换备注；传空字符串可清空")
 	tier := fs.String("tier", "", "Ultra 档位: 5x | 20x | auto")
@@ -108,6 +110,14 @@ func (c *cliContext) cmdAccountMeta(args []string) int {
 		req.Pinned = new(true)
 	} else if *unpin {
 		req.Pinned = new(false)
+	}
+	if *enable && *disable {
+		return c.emitArgError("--enable 与 --disable 不能同时指定")
+	}
+	if *disable {
+		req.Disabled = new(true)
+	} else if *enable {
+		req.Disabled = new(false)
 	}
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
@@ -237,6 +247,7 @@ func (c *cliContext) cmdSettings(args []string) int {
 	catalogHost := fs.String("catalog-host", "", "官方目录宿主")
 	catalogAccount := fs.String("catalog-account", "", "官方目录账号")
 	clearCatalog := fs.Bool("clear-catalog-account", false, "官方目录跟随宿主当前账号")
+	general := bindGeneralSettingsFlags(fs)
 	seen := map[string]bool{}
 	if err := fs.Parse(args); err != nil {
 		return c.emitFlagError(err)
@@ -273,7 +284,7 @@ func (c *cliContext) cmdSettings(args []string) int {
 			req.Guardian.ModelID = guardianModel
 		}
 	}
-	if seen["host"] || seen["host-path"] || *clearHost {
+	if seen["host-path"] || *clearHost || (seen["host"] && !seen["host-launch-args"] && !*general.clearHostArgs && !seen["host-exclude-injections"]) {
 		req.HostPath = &hostPathRequest{Host: *host, Path: *hostPath, Clear: *clearHost}
 	}
 	if seen["catalog-host"] {
@@ -282,16 +293,19 @@ func (c *cliContext) cmdSettings(args []string) int {
 	if seen["catalog-account"] {
 		req.CatalogAccount = catalogAccount
 	}
+	general.apply(&req, seen, *host)
 	return postAndEmit(c, pathSettings, req)
 }
 
 func (c *cliContext) cmdModels(args []string) int {
 	if len(args) == 0 {
-		return c.emitArgError("用法: studioctl models <list|official|compression> [参数]")
+		return c.emitArgError("用法: studioctl models <list|sync|official|compression> [参数]")
 	}
 	switch strings.ToLower(args[0]) {
 	case "list":
 		return c.cmdModelsList(args[1:])
+	case "sync":
+		return c.cmdModelsSync(args[1:])
 	case "official":
 		fs := newQuietFlagSet("models official")
 		enable := fs.Bool("enable", false, "启用")
@@ -310,6 +324,7 @@ func (c *cliContext) cmdModels(args []string) int {
 		targetID := fs.String("target-id", "", "策略目标 ID")
 		enable := fs.Bool("enable", false, "开启")
 		disable := fs.Bool("disable", false, "关闭")
+		maxLimit := fs.Int64("max-limit", -1, "工作上限 max_token_limit")
 		threshold := fs.Int64("threshold", -1, "token 阈值")
 		clear := fs.Bool("clear", false, "移除该目标的压缩策略")
 		if err := fs.Parse(args[1:]); err != nil {
@@ -323,6 +338,9 @@ func (c *cliContext) cmdModels(args []string) int {
 			req.Enabled = new(true)
 		} else if *disable {
 			req.Enabled = new(false)
+		}
+		if *maxLimit >= 0 {
+			req.MaxTokenLimit = maxLimit
 		}
 		if *threshold >= 0 {
 			req.TokenThreshold = threshold

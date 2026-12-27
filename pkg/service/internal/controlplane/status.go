@@ -199,15 +199,25 @@ func toControlBYOKModelSummary(b model.ProviderModelBinding) model.ControlBYOKMo
 		}
 	}
 	reasoning := b.Capabilities.Reasoning.Supported != nil && *b.Capabilities.Reasoning.Supported
+	var levels []string
+	if len(b.Capabilities.Reasoning.Levels) > 0 {
+		for k := range b.Capabilities.Reasoning.Levels {
+			levels = append(levels, k)
+		}
+		slices.Sort(levels)
+	}
 	return model.ControlBYOKModelSummary{
 		BindingID:       b.BindingID,
 		ProviderModelID: b.ProviderModelID,
 		DisplayName:     b.EffectiveDisplayName(),
+		Vendor:          b.ProviderVendor,
 		Enabled:         b.Enabled,
+		ShowFast:        b.ShowFast,
 		ContextWindow:   b.TokenLimits.ContextWindow,
 		OutputLimit:     b.TokenLimits.OutputTokenLimit,
 		Tools:           b.Capabilities.Tools,
 		Reasoning:       reasoning,
+		ReasoningLevels: levels,
 		Vision:          vision,
 	}
 }
@@ -222,17 +232,23 @@ func toControlBYOKProviderSummary(p model.Provider, models []model.ControlBYOKMo
 		credFile = strings.TrimSpace(*p.CredentialsFile)
 	}
 	return model.ControlBYOKProviderSummary{
-		ID:                 p.ID,
-		Name:               p.Name,
-		Protocol:           p.Protocol,
-		BaseURL:            controlEndpoint(p.BaseURL),
-		Enabled:            p.Enabled,
-		HasAPIKey:          apiKey != "",
-		APIKeyMask:         maskSecretTail(apiKey),
-		HasCredentialsFile: credFile != "",
-		GCPProjectID:       model.StringOrEmpty(p.GCPProjectID),
-		GCPLocation:        model.StringOrEmpty(p.GCPLocation),
-		Models:             models,
+		ID:                        p.ID,
+		Name:                      p.Name,
+		Protocol:                  p.Protocol,
+		BaseURL:                   controlEndpoint(p.BaseURL),
+		Enabled:                   p.Enabled,
+		HasAPIKey:                 apiKey != "",
+		APIKeyMask:                maskSecretTail(apiKey),
+		HasCredentialsFile:        credFile != "",
+		GCPProjectID:              model.StringOrEmpty(p.GCPProjectID),
+		GCPLocation:               model.StringOrEmpty(p.GCPLocation),
+		HasCustomModelsEndpoint:   p.ModelsEndpoint != nil && strings.TrimSpace(*p.ModelsEndpoint) != "",
+		HasCustomGenerateEndpoint: p.GenerateEndpoint != nil && strings.TrimSpace(*p.GenerateEndpoint) != "",
+		ConnectTimeoutMs:          p.ConnectTimeoutMs,
+		RequestTimeoutMs:          p.RequestTimeoutMs,
+		StreamIdleTimeoutMs:       p.StreamIdleTimeoutMs,
+		MaxRetries:                p.MaxRetries,
+		Models:                    models,
 	}
 }
 

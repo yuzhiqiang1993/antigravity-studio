@@ -73,6 +73,12 @@ func (c *cliContext) cmdAccount(args []string) int {
 		return c.cmdAccountSwitch(rest)
 	case "meta":
 		return c.cmdAccountMeta(rest)
+	case "tags":
+		return c.cmdAccountTags(rest)
+	case "sync-host":
+		return c.callAndEmit(http.MethodPost, pathAccountsSyncHost, nil)
+	case "clean-invalid":
+		return c.cmdAccountCleanInvalid(rest)
 	case "quota":
 		return c.cmdAccountQuota(rest)
 	case "delete":
@@ -174,14 +180,26 @@ func (c *cliContext) cmdHost(args []string) int {
 	case "status":
 		fs := newQuietFlagSet("host status")
 		fresh := fs.Bool("fresh", false, "绕过缓存强制重新扫描")
+		versions := fs.Bool("versions", false, "检查四端最新版本")
 		if err := fs.Parse(rest); err != nil {
 			return c.emitFlagError(err)
 		}
-		path := pathHosts
+		q := url.Values{}
 		if *fresh {
-			path += "?fresh=true"
+			q.Set("fresh", "true")
+		}
+		if *versions {
+			q.Set("versions", "true")
+		}
+		path := pathHosts
+		if len(q) > 0 {
+			path += "?" + q.Encode()
 		}
 		return c.callAndEmit(http.MethodGet, path, nil)
+	case "launch-preview":
+		return c.cmdHostLaunchPreview(rest)
+	case "migrate-env":
+		return c.cmdHostMigrateEnv(rest)
 	case "connect", "disconnect":
 		if len(rest) != 1 || strings.HasPrefix(rest[0], "-") || strings.TrimSpace(rest[0]) == "" {
 			return c.emitArgError("请指定一个客户端 app / ide / vscode / cli，全部客户端请显式指定 all")
@@ -280,6 +298,7 @@ func (c *cliContext) cmdHUDTune(args []string) int {
 	hide := fs.Bool("hide", false, "隐藏精灵")
 	reset := fs.Bool("reset", false, "恢复精灵大小、速度和阶段默认值")
 	files := fs.Bool("file-actions", false, "显示文件操作按钮，传 --file-actions=false 隐藏")
+	extra := bindHUDExtraFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return c.emitFlagError(err)
 	}
@@ -287,7 +306,9 @@ func (c *cliContext) cmdHUDTune(args []string) int {
 		return c.emitArgError("HUD 调节参数格式无效，请用 --size、--speed 等选项")
 	}
 	req := enableHUDRequest{ResetPet: *reset}
+	seen := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) {
+		seen[f.Name] = true
 		switch f.Name {
 		case "file-actions":
 			req.ShowFileActions = files
@@ -297,6 +318,7 @@ func (c *cliContext) cmdHUDTune(args []string) int {
 			req.PetSpeed = speed
 		}
 	})
+	extra.apply(&req, seen)
 	if *show && *hide {
 		return c.emitArgError("--show 与 --hide 不能同时指定")
 	}
@@ -347,34 +369,52 @@ func (c *cliContext) cmdExperimentsSet(args []string) int {
 	enable := fs.Bool("enable", false, "启用实验标志覆写")
 	disable := fs.Bool("disable", false, "关闭实验标志覆写")
 	replace := fs.Bool("replace", false, "清空旧覆写并完全替换")
-	var flags, removes multiStringFlag
+	enableAll := fs.Bool("enable-all", false, "开启全部 28 项内置实验特性")
+	disableAll := fs.Bool("disable-all", false, "清空全部实验覆写并恢复默认")
+	var flags, items, removes multiStringFlag
 	fs.Var(&flags, "flag", "覆写项 key=true|false（可重复）")
+	fs.Var(&items, "item", "按内置实验项 ID 开关 id=true|false（可重复）")
 	fs.Var(&removes, "remove", "要移除的标志名（可重复）")
 	if err := fs.Parse(args); err != nil {
 		return c.emitFlagError(err)
 	}
-	overrides := map[string]bool{}
-	for _, entry := range flags {
-		k, v, ok := strings.Cut(entry, "=")
-		if !ok || strings.TrimSpace(k) == "" {
-			return c.emitArgError(fmt.Sprintf("无效的 --flag 格式 %q，应为 key=true 或 key=false", entry))
-		}
-		switch strings.ToLower(strings.TrimSpace(v)) {
-		case "true", "1", "yes", "on":
-			overrides[strings.TrimSpace(k)] = true
-		case "false", "0", "no", "off":
-			overrides[strings.TrimSpace(k)] = false
-		default:
-			return c.emitArgError(fmt.Sprintf("无效的布尔值 %q（在 %q 中）", v, entry))
-		}
+	overrides, err := parseBoolPairs(flags, "--flag")
+	if err != nil {
+		return c.emitArgError(err.Error())
 	}
-	payload := experimentsRequest{Overrides: overrides, Remove: []string(removes), Replace: *replace}
+	itemMap, err := parseBoolPairs(items, "--item")
+	if err != nil {
+		return c.emitArgError(err.Error())
+	}
+	payload := experimentsRequest{
+		Overrides: overrides, Items: itemMap, Remove: []string(removes), Replace: *replace,
+		EnableAll: *enableAll, DisableAll: *disableAll,
+	}
 	if *enable {
 		payload.Enabled = new(true)
 	} else if *disable {
 		payload.Enabled = new(false)
 	}
 	return postAndEmit(c, pathExperiments, payload)
+}
+
+func parseBoolPairs(entries []string, flagName string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, entry := range entries {
+		k, v, ok := strings.Cut(entry, "=")
+		if !ok || strings.TrimSpace(k) == "" {
+			return nil, fmt.Errorf("无效的 %s 格式 %q，应为 key=true 或 key=false", flagName, entry)
+		}
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "true", "1", "yes", "on":
+			out[strings.TrimSpace(k)] = true
+		case "false", "0", "no", "off":
+			out[strings.TrimSpace(k)] = false
+		default:
+			return nil, fmt.Errorf("无效的布尔值 %q（在 %q 中）", v, entry)
+		}
+	}
+	return out, nil
 }
 
 type multiStringFlag []string
