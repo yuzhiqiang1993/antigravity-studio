@@ -381,13 +381,18 @@ type rank struct {
 	field, urgency, week, five float64
 }
 
-func (f filters) rank(e *entry, now int64) rank {
-	w := e.windows[f.tab]
+func isUnavailable(e *entry, tab int) bool {
+	w := e.windows[tab]
 	status := e.GeminiStatus
-	if f.tab == 1 {
+	if tab == 1 {
 		status = e.ClaudeStatus
 	}
-	r := rank{entry: e, bad: e.tier == unavailable || w.depleted || status == model.ProviderStatusRestricted,
+	return e.tier == unavailable || w.depleted || status == model.ProviderStatusRestricted
+}
+
+func (f filters) rank(e *entry, now int64) rank {
+	w := e.windows[f.tab]
+	r := rank{entry: e, bad: isUnavailable(e, f.tab),
 		known: true, five: remaining(w.five), week: remaining(w.week)}
 	switch f.by {
 	case priority:

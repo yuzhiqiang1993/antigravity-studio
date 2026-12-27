@@ -328,3 +328,100 @@ func TestCardMenuLayoutAndActions(t *testing.T) {
 		t.Fatalf("未绑定的响应式读取 %v", u)
 	}
 }
+
+func TestActivePromotionHoldHoverFreezeAndGlide(t *testing.T) {
+	tt, v := isolatedView(t, false, "zh-CN")
+	// 制造第 0 张（宿主）与第 1 张卡片不同的内容高度，顺带校验 Grid 同行等高撑齐。
+	d := *v.data.Peek()
+	d.accounts = append([]*entry(nil), d.accounts...)
+	tall := *d.accounts[1]
+	tall.ProxyConfig = &model.AccountProxyConfig{Enabled: true, Protocol: "http", Port: 7890}
+	d.accounts[1] = &tall
+	v.data.Set(&d)
+	tt.Advance(500 * time.Millisecond)
+
+	cardBox := func(id string) ui.Rect {
+		t.Helper()
+		email := fmt.Sprintf("account-long-address-%s@example.test", id)
+		b, ok := tt.Find(email)
+		if !ok {
+			t.Fatalf("未找到卡片 %s", email)
+		}
+		return b
+	}
+	host0 := cardBox("0")
+	slot1 := cardBox("1")
+	before4 := cardBox("4")
+	if math.Abs(float64(host0.H-slot1.H)) > 1 || host0.H < 120 {
+		t.Fatalf("同行高矮卡片未等高对齐: host=%.1f tall=%.1f", host0.H, slot1.H)
+	}
+	if before4.Y <= slot1.Y+20 {
+		t.Fatalf("预期卡片 4 初始位于第二行: slot1=%+v card4=%+v", slot1, before4)
+	}
+
+	// 1. 第 4、5 号账号先后进入活跃，按首次上浮 FIFO 排在宿主 0 号之后。
+	mkSession := func(id string) model.ActiveSessionNodeState {
+		return model.ActiveSessionNodeState{
+			RequestID: "req-" + id, SessionID: "sess-" + id, AccountID: id,
+			IsOfficial: true, ExitAlpha: 1, FlowPhase: model.PhaseThinking, ModelName: "gemini-2.5-pro",
+		}
+	}
+	v.sessions([]model.ActiveSessionNodeState{mkSession("4")})
+	tt.Advance(200 * time.Millisecond) // 跨越 120ms 合并节流，进入 380ms 滑行中途
+	mid4 := cardBox("4")
+	if !(mid4.Y < before4.Y-5 && mid4.Y > slot1.Y+5) {
+		t.Fatalf("活跃卡片未执行平滑滑行位移: before=%.1f mid=%.1f target=%.1f", before4.Y, mid4.Y, slot1.Y)
+	}
+	tt.Advance(450 * time.Millisecond)
+	after4 := cardBox("4")
+	if math.Abs(float64(after4.X-slot1.X)) > 2 || math.Abs(float64(after4.Y-slot1.Y)) > 2 {
+		t.Fatalf("活跃卡片 4 未落位至宿主后首位: got=%+v want=%+v", after4, slot1)
+	}
+
+	// 并发第 5 号活跃应排在 4 号之后（FIFO 不互换），宿主 0 号始终首位。
+	v.sessions([]model.ActiveSessionNodeState{mkSession("4"), mkSession("5")})
+	tt.Advance(600 * time.Millisecond)
+	ids := func(rows []*entry) string {
+		out := make([]string, len(rows))
+		for i, e := range rows {
+			out[i] = e.ID
+		}
+		return strings.Join(out, ",")
+	}
+	if got := ids(v.ordered.Peek()); got != "0,4,5,1,2,3" {
+		t.Fatalf("并发活跃 FIFO 排位错误: got=%s want=0,4,5,1,2,3", got)
+	}
+
+	// 2. 请求全部释放后进入 10s 热滞留：5s 内仍保持在活跃区不掉回。
+	v.sessions(nil)
+	tt.Advance(5 * time.Second)
+	if got := ids(v.ordered.Peek()); got != "0,4,5,1,2,3" {
+		t.Fatalf("10s 热滞留未生效，5s 时提前退回: got=%s", got)
+	}
+
+	// 3. 滞留第 5s 时 4 号再次活跃，原地保留序号；5 号继续走到第 10s。
+	// 同时鼠标悬停在网格上，冻结 5 号退回，避免误点。
+	v.sessions([]model.ActiveSessionNodeState{mkSession("4")})
+	v.gridHovered.Set(true)
+	tt.Advance(8 * time.Second)
+	if got := ids(v.ordered.Peek()); got != "0,4,5,1,2,3" {
+		t.Fatalf("网格悬停冻结未生效: got=%s", got)
+	}
+
+	// 4. 鼠标离开网格，已过期的 5 号立即结算退回，4 号仍在活跃留在宿主后首位。
+	v.gridHovered.Set(false)
+	tt.Advance(600 * time.Millisecond)
+	if got := ids(v.ordered.Peek()); got != "0,4,1,2,3,5" {
+		t.Fatalf("解除悬停后未按预期结算归位: got=%s want=0,4,1,2,3,5", got)
+	}
+
+	// 5. 释放 4 号，超过 10s 后平滑退回原位。
+	v.sessions(nil)
+	tt.Advance(11 * time.Second)
+	if got := ids(v.ordered.Peek()); got != "0,1,2,3,4,5" {
+		t.Fatalf("10s 热滞留到期后未归位: got=%s want=0,1,2,3,4,5", got)
+	}
+	if u := tt.Untracked(); len(u) != 0 {
+		t.Fatalf("未绑定的响应式读取 %v", u)
+	}
+}

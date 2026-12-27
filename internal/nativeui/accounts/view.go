@@ -38,12 +38,15 @@ type page struct {
 	refreshing            *ui.Signal[map[string]model.QuotaRefreshState]
 	serving               *ui.Signal[*activity]
 	active                *ui.Signal[map[activityKey][]accountSession]
+	promoted              *ui.Signal[map[string]int]
+	gridHovered           *ui.Signal[bool]
 	live                  *ui.Signal[map[activityKey]model.QuotaAccountWindowSample]
 	tab                   *ui.Signal[int]
 	query, group, tag, by *ui.Signal[string]
 	untagged, desc        *ui.Signal[bool]
 	prefs                 *ui.Signal[preferences]
 	visible               *ui.Memo[[]*entry]
+	ordered               *ui.Signal[[]*entry]
 	dialog                *ui.Signal[*sheet]
 	jobs                  *ui.Signal[*jobStatus]
 }
@@ -95,6 +98,7 @@ func (v *page) mount() {
 		n.live = ui.NewSignalFunc(v.live.Peek(), nil)
 		n.refreshing = ui.NewSignalFunc(v.refreshing.Peek(), maps.Equal)
 		n.serving = ui.NewSignalFunc(v.serving.Peek(), sameActivity)
+		n.active = ui.NewSignalFunc(v.active.Peek(), sameSessions)
 		n.mount()
 	}
 	ui.Watch(v.prefs.Get, func(next, _ preferences) {
@@ -142,18 +146,21 @@ func newPage(p *kit.Page) *page {
 	v := &page{
 		browsers: ui.NewSignalFunc(map[string]browserStatus{}, maps.Equal), feedback: ui.NewSignalFunc(map[string]operation{}, maps.Equal),
 		clearReport: make(map[string]func()), switchID: ui.NewSignal(""),
-		Page:       p,
-		data:       ui.NewSignal[*snapshot](nil),
-		clock:      ui.NewSignal(time.Now().Unix()),
-		refreshing: ui.NewSignalFunc(map[string]model.QuotaRefreshState{}, maps.Equal),
-		serving:    ui.NewSignalFunc(&activity{}, sameActivity),
-		profiles:   ui.NewSignal(browserCounts{}),
-		estimates:  ui.NewSignal[*model.QuotaValueEstimateReport](nil),
-		active:     ui.NewSignalFunc(map[activityKey][]accountSession{}, sameSessions),
-		live:       ui.NewSignalFunc(map[activityKey]model.QuotaAccountWindowSample{}, nil),
-		tab:        ui.NewSignal(0), query: ui.NewSignal(""), group: ui.NewSignal(allTiers),
+		Page:        p,
+		data:        ui.NewSignal[*snapshot](nil),
+		clock:       ui.NewSignal(time.Now().Unix()),
+		refreshing:  ui.NewSignalFunc(map[string]model.QuotaRefreshState{}, maps.Equal),
+		serving:     ui.NewSignalFunc(&activity{}, sameActivity),
+		profiles:    ui.NewSignal(browserCounts{}),
+		estimates:   ui.NewSignal[*model.QuotaValueEstimateReport](nil),
+		active:      ui.NewSignalFunc(map[activityKey][]accountSession{}, sameSessions),
+		promoted:    ui.NewSignalFunc(map[string]int(nil), maps.Equal[map[string]int]),
+		gridHovered: ui.NewSignal(false),
+		live:        ui.NewSignalFunc(map[activityKey]model.QuotaAccountWindowSample{}, nil),
+		tab:         ui.NewSignal(0), query: ui.NewSignal(""), group: ui.NewSignal(allTiers),
 		tag: ui.NewSignal(""), by: ui.NewSignal(priority), untagged: ui.NewSignal(false), desc: ui.NewSignal(true),
-		prefs: ui.NewSignal(cardPreferences(p.Prefs.CardViewConfig)), dialog: ui.NewSignal[*sheet](nil), jobs: ui.NewSignal(&jobStatus{}),
+		prefs: ui.NewSignal(cardPreferences(p.Prefs.CardViewConfig)), ordered: ui.NewSignalFunc([]*entry(nil), slices.Equal[[]*entry]),
+		dialog: ui.NewSignal[*sheet](nil), jobs: ui.NewSignal(&jobStatus{}),
 	}
 	minute := ui.NewMemo(func() int64 { return v.clock.Get() / 60 })
 	v.visible = ui.NewMemoFunc(func() []*entry {
@@ -163,13 +170,15 @@ func newPage(p *kit.Page) *page {
 		}
 		f := filters{tab: v.tab.Get(), query: v.query.Get(), tag: v.tag.Get(), group: v.group.Get(), by: v.by.Get(), untagged: v.untagged.Get(), desc: v.desc.Get()}
 		minute.Get()
-		return f.visible(d, v.clock.Peek())
+		return applyActivePromotion(f.visible(d, v.clock.Peek()), v.promoted.Get(), f.tab)
 	}, slices.Equal[[]*entry])
 	return v
 }
 
 func (v *page) render() {
 	v.startClock()
+	v.trackPromotion()
+	v.coalesceOrder()
 	v.followQuotas()
 	c := ui.Current()
 	ui.OnCleanup(func() {
