@@ -274,7 +274,7 @@ func (e *workbench) view() {
 		})).Disabled(e.busy).Children(e.inspector)
 	})
 	ui.Dialog(e.expanded, func(panel ui.Element) {
-		panel.Style(s.Width(s.Percent(97)), s.Height(s.Percent(96)), s.Padding(16), s.Gap(12), s.Radius(16)).Label(e.T("themeWorkbenchFullscreen"))
+		panel.Style(kit.DialogMotion(), s.Width(s.Percent(97)), s.Height(s.Percent(96)), s.Padding(16), s.Gap(12), s.Radius(16)).Label(e.T("themeWorkbenchFullscreen"))
 		e.stageView()
 	})
 	ui.DialogFor(e.photo, e.imageStudio)
@@ -362,13 +362,9 @@ func (e *workbench) inspector() {
 			}
 		})
 	})
-	last := e.tab.Peek()
+	motion := kit.TabMotion(e.tab.Get)
 	ui.DynamicOn(func() [2]int { return [2]int{e.tab.Get(), e.variant.Get()} }, func(k [2]int) {
-		scroll := ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(6), s.Padding(14), s.MinHeight(0))
-		if last != k[0] {
-			scroll.Style(kit.TabEnter(k[0] > last))
-		}
-		last = k[0]
+		scroll := ui.ScrollView().Scrollbars(false).Style(motion, s.Grow(1), s.Gap(6), s.Padding(14), s.MinHeight(0))
 		scroll.Children(func() {
 			ui.DynamicOn(e.rebuild.Get, func(int) {
 				switch k[0] {

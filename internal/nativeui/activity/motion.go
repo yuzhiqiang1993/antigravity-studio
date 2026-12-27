@@ -70,8 +70,10 @@ func (a *screen) listMotion(batch *ui.Memo[*logBatch]) *listMotion {
 		if prev.query != nil && len(logs) > 0 && motionEnabled() {
 			switch {
 			case changed:
-				m.fade.Jump(.78)
-				m.fade.Animate(1, ui.Animation{Duration: 160 * time.Millisecond, Ease: powerOut})
+				if ui.Untrack(m.fade.Settled) {
+					m.fade.Jump(.78)
+					m.fade.Animate(1, ui.Animation{Duration: 160 * time.Millisecond, Ease: powerOut})
+				}
 			case len(seen) == 0:
 				m.fade.Jump(.68)
 				m.fade.Animate(1, ui.Animation{Duration: 180 * time.Millisecond, Ease: powerOut})

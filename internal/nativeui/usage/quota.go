@@ -209,30 +209,33 @@ func (d *dashboard) quotaControls() {
 			return
 		}
 		tiers := tiersFor(report, d.family.Get())
-		active := pickTier(tiers, d.tier.Get())
-		var keys, labels []string
-		index := -1
+		var keys []string
 		for i := len(tiers) - 1; i >= 0; i-- {
 			t := tiers[i]
 			if t.AccountCount == 0 {
 				continue
 			}
-			if active != nil && t.TierKey == active.TierKey {
-				index = len(keys)
-			}
 			keys = append(keys, t.TierKey)
-			labels = append(labels, tierName(d.Page, t.TierKey))
 		}
 		if len(keys) > 0 {
-			selected := ui.NewSignal(index)
+			// 切档只更新选中项和文案，保留键盘焦点及正在移动的底板。
+			selected := ui.NewSignal(-1)
+			ui.Watch(d.tier.Get, func(key, _ string) {
+				selected.Set(slices.Index(keys, pickTier(tiers, key).TierKey))
+			})
 			ui.Box().Style(s.Width(1), s.Height(16), s.Background(s.Palette.Border.Alpha(.75)))
-			if index >= 0 {
-				labels[index] = d.T("quotaValueOwnedTierActive", "tier", labels[index])
-			}
-			owned := kit.Segmented(selected, labels...)
+			owned := kit.Segmented(selected, make([]string, len(keys))...)
 			owned.Style(s.Background(s.Transparent), s.BorderWidth(0), s.Padding(2), s.Wrap(true))
 			for i, key := range keys {
-				owned.Choice(i).Style(s.Padding(3, 10), s.Checked(s.TextColor(tierColor(key))))
+				name := tierName(d.Page, key)
+				label := func() string {
+					if selected.Get() == i {
+						return d.T("quotaValueOwnedTierActive", "tier", name)
+					}
+					return name
+				}
+				owned.Choice(i).Label(label).Style(s.Padding(3, 10), s.Gap(0), s.Checked(s.TextColor(tierColor(key)))).
+					Children(func() { ui.Text(label).Style(s.SingleLine(true)) })
 			}
 			owned.Label(d.T("quotaValueOwnedTiersAriaLabel")).OnChange(func() { d.tier.Set(keys[selected.Peek()]) })
 		}

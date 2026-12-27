@@ -332,7 +332,7 @@ func (v *Monitor) loadAccounts() {
 func (v *screen) egressDialog() {
 	ui.Dialog(v.egressOpen, func(panel ui.Element) {
 		title := v.T("accountsCardViewModuleProxy")
-		panel.Label(title).Style(s.Width(600), s.MaxWidth(s.Percent(94)), s.Height(440), s.MaxHeight(s.Percent(88)), s.Radius(24), s.Padding(24), s.Background(surface), s.Gap(12))
+		panel.Label(title).Style(kit.DialogMotion(), s.Width(600), s.MaxWidth(s.Percent(94)), s.Height(440), s.MaxHeight(s.Percent(88)), s.Radius(24), s.Padding(24), s.Background(surface), s.Gap(12))
 		dialogHeader("users", title, join(v.T("accountsProxyConfigTitle"), v.T("sidebarNetworkFieldTerms")), v.egressOpen, v.T("commonClose"))
 		ui.Dynamic(func() {
 			rows := v.egress.Get()

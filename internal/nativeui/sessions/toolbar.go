@@ -156,7 +156,7 @@ func (v *screen) projects() {
 		kit.Icon("chevron-down", 12).Style(s.Opacity(.7))
 	})
 	ui.Popover(anchor, open, func(panel ui.Element) {
-		panel.Style(s.Width(280), s.MaxHeight(360), s.Radius(12), s.Padding(4), s.Gap(2), s.Background(high), s.When(func() bool { return !ui.Current().Preferences().ReduceMotion }, menuEnter))
+		panel.Style(s.Width(280), s.MaxHeight(360), s.Radius(12), s.Padding(4), s.Gap(2), s.Background(high), kit.PopoverMotion())
 		query := ui.NewSignal("")
 		ui.Row().Style(line, divider, s.Padding(4, 6, 8)).Children(func() {
 			ui.SearchField(query).Label(v.T("sessionsSearchWorkspacePlaceholder")).Placeholder(v.T("sessionsSearchWorkspacePlaceholder")).Style(grow, s.Height(28), s.FontSize(11), s.Radius(6)).Focus()

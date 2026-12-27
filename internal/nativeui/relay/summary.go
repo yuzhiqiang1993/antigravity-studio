@@ -21,7 +21,7 @@ func (v *page) poolSummary() {
 		panel.Label(title).Style(s.Width(384), s.MaxWidth(s.Percent(94)),
 			s.MaxHeight(func() s.Length { return s.Px(max(180, ui.Current().Size().Get().Height-84)) }), s.Radius(12), s.Gap(12), s.Padding(14),
 			s.Background(func() s.Color { return kit.Colors().High }),
-			s.Origin(1, 0), s.When(fullMotion, s.Enter(s.Scale(.97), s.Opacity(0))), transition(150, ui.CubicBezier(0, 0, .58, 1)))
+			s.Origin(1, 0), kit.PopoverMotion())
 		selected := ui.NewSignal(v.family.Peek())
 		ui.ScrollView().Scrollbars(false).Style(s.Gap(12), s.MinHeight(0), s.MaxHeight(440)).Children(func() {
 			ui.Dynamic(func() {

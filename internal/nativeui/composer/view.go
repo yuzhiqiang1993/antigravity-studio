@@ -220,7 +220,7 @@ func dialogHeight(fraction float32) s.Attr {
 func (c *controller) openDialog(kind string, panel ui.Element) {
 	panel.Style(s.Width(560), s.MaxWidth(func() s.Length { return s.Px(ui.Current().Size().Get().Width * .92) }), s.MinWidth(0), s.Height(s.Auto), dialogHeight(.88),
 		s.Gap(16), s.Padding(24), s.Radius(24), s.FontSize(13), s.Background(s.Palette.SurfaceHover),
-		s.Enter(s.Opacity(0), s.Scale(.96)), s.Exit(), transition(200, easeOut))
+		kit.DialogMotion())
 	if model.NormalizeCoreHostType(kind) != "" {
 		c.hostDialog(panel, kind)
 		return
@@ -302,8 +302,8 @@ func (c *controller) editorActions(resetTitle string, reset func(), disabled fun
 	})
 }
 
-func scroll(body func()) {
-	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(12), s.Padding(0, 8, 8, 0)).Children(body)
+func scroll(body func()) ui.Element {
+	return ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(12), s.Padding(0, 8, 8, 0)).Children(body)
 }
 
 func rule() { ui.Box().Style(s.Height(1), s.Background(s.Palette.Border.Alpha(.5)), s.Width(s.Fill)) }

@@ -266,7 +266,7 @@ func (v *page) rules(d *draft) {
 		kit.Icon("chevron-down", 12).Style(feedback, s.When(show, s.Rotate(180)))
 	})
 	ui.Popover(anchor, show, func(panel ui.Element) {
-		panel.Label(title).Style(s.Width(420), s.MaxWidth(func() s.Length { return s.Px(ui.Current().Size().Get().Width * .72) }), s.MaxHeight(func() s.Length {
+		panel.Label(title).Style(kit.PopoverMotion(), s.Width(420), s.MaxWidth(func() s.Length { return s.Px(ui.Current().Size().Get().Width * .72) }), s.MaxHeight(func() s.Length {
 			size := ui.Current().Size().Get()
 			if size.Width < 640 {
 				return s.Px(min(300, size.Height*.35))

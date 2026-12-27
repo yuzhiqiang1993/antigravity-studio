@@ -140,7 +140,7 @@ func (v *page) poolOptions() {
 		percent := strconv.Itoa(model.EffectiveCandidateMinPercent(d.relay.CandidateMinPercent))
 		strategy := poolOption(v.T("accountsPoolStrategyPrefix"), name, "").Tooltip(v.T("accountsPoolStrategyTooltip")).MenuBase(ui.NewSignal(false))
 		strategy.Popup(func(panel ui.Element) {
-			panel.Scrollbars(false).Style(menuPanel, s.Origin(0, 0), s.Width(264), s.Gap(1))
+			panel.Scrollbars(false).Style(menuPanel, kit.PopoverMotion(), s.Origin(0, 0), s.Width(264), s.Gap(1))
 			for _, opt := range strategies {
 				selected := d.relay.Strategy == opt.id
 				strategy.Item().Style(menuItem, s.Height(s.Auto), s.Padding(6, 10), s.Gap(8), s.Align(s.Start), s.When(selected, s.Background(s.Palette.Accent.Alpha(.10)))).Label(v.T(opt.label)).OnClick(func() {
@@ -158,7 +158,7 @@ func (v *page) poolOptions() {
 		}, ui.Placement{Align: s.Start})
 		threshold := poolOption(v.T("accountsPoolThresholdPrefix"), percent+"%", v.T("accountsPoolThresholdSuffix")).Tooltip(v.T("accountsPoolThresholdTooltip", "percent", percent)).MenuBase(ui.NewSignal(false))
 		threshold.Popup(func(panel ui.Element) {
-			panel.Scrollbars(false).Style(menuPanel, s.Origin(0, 0), s.Width(160))
+			panel.Scrollbars(false).Style(menuPanel, kit.PopoverMotion(), s.Origin(0, 0), s.Width(160))
 			for _, pct := range []int{1, 3, 5, 10, 15, 20} {
 				label := strconv.Itoa(pct) + "%"
 				if pct == 5 {

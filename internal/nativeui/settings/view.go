@@ -73,19 +73,14 @@ func (e *editor) content() {
 	e.toolbar()
 	e.saveFeedback()
 	ui.Show(func() bool { return e.saved.Get() != nil }, func() {
-		previous := e.tab.Peek()
+		area := s.Of(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), kit.TabMotion(e.tab.Get))
 		ui.DynamicOn(e.tab.Get, func(tab int) {
-			area := s.Of(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
-			if previous != tab {
-				area = s.Of(area, s.When(motionEnabled, kit.TabEnter(tab > previous)))
-			}
-			previous = tab
 			if tab == networkTab && e.network != nil {
 				ui.Column().Style(area).Children(e.network)
 				return
 			}
 			scroll := ui.ScrollView().Scrollbars(false).Style(area, s.Gap(16), s.Padding(4, 0, 48), s.FontSize(13))
-			e.size = scroll.Size()
+			e.size = e.BodySize(scroll)
 			scroll.Children(func() {
 				switch tab {
 				case generalTab:

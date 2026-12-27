@@ -122,7 +122,7 @@ func (d *dashboard) topology(narrow bool) {
 	if narrow {
 		stage.Style(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(12), s.Padding(16))
 	}
-	size := stage.Size()
+	size := d.BodySize(stage)
 	stage.Children(func() {
 		left := ui.Column().Style(s.Gap(8))
 		if !narrow {

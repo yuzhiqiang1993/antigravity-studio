@@ -96,7 +96,7 @@ func (v *page) tagMenu(trigger ui.Element) {
 		if d == nil {
 			return
 		}
-		panel.Scrollbars(false).Style(menuPanel, s.Width(220))
+		panel.Scrollbars(false).Style(menuPanel, kit.PopoverMotion(), s.Width(220))
 		total, untagged := 0, 0
 		counts := map[string]int{}
 		for _, e := range d.accounts {

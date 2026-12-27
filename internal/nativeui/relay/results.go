@@ -339,7 +339,7 @@ func (w *waking) openQuick(m member) {
 
 func (w *waking) quickDialog(q *quickWake, panel ui.Element) {
 	title := w.T("accountsWakeSingleTitle")
-	panel.Label(title).Style(s.Width(580), s.MaxWidth(s.Percent(94)), s.MaxHeight(s.Percent(92)), s.Padding(24), s.Radius(24), s.Gap(14), s.When(compact, s.Padding(16), s.Gap(8)))
+	panel.Label(title).Style(kit.DialogMotion(), s.Width(580), s.MaxWidth(s.Percent(94)), s.MaxHeight(s.Percent(92)), s.Padding(24), s.Radius(24), s.Gap(14), s.When(compact, s.Padding(16), s.Gap(8)))
 	busy := func() bool { return w.Busy("relay.quick." + q.member.id) }
 	closeDialog := func() { w.single.Set(nil) }
 	ui.Row().Style(line, bottomLine, s.Gap(14), s.Padding(0, 0, 14), s.When(compact, s.Gap(8), s.Padding(0, 0, 8))).Children(func() {

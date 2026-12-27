@@ -14,7 +14,7 @@ import (
 )
 
 func (v *page) authorize(account *entry, importing bool) {
-	title, icon, sub := "accountsAddDialogTitle", "user-plus", v.T("accountsAddDialogBrowserDesc")
+	title, icon, sub := "accountsAddDialogTitle", "user-plus", ""
 	if account != nil {
 		title, icon, sub = "accountsBrowserReauth", "log-in", v.Mask(account.Profile.Email)
 	}
@@ -36,7 +36,15 @@ func (v *page) authorize(account *entry, importing bool) {
 			mode.Set(1)
 		}
 		kit.Segmented(mode, v.T("accountsAddTabOAuth"), v.T("accountsAddTabTokenImport")).FillEqually().Disabled(func() bool { return v.Busy("oauth-start") || v.Busy("oauth-manual") || v.Busy("import") })
-		ui.Show(func() bool { return mode.Get() == 0 }, func() { d.oauth(nil) }, d.importPanel)
+		resize := ui.Animate(&ui.Transition{Height: true, Animation: ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.CubicBezier(.4, 0, .2, 1)}})
+		kit.TabContent(mode.Get, s.Of(s.Width(s.Fill), s.Gap(14), s.Overflow(s.Clip), resize), func(tab int) {
+			if tab == 0 {
+				kit.Muted(d.T("accountsAddDialogBrowserDesc"))
+				d.oauth(nil)
+			} else {
+				d.importPanel()
+			}
+		})
 	})
 }
 

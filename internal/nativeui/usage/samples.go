@@ -138,7 +138,7 @@ func (d *dashboard) sampleButton(rows []model.QuotaWindowSampleEvidence, weekly 
 }
 
 func (d *dashboard) sampleDialog(items *sampleList, panel ui.Element) {
-	panel.Label(items.title).Style(s.Width(960), s.MaxWidth(s.Percent(96)), s.Height(min(620, 148+len(items.rows)*92)), s.MaxHeight(s.Percent(86)),
+	panel.Label(items.title).Style(kit.DialogMotion(), s.Width(960), s.MaxWidth(s.Percent(96)), s.Height(min(620, 148+len(items.rows)*92)), s.MaxHeight(s.Percent(86)),
 		s.Padding(24), s.Radius(24), s.Gap(16), s.FontSize(13))
 	show := ui.NewSignal(false)
 	wrap(func() {

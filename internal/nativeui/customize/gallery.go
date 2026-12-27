@@ -224,14 +224,8 @@ func (g *gallery) view() {
 		ui.Show(func() bool { return !g.Private && len(g.local.Get().Warnings) > 0 }, func() {
 			ui.Button(func() string { return g.count("hostThemeWarningsTitle", len(g.local.Get().Warnings)) }).Style(s.AlignSelf(s.Start), s.TextColor(s.Palette.Warning)).OnClick(func() { g.warnings.Set(true) })
 		})
-		last := g.tab.Peek()
-		ui.DynamicOn(g.tab.Get, func(tab int) {
-			body := ui.Column().Style(s.Gap(10), s.Width(s.Fill))
-			if tab != last {
-				body.Style(kit.TabEnter(tab > last))
-			}
-			last = tab
-			body.Children(func() { g.body(result, tab) })
+		kit.TabContent(g.tab.Get, s.Of(s.Gap(10), s.Width(s.Fill)), func(tab int) {
+			g.body(result, tab)
 		})
 		ui.Row().Style(s.AlignSelf(s.Center)).Children(func() { g.pager(result) })
 	})

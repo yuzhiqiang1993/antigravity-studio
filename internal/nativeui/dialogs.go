@@ -28,9 +28,14 @@ func (w *window) dialogs(frame ui.Element) {
 		}
 		return 0
 	}, ui.Animation{Duration: 180 * time.Millisecond, Ease: decelerate})
-	frame.Blur(func() float64 { return 16 * float64(fade.Get()) })
+	frame.Blur(func() float64 {
+		if ui.Current().Preferences().ReduceTransparency {
+			return 0
+		}
+		return 16 * float64(fade.Get())
+	})
 	ui.DialogBase(show, func(back, panel ui.Element) {
-		back.Style(s.Background(s.LightDark(s.RGBA(15, 23, 42, .42), s.RGBA(8, 12, 22, .72))), ui.LiveOpacity(fade))
+		back.Style(s.Background(s.LightDark(s.RGBA(15, 23, 42, .42), s.RGBA(8, 12, 22, .72))))
 		ui.DynamicOn(w.modal.Get, func(r *route) {
 			if r == nil {
 				return
@@ -92,8 +97,7 @@ func (w *window) dialogPanel(p *kit.Page, r *route, panel ui.Element) {
 			}
 			return kit.Colors().High
 		}),
-		s.Shadow(s.BoxShadow{Y: 25, Blur: 50, Spread: -12, Color: s.RGBA(0, 0, 0, .28)}), s.Enter(s.Scale(.96), s.Opacity(0)),
-		ui.Animate(&ui.Transition{Pose: true, Opacity: true, Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.CubicBezier(0, 0, .58, 1)}}))
+		s.Shadow(s.BoxShadow{Y: 25, Blur: 50, Spread: -12, Color: s.RGBA(0, 0, 0, .28)}), kit.DialogMotion())
 	ui.Row().Style(s.Gap(12), s.Align(s.Center), s.NoShrink(true), s.When(r.id == "guide", s.Padding(0, 28))).Children(func() {
 		if r.id == "guide" {
 			mark := ui.Box().Style(s.Size(36), s.NoShrink(true))
@@ -129,18 +133,13 @@ func (w *window) enhance(p *kit.Page, initial string) {
 		})
 		ui.Divider()
 	})
-	previous := selected.Peek()
+	motion := kit.TabMotion(selected.Get)
 	ui.DynamicOn(selected.Get, func(i int) {
 		r := w.lookup(names[i])
 		if r == nil {
 			return
 		}
-		box := ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12))
-		if i != previous {
-			box.Style(kit.TabEnter(i > previous))
-		}
-		previous = i
-		box.Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12), motion).Children(func() {
 			child := p.Child()
 			p.BeforeLeave = func(next func()) {
 				if child.BeforeLeave != nil {

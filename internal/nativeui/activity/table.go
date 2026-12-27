@@ -200,12 +200,12 @@ func (a *screen) results() {
 	empty := func() bool { return len(groups.Get()) == 0 }
 	ui.Show(a.failed, func() { a.retry(a.refresh) })
 	pane := ui.Column().Style(s.Width(s.Fill), s.MinHeight(0), s.Grow(1), s.PaddingRight(4))
-	size := pane.Size()
+	size := a.BodySize(pane)
 	pane.Children(func() {
 		rows := func() []listRow { return a.flatten(groups.Get(), int(size.Get().Width)-6) }
 		a.list = ui.List(rows, func(r listRow) string { return r.key }, func(row listRow, _ ui.ListRow) { a.tableRow(row, motion) }).
 			Label(a.T("activityPageTitle")).EstimatedRowHeight(46).KeepOffset(a.following).Style(s.Grow(1), s.MinHeight(0), ui.LiveOpacity(motion.fade))
-		a.list.Hidden(empty).Scrollbars(false)
+		a.list.Hidden(empty).Scrollbars(false).TrackScroll(a.MainScroll)
 		// List.Children 的空白区会按虚拟行的最小宽度测量。空态须独占列表外的整个内容宽度。
 		ui.Show(empty, func() {
 			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip)).Children(func() { ui.Dynamic(a.empty) })

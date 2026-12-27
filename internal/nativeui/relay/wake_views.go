@@ -15,7 +15,7 @@ func (w *waking) view() {
 		ui.Column().Style(content, s.Width(s.Fill), s.MaxWidth(812), s.AlignSelf(s.Center), s.Gap(14)).Children(func() {
 			w.taskHeading(true)
 			w.steps()
-			ui.DynamicOn(w.step.Get, func(step int) {
+			kit.TabContent(w.step.Get, s.Of(content, s.Gap(14)), func(step int) {
 				switch step {
 				case selectStep:
 					w.selection()
@@ -276,7 +276,7 @@ func (w *waking) configure() {
 			button := ui.ButtonBase().Label(label).Expanded(selected).OnClick(func() { selected.Set(!selected.Peek()) }).Style(plain, s.Gap(4)).
 				Children(func() { ui.Text(label); kit.Icon("chevron-down", 12).Style(feedback, s.When(selected, s.Rotate(180))) })
 			ui.Popover(button, selected, func(panel ui.Element) {
-				panel.Style(s.Width(520), s.MaxWidth(s.Percent(88)), s.Height(280), s.MaxHeight(s.Percent(70)))
+				panel.Style(kit.PopoverMotion(), s.Width(520), s.MaxWidth(s.Percent(88)), s.Height(280), s.MaxHeight(s.Percent(70)))
 				clock := minuteClock()
 				ui.List(w.chosen, func(m member) string { return m.id }, func(m member, _ ui.ListRow) {
 					ui.Row().Style(listRow, s.Wrap(true)).Children(func() { w.identity(m); w.windowLabels(m, clock, true) })

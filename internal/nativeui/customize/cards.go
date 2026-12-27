@@ -20,10 +20,10 @@ var (
 		ui.Animate(&ui.Transition{Colors: true, Shadow: true, Animation: ui.Animation{Duration: 360 * time.Millisecond, Ease: standard}}))
 )
 
-// 网格也可能随父容器一起挂载。使用关键帧保证首批卡片和切页都按同一节奏进场。
+// 分组切换由容器处理，逐卡仅做短淡入，避免与横向切换叠加位移。
 func cardEnter(i int) s.Attr {
-	progress := ui.Keyframes([]ui.Keyframe{{Value: 0}, {At: 210 * time.Millisecond, Value: 1, Ease: quick}}, ui.KeyframeOptions{Delay: time.Duration(min(11, i)) * 18 * time.Millisecond})
-	return s.Of(ui.LiveOpacity(progress), ui.LivePose(func() s.Transform { return s.Transform{Y: 8 * (1 - progress.Get())} }))
+	return ui.LiveOpacity(ui.Keyframes([]ui.Keyframe{{Value: .72}, {At: 160 * time.Millisecond, Value: 1, Ease: quick}},
+		ui.KeyframeOptions{Delay: time.Duration(min(5, i)) * 12 * time.Millisecond}))
 }
 
 func (g *gallery) showCard(c card, i int) {

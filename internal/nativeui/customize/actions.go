@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -242,7 +241,7 @@ func (g *gallery) modeMenu(anchor ui.Element, c card) {
 		kit.Icon("chevron-down", 11).Style(s.When(open, s.Rotate(180)), feedback)
 	})
 	ui.Popover(anchor, open, func(panel ui.Element) {
-		panel.Label(g.T("hostThemeApplyPickModeTitle")).Style(s.MinWidth(168), s.Radius(12), s.Padding(6), s.Gap(3), s.Enter(s.Opacity(0), s.Y(-4)), ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: quick}}))
+		panel.Label(g.T("hostThemeApplyPickModeTitle")).Style(s.MinWidth(168), s.Radius(12), s.Padding(6), s.Gap(3), kit.PopoverMotion())
 		ui.Text(g.T("hostThemeApplyPickModeTitle")).Style(kit.MutedStyle, s.FontSize(11), s.Padding(5, 8))
 		option := func(icon, key, mode string) {
 			action(icon, g.T(key), func() { g.activate(c, mode) }).Style(s.Justify(s.Start), s.Width(s.Fill)).Checked(c.ActiveInHost && (c.ActiveHostMode == mode || c.ActiveHostMode == "both")).Disabled(g.busy)

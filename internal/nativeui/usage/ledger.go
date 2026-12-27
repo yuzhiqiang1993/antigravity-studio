@@ -155,6 +155,7 @@ func (d *dashboard) ledger(v *snapshot, m currency) {
 			slices.ContainsFunc(v.ProjectBuckets, func(b model.UsageProjectBucket) bool { return b.PricingMatched }) ||
 			slices.ContainsFunc(v.SessionBuckets, func(b model.UsageSessionBucket) bool { return b.PricingMatched })
 		d.ledgerControls(v, models, hasPrices)
+		motion := kit.TabMotion(d.group.Get)
 		ui.Dynamic(func() {
 			group, order := d.group.Get(), d.order.Get()
 			rows := models
@@ -166,7 +167,7 @@ func (d *dashboard) ledger(v *snapshot, m currency) {
 			}
 			sorted(rows, order)
 			if len(rows) == 0 {
-				ui.Box().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Box().Style(motion, s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 					kit.Muted(d.T([...]string{"usageTopModelsEmpty", "usageWbProjectEmpty", "usageWbSessionEmpty"}[group]))
 				})
 				return
@@ -178,7 +179,7 @@ func (d *dashboard) ledger(v *snapshot, m currency) {
 			ui.Dynamic(func() {
 				start := min(d.offset.Get(), (len(rows)-1)/pageSize*pageSize)
 				end := min(len(rows), start+pageSize)
-				ui.Column().Scrollbars(false).Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinHeight(0)).Children(func() {
+				ui.Column().Scrollbars(false).Style(motion, s.Overflow(s.ScrollX), s.Grow(1), s.MinHeight(0)).Children(func() {
 					ui.Column().Style(s.MinWidth(s.Fill), s.Width(545), s.Grow(1), s.MinHeight(0)).Children(func() {
 						d.columns(group)
 						ui.ScrollView().Scrollbars(false).TrackScroll(d.ledgerScroll).Style(s.Grow(1), s.MinHeight(0)).Children(func() {

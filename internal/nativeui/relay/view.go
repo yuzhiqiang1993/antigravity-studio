@@ -89,7 +89,7 @@ func (v *page) render() {
 		})
 	})
 	ui.Show(func() bool { return v.live.Get() != nil }, func() {
-		ui.DynamicOn(v.tab.Get, func(tab int) {
+		kit.TabContent(v.tab.Get, content, func(tab int) {
 			switch tab {
 			case poolTab:
 				ui.DynamicOn(v.editor.Get, v.policy)

@@ -42,12 +42,12 @@ func (w *window) sidebar() {
 				w.indicator()
 				for _, id := range navigation {
 					if r := w.lookup(id); r != nil {
-						w.navItem(r, false)
+						w.navItem(r, false, progress)
 					}
 				}
 			})
 		})
-		w.footer()
+		w.footer(progress)
 		w.collapseHandle(bar, progress)
 	})
 }
@@ -93,7 +93,7 @@ func (w *window) indicator() {
 		s.Background(func() s.Color { return kit.Colors().Container }), ui.LiveOpacity(opacity), ui.LivePose(ui.AnimatedPose{Y: y}))
 }
 
-func (w *window) navItem(r *route, small bool) {
+func (w *window) navItem(r *route, small bool, progress *ui.Animated) {
 	label := w.label(r.label)
 	active := func() bool { return currentGroup(w.active.Get()) == r.id }
 	h, icon, font := 46, 22, 14
@@ -117,7 +117,7 @@ func (w *window) navItem(r *route, small bool) {
 				c = c.Alpha(.5)
 			}
 			return s.Hover(s.Background(c))
-		}), s.When(w.collapsed, s.Justify(s.Center), s.Padding(0)),
+		}), s.PaddingLeft(func() float32 { return 12 + 6.5*progress.Get() }),
 		s.When(active, s.FontWeight(s.Semibold)), s.TextColor(func() s.Color {
 			if active() {
 				return kit.Colors().OnContainer
@@ -147,11 +147,12 @@ func (w *window) navItem(r *route, small bool) {
 				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: decelerate}, Pose: true}),
 				s.When(pressed, s.Scale(.9), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 70 * time.Millisecond, Ease: decelerate}, Pose: true})))
 		})
-		ui.Text(label).Hidden(w.collapsed).Style(s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.LetterSpacing(-.35))
+		ui.Text(label).Hidden(func() bool { return progress.Get() >= .5 }).Style(s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.LetterSpacing(-.35),
+			ui.LiveOpacity(func() float32 { return max(0, 1-2*progress.Get()) }))
 	})
 }
 
-func (w *window) footer() {
+func (w *window) footer(progress *ui.Animated) {
 	ui.Column().Style(s.Gap(8), s.Padding(8, 0, 0), s.NoShrink(true)).Children(func() {
 		if r := w.lookup("updates"); r != nil {
 			ui.DynamicOn(w.identity, func(id identity) {
@@ -168,7 +169,7 @@ func (w *window) footer() {
 				})
 			}
 			if r := w.lookup("guide"); r != nil {
-				w.navItem(r, true)
+				w.navItem(r, true, progress)
 			}
 			if r := w.lookup("network"); r != nil {
 				w.networkEntry(r)
@@ -176,7 +177,7 @@ func (w *window) footer() {
 		})
 		sideRule()
 		if r := w.lookup("settings"); r != nil {
-			w.navItem(r, false)
+			w.navItem(r, false, progress)
 		}
 	})
 }

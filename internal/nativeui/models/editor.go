@@ -91,8 +91,9 @@ func (e *providerEditor) render(panel ui.Element) {
 			kit.IconButton("x", e.T("commonClose"), func() { e.editor.Set(nil) }).Style(ghost, s.Radius(99)).Disabled(e.saving)
 		})
 	})
+	motion := kit.TabMotion(e.step.Get)
 	ui.DynamicOn(e.step.Get, func(step int) {
-		ui.Column().Style(fill, s.MinHeight(0), s.Gap(14), s.Padding(16, 24), s.When(step == 2, s.Gap(10), s.Padding(14, 24)),
+		ui.Column().Style(motion, fill, s.MinHeight(0), s.Gap(14), s.Padding(16, 24), s.When(step == 2, s.Gap(10), s.Padding(14, 24)),
 			s.When(func() bool { return win.Get().Width < 800 }, s.Padding(10, 14), s.Gap(8))).Children(func() {
 			switch step {
 			case 0:
@@ -270,7 +271,7 @@ func (e *providerEditor) presetPage() {
 		kit.Spacer()
 		ui.SearchField(e.search).Placeholder(e.T("providerSearchPlaceholder")).OnSubmit(selectMatch).Style(s.Width(240), s.Height(36), s.Radius(8), s.FontSize(12)).Focus()
 	})
-	ui.ScrollView().Scrollbars(false).Style(fill, s.MinHeight(0), s.Padding(0, 2, 8, 0)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(kit.ChangeFade(e.category.Get), fill, s.MinHeight(0), s.Padding(0, 2, 8, 0)).Children(func() {
 		ui.Dynamic(func() {
 			matches := e.matchingPresets()
 			if len(matches) == 0 {

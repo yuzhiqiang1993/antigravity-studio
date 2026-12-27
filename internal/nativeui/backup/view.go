@@ -31,13 +31,14 @@ type workspace struct {
 	exporting            *ui.Signal[bool]
 	importing            *ui.Signal[*restoreForm]
 	tab, filter          *ui.Signal[int]
+	byokScroll           *ui.ScrollState
 	query                *ui.Signal[string]
 	revision             int
 }
 
 func newWorkspace(p *kit.Page) *workspace {
 	return &workspace{
-		Page: p, data: ui.NewSignal[*assets](nil),
+		Page: p, data: ui.NewSignal[*assets](nil), byokScroll: ui.NewScrollState(),
 		plan: ui.NewSignal[*model.SyncPreviewResult](nil), review: ui.NewSignal[*service.DesktopSyncPreview](nil),
 		checking: ui.NewSignal(false), loading: ui.NewSignal(false),
 		loadError: ui.NewSignal(""), planError: ui.NewSignal(""), target: ui.NewSignal(""),
@@ -46,8 +47,16 @@ func newWorkspace(p *kit.Page) *workspace {
 	}
 }
 
-func View(p *kit.Page) {
-	w := newWorkspace(p)
+func View(p *kit.Page) { newWorkspace(p).mount() }
+
+func (w *workspace) mount() {
+	p := w.Page
+	p.RebindPrivacy = func(next *kit.Page) {
+		n := newWorkspace(next)
+		n.byokScroll = w.byokScroll
+		n.data, n.tab = ui.NewSignal(w.data.Peek()), ui.NewSignal(w.tab.Peek())
+		n.mount()
+	}
 	w.render()
 	p.On("desktop_refresh account_list_updated config_updated", w.refresh)
 	p.On("account_quota_updated", w.reloadAccounts)

@@ -42,8 +42,6 @@ var (
 		s.Hover(s.Opacity(.92)), s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.5)), dialogFeedback)
 )
 
-func dialogMotion() bool { return !ui.Current().Preferences().ReduceMotion }
-
 // DialogBannerStyle 生成按语义色着色的提示引导卡片样式。
 func DialogBannerStyle(tone s.Color) s.Attr {
 	return s.Of(s.Width(s.Fill), s.Padding(12), s.Gap(10), s.Radius(10), s.BorderWidth(1),
@@ -65,8 +63,7 @@ func StyleDialogPanel(panel ui.Element, title string, width, maxHeightFrac float
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Background(func() s.Color { return Colors().High }),
 		s.Shadow(s.BoxShadow{Y: 25, Blur: 50, Spread: -12, Color: s.RGBA(0, 0, 0, .28)}),
-		s.When(dialogMotion, s.Enter(s.Scale(.96), s.Opacity(0)),
-			ui.Animate(&ui.Transition{Pose: true, Opacity: true, Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: dialogEase}})),
+		DialogMotion(),
 	)
 }
 

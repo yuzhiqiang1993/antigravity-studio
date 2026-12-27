@@ -22,31 +22,56 @@ func (v *page) results() {
 		if old.tier == "" {
 			return
 		}
-		dx, dy, zoom, alpha := float32(0), float32(8), float32(1), float32(.35)
+		if next.tab != old.tab {
+			kit.SlideTab(x, opacity, next.tab > old.tab)
+			return
+		}
+		if !ui.Untrack(opacity.Settled) {
+			return
+		}
+		dy, zoom := float32(6), float32(1)
 		a := animation
-		switch {
-		case next.tab != old.tab:
-			dx, dy, alpha = float32(next.tab-old.tab)*16, 0, .2
-		case next.compact != old.compact:
+		if next.compact != old.compact {
 			zoom = .985
 			if next.compact {
 				dy = -8
 			}
 			a.Duration = 320 * time.Millisecond
 		}
-		x.Jump(dx)
 		y.Jump(dy)
 		scale.Jump(zoom)
-		opacity.Jump(alpha)
-		x.Animate(0, a)
+		opacity.Jump(.68)
 		y.Animate(0, a)
 		scale.Animate(1, a)
-		opacity.Animate(1, a)
+		opacity.Animate(1, ui.Animation{Duration: 180 * time.Millisecond, Ease: iconEase})
 	})
 	frame := ui.Column().Style(s.Width(s.Fill), s.MinHeight(0), s.Grow(1), ui.LivePose(ui.AnimatedPose{X: x, Y: y, Scale: scale}), ui.LiveOpacity(opacity))
-	size := frame.Size()
+	size := v.BodySize(frame)
 	frame.Children(func() {
 		ui.Show(func() bool { return len(v.visible.Get()) > 0 }, func() { v.grid(size) }, v.empty)
+	})
+}
+
+// 首次读取账号期间沿用实际卡片列数，不保留上一页的账号数据。
+func (v *page) loadingCards() {
+	frame := ui.Column().AccessHidden(true).Style(s.Width(s.Fill), s.MinHeight(0), s.Grow(1), s.PaddingTop(8), s.Gap(16), s.Overflow(s.Clip))
+	size := v.BodySize(frame)
+	frame.Children(func() {
+		ui.Dynamic(func() {
+			compact := v.prefs.Get().compact
+			n := cardColumns(size.Get().Width, compact)
+			for range 2 {
+				ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(16), s.When(compact, s.Gap(12))).Children(func() {
+					for range n {
+						ui.Column().Style(kit.PanelStyle, stretch, s.Height(256), s.Radius(16), s.Gap(20), s.When(compact, s.Height(160))).Children(func() {
+							for _, w := range []float32{66, 36, 85, 74} {
+								ui.Box().Style(s.Width(s.Percent(w)), s.Height(12), s.Radius(4), s.Background(s.Palette.Border.Alpha(.45)))
+							}
+						})
+					}
+				})
+			}
+		})
 	})
 }
 
@@ -93,7 +118,7 @@ func (v *page) grid(size ui.Reader[ui.Size]) {
 					v.card(e, tab, pref)
 				}
 			})
-		}).EstimatedRowHeight(264).Label(v.T("navAccounts")).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(8, 0, 48, 0)).Scrollbars(false)
+		}).EstimatedRowHeight(264).Label(v.T("navAccounts")).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(8, 0, 48, 0)).Scrollbars(false).TrackScroll(v.MainScroll)
 	})
 }
 

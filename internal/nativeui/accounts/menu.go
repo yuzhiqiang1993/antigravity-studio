@@ -2,7 +2,6 @@ package accounts
 
 import (
 	"strconv"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -11,9 +10,8 @@ import (
 )
 
 var (
-	menuPanel = s.Of(popoverStyle, s.Radius(12), s.Gap(0), s.Padding(6), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(90)), s.Overflow(s.Scroll), s.Origin(1, 0),
-		s.Enter(s.Scale(.97), s.Y(0), s.Opacity(0)), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: cssEaseOut}}))
-	menuItem = s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Padding(5, 10), s.MinHeight(28), s.Radius(8), s.FontSize(12), s.FontWeight(s.Medium),
+	menuPanel = s.Of(popoverStyle, s.Radius(12), s.Gap(0), s.Padding(6), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(90)), s.Overflow(s.Scroll))
+	menuItem  = s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Padding(5, 10), s.MinHeight(28), s.Radius(8), s.FontSize(12), s.FontWeight(s.Medium),
 		s.Focused(s.Background(s.Palette.Text.Alpha(.06))), s.Disabled(s.Opacity(.45)), s.Cursor(s.CursorPointer), feedback)
 	destructive = s.Of(s.TextColor(bad), s.Focused(s.Background(bad.Alpha(.1))))
 
@@ -28,9 +26,7 @@ var (
 		s.Shadow(
 			s.BoxShadow{Y: 16, Blur: 36, Spread: -10, Color: s.LightDark(s.RGBA(15, 23, 42, .18), s.RGBA(0, 0, 0, .62))},
 			s.BoxShadow{Y: 4, Blur: 10, Spread: -4, Color: s.LightDark(s.RGBA(15, 23, 42, .08), s.RGBA(0, 0, 0, .34))},
-		),
-		s.Origin(1, 0), s.Enter(s.Scale(.965), s.Y(-4), s.Opacity(0)),
-		ui.Animate(&ui.Transition{Pose: true, Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: cssEaseOut}}))
+		))
 	cardMenuBodyWrap = s.Of(s.Width(s.Fill), s.MinHeight(0), s.Shrink(1), s.Overflow(s.Clip))
 	cardMenuBody     = s.Of(s.Width(s.Fill), s.Gap(5), s.MinHeight(0), s.Shrink(1), s.Overflow(s.Scroll))
 	cardMenuSurface  = s.Of(s.Width(s.Fill), s.Radius(10), s.Padding(5), s.Gap(2), s.NoShrink(true),
@@ -107,7 +103,7 @@ func (v *page) more(trigger ui.Element) {
 		if d == nil {
 			return
 		}
-		panel.Scrollbars(false).Style(menuPanel, s.Width(260))
+		panel.Scrollbars(false).Style(menuPanel, kit.PopoverMotion(), s.Width(260))
 		v.item(m, "accountsWakeTitle", func() { kit.Icon("zap", 16).Style(s.TextColor(s.Palette.Accent)) }, func() { v.jobDialog(false) }).Disabled(len(d.accounts) == 0)
 		v.item(m, "claudeScreeningTitle", func() { kit.Icon("shield-check", 16) }, func() { v.jobDialog(true) }).Disabled(len(d.accounts) == 0)
 		ui.Divider()
@@ -137,7 +133,7 @@ func (v *page) more(trigger ui.Element) {
 // 按钮和右键菜单共用同一套操作，键盘导航、焦点恢复及菜单关闭由 MyGo 处理。
 func (v *page) cardMenu(m *ui.MenuParts, e *entry) {
 	m.Popup(func(panel ui.Element) {
-		panel.Scrollbars(false).Style(cardMenuPanel)
+		panel.Scrollbars(false).Style(cardMenuPanel, kit.PopoverMotion())
 		v.cardMenuHeader(m, e)
 		sc := ui.NewScrollState()
 		ui.Box().Style(cardMenuBodyWrap).Children(func() {
@@ -334,7 +330,7 @@ func (v *page) ultraTierSubmenu(m *ui.MenuParts, e *entry) {
 		kit.Icon("chevron-right", 13).Style(s.TextColor(s.Palette.Text.Alpha(.68)), s.MarginRight(2), s.NoShrink(true))
 	})
 	sub.Popup(func(box ui.Element) {
-		box.Scrollbars(false).Style(menuPanel, s.Width(224))
+		box.Scrollbars(false).Style(menuPanel, kit.PopoverMotion(), s.Width(224))
 		for i, tier := range []string{model.UltraTier5x, model.UltraTier20x, model.UltraTierAuto} {
 			key := []string{"accountsUltraTier5xOption", "accountsUltraTier20xOption", "accountsUltraTierAutoOption"}[i]
 			v.item(sub, key, func() { kit.Icon("check", 14).Style(s.When(e.UltraTier != tier, s.Opacity(0))) }, func() { v.applyUltra(e, tier) })

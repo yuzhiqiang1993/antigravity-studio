@@ -96,13 +96,14 @@ func (d *dashboard) benchmarks(tiers []model.QuotaTierValueEstimate, selected st
 			})
 			smallGroup(d.window, d.T("quotaValueWindowFiveHourTab"), d.T("quotaValueWindowWeeklyTab")).Label(d.T("quotaValueCommunityTitle"))
 		})
+		motion := kit.TabMotion(d.window.Get)
 		ui.Dynamic(func() {
 			weekly := d.window.Get() == 1
 			if !hasData(weekly) {
 				return
 			}
 			rows, _ := benchmarkRows(tiers, weekly)
-			ui.Column().Scrollbars(false).Style(s.Overflow(s.ScrollX)).Children(func() {
+			ui.Column().Scrollbars(false).Style(s.Overflow(s.ScrollX), motion).Children(func() {
 				ui.Column().Style(s.Width(660), s.MinWidth(s.Fill)).Children(func() {
 					ui.Row().Style(s.Gap(16), s.Padding(0, 12, 8, 12), s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.BorderWidth(0, 0, 1, 0),
 						s.BorderColor(s.Palette.Border.Alpha(.65))).Children(func() {

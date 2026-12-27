@@ -287,7 +287,7 @@ func (a *screen) viewMenu() {
 		kit.Icon("chevron-down", 12).Style(s.Opacity(.7), s.When(open, s.Rotate(180)), feedback)
 	})
 	ui.Popover(anchor, open, func(panel ui.Element) {
-		panel.Style(s.MinWidth(208), s.Padding(4), s.Gap(2), s.Radius(12), s.Background(surfaceVariant(0)))
+		panel.Style(kit.PopoverMotion(), s.MinWidth(208), s.Padding(4), s.Gap(2), s.Radius(12), s.Background(surfaceVariant(0)))
 		for i, keys := range [][3]string{{"activityViewDensityLabel", "activityDensityCompact", "activityDensityDetailed"}, {"activityViewModeLabel", "activityModeCluster", "activityModeTimeline"}} {
 			if i > 0 {
 				separator()
