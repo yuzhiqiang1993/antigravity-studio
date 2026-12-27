@@ -428,23 +428,3 @@ func writeHostThemePlugin(stagingDir, targetDir string, canReplace func(model.Th
 	}
 	return true, replaceDirectoryAtomically(stagingDir, targetDir)
 }
-
-func replaceDirectoryAtomically(stagingDir, targetDir string) error {
-	backupDir := ""
-	if _, err := os.Stat(targetDir); err == nil {
-		backupDir = targetDir + ".bak-" + filepath.Base(stagingDir)
-		if err := os.Rename(targetDir, backupDir); err != nil {
-			return fmt.Errorf("替换已有主题目录失败: %w", err)
-		}
-	}
-	if err := os.Rename(stagingDir, targetDir); err != nil {
-		if backupDir != "" {
-			_ = os.Rename(backupDir, targetDir)
-		}
-		return fmt.Errorf("写入主题目录失败: %w", err)
-	}
-	if backupDir != "" {
-		_ = os.RemoveAll(backupDir)
-	}
-	return nil
-}
