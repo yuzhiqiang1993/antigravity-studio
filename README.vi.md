@@ -14,7 +14,7 @@
 [![Giấy phép](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
 [![Nhóm QQ](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
 
-[Video giới thiệu](#demo-video) · [Tính năng](#features) · [Thư viện chủ đề](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Tải xuống](#download) · [Cách dùng](#usage) · [Hướng dẫn sử dụng bằng tiếng Trung](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Ảnh giao diện](#screenshots) · [Câu hỏi thường gặp](#faq) · [Lịch sử cập nhật](CHANGELOG.md)
+[Cài đặt bằng AI](#ai-setup) · [Video giới thiệu](#demo-video) · [Tính năng](#features) · [Thư viện chủ đề](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Tải xuống](#download) · [Cách dùng](#usage) · [Hướng dẫn sử dụng bằng tiếng Trung](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Ảnh giao diện](#screenshots) · [Câu hỏi thường gặp](#faq) · [Lịch sử cập nhật](CHANGELOG.md)
 
 </div>
 
@@ -24,6 +24,27 @@
     <img alt="Xem trước trung tâm định tuyến Antigravity Studio" src="img/zh/overview.png" width="92%">
   </picture>
 </p>
+
+<a name="ai-setup"></a>
+
+## Chưa biết cách tải và cài đặt? Sao chép đoạn này gửi cho AI
+
+Dán đoạn lệnh dưới đây vào bất kỳ trợ lý AI nào hỗ trợ terminal hoặc thao tác trên máy (Antigravity, Claude Code, Codex, Cursor...). AI sẽ tự nhận diện hệ điều hành, tải và kiểm tra bản Antigravity Studio mới nhất, cài đặt mô-đun điều khiển AI (`studioctl`, `SKILL.md` / MCP) và hướng dẫn từng bước tiếp theo:
+
+```text
+Hãy giúp tôi tải, cài đặt và thiết lập Antigravity Studio từ đầu trên máy này (kho mã nguồn: https://github.com/yuzhiqiang1993/antigravity-studio). Giải thích ngắn gọn, dễ hiểu từng bước để tôi không phải tự tìm bộ cài trên web:
+
+1. Kiểm tra hệ điều hành và kiến trúc CPU của tôi (macOS Apple Silicon/Intel, Windows x64, Linux x64/ARM64). Đọc tệp siêu dữ liệu chính thức tại https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json (hoặc dự phòng https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) để tìm đúng liên kết tải và mã băm SHA-256 chính thức.
+2. Nếu phiên bản cũ đang chạy, nhắc tôi thoát trước từ biểu tượng khay hệ thống. Tải bộ cài và đối chiếu SHA-256 trên máy; dừng ngay nếu không khớp và không bỏ qua bước xác minh.
+3. Cài đặt và mở Antigravity Studio phù hợp với hệ điều hành (hỏi ý kiến tôi trước khi chạy sudo hoặc thay đổi cảnh báo bảo mật):
+   - macOS: gắn DMG, chép `Antigravity Studio.app` vào `/Applications`, sau khi đối chiếu SHA-256 và được tôi đồng ý thì chỉ gỡ cách ly cho ứng dụng này bằng `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"` (không tắt Gatekeeper toàn cục);
+   - Windows: chạy tệp `.exe`, nếu SmartScreen hoặc Defender cảnh báo thì hướng dẫn tôi cho phép an toàn sau khi xác minh SHA-256;
+   - Linux: cài tệp `.deb` trên Debian/Ubuntu hoặc giải nén `.tar.gz` trên bản phân phối khác.
+4. Cài đặt và kết nối tài nguyên mô-đun điều khiển AI của Studio:
+   - Hướng dẫn tôi nhấn nút thiết lập nhanh ở màn hình chào mừng của Studio (hoặc mục «Trợ lý AI & Hướng dẫn» ở thanh bên) để cài `studioctl` cùng tệp hướng dẫn `SKILL.md` cho các trợ lý AI đã phát hiện trên máy (Antigravity / ~/.agents / Claude Code / Codex / Cursor); nếu bạn dùng MCP, hãy hướng dẫn tôi sao chép cấu hình MCP JSON từ cùng màn hình đó để kích hoạt;
+   - Sau khi xong, chạy `studioctl status --json` (hoặc `<tệp-thực-thi-đã-cài> ctl status --json` nếu `studioctl` chưa có trong PATH) để xác nhận kết nối thành công và chạy `studioctl update changelog --json` để tóm tắt các điểm mới nổi bật của phiên bản hiện tại.
+5. Cuối cùng, tóm tắt những mục chưa cấu hình và hỏi tôi muốn làm gì trước (kết nối ứng dụng khách Antigravity, đăng nhập tài khoản Google và bật nhóm điều phối, thêm mô hình BYOK/cục bộ, thiết lập trình duyệt và proxy độc lập theo tài khoản hoặc khám phá chủ đề và linh vật cộng đồng) rồi hướng dẫn tôi hoàn tất. Không bao giờ hỏi mật khẩu, token, API key hay cụm mật khẩu sao lưu trong cuộc trò chuyện. Khi mọi thứ hoạt động trơn tru, bạn có thể gửi kèm liên kết kho chính và kho chủ đề cộng đồng https://github.com/yuzhiqiang1993/antigravity-themes để tôi tiện lưu lại hoặc tặng Star.
+```
 
 <a name="demo-video"></a>
 

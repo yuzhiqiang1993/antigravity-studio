@@ -14,7 +14,7 @@ Ferramenta de desktop para rotear várias contas e usar um proxy local de modelo
 [![Licença](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
 [![Grupo no QQ](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
 
-[Vídeo de demonstração](#demo-video) · [Recursos](#features) · [Temas](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Download](#download) · [Como usar](#usage) · [Guia de uso em chinês](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Capturas de tela](#screenshots) · [Perguntas frequentes](#faq) · [Notas de versão](CHANGELOG.md)
+[Instalação com IA](#ai-setup) · [Vídeo de demonstração](#demo-video) · [Recursos](#features) · [Temas](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Download](#download) · [Como usar](#usage) · [Guia de uso em chinês](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Capturas de tela](#screenshots) · [Perguntas frequentes](#faq) · [Notas de versão](CHANGELOG.md)
 
 </div>
 
@@ -24,6 +24,27 @@ Ferramenta de desktop para rotear várias contas e usar um proxy local de modelo
     <img alt="Prévia da central do Antigravity Studio" src="img/zh/overview.png" width="92%">
   </picture>
 </p>
+
+<a name="ai-setup"></a>
+
+## Não sabe como baixar e instalar? Copie este prompt e envie para sua IA
+
+Cole o texto abaixo em qualquer assistente de IA com acesso ao terminal ou desktop (Antigravity, Claude Code, Codex, Cursor etc.). Ele detectará seu sistema, verificará e instalará a versão mais recente do Antigravity Studio, configurará o módulo de IA (`studioctl`, `SKILL.md` / MCP) e guiará você nos próximos passos:
+
+```text
+Ajude-me a baixar, instalar e configurar o Antigravity Studio do zero neste computador (repositório: https://github.com/yuzhiqiang1993/antigravity-studio). Explique cada etapa em linguagem simples para que eu não precise procurar instaladores manualmente:
+
+1. Detecte meu sistema operacional e arquitetura de CPU (macOS Apple Silicon/Intel, Windows x64, Linux x64/ARM64). Leia primeiro os metadados oficiais em https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json (ou recorra a https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) para encontrar o instalador correto e o SHA-256 oficial.
+2. Se uma versão anterior estiver em execução, lembre-me de encerrá-la primeiro pelo ícone da bandeja. Baixe o instalador e confira o SHA-256 local; se não bater, pare imediatamente e nunca pule a verificação.
+3. Instale e abra o Antigravity Studio para o meu sistema (peça minha confirmação antes de usar sudo ou alterar alertas de segurança):
+   - macOS: monte o DMG, copie `Antigravity Studio.app` para `/Applications` e, após conferir o hash e receber meu aval, remova a quarentena apenas deste app com `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"` (sem desativar o Gatekeeper globalmente);
+   - Windows: execute o instalador `.exe` e, se o SmartScreen ou o Defender avisarem, oriente-me a liberar com segurança após validar o SHA-256;
+   - Linux: instale o `.deb` no Debian/Ubuntu ou extraia o `.tar.gz` em outras distribuições.
+4. Instale e conecte os recursos do módulo de IA do Studio:
+   - Oriente-me a clicar na configuração em um clique na tela inicial do Studio (ou na barra lateral em «Assistente de IA e guia») para instalar o `studioctl` e o guia `SKILL.md` dos assistentes locais detectados (Antigravity / ~/.agents / Claude Code / Codex / Cursor); se você usar MCP, explique como copiar o JSON do MCP da mesma tela e ativá-lo;
+   - Quando terminar, execute `studioctl status --json` (ou `<binario-instalado> ctl status --json` se o `studioctl` ainda não estiver no PATH) para confirmar a conexão e `studioctl update changelog --json` para resumir os principais destaques da versão atual.
+5. Por fim, liste o que ainda falta configurar e pergunte por onde quero começar (conectar clientes do Antigravity, entrar com contas Google e ativar o pool, adicionar modelos BYOK/locais, configurar navegadores e proxies isolados por conta ou explorar temas e mascotes da comunidade) e me acompanhe passo a passo. Nunca peça senhas, tokens, chaves de API ou frases de backup no chat. Quando tudo estiver funcionando bem, fique à vontade para compartilhar os links do repositório principal e do repositório de temas https://github.com/yuzhiqiang1993/antigravity-themes para eu salvar ou dar Star.
+```
 
 <a name="demo-video"></a>
 
