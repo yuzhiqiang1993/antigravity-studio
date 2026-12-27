@@ -27,7 +27,6 @@ func scrim(backdrop ui.Element) {
 	strength, values := fx.Uniform("Strength"), fx.NewValues()
 	start := ui.Current().Now()
 	curve := ui.CubicBezier(.2, 0, 0, 1)
-	color := ui.NewMemo(primary)
 	backdrop.Style(s.Enter(), s.Exit()).Draw(func(p *ui.Painter, r ui.Rect) {
 		progress := float32(1)
 		if !p.ReduceMotion() {
@@ -46,7 +45,7 @@ func scrim(backdrop ui.Element) {
 		}
 		p.Fill(r, tint.Alpha(progress*progress), 0)
 		p.FillRadialGradient(r, ui.RadialGradient{Center: ui.Point{X: .5, Y: .35}, Stops: []ui.GradientStop{
-			{Color: color.Peek().Alpha(glow * progress)}, {At: .72, Color: s.Transparent},
+			{Color: p.Theme().Accent.Alpha(glow * progress)}, {At: .72, Color: s.Transparent},
 		}}, 0)
 	})
 }
@@ -63,7 +62,7 @@ func (b *inbox) reminder(item model.StudioAnnouncement, backdrop, panel ui.Eleme
 		s.Background(func() s.Color { return kit.Colors().High }),
 		s.Shadow(s.BoxShadow{Y: 25, Blur: 50, Spread: -12, Color: s.RGBA(0, 0, 0, .28)},
 			s.BoxShadow{Spread: 1, Color: s.Palette.Border.Alpha(.50)}),
-		s.Enter(s.Scale(.96), s.Opacity(0)), transition(&ui.Transition{Pose: true, Opacity: true, Animation: easeOut}))
+		kit.DialogMotion())
 	ui.Row().Style(s.Align(s.Center), s.Padding(24, 24, 16), s.Gap(12), s.NoShrink(true)).Children(func() {
 		ui.Box().Style(s.Size(36), s.NoShrink(true), s.Radius(8), s.Align(s.Center), s.Justify(s.Center),
 			s.Background(func() s.Color { return primary().Alpha(.10) }), s.BorderWidth(1),

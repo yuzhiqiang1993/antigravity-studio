@@ -71,8 +71,17 @@ func newDashboard(p *kit.Page) *dashboard {
 }
 
 // View 把订阅、未完成任务和对话框的生命周期限定在当前页面内。
-func View(p *kit.Page) {
-	d := newDashboard(p)
+func View(p *kit.Page) { newDashboard(p).mount() }
+
+func (d *dashboard) mount() {
+	p := d.Page
+	p.RebindPrivacy = func(next *kit.Page) {
+		n := newDashboard(next)
+		n.hosts, n.hub = ui.NewSignalFunc(d.hosts.Peek(), nil), ui.NewSignal(d.hub.Peek())
+		n.live, n.recent = ui.NewSignalFunc(d.live.Peek(), slices.Equal), ui.NewSignalFunc(d.recent.Peek(), slices.Equal)
+		n.catalog, n.cdp = ui.NewSignal(d.catalog.Peek()), ui.NewSignalFunc(d.cdp.Peek(), nil)
+		n.mount()
+	}
 	d.render()
 	p.OnSessions(d.receiveSessions)
 	p.OnTopology(d.receiveTopology)
@@ -132,8 +141,8 @@ func (d *dashboard) render() {
 		d.composerButton()
 		d.PrivacyButton()
 	})
-	root := ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(24), s.Padding(0, 0, 48), s.FontSize(13))
-	size := root.Size()
+	root := ui.ScrollView().Scrollbars(false).TrackScroll(d.MainScroll).Style(s.Grow(1), s.MinHeight(0), s.Gap(24), s.Padding(0, 0, 48), s.FontSize(13))
+	size := d.BodySize(root)
 	root.Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Overflow(s.Clip), s.Radius(16), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.8)),
 			s.Background(func() s.Color {

@@ -94,6 +94,12 @@ func (d *dashboard) content() {
 		tabs.Choice(0).Style(beforeIcon).Children(func() { kit.Icon("chart-column", 14) })
 		tabs.Choice(1).Style(beforeIcon).Children(func() { kit.Icon("gauge", 14) })
 	}, d.quotaEntry)
+	motion := kit.TabMotion(func() int {
+		if d.tab.Get() == 0 {
+			return 0
+		}
+		return 1 + d.family.Get()
+	})
 	ui.DynamicOn(d.tab.Get, func(tab int) {
 		clear(d.values)
 		d.plotHeights = nil
@@ -107,8 +113,8 @@ func (d *dashboard) content() {
 				d.refreshButton("quotaValueRefreshTooltip")
 			}
 		})
-		body := ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(12), s.FontSize(12))
-		size := body.Size()
+		body := ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(12), s.FontSize(12), motion)
+		size := d.BodySize(body)
 		body.Children(func() {
 			ui.Dynamic(func() {
 				if d.failed.Get() {

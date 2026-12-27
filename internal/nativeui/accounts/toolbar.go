@@ -169,7 +169,7 @@ func countSegment(item ui.Element, selected *ui.Signal[int], index int, label st
 func (v *page) toolbar() {
 	panel := ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(0), s.Radius(16), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.65)),
 		s.Background(s.Palette.Surface), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(15, 23, 42, .05)}), soft)
-	size := panel.Size()
+	size := v.BodySize(panel)
 	panel.Children(func() {
 		ui.Row().Style(line, s.Wrap(true), s.Padding(10, 16), s.Gap(10)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.MinWidth(0), s.MaxWidth(s.Fill), s.Wrap(true)).Children(func() {
@@ -185,9 +185,12 @@ func (v *page) toolbar() {
 			}), s.MaxWidth(s.Fill), s.Grow(1), s.Justify(s.End))
 			right.Children(func() { v.tools(right.Size(), thresholds) })
 		})
-		ui.Show(func() bool { return v.data.Get() != nil }, func() {
-			ui.Box().Style(s.Height(1), s.Background(s.Palette.Border.Alpha(.5)))
-			v.scopeBar()
+		ui.Box().Style(s.Height(1), s.Background(s.Palette.Border.Alpha(.5)))
+		ui.Show(func() bool { return v.data.Get() != nil }, v.scopeBar, func() {
+			ui.Row().Style(line, s.Height(40), s.Padding(0, 16)).Children(func() {
+				ui.Spinner()
+				kit.Muted(v.T("commonLoading"))
+			})
 		})
 	})
 }
@@ -295,7 +298,7 @@ func (v *page) sortHint() string {
 func (v *page) sortMenu(trigger ui.Element) {
 	m := trigger.MenuBase(ui.NewSignal(false))
 	m.Popup(func(panel ui.Element) {
-		panel.Scrollbars(false).Style(menuPanel, s.Width(260), s.Origin(0, 0))
+		panel.Scrollbars(false).Style(menuPanel, kit.PopoverMotion(), s.Width(260), s.Origin(0, 0))
 		group := func(title string, keys ...string) {
 			sectionTitle(v.T(title))
 			for _, key := range keys {
@@ -353,8 +356,25 @@ func (v *page) toolWidths() [4]float32 {
 }
 
 func (v *page) tools(size ui.Reader[ui.Size], thresholds [4]float32) {
+	var previous float32
+	if v.toolsSize != nil {
+		previous = v.toolsSize.Peek().Width
+	} else if v.ContentWidth != nil {
+		// 首帧按搜索框、默认排序和工具栏间距预留空间，实测后以右侧容器为准。
+		w := ui.Untrack(v.ContentWidth)
+		search := max(256, min(340, w/4))
+		sort := ui.Current().ShapeText(v.T(priority), s.Of(s.FontSize(12), s.FontWeight(s.Medium)), 0).Width + 92
+		previous = w - 34 - search - sort - 18
+		if previous < 264 {
+			previous = w - 34
+		}
+	}
+	v.toolsSize = size
 	room := func(minimum float32) bool {
 		width := size.Get().Width
+		if width == 0 {
+			width = previous
+		}
 		if v.jobs.Get().screening && v.jobs.Get().running {
 			width -= 34
 		}

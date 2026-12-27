@@ -75,7 +75,6 @@ func newScreen(p *kit.Page) *screen {
 
 func (v *screen) mount() {
 	v.dialogs()
-	motion := ui.NewMemo(func() bool { return !ui.Current().Preferences().ReduceMotion })
 	v.Header("modelsTitle", func() {
 		ui.Text(func() string {
 			d := v.data.Get()
@@ -95,14 +94,9 @@ func (v *screen) mount() {
 			return
 		}
 		v.toolbar(d)
-		previous := v.tab.Peek()
-		ui.DynamicOn(v.tab.Get, func(id string) {
-			body := ui.Column().Style(fill, s.MinHeight(0), s.Gap(12), s.Padding(0, 4, 0, 0))
-			if id != previous && motion.Peek() {
-				body.Style(kit.TabEnter(d.tabIndex(id) >= d.tabIndex(previous)))
-			}
-			previous = id
-			body.Children(func() {
+		motion := kit.TabMotion(func() int { return d.tabIndex(v.tab.Get()) })
+		ui.Column().Style(fill, s.MinHeight(0), s.Gap(12), s.Padding(0, 4, 0, 0), motion).Children(func() {
+			ui.DynamicOn(v.tab.Get, func(id string) {
 				if provider := d.provider(id); provider != nil {
 					v.providerView(d, *provider)
 				} else {
@@ -198,7 +192,7 @@ func (v *screen) toolbar(d *snapshot) {
 		}
 	}
 	row := ui.Row().Style(line, s.NoShrink(true), s.Gap(16), s.Margin(2, 0, 2, 0))
-	width := row.Size()
+	width := v.BodySize(row)
 	row.Children(func() {
 		ui.Row().Style(line, fill, s.Gap(6)).Children(func() {
 			ui.DynamicOn(func() bool {

@@ -40,10 +40,22 @@ func (v *page) cardFooter(e *entry, pref preferences) {
 		ui.Box().Style(s.Height(1), s.Background(s.Palette.Border.Alpha(.42)))
 		ui.Row().Style(line, s.Padding(5, 0, 0, 0), s.Height(29), s.When(pref.compact, s.Height(27), s.Gap(6))).Children(func() {
 			info := ui.Row()
+			// 行内各卡片等宽。换池或切换隐私时先沿用上次测量，避免时间戳闪成短格式。
 			width := info.Size()
+			ui.Watch(width.Get, func(size, _ ui.Size) {
+				if size.Width > 0 {
+					v.footerWidth = size.Width
+				}
+			})
+			availableWidth := func() float32 {
+				if w := width.Get().Width; w > 0 {
+					return w
+				}
+				return v.footerWidth
+			}
 			dense := func() bool {
 				_, ticker := v.refreshing.Get()[e.ID]
-				return !pref.compact && ticker && width.Get().Width < 166
+				return !pref.compact && ticker && availableWidth() < 166
 			}
 			info.Style(stretch, s.Gap(8), s.Overflow(s.Clip), s.When(pref.compact, s.Gap(6)), s.Font("monospace"), s.FontSize(11), s.FontWeight(s.Medium), s.When(dense, s.Gap(4), s.FontSize(10.5), s.LetterSpacing(-.5)), s.TextColor(func() s.Color { return kit.Colors().VariantText })).Tooltip(func() string { return v.refreshTip(e) }).Children(func() {
 				ui.Dynamic(func() {
@@ -63,7 +75,7 @@ func (v *page) cardFooter(e *entry, pref preferences) {
 						if at > 0 {
 							stamp := time.UnixMilli(at)
 							ui.Text(func() string {
-								available := width.Get().Width
+								available := availableWidth()
 								if dense() {
 									available -= 32
 								}

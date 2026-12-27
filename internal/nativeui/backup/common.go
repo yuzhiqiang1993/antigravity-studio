@@ -141,7 +141,7 @@ func (w *workspace) dialog(panel ui.Element, title, subtitle string, width s.Len
 	panel.Label(w.T(title)).Style(s.Width(width), s.MaxWidth(func() s.Length { return s.Length(size.Get().Width * .92) }), s.MaxHeight(func() s.Length { return s.Length(min(size.Get().Height*.88, size.Get().Height-48)) }), s.Gap(0), s.Padding(0), s.FontSize(12),
 		s.Background(func() s.Color { return kit.Colors().High }), s.BorderColor(s.Palette.Border), s.BorderWidth(1), s.Radius(24),
 		s.Shadow(s.BoxShadow{Y: 25, Blur: 50, Spread: -12, Color: s.RGBA(0, 0, 0, .28)}),
-		s.When(motionEnabled, s.Enter(s.Scale(.96), s.Opacity(0)), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: easeOut}, Pose: true, Opacity: true})))
+		kit.DialogMotion())
 	ui.Row().Style(s.Padding(24, 24, 16, 24), s.Gap(12), s.NoShrink(true)).Children(func() {
 		ui.Box().Style(s.Width(36), s.Height(36), s.Radius(8), s.BorderWidth(1), s.NoShrink(true), s.BorderColor(s.Palette.Accent.Alpha(.2)),
 			s.Background(s.Palette.Accent.Alpha(.10)), s.TextColor(kit.TitleColor), s.Align(s.Center), s.Justify(s.Center)).Children(icon)

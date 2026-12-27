@@ -77,7 +77,7 @@ func (w *workspace) strategy(value string) string {
 }
 
 func (w *workspace) byok() {
-	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(16), s.Padding(16, 24)).Children(func() {
+	ui.ScrollView().Scrollbars(false).TrackScroll(w.byokScroll).Style(s.Grow(1), s.MinHeight(0), s.Gap(16), s.Padding(16, 24)).Children(func() {
 		ui.Row().Style(s.Gap(8)).Children(func() {
 			kit.Icon("shield", 14).Style(s.TextColor(kit.TitleColor))
 			ui.Text(w.T("backupByokIsolationNote")).Style(secondary, cell(1))

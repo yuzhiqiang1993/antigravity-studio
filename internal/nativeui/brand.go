@@ -50,12 +50,6 @@ func brandTitle() {
 }
 
 func (w *window) brand(progress *ui.Animated) {
-	fade := ui.AnimateTo(func() float32 {
-		if w.collapsed.Get() {
-			return 0
-		}
-		return 1
-	}, ui.Animation{Duration: 180 * time.Millisecond, Ease: standard})
 	ui.Column().DragWindow().Style(s.Width(s.Fill), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 		side := func() s.Length { return s.Px(64 - 20*progress.Get()) }
 		button := ui.ButtonBase().Label(w.label("sidebarExpand")).Disabled(func() bool { return !w.collapsed.Get() }).OnClick(w.toggleSidebar).
@@ -63,7 +57,8 @@ func (w *window) brand(progress *ui.Animated) {
 				s.Disabled(s.Opacity(1)), s.When(w.collapsed, s.Hover(s.Scale(1.05)), s.Cursor(s.CursorPointer)),
 				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(0, 0, .58, 1)}, Pose: true}))
 		button.Children(func() { brandMark(button) })
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip), s.NoShrink(true), ui.LiveOpacity(fade),
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+			ui.LiveOpacity(func() float32 { return max(0, 1-progress.Get()/.42) }),
 			s.Dynamic(func() s.Attr {
 				f := 1 - progress.Get()
 				return s.Of(s.Height(30*f), s.Padding(8*f, 0, 0), s.Scale(.85+.15*f))

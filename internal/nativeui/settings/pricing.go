@@ -248,7 +248,7 @@ func (e *editor) priceDialog(p *priceEditor, panel ui.Element) {
 		for i, icon := range []string{"link-2", "dollar-sign", "sparkles"} {
 			modes.Choice(i).Disabled(e.locked).Style(s.MinHeight(22), s.Height(22), s.Padding(0, 10), s.FontSize(12), s.Gap(6)).Children(func() { kit.Icon(icon, 13).Style(s.Order(-1)) })
 		}
-		ui.DynamicOn(p.mode.Get, func(mode int) {
+		kit.TabContent(p.mode.Get, s.Of(s.Width(s.Fill), s.Gap(14)), func(mode int) {
 			switch mode {
 			case aliasMode:
 				e.priceSearch(p)

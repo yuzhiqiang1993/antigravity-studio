@@ -20,18 +20,23 @@ type Page struct {
 	Prefs           *store.DesktopPreferences
 	SavePreferences func()
 	BeforeLeave     func(func())
-	Jump            func(string, Destination)
-	RequestClose    func()
-	QuotaEntry      func(*Page, *model.QuotaValueEstimateReport, int, string) string
-	Svc             *service.StudioService
-	Lang            string
-	Private         bool
-	Ctx             context.Context
-	Navigate        func(string)
-	Network         *ui.Signal[*model.CurrentNetworkStatus]
-	Fullscreen      *ui.Signal[bool]
-	NetworkVisible  *ui.Signal[bool]
-	NetworkView     func(*Page)
+	// 只在同一路由切换隐私时交接本地快照。订阅、任务和控件仍由新页面独立持有。
+	RebindPrivacy  func(*Page)
+	MainScroll     *ui.ScrollState
+	PrivacyScale   *ui.Animated
+	ContentWidth   func() float32
+	Jump           func(string, Destination)
+	RequestClose   func()
+	QuotaEntry     func(*Page, *model.QuotaValueEstimateReport, int, string) string
+	Svc            *service.StudioService
+	Lang           string
+	Private        bool
+	Ctx            context.Context
+	Navigate       func(string)
+	Network        *ui.Signal[*model.CurrentNetworkStatus]
+	Fullscreen     *ui.Signal[bool]
+	NetworkVisible *ui.Signal[bool]
+	NetworkView    func(*Page)
 
 	window  *ui.Context
 	bus     *service.EventBus
@@ -44,6 +49,21 @@ type Page struct {
 type Destination struct {
 	QuotaValue, DataSettings          bool
 	QuotaFamily, QuotaTier, SessionID string
+}
+
+// BodySize 在新容器首帧尚无测量结果时，沿用外层工作区宽度，避免闪过单列布局。
+func (p *Page) BodySize(el ui.Element) ui.Reader[ui.Size] {
+	size := el.Size()
+	if p.ContentWidth == nil {
+		return size
+	}
+	return ui.NewMemo(func() ui.Size {
+		v := size.Get()
+		if v.Width == 0 {
+			v.Width = p.ContentWidth()
+		}
+		return v
+	})
 }
 
 func (p *Page) OpenQuotaValue(family, tier string) {
@@ -211,6 +231,7 @@ func (p *Page) Confirm(title, detail string, action func()) {
 func (p *Page) Child() *Page {
 	child := NewPage(p.Svc, p.bus, p.Lang, p.Private, p.Navigate)
 	child.Jump, child.Prefs, child.SavePreferences = p.Jump, p.Prefs, p.SavePreferences
+	child.ContentWidth = p.ContentWidth
 	child.Network, child.NetworkVisible, child.Fullscreen = p.Network, p.NetworkVisible, p.Fullscreen
 	return child
 }

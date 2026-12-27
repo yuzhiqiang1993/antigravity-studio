@@ -182,10 +182,13 @@ func (v *page) openJob(screen bool, accountID string) {
 			showResult = initial.claude.IsRunning || accountID == "" && initial.claude.FinishedCount > 0
 		}
 		results := ui.NewSignal(showResult)
-		ui.Show(func() bool {
+		show := func() bool {
 			j := v.jobs.Get()
 			return results.Get() || screen && j.claude.IsRunning || !screen && j.wake.IsRunning
-		}, func() { d.jobResults(screen, results) }, func() { d.jobForm(screen, results, accountID) })
+		}
+		ui.Column().Style(s.Gap(14), kit.ChangeFade(show)).Children(func() {
+			ui.Show(show, func() { d.jobResults(screen, results) }, func() { d.jobForm(screen, results, accountID) })
+		})
 	})
 }
 

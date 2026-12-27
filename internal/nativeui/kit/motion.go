@@ -7,15 +7,97 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TabEnter 沿用 WebMotion 的 power2.out，首次显示和只改变窗口大小时不播放。
-func TabEnter(forward bool) s.Attr {
-	x := 14
-	if !forward {
-		x = -14
+var (
+	tabEase = ui.CubicBezier(.22, 1, .36, 1)
+	// 浮层关闭时由 MyGo 立即归还焦点，退出画面不参与命中测试。
+	dialogTransition = s.When(motionEnabled, s.Enter(s.Opacity(0), s.Scale(.97), s.Y(5)), s.Exit(s.Opacity(0), s.Scale(.985), s.Y(3)),
+		ui.Animate(&ui.Transition{Pose: true, Opacity: true, Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: fast},
+			ExitDuration: 125 * time.Millisecond, ExitEase: ui.CubicBezier(.4, 0, 1, 1)}))
+	popoverTransition = s.When(motionEnabled, s.Enter(s.Opacity(0), s.Scale(.97), s.Y(-4)), s.Exit(s.Opacity(0), s.Scale(.985), s.Y(-2)),
+		ui.Animate(&ui.Transition{Pose: true, Opacity: true, Flip: true, Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: fast},
+			ExitDuration: 100 * time.Millisecond, ExitEase: ui.CubicBezier(.4, 0, 1, 1)}))
+)
+
+func motionEnabled() bool { return !ui.Current().Preferences().ReduceMotion }
+
+// MyGo 关闭浮层会立即释放其订阅，但仍会绘制退场帧。用窗口持有的绘制属性
+// 在开启隐私时同步清除这些帧，包括已关闭但仍在淡出的浮层。
+var overlayVisibility = make(map[*ui.Context]*ui.Animated)
+
+func BindOverlayPrivacy(private *ui.Signal[bool]) {
+	c := ui.Current()
+	ui.Watch(private.Get, func(on, _ bool) {
+		if on {
+			return
+		}
+		visibility := ui.NewAnimated(1, ui.Smooth)
+		overlayVisibility[c] = visibility
+		ui.OnCleanup(func() {
+			visibility.Jump(0)
+			delete(overlayVisibility, c)
+		})
+	})
+}
+
+func overlayMotion(transition s.Attr) s.Attr {
+	if visible := overlayVisibility[ui.Current()]; visible != nil {
+		return s.Of(transition, ui.LiveOpacity(visible))
 	}
-	return s.Of(s.Enter(s.X(x), s.Opacity(0)), ui.Animate(&ui.Transition{
-		Animation: ui.Animation{Duration: 260 * time.Millisecond, Ease: ui.CubicBezier(.22, 1, .36, 1)}, Pose: true, Opacity: true,
-	}))
+	return transition
+}
+
+func DialogMotion() s.Attr  { return overlayMotion(dialogTransition) }
+func PopoverMotion() s.Attr { return overlayMotion(popoverTransition) }
+
+// TabMotion 由页签容器持有，放在动态内容外。仅索引变化触发，首次挂载、刷新和缩放都静止。
+func TabMotion(index func() int) s.Attr {
+	x := ui.NewAnimated(0, ui.Animation{Duration: 260 * time.Millisecond, Ease: tabEase})
+	opacity := ui.NewAnimated(1, ui.Smooth)
+	first := true
+	ui.Watch(index, func(next, prev int) {
+		if first {
+			first = false
+			return
+		}
+		SlideTab(x, opacity, next > prev)
+	})
+	return s.Of(ui.LivePose(ui.AnimatedPose{X: x}), ui.LiveOpacity(opacity))
+}
+
+// SlideTab 也供同时处理密度和筛选动画的网格复用。连按时从当前帧转向。
+func SlideTab(x, opacity *ui.Animated, forward bool) {
+	dx := float32(14)
+	if !forward {
+		dx = -dx
+	}
+	if !ui.Untrack(x.Settled) || !ui.Untrack(opacity.Settled) {
+		x.Play([]ui.Keyframe{{}, {At: 45 * time.Millisecond, Value: dx * .32, Ease: fast},
+			{At: 205 * time.Millisecond, Value: 0, Ease: tabEase}})
+		return
+	}
+	x.Jump(dx)
+	opacity.Jump(.38)
+	x.Set(0)
+	opacity.Animate(1, ui.Animation{Duration: 180 * time.Millisecond, Ease: fast})
+}
+
+// TabContent 只替换内容，保留选中控件、动效进度与外部草稿。
+func TabContent(index func() int, style s.Attr, render func(int)) {
+	ui.Column().Style(style, TabMotion(index)).Children(func() { ui.DynamicOn(index, render) })
+}
+
+// 筛选、密度等同一视图内的变更只做轻微淡入，后台数据更新不应触发。
+func ChangeFade[K comparable](value func() K) s.Attr {
+	alpha := ui.NewAnimated(1, ui.Animation{Duration: 160 * time.Millisecond, Ease: fast})
+	first := true
+	ui.Watch(value, func(_, _ K) {
+		if !first && ui.Untrack(alpha.Settled) {
+			alpha.Jump(.74)
+			alpha.Set(1)
+		}
+		first = false
+	})
+	return ui.LiveOpacity(alpha)
 }
 
 var segmentCurve = ui.CubicBezier(.16, 1, .3, 1)
@@ -31,43 +113,10 @@ func Segmented(selected *ui.Signal[int], labels ...string) *ui.ChoiceElement {
 		return c.Variant.Mix(c.Highest, .22)
 	}))
 	for i := range labels {
-		bar.Choice(i).Style(s.Radius(8), s.Padding(4, 12), s.MinHeight(26), s.FontWeight(s.Medium), s.Cursor(s.CursorPointer),
+		bar.Choice(i).Style(s.Radius(8), s.Padding(4, 12), s.MinHeight(26), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text), s.Cursor(s.CursorPointer),
 			s.Checked(s.TextColor(s.Palette.Accent), s.Background(s.Transparent), s.Shadow(s.BoxShadow{}), s.FontWeight(s.Semibold)), feedback)
 	}
-	ui.Watch(selected.Get, func(int, int) { bar.Repaint() })
-	var from, to, shown ui.Rect
-	var start time.Time
-	last := -1
-	bar.Draw(func(p *ui.Painter, r ui.Rect) {
-		i := selected.Peek()
-		if i < 0 || i >= len(labels) {
-			last = -1
-			return
-		}
-		target, parent := bar.Choice(i).LayoutBounds(), bar.LayoutBounds()
-		target.X -= parent.X
-		target.Y -= parent.Y
-		if target.W <= 0 || target.H <= 0 {
-			return
-		}
-		if last != i || target != to {
-			from, to, start = shown, target, p.Now()
-			if last < 0 || last == i {
-				from = to
-			}
-			last = i
-		}
-		shown = to
-		if from != to && !p.ReduceMotion() {
-			if d := p.Now().Sub(start); d < 320*time.Millisecond {
-				u := segmentCurve(float32(d) / float32(320*time.Millisecond))
-				shown = ui.Rect{X: from.X + (to.X-from.X)*u, Y: from.Y + (to.Y-from.Y)*u, W: from.W + (to.W-from.W)*u, H: from.H + (to.H-from.H)*u}
-				p.RepaintNext()
-			}
-		}
-		pill := shown
-		pill.X += r.X
-		pill.Y += r.Y
+	slidingSelection(bar.Element, selected, len(labels), bar.Choice, func(p *ui.Painter, pill ui.Rect) {
 		t := p.Theme()
 		fill, edge := t.Surface, t.Border.Mix(t.Accent, .24)
 		if c, ok := paletteKey.Lookup(t); ok {
@@ -82,4 +131,53 @@ func Segmented(selected *ui.Signal[int], labels ...string) *ui.ChoiceElement {
 		p.Border(pill, edge, 1, 8)
 	})
 	return bar
+}
+
+// TabUnderline 与分段控件共用位置插值，保留普通标签的下划线外观。
+func TabUnderline(bar ui.Element, selected *ui.Signal[int], items []ui.Element) {
+	slidingSelection(bar, selected, len(items), func(i int) ui.Element { return items[i] }, func(p *ui.Painter, r ui.Rect) {
+		r.Y, r.H = r.Y+r.H-2, 2
+		p.Fill(r, p.Theme().Accent, 1)
+	})
+}
+
+func slidingSelection(bar ui.Element, selected *ui.Signal[int], count int, choice func(int) ui.Element, draw func(*ui.Painter, ui.Rect)) {
+	ui.Watch(selected.Get, func(int, int) { bar.Repaint() })
+	var from, to, shown ui.Rect
+	var start time.Time
+	last := -1
+	bar.Draw(func(p *ui.Painter, r ui.Rect) {
+		i := selected.Peek()
+		if i < 0 || i >= count {
+			last = -1
+			return
+		}
+		target, parent := choice(i).LayoutBounds(), bar.LayoutBounds()
+		target.X -= parent.X
+		target.Y -= parent.Y
+		if target.W <= 0 || target.H <= 0 {
+			return
+		}
+		if last != i || target != to {
+			from, to, start = shown, target, p.Now()
+			if last < 0 || last == i || target.Y != from.Y {
+				from = to
+			}
+			last = i
+		}
+		shown = to
+		if p.ReduceMotion() {
+			from = to
+		} else if from != to {
+			if d := p.Now().Sub(start); d < 240*time.Millisecond {
+				u := segmentCurve(float32(d) / float32(240*time.Millisecond))
+				shown = ui.Rect{X: from.X + (to.X-from.X)*u, Y: from.Y + (to.Y-from.Y)*u, W: from.W + (to.W-from.W)*u, H: from.H + (to.H-from.H)*u}
+				p.RepaintNext()
+			}
+		}
+		pill := shown
+		pill.X += r.X
+		pill.Y += r.Y
+		draw(p, pill)
+	})
 }

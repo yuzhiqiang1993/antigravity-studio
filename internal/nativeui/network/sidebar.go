@@ -174,7 +174,7 @@ func beaconDot(state *ui.Memo[beaconState]) {
 
 func (v *Monitor) popover(panel ui.Element, open *ui.Signal[bool], settings func()) {
 	size := ui.Current().Size()
-	panel.Label(v.T("sidebarNetworkPopoverTitle")).Style(s.Width(348), s.MaxWidth(func() s.Length { return s.Px(size.Get().Width - 24) }), s.MaxHeight(func() s.Length { return s.Px(size.Get().Height - 24) }),
+	panel.Label(v.T("sidebarNetworkPopoverTitle")).Style(kit.PopoverMotion(), s.Width(348), s.MaxWidth(func() s.Length { return s.Px(size.Get().Width - 24) }), s.MaxHeight(func() s.Length { return s.Px(size.Get().Height - 24) }),
 		s.Gap(0), s.Padding(0), s.Radius(16), s.Overflow(s.Clip), s.Background(func() s.Color { return kit.Colors().High }), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.FontSize(12),
 		s.Shadow(s.BoxShadow{Y: 20, Blur: 50, Spread: -14, Color: s.RGBA(15, 23, 42, .24)}))
 	v.popoverHeader(open)

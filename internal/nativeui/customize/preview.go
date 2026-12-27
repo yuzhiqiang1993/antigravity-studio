@@ -53,27 +53,29 @@ func (e *workbench) stageView() {
 		})
 	})
 	ui.Show(func() bool { return e.doc.Get().Manifest.ComposerPet != nil }, func() { kit.Toolbar(func() { ui.Dynamic(e.petControls) }) })
-	ui.Dynamic(func() {
-		doc, idx, scene := e.doc.Get(), e.variant.Get(), e.scene.Get()
-		v := doc.Variants[idx]
-		other := slices.IndexFunc(doc.Variants, func(o model.EditableThemeVariant) bool { return o.Mode != v.Mode })
-		state := stageState{sidebar: e.sidebar.Get(), wallpapers: e.wallpapers.Get(), strong: e.strong.Get(), pose: e.pose.Get(), stage: e.stage.Get(), pet: doc.Manifest.ComposerPet}
-		if scene == 2 && other >= 0 {
-			light, dark := v, doc.Variants[other]
-			if v.Mode == "dark" {
-				light, dark = dark, light
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(12), kit.TabMotion(e.scene.Get)).Children(func() {
+		ui.Dynamic(func() {
+			doc, idx, scene := e.doc.Get(), e.variant.Get(), e.scene.Get()
+			v := doc.Variants[idx]
+			other := slices.IndexFunc(doc.Variants, func(o model.EditableThemeVariant) bool { return o.Mode != v.Mode })
+			state := stageState{sidebar: e.sidebar.Get(), wallpapers: e.wallpapers.Get(), strong: e.strong.Get(), pose: e.pose.Get(), stage: e.stage.Get(), pet: doc.Manifest.ComposerPet}
+			if scene == 2 && other >= 0 {
+				light, dark := v, doc.Variants[other]
+				if v.Mode == "dark" {
+					light, dark = dark, light
+				}
+				state.sidebar = false
+				state.compact = true
+				ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12), s.Align(s.Stretch), s.When(func() bool { return ui.Current().Size().Get().Width >= 1280 }, s.Direction(s.Horizontal))).Children(func() {
+					e.scenePanel(light, state)
+					e.scenePanel(dark, state)
+				})
+			} else {
+				state.chat = scene == 1
+				e.scenePanel(v, state)
 			}
-			state.sidebar = false
-			state.compact = true
-			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(12), s.Align(s.Stretch), s.When(func() bool { return ui.Current().Size().Get().Width >= 1280 }, s.Direction(s.Horizontal))).Children(func() {
-				e.scenePanel(light, state)
-				e.scenePanel(dark, state)
-			})
-		} else {
-			state.chat = scene == 1
-			e.scenePanel(v, state)
-		}
-		e.contrastChecks(colorsFor(v, state.strong))
+			e.contrastChecks(colorsFor(v, state.strong))
+		})
 	})
 	if !e.Private && len(e.warnings) > 0 {
 		ui.Text(strings.Join(e.warnings, " · ")).Style(kit.MutedStyle, s.MaxLines(2)).Tooltip(strings.Join(e.warnings, "\n"))

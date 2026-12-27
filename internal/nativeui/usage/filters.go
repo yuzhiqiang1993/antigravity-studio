@@ -121,7 +121,7 @@ func (d *dashboard) intervalMenu() {
 		arrow(open)
 	})
 	ui.Popover(chip, open, func(panel ui.Element) {
-		panel.Style(s.MinWidth(130), s.Padding(6), s.Gap(2), s.Radius(12))
+		panel.Style(kit.PopoverMotion(), s.MinWidth(130), s.Padding(6), s.Gap(2), s.Radius(12))
 		for _, n := range []string{"0", "5", "10", "30", "60"} {
 			action(name(n), func() {
 				d.interval.Set(n)
@@ -248,7 +248,7 @@ func (d *dashboard) filterDialog(kind string, panel ui.Element, open *ui.Signal[
 	if kind == "source" {
 		title, width, height = d.T("usageFilterSourceTooltip"), 290, 190
 	}
-	panel.Label(title).Style(s.Width(width), s.MaxWidth(s.Percent(95)), s.Height(height), s.MaxHeight(s.Percent(85)), s.Padding(8), s.Gap(6), s.FontSize(12), s.Radius(12))
+	panel.Label(title).Style(kit.PopoverMotion(), s.Width(width), s.MaxWidth(s.Percent(95)), s.Height(height), s.MaxHeight(s.Percent(85)), s.Padding(8), s.Gap(6), s.FontSize(12), s.Radius(12))
 	options := d.options(kind)
 	if kind == "model" {
 		panel.Style(s.Height(min(height, 146+max(1, len(options))*32)))

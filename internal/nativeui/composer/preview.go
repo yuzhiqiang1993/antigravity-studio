@@ -151,7 +151,7 @@ func (c *controller) previewDialog(panel ui.Element, cfg model.ComposerHUDConfig
 			})
 		}
 		c.polishPreview(section, cfg)
-	})
+	}).Style(kit.TabMotion(section.Get))
 	kit.Toolbar(func() {
 		ui.Button(c.T("navActivity")).OnClick(func() { c.dismiss(); c.Navigate("activity") })
 		ui.Button(c.T("commonRefresh")).Disabled(loading).OnClick(func() { loading.Set(true); load() })

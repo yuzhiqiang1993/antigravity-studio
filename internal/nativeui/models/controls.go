@@ -183,5 +183,5 @@ func dialogPanel(panel ui.Element, title string) ui.Element {
 		s.Background(func() s.Color { return kit.Colors().High }),
 		s.Shadow(s.BoxShadow{Y: 25, Blur: 50, Spread: -12, Color: s.RGBA(0, 0, 0, .28)}, s.BoxShadow{Spread: 1, Color: s.Palette.Border.Alpha(.5)}),
 		s.MaxWidth(func() s.Length { return s.Px(window.Get().Width * .92) }), s.MaxHeight(func() s.Length { return s.Px(window.Get().Height - 2*titleBar.Get().Height) }),
-		s.When(func() bool { return !ui.Current().Preferences().ReduceMotion }, s.Enter(s.Scale(.96), s.Opacity(0)), ease200))
+		kit.DialogMotion())
 }

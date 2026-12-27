@@ -127,7 +127,7 @@ func (v *trayView) mount() {
 		} else {
 			// 工作区过矮时让整个内容区滚动，避免放大文本后挤掉记录列表。
 			size := ui.Current().Size()
-			ui.TabPanels(v.tab, v.dispatchPanel, v.usagePanel).Scrollbars(false).Style(s.Padding(0, 14, 9), s.Gap(8),
+			ui.TabPanels(v.tab, v.dispatchPanel, v.usagePanel).Scrollbars(false).Style(kit.TabMotion(v.tab.Get), s.Padding(0, 14, 9), s.Gap(8),
 				s.When(func() bool { return size.Get().Height < 480 }, s.Overflow(s.Scroll)))
 		}
 		v.footer()

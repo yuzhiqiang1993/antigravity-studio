@@ -16,7 +16,7 @@ var (
 	settingsTurn = ui.Animate(&ui.Transition{Pose: true, Animation: ui.Animation{Duration: 260 * time.Millisecond, Ease: iconEase}})
 	popoverStyle = s.Of(s.Radius(14), s.Padding(14), s.Gap(12), s.FontSize(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.9)),
 		s.Background(func() s.Color { return kit.Colors().High }), s.Shadow(s.BoxShadow{Y: 18, Blur: 40, Spread: -8, Color: s.LightDark(s.RGBA(15, 23, 42, .2), s.RGBA(0, 0, 0, .58))}),
-		s.Origin(1, 0), s.Enter(s.Scale(.96), s.Y(-4)), ui.Animate(&ui.Transition{Pose: true, Animation: ui.Animation{Duration: 170 * time.Millisecond, Ease: ui.CubicBezier(.2, .9, .25, 1)}}))
+		s.Origin(1, 0))
 )
 
 type preferences struct {
@@ -68,8 +68,7 @@ func (v *page) displayButton(expanded func() bool) {
 	})
 	size := ui.Current().Size()
 	ui.Popover(button, open, func(panel ui.Element) {
-		fade := ui.Keyframes([]ui.Keyframe{{Value: 0}, {At: 150 * time.Millisecond, Value: 1, Ease: ui.CubicBezier(.2, .9, .25, 1)}})
-		panel.Scrollbars(false).Label(v.T("accountsCardViewTitle")).Style(popoverStyle, ui.LiveOpacity(fade), s.MaxHeight(s.Percent(92)), s.MaxWidth(s.Percent(96)), s.Overflow(s.Scroll), s.Width(func() s.Length {
+		panel.Scrollbars(false).Label(v.T("accountsCardViewTitle")).Style(popoverStyle, kit.PopoverMotion(), s.MaxHeight(s.Percent(92)), s.MaxWidth(s.Percent(96)), s.Overflow(s.Scroll), s.Width(func() s.Length {
 			if size.Get().Width <= 1040 {
 				return 316
 			}

@@ -6,7 +6,6 @@ import (
 	"math"
 	"slices"
 	"strconv"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -189,23 +188,21 @@ func (a *screen) latencyReport(report *model.ModelLatencyOverview) {
 		choices.Choice(1).Disabled(func() bool { return len(selected.Get()) < 2 }).Tooltip(a.T("activityModelLatencyViewCompareHint"))
 		choices.Choice(2).Disabled(func() bool { return len(selected.Get()) == 0 }).Tooltip(a.T("activityModelLatencyViewBestHint"))
 	})
-	ui.DynamicOn(view.Get, func(mode int) {
-		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.When(motionEnabled, s.Enter(s.Y(8), s.Opacity(0)), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.CubicBezier(.2, 0, 0, 1)}}))).Children(func() {
-			ui.Dynamic(func() {
-				rows := selected.Get()
-				if len(rows) == 0 {
-					kit.Empty(a.T("activityModelLatencyFilterEmpty"), a.T("activityModelLatencyFilterEmptyDesc"))
-					return
-				}
-				switch mode {
-				case 2:
-					a.best(rows)
-				case 1:
-					a.comparison(rank(rows, by.Get()))
-				default:
-					a.ranking(rows, by)
-				}
-			})
+	kit.TabContent(view.Get, s.Of(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)), func(mode int) {
+		ui.Dynamic(func() {
+			rows := selected.Get()
+			if len(rows) == 0 {
+				kit.Empty(a.T("activityModelLatencyFilterEmpty"), a.T("activityModelLatencyFilterEmptyDesc"))
+				return
+			}
+			switch mode {
+			case 2:
+				a.best(rows)
+			case 1:
+				a.comparison(rank(rows, by.Get()))
+			default:
+				a.ranking(rows, by)
+			}
 		})
 	})
 }
@@ -246,7 +243,7 @@ func (a *screen) modelPicker(options []option, filter *ui.Signal[string]) {
 		kit.Icon("chevron-down", 12).Style(s.When(open, s.Rotate(180)), feedback)
 	})
 	ui.Popover(trigger, open, func(panel ui.Element) {
-		panel.Style(s.Width(296), s.Height(280), s.Padding(8), s.Gap(6), s.Radius(12), s.Background(surfaceVariant(0)))
+		panel.Style(kit.PopoverMotion(), s.Width(296), s.Height(280), s.Padding(8), s.Gap(6), s.Radius(12), s.Background(surfaceVariant(0)))
 		find := ui.NewSignal("")
 		ui.SearchField(find).Placeholder(a.T("activityModelLatencyFilterSearch")).Style(s.Width(s.Fill), s.Height(30))
 		kit.Toolbar(func() {

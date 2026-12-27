@@ -87,7 +87,7 @@ func (v *screen) mount() {
 	ui.Show(&v.batch, v.batchBar, func() {
 		ui.Show(func() bool { return v.rule.Get().active() && len(v.shown.Get().items) > 0 && !v.editing() }, v.cleanupBanner)
 	})
-	body := ui.Column().Style(grow, s.MinHeight(0), s.Width(s.Fill), s.Overflow(s.Clip))
+	body := ui.Column().Style(grow, s.MinHeight(0), s.Width(s.Fill), s.Overflow(s.Clip), kit.ChangeFade(func() [2]int { return [2]int{v.layout.Get(), v.source.Get()} }))
 	body.Children(func() {
 		v.list(body)
 		ui.Show(func() bool { return v.loading.Get() && !v.editing() && len(v.data.Get().items) > 0 }, func() {
@@ -97,7 +97,7 @@ func (v *screen) mount() {
 	ui.DialogFor(&v.action, func(d *dialog, panel ui.Element) {
 		panel.Style(s.FontSize(12), s.Gap(16), s.Padding(24), s.Radius(24), s.Background(high), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 			s.Shadow(s.BoxShadow{Y: 25, Blur: 50, Spread: -12, Color: s.RGBA(0, 0, 0, .28)}),
-			s.When(func() bool { return !ui.Current().Preferences().ReduceMotion }, s.Enter(s.Scale(.96), s.Opacity(0)), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.CubicBezier(0, 0, .2, 1)}, Pose: true, Opacity: true})))
+			kit.DialogMotion())
 		switch d.kind {
 		case "cleanup":
 			v.cleanupDialog(panel)

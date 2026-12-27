@@ -78,6 +78,7 @@ func mount(svc *service.StudioService, bus *service.EventBus, privacy *atomic.Bo
 			}, nil)
 		}
 	}
+	kit.BindOverlayPrivacy(w.private)
 	kit.Ambient()
 	kit.WindowTheme(w.root, svc.GetConfig)
 	w.observe()
@@ -86,12 +87,25 @@ func mount(svc *service.StudioService, bus *service.EventBus, privacy *atomic.Bo
 	frame := ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
 	frame.Children(func() {
 		w.sidebar()
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Overflow(s.Clip)).Children(w.workspace)
+		area := ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Overflow(s.Clip))
+		area.Children(func() { w.workspace(area.Size()) })
 	})
 	w.dialogs(frame)
 }
 
-func (w *window) workspace() {
+func (w *window) workspace(size ui.Reader[ui.Size]) {
+	// 动画由工作区持有，连续跳转不会把整页反复清空，也不保留旧页面。
+	motion := ui.Animation{Duration: 180 * time.Millisecond, Ease: decelerate}
+	y, opacity := ui.NewAnimated(0, motion), ui.NewAnimated(1, motion)
+	ui.Watch(w.active.Get, func(dest, prev *route) {
+		if prev == nil || dest.id == prev.id || !ui.Untrack(y.Settled) {
+			return
+		}
+		y.Jump(8)
+		opacity.Jump(.35)
+		y.Set(0)
+		opacity.Set(1)
+	})
 	ui.DynamicOn(w.active.Get, func(dest *route) {
 		inset, bottom := float32(32), float32(12)
 		switch dest.id {
@@ -101,16 +115,36 @@ func (w *window) workspace() {
 			inset = 24
 		}
 		full := ui.NewSignal(false)
+		var last *kit.Page
+		scale := ui.NewAnimated(1, motion)
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12), s.Padding(0, inset, bottom), s.When(full, s.Padding(0), s.Gap(0)),
-			s.Enter(s.Y(8), s.Opacity(0)), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: decelerate}, Pose: true, Opacity: true})).Children(func() {
+			ui.LivePose(ui.AnimatedPose{Y: y}), ui.LiveOpacity(opacity)).Children(func() {
 			ui.DynamicOn(w.identity, func(id identity) {
 				p := kit.NewPage(w.svc, w.bus, id.lang, id.private, w.open)
-				w.currentPage = p
+				prev := last
+				last, w.currentPage = p, p
+				p.PrivacyScale = scale
+				p.ContentWidth = func() float32 { return max(0, size.Get().Width-2*inset) }
 				p.Prefs, p.SavePreferences = w.root.Prefs, w.root.SavePreferences
 				p.Destination, p.Jump = w.destination, w.jump
 				p.Network, p.NetworkVisible = w.network, w.showingNetwork
 				p.NetworkView = func(section *kit.Page) { w.networkMonitor.View(section) }
 				p.Fullscreen = full
+				if prev != nil && prev.Lang == id.lang && prev.Private != id.private {
+					// 脱敏立即生效，只让新内容和图标短暂过渡。
+					if ui.Untrack(opacity.Settled) {
+						opacity.Jump(.84)
+						opacity.Set(1)
+					}
+					scale.Jump(.82)
+					scale.Set(1)
+					if prev.RebindPrivacy != nil {
+						p.QuotaEntry, p.MainScroll = prev.QuotaEntry, prev.MainScroll
+						prev.RebindPrivacy(p)
+						return
+					}
+				}
+				p.MainScroll = ui.NewScrollState()
 				if dest.id == "customize" || dest.id == "composer" || dest.id == "experiments" {
 					w.enhance(p, dest.id)
 					return
@@ -257,6 +291,9 @@ func (w *window) shortcuts() {
 
 func (w *window) togglePrivacy() {
 	on := !w.private.Peek()
+	if on {
+		ui.Current().CloseToast("")
+	}
 	w.privacy.Store(on)
 	w.private.Set(on)
 	w.bus.NotifyPrivacyChanged()

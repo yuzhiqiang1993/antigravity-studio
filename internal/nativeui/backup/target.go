@@ -102,10 +102,12 @@ func (w *workspace) targetDialog(backend string, panel ui.Element) {
 		for i, label := range labels {
 			bar.Choice(i).Tooltip(label).Style(noMotion)
 		}
-		ui.DynamicOn(group.Get, func(idx int) { w.presets(storageGroups[idx].options, status, current) })
-		ui.DynamicOn(current.Get, func(f *targetForm) {
-			w.backendFields(f, status)
-			w.targetEncryption(f, status.HasPassphrase)
+		ui.Column().Style(s.Gap(14), kit.TabMotion(group.Get)).Children(func() {
+			ui.DynamicOn(group.Get, func(idx int) { w.presets(storageGroups[idx].options, status, current) })
+			ui.DynamicOn(current.Get, func(f *targetForm) {
+				w.backendFields(f, status)
+				w.targetEncryption(f, status.HasPassphrase)
+			})
 		})
 	})
 	ui.Dynamic(func() {

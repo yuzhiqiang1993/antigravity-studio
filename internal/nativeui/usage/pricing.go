@@ -113,7 +113,7 @@ func (d *dashboard) draft(v *snapshot, key, hint string) *priceDraft {
 
 func (d *dashboard) ruleDialog(v *snapshot, panel ui.Element) {
 	title := d.T("usagePricingOverridesTitle")
-	panel.Label(title).Style(s.Width(640), s.MaxWidth(s.Percent(96)), s.Height(460), s.MaxHeight(s.Percent(90)), s.Radius(24), s.Padding(24), s.Gap(12))
+	panel.Label(title).Style(kit.DialogMotion(), s.Width(640), s.MaxWidth(s.Percent(96)), s.Height(460), s.MaxHeight(s.Percent(90)), s.Radius(24), s.Padding(24), s.Gap(12))
 	d.dialogTitle(title, d.T("usagePricingOverridesDesc"), func() { kit.Icon("sliders-horizontal", 18) }, func() { d.rules.Set(nil) })
 	keys := slices.Sorted(maps.Keys(v.prices))
 	search := ui.NewSignal("")
@@ -198,7 +198,7 @@ func customRates(rates [5]string) (*model.ModelPricingOverride, string) {
 func (d *dashboard) priceDialog(e *priceEditor, panel ui.Element) {
 	title := d.T("usagePricingDialogTitle")
 	size := ui.Current().Size()
-	panel.Label(title).Style(s.Width(560), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(94)), s.Padding(24), s.Gap(14), s.Radius(24), s.FontSize(12))
+	panel.Label(title).Style(kit.DialogMotion(), s.Width(560), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(94)), s.Padding(24), s.Gap(14), s.Radius(24), s.FontSize(12))
 	d.dialogTitle(title, d.T("usagePricingDialogSubtitle"), func() { kit.Icon("dollar-sign", 18) }, func() { d.edit.Set(nil) })
 	ui.Column().Scrollbars(false).Style(s.Gap(14), s.Overflow(s.Scroll), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Padding(10, 14), s.Gap(4), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface)).Children(func() {
@@ -220,7 +220,7 @@ func (d *dashboard) priceDialog(e *priceEditor, panel ui.Element) {
 			modes.Choice(0).Style(beforeIcon).Children(func() { kit.Icon("link-2", 13) })
 			modes.Choice(1).Style(beforeIcon).Children(func() { kit.Icon("dollar-sign", 13) })
 			modes.Choice(2).Style(beforeIcon).Children(func() { kit.Icon("sparkles", 13) })
-			ui.DynamicOn(f.mode.Get, func(mode int) {
+			kit.TabContent(f.mode.Get, s.Of(s.Width(s.Fill), s.Gap(14)), func(mode int) {
 				switch mode {
 				case aliasMode:
 					ui.Column().Style(s.Gap(10), s.Height(func() s.Length { return s.Px(min(300, max(160, size.Get().Height-355))) })).Children(func() { d.catalog(e, f) })

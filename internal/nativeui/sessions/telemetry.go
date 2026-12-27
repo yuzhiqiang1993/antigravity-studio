@@ -126,7 +126,7 @@ func (v *screen) contextIndicator(e *entry) {
 		})
 	})
 	ui.Popover(trigger, open, func(panel ui.Element) {
-		panel.Style(s.Width(340), s.MaxWidth(s.Percent(95)), s.Padding(16), s.Gap(10), s.FontSize(12), s.Radius(16), s.Background(surface))
+		panel.Style(kit.PopoverMotion(), s.Width(340), s.MaxWidth(s.Percent(95)), s.Padding(16), s.Gap(10), s.FontSize(12), s.Radius(16), s.Background(surface))
 		ui.Row().Style(line).Children(func() {
 			kit.Icon("sparkles", 14).Style(s.TextColor(kit.TitleColor))
 			ui.Text(v.T("modelsContextUsage")).Style(s.MinWidth(0), s.SingleLine(true), s.FontSize(13), s.FontWeight(s.Semibold)).Tooltip(v.contextInfo(e))

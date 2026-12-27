@@ -294,7 +294,7 @@ func (a *screen) filterBody(q model.ActivityQuery, f *model.ActivityFilterFacets
 				ui.Checkbox(core, "").Label(a.T("activityFilterCoreChat"))
 			})
 		})
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Padding(12), s.Gap(8)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Padding(12), s.Gap(8), kit.ChangeFade(current.Get)).Children(func() {
 			ui.DynamicOn(current.Get, func(i int) { a.facetOptions(groups[i], all[i], i) })
 		})
 	})

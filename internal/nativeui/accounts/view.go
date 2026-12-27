@@ -22,6 +22,8 @@ var (
 )
 
 type page struct {
+	toolsSize   ui.Reader[ui.Size]
+	footerWidth float32
 	changes     map[gaugeKey]gaugeChange
 	browsers    *ui.Signal[map[string]browserStatus]
 	profiles    *ui.Signal[browserCounts]
@@ -75,8 +77,22 @@ type sheet struct {
 	footerView    func(*sheet)
 }
 
-func View(p *kit.Page) {
-	v := newPage(p)
+func View(p *kit.Page) { newPage(p).mount() }
+
+func (v *page) mount() {
+	p := v.Page
+	p.RebindPrivacy = func(next *kit.Page) {
+		n := newPage(next)
+		n.toolsSize, n.footerWidth = v.toolsSize, v.footerWidth
+		// 不沿用环境名称、会话标题、备注操作提示或标签筛选。
+		n.data, n.tab, n.group = ui.NewSignal(v.data.Peek()), ui.NewSignal(v.tab.Peek()), ui.NewSignal(v.group.Peek())
+		n.by, n.desc = ui.NewSignal(v.by.Peek()), ui.NewSignal(v.desc.Peek())
+		n.profiles = ui.NewSignal(v.profiles.Peek())
+		n.live = ui.NewSignalFunc(v.live.Peek(), nil)
+		n.refreshing = ui.NewSignalFunc(v.refreshing.Peek(), maps.Equal)
+		n.serving = ui.NewSignal(v.serving.Peek())
+		n.mount()
+	}
 	ui.Watch(v.prefs.Get, func(next, _ preferences) {
 		if cfg := next.config(); cfg != p.Prefs.CardViewConfig {
 			p.Prefs.CardViewConfig = cfg
@@ -159,9 +175,7 @@ func (v *page) render() {
 	ui.Show(func() bool { return v.data.Get() != nil }, func() {
 		v.notices()
 		v.results()
-	}, func() {
-		kit.Toolbar(func() { ui.Spinner(); kit.Muted(v.T("commonLoading")) })
-	})
+	}, v.loadingCards)
 	ui.DialogFor(v.dialog, func(d *sheet, panel ui.Element) {
 		var foot func()
 		if d.footerView != nil {

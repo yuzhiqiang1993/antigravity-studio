@@ -69,12 +69,29 @@ func newScreen(p *kit.Page) *screen {
 }
 
 // View 挂载一次，查询快照发布后不再修改，供工作线程和统计弹窗共同读取。
-func View(p *kit.Page) {
-	a := newScreen(p)
-	ui.Watch(a.query.Get, func(_, _ *model.ActivityQuery) {
-		a.fold.Set(map[groupID]int{})
-		a.data.Set(nil)
-		a.load(true)
+func View(p *kit.Page) { newScreen(p).mount() }
+
+func (a *screen) mount() {
+	p := a.Page
+	p.RebindPrivacy = func(next *kit.Page) {
+		n := newScreen(next)
+		// 搜索输入与会话筛选不跨越隐私边界，也不能把原查询的结果当成新查询展示。
+		q := a.query.Peek()
+		if q.Search == "" && len(q.Sessions) == 0 && len(q.Routes) == 0 {
+			n.query, n.data = ui.NewSignal(q), ui.NewSignal(a.data.Peek())
+			n.profiles = ui.NewSignalFunc(a.profiles.Peek(), nil)
+			n.prefs, n.live = ui.NewSignal(a.prefs.Peek()), ui.NewSignalFunc(a.live.Peek(), nil)
+		} else {
+			n.MainScroll = ui.NewScrollState()
+		}
+		n.mount()
+	}
+	ui.Watch(a.query.Get, func(_, prev *model.ActivityQuery) {
+		if prev != nil {
+			a.fold.Set(map[groupID]int{})
+			a.data.Set(nil)
+		}
+		a.load(a.data.Peek() == nil)
 	})
 	p.Header("activityPageTitle", a.headerInfo, func() {
 		a.clearButton()

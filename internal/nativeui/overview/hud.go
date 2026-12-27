@@ -110,8 +110,9 @@ func (d *dashboard) hudDialog(panel ui.Element) {
 	load()
 	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(12), s.Padding(0, 24, 22, 24)).Children(func() {
 		kit.Segmented(section, d.T("composerHudDialogHostsSection"), d.T("composerHudDialogPrefsSection"), d.T("composerHudOptimizeSettingsBtn"), d.T("composerHudPetTuneTitle")).FillEqually().Label(title)
+		motion := kit.TabMotion(section.Get)
 		ui.Show(func() bool { return section.Get() == 0 }, func() {
-			ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(410), s.Gap(12)).Children(d.hostEnhancements)
+			ui.ScrollView().Scrollbars(false).Style(motion, s.MaxHeight(410), s.Gap(12)).Children(d.hostEnhancements)
 		})
 		ui.Show(failed, func() { d.failure(load) })
 		ui.DynamicOn(value.Get, func(pref *preferences) {
@@ -212,8 +213,9 @@ func (d *dashboard) preferencePages(pref *preferences, section *ui.Signal[int]) 
 	draft := pref.cfg
 	sidebar := draft.EffectivePoolSidebar()
 	draft.PoolSidebar = &sidebar
+	motion := kit.TabMotion(section.Get)
 	ui.Show(func() bool { return section.Get() != 0 }, func() {
-		ui.ScrollView().Scrollbars(false).Style(s.Gap(12), s.MaxHeight(432)).Children(func() {
+		ui.ScrollView().Scrollbars(false).Style(motion, s.Gap(12), s.MaxHeight(432)).Children(func() {
 			ui.DynamicOn(section.Get, func(tab int) {
 				switch tab {
 				case 1:

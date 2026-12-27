@@ -81,5 +81,5 @@ func picker(value *ui.Signal[string], label, icon string, ids []string, name fun
 func menuStyle(panel ui.Element, width, height float32) {
 	panel.Style(s.Width(width), s.MaxHeight(height), s.Padding(6, 4), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Background(func() s.Color { return kit.Colors().High }), s.Shadow(s.BoxShadow{Y: 16, Blur: 36, Spread: -8, Color: s.RGBA(15, 23, 42, .22)}, s.BoxShadow{Spread: 1, Color: s.RGBA(15, 23, 42, .05)}),
-		s.Origin(1, 0), s.When(motionEnabled, s.Enter(s.Scale(.97), s.Opacity(0))), transition(150, ui.CubicBezier(0, 0, .2, 1)))
+		s.Origin(1, 0), kit.PopoverMotion())
 }

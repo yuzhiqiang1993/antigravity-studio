@@ -254,7 +254,7 @@ func (n *nodeCheck) cancel() {
 func (n *nodeCheck) dialog() {
 	ui.Dialog(n.open, func(panel ui.Element) {
 		title := n.T("nodeCheckTitle")
-		panel.Label(title).Style(
+		panel.Label(title).Style(kit.DialogMotion(),
 			s.Width(820), s.MaxWidth(s.Percent(94)), s.Height(func() s.Length {
 				if n.setup.Get() || running(n.current.Get().Stage) {
 					return s.Auto
@@ -267,7 +267,16 @@ func (n *nodeCheck) dialog() {
 		ui.Show(func() bool { return !running(n.current.Get().Stage) && n.report.Get() != nil }, n.tabs)
 		ui.Dynamic(n.notice)
 		ui.Show(func() bool { return running(n.current.Get().Stage) }, n.progress, func() {
-			ui.Show(func() bool { return n.setup.Get() || n.report.Get() == nil }, n.setupView, func() {
+			kit.TabContent(func() int {
+				if n.setup.Get() || n.report.Get() == nil {
+					return 1
+				}
+				return 0
+			}, s.Of(s.Grow(1), s.MinHeight(0), s.Gap(16)), func(tab int) {
+				if tab == 1 {
+					n.setupView()
+					return
+				}
 				ui.DynamicOn(n.report.Get, func(r *nodeReport) {
 					if r != nil {
 						n.results(r)
@@ -354,43 +363,45 @@ func (n *nodeCheck) setupView() {
 			})
 		})
 		advanced := ui.NewSignal(false)
-		ui.Dynamic(func() {
-			src := n.sources.Get()
-			if src == nil {
-				kit.Muted(n.T("commonLoading"))
-				return
-			}
-			mode := n.mode.Get()
-			switch mode {
-			case profiles:
-				n.profilesView(src)
-			case direct:
-				ui.Column().Style(tile, s.Radius(16), s.Padding(16)).Children(func() {
-					kit.Toolbar(func() { kit.Icon("globe", 16); ui.Text(n.T("nodeCheckDirect")).Style(smallTitle, s.FontSize(14)) })
-					ui.Text(n.T("nodeCheckDirectHelp")).Style(caption)
-				})
-			case ports:
-				n.portsView()
-			}
-			more := ui.CollapsibleBase(advanced)
-			more.Trigger.Label(n.T("nodeCheckAdvanced")).Style(s.AlignSelf(s.Start), s.Gap(5), s.Align(s.Center), s.TextColor(kit.TitleColor), s.FontWeight(s.Semibold)).Children(func() {
-				kit.Icon("chevron-right", 12).Style(s.When(advanced, s.Rotate(90)), feedback)
-				ui.Text(n.T("nodeCheckAdvanced"))
-			})
-			more.Panel(func(content ui.Element) {
-				content.Style(s.Gap(10))
-				action("plus", n.T("nodeCheckAdd"), plain, func() { n.pick(false) }).Disabled(n.busy).Style(s.AlignSelf(s.Start), s.Background(func() s.Color { return kit.Colors().Container }))
-				if mode == profiles {
-					n.kernelView(src)
+		ui.Column().Style(s.Gap(14), kit.TabMotion(n.mode.Get)).Children(func() {
+			ui.Dynamic(func() {
+				src := n.sources.Get()
+				if src == nil {
+					kit.Muted(n.T("commonLoading"))
+					return
 				}
+				mode := n.mode.Get()
+				switch mode {
+				case profiles:
+					n.profilesView(src)
+				case direct:
+					ui.Column().Style(tile, s.Radius(16), s.Padding(16)).Children(func() {
+						kit.Toolbar(func() { kit.Icon("globe", 16); ui.Text(n.T("nodeCheckDirect")).Style(smallTitle, s.FontSize(14)) })
+						ui.Text(n.T("nodeCheckDirectHelp")).Style(caption)
+					})
+				case ports:
+					n.portsView()
+				}
+				more := ui.CollapsibleBase(advanced)
+				more.Trigger.Label(n.T("nodeCheckAdvanced")).Style(s.AlignSelf(s.Start), s.Gap(5), s.Align(s.Center), s.TextColor(kit.TitleColor), s.FontWeight(s.Semibold)).Children(func() {
+					kit.Icon("chevron-right", 12).Style(s.When(advanced, s.Rotate(90)), feedback)
+					ui.Text(n.T("nodeCheckAdvanced"))
+				})
+				more.Panel(func(content ui.Element) {
+					content.Style(s.Gap(10))
+					action("plus", n.T("nodeCheckAdd"), plain, func() { n.pick(false) }).Disabled(n.busy).Style(s.AlignSelf(s.Start), s.Background(func() s.Color { return kit.Colors().Container }))
+					if mode == profiles {
+						n.kernelView(src)
+					}
+				})
+				note("shield-check", n.T("nodeCheckPrivacy"), s.Palette.Accent)
+				key := "nodeCheckBudget"
+				if mode == direct {
+					key = "nodeCheckDirectBudget"
+				}
+				ui.Text(n.T(key)).Style(hint)
+				ui.Text(n.T("nodeCheckLimit")).Style(hint)
 			})
-			note("shield-check", n.T("nodeCheckPrivacy"), s.Palette.Accent)
-			key := "nodeCheckBudget"
-			if mode == direct {
-				key = "nodeCheckDirectBudget"
-			}
-			ui.Text(n.T(key)).Style(hint)
-			ui.Text(n.T("nodeCheckLimit")).Style(hint)
 		})
 	})
 }

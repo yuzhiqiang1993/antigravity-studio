@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -32,7 +31,7 @@ func (b *screen) targetDialog(req *pickRequest, panel ui.Element) {
 		return title
 	}).Style(s.Width(560), s.Height(610), s.MaxHeight(s.Percent(86)), s.MaxWidth(s.Percent(92)),
 		s.Padding(24), s.Gap(12), s.Radius(24), s.FontSize(13), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(func() s.Color { return kit.Colors().High }),
-		s.When(links, s.Width(680), s.Height(s.Percent(84)), s.Gap(16), s.MaxHeight(s.Percent(84))), s.When(motionAllowed, s.Enter(s.Scale(.96), s.Opacity(0)), ui.Animate(&ui.Transition{Pose: true, Opacity: true, Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.CubicBezier(0, 0, .58, 1)}})))
+		s.When(links, s.Width(680), s.Height(s.Percent(84)), s.Gap(16), s.MaxHeight(s.Percent(84))), kit.DialogMotion())
 	ui.Show(func() bool { return !links.Get() }, func() {
 		ui.Row().Style(s.Gap(12)).Children(func() {
 			ui.Box().Style(s.Size(36), s.Radius(8), s.Background(s.Palette.Accent.Alpha(.1)), s.TextColor(kit.TitleColor), s.Align(s.Center), s.Justify(s.Center)).Children(func() { kit.Icon("globe", 18) })

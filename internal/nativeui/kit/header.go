@@ -105,11 +105,16 @@ func (p *Page) privacy(compact bool) {
 		button.Style(s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border), s.BorderWidth(1), s.Hover(s.Background(s.Palette.SurfaceHover)))
 	}
 	button.Children(func() {
+		size := 14
 		if compact {
-			Icon(name, 16)
-			return
+			size = 16
 		}
-		Icon(name, 14)
-		ui.Text(p.T(label)).Style(s.SingleLine(true))
+		eye := Icon(name, size)
+		if p.PrivacyScale != nil {
+			eye.Style(ui.LivePose(ui.AnimatedPose{Scale: p.PrivacyScale}))
+		}
+		if !compact {
+			ui.Text(p.T(label)).Style(s.SingleLine(true))
+		}
 	})
 }

@@ -21,7 +21,7 @@ func dialogLayout(panel ui.Element, width, height float32) {
 	size := ui.Current().Size()
 	panel.Style(s.Width(func() s.Length { return s.Px(min(width, size.Get().Width*.92)) }), s.Height(func() s.Length { return s.Px(min(height, size.Get().Height*.88)) }),
 		s.Gap(16), s.FontSize(12), s.Padding(24), s.Radius(24), s.Background(func() s.Color { return kit.Colors().High }), s.BorderColor(s.Palette.Border),
-		s.When(motionEnabled, s.Enter(s.Scale(.96), s.Opacity(0)), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.CubicBezier(0, 0, .2, 1)}})))
+		kit.DialogMotion())
 }
 
 func (a *screen) detailDialog(log *model.ActivityLog, panel ui.Element) {

@@ -220,9 +220,11 @@ func (b *inbox) reader(back func()) {
 	if back != nil {
 		ui.Shortcut(0, ui.KeyEscape, back)
 	}
-	ui.DynamicOn(active.Get, func(item model.StudioAnnouncement) {
-		if item.ID != "" {
-			detail(b.p, item, back, nil, nil)
-		}
+	ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(0), kit.ChangeFade(b.selected.Get)).Children(func() {
+		ui.DynamicOn(active.Get, func(item model.StudioAnnouncement) {
+			if item.ID != "" {
+				detail(b.p, item, back, nil, nil)
+			}
+		})
 	})
 }

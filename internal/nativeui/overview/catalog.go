@@ -241,7 +241,7 @@ func (d *dashboard) healthIssue(kind model.UpstreamHealthKind, observed, expecte
 func (d *dashboard) catalogDialog(panel ui.Element) {
 	title := d.T("catalogHeaderPopoverTitle")
 	size := ui.Current().Size()
-	panel.Label(title).Style(s.Width(func() s.Length { return s.Px(min(468, max(280, size.Get().Width-32))) }), s.MaxHeight(func() s.Length { return s.Px(max(220, size.Get().Height-96)) }), s.Padding(0), s.Gap(0), s.Radius(16), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+	panel.Label(title).Style(kit.PopoverMotion(), s.Width(func() s.Length { return s.Px(min(468, max(280, size.Get().Width-32))) }), s.MaxHeight(func() s.Length { return s.Px(max(220, size.Get().Height-96)) }), s.Padding(0), s.Gap(0), s.Radius(16), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Background(func() s.Color { return kit.Colors().High }), s.Shadow(s.BoxShadow{Y: 20, Blur: 50, Spread: -14, Color: s.RGBA(15, 23, 42, .22)}, s.BoxShadow{Y: 4, Blur: 16, Spread: -4, Color: s.RGBA(15, 23, 42, .08)}))
 	filter := ui.NewSignal(0)
 	closeDialog := func() { d.showCatalog.Set(false) }
@@ -268,24 +268,26 @@ func (d *dashboard) catalogDialog(panel ui.Element) {
 			ui.Column().Style(node, s.Padding(8, 12), s.Gap(8)).Children(func() { d.catalogSource(c) })
 		})
 		kit.Segmented(filter, d.T("catalogHeaderFilterAll"), d.T("catalogHeaderFilterOfficial"), d.T("catalogHeaderFilterCustom")).FillEqually().Label(d.T("activityFilterModel"))
-		ui.Dynamic(func() {
-			c := d.catalog.Get()
-			if c == nil {
-				return
-			}
-			if filter.Get() != 2 {
-				key := "catalogHeaderOfficialCount"
-				if c.active != len(c.official) {
-					key = "catalogHeaderOfficialCountWithDisabled"
+		ui.Column().Style(s.Gap(10), kit.ChangeFade(filter.Get)).Children(func() {
+			ui.Dynamic(func() {
+				c := d.catalog.Get()
+				if c == nil {
+					return
 				}
-				d.modelList("catalogHeaderOfficialSection", d.T(key, "active", count(c.active), "disabled", count(len(c.official)-c.active)), c.official)
-				if len(c.official) == 0 {
-					kit.Muted(d.T("catalogHeaderEmptyModels"))
+				if filter.Get() != 2 {
+					key := "catalogHeaderOfficialCount"
+					if c.active != len(c.official) {
+						key = "catalogHeaderOfficialCountWithDisabled"
+					}
+					d.modelList("catalogHeaderOfficialSection", d.T(key, "active", count(c.active), "disabled", count(len(c.official)-c.active)), c.official)
+					if len(c.official) == 0 {
+						kit.Muted(d.T("catalogHeaderEmptyModels"))
+					}
 				}
-			}
-			if filter.Get() != 1 {
-				d.modelList("catalogHeaderCustomSection", d.T("catalogHeaderCustomCount", "count", count(len(c.custom))), c.custom)
-			}
+				if filter.Get() != 1 {
+					d.modelList("catalogHeaderCustomSection", d.T("catalogHeaderCustomCount", "count", count(len(c.custom))), c.custom)
+				}
+			})
 		})
 	})
 	ui.Row().Style(s.Gap(8), s.Padding(10, 16), s.Wrap(true), s.BorderWidth(1, 0, 0), s.BorderColor(s.Palette.Border), s.NoShrink(true)).Children(func() {

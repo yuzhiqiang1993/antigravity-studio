@@ -191,9 +191,9 @@ func (w *workspace) ledger() {
 			w.columnLabels(diff)
 			ui.List(filtered, func(row accountRow) int { return row.index }, func(row accountRow, _ ui.ListRow) {
 				w.account(row, scope, diff)
-			}).EstimatedRowHeight(59).RowLabel(func(row accountRow) string { return w.Mask(row.email) }).Label(w.T("backupTabAccounts")).Style(s.Grow(1), s.MinHeight(0)).Scrollbars(false)
+			}).EstimatedRowHeight(59).RowLabel(func(row accountRow) string { return w.Mask(row.email) }).Label(w.T("backupTabAccounts")).Style(s.Grow(1), s.MinHeight(0)).Scrollbars(false).TrackScroll(w.MainScroll)
 		})
-	}, w.byok)
+	}, w.byok).Style(kit.TabMotion(w.tab.Get))
 }
 
 func (w *workspace) tabs() {
@@ -205,11 +205,12 @@ func (w *workspace) tabs() {
 		}
 		badge := strconv.Itoa(st.LocalProviderCount) + " · " + strconv.Itoa(routes(st.LocalVariantCount, st.LocalBindingCount))
 		tabs := ui.TabsBase(w.tab)
+		var items [2]ui.Element
 		tabs.List.Label(w.T("backupRailScopeTitle")).Style(s.Gap(20), s.MaxWidth(s.Fill), s.MarginRight(s.AutoMargin)).Children(func() {
 			for i, item := range []struct{ key, n string }{{"backupTabAccounts", strconv.Itoa(count)}, {"backupTabByok", badge}} {
 				label := w.T(item.key)
 				selected := func() bool { return w.tab.Get() == i }
-				tabs.Tab().Label(label+"  "+item.n).Style(s.Gap(6), s.Height(47), s.MinWidth(0), s.Shrink(1), s.FontSize(13.5), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted),
+				items[i] = tabs.Tab().Label(label+"  "+item.n).Style(s.Gap(6), s.Height(47), s.MinWidth(0), s.Shrink(1), s.FontSize(13.5), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted),
 					s.Hover(s.TextColor(s.Palette.Text)), s.Pressed(s.TextColor(s.Palette.Accent)), s.Checked(s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text)), feedback).Children(func() {
 					ui.Text(label).Style(s.SingleLine(true)).Tooltip(label)
 					ui.Text(item.n).Style(s.FontSize(12), s.TextColor(func() s.Color {
@@ -218,12 +219,10 @@ func (w *workspace) tabs() {
 						}
 						return s.Palette.TextMuted
 					}), feedback)
-					ui.Show(selected, func() {
-						ui.Box().Style(s.Position(s.Absolute), s.Bottom(-1), s.Left(0), s.Right(0), s.Height(2), s.Radius(2, 2, 0, 0), s.Background(func() s.Color { return kit.Colors().Primary }))
-					})
 				})
 			}
 		})
+		kit.TabUnderline(tabs.List, w.tab, items[:])
 	})
 }
 

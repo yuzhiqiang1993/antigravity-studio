@@ -134,7 +134,7 @@ func (b *screen) quickTarget(e *environment, id string, selected *ui.Signal[targ
 			kit.Icon("chevron-down", 13).Style(s.TextColor(s.Palette.TextMuted), s.When(visible, s.Rotate(180)), s.When(motionAllowed, feedback))
 		})
 		ui.Popover(anchor, visible, func(panel ui.Element) {
-			panel.Style(s.Width(365), s.MaxWidth(s.Percent(88)), s.MaxHeight(310), s.Padding(8), s.Gap(6), s.Radius(12), s.Origin(1, 0), s.When(motionAllowed, s.Enter(s.Scale(.97), s.Opacity(0)), transition(150, ui.CubicBezier(0, 0, .58, 1))))
+			panel.Style(s.Width(365), s.MaxWidth(s.Percent(88)), s.MaxHeight(310), s.Padding(8), s.Gap(6), s.Radius(12), s.Origin(1, 0), kit.PopoverMotion())
 			query := ui.NewSignal("")
 			ui.SearchField(query).Label(b.T("browserSearchPlaceholder")).Placeholder(b.T("browserSearchPlaceholder")).Style(fieldStyle, s.Width(s.Fill)).Focus()
 			ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(240)).Children(func() {

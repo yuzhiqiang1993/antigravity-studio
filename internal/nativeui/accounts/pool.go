@@ -64,7 +64,7 @@ func remainingCapacity(w *model.ComposerHUDPoolWindow) string {
 
 func (v *page) poolSummary(trigger ui.Element, open *ui.Signal[bool]) {
 	ui.Popover(trigger, open, func(panel ui.Element) {
-		panel.Scrollbars(false).Label(v.T("accountsPoolQuotaOverview")).Style(menuPanel, s.Width(384), s.Padding(14), s.Gap(12))
+		panel.Scrollbars(false).Label(v.T("accountsPoolQuotaOverview")).Style(menuPanel, kit.PopoverMotion(), s.Width(384), s.Padding(14), s.Gap(12))
 		tab := ui.NewSignal(v.tab.Peek())
 		effective := ui.NewMemo(func() int {
 			if d := v.data.Get(); d != nil && tab.Get() == 1 && poolFamily(d.pool, 1) == nil && poolFamily(d.pool, 0) != nil {
@@ -73,31 +73,37 @@ func (v *page) poolSummary(trigger ui.Element, open *ui.Signal[bool]) {
 			return tab.Get()
 		})
 		ui.Dynamic(func() {
-			snap, index := v.data.Get(), effective.Get()
-			if snap == nil {
-				return
+			if snap := v.data.Get(); snap != nil {
+				v.poolHeading(snap, tab, effective.Peek(), v.poolState().enabled)
 			}
-			enabled := v.poolState().enabled
-			v.poolHeading(snap, tab, index, enabled)
-			if !enabled {
-				ui.Text(v.T("accountsPoolQuotaPausedBanner")).Style(noticeStyle, s.FontSize(11), s.Padding(6, 10))
-			}
-			family := poolFamily(snap.pool, index)
-			if family == nil {
-				kit.Muted(v.T("accountsPoolNoQuotaSnapshot"))
-				return
-			}
-			members := make([]*entry, 0, family.Members)
-			for _, e := range snap.accounts {
-				if e.inPool && (index == 0 || e.hasClaude) {
-					members = append(members, e)
+		})
+		ui.Column().Style(s.Gap(12), s.NoShrink(true), kit.TabMotion(effective.Get)).Children(func() {
+			ui.Dynamic(func() {
+				snap, index := v.data.Get(), effective.Get()
+				if snap == nil {
+					return
 				}
-			}
-			v.poolBreakdown(family, members)
-			for i, w := range []*model.ComposerHUDPoolWindow{family.FiveHour, family.Weekly} {
-				v.poolWindow(i, w, snap.pool.Threshold)
-			}
-			v.poolMembers(members, index, open)
+				enabled := v.poolState().enabled
+				if !enabled {
+					ui.Text(v.T("accountsPoolQuotaPausedBanner")).Style(noticeStyle, s.FontSize(11), s.Padding(6, 10))
+				}
+				family := poolFamily(snap.pool, index)
+				if family == nil {
+					kit.Muted(v.T("accountsPoolNoQuotaSnapshot"))
+					return
+				}
+				members := make([]*entry, 0, family.Members)
+				for _, e := range snap.accounts {
+					if e.inPool && (index == 0 || e.hasClaude) {
+						members = append(members, e)
+					}
+				}
+				v.poolBreakdown(family, members)
+				for i, w := range []*model.ComposerHUDPoolWindow{family.FiveHour, family.Weekly} {
+					v.poolWindow(i, w, snap.pool.Threshold)
+				}
+				v.poolMembers(members, index, open)
+			})
 		})
 		v.poolFooter(open, effective)
 	}, ui.Placement{Align: s.End, Offset: 8})

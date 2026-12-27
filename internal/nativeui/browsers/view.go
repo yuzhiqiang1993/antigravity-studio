@@ -127,7 +127,7 @@ func (b *screen) render() {
 						action(b.T("commonRetry"), outlined, nil).OnClick(b.refresh)
 					})
 				})
-				ui.DynamicOn(b.tab.Get, func(tab int) {
+				kit.TabContent(b.tab.Get, s.Of(s.Width(s.Fill), s.Gap(14), s.NoShrink(true)), func(tab int) {
 					if tab != kernelTab {
 						b.urlBar()
 					}
