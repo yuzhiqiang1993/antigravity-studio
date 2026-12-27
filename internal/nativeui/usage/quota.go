@@ -321,7 +321,7 @@ func (d *dashboard) localWindow(t model.QuotaTierValueEstimate, w *model.QuotaWi
 			ui.Text(d.cycles(w)).Style(s.TextColor(white.Alpha(.75)))
 		}
 	})
-	wrap(func() {
+	ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.Wrap(true)).Children(func() {
 		if !show {
 			ui.Text("—").Style(mono, s.FontSize(32), s.TextColor(white.Alpha(.45)), s.FontWeight(s.Bold))
 		} else {
@@ -336,11 +336,12 @@ func (d *dashboard) localWindow(t model.QuotaTierValueEstimate, w *model.QuotaWi
 		}
 		// 只展示同一时段的双窗口扣减比，不能拿两个窗口的金额相除。
 		if n := t.FiveHourUnitsPerWeek; weekly && t.FiveHourSupported && n > 0 && !math.IsInf(n, 0) {
-			kit.Spacer()
-			d.counter("weeklyRatio", n, func(v float64) string {
-				return d.T("quotaValueWeeklyFiveHourMultiple", "count", decimal(v, 1))
-			}).Focusable().Style(s.Padding(4, 10), s.Radius(14), s.Background(white.Alpha(.16)), s.BorderWidth(1),
-				s.BorderColor(white.Alpha(.28)), s.FontWeight(s.Semibold)).Tooltip(d.T("quotaValueWeeklyFiveHourRatioTooltip", "pct", decimal(100/n, 1)))
+			ratio := tween(d.values, "weeklyRatio", n, counterMotion)
+			ui.Text(func() string {
+				return d.T("quotaValueWeeklyFiveHourMultiple", "count", decimal(ratio(), 1))
+			}).Focusable().Style(s.FontSize(12), s.FontFeatures("tnum"), s.SingleLine(true), s.Padding(5, 11), s.Radius(14),
+				s.Background(white.Alpha(.16)), s.BorderWidth(1), s.BorderColor(white.Alpha(.28)), s.FontWeight(s.Semibold),
+				s.TextColor(white)).Tooltip(d.T("quotaValueWeeklyFiveHourRatioTooltip", "pct", decimal(100/n, 1)))
 		}
 	})
 	if !show {

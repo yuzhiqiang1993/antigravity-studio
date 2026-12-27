@@ -154,12 +154,131 @@ func TestQuotaWeeklyUnitsUseOnlySimultaneousDrops(t *testing.T) {
 	commit(1, .45, false)
 	commit(.5, .325, true) // 第二个窗口只用了一半，按实际扣减合并。
 	check(1.5 / .275)
-	commit(.4, .225, false) // 无本机调用，不纳入。
+	commit(.4, .30, false) // 重启或外部扣减在同一 5h/周窗口内仍可按上游快照折算（0.1 / 0.025）。
+	check(1.6 / .30)
+	f.svc.hasInFlightOverride = func(string, string) bool { return true }
+	commit(.2, .25, false) // 在途期间刷新也必须累积同期扣减，不能被跳过。
+	f.svc.hasInFlightOverride = nil
+	check(1.8 / .35)
 	weekReset += 604800
 	commit(.1, .10, true) // 周重置后余量更低，也不能跨周相减。
-	check(1.5 / .275)
+	check(1.8 / .35)
 	f.reloadQuotaReport(t)
-	check(1.5 / .275)
+	check(1.8 / .35)
+}
+
+func TestQuotaWeeklyUnitsStandbyGapLiveAndLogFallback(t *testing.T) {
+	t.Run("standby_over_5h_gap_rejected", func(t *testing.T) {
+		f := newQuotaValueFixture(t)
+		const id, email = "standby", "standby@example.org"
+		saveTestAccount(t, f.accStore, id, email, model.TierPro, "")
+		weekReset := f.nowMS/1000 + 86400*3
+		commit := func(five, week float64, fiveReset *int64) {
+			t.Helper()
+			snap := model.AccountQuotaSnapshot{AccountID: id, PaidTierID: "g1-pro-tier", FetchedAt: f.nowMS,
+				Groups: []model.QuotaGroup{{Family: "gemini", Buckets: []model.ModelQuotaInfo{
+					{ID: "gemini-5h", Window: "5h", RemainingFraction: five, ResetTimeEpochSeconds: fiveReset},
+					{ID: "gemini-weekly", Window: "weekly", RemainingFraction: week, ResetTimeEpochSeconds: &weekReset},
+				}}},
+			}
+			if err := f.accStore.SaveQuotaSnapshot(id, snap); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.svc.ProcessAccountQuotaCommit(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		commit(1, .90, nil) // StandbyFull，无 5h 重置时间。
+		f.nowMS += 6 * 3600 * 1000
+		fiveReset := f.nowMS/1000 + 17000
+		commit(.80, .60, &fiveReset) // 间隔超过 5 小时，中间可能已完整消耗过一轮 5h，严禁误配。
+		if got := f.quotaPro(t).FiveHourUnitsPerWeek; got != 0 {
+			t.Fatalf("跨 5h 空档不应产出折算倍数，得到 %v", got)
+		}
+	})
+
+	t.Run("legacy_active_live_snapshot_and_small_sealed_sum", func(t *testing.T) {
+		f := newQuotaValueFixture(t)
+		const id, email = "legacy-live", "legacy-live@example.org"
+		saveTestAccount(t, f.accStore, id, email, model.TierPro, "")
+		now := f.nowMS
+		fiveReset, weekReset := now/1000+14400, now/1000+86400*3
+		if err := f.svc.Ledger.Update(func(l *store.QuotaCapacityLedgerFile) bool {
+			// 两条旧封存小段合计不到 5%，单看不足门槛；活跃窗口有锚点但因在途未落盘。
+			l.SealedWindows = append(l.SealedWindows, store.QuotaCapacityWindowRecord{
+				AccountID: id, Family: "gemini", Window: "5h", BucketID: "gemini-5h",
+				CapturedPlanTier: model.PlanTierPro, LastCleanTS: now - 7200_000,
+				PairedUsage: store.QuotaPairedUsage{FiveHourDelta: 0.02, WeeklyDelta: 0.005, PreciseWeekly: true},
+			})
+			key := quotaTrackKey(id, "gemini", "5h", "gemini-5h")
+			l.ActiveWindows[key] = &store.QuotaCapacityWindowRecord{
+				TrackKey: key, AccountID: id, Family: "gemini", Window: "5h", BucketID: "gemini-5h",
+				CapturedPlanTier: model.PlanTierPro, ResetEpochSec: fiveReset,
+				LastCleanTS: now - 600_000, LastObservedTS: now, LastCleanFraction: 0.90, LatestFraction: 0.10,
+				PairedUsage: store.QuotaPairedUsage{
+					FiveHourRemaining: 0.90, WeeklyRemaining: 0.50,
+					WeeklyResetSec: weekReset, WeeklyBucketID: "gemini-weekly",
+				},
+			}
+			return true
+		}); err != nil {
+			t.Fatal(err)
+		}
+		snap := model.AccountQuotaSnapshot{AccountID: id, PaidTierID: "g1-pro-tier", FetchedAt: now,
+			Groups: []model.QuotaGroup{{Family: "gemini", Buckets: []model.ModelQuotaInfo{
+				{ID: "gemini-5h", Window: "5h", RemainingFraction: 0.10, ResetTimeEpochSeconds: &fiveReset},
+				{ID: "gemini-weekly", Window: "weekly", RemainingFraction: 0.30, ResetTimeEpochSeconds: &weekReset},
+			}}},
+		}
+		if err := f.accStore.SaveQuotaSnapshot(id, snap); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.quotaPro(t).FiveHourUnitsPerWeek; math.Abs(got-4) > 1e-6 {
+			t.Fatalf("应补齐活跃窗口未结算同期扣减并得到 4，实际 %v", got)
+		}
+	})
+
+	t.Run("log_fallback_when_accounts_reset", func(t *testing.T) {
+		f := newQuotaValueFixture(t)
+		const id, email = "log-only", "log-only@example.org"
+		saveTestAccount(t, f.accStore, id, email, model.TierPro, "")
+		nowSec := f.nowMS / 1000
+		h1, w1 := nowSec-1000, nowSec+86400*4
+		// 账号当前已满额待机，台账为空，但调用日志里保留了上一轮 5h 周期的同期双快照。
+		snap := model.AccountQuotaSnapshot{AccountID: id, PaidTierID: "g1-pro-tier", FetchedAt: f.nowMS,
+			Groups: []model.QuotaGroup{{Family: "gemini", Buckets: []model.ModelQuotaInfo{
+				{ID: "gemini-5h", Window: "5h", RemainingFraction: 1},
+				{ID: "gemini-weekly", Window: "weekly", RemainingFraction: 0.60, ResetTimeEpochSeconds: &w1},
+			}}},
+		}
+		if err := f.accStore.SaveQuotaSnapshot(id, snap); err != nil {
+			t.Fatal(err)
+		}
+		points := []struct {
+			at   int64
+			h, w float64
+		}{
+			{h1 - 7200, 1.0, 0.80},
+			{h1 - 3600, 0.60, 0.70},
+			{h1 - 600, 0.20, 0.60},
+		}
+		for i, pt := range points {
+			name := fmt.Sprintf("log-pair-%d", i)
+			f.insertOfficialLog(t, name, id, email, "gemini-3-pro", pt.at*1000, 300, 100_000, 0, 0)
+			meta := fmt.Sprintf(`{"quota_family":"gemini","plan_tier":"PRO","quota_snapshot_at":%d,"quota_5h_remaining":%.4f,"quota_5h_reset":%d,"quota_weekly_remaining":%.4f,"quota_weekly_reset":%d}`,
+				pt.at, pt.h, h1, pt.w, w1)
+			if _, err := f.actStore.DB().Exec(`UPDATE activity_logs SET extra_metadata_json=? WHERE id=?`, meta, name); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := f.quotaPro(t).FiveHourUnitsPerWeek; math.Abs(got-4) > 1e-6 {
+			t.Fatalf("日志兜底应恢复 4 倍折算，得到 %v", got)
+		}
+		f.nowMS += 91 * 86400 * 1000
+		if got := f.quotaPro(t).FiveHourUnitsPerWeek; got != 0 {
+			t.Fatalf("超过 90 天的历史日志不应参与折算，得到 %v", got)
+		}
+	})
 }
 
 func TestQuotaWeeklyUnitsBackfillStartsWithFiveHourSnapshot(t *testing.T) {

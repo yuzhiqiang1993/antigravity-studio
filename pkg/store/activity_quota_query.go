@@ -160,3 +160,57 @@ func (s *ActivityStore) QueryOfficialWindowLogs(
 	}
 	return result, nil
 }
+
+// OfficialPairedQuotaRow 仅投影 5 小时与周额度同期折算所需的最小官方日志字段。
+type OfficialPairedQuotaRow struct {
+	AccountID         string
+	HostEmail         string
+	ExtraMetadataJSON string
+}
+
+// QueryOfficialPairedQuotaLogs 查询时间范围内同时包含 5 小时与周余量快照的官方成功日志元数据。
+func (s *ActivityStore) QueryOfficialPairedQuotaLogs(
+	ctx context.Context,
+	minTSMS int64,
+	maxTSMS int64,
+) ([]OfficialPairedQuotaRow, error) {
+	if s == nil || maxTSMS < minTSMS {
+		return nil, nil
+	}
+	s.mu.RLock()
+	closed := s.closed
+	db := s.db
+	s.mu.RUnlock()
+	if closed || db == nil {
+		return nil, nil
+	}
+	rows, err := db.QueryContext(ctx, `
+		SELECT
+			coalesce(routed_account_id, ''),
+			lower(coalesce(host_account_email, '')),
+			extra_metadata_json
+		FROM activity_logs
+		WHERE is_official_passthrough = 1
+		  AND status_code >= 200
+		  AND status_code < 400
+		  AND timestamp BETWEEN ? AND ?
+		  AND extra_metadata_json LIKE '%quota_5h_remaining%'
+		  AND extra_metadata_json LIKE '%quota_weekly_remaining%'
+		ORDER BY timestamp ASC, id ASC`, minTSMS, maxTSMS)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []OfficialPairedQuotaRow
+	for rows.Next() {
+		var row OfficialPairedQuotaRow
+		if err := rows.Scan(&row.AccountID, &row.HostEmail, &row.ExtraMetadataJSON); err != nil {
+			return nil, err
+		}
+		result = append(result, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
