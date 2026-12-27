@@ -47,7 +47,7 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 - **Gộp phiên giữa các ứng dụng và đặt tiêu đề bằng AI**. Tìm kiếm lịch sử từ cả bốn ứng dụng trong một danh sách. Lọc theo dự án, nguồn, mức dùng ngữ cảnh hoặc quy tắc dọn dẹp. Mở cây phiên chính và tác nhân phụ để so sánh lượt gọi cùng chi phí. Khi tiêu đề mặc định khó nhận biết, chọn mô hình để tạo vài gợi ý ngắn chỉ bằng một lần nhấp.
 - **Thống kê, nhật ký và chẩn đoán mạng trên máy**. Phân tách Token đầu vào thông thường, đọc bộ nhớ đệm, đầu ra và suy luận theo thời gian. Theo dõi tỷ lệ trúng đệm, chi phí ước tính, so sánh tốc độ mô hình và đặt đơn giá riêng cho mô hình tùy chỉnh hoặc qua trung gian. Khi yêu cầu gặp lỗi, xem toàn bộ nội dung yêu cầu, phản hồi và quyết định chọn tài khoản trong nhật ký, hoặc chạy chẩn đoán để xác định vấn đề ở DNS, TLS trực tiếp hay cổng kết nối cục bộ.
 - **Sao lưu nhiều máy và đồng bộ mã hóa đầu cuối tùy chọn**. Đồng bộ nhóm tài khoản Google cùng chính sách BYOK qua thư mục cục bộ như iCloud / OneDrive / Syncthing, kho riêng GitHub hoặc Gitee, lưu trữ tương thích S3 như R2 / OSS / COS / MinIO, hay WebDAV. Hỗ trợ tệp sao lưu ngoại tuyến `.agysync` và tự giữ bản sao trên máy để hoàn tác trước khi hợp nhất.
-- **Tiết kiệm bộ nhớ khi chạy nền, xác minh bản cập nhật**. Có khay hệ thống trên macOS, Windows và Linux. Chế độ nhẹ giải phóng bộ nhớ giao diện khi đóng cửa sổ chính, đồng thời ẩn biểu tượng Dock trên macOS, còn proxy và định tuyến vẫn chạy nền. Cập nhật trong ứng dụng bắt buộc kiểm tra chữ ký Ed25519 và mã băm SHA-256, không chuyển sang dùng tệp thiếu chữ ký khi xác minh thất bại.
+- **Tiết kiệm bộ nhớ khi chạy nền, xác minh bản cập nhật**. Có khay hệ thống trên macOS, Windows và Linux. Chế độ nhẹ giải phóng tài nguyên của cửa sổ chính và ẩn biểu tượng Dock trên macOS. Proxy và tính năng định tuyến vẫn chạy nền. Cập nhật trong ứng dụng bắt buộc kiểm tra chữ ký Ed25519 và mã băm SHA-256, không chuyển sang dùng tệp thiếu chữ ký khi xác minh thất bại.
 
 <a name="download"></a>
 
@@ -57,10 +57,10 @@ Tải bộ cài phù hợp từ [GitHub Releases](https://github.com/yuzhiqiang1
 
 | Nền tảng | Bộ cài | Ghi chú |
 | :--- | :--- | :--- |
-| macOS (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Mở DMG rồi kéo ứng dụng vào Applications |
-| macOS (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Mở DMG rồi kéo ứng dụng vào Applications |
+| macOS 13+ (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Mở DMG rồi kéo ứng dụng vào Applications |
+| macOS 13+ (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Mở DMG rồi kéo ứng dụng vào Applications |
 | Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | Bộ cài thông thường. Phiên bản native không cần WebView2. |
-| Linux (x64 / ARM64) | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Dùng `.deb` trên Debian/Ubuntu, ví dụ `linux-x64.deb`, và `.tar.gz` trên bản phân phối khác |
+| Linux (x64 / ARM64) · GTK 4.14+ | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Dùng `.deb` trên Debian/Ubuntu, ví dụ `linux-x64.deb`, và `.tar.gz` trên bản phân phối khác |
 
 **Mở lần đầu trên macOS**
 
@@ -87,7 +87,7 @@ Cả `x64` và `arm64` đều có gói `.deb` và `.tar.gz`. Khay dùng trình �
 
 **Thoát phiên bản cũ trước khi cài đè**
 
-Đóng cửa sổ mặc định chỉ ẩn Studio vào khay hệ thống. Hãy thoát hẳn qua trình đơn khay trước khi cài đè bản cập nhật và sao lưu dữ liệu quan trọng nếu cần.
+Khi khay hệ thống khả dụng, Studio vẫn chạy nền sau khi bạn đóng cửa sổ chính. Trước khi cập nhật thủ công, hãy thoát qua trình đơn khay hệ thống và sao lưu dữ liệu quan trọng. Nếu Studio không tạo được biểu tượng trong khay hệ thống, ứng dụng sẽ thoát khi bạn đóng cửa sổ chính.
 
 <a name="usage"></a>
 

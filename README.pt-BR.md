@@ -47,7 +47,7 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 - **Sessões entre clientes e títulos com IA**. Reúna as conversas dos quatro clientes em uma lista pesquisável. Filtre por projeto, origem, uso de contexto ou regras de limpeza e expanda as árvores de sessões e subagentes para comparar custos. Se o título padrão não ajudar, escolha um modelo para gerar algumas opções curtas com um clique.
 - **Uso local, registros e diagnóstico de rede**. Consulte entrada, leitura de cache, saída e raciocínio em tokens, taxa de acertos de cache, custo estimado e comparações de velocidade, com regras de preços personalizadas. Para investigar falhas, veja os dados completos da solicitação e a decisão de roteamento em **Registro de chamadas** ou execute **Diagnóstico de rede** para localizar problemas de DNS, TLS direto ou gateway local.
 - **Backup entre dispositivos e sincronização com criptografia opcional de ponta a ponta**. Sincronize o grupo de contas do Google e as políticas de roteamento BYOK por pasta local com iCloud / OneDrive / Syncthing, repositórios privados do GitHub ou Gitee, armazenamento compatível com S3 como R2 / OSS / COS / MinIO ou WebDAV. Também há backups offline `.agysync`, com cópias locais automáticas para reversão antes de mesclar os dados.
-- **Leve em segundo plano e com atualizações assinadas**. Há bandeja do sistema no macOS, Windows e Linux. O **Modo leve** libera a memória da interface ao fechar a janela e oculta o ícone do Dock no macOS, enquanto o proxy e o roteamento continuam funcionando. As atualizações no aplicativo verificam assinaturas Ed25519 e resumos SHA-256, sem instalar binários não assinados quando a verificação falha.
+- **Leve em segundo plano e com atualizações assinadas**. Há bandeja do sistema no macOS, Windows e Linux. O **Modo leve** libera os recursos da janela principal e oculta o ícone do Dock no macOS, enquanto o proxy e o roteamento continuam funcionando. As atualizações no aplicativo verificam assinaturas Ed25519 e resumos SHA-256, sem instalar binários não assinados quando a verificação falha.
 
 <a name="download"></a>
 
@@ -57,10 +57,10 @@ Baixe o instalador do seu sistema em [GitHub Releases](https://github.com/yuzhiq
 
 | Plataforma | Instalador | Observações |
 | :--- | :--- | :--- |
-| macOS (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Abra o DMG e arraste para Aplicativos |
-| macOS (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Abra o DMG e arraste para Aplicativos |
+| macOS 13+ (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Abra o DMG e arraste para Aplicativos |
+| macOS 13+ (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Abra o DMG e arraste para Aplicativos |
 | Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | Instalador padrão. A versão nativa dispensa o WebView2. |
-| Linux (x64 / ARM64) | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Use `.deb` no Debian/Ubuntu, como `linux-x64.deb`, e `.tar.gz` nas demais distribuições |
+| Linux (x64 / ARM64) · GTK 4.14+ | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Use `.deb` no Debian/Ubuntu, como `linux-x64.deb`, e `.tar.gz` nas demais distribuições |
 
 **Primeira abertura no macOS**
 
@@ -87,7 +87,7 @@ As arquiteturas `x64` e `arm64` têm pacotes `.deb` e `.tar.gz`. A bandeja usa m
 
 **Saia da versão anterior antes de atualizar**
 
-Fechar a janela oculta o Studio na bandeja e mantém o processo aberto. Antes de instalar uma atualização por cima da versão anterior, saia pelo menu da bandeja e faça backup dos dados locais, se necessário.
+Quando a bandeja do sistema está disponível, o Studio continua em segundo plano ao fechar a janela principal. Antes de atualizar manualmente, saia pelo menu da bandeja e faça backup dos dados importantes. Se o Studio não conseguir criar o ícone na bandeja, fechar a janela principal encerra o aplicativo.
 
 <a name="usage"></a>
 

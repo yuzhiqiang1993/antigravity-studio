@@ -47,7 +47,7 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 - **Sesiones entre clientes y títulos con IA**. Reúne las conversaciones de los cuatro clientes en una lista con búsqueda y filtros por proyecto, origen, uso del contexto y reglas de limpieza. Despliega el árbol de sesiones principales y subagentes para comparar sus llamadas y costos. Puedes pedir al modelo que elijas varias propuestas de título cuando el original no resulte útil.
 - **Uso local, registros y diagnóstico de red**. Desglosa los Token de entrada sin caché, lectura de caché, salida y razonamiento, junto con la tasa de aciertos de caché, los costos estimados y las comparaciones de velocidad. Admite precios propios para modelos personalizados o intermediados. Consulta las solicitudes completas y las decisiones de cuenta en **Registro de llamadas**, o usa **Diagnóstico de red** para detectar problemas de DNS, TLS directo o de la pasarela local.
 - **Copias entre equipos y sincronización con cifrado de extremo a extremo opcional**. Sincroniza el grupo de cuentas de Google y las políticas BYOK mediante una carpeta local de sincronización, como iCloud / OneDrive / Syncthing, repositorios privados de GitHub o Gitee, almacenamiento compatible con S3, como R2 / OSS / COS / MinIO, o WebDAV. También permite exportar copias sin conexión `.agysync` y crea una copia local de reversión antes de combinar los datos.
-- **Menor consumo en segundo plano y actualizaciones firmadas**. Incluye bandeja del sistema en macOS, Windows y Linux. El **Modo ligero** libera la memoria de la interfaz al cerrar la ventana principal y oculta el icono del Dock en macOS, mientras el proxy y el enrutamiento siguen funcionando. Las actualizaciones desde la aplicación verifican las firmas Ed25519 y los resúmenes SHA-256. Una verificación fallida no permite instalar un archivo sin firma.
+- **Menor consumo en segundo plano y actualizaciones firmadas**. Incluye bandeja del sistema en macOS, Windows y Linux. El **Modo ligero** libera los recursos de la ventana principal y oculta el icono del Dock en macOS, mientras el proxy y el enrutamiento siguen funcionando. Las actualizaciones desde la aplicación verifican las firmas Ed25519 y los resúmenes SHA-256. Una verificación fallida no permite instalar un archivo sin firma.
 
 <a name="download"></a>
 
@@ -57,10 +57,10 @@ Descarga el instalador de tu sistema desde [GitHub Releases](https://github.com/
 
 | Plataforma | Instalador | Indicaciones |
 | :--- | :--- | :--- |
-| macOS (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Abre el DMG y arrastra la aplicación a Aplicaciones |
-| macOS (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Abre el DMG y arrastra la aplicación a Aplicaciones |
+| macOS 13+ (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Abre el DMG y arrastra la aplicación a Aplicaciones |
+| macOS 13+ (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Abre el DMG y arrastra la aplicación a Aplicaciones |
 | Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | Instalador estándar. La versión nativa no requiere WebView2. |
-| Linux (x64 / ARM64) | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Usa `.deb` en Debian/Ubuntu, por ejemplo `linux-x64.deb`, y `.tar.gz` en otras distribuciones |
+| Linux (x64 / ARM64) · GTK 4.14+ | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Usa `.deb` en Debian/Ubuntu, por ejemplo `linux-x64.deb`, y `.tar.gz` en otras distribuciones |
 
 **Primer inicio en macOS**
 
@@ -87,7 +87,7 @@ Se ofrecen paquetes `.deb` y `.tar.gz` para `x64` y `arm64`. La bandeja usa men�
 
 **Cierra la aplicación antes de actualizar**
 
-El botón de cierre oculta Studio en la bandeja del sistema. Antes de instalar manualmente una actualización sobre la versión anterior, sal desde el menú de la bandeja y guarda una copia de los datos importantes si es necesario.
+Si la bandeja del sistema está disponible, Studio sigue funcionando en segundo plano al cerrar la ventana principal. Antes de actualizar manualmente, sal desde el menú de la bandeja y haz una copia de seguridad de los datos importantes. Si Studio no puede crear el icono de la bandeja, cerrar la ventana principal también cierra la aplicación.
 
 <a name="usage"></a>
 

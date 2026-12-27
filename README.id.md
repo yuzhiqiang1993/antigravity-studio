@@ -47,7 +47,7 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 - **Sesi lintas klien dan judul dari AI** — Satukan riwayat empat klien dalam daftar yang dapat dicari. Filter menurut proyek, sumber, penggunaan konteks, atau aturan pembersihan. Buka pohon sesi utama dan subagen untuk membandingkan biaya. Jika judul bawaan kurang jelas, minta model pilihan Anda membuat beberapa judul singkat dengan sekali klik.
 - **Statistik lokal, log, dan diagnosis jaringan** — Periksa rincian Token masukan, pembacaan cache, keluaran, dan penalaran, berikut rasio hit cache, perkiraan biaya, serta perbandingan kecepatan model. Aturan harga dapat disesuaikan untuk model kustom atau perantara. Jika permintaan bermasalah, buka **Log panggilan** untuk melihat payload lengkap dan alasan pemilihan akun. Jalankan **Diagnosis jaringan** untuk menemukan masalah pada DNS, TLS langsung, atau gateway lokal.
 - **Cadangan lintas perangkat dan sinkronisasi dengan E2EE opsional** — Sinkronkan grup akun Google dan kebijakan perutean BYOK melalui folder lokal seperti iCloud / OneDrive / Syncthing, repositori privat GitHub atau Gitee, penyimpanan kompatibel S3 seperti R2 / OSS / COS / MinIO, atau WebDAV. Cadangan offline satu file `.agysync` juga tersedia. Salinan lokal untuk pemulihan dibuat otomatis sebelum penggabungan.
-- **Hemat memori di latar belakang dan pembaruan bertanda tangan** — Tersedia baki sistem di macOS, Windows, dan Linux. Mode ringan membebaskan memori antarmuka saat jendela ditutup, sekaligus menyembunyikan ikon Dock di macOS, sementara proksi dan perutean tetap berjalan. Pembaruan dalam aplikasi wajib lolos verifikasi tanda tangan Ed25519 dan ringkasan SHA-256. Biner tanpa tanda tangan tidak digunakan sebagai pengganti.
+- **Hemat memori di latar belakang dan pembaruan bertanda tangan** — Tersedia baki sistem di macOS, Windows, dan Linux. Mode ringan melepaskan sumber daya jendela utama dan menyembunyikan ikon Dock di macOS. Proksi dan perutean tetap berjalan. Pembaruan dalam aplikasi wajib lolos verifikasi tanda tangan Ed25519 dan ringkasan SHA-256. Biner tanpa tanda tangan tidak digunakan sebagai pengganti.
 
 <a name="download"></a>
 
@@ -57,10 +57,10 @@ Ambil penginstal yang sesuai dengan sistem Anda dari [GitHub Releases](https://g
 
 | Platform | Penginstal | Catatan |
 | :--- | :--- | :--- |
-| macOS (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Buka DMG lalu seret aplikasi ke Applications |
-| macOS (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Buka DMG lalu seret aplikasi ke Applications |
+| macOS 13+ (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Buka DMG lalu seret aplikasi ke Applications |
+| macOS 13+ (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Buka DMG lalu seret aplikasi ke Applications |
 | Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | Penginstal standar. Versi native tidak memerlukan WebView2. |
-| Linux (x64 / ARM64) | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Gunakan `.deb` untuk Debian/Ubuntu, misalnya `linux-x64.deb`, atau `.tar.gz` untuk distribusi lain |
+| Linux (x64 / ARM64) · GTK 4.14+ | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Gunakan `.deb` untuk Debian/Ubuntu, misalnya `linux-x64.deb`, atau `.tar.gz` untuk distribusi lain |
 
 **Pertama kali membuka di macOS**
 
@@ -87,7 +87,7 @@ Arsitektur `x64` dan `arm64` tersedia dalam format `.deb` dan `.tar.gz`. Baki si
 
 **Keluar sebelum menimpa versi lama**
 
-Menutup jendela biasanya hanya menyembunyikan Studio ke baki sistem. Keluar sepenuhnya melalui menu baki sebelum memasang pembaruan secara manual di atas versi lama. Cadangkan data lokal penting bila diperlukan.
+Jika baki sistem tersedia, Studio tetap berjalan di latar belakang saat jendela utama ditutup. Sebelum memperbarui secara manual, keluar melalui menu baki dan cadangkan data penting. Jika Studio gagal membuat ikon baki, menutup jendela utama juga akan menutup aplikasi.
 
 <a name="usage"></a>
 

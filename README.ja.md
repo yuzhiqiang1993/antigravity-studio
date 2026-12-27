@@ -47,7 +47,7 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 - **クライアント横断のセッション管理と AI タイトル生成**。4 種のクライアントの会話を検索できる一覧にまとめ、プロジェクト、取得元、コンテキスト使用量、整理ルールで絞り込めます。親セッションとサブエージェントのツリーを展開し、コストも比較できます。既定のタイトルで内容が分かりにくい場合は、選択したモデルに短い候補を生成させられます。
 - **ローカル使用量、ログ、ネットワーク診断**。入力、キャッシュ読み取り、本文出力、推論の Token 数、キャッシュヒット率、推定費用、モデル別の速度を集計します。カスタムモデルや中継モデルの単価も設定できます。リクエストに問題がある場合は「呼び出しログ」で全ペイロードとアカウント選択の判断を確認し、「ネットワーク診断」で DNS、直接 TLS 接続、ローカルゲートウェイのどこに問題があるか調べられます。
 - **複数端末のバックアップと任意のエンドツーエンド暗号化同期**。Google アカウントプールと BYOK のルーティング方針を、ローカル同期フォルダー（iCloud / OneDrive / Syncthing）、GitHub または Gitee の非公開リポジトリ、S3 互換ストレージ（R2 / OSS / COS / MinIO）、WebDAV で同期できます。オフラインの `.agysync` アーカイブにも対応し、マージ前には復元用スナップショットを自動作成します。
-- **軽快なバックグラウンド動作と署名付き更新**。macOS、Windows、Linux のトレイメニューに対応します。軽量モードではウィンドウを閉じるとフロントエンドのメモリを解放し、macOS では Dock アイコンも隠します。ルーティングはバックグラウンドで継続します。アプリ内更新では Ed25519 署名と SHA-256 ダイジェストを両方検証し、署名のないバイナリへの切り替えは行いません。
+- **軽快なバックグラウンド動作と署名付き更新**。macOS、Windows、Linux のトレイメニューに対応します。軽量モードを有効にすると、メインウィンドウのリソースを解放し、macOS では Dock アイコンも非表示にします。プロキシとルーティングは引き続き動作します。アプリ内更新では Ed25519 署名と SHA-256 ダイジェストを両方検証し、署名のないバイナリへの切り替えは行いません。
 
 <a name="download"></a>
 
@@ -57,10 +57,10 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 
 | プラットフォーム | インストーラー | 補足 |
 | :--- | :--- | :--- |
-| macOS（Apple Silicon） | `Antigravity-Studio-<version>-macos-arm64.dmg` | DMG を開き、アプリケーションフォルダーへドラッグします |
-| macOS（Intel） | `Antigravity-Studio-<version>-macos-x64.dmg` | DMG を開き、アプリケーションフォルダーへドラッグします |
+| macOS 13+（Apple Silicon） | `Antigravity-Studio-<version>-macos-arm64.dmg` | DMG を開き、アプリケーションフォルダーへドラッグします |
+| macOS 13+（Intel） | `Antigravity-Studio-<version>-macos-x64.dmg` | DMG を開き、アプリケーションフォルダーへドラッグします |
 | Windows（x64） | `Antigravity-Studio-<version>-windows-x64.exe` | 通常のインストーラーです。ネイティブ版に WebView2 は不要です |
-| Linux（x64 / ARM64） | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Debian/Ubuntu では `.deb`（例 `linux-x64.deb`）、その他では `.tar.gz` を使います |
+| Linux（x64 / ARM64） · GTK 4.14+ | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Debian/Ubuntu では `.deb`（例 `linux-x64.deb`）、その他では `.tar.gz` を使います |
 
 **macOS で初めて起動する場合**
 
@@ -87,7 +87,7 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 
 **更新前に旧バージョンを終了する**
 
-ウィンドウを閉じるだけではトレイに隠れ、Studio は終了しません。上書きインストールの前にトレイメニューから完全に終了し、必要に応じてローカルデータをバックアップしてください。
+トレイが利用できる場合、メインウィンドウを閉じても Studio はバックグラウンドで動作します。上書きインストールの前にトレイメニューから終了し、重要なデータをバックアップしてください。トレイアイコンの作成に失敗した場合は、メインウィンドウを閉じると Studio が終了します。
 
 <a name="usage"></a>
 
