@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -29,8 +30,12 @@ type announcementsControlResponse struct {
 }
 
 type updateActionRequest struct {
-	Action  string `json:"action"` // status | check | download | cancel_download | ignore | clear_ignore | open
+	Action  string `json:"action"` // status | check | changelog | download | cancel_download | ignore | clear_ignore | open
 	Version string `json:"version,omitempty"`
+	List    bool   `json:"list,omitempty"`
+	Limit   int    `json:"limit,omitempty"`
+	Lang    string `json:"lang,omitempty"`
+	Fresh   bool   `json:"fresh,omitempty"`
 }
 
 type updateControlResponse struct {
@@ -40,6 +45,9 @@ type updateControlResponse struct {
 	IgnoredVersion  string                    `json:"ignored_version,omitempty"`
 	HasUpdate       *bool                     `json:"has_update,omitempty"`
 	LatestVersion   string                    `json:"latest_version,omitempty"`
+	PublishedAt     string                    `json:"published_at,omitempty"`
+	ReleaseURL      string                    `json:"release_url,omitempty"`
+	HasReleaseNotes bool                      `json:"has_release_notes,omitempty"`
 	Enforcement     string                    `json:"enforcement,omitempty"`
 	DownloadState   model.UpdateDownloadState `json:"download_state"`
 	DialogRequested bool                      `json:"dialog_requested,omitempty"`
@@ -94,6 +102,9 @@ func (s *Server) handleUpdates(w http.ResponseWriter, r *http.Request) {
 	var dialogOpened bool
 	switch action {
 	case "status":
+	case "changelog":
+		s.writeChangelogResponse(w, req.Version, req.List, req.Limit, req.Lang, req.Fresh)
+		return
 	case "check":
 		if _, err := s.studioService.CheckForUpdate(); err != nil {
 			writeError(w, http.StatusBadGateway, "UPDATE_CHECK_FAILED", "检查更新失败，请检查网络连接")
@@ -141,7 +152,7 @@ func (s *Server) handleUpdates(w http.ResponseWriter, r *http.Request) {
 		s.studioService.OpenUpdateDialog()
 		dialogOpened = true
 	default:
-		writeError(w, http.StatusBadRequest, "INVALID_ACTION", "action 仅支持 status、check、download、cancel_download、ignore、clear_ignore 或 open")
+		writeError(w, http.StatusBadRequest, "INVALID_ACTION", "action 仅支持 status、check、changelog、download、cancel_download、ignore、clear_ignore 或 open")
 		return
 	}
 	cfg := s.studioService.GetConfig()
@@ -152,12 +163,51 @@ func (s *Server) handleUpdates(w http.ResponseWriter, r *http.Request) {
 		CurrentVersion: model.AppVersion, AutoCheck: cfg.AutoCheckUpdate, AutoDownload: cfg.IsAutoDownloadUpdateEnabled(),
 		IgnoredVersion: model.StringOrEmpty(cfg.IgnoredVersion), DownloadState: dl, DialogRequested: dialogOpened,
 	}
+	var nextActions []string
 	if snap.Release != nil {
 		out.HasUpdate = &snap.Release.HasUpdate
 		out.LatestVersion = snap.Release.LatestVersion
+		out.PublishedAt = snap.Release.PublishedAt
+		out.ReleaseURL = snap.Release.ReleaseURL
+		out.HasReleaseNotes = strings.TrimSpace(snap.Release.ReleaseNotes) != ""
 		out.Enforcement = snap.Release.Enforcement
+		if snap.Release.HasUpdate && snap.Release.LatestVersion != "" {
+			nextActions = append(nextActions, fmt.Sprintf("查看 v%s 更新内容：studioctl update changelog %s --json", snap.Release.LatestVersion, snap.Release.LatestVersion))
+		}
 	}
-	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(out)})
+	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(out), NextActions: nextActions})
+}
+
+func (s *Server) handleUpdateChangelog(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	list := strings.EqualFold(q.Get("list"), "true") || q.Get("list") == "1"
+	fresh := strings.EqualFold(q.Get("fresh"), "true") || q.Get("fresh") == "1"
+	limit, _ := strconv.Atoi(strings.TrimSpace(q.Get("limit")))
+	s.writeChangelogResponse(w, q.Get("version"), list, limit, q.Get("lang"), fresh)
+}
+
+func (s *Server) writeChangelogResponse(w http.ResponseWriter, version string, list bool, limit int, lang string, fresh bool) {
+	if list {
+		res, err := s.studioService.ListVersionChangelogs(limit, lang, fresh)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, "CHANGELOG_FETCH_FAILED", err.Error())
+			return
+		}
+		writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(res)})
+		return
+	}
+	entry, err := s.studioService.GetVersionChangelog(version, lang, fresh)
+	if err != nil {
+		code := http.StatusBadGateway
+		errCode := "CHANGELOG_FETCH_FAILED"
+		if strings.Contains(err.Error(), "无效的版本号") {
+			code = http.StatusBadRequest
+			errCode = "INVALID_VERSION"
+		}
+		writeError(w, code, errCode, err.Error())
+		return
+	}
+	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(entry)})
 }
 
 func (s *Server) handleActivityClear(w http.ResponseWriter, r *http.Request) {
@@ -215,12 +265,15 @@ func (c *cliContext) cmdAnnouncements(args []string) int {
 }
 
 func (c *cliContext) cmdUpdate(args []string) int {
-	const usage = "用法: studioctl update <status|check|download [ver]|cancel|ignore <ver>|clear-ignore|open> [--json]"
+	const usage = "用法: studioctl update <status|check|changelog [latest|current|ver] [--list] [--limit N] [--lang zh|en|all] [--fresh]|download [ver]|cancel|ignore <ver>|clear-ignore|open> [--json]"
 	if len(args) == 0 || isHelpToken(args[0]) {
 		fmt.Fprintln(c.stdout, usage)
 		return 0
 	}
 	sub := strings.ToLower(strings.TrimSpace(args[0]))
+	if sub == "changelog" {
+		return c.cmdUpdateChangelog(args[1:])
+	}
 	ver := ""
 	if len(args) > 1 {
 		ver = strings.TrimSpace(args[1])
@@ -232,6 +285,44 @@ func (c *cliContext) cmdUpdate(args []string) int {
 		action = "clear_ignore"
 	}
 	return postAndEmit(c, pathUpdates, updateActionRequest{Action: action, Version: ver})
+}
+
+func (c *cliContext) cmdUpdateChangelog(args []string) int {
+	target, flags := splitLeadingPositional(args)
+	fs := newQuietFlagSet("update changelog")
+	versionFlag := fs.String("version", "", "目标版本（latest | current | 具体版本号）")
+	list := fs.Bool("list", false, "列出最近版本摘要清单")
+	limit := fs.Int("limit", 0, "列出版本数量（默认 10，最大 50）")
+	lang := fs.String("lang", "", "语言筛选（zh | en | all）")
+	fresh := fs.Bool("fresh", false, "跳过本地缓存联网拉取远端最新版本说明")
+	if err := fs.Parse(flags); err != nil {
+		return c.emitFlagError(err)
+	}
+	ver := strings.TrimSpace(*versionFlag)
+	if ver == "" {
+		ver = singleTarget(target, fs.Args())
+	}
+	q := url.Values{}
+	if ver != "" {
+		q.Set("version", ver)
+	}
+	if *list {
+		q.Set("list", "true")
+	}
+	if *limit > 0 {
+		q.Set("limit", strconv.Itoa(*limit))
+	}
+	if strings.TrimSpace(*lang) != "" {
+		q.Set("lang", strings.TrimSpace(*lang))
+	}
+	if *fresh {
+		q.Set("fresh", "true")
+	}
+	path := pathUpdatesChangelog
+	if enc := q.Encode(); enc != "" {
+		path += "?" + enc
+	}
+	return c.callAndEmit(http.MethodGet, path, nil)
 }
 
 func (c *cliContext) cmdPricing(args []string) int {

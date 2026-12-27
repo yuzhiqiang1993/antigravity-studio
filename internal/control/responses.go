@@ -30,7 +30,8 @@ type controlResponse interface {
 		syncStatusResponse | syncTargetTestResponse | syncExecuteResponse |
 		quotaValueControlResponse | latencyControlResponse |
 		sessionSubagentsResponse | sessionTitlesResponse | sessionMoveResponse | sessionDeleteResponse | workspaceImportResponse |
-		announcementsControlResponse | updateControlResponse | activityClearResponse | systemPerfResponse
+		announcementsControlResponse | updateControlResponse | activityClearResponse | systemPerfResponse |
+		model.ReleaseChangelogEntry | model.ReleaseChangelogListResult
 }
 
 func responseData[T controlResponse](value T) json.RawMessage {

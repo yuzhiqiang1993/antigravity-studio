@@ -31,23 +31,14 @@ func NewCheckerWithTransport(transport http.RoundTripper) *Checker {
 	return &Checker{client: &http.Client{Timeout: 10 * time.Second, Transport: transport}}
 }
 
-// Check 拉取远端元数据并判断是否有新版本。
-//
-// 返回的 ReleaseInfo 为 nil 表示已是最新版本；网络或解析失败返回 error。
-func (c *Checker) Check(ctx context.Context, currentVersion, endpoint string) (*model.ReleaseInfo, error) {
+// FetchRelease 拉取指定 URL 的 ReleaseInfo JSON，不做版本新旧过滤。
+func (c *Checker) FetchRelease(ctx context.Context, currentVersion, endpoint string) (*model.ReleaseInfo, error) {
 	if c.client.Transport == nil {
 		return nil, fmt.Errorf("更新检查未配置出站客户端")
 	}
 	if endpoint == "" {
 		endpoint = model.UpdateLatestMetadataURL
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, fmt.Errorf("构造更新检查请求失败: %w", err)
-	}
-	req.Header.Set(model.HeaderAccept, "application/json, text/plain, */*")
-	req.Header.Set(model.HeaderUserAgent, "AntigravityStudio/"+currentVersion)
-
 	var body []byte
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
@@ -59,14 +50,13 @@ func (c *Checker) Check(ctx context.Context, currentVersion, endpoint string) (*
 				return nil, ctx.Err()
 			case <-wait.C:
 			}
-			// 重建请求以携带新的 context
-			req, err = http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-			if err != nil {
-				return nil, fmt.Errorf("构造更新检查请求失败: %w", err)
-			}
-			req.Header.Set(model.HeaderAccept, "application/json, text/plain, */*")
-			req.Header.Set(model.HeaderUserAgent, "AntigravityStudio/"+currentVersion)
 		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+		if err != nil {
+			return nil, fmt.Errorf("构造更新检查请求失败: %w", err)
+		}
+		req.Header.Set(model.HeaderAccept, "application/json, text/plain, */*")
+		req.Header.Set(model.HeaderUserAgent, "AntigravityStudio/"+currentVersion)
 		resp, err := c.client.Do(req)
 		if err != nil {
 			lastErr = fmt.Errorf("获取更新元数据失败: %w", err)
@@ -98,7 +88,6 @@ func (c *Checker) Check(ctx context.Context, currentVersion, endpoint string) (*
 	if lastErr != nil {
 		return nil, lastErr
 	}
-
 	var release model.ReleaseInfo
 	if err := json.Unmarshal(body, &release); err != nil {
 		return nil, fmt.Errorf("解析更新元数据失败: %w", err)
@@ -106,10 +95,21 @@ func (c *Checker) Check(ctx context.Context, currentVersion, endpoint string) (*
 	if release.Draft {
 		return nil, nil
 	}
+	return &release, nil
+}
+
+// Check 拉取远端元数据并判断是否有新版本。
+//
+// 返回的 ReleaseInfo 为 nil 表示已是最新版本；网络或解析失败返回 error。
+func (c *Checker) Check(ctx context.Context, currentVersion, endpoint string) (*model.ReleaseInfo, error) {
+	release, err := c.FetchRelease(ctx, currentVersion, endpoint)
+	if err != nil || release == nil {
+		return nil, err
+	}
 	if !IsNewer(release.CleanVersion(), currentVersion) {
 		return nil, nil
 	}
-	return &release, nil
+	return release, nil
 }
 
 // ResolvePlatformAsset selects an exact platform asset with a verified embedded manifest.

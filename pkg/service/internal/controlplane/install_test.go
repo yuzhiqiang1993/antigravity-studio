@@ -188,7 +188,8 @@ func TestControlPromptCommands(t *testing.T) {
 			}
 		}
 		for id, command := range map[string]string{
-			"settings": "settings get --json", "experiments": "experiments get --json",
+			"changelog": "update changelog --json",
+			"settings":  "settings get --json", "experiments": "experiments get --json",
 			"pricing": "pricing list --json", "sync": "sync status --json", "network": "network status --json",
 			"models": "models list --query NAME --json", "hud": "hud status --json",
 			"failure": "failure --json", "issue": "issue --id ID --json",

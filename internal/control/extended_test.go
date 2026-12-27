@@ -356,3 +356,83 @@ func TestExtendedSyncSecurityConfirmGuardsAndMCPTools(t *testing.T) {
 		t.Fatalf("unexpected studio_pricing list response: %s", lines[4])
 	}
 }
+
+func TestExtendedUpdateChangelogCLIAndMCP(t *testing.T) {
+	model.RegisterEmbeddedChangelog(`# 更新日志
+
+## [` + model.AppVersion + `]
+
+### 🇨🇳 中文
+- 新增 AI 控制面版本变更查询入口。
+
+### 🌐 English
+- Added AI control plane changelog query entry.
+
+## [1.27.1]
+
+### 🇨🇳 中文
+- 增强 Composer HUD 提示词优化。
+
+### 🌐 English
+- Enhanced Composer HUD prompt optimization.
+`)
+	h := newTestControlHarness(t)
+
+	// 1. 默认查当前/最新版本（跟随配置语言，同时验证显式 --lang zh）
+	code, env := runTestCLI(t, h, "update", "changelog")
+	if code != 0 || !env.OK {
+		t.Fatalf("update changelog failed: code=%d env=%+v", code, env)
+	}
+	var entry model.ReleaseChangelogEntry
+	if err := json.Unmarshal(env.Data, &entry); err != nil {
+		t.Fatalf("decode changelog entry: %v", err)
+	}
+	wantNote := "Added AI control plane changelog query entry."
+	if model.IsChineseLanguage(h.configStore.Get().Language) {
+		wantNote = "版本变更查询入口"
+	}
+	if entry.Version != model.AppVersion || entry.PreviousVersion != "1.27.1" || !strings.Contains(entry.Notes, wantNote) || !strings.Contains(entry.CompareURL, "/compare/v1.27.1...v"+model.AppVersion) {
+		t.Fatalf("unexpected current changelog entry: %+v", entry)
+	}
+
+	// 2. 查指定历史版本 + 英文段落
+	code, env = runTestCLI(t, h, "update", "changelog", "v1.27.1", "--lang", "en")
+	if code != 0 || !env.OK {
+		t.Fatalf("update changelog v1.27.1 failed: code=%d env=%+v", code, env)
+	}
+	if !strings.Contains(string(env.Data), "Enhanced Composer HUD prompt optimization") || strings.Contains(string(env.Data), "增强 Composer HUD") {
+		t.Fatalf("unexpected en changelog output: %s", string(env.Data))
+	}
+
+	// 3. 列出版本清单
+	code, env = runTestCLI(t, h, "update", "changelog", "--list", "--limit", "2")
+	if code != 0 || !env.OK {
+		t.Fatalf("update changelog --list failed: code=%d env=%+v", code, env)
+	}
+	var list model.ReleaseChangelogListResult
+	if err := json.Unmarshal(env.Data, &list); err != nil {
+		t.Fatalf("decode changelog list: %v", err)
+	}
+	if len(list.Versions) != 2 || list.Versions[0].Version != model.AppVersion || list.Versions[1].Version != "1.27.1" {
+		t.Fatalf("unexpected changelog list: %+v", list)
+	}
+
+	// 4. 非法版本号必须被拒绝
+	if code, env = runTestCLI(t, h, "update", "changelog", "../../etc/passwd"); code == 0 || env.ErrorCode != "INVALID_VERSION" {
+		t.Fatalf("expected INVALID_VERSION guard, got code=%d env=%+v", code, env)
+	}
+
+	// 5. MCP studio_update action=changelog
+	client := NewClient(WithStatePath(h.paths.ControlStateFile()), WithAutoStart(false))
+	mcpInput := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"studio_update","arguments":{"action":"changelog","version":"1.27.1","lang":"zh"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"studio_update","arguments":{"action":"changelog","list":true,"limit":2}}}`,
+	}, "\n") + "\n"
+	var out bytes.Buffer
+	if err := ServeMCPStdio(context.Background(), client, strings.NewReader(mcpInput), &out); err != nil && err != io.EOF {
+		t.Fatalf("serve mcp stdio: %v", err)
+	}
+	if !strings.Contains(out.String(), "增强 Composer HUD 提示词优化") || !strings.Contains(out.String(), `\"versions\"`) || strings.Contains(out.String(), `"isError":true`) {
+		t.Fatalf("unexpected mcp changelog output: %s", out.String())
+	}
+}

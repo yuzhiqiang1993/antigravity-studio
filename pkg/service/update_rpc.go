@@ -103,3 +103,13 @@ func (s *StudioService) IgnoreUpdateVersion(version string) error {
 func (s *StudioService) ClearIgnoredVersion() error {
 	return s.updates().ClearIgnoredVersion()
 }
+
+// GetVersionChangelog 返回最新、当前或指定版本的更新变更内容与仓库对照链接。
+func (s *StudioService) GetVersionChangelog(version, lang string, fresh bool) (model.ReleaseChangelogEntry, error) {
+	return s.updates().GetVersionChangelog(version, lang, fresh)
+}
+
+// ListVersionChangelogs 列出最近若干版本的变更索引与亮点摘要。
+func (s *StudioService) ListVersionChangelogs(limit int, lang string, fresh bool) (model.ReleaseChangelogListResult, error) {
+	return s.updates().ListVersionChangelogs(limit, lang, fresh)
+}

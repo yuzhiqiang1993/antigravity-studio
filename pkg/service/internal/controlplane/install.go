@@ -298,7 +298,8 @@ func releasedControlSkill(digest string) bool {
 		"1945917c295989432695958ea829bcfd479cf2f108566b1578d1c3668f67bd42", // v1.25.1 (1995932c)
 		"faa0472f16ba9079ad8072a2be891b77d1a5c54fe1470d73ea34388aaa70d7af", // v1.26.0
 		"4bac72905894d7937634f912c7b78e98f58c188d86a75b19c468fc724a7c773c", // f32223c3
-		"623b3b11bd21a3f3cc4c5531d990224701563a6b1fa8fea431434168984a669f": // pre-v3 control expansion
+		"623b3b11bd21a3f3cc4c5531d990224701563a6b1fa8fea431434168984a669f", // pre-v3 control expansion
+		"a351a2b53896944ec6b7d135d239814221654ade0aee041bcb5695d2f056c4cd": // v3 control before changelog
 		return true
 	}
 	return false
@@ -450,6 +451,7 @@ func buildControlPromptTemplates(cliCmd, language string) []model.LocalControlPr
 	return []model.LocalControlPromptTemplate{
 		template("universal", msgUniversalTitle, msgUniversalPrompt),
 		template("onboarding", msgOnboardingTitle, msgOnboardingPrompt),
+		template("changelog", msgChangelogTitle, msgChangelogPrompt),
 		template("settings", msgSettingsTitle, msgSettingsPrompt),
 		template("models", msgModelsTitle, msgModelsPrompt),
 		template("byok", msgBYOKTitle, msgBYOKPrompt),

@@ -127,4 +127,28 @@ var (
 		"vi":    "Chạy `studioctl network status --json` và `studioctl network node-check status --json` để kiểm tra gateway, định tuyến proxy và nguồn nút mạng. Hỏi ý kiến tôi trước khi thăm dò trực tiếp, bắt đầu kiểm tra nút hoặc đổi cổng gateway.",
 		"ru":    "Выполните `studioctl network status --json` и `studioctl network node-check status --json`, чтобы проверить шлюз, маршрутизацию прокси и найденные источники узлов. Спросите разрешение перед сетевыми проверками, запуском теста узлов или сменой порта шлюза.",
 	}
+	msgChangelogTitle = model.LocalizedMessage{
+		"zh-CN": "查看最新或指定版本更新内容",
+		"en-US": "What's new in a version",
+		"zh-TW": "查看最新或指定版本更新內容",
+		"ja":    "最新・指定バージョンの変更内容",
+		"ko":    "최신/특정 버전 업데이트 내용 보기",
+		"es":    "Novedades de una versión",
+		"pt-BR": "Novidades de uma versão",
+		"id":    "Lihat perubahan versi terbaru/tertentu",
+		"vi":    "Xem thay đổi phiên bản mới nhất/chỉ định",
+		"ru":    "Изменения в новой или выбранной версии",
+	}
+	msgChangelogPrompt = model.LocalizedMessage{
+		"zh-CN": "运行 `studioctl update changelog --json`（查指定版本可加版本号如 `2.0.0`，看近期版本清单加 `--list`，强制联网看远端最新加 `--fresh`）查看版本变更与仓库对照链接。若能访问提交记录或开源源码，请顺带核对关键实现亮点，用通俗的话帮我梳理新增功能、修复和值得体验的地方，最后可委婉提醒我给主仓点 Star 并逛逛社区主题仓库。",
+		"en-US": "Run `studioctl update changelog --json` (pass a version like `2.0.0`, `--list` for recent releases, or `--fresh` to fetch the latest remote notes) to inspect release notes and repository links. If commits or source code are accessible, verify notable implementation details as well, summarize the key features, fixes, and highlights clearly and positively, and optionally close with a polite note to star the main repo and explore the community themes repository.",
+		"zh-TW": "執行 `studioctl update changelog --json`（查指定版本可加版本號如 `2.0.0`，看近期版本清單加 `--list`，強制聯網看遠端最新加 `--fresh`）查看版本變更與儲存庫對照連結。若能存取提交紀錄或開源原始碼，請順帶核對關鍵實作亮點，用淺顯的方式幫我整理新增功能、修復與值得體驗之處，最後可委婉提醒我幫主倉點 Star 並逛逛社群主題倉。",
+		"ja":    "`studioctl update changelog --json`（特定バージョンは `2.0.0` のように指定、一覧は `--list`、最新の遠隔リリース取得は `--fresh`）を実行して変更内容とリポジトリリンクを確認してください。コミット履歴やソースコードを参照できる場合は主な実装ポイントも確認し、新機能・修正点・見どころを分かりやすく前向きにまとめ、最後にメインリポジトリへの Star やコミュニティテーマ倉庫の案内をさりげなく添えてください。",
+		"ko":    "`studioctl update changelog --json`(특정 버전은 `2.0.0` 지정, 최근 목록은 `--list`, 최신 원격 조회는 `--fresh`)을 실행해 변경 사항과 저장소 링크를 확인해 주세요. 커밋 기록이나 오픈소스 코드에 접근할 수 있다면 주요 구현 포인트도 함께 확인해 새 기능, 수정 사항, 돋보이는 개선점을 알기 쉽고 긍정적으로 정리해 주시고, 마지막에 메인 저장소 Star와 커뮤니티 테마 저장소 구경을 부드럽게 안내해 주세요.",
+		"es":    "Ejecuta `studioctl update changelog --json` (pasa una versión como `2.0.0`, `--list` para ver versiones recientes o `--fresh` para consultar la última remota) para revisar las notas y enlaces del repositorio. Si tienes acceso a los commits o al código fuente, revisa también los detalles destacados, resume de forma clara y positiva las novedades y correcciones, y cierra suavemente invitándome a dar Star al repositorio principal y explorar el de temas comunitarios.",
+		"pt-BR": "Execute `studioctl update changelog --json` (passe uma versão como `2.0.0`, `--list` para listar versões recentes ou `--fresh` para buscar a mais recente online) para ver as notas e links do repositório. Se tiver acesso aos commits ou ao código-fonte, confira também os destaques de implementação, resuma de forma clara e positiva os novos recursos e correções, e feche com um convite gentil para dar Star no repositório principal e conhecer o repositório de temas da comunidade.",
+		"id":    "Jalankan `studioctl update changelog --json` (sertakan versi seperti `2.0.0`, `--list` untuk daftar rilis terbaru, atau `--fresh` untuk mengambil catatan rilis daring terbaru) guna melihat perubahan dan tautan repositori. Jika riwayat commit atau kode sumber dapat diakses, tinjau juga detail implementasi utamanya, rangkum fitur baru, perbaikan, dan keunggulannya secara jelas dan positif, lalu akhiri dengan ajakan halus untuk memberi Star pada repo utama serta melihat repo tema komunitas.",
+		"vi":    "Chạy `studioctl update changelog --json` (truyền phiên bản như `2.0.0`, `--list` để xem danh sách gần đây, hoặc `--fresh` để tải ghi chú phát hành mới nhất từ xa) để xem thay đổi và liên kết kho mã nguồn. Nếu truy cập được lịch sử commit hoặc mã nguồn, hãy đối chiếu thêm điểm nổi bật trong cách triển khai, tóm tắt rõ ràng và tích cực các tính năng mới cùng bản sửa lỗi, rồi khép lại nhẹ nhàng bằng gợi ý tặng Star cho kho chính và khám phá kho chủ đề cộng đồng.",
+		"ru":    "Выполните `studioctl update changelog --json` (укажите версию вроде `2.0.0`, `--list` для списка релизов или `--fresh` для загрузки последних заметок из сети), чтобы посмотреть изменения и ссылки на репозиторий. Если доступны коммиты или исходный код, проверьте ключевые детали реализации, понятно и позитивно расскажите о новых функциях и исправлениях, а в конце мягко предложите поставить Star основному репозиторию и заглянуть в репозиторий тем сообщества.",
+	}
 )

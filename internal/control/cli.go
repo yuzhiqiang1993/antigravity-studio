@@ -236,7 +236,7 @@ const rootHelpText = `studioctl - Antigravity Studio 本机 AI / 命令行控制
     target             配置或测试同步存储目标（密钥/口令仅走 --secret-env / --passphrase-env）
     run                执行双向同步 [--byok-conflict use_remote|use_local] [--browser-conflict ...] --confirm
   announcements        查看 Studio 公告与官方 Gemini 重置摘要 [--fresh]
-  update               检查/下载/忽略更新 <status|check|download|cancel|ignore|clear-ignore|open>
+  update               检查/查版本更新内容/下载/忽略更新 <status|check|changelog [ver|--list]|download|cancel|ignore|clear-ignore|open>
   activity clear       永久清空本机历史活动日志 --confirm
   system               性能快照与内存回收 <perf|gc>
   settings get         查看全部通用、外观动效、托盘、通知、日志、侧栏、策略、目录、压缩、代理和刷新设置

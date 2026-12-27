@@ -98,6 +98,7 @@ const (
 	pathSessionWorkspaceImport   = "/v1/sessions/workspace-import"
 	pathAnnouncements            = "/v1/announcements"
 	pathUpdates                  = "/v1/updates"
+	pathUpdatesChangelog         = "/v1/updates/changelog"
 	pathActivityClear            = "/v1/activity/clear"
 	pathSystemPerformance        = "/v1/system/performance"
 )
