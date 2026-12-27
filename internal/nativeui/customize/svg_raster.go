@@ -22,7 +22,8 @@ const (
 
 type svgStackFrame struct {
 	name      string
-	classes   string
+	id        string
+	pose      kit.WallpaperPose
 	clips     bool
 	ctm       aff2d
 	vw, vh    float64
@@ -36,16 +37,19 @@ type svgStackFrame struct {
 }
 
 type svgParseResult struct {
-	rootVB      rectF
-	rootHasVB   bool
-	rootTagEnd  int
-	pixelated   bool
-	motion      cssMotionHints
-	ops         []svgRasterOp
-	vectorSpans []svgByteSpan
-	imageSpans  []svgByteSpan
-	groups      []motionGroup
-	sprites     map[int]spriteMotion
+	rootVB       rectF
+	rootHasVB    bool
+	rootTagEnd   int
+	pixelated    bool
+	motion       cssMotionHints
+	ops          []svgRasterOp
+	vectorSpans  []svgByteSpan
+	imageSpans   []svgByteSpan
+	groups       []motionGroup
+	references   map[int]string
+	targets      map[string]svgByteSpan
+	opacityEdits []opacityEdit
+	sprites      map[int]spriteMotion
 }
 
 // renderSVGWithRasterImages 将含内嵌位图 <image>（PNG/JPEG/WebP/AVIF）的 SVG 按文档层叠顺序合成为位图。
@@ -155,12 +159,16 @@ func parseSVGRasterScene(raw []byte, pixel, animate bool) svgParseResult {
 			if len(stack) > 0 {
 				parent = stack[len(stack)-1]
 			}
-			if animate && !parent.inDefs && len(stack) > 0 {
-				motion.start(t, start, len(stack), parent.ctm, &res)
-			}
 			frame := enterSVGElement(t, start, len(stack) == 0, parent, rootVB, clipBoxes, hints)
-			if animate && !frame.inDefs {
-				frame.classes, _ = svgAttr(t.Attr, "class")
+			if animate && !frame.inDefs && !frame.inStyle && len(stack) > 0 {
+				if frame.name != "image" {
+					frame.id, _ = svgAttr(t.Attr, "id")
+				}
+				var alpha bool
+				frame.pose, alpha = motion.start(t, raw[start:d.InputOffset()], start, len(stack), parent.ctm, &res)
+				if alpha {
+					frame.opacity = parent.opacity
+				}
 				_, frame.clips = svgAttr(t.Attr, "clip-path")
 				if frame.name == "image" && frame.clip != nil {
 					motion.sprite(stack, frame, &res)
@@ -183,9 +191,8 @@ func parseSVGRasterScene(raw []byte, pixel, animate bool) svgParseResult {
 			frame := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
 			end := int(d.InputOffset())
-			if animate && motion.depth != 0 && motion.depth == len(stack) {
-				res.groups[len(res.groups)-1].end = end
-				motion.depth = 0
+			if animate {
+				motion.end(frame, len(stack), end, &res)
 			}
 			handleSVGEndElement(raw, frame, end, clipBoxes, defImages, classOpacity, &res)
 		}
@@ -497,15 +504,10 @@ func rasterizeVectorSegment(raw []byte, parsed svgParseResult, keep []svgByteSpa
 		}
 	}
 	slices.SortFunc(skip, func(a, b svgByteSpan) int { return cmp.Compare(a.start, b.start) })
-	var buf []byte
-	pos := 0
-	for _, sp := range skip {
-		if sp.start >= pos {
-			buf = append(buf, raw[pos:sp.start]...)
-		}
-		pos = max(pos, sp.end)
+	buf := parsed.vectorBytes(raw, skip)
+	if len(parsed.references) > 0 {
+		buf = parsed.withVectorRefs(buf, raw, keep)
 	}
-	buf = append(buf, raw[pos:]...)
 	if !parsed.rootHasVB && parsed.rootTagEnd > 1 && parsed.rootTagEnd <= len(buf) {
 		inject := fmt.Sprintf(` viewBox="0 0 %g %g"`, parsed.rootVB.x1-parsed.rootVB.x0, parsed.rootVB.y1-parsed.rootVB.y0)
 		pos := parsed.rootTagEnd - 1

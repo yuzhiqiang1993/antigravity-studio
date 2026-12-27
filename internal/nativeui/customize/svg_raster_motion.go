@@ -5,27 +5,27 @@ import (
 	"fmt"
 	"math"
 	"regexp"
-	"strconv"
 	"strings"
+	"time"
 )
 
 type cssMotionHints struct {
 	classOpacity  map[string]float64
 	classDur      map[string]float64
 	classNoRotate map[string]bool
-	classVarPath  map[string]bool
+	classVarPath  map[string]string
 	kfPathD       map[string]string
 }
 
 var (
 	cssKFNameRe     = regexp.MustCompile(`(?i)@keyframes\s+([a-zA-Z0-9_-]+)\s*\{`)
-	cssPathFnRe     = regexp.MustCompile(`(?i)(?:^|[\s;])(offset-path|--path)\s*:\s*path\(\s*['"]([^'"]+)['"]\s*\)`)
+	cssPathFnRe     = regexp.MustCompile(`(?i)(?:^|[\s;])(offset-path|--[\w-]+)\s*:\s*path\(\s*['"]([^'"]+)['"]\s*\)`)
 	cssKFPathDRe    = regexp.MustCompile(`(?i)\bd\s*:\s*path\(\s*['"]([^'"]+)['"]\s*\)`)
-	cssAnimSecRe    = regexp.MustCompile(`(-?\d*\.?\d+)s\b`)
+	cssOffsetVarRe  = regexp.MustCompile(`(?i)(?:^|[;\s])offset-path\s*:\s*var\(\s*(--[\w-]+)\s*\)`)
 	cssWordIdentRe  = regexp.MustCompile(`\b[a-zA-Z_][a-zA-Z0-9_-]*\b`)
 	cssOpenTagRe    = regexp.MustCompile(`<([a-zA-Z][a-zA-Z0-9:-]*)(\s[^>]*?)?(/?)>`)
 	cssAttrNameRe   = regexp.MustCompile(`(?i)\b([a-zA-Z_:][a-zA-Z0-9_.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')`)
-	cssDurationUnit = regexp.MustCompile(`(?i)(?:^|\s)(\d*\.?\d+)(ms|s)\b`)
+	cssDurationUnit = regexp.MustCompile(`(?:^|\s)(-?\d*\.?\d+m?s)\b`)
 )
 
 func (h cssMotionHints) active() bool {
@@ -37,7 +37,7 @@ func parseCSSMotionHints(css string, classOpacity map[string]float64) cssMotionH
 		classOpacity:  classOpacity,
 		classDur:      map[string]float64{},
 		classNoRotate: map[string]bool{},
-		classVarPath:  map[string]bool{},
+		classVarPath:  map[string]string{},
 		kfPathD:       map[string]string{},
 	}
 	if css == "" {
@@ -46,12 +46,12 @@ func parseCSSMotionHints(css string, classOpacity map[string]float64) cssMotionH
 	stripped := stripKeyframesAndCollectD(css, hints.kfPathD)
 	for _, m := range svgStyleBlkRe.FindAllStringSubmatch(stripped, -1) {
 		selList, decls := m[1], m[2]
-		dur, hasDur := parseCSSDeclDuration(decls, "animation")
+		dur, _ := motionTiming(decls, 0)
 		lower := strings.ToLower(decls)
-		usesVarPath := strings.Contains(lower, "offset-path") && strings.Contains(lower, "var(--path)")
+		ref := cssOffsetVarRe.FindStringSubmatch(decls)
 		hasRot0 := strings.Contains(lower, "offset-rotate:0") || strings.Contains(lower, "offset-rotate: 0")
 		hasRotAuto := strings.Contains(lower, "offset-rotate:auto") || strings.Contains(lower, "offset-rotate: auto")
-		if !hasDur && !usesVarPath && !hasRot0 && !hasRotAuto {
+		if dur <= 0 && ref == nil && !hasRot0 && !hasRotAuto {
 			continue
 		}
 		for part := range strings.SplitSeq(selList, ",") {
@@ -63,11 +63,11 @@ func parseCSSMotionHints(css string, classOpacity map[string]float64) cssMotionH
 			if strings.ContainsAny(cls, " :>+~[.") {
 				continue
 			}
-			if hasDur {
+			if dur > 0 {
 				hints.classDur[cls] = dur
 			}
-			if usesVarPath {
-				hints.classVarPath[cls] = true
+			if ref != nil {
+				hints.classVarPath[cls] = ref[1]
 			}
 			if hasRot0 {
 				hints.classNoRotate[cls] = true
@@ -112,47 +112,35 @@ func stripKeyframesAndCollectD(css string, kfPathD map[string]string) string {
 	return out.String()
 }
 
-func parseCSSDeclDuration(decls, prop string) (float64, bool) {
-	for decl := range strings.SplitSeq(decls, ";") {
-		k, v, ok := strings.Cut(decl, ":")
-		if !ok || strings.TrimSpace(strings.ToLower(k)) != prop {
-			continue
-		}
-		if m := cssDurationUnit.FindStringSubmatch(v); m != nil {
-			val, err := strconv.ParseFloat(m[1], 64)
-			if err == nil && val > 0 {
-				if strings.EqualFold(m[2], "ms") {
-					val /= 1000
-				}
-				return val, true
+// 路径只取 offset-path 本身或其 var() 指向的自定义属性。
+func motionPathData(cls, style string, hints cssMotionHints) string {
+	if !strings.Contains(style, "path(") {
+		return ""
+	}
+	var ref string
+	if m := cssOffsetVarRe.FindStringSubmatch(style); m != nil {
+		ref = m[1]
+	} else {
+		for c := range strings.FieldsSeq(cls) {
+			if name := hints.classVarPath[c]; name != "" {
+				ref = name
 			}
 		}
 	}
-	return 0, false
+	for _, m := range cssPathFnRe.FindAllStringSubmatch(style, -1) {
+		if strings.EqualFold(m[1], "offset-path") || m[1] == ref {
+			return m[2]
+		}
+	}
+	return ""
 }
 
 func evalMotionTransform(cls, style string, hints cssMotionHints) (aff2d, string, bool) {
-	if style == "" || !strings.Contains(style, "path(") {
+	pathData := motionPathData(cls, style, hints)
+	if pathData == "" {
 		return affIdentity, "", false
 	}
-	m := cssPathFnRe.FindStringSubmatch(style)
-	if m == nil {
-		return affIdentity, "", false
-	}
-	prop, pathData := strings.ToLower(m[1]), m[2]
-	if prop == "--path" {
-		uses := false
-		for c := range strings.FieldsSeq(cls) {
-			if hints.classVarPath[c] {
-				uses = true
-				break
-			}
-		}
-		if !uses {
-			return affIdentity, "", false
-		}
-	}
-	t := evalMotionProgress(cls, style, hints)
+	_, t := evalMotionProgress(cls, style, hints)
 	px, py, angleDeg, ok := parseMotionPath(pathData).sample(t)
 	if !ok {
 		return affIdentity, "", false
@@ -179,58 +167,45 @@ func evalMotionTransform(cls, style string, hints cssMotionHints) (aff2d, string
 	return tr.mul(aff2d{a: cs, b: sn, c: -sn, d: cs}), fmt.Sprintf("translate(%.2f %.2f) rotate(%.2f)", px, py, angleDeg), true
 }
 
-func evalMotionProgress(cls, style string, hints cssMotionHints) float64 {
-	var dur, delay float64
-	var hasDelay bool
+func motionTiming(style string, duration float64) (float64, float64) {
+	var delay float64
 	for decl := range strings.SplitSeq(style, ";") {
-		k, v, ok := strings.Cut(decl, ":")
-		if !ok {
+		k, v, _ := strings.Cut(decl, ":")
+		prop := strings.ToLower(strings.TrimSpace(k))
+		if prop != "animation" && prop != "animation-duration" && prop != "animation-delay" {
 			continue
 		}
-		switch strings.TrimSpace(strings.ToLower(k)) {
-		case "animation":
-			first, _, _ := strings.Cut(v, ",")
-			secs := cssAnimSecRe.FindAllStringSubmatch(first, -1)
-			if len(secs) >= 1 {
-				if val, err := strconv.ParseFloat(secs[0][1], 64); err == nil && val > 0 {
-					dur = val
-				}
+		first, _, _ := strings.Cut(v, ",")
+		for i, m := range cssDurationUnit.FindAllStringSubmatch(first, 2) {
+			d, err := time.ParseDuration(m[1])
+			if err != nil {
+				continue
 			}
-			if len(secs) >= 2 {
-				if val, err := strconv.ParseFloat(secs[1][1], 64); err == nil {
-					delay, hasDelay = val, true
-				}
-			}
-		case "animation-delay", "--phase":
-			if m := cssAnimSecRe.FindStringSubmatch(v); m != nil {
-				if val, err := strconv.ParseFloat(m[1], 64); err == nil {
-					delay, hasDelay = val, true
-				}
-			}
-		case "--period":
-			if m := cssAnimSecRe.FindStringSubmatch(v); m != nil {
-				if val, err := strconv.ParseFloat(m[1], 64); err == nil && val > 0 {
-					dur = val
-				}
+			if prop == "animation-delay" || i == 1 {
+				delay = d.Seconds()
+			} else {
+				duration = d.Seconds()
 			}
 		}
 	}
-	if dur <= 0 {
-		for c := range strings.FieldsSeq(cls) {
-			if d := hints.classDur[c]; d > 0 {
-				dur = d
-				break
-			}
+	return duration, delay
+}
+
+func evalMotionProgress(cls, style string, hints cssMotionHints) (period, phase float64) {
+	for c := range strings.FieldsSeq(cls) {
+		if d := hints.classDur[c]; d > 0 {
+			period = d
 		}
 	}
-	if dur <= 0 || !hasDelay {
-		return 0.5
+	period, delay := motionTiming(style, period)
+	if period <= 0 {
+		return 0, .5
 	}
-	t := math.Mod(-delay, dur) / dur
-	if t < 0 {
-		t += 1
+	phase = math.Mod(-delay, period) / period
+	if phase < 0 {
+		phase++
 	}
-	return t
+	return period, phase
 }
 
 // materializeStaticCSSMotion 将 CSS offset-path、@keyframes 首帧 d:path(...) 与 class 初始 opacity 物化为静态 SVG 属性。
@@ -238,7 +213,7 @@ func materializeStaticCSSMotion(buf []byte, hints cssMotionHints) []byte {
 	if !hints.active() {
 		return buf
 	}
-	if !bytes.Contains(buf, []byte("offset-path")) && !bytes.Contains(buf, []byte("--path")) && len(hints.kfPathD) == 0 && len(hints.classOpacity) == 0 {
+	if !bytes.Contains(buf, []byte("offset-path")) && len(hints.classVarPath) == 0 && len(hints.kfPathD) == 0 && len(hints.classOpacity) == 0 {
 		return buf
 	}
 	var out bytes.Buffer
@@ -380,4 +355,52 @@ func lookupKeyframePathD(cls, style string, kfPathD map[string]string) string {
 		}
 	}
 	return ""
+}
+
+// 只对确实交给合成器控制透明度的元素恢复像素。记录偏移而非类名，
+// 同一个 CSS 类用于多个元素时，行内样式和静态回退不会相互影响。
+type opacityEdit struct {
+	pos    int
+	insert string
+}
+
+func (p *svgParseResult) revealElement(tag []byte, start int, hasStyle bool) {
+	if !hasStyle {
+		if i := bytes.IndexAny(tag, " \t\r\n/>"); i > 0 {
+			p.opacityEdits = append(p.opacityEdits, opacityEdit{start + i, ` style="opacity:1"`})
+		}
+		return
+	}
+	for _, a := range cssAttrNameRe.FindAllSubmatchIndex(tag, -1) {
+		if string(tag[a[2]:a[3]]) == "style" {
+			p.opacityEdits = append(p.opacityEdits, opacityEdit{start + a[1] - 1, ";opacity:1"})
+			return
+		}
+	}
+}
+
+func (p svgParseResult) vectorBytes(raw []byte, skip []svgByteSpan) []byte {
+	var buf []byte
+	pos := 0
+	edits := p.opacityEdits
+	include := func(end int) {
+		for len(edits) > 0 && edits[0].pos < end {
+			edit := edits[0]
+			edits = edits[1:]
+			if edit.pos >= pos {
+				buf = append(buf, raw[pos:edit.pos]...)
+				buf = append(buf, edit.insert...)
+				pos = edit.pos
+			}
+		}
+		if pos < end {
+			buf = append(buf, raw[pos:end]...)
+		}
+	}
+	for _, sp := range skip {
+		include(sp.start)
+		pos = max(pos, sp.end)
+	}
+	include(len(raw))
+	return buf
 }

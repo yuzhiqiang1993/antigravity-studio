@@ -5,13 +5,14 @@ import (
 	"encoding/xml"
 	"image"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 )
 
-// 普通分组按最外层动画合成，带裁剪框的精灵图另行保留嵌套动画。
+// 预览按文档顺序合成父子变换，裁剪框内的精灵图单独切帧。
 // 在后台一次性分层、裁剪，播放时只变换位图，不逐帧解析 XML 或解码图片。
 type motionGroup struct {
 	svgByteSpan
@@ -19,39 +20,111 @@ type motionGroup struct {
 }
 
 type motionParser struct {
-	depth  int
-	lookup func(string, string) kit.WallpaperPose
+	stack  []motionParent
+	count  int
+	lookup func(string, string) (kit.WallpaperPose, bool)
+}
+
+type motionParent struct {
+	depth int
+	pose  kit.WallpaperPose
 }
 
 func (m aff2d) matrix() ui.Matrix {
 	return ui.Matrix{A: float32(m.a), B: float32(m.b), C: float32(m.c), D: float32(m.d), X: float32(m.e), Y: float32(m.f)}
 }
 
-func (p *motionParser) start(t xml.StartElement, start, depth int, parent aff2d, res *svgParseResult) {
-	if p.depth != 0 || len(res.groups) >= 32 {
-		return
+func (p *motionParser) start(t xml.StartElement, tag []byte, start, depth int, parent aff2d, res *svgParseResult) (kit.WallpaperPose, bool) {
+	if t.Name.Local == "use" {
+		if href, ok := svgAttr(t.Attr, "href"); ok && strings.HasPrefix(href, "#") {
+			if res.references == nil {
+				res.references = make(map[int]string)
+			}
+			res.references[start] = href[1:]
+		}
+	}
+	// 所有预览共用图层上限，嵌套深度另行限制，避免每帧递归过深。
+	if p.count >= maxRasterLayersPerSVG || len(p.stack) >= 8 {
+		return nil, false
 	}
 	class, _ := svgAttr(t.Attr, "class")
-	if class == "" {
-		return
+	style, hasStyle := svgAttr(t.Attr, "style")
+	selectors := class
+	if id, ok := svgAttr(t.Attr, "id"); ok && !strings.ContainsAny(id, " \t\r\n") {
+		selectors += " #" + id
 	}
-	style, _ := svgAttr(t.Attr, "style")
-	local := p.lookup(class, style)
+	if selectors == "" && !hasStyle {
+		return nil, false
+	}
+	local, alpha := p.lookup(selectors, style)
 	if local == nil {
 		local = offsetPose(class, style, res.motion)
 	}
 	if local == nil {
-		return
+		return nil, false
 	}
 	pose := parentPose(parent, local)
 	if pose == nil {
+		return nil, false
+	}
+	own := pose
+	if alpha && t.Name.Local != "image" {
+		res.revealElement(tag, start, hasStyle)
+	}
+	if len(p.stack) > 0 {
+		res.groups[len(res.groups)-1].end = start
+		outer, inner := p.stack[len(p.stack)-1].pose, pose
+		pose = func(seconds float64) (ui.Matrix, float32) {
+			a, x := outer(seconds)
+			b, y := inner(seconds)
+			return b.Then(a), x * y
+		}
+	}
+	p.stack = append(p.stack, motionParent{depth, pose})
+	p.count++
+	res.groups = append(res.groups, motionGroup{svgByteSpan{start, start}, pose})
+	return own, alpha
+}
+
+func (p *motionParser) end(frame svgStackFrame, depth, end int, res *svgParseResult) {
+	if frame.id != "" {
+		if res.targets == nil {
+			res.targets = make(map[string]svgByteSpan)
+		}
+		res.targets[frame.id] = svgByteSpan{frame.startOff, end}
+	}
+	n := len(p.stack)
+	if n == 0 || p.stack[n-1].depth != depth {
 		return
 	}
-	for name := range strings.FieldsSeq(class) {
-		delete(res.motion.classOpacity, name)
+	res.groups[len(res.groups)-1].end = end
+	p.stack = p.stack[:n-1]
+	if n > 1 {
+		res.groups = append(res.groups, motionGroup{svgByteSpan{end, end}, p.stack[n-2].pose})
 	}
-	res.groups = append(res.groups, motionGroup{svgByteSpan{start, start}, pose})
-	p.depth = depth
+}
+
+// <use> 可能镜像另一帧中的图形。只把本层引用的原始分组放入 defs，
+// 避免裁去其他帧时连同被引用的路径一起丢失。
+func (p svgParseResult) withVectorRefs(buf, raw []byte, keep []svgByteSpan) []byte {
+	var defs []byte
+	seen := map[int]bool{}
+	for _, sp := range keep {
+		ref, ok := p.targets[p.references[sp.start]]
+		if !ok || seen[ref.start] {
+			continue
+		}
+		seen[ref.start] = true
+		if len(defs)+ref.end-ref.start > len(raw) {
+			break
+		}
+		defs = append(defs, raw[ref.start:ref.end]...)
+	}
+	if len(defs) == 0 {
+		return buf
+	}
+	defs = append(append([]byte("<defs>"), defs...), "</defs>"...)
+	return slices.Insert(buf, p.rootTagEnd, defs...)
 }
 
 func parentPose(parent aff2d, local kit.WallpaperPose) kit.WallpaperPose {
@@ -67,21 +140,20 @@ func parentPose(parent aff2d, local kit.WallpaperPose) kit.WallpaperPose {
 	}
 }
 
-// 带负延迟的鱼群等元素在静态合成时已定位到路径中段，播放时按弧长采样相对位移。
+// 带负延迟的元素在静态合成时已定位到路径中段，播放时按弧长采样相对位移。
 func offsetPose(class, style string, hints cssMotionHints) kit.WallpaperPose {
-	period := hints.classDur[class]
+	path := motionPathData(class, style, hints)
+	if path == "" || len(path) > 4096 {
+		return nil
+	}
+	period, phase := evalMotionProgress(class, style, hints)
 	if period < .5 || period > 300 {
 		return nil
 	}
-	path := cssPathFnRe.FindStringSubmatch(style)
-	if path == nil || path[1] != "offset-path" || len(path[2]) > 4096 {
-		return nil
-	}
-	track := parseMotionPath(path[2])
+	track := parseMotionPath(path)
 	if !(track.total > 0 && track.total < 1e5) {
 		return nil
 	}
-	phase := evalMotionProgress(class, style, hints)
 	x0, y0, _, _ := track.sample(phase)
 	return func(seconds float64) (ui.Matrix, float32) {
 		t := math.Mod(phase+seconds/period, 1)
@@ -92,12 +164,6 @@ func offsetPose(class, style string, hints cssMotionHints) kit.WallpaperPose {
 
 func previewMotion(raw []byte, maxSide int, pixel bool) *kit.WallpaperMotion {
 	if len(raw) > 512<<10 || !bytes.Contains(raw, []byte("@keyframes")) {
-		return nil
-	}
-	if motion := kit.ParseWallpaperMotion(raw, min(480, maxSide), pixel); motion != nil {
-		return motion
-	}
-	if !hasEmbeddedRasterImage(raw) && len(raw) <= 32<<10 {
 		return nil
 	}
 	parsed := parseSVGRasterScene(raw, pixel, true)
@@ -112,7 +178,7 @@ func previewMotion(raw []byte, maxSide int, pixel bool) *kit.WallpaperMotion {
 	ops, vecs := parsed.ops, parsed.vectorSpans
 	budget := 4 * maxSide * maxSide
 	moving := false
-	dst := image.NewRGBA(image.Rect(0, 0, w, h))
+	var dst *image.RGBA
 	flush := func(end int, pose kit.WallpaperPose) {
 		if budget <= 0 {
 			return
@@ -129,9 +195,28 @@ func previewMotion(raw []byte, maxSide int, pixel bool) *kit.WallpaperMotion {
 		if len(part.ops)+len(part.vectorSpans) == 0 {
 			return
 		}
-		clear(dst.Pix)
-		drawRasterStages(dst, raw, parsed, part, matrix, cache)
-		area := motion.AddLayer(dst, parsed.pixelated, pose)
+		var layer *image.RGBA
+		animatedText := pose != nil && slices.ContainsFunc(part.vectorSpans, func(sp svgByteSpan) bool { return bytes.HasPrefix(raw[sp.start:sp.end], []byte("<text")) })
+		if len(part.ops) == 0 {
+			lw, lh := w, h
+			// 对话文字单独以更高分辨率栅格化，裁掉留白后再缓存。
+			if animatedText {
+				lw, lh = targetRasterSize(vb.x1, vb.y1, min(1600, 2*maxSide), false)
+			}
+			layer = rasterizeVectorSegment(raw, parsed, part.vectorSpans, lw, lh)
+			if layer == nil {
+				return
+			}
+		} else {
+			if dst == nil {
+				dst = image.NewRGBA(image.Rect(0, 0, w, h))
+			} else {
+				clear(dst.Pix)
+			}
+			drawRasterStages(dst, raw, parsed, part, matrix, cache)
+			layer = dst
+		}
+		area := motion.AddLayer(layer, parsed.pixelated, pose, animatedText)
 		moving = moving || pose != nil && area > 0
 		budget -= area
 	}
