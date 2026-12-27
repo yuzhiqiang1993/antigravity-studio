@@ -71,9 +71,6 @@ func (w *window) dialogPanel(p *kit.Page, r *route, panel ui.Element) {
 	switch r.id {
 	case "relay":
 		width = 1040
-	case "browsers":
-		width = 840
-		title = "browserDialogTitle"
 	case "updates":
 		if w.required.Peek() {
 			title = "updateDialogRequiredTitle"
@@ -89,7 +86,7 @@ func (w *window) dialogPanel(p *kit.Page, r *route, panel ui.Element) {
 		frac = .88
 	}
 	panel.Label(p.T(title)).Style(s.Width(width), s.MaxWidth(s.Percent(92)), kit.DialogMaxHeight(frac),
-		s.Gap(12), s.When(r.id == "relay" || r.id == "browsers", s.Height(s.Percent(86))), s.Padding(20, 24, 24), s.When(r.id == "guide", s.Padding(20, 0, 0), s.Gap(0)), s.Radius(24), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Gap(12), s.When(r.id == "relay", s.Height(s.Percent(86))), s.Padding(20, 24, 24), s.When(r.id == "guide", s.Padding(20, 0, 0), s.Gap(0)), s.Radius(24), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Background(func() s.Color {
 			if r.id == "guide" {
 				return kit.Colors().Surface
@@ -106,9 +103,6 @@ func (w *window) dialogPanel(p *kit.Page, r *route, panel ui.Element) {
 		}
 		ui.Text(p.T(title)).Style(s.FontWeight(s.Bold), s.FontSize(16), s.When(r.id == "guide", s.FontSize(19)))
 		kit.Spacer()
-		if r.id == "browsers" {
-			p.SidebarPinButton("browsers")
-		}
 		kit.IconButton("x", p.T("commonClose"), w.requestClose).Hidden(w.required)
 	})
 	r.view(p)

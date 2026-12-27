@@ -13,9 +13,9 @@ func DefaultSidebar() []string {
 	return []string{"overview", "accounts", "models", "customize", "sessions", "usage", "activity", "backup"}
 }
 
-func SidebarOptions() []string {
-	return append(DefaultSidebar(), "passwords", "browsers")
-}
+const AccountManager = "accountManager"
+
+func SidebarOptions() []string { return append(DefaultSidebar(), AccountManager) }
 
 // 新布局优先。旧版只记住密码本是否固定。
 func SidebarLayout(p store.DesktopPreferences) []string {
@@ -23,6 +23,10 @@ func SidebarLayout(p store.DesktopPreferences) []string {
 	order := []string{"overview"}
 	found := false
 	for _, id := range p.SidebarOrder {
+		// 旧版两个入口合并，保留最靠前的位置。
+		if id == "passwords" || id == "browsers" {
+			id = AccountManager
+		}
 		if slices.Contains(options, id) {
 			found = true
 			if !slices.Contains(order, id) {
@@ -35,7 +39,7 @@ func SidebarLayout(p store.DesktopPreferences) []string {
 	}
 	order = DefaultSidebar()
 	if p.PasswordBookPinned {
-		order = slices.Insert(order, 2, "passwords")
+		order = slices.Insert(order, 2, AccountManager)
 	}
 	return order
 }
@@ -54,7 +58,7 @@ func (p *Page) SetSidebar(order []string) {
 		return
 	}
 	p.Prefs.SidebarOrder = order
-	p.Prefs.PasswordBookPinned = slices.Contains(order, "passwords")
+	p.Prefs.PasswordBookPinned = slices.Contains(order, AccountManager)
 	p.Sidebar.Set(order)
 	p.SavePreferences()
 }
@@ -70,22 +74,46 @@ func (p *Page) SetSidebarPinned(id string, pinned bool) {
 		return
 	}
 	at := len(order)
-	if i := slices.Index(order, "accounts"); i >= 0 && (id == "passwords" || id == "browsers") {
+	if i := slices.Index(order, "accounts"); i >= 0 && id == AccountManager {
 		at = i + 1
-		if id == "browsers" && at < len(order) && order[at] == "passwords" {
-			at++
-		}
 	}
 	p.SetSidebar(slices.Insert(slices.Clone(order), at, id))
 }
 
-func (p *Page) SidebarPinButton(id string) {
-	ui.DynamicOn(func() bool { return p.SidebarPinned(id) }, func(pinned bool) {
+// 切换标签走页面导航，离开时释放密码本会话或浏览器扫描任务。
+func (p *Page) AccountManagerHeader(actions func()) {
+	p.Header("navAccountManager", func() {
+		index := 0
+		if p.BrowserTab {
+			index = 1
+		}
+		tab := ui.NewSignal(index)
+		bar := Segmented(tab, p.T("vaultTitle"), p.T("browserEntryPillLabel"))
+		bar.Label(p.T("navAccountManager")).OnChange(func() {
+			next := tab.Peek()
+			// 编辑中的浏览器配置可能需要先确认离开。
+			tab.Set(index)
+			p.Navigate([]string{"passwords", "browsers"}[next])
+		})
+		for i, icon := range []string{"key-round", "globe"} {
+			bar.Choice(i).Style(s.Gap(6)).Children(func() { Icon(icon, 14).Style(s.Order(-1)) })
+		}
+	}, func() {
+		ui.Show(func() bool { return !p.SidebarPinned(AccountManager) }, func() {
+			DialogOutlineButton(p.T("navAccounts"), "arrow-left", func() { p.Navigate("accounts") })
+		})
+		p.accountPinButton()
+		actions()
+	})
+}
+
+func (p *Page) accountPinButton() {
+	ui.DynamicOn(func() bool { return p.SidebarPinned(AccountManager) }, func(pinned bool) {
 		key := "vaultPinSidebar"
 		if pinned {
 			key = "vaultUnpinSidebar"
 		}
-		DialogOutlineButton(p.T(key), "pin", func() { p.SetSidebarPinned(id, !pinned) }).
+		DialogOutlineButton(p.T(key), "pin", func() { p.SetSidebarPinned(AccountManager, !pinned) }).
 			Style(s.Height(30), s.When(pinned, StatusTone(s.Palette.Accent)))
 	})
 }

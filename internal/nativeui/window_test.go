@@ -157,6 +157,48 @@ func TestSidebarMotionAndIdle(t *testing.T) {
 	}
 }
 
+func TestSidebarScrollKeepsBrandFixed(t *testing.T) {
+	svc, bus := windowService(t)
+	pages := routes()
+	for i := range pages {
+		pages[i].view = func(*kit.Page) {}
+	}
+	tt := ui.NewTester(func() { mount(svc, bus, &atomic.Bool{}, pages, nil) }, 1160, 570)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	tt.Frame()
+	box := func(key string) ui.Rect {
+		t.Helper()
+		r, ok := tt.Find(locale.Text("zh-CN", key))
+		if !ok {
+			t.Fatal(key)
+		}
+		return r
+	}
+	for _, collapsed := range []bool{false, true} {
+		if collapsed {
+			tt.Key(ui.Cmd, ui.KeyB)
+			tt.Frame()
+		}
+		logo, settings := box("sidebarExpand"), box("navSettings")
+		tt.Scroll(ui.Point{X: 40, Y: 300}, 0, 600)
+		tt.Advance(500 * time.Millisecond)
+		if after := box("navSettings"); after.Y >= settings.Y || after.Y+after.H > 570 {
+			t.Fatalf("未滚动到底部设置 %v → %v", settings, after)
+		}
+		if after := box("sidebarExpand"); after != logo {
+			t.Fatalf("滚动时标志发生位移 %v → %v", logo, after)
+		}
+		tt.Scroll(ui.Point{X: 40, Y: 300}, 0, -600)
+		tt.Advance(500 * time.Millisecond)
+	}
+	tt.Resize(1160, 940)
+	tt.Advance(time.Second)
+	if r := box("navSettings"); r.Y+r.H != 940-16 {
+		t.Fatalf("空间充足时设置应贴底 %v", r)
+	}
+}
+
 func TestDialogCloseGuardAndDestination(t *testing.T) {
 	svc, bus := windowService(t)
 	var page *kit.Page

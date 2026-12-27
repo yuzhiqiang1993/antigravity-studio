@@ -18,7 +18,7 @@ func TestSidebarPasswordBook(t *testing.T) {
 	for i, r := range list {
 		list[i].view = func(p *kit.Page) {
 			page = p
-			if r.id == "passwords" {
+			if r.id == kit.AccountManager {
 				r.view(p)
 			} else {
 				ui.Text(r.id)
@@ -32,7 +32,7 @@ func TestSidebarPasswordBook(t *testing.T) {
 		}
 		tt := ui.NewTester(func() { mount(svc, bus, &atomic.Bool{}, list, &prefs) }, 1360, 892)
 		tt.Advance(time.Second)
-		nav := page.T("vaultNav")
+		nav := page.T("navAccountManager")
 		if tt.HasText(nav) != pinned {
 			t.Fatal("启动时侧栏未应用固定偏好")
 		}
@@ -51,7 +51,8 @@ func TestSidebarPasswordBook(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Advance(300 * time.Millisecond)
-		if before != page || page.Ctx.Err() != nil || tt.HasText(nav) == pinned {
+		pos, found := tt.Find(nav)
+		if before != page || page.Ctx.Err() != nil || !found || (pos.X < 228) == pinned {
 			t.Fatal("固定状态切换应原地生效")
 		}
 		if !pinned {

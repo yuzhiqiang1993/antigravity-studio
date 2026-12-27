@@ -170,21 +170,13 @@ func (e *sidebarLayoutEditor) available() {
 func (e *sidebarLayoutEditor) preview() {
 	ui.Column().Style(kit.DialogSoftCardStyle, s.Padding(14)).Children(func() {
 		ui.Text(e.T("sidebarQuickPreview")).Style(s.FontWeight(s.Semibold))
-		ui.Show(func() bool { return e.SidebarPinned("passwords") && e.SidebarPinned("browsers") }, func() {
+		ui.Show(func() bool { return e.SidebarPinned(kit.AccountManager) }, func() {
 			kit.Muted(e.T("sidebarQuickEmpty"))
 		}, func() {
 			kit.Muted(e.T("sidebarQuickHint"))
 			kit.Toolbar(func() {
-				for _, id := range []string{"passwords", "browsers"} {
-					ui.Show(func() bool { return !e.SidebarPinned(id) }, func() {
-						r := e.pages[id]
-						title := r.label
-						if id == "passwords" {
-							title = "vaultTitle"
-						}
-						kit.DialogOutlineButton(e.T(title), r.icon, func() { e.SetSidebarPinned(id, true) }).Tooltip(e.T("sidebarAdd"))
-					})
-				}
+				r := e.pages[kit.AccountManager]
+				kit.DialogOutlineButton(e.T(r.label), r.icon, func() { e.SetSidebarPinned(r.id, true) }).Tooltip(e.T("sidebarAdd"))
 			})
 		})
 	})

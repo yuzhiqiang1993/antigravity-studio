@@ -46,7 +46,13 @@ func routes() []route {
 	pages := []route{
 		{"overview", "navOverview", "layout-grid", "", overview.View},
 		{"accounts", "navAccounts", "users", "", func(p *kit.Page) { p.QuotaEntry = usage.QuotaEntry; accounts.View(p) }},
-		{"passwords", "vaultNav", "key-round", "accounts", accounts.Passwords},
+		{kit.AccountManager, "navAccountManager", "circle-user-round", "accounts", func(p *kit.Page) {
+			if p.BrowserTab {
+				browsers.View(p)
+			} else {
+				accounts.Passwords(p)
+			}
+		}},
 		{"models", "navModels", "layers", "", models.View},
 		{"sessions", "navSessions", "message-circle", "", sessions.View},
 		{"usage", "navUsage", "chart-column", "", usage.View},
@@ -58,7 +64,6 @@ func routes() []route {
 		{"guide", "sidebarGuideTrigger", "sparkles", "", guide.View},
 		{"updates", "announcementBadgeRelease", "circle-arrow-down", "", updates.View},
 		{"settings", "navSettings", "settings", "", settingsView(false)},
-		{"browsers", "browserEntryPillLabel", "globe", "accounts", browsers.View},
 		{"relay", "accountsRelayConfigTitle", "waypoints", "accounts", relay.View},
 		{"composer", "composerHudHeaderLabel", "monitor", "customize", composer.View},
 		{"experiments", "settingsExperimentsTab", "panels-top-left", "customize", experiments.View},

@@ -73,7 +73,7 @@ func (v *page) headerActions() {
 
 func (v *page) browserEntry() {
 	ui.Show(func() bool {
-		return !v.SidebarPinned("passwords") || !v.SidebarPinned("browsers") || v.profiles.Get().running > 0
+		return !v.SidebarPinned(kit.AccountManager) || v.profiles.Get().running > 0
 	}, v.browserEntryButtons)
 }
 
@@ -88,25 +88,19 @@ func (v *page) browserEntryButtons() {
 		}),
 		s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(15, 23, 42, .05)})).Children(func() {
 		button := s.Of(toolStyle, s.Height(34), s.Radius(0), s.Padding(0, 12), s.Gap(6), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
-		ui.Show(func() bool { return !v.SidebarPinned("passwords") }, func() {
-			ui.ButtonBase().Group().Style(button).Label(v.T("vaultTitle")).OnClick(func() { v.Navigate("passwords") }).Children(func() {
-				actionIcon(kit.Icon("key-round", 14).Style(s.TextColor(kit.TitleColor)))
-				ui.Text(v.T("vaultTitle")).Style(s.SingleLine(true))
-			})
-			ui.Show(func() bool { return !v.SidebarPinned("browsers") }, func() { divider(16) })
-		})
-		ui.Show(func() bool { return !v.SidebarPinned("browsers") }, func() {
-			label := v.T("browserEntryPillLabel")
-			ui.ButtonBase().Group().Style(button).Label(label).Tooltip(v.T("browserEntryPillTooltip")).OnClick(func() { v.Navigate("browsers") }).Children(func() {
-				actionIcon(kit.Icon("globe", 14).Style(s.TextColor(kit.TitleColor)))
+		ui.Show(func() bool { return !v.SidebarPinned(kit.AccountManager) }, func() {
+			label := v.T("navAccountManager")
+			ui.ButtonBase().Group().Style(button).Label(label).Tooltip(v.T("vaultTitle") + " · " + v.T("browserEntryPillLabel")).OnClick(func() { v.Navigate(kit.AccountManager) }).Children(func() {
+				actionIcon(kit.Icon("circle-user-round", 14).Style(s.TextColor(kit.TitleColor)))
 				ui.Text(label).Style(s.SingleLine(true))
 				ui.Show(func() bool { return v.profiles.Get().managed > 0 }, func() {
+					kit.Icon("globe", 13).Style(s.TextColor(s.Palette.TextMuted)).Tooltip(v.T("browserEntryPillTooltip"))
 					ui.Text(func() string { return strconv.Itoa(v.profiles.Get().managed) }).Style(s.Padding(2, 6), s.Radius(6), s.Font("monospace"), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.72) }))
 				})
 			})
 		})
 		ui.Show(func() bool { return v.profiles.Get().running > 0 }, func() {
-			ui.Show(func() bool { return !v.SidebarPinned("passwords") || !v.SidebarPinned("browsers") }, func() { divider(16) })
+			ui.Show(func() bool { return !v.SidebarPinned(kit.AccountManager) }, func() { divider(16) })
 			count := func() string { return strconv.Itoa(v.profiles.Get().running) }
 			tip := func() string { return v.T("browserTopBarCloseAllTooltip", "count", count()) }
 			ui.ButtonBase().Group().Style(button, s.Padding(0, 10), s.Gap(4), s.FontSize(11), s.Font("monospace"), s.TextColor(warn), s.Hover(s.Background(warn.Alpha(.12)), s.TextColor(warn))).Label(tip).Tooltip(tip).Disabled(v.closeBrowsersDisabled).OnClick(v.closeBrowsers).Children(func() {

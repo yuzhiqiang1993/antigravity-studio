@@ -55,6 +55,14 @@ type screen struct {
 
 func View(p *kit.Page) {
 	b := newScreen(p)
+	p.AccountManagerHeader(p.PrivacyIcon)
+	p.BeforeLeave = func(leave func()) {
+		if b.editor.Peek() != nil {
+			p.Confirm(p.T("providerDiscardConfirmTitle"), p.T("themeWorkbenchUnsaved"), leave)
+			return
+		}
+		leave()
+	}
 	b.render()
 	c := ui.Current()
 	hidden := c.WindowHidden()
@@ -105,7 +113,7 @@ func (b *screen) poll() {
 	if !b.loading.Peek() {
 		b.loading.Set(true)
 	}
-	// 运行状态和绑定仍每 5 秒更新，目录大小只在当前弹窗内短暂复用。
+	// 运行状态和绑定仍每 5 秒更新，目录大小只在当前页面内短暂复用。
 	previous := b.data.Peek()
 	if ui.Current().Now().Sub(b.measuredAt) >= time.Minute {
 		previous = nil
@@ -172,7 +180,7 @@ func (b *screen) write(work func() error, done func()) {
 }
 
 func (b *screen) render() {
-	ui.Column().Style(s.Width(s.Fill), s.MaxWidth(792), s.AlignSelf(s.Center), s.Grow(1), s.MinHeight(0), s.FontSize(13)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.FontSize(13)).Children(func() {
 		ui.DynamicOn(b.editor.Get, func(req *editRequest) {
 			if req != nil {
 				b.profileEditor(req)
