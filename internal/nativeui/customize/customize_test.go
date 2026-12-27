@@ -424,3 +424,99 @@ func TestAnimatedSVGClipsSpriteBeforeMovingAndFlipping(t *testing.T) {
 		t.Fatalf("未同时完成换行和翻转 %v %v", a, b)
 	}
 }
+
+// 对话层排在大量装饰动画之后。人物转身时，另一帧的图形仍可被镜像复用。
+func TestPreviewPathVariable(t *testing.T) {
+	const css = `.track {offset-path:var(--routeA)} .speed {animation:go 4s linear infinite}
+	@keyframes go {from{offset-distance:0%}to{offset-distance:100%}}`
+	const style = `--other:path('M0 0L0 80');--routeA:path('M0 0L80 0');animation-delay:-500ms`
+	hints := parseCSSMotionHints(css, nil)
+	base, _, ok := evalMotionTransform("track speed", style, hints)
+	pose := offsetPose("track speed", style, hints)
+	if !ok || base.e != 10 || pose == nil {
+		t.Fatal("应按 offset-path 引用的变量和延迟定位")
+	}
+	if m, _ := pose(1); m.X != 20 || m.Y != 0 {
+		t.Fatal("应使用声明的时长沿路径运动")
+	}
+	if offsetPose("speed", style, hints) != nil {
+		t.Fatal("未被引用的变量不能触发路径动画")
+	}
+}
+
+func TestPreviewVectorStyles(t *testing.T) {
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60"><style>
+	.faint, #beacon {opacity:0;animation:2000ms linear infinite blink}
+	@keyframes blink {0%,100%{opacity:0}25%,75%{opacity:1}}
+	</style><rect width="100" height="60" fill="white"/>
+	<rect id="beacon" style="animation-delay:-1s" width="40" height="60"/>
+	<g style="opacity:0;animation-name:blink;animation-duration:2s;animation-iteration-count:infinite">
+	<circle cx="80" cy="30" r="15"/></g></svg>`
+	motion := previewMotion([]byte(svg), 200, false)
+	if motion == nil {
+		t.Fatal("小型纯矢量图应按 CSS 播放")
+	}
+	tt := ui.NewTester(func() { motion.CoverView().Style(s.Width(s.Fill), s.Height(s.Fill)) }, 100, 60)
+	defer tt.Close()
+	tt.Frame()
+	if img := tt.Image(); img.RGBAAt(20, 30).R > 20 || img.RGBAAt(80, 30).R < 240 {
+		t.Fatal("ID 选择器与行内延迟未生效")
+	}
+	tt.Advance(time.Second)
+	if img := tt.Image(); img.RGBAAt(20, 30).R < 240 || img.RGBAAt(80, 30).R > 20 {
+		t.Fatal("行内动画属性未按周期生效")
+	}
+}
+
+func TestPreviewDialogueTimeline(t *testing.T) {
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><style>
+	.glow{animation:glow 1s linear infinite}
+	@keyframes glow{from{opacity:.5}to{opacity:1}}
+	.left, .right{opacity:0;animation:talk 8s linear infinite}
+	.left{animation-delay:-1s}
+	.right{animation-name:short;animation-delay:3s}
+	@keyframes talk{0%,50%,100%{opacity:0;transform:translateY(2px)}10%,40%{opacity:1;transform:none}}
+	@keyframes short{0%,25%,100%{opacity:0}5%,20%{opacity:1}}
+	.actor{animation:move 8s linear infinite}
+	@keyframes move{from{transform:translateX(0)}to{transform:translateX(16px)}}
+	</style><rect width="200" height="100" fill="#fff"/>` +
+		strings.Repeat(`<circle class="glow" cx="5" cy="90" r="2"/>`, 32) + `
+	<g class="actor"><g class="left"><g id="line"><rect x="10" y="10" width="50" height="26" fill="red"/>
+	<text x="24" y="28" font-size="16" fill="black">Hi</text></g></g>
+	<g class="right"><use href="#line" transform="translate(180 0) scale(-1 1)"/></g></g></svg>`
+	motion := previewMotion([]byte(svg), 200, false)
+	if motion == nil {
+		t.Fatal("对话动画丢失")
+	}
+	tt := ui.NewTester(func() { motion.CoverView().Style(s.Width(s.Fill), s.Height(s.Fill)) }, 200, 100)
+	defer tt.Close()
+	tt.Frame()
+	first := tt.Image()
+	if first.RGBAAt(15, 20).G > 20 || first.RGBAAt(140, 20).G < 240 {
+		t.Fatal("首轮应只显示提前出场的左侧气泡")
+	}
+	ink := false
+	for y := 14; y < 33; y++ {
+		for x := 21; x < 47; x++ {
+			if first.RGBAAt(x, y).R < 100 {
+				ink = true
+			}
+		}
+	}
+	if !ink {
+		t.Fatal("气泡里缺少台词文字")
+	}
+	tt.Advance(4 * time.Second)
+	next := tt.Image()
+	if next.RGBAAt(25, 20).G < 240 || next.RGBAAt(123, 20).G < 240 || next.RGBAAt(135, 20).G > 20 {
+		t.Fatal("左侧应退场，右侧应随父层移动并显示镜像图形")
+	}
+	tt.Advance(1500 * time.Millisecond)
+	if tt.Image().RGBAAt(145, 20).G < 240 {
+		t.Fatal("独立 animation-name 指定的短台词未按时退场")
+	}
+	tt.Advance(2500 * time.Millisecond)
+	if tt.Image().RGBAAt(15, 20).G > 20 {
+		t.Fatal("下一轮未恢复左侧对话")
+	}
+}

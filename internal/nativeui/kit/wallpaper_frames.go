@@ -12,13 +12,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 只识别单类选择器和无限循环的数值关键帧。原 SVG 的绘制属性仍由 MyGo 解析。
+// 只播放无限循环的数值关键帧。原 SVG 的绘制属性仍由 MyGo 解析。
 var (
-	wallBlock  = regexp.MustCompile(`(?s)^([^{}]+)\{((?:[^{}]|\{[^{}]*\})*)\}`)
-	wallClass  = regexp.MustCompile(`^\.[a-zA-Z_][a-zA-Z_0-9-]*$`)
-	wallNumber = regexp.MustCompile(`^-?(?:[0-9]*\.)?[0-9]+$`)
-	wallTime   = regexp.MustCompile(`^-?(?:[0-9]*\.)?[0-9]+m?s$`)
-	wallEasing = map[string]ui.Easing{
+	wallTimingFunction = regexp.MustCompile(`(?:steps|cubic-bezier)\([^()]*\)`)
+	wallBlock          = regexp.MustCompile(`(?s)^([^{}]+)\{((?:[^{}]|\{[^{}]*\})*)\}`)
+	wallClass          = regexp.MustCompile(`^\.[a-zA-Z_][a-zA-Z_0-9-]*$`)
+	wallNumber         = regexp.MustCompile(`^-?(?:[0-9]*\.)?[0-9]+$`)
+	wallTime           = regexp.MustCompile(`^-?(?:[0-9]*\.)?[0-9]+m?s$`)
+	wallEasing         = map[string]ui.Easing{
 		"linear": ui.Linear, "ease": ui.CubicBezier(.25, .1, .25, 1),
 		"ease-in": ui.CubicBezier(.42, 0, 1, 1), "ease-out": ui.CubicBezier(0, 0, .58, 1),
 		"ease-in-out": ui.CubicBezier(.42, 0, .58, 1),
@@ -88,6 +89,9 @@ func wallPair(raw, unit string, limit float32) (float32, float32, bool) {
 
 // 支持单独的平移、旋转、缩放、水平倾斜，或平移后跟其中一种变换。
 func (v *wallValues) transform(raw string, preview bool) bool {
+	if preview && raw == "none" {
+		return true
+	}
 	for i := 0; i < 2; i++ {
 		name, rest, ok := strings.Cut(raw, "(")
 		if !ok || i != 0 && strings.HasPrefix(name, "translate") {
@@ -263,9 +267,29 @@ func wallSeconds(raw string) (float64, bool) {
 }
 
 func (a *wallLoop) shorthand(value string, css *wallStyles) bool {
+	if css.preview {
+		value = wallTimingFunction.ReplaceAllStringFunc(value, func(fn string) string { return strings.Join(strings.Fields(fn), "") })
+	}
 	fields := strings.Fields(value)
 	if len(fields) < 3 || len(fields) > 6 {
 		return false
+	}
+	if css.preview {
+		// CSS 允许动画名位于时长和缓动参数之后，首次时间值为时长，第二个为延迟。
+		for i, field := range fields {
+			if _, found := css.frames[field]; found {
+				copy(fields[1:i+1], fields[:i])
+				fields[0] = field
+				break
+			}
+		}
+		for i, field := range fields[1:] {
+			if wallTime.MatchString(field) {
+				copy(fields[2:i+2], fields[1:i+1])
+				fields[1] = field
+				break
+			}
+		}
 	}
 	a.wallFrames = css.frames[fields[0]]
 	a.ease = wallEasing["ease"]
@@ -312,33 +336,59 @@ func (a *wallLoop) shorthand(value string, css *wallStyles) bool {
 	return infinite
 }
 
-func (css *wallStyles) loop(classes string) *wallLoop {
+func (css *wallStyles) loop(classes, inline string) *wallLoop {
 	a := &wallLoop{restAlpha: 1}
-	for _, class := range strings.Fields(classes) {
-		for part := range strings.SplitSeq(css.classes[class], ";") {
+	infinite := false
+	for _, class := range append(strings.Fields(classes), "") {
+		decls := css.classes[class]
+		if class == "" {
+			decls = inline
+		}
+		for part := range strings.SplitSeq(decls, ";") {
 			prop, raw, _ := strings.Cut(part, ":")
 			raw = strings.TrimSpace(raw)
 			ok := true
 			switch strings.TrimSpace(prop) {
 			case "animation":
-				ok = a.ease == nil && a.shorthand(raw, css)
+				if css.preview {
+					*a = wallLoop{restAlpha: a.restAlpha, origin: a.origin}
+				}
+				infinite = a.ease == nil && a.shorthand(raw, css)
+				ok = infinite
+			case "animation-name":
+				a.wallFrames, ok = css.frames[raw]
+				ok = css.preview && ok && len(a.alpha)+len(a.pose) > 0
+			case "animation-iteration-count":
+				ok = css.preview && raw == "infinite"
+				infinite = ok
+			case "animation-timing-function":
+				a.ease = wallEasing[raw]
+				ok = css.preview && a.ease != nil
 			case "animation-duration":
 				a.period, ok = wallSeconds(raw)
 			case "animation-delay":
 				a.delay, ok = wallSeconds(raw)
 			case "transform-origin":
 				a.origin.X, a.origin.Y, ok = wallPair(raw, "px", 8192)
-			case "", "opacity", "stroke", "stroke-linecap", "stroke-dasharray":
+			case "opacity":
+				if css.preview {
+					a.restAlpha, ok = wallScalar(raw, "", 1)
+					ok = ok && a.restAlpha >= 0
+				}
+			case "", "stroke", "stroke-linecap", "stroke-dasharray":
 			default:
-				return nil
+				ok = css.preview && !strings.HasPrefix(strings.TrimSpace(prop), "animation-")
 			}
 			if !ok {
 				return nil
 			}
 		}
 	}
-	if a.ease == nil || a.period < .5 {
+	if !infinite || a.period < .5 || len(a.pose)+len(a.alpha) == 0 {
 		return nil
+	}
+	if a.ease == nil {
+		a.ease = wallEasing["ease"]
 	}
 	return a
 }
@@ -383,7 +433,7 @@ type WallpaperPose func(seconds float64) (ui.Matrix, float32)
 
 // PreviewPoses 只供工坊和封面合成器使用。比主窗口允许更多数值关键帧，
 // 忽略无法处理的样式规则，保留这些图层的静态绘制。
-func PreviewPoses(raw string) func(classes, style string) WallpaperPose {
+func PreviewPoses(raw string) func(classes, style string) (WallpaperPose, bool) {
 	css := &wallStyles{classes: map[string]string{}, frames: map[string]wallFrames{}, preview: true}
 	for raw = strings.TrimSpace(raw); raw != "" && len(css.classes)+len(css.frames) < 512; {
 		if strings.HasPrefix(raw, "/*") {
@@ -398,29 +448,37 @@ func PreviewPoses(raw string) func(classes, style string) WallpaperPose {
 		sel := strings.TrimSpace(block[1])
 		if name, ok := strings.CutPrefix(sel, "@keyframes "); ok && wallClass.MatchString("."+strings.TrimSpace(name)) {
 			css.frames[strings.TrimSpace(name)] = parseWallFrames(block[2], true)
-		} else if wallClass.MatchString(sel) && len(block[2]) <= 512 {
-			css.classes[sel[1:]] += block[2] + ";"
-		}
-		raw = strings.TrimSpace(raw[len(block[0]):])
-	}
-	return func(classes, style string) WallpaperPose {
-		a := css.loop(classes)
-		if a == nil {
-			return nil
-		}
-		for part := range strings.SplitSeq(style, ";") {
-			k, v, _ := strings.Cut(part, ":")
-			switch strings.TrimSpace(k) {
-			case "transform-origin":
-				if x, y, ok := wallPair(v, "px", 8192); ok {
-					a.origin = ui.Point{X: x, Y: y}
+		} else if !strings.HasPrefix(sel, "@") && len(block[2]) <= 512 {
+			// 多个元素常共用同一动画，再由后续单类规则覆盖名称或延迟。
+			for selector := range strings.SplitSeq(sel, ",") {
+				selector = strings.TrimSpace(selector)
+				if len(css.classes)+len(css.frames) >= 512 {
+					break
 				}
-			case "animation-delay":
-				if delay, ok := wallSeconds(strings.TrimSpace(v)); ok {
-					a.delay = delay
+				name, byID := strings.CutPrefix(selector, "#")
+				if byID {
+					selector = "." + name
+				} else {
+					name = strings.TrimPrefix(selector, ".")
+				}
+				if !wallClass.MatchString(selector) {
+					continue
+				}
+				if byID {
+					name = "#" + name
+				}
+				if len(css.classes[name])+len(block[2]) <= 1024 {
+					css.classes[name] += block[2] + ";"
 				}
 			}
 		}
-		return a.at
+		raw = strings.TrimSpace(raw[len(block[0]):])
+	}
+	return func(classes, style string) (WallpaperPose, bool) {
+		a := css.loop(classes, style)
+		if a == nil {
+			return nil, false
+		}
+		return a.at, len(a.alpha) > 0
 	}
 }

@@ -25,16 +25,9 @@ func (p *motionParser) sprite(stack []svgStackFrame, frame svgStackFrame, res *s
 		if node.clips {
 			inside = true
 		}
-		if node.classes == "" {
-			continue
-		}
-		local := p.lookup(node.classes, "")
-		if local == nil {
-			continue
-		}
-		pose := parentPose(stack[i-1].ctm, local)
+		pose := node.pose
 		if pose == nil {
-			return
+			continue
 		}
 		if inside {
 			sprite.inner = append(sprite.inner, pose)

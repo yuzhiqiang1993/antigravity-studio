@@ -20,6 +20,7 @@ import (
 // WallpaperMotion 保存一次性离屏解析和裁剪后的有序图层。每个视图独立计时，不保留源 XML 或历史帧。
 type WallpaperMotion struct {
 	width, height float32
+	textWidth     float32
 	layers        []wallLayer
 }
 
@@ -198,7 +199,7 @@ func (doc *wallSource) parts(css *wallStyles) []wallPart {
 			return
 		}
 		raw := doc.raw[n.start:n.end]
-		loop := css.loop(n.classes)
+		loop := css.loop(n.classes, "")
 		if loop != nil && len(loop.alpha) > 0 && n.opacity != "" {
 			// CSS 的 opacity 关键帧覆盖元素自身的 opacity，降低动效时恢复原值。
 			a, ok := wallScalar(n.opacity, "", 1)
@@ -361,6 +362,11 @@ func (m *WallpaperMotion) draw(p *ui.Painter, r ui.Rect, fit ui.Fit, seconds flo
 	switch fit {
 	case ui.Cover:
 		x, y = max(x, y), max(x, y)
+		// 窄预览窗按所有动画文字的共同范围限制裁剪，避免切换台词时画面忽大忽小。
+		if m.textWidth > 0 && x*m.textWidth > r.W {
+			x, y = r.W/m.textWidth, r.W/m.textWidth
+			alignY = 0
+		}
 	case ui.Contain:
 		x, y = min(x, y), min(x, y)
 	}
@@ -403,13 +409,17 @@ func (m *WallpaperMotion) AddSprite(sheet *ui.Bitmap, box ui.Rect, pose Wallpape
 }
 
 // AddLayer 裁去透明边界，返回常驻像素数供调用方控制整张预览的开销。
-func (m *WallpaperMotion) AddLayer(img *image.RGBA, pixel bool, pose WallpaperPose) int {
+func (m *WallpaperMotion) AddLayer(img *image.RGBA, pixel bool, pose WallpaperPose, hasText bool) int {
 	b := wallBounds(img)
 	if b.Empty() {
 		return 0
 	}
 	sx, sy := m.width/float32(img.Bounds().Dx()), m.height/float32(img.Bounds().Dy())
 	r := ui.Rect{X: float32(b.Min.X) * sx, Y: float32(b.Min.Y) * sy, W: float32(b.Dx()) * sx, H: float32(b.Dy()) * sy}
+	if hasText {
+		margin := min(r.X, m.width-r.X-r.W)
+		m.textWidth = max(m.textWidth, m.width-2*max(0, margin-m.width*.02))
+	}
 	// 调用方会清空并复用画布，整幅图层也必须独立持有像素。
 	cropped := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
 	draw.Draw(cropped, cropped.Bounds(), img, b.Min, draw.Src)

@@ -182,7 +182,10 @@ func TestWorkbenchWallpaperMotion(t *testing.T) {
 	if cover := decodePreview(url(svg), 480, false, false); cover.source == nil || cover.motion != nil {
 		t.Fatal("列表封面只应加载静态图")
 	}
-	fallback := decodeArt(url(strings.Replace(svg, "linear", "steps(2)", 1)), 480, false)
+	if stepped := decodeArt(url(strings.Replace(svg, "linear", "steps(2)", 1)), 480, false); stepped.motion == nil {
+		t.Fatal("小型矢量图应支持步进动画")
+	}
+	fallback := decodeArt(url(strings.Replace(svg, "linear", "steps(0)", 1)), 480, false)
 	if fallback.source == nil || fallback.motion != nil || !slices.Contains(fallback.unsupported, "@keyframes") {
 		t.Fatalf("不支持的动画应保留静态图及提示 %v", fallback.unsupported)
 	}
