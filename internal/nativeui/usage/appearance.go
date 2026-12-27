@@ -92,7 +92,7 @@ func (d *dashboard) counter(key string, target float64, format func(float64) str
 
 func (d *dashboard) refreshButton(key string) {
 	btn := ui.ButtonBase().Style(s.Width(32), s.Height(32), s.Align(s.Center), s.Justify(s.Center), s.Background(s.Palette.Surface.Alpha(.8)),
-		s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(8), hover,
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(8), s.TextColor(s.Palette.Text), hover,
 		s.Hover(s.TextColor(s.Palette.Accent), s.BorderColor(s.Palette.Accent)), s.When(d.pending, s.TextColor(s.Palette.Accent), s.BorderColor(s.Palette.Accent)))
 	btn.Label(d.T("commonRefresh")).Tooltip(d.T(key)).Disabled(d.pending).OnClick(func() { d.load(true) }).Children(func() { d.refreshIcon(14) })
 }

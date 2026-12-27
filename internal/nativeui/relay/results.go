@@ -261,7 +261,7 @@ func (w *waking) detail(st model.AccountWakeItemState, options wakeOptions, coll
 		}
 		ui.Text(w.displayContent(prompt)).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.BreakAll(true))
 		if collapse != nil {
-			kit.IconButton("x", w.T("commonClose"), collapse).Style(s.Size(18))
+			kit.IconButton("x", w.T("commonClose"), collapse).Style(s.Size(18), s.TextColor(secondary))
 		}
 	})
 	for i, target := range wakeTargets(st) {

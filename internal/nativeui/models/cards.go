@@ -255,41 +255,44 @@ func (c *card) brand() (func(), string, s.Color) {
 
 func (v *screen) cardView(c *card, set *probeSet) {
 	icon, brand, tint := c.brand()
-	wrap := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12), s.Padding(14, 12), s.Radius(16), s.BorderWidth(1), ease200)
-	if c.enabled {
-		wrap.Style(s.Background(func() s.Color { return kit.Colors().Surface }), s.BorderColor(s.Palette.Border.Alpha(.78)),
-			s.Hover(s.Y(-2), s.BorderColor(tint.Alpha(.42)), s.Shadow(s.BoxShadow{Y: 8, Blur: 20, Spread: -10, Color: s.RGBA(15, 23, 42, .12)})))
-	} else {
-		wrap.Style(s.Background(func() s.Color { return kit.Colors().Low }), s.BorderColor(s.Palette.Border.Alpha(.50)), s.TextColor(s.Palette.TextMuted))
-		tint = s.Palette.TextMuted
-	}
-	wrap.Children(func() {
-		ui.Row().Style(line, s.Height(38), s.Gap(10)).Children(func() {
-			ui.Box().Style(center, s.Width(34), s.Height(34), s.Radius(10), s.Background(tint.Alpha(.12)),
-				s.TextColor(tint), s.When(!c.enabled, s.Opacity(.5))).Tooltip(cmp.Or(brand, v.T("modelsCustomModel"))).Children(icon)
-			ui.Column().Style(fill, s.Gap(2)).Children(func() {
-				ui.Text(c.name).Style(s.FontSize(14.5), s.LineHeight(1.375), s.FontWeight(s.Semibold), s.SingleLine(true)).Tooltip(c.name)
-				subtitle := c.subtitle
-				if subtitle == c.name {
-					subtitle = ""
+	// 外层固定 Group 承接命中，避免卡片自身悬停上移在底边触发 hover 往复振荡。
+	ui.Box().Group().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+		wrap := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12), s.Padding(14, 12), s.Radius(16), s.BorderWidth(1), ease200)
+		if c.enabled {
+			wrap.Style(s.Background(func() s.Color { return kit.Colors().Surface }), s.BorderColor(s.Palette.Border.Alpha(.78)),
+				s.GroupHover(s.Y(-2), s.BorderColor(tint.Alpha(.42)), s.Shadow(s.BoxShadow{Y: 8, Blur: 20, Spread: -10, Color: s.RGBA(15, 23, 42, .12)})))
+		} else {
+			wrap.Style(s.Background(func() s.Color { return kit.Colors().Low }), s.BorderColor(s.Palette.Border.Alpha(.50)), s.TextColor(s.Palette.TextMuted))
+			tint = s.Palette.TextMuted
+		}
+		wrap.Children(func() {
+			ui.Row().Style(line, s.Height(38), s.Gap(10)).Children(func() {
+				ui.Box().Style(center, s.Width(34), s.Height(34), s.Radius(10), s.Background(tint.Alpha(.12)),
+					s.TextColor(tint), s.When(!c.enabled, s.Opacity(.5))).Tooltip(cmp.Or(brand, v.T("modelsCustomModel"))).Children(icon)
+				ui.Column().Style(fill, s.Gap(2)).Children(func() {
+					ui.Text(c.name).Style(s.FontSize(14.5), s.LineHeight(1.375), s.FontWeight(s.Semibold), s.SingleLine(true)).Tooltip(c.name)
+					subtitle := c.subtitle
+					if subtitle == c.name {
+						subtitle = ""
+					}
+					ui.Text(subtitle).Style(s.Height(16), s.Font("monospace"), s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).TooltipTruncated()
+				})
+				ui.Row().Style(line, s.Gap(6), s.AlignSelf(s.Start), s.Padding(2, 0, 0, 0)).Children(func() {
+					v.toggle(c.enabled, func() { v.toggleCard(c) })
+					label := v.T("accountsMoreActionsTooltip")
+					ui.ButtonBase().Label(label).Tooltip(label).Style(ghost, s.Width(24), s.Height(24)).PopoverMenuButton(func(m *ui.Menu) { v.cardMenu(m, c, set) }, menuOptions(176, true)).Children(func() { kit.Icon("ellipsis-vertical", 15) })
+				})
+			})
+			ui.Column().Style(s.Gap(10)).Children(func() { v.specRow(c); v.meter(c) })
+			ui.Row().Style(line,
+				s.Margin(s.AutoMargin, 0, 0, 0), s.Gap(4), s.Justify(s.SpaceBetween), s.BorderWidth(1, 0, 0, 0),
+				s.BorderColor(s.Palette.Border.Alpha(.42)), s.Padding(10, 0, 0, 0), s.MinHeight(35)).Children(func() {
+				if set != nil {
+					v.probeButtons(set, *c.binding)
+				} else {
+					v.officialFooter(c)
 				}
-				ui.Text(subtitle).Style(s.Height(16), s.Font("monospace"), s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).TooltipTruncated()
 			})
-			ui.Row().Style(line, s.Gap(6), s.AlignSelf(s.Start), s.Padding(2, 0, 0, 0)).Children(func() {
-				v.toggle(c.enabled, func() { v.toggleCard(c) })
-				label := v.T("accountsMoreActionsTooltip")
-				ui.ButtonBase().Label(label).Tooltip(label).Style(ghost, s.Width(24), s.Height(24)).PopoverMenuButton(func(m *ui.Menu) { v.cardMenu(m, c, set) }, menuOptions(176, true)).Children(func() { kit.Icon("ellipsis-vertical", 15) })
-			})
-		})
-		ui.Column().Style(s.Gap(10)).Children(func() { v.specRow(c); v.meter(c) })
-		ui.Row().Style(line,
-			s.Margin(s.AutoMargin, 0, 0, 0), s.Gap(4), s.Justify(s.SpaceBetween), s.BorderWidth(1, 0, 0, 0),
-			s.BorderColor(s.Palette.Border.Alpha(.42)), s.Padding(10, 0, 0, 0), s.MinHeight(35)).Children(func() {
-			if set != nil {
-				v.probeButtons(set, *c.binding)
-			} else {
-				v.officialFooter(c)
-			}
 		})
 	})
 }

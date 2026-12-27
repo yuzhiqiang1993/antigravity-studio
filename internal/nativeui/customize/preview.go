@@ -183,7 +183,7 @@ func (e *workbench) previewChrome(p palette, collapsed, compact bool) {
 			}
 		})
 		if !compact {
-			kit.IconButton("panel-left", e.T("themeWorkbenchToggleSidebar"), e.toggleSidebar).Style(s.Width(16), s.Height(16))
+			kit.IconButton("panel-left", e.T("themeWorkbenchToggleSidebar"), e.toggleSidebar).Style(s.Width(16), s.Height(16), s.TextColor(p.fg.Alpha(.7)))
 		}
 		kit.Icon("arrow-left", 11)
 		kit.Icon("arrow-right", 11).Style(s.Opacity(.55))

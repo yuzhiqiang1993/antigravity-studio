@@ -42,7 +42,7 @@ func picker(value *ui.Signal[string], label, icon string, ids []string, name fun
 			return name(id)
 		}
 		draw := func(id string, item ui.Element) {
-			item.Label(itemName(id)).Tooltip(name(id)).Style(s.Direction(s.Horizontal), s.MinHeight(30), s.Padding(6, 10), s.Radius(8), s.Align(s.Center), s.Gap(8), s.FontSize(12), s.FontWeight(s.Medium), s.Cursor(s.CursorPointer),
+			item.Label(itemName(id)).Tooltip(name(id)).Style(s.Direction(s.Horizontal), s.MinHeight(30), s.Padding(6, 10), s.Radius(8), s.Align(s.Center), s.Gap(8), s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text), s.Cursor(s.CursorPointer),
 				s.Focused(s.Background(s.Palette.Text.Alpha(.06))), s.Checked(s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(.10))), s.Pressed(s.Opacity(.85)), feedback).Children(func() {
 				kit.Icon("check", 12).Style(s.Opacity(0), s.When(func() bool { return value.Get() == id }, s.Opacity(1)))
 				ui.Text(itemName(id)).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))

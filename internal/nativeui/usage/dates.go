@@ -170,7 +170,7 @@ func (d *dashboard) monthGrid(month, from, to *ui.Signal[time.Time], choose func
 					selected := func() bool { return key == from.Get().Format(time.DateOnly) || key == to.Get().Format(time.DateOnly) }
 					inside := func() bool { return key > from.Get().Format(time.DateOnly) && key < to.Get().Format(time.DateOnly) }
 					ui.ButtonBase().Label(key).Disabled(key > today).Checked(selected).OnClick(func() { choose(day) }).
-						Style(s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.FontSize(13), s.Radius(8), hover, s.Pressed(s.Scale(.9)),
+						Style(s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.FontSize(13), s.Radius(8), s.TextColor(s.Palette.Text), hover, s.Pressed(s.Scale(.9)),
 							s.When(inside, s.Background(s.Palette.Accent.Alpha(.08))), s.Disabled(s.Opacity(.45), s.Cursor(s.CursorNotAllowed)),
 							s.Checked(s.Background(s.Palette.Accent.Alpha(.20)), s.TextColor(s.Palette.Text), s.FontWeight(s.Bold))).Children(func() { ui.Text(strconv.Itoa(day.Day())) })
 				}

@@ -244,7 +244,7 @@ func (e *editor) browserMenu(v *browserInfo, choose func(model.BrowserLaunchTarg
 				}
 				for _, id := range groups[group] {
 					target := v.targets[id]
-					ui.ButtonBase().Label(v.names.labels[id]).Checked(target == v.selected).Style(s.Gap(8), s.Padding(6, 10), s.MinHeight(30), s.Radius(8), s.FontSize(12), s.Hover(s.Background(s.Palette.Text.Alpha(.06))), s.Checked(s.TextColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(.1))), feedback).OnClick(func() { choose(target) }).Children(func() {
+					ui.ButtonBase().Label(v.names.labels[id]).Checked(target == v.selected).Style(s.Gap(8), s.Padding(6, 10), s.MinHeight(30), s.Radius(8), s.FontSize(12), s.TextColor(s.Palette.Text), s.Hover(s.Background(s.Palette.Text.Alpha(.06))), s.Checked(s.TextColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(.1))), feedback).OnClick(func() { choose(target) }).Children(func() {
 						kit.Icon("check", 12).Style(s.When(target != v.selected, s.Opacity(0)))
 						kit.Icon("globe", 14)
 						ui.Text(v.names.labels[id]).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true)).Tooltip(v.names.labels[id])

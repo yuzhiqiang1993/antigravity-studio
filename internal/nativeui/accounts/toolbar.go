@@ -24,7 +24,7 @@ var (
 		s.TextColor(func() s.Color { return kit.Colors().VariantText }), s.Hover(s.TextColor(s.Palette.Accent), s.Background(s.Palette.Text.Alpha(.06))),
 		s.When(motionEnabled, s.Pressed(s.Scale(.98))), s.Disabled(s.Opacity(.4)), feedback)
 	chipStyle = s.Of(s.Height(28), s.BorderWidth(1), s.Radius(6), s.Padding(0, 8), s.Gap(6), s.FontSize(12), s.FontWeight(s.Medium),
-		s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.65) }), s.BorderColor(s.Palette.Border.Alpha(.5)),
+		s.TextColor(s.Palette.Text), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.65) }), s.BorderColor(s.Palette.Border.Alpha(.5)),
 		s.Hover(s.Background(s.Palette.Text.Alpha(.06))), s.Pressed(s.Background(s.Palette.Text.Alpha(.10))), feedback)
 	noticeStyle = s.Of(line, s.Padding(8, 14), s.FontSize(12), s.Radius(8), s.Background(s.Palette.Accent.Alpha(.08)), s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(.25)))
 	linkStyle   = s.Of(s.FontSize(12), s.TextColor(kit.TitleColor), s.Underline(true), s.Hover(s.Opacity(.8)), s.When(motionEnabled, s.Pressed(s.Scale(.98))), feedback)

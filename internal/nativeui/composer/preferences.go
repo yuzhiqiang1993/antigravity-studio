@@ -192,7 +192,7 @@ func (c *controller) modelPicker(labelKey, active string, follow bool, apply fun
 					s.Shadow(s.BoxShadow{Y: 16, Blur: 36, Spread: -8, Color: s.RGBA(15, 23, 42, .22)}, s.BoxShadow{Spread: 1, Color: s.RGBA(15, 23, 42, .05)}),
 					s.Origin(1, 0), kit.PopoverMotion())
 				sel.Items(ids, func(id string, item ui.Element) {
-					item.Label(labels[id]).Style(s.Gap(6), s.MinHeight(30), s.Padding(6, 8), s.Radius(8), s.FontSize(12), s.Focused(s.Background(s.Palette.SurfacePressed)), s.Checked(s.Background(s.Palette.Accent.Alpha(.10)), s.TextColor(s.Palette.Accent)), feedback).Children(func() {
+					item.Label(labels[id]).Style(s.Gap(6), s.MinHeight(30), s.Padding(6, 8), s.Radius(8), s.FontSize(12), s.TextColor(s.Palette.Text), s.Focused(s.Background(s.Palette.SurfacePressed)), s.Checked(s.Background(s.Palette.Accent.Alpha(.10)), s.TextColor(s.Palette.Accent)), feedback).Children(func() {
 						ui.Text(labels[id]).Style(s.Grow(1), s.MinWidth(0))
 						ui.Show(func() bool { return id == selected.Get() }, func() { kit.Icon("check", 12) })
 					})

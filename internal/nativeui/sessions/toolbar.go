@@ -201,7 +201,7 @@ func (v *screen) projectOption(key string, selection *ui.Signal[string], current
 	}
 	moving := selection != &v.workspace
 	selected := func() bool { return selection.Get() == key }
-	ui.ButtonBase().Label(label).Tooltip(key).OnClick(func() { pick(key) }).Style(line, s.Padding(6, 10), s.Radius(7), s.FontSize(12), s.Justify(s.Start),
+	ui.ButtonBase().Label(label).Tooltip(key).OnClick(func() { pick(key) }).Style(line, s.Padding(6, 10), s.Radius(7), s.FontSize(12), s.TextColor(s.Palette.Text), s.Justify(s.Start),
 		s.Hover(s.Background(s.Palette.SurfacePressed.Alpha(.58))), s.When(selected, s.Background(s.Palette.Accent.Alpha(.09)), s.TextColor(s.Palette.Accent)), feedback).Children(func() {
 		if moving {
 			ui.Box().Style(s.Width(28), s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(6), s.Background(s.Palette.Accent.Alpha(.08))).Children(func() { kit.Icon("folder", 14).Style(s.TextColor(kit.TitleColor)) })

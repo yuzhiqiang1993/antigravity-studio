@@ -304,7 +304,7 @@ func (a *screen) summary() {
 					}
 				}).Style(mono, s.FontSize(12.5), s.FontWeight(s.Bold), s.TextColor(s.Palette.Text), s.NoWrap(true))
 			}
-			kit.Icon("arrow-up-right", 12).Style(s.GroupHover(s.X(2), s.Y(-2), s.TextColor(s.Palette.Accent)), feedback)
+			kit.Icon("arrow-up-right", 12).Style(s.TextColor(secondary), s.GroupHover(s.X(2), s.Y(-2), s.TextColor(s.Palette.Accent)), feedback)
 		})
 		rule(16)
 		ui.Row().Style(s.Height(s.Fill), s.Align(s.Center), s.Gap(6), s.PaddingX(10), s.Background(surfaceVariant(.35))).Tooltip(a.T("activityMetricCacheHitTooltip")).Children(func() {

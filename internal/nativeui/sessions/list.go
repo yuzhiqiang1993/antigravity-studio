@@ -272,7 +272,7 @@ func (v *screen) headline(e *entry, title string) {
 		if e.IsPinned {
 			kit.Icon("pin", 13).Style(s.TextColor(kit.TitleColor)).Tooltip(v.T("sessionsPinned"))
 		}
-		ui.Text(title).Style(s.FontSize(13.5), s.LetterSpacing(-.0675), s.FontWeight(s.Semibold), s.SingleLine(true), s.MinWidth(0), feedback,
+		ui.Text(title).Style(s.FontSize(13.5), s.LetterSpacing(-.0675), s.FontWeight(s.Semibold), s.SingleLine(true), s.MinWidth(0), s.TextColor(s.Palette.Text), feedback,
 			s.Dynamic(func() s.Attr {
 				if v.live.Get()[e.ID] != "" {
 					return s.Of(s.TextColor(kit.TitleColor()), s.FontWeight(s.Bold))

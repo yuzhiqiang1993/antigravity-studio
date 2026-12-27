@@ -191,7 +191,7 @@ func (b *screen) targetOptions(e *environment, id, query string, selected *ui.Si
 			note = b.T("browserUnavailableBadge")
 		}
 		ui.RadioBase(selected, t).Label(name).Disabled(!available).OnChange(func() { choose(t) }).Style(
-			interactive, s.Gap(8), s.Padding(7, 10), s.Radius(8),
+			interactive, s.Gap(8), s.Padding(7, 10), s.Radius(8), s.TextColor(s.Palette.Text),
 			s.Hover(s.Background(quietHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)), s.Checked(s.Background(s.Palette.Accent.Alpha(.10)), s.TextColor(s.Palette.Accent)),
 		).Children(func() {
 			ui.Box().Style(s.Size(14)).Children(func() { ui.Show(func() bool { return selected.Get() == t }, func() { kit.Icon("check", 14) }) })

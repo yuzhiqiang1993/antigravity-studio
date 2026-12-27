@@ -1,6 +1,8 @@
 package kit
 
 import (
+	"image"
+	"math"
 	"testing"
 	"time"
 
@@ -93,5 +95,54 @@ func TestPrivacyClearsExitingOverlay(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	if !red() {
 		t.Fatal("重新打开的弹窗不可见")
+	}
+}
+
+func TestIconButtonHoverDoesNotBlink(t *testing.T) {
+	tt := ui.NewTester(func() {
+		ui.Box().Style(s.Padding(20)).Children(func() {
+			IconButton("refresh-cw", "Refresh", func() {})
+		})
+	}, 120, 100)
+	defer tt.Close()
+	tt.Frame()
+	box, ok := tt.Find("Refresh")
+	if !ok {
+		t.Fatal("未找到图标按钮")
+	}
+	ink := func(img *image.RGBA) int {
+		b := img.Bounds()
+		x0, y0 := max(b.Min.X, int(box.X)+4), max(b.Min.Y, int(box.Y)+4)
+		x1, y1 := min(b.Max.X, int(math.Ceil(float64(box.X+box.W)))-4), min(b.Max.Y, int(math.Ceil(float64(box.Y+box.H)))-4)
+		ref := img.RGBAAt(int(box.X)+2, int(box.Y)+2)
+		n := 0
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				c := img.RGBAAt(x, y)
+				dr, dg, db := int(c.R)-int(ref.R), int(c.G)-int(ref.G), int(c.B)-int(ref.B)
+				if dr*dr+dg*dg+db*db > 25*25 {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	before := ink(tt.Image())
+	if before < 10 {
+		t.Fatalf("悬停前未检测到图标像素: %d", before)
+	}
+	tt.MoveTo(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2})
+	for step := range 12 {
+		if got := ink(tt.Image()); got < before/2 {
+			t.Fatalf("图标按钮移入第 %d 帧闪烁消失: %d/%d", step, got, before)
+		}
+		tt.Advance(16 * time.Millisecond)
+	}
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
+	for step := range 12 {
+		if got := ink(tt.Image()); got < before/2 {
+			t.Fatalf("图标按钮移出第 %d 帧闪烁消失: %d/%d", step, got, before)
+		}
+		tt.Advance(16 * time.Millisecond)
 	}
 }
