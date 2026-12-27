@@ -105,6 +105,12 @@ func (s *AccountStore) saveAccountWithMode(acc model.AccountInfo, authentication
 
 	if authenticationImport && existingIndex >= 0 {
 		existing := oldAccounts[existingIndex]
+		// 已被主动撤销并清空本机凭据的过期/封禁账号，禁止宿主周期自动同步将旧令牌或占位符写回。
+		if respectHostSyncSuppression &&
+			(existing.Status == model.AccountStatusExpired || existing.IsSuspended()) &&
+			strings.TrimSpace(existing.Tokens.RefreshToken) == "" && strings.TrimSpace(existing.Tokens.AccessToken) == "" {
+			return false, nil
+		}
 		// 宿主探测可能早于用户重登，写锁内只允许补齐缺失的凭据。
 		if strings.TrimSpace(existing.Tokens.RefreshToken) != "" {
 			if respectHostSyncSuppression {

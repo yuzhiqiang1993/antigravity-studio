@@ -156,6 +156,21 @@ const (
 	AICodeScopeMissing = "missing"
 )
 
+type RevokeRefreshTokenStatus = string
+
+const (
+	RevokeRefreshTokenRevoked        RevokeRefreshTokenStatus = "revoked"
+	RevokeRefreshTokenAlreadyInvalid RevokeRefreshTokenStatus = "already_invalid"
+	RevokeRefreshTokenNoLocalToken   RevokeRefreshTokenStatus = "no_local_token"
+)
+
+// RevokeRefreshTokenResult 描述远程撤销 Google 授权并清理本机凭据的结果。
+type RevokeRefreshTokenResult struct {
+	Status        RevokeRefreshTokenStatus `json:"status"`
+	RemoteRevoked bool                     `json:"remote_revoked"`
+	LocalCleared  bool                     `json:"local_cleared"`
+}
+
 type OAuthTokens struct {
 	AccessToken     string  `json:"access_token"`
 	RefreshToken    string  `json:"refresh_token"`

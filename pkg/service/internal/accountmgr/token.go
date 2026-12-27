@@ -4,10 +4,17 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+)
+
+const (
+	revokeTokenTimeout       = 20 * time.Second
+	revokedCredentialMessage = "OAuth token revoked"
 )
 
 // RefreshToken 用 refreshToken 换取新的 accessToken，并回写到账号存储（同步刷新 LastRefreshedAt）。
@@ -75,4 +82,87 @@ func (s *Service) GetAccountToken(accountID string) (string, error) {
 		return "", fmt.Errorf("该账号暂无有效 Token")
 	}
 	return "", fmt.Errorf("account not found: %s", accountID)
+}
+
+// RevokeAccountRefreshToken 调用 Google OAuth 2.0 撤销端点移除该账号的反重力授权，
+// 使该账号所有历史签发的 Refresh Token 失效；仅在远程确认撤销或令牌已无效时清空本机旧凭据。
+func (s *Service) RevokeAccountRefreshToken(accountID string) (*model.RevokeRefreshTokenResult, error) {
+	if s.Accounts == nil {
+		return nil, fmt.Errorf("账号存储未初始化")
+	}
+	baseCtx := context.Background()
+	if s.Tasks != nil {
+		baseCtx = s.Tasks.OperationContext()
+	}
+	ctx, cancel := context.WithTimeout(baseCtx, revokeTokenTimeout)
+	defer cancel()
+
+	acc, err := s.Accounts.GetAccount(ctx, accountID)
+	if err != nil || acc == nil || acc.ID != accountID {
+		return nil, fmt.Errorf("目标账号不存在")
+	}
+
+	candidates := revokeTokenCandidates(acc.Tokens)
+	status := model.RevokeRefreshTokenNoLocalToken
+	remoteRevoked := false
+	if len(candidates) > 0 {
+		if s.OAuth == nil {
+			return nil, fmt.Errorf("OAuth 服务未初始化")
+		}
+		status = model.RevokeRefreshTokenAlreadyInvalid
+		for _, tok := range candidates {
+			outcome, err := s.OAuth.RevokeTokenContext(ctx, tok, acc, s.Clients)
+			if err != nil {
+				return nil, err
+			}
+			if outcome == auth.TokenRevokeSuccess {
+				status = model.RevokeRefreshTokenRevoked
+				remoteRevoked = true
+				break
+			}
+		}
+	}
+
+	cleared, err := s.Accounts.ClearRevokedTokensIfUnchanged(acc.ID, acc.Tokens, revokedCredentialMessage)
+	if err != nil {
+		return nil, err
+	}
+	if cleared {
+		s.notifyAccountRevoked(acc.ID)
+	}
+	return &model.RevokeRefreshTokenResult{
+		Status:        status,
+		RemoteRevoked: remoteRevoked,
+		LocalCleared:  cleared,
+	}, nil
+}
+
+func revokeTokenCandidates(tokens model.OAuthTokens) []string {
+	var list []string
+	rt := strings.TrimSpace(tokens.RefreshToken)
+	if rt != "" {
+		list = append(list, rt)
+	}
+	at := strings.TrimSpace(tokens.AccessToken)
+	if at != "" && !strings.HasPrefix(at, "host:") && at != rt {
+		list = append(list, at)
+	}
+	return list
+}
+
+func (s *Service) notifyAccountRevoked(accountID string) {
+	if s.Pool != nil {
+		if sticky := s.Pool.GetStickySelector(); sticky != nil {
+			sticky.InvalidateAccount(accountID)
+		}
+		s.Pool.CheckAndRestoreHostRelay()
+		s.Pool.ScheduleRuntimeStateSave()
+	}
+	if s.EnforceRelay != nil {
+		s.EnforceRelay()
+	}
+	if s.Quotas != nil {
+		s.Quotas.EmitQuotaRefreshState(accountID)
+	}
+	s.emitStoreChanged()
 }

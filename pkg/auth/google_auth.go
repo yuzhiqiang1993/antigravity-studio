@@ -28,6 +28,7 @@ const (
 	GoogleClientSecret = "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"
 	GoogleAuthURL      = "https://accounts.google.com/o/oauth2/auth"
 	GoogleTokenURL     = network.GoogleOAuthTokenURL
+	GoogleRevokeURL    = network.GoogleOAuthRevokeURL
 	GoogleUserInfoURL  = "https://www.googleapis.com/oauth2/v2/userinfo"
 )
 
@@ -75,6 +76,7 @@ type OAuthFlowManager struct {
 	userAgentProvider func() string
 	openURL           func(context.Context, string) error // nil 使用平台 opener；测试不启动真实浏览器。
 	tokenURL          string                              // 空时使用 GoogleTokenURL
+	revokeURL         string                              // 空时使用 GoogleRevokeURL
 	userInfoURL       string                              // 空时使用 GoogleUserInfoURL
 }
 
