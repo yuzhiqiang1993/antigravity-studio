@@ -109,7 +109,7 @@ func (d *dashboard) detection(all bool) {
 	}
 	ui.ButtonBase().Style(s.Gap(4), s.Padding(2, 6), s.Radius(4), s.FontSize(10), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Accent)), feedback).
 		Disabled(func() bool { return d.checking() || d.hosts.Get() == nil && !d.failed.Get() }).Tooltip(d.T(tip)).OnClick(d.checkVersions).Children(func() {
-		ui.Show(func() bool { return d.Busy("detect") || d.hosts.Get() == nil && !d.failed.Get() }, func() { ui.Spinner().Style(s.Width(10), s.Height(10)); ui.Text(d.T("hostStatusChecking")) }, func() { kit.Icon("rotate-cw", 10); ui.Text(d.T("hostCheckAction")) })
+		ui.Show(func() bool { return d.Busy("detect") || d.hosts.Get() == nil && !d.failed.Get() }, func() { kit.Spinner().Style(s.Width(10), s.Height(10)); ui.Text(d.T("hostStatusChecking")) }, func() { kit.Icon("rotate-cw", 10); ui.Text(d.T("hostCheckAction")) })
 	})
 	kit.IconButton("refresh-cw", d.T("commonRefresh"), d.refresh).Style(s.Width(20), s.Height(20), s.TextColor(s.Palette.TextMuted)).Disabled(d.checking)
 }
@@ -163,7 +163,7 @@ func (d *dashboard) idleRow(k string, index int, all bool) {
 					ui.Row().Style(s.Gap(6), s.FontSize(10), s.TextColor(s.Palette.TextMuted)).Children(func() {
 						switch {
 						case checking:
-							ui.Spinner().Style(s.Width(9), s.Height(9))
+							kit.Spinner().Style(s.Width(9), s.Height(9))
 							ui.Text(d.T("hostStatusChecking"))
 						case !ok:
 							ui.Text(d.T("commonUnknown"))

@@ -14,6 +14,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -127,7 +128,7 @@ func (c *controller) spritePreview(pet *model.ActiveComposerPet, slot *model.Act
 						}
 						ui.Text(message).Style(s.FontSize(12))
 					} else {
-						ui.Spinner().Label(c.T("commonLoading"))
+						kit.Spinner().Label(c.T("commonLoading"))
 					}
 				})
 			})
@@ -156,12 +157,14 @@ func (v sprite) paint(pic *ui.Bitmap, d petDraft) {
 	}
 	var start, last time.Time
 	var x, dir, prevPx float64
-	box := ui.Box().Style(stageSurface).Draw(func(p *ui.Painter, r ui.Rect) {
+	box := ui.Box().Style(stageSurface)
+	playing := kit.WatchMotion(box)
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		px := max(24, min(82, math.Round(float64(v.size)*d.size.Peek()/100)))
 		pos, flip, frame := max(12, math.Round((float64(r.W)-2-px)/2)), false, 0
 		if p.ReduceMotion() {
 			start, last = time.Time{}, time.Time{}
-		} else {
+		} else if playing() {
 			now := p.Now()
 			if start.IsZero() {
 				start = now
@@ -196,5 +199,5 @@ func (v sprite) paint(pic *ui.Bitmap, d petDraft) {
 			p.Line(r.X+1, r.Y+r.H-12, r.X+r.W-1, r.Y+r.H-12, 1, s.Hex("#bae6fd4d"))
 		})
 	})
-	ui.Effect(func() { d.size.Get(); d.speed.Get(); reduced(); box.Repaint() })
+	ui.Effect(func() { d.size.Get(); d.speed.Get(); box.Repaint() })
 }

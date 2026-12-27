@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"errors"
 	"net/url"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -205,10 +206,14 @@ func (d *dashboard) setHosts(rows []model.HostDetailedStatus) {
 	for _, row := range rows {
 		if k := model.NormalizeCoreHostType(row.Type); k != "" {
 			row.Type = k
+			// 轮询时间不参与展示，保留服务端快照原值，只归一化本页的副本。
+			row.LastCheckedAt = 0
 			hosts[k] = row
 		}
 	}
-	d.hosts.Set(hosts)
+	if !reflect.DeepEqual(d.hosts.Peek(), hosts) {
+		d.hosts.Set(hosts)
+	}
 }
 
 func (d *dashboard) loadLogs(withStats bool) {

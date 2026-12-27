@@ -279,8 +279,9 @@ func (d *dashboard) targetNode(g *ui.Store[target], key targetKey) ui.Element {
 		})
 		d.targetFooter(item, key.official)
 	})
+	playing := kit.WatchMotion(n)
 	n.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		if working.Peek() {
+		if working.Peek() && (playing() || p.ReduceMotion()) {
 			marquee(p, r, color.Peek())
 		}
 	})

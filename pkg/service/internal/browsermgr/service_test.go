@@ -70,6 +70,15 @@ func TestManagedProfileCRUDAndBindingsLifecycle(t *testing.T) {
 		t.Fatalf("expected acc_work bound to %s, got %+v", created.ID, got)
 	}
 
+	card := svc.AccountEnvironment()
+	if card.DefaultTarget.ProfileID != created.ID || card.AccountBindings["acc_work"].ProfileID != created.ID || len(card.ManagedProfiles) != 1 {
+		t.Fatal("账号卡片未保留浏览器绑定")
+	}
+	item := card.ManagedProfiles[0]
+	if item.Name != created.Name || item.BrowserName != snap.ManagedProfiles[0].BrowserName || item.IsRunning != snap.ManagedProfiles[0].IsRunning || item.DiskBytes != 0 || len(card.LocalProxyHints)+len(card.SystemProfiles) != 0 {
+		t.Fatal("账号卡片的名称、运行状态或轻量读取范围不符")
+	}
+
 	// 编辑名称、代理策略并更换绑定账号。
 	updated, err := svc.UpdateManagedProfile(model.UpdateManagedBrowserProfileRequest{
 		ID:            created.ID,

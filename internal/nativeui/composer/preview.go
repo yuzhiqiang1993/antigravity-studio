@@ -277,7 +277,7 @@ func (c *controller) polishPreview(section *ui.Signal[int], cfg model.ComposerHU
 				return fmt.Sprintf("%d / %d · %d / %d B", utf8.RuneCountInString(input.Get()), model.PromptOptimizeMaxRunes, len(input.Get()), model.PromptOptimizeMaxBytes)
 			}).Style(s.TextColor(s.Palette.TextMuted), s.FontSize(12))
 			kit.Spacer()
-			ui.Show(busy, func() { ui.Spinner().Label(c.T("composerHudHeaderBusy")) })
+			ui.Show(busy, func() { kit.Spinner().Label(c.T("composerHudHeaderBusy")) })
 			ui.PrimaryButton(c.T("composerHudPreviewSpotPolish")).Disabled(func() bool {
 				text := strings.TrimSpace(input.Get())
 				return busy() || text == "" || sensitive.MatchString(text) || sensitive.MatchString(cfg.OptimizeCustomPrompt) || utf8.RuneCountInString(text) > model.PromptOptimizeMaxRunes || len(text) > model.PromptOptimizeMaxBytes

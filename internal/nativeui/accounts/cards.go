@@ -159,13 +159,13 @@ func modelNames(q *model.AccountQuotaSnapshot, family string) ([]string, int) {
 	return names, len(ordered) - len(names)
 }
 
-func (v *page) identity(e *entry, tab int, pref preferences) {
+func (v *page) identity(e *entry, pref preferences) {
 	ui.Row().Style(line, s.Height(24), s.Gap(6)).Children(func() {
 		if e.IsPinned {
 			kit.Icon("pin", 12).Style(s.TextColor(s.Palette.Accent)).Tooltip(v.T("accountsUnpinAccount"))
 		}
 		if !pref.runtime {
-			v.statusDot(e, tab)
+			ui.DynamicOn(v.tab.Get, func(tab int) { v.statusDot(e, tab) })
 		}
 		email := cmp.Or(e.Profile.Email, e.ID)
 		text := s.Of(s.SingleLine(true), s.MinWidth(0), s.Shrink(1), s.FontWeight(s.Semibold), s.FontSize(14), s.When(pref.compact, s.FontSize(13)))

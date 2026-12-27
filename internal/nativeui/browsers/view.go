@@ -135,7 +135,7 @@ func (b *screen) render() {
 						if e := b.data.Get(); e != nil {
 							b.list(e, tab, strings.ToLower(strings.TrimSpace(b.query.Get())))
 						} else if !b.failed.Get() {
-							kit.Toolbar(func() { ui.Spinner(); kit.Muted(b.T("commonLoading")) })
+							kit.Toolbar(func() { kit.Spinner(); kit.Muted(b.T("commonLoading")) })
 						}
 					})
 					// 将输入草稿放在快照重绘范围之外，避免扫描清空表单。

@@ -59,7 +59,7 @@ func (d *dashboard) catalogButton() {
 			c := d.catalog.Get()
 			switch {
 			case c == nil || d.Busy("syncCatalog"):
-				ui.Spinner().Style(s.Width(13), s.Height(13))
+				kit.Spinner().Style(s.Width(13), s.Height(13))
 				ui.Text(d.catalogLabel).Style(s.SingleLine(true))
 			case c.health.Status != model.UpstreamStatusHealthy || c.missing:
 				dot(s.Palette.Warning, 6)
@@ -99,7 +99,7 @@ func (d *dashboard) composerButton() {
 		}
 		return s.Attr{}
 	})).OnClick(func() { d.showHUD.Set(true); d.loadCDP() }).Children(func() {
-		ui.Show(func() bool { return d.Busy("cdpAction") || d.cdp.Get() == nil && !d.cdpFailed.Get() }, func() { ui.Spinner().Style(s.Width(13), s.Height(13)) }, func() { kit.Icon("sparkles", 13) })
+		ui.Show(func() bool { return d.Busy("cdpAction") || d.cdp.Get() == nil && !d.cdpFailed.Get() }, func() { kit.Spinner().Style(s.Width(13), s.Height(13)) }, func() { kit.Icon("sparkles", 13) })
 		ui.Text(d.T("composerHudHeaderLabel")).Style(s.SingleLine(true))
 		separator(12)
 		ui.Text(d.hudStatus).Style(s.FontSize(11), s.FontWeight(s.Medium), s.SingleLine(true))

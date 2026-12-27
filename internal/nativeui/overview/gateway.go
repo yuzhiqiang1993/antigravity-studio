@@ -160,11 +160,30 @@ func (d *dashboard) hubVisual() {
 			icon.Repaint()
 		}
 	})
-	ui.Effect(func() { d.hub.Get(); d.live.Get(); icon.Repaint() })
+	playing := kit.WatchMotion(icon)
+	var idleSince time.Time
+	type orbit struct{ work, idle float32 }
+	var target orbit
+	ui.Watch(func() orbit {
+		if !d.hub.Get().running {
+			return orbit{}
+		}
+		if len(d.live.Get()) > 0 {
+			return orbit{work: 1}
+		}
+		return orbit{idle: 1}
+	}, func(next, _ orbit) {
+		// 待机后可能很久都没绘制，从状态切换时开始计时。
+		target, last = next, d.now()
+		if next.idle > 0 {
+			idleSince = last
+		}
+		icon.Repaint()
+	})
 	icon.Draw(func(p *ui.Painter, r ui.Rect) {
 		c := p.Theme().Accent
 		x, y := r.X+r.W/2, r.Y+r.H/2
-		if p.ReduceMotion() {
+		if !playing() || p.ReduceMotion() {
 			p.Icon(mark, ui.Rect{X: x - 30, Y: y - 29, W: 60, H: 60}, c)
 			return
 		}
@@ -172,19 +191,16 @@ func (d *dashboard) hubVisual() {
 		t := now.UnixMilli()
 		step := min(1, float32(now.Sub(last).Seconds())/.4)
 		last = now
-		advance := func(v float32, on bool) float32 {
-			if on {
-				return min(1, v+step)
-			}
-			return max(0, v-step)
-		}
-		running, active := d.hub.Peek().running, len(d.live.Peek()) != 0
-		work, idle = advance(work, running && active), advance(idle, running && !active)
+		advance := func(v, to float32) float32 { return v + max(-step, min(to-v, step)) }
+		work, idle = advance(work, target.work), advance(idle, target.idle)
 		if work > 0 {
 			workingOrbit(p, x, y, t, c.Alpha(work))
 		}
+		// 待命轨道走完一圈即停，避免指针静止时持续唤醒窗口。
+		const lap = 6 * time.Second
+		age := now.Sub(idleSince)
 		if idle > 0 {
-			idleOrbit(p, x, y, t, c.Alpha(idle))
+			idleOrbit(p, x, y, min(age, lap).Milliseconds(), c.Alpha(idle))
 		}
 		elapsed := float32(now.Sub(blast).Seconds() / .65)
 		if elapsed >= 0 && elapsed < 1 {
@@ -192,10 +208,10 @@ func (d *dashboard) hubVisual() {
 			p.StrokePath(new(ui.Path).Circle(x, y, 26+26*q), 2.2-1.2*q, c.Alpha(.65*(1-elapsed)*pair(p.Theme().Dark, .65, .85)))
 		}
 		drawMark(p, x, y+1, t, work, c)
-		if work > 0 || elapsed < 1 || idle > 0 && idle < 1 || p.Hovered() {
-			p.RepaintAfter(32 * time.Millisecond)
-		} else if idle > 0 {
-			p.RepaintAfter(66 * time.Millisecond)
+		if work > 0 || elapsed < 1 || work != target.work || idle != target.idle {
+			p.AnimationFrameRate(30)
+		} else if idle > 0 && age < lap {
+			p.AnimationFrameRate(15)
 		}
 	})
 }
@@ -211,7 +227,8 @@ func pair(dark bool, light, night float32) float32 {
 func workingOrbit(p *ui.Painter, x, y float32, t int64, color s.Color) {
 	for _, offset := range [...]int64{0, 900} {
 		q := fastOutSlowIn(cycle(t+offset, 1800))
-		p.StrokePath(new(ui.Path).Circle(x, y, 30+17*q), 1.2, color.Alpha(.35*(1-q)))
+		radius := 30 + 17*q + .6
+		p.Border(circle(x, y, radius), color.Alpha(.35*(1-q)), 1.2, radius)
 	}
 	p.Transform(ui.Rotation(cycle(t, 2700)*360).Around(x, y), func() {
 		path := new(ui.Path).Circle(x, y, 40).Cap(ui.RoundCap)
@@ -232,10 +249,10 @@ func idleOrbit(p *ui.Painter, x, y float32, t int64, c s.Color) {
 	p.Transform(ui.Rotation(cycle(t, 6000)*360).Around(x, y), func() {
 		for i, r := range [...]float32{1.8, 1.4, 1.1, .8} {
 			sn, cs := math.Sincos(-float64(i) * 8 * math.Pi / 180)
-			at := new(ui.Path).Circle(x+40*float32(cs), y+40*float32(sn), r)
-			p.FillPath(at, c.Alpha([...]float32{1, .45, .25, .10}[i]))
+			at := circle(x+40*float32(cs), y+40*float32(sn), r)
+			p.Fill(at, c.Alpha([...]float32{1, .45, .25, .10}[i]), r)
 		}
-		p.FillPath(new(ui.Path).Circle(x+40, y, 3.5), c.Alpha(.22))
+		p.Fill(circle(x+40, y, 3.5), c.Alpha(.22), 3.5)
 	})
 }
 

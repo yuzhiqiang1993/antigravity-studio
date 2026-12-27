@@ -233,9 +233,11 @@ func (e *workbench) sprite(mode, stage, pose string, pet *model.ThemeComposerPet
 	if spriteFrame(w, h, false, pose, 0).W == 0 {
 		return e.T("themeImgDecodeFailed")
 	}
-	ui.Box().Label(e.Mask(cmp.Or(pet.Name, e.T("hostThemeBadgePet")))).Style(s.Width(s.Fill), s.NoShrink(true), s.Height(s.Length(spec.size))).Draw(func(p *ui.Painter, r ui.Rect) {
+	box := ui.Box().Label(e.Mask(cmp.Or(pet.Name, e.T("hostThemeBadgePet")))).Style(s.Width(s.Fill), s.NoShrink(true), s.Height(s.Length(spec.size)))
+	playing := kit.WatchMotion(box)
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		tick := 0
-		if !p.ReduceMotion() && pose != "sleep" && pose != "error" {
+		if playing() && pose != "sleep" && pose != "error" {
 			const step = 150 * time.Millisecond
 			tick = int(p.Now().UnixMilli()/step.Milliseconds()%24 + 24)
 			p.RepaintAfter(step)

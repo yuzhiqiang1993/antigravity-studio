@@ -101,14 +101,11 @@ func statusBadge(text string, color s.Color) { badge(text, color, false) }
 func badge(text string, color s.Color, ping bool) ui.Element {
 	return ui.Row().Style(outline, fineShadow, feedback, s.Align(s.Center), s.Radius(99), s.Gap(6), s.Padding(2, 8),
 		s.TextColor(color), s.Background(color.Alpha(.09)), s.BorderColor(color.Alpha(.28))).Children(func() {
-		var start time.Time
+		start := ui.Current().Now()
 		ui.Box().Style(s.Width(8), s.Height(8), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 			alpha := float32(1)
-			if ping && !p.ReduceMotion() {
-				if start.IsZero() {
-					start = p.Now()
-				}
-				t := float32(p.Now().Sub(start)%(2200*time.Millisecond)) / (1100 * float32(time.Millisecond))
+			if age := p.Now().Sub(start); ping && !p.ReduceMotion() && age < 2200*time.Millisecond {
+				t := float32(age) / float32(1100*time.Millisecond)
 				alpha -= .55 * gentle(min(t, 2-t))
 				p.AnimationFrame()
 			}

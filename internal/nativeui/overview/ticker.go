@@ -314,7 +314,12 @@ func statusDot(r record, ring bool) {
 	if ring {
 		size = 12
 	}
-	ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Draw(func(p *ui.Painter, b ui.Rect) {
+	dot := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true))
+	var playing func() bool
+	if r.live {
+		playing = kit.WatchMotion(dot)
+	}
+	dot.Draw(func(p *ui.Painter, b ui.Rect) {
 		x, y := b.X+b.W/2, b.Y+b.H/2
 		c := r.color()
 		a := float32(1)
@@ -324,9 +329,9 @@ func statusDot(r record, ring bool) {
 		}
 		if r.live {
 			if ring {
-				p.FillPath(new(ui.Path).Circle(x, y, 7), c.Alpha(.12))
+				p.Fill(circle(x, y, 7), c.Alpha(.12), 7)
 			}
-			if !p.ReduceMotion() {
+			if playing() && !p.ReduceMotion() {
 				ms := p.Now().UnixMilli()
 				q := 2 * cycle(ms, 2200)
 				if q > 1 {
@@ -335,11 +340,12 @@ func statusDot(r record, ring bool) {
 				a = 1 - .55*gentleEase(q)
 				if ring {
 					t := power2(min(1, cycle(ms, 1800)/.75))
-					p.FillPath(new(ui.Path).Circle(x, y, 6*(.78+.87*t)), c.Alpha(.7*(1-t)))
+					rad := 6 * (.78 + .87*t)
+					p.Fill(circle(x, y, rad), c.Alpha(.7*(1-t)), rad)
 				}
 				p.AnimationFrameRate(30)
 			}
 		}
-		p.FillPath(new(ui.Path).Circle(x, y, radius), c.Alpha(a))
+		p.Fill(circle(x, y, radius), c.Alpha(a), radius)
 	})
 }

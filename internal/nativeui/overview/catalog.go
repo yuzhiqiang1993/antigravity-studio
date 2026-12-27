@@ -254,7 +254,7 @@ func (d *dashboard) catalogDialog(panel ui.Element) {
 			}
 		})
 		ui.ButtonBase().Style(button, s.FontSize(11), s.Height(28), s.Gap(4), s.Padding(0, 8), s.Background(s.Transparent), s.BorderWidth(0)).Tooltip(d.T("catalogHeaderRefreshTooltip")).Disabled(func() bool { return d.Busy("syncCatalog") }).OnClick(d.retryCatalog).Children(func() {
-			ui.Show(func() bool { return d.Busy("syncCatalog") }, func() { ui.Spinner().Style(s.Width(12), s.Height(12)); ui.Text(d.T("upstreamHealthRetrying")) }, func() { kit.Icon("refresh-cw", 12); ui.Text(d.T("commonRefresh")) })
+			ui.Show(func() bool { return d.Busy("syncCatalog") }, func() { kit.Spinner().Style(s.Width(12), s.Height(12)); ui.Text(d.T("upstreamHealthRetrying")) }, func() { kit.Icon("refresh-cw", 12); ui.Text(d.T("commonRefresh")) })
 		})
 		kit.IconButton("x", d.T("commonClose"), closeDialog).Style(s.Width(24), s.Height(24))
 	})

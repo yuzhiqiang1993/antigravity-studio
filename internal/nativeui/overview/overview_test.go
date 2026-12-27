@@ -189,9 +189,19 @@ func TestTopologyLayoutAndRouting(t *testing.T) {
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.SetWindowHidden(true)
-	tt.Advance(3 * time.Second)
+	tt.Advance(time.Second)
+	before := tt.Stats().Frames
+	tt.Advance(2 * time.Second)
+	if frames := tt.Stats().Frames - before; frames != 0 {
+		t.Fatalf("隐藏期间拓扑图仍重绘 %d 帧", frames)
+	}
 	tt.SetWindowHidden(false)
 	tt.Frame()
+	before = tt.Stats().Frames
+	tt.Advance(300 * time.Millisecond)
+	if tt.Stats().Frames == before {
+		t.Fatal("窗口恢复后没有继续绘制在途动画")
+	}
 	if err := tt.Click(d.T("dispatchTableCollapse")); err != nil {
 		t.Fatal(err)
 	}
@@ -203,6 +213,23 @@ func TestTopologyLayoutAndRouting(t *testing.T) {
 	}
 	if !tt.HasText(d.T("activityColTime")) {
 		t.Fatal("展开后未恢复日志")
+	}
+	d.catalog.Set(&catalogState{})
+	d.cdp.Set([]model.HostCDPStatus{})
+	d.receiveSessions(nil)
+	tt.Advance(8 * time.Second)
+	before = tt.Stats().Frames
+	hosts[0].LastCheckedAt++
+	d.setHosts(hosts)
+	tt.Advance(5 * time.Second)
+	if frames := tt.Stats().Frames - before; frames != 0 {
+		t.Fatalf("请求结束后仅探测时间变化仍重绘 %d 帧", frames)
+	}
+	hosts[0].Version = "8.7.6"
+	d.setHosts(hosts)
+	tt.Frame()
+	if !tt.HasText("v8.7.6") {
+		t.Fatal("宿主版本变化后没有更新卡片")
 	}
 	if len(tt.Untracked())+len(tt.OwnedWrites()) != 0 {
 		t.Errorf("未追踪的读取 %v，构建时写入 %v", tt.Untracked(), tt.OwnedWrites())

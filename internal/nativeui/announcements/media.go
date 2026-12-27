@@ -179,7 +179,7 @@ func thumbnail(p *kit.Page, target *url.URL, caption string, index int, single, 
 					ui.Image(bitmap).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
 				})
 			case loading.Get():
-				ui.Spinner().Label(p.T("commonLoading")).Style(s.AlignSelf(s.Center))
+				kit.Spinner().Label(p.T("commonLoading")).Style(s.AlignSelf(s.Center))
 			case failed.Get():
 				kit.Muted(p.T("commonFetchFailed"))
 				ui.Button(p.T("commonRetry")).OnClick(load)
