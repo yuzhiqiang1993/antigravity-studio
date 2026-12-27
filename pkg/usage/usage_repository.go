@@ -3,7 +3,10 @@ package usage
 import (
 	"database/sql"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
+	"io"
 	"maps"
 	"math"
 	"os"
@@ -77,6 +80,7 @@ type ParsedEntry struct {
 	PricingTargetKey, PricingResponseKey                                       string
 	ServiceTierSuffix                                                          string
 	IdentityUncertain, UsageIncomplete, TimeEstimated                          bool
+	diskUncertain                                                              bool // 原始证据，不含当前模型目录的推断。
 	EpochMillis                                                                int64
 	Timestamp                                                                  string
 	Input, Output, CacheRead, CacheWrite, Reasoning, Unattributed, TotalTokens int64
@@ -111,6 +115,7 @@ type UsageRepository struct {
 	cachedEntries         []ParsedEntry
 	cachedConvoCount      int
 	cachedIdentityVersion uint64
+	decodedSnapshot       bool
 	cacheLoadErr          error
 	conversationRoots     []conversationScanRoot
 	// Protected by sessions.UsageScan; coupled to this instance's source cache.
@@ -317,38 +322,44 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 	idVer := r.identities.IdentityRevision()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.cachedEntries != nil && r.cachedIdentityVersion == idVer && err == nil && sameUsageCacheFile(fi, r.diskCacheFileInfo) {
+	// 模型目录与会话扫描并行启动。磁盘文件未变且保留了原始证据时，
+	// 只更新模型身份，不为同一份明细再分配一次解码结果。
+	sameFile := err == nil && r.cachedEntries != nil && sameUsageCacheFile(fi, r.diskCacheFileInfo)
+	if os.IsNotExist(err) || sameFile && (r.cachedIdentityVersion == idVer || r.decodedSnapshot) {
+		r.cacheLoadErr = nil
+		if r.cachedEntries != nil && r.cachedIdentityVersion != idVer {
+			for i := range r.cachedEntries {
+				e := &r.cachedEntries[i]
+				if e.RawModelID == "" {
+					continue
+				}
+				if r.decodedSnapshot {
+					e.IdentityUncertain = e.diskUncertain
+				}
+				r.applyCachedRawModelIdentity(e)
+			}
+			r.cachedIdentityVersion = idVer
+		}
 		return r.cachedEntries, r.cachedConvoCount, r.diskCacheUpdatedAt
 	}
 	if err != nil {
-		if os.IsNotExist(err) {
-			r.cacheLoadErr = nil
-			if r.cachedEntries != nil && r.cachedIdentityVersion != idVer {
-				for i := range r.cachedEntries {
-					if r.cachedEntries[i].RawModelID != "" {
-						r.applyCachedRawModelIdentity(&r.cachedEntries[i])
-					}
-				}
-				r.cachedIdentityVersion = idVer
-			}
-			return r.cachedEntries, r.cachedConvoCount, r.diskCacheUpdatedAt
-		}
 		r.cacheLoadErr = fmt.Errorf("stat usage cache: %w", err)
 		return nil, 0, 0
 	}
-	rawBytes, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if err != nil {
 		r.cacheLoadErr = err
 		return nil, 0, 0
 	}
-	var cache UsageDiskCacheFile
-	if err := json.Unmarshal(rawBytes, &cache); err != nil {
+	defer file.Close()
+	cache, entries, count, err := r.readUsageCache(file, fi.Size())
+	if err != nil {
 		r.cacheLoadErr = fmt.Errorf("decode usage cache: %w", err)
 		return nil, 0, 0
 	}
-	entries := r.expandUsageCacheEntries(cache)
-	r.cachedEntries, r.cachedConvoCount, r.diskCacheUpdatedAt = entries, len(cache.Conversations), cache.UpdatedAt
+	r.cachedEntries, r.cachedConvoCount, r.diskCacheUpdatedAt = entries, count, cache.UpdatedAt
 	r.cachedIdentityVersion = idVer
+	r.decodedSnapshot = true
 	r.diskCacheVersion = cache.Version
 	if cache.Version == usageDiskCacheVersion && len(cache.ScannedMtimes) > 0 {
 		r.diskCacheMtimes = maps.Clone(cache.ScannedMtimes)
@@ -360,70 +371,110 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 	return entries, r.cachedConvoCount, r.diskCacheUpdatedAt
 }
 
-func (r *UsageRepository) expandUsageCacheEntries(cache UsageDiskCacheFile) []ParsedEntry {
-	totalEntries := 0
-	for _, conv := range cache.Conversations {
-		totalEntries += len(conv.Entries)
+// 启动预热的明细可能有数十 MiB。复用单个会话的解码缓冲，直接生成只读明细。
+func (r *UsageRepository) readUsageCache(file io.Reader, size int64) (UsageDiskCacheFile, []ParsedEntry, int, error) {
+	var meta UsageDiskCacheFile
+	count := 0
+	entries := []ParsedEntry{}
+	conversations := jsonv2.UnmarshalFromFunc(func(in *jsontext.Decoder, _ *[]RawConversation) error {
+		token, err := in.ReadToken()
+		if err != nil {
+			return err
+		}
+		count = 0
+		entries = entries[:0]
+		if token.Kind() == 'n' {
+			return nil
+		}
+		if token.Kind() != '[' {
+			return fmt.Errorf("expected an array of conversations")
+		}
+		var conv RawConversation
+		for in.PeekKind() != ']' {
+			if err := jsonv2.UnmarshalDecode(in, &conv); err != nil {
+				return err
+			}
+			if cap(entries) == 0 && len(conv.Entries) > 0 {
+				// 常见每条约 0.5 KiB。仅预分配容量，过大或稀疏文件仍按实际条数增长。
+				entries = make([]ParsedEntry, 0, min(size/512, 1<<17))
+			}
+			entries = r.appendUsageEntries(entries, conv)
+			count++
+			clear(conv.Entries)
+			conv = RawConversation{Entries: conv.Entries[:0]}
+		}
+		_, err = in.ReadToken()
+		return err
+	})
+	// 保留原字段规则，跳过 v1 的整份预读校验。完整解码并检查 EOF 后才发布。
+	err := jsonv2.UnmarshalRead(file, &meta, json.DefaultOptionsV1(), json.ReportErrorsWithLegacySemantics(false), jsonv2.WithUnmarshalers(conversations))
+	if err != nil {
+		return UsageDiskCacheFile{}, nil, 0, err
 	}
-	entries := make([]ParsedEntry, 0, totalEntries)
-	for _, conv := range cache.Conversations {
-		convSource := normalizeSource(conv.AppSource)
-		for i, raw := range conv.Entries {
-			entry := ParsedEntry{ResponseID: raw.ResponseID, RecordID: raw.RecordID, ConversationID: conv.ConversationID,
-				AppSource: raw.AppSource, RawModelID: raw.RawModelID, RawDisplayName: raw.RawDisplayName,
-				IdentityUncertain: raw.IdentityUncertain || raw.IdentityConflict, UsageIncomplete: raw.UsageIncomplete || raw.UsageConflict, TimeEstimated: raw.TimeEstimated,
-				UsageConflict: raw.UsageConflict, IdentityConflict: raw.IdentityConflict, ObservedModelID: raw.ObservedModelID,
-				Input: raw.Input, Output: raw.Output, CacheRead: raw.CacheRead, CacheWrite: raw.CacheWrite,
-				Reasoning: raw.Reasoning, Unattributed: raw.Unattributed, TotalTokens: raw.TotalTokens,
-				FirstTokenMs: raw.FirstTokenMs, StreamDurationMs: raw.StreamDurationMs,
-				EpochMillis: raw.EpochMillis, Timestamp: raw.Timestamp, conversationTitle: conv.Title}
-			if entry.AppSource == "" {
-				entry.AppSource = convSource
-			} else {
-				entry.AppSource = normalizeSource(entry.AppSource)
+	// 兼容 version 位于 conversations 之后的旧文件。
+	if meta.Version < usageDiskCacheVersion {
+		for i := range entries {
+			entries[i].UsageIncomplete = true
+		}
+	}
+	return meta, entries, count, nil
+}
+
+func (r *UsageRepository) appendUsageEntries(entries []ParsedEntry, conv RawConversation) []ParsedEntry {
+	convSource := normalizeSource(conv.AppSource)
+	for i, raw := range conv.Entries {
+		entry := ParsedEntry{ResponseID: raw.ResponseID, RecordID: raw.RecordID, ConversationID: conv.ConversationID,
+			AppSource: raw.AppSource, RawModelID: raw.RawModelID, RawDisplayName: raw.RawDisplayName,
+			IdentityUncertain: raw.IdentityUncertain || raw.IdentityConflict, UsageIncomplete: raw.UsageIncomplete || raw.UsageConflict, TimeEstimated: raw.TimeEstimated,
+			UsageConflict: raw.UsageConflict, IdentityConflict: raw.IdentityConflict, ObservedModelID: raw.ObservedModelID,
+			Input: raw.Input, Output: raw.Output, CacheRead: raw.CacheRead, CacheWrite: raw.CacheWrite,
+			Reasoning: raw.Reasoning, Unattributed: raw.Unattributed, TotalTokens: raw.TotalTokens,
+			FirstTokenMs: raw.FirstTokenMs, StreamDurationMs: raw.StreamDurationMs,
+			EpochMillis: raw.EpochMillis, Timestamp: raw.Timestamp, conversationTitle: conv.Title}
+		if entry.AppSource == "" {
+			entry.AppSource = convSource
+		} else {
+			entry.AppSource = normalizeSource(entry.AppSource)
+		}
+		if entry.RecordID == "" {
+			entry.RecordID = fmt.Sprintf("%s:%s:cache:%d", entry.AppSource, conv.ConversationID, i)
+		}
+		if entry.EpochMillis <= 0 {
+			if t, err := time.Parse(time.RFC3339Nano, entry.Timestamp); err == nil {
+				entry.EpochMillis = t.UnixMilli()
 			}
-			if entry.RecordID == "" {
-				entry.RecordID = fmt.Sprintf("%s:%s:cache:%d", entry.AppSource, conv.ConversationID, i)
+		}
+		if entry.EpochMillis <= 0 {
+			entry.TimeEstimated = true
+		}
+		if raw.ModelObservation != nil {
+			obs := raw.ModelObservation
+			if entry.RawModelID == "" {
+				entry.RawModelID = store.FirstUsageString(obs.ResponseModelID, obs.RuntimeModelID, obs.RequestedModelID)
 			}
-			if entry.EpochMillis <= 0 {
-				if t, err := time.Parse(time.RFC3339Nano, entry.Timestamp); err == nil {
-					entry.EpochMillis = t.UnixMilli()
-				}
+			if entry.RawDisplayName == "" {
+				entry.RawDisplayName = store.FirstUsageString(obs.DisplayName)
 			}
-			if entry.EpochMillis <= 0 {
-				entry.TimeEstimated = true
-			}
-			if raw.ModelObservation != nil {
-				obs := raw.ModelObservation
-				if entry.RawModelID == "" {
-					entry.RawModelID = store.FirstUsageString(obs.ResponseModelID, obs.RuntimeModelID, obs.RequestedModelID)
-				}
-				if entry.RawDisplayName == "" {
-					entry.RawDisplayName = store.FirstUsageString(obs.DisplayName)
-				}
-				if entry.RawModelID == "" && obs.CanonicalModelID != nil {
-					entry.ModelID = *obs.CanonicalModelID
-					entry.IdentityUncertain = true
-				}
-			}
-			if entry.RawModelID != "" {
-				r.applyCachedRawModelIdentity(&entry)
-			} else {
-				if entry.ModelID == "" || entry.ModelID == "unknown" {
-					info := r.identities.ResolveModelIdentity("")
-					entry.ModelID, entry.DisplayName = info.CanonicalID, info.DisplayName
-				} else {
-					entry.ModelID = "unresolved:" + strings.TrimPrefix(entry.ModelID, "unresolved:")
-					entry.DisplayName = entry.ModelID
-				}
+			if entry.RawModelID == "" && obs.CanonicalModelID != nil {
+				entry.ModelID = *obs.CanonicalModelID
 				entry.IdentityUncertain = true
 			}
-			if cache.Version < usageDiskCacheVersion {
-				entry.UsageIncomplete = true
-			}
-			normalizeUsageCounts(&entry)
-			entries = append(entries, entry)
 		}
+		if entry.RawModelID != "" {
+			entry.diskUncertain = entry.IdentityUncertain
+			r.applyCachedRawModelIdentity(&entry)
+		} else {
+			if entry.ModelID == "" || entry.ModelID == "unknown" {
+				info := r.identities.ResolveModelIdentity("")
+				entry.ModelID, entry.DisplayName = info.CanonicalID, info.DisplayName
+			} else {
+				entry.ModelID = "unresolved:" + strings.TrimPrefix(entry.ModelID, "unresolved:")
+				entry.DisplayName = entry.ModelID
+			}
+			entry.IdentityUncertain = true
+		}
+		normalizeUsageCounts(&entry)
+		entries = append(entries, entry)
 	}
 	return entries
 }

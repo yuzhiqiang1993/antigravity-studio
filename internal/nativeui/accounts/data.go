@@ -3,6 +3,7 @@ package accounts
 import (
 	"cmp"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -93,7 +94,7 @@ func currentLogins(emails map[string]string, hosts []model.HostDetailedStatus) m
 	return out
 }
 
-func readSnapshot(svc *service.StudioService) *snapshot {
+func readSnapshot(svc *service.StudioService, previous *snapshot) *snapshot {
 	cfg := svc.GetConfig()
 	d := &snapshot{revision: cfg.ConfigRevision, relay: cfg.AccountPoolRelayConfig, developer: cfg.DeveloperMode,
 		refresh: refreshConfig{cfg.QuotaAutoRefreshEnabled, cfg.QuotaBackgroundAutoRefreshEnabled == nil || *cfg.QuotaBackgroundAutoRefreshEnabled,
@@ -117,19 +118,16 @@ func readSnapshot(svc *service.StudioService) *snapshot {
 	for _, id := range d.relay.ExcludedAccountIDs {
 		excluded[norm(id)] = true
 	}
-	for _, acc := range svc.GetAccounts() {
+	accounts := svc.GetAccounts()
+	d.accounts = make([]*entry, 0, len(accounts))
+	for _, acc := range accounts {
 		email := norm(acc.Profile.Email)
 		e := &entry{AccountInfo: acc, login: logins[email]}
 		delete(logins, email)
 		if q, ok := quotas[acc.ID]; ok {
 			e.quota = &q
 		}
-		e.issue = anomaly(acc, e.quota)
-		e.tier, e.tierLabel = tier(e)
-		e.inPool = !excluded[norm(acc.ID)] && !excluded[email] && e.issue == ""
-		e.windows[0] = familyWindows(e.quota, gemini, d.relay.CandidateMinPercent)
-		e.windows[1] = familyWindows(e.quota, claude, d.relay.CandidateMinPercent)
-		e.hasClaude = claudeScope(e)
+		e = d.prepareEntry(previous, e, excluded[norm(acc.ID)] || excluded[email])
 		if e.hasClaude {
 			d.claudeCount++
 		}
@@ -157,7 +155,33 @@ func readSnapshot(svc *service.StudioService) *snapshot {
 		}
 	}
 	slices.Sort(d.tags)
+	if previous != nil && slices.Equal(previous.accounts, d.accounts) {
+		d.accounts = previous.accounts
+		if reflect.DeepEqual(previous, d) {
+			return previous
+		}
+	}
 	return d
+}
+
+// 账号和额度快照发布后只读。先核对输入，未变化的行可跳过额度计算并保留原卡片。
+func (d *snapshot) prepareEntry(previous *snapshot, e *entry, excluded bool) *entry {
+	i := len(d.accounts)
+	if previous != nil && i < len(previous.accounts) && previous.developer == d.developer &&
+		previous.relay.CandidateMinPercent == d.relay.CandidateMinPercent {
+		old := previous.accounts[i]
+		if old.ID == e.ID && old.login == e.login && old.inPool == (!excluded && old.issue == "") &&
+			reflect.DeepEqual(&old.AccountInfo, &e.AccountInfo) && reflect.DeepEqual(old.quota, e.quota) {
+			return old
+		}
+	}
+	e.issue = anomaly(e.AccountInfo, e.quota)
+	e.tier, e.tierLabel = tier(e)
+	e.inPool = !excluded && e.issue == ""
+	e.windows[0] = familyWindows(e.quota, gemini, d.relay.CandidateMinPercent)
+	e.windows[1] = familyWindows(e.quota, claude, d.relay.CandidateMinPercent)
+	e.hasClaude = claudeScope(e)
+	return e
 }
 
 func expiredCredential(a model.AccountInfo, q *model.AccountQuotaSnapshot) bool {

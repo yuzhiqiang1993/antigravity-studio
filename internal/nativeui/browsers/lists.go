@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/browser"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -239,15 +241,44 @@ func (b *screen) clearCache(id, name string) {
 
 func (b *screen) deleteBanner(m model.ManagedBrowserProfileView, name string, deleting *ui.Signal[string]) {
 	title := b.T("browserConfirmDeleteTitle", "name", name)
-	detail := b.T("browserConfirmDeleteDesc", "size", sizeText(m.DiskBytes))
+	recheck := !m.IsExternalDir && !m.IsRunning && ui.Current().Now().Sub(b.measuredAt) >= 5*time.Second
+	ready := ui.NewSignal(!recheck)
+	size := ui.NewSignal(m.DiskBytes)
 	if m.IsExternalDir {
-		title, detail = join(b.T("browserActionRemoveRef"), name), b.T("browserConfirmRemoveExternalDesc")
+		title = join(b.T("browserActionRemoveRef"), name)
+	} else if recheck {
+		// 删除确认只复核选中目录，收起确认条或隐藏窗口即取消。
+		ui.Watch(ui.Current().WindowHidden().Get, func(hidden, _ bool) {
+			if hidden || ready.Peek() {
+				return
+			}
+			scope := b.Child()
+			var bytes int64
+			scope.Load("delete-size", func() (err error) {
+				bytes, err = browser.ComputeDirSizeContext(scope.Ctx, m.DirectoryPath)
+				return err
+			}, func(err error) {
+				if err != nil {
+					b.Error(err)
+					return
+				}
+				size.Set(bytes)
+				ready.Set(true)
+			})
+		})
 	}
-	if m.IsRunning {
-		detail = b.T("browserConfirmDeleteRunning")
-	}
-	if len(m.BoundAccountIDs) > 0 {
-		detail = join(detail, b.T("browserBoundCount", "count", strconv.Itoa(len(m.BoundAccountIDs))))
+	detail := func() string {
+		text := b.T("browserConfirmDeleteDesc", "size", sizeText(size.Get()))
+		if m.IsExternalDir {
+			text = b.T("browserConfirmRemoveExternalDesc")
+		}
+		if m.IsRunning {
+			text = b.T("browserConfirmDeleteRunning")
+		}
+		if len(m.BoundAccountIDs) > 0 {
+			text = join(text, b.T("browserBoundCount", "count", strconv.Itoa(len(m.BoundAccountIDs))))
+		}
+		return text
 	}
 	ui.Row().Style(s.Wrap(true), s.Gap(8), s.Padding(8, 12), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Danger.Alpha(.35)), s.Background(s.LightDark(s.Hex("#fdecec"), s.Hex("#3b1215")).Alpha(.36))).Children(func() {
 		ui.Column().Style(flex, s.MinWidth(s.Percent(40)), s.Gap(2)).Children(func() {
@@ -263,7 +294,7 @@ func (b *screen) deleteBanner(m model.ManagedBrowserProfileView, name string, de
 		if m.IsExternalDir {
 			label = b.T("browserActionRemoveRef")
 		}
-		action(label, s.Of(s.Background(s.Palette.Danger), s.TextColor(s.Hex("#fff")), s.Hover(s.Opacity(.94)), s.Pressed(s.Opacity(.88))), nil).Label(b.T("commonConfirm")).Style(xs).Disabled(b.busy).OnClick(func() {
+		action(label, s.Of(s.Background(s.Palette.Danger), s.TextColor(s.Hex("#fff")), s.Hover(s.Opacity(.94)), s.Pressed(s.Opacity(.88))), nil).Label(b.T("commonConfirm")).Style(xs).Disabled(func() bool { return !ready.Get() || b.busy() }).OnClick(func() {
 			svc, id := b.Svc, m.ID
 			b.write(func() error { return svc.DeleteManagedBrowserProfile(id) }, func() { deleting.Set(""); b.Toast(b.T("browserToastDeleted", "name", name)) })
 		})

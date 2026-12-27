@@ -28,10 +28,12 @@ type browserInfo struct {
 }
 
 func (e *editor) loadBrowsers() {
-	svc := e.Svc
 	var info browserInfo
 	e.Load("settings.browsers", func() error {
-		snapshot := svc.ListBrowserEnvironment()
+		snapshot, err := e.BrowserChoices()
+		if err != nil {
+			return err
+		}
 		info = browserInfo{selected: snapshot.DefaultTarget, targets: make(map[string]model.BrowserLaunchTarget), detail: make(map[string]string), managed: len(snapshot.ManagedProfiles), system: len(snapshot.SystemProfiles)}
 		if !e.Private {
 			info.urls = snapshot.LaunchURLs

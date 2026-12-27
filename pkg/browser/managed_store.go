@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -200,11 +201,23 @@ func ClearManagedProfileCacheAt(dir string) (int64, error) {
 
 // ComputeDirSize 统计目录总字节数，跳过符号链接并忽略瞬时不可读文件。
 func ComputeDirSize(dir string) int64 {
+	total, _ := ComputeDirSizeContext(context.Background(), dir)
+	return total
+}
+
+// ComputeDirSizeContext 及时结束已关闭原生窗口的扫描，不把取消时的部分结果当作目录大小。
+func ComputeDirSizeContext(ctx context.Context, dir string) (int64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	if !fileOrDirExists(dir) {
-		return 0
+		return 0, nil
 	}
 	var total int64
 	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return filepath.SkipAll
+		}
 		if err != nil {
 			return nil
 		}
@@ -222,5 +235,8 @@ func ComputeDirSize(dir string) int64 {
 		}
 		return nil
 	})
-	return total
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	return total, nil
 }
