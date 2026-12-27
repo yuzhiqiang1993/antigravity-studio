@@ -96,6 +96,25 @@ func TestSVGRasterImageComposite(t *testing.T) {
 	if decodePreview(dataURL, 160, false, false).source == nil {
 		t.Fatal("decodePreview 应返回合成后的位图源")
 	}
+
+	// 位图背景必须保留独立像素，不能被后面移动的分组覆盖。
+	raw := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40">
+	<style>.dot{animation:move 2s linear infinite}@keyframes move{from{transform:translateX(0)}to{transform:translateX(40px)}}</style>
+	<image href="data:image/png;base64,` + encoded + `" width="80" height="40"/>
+	<g class="dot"><rect x="8" y="4" width="8" height="8" fill="#0000ff"/></g></svg>`
+	art := decodeArt("data:image/svg+xml;base64,"+base64.StdEncoding.EncodeToString([]byte(raw)), 160, true)
+	if art.motion == nil {
+		t.Fatal("含内嵌图片的 SVG 未生成动画")
+	}
+	tt := ui.NewTester(func() { art.motion.CoverView().Style(s.Width(s.Fill), s.Height(s.Fill)) }, 160, 80)
+	defer tt.Close()
+	tt.Frame()
+	before := tt.Image()
+	tt.Advance(time.Second)
+	after := tt.Image()
+	if before.RGBAAt(20, 16).B < 200 || after.RGBAAt(20, 16).R < 180 || after.RGBAAt(60, 16).B < 200 || after.RGBAAt(140, 16).G < 180 {
+		t.Fatal("移动图层或静态背景未正确显示")
+	}
 }
 
 // 只挂载内存视图，不构造服务或访问宿主目录。
@@ -355,5 +374,53 @@ func TestGalleryLoadRecovery(t *testing.T) {
 	}
 	if reads := tt.Untracked(); len(reads) > 0 {
 		t.Errorf("未跟踪读取 %v", reads)
+	}
+}
+
+func TestAnimatedSVGClipsSpriteBeforeMovingAndFlipping(t *testing.T) {
+	// 用两行两列不同颜色模拟划水和变姿势。第二行左右异色，便于核对转身。
+	sheet := image.NewRGBA(image.Rect(0, 0, 32, 32))
+	for y := range 32 {
+		for x := range 32 {
+			col := color.RGBA{R: 255, A: 255}
+			if x >= 16 {
+				col = color.RGBA{G: 255, A: 255}
+			}
+			if y >= 16 && x < 8 {
+				col = color.RGBA{B: 255, A: 255}
+			}
+			sheet.SetRGBA(x, y, col)
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, sheet); err != nil {
+		t.Fatal(err)
+	}
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40"><style>
+	.swim{animation:swim 4s linear infinite} @keyframes swim{from{transform:translateX(0)}to{transform:translateX(40px)}}
+	.face{animation:face 4s steps(1,end) infinite} @keyframes face{0%,90%{transform:scaleX(1)}49%{transform:scaleX(-1)}}
+	.row{animation:row 4s steps(1,end) infinite} @keyframes row{0%{transform:translateY(0)}50%{transform:translateY(-16px)}}
+	.step{animation:step 1s steps(2,end) infinite} @keyframes step{to{transform:translateX(-32px)}}
+	</style><defs><clipPath id="cell"><path d="M0 0h16v16H0z"/></clipPath></defs>
+	<g transform="translate(20 20)"><g class="swim"><g class="face"><g transform="translate(-8 -8)">
+	<g clip-path="url(#cell)"><g class="row"><g class="step"><image width="32" height="32" href="data:image/png;base64,` + base64.StdEncoding.EncodeToString(buf.Bytes()) + `"/></g></g></g></g></g></g></g></svg>`
+	motion := previewMotion([]byte(svg), 100, true)
+	if motion == nil {
+		t.Fatal("精灵图未生成动画")
+	}
+	tt := ui.NewTester(func() { motion.CoverView().Style(s.Width(s.Fill), s.Height(s.Fill)) }, 100, 40)
+	defer tt.Close()
+	tt.Frame()
+	if p := tt.Image().RGBAAt(17, 20); p.R != 255 || p.G != 0 {
+		t.Fatalf("第一帧错误 %v", p)
+	}
+	tt.Advance(750 * time.Millisecond)
+	if p := tt.Image().RGBAAt(24, 20); p.G != 255 || p.R != 0 {
+		t.Fatalf("移动时未切换列 %v", p)
+	}
+	tt.Advance(1500 * time.Millisecond)
+	img := tt.Image()
+	if a, b := img.RGBAAt(39, 20), img.RGBAAt(47, 20); a.R != 255 || a.G != 0 || b.B != 255 || b.R != 0 {
+		t.Fatalf("未同时完成换行和翻转 %v %v", a, b)
 	}
 }

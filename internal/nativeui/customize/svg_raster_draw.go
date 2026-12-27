@@ -4,17 +4,46 @@ import (
 	"bytes"
 	"encoding/base64"
 	"image"
+	"image/draw"
 	"math"
 	"strings"
+	"sync"
 )
 
-func decodeEmbeddedRasterCached(href string, cache map[string]*image.RGBA) *image.RGBA {
-	if cached, ok := cache[href]; ok {
-		return cached
+// 多层 SVG 可含数十张独立 AVIF。限制并行解码数量，绘制仍严格按文档顺序。
+func decodeRasterLayers(ops []svgRasterOp) map[string]*image.RGBA {
+	cache := make(map[string]*image.RGBA)
+	var pending []string
+	for _, op := range ops {
+		href := op.def.href
+		if _, ok := cache[href]; !ok {
+			cache[href] = nil
+			pending = append(pending, href)
+		}
 	}
-	img := decodeEmbeddedRaster(href)
-	cache[href] = img
-	return img
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	budget := 32 << 20
+	for i := range min(4, len(pending)) {
+		wg.Go(func() {
+			for j := i; j < len(pending); j += 4 {
+				href := pending[j]
+				img := decodeEmbeddedRaster(href)
+				mu.Lock()
+				if img != nil {
+					budget -= len(img.Pix) / 4
+					if budget < 0 {
+						mu.Unlock()
+						return
+					}
+					cache[href] = img
+				}
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	return cache
 }
 
 func decodeEmbeddedRaster(href string) *image.RGBA {
@@ -41,11 +70,7 @@ func decodeEmbeddedRaster(href string) *image.RGBA {
 	}
 	b := decoded.Bounds()
 	out := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-	for y := 0; y < b.Dy(); y++ {
-		for x := 0; x < b.Dx(); x++ {
-			out.Set(x, y, decoded.At(b.Min.X+x, b.Min.Y+y))
-		}
-	}
+	draw.Draw(out, out.Bounds(), decoded, b.Min, draw.Src)
 	return out
 }
 

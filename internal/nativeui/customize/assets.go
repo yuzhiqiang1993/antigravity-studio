@@ -43,7 +43,7 @@ func rasterOK(raw []byte, mime string) bool {
 	return err == nil && (mime == "" || mime == "image/"+format) && (format == "png" || format == "jpeg" || format == "webp") && cfg.Width > 0 && cfg.Height > 0 && cfg.Width <= 32768 && cfg.Height <= 32768 && int64(cfg.Width)*int64(cfg.Height) <= 32<<20
 }
 
-// 动画只由工坊请求。主题服务已校验内联壁纸，拖入图片只接受位图。
+// 主题服务已校验内联壁纸，拖入图片只接受位图。
 func decodeArt(data string, maxSide int, pixel bool) artwork {
 	return decodePreview(data, maxSide, pixel, true)
 }
@@ -55,7 +55,12 @@ func decodePreview(data string, maxSide int, pixel, animate bool) artwork {
 			return artwork{}
 		}
 		if composite, ok := renderSVGWithRasterImages(raw, maxSide, pixel); ok {
-			return artwork{source: composite}
+			art := artwork{source: composite}
+			if animate && bytes.Contains(raw, []byte("@keyframes")) {
+				art.motion = previewMotion(raw, min(maxSide, 1080), pixel)
+				art.unsupported = []string{"@keyframes"}
+			}
+			return art
 		}
 		svg, err := ui.ParseSVG(raw)
 		if err != nil {
@@ -66,7 +71,7 @@ func decodePreview(data string, maxSide int, pixel, animate bool) artwork {
 		}
 		art := artwork{source: svg, unsupported: svg.Unsupported()}
 		if animate && bytes.Contains(raw, []byte("@keyframes")) {
-			art.motion = kit.ParseWallpaperMotion(raw, min(480, maxSide), pixel)
+			art.motion = previewMotion(raw, min(1080, maxSide), pixel)
 			if art.motion != nil {
 				art.unsupported = slices.DeleteFunc(slices.Clone(art.unsupported), func(name string) bool {
 					return name == "@keyframes" || strings.Join(strings.Fields(name), "") == "@media(prefers-reduced-motion:reduce)"
@@ -126,24 +131,18 @@ func (e *workbench) wallpaper(spec *model.ThemeWallpaperSpec, mode string, stron
 	if art == nil {
 		return e.T("commonLoading")
 	}
-	var note string
-	if len(art.unsupported) > 0 {
-		note = "⚠ SVG · " + strings.Join(art.unsupported, ", ")
-	}
 	if art.source == nil {
 		ext := strings.ToUpper(strings.TrimPrefix(filepath.Ext(spec.Src), "."))
 		if ext != "WEBP" && ext != "JPG" && ext != "JPEG" && ext != "PNG" && ext != "SVG" {
 			ext = ""
 		}
-		return strings.TrimSpace(e.T("themeImgDecodeFailed") + " " + ext + " " + note)
+		return strings.TrimSpace(e.T("themeImgDecodeFailed") + " " + ext)
 	}
 	// 壁纸面板中的预览缩略图保持静止，场景画布才需要持续绘制。
-	if art.motion != nil {
+	ui.Show(func() bool { return art.motion != nil && !ui.Current().Preferences().ReduceMotion }, func() {
 		art.motion.View(fit).Style(layer, s.Opacity(wallOpacity(*spec, strong)))
-		return note
-	}
-	drawStaticWallpaper(art, spec, mode, strong, fit, alignTop)
-	return note
+	}, func() { drawStaticWallpaper(art, spec, mode, strong, fit, alignTop) })
+	return ""
 }
 
 func drawStaticWallpaper(art *artwork, spec *model.ThemeWallpaperSpec, mode string, strong bool, fit ui.Fit, alignTop bool) {
@@ -172,6 +171,6 @@ func (e *workbench) imageWarning(art *artwork) {
 	case art.source == nil:
 		ui.Text(e.T("themeImgDecodeFailed")).Style(s.TextColor(s.Palette.Warning))
 	case len(art.unsupported) > 0:
-		ui.Text("⚠ SVG · "+strings.Join(art.unsupported, ", ")).Style(s.TextColor(s.Palette.Warning), s.MaxLines(3))
+		ui.Text(e.T("themePreviewSimplifiedSVG")).Style(kit.MutedStyle, s.MaxLines(3)).Tooltip(strings.Join(art.unsupported, ", "))
 	}
 }

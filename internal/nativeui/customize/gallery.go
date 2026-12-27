@@ -28,6 +28,7 @@ type gallery struct {
 	local                                        *ui.Signal[*model.ThemeCatalogSnapshot]
 	cloud                                        *ui.Signal[*model.CommunityThemeCatalog]
 	loading, fetching, opening                   *ui.Signal[bool]
+	autoplay                                     *ui.Signal[bool]
 	editor                                       *ui.Signal[*workbench]
 	apply                                        *ui.Signal[*card]
 	tab, page                                    *ui.Signal[int]
@@ -40,7 +41,7 @@ type gallery struct {
 	openSequence                                 uint64
 	openingCard                                  card
 	scroll                                       ui.Element
-	covers                                       map[string]*ui.Signal[ui.ImageSource]
+	covers                                       map[string]*coverJob
 	coverQueue                                   []*coverJob
 	activeCovers                                 int
 	coverSequence                                uint64
@@ -78,8 +79,9 @@ func View(p *kit.Page) {
 
 func newGallery(p *kit.Page) *gallery {
 	return &gallery{
-		Page: p, covers: make(map[string]*ui.Signal[ui.ImageSource]), local: ui.NewSignal(&model.ThemeCatalogSnapshot{}), cloud: ui.NewSignal(&model.CommunityThemeCatalog{}),
-		loading: ui.NewSignal(true), fetching: ui.NewSignal(true), opening: ui.NewSignal(false),
+		Page: p, covers: make(map[string]*coverJob), local: ui.NewSignal(&model.ThemeCatalogSnapshot{}), cloud: ui.NewSignal(&model.CommunityThemeCatalog{}),
+		autoplay: ui.NewSignal(p.Prefs.ThemePreviewAutoplay),
+		loading:  ui.NewSignal(true), fetching: ui.NewSignal(true), opening: ui.NewSignal(false),
 		editor: ui.NewSignal[*workbench](nil), apply: ui.NewSignal[*card](nil),
 		tab: ui.NewSignal(discover), page: ui.NewSignal(1), query: ui.NewSignal(""), author: ui.NewSignal(""),
 		status: ui.NewSignal("commonAll"), sort: ui.NewSignal("hostThemeSortPopular"),
@@ -105,7 +107,7 @@ func (g *gallery) reload(force bool) {
 			return
 		}
 		for key := range g.covers {
-			if !strings.HasPrefix(key, community+":") || force {
+			if !strings.HasPrefix(key, community+":") {
 				delete(g.covers, key)
 			}
 		}

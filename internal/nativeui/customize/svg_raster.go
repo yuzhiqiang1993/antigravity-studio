@@ -2,14 +2,17 @@ package customize
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/xml"
 	"fmt"
 	"image"
 	"io"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 )
 
 const (
@@ -19,6 +22,8 @@ const (
 
 type svgStackFrame struct {
 	name      string
+	classes   string
+	clips     bool
 	ctm       aff2d
 	vw, vh    float64
 	opacity   float64
@@ -39,6 +44,8 @@ type svgParseResult struct {
 	ops         []svgRasterOp
 	vectorSpans []svgByteSpan
 	imageSpans  []svgByteSpan
+	groups      []motionGroup
+	sprites     map[int]spriteMotion
 }
 
 // renderSVGWithRasterImages 将含内嵌位图 <image>（PNG/JPEG/WebP/AVIF）的 SVG 按文档层叠顺序合成为位图。
@@ -58,7 +65,7 @@ func compositeSVGRasterImage(raw []byte, maxSide int, pixel bool) (*image.RGBA, 
 	if !hasEmbeddedRasterImage(raw) || maxSide < 16 {
 		return nil, false, false
 	}
-	parsed := parseSVGRasterScene(raw, pixel)
+	parsed := parseSVGRasterScene(raw, pixel, false)
 	if len(parsed.ops) == 0 {
 		return nil, false, false
 	}
@@ -75,8 +82,16 @@ func compositeSVGRasterImage(raw []byte, maxSide int, pixel bool) (*image.RGBA, 
 		f: -parsed.rootVB.y0 * float64(outH) / vbH,
 	}
 
-	batches := planCompositeStages(parsed)
-	imgCache := map[string]*image.RGBA{}
+	drawnAny := drawRasterStages(dst, raw, parsed, parsed, rootToPx, decodeRasterLayers(parsed.ops))
+	if !drawnAny {
+		return nil, false, false
+	}
+	return dst, parsed.pixelated, true
+}
+
+func drawRasterStages(dst *image.RGBA, raw []byte, parsed, part svgParseResult, rootToPx aff2d, imgCache map[string]*image.RGBA) bool {
+	outW, outH := dst.Bounds().Dx(), dst.Bounds().Dy()
+	batches := planCompositeStages(part)
 	drawnAny := false
 	for _, stage := range batches {
 		if len(stage.vectors) > 0 {
@@ -85,7 +100,7 @@ func compositeSVGRasterImage(raw []byte, maxSide int, pixel bool) (*image.RGBA, 
 			}
 		}
 		for _, op := range stage.images {
-			src := decodeEmbeddedRasterCached(op.def.href, imgCache)
+			src := imgCache[op.def.href]
 			if src == nil {
 				continue
 			}
@@ -93,10 +108,7 @@ func compositeSVGRasterImage(raw []byte, maxSide int, pixel bool) (*image.RGBA, 
 			drawnAny = true
 		}
 	}
-	if !drawnAny {
-		return nil, false, false
-	}
-	return dst, parsed.pixelated, true
+	return drawnAny
 }
 
 func targetRasterSize(vbW, vbH float64, maxSide int, pixelated bool) (int, int) {
@@ -113,7 +125,7 @@ func targetRasterSize(vbW, vbH float64, maxSide int, pixelated bool) (int, int) 
 	return w, h
 }
 
-func parseSVGRasterScene(raw []byte, pixel bool) svgParseResult {
+func parseSVGRasterScene(raw []byte, pixel, animate bool) svgParseResult {
 	rootVB, rootHasVB, rootTagEnd := inferRootViewBox(raw)
 	res := svgParseResult{rootVB: rootVB, rootHasVB: rootHasVB, rootTagEnd: rootTagEnd, pixelated: pixel}
 
@@ -122,6 +134,10 @@ func parseSVGRasterScene(raw []byte, pixel bool) svgParseResult {
 	hints := parseCSSMotionHints(cssBuf, classOpacity)
 	res.pixelated = res.pixelated || cssPixel
 	res.motion = hints
+	var motion motionParser
+	if animate {
+		motion.lookup = kit.PreviewPoses(cssBuf)
+	}
 
 	clipBoxes := map[string]rectF{}
 	defImages := map[string]svgImageDef{}
@@ -139,7 +155,17 @@ func parseSVGRasterScene(raw []byte, pixel bool) svgParseResult {
 			if len(stack) > 0 {
 				parent = stack[len(stack)-1]
 			}
+			if animate && !parent.inDefs && len(stack) > 0 {
+				motion.start(t, start, len(stack), parent.ctm, &res)
+			}
 			frame := enterSVGElement(t, start, len(stack) == 0, parent, rootVB, clipBoxes, hints)
+			if animate && !frame.inDefs {
+				frame.classes, _ = svgAttr(t.Attr, "class")
+				_, frame.clips = svgAttr(t.Attr, "clip-path")
+				if frame.name == "image" && frame.clip != nil {
+					motion.sprite(stack, frame, &res)
+				}
+			}
 			if frame.inClip != "" && !frame.inDefs {
 				if b, ok := parseClipPathBox(t.Name.Local, t.Attr); ok {
 					clipBoxes[frame.inClip] = b
@@ -157,6 +183,10 @@ func parseSVGRasterScene(raw []byte, pixel bool) svgParseResult {
 			frame := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
 			end := int(d.InputOffset())
+			if animate && motion.depth != 0 && motion.depth == len(stack) {
+				res.groups[len(res.groups)-1].end = end
+				motion.depth = 0
+			}
 			handleSVGEndElement(raw, frame, end, clipBoxes, defImages, classOpacity, &res)
 		}
 	}
@@ -459,21 +489,23 @@ func rasterizeVectorSegment(raw []byte, parsed svgParseResult, keep []svgByteSpa
 	for _, sp := range keep {
 		keepSet[sp.start] = true
 	}
-	// 拷贝原文档并把所有内嵌位图及不属于本段的矢量元素替换为空格，保留完整 defs/style/分组变换。
-	buf := bytes.Clone(raw)
-	blank := func(sp svgByteSpan) {
-		for i := sp.start; i < sp.end && i < len(buf); i++ {
-			buf[i] = ' '
-		}
-	}
-	for _, sp := range parsed.imageSpans {
-		blank(sp)
-	}
+	// 不把大段 Base64 复制到每一层，只保留该层矢量及其父级变换。
+	skip := slices.Clone(parsed.imageSpans)
 	for _, sp := range parsed.vectorSpans {
 		if !keepSet[sp.start] {
-			blank(sp)
+			skip = append(skip, sp)
 		}
 	}
+	slices.SortFunc(skip, func(a, b svgByteSpan) int { return cmp.Compare(a.start, b.start) })
+	var buf []byte
+	pos := 0
+	for _, sp := range skip {
+		if sp.start >= pos {
+			buf = append(buf, raw[pos:sp.start]...)
+		}
+		pos = max(pos, sp.end)
+	}
+	buf = append(buf, raw[pos:]...)
 	if !parsed.rootHasVB && parsed.rootTagEnd > 1 && parsed.rootTagEnd <= len(buf) {
 		inject := fmt.Sprintf(` viewBox="0 0 %g %g"`, parsed.rootVB.x1-parsed.rootVB.x0, parsed.rootVB.y1-parsed.rootVB.y0)
 		pos := parsed.rootTagEnd - 1

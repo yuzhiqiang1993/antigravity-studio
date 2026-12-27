@@ -3,6 +3,7 @@
 package customize
 
 import (
+	"crypto/sha256"
 	"image"
 	"runtime"
 	"structs"
@@ -74,11 +75,47 @@ func loadDarwinImageIO() bool {
 	return darwinImgIO.ok
 }
 
-// decodePlatformRaster 通过 macOS 原生 ImageIO 解码 Go 标准库未内置的格式（如 AVIF）。
+// 静态封面、悬停预览和工坊共用只读像素，限制缓存总大小及条目数。
+var imageIOCache = struct {
+	sync.Mutex
+	images map[[32]byte]*image.RGBA
+	bytes  int
+}{images: make(map[[32]byte]*image.RGBA)}
+
 func decodePlatformRaster(raw []byte) image.Image {
 	if len(raw) == 0 || !loadDarwinImageIO() {
 		return nil
 	}
+	key := sha256.Sum256(raw)
+	imageIOCache.Lock()
+	cached := imageIOCache.images[key]
+	imageIOCache.Unlock()
+	if cached != nil {
+		return cached
+	}
+	out := decodeImageIO(raw)
+	if out == nil {
+		return nil
+	}
+	const budget = 20 << 20
+	if len(out.Pix) <= budget {
+		imageIOCache.Lock()
+		defer imageIOCache.Unlock()
+		if existing := imageIOCache.images[key]; existing != nil {
+			return existing
+		}
+		if len(imageIOCache.images) >= 256 || imageIOCache.bytes+len(out.Pix) > budget {
+			clear(imageIOCache.images)
+			imageIOCache.bytes = 0
+		}
+		imageIOCache.images[key] = out
+		imageIOCache.bytes += len(out.Pix)
+	}
+	return out
+}
+
+// 通过 macOS 原生 ImageIO 解码 Go 标准库未内置的格式（如 AVIF）。
+func decodeImageIO(raw []byte) *image.RGBA {
 	cfData := darwinImgIO.cfDataCreate(0, unsafe.Pointer(&raw[0]), len(raw))
 	runtime.KeepAlive(raw)
 	if cfData == 0 {

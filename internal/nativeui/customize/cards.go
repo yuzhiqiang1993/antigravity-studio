@@ -167,18 +167,10 @@ func coverPalette(c card) coverColors {
 func (g *gallery) cover(c card) {
 	p := coverPalette(c)
 	box := ui.Column().Style(s.Height(176), s.NoShrink(true), s.Width(s.Fill), s.Background(p.bg), s.Overflow(s.Clip), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.55)))
-	pic := g.thumbnail(c)
-	if pic == nil && c.Source == community && c.HasWallpaper {
-		pic = g.visibleCover(box, c)
-	}
 	box.Children(func() {
 		paletteCover(p)
-		if pic != nil {
-			ui.Show(func() bool { return pic.Get() != nil }, func() {
-				ui.Box().Style(layer, s.Enter(s.Opacity(0)), ui.Animate(&ui.Transition{Opacity: true, Animation: ui.Animation{Duration: 260 * time.Millisecond, Ease: ui.EaseOut}})).Children(func() {
-					ui.Image(pic).Fit(ui.Cover).ObjectPosition(.5, 0).Style(layer, s.Origin(.5, .35), s.GroupHover(s.Scale(1.035)), ui.Animate(&ui.Transition{Pose: true, Animation: ui.Animation{Duration: 560 * time.Millisecond, Ease: standard}}))
-				})
-			})
+		if job := g.thumbnail(c); job != nil && g.Svc != nil {
+			g.showCover(box, job)
 		}
 		ui.Box().Style(layer, ui.GradientFill(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
 			{Color: p.bg.Alpha(0)}, {At: .46, Color: p.bg.Alpha(0)}, {At: .66, Color: p.bg.Alpha(.36)}, {At: .84, Color: p.bg.Alpha(.86)}, {At: 1, Color: p.bg},

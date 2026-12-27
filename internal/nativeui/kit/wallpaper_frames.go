@@ -28,6 +28,7 @@ var (
 type wallStyles struct {
 	classes map[string]string
 	frames  map[string]wallFrames
+	preview bool
 }
 
 type wallLoop struct {
@@ -86,7 +87,7 @@ func wallPair(raw, unit string, limit float32) (float32, float32, bool) {
 }
 
 // 支持单独的平移、旋转、缩放、水平倾斜，或平移后跟其中一种变换。
-func (v *wallValues) transform(raw string) bool {
+func (v *wallValues) transform(raw string, preview bool) bool {
 	for i := 0; i < 2; i++ {
 		name, rest, ok := strings.Cut(raw, "(")
 		if !ok || i != 0 && strings.HasPrefix(name, "translate") {
@@ -120,7 +121,7 @@ func (v *wallValues) transform(raw string) bool {
 		default:
 			return false
 		}
-		if !ok || v[scaleX] < .05 || v[scaleY] < .05 {
+		if !ok || v[scaleX] < .05 && !(preview && v[scaleX] == -1) || v[scaleY] < .05 {
 			return false
 		}
 		raw = strings.TrimSpace(tail)
@@ -148,7 +149,7 @@ func parseWallStyles(raw string) *wallStyles {
 			if !wallClass.MatchString("." + name) {
 				return nil
 			}
-			css.frames[name] = parseWallFrames(block[2])
+			css.frames[name] = parseWallFrames(block[2], false)
 		case wallClass.MatchString(selector):
 			if len(block[2]) > 512 {
 				return nil
@@ -164,8 +165,12 @@ func parseWallStyles(raw string) *wallStyles {
 	return css
 }
 
-func parseWallFrames(raw string) wallFrames {
+func parseWallFrames(raw string, preview bool) wallFrames {
 	var frames wallFrames
+	limit := 16
+	if preview {
+		limit = 64
+	}
 	for raw = strings.TrimSpace(raw); raw != ""; {
 		block := wallBlock.FindStringSubmatch(raw)
 		if block == nil {
@@ -180,7 +185,7 @@ func parseWallFrames(raw string) wallFrames {
 			name, value, _ := strings.Cut(declaration, ":")
 			switch strings.TrimSpace(name) {
 			case "transform":
-				if pose || !v.transform(strings.TrimSpace(value)) {
+				if pose || !v.transform(strings.TrimSpace(value), preview) {
 					return wallFrames{}
 				}
 				pose = true
@@ -190,6 +195,10 @@ func parseWallFrames(raw string) wallFrames {
 				}
 				v[opacityChannel], alpha = wallScalar(value, "", 1)
 				if !alpha || v[opacityChannel] < 0 {
+					return wallFrames{}
+				}
+			case "animation-timing-function":
+				if !preview {
 					return wallFrames{}
 				}
 			default:
@@ -205,7 +214,7 @@ func parseWallFrames(raw string) wallFrames {
 				step = "100%"
 			}
 			t, ok := wallScalar(step, "%", 100)
-			if !ok || t < 0 || max(len(frames.alpha), len(frames.pose)) >= 16 {
+			if !ok || t < 0 || max(len(frames.alpha), len(frames.pose)) >= limit {
 				return wallFrames{}
 			}
 			key := wallKey{t / 100, v}
@@ -218,11 +227,21 @@ func parseWallFrames(raw string) wallFrames {
 		}
 		raw = strings.TrimSpace(raw[len(block[0]):])
 	}
-	for _, keys := range [][]wallKey{frames.pose, frames.alpha} {
+	for _, track := range []*[]wallKey{&frames.pose, &frames.alpha} {
+		keys := *track
 		if len(keys) == 0 {
 			continue
 		}
 		slices.SortFunc(keys, func(a, b wallKey) int { return cmp.Compare(a.at, b.at) })
+		if preview {
+			if keys[0].at != 0 {
+				keys = append([]wallKey{{0, wallRest}}, keys...)
+			}
+			if keys[len(keys)-1].at != 1 {
+				keys = append(keys, wallKey{1, wallRest})
+			}
+			*track = keys
+		}
 		if keys[0].at != 0 || keys[len(keys)-1].at != 1 {
 			return wallFrames{}
 		}
@@ -263,6 +282,26 @@ func (a *wallLoop) shorthand(value string, css *wallStyles) bool {
 			a.alternate, a.reverse = strings.HasPrefix(f, "alternate"), strings.HasSuffix(f, "reverse")
 		case wallEasing[f] != nil:
 			a.ease = wallEasing[f]
+		case css.preview && strings.HasPrefix(f, "steps(") && strings.HasSuffix(f, ")"):
+			count, _, _ := strings.Cut(f[6:len(f)-1], ",")
+			n, err := strconv.Atoi(count)
+			if err != nil || n < 1 || n > 256 {
+				return false
+			}
+			a.ease = func(t float32) float32 { return float32(math.Floor(float64(t)*float64(n))) / float32(n) }
+		case css.preview && strings.HasPrefix(f, "cubic-bezier(") && strings.HasSuffix(f, ")"):
+			args := strings.Split(f[len("cubic-bezier("):len(f)-1], ",")
+			if len(args) != 4 {
+				return false
+			}
+			var points [4]float32
+			for i, arg := range args {
+				points[i], ok = wallScalar(arg, "", 1)
+				if !ok || points[i] < 0 {
+					return false
+				}
+			}
+			a.ease = ui.CubicBezier(points[0], points[1], points[2], points[3])
 		default:
 			a.delay, ok = wallSeconds(f)
 			if !ok {
@@ -337,4 +376,51 @@ func (a *wallLoop) at(seconds float64) (ui.Matrix, float32) {
 	}
 	m = m.Around(a.origin.X, a.origin.Y).Then(ui.Translation(v[moveX], v[moveY]))
 	return m, a.sample(float32(phase), a.alpha)[opacityChannel]
+}
+
+// WallpaperPose 只输出变换和不透明度，不执行样式或脚本。
+type WallpaperPose func(seconds float64) (ui.Matrix, float32)
+
+// PreviewPoses 只供工坊和封面合成器使用。比主窗口允许更多数值关键帧，
+// 忽略无法处理的样式规则，保留这些图层的静态绘制。
+func PreviewPoses(raw string) func(classes, style string) WallpaperPose {
+	css := &wallStyles{classes: map[string]string{}, frames: map[string]wallFrames{}, preview: true}
+	for raw = strings.TrimSpace(raw); raw != "" && len(css.classes)+len(css.frames) < 512; {
+		if strings.HasPrefix(raw, "/*") {
+			_, rest, _ := strings.Cut(raw, "*/")
+			raw = strings.TrimSpace(rest)
+			continue
+		}
+		block := wallBlock.FindStringSubmatch(raw)
+		if block == nil {
+			break
+		}
+		sel := strings.TrimSpace(block[1])
+		if name, ok := strings.CutPrefix(sel, "@keyframes "); ok && wallClass.MatchString("."+strings.TrimSpace(name)) {
+			css.frames[strings.TrimSpace(name)] = parseWallFrames(block[2], true)
+		} else if wallClass.MatchString(sel) && len(block[2]) <= 512 {
+			css.classes[sel[1:]] += block[2] + ";"
+		}
+		raw = strings.TrimSpace(raw[len(block[0]):])
+	}
+	return func(classes, style string) WallpaperPose {
+		a := css.loop(classes)
+		if a == nil {
+			return nil
+		}
+		for part := range strings.SplitSeq(style, ";") {
+			k, v, _ := strings.Cut(part, ":")
+			switch strings.TrimSpace(k) {
+			case "transform-origin":
+				if x, y, ok := wallPair(v, "px", 8192); ok {
+					a.origin = ui.Point{X: x, Y: y}
+				}
+			case "animation-delay":
+				if delay, ok := wallSeconds(strings.TrimSpace(v)); ok {
+					a.delay = delay
+				}
+			}
+		}
+		return a.at
+	}
 }

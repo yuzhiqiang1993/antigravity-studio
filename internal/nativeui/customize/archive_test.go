@@ -243,3 +243,71 @@ func TestWorkbenchWallpaperMotion(t *testing.T) {
 		}
 	})
 }
+
+func TestGalleryCoverPlayback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 176"><style>.fish{animation:swim 2s linear infinite alternate}@keyframes swim{from{transform:translateX(0)}to{transform:translateX(160px)}}</style><rect class="fish" x="34" y="42" width="50" height="20" fill="#fff"/></svg>`
+		c := card{ThemePackSummary: model.ThemePackSummary{Source: plugin, PackID: "test", CoverDataURL: "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(svg))}}
+		var g *gallery
+		saves := 0
+		tt := ui.NewTester(func() {
+			p := kit.NewPage(&service.StudioService{}, nil, "zh-CN", false, nil)
+			p.SavePreferences = func() { saves++ }
+			g = newGallery(p)
+			g.fetching = ui.NewSignal(false)
+			g.loading = ui.NewSignal(false)
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				g.commandBar(ui.NewMemo(g.results))
+				g.scroll = ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+				g.scroll.Children(func() {
+					ui.Box().Style(s.Width(320)).Children(func() { g.cover(c) })
+					ui.Box().Style(s.Height(700), s.NoShrink(true))
+				})
+			})
+		}, 1100, 450)
+		defer tt.Close()
+		settle := func() { tt.Frame(); synctest.Wait(); tt.Frame(); tt.Advance(time.Second) }
+		check := func(want bool) {
+			t.Helper()
+			settle()
+			n := tt.Stats().Painted
+			tt.Advance(400 * time.Millisecond)
+			if changed := tt.Stats().Painted != n; changed != want {
+				t.Fatalf("封面播放状态错误 want=%v changed=%v paints=%d", want, changed, tt.Stats().Painted-n)
+			}
+		}
+		check(false)
+		if g.covers[c.coverKey()].pic.Peek() == nil || g.covers[c.coverKey()].triedMotion {
+			t.Fatal("默认只应加载静态封面")
+		}
+		if err := tt.Hover("test · " + g.T("hostThemePreviewBtn")); err != nil {
+			t.Fatal(err)
+		}
+		check(true)
+		tt.MoveTo(ui.Point{X: 800, Y: 300})
+		check(false)
+		if err := tt.Click(g.T("hostThemeAutoplay")); err != nil {
+			t.Fatal(err)
+		}
+		check(true)
+		if !g.Prefs.ThemePreviewAutoplay || saves != 1 {
+			t.Fatal("未保存自动播放偏好")
+		}
+		tt.SetWindowHidden(true)
+		check(false)
+		tt.SetWindowHidden(false)
+		tt.SetReduceMotion(true)
+		check(false)
+		tt.SetReduceMotion(false)
+		check(true)
+		g.scroll.ScrollTo(0, 500)
+		check(false)
+		g.scroll.ScrollTo(0, 0)
+		check(true)
+		g.opening.Set(true)
+		check(false)
+		if len(tt.Untracked())+len(tt.OwnedWrites()) != 0 {
+			t.Fatalf("响应式异常 %v %v", tt.Untracked(), tt.OwnedWrites())
+		}
+	})
+}

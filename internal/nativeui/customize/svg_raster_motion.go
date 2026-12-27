@@ -153,7 +153,7 @@ func evalMotionTransform(cls, style string, hints cssMotionHints) (aff2d, string
 		}
 	}
 	t := evalMotionProgress(cls, style, hints)
-	px, py, angleDeg, ok := sampleMotionPath(pathData, t)
+	px, py, angleDeg, ok := parseMotionPath(pathData).sample(t)
 	if !ok {
 		return affIdentity, "", false
 	}
@@ -310,8 +310,10 @@ func patchVectorOpenTag(tag []byte, hints cssMotionHints) []byte {
 	var trStart, trEnd int
 	for _, am := range cssAttrNameRe.FindAllStringSubmatchIndex(attrs, -1) {
 		k := strings.ToLower(attrs[am[2]:am[3]])
-		v := attrs[am[4]:am[5]]
-		if am[4] < 0 {
+		var v string
+		if am[4] >= 0 {
+			v = attrs[am[4]:am[5]]
+		} else {
 			v = attrs[am[6]:am[7]]
 		}
 		switch k {
