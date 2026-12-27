@@ -55,6 +55,10 @@ type activity struct {
 	cooldown    map[string][]string
 }
 
+func sameActivity(a, b *activity) bool {
+	return slices.Equal(a.assignments, b.assignments) && maps.EqualFunc(a.cooldown, b.cooldown, slices.Equal[[]string])
+}
+
 type sheetOptions struct {
 	title         string
 	subtitle      string
@@ -90,7 +94,7 @@ func (v *page) mount() {
 		n.estimates, n.profiles = ui.NewSignal(v.estimates.Peek()), ui.NewSignal(v.profiles.Peek())
 		n.live = ui.NewSignalFunc(v.live.Peek(), nil)
 		n.refreshing = ui.NewSignalFunc(v.refreshing.Peek(), maps.Equal)
-		n.serving = ui.NewSignal(v.serving.Peek())
+		n.serving = ui.NewSignalFunc(v.serving.Peek(), sameActivity)
 		n.mount()
 	}
 	ui.Watch(v.prefs.Get, func(next, _ preferences) {
@@ -100,8 +104,9 @@ func (v *page) mount() {
 		}
 	})
 	v.render()
-	p.On("desktop_refresh account_list_updated account_quota_updated host_status_changed host_active_emails_changed config_updated oauth_completed_event", v.reload)
-	p.On("desktop_refresh quota_refresh_state account_pool_serving_changed", v.runtime)
+	const changes = "desktop_refresh account_list_updated account_quota_updated host_status_changed host_active_emails_changed config_updated oauth_completed_event"
+	p.On(changes, v.loadAccounts)
+	p.On(changes+" quota_refresh_state account_pool_serving_changed", v.runtime)
 	p.On("account_wake_progress claude_screening_progress", v.loadJobs)
 	p.OnSessions(v.sessions)
 	v.reload()
@@ -141,7 +146,7 @@ func newPage(p *kit.Page) *page {
 		data:       ui.NewSignal[*snapshot](nil),
 		clock:      ui.NewSignal(time.Now().Unix()),
 		refreshing: ui.NewSignalFunc(map[string]model.QuotaRefreshState{}, maps.Equal),
-		serving:    ui.NewSignal(&activity{}),
+		serving:    ui.NewSignalFunc(&activity{}, sameActivity),
 		profiles:   ui.NewSignal(browserCounts{}),
 		estimates:  ui.NewSignal[*model.QuotaValueEstimateReport](nil),
 		active:     ui.NewSignalFunc(map[activityKey][]accountSession{}, sameSessions),
@@ -221,9 +226,17 @@ func (v *page) startClock() {
 }
 
 func (v *page) reload() {
-	svc := v.Svc
+	v.loadAccounts()
+	v.runtime()
+}
+
+func (v *page) loadAccounts() {
+	svc, previous := v.Svc, v.data.Peek()
 	var d *snapshot
-	v.Load("accounts", func() error { d = readSnapshot(svc); return nil }, func(err error) {
+	v.Load("accounts", func() error {
+		d = readSnapshot(svc, previous)
+		return nil
+	}, func(err error) {
 		if err != nil {
 			v.Error(err)
 			return
@@ -238,7 +251,6 @@ func (v *page) reload() {
 		}
 		v.normalizeGroup(d)
 	})
-	v.runtime()
 }
 
 func (v *page) runtime() {

@@ -10,6 +10,37 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
+func TestSnapshotReusesOnlyUnchangedCards(t *testing.T) {
+	_, v := isolatedView(t, false, "zh-CN")
+	old := v.data.Peek()
+	next := *old
+	next.accounts = nil
+	first := old.accounts[0]
+	input := func() *entry {
+		return &entry{AccountInfo: first.AccountInfo, login: first.login, quota: new(*first.quota)}
+	}
+	if next.prepareEntry(old, input(), false) != first {
+		t.Fatal("相同账号未复用卡片")
+	}
+	change := input()
+	change.quota.FetchedAt++
+	if next.prepareEntry(old, change, false) == first {
+		t.Fatal("忽略了额度快照更新")
+	}
+	if next.prepareEntry(old, input(), true).inPool {
+		t.Fatal("忽略了账号池排除项")
+	}
+	next.relay.CandidateMinPercent = 80
+	if next.prepareEntry(old, input(), false).windows[0].eligible {
+		t.Fatal("调整阈值后未重新计算额度窗口")
+	}
+	next.relay = old.relay
+	next.developer = !old.developer
+	if next.prepareEntry(old, input(), false) == first {
+		t.Fatal("开发者模式变更后必须重建诊断入口")
+	}
+}
+
 func TestAccountTierAndMissingQuota(t *testing.T) {
 	tt, v := isolatedView(t, false, "zh-CN")
 	tt.SetReduceMotion(true)

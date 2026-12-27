@@ -104,6 +104,14 @@ func NewPage(svc *service.StudioService, bus *service.EventBus, lang string, pri
 
 func (p *Page) T(key string, pairs ...string) string { return locale.Text(p.Lang, key, pairs...) }
 
+func (p *Page) BrowserChoices() (model.BrowserEnvironmentSnapshot, error) {
+	return service.DesktopBrowserEnvironment(p.Svc, p.Ctx, false)
+}
+
+func (p *Page) BrowserDetails(ctx context.Context) (model.BrowserEnvironmentSnapshot, error) {
+	return service.DesktopBrowserEnvironment(p.Svc, ctx, true)
+}
+
 var (
 	credentials = regexp.MustCompile(`(?i)(?:\b(?:bearer|basic)\s+[^\s"'\\,;]+|\b(?:sk-|AIza|ya29\.|1//|gh[pousr]_|eyJ[A-Za-z0-9_-]+\.)[a-z0-9_.+/=-]{6,}|[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@|-----BEGIN [A-Z ]*PRIVATE KEY-----)`)
 	assignment  = regexp.MustCompile(`(?i)\b(?:authorization|cookie|(?:access|refresh|auth|id)[_ -]?token|token|api[_ -]?key|key|auth|password|passwd|passphrase|(?:client[_ -]?)?secret|private[_ -]?key|credential|signature)[\\"'\s]*(?:[:=]|%3[dD])`)

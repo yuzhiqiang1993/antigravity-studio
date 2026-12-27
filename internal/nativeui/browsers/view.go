@@ -3,6 +3,7 @@ package browsers
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"reflect"
@@ -48,20 +49,31 @@ type screen struct {
 	picker              *ui.Signal[*pickRequest]
 	urls                *ui.Signal[bool]
 	cancelLaunchRefresh func()
+	scanCtx             context.Context
+	measuredAt          time.Time
 }
 
 func View(p *kit.Page) {
 	b := newScreen(p)
 	b.render()
-	p.On("desktop_refresh config_updated account_list_updated oauth_completed_event external_control_action", b.refresh)
-	b.refresh()
 	c := ui.Current()
 	hidden := c.WindowHidden()
+	ui.Watch(hidden.Get, func(hidden, _ bool) {
+		ctx, cancel := context.WithCancel(p.Ctx)
+		b.scanCtx = ctx
+		if hidden {
+			b.measuredAt = time.Time{}
+			cancel()
+		}
+		ui.OnCleanup(cancel)
+	})
+	p.On("desktop_refresh config_updated account_list_updated oauth_completed_event external_control_action", b.poll)
+	b.refresh()
 	// 扫描结束再计时，避免大目录扫描比刷新周期长时一直收不到结果。
 	ui.Effect(func() {
 		if !hidden.Get() && !b.loading.Get() && !b.busy() && b.editor.Get() == nil &&
 			b.picker.Get() == nil && !b.urls.Get() {
-			ui.OnCleanup(c.After(5*time.Second, b.refresh))
+			ui.OnCleanup(c.After(5*time.Second, b.poll))
 		}
 	})
 	ui.OnCleanup(func() {
@@ -73,33 +85,81 @@ func View(p *kit.Page) {
 
 func newScreen(p *kit.Page) *screen {
 	return &screen{
-		Page: p, data: ui.NewSignal[*environment](nil), tab: ui.NewSignal(managedTab), query: ui.NewSignal(""),
+		Page: p, scanCtx: p.Ctx, data: ui.NewSignal[*environment](nil), tab: ui.NewSignal(managedTab), query: ui.NewSignal(""),
 		loading: ui.NewSignal(true), failed: ui.NewSignal(false), editor: ui.NewSignal[*editRequest](nil),
 		picker: ui.NewSignal[*pickRequest](nil), urls: ui.NewSignal(false),
 	}
 }
 
 func (b *screen) refresh() {
+	// 手动刷新、清缓存或修改环境后立即重算大小。
+	b.measuredAt = time.Time{}
+	b.poll()
+}
+
+func (b *screen) poll() {
+	ctx := b.scanCtx
+	if ctx.Err() != nil {
+		return
+	}
 	if !b.loading.Peek() {
 		b.loading.Set(true)
+	}
+	// 运行状态和绑定仍每 5 秒更新，目录大小只在当前弹窗内短暂复用。
+	previous := b.data.Peek()
+	if ui.Current().Now().Sub(b.measuredAt) >= time.Minute {
+		previous = nil
 	}
 	svc := b.Svc
 	var env *environment
 	b.Load("browsers.environment", func() error {
-		snapshot := svc.ListBrowserEnvironment()
+		snapshot, err := b.BrowserDetails(ctx)
+		if err != nil {
+			return err
+		}
+		if err := measureProfiles(ctx, snapshot.ManagedProfiles, previous); err != nil {
+			return err
+		}
 		env = newEnvironment(snapshot, svc.GetAccounts(), svc.GetConfig().OutboundProxy)
 		return nil
 	}, func(err error) {
 		b.loading.Set(false)
+		if ctx.Err() != nil {
+			return
+		}
 		b.failed.Set(err != nil)
 		if err != nil {
 			b.Error(err)
 			return
 		}
+		if previous == nil {
+			b.measuredAt = ui.Current().Now()
+		}
 		if !reflect.DeepEqual(b.data.Peek(), env) {
 			b.data.Set(env)
 		}
 	})
+}
+
+func measureProfiles(ctx context.Context, rows []model.ManagedBrowserProfileView, previous *environment) error {
+	for i, row := range rows {
+		if previous != nil {
+			if index, ok := previous.profiles[row.ID]; ok {
+				old := previous.ManagedProfiles[index]
+				if row.DirectoryPath == old.DirectoryPath && row.UpdatedAt == old.UpdatedAt &&
+					row.IsRunning == old.IsRunning && row.BrowserAvailable == old.BrowserAvailable {
+					rows[i].DiskBytes = old.DiskBytes
+					continue
+				}
+			}
+		}
+		size, err := browser.ComputeDirSizeContext(ctx, row.DirectoryPath)
+		if err != nil {
+			return err
+		}
+		rows[i].DiskBytes = size
+	}
+	return ctx.Err()
 }
 
 func (b *screen) busy() bool { return b.Busy(writeKey) || b.Busy(launchKey) || b.Busy(pickKey) }
@@ -286,7 +346,7 @@ func (b *screen) launch(accountID string, override *target, primary string) {
 		if b.cancelLaunchRefresh != nil {
 			b.cancelLaunchRefresh()
 		}
-		b.cancelLaunchRefresh = c.After(900*time.Millisecond, b.refresh)
+		b.cancelLaunchRefresh = c.After(900*time.Millisecond, b.poll)
 	})
 }
 

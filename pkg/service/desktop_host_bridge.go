@@ -1,6 +1,8 @@
 package service
 
 import (
+	"context"
+
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/desktop"
@@ -33,6 +35,11 @@ func UpdateConfirmedAccountNote(s *StudioService, id, email, expected, next stri
 // DesktopAccountBrowsers 仅向原生账号页提供浏览器卡片需要的状态。
 func DesktopAccountBrowsers(s *StudioService) model.BrowserEnvironmentSnapshot {
 	return s.browserManager().AccountEnvironment()
+}
+
+// DesktopBrowserEnvironment 为原生选择器和管理页提供不含磁盘统计的快照。
+func DesktopBrowserEnvironment(s *StudioService, ctx context.Context, details bool) (model.BrowserEnvironmentSnapshot, error) {
+	return s.browserManager().Environment(ctx, details)
 }
 
 // DesktopPoolQuota 与宿主 HUD 共享本地快照汇总规则，避免把凭据传给界面判定。

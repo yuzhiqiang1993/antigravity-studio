@@ -2,8 +2,11 @@ package usage
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"maps"
 	"os"
@@ -129,7 +132,7 @@ func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64
 		return cachedCount, 0, nil
 	}
 
-	return r.commitUsageSnapshot(next, nextMtimes, cacheMissing, len(previousEntries), len(discovery.targets), start)
+	return r.commitUsageSnapshot(next, nextMtimes, cacheMissing, len(discovery.targets), start)
 }
 
 func (r *UsageRepository) isScanUnchanged(d usageScanDiscovery, previousEntries []ParsedEntry, cachedCount int, rebuildCache bool) bool {
@@ -184,11 +187,7 @@ func (r *UsageRepository) loadIncrementalTargets(
 	previousEntries []ParsedEntry,
 	rebuildCache bool,
 ) (map[string][]ParsedEntry, map[string]int64, []error, bool) {
-	previous := make(map[string][]ParsedEntry)
-	for _, entry := range previousEntries {
-		key := usageScanKey(entry.AppSource, entry.ConversationID)
-		previous[key] = append(previous[key], entry)
-	}
+	previous := groupUsageEntries(previousEntries)
 	next := make(map[string][]ParsedEntry)
 	for key, entries := range previous {
 		if d.currentKeys[key] || !d.completeSources[usageScanSource(entries[0].AppSource)] {
@@ -253,6 +252,27 @@ func (r *UsageRepository) loadIncrementalTargets(
 	return next, nextMtimes, readErrors, changed
 }
 
+// 磁盘快照中同一会话通常连续。限定切片容量，兼容旧快照中分散的同名会话，
+// 拼接时不会覆盖下一段，也不会在落盘前修改上一份快照。
+func groupUsageEntries(entries []ParsedEntry) map[string][]ParsedEntry {
+	groups := make(map[string][]ParsedEntry)
+	for len(entries) > 0 {
+		first := &entries[0]
+		n := 1
+		for n < len(entries) && entries[n].AppSource == first.AppSource && entries[n].ConversationID == first.ConversationID {
+			n++
+		}
+		key := usageScanKey(first.AppSource, first.ConversationID)
+		if prev := groups[key]; prev != nil {
+			groups[key] = append(prev, entries[:n]...)
+		} else {
+			groups[key] = entries[:n:n]
+		}
+		entries = entries[n:]
+	}
+	return groups
+}
+
 func (r *UsageRepository) readScanTarget(target usageScanTarget, hasPrevious bool) ([]ParsedEntry, string, bool, error) {
 	if target.isTranscript {
 		entries, title, err := r.ReadTranscriptEntries(target.path, target.convoID, target.appSource)
@@ -275,44 +295,46 @@ func (r *UsageRepository) commitUsageSnapshot(
 	next map[string][]ParsedEntry,
 	nextMtimes map[string]int64,
 	cacheMissing bool,
-	previousEntryCount int,
 	targetCount int,
 	start time.Time,
 ) (int, int64, error) {
 	keys := make([]string, 0, len(next))
-	for key := range next {
+	var count int
+	for key, entries := range next {
 		keys = append(keys, key)
+		count += len(entries)
 	}
 	sort.Strings(keys)
-	allEntries := make([]ParsedEntry, 0, previousEntryCount+64)
-	rawConvos := make([]RawConversation, 0, len(next))
-	var totalTokens int64
-	for _, key := range keys {
-		entries := next[key]
-		allEntries = append(allEntries, entries...)
-		rawConvos = append(rawConvos, usageScanRawConversation(entries))
-		for _, entry := range entries {
-			totalTokens += entry.TotalTokens
-		}
-	}
 	diskCache := UsageDiskCacheFile{
 		Version:       usageDiskCacheVersion,
 		UpdatedAt:     time.Now().UnixMilli(),
-		Conversations: rawConvos,
 		ScannedMtimes: nextMtimes,
-	}
-	data, err := json.Marshal(diskCache)
-	if err != nil {
-		return 0, 0, fmt.Errorf("encode usage cache: %w", err)
 	}
 	cachePath := r.paths.DeepStatsCacheFile()
 	r.mu.RLock()
 	oldVersion := r.diskCacheVersion
+	oldIdentity := r.cachedIdentityVersion
 	r.mu.RUnlock()
 	if err := backupLegacyUsageCache(cachePath, cacheMissing, oldVersion); err != nil {
 		return 0, 0, err
 	}
-	if err := store.WriteFileAtomically(cachePath, data, true); err != nil {
+	// 逐个会话转成磁盘结构，避免同时保留整张明细表、编码缓冲和最终 JSON 副本。
+	var raw RawConversation
+	conversations := jsonv2.MarshalToFunc(func(out *jsontext.Encoder, _ []RawConversation) error {
+		if err := out.WriteToken(jsontext.BeginArray); err != nil {
+			return err
+		}
+		for _, key := range keys {
+			raw.setEntries(next[key])
+			if err := jsonv2.MarshalEncode(out, &raw); err != nil {
+				return err
+			}
+		}
+		return out.WriteToken(jsontext.EndArray)
+	})
+	if err := store.WriteStreamAtomically(cachePath, true, func(w io.Writer) error {
+		return jsonv2.MarshalWrite(w, diskCache, json.DefaultOptionsV1(), jsonv2.WithMarshalers(conversations))
+	}); err != nil {
 		return 0, 0, fmt.Errorf("persist usage cache: %w", err)
 	}
 	fi, err := os.Stat(cachePath)
@@ -321,9 +343,28 @@ func (r *UsageRepository) commitUsageSnapshot(
 	}
 
 	// 只有持久化成功后才一起提交新状态；失败目标没有获得新的 mtime。
+	identity := r.identities.IdentityRevision()
+	allEntries := make([]ParsedEntry, 0, count)
+	var totalTokens int64
+	for _, key := range keys {
+		entries := next[key]
+		if identity != oldIdentity {
+			// 启动时模型目录可能在扫描中更新。按刚写入的格式重新解析，
+			// 避免紧接着的汇总为同一份快照再读一遍磁盘。
+			raw.setEntries(entries)
+			allEntries = r.appendUsageEntries(allEntries, raw)
+		} else {
+			allEntries = append(allEntries, entries...)
+		}
+		for i := range entries {
+			totalTokens += entries[i].TotalTokens
+		}
+	}
 	r.mu.Lock()
 	r.cachedEntries = allEntries
-	r.cachedConvoCount = len(rawConvos)
+	r.cachedIdentityVersion = identity
+	r.decodedSnapshot = identity != oldIdentity
+	r.cachedConvoCount = len(keys)
 	r.diskCacheUpdatedAt = diskCache.UpdatedAt
 	r.diskCacheVersion = usageDiskCacheVersion
 	if len(nextMtimes) > 0 {
@@ -335,8 +376,8 @@ func (r *UsageRepository) commitUsageSnapshot(
 	r.cacheLoadErr = nil
 	r.mu.Unlock()
 	r.scannedMtimes = nextMtimes
-	log.Printf("[UsageScanner] 会话快照已保存: 目标=%d, 保留会话=%d, Token=%d, 耗时=%v", targetCount, len(rawConvos), totalTokens, time.Since(start))
-	return len(rawConvos), totalTokens, nil
+	log.Printf("[UsageScanner] 会话快照已保存: 目标=%d, 保留会话=%d, Token=%d, 耗时=%v", targetCount, len(keys), totalTokens, time.Since(start))
+	return len(keys), totalTokens, nil
 }
 
 func backupLegacyUsageCache(cachePath string, cacheMissing bool, oldVersion int) error {
@@ -364,18 +405,22 @@ func backupLegacyUsageCache(cachePath string, cacheMissing bool, oldVersion int)
 	return nil
 }
 
-func usageScanRawConversation(entries []ParsedEntry) RawConversation {
-	first := entries[0]
-	conversation := RawConversation{
-		ConversationID: first.ConversationID,
-		Title:          first.conversationTitle,
-		AppSource:      first.AppSource,
-		Entries:        make([]RawEntry, 0, len(entries)),
+// 只读引用输入字段，当前会话编码完成后再复用缓冲。
+func (c *RawConversation) setEntries(entries []ParsedEntry) {
+	first := &entries[0]
+	c.ConversationID, c.Title, c.AppSource = first.ConversationID, first.conversationTitle, first.AppSource
+	if cap(c.Entries) < len(entries) {
+		c.Entries = make([]RawEntry, len(entries))
 	}
-	for _, entry := range entries {
-		modelID, displayName := entry.ModelID, entry.DisplayName
-		rawModelID := entry.RawModelID
-		conversation.Entries = append(conversation.Entries, RawEntry{
+	c.Entries = c.Entries[:len(entries)]
+	for i := range entries {
+		entry := &entries[i]
+		obs := c.Entries[i].ModelObservation
+		if obs == nil {
+			obs = &RawObservation{}
+		}
+		*obs = RawObservation{ResponseModelID: &entry.RawModelID, CanonicalModelID: &entry.ModelID, DisplayName: &entry.DisplayName}
+		c.Entries[i] = RawEntry{
 			ResponseID: entry.ResponseID, Input: entry.Input, Output: entry.Output,
 			CacheRead: entry.CacheRead, CacheWrite: entry.CacheWrite, Reasoning: entry.Reasoning,
 			Unattributed: entry.Unattributed, Timestamp: entry.Timestamp, EpochMillis: entry.EpochMillis,
@@ -384,8 +429,7 @@ func usageScanRawConversation(entries []ParsedEntry) RawConversation {
 			RawModelID: entry.RawModelID, RawDisplayName: entry.RawDisplayName, RecordID: entry.RecordID,
 			IdentityUncertain: entry.IdentityUncertain, UsageIncomplete: entry.UsageIncomplete, TimeEstimated: entry.TimeEstimated,
 			UsageConflict: entry.UsageConflict, IdentityConflict: entry.IdentityConflict, ObservedModelID: entry.ObservedModelID,
-			ModelObservation: &RawObservation{ResponseModelID: &rawModelID, CanonicalModelID: &modelID, DisplayName: &displayName},
-		})
+			ModelObservation: obs,
+		}
 	}
-	return conversation
 }

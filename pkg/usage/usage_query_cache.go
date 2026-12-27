@@ -18,7 +18,7 @@ const (
 	usageHistoricalTTL   = 5 * time.Minute
 	usageDynamicTTL      = 10 * time.Second
 	usageScanInterval    = 60 * time.Second
-	usageRawIdle         = 3 * time.Minute
+	usageRawIdle         = usageScanInterval // 一个扫描周期无人查阅即释放明细，保留汇总和增量检查点。
 	usageSummaryIdle     = 5 * time.Minute
 	usageQueryMaxEntries = 8
 	usageQueryMaxBytes   = 2 << 20

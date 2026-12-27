@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -9,6 +10,14 @@ import (
 
 // WriteFileAtomically 同目录原子安全写入文件，遵循 POSIX 0600 权限、fsync 下盘与防软链接注入
 func WriteFileAtomically(targetPath string, data []byte, disallowSymlinks bool) error {
+	return WriteStreamAtomically(targetPath, disallowSymlinks, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	})
+}
+
+// WriteStreamAtomically 让大快照直接写入临时文件，写入失败时保留原文件。
+func WriteStreamAtomically(targetPath string, disallowSymlinks bool, write func(io.Writer) error) error {
 	targetAbs, err := filepath.Abs(filepath.Clean(targetPath))
 	if err != nil {
 		return fmt.Errorf("failed to get absolute path: %w", err)
@@ -51,8 +60,8 @@ func WriteFileAtomically(targetPath string, data []byte, disallowSymlinks bool) 
 		return fmt.Errorf("failed to set 0600 permissions: %w", err)
 	}
 
-	// 4. 写入全量字节
-	if _, err := tmpFile.Write(data); err != nil {
+	// 4. 写入内容
+	if err := write(tmpFile); err != nil {
 		_ = tmpFile.Close()
 		return fmt.Errorf("failed to write temp file: %w", err)
 	}

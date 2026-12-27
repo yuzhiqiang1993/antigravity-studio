@@ -3,8 +3,6 @@ package sysmetrics
 import "runtime/debug"
 
 const (
-	// MemoryLimitNormal 常规模式堆内存软上限（80 MiB）。
-	MemoryLimitNormal int64 = 80 * 1024 * 1024
 	// MemoryLimitLightweight 轻量模式堆内存软上限（48 MiB），促使空闲堆页更快归还操作系统。
 	MemoryLimitLightweight int64 = 48 * 1024 * 1024
 

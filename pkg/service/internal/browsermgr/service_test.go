@@ -70,6 +70,17 @@ func TestManagedProfileCRUDAndBindingsLifecycle(t *testing.T) {
 		t.Fatalf("expected acc_work bound to %s, got %+v", created.ID, got)
 	}
 
+	choices, err := svc.Environment(t.Context(), false)
+	if err != nil || choices.DefaultTarget != snap.DefaultTarget || choices.AccountBindings["acc_work"] != target || len(choices.ManagedProfiles) != 1 {
+		t.Fatalf("原生选择器没有保留默认目标或绑定：%v", err)
+	}
+	pick, full := choices.ManagedProfiles[0], snap.ManagedProfiles[0]
+	if pick.Name != full.Name || pick.BrowserName != full.BrowserName || pick.IsRunning != full.IsRunning ||
+		pick.NeedsBrowser != full.NeedsBrowser || pick.BrowserAvailable != full.BrowserAvailable || pick.DetectedEmail != full.DetectedEmail ||
+		pick.DiskBytes != 0 || pick.DirectoryPath != "" || pick.CustomProxy != nil || len(choices.LocalProxyHints) != 0 {
+		t.Fatal("原生选择器字段缺失或读取了多余的环境详情")
+	}
+
 	card := svc.AccountEnvironment()
 	if card.DefaultTarget.ProfileID != created.ID || card.AccountBindings["acc_work"].ProfileID != created.ID || len(card.ManagedProfiles) != 1 {
 		t.Fatal("账号卡片未保留浏览器绑定")

@@ -137,6 +137,18 @@ func (s *Service) saveBrowserConfig(mutate func(*model.ExternalBrowserConfig) er
 
 // ListEnvironment 扫描本机浏览器、系统 Profile、托管独立环境及本机可用代理候选，并计算每个环境的生效代理状态。
 func (s *Service) ListEnvironment() model.BrowserEnvironmentSnapshot {
+	env, _ := s.Environment(context.Background(), true)
+	for i, m := range env.ManagedProfiles {
+		env.ManagedProfiles[i].DiskBytes = browser.ComputeDirSize(m.DirectoryPath)
+	}
+	return env
+}
+
+// Environment 读取浏览器元数据。选择器只要可启动目标，目录大小由展示它的调用方统计。
+func (s *Service) Environment(ctx context.Context, details bool) (model.BrowserEnvironmentSnapshot, error) {
+	if err := ctx.Err(); err != nil {
+		return model.BrowserEnvironmentSnapshot{}, err
+	}
 	rootDir := s.profilesRoot()
 	s.reconcileSharedProfiles(rootDir)
 
@@ -146,13 +158,19 @@ func (s *Service) ListEnvironment() model.BrowserEnvironmentSnapshot {
 	}
 	cfg := appCfg.ExternalBrowser
 	var accounts []model.AccountInfo
-	if s.Accounts != nil {
+	if details && s.Accounts != nil {
 		accounts = s.Accounts.AccountsSnapshotReadOnly()
 	}
 	browsers, sysProfiles := browser.ScanEnvironment(cfg.CustomBrowsers)
+	if err := ctx.Err(); err != nil {
+		return model.BrowserEnvironmentSnapshot{}, err
+	}
 	extraDirs := collectExternalProfileDirs(rootDir, cfg.ManagedProfiles)
 	running := browser.RunningManagedProfileDirs(rootDir, extraDirs)
-	proxyHints := browser.ScanLocalProxyHints(appCfg.OutboundProxy, accounts)
+	var proxyHints []model.LocalProxyHint
+	if details && ctx.Err() == nil {
+		proxyHints = browser.ScanLocalProxyHints(appCfg.OutboundProxy, accounts)
+	}
 
 	browserByID := make(map[string]model.DetectedBrowser, len(browsers))
 	for _, b := range browsers {
@@ -165,7 +183,7 @@ func (s *Service) ListEnvironment() model.BrowserEnvironmentSnapshot {
 
 	boundByProfile, bindings := buildBindingIndexes(cfg.AccountBindings)
 	managedViews := buildManagedProfileViews(
-		cfg.ManagedProfiles, rootDir, browserByID, boundByProfile, accountsByID,
+		ctx, details, cfg.ManagedProfiles, rootDir, browserByID, boundByProfile, accountsByID,
 		appCfg.OutboundProxy, proxyHints, running,
 	)
 
@@ -180,7 +198,7 @@ func (s *Service) ListEnvironment() model.BrowserEnvironmentSnapshot {
 		LaunchURLs:             cfg.EffectiveLaunchURLs(),
 		DefaultLaunchURLs:      []string{model.DefaultBrowserLaunchURL},
 		LocalProxyHints:        proxyHints,
-	}
+	}, ctx.Err()
 }
 
 func collectExternalProfileDirs(rootDir string, profiles []model.ManagedBrowserProfile) []string {
@@ -209,15 +227,28 @@ func buildBindingIndexes(raw map[string]model.BrowserLaunchTarget) (map[string][
 	return boundByProfile, bindings
 }
 
-func profileBrowserInfo(mp model.ManagedBrowserProfile, b model.DetectedBrowser, dir string, usable bool) (model.DetectedBrowser, bool) {
-	if !b.Available && usable && canRelinkBrowser(mp, dir) {
+// 选择器与管理页共享可用性判定。路径和代理等详情只用于管理页。
+func managedProfileChoice(root string, mp model.ManagedBrowserProfile, b model.DetectedBrowser, running map[string]bool) (model.ManagedBrowserProfileView, string, bool) {
+	dir, external, err := browser.ResolveManagedProfileDir(root, mp)
+	usable := err == nil && browser.CheckManagedProfileDir(dir) == nil
+	active := browser.IsProfileDirRunning(running, dir)
+	relink := !b.Available && usable && !external && !active && canRelinkBrowser(mp, dir)
+	if relink {
 		b.Engine = mp.SyncBrowserEngine
-		return b, true
 	}
-	return b, false
+	view := model.ManagedBrowserProfileView{
+		ID: mp.ID, Name: mp.Name, BrowserID: mp.BrowserID, BrowserEngine: b.Engine,
+		BrowserName:      cmp.Or(b.Name, mp.BrowserID, mp.SyncBrowserEngine, mp.SyncBrowserID),
+		BrowserAvailable: b.Available && usable, NeedsBrowser: relink, IsRunning: active,
+	}
+	if usable && (b.Engine == model.BrowserEngineChromium || b.Engine == "") {
+		view.DetectedEmail = browser.DetectManagedProfileEmail(dir)
+	}
+	return view, dir, external
 }
 
 func buildManagedProfileViews(
+	ctx context.Context, details bool,
 	profiles []model.ManagedBrowserProfile,
 	rootDir string,
 	browserByID map[string]model.DetectedBrowser,
@@ -229,23 +260,25 @@ func buildManagedProfileViews(
 ) []model.ManagedBrowserProfileView {
 	views := make([]model.ManagedBrowserProfileView, 0, len(profiles))
 	for _, mp := range profiles {
-		dirPath, isExternal, dirErr := browser.ResolveManagedProfileDir(rootDir, mp)
-		usableDir := dirErr == nil && browser.CheckManagedProfileDir(dirPath) == nil
-		isRunning := browser.IsProfileDirRunning(running, dirPath)
-		bInfo, needsBrowser := profileBrowserInfo(mp, browserByID[mp.BrowserID], dirPath, usableDir && !isExternal && !isRunning)
+		if ctx.Err() != nil {
+			return nil
+		}
+		view, dirPath, isExternal := managedProfileChoice(rootDir, mp, browserByID[mp.BrowserID], running)
+		if !details {
+			views = append(views, view)
+			continue
+		}
 		bound := boundByProfile[mp.ID]
 		if bound == nil {
 			bound = []string{}
 		}
-		browserName := cmp.Or(bInfo.Name, mp.BrowserID, mp.SyncBrowserEngine, mp.SyncBrowserID)
-		var detectedEmail string
-		if usableDir && (bInfo.Engine == model.BrowserEngineChromium || bInfo.Engine == "") {
-			detectedEmail = browser.DetectManagedProfileEmail(dirPath)
-		}
-		var customProxy *model.BrowserCustomProxy
+		view.DirectoryPath, view.IsExternalDir = dirPath, isExternal
+		view.FolderName = filepath.Base(dirPath)
+		view.BoundAccountIDs = bound
+		view.ProxyMode = model.NormalizeBrowserProxyMode(mp.ProxyMode)
 		if mp.CustomProxy != nil {
 			cp := *mp.CustomProxy
-			customProxy = &cp
+			view.CustomProxy = &cp
 		}
 		var boundEmail string
 		var accProxy *model.AccountProxyConfig
@@ -253,63 +286,32 @@ func buildManagedProfileViews(
 			acc := accountsByID[bound[0]]
 			accProxy, boundEmail = acc.ProxyConfig, acc.Profile.Email
 		}
-		proxyRes := browser.ResolveEffectiveProxy(bInfo.Engine, mp.ProxyMode, mp.CustomProxy, accProxy, globalOutbound)
+		proxyRes := browser.ResolveEffectiveProxy(view.BrowserEngine, mp.ProxyMode, mp.CustomProxy, accProxy, globalOutbound)
+		view.EffectiveProxy, view.EffectiveProxyStatus, view.EffectiveProxyNote = proxyRes.ProxyURL, proxyRes.Status, proxyRes.Note
 		hintTZ, hintRegion := "", ""
 		if matched, ok := browser.MatchLocalProxyHint(proxyHints, proxyRes.Host, proxyRes.Port); ok {
 			hintTZ, hintRegion = matched.Timezone, matched.Region
 		}
-		var fpOverride *model.BrowserFingerprintOverride
+		view.TimezoneMode = model.NormalizeBrowserTimezoneMode(mp.TimezoneMode)
+		view.Timezone, view.Language = mp.Timezone, mp.Language
+		view.EffectiveTimezone = browser.ResolveEffectiveTimezone(view.TimezoneMode, mp.Timezone, hintTZ, hintRegion)
+		view.FingerprintMode = model.NormalizeBrowserFingerprintMode(mp.FingerprintMode)
+		view.FingerprintSeed = mp.FingerprintSeed
 		if mp.FingerprintOverride != nil {
 			ov := *mp.FingerprintOverride
-			fpOverride = &ov
+			view.FingerprintOverride = &ov
 		}
-		tzMode := model.NormalizeBrowserTimezoneMode(mp.TimezoneMode)
-		fpMode := model.NormalizeBrowserFingerprintMode(mp.FingerprintMode)
-		fpID, fpSummary := "", ""
-		var effectiveFP *model.BrowserFingerprintView
-		if fpMode == model.BrowserFingerprintModeIsolated && (bInfo.Engine == model.BrowserEngineChromium || bInfo.Engine == "") {
-			seed := browser.ResolveFingerprintSeed(mp.FingerprintSeed, boundEmail, dirPath, detectedEmail, mp.ID)
+		if view.FingerprintMode == model.BrowserFingerprintModeIsolated && (view.BrowserEngine == model.BrowserEngineChromium || view.BrowserEngine == "") {
+			seed := browser.ResolveFingerprintSeed(mp.FingerprintSeed, boundEmail, dirPath, view.DetectedEmail, mp.ID)
 			fp := browser.ApplyFingerprintOverride(browser.DeriveAccountFingerprint(seed), mp.FingerprintOverride)
-			fpID = fp.FingerprintID
-			fpSummary = browser.FormatFingerprintSummary(fp)
+			view.FingerprintID = fp.FingerprintID
+			view.FingerprintSummary = browser.FormatFingerprintSummary(fp)
 			customized := strings.TrimSpace(mp.FingerprintSeed) != "" || mp.FingerprintOverride != nil
-			effectiveFP = browser.ToFingerprintView(fp, customized)
+			view.EffectiveFingerprint = browser.ToFingerprintView(fp, customized)
 		}
-		views = append(views, model.ManagedBrowserProfileView{
-			ID:                   mp.ID,
-			Name:                 mp.Name,
-			BrowserID:            mp.BrowserID,
-			BrowserName:          browserName,
-			BrowserEngine:        bInfo.Engine,
-			BrowserAvailable:     bInfo.Available && usableDir,
-			NeedsBrowser:         needsBrowser,
-			ProxyMode:            model.NormalizeBrowserProxyMode(mp.ProxyMode),
-			CustomProxy:          customProxy,
-			TimezoneMode:         tzMode,
-			Timezone:             mp.Timezone,
-			Language:             mp.Language,
-			FingerprintMode:      fpMode,
-			FingerprintSeed:      mp.FingerprintSeed,
-			FingerprintOverride:  fpOverride,
-			EffectiveFingerprint: effectiveFP,
-			FingerprintID:        fpID,
-			FingerprintSummary:   fpSummary,
-			ExtraArgs:            mp.ExtraArgs,
-			EffectiveProxy:       proxyRes.ProxyURL,
-			EffectiveProxyStatus: proxyRes.Status,
-			EffectiveProxyNote:   proxyRes.Note,
-			EffectiveTimezone:    browser.ResolveEffectiveTimezone(tzMode, mp.Timezone, hintTZ, hintRegion),
-			Note:                 mp.Note,
-			DirectoryPath:        dirPath,
-			FolderName:           filepath.Base(dirPath),
-			IsExternalDir:        isExternal,
-			DetectedEmail:        detectedEmail,
-			DiskBytes:            browser.ComputeDirSize(dirPath),
-			IsRunning:            isRunning,
-			BoundAccountIDs:      bound,
-			CreatedAt:            mp.CreatedAt,
-			UpdatedAt:            mp.UpdatedAt,
-		})
+		view.ExtraArgs, view.Note = mp.ExtraArgs, mp.Note
+		view.CreatedAt, view.UpdatedAt = mp.CreatedAt, mp.UpdatedAt
+		views = append(views, view)
 	}
 	return views
 }

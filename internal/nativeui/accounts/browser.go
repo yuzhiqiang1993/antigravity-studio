@@ -37,9 +37,9 @@ func (b *browserChoice) target() *model.BrowserLaunchTarget {
 
 func (d *sheet) browserPicker(e *entry, key string, locked func() bool, binding bool) *browserChoice {
 	b := &browserChoice{selected: ui.NewSignal(""), options: ui.NewSignal[*browserOptions](nil)}
-	svc := d.Svc
+	scope := d.Child()
 	var env model.BrowserEnvironmentSnapshot
-	d.Load("browsers", func() error { env = svc.ListBrowserEnvironment(); return nil }, func(err error) {
+	scope.Load("browsers", func() (err error) { env, err = scope.BrowserChoices(); return err }, func(err error) {
 		if !d.current() {
 			return
 		}

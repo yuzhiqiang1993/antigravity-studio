@@ -1,6 +1,10 @@
 package browsers
 
 import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +15,42 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
+
+func TestProfileSizeRefresh(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "data")
+	if err := os.WriteFile(path, []byte("123"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	profile := model.ManagedBrowserProfileView{ID: "p", DirectoryPath: dir}
+	rows := []model.ManagedBrowserProfileView{profile}
+	if err := measureProfiles(t.Context(), rows, nil); err != nil || rows[0].DiskBytes != 3 {
+		t.Fatalf("首轮统计失败：%v %v", rows, err)
+	}
+	prev := newEnvironment(model.BrowserEnvironmentSnapshot{ManagedProfiles: rows}, nil, model.OutboundProxyConfig{})
+	if err := os.WriteFile(path, []byte("123456"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check := func(p model.ManagedBrowserProfileView, snapshot *environment, want int64) {
+		t.Helper()
+		result := []model.ManagedBrowserProfileView{p}
+		if err := measureProfiles(t.Context(), result, snapshot); err != nil || result[0].DiskBytes != want {
+			t.Fatalf("目录统计应为 %d，实际 %d，错误 %v", want, result[0].DiskBytes, err)
+		}
+	}
+	check(profile, prev, 3)
+	check(profile, nil, 6)
+	profile.IsRunning = true
+	check(profile, prev, 6)
+	profile.IsRunning = false
+	profile.DirectoryPath = t.TempDir()
+	check(profile, prev, 0)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := measureProfiles(ctx, rows, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("页面关闭后仍使用了不完整的结果：%v", err)
+	}
+}
 
 func TestAccountOverride(t *testing.T) {
 	global := managedTarget("global")

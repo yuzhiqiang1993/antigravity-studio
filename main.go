@@ -36,10 +36,7 @@ const (
 var trayIconSolidMac []byte
 
 func init() {
-	// 运行时内存控制与 GC 协同调优：
-	// 1. 设置 80MB 堆内存软上限（GOMEMLIMIT），防止大请求或突发长上下文导致内存无界膨胀；
-	// 2. 将 GCPercent 设为前台档位，减少频繁打字机流式分配下的过度 GC 损耗。
-	// 可见性切换时的 GOGC 口径统一由 service.ApplyGCProfile 维护。
+	// 常规模式的软上限随渲染入口编译，窗口显隐时沿用同一上限。
 	debug.SetMemoryLimit(service.MemoryLimitNormal)
 	debug.SetGCPercent(service.GCPercentForeground)
 }
