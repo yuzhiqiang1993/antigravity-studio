@@ -385,6 +385,9 @@ func (s *QuotaValueService) projectColdBackfillLive(
 	}
 	if canPersistLiveBackfill(rec, matched, baselineMS, endMS, s.backfillMinTS(endMS)) {
 		candidate.Backfill = localBackfillPart(rec, &temp, matched, baselineMS, pricing)
+		if track.Window == model.QuotaWindowFiveHour && candidate.Backfill != nil && (rec == nil || rec.ReqCount == 0) {
+			candidate.Backfill.WeeklyDelta = backfillWeeklyDelta(rec, info.Snapshot, track.Family, candidate.Backfill, matched)
+		}
 	}
 	return candidate
 }

@@ -45,10 +45,22 @@ type QuotaLocalBackfill struct {
 	StartMS         int64                               `json:"start_ms"`
 	ObservedAtMS    int64                               `json:"observed_at_ms"`
 	DeltaFraction   float64                             `json:"delta_fraction"`
+	WeeklyDelta     float64                             `json:"weekly_delta,omitempty"` // 仅 5 小时补算段的同期周扣减。
 	StartFraction   float64                             `json:"start_fraction"`
 	ReqCount        int                                 `json:"req_count"`
 	IncompleteCalls int                                 `json:"incomplete_calls,omitempty"`
 	ModelBuckets    map[string]*QuotaModelContextBucket `json:"model_buckets"`
+}
+
+// QuotaPairedUsage 只保存在本机 5 小时记录中。两项扣减共用起止快照，周窗口可以早于这次 5 小时窗口开始。
+type QuotaPairedUsage struct {
+	FiveHourDelta     float64 `json:"five_hour_delta"`
+	WeeklyDelta       float64 `json:"weekly_delta"`
+	FiveHourRemaining float64 `json:"five_hour_remaining"`
+	WeeklyRemaining   float64 `json:"weekly_remaining"`
+	WeeklyResetSec    int64   `json:"weekly_reset_sec"`
+	WeeklyBucketID    string  `json:"weekly_bucket_id"`
+	PreciseWeekly     bool    `json:"precise_weekly,omitempty"`
 }
 
 // QuotaCapacityWindowRecord 记录单个轨道 (account_id, family, window, bucket_id) 的窗口台账。
@@ -65,6 +77,7 @@ type QuotaCapacityWindowRecord struct {
 	IsHighPrecisionFraction bool                                `json:"is_high_precision_fraction,omitempty"`
 	HasPreciseCleanSegment  bool                                `json:"has_precise_clean_segment,omitempty"`
 	LocalBackfill           *QuotaLocalBackfill                 `json:"local_backfill,omitempty"`
+	PairedUsage             QuotaPairedUsage                    `json:"paired_usage,omitzero"`
 	BackfillMinTS           int64                               `json:"backfill_min_ts,omitempty"`
 	WindowStartTS           int64                               `json:"window_start_ts,omitempty"`
 	LastCleanTS             int64                               `json:"last_clean_ts,omitempty"`

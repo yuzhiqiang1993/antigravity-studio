@@ -93,12 +93,15 @@ func TestSampleIdentityAndPrivacy(t *testing.T) {
 	const email = "someone@private.example"
 	local := &model.QuotaWindowValueEstimate{Status: "low_sample", SampleWindowCount: 1, IncludesLiveWindow: true, EstimatedCostUSD: 12,
 		Samples: []model.QuotaWindowSampleEvidence{{AccountID: "a", Email: email, ConsumedPercent: 25, ObservedCostUSD: 3, ProjectedFullCostUSD: 12}}}
-	tier := model.QuotaTierValueEstimate{TierKey: model.PlanTierPro, AccountCount: 1, FiveHourSupported: true, FiveHour: model.QuotaWindowDualEstimate{Local: local}}
+	tier := model.QuotaTierValueEstimate{TierKey: model.PlanTierPro, AccountCount: 1, FiveHourSupported: true, FiveHourUnitsPerWeek: 4.8, FiveHour: model.QuotaWindowDualEstimate{Local: local}}
 	report := &model.QuotaValueEstimateReport{Families: []model.QuotaValueFamilyReport{{Family: "gemini", Tiers: []model.QuotaTierValueEstimate{tier}}}}
 	for _, private := range []bool{false, true} {
 		t.Run(map[bool]string{true: "private", false: "normal"}[private], func(t *testing.T) {
 			tt, d := mountContent(t, private, &snapshot{UsageStats: &model.UsageStats{}}, report)
 			click(t, tt, d.T("quotaValueEntryViewAction"))
+			if !tt.HasText(d.T("quotaValueWeeklyFiveHourMultiple", "count", "4.8")) {
+				t.Fatal("paired ratio not rendered")
+			}
 			click(t, tt, d.T("quotaValueSamplesTitleFiveHour"))
 			if tt.HasText("private.example") || tt.HasText("someone") || !tt.HasText(maskedEmail(email)) {
 				t.Fatalf("bad initial disclosure: %q", tt.Texts())

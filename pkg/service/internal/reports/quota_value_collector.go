@@ -365,6 +365,7 @@ func (s *QuotaValueService) advanceFromStandbyFull(
 	unambiguousUltra bool,
 ) (*store.QuotaCapacityWindowRecord, *store.QuotaCapacityWindowRecord, bool) {
 	if isStandbyFull {
+		updateQuotaPair(existing, snap, fetchedAtMS, false)
 		existing.LastFullTS = fetchedAtMS
 		existing.LastObservedTS = fetchedAtMS
 		existing.BaseTier = baseTier
@@ -432,6 +433,7 @@ func newWindowRecord(
 		CapturedTierSource:      tierSource,
 		UnambiguousUltra:        unambiguousUltra,
 	}
+	updateQuotaPair(rec, snap, fetchedAtMS, false)
 	if isStandbyFull {
 		rec.LastFullTS = fetchedAtMS
 		rec.HasCleanOrigin = true
@@ -456,6 +458,10 @@ func (s *QuotaValueService) settleCleanSegment(
 ) {
 	deltaF := quotaDelta(rec.LastCleanFraction, track.RemainingFraction)
 	if deltaF <= 1e-6 || rec.IsSpecialSubBucket {
+		// 5 小时先扣、周额度后扣时，后一次刷新仍可补齐同一段已结算用量。
+		if deltaF == 0 && rec.Window == model.QuotaWindowFiveHour {
+			updateQuotaPair(rec, snap, fetchedAtMS, persistenceEnabled && rec.LastCleanTS >= s.processStartedAtMS && rec.LastCleanTS >= lastPassthroughMS)
+		}
 		// 离散步长下连续多次刷新可能返回相同余量；绝不推进 LastCleanTS，
 		// 以免后续跨步长扣减时截断此前累积的官方请求日志。
 		return
@@ -488,6 +494,7 @@ func (s *QuotaValueService) settleCleanSegment(
 		rec.CleanDeltaFraction = quotaDelta(rec.CleanDeltaFraction+deltaF, 0)
 		accumulateSegmentLogs(rec, matchedLogs, pricing, stdPricing)
 	}
+	updateQuotaPair(rec, snap, fetchedAtMS, len(dirtyReasons) == 0)
 	rec.LastCleanTS = fetchedAtMS
 	rec.LastCleanFraction = track.RemainingFraction
 }

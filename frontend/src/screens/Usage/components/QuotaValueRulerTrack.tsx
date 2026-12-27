@@ -94,7 +94,6 @@ function minePinTransform(minePct: number): string {
 function buildRulerTooltip(
   layout: CommunityRulerLayout,
   community: QuotaCommunityWindowEstimate,
-  weeklyRatioLabel: string | null | undefined,
   currency: UsageCurrency,
   cnyRate: number,
   t: ReturnType<typeof useTranslation>['t'],
@@ -120,9 +119,6 @@ function buildRulerTooltip(
         samples: community.sample_count,
       }),
     );
-  }
-  if (weeklyRatioLabel) {
-    lines.push(t('quotaValueWeeklyFiveHourMultiple', { count: weeklyRatioLabel }));
   }
   if (layout.mineUsd != null) {
     lines.push(
@@ -271,15 +267,14 @@ export const QuotaValueRulerTrack: React.FC<{
   tierKey: QuotaValueTierKey;
   layout: CommunityRulerLayout;
   community: QuotaCommunityWindowEstimate;
-  weeklyRatioLabel?: string | null;
   currency: UsageCurrency;
   cnyRate: number;
   isDark: boolean;
   surfaceBg: string;
-}> = ({ tierKey, layout, community, weeklyRatioLabel, currency, cnyRate, isDark, surfaceBg }) => {
+}> = ({ tierKey, layout, community, currency, cnyRate, isDark, surfaceBg }) => {
   const { t } = useTranslation();
   const palette = resolveRulerPalette(tierKey, isDark);
-  const tooltipText = buildRulerTooltip(layout, community, weeklyRatioLabel, currency, cnyRate, t);
+  const tooltipText = buildRulerTooltip(layout, community, currency, cnyRate, t);
 
   return (
     <StudioTooltip text={tooltipText} position="above" maxWidth={290} className="w-full">

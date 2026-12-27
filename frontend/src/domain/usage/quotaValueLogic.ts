@@ -59,13 +59,6 @@ export interface HeroThreeSegmentBreakdown {
   reasoning: number;
 }
 
-export interface WeeklyToFiveHourRatio {
-  costRatio: number;
-  costRatioLabel: string;
-  tokenRatio: number | null;
-  tokenRatioLabel: string | null;
-}
-
 export interface CommunityRulerLayout {
   leftPct: number;
   widthPct: number;
@@ -125,53 +118,6 @@ export function shouldShowCommunityThresholdProgress(
 export function formatQuotaRatioCount(ratio: number): string {
   const rounded = Math.round(ratio * 10) / 10;
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
-}
-
-export function computeWeeklyToFiveHourRatio(params: {
-  fiveHourSupported: boolean;
-  fiveHourCostUsd?: number | null;
-  weeklyCostUsd?: number | null;
-  fiveHourTokens?: number | null;
-  weeklyTokens?: number | null;
-}): WeeklyToFiveHourRatio | null {
-  const { fiveHourSupported, fiveHourCostUsd, weeklyCostUsd, fiveHourTokens, weeklyTokens } = params;
-  if (!fiveHourSupported) return null;
-  if (
-    fiveHourCostUsd == null ||
-    weeklyCostUsd == null ||
-    !Number.isFinite(fiveHourCostUsd) ||
-    !Number.isFinite(weeklyCostUsd) ||
-    fiveHourCostUsd <= 0 ||
-    weeklyCostUsd <= 0
-  ) {
-    return null;
-  }
-  const costRatio = weeklyCostUsd / fiveHourCostUsd;
-  if (!Number.isFinite(costRatio) || Math.round(costRatio * 10) < 1) return null;
-
-  let tokenRatio: number | null = null;
-  let tokenRatioLabel: string | null = null;
-  if (
-    fiveHourTokens != null &&
-    weeklyTokens != null &&
-    Number.isFinite(fiveHourTokens) &&
-    Number.isFinite(weeklyTokens) &&
-    fiveHourTokens > 0 &&
-    weeklyTokens > 0
-  ) {
-    const raw = weeklyTokens / fiveHourTokens;
-    if (Number.isFinite(raw) && Math.round(raw * 10) >= 1) {
-      tokenRatio = raw;
-      tokenRatioLabel = formatQuotaRatioCount(raw);
-    }
-  }
-
-  return {
-    costRatio,
-    costRatioLabel: formatQuotaRatioCount(costRatio),
-    tokenRatio,
-    tokenRatioLabel,
-  };
 }
 
 export function formatQuotaValueMoney(

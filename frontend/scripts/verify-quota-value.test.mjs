@@ -8,7 +8,6 @@ import { usePrivacyStore } from '../src/stores/usePrivacyStore.ts';
 import {
   computeCommunityRulerLayout,
   computeHeroThreeSegmentBreakdown,
-  computeWeeklyToFiveHourRatio,
   findAccountLiveWindow,
   formatAccountLiveTooltipLine,
   listOwnedTiers,
@@ -535,7 +534,8 @@ test('方案一上半舞台 LocalHero：双翼满额估算、3 段光谱明细�
   expect(proHeroHtml).toContain('缓存');
   expect(proHeroHtml).toContain('输出');
   expect(proHeroHtml).toContain('2 个周期 · 含当前');
-  expect(proHeroHtml).toContain('约 5.3 个 5 小时');
+  // 金额和 Token 来自两组样本，缺少同期扣减时不能据此换算额度。
+  expect(proHeroHtml).not.toContain('data-weekly-five-hour-ratio');
   expect(proHeroHtml).toContain('≥');
   expect(proHeroHtml).not.toContain('private-owner@gmail.com');
   expect(proHeroHtml).not.toContain('transition-all');
@@ -571,34 +571,20 @@ test('方案一上半舞台 LocalHero：双翼满额估算、3 段光谱明细�
   expect(freeHeroHtml).toContain('走本机网关后自动统计');
   expect(freeHeroHtml).not.toContain('data-weekly-five-hour-ratio');
 
-  expect(
-    computeWeeklyToFiveHourRatio({
-      fiveHourSupported: true,
-      fiveHourCostUsd: 20,
-      weeklyCostUsd: 120,
-      fiveHourTokens: 10_000_000,
-      weeklyTokens: 64_000_000,
-    }),
-  ).toEqual({
-    costRatio: 6,
-    costRatioLabel: '6',
-    tokenRatio: 6.4,
-    tokenRatioLabel: '6.4',
-  });
-  expect(
-    computeWeeklyToFiveHourRatio({
-      fiveHourSupported: false,
-      fiveHourCostUsd: 20,
-      weeklyCostUsd: 120,
-    }),
-  ).toBeNull();
-  expect(
-    computeWeeklyToFiveHourRatio({
-      fiveHourSupported: true,
-      fiveHourCostUsd: 0,
-      weeklyCostUsd: 120,
-    }),
-  ).toBeNull();
+  const renderRatio = (ratio, tier = proTier) => renderToStaticMarkup(createElement(QuotaValueLocalHero, {
+    family: 'gemini', hasOwnedAccounts: true, isDark: false, currency: 'usd', cnyRate: 7.2,
+    tier: { ...tier, five_hour_units_per_week: ratio },
+  }));
+  const four = renderRatio(4);
+  expect(four).toContain('周额度 ≈ 4 份 5 小时额度');
+  expect(four).toContain('用满一次 5 小时额度，约消耗 25% 的周额度');
+  const partial = renderRatio(1 / 0.15, { ...proTier, weekly: {} });
+  expect(partial).toContain('周额度 ≈ 6.7 份 5 小时额度');
+  expect(partial).toContain('约消耗 15% 的周额度');
+  expect(renderRatio(4, freeTier)).not.toContain('data-weekly-five-hour-ratio');
+  for (const invalid of [0, -1, NaN, Infinity]) {
+    expect(renderRatio(invalid)).not.toContain('data-weekly-five-hour-ratio');
+  }
 
   // 无估算但多账号有当前消耗 + 空官方账号通用标题
   const pendingTier = {

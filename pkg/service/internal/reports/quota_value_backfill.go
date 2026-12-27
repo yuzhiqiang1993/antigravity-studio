@@ -92,23 +92,28 @@ func localBackfillPart(rec *store.QuotaCapacityWindowRecord, temp *store.QuotaCa
 	return part
 }
 
-// 仅在本机投影上合并，保留实时请求计数、计价桶以及社区样本的独立性。
-func withLocalBackfill(rec store.QuotaCapacityWindowRecord) (store.QuotaCapacityWindowRecord, bool) {
+func validLocalBackfill(rec *store.QuotaCapacityWindowRecord) bool {
 	p := rec.LocalBackfill
 	if p == nil || p.StartMS <= 0 || p.ObservedAtMS <= p.StartMS || p.ObservedAtMS > rec.LastCleanTS ||
 		p.StartMS < rec.WindowStartTS || p.ReqCount <= 0 || len(p.ModelBuckets) == 0 ||
 		p.DeltaFraction <= 0 || p.StartFraction > 1 || p.StartFraction < p.DeltaFraction {
-		return rec, false
+		return false
 	}
 	delta := quotaDelta(rec.CleanDeltaFraction+p.DeltaFraction, 0)
 	// 未匹配扣减只用于核对首尾余量，不能进入本机估算分母。
-	if delta > 1 || delta > p.StartFraction || math.Abs(p.StartFraction-delta-rec.DirtyDeltaFraction-rec.LastCleanFraction) > 1e-6 {
+	return delta <= 1 && delta <= p.StartFraction && math.Abs(p.StartFraction-delta-rec.DirtyDeltaFraction-rec.LastCleanFraction) <= 1e-6
+}
+
+// 仅在本机投影上合并，保留实时请求计数、计价桶以及社区样本的独立性。
+func withLocalBackfill(rec store.QuotaCapacityWindowRecord) (store.QuotaCapacityWindowRecord, bool) {
+	if !validLocalBackfill(&rec) {
 		return rec, false
 	}
+	p := rec.LocalBackfill
 	if rec.ReqCount == 0 {
 		rec.LastCleanTS = p.ObservedAtMS
 	}
-	rec.CleanDeltaFraction = delta
+	rec.CleanDeltaFraction = quotaDelta(rec.CleanDeltaFraction+p.DeltaFraction, 0)
 	rec.HasPreciseCleanSegment = rec.HasPreciseCleanSegment || isHighPrecisionFraction(p.StartFraction) || isHighPrecisionFraction(p.DeltaFraction)
 	rec.ReqCount += p.ReqCount
 	rec.IncompleteCalls += p.IncompleteCalls
