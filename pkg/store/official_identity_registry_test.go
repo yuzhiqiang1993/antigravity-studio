@@ -395,3 +395,42 @@ func TestOfficialIdentityRegistryPersistsCloudCodeHostBuild(t *testing.T) {
 		t.Fatalf("reloaded CLI build = %+v, want cli/1.5.9/900333444", got)
 	}
 }
+
+func TestOfficialIdentityMergesGemini4HeliumAliasAndPricing(t *testing.T) {
+	paths := NewAppDataPaths(t.TempDir())
+	cacheFile := paths.ModelIdentityCacheFile()
+	// 模拟旧版磁盘缓存中残留的分裂键 gemini-4-helium。
+	legacy := OfficialIdentityCacheFile{
+		SchemaVersion: officialIdentityCacheSchemaVersion,
+		Placeholders:  map[string]string{"MODEL_PLACEHOLDER_M777": "gemini-4-helium"},
+		Aliases:       map[string]string{"gemini-4-helium": "gemini-4-helium"},
+		CanonicalDisplayNames: map[string]string{
+			"gemini-4-helium": "Gemini 4 Helium",
+			"gemini-helium":   "Gemini Helium",
+		},
+		ModelContextWindows: map[string]int64{"gemini-4-helium": 1048576},
+	}
+	raw, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cacheFile, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := NewOfficialIdentityRegistry(cacheFile)
+	for _, input := range []string{"gemini-4-helium", "gemini-4-helium-high", "models/gemini-4-helium-xhigh", "gemini-helium", "MODEL_PLACEHOLDER_M777"} {
+		got := reg.ResolveModelIdentity(input)
+		if !got.IsOfficial || got.Uncertain || got.CanonicalID != "gemini-helium" {
+			t.Fatalf("ResolveModelIdentity(%q) = %+v, want official gemini-helium", input, got)
+		}
+	}
+	if win := reg.ResolveModelContextWindow("gemini-4-helium"); win != 1048576 {
+		t.Fatalf("ResolveModelContextWindow(gemini-4-helium) = %d, want 1048576", win)
+	}
+	pricing := NewPricingCatalogFromJSON([]byte(`{"google":{"models":{"gemini-helium":{"cost":{"input":1.5,"output":7.5,"cache_read":0.075}}}}}`))
+	est := pricing.EstimateCostWithKeys(reg.ResolveModelIdentity("gemini-4-helium").OfficialKeys, 1_000_000, 1_000_000, 0, 0, 0)
+	if !est.Matched || !est.Complete || est.CostUSD != 9.0 {
+		t.Fatalf("expected gemini-4-helium to price via google/gemini-helium, got %+v", est)
+	}
+}

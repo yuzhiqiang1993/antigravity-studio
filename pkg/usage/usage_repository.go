@@ -307,6 +307,11 @@ func (r *UsageRepository) GetUsageStatsWithPricing(timeRange string, custom *mod
 func (r *UsageRepository) applyCachedRawModelIdentity(entry *ParsedEntry) {
 	info := r.identities.ResolveModelIdentity(entry.RawModelID)
 	entry.ModelID, entry.DisplayName = info.CanonicalID, info.DisplayName
+	if !entry.IdentityConflict && entry.ObservedModelID != "" {
+		if obsInfo := r.identities.ResolveModelIdentity(entry.ObservedModelID); !obsInfo.Uncertain && obsInfo.IsOfficial {
+			entry.ObservedModelID = obsInfo.CanonicalID
+		}
+	}
 	if entry.IdentityConflict {
 		entry.IdentityUncertain = true
 	} else if store.IsPlaceholderOrEmpty(entry.RawModelID) && !info.Uncertain {

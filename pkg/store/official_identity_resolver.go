@@ -40,12 +40,12 @@ func (r *OfficialIdentityRegistry) LookupPlaceholder(rawID string) (string, bool
 	if !exists || canon == "" {
 		return "", false
 	}
-	return canon, true
+	return canonicalizeOfficialAlias(canon), true
 }
 
 // ResolveCanonicalDisplayName 返回规范模型 ID 的权威可读展示名；无注册名时退回纯算法派生。
 func (r *OfficialIdentityRegistry) ResolveCanonicalDisplayName(canonicalID string) string {
-	cleaned := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(canonicalID)))
+	cleaned := canonicalizeOfficialAlias(strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(canonicalID))))
 	if cleaned == "" || cleaned == "unknown" {
 		return "未知模型"
 	}
@@ -214,7 +214,7 @@ func (r *OfficialIdentityRegistry) ResolveModelContextWindow(modelID string) int
 				lookupKey = canon
 			}
 		} else if canon := r.aliases[lower]; canon != "" {
-			lookupKey = canon
+			lookupKey = canonicalizeOfficialAlias(canon)
 		} else {
 			lookupKey = stripOfficialModelSuffixes(lower)
 		}
@@ -258,10 +258,10 @@ func (r *OfficialIdentityRegistry) resolveAliasOrExact(rawLower string) (string,
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if canon, ok := r.aliases[rawLower]; ok && canon != "" {
-		return canon, true
+		return canonicalizeOfficialAlias(canon), true
 	}
 	if _, ok := r.canonicalDisplayNames[rawLower]; ok {
-		return rawLower, true
+		return canonicalizeOfficialAlias(rawLower), true
 	}
 	return "", false
 }
@@ -319,6 +319,13 @@ func isPlaceholderOrInternal(raw string) bool {
 	return false
 }
 
+func canonicalizeOfficialAlias(canonical string) string {
+	if canonical == "gemini-4-helium" {
+		return "gemini-helium"
+	}
+	return canonical
+}
+
 func stripOfficialModelSuffixes(raw string) string {
 	candidate := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(raw)))
 	for {
@@ -330,12 +337,12 @@ func stripOfficialModelSuffixes(raw string) string {
 		candidate = reasoningSuffixRegex2.ReplaceAllString(candidate, "")
 		if candidate == previous || candidate == "" {
 			if candidate == "" {
-				return previous
+				return canonicalizeOfficialAlias(previous)
 			}
 			break
 		}
 	}
-	return candidate
+	return canonicalizeOfficialAlias(candidate)
 }
 
 func normalizeLearnedCanonical(raw string) string {
