@@ -16,6 +16,7 @@ docs/.vitepress/dist/
 /PLAN.md
 /TEST_READY.md
 node_modules/
+/*.test
 *.exe
 *.dmg
 build/darwin-*/
