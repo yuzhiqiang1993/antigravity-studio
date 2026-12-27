@@ -89,6 +89,7 @@ func (s *QuotaValueService) BuildReport(ctx context.Context, forceRefresh bool) 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	applyWeeklyQuotaRatios(families, ledger, windows.pending, accIndex, nowMS)
 	if err := windows.save(s.Ledger); err != nil {
 		return nil, err
 	}

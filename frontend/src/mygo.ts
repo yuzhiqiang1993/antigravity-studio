@@ -2225,6 +2225,8 @@ export interface QuotaTierValueEstimate {
   account_count: number;
   unconfirmed_ultra_count?: number;
   five_hour_supported: boolean;
+  /** FiveHourUnitsPerWeek 按同期额度扣减折算。没有可配对的快照时省略。 */
+  five_hour_units_per_week?: number;
   five_hour: QuotaWindowDualEstimate;
   weekly: QuotaWindowDualEstimate;
   accounts: QuotaAccountWindowSample[];

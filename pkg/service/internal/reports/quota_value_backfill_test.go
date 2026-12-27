@@ -106,6 +106,9 @@ func TestQuotaSavedBackfillAfterPruneAndReprice(t *testing.T) {
 			check := func(cost float64) {
 				t.Helper()
 				pro := f.quotaPro(t)
+				if got := pro.FiveHourUnitsPerWeek; math.Abs(got-8) > 1e-6 {
+					t.Fatalf("重载后同期 20%% / 2.5%% 应折合 8 份，得到 %v", got)
+				}
 				for _, tc := range []struct {
 					win   *model.QuotaWindowValueEstimate
 					delta float64
@@ -151,8 +154,8 @@ func TestQuotaSavedBackfillAfterPruneAndReprice(t *testing.T) {
 				t.Fatal("backfill was lost or uploaded on rollover")
 			}
 			f.nowMS = end + 91*86400_000
-			if win := f.quotaPro(t).Weekly.Local; len(win.Samples) != 0 {
-				t.Fatalf("expired history: %+v", win)
+			if pro := f.quotaPro(t); len(pro.Weekly.Local.Samples) != 0 || pro.FiveHourUnitsPerWeek != 0 {
+				t.Fatalf("expired history: %+v", pro)
 			}
 		})
 	}

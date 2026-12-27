@@ -249,13 +249,15 @@ type QuotaValueFamilyReport struct {
 
 // QuotaTierValueEstimate 单个套餐档位在当前模型族下的 5h/周估值与账号明细。
 type QuotaTierValueEstimate struct {
-	TierKey               string                     `json:"tier_key"`
-	AccountCount          int                        `json:"account_count"`
-	UnconfirmedUltraCount int                        `json:"unconfirmed_ultra_count,omitempty"`
-	FiveHourSupported     bool                       `json:"five_hour_supported"`
-	FiveHour              QuotaWindowDualEstimate    `json:"five_hour"`
-	Weekly                QuotaWindowDualEstimate    `json:"weekly"`
-	Accounts              []QuotaAccountWindowSample `json:"accounts"`
+	TierKey               string `json:"tier_key"`
+	AccountCount          int    `json:"account_count"`
+	UnconfirmedUltraCount int    `json:"unconfirmed_ultra_count,omitempty"`
+	FiveHourSupported     bool   `json:"five_hour_supported"`
+	// FiveHourUnitsPerWeek 按同期额度扣减折算。没有可配对的快照时省略。
+	FiveHourUnitsPerWeek float64                    `json:"five_hour_units_per_week,omitempty"`
+	FiveHour             QuotaWindowDualEstimate    `json:"five_hour"`
+	Weekly               QuotaWindowDualEstimate    `json:"weekly"`
+	Accounts             []QuotaAccountWindowSample `json:"accounts"`
 }
 
 // QuotaWindowDualEstimate 同一窗口下彼此独立的本机实测与社区匿名汇总估值。

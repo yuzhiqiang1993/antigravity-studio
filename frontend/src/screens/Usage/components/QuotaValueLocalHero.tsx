@@ -10,7 +10,6 @@ import { useTranslation } from '../../../i18n';
 import { formatTokens } from '../../../domain/usage/usageNumberFormatter';
 import { formatCurrencyAmount, type UsageCurrency } from '../../../domain/usage/usageWorkbench';
 import {
-  computeWeeklyToFiveHourRatio,
   formatQuotaRatioCount,
   formatQuotaValueMoney,
   isLocalWindowReady,
@@ -18,7 +17,6 @@ import {
   tierKeyToBadgeMeta,
   type QuotaValueFamilyKey,
   type TierLiveActivitySummary,
-  type WeeklyToFiveHourRatio,
 } from '../../../domain/usage/quotaValueLogic';
 import { QuotaValueWindowBreakdownCard } from './QuotaValueWindowBreakdown';
 
@@ -104,19 +102,17 @@ function resolvePendingMessage(
   };
 }
 
-function SpotlightRatioBadge({ ratio }: { ratio: WeeklyToFiveHourRatio }) {
-  const { s, t } = useTranslation();
-  const tooltip = ratio.tokenRatioLabel
-    ? t('quotaValueWeeklyFiveHourRatioTooltipWithTokens', {
-        cost: ratio.costRatioLabel,
-        tokens: ratio.tokenRatioLabel,
-      })
-    : s.quotaValueWeeklyFiveHourRatioTooltip;
+function SpotlightRatioBadge({ ratio }: { ratio: number }) {
+  const { t } = useTranslation();
+  if (!Number.isFinite(ratio) || ratio <= 0) return null;
+  const tooltip = t('quotaValueWeeklyFiveHourRatioTooltip', { pct: formatQuotaRatioCount(100 / ratio) });
 
   return (
     <StudioTooltip text={tooltip} position="above" maxWidth={280}>
       <span
         data-weekly-five-hour-ratio="true"
+        aria-description={tooltip}
+        tabIndex={0}
         className="inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold leading-none tabular-nums text-white cursor-help"
         style={{
           backgroundColor: 'rgba(255, 255, 255, 0.16)',
@@ -125,11 +121,11 @@ function SpotlightRatioBadge({ ratio }: { ratio: WeeklyToFiveHourRatio }) {
         }}
       >
         <StudioAnimatedCounter
-          value={ratio.costRatio}
+          value={ratio}
           round={false}
           format={(v) =>
             t('quotaValueWeeklyFiveHourMultiple', {
-              count: formatQuotaRatioCount(Math.max(0.1, v)),
+              count: formatQuotaRatioCount(v),
             })
           }
         />
@@ -186,7 +182,7 @@ function SpotlightWindowPane({
   title: string;
   supported: boolean;
   local?: QuotaWindowValueEstimate;
-  weeklyRatio?: WeeklyToFiveHourRatio | null;
+  weeklyRatio?: number;
   liveActivity: TierLiveActivitySummary | null;
   currency: UsageCurrency;
   onCurrencyChange?: (currency: UsageCurrency) => void;
@@ -234,7 +230,7 @@ function SpotlightWindowPane({
                 format={(v) => formatCurrencyAmount(v, currency)}
               />
             </div>
-            {weeklyRatio && <SpotlightRatioBadge ratio={weeklyRatio} />}
+            {weeklyRatio != null && <SpotlightRatioBadge ratio={weeklyRatio} />}
           </div>
           <SpotlightSecondaryMeta
             totalTokens={local.estimated_total_tokens}
@@ -245,7 +241,10 @@ function SpotlightWindowPane({
         </>
       ) : (
         <div className="mt-2.5 flex flex-col gap-1">
-          <div className="font-mono text-[32px] font-bold leading-none tabular-nums text-white/45">—</div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono text-[32px] font-bold leading-none tabular-nums text-white/45">—</span>
+            {weeklyRatio != null && <SpotlightRatioBadge ratio={weeklyRatio} />}
+          </div>
           {pendingMsg && (
             <p className="mt-1 text-xs leading-relaxed text-white/80">{pendingMsg.primary}</p>
           )}
@@ -261,7 +260,7 @@ function SpotlightWindowPane({
 }
 
 function SpotlightSummaryCard({
-  heading, familyLabel, tier, fiveHourLive, weeklyLive, weeklyRatio,
+  heading, familyLabel, tier, fiveHourLive, weeklyLive,
   currency, onCurrencyChange, cnyRate, isDark,
 }: {
   heading: string;
@@ -269,7 +268,6 @@ function SpotlightSummaryCard({
   tier: QuotaTierValueEstimate;
   fiveHourLive: TierLiveActivitySummary | null;
   weeklyLive: TierLiveActivitySummary | null;
-  weeklyRatio: WeeklyToFiveHourRatio | null;
   currency: UsageCurrency;
   onCurrencyChange?: (currency: UsageCurrency) => void;
   cnyRate: number;
@@ -327,7 +325,7 @@ function SpotlightSummaryCard({
           title={s.quotaValueWindowWeeklyFull}
           supported
           local={tier.weekly.local}
-          weeklyRatio={weeklyRatio}
+          weeklyRatio={tier.five_hour_supported ? tier.five_hour_units_per_week : undefined}
           liveActivity={weeklyLive}
           currency={currency}
           onCurrencyChange={onCurrencyChange}
@@ -355,19 +353,6 @@ export const QuotaValueLocalHero: React.FC<QuotaValueLocalHeroProps> = ({
     () => summarizeTierWindowLiveActivity(tier.accounts ?? [], 'weekly'),
     [tier.accounts],
   );
-  const weeklyRatio = useMemo(
-    () =>
-      isLocalWindowReady(tier.five_hour.local) && isLocalWindowReady(tier.weekly.local)
-        ? computeWeeklyToFiveHourRatio({
-            fiveHourSupported: tier.five_hour_supported,
-            fiveHourCostUsd: tier.five_hour.local?.estimated_cost_usd,
-            weeklyCostUsd: tier.weekly.local?.estimated_cost_usd,
-            fiveHourTokens: tier.five_hour.local?.estimated_total_tokens,
-            weeklyTokens: tier.weekly.local?.estimated_total_tokens,
-          })
-        : null,
-    [tier.five_hour_supported, tier.five_hour.local, tier.weekly.local],
-  );
 
   const heading = hasOwnedAccounts
     ? t('quotaValueHeroTitleWithTier', { tier: tierLabel })
@@ -381,7 +366,7 @@ export const QuotaValueLocalHero: React.FC<QuotaValueLocalHeroProps> = ({
     <section aria-label={heading} className="flex flex-col gap-3">
       <SpotlightSummaryCard
         heading={heading} familyLabel={familyLabel} tier={tier}
-        fiveHourLive={fiveHourLive} weeklyLive={weeklyLive} weeklyRatio={weeklyRatio}
+        fiveHourLive={fiveHourLive} weeklyLive={weeklyLive}
         currency={currency} onCurrencyChange={onCurrencyChange} cnyRate={cnyRate}
         isDark={isDark}
       />

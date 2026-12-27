@@ -12,7 +12,6 @@ import { formatTokens } from '../../../domain/usage/usageNumberFormatter';
 import { formatCurrencyAmount, type UsageCurrency } from '../../../domain/usage/usageWorkbench';
 import {
   computeCommunityRulerLayout,
-  computeWeeklyToFiveHourRatio,
   isCommunityWindowReady,
   shouldShowCommunityThresholdProgress,
   tierKeyToBadgeMeta,
@@ -221,28 +220,6 @@ function handleOwnedRowKeyDown(
   }
 }
 
-function resolveCommunityWeeklyRatio(
-  tier: QuotaTierValueEstimate,
-  windowKey: QuotaValueWindowKey,
-): string | null {
-  if (
-    windowKey !== 'weekly' ||
-    !isCommunityWindowReady(tier.five_hour.community) ||
-    !isCommunityWindowReady(tier.weekly.community)
-  ) {
-    return null;
-  }
-  return (
-    computeWeeklyToFiveHourRatio({
-      fiveHourSupported: tier.five_hour_supported,
-      fiveHourCostUsd: tier.five_hour.community?.cost_usd_p50,
-      weeklyCostUsd: tier.weekly.community?.cost_usd_p50,
-      fiveHourTokens: tier.five_hour.community?.total_tokens_p50,
-      weeklyTokens: tier.weekly.community?.total_tokens_p50,
-    })?.costRatioLabel ?? null
-  );
-}
-
 function BenchmarkTierRow(props: BenchmarkTierRowProps) {
   const {
     tier, isLast, selectedTierKey, onSelectTier, windowKey, communityMeta,
@@ -266,10 +243,6 @@ function BenchmarkTierRow(props: BenchmarkTierRowProps) {
           })
         : null,
     [ready, tierKey, windowKey, community, dual.local, currency, cnyRate],
-  );
-  const weeklyRatioLabel = useMemo(
-    () => resolveCommunityWeeklyRatio(tier, windowKey),
-    [tier, windowKey],
   );
 
   const weeklyFallbackReady = unsupportedFiveHour && isCommunityWindowReady(tier.weekly.community);
@@ -318,7 +291,6 @@ function BenchmarkTierRow(props: BenchmarkTierRowProps) {
         {layout && community ? (
           <QuotaValueRulerTrack
             tierKey={tierKey} layout={layout} community={community}
-            weeklyRatioLabel={weeklyRatioLabel}
             currency={currency} cnyRate={cnyRate} isDark={isDark} surfaceBg={surfaceBg}
           />
         ) : (
