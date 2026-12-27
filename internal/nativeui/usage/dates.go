@@ -13,7 +13,7 @@ import (
 
 func (d *dashboard) dateDialog(panel ui.Element) {
 	title := d.T("studioDateRangeTitle")
-	panel.Label(title).Style(kit.DialogMotion(), s.Width(620), s.MaxHeight(s.Percent(96)), s.MaxWidth(s.Percent(96)), s.Padding(24), s.Gap(16), s.Radius(24), s.FontSize(12))
+	panel.Label(title).Style(kit.DialogMotion(), s.Width(620), kit.DialogMaxHeight(.96), s.MaxWidth(s.Percent(96)), s.Padding(24), s.Gap(16), s.Radius(24), s.FontSize(12))
 	d.dialogTitle(title, "", func() { kit.Icon("calendar", 18) }, func() { d.dates.Set(false) })
 	now := time.Now().Truncate(time.Minute)
 	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())

@@ -91,6 +91,46 @@ func mountControls(t *testing.T, lang string, private bool, data *assets) (*work
 	return w, tt
 }
 
+// Windows 原生窗口控制区固定在窗口坐标，应用缩放不能再次放大或缩小它。
+func TestSyncButtonClearsWindowControls(t *testing.T) {
+	full := ui.NewSignal(false)
+	var w *workspace
+	tt := ui.NewTester(func() {
+		kit.BindWindowsCaption(full)
+		w = newWorkspace(kit.NewPage(nil, nil, model.LanguageChinese, false, nil))
+		w.data = ui.NewSignal(&assets{status: model.SyncTargetStatus{Configured: true}})
+		ui.Column().Style(s.Width(s.Fill), s.Padding(0, 24, 0, 252)).Children(func() {
+			w.Header("backupPageTitle", w.subtitle, w.primaryActions)
+		})
+	}, 1384, 811)
+	defer tt.Close()
+	check := func(right, zoom float32) {
+		t.Helper()
+		r, ok := tt.Find(w.T("backupStartSync"))
+		gap := 1384 - r.X - r.W - right
+		if !ok || r.W <= 0 || r.H <= 0 || gap < 24*zoom-1 || gap > 24*zoom+1 {
+			t.Fatalf("窗口按钮宽 %g，缩放 %g，开始同步 %v，间距 %g", right, zoom, r, gap)
+		}
+	}
+	check(138, 1) // 首帧标题栏数据尚未到达。
+	for _, zoom := range []float32{.75, 1.25, 1.5, 2} {
+		tt.SetZoom(zoom)
+		check(138, zoom)
+		tt.SetTitleBar(ui.TitleBar{Right: 156, Height: 36, Bottom: 36})
+		check(156, zoom)
+		full.Set(true)
+		tt.Frame()
+		check(0, zoom)
+		tt.SetTitleBar(ui.TitleBar{})
+		full.Set(false)
+		tt.Frame()
+		check(138, zoom)
+	}
+	if len(tt.Untracked())+len(tt.OwnedWrites()) != 0 {
+		t.Fatalf("响应式错误 %v %v", tt.Untracked(), tt.OwnedWrites())
+	}
+}
+
 func TestConflictChoicesAreIndependent(t *testing.T) {
 	cfg := model.SyncTargetConfig{Backend: model.SyncBackendLocal, DisplayName: "private-target", Scope: model.SyncScopeConfig{Accounts: true, BYOK: true, IncludeAccountBrowser: true}}
 	data := &assets{status: model.SyncTargetStatus{Configured: true, Config: cfg, LocalAccountCount: 1, LastSyncAt: 1, LastSyncMachine: "private-machine"}, accounts: []accountRow{{email: "example@example.invalid", note: "private-note", tags: "private-tag"}}}

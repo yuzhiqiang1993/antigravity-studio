@@ -239,7 +239,10 @@ func (e *workbench) beforeLeave(done func()) {
 	}
 }
 
-var headerStyle = s.Of(kit.ToolbarStyle, s.MinHeight(58), s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.7)), s.Dynamic(func() s.Attr { return s.Padding(8, 20+ui.Current().TitleBar().Get().Right, 8, 20) }))
+var headerStyle = s.Of(kit.ToolbarStyle, s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.7)), s.Dynamic(func() s.Attr {
+	bar := kit.TitleBar().Get()
+	return s.Of(s.MinHeight(max(58, bar.Height)), s.Padding(8, 20+bar.Right, 8, 20))
+}))
 
 func (e *workbench) view() {
 	ui.Shortcut(ui.Cmd, ui.KeyZ, e.undo)
@@ -274,7 +277,7 @@ func (e *workbench) view() {
 		})).Disabled(e.busy).Children(e.inspector)
 	})
 	ui.Dialog(e.expanded, func(panel ui.Element) {
-		panel.Style(kit.DialogMotion(), s.Width(s.Percent(97)), s.Height(s.Percent(96)), s.Padding(16), s.Gap(12), s.Radius(16)).Label(e.T("themeWorkbenchFullscreen"))
+		panel.Style(kit.DialogMotion(), s.Width(s.Percent(97)), s.Height(s.Percent(96)), kit.DialogMaxHeight(.96), s.Padding(16), s.Gap(12), s.Radius(16)).Label(e.T("themeWorkbenchFullscreen"))
 		e.stageView()
 	})
 	ui.DialogFor(e.photo, e.imageStudio)

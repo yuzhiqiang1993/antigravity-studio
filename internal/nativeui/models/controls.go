@@ -178,10 +178,9 @@ func menuStyle(m *ui.Menu) {
 
 // 和 StudioDialogScaffold 一样，弹窗上下等量避开系统标题栏。
 func dialogPanel(panel ui.Element, title string) ui.Element {
-	window, titleBar := ui.Current().Size(), ui.Current().TitleBar()
 	return panel.Label(title).Style(s.Radius(24), s.Padding(24), s.Gap(16), s.FontSize(13), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Background(func() s.Color { return kit.Colors().High }),
 		s.Shadow(s.BoxShadow{Y: 25, Blur: 50, Spread: -12, Color: s.RGBA(0, 0, 0, .28)}, s.BoxShadow{Spread: 1, Color: s.Palette.Border.Alpha(.5)}),
-		s.MaxWidth(func() s.Length { return s.Px(window.Get().Width * .92) }), s.MaxHeight(func() s.Length { return s.Px(window.Get().Height - 2*titleBar.Get().Height) }),
+		s.MaxWidth(s.Percent(92)), kit.DialogMaxHeight(1),
 		kit.DialogMotion())
 }

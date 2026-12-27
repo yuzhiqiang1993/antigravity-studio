@@ -48,17 +48,21 @@ func DialogBannerStyle(tone s.Color) s.Attr {
 		s.BorderColor(tone.Alpha(.30)), s.Background(tone.Alpha(.08)))
 }
 
+// DialogMaxHeight 给居中弹窗上下各留一份系统标题栏高度。
+func DialogMaxHeight(fraction float32) s.Attr {
+	size, bar := ui.Current().Size(), TitleBar()
+	return s.MaxHeight(func() s.Length {
+		h := size.Get().Height
+		return s.Px(max(0, min(h*fraction, h-2*bar.Get().Height)))
+	})
+}
+
 // StyleDialogPanel 为弹窗面板应用 StudioDialogScaffold 的 24px 浮岛圆角、边框、阴影和进场动效。
 func StyleDialogPanel(panel ui.Element, title string, width, maxHeightFrac float32) ui.Element {
 	w := cmp.Or(width, float32(500))
 	frac := cmp.Or(maxHeightFrac, float32(.88))
-	size, bar := ui.Current().Size(), ui.Current().TitleBar()
 	return panel.Label(title).Style(
-		s.Width(w), s.MaxWidth(s.Percent(92)),
-		s.MaxHeight(func() s.Length {
-			h := size.Get().Height
-			return s.Px(max(220, min(h*frac, h-2*bar.Get().Height)))
-		}),
+		s.Width(w), s.MaxWidth(s.Percent(92)), DialogMaxHeight(frac),
 		s.Padding(0), s.Gap(0), s.Radius(24), s.Overflow(s.Clip), s.FontSize(13),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Background(func() s.Color { return Colors().High }),

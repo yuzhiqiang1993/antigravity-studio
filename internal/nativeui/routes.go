@@ -1,8 +1,10 @@
 package nativeui
 
 import (
+	"runtime"
 	"sync/atomic"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/accounts"
@@ -28,6 +30,15 @@ import (
 )
 
 func View(svc *service.StudioService, bus *service.EventBus, privacy *atomic.Bool, prefs *store.DesktopPreferences) {
+	if runtime.GOOS == "windows" {
+		win := mygo.CurrentWindow()
+		full := ui.NewSignal(win != nil && win.IsFullScreen())
+		if win != nil {
+			ui.OnCleanup(win.OnEnterFullScreen(func() { full.Set(true) }))
+			ui.OnCleanup(win.OnLeaveFullScreen(func() { full.Set(false) }))
+		}
+		kit.BindWindowsCaption(full)
+	}
 	mount(svc, bus, privacy, routes(), prefs)
 }
 
