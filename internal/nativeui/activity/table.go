@@ -370,15 +370,30 @@ func (a *screen) sessionButton(id, title string, group bool) {
 }
 
 func (a *screen) feedbackCopy(key, raw string) {
-	a.copy(raw)
 	if raw == "" {
+		a.Toast(a.T("commonCopyEmpty"))
 		return
 	}
-	if a.cancelCopy != nil {
-		a.cancelCopy()
-	}
-	a.copied.Set(key)
-	a.cancelCopy = ui.Current().After(1500*time.Millisecond, func() { a.copied.Set(""); a.cancelCopy = nil })
+	ctx := ui.Current()
+	kit.WriteClipboardThen(ctx, raw, func(err error) {
+		if a.Ctx.Err() != nil {
+			return
+		}
+		if a.cancelCopy != nil {
+			a.cancelCopy()
+			a.cancelCopy = nil
+			a.copied.Set("")
+		}
+		if err != nil {
+			a.Toast(a.T("commonCopyFailed"))
+			return
+		}
+		a.Toast(a.T("commonCopied"))
+		if key != "" {
+			a.copied.Set(key)
+			a.cancelCopy = ctx.After(1500*time.Millisecond, func() { a.copied.Set(""); a.cancelCopy = nil })
+		}
+	})
 }
 
 func (a *screen) highlight(label string) ui.Element {

@@ -160,7 +160,7 @@ func (b *screen) copyFeedback(copied *ui.Signal[string]) func(quickLink) {
 	return func(item quickLink) {
 		clear()
 		request := seq
-		c.WriteClipboardThen(item.url, func(err error) {
+		kit.WriteClipboardThen(c, item.url, func(err error) {
 			if request != seq {
 				return
 			}

@@ -23,7 +23,7 @@ func (v *page) copy(text, notice string) {
 		v.Toast(v.T("commonCopyEmpty"))
 		return
 	}
-	ui.Current().WriteClipboardThen(text, func(err error) {
+	kit.WriteClipboardThen(ui.Current(), text, func(err error) {
 		if err != nil {
 			v.Toast(v.T("commonCopyFailed"))
 			return

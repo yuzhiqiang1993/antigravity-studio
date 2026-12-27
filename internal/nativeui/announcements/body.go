@@ -175,7 +175,7 @@ func body(p *kit.Page, text string, tags bool) {
 				s.Opacity(0), s.GroupHover(s.Opacity(1)), s.GroupFocusWithin(s.Opacity(1)),
 				s.Hover(s.Background(s.Palette.Accent.Alpha(.1))), s.Pressed(s.Background(s.Palette.Accent.Alpha(.18))), fade150).
 				OnClick(func() {
-					ui.Current().WriteClipboardThen(block.text, func(err error) {
+					kit.WriteClipboardThen(ui.Current(), block.text, func(err error) {
 						if err != nil {
 							p.Error(errors.New(p.T("commonCopyFailed")))
 							return

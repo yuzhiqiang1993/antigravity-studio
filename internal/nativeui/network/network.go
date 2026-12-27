@@ -383,7 +383,7 @@ func emphasis(text string, color s.Color) {
 }
 
 func copyText(p *kit.Page, text, successKey string) {
-	ui.Current().WriteClipboardThen(text, func(err error) {
+	kit.WriteClipboardThen(ui.Current(), text, func(err error) {
 		if err != nil {
 			p.Toast(p.T("commonCopyFailed"))
 			return

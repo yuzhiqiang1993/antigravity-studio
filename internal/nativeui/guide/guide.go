@@ -271,7 +271,7 @@ func (g *guide) copyText(text, message string) {
 		}
 	}
 	id := g.copyID
-	window.WriteClipboardThen(text, func(err error) {
+	kit.WriteClipboardThen(window, text, func(err error) {
 		if g.Ctx.Err() != nil || isPrompt && id != g.copyID {
 			return
 		}

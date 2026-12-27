@@ -326,7 +326,7 @@ func (c *controller) safeText(text string) string {
 }
 
 func (c *controller) copyText(text, success string) {
-	ui.Current().WriteClipboardThen(text, func(err error) {
+	kit.WriteClipboardThen(ui.Current(), text, func(err error) {
 		if c.Ctx.Err() != nil {
 			return
 		}

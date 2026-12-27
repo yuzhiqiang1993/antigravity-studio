@@ -17,12 +17,7 @@ import (
 )
 
 func (a *screen) copy(raw string) {
-	if raw == "" {
-		a.Toast(a.T("commonCopyEmpty"))
-		return
-	}
-	ui.Current().WriteClipboard(raw)
-	a.Toast(a.T("commonCopied"))
+	a.feedbackCopy("", raw)
 }
 
 func pretty(raw string) string {

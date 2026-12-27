@@ -121,6 +121,14 @@ func (s *StudioService) window() *mygo.Window {
 	return s.mainWindow
 }
 
+// OnDesktopWindowHide 只响应主动隐藏主窗口，其他应用遮住窗口不会触发。
+func OnDesktopWindowHide(s *StudioService, fn func()) func() {
+	if win := s.window(); win != nil {
+		return win.OnHide(fn)
+	}
+	return func() {}
+}
+
 func DesktopPasswordProxyHints(s *StudioService) []model.LocalProxyHint {
 	return s.browserManager().PasswordProxyHints()
 }

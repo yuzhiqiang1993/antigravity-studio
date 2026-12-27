@@ -347,7 +347,7 @@ func (d *dashboard) copy(text, successKey string) {
 	if d.Private || text == "" {
 		return
 	}
-	ui.Current().WriteClipboardThen(text, func(err error) {
+	kit.WriteClipboardThen(ui.Current(), text, func(err error) {
 		if err != nil {
 			d.Toast(d.T("commonCopyFailed"))
 			return
