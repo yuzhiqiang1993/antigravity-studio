@@ -112,3 +112,71 @@ func TestOfficialIdentityRegistryColdStartAndInvalidation(t *testing.T) {
 		t.Fatalf("expected M500 to resolve to gemini-5-new, got buckets=%+v", warmStats.ModelBuckets)
 	}
 }
+
+func TestUsageMergesGemini4HeliumWithGeminiHeliumAndPrices(t *testing.T) {
+	repo, db, _, custom, at := usageQueryTestRepository(t)
+	cache := UsageDiskCacheFile{
+		Version: usageDiskCacheVersion,
+		Conversations: []RawConversation{
+			usageScanRawConversation([]ParsedEntry{
+				{
+					RecordID:        "host:helium-1",
+					ResponseID:      "resp-helium-shared",
+					ConversationID:  "conv-helium",
+					AppSource:       "app",
+					ModelID:         "gemini-4-helium",
+					RawModelID:      "gemini-4-helium",
+					ObservedModelID: "gemini-4-helium",
+					EpochMillis:     at,
+					Input:           1_000_000,
+					Output:          1_000_000,
+					TotalTokens:     2_000_000,
+				},
+				{
+					RecordID:        "host:helium-2",
+					ResponseID:      "resp-helium-only",
+					ConversationID:  "conv-helium",
+					AppSource:       "app",
+					ModelID:         "gemini-4-helium",
+					RawModelID:      "gemini-4-helium-high",
+					ObservedModelID: "gemini-4-helium",
+					EpochMillis:     at + 1000,
+					Input:           1_000_000,
+					Output:          0,
+					TotalTokens:     1_000_000,
+				},
+			}),
+		},
+	}
+	rawCache, err := json.Marshal(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(repo.paths.DeepStatsCacheFile(), rawCache, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// 活动日志中 canonical 为 gemini-helium、response 为 gemini-4-helium，对账同一 resp-helium-shared 不应冲突。
+	if _, err := db.Exec(`INSERT INTO activity_logs
+		(id,timestamp,method,path,status_code,duration_ms,client_source,session_id,model_id,model_identity_json,extra_metadata_json,
+		 input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,reasoning_tokens,unattributed_tokens,total_tokens,is_official_passthrough)
+		VALUES ('act-helium-1',?,'POST','/v1/messages',200,100,'app','conv-helium','gemini-helium',
+		 '{"canonical_model_id":"gemini-helium","response_model_id":"gemini-4-helium"}',
+		 '{"response_id":"resp-helium-shared","usage_complete":true,"usage_semantics_version":1}',
+		 1000000,1000000,0,0,0,0,2000000,1)`, at); err != nil {
+		t.Fatal(err)
+	}
+
+	pricing := store.NewPricingCatalogFromJSON([]byte(`{"google":{"models":{"gemini-helium":{"cost":{"input":1.5,"output":7.5,"cache_read":0.075}}}}}`))
+	stats, err := repo.GetUsageStatsWithPricing("custom", custom, nil, pricing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.TotalCalls != 2 || stats.UnpricedCalls != 0 || stats.UncertainCalls != 0 {
+		t.Fatalf("unexpected totals: %+v", stats)
+	}
+	if len(stats.ModelBuckets) != 1 || stats.ModelBuckets[0].ID != "gemini-helium" || stats.ModelBuckets[0].Calls != 2 {
+		t.Fatalf("expected single merged gemini-helium bucket, got %+v", stats.ModelBuckets)
+	}
+	// call1: $1.5 + $7.5 = $9.0; call2: $1.5 -> total $10.5
+	assertPricingAmount(t, stats.EstimatedCostUsd, 10.5)
+}

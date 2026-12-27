@@ -110,13 +110,13 @@ func (r *OfficialIdentityRegistry) loadFromDisk() {
 	}
 	for k, v := range disk.Placeholders {
 		if ph, ok := normalizePlaceholderKey(k); ok {
-			if canon := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(v))); canon != "" && !isPlaceholderOrInternal(canon) && !isQuotaSummaryBucketID(canon) {
+			if canon := canonicalizeOfficialAlias(strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(v)))); canon != "" && !isPlaceholderOrInternal(canon) && !isQuotaSummaryBucketID(canon) {
 				r.placeholders[ph] = canon
 			}
 		}
 	}
 	for k, v := range disk.CanonicalDisplayNames {
-		canon := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(k)))
+		canon := canonicalizeOfficialAlias(strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(k))))
 		if canon == "" || isQuotaSummaryBucketID(canon) {
 			continue
 		}
@@ -125,7 +125,7 @@ func (r *OfficialIdentityRegistry) loadFromDisk() {
 		}
 	}
 	for k, v := range disk.ModelFamilies {
-		canon := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(k)))
+		canon := canonicalizeOfficialAlias(strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(k))))
 		fam := strings.ToLower(strings.TrimSpace(v))
 		if strings.HasPrefix(fam, "gemini-") {
 			fam = "gemini"
@@ -135,14 +135,14 @@ func (r *OfficialIdentityRegistry) loadFromDisk() {
 		}
 	}
 	for k, v := range disk.ModelContextWindows {
-		key := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(k)))
+		key := canonicalizeOfficialAlias(strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(k))))
 		if key != "" && v > 0 && !isQuotaSummaryBucketID(key) {
 			r.modelContextWindows[key] = v
 		}
 	}
 	for k, v := range disk.Aliases {
 		aliasKey := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(k)))
-		canon := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(v)))
+		canon := canonicalizeOfficialAlias(strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(v))))
 		if aliasKey != "" && canon != "" && !isPlaceholderOrInternal(canon) && !isQuotaSummaryBucketID(aliasKey) && !isQuotaSummaryBucketID(canon) {
 			r.aliases[aliasKey] = canon
 		}
