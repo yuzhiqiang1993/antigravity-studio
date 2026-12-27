@@ -176,25 +176,43 @@ func quotaPill(p *kit.Page, title, key string, parts []string, onClick func()) {
 	if ui.Current().Theme().Dark {
 		a, b = c.Container.Mix(c.Card, .44), c.Container.Mix(c.Card, .74)
 	}
-	action(title, onClick).Group().Tooltip(p.T("quotaValueEntryTooltip")).Style(s.Height(36),
-		s.Gap(8), s.Radius(12), s.Padding(0, 12), s.FontSize(12), s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(.3)),
+	contentWidth := func() float32 {
+		if p.ContentWidth != nil {
+			if w := p.ContentWidth(); w > 0 {
+				return w
+			}
+		}
+		return ui.Current().Size().Get().Width
+	}
+	hasParts := len(parts) > 0
+	// 内容区较紧凑时优先保留估值数字、隐藏重复标题，避免把账号页页头顶成两行；完整说明始终在 Tooltip 可见。
+	showTitle := func() bool { return !hasParts || contentWidth() >= 1120 }
+	showDetail := func() bool { return contentWidth() >= 680 }
+	showSecond := func() bool { return contentWidth() >= 960 }
+	tip := title
+	if hasParts {
+		tip = title + " · " + tierName(p, key) + " " + strings.Join(parts, " · ") + "\n" + p.T("quotaValueEntryTooltip")
+	} else {
+		tip = title + "\n" + p.T("quotaValueEntryTooltip")
+	}
+	action(title, onClick).Group().Tooltip(tip).Style(s.Height(34),
+		s.Gap(6), s.Radius(10), s.Padding(0, 10), s.FontSize(12), s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(.3)),
 		ui.GradientFill(ui.LinearGradient{Angle: 135, From: a, To: b}), cardShadow, s.Pressed(s.Scale(.98))).Children(func() {
 		kit.Icon("gauge", 14)
-		ui.Text(title).Style(s.SingleLine(true))
-		size := ui.Current().Size()
-		ui.Row().Style(s.Gap(6), s.FontSize(11.5), s.FontWeight(s.Medium)).Hidden(func() bool { return size.Get().Width < 640 }).Children(func() {
-			ui.Box().Style(s.Width(1), s.Height(14), s.Background(s.Palette.Accent.Alpha(.25)))
-			if len(parts) == 0 {
+		ui.Text(title).Style(s.SingleLine(true)).Hidden(func() bool { return !showTitle() })
+		ui.Row().Style(s.Gap(5), s.FontSize(11.5), s.FontWeight(s.Medium)).Hidden(func() bool { return !showDetail() }).Children(func() {
+			ui.Box().Style(s.Width(1), s.Height(14), s.Background(s.Palette.Accent.Alpha(.25))).Hidden(func() bool { return !showTitle() })
+			if !hasParts {
 				ui.Text(p.T("quotaValueEntryWindowHint")).Style(s.SingleLine(true))
 				return
 			}
 			ui.Text(tierName(p, key)).Style(s.FontWeight(s.Semibold))
 			ui.Text(parts[0]).Style(mono, s.SingleLine(true))
 			if len(parts) > 1 {
-				ui.Text("· "+parts[1]).Style(mono, s.SingleLine(true)).Hidden(func() bool { return size.Get().Width < 1280 })
+				ui.Text("· "+parts[1]).Style(mono, s.SingleLine(true)).Hidden(func() bool { return !showSecond() })
 			}
 		})
-		kit.Icon("chevron-right", 14).Style(s.Opacity(.75), s.GroupHover(s.X(2), s.Opacity(1)), hoverMotion)
+		kit.Icon("chevron-right", 13).Style(s.Opacity(.75), s.GroupHover(s.X(2), s.Opacity(1)), hoverMotion)
 	})
 }
 
