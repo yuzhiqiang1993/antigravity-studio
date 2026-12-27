@@ -344,7 +344,7 @@ func (d *dashboard) detect(versions bool) {
 func (d *dashboard) copyText(text, message string) { d.copyThen(text, message, nil) }
 
 func (d *dashboard) copyThen(text, message string, done func()) {
-	ui.Current().WriteClipboardThen(text, func(err error) {
+	kit.WriteClipboardThen(ui.Current(), text, func(err error) {
 		if err != nil {
 			d.Error(errors.New(d.T("commonCopyFailed")))
 			return

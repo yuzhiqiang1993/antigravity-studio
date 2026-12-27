@@ -325,7 +325,7 @@ func (b *screen) copySetup() {
 }
 
 func (b *screen) copy(c *ui.Context, text, success string) {
-	c.WriteClipboardThen(text, func(err error) {
+	kit.WriteClipboardThen(c, text, func(err error) {
 		if err != nil {
 			b.Toast(b.T("commonCopyFailed"))
 		} else {

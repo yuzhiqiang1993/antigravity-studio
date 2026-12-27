@@ -385,7 +385,7 @@ func (v *screen) copyFeedback(text, success string, delay time.Duration) (*ui.Si
 	return copied, func() {
 		sequence++
 		current := sequence
-		ctx.WriteClipboardThen(text, func(err error) {
+		kit.WriteClipboardThen(ctx, text, func(err error) {
 			if current != sequence {
 				return
 			}
@@ -404,7 +404,7 @@ func (v *screen) copyFeedback(text, success string, delay time.Duration) (*ui.Si
 }
 
 func copyText(p *kit.Page, text, success string) {
-	ui.Current().WriteClipboardThen(text, func(err error) {
+	kit.WriteClipboardThen(ui.Current(), text, func(err error) {
 		if err != nil {
 			p.Error(err)
 			return

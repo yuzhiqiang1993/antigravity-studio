@@ -68,7 +68,7 @@ func (v *screen) copy(text string) {
 	if v.Private || text == "" {
 		return
 	}
-	ui.Current().WriteClipboardThen(text, func(err error) {
+	kit.WriteClipboardThen(ui.Current(), text, func(err error) {
 		if err != nil {
 			v.Toast(v.T("commonCopyFailed"))
 			return
@@ -228,7 +228,7 @@ func (v *screen) copyFeedback(text string, delay time.Duration) (*ui.Signal[bool
 			cancel()
 		}
 		win := ui.Current()
-		win.WriteClipboardThen(text, func(err error) {
+		kit.WriteClipboardThen(win, text, func(err error) {
 			if version != seq {
 				return
 			}

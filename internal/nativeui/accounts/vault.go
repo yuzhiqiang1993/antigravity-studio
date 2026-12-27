@@ -106,6 +106,8 @@ func (b *vaultView) mount() {
 		return bookRows(b.data.Get(), b.entries.Get(), b.query.Get(), b.PasswordAccountID)
 	}, slices.Equal[[]bookRow])
 	ui.OnCleanup(b.release)
+	ui.OnCleanup(b.eraseCopy)
+	ui.OnCleanup(service.OnDesktopWindowHide(b.Svc, b.eraseCopy))
 	ui.OnCleanup(mygo.Power.OnLockScreen(b.lock))
 	ui.OnCleanup(mygo.Power.OnSuspend(b.lock))
 	ui.Watch(func() *model.ExternalBrowserConfig {
@@ -116,7 +118,8 @@ func (b *vaultView) mount() {
 	}, b.loadProxyLabels)
 	ui.Watch(b.window.WindowHidden().Get, func(hidden, previous bool) {
 		if hidden {
-			b.lock()
+			// 切换到粘贴目标也会完全遮住窗口。锁住资料，但继续原来的 30 秒清理计时。
+			b.hideBook()
 		} else if previous && !b.protected.Peek() {
 			b.openBook("")
 		}
@@ -169,10 +172,14 @@ func (b *vaultView) toolbarBook() {
 func (b *vaultView) release() {
 	b.generation++
 	b.book.Lock()
-	b.eraseCopy()
 }
 
 func (b *vaultView) lock() {
+	b.eraseCopy()
+	b.hideBook()
+}
+
+func (b *vaultView) hideBook() {
 	b.release()
 	b.dialog.Set(nil)
 	b.query.Set("")

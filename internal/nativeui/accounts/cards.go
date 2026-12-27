@@ -203,7 +203,7 @@ func (v *page) emailButton(email string, text s.Attr) {
 			v.Toast(v.T("commonCopyEmpty"))
 			return
 		}
-		c.WriteClipboardThen(email, func(err error) {
+		kit.WriteClipboardThen(c, email, func(err error) {
 			if disposed {
 				return
 			}

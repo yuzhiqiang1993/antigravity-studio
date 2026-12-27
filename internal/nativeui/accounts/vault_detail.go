@@ -16,7 +16,7 @@ const vaultMarker transfer.Format = "application/x-antigravity-studio-copy"
 func (b *vaultView) copyBrowserPrompt() {
 	b.eraseCopy()
 	data := transfer.TextData(b.BrowserSetupPrompt().Prompt)
-	if b.clipboard.Write(data) != nil {
+	if kit.WriteClipboardData(b.clipboard, data) != nil {
 		b.Toast(b.T("commonCopyFailed"))
 		return
 	}
@@ -35,7 +35,8 @@ func (b *vaultView) copySecret(text, token string) {
 	b.eraseCopy()
 	id := uuid.NewString()
 	data := transfer.New(transfer.NewItem(transfer.Bytes(transfer.Text, []byte(text)), transfer.Bytes(vaultMarker, []byte(id))))
-	if b.clipboard.Write(data, mygo.ClipboardOptions{Concealed: true}) != nil {
+	if kit.WriteClipboardData(b.clipboard, data, mygo.ClipboardOptions{Concealed: true}) != nil {
+		clearVaultCopy(b.clipboard, id)
 		b.Toast(b.T("commonCopyFailed"))
 		return
 	}
@@ -57,7 +58,7 @@ func (b *vaultView) copyFeedback(token string, idle ...func()) {
 }
 
 type vaultClipboard interface {
-	Write(transfer.Data, ...mygo.ClipboardOptions) error
+	kit.ClipboardWriter
 	ReadFormat(transfer.Format) ([]byte, error)
 	Clear()
 }

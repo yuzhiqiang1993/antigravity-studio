@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,6 +24,7 @@ type vaultTestClipboard struct {
 	text      string
 	concealed bool
 	cleared   bool
+	flushErr  error
 }
 
 func (c *vaultTestClipboard) Write(d transfer.Data, opts ...mygo.ClipboardOptions) error {
@@ -39,7 +41,8 @@ func (c *vaultTestClipboard) ReadFormat(f transfer.Format) ([]byte, error) {
 	}
 	return []byte(c.marker), nil
 }
-func (c *vaultTestClipboard) Clear() { c.cleared = true }
+func (c *vaultTestClipboard) Clear()       { c.cleared = true }
+func (c *vaultTestClipboard) Flush() error { return c.flushErr }
 
 const vaultTestAccount = "test.one@example.test"
 const vaultTestSeed = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
@@ -270,6 +273,52 @@ func TestVaultNativeFlow(t *testing.T) {
 	}
 	if got := tt.Untracked(); len(got) > 0 {
 		t.Fatalf("untracked reads %v", got)
+	}
+}
+
+func TestVaultCopyFlushFailure(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("仅 macOS 主动提交剪贴板")
+	}
+	tt, b := vaultFixture(t)
+	clip := b.clipboard.(*vaultTestClipboard)
+	clip.flushErr = transfer.ErrFormat
+	if err := tt.Click(b.T("vaultCopyEmail") + " · " + vaultTestAccount); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	if !clip.cleared || b.copied.Peek() != "" || !tt.HasText(b.T("commonCopyFailed")) {
+		t.Fatal("系统写入失败后仍显示成功或保留本次复制")
+	}
+}
+
+func TestVaultCopyWhileCovered(t *testing.T) {
+	tt, b := vaultFixture(t)
+	clip := b.clipboard.(*vaultTestClipboard)
+	if err := b.book.OpenLocal(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	e, err := b.book.Save(service.PasswordEntry{Email: vaultTestAccount}, "fixture-password", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.entries.Set([]service.PasswordEntry{e})
+	tt.Advance(time.Second)
+	if err := tt.Click(b.T("vaultCopyPassword") + " · " + e.Email); err != nil {
+		t.Fatal(err)
+	}
+	tt.SetWindowActive(false)
+	tt.SetWindowHidden(true)
+	tt.Advance(2 * time.Second)
+	if b.ready.Peek() || b.book.IsOpen() {
+		t.Fatal("covered vault must lock")
+	}
+	if clip.cleared || clip.text != "fixture-password" || !clip.concealed {
+		t.Fatal("switching to the paste target discarded the copy")
+	}
+	tt.Advance(29 * time.Second)
+	if !clip.cleared {
+		t.Fatal("copy must expire even while covered")
 	}
 }
 

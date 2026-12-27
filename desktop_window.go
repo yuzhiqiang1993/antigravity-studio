@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"runtime"
 
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -67,6 +68,10 @@ func (a *desktopApp) ensureMainWindow() *mygo.Window {
 
 	a.mainWindowPtr.Store(mainWindow)
 	service.SetMainWindow(a.studioService, mainWindow)
+	if runtime.GOOS == "darwin" {
+		// 选中文本后通过快捷键或编辑菜单复制由 MyGo 处理，离开窗口时交给系统。
+		mainWindow.OnBlur(func() { _ = mygo.Clipboard.Flush() })
+	}
 
 	mainWindow.OnClose(func(e *mygo.CloseEvent) {
 		if a.isQuitting.Load() {

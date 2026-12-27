@@ -292,7 +292,7 @@ func (e *editor) copySetup() {
 	window, svc := ui.Current(), e.Svc
 	prompt := e.T("browserAiFallbackPrompt")
 	copyText := func() {
-		window.WriteClipboardThen(prompt, func(err error) {
+		kit.WriteClipboardThen(window, prompt, func(err error) {
 			if err != nil {
 				e.Toast(e.T("commonCopyFailed"))
 			} else {
