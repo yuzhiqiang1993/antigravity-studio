@@ -321,7 +321,7 @@ func (w *waking) optionFields(o wakeOptions, m *member) {
 				ui.Row().Style(line).Children(func() {
 					ui.Text(label).Style(s.FontSize(13.5), s.LineHeight(1.375), s.FontWeight(s.Semibold), s.Grow(1))
 					ui.Box().Style(outline, s.Size(18), s.Align(s.Center), s.Justify(s.Center), s.When(signal, s.Background(s.Palette.Accent),
-						s.BorderColor(s.Palette.Accent)), feedback).Children(func() { ui.Show(signal, func() { kit.Icon("check", 11).Style(s.TextColor(s.Hex("#fff"))) }) })
+						s.BorderColor(s.Palette.Accent)), feedback).Children(func() { ui.Show(signal, func() { kit.Icon("check", 11).Style(s.TextColor(s.Palette.AccentText)) }) })
 				})
 				active := func() bool { return !unavailable && expiry > clock.Get() }
 				ui.Row().Style(line, s.Gap(4)).Children(func() {
@@ -365,7 +365,7 @@ func (w *waking) optionFields(o wakeOptions, m *member) {
 func (w *waking) concurrency() {
 	count := ui.NewMemo(func() int { return max(1, len(w.chosen.Get())) })
 	ui.Row().Style(line, outline, s.Background(low), s.Padding(10, 14), s.When(compact, s.Padding(5, 10))).Children(func() {
-		kit.Icon("gauge", 16).Style(s.TextColor(primary))
+		kit.Icon("gauge", 16).Style(s.TextColor(s.Palette.Accent))
 		ui.Text(w.T("accountsWakeConcurrencyLabel")).Style(s.FontWeight(s.Semibold))
 		ui.Text(func() string {
 			return w.T("accountsWakeConcurrencyRecommended", "recommended", strconv.Itoa(recommended(count.Get()))) + " · " + w.T("accountsWakeConcurrencyRange", "min", "1", "max", strconv.Itoa(count.Get()))

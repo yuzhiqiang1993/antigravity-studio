@@ -294,7 +294,7 @@ func (b *screen) deleteBanner(m model.ManagedBrowserProfileView, name string, de
 		if m.IsExternalDir {
 			label = b.T("browserActionRemoveRef")
 		}
-		action(label, s.Of(s.Background(s.Palette.Danger), s.TextColor(s.Hex("#fff")), s.Hover(s.Opacity(.94)), s.Pressed(s.Opacity(.88))), nil).Label(b.T("commonConfirm")).Style(xs).Disabled(func() bool { return !ready.Get() || b.busy() }).OnClick(func() {
+		action(label, kit.DangerFillStyle(), nil).Label(b.T("commonConfirm")).Style(xs).Disabled(func() bool { return !ready.Get() || b.busy() }).OnClick(func() {
 			svc, id := b.Svc, m.ID
 			b.write(func() error { return svc.DeleteManagedBrowserProfile(id) }, func() { deleting.Set(""); b.Toast(b.T("browserToastDeleted", "name", name)) })
 		})

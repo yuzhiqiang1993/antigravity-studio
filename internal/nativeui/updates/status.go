@@ -15,11 +15,11 @@ var (
 	noticeBox   = s.Of(s.Radius(12), s.BorderWidth(1), s.Padding(12), s.FontSize(12), s.LineHeight(1.625))
 	statusBox   = s.Of(noticeBox, s.MarginTop(12), s.Gap(8))
 	softSurface = s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.35) })
-	successText = s.LightDark(s.Hex("#064e3b"), s.Hex("#a7f3d0"))
-	success     = badge(successText, "#e6f2ec", "#072e24", .86, .78, "#065f46", "#10b981", .28, .38)
-	warning     = badge(s.LightDark(s.Hex("#78350f"), s.Hex("#fde68a")), "#fbf0d9", "#331c08", .88, .80, "#92400e", "#f59e0b", .30, .40)
-	errorText   = s.LightDark(s.Hex("#7f1d1d"), s.Hex("#fecaca"))
-	danger      = badge(errorText, "#fdecec", "#3b1215", .88, .82, "#b91c1c", "#f87171", .30, .42)
+	successText = s.Palette.Success
+	success     = kit.StatusTone(successText)
+	warning     = kit.StatusTone(s.Palette.Warning)
+	errorText   = s.Palette.Danger
+	danger      = kit.StatusTone(errorText)
 )
 
 var activeBadge = s.Dynamic(func() s.Attr {
@@ -30,18 +30,6 @@ var activeBadge = s.Dynamic(func() s.Attr {
 	}
 	return s.Of(s.TextColor(c.OnContainer), s.Background(fill), s.BorderColor(edge))
 })
-
-// 与 studio-badge-* 使用相同的 sRGB 混色比例，底色随用户色板切换。
-func badge(text s.Color, light, dark string, lightMix, darkMix float32, edge, darkEdge string, alpha, darkAlpha float32) s.Attr {
-	return s.Of(s.TextColor(text), s.BorderColor(s.LightDark(s.Hex(edge).Alpha(alpha), s.Hex(darkEdge).Alpha(darkAlpha))),
-		s.Background(func() s.Color {
-			c := kit.Colors()
-			if ui.Current().Theme().Dark {
-				return c.Card.Mix(s.Hex(dark), darkMix)
-			}
-			return c.Lowest.Mix(s.Hex(light), lightMix)
-		}))
-}
 
 func (v *screen) statusPanel(r model.UpdateCheckResult, status string) {
 	required := r.Enforcement == model.UpdateEnforcementRequired

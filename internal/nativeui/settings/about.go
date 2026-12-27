@@ -65,7 +65,7 @@ func (e *editor) about() {
 			ui.Row().Style(s.Grow(1), s.Basis(340), s.Align(s.Center), s.Gap(16)).Children(func() {
 				ui.ButtonBase().Label(e.T("settingsDeveloperHint")).Tooltip(e.T("settingsDeveloperHint")).Disabled(e.locked).OnClick(e.brandGesture()).Style(
 					s.Size(56), s.Radius(16), s.NoShrink(true), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.65)), s.Background(func() s.Color { return kit.Colors().Low }),
-					s.Hover(s.Scale(1.04)), s.Pressed(s.Scale(.95)), tileMotion).Children(func() { kit.Icon("studio", 36).Style(s.TextColor(primary)) })
+					s.Hover(s.Scale(1.04)), s.Pressed(s.Scale(.95)), tileMotion).Children(func() { kit.Icon("studio", 36).Style(s.TextColor(s.Palette.Accent)) })
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(e.brandText)
 			})
 			ui.Dynamic(func() {
@@ -249,7 +249,7 @@ func (e *editor) repository(icon, title, desc, repo string, actions func()) {
 
 func (e *editor) quickLink(icon, title, desc string, open func()) ui.Element {
 	return ui.ButtonBase().Label(e.T(title)).Group().OnClick(open).Tooltip(e.T(desc)).Style(s.Width(s.Fill), s.Gap(12), s.Padding(12, 14), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Transparent), s.Background(func() s.Color { c := kit.Colors(); return c.Surface.Mix(c.Variant, .38) }), s.Hover(s.BorderColor(s.Palette.Accent.Alpha(.42))), s.Pressed(s.Scale(.995)), tileMotion).Children(func() {
-		ui.Box().Style(s.Size(36), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.Background(surface), s.GroupHover(s.Background(s.Palette.Accent.Alpha(.14))), tileMotion).Children(func() { kit.Icon(icon, 16).Style(s.TextColor(primary)) })
+		ui.Box().Style(s.Size(36), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.Background(surface), s.GroupHover(s.Background(s.Palette.Accent.Alpha(.14))), tileMotion).Children(func() { kit.Icon(icon, 16).Style(s.TextColor(s.Palette.Accent)) })
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Text(e.T(title)).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.SingleLine(true))
 			ui.Text(e.T(desc)).Style(caption, s.SingleLine(true))

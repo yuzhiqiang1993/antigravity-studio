@@ -15,9 +15,9 @@ var (
 		s.Focused(s.Background(s.Palette.Text.Alpha(.06))), s.Disabled(s.Opacity(.45)), s.Cursor(s.CursorPointer), feedback)
 	destructive = s.Of(s.TextColor(bad), s.Focused(s.Background(bad.Alpha(.1))))
 
-	cardMenuGood   = s.LightDark(s.Hex("#047857"), s.Hex("#4ade80"))
-	cardMenuWarn   = s.LightDark(s.Hex("#b45309"), s.Hex("#fbbf24"))
-	cardMenuDanger = s.LightDark(s.Hex("#b91c1c"), s.Hex("#fca5a5"))
+	cardMenuGood   = s.Palette.Success
+	cardMenuWarn   = s.Palette.Warning
+	cardMenuDanger = s.Palette.Danger
 	cardMenuOnCTA  = s.LightDark(s.Hex("#ffffff"), s.Hex("#07131f"))
 
 	cardMenuPanel = s.Of(popoverStyle, s.Radius(15), s.Padding(7), s.Gap(5), s.Width(376), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(90)),

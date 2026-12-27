@@ -38,10 +38,7 @@ func outline(icon, label string, click func()) ui.Element {
 }
 
 func primary(icon, label string, click func()) ui.Element {
-	return action(icon, label, click).Style(compactButton, s.TextColor(s.Hex("#ffffff")), s.Dynamic(func() s.Attr {
-		accent := kit.Colors().Primary
-		return s.Of(s.Background(accent), s.Hover(s.TextColor(s.Hex("#ffffff")), s.Background(accent.Mix(s.Hex("#000"), .1))))
-	}))
+	return action(icon, label, click).Style(compactButton, kit.PrimaryFillStyle())
 }
 
 func segmented(current *ui.Signal[int], icons []string, labels ...string) *ui.ChoiceElement {

@@ -362,7 +362,7 @@ func (b *screening) parameter(key string, selected *ui.Signal[int], options []in
 				ui.RadioBase(selected, value).Label(label).Style(s.Cursor(s.CursorPointer), s.Height(24), s.MinWidth(28), s.Padding(0, 6), s.Align(s.Center),
 					s.Justify(s.Center), s.Radius(4), s.FontSize(11), s.FontWeight(s.Bold), s.Background(variant), s.TextColor(secondary), feedback,
 					s.Hover(s.Background(s.Palette.SurfacePressed), s.TextColor(s.Palette.Text)), s.Dynamic(func() s.Attr {
-						return s.Checked(s.Background(primary()), s.TextColor(s.Hex("#fff")), s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.Hex("#0000001a")}))
+						return s.Checked(s.Background(primary()), s.TextColor(kit.PrimaryInk()), s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.Hex("#0000001a")}))
 					})).Children(func() { ui.Text(label) })
 			}
 		}).Style(s.Direction(s.Horizontal), s.Gap(6), s.Wrap(true), s.Disabled(s.Opacity(1))).Label(b.T(key)).Disabled(b.locked)

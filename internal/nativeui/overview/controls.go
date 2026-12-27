@@ -18,7 +18,7 @@ var (
 	fastOutSlowIn = ui.CubicBezier(.4, 0, .2, 1)
 	feedback      = s.Of(s.Cursor(s.CursorPointer), transition(150, fastOutSlowIn), s.Pressed(s.Scale(.95)), s.Disabled(s.Opacity(.5)))
 	mono          = s.Of(s.Font("monospace"), s.FontFeatures("tnum"))
-	success       = s.LightDark(s.Hex("#065f46"), s.Hex("#a7f3d0"))
+	success       = s.Palette.Success
 	secondary     = s.LightDark(s.Hex("#334155"), s.Hex("#cbd5e1"))
 	button        = s.Of(s.Height(30), s.Padding(0, 10), s.Gap(8), s.FontSize(12), s.FontWeight(s.Semibold), s.Radius(8), s.BorderWidth(1),
 		s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface), s.TextColor(secondary), s.MaxWidth(s.Fill), s.MinWidth(0),
@@ -50,7 +50,7 @@ func separator(height int) {
 
 func badge(color s.Color) s.Attr {
 	return s.Of(s.Align(s.Center), s.BorderWidth(1), s.Radius(4), s.Padding(1, 6), s.Gap(4), s.FontSize(11), s.FontWeight(s.Semibold),
-		s.TextColor(color), s.Background(color.Alpha(.09)), s.BorderColor(color.Alpha(.30)))
+		kit.StatusTone(color))
 }
 
 func (d *dashboard) catalogButton() {
@@ -68,7 +68,7 @@ func (d *dashboard) catalogButton() {
 				if c.health.FromDiskCache {
 					dot(s.Palette.TextMuted, 6)
 				} else {
-					dot(s.LightDark(s.Hex("#047857"), s.Hex("#34d399")), 6)
+					dot(s.Palette.Success, 6)
 				}
 				if host := d.catalogHost(c); host != "" {
 					ui.Text(host).Style(s.SingleLine(true), s.TextColor(s.Palette.Text))

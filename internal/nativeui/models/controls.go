@@ -9,8 +9,8 @@ import (
 )
 
 var (
-	successDot  = s.LightDark(s.Hex("#065F46"), s.Hex("#34D399"))
-	warningDot  = s.LightDark(s.Hex("#92400E"), s.Hex("#FBBF24"))
+	successDot  = s.Palette.Success
+	warningDot  = s.Palette.Warning
 	easeOut     = ui.CubicBezier(0, 0, .2, 1)
 	feedback    = ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(.4, 0, .2, 1)}})
 	ease200     = ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: easeOut}})
@@ -24,7 +24,7 @@ var (
 		return s.Of(s.Background(c.Container.Mix(c.Lowest, .24)), s.TextColor(c.OnContainer))
 	}), s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(.3)), s.Radius(5), s.Padding(2, 6), s.FontSize(11), s.FontWeight(s.Semibold), feedback)
 	button  = s.Of(s.Height(32), s.Padding(0, 12), s.Gap(6), s.Radius(8), s.FontSize(12), s.FontWeight(s.Semibold), s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.4)), feedback)
-	primary = s.Of(s.Background(func() s.Color { return kit.Colors().Primary }), s.TextColor(s.Hex("#fff")), s.Hover(s.Opacity(.94)), s.Pressed(s.Opacity(.9)), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .05)}))
+	primary = s.Of(kit.PrimaryFillStyle(), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .05)}))
 	tonal   = s.Of(s.Dynamic(func() s.Attr {
 		c := kit.Colors()
 		return s.Of(s.Background(c.Container), s.TextColor(c.OnContainer), s.Hover(s.Background(c.Container.Mix(c.Primary, .10))), s.Pressed(s.Background(c.Container.Mix(c.Primary, .18))))
@@ -121,24 +121,7 @@ func switchTrack(id string, on, mini bool) {
 
 // 旧版状态徽标与能力标签使用不同的浅色、深色令牌。
 func tone(color s.Color) s.Attr {
-	var bg, fg, border s.Color
-	switch color {
-	case s.Palette.Success:
-		bg = s.LightDark(s.Hex("#e9f4ef"), s.Hex("#092923"))
-		fg = s.LightDark(s.Hex("#064e3b"), s.Hex("#a7f3d0"))
-		border = s.LightDark(s.Hex("#065f4647"), s.Hex("#10b98161"))
-	case s.Palette.Warning:
-		bg = s.LightDark(s.Hex("#fcf2de"), s.Hex("#2c1b0e"))
-		fg = s.LightDark(s.Hex("#78350f"), s.Hex("#fde68a"))
-		border = s.LightDark(s.Hex("#92400e4d"), s.Hex("#f59e0b66"))
-	case s.Palette.Danger:
-		bg = s.LightDark(s.Hex("#fdeeee"), s.Hex("#331318"))
-		fg = s.LightDark(s.Hex("#7f1d1d"), s.Hex("#fecaca"))
-		border = s.LightDark(s.Hex("#b91c1c4d"), s.Hex("#f871716b"))
-	default:
-		bg, fg, border = color.Alpha(.08), color, color.Alpha(.23)
-	}
-	return s.Of(s.Background(bg), s.BorderColor(border), s.TextColor(fg), s.Hover(s.Background(color.Alpha(.14))))
+	return s.Of(kit.StatusTone(color), s.Hover(s.Background(color.Alpha(.14))))
 }
 
 func featureTone(key string) s.Attr {

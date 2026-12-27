@@ -42,7 +42,7 @@ func (d *dashboard) gatewayNode(narrow bool) ui.Element {
 			}
 			tip, color := d.T("overviewGatewayStoppedTooltip"), s.Palette.TextMuted
 			if h.running {
-				tip, color = d.T("overviewGatewayRunningTooltip", "port", count(h.port)), s.LightDark(s.Hex("#047857"), s.Hex("#34d399"))
+				tip, color = d.T("overviewGatewayRunningTooltip", "port", count(h.port)), s.Palette.Success
 			}
 			ui.ButtonBase().Style(button, s.Height(27), s.Padding(0, 10), s.Radius(6), s.Gap(6), s.TextColor(s.Palette.Text), s.Background(func() s.Color {
 				if ui.Current().Theme().Dark {

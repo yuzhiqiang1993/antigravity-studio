@@ -41,31 +41,91 @@ func Colors() Scheme {
 
 func TitleColor() s.Color {
 	t := ui.Current().Theme()
+	if details, ok := windowDetails.Lookup(t); ok {
+		return details.title
+	}
 	if t.Dark {
 		return t.Accent
 	}
 	return Colors().OnContainer
 }
 
+// PrimaryInk 取实心主色上的文字和图标色，优先保留主题包提供的前景色。
+func PrimaryInk() s.Color {
+	return primaryInk(ui.Current().Theme(), Colors().Primary)
+}
+
+func primaryInk(t *ui.Theme, fill s.Color) s.Color {
+	if fill == t.Accent {
+		return t.AccentText
+	}
+	return primaryText(fill, "")
+}
+
+// 浅色蓝底上的白字需要再深一阶。图标、连线和选中态保留原本的强调色。
+func primaryButtonColors(t *ui.Theme, fill s.Color) (s.Color, s.Color) {
+	if _, custom := windowDetails.Lookup(t); !custom && !t.Dark && fill == skyBlue {
+		return fill.Mix(s.Hex("#000"), .12), s.Hex("#fff")
+	}
+	return fill, primaryInk(t, fill)
+}
+
+func PrimaryFillStyle() s.Attr {
+	return s.Dynamic(func() s.Attr {
+		return buttonFill(primaryButtonColors(ui.Current().Theme(), Colors().Primary))
+	})
+}
+
+// 强调标签的底和边框跟随强调色，小字使用标题色。
+func StatusTone(tone s.Color) s.Attr {
+	text := s.TextColor(tone)
+	if tone == s.Palette.Accent {
+		text = s.TextColor(TitleColor)
+	}
+	return s.Of(text, s.Background(tone.Alpha(.09)), s.BorderColor(tone.Alpha(.30)))
+}
+
+// 危险操作与主题主色区分开。深色主题中适合小字的浅红不直接用作按钮底色。
+func DangerFillStyle() s.Attr {
+	return s.Dynamic(func() s.Attr {
+		t := ui.Current().Theme()
+		fill := t.Danger
+		if t.Dark {
+			fill = fill.Mix(t.Background, .46)
+		}
+		return buttonFill(fill, primaryText(fill, ""))
+	})
+}
+
+func buttonFill(fill, ink s.Color) s.Attr {
+	hover := fill.Mix(s.Hex("#fff"), .06)
+	pressed := fill.Mix(s.Hex("#000"), .08)
+	return s.Of(s.Background(fill), s.BorderColor(fill), s.TextColor(ink),
+		s.Hover(s.Background(hover), s.BorderColor(hover)),
+		s.Pressed(s.Background(pressed), s.BorderColor(pressed)))
+}
+
 func theme(base *ui.Theme, palette Scheme, prefs ui.Preferences) *ui.Theme {
 	accent := palette.Primary
 	if base.Dark {
-		switch palette.Primary {
-		case s.Hex("#047857"):
-			accent = s.Hex("#34d399")
-		case s.Hex("#be123c"):
-			accent = s.Hex("#fb7185")
-		default:
-			accent = s.Hex("#38bdf8")
-		}
+		accent = palette.darkAccent()
 	}
 	t := paletteKey.With(base.WithPreferences(prefs).WithAccent(accent), palette)
 	t.Background = palette.Background
 	t.Surface, t.SurfaceHover, t.SurfacePressed = palette.Card, palette.High, palette.Highest
 	t.Border, t.Danger = palette.Border, palette.Error
+	t.AccentText = primaryText(accent, "")
+	if !base.Dark && accent == skyBlue {
+		// 默认控件直接使用天蓝色底，交互时保持深色前景可读。
+		t.AccentText = s.Hex("#051422")
+		t.AccentHover = accent.Mix(s.Hex("#fff"), .12)
+		t.AccentPressed = accent.Mix(s.Hex("#fff"), .04)
+	}
 	t.Text, t.TextMuted = s.Hex("#0f172a"), s.Hex("#4b5b70")
+	t.Success, t.Warning = s.Hex("#245E4B"), s.Hex("#775020")
 	if t.Dark {
 		t.Text, t.TextMuted = s.Hex("#f8fafc"), s.Hex("#98a8bd")
+		t.Success, t.Warning = s.Hex("#89BCA6"), s.Hex("#D0AC7B")
 	}
 	t.Radius = 8
 	t.Spacing = 3.5

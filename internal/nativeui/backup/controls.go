@@ -8,16 +8,9 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 )
 
-func surface() s.Color { return kit.Colors().Surface }
-func low() s.Color     { return kit.Colors().Low }
-func variant() s.Color { return kit.Colors().VariantText }
-func primaryInk() s.Color {
-	t := ui.Current().Theme()
-	if t.Accent == kit.Colors().Primary {
-		return t.AccentText
-	}
-	return s.Hex("#ffffff")
-}
+func surface() s.Color    { return kit.Colors().Surface }
+func low() s.Color        { return kit.Colors().Low }
+func variant() s.Color    { return kit.Colors().VariantText }
 func motionEnabled() bool { return !ui.Current().Preferences().ReduceMotion }
 
 // MyGo 的减少动态默认仍保留颜色和透明度动画。旧版也会关闭这两项。
@@ -39,8 +32,8 @@ var (
 	fieldTitle     = s.Of(s.FontSize(12), s.LineHeight(1.333), s.FontWeight(s.Semibold))
 	hintStyle      = s.Of(secondary, s.FontSize(11), s.LineHeight(1.625))
 	formCard       = s.Of(s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.7)), s.Background(low), s.Padding(14), s.Gap(10), s.FontSize(12))
-	success        = s.LightDark(s.Hex("#065f46"), s.Hex("#10b981"))
-	warningColor   = s.LightDark(s.Hex("#92400e"), s.Hex("#f59e0b"))
+	success        = s.Palette.Success
+	warningColor   = s.Palette.Warning
 	inputStyle     = s.Of(s.MinWidth(0), s.Height(36), s.FontSize(13), s.Padding(0, 10), s.Radius(8), s.BorderWidth(1), s.Background(surface),
 		s.BorderColor(s.Palette.Border.Alpha(.65)), s.Focused(s.BorderColor(s.Palette.Accent), s.Shadow(s.BoxShadow{Spread: 1, Color: s.Palette.Accent.Alpha(.2)})), feedback, noMotion)
 )
@@ -73,15 +66,17 @@ func button(label string, primary bool, icon, click func()) ui.Element {
 
 func busyButton(label func() string, primary bool, icon func(), busy func() bool, click func()) ui.Element {
 	btn := ui.ButtonBase().Group().Label(label).OnClick(click)
-	return btn.Style(s.Cursor(s.CursorPointer), s.Height(32), s.Radius(8), s.Gap(6), s.Padding(0, 12), s.FontSize(12), s.FontWeight(s.Semibold),
-		s.MaxWidth(s.Fill), s.Disabled(s.Opacity(.4)), s.When(motionEnabled, s.Pressed(s.Scale(.98))), feedback, s.Dynamic(func() s.Attr {
+	btn.Style(s.Cursor(s.CursorPointer), s.Height(32), s.Radius(8), s.Gap(6), s.Padding(0, 12), s.FontSize(12), s.FontWeight(s.Semibold),
+		s.MaxWidth(s.Fill), s.Disabled(s.Opacity(.4)), s.When(motionEnabled, s.Pressed(s.Scale(.98))), feedback)
+	if primary {
+		btn.Style(kit.PrimaryFillStyle(), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .05)}))
+	} else {
+		btn.Style(s.Dynamic(func() s.Attr {
 			c := kit.Colors()
-			if primary {
-				return s.Of(s.Background(c.Primary), s.TextColor(primaryInk()), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .05)}),
-					s.Hover(s.Background(c.Primary.Mix(s.Hex("#ffffff"), .05))), s.Pressed(s.Background(c.Primary.Mix(s.Hex("#000000"), .05))))
-			}
 			return s.Of(s.BorderWidth(1), s.BorderColor(c.Border), s.TextColor(s.Palette.Text), s.Hover(s.Background(c.Card), s.BorderColor(c.VariantText.Alpha(.55))), s.Pressed(s.Background(c.Highest)))
-		})).Children(func() {
+		}))
+	}
+	return btn.Children(func() {
 		draw := func() {
 			if icon != nil {
 				ui.Box().Style(s.NoShrink(true), s.When(motionEnabled,
@@ -118,7 +113,7 @@ func switchTrack(value *ui.Signal[bool]) {
 		ui.Box().Style(s.Width(14), s.Height(14), s.Radius(7), s.Background(outline), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .12)}),
 			s.Dynamic(func() s.Attr {
 				if value.Get() {
-					return s.Of(s.X(14), s.Background(primaryInk()))
+					return s.Of(s.X(14), s.Background(kit.PrimaryInk()))
 				}
 				return s.Attr{}
 			}), s.When(motionEnabled, s.GroupPressed(s.ScaleX(1.25))), switchFeedback)
@@ -148,7 +143,7 @@ func checkbox(value *ui.Signal[bool], title string) ui.Element {
 				return s.Attr{}
 			}),
 			s.GroupHover(s.BorderColor(s.Palette.Accent)), s.When(motionEnabled, s.GroupPressed(s.Scale(.9))), feedback).Children(func() {
-			ui.Show(value, func() { kit.Icon("check", 12).Style(s.TextColor(primaryInk)) })
+			ui.Show(value, func() { kit.Icon("check", 12).Style(s.TextColor(kit.PrimaryInk)) })
 		})
 		ui.Text(title).Style(s.MinWidth(0), s.FontSize(12), s.FontWeight(s.Medium), s.LineHeight(1.333))
 	})
@@ -156,29 +151,15 @@ func checkbox(value *ui.Signal[bool], title string) ui.Element {
 
 var (
 	outline     = s.LightDark(s.Hex("#94a3b8"), s.Hex("#64748b"))
-	warningInk  = s.LightDark(s.Hex("#78350f"), s.Hex("#fde68a"))
-	warningFill = s.LightDark(s.Hex("#fbf2de"), s.Hex("#2c1b0d"))
-	successInk  = s.LightDark(s.Hex("#064e3b"), s.Hex("#a7f3d0"))
-	successFill = s.LightDark(s.Hex("#eaf4ef"), s.Hex("#092925"))
-	infoInk     = s.LightDark(s.Hex("#0c4a6e"), s.Hex("#bae6fd"))
-	infoFill    = s.LightDark(s.Hex("#ebf5fb"), s.Hex("#0d293e"))
-	errorInk    = s.LightDark(s.Hex("#7f1d1d"), s.Hex("#fecaca"))
-	errorFill   = s.LightDark(s.Hex("#fdeeee"), s.Hex("#331318"))
+	warningInk  = s.Palette.Warning
+	warningFill = warningInk.Alpha(.09)
 )
 
 func statusColors(color s.Color) (ink, fill s.Color) {
-	switch color {
-	case success:
-		return successInk, successFill
-	case warningColor:
-		return warningInk, warningFill
-	case s.Palette.Danger:
-		return errorInk, errorFill
-	case s.Palette.TextMuted:
+	if color == s.Palette.TextMuted {
 		return s.Palette.Text, s.Palette.Border.Alpha(.25)
-	default:
-		return infoInk, infoFill
 	}
+	return color, color.Alpha(.09)
 }
 
 func alert(text string, color s.Color) {

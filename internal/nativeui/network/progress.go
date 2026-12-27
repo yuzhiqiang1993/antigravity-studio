@@ -128,7 +128,7 @@ func (n *nodeCheck) progressBar(compact bool) {
 			}
 			return min(1, max(.03, float32(c.Completed)/float32(max(1, c.Total))))
 		}, ui.Animation{Duration: duration, Ease: ui.CubicBezier(0, 0, .2, 1)})
-		ui.ProgressBar(func() float64 { return float64(fraction.Get()) }).Label(n.T("nodeCheckTitle")).Style(s.Height(height), s.Radius(6), s.TextColor(primary), s.Background(s.Palette.Accent.Alpha(.16)))
+		ui.ProgressBar(func() float64 { return float64(fraction.Get()) }).Label(n.T("nodeCheckTitle")).Style(s.Height(height), s.Radius(6), s.TextColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(.16)))
 	}, func() {
 		// 与 studio-progress-indeterminate 同步。仅在该条可见且允许动画时请求下一帧。
 		start := ui.Current().Now()
@@ -249,7 +249,7 @@ func (n *nodeCheck) liveRow(index int) {
 		})
 		ui.Show(func() bool { return item.Get().Total > 0 }, func() {
 			progress := ui.AnimateTo(func() float32 { a := item.Get(); return float32(a.Current) / float32(max(a.Total, 1)) }, ui.Animation{Duration: 200 * time.Millisecond, Ease: standard})
-			ui.ProgressBar(func() float64 { return float64(progress.Get()) }).Label(func() string { return n.step(item.Get()) }).Style(s.Height(4), s.TextColor(primary), s.Background(s.Palette.Accent.Alpha(.16)))
+			ui.ProgressBar(func() float64 { return float64(progress.Get()) }).Label(func() string { return n.step(item.Get()) }).Style(s.Height(4), s.TextColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(.16)))
 		})
 	})
 }

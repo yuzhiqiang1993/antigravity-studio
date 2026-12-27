@@ -90,12 +90,12 @@ func (v *trayView) scheduleCard(d *trayData, note *ui.Signal[bool]) {
 func (v *trayView) poolWindow(key string, slot *model.ComposerHUDPoolWindow) {
 	text, tone := "—", s.Palette.TextMuted
 	if slot != nil && slot.Capacity > 0 {
-		text, tone = poolRemaining(slot)+"%", s.LightDark(s.Hex("#065f46"), s.Hex("#10b981"))
+		text, tone = poolRemaining(slot)+"%", s.Palette.Success
 		ratio := slot.Remaining / slot.Capacity
 		if ratio < .30 {
 			tone = s.Palette.Danger
 		} else if ratio < .70 {
-			tone = s.LightDark(s.Hex("#92400e"), s.Hex("#f59e0b"))
+			tone = s.Palette.Warning
 		}
 	}
 	ui.Row().Style(s.Gap(4), s.Y(-.5)).Children(func() {

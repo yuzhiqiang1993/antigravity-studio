@@ -27,12 +27,8 @@ var (
 		s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .05)}), s.GroupPressed(s.ScaleX(1.25)))
 	outlined = s.Of(s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.TextColor(s.Palette.Text),
 		s.Hover(s.Background(s.Palette.Surface), s.BorderColor(outline)))
-	primary = s.Dynamic(func() s.Attr {
-		c := primaryColor()
-		return s.Of(s.Background(c), s.TextColor(s.Hex("#fff")), s.Hover(s.Background(brightness(c, 1.05))),
-			s.Pressed(s.Background(brightness(c, .95))), s.Shadow(s.BoxShadow{Y: 1, Color: s.RGBA(0, 0, 0, .05)}))
-	})
-	tonal = s.Dynamic(func() s.Attr {
+	primary = s.Of(kit.PrimaryFillStyle(), s.Shadow(s.BoxShadow{Y: 1, Color: s.RGBA(0, 0, 0, .05)}))
+	tonal   = s.Dynamic(func() s.Attr {
 		c, hover := kit.Colors(), .95
 		if ui.Current().Theme().Dark {
 			hover = 1.10
@@ -101,8 +97,8 @@ func (v *screen) checkActions() {
 	ui.ButtonBase().Label(v.checkLabel).Disabled(func() bool {
 		return !v.prefs.Get().loaded || v.blocked() || v.download.Get().Status == "downloading"
 	}).OnClick(func() { v.check(manualCheck) }).Style(s.Cursor(s.CursorPointer), s.MarginLeft(s.AutoMargin), s.MinHeight(36), s.Radius(12), s.Padding(0, 16),
-		s.Gap(6), s.FontSize(13), s.FontWeight(s.Semibold), s.Background(primaryColor), s.TextColor(s.Hex("#fff")),
-		checkFeedback, s.Hover(s.Opacity(.9)), s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.6))).Children(func() {
+		s.Gap(6), s.FontSize(13), s.FontWeight(s.Semibold), kit.PrimaryFillStyle(),
+		checkFeedback, s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.6))).Children(func() {
 		ui.DynamicOn(v.checking.Get, func(checking bool) {
 			icon := kit.Icon("refresh-cw", 14)
 			if checking {

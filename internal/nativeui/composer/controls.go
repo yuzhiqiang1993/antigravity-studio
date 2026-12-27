@@ -17,9 +17,9 @@ var (
 	iconMotion   = s.Of(s.GroupHover(s.Y(-1), s.Scale(1.08)), s.GroupFocusWithin(s.Y(-1), s.Scale(1.08)),
 		s.GroupPressed(s.Y(0), s.Scale(.9), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 70 * time.Millisecond, Ease: ui.CubicBezier(.2, 0, 0, 1)}})),
 		transition(160, ui.CubicBezier(.2, 0, 0, 1)), s.When(reduced, s.GroupHover(), s.GroupPressed(), s.GroupFocusWithin()))
-	success    = s.LightDark(s.Hex("#065f46"), s.Hex("#10b981"))
-	warning    = s.LightDark(s.Hex("#92400e"), s.Hex("#f59e0b"))
-	info       = s.LightDark(s.Hex("#075985"), s.Hex("#38bdf8"))
+	success    = s.Palette.Success
+	warning    = s.Palette.Warning
+	info       = s.Palette.Accent
 	secondary  = s.LightDark(s.Hex("#334155"), s.Hex("#cbd5e1"))
 	white      = s.Hex("#ffffff")
 	fineShadow = s.Shadow(s.BoxShadow{Y: 1, Color: s.RGBA(0, 0, 0, .05)})
@@ -31,12 +31,10 @@ var (
 	compact    = s.Of(s.Height(26), s.Padding(0, 8), s.Gap(4), s.FontSize(11), s.Radius(8), s.FontWeight(s.Semibold),
 		s.Cursor(s.CursorPointer), s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.4)), focusRing, feedback)
 	outlined      = s.Of(compact, outline, s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.BorderStrong)))
-	primaryButton = s.Of(compact, s.Background(primary), s.TextColor(white), fineShadow, s.Dynamic(func() s.Attr {
-		return s.Of(s.Hover(s.Background(primary().Mix(white, .05))), s.Pressed(s.Background(primary().Mix(s.Hex("#000"), .05))))
-	}))
-	textButton   = s.Of(compact, s.TextColor(kit.TitleColor), s.Hover(s.Background(s.Palette.SurfaceHover)))
-	dangerButton = s.Of(compact, outline, s.BorderColor(s.Palette.Danger.Alpha(.55)), s.TextColor(s.Palette.Danger), s.Hover(s.Background(s.Palette.Danger.Alpha(.08))))
-	pillStyle    = s.Of(outline, s.Radius(99), s.Padding(2, 8), s.FontSize(10.5), s.LineHeight(1.1), s.FontWeight(s.Medium),
+	primaryButton = s.Of(compact, kit.PrimaryFillStyle(), fineShadow)
+	textButton    = s.Of(compact, s.TextColor(kit.TitleColor), s.Hover(s.Background(s.Palette.SurfaceHover)))
+	dangerButton  = s.Of(compact, outline, s.BorderColor(s.Palette.Danger.Alpha(.55)), s.TextColor(s.Palette.Danger), s.Hover(s.Background(s.Palette.Danger.Alpha(.08))))
+	pillStyle     = s.Of(outline, s.Radius(99), s.Padding(2, 8), s.FontSize(10.5), s.LineHeight(1.1), s.FontWeight(s.Medium),
 		s.Background(low), s.BorderColor(s.Palette.Border.Alpha(.75)), s.TextColor(s.Palette.TextMuted))
 )
 

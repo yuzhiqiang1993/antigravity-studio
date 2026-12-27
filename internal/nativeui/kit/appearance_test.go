@@ -217,3 +217,72 @@ func TestThemeHidesBuiltinScrollbars(t *testing.T) {
 	check("dark", theme(ui.DarkTheme(), schemes["white"][1], ui.Preferences{HighContrast: true}))
 	check("external", externalPalette(model.ThemeVariant{Mode: "dark", Seeds: model.ThemeSeeds{Background: "#090d16"}}, ui.Preferences{HighContrast: true}, "dark"))
 }
+
+func TestNativeAccentAndStatusContrast(t *testing.T) {
+	contrast := func(a, b s.Color) float64 {
+		x, y := luminance(a)+.05, luminance(b)+.05
+		return max(x, y) / min(x, y)
+	}
+	for id, pair := range schemes {
+		for i, base := range []*ui.Theme{ui.LightTheme(), ui.DarkTheme()} {
+			p := pair[i]
+			th := theme(base, p, ui.Preferences{})
+			for _, tone := range []s.Color{th.Accent, th.Success, th.Warning, th.Danger} {
+				ink := tone
+				if tone == th.Accent && !th.Dark {
+					ink = p.OnContainer
+				}
+				for _, surface := range []s.Color{th.Background, th.Surface, th.SurfaceHover} {
+					if ratio := contrast(ink, tone.Alpha(.09).Over(surface)); ratio < 4.5 {
+						t.Errorf("%s dark=%t 文字与标签底色对比度 %.2f", id, th.Dark, ratio)
+					}
+				}
+			}
+			for _, fill := range []s.Color{th.Accent, th.AccentHover, th.AccentPressed} {
+				if ratio := contrast(th.AccentText, fill); ratio < 4.5 {
+					t.Errorf("%s dark=%t 选中态前景对比度 %.2f", id, th.Dark, ratio)
+				}
+			}
+			baseFill, ink := primaryButtonColors(th, p.Primary)
+			for _, fill := range []s.Color{baseFill, baseFill.Mix(s.Hex("#fff"), .06), baseFill.Mix(s.Hex("#000"), .08)} {
+				if ratio := contrast(ink, fill); ratio < 4.5 {
+					t.Errorf("%s dark=%t 按钮文字对比度 %.2f", id, th.Dark, ratio)
+				}
+			}
+		}
+	}
+}
+
+func TestExternalThemeUsesReadableInkWithoutReplacingSeed(t *testing.T) {
+	primary := s.Hex("#40162d")
+	theme := externalPalette(model.ThemeVariant{Mode: "dark", Seeds: model.ThemeSeeds{Background: "#130d10", Primary: "#40162d", Error: "#351720"}}, ui.Preferences{Accent: s.Hex("#298b47")}, "dark")
+	details, ok := windowDetails.Lookup(theme)
+	if !ok || theme.Accent != primary || theme.AccentText != s.Hex("#fff") {
+		t.Fatal("系统强调色不应覆盖主题包按钮的底色或前景色")
+	}
+	if (luminance(details.title)+.05)/(luminance(theme.Surface)+.05) < 4.5 {
+		t.Fatal("深色主题标题对比度不足")
+	}
+	if (luminance(theme.Danger)+.05)/(luminance(theme.Danger.Alpha(.09).Over(theme.Surface))+.05) < 4.5 {
+		t.Fatal("错误提示在带色底上对比度不足")
+	}
+}
+
+func TestBuiltinThemeAccents(t *testing.T) {
+	for _, tc := range []struct{ name, day, night, container, title string }{
+		{"white", "#0284C7", "#38BDF8", "#E0F2FE", "#075985"},
+		{"blue", "#0284C7", "#38BDF8", "#E0F2FE", "#075985"},
+		{"green", "#047857", "#34D399", "#D1FAE5", "#064E3B"},
+		{"red", "#BE123C", "#FB7185", "#FFE4E6", "#881337"},
+	} {
+		pair := schemes[tc.name]
+		light := theme(ui.LightTheme(), pair[0], ui.Preferences{})
+		dark := theme(ui.DarkTheme(), pair[1], ui.Preferences{})
+		swatch, _ := PaletteSwatch(tc.name)
+		if light.Accent != s.Hex(tc.day) || dark.Accent != s.Hex(tc.night) ||
+			pair[0].Container != s.Hex(tc.container) || pair[0].OnContainer != s.Hex(tc.title) ||
+			light.Resolve(swatch) != light.Accent || dark.Resolve(swatch) != dark.Accent {
+			t.Errorf("%s 主色、选中态或设置色样不一致", tc.name)
+		}
+	}
+}

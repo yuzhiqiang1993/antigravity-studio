@@ -12,8 +12,8 @@ import (
 )
 
 var (
-	trayPositive   = s.LightDark(s.Hex("#065f46"), s.Hex("#6ee7b7"))
-	traySuccessDot = s.LightDark(s.Hex("#065f46"), s.Hex("#34d399"))
+	trayPositive   = s.Palette.Success
+	traySuccessDot = s.Palette.Success
 	trayTrack      = s.Palette.SurfacePressed
 	trayText       = s.Palette.Text
 	traySecondary  = s.LightDark(s.Hex("#334155"), s.Hex("#cbd5e1"))

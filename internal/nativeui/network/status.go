@@ -66,7 +66,7 @@ func (v *screen) toolbar() {
 				if cur != nil && cur.Status == model.CurrentNetworkAvailable && !v.probing.Get() {
 					text = join(text, latency(cur.AntigravityLatencyMs))
 				}
-				ui.Text(text).Style(s.FontWeight(s.Semibold), s.FontSize(11.5), s.TextColor(statusText(color)), s.SingleLine(true)).Tooltip(text)
+				ui.Text(text).Style(s.FontWeight(s.Semibold), s.FontSize(11.5), s.TextColor(color), s.SingleLine(true)).Tooltip(text)
 			})
 			kit.Icon("chevron-down", 12).Style(s.TextColor(s.Palette.TextMuted), s.When(open, s.Rotate(180)), feedback)
 		})

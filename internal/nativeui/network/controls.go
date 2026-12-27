@@ -28,7 +28,7 @@ var (
 	smallTitle = s.Of(s.FontWeight(s.Semibold), s.FontSize(12), s.TextColor(s.Palette.Text))
 	plain      = s.Of(s.TextColor(kit.TitleColor), s.Hover(s.Background(s.Palette.Accent.Alpha(.08))))
 	outline    = s.Of(s.Background(surface), s.TextColor(s.Palette.TextMuted), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.75)), s.Hover(s.BorderColor(s.Palette.Accent), s.TextColor(s.Palette.Accent)))
-	filled     = s.Of(s.Background(primary), s.TextColor(s.Hex("#ffffff")), s.Hover(s.Opacity(.9)))
+	filled     = kit.PrimaryFillStyle()
 	tile       = s.Of(s.MinWidth(0), s.Radius(12), s.Padding(10, 12), s.Gap(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.7)), s.Background(low))
 	field      = s.Of(s.Height(30), s.MinWidth(0), s.Padding(0, 8), s.Radius(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.45) }), s.FontSize(12), s.Focused(s.BorderColor(s.Palette.Accent)), feedback)
 )
@@ -91,22 +91,8 @@ func dot(size int, color s.Color) {
 	ui.Box().Style(s.Size(size), s.NoShrink(true), s.Radius(20), s.Background(color))
 }
 
-// 浅色底上的小字与状态点分别着色。
-func statusText(color s.Color) s.Color {
-	switch color {
-	case s.Palette.Success:
-		return s.LightDark(s.Hex("#064e3b"), s.Hex("#a7f3d0"))
-	case s.Palette.Warning:
-		return s.LightDark(s.Hex("#78350f"), s.Hex("#fde68a"))
-	case s.Palette.Danger:
-		return s.LightDark(s.Hex("#7f1d1d"), s.Hex("#fecaca"))
-	default:
-		return color
-	}
-}
-
 func tone(color s.Color) s.Attr {
-	return s.Of(s.BorderWidth(1), s.BorderColor(color.Alpha(.27)), s.Background(color.Alpha(.09)), s.TextColor(statusText(color)))
+	return s.Of(s.BorderWidth(1), kit.StatusTone(color))
 }
 
 func badge(label string, color s.Color) {

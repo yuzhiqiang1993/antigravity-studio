@@ -32,9 +32,9 @@ var (
 	badge        = s.Of(s.BorderWidth(1), s.Radius(4), s.Padding(1, 6), s.FontSize(10), s.FixedLineHeight(15), s.FontWeight(s.Semibold), s.SingleLine(true), s.NoShrink(true))
 	neutralBadge = s.Of(s.Background(func() s.Color { return variant().Alpha(.78) }), s.TextColor(secondary), s.BorderColor(s.Palette.Border.Alpha(.82)))
 	activeBadge  = s.Dynamic(activeStyle)
-	successBadge = badgeTone("#eaf4ef", "#092922", "#064e3b", "#a7f3d0", "#065f4647", "#10b98161")
-	warningBadge = badgeTone("#fbf2de", "#392709", "#78350f", "#fde68a", "#92400e4d", "#f59e0b61")
-	errorBadge   = badgeTone("#fdeded", "#3f1519", "#7f1d1d", "#fecaca", "#b91c1c4d", "#f8717161")
+	successBadge = kit.StatusTone(s.Palette.Success)
+	warningBadge = kit.StatusTone(s.Palette.Warning)
+	errorBadge   = kit.StatusTone(s.Palette.Danger)
 	field        = s.Of(s.Height(28), s.MinWidth(0), s.FontSize(12), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Padding(0, 10),
 		s.Gap(6), s.FocusWithin(s.BorderColor(s.Palette.Accent)), feedback)
 	plain = s.Of(s.Cursor(s.CursorPointer), s.Radius(6), s.FontSize(11), s.FontWeight(s.Medium), s.Padding(4, 8), s.TextColor(secondary),
@@ -42,17 +42,11 @@ var (
 	outlined = s.Of(small, s.Cursor(s.CursorPointer), s.Gap(6), s.Height(32), s.Padding(0, 12), s.Radius(8), s.BorderWidth(1),
 		s.BorderColor(s.Palette.Border), s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.BorderStrong)), s.Pressed(s.Scale(.98)),
 		s.Disabled(s.Opacity(.40)), feedback)
-	filled = s.Of(outlined, s.BorderWidth(0), s.Background(primary), s.TextColor(s.Hex("#ffffff")), s.Dynamic(func() s.Attr {
-		c := primary()
-		return s.Of(s.Hover(s.Background(c.Mix(s.Hex("#fff"), .055))), s.Pressed(s.Background(c.Mix(s.Hex("#000"), .05))))
-	}), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.Hex("#0000000d")}))
-	destructive = s.Of(filled, s.Background(s.Hex("#b91c1c")), s.Hover(s.Background(s.Hex("#cb2222"))), s.Pressed(s.Background(s.Hex("#991b1b"))))
+	solid       = s.Of(outlined, s.BorderWidth(0), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.Hex("#0000000d")}))
+	filled      = s.Of(solid, kit.PrimaryFillStyle())
+	destructive = s.Of(solid, kit.DangerFillStyle())
 	footer      = s.Of(line, s.NoShrink(true), s.Wrap(true), s.Gap(10), s.Justify(s.End))
 )
-
-func badgeTone(bg, night, fg, text, border, edge string) s.Attr {
-	return s.Of(s.Background(s.LightDark(s.Hex(bg), s.Hex(night))), s.TextColor(s.LightDark(s.Hex(fg), s.Hex(text))), s.BorderColor(s.LightDark(s.Hex(border), s.Hex(edge))))
-}
 
 func fullMotion() bool { return !ui.Current().Preferences().ReduceMotion }
 
@@ -74,7 +68,7 @@ func action(label string, style s.Attr, click func(), icon func()) ui.Element {
 func mark(checked func() bool, size int) {
 	ui.Box().Style(s.Size(size), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(4), s.BorderWidth(1), s.BorderColor(s.Palette.BorderStrong),
 		s.When(checked, s.Background(s.Palette.Accent), s.BorderColor(s.Palette.Accent)), s.GroupPressed(s.Scale(.9)), feedback).Children(func() {
-		ui.Show(checked, func() { kit.Icon("check", size-3).Style(s.TextColor(s.Hex("#fff"))) })
+		ui.Show(checked, func() { kit.Icon("check", size-3).Style(s.TextColor(s.Palette.AccentText)) })
 	})
 }
 

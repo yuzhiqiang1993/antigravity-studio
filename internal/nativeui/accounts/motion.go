@@ -11,9 +11,9 @@ import (
 )
 
 var (
-	good         = duo("#065f46", "#10b981")
-	warn         = duo("#92400e", "#f59e0b")
-	bad          = duo("#b91c1c", "#f87171")
+	good         = s.Palette.Success
+	warn         = s.Palette.Warning
+	bad          = s.Palette.Danger
 	proAccent    = duo("#4338ca", "#818cf8")
 	ultraAccent  = duo("#b45309", "#fbbf24")
 	purpleAccent = duo("#7c3aed", "#c084fc")

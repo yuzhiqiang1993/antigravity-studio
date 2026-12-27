@@ -215,7 +215,10 @@ func (f *modelForm) render(panel ui.Element) {
 		kit.Toolbar(func() {
 			feature := func(key string, checked *ui.Signal[bool]) ui.Element {
 				label := f.T(key)
-				return ui.CheckboxBase(checked).Style(chip, s.When(checked, featureTone(key)), s.Hover(s.BorderColor(s.Palette.Accent.Alpha(.5)))).Label(label).Children(func() { ui.Text(label).Style(s.SingleLine(true)) })
+				active := featureTone(key)
+				return ui.CheckboxBase(checked).Style(chip,
+					s.Dynamic(func() s.Attr { return s.When(checked.Get(), active) }),
+					s.Hover(s.BorderColor(s.Palette.Accent.Alpha(.5)))).Label(label).Children(func() { ui.Text(label).Style(s.SingleLine(true)) })
 			}
 			feature("modelsVision", f.vision).Disabled(len(f.original.Capabilities.InputModalities) == 1 && f.vision.Peek())
 			feature("modelsTools", f.tools)

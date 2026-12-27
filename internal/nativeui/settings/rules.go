@@ -90,7 +90,7 @@ func (e *editor) rule(match, icon, title, desc string) {
 				next.Enabled = enabled
 				e.submit(ruleChange(match, previous, &next))
 			})
-			kit.Icon(icon, 14).Style(s.TextColor(primary))
+			kit.Icon(icon, 14).Style(s.TextColor(s.Palette.Accent))
 			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 				ui.Text(title).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.SingleLine(true), s.TextColor(variantText), s.When(on, s.TextColor(s.Palette.Text)), s.When(custom, s.Font("monospace"))).Tooltip(title)
 				ui.Text(func() string {

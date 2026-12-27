@@ -75,7 +75,7 @@ func (c *controller) launchPreview(host string, dirty func() bool) {
 			}, func() { c.Toast(c.T("composerHudConfigSaved")); reload() })
 		}
 		ui.Row().Style(outline, s.Padding(8, 10), s.Gap(8), s.Align(s.Center), s.Background(surface)).Children(func() {
-			kit.Icon("globe", 14).Style(s.TextColor(primary))
+			kit.Icon("globe", 14).Style(s.TextColor(s.Palette.Accent))
 			ui.Column().Style(s.Basis(0), s.Grow(1), s.MinWidth(0)).Children(func() {
 				ui.Text(c.T("settingsHostLaunchProxyEnvTitle")).Style(labelStyle, s.FontSize(12))
 				ui.Text(c.T("settingsHostLaunchProxyEnvShortDesc")).Style(launchHint)
@@ -97,7 +97,7 @@ func (c *controller) launchPreview(host string, dirty func() bool) {
 
 func (c *controller) previewHeader(dirty, busy, loading func() bool, verify, reload func()) {
 	kit.Toolbar(func() {
-		kit.Icon("terminal", 14).Style(s.TextColor(primary))
+		kit.Icon("terminal", 14).Style(s.TextColor(s.Palette.Accent))
 		ui.Text(c.T("settingsHostLaunchPreviewTitle")).Style(labelStyle, s.FontSize(12))
 		kit.Spacer()
 		ui.Show(dirty, func() { kit.Muted(c.T("themeWorkbenchUnsaved")) })

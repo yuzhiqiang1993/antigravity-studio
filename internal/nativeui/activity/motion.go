@@ -10,10 +10,10 @@ import (
 )
 
 var (
-	success      = s.LightDark(s.Hex("#064e3b"), s.Hex("#a7f3d0"))
-	warning      = s.LightDark(s.Hex("#78350f"), s.Hex("#fde68a"))
-	negative     = s.LightDark(s.Hex("#7f1d1d"), s.Hex("#fecaca"))
-	info         = s.LightDark(s.Hex("#075985"), s.Hex("#bae6fd"))
+	success      = s.Palette.Success
+	warning      = s.Palette.Warning
+	negative     = s.Palette.Danger
+	info         = s.Palette.Accent
 	standard     = ui.CubicBezier(.4, 0, .2, 1)
 	gentle       = ui.CubicBezier(.42, 0, .58, 1)
 	powerOut     = ui.CubicBezier(.22, 1, .36, 1)
