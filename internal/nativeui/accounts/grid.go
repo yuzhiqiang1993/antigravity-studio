@@ -1,13 +1,17 @@
 package accounts
 
 import (
-	"slices"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 )
+
+var cardMove = ui.Animate(&ui.Transition{
+	Position:  true,
+	Animation: ui.Animation{Duration: 380 * time.Millisecond, Ease: iconEase},
+})
 
 // 模型切换、密度、套餐筛选同时变化时按此顺序决定动画，搜索和额度刷新不触发入场。
 func (v *page) results() {
@@ -88,41 +92,47 @@ func cardColumns(width float32, compact bool) int {
 	return len(limits) + 1
 }
 
-// 按行虚拟化，行内卡片由最高的内容撑开，备注、代理和重置券同时存在也不裁切。
+// 使用原生 CSS Grid + ForStore 承载卡片，行内等高自适应；重排时复用节点并执行 380ms 平滑位移。
 func (v *page) grid(size ui.Reader[ui.Size]) {
-	type cardRow [5]*entry
 	columns := ui.NewMemo(func() int { return cardColumns(size.Get().Width, v.prefs.Get().compact) })
-	ui.Dynamic(func() {
-		pref, n := v.prefs.Get(), columns.Get()
-		gap := float32(16)
-		if pref.compact {
-			gap = 12
-		}
-		rows := func() []cardRow {
-			accounts := v.visible.Get()
-			out := make([]cardRow, 0, (len(accounts)+n-1)/n)
-			for group := range slices.Chunk(accounts, n) {
-				var row cardRow
-				copy(row[:], group)
-				out = append(out, row)
-			}
-			return out
-		}
-		ui.List(rows, func(row cardRow) string { return row[0].ID }, func(row cardRow, _ ui.ListRow) {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Stretch), s.Gap(gap), s.Padding(0, 0, gap, 0)).Children(func() {
-				for _, e := range row[:n] {
-					if e == nil {
-						ui.Box().Style(stretch)
-						continue
-					}
-					v.card(e, pref)
+	ui.ScrollView().Scrollbars(false).TrackScroll(v.MainScroll).Label(v.T("navAccounts")).
+		Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(8, 0, 48, 0)).
+		OnHover(func(in bool) { v.gridHovered.Set(in) }).Children(func() {
+		ui.Box().Style(
+			s.Width(s.Fill), s.Align(s.Stretch), s.JustifyItems(s.Stretch),
+			s.Dynamic(func() s.Attr {
+				gap := float32(16)
+				if v.prefs.Get().compact {
+					gap = 12
 				}
+				return s.Of(s.Columns(s.Repeat(columns.Get(), s.Fr(1))), s.Gap(gap))
+			}),
+		).Children(func() {
+			ui.ForStore(v.ordered, func(e *entry) string { return e.ID }, func(item *ui.Store[*entry]) {
+				v.gridCard(item)
 			})
-		}).EstimatedRowHeight(264).Label(v.T("navAccounts")).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(8, 0, 48, 0)).Scrollbars(false).TrackScroll(v.MainScroll)
+		})
 	})
 }
 
-// 同一行的账号没有变化时，只换模型相关的内容，保留卡片、菜单和底部操作区。
+func (v *page) gridCard(item *ui.Store[*entry]) {
+	type cardView struct {
+		entry *entry
+		pref  preferences
+	}
+	ui.Column().Style(
+		s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0),
+		s.When(func() bool { return norm(v.query.Get()) == "" }, cardMove),
+	).Children(func() {
+		ui.DynamicOn(func() cardView {
+			return cardView{entry: item.Get(), pref: v.prefs.Get()}
+		}, func(cv cardView) {
+			v.card(cv.entry, cv.pref)
+		})
+	})
+}
+
+// 同一账号快照未变化时跳过重建，保留卡片、流光相位、菜单和底部操作区。
 func (v *page) card(e *entry, pref preferences) {
 	serving := ui.NewMemo(func() int {
 		tab := v.tab.Get()
@@ -131,7 +141,7 @@ func (v *page) card(e *entry, pref preferences) {
 		}
 		return -1
 	})
-	frame := ui.Column().Group().Label(v.Mask(e.Profile.Email)).Style(stretch, s.FontSize(13), s.Padding(14, 16), s.Gap(8), s.Radius(16),
+	frame := ui.Column().Group().Label(v.Mask(e.Profile.Email)).Style(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.FontSize(13), s.Padding(14, 16), s.Gap(8), s.Radius(16),
 		s.When(pref.compact, s.Padding(10, 12), s.Gap(6), s.Radius(12), s.MinHeight(112)), cardFrame(e, serving))
 	v.cardMenu(ui.ContextMenuBase(frame, ui.NewSignal(false)), e)
 	decorate(frame, serving, e, pref.compact)
