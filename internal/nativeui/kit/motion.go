@@ -16,6 +16,9 @@ var (
 	popoverTransition = s.When(motionEnabled, s.Enter(s.Opacity(0), s.Scale(.97), s.Y(-4)), s.Exit(s.Opacity(0), s.Scale(.985), s.Y(-2)),
 		ui.Animate(&ui.Transition{Pose: true, Opacity: true, Flip: true, Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: fast},
 			ExitDuration: 100 * time.Millisecond, ExitEase: ui.CubicBezier(.4, 0, 1, 1)}))
+	toastTransition = s.When(motionEnabled, s.Enter(s.Opacity(0), s.Scale(.96), s.Y(10)), s.Exit(s.Opacity(0), s.Scale(.97), s.Y(6)),
+		ui.Animate(&ui.Transition{Pose: true, Opacity: true, Animation: ui.Animation{Duration: 190 * time.Millisecond, Ease: tabEase},
+			ExitDuration: 130 * time.Millisecond, ExitEase: ui.CubicBezier(.4, 0, 1, 1)}))
 )
 
 func motionEnabled() bool { return !ui.Current().Preferences().ReduceMotion }
@@ -60,6 +63,7 @@ func overlayMotion(transition s.Attr) s.Attr {
 
 func DialogMotion() s.Attr  { return overlayMotion(dialogTransition) }
 func PopoverMotion() s.Attr { return overlayMotion(popoverTransition) }
+func ToastMotion() s.Attr   { return overlayMotion(toastTransition) }
 
 // TabMotion 由页签容器持有，放在动态内容外。仅索引变化触发，首次挂载、刷新和缩放都静止。
 func TabMotion(index func() int) s.Attr {

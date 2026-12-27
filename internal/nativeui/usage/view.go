@@ -178,12 +178,14 @@ func (d *dashboard) failure(tab int) {
 		})
 		return
 	}
-	ui.Row().Style(s.Padding(12), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Danger), s.Background(s.Palette.Danger.Alpha(.08)), s.Gap(8)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.Gap(4)).Children(func() {
-			ui.Text(d.T("usageRefreshFailedNotice")).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Danger))
-			ui.Text(d.T("usageRefreshFailedHint"))
+	ui.Row().Role(ui.RoleAlert).Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(12, 14), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Danger.Alpha(.30)), s.Background(s.Palette.Danger.Alpha(.08)), s.Gap(10)).Children(func() {
+		ui.Box().Style(s.Size(26), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+			s.Background(s.Palette.Danger.Alpha(.12)), s.TextColor(s.Palette.Danger)).Children(func() { kit.Icon("circle-alert", 14) })
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(d.T("usageRefreshFailedNotice")).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Danger))
+			ui.Text(d.T("usageRefreshFailedHint")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		})
-		ui.Button(d.T("commonRetry")).OnClick(func() { d.load(true) })
+		kit.DialogOutlineButton(d.T("commonRetry"), "refresh-cw", func() { d.load(true) }).Style(s.Height(28), s.Padding(0, 10), s.FontSize(12))
 	})
 }
 
