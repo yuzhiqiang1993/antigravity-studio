@@ -4,20 +4,19 @@
 
 ## 运行原生桌面版
 
-主窗口、托盘面板和右键菜单使用 MyGo Native UI。在仓库根目录执行 `go run .` 即可运行，IDE 调试选择根目录的 Go 包。程序和已安装版本共用数据目录、网关和单实例锁，调试前先从托盘退出其他实例。
+主窗口、托盘面板和右键菜单均使用 MyGo Native UI，开发和打包无需启动 Web 开发服务器。在仓库根目录执行 `go run .` 即可运行，IDE 调试选择根目录的 Go 包。程序和已安装版本共用数据目录、网关和单实例锁，调试前先从托盘退出其他实例。
 
 - `bun run dev` 或 `task dev` 使用 MyGo 监听 Go 源码变化并自动重新编译、重启。开发窗口用 `⌘⌥I`（macOS）或 `Ctrl+Shift+I`（Windows、Linux）打开原生 Inspector。
 - `CGO_ENABLED=0 go run -tags=mygo_nowebview .` 或 `task native:dev` 只用 Go 启动，不监听文件变化。无标签构建同样使用原生界面。`mygo_nowebview` 还会从 MyGo 中排除浏览器引擎加载代码。
 - `bun run build -platform darwin/arm64` 或 `task build PLATFORM=darwin/arm64` 输出到 `build/`。这些项目命令和发布脚本均启用 `mygo_nowebview`。macOS 最低版本为 13，Linux 需要 GTK 4.14+，Windows 无需 WebView2。
-
-- `task native:check` 校验原生词典、MyGo 响应式读取、Go 静态检查、主窗口及托盘测试。单独运行离屏测试可用 `CGO_ENABLED=0 go test -tags=mygo_nowebview ./internal/nativeui/... ./internal/tray -count=1`。
+- `task native:check` 校验原生词典和 HUD 拼装结果，运行 HUD 测试、MyGo 与 Go 静态检查，以及桌面入口、原生界面和托盘的 Go 测试。单独运行离屏测试可用 `CGO_ENABLED=0 go test -tags=mygo_nowebview ./internal/nativeui/... ./internal/tray -count=1`。
 - `task native:build PLATFORM=darwin/arm64` 或 `go run ./scripts/native -platform darwin/arm64` 构建单个目标。多个平台用逗号分隔。每次输出到 `bin` 下独立的 `native-*` 子目录，不更新正式发布包。
 - 主窗口与托盘直接使用 [原生词典](internal/nativeui/locale/messages/)。修改后运行 `bun run check:i18n`，宿主 HUD 和文档站各自构建。
 
 ## 开始修改
 
 - 安装 **Go 1.27.3、Bun 1.3.14、Node.js 22.13+ LTS**（构建 Windows 安装包另需 NSIS `makensis`），在仓库根目录执行 `bun install --frozen-lockfile`（或 `task setup`）安装桌面工具依赖；原生调试只需根目录依赖，单独使用 `go run .` 只需 Go。调度规则、宿主边界与核心约束见 [AGENTS.md](AGENTS.md)。
-- 依赖统一由 Bun 管理，保持根目录与 `docs/` 的 `bun.lock` 同步，不要引入 `package-lock.json`、`yarn.lock` 或 `pnpm-lock.yaml`；新增或升级 Bun 依赖须通过 `node scripts/check-dep-age.mjs` 冷却检查（默认 7 天）。
+- JavaScript 工具依赖由 Bun 管理，根目录与 `docs/` 各自维护 `package.json` 和 `bun.lock`。不要引入 `package-lock.json`、`yarn.lock` 或 `pnpm-lock.yaml`。新增或升级依赖时运行下表的冷却检查（默认 7 天）。
 - 先找负责这项行为的包和已有用例。修改 `StudioService` 或事件时先核对原生页面、托盘与控制面的调用方。共享默认值以 Go 模型为准。
 - [包依赖表](arch_boundary_test.go)覆盖所有平台和测试文件。移除最后一处直接导入时，一并删掉对应的授权。
 - 生产源码受物理行数门禁约束（单文件最多 540 行、单函数含闭包最多 100 行），大改动前注意拆分职责。
@@ -35,6 +34,14 @@
 - 检查字号、计数和长名称。主窗口按 1360 × 760 验证，托盘按 368 × 600 验证，右键菜单按 264 像素宽验证。窄位置保留动作与对象，原因和操作建议放在说明里。切换语言后复核菜单、插值、日期、单位和保存失败时的回滚。
 - 提交前运行 `bun run check:i18n` 及下表对应的构建和 Go 测试。HUD 修改需重新拼装并检查同步。
 
+## 原生性能验证
+
+改动刷新、缓存或内存回收时，用同一构建模式、同一份隔离数据和相同窗口尺寸对比改动前后。记录平台、采样时长、CPU 和系统报告的进程内存，区分以下场景。
+
+- 冷启动和主窗口静置分开采样，记录当前页面、账号数量和是否有在途请求。
+- 分别测普通模式关窗、轻量模式关窗和托盘面板展开。主窗口或托盘浮窗可见时会跳过主动全量内存修剪。Go 运行时的软上限不能当作进程内存上限。
+- 从托盘恢复主窗口，检查页面切换、动效和数据刷新。涉及后台服务时，再核对网关、调度与额度刷新是否按配置工作。
+
 ## 选与改动对应的检查
 
 下表命令从隔离副本的根目录执行。[CI 配置](.github/workflows/ci.yml)列出了完整门禁，[Taskfile.yml](Taskfile.yml) 提供本地快捷入口（未安装 Task 时可直接执行对应底层命令）。
@@ -47,8 +54,10 @@
 | 原生页面或托盘 | `task native:check`，或分别执行该任务中的文案、HUD、静态检查与 Go 测试。 |
 | HUD 源分片 | `bun run build:hud` 重新拼装，运行 `bun run check:hud` 和 `bun run test:hud`。 |
 | 生产源码体量门禁 | `go test ./scripts -run '^TestProductionSourceLines$' -count=1 -v`（即 `task check:lines`）。 |
-| Bun 依赖锁文件 | `task deps:check-age`（或对根目录与 `docs/` 的 `bun.lock` 运行 `node scripts/check-dep-age.mjs --days 7`）。 |
+| Bun 依赖锁文件 | `task deps:check-age`，或分别运行 `node scripts/check-dep-age.mjs --head bun.lock --days 7` 与 `node scripts/check-dep-age.mjs --head docs/bun.lock --days 7`。本地默认检查全部非豁免依赖，CI 传入 `--base` 对比旧锁文件。 |
 | 在线使用指南（`docs/`） | `bun install --cwd docs --frozen-lockfile && bun run --cwd docs docs:build`。 |
+
+`go test -c` 生成的根目录 `*.test` 可执行文件已被 Git 忽略。需要保留测试程序时，可用 `-o` 将其输出到 `bin/`。
 
 ### 改动文件的格式门禁
 
