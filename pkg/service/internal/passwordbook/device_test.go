@@ -27,7 +27,7 @@ func TestOptionalAccessPassword(t *testing.T) {
 	if _, err := b.Save(Entry{Email: "empty@example.test"}, "", "", false); err != ErrPassword {
 		t.Fatal("empty record accepted")
 	}
-	e, err := b.Save(Entry{Email: "tester@example.test", Phone: "+1 202-555-0157", RecoveryEmail: "backup@example.test", Note: "only in the book"}, "", "https://2fa.live/tok/"+secret, false)
+	e, err := b.Save(Entry{Email: "tester@example.test", Phone: "+1 202-555-0157", RecoveryEmail: "backup@example.test", Note: "only in the book"}, "", "otpauth://totp/Example?secret="+secret, false)
 	must(err)
 	if e.HasPassword || !e.HasTOTP {
 		t.Fatal("TOTP only")

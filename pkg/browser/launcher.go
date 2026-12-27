@@ -368,7 +368,7 @@ func assembleChromiumManagedLaunch(
 	if model.NormalizeBrowserTimezoneMode(profile.TimezoneMode) == model.BrowserTimezoneModeAuto && proxyRes.Port > 0 {
 		hints := opts.LocalProxyHints
 		if hints == nil && isLoopbackProxyHost(proxyRes.Host) {
-			hints = readClashListenerHints()
+			hints = ReadClashListenerHints()
 		}
 		if matched, ok := MatchLocalProxyHint(hints, proxyRes.Host, proxyRes.Port); ok {
 			hintTZ, region = matched.Timezone, matched.Region

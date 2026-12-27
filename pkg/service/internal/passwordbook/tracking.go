@@ -21,6 +21,6 @@ func (e Entry) CoolingEnd() int64 {
 }
 
 func (e Entry) Empty() bool {
-	return !e.HasPassword && !e.HasTOTP && e.Phone == "" && e.RecoveryEmail == "" && e.Note == "" &&
+	return !e.HasPassword && !e.HasTOTP && !e.HasProxyCandidates && e.Phone == "" && e.RecoveryEmail == "" && e.Note == "" &&
 		e.Status == "" && e.CoolingStart == 0 && e.Profile.Mode == ""
 }

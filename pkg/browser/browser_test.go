@@ -406,7 +406,7 @@ func TestSharedProfilesEmailDirSpacesQuotesAndCustomProxy(t *testing.T) {
 		Version:     1,
 		BrowserID:   "brave",
 		DisplayName: "Alice Work",
-		CreatedBy:   "account-dock",
+		CreatedBy:   "external-browser",
 	}); err != nil {
 		t.Fatalf("WriteProfileMeta failed: %v", err)
 	}

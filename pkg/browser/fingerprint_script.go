@@ -36,7 +36,7 @@ func BuildShieldScript(fp AccountFingerprintProfile, lang string) string {
 	b.Grow(6400)
 	fmt.Fprintf(&b, `(() => {
   "use strict";
-  const SYM = Symbol.for("accountdock.fp.%s");
+  const SYM = Symbol.for("antigravity-studio.fp.%s");
   if (window[SYM]) return;
   Object.defineProperty(window, SYM, { value: true, configurable: false, enumerable: false, writable: false });
 

@@ -113,6 +113,10 @@ func (p *Page) BrowserChoices() (model.BrowserEnvironmentSnapshot, error) {
 	return service.DesktopBrowserEnvironment(p.Svc, p.Ctx, false)
 }
 
+func (p *Page) BrowserSetupPrompt() model.LocalControlPromptTemplate {
+	return service.DesktopBrowserPrompt(p.Lang)
+}
+
 func (p *Page) BrowserDetails(ctx context.Context) (model.BrowserEnvironmentSnapshot, error) {
 	return service.DesktopBrowserEnvironment(p.Svc, ctx, true)
 }
