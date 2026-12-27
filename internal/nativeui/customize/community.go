@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -76,6 +77,7 @@ func (g *gallery) loadLocalState() {
 			g.Toast(g.T("hostThemeMarkSaveFailed"))
 			return
 		}
+		g.savedMarks = &values
 		g.marksPath = path
 		g.marks.Set(&values)
 		g.retryMarks()
@@ -136,18 +138,24 @@ func (g *gallery) authorRow(c card) {
 
 func (g *gallery) reactions(c card, m mark) {
 	public := c.remote != nil && c.remote.UID != "" && c.remote.Reactions != nil
-	disabled := func() bool { g.marks.Get(); return g.Busy(markJob) || g.marksPath == "" }
+	disabled := func() bool { g.marks.Get(); return g.marksPath == "" }
 	button := func(icon, key, kind string, count int64, active, pending bool) {
 		label, tip := "", g.T(key)
 		if public {
 			label = strconv.FormatInt(count, 10)
-		} else {
+			total := "hostThemeLikeCount"
+			if kind == "favorite" {
+				total = "hostThemeFavoriteCount"
+			}
+			tip += " · " + g.T(total, "count", label, "rawCount", label)
+		}
+		if !public || g.cloud.Peek().MarksLocalOnly {
 			tip += " · " + g.T("hostThemeMarkLocal")
 		}
 		if pending {
 			tip += " · " + g.T("hostThemeMarkPending")
 		}
-		button := action(icon, label, func() { g.toggle(c, kind, public) }).Checked(active).Label(g.T(key)).Tooltip(tip).Style(s.MinWidth(26), s.Height(26), s.Padding(0, 6)).Disabled(disabled)
+		button := action(icon, label, func() { g.toggle(c, kind, public && !g.cloud.Peek().MarksLocalOnly) }).Checked(active).Label(g.T(key)).Tooltip(tip).Style(s.MinWidth(26), s.Height(26), s.Padding(0, 6)).Disabled(disabled)
 		if pending {
 			button.Children(func() {
 				ui.Box().Style(s.Position(s.Absolute), s.Right(2), s.Top(2), s.Width(4), s.Height(4), s.Radius(2), s.Background(s.Palette.Warning))
@@ -205,8 +213,7 @@ func (g *gallery) leaderBar() {
 
 func (g *gallery) toggle(c card, kind string, public bool) {
 	key := c.markKey()
-	values := maps.Clone(*g.marks.Peek())
-	m := values[key]
+	m := (*g.marks.Peek())[key]
 	if kind == "like" {
 		m.Liked = !m.Liked
 		m.LikePending = public || m.LikePending
@@ -214,80 +221,88 @@ func (g *gallery) toggle(c card, kind string, public bool) {
 		m.Saved = !m.Saved
 		m.SavePending = public || m.SavePending
 	}
+	g.saveMark(key, m, public)
+}
+
+// 本机标记先落盘。连续点击合并最后一份快照，网络响应只更新对应 UID 下的一个动作。
+func (g *gallery) saveMark(key string, m mark, sync bool) {
+	values := maps.Clone(*g.marks.Peek())
 	if m == (mark{}) {
 		delete(values, key)
 	} else {
 		values[key] = m
 	}
-	g.commitMarks(values, true)
+	g.marks.Set(&values)
+	g.writingMarks = true
+	g.syncAfterSave = g.syncAfterSave || sync
+	path := g.marksPath
+	g.Load(markJob, func() error { return saveMarks(path, values) }, func(err error) {
+		retry := g.syncAfterSave
+		g.writingMarks, g.syncAfterSave = false, false
+		if err != nil {
+			g.marks.Set(g.savedMarks)
+			g.Toast(g.T("hostThemeMarkSaveFailed"))
+		} else {
+			g.savedMarks = &values
+			if retry {
+				g.retryMarks()
+			}
+		}
+	})
 }
 
 func (g *gallery) retryMarks() {
-	if g.marksPath == "" || g.fetching.Peek() || g.cloud.Peek().Error != "" || len(g.cloud.Peek().Themes) == 0 {
+	cloud := g.cloud.Peek()
+	if g.marksPath == "" || g.fetching.Peek() || cloud.Error != "" || cloud.MarksLocalOnly {
 		return
 	}
-	for _, m := range *g.marks.Peek() {
-		if m.LikePending || m.SavePending {
-			g.commitMarks(maps.Clone(*g.marks.Peek()), false)
-			return
+	if g.writingMarks {
+		g.syncAfterSave = true
+		return
+	}
+	for _, item := range cloud.Themes {
+		if item.UID == "" || item.Reactions == nil {
+			continue
+		}
+		uid := strings.ToLower(item.UID)
+		m := (*g.marks.Peek())[uid]
+		if m.LikePending {
+			g.syncMark(uid, "like", m.Liked)
+		}
+		if m.SavePending {
+			g.syncMark(uid, "favorite", m.Saved)
 		}
 	}
 }
 
-func (g *gallery) commitMarks(values marks, changed bool) {
-	path, svc, ctx := g.marksPath, g.Svc, g.Ctx
-	known := map[string]bool{}
-	for _, item := range g.cloud.Peek().Themes {
-		if item.Reactions != nil && item.UID != "" {
-			known[strings.ToLower(item.UID)] = true
-		}
-	}
-	var pending, synced bool
-	g.Do(markJob, func() error {
-		if changed {
-			if err := saveMarks(path, values); err != nil {
-				return err
-			}
-		}
-		for uid, m := range values {
-			if !known[uid] || ctx.Err() != nil {
-				pending = pending || m.LikePending || m.SavePending
-				continue
-			}
-			if m.LikePending {
-				_, err := svc.SetCommunityThemeReaction(uid, "like", m.Liked)
-				m.LikePending = err != nil
-				synced = synced || err == nil
-			}
-			if m.SavePending && ctx.Err() == nil {
-				_, err := svc.SetCommunityThemeReaction(uid, "favorite", m.Saved)
-				m.SavePending = err != nil
-				synced = synced || err == nil
-			}
-			pending = pending || m.LikePending || m.SavePending
-			if m == (mark{}) {
-				delete(values, uid)
-			} else {
-				values[uid] = m
-			}
-		}
-		if synced {
-			return saveMarks(path, values)
-		}
+func (g *gallery) syncMark(uid, kind string, active bool) {
+	svc := g.Svc
+	var counts model.ThemeReactionCounts
+	var err error
+	g.Do(markJob+"/"+uid+"/"+kind, func() error {
+		counts, err = svc.SetCommunityThemeReaction(uid, kind, active)
 		return nil
 	}, func() {
-		g.marks.Set(&values)
-		if pending {
+		if err == nil {
+			updated := service.MergeCommunityReactions(*g.cloud.Peek(), []model.CommunityThemeItem{{UID: uid, Reactions: &counts}})
+			g.cloud.Set(&updated)
+			g.saveSnapshot(updated)
+		}
+		m := (*g.marks.Peek())[uid]
+		if kind == "like" && m.Liked != active || kind == "favorite" && m.Saved != active {
+			g.retryMarks()
+			return
+		}
+		if err != nil {
 			g.Toast(g.T("hostThemeMarkPending"))
+			return
 		}
-		if synced && !g.fetching.Peek() {
-			var updated model.CommunityThemeCatalog
-			g.Load("theme-community", func() error { updated = svc.ListCommunityThemes(false); return nil }, func(err error) {
-				if err == nil && len(updated.Themes) > 0 {
-					g.cloud.Set(&updated)
-				}
-			})
+		if kind == "like" {
+			m.LikePending = false
+		} else {
+			m.SavePending = false
 		}
+		g.saveMark(uid, m, false)
 	})
 }
 

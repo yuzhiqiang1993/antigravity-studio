@@ -13,6 +13,14 @@ import (
 
 const snapshotFile = "theme_gallery.v1.json"
 
+func (g *gallery) saveSnapshot(cloud model.CommunityThemeCatalog) {
+	svc, lang := g.Svc, g.Lang
+	g.Load("theme-snapshot", func() error {
+		saveCatalog(svc.GetAppInfo().DataDir, lang, cloud)
+		return nil
+	}, nil)
+}
+
 type snapshot struct {
 	Language string                      `json:"language"`
 	Saved    time.Time                   `json:"saved"`

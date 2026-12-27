@@ -228,7 +228,7 @@ func (g *gallery) footer(c card, p coverColors) {
 				ui.Text("v"+v).Style(s.NoShrink(true), s.FontSize(10), s.Padding(2, 6), s.Radius(6), s.Background(p.tint), s.TextColor(p.ink))
 			}
 			if c.remote != nil {
-				if ts, err := time.Parse(time.RFC3339, cmp.Or(c.remote.UpdatedAt, c.remote.PublishedAt)); err == nil {
+				if ts := c.updated(); !ts.IsZero() {
 					day := ts.Local().Format(time.DateOnly)
 					ui.Text(day).Style(s.FontSize(10), s.NoShrink(true), s.Opacity(.7)).Tooltip(g.T("hostThemeUpdatedAtTooltip", "date", day))
 				}

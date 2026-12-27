@@ -11,6 +11,9 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
 )
 
 const (
@@ -38,6 +41,8 @@ type gallery struct {
 	progress                                     *ui.Signal[string]
 	marks                                        *ui.Signal[*marks]
 	marksPath                                    string
+	writingMarks, syncAfterSave                  bool
+	savedMarks                                   *marks
 	openSequence                                 uint64
 	openingCard                                  card
 	scroll                                       ui.Element
@@ -98,7 +103,7 @@ func (g *gallery) refresh(force bool) {
 }
 
 func (g *gallery) reload(force bool) {
-	svc, lang := g.Svc, g.Lang
+	svc := g.Svc
 	var local model.ThemeCatalogSnapshot
 	g.Load("theme-local", func() error { local = svc.ListThemes(); return nil }, func(err error) {
 		g.loading.Set(false)
@@ -119,9 +124,6 @@ func (g *gallery) reload(force bool) {
 	var cloud model.CommunityThemeCatalog
 	g.Load("theme-community", func() error {
 		cloud = svc.ListCommunityThemes(force)
-		if cloud.Error == "" && !cloud.FromCache && len(cloud.Themes) > 0 {
-			saveCatalog(svc.GetAppInfo().DataDir, lang, cloud)
-		}
 		return nil
 	}, func(err error) {
 		g.fetching.Set(false)
@@ -133,7 +135,13 @@ func (g *gallery) reload(force bool) {
 			old.Error, old.FromCache = cloud.Error, true
 			cloud = old
 		}
+		if prev := g.cloud.Peek(); len(prev.Themes) > 0 {
+			cloud = service.MergeCommunityReactions(cloud, prev.Themes)
+		}
 		g.cloud.Set(&cloud)
+		if cloud.Error == "" && !cloud.FromCache {
+			g.saveSnapshot(cloud)
+		}
 		if force {
 			switch {
 			case cloud.Error != "" && len(cloud.Themes) != 0:
@@ -353,9 +361,10 @@ func (g *gallery) filter(items []card, tab int) []card {
 		}
 		filtered = append(filtered, c)
 	}
-	order, now := g.sort.Get(), time.Now()
+	order, now := g.sortOrder(), time.Now()
 	if order == "hostThemeSortName" {
-		slices.SortStableFunc(filtered, func(a, b card) int { return strings.Compare(strings.ToLower(a.title()), strings.ToLower(b.title())) })
+		names := collate.New(language.Make(g.Lang), collate.Numeric, collate.IgnoreCase, collate.IgnoreDiacritics)
+		slices.SortStableFunc(filtered, func(a, b card) int { return names.CompareString(a.title(), b.title()) })
 	} else if tab == discover {
 		sortCommunity(filtered, order, now, author == "" && q == "")
 	}
