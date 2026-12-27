@@ -14,7 +14,7 @@ Antigravity 向けのデスクトップ用マルチアカウントルーティ�
 [![ライセンス](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
 [![QQ グループ](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
 
-[デモ動画](#demo-video) · [機能](#features) · [テーマギャラリー](https://yuzhiqiang1993.github.io/antigravity-themes/) · [ダウンロード](#download) · [使い方](#usage) · [利用ガイド（中国語）](https://yuzhiqiang1993.github.io/antigravity-studio/) · [スクリーンショット](#screenshots) · [よくある質問](#faq) · [変更履歴](CHANGELOG.md)
+[AI かんたん導入](#ai-setup) · [デモ動画](#demo-video) · [機能](#features) · [テーマギャラリー](https://yuzhiqiang1993.github.io/antigravity-themes/) · [ダウンロード](#download) · [使い方](#usage) · [利用ガイド（中国語）](https://yuzhiqiang1993.github.io/antigravity-studio/) · [スクリーンショット](#screenshots) · [よくある質問](#faq) · [変更履歴](CHANGELOG.md)
 
 </div>
 
@@ -24,6 +24,27 @@ Antigravity 向けのデスクトップ用マルチアカウントルーティ�
     <img alt="Antigravity Studio のルーティングハブ画面" src="img/zh/overview.png" width="92%">
   </picture>
 </p>
+
+<a name="ai-setup"></a>
+
+## インストール方法がわからない？下のプロンプトを AI に貼るだけ
+
+以下のプロンプトを端末操作やデスクトップ操作に対応した AI アシスタント（Antigravity、Claude Code、Codex、Cursor など）にそのまま送るだけで、OS と CPU の自動判定、最新版 Antigravity Studio の検証・インストール、AI 制御モジュール（`studioctl`・`SKILL.md`・MCP）の導入、そして初期設定まで案内してくれます：
+
+```text
+このパソコンに Antigravity Studio（公式リポジトリ: https://github.com/yuzhiqiang1993/antigravity-studio ）をゼロからダウンロード・インストール・初期設定するのを手伝ってください。自分で配布ページを探さなくて済むよう、各手順をわかりやすく説明してください。
+
+1. OS と CPU アーキテクチャ（macOS Apple Silicon/Intel、Windows x64、Linux x64/ARM64）を確認し、公式メタデータ https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json（取得できない場合は https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest ）から最新版のインストーラー URL と公式 SHA-256 を確認してください。
+2. 旧バージョンが起動中なら先にトレイから終了するよう案内し、インストーラーをダウンロードしてローカルで SHA-256 を照合してください。不一致なら即座に中止し、検証を飛ばさないでください。
+3. OS に合わせてインストールし Antigravity Studio を起動してください（sudo やセキュリティ操作の前には必ず確認を取ってください）：
+   - macOS：DMG をマウントして `/Applications/Antigravity Studio.app` へコピーし、検証と承認後にこのアプリだけ `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"` を実行（Gatekeeper 全体は無効化しない）；
+   - Windows：`.exe` インストーラーを実行し、SmartScreen や Defender の警告が出た場合は SHA-256 照合後の安全な許可手順を案内；
+   - Linux：Debian/Ubuntu は `.deb`、その他は `.tar.gz` を展開。
+4. Studio の AI 制御モジュールをセットアップしてください：
+   - 起動した Studio のウェルカム画面（または左サイドバーの「AI アシスタントとガイド」）で「ワンクリック設定」をクリックするよう案内し、`studioctl` と検出済み AI アシスタント（Antigravity / ~/.agents / Claude Code / Codex / Cursor）向け `SKILL.md` を導入してください。MCP 接続が必要な場合は、同じ画面から MCP JSON をコピーして設定する方法を教えてください。
+   - 準備できたら `studioctl status --json`（PATH 未反映なら本体バイナリで `ctl status --json`）で接続を確認し、`studioctl update changelog --json` で現在バージョンの主な見どころを簡潔に教えてください。
+5. すべて整ったら、次にやるとよいこと（クライアント接続、Google アカウントログインとプール有効化、BYOK モデルの追加、複数アカウント向け独立ブラウザとプロキシ、コミュニティテーマやスプライトの導入など）を一覧で示し、どれから始めるか尋ねて進めてください。パスワード・トークン・API キー・バックアップ用パスフレーズはチャットで求めないでください。無事に完了したら、お気に入り登録用にメインリポジトリとテーマ倉庫 https://github.com/yuzhiqiang1993/antigravity-themes のリンクも添えてください。
+```
 
 <a name="demo-video"></a>
 

@@ -14,7 +14,7 @@ Aplikasi desktop untuk perutean multiakun dan proksi model lokal Antigravity. Be
 [![Lisensi](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
 [![Grup QQ](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
 
-[Video demo](#demo-video) · [Fitur](#features) · [Tema](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Unduh](#download) · [Penggunaan](#usage) · [Panduan pengguna (Mandarin)](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Tangkapan layar](#screenshots) · [Tanya jawab](#faq) · [Catatan perubahan](CHANGELOG.md)
+[Pasang lewat AI](#ai-setup) · [Video demo](#demo-video) · [Fitur](#features) · [Tema](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Unduh](#download) · [Penggunaan](#usage) · [Panduan pengguna (Mandarin)](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Tangkapan layar](#screenshots) · [Tanya jawab](#faq) · [Catatan perubahan](CHANGELOG.md)
 
 </div>
 
@@ -24,6 +24,27 @@ Aplikasi desktop untuk perutean multiakun dan proksi model lokal Antigravity. Be
     <img alt="Pratinjau Pusat perutean Antigravity Studio" src="img/zh/overview.png" width="92%">
   </picture>
 </p>
+
+<a name="ai-setup"></a>
+
+## Bingung cara mengunduh & memasang? Salin prompt ini lalu kirim ke AI
+
+Tempel prompt di bawah ini ke asisten AI yang bisa menjalankan terminal atau mengoperasikan komputer (Antigravity, Claude Code, Codex, Cursor, dll.). AI akan mendeteksi sistem Anda, mengunduh dan memverifikasi Antigravity Studio versi terbaru, menyiapkan modul kontrol AI (`studioctl`, `SKILL.md` / MCP), lalu memandu langkah berikutnya:
+
+```text
+Tolong bantu saya mengunduh, memasang, dan menyiapkan Antigravity Studio dari nol di komputer ini (repositori: https://github.com/yuzhiqiang1993/antigravity-studio). Jelaskan setiap langkah dengan bahasa sederhana agar saya tidak perlu mencari penginstal sendiri:
+
+1. Deteksi sistem operasi dan arsitektur CPU saya (macOS Apple Silicon/Intel, Windows x64, Linux x64/ARM64). Baca metadata rilis resmi terbaru di https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json (atau lihat https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest jika tidak bisa diakses) untuk menemukan tautan penginstal yang tepat beserta hash SHA-256 resminya.
+2. Jika versi lama sedang berjalan, ingatkan saya untuk menutupnya dulu lewat ikon baki. Unduh penginstal lalu verifikasi SHA-256 lokal—hentikan segera jika tidak cocok dan jangan lewati verifikasi.
+3. Pasang dan jalankan Antigravity Studio sesuai sistem saya (minta izin dulu sebelum menjalankan sudo atau mengubah izin keamanan):
+   - macOS: mount DMG, salin `Antigravity Studio.app` ke `/Applications`, lalu setelah hash cocok dan saya setuju hapus karantina khusus aplikasi ini dengan `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"` (jangan matikan Gatekeeper secara global);
+   - Windows: jalankan penginstal `.exe`, dan jika muncul peringatan SmartScreen atau Defender, pandu saya mengizinkannya secara aman setelah memeriksa SHA-256;
+   - Linux: pasang `.deb` di Debian/Ubuntu atau ekstrak `.tar.gz` untuk distro lain.
+4. Pasang dan hubungkan komponen modul kontrol AI Studio:
+   - Pandu saya menekan tombol pengaturan sekali klik di panduan awal Studio (atau di bilah sisi «Asisten AI & Panduan») untuk memasang `studioctl` dan panduan `SKILL.md` bagi asisten lokal yang terdeteksi (Antigravity / ~/.agents / Claude Code / Codex / Cursor); jika Anda memakai MCP, jelaskan cara menyalin JSON MCP dari halaman yang sama dan mengaktifkannya;
+   - Setelah siap, jalankan `studioctl status --json` (atau `<biner-terpasang> ctl status --json` jika `studioctl` belum ada di PATH) untuk memastikan koneksi berhasil, dan jalankan `studioctl update changelog --json` untuk merangkum pembaruan utama versi ini.
+5. Terakhir, ringkas apa yang belum dikonfigurasi dan tanyakan apa yang ingin saya lakukan dulu (menghubungkan klien Antigravity, masuk akun Google dan mengaktifkan pool, menambah model BYOK/lokal, mengatur browser & proksi terisolasi per akun, atau melihat tema & maskot komunitas) lalu bantu sampai selesai. Jangan pernah meminta kata sandi, token, API key, atau frasa cadangan di chat. Jika semua berjalan lancar, sertakan tautan repo utama dan repo tema komunitas https://github.com/yuzhiqiang1993/antigravity-themes agar mudah saya simpan atau beri Star.
+```
 
 <a name="demo-video"></a>
 

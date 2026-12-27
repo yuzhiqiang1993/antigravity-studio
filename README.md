@@ -14,7 +14,7 @@
 [![License](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
 [![QQ 群](https://img.shields.io/badge/QQ%E7%BE%A4-613214996-12B7F5?style=flat-square)](#支持)
 
-[功能演示](#功能演示) · [功能](#功能) · [主题广场](https://yuzhiqiang1993.github.io/antigravity-themes/) · [下载](#下载) · [使用](#使用) · [使用指南](https://yuzhiqiang1993.github.io/antigravity-studio/) · [界面截图](#界面截图) · [常见问题](#常见问题) · [更新日志](CHANGELOG.md)
+[AI 一键安装](#ai-setup) · [功能演示](#功能演示) · [功能](#功能) · [主题广场](https://yuzhiqiang1993.github.io/antigravity-themes/) · [下载](#下载) · [使用](#使用) · [使用指南](https://yuzhiqiang1993.github.io/antigravity-studio/) · [界面截图](#界面截图) · [常见问题](#常见问题) · [更新日志](CHANGELOG.md)
 
 </div>
 
@@ -24,6 +24,27 @@
     <img alt="Antigravity Studio 中枢界面预览" src="img/zh/overview.png" width="92%">
   </picture>
 </p>
+
+<a name="ai-setup"></a>
+
+## 不知道怎么下载安装？复制下面这段话发给 AI
+
+把下面这段提示词直接复制发给任意支持终端或电脑操作的 AI 助手（Antigravity、Claude Code、Codex、Cursor 等），AI 会自动识别你的系统架构、校验并安装最新版 Antigravity Studio、帮你装好 AI 控制模块（`studioctl` 与技能指南 / MCP），再一步步引导你上手：
+
+```text
+请帮我从零下载、安装并配置本机的 Antigravity Studio（开源仓库：https://github.com/yuzhiqiang1993/antigravity-studio ），全程用通俗的话告诉我每一步在做什么，不要让我自己去翻网页或手动找安装包：
+
+1. 检测我的操作系统和 CPU 架构（macOS Apple Silicon/Intel、Windows x64、Linux x64/ARM64），优先读取官方最新元数据 https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json（无法访问时参考 https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest ），找出最新版对应的官方安装包下载地址与官方 SHA-256 摘要（可在 latest.json 的 base64 manifest 或 Release 页核对）。
+2. 如果我已经装过旧版且正在运行，先提醒我从托盘退出旧版；然后下载对应安装包并计算本地 SHA-256 进行比对，摘要不一致立刻停止，不要跳过校验。
+3. 按我的系统完成安装并启动 Antigravity Studio（涉及 sudo、系统权限或安全弹窗前先征得我同意）：
+   - macOS：挂载 DMG 并复制到 `/Applications/Antigravity Studio.app`，核对校验无误并经我同意后仅对该应用执行 `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`，不要关闭全局 Gatekeeper；
+   - Windows：运行 `.exe` 安装程序，如遇 SmartScreen 或 Defender 误报，教我按官方 SHA-256 核验后放行；
+   - Linux：Debian/Ubuntu 安装 `.deb`，其他发行版解压 `.tar.gz` 到合适目录。
+4. 安装并接通 Studio 的 AI 控制模块资源：
+   - 引导我在刚打开的 Studio 欢迎页（或左侧栏「AI 助手与指南」）点击「一键配置」，自动安装 `studioctl` 命令行工具及本机已检测 AI 助手（Antigravity / ~/.agents / Claude Code / Codex / Cursor）的技能指南 `SKILL.md`；如果你需要通过 MCP 接入，提示我从同一页面复制 MCP JSON 配置并告诉我怎么粘贴生效；
+   - 安装完成后运行 `studioctl status --json`（如 `studioctl` 暂未进 PATH，可直接用主程序执行 `ctl status --json`）确认本机控制面已连通，并顺手用 `studioctl update changelog --json` 告诉我当前版本有哪些核心亮点。
+5. 全部就绪后，根据当前状态列出接下来建议做的事（如接入 Antigravity 客户端、登录 Google 账号并开启多账号池、添加 BYOK 第三方/本地模型、配置多账号独立浏览器与防关联代理、浏览安装社区主题与输入框精灵等），问我想先从哪一项开始并陪我完成。全程不要在聊天中向我索取账号密码、Token、API Key 或备份口令。如果安装和配置顺利，最后可以顺带给我主仓链接和社区主题仓库 https://github.com/yuzhiqiang1993/antigravity-themes 方便我收藏。
+```
 
 ## 功能演示
 

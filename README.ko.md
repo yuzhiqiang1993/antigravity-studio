@@ -14,7 +14,7 @@ Antigravity용 데스크톱 다중 계정 라우팅 및 로컬 모델 프록시 
 [![라이선스](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
 [![QQ 그룹](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
 
-[기능 영상](#demo-video) · [주요 기능](#features) · [테마 갤러리](https://yuzhiqiang1993.github.io/antigravity-themes/) · [다운로드](#download) · [사용법](#usage) · [사용 설명서(중국어)](https://yuzhiqiang1993.github.io/antigravity-studio/) · [스크린샷](#screenshots) · [자주 묻는 질문](#faq) · [변경 내역](CHANGELOG.md)
+[AI 원클릭 설치](#ai-setup) · [기능 영상](#demo-video) · [주요 기능](#features) · [테마 갤러리](https://yuzhiqiang1993.github.io/antigravity-themes/) · [다운로드](#download) · [사용법](#usage) · [사용 설명서(중국어)](https://yuzhiqiang1993.github.io/antigravity-studio/) · [스크린샷](#screenshots) · [자주 묻는 질문](#faq) · [변경 내역](CHANGELOG.md)
 
 </div>
 
@@ -24,6 +24,27 @@ Antigravity용 데스크톱 다중 계정 라우팅 및 로컬 모델 프록시 
     <img alt="Antigravity Studio 라우팅 허브 미리보기" src="img/zh/overview.png" width="92%">
   </picture>
 </p>
+
+<a name="ai-setup"></a>
+
+## 다운로드·설치가 막막하신가요? 아래 프롬프트를 AI에게 붙여 넣으세요
+
+아래 프롬프트를 터미널이나 데스크톱 제어가 가능한 AI 도우미(Antigravity, Claude Code, Codex, Cursor 등)에 그대로 보내면 OS·CPU 자동 확인부터 최신 Antigravity Studio 검증 및 설치, AI 제어 모듈(`studioctl`, `SKILL.md`/MCP) 준비, 초기 설정 안내까지 한 번에 도와줍니다.
+
+```text
+이 컴퓨터에 Antigravity Studio(공식 저장소: https://github.com/yuzhiqiang1993/antigravity-studio )를 처음부터 다운로드·설치·설정할 수 있도록 도와주세요. 제가 직접 릴리스 페이지를 찾지 않도록 각 단계를 쉽게 설명해 주세요.
+
+1. 제 운영체제와 CPU 아키텍처(macOS Apple Silicon/Intel, Windows x64, Linux x64/ARM64)를 확인하고, 공식 메타데이터 https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json(접속 불가 시 https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest )에서 최신 설치 파일 주소와 공식 SHA-256 해시를 찾으세요.
+2. 이전 버전이 실행 중이면 트레이에서 먼저 종료하도록 안내한 뒤, 설치 파일을 다운로드해 로컬 SHA-256과 대조하세요. 해시가 다르면 즉시 중단하고 검증을 건너뛰지 마세요.
+3. OS에 맞게 설치하고 Antigravity Studio를 실행해 주세요(sudo나 보안 권한 변경 전에는 반드시 제 동의를 구하세요):
+   - macOS: DMG를 마운트해 `/Applications/Antigravity Studio.app`으로 복사하고, 해시 확인과 제 동의 후 이 앱에만 `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"` 실행(전체 Gatekeeper 해제 금지);
+   - Windows: `.exe` 설치 프로그램 실행, SmartScreen 또는 Defender 경고가 뜨면 공식 SHA-256 확인 후 안전하게 허용하는 방법 안내;
+   - Linux: Debian/Ubuntu는 `.deb` 설치, 그 외 배포판은 `.tar.gz` 압축 해제.
+4. Studio의 AI 제어 모듈 리소스를 설치·연결해 주세요:
+   - 실행된 Studio의 환영 화면(또는 왼쪽 사이드바의 「AI 도우미 및 가이드」)에서 원클릭 설정을 눌러 `studioctl`과 감지된 로컬 AI 도우미(Antigravity / ~/.agents / Claude Code / Codex / Cursor)용 `SKILL.md`를 설치하도록 안내해 주세요. MCP 연동이 필요하면 같은 화면에서 MCP JSON을 복사해 적용하는 방법도 알려 주세요.
+   - 완료 후 `studioctl status --json`(PATH에 없으면 설치된 앱 바이너리로 `ctl status --json`)을 실행해 로컬 제어면 연결을 확인하고, `studioctl update changelog --json`으로 현재 버전의 핵심 변경 사항을 짧게 요약해 주세요.
+5. 준비가 끝나면 현재 상태에 따라 다음으로 할 만한 작업(클라이언트 연결, Google 계정 로그인 및 풀 활성화, BYOK 모델 추가, 다중 계정 독립 브라우저/프록시 설정, 커뮤니티 테마와 스프라이트 구경 등)을 안내하고 무엇부터 할지 물어본 뒤 함께 진행해 주세요. 채팅에서 비밀번호, 토큰, API 키, 백업 암호를 요구하지 마세요. 설치와 설정이 잘 끝나면 즐겨찾기할 수 있게 메인 저장소와 커뮤니티 테마 저장소 https://github.com/yuzhiqiang1993/antigravity-themes 링크도 함께 알려 주세요.
+```
 
 <a name="demo-video"></a>
 

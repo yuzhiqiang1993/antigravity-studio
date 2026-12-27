@@ -14,7 +14,7 @@
 [![Лицензия](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
 [![Группа QQ](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
 
-[Демонстрация](#demo-video) · [Возможности](#features) · [Галерея тем](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Скачать](#download) · [Начало работы](#usage) · [Руководство на китайском](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Скриншоты](#screenshots) · [Частые вопросы](#faq) · [История изменений](CHANGELOG.md)
+[Установка с ИИ](#ai-setup) · [Демонстрация](#demo-video) · [Возможности](#features) · [Галерея тем](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Скачать](#download) · [Начало работы](#usage) · [Руководство на китайском](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Скриншоты](#screenshots) · [Частые вопросы](#faq) · [История изменений](CHANGELOG.md)
 
 </div>
 
@@ -24,6 +24,27 @@
     <img alt="Главное окно Antigravity Studio с маршрутизацией запросов" src="img/zh/overview.png" width="92%">
   </picture>
 </p>
+
+<a name="ai-setup"></a>
+
+## Не знаете, как скачать и установить? Просто скопируйте этот запрос своему ИИ
+
+Отправьте текст ниже любому ИИ-помощнику с доступом к терминалу или системе (Antigravity, Claude Code, Codex, Cursor и др.). Он сам определит ОС и архитектуру процессора, проверит и установит свежий Antigravity Studio, настроит модуль управления ИИ (`studioctl`, `SKILL.md` / MCP) и проведёт по дальнейшим шагам:
+
+```text
+Помоги мне с нуля скачать, установить и настроить Antigravity Studio на этом компьютере (репозиторий: https://github.com/yuzhiqiang1993/antigravity-studio). Объясняй каждый шаг простыми словами, чтобы мне не пришлось вручную искать нужный установщик:
+
+1. Определи мою ОС и архитектуру процессора (macOS Apple Silicon/Intel, Windows x64, Linux x64/ARM64). Сначала проверь официальные метаданные по адресу https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json (или открой https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest при недоступности), чтобы найти нужный файл и официальный хеш SHA-256.
+2. Если старая версия уже запущена, напомни сначала закрыть её из системного трея. Скачай установщик и сверь локальный SHA-256 с официальным — при несовпадении немедленно остановись и не пропускай проверку.
+3. Установи и запусти Antigravity Studio для моей системы (запрашивай подтверждение перед sudo и изменением настроек безопасности):
+   - macOS: смонтируй DMG, скопируй `Antigravity Studio.app` в `/Applications`, а после проверки хеша и моего согласия сними карантин только с этого приложения командой `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"` (не отключай Gatekeeper глобально);
+   - Windows: запусти `.exe`-установщик; при предупреждении SmartScreen или Defender подскажи, как безопасно разрешить запуск после проверки SHA-256;
+   - Linux: установи `.deb` на Debian/Ubuntu или распакуй `.tar.gz` в других дистрибутивах.
+4. Настрой ресурсы ИИ-модуля Studio:
+   - Подскажи мне нажать кнопку быстрой настройки на стартовом экране Studio (или в боковом меню «ИИ-помощник и руководство»), чтобы установить `studioctl` и руководство `SKILL.md` для найденных локальных помощников (Antigravity / ~/.agents / Claude Code / Codex / Cursor); если ты подключаешься через MCP, объясни, как скопировать MCP JSON с того же экрана и применить его;
+   - После установки выполни `studioctl status --json` (или `<путь-к-программе> ctl status --json`, если `studioctl` ещё не в PATH), чтобы подтвердить подключение локального управления, и `studioctl update changelog --json`, чтобы кратко рассказать о главных новинках текущей версии.
+5. В конце перечисли, что ещё не настроено, и спроси, с чего мне начать (подключить клиенты Antigravity, войти в аккаунты Google и включить пул, добавить модели BYOK/локальные, настроить отдельные браузеры и прокси для аккаунтов или посмотреть темы и маскотов сообщества), и помоги шаг за шагом. Никогда не запрашивай в чате пароли, токены, API-ключи или пароли резервных копий. Когда всё заработает, можешь оставить ссылки на основной репозиторий и репозиторий тем https://github.com/yuzhiqiang1993/antigravity-themes, чтобы я мог добавить их в закладки или поставить Star.
+```
 
 <a name="demo-video"></a>
 

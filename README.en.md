@@ -14,7 +14,7 @@ Desktop multi-account scheduler and local model proxy for Antigravity. Runs loca
 [![License](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
 [![QQ Group](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
 
-[Demo Video](#demo-video) · [Features](#features) · [Themes](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Download](#download) · [Usage](#usage) · [使用指南 / User Guide (ZH)](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Screenshots](#screenshots) · [FAQ](#faq) · [Changelog](CHANGELOG.md)
+[AI Quick Setup](#ai-setup) · [Demo Video](#demo-video) · [Features](#features) · [Themes](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Download](#download) · [Usage](#usage) · [使用指南 / User Guide (ZH)](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Screenshots](#screenshots) · [FAQ](#faq) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -24,6 +24,27 @@ Desktop multi-account scheduler and local model proxy for Antigravity. Runs loca
     <img alt="Antigravity Studio Overview Preview" src="img/zh/overview.png" width="92%">
   </picture>
 </p>
+
+<a name="ai-setup"></a>
+
+## New to Installing? Copy This Prompt and Send It to Your AI
+
+Paste the prompt below into any AI coding assistant with terminal or desktop access (Antigravity, Claude Code, Codex, Cursor, etc.). It will detect your OS and CPU architecture, download and verify the latest Antigravity Studio installer, set up the AI control module (`studioctl`, `SKILL.md` / MCP), and walk you through the next steps:
+
+```text
+Please help me download, install, and set up Antigravity Studio on this machine from scratch (repo: https://github.com/yuzhiqiang1993/antigravity-studio). Explain each step in plain language so I don't have to hunt through GitHub Releases myself:
+
+1. Detect my OS and CPU architecture (macOS Apple Silicon/Intel, Windows x64, Linux x64/ARM64). Read the official latest metadata at https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json (or fall back to https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) to find the matching official installer URL and SHA-256 digest (in the base64 manifest inside latest.json or on the Release page).
+2. If an older version is already running, remind me to quit it from the tray first. Download the installer and verify its local SHA-256 against the official digest—abort immediately on mismatch and never skip verification.
+3. Install and launch Antigravity Studio for my OS (ask for my approval before running sudo or changing security prompts):
+   - macOS: mount the DMG and copy `Antigravity Studio.app` to `/Applications`, then after checksum verification and my approval clear quarantine for this app only with `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"` (never disable Gatekeeper globally);
+   - Windows: run the `.exe` installer, and if SmartScreen or Defender flags it, guide me to verify SHA-256 and allow it safely;
+   - Linux: install the `.deb` on Debian/Ubuntu, or extract the `.tar.gz` cleanly on other distros.
+4. Install and connect Studio's AI control module resources:
+   - Guide me to click "One-Click Setup" on Studio's welcome guide (or in the sidebar under "AI Assistant & Guide") to install `studioctl` and the `SKILL.md` guide for detected local assistants (Antigravity / ~/.agents / Claude Code / Codex / Cursor); if you use MCP, tell me how to copy the MCP JSON from the same screen and wire it up;
+   - Once ready, run `studioctl status --json` (or `<installed-app-binary> ctl status --json` if `studioctl` is not on PATH yet) to confirm the local control plane works, and run `studioctl update changelog --json` to briefly share the highlights of the installed version.
+5. Finally, summarize what is still unconfigured and ask what I want to do next (connect my Antigravity clients, sign in Google accounts and enable the pool, add BYOK providers/local models, set up isolated per-account browsers & proxies, or browse community themes & Composer Sprites) and guide me through it. Never ask for passwords, tokens, API keys, or backup passphrases in chat. Once everything is working smoothly, feel free to share links to the main repo and the community themes repo https://github.com/yuzhiqiang1993/antigravity-themes so I can bookmark or star them.
+```
 
 ## Demo Video
 
