@@ -10,7 +10,9 @@
 - [ ] `node scripts/check-format.mjs`
 - [ ] `go vet ./...`
 - [ ] 相关 Go 单测 / `task test`
-- [ ] `task native:check`
+- [ ] `task native:check`（原生界面、托盘、词典和 HUD）
+
+涉及刷新、缓存或内存回收时，请注明测试时的窗口状态、采样时长、CPU 和进程内存对比，以及交互和动效的验证结果。
 
 ## 开源与隐私自检
 
