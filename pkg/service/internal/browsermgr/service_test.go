@@ -163,7 +163,7 @@ func TestSharedDirectoryAutoDiscoveryExternalMountAndCustomRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 模拟 AccountDock 迁入的邮箱目录
+	// 模拟共享根目录中已有的邮箱目录。
 	sharedRoot := svc.Paths.BrowserProfilesDir()
 	aliceDir := filepath.Join(sharedRoot, "alice@gmail.com")
 	if err := os.MkdirAll(filepath.Join(aliceDir, "Default"), 0o700); err != nil {

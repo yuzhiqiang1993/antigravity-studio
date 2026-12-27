@@ -3,8 +3,32 @@ package browsermgr
 import (
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/browser"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
+
+func TestPasswordProxyNames(t *testing.T) {
+	hints := browser.ParseClashListenersYAML("listeners:\n  - {type: mixed, port: 7911, proxy: '[Pool-1] Tokyo 01'}\n  - {type: mixed, port: 7912, proxy: 'https://user:secret@example.test'}")
+	custom := func(id, host string, port int) model.ManagedBrowserProfile {
+		return model.ManagedBrowserProfile{ID: id, ProxyMode: model.BrowserProxyModeCustom, CustomProxy: &model.BrowserCustomProxy{Protocol: "http", Host: host, Port: port}}
+	}
+	cfg := &model.AppConfig{ExternalBrowser: model.ExternalBrowserConfig{
+		ManagedProfiles: []model.ManagedBrowserProfile{
+			custom("local", "localhost", 7911), custom("remote", "proxy.example.test", 7911), custom("unknown", "localhost", 7913),
+			custom("unsafe", "localhost", 7912), {ID: "account", ProxyMode: model.BrowserProxyModeAccount}, {ID: "global", ProxyMode: model.BrowserProxyModeGlobal},
+		},
+		AccountBindings: map[string]model.BrowserLaunchTarget{"a": {Mode: model.BrowserTargetManagedProfile, ProfileID: "account"}},
+	}, OutboundProxy: model.OutboundProxyConfig{Mode: model.OutboundProxyModeManual, Host: "127.0.0.1", Port: 7911}}
+	accounts := []model.AccountInfo{{ID: "a", ProxyConfig: &model.AccountProxyConfig{Enabled: true, Host: "127.0.0.1", Port: 7911}}}
+	labels := passwordProxyLabels(cfg, accounts, hints)
+	if len(labels) != 3 || labels["local"].Name != "Tokyo 01" || labels["local"].Address != "localhost:7911" || labels["global"].Name != "Tokyo 01" || labels["account"].Name != "Tokyo 01" {
+		t.Fatal("代理名称与实际监听地址不匹配，或误用了不可显示的名称")
+	}
+	accounts[0].ProxyConfig.Username = new("user")
+	if _, ok := passwordProxyLabels(cfg, accounts, hints)["account"]; ok {
+		t.Fatal("不能将带认证的代理显示为可用节点")
+	}
+}
 
 // 只检查启动参数，不探测或启动本机浏览器。
 func TestPasswordProfileIsolation(t *testing.T) {

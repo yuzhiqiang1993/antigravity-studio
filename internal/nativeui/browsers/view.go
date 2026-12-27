@@ -310,7 +310,7 @@ func (b *screen) copySetup() {
 	svc, c := b.Svc, ui.Current()
 	prompt := b.T("browserAiFallbackPrompt")
 	if b.Private {
-		b.copy(c, prompt, b.T("browserAiAssistCopied"))
+		b.copy(c, b.BrowserSetupPrompt().Prompt, b.T("browserAiAssistCopied"))
 		return
 	}
 	b.Load("browsers.prompt", func() error {

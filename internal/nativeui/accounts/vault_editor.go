@@ -10,15 +10,34 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
-func vaultMatch(data *snapshot, email string) string {
+type vaultNoteSource struct {
+	id, email, text string
+}
+
+func vaultStudioNote(data *snapshot, email string) vaultNoteSource {
 	if data != nil && norm(email) != "" {
 		for _, a := range data.accounts {
 			if norm(a.Profile.Email) == norm(email) {
-				return a.ID
+				return vaultNoteSource{a.ID, a.Profile.Email, value(a.CustomNote)}
 			}
 		}
 	}
-	return ""
+	return vaultNoteSource{}
+}
+
+func vaultMatch(data *snapshot, email string) string {
+	return vaultStudioNote(data, email).id
+}
+
+func (b *vaultView) noteInput(note *ui.Signal[string]) {
+	if b.mask.Peek() {
+		b.field("vaultNote", note, true, "", nil)
+		return
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+		ui.Text(b.T("vaultNote")).Style(s.FontWeight(s.Medium), s.FontSize(12))
+		ui.TextArea(note).Lines(1, 3).OnChange(b.touch).Label(b.T("vaultNote")).Disabled(b.busy).Style(s.Width(s.Fill))
+	})
 }
 
 func (b *vaultView) edit(e service.PasswordEntry) {
@@ -35,8 +54,22 @@ func (b *vaultView) edit(e service.PasswordEntry) {
 
 func (b *vaultView) editor(e service.PasswordEntry, d *sheet) {
 	fixed := e.AccountID != "" && vaultMatch(b.data.Peek(), e.Email) == e.AccountID
-	phone, recovery, note := ui.NewSignal(e.Phone), ui.NewSignal(e.RecoveryEmail), ui.NewSignal(e.Note)
+	phone, recovery := ui.NewSignal(e.Phone), ui.NewSignal(e.RecoveryEmail)
 	email, pwd, seed := ui.NewSignal(e.Email), ui.NewSignal(""), ui.NewSignal("")
+	source := ui.NewMemo(func() vaultNoteSource { return vaultStudioNote(b.data.Get(), email.Get()) })
+	matching := ui.NewMemo(func() string { return source.Get().id })
+	note := ui.NewSignal("")
+	var original vaultNoteSource
+	// 换账号时跟随新来源。编辑过程中收到同账号的更新时保留草稿，保存时核对旧值。
+	ui.Watch(source.Get, func(next, prev vaultNoteSource) {
+		if next.id != prev.id || note.Peek() == original.text {
+			original = next
+			if next.id == "" {
+				original.text = e.Note
+			}
+			note.Set(original.text)
+		}
+	})
 	remove := ui.NewSignal(false)
 	link := ui.NewSignal(fixed)
 	ui.OnCleanup(func() { pwd.Set(""); seed.Set("") })
@@ -63,18 +96,8 @@ func (b *vaultView) editor(e service.PasswordEntry, d *sheet) {
 			ui.Box().Style(stretch).Children(func() { b.field("vaultPhone", phone, b.mask.Peek(), "", nil) })
 			ui.Box().Style(stretch).Children(func() { b.field("vaultRecovery", recovery, b.mask.Peek(), "", nil) })
 		})
-		hint := ""
-		if fixed && !b.mask.Peek() {
-			for _, account := range b.data.Peek().accounts {
-				if account.ID == e.AccountID {
-					hint = oneLine(value(account.CustomNote))
-					break
-				}
-			}
-		}
-		b.field("vaultNote", note, b.mask.Peek(), hint, nil)
+		b.noteInput(note)
 	})
-	matching := ui.NewMemo(func() string { return vaultMatch(b.data.Get(), email.Get()) })
 	ui.Watch(matching.Get, func(_, previous string) {
 		if previous != "" {
 			link.Set(false)
@@ -98,7 +121,7 @@ func (b *vaultView) editor(e service.PasswordEntry, d *sheet) {
 			return
 		}
 		draft := e
-		draft.Phone, draft.RecoveryEmail, draft.Note = phone.Peek(), recovery.Peek(), note.Peek()
+		draft.Phone, draft.RecoveryEmail = phone.Peek(), recovery.Peek()
 		draft.Email = strings.TrimSpace(email.Peek())
 		draft.AccountID = ""
 		if link.Peek() {
@@ -114,7 +137,12 @@ func (b *vaultView) editor(e service.PasswordEntry, d *sheet) {
 			b.issue.Set(b.T("vaultProfileError"))
 			return
 		}
-		b.saveEntry(d, draft, pwd.Peek(), seed.Peek(), remove.Peek())
+		next := strings.TrimSpace(note.Peek())
+		if original.id != "" && next != strings.TrimSpace(original.text) && original != source.Peek() {
+			b.issue.Set(b.T("vaultNoteSaveFailed"))
+			return
+		}
+		b.saveEditor(d, e, draft, pwd.Peek(), seed.Peek(), remove.Peek(), original, next)
 	}
 	b.editorActions(e, d, save)
 }
@@ -158,14 +186,61 @@ func (b *vaultView) editorActions(e service.PasswordEntry, d *sheet, save func()
 }
 
 func (b *vaultView) saveEntry(d *sheet, e service.PasswordEntry, password, seed string, removeSeed bool) {
-	b.mutate(d, func() error {
-		if !b.book.IsOpen() {
-			if err := b.book.OpenLocal(b.Ctx, true); err != nil {
+	b.mutate(d, func() error { return b.writeEntry(e, password, seed, removeSeed) })
+}
+
+func (b *vaultView) writeEntry(e service.PasswordEntry, password, seed string, removeSeed bool) error {
+	if !b.book.IsOpen() {
+		if err := b.book.OpenLocal(b.Ctx, true); err != nil {
+			return err
+		}
+	}
+	_, err := b.book.Save(e, password, seed, removeSeed)
+	return err
+}
+
+// 只改 Studio 备注无需创建或重写密码本。两者都修改时先校验并保存登录资料。
+func (b *vaultView) saveEditor(d *sheet, before, draft service.PasswordEntry, password, seed string, remove bool, old vaultNoteSource, next string) {
+	if old.id == "" {
+		draft.Note = next
+	}
+	updateBook := password != "" || seed != "" || remove || draft != before && (before.ID != "" || !draft.Empty())
+	if old.id == "" || next == strings.TrimSpace(old.text) {
+		if draft == before && old.id != "" && !updateBook {
+			d.close()
+			return
+		}
+		b.saveEntry(d, draft, password, seed, remove)
+		return
+	}
+	var rows []service.PasswordEntry
+	var noteErr error
+	b.run(func() error {
+		if updateBook {
+			if err := b.writeEntry(draft, password, seed, remove); err != nil {
+				return err
+			}
+			var err error
+			if rows, err = b.book.List(); err != nil {
 				return err
 			}
 		}
-		_, err := b.book.Save(e, password, seed, removeSeed)
-		return err
+		noteErr = service.UpdateConfirmedAccountNote(b.Svc, old.id, old.email, old.text, next, nil)
+		return nil
+	}, func() {
+		if updateBook {
+			b.entries.Set(rows)
+		}
+		b.refreshAccounts()
+		b.eraseCopy()
+		if noteErr != nil {
+			if !updateBook {
+				b.issue.Set(b.T("vaultNoteSaveFailed"))
+				return
+			}
+			b.issue.Set(b.T("vaultNotePartial"))
+		}
+		d.close()
 	})
 }
 

@@ -10,7 +10,6 @@ import (
 )
 
 // AccountFingerprintProfile 描述单个托管浏览器环境的确定性硬件与渲染指纹画像。
-// 派生算法与 account-dock 的 fingerprint_shield 保持 1:1 跨语言对齐，确保同邮箱在不同客户端拉起时零漂移。
 type AccountFingerprintProfile struct {
 	FingerprintID       string
 	SeedHi              uint32

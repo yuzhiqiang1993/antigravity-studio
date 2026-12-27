@@ -140,6 +140,20 @@ func TestVaultAccountEntrypoints(t *testing.T) {
 	}
 }
 
+func TestVaultBrowserPrompt(t *testing.T) {
+	tt, b := vaultFixture(t)
+	b.mask.Set(true)
+	tt.Advance(time.Second)
+	if err := tt.Click(b.T("browserAiAssistBtn")); err != nil {
+		t.Fatal(err)
+	}
+	clip := b.clipboard.(*vaultTestClipboard)
+	if clip.text != b.BrowserSetupPrompt().Prompt || !strings.Contains(clip.text, "--fingerprint-mode isolated") ||
+		strings.Contains(clip.text, vaultTestAccount) || strings.Contains(clip.text, vaultTestSeed) {
+		t.Fatal("浏览器模板缺失或泄露账号数据")
+	}
+}
+
 func TestVaultNativeFlow(t *testing.T) {
 	tt, b := vaultFixture(t)
 	if !tt.HasText(vaultTestAccount) || !tt.HasText("Studio note") || tt.HasText(b.T("vaultMaster")) {

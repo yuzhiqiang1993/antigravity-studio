@@ -9,8 +9,6 @@ import (
 // 仅离线解析 Google 验证器的 SHA1 / 6 位 / 30 秒格式。URI 解析错误可能包含原文，不向外传递。
 func parseSeed(raw string) ([]byte, error) {
 	raw = strings.TrimSpace(raw)
-	// Account Dock 旧格式只在本机截取密钥，不打开链接。
-	raw = strings.TrimPrefix(raw, "https://2fa.live/tok/")
 	if strings.Contains(raw, ":") {
 		u, err := url.Parse(raw)
 		if err != nil || u.Scheme != "otpauth" || !strings.EqualFold(u.Host, "totp") || u.User != nil || u.Fragment != "" {

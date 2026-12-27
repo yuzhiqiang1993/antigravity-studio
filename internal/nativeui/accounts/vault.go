@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 
@@ -60,6 +61,7 @@ type vaultView struct {
 	entries                      *ui.Signal[[]service.PasswordEntry]
 	rows                         *ui.Memo[[]bookRow]
 	browserConfig                *ui.Signal[*model.ExternalBrowserConfig]
+	proxyLabels                  *ui.Signal[map[string]service.PasswordProxyLabel]
 	query, issue                 *ui.Signal[string]
 	copied                       *ui.Signal[string]
 	ready, busy, protected, mask *ui.Signal[bool]
@@ -83,6 +85,7 @@ func newVault(p *kit.Page, clipboard vaultClipboard) *vaultView {
 		page: newPage(p), book: service.DesktopPasswordBook(p.Svc), window: ui.Current(), clipboard: clipboard,
 		entries:       ui.NewSignalFunc([]service.PasswordEntry(nil), nil),
 		browserConfig: ui.NewSignal[*model.ExternalBrowserConfig](nil),
+		proxyLabels:   ui.NewSignalFunc(map[string]service.PasswordProxyLabel(nil), maps.Equal),
 		copied:        ui.NewSignal(""),
 		query:         ui.NewSignal(""), issue: ui.NewSignal(""), busy: ui.NewSignal(false), ready: ui.NewSignal(false), protected: ui.NewSignal(false), mask: ui.NewSignal(p.Private),
 	}
@@ -105,6 +108,12 @@ func (b *vaultView) mount() {
 	ui.OnCleanup(b.release)
 	ui.OnCleanup(mygo.Power.OnLockScreen(b.lock))
 	ui.OnCleanup(mygo.Power.OnSuspend(b.lock))
+	ui.Watch(func() *model.ExternalBrowserConfig {
+		if b.ready.Get() && !b.mask.Get() && b.window.WindowActive().Get() {
+			return b.browserConfig.Get()
+		}
+		return nil
+	}, b.loadProxyLabels)
 	ui.Watch(b.window.WindowHidden().Get, func(hidden, previous bool) {
 		if hidden {
 			b.lock()
@@ -152,6 +161,7 @@ func (b *vaultView) toolbarBook() {
 		ui.Text(func() string {
 			return b.T("vaultTitle") + " · " + strconv.Itoa(len(b.rows.Get()))
 		}).Style(secondary)
+		kit.DialogOutlineButton(b.T("browserAiAssistBtn"), "sparkles", b.copyBrowserPrompt).Tooltip(b.BrowserSetupPrompt().Title).Disabled(b.busy)
 		kit.DialogPrimaryButton(b.T("vaultAdd"), "plus", func() { b.edit(service.PasswordEntry{}) }).Disabled(b.busy)
 	})
 }
@@ -225,7 +235,11 @@ func (b *vaultView) openBook(master string) {
 		}
 		rows, err = b.book.List()
 		return err
-	}, func() { b.refreshAccounts(); b.entries.Set(rows); b.ready.Set(true) })
+	}, func() {
+		b.refreshAccounts()
+		b.entries.Set(rows)
+		b.ready.Set(true)
+	})
 }
 
 func (b *vaultView) unlockBar() {

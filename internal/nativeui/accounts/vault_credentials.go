@@ -33,7 +33,7 @@ func (b *vaultView) startCodeClock() {
 
 type bookRow struct {
 	service.PasswordEntry
-	accountNote string
+	note string
 }
 
 // 账号列表决定主表顺序。独立保存或已从 Studio 移除的条目仍能在末尾访问。
@@ -45,7 +45,7 @@ func bookRows(data *snapshot, entries []service.PasswordEntry, query, target str
 	var rows []bookRow
 	query = norm(query)
 	add := func(row bookRow) {
-		if query != "" && !strings.Contains(norm(row.Email+" "+row.Phone+" "+row.RecoveryEmail+" "+row.Note+" "+row.accountNote+" "+row.Status), query) {
+		if query != "" && !strings.Contains(norm(row.Email+" "+row.Phone+" "+row.RecoveryEmail+" "+row.note+" "+row.Status), query) {
 			return
 		}
 		if target != "" && row.AccountID == target {
@@ -61,12 +61,13 @@ func bookRows(data *snapshot, entries []service.PasswordEntry, query, target str
 			delete(saved, email)
 			e.Email = a.Profile.Email
 			e.AccountID = a.ID
-			add(bookRow{PasswordEntry: e, accountNote: value(a.CustomNote)})
+			// 同邮箱账号共用 Studio 备注，清空后也保持为空。
+			add(bookRow{PasswordEntry: e, note: value(a.CustomNote)})
 		}
 	}
 	for _, e := range entries {
 		if _, ok := saved[norm(e.Email)]; ok {
-			add(bookRow{PasswordEntry: e})
+			add(bookRow{PasswordEntry: e, note: e.Note})
 		}
 	}
 	return rows
@@ -126,8 +127,8 @@ func (b *vaultView) accountRow(row bookRow, narrow bool) {
 					if e.AccountID == "" || vaultMatch(b.data.Peek(), e.Email) != e.AccountID {
 						ui.Text(b.T("vaultLocal")).Style(secondary, s.FontSize(11), s.NoShrink(true))
 					}
-					if note := cmp.Or(e.Note, row.accountNote); note != "" {
-						ui.Box().Style(stretch).Children(func() { b.copyField(e, "vaultNote", note) })
+					if row.note != "" {
+						ui.Box().Style(stretch).Children(func() { b.copyField(e, "vaultNote", row.note) })
 					}
 				})
 				if narrow {
@@ -174,17 +175,37 @@ func (b *vaultView) actionLabel(key, email string) func() string {
 	}
 }
 
+func (b *vaultView) copyCell(e service.PasswordEntry, key string, style s.Attr, read func() (string, error), content func()) {
+	token := cmp.Or(e.ID, e.AccountID) + "/" + key
+	highlight := s.Background(s.Palette.Accent.Alpha(.15))
+	button := ui.ButtonBase().Group().Label(b.actionLabel(key, e.Email)).Tooltip(b.T("vaultClickToCopy")).TooltipAtPointer(s.Horizontal)
+	if key == "vaultNote" || key == "vaultRecovery" || key == "vaultCopyCode" {
+		button.TooltipPlacement(ui.Placement{Side: ui.SideBottom, Align: s.Center, Offset: 6})
+	}
+	button.Style(line, s.Gap(5), s.Radius(6), style, s.Cursor(s.CursorPointer), s.Hover(highlight), s.FocusVisible(highlight),
+		s.Pressed(s.Background(s.Palette.Accent.Alpha(.23))), feedback).OnClick(func() {
+		text, err := read()
+		if err != nil {
+			b.issue.Set(b.T(vaultErrorKey(err)))
+			return
+		}
+		b.copySecret(text, token)
+	}).Children(func() {
+		content()
+		b.copyFeedback(token, func() {
+			kit.Icon("copy", 14).Style(s.TextColor(kit.TitleColor), s.Opacity(0), s.GroupHover(s.Opacity(1)), s.When(button.FocusVisible, s.Opacity(1)), feedback)
+		})
+	})
+}
+
 func (b *vaultView) copyField(e service.PasswordEntry, key, text string) {
 	if text == "" {
 		ui.Text("—").Style(secondary)
 		return
 	}
-	label := b.T(key)
 	isEmail := key == "vaultCopyEmail"
-	token := cmp.Or(e.ID, e.AccountID) + "/" + key
-	ui.ButtonBase().Style(line, s.Gap(5), s.PaddingRight(4), s.MinHeight(20), s.Hover(s.TextColor(s.Palette.Accent))).Label(b.actionLabel(key, e.Email)).Tooltip(label).OnClick(func() {
-		b.copySecret(text, token)
-	}).Children(func() {
+	style := s.Of(s.Padding(0, 5), s.MarginLeft(-5), s.MinHeight(22), s.When(key == "vaultNote", s.TextColor(s.Palette.TextMuted)))
+	b.copyCell(e, key, style, func() (string, error) { return text, nil }, func() {
 		ui.Text(func() string {
 			if b.mask.Get() || !b.window.WindowActive().Get() {
 				if isEmail || key == "vaultRecovery" {
@@ -193,8 +214,7 @@ func (b *vaultView) copyField(e service.PasswordEntry, key, text string) {
 				return "••••••"
 			}
 			return oneLine(text)
-		}).AccessHidden(true).Style(short, stretch, s.FontSize(12), s.When(isEmail, s.FontWeight(s.Semibold), s.FontSize(13)), s.When(key == "vaultNote", s.TextColor(s.Palette.TextMuted))).TooltipTruncated()
-		b.copyFeedback(token)
+		}).AccessHidden(true).Style(short, stretch, s.FontSize(12), s.When(isEmail, s.FontWeight(s.Semibold), s.FontSize(13)))
 	})
 }
 
@@ -223,16 +243,9 @@ func (b *vaultView) credential(e service.PasswordEntry, otp bool) {
 		}
 		return b.book.Password(e.ID)
 	}
-	token := e.ID + "/" + label
-	ui.ButtonBase().Label(b.actionLabel(label, e.Email)).Tooltip(b.T(label)).OnClick(func() {
-		text, err := read()
-		if err != nil {
-			b.issue.Set(b.T(vaultErrorKey(err)))
-			return
-		}
-		b.copySecret(text, token)
-	}).Style(line, s.Height(28), s.Padding(0, 8), s.Radius(8), s.Gap(5),
-		s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.65) }), s.When(otp, kit.StatusTone(s.Palette.Accent)), s.Hover(s.Background(s.Palette.Accent.Alpha(.16))), feedback).Children(func() {
+	cell := s.Of(s.Height(28), s.Padding(0, 8), s.Radius(8),
+		s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.65) }), s.When(otp, kit.StatusTone(s.Palette.Accent)))
+	b.copyCell(e, label, cell, read, func() {
 		if otp {
 			kit.Icon("shield-check", 13)
 		}
@@ -259,6 +272,5 @@ func (b *vaultView) credential(e service.PasswordEntry, otp bool) {
 		}, func() {
 			ui.Text(mask).AccessHidden(true).Style(style)
 		})
-		b.copyFeedback(token)
 	})
 }

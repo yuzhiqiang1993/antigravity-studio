@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/browsermgr"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/controlplane"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/desktop"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/passwordbook"
@@ -124,6 +125,17 @@ func DesktopPasswordProxyHints(s *StudioService) []model.LocalProxyHint {
 	return s.browserManager().PasswordProxyHints()
 }
 
+type PasswordProxyLabel = browsermgr.PasswordProxyLabel
+
+func DesktopPasswordProxyLabels(s *StudioService) map[string]PasswordProxyLabel {
+	return s.browserManager().PasswordProxyLabels()
+}
+
 func DesktopSetPasswordProxy(s *StudioService, ctx context.Context, e PasswordEntry, expected model.ManagedBrowserProfile, mode string, custom *model.BrowserCustomProxy) error {
 	return s.browserManager().SetPasswordProxy(ctx, e.Email, e.AccountID, e.Profile, expected, mode, custom)
+}
+
+// 密码本和隐私模式使用通用命令，不把本地安装路径或账号数据拼入提示词。
+func DesktopBrowserPrompt(lang string) model.LocalControlPromptTemplate {
+	return controlplane.BrowserPrompt("studioctl", lang)
 }

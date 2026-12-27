@@ -373,6 +373,13 @@ func (s *Service) installControlSkill(target model.LocalControlSkillTarget) erro
 	return nil
 }
 
+func BrowserPrompt(cliCmd, language string) model.LocalControlPromptTemplate {
+	text := msgPromptPrefix.Text(language) + "\n" + msgBrowserPrompt.Text(language) + "\n" + msgPromptSuffix.Text(language)
+	return model.LocalControlPromptTemplate{
+		ID: "browser", Title: msgBrowserTitle.Text(language), Prompt: strings.ReplaceAll(text, "studioctl", cliCmd),
+	}
+}
+
 func buildControlPromptTemplates(cliCmd, language string) []model.LocalControlPromptTemplate {
 	start, end := msgPromptPrefix.Text(language), msgPromptSuffix.Text(language)
 	template := func(id string, title, prompt model.LocalizedMessage) model.LocalControlPromptTemplate {
@@ -399,7 +406,7 @@ func buildControlPromptTemplates(cliCmd, language string) []model.LocalControlPr
 		template("verify", msgVerifyTitle, msgVerifyPrompt),
 		template("account", msgAccountTitle, msgAccountPrompt),
 		template("proxy", msgProxyTitle, msgProxyPrompt),
-		template("browser", msgBrowserTitle, msgBrowserPrompt),
+		BrowserPrompt(cliCmd, language),
 		template("usage", msgUsageTitle, msgUsagePrompt),
 		template("sessions", msgSessionsTitle, msgSessionsPrompt),
 		template("maintenance", msgMaintenanceTitle, msgMaintenancePrompt),

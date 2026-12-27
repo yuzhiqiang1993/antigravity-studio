@@ -2,7 +2,10 @@ package browsermgr
 
 import (
 	"context"
+	"net"
 	"reflect"
+	"strconv"
+	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/browser"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -11,6 +14,46 @@ import (
 // 只在用户打开代理选择器时读取可选节点，密码本列表不探测端口。
 func (s *Service) PasswordProxyHints() []model.LocalProxyHint {
 	return browser.ScanLocalProxyHints(s.Config.ReadOnlySnapshot().OutboundProxy, s.Accounts.AccountsSnapshotReadOnly())
+}
+
+type PasswordProxyLabel struct {
+	Name, Address string
+}
+
+// 密码本按 Profile 批量匹配本地监听名称，不逐行扫描或向界面传递认证信息。
+func (s *Service) PasswordProxyLabels() map[string]PasswordProxyLabel {
+	hints := browser.ReadClashListenerHints()
+	if len(hints) == 0 {
+		return nil
+	}
+	return passwordProxyLabels(s.Config.ReadOnlySnapshot(), s.Accounts.AccountsSnapshotReadOnly(), hints)
+}
+
+func passwordProxyLabels(cfg *model.AppConfig, accounts []model.AccountInfo, hints []model.LocalProxyHint) map[string]PasswordProxyLabel {
+	byProfile := make(map[string]*model.AccountProxyConfig)
+	for _, account := range accounts {
+		target := cfg.ExternalBrowser.AccountBindings[account.ID]
+		if target.Mode == model.BrowserTargetManagedProfile && !target.NeedsConfirmation {
+			byProfile[target.ProfileID] = account.ProxyConfig
+		}
+	}
+	labels := make(map[string]PasswordProxyLabel)
+	for _, profile := range cfg.ExternalBrowser.ManagedProfiles {
+		proxy := browser.ResolveEffectiveProxy("", profile.ProxyMode, profile.CustomProxy, byProfile[profile.ID], cfg.OutboundProxy)
+		if proxy.Status != model.BrowserProxyStatusOK {
+			continue
+		}
+		hint, ok := browser.MatchLocalProxyHint(hints, proxy.Host, proxy.Port)
+		if !ok {
+			continue
+		}
+		port := strconv.Itoa(proxy.Port)
+		name := strings.TrimSpace(strings.TrimPrefix(hint.Label, port+" · "))
+		if name != "" && !strings.Contains(name, "://") && !strings.ContainsAny(name, "@\r\n") {
+			labels[profile.ID] = PasswordProxyLabel{Name: name, Address: net.JoinHostPort(proxy.Host, port)}
+		}
+	}
+	return labels
 }
 
 // 复用登录时的身份核对，再单独提交目标 Profile 的代理字段。不会切换运行中的浏览器。

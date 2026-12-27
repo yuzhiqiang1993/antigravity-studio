@@ -133,6 +133,17 @@ func TestRejectUnsafeInputAndChangedStorage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	p := model.BrowserCustomProxy{Protocol: "http", Host: "127.0.0.1", Port: 8888}
+	if err := b.SetProxyCandidates(e.ID, []model.BrowserCustomProxy{p, p}); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := b.ProxyCandidates(e.ID); err != nil || len(rows) != 1 || rows[0] != p {
+		t.Fatal("duplicate proxy candidates")
+	}
+	p.Host = "name:pass@example.test"
+	if err := b.SetProxyCandidates(e.ID, []model.BrowserCustomProxy{p}); err != ErrProfile {
+		t.Fatal("invalid proxy accepted")
+	}
 	bad := bytes.Clone(b.data)
 	bad[len(bad)-1] ^= 1
 	if err := os.WriteFile(b.path, bad, 0600); err != nil {

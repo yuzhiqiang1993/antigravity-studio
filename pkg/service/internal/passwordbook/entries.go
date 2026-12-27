@@ -29,11 +29,13 @@ type Entry struct {
 	Profile                    model.BrowserLaunchTarget
 	HasTOTP                    bool
 	HasPassword                bool `json:"-"`
+	HasProxyCandidates         bool `json:"-"`
 }
 
 type record struct {
 	Entry
 	Password, Seed []byte
+	Candidates     []model.BrowserCustomProxy `json:",omitempty"`
 }
 
 func wipe(rows []record) {
@@ -55,6 +57,7 @@ func (b *Book) List() ([]Entry, error) {
 	for i, r := range rows {
 		out[i] = r.Entry
 		out[i].HasPassword = len(r.Password) > 0
+		out[i].HasProxyCandidates = len(r.Candidates) > 0
 	}
 	return out, nil
 }
@@ -126,6 +129,7 @@ func (b *Book) Save(e Entry, password, seed string, removeSeed bool) (Entry, err
 		}
 	}
 	e.HasPassword, e.HasTOTP = len(r.Password) > 0, len(r.Seed) > 0
+	e.HasProxyCandidates = len(r.Candidates) > 0
 	if e.Empty() {
 		return Entry{}, ErrPassword
 	}

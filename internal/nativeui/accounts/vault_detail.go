@@ -13,6 +13,16 @@ import (
 
 const vaultMarker transfer.Format = "application/x-antigravity-studio-copy"
 
+func (b *vaultView) copyBrowserPrompt() {
+	b.eraseCopy()
+	data := transfer.TextData(b.BrowserSetupPrompt().Prompt)
+	if b.clipboard.Write(data) != nil {
+		b.Toast(b.T("commonCopyFailed"))
+		return
+	}
+	b.Toast(b.T("browserAiAssistCopied"))
+}
+
 func (b *vaultView) eraseCopy() {
 	if b.clearCopy != nil {
 		b.clearCopy()
@@ -40,10 +50,10 @@ func (b *vaultView) copySecret(text, token string) {
 	}
 }
 
-func (b *vaultView) copyFeedback(token string) {
+func (b *vaultView) copyFeedback(token string, idle ...func()) {
 	ui.Show(func() bool { return b.copied.Get() == token }, func() {
 		kit.Icon("check", 14).Style(s.TextColor(good))
-	})
+	}, idle...)
 }
 
 type vaultClipboard interface {

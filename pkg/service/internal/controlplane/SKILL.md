@@ -205,34 +205,41 @@ studioctl theme uninstall --target host <pack_id> --confirm --json
 - 激活宿主主题后会同步更新 Antigravity 宿主配置，若 Antigravity App 正在运行，按 `⌘R` 重载窗口或重新打开即可看到新主题；
 - MCP 对应工具：`studio_theme_list`、`studio_theme_community_list`、`studio_theme_community_install`、`studio_theme_activate_host`、`studio_theme_apply`、`studio_theme_save`、`studio_theme_validate`、`studio_theme_install`、`studio_theme_pack`、`studio_theme_export_app`、`studio_theme_uninstall`。
 
+## 账号管理与密码本
+
+用户可在 Studio「账号管理 → 密码本」中直接录入登录资料，或点击「AI 帮我配」复制浏览器配置提示词。密码、2FA 密钥和代理凭据由用户在本机填写，不要在聊天或命令行中索取、显示或记录，也不要读取密码本数据库。
+
+独立条目不会触发登录、加入调度池或创建浏览器环境。备选代理仅供用户选择，保存到指定 Profile 后才会切换。不要默认修改账号或网关代理。
+
 ## 配置多账号浏览器、代理与指纹
 
-用户要给多账号配独立浏览器、代理、区域指纹或启动网址时，按 4 步处理：
-1. **先查现状**：运行 `studioctl browser list --json`（MCP `studio_browser_list`）和 `studioctl account list --json`，看清已装浏览器、已有环境、`local_proxy_hints`（本机代理端口和地区）、当前 `launch_urls` 以及未绑定的账号。
-2. **确认方案再改**：如果扫到可达的无账密本地代理，列出端口与地区映射给用户确认；用户有现成目录时说明只挂载不复制。没扫到代理就问清是走系统网络还是填指定端口，别擅自塞不可用代理。
-3. **逐号配置**：创建或挂载独立环境并绑定账号；用 `--region`（如 `US`/`US-WEST`/`JP`/`SG`）一次对齐时区、语言、Locale 和城市坐标；按需改硬件指纹或 `launch-urls`。便携浏览器没被扫到时，先用 `custom add` 登记路径。
-4. **回查确认**：配完再查一次 `studioctl browser list --json`，核对目标账号已绑定，且 `effective_proxy_status` 为 `ok` 或 `system`、没有代理告警。
+用户要给多账号配独立浏览器、代理、区域指纹或启动网址时，按以下步骤处理。
+
+1. 运行 `studioctl browser list --json`（MCP `studio_browser_list`）和 `studioctl account list --json`，核对已有环境、账号绑定、`local_proxy_hints`、当前代理和启动网址。优先复用用户已绑定的 Profile。
+2. 只调整用户要求的字段。配置浏览器代理时默认使用 Profile 的 `custom` 代理，保留模型网关、全局和账号代理。用户明确要求网关共用这条线路时，再使用账号代理命令。代理没有可用值时问清目标，不自行指定端口。
+3. 需要新环境时创建或挂载现有目录并绑定账号。保留已有指纹、时区、语言与启动网址。用户明确要求地区对齐或硬件设置时，再传 `--region` 或指纹参数。用户在本机填写密码、2FA 密钥和代理凭据，不在聊天中索取、显示或记录。
+4. 回查 `studioctl browser list --json`，核对指定 Profile 的代理与账号绑定。分别说明本机端口是否可达、实际出口是否已验证。网页访问或登录成功需要对应的实际结果。
 
 ```bash
 # 1. 查浏览器、已有环境、代理/指纹状态、启动网址和本机可用代理端口
 studioctl browser list --json
 studioctl account list --json
 
-# 2. 按本机无账密端口给账号配代理（带实测），或直接在浏览器环境里填 custom 代理
-studioctl account proxy set ACCOUNT --test --protocol http --host 127.0.0.1 --port 7894 --json
+# 2. 复用已有环境，仅更新它的浏览器专属代理
+studioctl browser update PROFILE_ID_OR_EMAIL --proxy-mode custom --proxy-protocol http --proxy-host 127.0.0.1 --proxy-port 7894 --json
 
-# 3. 新建独立环境并绑定账号（--region 一次对齐时区、语言、Intl Locale 和城市坐标）
-studioctl browser create --name work-us --browser chrome --region US --proxy-mode account --bind ACCOUNT --json
+# 3. 缺少环境时才创建，并使用浏览器专属代理
+studioctl browser create --name work --browser chrome --proxy-mode custom --proxy-protocol http --proxy-host 127.0.0.1 --proxy-port 7894 --bind ACCOUNT --json
 
 # 挂载已有 Chrome 目录（不复制文件，移除时只删 Studio 记录）
-studioctl browser create --name existing-us --browser chrome --dir /path/to/profile --region US-WEST --proxy-mode custom --proxy-protocol http --proxy-host 127.0.0.1 --proxy-port 7894 --bind ACCOUNT --json
+studioctl browser create --name existing --browser chrome --dir /path/to/profile --proxy-mode custom --proxy-protocol http --proxy-host 127.0.0.1 --proxy-port 7894 --bind ACCOUNT --json
 
 # 换机恢复后，仅对 needs_browser=true 的空环境，按用户选择关联本机同内核浏览器。MCP 更新时传 browser_id。
 studioctl browser update PROFILE_ID_OR_EMAIL --browser LOCAL_BROWSER_ID --json
 
-# 4. 修改区域、代理、模拟硬件指纹、时区、语言或绑定（支持传 PROFILE_ID 或已绑定账号邮箱）
+# 4. 仅在用户要求相应字段时修改区域、硬件、时区或绑定
 studioctl browser update PROFILE_ID_OR_EMAIL --region JP --json
-studioctl browser update PROFILE_ID_OR_EMAIL --proxy-mode custom --proxy-protocol socks5 --proxy-host 127.0.0.1 --proxy-port 7895 --timezone-mode custom --timezone America/New_York --json
+studioctl browser update PROFILE_ID_OR_EMAIL --timezone-mode custom --timezone America/New_York --json
 studioctl browser update PROFILE_ID_OR_EMAIL --fp-gpu "Apple M4" --fp-cores 16 --fp-memory 32 --fp-width 1440 --fp-height 900 --json
 studioctl browser update PROFILE_ID_OR_EMAIL --reset-fp --json
 studioctl browser bind ACCOUNT --mode system_profile --browser chrome --profile-dir "Profile 2" --json

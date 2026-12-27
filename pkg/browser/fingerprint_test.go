@@ -23,8 +23,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-func TestDeriveAccountFingerprintGoldenVectorsMatchAccountDock(t *testing.T) {
-	// 严格锁定与 account-dock fingerprint_shield.rs 一致的黄金向量，确保跨客户端零漂移。
+func TestDeriveAccountFingerprintGoldenVectors(t *testing.T) {
 	alice := deriveAccountFingerprintForOS("  Alice.Golden@gmail.com ", "darwin")
 	if alice.FingerprintID != "1BA840A8" {
 		t.Fatalf("alice fingerprint_id mismatch: got %s want 1BA840A8", alice.FingerprintID)
@@ -95,7 +94,7 @@ func TestResolveFingerprintSeedAndShieldScriptSafety(t *testing.T) {
 	fp := deriveAccountFingerprintForOS("alice.golden@gmail.com", "darwin")
 	script := BuildShieldScript(fp, "en-US")
 	for _, mustContain := range []string{
-		`Symbol.for("accountdock.fp.1BA840A8")`,
+		`Symbol.for("antigravity-studio.fp.1BA840A8")`,
 		`hardwareConcurrency`,
 		`deviceMemory`,
 		`"en-US"`,
