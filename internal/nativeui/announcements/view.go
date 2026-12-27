@@ -100,7 +100,7 @@ func (b *inbox) header(size ui.Reader[ui.Size]) {
 			})
 			tooltipTheme(nil).Children(func() {
 				button := ui.ButtonBase().Label(p.T("commonRefresh")).Disabled(b.loading).
-					Style(toolbarButton, s.Width(32), s.Disabled(s.Opacity(.5))).OnClick(func() { b.load(true) }).
+					Style(toolbarButton, s.Width(32), s.Disabled(s.Opacity(.5))).OnClick(func() { b.load(true, true) }).
 					Children(func() { refreshIcon(15, b.loading.Get) })
 				tooltip(button, p.T("announcementRefreshTooltip"), ui.SideBottom)
 			})
@@ -117,7 +117,7 @@ func (b *inbox) empty() {
 		})
 		ui.Show(func() bool { return b.failed.Get() && !b.loading.Get() }, func() {
 			kit.Heading(p.T("commonFetchFailed"))
-			ui.Button(p.T("commonRetry")).Style(s.Margin(8, 0, 0, 0)).OnClick(func() { b.load(true) })
+			ui.Button(p.T("commonRetry")).Style(s.Margin(8, 0, 0, 0)).OnClick(func() { b.load(true, true) })
 		}, func() {
 			ui.Text(p.T("announcementEmptyTitle")).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.FixedLineHeight(20))
 			ui.Text(p.T("announcementEmptyDesc")).Style(s.MaxWidth(ui.Current().ShapeText("0", s.FontSize(12), 0).Width*36), s.Margin(6, 0, 0, 0),
@@ -166,7 +166,6 @@ func (b *inbox) rail(choice *ui.Signal[string], selectRow func()) {
 				list.ScrollTo(index, 0)
 			}
 		})
-		b.quietSetting()
 	})
 }
 
@@ -197,7 +196,8 @@ func (b *inbox) row(item model.StudioAnnouncement, _ ui.ListRow) {
 }
 
 func (b *inbox) reader(back func()) {
-	hidden := ui.Current().WindowHidden()
+	c := ui.Current()
+	hidden, winActive := c.WindowHidden(), c.WindowActive()
 	active := ui.NewMemoFunc(func() model.StudioAnnouncement {
 		id := b.selected.Get()
 		for _, item := range b.items.Get() {
@@ -208,7 +208,7 @@ func (b *inbox) reader(back func()) {
 		return model.StudioAnnouncement{}
 	}, func(a, b model.StudioAnnouncement) bool { return reflect.DeepEqual(a, b) })
 	ui.Watch(func() string {
-		if item := active.Get(); !hidden.Get() && item.ID != "" {
+		if item := active.Get(); !hidden.Get() && winActive.Get() && item.ID != "" {
 			return token(item)
 		}
 		return ""

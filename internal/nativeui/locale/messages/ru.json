@@ -4093,8 +4093,6 @@
     "announcementResetRefreshSuccess": "Запущено обновление квот всех аккаунтов",
     "announcementResetRefreshFailed": "Не удалось обновить квоты аккаунтов: $error",
     "announcementOpenAction": "Открыть",
-    "announcementQuietSidebarLabel": "Только красная точка на боковой панели",
-    "announcementSyncIntervalHint": "Синхронизация каждые 30 мин",
     "announcementEmptyTitle": "Новостей и объявлений пока нет",
     "announcementEmptyDesc": "Здесь появятся официальные сбросы квоты Gemini и новые объявления Studio.",
     "announcementTimeJustNow": "Только что",

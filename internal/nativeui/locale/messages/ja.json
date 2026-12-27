@@ -4093,8 +4093,6 @@
     "announcementResetRefreshSuccess": "全アカウントのクォータ更新を開始しました",
     "announcementResetRefreshFailed": "アカウントのクォータ更新に失敗しました：$error",
     "announcementOpenAction": "確認",
-    "announcementQuietSidebarLabel": "サイドバーには未読の赤い点だけを表示",
-    "announcementSyncIntervalHint": "30 分ごとに同期",
     "announcementEmptyTitle": "最新情報やお知らせはありません",
     "announcementEmptyDesc": "公式の Gemini クォータのリセットや新しいお知らせをここにまとめて表示します。",
     "announcementTimeJustNow": "たった今",

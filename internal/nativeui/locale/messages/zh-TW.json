@@ -4093,8 +4093,6 @@
     "announcementResetRefreshSuccess": "已觸發全部帳號額度重新整理",
     "announcementResetRefreshFailed": "重新整理帳號額度失敗：$error",
     "announcementOpenAction": "查看",
-    "announcementQuietSidebarLabel": "收起側欄高亮卡片（僅留小紅點）",
-    "announcementSyncIntervalHint": "每 30 分鐘背景靜默同步",
     "announcementEmptyTitle": "尚無動態或公告",
     "announcementEmptyDesc": "當官方重設 Gemini 額度或有新公告發布時，會彙總展示在這裡。",
     "announcementTimeJustNow": "剛剛",

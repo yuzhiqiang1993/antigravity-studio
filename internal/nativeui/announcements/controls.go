@@ -15,9 +15,8 @@ var (
 	rose      = s.LightDark(s.Oklch(.586, .253, 17.585), s.Oklch(.712, .194, 13.428))
 	shadowXS  = s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .05)})
 
-	// 对应 transition-colors / transition-opacity 与 duration-200 ease-out。
+	// 对应 transition-colors / transition-opacity。
 	standard      = ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(.4, 0, .2, 1)}
-	easeOut       = ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.CubicBezier(0, 0, .2, 1)}
 	colors150     = transition(&ui.Transition{Animation: standard, Colors: true})
 	fade150       = transition(&ui.Transition{Animation: standard, Opacity: true})
 	toolbarButton = s.Of(s.Height(32), s.Radius(8), s.FontSize(12), s.FontWeight(s.Medium),
@@ -80,45 +79,4 @@ func refreshIcon(size int, loading func() bool) {
 			icon.Style(ui.LivePose(func() s.Transform { return s.Transform{Rotate: 360 * spin.Get()} }))
 		}
 	})
-}
-
-func (b *inbox) quietSetting() {
-	label := b.p.T("announcementQuietSidebarLabel")
-	quiet := ui.NewSignal(b.prefs.Peek().Quiet)
-	ui.Watch(func() bool { return b.prefs.Get().Quiet }, func(v, _ bool) { quiet.Set(v) })
-	ui.Column().Style(s.Padding(12, 16), s.Gap(8), s.NoShrink(true), s.BorderWidth(1, 0, 0, 0),
-		s.BorderColor(s.Palette.Border.Alpha(.45))).Children(func() {
-		ui.SwitchBase(quiet).Group().Label(label).Style(s.Width(s.Fill), s.MinHeight(20), s.Gap(12), s.Cursor(s.CursorPointer)).
-			OnChange(func() {
-				h := b.prefs.Peek()
-				h.Quiet = quiet.Peek()
-				b.update(h)
-			}).Children(func() {
-			ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.FixedLineHeight(16), s.TextColor(secondary), s.Grow(1), s.MinWidth(0))
-			kit.SwitchTrack(quiet.Get)
-		})
-		ui.Text(b.p.T("announcementSyncIntervalHint")).Style(s.FontSize(11.5), s.LineHeight(1.5), s.TextColor(tertiary))
-	})
-}
-
-// StudioSwitch 关闭时用各内置色板的 outline。自定义主题使用其声明的边框色。
-func outline(c kit.Scheme) s.Color {
-	switch c.Highest {
-	case s.Hex("#E5D5DA"):
-		return s.Hex("#A8A29E")
-	case s.Hex("#3B1A22"):
-		return s.Hex("#883849")
-	case s.Hex("#CDDFD7"):
-		return s.Hex("#5F947A")
-	case s.Hex("#1B3D2B"):
-		return s.Hex("#3D7D5C")
-	case s.Hex("#2A3B66"):
-		return s.Hex("#4C6DAB")
-	case s.Hex("#334155"):
-		return s.Hex("#64748B")
-	case s.Hex("#E2E8F0"), s.Hex("#CBD5E1"):
-		return s.Hex("#94A3B8")
-	default:
-		return s.Palette.BorderStrong
-	}
 }

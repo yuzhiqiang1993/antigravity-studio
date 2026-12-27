@@ -2,12 +2,14 @@ package nativeui
 
 import (
 	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/announcements"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/network"
 )
 
 func (w *window) refresh() {
 	w.networkMonitor.Refresh()
+	announcements.Refresh(ui.Current())
 	w.root.Do("refresh-hosts", func() error { w.svc.CheckHostVersions(true); return nil }, func() { w.bus.NotifyDesktopRefresh() })
 }
 

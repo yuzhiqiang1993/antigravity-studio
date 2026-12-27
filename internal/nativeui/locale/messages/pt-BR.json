@@ -4093,8 +4093,6 @@
     "announcementResetRefreshSuccess": "A atualização das cotas de todas as contas foi iniciada",
     "announcementResetRefreshFailed": "Não foi possível atualizar as cotas: $error",
     "announcementOpenAction": "Ver",
-    "announcementQuietSidebarLabel": "Mostrar só o ponto vermelho na barra lateral",
-    "announcementSyncIntervalHint": "Sincroniza a cada 30 min",
     "announcementEmptyTitle": "Ainda não há novidades ou avisos",
     "announcementEmptyDesc": "As renovações oficiais da cota do Gemini e os novos avisos do Studio aparecerão aqui.",
     "announcementTimeJustNow": "Agora mesmo",

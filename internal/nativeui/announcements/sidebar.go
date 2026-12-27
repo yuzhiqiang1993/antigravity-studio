@@ -2,8 +2,6 @@ package announcements
 
 import (
 	"slices"
-	"strconv"
-	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -13,6 +11,13 @@ import (
 
 // 同一窗口的侧栏与页面共用阅读状态。只在 UI 线程访问，卸载时解除关联。
 var sidebars = make(map[*ui.Context]*inbox)
+
+// Refresh 立即绕过缓存重新拉取当前窗口的公告列表。
+func Refresh(c *ui.Context) {
+	if b := sidebars[c]; b != nil && !c.WindowHidden().Peek() {
+		b.load(true, false)
+	}
+}
 
 // Sidebar 由窗口在公告导航项位置挂载。active 和 compact 分别读取当前路由和侧栏折叠状态。
 func Sidebar(p *kit.Page, active, compact func() bool) {
@@ -32,13 +37,12 @@ func Sidebar(p *kit.Page, active, compact func() bool) {
 func (b *inbox) entry(active, compact func() bool) {
 	p := b.p
 	hasUnread := func() bool { return b.unread.Get() > 0 }
-	highlight := func() bool { return !active() && !b.prefs.Get().Quiet && hasUnread() }
 	title := p.T("announcementEntryTitle")
 	tooltipTheme(compact).Style(s.Width(s.Fill), s.NoShrink(true)).Children(func() {
 		button := ui.ButtonBase().Label(title).OnClick(func() { p.Navigate("announcements") }).Style(
 			s.Width(s.Fill), s.Height(36), s.Radius(10), s.PaddingX(12), s.FontSize(13), s.FontWeight(s.Medium),
-			s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(4), s.Cursor(s.CursorPointer), colors150,
-			s.Dynamic(func() s.Attr { return entryStyle(active(), compact(), highlight()) }),
+			s.Direction(s.Vertical), s.Align(s.Stretch), s.Cursor(s.CursorPointer), colors150,
+			s.Dynamic(func() s.Attr { return entryStyle(active(), compact()) }),
 		).Children(func() {
 			ui.Show(compact, func() {
 				kit.Icon("megaphone", 15)
@@ -54,70 +58,33 @@ func (b *inbox) entry(active, compact func() bool) {
 					})
 					ui.Row().Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 						ui.Show(hasUnread, func() { unreadDot(p, 8) })
-						ui.Show(highlight, func() {
-							ui.Text(func() string { return strconv.Itoa(b.unread.Get()) }).Style(s.FontSize(11),
-								s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(rose), s.FixedLineHeight(11))
-						}, func() {
-							kit.Icon("chevron-right", 13).Style(s.Opacity(.5), s.When(active, s.X(2), s.Opacity(.9)),
-								transition(&ui.Transition{Animation: standard, Pose: true}))
-						})
+						kit.Icon("chevron-right", 13).Style(s.Opacity(.5), s.When(active, s.X(2), s.Opacity(.9)),
+							transition(&ui.Transition{Animation: standard, Pose: true}))
 					})
 				})
-				ui.Show(highlight, b.entrySubtitle)
 			})
 		})
 		tooltip(button, p.T("announcementEntryTooltip"), ui.SideRight)
 	})
 }
 
-func entryStyle(active, compact, highlight bool) s.Attr {
+func entryStyle(active, compact bool) s.Attr {
 	c := kit.Colors()
 	var layout, face s.Attr
 	scale := .99
 	if compact {
 		layout, scale = s.Of(s.Align(s.Center), s.Padding(0)), .95
-	} else if highlight {
-		layout = s.Of(s.Height(s.Auto), s.Padding(8, 12))
 	}
-	switch {
-	case active:
+	if active {
 		face = s.Of(s.Background(c.Container), s.TextColor(c.OnContainer), s.FontWeight(s.Semibold))
 		if !compact {
 			face = s.Of(face, shadowXS)
 		}
-	case highlight:
-		base, hover := float32(.09), float32(.14)
-		if compact {
-			base, hover = .12, .18
-		}
-		face = s.Of(s.Background(c.Primary.Alpha(base)), s.TextColor(kit.TitleColor()), s.FontWeight(s.Semibold),
-			s.Hover(s.Background(c.Primary.Alpha(hover))))
-	default:
+	} else {
 		face = s.Of(s.Background(s.Transparent), s.TextColor(secondary),
 			s.Hover(s.Background(c.Card.Alpha(.6)), s.TextColor(s.Palette.Text)))
 	}
 	return s.Of(layout, s.Pressed(s.Scale(scale)), face)
-}
-
-func (b *inbox) entrySubtitle() {
-	p := b.p
-	subtitle := ui.NewMemo(func() string {
-		h := b.prefs.Get()
-		for _, item := range b.items.Get() {
-			if h.unread(item) {
-				if text := strings.TrimSpace(plainText(p, item.Title)); text != "" {
-					return text
-				}
-				break
-			}
-		}
-		return p.T("announcementEntryUnreadSub", "count", strconv.Itoa(b.unread.Get()))
-	})
-	ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Padding(0, 0, 0, 34), s.TextColor(secondary)).Children(func() {
-		ui.Text(subtitle).TooltipTruncated().Style(s.Grow(1), s.MinWidth(0), s.MaxLines(2), s.BreakAll(true),
-			s.FontSize(11.5), s.LineHeight(1.375), s.FontWeight(s.Medium))
-		kit.Icon("chevron-right", 13).Style(s.Opacity(.55))
-	})
 }
 
 func pendingImportant(items []model.StudioAnnouncement, h history) []model.StudioAnnouncement {

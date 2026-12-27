@@ -4093,8 +4093,6 @@
     "announcementResetRefreshSuccess": "Pembaruan kuota semua akun telah dimulai",
     "announcementResetRefreshFailed": "Gagal memperbarui kuota akun: $error",
     "announcementOpenAction": "Lihat",
-    "announcementQuietSidebarLabel": "Tampilkan titik merah saja di bilah samping",
-    "announcementSyncIntervalHint": "Sinkron tiap 30 menit",
     "announcementEmptyTitle": "Belum ada kabar atau pengumuman",
     "announcementEmptyDesc": "Reset resmi kuota Gemini dan pengumuman baru Studio akan ditampilkan di sini.",
     "announcementTimeJustNow": "Baru saja",

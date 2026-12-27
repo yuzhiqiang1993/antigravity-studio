@@ -4093,8 +4093,6 @@
     "announcementResetRefreshSuccess": "Se inició la actualización de cuotas de todas las cuentas",
     "announcementResetRefreshFailed": "No se pudieron actualizar las cuotas: $error",
     "announcementOpenAction": "Ver",
-    "announcementQuietSidebarLabel": "Mostrar solo el punto rojo en la barra lateral",
-    "announcementSyncIntervalHint": "Se sincroniza cada 30 min",
     "announcementEmptyTitle": "Aún no hay novedades ni avisos",
     "announcementEmptyDesc": "Aquí aparecerán los reinicios oficiales de la cuota de Gemini y los nuevos avisos de Studio.",
     "announcementTimeJustNow": "Ahora mismo",

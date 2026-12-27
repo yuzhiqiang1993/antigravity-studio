@@ -74,10 +74,6 @@ func TestReader(t *testing.T) {
 	if !tt.HasText("Next reset") || !tt.HasText(b.p.T("announcementResetRefreshBtn")) || b.unread.Peek() != 0 {
 		t.Fatalf("键盘阅读状态异常 %q", tt.Texts())
 	}
-	click(b.p.T("announcementQuietSidebarLabel"))
-	if !b.prefs.Peek().Quiet {
-		t.Fatal("侧栏偏好未更新")
-	}
 	tt.Resize(490, 640)
 	tt.Frame()
 	if tt.HasText("Next reset") {
@@ -175,8 +171,11 @@ func TestSidebarAndPageShareReadState(t *testing.T) {
 	defer tt.Close()
 	b.items.Set([]model.StudioAnnouncement{{ID: "a", Title: "News", Body: "Detail"}, {ID: "b", Title: "Next"}})
 	tt.Frame()
-	if !tt.HasText("News") || b.unread.Peek() != 2 {
-		t.Fatal("侧栏未显示首条未读消息")
+	if tt.HasText("News") || b.unread.Peek() != 2 {
+		t.Fatalf("侧栏应保持简洁单行不展开高亮摘要 %q", tt.Texts())
+	}
+	if _, ok := tt.Find(b.p.T("announcementUnread")); !ok {
+		t.Fatal("侧栏存在未读时未显示红点")
 	}
 	if err := tt.Click(b.p.T("announcementEntryTitle")); err != nil {
 		t.Fatal(err)
@@ -185,15 +184,36 @@ func TestSidebarAndPageShareReadState(t *testing.T) {
 	if !tt.HasText("Detail") || b.unread.Peek() != 1 {
 		t.Fatalf("公告页与侧栏未共享状态 %q", tt.Texts())
 	}
+	if _, ok := tt.Find(b.p.T("announcementUnread")); !ok {
+		t.Fatal("公告页内仍存在未读时未显示红点")
+	}
+	// 窗口在后台失焦时收到当前公告修订，不能静默消红点，切回前台后才标记已读。
+	tt.SetWindowActive(false)
+	b.items.Set([]model.StudioAnnouncement{{ID: "a", Title: "News", Body: "Updated", UpdatedAt: 2}, {ID: "b", Title: "Next"}})
+	tt.Frame()
+	if b.unread.Peek() != 2 {
+		t.Fatalf("后台失焦不应自动消除修订公告未读，实际未读数: %d", b.unread.Peek())
+	}
+	tt.SetWindowActive(true)
+	tt.Frame()
+	if b.unread.Peek() != 1 {
+		t.Fatalf("切回前台阅读后应标记当前公告已读，实际未读数: %d", b.unread.Peek())
+	}
 	active.Set(false)
 	tt.Frame()
-	if !tt.HasText("Next") || tt.HasText("News") {
-		t.Fatalf("侧栏未更新为下一条未读消息 %q", tt.Texts())
+	if tt.HasText("Next") || b.unread.Peek() != 1 {
+		t.Fatalf("离开公告页后应保持简洁单行并保留未读 %q", tt.Texts())
+	}
+	if _, ok := tt.Find(b.p.T("announcementUnread")); !ok {
+		t.Fatal("离开公告页后仍存在未读时未显示红点")
 	}
 	compact.Set(true)
 	tt.Frame()
 	if tt.HasText("Next") || b.unread.Peek() != 1 {
 		t.Fatal("折叠状态不应显示摘要或丢失未读")
+	}
+	if _, ok := tt.Find(b.p.T("announcementUnread")); !ok {
+		t.Fatal("侧栏折叠态存在未读时未显示红点")
 	}
 	checkReactive(t, tt)
 }
@@ -227,7 +247,7 @@ func TestPrivateReaderLocales(t *testing.T) {
 			if err := tt.Click(b.p.T("commonCopy")); err != nil || tt.Clipboard() != b.p.Mask("admin@example.org") {
 				t.Fatalf("复制隐私文本失败 %v", err)
 			}
-			for _, key := range []string{"announcementMarkAllRead", "commonRefresh", "announcementQuietSidebarLabel"} {
+			for _, key := range []string{"announcementMarkAllRead", "commonRefresh"} {
 				box, ok := tt.Find(b.p.T(key))
 				// 子元素尺寸按 float32 排版，累加到右边界时允许亚像素舍入误差。
 				if !ok || box.X < -0.01 || box.X+box.W > 740.01 || box.Y+box.H > 620.01 {

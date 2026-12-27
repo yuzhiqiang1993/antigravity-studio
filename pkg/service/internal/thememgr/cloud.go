@@ -235,10 +235,14 @@ func collectCatalogReactions(items []model.CommunityThemeItem) map[string]model.
 
 // GetStudioAnnouncements 按当前应用版本、操作系统与语言拉取生效的系统公告（带 5 分钟缓存，离线返回空）。
 func (s *Service) GetStudioAnnouncements() []model.StudioAnnouncement {
-	return s.GetStudioAnnouncementFeed(false).Items
+	items := s.GetStudioAnnouncementFeed(false).Items
+	if items == nil {
+		return []model.StudioAnnouncement{}
+	}
+	return items
 }
 
-// GetStudioAnnouncementFeed 拉取多形态系统公告列表与官方重置摘要（支持 force 绕过 5 分钟缓存）。
+// GetStudioAnnouncementFeed 拉取多形态系统公告列表与官方重置摘要（支持 force 绕过 5 分钟缓存，请求失败不写入缓存）。
 func (s *Service) GetStudioAnnouncementFeed(force bool) model.StudioAnnouncementFeed {
 	// 使用 Studio 的标准语言标签，独立于主题包和浏览器的语言设置。
 	var locale string
@@ -253,18 +257,26 @@ func (s *Service) GetStudioAnnouncementFeed(force bool) model.StudioAnnouncement
 	locale = model.ResolveStudioDefaultLanguage(locale)
 	cacheKey := themes.StudioAPIBaseURL() + "|" + model.AppVersion + "|" + runtime.GOOS + "|" + locale
 
-	if !force {
-		announcementCacheMu.RLock()
-		if announcementCache.key == cacheKey && !announcementCache.fetchedAt.IsZero() &&
-			time.Since(announcementCache.fetchedAt) <= announcementCacheTTL {
-			out := cloneAnnouncementFeed(announcementCache.feed)
-			announcementCacheMu.RUnlock()
-			return out
-		}
+	announcementCacheMu.RLock()
+	hasCached := announcementCache.key == cacheKey && !announcementCache.fetchedAt.IsZero()
+	if !force && hasCached && time.Since(announcementCache.fetchedAt) <= announcementCacheTTL {
+		out := cloneAnnouncementFeed(announcementCache.feed)
 		announcementCacheMu.RUnlock()
+		return out
 	}
+	var fallback model.StudioAnnouncementFeed
+	if !force && hasCached {
+		fallback = cloneAnnouncementFeed(announcementCache.feed)
+	}
+	announcementCacheMu.RUnlock()
 
-	feed := themes.FetchStudioAnnouncementFeed(s.opContext(), s.HTTPTransport, model.AppVersion, runtime.GOOS, locale)
+	feed, err := themes.FetchStudioAnnouncementFeedResult(s.opContext(), s.HTTPTransport, model.AppVersion, runtime.GOOS, locale)
+	if err != nil {
+		if !force && hasCached {
+			return fallback
+		}
+		return model.StudioAnnouncementFeed{}
+	}
 	if feed.Items == nil {
 		feed.Items = []model.StudioAnnouncement{}
 	}

@@ -4093,8 +4093,6 @@
     "announcementResetRefreshSuccess": "Triggered quota refresh for all accounts",
     "announcementResetRefreshFailed": "Quota refresh failed: $error",
     "announcementOpenAction": "View",
-    "announcementQuietSidebarLabel": "Show only the unread dot in the sidebar",
-    "announcementSyncIntervalHint": "Syncs every 30 min",
     "announcementEmptyTitle": "No announcements yet",
     "announcementEmptyDesc": "Official Gemini quota resets and Studio notices will appear here.",
     "announcementTimeJustNow": "Just now",
