@@ -112,11 +112,7 @@ func (b *vaultView) mount() {
 			b.openBook("")
 		}
 	})
-	b.Header("vaultTitle", nil, func() {
-		ui.Show(func() bool { return !b.SidebarPinned("passwords") }, func() {
-			kit.DialogOutlineButton(b.T("navAccounts"), "arrow-left", func() { b.Navigate("accounts") })
-		})
-		b.SidebarPinButton("passwords")
+	b.AccountManagerHeader(func() {
 		ui.Show(b.ready.Get, func() {
 			ui.Dynamic(func() {
 				key, icon := "privacyModeOff", "eye"

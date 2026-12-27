@@ -40,6 +40,7 @@ type window struct {
 	showingNetwork                        *ui.Signal[bool]
 	networkMonitor                        *network.Monitor
 	destination                           kit.Destination
+	browserTab                            bool
 	dialogPage, currentPage               *kit.Page
 	prompts                               updates.Prompts
 }
@@ -67,6 +68,12 @@ func mount(svc *service.StudioService, bus *service.EventBus, privacy *atomic.Bo
 	w.root = kit.NewPage(svc, bus, w.lang.Peek(), false, w.open)
 	if prefs != nil {
 		w.root.Prefs = prefs
+		for _, id := range prefs.SidebarOrder {
+			if id == "passwords" || id == "browsers" || id == kit.AccountManager {
+				w.browserTab = id == "browsers"
+				break
+			}
+		}
 		w.root.Sidebar = ui.NewSignalFunc(kit.SidebarLayout(*prefs), slices.Equal[[]string])
 		w.root.SavePreferences = func() {
 			next := *prefs
@@ -172,16 +179,24 @@ func (w *window) jump(id string, target kit.Destination) {
 		return
 	case "data":
 		id, target.DataSettings = "settings", true
+	case "browsers", "passwords":
+		target.BrowserTab = id == "browsers"
+		id = kit.AccountManager
+	case kit.AccountManager:
+		if w.active.Peek().id == id {
+			return
+		}
+		target.BrowserTab = w.browserTab
 	}
 	r := w.lookup(id)
 	if r == nil {
 		return
 	}
 	switch id {
-	case "browsers", "relay", "updates", "guide":
+	case "relay", "updates", "guide":
 		w.modal.Set(r)
 	default:
-		if p := w.currentPage; p != nil && p.BeforeLeave != nil && w.active.Peek().id != id {
+		if p := w.currentPage; p != nil && p.BeforeLeave != nil && (w.active.Peek().id != id || target.BrowserTab != w.destination.BrowserTab) {
 			p.BeforeLeave(func() {
 				if p == w.currentPage && !w.required.Peek() {
 					w.selectPage(r, target)
@@ -195,6 +210,9 @@ func (w *window) jump(id string, target kit.Destination) {
 
 func (w *window) selectPage(r *route, target kit.Destination) {
 	w.modal.Set(nil)
+	if r.id == kit.AccountManager {
+		w.browserTab = target.BrowserTab
+	}
 	if r == w.active.Peek() && w.destination != target {
 		copy := *r
 		r = &copy

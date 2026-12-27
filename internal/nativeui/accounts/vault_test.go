@@ -105,29 +105,24 @@ func vaultFill(t *testing.T, tt *ui.Tester, b *vaultView, key, text string) {
 
 func TestVaultAccountEntrypoints(t *testing.T) {
 	tt, v := isolatedView(t, false, "zh-CN")
-	title := v.T("vaultTitle")
+	title := v.T("navAccountManager")
 	if !tt.HasText(title) {
 		t.Fatal("未固定时应显示账号页入口")
 	}
-	v.SetSidebarPinned("passwords", true)
-	tt.Advance(300 * time.Millisecond)
-	if tt.HasText(title) || !tt.HasText(v.T("browserEntryPillLabel")) {
-		t.Fatal("固定后只应隐藏密码本入口")
-	}
-	v.SetSidebarPinned("browsers", true)
+	v.SetSidebarPinned(kit.AccountManager, true)
 	tt.Advance(300 * time.Millisecond)
 	if tt.HasText(v.T("browserEntryPillLabel")) || tt.HasText(title) {
-		t.Fatal("两个入口均已固定时仍有重复入口")
+		t.Fatal("账号管理已固定时仍有重复入口")
 	}
 	v.profiles.Set(browserCounts{running: 2})
 	tt.Advance(300 * time.Millisecond)
 	if _, ok := tt.Find(v.T("browserTopBarCloseAllTooltip", "count", "2")); !ok {
 		t.Fatal("固定浏览器入口后丢失批量关闭能力")
 	}
-	v.SetSidebarPinned("browsers", false)
+	v.SetSidebarPinned(kit.AccountManager, false)
 	tt.Advance(300 * time.Millisecond)
-	if !tt.HasText(v.T("browserEntryPillLabel")) || tt.HasText(title) {
-		t.Fatal("取消固定浏览器入口后未恢复")
+	if !tt.HasText(title) {
+		t.Fatal("取消固定后未恢复账号管理入口")
 	}
 	e := v.data.Peek().accounts[0]
 	var target kit.Destination
@@ -140,7 +135,7 @@ func TestVaultAccountEntrypoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(300 * time.Millisecond)
-	if err := tt.Click(title); err != nil || target.PasswordAccountID != e.ID {
+	if err := tt.Click(v.T("vaultTitle")); err != nil || target.PasswordAccountID != e.ID {
 		t.Fatalf("卡片入口未定位到对应账号 %v", err)
 	}
 }

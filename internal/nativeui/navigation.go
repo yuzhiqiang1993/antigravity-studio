@@ -56,28 +56,28 @@ func (w *window) sidebar() {
 			return s.Of(s.Width(228-136*f), s.Padding(0, 12+4*f, 16))
 		})).Children(func() {
 		ui.Row().DragWindow().Style(s.NoShrink(true), s.Height(func() s.Length { return s.Px(max(40, bar.Get().Height)) }))
-		ui.ScrollView().KeepScrollbars(true).Style(s.Shrink(1), s.MinHeight(0)).Children(func() {
-			w.brand(progress)
-			ui.Box().Style(s.Height(18))
-			sideRule()
-			ui.Box().Style(s.Height(12))
-			ui.Column().Style(s.Gap(4), s.Width(s.Fill)).Children(func() {
-				items := ui.NewMemoFunc(w.sidebarItems, slices.Equal[[]string])
-				w.indicator(items)
-				ui.Dynamic(func() {
-					for _, id := range items.Get() {
-						w.navItem(w.lookup(id), false, progress)
-					}
+		w.brand(progress)
+		ui.Box().Style(s.Height(18), s.NoShrink(true))
+		sideRule()
+		ui.ScrollView().KeepScrollbars(true).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+			ui.Column().Style(s.MinHeight(s.Fill), s.Width(s.Fill), s.PaddingTop(12)).Children(func() {
+				ui.Column().Style(s.Gap(4), s.Width(s.Fill), s.NoShrink(true)).Children(func() {
+					items := ui.NewMemoFunc(w.sidebarItems, slices.Equal[[]string])
+					w.indicator(items)
+					ui.Dynamic(func() {
+						for _, id := range items.Get() {
+							w.navItem(w.lookup(id), false, progress)
+						}
+					})
 				})
+				ui.Show(func() bool { return len(w.hiddenPages(w.root.Sidebar.Get())) > 0 }, func() {
+					ui.Box().Style(s.Height(4), s.NoShrink(true))
+					w.navItem(&route{id: "more", label: "sidebarMore", icon: "ellipsis"}, false, progress)
+				})
+				kit.Spacer()
+				w.footer(progress)
 			})
 		})
-		// 短窗口也能直接找回隐藏页面，不必先滚到导航列表底部。
-		ui.Show(func() bool { return len(w.hiddenPages(w.root.Sidebar.Get())) > 0 }, func() {
-			ui.Box().Style(s.Height(4), s.NoShrink(true))
-			w.navItem(&route{id: "more", label: "sidebarMore", icon: "ellipsis"}, false, progress)
-		})
-		kit.Spacer()
-		w.footer(progress)
 		w.collapseHandle(bar, progress)
 	})
 }
@@ -169,7 +169,8 @@ func (w *window) navItem(r *route, small bool, progress *ui.Animated) {
 			}
 			return s.Transparent
 		}))
-	} else if !small {
+	}
+	if !small {
 		ui.Watch(active, func(selected, _ bool) {
 			if selected {
 				btn.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
@@ -228,9 +229,6 @@ func (w *window) footer(progress *ui.Animated) {
 
 func (w *window) currentGroup() string {
 	r := w.active.Get()
-	if modal := w.modal.Get(); modal != nil && modal.id == "browsers" && w.root.SidebarPinned(modal.id) {
-		return modal.id
-	}
 	id := r.id
 	if r.parent != "" && !w.root.SidebarPinned(id) {
 		id = r.parent

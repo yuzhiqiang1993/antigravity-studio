@@ -51,7 +51,7 @@ func TestSidebarEditor(t *testing.T) {
 		return ui.Point{X: r.X - 148, Y: r.Center().Y}
 	}
 	open()
-	if !tt.HasText(page.T("vaultNav")) || page.Sidebar.Peek()[2] != "passwords" {
+	if !tt.HasText(page.T("navAccountManager")) || page.Sidebar.Peek()[2] != kit.AccountManager {
 		t.Fatal("旧版密码本固定设置未保留")
 	}
 	from, to := pos("navUsage"), pos("navAccounts")
@@ -65,10 +65,11 @@ func TestSidebarEditor(t *testing.T) {
 	if page.Sidebar.Peek()[2] != "usage" {
 		t.Fatal("下移未生效")
 	}
-	click(action("sidebarAdd", "browserEntryPillLabel"))
+	click(action("sidebarRemove", "navAccountManager"))
+	click(action("sidebarAdd", "navAccountManager"))
 	click(action("sidebarRemove", "navModels"))
 	custom := slices.Clone(page.Sidebar.Peek())
-	if !slices.Contains(custom, "browsers") || slices.Contains(custom, "models") {
+	if !slices.Contains(custom, kit.AccountManager) || slices.Contains(custom, "models") {
 		t.Fatal("显隐未生效", custom)
 	}
 	click(page.T("sidebarReset"))
@@ -115,30 +116,76 @@ func TestSidebarEditor(t *testing.T) {
 	}
 }
 
-func TestSidebarBrowserDialog(t *testing.T) {
+func TestAccountManagerTabs(t *testing.T) {
 	svc, bus := windowService(t)
+	prefs := store.DefaultDesktopPreferences()
+	prefs.SidebarOrder = []string{"overview", "browsers", "models", "passwords", "accounts"}
 	var page *kit.Page
 	pages := routes()
 	for i, r := range pages {
 		pages[i].view = func(p *kit.Page) {
-			if r.id == "overview" {
-				page = p
+			page = p
+			if r.id == kit.AccountManager {
+				p.AccountManagerHeader(func() {})
 			}
 			ui.Text("stub-" + r.id)
 		}
 	}
-	tt := ui.NewTester(func() { mount(svc, bus, &atomic.Bool{}, pages, nil) }, 1360, 892)
+	tt := ui.NewTester(func() { mount(svc, bus, &atomic.Bool{}, pages, &prefs) }, 1360, 892)
 	defer tt.Close()
-	tt.Frame()
-	page.Navigate("browsers")
-	tt.Advance(time.Second)
-	for _, key := range []string{"vaultPinSidebar", "commonClose", "browserEntryPillLabel", "vaultUnpinSidebar", "commonClose"} {
+	frame := func() { tt.Advance(400 * time.Millisecond) }
+	frame()
+	click := func(key string) {
+		t.Helper()
 		if err := tt.Click(page.T(key)); err != nil {
 			t.Fatal(err)
 		}
-		tt.Advance(400 * time.Millisecond)
+		frame()
 	}
-	if tt.HasText(page.T("browserEntryPillLabel")) || !tt.HasText("stub-overview") {
-		t.Fatal("取消固定影响了底层页面或没有移除浏览器入口")
+	if !slices.Equal(page.Sidebar.Peek(), []string{"overview", kit.AccountManager, "models", "accounts"}) {
+		t.Fatal("两个旧入口未按原先位置合并", page.Sidebar.Peek())
+	}
+	click("navAccountManager")
+	if !page.BrowserTab {
+		t.Fatal("原浏览器入口优先时应落在浏览器配置")
+	}
+	previous := page
+	click("vaultTitle")
+	if page.BrowserTab || previous.Ctx.Err() == nil {
+		t.Fatal("切换密码本未释放浏览器页面")
+	}
+	previous = page
+	click("browserEntryPillLabel")
+	if !page.BrowserTab || previous.Ctx.Err() == nil {
+		t.Fatal("切换浏览器未释放密码本")
+	}
+	page.Navigate("accounts")
+	frame()
+	click("navAccountManager")
+	if !page.BrowserTab {
+		t.Fatal("没有保留本次运行中上次使用的标签")
+	}
+	page.Navigate("accounts")
+	frame()
+	page.Jump("passwords", kit.Destination{PasswordAccountID: "fixture"})
+	frame()
+	if page.BrowserTab || page.PasswordAccountID != "fixture" {
+		t.Fatal("卡片直达密码本被上次标签覆盖")
+	}
+	click("vaultUnpinSidebar")
+	if page.Prefs.PasswordBookPinned || slices.Contains(page.Sidebar.Peek(), kit.AccountManager) {
+		t.Fatal("旧固定开关未同步清除")
+	}
+	click("navAccounts")
+	if tt.HasText(page.T("navAccountManager")) {
+		t.Fatal("取消固定后残留侧栏入口")
+	}
+	page.Navigate("browsers")
+	frame()
+	if !page.BrowserTab {
+		t.Fatal("浏览器直达失败")
+	}
+	if un, ow := tt.Untracked(), tt.OwnedWrites(); len(un)+len(ow) != 0 {
+		t.Fatal(un, ow)
 	}
 }

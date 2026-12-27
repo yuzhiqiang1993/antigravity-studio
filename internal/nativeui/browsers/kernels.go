@@ -37,11 +37,6 @@ func (b *screen) storage(e *environment) {
 		if custom {
 			action(b.T("browserStorageRootReset"), textAction, func() { kit.Icon("rotate-ccw", 11) }).Style(xs).Disabled(b.busy).OnClick(func() { b.changeRoot(e, "") })
 		}
-		action(b.T("commonClose"), outlined, nil).OnClick(func() {
-			if b.Navigate != nil {
-				b.Navigate("dismiss")
-			}
-		})
 	})
 }
 
