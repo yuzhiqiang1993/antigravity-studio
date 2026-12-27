@@ -1,9 +1,12 @@
 package control
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +30,26 @@ func TestIssuePublicPreviewOnly(t *testing.T) {
 	u, err := url.Parse(draft.URL)
 	if err != nil || u.Host != "github.com" || !strings.HasSuffix(u.Path, "/antigravity-themes/issues/new") || u.Query().Get("body") != draft.Body || draft.Title != "主题预览" {
 		t.Fatal("wrong issue draft")
+	}
+
+	// --body-file 与 --body-stdin 支持完整保留多行正文与 --json 信封
+	multiline := "第一行现象\r\n第二行复现步骤"
+	bodyPath := filepath.Join(t.TempDir(), "issue-body.md")
+	if err := os.WriteFile(bodyPath, []byte(multiline), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env = h.cliResult(t, "issue", "--repo", "studio", "--title", "多行测试", "--body-file", bodyPath)
+	if !env.OK || json.Unmarshal(env.Data, &draft) != nil || draft.Body != "第一行现象\n第二行复现步骤" {
+		t.Fatalf("--body-file 未保留多行正文: %+v %+v", env, draft)
+	}
+	var out bytes.Buffer
+	code := RunCLI([]string{"issue", "--repo", "studio", "--title", "标准输入测试", "--body-stdin", "--json"}, &out, &out, strings.NewReader(multiline), WithStatePath(h.paths.ControlStateFile()), WithAutoStart(false))
+	var stdinEnv Envelope
+	if code != 0 || json.Unmarshal(out.Bytes(), &stdinEnv) != nil || !stdinEnv.OK || json.Unmarshal(stdinEnv.Data, &draft) != nil || draft.Body != "第一行现象\n第二行复现步骤" {
+		t.Fatalf("--body-stdin 未返回完整 JSON 信封: code=%d out=%s", code, out.String())
+	}
+	if env = h.cliResult(t, "issue", "--title", "互斥", "--body", "a", "--body-file", bodyPath); env.OK {
+		t.Fatal("--body 与 --body-file 同时传入应拒绝")
 	}
 }
 

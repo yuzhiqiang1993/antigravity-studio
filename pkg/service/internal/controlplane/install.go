@@ -21,8 +21,9 @@ import (
 var embeddedControlSkillMD []byte
 
 const (
-	controlCLIWrapperMarker = "ANTIGRAVITY_STUDIO_CTL_WRAPPER_V1"
-	controlSkillDirName     = "antigravity-studio"
+	legacyControlCLIWrapperMarkerV1 = "ANTIGRAVITY_STUDIO_CTL_WRAPPER_V1"
+	controlCLIWrapperMarker         = "ANTIGRAVITY_STUDIO_CTL_WRAPPER_V2"
+	controlSkillDirName             = "antigravity-studio"
 )
 
 // defaultControlCLIPath 返回推荐的 studioctl 安装路径（与 agy-studio 共用用户本地 bin 目录）。
@@ -135,56 +136,90 @@ func readControlFile(path string) ([]byte, string) {
 	return data, ""
 }
 
-func controlCLIWrapper() (script, ps string, err error) {
+func controlCLIPowerShellPath(cliPath string) string {
+	if strings.HasSuffix(strings.ToLower(cliPath), ".cmd") {
+		return cliPath[:len(cliPath)-4] + ".ps1"
+	}
+	return cliPath + ".ps1"
+}
+
+func controlCLIWrapperForOS(goos, exe string) (script, ps, legacyScript, legacyPS string) {
+	if goos == "windows" {
+		script = "@echo off\r\nrem " + controlCLIWrapperMarker + "\r\nsetlocal DisableDelayedExpansion\r\npowershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%~dpn0.ps1\" %*\r\nexit /b %errorlevel%\r\n"
+		psLiteral := "'" + strings.ReplaceAll(exe, "'", "''") + "'"
+		ps = "\ufeff# " + controlCLIWrapperMarker + "\n$ErrorActionPreference = 'Stop'\n& " + psLiteral + " ctl @args\nexit $LASTEXITCODE\n"
+		legacyScript = "@echo off\r\nrem " + legacyControlCLIWrapperMarkerV1 + "\r\nsetlocal DisableDelayedExpansion\r\npowershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%~f0.ps1\" %*\r\nexit /b %errorlevel%\r\n"
+		legacyPS = "\ufeff# " + legacyControlCLIWrapperMarkerV1 + "\n$ErrorActionPreference = 'Stop'\n& " + psLiteral + " ctl @args\nexit $LASTEXITCODE\n"
+		return script, ps, legacyScript, legacyPS
+	}
+	quoted := "'" + strings.ReplaceAll(exe, "'", "'\"'\"'") + "'"
+	script = fmt.Sprintf("#!/bin/sh\n# %s\nexec %s ctl \"$@\"\n", controlCLIWrapperMarker, quoted)
+	legacyScript = fmt.Sprintf("#!/bin/sh\n# %s\nexec %s ctl \"$@\"\n", legacyControlCLIWrapperMarkerV1, quoted)
+	return script, "", legacyScript, ""
+}
+
+func controlCLIWrapper() (script, ps, legacyScript, legacyPS string, err error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return "", "", err
+		return "", "", "", "", err
 	}
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
 	}
-	if runtime.GOOS == "windows" {
-		script = "@echo off\r\nrem " + controlCLIWrapperMarker + "\r\nsetlocal DisableDelayedExpansion\r\npowershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%~f0.ps1\" %*\r\nexit /b %errorlevel%\r\n"
-		psLiteral := "'" + strings.ReplaceAll(exe, "'", "''") + "'"
-		ps = "\ufeff# " + controlCLIWrapperMarker + "\n$ErrorActionPreference = 'Stop'\n& " + psLiteral + " ctl @args\nexit $LASTEXITCODE\n"
-		return script, ps, nil
-	}
-	quoted := "'" + strings.ReplaceAll(exe, "'", "'\"'\"'") + "'"
-	return fmt.Sprintf("#!/bin/sh\n# %s\nexec %s ctl \"$@\"\n", controlCLIWrapperMarker, quoted), "", nil
+	script, ps, legacyScript, legacyPS = controlCLIWrapperForOS(runtime.GOOS, exe)
+	return script, ps, legacyScript, legacyPS, nil
 }
 
-func controlCLIStatus(path string) string {
-	script, ps, err := controlCLIWrapper()
-	if err != nil {
-		return "blocked"
-	}
+func controlCLIStatusForOS(goos, path, exe string) string {
+	script, ps, legacyScript, legacyPS := controlCLIWrapperForOS(goos, exe)
 	data, status := readControlFile(path)
 	if status == "blocked" {
 		return status
 	}
-	// 标记只能辨认脚本来源。内容有差异时保留原文件，避免覆盖用户修改。
-	if status != "missing" && string(data) != script {
+	isLegacyScript := status != "missing" && legacyScript != "" && string(data) == legacyScript
+	// 标记只能辨认脚本来源。内容有差异且非已知旧版原样时保留原文件，避免覆盖用户修改。
+	if status != "missing" && string(data) != script && !isLegacyScript {
 		return "custom"
 	}
 	if ps != "" {
-		companion, state := readControlFile(path + ".ps1")
+		companion, state := readControlFile(controlCLIPowerShellPath(path))
 		if state == "blocked" {
 			return state
 		}
 		if state != "missing" && string(companion) != ps {
 			return "custom"
 		}
-		if status != "missing" && state == "missing" {
+		if legacyData, legacyState := readControlFile(path + ".ps1"); legacyState == "blocked" {
+			return legacyState
+		} else if legacyState != "missing" && string(legacyData) != legacyPS {
+			return "custom"
+		}
+		if isLegacyScript || (status != "missing" && state == "missing") {
 			return "outdated"
 		}
+	} else if isLegacyScript {
+		return "outdated"
 	}
 	if status == "missing" {
 		return status
 	}
-	if _, err := exec.LookPath(path); err != nil {
-		return "outdated"
+	if goos == runtime.GOOS {
+		if _, err := exec.LookPath(path); err != nil {
+			return "outdated"
+		}
 	}
 	return "current"
+}
+
+func controlCLIStatus(path string) string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "blocked"
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	return controlCLIStatusForOS(runtime.GOOS, path, exe)
 }
 
 // InstallLocalControlCLI 只创建或修复 Studio 自己的包装脚本。
@@ -197,15 +232,20 @@ func (s *Service) InstallLocalControlCLI() (model.LocalControlInfo, error) {
 	default:
 		return s.GetLocalControlInfo(), fmt.Errorf("无法安全覆盖 studioctl，请检查 %s", target)
 	}
-	script, ps, err := controlCLIWrapper()
+	script, ps, _, legacyPS, err := controlCLIWrapper()
 	if err == nil && ps != "" {
-		err = store.WriteFileAtomically(target+".ps1", []byte(ps), true)
+		err = store.WriteFileAtomically(controlCLIPowerShellPath(target), []byte(ps), true)
 	}
 	if err == nil {
 		err = store.WriteFileAtomically(target, []byte(script), true)
 	}
 	if err == nil && runtime.GOOS != "windows" {
 		err = os.Chmod(target, 0o700)
+	}
+	if err == nil && legacyPS != "" {
+		if legacyData, state := readControlFile(target + ".ps1"); state == "" && string(legacyData) == legacyPS {
+			_ = os.Remove(target + ".ps1")
+		}
 	}
 	info := s.GetLocalControlInfo()
 	if err == nil && !info.CLIInstalled {
@@ -219,7 +259,7 @@ func resolveDisplayedControlCLICommand(cliPath string, installed, inPath bool) s
 		return "studioctl"
 	}
 	if runtime.GOOS == "windows" {
-		return "& '" + strings.ReplaceAll(cliPath, "'", "''") + "'"
+		return "& '" + strings.ReplaceAll(controlCLIPowerShellPath(cliPath), "'", "''") + "'"
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" && strings.HasPrefix(cliPath, home+string(filepath.Separator)) {
 		return "~" + strings.TrimPrefix(cliPath, home)

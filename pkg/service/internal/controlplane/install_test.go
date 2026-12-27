@@ -136,7 +136,7 @@ func TestControlInstallCLIIndependentOfControl(t *testing.T) {
 		t.Fatalf("unexpected CLI state: %v %+v", err, info)
 	}
 	if runtime.GOOS == "windows" {
-		err = os.Remove(info.CLIPath + ".ps1")
+		err = os.Remove(controlCLIPowerShellPath(info.CLIPath))
 	} else {
 		err = os.Chmod(info.CLIPath, 0o600)
 	}
@@ -150,7 +150,7 @@ func TestControlInstallCLIIndependentOfControl(t *testing.T) {
 	// 用户在原脚本上追加内容时，文件头与安装标记都还在。
 	customPath := info.CLIPath
 	if runtime.GOOS == "windows" {
-		customPath += ".ps1"
+		customPath = controlCLIPowerShellPath(info.CLIPath)
 	}
 	original, err := os.ReadFile(customPath)
 	if err != nil {
@@ -198,5 +198,50 @@ func TestControlPromptCommands(t *testing.T) {
 				t.Fatalf("%s missing command: %s", id, command)
 			}
 		}
+	}
+}
+
+func TestControlWindowsWrapperUsesSiblingPS1AndUpgradesV1(t *testing.T) {
+	dir := t.TempDir()
+	cmdPath := filepath.Join(dir, "studioctl.cmd")
+	psPath := controlCLIPowerShellPath(cmdPath)
+	if psPath != filepath.Join(dir, "studioctl.ps1") {
+		t.Fatalf("unexpected sibling ps1 path: %s", psPath)
+	}
+	const exe = `C:\Program Files\Antigravity Studio\Antigravity Studio.exe`
+	script, ps, legacyScript, legacyPS := controlCLIWrapperForOS("windows", exe)
+	if !strings.Contains(script, `"%~dpn0.ps1"`) || !strings.Contains(ps, "ctl @args") {
+		t.Fatalf("wrapper should delegate to sibling studioctl.ps1: cmd=%q ps=%q", script, ps)
+	}
+
+	// 旧版 V1（studioctl.cmd + studioctl.cmd.ps1）未手改时应识别为 outdated，可安全升级。
+	if err := os.WriteFile(cmdPath, []byte(legacyScript), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cmdPath+".ps1", []byte(legacyPS), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := controlCLIStatusForOS("windows", cmdPath, exe); got != "outdated" {
+		t.Fatalf("v1 wrapper status = %q, want outdated", got)
+	}
+
+	// 手改旧版 .cmd.ps1 必须保护为 custom。
+	if err := os.WriteFile(cmdPath+".ps1", []byte(legacyPS+"# custom\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := controlCLIStatusForOS("windows", cmdPath, exe); got != "custom" {
+		t.Fatalf("modified v1 ps1 status = %q, want custom", got)
+	}
+	_ = os.Remove(cmdPath + ".ps1")
+
+	// 写入 V2（studioctl.cmd + studioctl.ps1）后为 current。
+	if err := os.WriteFile(cmdPath, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(psPath, []byte(ps), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := controlCLIStatusForOS("windows", cmdPath, exe); got != "current" {
+		t.Fatalf("v2 wrapper status = %q, want current", got)
 	}
 }
