@@ -19,8 +19,7 @@ func (a *screen) splitTooltip(exact float64, n int, estimate float64, m int) str
 
 func (a *screen) latencyDialog(panel ui.Element) {
 	title := a.T("activityModelLatencyDialogTitle")
-	dialogLayout(panel.Label(title), 840, 700)
-	panel.Style(s.Gap(12))
+	kit.StyleDialogPanel(panel, title, 840, .88).Style(kit.DialogInset, s.Height(700), s.Gap(12))
 	data := ui.NewSignal[*model.ModelLatencyOverview](nil)
 	failed := ui.NewSignal(false)
 	q, svc := *a.query.Peek(), a.Svc
@@ -42,19 +41,13 @@ func (a *screen) latencyDialog(panel ui.Element) {
 		})
 	}
 	load()
-	kit.Toolbar(func() {
-		ui.Box().Style(s.Width(36), s.Height(36), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(1), active).Children(func() { kit.Icon("timer", 18) })
-		ui.Column().Style(s.Grow(1), s.Gap(4), s.MinWidth(0)).Children(func() {
-			kit.Heading(title)
-			ui.Text(a.T("activityModelLatencyDialogSubtitle")).Style(kit.MutedStyle, s.SingleLine(true)).TooltipTruncated()
-		})
+	kit.DialogHeading(kit.DialogSpec{Title: title, Icon: "timer", Subtitle: a.T("activityModelLatencyDialogSubtitle"), CloseLabel: a.T("commonClose"), OnClose: func() { a.latency.Set(false) }, HeaderExtra: func() {
 		kit.IconButton("refresh-cw", a.T("commonRefresh"), func() {
 			data.Set(nil)
 			failed.Set(false)
 			load()
 		}).Disabled(func() bool { return data.Get() == nil && !failed.Get() })
-		kit.IconButton("x", a.T("commonClose"), func() { a.latency.Set(false) })
-	})
+	}})
 	ui.Dynamic(func() {
 		switch report := data.Get(); {
 		case failed.Get():
@@ -70,9 +63,9 @@ func (a *screen) latencyDialog(panel ui.Element) {
 			a.latencyReport(report)
 		}
 	})
-	kit.Toolbar(func() {
-		ui.Text(a.T("activityModelLatencyFooterLegend")).Style(s.Grow(1), s.FontSize(11), s.SingleLine(true), s.TextColor(s.Palette.TextMuted)).TooltipTruncated()
-		ui.PrimaryButton(a.T("commonClose")).Style(dialogPrimary).OnClick(func() { a.latency.Set(false) })
+	ui.Row().Style(kit.DialogActions).Children(func() {
+		ui.Text(a.T("activityModelLatencyFooterLegend")).Style(s.Grow(1), s.FontSize(13), s.SingleLine(true), s.TextColor(s.Palette.TextMuted)).TooltipTruncated()
+		kit.DialogOutlineButton(a.T("commonClose"), "", func() { a.latency.Set(false) })
 	})
 }
 

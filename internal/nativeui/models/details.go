@@ -76,40 +76,29 @@ func reasoningDescription(level string) string {
 }
 
 func (v *screen) detailHeader(panel ui.Element, d *details, w, h float32) {
-	win := ui.Current().Size()
-	dialogPanel(panel, d.title).Style(s.Dynamic(func() s.Attr {
-		b := win.Get()
-		maxH := b.Height * .9
-		if d.json {
-			maxH = b.Height * .78
+	frac := float32(.9)
+	if d.json {
+		frac = .78
+	}
+	kit.StyleDialogPanel(panel, d.title, w, frac).Style(kit.DialogInset, s.Height(h))
+	icon, color, subtitle := "info", s.Palette.Accent, d.subtitle
+	switch {
+	case d.prompt != "":
+		icon, color = "circle-alert", s.Palette.Danger
+	case d.json:
+		icon = "braces"
+	case d.model != nil:
+		icon, subtitle = "image", v.Mask(d.model.name)
+		if d.reasoning {
+			icon = "brain"
 		}
-		return s.Of(s.Width(w), s.Height(min(h, maxH)))
-	}))
-	ui.Row().Style(line, s.Gap(12)).Children(func() {
-		icon, color, subtitle := "info", s.Palette.Accent, d.subtitle
-		switch {
-		case d.prompt != "":
-			icon, color = "circle-alert", s.Palette.Danger
-		case d.json:
-			icon = "braces"
-		case d.model != nil:
-			icon, subtitle = "image", v.Mask(d.model.name)
-			if d.reasoning {
-				icon = "brain"
+	}
+	kit.DialogHeading(kit.DialogSpec{Title: d.title, Subtitle: subtitle, Icon: icon, IconColor: color,
+		CloseLabel: v.T("commonClose"), OnClose: func() { v.details.Set(nil) }, HeaderExtra: func() {
+			if d.json {
+				kit.IconButton("copy", v.T("modelsCopyJson"), func() { copyText(v.Page, d.body, v.T("modelsCopiedJson")) }).Style(ghost)
 			}
-		}
-		kit.Icon(icon, 19).Style(s.TextColor(color))
-		ui.Column().Style(fill, s.Gap(3)).Children(func() {
-			ui.Text(d.title).Style(s.FontSize(16), s.FontWeight(s.Bold), s.SingleLine(true)).TooltipTruncated()
-			if subtitle != "" {
-				ui.Text(subtitle).Style(kit.MutedStyle, s.SingleLine(true)).TooltipTruncated()
-			}
-		})
-		if d.json {
-			kit.IconButton("copy", v.T("modelsCopyJson"), func() { copyText(v.Page, d.body, v.T("modelsCopiedJson")) }).Style(ghost)
-		}
-		kit.IconButton("x", v.T("commonClose"), func() { v.details.Set(nil) }).Style(ghost)
-	})
+		}})
 }
 
 func (v *screen) copyButton(text, key, ok string) ui.Element {
@@ -248,7 +237,7 @@ func (v *screen) detailDialog(d *details, panel ui.Element) {
 		} else if !d.json && d.body != "" {
 			v.copyButton(d.body, "commonCopy", "commonCopied").Style(tonal)
 		}
-		action("", v.T("commonClose"), func() { v.details.Set(nil) }).Style(outline)
+		kit.DialogOutlineButton(v.T("commonClose"), "", func() { v.details.Set(nil) })
 		if d.json {
 			v.copyButton(d.body, "modelsCopyJson", "modelsCopiedJson").Style(primary)
 		}

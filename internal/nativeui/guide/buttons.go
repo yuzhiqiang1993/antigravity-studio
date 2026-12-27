@@ -58,38 +58,16 @@ func action(face s.Attr, click func()) ui.Element {
 		s.Cursor(s.CursorPointer), s.MaxWidth(s.Fill), s.When(moving, buttonMotion), s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.4), s.Cursor(s.CursorNotAllowed)), face)
 }
 
-func primaryButton(c kit.Scheme) s.Attr {
-	return s.Of(s.Background(c.Primary), s.TextColor(s.Palette.AccentText),
-		s.Shadow(s.BoxShadow{Y: 1, Color: s.RGBA(0, 0, 0, .05)}),
-		s.Hover(s.Background(brightness(c.Primary, 1.05))), s.Pressed(s.Background(brightness(c.Primary, .95))))
-}
-
-func tonalButton(c kit.Scheme, star bool) s.Attr {
+func tonalButton(c kit.Scheme) s.Attr {
 	return s.Dynamic(func() s.Attr {
-		dark := ui.Current().Theme().Dark
-		bg, hover, strength := c.Container, c.Container, float32(.95)
-		if dark {
+		strength := float32(.95)
+		if ui.Current().Theme().Dark {
 			strength = 1.10
 		}
-		var border s.Attr
-		if star {
-			line := c.Primary.Alpha(.30)
-			bg, hover = c.Lowest.Mix(bg, .76), c.Lowest.Mix(hover, .94)
-			if dark {
-				bg, hover = c.Card.Mix(c.Container, .55), c.Card.Mix(c.Container, .78)
-				line = kit.TitleColor().Alpha(.38)
-			}
-			border = s.Of(s.BorderWidth(1), s.BorderColor(line))
-		}
-		return s.Of(border, s.Background(bg), s.TextColor(c.OnContainer),
-			s.Hover(s.Background(brightness(hover, strength)), s.TextColor(brightness(c.OnContainer, strength))),
-			s.Pressed(s.Background(brightness(hover, .90)), s.TextColor(brightness(c.OnContainer, .90))))
+		return s.Of(s.Background(c.Container), s.TextColor(c.OnContainer),
+			s.Hover(s.Background(brightness(c.Container, strength)), s.TextColor(brightness(c.OnContainer, strength))),
+			s.Pressed(s.Background(brightness(c.Container, .90)), s.TextColor(brightness(c.OnContainer, .90))))
 	})
-}
-
-func neutralButton(c kit.Scheme) s.Attr {
-	return s.Of(s.Background(c.Card), s.TextColor(surfaceText(c)), s.BorderWidth(1), s.BorderColor(c.Border),
-		s.Hover(s.Background(c.High), s.BorderColor(outline(c))), s.Pressed(s.Background(c.Highest)))
 }
 
 func surfaceText(c kit.Scheme) s.Color {
@@ -124,7 +102,7 @@ func outline(c kit.Scheme) s.Color {
 }
 
 func textButton() s.Attr {
-	return s.Of(s.Height(26), s.Padding(0, 8), s.FontSize(11), s.Gap(4), s.TextColor(kit.TitleColor()),
+	return s.Of(s.Height(30), s.Padding(0, 7), s.FontSize(13), s.Gap(5), s.TextColor(kit.TitleColor()),
 		s.Hover(s.Background(kit.Colors().High)))
 }
 

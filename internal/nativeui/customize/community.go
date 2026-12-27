@@ -345,7 +345,7 @@ func (g *gallery) leaderboard(panel ui.Element) {
 			}
 		})
 	}, func() {
-		kit.DialogPrimaryButton(g.T("commonClose"), "", closeDialog)
+		kit.DialogOutlineButton(g.T("commonClose"), "", closeDialog)
 	})
 }
 

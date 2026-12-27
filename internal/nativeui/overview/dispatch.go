@@ -275,7 +275,7 @@ func (d *dashboard) detailDialog(selected *record, panel ui.Element) {
 			}
 			kit.DialogOutlineButton(d.T("dispatchTableOpenAll"), "arrow-up-right", func() { closeDialog(); d.Navigate("activity") })
 		})
-		kit.DialogPrimaryButton(d.T("commonClose"), "", closeDialog).Focus()
+		kit.DialogOutlineButton(d.T("commonClose"), "", closeDialog).Focus()
 	})
 }
 

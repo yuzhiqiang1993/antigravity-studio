@@ -15,7 +15,7 @@ func (g *guide) content(snapshot *model.LocalControlInfo, compact, beside bool) 
 	if snapshot != nil {
 		info = *snapshot
 	}
-	pad, inset := float32(28), 20
+	pad, inset := float32(24), 18
 	if compact {
 		pad, inset = 20, 16
 	}
@@ -26,10 +26,11 @@ func (g *guide) content(snapshot *model.LocalControlInfo, compact, beside bool) 
 		g.skills(info.SkillTargets, picked, selected)
 	}
 	ui.Row().Style(s.Gap(12), s.Align(s.Start)).Children(func() {
-		ui.Column().Style(s.Width(580), s.MinWidth(0), s.MaxWidth(s.Fill), s.TextColor(surfaceText(c)), s.When(beside, s.Background(c.Surface), s.Radius(16), s.Padding(20, 0, 0))).Children(func() {
-			ui.Text(g.T("welcomeGuideTag")).Style(s.FontSize(13), s.LineHeight(1.375), s.TextColor(c.VariantText),
-				s.Margin(0, pad+38, 14, 76), s.When(beside, s.Margin(0, pad, 14, pad)))
-			ui.Column().Style(s.Gap(14), s.Padding(4, pad, 20)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.MaxWidth(s.Fill), s.TextColor(surfaceText(c)), s.When(beside, s.Width(580), s.Background(c.Surface), s.Radius(16), s.Padding(20, 0, 0))).Children(func() {
+			if beside {
+				ui.Text(g.T("welcomeGuideTag")).Style(s.TextColor(s.Palette.TextMuted), s.Margin(0, pad, 14))
+			}
+			ui.Column().Style(s.Gap(14), s.Padding(0, pad, 14)).Children(func() {
 				ui.Dynamic(func() {
 					if g.failure.Get() != "" {
 						g.alert(c)
@@ -46,7 +47,6 @@ func (g *guide) content(snapshot *model.LocalControlInfo, compact, beside bool) 
 					})
 				}
 			})
-			g.footer(pad, c)
 		})
 		if beside && snapshot != nil {
 			ui.Column().Style(s.Grow(1), s.MinWidth(360), s.Gap(12)).Children(details)
@@ -97,7 +97,7 @@ func (g *guide) notice(info model.LocalControlInfo, selected func() []model.Loca
 			g.request(request, label, g.T(hint)+"\n"+g.T("welcomeSafeNote"))
 		}
 		loading := func() bool { return g.Busy(writeKey) && (g.pending.cli || g.pending.enable != nil) }
-		button := action(tonalButton(c, false), setup).Label(label).Disabled(g.busy)
+		button := action(tonalButton(c), setup).Label(label).Disabled(g.busy)
 		button.Children(func() {
 			ui.Show(loading, func() { spinner(16) }, func() { kit.Icon("sparkles", 13).Style(iconMotion(button)) })
 			ui.Text(label).Style(s.NoWrap(true))
@@ -176,26 +176,16 @@ func (g *guide) syncButton(selected func() []model.LocalControlSkillTarget) {
 	})
 }
 
-func (g *guide) footer(pad float32, c kit.Scheme) {
-	ui.Row().Style(wrap, s.Gap(12), s.Padding(12, pad), s.BorderWidth(1, 0, 0, 0), s.BorderColor(c.Border.Alpha(.5))).Children(func() {
-		ui.Row().Style(s.GapX(8), s.GapY(2), s.Wrap(true), s.MinWidth(0), s.MaxWidth(s.Fill), s.TextColor(c.VariantText)).Children(func() {
-			ui.Row().Style(s.Gap(6)).Children(func() {
-				kit.Icon("star", 14).Style(s.TextColor(c.Primary))
-				ui.Text(g.T("welcomeStarDesc")).Style(s.TextColor(surfaceText(c)), s.MinWidth(0))
-			})
-			ui.Text("·").Style(s.Opacity(.4))
-			ui.Text(g.T("welcomeFooterHint")).Style(s.FontSize(12.5), s.MinWidth(0))
+func (g *guide) footer() {
+	kit.DialogFooter(true, func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(160), s.MaxWidth(s.Fill), s.Gap(2)).Children(func() {
+			ui.Text(g.T("welcomeStarDesc")).Style(s.FontWeight(s.Medium))
+			ui.Text(g.T("welcomeFooterHint")).Style(s.TextColor(s.Palette.TextMuted))
 		})
-		ui.Row().Style(s.Wrap(true), s.Gap(10), s.MaxWidth(s.Fill)).Children(func() {
-			star := g.T("welcomeStarBtn")
-			button := action(tonalButton(c, true), g.link(model.UpdateRepositoryURL)).Label(star)
-			button.Children(func() {
-				kit.Icon("star", 13).Style(iconMotion(button))
-				ui.Text(star).Style(s.NoWrap(true))
-			})
-			start := g.T("welcomeStartBtn")
-			action(neutralButton(c), g.start).Label(start).Tooltip(ui.ShortcutText(0, ui.KeyEscape)).
-				Disabled(func() bool { return g.Busy(writeKey) }).Children(func() { ui.Text(start).Style(s.NoWrap(true)) })
+		ui.Row().Style(s.Wrap(true), s.Gap(8), s.MaxWidth(s.Fill), s.MarginLeft(s.AutoMargin), s.Justify(s.End)).Children(func() {
+			kit.DialogQuietButton(g.T("welcomeStarBtn"), "star", g.link(model.UpdateRepositoryURL)).Style(s.TextColor(kit.TitleColor))
+			kit.DialogOutlineButton(g.T("welcomeStartBtn"), "", g.start).Tooltip(ui.ShortcutText(0, ui.KeyEscape)).
+				Disabled(func() bool { return g.Busy(writeKey) })
 		})
 	})
 }

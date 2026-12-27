@@ -332,7 +332,7 @@ func (v *Monitor) loadAccounts() {
 func (v *screen) egressDialog() {
 	ui.Dialog(v.egressOpen, func(panel ui.Element) {
 		title := v.T("accountsCardViewModuleProxy")
-		panel.Label(title).Style(kit.DialogMotion(), s.Width(600), s.MaxWidth(s.Percent(94)), s.Height(440), s.MaxHeight(s.Percent(88)), s.Radius(24), s.Padding(24), s.Background(surface), s.Gap(12))
+		kit.StyleDialogPanel(panel, title, 600, .88).Style(kit.DialogInset, s.Height(440))
 		dialogHeader("users", title, join(v.T("accountsProxyConfigTitle"), v.T("sidebarNetworkFieldTerms")), v.egressOpen, v.T("commonClose"))
 		ui.Dynamic(func() {
 			rows := v.egress.Get()
@@ -355,11 +355,11 @@ func (v *screen) egressDialog() {
 				}).Label(title).Style(s.Grow(1)).Scrollbars(false)
 			}
 		})
-		kit.Toolbar(func() {
-			action("refresh-cw", v.T("commonRefresh"), outline, v.loadAccounts).Disabled(v.checkingAccounts)
+		ui.Row().Style(kit.DialogActions).Children(func() {
+			action("refresh-cw", v.T("commonRefresh"), kit.DialogOutlineStyle, v.loadAccounts).Disabled(v.checkingAccounts)
 			action("users", v.T("navAccounts"), plain, func() { v.egressOpen.Set(false); v.Navigate("accounts") })
 			kit.Spacer()
-			action("", v.T("commonClose"), filled, func() { v.egressOpen.Set(false) })
+			action("", v.T("commonClose"), kit.DialogOutlineStyle, func() { v.egressOpen.Set(false) })
 		})
 	})
 }

@@ -79,8 +79,8 @@ func (p *Page) OpenSession(id string) {
 }
 
 type confirmation struct {
-	title, detail string
-	run           func()
+	title, detail, dangerLabel string
+	run                        func()
 }
 type readTask struct {
 	work func() error
@@ -258,7 +258,12 @@ func (p *Page) Error(err error) {
 }
 
 func (p *Page) Confirm(title, detail string, action func()) {
-	p.confirm.Set(&confirmation{p.Mask(title), p.Mask(detail), action})
+	p.confirm.Set(&confirmation{title: p.Mask(title), detail: p.Mask(detail), run: action})
+}
+
+// ConfirmDanger 让删除、清空和批量停用的按钮明确写出操作，初始焦点仍在取消。
+func (p *Page) ConfirmDanger(title, detail, label string, action func()) {
+	p.confirm.Set(&confirmation{title: p.Mask(title), detail: p.Mask(detail), dangerLabel: p.Mask(label), run: action})
 }
 
 // Child 给局部视图单独的取消和异步任务作用域。

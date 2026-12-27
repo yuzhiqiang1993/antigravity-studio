@@ -48,11 +48,11 @@ func (e *providerEditor) filters(compact func() bool, incompleteCount ui.Reader[
 				for i, label := range labels {
 					m.Item(label).Checked(e.filter.Peek() == i).OnClick(func() { e.filter.Set(i) })
 				}
-			}).Style(s.Width(150), s.Height(30), s.FontSize(11)).Label(e.T("providerStepModels"))
+			}).Style(s.Width(150), s.Height(32), s.FontSize(13)).Label(e.T("providerStepModels"))
 			return
 		}
 		bar := kit.Segmented(e.filter, labels...)
-		bar.Label(e.T("providerStepModels")).Style(s.Height(28), s.MaxWidth(s.Fill), s.Padding(2), s.FontSize(11), s.Radius(8))
+		bar.Label(e.T("providerStepModels")).Style(s.Height(32), s.MaxWidth(s.Fill), s.Padding(2), s.FontSize(13), s.Radius(8))
 		for i := range 4 {
 			bar.Choice(i).Style(s.MinHeight(22), s.Padding(0, 8), s.NoShrink(false), s.MinWidth(0))
 		}
@@ -76,25 +76,10 @@ func (e *providerEditor) selectionPage() {
 		return n
 	})
 	ui.Row().Style(kit.ToolbarStyle, s.Gap(10)).Children(func() {
-		ui.SearchField(e.find).Placeholder(e.T("providerSearchModelsPlaceholder")).Style(s.Width(220), s.When(compact, s.Width(155)), s.Height(32), s.FontSize(12))
+		ui.SearchField(e.find).Placeholder(e.T("providerSearchModelsPlaceholder")).Style(s.MinWidth(150), s.Grow(1), s.Basis(160), s.Height(34), s.FontSize(13))
 		e.filters(compact, incompleteCount)
-		kit.Spacer()
-		ui.Dynamic(func() {
-			shown := visible.Get()
-			all := len(shown) > 0 && !slices.ContainsFunc(shown, func(r *choice) bool { return !r.checked.Get() })
-			label := e.T("providerSelectAll", "count", strconv.Itoa(len(shown)))
-			if all {
-				label = e.T("providerUnselectAll")
-			}
-			action("", label, func() {
-				for _, r := range shown {
-					r.checked.Set(!all)
-				}
-				e.mark()
-			}).Style(outline, s.Height(30), s.Padding(0, 10)).Disabled(func() bool { return len(shown) == 0 || e.busy() })
-		})
 		add := e.T("providerAddNewModel")
-		action("plus", add, e.addManual).Label("+  "+add).Style(primary, s.Height(30), s.Padding(0, 10)).Disabled(e.busy)
+		action("plus", add, e.addManual).Label("+  "+add).Style(tonal, s.FontSize(13), s.Height(32), s.Padding(0, 10)).Disabled(e.busy)
 	})
 	ui.Dynamic(func() {
 		if len(e.rows.Get()) > autoSelectionLimit && len(e.selected()) == 0 {
@@ -109,20 +94,29 @@ func (e *providerEditor) selectionPage() {
 		}
 	})
 	ui.Show(func() bool { return len(e.rows.Get()) > 0 }, func() {
-		ui.Row().Style(kit.ToolbarStyle, s.Padding(6, 10), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.4)),
-			s.Radius(8), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.35) })).Children(func() {
-			ui.Show(func() bool { return !compact() }, func() {
-				ui.Text(func() string { return e.T("providerFilterSelected", "count", strconv.Itoa(len(e.selected()))) }).Style(fieldTitle)
+		ui.Row().Style(kit.ToolbarStyle, s.Gap(6)).Children(func() {
+			ui.Dynamic(func() {
+				shown := visible.Get()
+				all := len(shown) > 0 && !slices.ContainsFunc(shown, func(r *choice) bool { return !r.checked.Get() })
+				label := e.T("providerSelectAll", "count", strconv.Itoa(len(shown)))
+				if all {
+					label = e.T("providerUnselectAll")
+				}
+				action("", label, func() {
+					for _, r := range shown {
+						r.checked.Set(!all)
+					}
+					e.mark()
+				}).Style(ghost, s.FontSize(13), s.Padding(0, 8)).Disabled(func() bool { return len(shown) == 0 || e.busy() })
 			})
-			kit.Spacer()
 			ui.Dynamic(func() {
 				label, icon := e.T("providerTestAll"), "activity"
 				if pending := e.testing.Get(); pending > 0 {
 					label, icon = e.T("providerTestingProgress", "done", strconv.Itoa(e.testTotal-pending), "total", strconv.Itoa(e.testTotal)), "loader-circle"
 				}
-				action(icon, label, func() { e.testRows(e.selected(), true) }).Style(outline, s.Height(28),
-					s.TextColor(s.Palette.Accent)).Disabled(func() bool { return e.busy() || len(e.selected()) == 0 })
+				action(icon, label, func() { e.testRows(e.selected(), true) }).Style(ghost, s.Height(28), s.FontSize(13), s.TextColor(kit.TitleColor)).Disabled(func() bool { return e.busy() || len(e.selected()) == 0 })
 			})
+			kit.Spacer()
 			e.batchLimits()
 		})
 	})
@@ -142,13 +136,13 @@ func (e *providerEditor) selectionPage() {
 			})
 		})
 	})
-	ui.List(visible, func(r *choice) string { return r.binding.Peek().BindingID }, func(r *choice, _ ui.ListRow) { e.catalogRow(r) }).Label(e.T("providerStepModels")).RowStyle(s.Padding(0)).Style(kit.ChangeFade(e.filter.Get), fill, s.MinHeight(0), s.Gap(8), s.Padding(0, 2, 4, 0), s.When(func() bool { return len(visible.Get()) == 0 }, s.Grow(0), s.Height(0))).Scrollbars(false)
+	ui.List(visible, func(r *choice) string { return r.binding.Peek().BindingID }, func(r *choice, _ ui.ListRow) { e.catalogRow(r) }).Label(e.T("providerStepModels")).RowStyle(s.Padding(0)).Style(kit.ChangeFade(e.filter.Get), fill, s.MinHeight(0), s.Gap(8), s.Padding(0, 2, 4, 0), s.When(func() bool { return len(visible.Get()) == 0 }, s.Grow(0), s.Height(0))).Scrollbars(false).TrackScroll(e.modelScroll)
 }
 
 func (e *providerEditor) catalogRow(r *choice) {
 	ui.Column().Style(s.Width(s.Fill), s.Radius(12), s.BorderWidth(1), s.Padding(12, 14), s.Gap(10),
 		s.BorderColor(s.Palette.Border.Alpha(.45)), s.Background(func() s.Color { return kit.Colors().Surface }),
-		s.When(r.checked, s.Background(s.Palette.Accent.Alpha(.04)), s.BorderColor(s.Palette.Accent.Alpha(.45))), feedback).Children(func() {
+		s.When(r.checked, s.Background(s.Palette.Accent.Alpha(.035)), s.BorderColor(s.Palette.Accent.Alpha(.24))), feedback).Children(func() {
 		ui.Row().Style(line, s.Gap(10)).Children(func() {
 			ui.CheckboxBase(r.checked).Label(func() string { return r.binding.Get().EffectiveDisplayName() }).Disabled(e.busy).OnChange(e.mark).
 				Style(center, s.Width(22), s.Height(22), s.Radius(8), s.BorderWidth(2), s.BorderColor(s.Palette.BorderStrong.Alpha(.6)),
@@ -156,18 +150,19 @@ func (e *providerEditor) catalogRow(r *choice) {
 					feedback).Children(func() {
 				ui.Show(r.checked, func() { kit.Icon("check", 14).Style(s.TextColor(s.Palette.AccentText)) })
 			})
-			ui.Dynamic(func() {
-				if name := r.binding.Get().ProviderVendor; name != "" {
-					ui.Text(name).Style(chip, s.Height(26), s.MaxWidth(120), s.SingleLine(true), s.FontSize(10), s.Background(s.Palette.SurfacePressed.Alpha(.55))).TooltipTruncated()
-				}
-			})
 			ui.Column().Style(fill, s.Gap(2)).Children(func() {
 				ui.Text(func() string { return r.binding.Get().EffectiveDisplayName() }).Style(s.SingleLine(true), s.FontSize(14), s.FontWeight(s.Semibold)).TooltipTruncated()
-				ui.Text(func() string { return r.binding.Get().ProviderModelID }).Style(kit.MutedStyle, s.Font("monospace"), s.SingleLine(true)).TooltipTruncated()
+				ui.Text(func() string {
+					b := r.binding.Get()
+					if b.ProviderVendor != "" {
+						return b.ProviderVendor + " · " + b.ProviderModelID
+					}
+					return b.ProviderModelID
+				}).Style(dim, s.SingleLine(true)).TooltipTruncated()
 			})
 			kit.IconButton("pencil", e.T("browserActionEdit"), func() { e.editChoice(r) }).Style(ghost, s.Width(26), s.Height(26)).Disabled(e.busy)
 			kit.IconButton("trash-2", e.T("modelsDeleteModel"), func() {
-				e.Confirm(e.T("modelsDeleteModelConfirmTitle"), e.T("modelsRemoveModelMessage", "name", r.binding.Peek().EffectiveDisplayName()), func() {
+				e.ConfirmDanger(e.T("modelsDeleteModelConfirmTitle"), e.T("modelsRemoveModelMessage", "name", r.binding.Peek().EffectiveDisplayName()), e.T("modelsDeleteModel"), func() {
 					e.rows.Set(slices.DeleteFunc(slices.Clone(e.rows.Peek()), func(item *choice) bool { return item == r }))
 					e.mark()
 				})
@@ -225,8 +220,8 @@ func (e *providerEditor) catalogCapabilities(r *choice, b model.ProviderModelBin
 			if key == "modelsShowFast" {
 				icon = "zap"
 			}
-			return action(icon, e.T(key), click).Style(chip, s.Radius(6), s.FontSize(10), s.Padding(0, 8),
-				s.When(active, featureTone(key)), s.Hover(s.BorderColor(s.Palette.Accent.Alpha(.5)))).Checked(active).Disabled(e.busy)
+			return action(icon, e.T(key), click).Style(s.Height(28), s.Radius(7), s.FontSize(13), s.Padding(0, 8), s.TextColor(kit.TitleColor), s.When(!active, s.TextColor(s.Palette.TextMuted)),
+				s.When(active, s.Background(s.Palette.Accent.Alpha(.09))), s.Hover(s.Background(s.Palette.Text.Alpha(.07)))).Checked(active).Disabled(e.busy)
 		}
 		vision := slices.Contains(b.Capabilities.InputModalities, "image")
 		capability("modelsVision", vision, func() { change(func(next *model.ProviderModelBinding) { setVision(&next.Capabilities, !vision) }) }).Disabled(func() bool { return e.busy() || vision && len(b.Capabilities.InputModalities) == 1 })
@@ -260,7 +255,7 @@ func (e *providerEditor) limitMenu(r *choice, input bool, n int64) {
 		e.mark()
 	}
 	custom := ui.NewSignal(false)
-	ui.ButtonBase().Style(chip, s.FontSize(10), s.When(func() bool { return n <= 0 && r.checked.Get() }, tone(s.Palette.Warning)),
+	ui.ButtonBase().Style(chip, s.FontSize(13), s.Height(28), s.BorderWidth(0), s.Padding(0, 4), s.When(func() bool { return n <= 0 && r.checked.Get() }, tone(s.Palette.Warning)),
 		s.Hover(s.Background(s.Palette.Accent.Alpha(.07)))).Disabled(e.busy).Label(label).PopoverMenuButton(func(m *ui.Menu) {
 		menuStyle(m)
 		for _, option := range tokenOptions(input) {
@@ -280,7 +275,7 @@ func (e *providerEditor) limitMenu(r *choice, input bool, n int64) {
 func (e *providerEditor) batchLimits() {
 	batch := ui.NewSignal(0)
 	for i, key := range []string{"providerBatchSetContext", "providerBatchSetOutput"} {
-		action("", e.T(key), func() { batch.Set(i + 1) }).Style(outline, s.Height(28), s.Padding(0, 10)).Disabled(func() bool { return e.busy() || len(e.selected()) == 0 })
+		action("", e.T(key), func() { batch.Set(i + 1) }).Style(ghost, s.Height(28), s.FontSize(13), s.Padding(0, 8)).Disabled(func() bool { return e.busy() || len(e.selected()) == 0 })
 	}
 	ui.DialogFor(batch, func(which int, panel ui.Element) {
 		title := e.T("providerBatchOutputTitle")
@@ -299,8 +294,8 @@ func (e *providerEditor) batchLimits() {
 }
 
 func (e *providerEditor) tokenDialog(panel ui.Element, title string, input bool, close func(), set func(int64)) {
-	dialogPanel(panel, title).Style(s.Width(440), s.Gap(14))
-	kit.Heading(title)
+	kit.StyleDialogPanel(panel, title, 440, .88).Style(kit.DialogInset)
+	kit.DialogHeading(kit.DialogSpec{Title: title, Icon: "gauge", CloseLabel: e.T("commonClose"), OnClose: close})
 	value := ui.NewSignal("")
 	tokenField(e.Page, e.T("modelsTokenUnit"), value, input)
 	ui.Text(func() string {
@@ -309,9 +304,8 @@ func (e *providerEditor) tokenDialog(panel ui.Element, title string, input bool,
 		}
 		return e.T("providerCustomTokenHint")
 	}).Style(fieldHint)
-	kit.Toolbar(func() {
-		kit.Spacer()
-		action("", e.T("commonCancel"), close).Style(outline)
+	ui.Row().Style(kit.DialogActions).Children(func() {
+		kit.DialogOutlineButton(e.T("commonCancel"), "", close)
 		action("", e.T("commonApply"), func() {
 			n := parseTokens(value.Peek(), 1024)
 			apply := func() { close(); set(n) }
@@ -320,7 +314,7 @@ func (e *providerEditor) tokenDialog(panel ui.Element, title string, input bool,
 			} else {
 				apply()
 			}
-		}).Style(primary).Disabled(func() bool {
+		}).Style(kit.DialogPrimaryStyle).Disabled(func() bool {
 			n := parseTokens(value.Get(), 1024)
 			return n == 0 && value.Get() != "" || n > math.MaxUint32
 		})

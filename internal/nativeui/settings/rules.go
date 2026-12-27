@@ -109,7 +109,7 @@ func (e *editor) rule(match, icon, title, desc string) {
 			if custom {
 				kit.IconButton("trash-2", e.T("commonDelete"), func() {
 					previous := read()
-					e.Confirm(e.T("commonDelete"), desc, func() { e.submit(ruleChange(match, previous, nil)) })
+					e.ConfirmDanger(e.T("commonDelete"), desc, e.T("commonDelete"), func() { e.submit(ruleChange(match, previous, nil)) })
 				}).Disabled(e.locked).Style(destructiveIcon)
 			}
 		})

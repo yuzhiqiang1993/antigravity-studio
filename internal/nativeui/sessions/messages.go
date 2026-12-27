@@ -291,7 +291,7 @@ func scanMessages(ctx context.Context, source io.ReadSeeker, base int64, query s
 
 func (v *screen) messageDialog(panel ui.Element, d *dialog) {
 	v.dialogHeading(panel, "modelsContextMessages", 820, "")
-	panel.Style(s.Height(630), s.MaxHeight(s.Percent(92)), s.MaxWidth(s.Percent(96)))
+	panel.Style(s.Height(630), s.MaxWidth(s.Percent(96)))
 	if v.Private {
 		kit.Empty(v.T("privacyModeOn"), "")
 		return
@@ -382,7 +382,7 @@ func (v *screen) messageDialog(panel ui.Element, d *dialog) {
 }
 
 func (v *screen) messageNavigation(pending *ui.Signal[bool], page *ui.Signal[*messagePage], offsets *ui.Signal[[]int64], load func()) {
-	kit.Toolbar(func() {
+	ui.Row().Style(kit.DialogActions).Children(func() {
 		ui.Button(v.T("hostThemePrevPage")).Disabled(func() bool { return pending.Get() || len(offsets.Get()) == 1 }).OnClick(func() {
 			prev := offsets.Peek()
 			offsets.Set(prev[:len(prev)-1])
@@ -396,7 +396,7 @@ func (v *screen) messageNavigation(pending *ui.Signal[bool], page *ui.Signal[*me
 			load()
 		})
 		kit.Spacer()
-		ui.Button(v.T("commonClose")).OnClick(v.close)
+		ui.Button(v.T("commonClose")).Style(kit.DialogOutlineStyle).OnClick(v.close)
 	})
 }
 

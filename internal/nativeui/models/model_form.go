@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -64,7 +65,7 @@ func (v *screen) form(b model.ProviderModelBinding, protocol string) *modelForm 
 		if n <= 0 {
 			return ui.NewSignal("")
 		}
-		return ui.NewSignal(decimal(n))
+		return ui.NewSignal(groupedTokens(n))
 	}
 	r := cap.Reasoning
 	mappings, _ := model.ParseReasoningMappings(r.Levels)
@@ -144,15 +145,16 @@ func tokenOptions(input bool) []int64 {
 
 func tokenField(p *kit.Page, label string, value *ui.Signal[string], input bool) {
 	ui.Column().Style(s.Gap(6)).Children(func() {
-		ui.Text(label).Style(fieldTitle)
-		ui.Row().Style(line).Children(func() {
-			ui.TextInput(value).Label(label).Placeholder(p.T("providerCustomTokenPlaceholder")).Style(fill)
-			ui.ButtonBase().Style(button, outline, s.Height(30), s.Gap(4), s.Padding(0, 8)).Children(func() {
+		ui.Text(label).Style(formLabel)
+		ui.Row().Style(line, editorInput, s.BorderWidth(1), s.Padding(3, 5, 3, 0), s.Gap(4)).Children(func() {
+			ui.TextInput(value).Label(label).Placeholder(p.T("providerCustomTokenPlaceholder")).Style(fill, s.BorderWidth(0), s.Background(s.Transparent), s.FontSize(13))
+			ui.ButtonBase().Style(button, s.Height(28), s.Gap(5), s.Padding(0, 9), s.FontSize(13), s.Radius(6),
+				s.Background(s.Palette.Accent.Alpha(.08)), s.TextColor(kit.TitleColor), s.Hover(s.Background(s.Palette.Accent.Alpha(.15)))).Children(func() {
 				ui.Text(func() string { return tokenLabel(parseTokens(value.Get(), 1024)) })
 				kit.Icon("chevron-down", 12)
 			}).Menu(func(m *ui.Menu) {
 				for _, n := range tokenOptions(input) {
-					m.Item(tokenLabel(n)).Checked(n == parseTokens(value.Peek(), 1024)).OnClick(func() { value.Set(decimal(n)) })
+					m.Item(tokenLabel(n)).Checked(n == parseTokens(value.Peek(), 1024)).OnClick(func() { value.Set(groupedTokens(n)) })
 				}
 				m.Separator()
 				m.Item(p.T("providerClearTokenOption")).OnClick(func() { value.Set("") })
@@ -163,92 +165,163 @@ func tokenField(p *kit.Page, label string, value *ui.Signal[string], input bool)
 
 func (f *modelForm) render(panel ui.Element) {
 	title, save := f.T("modelsEditModel"), f.T("commonApply")
+	draft := f.editor.Peek() != nil
 	if f.create {
-		title = f.T("providerManualAddModelTitle")
-		save = f.T("providerAddAndSelect")
-	} else if f.editor.Peek() == nil {
+		title, save = f.T("providerManualAddModelTitle"), f.T("providerAddAndSelect")
+	} else if !draft {
 		save = f.T("commonSave")
 	}
-	width := float32(650)
-	if f.create {
-		width = 420
-	}
-	win := ui.Current().Size()
-	dialogPanel(panel, title).Style(s.Dynamic(func() s.Attr {
-		height := float32(392)
-		if f.create || win.Get().Width < 640 {
-			height = 486
-		}
-		if f.reasoning.Get() {
-			height += 232
-		}
-		return s.Of(s.Width(width), s.Height(min(height, win.Get().Height*.92)))
-	}))
-	ui.Row().Style(line).Children(func() {
-		ui.Text(title).Style(fill, s.FontSize(16), s.FontWeight(s.Bold), s.SingleLine(true))
-		kit.IconButton("x", f.T("commonClose"), func() { f.modelForm.Set(nil) }).Style(ghost).Disabled(f.saving)
-	})
-	ui.ScrollView().Scrollbars(false).Style(fill, s.MinHeight(0), s.Gap(14), s.Padding(0, 4, 0, 0)).Children(func() {
-		ui.Column().Style(s.Gap(6)).Children(func() {
-			label := f.T("providerModelIdLabel")
-			ui.Row().Style(line, s.Gap(4)).Children(func() { ui.Text(label).Style(fieldTitle); ui.Text("*").Style(s.TextColor(s.Palette.Danger)) })
-			ui.TextInput(f.id).ReadOnly(!f.create).Placeholder(f.T("providerModelIdPlaceholder")).OnSubmit(f.submit).Label(label).Style(editorInput)
+	kit.StyleDialogPanel(panel, title, 776, .92)
+	f.header(title)
+	ui.Divider()
+	ui.ScrollView().ScrollbarStyle(kit.DialogScrollbar).KeepScrollbars(true).Style(fill, s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Align(s.Stretch), s.Columns(s.Repeat(2, s.Fr(1)))).Children(func() {
+			f.parameters()
+			f.capabilities()
 		})
-		fields := func() {
-			for i, value := range []*ui.Signal[string]{f.name, f.vendor} {
-				label := f.T([]string{"providerModelNamePlaceholder", "providerModelVendorPlaceholder"}[i])
-				ui.Column().Style(s.Gap(6)).Children(func() {
-					ui.Text(label).Style(fieldTitle, s.SingleLine(true)).TooltipTruncated()
-					ui.TextInput(value).Placeholder(label).OnSubmit(f.submit).Label(label).Style(editorInput)
-				})
+	})
+	f.footer(save, draft)
+}
+
+func (f *modelForm) header(title string) {
+	icon, _, tint := (&card{name: f.original.EffectiveDisplayName(), vendor: f.original.ProviderVendor, brandID: f.original.ProviderModelID}).brand()
+	if f.create {
+		icon, tint = func() { kit.Icon("plus", 19) }, s.Palette.Accent
+	}
+	kit.DialogHeader(kit.DialogSpec{Title: title, IconColor: tint, IconView: func() {
+		ui.Box().Style(center, s.TextColor(func() s.Color {
+			if ui.Current().Theme().Dark && !f.create {
+				return tint.Mix(s.Hex("#ffffff"), .48)
 			}
+			return tint
+		})).Children(icon)
+	}, CloseLabel: f.T("commonClose"), OnClose: func() { f.modelForm.Set(nil) }, CloseDisabled: f.saving, SubtitleView: func() {
+		if f.create {
+			ui.Text(protocolName(f.protocol)).Style(dim, s.SingleLine(true)).TooltipTruncated()
+			return
+		}
+		id := f.id.Peek()
+		copied, copyID := f.copyFeedback(id, f.T("commonCopied"), 1500*time.Millisecond)
+		label := f.T("commonCopy") + " " + f.T("providerModelIdLabel")
+		ui.ButtonBase().Style(line, dim, s.AlignSelf(s.Start), s.Gap(6), s.MaxWidth(s.Fill), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(s.Palette.Accent))).
+			Label(label).Tooltip(label + "\n" + id).OnClick(copyID).Children(func() {
+			ui.Text(id).Style(s.Font("monospace"), s.SingleLine(true), s.MinWidth(0), s.Shrink(1)).TruncateMiddle()
+			ui.Show(copied, func() { kit.Icon("check", 14).Style(s.TextColor(s.Palette.Success)) }, func() { kit.Icon("copy", 14) })
+		})
+	}})
+}
+
+var formLabel = s.Of(s.FontSize(13), s.FontWeight(s.Medium))
+var formHeading = s.Of(s.FontSize(14), s.FontWeight(s.Semibold))
+
+func (f *modelForm) parameters() {
+	ui.Column().Style(s.MinWidth(0), s.Padding(22, 24), s.Gap(15)).Children(func() {
+		ui.Text(f.T("modelFormBasics")).Style(formHeading)
+		field := func(label, hint string, value *ui.Signal[string]) {
+			ui.Column().Style(s.Gap(6)).Children(func() {
+				ui.Text(label).Style(formLabel)
+				ui.TextInput(value).Placeholder(hint).OnSubmit(f.submit).Label(label).Style(editorInput, s.FontSize(13))
+			})
 		}
 		if f.create {
-			fields()
-		} else {
-			pair(fields)
+			field(f.T("providerModelIdLabel"), f.T("providerModelIdPlaceholder"), f.id)
 		}
-		ui.Box().Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(12)).Children(func() {
-			tokenField(f.Page, f.T("modelSpecsContextWindow"), f.input, true)
-			tokenField(f.Page, f.T("modelSpecsMaxOutput"), f.output, false)
+		field(f.T("modelFormName"), cmp.Or(f.id.Peek(), f.T("providerModelNamePlaceholder")), f.name)
+		field(f.T("modelFormVendor"), f.T("providerModelVendorPlaceholder"), f.vendor)
+		tokenField(f.Page, f.T("modelSpecsContextWindow"), f.input, true)
+		tokenField(f.Page, f.T("modelSpecsMaxOutput"), f.output, false)
+	})
+}
+
+func (f *modelForm) capabilities() {
+	ui.Column().Style(s.MinWidth(0), s.Padding(22, 24), s.Gap(12), s.Background(func() s.Color {
+		c := kit.Colors()
+		return c.High.Mix(c.Primary, .035)
+	})).Children(func() {
+		ui.Text(f.T("modelFormCapabilities")).Style(formHeading)
+		feature := func(key, icon string, state *ui.Signal[bool]) ui.Element {
+			label := f.T(key)
+			return ui.SwitchBase(state).Group().Label(label).Style(line, s.Gap(10), s.Width(s.Fill), s.MinHeight(38),
+				s.Cursor(s.CursorPointer), s.Radius(8), s.Hover(s.Background(s.Palette.Accent.Alpha(.07))),
+				s.Disabled(s.Opacity(.6)), feedback).Children(func() {
+				kit.Icon(icon, 17).Style(s.TextColor(s.Palette.TextMuted), s.When(state, s.TextColor(s.Palette.Accent)))
+				ui.Text(label).Style(formLabel, fill)
+				ui.DynamicOn(state.Get, func(on bool) { switchTrack("model-form:"+key, on) })
+			})
+		}
+		ui.Column().Style(s.Gap(2)).Children(func() {
+			feature("modelsVision", "image", f.vision).Disabled(len(f.original.Capabilities.InputModalities) == 1 && f.vision.Peek())
+			feature("modelsTools", "wrench", f.tools).Tooltip(f.T("modelToolsFunctionDesc"))
+			ui.Show(func() bool {
+				b := f.original
+				b.ProviderModelID = f.id.Get()
+				return b.CanOfferFast(f.protocol)
+			}, func() { feature("modelsShowFast", "zap", f.fast).Tooltip(f.T("modelsFastHint")) })
 		})
-		kit.Toolbar(func() {
-			feature := func(key string, checked *ui.Signal[bool]) ui.Element {
-				label := f.T(key)
-				active := featureTone(key)
-				return ui.CheckboxBase(checked).Style(chip,
-					s.Dynamic(func() s.Attr { return s.When(checked.Get(), active) }),
-					s.Hover(s.BorderColor(s.Palette.Accent.Alpha(.5)))).Label(label).Children(func() { ui.Text(label).Style(s.SingleLine(true)) })
-			}
-			feature("modelsVision", f.vision).Disabled(len(f.original.Capabilities.InputModalities) == 1 && f.vision.Peek())
-			feature("modelsTools", f.tools)
-			feature("modelsReasoningConfig", f.reasoning).OnChange(f.markReasoning)
-			ui.Show(func() bool { b := f.original; b.ProviderModelID = f.id.Get(); return b.CanOfferFast(f.protocol) }, func() { feature("modelsShowFast", f.fast).Tooltip(f.T("modelsFastHint")) })
-		})
+		ui.Divider()
+		feature("modelsReasoningConfig", "brain", f.reasoning).Tooltip(f.T("reasoningEnableSubtitle")).OnChange(f.markReasoning)
 		ui.Show(f.reasoning, f.reasoningFields)
 	})
-	ui.Show(func() bool { return f.problem.Get() != "" }, func() { ui.Text(f.problem).Style(s.TextColor(s.Palette.Danger), s.MaxLines(2)) })
-	kit.Toolbar(func() {
-		kit.Spacer()
-		action("", f.T("commonCancel"), func() { f.modelForm.Set(nil) }).Style(outline).Disabled(f.saving)
-		action("", save, f.submit).Style(primary).Disabled(func() bool { return f.saving() || strings.TrimSpace(f.id.Get()) == "" })
+}
+
+func (f *modelForm) footer(save string, draft bool) {
+	ui.Column().Style(s.NoShrink(true)).Children(func() {
+		ui.Show(func() bool { return f.problem.Get() != "" }, func() {
+			ui.Text(f.problem).Role(ui.RoleAlert).Style(s.Padding(8, 24), s.TextColor(s.Palette.Danger), s.MaxLines(3)).TooltipTruncated()
+		})
+		kit.DialogFooter(false, func() {
+			info := protocolName(f.protocol)
+			if draft {
+				info = f.T("modelFormDraftHint")
+			}
+			ui.Text(info).Style(fill, dim, s.MaxLines(2)).TooltipTruncated()
+			kit.DialogOutlineButton(f.T("commonCancel"), "", func() { f.modelForm.Set(nil) }).Disabled(f.saving)
+			kit.DialogPrimaryButton(save, "check", f.submit).Disabled(func() bool { return f.saving() || strings.TrimSpace(f.id.Get()) == "" })
+		})
 	})
 }
 
 func (f *modelForm) markReasoning() { f.reasoningChanged = true; f.problem.Set("") }
 
 func (f *modelForm) reasoningFields() {
-	kit.Heading(f.T("reasoningAvailableLevels"))
-	kit.Toolbar(func() {
-		for _, level := range reasoningLevels {
-			if state := f.levels[level]; state != nil {
+	ui.Column().Style(s.Gap(9)).Children(func() {
+		ui.Text(f.T("modelFormLevels")).Style(formLabel)
+		ui.Row().Style(s.Wrap(true), s.Gap(6)).Children(func() {
+			for _, level := range reasoningLevels {
+				state := f.levels[level]
+				if state == nil {
+					continue
+				}
 				label := f.levelName(level)
-				ui.Checkbox(state, label).OnChange(f.markReasoning)
+				width := ui.Current().ShapeText(label, formLabel, 0).Width + 32
+				ui.CheckboxBase(state).Label(label).OnChange(f.markReasoning).Style(center, s.MinWidth(width), s.Grow(1), s.Gap(4), s.MinHeight(32),
+					s.Padding(0, 6), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(8), s.Cursor(s.CursorPointer),
+					s.Background(s.Palette.Surface), s.TextColor(s.Palette.TextMuted), s.Hover(s.BorderColor(s.Palette.Accent.Alpha(.6))),
+					s.Checked(s.Background(s.Palette.Accent.Alpha(.11)), s.BorderColor(s.Palette.Accent.Alpha(.55))), feedback).Children(func() {
+					ui.Show(state, func() { kit.Icon("check", 13).Style(s.TextColor(kit.TitleColor)) })
+					ui.Text(label).Style(formLabel, s.SingleLine(true), s.TextColor(func() s.Color {
+						if state.Get() {
+							return kit.TitleColor()
+						}
+						return s.Palette.TextMuted
+					}))
+				})
 			}
-		}
+		})
 	})
-	ui.Text(f.T("reasoningCustomValue"))
-	ui.TextInput(f.custom).OnChange(f.markReasoning).Placeholder(f.T("reasoningCustomValueDesc")).Label(f.T("reasoningCustomValue")).Style(s.Width(s.Fill))
+	advanced := ui.NewSignal(f.custom.Peek() != "" || f.budget.Peek() != "" || f.minimum.Peek() != "")
+	ui.ButtonBase().Label(f.T("modelFormAdvanced")).Expanded(advanced).Style(line, s.AlignSelf(s.Start), s.Height(32), s.Gap(5),
+		s.Cursor(s.CursorPointer), s.TextColor(kit.TitleColor), s.Hover(s.TextColor(s.Palette.Accent))).
+		OnClick(func() { advanced.Set(!advanced.Peek()) }).Children(func() {
+		kit.Icon("chevron-right", 14).Style(s.When(advanced, s.Rotate(90)), ease200)
+		ui.Text(f.T("modelFormAdvanced")).Style(formLabel)
+	})
+	ui.Show(advanced, f.advancedReasoning)
+}
+
+func (f *modelForm) advancedReasoning() {
+	ui.Text(f.T("reasoningCustomValue")).Style(formLabel)
+	ui.TextInput(f.custom).OnChange(f.markReasoning).Placeholder(f.T("reasoningOptional")).Label(f.T("reasoningCustomValue")).Style(editorInput).Tooltip(f.T("reasoningCustomValueDesc"))
 	if f.protocol == model.ProtocolGeminiGenerateContent {
 		ui.Box().Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(8)).Children(func() {
 			ui.Text(f.T("reasoningDefaultBudget"))
@@ -327,6 +400,9 @@ func (f *modelForm) applyReasoning(b *model.ProviderModelBinding) string {
 }
 
 func (f *modelForm) submit() {
+	if f.saving() {
+		return
+	}
 	b := f.original
 	if f.create {
 		b.ProviderModelID = strings.TrimSpace(f.id.Peek())

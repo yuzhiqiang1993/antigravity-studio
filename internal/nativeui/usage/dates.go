@@ -13,8 +13,8 @@ import (
 
 func (d *dashboard) dateDialog(panel ui.Element) {
 	title := d.T("studioDateRangeTitle")
-	panel.Label(title).Style(kit.DialogMotion(), s.Width(620), kit.DialogMaxHeight(.96), s.MaxWidth(s.Percent(96)), s.Padding(24), s.Gap(16), s.Radius(24), s.FontSize(12))
-	d.dialogTitle(title, "", func() { kit.Icon("calendar", 18) }, func() { d.dates.Set(false) })
+	kit.StyleDialogPanel(panel, title, 620, .96).Style(kit.DialogInset)
+	kit.DialogHeading(kit.DialogSpec{Title: title, Icon: "calendar", CloseLabel: d.T("commonClose"), OnClose: func() { d.dates.Set(false) }})
 	now := time.Now().Truncate(time.Minute)
 	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	end, follow := now, true
@@ -27,7 +27,7 @@ func (d *dashboard) dateDialog(panel ui.Element) {
 	}
 	from, to, live := ui.NewSignal(start), ui.NewSignal(end), ui.NewSignal(follow)
 	preset := ui.NewSignal(-1)
-	kit.Segmented(preset, d.presets()...).Label(title).Style(s.Wrap(true)).OnChange(func() {
+	kit.Segmented(preset, d.presets()...).FillEqually().Label(title).Style(s.Wrap(true), s.FontSize(13)).OnChange(func() {
 		i := preset.Peek()
 		if i == 0 {
 			from.Set(time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()))
@@ -54,10 +54,9 @@ func (d *dashboard) dateDialog(panel ui.Element) {
 		return ""
 	}
 	ui.Text(problem).Style(s.TextColor(s.Palette.Danger)).Hidden(func() bool { return problem() == "" })
-	row(func() {
-		kit.Spacer()
-		ui.Button(d.T("commonCancel")).OnClick(func() { d.dates.Set(false) })
-		ui.PrimaryButton(d.T("commonConfirm")).Disabled(func() bool { return problem() != "" }).OnClick(func() {
+	ui.Row().Style(kit.DialogActions).Children(func() {
+		ui.Button(d.T("commonCancel")).Style(kit.DialogOutlineStyle).OnClick(func() { d.dates.Set(false) })
+		ui.PrimaryButton(d.T("commonConfirm")).Style(kit.DialogPrimaryStyle).Disabled(func() bool { return problem() != "" }).OnClick(func() {
 			if problem() != "" {
 				return
 			}
@@ -93,10 +92,10 @@ func (d *dashboard) dateFields(from, to *ui.Signal[time.Time], live *ui.Signal[b
 			month.Set(startMonth(from.Peek()))
 		}
 	})
-	ui.Row().Scrollbars(false).Style(s.Gap(20), s.Wrap(true), s.Align(s.Start), s.MaxHeight(func() s.Length { return s.Px(max(120, ui.Current().Size().Get().Height-240)) }),
+	ui.Row().ScrollbarStyle(kit.DialogScrollbar).Style(s.Gap(20), s.Wrap(true), s.Align(s.Start), s.MaxHeight(func() s.Length { return s.Px(max(120, ui.Current().Size().Get().Height-240)) }),
 		s.Overflow(s.Scroll)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(240), s.Gap(12)).Children(func() {
-			ui.Text(d.T("usageSupportDateAndTime")).Style(muted)
+			ui.Text(d.T("usageSupportDateAndTime")).Style(s.TextColor(s.Palette.TextMuted))
 			for i, field := range []*ui.Signal[time.Time]{from, to} {
 				label := d.T([...]string{"usageStartTimeLabel", "usageEndTimeLabel"}[i])
 				disabled := func() bool { return i == 1 && live.Get() }
@@ -110,11 +109,11 @@ func (d *dashboard) dateFields(from, to *ui.Signal[time.Time], live *ui.Signal[b
 					s.When(func() bool { return active.Get() == i && !disabled() }, s.BorderColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(.12)))).Children(func() {
 					ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
 						ui.ButtonBase().Label(label).Disabled(disabled).OnClick(selectField).Style(s.Justify(s.Start), s.AlignSelf(s.Start)).
-							Children(func() { ui.Text(label).Style(muted, s.FontSize(10)) })
-						ui.DateInput(field).Label(label).Disabled(disabled).OnFocus(focused).OnChange(func() { reset(); selectField() }).Style(s.FontSize(11),
-							s.FontWeight(s.Bold), s.Height(26), s.Padding(0, 3))
+							Children(func() { ui.Text(label).Style(muted, s.FontSize(13)) })
+						ui.DateInput(field).Label(label).Disabled(disabled).OnFocus(focused).OnChange(func() { reset(); selectField() }).Style(s.FontSize(13),
+							s.FontWeight(s.Medium), s.Height(30), s.Padding(0, 3))
 					})
-					ui.TimeInput(field).Label(label).Disabled(disabled).OnFocus(focused).OnChange(reset).Style(s.Height(26), s.FontSize(11))
+					ui.TimeInput(field).Label(label).Disabled(disabled).OnFocus(focused).OnChange(reset).Style(s.Height(30), s.FontSize(13))
 				})
 			}
 			ui.Checkbox(live, d.T("usageFollowNowLabel")).OnChange(func() {
@@ -158,7 +157,7 @@ func (d *dashboard) monthGrid(month, from, to *ui.Signal[time.Time], choose func
 		})
 		ui.Box().Style(s.Columns(s.Repeat(7, s.Fr(1))), s.Gap(4)).Children(func() {
 			for _, label := range i18n.Weekdays(d.Lang, i18n.Abbreviated, false) {
-				ui.Text(label).Style(muted, s.FontSize(10), s.TextAlign(s.Center), s.PaddingY(2), s.SingleLine(true))
+				ui.Text(label).Style(muted, s.FontSize(13), s.TextAlign(s.Center), s.PaddingY(2), s.SingleLine(true))
 			}
 			ui.Dynamic(func() {
 				first := month.Get()
@@ -171,9 +170,9 @@ func (d *dashboard) monthGrid(month, from, to *ui.Signal[time.Time], choose func
 					selected := func() bool { return key == from.Get().Format(time.DateOnly) || key == to.Get().Format(time.DateOnly) }
 					inside := func() bool { return key > from.Get().Format(time.DateOnly) && key < to.Get().Format(time.DateOnly) }
 					ui.ButtonBase().Label(key).Disabled(key > today).Checked(selected).OnClick(func() { choose(day) }).
-						Style(s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.FontSize(11), s.Radius(8), hover, s.Pressed(s.Scale(.9)),
-							s.When(inside, s.Background(s.Palette.Accent.Alpha(.1)), s.TextColor(s.Palette.Accent)), s.Disabled(s.Opacity(.45), s.Cursor(s.CursorNotAllowed)),
-							s.Checked(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText), s.FontWeight(s.Bold))).Children(func() { ui.Text(strconv.Itoa(day.Day())) })
+						Style(s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.FontSize(13), s.Radius(8), hover, s.Pressed(s.Scale(.9)),
+							s.When(inside, s.Background(s.Palette.Accent.Alpha(.08))), s.Disabled(s.Opacity(.45), s.Cursor(s.CursorNotAllowed)),
+							s.Checked(s.Background(s.Palette.Accent.Alpha(.20)), s.TextColor(s.Palette.Text), s.FontWeight(s.Bold))).Children(func() { ui.Text(strconv.Itoa(day.Day())) })
 				}
 			})
 		})

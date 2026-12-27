@@ -136,35 +136,24 @@ func (w *workspace) encryptionLabel(encrypted bool) string {
 	return w.T("backupPlaintextBadge")
 }
 
-func (w *workspace) dialog(panel ui.Element, title, subtitle string, width s.Length, icon, closeDialog func(), busy func() bool) {
-	size := ui.Current().Size()
-	panel.Label(w.T(title)).Style(s.Width(width), s.MaxWidth(func() s.Length { return s.Length(size.Get().Width * .92) }), s.MaxHeight(func() s.Length { return s.Length(min(size.Get().Height*.88, size.Get().Height-48)) }), s.Gap(0), s.Padding(0), s.FontSize(12),
-		s.Background(func() s.Color { return kit.Colors().High }), s.BorderColor(s.Palette.Border), s.BorderWidth(1), s.Radius(24),
-		s.Shadow(s.BoxShadow{Y: 25, Blur: 50, Spread: -12, Color: s.RGBA(0, 0, 0, .28)}),
-		kit.DialogMotion())
-	ui.Row().Style(s.Padding(24, 24, 16, 24), s.Gap(12), s.NoShrink(true)).Children(func() {
-		ui.Box().Style(s.Width(36), s.Height(36), s.Radius(8), s.BorderWidth(1), s.NoShrink(true), s.BorderColor(s.Palette.Accent.Alpha(.2)),
-			s.Background(s.Palette.Accent.Alpha(.10)), s.TextColor(kit.TitleColor), s.Align(s.Center), s.Justify(s.Center)).Children(icon)
-		ui.Column().Style(cell(1), s.Gap(2)).Children(func() {
-			ui.Text(w.T(title)).Style(s.FontSize(16), s.LineHeight(1.25), s.FontWeight(s.Bold), s.SingleLine(true)).Tooltip(w.T(title))
-			ui.Text(w.T(subtitle)).Style(secondary, s.LineHeight(1.375), s.MaxLines(3)).Tooltip(w.T(subtitle))
-		})
-		kit.IconButton("x", w.T("commonClose"), closeDialog).Disabled(busy).Style(s.TextColor(s.Palette.TextMuted), s.Radius(6), noMotion)
-	})
+func (w *workspace) dialog(panel ui.Element, title, subtitle string, width float32, icon, closeDialog func(), busy func() bool) {
+	kit.StyleDialogPanel(panel, w.T(title), width, .88)
+	kit.DialogHeader(kit.DialogSpec{Title: w.T(title), Subtitle: w.T(subtitle), IconView: icon,
+		CloseLabel: w.T("commonClose"), OnClose: closeDialog, CloseDisabled: busy})
 }
 
 func formBody(busy func() bool, body func()) {
-	ui.ScrollView().Scrollbars(false).Style(s.MinHeight(0), s.Gap(14), s.Padding(4, 24, 12, 24)).Disabled(busy).Children(body)
+	ui.ScrollView().ScrollbarStyle(kit.DialogScrollbar).KeepScrollbars(true).Style(s.MinHeight(0), s.Gap(14), s.Padding(4, 24, 12, 24)).Disabled(busy).Children(body)
 }
 
 func footer(content func()) {
-	ui.Row().Style(s.NoShrink(true), s.Wrap(true), s.Justify(s.End), s.Gap(8), s.Padding(16, 24, 24, 24)).Children(content)
+	kit.DialogFooter(false, content)
 }
 
 func (w *workspace) actions(closeDialog, submit func(), label func() string, disabled, busy func() bool, icon func()) {
 	footer(func() {
-		button(w.T("commonCancel"), false, nil, closeDialog).Disabled(busy)
-		busyButton(label, true, icon, busy, submit).Disabled(disabled)
+		kit.DialogOutlineButton(w.T("commonCancel"), "", closeDialog).Disabled(busy)
+		busyButton(label, true, icon, busy, submit).Style(kit.DialogPrimaryStyle).Disabled(disabled)
 	})
 }
 

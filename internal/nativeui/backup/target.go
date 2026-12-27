@@ -91,7 +91,7 @@ func (w *workspace) targetDialog(backend string, panel ui.Element) {
 			labels[i] = w.T(g.label)
 		}
 		bar := kit.Segmented(group, labels...).FillEqually()
-		bar.Label(w.T("backupRailTargetTitle")).Style(s.Height(36), s.FontSize(12), s.Radius(12), s.Padding(4)).OnChange(func() {
+		bar.Label(w.T("backupRailTargetTitle")).Style(s.Height(36), s.FontSize(13), s.Radius(12), s.Padding(4)).OnChange(func() {
 			idx := group.Peek()
 			p := storageGroups[idx].options[0]
 			if prior, saved := selectedPreset(status.Config.Backend, status.Config.Preset); prior == idx {
@@ -124,10 +124,10 @@ func (w *workspace) targetDialog(backend string, panel ui.Element) {
 		}
 	})
 	footer(func() {
-		busyButton(w.label(testKey, "backupTestBtn", "backupTestingBtn"), false, nil, func() bool { return w.Busy(testKey) }, func() { w.submitTarget(current.Peek(), status, false) }).Disabled(locked)
+		busyButton(w.label(testKey, "backupTestBtn", "backupTestingBtn"), false, nil, func() bool { return w.Busy(testKey) }, func() { w.submitTarget(current.Peek(), status, false) }).Style(kit.DialogOutlineStyle).Disabled(locked)
 		kit.Spacer()
-		button(w.T("commonCancel"), false, nil, closeDialog).Disabled(locked)
-		busyButton(w.label(saveTargetKey, "backupSaveAndTestBtn", "backupSavingBtn"), true, nil, func() bool { return w.Busy(saveTargetKey) }, func() { w.submitTarget(current.Peek(), status, true) }).Disabled(locked)
+		kit.DialogOutlineButton(w.T("commonCancel"), "", closeDialog).Disabled(locked)
+		busyButton(w.label(saveTargetKey, "backupSaveAndTestBtn", "backupSavingBtn"), true, nil, func() bool { return w.Busy(saveTargetKey) }, func() { w.submitTarget(current.Peek(), status, true) }).Style(kit.DialogPrimaryStyle).Disabled(locked)
 	})
 }
 

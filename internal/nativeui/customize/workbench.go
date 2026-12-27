@@ -273,7 +273,7 @@ func (e *workbench) view() {
 		})).Disabled(e.busy).Children(e.inspector)
 	})
 	ui.Dialog(e.expanded, func(panel ui.Element) {
-		panel.Style(kit.DialogMotion(), s.Width(s.Percent(97)), s.Height(s.Percent(96)), kit.DialogMaxHeight(.96), s.Padding(16), s.Gap(12), s.Radius(16)).Label(e.T("themeWorkbenchFullscreen"))
+		kit.StyleDialogPanel(panel, e.T("themeWorkbenchFullscreen"), 0, .96).Style(s.Width(s.Percent(97)), s.MaxWidth(s.Percent(97)), s.Height(s.Percent(96)), s.Padding(16), s.Gap(12))
 		e.stageView()
 	})
 	ui.DialogFor(e.photo, e.imageStudio)

@@ -125,7 +125,7 @@ func (b *vaultView) proxyDialog(e service.PasswordEntry, p model.ManagedBrowserP
 			proto.Set(h.Protocol)
 			b.touch()
 		}
-		ui.SelectNamed(mode, opts, b.proxyModeLabel).Label(b.T("browserFormProxySectionModes")).Disabled(b.busy).OnChange(b.touch).Style(s.Width(s.Fill))
+		kit.DialogSelect(mode, opts, b.proxyModeLabel).Label(b.T("browserFormProxySectionModes")).Disabled(b.busy).OnChange(b.touch).Style(s.Width(s.Fill))
 		b.proxyCandidates(e.ID, mode, host, num, proto, selectHint)
 		b.proxyHints(selectHint)
 		ui.Show(func() bool { return mode.Get() == model.BrowserProxyModeCustom }, func() {
@@ -162,7 +162,7 @@ func (b *vaultView) proxyFields(host, port, protocol *ui.Signal[string]) {
 	ui.Dynamic(func() {
 		private := b.mask.Get()
 		ui.Row().Style(line).Children(func() {
-			ui.SelectNamed(protocol, []string{model.OutboundProxyProtocolHTTP, model.OutboundProxyProtocolSOCKS5}, strings.ToUpper).Disabled(b.busy)
+			kit.DialogSelect(protocol, []string{model.OutboundProxyProtocolHTTP, model.OutboundProxyProtocolSOCKS5}, strings.ToUpper).Disabled(b.busy)
 			ui.TextInput(host).Password(private).Label(b.T("browserProxyCustomHost")).Placeholder(b.T("browserProxyCustomHost")).OnChange(b.touch).Style(stretch).Disabled(b.busy)
 			ui.TextInput(port).Password(private).Label(b.T("browserProxyCustomPort")).Placeholder(b.T("browserProxyCustomPort")).OnChange(b.touch).Style(s.Width(86)).Disabled(b.busy)
 		})
@@ -202,7 +202,7 @@ func (b *vaultView) proxyHints(choose func(model.LocalProxyHint)) {
 			labels[k] = name
 		}
 		selected := ui.NewSignal("")
-		ui.SelectNamed(selected, keys, func(k string) string { return labels[k] }).Label(labels[""]).Style(s.Width(s.Fill)).Disabled(b.busy).OnChange(func() {
+		kit.DialogSelect(selected, keys, func(k string) string { return labels[k] }).Label(labels[""]).Style(s.Width(s.Fill)).Disabled(b.busy).OnChange(func() {
 			if i, err := strconv.Atoi(selected.Peek()); err == nil {
 				choose(list[i])
 				selected.Set("")

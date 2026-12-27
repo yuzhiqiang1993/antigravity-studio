@@ -8,38 +8,60 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// DialogSpec 描述与 StudioDialogScaffold 对齐的浮岛弹窗契约。
+// DialogSpec 描述原生弹窗共用的标题栏、尺寸与操作区。
 type DialogSpec struct {
 	Title         string
 	Subtitle      string
+	SubtitleView  func()
 	Icon          string
 	IconColor     s.Color
+	IconView      func()
 	Width         float32
 	MaxHeightFrac float32
 	HeaderExtra   func()
 	HideClose     bool
+	CloseDisabled func() bool
 	CloseLabel    string
 	OnClose       func()
 	FooterBetween bool
 }
 
 var (
-	dialogEase      = ui.CubicBezier(0, 0, .2, 1)
-	dialogFeedback  = ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: dialogEase}})
-	DialogCardStyle = s.Of(s.Width(s.Fill), s.Padding(12, 14), s.Gap(10), s.Radius(12), s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border.Alpha(.65)), s.Background(func() s.Color { return Colors().Surface }))
-	DialogSoftCardStyle = s.Of(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Radius(10), s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border.Alpha(.55)), s.Background(func() s.Color { return Colors().Variant.Alpha(.48) }))
-	dialogOutlineBtnStyle = s.Of(s.Height(32), s.Padding(0, 12), s.Gap(6), s.Radius(8), s.FontSize(12), s.FontWeight(s.Medium),
-		s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.8)), s.Background(s.Transparent), s.TextColor(s.Palette.Text),
-		s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.BorderStrong)),
-		s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.5)), dialogFeedback)
-	dialogPrimaryBtnStyle = s.Of(s.Height(32), s.Padding(0, 14), s.Gap(6), s.Radius(8), s.FontSize(12), s.FontWeight(s.Semibold),
-		PrimaryFillStyle(), s.Cursor(s.CursorPointer), s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.5)), dialogFeedback)
-	dialogDangerBtnStyle = s.Of(s.Height(32), s.Padding(0, 14), s.Gap(6), s.Radius(8), s.FontSize(12), s.FontWeight(s.Semibold),
-		DangerFillStyle(), s.Cursor(s.CursorPointer),
-		s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.5)), dialogFeedback)
+	// 已有内边距的表单直接使用 DialogHeading 和 DialogActions。
+	DialogInset   = s.Of(s.Padding(20, 24), s.Gap(16))
+	DialogActions = s.Of(s.Width(s.Fill), s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.Justify(s.End),
+		s.Gap(8), s.PaddingTop(14), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.55)))
+	DialogCardStyle = s.Of(s.Width(s.Fill), s.Padding(12, 14), s.Gap(10), s.Radius(12),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.55)), s.Background(func() s.Color { return Colors().Surface }))
+	DialogSoftCardStyle = s.Of(s.Width(s.Fill), s.Padding(12, 14), s.Gap(8), s.Radius(12),
+		s.Background(func() s.Color { return Colors().Variant.Alpha(.62) }))
+	DialogButtonStyle = s.Of(s.Height(34), s.Padding(0, 14), s.Gap(6), s.Radius(9), s.FontSize(13), s.FontWeight(s.Medium),
+		s.Cursor(s.CursorPointer), s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.5)), feedback)
+	DialogOutlineStyle = s.Of(DialogButtonStyle, s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.8)),
+		s.Background(func() s.Color { return Colors().Surface }), s.TextColor(s.Palette.Text),
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.BorderStrong)))
+	DialogPrimaryStyle   = s.Of(DialogButtonStyle, s.FontWeight(s.Semibold), PrimaryFillStyle())
+	dialogDangerBtnStyle = s.Of(DialogButtonStyle, s.FontWeight(s.Semibold), DangerFillStyle())
+	dialogQuietStyle     = s.Of(DialogButtonStyle, s.Height(30), s.Padding(0, 9), s.TextColor(s.Palette.TextMuted),
+		s.Hover(s.Background(s.Palette.Accent.Alpha(.09)), s.TextColor(s.Palette.Text)))
 )
+
+// 主窗口只模糊工作区一次。子弹窗关闭时保留父弹窗下的模糊，最后一层卸载后恢复。
+var dialogDepth = make(map[*ui.Context]*ui.Signal[int])
+
+func BindDialogBlur(frame ui.Element) {
+	c := ui.Current()
+	depth := ui.NewSignal(0)
+	dialogDepth[c] = depth
+	ui.OnCleanup(func() { delete(dialogDepth, c) })
+	blur := ui.AnimateTo(func() float32 {
+		if depth.Get() > 0 {
+			return 9
+		}
+		return 0
+	}, ui.Animation{Duration: 180 * time.Millisecond, Ease: fast})
+	frame.Blur(func() float64 { return float64(blur.Get()) })
+}
 
 // DialogBannerStyle 生成按语义色着色的提示引导卡片样式。
 func DialogBannerStyle(tone s.Color) s.Attr {
@@ -56,79 +78,119 @@ func DialogMaxHeight(fraction float32) s.Attr {
 	})
 }
 
-// StyleDialogPanel 为弹窗面板应用 StudioDialogScaffold 的 24px 浮岛圆角、边框、阴影和进场动效。
+// StyleDialogPanel 统一面板外观和生命周期，尺寸仍由各模块按内容指定。
 func StyleDialogPanel(panel ui.Element, title string, width, maxHeightFrac float32) ui.Element {
+	c := ui.Current()
+	if depth := dialogDepth[c]; depth != nil {
+		ui.Watch(func() bool { return !c.Preferences().ReduceTransparency }, func(enabled, _ bool) {
+			if enabled {
+				depth.Set(depth.Peek() + 1)
+				ui.OnCleanup(func() { depth.Set(depth.Peek() - 1) })
+			}
+		})
+	}
 	w := cmp.Or(width, float32(500))
 	frac := cmp.Or(maxHeightFrac, float32(.88))
 	return panel.Label(title).Style(
-		s.Width(w), s.MaxWidth(s.Percent(92)), DialogMaxHeight(frac),
-		s.Padding(0), s.Gap(0), s.Radius(24), s.Overflow(s.Clip), s.FontSize(13),
-		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Background(func() s.Color { return Colors().High }),
-		s.Shadow(s.BoxShadow{Y: 25, Blur: 50, Spread: -12, Color: s.RGBA(0, 0, 0, .28)}),
+		s.Width(w), s.MinWidth(0), s.MaxWidth(s.Percent(92)), DialogMaxHeight(frac),
+		s.Padding(0), s.Gap(0), s.Radius(20), s.Overflow(s.Clip), s.FontSize(13), s.TextColor(s.Palette.Text),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.65)),
+		s.Background(func() s.Color {
+			c := Colors()
+			if ui.Current().Theme().Dark {
+				return c.Card.Mix(c.High, .42)
+			}
+			return c.Surface
+		}),
+		s.Shadow(s.BoxShadow{Y: 18, Blur: 48, Spread: -10, Color: s.RGBA(5, 15, 32, .27)},
+			s.BoxShadow{Y: 3, Blur: 10, Spread: -2, Color: s.RGBA(5, 15, 32, .09)}),
 		DialogMotion(),
 	)
 }
 
-// DialogScaffold 渲染标准三段式弹窗：固定 Header + 无滚动条滚动 Body + 可选固定 Footer。
+// 细滚动条只在内容溢出时提示还有更多选项。
+var DialogScrollbar = ui.ScrollbarStyle{
+	TrackWidth: 8, ThumbWidth: 3, Thumb: s.Palette.TextMuted.Alpha(.36),
+	Hover: s.Palette.TextMuted.Alpha(.62), Active: s.Palette.TextMuted,
+}
+
+// DialogScaffold 固定标题栏与操作区，只滚动中间内容。
 func DialogScaffold(panel ui.Element, spec DialogSpec, body func(), footer func()) {
 	StyleDialogPanel(panel, spec.Title, spec.Width, spec.MaxHeightFrac)
 	DialogHeader(spec)
-	padBottom := float32(8)
+	padBottom := float32(16)
 	if footer == nil {
 		padBottom = 24
 	}
-	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(14),
+	ui.ScrollView().ScrollbarStyle(DialogScrollbar).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(14),
 		s.Padding(0, 24, padBottom, 24)).Children(body)
 	if footer != nil {
-		align := s.End
-		if spec.FooterBetween {
-			align = s.SpaceBetween
-		}
-		ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Justify(align),
-			s.Gap(8), s.Padding(14, 24, 22, 24)).Children(footer)
+		DialogFooter(spec.FooterBetween, footer)
 	}
 }
 
-// DialogHeader 渲染标准弹窗顶栏（36×36 图标盒 + 标题/副标题 + 附加项 + 关闭按钮）。
+func DialogFooter(between bool, content func()) {
+	ui.Row().Style(DialogActions, s.Padding(14, 24, 16), s.When(between, s.Justify(s.SpaceBetween))).Children(content)
+}
+
+// DialogHeader 用于滚动区占满面板宽度的弹窗。
 func DialogHeader(spec DialogSpec) {
+	DialogHeading(spec).Style(s.Padding(20, 24, 16))
+}
+
+func DialogHeading(spec DialogSpec) ui.Element {
 	iconColor := spec.IconColor
 	if !iconColor.IsSet() {
 		iconColor = s.Palette.Accent
 	}
-	ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Gap(12), s.Padding(22, 24, 14, 24)).Children(func() {
-		if spec.Icon != "" {
-			ui.Box().Style(s.Size(36), s.NoShrink(true), s.Radius(8), s.Align(s.Center), s.Justify(s.Center),
-				s.BorderWidth(1), s.BorderColor(iconColor.Alpha(.22)), s.Background(iconColor.Alpha(.10)),
-				s.TextColor(iconColor)).Children(func() { Icon(spec.Icon, 18) })
+	return ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Gap(12)).Children(func() {
+		if spec.Icon != "" || spec.IconView != nil {
+			ui.Box().Style(s.Size(36), s.NoShrink(true), s.Radius(11), s.Align(s.Center), s.Justify(s.Center),
+				s.Background(iconColor.Alpha(.10)), s.TextColor(iconColor)).Children(func() {
+				if spec.IconView != nil {
+					spec.IconView()
+				} else {
+					Icon(spec.Icon, 19)
+				}
+			})
 		}
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 			if spec.Title != "" {
-				ui.Text(spec.Title).Style(s.FontSize(16), s.FontWeight(s.Bold), s.SingleLine(true)).TooltipTruncated()
+				ui.Text(spec.Title).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.MaxLines(2), s.BreakAll(true)).TooltipTruncated()
 			}
-			if spec.Subtitle != "" {
-				ui.Text(spec.Subtitle).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.MaxLines(3)).Tooltip(spec.Subtitle)
+			if spec.SubtitleView != nil {
+				spec.SubtitleView()
+			} else if spec.Subtitle != "" {
+				ui.Text(spec.Subtitle).Style(s.FontSize(13), s.LineHeight(1.4), s.TextColor(s.Palette.TextMuted), s.MaxLines(3)).TooltipTruncated()
 			}
 		})
 		if spec.HeaderExtra != nil {
 			spec.HeaderExtra()
 		}
 		if !spec.HideClose && spec.OnClose != nil {
-			IconButton("x", cmp.Or(spec.CloseLabel, "Close"), spec.OnClose).Style(
-				s.Size(32), s.Radius(6), s.TextColor(s.Palette.TextMuted),
-				s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)), dialogFeedback)
+			closeButton := IconButton("x", cmp.Or(spec.CloseLabel, "Close"), spec.OnClose).Style(
+				s.NoShrink(true), s.TextColor(s.Palette.TextMuted),
+				s.Hover(s.Background(s.Palette.Text.Alpha(.07)), s.TextColor(s.Palette.Text)))
+			if spec.CloseDisabled != nil {
+				closeButton.Disabled(spec.CloseDisabled)
+			}
 		}
 	})
 }
 
+// DialogQuietButton 用于列表行、标题栏等处的辅助操作。
+func DialogQuietButton(label, icon string, onClick func()) ui.Element {
+	return dialogButton(label, icon, dialogQuietStyle, onClick)
+}
+
 // DialogOutlineButton 渲染弹窗描边次要按钮。
 func DialogOutlineButton(label, icon string, onClick func()) ui.Element {
-	return dialogButton(label, icon, dialogOutlineBtnStyle, onClick)
+	return dialogButton(label, icon, DialogOutlineStyle, onClick)
 }
 
 // DialogPrimaryButton 渲染弹窗主色操作按钮。
 func DialogPrimaryButton(label, icon string, onClick func()) ui.Element {
-	return dialogButton(label, icon, dialogPrimaryBtnStyle, onClick)
+	return dialogButton(label, icon, DialogPrimaryStyle, onClick)
 }
 
 // DialogDangerButton 渲染弹窗危险操作按钮。
@@ -137,24 +199,24 @@ func DialogDangerButton(label, icon string, onClick func()) ui.Element {
 }
 
 func dialogButton(label, icon string, st s.Attr, onClick func()) ui.Element {
-	return ui.ButtonBase().Label(label).Style(st).OnClick(onClick).Children(func() {
+	return ui.ButtonBase().Label(label).Style(st, s.MaxWidth(s.Fill)).OnClick(onClick).Children(func() {
 		if icon != "" {
 			Icon(icon, 14)
 		}
-		ui.Text(label).Style(s.SingleLine(true))
+		ui.Text(label).Style(s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 	})
 }
 
 // DialogLabelButton 渲染支持动态文案的弹窗按钮。
 func DialogLabelButton(label func() string, icon string, primary bool, onClick func()) ui.Element {
-	st := dialogOutlineBtnStyle
+	st := DialogOutlineStyle
 	if primary {
-		st = dialogPrimaryBtnStyle
+		st = DialogPrimaryStyle
 	}
-	return ui.ButtonBase().Label(label).Style(st).OnClick(onClick).Children(func() {
+	return ui.ButtonBase().Label(label).Style(st, s.MaxWidth(s.Fill)).OnClick(onClick).Children(func() {
 		if icon != "" {
 			Icon(icon, 14)
 		}
-		ui.Text(label).Style(s.SingleLine(true))
+		ui.Text(label).Style(s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 	})
 }

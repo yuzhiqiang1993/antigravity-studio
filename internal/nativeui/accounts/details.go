@@ -317,7 +317,7 @@ func (v *page) debug(e *entry) {
 						}
 					}
 				}
-				ui.SelectNamed(modelID, options, func(id string) string {
+				kit.DialogSelect(modelID, options, func(id string) string {
 					if id == "" {
 						return v.T("accountsDebugApiAutoModel")
 					}

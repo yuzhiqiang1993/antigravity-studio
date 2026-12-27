@@ -113,8 +113,8 @@ func (d *dashboard) draft(v *snapshot, key, hint string) *priceDraft {
 
 func (d *dashboard) ruleDialog(v *snapshot, panel ui.Element) {
 	title := d.T("usagePricingOverridesTitle")
-	panel.Label(title).Style(kit.DialogMotion(), s.Width(640), s.MaxWidth(s.Percent(96)), s.Height(460), s.MaxHeight(s.Percent(90)), s.Radius(24), s.Padding(24), s.Gap(12))
-	d.dialogTitle(title, d.T("usagePricingOverridesDesc"), func() { kit.Icon("sliders-horizontal", 18) }, func() { d.rules.Set(nil) })
+	kit.StyleDialogPanel(panel, title, 640, .90).Style(kit.DialogInset, s.Height(460))
+	kit.DialogHeading(kit.DialogSpec{Title: title, Subtitle: d.T("usagePricingOverridesDesc"), Icon: "sliders-horizontal", CloseLabel: d.T("commonClose"), OnClose: func() { d.rules.Set(nil) }})
 	keys := slices.Sorted(maps.Keys(v.prices))
 	search := ui.NewSignal("")
 	ui.SearchField(search).Placeholder(d.T("usageModelSearchPlaceholder"))
@@ -148,9 +148,8 @@ func (d *dashboard) ruleDialog(v *snapshot, panel ui.Element) {
 			})
 		})
 	}).RowHeight(40).Label(title).Style(s.Grow(1)).Scrollbars(false)
-	row(func() {
-		kit.Spacer()
-		ui.Button(d.T("commonClose")).OnClick(func() { d.rules.Set(nil) })
+	ui.Row().Style(kit.DialogActions).Children(func() {
+		ui.Button(d.T("commonClose")).Style(kit.DialogOutlineStyle).OnClick(func() { d.rules.Set(nil) })
 	})
 }
 
@@ -198,8 +197,8 @@ func customRates(rates [5]string) (*model.ModelPricingOverride, string) {
 func (d *dashboard) priceDialog(e *priceEditor, panel ui.Element) {
 	title := d.T("usagePricingDialogTitle")
 	size := ui.Current().Size()
-	panel.Label(title).Style(kit.DialogMotion(), s.Width(560), s.MaxWidth(s.Percent(96)), s.MaxHeight(s.Percent(94)), s.Padding(24), s.Gap(14), s.Radius(24), s.FontSize(12))
-	d.dialogTitle(title, d.T("usagePricingDialogSubtitle"), func() { kit.Icon("dollar-sign", 18) }, func() { d.edit.Set(nil) })
+	kit.StyleDialogPanel(panel, title, 560, .94).Style(kit.DialogInset)
+	kit.DialogHeading(kit.DialogSpec{Title: title, Subtitle: d.T("usagePricingDialogSubtitle"), Icon: "dollar-sign", CloseLabel: d.T("commonClose"), OnClose: func() { d.edit.Set(nil) }})
 	ui.Column().Scrollbars(false).Style(s.Gap(14), s.Overflow(s.Scroll), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Padding(10, 14), s.Gap(4), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface)).Children(func() {
 			row(func() {
@@ -263,15 +262,15 @@ func (d *dashboard) priceScopes(e *priceEditor) {
 
 func (d *dashboard) priceActions(e *priceEditor, f *priceDraft) {
 	busy := func() bool { return d.Busy("usage.price") }
-	row(func() {
+	ui.Row().Style(kit.DialogActions).Children(func() {
 		if f.exists {
 			ui.Button(d.T("usagePricingResetDefault")).Style(beforeIcon).Children(func() { kit.Icon("rotate-ccw", 13) }).Disabled(busy).OnClick(func() {
 				d.Confirm(d.T("usagePricingResetDefault"), d.Mask(f.key)+"\n"+d.T("usagePricingDialogSubtitle"), func() { d.savePrice(e, f, nil) })
 			})
 		}
 		kit.Spacer()
-		ui.Button(d.T("commonCancel")).Disabled(busy).OnClick(func() { d.edit.Set(nil) })
-		ui.PrimaryButton(d.T("usagePricingSaveApply")).Disabled(func() bool { return busy() || f.key == "" }).OnClick(func() {
+		ui.Button(d.T("commonCancel")).Style(kit.DialogOutlineStyle).Disabled(busy).OnClick(func() { d.edit.Set(nil) })
+		ui.PrimaryButton(d.T("usagePricingSaveApply")).Style(kit.DialogPrimaryStyle).Disabled(func() bool { return busy() || f.key == "" }).OnClick(func() {
 			payload, problem := f.payload()
 			if problem != "" {
 				f.problem.Set(d.T(problem))

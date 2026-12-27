@@ -111,14 +111,7 @@ func note(icon, text string, color s.Color) {
 }
 
 func dialogHeader(icon, title, subtitle string, open *ui.Signal[bool], closeLabel string) {
-	ui.Row().Style(s.Gap(12), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		iconBox(icon, 36, 20)
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text(title).Style(s.FontSize(16), s.FontWeight(s.Bold))
-			ui.Text(subtitle).Style(caption, s.LineHeight(1.375), s.MaxLines(3))
-		})
-		kit.IconButton("x", closeLabel, func() { open.Set(false) })
-	})
+	kit.DialogHeading(kit.DialogSpec{Title: title, Subtitle: subtitle, Icon: icon, CloseLabel: closeLabel, OnClose: func() { open.Set(false) }})
 }
 
 func toggle(value *ui.Signal[bool], title string, wide bool, disabled func() bool, change func()) {

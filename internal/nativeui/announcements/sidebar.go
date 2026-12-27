@@ -178,7 +178,7 @@ func (b *inbox) important(active func() bool) {
 		shown = pending[0]
 		visible.Set(true)
 	})
-	ui.DialogBase(visible, func(backdrop, panel ui.Element) {
-		b.reminder(shown, backdrop, panel, closePopup)
+	ui.Dialog(visible, func(panel ui.Element) {
+		b.reminder(shown, panel, closePopup)
 	})
 }

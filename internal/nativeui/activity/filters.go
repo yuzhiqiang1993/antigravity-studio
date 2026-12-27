@@ -17,13 +17,8 @@ const minute = "15:04"
 
 func (a *screen) dateDialog(panel ui.Element) {
 	title := a.T("studioDateRangeTitle")
-	panel.Label(title).Style(s.Width(480), s.Padding(24), s.Radius(24), s.Gap(16), s.FontSize(12), s.Background(surfaceVariant(0)))
-	ui.Row().Style(line).Children(func() {
-		kit.Icon("calendar", 18).Style(s.TextColor(kit.TitleColor))
-		kit.Heading(title)
-		kit.Spacer()
-		kit.IconButton("x", a.T("commonClose"), func() { a.dates.Set(false) })
-	})
+	kit.StyleDialogPanel(panel, title, 480, .88).Style(kit.DialogInset)
+	kit.DialogHeading(kit.DialogSpec{Title: title, Icon: "calendar", CloseLabel: a.T("commonClose"), OnClose: func() { a.dates.Set(false) }})
 	now := time.Now()
 	from, to, follow := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()), now, true
 	if r := a.query.Peek().CustomRange; r != nil {
@@ -46,10 +41,9 @@ func (a *screen) dateDialog(panel ui.Element) {
 	kit.Muted(a.T("activityRetentionHint"))
 	problem := ui.NewSignal("")
 	ui.Show(func() bool { return problem.Get() != "" }, func() { ui.Text(problem).Style(s.TextColor(s.Palette.Danger)) })
-	kit.Toolbar(func() {
-		kit.Spacer()
-		ui.Button(a.T("commonCancel")).Style(dialogAction).OnClick(func() { a.dates.Set(false) })
-		ui.PrimaryButton(a.T("commonApply")).Style(dialogPrimary).OnClick(func() {
+	ui.Row().Style(kit.DialogActions).Children(func() {
+		ui.Button(a.T("commonCancel")).Style(kit.DialogOutlineStyle).OnClick(func() { a.dates.Set(false) })
+		ui.PrimaryButton(a.T("commonApply")).Style(kit.DialogPrimaryStyle).OnClick(func() {
 			lo, hi := start.Peek().Truncate(time.Minute), end.Peek().Truncate(time.Minute)
 			if lo.After(time.Now()) {
 				problem.Set(a.T("studioDateRangeStartInFuture"))
@@ -190,20 +184,15 @@ func (a *screen) facetLabel(dim string, f model.ActivityFilterFacet) string {
 
 func (a *screen) filterDialog(panel ui.Element) {
 	title := a.T("activityFilterTitle")
-	dialogLayout(panel.Label(title), 800, 670)
-	ui.Row().Style(line, s.NoShrink(true)).Children(func() {
-		ui.Box().Style(s.Width(36), s.Height(36), s.Radius(8), s.BorderWidth(1), s.Align(s.Center), s.Justify(s.Center), active).Children(func() { kit.Icon("funnel", 18) })
-		ui.Column().Style(s.Grow(1), s.Gap(3)).Children(func() {
-			kit.Heading(title)
-			ui.Text(func() string {
-				if page := a.data.Get(); page != nil {
-					return a.T("activityFilterMatching", "matching", strconv.Itoa(page.Total), "total", strconv.Itoa(page.Statistics.TotalCount))
-				}
-				return ""
-			}).Style(kit.MutedStyle)
-		})
-		kit.IconButton("x", a.T("commonClose"), func() { a.filters.Set(false) })
-	})
+	kit.StyleDialogPanel(panel, title, 800, .88).Style(kit.DialogInset, s.Height(670))
+	kit.DialogHeading(kit.DialogSpec{Title: title, Icon: "funnel", CloseLabel: a.T("commonClose"), OnClose: func() { a.filters.Set(false) }, SubtitleView: func() {
+		ui.Text(func() string {
+			if page := a.data.Get(); page != nil {
+				return a.T("activityFilterMatching", "matching", strconv.Itoa(page.Total), "total", strconv.Itoa(page.Statistics.TotalCount))
+			}
+			return ""
+		}).Style(s.TextColor(s.Palette.TextMuted))
+	}})
 	facets := ui.NewSignal[*model.ActivityFilterFacets](nil)
 	failed := ui.NewSignal(false)
 	q, svc := *a.query.Peek(), a.Svc
@@ -235,7 +224,7 @@ func (a *screen) filterDialog(panel ui.Element) {
 		}
 		if facets.Get() == nil {
 			kit.Spacer()
-			ui.Button(a.T("commonCancel")).Style(dialogAction).OnClick(func() { a.filters.Set(false) })
+			ui.Button(a.T("commonCancel")).Style(kit.DialogOutlineStyle).OnClick(func() { a.filters.Set(false) })
 		}
 	})
 }
@@ -299,7 +288,7 @@ func (a *screen) filterBody(q model.ActivityQuery, f *model.ActivityFilterFacets
 		})
 	})
 	a.selectedFacets(all)
-	kit.Toolbar(func() {
+	ui.Row().Style(kit.DialogActions).Children(func() {
 		ui.Text(func() string {
 			total := 0
 			for _, items := range all {
@@ -319,8 +308,8 @@ func (a *screen) filterBody(q model.ActivityQuery, f *model.ActivityFilterFacets
 			}
 			core.Set(false)
 		})
-		ui.Button(a.T("commonCancel")).Style(dialogAction).OnClick(func() { a.filters.Set(false) })
-		ui.PrimaryButton(a.T("commonApply")).Style(dialogPrimary).OnClick(func() {
+		ui.Button(a.T("commonCancel")).Style(kit.DialogOutlineStyle).OnClick(func() { a.filters.Set(false) })
+		ui.PrimaryButton(a.T("commonApply")).Style(kit.DialogPrimaryStyle).OnClick(func() {
 			for i, d := range groups {
 				*d.selected = nil
 				for _, it := range all[i] {

@@ -62,9 +62,7 @@ func (v *screen) button(key string, look s.Attr, busy string, click, icon func()
 	if busy == "updates.releases" {
 		disabled = v.releasesDisabled
 	}
-	button := ui.ButtonBase().Label(label).OnClick(click).Disabled(disabled).Style(s.Cursor(s.CursorPointer), s.MinHeight(32), s.MaxWidth(s.Fill),
-		s.Padding(0, 12), s.Gap(6), s.FontSize(12), s.FontWeight(s.Semibold), s.Radius(8), feedback, look,
-		s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.4)))
+	button := ui.ButtonBase().Label(label).OnClick(click).Disabled(disabled).Style(kit.DialogButtonStyle, s.MaxWidth(s.Fill), look)
 	return button.Children(func() {
 		if busy != "" {
 			ui.Show(func() bool { return v.Busy(busy) || busy == autoKey && v.leaving.Get() }, func() {

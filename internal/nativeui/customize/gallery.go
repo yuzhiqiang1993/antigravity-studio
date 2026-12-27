@@ -257,7 +257,7 @@ func (g *gallery) view() {
 				}
 			}
 		}, func() {
-			kit.DialogPrimaryButton(g.T("commonClose"), "", closeDialog)
+			kit.DialogOutlineButton(g.T("commonClose"), "", closeDialog)
 		})
 	})
 }

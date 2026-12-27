@@ -82,7 +82,7 @@ func (d *dashboard) hudDialog(panel ui.Element) {
 		CloseLabel: d.T("commonClose"),
 		OnClose:    closeDialog,
 		HeaderExtra: func() {
-			kit.DialogOutlineButton(d.T("composerHudRefreshStatus"), "refresh-cw", d.loadCDP).Style(s.Height(28), s.Padding(0, 10), s.FontSize(11.5))
+			kit.DialogQuietButton(d.T("composerHudRefreshStatus"), "refresh-cw", d.loadCDP).Disabled(func() bool { return d.Busy("cdpAction") })
 		},
 	})
 	section := ui.NewSignal(0)
@@ -108,11 +108,11 @@ func (d *dashboard) hudDialog(panel ui.Element) {
 		})
 	}
 	load()
-	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(12), s.Padding(0, 24, 22, 24)).Children(func() {
-		kit.Segmented(section, d.T("composerHudDialogHostsSection"), d.T("composerHudDialogPrefsSection"), d.T("composerHudOptimizeSettingsBtn"), d.T("composerHudPetTuneTitle")).FillEqually().Label(title)
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(14), s.Padding(0, 24, 16, 24)).Children(func() {
+		kit.Segmented(section, d.T("composerHudDialogHostsSection"), d.T("composerHudDialogPrefsSection"), d.T("composerHudOptimizeSettingsBtn"), d.T("composerHudPetTuneTitle")).FillEqually().Label(title).Style(s.FontSize(13))
 		motion := kit.TabMotion(section.Get)
 		ui.Show(func() bool { return section.Get() == 0 }, func() {
-			ui.ScrollView().Scrollbars(false).Style(motion, s.MaxHeight(410), s.Gap(12)).Children(d.hostEnhancements)
+			ui.ScrollView().Scrollbars(false).Style(motion, s.MaxHeight(410), s.MinHeight(0), s.Gap(4)).Children(d.hostEnhancements)
 		})
 		ui.Show(failed, func() { d.failure(load) })
 		ui.DynamicOn(value.Get, func(pref *preferences) {
@@ -143,13 +143,13 @@ func (d *dashboard) hostEnhancements() {
 			canStart = canStart || item.State == model.HostCDPStateReady
 			canStop = canStop || item.IsInjected || item.State == model.HostCDPStateInjected
 			d.enhancementRow(k, item)
+			ui.Divider()
 		}
-		ui.Divider()
-		kit.Toolbar(func() {
-			ui.Button(d.T("composerHudInjectAllBtn")).Disabled(func() bool { return !canStart || d.Busy("cdpAction") }).OnClick(func() { d.cdpAction("all", "inject") })
-			ui.Button(d.T("composerHudStopAllBtn")).Disabled(func() bool { return !canStop || d.Busy("cdpAction") }).OnClick(func() {
-				d.Confirm(d.T("composerHudStopAllBtn"), d.T("composerHudManualStopHint"), func() { d.cdpAction("all", "stop") })
-			})
+		ui.Row().Style(kit.ToolbarStyle, s.PaddingTop(5)).Children(func() {
+			kit.DialogQuietButton(d.T("composerHudInjectAllBtn"), "circle-check", func() { d.cdpAction("all", "inject") }).Disabled(func() bool { return !canStart || d.Busy("cdpAction") })
+			kit.DialogQuietButton(d.T("composerHudStopAllBtn"), "square", func() {
+				d.ConfirmDanger(d.T("composerHudStopAllBtn"), d.T("composerHudManualStopHint"), d.T("composerHudStopAllBtn"), func() { d.cdpAction("all", "stop") })
+			}).Disabled(func() bool { return !canStop || d.Busy("cdpAction") })
 		})
 	})
 }
@@ -160,24 +160,32 @@ func (d *dashboard) enhancementRow(k string, h model.HostCDPStatus) {
 		model.HostCDPStateDebugDisabled: "composerHudStateDebugDisabled", model.HostCDPStateReady: "composerHudStateReady", model.HostCDPStateInjected: "composerHudStateInjected",
 	}
 	busy := func() bool { return d.Busy("cdpAction") }
-	kit.Toolbar(func() {
-		hostIcon(k, 18)
-		ui.Text(hostName(k)).Style(strong, s.Grow(1))
-		ui.Badge(d.T(cmp.Or(state[h.State], "commonUnknown")))
+	tone := s.Palette.TextMuted
+	if h.IsInjected || h.State == model.HostCDPStateInjected {
+		tone = s.Palette.Success
+	} else if h.State == model.HostCDPStateDebugDisabled {
+		tone = s.Palette.Warning
+	}
+	ui.Row().Style(kit.ToolbarStyle, s.Gap(12), s.Padding(8, 2)).Children(func() {
+		ui.Box().Style(s.Size(32), s.Align(s.Center), s.Justify(s.Center), s.Radius(9), s.Background(s.Palette.Text.Alpha(.045))).Children(func() { hostIcon(k, 18) })
+		ui.Column().Style(s.Grow(1), s.MinWidth(130), s.Gap(3)).Children(func() {
+			ui.Text(hostName(k)).Style(strong, s.FontSize(14))
+			ui.Text(d.T(cmp.Or(state[h.State], "commonUnknown"))).Style(s.TextColor(tone), s.FontSize(13))
+		})
 		switch {
 		case h.IsInjected || h.State == model.HostCDPStateInjected:
-			ui.Button(d.T("composerHudStopHostBtn")).Disabled(busy).OnClick(func() { d.cdpAction(k, "stop") })
+			ui.Button(d.T("composerHudStopHostBtn")).Style(kit.DialogOutlineStyle, s.Height(32), s.PaddingX(12)).Disabled(busy).OnClick(func() { d.cdpAction(k, "stop") })
 		case h.State == model.HostCDPStateReady:
-			ui.Button(d.T("composerHudInjectHostBtn")).Disabled(busy).OnClick(func() { d.cdpAction(k, "inject") })
+			ui.Button(d.T("composerHudInjectHostBtn")).Style(kit.DialogOutlineStyle, s.Height(32), s.PaddingX(12)).Disabled(busy).OnClick(func() { d.cdpAction(k, "inject") })
 		case k != model.HostTypeApp && h.IsInstalled && !h.DebugEnabled && !h.ArgvConfigured:
-			ui.Button(d.T("composerHudEnableDebugBtn")).Disabled(busy).OnClick(func() {
+			ui.Button(d.T("composerHudEnableDebugBtn")).Style(kit.DialogOutlineStyle, s.Height(32), s.PaddingX(12)).Disabled(busy).OnClick(func() {
 				d.Confirm(d.T("composerHudEnableDebugBtn")+" · "+hostName(k), d.T("composerHudEnableDebugTooltip"), func() { d.cdpAction(k, "debug") })
 			})
 		}
 		if h.NeedsRestart && h.IsRunning {
-			ui.Button(d.T("hostRestartToApplyBtn")).Disabled(d.checking).OnClick(func() { d.showHUD.Set(false); d.confirmProcess(k, "restart") })
+			ui.Button(d.T("hostRestartToApplyBtn")).Style(kit.DialogOutlineStyle, s.Height(32), s.PaddingX(12)).Disabled(d.checking).OnClick(func() { d.showHUD.Set(false); d.confirmProcess(k, "restart") })
 		}
-		ui.Button(d.T("composerHudClientPathBtn")).OnClick(func() {
+		kit.DialogQuietButton(d.T("composerHudClientPathBtn"), "sliders-horizontal", func() {
 			d.showHUD.Set(false)
 			d.configure(model.HostDetailedStatus{Type: k, InstallPath: d.hosts.Peek()[k].InstallPath})
 		})
@@ -228,10 +236,9 @@ func (d *dashboard) preferencePages(pref *preferences, section *ui.Signal[int]) 
 			})
 		})
 	})
-	kit.Toolbar(func() {
-		ui.Button(d.T("commonCancel")).OnClick(func() { d.showHUD.Set(false) })
-		kit.Spacer()
-		ui.PrimaryButton(d.T("composerHudOptimizeSaveBtn")).Disabled(func() bool { return d.Busy("hudSave") }).OnClick(func() {
+	ui.Row().Style(kit.DialogActions).Children(func() {
+		kit.DialogOutlineButton(d.T("commonCancel"), "", func() { d.showHUD.Set(false) })
+		ui.PrimaryButton(d.T("composerHudOptimizeSaveBtn")).Style(kit.DialogPrimaryStyle).Disabled(func() bool { return d.Busy("hudSave") }).OnClick(func() {
 			if len([]rune(draft.OptimizeCustomPrompt)) > model.PromptOptimizeCustomPromptMaxRunes {
 				d.Error(errors.New(d.T("composerHudOptimizeCustomPromptLabel") + " ≤ " + count(model.PromptOptimizeCustomPromptMaxRunes)))
 				return
@@ -292,12 +299,12 @@ func (d *dashboard) generalPreferences(cfg *model.ComposerHUDConfig) {
 		kit.Toolbar(func() {
 			kit.Muted(d.T("composerHudPoolFamily"))
 			family := ui.NewSignal(bar.PoolFamily)
-			ui.SelectNamed(family, []string{"", "both", "gemini", "claude"}, func(k string) string {
+			kit.DialogSelect(family, []string{"", "both", "gemini", "claude"}, func(k string) string {
 				return map[string]string{"": d.T("composerHudPoolFollow"), "both": d.T("composerHudPoolBothFamilies"), "gemini": "Gemini", "claude": "Claude"}[k]
 			}).Label(d.T("composerHudPoolFamily")).OnChange(func() { bar.PoolFamily = family.Peek() })
 			kit.Muted(d.T("composerHudPoolWindow"))
 			window := ui.NewSignal(bar.PoolWindow)
-			ui.SelectNamed(window, []string{"", model.QuotaWindowFiveHour, model.QuotaWindowWeekly}, func(k string) string {
+			kit.DialogSelect(window, []string{"", model.QuotaWindowFiveHour, model.QuotaWindowWeekly}, func(k string) string {
 				return map[string]string{"": d.T("composerHudPoolBoth"), model.QuotaWindowFiveHour: d.T("accountsPoolQuotaFiveHourLabel"), model.QuotaWindowWeekly: d.T("composerHudPoolWeek")}[k]
 			}).Label(d.T("composerHudPoolWindow")).OnChange(func() { bar.PoolWindow = window.Peek() })
 		})
@@ -333,6 +340,6 @@ func (d *dashboard) modelChoice(key string, value *string, options []model.Title
 	}
 	ui.Row().Style(s.Gap(12)).Children(func() {
 		ui.Text(d.T(key)).Style(line, s.Width(168))
-		ui.SelectNamed(selected, ids, func(id string) string { return labels[id] }).Label(d.T(key)).OnChange(func() { *value = selected.Peek() }).Style(s.Grow(1))
+		kit.DialogSelect(selected, ids, func(id string) string { return labels[id] }).Label(d.T(key)).OnChange(func() { *value = selected.Peek() }).Style(s.Grow(1))
 	})
 }

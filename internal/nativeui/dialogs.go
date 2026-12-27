@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"slices"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -11,7 +10,7 @@ import (
 )
 
 // 对话框独立于当前业务页面。关闭时保留下层列表滚动、筛选、表单草稿与焦点。
-func (w *window) dialogs(frame ui.Element) {
+func (w *window) dialogs() {
 	show := ui.NewSignal(w.modal.Peek() != nil)
 	ui.Watch(w.modal.Get, func(r, _ *route) { show.Set(r != nil) })
 	ui.Watch(show.Get, func(on, _ bool) {
@@ -22,20 +21,7 @@ func (w *window) dialogs(frame ui.Element) {
 		show.Set(true)
 		w.requestClose()
 	})
-	fade := ui.AnimateTo(func() float32 {
-		if show.Get() {
-			return 1
-		}
-		return 0
-	}, ui.Animation{Duration: 180 * time.Millisecond, Ease: decelerate})
-	frame.Blur(func() float64 {
-		if ui.Current().Preferences().ReduceTransparency {
-			return 0
-		}
-		return 16 * float64(fade.Get())
-	})
-	ui.DialogBase(show, func(back, panel ui.Element) {
-		back.Style(s.Background(s.LightDark(s.RGBA(15, 23, 42, .42), s.RGBA(8, 12, 22, .72))))
+	ui.Dialog(show, func(panel ui.Element) {
 		ui.DynamicOn(w.modal.Get, func(r *route) {
 			if r == nil {
 				return
@@ -67,7 +53,7 @@ func (w *window) requestClose() {
 }
 
 func (w *window) dialogPanel(p *kit.Page, r *route, panel ui.Element) {
-	width, title := 560, r.label
+	width, title := float32(560), r.label
 	switch r.id {
 	case "relay":
 		width = 1040
@@ -78,32 +64,25 @@ func (w *window) dialogPanel(p *kit.Page, r *route, panel ui.Element) {
 			title = "updateDialogTitle"
 		}
 	case "guide":
-		width = 580
+		width = 600
 		title = "welcomeGuideTitle"
 	}
-	frac := float32(.86)
-	if r.id == "guide" {
-		frac = .88
+	kit.StyleDialogPanel(panel, p.T(title), width, .88)
+	if r.id != "guide" {
+		panel.Style(kit.DialogInset, s.When(r.id == "relay", s.Height(s.Percent(86))))
 	}
-	panel.Label(p.T(title)).Style(s.Width(width), s.MaxWidth(s.Percent(92)), kit.DialogMaxHeight(frac),
-		s.Gap(12), s.When(r.id == "relay", s.Height(s.Percent(86))), s.Padding(20, 24, 24), s.When(r.id == "guide", s.Padding(20, 0, 0), s.Gap(0)), s.Radius(24), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Background(func() s.Color {
-			if r.id == "guide" {
-				return kit.Colors().Surface
-			}
-			return kit.Colors().High
-		}),
-		s.Shadow(s.BoxShadow{Y: 25, Blur: 50, Spread: -12, Color: s.RGBA(0, 0, 0, .28)}), kit.DialogMotion())
-	ui.Row().Style(s.Gap(12), s.Align(s.Center), s.NoShrink(true), s.When(r.id == "guide", s.Padding(0, 28))).Children(func() {
+	ui.DynamicOn(w.required.Get, func(required bool) {
+		spec := kit.DialogSpec{Title: p.T(title), Icon: r.icon, CloseLabel: p.T("commonClose"), HideClose: required, OnClose: w.requestClose}
 		if r.id == "guide" {
-			mark := ui.Box().Style(s.Size(36), s.NoShrink(true))
-			mark.Children(func() { brandMark(mark) })
-		} else if r.id != "updates" {
-			ui.Box().Style(s.Size(36), s.Radius(8), s.Background(s.Palette.Accent.Alpha(.10)), s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(.20)), s.TextColor(s.Palette.Accent), s.Align(s.Center), s.Justify(s.Center)).Children(func() { kit.Icon(r.icon, 18) })
+			spec.Subtitle = p.T("welcomeGuideTag")
+			spec.IconView = func() {
+				mark := ui.Box().Style(s.Size(28))
+				mark.Children(func() { brandMark(mark) })
+			}
+			kit.DialogHeader(spec)
+			return
 		}
-		ui.Text(p.T(title)).Style(s.FontWeight(s.Bold), s.FontSize(16), s.When(r.id == "guide", s.FontSize(19)))
-		kit.Spacer()
-		kit.IconButton("x", p.T("commonClose"), w.requestClose).Hidden(w.required)
+		kit.DialogHeading(spec)
 	})
 	r.view(p)
 }

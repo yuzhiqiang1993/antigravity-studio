@@ -94,12 +94,13 @@ func mount(svc *service.StudioService, bus *service.EventBus, privacy *atomic.Bo
 	w.observeActivation()
 	w.shortcuts()
 	frame := ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch))
+	kit.BindDialogBlur(frame)
 	frame.Children(func() {
 		w.sidebar()
 		area := ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Overflow(s.Clip))
 		area.Children(func() { w.workspace(area.Size()) })
 	})
-	w.dialogs(frame)
+	w.dialogs()
 }
 
 func (w *window) workspace(size ui.Reader[ui.Size]) {

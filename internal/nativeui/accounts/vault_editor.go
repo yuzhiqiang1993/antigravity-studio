@@ -172,7 +172,7 @@ func (b *vaultView) editorActions(e service.PasswordEntry, d *sheet, save func()
 	ui.Row().Style(line).Children(func() {
 		if e.ID != "" {
 			kit.DialogOutlineButton(b.T("commonDelete"), "trash-2", func() {
-				confirm.Confirm(b.T("commonDelete"), b.T("vaultDelete", "email", b.email(e.Email)), func() {
+				confirm.ConfirmDanger(b.T("commonDelete"), b.T("vaultDelete", "email", b.email(e.Email)), b.T("commonDelete"), func() {
 					if d.current() {
 						b.mutate(d, func() error { return b.book.Delete(e.ID) })
 					}
@@ -333,7 +333,7 @@ func (b *vaultView) profilePicker(e service.PasswordEntry, link *ui.Signal[bool]
 		ui.Text(b.T("vaultProfile")).Style(secondary)
 		ui.Show(func() bool { return profiles.Get() != nil }, func() {
 			o := profiles.Peek().options
-			ui.SelectNamed(selected, o.keys, func(k string) string {
+			kit.DialogSelect(selected, o.keys, func(k string) string {
 				if k == "" {
 					return label()
 				}

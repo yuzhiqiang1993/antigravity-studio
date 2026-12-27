@@ -160,7 +160,7 @@ func (c *controller) petDialog(panel ui.Element, cfg model.ComposerHUDConfig, p 
 		ui.Button(c.T("commonClose")).OnClick(c.dismiss)
 		return
 	}
-	panel.Label(c.T("composerHudPetDialogTitle")).Style(s.Width(436), dialogHeight(.9), s.Padding(0), s.Gap(0), s.Overflow(s.Clip), s.Background(surface))
+	panel.Label(c.T("composerHudPetDialogTitle")).Style(s.Width(436), kit.DialogMaxHeight(.9), s.Padding(0), s.Gap(0))
 	v := currentPet(cfg, slot)
 	defaults := currentPet(model.ComposerHUDConfig{}, slot)
 	d := petDraft{ui.NewSignal(float64(v.size)), ui.NewSignal(float64(v.speed)), ui.NewSignal(float64(v.low)), ui.NewSignal(float64(v.high)), ui.NewSignal(v.custom)}
@@ -168,14 +168,9 @@ func (c *controller) petDialog(panel ui.Element, cfg model.ComposerHUDConfig, p 
 	if !c.Private && p.ThemeName != "" {
 		detail = c.T("composerHudPetDialogThemeBadge", "name", c.safeText(p.ThemeName))
 	}
-	ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(16, 20, 14, 20), s.Gap(12), s.TextColor(white), ui.GradientFill(sea)).Children(func() {
-		ui.Row().Style(kit.ToolbarStyle, s.Wrap(false)).Children(func() {
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Basis(0), s.Gap(2)).Children(func() {
-				ui.Text(c.T("composerHudPetDialogTitle")).Style(s.SingleLine(true), s.FontWeight(s.Semibold), s.FontSize(14.5), s.LineHeight(1.375))
-				ui.Text(detail).Style(s.SingleLine(true), s.FontSize(11), s.LineHeight(1.5), s.TextColor(s.Hex("#e0f2fecc"))).Tooltip(detail)
-			})
-			c.petActions(d, v, defaults)
-		})
+	kit.DialogHeader(kit.DialogSpec{Title: c.T("composerHudPetDialogTitle"), Subtitle: detail, Icon: "sparkles",
+		HeaderExtra: func() { c.petActions(d, v, defaults) }})
+	ui.Column().Style(s.MarginX(20), s.Radius(12), s.Overflow(s.Clip), s.NoShrink(true), s.Padding(12), s.TextColor(white), ui.GradientFill(sea)).Children(func() {
 		ui.Dynamic(func() {
 			active, night := petSlot(p, ui.Current().Theme().Dark)
 			if active == nil {
@@ -234,7 +229,7 @@ func (c *controller) petActions(d petDraft, initial, defaults petValues) {
 	})
 	ui.Show(func() bool { return d.get() != defaults }, func() {
 		label := c.T("composerHudPetResetAll")
-		ui.ButtonBase().Label(label).Style(compact, s.Background(white.Alpha(.15)), s.TextColor(white), s.Hover(s.Background(white.Alpha(.25)))).Disabled(c.saving).OnClick(func() {
+		ui.ButtonBase().Label(label).Style(compact, s.TextColor(kit.TitleColor), s.Hover(s.Background(s.Palette.Accent.Alpha(.10)))).Disabled(c.saving).OnClick(func() {
 			c.Confirm(label, c.T("composerHudPetDialogTitle"), func() {
 				d.size.Set(100)
 				d.speed.Set(100)
@@ -254,7 +249,7 @@ func (c *controller) petActions(d petDraft, initial, defaults petValues) {
 		} else {
 			c.dismiss()
 		}
-	}).Disabled(c.saving).Style(s.Width(28), s.Height(28), s.TextColor(white), s.Background(white.Alpha(.10)), s.Hover(s.Background(white.Alpha(.20)), s.TextColor(white)), feedback)
+	}).Disabled(c.saving).Style(s.TextColor(s.Palette.TextMuted))
 }
 
 type petPreset struct {

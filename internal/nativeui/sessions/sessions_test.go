@@ -177,7 +177,7 @@ func TestNativeSelectionAndConfirmation(t *testing.T) {
 	click(v.count("sessionsBatchDeleteCount", 1))
 	v.trackLive([]model.ActiveSessionNodeState{{SessionID: "main-002::request", FlowPhase: model.PhaseStreamingBack}})
 	tt.Frame()
-	click(v.T("commonConfirm"))
+	click(v.count("sessionsBatchDeleteConfirmAction", 1))
 	if v.editStatus.Peek() != "" {
 		t.Fatal("确认后仍执行了过时的删除操作")
 	}

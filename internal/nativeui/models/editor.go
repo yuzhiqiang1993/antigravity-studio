@@ -24,6 +24,7 @@ type providerEditor struct {
 	step, category, filter     *ui.Signal[int]
 	search, find, message, raw *ui.Signal[string]
 	rows                       *ui.Signal[[]*choice]
+	modelScroll                *ui.ScrollState
 	loading                    *ui.Signal[bool]
 	testing                    *ui.Signal[int]
 	dirty, closed              bool
@@ -52,7 +53,7 @@ func (v *screen) openEditor(d *snapshot, initial *model.Provider) {
 	e := &providerEditor{screen: v, connection: newConnection(p), initial: initial, original: d.bindings[p.ID], id: p.ID, presets: d.presets,
 		step: ui.NewSignal(step), category: ui.NewSignal(0), filter: ui.NewSignal(0),
 		search: ui.NewSignal(""), find: ui.NewSignal(""), message: ui.NewSignal(""), raw: ui.NewSignal(""),
-		rows: ui.NewSignalFunc(rows, slices.Equal), loading: ui.NewSignal(false), testing: ui.NewSignal(0),
+		modelScroll: ui.NewScrollState(), rows: ui.NewSignalFunc(rows, slices.Equal), loading: ui.NewSignal(false), testing: ui.NewSignal(0),
 	}
 	v.editor.Set(e)
 }
@@ -80,17 +81,20 @@ func (e *providerEditor) render(panel ui.Element) {
 		title = e.T("providerEditTitle", "name", e.providerName(*e.initial))
 	}
 	win := ui.Current().Size()
-	dialogPanel(panel, title).Style(s.Padding(0), s.Gap(0), s.Dynamic(func() s.Attr {
-		bounds := win.Get()
-		return s.Of(s.Width(880), s.Height(min(650, max(240, bounds.Height*.92))))
+	// 连接表单按内容收起。模型列表按未筛选的行数定高，避免搜索时窗口跳动。
+	kit.StyleDialogPanel(panel, title, 880, .92).Style(s.Height(func() s.Length {
+		switch e.step.Get() {
+		case 1:
+			return s.Auto
+		case 2:
+			if len(e.rows.Get()) < 3 {
+				return s.Px(520)
+			}
+		}
+		return s.Px(670)
 	}))
-	ui.Row().Style(line, s.Padding(0, 22), s.Height(58), s.NoShrink(true), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.6))).Children(func() {
-		ui.Text(title).Style(fill, s.Basis(0), s.FontWeight(s.Bold), s.FontSize(16), s.SingleLine(true)).TooltipTruncated()
-		e.steps()
-		ui.Row().Style(fill, s.Basis(0), s.MinWidth(32), s.Justify(s.End)).Children(func() {
-			kit.IconButton("x", e.T("commonClose"), func() { e.editor.Set(nil) }).Style(ghost, s.Radius(99)).Disabled(e.saving)
-		})
-	})
+	kit.DialogHeading(kit.DialogSpec{Title: title, Icon: "layers", HeaderExtra: e.steps, CloseLabel: e.T("commonClose"), OnClose: func() { e.editor.Set(nil) }, CloseDisabled: e.saving}).
+		Style(s.Padding(16, 24), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.55)))
 	motion := kit.TabMotion(e.step.Get)
 	ui.DynamicOn(e.step.Get, func(step int) {
 		ui.Column().Style(motion, fill, s.MinHeight(0), s.Gap(14), s.Padding(16, 24), s.When(step == 2, s.Gap(10), s.Padding(14, 24)),
@@ -135,7 +139,7 @@ func (e *providerEditor) steps() {
 				Style(s.Disabled(s.Opacity(1)), s.Gap(6), s.Padding(4, 6), s.Radius(6), s.TextColor(s.Palette.TextMuted),
 					s.Hover(s.Background(s.Palette.SurfaceHover)), s.When(func() bool { return e.step.Get() == i }, s.TextColor(s.Palette.Accent), s.FontWeight(s.Semibold)),
 					feedback).Children(func() {
-				ui.Box().Style(center, s.Width(20), s.Height(20), s.Radius(99), s.FontSize(10), s.FontWeight(s.Bold), feedback, s.Dynamic(func() s.Attr {
+				ui.Box().Style(center, s.Width(20), s.Height(20), s.Radius(99), s.FontSize(13), s.FontWeight(s.Semibold), feedback, s.Dynamic(func() s.Attr {
 					c := kit.Colors()
 					if i < e.step.Get() {
 						return s.Of(s.Background(c.Container), s.TextColor(c.OnContainer), s.BorderWidth(1), s.BorderColor(c.Primary.Alpha(.3)))
@@ -153,7 +157,7 @@ func (e *providerEditor) steps() {
 						}
 					})
 				})
-				ui.Show(func() bool { return window.Get().Width >= 650 }, func() { ui.Text(labels[i]).Style(s.FontSize(12), s.MaxWidth(125), s.SingleLine(true)) })
+				ui.Show(func() bool { return window.Get().Width >= 650 }, func() { ui.Text(labels[i]).Style(s.FontSize(13), s.MaxWidth(125), s.SingleLine(true)) })
 			})
 		}
 	})
@@ -162,9 +166,8 @@ func (e *providerEditor) steps() {
 func (e *providerEditor) footer(step int) {
 	window := ui.Current().Size()
 	compact := func() bool { return window.Get().Width < 800 || window.Get().Height < 560 }
-	large := s.Of(s.Height(38), s.Padding(0, 16), s.FontSize(14), s.When(compact, s.Height(32), s.Padding(0, 9), s.FontSize(12)))
-	ui.Row().Style(kit.ToolbarStyle, s.Gap(10), s.Padding(9, 22), s.MinHeight(58), s.When(compact, s.MinHeight(48), s.Padding(7, 12), s.Gap(6)),
-		s.NoShrink(true), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.6))).Children(func() {
+	large := s.Of(kit.DialogButtonStyle, s.When(compact, s.Height(32), s.Padding(0, 9)))
+	ui.Row().Style(kit.DialogActions, s.Padding(14, 24, 16), s.When(compact, s.Padding(8, 14), s.Gap(6))).Children(func() {
 		if step > 1 || step == 1 && e.initial == nil {
 			ui.DynamicOn(compact, func(small bool) {
 				back := func() { e.goStep(step - 1) }
@@ -197,11 +200,11 @@ func (e *providerEditor) footer(step int) {
 					kit.IconButton("refresh-cw", e.T("modelsFetchModels"), e.fetch).Style(outline).Disabled(e.busy)
 					return
 				}
-				ui.Text(func() string { return e.T("providerFilterSelected", "count", strconv.Itoa(len(e.selected()))) }).Style(kit.MutedStyle, s.SingleLine(true))
+				ui.Text(func() string { return e.T("providerFilterSelected", "count", strconv.Itoa(len(e.selected()))) }).Style(dim, s.SingleLine(true))
 				action("refresh-cw", e.T("modelsFetchModels"), e.fetch).Style(large, outline).Disabled(e.busy)
 			})
 		}
-		action("", e.T("commonCancel"), func() { e.editor.Set(nil) }).Style(large, outline).Disabled(e.saving)
+		kit.DialogOutlineButton(e.T("commonCancel"), "", func() { e.editor.Set(nil) }).Style(large).Disabled(e.saving)
 		if step != 0 {
 			ui.Dynamic(func() {
 				icon, label, click := "", e.T("commonSave"), e.save
@@ -214,7 +217,7 @@ func (e *providerEditor) footer(step int) {
 						icon, label = "loader-circle", e.T("modelsFetchingModels")
 					}
 				}
-				action(icon, label, click).Style(large, primary, s.When(func() bool { return !compact() }, s.Padding(0, 20))).Disabled(e.busy)
+				action(icon, label, click).Style(large, primary).Disabled(e.busy)
 			})
 		}
 	})
@@ -504,7 +507,7 @@ func (e *providerEditor) save() {
 		}
 	}
 	if len(removed) > 0 {
-		e.Confirm(e.T("modelsDeleteModelConfirmTitle"), e.T("modelsRemoveModelMessage", "name", strings.Join(removed, e.T("modelsListSeparator"))), run)
+		e.ConfirmDanger(e.T("modelsDeleteModelConfirmTitle"), e.T("modelsRemoveModelMessage", "name", strings.Join(removed, e.T("modelsListSeparator"))), e.T("commonDelete"), run)
 		return
 	}
 	run()

@@ -339,20 +339,12 @@ func (w *waking) openQuick(m member) {
 
 func (w *waking) quickDialog(q *quickWake, panel ui.Element) {
 	title := w.T("accountsWakeSingleTitle")
-	panel.Label(title).Style(kit.DialogMotion(), s.Width(580), s.MaxWidth(s.Percent(94)), s.MaxHeight(s.Percent(92)), s.Padding(24), s.Radius(24), s.Gap(14), s.When(compact, s.Padding(16), s.Gap(8)))
+	kit.StyleDialogPanel(panel, title, 580, .92).Style(kit.DialogInset, s.When(compact, s.Padding(16), s.Gap(8)))
 	busy := func() bool { return w.Busy("relay.quick." + q.member.id) }
 	closeDialog := func() { w.single.Set(nil) }
-	ui.Row().Style(line, bottomLine, s.Gap(14), s.Padding(0, 0, 14), s.When(compact, s.Gap(8), s.Padding(0, 0, 8))).Children(func() {
-		ui.Box().Style(outline, activeBadge, s.Size(44), s.Radius(16), s.Align(s.Center), s.Justify(s.Center)).Children(func() { kit.Icon("zap", 22) })
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Row().Style(line).Children(func() {
-				ui.Text(title).Style(s.FontSize(18), s.FontWeight(s.Bold))
-				ui.Text(w.T("accountsWakeBadgeWindow")).Style(badge, activeBadge, s.Radius(12))
-			})
-			kit.Muted(w.T("accountsWakeDesc"))
-		})
-		kit.IconButton("x", w.T("commonClose"), closeDialog)
-	})
+	kit.DialogHeading(kit.DialogSpec{Title: title, Subtitle: w.T("accountsWakeDesc"), Icon: "zap", CloseLabel: w.T("commonClose"), OnClose: closeDialog, HeaderExtra: func() {
+		ui.Text(w.T("accountsWakeBadgeWindow")).Style(badge, activeBadge)
+	}})
 	ui.Row().Style(line, outline, s.Padding(10, 14), s.When(compact, s.Padding(5, 10)), s.Background(low)).Children(func() {
 		kit.Icon("user", 16)
 		w.accountName(q.member, s.Of(s.FontSize(13.5), s.FontWeight(s.Semibold)))

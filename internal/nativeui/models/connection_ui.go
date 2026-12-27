@@ -12,9 +12,9 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-var editorInput = s.Of(s.Height(38), s.FontSize(13.5), s.Radius(8), s.Width(s.Fill), s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border), s.FocusWithin(s.BorderColor(s.Palette.Accent)), feedback)
-var fieldTitle = s.Of(s.FontSize(12), s.FontWeight(s.Semibold))
-var fieldHint = s.Of(s.TextColor(s.Palette.TextMuted), s.FontSize(11.5), s.LineHeight(1.45))
+var editorInput = s.Of(s.Height(38), s.FontSize(13), s.Radius(8), s.Width(s.Fill), s.Background(s.Palette.Surface), s.BorderColor(s.Palette.Border), s.FocusWithin(s.BorderColor(s.Palette.Accent)), feedback)
+var fieldTitle = s.Of(s.FontSize(13), s.FontWeight(s.Medium))
+var fieldHint = s.Of(s.TextColor(s.Palette.TextMuted), s.FontSize(13), s.LineHeight(1.45))
 
 func pair(body func()) {
 	win := ui.Current().Size()
@@ -38,7 +38,7 @@ func (e *providerEditor) input(label, hint string, value *ui.Signal[string], tex
 		if label == "providerNameLabel" {
 			ui.Text(e.T("providerNameDesc")).Style(fieldHint)
 		} else if !textField {
-			ui.Text(e.T(hint)).Style(fieldHint, s.FontSize(10.5))
+			ui.Text(e.T(hint)).Style(fieldHint)
 		}
 	})
 }
@@ -50,7 +50,7 @@ func (e *providerEditor) connectionPage() {
 			e.input("providerNameLabel", "providerNamePlaceholder", c.name, true)
 			ui.Column().Style(s.Gap(6)).Children(func() {
 				ui.Text(e.T("providerProtocolLabel")).Style(fieldTitle)
-				ui.SelectNamed(c.protocol, protocols, protocolName).Label(e.T("providerProtocolLabel")).Style(editorInput).Disabled(e.busy).OnChange(e.changed)
+				kit.DialogSelect(c.protocol, protocols, protocolName).Label(e.T("providerProtocolLabel")).Style(editorInput).Disabled(e.busy).OnChange(e.changed)
 				ui.Text(func() string {
 					switch c.protocol.Get() {
 					case model.ProtocolGeminiGenerateContent:
@@ -125,7 +125,7 @@ func (e *providerEditor) secretField(value *ui.Signal[string], service bool) {
 	ui.Row().Style(line).Children(func() {
 		ui.Text(label).Style(fieldTitle)
 		if !service {
-			ui.Text(e.T("reasoningOptional")).Style(fieldHint, s.FontSize(10), s.Padding(1, 5), s.Background(s.Palette.SurfacePressed), s.Radius(4))
+			ui.Text(e.T("reasoningOptional")).Style(fieldHint)
 		}
 	})
 	empty := value.Peek() == ""
@@ -155,7 +155,7 @@ func (e *providerEditor) secretField(value *ui.Signal[string], service bool) {
 				e.email.Set("")
 			}
 			e.changed()
-		}).Style(ghost).Disabled(e.busy)
+		}).Style(ghost).Hidden(func() bool { return value.Get() == "" }).Disabled(e.busy)
 	})
 }
 

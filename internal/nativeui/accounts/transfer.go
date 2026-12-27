@@ -72,7 +72,7 @@ func (v *page) export(clipboard bool) {
 	}, func(d *sheet) {
 		ui.Column().Style(kit.DialogCardStyle).Children(func() {
 			ui.Text(func() string { return v.T("accountsExportReadyCount", "count", strconv.Itoa(v.data.Get().exportable)) }).Style(s.FontSize(13), s.FontWeight(s.Semibold))
-			ui.SelectNamed(format, formats, func(key string) string { return v.T(labels[key]) }).Label(v.T("accountsExportFormatLabel"))
+			kit.DialogSelect(format, formats, func(key string) string { return v.T(labels[key]) }).Label(v.T("accountsExportFormatLabel"))
 			ui.Text(func() string { return v.T(hints[format.Get()]) }).Style(s.FontSize(12), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
 		})
 		ui.Row().Style(kit.DialogBannerStyle(warn), s.Align(s.Start)).Children(func() {

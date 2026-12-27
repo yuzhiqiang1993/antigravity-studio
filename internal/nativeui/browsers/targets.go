@@ -24,28 +24,21 @@ func (b *screen) targetDialog(req *pickRequest, panel ui.Element) {
 	if req.accountID != "" {
 		title = b.T("browserActionBindAccount")
 	}
-	panel.Label(func() string {
+	kit.StyleDialogPanel(panel, title, 560, .88).Label(func() string {
 		if links.Get() {
 			return b.T("accountsQuickLinksTitle")
 		}
 		return title
-	}).Style(s.Width(560), s.Height(610), s.MaxHeight(s.Percent(86)), s.MaxWidth(s.Percent(92)),
-		s.Padding(24), s.Gap(12), s.Radius(24), s.FontSize(13), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(func() s.Color { return kit.Colors().High }),
-		s.When(links, s.Width(680), s.Height(s.Percent(84)), s.Gap(16), s.MaxHeight(s.Percent(84))), kit.DialogMotion())
+	}).Style(kit.DialogInset, s.Height(610), s.When(links, s.Width(680), s.Height(s.Percent(84))))
 	ui.Show(func() bool { return !links.Get() }, func() {
-		ui.Row().Style(s.Gap(12)).Children(func() {
-			ui.Box().Style(s.Size(36), s.Radius(8), s.Background(s.Palette.Accent.Alpha(.1)), s.TextColor(kit.TitleColor), s.Align(s.Center), s.Justify(s.Center)).Children(func() { kit.Icon("globe", 18) })
-			ui.Column().Style(flex, s.Gap(2)).Children(func() {
-				if req.accountID != "" {
-					ui.SelectNamed(id, e.ids, func(value string) string { return b.accountName(e, value) }).Style(fieldStyle, s.Width(s.Fill), s.FontSize(13), s.FontWeight(s.Semibold)).Label(b.T("quotaValueSamplesAccount"))
-					ui.Text(b.T("browserAccountDialogSubtitle")).Style(subtle, s.FontSize(12))
-				} else {
-					ui.Text(title).Style(strong, s.FontSize(16), s.FontWeight(s.Bold))
-					ui.Text(b.T("browserSettingsDefaultDesc")).Style(subtle, s.FontSize(12))
-				}
-			})
-			tool(b.T("commonClose"), 32, func() { kit.Icon("x", 16) }).OnClick(func() { b.picker.Set(nil) })
-		})
+		sub := b.T("browserSettingsDefaultDesc")
+		if req.accountID != "" {
+			sub = b.T("browserAccountDialogSubtitle")
+		}
+		kit.DialogHeading(kit.DialogSpec{Title: title, Subtitle: sub, Icon: "globe", CloseLabel: b.T("commonClose"), OnClose: func() { b.picker.Set(nil) }})
+		if req.accountID != "" {
+			kit.DialogSelect(id, e.ids, func(value string) string { return b.accountName(e, value) }).Style(s.Width(s.Fill)).Label(b.T("quotaValueSamplesAccount"))
+		}
 	})
 	ui.DynamicOn(id.Get, func(accountID string) { b.targetPanel(e, req, accountID, links) })
 }
@@ -96,15 +89,15 @@ func (b *screen) targetPanel(e *environment, req *pickRequest, id string, links 
 		})
 		ui.DynamicOn(current.Get, func(t target) {
 			canOpen := e.canPreview(id, t)
-			kit.Toolbar(func() {
+			ui.Row().Style(kit.DialogActions).Children(func() {
 				action(b.T("browserActionQuickLinks"), textAction, func() { kit.Icon("link-2", 13) }).Disabled(!canOpen).OnClick(func() { links.Set(true) })
 				kit.Spacer()
-				action(b.T("commonCancel"), outlined, nil).OnClick(func() { b.picker.Set(nil) })
+				action(b.T("commonCancel"), kit.DialogOutlineStyle, nil).OnClick(func() { b.picker.Set(nil) })
 				label := b.T("browserActionSetDefault")
 				if id != "" {
 					label = b.T("browserAccountActionSaveBind")
 				}
-				action(label, tonal, nil).Disabled(func() bool { return original == t || !e.available(t) || b.busy() }).OnClick(func() {
+				action(label, kit.DialogPrimaryStyle, nil).Disabled(func() bool { return original == t || !e.available(t) || b.busy() }).OnClick(func() {
 					done := func() {
 						if b.picker.Peek() == req {
 							b.picker.Set(nil)

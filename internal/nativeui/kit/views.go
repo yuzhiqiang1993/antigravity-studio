@@ -45,7 +45,12 @@ func (p *Page) mountConfirmation() {
 			}
 		}, func() {
 			DialogOutlineButton(p.T("commonCancel"), "", dismiss).Focus()
-			DialogPrimaryButton(p.T("commonConfirm"), "", func() { dismiss(); item.run() })
+			run := func() { dismiss(); item.run() }
+			if item.dangerLabel != "" {
+				DialogDangerButton(item.dangerLabel, "", run)
+			} else {
+				DialogPrimaryButton(p.T("commonConfirm"), "", run)
+			}
 		})
 	})
 }

@@ -210,7 +210,7 @@ func (d *sheet) refreshAll(check bool) {
 				icon:      "triangle-alert",
 				iconColor: warn,
 				width:     480,
-				footer:    func(result *sheet) { kit.DialogPrimaryButton(d.T("commonClose"), "", result.close) },
+				footer:    func(result *sheet) { kit.DialogOutlineButton(d.T("commonClose"), "", result.close) },
 			}, func(result *sheet) {
 				ui.Column().Style(kit.DialogSoftCardStyle).Children(func() { ui.Text(text).Style(s.FontSize(12.5), s.LineHeight(1.5)) })
 				ui.Column().Style(kit.DialogBannerStyle(bad)).Children(func() {
@@ -319,7 +319,7 @@ func (v *page) tickets(e *entry) {
 		subtitle: v.Mask(e.Profile.Email),
 		icon:     "ticket",
 		width:    520,
-		footer:   func(d *sheet) { kit.DialogPrimaryButton(v.T("commonClose"), "", d.close) },
+		footer:   func(d *sheet) { kit.DialogOutlineButton(v.T("commonClose"), "", d.close) },
 	}, func(d *sheet) {
 		ui.Row().Style(kit.DialogSoftCardStyle, s.Align(s.Start)).Children(func() {
 			kit.Icon("info", 14).Style(s.TextColor(s.Palette.Accent), s.MarginTop(2))

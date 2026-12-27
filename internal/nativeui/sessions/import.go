@@ -304,14 +304,14 @@ func (w *importer) footer() {
 			ui.Text(w.T("sessionsImportWorkspaceConflictNotice", "names", strings.Join(p.conflicts, ", "))).Style(s.TextColor(s.Palette.Danger), s.MaxLines(2))
 		}
 	})
-	kit.Toolbar(func() {
+	ui.Row().Style(kit.DialogActions).Children(func() {
 		ui.Text(func() string {
 			if n := len(w.plan.Get().requests); n > 0 {
 				return w.count("sessionsImportWorkspaceFooterHint", n)
 			}
 			return w.T("sessionsImportWorkspaceFooterNone")
 		}).Style(muted, grow)
-		ui.Button(w.T("commonCancel")).Style(dialogButton).Disabled(w.editing).OnClick(w.close)
+		ui.Button(w.T("commonCancel")).Style(kit.DialogOutlineStyle).Disabled(w.editing).OnClick(w.close)
 		ui.PrimaryButton(func() string {
 			if w.editing() {
 				return w.T("sessionsImportWorkspaceSubmitting")
@@ -320,7 +320,7 @@ func (w *importer) footer() {
 				return w.T("sessionsImportWorkspaceSubmit")
 			}
 			return w.count("sessionsImportWorkspaceSubmitCount", len(w.plan.Get().requests))
-		}).Style(dialogButton).Disabled(func() bool { p := w.plan.Get(); return w.busy() || len(p.conflicts) > 0 || len(p.requests) == 0 }).OnClick(func() {
+		}).Style(kit.DialogPrimaryStyle).Disabled(func() bool { p := w.plan.Get(); return w.busy() || len(p.conflicts) > 0 || len(p.requests) == 0 }).OnClick(func() {
 			p := w.plan.Peek()
 			if len(p.requests) == 0 || len(p.conflicts) > 0 {
 				return
@@ -440,7 +440,7 @@ func (w *importer) target(r *importRow) {
 		}
 		labels[c.ProjectID] = w.T(key, "name", c.ProjectName) + "   " + w.T("sessionsImportWorkspaceOptionMetaWithSessions", "sessions", strconv.Itoa(c.SessionCount), "overlap", strconv.Itoa(c.OverlapCount), "total", strconv.Itoa(r.ValidFolderCount))
 	}
-	ui.SelectNamed(r.project, append(ids, ""), func(id string) string {
+	kit.DialogSelect(r.project, append(ids, ""), func(id string) string {
 		if id == "" {
 			return w.T("sessionsImportWorkspaceTriggerCreate", "name", cmp.Or(strings.TrimSpace(r.name.Get()), r.DisplayName))
 		}

@@ -381,7 +381,7 @@ func (v *screen) policyDialog(t *policyTarget, panel ui.Element) {
 	d := newPolicyDraft(t)
 	title := v.T("modelsCompressionPolicy")
 	win := ui.Current().Size()
-	dialogPanel(panel, title).Style(s.Dynamic(func() s.Attr {
+	kit.StyleDialogPanel(panel, title, 840, .90).Style(kit.DialogInset, s.Dynamic(func() s.Attr {
 		b := win.Get()
 		h := float32(520)
 		if t.kind == model.CompressionTargetProviderBinding {
@@ -390,21 +390,14 @@ func (v *screen) policyDialog(t *policyTarget, panel ui.Element) {
 		if b.Width < 640 {
 			h += 165
 		}
-		return s.Of(s.Width(840), s.Height(min(h, b.Height*.9)))
+		return s.Height(h)
 	}))
-	ui.Row().Style(line).Children(func() {
-		ui.Column().Style(fill, s.Gap(4)).Children(func() {
-			ui.Row().Style(line).Children(func() {
-				ui.Text(title).Style(s.FontSize(16), s.FontWeight(s.Bold), s.SingleLine(true)).TooltipTruncated()
-				ui.Text(v.Mask(t.name)).Style(activeBadge, s.FontSize(10), s.SingleLine(true)).TooltipTruncated()
-			})
-			if t.capacity > 0 {
-				output := cmp.Or(t.output, d.basePolicy.MaxOutputTokens)
-				kit.Muted(v.T("policyModelContext", "context", groupedTokens(t.capacity), "output", groupedTokens(output), "available", groupedTokens(max(0, t.capacity-output))))
-			}
-		})
-		kit.IconButton("x", v.T("commonClose"), func() { v.policy.Set(nil) }).Style(ghost).Disabled(v.saving)
-	})
+	subtitle := v.Mask(t.name)
+	if t.capacity > 0 {
+		output := cmp.Or(t.output, d.basePolicy.MaxOutputTokens)
+		subtitle += " · " + v.T("policyModelContext", "context", groupedTokens(t.capacity), "output", groupedTokens(output), "available", groupedTokens(max(0, t.capacity-output)))
+	}
+	kit.DialogHeading(kit.DialogSpec{Title: title, Subtitle: subtitle, Icon: "gauge", CloseLabel: v.T("commonClose"), OnClose: func() { v.policy.Set(nil) }, CloseDisabled: v.saving})
 	ui.ScrollView().Scrollbars(false).Style(fill, s.MinHeight(0), s.Gap(14)).Children(func() {
 		d.controls(v.Page)
 		if t.kind == model.CompressionTargetProviderBinding {
@@ -415,7 +408,7 @@ func (v *screen) policyDialog(t *policyTarget, panel ui.Element) {
 			ui.Row().Style(line, outline, s.Padding(8, 12), s.Radius(8)).Children(func() { kit.Icon("gauge", 14); kit.Muted(v.T("modelsReasoningConfig")) })
 		}
 	})
-	ui.Row().Style(line, s.Gap(10), s.Wrap(true)).Children(func() {
+	ui.Row().Style(kit.DialogActions).Children(func() {
 		ui.Dynamic(func() {
 			limit, threshold := d.values()
 			initial := cmp.Or(t.current, &d.basePolicy)
@@ -428,8 +421,8 @@ func (v *screen) policyDialog(t *policyTarget, panel ui.Element) {
 			}
 			ui.Row().Style(line, s.Gap(6), s.Grow(1), s.MinWidth(125), s.TextColor(color)).Children(func() { kit.Icon(icon, 14); ui.Text(msg).Style(s.FontSize(12), s.MaxLines(2)).Tooltip(msg) })
 		})
-		action("", v.T("commonCancel"), func() { v.policy.Set(nil) }).Style(outline).Disabled(v.saving)
-		action("", v.T("policySaveStrategy"), func() { v.savePolicy(d) }).Style(primary).Disabled(func() bool { return v.saving() || d.validate(v.Page) != "" })
+		kit.DialogOutlineButton(v.T("commonCancel"), "", func() { v.policy.Set(nil) }).Disabled(v.saving)
+		kit.DialogPrimaryButton(v.T("policySaveStrategy"), "", func() { v.savePolicy(d) }).Disabled(func() bool { return v.saving() || d.validate(v.Page) != "" })
 	})
 }
 
