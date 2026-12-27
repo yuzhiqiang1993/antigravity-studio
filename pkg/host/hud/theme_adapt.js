@@ -362,8 +362,8 @@
       return "";
     }
     var lightText = { r: 255, g: 255, b: 255, a: 1 };
-    var darkText = { r: 11, g: 18, b: 32, a: 1 };
-    return contrastRatio(parsed, lightText) >= contrastRatio(parsed, darkText) ? "#ffffff" : "#0b1220";
+    var darkText = { r: 15, g: 23, b: 42, a: 1 };
+    return contrastRatio(parsed, lightText) >= contrastRatio(parsed, darkText) ? "#ffffff" : "#0f172a";
   }
 
   function applyThemePropsToNode(node, theme, hasSurface, values) {
@@ -395,10 +395,7 @@
       "--hud-host-surface": surface ? surface.background : "",
       "--hud-host-fg": fg,
       "--hud-host-accent": accent,
-      "--hud-host-accent-fg": pickAccentForeground(accent),
-      "--hud-host-ok": readHostColorVar(["--success", "--color-success"], surface, theme, 4.0),
-      "--hud-host-warn": readHostColorVar(["--warning", "--color-warning"], surface, theme, 4.0),
-      "--hud-host-danger": readHostColorVar(["--error", "--color-error", "--destructive"], surface, theme, 4.0)
+      "--hud-host-accent-fg": pickAccentForeground(accent)
     };
     var targets = [
       state.hudEl,

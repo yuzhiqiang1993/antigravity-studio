@@ -16,21 +16,23 @@
   --hud-grid-border: transparent;
   --hud-chip-bg: rgba(255,255,255,0.042);
   --hud-accent: var(--hud-host-accent, #38bdf8);
-  --hud-accent-fg: var(--hud-host-accent-fg, #0b1220);
+  --hud-accent-fg: var(--hud-host-accent-fg, #0f172a);
   --hud-accent-soft: color-mix(in srgb, var(--hud-accent) 13%, transparent);
   --hud-accent-border: color-mix(in srgb, var(--hud-accent) 24%, transparent);
   --hud-accent-2: #38bdf8;
   --hud-trace-accent: var(--hud-accent);
   --hud-trace-accent-soft: var(--hud-accent-soft);
-  --hud-ok: var(--hud-host-ok, #10b981);
+  --hud-ok: #89bca6;
   --hud-ok-soft: color-mix(in srgb, var(--hud-ok) 12%, transparent);
-  --hud-warn: var(--hud-host-warn, #f59e0b);
+  --hud-warn: #d0ac7b;
   --hud-warn-soft: color-mix(in srgb, var(--hud-warn) 12%, transparent);
   --hud-warn-border: color-mix(in srgb, var(--hud-warn) 24%, transparent);
-  --hud-danger: var(--hud-host-danger, #f87171);
+  --hud-danger: #d7999d;
   --hud-ring-ok: var(--hud-ok);
   --hud-ring-warn: var(--hud-warn);
   --hud-ring-danger: var(--hud-danger);
+  --hud-family-gemini: #818cf8;
+  --hud-family-claude: #fb923c;
   --hud-ctx-msg: #64748b;
   --hud-mono: ui-monospace, 'SF Mono', Menlo, Monaco, Consolas, monospace;
   color: var(--hud-fg);
@@ -75,15 +77,17 @@
   --hud-chip-bg: rgba(15,23,42,0.042);
   --hud-accent: var(--hud-host-accent, #075985);
   --hud-accent-fg: var(--hud-host-accent-fg, #ffffff);
-  --hud-ok: var(--hud-host-ok, #065f46);
-  --hud-ok-soft: color-mix(in srgb, var(--hud-ok) 8%, transparent);
-  --hud-warn: var(--hud-host-warn, #b45309);
-  --hud-warn-soft: color-mix(in srgb, var(--hud-warn) 8%, transparent);
-  --hud-warn-border: color-mix(in srgb, var(--hud-warn) 20%, transparent);
-  --hud-danger: var(--hud-host-danger, #b91c1c);
+  --hud-ok: #245e4b;
+  --hud-ok-soft: color-mix(in srgb, var(--hud-ok) 9%, transparent);
+  --hud-warn: #775020;
+  --hud-warn-soft: color-mix(in srgb, var(--hud-warn) 9%, transparent);
+  --hud-warn-border: color-mix(in srgb, var(--hud-warn) 24%, transparent);
+  --hud-danger: #923e46;
   --hud-ring-ok: var(--hud-ok);
   --hud-ring-warn: var(--hud-warn);
   --hud-ring-danger: var(--hud-danger);
+  --hud-family-gemini: #4338ca;
+  --hud-family-claude: #c2410c;
   --hud-ctx-msg: #94a3b8;
 }
 /* 采样宿主表面，衍生四阶柔顺字色与同色温展开面背景 */
@@ -331,7 +335,7 @@
 .agy-studio-hud-subagent-trigger:hover, .agy-studio-hud-subagent-trigger:focus-visible{ background: var(--hud-bg-hover); }
 .agy-studio-hud-subagent-trigger.is-live .agy-studio-hud-live-dot{ background: var(--hud-accent); opacity: 1; box-shadow: 0 0 0 3px var(--hud-accent-soft); animation: agyStudioPulse 1.4s ease-in-out infinite; }
 .agy-studio-hud-sa-count{ display: inline-flex; align-items: center; justify-content: center; min-width: 15px; padding: 0 3.5px; border-radius: 4px; font-family: var(--hud-mono); font-size: 9.5px; font-weight: 550; background: var(--hud-soft); color: var(--hud-fg-body); flex-shrink: 0; }
-.agy-studio-hud-subagent-trigger.is-live .agy-studio-hud-sa-count{ background: var(--hud-accent); color: #ffffff; }
+.agy-studio-hud-subagent-trigger.is-live .agy-studio-hud-sa-count{ background: var(--hud-accent); color: var(--hud-accent-fg); }
 .agy-studio-hud-sa-label{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .agy-studio-hud-sa-meta{ font-family: var(--hud-mono); font-size: 9.5px; opacity: 0.78; flex-shrink: 0; white-space: nowrap; }
 .agy-studio-hud-src-chip.is-hidden, .agy-studio-hud-strategy-tag.is-hidden, .agy-studio-hud-account-pill.is-hidden, .agy-studio-hud-relay-mark.is-hidden, .agy-studio-hud-account-name.is-hidden, .agy-studio-hud-quota-pill.is-hidden, .agy-studio-hud-arrow-sep.is-hidden, .agy-studio-hud-model-chip.is-hidden, .agy-studio-hud-subagent-trigger.is-hidden, .agy-studio-hud-subagent-trigger .agy-studio-hud-live-dot.is-hidden, .agy-studio-hud-sa-count.is-hidden, .agy-studio-hud-sa-meta.is-hidden{ display: none; }
