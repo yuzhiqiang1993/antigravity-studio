@@ -293,12 +293,17 @@ func (g *gallery) commitMarks(values marks, changed bool) {
 
 func (g *gallery) leaderboard(panel ui.Element) {
 	title := g.T("hostThemeLeaderboardTitle")
-	panel.Label(title).Style(s.Width(680), s.Height(500), s.Gap(12))
-	kit.Heading(title)
+	closeDialog := func() { g.leaders.Set(false) }
 	query := ui.NewSignal("")
-	ui.SearchField(query).Placeholder(g.T("hostThemeLeaderboardSearchPlaceholder"))
-	kit.Muted(g.T("hostThemeLeaderboardFooterHint"))
-	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(12)).Children(func() {
+	kit.DialogScaffold(panel, kit.DialogSpec{
+		Title:      title,
+		Subtitle:   g.T("hostThemeLeaderboardFooterHint"),
+		Icon:       "trophy",
+		Width:      680,
+		CloseLabel: g.T("commonClose"),
+		OnClose:    closeDialog,
+	}, func() {
+		ui.SearchField(query).Placeholder(g.T("hostThemeLeaderboardSearchPlaceholder"))
 		ui.Dynamic(func() {
 			q := strings.ToLower(strings.TrimSpace(query.Get()))
 			found := false
@@ -324,8 +329,9 @@ func (g *gallery) leaderboard(panel ui.Element) {
 				kit.Empty(g.T("hostThemeLeaderboardEmptySearch"), "")
 			}
 		})
+	}, func() {
+		kit.DialogPrimaryButton(g.T("commonClose"), "", closeDialog)
 	})
-	ui.Button(g.T("commonClose")).OnClick(func() { g.leaders.Set(false) })
 }
 
 func (g *gallery) creator(a model.CommunityThemeContributor) {

@@ -122,14 +122,17 @@ func (e *workbench) sourceEditor() {
 	ui.TextArea(raw).Label(title).OnChange(edit).Style(area, s.Height(310)).Scrollbars(false)
 	showError()
 	ui.Dialog(expanded, func(panel ui.Element) {
-		panel.Label(title).Style(s.Width(700), s.Height(570), s.MaxHeight(s.Percent(94)), s.MaxWidth(s.Percent(94)), s.Gap(12))
-		kit.Heading(title)
-		ui.TextArea(raw).Label(title).OnChange(edit).Style(area, s.Grow(1), s.FontSize(13)).Scrollbars(false).Focus()
-		showError()
-		kit.Toolbar(func() {
-			outline("copy", e.T("themeWorkbenchCopyJson"), copyText)
-			kit.Spacer()
-			primary("check", e.T("commonClose"), func() { expanded.Set(false) })
+		closeDialog := func() { expanded.Set(false) }
+		kit.StyleDialogPanel(panel, title, 700, .92).Style(s.Height(570))
+		kit.DialogHeader(kit.DialogSpec{Title: title, Icon: "code", CloseLabel: e.T("commonClose"), OnClose: closeDialog})
+		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(10), s.Padding(0, 24, 22, 24)).Children(func() {
+			ui.TextArea(raw).Label(title).OnChange(edit).Style(area, s.Grow(1), s.FontSize(13)).Scrollbars(false).Focus()
+			showError()
+			kit.Toolbar(func() {
+				outline("copy", e.T("themeWorkbenchCopyJson"), copyText)
+				kit.Spacer()
+				primary("check", e.T("commonClose"), closeDialog)
+			})
 		})
 	})
 }

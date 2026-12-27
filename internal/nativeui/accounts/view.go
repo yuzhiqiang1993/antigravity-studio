@@ -53,10 +53,26 @@ type activity struct {
 	cooldown    map[string][]string
 }
 
+type sheetOptions struct {
+	title         string
+	subtitle      string
+	icon          string
+	iconColor     s.Color
+	width         float32
+	footerBetween bool
+	footer        func(*sheet)
+}
+
 type sheet struct {
 	*page
-	title string
-	build func(*sheet)
+	title         string
+	subtitle      string
+	icon          string
+	iconColor     s.Color
+	width         float32
+	footerBetween bool
+	build         func(*sheet)
+	footerView    func(*sheet)
 }
 
 func View(p *kit.Page) {
@@ -147,12 +163,20 @@ func (v *page) render() {
 		kit.Toolbar(func() { ui.Spinner(); kit.Muted(v.T("commonLoading")) })
 	})
 	ui.DialogFor(v.dialog, func(d *sheet, panel ui.Element) {
-		panel.Label(d.title).Style(s.Width(560), s.MaxHeight(s.Percent(92)), s.Gap(12), s.FontSize(13))
-		ui.Row().Style(line).Children(func() {
-			ui.Text(d.title).Style(stretch, s.FontWeight(s.Semibold), s.FontSize(16), s.MaxLines(2))
-			kit.IconButton("x", v.T("commonClose"), d.close)
-		})
-		ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(510), s.Gap(12), s.Width(s.Fill)).Children(func() { d.build(d) })
+		var foot func()
+		if d.footerView != nil {
+			foot = func() { d.footerView(d) }
+		}
+		kit.DialogScaffold(panel, kit.DialogSpec{
+			Title:         d.title,
+			Subtitle:      d.subtitle,
+			Icon:          d.icon,
+			IconColor:     d.iconColor,
+			Width:         cmp.Or(d.width, float32(540)),
+			CloseLabel:    v.T("commonClose"),
+			OnClose:       d.close,
+			FooterBetween: d.footerBetween,
+		}, func() { d.build(d) }, foot)
 	})
 }
 
@@ -325,7 +349,15 @@ func (v *page) loadValues() {
 }
 
 func (v *page) open(key string, build func(*sheet)) {
-	v.dialog.Set(&sheet{page: v, title: v.T(key), build: build})
+	v.openDialog(sheetOptions{title: v.T(key)}, build)
+}
+
+func (v *page) openDialog(opts sheetOptions, build func(*sheet)) {
+	v.dialog.Set(&sheet{
+		page: v, title: opts.title, subtitle: opts.subtitle, icon: opts.icon,
+		iconColor: opts.iconColor, width: opts.width, footerBetween: opts.footerBetween,
+		build: build, footerView: opts.footer,
+	})
 }
 func (d *sheet) current() bool { return d.dialog.Peek() == d }
 func (d *sheet) close() {
@@ -335,9 +367,9 @@ func (d *sheet) close() {
 }
 func (d *sheet) saved(message string) { d.close(); d.reload(); d.Toast(message) }
 func (d *sheet) footer(label string, disabled func() bool, submit func()) {
-	ui.Row().Style(line, s.Justify(s.End), s.Wrap(true)).Children(func() {
-		ui.Button(d.T("commonCancel")).OnClick(d.close)
-		ui.PrimaryButton(label).Disabled(disabled).OnClick(submit)
+	ui.Row().Style(line, s.Justify(s.End), s.PaddingTop(6)).Children(func() {
+		kit.DialogOutlineButton(d.T("commonCancel"), "", d.close)
+		kit.DialogPrimaryButton(label, "", submit).Disabled(disabled)
 	})
 }
 

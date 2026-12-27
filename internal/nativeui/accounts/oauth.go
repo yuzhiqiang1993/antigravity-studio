@@ -14,14 +14,20 @@ import (
 )
 
 func (v *page) authorize(account *entry, importing bool) {
-	title := "accountsAddDialogTitle"
+	title, icon, sub := "accountsAddDialogTitle", "user-plus", v.T("accountsAddDialogBrowserDesc")
 	if account != nil {
-		title = "accountsBrowserReauth"
+		title, icon, sub = "accountsBrowserReauth", "log-in", v.Mask(account.Profile.Email)
 	}
-	v.open(title, func(d *sheet) {
+	v.openDialog(sheetOptions{
+		title:    v.T(title),
+		subtitle: sub,
+		icon:     icon,
+		width:    540,
+	}, func(d *sheet) {
 		if account != nil {
-			kit.Heading(v.Mask(account.Profile.Email))
-			kit.Muted(v.T("accountsReauthBrowserHint"))
+			ui.Column().Style(kit.DialogSoftCardStyle).Children(func() {
+				kit.Muted(v.T("accountsReauthBrowserHint"))
+			})
 			d.oauth(account)
 			return
 		}
@@ -30,10 +36,7 @@ func (v *page) authorize(account *entry, importing bool) {
 			mode.Set(1)
 		}
 		kit.Segmented(mode, v.T("accountsAddTabOAuth"), v.T("accountsAddTabTokenImport")).FillEqually().Disabled(func() bool { return v.Busy("oauth-start") || v.Busy("oauth-manual") || v.Busy("import") })
-		ui.Show(func() bool { return mode.Get() == 0 }, func() {
-			kit.Muted(v.T("accountsAddDialogBrowserDesc"))
-			d.oauth(nil)
-		}, d.importPanel)
+		ui.Show(func() bool { return mode.Get() == 0 }, func() { d.oauth(nil) }, d.importPanel)
 	})
 }
 
@@ -53,24 +56,33 @@ func (d *sheet) oauth(e *entry) {
 	if e != nil {
 		a.id = e.ID
 	}
-	a.choice = d.browserPicker(e, "browserOAuthEnvLabel", func() bool { return a.flow.Get() != nil || d.Busy("oauth-start") }, false)
+	ui.Column().Style(kit.DialogSoftCardStyle).Children(func() {
+		a.choice = d.browserPicker(e, "browserOAuthEnvLabel", func() bool { return a.flow.Get() != nil || d.Busy("oauth-start") }, false)
+		if e == nil {
+			ui.Show(func() bool { return a.flow.Get() == nil }, func() {
+				ui.Checkbox(a.bind, d.T("browserOAuthAutoBind")).Disabled(func() bool { return d.Busy("oauth-start") })
+			})
+		}
+	})
 	ui.OnCleanup(func() {
 		if a.cancel != nil {
 			a.cancel()
 		}
 	})
 	ui.Show(func() bool { return a.flow.Get() == nil }, func() {
-		if e == nil {
-			ui.Checkbox(a.bind, d.T("browserOAuthAutoBind")).Disabled(func() bool { return d.Busy("oauth-start") })
-		}
-		kit.Toolbar(func() {
+		ui.Row().Style(line, s.Justify(s.End)).Children(func() {
 			disabled := func() bool { return d.Busy("oauth-start") || d.Busy("oauth-manual") }
-			ui.PrimaryButton(d.T("accountsAddOpenBrowser")).Disabled(disabled).OnClick(func() { a.start(true) })
-			ui.Button(d.T("accountsAddCopyAuthUrl")).Disabled(disabled).OnClick(func() { a.start(false) })
 			ui.Show(func() bool { return d.Busy("oauth-start") }, func() { ui.Spinner() })
+			kit.DialogOutlineButton(d.T("accountsAddCopyAuthUrl"), "copy", func() { a.start(false) }).Disabled(disabled)
+			kit.DialogPrimaryButton(d.T("accountsAddOpenBrowser"), "external-link", func() { a.start(true) }).Disabled(disabled)
 		})
 	}, a.waitPanel)
-	ui.Text(a.message).Style(s.TextColor(s.Palette.Warning), s.FontSize(13))
+	ui.Show(func() bool { return a.message.Get() != "" }, func() {
+		ui.Row().Style(kit.DialogBannerStyle(warn)).Children(func() {
+			kit.Icon("circle-alert", 14).Style(s.TextColor(warn))
+			ui.Text(a.message).Style(stretch, s.TextColor(warn), s.FontSize(12))
+		})
+	})
 }
 
 func (a *authorization) start(open bool) {
@@ -157,41 +169,46 @@ func (a *authorization) cancelFlow() {
 func (a *authorization) waitPanel() {
 	flow := a.flow.Peek()
 	busy := func() bool { return a.Busy("oauth-manual") || a.Busy("oauth-link") }
-	kit.Toolbar(func() { ui.Spinner(); ui.Text(a.T("accountsWaitingBrowserAuth")).Style(stretch) })
-	kit.Toolbar(func() {
-		ui.Button(a.T("accountsAddReopenBrowser")).Disabled(busy).OnClick(func() { a.openURL(flow.AuthURL, a.id, a.choice.target()) })
-		ui.Button(a.T("accountsAddCopyAuthUrl")).Disabled(busy).OnClick(func() {
-			svc, state := a.Svc, flow.State
-			a.Do("oauth-link", func() error { svc.SkipOAuthBrowserBinding(state); return nil }, func() {
-				if a.current() && a.flow.Peek() == flow {
-					a.copy(flow.AuthURL, a.T("browserOAuthManualCopy"))
-				}
-			})
+	ui.Column().Style(kit.DialogCardStyle).Children(func() {
+		kit.Toolbar(func() {
+			ui.Spinner()
+			ui.Text(a.T("accountsWaitingBrowserAuth")).Style(stretch, s.FontWeight(s.Medium))
 		})
-		ui.Button(a.T("accountsAddCancelAuth")).Disabled(busy).OnClick(a.cancelFlow)
-	})
-	kit.Muted(a.T("accountsAddFallbackManualHint"))
-	code := ui.NewSignal("")
-	submit := func() {
-		input := strings.TrimSpace(code.Peek())
-		if input == "" || a.flow.Peek() != flow {
-			return
-		}
-		svc, failure := a.Svc, errors.New(a.T("accountsAddCheckCallback"))
-		a.Do("oauth-manual", func() error {
-			account, err := svc.SubmitOAuthCode(input)
-			if err != nil || account == nil {
-				return failure
+		kit.Toolbar(func() {
+			kit.DialogOutlineButton(a.T("accountsAddReopenBrowser"), "external-link", func() { a.openURL(flow.AuthURL, a.id, a.choice.target()) }).Disabled(busy)
+			kit.DialogOutlineButton(a.T("accountsAddCopyAuthUrl"), "copy", func() {
+				svc, state := a.Svc, flow.State
+				a.Do("oauth-link", func() error { svc.SkipOAuthBrowserBinding(state); return nil }, func() {
+					if a.current() && a.flow.Peek() == flow {
+						a.copy(flow.AuthURL, a.T("browserOAuthManualCopy"))
+					}
+				})
+			}).Disabled(busy)
+			kit.DialogOutlineButton(a.T("accountsAddCancelAuth"), "", a.cancelFlow).Disabled(busy)
+		})
+		kit.Muted(a.T("accountsAddFallbackManualHint"))
+		code := ui.NewSignal("")
+		submit := func() {
+			input := strings.TrimSpace(code.Peek())
+			if input == "" || a.flow.Peek() != flow {
+				return
 			}
-			return nil
-		}, func() {
-			code.Set("")
-			a.flow.Set(nil)
-			a.saved(a.T("accountsAuthSuccess"))
+			svc, failure := a.Svc, errors.New(a.T("accountsAddCheckCallback"))
+			a.Do("oauth-manual", func() error {
+				account, err := svc.SubmitOAuthCode(input)
+				if err != nil || account == nil {
+					return failure
+				}
+				return nil
+			}, func() {
+				code.Set("")
+				a.flow.Set(nil)
+				a.saved(a.T("accountsAuthSuccess"))
+			})
+		}
+		ui.Row().Style(line).Children(func() {
+			ui.TextInput(code).Password(true).Placeholder(a.T("accountsAddFallbackManualPlaceholder")).OnSubmit(submit).Style(stretch)
+			kit.DialogPrimaryButton(a.T("accountsAddSubmit"), "", submit).Disabled(func() bool { return busy() || strings.TrimSpace(code.Get()) == "" })
 		})
-	}
-	ui.Row().Style(line).Children(func() {
-		ui.TextInput(code).Password(true).Placeholder(a.T("accountsAddFallbackManualPlaceholder")).OnSubmit(submit).Style(stretch)
-		ui.PrimaryButton(a.T("accountsAddSubmit")).Disabled(func() bool { return busy() || strings.TrimSpace(code.Get()) == "" }).OnClick(submit)
 	})
 }

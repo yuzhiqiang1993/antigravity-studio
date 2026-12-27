@@ -84,8 +84,6 @@ func (e *workbench) dropPhoto(path, slot string) {
 
 func (e *workbench) imageStudio(photo *photograph, panel ui.Element) {
 	title := e.T("themeImgStudioTitle")
-	panel.Label(title).Style(s.Width(680), s.Height(628), s.Gap(12))
-	kit.Heading(title)
 	start := crop{50, 36, 100, 0, 10, colorsFor(e.current(), false).bg}
 	if photo.slot == "chat" {
 		start.blur = 8
@@ -97,38 +95,48 @@ func (e *workbench) imageStudio(photo *photograph, panel ui.Element) {
 		var bm *ui.Bitmap
 		e.Load("theme-crop", func() error { bm = ui.NewBitmap(renderCrop(photo.img, options, 640, 360)); return nil }, func(error) { preview.Set(bm) })
 	})
-	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(8)).Children(func() {
-		ui.Image(preview).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(255), s.Radius(8))
-		for _, option := range []struct {
-			key    string
-			lo, hi float64
-			value  func(*crop) *float64
-		}{
-			{"themeImgFocusX", 0, 100, func(c *crop) *float64 { return &c.x }},
-			{"themeImgFocusY", 0, 100, func(c *crop) *float64 { return &c.y }},
-			{"themeImgZoom", 100, 170, func(c *crop) *float64 { return &c.zoom }},
-			{"themeImgBlur", 0, 16, func(c *crop) *float64 { return &c.blur }},
-			{"themeImgWash", 0, 70, func(c *crop) *float64 { return &c.wash }},
-		} {
-			label := e.T(option.key)
-			n := ui.NewSignal(*option.value(&start))
-			ui.Watch(settings.Get, func(current, _ crop) { n.Set(*option.value(&current)) })
-			ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
-				ui.Text(label).Style(s.Width(130), s.MaxLines(1))
-				ui.Slider(n, option.lo, option.hi).Label(label).Style(s.Grow(1)).OnChange(func() {
-					current := settings.Peek()
-					*option.value(&current) = math.Round(n.Peek())
-					settings.Set(current)
+	closeDialog := func() { e.photo.Set(nil) }
+	kit.DialogScaffold(panel, kit.DialogSpec{
+		Title:         title,
+		Icon:          "image",
+		Width:         680,
+		CloseLabel:    e.T("commonClose"),
+		OnClose:       closeDialog,
+		FooterBetween: true,
+	}, func() {
+		ui.Image(preview).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(255), s.Radius(10))
+		ui.Column().Style(kit.DialogCardStyle).Children(func() {
+			for _, option := range []struct {
+				key    string
+				lo, hi float64
+				value  func(*crop) *float64
+			}{
+				{"themeImgFocusX", 0, 100, func(c *crop) *float64 { return &c.x }},
+				{"themeImgFocusY", 0, 100, func(c *crop) *float64 { return &c.y }},
+				{"themeImgZoom", 100, 170, func(c *crop) *float64 { return &c.zoom }},
+				{"themeImgBlur", 0, 16, func(c *crop) *float64 { return &c.blur }},
+				{"themeImgWash", 0, 70, func(c *crop) *float64 { return &c.wash }},
+			} {
+				label := e.T(option.key)
+				n := ui.NewSignal(*option.value(&start))
+				ui.Watch(settings.Get, func(current, _ crop) { n.Set(*option.value(&current)) })
+				ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+					ui.Text(label).Style(s.Width(130), s.MaxLines(1))
+					ui.Slider(n, option.lo, option.hi).Label(label).Style(s.Grow(1)).OnChange(func() {
+						current := settings.Peek()
+						*option.value(&current) = math.Round(n.Peek())
+						settings.Set(current)
+					})
+					unit := "%.0f%%"
+					if option.key == "themeImgBlur" {
+						unit = "%.0f px"
+					}
+					ui.Textf(unit, n).Style(s.Width(54))
 				})
-				unit := "%.0f%%"
-				if option.key == "themeImgBlur" {
-					unit = "%.0f px"
-				}
-				ui.Textf(unit, n).Style(s.Width(54))
-			})
-		}
+			}
+		})
 		kit.Toolbar(func() {
-			ui.Button(e.T("themeImgReset")).OnClick(func() { settings.Set(start) })
+			kit.DialogOutlineButton(e.T("themeImgReset"), "rotate-ccw", func() { settings.Set(start) })
 			kit.Spacer()
 			ui.Box().Style(s.Width(24), s.Height(24), s.Radius(6), s.Background(photo.accent))
 			for _, mode := range []string{"light", "dark"} {
@@ -136,20 +144,20 @@ func (e *workbench) imageStudio(photo *photograph, panel ui.Element) {
 				if mode == "dark" {
 					key = "themeImgExtractDark"
 				}
-				ui.Button(e.T(key)).Disabled(e.busy).OnClick(func() {
+				kit.DialogOutlineButton(e.T(key), "palette", func() {
 					e.extract(photo.accent, mode)
 					options := settings.Peek()
 					options.tint = colorsFor(e.current(), false).bg
 					settings.Set(options)
-				})
+				}).Disabled(e.busy)
 			}
 		})
-	})
-	kit.Toolbar(func() {
-		ui.Button(e.T("commonClose")).Disabled(e.busy).OnClick(func() { e.photo.Set(nil) })
-		kit.Spacer()
-		ui.Button(e.T("themeImgApplyBoth")).Disabled(e.busy).OnClick(func() { e.applyCrop(photo, settings.Peek(), true) })
-		ui.PrimaryButton(e.T("themeImgApplySlot")).Disabled(e.busy).OnClick(func() { e.applyCrop(photo, settings.Peek(), false) })
+	}, func() {
+		kit.DialogOutlineButton(e.T("commonClose"), "", closeDialog).Disabled(e.busy)
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			kit.DialogOutlineButton(e.T("themeImgApplyBoth"), "", func() { e.applyCrop(photo, settings.Peek(), true) }).Disabled(e.busy)
+			kit.DialogPrimaryButton(e.T("themeImgApplySlot"), "check", func() { e.applyCrop(photo, settings.Peek(), false) }).Disabled(e.busy)
+		})
 	})
 }
 

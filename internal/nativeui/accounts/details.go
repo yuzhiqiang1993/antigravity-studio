@@ -56,42 +56,47 @@ func (v *page) scores(w windows, now int64) string {
 }
 
 func (v *page) details(e *entry, tab int) {
-	v.open("accountsMenuQuota", func(d *sheet) {
-		ui.Row().Style(line).Children(func() {
-			ui.Text(v.Mask(e.Profile.Email)).Style(stretch, s.FontWeight(s.Semibold))
-			if e.tierLabel != "" {
-				ui.Badge(v.T(e.tierLabel))
-			}
-		})
-		if e.login != "" {
-			kit.Muted(v.T("accountsHostBadgeCurrent") + " · " + e.login)
-		}
-		if !v.Private {
-			if e.Profile.Name != "" {
-				ui.Text(e.Profile.Name)
-			}
-			if len(e.Tags) > 0 {
-				kit.Muted(strings.Join(e.Tags, " · "))
-			}
-			if note := value(e.CustomNote); note != "" {
-				ui.Text(note).Style(s.MaxLines(5))
-			}
-		}
+	v.openDialog(sheetOptions{
+		title:         v.T("accountsMenuQuota"),
+		subtitle:      v.Mask(e.Profile.Email),
+		icon:          "gauge",
+		width:         560,
+		footerBetween: true,
+		footer: func(d *sheet) {
+			ui.Row().Style(s.Align(s.Center), s.Wrap(true), s.Gap(6)).Children(func() {
+				kit.DialogOutlineButton(v.T("accountsAnomalyRefreshAccount"), "refresh-cw", func() { v.refreshDialog(e) })
+				kit.DialogOutlineButton(v.T("accountsBrowserReauth"), "log-in", func() { v.authorize(e, false) })
+				kit.DialogOutlineButton(v.T("accountsCheckAvailabilityMenuLabel"), "shield-check", func() { v.check(e) }).Disabled(func() bool { return v.Busy("refresh:" + e.ID) })
+				if e.quota != nil && len(e.quota.BankedResets) > 0 {
+					kit.DialogOutlineButton(v.T("accountsBankedResetAction"), "ticket", func() { v.tickets(e) })
+				}
+			})
+			kit.DialogPrimaryButton(v.T("accountsAnomalyAcknowledge"), "", d.close)
+		},
+	}, func(d *sheet) {
+		d.profileSummaryCard(e)
 		if e.issue != "" {
-			d.issuePanel(e)
+			info := resolveAnomalyView(e)
+			ui.Row().Style(kit.DialogBannerStyle(info.tone), s.Align(s.Center)).Children(func() {
+				kit.Icon(info.icon, 16).Style(s.TextColor(info.tone))
+				ui.Column().Style(stretch, s.Gap(2)).Children(func() {
+					ui.Text(v.T(info.titleKey)).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.TextColor(info.tone))
+					ui.Text(v.T(issueText(e.issue)[0])).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(2))
+				})
+				kit.DialogOutlineButton(v.T("accountsAnomalyViewDetails"), "", func() { v.anomalyDialog(e) }).Style(s.Height(26), s.Padding(0, 10), s.FontSize(11))
+			})
 		}
-		kit.Toolbar(func() {
-			ui.Button(v.T("accountsAnomalyRefreshAccount")).OnClick(func() { v.refreshDialog(e) })
-			ui.Button(v.T("accountsBrowserReauth")).OnClick(func() { v.authorize(e, false) })
-			ui.Button(v.T("accountsCheckAvailabilityMenuLabel")).Disabled(func() bool { return v.Busy("refresh:" + e.ID) }).OnClick(func() { v.check(e) })
-			if e.quota != nil && len(e.quota.BankedResets) > 0 {
-				ui.Button(v.T("accountsBankedResetAction")).OnClick(func() { v.tickets(e) })
-			}
+		ui.Show(func() bool { return v.refreshTip(e) != "" }, func() {
+			ui.Row().Style(kit.DialogSoftCardStyle, s.Align(s.Start), s.Gap(8)).Children(func() {
+				kit.Icon("clock", 14).Style(s.TextColor(s.Palette.TextMuted), s.MarginTop(2))
+				ui.Text(func() string { return v.refreshTip(e) }).Style(stretch, s.FontSize(11.5), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted))
+			})
 		})
-		ui.Text(func() string { return v.refreshTip(e) }).Style(s.TextColor(s.Palette.TextMuted))
 		v.loadValues()
 		if e.quota == nil {
-			kit.Muted(v.T("accountsPoolNoQuotaSnapshot"))
+			ui.Column().Style(kit.DialogSoftCardStyle, s.Align(s.Center), s.Padding(20, 16)).Children(func() {
+				kit.Muted(v.T("accountsPoolNoQuotaSnapshot"))
+			})
 			return
 		}
 		for _, index := range []int{tab, 1 - tab} {
@@ -104,108 +109,148 @@ func (v *page) details(e *entry, tab int) {
 	})
 }
 
+func (d *sheet) profileSummaryCard(e *entry) {
+	hasMeta := e.tierLabel != "" || e.login != "" || !d.Private && (e.Profile.Name != "" || len(e.Tags) > 0 || value(e.CustomNote) != "")
+	if !hasMeta {
+		return
+	}
+	ui.Column().Style(kit.DialogSoftCardStyle).Children(func() {
+		ui.Row().Style(line, s.Wrap(true)).Children(func() {
+			if !d.Private && e.Profile.Name != "" {
+				ui.Text(e.Profile.Name).Style(s.FontSize(13), s.FontWeight(s.Semibold))
+			}
+			if e.tierLabel != "" {
+				d.tierBadge(e, false)
+			}
+			if e.login != "" {
+				ui.Text(d.T("accountsHostBadgeCurrent")+" · "+e.login).Style(s.Padding(2, 8), s.Radius(99), s.FontSize(10.5),
+					s.FontWeight(s.Medium), s.Background(s.Palette.Accent.Alpha(.12)), s.TextColor(kit.TitleColor))
+			}
+		})
+		if !d.Private && len(e.Tags) > 0 {
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Gap(6)).Children(func() {
+				for _, tag := range e.Tags {
+					ui.Text(tag).Style(s.Padding(2, 8), s.Radius(99), s.FontSize(11), s.BorderWidth(1),
+						s.BorderColor(s.Palette.Border.Alpha(.55)), s.Background(func() s.Color { return kit.Colors().Surface }),
+						s.TextColor(s.Palette.TextMuted))
+				}
+			})
+		}
+		if note := value(e.CustomNote); !d.Private && note != "" {
+			ui.Text(note).Style(s.FontSize(12), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(4))
+		}
+	})
+}
+
 func (d *sheet) windowDetails(e *entry, index int) {
 	family := []string{gemini, claude}[index]
 	status := []string{e.GeminiStatus, e.ClaudeStatus}[index]
-	kit.Heading(d.T("accountsModelFamily", "label", []string{"Gemini", "Claude"}[index]) + " · " + d.providerLabel(status))
-	list := service.ControlQuotaWindows(e.quota, family)
-	if len(list) == 0 {
-		kit.Muted(d.T("accountsNoQuotaData"))
-		return
+	tone := s.Palette.TextMuted
+	if status == model.ProviderStatusAvailable {
+		tone = good
+	} else if status == model.ProviderStatusRestricted {
+		tone = bad
+	} else if status == model.ProviderStatusRateLimited {
+		tone = warn
 	}
-	for _, q := range list {
-		label := d.T("accountsQuotaFiveHour")
-		if q.Window == model.QuotaWindowWeekly {
-			label = d.T("accountsQuotaWeekly")
-		}
+	ui.Column().Style(kit.DialogCardStyle).Children(func() {
 		ui.Row().Style(line).Children(func() {
-			ui.Text(label).Style(short)
-			ui.Text(q.ID).Style(stretch, secondary).Tooltip(q.ID)
+			dot(8, familyAccent(index))
+			ui.Text(d.T("accountsModelFamily", "label", []string{"Gemini", "Claude"}[index])).Style(stretch, s.FontSize(13.5), s.FontWeight(s.Semibold))
+			ui.Text(d.providerLabel(status)).Style(s.Padding(2, 8), s.Radius(99), s.FontSize(11), s.FontWeight(s.Medium),
+				s.Background(tone.Alpha(.12)), s.TextColor(tone))
+		})
+		list := service.ControlQuotaWindows(e.quota, family)
+		if len(list) == 0 {
+			kit.Muted(d.T("accountsNoQuotaData"))
+			return
+		}
+		for _, q := range list {
+			d.windowRow(q)
+		}
+		for _, b := range []*model.ModelQuotaInfo{e.windows[index].five, e.windows[index].week} {
+			if b == nil {
+				continue
+			}
+			ui.Dynamic(func() {
+				if val := d.windowValue(activityKey{e.ID, family}, b); val != "" {
+					label := "accountsQuotaFiveHourShort"
+					if b.Window == model.QuotaWindowWeekly {
+						label = "accountsQuotaWeeklyShort"
+					}
+					kit.Muted(d.T(label) + " · " + val)
+				}
+			})
+		}
+		if d.data.Peek().developer && !e.quota.IsError && !e.quota.IsForbidden {
+			kit.Muted(d.scores(e.windows[index], d.clock.Peek()))
+		}
+	})
+}
+
+func (d *sheet) windowRow(q model.ModelQuotaInfo) {
+	label := d.T("accountsQuotaFiveHour")
+	if q.Window == model.QuotaWindowWeekly {
+		label = d.T("accountsQuotaWeekly")
+	}
+	rem := remaining(&q)
+	barColor := quotaColor(rem)
+	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+		ui.Row().Style(line).Children(func() {
+			ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium))
+			ui.Text(q.ID).Style(stretch, secondary, s.Font("monospace"), s.FontSize(11)).Tooltip(q.ID)
 			if q.Disabled {
-				ui.Text(d.T("accountsModelDisabled"))
+				kit.Muted(d.T("accountsModelDisabled"))
 				return
 			}
-			ui.Text(quotaPercent(remaining(&q))).Style(s.FontWeight(s.Semibold))
+			ui.Text(quotaPercent(rem)).Style(s.Font("monospace"), s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(barColor))
 			if at := resetAt(&q); at > 0 {
-				kit.Muted(time.Unix(at, 0).Format("2006/01/02 15:04:05"))
+				kit.Muted(time.Unix(at, 0).Format("01/02 15:04"))
 			} else {
 				kit.Muted("—")
 			}
 		})
-	}
-	for _, b := range []*model.ModelQuotaInfo{e.windows[index].five, e.windows[index].week} {
-		if b == nil {
-			continue
+		if !q.Disabled {
+			ui.Box().Style(s.Width(s.Fill), s.Height(5), s.Radius(3), s.Overflow(s.Clip),
+				s.Background(s.Palette.Border.Alpha(.35))).Children(func() {
+				ui.Box().Style(s.Height(5), s.Radius(3), s.Width(s.Percent(float32(max(0, min(1, rem))*100))), s.Background(barColor))
+			})
 		}
-		ui.Dynamic(func() {
-			if value := d.windowValue(activityKey{e.ID, family}, b); value != "" {
-				label := "accountsQuotaFiveHourShort"
-				if b.Window == model.QuotaWindowWeekly {
-					label = "accountsQuotaWeeklyShort"
-				}
-				kit.Muted(d.T(label) + " · " + value)
-			}
-		})
-	}
-	if d.data.Peek().developer && !e.quota.IsError && !e.quota.IsForbidden {
-		kit.Muted(d.scores(e.windows[index], d.clock.Peek()))
-	}
+	})
 }
 
 func (d *sheet) modelDetails(q *model.AccountQuotaSnapshot) {
-	kit.Heading(d.T("accountsCardViewFeatureModels"))
-	if len(q.Models) == 0 {
-		kit.Muted(d.T("accountsNoFeatureModels"))
-		return
-	}
-	for _, m := range q.Models {
-		if m.IsInternal || m.ID == "" {
-			continue
+	ui.Column().Style(kit.DialogCardStyle).Children(func() {
+		ui.Text(d.T("accountsCardViewFeatureModels")).Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
+		if len(q.Models) == 0 {
+			kit.Muted(d.T("accountsNoFeatureModels"))
+			return
 		}
-		ui.Row().Style(line).Children(func() {
-			name := m.DisplayName
-			if name == "" {
-				name = m.ID
+		for _, m := range q.Models {
+			if m.IsInternal || m.ID == "" {
+				continue
 			}
-			ui.Text(name).Style(stretch, short).Tooltip(m.ID)
-			if m.Disabled || m.IsDeprecated {
-				kit.Muted(d.T("accountsModelDisabled"))
-				return
+			statusText, statusColor := d.T("accountsModelUnknown"), s.Palette.TextMuted
+			switch {
+			case m.Disabled || m.IsDeprecated:
+				statusText = d.T("accountsModelDisabled")
+			case m.IsExhausted:
+				statusText, statusColor = d.T("accountsModelExhausted"), warn
+			case q.ModelAvailabilities[m.ID] == model.ModelAvailabilityOperational:
+				statusText, statusColor = d.T("accountsModelAvailable"), good
+			case q.ModelAvailabilities[m.ID] == model.ModelAvailabilityCongested || q.ModelAvailabilities[m.ID] == model.ModelAvailabilityHighTraffic:
+				statusText, statusColor = d.providerLabel(model.ProviderStatusRateLimited), warn
 			}
-			if m.IsExhausted {
-				kit.Muted(d.T("accountsModelExhausted"))
-				return
-			}
-			switch q.ModelAvailabilities[m.ID] {
-			case model.ModelAvailabilityOperational:
-				ui.Text(d.T("accountsModelAvailable")).Style(s.TextColor(s.Palette.Success))
-			case model.ModelAvailabilityCongested, model.ModelAvailabilityHighTraffic:
-				kit.Muted(d.providerLabel(model.ProviderStatusRateLimited))
-			default:
-				kit.Muted(d.T("accountsModelUnknown"))
-			}
-		})
-	}
-}
-
-func (d *sheet) issuePanel(e *entry) {
-	info := issueText(e.issue)
-	ui.Text(d.T(e.issue)).Style(s.FontWeight(s.Semibold), s.TextColor(s.Palette.Danger))
-	ui.Text(d.T(info[0]))
-	kit.Muted(d.T(info[1]))
-	if e.issue == "accountsBadgeRestricted" && e.quota != nil && trustedValidationLink(e.quota.ValidationURL) {
-		d.verificationStatus(e)
-		return
-	}
-	kit.Toolbar(func() {
-		if e.issue == "accountsBadgeSuspendedAccount" {
-			ui.Button(d.T("accountsAnomalyAppealAction")).OnClick(func() { d.openURL("https://forms.gle/hGzM9MEUv2azZsrb9", e.ID, nil) })
+			ui.Row().Style(line, s.Padding(4, 0), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.28))).Children(func() {
+				name := m.DisplayName
+				if name == "" {
+					name = m.ID
+				}
+				ui.Text(name).Style(stretch, short, s.FontSize(12.5)).Tooltip(m.ID)
+				ui.Text(statusText).Style(s.Padding(2, 7), s.Radius(99), s.FontSize(10.5), s.FontWeight(s.Medium),
+					s.Background(statusColor.Alpha(.11)), s.TextColor(statusColor))
+			})
 		}
-		if e.quota != nil && trustedValidationLink(e.quota.ValidationURL) {
-			ui.Button(d.T("accountsAnomalyOpenUrl")).OnClick(func() { d.openURL(e.quota.ValidationURL, e.ID, nil) })
-			ui.Button(d.T("accountsAnomalyCopyVerificationUrl")).OnClick(func() { d.copy(e.quota.ValidationURL, d.T("commonCopied")) })
-		}
-		ui.Button(d.T("accountsQuickLinksMenu")).OnClick(func() { d.links(e) })
 	})
 }
 
@@ -219,59 +264,72 @@ func trustedValidationLink(raw string) bool {
 }
 
 func (v *page) debug(e *entry) {
-	v.open("accountsDebugApiTitle", func(d *sheet) {
-		kit.Heading(v.Mask(e.Profile.Email))
-		endpoints := []string{"loadCodeAssist", "retrieveUserQuotaSummary", "fetchAvailableModels", "streamGenerateContent"}
-		hints := map[string]string{"loadCodeAssist": "accountsDebugApiHintLoadCodeAssist", "retrieveUserQuotaSummary": "accountsDebugApiHintRetrieveUserQuotaSummary", "fetchAvailableModels": "accountsDebugApiHintFetchAvailableModels", "streamGenerateContent": "accountsDebugApiHintStreamGenerateContent"}
-		endpoint, modelID := ui.NewSignal(endpoints[0]), ui.NewSignal("")
-		output := ui.NewSignal("")
-		busy := func() bool { return v.Busy("debug") }
-		ui.Select(endpoint, endpoints).Label(v.T("accountsDebugApiEndpoint")).Disabled(busy).OnChange(func() { output.Set("") })
-		ui.Text(func() string { return v.T(hints[endpoint.Get()]) }).Style(s.TextColor(s.Palette.TextMuted))
-		ui.Show(func() bool { return endpoint.Get() == "streamGenerateContent" }, func() {
-			options := []string{""}
-			if e.quota != nil {
-				for _, m := range e.quota.Models {
-					if !m.IsInternal && !m.Disabled && !m.IsDeprecated && m.ID != "" {
-						options = append(options, m.ID)
+	endpoints := []string{"loadCodeAssist", "retrieveUserQuotaSummary", "fetchAvailableModels", "streamGenerateContent"}
+	hints := map[string]string{"loadCodeAssist": "accountsDebugApiHintLoadCodeAssist", "retrieveUserQuotaSummary": "accountsDebugApiHintRetrieveUserQuotaSummary", "fetchAvailableModels": "accountsDebugApiHintFetchAvailableModels", "streamGenerateContent": "accountsDebugApiHintStreamGenerateContent"}
+	endpoint, modelID := ui.NewSignal(endpoints[0]), ui.NewSignal("")
+	output := ui.NewSignal("")
+	busy := func() bool { return v.Busy("debug") }
+	send := func() {
+		svc, id, ep, mid := v.Svc, e.ID, endpoint.Peek(), modelID.Peek()
+		var trace []string
+		failure := errors.New(v.T("accountsDebugApiFailed"))
+		mismatch := errors.New(v.T("accountsDebugApiAccountMismatch"))
+		failed, complete := v.T("accountsDebugApiFailed"), v.T("accountsDebugApiComplete")
+		output.Set("")
+		v.Do("debug", func() error {
+			result, err := svc.DebugAccountAPI(id, ep, mid)
+			if err != nil || result == nil {
+				return failure
+			}
+			if result.AccountID != id || result.Endpoint != ep {
+				return mismatch
+			}
+			for _, attempt := range result.Attempts {
+				trace = append(trace, fmt.Sprintf("%s  %s  ·  HTTP %d  ·  %d ms", attempt.Method, attempt.Endpoint, attempt.StatusCode, attempt.DurationMs))
+			}
+			if result.Error != "" {
+				trace = append(trace, failed)
+			} else {
+				trace = append(trace, complete)
+			}
+			return nil
+		}, func() { output.Set(strings.Join(trace, "\n")) })
+	}
+	v.openDialog(sheetOptions{
+		title:    v.T("accountsDebugApiTitle"),
+		subtitle: v.Mask(e.Profile.Email),
+		icon:     "braces",
+		width:    560,
+		footer: func(d *sheet) {
+			kit.DialogOutlineButton(v.T("commonClose"), "", d.close)
+			kit.DialogPrimaryButton(v.T("accountsDebugApiSend"), "send", send).Disabled(busy)
+		},
+	}, func(d *sheet) {
+		ui.Column().Style(kit.DialogCardStyle).Children(func() {
+			ui.Select(endpoint, endpoints).Label(v.T("accountsDebugApiEndpoint")).Disabled(busy).OnChange(func() { output.Set("") })
+			ui.Text(func() string { return v.T(hints[endpoint.Get()]) }).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Show(func() bool { return endpoint.Get() == "streamGenerateContent" }, func() {
+				options := []string{""}
+				if e.quota != nil {
+					for _, m := range e.quota.Models {
+						if !m.IsInternal && !m.Disabled && !m.IsDeprecated && m.ID != "" {
+							options = append(options, m.ID)
+						}
 					}
 				}
-			}
-			ui.SelectNamed(modelID, options, func(id string) string {
-				if id == "" {
-					return v.T("accountsDebugApiAutoModel")
-				}
-				return id
-			}).Label(v.T("accountsDebugApiModelSelect")).Disabled(busy)
-		})
-		ui.PrimaryButton(v.T("accountsDebugApiSend")).Disabled(busy).OnClick(func() {
-			svc, id, ep, mid := v.Svc, e.ID, endpoint.Peek(), modelID.Peek()
-			var trace []string
-			failure := errors.New(v.T("accountsDebugApiFailed"))
-			mismatch := errors.New(v.T("accountsDebugApiAccountMismatch"))
-			failed, complete := v.T("accountsDebugApiFailed"), v.T("accountsDebugApiComplete")
-			output.Set("")
-			v.Do("debug", func() error {
-				result, err := svc.DebugAccountAPI(id, ep, mid)
-				if err != nil || result == nil {
-					return failure
-				}
-				if result.AccountID != id || result.Endpoint != ep {
-					return mismatch
-				}
-				// 原始请求头、正文及错误可能含登录凭据，只投影调用阶段、HTTP 状态及耗时。
-				for _, attempt := range result.Attempts {
-					trace = append(trace, fmt.Sprintf("%s  %s  ·  HTTP %d  ·  %d ms", attempt.Method, attempt.Endpoint, attempt.StatusCode, attempt.DurationMs))
-				}
-				if result.Error != "" {
-					trace = append(trace, failed)
-				} else {
-					trace = append(trace, complete)
-				}
-				return nil
-			}, func() { output.Set(strings.Join(trace, "\n")) })
+				ui.SelectNamed(modelID, options, func(id string) string {
+					if id == "" {
+						return v.T("accountsDebugApiAutoModel")
+					}
+					return id
+				}).Label(v.T("accountsDebugApiModelSelect")).Disabled(busy)
+			})
 		})
 		ui.Show(busy, func() { ui.ProgressBar(-1.0).Label(v.T("accountsDebugApiSending")) })
-		ui.Text(output)
+		ui.Show(func() bool { return output.Get() != "" }, func() {
+			ui.Column().Style(kit.DialogSoftCardStyle).Children(func() {
+				ui.Text(output).Selectable().Style(s.Font("monospace"), s.FontSize(11.5), s.LineHeight(1.55))
+			})
+		})
 	})
 }

@@ -122,51 +122,62 @@ func (d *dashboard) preflightDialog(check *launchCheck, panel ui.Element) {
 	}
 	name := hostName(k)
 	headline := d.T(title, "hostName", name)
-	panel.Label(headline).Style(s.Width(580), s.Gap(12))
-	kit.Heading(headline)
-	if !localOnly && r.ErrorCategory != "account" {
-		kind := r.ErrorKind
-		if r.ErrorCategory == "catalog" {
-			kind = model.UpstreamHealthCatalogIncomplete
-		}
-		d.healthIssue(kind, r.ObservedModelCount, r.ExpectedModelCount)
-	}
-	ui.Text(d.T(risk, "hostName", name, "count", count(r.ModelCount)))
-	if r.LocalGeminiApiKeyActive && !localOnly {
-		ui.Text(d.T("hostLaunchPreflightDescLocalKey", "hostName", name)).Style(s.TextColor(s.Palette.Warning))
-	}
 	closeDialog := func() { d.preflight.Set(nil) }
-	kit.Toolbar(func() {
-		if !localOnly {
-			key, route := "hostLaunchPreflightGoNetwork", "network"
-			if r.ErrorCategory == "account" {
-				key, route = "hostLaunchPreflightGoAccounts", "accounts"
+	kit.DialogScaffold(panel, kit.DialogSpec{
+		Title:         headline,
+		Icon:          "triangle-alert",
+		IconColor:     s.Palette.Warning,
+		Width:         580,
+		CloseLabel:    d.T("commonClose"),
+		OnClose:       closeDialog,
+		FooterBetween: true,
+	}, func() {
+		if !localOnly && r.ErrorCategory != "account" {
+			kind := r.ErrorKind
+			if r.ErrorCategory == "catalog" {
+				kind = model.UpstreamHealthCatalogIncomplete
 			}
-			ui.Button(d.T(key)).OnClick(func() { closeDialog(); d.Navigate(route) })
-		}
-		if r.LocalGeminiApiKeyActive && k == model.HostTypeApp {
-			key := "hostLocalApiKeyClearBtn"
-			if localOnly {
-				key = "hostLaunchPreflightClearAndLaunch"
-			}
-			ui.Button(d.T(key)).Disabled(d.checking).OnClick(func() {
-				if localOnly {
-					d.clearKey(k, check)
-				} else {
-					closeDialog()
-					d.clearKey(k, nil)
-				}
+			ui.Column().Style(kit.DialogSoftCardStyle).Children(func() {
+				d.healthIssue(kind, r.ObservedModelCount, r.ExpectedModelCount)
 			})
 		}
-	})
-	ui.Divider()
-	kit.Toolbar(func() {
-		ui.Button(d.T("commonCancel")).OnClick(closeDialog).Focus()
-		kit.Spacer()
-		ui.Button(d.T(force)).Disabled(d.checking).OnClick(func() { closeDialog(); d.control(k, check.action, true) })
-		if !localOnly {
-			ui.PrimaryButton(d.T("hostLaunchPreflightRetryAndLaunch")).Disabled(d.checking).OnClick(func() { closeDialog(); d.control(k, check.action, false) })
-		}
+		ui.Column().Style(kit.DialogBannerStyle(s.Palette.Warning)).Children(func() {
+			ui.Text(d.T(risk, "hostName", name, "count", count(r.ModelCount))).Style(s.FontSize(12.5), s.LineHeight(1.55))
+			if r.LocalGeminiApiKeyActive && !localOnly {
+				ui.Text(d.T("hostLaunchPreflightDescLocalKey", "hostName", name)).Style(s.FontSize(12), s.TextColor(s.Palette.Warning))
+			}
+		})
+		kit.Toolbar(func() {
+			if !localOnly {
+				key, route := "hostLaunchPreflightGoNetwork", "network"
+				if r.ErrorCategory == "account" {
+					key, route = "hostLaunchPreflightGoAccounts", "accounts"
+				}
+				kit.DialogOutlineButton(d.T(key), "arrow-up-right", func() { closeDialog(); d.Navigate(route) })
+			}
+			if r.LocalGeminiApiKeyActive && k == model.HostTypeApp {
+				key := "hostLocalApiKeyClearBtn"
+				if localOnly {
+					key = "hostLaunchPreflightClearAndLaunch"
+				}
+				kit.DialogOutlineButton(d.T(key), "eraser", func() {
+					if localOnly {
+						d.clearKey(k, check)
+					} else {
+						closeDialog()
+						d.clearKey(k, nil)
+					}
+				}).Disabled(d.checking)
+			}
+		})
+	}, func() {
+		kit.DialogOutlineButton(d.T("commonCancel"), "", closeDialog).Focus()
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			kit.DialogOutlineButton(d.T(force), "", func() { closeDialog(); d.control(k, check.action, true) }).Disabled(d.checking)
+			if !localOnly {
+				kit.DialogPrimaryButton(d.T("hostLaunchPreflightRetryAndLaunch"), "refresh-cw", func() { closeDialog(); d.control(k, check.action, false) }).Disabled(d.checking)
+			}
+		})
 	})
 }
 
@@ -197,8 +208,6 @@ func (d *dashboard) pathDialog(state *pathSettings, panel ui.Element) {
 		titleKey = "settingsHostPathDialogTitle"
 	}
 	title := d.T(titleKey, "host", hostName(k))
-	panel.Label(title).Style(s.Width(600), s.Gap(12))
-	kit.Heading(title)
 	path, args := ui.NewSignal(state.path), ui.NewSignal(state.args)
 	busy := func() bool { return d.Busy("host") }
 	check := ui.NewSignal("")
@@ -221,32 +230,46 @@ func (d *dashboard) pathDialog(state *pathSettings, panel ui.Element) {
 		})
 	}
 	save := func() { d.savePath(state, strings.TrimSpace(path.Peek()), strings.TrimSpace(args.Peek())) }
-	ui.Text(d.T("settingsHostPathFieldLabel")).Style(strong)
-	ui.TextInput(path).Password(func() bool { return d.Private || sensitive.MatchString(path.Get()) }).Placeholder(d.T("settingsHostPathStatusAuto")).OnSubmit(save).OnChange(validate).Label(d.T("settingsHostPathFieldLabel")).Disabled(busy)
-	if state.detected != "" && !d.Private {
-		kit.Toolbar(func() {
-			ui.Text(d.display(state.detected)).Style(muted, s.Grow(1)).Tooltip(d.display(state.detected))
-			ui.Button(d.T("settingsHostPathFillBtn")).Disabled(busy).OnClick(func() { path.Set(state.detected); validate() })
+	closeDialog := func() { d.editPath.Set(nil) }
+	kit.DialogScaffold(panel, kit.DialogSpec{
+		Title:         title,
+		Icon:          "terminal",
+		Width:         600,
+		CloseLabel:    d.T("commonClose"),
+		OnClose:       closeDialog,
+		FooterBetween: true,
+	}, func() {
+		ui.Column().Style(kit.DialogCardStyle).Children(func() {
+			ui.Text(d.T("settingsHostPathFieldLabel")).Style(strong)
+			ui.TextInput(path).Password(func() bool { return d.Private || sensitive.MatchString(path.Get()) }).Placeholder(d.T("settingsHostPathStatusAuto")).OnSubmit(save).OnChange(validate).Label(d.T("settingsHostPathFieldLabel")).Disabled(busy)
+			if state.detected != "" && !d.Private {
+				kit.Toolbar(func() {
+					ui.Text(d.display(state.detected)).Style(muted, s.Grow(1)).Tooltip(d.display(state.detected))
+					kit.DialogOutlineButton(d.T("settingsHostPathFillBtn"), "", func() { path.Set(state.detected); validate() }).Style(s.Height(28), s.Padding(0, 10), s.FontSize(11.5)).Disabled(busy)
+				})
+			} else if state.detected == "" {
+				kit.Muted(d.T("settingsHostPathNotDetected"))
+			}
+			ui.Dynamic(func() {
+				if key := check.Get(); key != "" {
+					kit.Muted(d.T(key))
+				}
+			})
 		})
-	} else if state.detected == "" {
-		kit.Muted(d.T("settingsHostPathNotDetected"))
-	}
-	ui.Dynamic(func() {
-		if key := check.Get(); key != "" {
-			kit.Muted(d.T(key))
+		if !cli {
+			ui.Column().Style(kit.DialogCardStyle).Children(func() {
+				ui.Text(d.T("settingsHostLaunchArgsLabel")).Style(strong)
+				ui.TextInput(args).Password(func() bool { return d.Private || sensitive.MatchString(args.Get()) }).Placeholder(d.T("settingsHostLaunchArgsPlaceholder")).OnSubmit(save).Label(d.T("settingsHostLaunchArgsLabel")).Disabled(busy)
+				kit.Muted(d.T("settingsHostLaunchArgsHelperDesc", "host", hostName(k)))
+				d.launchPreview(state, path, args)
+			})
 		}
-	})
-	if !cli {
-		ui.Text(d.T("settingsHostLaunchArgsLabel")).Style(strong)
-		ui.TextInput(args).Password(func() bool { return d.Private || sensitive.MatchString(args.Get()) }).Placeholder(d.T("settingsHostLaunchArgsPlaceholder")).OnSubmit(save).Label(d.T("settingsHostLaunchArgsLabel")).Disabled(busy)
-		kit.Muted(d.T("settingsHostLaunchArgsHelperDesc", "host", hostName(k)))
-		d.launchPreview(state, path, args)
-	}
-	kit.Toolbar(func() {
-		ui.Button(d.T("settingsHostLaunchReset")).Disabled(busy).OnClick(func() { path.Set(""); args.Set(""); check.Set("") })
-		kit.Spacer()
-		ui.Button(d.T("commonCancel")).OnClick(func() { d.editPath.Set(nil) })
-		ui.PrimaryButton(d.T("commonSave")).Disabled(busy).OnClick(save)
+	}, func() {
+		kit.DialogOutlineButton(d.T("settingsHostLaunchReset"), "rotate-ccw", func() { path.Set(""); args.Set(""); check.Set("") }).Disabled(busy)
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			kit.DialogOutlineButton(d.T("commonCancel"), "", closeDialog)
+			kit.DialogPrimaryButton(d.T("commonSave"), "save", save).Disabled(busy)
+		})
 	})
 }
 

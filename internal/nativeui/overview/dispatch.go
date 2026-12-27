@@ -239,8 +239,6 @@ func (d *dashboard) filterSegments(list []facet, active *ui.Memo[string], select
 
 func (d *dashboard) detailDialog(selected *record, panel ui.Element) {
 	title := d.T("activityDetailTitle")
-	panel.Label(title).Style(s.Width(624), s.Gap(12))
-	kit.Heading(title)
 	// 详情打开期间保留最后一次命中的记录，退出最近列表后不会退回在途态。
 	current := ui.NewSignal(*selected)
 	ui.WatchFunc(d.feed.Get, func(rows, prev []record) {
@@ -258,16 +256,26 @@ func (d *dashboard) detailDialog(selected *record, panel ui.Element) {
 			current.Set(r)
 		}
 	}, slices.Equal)
-	ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(442), s.Gap(8)).Children(func() {
-		ui.DynamicOn(current.Get, d.detailContent)
-	})
-	kit.Toolbar(func() {
-		if selected.session != "" && !d.Private && !sensitive.MatchString(selected.session) {
-			ui.Button(d.T("sessionsCopySessionId")).OnClick(func() { d.copyText(selected.session, "sessionsIdCopied") })
-		}
-		ui.Button(d.T("dispatchTableOpenAll")).OnClick(func() { d.inspect.Set(nil); d.Navigate("activity") })
-		kit.Spacer()
-		ui.Button(d.T("commonClose")).OnClick(func() { d.inspect.Set(nil) }).Focus()
+	closeDialog := func() { d.inspect.Set(nil) }
+	kit.DialogScaffold(panel, kit.DialogSpec{
+		Title:         title,
+		Icon:          "activity",
+		Width:         624,
+		CloseLabel:    d.T("commonClose"),
+		OnClose:       closeDialog,
+		FooterBetween: true,
+	}, func() {
+		ui.Column().Style(kit.DialogCardStyle).Children(func() {
+			ui.DynamicOn(current.Get, d.detailContent)
+		})
+	}, func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			if selected.session != "" && !d.Private && !sensitive.MatchString(selected.session) {
+				kit.DialogOutlineButton(d.T("sessionsCopySessionId"), "copy", func() { d.copyText(selected.session, "sessionsIdCopied") })
+			}
+			kit.DialogOutlineButton(d.T("dispatchTableOpenAll"), "arrow-up-right", func() { closeDialog(); d.Navigate("activity") })
+		})
+		kit.DialogPrimaryButton(d.T("commonClose"), "", closeDialog).Focus()
 	})
 }
 

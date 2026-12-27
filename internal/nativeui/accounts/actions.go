@@ -135,27 +135,40 @@ func (v *page) tagMenu(trigger ui.Element) {
 }
 
 func (v *page) editTags(e *entry) {
-	v.open("accountsManageTagsDialogTitle", func(d *sheet) {
-		id := e.ID
-		tags := ui.NewSignalFunc(slices.Clone(e.Tags), slices.Equal[[]string])
-		query, note := ui.NewSignal(""), ui.NewSignal(value(e.CustomNote))
-		kit.Heading(v.Mask(e.Profile.Email))
-		ui.TokenField(tags, func() []string { return v.data.Get().tags }).Query(query).Label(v.T("accountsCurrentTagsLabel")).Placeholder(v.T("accountsQuickAddTagPlaceholder"))
-		ui.Show(func() bool { return len(v.data.Get().tags) > 0 }, func() {
-			kit.Muted(v.T("accountsAvailableTagsLabel"))
-			ui.MultiSelect(tags, func() []string { return v.data.Get().tags }).Label(v.T("accountsTagFilter"))
-		})
-		ui.Text(v.T("accountsCustomNoteLabel"))
-		save := func() {
+	id := e.ID
+	tags := ui.NewSignalFunc(slices.Clone(e.Tags), slices.Equal[[]string])
+	query, note := ui.NewSignal(""), ui.NewSignal(value(e.CustomNote))
+	var save func()
+	v.openDialog(sheetOptions{
+		title:    v.T("accountsManageTagsDialogTitle"),
+		subtitle: v.Mask(e.Profile.Email),
+		icon:     "tag",
+		width:    500,
+		footer: func(d *sheet) {
+			kit.DialogOutlineButton(v.T("commonCancel"), "", d.close)
+			kit.DialogPrimaryButton(v.T("commonSave"), "save", func() { save() }).Disabled(func() bool { return v.Busy("tags:" + id) })
+		},
+	}, func(d *sheet) {
+		save = func() {
 			selected := append([]string{}, tags.Peek()...)
 			if extra := strings.TrimSpace(query.Peek()); extra != "" && !slices.Contains(selected, extra) {
 				selected = append(selected, extra)
 			}
 			v.saveNote(e, strings.TrimSpace(note.Peek()), selected, d.close)
 		}
-		ui.TextArea(note).Placeholder(v.T("accountsNoteInputPlaceholder")).Lines(3, 6).OnSubmit(save).Scrollbars(false)
-		kit.Muted(v.T("accountsNoteShortcutHint"))
-		d.footer(v.T("commonSave"), func() bool { return v.Busy("tags:" + id) }, save)
+		ui.Column().Style(kit.DialogCardStyle).Children(func() {
+			ui.Text(v.T("accountsCurrentTagsLabel")).Style(s.FontSize(12.5), s.FontWeight(s.Semibold))
+			ui.TokenField(tags, func() []string { return v.data.Get().tags }).Query(query).Label(v.T("accountsCurrentTagsLabel")).Placeholder(v.T("accountsQuickAddTagPlaceholder"))
+			ui.Show(func() bool { return len(v.data.Get().tags) > 0 }, func() {
+				kit.Muted(v.T("accountsAvailableTagsLabel"))
+				ui.MultiSelect(tags, func() []string { return v.data.Get().tags }).Label(v.T("accountsTagFilter"))
+			})
+		})
+		ui.Column().Style(kit.DialogCardStyle).Children(func() {
+			ui.Text(v.T("accountsCustomNoteLabel")).Style(s.FontSize(12.5), s.FontWeight(s.Semibold))
+			ui.TextArea(note).Placeholder(v.T("accountsNoteInputPlaceholder")).Lines(3, 6).OnSubmit(save).Scrollbars(false)
+			kit.Muted(v.T("accountsNoteShortcutHint"))
+		})
 	})
 }
 
@@ -210,9 +223,16 @@ func (v *page) noteUndo(id, email, old string) {
 }
 
 func (v *page) manageTags() {
-	v.open("accountsTagManage", func(d *sheet) {
+	v.openDialog(sheetOptions{
+		title:    v.T("accountsTagManage"),
+		subtitle: v.T("accountsTagManageDesc"),
+		icon:     "tag",
+		width:    500,
+		footer: func(d *sheet) {
+			kit.DialogPrimaryButton(v.T("commonClose"), "", d.close)
+		},
+	}, func(d *sheet) {
 		svc := v.Svc
-		kit.Muted(v.T("accountsTagManageDesc"))
 		before, text := ui.NewSignal(""), ui.NewSignal("")
 		reset := func() { before.Set(""); text.Set("") }
 		submit := func() {
@@ -242,40 +262,44 @@ func (v *page) manageTags() {
 				v.reload()
 			})
 		}
-		kit.Toolbar(func() {
+		ui.Row().Style(kit.DialogSoftCardStyle, s.Align(s.Center)).Children(func() {
 			ui.TextInput(text).Placeholder(v.T("accountsTagPlaceholder")).OnSubmit(submit).Style(stretch)
-			ui.Show(func() bool { return before.Get() != "" }, func() { ui.Button(v.T("commonCancel")).OnClick(reset) })
-			ui.PrimaryButton(func() string {
+			ui.Show(func() bool { return before.Get() != "" }, func() { kit.DialogOutlineButton(v.T("commonCancel"), "", reset) })
+			kit.DialogLabelButton(func() string {
 				if before.Get() == "" {
 					return v.T("accountsTagAdd")
 				}
 				return v.T("accountsTagRename")
-			}).Disabled(func() bool { return v.Busy("tag") || strings.TrimSpace(text.Get()) == "" }).OnClick(submit)
+			}, "", true, submit).Disabled(func() bool { return v.Busy("tag") || strings.TrimSpace(text.Get()) == "" })
 		})
-		ui.Dynamic(func() {
-			snap := v.data.Get()
-			if len(snap.tags) == 0 {
-				kit.Muted(v.T("accountsTagEmptyList"))
-			}
-			for _, tag := range snap.tags {
-				count := strconv.Itoa(snap.tagCounts[tag])
-				ui.Row().Style(line).Children(func() {
-					ui.Text(tag).Style(stretch, short)
-					ui.Badge(count)
-					ui.Button(v.T("accountsTagRename")).OnClick(func() { before.Set(tag); text.Set(tag) })
-					ui.Button(v.T("commonDelete")).Style(s.TextColor(s.Palette.Danger)).OnClick(func() {
-						v.Confirm(v.T("accountsTagDelete"), v.T("accountsTagDeleteConfirm", "tag", tag, "count", count), func() {
-							v.Do("tag", func() error { return svc.DeleteCustomTag(tag) }, func() {
-								if before.Peek() == tag {
-									reset()
-								}
-								v.reload()
-								v.Toast(v.T("accountsTagDeleteSuccess"))
+		ui.Column().Style(kit.DialogCardStyle, s.Gap(6)).Children(func() {
+			ui.Dynamic(func() {
+				snap := v.data.Get()
+				if len(snap.tags) == 0 {
+					kit.Muted(v.T("accountsTagEmptyList"))
+					return
+				}
+				for _, tag := range snap.tags {
+					count := strconv.Itoa(snap.tagCounts[tag])
+					ui.Row().Style(line, s.Padding(6, 8), s.Radius(8), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.4) })).Children(func() {
+						kit.Icon("tag", 13).Style(s.TextColor(s.Palette.Accent))
+						ui.Text(tag).Style(stretch, short, s.FontWeight(s.Medium))
+						ui.Text(count).Style(s.Padding(2, 7), s.Radius(99), s.FontSize(11), s.Background(s.Palette.Accent.Alpha(.12)), s.TextColor(kit.TitleColor))
+						kit.DialogOutlineButton(v.T("accountsTagRename"), "", func() { before.Set(tag); text.Set(tag) }).Style(s.Height(26), s.Padding(0, 8), s.FontSize(11))
+						kit.DialogOutlineButton(v.T("commonDelete"), "", func() {
+							v.Confirm(v.T("accountsTagDelete"), v.T("accountsTagDeleteConfirm", "tag", tag, "count", count), func() {
+								v.Do("tag", func() error { return svc.DeleteCustomTag(tag) }, func() {
+									if before.Peek() == tag {
+										reset()
+									}
+									v.reload()
+									v.Toast(v.T("accountsTagDeleteSuccess"))
+								})
 							})
-						})
+						}).Style(s.Height(26), s.Padding(0, 8), s.FontSize(11), s.TextColor(bad), s.BorderColor(bad.Alpha(.35)))
 					})
-				})
-			}
+				}
+			})
 		})
 	})
 }
@@ -306,17 +330,25 @@ func scanHosts(hosts []model.HostDetailedStatus) *hostScan {
 }
 
 func (v *page) switchAccount(e *entry) {
-	v.open("accountsSwitchDialogTitle", func(d *sheet) {
-		kit.Heading(v.Mask(e.Profile.Email))
-		if e.NeedsAICodeReauth || e.issue == "accountsBadgeExpired" {
-			if e.NeedsAICodeReauth {
-				ui.Text(v.T("accountsAICodeHint"))
-			} else {
-				ui.Text(v.T("accountsAnomalyExpiredSuggestion"))
-			}
-			kit.Toolbar(func() {
-				ui.Button(v.T("accountsSyncHostAuth")).Disabled(func() bool { return v.Busy("sync:" + e.ID) }).OnClick(func() { v.syncAuth(e, d) })
-				ui.PrimaryButton(v.T("accountsBrowserReauth")).OnClick(func() { v.authorize(e, false) })
+	reauth := e.NeedsAICodeReauth || e.issue == "accountsBadgeExpired"
+	v.openDialog(sheetOptions{
+		title:    v.T("accountsSwitchDialogTitle"),
+		subtitle: v.Mask(e.Profile.Email),
+		icon:     "repeat",
+		width:    500,
+	}, func(d *sheet) {
+		if reauth {
+			ui.Column().Style(kit.DialogBannerStyle(warn)).Children(func() {
+				if e.NeedsAICodeReauth {
+					ui.Text(v.T("accountsAICodeHint")).Style(s.FontSize(12.5), s.LineHeight(1.5))
+				} else {
+					ui.Text(v.T("accountsAnomalyExpiredSuggestion")).Style(s.FontSize(12.5), s.LineHeight(1.5))
+				}
+			})
+			ui.Row().Style(line, s.Justify(s.End), s.PaddingTop(6)).Children(func() {
+				kit.DialogOutlineButton(v.T("commonCancel"), "", d.close)
+				kit.DialogOutlineButton(v.T("accountsSyncHostAuth"), "refresh-cw", func() { v.syncAuth(e, d) }).Disabled(func() bool { return v.Busy("sync:" + e.ID) })
+				kit.DialogPrimaryButton(v.T("accountsBrowserReauth"), "log-in", func() { v.authorize(e, false) })
 			})
 			return
 		}
@@ -336,55 +368,60 @@ func (d *sheet) restartOptions(e *entry) {
 			}
 		})
 	}
-	kit.Muted(d.T("accountsSwitchHotReloadHint"))
-	kit.Toolbar(func() {
-		ui.Text(d.T("accountsSwitchRestartTitle")).Style(stretch)
-		ui.Button(d.T("accountsSwitchRefreshHosts")).Disabled(func() bool { return scan.Get() == nil || d.Busy("switch") }).OnClick(refresh)
+	ui.Row().Style(kit.DialogSoftCardStyle, s.Align(s.Center)).Children(func() {
+		kit.Icon("info", 14).Style(s.TextColor(s.Palette.Accent))
+		ui.Text(d.T("accountsSwitchHotReloadHint")).Style(stretch, s.FontSize(12), s.LineHeight(1.45), s.TextColor(s.Palette.TextMuted))
 	})
-	ui.Dynamic(func() {
-		state := scan.Get()
-		if state == nil {
-			kit.Muted(d.T("accountsSwitchCheckingHosts"))
-			return
-		}
-		if state.uncertain {
-			ui.Text(d.T("accountsSwitchHostCheckFailed")).Style(s.TextColor(s.Palette.Warning))
-		}
-		ide, app, code := ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false)
-		var count int
-		for i, key := range []string{model.HostTypeIDE, model.HostTypeApp, model.HostTypeVSCode} {
-			if state.running[key] {
-				ui.Checkbox([]*ui.Signal[bool]{ide, app, code}[i], model.HostDisplayName(key))
-				count++
+	ui.Column().Style(kit.DialogCardStyle).Children(func() {
+		ui.Row().Style(line).Children(func() {
+			ui.Text(d.T("accountsSwitchRestartTitle")).Style(stretch, s.FontSize(13), s.FontWeight(s.Semibold))
+			kit.DialogOutlineButton(d.T("accountsSwitchRefreshHosts"), "refresh-cw", refresh).Style(s.Height(26), s.Padding(0, 8), s.FontSize(11)).Disabled(func() bool { return scan.Get() == nil || d.Busy("switch") })
+		})
+		ui.Dynamic(func() {
+			state := scan.Get()
+			if state == nil {
+				kit.Muted(d.T("accountsSwitchCheckingHosts"))
+				return
 			}
-		}
-		if count > 0 {
-			kit.Muted(d.T("accountsSwitchAutoRestartNotice"))
-		} else if !state.uncertain && !state.running[model.HostTypeCLI] {
-			kit.Muted(d.T("accountsSwitchNoRunningApps"))
-		}
-		if state.running[model.HostTypeCLI] {
-			kit.Muted(d.T("accountsSwitchCliManualRestart"))
-		}
-		ui.Show(code, func() { ui.Text(d.T("accountsSwitchVsCodeRestartNotice")).Style(s.TextColor(s.Palette.Warning)) })
-		restart := func() bool { return ide.Get() || app.Get() || code.Get() }
-		ui.Row().Style(line, s.Justify(s.End)).Children(func() {
-			ui.Button(d.T("commonCancel")).OnClick(d.close)
-			ui.PrimaryButton(func() string {
-				if d.Busy("switch") {
-					return d.T("accountsSwitching")
+			if state.uncertain {
+				ui.Text(d.T("accountsSwitchHostCheckFailed")).Style(s.FontSize(12), s.TextColor(warn))
+			}
+			ide, app, code := ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false)
+			var count int
+			for i, key := range []string{model.HostTypeIDE, model.HostTypeApp, model.HostTypeVSCode} {
+				if state.running[key] {
+					ui.Checkbox([]*ui.Signal[bool]{ide, app, code}[i], model.HostDisplayName(key))
+					count++
 				}
-				if restart() {
-					return d.T("accountsSwitchConfirmRestart")
-				}
-				return d.T("accountsSwitchConfirm")
-			}).Disabled(func() bool { return d.Busy("switch") }).OnClick(func() {
-				req := model.AccountSwitchRequest{TargetAccountID: e.ID, ApplyToIDE: true, ApplyToAppCli: true, RestartIDE: ide.Peek(), RestartApp: app.Peek(), RestartVSCode: code.Peek()}
-				if req.RestartApp || req.RestartIDE || req.RestartVSCode {
-					d.Confirm(d.T("accountsSwitchConfirmRestart"), d.T("accountsSwitchAutoRestartNotice"), func() { d.runSwitch(req) })
-				} else {
-					d.runSwitch(req)
-				}
+			}
+			if count > 0 {
+				kit.Muted(d.T("accountsSwitchAutoRestartNotice"))
+			} else if !state.uncertain && !state.running[model.HostTypeCLI] {
+				kit.Muted(d.T("accountsSwitchNoRunningApps"))
+			}
+			if state.running[model.HostTypeCLI] {
+				kit.Muted(d.T("accountsSwitchCliManualRestart"))
+			}
+			ui.Show(code, func() { ui.Text(d.T("accountsSwitchVsCodeRestartNotice")).Style(s.FontSize(12), s.TextColor(warn)) })
+			restart := func() bool { return ide.Get() || app.Get() || code.Get() }
+			ui.Row().Style(line, s.Justify(s.End), s.PaddingTop(8)).Children(func() {
+				kit.DialogOutlineButton(d.T("commonCancel"), "", d.close)
+				kit.DialogLabelButton(func() string {
+					if d.Busy("switch") {
+						return d.T("accountsSwitching")
+					}
+					if restart() {
+						return d.T("accountsSwitchConfirmRestart")
+					}
+					return d.T("accountsSwitchConfirm")
+				}, "repeat", true, func() {
+					req := model.AccountSwitchRequest{TargetAccountID: e.ID, ApplyToIDE: true, ApplyToAppCli: true, RestartIDE: ide.Peek(), RestartApp: app.Peek(), RestartVSCode: code.Peek()}
+					if req.RestartApp || req.RestartIDE || req.RestartVSCode {
+						d.Confirm(d.T("accountsSwitchConfirmRestart"), d.T("accountsSwitchAutoRestartNotice"), func() { d.runSwitch(req) })
+					} else {
+						d.runSwitch(req)
+					}
+				}).Disabled(func() bool { return d.Busy("switch") })
 			})
 		})
 	})
@@ -420,24 +457,33 @@ func (d *sheet) runSwitch(req model.AccountSwitchRequest) {
 			d.Toast(msg)
 			return
 		}
-		d.open("accountsSwitchDialogTitle", func(r *sheet) {
-			ui.Text(msg).Style(s.TextColor(s.Palette.Warning))
-			for _, key := range []string{"shared_file", "system", model.HostTypeIDE, model.HostTypeApp, model.HostTypeCLI, model.HostTypeExtension} {
-				status := report.Targets[key].Status
-				if status != model.SwitchTargetFailed && status != model.SwitchTargetPendingRestart {
-					continue
+		d.openDialog(sheetOptions{
+			title:     d.T("accountsSwitchDialogTitle"),
+			icon:      "triangle-alert",
+			iconColor: warn,
+			width:     480,
+			footer:    func(r *sheet) { kit.DialogPrimaryButton(r.T("commonClose"), "", r.close) },
+		}, func(r *sheet) {
+			ui.Column().Style(kit.DialogBannerStyle(warn)).Children(func() {
+				ui.Text(msg).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(warn))
+			})
+			ui.Column().Style(kit.DialogCardStyle, s.Gap(6)).Children(func() {
+				for _, key := range []string{"shared_file", "system", model.HostTypeIDE, model.HostTypeApp, model.HostTypeCLI, model.HostTypeExtension} {
+					status := report.Targets[key].Status
+					if status != model.SwitchTargetFailed && status != model.SwitchTargetPendingRestart {
+						continue
+					}
+					if key == "system" || key == "shared_file" {
+						ui.Text(d.T("accountsSwitchSharedFailed")).Style(s.FontSize(12))
+						continue
+					}
+					text := d.T("accountsHostSwitchFailed")
+					if status == model.SwitchTargetPendingRestart {
+						text = d.T("hostRestartRequiredLabel")
+					}
+					ui.Text(model.HostDisplayName(key) + " · " + text).Style(s.FontSize(12))
 				}
-				if key == "system" || key == "shared_file" {
-					ui.Text(d.T("accountsSwitchSharedFailed"))
-					continue
-				}
-				text := d.T("accountsHostSwitchFailed")
-				if status == model.SwitchTargetPendingRestart {
-					text = d.T("hostRestartRequiredLabel")
-				}
-				ui.Text(model.HostDisplayName(key) + " · " + text)
-			}
-			ui.Button(r.T("commonClose")).OnClick(r.close)
+			})
 		})
 	})
 }

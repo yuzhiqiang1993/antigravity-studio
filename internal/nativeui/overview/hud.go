@@ -74,14 +74,18 @@ type preferences struct {
 
 func (d *dashboard) hudDialog(panel ui.Element) {
 	title := d.T("composerHudDialogTitle")
-	panel.Label(title).Style(s.Width(716), s.Gap(12))
-	kit.Toolbar(func() {
-		kit.Heading(title)
-		kit.Spacer()
-		ui.Button(d.T("composerHudRefreshStatus")).OnClick(d.loadCDP)
+	closeDialog := func() { d.showHUD.Set(false) }
+	kit.StyleDialogPanel(panel, title, 716, .88)
+	kit.DialogHeader(kit.DialogSpec{
+		Title:      title,
+		Icon:       "monitor",
+		CloseLabel: d.T("commonClose"),
+		OnClose:    closeDialog,
+		HeaderExtra: func() {
+			kit.DialogOutlineButton(d.T("composerHudRefreshStatus"), "refresh-cw", d.loadCDP).Style(s.Height(28), s.Padding(0, 10), s.FontSize(11.5))
+		},
 	})
 	section := ui.NewSignal(0)
-	kit.Segmented(section, d.T("composerHudDialogHostsSection"), d.T("composerHudDialogPrefsSection"), d.T("composerHudOptimizeSettingsBtn"), d.T("composerHudPetTuneTitle")).FillEqually().Label(title)
 	value := ui.NewSignal[*preferences](nil)
 	failed := ui.NewSignal(false)
 	load := func() {
@@ -104,17 +108,20 @@ func (d *dashboard) hudDialog(panel ui.Element) {
 		})
 	}
 	load()
-	ui.Show(func() bool { return section.Get() == 0 }, func() {
-		ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(410), s.Gap(12)).Children(d.hostEnhancements)
-	})
-	ui.Show(failed, func() { d.failure(load) })
-	ui.DynamicOn(value.Get, func(pref *preferences) {
-		if pref == nil {
-			kit.Muted(d.T("composerHudConfigNotReady"))
-			ui.Button(d.T("commonClose")).OnClick(func() { d.showHUD.Set(false) })
-			return
-		}
-		d.preferencePages(pref, section)
+	ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(12), s.Padding(0, 24, 22, 24)).Children(func() {
+		kit.Segmented(section, d.T("composerHudDialogHostsSection"), d.T("composerHudDialogPrefsSection"), d.T("composerHudOptimizeSettingsBtn"), d.T("composerHudPetTuneTitle")).FillEqually().Label(title)
+		ui.Show(func() bool { return section.Get() == 0 }, func() {
+			ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(410), s.Gap(12)).Children(d.hostEnhancements)
+		})
+		ui.Show(failed, func() { d.failure(load) })
+		ui.DynamicOn(value.Get, func(pref *preferences) {
+			if pref == nil {
+				kit.Muted(d.T("composerHudConfigNotReady"))
+				kit.DialogOutlineButton(d.T("commonClose"), "", closeDialog).Style(s.AlignSelf(s.End))
+				return
+			}
+			d.preferencePages(pref, section)
+		})
 	})
 }
 

@@ -151,9 +151,9 @@ func (v *page) issueCard(e *entry, tab int, compact bool) {
 		ui.Text(v.T(keys[0])).Style(s.FontSize(12), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted), s.When(compact, s.MaxLines(2))).Tooltip(v.T(keys[1]))
 		kit.Toolbar(func() {
 			if e.issue == "accountsBadgeExpired" {
-				ui.PrimaryButton(v.T("accountsAnomalyReauthAction")).Style(s.FontSize(12)).OnClick(func() { v.authorize(e, false) })
+				kit.DialogPrimaryButton(v.T("accountsAnomalyReauthAction"), "log-in", func() { v.authorize(e, false) }).Style(s.Height(28), s.Padding(0, 10), s.FontSize(11.5))
 			}
-			ui.Button(v.T("accountsAnomalyViewDetails")).Style(s.FontSize(12)).OnClick(func() { v.details(e, tab) })
+			kit.DialogOutlineButton(v.T("accountsAnomalyViewDetails"), "", func() { v.anomalyDialog(e) }).Style(s.Height(28), s.Padding(0, 10), s.FontSize(11.5))
 		})
 	})
 }
