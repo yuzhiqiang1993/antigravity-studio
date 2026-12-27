@@ -177,24 +177,24 @@
   transform: rotate(45deg);
 }
 .agy-studio-octo.is-warn .agy-studio-octo-caption {
-  --octo-paper: #fff8ea;
-  --octo-ink: #9a5700;
-  --rim: #e4a33a;
+  --octo-paper: #fbf5ea;
+  --octo-ink: #775020;
+  --rim: #cca97c;
 }
 .agy-studio-octo[data-theme='dark'].is-warn .agy-studio-octo-caption {
-  --octo-paper: #34240d;
-  --octo-ink: #ffd479;
-  --rim: #d9952b;
+  --octo-paper: #2c2113;
+  --octo-ink: #d0ac7b;
+  --rim: #8f6e43;
 }
 .agy-studio-octo.is-danger .agy-studio-octo-caption {
-  --octo-paper: #fff1f3;
-  --octo-ink: #b4233b;
-  --rim: #e26478;
+  --octo-paper: #fbf2f3;
+  --octo-ink: #923e46;
+  --rim: #cc8b91;
 }
 .agy-studio-octo[data-theme='dark'].is-danger .agy-studio-octo-caption {
-  --octo-paper: #39131c;
-  --octo-ink: #ff9aab;
-  --rim: #d84b63;
+  --octo-paper: #2d181b;
+  --octo-ink: #d7999d;
+  --rim: #93575d;
 }
 .agy-studio-octo.is-idea .agy-studio-octo-caption::before {
   content: '✦';
@@ -324,7 +324,7 @@
   width: 13px;
   line-height: 13px;
   text-align: center;
-  background: #c83149;
+  background: #923e46;
   color: #fff;
   border-radius: 50%;
 }

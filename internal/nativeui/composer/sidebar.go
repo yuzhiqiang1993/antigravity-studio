@@ -22,9 +22,9 @@ func (c *controller) sidebarFoot() {
 }
 
 func (c *controller) demoFamily(v model.ComposerHUDSidebarConfig, claude bool) {
-	name, five, week, members, dot := "Gemini", "211%", "377%", "3/9", s.Hex("#4285f4")
+	name, five, week, members, dot := "Gemini", "211%", "377%", "3/9", s.LightDark(s.Hex("#4338ca"), s.Hex("#818cf8"))
 	if claude {
-		name, five, week, members, dot = "Claude", "86%", "159%", "2/4", s.Hex("#d97757")
+		name, five, week, members, dot = "Claude", "86%", "159%", "2/4", s.LightDark(s.Hex("#c2410c"), s.Hex("#fb923c"))
 	}
 	if !v.Expanded {
 		name = c.T("composerHudPoolName", "name", name)

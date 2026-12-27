@@ -227,7 +227,7 @@ func contextRing(p *ui.Painter, r ui.Rect) {
 		a := float64(i) * math.Pi / 16
 		progress.LineTo(r.X+7+4.8*float32(math.Sin(a)), r.Y+7-4.8*float32(math.Cos(a)))
 	}
-	p.StrokePath(&progress, 1.75, s.Hex("#d97706"))
+	p.StrokePath(&progress, 1.75, warning)
 }
 
 func (e example) sidebar() {
