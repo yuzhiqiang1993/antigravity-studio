@@ -1,14 +1,69 @@
 package thememgr
 
 import (
+	"bytes"
+	"context"
+	"encoding/base64"
 	"fmt"
 	"maps"
+	"os"
 	"strings"
 	"sync"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/themes"
 )
+
+// 每个主题只保存一张封面。快照命中时不等待索引、统计或插件扫描，网络地址只信任服务持有的索引。
+func (s *Service) CommunityThemeCover(ctx context.Context, id, digest string) (string, error) {
+	if len(digest) != 64 {
+		return "", os.ErrNotExist
+	}
+	key := communityRegistryCacheKey(s.studioLocaleTag())
+	id = normalizeCommunityLookupKey(id)
+	file := s.themeCacheFile(key+"|"+id, ".cover")
+	if cached := readThemeCover(file, digest); cached != "" {
+		return cached, nil
+	}
+	communityCacheMu.RLock()
+	rec, ok := communityCache.records[id]
+	match := ok && communityCache.key == key && rec.Item.SHA256 == digest
+	communityCacheMu.RUnlock()
+	if !match {
+		return "", os.ErrNotExist
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(s.opContext(), cancel)
+	defer stop()
+	data, mime, err := themes.FetchCommunityCover(ctx, s.HTTPTransport, rec.Item)
+	if err != nil {
+		return "", err
+	}
+	if file != "" {
+		header := []byte(digest + "\n" + mime + "\n")
+		file.Save(append(header, data...))
+	}
+	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+}
+
+func readThemeCover(file themeCacheFile, digest string) string {
+	raw := file.Load(themes.MaxRasterWallpaperSize + 128)
+	hash, rest, _ := bytes.Cut(raw, []byte("\n"))
+	format, data, ok := bytes.Cut(rest, []byte("\n"))
+	if !ok || string(hash) != digest || len(format) > 16 {
+		return ""
+	}
+	ext := "." + strings.TrimPrefix(string(format), "image/")
+	if string(format) == "image/svg+xml" {
+		ext = ".svg"
+	}
+	mime, err := themes.ValidateWallpaperBytes(ext, data)
+	if err != nil || mime != string(format) {
+		return ""
+	}
+	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
+}
 
 const maxCommunityPreviewCache = 6
 
@@ -41,6 +96,7 @@ func (s *Service) PreviewCommunityTheme(themeID string) (model.EditableThemePack
 	if cached, ok := readCommunityPreviewCache(cacheKey); ok {
 		return cached, nil
 	}
+	rec.ArchiveCache = s.themeCacheFile(rec.Item.ID, ".agtheme")
 	pack, err := themes.DownloadAndPreviewCommunityTheme(s.opContext(), s.HTTPTransport, rec, targetLocale)
 	if err != nil {
 		return model.EditableThemePack{}, err

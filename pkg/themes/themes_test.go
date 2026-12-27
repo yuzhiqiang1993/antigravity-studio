@@ -107,6 +107,9 @@ func TestValidateSVGSecurityBlocksPayloads(t *testing.T) {
 		{"doctype", `<!DOCTYPE svg [<!ENTITY x "1">]><svg xmlns="http://www.w3.org/2000/svg"/>`},
 		{"event", `<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>`},
 		{"external_href", `<svg xmlns="http://www.w3.org/2000/svg"><image href="https://evil.example/x.png"/></svg>`},
+		{"relative_host", `<svg xmlns="http://www.w3.org/2000/svg"><image href="//evil.example/x.png"/></svg>`},
+		{"fake_bitmap", `<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/webp;base64,AAAA//AA"/></svg>`},
+		{"bad_data", `<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/png;base64,iVBORw0KGgo//https://evil.example"/></svg>`},
 		{"foreign_object", `<svg xmlns="http://www.w3.org/2000/svg"><foreignObject/></svg>`},
 		{"wrong_root", `<html xmlns="http://www.w3.org/1999/xhtml"/>`},
 	}
@@ -117,6 +120,10 @@ func TestValidateSVGSecurityBlocksPayloads(t *testing.T) {
 	}
 	if err := themes.ValidateSVGBytes([]byte(validMinimalSVG)); err != nil {
 		t.Fatalf("expected valid SVG to pass, got: %v", err)
+	}
+	const embedded = `<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/webp;base64,UklGRiQAAABXRUJQVlA4TBcAAAAvf8ATEAfQrZIUtLRhABLC//1SRP9TfwA="/></svg>`
+	if err := themes.ValidateSVGBytes([]byte(embedded)); err != nil {
+		t.Fatalf("合法内嵌位图的 Base64 被误判为外链: %v", err)
 	}
 }
 

@@ -1,6 +1,8 @@
 package service
 
 import (
+	"context"
+
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/statedb"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/thememgr"
@@ -124,6 +126,11 @@ func (s *StudioService) UninstallHostThemePlugin(packID string) error {
 // ListCommunityThemes 按需拉取公开社区主题仓库（antigravity-themes）清单并标注本机安装态。
 func (s *StudioService) ListCommunityThemes(force bool) model.CommunityThemeCatalog {
 	return s.themeManager().ListCommunityThemes(force)
+}
+
+// CommunityThemeCover 只返回经壁纸校验的展示资源，不作为安装或编辑来源。
+func (s *StudioService) CommunityThemeCover(ctx context.Context, id, digest string) (string, error) {
+	return s.themeManager().CommunityThemeCover(ctx, id, digest)
 }
 
 // SetCommunityThemeReaction 设置当前安装实例对社区主题的点赞或收藏，返回该主题最新统计。
