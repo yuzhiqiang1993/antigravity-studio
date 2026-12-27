@@ -34,6 +34,7 @@ func (w *workspace) primaryActions() {
 
 func (w *workspace) headerButtons() {
 	w.PrivacyIcon()
+	w.AIAssistButton("sync")
 	configured := func() bool { data := w.data.Get(); return data != nil && data.status.Configured }
 	ui.Show(configured, func() {
 		busyButton(func() string { return w.T("backupStartSync") }, true, syncIcon, func() bool { return w.checking.Get() || w.Busy(syncKey) }, func() { w.preview(true) }).Disabled(w.blocked)

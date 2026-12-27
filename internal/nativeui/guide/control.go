@@ -62,7 +62,6 @@ func (g *guide) connection(info model.LocalControlInfo) {
 				g.request(change{enable: new(!info.Enabled)}, g.T(label)+" CLI / MCP", "CLI / MCP → "+g.T(state)+"\n"+g.T("welcomeSafeNote"))
 			})
 		})
-		g.promptSelector(info)
 		if !g.Private && info.MCPConfigJSON != "" {
 			ui.Collapsible("MCP · JSON", ui.NewSignal(false), func() {
 				ui.Text(info.MCPConfigJSON).Style(s.Font("monospace"), s.BreakAll(true)).Selectable()

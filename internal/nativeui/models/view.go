@@ -229,7 +229,16 @@ func (v *screen) toolbar(d *snapshot) {
 			})
 		})
 		label := v.T("modelsAddProvider")
-		action("plus", label, func() { v.openEditor(d, nil) }).Label("+  "+label).Style(primary, s.Height(34), s.Padding(0, 14), s.Hover(s.Opacity(.9)))
+		ui.Row().Style(line, s.Gap(6), s.NoShrink(true)).Children(func() {
+			ui.DynamicOn(func() bool { return v.tab.Get() == "" }, func(official bool) {
+				id := "byok"
+				if official {
+					id = "models"
+				}
+				v.AIAssistButton(id)
+			})
+			action("plus", label, func() { v.openEditor(d, nil) }).Label("+  "+label).Style(primary, s.Height(34), s.Padding(0, 14), s.Hover(s.Opacity(.9)))
+		})
 	})
 }
 

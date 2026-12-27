@@ -155,6 +155,16 @@ func (e *editor) toolbar() {
 					}
 				})
 				kit.IconButton("refresh-cw", e.T("commonReload"), e.refresh)
+				ui.DynamicOn(e.tab.Get, func(tab int) {
+					id := "settings"
+					switch tab {
+					case networkTab:
+						id = "network"
+					case dataTab:
+						id = "pricing"
+					}
+					e.AIAssistButton(id)
+				})
 			})
 		})
 	}, nil)

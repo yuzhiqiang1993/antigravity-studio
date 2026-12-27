@@ -191,6 +191,7 @@ func (g *guide) prompts(info model.LocalControlInfo, pad int) {
 	}
 	c := kit.Colors()
 	ui.Column().Style(s.Gap(12)).Children(func() {
+		g.promptSelector(info)
 		ui.Box().Style(kit.DialogSoftCardStyle, s.Padding(pad)).Children(func() {
 			ui.DynamicOn(visible, func(text string) { promptText(text, c) })
 		})

@@ -117,6 +117,39 @@ func (p *Page) BrowserSetupPrompt() model.LocalControlPromptTemplate {
 	return service.DesktopBrowserPrompt(p.Lang)
 }
 
+func (p *Page) ControlPrompt(id string) model.LocalControlPromptTemplate {
+	return service.DesktopControlPrompt(p.Lang, id)
+}
+
+// CopyControlPrompt 复制指定场景的通用 AI 配置提示词（不含本机路径或账号隐私数据）。
+func (p *Page) CopyControlPrompt(id string) {
+	tpl := p.ControlPrompt(id)
+	if strings.TrimSpace(tpl.Prompt) == "" {
+		p.Error(errors.New(p.T("commonCopyEmpty")))
+		return
+	}
+	WriteClipboardThen(ui.Current(), tpl.Prompt, func(err error) {
+		if p.Ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			p.Toast(p.T("commonCopyFailed"))
+			return
+		}
+		p.Toast(p.T("welcomeAiPromptCopied"))
+	})
+}
+
+// AIAssistButton 渲染轻量「AI 帮我配」图标按钮，点击复制对应场景的通用配置提示词。
+func (p *Page) AIAssistButton(id string) ui.Element {
+	tpl := p.ControlPrompt(id)
+	label := p.T("browserAiAssistBtn")
+	if tpl.Title != "" {
+		label += " · " + tpl.Title
+	}
+	return IconButton("sparkles", label, func() { p.CopyControlPrompt(id) })
+}
+
 func (p *Page) BrowserDetails(ctx context.Context) (model.BrowserEnvironmentSnapshot, error) {
 	return service.DesktopBrowserEnvironment(p.Svc, ctx, true)
 }
