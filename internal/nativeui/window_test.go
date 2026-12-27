@@ -76,7 +76,7 @@ func TestWindowNavigationAndSubscriptions(t *testing.T) {
 		t.Fatal("旧页未解除绑定")
 	}
 	click("privacyModeOff")
-	if !private.Load() || tt.HasText("alice@example.test") || !tt.HasText("ali***@example.test") {
+	if !private.Load() || tt.HasText("alice@example.test") || !tt.HasText("al***ce@example.test") {
 		t.Fatal("切换后仍然显示未脱敏信息")
 	}
 	click("sidebarCollapse")

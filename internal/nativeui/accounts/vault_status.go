@@ -150,7 +150,7 @@ func (b *vaultView) tracking(e service.PasswordEntry) {
 				if e.Status == "" {
 					return b.T("vaultSetStatus")
 				}
-				if b.mask.Get() || !b.window.WindowActive().Get() {
+				if b.mask.Get() {
 					return kit.MaskEmails(e.Status)
 				}
 				return e.Status

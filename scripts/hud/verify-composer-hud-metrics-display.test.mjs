@@ -776,7 +776,7 @@ test('左侧边栏仅展示账号池与宿主账号/宿主额度，输入框照�
     pool_quota: { ...payload.pool_quota, host_quota: undefined },
   });
   env.flushRAF();
-  assert.match(panel.querySelector('.agy-studio-hud-sb-row-host').textContent, /宿主.*hos\*\*\*@gmail\.com/);
+  assert.match(panel.querySelector('.agy-studio-hud-sb-row-host').textContent, /宿主.*hos\*\*\*er@gmail\.com/);
   assert.equal(panel.querySelector('.agy-studio-hud-sb-quota-btn').classList.contains('is-hidden'), true);
 
   // BYOK 路由下左侧卡片继续完整展示账号池、宿主账号与宿主额度；输入框继续完整展示 Magpie 与模型名。
@@ -921,7 +921,7 @@ test('HUD keeps context popover pure and renders dual-window top quota trigger, 
   assert.ok(quotaPop);
   quotaTrigger.click();
   assert.equal(quotaPop.classList.contains('is-open'), true);
-  assert.equal(quotaPop.querySelector('.agy-studio-hud-quota-acc').textContent, '⇄ quo***@example.test');
+  assert.equal(quotaPop.querySelector('.agy-studio-hud-quota-acc').textContent, '⇄ quot***ner@example.test');
   assert.doesNotMatch(quotaPop.textContent, /quota\.owner/);
   assert.match(quotaPop.textContent, /Gemini/);
   assert.match(quotaPop.textContent, /Claude/);

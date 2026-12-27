@@ -187,6 +187,7 @@ func TestVaultNativeFlow(t *testing.T) {
 	if len(b.entries.Peek()) != 1 || b.entries.Peek()[0].AccountID != "a" || !tt.HasText(password) || !tt.HasText(phone) || !tt.HasText(mail) || !tt.HasText("login note") {
 		t.Fatal("saved data missing", b.issue.Peek())
 	}
+	tt.SetWindowActive(false)
 	for _, delta := range []time.Duration{time.Second, 31 * time.Second} {
 		tt.Advance(delta)
 		code, _ := totp.GenerateCode(vaultTestSeed, tt.Now())
@@ -194,16 +195,25 @@ func TestVaultNativeFlow(t *testing.T) {
 			t.Fatal("code or countdown stale")
 		}
 	}
-	tt.SetWindowActive(false)
-	tt.Frame()
-	if tt.HasText(password) || tt.HasText(phone) {
-		t.Fatal("still visible on blur")
+	for _, value := range []string{vaultTestAccount, password, phone, mail, "login note"} {
+		if !tt.HasText(value) {
+			t.Fatal("window blur masked a visible field")
+		}
 	}
 	tt.SetWindowActive(true)
 	tt.Frame()
 	click(b.T("privacyModeOff"))
+	tt.SetWindowActive(false)
+	tt.SetWindowHidden(true)
+	tt.Frame()
+	tt.SetWindowHidden(false)
+	tt.SetWindowActive(true)
+	tt.Advance(time.Second)
 	code, _ := totp.GenerateCode(vaultTestSeed, tt.Now())
 	texts := strings.Join(tt.Texts(), " ")
+	if !tt.HasText("tes***ne@example.test") || !tt.HasText("ot***er@example.test") || !tt.HasText("•••• 0100") {
+		t.Fatal("missing masked account, recovery email or phone suffix")
+	}
 	for _, secret := range []string{vaultTestAccount, password, phone, mail, vaultTestSeed, code, "login note", "Studio note"} {
 		if strings.Contains(texts, secret) {
 			t.Fatal("privacy mode leaked data")
@@ -235,6 +245,14 @@ func TestVaultNativeFlow(t *testing.T) {
 	}
 	tt.SetWindowHidden(true)
 	tt.Frame()
+	tt.SetWindowHidden(false)
+	tt.Advance(time.Second)
+	if !b.ready.Peek() || !tt.HasText("replacement") {
+		t.Fatal("covering the window locked the protected vault")
+	}
+	b.lock()
+	tt.SetWindowHidden(true)
+	tt.Frame()
 	if b.ready.Peek() || tt.HasText(vaultTestAccount) || tt.HasText("replacement") {
 		t.Fatal("still open in tray")
 	}
@@ -261,6 +279,7 @@ func TestVaultNativeFlow(t *testing.T) {
 	if b.protected.Peek() || b.dialog.Peek() != nil {
 		t.Fatal("failed to remove the viewing password")
 	}
+	b.hideBook()
 	tt.SetWindowHidden(true)
 	tt.Frame()
 	tt.SetWindowHidden(false)
@@ -310,8 +329,8 @@ func TestVaultCopyWhileCovered(t *testing.T) {
 	tt.SetWindowActive(false)
 	tt.SetWindowHidden(true)
 	tt.Advance(2 * time.Second)
-	if b.ready.Peek() || b.book.IsOpen() {
-		t.Fatal("covered vault must lock")
+	if !b.ready.Peek() || !b.book.IsOpen() {
+		t.Fatal("covering the window locked the vault")
 	}
 	if clip.cleared || clip.text != "fixture-password" || !clip.concealed {
 		t.Fatal("switching to the paste target discarded the copy")

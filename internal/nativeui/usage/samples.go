@@ -50,19 +50,6 @@ type sampleList struct {
 	lower                bool
 }
 
-func maskedEmail(email string) string {
-	local, domain, ok := strings.Cut(strings.TrimSpace(email), "@")
-	if !ok || local == "" || domain == "" || strings.Contains(domain, "@") {
-		return "***"
-	}
-	name := []rune(local)
-	masked := string(name[0]) + "***"
-	if len(name) >= 3 {
-		masked += string(name[len(name)-1])
-	}
-	return masked + "@" + string([]rune(domain)[0]) + "***"
-}
-
 func (d *dashboard) sampleButton(rows []model.QuotaWindowSampleEvidence, weekly bool, m currency, context string) {
 	items := &sampleList{rows: rows, money: m, title: d.T("quotaValueSamplesTitleFiveHour")}
 	if weekly {
@@ -206,7 +193,7 @@ func (d *dashboard) sampleRow(items *sampleList, i int, show *ui.Signal[bool]) {
 		if mail == "" {
 			mail = d.T("quotaValueSamplesRemovedAccount")
 		} else if d.Private || !show.Get() {
-			mail = maskedEmail(mail)
+			mail = kit.MaskEmail(mail)
 		}
 		return "#" + strconv.Itoa(items.indices[i]) + "  " + mail
 	}

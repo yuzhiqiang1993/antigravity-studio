@@ -133,8 +133,8 @@ func (e *providerEditor) selectionPage() {
 				query := strings.TrimSpace(e.find.Get())
 				label := e.T("providerAddNewModel")
 				if query != "" {
-					label = e.T("providerManualAddWithQuery", "query", e.Mask(query))
-					kit.Muted(e.T("providerNoModelsFound", "query", e.Mask(query)))
+					label = e.T("providerManualAddWithQuery", "query", query)
+					kit.Muted(e.T("providerNoModelsFound", "query", query))
 				} else {
 					kit.Muted(e.T("providerNoModelsEmptyPrompt"))
 				}
@@ -150,7 +150,7 @@ func (e *providerEditor) catalogRow(r *choice) {
 		s.BorderColor(s.Palette.Border.Alpha(.45)), s.Background(func() s.Color { return kit.Colors().Surface }),
 		s.When(r.checked, s.Background(s.Palette.Accent.Alpha(.04)), s.BorderColor(s.Palette.Accent.Alpha(.45))), feedback).Children(func() {
 		ui.Row().Style(line, s.Gap(10)).Children(func() {
-			ui.CheckboxBase(r.checked).Label(func() string { return e.Mask(r.binding.Get().EffectiveDisplayName()) }).Disabled(e.busy).OnChange(e.mark).
+			ui.CheckboxBase(r.checked).Label(func() string { return r.binding.Get().EffectiveDisplayName() }).Disabled(e.busy).OnChange(e.mark).
 				Style(center, s.Width(22), s.Height(22), s.Radius(8), s.BorderWidth(2), s.BorderColor(s.Palette.BorderStrong.Alpha(.6)),
 					s.Checked(s.BorderColor(s.Palette.Accent), s.Background(s.Palette.Accent)), s.Pressed(s.Scale(.93)),
 					feedback).Children(func() {
@@ -158,16 +158,16 @@ func (e *providerEditor) catalogRow(r *choice) {
 			})
 			ui.Dynamic(func() {
 				if name := r.binding.Get().ProviderVendor; name != "" {
-					ui.Text(e.Mask(name)).Style(chip, s.Height(26), s.MaxWidth(120), s.SingleLine(true), s.FontSize(10), s.Background(s.Palette.SurfacePressed.Alpha(.55))).TooltipTruncated()
+					ui.Text(name).Style(chip, s.Height(26), s.MaxWidth(120), s.SingleLine(true), s.FontSize(10), s.Background(s.Palette.SurfacePressed.Alpha(.55))).TooltipTruncated()
 				}
 			})
 			ui.Column().Style(fill, s.Gap(2)).Children(func() {
-				ui.Text(func() string { return e.Mask(r.binding.Get().EffectiveDisplayName()) }).Style(s.SingleLine(true), s.FontSize(14), s.FontWeight(s.Semibold)).TooltipTruncated()
-				ui.Text(func() string { return e.Mask(r.binding.Get().ProviderModelID) }).Style(kit.MutedStyle, s.Font("monospace"), s.SingleLine(true)).TooltipTruncated()
+				ui.Text(func() string { return r.binding.Get().EffectiveDisplayName() }).Style(s.SingleLine(true), s.FontSize(14), s.FontWeight(s.Semibold)).TooltipTruncated()
+				ui.Text(func() string { return r.binding.Get().ProviderModelID }).Style(kit.MutedStyle, s.Font("monospace"), s.SingleLine(true)).TooltipTruncated()
 			})
 			kit.IconButton("pencil", e.T("browserActionEdit"), func() { e.editChoice(r) }).Style(ghost, s.Width(26), s.Height(26)).Disabled(e.busy)
 			kit.IconButton("trash-2", e.T("modelsDeleteModel"), func() {
-				e.Confirm(e.T("modelsDeleteModelConfirmTitle"), e.T("modelsRemoveModelMessage", "name", e.Mask(r.binding.Peek().EffectiveDisplayName())), func() {
+				e.Confirm(e.T("modelsDeleteModelConfirmTitle"), e.T("modelsRemoveModelMessage", "name", r.binding.Peek().EffectiveDisplayName()), func() {
 					e.rows.Set(slices.DeleteFunc(slices.Clone(e.rows.Peek()), func(item *choice) bool { return item == r }))
 					e.mark()
 				})
@@ -273,7 +273,7 @@ func (e *providerEditor) limitMenu(r *choice, input bool, n int64) {
 		}
 	}, menuOptions(140, false)).Children(func() { ui.Text(label).Style(s.SingleLine(true)); kit.Icon("chevron-down", 14) })
 	ui.DialogFor(custom, func(_ bool, panel ui.Element) {
-		e.tokenDialog(panel, e.T(title, "model", e.Mask(r.binding.Peek().EffectiveDisplayName())), input, func() { custom.Set(false) }, set)
+		e.tokenDialog(panel, e.T(title, "model", r.binding.Peek().EffectiveDisplayName()), input, func() { custom.Set(false) }, set)
 	})
 }
 

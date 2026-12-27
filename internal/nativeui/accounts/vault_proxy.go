@@ -61,7 +61,7 @@ func (b *vaultView) loadProxyLabels(cfg, _ *model.ExternalBrowserConfig) {
 		labels = service.DesktopPasswordProxyLabels(b.Svc)
 		return nil
 	}, func(err error) {
-		if err == nil && b.browserConfig.Peek() == cfg && !b.mask.Peek() && b.window.WindowActive().Peek() {
+		if err == nil && b.browserConfig.Peek() == cfg && !b.mask.Peek() {
 			b.proxyLabels.Set(labels)
 		}
 	})
@@ -79,7 +79,7 @@ func (b *vaultView) proxyButton(e service.PasswordEntry) {
 		}
 		mode := b.proxyModeLabel(p.ProxyMode)
 		label, address, tip := mode, "", mode
-		if !b.mask.Get() && b.window.WindowActive().Get() {
+		if !b.mask.Get() {
 			if proxy := b.proxyLabels.Get()[p.ID]; proxy.Name != "" {
 				label, address = proxy.Name, proxy.Address
 				tip = label + "\n" + mode + " · " + address
@@ -160,7 +160,7 @@ func (b *vaultView) proxyDialog(e service.PasswordEntry, p model.ManagedBrowserP
 
 func (b *vaultView) proxyFields(host, port, protocol *ui.Signal[string]) {
 	ui.Dynamic(func() {
-		private := b.mask.Get() || !b.window.WindowActive().Get()
+		private := b.mask.Get()
 		ui.Row().Style(line).Children(func() {
 			ui.SelectNamed(protocol, []string{model.OutboundProxyProtocolHTTP, model.OutboundProxyProtocolSOCKS5}, strings.ToUpper).Disabled(b.busy)
 			ui.TextInput(host).Password(private).Label(b.T("browserProxyCustomHost")).Placeholder(b.T("browserProxyCustomHost")).OnChange(b.touch).Style(stretch).Disabled(b.busy)
@@ -196,7 +196,7 @@ func (b *vaultView) proxyHints(choose func(model.LocalProxyHint)) {
 			if !strings.Contains(name, strconv.Itoa(h.Port)) {
 				name += " · " + addr
 			}
-			if b.mask.Get() || !b.window.WindowActive().Get() {
+			if b.mask.Get() {
 				name = fmt.Sprintf("%s #%d", strings.ToUpper(h.Protocol), i+1)
 			}
 			labels[k] = name

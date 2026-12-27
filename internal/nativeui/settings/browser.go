@@ -57,8 +57,8 @@ func (e *editor) loadBrowsers() {
 			if m.IsRunning {
 				detail = e.T("browserRunningBadge")
 			}
-			if !e.Private && m.DetectedEmail != "" {
-				detail += " · " + safeName(m.DetectedEmail, "•••")
+			if m.DetectedEmail != "" && (!e.Private || model.IsValidAccountEmail(m.DetectedEmail)) {
+				detail += " · " + e.Mask(safeName(m.DetectedEmail, "•••"))
 			}
 			add(model.BrowserLaunchTarget{Mode: model.BrowserTargetManagedProfile, ProfileID: m.ID}, name, detail)
 		}
@@ -68,6 +68,8 @@ func (e *editor) loadBrowsers() {
 			if !e.Private {
 				name = safeName(p.BrowserName+" · "+cmp.Or(p.DisplayName, p.ProfileDirectory), name)
 				detail = safeName(cmp.Or(p.DetectedEmail, p.ProfileDirectory), "•••")
+			} else if model.IsValidAccountEmail(p.DetectedEmail) {
+				detail = e.Mask(p.DetectedEmail)
 			}
 			add(model.BrowserLaunchTarget{Mode: model.BrowserTargetSystemProfile, BrowserID: p.BrowserID, ProfileDirectory: p.ProfileDirectory}, name, detail)
 		}

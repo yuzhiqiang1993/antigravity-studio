@@ -3872,12 +3872,15 @@
       return value;
     }
     var prefix = value.slice(0, atIndex);
-    if (prefix.indexOf("*") >= 0) {
+    if (prefix.indexOf("***") >= 0) {
       return value;
     }
-    var domain = value.slice(atIndex);
-    var visibleLength = prefix.length <= 3 ? 1 : 3;
-    return prefix.slice(0, visibleLength) + "***" + domain;
+    // 与 Studio 的 kit.MaskEmail 一致，保留用于区分账号的尾号。
+    var name = Array.from(prefix);
+    var n = name.length;
+    var head = n >= 10 ? 4 : n >= 7 ? 3 : Math.min(2, Math.floor(n / 2));
+    var tail = n >= 10 ? 3 : Math.min(2, Math.floor((n - 1) / 2));
+    return name.slice(0, head).join("") + "***" + name.slice(n - tail).join("") + value.slice(atIndex);
   }
 
   function maskHudTextEmails(text, enabled) {

@@ -176,13 +176,9 @@ func (v *screen) toolbar(d *snapshot) {
 	ids := []string{""}
 	names := []string{v.T("modelsOfficialGroup")}
 	counts := []int{len(d.groups)}
-	for i, p := range d.providers {
-		name := v.providerName(p)
-		if v.Private {
-			name = strconv.Itoa(i+1) + " · " + protocolName(p.Protocol)
-		}
+	for _, p := range d.providers {
 		ids = append(ids, p.ID)
-		names = append(names, name)
+		names = append(names, v.providerName(p))
 		counts = append(counts, len(d.bindings[p.ID]))
 	}
 	choose := func() {
@@ -240,10 +236,7 @@ func (v *screen) toolbar(d *snapshot) {
 func withCount(title string, n int) string { return title + "  " + strconv.Itoa(n) }
 
 func (v *screen) providerName(p model.Provider) string {
-	if v.Private {
-		return v.T("activityFilterProvider") + " · " + protocolName(p.Protocol)
-	}
-	return v.Mask(redact(cmp.Or(p.Name, protocolName(p.Protocol)), p))
+	return redact(cmp.Or(p.Name, protocolName(p.Protocol)), p)
 }
 
 func (v *screen) saving() bool { return v.Busy(saveKey) }
@@ -301,7 +294,7 @@ func (v *screen) providerView(d *snapshot, provider model.Provider) {
 				s.TextColor(s.Palette.Accent)).Children(func() { kit.Icon("server", 16) })
 			ui.Text(v.providerName(provider)).Style(s.FontSize(14.5), s.FontWeight(s.Bold), s.MaxWidth(186), s.SingleLine(true)).TooltipTruncated()
 			ui.Text(strings.ToUpper(strings.ReplaceAll(provider.Protocol, "_", " "))).Style(activeBadge, s.FontSize(10), s.SingleLine(true)).Tooltip(protocolName(provider.Protocol))
-			if !v.Private && provider.BaseURL != "" {
+			if provider.BaseURL != "" {
 				v.urlButton(provider)
 			}
 		})

@@ -10,6 +10,22 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
+func TestMaskedAccountIdentity(t *testing.T) {
+	p := &Page{Private: true}
+	for raw, want := range map[string]string{
+		"team.alpha001@example.test → team.alpha002@example.test": "team***001@example.test → team***002@example.test",
+		"someone@example.test": "som***ne@example.test",
+		"alice@example.test":   "al***ce@example.test",
+		"abc@example.test":     "a***c@example.test",
+		"ab@example.test":      "a***@example.test",
+		"a@example.test":       "***@example.test",
+	} {
+		if got := p.Mask(raw); got != want || p.Mask(got) != want {
+			t.Errorf("mask(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
 func TestTaskLifetime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var p *Page

@@ -26,13 +26,18 @@ func pair(body func()) {
 	})).Children(body)
 }
 
-func (e *providerEditor) input(label, hint string, value *ui.Signal[string], private bool) {
+// 普通连接配置始终可读，误填在配置里的凭据仍需保护。
+func (e *providerEditor) containsCredential(raw string) bool {
+	return privateText.MatchString(raw) || containsKey(raw, e.apiKey.Get())
+}
+
+func (e *providerEditor) input(label, hint string, value *ui.Signal[string], textField bool) {
 	ui.Column().Style(s.Gap(6)).Children(func() {
 		ui.Text(e.T(label)).Style(fieldTitle)
-		ui.TextInput(value).Password(func() bool { return private && (e.Private || containsKey(value.Get(), e.apiKey.Get())) }).Placeholder(e.T(hint)).Label(e.T(label)).Disabled(e.busy).OnChange(e.changed).Style(editorInput)
+		ui.TextInput(value).Password(func() bool { return textField && e.containsCredential(value.Get()) }).Placeholder(e.T(hint)).Label(e.T(label)).Disabled(e.busy).OnChange(e.changed).Style(editorInput)
 		if label == "providerNameLabel" {
 			ui.Text(e.T("providerNameDesc")).Style(fieldHint)
-		} else if !private {
+		} else if !textField {
 			ui.Text(e.T(hint)).Style(fieldHint, s.FontSize(10.5))
 		}
 	})
@@ -106,7 +111,7 @@ func (e *providerEditor) urlField(value *ui.Signal[string], label, hint string) 
 	ui.Text(caption).Style(fieldTitle)
 	ui.TextInput(value).Password(func() bool {
 		raw := value.Get()
-		return e.Private || strings.ContainsAny(raw, "?@#") || privateText.MatchString(raw) || containsKey(raw, e.apiKey.Get())
+		return strings.ContainsAny(raw, "?@#") || e.containsCredential(raw)
 	}).Placeholder(hint).Label(caption).Style(editorInput).Disabled(e.busy).OnChange(e.changed)
 }
 
@@ -163,21 +168,19 @@ func (e *providerEditor) advancedFields() {
 		}{{e.models, "providerCustomModelsEndpoint"}, {e.generate, "providerCustomCompletionsEndpoint"}} {
 			ui.Column().Style(s.Gap(6)).Children(func() {
 				e.urlField(item.field, item.key, e.T("providerEndpointAutoInferPlaceholder"))
-				if !e.Private {
-					ui.Text(func() string {
-						if item.field.Get() != "" {
-							return ""
-						}
-						m, g := endpoints(normalizeURL(e.base.Get()), e.protocol.Get())
-						if item.field == e.generate {
-							m = g
-						}
-						if m == "" {
-							return ""
-						}
-						return redact(publicURL(m), model.Provider{APIKey: optional(e.apiKey.Get())})
-					}).Style(fieldHint, s.SingleLine(true)).TooltipTruncated()
-				}
+				ui.Text(func() string {
+					if item.field.Get() != "" {
+						return ""
+					}
+					m, g := endpoints(normalizeURL(e.base.Get()), e.protocol.Get())
+					if item.field == e.generate {
+						m = g
+					}
+					if m == "" {
+						return ""
+					}
+					return redact(publicURL(m), model.Provider{APIKey: optional(e.apiKey.Get())})
+				}).Style(fieldHint, s.SingleLine(true)).TooltipTruncated()
 			})
 		}
 	})
@@ -203,7 +206,7 @@ func (e *providerEditor) serviceAccountFields() {
 			e.inspect(files[0])
 		}
 	}).Children(func() {
-		ui.TextInput(e.file).Password(e.Private).Placeholder(e.T("providerCredentialsFilePlaceholder")).OnSubmit(func() {
+		ui.TextInput(e.file).Password(func() bool { return e.containsCredential(e.file.Get()) }).Placeholder(e.T("providerCredentialsFilePlaceholder")).OnSubmit(func() {
 			if e.file.Peek() != "" {
 				if !e.serviceTarget.matches(providerDestination(e.target()), "save", true) && !e.servicePending {
 					e.message.Set(e.T("providerCredentialsTargetChanged"))
@@ -246,31 +249,29 @@ func (e *providerEditor) serviceAccountFields() {
 		}
 	})
 	kit.Muted(e.T("providerGcpLocationHint"))
-	if !e.Private {
-		ui.Text(func() string {
-			if !isVertex(e.base.Get(), e.protocol.Get()) {
-				return ""
+	ui.Text(func() string {
+		if !isVertex(e.base.Get(), e.protocol.Get()) {
+			return ""
+		}
+		base, _ := url.Parse(normalizeURL(e.base.Get()))
+		host := strings.ToLower(base.Hostname())
+		loc := strings.TrimSpace(e.location.Get())
+		if loc == "" {
+			loc = "global"
+			if prefix, ok := strings.CutSuffix(host, "-aiplatform.googleapis.com"); ok {
+				loc = prefix
 			}
-			base, _ := url.Parse(normalizeURL(e.base.Get()))
-			host := strings.ToLower(base.Hostname())
-			loc := strings.TrimSpace(e.location.Get())
-			if loc == "" {
-				loc = "global"
-				if prefix, ok := strings.CutSuffix(host, "-aiplatform.googleapis.com"); ok {
-					loc = prefix
-				}
-			} else if loc == "global" || loc == "us" || loc == "eu" {
-				host = "aiplatform.googleapis.com"
-			} else {
-				host = loc + "-aiplatform.googleapis.com"
-			}
-			endpoint := "https://" + host + "/v1/projects/" + cmp.Or(e.project.Get(), "{project}") + "/locations/" + loc + "/publishers/google/models/{model}:generateContent"
-			if containsKey(endpoint, e.apiKey.Get()) {
-				return ""
-			}
-			return e.T("providerGcpEndpointPreview") + "  " + endpoint
-		}).Style(dim)
-	}
+		} else if loc == "global" || loc == "us" || loc == "eu" {
+			host = "aiplatform.googleapis.com"
+		} else {
+			host = loc + "-aiplatform.googleapis.com"
+		}
+		endpoint := "https://" + host + "/v1/projects/" + cmp.Or(e.project.Get(), "{project}") + "/locations/" + loc + "/publishers/google/models/{model}:generateContent"
+		if e.containsCredential(endpoint) {
+			return ""
+		}
+		return e.T("providerGcpEndpointPreview") + "  " + endpoint
+	}).Style(dim)
 }
 
 func (e *providerEditor) inspect(path string) {

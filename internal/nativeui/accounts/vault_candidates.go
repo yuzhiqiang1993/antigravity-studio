@@ -59,7 +59,7 @@ func (b *vaultView) proxyCandidates(id string, mode, host, port *ui.Signal[strin
 func (c *vaultProxyCandidates) picker() {
 	ui.Dynamic(func() {
 		rows := c.rows.Get()
-		private := c.mask.Get() || !c.window.WindowActive().Get()
+		private := c.mask.Get()
 		keys := []string{""}
 		labels := map[string]string{"": c.T("vaultProxyCandidates")}
 		for i, p := range rows {
