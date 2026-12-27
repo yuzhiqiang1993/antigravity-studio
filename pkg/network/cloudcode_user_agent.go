@@ -33,6 +33,7 @@ const (
 	CloudCodeFetchAvailableModelsPath = CloudCodeAPIPath + "fetchAvailableModels"
 
 	GoogleOAuthTokenURL      = "https://oauth2.googleapis.com/token"
+	GoogleOAuthRevokeURL     = "https://oauth2.googleapis.com/revoke"
 	GoogleCloudPlatformScope = "https://www.googleapis.com/auth/cloud-platform"
 	AntigravityRegionsFAQURL = "https://antigravity.google/docs/faq/"
 	GoogleTermsRegionURL     = "https://policies.google.com/terms?hl=en"

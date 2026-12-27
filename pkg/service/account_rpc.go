@@ -171,6 +171,11 @@ func (s *StudioService) GetAccountToken(accountID string) (string, error) {
 	return s.accounts().GetAccountToken(accountID)
 }
 
+// RevokeAccountRefreshToken 向 Google 撤销指定账号的反重力 OAuth 授权以使所有历史 RT 失效，并清空本机旧凭据。
+func (s *StudioService) RevokeAccountRefreshToken(accountID string) (*model.RevokeRefreshTokenResult, error) {
+	return s.accounts().RevokeAccountRefreshToken(accountID)
+}
+
 // ExportAccounts 将当前全部账号安全导出为紧凑 JSON 格式
 func (s *StudioService) ExportAccounts() (string, error) {
 	return s.accounts().ExportAccounts()

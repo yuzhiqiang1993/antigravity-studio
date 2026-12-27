@@ -154,6 +154,7 @@ func TestNativeDialogs(t *testing.T) {
 			v.anomalyDialog(&restricted)
 		}, "accountsAnomalyWatchUnlockAction"},
 		{func() { v.binding(e) }, "browserAccountActionSaveBind"},
+		{func() { v.resetRT(e) }, "accountsResetRTConfirmBtn"},
 	} {
 		test.open()
 		tt.Advance(time.Second)
@@ -297,6 +298,7 @@ func TestCardMenuLayoutAndActions(t *testing.T) {
 		return b
 	}
 	findBox("accountsBrowserReauth")
+	findBox("accountsResetRTAction")
 	pinBox := findBox("accountsPinAccount")
 	browserBox := findBox("browserActionOpenBrowser")
 	findBox("browserActionCloseBrowser")
