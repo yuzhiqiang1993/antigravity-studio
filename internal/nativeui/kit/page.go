@@ -276,12 +276,8 @@ func (p *Page) Child() *Page {
 	return child
 }
 
-// 两个列表共享密度，分别记住是否按会话分组。
-func (p *Page) SaveListMode(detailed, timeline, overview bool) {
-	p.Prefs.Density = "compact"
-	if detailed {
-		p.Prefs.Density = "detailed"
-	}
+// 两个列表分别记住按会话或时间流水展示模式。
+func (p *Page) SaveListMode(timeline, overview bool) {
 	mode := "cluster"
 	if timeline {
 		mode = "timeline"

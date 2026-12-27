@@ -65,7 +65,7 @@ func TestDesktopPreferencesUpgrade(t *testing.T) {
 		t.Fatal("主题或托盘格式不匹配")
 	}
 	// 原生切换偏好后，重新运行过渡版不应覆盖已存在的原生文件。
-	if err := UpdateDesktopPreferences(dir, func(p *DesktopPreferences) { p.Density = "detailed" }); err != nil {
+	if err := UpdateDesktopPreferences(dir, func(p *DesktopPreferences) { p.OverviewListMode = "timeline" }); err != nil {
 		t.Fatal(err)
 	}
 	snapshot.TrayTab, snapshot.Announcements.Quiet = "dispatch", false
@@ -76,8 +76,15 @@ func TestDesktopPreferencesUpgrade(t *testing.T) {
 	if err := ImportDesktopPreferences(dir); err != nil {
 		t.Fatal(err)
 	}
-	if read(".tray-tab") != "usage" || !strings.Contains(read("announcements.v1.json"), `"quiet":true`) || !strings.Contains(read("theme_marks.json"), `"liked":true`) || !strings.Contains(read(desktopPreferencesFile), `"density":"detailed"`) {
+	if read(".tray-tab") != "usage" || !strings.Contains(read("announcements.v1.json"), `"quiet":true`) || !strings.Contains(read("theme_marks.json"), `"liked":true`) || !strings.Contains(read(desktopPreferencesFile), `"overviewListMode":"timeline"`) {
 		t.Fatal("迁移覆盖了已有偏好")
+	}
+	// 旧版带已移除 density 字段的偏好文件仍可平滑读取。
+	if err := os.WriteFile(filepath.Join(dir, desktopPreferencesFile), []byte(`{"density":"detailed","activityListMode":"timeline","overviewListMode":"cluster"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := LoadDesktopPreferences(dir); err != nil || got.ActivityListMode != "timeline" || got.OverviewListMode != "cluster" {
+		t.Fatalf("旧版偏好兼容读取失败：%+v %v", got, err)
 	}
 }
 
@@ -87,7 +94,10 @@ func TestDesktopPreferencesIsolation(t *testing.T) {
 	for _, update := range []func(*DesktopPreferences){
 		func(p *DesktopPreferences) { p.ActivityListMode = "timeline" },
 		func(p *DesktopPreferences) { p.RefreshBatchCheckAvailability = true },
-		func(p *DesktopPreferences) { p.LastWorkspaceImportSource = "../untrusted"; p.Density = "unrecognized" },
+		func(p *DesktopPreferences) {
+			p.LastWorkspaceImportSource = "../untrusted"
+			p.OverviewListMode = "unrecognized"
+		},
 	} {
 		wg.Go(func() {
 			if err := UpdateDesktopPreferences(dir, update); err != nil {
@@ -97,7 +107,7 @@ func TestDesktopPreferencesIsolation(t *testing.T) {
 	}
 	wg.Wait()
 	p, err := LoadDesktopPreferences(dir)
-	if err != nil || p.LastWorkspaceImportSource != "" || p.Density != "compact" || !p.RefreshBatchCheckAvailability || p.ActivityListMode != "timeline" {
+	if err != nil || p.LastWorkspaceImportSource != "" || p.OverviewListMode != "cluster" || !p.RefreshBatchCheckAvailability || p.ActivityListMode != "timeline" {
 		t.Fatalf("并发视图更新丢失或无效数据未过滤：%+v %v", p, err)
 	}
 	path := filepath.Join(dir, desktopSnapshotFile)

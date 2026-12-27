@@ -193,13 +193,13 @@ func TestTopologyLayoutAndRouting(t *testing.T) {
 	if err := tt.Click(d.T("dispatchTableCollapse")); err != nil {
 		t.Fatal(err)
 	}
-	if tt.HasText(d.T("activityColTime")) {
+	if tt.HasExactText(d.T("activityColTime")) {
 		t.Fatal("折叠后仍在构建日志行")
 	}
 	if err := tt.Click(d.T("dispatchTableExpand")); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText(d.T("activityColTime")) {
+	if !tt.HasExactText(d.T("activityColTime")) {
 		t.Fatal("展开后未恢复日志")
 	}
 	d.catalog.Set(&catalogState{})
@@ -243,6 +243,23 @@ func TestRecentDispatchAttribution(t *testing.T) {
 	if r.failed || r.status != "topologyTickerCancelled" || r.rate != "" {
 		t.Fatal("取消不应算异常，旧版本速率不可显示")
 	}
+
+	officialLog := model.ActivityLog{
+		ID: "official-xhigh", StatusCode: 200, IsOfficialPassthrough: true, ModelID: new("gemini-4-neon-xhigh"),
+		ModelIdentityJSON: new(`{"requested_model_id":"gemini-4-neon-xhigh","upstream_model_id":"gemini-4-neon-xhigh","response_model_id":"gemini-4-neon"}`),
+	}
+	r = completedRecord(officialLog, "zh-CN")
+	if r.model != "gemini-4-neon-xhigh" || r.response != "gemini-4-neon" {
+		t.Fatalf("官方终态记录丢失思考等级或响应模型: model=%q response=%q", r.model, r.response)
+	}
+	byokLog := model.ActivityLog{
+		ID: "byok-xhigh", StatusCode: 200, IsOfficialPassthrough: false, ModelID: new("byok-gpt-6-3-astra-xhigh"),
+		ModelIdentityJSON: new(`{"upstream_model_id":"gpt-6.3-astra","response_model_id":"codex/gpt-6.3-astra","display_name":"GPT-6.3 Astra (Extra High)","reasoning_profile":{"level":"x_high"}}`),
+	}
+	r = completedRecord(byokLog, "zh-CN")
+	if r.model != "GPT-6.3 Astra (Extra High)" || r.response != "codex/gpt-6.3-astra" {
+		t.Fatalf("BYOK 终态记录丢失展示名或思考等级: model=%q response=%q", r.model, r.response)
+	}
 }
 
 func TestVisibleOverviewHeartbeat(t *testing.T) {
@@ -266,5 +283,255 @@ func TestVisibleOverviewHeartbeat(t *testing.T) {
 	tt.Advance(time.Minute)
 	if n != 3 {
 		t.Fatalf("恢复或离开页面后的计时器异常 %d", n)
+	}
+}
+
+func TestHistoryActionAndOwnerCellDisplay(t *testing.T) {
+	var d *dashboard
+	records := []record{
+		{id: "1", session: "s1", title: "测试会话与工具调用", host: "app", model: "gemini-4-neon", official: true, account: "ui_test_001@gmail.com", action: "调用工具", status: "topologyTickerSucceeded", at: 1700000001000, duration: 13970, ttft: 13850, rate: "≈228 t/s", input: 1000, read: 240000, context: 244700, code: 200},
+		{id: "2", session: "s1", title: "测试会话与工具调用", host: "app", model: "gemini-4-hydrogen-preview", official: true, subagent: true, account: "ui_test_001@gmail.com", status: "topologyTickerSucceeded", at: 1700000002000, duration: 6930, ttft: 6490, rate: "≈137 t/s", input: 3000, read: 88000, context: 91000, code: 200},
+		{id: "3", session: "s1", title: "测试会话与工具调用", host: "app", model: "gemini-4-hydrogen-preview", official: true, subagent: true, account: "ui_test_001@gmail.com", action: "发送消息", status: "topologyTickerSucceeded", at: 1700000003000, duration: 9020, ttft: 6670, rate: "≈399 t/s", input: 6000, read: 84000, context: 90100, code: 200},
+		{id: "4", session: "s1", title: "测试会话与工具调用", host: "app", model: "gemini-4-neon", official: true, subagent: true, account: "alice@example.org", action: "下一句预测", status: "topologyTickerSucceeded", at: 1700000006000, duration: 5120, ttft: 1200, context: 52000, code: 200},
+		{id: "5", session: "s1", title: "测试会话与工具调用", host: "app", model: "gemini-4-neon", official: true, subagent: true, account: "ultra_demo@gmail.com", action: "查看文件", status: "topologyTickerSucceeded", at: 1700000007000, duration: 4200, ttft: 900, context: 41000, code: 200},
+	}
+	group := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			d = newDashboard(kit.NewPage(nil, nil, "zh-CN", false, nil))
+			root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
+			size := root.Size()
+			root.Children(func() {
+				ui.DynamicOn(func() listView {
+					return listView{"all", group.Get()}
+				}, func(v listView) {
+					groups := ui.NewMemoFunc(func() []cluster { return d.clusters(records, v.mode, v.group) }, nil)
+					d.history(groups, v, size)
+				})
+			})
+		})
+	}, 980, 420)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	d.catalog.Set(&catalogState{tiers: map[string]string{
+		"ui_test_001@gmail.com": "advanced",
+		"alice@example.org":     model.TierPro,
+		"ultra_demo@gmail.com":  model.PlanTierUltra20x,
+	}})
+	tt.Frame()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	if !tt.HasExactText("ui_test_001") || tt.HasExactText("ui_test_001@gmail.com") {
+		t.Fatalf("窄宽度下应省略 @gmail.com，当前文本: %v", tt.Texts())
+	}
+	if !tt.HasExactText("alice@example.org") {
+		t.Fatalf("非 gmail 域名不应被裁剪，当前文本: %v", tt.Texts())
+	}
+	if !tt.HasExactText(d.T("accountsTierPro")) || !tt.HasExactText(strings.ToUpper(d.T("accountsTierUltra20x"))) {
+		t.Fatalf("套餐徽章缺失，当前文本: %v", tt.Texts())
+	}
+	proBox, ok := tt.Find(d.T("accountsTierPro"))
+	if !ok || proBox.W < 28 {
+		t.Fatalf("Pro 徽章被压缩: %+v", proBox)
+	}
+	ultraBox, ok := tt.Find(strings.ToUpper(d.T("accountsTierUltra20x")))
+	if !ok || ultraBox.W < 52 {
+		t.Fatalf("Ultra 20x 徽章被压缩: %+v", ultraBox)
+	}
+	subBox, ok := tt.Find(d.T("topologySubagentBadge"))
+	if !ok || subBox.W > 24 || subBox.W < 18 {
+		t.Fatalf("子代理标记尺寸不符合紧凑图标预期: %+v", subBox)
+	}
+	for _, want := range []string{"请求成功", "发送消息", "调用工具", "下一句预测", "查看文件"} {
+		if !tt.HasExactText(want) {
+			t.Fatalf("缺少完整动作文本 %q", want)
+		}
+	}
+	before := tt.Stats().Frames
+	tt.Advance(500 * time.Millisecond)
+	if tt.Stats().Frames != before {
+		t.Fatalf("窄宽度收敛后仍发生重绘/震荡: %d -> %d", before, tt.Stats().Frames)
+	}
+
+	// 拉宽窗口，空间足够时正常恢复完整 @gmail.com
+	tt.Resize(1480, 420)
+	tt.Frame()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasExactText("ui_test_001@gmail.com") || !tt.HasExactText("ultra_demo@gmail.com") {
+		t.Fatalf("宽宽度下应恢复完整 @gmail.com，当前文本: %v", tt.Texts())
+	}
+
+	// 分组模式（中等宽度 1040），空间足够时同样展示完整邮箱
+	group.Set(true)
+	tt.Resize(1040, 460)
+	tt.Frame()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasExactText("ui_test_001@gmail.com") {
+		t.Fatalf("分组模式空间足够时应正常展示完整邮箱，当前文本: %v", tt.Texts())
+	}
+
+	// 在途计时更新时验证单帧结果，既更新耗时又保留原有账号和套餐节点。
+	live := ui.NewSignalFunc([]record{records[0]}, nil)
+	var ld *dashboard
+	liveTT := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ld = newDashboard(kit.NewPage(nil, nil, "zh-CN", false, nil))
+			root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
+			size := root.Size()
+			root.Children(func() {
+				groups := ui.NewMemoFunc(func() []cluster { return ld.clusters(live.Get(), "all", false) }, nil)
+				ld.history(groups, listView{"all", false}, size)
+			})
+		})
+	}, 980, 160)
+	defer liveTT.Close()
+	liveTT.SetReduceMotion(true)
+	ld.catalog.Set(&catalogState{tiers: map[string]string{"ui_test_001@gmail.com": "advanced"}})
+	liveTT.Frame()
+	liveTT.Frame()
+	var badge ui.Rect
+	for step := int64(1); step <= 3; step++ {
+		next := records[0]
+		next.live = true
+		next.duration += step * 1000
+		made := liveTT.Stats().Made
+		live.Set([]record{next})
+		liveTT.Frame()
+		plan, ok := liveTT.Find(ld.T("accountsTierPro"))
+		if !ok || step > 1 && (plan != badge || liveTT.Stats().Made != made) || !liveTT.HasExactText(shortTime(next.duration)) {
+			t.Fatalf("第 %d 帧未更新耗时或重建了套餐徽章，当前文本 %v", step, liveTT.Texts())
+		}
+		badge = plan
+		if !liveTT.HasExactText("ui_test_001") || liveTT.HasExactText("ui_test_001@gmail.com") {
+			t.Fatalf("在途行第 %d 次刷新首帧闪现了完整邮箱，当前文本: %v", step, liveTT.Texts())
+		}
+	}
+	if len(liveTT.Untracked())+len(liveTT.OwnedWrites()) != 0 {
+		t.Errorf("在途刷新存在未追踪读取 %v 或构建时写入 %v", liveTT.Untracked(), liveTT.OwnedWrites())
+	}
+
+	if len(tt.Untracked())+len(tt.OwnedWrites()) != 0 {
+		t.Errorf("未追踪的读取 %v，构建时写入 %v", tt.Untracked(), tt.OwnedWrites())
+	}
+}
+
+func TestHistoryOwnerCellPrivacyAndDeferredTier(t *testing.T) {
+	var d *dashboard
+	records := []record{
+		{id: "1", session: "s1", title: "secret-title", host: "app", model: "gemini-4-neon", official: true, account: "ui_test_001@gmail.com", action: "调用工具", status: "topologyTickerSucceeded", at: 1700000001000, duration: 1000, code: 200},
+	}
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			d = newDashboard(kit.NewPage(nil, nil, "zh-CN", true, nil))
+			root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
+			size := root.Size()
+			root.Children(func() {
+				groups := ui.NewMemoFunc(func() []cluster { return d.clusters(records, "all", false) }, nil)
+				d.history(groups, listView{"all", false}, size)
+			})
+		})
+	}, 1020, 140)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	tt.Frame()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasExactText("ui_t***001@gmail.com") {
+		t.Fatalf("无套餐徽章且空间足够时应完整显示脱敏邮箱，当前文本: %v", tt.Texts())
+	}
+	d.catalog.Set(&catalogState{tiers: map[string]string{"ui_test_001@gmail.com": model.TierPro}})
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasExactText("ui_t***001") || !tt.HasExactText(d.T("accountsTierPro")) {
+		t.Fatalf("异步加载套餐徽章后空间不足应省略 @gmail.com 并保留脱敏前缀，当前文本: %v", tt.Texts())
+	}
+	for _, text := range tt.Texts() {
+		if strings.Contains(text, "ui_test_001") {
+			t.Fatalf("隐私模式泄露原始邮箱: %q", text)
+		}
+	}
+	if len(tt.Untracked())+len(tt.OwnedWrites()) != 0 {
+		t.Errorf("未追踪的读取 %v，构建时写入 %v", tt.Untracked(), tt.OwnedWrites())
+	}
+}
+
+func TestHistoryTimeColumnsAndHoverTooltip(t *testing.T) {
+	var d *dashboard
+	records := []record{
+		{id: "1", session: "s1", title: "Sample dispatch history", host: "app", model: "gemini-4-neon-xhigh", response: "gemini-4-neon", official: true, account: "ui_test_001@gmail.com", strategy: model.StrategyResetFirst, reason: model.ReasonResetFirstEarliestWeekly, action: "模型思考", status: "topologyTickerSucceeded", live: true, at: 1700000001000, duration: 17770, ttft: 11050, rate: "18.0 t/s", input: 1800, output: 320, read: 156000, context: 157800, code: 200},
+		{id: "2", session: "s1", title: "Sample dispatch history", host: "app", model: "gemini-4-neon", official: true, account: "ui_test_001@gmail.com", strategy: model.StrategyResetFirst, reason: model.ReasonResetFirstEarliestWeekly, action: "查看文件", status: "topologyTickerSucceeded", at: 1700000002000, duration: 9100, ttft: 8110, rate: "≈167.4 t/s", input: 1400, output: 410, read: 155000, context: 156400, code: 200},
+		{id: "3", session: "s1", title: "Sample dispatch history", host: "app", model: "gemini-4-neon-xhigh", response: "gemini-4-neon", official: true, subagent: true, account: "ui_test_001@gmail.com", strategy: model.StrategyResetFirst, reason: model.ReasonResetFirstEarliestWeekly, action: "执行命令", status: "topologyTickerSucceeded", at: 1700000003000, duration: 14200, ttft: 14120, rate: "≈198.3 t/s", input: 1200, output: 560, read: 154800, context: 156000, code: 200},
+		{id: "4", session: "s1", title: "Sample dispatch history", host: "app", model: "gemini-4-neon", official: true, account: "ui_test_001@gmail.com", strategy: model.StrategyResetFirst, reason: model.ReasonResetFirstEarliestWeekly, action: "编辑文件", status: "topologyTickerSucceeded", at: 1700000004000, duration: 137350, ttft: 9210, rate: "≈145.2 t/s", input: 1900, output: 1100, read: 127300, context: 129200, code: 200},
+	}
+	group := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(80, 0, 0, 0)).Children(func() {
+			d = newDashboard(kit.NewPage(nil, nil, "zh-CN", false, nil))
+			root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
+			size := root.Size()
+			root.Children(func() {
+				ui.DynamicOn(func() listView {
+					return listView{"all", group.Get()}
+				}, func(v listView) {
+					groups := ui.NewMemoFunc(func() []cluster { return d.clusters(records, v.mode, v.group) }, nil)
+					d.history(groups, v, size)
+				})
+			})
+		})
+	}, 1000, 420)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	d.catalog.Set(&catalogState{tiers: map[string]string{"ui_test_001@gmail.com": "advanced"}})
+	tt.Frame()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+
+	for _, want := range []string{"11.05s", "14.12s", "14.20s", "137.35s"} {
+		if !tt.HasExactText(want) {
+			t.Fatalf("缺少完整时间文本 %q，当前文本: %v", want, tt.Texts())
+		}
+	}
+
+	r3, ok := tt.Find("执行命令")
+	if !ok {
+		t.Fatal("未找到第 3 行")
+	}
+	tt.MoveTo(ui.Point{X: 480, Y: r3.Center().Y})
+	tt.Advance(800 * time.Millisecond)
+	tt.Frame()
+
+	wantStrategy := model.SelectionStrategyLabel(model.StrategyResetFirst, "zh-CN")
+	wantDecision := d.decision(records[2])
+	for _, want := range []string{
+		wantStrategy,
+		wantDecision,
+		"ui_test_001@gmail.com",
+		d.T("modelsRouteResponse") + " gemini-4-neon",
+		d.T("topologySubagentBadge"),
+		d.T("dispatchTableClickDetailHint"),
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("悬停卡片缺少调度信息 %q，当前文本: %v", want, tt.Texts())
+		}
+	}
+
+	tt.SetDark(true)
+	tt.Frame()
+	tt.SetDark(false)
+	tt.MoveTo(ui.Point{X: 1, Y: 1})
+	group.Set(true)
+	tt.Resize(1040, 460)
+	tt.Frame()
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasExactText(records[0].clock()) || !tt.HasExactText("137.35s") {
+		t.Fatalf("分组模式时间列展示不完整，当前文本: %v", tt.Texts())
+	}
+
+	if len(tt.Untracked())+len(tt.OwnedWrites()) != 0 {
+		t.Errorf("未追踪的读取 %v，构建时写入 %v", tt.Untracked(), tt.OwnedWrites())
 	}
 }

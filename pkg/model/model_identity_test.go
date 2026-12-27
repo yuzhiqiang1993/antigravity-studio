@@ -76,6 +76,16 @@ func TestFormatActivityModelLabel(t *testing.T) {
 			t.Errorf("DetailedDisplayName(%q, %q) = %q, want %q", tc.name, tc.level, got, tc.want)
 		}
 	}
+
+	reqID, upID, respID := "gemini-4-neon-xhigh", "gemini-4-neon-xhigh", "gemini-4-neon"
+	official := ActivityModelIdentity{RequestedModelID: &reqID, UpstreamModelID: &upID, ResponseModelID: &respID}
+	if got := official.DetailedDisplayName(); got != "gemini-4-neon-xhigh" {
+		t.Errorf("official DetailedDisplayName() = %q, want gemini-4-neon-xhigh", got)
+	}
+	onlyReq := ActivityModelIdentity{RequestedModelID: &reqID, ResponseModelID: &respID}
+	if got := onlyReq.DetailedDisplayName(); got != "gemini-4-neon-xhigh" {
+		t.Errorf("requested-only DetailedDisplayName() = %q, want gemini-4-neon-xhigh", got)
+	}
 }
 
 func TestProviderPresetSnapshotsAreIndependent(t *testing.T) {

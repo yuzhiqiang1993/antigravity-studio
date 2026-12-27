@@ -19,7 +19,6 @@ type DesktopPreferences struct {
 	CardViewConfig                 AccountCardViewConfig `json:"cardViewConfig"`
 	RefreshBatchCheckAvailability  bool                  `json:"refreshBatchCheckAvailability"`
 	RefreshSingleCheckAvailability bool                  `json:"refreshSingleCheckAvailability"`
-	Density                        string                `json:"density"`
 	ActivityListMode               string                `json:"activityListMode"`
 	OverviewListMode               string                `json:"overviewListMode"`
 	ThemePreviewAutoplay           bool                  `json:"themePreviewAutoplay,omitempty"`
@@ -49,7 +48,7 @@ func DefaultDesktopPreferences() DesktopPreferences {
 			Density: "standard", QuotaStyle: "ring", ResetTime: "countdown", FeatureModels: "summary", NoteMode: "filled",
 			ShowTierBadge: true, ShowRuntimeRow: true, ShowProxy: true, ShowBankedReset: true, ShowSyncTime: true,
 		},
-		Density: "compact", ActivityListMode: "cluster", OverviewListMode: "cluster",
+		ActivityListMode: "cluster", OverviewListMode: "cluster",
 	}
 }
 
@@ -65,7 +64,6 @@ func (p *DesktopPreferences) normalize() {
 	pick(&card.ResetTime, "countdown", "full", "hidden")
 	pick(&card.FeatureModels, "summary", "all", "hidden")
 	pick(&card.NoteMode, "filled", "always", "hidden")
-	pick(&p.Density, "compact", "detailed")
 	pick(&p.ActivityListMode, "cluster", "timeline")
 	pick(&p.OverviewListMode, "cluster", "timeline")
 	// 只记住本机绝对路径。这里不访问路径，不能借导入探测文件或连接 UNC 共享。

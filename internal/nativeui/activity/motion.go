@@ -38,8 +38,8 @@ func (a *screen) scrollToTop(smooth bool) {
 // 对应 useSmoothListMotion。只有视图切换和由空到有时淡入整表，普通补全不会重播。
 type logBatch struct{ logs []model.ActivityLog }
 type logView struct {
-	query              *model.ActivityQuery
-	timeline, detailed bool
+	query    *model.ActivityQuery
+	timeline bool
 }
 
 type listFrame struct {
@@ -58,7 +58,7 @@ func (a *screen) listMotion(batch *ui.Memo[*logBatch]) *listMotion {
 	var seen map[string]bool
 	changed := false
 	ui.Watch(func() listFrame {
-		return listFrame{logView{a.query.Get(), a.timeline.Get(), a.detailed.Get()}, batch.Get()}
+		return listFrame{logView{a.query.Get(), a.timeline.Get()}, batch.Get()}
 	}, func(v, prev listFrame) {
 		changed = changed || prev.query != nil && v.logView != prev.logView
 		m.added = nil

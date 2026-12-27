@@ -15,7 +15,7 @@ import (
 type catalogState struct {
 	health                  model.UpstreamHealthStatus
 	official, custom        []catalogEntry
-	tiers                   map[string]string
+	tiers                   kit.AccountTiers
 	active                  int
 	pinned, manual, missing bool
 }
@@ -28,24 +28,18 @@ type catalogEntry struct {
 
 func (d *dashboard) loadCatalog() {
 	svc := d.Svc
-	value := &catalogState{tiers: make(map[string]string)}
+	value := &catalogState{}
 	d.Load("catalog", func() error {
 		cfg := svc.GetConfig()
 		value.health = svc.GetUpstreamHealth()
 		value.pinned = cfg.OfficialCatalogAccountID != ""
 		value.manual = model.NormalizeCoreHostType(cfg.OfficialCatalogHost) != ""
 		value.missing = value.pinned
-		quotas := svc.GetQuotas()
-		for _, acc := range svc.GetAccounts() {
+		accounts := svc.GetAccounts()
+		value.tiers = kit.IndexAccountTiers(accounts, svc.GetQuotas())
+		for _, acc := range accounts {
 			if acc.ID == cfg.OfficialCatalogAccountID {
 				value.missing = false
-			}
-			if addr := strings.ToLower(strings.TrimSpace(acc.Profile.Email)); addr != "" {
-				var snap *model.AccountQuotaSnapshot
-				if q, ok := quotas[acc.ID]; ok {
-					snap = &q
-				}
-				value.tiers[addr] = accountBadge(acc, snap)
 			}
 		}
 		value.official = officialModels(svc.GetOfficialCatalog(), cfg.DisabledOfficialCatalogModelIDs)
@@ -154,14 +148,15 @@ func enabledCustom(cfg model.AppConfig) []catalogEntry {
 	return out
 }
 
+func (d *dashboard) accountTiers() kit.AccountTiers {
+	if catalog := d.catalog.Get(); catalog != nil {
+		return catalog.tiers
+	}
+	return nil
+}
+
 func (d *dashboard) tierBadge(addr string) {
-	ui.Dynamic(func() {
-		if catalog := d.catalog.Get(); catalog != nil {
-			if tier := catalog.tiers[strings.ToLower(strings.TrimSpace(addr))]; tier != "" {
-				d.drawTier(tier)
-			}
-		}
-	})
+	kit.LogTierBadge(d.Page, func() string { return d.accountTiers().ForLog("", addr, "") })
 }
 
 func (d *dashboard) catalogLabel() string {
@@ -400,61 +395,4 @@ func (d *dashboard) retryCatalog() {
 			d.Toast(d.T("catalogHeaderFooterWaiting"))
 		}
 	})
-}
-
-// 只读已有账号和本地额度快照，套餐判定与账号页共用 model 的规则。
-func accountBadge(acc model.AccountInfo, snap *model.AccountQuotaSnapshot) string {
-	if acc.Profile.Tier == "" && snap == nil {
-		return ""
-	}
-	switch tier := model.ResolveBaseAccountTier(acc, snap); tier {
-	case model.TierUltra:
-		plan, _, _ := model.ResolveEffectivePlanTier(acc, snap)
-		return plan
-	case model.TierPro:
-		if snap != nil && snap.EffectiveAdvancedModelsCohort() {
-			return "advanced"
-		}
-		if snap != nil && snap.ProChannelTier == model.ProChannelPromoGemini {
-			return model.ProChannelPromoGemini
-		}
-		return tier
-	default:
-		return tier
-	}
-}
-
-func (d *dashboard) drawTier(tier string) {
-	key, fg, border, from, to := "accountsTierPro", "#3730a3", "#6366f1", "#f6f8ff", "#ced9ff"
-	dark := ui.Current().Theme().Dark
-	if dark {
-		fg, border, from, to = "#c7d2fe", "#818cf8", "#434887", "#292565"
-	}
-	switch tier {
-	case model.TierEnterprise:
-		key, fg, border, from, to = "accountsTierEnterprise", "#075985", "#0284c7", "#f2faff", "#cbe8fa"
-		if dark {
-			fg, border, from, to = "#bae6fd", "#38bdf8", "#164e63", "#0c4a6e"
-		}
-	case model.TierUltra, model.PlanTierUltra5x:
-		key, fg, border, from, to = "accountsTierUltra5x", "#fde68a", "#d9a441", "#181411", "#422f15"
-	case model.PlanTierUltra20x:
-		key, fg, border, from, to = "accountsTierUltra20x", "#f5d0fe", "#c084fc", "#130b24", "#6d28d9"
-	case model.TierFree:
-		key, fg, border, from, to = "accountsTierFree", "#526071", "#94a3b8", "#eaeef4", "#f8fafc"
-		if dark {
-			fg, from, to = "#94a3b8", "#090e1a", "#1e293b"
-		}
-	case "advanced":
-		fg, border, from, to = "#714708", "#b47c1c", "#fffdf5", "#ecc978"
-		if dark {
-			fg, border, from, to = "#fde08d", "#f5bc4c", "#614927", "#47300e"
-		}
-	case model.ProChannelPromoGemini:
-		fg, border, from, to = "#243b53", "#647d98", "#f8fafc", "#d5e0eb"
-		if dark {
-			fg, from, to = "#e2e8f0", "#475569", "#334155"
-		}
-	}
-	ui.Text(d.T(key)).Style(line, s.FontSize(10), s.FontWeight(s.Semibold), s.Radius(4), s.Padding(1, 6), s.BorderWidth(1), s.TextColor(s.Hex(fg)), s.BorderColor(s.Hex(border).Alpha(.55)), ui.GradientFill(ui.LinearGradient{Angle: 135, From: s.Hex(from), To: s.Hex(to)}), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(15, 23, 42, .12)}))
 }

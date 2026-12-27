@@ -17,7 +17,7 @@ type preferences struct {
 
 type screen struct {
 	metadata      *ui.Signal[map[string]sessionInfo]
-	plans         *ui.Signal[map[string]string]
+	plans         *ui.Signal[kit.AccountTiers]
 	selectedGroup *ui.Memo[groupID]
 	*kit.Page
 	query                   *ui.Signal[*model.ActivityQuery]
@@ -29,7 +29,7 @@ type screen struct {
 	loading, failed         *ui.Signal[bool]
 	filters, dates, latency *ui.Signal[bool]
 	selected                *ui.Signal[*model.ActivityLog]
-	timeline, detailed      *ui.Signal[bool]
+	timeline                *ui.Signal[bool]
 	fold                    *ui.Signal[map[groupID]int]
 	list                    *ui.ListElement[listRow, string]
 	refreshPending          bool
@@ -44,13 +44,13 @@ func initialQuery(size int) *model.ActivityQuery {
 
 func newScreen(p *kit.Page) *screen {
 	a := &screen{
-		metadata: ui.NewSignalFunc(map[string]sessionInfo(nil), nil), plans: ui.NewSignalFunc(map[string]string(nil), nil),
+		metadata: ui.NewSignalFunc(map[string]sessionInfo(nil), nil), plans: ui.NewSignalFunc(kit.AccountTiers(nil), nil),
 		copied: ui.NewSignal(""),
 		Page:   p, query: ui.NewSignal(initialQuery(50)), search: ui.NewSignal(""),
 		prefs: ui.NewSignal(preferences{auto: true, port: model.DefaultGoProxyPort}),
 		data:  ui.NewSignal[*model.ActivityPage](nil), loading: ui.NewSignal(true), failed: ui.NewSignal(false),
 		filters: ui.NewSignal(false), dates: ui.NewSignal(false), latency: ui.NewSignal(false),
-		selected: ui.NewSignal[*model.ActivityLog](nil), timeline: ui.NewSignal(p.Prefs.ActivityListMode == "timeline"), detailed: ui.NewSignal(p.Prefs.Density == "detailed"),
+		selected: ui.NewSignal[*model.ActivityLog](nil), timeline: ui.NewSignal(p.Prefs.ActivityListMode == "timeline"),
 		profiles: ui.NewSignalFunc(map[string]model.EffectiveContextProfile(nil), nil),
 		fold:     ui.NewSignalFunc(map[groupID]int{}, nil), live: ui.NewSignalFunc([]model.ActivityLog(nil), nil),
 	}

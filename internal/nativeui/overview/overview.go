@@ -238,6 +238,7 @@ func (d *dashboard) loadLogs(withStats bool) {
 		if withStats {
 			summary = svc.GetSummary()
 		}
+		logs = make([]record, 0, len(rows))
 		for _, row := range rows {
 			if row.StatusCode != 0 && row.ID != "" {
 				logs = append(logs, completedRecord(row, lang))
@@ -256,6 +257,18 @@ func (d *dashboard) loadLogs(withStats bool) {
 		}
 		d.logsFailed.Set(err != nil)
 		if err == nil {
+			// 复用未变化的落库记录，避免后续补全导致相同的行重建。
+			previous := d.recent.Peek()
+			for i := range logs {
+				for j := range previous {
+					if logs[i].id == previous[j].id {
+						if old := previous[j].entry; old != nil && *old == *logs[i].entry {
+							logs[i].entry = old
+						}
+						break
+					}
+				}
+			}
 			d.recent.Set(logs)
 		}
 		d.readingLogs = false
