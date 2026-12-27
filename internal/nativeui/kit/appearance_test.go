@@ -286,3 +286,47 @@ func TestBuiltinThemeAccents(t *testing.T) {
 		}
 	}
 }
+
+func TestInactiveWindowKeepsAccentColor(t *testing.T) {
+	check := func(name string, mount func(), want s.Color) {
+		t.Helper()
+		var painted s.Color
+		var active ui.Reader[bool]
+		tt := ui.NewTester(func() {
+			active = ui.Current().WindowActive()
+			mount()
+			ui.Row().Style(s.Width(64), s.Height(32)).Children(func() {
+				ui.Box().Style(s.Width(32), s.Height(32), s.Background(s.Palette.Accent))
+				ui.Box().Style(s.Width(32), s.Height(32)).Draw(func(p *ui.Painter, r ui.Rect) {
+					painted = p.Theme().Accent
+					p.Fill(r, painted, 0)
+				})
+			})
+		}, 64, 32)
+		defer tt.Close()
+		tt.Frame()
+		beforeStyle := tt.Image().RGBAAt(16, 16)
+		beforePaint := tt.Image().RGBAAt(48, 16)
+		tt.SetWindowActive(false)
+		afterStyle := tt.Image().RGBAAt(16, 16)
+		afterPaint := tt.Image().RGBAAt(48, 16)
+		if active.Peek() {
+			t.Fatalf("%s 失焦后 WindowActive 仍为 true", name)
+		}
+		wantRGBA := color.RGBA{R: want.R, G: want.G, B: want.B, A: want.A}
+		if beforeStyle != wantRGBA || afterStyle != wantRGBA || beforePaint != wantRGBA || afterPaint != wantRGBA || painted != want {
+			t.Fatalf("%s 失焦后强调色改变: style=%v->%v paint=%v->%v theme=%v want=%v",
+				name, beforeStyle, afterStyle, beforePaint, afterPaint, painted, wantRGBA)
+		}
+	}
+	check("builtin-light", func() {
+		ApplyTheme(model.AppConfig{ThemeMode: "light", ThemePalette: "white"})
+	}, s.Hex("#0284C7"))
+	check("builtin-dark", func() {
+		ApplyTheme(model.AppConfig{ThemeMode: "dark", ThemePalette: "white"})
+	}, s.Hex("#38BDF8"))
+	check("external-light", func() {
+		th := externalPalette(model.ThemeVariant{Mode: "light", Seeds: model.ThemeSeeds{Primary: "#aa0044"}}, ui.Preferences{}, "light")
+		ui.Current().SetTheme(th)
+	}, s.Hex("#aa0044"))
+}
