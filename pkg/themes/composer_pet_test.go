@@ -370,6 +370,18 @@ func TestComposerPetStagesValidationAndSharedDedup(t *testing.T) {
 		t.Fatalf("expected inlined stage sprite on single mode, got %+v", single.Light.Stages[0])
 	}
 
+	// 2b. 双模式预设均已配置但宿主固定为 dark/light 模式时，仍应完整解析双槽精灵供 HUD 与状态查询使用
+	for _, fixedMode := range []string{"dark", "light"} {
+		fixed, _ := ResolveActiveHostComposerPet(root, HostActiveThemeState{
+			ThemeMode:         fixedMode,
+			ActiveLightPreset: "Dev Evo Light",
+			ActiveDarkPreset:  "Dev Evo Dark",
+		})
+		if fixed == nil || fixed.Mode != "both" || fixed.Light == nil || fixed.Dark == nil || len(fixed.Light.Stages) != 2 || len(fixed.Dark.Stages) != 2 {
+			t.Fatalf("fixed ThemeMode=%q should still resolve both light/dark slots, got %+v", fixedMode, fixed)
+		}
+	}
+
 	// 3. 广场只读预览加载应保留所有阶段精灵图，便于另存副本时零丢失
 	editable, err := LoadEditableDirectory(devDir, model.ThemeSourceCommunity, "dev-evolution-11111111")
 	if err != nil || len(editable.PetSpriteURLs) != 3 {

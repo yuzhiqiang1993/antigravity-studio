@@ -89,12 +89,30 @@ func TestControlHUDPetCapabilitiesAndRedaction(t *testing.T) {
 	if !strings.Contains(strings.Join(env.Warnings, ""), "跟随系统") || len(env.NextActions) == 0 {
 		t.Fatalf("系统模式缺少单侧提示 %+v", env)
 	}
-	hosts := []model.HostCDPStatus{{HostType: "app", ArgvPath: "/private/argv.json", LastError: "open /private/secret"}}
-	raw := string(responseData(hudResponse{Pet: pet, Hosts: safeHUDHosts(hosts)}))
-	for _, key := range []string{"sprite", "data:image", "secret", "/private", "argv_path"} {
+	hosts := []model.HostCDPStatus{
+		{HostType: "app", ArgvPath: "/private/argv.json", LastError: "open /private/secret"},
+		{HostType: "ide", LastError: "Page.getFrameTree: context deadline exceeded"},
+		{HostType: "extension", LastError: "dial tcp 127.0.0.1:9222: connect: connection refused"},
+		{HostType: "app", LastError: "open /private/secret: permission denied"},
+	}
+	sanitized := safeHUDHosts(hosts)
+	raw := string(responseData(hudResponse{Pet: pet, Hosts: sanitized}))
+	for _, key := range []string{"sprite", "data:image", "secret", "/private", "argv_path", "127.0.0.1", "9222"} {
 		if strings.Contains(raw, key) {
 			t.Fatalf("HUD 摘要泄漏了 %q", key)
 		}
+	}
+	if sanitized[0].LastError != "宿主调试或注入异常" {
+		t.Fatalf("未知错误应回退通用文案，got %q", sanitized[0].LastError)
+	}
+	if sanitized[1].LastError != "Page.getFrameTree: context deadline exceeded" {
+		t.Fatalf("CDP 超时原因应完整保留，got %q", sanitized[1].LastError)
+	}
+	if sanitized[2].LastError != "宿主调试或注入异常 (connection refused)" {
+		t.Fatalf("连接拒绝应保留脱敏原因，got %q", sanitized[2].LastError)
+	}
+	if sanitized[3].LastError != "宿主调试或注入异常 (permission denied)" {
+		t.Fatalf("权限拒绝应保留脱敏原因且隐藏路径，got %q", sanitized[3].LastError)
 	}
 }
 

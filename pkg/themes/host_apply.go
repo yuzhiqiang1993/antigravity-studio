@@ -108,16 +108,14 @@ func IsPackActiveInHost(pack model.ThemePackSummary, state HostActiveThemeState)
 	return PackActiveHostMode(pack, state) != ""
 }
 
-// PackActiveHostMode 返回指定主题包当前在 Antigravity 宿主中生效的明暗模式：
-// "light" | "dark" | "both"（跟随系统且双槽均匹配）| ""（未生效）。
-func PackActiveHostMode(pack model.ThemePackSummary, state HostActiveThemeState) string {
+// packMatchedHostSlots 返回指定主题包在宿主浅色与暗色预设槽中的独立匹配结果（不受当前 ThemeMode 屏蔽）。
+func packMatchedHostSlots(pack model.ThemePackSummary, state HostActiveThemeState) (matchLight, matchDark bool) {
 	if !pack.InstalledInApp && pack.Source != model.ThemeSourceAntigravityPlugin {
-		return ""
+		return false, false
 	}
 	if state.ActiveLightPreset == "" && state.ActiveDarkPreset == "" {
-		return ""
+		return false, false
 	}
-	var matchLight, matchDark bool
 	for _, v := range pack.Themes {
 		switch v.Mode {
 		case "light":
@@ -125,6 +123,16 @@ func PackActiveHostMode(pack model.ThemePackSummary, state HostActiveThemeState)
 		case "dark":
 			matchDark = matchDark || matchesHostVariant(pack, v, state.DarkPackID, state.ActiveDarkPreset)
 		}
+	}
+	return matchLight, matchDark
+}
+
+// PackActiveHostMode 返回指定主题包当前在 Antigravity 宿主中生效的明暗模式：
+// "light" | "dark" | "both"（跟随系统且双槽均匹配）| ""（未生效）。
+func PackActiveHostMode(pack model.ThemePackSummary, state HostActiveThemeState) string {
+	matchLight, matchDark := packMatchedHostSlots(pack, state)
+	if !matchLight && !matchDark {
+		return ""
 	}
 	switch state.ThemeMode {
 	case "light":
