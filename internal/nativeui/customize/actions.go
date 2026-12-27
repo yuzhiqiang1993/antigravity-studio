@@ -37,7 +37,6 @@ func (g *gallery) cardMenu(c card, m *ui.Menu) {
 			m.Submenu(g.T("hostThemeApplyBtn"), func(options *ui.Menu) {
 				options.Item(g.T("hostThemeApplyLightOption")).OnClick(func() { g.activate(c, "light") })
 				options.Item(g.T("hostThemeApplyDarkOption")).OnClick(func() { g.activate(c, "dark") })
-				options.Item(g.T("hostThemeModeLight") + " + " + g.T("hostThemeModeDark")).OnClick(func() { g.activate(c, "") })
 			})
 		} else {
 			m.Item(g.T("hostThemeApplyBtn")).OnClick(func() { g.activate(c, "") })
@@ -252,7 +251,6 @@ func (g *gallery) modeMenu(anchor ui.Element, c card) {
 		if c.HasDark {
 			option("moon", "hostThemeApplyDarkOption", "dark")
 		}
-		action("columns-2", g.T("hostThemeModeLight")+" + "+g.T("hostThemeModeDark"), func() { g.activate(c, "") }).Style(s.Justify(s.Start)).Disabled(g.busy)
 		action("x", g.T("commonCancel"), func() { g.apply.Set(nil) }).Style(s.Justify(s.Start))
 	}, ui.Placement{Align: s.End})
 }

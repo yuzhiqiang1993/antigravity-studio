@@ -108,7 +108,7 @@ func (e *workbench) slotControls(slot string, wp model.ThemeWallpaperSpec) {
 		if art != nil && art.source != nil {
 			strong := e.strong.Get()
 			ui.Box().Style(s.Height(80), s.Width(s.Fill), s.Background(colorsFor(v, strong).bg), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.6)), s.Overflow(s.Clip)).Children(func() {
-				drawStaticWallpaper(art, spec, v.Mode, strong, ui.Cover)
+				drawStaticWallpaper(art, spec, v.Mode, strong, ui.Cover, slot == "home")
 				if !e.Private {
 					ui.Text(spec.Src).Style(s.Position(s.Absolute), s.Right(6), s.Bottom(4), s.MaxWidth(s.Percent(90)), s.Padding(2, 6), s.Font("monospace"), s.FontSize(10), s.SingleLine(true), s.TextColor(s.Hex("#fff")), s.Radius(4), s.Background(s.RGBA(0, 0, 0, .6))).Tooltip(spec.Src)
 				}

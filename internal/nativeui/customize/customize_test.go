@@ -1,9 +1,11 @@
 package customize
 
 import (
+	"bytes"
 	"encoding/base64"
 	"image"
 	"image/color"
+	"image/png"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +59,42 @@ func TestPreviewAssets(t *testing.T) {
 	data, err := jpegURL(renderCrop(photo, crop{x: 50, zoom: 125, blur: 10, wash: 30, tint: s.Hex("#0369a1")}, 480, 270))
 	if err != nil || decodeArt(data, 256, false).source == nil {
 		t.Fatalf("处理后位图不能预览 %v", err)
+	}
+}
+
+func TestSVGRasterImageComposite(t *testing.T) {
+	// 2x1 像素画（左红右绿），并模拟社区 SVG 中 URL-encoded base64（%2F / %2B）。
+	sheet := image.NewRGBA(image.Rect(0, 0, 2, 1))
+	sheet.Set(0, 0, color.RGBA{R: 220, G: 30, B: 30, A: 255})
+	sheet.Set(1, 0, color.RGBA{R: 20, G: 210, B: 40, A: 255})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, sheet); err != nil {
+		t.Fatal(err)
+	}
+	encoded := strings.NewReplacer("/", "%2F", "+", "%2B").Replace(base64.StdEncoding.EncodeToString(buf.Bytes()))
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">` +
+		`<style>image{image-rendering:pixelated}@keyframes kf{0%{d:path('M-4 -4H4V4H-4Z')}} .m{animation:m 10s infinite}@keyframes m{0%{offset-distance:0%}100%{offset-distance:100%}}</style>` +
+		`<svg viewBox="0 0 80 40"><defs><clipPath id="c"><rect x="0" y="0" width="20" height="40"/></clipPath></defs>` +
+		`<g clip-path="url(#c)"><image href="data:image/png;base64,` + encoded + `" width="40" height="40" image-rendering="pixelated"/></g>` +
+		`<path style="offset-path:path('M40 20L80 20');animation:m 10s -5s infinite,kf 1s infinite" fill="#1e40af"/>` +
+		`</svg></svg>`
+
+	img, pix, ok := compositeSVGRasterImage([]byte(svg), 160, false)
+	if !ok || !pix || img.Bounds().Dx() != 160 || img.Bounds().Dy() != 80 {
+		t.Fatalf("内嵌位图 SVG 合成尺寸或标志异常: ok=%v pix=%v bounds=%v", ok, pix, img.Bounds())
+	}
+	if left := img.RGBAAt(20, 40); left.R < 180 || left.G > 60 {
+		t.Fatalf("裁切区左侧内嵌位图未正确绘制: %+v", left)
+	}
+	if clipped := img.RGBAAt(60, 40); clipped.A != 0 {
+		t.Fatalf("超出 clipPath 的位图区域不应绘制: %+v", clipped)
+	}
+	if moved := img.RGBAAt(120, 40); moved.B < 140 || moved.A < 200 {
+		t.Fatalf("CSS offset-path 与 @keyframes d:path 矢量层未正确定位: %+v", moved)
+	}
+	dataURL := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(svg))
+	if decodePreview(dataURL, 160, false, false).source == nil {
+		t.Fatal("decodePreview 应返回合成后的位图源")
 	}
 }
 
@@ -227,6 +265,12 @@ func TestGalleryFilteringAndActionTargets(t *testing.T) {
 	click("hostThemeApplyBtn")
 	if c := g.apply.Peek(); c == nil || c.installedID() != "installed-id" {
 		t.Fatal("社区安装目录未正确映射")
+	}
+	if !tt.HasText(g.T("hostThemeApplyLightOption")) || !tt.HasText(g.T("hostThemeApplyDarkOption")) {
+		t.Fatalf("模式下拉菜单缺少浅色/暗色选项: %q", tt.Texts())
+	}
+	if tt.HasText(g.T("hostThemeModeBoth")) {
+		t.Fatalf("模式下拉菜单不应再包含冗余双模式选项: %q", tt.Texts())
 	}
 	click("commonCancel")
 	if g.apply.Peek() != nil {
