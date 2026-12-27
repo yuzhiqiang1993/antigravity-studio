@@ -172,6 +172,7 @@ type DetectedBrowser struct {
 	SupportsProfiles bool          `json:"supports_profiles"`
 	IsCustom         bool          `json:"is_custom"`
 	Available        bool          `json:"available"`
+	IsRunning        bool          `json:"is_running,omitempty"`
 	ProfileCount     int           `json:"profile_count"`
 }
 
@@ -184,6 +185,7 @@ type SystemBrowserProfile struct {
 	DisplayName      string        `json:"display_name"`
 	DetectedEmail    string        `json:"detected_email,omitempty"`
 	IsDefault        bool          `json:"is_default,omitempty"`
+	IsRunning        bool          `json:"is_running,omitempty"`
 }
 
 // ManagedBrowserProfileView 面向前端展示的托管 Profile 视图（附带实时运行态、生效代理与绑定账号）。
@@ -229,6 +231,8 @@ type BrowserEnvironmentSnapshot struct {
 	SystemProfiles         []SystemBrowserProfile         `json:"system_profiles"`
 	ManagedProfiles        []ManagedBrowserProfileView    `json:"managed_profiles"`
 	DefaultTarget          BrowserLaunchTarget            `json:"default_target"`
+	DefaultTargetRunning   bool                           `json:"default_target_running,omitempty"`
+	RunningInstanceCount   int                            `json:"running_instance_count,omitempty"`
 	AccountBindings        map[string]BrowserLaunchTarget `json:"account_bindings"`
 	ProfilesRootDir        string                         `json:"profiles_root_dir"`
 	DefaultProfilesRootDir string                         `json:"default_profiles_root_dir"`

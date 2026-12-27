@@ -191,7 +191,7 @@ func (s *Service) environment(ctx context.Context, details bool, rootDir string,
 		appCfg.OutboundProxy, proxyHints, running,
 	)
 
-	return model.BrowserEnvironmentSnapshot{
+	env := model.BrowserEnvironmentSnapshot{
 		Browsers:               browsers,
 		SystemProfiles:         sysProfiles,
 		ManagedProfiles:        managedViews,
@@ -202,7 +202,9 @@ func (s *Service) environment(ctx context.Context, details bool, rootDir string,
 		LaunchURLs:             cfg.EffectiveLaunchURLs(),
 		DefaultLaunchURLs:      []string{model.DefaultBrowserLaunchURL},
 		LocalProxyHints:        proxyHints,
-	}, ctx.Err()
+	}
+	annotateRuntimeState(cfg, &env)
+	return env, ctx.Err()
 }
 
 func collectExternalProfileDirs(rootDir string, profiles []model.ManagedBrowserProfile) []string {
@@ -423,14 +425,6 @@ func (s *Service) SetProfilesRootDir(rawDir string) error {
 		cfg.ProfilesRootDir = cleaned
 		return nil
 	})
-}
-
-// CloseAllManagedProfiles 一键优雅关闭所有正在运行的托管浏览器实例。
-func (s *Service) CloseAllManagedProfiles() (int, error) {
-	cfg := s.currentBrowserConfig()
-	rootDir := s.profilesRoot()
-	extraDirs := collectExternalProfileDirs(rootDir, cfg.ManagedProfiles)
-	return browser.CloseAllManagedProfileDirs(rootDir, extraDirs)
 }
 
 // SetDefaultTarget 设置全局默认外链浏览器目标。

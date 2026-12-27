@@ -4345,6 +4345,7 @@
     "browserEntryPillLabel": "Browser Profiles",
     "browserEntryPillTooltip": "Manage existing account browser profiles and proxy settings",
     "browserTopBarCloseAllTooltip": "Close all $count running browser windows",
+    "browserCloseAllIncludeDefaultHint": "This will also quit the current default browser ($target) and close all of its windows",
     "browserTopMenuCloseAll": "Close All Browser Windows",
     "browserActionOpenBrowser": "Open Browser",
     "browserActionCloseBrowser": "Close Browser",

@@ -4345,6 +4345,7 @@
     "browserEntryPillLabel": "Профили браузера",
     "browserEntryPillTooltip": "Управляйте отдельным браузером, прокси и отпечатком устройства для каждого аккаунта",
     "browserTopBarCloseAllTooltip": "Закрыть все открытые окна браузера ($count)",
+    "browserCloseAllIncludeDefaultHint": "Также будет закрыт текущий браузер по умолчанию ($target) и все его окна",
     "browserTopMenuCloseAll": "Закрыть все окна браузера",
     "browserActionOpenBrowser": "Открыть браузер",
     "browserActionCloseBrowser": "Закрыть браузер",

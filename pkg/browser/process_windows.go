@@ -38,6 +38,38 @@ func scanBrowserProcessesRaw() ([]rawBrowserProcess, error) {
 	return entries, nil
 }
 
+func scanAllProcessesForExecutable() ([]rawExecutableProcess, error) {
+	const script = `Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | ForEach-Object { "$($_.ProcessId)|$($_.ExecutablePath)|$($_.CommandLine)" }`
+	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
+	network.HideCommandWindow(cmd)
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("scan browser processes: %w", err)
+	}
+	var entries []rawExecutableProcess
+	for _, rawLine := range strings.Split(string(out), "\n") {
+		line := strings.TrimSpace(rawLine)
+		pidText, rest, ok := strings.Cut(line, "|")
+		if !ok {
+			continue
+		}
+		exePath, cmdLine, ok := strings.Cut(rest, "|")
+		if !ok {
+			continue
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(pidText))
+		if err != nil || pid <= 0 {
+			continue
+		}
+		entries = append(entries, rawExecutableProcess{
+			PID:            pid,
+			ExecutablePath: strings.TrimSpace(exePath),
+			Command:        strings.TrimSpace(cmdLine),
+		})
+	}
+	return entries, nil
+}
+
 func terminateProcessIDs(pids []int) error {
 	var lastErr error
 	succeeded := false

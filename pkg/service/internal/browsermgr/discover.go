@@ -15,26 +15,25 @@ func (s *Service) AccountEnvironment() model.BrowserEnvironmentSnapshot {
 	s.reconcileSharedProfiles(root)
 	cfg := s.currentBrowserConfig()
 	env := model.BrowserEnvironmentSnapshot{DefaultTarget: cfg.EffectiveDefaultTarget(), AccountBindings: cfg.AccountBindings}
-	if len(cfg.ManagedProfiles) == 0 && len(cfg.AccountBindings) == 0 && env.DefaultTarget.BrowserID == "" {
-		return env
+	if len(cfg.ManagedProfiles) > 0 || len(cfg.AccountBindings) > 0 || env.DefaultTarget.BrowserID != "" {
+		env.Browsers = browser.DetectBrowsers(cfg.CustomBrowsers)
 	}
-	env.Browsers = browser.DetectBrowsers(cfg.CustomBrowsers)
-	if len(cfg.ManagedProfiles) == 0 {
-		return env
+	if len(cfg.ManagedProfiles) > 0 {
+		names := make(map[string]string, len(env.Browsers))
+		for _, b := range env.Browsers {
+			names[b.ID] = b.Name
+		}
+		running := browser.RunningManagedProfileDirs(root, collectExternalProfileDirs(root, cfg.ManagedProfiles))
+		env.ManagedProfiles = make([]model.ManagedBrowserProfileView, 0, len(cfg.ManagedProfiles))
+		for _, mp := range cfg.ManagedProfiles {
+			dir, _, err := browser.ResolveManagedProfileDir(root, mp)
+			env.ManagedProfiles = append(env.ManagedProfiles, model.ManagedBrowserProfileView{
+				ID: mp.ID, Name: mp.Name, BrowserName: cmp.Or(names[mp.BrowserID], mp.BrowserID, mp.SyncBrowserEngine, mp.SyncBrowserID),
+				IsRunning: err == nil && browser.IsProfileDirRunning(running, dir),
+			})
+		}
 	}
-	names := make(map[string]string, len(env.Browsers))
-	for _, b := range env.Browsers {
-		names[b.ID] = b.Name
-	}
-	running := browser.RunningManagedProfileDirs(root, collectExternalProfileDirs(root, cfg.ManagedProfiles))
-	env.ManagedProfiles = make([]model.ManagedBrowserProfileView, 0, len(cfg.ManagedProfiles))
-	for _, mp := range cfg.ManagedProfiles {
-		dir, _, err := browser.ResolveManagedProfileDir(root, mp)
-		env.ManagedProfiles = append(env.ManagedProfiles, model.ManagedBrowserProfileView{
-			ID: mp.ID, Name: mp.Name, BrowserName: cmp.Or(names[mp.BrowserID], mp.BrowserID, mp.SyncBrowserEngine, mp.SyncBrowserID),
-			IsRunning: err == nil && browser.IsProfileDirRunning(running, dir),
-		})
-	}
+	annotateRuntimeState(cfg, &env)
 	return env
 }
 

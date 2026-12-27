@@ -40,6 +40,33 @@ func scanBrowserProcessesRaw() ([]rawBrowserProcess, error) {
 	return entries, nil
 }
 
+func scanAllProcessesForExecutable() ([]rawExecutableProcess, error) {
+	out, err := exec.Command("ps", "-A", "-o", "pid=,command=").Output()
+	if err != nil {
+		return nil, fmt.Errorf("scan browser processes: %w", err)
+	}
+	var entries []rawExecutableProcess
+	for _, rawLine := range strings.Split(string(out), "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			continue
+		}
+		fields := strings.SplitN(line, " ", 2)
+		if len(fields) != 2 {
+			continue
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(fields[0]))
+		if err != nil || pid <= 0 {
+			continue
+		}
+		entries = append(entries, rawExecutableProcess{
+			PID:     pid,
+			Command: strings.TrimSpace(fields[1]),
+		})
+	}
+	return entries, nil
+}
+
 func terminateProcessIDs(pids []int) error {
 	if len(pids) == 0 {
 		return nil

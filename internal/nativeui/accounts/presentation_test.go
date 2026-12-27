@@ -110,12 +110,31 @@ func TestProxyCredentialsFollowOnlyTheirEndpoint(t *testing.T) {
 
 func TestNoteUndoWindowAndBrowserCloseConfirmation(t *testing.T) {
 	tt, v := isolatedView(t, false, "zh-CN")
-	v.profiles.Set(browserCounts{managed: 3, running: 2})
+	defaultLabel := v.T("browserSystemDefault")
+	v.profiles.Set(browserCounts{managed: 3, running: 2, defaultBrowser: defaultLabel})
+	v.browsers.Set(map[string]browserStatus{
+		"": {name: defaultLabel, target: model.BrowserLaunchTarget{Mode: model.BrowserTargetSystemDefault}, active: true},
+	})
 	tt.Frame()
 	if err := tt.Click(v.T("browserTopBarCloseAllTooltip", "count", "2")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
+	if !tt.HasText(v.T("browserCloseAllIncludeDefaultHint", "target", defaultLabel)) {
+		t.Fatal("批量关闭确认弹窗缺少默认浏览器提示")
+	}
+	if err := tt.Click(v.T("commonCancel")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	// 非托管默认浏览器运行时，单卡点击关闭应触发确认框而非直接静默退出。
+	if err := tt.Click(v.T("browserChipCloseTooltip", "target", defaultLabel)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if !tt.HasText(v.T("browserCloseAllIncludeDefaultHint", "target", defaultLabel)) {
+		t.Fatal("单卡关闭默认浏览器未弹出确认提示")
+	}
 	if err := tt.Click(v.T("commonCancel")); err != nil {
 		t.Fatal(err)
 	}

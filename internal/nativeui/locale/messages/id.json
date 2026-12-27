@@ -4345,6 +4345,7 @@
     "browserEntryPillLabel": "Profil browser",
     "browserEntryPillTooltip": "Kelola browser terpisah, proksi, dan sidik jari tiap akun",
     "browserTopBarCloseAllTooltip": "Tutup semua jendela browser yang berjalan ($count)",
+    "browserCloseAllIncludeDefaultHint": "Tindakan ini juga akan menutup browser bawaan saat ini ($target) beserta semua jendelanya",
     "browserTopMenuCloseAll": "Tutup semua jendela browser",
     "browserActionOpenBrowser": "Buka browser",
     "browserActionCloseBrowser": "Tutup browser",

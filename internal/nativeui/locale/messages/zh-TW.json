@@ -4345,6 +4345,7 @@
     "browserEntryPillLabel": "瀏覽器設定",
     "browserEntryPillTooltip": "管理各帳號的獨立瀏覽器、代理與指紋",
     "browserTopBarCloseAllTooltip": "一鍵關閉全部 $count 個執行中的瀏覽器視窗",
+    "browserCloseAllIncludeDefaultHint": "同時會退出目前預設瀏覽器（$target）的全部視窗",
     "browserTopMenuCloseAll": "關閉全部瀏覽器視窗",
     "browserActionOpenBrowser": "開啟瀏覽器",
     "browserActionCloseBrowser": "關閉瀏覽器",

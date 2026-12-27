@@ -103,9 +103,10 @@ func (v *page) browserEntryButtons() {
 			ui.Show(func() bool { return !v.SidebarPinned(kit.AccountManager) }, func() { divider(16) })
 			count := func() string { return strconv.Itoa(v.profiles.Get().running) }
 			tip := func() string { return v.T("browserTopBarCloseAllTooltip", "count", count()) }
-			ui.ButtonBase().Group().Style(button, s.Padding(0, 10), s.Gap(4), s.FontSize(11), s.Font("monospace"), s.TextColor(warn), s.Hover(s.Background(warn.Alpha(.12)), s.TextColor(warn))).Label(tip).Tooltip(tip).Disabled(v.closeBrowsersDisabled).OnClick(v.closeBrowsers).Children(func() {
+			ui.ButtonBase().Group().Style(button, s.TextColor(warn), s.Hover(s.Background(warn.Alpha(.12)), s.TextColor(warn))).Label(tip).Tooltip(tip).Disabled(v.closeBrowsersDisabled).OnClick(v.closeBrowsers).Children(func() {
 				actionIcon(kit.Icon("power", 13))
-				ui.Text(count)
+				ui.Text(v.T("browserActionCloseBrowser")).Style(s.SingleLine(true))
+				ui.Text(count).Style(s.Padding(2, 6), s.Radius(6), s.Font("monospace"), s.FontSize(10.5), s.TextColor(warn), s.Background(warn.Alpha(.14)))
 			})
 		})
 	})
@@ -116,16 +117,20 @@ func (v *page) closeBrowsersDisabled() bool {
 }
 
 func (v *page) closeBrowsers() {
-	count := v.profiles.Peek().running
-	if count == 0 {
+	info := v.profiles.Peek()
+	if info.running == 0 {
 		return
 	}
-	v.Confirm(v.T("browserTopMenuCloseAll"), v.T("browserTopBarCloseAllTooltip", "count", strconv.Itoa(count)), func() {
+	body := v.T("browserTopBarCloseAllTooltip", "count", strconv.Itoa(info.running))
+	if info.defaultBrowser != "" {
+		body += "\n" + v.T("browserCloseAllIncludeDefaultHint", "target", info.defaultBrowser)
+	}
+	v.Confirm(v.T("browserTopMenuCloseAll"), body, func() {
 		svc := v.Svc
 		var closed int
 		v.Do("browser-open", func() error {
 			var err error
-			closed, err = svc.CloseAllManagedBrowserProfiles()
+			closed, err = svc.CloseAllBrowserSessions()
 			return err
 		}, func() {
 			v.Toast(v.T("browserToastClosedAll", "count", strconv.Itoa(closed)))

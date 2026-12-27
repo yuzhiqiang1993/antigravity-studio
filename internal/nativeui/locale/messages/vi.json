@@ -4345,6 +4345,7 @@
     "browserEntryPillLabel": "Hồ sơ trình duyệt",
     "browserEntryPillTooltip": "Quản lý trình duyệt riêng, proxy và dấu vân tay cho từng tài khoản",
     "browserTopBarCloseAllTooltip": "Đóng tất cả cửa sổ trình duyệt đang chạy ($count)",
+    "browserCloseAllIncludeDefaultHint": "Thao tác này cũng sẽ đóng trình duyệt mặc định hiện tại ($target) cùng mọi cửa sổ của nó",
     "browserTopMenuCloseAll": "Đóng mọi cửa sổ trình duyệt",
     "browserActionOpenBrowser": "Mở trình duyệt",
     "browserActionCloseBrowser": "Đóng trình duyệt",

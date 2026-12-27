@@ -276,9 +276,9 @@ func (v *page) browserItems(m *ui.MenuParts, e *entry) {
 		target := v.browserFor(e.ID)
 		ui.Column().Style(s.Width(s.Fill), s.Gap(1)).Children(func() {
 			v.cardAction(m, "browserActionOpenBrowser", func() { kit.Icon("external-link", 14) }, func() { v.openURL("", e.ID, nil) }).Disabled(func() bool { return v.Busy("browser-open") })
-			if target.running != "" {
+			if target.isRunning() {
 				v.cardAction(m, "browserActionCloseBrowser", func() { kit.Icon("power", 14).Style(s.TextColor(warn)) }, func() {
-					if current := v.browserFor(e.ID); current.running != "" {
+					if current := v.browserFor(e.ID); current.isRunning() {
 						v.toggleBrowser(e, current)
 					}
 				}).Disabled(func() bool { return v.Busy("browser-open") })
