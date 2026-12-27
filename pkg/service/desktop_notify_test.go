@@ -9,7 +9,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
@@ -403,55 +402,31 @@ func sClientRegistry() *network.Registry {
 	return network.NewRegistry()
 }
 
-func TestEventBusWindowTargetResolverKeepsTrayNotifications(t *testing.T) {
+func TestEventBusDesktopAndTrayNotifications(t *testing.T) {
 	bus := NewEventBus()
-	var visibleLookups atomic.Int64
-	var mainLookups atomic.Int64
-	var trayNotifications atomic.Int64
-
-	bus.SetWindowTargetResolver(
-		func() []*mygo.Window {
-			visibleLookups.Add(1)
-			return nil
-		},
-		func() *mygo.Window {
-			mainLookups.Add(1)
-			return nil
-		},
-	)
-	unsub := bus.SubscribeTrayState(func() {
-		trayNotifications.Add(1)
-	})
+	var names []string
+	stop := bus.SubscribeDesktop(DesktopEvents{Changed: func(name string) { names = append(names, name) }})
+	var tray int
+	unsub := bus.SubscribeTrayState(func() { tray++ })
 	defer unsub()
 
-	// 常规事件仅查可见窗口，且隐藏态不阻断进程内托盘状态通知。
 	bus.EmitConfigChanged(model.AppConfig{})
 	bus.EmitQuotaUpdated(model.QuotaUpdateEvent{})
 	bus.EmitActivityLogRecord(model.ActivityLog{})
 	bus.EmitTopologyEvent(model.TopologyEvent{})
-	bus.EmitActiveSessions([]model.ActiveSessionNodeState{})
-	if got := visibleLookups.Load(); got != 5 {
-		t.Fatalf("visibleLookups = %d, want 5", got)
-	}
-	if got := mainLookups.Load(); got != 0 {
-		t.Fatalf("mainLookups = %d, want 0 before main-only events", got)
-	}
-	if got := trayNotifications.Load(); got != 4 {
-		t.Fatalf("trayNotifications = %d, want 4", got)
-	}
-
-	// 定向主窗口事件查 mainWindowFn，绝不走全窗口可见列表。
+	bus.EmitActiveSessions(nil)
 	bus.EmitOAuthCompleted(model.OAuthCompletedEvent{})
 	bus.EmitOpenUpdateDialog()
 	bus.EmitAccountWakeProgress(model.AccountWakeProgress{})
 	bus.EmitClaudeScreeningProgress(auth.ClaudeScreeningProgress{})
-	if got := mainLookups.Load(); got != 4 {
-		t.Fatalf("mainLookups = %d, want 4", got)
+	want := []string{"config_updated", "account_quota_updated", "activity_log_recorded", "topology_event",
+		"active_sessions_event", "oauth_completed_event", "open_update_dialog", "account_wake_progress", "claude_screening_progress"}
+	if !slices.Equal(names, want) || tray != 5 {
+		t.Fatalf("desktop events %v, tray notifications %d", names, tray)
 	}
-	if got := visibleLookups.Load(); got != 5 {
-		t.Fatalf("visibleLookups changed on main-only events: got %d, want 5", got)
-	}
-	if got := trayNotifications.Load(); got != 5 {
-		t.Fatalf("trayNotifications after OAuth = %d, want 5", got)
+	stop()
+	bus.EmitConfigChanged(model.AppConfig{})
+	if len(names) != len(want) || tray != 6 {
+		t.Fatal("closing a view must detach its listener and keep tray updates")
 	}
 }

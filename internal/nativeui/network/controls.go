@@ -91,7 +91,7 @@ func dot(size int, color s.Color) {
 	ui.Box().Style(s.Size(size), s.NoShrink(true), s.Radius(20), s.Background(color))
 }
 
-// 沿用 WebView 的状态容器文字色，让浅色底上的小字与状态点分别着色。
+// 浅色底上的小字与状态点分别着色。
 func statusText(color s.Color) s.Color {
 	switch color {
 	case s.Palette.Success:

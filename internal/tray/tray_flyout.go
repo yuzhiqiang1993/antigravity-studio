@@ -40,26 +40,6 @@ func (c *Controller) HasVisibleFlyout() bool {
 		(mf != nil && !mf.IsDestroyed() && mf.IsVisible())
 }
 
-// VisibleFlyouts 无主线程阻塞地返回当前可见的托盘浮窗，供高频事件总线精确派发。
-func (c *Controller) VisibleFlyouts() []*mygo.Window {
-	fVis := c.flyoutVisible.Load()
-	mfVis := c.menuFlyoutVisible.Load()
-	if !fVis && !mfVis {
-		return nil
-	}
-	c.flyoutMu.Lock()
-	f, mf := c.flyout, c.menuFlyout
-	c.flyoutMu.Unlock()
-	var targets []*mygo.Window
-	if fVis && f != nil && !f.IsDestroyed() {
-		targets = append(targets, f)
-	}
-	if mfVis && mf != nil && !mf.IsDestroyed() {
-		targets = append(targets, mf)
-	}
-	return targets
-}
-
 func (c *Controller) cancelFlyoutIdleTimer() {
 	c.flyoutMu.Lock()
 	c.flyoutIdleSeq++
@@ -71,7 +51,7 @@ func (c *Controller) cancelFlyoutIdleTimer() {
 	}
 }
 
-// 两个浮窗仅在主线程创建。内容和菜单尺寸由当前构建目标配置。
+// 两个浮窗仅在主线程创建。菜单由 MyGo 按内容量测。
 func (c *Controller) ensureFlyout(menu bool) *mygo.Window {
 	c.cancelFlyoutIdleTimer()
 	c.flyoutMu.Lock()
@@ -100,23 +80,18 @@ func (c *Controller) ensureFlyout(menu bool) *mygo.Window {
 	f = mygo.NewFlyout(opts)
 	c.flyoutMu.Lock()
 	if menu {
-		c.menuFlyout, c.menuFlyoutWidth, c.menuFlyoutHeight = f, opts.Width, opts.Height
+		c.menuFlyout = f
 	} else {
-		c.flyout, c.mainFlyoutWidth, c.mainFlyoutHeight = f, opts.Width, opts.Height
+		c.flyout = f
 	}
 	c.flyoutMu.Unlock()
 	c.bindFlyout(f, menu)
-	c.bindSurface(f, menu)
 	return f
 }
 
 func (c *Controller) bindFlyout(f *mygo.Window, menu bool) {
-	visible := &c.flyoutVisible
-	if menu {
-		visible = &c.menuFlyoutVisible
-	}
 	setVisible := func(show bool) {
-		if visible.Swap(show) != show && !menu && c.deps.OnFlyoutVisibilityChanged != nil {
+		if !menu && c.flyoutVisible.Swap(show) != show && c.deps.OnFlyoutVisibilityChanged != nil {
 			c.deps.OnFlyoutVisibilityChanged(show)
 		}
 	}
@@ -238,15 +213,11 @@ func (c *Controller) releaseIdleFlyout(seq uint64) {
 	if c.flyout == f && c.flyoutSeq == fSeq && f != nil && !f.IsDestroyed() {
 		targetMain = c.flyout
 		c.flyout = nil
-		c.mainFlyoutWidth = 0
-		c.mainFlyoutHeight = 0
 	}
 	if c.menuFlyout == mf && c.menuFlyoutSeq == mfSeq && mf != nil && !mf.IsDestroyed() {
 		targetMenu = c.menuFlyout
 		c.menuFlyout = nil
 		c.pendingMenuShow = false
-		c.menuFlyoutWidth = 0
-		c.menuFlyoutHeight = 0
 	}
 	c.flyoutMu.Unlock()
 
@@ -258,7 +229,6 @@ func (c *Controller) releaseIdleFlyout(seq uint64) {
 		targetMain.Destroy()
 	}
 	if targetMenu != nil {
-		c.menuFlyoutVisible.Store(false)
 		targetMenu.Destroy()
 	}
 	if c.deps.OnIdleFlyoutReleased != nil {
@@ -291,8 +261,7 @@ func (c *Controller) showPanel(toggle bool) {
 			c.HideFlyout()
 			return
 		}
-		c.preparePanel()
-		f.SetSize(c.desiredMainFlyoutSize())
+		f.SetSize(defaultMainFlyoutSize(c.currentTextScale()))
 		f.Show()
 		f.Focus()
 	})
@@ -321,11 +290,11 @@ func (c *Controller) ToggleMenuFlyout() {
 			c.HideMenuFlyout()
 			return
 		}
-		c.prepareMenu(mf)
+		c.showPendingMenu(mf)
 	})
 }
 
-// 左击、关闭或回收后到达的加载回调不得重开菜单。
+// 创建菜单期间可能收到关闭请求，显示前再确认当前窗口。
 func (c *Controller) showPendingMenu(mf *mygo.Window) {
 	c.flyoutMu.Lock()
 	show := c.pendingMenuShow && c.menuFlyout == mf
@@ -336,7 +305,6 @@ func (c *Controller) showPendingMenu(mf *mygo.Window) {
 	if !show || c.stopping() || mf.IsDestroyed() {
 		return
 	}
-	c.sizeMenu(mf)
 	mf.Show()
 	mf.Focus()
 }

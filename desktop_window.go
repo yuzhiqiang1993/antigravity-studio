@@ -18,31 +18,6 @@ func (a *desktopApp) hasVisibleSurface() bool {
 	return false
 }
 
-func (a *desktopApp) isMainWindowVisibleOnScreen() bool {
-	return a.isWindowVisible.Load() && !a.isWindowMinimized.Load()
-}
-
-func (a *desktopApp) mainEventWindow() *mygo.Window {
-	win := a.mainWindowPtr.Load()
-	if win == nil || win.IsDestroyed() {
-		return nil
-	}
-	return win
-}
-
-func (a *desktopApp) visibleEventWindows() []*mygo.Window {
-	var targets []*mygo.Window
-	if a.isMainWindowVisibleOnScreen() {
-		if win := a.mainWindowPtr.Load(); win != nil && !win.IsDestroyed() {
-			targets = append(targets, win)
-		}
-	}
-	if tc := a.trayCtrlPtr.Load(); tc != nil {
-		targets = append(targets, tc.VisibleFlyouts()...)
-	}
-	return targets
-}
-
 func (a *desktopApp) saveWindowBounds(win *mygo.Window) {
 	if win == nil || win.IsDestroyed() {
 		return
@@ -91,17 +66,7 @@ func (a *desktopApp) ensureMainWindow() *mygo.Window {
 	})
 
 	a.mainWindowPtr.Store(mainWindow)
-	a.isWindowMinimized.Store(false)
 	service.SetMainWindow(a.studioService, mainWindow)
-
-	mainWindow.OnMinimize(func() { a.isWindowMinimized.Store(true) })
-	onVisible := func() {
-		a.isWindowMinimized.Store(false)
-		a.recoverWindow()
-	}
-	mainWindow.OnRestore(onVisible)
-	mainWindow.OnShow(onVisible)
-	mainWindow.OnFocus(onVisible)
 
 	mainWindow.OnClose(func(e *mygo.CloseEvent) {
 		if a.isQuitting.Load() {
@@ -128,17 +93,14 @@ func (a *desktopApp) ensureMainWindow() *mygo.Window {
 }
 
 func (a *desktopApp) destroyMainWindow() {
-	a.stopRecovery()
 	win := a.mainWindowPtr.Swap(nil)
 	if win == nil || win.IsDestroyed() {
 		a.isWindowVisible.Store(false)
-		a.isWindowMinimized.Store(false)
 		return
 	}
 	service.SetMainWindow(a.studioService, nil)
 	a.saveWindowBounds(win)
 	a.isWindowVisible.Store(false)
-	a.isWindowMinimized.Store(false)
 	win.Destroy()
 }
 
@@ -163,9 +125,7 @@ func (a *desktopApp) showMainWindow() {
 	if win.IsMinimized() {
 		win.Restore()
 	}
-	a.isWindowMinimized.Store(false)
 	a.isWindowVisible.Store(true)
-	a.recoverWindow()
 	win.Show()
 	win.Focus()
 	service.ApplyGCProfile(false)
@@ -181,7 +141,6 @@ func (a *desktopApp) hideMainWindow() {
 	}
 	a.saveWindowBounds(win)
 	a.isWindowVisible.Store(false)
-	a.isWindowMinimized.Store(false)
 	win.Hide()
 	service.ApplyGCProfile(true)
 	service.NotifySurfaceVisibilityChanged(a.studioService)

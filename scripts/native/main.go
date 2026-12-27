@@ -63,7 +63,7 @@ func build(platform string) error {
 	return nil
 }
 
-// MyGo 会自动探测前端依赖并清理主包的 Windows 资源。只隔离主包和模块文件，
+// MyGo 构建时会清理主包的 Windows 资源。只隔离主包和模块文件，
 // 业务包使用相对链接，未启用符号链接的 Windows 环境回退到复制。
 func stage(src string) error {
 	if err := os.Mkdir(src, 0700); err != nil {

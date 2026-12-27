@@ -16,11 +16,7 @@ func newNodeChecks(s *StudioService) nodechecks.Coordinator {
 		Active: func() bool {
 			return s.proxyServer != nil && s.proxyServer.GetInFlightRegistry() != nil && s.proxyServer.GetInFlightRegistry().ActiveCount() > 0
 		},
-		Emit: func(next model.NodeCheckSnapshot) {
-			if s.eventBus != nil {
-				emitToMainWindow(s.eventBus, MyGoEventNodeCheckProgress, next)
-			}
-		},
+		Emit: func(model.NodeCheckSnapshot) { s.eventBus.changed("node_check_progress") },
 	}
 }
 

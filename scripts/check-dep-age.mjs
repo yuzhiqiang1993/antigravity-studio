@@ -7,8 +7,8 @@
  * 这个脚本补上那一段，供 CI 在改动锁文件时执行。
  *
  * 用法：
- *   node scripts/check-dep-age.mjs --head frontend/bun.lock --days 7
- *   node scripts/check-dep-age.mjs --head frontend/bun.lock --base /tmp/base.lock --days 7
+ *   node scripts/check-dep-age.mjs --head bun.lock --days 7
+ *   node scripts/check-dep-age.mjs --head bun.lock --base /tmp/base.lock --days 7
  *
  * 传入 --base 但文件不存在或为空时跳过检查，避免首次引入锁文件时误报；未传 --base 时检查当前锁文件的全部非豁免依赖。
  */

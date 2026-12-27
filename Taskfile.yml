@@ -5,27 +5,21 @@ vars:
 
 tasks:
   setup:
-    summary: Installs root and frontend dependencies
+    summary: Installs desktop tooling
     cmds:
       - bun install --frozen-lockfile
-      - bun install --cwd frontend --frozen-lockfile
 
   setup:clean:
     summary: Removes installed dependencies and reinstalls, for use after dependency upgrades
     cmds:
       - >-
-        bun -e "require('node:fs').rmSync('node_modules', { recursive: true, force: true }); require('node:fs').rmSync('frontend/node_modules', { recursive: true, force: true })"
+        bun -e "require('node:fs').rmSync('node_modules', { recursive: true, force: true })"
       - task: setup
 
   dev:
     desc: 运行原生桌面版，Go 源码变化时自动重编译并重启
     cmds:
       - bun run dev
-
-  dev:web:
-    desc: 显式使用旧版 WebView 界面对照
-    cmds:
-      - bun run dev:web
 
   run:
     summary: Alias for the MyGo development runtime
@@ -50,7 +44,9 @@ tasks:
       CGO_ENABLED: '0'
       GOFLAGS: '-mod=readonly -tags=mygo_nowebview'
     cmds:
-      - bun scripts/sync-native-locales.mjs
+      - bun run check:i18n
+      - bun run check:hud
+      - bun run test:hud
       - bunx --no-install mygo vet .
       - go vet ./...
       - go test . ./internal/nativeui/... ./internal/tray -count=1 -timeout=240s
@@ -81,19 +77,14 @@ tasks:
     desc: Checks production files (540 physical lines) and functions including closures (100)
     summary: |
       Scans tracked and non-ignored new Go, TS/TSX, JS (including module variants), JSX and CSS in the working tree.
-      Includes root, pkg, frontend and pkg/host/hud, independent of build tags. Skips test/, **/testdata/,
-      **/__tests__/, *_test.go, *.test.* / *.spec.*, scripts/, frontend/scripts/, vendor and node_modules,
-      mygo.config.ts and frontend/vite.config.ts. No blanket exclusions for business modules or i18n.
-      Skips the generated frontend/src/mygo.ts, exact assembled pkg/host/composer_hud.js, and i18n files
-      consisting solely of const string dictionaries; lookup, hooks, types and aggregators remain in scope.
-      Counts LF/CRLF lines including comments and blanks; functions span signature through body end, inclusively.
-      Uses Node with frontend's locked TypeScript (bun install --cwd frontend --frozen-lockfile), Git and Go.
+      Covers Go and the host HUD, excluding tests, scripts, docs, vendor, node_modules,
+      mygo.config.ts and the exact assembled HUD. Uses Node with root TypeScript, Git and Go.
       Also runs via the CI and release verification (go test ./... -count=1).
     cmds:
       - go test ./scripts -run '^TestProductionSourceLines$' -count=1 -v
 
   test:
-    summary: Runs the core Go business tests and production line gate (requires frontend dependencies)
+    summary: Runs the core Go business tests and production line gate (requires root dependencies)
     cmds:
       - go test ./... -count=1 -timeout=180s
 
@@ -108,26 +99,8 @@ tasks:
       - bunx --no-install mygo vet .
       - go vet ./...
 
-  bindings:
-    summary: Regenerates and checks MyGo TypeScript bindings
-    cmds:
-      - bunx --no-install mygo generate
-      - bun run --cwd frontend check:bindings
-
-  frontend:verify:
-    desc: 检查旧版前端、共享文案和兼容绑定
-    cmds:
-      - bun run --cwd frontend verify
-      - bun run --cwd frontend check:bindings
-
-  frontend:build:
-    desc: 单独构建旧版 React 前端供对照
-    cmds:
-      - bun run --cwd frontend build
-
   deps:check-age:
     summary: Checks newly added dependencies against the minimum release age
     cmds:
       - node scripts/check-dep-age.mjs --head bun.lock --days {{.DAYS | default 7}}
-      - node scripts/check-dep-age.mjs --head frontend/bun.lock --days {{.DAYS | default 7}}
       - node scripts/check-dep-age.mjs --head docs/bun.lock --days {{.DAYS | default 7}}

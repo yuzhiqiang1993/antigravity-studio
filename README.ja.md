@@ -59,7 +59,7 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 | :--- | :--- | :--- |
 | macOS（Apple Silicon） | `Antigravity-Studio-<version>-macos-arm64.dmg` | DMG を開き、アプリケーションフォルダーへドラッグします |
 | macOS（Intel） | `Antigravity-Studio-<version>-macos-x64.dmg` | DMG を開き、アプリケーションフォルダーへドラッグします |
-| Windows（x64） | `Antigravity-Studio-<version>-windows-x64.exe` | 通常のインストーラーです。Microsoft Edge WebView2 Runtime が必要です |
+| Windows（x64） | `Antigravity-Studio-<version>-windows-x64.exe` | 通常のインストーラーです。ネイティブ版に WebView2 は不要です |
 | Linux（x64 / ARM64） | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Debian/Ubuntu では `.deb`（例 `linux-x64.deb`）、その他では `.tar.gz` を使います |
 
 **macOS で初めて起動する場合**

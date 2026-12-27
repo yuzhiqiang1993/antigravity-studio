@@ -2,55 +2,21 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 
-	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/accountmgr"
 )
 
-// MyGo 强类型桌面事件通道声明
-var (
-	MyGoEventTopology                  = mygo.NewEvent[model.TopologyEvent]("topology_event")
-	MyGoEventActiveSessions            = mygo.NewEvent[[]model.ActiveSessionNodeState]("active_sessions_event")
-	MyGoEventAccountQuotaUpdate        = mygo.NewEvent[model.QuotaUpdateEvent]("account_quota_updated")
-	MyGoEventQuotaRefreshState         = mygo.NewEvent[model.QuotaRefreshState]("quota_refresh_state")
-	MyGoEventAccountListUpdate         = mygo.NewEvent[[]model.AccountInfo]("account_list_updated")
-	MyGoEventProxyStatusChanged        = mygo.NewEvent[model.ProxyStatusEvent]("proxy_status_changed")
-	MyGoEventHostStatusChanged         = mygo.NewEvent[model.HostStatusEvent]("host_status_changed")
-	MyGoEventHostActiveEmailsChanged   = mygo.NewEvent[map[string]string]("host_active_emails_changed")
-	MyGoEventActivityLogRecord         = mygo.NewEvent[model.ActivityLog]("activity_log_recorded")
-	MyGoEventUpdateAvailable           = mygo.NewEvent[model.UpdateCheckResult]("update_available")
-	MyGoEventUpdateDownloadProgress    = mygo.NewEvent[model.UpdateDownloadState]("update_download_progress")
-	MyGoEventModelCatalogUpdate        = mygo.NewEvent[map[string]json.RawMessage]("model_catalog_updated")
-	MyGoEventConfigChanged             = mygo.NewEvent[model.AppConfig]("config_updated")
-	MyGoEventOAuthCompleted            = mygo.NewEvent[model.OAuthCompletedEvent]("oauth_completed_event")
-	MyGoEventClaudeScreeningProgress   = mygo.NewEvent[auth.ClaudeScreeningProgress]("claude_screening_progress")
-	MyGoEventAccountWakeProgress       = mygo.NewEvent[model.AccountWakeProgress]("account_wake_progress")
-	MyGoEventNodeCheckProgress         = mygo.NewEvent[model.NodeCheckSnapshot]("node_check_progress")
-	MyGoEventAccountPoolServingChanged = mygo.NewEvent[bool]("account_pool_serving_changed")
-	MyGoEventOpenUpdateDialog          = mygo.NewEvent[bool]("open_update_dialog")
-	MyGoEventHostCDPStatusChanged      = mygo.NewEvent[[]model.HostCDPStatus]("host_cdp_status_changed")
-	MyGoEventUpstreamHealthChanged     = mygo.NewEvent[model.UpstreamHealthStatus]("upstream_health_changed")
-	MyGoEventExternalControlAction     = mygo.NewEvent[model.ExternalControlActionEvent]("external_control_action")
-	MyGoEventThemesUpdated             = mygo.NewEvent[bool]("themes_updated")
-	MyGoEventSessionDeleteProgress     = mygo.NewEvent[model.SessionDeleteProgress]("session_delete_progress")
-)
-
-// EventBus 统一事件广播总线，按窗口可见性向前端页面派发事件，并驱动进程内托盘状态更新。
+// EventBus 向原生视图发布进程内通知，并驱动托盘状态更新。
 type EventBus struct {
 	mu               sync.RWMutex
 	nextSubID        uint64
 	trayListeners    map[uint64]func()
 	desktop          []*DesktopEvents
-	visibleWindowsFn func() []*mygo.Window
-	mainWindowFn     func() *mygo.Window
 	lastTrayInFlight atomic.Int64
 }
 
@@ -63,80 +29,12 @@ func NewEventBus() *EventBus {
 	return eb
 }
 
-// SetWindowTargetResolver 注入当前可见窗口与主窗口解析器。
-// 注入后常规事件仅派发至当前可见窗口，避免向隐藏窗口注入 JS 引发反复唤醒与挂起；
-// 未注入时自动回退至 Broadcast，保持单元测试与无桌面宿主环境兼容。
-func (eb *EventBus) SetWindowTargetResolver(visibleFn func() []*mygo.Window, mainFn func() *mygo.Window) {
-	if eb == nil {
-		return
-	}
-	eb.mu.Lock()
-	eb.visibleWindowsFn = visibleFn
-	eb.mainWindowFn = mainFn
-	eb.mu.Unlock()
-}
-
-// 与派发策略一起约束载荷类型，避免登录和筛查进度误发到所有可见窗口。
-type mainWindowPayload interface {
-	auth.ClaudeScreeningProgress | model.AccountWakeProgress | model.NodeCheckSnapshot | model.OAuthCompletedEvent | model.SessionDeleteProgress | bool
-}
-type visibleWindowPayload interface {
-	[]model.ActiveSessionNodeState | map[string]string | map[string]json.RawMessage | model.TopologyEvent |
-		model.QuotaUpdateEvent | model.QuotaRefreshState | []model.AccountInfo | model.ProxyStatusEvent | model.HostStatusEvent |
-		model.ActivityLog | model.UpdateCheckResult | model.UpdateDownloadState | model.AppConfig | bool | []model.HostCDPStatus |
-		model.UpstreamHealthStatus | model.ExternalControlActionEvent
-}
-
-func emitToVisibleWindows[T visibleWindowPayload](eb *EventBus, event *mygo.Event[T], payload T) {
-	emitToWindows(eb, event, payload, func(eb *EventBus) func() []*mygo.Window {
-		return eb.visibleWindowsFn
-	})
-}
-
-func emitToMainWindow[T mainWindowPayload](eb *EventBus, event *mygo.Event[T], payload T) {
-	emitToWindows(eb, event, payload, func(eb *EventBus) func() []*mygo.Window {
-		resolve := eb.mainWindowFn
-		if resolve == nil {
-			return nil
-		}
-		return func() []*mygo.Window {
-			if window := resolve(); window != nil {
-				return []*mygo.Window{window}
-			}
-			return nil
-		}
-	})
-}
-
-func emitToWindows[T visibleWindowPayload | mainWindowPayload](
-	eb *EventBus,
-	event *mygo.Event[T],
-	payload T,
-	resolver func(*EventBus) func() []*mygo.Window,
-) {
-	if event == nil {
-		return
-	}
+func (eb *EventBus) changed(name string) {
 	eb.notifyDesktop(func(sub *DesktopEvents) {
 		if sub.Changed != nil {
-			sub.Changed(event.Name())
+			sub.Changed(name)
 		}
 	})
-	var resolve func() []*mygo.Window
-	if eb != nil {
-		eb.mu.RLock()
-		resolve = resolver(eb)
-		eb.mu.RUnlock()
-	}
-	if resolve == nil {
-		_ = event.Broadcast(payload)
-		return
-	}
-	for _, window := range resolve() {
-		if window != nil && !window.IsDestroyed() && window.Page() != nil {
-			_ = event.Emit(window, payload)
-		}
-	}
 }
 
 // SubscribeTrayState 注册进程内系统托盘状态观察者，返回幂等退订闭包。
@@ -192,7 +90,7 @@ func (eb *EventBus) EmitActiveSessions(sessions []model.ActiveSessionNodeState) 
 			sub.Sessions(sessions)
 		}
 	})
-	emitToVisibleWindows(eb, MyGoEventActiveSessions, sessions)
+	eb.changed("active_sessions_event")
 	var inFlight int64
 	for i := range sessions {
 		sess := &sessions[i]
@@ -206,25 +104,24 @@ func (eb *EventBus) EmitActiveSessions(sessions []model.ActiveSessionNodeState) 
 }
 
 func (eb *EventBus) EmitHostActiveEmailsChanged(emails map[string]string) {
-	emitToVisibleWindows(eb, MyGoEventHostActiveEmailsChanged, emails)
+	eb.changed("host_active_emails_changed")
 }
 
 func (eb *EventBus) EmitClaudeScreeningProgress(progress auth.ClaudeScreeningProgress) {
-	emitToMainWindow(eb, MyGoEventClaudeScreeningProgress, progress)
+	eb.changed("claude_screening_progress")
 }
 
-// 旧绑定对目录事件使用开放对象。缓存命中和在线同步分别保留原来的字段集合。
 func (eb *EventBus) EmitCatalogSource(count int, source string) {
-	emitToVisibleWindows(eb, MyGoEventModelCatalogUpdate, map[string]json.RawMessage{"count": jsonwire.Scalar(count), "source": jsonwire.Scalar(source)})
+	eb.changed("model_catalog_updated")
 }
 
 func (eb *EventBus) EmitCatalogSync(count int, projectID, host string) {
-	emitToVisibleWindows(eb, MyGoEventModelCatalogUpdate, map[string]json.RawMessage{"count": jsonwire.Scalar(count), "project_id": jsonwire.Scalar(projectID), "host": jsonwire.Scalar(host)})
+	eb.changed("model_catalog_updated")
 }
 
 // EmitAccountWakeProgress 向主窗口派发账号批量唤醒实时进度。
 func (eb *EventBus) EmitAccountWakeProgress(progress model.AccountWakeProgress) {
-	emitToMainWindow(eb, MyGoEventAccountWakeProgress, progress)
+	eb.changed("account_wake_progress")
 }
 
 // EmitTopologyEvent 派发请求转发、思考与流式传输的拓扑光缆飞行事件
@@ -234,36 +131,36 @@ func (eb *EventBus) EmitTopologyEvent(event model.TopologyEvent) {
 			sub.Topology(event)
 		}
 	})
-	emitToVisibleWindows(eb, MyGoEventTopology, event)
+	eb.changed("topology_event")
 }
 
 // EmitQuotaUpdated 派发账号配额刷新与倒计时更新事件
 func (eb *EventBus) EmitQuotaUpdated(event model.QuotaUpdateEvent) {
-	emitToVisibleWindows(eb, MyGoEventAccountQuotaUpdate, event)
+	eb.changed("account_quota_updated")
 	eb.notifyTrayListeners()
 }
 
 // EmitQuotaRefreshState 派发刷新开始与结束，包括失败后的下一次调度时间。
 func (eb *EventBus) EmitQuotaRefreshState(state model.QuotaRefreshState) {
-	emitToVisibleWindows(eb, MyGoEventQuotaRefreshState, state)
+	eb.changed("quota_refresh_state")
 	eb.notifyTrayListeners()
 }
 
-// EmitAccountListChanged 派发脱敏账号列表及当前凭据可用性，不修改输入账号。
+// EmitAccountListChanged 通知界面重读账号列表，不传递账号数据。
 func (eb *EventBus) EmitAccountListChanged(accounts []model.AccountInfo) {
-	emitToVisibleWindows(eb, MyGoEventAccountListUpdate, accountmgr.ListForIPC(accounts))
+	eb.changed("account_list_updated")
 	eb.notifyTrayListeners()
 }
 
 // EmitProxyStatusChanged 派发本地反向代理端口、服务启动/停止事件
 func (eb *EventBus) EmitProxyStatusChanged(event model.ProxyStatusEvent) {
-	emitToVisibleWindows(eb, MyGoEventProxyStatusChanged, event)
+	eb.changed("proxy_status_changed")
 	eb.notifyTrayListeners()
 }
 
 // EmitHostStatusChanged 派发宿主进程、环境变量接管状态事件
 func (eb *EventBus) EmitHostStatusChanged(event model.HostStatusEvent) {
-	emitToVisibleWindows(eb, MyGoEventHostStatusChanged, event)
+	eb.changed("host_status_changed")
 }
 
 // EmitActivityLogRecord 派发实时日志产生事件
@@ -273,58 +170,51 @@ func (eb *EventBus) EmitActivityLogRecord(log model.ActivityLog) {
 			sub.Activity(log)
 		}
 	})
-	emitToVisibleWindows(eb, MyGoEventActivityLogRecord, log)
+	eb.changed("activity_log_recorded")
 	eb.notifyTrayListeners()
 }
 
 // EmitUpdateAvailable 派发版本更新提醒事件
 func (eb *EventBus) EmitUpdateAvailable(result model.UpdateCheckResult) {
-	emitToVisibleWindows(eb, MyGoEventUpdateAvailable, result)
+	eb.changed("update_available")
 }
 
 // EmitUpdateDownloadProgress 派发更新包下载状态，供 About/UpdateDialog 渲染。
 func (eb *EventBus) EmitUpdateDownloadProgress(state model.UpdateDownloadState) {
-	emitToVisibleWindows(eb, MyGoEventUpdateDownloadProgress, state)
+	eb.changed("update_download_progress")
 }
 
-// EmitConfigChanged 派发系统配置全量更新事件
+// EmitConfigChanged 通知界面重读最新配置。
 func (eb *EventBus) EmitConfigChanged(cfg model.AppConfig) {
-	emitToVisibleWindows(eb, MyGoEventConfigChanged, cfg)
+	eb.changed("config_updated")
 	eb.notifyTrayListeners()
 }
 
-// EmitOAuthCompleted 向主窗口派发 Google OAuth 授权完成事件，账号沿用 IPC 脱敏投影。
+// EmitOAuthCompleted 通知界面授权已完成，不传递账号数据。
 func (eb *EventBus) EmitOAuthCompleted(event model.OAuthCompletedEvent) {
-	if event.Account != nil {
-		account := accountmgr.ForIPC(*event.Account)
-		event.Account = &account
-	}
-	emitToMainWindow(eb, MyGoEventOAuthCompleted, event)
+	eb.changed("oauth_completed_event")
 	eb.notifyTrayListeners()
 }
 
 // EmitAccountPoolServingChanged 派发调度池代跑服务接力状态变更事件
 func (eb *EventBus) EmitAccountPoolServingChanged() {
-	emitToVisibleWindows(eb, MyGoEventAccountPoolServingChanged, true)
+	eb.changed("account_pool_serving_changed")
 	eb.notifyTrayListeners()
 }
 
 // EmitOpenUpdateDialog 通知主窗口直接打开版本更新详情弹窗。
 func (eb *EventBus) EmitOpenUpdateDialog() {
-	emitToMainWindow(eb, MyGoEventOpenUpdateDialog, true)
+	eb.changed("open_update_dialog")
 }
 
 // EmitHostCDPStatusChanged 派发宿主 CDP 注入状态变更事件。
 func (eb *EventBus) EmitHostCDPStatusChanged(statuses []model.HostCDPStatus) {
-	if statuses == nil {
-		statuses = []model.HostCDPStatus{}
-	}
-	emitToVisibleWindows(eb, MyGoEventHostCDPStatusChanged, statuses)
+	eb.changed("host_cdp_status_changed")
 }
 
 // EmitUpstreamHealthChanged 派发上游代理节点与官方模型目录健康态变化事件。
 func (eb *EventBus) EmitUpstreamHealthChanged(status model.UpstreamHealthStatus) {
-	emitToVisibleWindows(eb, MyGoEventUpstreamHealthChanged, status)
+	eb.changed("upstream_health_changed")
 }
 
 // EmitExternalControlAction 派发外部 AI / CLI 通过本地控制面完成写操作后的轻量提示事件。
@@ -334,12 +224,12 @@ func (eb *EventBus) EmitExternalControlAction(event model.ExternalControlActionE
 			sub.ControlSummary(event.Summary)
 		}
 	})
-	emitToVisibleWindows(eb, MyGoEventExternalControlAction, event)
+	eb.changed("external_control_action")
 }
 
 // EmitThemesUpdated 派发主题库安装、卸载或导出后的刷新通知事件。
 func (eb *EventBus) EmitThemesUpdated() {
-	emitToVisibleWindows(eb, MyGoEventThemesUpdated, true)
+	eb.changed("themes_updated")
 }
 
 // EmitSessionDeleteProgress 向主窗口派发会话单条或批量删除实时进度。
@@ -349,7 +239,7 @@ func (eb *EventBus) EmitSessionDeleteProgress(progress model.SessionDeleteProgre
 			sub.SessionDelete(progress)
 		}
 	})
-	emitToMainWindow(eb, MyGoEventSessionDeleteProgress, progress)
+	eb.changed("session_delete_progress")
 }
 
 // DesktopEvents 给原生视图发送更新通知。高频流直接共享只读快照，不经 JSON 往返。
@@ -394,20 +284,12 @@ func (eb *EventBus) notifyDesktop(send func(*DesktopEvents)) {
 
 // NotifyDesktopRefresh 通知可见的原生视图重新读取本地状态。
 func (eb *EventBus) NotifyDesktopRefresh() {
-	eb.notifyDesktop(func(sub *DesktopEvents) {
-		if sub.Changed != nil {
-			sub.Changed("desktop_refresh")
-		}
-	})
+	eb.changed("desktop_refresh")
 }
 
 // NotifyPrivacyChanged 仅告知其他原生窗口重读内存中的隐私开关。
 func (eb *EventBus) NotifyPrivacyChanged() {
-	eb.notifyDesktop(func(sub *DesktopEvents) {
-		if sub.Changed != nil {
-			sub.Changed("privacy_changed")
-		}
-	})
+	eb.changed("privacy_changed")
 }
 
 // RunDesktopTask 将视图工作纳入服务退出等待，窗口卸载后不再启动排队的调用。
