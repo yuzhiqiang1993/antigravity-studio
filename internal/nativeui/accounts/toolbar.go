@@ -72,42 +72,45 @@ func (v *page) headerActions() {
 }
 
 func (v *page) browserEntry() {
-	ui.Show(func() bool {
-		return !v.SidebarPinned(kit.AccountManager) || v.profiles.Get().running > 0
-	}, v.browserEntryButtons)
-}
-
-func (v *page) browserEntryButtons() {
-	ui.Row().Style(s.Height(36), s.Gap(0), s.Radius(12), s.BorderWidth(1), s.Overflow(s.Clip), s.BorderColor(s.Palette.Border.Alpha(.75)),
-		s.Background(func() s.Color {
-			c := kit.Colors()
-			if ui.Current().Theme().Dark {
-				return c.Card.Alpha(.82)
+	surface := s.Of(
+		toolStyle, s.Height(34), s.Radius(10), s.Padding(0, 10), s.Gap(6),
+		s.FontWeight(s.Semibold), s.BorderWidth(1),
+		s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(15, 23, 42, .05)}),
+	)
+	ui.Show(func() bool { return !v.SidebarPinned(kit.AccountManager) }, func() {
+		label := v.T("navAccountManager")
+		tip := func() string {
+			base := v.T("vaultTitle") + " · " + v.T("browserEntryPillLabel")
+			if n := v.profiles.Get().managed; n > 0 {
+				return fmt.Sprintf("%s (%d)", base, n)
 			}
-			return c.Lowest.Mix(c.Variant, .08)
-		}),
-		s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(15, 23, 42, .05)})).Children(func() {
-		button := s.Of(toolStyle, s.Height(34), s.Radius(0), s.Padding(0, 12), s.Gap(6), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
-		ui.Show(func() bool { return !v.SidebarPinned(kit.AccountManager) }, func() {
-			label := v.T("navAccountManager")
-			ui.ButtonBase().Group().Style(button).Label(label).Tooltip(v.T("vaultTitle") + " · " + v.T("browserEntryPillLabel")).OnClick(func() { v.Navigate(kit.AccountManager) }).Children(func() {
-				actionIcon(kit.Icon("circle-user-round", 14).Style(s.TextColor(kit.TitleColor)))
-				ui.Text(label).Style(s.SingleLine(true))
-				ui.Show(func() bool { return v.profiles.Get().managed > 0 }, func() {
-					kit.Icon("globe", 13).Style(s.TextColor(s.Palette.TextMuted)).Tooltip(v.T("browserEntryPillTooltip"))
-					ui.Text(func() string { return strconv.Itoa(v.profiles.Get().managed) }).Style(s.Padding(2, 6), s.Radius(6), s.Font("monospace"), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.72) }))
-				})
-			})
+			return base
+		}
+		ui.ButtonBase().Group().Style(
+			surface, s.TextColor(s.Palette.Text), s.BorderColor(s.Palette.Border.Alpha(.75)),
+			s.Background(func() s.Color {
+				c := kit.Colors()
+				if ui.Current().Theme().Dark {
+					return c.Card.Alpha(.82)
+				}
+				return c.Lowest.Mix(c.Variant, .08)
+			}),
+			s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.Border), s.TextColor(s.Palette.Text)),
+		).Label(label).Tooltip(tip).OnClick(func() { v.Navigate(kit.AccountManager) }).Children(func() {
+			actionIcon(kit.Icon("circle-user-round", 14).Style(s.TextColor(kit.TitleColor)))
+			ui.Text(label).Style(s.SingleLine(true))
 		})
-		ui.Show(func() bool { return v.profiles.Get().running > 0 }, func() {
-			ui.Show(func() bool { return !v.SidebarPinned(kit.AccountManager) }, func() { divider(16) })
-			count := func() string { return strconv.Itoa(v.profiles.Get().running) }
-			tip := func() string { return v.T("browserTopBarCloseAllTooltip", "count", count()) }
-			ui.ButtonBase().Group().Style(button, s.TextColor(warn), s.Hover(s.Background(warn.Alpha(.12)), s.TextColor(warn))).Label(tip).Tooltip(tip).Disabled(v.closeBrowsersDisabled).OnClick(v.closeBrowsers).Children(func() {
-				actionIcon(kit.Icon("power", 13))
-				ui.Text(v.T("browserActionCloseBrowser")).Style(s.SingleLine(true))
-				ui.Text(count).Style(s.Padding(2, 6), s.Radius(6), s.Font("monospace"), s.FontSize(10.5), s.TextColor(warn), s.Background(warn.Alpha(.14)))
-			})
+	})
+	ui.Show(func() bool { return v.profiles.Get().running > 0 }, func() {
+		count := func() string { return strconv.Itoa(v.profiles.Get().running) }
+		tip := func() string { return v.T("browserTopBarCloseAllTooltip", "count", count()) }
+		ui.ButtonBase().Group().Style(
+			surface, s.TextColor(warn), s.BorderColor(warn.Alpha(.34)), s.Background(warn.Alpha(.08)),
+			s.Hover(s.Background(warn.Alpha(.15)), s.BorderColor(warn.Alpha(.5)), s.TextColor(warn)),
+		).Label(tip).Tooltip(tip).Disabled(v.closeBrowsersDisabled).OnClick(v.closeBrowsers).Children(func() {
+			actionIcon(kit.Icon("power", 13))
+			ui.Text(v.T("browserActionCloseBrowser")).Style(s.SingleLine(true))
+			ui.Text(count).Style(s.Padding(1, 5), s.Radius(6), s.Font("monospace"), s.FontSize(10.5), s.TextColor(warn), s.Background(warn.Alpha(.16)))
 		})
 	})
 }
@@ -158,7 +161,7 @@ func (v *page) tiers() {
 		selected := ui.NewSignal(index(v.group.Peek()))
 		ui.Watch(v.group.Get, func(key, _ string) { selected.Set(index(key)) })
 		bar := kit.Segmented(selected, labels...)
-		bar.Style(s.Height(s.Auto), s.MinHeight(36), s.MaxWidth(s.Fill), s.MinWidth(0), s.Wrap(true), s.Padding(4), s.Gap(0), s.GapY(2), s.Radius(12)).OnChange(func() { v.group.Set(keys[selected.Peek()]) })
+		bar.Style(s.Height(s.Auto), s.MinHeight(34), s.MaxWidth(s.Fill), s.MinWidth(0), s.Wrap(true), s.Padding(3), s.Gap(0), s.GapY(2), s.Radius(10)).OnChange(func() { v.group.Set(keys[selected.Peek()]) })
 		for i, k := range keys {
 			countSegment(bar.Choice(i), selected, i, labels[i], counts[k], tierAccent(k), false).OnClick(func() {
 				next := i
@@ -174,9 +177,9 @@ func (v *page) tiers() {
 
 func countSegment(item ui.Element, selected *ui.Signal[int], index int, label string, count int, color s.Color, small bool) ui.Element {
 	name := fmt.Sprintf("%s  %d", label, count)
-	return item.Label(name).Tooltip(name).Style(s.Height(26), s.Gap(12), s.Padding(0, 12), s.FontSize(12), s.Radius(8), s.NoShrink(true), s.Checked(s.TextColor(color)),
-		s.When(small, s.Height(22), s.MinHeight(22), s.Padding(0, 8), s.Gap(8), s.FontSize(11), s.Radius(7))).Children(func() {
-		ui.Row().Style(s.Height(14), s.Padding(0, 6), s.Radius(8), s.Font("monospace"), s.FontSize(10), s.FontWeight(s.Semibold), s.NoShrink(true), s.TextColor(s.Palette.TextMuted),
+	return item.Label(name).Tooltip(name).Style(s.Height(26), s.Gap(6), s.Padding(0, 9), s.FontSize(12), s.Radius(7), s.NoShrink(true), s.Checked(s.TextColor(color)),
+		s.When(small, s.Height(22), s.MinHeight(22), s.Padding(0, 8), s.Gap(6), s.FontSize(11), s.Radius(7))).Children(func() {
+		ui.Row().Style(s.Height(15), s.Padding(0, 5), s.Radius(7), s.Font("monospace"), s.FontSize(10), s.FontWeight(s.Semibold), s.NoShrink(true), s.TextColor(s.Palette.TextMuted),
 			s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.75) }), s.When(small, s.Height(13), s.Padding(0, 4), s.FontSize(9)),
 			s.When(func() bool { return selected.Get() == index }, s.TextColor(color), s.Background(color.Alpha(.14))), feedback).Children(func() { ui.Text(strconv.Itoa(count)) })
 	})
