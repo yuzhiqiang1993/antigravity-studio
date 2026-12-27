@@ -11,7 +11,22 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/updates"
 )
 
+// 数字快捷键沿用原来的页面顺序，可选的侧栏入口不占用快捷键。
 var navigation = []string{"overview", "accounts", "models", "customize", "sessions", "usage", "activity", "backup"}
+
+func (w *window) sidebarItems() []string {
+	items := make([]string, 0, len(navigation)+1)
+	for _, id := range navigation {
+		if w.lookup(id) != nil {
+			items = append(items, id)
+		}
+		if id == "accounts" && w.root.PasswordBookPinned.Get() && w.lookup("passwords") != nil {
+			items = append(items, "passwords")
+		}
+	}
+	return items
+}
+
 var (
 	decelerate = ui.CubicBezier(.2, 0, 0, 1)
 	standard   = ui.CubicBezier(.4, 0, .2, 1)
@@ -39,12 +54,13 @@ func (w *window) sidebar() {
 			sideRule()
 			ui.Box().Style(s.Height(12))
 			ui.Column().Style(s.Gap(4), s.Width(s.Fill)).Children(func() {
-				w.indicator()
-				for _, id := range navigation {
-					if r := w.lookup(id); r != nil {
-						w.navItem(r, false, progress)
+				items := ui.NewMemoFunc(w.sidebarItems, slices.Equal[[]string])
+				w.indicator(items)
+				ui.Dynamic(func() {
+					for _, id := range items.Get() {
+						w.navItem(w.lookup(id), false, progress)
 					}
-				}
+				})
 			})
 		})
 		w.footer(progress)
@@ -72,8 +88,8 @@ func (w *window) collapseHandle(bar ui.Reader[ui.TitleBar], progress *ui.Animate
 func (w *window) toggleSidebar() { w.collapsed.Set(!w.collapsed.Peek()) }
 
 // 单一指示块保留上次位置，离开主导航只淡出，快速切页从当前帧续动。
-func (w *window) indicator() {
-	index := ui.NewMemo(func() int { return slices.Index(navigation, currentGroup(w.active.Get())) })
+func (w *window) indicator(items ui.Reader[[]string]) {
+	index := ui.NewMemo(func() int { return slices.Index(items.Get(), w.currentGroup()) })
 	y := ui.NewAnimated(float32(max(0, index.Peek())*50), ui.Animation{Duration: 250 * time.Millisecond, Ease: decelerate})
 	ui.Watch(index.Get, func(i, _ int) {
 		if i >= 0 {
@@ -95,7 +111,7 @@ func (w *window) indicator() {
 
 func (w *window) navItem(r *route, small bool, progress *ui.Animated) {
 	label := w.label(r.label)
-	active := func() bool { return currentGroup(w.active.Get()) == r.id }
+	active := func() bool { return w.currentGroup() == r.id }
 	h, icon, font := 46, 22, 14
 	if small {
 		h, icon, font = 36, 16, 13
@@ -182,7 +198,11 @@ func (w *window) footer(progress *ui.Animated) {
 	})
 }
 
-func currentGroup(r *route) string {
+func (w *window) currentGroup() string {
+	r := w.active.Get()
+	if r.id == "passwords" && w.root.PasswordBookPinned.Get() {
+		return r.id
+	}
 	if r.parent != "" {
 		return r.parent
 	}

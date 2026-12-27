@@ -184,6 +184,10 @@ func (v *page) render() {
 		v.notices()
 		v.results()
 	}, v.loadingCards)
+	v.dialogs()
+}
+
+func (v *page) dialogs() {
 	ui.DialogFor(v.dialog, func(d *sheet, panel ui.Element) {
 		var foot func()
 		if d.footerView != nil {

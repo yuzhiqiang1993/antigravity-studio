@@ -47,7 +47,7 @@ func (d *sheet) browserPicker(e *entry, key string, locked func() bool, binding 
 			d.Error(err)
 			return
 		}
-		b.options.Set(d.browserOptions(env, e, binding))
+		b.options.Set(d.browserOptions(env, e, binding, d.Private))
 	})
 	kit.Toolbar(func() {
 		ui.Text(d.T(key)).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
@@ -67,7 +67,7 @@ func (d *sheet) browserPicker(e *entry, key string, locked func() bool, binding 
 	return b
 }
 
-func (d *sheet) browserOptions(env model.BrowserEnvironmentSnapshot, e *entry, binding bool) *browserOptions {
+func (d *page) browserOptions(env model.BrowserEnvironmentSnapshot, e *entry, binding, private bool) *browserOptions {
 	o := &browserOptions{keys: []string{""}, labels: map[string]string{"": d.T("browserFollowGlobal")}, targets: map[string]model.BrowserLaunchTarget{}}
 	var bound model.BrowserLaunchTarget
 	if e != nil {
@@ -93,7 +93,7 @@ func (d *sheet) browserOptions(env model.BrowserEnvironmentSnapshot, e *entry, b
 		add(d.T("browserSystemDefault"), model.BrowserLaunchTarget{Mode: model.BrowserTargetSystemDefault})
 	}
 	name := func(kind, raw string, index int) string {
-		if d.Private {
+		if private {
 			return fmt.Sprintf("%s #%d", d.T(kind), index+1)
 		}
 		return oneLine(raw)

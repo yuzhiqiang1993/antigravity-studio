@@ -237,6 +237,15 @@ func (p *AppDataPaths) SyncVaultSecretsFile() string {
 	return filepath.Join(p.RootDir(), SyncVaultSecretsFileName)
 }
 
+// PasswordBookFile 独立于同步库。Windows 默认使用 Local，避免跟随漫游配置。
+func (p *AppDataPaths) PasswordBookFile() string {
+	root := p.RootDir()
+	if runtime.GOOS == "windows" && p.customRootDir == "" && strings.TrimSpace(os.Getenv("ANTIGRAVITY_STUDIO_CONFIG_PATH")) == "" {
+		root = filepath.Dir(p.BrowserProfilesDir())
+	}
+	return filepath.Join(root, "password-book.v1.enc")
+}
+
 // SyncStateFile 返回本机同步水位线与账号删除墓碑文件路径。
 func (p *AppDataPaths) SyncStateFile() string {
 	return filepath.Join(p.RootDir(), SyncStateFileName)

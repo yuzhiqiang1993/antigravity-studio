@@ -156,6 +156,10 @@ func (s *Service) Environment(ctx context.Context, details bool) (model.BrowserE
 	if s.Config != nil {
 		appCfg = s.Config.Get()
 	}
+	return s.environment(ctx, details, rootDir, appCfg)
+}
+
+func (s *Service) environment(ctx context.Context, details bool, rootDir string, appCfg model.AppConfig) (model.BrowserEnvironmentSnapshot, error) {
 	cfg := appCfg.ExternalBrowser
 	var accounts []model.AccountInfo
 	if details && s.Accounts != nil {

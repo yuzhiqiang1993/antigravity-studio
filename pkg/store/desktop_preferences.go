@@ -23,6 +23,7 @@ type DesktopPreferences struct {
 	ActivityListMode               string                `json:"activityListMode"`
 	OverviewListMode               string                `json:"overviewListMode"`
 	ThemePreviewAutoplay           bool                  `json:"themePreviewAutoplay,omitempty"`
+	PasswordBookPinned             bool                  `json:"passwordBookPinned,omitempty"`
 	LastWorkspaceImportSource      string                `json:"lastWorkspaceImportSource,omitempty"`
 }
 

@@ -82,6 +82,13 @@ func (v *page) browserEntry() {
 		}),
 		s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(15, 23, 42, .05)})).Children(func() {
 		button := s.Of(toolStyle, s.Height(34), s.Radius(0), s.Padding(0, 12), s.Gap(6), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+		ui.Show(func() bool { return !v.PasswordBookPinned.Get() }, func() {
+			ui.ButtonBase().Group().Style(button).Label(v.T("vaultTitle")).OnClick(func() { v.Navigate("passwords") }).Children(func() {
+				actionIcon(kit.Icon("key-round", 14).Style(s.TextColor(kit.TitleColor)))
+				ui.Text(v.T("vaultTitle")).Style(s.SingleLine(true))
+			})
+			divider(16)
+		})
 		label := v.T("browserEntryPillLabel")
 		ui.ButtonBase().Group().Style(button).Label(label).Tooltip(v.T("browserEntryPillTooltip")).OnClick(func() { v.Navigate("browsers") }).Children(func() {
 			actionIcon(kit.Icon("globe", 14).Style(s.TextColor(kit.TitleColor)))

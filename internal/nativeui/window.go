@@ -66,6 +66,7 @@ func mount(svc *service.StudioService, bus *service.EventBus, privacy *atomic.Bo
 	w.root = kit.NewPage(svc, bus, w.lang.Peek(), false, w.open)
 	if prefs != nil {
 		w.root.Prefs = prefs
+		w.root.PasswordBookPinned = ui.NewSignal(prefs.PasswordBookPinned)
 		w.root.SavePreferences = func() {
 			next := *prefs
 			w.root.Load("preferences", func() error {
@@ -126,6 +127,7 @@ func (w *window) workspace(size ui.Reader[ui.Size]) {
 				p.PrivacyScale = scale
 				p.ContentWidth = func() float32 { return max(0, size.Get().Width-2*inset) }
 				p.Prefs, p.SavePreferences = w.root.Prefs, w.root.SavePreferences
+				p.PasswordBookPinned = w.root.PasswordBookPinned
 				p.Destination, p.Jump = w.destination, w.jump
 				p.Network, p.NetworkVisible = w.network, w.showingNetwork
 				p.NetworkView = func(section *kit.Page) { w.networkMonitor.View(section) }

@@ -88,6 +88,7 @@ var allowedImports = map[string][]string{
 		"pkg/service/internal/accountmgr",
 		"pkg/service/internal/assistance",
 		"pkg/service/internal/browsermgr",
+		"pkg/service/internal/passwordbook",
 		"pkg/service/internal/providers",
 		"pkg/service/internal/catalogmgr",
 		"pkg/service/internal/reports",
@@ -132,6 +133,7 @@ var allowedImports = map[string][]string{
 	"pkg/service/internal/netops":        {"pkg/model", "pkg/network", "pkg/proxy", "pkg/service/internal/lifecycle", "pkg/store"},
 	"pkg/service/internal/settings":      {"pkg/catalog", "pkg/host/cdp", "pkg/model", "pkg/network", "pkg/quota", "pkg/service/internal/assistance", "pkg/service/internal/desktop", "pkg/service/internal/hud", "pkg/service/internal/pricebook", "pkg/service/internal/relay", "pkg/store"},
 	"pkg/service/internal/browsermgr":    {"pkg/browser", "pkg/model", "pkg/store"},
+	"pkg/service/internal/passwordbook":  {"pkg/model", "pkg/store"},
 	"pkg/service/internal/desktop":       {"pkg/auth", "pkg/model", "pkg/proxy", "pkg/service/internal/sysmetrics", "pkg/store"},
 }
 
