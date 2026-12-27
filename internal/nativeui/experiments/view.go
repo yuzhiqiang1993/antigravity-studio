@@ -110,7 +110,7 @@ func (v *panel) content() {
 					label("settingsHostFlagsFilterDisabled", total-on)).Label(v.T("settingsExperimentsTab"))
 			})
 			ui.Text(v.T("settingsHostFlagsScopeHint")).Style(kit.MutedStyle).Tooltip(v.T("settingsHostFlagsScopeTooltip"))
-			ui.Show(v.saving, func() { ui.Spinner().Label(v.T("commonSaving")) })
+			ui.Show(v.saving, func() { kit.Spinner().Label(v.T("commonSaving")) })
 			placeholder := v.T("settingsHostFlagsSearchPlaceholder")
 			ui.SearchField(v.query).Label(placeholder).Placeholder(placeholder).Style(s.Grow(1), s.MinWidth(165))
 			ui.Dynamic(func() {

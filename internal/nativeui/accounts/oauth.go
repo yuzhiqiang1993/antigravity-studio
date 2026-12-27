@@ -80,7 +80,7 @@ func (d *sheet) oauth(e *entry) {
 	ui.Show(func() bool { return a.flow.Get() == nil }, func() {
 		ui.Row().Style(line, s.Justify(s.End)).Children(func() {
 			disabled := func() bool { return d.Busy("oauth-start") || d.Busy("oauth-manual") }
-			ui.Show(func() bool { return d.Busy("oauth-start") }, func() { ui.Spinner() })
+			ui.Show(func() bool { return d.Busy("oauth-start") }, func() { kit.Spinner() })
 			kit.DialogOutlineButton(d.T("accountsAddCopyAuthUrl"), "copy", func() { a.start(false) }).Disabled(disabled)
 			kit.DialogPrimaryButton(d.T("accountsAddOpenBrowser"), "external-link", func() { a.start(true) }).Disabled(disabled)
 		})
@@ -179,7 +179,7 @@ func (a *authorization) waitPanel() {
 	busy := func() bool { return a.Busy("oauth-manual") || a.Busy("oauth-link") }
 	ui.Column().Style(kit.DialogCardStyle).Children(func() {
 		kit.Toolbar(func() {
-			ui.Spinner()
+			kit.Spinner()
 			ui.Text(a.T("accountsWaitingBrowserAuth")).Style(stretch, s.FontWeight(s.Medium))
 		})
 		kit.Toolbar(func() {

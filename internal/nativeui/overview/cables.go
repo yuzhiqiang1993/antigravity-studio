@@ -8,6 +8,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -101,8 +102,11 @@ func (a *anchors) connect(d *dashboard, data *ui.Signal[stageModel]) {
 		}
 		highlight("")
 	})
+	playing := kit.WatchMotion(a.stage)
 	a.stage.DrawOver(func(p *ui.Painter, rect ui.Rect) {
-		a.paint(p, rect, data.Peek(), d.hosts.Peek(), d.hub.Peek().running, d.pulse.Peek())
+		if playing() || p.ReduceMotion() {
+			a.paint(p, rect, data.Peek(), d.hosts.Peek(), d.hub.Peek().running, d.pulse.Peek())
+		}
 	})
 }
 
@@ -208,7 +212,7 @@ func (a *anchors) paint(p *ui.Painter, rect ui.Rect, data stageModel, hosts map[
 }
 
 func (a *anchors) passive(p *ui.Painter, rect, hub ui.Rect, data stageModel, hosts map[string]model.HostDetailedStatus) {
-	var active []int
+	active := make([]int, 0, len(a.hosts))
 	for i, k := range hostOrder {
 		if connected(hosts[k]) || data.byHost[k] > 0 {
 			active = append(active, i)
@@ -248,12 +252,8 @@ func passiveCable(p *ui.Painter, from, to ui.Point) {
 	color := p.Theme().Accent
 	var c curve
 	c.set(from, to)
-	var offset float32
-	if !p.ReduceMotion() {
-		offset = -cycle(p.Now().UnixMilli(), 500) * 9
-		p.AnimationFrameRate(15)
-	}
-	p.StrokePath(c.path.Dash(offset, 5, 4), 1.5, color.Alpha(pair(p.Theme().Dark, .34, .32)))
+	// 待命虚线仅表示已连接，流动只用于真实请求。
+	p.StrokePath(c.path.Dash(0, 5, 4), 1.5, color.Alpha(pair(p.Theme().Dark, .34, .32)))
 	pin(p, from, false, color, false, 0)
 	pin(p, to, true, color, false, 0)
 }
@@ -345,6 +345,11 @@ func (t *track) paint(p *ui.Painter, alpha float32, highlight bool) {
 var rippleEase = ui.CubicBezier(.16, .4, .2, 1)
 var hoverEase = ui.CubicBezier(.25, .1, .25, 1)
 
+// 端点和流光粒子直接绘制圆角矩形，避免逐帧创建曲线路径和栅格蒙版。
+func circle(x, y, radius float32) ui.Rect {
+	return ui.Rect{X: x - radius, Y: y - radius, W: 2 * radius, H: 2 * radius}
+}
+
 func pin(p *ui.Painter, pt ui.Point, left bool, color s.Color, active bool, hover float32) {
 	x, y := pt.X, pt.Y
 	clip := ui.Rect{X: x, Y: y - 14, W: 20, H: 28}
@@ -363,7 +368,7 @@ func pin(p *ui.Painter, pt ui.Point, left bool, color s.Color, active bool, hove
 				if q > .5 {
 					a = .16 * (1 - rippleEase(q*2-1))
 				}
-				p.StrokePath(new(ui.Path).Circle(x, y, radius), .75, color.Alpha(a))
+				p.Border(circle(x, y, radius+.375), color.Alpha(a), .75, radius+.375)
 			}
 			pulse := func(period int64) float32 {
 				q := cycle(ms, period) * 2
@@ -374,8 +379,9 @@ func pin(p *ui.Painter, pt ui.Point, left bool, color s.Color, active bool, hove
 			}
 			ring, core = pulse(1800), pulse(2200)
 		}
-		p.StrokePath(new(ui.Path).Circle(x, y, 4*(1+.08*ring)*scale), 1.2, color.Alpha(.9*(1-.18*ring)))
-		p.FillPath(new(ui.Path).Circle(x, y, 2*(1+.06*core)*scale), color.Alpha(1-.06*core))
+		outer, inner := 4*(1+.08*ring)*scale+.6, 2*(1+.06*core)*scale
+		p.Border(circle(x, y, outer), color.Alpha(.9*(1-.18*ring)), 1.2, outer)
+		p.Fill(circle(x, y, inner), color.Alpha(1-.06*core), inner)
 	})
 }
 
@@ -433,9 +439,10 @@ func (t *track) packet(p *ui.Painter, q float32, forward bool, color s.Color) {
 		}
 		rad := [...]float32{3.8, 2.8, 2.3, 1.9, 1.5, 1.1, .7}[i]
 		a := [...]float32{pair(p.Theme().Dark, .95, .85), .6, .46, .34, .24, .15, .08}[i]
-		p.FillPath(new(ui.Path).Circle(at.X, at.Y, rad), color.Alpha(a))
+		p.Fill(circle(at.X, at.Y, rad), color.Alpha(a), rad)
 		if i == 0 {
-			p.FillPath(new(ui.Path).Circle(at.X, at.Y, pair(p.Theme().Dark, 1.1, 1.8)), color.Alpha(pair(p.Theme().Dark, .6, .95)))
+			rad = pair(p.Theme().Dark, 1.1, 1.8)
+			p.Fill(circle(at.X, at.Y, rad), color.Alpha(pair(p.Theme().Dark, .6, .95)), rad)
 		}
 	}
 }

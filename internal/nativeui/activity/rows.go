@@ -176,7 +176,7 @@ func (a *screen) timeCell(row listRow) {
 	ui.Row().Style(s.MinWidth(0), s.Gap(8), s.Align(s.Center), s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(secondary)).Tooltip(stamp(r.Timestamp, true) + " · " + a.status(r.ActivityLog)).Children(func() {
 		if row.layout.cluster || row.layout.detailed && !row.layout.timeline {
 			if pending(r.ActivityLog) {
-				gentleDot(10)
+				gentleDot(10, true)
 			} else {
 				ui.Box().Style(s.Width(10), s.Height(10), s.Radius(5), s.NoShrink(true), s.BorderWidth(2), s.Background(surfaceVariant(0)), s.BorderColor(statusColor(r.ActivityLog)),
 					s.When(failed(r.ActivityLog) && !cancelled(r.ActivityLog), s.Background(s.Palette.Danger), s.BorderColor(s.Palette.Danger)))

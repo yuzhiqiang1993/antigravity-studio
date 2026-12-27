@@ -93,7 +93,7 @@ func (g *gallery) loadingPreview() {
 					ui.Image(pic).Fit(ui.Cover).Style(layer, s.Opacity(.45), s.Blur(8))
 				}
 				ui.Column().Style(s.Gap(6), s.Padding(16, 22), s.Align(s.Center), s.Radius(16), s.Background(s.Palette.Surface.Alpha(.95))).Children(func() {
-					ui.Spinner()
+					kit.Spinner()
 					kit.Heading(g.T("themeWorkbenchLoadingPreview"))
 					kit.Muted(g.T("themeWorkbenchLoadingDesc"))
 				})

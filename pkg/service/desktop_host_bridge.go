@@ -30,6 +30,11 @@ func UpdateConfirmedAccountNote(s *StudioService, id, email, expected, next stri
 	return s.accounts().UpdateConfirmedAccountNote(id, email, expected, next, tags)
 }
 
+// DesktopAccountBrowsers 仅向原生账号页提供浏览器卡片需要的状态。
+func DesktopAccountBrowsers(s *StudioService) model.BrowserEnvironmentSnapshot {
+	return s.browserManager().AccountEnvironment()
+}
+
 // DesktopPoolQuota 与宿主 HUD 共享本地快照汇总规则，避免把凭据传给界面判定。
 func DesktopPoolQuota(s *StudioService) *model.ComposerHUDPoolQuota {
 	if s == nil || s.accountStore == nil || s.configStore == nil {

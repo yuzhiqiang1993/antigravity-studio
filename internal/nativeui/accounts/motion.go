@@ -1,12 +1,12 @@
 package accounts
 
 import (
-	"math"
 	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -56,7 +56,7 @@ func (e *entry) ultra() bool {
 	return e.tierLabel == "accountsTierUltra5x" || e.tierLabel == "accountsTierUltra20x"
 }
 
-func cardFrame(e *entry, active ui.Reader[bool], tab int) s.Attr {
+func cardFrame(e *entry, active ui.Reader[int]) s.Attr {
 	shade := s.Hex("#0f172a")
 	rim, shadow, hover := s.Palette.Border.Alpha(.85), shade.Alpha(.07), shade.Alpha(.13)
 	if e.issue != "" {
@@ -68,19 +68,25 @@ func cardFrame(e *entry, active ui.Reader[bool], tab int) s.Attr {
 		color := tierAccent(e.tierLabel)
 		rim, shadow, hover = color.Alpha(.56), color.Alpha(.14), color.Alpha(.24)
 	}
-	accent := familyAccent(tab)
 	return s.Of(s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(rim), s.Shadow(s.BoxShadow{Y: 4, Blur: 10, Spread: -2, Color: shadow}, s.BoxShadow{Y: 1, Blur: 2, Color: shade.Alpha(.05)}),
 		s.Hover(s.BorderColor(s.Palette.TextMuted.Alpha(.7)), s.Shadow(s.BoxShadow{Y: 8, Blur: 20, Spread: -4, Color: hover}, s.BoxShadow{Y: 2, Blur: 6, Color: shade.Alpha(.06)})),
-		s.When(active.Get, s.BorderColor(accent.Alpha(.45)), s.Shadow(s.BoxShadow{Y: 4, Blur: 16, Color: accent.Alpha(.18)}), s.Hover(s.BorderColor(accent.Alpha(.45)), s.Shadow(s.BoxShadow{Y: 6, Blur: 22, Spread: -4, Color: accent.Alpha(.26)}))), soft)
+		s.Dynamic(func() s.Attr {
+			tab := active.Get()
+			if tab < 0 {
+				return s.Attr{}
+			}
+			accent := familyAccent(tab)
+			return s.Of(s.BorderColor(accent.Alpha(.45)), s.Shadow(s.BoxShadow{Y: 4, Blur: 16, Color: accent.Alpha(.18)}), s.Hover(s.BorderColor(accent.Alpha(.45)), s.Shadow(s.BoxShadow{Y: 6, Blur: 22, Spread: -4, Color: accent.Alpha(.26)})))
+		}), soft)
 }
 
-func decorate(frame ui.Element, active ui.Reader[bool], e *entry, tab int, compact bool) {
+func decorate(frame ui.Element, active ui.Reader[int], e *entry, compact bool) {
 	radius := float32(16)
 	if compact {
 		radius = 12
 	}
 	frame.Draw(func(p *ui.Painter, r ui.Rect) {
-		if active.Peek() {
+		if tab := active.Peek(); tab >= 0 {
 			a := float32(.05)
 			if p.Theme().Dark {
 				a = .08
@@ -105,66 +111,13 @@ func decorate(frame ui.Element, active ui.Reader[bool], e *entry, tab int, compa
 		})
 	})
 	frame.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		if !active.Peek() {
+		tab := active.Peek()
+		if tab < 0 {
 			return
 		}
 		color := p.Theme().Resolve(familyAccent(tab))
-		if p.ReduceMotion() {
-			p.Border(r, color, 1.6, radius)
-			return
-		}
-		p.AnimationFrameRate(60)
-		marquee(p, r, radius, color)
+		kit.Marquee(p, r, radius, .48, color, color)
 	})
-}
-
-// 与 StudioMarqueeBorder 相同的顺时针圆角路径、周长阻尼、16 段渐亮尾迹与 4 秒呼吸。
-func marquee(p *ui.Painter, r ui.Rect, radius float32, color s.Color) {
-	l, t, right, b := r.X+.8, r.Y+.8, r.X+r.W-.8, r.Y+r.H-.8
-	a := radius - .8
-	if right-l <= 2*a || b-t <= 2*a {
-		return
-	}
-	k := a * .55228475
-	var path ui.Path
-	path.MoveTo(l+a, t).LineTo(right-a, t).CubeTo(right-a+k, t, right, t+a-k, right, t+a).
-		LineTo(right, b-a).CubeTo(right, b-a+k, right-a+k, b, right-a, b).
-		LineTo(l+a, b).CubeTo(l+a-k, b, l, b-a+k, l, b-a).
-		LineTo(l, t+a).CubeTo(l, t+a-k, l+a-k, t, l+a, t).Close()
-	length := 2*(right-l+b-t-4*a) + 2*math.Pi*a
-	cycle := 5000 * math.Sqrt(float64(length)/960)
-	ms := float64(p.Now().UnixMilli())
-	head := float32(math.Mod(ms, cycle) / cycle)
-	stroke := func(from, span, width float32, c s.Color) {
-		if from < 0 {
-			from++
-		}
-		if from+span > 1 {
-			p.StrokePath(path.Trim(0, from+span-1), width, c)
-		}
-		p.StrokePath(path.Trim(from, min(1, from+span)), width, c)
-	}
-	const beam = float32(.48)
-	path.Cap(ui.RoundCap)
-	stroke(head-beam*.72, beam*.72, 7, color.Alpha(.13))
-	stroke(head-beam*.82, beam*.82, 4.2, color.Alpha(.28))
-	white := s.Hex("#ffffff")
-	for i := range 16 {
-		f := float64(i+1) / 16
-		step := color.Mix(white, float32(max(0, f-.8)*1.5)).Alpha(float32(.12 + .88*math.Pow(f, 1.3)))
-		if i == 1 {
-			path.Cap(ui.ButtCap)
-		} else if i == 15 {
-			path.Cap(ui.RoundCap)
-		}
-		stroke(head-beam+float32(i)*beam/16, beam/16+.35/length, float32(1+1.28*math.Pow(f, 1.4)), step)
-	}
-	pulse := float32(.5 - .5*math.Cos(ms*math.Pi/2000))
-	d := 8 / length
-	stroke(head-d, d, 6.4, color.Alpha(.22+.16*pulse))
-	stroke(head-d, d, 3.2, color.Alpha(.55+.35*pulse))
-	stroke(head-d, d, 2.2, color.Mix(white, .12*pulse))
-	stroke(head-d, d, 1, white.Alpha(.92+.08*pulse))
 }
 
 func paintStatus(p *ui.Painter, r ui.Rect, color s.Color, active bool) {

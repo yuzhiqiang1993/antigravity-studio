@@ -120,12 +120,13 @@ func (m *listMotion) enter(el ui.Element, id string) {
 	}
 }
 
-func gentleDot(size int) {
+func gentleDot(size int, pending bool) {
 	start := ui.Current().Now()
 	ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.TextColor(kit.TitleColor)).Draw(func(p *ui.Painter, r ui.Rect) {
 		opacity := float32(1)
-		if !p.ReduceMotion() {
-			t := float32(p.Now().Sub(start).Milliseconds()%2200) / 1100
+		// 自动滚动开启后呼吸一次，稳定状态用常亮圆点表示。
+		if age := p.Now().Sub(start); !p.ReduceMotion() && (pending || age < 2200*time.Millisecond) {
+			t := float32(age.Milliseconds()%2200) / 1100
 			if t > 1 {
 				t = 2 - t
 			}
@@ -183,32 +184,25 @@ func (a *screen) skeleton() {
 		start := ui.Current().Now()
 		for range 6 {
 			ui.Box().Style(s.Height(46), s.NoShrink(true), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.42))).Draw(func(p *ui.Painter, r ui.Rect) {
-				phase := float32(0)
+				// 同一行共用一条渐变，圆角直接由填充绘制。高光每 600ms 从右向左扫过一次。
+				center := float32(1)
 				if !p.ReduceMotion() {
-					phase = 4 * float32(p.Now().Sub(start).Milliseconds()%1200) / 1200
+					center -= float32(p.Now().Sub(start).Milliseconds()%600) / 300
+					if center < -.5 {
+						center += 2
+					}
 					p.AnimationFrame()
 				}
+				base := s.Palette.Border.Alpha(.15)
+				gradient := ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
+					{At: center - .5, Color: base}, {At: center, Color: s.Palette.Border.Alpha(.49)}, {At: center + .5, Color: base},
+				}}
 				block := func(x, w, h float32) {
 					if x+w > r.W-16 {
 						return
 					}
 					b := ui.Rect{X: r.X + x, Y: r.Y + (r.H-h)/2, W: w, H: h}
-					p.Fill(b, s.Palette.Border.Alpha(.15), 7)
-					p.Clip(b, 7, func() {
-						for _, off := range []float32{1, 3, 5} {
-							left := b.X + w*(off-phase)
-							if left > b.X+w*1.5 || left < b.X-w*.5 {
-								continue
-							}
-							for i := range 2 {
-								lo, hi := s.Palette.Border.Alpha(0), s.Palette.Border.Alpha(.4)
-								if i > 0 {
-									lo, hi = hi, lo
-								}
-								p.FillGradient(ui.Rect{X: left + float32(i-1)*w/2, Y: b.Y, W: w / 2, H: h}, ui.LinearGradient{From: lo, To: hi, Angle: 90}, 0)
-							}
-						}
-					})
+					p.FillGradient(b, gradient, 7)
 				}
 				block(16, 56, 14)
 				block(84, 80, 20)

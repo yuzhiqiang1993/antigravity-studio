@@ -93,7 +93,7 @@ func (v *page) grid(size ui.Reader[ui.Size]) {
 	type cardRow [5]*entry
 	columns := ui.NewMemo(func() int { return cardColumns(size.Get().Width, v.prefs.Get().compact) })
 	ui.Dynamic(func() {
-		pref, tab, n := v.prefs.Get(), v.tab.Get(), columns.Get()
+		pref, n := v.prefs.Get(), columns.Get()
 		gap := float32(16)
 		if pref.compact {
 			gap = 12
@@ -115,37 +115,45 @@ func (v *page) grid(size ui.Reader[ui.Size]) {
 						ui.Box().Style(stretch)
 						continue
 					}
-					v.card(e, tab, pref)
+					v.card(e, pref)
 				}
 			})
 		}).EstimatedRowHeight(264).Label(v.T("navAccounts")).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(8, 0, 48, 0)).Scrollbars(false).TrackScroll(v.MainScroll)
 	})
 }
 
-func (v *page) card(e *entry, tab int, pref preferences) {
-	family := []string{gemini, claude}[tab]
-	serving := ui.NewMemo(func() bool { return v.sessionCount(e, family) > 0 })
+// 同一行的账号没有变化时，只换模型相关的内容，保留卡片、菜单和底部操作区。
+func (v *page) card(e *entry, pref preferences) {
+	serving := ui.NewMemo(func() int {
+		tab := v.tab.Get()
+		if v.sessionCount(e, []string{gemini, claude}[tab]) > 0 {
+			return tab
+		}
+		return -1
+	})
 	frame := ui.Column().Group().Label(v.Mask(e.Profile.Email)).Style(stretch, s.FontSize(13), s.Padding(14, 16), s.Gap(8), s.Radius(16),
-		s.When(pref.compact, s.Padding(10, 12), s.Gap(6), s.Radius(12), s.MinHeight(112)), cardFrame(e, serving, tab))
+		s.When(pref.compact, s.Padding(10, 12), s.Gap(6), s.Radius(12), s.MinHeight(112)), cardFrame(e, serving))
 	v.cardMenu(ui.ContextMenuBase(frame, ui.NewSignal(false)), e)
-	decorate(frame, serving, e, tab, pref.compact)
+	decorate(frame, serving, e, pref.compact)
 	frame.Children(func() {
-		v.identity(e, tab, pref)
+		v.identity(e, pref)
 		if e.issue != "" {
-			v.issueCard(e, tab, pref.compact)
+			v.issueCard(e, pref.compact)
 		} else {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.When(!pref.compact, s.Padding(2, 0))).Children(func() {
-				if pref.runtime {
-					v.status(e, tab, pref.compact)
-				}
-				v.quotaMatrix(e, tab, pref)
-				v.features(e, tab, pref)
+				ui.DynamicOn(v.tab.Get, func(tab int) {
+					if pref.runtime {
+						v.status(e, tab, pref.compact)
+					}
+					v.quotaMatrix(e, tab, pref)
+					v.features(e, tab, pref)
+				})
 			})
 			if !v.Private && pref.tags && len(e.Tags) > 0 {
 				v.tagChips(e, pref.compact)
 			}
 			if d := v.data.Peek(); pref.diagnostics && d != nil && d.developer {
-				v.diagnostics(e.windows[tab], tab)
+				ui.DynamicOn(v.tab.Get, func(tab int) { v.diagnostics(e.windows[tab], tab) })
 			}
 		}
 		v.assets(e, pref)
@@ -153,7 +161,7 @@ func (v *page) card(e *entry, tab int, pref preferences) {
 	})
 }
 
-func (v *page) issueCard(e *entry, tab int, compact bool) {
+func (v *page) issueCard(e *entry, compact bool) {
 	keys := issueText(e.issue)
 	tone := bad
 	if e.issue == "accountsBadgeRestricted" || e.issue == "accountsBadgeRegionUnsupported" {

@@ -87,7 +87,7 @@ func (v *page) mount() {
 		// 不沿用环境名称、会话标题、备注操作提示或标签筛选。
 		n.data, n.tab, n.group = ui.NewSignal(v.data.Peek()), ui.NewSignal(v.tab.Peek()), ui.NewSignal(v.group.Peek())
 		n.by, n.desc = ui.NewSignal(v.by.Peek()), ui.NewSignal(v.desc.Peek())
-		n.profiles = ui.NewSignal(v.profiles.Peek())
+		n.estimates, n.profiles = ui.NewSignal(v.estimates.Peek()), ui.NewSignal(v.profiles.Peek())
 		n.live = ui.NewSignalFunc(v.live.Peek(), nil)
 		n.refreshing = ui.NewSignalFunc(v.refreshing.Peek(), maps.Equal)
 		n.serving = ui.NewSignal(v.serving.Peek())
@@ -106,7 +106,10 @@ func (v *page) mount() {
 	p.OnSessions(v.sessions)
 	v.reload()
 	v.loadJobs()
-	v.loadValues()
+	// 隐私切换只改变展示。已加载的估值快照继续使用，显式刷新和窗口恢复仍会重读。
+	if v.estimates.Peek() == nil {
+		v.loadValues()
+	}
 	p.On("desktop_refresh config_updated account_list_updated external_control_action", v.loadBrowsers)
 	p.On("desktop_refresh", v.loadValues)
 	active := ui.Current().WindowActive()

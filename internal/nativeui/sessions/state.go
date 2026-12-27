@@ -222,7 +222,7 @@ func (v *screen) emptyList() {
 	ui.Show(func() bool { return v.loading.Get() && len(v.data.Get().items) == 0 }, v.skeleton, func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(256), s.Align(s.Center), s.Justify(s.Center), s.Gap(10), s.TextColor(s.Palette.TextMuted)).Children(func() {
 			ease := ui.CubicBezier(.37, 0, .63, 1)
-			y := ui.Keyframes([]ui.Keyframe{{Value: 0}, {At: 2600 * time.Millisecond, Value: -6, Ease: ease}, {At: 5200 * time.Millisecond, Value: 0, Ease: ease}}, ui.KeyframeOptions{Repeat: ui.RepeatForever})
+			y := ui.Keyframes([]ui.Keyframe{{Value: 0}, {At: 2600 * time.Millisecond, Value: -6, Ease: ease}, {At: 5200 * time.Millisecond, Value: 0, Ease: ease}})
 			kit.Icon("inbox", 42).Style(s.Opacity(.6), ui.LivePose(ui.AnimatedPose{Y: y}))
 			ui.Dynamic(func() {
 				title, detail := "sessionsNoSessions", "sessionsSearchNoResultsDesc"

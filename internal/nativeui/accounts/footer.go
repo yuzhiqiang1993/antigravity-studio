@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
 type operation struct {
@@ -131,13 +132,20 @@ func (v *page) refreshCountdown(e *entry, compact, busy bool) {
 	})
 }
 
+func cardButtonStyle(size int) s.Attr {
+	return s.Of(toolStyle, s.Radius(8), s.Padding(0), s.MinWidth(size), s.Size(size), s.When(motionEnabled, s.Pressed(s.Scale(.95))))
+}
+
+var cardButton, compactCardButton = cardButtonStyle(32), cardButtonStyle(26)
+
 func (v *page) cardActions(e *entry, compact bool, result ui.Reader[operation], busy, switching func() bool) {
-	size, icon := 32, 14
+	style, icon := cardButton, 14
 	if compact {
-		size, icon = 26, 13
+		style, icon = compactCardButton, 13
 	}
 	button := func(key string) ui.Element {
-		return ui.ButtonBase().Group().Label(v.T(key)).Tooltip(v.T(key)).Style(toolStyle, s.Radius(8), s.Padding(0), s.MinWidth(size), s.Width(size), s.Height(size), s.When(motionEnabled, s.Pressed(s.Scale(.95))))
+		label := v.T(key)
+		return ui.ButtonBase().Group().Label(label).Tooltip(label).Style(style)
 	}
 	feedbackIcon := func(isSwitch bool, running func() bool, normal func()) {
 		ui.Dynamic(func() {
@@ -234,7 +242,7 @@ func (v *page) loadBrowsers() {
 	var counts browserCounts
 	system, managed := v.T("browserSystemDefault"), v.T("browserTabManaged")
 	v.Load("browser-status", func() error {
-		env := svc.ListBrowserEnvironment()
+		env := service.DesktopAccountBrowsers(svc)
 		counts.managed = len(env.ManagedProfiles)
 		profiles := make(map[string]browserStatus)
 		for _, b := range env.ManagedProfiles {

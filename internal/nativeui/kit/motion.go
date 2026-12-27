@@ -20,6 +20,18 @@ var (
 
 func motionEnabled() bool { return !ui.Current().Preferences().ReduceMotion }
 
+// WatchMotion 让持续绘制的元素在窗口隐藏时停止续帧，恢复可见时主动重绘一次。
+func WatchMotion(el ui.Element) func() bool {
+	c := ui.Current()
+	hidden := c.WindowHidden()
+	var playing bool
+	ui.Watch(func() bool { return !hidden.Get() && !c.Preferences().ReduceMotion }, func(on, _ bool) {
+		playing = on
+		el.Repaint()
+	})
+	return func() bool { return playing }
+}
+
 // MyGo 关闭浮层会立即释放其订阅，但仍会绘制退场帧。用窗口持有的绘制属性
 // 在开启隐私时同步清除这些帧，包括已关闭但仍在淡出的浮层。
 var overlayVisibility = make(map[*ui.Context]*ui.Animated)

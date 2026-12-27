@@ -1,11 +1,42 @@
 package browsermgr
 
 import (
+	"cmp"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/browser"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
+
+// AccountEnvironment 仅供账号卡片展示名称、绑定及运行状态。无需读取系统 Profile、
+// 统计目录体积或探测本机代理，完整环境只在配置和选择浏览器时读取。
+func (s *Service) AccountEnvironment() model.BrowserEnvironmentSnapshot {
+	root := s.profilesRoot()
+	s.reconcileSharedProfiles(root)
+	cfg := s.currentBrowserConfig()
+	env := model.BrowserEnvironmentSnapshot{DefaultTarget: cfg.EffectiveDefaultTarget(), AccountBindings: cfg.AccountBindings}
+	if len(cfg.ManagedProfiles) == 0 && len(cfg.AccountBindings) == 0 && env.DefaultTarget.BrowserID == "" {
+		return env
+	}
+	env.Browsers = browser.DetectBrowsers(cfg.CustomBrowsers)
+	if len(cfg.ManagedProfiles) == 0 {
+		return env
+	}
+	names := make(map[string]string, len(env.Browsers))
+	for _, b := range env.Browsers {
+		names[b.ID] = b.Name
+	}
+	running := browser.RunningManagedProfileDirs(root, collectExternalProfileDirs(root, cfg.ManagedProfiles))
+	env.ManagedProfiles = make([]model.ManagedBrowserProfileView, 0, len(cfg.ManagedProfiles))
+	for _, mp := range cfg.ManagedProfiles {
+		dir, _, err := browser.ResolveManagedProfileDir(root, mp)
+		env.ManagedProfiles = append(env.ManagedProfiles, model.ManagedBrowserProfileView{
+			ID: mp.ID, Name: mp.Name, BrowserName: cmp.Or(names[mp.BrowserID], mp.BrowserID, mp.SyncBrowserEngine, mp.SyncBrowserID),
+			IsRunning: err == nil && browser.IsProfileDirRunning(running, dir),
+		})
+	}
+	return env
+}
 
 // reconcileSharedProfiles 扫描共享根目录中尚未登记的独立 Profile 目录（含从 AccountDock 迁入的邮箱目录），
 // 自动认领进托管列表，并仅对首次新发现的邮箱目录为当前未绑定的同邮箱 Studio 账号建立默认关联（绝不覆盖已有绑定）。

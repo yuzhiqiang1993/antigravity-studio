@@ -32,12 +32,14 @@ var (
 
 func motionEnabled() bool { return !ui.Current().Preferences().ReduceMotion }
 
-func actionIcon(icon ui.Element) {
-	lift := s.Of(s.Y(-1), s.Scale(1.08))
-	icon.Style(s.When(motionEnabled, s.GroupHover(lift), s.GroupFocusWithin(lift),
+var (
+	actionLift   = s.Of(s.Y(-1), s.Scale(1.08))
+	actionMotion = s.When(motionEnabled, s.GroupHover(actionLift), s.GroupFocusWithin(actionLift),
 		ui.Animate(&ui.Transition{Pose: true, Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: iconEase}}),
-		s.GroupPressed(s.Y(0), s.Scale(.9), ui.Animate(&ui.Transition{Pose: true, Animation: ui.Animation{Duration: 70 * time.Millisecond, Ease: iconEase}}))))
-}
+		s.GroupPressed(s.Y(0), s.Scale(.9), ui.Animate(&ui.Transition{Pose: true, Animation: ui.Animation{Duration: 70 * time.Millisecond, Ease: iconEase}})))
+)
+
+func actionIcon(icon ui.Element) { icon.Style(actionMotion) }
 
 func spinningRefresh(size int) {
 	spin := ui.Loop(time.Second, ui.Linear)
@@ -188,7 +190,7 @@ func (v *page) toolbar() {
 		ui.Box().Style(s.Height(1), s.Background(s.Palette.Border.Alpha(.5)))
 		ui.Show(func() bool { return v.data.Get() != nil }, v.scopeBar, func() {
 			ui.Row().Style(line, s.Height(40), s.Padding(0, 16)).Children(func() {
-				ui.Spinner()
+				kit.Spinner()
 				kit.Muted(v.T("commonLoading"))
 			})
 		})

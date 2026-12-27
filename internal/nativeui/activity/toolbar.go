@@ -177,7 +177,7 @@ func (a *screen) followButton() {
 		Disabled(func() bool { return !followsNow(a.query.Get()) || a.Busy("activity.auto") }).OnClick(a.toggleAuto).Children(func() {
 		ui.Dynamic(func() {
 			if a.following() {
-				gentleDot(8)
+				gentleDot(8, false)
 				return
 			}
 			q := a.query.Get()

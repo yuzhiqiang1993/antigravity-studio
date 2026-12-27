@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"strconv"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -159,8 +160,9 @@ func beaconDot(state *ui.Memo[beaconState]) {
 		ease := ui.CubicBezier(.42, 0, .58, 1)
 		el.Style(s.Background(s.Transparent)).Draw(func(p *ui.Painter, r ui.Rect) {
 			alpha := float32(1)
-			if !p.ReduceMotion() {
-				t := float32(p.Now().Sub(start).Milliseconds()%2200) / 1100
+			// 仅在进入异常状态时提示，持续离线不应让所有页面一直重绘。
+			if age := p.Now().Sub(start); !p.ReduceMotion() && age < 4400*time.Millisecond {
+				t := float32(age.Milliseconds()%2200) / 1100
 				if t > 1 {
 					t = 2 - t
 				}

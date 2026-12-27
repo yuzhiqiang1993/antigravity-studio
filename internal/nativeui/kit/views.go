@@ -12,6 +12,9 @@ var (
 	HeadingStyle = s.Of(s.FontSize(15), s.FontWeight(s.Semibold))
 )
 
+// MyGo 的加载圈在绘制时自行安排下一帧，窗口隐藏时停止绘制。
+func Spinner() ui.Element { return ui.Spinner().Hidden(ui.Current().WindowHidden().Get) }
+
 func Panel(body func())   { ui.Column().Style(PanelStyle).Children(body) }
 func Toolbar(body func()) { ui.Row().Style(ToolbarStyle).Children(body) }
 func Spacer()             { ui.Box().Style(s.Grow(1)) }
