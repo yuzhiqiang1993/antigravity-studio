@@ -7,15 +7,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-// 色样表示各自的背景与预览主色，不受当前激活色板覆盖。
-var swatches = []struct {
-	id, key            string
-	accent, background s.Color
-}{
-	{"white", "paletteWhite", s.Hex("#0284C7"), s.LightDark(s.Hex("#ffffff"), s.Hex("#090d16"))},
-	{"red", "paletteRed", s.Hex("#e11d48"), s.LightDark(s.Hex("#f2e7ea"), s.Hex("#14080b"))},
-	{"green", "paletteGreen", s.Hex("#059669"), s.LightDark(s.Hex("#e4ece6"), s.Hex("#06140d"))},
-	{"blue", "paletteBlue", s.Hex("#0284C7"), s.LightDark(s.Hex("#dee6ef"), s.Hex("#0b132b"))},
+var swatches = []struct{ id, key string }{
+	{"white", "paletteWhite"}, {"red", "paletteRed"}, {"green", "paletteGreen"}, {"blue", "paletteBlue"},
 }
 
 var radioCard = s.Of(s.Cursor(s.CursorPointer), s.Radius(12), s.BorderWidth(1), s.MinWidth(0), s.BorderColor(s.Palette.Border.Alpha(.65)),
@@ -34,7 +27,7 @@ func checkMark(checked func() bool) {
 			}
 			return s.Attr{}
 		}), feedback).Children(func() {
-		ui.Show(checked, func() { kit.Icon("check", 10).Style(s.TextColor(s.Hex("#ffffff"))) })
+		ui.Show(checked, func() { kit.Icon("check", 10).Style(s.TextColor(kit.PrimaryInk)) })
 	})
 }
 
@@ -44,13 +37,8 @@ func (e *editor) themePicker() {
 	selected := follow(func() string { return model.NormalizeThemeMode(e.preview().ThemeMode) })
 	size := e.size
 	accent := func() s.Color {
-		id := palette(e.preview().ThemePalette)
-		for _, swatch := range swatches {
-			if swatch.id == id {
-				return swatch.accent
-			}
-		}
-		return swatches[0].accent
+		c, _ := kit.PaletteSwatch(palette(e.preview().ThemePalette))
+		return c
 	}
 	ui.RadioGroup(func() {
 		for _, option := range []struct{ id, key string }{{"system", "settingsThemeSystem"}, {"light", "settingsThemeLight"}, {"dark", "settingsThemeDark"}} {
@@ -78,16 +66,17 @@ func (e *editor) palettePicker() {
 	ui.RadioGroup(func() {
 		for _, item := range swatches {
 			name := e.T(item.key)
+			accent, background := kit.PaletteSwatch(item.id)
 			ui.RadioBase(selected, item.id).Label(name).Tooltip(name).Disabled(e.locked).DimDisabled(false).OnChange(func() {
 				e.submit(field(e.preview(), func(c *model.AppConfig) *string { return &c.ThemePalette }, item.id))
 			}).Style(radioCard, s.Height(46), s.PaddingX(14), s.Gap(10), s.Align(s.Center)).Children(func() {
 				ui.Row().Style(s.NoShrink(true)).Children(func() {
-					ui.Box().Style(s.Size(16), s.Radius(8), s.BorderWidth(1), s.Background(item.background), s.BorderColor(s.Palette.BorderStrong.Alpha(.45)))
-					ui.Box().Style(s.Size(16), s.MarginLeft(-4), s.Radius(8), s.BorderWidth(1), s.Background(item.accent), s.BorderColor(surface))
+					ui.Box().Style(s.Size(16), s.Radius(8), s.BorderWidth(1), s.Background(background), s.BorderColor(s.Palette.BorderStrong.Alpha(.45)))
+					ui.Box().Style(s.Size(16), s.MarginLeft(-4), s.Radius(8), s.BorderWidth(1), s.Background(accent), s.BorderColor(surface))
 				})
 				ui.Text(name).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(13))
 				ui.Show(func() bool { return selected.Get() == item.id }, func() {
-					ui.Box().Style(s.Size(16), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.Background(primary)).Children(func() { kit.Icon("check", 10).Style(s.TextColor(s.Hex("#fff"))) })
+					ui.Box().Style(s.Size(16), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.Background(primary)).Children(func() { kit.Icon("check", 10).Style(s.TextColor(kit.PrimaryInk)) })
 				})
 			})
 		}

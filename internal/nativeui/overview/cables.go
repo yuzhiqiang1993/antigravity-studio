@@ -25,15 +25,15 @@ func sessionColors(rows []record, theme *ui.Theme) map[string]s.Color {
 	slices.Sort(ids)
 	accent := theme.Resolve(s.Palette.Accent)
 	colors[ids[0]] = accent
-	palette := [...]string{"#2563EB", "#7C3AED", "#059669", "#D97706", "#DC2626", "#0891B2", "#4F46E5", "#EA580C", "#0D9488", "#C026D3", "#65A30D", "#0284C7"}
+	palette := [...]string{"#43658C", "#745B94", "#39735D", "#956328", "#9E474E", "#34718B", "#555C9D", "#A15E3D", "#327871", "#955B84", "#687634", "#386D95"}
 	if theme.Dark {
-		palette = [...]string{"#60A5FA", "#A855F7", "#34D399", "#FBBF24", "#F87171", "#22D3EE", "#818CF8", "#FB923C", "#2DD4BF", "#E879F9", "#A3E635", "#38BDF8"}
+		palette = [...]string{"#8DAFDB", "#B69ACF", "#87BEA4", "#D8B276", "#D8989E", "#7EBDD2", "#A0A7D5", "#D69E7D", "#74BDB5", "#C691B8", "#B6C18B", "#80B6D6"}
 	}
 	var candidates []s.Color
 	for _, hex := range palette {
 		c := s.Hex(hex)
 		r, g, b := int(c.R)-int(accent.R), int(c.G)-int(accent.G), int(c.B)-int(accent.B)
-		if r*r+g*g+b*b >= 95*95 {
+		if r*r+g*g+b*b >= 42*42 {
 			candidates = append(candidates, c)
 		}
 	}

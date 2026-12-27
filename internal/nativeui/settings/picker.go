@@ -28,7 +28,7 @@ func picker(value *ui.Signal[string], label, icon string, ids []string, name fun
 			return s.Of(s.Background(c.Container), s.BorderColor(c.Primary), s.TextColor(c.OnContainer), s.FontWeight(s.Semibold))
 		})).Children(func() {
 		if icon != "" {
-			kit.Icon(icon, 12).Style(s.TextColor(primary))
+			kit.Icon(icon, 12).Style(s.TextColor(s.Palette.Accent))
 		}
 		ui.Text(text).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.When(model, s.Font("monospace"), s.FontSize(11)))
 		kit.Icon("chevron-down", 13).Style(s.Opacity(.7), s.When(sel.Open, s.Rotate(180)), transition(200, ui.CubicBezier(.4, 0, .2, 1)))

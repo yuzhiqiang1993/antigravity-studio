@@ -28,7 +28,7 @@ var (
 	caption      = s.Of(s.FontSize(12), s.LineHeight(1.375), s.TextColor(variantText))
 	fieldStyle   = s.Of(s.Height(32), s.MaxWidth(s.Fill), s.FontSize(12), s.Padding(0, 10), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.65)), s.Background(surface), s.Focused(s.BorderColor(s.Palette.Accent)), feedback)
 	outline      = s.Of(s.Height(32), s.Gap(6), s.Radius(8), s.Padding(0, 12), s.FontSize(12), s.FontWeight(s.Semibold), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.75)), s.Background(surface), s.Hover(s.BorderColor(s.Palette.Accent), s.TextColor(s.Palette.Accent)), s.Pressed(s.Scale(.98)), feedback)
-	filled       = s.Of(s.Height(32), s.Gap(4), s.Padding(0, 14), s.Radius(8), s.FontWeight(s.Semibold), s.FontSize(12), s.Background(primary), s.TextColor(s.Hex("#ffffff")), s.Hover(s.Opacity(.90)), s.Pressed(s.Scale(.98)), feedback)
+	filled       = s.Of(s.Height(32), s.Gap(4), s.Padding(0, 14), s.Radius(8), s.FontWeight(s.Semibold), s.FontSize(12), kit.PrimaryFillStyle(), s.Pressed(s.Scale(.98)), feedback)
 )
 
 // 只同步控件值。配置事件和保存回读都不销毁控件，OnChange 只提交用户操作。
@@ -49,7 +49,7 @@ func button(icon, label string, style s.Attr, click func()) ui.Element {
 }
 
 func iconBox(name string, box, size int) {
-	ui.Box().Style(s.Size(box), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.Background(func() s.Color { return primary().Alpha(.10) }), s.TextColor(primary)).Children(func() { kit.Icon(name, size) })
+	ui.Box().Style(s.Size(box), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.Background(func() s.Color { return primary().Alpha(.10) }), s.TextColor(s.Palette.Accent)).Children(func() { kit.Icon(name, size) })
 }
 
 func divider() { ui.Box().Style(line, s.MarginY(4)) }
@@ -103,7 +103,7 @@ func settingRow(icon, title, detail string, controls func()) {
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.GapX(16), s.GapY(10), s.Wrap(true)).Children(func() {
 		ui.Row().Style(s.Basis(200), s.Grow(1), s.Align(s.Center), s.Gap(12)).Children(func() {
 			if icon != "" {
-				kit.Icon(icon, 16).Style(s.TextColor(primary))
+				kit.Icon(icon, 16).Style(s.TextColor(s.Palette.Accent))
 			}
 			textPair(title, detail)
 		})

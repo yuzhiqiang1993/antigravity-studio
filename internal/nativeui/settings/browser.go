@@ -152,7 +152,7 @@ func (e *editor) browserSelect(v *browserInfo) {
 	open := ui.NewSignal(false)
 	trigger := ui.ButtonBase().Label(label).Value(name).Tooltip(name).Style(fieldStyle, s.Width(240), s.Gap(6), s.FontSize(11.5), s.Hover(s.BorderColor(s.Palette.BorderStrong)), s.When(open, s.BorderColor(s.Palette.Accent))).
 		Disabled(func() bool { return v == nil || e.locked() || e.Busy("settings.browserSave") }).OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
-		kit.Icon("globe", 13).Style(s.TextColor(primary))
+		kit.Icon("globe", 13).Style(s.TextColor(s.Palette.Accent))
 		ui.Text(name).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 		kit.Icon("chevron-down", 13).Style(s.TextColor(variantText), s.When(open, s.Rotate(180)), feedback)
 	})

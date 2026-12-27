@@ -199,7 +199,7 @@ func (v *screen) batchActions() {
 			}
 			return v.T("commonDelete")
 		}
-		ui.ButtonBase().Label(remove).Style(small, s.Background(s.LightDark(s.Hex("#B91C1C"), s.Hex("#991B1B"))), s.TextColor(s.Hex("#FFFFFF")), s.BorderColor(s.Palette.Danger.Alpha(.4)), s.Hover(s.Background(s.LightDark(s.Hex("#C21D1D"), s.Hex("#A21D1D"))))).Disabled(locked).OnClick(func() { v.remove(v.selectedItems(), true) }).Children(func() { kit.Icon("trash-2", 13); ui.Text(remove) })
+		ui.ButtonBase().Label(remove).Style(small, kit.DangerFillStyle()).Disabled(locked).OnClick(func() { v.remove(v.selectedItems(), true) }).Children(func() { kit.Icon("trash-2", 13); ui.Text(remove) })
 	})
 }
 

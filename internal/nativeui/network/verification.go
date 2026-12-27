@@ -41,7 +41,7 @@ func (v *screen) testBar() {
 		}
 		ui.Row().Style(tile, s.Padding(6, 12), s.Align(s.Center), s.Radius(6), s.When(color != s.Palette.TextMuted, tone(color))).Children(func() {
 			dot(8, color)
-			ui.Text(text).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(12), s.TextColor(statusText(color))).Tooltip(text)
+			ui.Text(text).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(12), s.TextColor(color)).Tooltip(text)
 			action(icon, label, outline, v.testOutbound).Style(s.Height(24), s.Radius(12), s.Padding(0, 10), s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.85) })).Disabled(func() bool { return f.testing.Get() || v.saving() || v.proxyError() != "" })
 		})
 	})

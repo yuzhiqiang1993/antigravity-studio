@@ -27,7 +27,7 @@ func (e *editor) routing() {
 		divider()
 		ui.Column().Style(s.Width(s.Fill), s.Gap(12), s.MarginTop(16)).Children(func() {
 			ui.Row().Style(s.Gap(10), s.Align(s.Start)).Children(func() {
-				kit.Icon("layers", 16).Style(s.MarginTop(2), s.TextColor(primary))
+				kit.Icon("layers", 16).Style(s.MarginTop(2), s.TextColor(s.Palette.Accent))
 				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 					ui.Text(e.T("settingsSubagentRoleRulesTitle")).Style(s.FontSize(13), s.FontWeight(s.Semibold))
 					ui.Text(e.T("settingsSubagentRoleRulesDesc")).Style(caption, s.FontSize(11))

@@ -11,10 +11,10 @@ import (
 )
 
 var (
-	warnText  = s.LightDark(s.Hex("#78350F"), s.Hex("#FDE68A"))
+	warnText  = s.Palette.Warning
 	warnFill  = s.LightDark(s.Hex("#FBF0D9"), s.Hex("#331C08"))
-	errorText = s.LightDark(s.Hex("#7F1D1D"), s.Hex("#FECACA"))
-	success   = s.LightDark(s.Hex("#065F46"), s.Hex("#10B981"))
+	errorText = s.Palette.Danger
+	success   = s.Palette.Success
 	tertiary  = s.LightDark(s.Hex("#475569"), s.Hex("#94A3B8"))
 	colEdge   = s.Of(s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.5)), s.Align(s.Center), s.Justify(s.End))
 )

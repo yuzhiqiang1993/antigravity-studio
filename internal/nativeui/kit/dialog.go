@@ -35,11 +35,10 @@ var (
 		s.Cursor(s.CursorPointer), s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.BorderStrong)),
 		s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.5)), dialogFeedback)
 	dialogPrimaryBtnStyle = s.Of(s.Height(32), s.Padding(0, 14), s.Gap(6), s.Radius(8), s.FontSize(12), s.FontWeight(s.Semibold),
-		s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText), s.Cursor(s.CursorPointer),
-		s.Hover(s.Background(s.Palette.AccentHover)), s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.5)), dialogFeedback)
+		PrimaryFillStyle(), s.Cursor(s.CursorPointer), s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.5)), dialogFeedback)
 	dialogDangerBtnStyle = s.Of(s.Height(32), s.Padding(0, 14), s.Gap(6), s.Radius(8), s.FontSize(12), s.FontWeight(s.Semibold),
-		s.Background(s.Palette.Danger), s.TextColor(s.Hex("#ffffff")), s.Cursor(s.CursorPointer),
-		s.Hover(s.Opacity(.92)), s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.5)), dialogFeedback)
+		DangerFillStyle(), s.Cursor(s.CursorPointer),
+		s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.5)), dialogFeedback)
 )
 
 // DialogBannerStyle 生成按语义色着色的提示引导卡片样式。

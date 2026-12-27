@@ -10,7 +10,7 @@ import (
 )
 
 var (
-	primaryHost = s.Of(s.Background(s.Palette.Text), s.TextColor(s.Palette.Background), s.Hover(s.Background(s.Palette.Text.Alpha(.85)), s.TextColor(s.Palette.Background)))
+	primaryHost = kit.PrimaryFillStyle()
 	updateStyle = s.Of(activeButton, s.Height(16), s.MinHeight(0), s.FontSize(9.5), s.Padding(0, 4), s.Radius(4))
 	appGlyph    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M2 20 9 5Q12 0 15 5L22 20 Q12 6 2 20Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>`))
 )

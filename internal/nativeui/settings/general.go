@@ -104,9 +104,9 @@ func (e *editor) trayPreview() {
 	ui.Text(e.T("settingsTrayPreviewTitle")).Style(caption).Hidden(func() bool { return size.Get().Width < 640 })
 	ui.Row().Style(s.MaxWidth(320), s.Align(s.Center), s.Gap(6), s.Padding(4, 10), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.65)),
 		s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.68) })).Tooltip(e.T("settingsTrayPreviewDesc")).Children(func() {
-		kit.Icon("studio", 14).Style(s.TextColor(primary))
+		kit.Icon("studio", 14).Style(s.TextColor(s.Palette.Accent))
 		ui.Show(func() bool { return !e.preview().TrayConfig.ShowOnlyIcon }, func() {
-			ui.Box().Style(s.Size(6), s.Radius(3), s.Background(s.LightDark(s.Hex("#065f46"), s.Hex("#34d399"))), s.NoShrink(true))
+			ui.Box().Style(s.Size(6), s.Radius(3), s.Background(s.Palette.Success), s.NoShrink(true))
 			ui.Text(func() string { return e.previewText(e.preview().TrayConfig) }).Style(s.FontSize(12), s.FontWeight(s.Medium), s.SingleLine(true), s.FontFeatures("tnum"))
 		})
 	})

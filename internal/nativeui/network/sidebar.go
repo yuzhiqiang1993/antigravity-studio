@@ -110,7 +110,7 @@ func (v *Monitor) beacon(collapsed *ui.Signal[bool], settings func()) {
 		s.When(collapsed, s.Justify(s.Center), s.Padding(0), s.Pressed(s.Scale(.95))), s.Dynamic(func() s.Attr {
 			color := state.Get().color
 			if color == s.Palette.Danger || color == s.Palette.Warning {
-				return s.Of(s.TextColor(statusText(color)), s.Background(color.Alpha(.10)), s.Hover(s.Background(color.Alpha(.16))))
+				return s.Of(s.TextColor(color), s.Background(color.Alpha(.10)), s.Hover(s.Background(color.Alpha(.16))))
 			}
 			if open.Get() {
 				return s.Of(s.Background(kit.Colors().Card), s.TextColor(s.Palette.Text))
@@ -264,7 +264,7 @@ func (v *Monitor) diagnosisSummary(settings func()) {
 		ui.Row().Style(s.Align(s.Start), s.Gap(6)).Children(func() {
 			kit.Icon(checkIcon(d.Status), 14).Style(s.AlignSelf(s.Start), s.MarginTop(1))
 			ui.Text(v.T(issue.title)).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.Grow(1), s.MinWidth(0))
-			action("", v.T("sidebarNetworkDiagViewDetails"), plain, settings).Style(s.FontSize(11), s.Padding(0), s.Height(18), s.TextColor(statusText(color)))
+			action("", v.T("sidebarNetworkDiagViewDetails"), plain, settings).Style(s.FontSize(11), s.Padding(0), s.Height(18), s.TextColor(color))
 		})
 		if issue.advice != "" {
 			ui.Text(v.T(issue.advice)).Style(s.FontSize(11), s.LineHeight(1.5), s.MarginLeft(20))

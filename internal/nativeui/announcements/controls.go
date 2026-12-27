@@ -24,8 +24,7 @@ var (
 		s.Cursor(s.CursorPointer), s.TextColor(secondary), colors150,
 		s.Hover(s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text)))
 	primaryButton = s.Of(s.MinHeight(32), s.Radius(8), s.Gap(6), s.Padding(0, 12), s.Cursor(s.CursorPointer),
-		s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Hex("#fff")), s.Background(primary),
-		s.Hover(s.Opacity(.9)), s.Disabled(s.Opacity(.6), s.Cursor(s.CursorNotAllowed)), fade150)
+		s.FontSize(12), s.FontWeight(s.Medium), kit.PrimaryFillStyle(), s.Disabled(s.Opacity(.6), s.Cursor(s.CursorNotAllowed)), fade150)
 )
 
 // MyGo 默认仍会过渡颜色和透明度，Studio 减少动态时也关闭这两类过渡。
@@ -41,18 +40,7 @@ func tooltipTheme(compact func() bool) ui.Element {
 	return ui.Themed(func() *ui.Theme {
 		t := *c.Theme()
 		t.TooltipDelay, t.TooltipWarm = 240*time.Millisecond, -1
-		t.Inverse, t.InverseText = s.Hex("#0f172a"), s.Hex("#f8fafc")
-		switch kit.Colors().Primary {
-		case s.Hex("#be123c"):
-			t.Inverse = s.Hex("#1c1917")
-		case s.Hex("#047857"):
-			if !t.Dark {
-				t.Inverse = s.Hex("#064e3b")
-			}
-		}
-		if t.Dark {
-			t.Inverse, t.InverseText = t.InverseText, t.Inverse
-		}
+		t.Inverse, t.InverseText = t.Text.Mix(t.Accent, .12), t.Background
 		if compact != nil && !compact() {
 			t.TooltipDelay = 420 * time.Millisecond
 		}

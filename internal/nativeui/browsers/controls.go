@@ -12,8 +12,8 @@ import (
 // StudioButton 和 studio-action-icon 使用两套节奏。减少动态时连颜色渐变也关闭。
 var (
 	secondary     = s.LightDark(s.Hex("#334155"), s.Hex("#cbd5e1"))
-	statusOK      = s.LightDark(s.Hex("#065f46"), s.Hex("#10b981"))
-	statusWarning = s.LightDark(s.Hex("#92400e"), s.Hex("#f59e0b"))
+	statusOK      = s.Palette.Success
+	statusWarning = s.Palette.Warning
 	feedback      = transition(150, ui.CubicBezier(.4, 0, .2, 1))
 	iconEase      = ui.CubicBezier(.2, 0, 0, 1)
 	iconLift      = s.Of(s.Y(-1), s.Scale(1.08))
@@ -26,11 +26,8 @@ var (
 	outlined = s.Of(s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Hover(s.Background(s.Palette.Surface), s.BorderColor(s.Palette.TextMuted)), s.Pressed(s.Background(s.Palette.SurfacePressed)))
 	neutral = s.Of(outlined, s.Background(s.Palette.Surface), s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.TextMuted)))
-	primary = s.Dynamic(func() s.Attr {
-		c := kit.Colors().Primary
-		return s.Of(s.Background(c), s.TextColor(s.Hex("#fff")), s.Hover(s.Background(brightness(c, 1.05))), s.Pressed(s.Background(brightness(c, .95))))
-	})
-	tonal = s.Dynamic(func() s.Attr {
+	primary = kit.PrimaryFillStyle()
+	tonal   = s.Dynamic(func() s.Attr {
 		c := kit.Colors()
 		ratio := 0.95
 		if ui.Current().Theme().Dark {

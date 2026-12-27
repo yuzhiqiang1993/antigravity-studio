@@ -62,9 +62,9 @@ func detailTime(p *kit.Page, stamp, now int64) string {
 }
 
 var (
-	resetText     = s.LightDark(s.Hex("#064E3B"), s.Hex("#A7F3D0"))
-	warningText   = s.LightDark(s.Hex("#78350F"), s.Hex("#FDE68A"))
-	importantText = s.LightDark(s.Hex("#7F1D1D"), s.Hex("#FECACA"))
+	resetText     = s.Palette.Success
+	warningText   = s.Palette.Warning
+	importantText = s.Palette.Danger
 )
 
 func badgeLabel(p *kit.Page, item model.StudioAnnouncement) (string, s.Attr) {

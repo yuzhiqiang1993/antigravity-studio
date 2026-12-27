@@ -42,6 +42,7 @@ type wallpaper struct {
 type themeDetails struct {
 	mode    string
 	sidebar s.Color
+	title   s.Color
 	ambient bool
 }
 
@@ -209,10 +210,12 @@ func externalPalette(v model.ThemeVariant, prefs ui.Preferences, slot string) *u
 		seed.Sidebar = cmp.Or(seed.SidebarStrong, seed.Sidebar)
 	}
 	base := ui.LightTheme()
-	bg, fg, primary, danger := s.Hex("#ffffff"), s.Hex("#0f172a"), s.Hex("#0284c7"), s.Hex("#b91c1c")
+	defaults := schemes["white"][0]
+	bg, fg, primary, danger := defaults.Background, s.Hex("#0f172a"), defaults.Primary, defaults.Error
 	if v.Mode == "dark" {
 		base = ui.DarkTheme()
-		bg, fg, primary, danger = s.Hex("#090d16"), s.Hex("#f8fafc"), s.Hex("#38bdf8"), s.Hex("#f87171")
+		defaults = schemes["white"][1]
+		bg, fg, primary, danger = defaults.Background, s.Hex("#f8fafc"), defaults.darkAccent(), defaults.Error
 	}
 	bg = seedColor(seed.Background, bg, bg)
 	colors := surfaceColors(bg, seed.Card, base.Dark)
@@ -233,9 +236,22 @@ func externalPalette(v model.ThemeVariant, prefs ui.Preferences, slot string) *u
 	t.TextMuted = readable(fg.Mix(colors.Surface, .42), 4.5, base.Dark, backgrounds...)
 	t.BorderStrong = seedColor(seed.Border, bg.Mix(fg, outline), bg)
 	t.AccentText = primaryText(colors.Primary, seed.PrimaryForeground)
-	t.Success = readable(seedColor(seed.Success, t.Success, bg), 4.5, base.Dark, backgrounds...)
-	t.Warning = readable(seedColor(seed.Warning, t.Warning, bg), 4.5, base.Dark, backgrounds...)
-	details := themeDetails{mode: slot, ambient: true}
+	// 状态标签会叠加一层同色浅底。主题装载时预先校正，列表渲染无需逐行计算。
+	status := func(ink s.Color) s.Color {
+		var tinted [4]s.Color
+		for i, surface := range backgrounds {
+			tinted[i] = ink.Alpha(.09).Over(surface)
+		}
+		return readable(ink, 4.6, base.Dark, tinted[:]...)
+	}
+	t.Success = status(seedColor(seed.Success, t.Success, bg))
+	t.Warning = status(seedColor(seed.Warning, t.Warning, bg))
+	t.Danger = status(colors.Error)
+	title := colors.OnContainer
+	if base.Dark {
+		title = colors.Primary
+	}
+	details := themeDetails{mode: slot, ambient: true, title: readable(title, 5.5, base.Dark, backgrounds...)}
 	if v.Studio != nil && v.Studio.AmbientGlow != nil {
 		details.ambient = *v.Studio.AmbientGlow
 	}
@@ -245,6 +261,8 @@ func externalPalette(v model.ThemeVariant, prefs ui.Preferences, slot string) *u
 			details.sidebar = sidebar.Over(bg)
 		}
 	}
+	// 保留主题包选定的主色，继续应用系统字号、对比度等辅助偏好。
+	prefs.Accent = s.Color{}
 	return windowDetails.With(t.WithPreferences(prefs), details)
 }
 
