@@ -104,30 +104,39 @@ type ControlHostSummary struct {
 
 // ControlBYOKModelSummary 脱敏后的自定义模型绑定摘要。
 type ControlBYOKModelSummary struct {
-	BindingID       string `json:"binding_id"`
-	ProviderModelID string `json:"provider_model_id"`
-	DisplayName     string `json:"display_name"`
-	Enabled         bool   `json:"enabled"`
-	ContextWindow   *int64 `json:"context_window,omitempty"`
-	OutputLimit     *int64 `json:"output_limit,omitempty"`
-	Tools           bool   `json:"tools"`
-	Reasoning       bool   `json:"reasoning"`
-	Vision          bool   `json:"vision"`
+	BindingID       string   `json:"binding_id"`
+	ProviderModelID string   `json:"provider_model_id"`
+	DisplayName     string   `json:"display_name"`
+	Vendor          string   `json:"vendor,omitempty"`
+	Enabled         bool     `json:"enabled"`
+	ShowFast        bool     `json:"show_fast,omitempty"`
+	ContextWindow   *int64   `json:"context_window,omitempty"`
+	OutputLimit     *int64   `json:"output_limit,omitempty"`
+	Tools           bool     `json:"tools"`
+	Reasoning       bool     `json:"reasoning"`
+	ReasoningLevels []string `json:"reasoning_levels,omitempty"`
+	Vision          bool     `json:"vision"`
 }
 
 // ControlBYOKProviderSummary 脱敏后的 BYOK 服务商摘要（严禁暴露明文 API Key）。
 type ControlBYOKProviderSummary struct {
-	ID                 string                    `json:"id"`
-	Name               string                    `json:"name"`
-	Protocol           ProviderProtocol          `json:"protocol"`
-	BaseURL            string                    `json:"base_url"`
-	Enabled            bool                      `json:"enabled"`
-	HasAPIKey          bool                      `json:"has_api_key"`
-	APIKeyMask         string                    `json:"api_key_mask,omitempty"`
-	HasCredentialsFile bool                      `json:"has_credentials_file"`
-	GCPProjectID       string                    `json:"gcp_project_id,omitempty"`
-	GCPLocation        string                    `json:"gcp_location,omitempty"`
-	Models             []ControlBYOKModelSummary `json:"models"`
+	ID                        string                    `json:"id"`
+	Name                      string                    `json:"name"`
+	Protocol                  ProviderProtocol          `json:"protocol"`
+	BaseURL                   string                    `json:"base_url"`
+	Enabled                   bool                      `json:"enabled"`
+	HasAPIKey                 bool                      `json:"has_api_key"`
+	APIKeyMask                string                    `json:"api_key_mask,omitempty"`
+	HasCredentialsFile        bool                      `json:"has_credentials_file"`
+	GCPProjectID              string                    `json:"gcp_project_id,omitempty"`
+	GCPLocation               string                    `json:"gcp_location,omitempty"`
+	HasCustomModelsEndpoint   bool                      `json:"has_custom_models_endpoint,omitempty"`
+	HasCustomGenerateEndpoint bool                      `json:"has_custom_generate_endpoint,omitempty"`
+	ConnectTimeoutMs          int64                     `json:"connect_timeout_ms,omitempty"`
+	RequestTimeoutMs          int64                     `json:"request_timeout_ms,omitempty"`
+	StreamIdleTimeoutMs       int64                     `json:"stream_idle_timeout_ms,omitempty"`
+	MaxRetries                int                       `json:"max_retries,omitempty"`
+	Models                    []ControlBYOKModelSummary `json:"models"`
 }
 
 // ControlThemeSummary 描述 Studio 自身外观与 Antigravity 宿主当前主题的精简状态摘要。
@@ -191,33 +200,61 @@ type ControlDoctorReport struct {
 
 // ControlBYOKModelInput 外部 AI 指定要绑定的单个模型定义（大部分字段可选，会自动结合上游目录补齐）。
 type ControlBYOKModelInput struct {
-	ID            string `json:"id"`
-	DisplayName   string `json:"display_name,omitempty"`
-	ContextWindow *int64 `json:"context_window,omitempty"`
-	OutputLimit   *int64 `json:"output_limit,omitempty"`
-	Tools         *bool  `json:"tools,omitempty"`
-	Reasoning     *bool  `json:"reasoning,omitempty"`
-	Vision        *bool  `json:"vision,omitempty"`
-	Enabled       *bool  `json:"enabled,omitempty"`
+	ID                string   `json:"id"`
+	DisplayName       string   `json:"display_name,omitempty"`
+	Vendor            string   `json:"vendor,omitempty"`
+	ContextWindow     *int64   `json:"context_window,omitempty"`
+	OutputLimit       *int64   `json:"output_limit,omitempty"`
+	Tools             *bool    `json:"tools,omitempty"`
+	Reasoning         *bool    `json:"reasoning,omitempty"`
+	ReasoningLevels   []string `json:"reasoning_levels,omitempty"`
+	ThinkingBudget    *int     `json:"thinking_budget,omitempty"`
+	MinThinkingBudget *int     `json:"min_thinking_budget,omitempty"`
+	ShowFast          *bool    `json:"show_fast,omitempty"`
+	Vision            *bool    `json:"vision,omitempty"`
+	Enabled           *bool    `json:"enabled,omitempty"`
+}
+
+// ControlBYOKModelUpdateRequest 局部更新单个已保存 BYOK 绑定的显示名、上下文上限、能力与思考档位。
+type ControlBYOKModelUpdateRequest struct {
+	BindingID         string    `json:"binding_id"`
+	DisplayName       *string   `json:"display_name,omitempty"`
+	Vendor            *string   `json:"vendor,omitempty"`
+	ContextWindow     *int64    `json:"context_window,omitempty"`
+	OutputLimit       *int64    `json:"output_limit,omitempty"`
+	Tools             *bool     `json:"tools,omitempty"`
+	Vision            *bool     `json:"vision,omitempty"`
+	ShowFast          *bool     `json:"show_fast,omitempty"`
+	Reasoning         *bool     `json:"reasoning,omitempty"`
+	ReasoningLevels   *[]string `json:"reasoning_levels,omitempty"`
+	ThinkingBudget    *int      `json:"thinking_budget,omitempty"`
+	MinThinkingBudget *int      `json:"min_thinking_budget,omitempty"`
 }
 
 // ControlBYOKUpsertRequest 一键添加或更新 BYOK 服务商及模型的高阶请求。
 type ControlBYOKUpsertRequest struct {
-	ProviderID      string                  `json:"provider_id,omitempty"`
-	PresetID        string                  `json:"preset_id,omitempty"`
-	Name            string                  `json:"name,omitempty"`
-	Protocol        ProviderProtocol        `json:"protocol,omitempty"`
-	BaseURL         string                  `json:"base_url,omitempty"`
-	APIKey          string                  `json:"api_key,omitempty"`
-	CredentialsFile string                  `json:"credentials_file,omitempty"`
-	GCPProjectID    string                  `json:"gcp_project_id,omitempty"`
-	GCPLocation     string                  `json:"gcp_location,omitempty"`
-	Models          []ControlBYOKModelInput `json:"models,omitempty"`
-	AutoFetch       bool                    `json:"auto_fetch,omitempty"`
-	AutoFetchLimit  int                     `json:"auto_fetch_limit,omitempty"`
-	ModelFilter     string                  `json:"model_filter,omitempty"`
-	ReplaceModels   bool                    `json:"replace_models,omitempty"`
-	TestConnection  bool                    `json:"test_connection,omitempty"`
+	ProviderID          string                  `json:"provider_id,omitempty"`
+	PresetID            string                  `json:"preset_id,omitempty"`
+	Name                string                  `json:"name,omitempty"`
+	Protocol            ProviderProtocol        `json:"protocol,omitempty"`
+	BaseURL             string                  `json:"base_url,omitempty"`
+	ModelsEndpoint      *string                 `json:"models_endpoint,omitempty"`
+	GenerateEndpoint    *string                 `json:"generate_endpoint,omitempty"`
+	ConnectTimeoutMs    *int64                  `json:"connect_timeout_ms,omitempty"`
+	RequestTimeoutMs    *int64                  `json:"request_timeout_ms,omitempty"`
+	StreamIdleTimeoutMs *int64                  `json:"stream_idle_timeout_ms,omitempty"`
+	MaxRetries          *int                    `json:"max_retries,omitempty"`
+	Enabled             *bool                   `json:"enabled,omitempty"`
+	APIKey              string                  `json:"api_key,omitempty"`
+	CredentialsFile     string                  `json:"credentials_file,omitempty"`
+	GCPProjectID        string                  `json:"gcp_project_id,omitempty"`
+	GCPLocation         string                  `json:"gcp_location,omitempty"`
+	Models              []ControlBYOKModelInput `json:"models,omitempty"`
+	AutoFetch           bool                    `json:"auto_fetch,omitempty"`
+	AutoFetchLimit      int                     `json:"auto_fetch_limit,omitempty"`
+	ModelFilter         string                  `json:"model_filter,omitempty"`
+	ReplaceModels       bool                    `json:"replace_models,omitempty"`
+	TestConnection      bool                    `json:"test_connection,omitempty"`
 }
 
 // ControlBYOKUpsertResult 一键添加/更新 BYOK 后的结构化反馈（脱敏）。

@@ -43,8 +43,13 @@ func (s *Server) handleAccountsList(w http.ResponseWriter, _ *http.Request) {
 	accounts := service.BuildControlAccounts(s.studioService)
 	cfg := s.studioService.GetConfig()
 	writeEnvelope(w, http.StatusOK, Envelope{
-		OK:   true,
-		Data: responseData(accountsResponse{Accounts: accounts, Relay: cfg.AccountPoolRelayConfig}),
+		OK: true,
+		Data: responseData(accountsResponse{
+			Accounts:   accounts,
+			Relay:      cfg.AccountPoolRelayConfig,
+			CustomTags: s.studioService.GetCustomTags(),
+			PoolQuota:  service.ControlPoolQuota(s.studioService),
+		}),
 	})
 }
 

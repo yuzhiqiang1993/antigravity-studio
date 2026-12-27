@@ -23,6 +23,7 @@ type API interface {
 	GetHostCDPStatus() ([]model.HostCDPStatus, error)
 	GetHostExperimentsStatus() model.HostExperimentsStatus
 	GetHosts() []model.HostDetailedStatus
+	GetOfficialCatalog() model.OfficialCatalogSnapshot
 	GetSummary() model.SystemSummaryDTO
 	GetUpstreamHealth() model.UpstreamHealthStatus
 	InspectGoogleCredentialsFile(path string) (*model.GoogleCredentialsFileInfo, error)
@@ -30,6 +31,9 @@ type API interface {
 	ProbeCurrentNetwork() model.CurrentNetworkStatus
 	RefreshHosts() []model.HostDetailedStatus
 	SaveProviderWithBindings(provider model.ProviderConfig, bindings []model.ProviderModelBinding) error
+	SaveSingleProviderModel(binding model.ProviderModelBinding) error
+	SetAccountDisabled(id string, disabled bool) error
+	SetLightweightMode(enabled bool) error
 	SetRelayConfig(config model.AccountPoolRelayConfig, expectedRevision int64) error
 	StartGoogleOAuth(openBrowser bool) (*auth.OAuthURLResponse, error)
 	SubmitOAuthCode(rawInput string) (*model.AccountInfo, error)
@@ -64,17 +68,18 @@ type Hooks struct {
 
 type Service struct {
 	API
-	Paths            *store.AppDataPaths
-	Accounts         *store.AccountStore
-	Activity         *store.ActivityStore
-	Config           *store.ConfigStore
-	Clients          *network.Registry
-	OAuth            *OAuthState
-	Tasks            *lifecycle.Group
-	GatewayPort      func() int
-	GatewayRunning   func() bool
-	Hooks            func() Hooks
-	UpdateConfig     func(func(*model.AppConfig) error) (model.AppConfig, error)
-	SaveAccountProxy func(string, *model.AccountProxyConfig, *model.AccountInfo) error
-	EmitAction       func(string, string, string)
+	Paths             *store.AppDataPaths
+	Accounts          *store.AccountStore
+	Activity          *store.ActivityStore
+	Config            *store.ConfigStore
+	Clients           *network.Registry
+	OAuth             *OAuthState
+	Tasks             *lifecycle.Group
+	GatewayPort       func() int
+	GatewayRunning    func() bool
+	Hooks             func() Hooks
+	UpdateConfig      func(func(*model.AppConfig) error) (model.AppConfig, error)
+	AfterGeneralPatch func(pricingChanged, retentionChanged bool)
+	SaveAccountProxy  func(string, *model.AccountProxyConfig, *model.AccountInfo) error
+	EmitAction        func(string, string, string)
 }

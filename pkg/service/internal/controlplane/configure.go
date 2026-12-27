@@ -59,11 +59,12 @@ type GuardianPolicyInput struct {
 	ModelID *string
 }
 
-// CompressionInput 只改压缩阈值，其余策略字段保持原值。
+// CompressionInput 调整压缩开关、工作上限和 token 阈值；官方模型支持首次创建压缩策略。
 type CompressionInput struct {
 	TargetType     string
 	TargetID       string
 	Enabled        *bool
+	MaxTokenLimit  *int64
 	TokenThreshold *int64
 	Clear          bool
 }
@@ -180,23 +181,66 @@ func ApplyHostPath(s *Service, hostType, path string, clear bool) (map[string]st
 	return saved.CustomHostPaths, nil
 }
 
-// ApplyCompressionThreshold 只调整压缩开关和 token 阈值，找不到现有策略时拒绝从零创建。
+// ApplyCompressionThreshold 调整压缩开关、工作上限和 token 阈值；官方模型缺失既有策略时基于目录参数创建。
 func ApplyCompressionThreshold(s *Service, in CompressionInput) error {
 	if in.Clear {
 		return s.SaveCompressionPolicy(in.TargetType, in.TargetID, nil)
 	}
 	current := findCompression(s.GetConfig(), in.TargetType, in.TargetID)
 	if current == nil {
-		return fmt.Errorf("该目标还没有压缩策略，请先在模型页创建后再调整阈值")
+		if in.TargetType != model.CompressionTargetOfficialCatalog {
+			return fmt.Errorf("该目标还没有压缩策略，请先在模型页创建后再调整阈值")
+		}
+		current = defaultOfficialCompression(s.GetOfficialCatalog(), in.TargetID)
 	}
 	next := *current
 	if in.Enabled != nil {
 		next.Enabled = *in.Enabled
 	}
+	if in.MaxTokenLimit != nil {
+		next.MaxTokenLimit = *in.MaxTokenLimit
+	}
 	if in.TokenThreshold != nil {
 		next.TokenThreshold = *in.TokenThreshold
 	}
+	if next.Enabled && next.MaxTokenLimit > 0 && next.MaxOutputTokens >= next.MaxTokenLimit {
+		next.MaxOutputTokens = max(min(next.MaxOutputTokens, next.MaxTokenLimit/2), 1)
+	}
+	if next.Enabled && next.TokenThreshold > 0 && next.MaxTokenLimit > 0 && next.TokenThreshold > next.MaxTokenLimit-next.MaxOutputTokens {
+		next.TokenThreshold = max(next.MaxTokenLimit-next.MaxOutputTokens, 1)
+	}
 	return s.SaveCompressionPolicy(in.TargetType, in.TargetID, &next)
+}
+
+func defaultOfficialCompression(snap model.OfficialCatalogSnapshot, targetID string) *model.ModelCompressionPolicy {
+	norm := model.NormalizeModelID(targetID)
+	limit := int64(256_000)
+	output := int64(16_384)
+	for _, m := range snap.Models {
+		if model.NormalizeModelID(m.CatalogModelID) == norm || model.NormalizeModelID(m.RuntimeModelID) == norm {
+			if m.CompressionPolicy != nil {
+				p := *m.CompressionPolicy
+				p.Enabled = true
+				return &p
+			}
+			if m.ContextWindow != nil && *m.ContextWindow > 0 {
+				limit = max(*m.ContextWindow/2, 4)
+			}
+			if m.OutputTokenLimit != nil && *m.OutputTokenLimit > 0 {
+				output = min(*m.OutputTokenLimit, int64(16_384))
+			}
+			break
+		}
+	}
+	output = max(min(output, max(limit/2, 1)), 1)
+	threshold := max(min((limit*54)/100, limit-output), 1)
+	return &model.ModelCompressionPolicy{
+		Enabled: true, Strategy: "CHECKPOINT_STRATEGY_SAME_MODEL", MaxOverheadRatio: "0.30", MovingWindowSize: "1",
+		UseLastPlannerModel: true, MaxUserRequests: 10, IncludeConversationLog: true, IncludeRunningTaskSnapshots: true,
+		IncludeSubagentSnapshots: true, IncludeArtifactSnapshots: true,
+		RetryConfig:   model.CustomModelCheckpointRetryConfig{InitialSleepDurationMs: 1000, ExponentialMultiplier: 2},
+		MaxTokenLimit: limit, TokenThreshold: threshold, MaxOutputTokens: output,
+	}
 }
 
 // ApplyCatalogSource 设置官方目录使用的宿主和账号。空账号表示跟随宿主当前登录账号。
@@ -219,8 +263,8 @@ func ApplyCatalogSource(s *Service, host, account string, clearAccount bool) err
 	return s.SetOfficialCatalogAccount(acc.ID)
 }
 
-// ApplyAccountMeta 更新主号、置顶、标签、备注或 Ultra 档位。
-func ApplyAccountMeta(s *Service, target string, primary, pin *bool, tags *[]string, note *string, tier *string) (model.ControlAccountSummary, error) {
+// ApplyAccountMeta 更新主号、置顶、手动禁用、标签、备注或 Ultra 档位。
+func ApplyAccountMeta(s *Service, target string, primary, pin, disabled *bool, tags *[]string, note *string, tier *string) (model.ControlAccountSummary, error) {
 	acc, err := findControlAccount(s, target)
 	if err != nil {
 		return model.ControlAccountSummary{}, err
@@ -240,6 +284,11 @@ func ApplyAccountMeta(s *Service, target string, primary, pin *bool, tags *[]str
 	}
 	if pin != nil && acc.IsPinned != *pin {
 		if err := s.TogglePinAccount(acc.ID); err != nil {
+			return model.ControlAccountSummary{}, err
+		}
+	}
+	if disabled != nil && acc.Disabled != *disabled {
+		if err := s.SetAccountDisabled(acc.ID, *disabled); err != nil {
 			return model.ControlAccountSummary{}, err
 		}
 	}

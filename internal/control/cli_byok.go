@@ -1,6 +1,7 @@
 package control
 
 import (
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,7 +13,7 @@ import (
 
 func (c *cliContext) cmdBYOK(args []string) int {
 	if len(args) == 0 || isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, "用法: studioctl byok <presets|list|add|test|toggle|remove> [参数]")
+		fmt.Fprintln(c.stdout, "用法: studioctl byok <presets|list|add|model|test|toggle|remove> [参数]")
 		return 0
 	}
 	sub := strings.ToLower(args[0])
@@ -24,6 +25,8 @@ func (c *cliContext) cmdBYOK(args []string) int {
 		return c.callAndEmit(http.MethodGet, pathBYOKProviders, nil)
 	case "add", "upsert":
 		return c.cmdBYOKAdd(rest)
+	case "model":
+		return c.cmdBYOKModel(rest)
 	case "test":
 		return c.cmdBYOKTest(rest)
 	case "toggle":
@@ -45,6 +48,14 @@ func (c *cliContext) cmdBYOKAdd(args []string) int {
 	name := fs.String("name", "", "服务商显示名称")
 	protocol := fs.String("protocol", "", "协议 (openai_chat_completions|openai_responses|anthropic_messages|gemini_generate_content)")
 	baseURL := fs.String("base-url", "", "服务商接口基地址")
+	modelsEP := fs.String("models-endpoint", "", "可选：自定义模型列表端点")
+	generateEP := fs.String("generate-endpoint", "", "可选：自定义生成请求端点")
+	connTimeout := fs.Int64("connect-timeout-ms", 0, "连接超时毫秒")
+	reqTimeout := fs.Int64("request-timeout-ms", 0, "请求超时毫秒")
+	idleTimeout := fs.Int64("stream-idle-timeout-ms", 0, "流式空闲超时毫秒")
+	maxRetries := fs.Int("max-retries", -1, "最大重试次数 (0~5)")
+	enable := fs.Bool("enable", false, "启用该服务商")
+	disable := fs.Bool("disable", false, "停用该服务商")
 	apiKey := fs.String("api-key", "", "API Key 明文（推荐优先用 --api-key-env 或 --api-key-stdin）")
 	apiKeyEnv := fs.String("api-key-env", "", "从指定环境变量名读取 API Key")
 	apiKeyStdin := fs.Bool("api-key-stdin", false, "从标准输入读取 API Key")
@@ -90,6 +101,30 @@ func (c *cliContext) cmdBYOKAdd(args []string) int {
 		ReplaceModels:   *replaceModels,
 		TestConnection:  *runTest,
 	}
+	if *enable && *disable {
+		return c.emitArgError("--enable 与 --disable 不能同时指定")
+	}
+	if *enable {
+		req.Enabled = new(true)
+	} else if *disable {
+		req.Enabled = new(false)
+	}
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "models-endpoint":
+			req.ModelsEndpoint = modelsEP
+		case "generate-endpoint":
+			req.GenerateEndpoint = generateEP
+		case "connect-timeout-ms":
+			req.ConnectTimeoutMs = connTimeout
+		case "request-timeout-ms":
+			req.RequestTimeoutMs = reqTimeout
+		case "stream-idle-timeout-ms":
+			req.StreamIdleTimeoutMs = idleTimeout
+		case "max-retries":
+			req.MaxRetries = maxRetries
+		}
+	})
 	return postAndEmit(c, pathBYOKUpsert, req)
 }
 
@@ -123,6 +158,8 @@ func (c *cliContext) cmdBYOKTest(args []string) int {
 	fs := newQuietFlagSet("byok test")
 	stream := fs.Bool("stream", false, "使用流式连接执行两轮工具调用探测")
 	checkTools := fs.Bool("tools", false, "执行两轮工具调用探测")
+	checkFast := fs.Bool("fast", false, "核验 Fast 加速档")
+	all := fs.Bool("all", false, "并发测试指定服务商下全部已绑定模型")
 	if err := fs.Parse(flags); err != nil {
 		return c.emitFlagError(err)
 	}
@@ -130,9 +167,11 @@ func (c *cliContext) cmdBYOKTest(args []string) int {
 		target = fs.Arg(0)
 	}
 	if target == "" {
-		return c.emitArgError("用法: studioctl byok test <provider_id|binding_id|model_id> [--tools]")
+		return c.emitArgError("用法: studioctl byok test <provider_id|binding_id|model_id> [--tools] [--stream] [--fast] [--all]")
 	}
-	return postAndEmit(c, pathBYOKTest, testModelRequest{Target: target, CheckTools: *checkTools || *stream, ToolProbeStream: *stream})
+	return postAndEmit(c, pathBYOKTest, testModelRequest{
+		Target: target, CheckTools: *checkTools || *stream, ToolProbeStream: *stream, CheckFast: *checkFast, All: *all,
+	})
 }
 
 func (c *cliContext) cmdBYOKRemove(args []string) int {

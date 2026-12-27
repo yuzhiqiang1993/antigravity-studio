@@ -11,7 +11,11 @@ import (
 
 func (s *Server) handleHostsList(w http.ResponseWriter, r *http.Request) {
 	fresh := strings.EqualFold(r.URL.Query().Get("fresh"), "true") || r.URL.Query().Get("fresh") == "1"
-	hosts := service.BuildControlHosts(s.studioService, fresh)
+	versions := strings.EqualFold(r.URL.Query().Get("versions"), "true") || r.URL.Query().Get("versions") == "1"
+	if versions {
+		_ = s.studioService.CheckHostVersions(true)
+	}
+	hosts := service.BuildControlHosts(s.studioService, fresh && !versions)
 	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(hosts)})
 }
 
@@ -188,11 +192,29 @@ func (s *Server) handleHostClearLocalKey(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+func buildExperimentCatalogEntries(cfg model.HostExperimentsConfig) []experimentCatalogEntry {
+	groups := model.HostExperimentCatalog()
+	out := make([]experimentCatalogEntry, 0, 32)
+	for _, g := range groups {
+		for _, item := range g.Items {
+			out = append(out, experimentCatalogEntry{
+				HostExperimentCatalogItem: item,
+				Enabled:                   item.IsEnabled(cfg),
+			})
+		}
+	}
+	return out
+}
+
 func (s *Server) handleExperimentsGet(w http.ResponseWriter, _ *http.Request) {
-	cfg := s.studioService.GetConfig()
+	cfg := s.studioService.GetConfig().HostExperiments
 	writeEnvelope(w, http.StatusOK, Envelope{
-		OK:   true,
-		Data: responseData(experimentsResponse{Config: cfg.HostExperiments, Status: s.studioService.GetHostExperimentsStatus()}),
+		OK: true,
+		Data: responseData(experimentsResponse{
+			Config:  cfg,
+			Status:  s.studioService.GetHostExperimentsStatus(),
+			Catalog: buildExperimentCatalogEntries(cfg),
+		}),
 	})
 }
 
@@ -202,27 +224,70 @@ func (s *Server) handleExperimentsSet(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
 		return
 	}
+	if req.EnableAll && req.DisableAll {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "enable_all 与 disable_all 不能同时为 true")
+		return
+	}
 	next := s.studioService.GetConfig().HostExperiments
-	if req.Enabled != nil {
-		next.Enabled = *req.Enabled
-	}
-	if req.Replace || next.Overrides == nil && len(req.Overrides) > 0 {
-		next.Overrides = map[string]bool{}
-	}
-	for _, k := range req.Remove {
-		delete(next.Overrides, strings.TrimSpace(k))
-	}
-	for k, v := range req.Overrides {
-		next.Overrides[k] = v
+	if req.DisableAll {
+		next = model.HostExperimentsConfig{}
+	} else {
+		if req.Enabled != nil {
+			next.Enabled = *req.Enabled
+		}
+		if req.Replace || (next.Overrides == nil && (len(req.Overrides) > 0 || len(req.Items) > 0 || req.EnableAll)) {
+			next.Overrides = map[string]bool{}
+		}
+		if req.EnableAll {
+			for _, g := range model.HostExperimentCatalog() {
+				for _, item := range g.Items {
+					for _, flag := range item.Flags {
+						next.Overrides[flag] = !item.Inverted
+					}
+				}
+			}
+			next.Enabled = true
+		}
+		for _, k := range req.Remove {
+			delete(next.Overrides, strings.TrimSpace(k))
+		}
+		for id, on := range req.Items {
+			item, ok := model.FindHostExperimentItem(id)
+			if !ok {
+				writeError(w, http.StatusBadRequest, "INVALID_EXPERIMENT_ITEM", fmt.Sprintf("未找到内置实验项 %q，请先运行 studioctl experiments get 查看 catalog", id))
+				return
+			}
+			for _, flag := range item.Flags {
+				if on {
+					next.Overrides[flag] = !item.Inverted
+				} else {
+					delete(next.Overrides, flag)
+				}
+			}
+			if on && req.Enabled == nil {
+				next.Enabled = true
+			}
+		}
+		for k, v := range req.Overrides {
+			next.Overrides[k] = v
+		}
+		if req.Enabled == nil && len(req.Items) > 0 && len(next.Overrides) == 0 {
+			next.Enabled = false
+		}
 	}
 	if err := s.studioService.SaveHostExperimentsConfig(next); err != nil {
 		writeError(w, http.StatusBadRequest, "EXPERIMENTS_SAVE_FAILED", err.Error())
 		return
 	}
 	service.EmitExternalControlAction(s.studioService, "host_experiments", "外部 AI 已更新宿主实验标志覆写配置", "")
+	saved := s.studioService.GetConfig().HostExperiments
 	writeEnvelope(w, http.StatusOK, Envelope{
-		OK:   true,
-		Data: responseData(experimentsResponse{Config: s.studioService.GetConfig().HostExperiments, Status: s.studioService.GetHostExperimentsStatus()}),
+		OK: true,
+		Data: responseData(experimentsResponse{
+			Config:  saved,
+			Status:  s.studioService.GetHostExperimentsStatus(),
+			Catalog: buildExperimentCatalogEntries(saved),
+		}),
 	})
 }
 
@@ -298,10 +363,34 @@ func (s *Server) handleBYOKTest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请提供要测试的 provider_id / binding_id / model_id")
 		return
 	}
+	if req.All {
+		results, err := s.studioService.TestProviderModels(strings.TrimSpace(req.Target))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "BYOK_TEST_FAILED", err.Error())
+			return
+		}
+		summaries := make([]model.ModelTestResult, 0, len(results))
+		allOK := len(results) > 0
+		for i := range results {
+			item := model.ControlModelTestSummary(&results[i], results[i].BindingID)
+			if item.Status != "success" {
+				allOK = false
+			}
+			summaries = append(summaries, item)
+		}
+		env := Envelope{OK: allOK, Data: responseData(summaries)}
+		if !allOK {
+			env.ErrorCode = "BYOK_TEST_FAILED"
+			env.Error = "部分或全部模型测试未通过，请逐项核对结果"
+		}
+		writeEnvelope(w, http.StatusOK, env)
+		return
+	}
 	res, err := s.studioService.TestModelConnection(model.TestModelRequest{
 		ModelID:         strings.TrimSpace(req.Target),
 		CheckTools:      req.CheckTools || req.ToolProbeStream,
 		ToolProbeStream: req.ToolProbeStream,
+		CheckFast:       req.CheckFast,
 	})
 	if err != nil || res == nil {
 		writeError(w, http.StatusBadGateway, "BYOK_TEST_FAILED", "未能完成测试，请检查服务商配置和网络")

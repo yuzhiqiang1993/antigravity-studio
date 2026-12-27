@@ -19,45 +19,19 @@ type group struct {
 	items []item
 }
 
-// 与 Customize/lib/hostExperimentCatalog.ts 的分组和联动项保持一致。推荐组只置顶，不自动启用。
-var groups = []group{
-	{key: "settingsHostFlagGroupFeatured", items: []item{
-		{key: "settingsHostDevMode", flags: []string{"enable-developer-mode"}},
-		{key: "settingsHostI18n", flags: []string{"enable-i18n"}},
-		{key: "settingsHostNativeMemory", flags: []string{"enable-native-memory", "enable-native-memory-consolidation"}},
-		{key: "settingsHostCua", flags: []string{"enable-agy-hub-cua-macos", "enable-agy-hub-cua-windows"}, restart: true},
-	}},
-	{key: "settingsHostFlagGroupWorkspace", items: []item{
-		{key: "settingsHostBottomTerminal", flags: []string{"enable-bottom-terminal-panel"}},
-		{key: "settingsHostFileExplorer", flags: []string{"enable-file-explorer-tab"}},
-		{key: "settingsHostResourceManager", flags: []string{"enable-resource-manager"}},
-		{key: "settingsHostConvoOrg", flags: []string{"enable-conversation-groups"}},
-		{key: "settingsHostSidebarInbox", flags: []string{"enable-sidebar-inbox-mode"}},
-		{key: "settingsHostUnifiedSearch", flags: []string{"enable-unified-search"}},
-		{key: "settingsHostOpenWith", flags: []string{"enable-open-with"}},
-		{key: "settingsHostConvoScopedPerm", flags: []string{"enable-conversation-scoped-permissions"}},
-		{key: "settingsHostPluginMarketTools", flags: []string{"enable-plugin-updates-menu", "enable-add-marketplace", "enable-customizations-header-add-menu"}},
-	}},
-	{key: "settingsHostFlagGroupEditing", items: []item{
-		{key: "settingsHostResponseLanguage", flags: []string{"enable-response-language"}},
-		{key: "settingsHostQueuedMessages", flags: []string{"enable-queued-messages-redesign"}},
-		{key: "settingsHostDictationRework", flags: []string{"enable-dictation-rework"}},
-		{key: "settingsHostInputDraftPersistence", flags: []string{"enable-input-draft-persistence"}},
-		{key: "settingsHostPasteSnippet", flags: []string{"enable-paste-text-as-snippet"}},
-		{key: "settingsHostInputAutocomplete", flags: []string{"enable-input-autocomplete"}},
-		{key: "settingsHostArtifactWidth", flags: []string{"configure-artifact-width"}},
-		{key: "settingsHostMarkdownVirtualize", flags: []string{"markdown-virtualize-long-documents"}},
-		{key: "settingsHostMarkdownImageAutoload", flags: []string{"markdown-external-image-autoload"}},
-		{key: "settingsHostHideUpgradePrompts", flags: []string{"enable-model-selector-upgrade-prompts"}, inverted: true},
-	}},
-	{key: "settingsHostFlagGroupBrowserRemote", items: []item{
-		{key: "settingsHostChromeCookie", flags: []string{"enable-browser-chrome-cookie-import"}},
-		{key: "settingsHostBrowserWebMcp", flags: []string{"enable-browser-subagent-webmcp"}},
-		{key: "settingsHostBrowserInlinePdf", flags: []string{"enable-browser-subagent-inline-pdf"}},
-		{key: "settingsHostRemoteBrowserStream", flags: []string{"remote-control-setting-enabled", "enable-remote-control-hub-browser-stream", "enable-desktop-remote-control-federation", "remote-control-session-visibility"}},
-		{key: "settingsHostExternalMigration", flags: []string{"enable-external-agent-migration"}},
-	}},
-}
+// 与 pkg/model.HostExperimentCatalog 保持单一真源。推荐组只置顶，不自动启用。
+var groups = func() []group {
+	catalog := model.HostExperimentCatalog()
+	out := make([]group, 0, len(catalog))
+	for _, cg := range catalog {
+		g := group{key: cg.I18nKey, items: make([]item, 0, len(cg.Items))}
+		for _, ci := range cg.Items {
+			g.items = append(g.items, item{key: ci.I18nKey, flags: ci.Flags, inverted: ci.Inverted, restart: ci.Restart})
+		}
+		out = append(out, g)
+	}
+	return out
+}()
 
 var allItems = func() []item {
 	var items []item

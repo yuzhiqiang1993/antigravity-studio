@@ -36,7 +36,8 @@ func mcpToolDefinitions() []mcpToolSpec {
 	defs = append(defs, mcpSetupToolDefinitions()...)
 	defs = append(defs, mcpAssistanceTools()...)
 	defs = append(defs, mcpThemeToolDefinitions()...)
-	return append(defs, mcpBrowserToolDefinitions()...)
+	defs = append(defs, mcpBrowserToolDefinitions()...)
+	return append(defs, mcpExtendedToolDefinitions()...)
 }
 
 func mcpCoreToolDefinitions() []mcpToolSpec {
@@ -122,27 +123,20 @@ func mcpConfigToolDefinitions() []mcpToolSpec {
 		},
 		{
 			Name:        "studio_hud_configure",
-			Description: "Enable or disable Composer HUD host UI enhancement (writes IDE/VS Code debug port config and hot-injects ready hosts).",
-			InputSchema: objectSchema(map[string]mcpProperty{
-				"enabled":           propBool("true to enable Composer HUD, false to disable"),
-				"host":              propString("Required immediate target: app | ide | vscode | all. Automatic injection is shared across clients."),
-				"optimize_model":    propString("Optional model ID used by the HUD prompt optimizer"),
-				"pet_size":          propInt("Sprite size percent, 75 to 150; 100 is default"),
-				"pet_speed":         propInt("Sprite speed percent, 50 to 200; 100 is default"),
-				"pet_stages":        {Type: "array", Items: &mcpProperty{Type: "integer"}, Description: "Two increasing stage boundaries, for example 30 and 70"},
-				"show_file_actions": propBool("Show or hide the HUD file actions"),
-				"show_pet":          propBool("Show or hide the composer sprite"),
-				"reset_pet":         propBool("Restore sprite size, speed, and stages to defaults"),
-			}, "enabled", "host"),
+			Description: "Enable or disable Composer HUD host UI enhancement and optionally update optimizer, prediction, sidebar quota, and sprite preferences.",
+			InputSchema: objectSchema(hudMCPProperties(true), "enabled", "host"),
 		},
 		{
 			Name:        "studio_experiments_set",
-			Description: "Enable/disable or update host experiment flag overrides in Studio.",
+			Description: "Enable/disable or update host experiment flag overrides in Studio. Supports raw flags, built-in catalog items (from studio_experiments_get), enable_all, or disable_all.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"enabled":   propBool("Enable or disable host experiment overrides"),
-				"overrides": {Type: "object", AdditionalProperties: &mcpProperty{Type: "boolean"}, Description: "Map of experiment flag name to boolean value"},
-				"remove":    {Type: "array", Items: &mcpProperty{Type: "string"}, Description: "Flag names to remove"},
-				"replace":   propBool("Replace all existing overrides instead of merging"),
+				"enabled":     propBool("Enable or disable host experiment overrides"),
+				"items":       {Type: "object", AdditionalProperties: &mcpProperty{Type: "boolean"}, Description: "Map of built-in catalog item ID to desired enabled state (automatically expands grouped/inverted flags)"},
+				"overrides":   {Type: "object", AdditionalProperties: &mcpProperty{Type: "boolean"}, Description: "Map of raw experiment flag name to boolean value"},
+				"remove":      {Type: "array", Items: &mcpProperty{Type: "string"}, Description: "Flag names to remove"},
+				"replace":     propBool("Replace all existing overrides instead of merging"),
+				"enable_all":  propBool("Enable all 28 built-in catalog items"),
+				"disable_all": propBool("Clear all overrides and disable"),
 			}),
 		},
 		{
@@ -153,19 +147,32 @@ func mcpConfigToolDefinitions() []mcpToolSpec {
 		},
 		{
 			Name:        "studio_byok_upsert",
-			Description: "Add or update a BYOK provider and bind models automatically (handles route variants, runtime slots and default compression policies). Optionally tests connectivity.",
+			Description: "Add or update a BYOK provider (including enable/disable, custom endpoints, timeouts, retries) and bind models automatically. Optionally tests connectivity.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"provider_id":      propString("Optional existing provider ID to update"),
-				"preset_id":        propString("Built-in preset ID from studio_byok_presets"),
-				"name":             propString("Display name for the provider"),
-				"protocol":         propString("openai_chat_completions | openai_responses | anthropic_messages | gemini_generate_content"),
-				"base_url":         propString("Provider API base URL"),
-				"api_key":          propString("Provider API key (write-only; never returned in responses)"),
-				"credentials_file": propString("Path to Google Vertex AI service account JSON file"),
-				"gcp_project_id":   propString("Optional GCP project ID for Vertex AI"),
-				"gcp_location":     propString("Optional GCP location for Vertex AI"),
+				"provider_id":            propString("Optional existing provider ID to update"),
+				"preset_id":              propString("Built-in preset ID from studio_byok_presets"),
+				"name":                   propString("Display name for the provider"),
+				"protocol":               propString("openai_chat_completions | openai_responses | anthropic_messages | gemini_generate_content"),
+				"base_url":               propString("Provider API base URL"),
+				"enabled":                propBool("Enable or disable the provider"),
+				"models_endpoint":        propString("Optional custom /models endpoint override (empty clears)"),
+				"generate_endpoint":      propString("Optional custom generate endpoint override (empty clears)"),
+				"connect_timeout_ms":     propInt("Connect timeout in ms (1000-300000)"),
+				"request_timeout_ms":     propInt("Request timeout in ms (5000-3600000)"),
+				"stream_idle_timeout_ms": propInt("Stream idle timeout in ms (5000-3600000)"),
+				"max_retries":            propInt("Max retries (0-5)"),
+				"api_key":                propString("Provider API key (write-only; never returned in responses)"),
+				"credentials_file":       propString("Path to Google Vertex AI service account JSON file"),
+				"gcp_project_id":         propString("Optional GCP project ID for Vertex AI"),
+				"gcp_location":           propString("Optional GCP location for Vertex AI"),
 				"models": {Type: "array", Description: "Explicit models to bind", Items: &mcpProperty{
-					Type: "object", Properties: map[string]mcpProperty{"id": propString("Upstream model ID"), "display_name": propString("Optional display name")}, Required: []string{"id"},
+					Type: "object", Properties: map[string]mcpProperty{
+						"id": propString("Upstream model ID"), "display_name": propString("Optional display name"), "vendor": propString("Optional vendor"),
+						"context_window": propInt("Context window tokens"), "output_limit": propInt("Output limit tokens"),
+						"tools": propBool("Tool calling support"), "vision": propBool("Image input support"), "show_fast": propBool("Offer Fast tier"),
+						"reasoning": propBool("Reasoning support"), "reasoning_levels": stringList("Reasoning levels (low, medium, high, x_high, max, adaptive)"),
+						"thinking_budget": propInt("Gemini thinking budget"), "min_thinking_budget": propInt("Gemini min thinking budget"), "enabled": propBool("Enable binding"),
+					}, Required: []string{"id"},
 				}},
 				"auto_fetch":       propBool("Automatically fetch and bind models from provider catalog"),
 				"auto_fetch_limit": propInt("Max models to bind when auto_fetch=true (1-20)"),
@@ -176,11 +183,13 @@ func mcpConfigToolDefinitions() []mcpToolSpec {
 		},
 		{
 			Name:        "studio_byok_test",
-			Description: "Test a saved provider or model binding. This may incur charges, ask first.",
+			Description: "Test a saved provider or model binding (supports single test, two-turn tool probe, fast tier check, or all=true for all bindings of a provider). May incur charges, ask first.",
 			InputSchema: objectSchema(map[string]mcpProperty{
 				"target":            propString("provider_id, binding_id, or model_id"),
 				"check_tools":       propBool("Run two-turn tool call probe on the custom model"),
 				"tool_probe_stream": propBool("Run both tool probe turns over a streaming connection. May incur charges."),
+				"check_fast":        propBool("Verify Fast tier availability"),
+				"all":               propBool("Test all bound models under target provider_id concurrently"),
 			}, "target"),
 		},
 	}
@@ -195,15 +204,42 @@ func mcpSetupToolDefinitions() []mcpToolSpec {
 		{Name: "studio_account_proxy_set", Description: "Set a dedicated proxy. Use test_before_save=true to verify before saving. Explicit enabled=false clears it. Use a dedicated password_env, never paste a password.", InputSchema: objectSchema(proxyProperties(true), "target", "enabled")},
 		{Name: "studio_account_proxy_test", Description: "Test the saved dedicated proxy for this account, or an explicit candidate. Check session_verified before reporting success.", InputSchema: objectSchema(proxyProperties(true), "target"), Annotations: map[string]bool{"readOnlyHint": true}},
 		{Name: "studio_account_switch", Description: "Changing the shared login affects App, CLI and VS Code even for IDE. Confirm the scope first. Set restart flags only after the user agrees to restart running editors.", InputSchema: objectSchema(map[string]mcpProperty{"confirm": propBool("Confirm scope and any requested restarts with the user first"), "target": propString("Account ID or email"), "apply_ide": propBool("Include IDE and shared login"), "apply_app_cli": propBool("App, CLI and VS Code shared login"), "restart_ide": propBool("Restart IDE after confirmation"), "restart_app": propBool("Restart App after confirmation"), "restart_vscode": propBool("Restart VS Code after confirmation")}, "target", "confirm")},
-		{Name: "studio_account_meta", Description: "Update account pin, primary flag, tags, note, or Ultra tier (5x, 20x, or empty for auto).", InputSchema: objectSchema(map[string]mcpProperty{"target": propString("Account ID or email"), "primary": propBool("Set as primary"), "pinned": propBool("Pin or unpin"), "tags": {Type: "array", Items: &mcpProperty{Type: "string"}, Description: "Replacement tag list"}, "note": propString("Replacement note; empty clears"), "ultra_tier": propString("5x, 20x, or empty")}, "target")},
+		{Name: "studio_account_meta", Description: "Update account pin, primary flag, manual disable state, tags, note, or Ultra tier (5x, 20x, or empty for auto).", InputSchema: objectSchema(map[string]mcpProperty{"target": propString("Account ID or email"), "primary": propBool("Set as primary"), "pinned": propBool("Pin or unpin"), "disabled": propBool("Manually disable or enable account"), "tags": {Type: "array", Items: &mcpProperty{Type: "string"}, Description: "Replacement tag list"}, "note": propString("Replacement note; empty clears"), "ultra_tier": propString("5x, 20x, or empty")}, "target")},
 		{Name: "studio_quota_refresh", Description: "Change global auto-refresh settings OR set refresh_now=true with exactly one of target or all=true.", InputSchema: objectSchema(map[string]mcpProperty{"target": propString("One account ID or email"), "all": propBool("Explicitly refresh all accounts"), "enabled": propBool("Enable automatic refresh"), "active_seconds": propInt("Active refresh interval"), "background_seconds": propInt("Idle refresh interval"), "idle_refresh_enabled": propBool("Refresh idle accounts"), "refresh_now": propBool("Fetch quotas immediately")})},
 		{Name: "studio_outbound_proxy_set", Description: "Confirm global scope, then use test_before_save=true to verify before saving.", InputSchema: objectSchema(proxyProperties(false))},
 		{Name: "studio_outbound_proxy_test", Description: "Test global settings without saving. A direct fallback does not verify the proxy.", InputSchema: objectSchema(proxyProperties(false)), Annotations: map[string]bool{"readOnlyHint": true}},
-		{Name: "studio_settings", Description: "Change one group of Studio settings. Read studio_settings_get before and after. Use subagent.role to change one rule.", InputSchema: settingsSchema()},
+		{Name: "studio_settings", Description: "Change Studio settings (general, tray, notifications, updates, activity logs, sidebar, host launch args/exclusions, AI title/subagent/guardian policies, catalog source). Read studio_settings_get before and after.", InputSchema: settingsSchema()},
 		{Name: "studio_models_official", Description: "Enable or disable official catalog models.", InputSchema: objectSchema(map[string]mcpProperty{"model_ids": {Type: "array", Items: &mcpProperty{Type: "string"}}, "enable": propBool("true enables, false disables")}, "model_ids", "enable")},
-		{Name: "studio_models_compression", Description: "Adjust an existing compression policy threshold. Does not create a policy from scratch.", InputSchema: objectSchema(map[string]mcpProperty{"target_type": propString("official_catalog_model | provider_model_binding | model_route_variant"), "target_id": propString("Policy target ID"), "enabled": propBool("Enable or disable"), "token_threshold": propInt("Token threshold"), "clear": propBool("Remove the assignment")}, "target_id")},
-		{Name: "studio_hud_tune", Description: "Adjust the composer sprite without changing HUD injection. Size is 75-150, speed is 50-200, stages are two boundaries such as 30 and 70.", InputSchema: objectSchema(map[string]mcpProperty{"pet_size": propInt("Size percent"), "pet_speed": propInt("Speed percent"), "pet_stages": {Type: "array", Items: &mcpProperty{Type: "integer"}, Description: "Two stage boundaries"}, "show_file_actions": propBool("Show HUD file actions"), "show_pet": propBool("Show or hide the sprite"), "reset_pet": propBool("Restore defaults")})},
+		{Name: "studio_models_compression", Description: "Create (for official_catalog_model) or adjust context compression policy working limit (max_token_limit) and checkpoint threshold (token_threshold), or clear=true to reset.", InputSchema: objectSchema(map[string]mcpProperty{"target_type": propString("official_catalog_model | provider_model_binding | model_route_variant"), "target_id": propString("Policy target ID"), "enabled": propBool("Enable or disable"), "max_token_limit": propInt("Context working limit tokens"), "token_threshold": propInt("Compression checkpoint token threshold"), "clear": propBool("Remove or reset the assignment")}, "target_id")},
+		{Name: "studio_hud_tune", Description: "Adjust Composer HUD preferences (prompt optimizer model/prompt/shortcut/context toggles, next-prompt prediction toggle/model, sidebar quota card options, file actions, and sprite size/speed/stages/visibility) without changing HUD injection.", InputSchema: objectSchema(hudMCPProperties(false))},
 	}
+}
+
+var mcpDirectPostRoutes = map[string]string{
+	"studio_host_clear_local_key":      pathHostsClearLocalKey,
+	"studio_account_check":             pathAccountCheck,
+	"studio_session_handoff":           pathSessionHandoff,
+	"studio_maintenance":               pathMaintenance,
+	"studio_session_set":               pathSessionSet,
+	"studio_account_submit_oauth_code": pathAccountsLoginSubmit,
+	"studio_account_pool_configure":    pathAccountsPool,
+	"studio_host_connect":              pathHostsConnect,
+	"studio_host_disconnect":           pathHostsDisconnect,
+	"studio_host_control":              pathHostsControl,
+	"studio_experiments_set":           pathExperiments,
+	"studio_byok_upsert":               pathBYOKUpsert,
+	"studio_byok_test":                 pathBYOKTest,
+	"studio_byok_toggle":               pathBYOKToggle,
+	"studio_byok_remove":               pathBYOKRemove,
+	"studio_account_delete":            pathAccountsDelete,
+	"studio_account_switch":            pathAccountsSwitch,
+	"studio_account_meta":              pathAccountsMeta,
+	"studio_quota_refresh":             pathAccountsQuotaRefresh,
+	"studio_settings":                  pathSettings,
+	"studio_models_official":           pathModelsOfficial,
+	"studio_models_compression":        pathModelsCompression,
+	"studio_hud_tune":                  pathHUDTune,
+	"studio_issue_draft":               pathIssuesDraft,
 }
 
 func executeMCPTool(ctx context.Context, client *Client, name string, args map[string]json.RawMessage) (Envelope, bool) {
@@ -213,6 +249,9 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 	do := func(method, path string, body map[string]json.RawMessage) (Envelope, bool) {
 		return callMCPRoute(ctx, client, method, path, body), true
 	}
+	if path, ok := mcpDirectPostRoutes[name]; ok {
+		return do(http.MethodPost, path, args)
+	}
 	switch name {
 	case "studio_accounts_list", "studio_hosts_list", "studio_experiments_get", "studio_byok_list",
 		"studio_verify", "studio_session_projects", "studio_failure", "studio_models_list", "studio_settings_get", "studio_hud_status", "studio_usage", "studio_sessions_list":
@@ -221,12 +260,6 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 			return invalidMCPInput(err.Error()), true
 		}
 		return do(http.MethodGet, path, nil)
-	case "studio_host_clear_local_key":
-		return do(http.MethodPost, pathHostsClearLocalKey, args)
-	case "studio_account_check", "studio_session_handoff", "studio_maintenance", "studio_session_set":
-		path := map[string]string{"studio_account_check": pathAccountCheck, "studio_session_handoff": pathSessionHandoff,
-			"studio_maintenance": pathMaintenance, "studio_session_set": pathSessionSet}[name]
-		return do(http.MethodPost, path, args)
 	case "studio_status":
 		return do(http.MethodGet, pathStatus, nil)
 	case "studio_doctor":
@@ -240,16 +273,10 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 		return do(http.MethodPost, pathAccountsLogin, loginArguments(args))
 	case "studio_account_login_status":
 		return do(http.MethodGet, pathAccountsLoginStatus, nil)
-	case "studio_account_submit_oauth_code":
-		return do(http.MethodPost, pathAccountsLoginSubmit, args)
-	case "studio_account_pool_configure":
-		return do(http.MethodPost, pathAccountsPool, args)
-	case "studio_host_connect":
-		return do(http.MethodPost, pathHostsConnect, args)
-	case "studio_host_disconnect":
-		return do(http.MethodPost, pathHostsDisconnect, args)
-	case "studio_host_control":
-		return do(http.MethodPost, pathHostsControl, args)
+	case "studio_account_login_cancel":
+		return do(http.MethodPost, pathAccountsLoginCancel, nil)
+	case "studio_byok_presets":
+		return do(http.MethodGet, pathBYOKPresets, nil)
 	case "studio_hud_configure":
 		var enabled *bool
 		if json.Unmarshal(args["enabled"], &enabled) != nil || enabled == nil {
@@ -259,22 +286,6 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 			return do(http.MethodPost, pathHUDEnable, args)
 		}
 		return do(http.MethodPost, pathHUDDisable, args)
-	case "studio_experiments_set":
-		return do(http.MethodPost, pathExperiments, args)
-	case "studio_byok_presets":
-		return do(http.MethodGet, pathBYOKPresets, nil)
-	case "studio_byok_upsert":
-		return do(http.MethodPost, pathBYOKUpsert, args)
-	case "studio_byok_test":
-		return do(http.MethodPost, pathBYOKTest, args)
-	case "studio_byok_toggle":
-		return do(http.MethodPost, pathBYOKToggle, args)
-	case "studio_byok_remove":
-		return do(http.MethodPost, pathBYOKRemove, args)
-	case "studio_account_login_cancel":
-		return do(http.MethodPost, pathAccountsLoginCancel, nil)
-	case "studio_account_delete":
-		return do(http.MethodPost, pathAccountsDelete, args)
 	case "studio_account_proxy_set", "studio_account_proxy_test", "studio_outbound_proxy_set", "studio_outbound_proxy_test":
 		args = maps.Clone(args)
 		if err := resolveMCPProxyPassword(args); err != nil {
@@ -282,27 +293,14 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 		}
 		path := map[string]string{"studio_account_proxy_set": pathAccountsProxy, "studio_account_proxy_test": pathAccountsProxyTest, "studio_outbound_proxy_set": pathNetworkProxy, "studio_outbound_proxy_test": pathNetworkProxyTest}[name]
 		return do(http.MethodPost, path, args)
-	case "studio_account_switch":
-		return do(http.MethodPost, pathAccountsSwitch, args)
-	case "studio_account_meta":
-		return do(http.MethodPost, pathAccountsMeta, args)
-	case "studio_quota_refresh":
-		return do(http.MethodPost, pathAccountsQuotaRefresh, args)
-	case "studio_settings":
-		return do(http.MethodPost, pathSettings, args)
-	case "studio_models_official":
-		return do(http.MethodPost, pathModelsOfficial, args)
-	case "studio_models_compression":
-		return do(http.MethodPost, pathModelsCompression, args)
-	case "studio_hud_tune":
-		return do(http.MethodPost, pathHUDTune, args)
-	case "studio_issue_draft":
-		return do(http.MethodPost, pathIssuesDraft, args)
 	default:
 		if env, ok := executeMCPThemeTool(ctx, client, name, args); ok {
 			return env, true
 		}
-		return executeMCPBrowserTool(ctx, client, name, args)
+		if env, ok := executeMCPBrowserTool(ctx, client, name, args); ok {
+			return env, true
+		}
+		return executeMCPExtendedTool(ctx, client, name, args)
 	}
 }
 

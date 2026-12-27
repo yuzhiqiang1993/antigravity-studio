@@ -20,6 +20,14 @@ func (s *StudioService) control() *controlplane.Service {
 		OAuth: &s.controlOAuth, Tasks: &s.lifecycle, GatewayPort: s.gatewayPort,
 		GatewayRunning: func() bool { return s.proxyServer != nil && s.proxyServer.IsRunning() },
 		UpdateConfig:   s.updateConfig,
+		AfterGeneralPatch: func(pricingChanged, retentionChanged bool) {
+			if pricingChanged && s.proxyServer != nil {
+				_, _ = s.pricing.Reload()
+			}
+			if retentionChanged {
+				s.usageReports().Prune()
+			}
+		},
 		SaveAccountProxy: func(id string, cfg *model.AccountProxyConfig, before *model.AccountInfo) error {
 			return s.accounts().UpdateAccountProxyConfigIfCurrent(id, cfg, before)
 		},
@@ -176,8 +184,20 @@ type ControlSubagentPolicyInput = controlplane.SubagentPolicyInput
 // ControlGuardianPolicyInput 覆盖工具审查模型策略。
 type ControlGuardianPolicyInput = controlplane.GuardianPolicyInput
 
-// ControlCompressionInput 只改压缩阈值，其余策略字段保持原值。
+// ControlCompressionInput 调整压缩开关、工作上限和 token 阈值。
 type ControlCompressionInput = controlplane.CompressionInput
+
+// ControlTraySettingsInput 局部更新托盘标题配置。
+type ControlTraySettingsInput = controlplane.TraySettingsInput
+
+// ControlHostLaunchArgsInput 设置或清除宿主自定义启动参数。
+type ControlHostLaunchArgsInput = controlplane.HostLaunchArgsInput
+
+// ControlHostLaunchExclusionsInput 设置宿主启动可移除自动注入项白名单。
+type ControlHostLaunchExclusionsInput = controlplane.HostLaunchExclusionsInput
+
+// ControlGeneralSettingsInput 局部更新通用、外观、托盘、通知、日志、性能与启动设置。
+type ControlGeneralSettingsInput = controlplane.GeneralSettingsInput
 
 // ApplyControlAccountProxy 设置或清除账号专属代理，响应不含代理密码。
 func ApplyControlAccountProxy(s *StudioService, in ControlAccountProxyInput) (model.ControlAccountSummary, error) {
@@ -267,9 +287,27 @@ func ApplyControlCatalogSource(s *StudioService, host, account string, clearAcco
 	return controlplane.ApplyCatalogSource(s.control(), host, account, clearAccount)
 }
 
-// ApplyControlAccountMeta 更新主号、置顶、标签、备注或 Ultra 档位。
-func ApplyControlAccountMeta(s *StudioService, target string, primary, pin *bool, tags *[]string, note *string, tier *string) (model.ControlAccountSummary, error) {
-	return controlplane.ApplyAccountMeta(s.control(), target, primary, pin, tags, note, tier)
+// ApplyControlAccountMeta 更新主号、置顶、手动禁用、标签、备注或 Ultra 档位。
+func ApplyControlAccountMeta(s *StudioService, target string, primary, pin, disabled *bool, tags *[]string, note *string, tier *string) (model.ControlAccountSummary, error) {
+	return controlplane.ApplyAccountMeta(s.control(), target, primary, pin, disabled, tags, note, tier)
+}
+
+// ApplyControlGeneralSettings 局部更新通用、外观动效、托盘、通知、更新偏好、日志、性能与宿主启动配置。
+func ApplyControlGeneralSettings(s *StudioService, in ControlGeneralSettingsInput) error {
+	return controlplane.ApplyGeneralSettings(s.control(), in)
+}
+
+// ApplyControlSingleBYOKModel 局部更新单个已保存 BYOK 绑定的元信息、上下文上限、能力与思考档位。
+func ApplyControlSingleBYOKModel(s *StudioService, req model.ControlBYOKModelUpdateRequest) (model.ControlBYOKModelSummary, error) {
+	return controlplane.ApplySingleBYOKModel(s.control(), req)
+}
+
+// ControlPoolQuota 返回脱敏的账号池双池聚合余量摘要（不含其他成员身份或凭据）。
+func ControlPoolQuota(s *StudioService) *model.ComposerHUDPoolQuota {
+	if s == nil {
+		return nil
+	}
+	return DesktopPoolQuota(s)
 }
 
 // ApplyControlHUDModel 设置提示词优化模型。

@@ -135,6 +135,9 @@ func buildControlBYOKProvider(
 	if baseURL := strings.TrimSpace(req.BaseURL); baseURL != "" {
 		provider.BaseURL = strings.TrimRight(baseURL, "/")
 	}
+	if err := applyControlProviderOptions(&provider, req); err != nil {
+		return model.Provider{}, err
+	}
 	if err := validateControlProviderProtocol(provider.Protocol); err != nil {
 		return model.Provider{}, err
 	}
@@ -303,7 +306,9 @@ func buildSingleBYOKBinding(
 			Confidence: "exact",
 		}
 	}
-	if binding.ProviderVendor == "" {
+	if vendor := strings.TrimSpace(input.Vendor); vendor != "" {
+		binding.ProviderVendor = vendor
+	} else if binding.ProviderVendor == "" {
 		if disc != nil && strings.TrimSpace(disc.Vendor) != "" {
 			binding.ProviderVendor = strings.TrimSpace(disc.Vendor)
 		} else {
@@ -322,7 +327,7 @@ func buildSingleBYOKBinding(
 	if len(binding.Capabilities.Roles) == 0 {
 		binding.Capabilities.Roles = []model.ModelRole{model.ModelRoleAgent}
 	}
-	applyBYOKCapabilitiesAndLimits(&binding, disc, input)
+	applyBYOKCapabilitiesAndLimits(&binding, provider.Protocol, disc, input)
 	if input.Enabled != nil {
 		binding.Enabled = *input.Enabled
 	} else if prev.BindingID == "" {
@@ -333,6 +338,7 @@ func buildSingleBYOKBinding(
 
 func applyBYOKCapabilitiesAndLimits(
 	binding *model.ProviderModelBinding,
+	protocol model.ProviderProtocol,
 	disc *model.DiscoveredModelInfo,
 	input model.ControlBYOKModelInput,
 ) {
@@ -342,8 +348,8 @@ func applyBYOKCapabilitiesAndLimits(
 		} else if binding.BindingID != "" {
 			binding.Capabilities.Tools = true
 		}
-		if disc.SupportsVision != nil && *disc.SupportsVision && !slices.Contains(binding.Capabilities.InputModalities, model.ModelModalityImage) {
-			binding.Capabilities.InputModalities = append(binding.Capabilities.InputModalities, model.ModelModalityImage)
+		if disc.SupportsVision != nil && *disc.SupportsVision {
+			setBindingVision(&binding.Capabilities, true)
 		}
 		if disc.SupportsReasoning != nil {
 			supported := *disc.SupportsReasoning
@@ -367,18 +373,43 @@ func applyBYOKCapabilitiesAndLimits(
 		binding.Capabilities.Tools = *input.Tools
 	}
 	if input.Vision != nil {
-		if *input.Vision && !slices.Contains(binding.Capabilities.InputModalities, model.ModelModalityImage) {
-			binding.Capabilities.InputModalities = append(binding.Capabilities.InputModalities, model.ModelModalityImage)
-		}
+		setBindingVision(&binding.Capabilities, *input.Vision)
 	}
 	if input.Reasoning != nil {
 		supported := *input.Reasoning
 		binding.Capabilities.Reasoning.Supported = &supported
+		if !supported {
+			binding.Capabilities.Reasoning.Levels = nil
+			binding.Capabilities.Reasoning.ThinkingBudget = nil
+			binding.Capabilities.Reasoning.MinThinkingBudget = nil
+		}
+	}
+	if len(input.ReasoningLevels) > 0 {
+		_ = applyReasoningLevels(binding, protocol, input.ReasoningLevels)
+	}
+	if input.ThinkingBudget != nil {
+		if *input.ThinkingBudget <= 0 {
+			binding.Capabilities.Reasoning.ThinkingBudget = nil
+		} else {
+			binding.Capabilities.Reasoning.ThinkingBudget = new(*input.ThinkingBudget)
+		}
+	}
+	if input.MinThinkingBudget != nil {
+		if *input.MinThinkingBudget <= 0 {
+			binding.Capabilities.Reasoning.MinThinkingBudget = nil
+		} else {
+			binding.Capabilities.Reasoning.MinThinkingBudget = new(*input.MinThinkingBudget)
+		}
+	}
+	if input.ShowFast != nil {
+		binding.ShowFast = *input.ShowFast && binding.CanOfferFast(protocol)
 	}
 	if input.ContextWindow != nil && *input.ContextWindow > 0 {
 		v := *input.ContextWindow
 		binding.TokenLimits.ContextWindow = &v
+		binding.TokenLimits.InputTokenLimit = &v
 		binding.TokenLimits.ContextWindowSource = model.TokenLimitSourceConfigured
+		binding.TokenLimits.InputTokenLimitSource = model.TokenLimitSourceConfigured
 	}
 	if input.OutputLimit != nil && *input.OutputLimit > 0 {
 		v := *input.OutputLimit

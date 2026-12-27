@@ -225,6 +225,7 @@ func (c *cliContext) cmdThemeApply(args []string) int {
 	themeID := fs.String("theme-id", "", "指定主题变体 ID")
 	wallpaper := fs.String("wallpaper", "", "壁纸开关: on | off")
 	opacity := fs.Float64("opacity", -1, "壁纸不透明度 (0.05..1.0)")
+	discover := fs.Bool("discover-app-plugins", false, "是否发现 ~/.gemini/config/plugins 中的宿主主题插件")
 	if err := fs.Parse(args); err != nil {
 		return c.emitFlagError(err)
 	}
@@ -262,6 +263,11 @@ func (c *cliContext) cmdThemeApply(args []string) int {
 		op := *opacity
 		req.WallpaperOpacity = &op
 	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "discover-app-plugins" {
+			req.DiscoverAppPlugins = discover
+		}
+	})
 	return postAndEmit(c, pathThemesApply, req)
 }
 

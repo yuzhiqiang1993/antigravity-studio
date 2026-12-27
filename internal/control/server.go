@@ -269,7 +269,43 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("POST "+pathBrowserOpen, s.handleBrowserOpen)
 	mux.HandleFunc("POST "+pathBrowserRoot, s.handleBrowserRootSet)
 	mux.HandleFunc("POST "+pathBrowserLaunchURLs, s.handleBrowserLaunchURLsSet)
+
+	s.registerExtendedRoutes(mux)
 	return mux
+}
+
+func (s *Server) registerExtendedRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET "+pathAccountsTags, s.handleAccountTagsGet)
+	mux.HandleFunc("POST "+pathAccountsTags, s.handleAccountTagsSet)
+	mux.HandleFunc("POST "+pathAccountsSyncHost, s.handleAccountSyncHost)
+	mux.HandleFunc("POST "+pathAccountsCleanInvalid, s.handleAccountCleanInvalid)
+	mux.HandleFunc("GET "+pathHostsLaunchPreview, s.handleHostLaunchPreview)
+	mux.HandleFunc("POST "+pathHostsMigrateEnv, s.handleHostMigrateEnv)
+	mux.HandleFunc("POST "+pathModelsSync, s.handleModelsSync)
+	mux.HandleFunc("POST "+pathBYOKModelUpdate, s.handleBYOKModelUpdate)
+	mux.HandleFunc("POST "+pathBYOKModelRemove, s.handleBYOKModelRemove)
+	mux.HandleFunc("GET "+pathPricing, s.handlePricingGet)
+	mux.HandleFunc("POST "+pathPricing, s.handlePricingSet)
+	mux.HandleFunc("GET "+pathNetworkStatus, s.handleNetworkStatus)
+	mux.HandleFunc("POST "+pathNetworkGatewayPort, s.handleGatewayPortSet)
+	mux.HandleFunc("GET "+pathNetworkNodeCheck, s.handleNodeCheckGet)
+	mux.HandleFunc("POST "+pathNetworkNodeCheck, s.handleNodeCheckPost)
+	mux.HandleFunc("GET "+pathSync, s.handleSyncStatus)
+	mux.HandleFunc("POST "+pathSyncScope, s.handleSyncScope)
+	mux.HandleFunc("POST "+pathSyncTarget, s.handleSyncTarget)
+	mux.HandleFunc("POST "+pathSyncExecute, s.handleSyncExecute)
+	mux.HandleFunc("GET "+pathUsageQuotaValue, s.handleUsageQuotaValue)
+	mux.HandleFunc("GET "+pathUsageLatency, s.handleUsageLatency)
+	mux.HandleFunc("GET "+pathSessionSubagents, s.handleSessionSubagents)
+	mux.HandleFunc("POST "+pathSessionGenerateTitle, s.handleSessionGenerateTitle)
+	mux.HandleFunc("POST "+pathSessionMove, s.handleSessionMove)
+	mux.HandleFunc("POST "+pathSessionDelete, s.handleSessionDelete)
+	mux.HandleFunc("POST "+pathSessionWorkspaceImport, s.handleSessionWorkspaceImport)
+	mux.HandleFunc("GET "+pathAnnouncements, s.handleAnnouncements)
+	mux.HandleFunc("POST "+pathUpdates, s.handleUpdates)
+	mux.HandleFunc("POST "+pathActivityClear, s.handleActivityClear)
+	mux.HandleFunc("GET "+pathSystemPerformance, s.handleSystemPerformance)
+	mux.HandleFunc("POST "+pathSystemPerformance, s.handleSystemPerformance)
 }
 
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
