@@ -201,7 +201,7 @@ func (v *page) cardActions(e *entry, compact bool, result ui.Reader[operation], 
 	})
 }
 
-type browserStatus struct{ name, running string }
+type browserStatus struct{ name, browser, running string }
 type browserCounts struct{ managed, running int }
 
 func (v *page) browserFor(id string) browserStatus {
@@ -215,7 +215,7 @@ func (v *page) browserFor(id string) browserStatus {
 	return browserStatus{name: v.T("browserPendingTarget")}
 }
 
-// 仅取显示名称和已运行的托管环境 ID，启动目标仍由服务端按账号绑定解析。
+// 仅取显示名称、底层浏览器名和已运行的托管环境 ID，启动目标仍由服务端按账号绑定解析。
 func (v *page) loadBrowsers() {
 	svc, private := v.Svc, v.Private
 	var states map[string]browserStatus
@@ -226,9 +226,9 @@ func (v *page) loadBrowsers() {
 		counts.managed = len(env.ManagedProfiles)
 		profiles := make(map[string]browserStatus)
 		for _, b := range env.ManagedProfiles {
-			info := browserStatus{name: b.Name}
+			info := browserStatus{name: b.Name, browser: b.BrowserName}
 			if private {
-				info.name = managed
+				info.name, info.browser = managed, ""
 			}
 			if b.IsRunning {
 				counts.running++

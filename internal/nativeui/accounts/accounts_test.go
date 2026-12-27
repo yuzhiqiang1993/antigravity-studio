@@ -270,3 +270,59 @@ func TestDisabledBucketAndResetOrdering(t *testing.T) {
 		}
 	}
 }
+
+func TestCardMenuLayoutAndActions(t *testing.T) {
+	tt, v := isolatedView(t, false, "zh-CN")
+	d := v.data.Peek()
+	if d == nil || len(d.accounts) == 0 {
+		t.Fatal("缺少测试账号")
+	}
+	target := d.accounts[0]
+	v.browsers.Set(map[string]browserStatus{
+		target.ID: {name: "profile-main", browser: "Google Chrome", running: "prof-1"},
+	})
+	tt.Advance(time.Second)
+
+	if err := tt.RightClick(v.Mask(target.Profile.Email)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+
+	findBox := func(key string) ui.Rect {
+		t.Helper()
+		b, ok := tt.Find(v.T(key))
+		if !ok || b.W < 40 || b.H < 20 {
+			t.Fatalf("菜单项 %s 未正常渲染: ok=%v box=%+v", key, ok, b)
+		}
+		return b
+	}
+	findBox("accountsBrowserReauth")
+	pinBox := findBox("accountsPinAccount")
+	browserBox := findBox("browserActionOpenBrowser")
+	findBox("browserActionCloseBrowser")
+	availBox := findBox("accountsCheckAvailabilityMenuLabel")
+	wakeBox := findBox("accountsWakeMenuLabel")
+	findBox("accountsDeleteThisTooltip")
+
+	if diff := pinBox.X - availBox.X; diff < -1 || diff > 1 {
+		t.Errorf("左列上下锚线未对齐: pin.X=%.1f avail.X=%.1f", pinBox.X, availBox.X)
+	}
+	if diff := browserBox.X - wakeBox.X; diff < -1 || diff > 1 {
+		t.Errorf("右列上下锚线未对齐: browser.X=%.1f wake.X=%.1f", browserBox.X, wakeBox.X)
+	}
+	// 矮窗口（700px）中段滚动后仍可点击底部诊断操作。
+	tt.Scroll(ui.Point{X: availBox.X + availBox.W/2, Y: availBox.Y + availBox.H/2}, 0, 120)
+	tt.Advance(200 * time.Millisecond)
+	if err := tt.Click(v.T("accountsAnomalyViewDetails")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	if v.dialog.Peek() == nil || !tt.HasText(v.T("accountsAnomalyRefreshAccount")) {
+		t.Fatal("点击查看详情未打开额度诊断弹窗")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(300 * time.Millisecond)
+	if u := tt.Untracked(); len(u) != 0 {
+		t.Fatalf("未绑定的响应式读取 %v", u)
+	}
+}
