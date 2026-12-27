@@ -37,6 +37,11 @@ type CommunityRegistryRecord struct {
 	PrimaryBase  string
 	FallbackBase string
 	DefaultCover string
+	// 仅在服务准备预览和安装时注入。缓存读出的字节同样需要校验。
+	ArchiveCache interface {
+		Load(limit int64) []byte
+		Save(data []byte)
+	} `json:"-"`
 }
 
 type rawCommunityAuthor struct {
@@ -261,7 +266,7 @@ func DownloadAndInstallCommunityTheme(
 	rec CommunityRegistryRecord,
 	hostLocale string,
 ) (model.ThemePackActionResult, error) {
-	tmpArchive, cleanup, err := downloadVerifiedCommunityArchive(ctx, transport, rec.Item)
+	tmpArchive, cleanup, err := downloadVerifiedCommunityArchive(ctx, transport, rec)
 	if err != nil {
 		return model.ThemePackActionResult{}, err
 	}
@@ -285,7 +290,7 @@ func DownloadAndPreviewCommunityTheme(
 	rec CommunityRegistryRecord,
 	targetLocale string,
 ) (model.EditableThemePack, error) {
-	tmpArchive, cleanupArchive, err := downloadVerifiedCommunityArchive(ctx, transport, rec.Item)
+	tmpArchive, cleanupArchive, err := downloadVerifiedCommunityArchive(ctx, transport, rec)
 	if err != nil {
 		return model.EditableThemePack{}, err
 	}
@@ -329,8 +334,9 @@ func DownloadAndPreviewCommunityTheme(
 func downloadVerifiedCommunityArchive(
 	ctx context.Context,
 	transport http.RoundTripper,
-	item model.CommunityThemeItem,
+	rec CommunityRegistryRecord,
 ) (string, func(), error) {
+	item := rec.Item
 	expectedHash := strings.ToLower(strings.TrimSpace(item.SHA256))
 	if !isValidSHA256Hex(expectedHash) {
 		return "", nil, fmt.Errorf("社区主题 %q 缺少有效的 SHA-256 校验值，已拒绝下载", item.ID)
@@ -343,7 +349,7 @@ func downloadVerifiedCommunityArchive(
 	reqCtx, cancel := withDefaultTimeout(ctx, communityDownloadTimeout)
 	defer cancel()
 
-	data, _, hashMismatch, err := fetchVerifiedFromMirrors(reqCtx, transport, urls, MaxArchiveTotalBytes, expectedHash)
+	data, hashMismatch, err := verifiedArchiveBytes(reqCtx, transport, urls, expectedHash, rec)
 	if err != nil {
 		if hashMismatch {
 			return "", nil, fmt.Errorf("社区主题 %q 校验失败（SHA-256 不匹配，镜像可能尚未同步最新版本）", item.ID)

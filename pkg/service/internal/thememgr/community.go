@@ -67,6 +67,7 @@ func (s *Service) InstallCommunityTheme(themeID string) (model.ThemePackActionRe
 	if err != nil {
 		return model.ThemePackActionResult{}, err
 	}
+	rec.ArchiveCache = s.themeCacheFile(rec.Item.ID, ".agtheme")
 	res, err := themes.DownloadAndInstallCommunityTheme(
 		s.opContext(),
 		s.HTTPTransport,
@@ -140,6 +141,12 @@ func (s *Service) findInstalledCommunityPack(item model.CommunityThemeItem) (mod
 
 func (s *Service) resolveCommunityRecord(cleanID string) (themes.CommunityRegistryRecord, error) {
 	studioLocale := s.studioLocaleTag()
+	// 预览只需要版本和地址，不为每次点击重新拉取互动统计。
+	if cache, ok := readFreshCommunityCache(communityRegistryCacheKey(studioLocale)); ok {
+		if rec, found := cache.records[cleanID]; found {
+			return rec, nil
+		}
+	}
 	_, records, err := s.loadCommunityRegistry(false, studioLocale)
 	if rec, ok := records[cleanID]; ok {
 		return rec, nil

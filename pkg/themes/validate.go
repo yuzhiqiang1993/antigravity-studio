@@ -2,10 +2,12 @@ package themes
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,7 +28,7 @@ const (
 
 var (
 	packIDPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
-	unsafeSVGAttrRef  = regexp.MustCompile(`(?i)\b(?:https?:|//|javascript:|vbscript:|data\s*:\s*text/html|file:)`)
+	unsafeSVGAttrRef  = regexp.MustCompile(`(?i)//|\b(?:https?:|javascript:|vbscript:|data\s*:\s*text/html|file:)`)
 	unsafeSVGStyleURL = regexp.MustCompile(`(?i)url\s*\(\s*['"]?\s*(?:https?:|//|javascript:|data\s*:\s*text/html|file:)`)
 )
 
@@ -297,6 +299,12 @@ func ValidateSVGBytes(data []byte) error {
 				if strings.HasPrefix(attrName, "on") {
 					return fmt.Errorf("SVG 禁止包含内联事件属性 %q", attr.Name.Local)
 				}
+				if name == "image" && attrName == "href" && strings.HasPrefix(strings.ToLower(strings.TrimSpace(attr.Value)), "data:") {
+					if !validEmbeddedBitmap(strings.TrimSpace(attr.Value)) {
+						return errors.New("SVG 内嵌图片格式或内容无效")
+					}
+					continue
+				}
 				if unsafeSVGAttrRef.MatchString(attr.Value) {
 					return fmt.Errorf("SVG 属性 %q 包含外部或脚本引用", attr.Name.Local)
 				}
@@ -315,6 +323,35 @@ func ValidateSVGBytes(data []byte) error {
 		return errors.New("SVG 缺少根元素")
 	}
 	return nil
+}
+
+// Base64 中的连续斜杠不是外链。只对已核对类型和文件头的内嵌位图跳过 URL 扫描。
+func validEmbeddedBitmap(value string) bool {
+	header, payload, ok := strings.Cut(value, ",")
+	if !ok {
+		return false
+	}
+	payload, err := url.PathUnescape(payload)
+	if err != nil {
+		return false
+	}
+	data, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(payload, "="))
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(header) {
+	case "data:image/png;base64":
+		return validateRasterMagic(".png", data) == nil
+	case "data:image/jpeg;base64", "data:image/jpg;base64":
+		return validateRasterMagic(".jpg", data) == nil
+	case "data:image/webp;base64":
+		return validateRasterMagic(".webp", data) == nil
+	case "data:image/avif;base64":
+		return len(data) >= 12 && string(data[4:12]) == "ftypavif"
+	case "data:image/gif;base64":
+		return len(data) >= 6 && (string(data[:6]) == "GIF87a" || string(data[:6]) == "GIF89a")
+	}
+	return false
 }
 
 func validateRasterMagic(ext string, data []byte) error {

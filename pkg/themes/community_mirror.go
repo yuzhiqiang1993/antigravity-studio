@@ -240,6 +240,19 @@ func pickFresherRegistryOutcome(fresh, cdn *registryFetchOutcome) *registryFetch
 	return fresh
 }
 
+func verifiedArchiveBytes(ctx context.Context, transport http.RoundTripper, urls []string, expectedHash string, rec CommunityRegistryRecord) ([]byte, bool, error) {
+	if rec.ArchiveCache != nil {
+		if data := rec.ArchiveCache.Load(MaxArchiveTotalBytes); len(data) != 0 && fmt.Sprintf("%x", sha256.Sum256(data)) == expectedHash {
+			return data, false, nil
+		}
+	}
+	data, _, mismatch, err := fetchVerifiedFromMirrors(ctx, transport, urls, MaxArchiveTotalBytes, expectedHash)
+	if err == nil && rec.ArchiveCache != nil {
+		rec.ArchiveCache.Save(data)
+	}
+	return data, mismatch, err
+}
+
 // fetchVerifiedFromMirrors 逐个尝试镜像下载归档并当场校验 SHA-256；
 // 若某镜像因 CDN 边缘缓存滞后返回旧文件（HTTP 200 但哈希不匹配），自动切至下一个镜像继续尝试。
 func fetchVerifiedFromMirrors(

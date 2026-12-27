@@ -47,6 +47,43 @@ func buildRegistryCandidateURLs(rawBases []string, forceRefresh bool) ([]string,
 	return bases, urls
 }
 
+// FetchCommunityCover 只读索引指定的封面。主镜像的内容无效时也继续尝试备用镜像。
+func FetchCommunityCover(ctx context.Context, transport http.RoundTripper, item model.CommunityThemeItem) ([]byte, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	client := &http.Client{Transport: transport}
+	urls := collectCandidateURLs(item.CoverURL, item.CoverFallback)
+	lastErr := errors.New("社区主题缺少封面地址")
+	for i, target := range urls {
+		u, _ := url.Parse(target)
+		ext := strings.ToLower(path.Ext(u.Path))
+		// 封面文件名通常跨版本不变。给未签名的地址附加版本，避免旧 CDN 响应写入新缓存。
+		if u.RawQuery == "" && isValidSHA256Hex(item.SHA256) {
+			u.RawQuery = "v=" + item.SHA256[:16]
+			target = u.String()
+		}
+		limit, mime, err := wallpaperFormatLimit(ext)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		attempt, stop := mirrorAttemptContext(ctx, len(urls)-i)
+		data, err := fetchSingleURL(attempt, client, target, limit)
+		stop()
+		if err == nil {
+			_, err = ValidateWallpaperBytes(ext, data)
+		}
+		if err == nil {
+			return data, mime, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return nil, "", lastErr
+}
+
 func fetchFromMirrorsWithOptions(
 	ctx context.Context,
 	transport http.RoundTripper,

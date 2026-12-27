@@ -277,6 +277,9 @@ func TestThemeManagerCommunityCatalogInstallAndPreview(t *testing.T) {
 		t.Fatalf("InstallCommunityTheme failed: %v", err)
 	}
 	hitsAfterInstall := archiveHits
+	if hitsAfterInstall != 1 {
+		t.Fatalf("安装未复用预览已校验的归档: %d 次下载", hitsAfterInstall)
+	}
 	if localPreview, err := mgr.PreviewCommunityTheme("cloud-garden"); err != nil || localPreview.Source != model.ThemeSourceCommunity || !localPreview.ReadOnly {
 		t.Fatalf("installed local PreviewCommunityTheme failed: %+v err=%v", localPreview, err)
 	}
@@ -1232,4 +1235,71 @@ func TestOctopusThemeResolveSyncsHostContrastOpacity(t *testing.T) {
 	}
 	octopus.Resolve(paths, "")
 	checkState(0.8, "--ag-col-half:384px")
+}
+
+func TestCommunityCoversReuseAndUpdate(t *testing.T) {
+	var version, hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/registry.json":
+			hash := strings.Repeat("a", 64)
+			if version.Load() != 0 {
+				hash = strings.Repeat("b", 64)
+			}
+			_, _ = w.Write([]byte(`{"schema_version":2,"themes":[
+				{"id":"dawn","name":"dawn","has_wallpaper":true,"cover_path":"dawn.svg","archive_path":"dawn.agtheme","sha256":"` + hash + `"},
+				{"id":"dusk","name":"dusk","has_wallpaper":true,"cover_path":"dusk.svg","archive_path":"dusk.agtheme","sha256":"` + strings.Repeat("c", 64) + `"}]}`))
+		case "/dawn.svg", "/dusk.svg":
+			hits.Add(1)
+			if version.Load() == 2 {
+				t.Error("离线目录不应下载已缓存的封面")
+			}
+			fill := "red"
+			if r.URL.Path == "/dawn.svg" && version.Load() == 1 {
+				fill = "blue"
+			}
+			_, _ = w.Write([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><rect fill="` + fill + `" width="20" height="20"/></svg>`))
+		default:
+			t.Errorf("浏览封面不应请求 %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv(themes.EnvCommunityRegistryBaseURL, srv.URL)
+	t.Setenv(themes.EnvStudioAPIBaseURL, "off")
+	mgr := &thememgr.Service{Paths: store.NewAppDataPaths(t.TempDir()), HTTPTransport: srv.Client().Transport}
+	read := func(cat model.CommunityThemeCatalog) []string {
+		t.Helper()
+		if len(cat.Themes) != 2 {
+			t.Fatalf("目录错误 %v", cat.Error)
+		}
+		var pics []string
+		for _, it := range cat.Themes {
+			data, err := mgr.CommunityThemeCover(t.Context(), it.ID, it.SHA256)
+			if err != nil || !strings.HasPrefix(data, "data:image/svg+xml;base64,") {
+				t.Fatalf("加载封面失败 %v", err)
+			}
+			pics = append(pics, data)
+		}
+		return pics
+	}
+	first := read(mgr.ListCommunityThemes(false))
+	read(mgr.ListCommunityThemes(true))
+	if hits.Load() != 2 {
+		t.Fatalf("刷新未变化的目录不应重下封面：%d", hits.Load())
+	}
+	version.Store(1)
+	cat := mgr.ListCommunityThemes(true)
+	next := read(cat)
+	if hits.Load() != 3 || first[0] == next[0] || first[1] != next[1] {
+		t.Fatalf("只应更新已变化的封面：%d", hits.Load())
+	}
+	version.Store(2)
+	for i := range cat.Themes {
+		cat.Themes[i].CoverURL = ""
+	}
+	read(cat)
+	if hits.Load() != 3 {
+		t.Fatalf("离线复用失败：%d", hits.Load())
+	}
 }
