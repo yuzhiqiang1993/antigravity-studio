@@ -187,7 +187,7 @@ func (s *Service) ProxyCatalogUpdated(rawBody, accountID string) {
 		s.EmitHealth()
 	}
 
-	if s.QueueQuota != nil && s.Accounts != nil && len(models) > 0 {
+	if s.QueueQuota != nil && s.Accounts != nil && len(models) > 0 && !s.Accounts.IsAccountDisabled(accountID) {
 		snap, ok := s.Accounts.GetQuotaSnapshot(accountID)
 		if !ok || hasMissingVisibleCatalogModel(models, snap) {
 			s.QueueQuota([]string{accountID}, time.Now().Add(-30*time.Second))
@@ -210,7 +210,7 @@ func (s *Service) HostBuildUpdated(version, buildCL string) {
 	accounts := s.Accounts.AccountsSnapshotReadOnly()
 	var targetIDs []string
 	for _, acc := range accounts {
-		if acc.ID == "" || acc.Status == model.AccountStatusError || acc.Status == model.AccountStatusExpired {
+		if acc.Disabled || acc.ID == "" || acc.Status == model.AccountStatusError || acc.Status == model.AccountStatusExpired {
 			continue
 		}
 		snap, ok := s.Accounts.GetQuotaSnapshot(acc.ID)

@@ -59,6 +59,13 @@ func TestAccountCheckLocalModelAndRealWindows(t *testing.T) {
 	if len(check(env).Windows) != 2 || !strings.Contains(strings.Join(env.Warnings, ""), "未超过调度门槛 1%") {
 		t.Fatal("真实周余量等于门槛时应提醒")
 	}
+	if err := h.accountStore.SetAccountDisabled("a", true); err != nil {
+		t.Fatal(err)
+	}
+	out = check(h.mcpResult(t, "studio_account_check", `{"target":"a","model":"gemini-4-argon-high"}`))
+	if !out.Disabled || !out.ExcludedFromPool || !out.HasUsableCredential || out.ModelSupported == nil || !*out.ModelSupported {
+		t.Fatal("手动禁用、手动排除、凭据与模型权限应独立展示")
+	}
 	if err := h.configStore.Update(func(cfg *model.AppConfig) error { cfg.AccountPoolRelayConfig.Enabled = false; return nil }); err != nil {
 		t.Fatal(err)
 	}

@@ -85,6 +85,7 @@ func (s *Service) selectOfficialAccount(
 		}
 	}
 
+	baseAccounts = slices.DeleteFunc(baseAccounts, func(a model.AccountInfo) bool { return a.Disabled })
 	if len(baseAccounts) == 0 {
 		return accountSelection{quotas: quotas, hostAccountEmail: hostEmail}
 	}
@@ -119,7 +120,7 @@ func (s *Service) selectViaPool(
 	}
 
 	freshAcc, ok := s.freshAccount(ctx, *decision.SelectedAccount)
-	if !ok {
+	if !ok || decision.ReasonCode != model.ReasonPoolDisabledUseHost && s.Accounts.IsAccountDisabled(freshAcc.ID) {
 		s.releaseReservation(takeReservation(decision))
 		return accountSelection{
 			quotas:           quotas,

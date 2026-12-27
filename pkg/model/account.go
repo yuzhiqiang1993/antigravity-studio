@@ -120,6 +120,7 @@ type AccountInfo struct {
 	Profile          AccountProfile      `json:"profile"`
 	Tokens           OAuthTokens         `json:"tokens"`
 	IsActive         bool                `json:"is_active"`
+	Disabled         bool                `json:"disabled,omitempty"` // 本机手动禁用，独立于凭据状态和调度排除名单。
 	IsPinned         bool                `json:"is_pinned"`
 	SortOrder        int                 `json:"sort_order"`
 	Status           AccountStatus       `json:"status"` // ACTIVE, STANDBY, EXPIRED, ERROR

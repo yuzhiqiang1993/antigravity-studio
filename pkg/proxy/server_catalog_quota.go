@@ -82,7 +82,7 @@ func resolveRelayModelQuotaOverride(
 	)
 
 	for _, acc := range accounts {
-		if excludedAccounts[acc.ID] {
+		if acc.Disabled || excludedAccounts[acc.ID] {
 			continue
 		}
 		snap, hasSnap := quotas[acc.ID]

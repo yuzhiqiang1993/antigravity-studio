@@ -42,6 +42,7 @@ type Service struct {
 	UserAgent             func() string
 	GatewayPort           func() int
 	EnforceRelay          func()
+	RefreshScheduling     func()
 	HostChanged           func()
 	Notify                func(string)
 	OpenBrowserURL        func(ctx context.Context, targetURL string, accountID string, override *model.BrowserLaunchTarget) (model.ExternalURLOpenResult, error)

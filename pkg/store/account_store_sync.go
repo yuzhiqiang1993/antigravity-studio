@@ -189,6 +189,7 @@ func buildNewSyncedAccount(existing []model.AccountInfo, incoming model.AccountI
 	acc := SnapshotAccount(incoming)
 	acc.ID = ensureUniqueAccountID(existing, acc.ID)
 	acc.IsActive = false
+	acc.Disabled = false
 	acc.CloudCodeProjectID = ""
 	acc.Tokens.AICodeScope = ""
 	acc.Tokens.AccessToken = ""

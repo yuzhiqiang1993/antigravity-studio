@@ -127,7 +127,7 @@ func (s *Service) commitSignIn(acc *model.AccountInfo) (*model.AccountInfo, erro
 // 避免账号卡片停留在“配额未知”直到下一次定时轮询。
 // 异步执行：不拖慢登录返回；失败只记日志，不影响账号入池。
 func (s *Service) RefreshAfterSignIn(acc *model.AccountInfo) {
-	if acc == nil || s.Quotas == nil {
+	if acc == nil || acc.Disabled || s.Quotas == nil {
 		return
 	}
 	accountID := acc.ID

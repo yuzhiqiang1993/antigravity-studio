@@ -33,6 +33,18 @@ func (v *page) applyUltra(e *entry, tier model.UltraTier) {
 	})
 }
 
+func (v *page) setDisabled(e *entry, disabled bool) {
+	svc, id := v.Svc, e.ID
+	apply := func() {
+		v.Do("disabled:"+id, func() error { return svc.SetAccountDisabled(id, disabled) }, v.reload)
+	}
+	if disabled {
+		v.Confirm(v.T("accountsDisabledDisable"), v.Mask(e.Profile.Email)+"\n\n"+v.T("accountsDisabledConfirm"), apply)
+		return
+	}
+	apply()
+}
+
 func (v *page) remove(e *entry) {
 	svc, id := v.Svc, e.ID
 	title, label := v.T("accountsDeleteConfirmTitle"), v.T("accountsDeleteConfirmBtn")

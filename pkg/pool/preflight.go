@@ -47,7 +47,7 @@ func (p *AccountPool) DiagnosePreflight(family, modelID string) PreflightDiagnos
 
 	var candidates []model.AccountInfo
 	for _, acc := range allAccounts {
-		if !excludedMap[acc.ID] && HasUsableCredential(acc) {
+		if !acc.Disabled && !excludedMap[acc.ID] && HasUsableCredential(acc) {
 			candidates = append(candidates, acc)
 		}
 	}

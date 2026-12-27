@@ -4,7 +4,12 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/accountmgr"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/quotas"
 )
+
+func SkipBatchQuotaRefresh(account model.AccountInfo, snap *model.AccountQuotaSnapshot) bool {
+	return quotas.SkipBatchRefresh(account, snap)
+}
 
 func (s *StudioService) accounts() *accountmgr.Service {
 	a := &accountmgr.Service{
@@ -13,6 +18,12 @@ func (s *StudioService) accounts() *accountmgr.Service {
 		HostSync: s.hostAccountSync, NewSwitchCoordinator: s.newAccountSwitchCoordinator, VisibleModels: s.visibleOfficialModels,
 		Sync: &s.syncCoord, Tasks: &s.lifecycle, Quotas: s.quotaService,
 		Window: s.window, UserAgent: s.officialUserAgentProvider, GatewayPort: s.gatewayPort, EnforceRelay: s.enforceRelayAccountCountGuard,
+		RefreshScheduling: func() {
+			if s.quotaPoller != nil {
+				s.quotaPoller.Wake()
+			}
+			s.hud.EnqueuePush(s.cdpManager, "")
+		},
 		HostChanged: func() { s.upstream().HostAccountChanged() }, Notify: s.notifyDesktop,
 		OpenBrowserURL:        s.browserManager().OpenURL,
 		SetPendingOAuthBind:   s.browserCoord.SetPendingOAuthBinding,
@@ -66,6 +77,11 @@ func (s *StudioService) DeleteAccount(id string) error {
 // SetPrimaryAccount 设为主账号
 func (s *StudioService) SetPrimaryAccount(id string) error {
 	return s.accounts().SetPrimaryAccount(id)
+}
+
+// SetAccountDisabled 设置本机账号的手动禁用状态。
+func (s *StudioService) SetAccountDisabled(id string, disabled bool) error {
+	return s.accounts().SetAccountDisabled(id, disabled)
 }
 
 // TogglePinAccount 切换账号的置顶状态
@@ -304,6 +320,10 @@ func (s *StudioService) RefreshQuotas() (map[string]model.QuotaRefreshResult, er
 // RefreshQuotasWithOptions 向 Google 官方上游拉取全部可刷新账号配额，并按需附带 TOS 服务可用性检测。
 func (s *StudioService) RefreshQuotasWithOptions(checkAvailability bool) (map[string]model.QuotaRefreshResult, error) {
 	return s.quotaService.RefreshAllWithOptions(s.operationContext(), checkAvailability)
+}
+
+func (s *StudioService) RefreshQuotaAfterWake(accountID string) (*model.QuotaRefreshResult, error) {
+	return s.quotaService.RefreshAfterWake(s.operationContext(), accountID)
 }
 
 // RefreshAccountQuota 单独向 Google 官方上游真实拉取指定账号的最新配额。

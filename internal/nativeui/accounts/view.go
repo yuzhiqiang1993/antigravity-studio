@@ -448,6 +448,9 @@ func tierCounts(d *snapshot, tab int) map[string]int {
 		}
 		counts[allTiers]++
 		counts[e.tier]++
+		if e.Disabled {
+			counts[disabledKey]++
+		}
 		if e.inPool {
 			counts[poolTier]++
 		}

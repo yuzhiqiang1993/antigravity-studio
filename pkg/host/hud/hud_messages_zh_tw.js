@@ -251,6 +251,8 @@
     cfgHideSidebar: "隱藏卡片",
     cfgContentLabel: "顯示內容",
     cfgItemPool: "帳號池",
+    hostDisabled: "已停用",
+    hostExcluded: "已排除",
     cfgItemHost: "主機帳號",
     cfgItemHostQuota: "主機額度",
     cfgFamilyLabel: "模型",

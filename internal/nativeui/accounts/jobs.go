@@ -196,7 +196,7 @@ func (d *sheet) jobForm(screen bool, results *ui.Signal[bool], accountID string)
 	svc := d.Svc
 	selected := ui.NewSet[string]()
 	for _, e := range d.visible.Peek() {
-		if (accountID == "" || e.ID == accountID) && jobEligible(e, screen) {
+		if (accountID == "" && !e.Disabled || e.ID == accountID) && jobEligible(e, screen) {
 			selected.Add(e.ID)
 		}
 	}

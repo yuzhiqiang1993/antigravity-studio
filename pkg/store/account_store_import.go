@@ -59,8 +59,10 @@ func prepareImportedAccount(accounts []model.AccountInfo, acc *model.AccountInfo
 	// 备份、宿主和 IPC 传入的 project 未经本机验证。只继承本机对同一邮箱的结果。
 	if idx >= 0 {
 		acc.ID = accounts[idx].ID
+		acc.Disabled = accounts[idx].Disabled
 		acc.CloudCodeProjectID = accounts[idx].CloudCodeProjectID
 	} else {
+		acc.Disabled = false
 		acc.CloudCodeProjectID = ""
 		if acc.ID == "" {
 			acc.ID = "acc_" + uuid.NewString()

@@ -109,6 +109,9 @@ func (r *AccountWakeRunner) Prepare(accounts []model.AccountInfo) model.AccountW
 				!account.IsSuspended() &&
 				!(account.Status == model.AccountStatusExpired && strings.TrimSpace(account.Tokens.RefreshToken) == "")
 		}
+		if account.Disabled {
+			isSelected = false
+		}
 		if isSelected {
 			selected++
 		}

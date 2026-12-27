@@ -28,6 +28,11 @@ func (s *StudioService) relay() *relay.Coordinator {
 
 func (s *StudioService) enforceRelayAccountCountGuard() { s.relay().Enforce() }
 
+// EligibleRelayMember 对脱敏后的账号判断成员资格，手动排除名单由当前配置或界面草稿决定。
+func EligibleRelayMember(account model.AccountInfo, snap *model.AccountQuotaSnapshot) bool {
+	return relay.EligibleMember(account, snap)
+}
+
 // SetRelayConfig 按读取时的配置版本更新调度策略，拒绝覆盖已提交的新配置。
 func (s *StudioService) SetRelayConfig(config model.AccountPoolRelayConfig, expectedRevision int64) error {
 	return s.relay().SetRelayConfig(config, expectedRevision)

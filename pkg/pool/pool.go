@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -74,6 +75,7 @@ type AccountPool struct {
 	// selectorMu serializes in-memory selection/binding commits with strategy resets.
 	// Store reads and host parent-session I/O must finish before taking it.
 	selectorMu            sync.Mutex
+	membershipRevision    atomic.Uint64
 	mu                    sync.RWMutex
 	accountStore          *store.AccountStore
 	configStore           *store.ConfigStore
@@ -216,7 +218,9 @@ func (p *AccountPool) GetCooldownTracker() *CooldownTracker {
 func accountIDs(accounts []model.AccountInfo) []string {
 	ids := make([]string, 0, len(accounts))
 	for i := range accounts {
-		ids = append(ids, accounts[i].ID)
+		if !accounts[i].Disabled {
+			ids = append(ids, accounts[i].ID)
+		}
 	}
 	return ids
 }
@@ -225,6 +229,34 @@ func accountIDs(accounts []model.AccountInfo) []string {
 func (p *AccountPool) GetStickySelector() *StickySessionAccountSelector {
 	selector, _ := p.selectors.Get(model.StrategyStickySession).(*StickySessionAccountSelector)
 	return selector
+}
+
+// 账号快照在锁外读取。若等待选择锁时用户改变了禁用状态，不能用旧快照重新建立绑定。
+func (p *AccountPool) lockSelectionAccounts() []model.AccountInfo {
+	for {
+		revision := p.membershipRevision.Load()
+		accounts := p.getAccountsReadOnly()
+		p.selectorMu.Lock()
+		if revision == p.membershipRevision.Load() {
+			return accounts
+		}
+		p.selectorMu.Unlock()
+	}
+}
+
+// AccountAvailabilityChanged 失效的是执行绑定，宿主身份和真实冷却仍然有效。
+func (p *AccountPool) AccountAvailabilityChanged(id string, disabled bool) {
+	p.selectorMu.Lock()
+	p.membershipRevision.Add(1)
+	if disabled {
+		if sticky := p.GetStickySelector(); sticky != nil {
+			sticky.InvalidateAccount(id)
+		}
+		p.sessionAccounts.InvalidateAccount(id)
+	}
+	p.selectorMu.Unlock()
+	p.CheckAndRestoreHostRelay()
+	p.ScheduleRuntimeStateSave()
 }
 
 // MarkCooldown 遇到 429 限流或网络异常时，将账号置入冷却队列（支持模型族隔离）

@@ -251,6 +251,8 @@
     cfgHideSidebar: "Ocultar cartão",
     cfgContentLabel: "Mostrar",
     cfgItemPool: "Grupo",
+    hostDisabled: "Desativada",
+    hostExcluded: "Excluída",
     cfgItemHost: "Conta do cliente",
     cfgItemHostQuota: "Cota do cliente",
     cfgFamilyLabel: "Família",

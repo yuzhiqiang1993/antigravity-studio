@@ -267,6 +267,8 @@
     cfgHideSidebar: "Hide card",
     cfgContentLabel: "Show",
     cfgItemPool: "Pool",
+    hostDisabled: "Disabled",
+    hostExcluded: "Excluded",
     cfgItemHost: "Host",
     cfgItemHostQuota: "Host quota",
     cfgFamilyLabel: "Family",

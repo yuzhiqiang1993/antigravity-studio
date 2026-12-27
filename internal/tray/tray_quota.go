@@ -3,6 +3,7 @@ package tray
 import (
 	"cmp"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -139,11 +140,7 @@ func (d *trayData) tier(acc model.AccountInfo) string {
 	if q, ok := d.quotas[acc.ID]; ok {
 		snapshot = &q
 	}
-	if model.ResolveBaseAccountTier(acc, snapshot) == model.TierEnterprise {
-		return model.TierEnterprise
-	}
-	plan, _, _ := model.ResolveEffectivePlanTier(acc, snapshot)
-	return strings.ReplaceAll(plan, "_", " ")
+	return cmp.Or(kit.ResolveAccountTierKey(acc, snapshot), model.TierFree)
 }
 
 func (v *trayView) hostQuota(d *trayData) {
@@ -156,24 +153,16 @@ func (v *trayView) hostQuota(d *trayData) {
 		}
 		dot(s.Palette.Accent)
 		ui.Text(v.Mask(cmp.Or(acc.Profile.Email, acc.ID))).Style(trayLine, trayTitle, s.FontSize(11.5)).TooltipTruncated()
-		tierBadge(d.tier(*acc))
+		if acc.Disabled {
+			ui.Text(v.T("accountsDisabled")).Style(trayCaption, s.SingleLine(true))
+		} else if slices.Contains(d.relay.ExcludedAccountIDs, acc.ID) {
+			ui.Text(v.T("relayDialogStandbyExcluded")).Style(trayCaption, s.SingleLine(true))
+		}
+		kit.DrawTierBadge(v.Page, d.tier(*acc), true)
 		q, found := d.quotas[acc.ID]
 		text, tone := v.hostRemaining(*acc, &q, found)
 		ui.Text(text).Style(trayCaption, s.TextColor(tone), s.SingleLine(true), s.MaxWidth(144)).TooltipTruncated()
 	})
-}
-
-func tierBadge(tier string) {
-	color := traySecondary
-	switch tier {
-	case model.TierPro:
-		color = s.LightDark(s.Hex("#4338ca"), s.Hex("#818cf8"))
-	case "ULTRA 5X":
-		color = s.LightDark(s.Hex("#92400e"), s.Hex("#fbbf24"))
-	case "ULTRA 20X":
-		color = s.LightDark(s.Hex("#6b21a8"), s.Hex("#c084fc"))
-	}
-	ui.Text(tier).Style(s.TextColor(color), s.Background(color.Alpha(.12)), s.NoShrink(true), s.FontSize(10), s.FontWeight(s.Semibold), s.Padding(1, 5), s.Radius(5))
 }
 
 func (v *trayView) hostRemaining(acc model.AccountInfo, q *model.AccountQuotaSnapshot, found bool) (string, s.Color) {

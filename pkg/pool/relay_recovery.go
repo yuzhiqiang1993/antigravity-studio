@@ -19,7 +19,7 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 		return
 	}
 	quotas := p.getQuotas()
-	p.selectorMu.Lock()
+	accounts = p.lockSelectionAccounts()
 	defer p.selectorMu.Unlock()
 	cfg := p.getRelayConfigForAccounts(accounts)
 	if !cfg.Enabled {

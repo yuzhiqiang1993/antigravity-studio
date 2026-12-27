@@ -75,7 +75,7 @@ func (d *dashboard) catalogButton() {
 				}
 				if email := c.health.CatalogAccountEmail; email != "" {
 					ui.Text("·").Style(s.Opacity(.5))
-					ui.Text(d.account(email)).Style(s.SingleLine(true), s.MaxWidth(230), s.FontWeight(s.Medium))
+					ui.Text(d.currentAccountLabel(email)).Style(s.SingleLine(true), s.MaxWidth(230), s.FontWeight(s.Medium)).TooltipTruncated()
 					d.tierBadge(email)
 				}
 				separator(12)

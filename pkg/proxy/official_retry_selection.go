@@ -106,6 +106,9 @@ func (p *officialPipeline) waitAndSwitchRelayAccount(nextAccount *model.AccountI
 	if !p.server.waitRelayFailoverDelay(p.r.Context()) || p.r.Context().Err() != nil || !p.relayModeActive() {
 		return false
 	}
+	if p.server.accountStore.IsAccountDisabled(nextAccount.ID) {
+		return false
+	}
 	p.finalAccount = nextAccount
 	p.finalRelayed = nextRelayed
 	p.tokenRefreshed = false

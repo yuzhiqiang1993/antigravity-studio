@@ -167,6 +167,7 @@ func controlAccountSummaryForID(s *Service, id string, fallback model.AccountInf
 		Tier:                fallback.Profile.Tier,
 		Status:              fallback.Status,
 		IsActive:            fallback.IsActive,
+		Disabled:            fallback.Disabled,
 		HasUsableCredential: fallback.HasUsableCredential,
 		HasRefreshToken:     fallback.HasRefreshToken,
 	}

@@ -136,7 +136,7 @@ func (qp *QuotaPoller) QueueCatalogRefresh(ids []string, since time.Time) {
 		return
 	}
 	for _, id := range ids {
-		if autoPollEnabled(cfg, active[id]) {
+		if autoPollEnabled(cfg, active[id]) && qp.accountStore != nil && !qp.accountStore.IsAccountDisabled(id) {
 			qp.queueCatalogLocked(id, since)
 		}
 	}
@@ -337,7 +337,7 @@ func (qp *QuotaPoller) RefreshStates() map[string]model.QuotaRefreshState {
 
 func (qp *QuotaPoller) refreshState(account model.AccountInfo, accountID string, cfg model.AppConfig, active bool, now time.Time) model.QuotaRefreshState {
 	state := qp.refresher.RefreshState(accountID, qp.accountInterval(cfg, accountID, active), now)
-	state.AutoRefreshEnabled = autoPollEnabled(cfg, active)
+	state.AutoRefreshEnabled = !account.Disabled && autoPollEnabled(cfg, active)
 	state.IsActive = active
 	if !state.AutoRefreshEnabled || (account.ID != "" && qp.shouldSkipAutoPoll(account)) {
 		state.NextRefreshAt = 0
@@ -345,7 +345,7 @@ func (qp *QuotaPoller) refreshState(account model.AccountInfo, accountID string,
 	return state
 }
 
-// shouldSkipAutoPoll 跳过已确认封禁（ToS/403）或需要重新登录的账号，避免后台持续向风控或失效账号发请求；
+// shouldSkipAutoPoll 跳过手动禁用、已确认封禁（ToS/403）或需要重新登录的账号，避免后台持续向风控或失效账号发请求；
 // 显式单刷仍可用于复核。
 func (qp *QuotaPoller) shouldSkipAutoPoll(account model.AccountInfo) bool {
 	var snap *model.AccountQuotaSnapshot
@@ -354,7 +354,7 @@ func (qp *QuotaPoller) shouldSkipAutoPoll(account model.AccountInfo) bool {
 			snap = &existing
 		}
 	}
-	if AccountNeedsReauth(account, snap) || account.IsSuspended() {
+	if account.Disabled || AccountNeedsReauth(account, snap) || account.IsSuspended() {
 		return true
 	}
 	if IsConfirmedSuspensionSnapshot(snap) {

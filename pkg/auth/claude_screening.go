@@ -165,6 +165,9 @@ func (s *ClaudeScreeningService) PrepareScreening(accounts []model.AccountInfo, 
 		if !has {
 			isSelected = strings.TrimSpace(acc.Tokens.RefreshToken) != "" && !acc.IsSuspended()
 		}
+		if acc.Disabled {
+			isSelected = false
+		}
 		if isSelected {
 			selectedCount++
 		}

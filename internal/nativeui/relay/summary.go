@@ -155,66 +155,14 @@ func (v *page) windowSummary(label string, window *model.ComposerHUDPoolWindow) 
 	})
 }
 
-// 与账号卡共用后端高阶模型归属，徽章仅用于展示，不影响调度或额度准入。
 func (v *page) tierBadge(m member, large bool) {
-	if large && (m.tier == "accountsTierGroupUnknown" || m.issue == "relayDialogStandbyInvalidToken") {
+	if large && (m.tier == "" || m.issue == "relayDialogStandbyInvalidToken") {
 		return
 	}
-	label := v.T(m.tier)
-	ultra := m.tier == "accountsTierUltra" || m.tier == "accountsTierUltra5x" || m.tier == "accountsTierUltra20x"
-	var pill ui.Element
-	if ultra {
-		pill = ui.ButtonBase().Label(label)
+	pill := kit.DrawTierBadge(v.Page, m.tier, !large)
+	if m.tier == model.TierUltra || model.IsUltraPlanTier(m.tier) {
+		pill.Role(ui.RoleButton).Focusable().Label(kit.TierDisplayText(v.Page, m.tier))
 		v.ultraMenu(m, pill)
-	} else {
-		pill = ui.Row()
-	}
-	pill.Group().Style(tierLook(m), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Height(19), s.Padding(0, 6.5), s.FontSize(10.5), s.FontWeight(s.Bold), s.LetterSpacing(.15),
-		s.BorderWidth(1), s.Radius(5), s.Overflow(s.Clip), s.When(large, s.Height(20), s.FontSize(11), s.Padding(0, 7)), s.When(ultra, s.FontSize(10),
-			s.LetterSpacing(.6)), s.When(ultra && large, s.FontSize(10.5), s.Height(21), s.Padding(0, 8))).Children(func() {
-		if ultra || m.advanced {
-			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.TranslatePercent(-72, 0), s.Skew(-24, 0), s.Width(s.Percent(140)), s.Height(s.Fill),
-				ui.GradientFill(tierSheen), s.When(fullMotion, s.GroupHover(s.TranslatePercent(103, 0))), transition(700, easeOut))
-		}
-		ui.Text(label).Style(s.SingleLine(true))
-	})
-}
-
-var tierSheen = ui.LinearGradient{Angle: 114, Stops: []ui.GradientStop{{Color: s.Transparent}, {At: .5, Color: s.Hex("#fff6cc66")}, {At: 1, Color: s.Transparent}}}
-
-func tierSurface(start, end, text, edge, nightStart, nightEnd, nightText, nightEdge string) s.Attr {
-	pair := func(day, night string) s.Color { return s.LightDark(s.Hex(day), s.Hex(night)) }
-	return s.Of(ui.GradientFill(ui.LinearGradient{Angle: 135, From: pair(start, nightStart), To: pair(end, nightEnd)}), s.TextColor(pair(text, nightText)),
-		s.BorderColor(pair(edge, nightEdge)), s.Shadow(s.BoxShadow{Y: 1, Inset: true, Color: s.Hex("#ffffff52")}, s.BoxShadow{Y: 1, Blur: 3, Color: s.Hex("#0f172a17")}))
-}
-
-var (
-	ultraGold   = tierSurface("#181411", "#422f15", "#fde68a", "#d9a441e0", "#14100b", "#473214", "#fef08a", "#fbbf24d1")
-	ultraViolet = tierSurface("#130b24", "#6d28d9", "#f5d0fe", "#c084fce0", "#10091e", "#7c3aed", "#fae8ff", "#d8b4fed9")
-	paidPro     = tierSurface("#f6f8ff", "#ced9ff", "#3730a3", "#6366f185", "#39367a", "#23214f", "#c7d2fe", "#818cf885")
-	advancedPro = tierSurface("#fffdf5", "#ecc978", "#714708", "#b47c1c9e", "#483715", "#37260e", "#fde08d", "#f5bc4c8f")
-	geminiPro   = tierSurface("#f8fafc", "#d5e0eb", "#243b53", "#647d9880", "#475569", "#1e293b", "#e2e8f0", "#94a3b86b")
-	enterprise  = tierSurface("#f0f9ff", "#bae6fd", "#075985", "#0284c76b", "#0c4a6e", "#082f49", "#bae6fd", "#38bdf870")
-)
-
-func tierLook(m member) s.Attr {
-	switch m.tier {
-	case "accountsTierUltra20x":
-		return ultraViolet
-	case "accountsTierUltra5x", "accountsTierUltra":
-		return ultraGold
-	case "accountsTierEnterprise":
-		return enterprise
-	case "accountsTierPro":
-		if m.advanced {
-			return advancedPro
-		}
-		if m.geminiOnly {
-			return geminiPro
-		}
-		return paidPro
-	default:
-		return neutralBadge
 	}
 }
 

@@ -23,6 +23,7 @@ func replacementAccountSnapshot(old, incoming []model.AccountInfo) ([]model.Acco
 		next[i].CloudCodeProjectID = ""
 		if idx, ok := local[a.ID]; ok && strings.EqualFold(strings.TrimSpace(old[idx].Profile.Email), strings.TrimSpace(a.Profile.Email)) {
 			next[i].CloudCodeProjectID = old[idx].CloudCodeProjectID
+			next[i].Disabled = old[idx].Disabled
 		}
 	}
 	return next, nil

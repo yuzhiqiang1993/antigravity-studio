@@ -18,6 +18,7 @@ const (
 	AdmissionRejectedRoutingBlock
 	AdmissionRejectedExcluded
 	AdmissionRejectedQuota
+	AdmissionRejectedDisabled
 )
 
 // AdmissionOptions 控制统一准入评估在不同调用场景下的行为差异。
@@ -58,6 +59,9 @@ func EvaluateAccountAdmission(acc model.AccountInfo, opts AdmissionOptions) Admi
 
 // 只读本次决策的快照。仅消费准入结论时，快照副本无需逃逸到堆上。
 func evaluateAdmission(acc model.AccountInfo, opts AdmissionOptions, snap *model.AccountQuotaSnapshot) AdmissionResult {
+	if acc.Disabled {
+		return AdmissionResult{Rejection: AdmissionRejectedDisabled}
+	}
 	var res AdmissionResult
 	if opts.ExcludeActiveHosts && acc.ID != opts.HostAccountID && opts.ActiveHostMap[acc.ID] {
 		res.Rejection = AdmissionRejectedActiveHost

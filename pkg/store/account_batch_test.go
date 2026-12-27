@@ -48,6 +48,9 @@ func TestAccountStoreBatchOperations(t *testing.T) {
 		t.Fatalf("expected active account to be acc_1, got %s", as.GetActiveAccountID())
 	}
 
+	if err := as.SetAccountDisabled("acc_1", true); err != nil {
+		t.Fatal(err)
+	}
 	// 2. 测试 ImportAuthenticatedAccountsBatch (更新资料并合并凭据)
 	updated := batchAccount("", "test1@example.com", "Test 1 Updated", "token1_new")
 	updated.Tokens.RefreshToken = "refresh1"
@@ -70,6 +73,9 @@ func TestAccountStoreBatchOperations(t *testing.T) {
 	acc := as.GetAccountByEmail("test1@example.com")
 	if acc == nil {
 		t.Fatal("acc_1 not found after batch import")
+	}
+	if !acc.Disabled {
+		t.Fatal("batch authentication cleared the local disabled flag")
 	}
 	if acc.AddedAt != 100 || acc.Tokens.AICodeScope != "" {
 		t.Fatal("更换授权应保留原加入时间，并清除旧授权的权限判断")

@@ -450,6 +450,9 @@
     ).trim();
     var maskedHost = hostEmail ? (privacy && hostEmail.indexOf("@") > 0 ? maskHudEmail(hostEmail) : hostEmail) : "";
 
+    if (maskedHost && parsed && (parsed.hostDisabled || parsed.hostExcluded)) {
+      maskedHost = tHud(parsed.hostDisabled ? "hostDisabled" : "hostExcluded") + " · " + maskedHost;
+    }
     var hostVis = Boolean(showHost && maskedHost);
     if (hostVis) {
       setTextIfChanged(panel.hostRow.val, maskedHost);

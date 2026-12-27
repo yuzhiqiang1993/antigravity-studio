@@ -251,6 +251,8 @@
     cfgHideSidebar: "Sembunyikan kartu",
     cfgContentLabel: "Tampilkan",
     cfgItemPool: "Grup",
+    hostDisabled: "Nonaktif",
+    hostExcluded: "Dikecualikan",
     cfgItemHost: "Klien",
     cfgItemHostQuota: "Kuota klien",
     cfgFamilyLabel: "Keluarga",

@@ -445,7 +445,7 @@ type countedResponseBody struct {
 func (b *countedResponseBody) Close() error { b.closes++; return nil }
 
 func TestRelayWaitCannotUseCancelledOrDisabledDecision(t *testing.T) {
-	for _, mode := range []string{"cancel", "disable"} {
+	for _, mode := range []string{"cancel", "disable", "disable-backup"} {
 		t.Run(mode, func(t *testing.T) {
 			s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
 			activity, err := store.NewActivityStore(store.NewAppDataPaths(t.TempDir()), nil)
@@ -473,6 +473,12 @@ func TestRelayWaitCannotUseCancelledOrDisabledDecision(t *testing.T) {
 				if mode == "cancel" {
 					cancel()
 					return false
+				}
+				if mode == "disable-backup" {
+					if err := s.accountStore.SetAccountDisabled("backup", true); err != nil {
+						t.Fatal(err)
+					}
+					return true
 				}
 				if err := s.configStore.Update(func(c *model.AppConfig) error { c.AccountPoolRelayConfig.Enabled = false; return nil }); err != nil {
 					t.Fatal(err)

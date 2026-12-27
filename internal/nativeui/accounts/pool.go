@@ -94,7 +94,7 @@ func (v *page) poolSummary(trigger ui.Element, open *ui.Signal[bool]) {
 				}
 				members := make([]*entry, 0, family.Members)
 				for _, e := range snap.accounts {
-					if e.inPool && (index == 0 || e.hasClaude) {
+					if e.inPool && (e.quota == nil || !e.quota.IsError) && (index == 0 || e.hasClaude) {
 						members = append(members, e)
 					}
 				}

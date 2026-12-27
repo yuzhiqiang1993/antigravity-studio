@@ -44,13 +44,13 @@ func TestExplicitRecheckDoesNotReuseFinishedBatchProbe(t *testing.T) {
 	defer s.Close()
 	s.refreshMu.Lock()
 	defer s.refreshMu.Unlock()
-	batchCall, _ := s.quotaCallLocked("a", true, true, false)
+	batchCall, _ := s.quotaCallLocked("a", true, true, refreshBatch)
 	s.refreshAll = &quotaRefreshBatch{probe: true, calls: map[string]*quotaRefreshCall{"a": batchCall}}
-	if call, owner := s.quotaCallLocked("a", true, true, true); call != batchCall || owner {
+	if call, owner := s.quotaCallLocked("a", true, true, refreshSingle); call != batchCall || owner {
 		t.Fatal("同号在途探测应复用")
 	}
 	close(batchCall.done)
-	if call, owner := s.quotaCallLocked("a", true, true, true); call == batchCall || !owner {
+	if call, owner := s.quotaCallLocked("a", true, true, refreshSingle); call == batchCall || !owner {
 		t.Fatal("批量任务尚未结束时，单号复核仍拿到已经完成的旧结论")
 	}
 }

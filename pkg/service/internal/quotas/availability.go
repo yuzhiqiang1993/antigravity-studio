@@ -77,7 +77,7 @@ func (s *Service) RefreshAllWithOptions(ctx context.Context, checkAvailability b
 		calls := make([]*quotaRefreshCall, len(pending))
 		owned := make([]bool, len(pending))
 		for i, account := range pending {
-			calls[i], owned[i] = s.quotaCallLocked(account.ID, checkAvailability, checkAvailability, false)
+			calls[i], owned[i] = s.quotaCallLocked(account.ID, checkAvailability, checkAvailability, refreshBatch)
 			batch.calls[account.ID] = calls[i]
 		}
 		batchTimeout := 3 * time.Minute
@@ -114,7 +114,7 @@ func (s *Service) RefreshAllWithOptions(ctx context.Context, checkAvailability b
 
 // RefreshAccountWithOptions 单独刷新指定账号配额，并严格按用户选择决定是否附带推理探针。
 func (s *Service) RefreshAccountWithOptions(ctx context.Context, accountID string, checkAvailability bool) (*model.QuotaRefreshResult, error) {
-	return s.refreshAccount(ctx, accountID, true, &checkAvailability)
+	return s.refreshAccount(ctx, accountID, refreshSingle, &checkAvailability)
 }
 
 // CheckAccountAvailability 单独对指定账号发起反重力 TOS 服务可用性推理探针。

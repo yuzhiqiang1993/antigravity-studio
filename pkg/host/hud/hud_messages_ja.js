@@ -251,6 +251,8 @@
     cfgHideSidebar: "カードを非表示",
     cfgContentLabel: "表示内容",
     cfgItemPool: "プール",
+    hostDisabled: "無効",
+    hostExcluded: "対象外",
     cfgItemHost: "ホスト",
     cfgItemHostQuota: "ホスト枠",
     cfgFamilyLabel: "モデル",

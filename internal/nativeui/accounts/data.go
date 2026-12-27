@@ -17,6 +17,7 @@ const (
 	claude      = "claude"
 	allTiers    = "accountsTierFilterAll"
 	poolTier    = "accountsTierFilterPool"
+	disabledKey = "accountsDisabled"
 	unavailable = "accountsTierGroupUnavailable"
 	unknown     = "accountsTierGroupUnknown"
 	priority    = "accountsSortRoutingOrder"
@@ -28,7 +29,7 @@ const (
 	claudeOrder = "accountsSortByClaudeAvailability"
 )
 
-var tierKeys = []string{allTiers, poolTier, "accountsTierGroupUltra", "accountsTierGroupPro", "accountsTierGroupFree", unavailable, unknown}
+var tierKeys = []string{allTiers, poolTier, "accountsTierGroupUltra", "accountsTierGroupPro", "accountsTierGroupFree", disabledKey, unavailable, unknown}
 
 // 只保留页面用到的配置，避免将完整的服务商与网络凭据放进页面状态。
 type snapshot struct {
@@ -53,7 +54,7 @@ type entry struct {
 	model.AccountInfo
 	quota                         *model.AccountQuotaSnapshot
 	login, tier, tierLabel, issue string
-	inPool, hasClaude             bool
+	inPool, excluded, hasClaude   bool
 	windows                       [2]windows
 }
 
@@ -166,18 +167,19 @@ func readSnapshot(svc *service.StudioService, previous *snapshot) *snapshot {
 
 // 账号和额度快照发布后只读。先核对输入，未变化的行可跳过额度计算并保留原卡片。
 func (d *snapshot) prepareEntry(previous *snapshot, e *entry, excluded bool) *entry {
+	e.excluded = excluded
+	e.inPool = !excluded && service.EligibleRelayMember(e.AccountInfo, e.quota)
 	i := len(d.accounts)
 	if previous != nil && i < len(previous.accounts) && previous.developer == d.developer &&
 		previous.relay.CandidateMinPercent == d.relay.CandidateMinPercent {
 		old := previous.accounts[i]
-		if old.ID == e.ID && old.login == e.login && old.inPool == (!excluded && old.issue == "") &&
+		if old.ID == e.ID && old.login == e.login && old.excluded == excluded && old.inPool == e.inPool &&
 			reflect.DeepEqual(&old.AccountInfo, &e.AccountInfo) && reflect.DeepEqual(old.quota, e.quota) {
 			return old
 		}
 	}
 	e.issue = anomaly(e.AccountInfo, e.quota)
 	e.tier, e.tierLabel = tier(e)
-	e.inPool = !excluded && e.issue == ""
 	e.windows[0] = familyWindows(e.quota, gemini, d.relay.CandidateMinPercent)
 	e.windows[1] = familyWindows(e.quota, claude, d.relay.CandidateMinPercent)
 	e.hasClaude = claudeScope(e)
@@ -458,7 +460,8 @@ func (f filters) visible(d *snapshot, now int64) []*entry {
 	query := norm(f.query)
 	rows := make([]rank, 0, len(d.accounts))
 	for _, e := range d.accounts {
-		if f.tab == 1 && !e.hasClaude || f.group != allTiers && f.group != e.tier && !(f.group == poolTier && e.inPool) {
+		matchesGroup := f.group == allTiers || f.group == e.tier || f.group == poolTier && e.inPool || f.group == disabledKey && e.Disabled
+		if !matchesGroup || f.tab == 1 && !e.hasClaude {
 			continue
 		}
 		if f.untagged && len(e.Tags) > 0 || f.tag != "" && !slices.Contains(e.Tags, f.tag) {

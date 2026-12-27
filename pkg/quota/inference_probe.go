@@ -35,6 +35,8 @@ type ProbeOutcome struct {
 }
 
 type inferenceProbeState struct {
+	skip       func() bool
+	skipped    bool
 	verifiedOK bool
 	outcome    ProbeOutcome
 }
@@ -276,7 +278,13 @@ func (q *quotaFetch) runStage4InferenceProbe(ctx context.Context) (*model.Accoun
 	}
 	host := network.EffectiveCloudCodeBaseURL()
 	var lastMsg string
+	state, _ := ctx.Value(inferenceProbeContextKey{}).(*inferenceProbeState)
 	for attempt := range maxInferenceProbeAttempts {
+		// 额度抓取可以收尾，但禁用后不能再开始批量推理或它的重试。
+		if state != nil && state.skip != nil && state.skip() {
+			state.skipped = true
+			return nil, nil
+		}
 		body, status, err := q.fetcher.probeAccountInference(ctx, q.client, host, q.token, q.projectID, probeModel)
 		if err != nil {
 			if ctx.Err() != nil {
