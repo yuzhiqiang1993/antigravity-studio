@@ -10,21 +10,15 @@ import (
 )
 
 var (
-	standardEase   = ui.CubicBezier(.4, 0, .2, 1)
-	feedback       = transition(150, standardEase)
-	checkFeedback  = transition(200, ui.CubicBezier(.22, 1, .36, 1))
-	switchFeedback = transition(200, ui.CubicBezier(0, 0, .2, 1))
-	mono           = s.Of(s.Font("monospace"), s.FontFeatures("tnum"))
-	secondary      = s.LightDark(s.Hex("#334155"), s.Hex("#cbd5e1"))
-	tertiary       = s.LightDark(s.Hex("#475569"), s.Hex("#94a3b8"))
-	outline        = s.LightDark(s.Hex("#94a3b8"), s.Hex("#64748b"))
-	pill           = s.Of(s.FontSize(11), s.LineHeight(1), s.Padding(2, 10), s.Radius(99), s.TextColor(variantText),
+	standardEase  = ui.CubicBezier(.4, 0, .2, 1)
+	feedback      = transition(150, standardEase)
+	checkFeedback = transition(200, ui.CubicBezier(.22, 1, .36, 1))
+	mono          = s.Of(s.Font("monospace"), s.FontFeatures("tnum"))
+	secondary     = s.LightDark(s.Hex("#334155"), s.Hex("#cbd5e1"))
+	tertiary      = s.LightDark(s.Hex("#475569"), s.Hex("#94a3b8"))
+	outline       = s.LightDark(s.Hex("#94a3b8"), s.Hex("#64748b"))
+	pill          = s.Of(s.FontSize(11), s.LineHeight(1), s.Padding(2, 10), s.Radius(99), s.TextColor(variantText),
 		s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.8) }))
-	switchStyle = s.Of(s.Width(38), s.Height(22), s.Radius(11), switchFeedback, s.Background(s.Palette.SurfacePressed),
-		s.Shadow(s.BoxShadow{Inset: true, Spread: 1, Color: outline.Alpha(.42)}),
-		s.Dynamic(func() s.Attr { return s.Checked(s.Background(primaryColor()), s.Shadow(s.BoxShadow{})) }), s.Disabled(s.Opacity(.5)))
-	thumbStyle = s.Of(s.Width(16), s.Height(16), s.Radius(8), s.X(3), s.Background(outline), switchFeedback,
-		s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .05)}), s.GroupPressed(s.ScaleX(1.25)))
 	outlined = s.Of(s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.TextColor(s.Palette.Text),
 		s.Hover(s.Background(s.Palette.Surface), s.BorderColor(outline)))
 	primary = s.Of(kit.PrimaryFillStyle(), s.Shadow(s.BoxShadow{Y: 1, Color: s.RGBA(0, 0, 0, .05)}))

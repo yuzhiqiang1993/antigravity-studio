@@ -415,7 +415,7 @@ func (n *nodeCheck) profilesView(src *model.NodeCheckSources) {
 				title = "••• #" + strconv.Itoa(i+1)
 			}
 			ui.Row().Style(s.Gap(12), s.Align(s.Center), s.Padding(8), s.Radius(8), s.Hover(s.Background(s.Palette.Surface)), feedback).Children(func() {
-				ui.Checkbox(n.selected[item.ID], title).Disabled(n.busy).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12))
+				kit.Checkbox(n.selected[item.ID], title).Disabled(n.busy).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12))
 				ui.Text(item.Client).Style(hint, s.FontSize(10))
 			})
 		}

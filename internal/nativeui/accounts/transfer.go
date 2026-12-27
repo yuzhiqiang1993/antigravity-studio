@@ -269,7 +269,7 @@ func (d *sheet) confirmImport(items []importItem, reset func()) {
 				label += "  " + d.Mask(item.Email)
 			}
 			on := ui.NewSignal(true)
-			ui.Checkbox(on, label).Disabled(func() bool { return d.Busy("import") }).OnChange(func() {
+			kit.Checkbox(on, label).Disabled(func() bool { return d.Busy("import") }).OnChange(func() {
 				off.Set(i, !on.Peek())
 			})
 		}
@@ -367,7 +367,7 @@ func (d *sheet) importFolder(parse func([]string), busy func() bool) {
 				}
 				checked := ui.NewSignal(selected.PeekHas(name))
 				ui.Watch(func() bool { return selected.Has(name) }, func(on, _ bool) { checked.Set(on) })
-				ui.Checkbox(checked, label).Disabled(busy).OnChange(func() { selected.Set(name, checked.Peek()) })
+				kit.Checkbox(checked, label).Disabled(busy).OnChange(func() { selected.Set(name, checked.Peek()) })
 			}
 		})
 		kit.Toolbar(func() {

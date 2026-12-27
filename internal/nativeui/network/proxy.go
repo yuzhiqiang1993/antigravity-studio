@@ -116,13 +116,11 @@ func (v *screen) proxyCard() {
 		}, func() {
 			ui.Column().Style(cardEnter, s.Gap(6), s.PaddingY(2)).Children(func() {
 				ui.Divider().Style(hairline)
-				setting("", v.T("settingsOutboundFallback"), v.T("settingsOutboundFallbackDescription"), func() {
-					toggle(f.fallback, v.T("settingsOutboundFallback"), true, v.saving, func() {
-						f.clearTest()
-						if v.proxyError() == "" {
-							v.saveProxy()
-						}
-					})
+				kit.CheckTile(f.fallback, "", v.T("settingsOutboundFallback"), v.T("settingsOutboundFallbackDescription")).Disabled(v.saving).OnChange(func() {
+					f.clearTest()
+					if v.proxyError() == "" {
+						v.saveProxy()
+					}
 				})
 			})
 		})

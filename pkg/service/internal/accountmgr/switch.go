@@ -89,11 +89,10 @@ func (s *Service) SwitchAccount(req model.AccountSwitchRequest) (*model.AccountS
 		if report != nil && report.PrimaryAccountUpdated {
 			appliedEmail := strings.TrimSpace(report.AppliedAccount.Profile.Email)
 			if model.IsValidAccountEmail(appliedEmail) {
-				if req.ApplyToAppCli && report.Targets[model.HostTypeApp].Status == model.SwitchTargetConfirmed {
-					s.HostSync.RecordConfirmedHostEmail(model.HostTypeApp, appliedEmail)
-				}
-				if req.ApplyToIDE && report.Targets[model.HostTypeIDE].Status == model.SwitchTargetConfirmed {
-					s.HostSync.RecordConfirmedHostEmail(model.HostTypeIDE, appliedEmail)
+				for _, key := range []string{model.HostTypeApp, model.HostTypeIDE, model.HostTypeExtension, model.HostTypeCLI} {
+					if report.Targets[key].Status == model.SwitchTargetConfirmed {
+						s.HostSync.RecordConfirmedHostEmail(key, appliedEmail)
+					}
 				}
 			}
 		}
@@ -153,15 +152,18 @@ func (s *Service) notifySwitchResult(report *model.AccountSwitchReport, err erro
 	}
 	if report.OverallStatus == model.SwitchOverallWarning {
 		app := report.Targets[model.HostTypeApp]
-		switch {
-		case app.Status == model.SwitchTargetFailed && app.ActualEmail != nil:
+		if app.Status == model.SwitchTargetFailed && app.ActualEmail != nil {
 			s.Notify("Antigravity App 重启后仍在使用其他账号，请在应用内核对登录状态")
-		case app.Status == model.SwitchTargetPendingRestart:
 			return
-		default:
-			s.Notify("Studio 主账号已更新，部分应用还没确认切过去，必要时重启看看")
 		}
+		for _, target := range report.Targets {
+			if target.Status == model.SwitchTargetFailed || target.RollbackIncomplete {
+				s.Notify("Studio 主账号已切换，部分登录信息更新失败，请在 Studio 中查看详情")
+				return
+			}
+		}
+		// 仅运行态待核对时，由切号入口提供有条件的重试提示。
 		return
 	}
-	s.Notify("账号已切换，通常不用重启就能生效")
+	s.Notify("Studio 主账号已切换")
 }

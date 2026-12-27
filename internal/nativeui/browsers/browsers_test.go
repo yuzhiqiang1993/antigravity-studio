@@ -167,6 +167,14 @@ func TestBrowserDialogs(t *testing.T) {
 			}
 			click(b.T("commonCancel"))
 			click(b.T("browserCreateManagedBtn"))
+			click(b.T("browserFingerprintModeNative"))
+			if tt.HasExactText(b.T("browserFormFingerprintSeed")) {
+				t.Fatal("本机模式不应展示独立指纹参数")
+			}
+			click(b.T("browserFingerprintModeIsolated"))
+			if !tt.HasExactText(b.T("browserFormFingerprintSeed")) {
+				t.Fatal("切回独立指纹时应展开参数")
+			}
 			click(b.T("browserFormFingerprintTitle"))
 			click(b.T("browserFormFingerprintRandomize"))
 			click(b.T("browserFormFingerprintTitle"))

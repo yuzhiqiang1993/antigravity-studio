@@ -140,7 +140,7 @@ func (w *waking) bulkActions(rows *ui.Memo[[]member]) {
 	filter := s.Of(outlined, s.FontSize(11.5), s.FontWeight(s.Medium), s.Padding(0, 10), s.When(compact, s.Padding(0, 6)), s.Height(28),
 		s.TextColor(secondary), s.Background(low), s.BorderColor(s.Palette.Border.Alpha(.35)))
 	ui.Row().Style(line, s.Gap(6), s.Wrap(true), s.NoShrink(true)).Children(func() {
-		checkbox(w.T("accountsWakeSelectAll"), all, disabled, selectRows).Style(s.Margin(0, 4, 0, 0)).Children(func() { mark(all, 16) })
+		checkbox(w.T("accountsWakeSelectAll"), all, disabled, selectRows).Style(s.Margin(0, 4, 0, 0)).Children(func() { kit.CheckMark(all) })
 		ui.ButtonBase().Style(filter, s.Dynamic(func() s.Attr {
 			if all() {
 				return activeStyle()
@@ -175,7 +175,7 @@ func (w *waking) card(m member, clock *ui.Memo[int64]) {
 		checkbox(w.displayEmail(m.email), selected, disabled, func(on bool) { w.selectRows([]member{m}, func(member) bool { return on }) }).
 			Style(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(6), s.Grow(1), s.MinWidth(0), s.Cursor(s.CursorPointer)).Children(func() {
 			ui.Row().Style(line, s.Gap(10)).Children(func() {
-				mark(selected, 16)
+				kit.CheckMark(selected)
 				w.accountName(m, s.Of(s.FontSize(13.5), s.LineHeight(1.25), s.FontWeight(s.Medium), s.When(selected, s.FontWeight(s.Semibold)), s.TextColor(func() s.Color {
 					if selected() {
 						return kit.TitleColor()

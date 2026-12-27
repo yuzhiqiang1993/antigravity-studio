@@ -54,7 +54,7 @@ func togglePreset(text, id string, zh bool) (string, bool) {
 }
 
 func (c *controller) promptDialog(panel ui.Element, cfg model.ComposerHUDConfig) {
-	panel.Style(s.Width(520), kit.DialogMaxHeight(.88))
+	panel.Style(s.Width(720), kit.DialogMaxHeight(.9))
 	c.dialogTitle(panel, c.T("composerHudOptimizeSettingsDialogTitle"), c.T("composerHudOptimizeSettingsDialogSubtitle"))
 	zh := model.IsChineseLanguage(c.Lang)
 	defaultPrompt := model.DefaultPromptOptimizeInstruction(zh)
@@ -87,8 +87,8 @@ func (c *controller) promptDialog(panel ui.Element, cfg model.ComposerHUDConfig)
 		c.shortcutRow(shortcut)
 		rule()
 		ui.Text(c.T("composerHudOptimizeContextSectionTitle")).Style(labelStyle, s.FontSize(12.5))
-		ui.Column().Style(outline, s.Background(low), s.Radius(12), s.Padding(0, 14)).Children(func() {
-			for i, item := range []struct {
+		ui.Box().Style(s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(8)).Children(func() {
+			for _, item := range []struct {
 				label, desc string
 				value       *ui.Signal[bool]
 			}{
@@ -96,15 +96,13 @@ func (c *controller) promptDialog(panel ui.Element, cfg model.ComposerHUDConfig)
 				{"composerHudOptimizeContextRulesLabel", "composerHudOptimizeContextRulesDesc", rules},
 				{"composerHudOptimizeContextHistoryLabel", "composerHudOptimizeContextHistoryDesc", history},
 			} {
-				if i != 0 {
-					rule()
-				}
-				ui.Row().Style(s.Padding(10, 0), s.Gap(12), s.Align(s.Center)).Children(func() {
-					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Basis(0), s.Gap(2)).Children(func() {
-						ui.Text(c.T(item.label)).Style(s.FontWeight(s.Medium), s.FontSize(14))
-						ui.Text(c.T(item.desc)).Style(kit.MutedStyle, s.LineHeight(1.4))
+				kit.CheckCard(item.value, c.T(item.label)).Disabled(c.saving).Style(
+					s.Direction(s.Vertical), s.Align(s.Start), s.Justify(s.Start), s.Gap(5)).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+						kit.CheckMark(item.value.Get)
+						ui.Text(c.T(item.label)).Style(labelStyle, s.MinWidth(0))
 					})
-					switchControl(item.value, c.T(item.label)).Disabled(c.saving)
+					ui.Text(c.T(item.desc)).Style(hintStyle, s.LineHeight(1.45))
 				})
 			}
 		})
@@ -163,15 +161,10 @@ func (c *controller) promptEditor(text *ui.Signal[string], defaultPrompt string,
 		ui.Text(func() string { return fmt.Sprintf("%d / %d", utf8.RuneCountInString(text.Get()), limit) }).Style(hintStyle, s.FontSize(11), s.When(func() bool { return utf8.RuneCountInString(text.Get()) > limit }, s.TextColor(s.Palette.Danger)))
 	})
 	ui.TextArea(text).Label(c.T("composerHudOptimizeCustomPromptLabel")).Placeholder(c.T("composerHudOptimizeCustomPromptPlaceholder")).
-		Style(outline, s.Width(s.Fill), s.Height(124), s.Radius(12), s.Background(low), s.Padding(10, 12), s.FontSize(12.5), s.LineHeight(1.625), s.Focused(s.BorderColor(s.Palette.Accent))).Disabled(c.saving).Scrollbars(false)
+		Style(outline, s.Width(s.Fill), s.Height(102), s.Radius(12), s.Background(low), s.Padding(10, 12), s.FontSize(12.5), s.LineHeight(1.625), s.Focused(s.BorderColor(s.Palette.Accent))).Disabled(c.saving).Scrollbars(false)
 	ui.Show(func() bool { return sensitive.MatchString(text.Get()) }, func() { kit.Muted(c.T("commonHideSecret")) })
 	ui.Text(c.T("composerHudOptimizePresetsLabel")).Style(s.FontSize(11), s.TextColor(secondary), s.FontWeight(s.Medium))
-	ui.Box().Style(s.Gap(6), s.Columns(func() s.TrackList {
-		if ui.Current().Size().Get().Width < 640 {
-			return s.Repeat(2, s.Fr(1))
-		}
-		return s.Repeat(3, s.Fr(1))
-	})).Children(func() {
+	ui.Box().Style(s.Gap(6), s.Columns(s.Repeat(3, s.Fr(1)))).Children(func() {
 		for _, preset := range presets {
 			instruction := model.MergePromptOptimizeInstructions("", []string{preset.id}, zh)
 			type presetState struct {

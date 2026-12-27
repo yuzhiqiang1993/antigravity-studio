@@ -106,7 +106,7 @@ func (b *vaultView) editor(e service.PasswordEntry, d *sheet) {
 	var profile func() (model.BrowserLaunchTarget, bool)
 	ui.Column().Style(kit.DialogSoftCardStyle).Children(func() {
 		if !fixed {
-			ui.Checkbox(link, b.T("vaultLink")).Disabled(func() bool { return b.busy.Get() || matching.Get() == "" }).OnChange(b.touch)
+			kit.Checkbox(link, b.T("vaultLink")).Disabled(func() bool { return b.busy.Get() || matching.Get() == "" }).OnChange(b.touch)
 		}
 		ui.Show(func() bool {
 			return !link.Get() && e.AccountID != "" && matching.Get() != e.AccountID
@@ -150,7 +150,7 @@ func (b *vaultView) editor(e service.PasswordEntry, d *sheet) {
 func (b *vaultView) seedActions(e service.PasswordEntry, remove *ui.Signal[bool], seed *ui.Signal[string]) {
 	confirm := b.Child()
 	ui.Row().Style(line, s.Wrap(true)).Children(func() {
-		ui.Checkbox(remove, b.T("vaultRemoveSeed")).Disabled(b.busy).OnChange(func() { b.touch(); seed.Set("") })
+		kit.Checkbox(remove, b.T("vaultRemoveSeed")).Disabled(b.busy).OnChange(func() { b.touch(); seed.Set("") })
 		kit.Spacer()
 		token := e.ID + "/setup"
 		ui.ButtonBase().Style(s.Height(26), s.Gap(5), s.FontSize(12), s.TextColor(kit.TitleColor), s.Hover(s.Underline(true))).

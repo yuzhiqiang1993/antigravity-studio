@@ -130,7 +130,7 @@ func (v *screen) cleanupDialog(panel ui.Element) {
 		for i, key := range []string{"sessionsCleanupRuleInactiveTitle", "sessionsCleanupRuleLowInteractionTitle", "sessionsCleanupRuleAbnormalTitle", "sessionsCleanupEmptyTitle"} {
 			ui.Column().Style(ruleCard).Children(func() {
 				ui.Row().Style(line).Children(func() {
-					ui.Checkbox(flags[i], "").Label(v.T(key))
+					kit.Checkbox(flags[i], "").Label(v.T(key))
 					switch i {
 					case inactive:
 						kit.Icon("calendar", 14)
@@ -161,7 +161,7 @@ func (v *screen) cleanupDialog(panel ui.Element) {
 			})
 		}
 		ui.Row().Style(ruleCard, line, s.PaddingY(10), s.BorderStyle(s.Dashed), s.Background(s.Palette.Surface)).Children(func() {
-			ui.Checkbox(protect, "").Label(v.T("sessionsCleanupExcludeProtectedTitle"))
+			kit.Checkbox(protect, "").Label(v.T("sessionsCleanupExcludeProtectedTitle"))
 			kit.Icon("shield-check", 14).Style(s.TextColor(kit.TitleColor))
 			ui.Text(v.T("sessionsCleanupExcludeProtectedTitle")).Style(grow, s.Cursor(s.CursorPointer)).OnClick(func() { protect.Set(!protect.Peek()) })
 			ui.Text(func() string { return v.count("sessionsCleanupProtectedCountUnit", stats.Get().guarded) }).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.When(protect, s.TextColor(s.Palette.Accent)))

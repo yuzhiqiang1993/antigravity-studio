@@ -16,8 +16,8 @@ import (
 func (e *editor) data() {
 	e.panel("folder", "settingsStorageCardTitle", "", 20, 16, nil, func() {
 		e.grid(12, 820, 0, func() {
-			tile("folder-cog", e.T("settingsConfigDir"), e.T("settingsDataConfigDirDesc"), nil, nil, false, func() { e.directoryButton(false) })
-			tile("folder", e.T("settingsActivityDbDirTitle"), e.T("settingsStorageDescription"), nil, nil, false, func() { e.directoryButton(true) })
+			tile("folder-cog", e.T("settingsConfigDir"), e.T("settingsDataConfigDirDesc"), func() { e.directoryButton(false) })
+			tile("folder", e.T("settingsActivityDbDirTitle"), e.T("settingsStorageDescription"), func() { e.directoryButton(true) })
 		})
 		divider()
 		e.pricingPath()
@@ -102,14 +102,18 @@ func (e *editor) savePath(path string) {
 
 func (e *editor) logSettings() {
 	e.grid(12, 820, 0, func() {
-		e.flag("file-text", "settingsCollectNonChatLogs", "settingsCollectNonChatLogsDesc", func(c *model.AppConfig) *bool { return &c.CollectNonChatLogs }, nil, false)
-		e.flag("chart-no-axes-column", "settingsActivityPersistenceTitle", "settingsActivityPersistenceDesc", func(c *model.AppConfig) *bool { return &c.ActivityPersistenceEnabled }, nil, false)
+		collect := follow(func() bool { return e.preview().CollectNonChatLogs })
+		kit.CheckTile(collect, "file-text", e.T("settingsCollectNonChatLogs"), e.T("settingsCollectNonChatLogsDesc")).Disabled(e.locked).OnChange(func() {
+			e.submit(field(e.preview(), func(c *model.AppConfig) *bool { return &c.CollectNonChatLogs }, collect.Peek()))
+		})
+		e.flag("chart-no-axes-column", "settingsActivityPersistenceTitle", "settingsActivityPersistenceDesc", func(c *model.AppConfig) *bool { return &c.ActivityPersistenceEnabled })
 	})
 	divider()
 	title := e.T("settingsCommunityQuotaShareTitle")
 	settingRow("share-2", title, e.T("settingsCommunityQuotaShareDesc"), func() {
-		e.switchControl(title, false, func() bool { return e.preview().IsCommunityQuotaBenchmarkShareEnabled() }, func(v bool) {
-			e.submit(field(e.preview(), func(c *model.AppConfig) **bool { return &c.CommunityQuotaBenchmarkShareEnabled }, &v))
+		share := follow(func() bool { return e.preview().IsCommunityQuotaBenchmarkShareEnabled() })
+		kit.Switch(share, title).Disabled(e.locked).OnChange(func() {
+			e.submit(field(e.preview(), func(c *model.AppConfig) **bool { return &c.CommunityQuotaBenchmarkShareEnabled }, new(share.Peek())))
 		})
 	})
 	ui.Show(func() bool { return e.preview().ActivityPersistenceEnabled }, func() {

@@ -97,9 +97,12 @@ func (g *gallery) commandBar(result *ui.Memo[*galleryPage]) {
 	narrow := ui.NewMemo(func() bool { return size.Get().Width < 896 })
 	bar.Children(func() {
 		g.tabs()
-		ui.Switch(g.autoplay, g.T("hostThemeAutoplay")).Tooltip(g.T("hostThemeAutoplayHint")).Hidden(g.batch).OnChange(func() {
+		ui.SwitchBase(g.autoplay).Label(g.T("hostThemeAutoplay")).Group().Style(s.Height(32), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Radius(8)).Tooltip(g.T("hostThemeAutoplayHint")).Hidden(g.batch).OnChange(func() {
 			g.Prefs.ThemePreviewAutoplay = g.autoplay.Peek()
 			g.SavePreferences()
+		}).Children(func() {
+			ui.Text(g.T("hostThemeAutoplay")).Style(s.FontSize(12), s.FontWeight(s.Medium))
+			kit.SwitchTrack(g.autoplay.Get)
 		})
 		kit.Spacer()
 		ui.Show(g.batch, func() {

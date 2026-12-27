@@ -62,13 +62,13 @@ func (e *editor) appearance() {
 	})
 	divider()
 	e.grid(12, 720, 0, func() {
-		tile("languages", e.T("settingsLanguage"), e.T("settingsLanguageDescription"), nil, nil, false, func() {
+		tile("languages", e.T("settingsLanguage"), e.T("settingsLanguageDescription"), func() {
 			lang := follow(func() string { return model.NormalizeStudioLanguage(e.preview().Language) })
 			picker(lang, e.T("settingsLanguage"), "", languages.ids, languageLabel, nil, 162, 420).Style(s.Height(28), s.MaxWidth(188)).Disabled(e.locked).OnChange(func() {
 				e.submit(field(e.preview(), func(c *model.AppConfig) *string { return &c.Language }, lang.Peek()))
 			})
 		})
-		e.flag("zap", "settingsReduceMotion", "settingsReduceMotionDescription", func(c *model.AppConfig) *bool { return &c.ReduceMotion }, nil, false)
+		e.flag("zap", "settingsReduceMotion", "settingsReduceMotionDescription", func(c *model.AppConfig) *bool { return &c.ReduceMotion })
 	})
 	title := e.T("sidebarCustomize")
 	ui.ButtonBase().Label(title).OnClick(e.navigate("sidebar")).Style(kit.DialogSoftCardStyle, s.Align(s.Center),
@@ -94,16 +94,14 @@ func palette(raw string) string {
 
 func (e *editor) system() {
 	e.grid(12, 720, 0, func() {
-		e.flag("refresh-cw", "settingsAutoCheckUpdate", "settingsAutoCheckUpdateDesc", func(c *model.AppConfig) *bool { return &c.AutoCheckUpdate }, nil, false)
-		title := e.T("settingsAutoDownloadUpdate")
-		checked := func() bool { return e.preview().IsAutoDownloadUpdateEnabled() }
-		tile("download", title, e.T("settingsAutoDownloadUpdateDesc"), checked, func() bool { return !e.preview().AutoCheckUpdate }, false, func() {
-			e.switchControl(title, false, checked, func(v bool) {
-				e.submit(field(e.preview(), func(c *model.AppConfig) **bool { return &c.AutoDownloadUpdate }, &v))
-			})
+		e.flag("refresh-cw", "settingsAutoCheckUpdate", "settingsAutoCheckUpdateDesc", func(c *model.AppConfig) *bool { return &c.AutoCheckUpdate })
+		download := follow(func() bool { return e.preview().IsAutoDownloadUpdateEnabled() })
+		kit.CheckTile(download, "download", e.T("settingsAutoDownloadUpdate"), e.T("settingsAutoDownloadUpdateDesc")).
+			Disabled(func() bool { return e.locked() || !e.preview().AutoCheckUpdate }).OnChange(func() {
+			e.submit(field(e.preview(), func(c *model.AppConfig) **bool { return &c.AutoDownloadUpdate }, new(download.Peek())))
 		})
 	})
-	e.flag("bell", "settingsDesktopNotifications", "settingsDesktopNotificationsDesc", func(c *model.AppConfig) *bool { return &c.DesktopNotificationsEnabled }, nil, false)
+	e.flag("bell", "settingsDesktopNotifications", "settingsDesktopNotificationsDesc", func(c *model.AppConfig) *bool { return &c.DesktopNotificationsEnabled })
 }
 
 func (e *editor) trayPreview() {
@@ -121,18 +119,33 @@ func (e *editor) trayPreview() {
 
 func (e *editor) traySettings() {
 	iconOnly := func() bool { return e.preview().TrayConfig.ShowOnlyIcon }
-	e.grid(12, 940, 0, func() {
-		e.flag("layout-dashboard", "settingsTrayOnlyIcon", "settingsTrayOnlyIconDesc", func(c *model.AppConfig) *bool { return &c.TrayConfig.ShowOnlyIcon }, nil, false)
-		tile("sliders-vertical", e.T("settingsTrayStyle"), e.T("settingsTrayStyleDesc"), nil, iconOnly, false, func() {
-			bar := e.segments(e.T("settingsTrayStyle"), func() string { return e.preview().TrayConfig.Style }, []string{model.TrayTitleStyleCompact, model.TrayTitleStyleLabeled},
-				[]string{e.T("settingsTrayStyleCompact"), e.T("settingsTrayStyleLabeled")}, func(style string) {
-					e.submit(field(e.preview(), func(c *model.AppConfig) *string { return &c.TrayConfig.Style }, style))
-				})
-			bar.Style(s.Wrap(false))
-		})
+	// 图标模式只隐藏文字，不改上次选择的样式和指标。
+	const icon = "icon"
+	style := func(c *model.AppConfig) string {
+		if c.TrayConfig.ShowOnlyIcon {
+			return icon
+		}
+		if c.TrayConfig.Style == model.TrayTitleStyleLabeled {
+			return model.TrayTitleStyleLabeled
+		}
+		return model.TrayTitleStyleCompact
+	}
+	settingRow("sliders-vertical", e.T("settingsTrayStyle"), e.T("settingsTrayStyleDesc"), func() {
+		bar := e.segments(e.T("settingsTrayStyle"), func() string { return style(e.preview()) },
+			[]string{icon, model.TrayTitleStyleCompact, model.TrayTitleStyleLabeled},
+			[]string{e.T("settingsTrayOnlyIcon"), e.T("settingsTrayStyleCompact"), e.T("settingsTrayStyleLabeled")}, func(next string) {
+				e.submit(replace(style(e.preview()), next, style, func(c *model.AppConfig, value string) {
+					c.TrayConfig.ShowOnlyIcon = value == icon
+					if value != icon {
+						c.TrayConfig.Style = value
+					}
+				}))
+			})
+		bar.Style(s.Wrap(false))
+		bar.Choice(0).Tooltip(e.T("settingsTrayOnlyIconDesc"))
 	})
 	divider()
-	e.grid(12, 620, 1140, func() {
+	e.grid(10, 620, 940, func() {
 		for _, metric := range []struct {
 			icon, key string
 			get       func(*model.AppConfig) *bool
@@ -142,7 +155,11 @@ func (e *editor) traySettings() {
 			{"gauge", "settingsTrayTps", func(c *model.AppConfig) *bool { return &c.TrayConfig.ShowTPS }},
 			{"sparkles", "settingsTrayLatestModel", func(c *model.AppConfig) *bool { return &c.TrayConfig.ShowLatestModel }},
 		} {
-			e.flag(metric.icon, metric.key, metric.key+"Desc", metric.get, iconOnly, true)
+			value := follow(func() bool { return *metric.get(e.preview()) })
+			kit.CheckTile(value, metric.icon, e.T(metric.key), e.T(metric.key+"Desc")).
+				Disabled(func() bool { return iconOnly() || e.locked() }).OnChange(func() {
+				e.submit(field(e.preview(), metric.get, value.Peek()))
+			})
 		}
 	})
 }

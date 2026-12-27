@@ -203,7 +203,7 @@ func (v *screen) selectionBox(label string, items []*entry) {
 		}
 		return len(items) > 0
 	}, func(all, _ bool) { checked.Set(all) })
-	ui.Checkbox(checked, "").Label(label).Disabled(v.editing).OnChange(func() {
+	kit.Checkbox(checked, "").Label(label).Disabled(v.editing).OnChange(func() {
 		for _, e := range items {
 			v.selected.Set(e.ID, checked.Peek())
 		}

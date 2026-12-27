@@ -47,12 +47,12 @@ func TestFeaturedThemeAndNarrowLayout(t *testing.T) {
 		for _, width := range []float32{1040, 520} {
 			tt.Resize(width, 720)
 			tt.Frame()
-			first, ok := tt.AccessByRole(ui.RoleSwitch, v.T(groups[0].items[0].key+"Title"))
-			second, found := tt.AccessByRole(ui.RoleSwitch, v.T(groups[0].items[1].key+"Title"))
+			first, ok := tt.AccessByRole(ui.RoleCheckBox, v.T(groups[0].items[0].key+"Title"))
+			second, found := tt.AccessByRole(ui.RoleCheckBox, v.T(groups[0].items[1].key+"Title"))
 			if !ok || !found || first.Offscreen || second.Offscreen || (width == 520) != (second.Bounds.X == first.Bounds.X) {
 				t.Fatalf("宽度 %g 下推荐区未正确换列，%v，%v", width, first.Bounds, second.Bounds)
 			}
-			// 取开关左侧间隙的背景，避免主题令牌直接 Mix 时变成纯黑。
+			// 取选项卡片左侧间隙的背景，避免主题令牌直接 Mix 时变成纯黑。
 			pixel := tt.Image().RGBAAt(int(first.Bounds.X)-5, int(first.Bounds.Center().Y))
 			if pixel.B == 0 || (pixel.B < 128) != dark {
 				t.Fatalf("深色模式 %t，宽度 %g，推荐区背景异常 %v", dark, width, pixel)
@@ -82,13 +82,13 @@ func TestSearchAndFilterSurviveRefresh(t *testing.T) {
 		t.Fatal("缺少网关停用或需重启提示")
 	}
 	title := v.T("settingsHostNativeMemoryTitle")
-	control, ok := tt.AccessByRole(ui.RoleSwitch, title)
+	control, ok := tt.AccessByRole(ui.RoleCheckBox, title)
 	if !ok || control.Offscreen {
-		t.Fatal("找不到可见的原生开关")
+		t.Fatal("找不到可见的原生勾选项")
 	}
 	tt.ClickAt(control.Bounds.Center())
-	if after, ok := tt.AccessByRole(ui.RoleSwitch, title); !ok || after.Checked {
-		t.Fatal("无服务时不得将未保存的开关显示为已开启")
+	if after, ok := tt.AccessByRole(ui.RoleCheckBox, title); !ok || after.Checked {
+		t.Fatal("无服务时不得将未保存的选项显示为已开启")
 	}
 	click(v.T("settingsHostFlagsSearchPlaceholder"))
 	tt.Type(" ENABLE-NATIVE-MEMORY-CONSOLIDATION ")

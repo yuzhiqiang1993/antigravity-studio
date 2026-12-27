@@ -71,19 +71,27 @@ func newDashboard(p *kit.Page) *dashboard {
 	return d
 }
 
-// View 把订阅、未完成任务和对话框的生命周期限定在当前页面内。
-func View(p *kit.Page) { newDashboard(p).mount() }
+// 界面增强复用应用定制的编辑器，调度中枢只提供当前客户端状态与操作。
+type settingsView func(p *kit.Page, open *ui.Signal[bool], hosts func(editPath func(string)), refresh func())
 
-func (d *dashboard) mount() {
+// View 把订阅、未完成任务和对话框的生命周期限定在当前页面内。
+func View(p *kit.Page, settings settingsView) { newDashboard(p).mount(settings) }
+
+func (d *dashboard) mount(settings settingsView) {
 	p := d.Page
 	p.RebindPrivacy = func(next *kit.Page) {
 		n := newDashboard(next)
 		n.hosts, n.hub = ui.NewSignalFunc(d.hosts.Peek(), nil), ui.NewSignal(d.hub.Peek())
 		n.live, n.recent = ui.NewSignalFunc(d.live.Peek(), slices.Equal), ui.NewSignalFunc(d.recent.Peek(), slices.Equal)
 		n.catalog, n.cdp = ui.NewSignal(d.catalog.Peek()), ui.NewSignalFunc(d.cdp.Peek(), nil)
-		n.mount()
+		n.mount(settings)
 	}
 	d.render()
+	ui.Show(d.showHUD, func() {
+		settings(p.Child(), d.showHUD, d.hostEnhancements, func() {
+			kit.DialogQuietButton(d.T("composerHudRefreshStatus"), "refresh-cw", d.loadCDP).Disabled(func() bool { return d.Busy("cdpAction") })
+		})
+	})
 	p.OnSessions(d.receiveSessions)
 	p.OnTopology(d.receiveTopology)
 	p.On("desktop_refresh host_status_changed host_active_emails_changed config_updated proxy_status_changed", d.loadOverview)
@@ -162,7 +170,6 @@ func (d *dashboard) render() {
 	ui.DialogFor(d.preflight, d.preflightDialog)
 	ui.DialogFor(d.editPath, d.pathDialog)
 	ui.DialogFor(d.inspect, d.detailDialog)
-	ui.Dialog(d.showHUD, d.hudDialog)
 }
 
 func (d *dashboard) failure(retry func()) {

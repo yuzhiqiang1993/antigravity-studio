@@ -51,22 +51,20 @@ func (e *editor) performance() {
 	})
 	e.panel("settings-2", "settingsMemoryStrategyLabel", "", 20, 16, nil, func() {
 		e.grid(12, 720, 0, func() {
-			read := func() bool { return e.preview().LightweightMode }
-			title := e.T("settingsLightweightModeTitle")
-			tile("feather", title, e.T("settingsLightweightModeDesc"), read, nil, false, func() {
-				e.switchControl(title, false, read, func(on bool) {
-					d := field(e.preview(), func(c *model.AppConfig) *bool { return &c.LightweightMode }, on)
-					d.done = func() {
-						if on {
-							e.Toast(e.T("settingsLightweightModeEnabledNotice"))
-						} else {
-							e.Toast(e.T("settingsLightweightModeDisabledNotice"))
-						}
+			value := follow(func() bool { return e.preview().LightweightMode })
+			kit.SwitchTile(value, "feather", e.T("settingsLightweightModeTitle"), e.T("settingsLightweightModeDesc")).Disabled(e.locked).OnChange(func() {
+				on := value.Peek()
+				d := field(e.preview(), func(c *model.AppConfig) *bool { return &c.LightweightMode }, on)
+				d.done = func() {
+					if on {
+						e.Toast(e.T("settingsLightweightModeEnabledNotice"))
+					} else {
+						e.Toast(e.T("settingsLightweightModeDisabledNotice"))
 					}
-					e.submit(d)
-				})
+				}
+				e.submit(d)
 			})
-			tile("settings-2", e.T("settingsMemoryStrategyLabel"), e.T("settingsMemoryStrategyDesc"), nil, nil, false, func() { e.trimButton(load) })
+			tile("settings-2", e.T("settingsMemoryStrategyLabel"), e.T("settingsMemoryStrategyDesc"), func() { e.trimButton(load) })
 		})
 		divider()
 		ui.DynamicOn(func() int {

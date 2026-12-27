@@ -335,7 +335,7 @@ func (e *workbench) variants() {
 		}).Disabled(e.busy)
 	}
 	if light && dark {
-		ui.Checkbox(e.follow, e.T("hostThemeModeLight")+" + "+e.T("hostThemeModeDark")).Tooltip(func() string { return e.T("hostThemeApplyBtn") + " · " + e.mode(e.local.Get().HostThemeMode) }).Disabled(e.busy).Style(s.FontSize(11))
+		kit.Checkbox(e.follow, e.T("hostThemeModeLight")+" + "+e.T("hostThemeModeDark")).Tooltip(func() string { return e.T("hostThemeApplyBtn") + " · " + e.mode(e.local.Get().HostThemeMode) }).Disabled(e.busy).Style(s.FontSize(11))
 		return
 	}
 	key := "themeWorkbenchGenerateLight"

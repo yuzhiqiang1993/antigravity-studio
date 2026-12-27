@@ -45,7 +45,8 @@ func (w *workspace) headerButtons() {
 func (w *workspace) unavailable() bool { return w.data.Get() == nil || w.blocked() }
 
 func (w *workspace) rail() {
-	ui.Column().Style(s.Gap(20)).Children(func() {
+	// 离线备份始终可用，只有存储目标和同步范围参与滚动。
+	ui.ScrollView().ScrollbarStyle(kit.DialogScrollbar).Style(s.Grow(1), s.MinHeight(0), s.Padding(12, 16), s.Gap(12)).Children(func() {
 		ui.Dynamic(func() {
 			data := w.data.Get()
 			if data != nil && data.status.Configured {
@@ -56,13 +57,13 @@ func (w *workspace) rail() {
 		})
 		w.scopeControls()
 	})
-	w.offline()
+	ui.Column().Style(s.NoShrink(true), s.Padding(0, 16, 12)).Children(w.offline)
 }
 
 func (w *workspace) scopeControls() {
-	// 本地写入回执与额度刷新只更新值，保留开关的键盘焦点和滑块过渡。
+	// 本地写入回执与额度刷新只更新值，保留勾选项的键盘焦点。
 	f := newScope(w.status().Config.Scope)
-	ui.Watch(w.data.Get, func(data, _ *assets) {
+	syncScope := func(data *assets) {
 		if data == nil {
 			return
 		}
@@ -71,11 +72,16 @@ func (w *workspace) scopeControls() {
 		f.byok.Set(scope.BYOK)
 		f.proxy.Set(scope.IncludeAccountProxy)
 		f.browser.Set(scope.IncludeAccountBrowser)
-	})
-	change := func() { w.saveScope(f.value()) }
-	ui.Column().Style(s.Gap(14), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.65)), s.PaddingTop(16)).Disabled(w.unavailable).DimDisabled(false).Children(func() {
+	}
+	ui.Watch(w.data.Get, func(data, _ *assets) { syncScope(data) })
+	change := func() {
+		next := f.value()
+		syncScope(w.data.Peek()) // 保存成功后由回读更新，失败保留上次范围。
+		w.saveScope(next)
+	}
+	ui.Column().Style(s.Gap(8), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.65)), s.PaddingTop(10)).Disabled(w.unavailable).DimDisabled(false).Children(func() {
 		ui.Text(w.T("backupRailScopeTitle")).Style(sectionTitle)
-		ui.Column().Style(s.Gap(10)).Children(func() {
+		ui.Column().Style(s.Gap(6)).Children(func() {
 			scopeRow(f.accounts, w.T("backupScopeAccountsTitle"), func() string {
 				count := 0
 				if data := w.data.Get(); data != nil {
@@ -87,7 +93,7 @@ func (w *workspace) scopeControls() {
 				return w.T("backupScopeAccountsSub", "total", strconv.Itoa(count))
 			}, change)
 			ui.Show(f.accounts, func() {
-				ui.Column().Style(s.MarginLeft(4), s.PaddingLeft(10), s.BorderWidth(0, 0, 0, 2), s.BorderColor(s.Palette.Border.Alpha(.8)), s.Gap(8)).Children(func() {
+				ui.Column().Style(s.MarginLeft(4), s.PaddingLeft(10), s.BorderWidth(0, 0, 0, 2), s.BorderColor(s.Palette.Border.Alpha(.8)), s.Gap(2)).Children(func() {
 					scopeOption(f.proxy, w.T("backupSyncProxyToggle"), w.T("backupSyncProxyTooltip"), change)
 					scopeOption(f.browser, w.T("backupBrowserToggle"), w.T("backupBrowserHint"), change)
 				})
@@ -105,22 +111,21 @@ func (w *workspace) scopeControls() {
 }
 
 func scopeRow(value *ui.Signal[bool], title string, detail func() string, change func()) {
-	ui.Row().Style(s.Align(s.Start), s.Gap(10)).Children(func() {
+	kit.CheckCard(value, title).Style(s.Width(s.Fill), s.Padding(6, 10)).OnChange(change).Children(func() {
+		kit.CheckMark(value.Get)
 		ui.Column().Style(cell(1), s.Gap(2)).Children(func() {
 			ui.Text(title).Style(s.FontWeight(s.Semibold), s.LineHeight(1.5))
 			ui.Text(detail).Style(secondary, s.FontSize(11.5), s.LineHeight(1.5))
 		})
-		ui.SwitchBase(value).Group().Label(title).OnChange(change).Children(func() { switchTrack(value) })
 	})
 }
 
 func scopeOption(value *ui.Signal[bool], title, hint string, change func()) {
-	ui.Row().Style(s.Gap(8)).Children(func() {
-		ui.Row().Style(cell(1), s.Cursor(s.CursorHelp)).Tooltip(hint).TooltipPlacement(ui.Placement{Side: ui.SideRight}).Children(func() {
-			ui.Text(title).Style(s.FontSize(12), s.TextColor(variant), s.MinWidth(0))
-			kit.Icon("info", 12).Style(s.TextColor(s.Palette.TextMuted))
-		})
-		ui.SwitchBase(value).Group().Label(title).OnChange(change).Children(func() { switchTrack(value) })
+	ui.CheckboxBase(value).Group().Label(title).OnChange(change).Tooltip(hint).TooltipPlacement(ui.Placement{Side: ui.SideRight}).
+		Style(s.Width(s.Fill), s.Gap(8), s.MinHeight(24), s.Align(s.Center), s.Cursor(s.CursorPointer)).Children(func() {
+		kit.CheckMark(value.Get)
+		ui.Text(title).Style(cell(1), s.FontSize(12), s.TextColor(variant))
+		kit.Icon("info", 12).Style(s.TextColor(s.Palette.TextMuted))
 	})
 }
 
@@ -143,7 +148,7 @@ func (w *workspace) targets() {
 				local := item.backend == model.SyncBackendLocal
 				title, hint := w.T(item.title), w.T(item.hint)
 				ui.ButtonBase().Group().Label(title).Tooltip(hint).TooltipPlacement(ui.Placement{Side: ui.SideRight}).Disabled(w.unavailable).OnClick(func() { w.target.Set(item.backend) }).Style(
-					s.Width(s.Fill), s.Gap(10), s.Radius(12), s.Padding(8, 10), s.BorderWidth(1), s.BorderColor(s.Transparent), s.Background(s.Transparent),
+					s.Width(s.Fill), s.Gap(10), s.Radius(12), s.Padding(5, 10), s.BorderWidth(1), s.BorderColor(s.Transparent), s.Background(s.Transparent),
 					s.Dynamic(func() s.Attr {
 						c := kit.Colors()
 						return s.Of(s.When(local, s.Background(c.Surface), s.BorderColor(c.Border.Mix(c.Primary, .34))),

@@ -69,7 +69,7 @@ func (d *sheet) oauth(e *entry) {
 		a.choice = d.browserPicker(e, "browserOAuthEnvLabel", func() bool { return a.flow.Get() != nil || d.Busy("oauth-start") }, false)
 		if e == nil {
 			ui.Show(func() bool { return a.flow.Get() == nil }, func() {
-				ui.Checkbox(a.bind, d.T("browserOAuthAutoBind")).Disabled(func() bool { return d.Busy("oauth-start") })
+				kit.Checkbox(a.bind, d.T("browserOAuthAutoBind")).Disabled(func() bool { return d.Busy("oauth-start") })
 			})
 		}
 	})

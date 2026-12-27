@@ -267,8 +267,7 @@ type AccountSwitchRequest struct {
 	TargetAccountID string `json:"targetAccountId"`
 	ApplyToIDE      bool   `json:"applyToIde"`
 	ApplyToAppCli   bool   `json:"applyToAppCli"`
-	// Restart* 表示确认框已告知用户将重启的运行宿主，不是可选的重启策略。
-	// 执行前会复查运行状态；未确认的运行宿主只提示手动重启，不阻断认证更新。
+	// 默认热切号。仅在用户明确勾选且执行前复查进程归属后，才重启对应的运行宿主。
 	RestartIDE    bool `json:"restartIde"`
 	RestartApp    bool `json:"restartApp"`
 	RestartVSCode bool `json:"restartVsCode"`

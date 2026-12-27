@@ -116,7 +116,7 @@ func (d *dashboard) dateFields(from, to *ui.Signal[time.Time], live *ui.Signal[b
 					ui.TimeInput(field).Label(label).Disabled(disabled).OnFocus(focused).OnChange(reset).Style(s.Height(30), s.FontSize(13))
 				})
 			}
-			ui.Checkbox(live, d.T("usageFollowNowLabel")).OnChange(func() {
+			kit.Checkbox(live, d.T("usageFollowNowLabel")).OnChange(func() {
 				if live.Peek() {
 					to.Set(time.Now().Truncate(time.Minute))
 					active.Set(0)

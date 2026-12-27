@@ -293,7 +293,7 @@ func (d *dashboard) filterDialog(kind string, panel ui.Element, open *ui.Signal[
 	}
 	ui.List(matches, func(item filterItem) string { return item.id }, func(item filterItem, _ ui.ListRow) {
 		row(func() {
-			ui.Checkbox(item.checked, item.label).Style(s.Grow(1), s.MinWidth(0)).Tooltip(d.Mask(item.id))
+			kit.Checkbox(item.checked, item.label).Style(s.Grow(1), s.MinWidth(0)).Tooltip(d.Mask(item.id))
 			if item.count != "" {
 				kit.Muted(item.count)
 			}

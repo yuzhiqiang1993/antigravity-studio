@@ -276,7 +276,7 @@ func (v *screen) cardView(c *card, set *probeSet) {
 				ui.Text(subtitle).Style(s.Height(16), s.Font("monospace"), s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).TooltipTruncated()
 			})
 			ui.Row().Style(line, s.Gap(6), s.AlignSelf(s.Start), s.Padding(2, 0, 0, 0)).Children(func() {
-				v.toggle(c.key(), c.enabled, func() { v.toggleCard(c) })
+				v.toggle(c.enabled, func() { v.toggleCard(c) })
 				label := v.T("accountsMoreActionsTooltip")
 				ui.ButtonBase().Label(label).Tooltip(label).Style(ghost, s.Width(24), s.Height(24)).PopoverMenuButton(func(m *ui.Menu) { v.cardMenu(m, c, set) }, menuOptions(176, true)).Children(func() { kit.Icon("ellipsis-vertical", 15) })
 			})

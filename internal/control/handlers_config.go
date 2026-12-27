@@ -86,7 +86,7 @@ func switchOutcome(report *model.AccountSwitchReport, err error) Envelope {
 		}
 		out.Targets[key] = switchTargetSummary{Status: st.Status, RollbackIncomplete: st.RollbackIncomplete}
 		if st.Status == model.SwitchTargetPendingRestart {
-			env.NextActions = append(env.NextActions, "请先保存工作，确认后重启 "+key+"，再检查登录账号")
+			env.NextActions = append(env.NextActions, "请核对 "+key+" 的登录账号。如未切换，保存工作并确认后可尝试重启再切换")
 		}
 		if st.Status == model.SwitchTargetFailed || st.Status == model.SwitchTargetPendingRestart || st.RollbackIncomplete {
 			env.OK = false

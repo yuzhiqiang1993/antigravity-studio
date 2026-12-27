@@ -19,22 +19,21 @@ func transition(ms time.Duration, ease ui.Easing) s.Attr {
 }
 
 var (
-	standard       = ui.CubicBezier(.4, 0, .2, 1)
-	easeOut        = ui.CubicBezier(0, 0, .2, 1)
-	emphasis       = ui.CubicBezier(.2, 0, 0, 1)
-	feedback       = transition(150*time.Millisecond, standard)
-	noMotion       = s.When(func() bool { return !motionEnabled() }, ui.Animate(nil))
-	rowFeedback    = transition(100*time.Millisecond, standard)
-	switchFeedback = transition(200*time.Millisecond, easeOut)
-	sheenFeedback  = transition(700*time.Millisecond, easeOut)
-	secondary      = s.Of(s.FontSize(12), s.LineHeight(1.333), s.TextColor(s.LightDark(s.Hex("#475569"), s.Hex("#94a3b8"))))
-	sectionTitle   = s.Of(secondary, s.FontWeight(s.Semibold))
-	fieldTitle     = s.Of(s.FontSize(12), s.LineHeight(1.333), s.FontWeight(s.Semibold))
-	hintStyle      = s.Of(secondary, s.FontSize(11), s.LineHeight(1.625))
-	formCard       = s.Of(s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.7)), s.Background(low), s.Padding(14), s.Gap(10), s.FontSize(12))
-	success        = s.Palette.Success
-	warningColor   = s.Palette.Warning
-	inputStyle     = s.Of(s.MinWidth(0), s.Height(36), s.FontSize(13), s.Padding(0, 10), s.Radius(8), s.BorderWidth(1), s.Background(surface),
+	standard      = ui.CubicBezier(.4, 0, .2, 1)
+	easeOut       = ui.CubicBezier(0, 0, .2, 1)
+	emphasis      = ui.CubicBezier(.2, 0, 0, 1)
+	feedback      = transition(150*time.Millisecond, standard)
+	noMotion      = s.When(func() bool { return !motionEnabled() }, ui.Animate(nil))
+	rowFeedback   = transition(100*time.Millisecond, standard)
+	sheenFeedback = transition(700*time.Millisecond, easeOut)
+	secondary     = s.Of(s.FontSize(12), s.LineHeight(1.333), s.TextColor(s.LightDark(s.Hex("#475569"), s.Hex("#94a3b8"))))
+	sectionTitle  = s.Of(secondary, s.FontWeight(s.Semibold))
+	fieldTitle    = s.Of(s.FontSize(12), s.LineHeight(1.333), s.FontWeight(s.Semibold))
+	hintStyle     = s.Of(secondary, s.FontSize(11), s.LineHeight(1.625))
+	formCard      = s.Of(s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.7)), s.Background(low), s.Padding(14), s.Gap(10), s.FontSize(12))
+	success       = s.Palette.Success
+	warningColor  = s.Palette.Warning
+	inputStyle    = s.Of(s.MinWidth(0), s.Height(36), s.FontSize(13), s.Padding(0, 10), s.Radius(8), s.BorderWidth(1), s.Background(surface),
 		s.BorderColor(s.Palette.Border.Alpha(.65)), s.Focused(s.BorderColor(s.Palette.Accent), s.Shadow(s.BoxShadow{Spread: 1, Color: s.Palette.Accent.Alpha(.2)})), feedback, noMotion)
 )
 
@@ -100,53 +99,10 @@ func textButton(label string, click func()) ui.Element {
 	})
 }
 
-func switchTrack(value *ui.Signal[bool]) {
-	ui.Row().Style(s.Width(32), s.Height(18), s.NoShrink(true), s.Radius(9), s.Padding(0, 2), switchFeedback,
-		s.Background(func() s.Color {
-			c := kit.Colors()
-			if value.Get() {
-				return c.Primary
-			}
-			return c.Highest
-		}),
-		s.When(func() bool { return !value.Get() }, s.Shadow(s.BoxShadow{Inset: true, Spread: 1, Color: outline.Alpha(.42)}))).Children(func() {
-		ui.Box().Style(s.Width(14), s.Height(14), s.Radius(7), s.Background(outline), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .12)}),
-			s.Dynamic(func() s.Attr {
-				if value.Get() {
-					return s.Of(s.X(14), s.Background(kit.PrimaryInk()))
-				}
-				return s.Attr{}
-			}), s.When(motionEnabled, s.GroupPressed(s.ScaleX(1.25))), switchFeedback)
-	})
-}
-
-func toggle(value *ui.Signal[bool], title, detail string) ui.Element {
-	return ui.SwitchBase(value).Group().Label(title).Style(s.Cursor(s.CursorPointer), s.Width(s.Fill), s.Gap(12), s.Disabled(s.Opacity(.5))).Children(func() {
-		ui.Column().Style(cell(1), s.Gap(1)).Children(func() {
-			ui.Text(title).Style(s.FontSize(12), s.FontWeight(s.Medium), s.LineHeight(1.5))
-			if detail != "" {
-				ui.Text(detail).Style(hintStyle)
-			}
-		})
-		switchTrack(value)
-	})
-}
+var scopeDetails = s.Of(s.BorderWidth(0, 0, 0, 2), s.BorderColor(s.Palette.Border.Alpha(.75)), s.MarginLeft(7), s.PaddingLeft(14), s.Gap(5))
 
 func checkbox(value *ui.Signal[bool], title string) ui.Element {
-	return ui.CheckboxBase(value).Group().Label(title).Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-		ui.Box().Style(s.Width(16), s.Height(16), s.NoShrink(true), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(1),
-			s.BorderColor(s.Palette.Border.Alpha(.9)), s.Dynamic(func() s.Attr {
-				if value.Get() {
-					c := kit.Colors()
-					return s.Of(s.Background(c.Primary), s.BorderColor(c.Primary))
-				}
-				return s.Attr{}
-			}),
-			s.GroupHover(s.BorderColor(s.Palette.Accent)), s.When(motionEnabled, s.GroupPressed(s.Scale(.9))), feedback).Children(func() {
-			ui.Show(value, func() { kit.Icon("check", 12).Style(s.TextColor(kit.PrimaryInk)) })
-		})
-		ui.Text(title).Style(s.MinWidth(0), s.FontSize(12), s.FontWeight(s.Medium), s.LineHeight(1.333))
-	})
+	return kit.Checkbox(value, title).Style(s.Width(s.Fill), s.MinHeight(22), s.FontSize(12.5), s.FontWeight(s.Medium))
 }
 
 var (

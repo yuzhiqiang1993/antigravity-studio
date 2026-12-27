@@ -164,12 +164,7 @@ func (v *page) modules() {
 				label, on := v.T("accountsCardViewModule"+f.key), *f.field
 				ui.ButtonBase().Role(ui.RoleCheckBox).Checked(on).Label(label).Tooltip(label).Style(chipStyle, s.Height(32), s.Gap(8), s.Radius(8), s.Padding(0, 10), s.When(motionEnabled, s.Pressed(s.Scale(.98))), s.Justify(s.Start), s.FontSize(12),
 					s.When(on, s.TextColor(s.Palette.Accent), s.BorderColor(s.Palette.Accent.Alpha(.32)), s.Background(s.Palette.Accent.Alpha(.08)))).OnClick(func() { *f.field = !on; v.prefs.Set(p) }).Children(func() {
-					ui.Box().Style(s.Width(14), s.Height(14), s.Radius(4), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Align(s.Center), s.Justify(s.Center),
-						s.When(on, s.Background(s.Palette.Accent), s.BorderColor(s.Palette.Accent))).Children(func() {
-						if on {
-							kit.Icon("check", 10).Style(s.TextColor(s.Palette.AccentText))
-						}
-					})
+					kit.CheckMark(func() bool { return on })
 					ui.Text(label).Style(stretch, s.SingleLine(true))
 				})
 			}

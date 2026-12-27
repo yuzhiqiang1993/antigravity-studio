@@ -333,7 +333,7 @@ func (b *screening) options() {
 						Disabled(func() bool { return b.locked() || m.selected.Get() && count.Get() < 2 }).Style(line, field,
 						s.FontWeight(s.Medium), s.TextColor(secondary), s.Disabled(s.Opacity(1)), s.MaxWidth(s.Fill), s.Hover(s.BorderColor(s.Palette.BorderStrong)),
 						s.Dynamic(func() s.Attr { return s.Checked(activeStyle()) })).Children(func() {
-						mark(m.selected.Get, 14)
+						kit.CheckMark(m.selected.Get)
 						ui.Text(m.name).Style(s.SingleLine(true))
 					})
 				})
@@ -398,7 +398,7 @@ func (b *screening) account(m member) {
 	ui.Row().Style(line, bottomLine, s.MinHeight(40), s.Padding(10, 14), feedback, s.Dynamic(func() s.Attr { return s.Hover(s.Background(variant().Alpha(.5))) })).Children(func() {
 		checkbox(b.displayEmail(m.email), selected, disabled, func(on bool) { b.choose(m.id, on) }).Style(line, s.Grow(1), s.MinWidth(0), s.Gap(12),
 			s.Disabled(s.Opacity(1))).Children(func() {
-			mark(selected, 16)
+			kit.CheckMark(selected)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 				b.accountName(m, s.Of(s.FontSize(13), s.FontWeight(s.Medium)))
 				ui.Dynamic(func() {

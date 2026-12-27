@@ -69,7 +69,11 @@ func (m *HostManager) ScanHostsContext(parent context.Context) (*HostScan, error
 
 // ReadHostActiveEmailContext 从运行态语言服务读取当前登录邮箱。
 func (m *HostManager) ReadHostActiveEmailContext(parent context.Context, hostType model.HostType, scan *HostScan) (*string, error) {
-	return m.readHostActiveEmailContext(parent, hostType, scan)
+	// 切号刚写入了 IDE 的 state.vscdb，不能用同一份资料反证运行进程已切换。
+	if scan == nil || len(scan.processes) == 0 {
+		return nil, parent.Err()
+	}
+	return m.probeLanguageServerEmailFromSnapshotContext(parent, hostType, scan.processes)
 }
 
 // PidsFor 返回本次扫描中匹配指定宿主的进程 PID 列表。

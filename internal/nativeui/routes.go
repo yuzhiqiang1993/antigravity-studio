@@ -44,7 +44,7 @@ func View(svc *service.StudioService, bus *service.EventBus, privacy *atomic.Boo
 
 func routes() []route {
 	pages := []route{
-		{"overview", "navOverview", "layout-grid", "", overview.View},
+		{"overview", "navOverview", "layout-grid", "", func(p *kit.Page) { overview.View(p, composer.QuickSettings) }},
 		{"accounts", "navAccounts", "users", "", func(p *kit.Page) { p.QuotaEntry = usage.QuotaEntry; accounts.View(p) }},
 		{kit.AccountManager, "navAccountManager", "circle-user-round", "accounts", func(p *kit.Page) {
 			if p.BrowserTab {

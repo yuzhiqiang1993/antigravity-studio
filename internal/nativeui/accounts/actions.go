@@ -390,13 +390,11 @@ func (d *sheet) restartOptions(e *entry) {
 			var count int
 			for i, key := range []string{model.HostTypeIDE, model.HostTypeApp, model.HostTypeVSCode} {
 				if state.running[key] {
-					ui.Checkbox([]*ui.Signal[bool]{ide, app, code}[i], model.HostDisplayName(key))
+					kit.Checkbox([]*ui.Signal[bool]{ide, app, code}[i], model.HostDisplayName(key)).Disabled(func() bool { return d.Busy("switch") })
 					count++
 				}
 			}
-			if count > 0 {
-				kit.Muted(d.T("accountsSwitchAutoRestartNotice"))
-			} else if !state.uncertain && !state.running[model.HostTypeCLI] {
+			if count == 0 && !state.uncertain && !state.running[model.HostTypeCLI] {
 				kit.Muted(d.T("accountsSwitchNoRunningApps"))
 			}
 			if state.running[model.HostTypeCLI] {
@@ -442,48 +440,6 @@ func (d *sheet) runSwitch(req model.AccountSwitchRequest) {
 		return nil
 	}, func() {
 		d.reload()
-		if report.OverallStatus == model.SwitchOverallSuccess && report.PrimaryAccountUpdated {
-			d.close()
-			d.report(req.TargetAccountID, d.T("accountsHostSwitchSuccess"), good, true)
-			d.Toast(d.T("accountsHostSwitchSuccess"))
-			return
-		}
-		msg := d.T("noticeSwitchPartial")
-		if !report.PrimaryAccountUpdated {
-			msg = d.T("accountsSwitchPrimaryNotUpdated")
-		}
-		d.report(req.TargetAccountID, msg, warn, true)
-		if !d.current() {
-			d.Toast(msg)
-			return
-		}
-		d.openDialog(sheetOptions{
-			title:     d.T("accountsSwitchDialogTitle"),
-			icon:      "triangle-alert",
-			iconColor: warn,
-			width:     480,
-			footer:    func(r *sheet) { kit.DialogOutlineButton(r.T("commonClose"), "", r.close) },
-		}, func(r *sheet) {
-			ui.Column().Style(kit.DialogBannerStyle(warn)).Children(func() {
-				ui.Text(msg).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(warn))
-			})
-			ui.Column().Style(kit.DialogCardStyle, s.Gap(6)).Children(func() {
-				for _, key := range []string{"shared_file", "system", model.HostTypeIDE, model.HostTypeApp, model.HostTypeCLI, model.HostTypeExtension} {
-					status := report.Targets[key].Status
-					if status != model.SwitchTargetFailed && status != model.SwitchTargetPendingRestart {
-						continue
-					}
-					if key == "system" || key == "shared_file" {
-						ui.Text(d.T("accountsSwitchSharedFailed")).Style(s.FontSize(12))
-						continue
-					}
-					text := d.T("accountsHostSwitchFailed")
-					if status == model.SwitchTargetPendingRestart {
-						text = d.T("hostRestartRequiredLabel")
-					}
-					ui.Text(model.HostDisplayName(key) + " · " + text).Style(s.FontSize(12))
-				}
-			})
-		})
+		d.finishSwitch(req, report)
 	})
 }

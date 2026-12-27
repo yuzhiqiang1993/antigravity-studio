@@ -241,15 +241,13 @@ func (f *modelForm) capabilities() {
 		ui.Text(f.T("modelFormCapabilities")).Style(formHeading)
 		feature := func(key, icon string, state *ui.Signal[bool]) ui.Element {
 			label := f.T(key)
-			return ui.SwitchBase(state).Group().Label(label).Style(line, s.Gap(10), s.Width(s.Fill), s.MinHeight(38),
-				s.Cursor(s.CursorPointer), s.Radius(8), s.Hover(s.Background(s.Palette.Accent.Alpha(.07))),
-				s.Disabled(s.Opacity(.6)), feedback).Children(func() {
-				kit.Icon(icon, 17).Style(s.TextColor(s.Palette.TextMuted), s.When(state, s.TextColor(s.Palette.Accent)))
+			return kit.CheckCard(state, label).Style(line, s.Width(s.Fill), s.MinHeight(38), s.Padding(8, 10)).Children(func() {
+				kit.Icon(icon, 16).Style(s.TextColor(s.Palette.TextMuted), s.When(state, s.TextColor(s.Palette.Accent)))
 				ui.Text(label).Style(formLabel, fill)
-				ui.DynamicOn(state.Get, func(on bool) { switchTrack("model-form:"+key, on) })
+				kit.CheckMark(state.Get)
 			})
 		}
-		ui.Column().Style(s.Gap(2)).Children(func() {
+		ui.Column().Style(s.Gap(6)).Children(func() {
 			feature("modelsVision", "image", f.vision).Disabled(len(f.original.Capabilities.InputModalities) == 1 && f.vision.Peek())
 			feature("modelsTools", "wrench", f.tools).Tooltip(f.T("modelToolsFunctionDesc"))
 			ui.Show(func() bool {

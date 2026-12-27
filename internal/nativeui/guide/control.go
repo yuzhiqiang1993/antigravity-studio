@@ -54,7 +54,7 @@ func (g *guide) connection(info model.LocalControlInfo) {
 				g.request(change{rotate: true}, reset, "CLI / MCP · Token → "+g.T("trayDispatchCredentialExpired"))
 			})
 			// 以回读为准，取消确认或启停失败不留下乐观开关状态。
-			g.controlSwitch(info.Enabled).Label("CLI / MCP").Disabled(g.busy).OnClick(func() {
+			kit.Switch(ui.NewSignal(info.Enabled), "CLI / MCP").Disabled(g.busy).OnClick(func() {
 				label, state := "composerHudInjectHostBtn", "hostStatusRunning"
 				if info.Enabled {
 					label, state = "composerHudStopHostBtn", "hostStatusStopped"

@@ -173,7 +173,7 @@ func (c *controller) poolControls(draft *ui.Signal[model.ComposerHUDSidebarConfi
 		return 0
 	}, func(i int) { update(func(row *model.ComposerHUDSidebarConfig) { row.Expanded = i == 1 }) })
 	rule()
-	ui.Text(c.T("composerHudPoolSidebarItemsLabel")).Style(s.FontSize(12), s.FontWeight(s.Medium))
+	ui.Text(c.T("composerHudPoolSidebarItemsLabel")).Style(s.FontSize(13), s.FontWeight(s.Medium))
 	ui.Box().Style(s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(8)).Children(func() {
 		for i, key := range []string{"composerHudPoolItemPoolQuota", "composerHudPoolItemHostAccount", "composerHudPoolItemAccountQuota"} {
 			field := func(v *model.ComposerHUDSidebarConfig) *bool {
@@ -181,21 +181,14 @@ func (c *controller) poolControls(draft *ui.Signal[model.ComposerHUDSidebarConfi
 			}
 			on := ui.NewSignal(false)
 			ui.Watch(func() bool { v := draft.Get(); return *field(&v) }, func(now, _ bool) { on.Set(now) })
-			ui.CheckboxBase(on).Label(c.T(key)).Tooltip(c.T(key)).Disabled(c.saving).Style(outlined, s.Justify(s.Center), s.Height(32), s.FontSize(12), s.Padding(0, 8), s.Gap(6), s.FontWeight(s.Medium), s.TextColor(secondary),
+			ui.CheckboxBase(on).Label(c.T(key)).Group().Tooltip(c.T(key)).Disabled(c.saving).Style(outlined, s.Justify(s.Center), s.Height(34), s.FontSize(13), s.Padding(0, 8), s.Gap(6), s.FontWeight(s.Medium), s.TextColor(secondary),
 				s.Dynamic(func() s.Attr {
 					if on.Get() {
 						return activeStyle()
 					}
 					return s.Background(s.Transparent)
 				})).OnChange(func() { update(func(v *model.ComposerHUDSidebarConfig) { *field(v) = on.Peek() }) }).Children(func() {
-				ui.Box().Style(outline, s.NoShrink(true), s.Width(14), s.Height(14), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), feedback, s.Dynamic(func() s.Attr {
-					if on.Get() {
-						return s.Of(s.Background(primary()), s.BorderColor(primary()))
-					}
-					return s.Background(s.Transparent)
-				})).Children(func() {
-					kit.Icon("check", 10).Style(s.TextColor(white), s.When(func() bool { return !on.Get() }, s.Opacity(0)), feedback)
-				})
+				kit.CheckMark(on.Get)
 				ui.Text(c.T(key)).Style(s.SingleLine(true))
 			})
 		}
@@ -223,15 +216,15 @@ func (c *controller) poolChoices(key, hint string, labels []string, read func() 
 	ui.Watch(read, func(index, _ int) { selected.Set(index) })
 	ui.Row().Style(kit.ToolbarStyle, s.Justify(s.SpaceBetween)).Children(func() {
 		ui.Column().Style(s.Gap(2)).Children(func() {
-			ui.Text(c.T(key)).Style(s.FontSize(12), s.FontWeight(s.Medium))
+			ui.Text(c.T(key)).Style(s.FontSize(13), s.FontWeight(s.Medium))
 			if hint != "" {
 				ui.Text(hint).Style(hintStyle, s.FontSize(11))
 			}
 		})
 		bar := kit.Segmented(selected, labels...)
-		bar.Label(c.T(key)).Style(s.MaxWidth(s.Fill), s.Height(28), s.Padding(2), s.Radius(12), s.Gap(0)).OnChange(func() { apply(selected.Peek()) })
+		bar.Label(c.T(key)).Style(s.MaxWidth(s.Fill), s.Height(32), s.Padding(3), s.Radius(10), s.Gap(0)).OnChange(func() { apply(selected.Peek()) })
 		for i, label := range labels {
-			bar.Choice(i).Style(s.FontSize(11), s.Height(22), s.MinHeight(22), s.NoShrink(false), s.MinWidth(0), s.Padding(0, 8), s.Radius(7), feedback).Tooltip(label).Disabled(c.saving)
+			bar.Choice(i).Style(s.FontSize(12), s.Height(24), s.MinHeight(24), s.NoShrink(false), s.MinWidth(0), s.Padding(0, 8), s.Radius(7), feedback).Tooltip(label).Disabled(c.saving)
 		}
 	})
 }

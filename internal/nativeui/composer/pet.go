@@ -95,7 +95,7 @@ func (c *controller) petRow(p model.HostComposerPetPreview) {
 			}
 		})
 		if slot == nil {
-			switchControl(ui.NewSignal(false), c.T("composerHudOctopusLabel")).Disabled(true)
+			c.featureOption("composerHudOctopusLabel", ui.NewSignal(false)).Disabled(true)
 			return
 		}
 		c.toggle("composerHudOctopusLabel", enabled, func(v *model.ComposerHUDConfig, on bool) { v.HideOctopus = !on })
@@ -147,6 +147,7 @@ func (v petValues) apply(prev petValues, cfg *model.ComposerHUDConfig) {
 type petDraft struct {
 	size, speed, low, high *ui.Signal[float64]
 	custom                 *ui.Signal[bool]
+	stage                  *ui.Signal[int]
 }
 
 func (d petDraft) get() petValues {
@@ -163,7 +164,7 @@ func (c *controller) petDialog(panel ui.Element, cfg model.ComposerHUDConfig, p 
 	panel.Label(c.T("composerHudPetDialogTitle")).Style(s.Width(436), kit.DialogMaxHeight(.9), s.Padding(0), s.Gap(0))
 	v := currentPet(cfg, slot)
 	defaults := currentPet(model.ComposerHUDConfig{}, slot)
-	d := petDraft{ui.NewSignal(float64(v.size)), ui.NewSignal(float64(v.speed)), ui.NewSignal(float64(v.low)), ui.NewSignal(float64(v.high)), ui.NewSignal(v.custom)}
+	d := petDraft{ui.NewSignal(float64(v.size)), ui.NewSignal(float64(v.speed)), ui.NewSignal(float64(v.low)), ui.NewSignal(float64(v.high)), ui.NewSignal(v.custom), ui.NewSignal(0)}
 	detail := c.T("composerHudPetTuneTitle")
 	if !c.Private && p.ThemeName != "" {
 		detail = c.T("composerHudPetDialogThemeBadge", "name", c.safeText(p.ThemeName))

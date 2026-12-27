@@ -86,10 +86,10 @@ func (w *workspace) backendFields(f *targetForm, status model.SyncTargetStatus) 
 			ui.Row().Children(func() { w.field(f, f.endpoint, "backupFieldEndpointWebDAV", "") })
 			w.credentials(f, status, "backupFieldWebDAVUser", "backupFieldWebDAVPass")
 		}
-		toggle(f.direct, w.T("backupNetworkDirectLabel"), w.T("backupNetworkDirectDesc")).OnChange(f.clearNotice)
+		kit.CheckTile(f.direct, "", w.T("backupNetworkDirectLabel"), w.T("backupNetworkDirectDesc")).OnChange(f.clearNotice)
 	})
 	if f.preset.backend == model.SyncBackendWebDAV {
-		toggle(f.compatibility, w.T("backupWebDAVCompatibility"), w.T("backupWebDAVCompatibilityDesc")).Role(ui.RoleCheckBox).OnChange(f.clearNotice)
+		kit.CheckTile(f.compatibility, "", w.T("backupWebDAVCompatibility"), w.T("backupWebDAVCompatibilityDesc")).OnChange(f.clearNotice)
 	}
 }
 
@@ -113,7 +113,7 @@ func (w *workspace) s3Fields(f *targetForm, status model.SyncTargetStatus) {
 		w.field(f, f.region, "backupFieldRegion", "backupFieldRegionPlaceholder")
 		w.field(f, f.prefix, "backupFieldPrefix", "backupFieldPrefixPlaceholder")
 	})
-	toggle(f.pathStyle, w.T("backupFieldPathStyle"), "").OnChange(f.clearNotice)
+	checkbox(f.pathStyle, w.T("backupFieldPathStyle")).OnChange(f.clearNotice)
 }
 
 func (w *workspace) gitFields(f *targetForm, status model.SyncTargetStatus) {

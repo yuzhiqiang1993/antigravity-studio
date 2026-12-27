@@ -259,8 +259,8 @@ func (w *workspace) testTarget(f *targetForm, req model.SyncTargetSaveRequest) {
 }
 
 func (w *workspace) targetEncryption(f *targetForm, saved bool) {
-	ui.Column().Style(formCard, s.Padding(12, 14)).Children(func() {
-		toggle(f.encrypted, w.T("backupEnableEncryptionToggle"), w.T("backupEnableEncryptionDesc")).OnChange(f.clearNotice)
+	ui.Column().Style(s.Gap(8)).Children(func() {
+		kit.CheckTile(f.encrypted, "shield-check", w.T("backupEnableEncryptionToggle"), w.T("backupEnableEncryptionDesc")).OnChange(f.clearNotice)
 		ui.Show(f.encrypted, func() {
 			ui.Column().Style(s.Gap(6), s.PaddingTop(4)).Children(func() {
 				ui.Text(w.T("backupFieldPassphrase")).Style(fieldTitle)
@@ -278,7 +278,7 @@ func (w *workspace) targetEncryption(f *targetForm, saved bool) {
 					ui.Text(w.T("backupFieldPassphraseHint")).Style(hintStyle, s.MinWidth(0))
 				})
 				if saved {
-					toggle(f.changePass, w.T("backupChangePassphraseToggle"), "").OnChange(f.clearNotice)
+					checkbox(f.changePass, w.T("backupChangePassphraseToggle")).OnChange(f.clearNotice)
 				}
 			})
 		}, func() { warning(w.T("backupPlaintextWarning")) })

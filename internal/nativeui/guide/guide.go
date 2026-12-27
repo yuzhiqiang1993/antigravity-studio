@@ -18,17 +18,16 @@ const writeKey = "guide.write"
 
 type guide struct {
 	*kit.Page
-	info           *ui.Signal[*model.LocalControlInfo]
-	checking       *ui.Signal[bool]
-	failure        *ui.Signal[string]
-	template       *ui.Signal[string]
-	copied         *ui.Signal[string]
-	advanced       *ui.Signal[bool]
-	pending        change
-	switchPosition *ui.Animated
-	copyID         uint64
-	clearCopy      func()
-	choices        map[string]bool
+	info      *ui.Signal[*model.LocalControlInfo]
+	checking  *ui.Signal[bool]
+	failure   *ui.Signal[string]
+	template  *ui.Signal[string]
+	copied    *ui.Signal[string]
+	advanced  *ui.Signal[bool]
+	pending   change
+	copyID    uint64
+	clearCopy func()
+	choices   map[string]bool
 }
 
 // View 打开时只检查本机状态。首次设置和工具安装均由用户主动触发。
@@ -64,21 +63,6 @@ func View(p *kit.Page) {
 	ui.Watch(g.template.Get, func(_, prev string) {
 		if prev != "" {
 			viewport.ScrollTo(0, 0)
-		}
-	})
-	g.switchPosition = ui.NewAnimated(0, ui.Animation{Duration: 200 * time.Millisecond, Ease: easeOut})
-	ui.Watch(g.info.Get, func(info, prev *model.LocalControlInfo) {
-		if info == nil {
-			return
-		}
-		var target float32
-		if info.Enabled {
-			target = 1
-		}
-		if prev == nil {
-			g.switchPosition.Jump(target)
-		} else if prev.Enabled != info.Enabled {
-			g.switchPosition.Set(target)
 		}
 	})
 	viewport.Children(func() {

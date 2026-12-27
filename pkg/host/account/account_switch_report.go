@@ -63,7 +63,7 @@ func summarizeSwitchTargets(targets map[string]model.AccountSwitchTargetResult, 
 	return switchTargetResult(status, strings.Join(messages, "；"))
 }
 
-// 认证存储的 CONFIGURED 已代表写入成功；宿主的 CONFIGURED 则仍缺少运行态证据。
+// CONFIGURED 仅表示配置已写入。未运行或没有独立登录证据的宿主无需重启提醒。
 func switchTargetWarning(key string, item model.AccountSwitchTargetResult) string {
 	label := map[string]string{
 		"shared_file": "共享认证文件",
@@ -83,11 +83,7 @@ func switchTargetWarning(key string, item model.AccountSwitchTargetResult) strin
 		}
 		return label + "：更新失败，请查看该项详情"
 	case model.SwitchTargetPendingRestart:
-		return label + "：需手动重新启动或检查运行账号"
-	case model.SwitchTargetConfigured:
-		if key != "shared_file" && key != "system" {
-			return label + "：运行账号尚未确认"
-		}
+		return label + "：需手动核对登录账号，未切换时可尝试重启"
 	}
 	return ""
 }

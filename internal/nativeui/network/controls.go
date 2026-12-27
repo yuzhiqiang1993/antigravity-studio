@@ -113,19 +113,3 @@ func note(icon, text string, color s.Color) {
 func dialogHeader(icon, title, subtitle string, open *ui.Signal[bool], closeLabel string) {
 	kit.DialogHeading(kit.DialogSpec{Title: title, Subtitle: subtitle, Icon: icon, CloseLabel: closeLabel, OnClose: func() { open.Set(false) }})
 }
-
-func toggle(value *ui.Signal[bool], title string, wide bool, disabled func() bool, change func()) {
-	w, h, d, x := 38, 22, 16, 3
-	if wide {
-		w, h, d, x = 44, 24, 20, 2
-	}
-	motion := transition(200, ui.CubicBezier(0, 0, .2, 1))
-	ui.SwitchBase(value).Label(title).Group().Disabled(disabled).OnChange(change).Style(s.Width(w), s.Height(h), s.Radius(12), s.Align(s.Center), s.Background(func() s.Color {
-		if value.Get() {
-			return primary()
-		}
-		return kit.Colors().Highest
-	}), motion).Children(func() {
-		ui.Box().Style(s.Size(d), s.Radius(10), s.X(x), s.Background(s.Palette.BorderStrong), s.When(wide, s.Background(s.Hex("#ffffff"))), s.When(value, s.X(w-x-d), s.Background(s.Hex("#ffffff"))), s.GroupPressed(s.ScaleX(1.18)), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .08)}), motion)
-	})
-}

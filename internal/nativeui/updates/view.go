@@ -234,41 +234,17 @@ func (v *screen) preference(key string, check bool) {
 		}
 		return cfg.download
 	}
-	active := func() bool { return v.prefs.Get().check && value() }
 	selected := ui.NewSignal(false)
 	ui.Watch(value, func(next, _ bool) { selected.Set(next) })
-	ui.Row().Style(s.Gap(14), s.Padding(12, 16), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Transparent),
-		checkFeedback, s.Dynamic(func() s.Attr {
-			c := kit.Colors()
-			if active() {
-				return s.Of(s.BorderColor(c.Primary.Alpha(.34)), s.Background(c.Surface.Mix(c.Container, .3)))
-			}
-			return s.Background(c.Surface.Mix(c.Variant, .42))
-		})).Children(func() {
-		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(12), s.Align(s.Start), s.TextColor(func() s.Color {
-			if active() {
-				return primaryColor()
-			}
-			return variantText()
-		})).Children(func() {
-			if check {
-				kit.Icon("refresh-cw", 16).Style(s.AlignSelf(s.Start), s.MarginTop(2))
-			} else {
-				kit.Icon("download", 16).Style(s.AlignSelf(s.Start), s.MarginTop(2))
-			}
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2), s.LineHeight(1.375)).Children(func() {
-				ui.Text(v.T(key)).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text))
-				ui.Text(v.T(key+"Desc")).Style(s.FontSize(12), s.TextColor(variantText))
-			})
-		})
-		ui.SwitchBase(selected).Group().Label(v.T(key)).Style(switchStyle, s.Cursor(s.CursorPointer)).Disabled(func() bool {
-			return !check && !v.prefs.Get().check || v.blocked()
-		}).OnChange(func() {
-			next := selected.Peek()
-			selected.Set(!next) // 保存后的配置快照才改变开关，失败保留原值。
-			v.savePreference(check, next)
-		}).Children(func() {
-			ui.Box().Style(thumbStyle, s.When(selected, s.X(19), s.Background(s.Hex("#fff"))))
-		})
+	var control ui.Element
+	if check {
+		control = kit.SwitchTile(selected, "refresh-cw", v.T(key), v.T(key+"Desc"))
+	} else {
+		control = kit.CheckTile(selected, "download", v.T(key), v.T(key+"Desc"))
+	}
+	control.Disabled(func() bool { return !check && !v.prefs.Get().check || v.blocked() }).OnChange(func() {
+		next := selected.Peek()
+		selected.Set(!next) // 保存后的配置快照才改变开关，失败保留原值。
+		v.savePreference(check, next)
 	})
 }
