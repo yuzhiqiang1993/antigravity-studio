@@ -125,6 +125,8 @@ type rawCommunityThemeRow struct {
 	SizeBytes       int64                             `json:"size_bytes"`
 	Downloads       int64                             `json:"downloads"`
 	RecentDownloads int64                             `json:"recent_downloads"`
+	Likes           int64                             `json:"likes"`
+	Favorites       int64                             `json:"favorites"`
 	PublishedAt     string                            `json:"published_at"`
 	UpdatedAt       string                            `json:"updated_at"`
 	Variants        []rawCommunityVariantRow          `json:"variants"`
@@ -221,6 +223,10 @@ func FetchCommunityRegistry(
 			continue
 		}
 		seenKeys[dedupeKey] = true
+		// v2 索引省略零计数。实时统计不可用时仍保留榜单、计数和排序。
+		if parsed.SchemaVersion >= 2 && rec.Item.UID != "" {
+			rec.Item.Reactions = &model.ThemeReactionCounts{Likes: max(0, row.Likes), Favorites: max(0, row.Favorites)}
+		}
 		items = append(items, rec.Item)
 		records[strings.ToLower(rec.Item.ID)] = rec
 		if rec.Item.UID != "" {

@@ -119,8 +119,24 @@ func (c card) published() time.Time {
 	if c.remote == nil {
 		return time.Time{}
 	}
-	t, _ := time.Parse(time.RFC3339, c.remote.PublishedAt)
+	return themeTime(c.remote.PublishedAt)
+}
+
+func themeTime(value string) time.Time {
+	t, err := time.Parse(time.RFC3339, value)
+	if err != nil || t.UnixMilli() <= 0 {
+		return time.Time{}
+	}
 	return t
+}
+
+func (c card) updated() time.Time {
+	if c.remote != nil {
+		if t := themeTime(c.remote.UpdatedAt); !t.IsZero() {
+			return t
+		}
+	}
+	return c.published()
 }
 func (c card) isNew(now time.Time) bool {
 	age := now.Sub(c.published())
@@ -178,15 +194,23 @@ func sortCommunity(items []card, order string, now time.Time, spotlight bool) {
 			if diff := b.published().Compare(a.published()); diff != 0 {
 				return diff
 			}
-			at, _ := time.Parse(time.RFC3339, cmp.Or(a.remote.UpdatedAt, a.remote.PublishedAt))
-			bt, _ := time.Parse(time.RFC3339, cmp.Or(b.remote.UpdatedAt, b.remote.PublishedAt))
-			if diff := bt.Compare(at); diff != 0 {
+			if diff := b.updated().Compare(a.updated()); diff != 0 {
 				return diff
 			}
 			return popular(a, b)
-		case "hostThemeSortLikes":
-			return cmp.Compare(b.counts().Likes, a.counts().Likes)
-		case "hostThemeSortFavorites":
+		case "hostThemeSortLikes", "hostThemeSortFavorites":
+			if a.remote.Reactions == nil || b.remote.Reactions == nil {
+				if a.remote.Reactions == b.remote.Reactions {
+					return 0
+				}
+				if a.remote.Reactions == nil {
+					return 1
+				}
+				return -1
+			}
+			if order == "hostThemeSortLikes" {
+				return cmp.Compare(b.counts().Likes, a.counts().Likes)
+			}
 			return cmp.Compare(b.counts().Favorites, a.counts().Favorites)
 		default:
 			return popular(a, b)

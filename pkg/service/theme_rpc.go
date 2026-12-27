@@ -128,6 +128,10 @@ func (s *StudioService) ListCommunityThemes(force bool) model.CommunityThemeCata
 	return s.themeManager().ListCommunityThemes(force)
 }
 
+func MergeCommunityReactions(catalog model.CommunityThemeCatalog, updates []model.CommunityThemeItem) model.CommunityThemeCatalog {
+	return thememgr.MergeCommunityReactions(catalog, updates)
+}
+
 // CommunityThemeCover 只返回经壁纸校验的展示资源，不作为安装或编辑来源。
 func (s *StudioService) CommunityThemeCover(ctx context.Context, id, digest string) (string, error) {
 	return s.themeManager().CommunityThemeCover(ctx, id, digest)

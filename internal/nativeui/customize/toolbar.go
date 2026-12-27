@@ -189,6 +189,18 @@ func (g *gallery) filters(result *ui.Memo[*galleryPage]) {
 	})
 }
 
+func (g *gallery) hasReactions() bool {
+	return slices.ContainsFunc(g.cloud.Get().Themes, func(c model.CommunityThemeItem) bool { return c.Reactions != nil })
+}
+
+func (g *gallery) sortOrder() string {
+	order := g.sort.Get()
+	if g.tab.Get() == discover && (order == "hostThemeSortLikes" || order == "hostThemeSortFavorites") && !g.hasReactions() {
+		return "hostThemeSortPopular"
+	}
+	return order
+}
+
 func (g *gallery) sortBar() {
 	ui.Dynamic(func() {
 		keys := []string{"hostThemeSortDefault", "hostThemeSortName"}
@@ -196,7 +208,7 @@ func (g *gallery) sortBar() {
 		if g.tab.Get() == discover {
 			keys = []string{"hostThemeSortPopular", "hostThemeSortNewest"}
 			icons = []string{"flame", "sparkles"}
-			if slices.ContainsFunc(g.cloud.Get().Themes, func(c model.CommunityThemeItem) bool { return c.Reactions != nil }) {
+			if g.hasReactions() {
 				keys = append(keys, "hostThemeSortLikes", "hostThemeSortFavorites")
 				icons = append(icons, "thumbs-up", "bookmark")
 			}
@@ -206,7 +218,7 @@ func (g *gallery) sortBar() {
 			names = append(names, g.T(key))
 		}
 		current := ui.NewSignal(slices.Index(keys, g.sort.Peek()))
-		ui.Watch(g.sort.Get, func(v, _ string) { current.Set(slices.Index(keys, v)) })
+		ui.Watch(g.sortOrder, func(v, _ string) { current.Set(slices.Index(keys, v)) })
 		bar := segmented(current, icons, names...)
 		bar.Label(g.T("hostThemeSort")).Style(s.Padding(2), s.FontSize(11)).OnChange(func() { g.sort.Set(keys[current.Peek()]); g.page.Set(1) })
 		for i := range names {

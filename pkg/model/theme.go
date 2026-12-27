@@ -513,6 +513,7 @@ type CommunityThemeCatalog struct {
 	Error            string                      `json:"error,omitempty"`
 	AvailableLocales []string                    `json:"available_locales,omitempty"`
 	LiveDownloads    map[string]int64            `json:"live_downloads,omitempty"`
+	MarksLocalOnly   bool                        `json:"-"`
 	Contributors     []CommunityThemeContributor `json:"contributors,omitempty"`
 	Themes           []CommunityThemeItem        `json:"themes"`
 }

@@ -221,7 +221,8 @@ func (s *Service) loadCommunityRegistry(
 }
 
 // 互动可以撤销，只比较同一 UID 的版本。目录生成时间和安装量不能用于判断互动新旧。
-func mergeNewerReactions(dst, src []model.CommunityThemeItem) {
+func mergeNewerReactions(dst, src []model.CommunityThemeItem) bool {
+	changed := false
 	byUID := make(map[string]*model.ThemeReactionCounts, len(src))
 	for i := range src {
 		byUID[src[i].UID] = src[i].Reactions
@@ -230,8 +231,19 @@ func mergeNewerReactions(dst, src []model.CommunityThemeItem) {
 		newer := byUID[dst[i].UID]
 		if newer != nil && (dst[i].Reactions == nil || newer.Revision > dst[i].Reactions.Revision) {
 			dst[i].Reactions = newer
+			changed = true
 		}
 	}
+	return changed
+}
+
+// MergeCommunityReactions 只合并更新的计数，避免刷新与互动回包交错时回退或改变现有安装态。
+func MergeCommunityReactions(catalog model.CommunityThemeCatalog, updates []model.CommunityThemeItem) model.CommunityThemeCatalog {
+	out := cloneCommunityCatalog(catalog)
+	if mergeNewerReactions(out.Themes, updates) {
+		out.Contributors = themes.RecomputeCommunityContributors(out.Themes, out.Contributors)
+	}
+	return out
 }
 
 // commitCommunityCache 拒绝滞后的 CDN 索引覆盖当前版本，独立合并实时统计。
@@ -344,6 +356,7 @@ func normalizeCommunityLookupKey(raw string) string {
 
 func (s *Service) decorateCommunityCatalog(catalog model.CommunityThemeCatalog) model.CommunityThemeCatalog {
 	out := cloneCommunityCatalog(catalog)
+	out.MarksLocalOnly = themes.StudioAPIBaseURL() == ""
 	if s.Paths == nil || len(out.Themes) == 0 {
 		return out
 	}
