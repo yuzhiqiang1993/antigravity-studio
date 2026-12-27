@@ -194,7 +194,7 @@ func TestWorkbenchWallpaperMotion(t *testing.T) {
 			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Hex("#000"))).Children(func() {
 				ui.Dynamic(func() {
 					if e := g.editor.Get(); e != nil && e.wallpapers.Get() {
-						e.wallpaper(spec, "light", e.strong.Get(), ui.Cover)
+						e.wallpaper(spec, "light", e.strong.Get(), ui.Cover, true)
 					}
 				})
 			})

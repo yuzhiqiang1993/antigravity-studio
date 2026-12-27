@@ -54,6 +54,9 @@ func decodePreview(data string, maxSide int, pixel, animate bool) artwork {
 		if len(raw) > 512<<10 {
 			return artwork{}
 		}
+		if composite, ok := renderSVGWithRasterImages(raw, maxSide, pixel); ok {
+			return artwork{source: composite}
+		}
 		svg, err := ui.ParseSVG(raw)
 		if err != nil {
 			return artwork{}
@@ -118,7 +121,7 @@ func (e *workbench) picture(src string, pixel bool) *artwork {
 	return signal.Get()
 }
 
-func (e *workbench) wallpaper(spec *model.ThemeWallpaperSpec, mode string, strong bool, fit ui.Fit) string {
+func (e *workbench) wallpaper(spec *model.ThemeWallpaperSpec, mode string, strong bool, fit ui.Fit, alignTop bool) string {
 	art := e.picture(spec.Src, spec.Rendering == "pixelated")
 	if art == nil {
 		return e.T("commonLoading")
@@ -139,16 +142,20 @@ func (e *workbench) wallpaper(spec *model.ThemeWallpaperSpec, mode string, stron
 		art.motion.View(fit).Style(layer, s.Opacity(wallOpacity(*spec, strong)))
 		return note
 	}
-	drawStaticWallpaper(art, spec, mode, strong, fit)
+	drawStaticWallpaper(art, spec, mode, strong, fit, alignTop)
 	return note
 }
 
-func drawStaticWallpaper(art *artwork, spec *model.ThemeWallpaperSpec, mode string, strong bool, fit ui.Fit) {
+func drawStaticWallpaper(art *artwork, spec *model.ThemeWallpaperSpec, mode string, strong bool, fit ui.Fit, alignTop bool) {
 	source := art.source
 	if svg, ok := source.(*ui.SVG); ok {
 		source = svg.WithDark(mode == "dark")
 	}
-	ui.Image(func() ui.ImageSource { return source }).Fit(fit).Style(layer, s.Opacity(wallOpacity(*spec, strong))).IgnoreInput(true).AccessHidden(true)
+	img := ui.Image(func() ui.ImageSource { return source }).Fit(fit)
+	if alignTop {
+		img.ObjectPosition(.5, 0)
+	}
+	img.Style(layer, s.Opacity(wallOpacity(*spec, strong))).IgnoreInput(true).AccessHidden(true)
 }
 
 func wallOpacity(spec model.ThemeWallpaperSpec, strong bool) float64 {

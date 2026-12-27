@@ -121,7 +121,7 @@ func (e *workbench) sceneContent(v model.EditableThemeVariant, p palette, state 
 	}
 	var notes []string
 	if spec != nil {
-		if note := e.wallpaper(spec, v.Mode, state.strong, ui.Cover); note != "" {
+		if note := e.wallpaper(spec, v.Mode, state.strong, ui.Cover, !state.chat); note != "" {
 			notes = append(notes, note)
 		}
 		if !state.chat {
@@ -140,7 +140,7 @@ func (e *workbench) sceneContent(v model.EditableThemeVariant, p palette, state 
 	}
 	ui.Column().Style(s.Width(s.Fill), s.AlignSelf(s.Center), s.Grow(1), s.MinHeight(0), s.Padding(32, 28, 20, 28), s.When(state.compact, s.Padding(7, 14)), s.When(state.chat, s.Padding(14, 20), s.MaxWidth(490), s.Gap(8))).Children(func() {
 		if state.chat && state.wallpapers && v.Wallpapers.ChatColumn != nil {
-			if note := e.wallpaper(v.Wallpapers.ChatColumn, v.Mode, state.strong, ui.FillBox); note != "" {
+			if note := e.wallpaper(v.Wallpapers.ChatColumn, v.Mode, state.strong, ui.FillBox, false); note != "" {
 				notes = append(notes, note)
 			}
 		}
@@ -169,7 +169,7 @@ func (e *workbench) sceneContent(v model.EditableThemeVariant, p palette, state 
 
 func homeFade(bg s.Color) {
 	ui.Box().Style(layer, ui.GradientFill(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-		{Color: bg.Alpha(0), At: 0}, {Color: bg.Alpha(0), At: .12}, {Color: bg.Alpha(.4), At: .35}, {Color: bg.Alpha(.75), At: .55}, {Color: bg, At: .85}, {Color: bg, At: 1},
+		{Color: bg.Alpha(0), At: 0}, {Color: bg.Alpha(0), At: .16}, {Color: bg.Alpha(.35), At: .44}, {Color: bg.Alpha(.74), At: .68}, {Color: bg.Alpha(.94), At: .86}, {Color: bg, At: 1},
 	}}))
 }
 
