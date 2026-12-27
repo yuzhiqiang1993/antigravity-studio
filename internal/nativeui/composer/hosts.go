@@ -128,6 +128,7 @@ func (c *controller) toolbar() {
 						kit.Icon("refresh-cw", 14).Style(iconMotion)
 					})
 				})
+				c.AIAssistButton("hud").Style(s.Width(26), s.Height(26))
 			})
 		})
 	})

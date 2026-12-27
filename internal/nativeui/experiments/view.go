@@ -124,6 +124,7 @@ func (v *panel) content() {
 					})
 				}
 			})
+			v.AIAssistButton("experiments")
 		})
 		ui.Show(v.stopped, func() {
 			kit.Toolbar(func() {

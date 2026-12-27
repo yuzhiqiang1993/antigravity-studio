@@ -93,6 +93,7 @@ func (v *screen) toolbar() {
 			}
 			action(icon, label, outline, v.Refresh).Style(s.Height(24), s.FontSize(11), s.Padding(0, 9), s.Radius(12)).Disabled(func() bool { return v.probing.Get() || v.saved.Get() == nil })
 		})
+		v.AIAssistButton("network").Style(s.Size(26), s.TextColor(s.Palette.TextMuted))
 	})
 	ui.Show(open, func() { ui.Dynamic(v.metrics) })
 }
