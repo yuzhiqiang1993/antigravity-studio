@@ -3,6 +3,9 @@
   "identifier": "com.yuzhiqiang.antigravity.studio.go",
   "copyright": "Copyright © 2026 yuzhiqiang. All rights reserved.",
   "icon": "appicon.png",
+  "macos": {
+    "icon": "AppIcon.icns"
+  },
   "windows": {
     "installerInclude": "installer.nsh"
   },

@@ -88,7 +88,7 @@ func stage(src string) error {
 	if err != nil {
 		return err
 	}
-	files = append(files, "go.mod", "go.sum", "scripts/native/mygo.json", "build/appicon.png", "build/installer.nsh")
+	files = append(files, "go.mod", "go.sum", "scripts/native/mygo.json", "build/appicon.png", "build/AppIcon.icns", "build/installer.nsh")
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
 			continue

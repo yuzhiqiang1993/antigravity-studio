@@ -7,6 +7,9 @@ export default defineConfig({
   copyright: "Copyright © 2026 yuzhiqiang. All rights reserved.",
   out: "build",
   icon: "build/appicon.png",
+  macos: {
+    icon: "build/AppIcon.icns",
+  },
   windows: {
     installerInclude: "build/installer.nsh",
   },
