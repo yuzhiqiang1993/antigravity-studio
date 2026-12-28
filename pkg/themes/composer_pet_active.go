@@ -45,12 +45,12 @@ func ResolveActiveHostComposerPet(pluginsRoot string, state HostActiveThemeState
 		if loadErr != nil || len(pack.variants) == 0 {
 			continue
 		}
-		matchLight, matchDark := packMatchedHostSlots(pack.summary, state)
-		if !matchLight && !matchDark {
+		activeMode := PackActiveHostMode(pack.summary, state)
+		if activeMode == "" {
 			continue
 		}
-		wantLight := matchLight && lightSlot == nil
-		wantDark := matchDark && darkSlot == nil
+		wantLight := (activeMode == "light" || activeMode == "both") && lightSlot == nil
+		wantDark := (activeMode == "dark" || activeMode == "both") && darkSlot == nil
 		if !wantLight && !wantDark {
 			continue
 		}
