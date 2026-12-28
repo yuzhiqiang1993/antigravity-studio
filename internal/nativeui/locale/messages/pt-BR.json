@@ -2913,6 +2913,7 @@
     "quotaValueZeroCost": "Custo zero com as tarifas atuais",
     "quotaValueWaitingForChange": "Aguardando atualização da cota",
     "quotaValueNoMatchingLogs": "Nenhum registro local correspondente",
+    "quotaValueSharedPoolExcluded": "Excluído da estimativa individual (cota compartilhada)",
     "quotaValueLocalEmptyHint": "Registrado ao usar o gateway local",
     "quotaValueSamplesAccountCountOne": "1 conta",
     "quotaValueSamplesAccountCount": "Contas: {count}",

@@ -2913,6 +2913,7 @@
     "quotaValueZeroCost": "現在の単価では金額が 0 です",
     "quotaValueWaitingForChange": "クォータの更新待ち",
     "quotaValueNoMatchingLogs": "一致するローカル記録はまだありません",
+    "quotaValueSharedPoolExcluded": "共有クォータプールのため単体推定から除外",
     "quotaValueLocalEmptyHint": "ローカルゲートウェイ経由の使用を自動集計",
     "quotaValueSamplesAccountCountOne": "1 アカウント",
     "quotaValueSamplesAccountCount": "{count} アカウント",

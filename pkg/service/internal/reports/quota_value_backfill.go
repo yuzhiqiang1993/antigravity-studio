@@ -207,7 +207,8 @@ func hasDisqualifyingLiveDirtyReason(reasons []string) bool {
 	for _, r := range reasons {
 		switch r {
 		case dirtyReasonExternalConsumption, dirtyReasonHostPassthrough,
-			dirtyReasonPersistenceDisabled, dirtyReasonBankedResetInterrupt:
+			dirtyReasonPersistenceDisabled, dirtyReasonBankedResetInterrupt,
+			dirtyReasonSharedQuotaPool:
 			return true
 		}
 	}

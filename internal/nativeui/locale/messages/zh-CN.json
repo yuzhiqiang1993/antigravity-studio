@@ -2913,6 +2913,7 @@
     "quotaValueZeroCost": "当前单价下金额为 0",
     "quotaValueWaitingForChange": "等待额度刷新",
     "quotaValueNoMatchingLogs": "暂未匹配到本机记录",
+    "quotaValueSharedPoolExcluded": "共享额度池账号已排除单号估算",
     "quotaValueLocalEmptyHint": "走本机网关后自动统计",
     "quotaValueSamplesAccountCountOne": "1 个账号",
     "quotaValueSamplesAccountCount": "{count} 个账号",

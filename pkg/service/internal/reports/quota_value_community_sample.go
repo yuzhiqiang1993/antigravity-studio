@@ -1,6 +1,7 @@
 package reports
 
 import (
+	"context"
 	"encoding/json"
 	"math"
 	"slices"
@@ -120,6 +121,39 @@ func detectSegmentDirtyReasons(
 		reasons = append(reasons, dirtyReasonExternalConsumption)
 	}
 	return reasons
+}
+
+// advancePostRestartCleanCursor 在进程重启后的首次空闲无扣减刷新时推进干净游标，
+// 避免 7 天周窗口因重启前陈旧的 LastCleanTS 将重启后真实消耗整段判为 process_restart_gap。
+func (s *QuotaValueService) advancePostRestartCleanCursor(
+	ctx context.Context,
+	rec *store.QuotaCapacityWindowRecord,
+	snap *model.AccountQuotaSnapshot,
+	track quotaTrackSnapshot,
+	fetchedAtMS int64,
+	fallbackEmail string,
+	persistenceEnabled bool,
+	lastPassthroughMS int64,
+) bool {
+	if !persistenceEnabled || rec.IsSpecialSubBucket || rec.StandbyFull || s.Activity == nil {
+		return false
+	}
+	if rec.LastCleanTS <= 0 || rec.LastCleanTS >= s.processStartedAtMS || fetchedAtMS < s.processStartedAtMS {
+		return false
+	}
+	if lastPassthroughMS > 0 && lastPassthroughMS > rec.LastCleanTS && lastPassthroughMS <= fetchedAtMS {
+		return false
+	}
+	start := max(rec.LastCleanTS+1, rec.WindowStartTS)
+	rows, err := s.Activity.QueryOfficialWindowLogs(ctx, rec.AccountID, fallbackEmail, start, fetchedAtMS)
+	if err != nil {
+		return false
+	}
+	if len(filterNewFamilyLogs(rows, track, rec.CapturedPlanTier, rec.CountedLogIDs, snap, s.Identities)) > 0 {
+		return false
+	}
+	rec.LastCleanTS = fetchedAtMS
+	return true
 }
 
 func markLogsCounted(rec *store.QuotaCapacityWindowRecord, logs []resolvedSegmentLog) {
@@ -301,7 +335,7 @@ func meetsCommunitySpanThreshold(rec store.QuotaCapacityWindowRecord) bool {
 func hasDisqualifyingCommunityDirtyReason(reasons []string) bool {
 	for _, r := range reasons {
 		switch r {
-		case dirtyReasonHostPassthrough, dirtyReasonPersistenceDisabled:
+		case dirtyReasonHostPassthrough, dirtyReasonPersistenceDisabled, dirtyReasonSharedQuotaPool:
 			return true
 		}
 	}

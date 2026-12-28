@@ -2913,6 +2913,7 @@
     "quotaValueZeroCost": "Biaya nol dengan tarif saat ini",
     "quotaValueWaitingForChange": "Menunggu pembaruan kuota",
     "quotaValueNoMatchingLogs": "Belum ada catatan lokal yang cocok",
+    "quotaValueSharedPoolExcluded": "Dikecualikan dari estimasi akun tunggal (kuota bersama)",
     "quotaValueLocalEmptyHint": "Dicatat otomatis lewat gateway lokal",
     "quotaValueSamplesAccountCountOne": "1 akun",
     "quotaValueSamplesAccountCount": "{count} akun",

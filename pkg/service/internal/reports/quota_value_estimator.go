@@ -66,7 +66,8 @@ func (s *QuotaValueService) BuildReport(ctx context.Context, forceRefresh bool) 
 
 	windows := &quotaReportWindows{active: ledger.ActiveWindows}
 	accIndex := buildAccountTierIndex(accounts, quotas)
-	localSamples, completedByAccFam, observedFiveHour, observedWeekly := s.evaluateSealedSamples(historyForReport(ledger, accIndex, nowMS), accIndex, pricing, nowMS)
+	sharedAccounts := detectSharedPoolAccountsFromQuotas(quotas)
+	localSamples, completedByAccFam, observedFiveHour, observedWeekly := s.evaluateSealedSamples(historyForReport(ledger, accIndex, nowMS), accIndex, sharedAccounts, pricing, nowMS)
 	observeActiveAndSnapshotWindows(ledger.ActiveWindows, accIndex, observedFiveHour, observedWeekly)
 
 	communityMeta, communityBuckets := s.buildCommunityProjection(observedFiveHour, observedWeekly)
@@ -75,15 +76,12 @@ func (s *QuotaValueService) BuildReport(ctx context.Context, forceRefresh bool) 
 		tiers := make([]model.QuotaTierValueEstimate, 0, len(model.AllPlanTiers))
 		for _, tierKey := range model.AllPlanTiers {
 			tiers = append(tiers, s.buildTierEstimate(
-				ctx, family, tierKey, accounts, accIndex, windows,
+				ctx, family, tierKey, accounts, accIndex, sharedAccounts, windows,
 				localSamples, completedByAccFam, observedFiveHour, observedWeekly,
 				communityBuckets, pricing, nowMS,
 			))
 		}
-		families = append(families, model.QuotaValueFamilyReport{
-			Family: family,
-			Tiers:  tiers,
-		})
+		families = append(families, model.QuotaValueFamilyReport{Family: family, Tiers: tiers})
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -141,6 +139,7 @@ func quotaSampleTime(rec store.QuotaCapacityWindowRecord) int64 {
 func (s *QuotaValueService) evaluateSealedSamples(
 	sealed []store.QuotaCapacityWindowRecord,
 	accIndex map[string]accountTierSnapshot,
+	sharedAccounts map[string]bool,
 	pricing *store.PricingCatalog,
 	nowMS int64,
 ) (
@@ -152,8 +151,9 @@ func (s *QuotaValueService) evaluateSealedSamples(
 	completedByAccFam = make(map[string]int)
 	observedFiveHour = make(map[string]bool)
 	observedWeekly = make(map[string]bool)
+	sharedSealed := detectSharedPoolSealedIndices(sealed)
 
-	for _, rec := range sealed {
+	for idx, rec := range sealed {
 		if rec.IsSpecialSubBucket || (rec.Family != "claude" && rec.Family != "gemini") {
 			continue
 		}
@@ -163,6 +163,9 @@ func (s *QuotaValueService) evaluateSealedSamples(
 			observedFiveHour[tfKey] = true
 		} else if rec.Window == model.QuotaWindowWeekly {
 			observedWeekly[tfKey] = true
+		}
+		if isSharedPoolSealedRecord(rec, idx, sharedAccounts, sharedSealed) {
+			continue
 		}
 
 		sampleTS := quotaSampleTime(rec)
@@ -303,6 +306,7 @@ func (s *QuotaValueService) buildTierEstimate(
 	family, tierKey string,
 	accounts []model.AccountInfo,
 	accIndex map[string]accountTierSnapshot,
+	sharedAccounts map[string]bool,
 	windows *quotaReportWindows,
 	localSamples []evaluatedLocalSample,
 	completedByAccFam map[string]int,
@@ -324,7 +328,8 @@ func (s *QuotaValueService) buildTierEstimate(
 		if model.IsUltraPlanTier(tierKey) && info.TierSource != model.PlanTierSourceManual && !info.UnambiguousUltra {
 			unconfirmedUltra++
 		}
-		res := s.buildAccountLiveSample(ctx, family, accounts, accIndex, info, windows, completedByAccFam, pricing, nowMS)
+		sharedPool := sharedAccounts[accountFamilyKey(info.Account.ID, family)]
+		res := s.buildAccountLiveSample(ctx, family, accounts, accIndex, info, sharedPool, windows, completedByAccFam, pricing, nowMS)
 		tierAccounts = append(tierAccounts, res.Account)
 		appendLiveSampleByKind(res.FiveHour, &fiveHourActive, &fiveHourCold)
 		appendLiveSampleByKind(res.Weekly, &weeklyActive, &weeklyCold)
@@ -519,19 +524,4 @@ func classifyLocalConfidence(sampleCount int, sumDelta float64) (status, confide
 		return status, "medium"
 	}
 	return status, "low"
-}
-
-func scaleTokenBreakdown(totalTok, wSum, wIn, wOut, wCR, wCW, wReas float64) model.QuotaValueTokenBreakdown {
-	if totalTok <= 0 || wSum <= 0 {
-		return model.QuotaValueTokenBreakdown{}
-	}
-	b := model.QuotaValueTokenBreakdown{
-		TotalTokens: int64(math.Round(totalTok)),
-		Input:       int64(math.Round(totalTok * (wIn / wSum))),
-		Output:      int64(math.Round(totalTok * (wOut / wSum))),
-		CacheRead:   int64(math.Round(totalTok * (wCR / wSum))),
-		CacheWrite:  int64(math.Round(totalTok * (wCW / wSum))),
-		Reasoning:   int64(math.Round(totalTok * (wReas / wSum))),
-	}
-	return b
 }

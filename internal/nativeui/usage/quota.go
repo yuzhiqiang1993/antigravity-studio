@@ -446,6 +446,8 @@ func (d *dashboard) pendingHint(p *model.QuotaEstimateProgress) string {
 		return d.T("quotaValueWaitingForChange")
 	case "no_matching_logs":
 		return d.T("quotaValueNoMatchingLogs")
+	case "shared_quota_pool":
+		return d.T("quotaValueSharedPoolExcluded")
 	default:
 		return ""
 	}

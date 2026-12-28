@@ -2913,6 +2913,7 @@
     "quotaValueZeroCost": "Zero cost at current rates",
     "quotaValueWaitingForChange": "Waiting for quota update",
     "quotaValueNoMatchingLogs": "No matching local calls",
+    "quotaValueSharedPoolExcluded": "Excluded from single-account estimate (shared quota pool)",
     "quotaValueLocalEmptyHint": "Tracked via local gateway",
     "quotaValueSamplesAccountCountOne": "1 account",
     "quotaValueSamplesAccountCount": "{count} accounts",

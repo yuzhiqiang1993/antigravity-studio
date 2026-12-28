@@ -2913,6 +2913,7 @@
     "quotaValueZeroCost": "Chi phí bằng 0 theo giá hiện tại",
     "quotaValueWaitingForChange": "Đang chờ cập nhật hạn mức",
     "quotaValueNoMatchingLogs": "Chưa có bản ghi phù hợp trên máy",
+    "quotaValueSharedPoolExcluded": "Đã loại khỏi ước tính tài khoản đơn (dùng chung hạn mức)",
     "quotaValueLocalEmptyHint": "Tự động thống kê khi dùng qua cổng cục bộ",
     "quotaValueSamplesAccountCountOne": "1 tài khoản",
     "quotaValueSamplesAccountCount": "{count} tài khoản",

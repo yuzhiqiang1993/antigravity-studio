@@ -226,3 +226,17 @@ func isSafeDominantModelID(id string) bool {
 	}
 	return true
 }
+
+func scaleTokenBreakdown(totalTok, wSum, wIn, wOut, wCR, wCW, wReas float64) model.QuotaValueTokenBreakdown {
+	if totalTok <= 0 || wSum <= 0 {
+		return model.QuotaValueTokenBreakdown{}
+	}
+	return model.QuotaValueTokenBreakdown{
+		TotalTokens: int64(math.Round(totalTok)),
+		Input:       int64(math.Round(totalTok * (wIn / wSum))),
+		Output:      int64(math.Round(totalTok * (wOut / wSum))),
+		CacheRead:   int64(math.Round(totalTok * (wCR / wSum))),
+		CacheWrite:  int64(math.Round(totalTok * (wCW / wSum))),
+		Reasoning:   int64(math.Round(totalTok * (wReas / wSum))),
+	}
+}

@@ -2913,6 +2913,7 @@
     "quotaValueZeroCost": "현재 단가로 계산한 금액이 0입니다",
     "quotaValueWaitingForChange": "할당량 업데이트 대기 중",
     "quotaValueNoMatchingLogs": "일치하는 로컬 기록이 없습니다",
+    "quotaValueSharedPoolExcluded": "공유 할당량 풀 계정은 단독 추정에서 제외됨",
     "quotaValueLocalEmptyHint": "로컬 게이트웨이를 통해 사용하면 자동으로 집계됩니다",
     "quotaValueSamplesAccountCountOne": "계정 1개",
     "quotaValueSamplesAccountCount": "계정 {count}개",

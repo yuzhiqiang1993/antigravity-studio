@@ -43,6 +43,8 @@ func liveMinDelta(window string, precise bool) float64 {
 // 进度提示和本机入样共用一次判断。只有能配对起止余量的精细周样本才降低门槛。
 func liveEstimatePending(rec *store.QuotaCapacityWindowRecord, metrics repricedWindowMetrics, legacy bool) *model.QuotaEstimateProgress {
 	switch {
+	case hasSharedQuotaPoolReason(rec.DirtyReasons):
+		return &model.QuotaEstimateProgress{Reason: dirtyReasonSharedQuotaPool}
 	case rec.ReqCount <= 0 || metrics.TotalTokens <= 0:
 		return &model.QuotaEstimateProgress{Reason: "no_matching_logs"}
 	case metrics.CoverageRatio < liveWindowMinCoverageRatio:

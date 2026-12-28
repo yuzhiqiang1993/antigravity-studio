@@ -2913,6 +2913,7 @@
     "quotaValueZeroCost": "При текущих ценах стоимость равна нулю",
     "quotaValueWaitingForChange": "Ожидание обновления квоты",
     "quotaValueNoMatchingLogs": "Совпадающих локальных записей пока нет",
+    "quotaValueSharedPoolExcluded": "Исключено из оценки по аккаунту (общий пул квоты)",
     "quotaValueLocalEmptyHint": "Учитывается автоматически через локальный шлюз",
     "quotaValueSamplesAccountCountOne": "1 аккаунт",
     "quotaValueSamplesAccountCount": "{count} аккаунтов",

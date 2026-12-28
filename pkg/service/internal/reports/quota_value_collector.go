@@ -220,6 +220,7 @@ func (s *QuotaValueService) processAccountQuotaCommit(ctx context.Context, accou
 
 	baseTier := model.ResolveBaseAccountTier(*acc, &snap)
 	planTier, tierSource, unambiguousUltra := model.ResolveEffectivePlanTier(*acc, &snap)
+	sharedPeers := detectSharedPoolPeersForAccount(acc.ID, &snap, s.Accounts.QuotasSnapshotReadOnly())
 
 	var enqueuedNewSamples int
 	updateErr := s.Ledger.Update(func(ledger *store.QuotaCapacityLedgerFile) bool {
@@ -238,6 +239,9 @@ func (s *QuotaValueService) processAccountQuotaCommit(ctx context.Context, accou
 			if sealed != nil {
 				sealed.CountedLogIDs = nil
 				sealed.SealedAtMS = fetchedAtMS
+				if len(sharedPeers[sealed.Family]) > 0 {
+					sealed.DirtyReasons = appendUniqueReason(sealed.DirtyReasons, dirtyReasonSharedQuotaPool)
+				}
 				if sealed.IsSpecialSubBucket || (sealed.ReqCount == 0 && sealed.LocalBackfill == nil) {
 					ledger.ActiveWindows[key] = nextRec
 					changed = true
@@ -259,6 +263,9 @@ func (s *QuotaValueService) processAccountQuotaCommit(ctx context.Context, accou
 			if trackChanged {
 				changed = true
 			}
+		}
+		if markSharedPoolActiveWindows(ledger, acc.ID, sharedPeers) {
+			changed = true
 		}
 		return changed
 	})
@@ -338,13 +345,14 @@ func (s *QuotaValueService) advanceTrack(
 			existing.WindowStartTS = track.ResetEpochSec*1000 - quotaWindowDurationMS(track.Window)
 		}
 	}
+	prevLatestFrac := existing.LatestFraction
 	existing.LatestFraction = track.RemainingFraction
 	existing.LastObservedTS = fetchedAtMS
 	if hasInFlight {
 		updateQuotaPair(existing, snap, fetchedAtMS)
 		return nil, existing, true
 	}
-	s.settleCleanSegment(ctx, existing, snap, track, fetchedAtMS, fallbackEmail, pricing, stdPricing, persistenceEnabled, lastPassthroughMS)
+	s.settleCleanSegment(ctx, existing, snap, track, fetchedAtMS, prevLatestFrac, fallbackEmail, pricing, stdPricing, persistenceEnabled, lastPassthroughMS)
 	updateQuotaPair(existing, snap, fetchedAtMS)
 	return nil, existing, true
 }
@@ -400,7 +408,7 @@ func (s *QuotaValueService) advanceFromStandbyFull(
 	existing.CapturedTierSource = tierSource
 	existing.UnambiguousUltra = unambiguousUltra
 	if !hasInFlight {
-		s.settleCleanSegment(ctx, existing, snap, track, fetchedAtMS, fallbackEmail, pricing, stdPricing, persistenceEnabled, lastPassthroughMS)
+		s.settleCleanSegment(ctx, existing, snap, track, fetchedAtMS, 1.0, fallbackEmail, pricing, stdPricing, persistenceEnabled, lastPassthroughMS)
 	}
 	updateQuotaPair(existing, snap, fetchedAtMS)
 	return nil, existing, true
@@ -454,6 +462,7 @@ func (s *QuotaValueService) settleCleanSegment(
 	snap *model.AccountQuotaSnapshot,
 	track quotaTrackSnapshot,
 	fetchedAtMS int64,
+	prevLatestFrac float64,
 	fallbackEmail string,
 	pricing, stdPricing *store.PricingCatalog,
 	persistenceEnabled bool,
@@ -461,8 +470,11 @@ func (s *QuotaValueService) settleCleanSegment(
 ) {
 	deltaF := quotaDelta(rec.LastCleanFraction, track.RemainingFraction)
 	if deltaF <= 1e-6 || rec.IsSpecialSubBucket {
-		// 离散步长下连续多次刷新可能返回相同余量；绝不推进 LastCleanTS，
-		// 以免后续跨步长扣减时截断此前累积的官方请求日志。
+		// 离散步长下连续多次刷新可能返回相同余量，常规运行不推进 LastCleanTS；
+		// 但跨进程重启后若空闲刷新已确认余量未降且无未计数日志，则推进重启后干净基线。
+		if !rec.IsSpecialSubBucket && quotaDelta(prevLatestFrac, track.RemainingFraction) <= 1e-6 {
+			s.advancePostRestartCleanCursor(ctx, rec, snap, track, fetchedAtMS, fallbackEmail, persistenceEnabled, lastPassthroughMS)
+		}
 		return
 	}
 

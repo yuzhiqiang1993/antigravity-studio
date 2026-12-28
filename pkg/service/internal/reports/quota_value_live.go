@@ -138,6 +138,7 @@ func (s *QuotaValueService) buildAccountLiveSample(
 	allAccounts []model.AccountInfo,
 	accIndex map[string]accountTierSnapshot,
 	info accountTierSnapshot,
+	sharedPool bool,
 	windows *quotaReportWindows,
 	completedByAccFam map[string]int,
 	pricing *store.PricingCatalog,
@@ -152,8 +153,8 @@ func (s *QuotaValueService) buildAccountLiveSample(
 		CompletedWindowCount: completedByAccFam[info.Account.ID+"|"+family],
 	}
 	fallbackEmail := uniqueAccountFallbackEmail(allAccounts, info.Account.ID, info.Account.Profile.Email)
-	fiveHourEval := s.buildLiveWindow(ctx, info, accIndex, family, model.QuotaWindowFiveHour, fallbackEmail, windows, pricing, nowMS)
-	weeklyEval := s.buildLiveWindow(ctx, info, accIndex, family, model.QuotaWindowWeekly, fallbackEmail, windows, pricing, nowMS)
+	fiveHourEval := s.buildLiveWindow(ctx, info, accIndex, family, model.QuotaWindowFiveHour, fallbackEmail, sharedPool, windows, pricing, nowMS)
+	weeklyEval := s.buildLiveWindow(ctx, info, accIndex, family, model.QuotaWindowWeekly, fallbackEmail, sharedPool, windows, pricing, nowMS)
 	sample.CurrentFiveHour = fiveHourEval.Snapshot
 	sample.CurrentWeekly = weeklyEval.Snapshot
 	return accountLiveSampleResult{
@@ -168,6 +169,7 @@ func (s *QuotaValueService) buildLiveWindow(
 	info accountTierSnapshot,
 	accIndex map[string]accountTierSnapshot,
 	family, window, fallbackEmail string,
+	sharedPool bool,
 	windows *quotaReportWindows,
 	pricing *store.PricingCatalog,
 	nowMS int64,
@@ -189,6 +191,7 @@ func (s *QuotaValueService) buildLiveWindow(
 		((track == nil || track.ResetEpochSec == 0) && rec != nil && rec.ResetEpochSec > 0 && rec.ResetEpochSec <= nowMS/1000) {
 		return liveWindowEvaluation{}
 	}
+	isShared := sharedPool || (rec != nil && hasSharedQuotaPoolReason(rec.DirtyReasons))
 	var current liveWindowEvaluation
 	if rec != nil && !rec.StandbyFull {
 		if resolveHistoricalSamplePlanTier(*rec, accIndex) != info.PlanTier ||
@@ -197,12 +200,18 @@ func (s *QuotaValueService) buildLiveWindow(
 		}
 		email := resolveAccountEmailFromSnapshot(info)
 		current = evaluateLiveRecord(rec, track, email, info.PlanTier, pricing, s.Identities, nowMS, quotaSampleSourceActive, false)
+		if isShared {
+			return excludeSharedPoolLiveEvaluation(current)
+		}
 		if rec.LocalBackfill != nil {
 			return s.evaluateSavedBackfill(*rec, track, email, info.PlanTier, pricing, nowMS, current)
 		}
 		if shouldSkipLiveBackfill(rec, current) {
 			return current
 		}
+	}
+	if isShared {
+		return sharedPoolTrackSnapshot(track)
 	}
 	if track == nil {
 		return current
