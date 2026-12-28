@@ -4552,7 +4552,27 @@
     "settingsSearchPlaceholder": "Tìm kiếm cài đặt hoặc tính năng…",
     "settingsSearchSummary": "$count kết quả cho \"$query\"",
     "settingsLightweightModeConfirmTitle": "Bật chế độ nhẹ",
-    "settingsLightweightModeConfirmDesc": "Đóng cửa sổ chính sẽ giải phóng bộ nhớ giao diện trong khi cổng nền và khay hệ thống vẫn hoạt động.\n\nĐể mở lại cửa sổ hoặc tắt chế độ nhẹ sau này, hãy nhấp vào biểu tượng Antigravity Studio trên khay hệ thống / thanh menu (công tắc ở cuối cửa sổ khay hoặc menu khay), hoặc tắt lại trong Cài đặt."
+    "settingsLightweightModeConfirmDesc": "Đóng cửa sổ chính sẽ giải phóng bộ nhớ giao diện trong khi cổng nền và khay hệ thống vẫn hoạt động.\n\nĐể mở lại cửa sổ hoặc tắt chế độ nhẹ sau này, hãy nhấp vào biểu tượng Antigravity Studio trên khay hệ thống / thanh menu (công tắc ở cuối cửa sổ khay hoặc menu khay), hoặc tắt lại trong Cài đặt.",
+    "settingsGlobalShortcutsTitle": "Phím tắt toàn cục",
+    "settingsGlobalShortcutsDesc": "Bật/tắt nhanh cửa sổ Studio hoặc bảng khay hệ thống từ mọi ứng dụng. Mặc định tắt.",
+    "settingsGlobalShortcutWindowTitle": "Hiện / Ẩn cửa sổ chính",
+    "settingsGlobalShortcutWindowDesc": "Đưa Studio lên trên khi đang ẩn hoặc mất tiêu điểm; nhấn lại khi đang lấy tiêu điểm để ẩn đi.",
+    "settingsGlobalShortcutTrayTitle": "Mở / Đóng bảng khay hệ thống",
+    "settingsGlobalShortcutTrayDesc": "Mở hoặc đóng nhanh bảng nổi trên thanh trạng thái từ mọi ứng dụng.",
+    "settingsGlobalShortcutPlaceholder": "Nhấp để ghi phím",
+    "settingsGlobalShortcutActive": "Đang hoạt động",
+    "settingsGlobalShortcutFailedBadge": "Thất bại",
+    "settingsGlobalShortcutUnavailableBadge": "Không khả dụng",
+    "settingsGlobalShortcutBoundBySystem": "Hệ thống đã gán: {{keys}}",
+    "settingsGlobalShortcutErrDuplicate": "Không được trùng với phím tắt toàn cục còn lại.",
+    "settingsGlobalShortcutErrMacOption": "macOS yêu cầu dùng thêm Cmd, Ctrl hoặc Shift cùng với Option.",
+    "settingsGlobalShortcutErrReserved": "Trùng với phím tắt hệ thống hoặc ứng dụng; hãy chọn tổ hợp khác.",
+    "settingsGlobalShortcutErrUnsupported": "Tổ hợp phím không được hỗ trợ; hãy dùng phím bổ trợ cùng phím chuẩn hoặc F1–F20.",
+    "settingsGlobalShortcutReasonConflict": "Đăng ký thất bại; phím tắt này có thể đang được ứng dụng khác sử dụng.",
+    "settingsGlobalShortcutReasonNoTray": "Khay hệ thống không khả dụng trong môi trường này.",
+    "settingsGlobalShortcutReasonPortalDenied": "Môi trường desktop không cấp quyền phím tắt này; hãy xác nhận hoặc gán trong cài đặt hệ thống.",
+    "settingsGlobalShortcutReasonPortalDesktopEntry": "Phím tắt toàn cục trên Wayland yêu cầu đã cài tệp .desktop của ứng dụng.",
+    "settingsGlobalShortcutReasonUnsupported": "Desktop Linux này không có cổng GlobalShortcuts. Hãy gán phím tắt hệ thống chạy lệnh \"antigravity-studio\"."
   },
   "plurals": {}
 }

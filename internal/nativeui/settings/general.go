@@ -50,6 +50,7 @@ func (e *editor) general() {
 	e.sectionHeader(e.T("settingsCoreLayerTitle"), "", nil)
 	e.lightweightTile()
 	e.trayTile()
+	e.shortcutsTile()
 	e.generalMoreSection()
 }
 

@@ -118,6 +118,37 @@ func (s *Service) QuitApp() {
 	mygo.App.Quit()
 }
 
+// GetGlobalShortcutsStatus 返回主窗口与托盘面板全局快捷键的运行时注册状态。
+func (s *Service) GetGlobalShortcutsStatus() model.GlobalShortcutsStatus {
+	if fn := s.Host().GetGlobalShortcutsStatus; fn != nil {
+		return fn()
+	}
+	trayAvailable := false
+	if fn := s.Host().IsTrayAvailable; fn != nil {
+		trayAvailable = fn()
+	}
+	return model.GlobalShortcutsStatus{
+		TrayAvailable: trayAvailable,
+		Window:        model.GlobalShortcutSlotStatus{ID: model.GlobalShortcutIDToggleWindow, State: model.GlobalShortcutStateDisabled},
+		Tray:          model.GlobalShortcutSlotStatus{ID: model.GlobalShortcutIDToggleTray, State: model.GlobalShortcutStateDisabled},
+	}
+}
+
+// RetryGlobalShortcuts 重新尝试向系统注册已配置的全局快捷键。
+func (s *Service) RetryGlobalShortcuts() model.GlobalShortcutsStatus {
+	if fn := s.Host().RetryGlobalShortcuts; fn != nil {
+		return fn()
+	}
+	return s.GetGlobalShortcutsStatus()
+}
+
+// SetGlobalShortcutsPaused 在录制快捷键期间临时暂停或恢复已注册的全局热键。
+func (s *Service) SetGlobalShortcutsPaused(paused bool) {
+	if fn := s.Host().SetGlobalShortcutsPaused; fn != nil {
+		fn(paused)
+	}
+}
+
 // RevealInFileManager 在操作系统文件管理器中高亮定位文件或目录
 func (s *Service) RevealInFileManager(targetPath string) error {
 	if targetPath == "" {

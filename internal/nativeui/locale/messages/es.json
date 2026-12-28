@@ -4552,7 +4552,27 @@
     "settingsSearchPlaceholder": "Buscar ajustes o funciones…",
     "settingsSearchSummary": "$count resultado(s) para \"$query\"",
     "settingsLightweightModeConfirmTitle": "Activar modo ligero",
-    "settingsLightweightModeConfirmDesc": "Al cerrar la ventana principal se liberará la memoria de la interfaz mientras la pasarela y la bandeja siguen activas.\n\nPara volver a abrir la ventana o desactivar el modo ligero, haz clic en el icono de Antigravity Studio en la bandeja del sistema / barra de menús (interruptor inferior o menú), o desactívalo en Ajustes."
+    "settingsLightweightModeConfirmDesc": "Al cerrar la ventana principal se liberará la memoria de la interfaz mientras la pasarela y la bandeja siguen activas.\n\nPara volver a abrir la ventana o desactivar el modo ligero, haz clic en el icono de Antigravity Studio en la bandeja del sistema / barra de menús (interruptor inferior o menú), o desactívalo en Ajustes.",
+    "settingsGlobalShortcutsTitle": "Atajos globales",
+    "settingsGlobalShortcutsDesc": "Muestra u oculta la ventana de Studio o el panel de la bandeja desde cualquier app. Desactivado por defecto.",
+    "settingsGlobalShortcutWindowTitle": "Alternar ventana principal",
+    "settingsGlobalShortcutWindowDesc": "Trae Studio al frente cuando está oculto o en segundo plano; lo oculta de nuevo si ya tiene el foco.",
+    "settingsGlobalShortcutTrayTitle": "Alternar panel de la bandeja",
+    "settingsGlobalShortcutTrayDesc": "Abre o cierra el panel flotante de la bandeja del sistema desde cualquier lugar.",
+    "settingsGlobalShortcutPlaceholder": "Haz clic para grabar",
+    "settingsGlobalShortcutActive": "Activo",
+    "settingsGlobalShortcutFailedBadge": "Error",
+    "settingsGlobalShortcutUnavailableBadge": "No disponible",
+    "settingsGlobalShortcutBoundBySystem": "Asignado por el sistema: {{keys}}",
+    "settingsGlobalShortcutErrDuplicate": "No puede coincidir con el otro atajo global.",
+    "settingsGlobalShortcutErrMacOption": "macOS requiere Cmd, Ctrl o Shift junto con Option.",
+    "settingsGlobalShortcutErrReserved": "Reservado por el sistema o la aplicación; elige otra combinación.",
+    "settingsGlobalShortcutErrUnsupported": "Combinación no compatible; usa un modificador con una tecla estándar o F1–F20.",
+    "settingsGlobalShortcutReasonConflict": "No se pudo registrar; es posible que otra aplicación ya use este atajo.",
+    "settingsGlobalShortcutReasonNoTray": "La bandeja del sistema no está disponible en este entorno.",
+    "settingsGlobalShortcutReasonPortalDenied": "El escritorio no concedió este atajo; apruébalo o configúralo en los ajustes del sistema.",
+    "settingsGlobalShortcutReasonPortalDesktopEntry": "Los atajos globales en Wayland requieren tener instalado el archivo .desktop de la aplicación.",
+    "settingsGlobalShortcutReasonUnsupported": "Este escritorio Linux no incluye el portal GlobalShortcuts. Asigna un atajo del sistema para ejecutar \"antigravity-studio\"."
   },
   "plurals": {
     "accountsAddConfirmImport": {

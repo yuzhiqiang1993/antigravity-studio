@@ -88,6 +88,8 @@ type Controller struct {
 	lastMetrics        model.TodayTrayMetrics
 
 	linuxMenuLanguage      string
+	linuxMenuWindowAcc     string
+	linuxMenuTrayAcc       string
 	linuxHideWinItem       *mygo.MenuItem
 	lastHideWinEnabled     bool
 	linuxLightweightItem   *mygo.MenuItem
@@ -151,9 +153,11 @@ func NewController(deps Deps) (*Controller, error) {
 	return ctrl, nil
 }
 
-func (c *Controller) setupLinuxTrayMenu(lang string) {
+func (c *Controller) setupLinuxTrayMenu(lang, winAcc, trayAcc string) {
 	deps, lightweight := c.deps, c.isLightweightPreferred()
 	c.linuxMenuLanguage = lang
+	c.linuxMenuWindowAcc = winAcc
+	c.linuxMenuTrayAcc = trayAcc
 	icons := newTrayMenuIcons()
 	winVisible := deps.IsWindowVisible != nil && deps.IsWindowVisible()
 	c.linuxHideWinItem = &mygo.MenuItem{
@@ -181,15 +185,17 @@ func (c *Controller) setupLinuxTrayMenu(lang string) {
 	c.lastLightweightChecked = lightweight
 	menu := mygo.NewMenu([]*mygo.MenuItem{
 		{
-			Label: msgOpenTray.Text(lang),
-			Icon:  icons.Flyout,
+			Label:       msgOpenTray.Text(lang),
+			Icon:        icons.Flyout,
+			Accelerator: trayAcc,
 			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 				c.ToggleFlyout()
 			},
 		},
 		{
-			Label: msgOpenWindow.Text(lang),
-			Icon:  icons.WindowShow,
+			Label:       msgOpenWindow.Text(lang),
+			Icon:        icons.WindowShow,
+			Accelerator: winAcc,
 			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 				if deps.OnShowWindow != nil {
 					deps.OnShowWindow()
@@ -339,9 +345,17 @@ func (c *Controller) refresh() {
 		c.lastToolTip = snap.ToolTip
 	}
 
-	// 初次显示和切换语言时重建菜单，日常刷新只更新可用和勾选状态。
-	if runtime.GOOS == "linux" && c.linuxMenuLanguage != snap.Language {
-		c.setupLinuxTrayMenu(snap.Language)
+	// 初次显示、切换语言或变更全局快捷键时重建菜单，日常刷新只更新可用和勾选状态。
+	if runtime.GOOS == "linux" {
+		var winAcc, trayAcc string
+		if c.deps.ConfigStore != nil {
+			if cfg := c.deps.ConfigStore.ReadOnlySnapshot(); cfg != nil {
+				winAcc, trayAcc = cfg.GlobalShowWindowShortcut, cfg.GlobalToggleTrayShortcut
+			}
+		}
+		if c.linuxMenuLanguage != snap.Language || c.linuxMenuWindowAcc != winAcc || c.linuxMenuTrayAcc != trayAcc {
+			c.setupLinuxTrayMenu(snap.Language, winAcc, trayAcc)
+		}
 	}
 	if c.linuxHideWinItem != nil {
 		winVisible := c.deps.IsWindowVisible != nil && c.deps.IsWindowVisible()

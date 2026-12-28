@@ -232,6 +232,12 @@ func (eb *EventBus) EmitThemesUpdated() {
 	eb.changed("themes_updated")
 }
 
+// EmitGlobalShortcutsChanged 派发桌面全局快捷键注册状态变化（如 Wayland Portal 异步绑定或冲突更新）。
+func (eb *EventBus) EmitGlobalShortcutsChanged() {
+	eb.changed("global_shortcuts_updated")
+	eb.notifyTrayListeners()
+}
+
 // EmitSessionDeleteProgress 向主窗口派发会话单条或批量删除实时进度。
 func (eb *EventBus) EmitSessionDeleteProgress(progress model.SessionDeleteProgress) {
 	eb.notifyDesktop(func(sub *DesktopEvents) {

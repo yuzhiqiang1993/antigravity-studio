@@ -99,6 +99,8 @@ type AppConfig struct {
 	DesktopNotificationsEnabled     bool                               `json:"desktop_notifications_enabled"`
 	LightweightMode                 bool                               `json:"lightweight_mode"`
 	TrayConfig                      TrayTitleConfig                    `json:"tray_config"`
+	GlobalShowWindowShortcut        string                             `json:"global_show_window_shortcut,omitempty"`
+	GlobalToggleTrayShortcut        string                             `json:"global_toggle_tray_shortcut,omitempty"`
 	SubagentModelPolicy             SubagentModelPolicy                `json:"subagent_model_policy"`
 	PolicyGuardianModelPolicy       PolicyGuardianModelPolicy          `json:"policy_guardian_model_policy"`
 	ComposerHUD                     ComposerHUDConfig                  `json:"composer_hud"`

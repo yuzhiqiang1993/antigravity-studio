@@ -4552,7 +4552,27 @@
     "settingsSearchPlaceholder": "搜索设置或配置项…",
     "settingsSearchSummary": "搜索「$query」命中 $count 项",
     "settingsLightweightModeConfirmTitle": "开启轻量模式",
-    "settingsLightweightModeConfirmDesc": "开启后，关闭主窗口会释放界面内存，仅保留后台网关与托盘运行。\n\n如需重新打开窗口或关闭轻量模式，可随时点击系统托盘 / 菜单栏中的 Antigravity Studio 图标，在托盘浮窗底部或托盘菜单里切换，也可打开主窗口后回到「设置」关闭。"
+    "settingsLightweightModeConfirmDesc": "开启后，关闭主窗口会释放界面内存，仅保留后台网关与托盘运行。\n\n如需重新打开窗口或关闭轻量模式，可随时点击系统托盘 / 菜单栏中的 Antigravity Studio 图标，在托盘浮窗底部或托盘菜单里切换，也可打开主窗口后回到「设置」关闭。",
+    "settingsGlobalShortcutsTitle": "全局快捷键",
+    "settingsGlobalShortcutsDesc": "在任意应用中快速呼出或收起 Studio 主窗口与托盘面板，默认关闭。",
+    "settingsGlobalShortcutWindowTitle": "拉起 / 隐藏主窗口",
+    "settingsGlobalShortcutWindowDesc": "窗口在后台、隐藏或失焦时拉起并聚焦，已在前台时再次按下自动收起。",
+    "settingsGlobalShortcutTrayTitle": "打开 / 收起托盘面板",
+    "settingsGlobalShortcutTrayDesc": "在任意应用中快速展开或收起状态栏悬浮面板。",
+    "settingsGlobalShortcutPlaceholder": "点击录制",
+    "settingsGlobalShortcutActive": "已生效",
+    "settingsGlobalShortcutFailedBadge": "未生效",
+    "settingsGlobalShortcutUnavailableBadge": "不可用",
+    "settingsGlobalShortcutBoundBySystem": "系统实际绑定：{{keys}}",
+    "settingsGlobalShortcutErrDuplicate": "不能与另一条全局快捷键相同。",
+    "settingsGlobalShortcutErrMacOption": "macOS 不支持单独 Option + 字母/数字，请搭配 ⌘、Ctrl 或 Shift。",
+    "settingsGlobalShortcutErrReserved": "该组合与系统或应用内置快捷键冲突，请换一个组合。",
+    "settingsGlobalShortcutErrUnsupported": "不支持该按键组合，请搭配修饰键与常规键，或使用 F1–F20。",
+    "settingsGlobalShortcutReasonConflict": "注册失败，该快捷键可能已被系统或其他应用占用。",
+    "settingsGlobalShortcutReasonNoTray": "当前环境系统托盘不可用，无法使用托盘面板快捷键。",
+    "settingsGlobalShortcutReasonPortalDenied": "桌面环境未授予该快捷键，请在系统确认框或系统快捷键设置中启用。",
+    "settingsGlobalShortcutReasonPortalDesktopEntry": "Wayland 全局快捷键需要已安装应用桌面入口（.desktop）。",
+    "settingsGlobalShortcutReasonUnsupported": "当前 Linux 桌面不支持 GlobalShortcuts Portal，可在系统快捷键中绑定运行 \"antigravity-studio\" 唤醒窗口。"
   },
   "plurals": {}
 }

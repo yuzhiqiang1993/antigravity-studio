@@ -4552,7 +4552,27 @@
     "settingsSearchPlaceholder": "Поиск настроек или функций…",
     "settingsSearchSummary": "Найдено по «$query»: $count",
     "settingsLightweightModeConfirmTitle": "Включить лёгкий режим",
-    "settingsLightweightModeConfirmDesc": "При закрытии главного окна память интерфейса будет освобождаться, а фоновый шлюз и трей останутся работать.\n\nЧтобы снова открыть окно или выключить лёгкий режим, нажмите на значок Antigravity Studio в системном трее / строке меню (переключатель внизу окна трея или в меню) либо отключите его в Настройках."
+    "settingsLightweightModeConfirmDesc": "При закрытии главного окна память интерфейса будет освобождаться, а фоновый шлюз и трей останутся работать.\n\nЧтобы снова открыть окно или выключить лёгкий режим, нажмите на значок Antigravity Studio в системном трее / строке меню (переключатель внизу окна трея или в меню) либо отключите его в Настройках.",
+    "settingsGlobalShortcutsTitle": "Глобальные горячие клавиши",
+    "settingsGlobalShortcutsDesc": "Быстро открывайте и скрывайте окно Studio или панель трея из любого приложения. По умолчанию отключено.",
+    "settingsGlobalShortcutWindowTitle": "Показать / скрыть главное окно",
+    "settingsGlobalShortcutWindowDesc": "Выводит Studio на передний план, если окно скрыто или не в фокусе; повторное нажатие скрывает его.",
+    "settingsGlobalShortcutTrayTitle": "Открыть / скрыть панель трея",
+    "settingsGlobalShortcutTrayDesc": "Быстро открывает или закрывает всплывающую панель системного трея из любого приложения.",
+    "settingsGlobalShortcutPlaceholder": "Нажмите для записи",
+    "settingsGlobalShortcutActive": "Активна",
+    "settingsGlobalShortcutFailedBadge": "Ошибка",
+    "settingsGlobalShortcutUnavailableBadge": "Недоступно",
+    "settingsGlobalShortcutBoundBySystem": "Назначено системой: {{keys}}",
+    "settingsGlobalShortcutErrDuplicate": "Не может совпадать с другой глобальной горячей клавишей.",
+    "settingsGlobalShortcutErrMacOption": "В macOS нельзя использовать только Option с обычной клавишей — добавьте Cmd, Ctrl или Shift.",
+    "settingsGlobalShortcutErrReserved": "Зарезервировано системой или приложением; выберите другое сочетание.",
+    "settingsGlobalShortcutErrUnsupported": "Неподдерживаемое сочетание клавиш; используйте модификатор с обычной клавишей или F1–F20.",
+    "settingsGlobalShortcutReasonConflict": "Не удалось зарегистрировать; возможно, сочетание уже занято другим приложением.",
+    "settingsGlobalShortcutReasonNoTray": "Системный трей недоступен в текущей среде.",
+    "settingsGlobalShortcutReasonPortalDenied": "Среда рабочего стола не подтвердила сочетание; разрешите или назначьте его в системных настройках.",
+    "settingsGlobalShortcutReasonPortalDesktopEntry": "Для глобальных горячих клавиш в Wayland требуется установленный файл .desktop.",
+    "settingsGlobalShortcutReasonUnsupported": "В этом окружении Linux нет портала GlobalShortcuts. Назначьте системную горячую клавишу на запуск \"antigravity-studio\"."
   },
   "plurals": {
     "accountsAddImported": {
