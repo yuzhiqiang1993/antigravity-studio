@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { withBase } from 'vitepress';
+import { useData, withBase } from 'vitepress';
 import overviewDark from '../../../img/zh/overview-dark.png';
 import accountVaultImg from '../../../img/zh/account_vault.png';
 import providerPresetsImg from '../../../img/zh/provider_presets.png';
 import activityLogsImg from '../../../img/zh/activity_logs.png';
+import { enAiPrompt, enChapterGroups, enStages, enUi } from './enHome';
 
 type StageId = 'ai' | 'vault' | 'models' | 'hub';
 
@@ -95,20 +96,65 @@ const stages: StageItem[] = [
   },
 ];
 
+const { lang } = useData();
+const isEn = computed(() => String(lang.value || '').toLowerCase().startsWith('en'));
+const stageList = computed(() => (isEn.value ? enStages : stages));
+const groupList = computed(() => (isEn.value ? enChapterGroups : chapterGroups));
+const promptText = computed(() => (isEn.value ? enAiPrompt : aiPrompt));
+
+const zhUi = {
+  hero: [
+    { text: '把 Antigravity ' },
+    { text: '用顺手', nowrap: true },
+    { text: '的本地助手' },
+  ],
+  lead: '管账号密码本与独立浏览器、把其他模型直接接进原生且不丢上下文、查日志算用量；懒得自己配，直接丢给 AI 帮你搞定。',
+  start: '3 分钟上手',
+  toc: '翻看全部 13 篇目录',
+  stageLabel: '核心能力演示',
+  tabLabel: '切换查看核心场景',
+  promptLabel: '发给 Antigravity / Claude Code / Codex / Cursor',
+  copy: '复制这段话',
+  copied: '已复制 ✓',
+  promptFoot: '数据全部留在你本机 127.0.0.1:8321，没有中转服务器。',
+  inkTitle: '先说清楚：你不一定需要很多账号',
+  inkSub: '看到「调度」二字，很多人会以为手里囤了一堆号才用得上 Studio。其实多账号自动切号只是个随时能关的开关，只有一个号照样很顺手。',
+  singleTitle: '手里只有一个号',
+  singleBody: '直接把多账号调度关掉。你可以把 DeepSeek、Claude、GPT 或本机 Ollama 接进原生客户端用，顺手查账单、管聊天记录、给输入框挂状态栏和互动精灵。',
+  multiTitle: '手头有好几个号',
+  multiBody: '先把「账号管理」当本机密码本和独立浏览器用，登录、过验证、去申诉一键直达不串号；需要自动接力时，再打开账号池按策略自动切号。',
+  bandAlt: 'Antigravity Studio 调度中枢深色界面：四端接入与实时请求连线',
+  bandCaption: '调度中枢实时看板：左边四端客户端、中间本地网关、右边实际承接账号或外部服务商，开不开账号池都一目了然。',
+  indexTitle: '按眼下要解决的事直接翻页',
+  indexBefore: '全手册共 13 篇，也可以直接进',
+  indexLink: '按需求速查表',
+  indexAfter: '对照问题找章节。',
+  closeTitle: '装好就能跑通，不用啃完所有文档',
+  closeBody: '纯 Go 原生桌面应用，支持 macOS、Windows、Linux 和 10 种界面语言，所有配置与历史日志都在你本地。',
+  closeCta: '从 3 分钟上手开始',
+  footer: 'Antigravity Studio · MIT 协议开源 · 纯本地运行，没有中转服务器',
+  github: 'GitHub 仓库 ↗',
+  themes: '主题广场 ↗',
+  issues: '问题反馈 ↗',
+  overviewDark,
+};
+const ui = computed(() => (isEn.value ? enUi : zhUi));
+
 const activeStageId = ref<StageId>('ai');
 const copied = ref(false);
 let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
 const activeStage = computed(
-  () => stages.find((item) => item.id === activeStageId.value) ?? stages[0],
+  () => stageList.value.find((item) => item.id === activeStageId.value) ?? stageList.value[0],
 );
 
 async function copyPrompt() {
+  const text = promptText.value;
   try {
-    await navigator.clipboard.writeText(aiPrompt);
+    await navigator.clipboard.writeText(text);
   } catch {
     const area = document.createElement('textarea');
-    area.value = aiPrompt;
+    area.value = text;
     area.style.position = 'fixed';
     area.style.opacity = '0';
     document.body.appendChild(area);
@@ -243,19 +289,20 @@ const chapterGroups: ChapterGroup[] = [
       <div class="ag-container">
         <div class="ag-hero-grid">
           <h1 class="ag-hero-title">
-            把 Antigravity <span class="ag-nowrap">用顺手</span>的本地助手
+            <template v-for="(part, i) in ui.hero" :key="i">
+              <span v-if="part.nowrap" class="ag-nowrap">{{ part.text }}</span>
+              <template v-else>{{ part.text }}</template>
+            </template>
           </h1>
           <div class="ag-hero-meta">
-            <p class="ag-hero-lead">
-              管账号密码本与独立浏览器、把其他模型直接接进原生且不丢<span class="ag-nowrap">上下文</span>、查日志算用量；懒得自己配，直接丢给 AI 帮你搞定。
-            </p>
+            <p class="ag-hero-lead">{{ ui.lead }}</p>
             <div class="ag-hero-actions">
-              <a class="ag-btn-primary" :href="withBase('/01-getting-started')">
-                <span class="ag-nowrap">3 分钟上手</span>
+              <a class="ag-btn-primary" :href="withBase(isEn ? '/en/01-getting-started' : '/01-getting-started')">
+                <span class="ag-nowrap">{{ ui.start }}</span>
                 <span class="ag-arrow" aria-hidden="true">→</span>
               </a>
               <a class="ag-link-quiet" href="#chapters">
-                <span>翻看全部 13 篇目录</span>
+                <span>{{ ui.toc }}</span>
                 <span aria-hidden="true">↓</span>
               </a>
             </div>
@@ -265,12 +312,12 @@ const chapterGroups: ChapterGroup[] = [
     </section>
 
     <!-- 2. 宽幅交互式实景工作台 -->
-    <section class="ag-stage-section" aria-label="核心能力演示">
+    <section class="ag-stage-section" :aria-label="ui.stageLabel">
       <div class="ag-container">
         <div class="ag-stage-shell">
-          <div class="ag-stage-bar" role="tablist" aria-label="切换查看核心场景">
+          <div class="ag-stage-bar" role="tablist" :aria-label="ui.tabLabel">
             <button
-              v-for="item in stages"
+              v-for="item in stageList"
               :key="item.id"
               type="button"
               role="tab"
@@ -301,20 +348,18 @@ const chapterGroups: ChapterGroup[] = [
                 <template v-if="activeStage.id === 'ai'">
                   <div class="ag-prompt-sheet">
                     <div class="ag-prompt-head">
-                      <span class="ag-prompt-label">发给 Antigravity / Claude Code / Codex / Cursor</span>
+                      <span class="ag-prompt-label">{{ ui.promptLabel }}</span>
                       <button
                         type="button"
                         class="ag-copy-btn"
                         :class="{ 'is-copied': copied }"
                         @click="copyPrompt"
                       >
-                        {{ copied ? '已复制 ✓' : '复制这段话' }}
+                        {{ copied ? ui.copied : ui.copy }}
                       </button>
                     </div>
-                    <pre class="ag-prompt-code"><code>{{ aiPrompt }}</code></pre>
-                    <p class="ag-prompt-foot">
-                      数据全部留在你本机 127.0.0.1:8321，没有中转服务器。
-                    </p>
+                    <pre class="ag-prompt-code"><code>{{ promptText }}</code></pre>
+                    <p class="ag-prompt-foot">{{ ui.promptFoot }}</p>
                   </div>
                 </template>
 
@@ -342,37 +387,29 @@ const chapterGroups: ChapterGroup[] = [
     <section class="ag-ink-band">
       <div class="ag-container">
         <div class="ag-ink-header">
-          <h2 class="ag-ink-title">先说清楚：你不一定需要很多账号</h2>
-          <p class="ag-ink-sub">
-            看到「调度」二字，很多人会以为手里囤了一堆号才用得上 Studio。其实多账号自动切号只是个随时能关的开关，只有一个号照样很顺手。
-          </p>
+          <h2 class="ag-ink-title">{{ ui.inkTitle }}</h2>
+          <p class="ag-ink-sub">{{ ui.inkSub }}</p>
         </div>
 
         <div class="ag-ink-compare">
           <div class="ag-ink-panel is-single">
-            <h3 class="ag-ink-item-title">手里只有一个号</h3>
-            <p class="ag-ink-item-desc">
-              直接把多账号调度关掉。你可以把 DeepSeek、Claude、GPT 或本机 Ollama 接进原生客户端用，顺手查账单、管聊天记录、给输入框挂状态栏和互动精灵。
-            </p>
+            <h3 class="ag-ink-item-title">{{ ui.singleTitle }}</h3>
+            <p class="ag-ink-item-desc">{{ ui.singleBody }}</p>
           </div>
           <div class="ag-ink-panel is-multi">
-            <h3 class="ag-ink-item-title">手头有好几个号</h3>
-            <p class="ag-ink-item-desc">
-              先把「账号管理」当本机密码本和独立浏览器用，登录、过验证、去申诉一键直达不串号；需要自动接力时，再打开账号池按策略自动切号。
-            </p>
+            <h3 class="ag-ink-item-title">{{ ui.multiTitle }}</h3>
+            <p class="ag-ink-item-desc">{{ ui.multiBody }}</p>
           </div>
         </div>
 
         <figure class="ag-band-shot">
           <img
-            :src="overviewDark"
-            alt="Antigravity Studio 调度中枢深色界面：四端接入与实时请求连线"
+            :src="ui.overviewDark"
+            :alt="ui.bandAlt"
             class="ag-band-img"
             loading="lazy"
           />
-          <figcaption class="ag-band-caption">
-            调度中枢实时看板：左边四端客户端、中间本地网关、右边实际承接账号或外部服务商，开不开账号池都一目了然。
-          </figcaption>
+          <figcaption class="ag-band-caption">{{ ui.bandCaption }}</figcaption>
         </figure>
       </div>
     </section>
@@ -381,14 +418,14 @@ const chapterGroups: ChapterGroup[] = [
     <section id="chapters" class="ag-index-section">
       <div class="ag-container">
         <div class="ag-index-head">
-          <h2 class="ag-index-title">按眼下要解决的事直接翻页</h2>
+          <h2 class="ag-index-title">{{ ui.indexTitle }}</h2>
           <p class="ag-index-sub">
-            全手册共 13 篇，也可以直接进<a :href="withBase('/README')">按需求速查表</a>对照问题找章节。
+            {{ ui.indexBefore }}<a :href="withBase(isEn ? '/en/README' : '/README')">{{ ui.indexLink }}</a>{{ ui.indexAfter }}
           </p>
         </div>
 
         <div class="ag-index-groups">
-          <div v-for="group in chapterGroups" :key="group.name" class="ag-index-group">
+          <div v-for="group in groupList" :key="group.name" class="ag-index-group">
             <h3 class="ag-group-name">{{ group.name }}</h3>
             <div class="ag-group-list">
               <a
@@ -412,13 +449,11 @@ const chapterGroups: ChapterGroup[] = [
     <section class="ag-closing">
       <div class="ag-container ag-closing-inner">
         <div class="ag-closing-copy">
-          <h2 class="ag-closing-title">装好就能跑通，不用啃完所有文档</h2>
-          <p class="ag-closing-desc">
-            纯 Go 原生桌面应用，支持 macOS、Windows、Linux 和 10 种界面语言，所有配置与历史日志都在你本地。
-          </p>
+          <h2 class="ag-closing-title">{{ ui.closeTitle }}</h2>
+          <p class="ag-closing-desc">{{ ui.closeBody }}</p>
         </div>
-        <a class="ag-btn-primary" :href="withBase('/01-getting-started')">
-          <span>从 3 分钟上手开始</span>
+        <a class="ag-btn-primary" :href="withBase(isEn ? '/en/01-getting-started' : '/01-getting-started')">
+          <span>{{ ui.closeCta }}</span>
           <span class="ag-arrow" aria-hidden="true">→</span>
         </a>
       </div>
@@ -426,11 +461,11 @@ const chapterGroups: ChapterGroup[] = [
 
     <footer class="ag-footer">
       <div class="ag-container ag-footer-inner">
-        <span>Antigravity Studio · MIT 协议开源 · 纯本地运行，没有中转服务器</span>
+        <span>{{ ui.footer }}</span>
         <div class="ag-footer-links">
-          <a href="https://github.com/yuzhiqiang1993/antigravity-studio" target="_blank" rel="noopener">GitHub 仓库 ↗</a>
-          <a href="https://yuzhiqiang1993.github.io/antigravity-themes/" target="_blank" rel="noopener">主题广场 ↗</a>
-          <a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues" target="_blank" rel="noopener">问题反馈 ↗</a>
+          <a href="https://github.com/yuzhiqiang1993/antigravity-studio" target="_blank" rel="noopener">{{ ui.github }}</a>
+          <a href="https://yuzhiqiang1993.github.io/antigravity-themes/" target="_blank" rel="noopener">{{ ui.themes }}</a>
+          <a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues" target="_blank" rel="noopener">{{ ui.issues }}</a>
         </div>
       </div>
     </footer>

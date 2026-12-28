@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { withBase } from 'vitepress';
+import { useData, withBase } from 'vitepress';
+import { enChapters, enDirUi, enGroupTabs, enQuickTasks } from './enDirectory';
 
 interface TaskShortcut {
   question: string;
@@ -28,9 +29,35 @@ const groupTabs = [
   '记录、设置与多机同步',
 ] as const;
 
-type GroupFilter = (typeof groupTabs)[number];
+const { lang } = useData();
+const isEn = computed(() => String(lang.value || '').toLowerCase().startsWith('en'));
+const allLabel = computed(() => (isEn.value ? 'All' : '全部'));
+const tabs = computed(() => (isEn.value ? enGroupTabs : groupTabs));
+const taskSource = computed(() => (isEn.value ? enQuickTasks : quickTasks));
+const chapterSource = computed(() => (isEn.value ? enChapters : chapters));
 
-const activeGroup = ref<GroupFilter>('全部');
+const zhDirUi = {
+  title: '按需求速查',
+  sub: '直接输关键词筛问题，或者按模块点选，不用从头往后翻。账号、密码本和日志都在你本机，没有中转服务器。',
+  start: '从 3 分钟上手开始',
+  searchPlaceholder: '搜你想解决的问题，例如：密码本、Ollama、429、快捷键、换电脑…',
+  searchLabel: '按关键词筛选手册章节',
+  clear: '清空筛选',
+  tabsLabel: '按主题模块筛选',
+  empty: '没有直接匹配的章节，换个短词试试（如「代理」「模型」「日志」），或按顶栏 ⌘K 搜全文。',
+  showAll: '恢复显示全部 13 篇',
+  tasksTitle: '遇到什么问题，直接点对应这篇',
+  tasksCount: (n: number) => `${n} 条直达`,
+  chaptersTitle: '全部章节一览',
+  chaptersCount: (n: number) => `${n} / 13 篇`,
+  footer: 'Antigravity Studio · MIT 协议开源 · 纯本地运行，没有中转服务器',
+  home: '返回首页',
+  github: 'GitHub 仓库 ↗',
+  issues: '问题反馈 ↗',
+};
+const ui = computed(() => (isEn.value ? enDirUi : zhDirUi));
+
+const activeGroup = ref<string>(isEn.value ? 'All' : '全部');
 const query = ref('');
 
 const quickTasks: TaskShortcut[] = [
@@ -246,23 +273,23 @@ function matchText(haystack: string, rawQuery: string) {
 }
 
 const filteredTasks = computed(() =>
-  quickTasks.filter((item) => {
-    if (activeGroup.value !== '全部' && item.group !== activeGroup.value) return false;
+  taskSource.value.filter((item) => {
+    if (activeGroup.value !== allLabel.value && item.group !== activeGroup.value) return false;
     return matchText(`${item.question} ${item.chapter} ${item.group} ${item.keywords}`, query.value);
   }),
 );
 
 const filteredChapters = computed(() =>
-  chapters.filter((item) => {
-    if (activeGroup.value !== '全部' && item.group !== activeGroup.value) return false;
+  chapterSource.value.filter((item) => {
+    if (activeGroup.value !== allLabel.value && item.group !== activeGroup.value) return false;
     return matchText(`${item.num} ${item.title} ${item.summary} ${item.group} ${item.keywords}`, query.value);
   }),
 );
 
-const hasFilter = computed(() => activeGroup.value !== '全部' || query.value.trim().length > 0);
+const hasFilter = computed(() => activeGroup.value !== allLabel.value || query.value.trim().length > 0);
 
 function resetFilters() {
-  activeGroup.value = '全部';
+  activeGroup.value = allLabel.value;
   query.value = '';
 }
 </script>
@@ -273,13 +300,11 @@ function resetFilters() {
       <div class="ag-container">
         <div class="ag-dir-head-row">
           <div>
-            <h1 class="ag-dir-title">按需求速查</h1>
-            <p class="ag-dir-sub">
-              直接输关键词筛问题，或者按模块点选，不用从头往后翻。账号、密码本和日志都在你本机，没有中转服务器。
-            </p>
+            <h1 class="ag-dir-title">{{ ui.title }}</h1>
+            <p class="ag-dir-sub">{{ ui.sub }}</p>
           </div>
-          <a class="ag-btn-primary" :href="withBase('/01-getting-started')">
-            <span class="ag-nowrap">从 3 分钟上手开始</span>
+          <a class="ag-btn-primary" :href="withBase(isEn ? '/en/01-getting-started' : '/01-getting-started')">
+            <span class="ag-nowrap">{{ ui.start }}</span>
             <span class="ag-arrow" aria-hidden="true">→</span>
           </a>
         </div>
@@ -290,8 +315,8 @@ function resetFilters() {
               v-model="query"
               type="search"
               class="ag-dir-search"
-              placeholder="搜你想解决的问题，例如：密码本、Ollama、429、快捷键、换电脑…"
-              aria-label="按关键词筛选手册章节"
+              :placeholder="ui.searchPlaceholder"
+              :aria-label="ui.searchLabel"
             />
             <button
               v-if="hasFilter"
@@ -299,13 +324,13 @@ function resetFilters() {
               class="ag-dir-reset"
               @click="resetFilters"
             >
-              清空筛选
+              {{ ui.clear }}
             </button>
           </div>
 
-          <div class="ag-dir-tabs" role="tablist" aria-label="按主题模块筛选">
+          <div class="ag-dir-tabs" role="tablist" :aria-label="ui.tabsLabel">
             <button
-              v-for="tab in groupTabs"
+              v-for="tab in tabs"
               :key="tab"
               type="button"
               role="tab"
@@ -324,15 +349,15 @@ function resetFilters() {
     <section class="ag-dir-body">
       <div class="ag-container">
         <div v-if="filteredTasks.length === 0 && filteredChapters.length === 0" class="ag-dir-empty">
-          <p>没有直接匹配的章节，换个短词试试（如「代理」「模型」「日志」），或按顶栏 ⌘K 搜全文。</p>
-          <button type="button" class="ag-dir-reset-btn" @click="resetFilters">恢复显示全部 13 篇</button>
+          <p>{{ ui.empty }}</p>
+          <button type="button" class="ag-dir-reset-btn" @click="resetFilters">{{ ui.showAll }}</button>
         </div>
 
         <template v-else>
           <div class="ag-dir-block">
             <div class="ag-dir-block-head">
-              <h2>遇到什么问题，直接点对应这篇</h2>
-              <span class="ag-dir-count">{{ filteredTasks.length }} 条直达</span>
+              <h2>{{ ui.tasksTitle }}</h2>
+              <span class="ag-dir-count">{{ ui.tasksCount(filteredTasks.length) }}</span>
             </div>
 
             <div class="ag-task-list">
@@ -351,8 +376,8 @@ function resetFilters() {
 
           <div class="ag-dir-block ag-dir-chapters">
             <div class="ag-dir-block-head">
-              <h2>全部章节一览</h2>
-              <span class="ag-dir-count">{{ filteredChapters.length }} / 13 篇</span>
+              <h2>{{ ui.chaptersTitle }}</h2>
+              <span class="ag-dir-count">{{ ui.chaptersCount(filteredChapters.length) }}</span>
             </div>
 
             <div class="ag-chapter-list">
@@ -378,11 +403,11 @@ function resetFilters() {
 
     <footer class="ag-footer">
       <div class="ag-container ag-footer-inner">
-        <span>Antigravity Studio · MIT 协议开源 · 纯本地运行，没有中转服务器</span>
+        <span>{{ ui.footer }}</span>
         <div class="ag-footer-links">
-          <a :href="withBase('/')">返回首页</a>
-          <a href="https://github.com/yuzhiqiang1993/antigravity-studio" target="_blank" rel="noopener">GitHub 仓库 ↗</a>
-          <a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues" target="_blank" rel="noopener">问题反馈 ↗</a>
+          <a :href="withBase(isEn ? '/en/' : '/')">{{ ui.home }}</a>
+          <a href="https://github.com/yuzhiqiang1993/antigravity-studio" target="_blank" rel="noopener">{{ ui.github }}</a>
+          <a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues" target="_blank" rel="noopener">{{ ui.issues }}</a>
         </div>
       </div>
     </footer>
