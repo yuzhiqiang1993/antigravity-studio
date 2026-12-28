@@ -38,7 +38,7 @@ var quickGroups = []struct {
 	}},
 	{"accountsQuickLinksGroupSecurity", []quickLink{
 		{"accountsQuickLinkThirdPartyAccess", "https://myaccount.google.com/connections", func() { kit.Icon("key-round", 14) }},
-		{"accountsQuickLinkTwoStepVerification", "https://myaccount.google.com/two-step-verification", func() { kit.Icon("shield", 14) }},
+		{"accountsQuickLinkTwoStepVerification", "https://myaccount.google.com/two-step-verification/authenticator", func() { kit.Icon("shield", 14) }},
 		{"accountsQuickLinkRecoveryEmail", "https://myaccount.google.com/recovery/email", func() { kit.Icon("mail", 14) }},
 		{"accountsQuickLinkDeviceActivity", "https://myaccount.google.com/device-activity", func() { kit.Icon("smartphone", 14) }},
 		{"accountsQuickLinkSecurityOverview", "https://myaccount.google.com/security", func() { kit.Icon("lock", 14) }},

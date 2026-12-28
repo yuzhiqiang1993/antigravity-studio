@@ -221,7 +221,7 @@ var shortcuts = []struct{ key, url string }{
 	{"accountsQuickLinkPaymentProfile", "https://payments.google.com/gp/w/home/settings"},
 	{"accountsQuickLinkFamilyGroup", "https://myaccount.google.com/family"},
 	{"accountsQuickLinkThirdPartyAccess", "https://myaccount.google.com/connections"},
-	{"accountsQuickLinkTwoStepVerification", "https://myaccount.google.com/two-step-verification"},
+	{"accountsQuickLinkTwoStepVerification", "https://myaccount.google.com/two-step-verification/authenticator"},
 	{"accountsQuickLinkRecoveryEmail", "https://myaccount.google.com/recovery/email"},
 	{"accountsQuickLinkDeviceActivity", "https://myaccount.google.com/device-activity"},
 	{"accountsQuickLinkSecurityOverview", "https://myaccount.google.com/security"},
