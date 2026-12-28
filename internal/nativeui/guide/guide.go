@@ -49,7 +49,7 @@ func View(p *kit.Page) {
 	})
 	p.RequestClose = g.start
 	g.load()
-	viewport := ui.ScrollView().ScrollbarStyle(kit.DialogScrollbar).KeepScrollbars(true).Style(s.MinHeight(0), s.MinWidth(0),
+	viewport := ui.ScrollView().Scrollbars(false).Style(s.MinHeight(0), s.MinWidth(0),
 		s.FontSize(13), s.FontWeight(s.Regular), s.LineHeight(1.5)).OverlayShortcut(0, ui.KeyEscape, g.start)
 	window, bounds := ui.Current().Size(), viewport.Size()
 	compact := ui.NewMemo(func() bool { return window.Get().Width < 640 })
@@ -156,9 +156,9 @@ func (g *guide) promptSelector(info model.LocalControlInfo) {
 		}
 	}
 	if len(ids) > 1 {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
+		ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			label := g.T("accountsWakePromptLabel")
-			ui.Text(label).Style(s.FontWeight(s.Medium))
+			ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
 			kit.DialogSelect(g.template, ids, func(id string) string {
 				if t, ok := titles[id]; ok {
 					return t
@@ -169,7 +169,7 @@ func (g *guide) promptSelector(info model.LocalControlInfo) {
 	}
 }
 
-func (g *guide) prompts(info model.LocalControlInfo, pad int) {
+func (g *guide) prompts(info model.LocalControlInfo, pad float32) {
 	prompt := func() string { return g.selectedPrompt(info) }
 	visible := func() string {
 		text := prompt()
@@ -190,23 +190,41 @@ func (g *guide) prompts(info model.LocalControlInfo, pad int) {
 		g.copyLocal(text, "welcomePromptCopy", "welcomeAiPromptCopied", visible() != text)
 	}
 	c := kit.Colors()
-	ui.Column().Style(s.Gap(12)).Children(func() {
+	dark := ui.Current().Theme().Dark
+	bodyBg, barBg := c.Lowest.Mix(c.Low, .28), c.Low.Mix(c.Variant, .42)
+	if dark {
+		bodyBg, barBg = c.Background.Mix(c.Card, .58), c.Card.Alpha(.55)
+	} else if c.Surface == s.Hex("#ffffff") {
+		bodyBg, barBg = c.Low.Mix(c.Variant, .45), c.Lowest
+	}
+	ui.Column().Style(s.Gap(10)).Children(func() {
 		g.promptSelector(info)
-		ui.Box().Style(kit.DialogSoftCardStyle, s.Padding(pad)).Children(func() {
-			ui.DynamicOn(visible, func(text string) { promptText(text, c) })
-		})
-		ui.Row().Style(wrap, s.Gap(12)).Children(func() {
-			ui.Text(g.T("welcomePromptHint")).Style(s.Grow(1), s.MinWidth(108), s.TextColor(s.Palette.TextMuted), s.FontSize(13), s.LineHeight(1.5))
-			button := action(kit.DialogPrimaryStyle, copyPrompt).Label(label)
-			button.Children(func() {
-				ui.Show(copied, func() { kit.Icon("check", 14).Style(iconMotion(button)) }, func() { kit.Icon("copy", 14).Style(iconMotion(button)) })
-				ui.Text(label).Style(s.NoWrap(true))
+		// 提示词阅读区与复制操作收拢为同一工作台卡片，建立清晰的主次焦点。
+		ui.Column().Style(s.Width(s.Fill), s.Radius(14), s.Overflow(s.Clip), s.BorderWidth(1),
+			s.BorderColor(s.Palette.Border.Alpha(.58)), s.Background(bodyBg)).Children(func() {
+			ui.Box().Style(s.Width(s.Fill), s.Padding(pad-2, pad)).Children(func() {
+				ui.DynamicOn(visible, func(text string) { promptText(text, c, dark) })
+			})
+			ui.Row().Style(wrap, s.Align(s.Center), s.Gap(12), s.Padding(10, 14, 10, pad), s.Background(barBg),
+				s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.42))).Children(func() {
+				ui.Text(g.T("welcomePromptHint")).Style(s.Grow(1), s.MinWidth(108), s.TextColor(s.Palette.TextMuted), s.FontSize(12), s.LineHeight(1.45))
+				button := action(s.Of(kit.DialogPrimaryStyle, s.Height(32), s.Padding(0, 14), s.Radius(8), s.FontSize(12.5)), copyPrompt).Label(label)
+				button.Children(func() {
+					ui.Show(copied, func() { kit.Icon("check", 13).Style(iconMotion(button)) }, func() { kit.Icon("copy", 13).Style(iconMotion(button)) })
+					ui.Text(label).Style(s.NoWrap(true))
+				})
 			})
 		})
 	})
 }
 
-func promptText(text string, c kit.Scheme) {
+func promptText(text string, c kit.Scheme, dark bool) {
+	codeBg, codeInk := c.Border.Alpha(.34), c.OnContainer.Mix(s.Hex("#0f172a"), .38)
+	proseInk := s.Palette.Text.Alpha(.90)
+	if dark {
+		codeBg, codeInk = c.High.Alpha(.85), c.OnContainer
+		proseInk = s.Palette.Text.Alpha(.92)
+	}
 	ui.RichText(func() {
 		for {
 			prefix, rest, found := strings.Cut(text, "`")
@@ -217,14 +235,14 @@ func promptText(text string, c kit.Scheme) {
 			}
 			ui.Text(prefix)
 			if code != "" {
-				ui.Text(code).Style(s.Font("monospace"), s.FontSize(13), s.FontWeight(s.Medium),
-					s.Padding(2, 6), s.Radius(6), s.Background(c.Container), s.TextColor(c.OnContainer))
+				ui.Text(code).Style(s.Font("monospace"), s.FontSize(12), s.FontWeight(s.Medium),
+					s.Padding(1, 6), s.Radius(5), s.Background(codeBg), s.TextColor(codeInk))
 			} else {
 				ui.Text("``")
 			}
 			text = tail
 		}
-	}).Style(s.FontSize(14), s.FixedLineHeight(24), s.MinWidth(0)).Selectable()
+	}).Style(s.FontSize(13), s.FixedLineHeight(22), s.TextColor(proseInk), s.MinWidth(0)).Selectable()
 }
 
 func hasLocalPath(command string) bool {
