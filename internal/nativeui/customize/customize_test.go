@@ -520,3 +520,58 @@ func TestPreviewDialogueTimeline(t *testing.T) {
 		t.Fatal("下一轮未恢复左侧对话")
 	}
 }
+
+func TestPreviewNestedSVGSpriteAndCompoundTransform(t *testing.T) {
+	// 2 帧竖条精灵表：第 1 帧左红右黑，第 2 帧左蓝右绿，检验嵌套 <svg> 切帧、水平镜像和 rotate·scale·rotate 组合变换。
+	sheet := image.NewRGBA(image.Rect(0, 0, 16, 32))
+	for y := 0; y < 32; y++ {
+		for x := 0; x < 16; x++ {
+			switch {
+			case y < 16 && x < 8:
+				sheet.Set(x, y, color.RGBA{R: 255, A: 255})
+			case y < 16:
+				sheet.Set(x, y, color.RGBA{R: 20, G: 20, B: 20, A: 255})
+			case x < 8:
+				sheet.Set(x, y, color.RGBA{B: 255, A: 255})
+			default:
+				sheet.Set(x, y, color.RGBA{G: 255, A: 255})
+			}
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, sheet); err != nil {
+		t.Fatal(err)
+	}
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 60"><style>
+	.pulse{animation:pulse 2s steps(1) infinite}
+	@keyframes pulse{0%{transform:rotate(0deg) scale(1,1) rotate(0deg)}50%{transform:rotate(90deg) scale(1,1) rotate(-90deg)}100%{transform:rotate(0deg) scale(1,1) rotate(0deg)}}
+	.bell{animation:bell 2s steps(1) infinite}
+	@keyframes bell{0%{transform:translateY(-16px)}50%{transform:translateY(0px)}100%{transform:translateY(-16px)}}
+	</style><rect width="80" height="60" fill="#000"/>
+	<g transform="translate(40 30) scale(-1 1) translate(-40 -30)">
+	<g class="pulse" style="transform-origin:40px 30px">
+	<svg x="32" y="22" width="16" height="16"><image class="bell" width="16" height="32" preserveAspectRatio="none" href="data:image/png;base64,` + base64.StdEncoding.EncodeToString(buf.Bytes()) + `"/></svg>
+	</g></g></svg>`
+
+	motion := previewMotion([]byte(svg), 160, true)
+	if motion == nil {
+		t.Fatal("嵌套 <svg> 精灵表未生成预览动画")
+	}
+	tt := ui.NewTester(func() { motion.CoverView().Style(s.Width(s.Fill), s.Height(s.Fill)) }, 80, 60)
+	defer tt.Close()
+	tt.Frame()
+	img0 := tt.Image()
+	// t=0: translateY(-16px) 选中第 2 帧（左蓝右绿），经 scale(-1 1) 镜像后变为左绿右蓝，且保持在 y=22..38 框内不向上飞出。
+	if left, right := img0.RGBAAt(35, 30), img0.RGBAAt(44, 30); left.G < 200 || right.B < 200 {
+		t.Fatalf("首帧镜像切帧错误: left=%v right=%v", left, right)
+	}
+	if above := img0.RGBAAt(40, 14); above.G > 20 || above.B > 20 || above.R > 20 {
+		t.Fatalf("精灵帧不应位移到嵌套 <svg> 裁剪框之外: above=%v", above)
+	}
+	tt.Advance(1100 * time.Millisecond)
+	img1 := tt.Image()
+	// t=1.1s: 切换至第 1 帧（左红右黑），镜像后右侧应为红色。
+	if right := img1.RGBAAt(44, 30); right.R < 200 || right.B > 30 {
+		t.Fatalf("切帧后未显示镜像第 1 帧: right=%v", right)
+	}
+}

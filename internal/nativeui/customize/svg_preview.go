@@ -44,7 +44,7 @@ func (p *motionParser) start(t xml.StartElement, tag []byte, start, depth int, p
 		}
 	}
 	// 所有预览共用图层上限，嵌套深度另行限制，避免每帧递归过深。
-	if p.count >= maxRasterLayersPerSVG || len(p.stack) >= 8 {
+	if p.count >= 256 || len(p.stack) >= 16 {
 		return nil, false
 	}
 	class, _ := svgAttr(t.Attr, "class")
@@ -176,7 +176,7 @@ func previewMotion(raw []byte, maxSide int, pixel bool) *kit.WallpaperMotion {
 	motion := kit.NewWallpaperMotion(float32(vb.x1), float32(vb.y1))
 	cache := decodeRasterLayers(parsed.ops)
 	ops, vecs := parsed.ops, parsed.vectorSpans
-	budget := 4 * maxSide * maxSide
+	budget := min(8<<20, 6*maxSide*maxSide)
 	moving := false
 	var dst *image.RGBA
 	flush := func(end int, pose kit.WallpaperPose) {
@@ -233,7 +233,7 @@ func previewMotion(raw []byte, maxSide int, pixel bool) *kit.WallpaperMotion {
 			if budget <= 0 {
 				return
 			}
-			if size := sprite.add(motion, op, cache[op.def.href]); size > 0 {
+			if size := sprite.add(motion, op, cache[op.def.href], matrix.a, matrix.d); size > 0 {
 				ops = ops[1:]
 				moving = true
 				budget -= size

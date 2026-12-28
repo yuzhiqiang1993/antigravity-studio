@@ -47,11 +47,12 @@ const (
 	scaleX
 	scaleY
 	rotation
+	preRotation
 	skewX
 	opacityChannel
 )
 
-type wallValues [7]float32
+type wallValues [8]float32
 
 var wallRest = wallValues{scaleX: 1, scaleY: 1, opacityChannel: 1}
 
@@ -87,12 +88,17 @@ func wallPair(raw, unit string, limit float32) (float32, float32, bool) {
 	return x, y, xOK && yOK
 }
 
-// 支持单独的平移、旋转、缩放、水平倾斜，或平移后跟其中一种变换。
+// 支持平移、旋转、缩放、水平倾斜；预览模式额外支持 rotate·scale·rotate 等三段复合变换。
 func (v *wallValues) transform(raw string, preview bool) bool {
 	if preview && raw == "none" {
 		return true
 	}
-	for i := 0; i < 2; i++ {
+	limit := 2
+	if preview {
+		limit = 3
+	}
+	var hasScale, hasRot, hasPreRot, hasSkew bool
+	for i := 0; i < limit; i++ {
 		name, rest, ok := strings.Cut(raw, "(")
 		if !ok || i != 0 && strings.HasPrefix(name, "translate") {
 			return false
@@ -109,19 +115,43 @@ func (v *wallValues) transform(raw string, preview bool) bool {
 		case "translateY":
 			v[moveY], ok = wallScalar(args, "px", 8192)
 		case "rotate":
-			v[rotation], ok = wallScalar(args, "deg", 720)
+			if !hasScale && !hasSkew && !hasRot {
+				v[rotation], ok = wallScalar(args, "deg", 720)
+				hasRot = ok
+			} else if preview && !hasPreRot {
+				v[preRotation], ok = wallScalar(args, "deg", 720)
+				hasPreRot = ok
+			} else {
+				return false
+			}
 		case "skewX":
+			if hasSkew {
+				return false
+			}
 			v[skewX], ok = wallScalar(args, "deg", 45)
+			hasSkew = ok
 		case "scaleX":
+			if hasScale {
+				return false
+			}
 			v[scaleX], ok = wallScalar(args, "", 4)
+			hasScale = ok
 		case "scaleY":
+			if hasScale {
+				return false
+			}
 			v[scaleY], ok = wallScalar(args, "", 4)
+			hasScale = ok
 		case "scale":
+			if hasScale {
+				return false
+			}
 			v[scaleX], ok = wallScalar(args, "", 4)
 			v[scaleY] = v[scaleX]
 			if !ok {
 				v[scaleX], v[scaleY], ok = wallPair(args, "", 4)
 			}
+			hasScale = ok
 		default:
 			return false
 		}
@@ -132,7 +162,7 @@ func (v *wallValues) transform(raw string, preview bool) bool {
 		if raw == "" {
 			return true
 		}
-		if !strings.HasPrefix(name, "translate") {
+		if !preview && !strings.HasPrefix(name, "translate") {
 			return false
 		}
 	}
@@ -193,8 +223,8 @@ func parseWallFrames(raw string, preview bool) wallFrames {
 					return wallFrames{}
 				}
 				pose = true
-			case "opacity":
-				if alpha {
+			case "opacity", "fill-opacity":
+				if alpha || strings.TrimSpace(name) == "fill-opacity" && !preview {
 					return wallFrames{}
 				}
 				v[opacityChannel], alpha = wallScalar(value, "", 1)
@@ -417,12 +447,18 @@ func (a *wallLoop) at(seconds float64) (ui.Matrix, float32) {
 		phase = 1 - phase
 	}
 	v := a.sample(float32(phase), a.pose)
-	m := ui.Scaling(v[scaleX], v[scaleY])
-	if v[rotation] != 0 {
-		m = ui.Rotation(v[rotation])
+	m := ui.Identity
+	if v[preRotation] != 0 {
+		m = m.Then(ui.Rotation(v[preRotation]))
+	}
+	if v[scaleX] != 1 || v[scaleY] != 1 {
+		m = m.Then(ui.Scaling(v[scaleX], v[scaleY]))
 	}
 	if v[skewX] != 0 {
-		m = ui.Skewing(v[skewX], 0)
+		m = m.Then(ui.Skewing(v[skewX], 0))
+	}
+	if v[rotation] != 0 {
+		m = m.Then(ui.Rotation(v[rotation]))
 	}
 	m = m.Around(a.origin.X, a.origin.Y).Then(ui.Translation(v[moveX], v[moveY]))
 	return m, a.sample(float32(phase), a.alpha)[opacityChannel]
@@ -435,7 +471,7 @@ type WallpaperPose func(seconds float64) (ui.Matrix, float32)
 // 忽略无法处理的样式规则，保留这些图层的静态绘制。
 func PreviewPoses(raw string) func(classes, style string) (WallpaperPose, bool) {
 	css := &wallStyles{classes: map[string]string{}, frames: map[string]wallFrames{}, preview: true}
-	for raw = strings.TrimSpace(raw); raw != "" && len(css.classes)+len(css.frames) < 512; {
+	for raw = strings.TrimSpace(raw); raw != "" && len(css.classes)+len(css.frames) < 1024; {
 		if strings.HasPrefix(raw, "/*") {
 			_, rest, _ := strings.Cut(raw, "*/")
 			raw = strings.TrimSpace(rest)
@@ -452,7 +488,7 @@ func PreviewPoses(raw string) func(classes, style string) (WallpaperPose, bool) 
 			// 多个元素常共用同一动画，再由后续单类规则覆盖名称或延迟。
 			for selector := range strings.SplitSeq(sel, ",") {
 				selector = strings.TrimSpace(selector)
-				if len(css.classes)+len(css.frames) >= 512 {
+				if len(css.classes)+len(css.frames) >= 1024 {
 					break
 				}
 				name, byID := strings.CutPrefix(selector, "#")

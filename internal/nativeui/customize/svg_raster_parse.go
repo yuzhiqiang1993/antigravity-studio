@@ -43,7 +43,7 @@ func (m aff2d) invert() (aff2d, bool) {
 }
 
 func (m aff2d) axisAligned() bool {
-	return math.Abs(m.b) < 1e-6 && math.Abs(m.c) < 1e-6 && m.a > 0 && m.d > 0
+	return math.Abs(m.b) < 1e-6 && math.Abs(m.c) < 1e-6 && math.Abs(m.a) > 1e-6 && math.Abs(m.d) > 1e-6
 }
 
 type rectF struct{ x0, y0, x1, y1 float64 }
