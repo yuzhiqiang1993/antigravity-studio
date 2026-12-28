@@ -26,6 +26,16 @@ func autoTarget(t model.LocalControlSkillTarget) bool {
 	return (t.Detected || t.ID == "agents") && installable(t.Status)
 }
 
+func outdatedAssets(info model.LocalControlInfo) change {
+	op := change{cli: info.CLIStatus == "outdated"}
+	for _, t := range info.SkillTargets {
+		if t.Status == "outdated" && strings.TrimSpace(t.ID) != "" {
+			op.skills = append(op.skills, t)
+		}
+	}
+	return op
+}
+
 func coreSetup(info model.LocalControlInfo) (change, string, string) {
 	op := change{cli: installable(info.CLIStatus)}
 	if !info.Enabled || !info.Running {
@@ -108,10 +118,10 @@ func (g *guide) request(op change, title, detail string) {
 		}
 		detail += "\n" + g.T(skillsLabel(op.skills)) + " · " + strings.Join(names, ", ")
 	}
-	g.Confirm(title, strings.TrimSpace(detail), func() { g.run(op) })
+	g.Confirm(title, strings.TrimSpace(detail), func() { g.run(op, false) })
 }
 
-func (g *guide) run(op change) {
+func (g *guide) run(op change, silent bool) {
 	if g.busy() {
 		return
 	}
@@ -149,6 +159,9 @@ func (g *guide) run(op change) {
 		return err
 	}, func() {
 		g.info.Set(&next)
+		if silent {
+			return
+		}
 		switch {
 		case !op.cli && op.enable == nil && len(op.skills) > 0:
 			g.Toast(g.T("welcomeSkillsSynced"))

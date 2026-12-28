@@ -97,15 +97,9 @@ func TestNativeGuide(t *testing.T) {
 		}
 		click("Codex")
 		click(p.T("welcomeSetupBtn"))
-		click(p.T("commonCancel"))
-		if svc.GetLocalControlInfo().CLIInstalled {
-			t.Fatal("取消确认后发生安装")
-		}
-		click(p.T("welcomeSetupBtn"))
-		click(p.T("commonConfirm"))
 		info := svc.GetLocalControlInfo()
 		if !info.CLIInstalled || !tt.HasExactText(p.T("welcomeReadyStatus")) {
-			t.Fatal("安装后没有回读就绪状态")
+			t.Fatal("一键安装应直接执行并回读就绪状态，无需二次确认")
 		}
 		for _, target := range info.SkillTargets {
 			if target.Installed != (target.ID == "agents") {
@@ -130,10 +124,9 @@ func TestNativeGuide(t *testing.T) {
 			t.Fatal("重新检查应清除错误并保留手动选择")
 		}
 		click(p.T("hostCliInstallManual") + " · Codex")
-		click(p.T("commonConfirm"))
 		for _, target := range svc.GetLocalControlInfo().SkillTargets {
 			if target.Installed != (target.ID == "agents" || target.ID == "codex") {
-				t.Fatalf("单项安装范围错误，目标 %s", target.ID)
+				t.Fatalf("单项安装应直接执行无需二次确认，目标 %s", target.ID)
 			}
 		}
 		if len(tt.Untracked())+len(tt.OwnedWrites()) > 0 {
@@ -183,4 +176,56 @@ func TestProtectedToolsRemainReadOnly(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestAutoUpdatesOutdatedAssetsOnOpen(t *testing.T) {
+	home := isolatedHome(t)
+	if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	svc := &service.StudioService{}
+	service.SetDesktopHostBridge(svc, service.DesktopHostBridge{
+		LocalControlStatus: func() (bool, int) { return true, 0 },
+	})
+	info, err := svc.InstallLocalControlCLI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(info.CLIPath, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.InstallLocalControlSkills([]string{"agents"}); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟已安装但内容被旧版收据标记为过期的 CLI（仅改权限）与受保护 custom 目标
+	customFile := filepath.Join(home, ".codex", "skills", "antigravity-studio", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(customFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(customFile, []byte("my-custom-skill"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if svc.GetLocalControlInfo().CLIStatus != "outdated" {
+		t.Fatal("前置条件应为 studioctl outdated")
+	}
+	synctest.Test(t, func(t *testing.T) {
+		var p *kit.Page
+		tt := ui.NewTester(func() {
+			p = kit.NewPage(svc, nil, "zh-CN", false, nil)
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12)).Children(func() { View(p) })
+		}, 1080, 700)
+		defer tt.Close()
+		synctest.Wait()
+		tt.Frame()
+		synctest.Wait()
+		tt.Frame()
+		got := svc.GetLocalControlInfo()
+		if got.CLIStatus != "current" || !tt.HasExactText(p.T("welcomeReadyStatus")) {
+			t.Fatalf("打开指南时应自动静默更新过期的 studioctl，实际状态=%s", got.CLIStatus)
+		}
+		raw, err := os.ReadFile(customFile)
+		if err != nil || string(raw) != "my-custom-skill" {
+			t.Fatal("自动更新不应覆盖用户自定义的 SKILL.md")
+		}
+	})
 }

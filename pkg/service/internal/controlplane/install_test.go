@@ -2,6 +2,8 @@ package controlplane
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -249,5 +251,66 @@ func TestControlWindowsWrapperUsesSiblingPS1AndUpgradesV1(t *testing.T) {
 	}
 	if got := controlCLIStatusForOS("windows", cmdPath, exe); got != "current" {
 		t.Fatalf("v2 wrapper status = %q, want current", got)
+	}
+}
+
+func TestSyncOutdatedLocalControlAssets(t *testing.T) {
+	s := tempControlService(t)
+	home, _ := os.UserHomeDir()
+	if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	info, err := s.InstallLocalControlCLI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.InstallLocalControlSkills([]string{"agents"}); err != nil {
+		t.Fatal(err)
+	}
+	// 将 agents 改为带旧版收据的过期文件，并让 CLI 过期
+	var agentsFile string
+	for _, target := range s.GetLocalControlInfo().SkillTargets {
+		if target.ID == "agents" {
+			agentsFile = target.SkillFile
+		}
+	}
+	oldSkill := []byte("# old studio skill\n")
+	if err := os.WriteFile(agentsFile, oldSkill, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldDigest := fmt.Sprintf("%x", sha256.Sum256(oldSkill))
+	if err := os.WriteFile(s.skillReceipt("agents"), []byte(oldDigest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		_ = os.Remove(controlCLIPowerShellPath(info.CLIPath))
+	} else if err := os.Chmod(info.CLIPath, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// codex 放自定义内容，claude 保持 missing
+	codexFile := filepath.Join(home, ".codex", "skills", "antigravity-studio", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(codexFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(codexFile, []byte("custom-codex"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.SyncOutdatedLocalControlAssets()
+	if err != nil {
+		t.Fatalf("SyncOutdatedLocalControlAssets failed: %v", err)
+	}
+	if got.CLIStatus != "current" {
+		t.Fatalf("CLIStatus = %q, want current", got.CLIStatus)
+	}
+	statusByID := make(map[string]string, len(got.SkillTargets))
+	for _, target := range got.SkillTargets {
+		statusByID[target.ID] = target.Status
+	}
+	if statusByID["agents"] != "current" || statusByID["codex"] != "custom" || statusByID["claude"] != "missing" {
+		t.Fatalf("unexpected skill statuses after outdated sync: %+v", statusByID)
 	}
 }

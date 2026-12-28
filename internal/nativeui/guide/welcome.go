@@ -81,12 +81,14 @@ func (g *guide) notice(info model.LocalControlInfo, selected func() []model.Loca
 	if key == "" && hint != "welcomeCliProtected" {
 		return
 	}
-	bg := c.Container.Alpha(.34)
-	if ui.Current().Theme().Dark {
-		bg = c.Container.Alpha(.22)
-	}
+	bg := s.Background(func() s.Color {
+		if ui.Current().Theme().Dark {
+			return c.Container.Alpha(.22)
+		}
+		return c.Container.Alpha(.34)
+	})
 	ui.Row().Style(wrap, s.Align(s.Center), s.Gap(12), s.Padding(10, 14), s.Radius(12), s.BorderWidth(1),
-		s.BorderColor(c.Primary.Alpha(.24)), s.Background(bg)).Children(func() {
+		s.BorderColor(c.Primary.Alpha(.24)), bg).Children(func() {
 		if hint == "welcomeCliProtected" {
 			ui.Text(g.protectedNotice(info)).Style(s.Grow(1), s.MinWidth(96), s.TextColor(c.VariantText),
 				s.FontSize(12), s.LineHeight(1.5), s.BreakAll(true)).Selectable()
@@ -98,7 +100,7 @@ func (g *guide) notice(info model.LocalControlInfo, selected func() []model.Loca
 		setup := func() {
 			request := op
 			request.skills = selected()
-			g.request(request, label, g.T(hint)+"\n"+g.T("welcomeSafeNote"))
+			g.run(request, false)
 		}
 		loading := func() bool { return g.Busy(writeKey) && (g.pending.cli || g.pending.enable != nil) }
 		button := action(tonalButton(c), setup).Label(label).Disabled(g.busy)
@@ -188,7 +190,7 @@ func (g *guide) syncButton(selected func() []model.LocalControlSkillTarget) {
 	loading := func() bool {
 		return g.Busy(writeKey) && !g.pending.cli && g.pending.enable == nil && len(g.pending.skills) > 0
 	}
-	click := func() { g.request(change{skills: selected()}, label(), "") }
+	click := func() { g.run(change{skills: selected()}, false) }
 	action(accentChipButton(), click).Label(label).Disabled(func() bool { return g.busy() || len(selected()) == 0 }).Children(func() {
 		ui.Show(loading, func() { spinner(12) })
 		ui.Text(label)
