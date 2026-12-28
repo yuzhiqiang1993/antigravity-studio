@@ -646,6 +646,10 @@ func TestStudioAppearanceBarInCustomize(t *testing.T) {
 	}, 1200, 760)
 	defer tt.Close()
 	tt.Frame()
+	if err := tt.Click(g.T("settingsTheme")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(250 * time.Millisecond)
 	if err := tt.Click(g.T("settingsThemeLight")); err != nil {
 		t.Fatal(err)
 	}
@@ -659,6 +663,11 @@ func TestStudioAppearanceBarInCustomize(t *testing.T) {
 	tt.Frame()
 	if g.studioPalette.Peek() != "green" {
 		t.Fatalf("点击配色未更新 Studio 主题色，实际 %q", g.studioPalette.Peek())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(250 * time.Millisecond)
+	if g.studioOpen.Peek() {
+		t.Fatal("按 Escape 后 Studio 外观浮层未关闭")
 	}
 	if len(tt.Untracked()) > 0 || len(tt.OwnedWrites()) > 0 {
 		t.Fatalf("响应式绑定不正确，读取 %v，写入 %v", tt.Untracked(), tt.OwnedWrites())

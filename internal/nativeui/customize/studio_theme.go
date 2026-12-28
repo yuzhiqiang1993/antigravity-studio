@@ -88,27 +88,99 @@ func (g *gallery) saveStudioTheme(mode, pal string) {
 	})
 }
 
-// Studio 自身外观条（深浅色 + 四套主题色），集中归口到应用定制页顶部，避免与设置页重复。
-func (g *gallery) studioAppearanceBar() {
-	ui.Row().Hidden(g.batch).Style(
-		s.Width(s.Fill), s.Padding(8, 14), s.Radius(12), s.GapX(14), s.GapY(8),
-		s.Align(s.Center), s.Wrap(true), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.55)),
-		s.Dynamic(func() s.Attr {
-			c := kit.Colors()
-			if ui.Current().Theme().Dark {
-				return s.Background(c.Card.Mix(c.High, .25))
-			}
-			return s.Background(c.Low.Mix(c.Variant, .42))
-		}),
-	).Children(func() {
-		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
-			kit.Icon("studio", 15).Style(s.TextColor(s.Palette.Accent))
-			ui.Text(model.AppName+" · "+g.T("settingsTheme")).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.SingleLine(true))
+func studioPaletteKey(id string) string {
+	for _, item := range studioSwatches {
+		if item.id == id {
+			return item.key
+		}
+	}
+	return "paletteWhite"
+}
+
+func studioModeIcon(mode string) string {
+	switch mode {
+	case "light":
+		return "sun"
+	case "dark":
+		return "moon"
+	default:
+		return "monitor"
+	}
+}
+
+func studioModeKey(mode string) string {
+	switch mode {
+	case "light":
+		return "settingsThemeLight"
+	case "dark":
+		return "settingsThemeDark"
+	default:
+		return "settingsThemeSystem"
+	}
+}
+
+// 将 Studio 自身外观设置收进轻触发器 + 浮层，避免占满一整行垂直空间，同时保留实时色点与一键切换。
+func (g *gallery) studioAppearanceButton() {
+	open := g.studioOpen
+	ui.Watch(g.batch.Get, func(batch, _ bool) {
+		if batch && open.Peek() {
+			open.Set(false)
+		}
+	})
+	anchor := ui.ButtonBase().Label(g.T("settingsTheme")).Checked(open).Hidden(g.batch).
+		Tooltip(func() string {
+			return model.AppName + " · " + g.T(studioModeKey(g.studioMode.Get())) + " · " + g.T(studioPaletteKey(g.studioPalette.Get()))
+		}).
+		OnClick(func() { open.Set(!open.Peek()) }).
+		Style(
+			compactButton, s.Height(30), s.Padding(0, 8), s.Gap(5),
+			s.BorderWidth(1), s.TextColor(s.Palette.Text),
+			s.Dynamic(func() s.Attr {
+				c := kit.Colors()
+				if open.Get() {
+					return s.Of(s.Background(c.Container), s.BorderColor(c.Primary), s.TextColor(c.OnContainer))
+				}
+				return s.Of(s.Background(c.Surface), s.BorderColor(c.Border.Alpha(.8)), s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(c.Primary.Alpha(.55))))
+			}),
+		)
+	anchor.Children(func() {
+		ui.DynamicOn(g.studioPalette.Get, func(id string) {
+			accent, bg := kit.PaletteSwatch(id)
+			ui.Row().Style(s.NoShrink(true), s.Align(s.Center)).Children(func() {
+				ui.Box().Style(s.Size(11), s.Radius(6), s.BorderWidth(1), s.Background(bg), s.BorderColor(s.Palette.BorderStrong.Alpha(.45)))
+				ui.Box().Style(s.Size(11), s.MarginLeft(-4), s.Radius(6), s.BorderWidth(1), s.Background(accent), s.BorderColor(func() s.Color { return kit.Colors().Surface }))
+			})
+		})
+		ui.DynamicOn(g.studioMode.Get, func(mode string) {
+			kit.Icon(studioModeIcon(mode), 12).Style(s.TextColor(s.Palette.TextMuted))
+		})
+		ui.Text(func() string { return g.T(studioPaletteKey(g.studioPalette.Get())) }).Style(s.SingleLine(true))
+		kit.Icon("chevron-down", 11).Style(s.TextColor(s.Palette.TextMuted), s.When(open, s.Rotate(180)), feedback)
+	})
+	ui.Popover(anchor, open, func(panel ui.Element) {
+		panel.Label(model.AppName+" · "+g.T("settingsTheme")).Style(s.MinWidth(296), s.Radius(14), s.Padding(12), s.Gap(10), kit.PopoverMotion())
+		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+			kit.Icon("studio", 14).Style(s.TextColor(s.Palette.Accent))
+			ui.Text(model.AppName+" · "+g.T("settingsTheme")).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.SingleLine(true))
 		})
 		g.studioModeSegments()
-		ui.Box().Style(s.Height(16), s.Width(1), s.Background(s.Palette.Border.Alpha(.65)))
 		g.studioPaletteRow()
-	})
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border.Alpha(.5)))
+		ui.SwitchBase(g.autoplay).Label(g.T("hostThemeAutoplay")).Group().
+			Style(s.Width(s.Fill), s.Height(26), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Radius(8)).
+			Tooltip(g.T("hostThemeAutoplayHint")).
+			OnChange(func() {
+				g.Prefs.ThemePreviewAutoplay = g.autoplay.Peek()
+				g.SavePreferences()
+			}).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+				kit.Icon("play", 12).Style(s.TextColor(s.Palette.TextMuted))
+				ui.Text(g.T("hostThemeAutoplay")).Style(s.FontSize(12), s.FontWeight(s.Medium))
+			})
+			kit.Spacer()
+			kit.SwitchTrack(g.autoplay.Get)
+		})
+	}, ui.Placement{Align: s.Start})
 }
 
 func (g *gallery) studioModeSegments() {
@@ -139,7 +211,7 @@ func (g *gallery) studioModeSegments() {
 }
 
 func (g *gallery) studioPaletteRow() {
-	ui.Row().Style(s.Align(s.Center), s.Wrap(true), s.Gap(6)).Children(func() {
+	ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(6)).Children(func() {
 		for _, item := range studioSwatches {
 			name := g.T(item.key)
 			accent, bg := kit.PaletteSwatch(item.id)
@@ -148,7 +220,7 @@ func (g *gallery) studioPaletteRow() {
 				Disabled(func() bool { return g.Busy(studioThemeKey) }).
 				OnClick(func() { g.saveStudioTheme("", item.id) }).
 				Style(
-					s.Height(28), s.Padding(0, 10), s.Radius(8), s.Gap(6), s.Align(s.Center),
+					s.Height(30), s.Width(s.Fill), s.Padding(0, 10), s.Radius(8), s.Gap(6), s.Align(s.Center),
 					s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text),
 					s.BorderWidth(1), s.Cursor(s.CursorPointer), s.Pressed(s.Scale(.97)), feedback,
 					s.Dynamic(func() s.Attr {

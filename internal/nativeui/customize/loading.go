@@ -29,17 +29,6 @@ func shimmer(loop *ui.Animated, w s.Length, h int) {
 	})
 }
 
-func leaderboardSkeleton() {
-	loop := ui.Loop(1200*time.Millisecond, ui.Linear)
-	ui.Row().Style(s.Gap(10), s.Align(s.Center), s.Padding(10, 0, 4, 0)).Children(func() {
-		for _, w := range []s.Length{80, 112, 96, 96} {
-			shimmer(loop, w, 20)
-		}
-		kit.Spacer()
-		shimmer(loop, 80, 24)
-	})
-}
-
 func skeletonGrid() {
 	loop := ui.Loop(1200*time.Millisecond, ui.Linear)
 	ui.Box().Style(cardGrid).Children(func() {

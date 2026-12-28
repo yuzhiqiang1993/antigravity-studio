@@ -104,25 +104,19 @@ func (g *gallery) tabs() {
 }
 
 func (g *gallery) commandBar(result *ui.Memo[*galleryPage]) {
-	bar := ui.Row().Style(kit.ToolbarStyle, s.MinHeight(38), s.When(g.batch, s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(.35)), s.Background(s.Palette.Accent.Alpha(.05)), s.Padding(4, 12)))
+	bar := ui.Row().Style(kit.ToolbarStyle, s.MinHeight(34), s.When(g.batch, s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(.35)), s.Background(s.Palette.Accent.Alpha(.05)), s.Padding(4, 12)))
 	size := bar.Size()
-	narrow := ui.NewMemo(func() bool { return size.Get().Width < 896 })
+	narrow := ui.NewMemo(func() bool { return size.Get().Width < 860 })
 	bar.Children(func() {
 		g.tabs()
-		ui.SwitchBase(g.autoplay).Label(g.T("hostThemeAutoplay")).Group().Style(s.Height(32), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Radius(8)).Tooltip(g.T("hostThemeAutoplayHint")).Hidden(g.batch).OnChange(func() {
-			g.Prefs.ThemePreviewAutoplay = g.autoplay.Peek()
-			g.SavePreferences()
-		}).Children(func() {
-			ui.Text(g.T("hostThemeAutoplay")).Style(s.FontSize(12), s.FontWeight(s.Medium))
-			kit.SwitchTrack(g.autoplay.Get)
-		})
+		g.studioAppearanceButton()
 		kit.Spacer()
 		ui.Show(g.batch, func() {
 			ui.Dynamic(func() { r := result.Get(); g.bulkTools(r.items, r.shown, r.tab) })
 		}, func() {
 			ui.SearchField(g.query).Placeholder(g.T("hostThemeSearchPlaceholder")).OnChange(func() { g.page.Set(1) }).Style(
-				s.Width(220), s.Height(32), s.Radius(12), s.FontSize(12), s.Background(func() s.Color { return kit.Colors().Surface }),
-				s.FocusWithin(s.Width(268), s.BorderColor(s.Palette.Accent)), s.When(narrow, s.Order(1), s.Width(s.Fill), s.FocusWithin(s.Width(s.Fill))),
+				s.Width(200), s.Height(30), s.Radius(10), s.FontSize(12), s.Background(func() s.Color { return kit.Colors().Surface }),
+				s.FocusWithin(s.Width(248), s.BorderColor(s.Palette.Accent)), s.When(narrow, s.Order(1), s.Width(s.Fill), s.FocusWithin(s.Width(s.Fill))),
 				ui.Animate(&ui.Transition{Width: true, Colors: true, Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: standard}}))
 			ui.Box().Style(s.Height(16), s.Width(1), s.Background(s.Palette.Border.Alpha(.75))).Hidden(narrow)
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(g.actions)
@@ -145,27 +139,30 @@ func (g *gallery) actions() {
 		if len(updates) > 0 {
 			amber := s.Hex("#f59e0b")
 			ink := s.LightDark(s.Hex("#b45309"), s.Hex("#fcd34d"))
-			outline("circle-arrow-up", g.count("hostThemeUpdateAllBtn", len(updates)), func() { g.runBatch(updates, false) }).Disabled(g.busy).Style(s.Height(32), s.BorderColor(amber.Alpha(.45)), s.Background(amber.Alpha(.12)), s.TextColor(ink), s.Hover(s.Background(amber.Alpha(.20)), s.BorderColor(amber.Alpha(.65)), s.TextColor(ink)))
+			outline("circle-arrow-up", g.count("hostThemeUpdateAllBtn", len(updates)), func() { g.runBatch(updates, false) }).Disabled(g.busy).Style(s.Height(30), s.BorderColor(amber.Alpha(.45)), s.Background(amber.Alpha(.12)), s.TextColor(ink), s.Hover(s.Background(amber.Alpha(.20)), s.BorderColor(amber.Alpha(.65)), s.TextColor(ink)))
 		}
 	})
-	outline("list-checks", g.T("hostThemeBatchBtn"), func() { g.batch.Set(true) }).Disabled(g.busy).Style(s.Height(32))
+	outline("list-checks", g.T("hostThemeBatchBtn"), func() { g.batch.Set(true) }).Disabled(g.busy).Style(s.Height(30))
 	ui.Show(func() bool { return g.loading.Get() || g.fetching.Get() }, func() {
 		spin := ui.Loop(time.Second, ui.Linear)
-		ui.Box().Style(s.Width(32), s.Height(32), s.Align(s.Center), s.Justify(s.Center)).Tooltip(g.T("hostThemeRefreshingNotice")).Children(func() {
+		ui.Box().Style(s.Width(30), s.Height(30), s.Align(s.Center), s.Justify(s.Center)).Tooltip(g.T("hostThemeRefreshingNotice")).Children(func() {
 			kit.Icon("refresh-cw", 14).Style(ui.LivePose(func() s.Transform { return s.Transform{Rotate: 360 * spin.Get()} }))
 		})
 	}, func() {
-		kit.IconButton("refresh-cw", g.T("commonRefresh"), func() { g.refresh(true) }).Tooltip(g.T("hostThemeRefreshTooltip")).Disabled(g.busy)
+		kit.IconButton("refresh-cw", g.T("commonRefresh"), func() { g.refresh(true) }).Tooltip(g.T("hostThemeRefreshTooltip")).Disabled(g.busy).Style(s.Size(30))
 	})
-	kit.IconButton("ellipsis", g.T("hostThemeMoreActions"), nil).Menu(g.tools).Disabled(g.busy)
-	primary("plus", g.T("hostThemeCreateBtn"), g.create).Disabled(g.busy).Style(s.Height(32), s.Padding(0, 12))
+	kit.IconButton("ellipsis", g.T("hostThemeMoreActions"), nil).Menu(g.tools).Disabled(g.busy).Style(s.Size(30))
+	primary("plus", g.T("hostThemeCreateBtn"), g.create).Disabled(g.busy).Style(s.Height(30), s.Padding(0, 12))
 }
 
 func (g *gallery) filters(result *ui.Memo[*galleryPage]) {
-	ui.Row().Style(kit.ToolbarStyle, s.Gap(8)).Hidden(func() bool { return g.batch.Get() && result.Get().pages == 1 }).Children(func() {
+	bar := ui.Row().Style(kit.ToolbarStyle, s.Gap(4)).Hidden(func() bool { return g.batch.Get() && result.Get().pages == 1 })
+	size := bar.Size()
+	compact := ui.NewMemo(func() bool { return size.Get().Width > 0 && size.Get().Width < 1080 })
+	bar.Children(func() {
 		ui.Show(func() bool { return !g.batch.Get() }, func() {
 			toggle := func(icon, key string, signal *ui.Signal[bool]) {
-				action(icon, g.T(key), func() { signal.Set(!signal.Peek()); g.page.Set(1) }).Checked(signal)
+				action(icon, g.T(key), func() { signal.Set(!signal.Peek()); g.page.Set(1) }).Checked(signal).Style(s.Height(26), s.Padding(0, 6))
 			}
 			status := func(icon, key string) {
 				action(icon, g.T(key), func() {
@@ -175,7 +172,7 @@ func (g *gallery) filters(result *ui.Memo[*galleryPage]) {
 						g.status.Set(key)
 					}
 					g.page.Set(1)
-				}).Checked(func() bool { return g.status.Get() == key })
+				}).Checked(func() bool { return g.status.Get() == key }).Style(s.Height(26), s.Padding(0, 6))
 			}
 			toggle("bookmark", "hostThemeSaved", g.saved)
 			toggle("thumbs-up", "hostThemeLiked", g.liked)
@@ -186,17 +183,23 @@ func (g *gallery) filters(result *ui.Memo[*galleryPage]) {
 				}, func() { toggle("ghost", "hostThemeFilterPet", g.pets) })
 				status("package-plus", "hostThemeUninstalled")
 			})
+			ui.Show(func() bool {
+				return !g.Private && g.tab.Get() == discover && len(g.cloud.Get().Contributors) > 0
+			}, func() {
+				ui.Box().Style(s.Width(1), s.Height(14), s.Margin(0, 2), s.Background(s.Palette.Border.Alpha(.6)))
+				g.creatorChip()
+			})
 			ui.DynamicOn(g.author.Get, func(author string) {
 				if author != "" {
-					action("x", author, func() { g.author.Set(""); g.page.Set(1) }).Label(g.T("hostThemeLeaderboardClearFilter")).Checked(true).Style(s.MaxWidth(155))
+					action("x", author, func() { g.author.Set(""); g.page.Set(1) }).Label(g.T("hostThemeLeaderboardClearFilter")).Checked(true).Style(s.Height(26), s.MaxWidth(155))
 				}
 			})
-			ui.Show(func() bool { return result.Get().filtered }, func() { action("", g.T("hostThemeClearFilterBtn"), g.reset) })
+			ui.Show(func() bool { return result.Get().filtered }, func() { action("", g.T("hostThemeClearFilterBtn"), g.reset).Style(s.Height(26)) })
 		})
 		kit.Spacer()
-		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true), s.Justify(s.End)).Children(func() {
-			ui.Text(func() string { return g.count("hostThemeResultCount", result.Get().total) }).Style(kit.MutedStyle).Hidden(func() bool { return !result.Get().filtered && result.Get().pages == 1 })
-			ui.Show(func() bool { return !g.batch.Get() }, g.sortBar)
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true), s.Justify(s.End)).Children(func() {
+			ui.Text(func() string { return g.count("hostThemeResultCount", result.Get().total) }).Style(kit.MutedStyle).Hidden(func() bool { return compact.Get() || (!result.Get().filtered && result.Get().pages == 1) })
+			ui.Show(func() bool { return !g.batch.Get() }, func() { g.sortBar(compact) })
 			g.pager(result)
 		})
 	})
@@ -214,7 +217,7 @@ func (g *gallery) sortOrder() string {
 	return order
 }
 
-func (g *gallery) sortBar() {
+func (g *gallery) sortBar(compact ui.Reader[bool]) {
 	ui.Dynamic(func() {
 		keys := []string{"hostThemeSortDefault", "hostThemeSortName"}
 		icons := []string{"", ""}
@@ -225,6 +228,16 @@ func (g *gallery) sortBar() {
 				keys = append(keys, "hostThemeSortLikes", "hostThemeSortFavorites")
 				icons = append(icons, "thumbs-up", "bookmark")
 			}
+		}
+		if compact.Get() {
+			order := g.sortOrder()
+			ui.MenuButton(g.T(order), func(m *ui.Menu) {
+				for _, key := range keys {
+					k := key
+					m.Item(g.T(k)).Checked(order == k).OnClick(func() { g.sort.Set(k); g.page.Set(1) })
+				}
+			}).Label(g.T("hostThemeSort")).Style(outlineStyle, s.Height(26), s.Padding(0, 8))
+			return
 		}
 		var names []string
 		for _, key := range keys {
