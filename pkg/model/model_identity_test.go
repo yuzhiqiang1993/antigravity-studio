@@ -101,3 +101,55 @@ func TestProviderPresetSnapshotsAreIndependent(t *testing.T) {
 		t.Fatal("控制面查询结果不应暴露共享分类切片")
 	}
 }
+
+func TestMigrateZeroedCompressionPolicies(t *testing.T) {
+	zeroed := ModelCompressionPolicy{
+		Enabled:                     true,
+		MaxOverheadRatio:            "0.0",
+		MovingWindowSize:            "0.0",
+		MaxUserRequests:             0,
+		IncludeConversationLog:      false,
+		IncludeRunningTaskSnapshots: false,
+		IncludeSubagentSnapshots:    false,
+		IncludeArtifactSnapshots:    false,
+		RetryConfig:                 CustomModelCheckpointRetryConfig{MaxRetries: 0, InitialSleepDurationMs: 0, ExponentialMultiplier: 1},
+		TokenThreshold:              252000,
+		MaxTokenLimit:               280000,
+		MaxOutputTokens:             16384,
+	}
+	minimal := ModelCompressionPolicy{Enabled: true, TokenThreshold: 12345, MaxTokenLimit: 24000, Strategy: "CHECKPOINT_STRATEGY_SAME_MODEL"}
+	disabled := zeroed
+	disabled.Enabled = false
+	cfg := AppConfig{
+		CompressionPolicyAssignments: []ModelCompressionPolicyAssignment{
+			{TargetType: CompressionTargetProviderBinding, TargetID: "b1", Policy: zeroed},
+			{TargetType: CompressionTargetOfficialCatalog, TargetID: "m1", Policy: minimal},
+			{TargetType: CompressionTargetProviderBinding, TargetID: "b2", Policy: disabled},
+		},
+		ProviderModelBindings: []ProviderModelBinding{
+			{BindingID: "b1", CompressionPolicy: new(zeroed)},
+		},
+	}
+	if !MigrateZeroedCompressionPolicies(&cfg) {
+		t.Fatal("expected v1.28.0 zeroed compression policy to be repaired")
+	}
+	got := cfg.CompressionPolicyAssignments[0].Policy
+	if got.MaxOverheadRatio != "0.30" || got.MovingWindowSize != "1" || got.MaxUserRequests != 10 ||
+		!got.IncludeConversationLog || !got.IncludeRunningTaskSnapshots || !got.IncludeSubagentSnapshots || !got.IncludeArtifactSnapshots ||
+		got.RetryConfig.InitialSleepDurationMs != 1000 || got.RetryConfig.ExponentialMultiplier != 2 ||
+		got.MaxTokenLimit != 280000 || got.TokenThreshold != 252000 || got.MaxOutputTokens != 16384 {
+		t.Fatalf("unexpected repaired assignment policy: %+v", got)
+	}
+	if cfg.ProviderModelBindings[0].CompressionPolicy.MaxOverheadRatio != "0.30" {
+		t.Fatalf("expected embedded binding policy to be repaired: %+v", cfg.ProviderModelBindings[0].CompressionPolicy)
+	}
+	if cfg.CompressionPolicyAssignments[1].Policy != minimal {
+		t.Fatalf("minimal policy without 0.0 fingerprint must not be modified: %+v", cfg.CompressionPolicyAssignments[1].Policy)
+	}
+	if cfg.CompressionPolicyAssignments[2].Policy != disabled {
+		t.Fatalf("disabled policy must not be modified: %+v", cfg.CompressionPolicyAssignments[2].Policy)
+	}
+	if MigrateZeroedCompressionPolicies(&cfg) {
+		t.Fatal("migration must be idempotent on second pass")
+	}
+}

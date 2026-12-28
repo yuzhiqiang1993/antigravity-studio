@@ -170,6 +170,9 @@ func (s *ConfigStore) load() error {
 	if model.MigrateLegacyXHighCatalogIDs(&cfg) {
 		migrated = true
 	}
+	if model.MigrateZeroedCompressionPolicies(&cfg) {
+		migrated = true
+	}
 	if strings.TrimSpace(cfg.Language) == "" {
 		cfg.Language = DetectDefaultStudioLanguage()
 		migrated = true
@@ -360,6 +363,7 @@ func (s *ConfigStore) saveLocked(cfg model.AppConfig, mergeExistingSlots bool) e
 	if len(cfg.CustomRuntimeModelSlots) == 0 {
 		cfg.CustomRuntimeModelSlots = nil
 	}
+	model.MigrateZeroedCompressionPolicies(&cfg)
 	// 版本与数据一起原子落盘；失败写入不得推进内存中的版本。
 	revision := cfg.ConfigRevision
 	if mergeExistingSlots {

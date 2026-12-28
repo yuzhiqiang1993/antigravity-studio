@@ -24,15 +24,16 @@ var fill = s.Of(s.Grow(1), s.MinWidth(0))
 var dim = s.Of(s.TextColor(s.Palette.TextMuted), s.FontSize(13))
 
 type snapshot struct {
-	outbound  model.OutboundProxyConfig
-	providers []model.Provider
-	bindings  map[string][]model.ProviderModelBinding
-	policies  []model.ModelCompressionPolicyAssignment
-	presets   []model.ProviderPresetTemplate
-	developer bool
-	nodeIssue string
-	source    catalogSource
-	groups    []*card
+	outbound       model.OutboundProxyConfig
+	providers      []model.Provider
+	bindings       map[string][]model.ProviderModelBinding
+	policies       []model.ModelCompressionPolicyAssignment
+	pendingRestart map[string]bool
+	presets        []model.ProviderPresetTemplate
+	developer      bool
+	nodeIssue      string
+	source         catalogSource
+	groups         []*card
 }
 
 func (d *snapshot) provider(id string) *model.Provider {
@@ -117,9 +118,10 @@ func (v *screen) reload() {
 	v.Load("models.snapshot", func() error {
 		cfg := svc.GetConfig()
 		quotas := svc.GetQuotas()
+		hosts := svc.GetHosts()
 		next = snapshot{outbound: cfg.OutboundProxy, providers: cfg.Providers, bindings: byProvider(cfg.ProviderModelBindings), presets: svc.GetProviderPresets(),
-			policies: cfg.CompressionPolicyAssignments, developer: cfg.DeveloperMode,
-			source: resolveSource(cfg, svc.GetHosts(), svc.GetHostActiveEmails(), svc.GetAccounts(), quotas)}
+			policies: cfg.CompressionPolicyAssignments, pendingRestart: reconcilePolicyPendingRestarts(svc, hosts), developer: cfg.DeveloperMode,
+			source: resolveSource(cfg, hosts, svc.GetHostActiveEmails(), svc.GetAccounts(), quotas)}
 		health := svc.GetUpstreamHealth()
 		if health.Status != "" && health.Status != model.UpstreamStatusHealthy && health.Kind != model.UpstreamHealthHealthy {
 			next.nodeIssue = redact(cmp.Or(health.Message, string(health.Kind)))

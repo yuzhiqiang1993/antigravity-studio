@@ -443,7 +443,13 @@ func (v *screen) savePolicy(d *policyDraft) {
 	}
 	svc, kind, id := v.Svc, d.kind, d.id
 	save := func() {
-		v.Do(saveKey, func() error { return svc.SaveCompressionPolicy(kind, id, policy) }, func() {
+		v.Do(saveKey, func() error {
+			if err := svc.SaveCompressionPolicy(kind, id, policy); err != nil {
+				return err
+			}
+			markPolicyPendingRestart(svc, kind, id, svc.GetHosts())
+			return nil
+		}, func() {
 			if v.policy.Peek() == d.policyTarget {
 				v.policy.Set(nil)
 			}

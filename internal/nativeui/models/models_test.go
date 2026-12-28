@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
 func TestCatalogIdentityAndPolicy(t *testing.T) {
@@ -463,5 +464,39 @@ func TestCardHoverBottomEdgeDoesNotOscillate(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	if tt.Animating() {
 		t.Fatal("鼠标停在卡片底边时悬停动画未能稳定停止，疑似发生边缘振荡")
+	}
+}
+
+func TestPendingRestartLifecycleAndCardBadge(t *testing.T) {
+	svc := &service.StudioService{}
+	kind, id := model.CompressionTargetProviderBinding, "binding-demo"
+	runningOld := []model.HostDetailedStatus{{Type: model.HostTypeApp, IsRunning: true, PIDs: []int{4101}}}
+	runningNew := []model.HostDetailedStatus{{Type: model.HostTypeApp, IsRunning: true, PIDs: []int{5202}}}
+
+	// 1. 无运行宿主时不挂待重启标记
+	markPolicyPendingRestart(svc, kind, id, nil)
+	if got := reconcilePolicyPendingRestarts(svc, nil); len(got) != 0 {
+		t.Fatalf("无运行宿主时不应记录待重启: %+v", got)
+	}
+	// 2. 有运行宿主时标记待重启，且旧 PID 未变期间保持
+	markPolicyPendingRestart(svc, kind, id, runningOld)
+	active := reconcilePolicyPendingRestarts(svc, runningOld)
+	if !active[policyPendingKey(kind, id)] {
+		t.Fatalf("运行中宿主保存策略后应标记待重启: %+v", active)
+	}
+	// 3. 卡片渲染出「待重启」标记
+	c := &card{name: "BYOK Model", enabled: true, target: policyTarget{kind: kind, id: id, capacity: 512000}}
+	tt := ui.NewTester(func() {
+		v := &screen{Page: kit.NewPage(svc, nil, "zh-CN", false, nil), data: ui.NewSignal(&snapshot{pendingRestart: active})}
+		ui.Box().Style(s.Padding(12), s.Width(320), s.Height(240)).Children(func() { v.cardView(c, nil) })
+	}, 360, 280)
+	defer tt.Close()
+	tt.Frame()
+	if !tt.HasText("待重启") {
+		t.Fatalf("保存后卡片未显示待重启标记: %v", tt.Texts())
+	}
+	// 4. 宿主以新 PID 重启后自动消除待重启标记
+	if got := reconcilePolicyPendingRestarts(svc, runningNew); len(got) != 0 {
+		t.Fatalf("宿主重启后应清除待重启标记: %+v", got)
 	}
 }
