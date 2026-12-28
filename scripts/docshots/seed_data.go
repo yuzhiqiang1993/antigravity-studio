@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -19,6 +20,19 @@ func intPtr(v int) *int           { return &v }
 func int64Ptr(v int64) *int64     { return &v }
 func floatPtr(v float64) *float64 { return &v }
 func boolPtr(v bool) *bool        { return &v }
+
+var demoEnglish bool
+
+func useDemoLang(lang string) {
+	demoEnglish = strings.HasPrefix(strings.ToLower(strings.TrimSpace(lang)), "en")
+}
+
+func L(zh, en string) string {
+	if demoEnglish {
+		return en
+	}
+	return zh
+}
 
 func applyDemoConfig(c *model.AppConfig, lang string, hostPaths map[string]string, browserCfg model.ExternalBrowserConfig) {
 	c.HasCompletedOnboarding = true
@@ -72,10 +86,10 @@ func applyDemoConfig(c *model.AppConfig, lang string, hostPaths map[string]strin
 		Mode:    model.SubagentModelModeCustom,
 		ModelID: strPtr("MODEL_GEMINI_3_5_FLASH"),
 		RoleRules: []model.SubagentRoleRule{
-			{ID: "rule-research", Match: "role:research", Label: "代码调研", Mode: model.SubagentModelModeCustom, ModelID: strPtr("deepseek-chat"), Enabled: true},
-			{ID: "rule-coder", Match: "role:coder", Label: "代码实现", Mode: model.SubagentModelModeInherit, Enabled: true},
-			{ID: "rule-auditor", Match: "role:auditor", Label: "审校复核", Mode: model.SubagentModelModeCustom, ModelID: strPtr("MODEL_CLAUDE_SONNET_5_5"), Enabled: true},
-			{ID: "rule-browser", Match: "role:browser", Label: "浏览器操作", Mode: model.SubagentModelModeCustom, ModelID: strPtr("MODEL_GEMINI_3_5_FLASH"), Enabled: true},
+			{ID: "rule-research", Match: "role:research", Label: L("代码调研", "Research"), Mode: model.SubagentModelModeCustom, ModelID: strPtr("deepseek-chat"), Enabled: true},
+			{ID: "rule-coder", Match: "role:coder", Label: L("代码实现", "Implementation"), Mode: model.SubagentModelModeInherit, Enabled: true},
+			{ID: "rule-auditor", Match: "role:auditor", Label: L("审校复核", "Review"), Mode: model.SubagentModelModeCustom, ModelID: strPtr("MODEL_CLAUDE_SONNET_5_5"), Enabled: true},
+			{ID: "rule-browser", Match: "role:browser", Label: L("浏览器操作", "Browser"), Mode: model.SubagentModelModeCustom, ModelID: strPtr("MODEL_GEMINI_3_5_FLASH"), Enabled: true},
 		},
 	}
 	c.PolicyGuardianModelPolicy = model.PolicyGuardianModelPolicy{
@@ -231,7 +245,7 @@ func seedDemoAccounts(accStore *store.AccountStore) (string, error) {
 		{
 			id: "acc-ultra-1", email: "alex.chen@acme.dev", name: "Alex Chen",
 			tier: model.TierUltra, ultraTier: model.UltraTier20x, planName: "Google AI Ultra",
-			active: true, pinned: true, tags: []string{"主力", "美西"}, note: "日常架构设计与重度编码主号",
+			active: true, pinned: true, tags: []string{L("主力", "Primary"), L("美西", "US West")}, note: L("日常架构设计与重度编码主号", "Daily architecture and heavy coding"),
 			proxy: &model.AccountProxyConfig{Enabled: true, Protocol: model.OutboundProxyProtocolHTTP, Host: "127.0.0.1", Port: 7890},
 			gem5h: 0.92, gemWk: 0.78, cla5h: 0.86, claWk: 0.72,
 			reset5h: 2*time.Hour + 40*time.Minute, resetW: 4*24*time.Hour + 6*time.Hour,
@@ -240,7 +254,7 @@ func seedDemoAccounts(accStore *store.AccountStore) (string, error) {
 		{
 			id: "acc-ultra-2", email: "maya.lin@acme.dev", name: "Maya Lin",
 			tier: model.TierUltra, ultraTier: model.UltraTier5x, planName: "Google AI Ultra",
-			pinned: true, tags: []string{"主力", "日本"}, note: "高并发长对话接力号",
+			pinned: true, tags: []string{L("主力", "Primary"), L("日本", "Japan")}, note: L("高并发长对话接力号", "Long chats and handoff"),
 			proxy: &model.AccountProxyConfig{Enabled: true, Protocol: model.OutboundProxyProtocolSOCKS5, Host: "127.0.0.1", Port: 10808},
 			gem5h: 0.98, gemWk: 0.84, cla5h: 0.94, claWk: 0.81,
 			reset5h: 3*time.Hour + 15*time.Minute, resetW: 5*24*time.Hour + 12*time.Hour,
@@ -249,28 +263,28 @@ func seedDemoAccounts(accStore *store.AccountStore) (string, error) {
 		{
 			id: "acc-pro-1", email: "noah.wu@acme.dev", name: "Noah Wu",
 			tier: model.TierPro, planName: "Google AI Pro",
-			tags: []string{"工作", "新加坡"}, note: "后端研发与文档编写",
+			tags: []string{L("工作", "Work"), L("新加坡", "Singapore")}, note: L("后端研发与文档编写", "Backend work and docs"),
 			gem5h: 0.76, gemWk: 0.65, cla5h: 0.68, claWk: 0.54,
 			reset5h: 1*time.Hour + 50*time.Minute, resetW: 2*24*time.Hour + 18*time.Hour,
 		},
 		{
 			id: "acc-pro-2", email: "sara.park@acme.dev", name: "Sara Park",
 			tier: model.TierPro, planName: "Google AI Pro",
-			tags: []string{"工作"}, note: "代码审查与测试验证",
+			tags: []string{L("工作", "Work")}, note: L("代码审查与测试验证", "Review and test runs"),
 			gem5h: 0.88, gemWk: 0.91, cla5h: 0.79, claWk: 0.85,
 			reset5h: 4*time.Hour + 5*time.Minute, resetW: 6*24*time.Hour + 2*time.Hour,
 		},
 		{
 			id: "acc-pro-3", email: "leo.zhao@acme.dev", name: "Leo Zhao",
 			tier: model.TierPro, planName: "Google AI Pro",
-			tags: []string{"备用"}, note: "夜间批处理与应急备用",
+			tags: []string{L("备用", "Standby")}, note: L("夜间批处理与应急备用", "Night jobs and standby"),
 			gem5h: 0.42, gemWk: 0.36, cla5h: 0.18, claWk: 0.29,
 			reset5h: 48 * time.Minute, resetW: 1*24*time.Hour + 9*time.Hour,
 		},
 		{
 			id: "acc-free-1", email: "iris.he@acme.dev", name: "Iris He",
 			tier: model.TierFree, planName: "Free",
-			tags: []string{"轻量"}, note: "轻量提问与标题摘要",
+			tags: []string{L("轻量", "Light")}, note: L("轻量提问与标题摘要", "Short questions and titles"),
 			gem5h: 1.00, gemWk: 0.95, cla5h: 0.60, claWk: 0.50,
 			reset5h: 4*time.Hour + 45*time.Minute, resetW: 5*24*time.Hour + 4*time.Hour,
 		},
@@ -321,7 +335,7 @@ func seedDemoAccounts(accStore *store.AccountStore) (string, error) {
 	if err := accStore.SaveAccounts(accounts); err != nil {
 		return "", err
 	}
-	if err := accStore.SetCustomTags([]string{"主力", "工作", "备用", "美西", "日本", "新加坡", "轻量"}); err != nil {
+	if err := accStore.SetCustomTags([]string{L("主力", "Primary"), L("工作", "Work"), L("备用", "Standby"), L("美西", "US West"), L("日本", "Japan"), L("新加坡", "Singapore"), L("轻量", "Light")}); err != nil {
 		return "", err
 	}
 	if err := accStore.SetActiveAccountID(specs[0].id); err != nil {
@@ -402,37 +416,37 @@ func seedManagedBrowsers(rootDir string) (model.ExternalBrowserConfig, error) {
 	nowMs := time.Now().UnixMilli()
 	profiles := []model.ManagedBrowserProfile{
 		{
-			ID: "prof-us-main", Name: "美西主力环境", BrowserID: "custom-chrome",
+			ID: "prof-us-main", Name: L("美西主力环境", "US West primary"), BrowserID: "custom-chrome",
 			ProxyMode:    model.BrowserProxyModeCustom,
 			CustomProxy:  &model.BrowserCustomProxy{Protocol: model.OutboundProxyProtocolHTTP, Host: "127.0.0.1", Port: 7890},
 			TimezoneMode: model.BrowserTimezoneModeCustom, Timezone: "America/Los_Angeles", Language: "en-US",
 			FingerprintMode: model.BrowserFingerprintModeIsolated, FingerprintSeed: "us-west-main-01",
-			Note:      "绑定主力 Ultra 账号，固定美西出口与英语时区",
+			Note:      L("绑定主力 Ultra 账号，固定美西出口与英语时区", "Bound to the primary Ultra account, US West exit, English locale"),
 			CreatedAt: nowMs - 20*86400_000, UpdatedAt: nowMs - 3600_000,
 		},
 		{
-			ID: "prof-jp-backup", Name: "东京接力环境", BrowserID: "custom-chrome",
+			ID: "prof-jp-backup", Name: L("东京接力环境", "Tokyo handoff"), BrowserID: "custom-chrome",
 			ProxyMode:    model.BrowserProxyModeCustom,
 			CustomProxy:  &model.BrowserCustomProxy{Protocol: model.OutboundProxyProtocolSOCKS5, Host: "127.0.0.1", Port: 10808},
 			TimezoneMode: model.BrowserTimezoneModeCustom, Timezone: "Asia/Tokyo", Language: "en-US",
 			FingerprintMode: model.BrowserFingerprintModeIsolated, FingerprintSeed: "jp-tokyo-relay-02",
-			Note:      "独立指纹 + SOCKS5 节点，日常访问控制台与订阅管理",
+			Note:      L("独立指纹 + SOCKS5 节点，日常访问控制台与订阅管理", "Isolated fingerprint and a SOCKS5 proxy for the console and billing"),
 			CreatedAt: nowMs - 14*86400_000, UpdatedAt: nowMs - 7200_000,
 		},
 		{
-			ID: "prof-sg-work", Name: "新加坡工作号", BrowserID: "custom-chrome",
+			ID: "prof-sg-work", Name: L("新加坡工作号", "Singapore work"), BrowserID: "custom-chrome",
 			ProxyMode:    model.BrowserProxyModeGlobal,
 			TimezoneMode: model.BrowserTimezoneModeCustom, Timezone: "Asia/Singapore", Language: "zh-CN",
 			FingerprintMode: model.BrowserFingerprintModeIsolated, FingerprintSeed: "sg-work-03",
-			Note:      "复用 Studio 全局代理，用于日常研发文档与测试",
+			Note:      L("复用 Studio 全局代理，用于日常研发文档与测试", "Uses the global Studio proxy for docs and tests"),
 			CreatedAt: nowMs - 9*86400_000, UpdatedAt: nowMs - 14400_000,
 		},
 		{
-			ID: "prof-eu-sandbox", Name: "法兰克福测试环境", BrowserID: "custom-chrome",
+			ID: "prof-eu-sandbox", Name: L("法兰克福测试环境", "Frankfurt sandbox"), BrowserID: "custom-chrome",
 			ProxyMode:    model.BrowserProxyModeSystem,
 			TimezoneMode: model.BrowserTimezoneModeCustom, Timezone: "Europe/Berlin", Language: "en-US",
 			FingerprintMode: model.BrowserFingerprintModeIsolated, FingerprintSeed: "eu-de-sandbox-04",
-			Note:      "临时验证与多账号隔离登录测试",
+			Note:      L("临时验证与多账号隔离登录测试", "Throwaway checks and isolated sign-in tests"),
 			CreatedAt: nowMs - 3*86400_000, UpdatedAt: nowMs - 28800_000,
 		},
 	}
@@ -492,7 +506,7 @@ func seedPasswordBook(svc *service.StudioService) error {
 			entry: service.PasswordEntry{
 				Email: "alex.chen@acme.dev", AccountID: "acc-ultra-1",
 				Phone: "+1 (415) 555-0142", RecoveryEmail: "alex.recovery@acme.dev",
-				Note:    "美西主力 Ultra 账号，开启两步验证",
+				Note:    L("美西主力 Ultra 账号，开启两步验证", "Primary Ultra account in US West, 2FA on"),
 				Profile: model.BrowserLaunchTarget{Mode: model.BrowserTargetManagedProfile, ProfileID: "prof-us-main"},
 			},
 			pass: "DemoPass!Ultra2026",
@@ -502,7 +516,7 @@ func seedPasswordBook(svc *service.StudioService) error {
 			entry: service.PasswordEntry{
 				Email: "maya.lin@acme.dev", AccountID: "acc-ultra-2",
 				Phone: "+81 90-5550-0188", RecoveryEmail: "maya.recovery@acme.dev",
-				Note:    "东京节点接力号，绑定独立浏览器",
+				Note:    L("东京节点接力号，绑定独立浏览器", "Tokyo handoff account with its own browser"),
 				Profile: model.BrowserLaunchTarget{Mode: model.BrowserTargetManagedProfile, ProfileID: "prof-jp-backup"},
 			},
 			pass: "DemoPass!Tokyo2026",
@@ -512,7 +526,7 @@ func seedPasswordBook(svc *service.StudioService) error {
 			entry: service.PasswordEntry{
 				Email: "noah.wu@acme.dev", AccountID: "acc-pro-1",
 				RecoveryEmail: "noah.backup@acme.dev",
-				Note:          "新加坡工作 Pro 账号",
+				Note:          L("新加坡工作 Pro 账号", "Singapore work Pro account"),
 				Profile:       model.BrowserLaunchTarget{Mode: model.BrowserTargetManagedProfile, ProfileID: "prof-sg-work"},
 			},
 			pass: "DemoPass!WorkPro26",
@@ -522,7 +536,7 @@ func seedPasswordBook(svc *service.StudioService) error {
 			entry: service.PasswordEntry{
 				Email: "sara.park@acme.dev", AccountID: "acc-pro-2",
 				RecoveryEmail: "sara.backup@acme.dev",
-				Note:          "测试隔离账号，含 2FA 验证码",
+				Note:          L("测试隔离账号，含 2FA 验证码", "Sandbox account with a 2FA code"),
 				Profile:       model.BrowserLaunchTarget{Mode: model.BrowserTargetManagedProfile, ProfileID: "prof-eu-sandbox"},
 			},
 			pass: "DemoPass!Sandbox26",
@@ -549,32 +563,32 @@ func seedDemoSessions(homeDir string) (string, error) {
 	specs := []sessSpec{
 		{
 			id: "11111111-1111-4111-8111-111111111101", rootSub: "antigravity",
-			title: "重构原生界面悬停态与高对比度主题", workspace: "/Users/dev/workspace/antigravity-studio",
+			title: L("重构原生界面悬停态与高对比度主题", "Fix hover contrast on the native theme"), workspace: "/Users/dev/workspace/antigravity-studio",
 			hostClient: "app", hostDetail: "Antigravity App", pinned: true, age: 12 * time.Minute, sizeKB: 420,
 		},
 		{
 			id: "11111111-1111-4111-8111-111111111102", rootSub: "antigravity",
-			title: "排查多账号 5h 配额切换与冷却重试", workspace: "/Users/dev/workspace/antigravity-studio",
+			title: L("排查多账号 5h 配额切换与冷却重试", "Trace 5h quota switches and cooldowns"), workspace: "/Users/dev/workspace/antigravity-studio",
 			hostClient: "app", hostDetail: "Antigravity App", pinned: true, age: 48 * time.Minute, sizeKB: 318,
 		},
 		{
 			id: "11111111-1111-4111-8111-111111111103", rootSub: "antigravity",
-			title: "实现本地 Ollama 与 DeepSeek 流式适配", workspace: "/Users/dev/workspace/gateway-service",
+			title: L("实现本地 Ollama 与 DeepSeek 流式适配", "Stream Ollama and DeepSeek through the client"), workspace: "/Users/dev/workspace/gateway-service",
 			hostClient: "vscode", hostDetail: "Antigravity for VS Code", age: 2 * time.Hour, sizeKB: 256,
 		},
 		{
 			id: "11111111-1111-4111-8111-111111111104", rootSub: "antigravity-ide",
-			title: "优化前端表格虚拟滚动与内存回收", workspace: "/Users/dev/workspace/console-web",
+			title: L("优化前端表格虚拟滚动与内存回收", "Cut memory use in the virtualized table"), workspace: "/Users/dev/workspace/console-web",
 			hostClient: "ide", hostDetail: "Antigravity IDE", age: 5 * time.Hour, sizeKB: 194,
 		},
 		{
 			id: "11111111-1111-4111-8111-111111111105", rootSub: "antigravity-cli",
-			title: "编写 CI 自动化打包与发布校验脚本", workspace: "/Users/dev/workspace/release-tools",
+			title: L("编写 CI 自动化打包与发布校验脚本", "Script CI packaging and release checks"), workspace: "/Users/dev/workspace/release-tools",
 			hostClient: "cli", hostDetail: "Antigravity CLI", age: 19 * time.Hour, sizeKB: 128,
 		},
 		{
 			id: "11111111-1111-4111-8111-111111111106", rootSub: "antigravity",
-			title: "设计独立浏览器指纹隔离与时区对齐", workspace: "/Users/dev/workspace/antigravity-studio",
+			title: L("设计独立浏览器指纹隔离与时区对齐", "Isolate browser fingerprints and time zones"), workspace: "/Users/dev/workspace/antigravity-studio",
 			hostClient: "app", hostDetail: "Antigravity App", age: 30 * time.Hour, sizeKB: 284,
 		},
 	}
@@ -614,10 +628,13 @@ func seedDemoSessions(homeDir string) (string, error) {
 		}
 
 		// 写入真实 Antigravity 转录格式（USER_INPUT / PLANNER_RESPONSE），供 AI 生成标题直接读取。
-		userReq := fmt.Sprintf("<USER_REQUEST>\n%s，请检查并给出最稳妥的修改方案。\n</USER_REQUEST>", sp.title)
+		userReq := fmt.Sprintf("<USER_REQUEST>\n%s\n</USER_REQUEST>", L(sp.title+"，请检查并给出最稳妥的修改方案。", "Look at this and give me the safest fix: "+sp.title))
 		transcript := fmt.Sprintf(
-			"{\"step_index\":0,\"type\":\"USER_INPUT\",\"content\":%q}\n{\"step_index\":1,\"type\":\"PLANNER_RESPONSE\",\"content\":\"已完成排查并更新相关模块，回归测试与对比度检查全部通过。\"}\n{\"step_index\":2,\"type\":\"USER_INPUT\",\"content\":\"<USER_REQUEST>\\n再帮我核对一下边界条件和性能指标。\\n</USER_REQUEST>\"}\n{\"step_index\":3,\"type\":\"PLANNER_RESPONSE\",\"content\":\"已复核全部边界场景并补齐验证，当前耗时和内存稳定。\"}\n",
+			"{\"step_index\":0,\"type\":\"USER_INPUT\",\"content\":%q}\n{\"step_index\":1,\"type\":\"PLANNER_RESPONSE\",\"content\":%q}\n{\"step_index\":2,\"type\":\"USER_INPUT\",\"content\":%q}\n{\"step_index\":3,\"type\":\"PLANNER_RESPONSE\",\"content\":%q}\n",
 			userReq,
+			L("已完成排查并更新相关模块，回归测试与对比度检查全部通过。", "Checked it, updated the module, and the regression and contrast checks passed."),
+			L("<USER_REQUEST>\n再帮我核对一下边界条件和性能指标。\n</USER_REQUEST>", "<USER_REQUEST>\nAlso check the edge cases and the performance numbers.\n</USER_REQUEST>"),
+			L("已复核全部边界场景并补齐验证，当前耗时和内存稳定。", "Rechecked the edge cases. Time and memory are steady."),
 		)
 		tPath := filepath.Join(logsDir, "transcript.jsonl")
 		if err := os.WriteFile(tPath, []byte(transcript), 0644); err != nil {
@@ -633,12 +650,12 @@ func seedDemoActivityLogs(actStore *store.ActivityStore, primarySessionID string
 	sessions := []struct {
 		id, title, client string
 	}{
-		{primarySessionID, "重构原生界面悬停态与高对比度主题", "Antigravity App"},
-		{"11111111-1111-4111-8111-111111111102", "排查多账号 5h 配额切换与冷却重试", "Antigravity App"},
-		{"11111111-1111-4111-8111-111111111103", "实现本地 Ollama 与 DeepSeek 流式适配", "Antigravity for VS Code"},
-		{"11111111-1111-4111-8111-111111111104", "优化前端表格虚拟滚动与内存回收", "Antigravity IDE"},
-		{"11111111-1111-4111-8111-111111111105", "编写 CI 自动化打包与发布校验脚本", "Antigravity CLI"},
-		{"11111111-1111-4111-8111-111111111106", "设计独立浏览器指纹隔离与时区对齐", "Antigravity App"},
+		{primarySessionID, L("重构原生界面悬停态与高对比度主题", "Fix hover contrast on the native theme"), "Antigravity App"},
+		{"11111111-1111-4111-8111-111111111102", L("排查多账号 5h 配额切换与冷却重试", "Trace 5h quota switches and cooldowns"), "Antigravity App"},
+		{"11111111-1111-4111-8111-111111111103", L("实现本地 Ollama 与 DeepSeek 流式适配", "Stream Ollama and DeepSeek through the client"), "Antigravity for VS Code"},
+		{"11111111-1111-4111-8111-111111111104", L("优化前端表格虚拟滚动与内存回收", "Cut memory use in the virtualized table"), "Antigravity IDE"},
+		{"11111111-1111-4111-8111-111111111105", L("编写 CI 自动化打包与发布校验脚本", "Script CI packaging and release checks"), "Antigravity CLI"},
+		{"11111111-1111-4111-8111-111111111106", L("设计独立浏览器指纹隔离与时区对齐", "Isolate browser fingerprints and time zones"), "Antigravity App"},
 	}
 
 	type modelRow struct {
@@ -665,8 +682,10 @@ func seedDemoActivityLogs(actStore *store.ActivityStore, primarySessionID string
 		{"claude-opus-5-5-high", "Google Official", "acc-pro-3", "leo.zhao@acme.dev", true, 21000, 0, 0, 0, 450, 1120, 0, model.StrategyResetFirst, false, 429},
 	}
 
-	reqBody := `{"model":"gemini-4-neon-high","contents":[{"role":"user","parts":[{"text":"请检查原生主题切换时按钮悬停文字对比度，并给出统一修复方案。"}]}],"generationConfig":{"temperature":0.2,"maxOutputTokens":8192}}`
-	respBody := `{"candidates":[{"content":{"role":"model","parts":[{"text":"已扫描全部 14 处按钮样式定义，发现 3 处 Primary 填充按钮在 hover 态丢失了前景高对比色，建议统一收口到 kit.PrimaryStyle。"}]}}],"usageMetadata":{"promptTokenCount":42800,"candidatesTokenCount":1840,"cachedContentTokenCount":34200}}`
+	reqText := L("请检查原生主题切换时按钮悬停文字对比度，并给出统一修复方案。", "Check hover-state text contrast when the native theme switches, and give me one fix for every button.")
+	respText := L("已扫描全部 14 处按钮样式定义，发现 3 处 Primary 填充按钮在 hover 态丢失了前景高对比色，建议统一收口到 kit.PrimaryStyle。", "Scanned 14 button styles. Three filled primary buttons lose their high-contrast foreground on hover. Route them through kit.PrimaryStyle.")
+	reqBody := fmt.Sprintf(`{"model":"gemini-4-neon-high","contents":[{"role":"user","parts":[{"text":%q}]}],"generationConfig":{"temperature":0.2,"maxOutputTokens":8192}}`, reqText)
+	respBody := fmt.Sprintf(`{"candidates":[{"content":{"role":"model","parts":[{"text":%q}]}}],"usageMetadata":{"promptTokenCount":42800,"candidatesTokenCount":1840,"cachedContentTokenCount":34200}}`, respText)
 	reqHdr := `{"Content-Type":"application/json","X-Client-Source":"Antigravity App","X-Session-Id":"11111111-1111-4111-8111-111111111101"}`
 	respHdr := `{"Content-Type":"text/event-stream","X-Studio-Route":"account-pool:reset-first"}`
 
@@ -770,12 +789,12 @@ func seedNodeCheckSnapshot(paths *store.AppDataPaths) error {
 		Qualified: 8,
 		CheckedAt: time.Now().Add(-18 * time.Minute).UnixMilli(),
 		Results: []model.NodeCheckResult{
-			{Provider: "CloudLink", Name: "美国硅谷 01 · IPLC", Protocol: "ss", Compatibility: true, Region: "US", ExitGroup: "E01", Status: "passed", Rank: 1, LatencyMS: 214, Success: 4, WorstMS: 368, MeanMS: 242, BytesPerSec: 680_000, Transfers: 4},
-			{Provider: "CloudLink", Name: "日本东京 03 · 专线", Protocol: "vless", Compatibility: true, Region: "JP", ExitGroup: "E04", Status: "passed", Rank: 2, LatencyMS: 276, Success: 4, WorstMS: 442, MeanMS: 308, BytesPerSec: 540_000, Transfers: 4},
-			{Provider: "CloudLink", Name: "新加坡 02 · 低延迟", Protocol: "trojan", Compatibility: true, Region: "SG", ExitGroup: "E07", Status: "passed", Rank: 3, LatencyMS: 318, Success: 4, WorstMS: 512, MeanMS: 356, BytesPerSec: 490_000, Transfers: 4},
-			{Provider: "CloudLink", Name: "美国圣何塞 05", Protocol: "ss", Compatibility: true, Region: "US", ExitGroup: "E02", Status: "passed", Rank: 4, LatencyMS: 382, Success: 4, WorstMS: 590, MeanMS: 420, BytesPerSec: 420_000, Transfers: 4},
-			{Provider: "CloudLink", Name: "香港 01", Protocol: "ss", Compatibility: false, Region: "HK", Status: "unsupported", LatencyMS: 45},
-			{Provider: "CloudLink", Name: "荷兰阿姆斯特丹 02", Protocol: "vmess", Compatibility: false, Region: "NL", Status: "unreachable", LatencyMS: 1420},
+			{Provider: "CloudLink", Name: L("美国硅谷 01 · IPLC", "Silicon Valley 01 · IPLC"), Protocol: "ss", Compatibility: true, Region: "US", ExitGroup: "E01", Status: "passed", Rank: 1, LatencyMS: 214, Success: 4, WorstMS: 368, MeanMS: 242, BytesPerSec: 680_000, Transfers: 4},
+			{Provider: "CloudLink", Name: L("日本东京 03 · 专线", "Tokyo 03 · dedicated"), Protocol: "vless", Compatibility: true, Region: "JP", ExitGroup: "E04", Status: "passed", Rank: 2, LatencyMS: 276, Success: 4, WorstMS: 442, MeanMS: 308, BytesPerSec: 540_000, Transfers: 4},
+			{Provider: "CloudLink", Name: L("新加坡 02 · 低延迟", "Singapore 02 · low latency"), Protocol: "trojan", Compatibility: true, Region: "SG", ExitGroup: "E07", Status: "passed", Rank: 3, LatencyMS: 318, Success: 4, WorstMS: 512, MeanMS: 356, BytesPerSec: 490_000, Transfers: 4},
+			{Provider: "CloudLink", Name: L("美国圣何塞 05", "San Jose 05"), Protocol: "ss", Compatibility: true, Region: "US", ExitGroup: "E02", Status: "passed", Rank: 4, LatencyMS: 382, Success: 4, WorstMS: 590, MeanMS: 420, BytesPerSec: 420_000, Transfers: 4},
+			{Provider: "CloudLink", Name: L("香港 01", "Hong Kong 01"), Protocol: "ss", Compatibility: false, Region: "HK", Status: "unsupported", LatencyMS: 45},
+			{Provider: "CloudLink", Name: L("荷兰阿姆斯特丹 02", "Amsterdam 02"), Protocol: "vmess", Compatibility: false, Region: "NL", Status: "unreachable", LatencyMS: 1420},
 		},
 	}
 	data, err := json.MarshalIndent(snap, "", "  ")
@@ -789,7 +808,7 @@ func seedSyncVaultConfig(paths *store.AppDataPaths) error {
 	cfg := model.SyncTargetConfig{
 		Backend:        model.SyncBackendWebDAV,
 		Preset:         "jianguoyun",
-		DisplayName:    "坚果云 · 个人同步库",
+		DisplayName:    L("坚果云 · 个人同步库", "Nutstore · personal library"),
 		Endpoint:       "https://dav.jianguoyun.com/dav/AntigravityStudio/",
 		Username:       "alex.chen@acme.dev",
 		NetworkMode:    model.SyncNetworkDirect,
@@ -824,14 +843,14 @@ func demoActiveSessions(sessionID string) []model.ActiveSessionNodeState {
 				ProviderName:     "Google Official",
 			},
 			SessionID:          sessionID,
-			SessionTitle:       "重构原生界面悬停态与高对比度主题",
+			SessionTitle:       L("重构原生界面悬停态与高对比度主题", "Fix hover contrast on the native theme"),
 			SourceHost:         model.HostTypeApp,
 			ClientSourceName:   "Antigravity App",
 			AccountEmail:       "alex.chen@acme.dev",
 			AccountID:          "acc-ultra-1",
 			IsOfficial:         true,
 			ModelName:          "gemini-4-neon-high",
-			QuotaBadgeText:     "5h 92% · 周 78%",
+			QuotaBadgeText:     L("5h 92% · 周 78%", "5h 92% · Week 78%"),
 			TokensPerSecond:    146.8,
 			TimeToFirstTokenMs: 840,
 			StartedAtMs:        nowMs - 6400,
@@ -849,7 +868,7 @@ func demoActiveSessions(sessionID string) []model.ActiveSessionNodeState {
 				ProviderName:     "OpenAI Official",
 			},
 			SessionID:          "11111111-1111-4111-8111-111111111103",
-			SessionTitle:       "实现本地 Ollama 与 DeepSeek 流式适配",
+			SessionTitle:       L("实现本地 Ollama 与 DeepSeek 流式适配", "Stream Ollama and DeepSeek through the client"),
 			SourceHost:         model.HostTypeExtension,
 			ClientSourceName:   "Antigravity for VS Code",
 			IsOfficial:         false,

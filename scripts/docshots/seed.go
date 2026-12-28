@@ -63,6 +63,7 @@ func (e *demoEnv) Close() {
 func buildDemoEnv(opts options) (*demoEnv, error) {
 	// 全程隔离钥匙串与主目录，绝不触碰宿主机真实配置或凭据。
 	keyring.MockInit()
+	useDemoLang(opts.lang)
 
 	rootDir, err := os.MkdirTemp("", "agy-docshots-*")
 	if err != nil {
@@ -435,7 +436,12 @@ func startMockCloudCodeServer() *httptest.Server {
 			_, _ = w.Write([]byte(officialCatalogBody))
 		case strings.Contains(p, "streamGenerateContent"):
 			w.Header().Set("Content-Type", "text/event-stream")
-			resp := "data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{\\\"titles\\\":[\\\"修复原生按钮悬停态对比度\\\",\\\"统一高对比度主题按钮样式\\\",\\\"排查原生界面悬停不可读缺陷\\\",\\\"重构按钮状态色与对比度规范\\\"]}\"}]}}],\"usageMetadata\":{\"promptTokenCount\":320,\"candidatesTokenCount\":64,\"totalTokenCount\":384}}}\n\ndata: [DONE]\n"
+			titleJSON := `{"titles":["修复原生按钮悬停态对比度","统一高对比度主题按钮样式","排查原生界面悬停不可读缺陷","重构按钮状态色与对比度规范"]}`
+			if demoEnglish {
+				titleJSON = `{"titles":["Restore hover contrast on native buttons","Unify high-contrast button styles","Fix unreadable hover text in the native UI","Rebuild button state colors and contrast"]}`
+			}
+			encoded, _ := json.Marshal(titleJSON)
+			resp := `data: {"response":{"candidates":[{"content":{"parts":[{"text":` + string(encoded) + `}]}}],"usageMetadata":{"promptTokenCount":320,"candidatesTokenCount":64,"totalTokenCount":384}}}` + "\n\ndata: [DONE]\n"
 			_, _ = w.Write([]byte(resp))
 		default:
 			w.Header().Set("Content-Type", "application/json")

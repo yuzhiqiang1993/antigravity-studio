@@ -253,7 +253,8 @@ func captureAll(env *demoEnv, opts options) ([]shotResult, error) {
 		}
 
 		if c.want("account_pool_relay.png") {
-			if err := c.clickAny("配置 · 6 个账号", "配置"); err == nil {
+			poolCount := strings.ReplaceAll(c.t("accountsPoolQuotaSampleCount"), "$count", "6")
+			if err := c.clickAny(c.t("accountsPoolConfigureBtnLabel")+" · "+poolCount, c.t("accountsPoolConfigureBtnLabel")); err == nil {
 				c.settle(360 * time.Millisecond)
 				if err := c.snap("account_pool_relay.png"); err != nil {
 					return nil, err
@@ -289,7 +290,7 @@ func captureAll(env *demoEnv, opts options) ([]shotResult, error) {
 		}
 
 		if c.want("guide/account_wake.png") {
-			if err := c.clickMenuOption([]string{"更多操作"}, c.t("accountsWakeTitle"), "唤醒账号"); err == nil {
+			if err := c.clickMenuOption([]string{c.t("accountsMoreActionsTooltip")}, c.t("accountsWakeTitle"), c.t("accountsWakeMenuLabel")); err == nil {
 				c.settle(360 * time.Millisecond)
 				if err := c.snap("guide/account_wake.png"); err != nil {
 					return nil, err
@@ -301,7 +302,7 @@ func captureAll(env *demoEnv, opts options) ([]shotResult, error) {
 		}
 
 		if c.want("guide/account_quick_links.png") {
-			if err := c.clickMenuOption([]string{"更多操作"}, c.t("accountsQuickLinksMenu"), "Google 常用链接..."); err == nil {
+			if err := c.clickMenuOption([]string{c.t("accountsMoreActionsTooltip")}, c.t("accountsQuickLinksMenu")); err == nil {
 				c.settle(360 * time.Millisecond)
 				if err := c.snap("guide/account_quick_links.png"); err != nil {
 					return nil, err
@@ -327,7 +328,7 @@ func captureAll(env *demoEnv, opts options) ([]shotResult, error) {
 			return nil, err
 		}
 		if c.want("browser_profiles.png") {
-			if err := c.clickAny("浏览器配置"); err == nil {
+			if err := c.clickAny(c.t("browserEntryPillLabel")); err == nil {
 				c.settle(500 * time.Millisecond)
 				if err := c.snap("browser_profiles.png"); err != nil {
 					return nil, err
@@ -402,8 +403,8 @@ func captureAll(env *demoEnv, opts options) ([]shotResult, error) {
 			return nil, err
 		}
 		if c.want("session_rename_ai.png") {
-			if err := c.clickMenuOption([]string{"更多会话操作"}, c.t("sessionsRenameAiHint"), "重命名 / AI 生成标题"); err == nil {
-				c.settle(700 * time.Millisecond)
+			if err := c.clickMenuOption([]string{c.t("sessionsActions")}, c.t("sessionsRenameAiHint")); err == nil {
+				c.settle(1400 * time.Millisecond)
 				if err := c.snap("session_rename_ai.png"); err != nil {
 					return nil, err
 				}
@@ -424,7 +425,7 @@ func captureAll(env *demoEnv, opts options) ([]shotResult, error) {
 			return nil, err
 		}
 		if c.want("guide/usage_pricing_override.png") {
-			if err := c.clickAny("去配置计费", "配置或修改此模型的计费规则", c.t("usagePricingConfigureBtn")); err == nil {
+			if err := c.clickAny(c.t("usagePricingConfigureBtn"), "Configure or edit pricing rule for this model"); err == nil {
 				c.settle(360 * time.Millisecond)
 				if err := c.snap("guide/usage_pricing_override.png"); err != nil {
 					return nil, err
