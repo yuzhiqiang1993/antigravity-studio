@@ -2,6 +2,64 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [2.0.0]
+
+### 🇨🇳 中文
+
+#### 新增与改进
+- 主窗口、托盘和菜单全部切换为 Go + MyGo 原生界面，移除旧版 WebView 和对应前端构建链，日常运行与待机时的 CPU、内存占用明显降低。侧栏支持排序、显隐、固定和重置；设置页精简了重复项，新增配置项搜索定位高亮和「轻驻留 / 省额度 / 恢复默认」三套场景预设，Studio 外观设置归并到「应用定制」。
+- 新增全局快捷键支持，可分别配置「拉起 / 隐藏主窗口」和「展开 / 收起托盘面板」（默认关闭），在任意应用里直接呼出或收起 Studio；设置页提供可视化按键录制、系统保留键与冲突校验、实时生效状态提示及一键重试。
+- 新增多账号独立浏览器环境与防关联隔离（#68）：自动检测本机已安装浏览器和运行状态，支持新建托管独立 Profile 或关联已有配置，按账号绑定浏览器、代理、硬件与区域指纹及启动网址；申诉、验证、常用链接与 OAuth 授权统一走绑定浏览器，保留错号提醒、复制链接兜底、随备份同步和单卡关闭。
+- 新增本机账号密码本与账号生命周期管理：可保存登录信息、动态验证码、共享备注和冷静期，支持固定到侧栏或在账号卡片上原地弹窗查看并快捷拉起浏览器；新增本机手动禁用账号（联动调度、刷新与展示）、重置 Refresh Token（支持远程撤销授权）及活跃账号 10 秒热滞留上浮重排，移除旧版「同步宿主授权」入口。
+- 界面扩展到十种语言：在简体中文和英文之外，新增繁体中文、日语、韩语、西班牙语、巴西葡萄牙语、印尼语、越南语和俄语，覆盖主窗口、托盘、Composer HUD、公告与多语主题包，并按语种统一复数词形、Token 紧凑单位与耗时显示。
+- 用量页新增套餐满额本地估值、样本明细弹窗和社区基准对比，支持按同期真实扣减折算周额度与 5 小时额度比例。
+- Composer HUD 新增 Antigravity App 下一句提示词预测：结合近期对话、测试与提交动作生成预填候选，支持清空复现、`Tab` 或右方向键采纳、`Esc` 取消；自动过滤敏感路径与控制类斜杠命令，活动统计与主会话隔离，不落盘任何原文。
+- 侧栏新增双栏动态与公告中心（按界面语言拉取、重要公告自动弹窗、正文支持选中复制）；更新引擎支持签名分级策略、强更锁定弹窗、后台预下载与启动即时检查。
+- 加密备份与云同步范围扩展至账号密码本（支持主密码与钥匙串模式，按邮箱安全合并并保留回滚副本）及独立的全量浏览器配置（含未绑定环境、默认目标与启动网址）；支持按需开关账号凭据（RT）与密码本登录密码 / 2FA 密钥（关闭时不导出，合并恢复时保留本机已有凭据），控制面同步支持离线 `.agysync` 导出、预览与合并恢复。
+- 本机 AI 控制面（`studioctl` 与 MCP）升级至协议 v3，新增设置场景预设、全局快捷键读写与重试、多账号浏览器、宿主实验、加密同步、离线备份导入导出、版本变更内容与源码链接查询，以及 `network diagnose` 地区不一致结构化研判（区分代理分流导致的无害提示与真实链路故障）；启动控制面或打开 AI 指南时自动静默更新过期的托管 `studioctl` 与指南文件并简化安装确认，高频配置页与侧栏网络浮层接入「AI 帮我配」入口。
+- 主题广场恢复动画壁纸预览与精灵逐帧播放，新增社区创作者 GitHub 头像展示、封面按需加载与本地包校验缓存，顶部控制区收口为两行；重排 HUD 顶栏两行排版并放开 BYOK 与新会话下的账号池额度卡片，全应用统一了下拉菜单、Tooltip 风格与全局配色纯度。
+
+#### 修复
+- 修复 BYOK 模型供应商名称仅在重名时显示的问题，统一展示服务商后缀；修复 Windows 下多页面顶栏、弹窗按钮与系统窗口控制按钮重叠的问题（#67）。
+- 修复 Windows 下宿主运行期间更新已安装主题目录报 `Access is denied` 的问题，增加短暂重试与带备份回滚的文件级原地覆盖回退（#69）。
+- 修复 Windows 下 `studioctl.cmd` 传入多行参数被截断并丢失 `--json` 信封的问题：改用同级 `studioctl.ps1` 绕开 `cmd.exe` 拆参，并为 `studioctl issue` 增加 `--body-file` 与 `--body-stdin`（#70）。
+- 修复 `studioctl models list --query` 遗漏 `catalog_model_id`、`runtime_model_id` 与 `provider_model_id` 子串匹配导致前缀检索返回空结果的问题（#71）。
+- 修复 `studioctl hud status` 在暗色模式下将双模式主题 `light_forms` 误报为 `0` 且吞掉 `last_error` 具体原因的问题，保持 HUD 实时下发按当前模式过滤并在预览与状态查询中补齐双槽计数，同时白名单脱敏保留核心错误原因（#72）。
+- 修复用量统计中 `gemini-4-helium` 与 `gemini-helium` 分裂、对账冲突且未命中 `google/gemini-helium` 计价的问题（#73）。
+- 修复 `v1.28.0` 保存 BYOK 压缩预设时把快照与重试默认值清零导致的存量问题（加载与写回时自动幂等修复）；澄清仅 Antigravity CLI（Gemini REST）模式有 256K 封顶，App/IDE/`agy acp` 不受限；对齐文档中自动压缩上限与预备线说明，补齐控制面直接按 `max_token_limit` 创建或调整 BYOK 压缩策略；模型卡区分「物理规格」与「压缩上限」，保存后在旧宿主进程未重启前显示「待重启」并在重启后自动消标（#74）。
+- 修复 WebDAV 同步偶发 401（新增串行短连接兼容模式）、空 BYOK 配置待同步计数异常及 macOS 读取 iCloud 等云盘未物化占位文件触发 `EDEADLK` 的问题；修复嵌套 SVG 精灵切帧与内嵌图片壁纸预览、POSIX 占位 locale 语言回退、调度中枢在途耗时计时卡顿、设置页搜索框重叠、macOS 复制粘贴与密码本切窗提前清空剪贴板、支持地区名单误报受限、窗口失焦强调色置灰、主色按钮悬停与实心徽章对比度异常、macOS 应用图标在 Dock 中偏大及热切号状态检测问题。
+
+#### 安装提醒（macOS）
+- macOS 安装或覆盖升级后若系统提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，打开「终端」执行以下命令移除隔离标记：`sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
+### 🌐 English
+
+#### Added & Changed
+- Replaced the WebView desktop window, tray, and menus with a native Go + MyGo UI and removed the legacy frontend build chain, cutting idle and active CPU/memory usage. Added sidebar reordering, show/hide, pinning, and reset; restructured Settings to remove duplicates, added search-to-scroll highlighting and three presets (Light Standby / Quota Saver / Defaults), and moved Studio appearance into Customize.
+- Added global keyboard shortcuts to toggle the main window and the tray panel from any app (disabled by default), with visual key recording, OS reserved/conflict checks, live registration status, and one-click retry in Settings.
+- Added per-account isolated browser environments and fingerprint isolation (#68): detect installed browsers and running default profiles, create managed profiles or link existing ones, and bind browser, proxy, hardware/region fingerprints, and launch URLs per account; appeal, verification, quick-link, and OAuth flows open in the bound browser with wrong-account warnings, copy-link fallbacks, backup sync, and per-card close controls.
+- Added a local Account Vault and account lifecycle controls: store login credentials, TOTP codes, shared notes, and cooldowns with optional sidebar pinning and in-place card popovers to inspect or launch the bound browser; added manual local account disable (propagated to routing, quota refresh, and UI), Refresh Token reset with remote revocation, and active-account pinning with a 10-second hot hold; removed the legacy "Sync Host Auth" entry.
+- Expanded localization to 10 languages: added Traditional Chinese, Japanese, Korean, Spanish, Brazilian Portuguese, Indonesian, Vietnamese, and Russian across the main window, tray, Composer HUD, announcements, and localized themes, with locale-aware pluralization, compact token units, and duration formatting.
+- Added plan quota value estimation and empirical weekly-to-5-hour quota ratios on the Usage screen, including sample detail dialogs and community benchmark comparisons.
+- Added next-prompt prediction for Antigravity App in Composer HUD: uses recent chat turns, test runs, and commit actions to suggest follow-up prompts with clear-to-restore, `Tab` or Right Arrow accept, and `Esc` dismiss; filters sensitive paths and control slash commands, isolates metrics from main sessions, and never persists prompt text.
+- Added a two-pane Announcements & Updates hub in the sidebar (fetched in the active language with auto-popup for important notices and selectable text), and upgraded the updater with signed enforcement tiers, required-update locks, background pre-download, and launch-time checks.
+- Expanded encrypted backup and cloud sync to include the Account Vault (master password and Keychain modes, merged by email with rollback copies) and full standalone browser settings (including unbound profiles, default target, and launch URLs); added opt-in switches for account Refresh Tokens and Vault passwords/2FA secrets (omitted when off and preserved locally on merge), plus offline `.agysync` export, preview, and merge-restore via the control plane.
+- Upgraded the local AI control plane (`studioctl` and MCP) to protocol v3 with settings presets, global shortcut read/write/retry, isolated browsers, host experiments, encrypted sync and offline archive import/export, release changelog lookup with source links, and `network diagnose` region-mismatch assessment (distinguishing harmless proxy split-routing warnings from real connectivity failures); outdated Studio-managed `studioctl` binaries and guide files now update silently without extra confirmation prompts, and "Configure with AI" entry points were added across key settings and the sidebar network popover.
+- Restored animated wallpaper previews and frame-by-frame sprite playback in the Theme Store with creator GitHub avatars, on-demand cover loading, verified local package caching, and a compact two-row header; refined the two-row HUD bar, enabled the pool quota card for BYOK and new chats, and unified dropdown menus, tooltips, and palette saturation across the app.
+
+#### Fixed
+- Fixed BYOK provider names appearing only on name collisions so every BYOK model shows its provider suffix, and reserved safe spacing so Windows caption controls no longer overlap page headers or dialog actions (#67).
+- Fixed Windows `Access is denied` errors from `os.Rename` when updating an installed host theme while Antigravity is running, adding brief retries and an in-place file replacement fallback with backup rollback (#69).
+- Fixed Windows `studioctl.cmd` truncating multiline arguments and dropping the `--json` envelope by installing a sibling `studioctl.ps1` wrapper that bypasses `cmd.exe` splitting, and added `--body-file` and `--body-stdin` to `studioctl issue` (#70).
+- Fixed `studioctl models list --query` missing case-insensitive substring matches on `catalog_model_id`, `runtime_model_id`, and `provider_model_id` (#71).
+- Fixed `studioctl hud status` reporting `light_forms: 0` for dual-mode themes when the host is pinned to dark mode and hiding specific `last_error` causes; live HUD delivery stays strictly scoped to the active mode while preview/status inspect both slots and preserve sanitized error reasons (#72).
+- Fixed `gemini-4-helium` and `gemini-helium` splitting in usage stats, triggering reconciliation conflicts, and missing `google/gemini-helium` pricing (#73).
+- Fixed legacy `v1.28.0` zeroed BYOK compaction policy fields via idempotent repair on load/save; clarified that the 256K cap applies only to Antigravity CLI (Gemini REST) mode while App/IDE/`agy acp` paths are uncapped, aligned docs/UI copy for compaction limits vs. checkpoint threshold, allowed control-plane creation/updates of BYOK `max_token_limit` policies, and distinguished Physical Specs from Compaction Limit on model cards with an auto-clearing "Restart" badge while old host processes are still running (#74).
+- Fixed intermittent WebDAV 401 errors via a serial short-connection mode, corrected pending sync counts for empty BYOK configs, and fixed macOS `EDEADLK` errors when reading unmaterialized iCloud/cloud-drive placeholder files; fixed nested SVG sprite frame slicing and embedded-image wallpaper previews, POSIX placeholder locale fallback, in-flight duration timer stutter in Overview, Settings search box overlap, macOS clipboard clearing on window switch, false region-restriction warnings, unfocused window accent dimming, primary button hover and solid badge contrast issues, oversized macOS Dock icon padding, and hot account-switch detection.
+
+#### macOS Installation Note
+- If macOS reports the app is "damaged" or "cannot be opened" after installing from a verified official release, run in Terminal: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
 ## [1.28.0]
 
 ### 🇨🇳 中文
