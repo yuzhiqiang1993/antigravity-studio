@@ -47,6 +47,7 @@ func (c *Controller) nativeView(menu bool) {
 		kit.ApplyTheme(model.AppConfig{ThemeMode: a.mode, ThemePalette: a.palette, ReduceMotion: a.reduceMotion})
 	})
 	kit.MountToasts(func() string { return appearance.Get().lang })
+	kit.MountTooltips()
 	ui.DynamicOn(appearance.Get, func(a trayAppearance) {
 		p := kit.NewPage(c.deps.StudioService, c.deps.EventBus, a.lang, a.private, nil)
 		v := newTrayView(c, p, menu)

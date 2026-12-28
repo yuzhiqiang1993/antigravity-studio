@@ -39,7 +39,6 @@ func tooltipTheme(compact func() bool) ui.Element {
 	return ui.Themed(func() *ui.Theme {
 		t := *c.Theme()
 		t.TooltipDelay, t.TooltipWarm = 240*time.Millisecond, -1
-		t.Inverse, t.InverseText = t.Text.Mix(t.Accent, .12), t.Background
 		if compact != nil && !compact() {
 			t.TooltipDelay = 420 * time.Millisecond
 		}
@@ -47,23 +46,9 @@ func tooltipTheme(compact func() bool) ui.Element {
 	}).Style(s.Background(s.Transparent))
 }
 
-// 侧栏向右展开提示，标题栏向下展开，翻转放置时由 MyGo 镜像位移。
+// 侧栏向右展开提示，标题栏向下展开，外观由窗口全局 kit.MountTooltips 统一接管。
 func tooltip(anchor ui.Element, text string, side ui.Side) {
-	anchor.TooltipPlacement(ui.Placement{Side: side, Align: s.Center, Offset: 8})
-	ui.TooltipBase(anchor, text, func(tip ui.Element) {
-		x, y, origin := float32(0), float32(-5), s.Origin(.5, 0)
-		if side == ui.SideRight {
-			x, y, origin = -5, 0, s.Origin(0, .5)
-		}
-		tip.Style(s.MaxWidth(380), s.Padding(6, 10), s.Radius(8), s.FontSize(12), s.FontWeight(s.Medium), s.LineHeight(1.625),
-			s.Background(s.Palette.Inverse), s.TextColor(s.Palette.InverseText), s.BorderWidth(1), s.BorderColor(s.RGBA(248, 250, 252, .14)),
-			s.Shadow(s.BoxShadow{Y: 2, Blur: 4, Spread: -2, Color: s.RGBA(0, 0, 0, .1)}, s.BoxShadow{Y: 4, Blur: 6, Spread: -1, Color: s.RGBA(0, 0, 0, .1)}),
-			origin, s.Enter(s.Scale(.92), s.Opacity(0), s.Translate(x, y)), s.Exit(s.Scale(.94), s.Opacity(0), s.Translate(x/2, y/2)),
-			transition(&ui.Transition{Flip: true, Pose: true, Opacity: true,
-				Animation:    ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.CubicBezier(.22, 1, .36, 1)},
-				ExitDuration: 120 * time.Millisecond, ExitEase: ui.CubicBezier(.32, 0, .67, 0)}))
-		ui.Text(text)
-	})
+	anchor.Tooltip(text).TooltipPlacement(ui.Placement{Side: side, Align: s.Center, Offset: 8})
 }
 
 func unreadDot(p *kit.Page, size int) ui.Element {

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -16,7 +15,6 @@ var (
 	dispatchMono      = s.Of(s.Font("monospace"), s.FontFeatures("tnum"))
 	dispatchSuccess   = s.Palette.Success
 	dispatchSecondary = s.LightDark(s.Hex("#334155"), s.Hex("#cbd5e1"))
-	dispatchPower2    = ui.CubicBezier(.22, 1, .36, 1)
 	dispatchFastOut   = ui.CubicBezier(.4, 0, .2, 1)
 )
 
@@ -152,30 +150,7 @@ func AttachDispatchTooltip(anchor ui.Element, p *Page, build func(track bool) Di
 	anchor.TooltipAtPointer(s.Horizontal).TooltipPlacement(ui.Placement{Side: ui.SideTop, Align: s.Center, Offset: 8})
 	ui.TooltipBase(anchor, func() string { return dispatchSummaryLabel(build(true)) }, func(tip ui.Element) {
 		sum := build(false)
-		reduced := func() bool { return ui.Current().Preferences().ReduceMotion }
-		tip.Style(s.Direction(s.Vertical), s.Align(s.Stretch), s.MinWidth(280), s.MaxWidth(660), s.Padding(10, 12), s.Gap(7), s.Radius(10),
-			s.Background(func() s.Color {
-				if ui.Current().Theme().Dark {
-					return Colors().Card
-				}
-				return Colors().Surface
-			}),
-			s.TextColor(s.Palette.Text), s.BorderWidth(1),
-			s.BorderColor(func() s.Color {
-				if ui.Current().Theme().Dark {
-					return s.Palette.BorderStrong.Alpha(.72)
-				}
-				return s.Palette.Border
-			}),
-			s.Dynamic(func() s.Attr {
-				if ui.Current().Theme().Dark {
-					return s.Shadow(s.BoxShadow{Y: 8, Blur: 22, Spread: -2, Color: s.RGBA(0, 0, 0, .45)})
-				}
-				return s.Shadow(s.BoxShadow{Y: 6, Blur: 18, Spread: -2, Color: s.RGBA(15, 23, 42, .14)}, s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(15, 23, 42, .08)})
-			}),
-			s.Enter(s.Opacity(0), s.Y(4), s.Scale(.96)), s.Exit(s.Opacity(0), s.Y(2), s.Scale(.98)),
-			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: dispatchPower2}, ExitDuration: 100 * time.Millisecond, ExitEase: dispatchFastOut, Flip: true}),
-			s.When(reduced, ui.Animate(nil)))
+		tip.Style(TooltipSurfaceStyle(), s.Direction(s.Vertical), s.Align(s.Stretch), s.MinWidth(280), s.MaxWidth(660), s.Padding(10, 12), s.Gap(7))
 		renderDispatchSummary(p, sum, tier)
 	})
 }
