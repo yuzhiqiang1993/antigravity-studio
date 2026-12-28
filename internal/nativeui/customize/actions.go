@@ -360,7 +360,7 @@ func (g *gallery) bulkTools(items, shown []card, tab int) {
 		outline("circle-arrow-up", g.count("hostThemeBatchUpdateBtn", len(updates)), func() { g.runBatch(updates, false) }).Disabled(g.busy)
 	}
 	if len(uninstallable) > 0 || tab != discover {
-		outline("trash-2", g.count("hostThemeBatchUninstallBtn", len(uninstallable)), func() { g.runBatch(uninstallable, true) }).Style(s.TextColor(s.Palette.Danger)).Disabled(func() bool { return g.busy() || len(uninstallable) == 0 })
+		outline("trash-2", g.count("hostThemeBatchUninstallBtn", len(uninstallable)), func() { g.runBatch(uninstallable, true) }).Style(s.TextColor(s.Palette.Danger), s.BorderColor(s.Palette.Danger.Alpha(.45)), s.Hover(s.Background(s.Palette.Danger.Alpha(.09)), s.BorderColor(s.Palette.Danger.Alpha(.7)), s.TextColor(s.Palette.Danger))).Disabled(func() bool { return g.busy() || len(uninstallable) == 0 })
 	}
 	outline("x", g.T("hostThemeBatchDoneBtn"), func() { g.selection.Clear(); g.batch.Set(false) })
 }

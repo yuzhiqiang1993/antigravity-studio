@@ -521,6 +521,65 @@ func TestPreviewDialogueTimeline(t *testing.T) {
 	}
 }
 
+func TestCustomizePrimaryButtonHoverContrast(t *testing.T) {
+	contrast := func(a, b color.RGBA) float64 {
+		lum := func(c color.RGBA) float64 {
+			ch := func(v uint8) float64 {
+				x := float64(v) / 255
+				if x <= .03928 {
+					return x / 12.92
+				}
+				x = (x + .055) / 1.055
+				return x * x * x
+			}
+			return .2126*ch(c.R) + .7152*ch(c.G) + .0722*ch(c.B)
+		}
+		x, y := lum(a)+.05, lum(b)+.05
+		return max(x, y) / min(x, y)
+	}
+	bestContrast := func(img *image.RGBA, r ui.Rect) (bg, fg color.RGBA, best float64) {
+		scale := float32(img.Bounds().Dx()) / 220
+		x0, y0 := int((r.X+4)*scale), int((r.Y+3)*scale)
+		x1, y1 := int((r.X+r.W-4)*scale), int((r.Y+r.H-3)*scale)
+		bg = img.RGBAAt(int((r.X+5)*scale), int((r.Y+r.H/2)*scale))
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				px := img.RGBAAt(x, y)
+				if ratio := contrast(bg, px); ratio > best {
+					best, fg = ratio, px
+				}
+			}
+		}
+		return bg, fg, best
+	}
+	tt := ui.NewTester(func() {
+		kit.ApplyTheme(model.AppConfig{ThemeMode: "light", ThemePalette: "white"})
+		ui.Row().Style(s.Padding(12), s.Gap(8)).Children(func() {
+			primary("download", "Install", nil)
+			outline("list-checks", "Batch", nil)
+		})
+	}, 220, 56)
+	defer tt.Close()
+	tt.SetScale(2)
+	tt.Frame()
+	for _, label := range []string{"Install", "Batch"} {
+		rect, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("未找到 %s 按钮", label)
+		}
+		if bg, fg, ratio := bestContrast(tt.Image(), rect); ratio < 4.5 {
+			t.Fatalf("%s 静息态对比度不足 %.2f (bg=%v fg=%v)", label, ratio, bg, fg)
+		}
+		if err := tt.Hover(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(250 * time.Millisecond)
+		if bg, fg, ratio := bestContrast(tt.Image(), rect); ratio < 4.5 {
+			t.Fatalf("%s 悬停态对比度不足 %.2f (bg=%v fg=%v)", label, ratio, bg, fg)
+		}
+	}
+}
+
 func TestPreviewNestedSVGSpriteAndCompoundTransform(t *testing.T) {
 	// 2 帧竖条精灵表：第 1 帧左红右黑，第 2 帧左蓝右绿，检验嵌套 <svg> 切帧、水平镜像和 rotate·scale·rotate 组合变换。
 	sheet := image.NewRGBA(image.Rect(0, 0, 16, 32))

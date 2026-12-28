@@ -373,10 +373,7 @@ func (v *page) tagChips() {
 func filterChip(label string, selected func() bool, click func()) ui.Element {
 	return ui.ButtonBase().Label(label).Checked(selected).OnClick(click).Style(field, s.Cursor(s.CursorPointer), s.MaxWidth(220), s.Gap(4), s.FontSize(11),
 		s.FontWeight(s.Medium), s.TextColor(secondary),
-		s.Background(func() s.Color { return variant().Alpha(.45) }), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Dynamic(func() s.Attr {
-			c := primary()
-			return s.Checked(s.Background(c), s.BorderColor(c), s.TextColor(s.Hex("#fff")))
-		})).Children(func() {
+		s.Background(func() s.Color { return variant().Alpha(.45) }), s.Hover(s.Background(s.Palette.SurfaceHover)), kit.PrimaryCheckedStyle()).Children(func() {
 		ui.Box().Style(s.Size(12), s.NoShrink(true)).Children(func() { ui.Show(selected, func() { kit.Icon("check", 12) }) })
 		ui.Text(label).Style(s.SingleLine(true))
 	})

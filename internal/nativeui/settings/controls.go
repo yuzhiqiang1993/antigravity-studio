@@ -26,8 +26,9 @@ var (
 	frame      = s.Of(s.Width(s.Fill), s.MinWidth(0), s.Radius(16), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.75)), s.Background(surface))
 	caption    = s.Of(s.FontSize(12), s.LineHeight(1.375), s.TextColor(variantText))
 	fieldStyle = s.Of(s.Height(32), s.MaxWidth(s.Fill), s.FontSize(12), s.Padding(0, 10), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.65)), s.Background(surface), s.Focused(s.BorderColor(s.Palette.Accent)), feedback)
-	outline    = s.Of(s.Height(32), s.Gap(6), s.Radius(8), s.Padding(0, 12), s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.75)), s.Background(surface), s.Hover(s.BorderColor(s.Palette.Accent), s.TextColor(s.Palette.Accent)), s.Pressed(s.Scale(.98)), feedback)
-	filled     = s.Of(s.Height(32), s.Gap(4), s.Padding(0, 14), s.Radius(8), s.FontWeight(s.Semibold), s.FontSize(12), kit.PrimaryFillStyle(), s.Pressed(s.Scale(.98)), feedback)
+	outline    = s.Of(s.Height(32), s.Gap(6), s.Radius(8), s.Padding(0, 12), s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.75)), s.Background(surface),
+		s.Dynamic(func() s.Attr { return s.Hover(s.BorderColor(s.Palette.Accent), s.TextColor(kit.TitleColor())) }), s.Pressed(s.Scale(.98)), feedback)
+	filled = s.Of(s.Height(32), s.Gap(4), s.Padding(0, 14), s.Radius(8), s.FontWeight(s.Semibold), s.FontSize(12), kit.PrimaryFillStyle(), s.Pressed(s.Scale(.98)), feedback)
 )
 
 // 只同步控件值。配置事件和保存回读都不销毁控件，OnChange 只提交用户操作。

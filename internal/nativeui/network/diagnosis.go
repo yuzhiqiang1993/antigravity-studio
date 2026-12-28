@@ -193,7 +193,7 @@ func (v *screen) conclusion(d *model.NetworkDiagnosis) {
 				v.commandRow(command, color)
 			}
 			if issue.suggestNodes {
-				action("scan-line", v.T("settingsNetworkDiagOpenNodeCheck"), outline, v.nodes.openDefault).Style(s.AlignSelf(s.Start), s.TextColor(color), s.MarginTop(4))
+				action("scan-line", v.T("settingsNetworkDiagOpenNodeCheck"), outline, v.nodes.openDefault).Style(s.AlignSelf(s.Start), s.TextColor(color), s.BorderColor(color.Alpha(.45)), s.Hover(s.BorderColor(color), s.TextColor(color), s.Background(color.Alpha(.08))), s.MarginTop(4))
 			}
 		})
 	})

@@ -330,3 +330,91 @@ func TestInactiveWindowKeepsAccentColor(t *testing.T) {
 		ui.Current().SetTheme(th)
 	}, s.Hex("#aa0044"))
 }
+
+func TestPrimaryAndDangerFillHoverContrast(t *testing.T) {
+	regionContrast := func(img *image.RGBA, r ui.Rect, width float32) (bg, fg color.RGBA, best float64) {
+		scale := float32(img.Bounds().Dx()) / width
+		x0, y0 := int((r.X+4)*scale), int((r.Y+3)*scale)
+		x1, y1 := int((r.X+r.W-4)*scale), int((r.Y+r.H-3)*scale)
+		bg = img.RGBAAt(int((r.X+6)*scale), int((r.Y+r.H/2)*scale))
+		bgC := s.Color{R: bg.R, G: bg.G, B: bg.B, A: 255}
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				px := img.RGBAAt(x, y)
+				if ratio := colorContrast(bgC, s.Color{R: px.R, G: px.G, B: px.B, A: 255}); ratio > best {
+					best, fg = ratio, px
+				}
+			}
+		}
+		return bg, fg, best
+	}
+	cases := []struct {
+		name           string
+		mount          func()
+		wantLightWhite bool
+	}{
+		{"white-light", func() { ApplyTheme(model.AppConfig{ThemeMode: "light", ThemePalette: "white"}) }, true},
+		{"white-dark", func() { ApplyTheme(model.AppConfig{ThemeMode: "dark", ThemePalette: "white"}) }, false},
+		{"green-light", func() { ApplyTheme(model.AppConfig{ThemeMode: "light", ThemePalette: "green"}) }, false},
+		{"green-dark", func() { ApplyTheme(model.AppConfig{ThemeMode: "dark", ThemePalette: "green"}) }, false},
+		{"red-light", func() { ApplyTheme(model.AppConfig{ThemeMode: "light", ThemePalette: "red"}) }, false},
+		{"red-dark", func() { ApplyTheme(model.AppConfig{ThemeMode: "dark", ThemePalette: "red"}) }, false},
+		{"ext-bright", func() {
+			ui.Current().SetTheme(externalPalette(model.ThemeVariant{Mode: "dark", Seeds: model.ThemeSeeds{Background: "#0f172a", Foreground: "#f8fafc", Primary: "#facc15"}}, ui.Preferences{}, "dark"))
+		}, false},
+		{"ext-dark", func() {
+			ui.Current().SetTheme(externalPalette(model.ThemeVariant{Mode: "light", Seeds: model.ThemeSeeds{Background: "#ffffff", Foreground: "#0f172a", Primary: "#1e293b"}}, ui.Preferences{}, "light"))
+		}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tt := ui.NewTester(func() {
+				tc.mount()
+				ui.Row().Style(s.Gap(8), s.Padding(8)).Children(func() {
+					// 模拟底层自带 Hover(TextColor(Accent)) 的基础按钮，验证 PrimaryFillStyle 悬停时不串色。
+					ui.ButtonBase().Label("Primary").Style(
+						s.Width(76), s.Height(28), s.Align(s.Center), s.Justify(s.Center),
+						s.Hover(s.TextColor(s.Palette.Accent)), PrimaryFillStyle(),
+					).Children(func() { ui.Text("MM").Style(s.FontSize(13), s.FontWeight(s.Bold)) })
+					ui.ButtonBase().Label("Danger").Style(
+						s.Width(76), s.Height(28), s.Align(s.Center), s.Justify(s.Center),
+						s.Hover(s.TextColor(s.Palette.Danger)), DangerFillStyle(),
+					).Children(func() { ui.Text("MM").Style(s.FontSize(13), s.FontWeight(s.Bold)) })
+					ui.Row().Label("Badge").Style(
+						s.Width(76), s.Height(24), s.Align(s.Center), s.Justify(s.Center),
+						PrimarySolidStyle(), s.Radius(99),
+					).Children(func() { ui.Text("MM").Style(s.FontSize(12), s.FontWeight(s.Bold)) })
+				})
+			}, 280, 48)
+			defer tt.Close()
+			tt.SetScale(2)
+			tt.Frame()
+			for _, label := range []string{"Primary", "Danger"} {
+				rect, ok := tt.Find(label)
+				if !ok {
+					t.Fatalf("未找到 %s 按钮", label)
+				}
+				if bg, fg, ratio := regionContrast(tt.Image(), rect, 280); ratio < 4.5 {
+					t.Fatalf("%s 静息态对比度不足 %.2f (bg=%v fg=%v)", label, ratio, bg, fg)
+				}
+				if err := tt.Hover(label); err != nil {
+					t.Fatal(err)
+				}
+				if bg, fg, ratio := regionContrast(tt.Image(), rect, 280); ratio < 4.5 {
+					t.Fatalf("%s 悬停态对比度不足 %.2f (bg=%v fg=%v)", label, ratio, bg, fg)
+				}
+			}
+			badgeRect, ok := tt.Find("Badge")
+			if !ok {
+				t.Fatal("未找到 Badge")
+			}
+			bg, fg, ratio := regionContrast(tt.Image(), badgeRect, 280)
+			if ratio < 4.5 {
+				t.Fatalf("Badge 对比度不足 %.2f (bg=%v fg=%v)", ratio, bg, fg)
+			}
+			if tc.wantLightWhite && (fg.R < 235 || fg.G < 235 || fg.B < 235) {
+				t.Fatalf("浅色默认实心主色徽章应为深蓝底白字，实际 bg=%v fg=%v", bg, fg)
+			}
+		})
+	}
+}

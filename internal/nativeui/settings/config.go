@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -232,13 +233,13 @@ func (e *editor) saveFeedback() {
 				})
 			})
 			if stale {
-				ui.PrimaryButton(e.T("commonSave")).OnClick(func() {
+				ui.PrimaryButton(e.T("commonSave")).Style(kit.PrimaryFillStyle()).OnClick(func() {
 					rev := e.revision
 					detail := message + "\n\n" + e.conflictDetail(e.saved.Peek(), e.preview())
 					e.Confirm(e.T("commonSave"), detail, func() { e.save(&rev) })
 				})
 			} else {
-				ui.PrimaryButton(e.T("commonRetry")).OnClick(func() { e.save(nil) })
+				ui.PrimaryButton(e.T("commonRetry")).Style(kit.PrimaryFillStyle()).OnClick(func() { e.save(nil) })
 			}
 		})
 	})

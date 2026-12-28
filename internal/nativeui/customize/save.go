@@ -76,7 +76,7 @@ func (e *workbench) saveButtons() {
 			return e.T("commonSaving")
 		}
 		return primary
-	}).Disabled(e.busy).OnClick(func() { e.save(true) }).Style(compactButton, s.Height(32), s.Padding(0, 12))
+	}).Disabled(e.busy).OnClick(func() { e.save(true) }).Style(compactButton, kit.PrimaryFillStyle(), s.Height(32), s.Padding(0, 12))
 }
 
 func (e *workbench) save(apply bool) {

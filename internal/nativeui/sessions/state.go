@@ -215,7 +215,7 @@ func (v *screen) cleanupBanner() {
 		})
 		kit.Spacer()
 		ui.ButtonBase().Style(plain).Label(v.T("sessionsClearFilter")).OnClick(func() { v.rule.Set(cleanupRule{}) }).Children(func() { ui.Text(v.T("sessionsClearFilter")) })
-		ui.PrimaryButton("").Label(v.T("sessionsCleanupSelectAllPrompt")).Style(s.Height(26), s.FontSize(11), s.Gap(4), s.PaddingX(8), s.Radius(8), feedback).Disabled(v.Private).OnClick(func() { v.selectOnly(v.shown.Peek().items) }).Children(func() {
+		ui.PrimaryButton("").Label(v.T("sessionsCleanupSelectAllPrompt")).Style(s.Height(26), s.FontSize(11), s.Gap(4), s.PaddingX(8), s.Radius(8), kit.PrimaryFillStyle(), feedback).Disabled(v.Private).OnClick(func() { v.selectOnly(v.shown.Peek().items) }).Children(func() {
 			kit.Icon("square-check-big", 13)
 			ui.Text(v.T("sessionsCleanupSelectAllPrompt"))
 		})

@@ -274,9 +274,7 @@ func (c *controller) petScale(label string, value *ui.Signal[float64], lo, hi, s
 			for _, opt := range choices {
 				name := c.T(opt.key)
 				ui.ButtonBase().Label(name).Tooltip(name).Disabled(c.saving).Checked(func() bool { return value.Get() == opt.value }).Style(outlined, s.Height(28), s.FontSize(11.5), s.FontWeight(s.Medium), s.Padding(0, 3), s.Background(low), s.TextColor(secondary),
-					s.Dynamic(func() s.Attr {
-						return s.Checked(s.Background(primary()), s.BorderColor(primary()), s.TextColor(white), s.FontWeight(s.Semibold))
-					})).OnClick(func() { value.Set(opt.value) }).Children(func() { ui.Text(name).Style(s.SingleLine(true)) })
+					kit.PrimaryCheckedStyle(), s.Checked(s.FontWeight(s.Semibold))).OnClick(func() { value.Set(opt.value) }).Children(func() { ui.Text(name).Style(s.SingleLine(true)) })
 			}
 		})
 		pct := func() s.Length { return s.Percent(float32((value.Get() - lo) * 100 / (hi - lo))) }

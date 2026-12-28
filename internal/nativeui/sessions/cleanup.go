@@ -202,7 +202,8 @@ func (v *screen) threshold(on *ui.Signal[bool], value *ui.Signal[float64], days 
 			number.Decrease().Style(s.Width(20), s.Height(24), s.Padding(0))
 			number.Increase().Style(s.Width(20), s.Height(24), s.Padding(0))
 			for _, n := range presets {
-				ui.Button(v.T(key, field, strconv.Itoa(n))).Style(small, s.When(func() bool { return value.Get() == float64(n) }, s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText), s.BorderColor(s.Palette.Accent))).OnClick(func() { value.Set(float64(n)) })
+				text := v.T(key, field, strconv.Itoa(n))
+				ui.ButtonBase().Label(text).Checked(func() bool { return value.Get() == float64(n) }).Style(small, s.Cursor(s.CursorPointer), kit.PrimaryCheckedStyle()).OnClick(func() { value.Set(float64(n)) }).Children(func() { ui.Text(text) })
 			}
 		})
 		if !days {

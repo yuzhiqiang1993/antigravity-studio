@@ -55,7 +55,7 @@ func (d *dashboard) gatewayNode(narrow bool) ui.Element {
 				ui.Text(model.LoopbackAddress(h.port)).Style(mono, s.FontSize(11), s.LetterSpacing(-.32), s.SingleLine(true))
 			})
 			if !h.running {
-				ui.PrimaryButton(d.T("commonRetry")).Style(compact).Disabled(func() bool { return d.Busy("gateway") }).OnClick(func() { d.retryGateway(h.port) })
+				ui.PrimaryButton(d.T("commonRetry")).Style(compact, kit.PrimaryFillStyle()).Disabled(func() bool { return d.Busy("gateway") }).OnClick(func() { d.retryGateway(h.port) })
 				ui.Button(d.T("upstreamHealthOpenNetwork")).Style(compact, s.MaxWidth(s.Fill)).OnClick(func() { d.Navigate("network") })
 			}
 		})

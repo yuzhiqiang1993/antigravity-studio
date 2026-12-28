@@ -69,7 +69,7 @@ func (e example) header() {
 					pick := func() bool { return e.spot.Get() == i }
 					ui.ButtonBase().Label(e.T(key)).Checked(pick).Style(outlined, s.Radius(99), s.Height(22), s.FontWeight(s.Medium), s.Background(surface), s.TextColor(secondary),
 						s.Hover(s.BorderColor(s.Palette.Accent.Alpha(.60)), s.TextColor(s.Palette.Text)),
-						s.Dynamic(func() s.Attr { return s.Checked(s.Background(primary()), s.BorderColor(primary()), s.TextColor(white)) })).OnClick(func() {
+						kit.PrimaryCheckedStyle()).OnClick(func() {
 						e.spot.Set(i)
 						if i == 4 || i == 0 {
 							e.polished.Set(i == 4)
@@ -200,7 +200,7 @@ func (e example) bottom() {
 				tip := e.T("composerHudPreviewPolishBtnTitle")
 				ui.ButtonBase().Label(tip).Tooltip(tip).Checked(e.polished).Style(demoIcon, s.Width(24), s.Height(24), s.TextColor(kit.TitleColor),
 					s.Hover(s.Background(s.Palette.Accent.Alpha(.14))), s.When(func() bool { return !e.polished.Get() && e.spot.Get() == 4 }, s.Shadow(s.BoxShadow{Spread: 1.5, Color: s.Palette.Accent})),
-					s.Dynamic(func() s.Attr { return s.Checked(s.Background(primary()), s.TextColor(white), fineShadow) })).OnClick(func() {
+					kit.PrimaryCheckedStyle(), s.Checked(fineShadow)).OnClick(func() {
 					e.spot.Set(4)
 					e.polished.Set(!e.polished.Peek())
 				}).Children(func() { kit.Icon("sparkles", 13) })
@@ -211,7 +211,7 @@ func (e example) bottom() {
 					ui.Text(e.T("composerHudPreviewModeFast"))
 					kit.Icon("chevron-down", 10)
 					kit.Icon("mic", 13)
-					ui.Box().Style(s.Width(24), s.Height(24), s.Align(s.Center), s.Justify(s.Center), s.Radius(12), s.Background(primary)).Children(func() { kit.Icon("arrow-right", 13).Style(s.TextColor(white)) })
+					ui.Box().Style(s.Width(24), s.Height(24), s.Align(s.Center), s.Justify(s.Center), s.Radius(12), kit.PrimarySolidStyle()).Children(func() { kit.Icon("arrow-right", 13) })
 				})
 			})
 		})
