@@ -234,18 +234,6 @@ func storage(n int64) string {
 	return fmt.Sprintf("%d B", max(0, n))
 }
 
-func tokens(n int64) string {
-	switch {
-	case n == 1<<20, n == 2<<20:
-		return fmt.Sprintf("%dM", n>>20)
-	case n >= 1_000_000:
-		return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.2f", float64(n)/1e6), "0"), ".") + "M"
-	case n >= 1_000:
-		return fmt.Sprintf("%dK", (n+500)/1000)
-	}
-	return fmt.Sprint(n)
-}
-
 func (v *screen) relative(ms int64) string {
 	if ms <= 0 {
 		return "--"

@@ -126,10 +126,10 @@ func (v *screen) specs(c *card) {
 	field("modelSpecsId", cmp.Or(strings.Join(c.ids, ", "), c.id))
 	field("activityDetailProvider", c.vendor)
 	if c.target.capacity > 0 {
-		field("modelSpecsContextWindow", strconv.FormatInt(c.target.capacity, 10))
+		field("modelSpecsContextWindow", kit.FormatTokenWithCompact(v.Lang, c.target.capacity))
 	}
 	if c.target.output > 0 {
-		field("modelSpecsMaxOutput", strconv.FormatInt(c.target.output, 10))
+		field("modelSpecsMaxOutput", kit.FormatTokenWithCompact(v.Lang, c.target.output))
 	}
 	field("modelSpecsRoles", strings.Join(c.roles, ", "))
 	if c.vision {
@@ -150,10 +150,10 @@ func (v *screen) specs(c *card) {
 		if c.binding != nil {
 			r := c.binding.Capabilities.Reasoning
 			if r.ThinkingBudget != nil {
-				field("reasoningBudget", strconv.Itoa(*r.ThinkingBudget))
+				field("reasoningBudget", kit.FormatTokenWithCompact(v.Lang, int64(*r.ThinkingBudget)))
 			}
 			if r.MinThinkingBudget != nil {
-				field("reasoningMinBudget", strconv.Itoa(*r.MinThinkingBudget))
+				field("reasoningMinBudget", kit.FormatTokenWithCompact(v.Lang, int64(*r.MinThinkingBudget)))
 			}
 		}
 	}
@@ -167,7 +167,7 @@ func (v *screen) metadataDialog(d *details, panel ui.Element) {
 		if n <= 0 {
 			return v.T(key)
 		}
-		return tokenLabel(n) + " (" + decimal(n) + ")"
+		return kit.FormatTokenWithCompact(v.Lang, n)
 	}
 	ui.ScrollView().Scrollbars(false).Style(fill, s.MinHeight(0)).Children(func() {
 		ui.Column().Style(kit.PanelStyle, s.Padding(14, 16), s.Gap(12), s.BorderColor(s.Palette.Border.Alpha(.35)),

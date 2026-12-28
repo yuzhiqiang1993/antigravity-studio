@@ -241,15 +241,6 @@ func logPercent(pct float64) string {
 	}
 	return "0%"
 }
-func logTokens(n int64) string {
-	if n < 0 {
-		return "—"
-	}
-	if n >= 1000 {
-		return fmt.Sprintf("%.1fK", float64(n)/1000)
-	}
-	return strconv.FormatInt(n, 10)
-}
 func (m LogMetrics) RateLabel(compact bool) string {
 	if m.Rate <= 0 {
 		return "—"

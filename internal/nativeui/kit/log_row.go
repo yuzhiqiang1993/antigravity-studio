@@ -346,7 +346,7 @@ func logMetricCells(p *Page, r LogRowData) {
 func logContextCell(p *Page, r LogRowData) {
 	m := r.Metrics
 	n, limit := m.Context, m.Limit
-	label := logTokens(n)
+	label := FormatCompactTokens(p.Lang, n)
 	if n <= 0 {
 		label = "—"
 	}
@@ -355,10 +355,12 @@ func logContextCell(p *Page, r LogRowData) {
 	if limit > 0 && n > 0 {
 		pct = float32(n) / float32(limit)
 		label = logPercent(float64(n) * 100 / float64(limit))
-		tip += "\n" + p.T("modelsContextUsed", "used", strconv.FormatInt(n, 10), "limit", strconv.FormatInt(limit, 10))
-	} else if n <= 0 && m.Total > 0 {
-		label = logTokens(m.Total)
-		tip = p.T("activityDetailTotalTokens") + "  " + strconv.FormatInt(m.Total, 10)
+		tip += "\n" + p.T("modelsContextUsed", "used", FormatTokenWithCompact(p.Lang, n), "limit", FormatTokenWithCompact(p.Lang, limit))
+	} else if n > 0 {
+		tip += "\n" + FormatTokenWithCompact(p.Lang, n)
+	} else if m.Total > 0 {
+		label = FormatCompactTokens(p.Lang, m.Total)
+		tip = p.T("activityDetailTotalTokens") + "  " + FormatTokenWithCompact(p.Lang, m.Total)
 	}
 	color := s.Palette.Text
 	if pct >= .9 {
@@ -377,7 +379,7 @@ func logContextCell(p *Page, r LogRowData) {
 		}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 8})
 	}
 	anchor.Children(func() {
-		ui.Text(label).Style(logMetricText, s.FontWeight(s.Bold), s.FontSize(12.5), s.TextColor(color), s.When(label == "—", s.TextColor(s.Palette.TextMuted)))
+		ui.Text(label).Style(s.FontFeatures("tnum"), s.SingleLine(true), s.TextAlign(s.End), s.FontWeight(s.Bold), s.FontSize(12.5), s.TextColor(color), s.When(label == "—", s.TextColor(s.Palette.TextMuted)))
 		if n > 0 && limit > 0 {
 			ui.Box().Style(s.Width(16), s.Height(16), s.NoShrink(true), s.Rotate(-90)).Draw(func(p *ui.Painter, b ui.Rect) {
 				mid := b.Center()

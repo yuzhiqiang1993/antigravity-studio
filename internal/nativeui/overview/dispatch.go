@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -273,7 +272,7 @@ func (d *dashboard) detailDialog(selected *record, panel ui.Element) {
 			if selected.session != "" && !d.Private && !sensitive.MatchString(selected.session) {
 				kit.DialogOutlineButton(d.T("sessionsCopySessionId"), "copy", func() { d.copyText(selected.session, "sessionsIdCopied") })
 			}
-			kit.DialogOutlineButton(d.T("dispatchTableOpenAll"), "arrow-up-right", func() { closeDialog(); d.Navigate("activity") })
+			kit.DialogOutlineButton(d.T("dispatchTableOpenAll"), "", func() { closeDialog(); d.Navigate("activity") })
 		})
 		kit.DialogOutlineButton(d.T("commonClose"), "", closeDialog).Focus()
 	})
@@ -318,26 +317,26 @@ func (d *dashboard) detailContent(r record) {
 		d.field("activityRetryCount", count(r.retries))
 	}
 	ui.Divider()
-	d.field("activityDetailDuration", elapsed(r.duration))
+	d.field("activityDetailDuration", kit.FormatDurationWithCompact(d.Lang, r.duration))
 	if r.ttft > 0 {
-		d.field("activityDetailFirstToken", firstTime(r.ttft))
+		d.field("activityDetailFirstToken", kit.FormatDurationWithCompact(d.Lang, r.ttft))
 	}
 	if r.generation > 0 {
-		d.field("activityDetailGenerationDuration", elapsed(r.generation))
+		d.field("activityDetailGenerationDuration", kit.FormatDurationWithCompact(d.Lang, r.generation))
 	}
 	d.field("activityColRate", r.rate)
 	if r.context > 0 {
-		d.field("activityDetailContextTokens", strconv.FormatInt(r.context, 10))
+		d.field("activityDetailContextTokens", kit.FormatTokenWithCompact(d.Lang, r.context))
 	}
 	if r.total >= 0 {
-		d.field("activityDetailTotalTokens", strconv.FormatInt(r.total, 10))
+		d.field("activityDetailTotalTokens", kit.FormatTokenWithCompact(d.Lang, r.total))
 	}
 	for _, v := range []struct {
 		key string
 		n   int
 	}{{"activityDetailPromptTokens", r.input}, {"activityDetailCompletionTokens", r.output}, {"activityDetailReasoningTokens", r.reasoning}, {"activityDetailCacheReadTokens", r.read}, {"activityCacheWriteLabel", r.write}} {
 		if v.n >= 0 {
-			d.field(v.key, count(v.n))
+			d.field(v.key, kit.FormatTokenWithCompact(d.Lang, int64(v.n)))
 		}
 	}
 	if c := r.cache(); c != "—" {
@@ -351,6 +350,6 @@ func (d *dashboard) field(key, value string) {
 	}
 	ui.Row().Style(s.Gap(12), s.Align(s.Start)).Children(func() {
 		ui.Text(d.T(key)).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Width(168))
-		ui.Text(value).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0), s.BreakAll(true))
+		ui.Text(value).Style(s.FontSize(13), s.FontFeatures("tnum"), s.Grow(1), s.MinWidth(0), s.BreakAll(true))
 	})
 }

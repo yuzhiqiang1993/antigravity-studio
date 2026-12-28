@@ -168,13 +168,13 @@ func (m LogMetrics) summary(p *Page, pending bool) []string {
 		items = append(items, p.T("topologyTickerCache")+" "+strconv.FormatFloat(m.Cache, 'f', -1, 64)+"%")
 	}
 	if m.Context > 0 {
-		items = append(items, p.T("trayDispatchContextShort")+" "+logTokens(m.Context))
+		items = append(items, p.T("trayDispatchContextShort")+" "+FormatCompactTokens(p.Lang, m.Context))
 	}
 	if m.Input >= 0 {
-		items = append(items, p.T("topologyTickerInput")+" "+logTokens(int64(m.Input)))
+		items = append(items, p.T("topologyTickerInput")+" "+FormatCompactTokens(p.Lang, int64(m.Input)))
 	}
 	if m.Output >= 0 {
-		items = append(items, p.T("topologyTickerOutput")+" "+logTokens(int64(m.Output)))
+		items = append(items, p.T("topologyTickerOutput")+" "+FormatCompactTokens(p.Lang, int64(m.Output)))
 	}
 	return items
 }

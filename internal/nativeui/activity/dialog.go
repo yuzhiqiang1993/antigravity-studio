@@ -167,22 +167,47 @@ func (a *screen) saveButton() ui.Element {
 func (a *screen) tile(key, val string, tone s.Color) {
 	ui.Column().Style(s.MinWidth(0), s.Padding(6, 8), s.Gap(2), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.5)), s.Background(surfaceVariant(0)), s.Radius(8)).Children(func() {
 		ui.Text(a.T(key)).Style(detailNote)
-		ui.Text(val).Style(mono, s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(tone), s.BreakAll(true)).Selectable()
+		ui.Text(val).Style(mono, s.FontSize(13.5), s.FontWeight(s.Bold), s.TextColor(tone)).Selectable()
 	})
+}
+
+func (a *screen) detailDuration(ms int64) string {
+	if ms <= 0 {
+		return missing
+	}
+	return kit.FormatDurationWithCompact(a.Lang, ms)
+}
+
+func (a *screen) detailTokenInt(n *int) string {
+	if n == nil || *n < 0 {
+		return missing
+	}
+	return kit.FormatTokenWithCompact(a.Lang, int64(*n))
+}
+
+func (a *screen) detailTotal(r *record) string {
+	if r.TotalTokens != nil && *r.TotalTokens >= 0 {
+		return kit.FormatTokenWithCompact(a.Lang, int64(*r.TotalTokens))
+	}
+	n := tokenSum(r.InputTokens, r.OutputTokens, r.ReasoningTokens, r.CacheReadTokens, r.CacheWriteTokens, r.UnattributedTokens)
+	if n < 0 {
+		return missing
+	}
+	return kit.FormatTokenWithCompact(a.Lang, n)
 }
 
 func (a *screen) timing(r *record) {
 	first, gen := value(r.FirstTokenMs), value(r.GenerationDurationMs)
 	v, approx := r.speed()
-	total, speed, throughput := duration(float64(r.DurationMs)), rate(v, approx), rate(r.throughput(), false)
+	total, speed, throughput := a.detailDuration(r.DurationMs), rate(v, approx), rate(r.throughput(), false)
 	if pending(r.ActivityLog) {
 		total = a.T("activityProcessing")
 		speed, throughput = total, total
 	}
 	ui.Box().Style(s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(8)).Children(func() {
 		a.tile("activityDetailDuration", total, info)
-		a.tile("activityDetailFirstToken", duration(float64(first)), s.Palette.Accent)
-		a.tile("activityDetailGenerationDuration", duration(float64(gen)), s.Palette.Text)
+		a.tile("activityDetailFirstToken", a.detailDuration(first), s.Palette.Accent)
+		a.tile("activityDetailGenerationDuration", a.detailDuration(gen), s.Palette.Text)
 		a.tile("activityDetailTps", speed, s.Palette.Accent)
 		a.tile("activityDetailThroughput", throughput, s.Palette.Text)
 	})
@@ -199,7 +224,7 @@ func (a *screen) timing(r *record) {
 		ui.Text(a.T("activityEffectiveRateNote")).Style(detailNote)
 	}
 	if value(r.FirstTextMs) > 0 {
-		a.field("activityFirstTextLabel", duration(float64(*r.FirstTextMs)))
+		a.field("activityFirstTextLabel", a.detailDuration(*r.FirstTextMs))
 	}
 	ui.Text(a.T("activityFirstTextExplanation")).Style(detailNote)
 	if pending(r.ActivityLog) && r.first() == 0 {
@@ -217,16 +242,16 @@ func (a *screen) timing(r *record) {
 		ui.Row().Style(s.Height(10), s.Width(s.Fill), s.Radius(5), s.Overflow(s.Clip)).Children(func() {
 			for _, p := range parts {
 				if p.ms > 0 {
-					ui.Box().Style(s.Height(10), s.Grow(float32(p.ms)), s.MinWidth(s.Percent(2)), s.Background(p.color)).Tooltip(a.T(p.key) + "  " + duration(float64(p.ms)))
+					ui.Box().Style(s.Height(10), s.Grow(float32(p.ms)), s.MinWidth(s.Percent(2)), s.Background(p.color)).Tooltip(a.T(p.key) + "  " + kit.FormatDurationWithCompact(a.Lang, p.ms))
 				}
 			}
 		})
 		kit.Toolbar(func() {
 			for _, p := range parts {
 				if p.ms > 0 {
-					ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(4)).Tooltip(kit.FormatDurationWithCompact(a.Lang, p.ms)).Children(func() {
 						ui.Box().Style(s.Height(8), s.Width(8), s.Radius(2), s.Background(p.color))
-						ui.Text(a.T(p.key) + " · " + strconv.FormatInt(p.ms, 10) + "ms").Style(detailNote)
+						ui.Text(a.T(p.key) + " · " + kit.FormatCompactDuration(a.Lang, p.ms)).Style(detailNote)
 					})
 				}
 			}
@@ -236,7 +261,7 @@ func (a *screen) timing(r *record) {
 	if r.StallCount > 0 || value(r.MaxChunkGapMs) > 0 {
 		ui.Column().Style(warningBadge, s.Padding(10), s.Radius(8), s.BorderWidth(1), s.Gap(3)).Children(func() {
 			ui.Text(a.T("activityDetailStallDetected", "count", strconv.Itoa(r.StallCount))).Style(s.FontWeight(s.Semibold))
-			ui.Text(a.T("activityDetailStallDetail", "duration", duration(float64(value(r.StallDurationMs))), "gap", duration(float64(value(r.MaxChunkGapMs))))).Style(s.FontSize(11))
+			ui.Text(a.T("activityDetailStallDetail", "duration", a.detailDuration(value(r.StallDurationMs)), "gap", a.detailDuration(value(r.MaxChunkGapMs)))).Style(s.FontSize(11))
 		})
 	}
 }
@@ -245,63 +270,64 @@ func (a *screen) usage(r *record) {
 	n, limit := r.context()
 	ui.Box().Style(s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(8)).Children(func() {
 		if n >= 0 {
-			a.tile("activityDetailContextTokens", strconv.FormatInt(n, 10), s.Palette.Accent)
+			a.tile("activityDetailContextTokens", kit.FormatTokenWithCompact(a.Lang, n), s.Palette.Accent)
 		}
-		a.tile("activityTokenInputUncached", tokens(r.InputTokens), s.Palette.Text)
-		a.tile("activityDetailCompletionTokens", tokens(r.OutputTokens), s.Palette.Text)
-		a.tile("activityDetailTotalTokens", r.total(), s.Palette.Text)
+		a.tile("activityTokenInputUncached", a.detailTokenInt(r.InputTokens), s.Palette.Text)
+		a.tile("activityDetailCompletionTokens", a.detailTokenInt(r.OutputTokens), s.Palette.Text)
+		a.tile("activityDetailTotalTokens", a.detailTotal(r), s.Palette.Text)
 	})
 	if n >= 0 {
 		separator()
 		a.contextBreakdown(r, n, limit)
 	}
-	cache := tokens(r.CacheReadTokens)
+	cache := a.detailTokenInt(r.CacheReadTokens)
 	if cache == missing && r.InputTokens != nil {
 		cache = a.T("activityCacheUnreported")
 	}
 	ui.Box().Style(s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(8)).Children(func() {
-		a.tile("activityDetailReasoningTokens", tokens(r.ReasoningTokens), s.Palette.Text)
+		a.tile("activityDetailReasoningTokens", a.detailTokenInt(r.ReasoningTokens), s.Palette.Text)
 		a.tile("activityDetailCacheReadTokens", cache, s.Palette.Text)
 		if r.CacheWriteTokens != nil {
-			a.tile("activityCacheWriteLabel", tokens(r.CacheWriteTokens), s.Palette.Text)
+			a.tile("activityCacheWriteLabel", a.detailTokenInt(r.CacheWriteTokens), s.Palette.Text)
 		}
 		if r.UnattributedTokens != nil {
-			a.tile("activityDetailUnattributedTokens", tokens(r.UnattributedTokens), s.Palette.Text)
+			a.tile("activityDetailUnattributedTokens", a.detailTokenInt(r.UnattributedTokens), s.Palette.Text)
 		}
 		a.tile("activityDetailCacheHitRate", r.cacheHit(), s.Palette.Accent)
 	})
 }
 
 func (a *screen) contextBreakdown(r *record, n, limit int64) {
+	fmtTok := func(v int64) string { return kit.FormatTokenWithCompact(a.Lang, v) }
 	ui.Text(a.T("modelsContextUsage")).Style(s.FontWeight(s.Bold))
 	if limit > 0 {
 		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
 			ui.Text(fmt.Sprintf("%.1f%%", float64(n)/float64(limit)*100)).Style(mono, s.FontWeight(s.Bold), s.FontSize(28))
-			kit.Muted(a.T("modelsContextUsed", "used", strconv.FormatInt(n, 10), "limit", strconv.FormatInt(limit, 10)))
+			kit.Muted(a.T("modelsContextUsed", "used", fmtTok(n), "limit", fmtTok(limit)))
 		})
 		ui.Row().Style(s.Height(8), s.Radius(4), s.Overflow(s.Clip), s.Background(s.Palette.Border.Alpha(.4))).Children(func() {
 			ui.Box().Style(s.Height(8), s.Width(s.Percent(min(100, float32(n)/float32(limit)*100))), s.Background(s.Palette.Accent))
 		})
 		if n <= limit {
-			ui.Text(a.T("modelsContextRemaining", "amount", strconv.FormatInt(limit-n, 10))).Style(s.TextColor(success))
+			ui.Text(a.T("modelsContextRemaining", "amount", fmtTok(limit-n))).Style(s.TextColor(success))
 		} else {
-			ui.Text(a.T("modelsContextOver", "amount", strconv.FormatInt(n-limit, 10))).Style(s.TextColor(negative))
+			ui.Text(a.T("modelsContextOver", "amount", fmtTok(n-limit))).Style(s.TextColor(negative))
 		}
 	} else {
-		a.field("activityDetailContextTokens", strconv.FormatInt(n, 10))
+		a.field("activityDetailContextTokens", fmtTok(n))
 		kit.Muted(a.T("modelsContextLimitUnknown"))
 	}
 	if b := r.meta.Breakdown; b != nil {
 		if b.PhysicalContextLimit > 0 {
-			a.field("modelsContextPhysicalLimit", strconv.FormatInt(b.PhysicalContextLimit, 10))
+			a.field("modelsContextPhysicalLimit", fmtTok(b.PhysicalContextLimit))
 		}
-		a.field("modelsContextSystemPrompt", strconv.FormatInt(b.SystemPromptTokens, 10))
-		a.field("modelsContextTools", strconv.FormatInt(b.ToolsTokens, 10))
-		a.field("modelsContextMessages", strconv.FormatInt(b.MessagesTokens, 10))
-		a.field("modelsContextMcp", strconv.FormatInt(b.McpTokens, 10))
-		a.field("modelsContextSkills", strconv.FormatInt(b.SkillsTokens, 10))
+		a.field("modelsContextSystemPrompt", fmtTok(b.SystemPromptTokens))
+		a.field("modelsContextTools", fmtTok(b.ToolsTokens))
+		a.field("modelsContextMessages", fmtTok(b.MessagesTokens))
+		a.field("modelsContextMcp", fmtTok(b.McpTokens))
+		a.field("modelsContextSkills", fmtTok(b.SkillsTokens))
 		if b.CompressionThreshold > 0 {
-			a.field("policyCheckpoint", strconv.FormatInt(b.CompressionThreshold, 10))
+			a.field("policyCheckpoint", fmtTok(b.CompressionThreshold))
 		}
 	} else {
 		kit.Muted(a.T("modelsContextNoBreakdown"))
