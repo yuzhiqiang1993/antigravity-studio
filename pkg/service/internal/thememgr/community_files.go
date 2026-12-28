@@ -60,7 +60,7 @@ func (file themeCacheFile) Save(data []byte) {
 	for _, e := range entries {
 		name := e.Name()
 		ext := filepath.Ext(name)
-		if (ext != ".cover" && ext != ".agtheme") || len(name)-len(ext) != 64 {
+		if (ext != ".cover" && ext != ".agtheme" && ext != ".avatar") || len(name)-len(ext) != 64 {
 			continue
 		}
 		if _, err := hex.DecodeString(strings.TrimSuffix(name, ext)); err != nil {

@@ -137,6 +137,11 @@ func (s *StudioService) CommunityThemeCover(ctx context.Context, id, digest stri
 	return s.themeManager().CommunityThemeCover(ctx, id, digest)
 }
 
+// CommunityAuthorAvatar 返回经校验与缓存的 GitHub 创作者头像 DataURL，仅接受合法用户名。
+func (s *StudioService) CommunityAuthorAvatar(ctx context.Context, github string) (string, error) {
+	return s.themeManager().CommunityAuthorAvatar(ctx, github)
+}
+
 // SetCommunityThemeReaction 设置当前安装实例对社区主题的点赞或收藏，返回该主题最新统计。
 func (s *StudioService) SetCommunityThemeReaction(uid, kind string, active bool) (model.ThemeReactionCounts, error) {
 	return s.themeManager().SetCommunityThemeReaction(uid, kind, active)
