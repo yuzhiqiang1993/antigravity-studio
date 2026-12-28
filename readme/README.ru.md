@@ -1,27 +1,27 @@
 <div align="center">
 
-<img src="img/icon.png" alt="Antigravity Studio" width="88">
+<img src="../img/icon.png" alt="Antigravity Studio" width="88">
 
 # Antigravity Studio
 
 Настольное приложение для маршрутизации запросов между аккаунтами и локального доступа к моделям Antigravity. Работает на вашем компьютере без стороннего сервера-посредника.
 
-[简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md)<br>
+[English](../README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md)<br>
 [Español](README.es.md) · [Português (Brasil)](README.pt-BR.md) · [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · **Русский**
 
 [![Версия](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![Скачивания](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
-[![Лицензия](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
+[![Лицензия](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](../LICENSE)
 [![Группа QQ](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
 
-[Установка с ИИ](#ai-setup) · [Демонстрация](#demo-video) · [Возможности](#features) · [Галерея тем](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Скачать](#download) · [Начало работы](#usage) · [Руководство на китайском](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Скриншоты](#screenshots) · [Частые вопросы](#faq) · [История изменений](CHANGELOG.md)
+[Установка с ИИ](#ai-setup) · [Демонстрация](#demo-video) · [Возможности](#features) · [Галерея тем](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Скачать](#download) · [Начало работы](#usage) · [Руководство на китайском](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Скриншоты](#screenshots) · [Частые вопросы](#faq) · [История изменений](../CHANGELOG.md)
 
 </div>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="img/zh/overview-dark.png">
-    <img alt="Главное окно Antigravity Studio с маршрутизацией запросов" src="img/zh/overview.png" width="92%">
+    <source media="(prefers-color-scheme: dark)" srcset="../img/zh/overview-dark.png">
+    <img alt="Главное окно Antigravity Studio с маршрутизацией запросов" src="../img/zh/overview.png" width="92%">
   </picture>
 </p>
 
@@ -114,7 +114,7 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 
 ## Начало работы
 
-> Подробное описание пула аккаунтов, BYOK, маршрутизации субагентов, диагностики сети и устранения неполадок есть в [онлайн-руководстве на китайском](https://yuzhiqiang1993.github.io/antigravity-studio/). Его также можно прочитать в [docs/README.md](docs/README.md) прямо в репозитории.
+> Подробное описание пула аккаунтов, BYOK, маршрутизации субагентов, диагностики сети и устранения неполадок есть в [онлайн-руководстве на китайском](https://yuzhiqiang1993.github.io/antigravity-studio/). Его также можно прочитать в [docs/README.md](../docs/README.md) прямо в репозитории.
 
 **Три шага до первого запроса**
 
@@ -151,10 +151,10 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 <details>
 <summary>Маршрутизация, Composer HUD и панель трея</summary>
 
-![Composer HUD в клиенте](img/zh/composer_hud.png)
+![Composer HUD в клиенте](../img/zh/composer_hud.png)
 
 <p align="center">
-  <img src="img/zh/tray_popover.png" alt="Панель трея и лёгкий режим" width="388">
+  <img src="../img/zh/tray_popover.png" alt="Панель трея и лёгкий режим" width="388">
 </p>
 
 </details>
@@ -162,36 +162,36 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 <details>
 <summary>Квоты аккаунтов, настройки пула и смена аккаунта клиента</summary>
 
-![Квоты аккаунтов и стратегии маршрутизации](img/zh/account_quota.png)
-![Настройки пула аккаунтов](img/zh/account_pool_relay.png)
-![Смена аккаунта входа в клиенте](img/zh/account_switch.png)
+![Квоты аккаунтов и стратегии маршрутизации](../img/zh/account_quota.png)
+![Настройки пула аккаунтов](../img/zh/account_pool_relay.png)
+![Смена аккаунта входа в клиенте](../img/zh/account_switch.png)
 
 </details>
 
 <details>
 <summary>Управление моделями, готовые настройки провайдеров и маршрутизация субагентов</summary>
 
-![Управление моделями](img/zh/model_management.png)
-![Готовые настройки провайдеров](img/zh/provider_presets.png)
-![Маршрутизация субагентов по ролям](img/zh/settings_subagent.png)
+![Управление моделями](../img/zh/model_management.png)
+![Готовые настройки провайдеров](../img/zh/provider_presets.png)
+![Маршрутизация субагентов по ролям](../img/zh/settings_subagent.png)
 
 </details>
 
 <details>
 <summary>Общая история сеансов и названия от ИИ</summary>
 
-![Управление сеансами разных клиентов](img/zh/session_management.png)
-![Создание названий сеансов с помощью ИИ](img/zh/session_rename_ai.png)
+![Управление сеансами разных клиентов](../img/zh/session_management.png)
+![Создание названий сеансов с помощью ИИ](../img/zh/session_rename_ai.png)
 
 </details>
 
 <details>
 <summary>Статистика использования, журнал вызовов, диагностика сети и основные настройки</summary>
 
-![Статистика использования](img/zh/usage_statistics.png)
-![Журнал вызовов](img/zh/activity_logs.png)
-![Диагностика сети](img/zh/health_doctor.png)
-![Основные настройки](img/zh/settings_general.png)
+![Статистика использования](../img/zh/usage_statistics.png)
+![Журнал вызовов](../img/zh/activity_logs.png)
+![Диагностика сети](../img/zh/health_doctor.png)
+![Основные настройки](../img/zh/settings_general.png)
 
 </details>
 
@@ -256,5 +256,5 @@ Studio сохраняет выбранный порт, чтобы настрой
 
 ## Лицензия и отказ от гарантий
 
-- **Лицензия.** [MIT](LICENSE).
+- **Лицензия.** [MIT](../LICENSE).
 - **Отказ от гарантий.** Независимый сторонний инструмент, не связанный с Google или официальной командой Antigravity. Соблюдайте условия провайдеров. Пул аккаунтов и отдельные прокси не обходят ограничения доступа, квоты или системы контроля провайдера. Работа без блокировок, простоев и прерываний не гарантируется. Оцените риски для важных аккаунтов и сохраняйте резервные копии данных.
