@@ -535,3 +535,52 @@ func TestHistoryTimeColumnsAndHoverTooltip(t *testing.T) {
 		t.Errorf("未追踪的读取 %v，构建时写入 %v", tt.Untracked(), tt.OwnedWrites())
 	}
 }
+
+func TestLiveDurationSmoothClock(t *testing.T) {
+	var d *dashboard
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			d = newDashboard(kit.NewPage(nil, nil, "zh-CN", false, nil))
+			d.render()
+		})
+	}, 1080, 700)
+	defer tt.Close()
+	tt.SetReduceMotion(false)
+	d.hub.Set(gateway{model.DefaultGoProxyPort, true, 1, "1.25 s", model.SelectionStrategyLabel(model.StrategyResetFirst, d.Lang)})
+	d.setHosts([]model.HostDetailedStatus{
+		{Type: "app", IsInstalled: true, IsRunning: true, CanLaunch: true, CanDisable: true, IntegrationState: model.IntegrationManaged},
+	})
+	startedAt := d.now().UnixMilli() - 1200
+	d.receiveSessions([]model.ActiveSessionNodeState{
+		{RequestID: "smooth-1", SessionID: "s1", SourceHost: "app", ModelName: "gemini-4-neon", IsOfficial: true, AccountEmail: "smooth@local.invalid", FlowPhase: model.PhaseThinking, StartedAtMs: startedAt, ElapsedSeconds: 1},
+	})
+	tt.Frame()
+	if !tt.HasExactText("1.20s") {
+		t.Fatalf("应按精确 StartedAtMs 显示初始耗时 1.20s，当前文本: %v", tt.Texts())
+	}
+	tt.Advance(120 * time.Millisecond)
+	want := shortTime(d.now().UnixMilli() - startedAt)
+	if want == "1.20s" || !tt.HasExactText(want) {
+		t.Fatalf("本地高频时钟推进后应显示精确耗时 %s，当前文本: %v", want, tt.Texts())
+	}
+	tt.SetWindowHidden(true)
+	tt.Advance(200 * time.Millisecond)
+	before := tt.Stats().Frames
+	tt.Advance(1 * time.Second)
+	if frames := tt.Stats().Frames - before; frames != 0 {
+		t.Fatalf("窗口隐藏期间平滑时钟未停止，重绘 %d 帧", frames)
+	}
+	tt.SetWindowHidden(false)
+	d.catalog.Set(&catalogState{})
+	d.cdp.Set([]model.HostCDPStatus{})
+	d.receiveSessions(nil)
+	tt.Advance(8 * time.Second)
+	before = tt.Stats().Frames
+	tt.Advance(2 * time.Second)
+	if frames := tt.Stats().Frames - before; frames != 0 {
+		t.Fatalf("会话结束后平滑时钟未停止，重绘 %d 帧", frames)
+	}
+	if len(tt.Untracked())+len(tt.OwnedWrites()) != 0 {
+		t.Errorf("未追踪的读取 %v，构建时写入 %v", tt.Untracked(), tt.OwnedWrites())
+	}
+}

@@ -108,14 +108,14 @@ func (d *dashboard) ticker() {
 
 func (d *dashboard) tickerBar(current *ui.Signal[record], waiting *ui.Signal[int], collapsed, hover *ui.Signal[bool]) {
 	ui.Show(collapsed, func() {
-		ui.Row().Style(s.Justify(s.End), s.Padding(0, 24)).Children(func() {
+		ui.Row().Style(s.Justify(s.End), s.Padding(0, 16)).Children(func() {
 			ui.ButtonBase().Style(button, s.Height(24), s.Radius(6, 6, 0, 0)).OnClick(func() { collapsed.Set(false) }).Children(func() { ui.Text(d.T("topologyTickerExpand")); kit.Icon("chevron-down", 12).Style(s.Rotate(180)) })
 		})
 	}, func() {
 		bar := ui.Row()
 		size := bar.Size()
-		compact := ui.NewMemo(func() bool { w := size.Get().Width; return w > 0 && w < 900 })
-		bar.Style(s.Height(66), s.When(compact, s.Height(94)), s.Gap(8), s.Padding(0, 24), s.Align(s.Center), s.BorderWidth(1, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.6)), s.Overflow(s.Clip),
+		compact := ui.NewMemo(func() bool { w := size.Get().Width; return w > 0 && w < 880 })
+		bar.Style(s.Height(74), s.When(compact, s.Height(100)), s.Gap(12), s.Padding(0, 16), s.Align(s.Center), s.BorderWidth(1, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.6)), s.Overflow(s.Clip),
 			s.Background(func() s.Color {
 				if ui.Current().Theme().Dark {
 					return kit.Colors().Card.Alpha(.85)
@@ -123,7 +123,7 @@ func (d *dashboard) tickerBar(current *ui.Signal[record], waiting *ui.Signal[int
 				return kit.Colors().Low.Alpha(.5)
 			}),
 			s.Enter(s.Opacity(0), s.Collapse(true)), s.Exit(s.Opacity(0), s.Collapse(true)), transition(300, fastOutSlowIn)).OnHover(hover.Set).Children(func() {
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(6), s.FontSize(12)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.FontSize(12)).Children(func() {
 				// 同请求的速率与统计更新只替换内容，不重复播放入场。
 				ui.DynamicOn(func() string { return current.Get().id }, func(id string) {
 					if id == "" {
@@ -131,32 +131,65 @@ func (d *dashboard) tickerBar(current *ui.Signal[record], waiting *ui.Signal[int
 						return
 					}
 					ui.DynamicOn(compact.Get, func(small bool) {
-						lines := 2
 						if small {
-							lines = 3
+							d.tickerCompact(current, waiting, id)
+							return
 						}
-						for i := range lines {
-							ui.Row().Style(tickerMotion(i), s.Height(22), s.Gap(8)).Children(func() {
-								ui.Dynamic(func() {
-									r := current.Get()
-									if r.id != id {
-										return
-									}
-									if i == 0 {
-										d.tickerHeading(r, waiting.Get(), small)
-									} else if i == 1 {
-										d.tickerRoute(r, small)
-									} else {
-										d.tickerUsage(r, true)
-									}
-								})
-							})
-						}
+						d.tickerWide(current, waiting, id)
 					})
 				})
 			})
-			ui.ButtonBase().Label(d.T("topologyTickerCollapse")).Tooltip(d.T("topologyTickerCollapse")).Style(s.Width(28), s.Height(28), s.Radius(8), s.TextColor(s.Palette.TextMuted), feedback, s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text))).OnClick(func() { collapsed.Set(true); hover.Set(false) }).Children(func() { kit.Icon("chevron-down", 14) })
+			ui.ButtonBase().Label(d.T("topologyTickerCollapse")).Tooltip(d.T("topologyTickerCollapse")).Style(s.Width(32), s.Height(32), s.Radius(8), s.NoShrink(true), s.TextColor(s.Palette.TextMuted), feedback, s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text))).OnClick(func() { collapsed.Set(true); hover.Set(false) }).Children(func() { kit.Icon("chevron-down", 14) })
 		})
+	})
+}
+
+func (d *dashboard) tickerWide(current *ui.Signal[record], waiting *ui.Signal[int], id string) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(7)).Children(func() {
+		ui.Row().Style(tickerMotion(0), s.Width(s.Fill), s.Height(22), s.Align(s.Center), s.Gap(16)).Children(func() {
+			ui.Dynamic(func() {
+				if r := current.Get(); r.id == id {
+					d.tickerPrimary(r, false)
+					d.tickerMeta(r, waiting.Get())
+				}
+			})
+		})
+		ui.Row().Style(tickerMotion(1), s.Width(s.Fill), s.Height(21), s.Align(s.Center), s.Gap(16)).Children(func() {
+			ui.Dynamic(func() {
+				if r := current.Get(); r.id == id {
+					d.tickerRoute(r)
+					d.tickerUsage(r, false)
+				}
+			})
+		})
+	})
+}
+
+func (d *dashboard) tickerCompact(current *ui.Signal[record], waiting *ui.Signal[int], id string) {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+		for i := range 3 {
+			h := 21
+			if i == 0 {
+				h = 22
+			}
+			ui.Row().Style(tickerMotion(i), s.Width(s.Fill), s.Height(h), s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Dynamic(func() {
+					r := current.Get()
+					if r.id != id {
+						return
+					}
+					switch i {
+					case 0:
+						d.tickerPrimary(r, true)
+						d.tickerMeta(r, waiting.Get())
+					case 1:
+						d.tickerRoute(r)
+					default:
+						d.tickerUsage(r, true)
+					}
+				})
+			})
+		}
 	})
 }
 
@@ -174,9 +207,9 @@ func tickerMotion(index int) s.Attr {
 }
 
 func (d *dashboard) tickerIdle() {
-	ui.Row().Style(tickerMotion(0), s.Gap(10)).Children(func() {
+	ui.Row().Style(tickerMotion(0), s.Align(s.Center), s.Gap(10)).Children(func() {
 		kit.Icon("git-branch", 14).Style(s.TextColor(kit.TitleColor))
-		ui.Text(d.T("topologyTickerLatestDispatch")).Style(s.FontWeight(s.Bold))
+		ui.Text(d.T("topologyTickerLatestDispatch")).Style(s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
 		ui.Dynamic(func() {
 			key, color := "topologyTickerGatewayReady", s.Palette.Success
 			if d.hub.Get().port == 0 {
@@ -184,103 +217,148 @@ func (d *dashboard) tickerIdle() {
 			} else if !d.hub.Get().running {
 				key, color = "topologyTickerStopped", s.Palette.TextMuted
 			}
-			dot(color, 8)
-			ui.Text(d.T(key)).Style(s.TextColor(secondary), s.FontSize(12.5), s.SingleLine(true))
+			dot(color, 7)
+			ui.Text(d.T(key)).Style(s.TextColor(s.Palette.TextMuted), s.FontSize(12.5), s.SingleLine(true))
 		})
 	})
 }
 
-func (d *dashboard) tickerHeading(r record, n int, small bool) {
-	key := "topologyTickerLatestDispatch"
-	if !r.official {
-		key = "topologyTickerLatestCall"
-	}
-	kit.Icon("git-branch", 14).Style(s.TextColor(kit.TitleColor))
-	ui.Text(d.T(key)).Style(s.FontWeight(s.Bold), s.SingleLine(true))
-	name := d.client(r)
-	if small && r.host != "" {
-		name = d.hostShortName(r.host)
-	}
-	if r.subagent {
-		name += d.T("topologyTickerSubagentSuffix")
-	}
-	label := d.display(cmp.Or(r.model, d.T("modelsUnknownName")))
-	ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Tooltip(d.T("topologyTickerSessionFrom") + name + " · " + label).Children(func() {
-		if !small {
-			ui.Text(d.T("topologyTickerSessionFrom")).Style(s.TextColor(secondary), s.SingleLine(true))
+func (d *dashboard) tickerPrimary(r record, small bool) {
+	ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(8)).Children(func() {
+		tone := r.color()
+		ui.ButtonBase().Style(badge(tone), s.Height(22), s.Gap(6), s.FontSize(12), s.Padding(0, 8), s.Radius(6), s.NoShrink(true), s.MaxWidth(156), feedback, s.Hover(s.Background(tone.Alpha(.16)))).
+			Tooltip(d.T("dispatchTableClickDetailHint")).OnClick(func() { d.inspect.Set(&r) }).Children(func() {
+			statusDot(r, false)
+			ui.Text(d.status(r)).Style(s.SingleLine(true), s.FontWeight(s.Semibold))
+		})
+		name := d.client(r)
+		if small && r.host != "" {
+			name = d.hostShortName(r.host)
 		}
-		ui.Text(name).Style(s.FontWeight(s.Bold), s.SingleLine(true))
-		ui.Text("·").Style(s.TextColor(secondary))
-		ui.Text(label).Style(mono, s.FontWeight(s.Bold), s.SingleLine(true), s.TextColor(kit.TitleColor))
+		if r.subagent {
+			name += d.T("topologyTickerSubagentSuffix")
+		}
+		modelLabel := d.display(cmp.Or(r.model, d.T("modelsUnknownName")))
+		actualRaw := cmp.Or(r.response, r.upstream)
+		actualLabel := ""
+		actualTip := ""
+		if actualRaw != "" && actualRaw != r.model {
+			key := "modelsRouteSent"
+			if r.response != "" {
+				key = "modelsRouteResponse"
+			}
+			actualLabel = d.display(actualRaw)
+			actualTip = " · " + d.T(key) + " " + actualLabel
+		}
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(6)).Tooltip(name + " · " + modelLabel + actualTip).Children(func() {
+			ui.Text(name).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text), s.SingleLine(true), s.NoShrink(true))
+			ui.Text("·").Style(s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+			ui.Text(modelLabel).Style(mono, s.FontSize(12.5), s.FontWeight(s.Semibold), s.TextColor(kit.TitleColor), s.SingleLine(true), s.MinWidth(0))
+			if actualLabel != "" {
+				ui.Text("→").Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+				ui.Text(actualLabel).Style(mono, s.FontSize(11.5), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0))
+			}
+		})
 	})
-	if n > 0 {
-		ui.Text(d.T("topologyTickerQueued")+" "+count(n)).Style(s.TextColor(secondary), s.SingleLine(true)).Tooltip(d.T("topologyTickerQueueHint", "count", count(n)))
-	}
-	ui.ButtonBase().Style(badge(r.color()), s.Height(22), s.Gap(6), s.FontSize(12), s.Padding(0, 8), s.Radius(6), s.MaxWidth(s.Percent(26)), feedback, s.Hover(s.Background(r.color().Alpha(.16)))).
-		Tooltip(d.T("dispatchTableClickDetailHint")).OnClick(func() { d.inspect.Set(&r) }).Children(func() {
-		statusDot(r, false)
-		ui.Text(d.status(r)).Style(s.SingleLine(true), s.FontWeight(s.Bold))
-	})
-	ui.Row().Style(s.Gap(4), s.TextColor(secondary)).Children(func() { kit.Icon("clock", 12); ui.Text(r.clock()).Style(mono, s.FontWeight(s.Semibold)) })
 }
 
-func (d *dashboard) tickerRoute(r record, small bool) {
-	strategy := d.route(r)
-	if r.official {
-		if !small {
-			ui.Text(d.T("topologyTickerRoute")).Style(s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+func (d *dashboard) tickerMeta(r record, n int) {
+	ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(8)).Children(func() {
+		if n > 0 {
+			ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Tooltip(d.T("topologyTickerQueueHint", "count", count(n))).Children(func() {
+				ui.Text(d.T("topologyTickerQueued")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+				ui.Text(count(n)).Style(mono, s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(secondary), s.SingleLine(true))
+			})
+			ui.Text("·").Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		}
-	} else {
+		ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true), s.TextColor(s.Palette.TextMuted)).Children(func() {
+			kit.Icon("clock", 12)
+			ui.Text(r.clock()).Style(mono, s.FontSize(11.5), s.FontWeight(s.Medium), s.SingleLine(true))
+		})
+	})
+}
+
+func (d *dashboard) tickerRoute(r record) {
+	strategy := d.route(r)
+	if !r.official {
 		strategy = d.T("topologyTickerThirdPartyService")
 	}
 	msg := d.decision(r)
+	isIssue := false
 	if r.issue != "" {
 		msg = d.T(r.issue)
+		isIssue = true
 	}
-	ui.Text(strategy).Style(line, s.FontSize(12), s.MaxWidth(s.Percent(22)), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(6), s.Padding(2, 8), s.FontWeight(s.Semibold), s.Background(s.Palette.SurfaceHover.Alpha(.55))).Tooltip(strategy + "\n" + msg)
-	if modelName := cmp.Or(r.response, r.upstream); modelName != "" {
-		key := "modelsRouteSent"
-		if r.response != "" {
-			key = "modelsRouteResponse"
+	ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Height(20), s.Padding(0, 7), s.Radius(5), s.Align(s.Center), s.NoShrink(true), s.MaxWidth(160),
+			s.Background(func() s.Color {
+				if ui.Current().Theme().Dark {
+					return kit.Colors().High.Alpha(.78)
+				}
+				return kit.Colors().Highest.Alpha(.55)
+			})).Tooltip(strategy + "\n" + msg).Children(func() {
+			ui.Text(strategy).Style(line, s.FontSize(11.5), s.FontWeight(s.Medium), s.TextColor(secondary))
+		})
+		msgColor := s.Palette.TextMuted
+		if isIssue {
+			msgColor = s.Palette.Danger
 		}
-		label := d.T(key) + " " + d.display(modelName)
-		if small {
-			label = d.display(modelName)
-		}
-		ui.Text(label).Style(mono, s.SingleLine(true), s.MaxWidth(s.Percent(24)), s.Padding(2, 8), s.BorderWidth(1), s.Radius(6), s.BorderColor(s.Palette.Border), s.TextColor(secondary)).Tooltip(label)
-	}
-	ui.Text(msg).Style(s.Grow(1), s.MinWidth(0), s.TextColor(secondary), s.SingleLine(true)).Tooltip(msg)
-	if !small {
-		d.tickerUsage(r, false)
-	}
+		ui.Text(msg).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.TextColor(msgColor), s.SingleLine(true)).Tooltip(msg)
+	})
 }
 
 func (d *dashboard) tickerUsage(r record, small bool) {
-	ui.Row().Style(mono, s.Gap(10), s.MaxWidth(s.Percent(55)), s.When(small, s.MaxWidth(s.Fill)), s.MinWidth(0), s.FontWeight(s.Semibold)).Children(func() {
+	var extra []string
+	if r.input > 0 {
+		extra = append(extra, d.T("topologyTickerInput")+" "+kit.FormatTokenWithCompact(d.Lang, int64(r.input)))
+	}
+	if r.output > 0 {
+		extra = append(extra, d.T("topologyTickerOutput")+" "+kit.FormatTokenWithCompact(d.Lang, int64(r.output)))
+	}
+	ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(12), s.MinWidth(0), s.When(small, s.NoShrink(false), s.Width(s.Fill))).Tooltip(strings.Join(extra, " · ")).Children(func() {
 		key := "topologyTickerDuration"
 		if r.live {
 			key = "topologyTickerElapsed"
 		}
-		metric := func(k, val string) { text := d.T(k) + " " + val; ui.Text(text).Style(s.SingleLine(true)).Tooltip(text) }
-		metric(key, shortTime(r.duration))
+		metric := func(k, val, tip string) {
+			if tip == "" {
+				tip = val
+			}
+			ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Tooltip(d.T(k) + " " + tip).Children(func() {
+				ui.Text(d.T(k)).Style(s.FontSize(11.5), s.FontWeight(s.Regular), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+				ui.Text(val).Style(mono, s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text), s.SingleLine(true))
+			})
+		}
+		if r.live {
+			label := d.T(key)
+			ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Tooltip(func() string {
+				return label + " " + kit.FormatDurationWithCompact(d.Lang, r.liveDuration(d.clock.Get()))
+			}).Children(func() {
+				ui.Text(label).Style(s.FontSize(11.5), s.FontWeight(s.Regular), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+				ui.Text(func() string { return shortTime(r.liveDuration(d.clock.Get())) }).Style(mono, s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text), s.SingleLine(true))
+			})
+		} else {
+			metric(key, shortTime(r.duration), kit.FormatDurationWithCompact(d.Lang, r.duration))
+		}
 		if r.ttft > 0 {
-			metric("activityMetricFirstToken", shortTime(r.ttft))
+			metric("activityMetricFirstToken", shortTime(r.ttft), kit.FormatDurationWithCompact(d.Lang, r.ttft))
 		}
 		if r.rate != "" {
 			text := d.T("topologyTickerTokenRate", "rate", roundedRate(r.rate))
-			ui.Text(text).Style(s.TextColor(kit.TitleColor), s.SingleLine(true)).Tooltip(r.rate)
+			ui.Text(text).Style(s.FontFeatures("tnum"), s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(kit.TitleColor), s.SingleLine(true), s.NoShrink(true)).Tooltip(r.rate)
+		}
+		if c := r.cache(); c != "—" {
+			metric("topologyTickerCache", c, "")
 		}
 		if r.context > 0 {
-			metric("trayDispatchContextShort", tokens(r.context))
-		}
-		if r.input > 0 {
-			metric("topologyTickerInput", tokens(int64(r.input)))
-		}
-		if r.output > 0 {
-			metric("topologyTickerOutput", tokens(int64(r.output)))
-		}
-		if r.cache() != "—" {
-			metric("topologyTickerCache", r.cache())
+			metric("trayDispatchContextShort", kit.FormatCompactTokens(d.Lang, r.context), kit.FormatTokenWithCompact(d.Lang, r.context))
+		} else {
+			if r.input > 0 {
+				metric("topologyTickerInput", kit.FormatCompactTokens(d.Lang, int64(r.input)), kit.FormatTokenWithCompact(d.Lang, int64(r.input)))
+			}
+			if r.output > 0 {
+				metric("topologyTickerOutput", kit.FormatCompactTokens(d.Lang, int64(r.output)), kit.FormatTokenWithCompact(d.Lang, int64(r.output)))
+			}
 		}
 	})
 }

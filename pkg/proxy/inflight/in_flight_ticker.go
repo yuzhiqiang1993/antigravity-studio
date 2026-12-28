@@ -100,6 +100,10 @@ func (r *Registry) snapshotLocked(now time.Time) []model.ActiveSessionNodeState 
 				continue
 			}
 		}
+		var startedAtMs int64
+		if !e.startTime.IsZero() {
+			startedAtMs = e.startTime.UnixMilli()
+		}
 		var actionStartedAtMs int64
 		if !e.actionStartedAt.IsZero() {
 			actionStartedAtMs = e.actionStartedAt.UnixMilli()
@@ -117,6 +121,7 @@ func (r *Registry) snapshotLocked(now time.Time) []model.ActiveSessionNodeState 
 			QuotaBadgeText:      badge,
 			TokensPerSecond:     e.tokensPerSecond,
 			TimeToFirstTokenMs:  e.timeToFirstTokenMs,
+			StartedAtMs:         startedAtMs,
 			ElapsedSeconds:      e.elapsedSeconds,
 			TokenCount:          e.tokens,
 			ContextTokens:       e.contextTokens,

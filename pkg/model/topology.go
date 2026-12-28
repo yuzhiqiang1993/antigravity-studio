@@ -46,6 +46,7 @@ type ActiveSessionNodeState struct {
 	QuotaBadgeText      string            `json:"quota_badge_text"`
 	TokensPerSecond     float64           `json:"tokens_per_second"`
 	TimeToFirstTokenMs  int64             `json:"time_to_first_token_ms"`
+	StartedAtMs         int64             `json:"started_at_ms,omitempty"`
 	ElapsedSeconds      int               `json:"elapsed_seconds"`
 	TokenCount          int64             `json:"token_count,omitempty"`
 	ContextTokens       int64             `json:"context_tokens,omitempty"`

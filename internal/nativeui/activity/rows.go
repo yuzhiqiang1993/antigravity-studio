@@ -44,7 +44,13 @@ func (a *screen) pendingTime(r *record) {
 		ui.Text(missing).Style(metricStyle)
 		return
 	}
-	elapsed := func() string { return compactDuration(duration(float64(time.Now().UnixMilli() - r.Timestamp))) }
+	elapsed := func() string {
+		ms := time.Now().UnixMilli() - r.Timestamp
+		if ms < 0 {
+			ms = 0
+		}
+		return compactDuration(duration(float64(ms)))
+	}
 	label := ui.NewSignal(elapsed())
 	window := ui.Current()
 	hidden := window.WindowHidden()
@@ -52,8 +58,12 @@ func (a *screen) pendingTime(r *record) {
 		if hidden.Get() {
 			return
 		}
+		step := 40 * time.Millisecond
+		if window.Preferences().ReduceMotion {
+			step = time.Second
+		}
 		var stop, tick func()
-		tick = func() { stop = window.After(time.Second, func() { label.Set(elapsed()); tick() }) }
+		tick = func() { stop = window.After(step, func() { label.Set(elapsed()); tick() }) }
 		tick()
 		ui.OnCleanup(func() { stop() })
 	})

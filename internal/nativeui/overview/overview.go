@@ -50,6 +50,7 @@ type dashboard struct {
 	preflight            *ui.Signal[*launchCheck]
 	inspect              *ui.Signal[*record]
 	pulse                *ui.Signal[flight]
+	clock                *ui.Signal[int64]
 	// 只在主线程递增。后台读完首屏时，更晚的事件可能已替换对应部分。
 	sessionVersion, statsVersion uint64
 	readingLogs, logsPending     bool
@@ -65,7 +66,7 @@ func newDashboard(p *kit.Page) *dashboard {
 		cdp: ui.NewSignalFunc([]model.HostCDPStatus(nil), nil), cdpFailed: ui.NewSignal(false),
 		showCatalog: ui.NewSignal(false), showHUD: ui.NewSignal(false), editPath: ui.NewSignal[*pathSettings](nil),
 		preflight: ui.NewSignal[*launchCheck](nil), inspect: ui.NewSignal[*record](nil),
-		pulse: ui.NewSignal(flight{}), starts: make(map[string]int64), now: ui.Current().Now,
+		pulse: ui.NewSignal(flight{}), clock: ui.NewSignal(int64(0)), starts: make(map[string]int64), now: ui.Current().Now,
 	}
 	d.feed = ui.NewMemoFunc(func() []record { return mergeRecords(d.live.Get(), d.recent.Get()) }, slices.Equal)
 	return d
@@ -144,7 +145,39 @@ func visibleOverview(ctx *ui.Context, read func()) {
 	})
 }
 
+func (d *dashboard) runLiveClock(ctx *ui.Context) {
+	hidden := ctx.WindowHidden()
+	hasLive := ui.NewMemo(func() bool { return len(d.live.Get()) > 0 })
+	ui.Effect(func() {
+		if hidden.Get() || !hasLive.Get() {
+			return
+		}
+		step := 40 * time.Millisecond
+		if ctx.Preferences().ReduceMotion {
+			step = time.Second
+		}
+		var cancel func()
+		var tick func()
+		tick = func() {
+			cancel = ctx.After(step, func() {
+				if hidden.Peek() || !hasLive.Peek() {
+					return
+				}
+				d.clock.Set(d.now().UnixMilli())
+				tick()
+			})
+		}
+		tick()
+		ui.OnCleanup(func() {
+			if cancel != nil {
+				cancel()
+			}
+		})
+	})
+}
+
 func (d *dashboard) render() {
+	d.runLiveClock(ui.Current())
 	d.Header("navOverview", nil, func() {
 		d.catalogButton()
 		d.composerButton()
@@ -293,7 +326,10 @@ func (d *dashboard) receiveSessions(rows []model.ActiveSessionNodeState) {
 			exits = append(exits, liveRecord(row, start, d.Lang))
 			continue
 		}
-		if start == 0 {
+		if row.StartedAtMs > 0 {
+			start = row.StartedAtMs
+			d.starts[row.RequestID] = start
+		} else if start == 0 {
 			start = now - int64(row.ElapsedSeconds)*1000
 			if row.ActionStartedAtMs > 0 && (model.IsLocalExecutionActionKind(row.ActionKind) || row.ActionStartedAtMs < start) {
 				start = row.ActionStartedAtMs
@@ -301,7 +337,7 @@ func (d *dashboard) receiveSessions(rows []model.ActiveSessionNodeState) {
 			d.starts[row.RequestID] = start
 		}
 		r := liveRecord(row, start, d.Lang)
-		if elapsed := now - start; elapsed > r.duration && elapsed < r.duration+1000 {
+		if elapsed := now - start; elapsed > r.duration && (row.StartedAtMs > 0 || elapsed < r.duration+1000) {
 			r.duration = elapsed
 		}
 		next = append(next, r)
