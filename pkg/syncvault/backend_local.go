@@ -140,7 +140,7 @@ func (b *LocalBackend) Get(ctx context.Context, key string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(target)
+	data, err := ReadLocalFile(target)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, ErrNotFound

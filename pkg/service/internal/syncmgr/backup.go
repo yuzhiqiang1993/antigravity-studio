@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -156,7 +155,7 @@ func (s *Coordinator) readBackup(filePath, passphrase string, useVault bool) (*s
 	if filePath == "" {
 		return nil, nil, false, errors.New("请先选择备份文件")
 	}
-	raw, err := os.ReadFile(filePath)
+	raw, err := syncvault.ReadLocalFile(filePath)
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("读取备份文件失败: %w", err)
 	}
