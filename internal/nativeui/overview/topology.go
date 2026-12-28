@@ -301,9 +301,17 @@ func (d *dashboard) targetFooter(item *ui.Store[target], official bool) {
 		})).Tooltip(func() string { return item.Get().current.rate }).Children(func() {
 		kit.Icon("clock", 11).Style(s.TextColor(s.Palette.TextMuted))
 		ui.Text(func() string {
+			rows := item.Get().rows
+			var nowMs int64
+			for _, r := range rows {
+				if r.live {
+					nowMs = d.clock.Get()
+					break
+				}
+			}
 			var duration int64
-			for _, r := range item.Get().rows {
-				duration = max(duration, r.duration)
+			for _, r := range rows {
+				duration = max(duration, r.liveDuration(nowMs))
 			}
 			return strings.ReplaceAll(elapsed(duration), " ", "")
 		})

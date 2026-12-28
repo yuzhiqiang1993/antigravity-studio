@@ -182,7 +182,14 @@ func (d *dashboard) historyRows(rows *ui.Memo[[]record], v listView, size ui.Rea
 			e.Metrics = kit.LogMetrics{}
 			return e
 		})
-		metrics := ui.NewMemo(func() kit.LogMetrics { return d.logMetrics(item.Get()) })
+		metrics := ui.NewMemo(func() kit.LogMetrics {
+			r := item.Get()
+			m := d.logMetrics(r)
+			if r.live {
+				m.Duration = r.liveDuration(d.clock.Get())
+			}
+			return m
+		})
 		id := item.Peek().id
 		button := ui.ButtonBase().Label(func() string {
 			e := entry.Get()

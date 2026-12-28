@@ -27,6 +27,7 @@ type record struct {
 	requested, upstream, response, action, kind, status, issue string
 	official, subagent, live, failed                           bool
 	at, duration, ttft, firstText, generation, context, total  int64
+	liveAnchor                                                 int64
 	contextLimit                                               int64
 	input, output, read, write, reasoning, retries, code       int
 	rate                                                       string
@@ -51,6 +52,9 @@ func liveRecord(row model.ActiveSessionNodeState, at int64, lang string) record 
 	}
 	if row.IsRetiring {
 		r.alpha = min(1, float32(row.ExitAlpha))
+		r.live = false
+	} else {
+		r.liveAnchor = at
 	}
 	if !row.IsOfficial && r.provider == "" && !strings.Contains(row.AccountEmail, "@") {
 		r.provider = row.AccountEmail
@@ -288,6 +292,13 @@ func (r record) color() s.Color {
 	}
 }
 
+func (r record) liveDuration(nowMs int64) int64 {
+	if !r.live || r.liveAnchor <= 0 || nowMs <= r.liveAnchor {
+		return r.duration
+	}
+	return max(r.duration, nowMs-r.liveAnchor)
+}
+
 func (r record) clock() string {
 	if r.at <= 0 {
 		return "—"
@@ -311,13 +322,4 @@ func firstTime(ms int64) string {
 		return "—"
 	}
 	return fmt.Sprintf("%d ms", ms)
-}
-func tokens(n int64) string {
-	if n < 0 {
-		return "—"
-	}
-	if n >= 1000 {
-		return fmt.Sprintf("%.1fk", float64(n)/1000)
-	}
-	return fmt.Sprint(n)
 }
