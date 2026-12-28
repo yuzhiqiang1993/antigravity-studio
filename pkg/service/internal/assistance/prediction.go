@@ -2,14 +2,12 @@ package assistance
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auxiliary"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sessions"
 )
 
 func (g *OptimizeGuard) beginPrediction(key string, cancel context.CancelFunc) bool {
@@ -32,9 +30,12 @@ func (g *OptimizeGuard) beginPrediction(key string, cancel context.CancelFunc) b
 	return true
 }
 
-func (g *OptimizeGuard) finishPrediction(key string) {
+func (g *OptimizeGuard) finishPrediction(key string, completed bool) {
 	g.mu.Lock()
 	delete(g.predicting, key)
+	if !completed {
+		delete(g.predicted, key)
+	}
 	g.mu.Unlock()
 }
 
@@ -56,18 +57,11 @@ func containsHardPredictionSecret(text string) bool {
 		redactKnownKeyRe.MatchString(text)
 }
 
-func sanitizePredictionTurns(turns []sessions.PredictionTurn) ([]sessions.PredictionTurn, bool) {
-	out := make([]sessions.PredictionTurn, len(turns))
-	for i, turn := range turns {
-		if containsHardPredictionSecret(turn.User) || containsHardPredictionSecret(turn.Assistant) {
-			return nil, false
-		}
-		out[i] = sessions.PredictionTurn{
-			User:      redactOptimizeContext(turn.User),
-			Assistant: redactOptimizeContext(turn.Assistant),
-		}
+func sanitizePredictionText(text string) (string, bool) {
+	if containsHardPredictionSecret(text) {
+		return "", false
 	}
-	return out, true
+	return redactOptimizeContext(text), true
 }
 
 // PredictPrompt 只返回可展示的文字；pending 为 true 表示转录尚未落盘最终答复，可供调用方短暂补查。
@@ -84,7 +78,8 @@ func (s *Service) PredictPrompt(ctx context.Context, id string, sinceMs int64) (
 	if !s.Guard.beginPrediction(history.Key, cancel) {
 		return "", false
 	}
-	defer s.Guard.finishPrediction(history.Key)
+	completed := false
+	defer func() { s.Guard.finishPrediction(history.Key, completed) }()
 	cfg := s.readConfig()
 	if cfg.ComposerHUD.DisablePromptPrediction || ctx.Err() != nil {
 		return "", false
@@ -94,27 +89,31 @@ func (s *Service) PredictPrompt(ctx context.Context, id string, sinceMs int64) (
 	if err != nil {
 		return "", false
 	}
-	safeTurns, ok := sanitizePredictionTurns(history.Turns)
-	if !ok {
+	input, ok := history.FormatSafePromptInput(sanitizePredictionText)
+	if !ok || ctx.Err() != nil || !history.Current() {
 		return "", false
 	}
-	input, err := json.Marshal(safeTurns)
-	if err != nil || ctx.Err() != nil || !history.Current() {
+	text, succeeded := s.generatePrediction(ctx, id, opt, cfg.Language, input)
+	if !succeeded || ctx.Err() != nil || !history.Current() {
 		return "", false
 	}
-	text := s.generatePrediction(ctx, id, opt, cfg.Language, string(input))
-	if ctx.Err() != nil || !history.Current() || redactOptimizeContext(text) != text {
+	completed = true
+	if redactOptimizeContext(text) != text {
 		return "", false
 	}
-	return text, false
+	return auxiliary.FilterPrediction(text, auxiliary.PredictionFilterContext{
+		LastUser:         history.LastUser,
+		AlreadyCommitted: history.HasCommit,
+		AlreadyPushed:    history.HasPush,
+	}), false
 }
 
-func (s *Service) generatePrediction(ctx context.Context, id string, opt model.TitleModelOption, lang, input string) string {
+func (s *Service) generatePrediction(ctx context.Context, id string, opt model.TitleModelOption, lang, input string) (string, bool) {
 	client, operation := promptOptimizeClientSource(ctx), uuid.NewString()
 	exec := s.prepareExecution(ctx, opt.ID, id, client, operation, "", opt.GroupName == "BYOK")
 	defer func() { s.releaseReservation(takeReservation(exec.Decision)) }()
 	if ctx.Err() != nil || exec.missingAccountCause() != nil {
-		return ""
+		return "", false
 	}
 	text, err := auxiliary.PredictPrompt(ctx, auxiliary.AuxiliaryTextRequest{
 		ModelID: opt.ID, UserInput: input, ConversationID: id, Language: lang,
@@ -131,7 +130,7 @@ func (s *Service) generatePrediction(ctx context.Context, id string, opt model.T
 		},
 	})
 	if err != nil {
-		return ""
+		return "", false
 	}
-	return text
+	return text, true
 }

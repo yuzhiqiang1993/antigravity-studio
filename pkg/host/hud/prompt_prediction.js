@@ -1,14 +1,73 @@
+  var PREDICTION_SEND_COOLDOWN_MS = 600;
+  var PREDICTION_PENDING_TTL_MS = 300000;
+  var PREDICTION_NEW_CHAT_TTL_MS = 15000;
+  var PREDICTION_INITIAL_DEBOUNCE_MS = 320;
+  var PREDICTION_RETRY_DELAYS_MS = [450, 700, 1000, 1300, 1600];
+  var PREDICTION_MAP_LIMIT = 32;
+
   // enabled: null=未收到开关, true=开启, false=关闭；
-  // running 记录本轮运行起点；inflight 记录防抖/请求中；cached 保存本轮已生成的候选以便清空后复显；view 为当前灰字浮层。
+  // pendingByConv 跨切会话保留待预测轮次；turnSigByConv 记录各会话基线轮次签名以捕获漏掉 streaming 帧的快答；
+  // inflight 记录防抖/请求中；cached 保存本轮已生成的候选以便清空后复显；view 为当前灰字浮层。
   var prediction = {
     enabled: null,
-    running: null,
+    pendingByConv: new Map(),
+    turnSigByConv: new Map(),
     inflight: null,
     cached: null,
     view: null,
     composing: false,
-    lastSendAt: 0
+    lastSendAt: 0,
+    pendingNewChatAt: 0,
+    cooldownTimer: null
   };
+
+  function setBoundedPredictionEntry(map, key, value) {
+    if (!map || !key) return;
+    if (map.has(key)) map.delete(key);
+    map.set(key, value);
+    while (map.size > PREDICTION_MAP_LIMIT) {
+      var oldest = map.keys().next().value;
+      if (oldest === undefined) break;
+      map.delete(oldest);
+    }
+  }
+
+  function clearPredictionCooldownTimer() {
+    if (prediction.cooldownTimer) {
+      clearTimeout(prediction.cooldownTimer);
+      prediction.cooldownTimer = null;
+    }
+  }
+
+  function armPendingPrediction(conv, sinceMs) {
+    if (!conv || prediction.enabled === false) return;
+    var now = Date.now();
+    var existing = prediction.pendingByConv.get(conv);
+    if (existing) {
+      existing.armedAt = now;
+      if (existing.since <= 0 && sinceMs > 0) existing.since = sinceMs;
+      return;
+    }
+    setBoundedPredictionEntry(prediction.pendingByConv, conv, { since: sinceMs > 0 ? sinceMs : 0, armedAt: now });
+  }
+
+  function getActivePendingPrediction(conv) {
+    if (!conv) return null;
+    var entry = prediction.pendingByConv.get(conv);
+    if (!entry) return null;
+    if (Date.now() - entry.armedAt > PREDICTION_PENDING_TTL_MS) {
+      prediction.pendingByConv.delete(conv);
+      return null;
+    }
+    return entry;
+  }
+
+  function notePredictionHostRunning(conv) {
+    if (!conv || prediction.enabled === false) return;
+    cancelPredictionInflight();
+    clearPredictionCache();
+    armPendingPrediction(conv, Date.now());
+  }
 
   function syncPredictionPreference(data) {
     if (!data) {
@@ -19,20 +78,11 @@
     }
     prediction.enabled = Boolean(pick(data, "prediction_enabled", "predictionEnabled"));
     if (!prediction.enabled) {
-      resetPrediction();
+      resetPrediction(true);
       return;
     }
     syncCachedPredictionDisplay();
-  }
-
-  function hidePredictionGhost() {
-    var v = prediction.view;
-    if (!v) return;
-    prediction.view = null;
-    if (v.resize) v.resize.disconnect();
-    if (v.ghost && v.ghost.parentNode) v.ghost.parentNode.removeChild(v.ghost);
-    if (v.placeholder) v.placeholder.removeAttribute("data-studio-placeholder");
-    if (v.input) v.input.removeAttribute("data-studio-predicting");
+    tryTriggerPendingPrediction(state.lastConversationId);
   }
 
   function cancelPredictionInflight() {
@@ -57,22 +107,49 @@
     hidePredictionGhost();
   }
 
-  function resetPrediction() {
-    prediction.running = null;
+  function resetPrediction(clearAll) {
     prediction.composing = false;
+    clearPredictionCooldownTimer();
     cancelPredictionInflight();
     clearPredictionCache();
+    if (clearAll) {
+      prediction.pendingByConv.clear();
+      prediction.turnSigByConv.clear();
+      prediction.pendingNewChatAt = 0;
+    }
+  }
+
+  function onPredictionConversationSwitch(nextConv) {
+    resetPrediction(false);
+    var conv = sanitizeConvId(nextConv || "");
+    if (!conv) return;
+    if (prediction.pendingNewChatAt > 0 && Date.now() - prediction.pendingNewChatAt <= PREDICTION_NEW_CHAT_TTL_MS) {
+      armPendingPrediction(conv, prediction.pendingNewChatAt);
+      prediction.pendingNewChatAt = 0;
+    }
   }
 
   function dismissPredictionByUser() {
+    clearPredictionCooldownTimer();
+    if (state.lastConversationId) {
+      prediction.pendingByConv.delete(state.lastConversationId);
+    }
     cancelPredictionInflight();
     clearPredictionCache();
   }
 
   function notePredictionSend() {
-    prediction.lastSendAt = Date.now();
+    var now = Date.now();
+    prediction.lastSendAt = now;
+    clearPredictionCooldownTimer();
     cancelPredictionInflight();
     clearPredictionCache();
+    var conv = sanitizeConvId(detectConversationId(state.observedFooter) || state.lastConversationId || "");
+    if (!conv) {
+      prediction.pendingNewChatAt = now;
+    } else {
+      prediction.pendingByConv.delete(conv);
+    }
   }
 
   function isPredictionSendButton(btn) {
@@ -82,108 +159,14 @@
     return /(?:send|submit|发送|傳送)/i.test(hint);
   }
 
-  function isPredictionGhostNode(node) {
-    return Boolean(node && prediction.view && prediction.view.ghost && prediction.view.ghost.contains(node));
-  }
-
-  function hasQueuedMessagesInFiber(anchor) {
-    if (!anchor || typeof Object.keys !== "function") return false;
-    try {
-      var keys = Object.keys(anchor);
-      var fiberKey = "";
-      for (var i = 0; i < keys.length; i += 1) {
-        if (keys[i].indexOf("__reactFiber$") === 0 || keys[i].indexOf("__reactInternalInstance$") === 0) {
-          fiberKey = keys[i];
-          break;
-        }
-      }
-      if (!fiberKey) return false;
-      var cur = anchor[fiberKey];
-      var propsKeys = ["queuedMessages", "queuedUserMessages", "messageQueue", "pendingMessages", "pendingUserMessages"];
-      for (var depth = 0; cur && depth < 18; depth += 1, cur = cur.return) {
-        var sources = [cur.memoizedProps, cur.pendingProps];
-        for (var s = 0; s < sources.length; s += 1) {
-          var obj = sources[s];
-          if (!obj || typeof obj !== "object") continue;
-          if (typeof obj.queuedCount === "number" && obj.queuedCount > 0) return true;
-          for (var k = 0; k < propsKeys.length; k += 1) {
-            var val = obj[propsKeys[k]];
-            if (Array.isArray(val) && val.length > 0) return true;
-          }
-        }
-      }
-    } catch (_) { /* 忽略 Fiber 读取异常 */ }
-    return false;
+  function isWithinPredictionSendCooldown() {
+    if (!(prediction.lastSendAt > 0)) return false;
+    var elapsed = Date.now() - prediction.lastSendAt;
+    return elapsed >= 0 && elapsed < PREDICTION_SEND_COOLDOWN_MS;
   }
 
   function hasQueuedComposerMessages(card) {
-    if (prediction.lastSendAt > 0 && Date.now() - prediction.lastSendAt < 1200) return true;
-    if (!card) return false;
-    if (hasQueuedMessagesInFiber(card)) return true;
-    var scope = (typeof card.closest === "function" && card.closest('[data-testid="conversation-view"]')) || card.parentElement || card;
-    if (!scope || typeof scope.querySelectorAll !== "function") return false;
-    try {
-      var nodes = scope.querySelectorAll('[data-testid*="queue"], [data-testid*="queued"], [data-testid*="pending-message"], [aria-label*="queued"], [aria-label*="Queued"], [aria-label*="排队"]');
-      for (var i = 0; i < nodes.length; i += 1) {
-        var n = nodes[i];
-        if (!n || (state.hudEl && state.hudEl.contains(n)) || (state.topEl && state.topEl.contains(n)) || isPredictionGhostNode(n)) continue;
-        if (isVisibleHostNode(n) && String(n.textContent || "").trim() !== "") return true;
-      }
-    } catch (_) { /* 忽略宿主选择器异常 */ }
-    return false;
-  }
-
-  function hasVisibleNativeGhostText(card) {
-    if (!card || typeof card.querySelectorAll !== "function") return false;
-    try {
-      var nodes = card.querySelectorAll('[data-ghost-text], [data-testid="ghost-text"]');
-      for (var i = 0; i < nodes.length; i += 1) {
-        var n = nodes[i];
-        if (!n || isPredictionGhostNode(n)) continue;
-        if (isVisibleHostNode(n) && String(n.textContent || "").replace(/[\u200B\uFEFF]/g, "").trim() !== "") return true;
-      }
-    } catch (_) { /* 忽略探测异常 */ }
-    return false;
-  }
-
-  function isLexicalEditorBlank(editor) {
-    if (typeof editor.isComposing === "function" && editor.isComposing()) return false;
-    var snapshot = editor.getEditorState();
-    if (!snapshot) return false;
-    if (snapshot._nodeMap && typeof snapshot._nodeMap.values === "function") {
-      for (var node of snapshot._nodeMap.values()) {
-        if (!node || typeof node.getType !== "function") return false;
-        var nt = String(node.getType() || "");
-        if (nt === "root" || nt === "paragraph" || nt === "linebreak" || nt === "artificial") continue;
-        if (nt === "text" || nt === "ghost-text") {
-          var raw = typeof node.__text === "string" ? node.__text : (typeof node.getTextContent === "function" ? node.getTextContent() : "");
-          if (String(raw || "").replace(/[\u200B\uFEFF]/g, "").trim() !== "") return false;
-          continue;
-        }
-        return false;
-      }
-      return true;
-    }
-    if (typeof snapshot.toJSON !== "function") return false;
-    var root = snapshot.toJSON().root;
-    return Boolean(root && root.children && root.children.every(function (block) {
-      return block.type === "paragraph" && block.children && block.children.every(function (child) {
-        if (child.type === "linebreak" || child.type === "artificial") return true;
-        return (child.type === "text" || child.type === "ghost-text") && !String(child.text || "").replace(/[\u200B\uFEFF]/g, "").trim();
-      });
-    }));
-  }
-
-  function predictionInputEmpty(input, card) {
-    if (!input || !input.isConnected || !card || !card.contains(input) || input.disabled || input.readOnly ||
-        input.getAttribute("aria-disabled") === "true" || prediction.composing || !isVisibleHostNode(input) ||
-        hasComposerInputText(input)) return false;
-    // 预测仅避让真实媒体、引用芯片与可见非空原生灰字，不误伤工具栏图标或空占位节点。
-    if (hasMediaDescendant(input) || input.querySelector('[data-lexical-decorator], [contenteditable="false"], [data-skill], [data-mention]') ||
-        card.querySelector('[data-attachment-type], [data-testid*="attachment-chip"], [data-testid*="attachment-preview"]') ||
-        hasVisibleNativeGhostText(card)) return false;
-    var editor = findLexicalEditor(input);
-    return editor ? isLexicalEditorBlank(editor) : true;
+    return isWithinPredictionSendCooldown() || hasHostQueuedMessages(card);
   }
 
   function resolvePredictionStatus(perfData) {
@@ -220,6 +203,7 @@
     }
     if (prediction.view && prediction.view.input === input && prediction.view.text === cached.text &&
         prediction.view.ghost && prediction.view.ghost.isConnected) {
+      syncPredictionPlaceholders(prediction.view);
       positionPrediction();
       return;
     }
@@ -236,35 +220,108 @@
     }
     if (prediction.cached) {
       syncCachedPredictionDisplay();
+    } else if (state.lastConversationId && prediction.pendingByConv.has(state.lastConversationId)) {
+      tryTriggerPendingPrediction(state.lastConversationId);
     }
   }
 
+  function extractPredictionTurnSig(view) {
+    if (!view) return "";
+    var perf = view.perfData;
+    var ctx = view.ctxData;
+    var parts = [];
+    if (perf) {
+      var logId = String(pick(perf, "log_id", "logId") || "").trim();
+      var ts = numVal(pick(perf, "timestamp"), 0);
+      var steps = numVal(pick(perf, "session_steps_count", "sessionStepsCount"), 0);
+      var reqs = numVal(pick(perf, "session_request_count", "sessionRequestCount"), 0);
+      if (logId) parts.push("l:" + logId);
+      if (ts > 0) parts.push("t:" + ts);
+      if (steps > 0) parts.push("s:" + steps);
+      if (reqs > 0) parts.push("r:" + reqs);
+    }
+    if (ctx) {
+      var ctxSteps = numVal(pick(ctx, "steps_count", "stepsCount"), 0);
+      if (ctxSteps > 0) parts.push("c:" + ctxSteps);
+    }
+    return parts.join("|");
+  }
+
+  function schedulePredictionCooldownRecheck(conv) {
+    if (prediction.cooldownTimer || state.unmounted || !conv) return;
+    var remain = Math.max(40, PREDICTION_SEND_COOLDOWN_MS - (Date.now() - prediction.lastSendAt) + 20);
+    prediction.cooldownTimer = setTimeout(function () {
+      prediction.cooldownTimer = null;
+      if (!state.unmounted) tryTriggerPendingPrediction(conv);
+    }, remain);
+  }
+
+  function tryTriggerPendingPrediction(conv) {
+    if (state.unmounted || prediction.enabled !== true || !conv) return false;
+    var pending = getActivePendingPrediction(conv);
+    if (!pending) return false;
+    if (prediction.inflight && prediction.inflight.conv === conv) return true;
+    var card = findComposerCard(state.observedFooter);
+    if (hasHostQueuedMessages(card)) {
+      prediction.pendingByConv.delete(conv);
+      cancelPredictionInflight();
+      clearPredictionCache();
+      return false;
+    }
+    if (isWithinPredictionSendCooldown()) {
+      schedulePredictionCooldownRecheck(conv);
+      return false;
+    }
+    var input = findComposerInput(state.observedFooter);
+    if (!canDisplayPredictionForConv(conv, input)) return false;
+    startPredictionInflight(conv, pending.since, Date.now(), input);
+    return true;
+  }
+
   function syncPromptPrediction(view) {
-    if (prediction.enabled === false) return resetPrediction();
+    if (prediction.enabled === false) return resetPrediction(true);
     var conv = sanitizeConvId(pick(view.data, "conversation_id", "conversationId") || "");
-    if (!conv || conv !== state.lastConversationId) return resetPrediction();
+    if (!conv || conv !== state.lastConversationId) return resetPrediction(false);
     var status = resolvePredictionStatus(view.perfData);
     var isRunning = status === "streaming" || view.hostRunning || view.activeSubCount > 0;
     if (isRunning) {
       cancelPredictionInflight();
       clearPredictionCache();
-      if (!prediction.running || prediction.running.conv !== conv) prediction.running = { conv: conv, since: Date.now() };
+      armPendingPrediction(conv, Date.now());
       return;
     }
-    if (status !== "ok") return resetPrediction();
+    var turnSig = extractPredictionTurnSig(view);
+    if (status === "error" || status === "canceled") {
+      prediction.pendingByConv.delete(conv);
+      if (turnSig) setBoundedPredictionEntry(prediction.turnSigByConv, conv, turnSig);
+      resetPrediction(false);
+      return;
+    }
+    if (status !== "ok") {
+      // 尚未收到有效 perf 快照（如切会话后的 syncing 帧）时仅暂停展示，不销毁待预测状态。
+      cancelPredictionInflight();
+      hidePredictionGhost();
+      return;
+    }
+    if (turnSig) {
+      var prevSig = prediction.turnSigByConv.get(conv);
+      setBoundedPredictionEntry(prediction.turnSigByConv, conv, turnSig);
+      // 轮询间隙漏掉极短 streaming 帧时，依据轮次步数/请求签名推进补挂一次预测。
+      if (prevSig && prevSig !== turnSig && !prediction.pendingByConv.has(conv)) {
+        clearPredictionCache();
+        armPendingPrediction(conv, 0);
+      }
+    }
     var card = findComposerCard(state.observedFooter);
-    if (hasQueuedComposerMessages(card)) {
+    if (hasHostQueuedMessages(card)) {
+      prediction.pendingByConv.delete(conv);
       cancelPredictionInflight();
       clearPredictionCache();
       return;
     }
-    if (prediction.running && prediction.running.conv === conv) {
+    if (getActivePendingPrediction(conv)) {
       if (prediction.enabled !== true) return;
-      var run = prediction.running;
-      prediction.running = null;
-      var input = findComposerInput(state.observedFooter);
-      if (!canDisplayPredictionForConv(conv, input)) return;
-      startPredictionInflight(conv, run.since, Date.now(), input);
+      tryTriggerPendingPrediction(conv);
       return;
     }
     if (prediction.inflight && !canDisplayPredictionForConv(prediction.inflight.conv, prediction.inflight.input)) {
@@ -278,7 +335,7 @@
     var p = { conv: conv, since: since, ended: ended, input: input, timer: null, reqId: "", retries: 0 };
     prediction.inflight = p;
     // 跨过网关退场期及宿主启动本地工具的短暂空档。
-    p.timer = setTimeout(function () { requestPrediction(p); }, 450);
+    p.timer = setTimeout(function () { requestPrediction(p); }, PREDICTION_INITIAL_DEBOUNCE_MS);
   }
 
   function requestPrediction(p) {
@@ -289,13 +346,20 @@
       .then(function (res) {
         p.reqId = "";
         if (p !== prediction.inflight) return;
-        if (res && res.pending === true && p.retries < 2) {
-          p.retries += 1;
-          if (!canDisplayPredictionForConv(p.conv, p.input)) return cancelPredictionInflight();
-          p.timer = setTimeout(function () { requestPrediction(p); }, 800);
+        if (res && res.pending === true) {
+          if (p.retries < PREDICTION_RETRY_DELAYS_MS.length) {
+            var delay = PREDICTION_RETRY_DELAYS_MS[p.retries];
+            p.retries += 1;
+            if (!canDisplayPredictionForConv(p.conv, p.input)) return cancelPredictionInflight();
+            p.timer = setTimeout(function () { requestPrediction(p); }, delay);
+            return;
+          }
+          prediction.pendingByConv.delete(p.conv);
+          prediction.inflight = null;
           return;
         }
         prediction.inflight = null;
+        prediction.pendingByConv.delete(p.conv);
         var text = res && typeof res.text === "string" ? res.text.trim() : "";
         if (!text || state.unmounted || prediction.enabled !== true || p.conv !== state.lastConversationId || p.conv !== detectConversationId()) return;
         prediction.cached = { conv: p.conv, text: text };
@@ -304,61 +368,6 @@
       .catch(function () {
         if (p === prediction.inflight) prediction.inflight = null;
       });
-  }
-
-  function positionPrediction() {
-    var v = prediction.view;
-    if (!v || !v.ghost || !v.input || !v.input.isConnected) return;
-    var rect = v.input.getBoundingClientRect();
-    var parent = v.ghost.offsetParent || v.input.parentElement;
-    if (!parent) return;
-    var base = parent.getBoundingClientRect();
-    var css = window.getComputedStyle(v.input);
-    var left = (parseFloat(css.paddingLeft) || 0) + (v.input.clientLeft || 0);
-    var top = (parseFloat(css.paddingTop) || 0) + (v.input.clientTop || 0);
-    var style = v.ghost.style;
-    style.left = (rect.left - base.left + left + (parent.scrollLeft || 0) - (parent.clientLeft || 0)) + "px";
-    style.top = (rect.top - base.top + top + (parent.scrollTop || 0) - (parent.clientTop || 0)) + "px";
-    style.width = Math.max(0, rect.width - left - (parseFloat(css.paddingRight) || 0) - 4) + "px";
-    style.color = css.color;
-    style.fontFamily = css.fontFamily;
-    style.fontSize = css.fontSize;
-    style.fontWeight = css.fontWeight;
-    style.lineHeight = css.lineHeight;
-  }
-
-  function showPredictionGhost(conv, input, text) {
-    hidePredictionGhost();
-    var parent = input && input.parentElement;
-    if (!parent) return;
-    // 独立的兄弟节点不进入 Lexical 状态、宿主草稿、复制内容或撤销栈。
-    var ghost = el("div", "agy-studio-prediction");
-    var span = el("span");
-    span.textContent = text;
-    span.setAttribute("dir", "auto");
-    var tab = el("kbd");
-    tab.textContent = "Tab";
-    ghost.appendChild(span);
-    ghost.appendChild(tab);
-    ghost.setAttribute("role", "status");
-    ghost.setAttribute("aria-live", "polite");
-    var placeholder = parent.querySelector('[data-testid*="placeholder"], [class*="placeholder" i], [class*="pointer-events-none"]');
-    var hiddenPlaceholder = null;
-    if (placeholder && !placeholder.contains(input) && !input.contains(placeholder) &&
-        placeholder.textContent && window.getComputedStyle(placeholder).position === "absolute") {
-      hiddenPlaceholder = placeholder;
-      placeholder.setAttribute("data-studio-placeholder", "");
-    }
-    var view = { conv: conv, input: input, text: text, ghost: ghost, placeholder: hiddenPlaceholder, resize: null };
-    prediction.view = view;
-    input.setAttribute("data-studio-predicting", "");
-    parent.appendChild(ghost);
-    positionPrediction();
-    if (typeof ResizeObserver === "function") {
-      view.resize = new ResizeObserver(function () { positionPrediction(); });
-      view.resize.observe(input);
-      view.resize.observe(parent);
-    }
   }
 
   function onPredictionEdit(ev) {
@@ -373,7 +382,8 @@
     }
     if (ev.type === "compositionend") {
       prediction.composing = false;
-      syncCachedPredictionDisplay();
+      if (prediction.cached) syncCachedPredictionDisplay();
+      else tryTriggerPendingPrediction(state.lastConversationId);
       return;
     }
     if (ev.type === "beforeinput") {
@@ -385,7 +395,9 @@
       cancelPredictionInflight();
       hidePredictionGhost();
       setTimeout(function () {
-        if (!state.unmounted) syncCachedPredictionDisplay();
+        if (state.unmounted) return;
+        if (prediction.cached) syncCachedPredictionDisplay();
+        else tryTriggerPendingPrediction(state.lastConversationId);
       }, 0);
       return;
     }
@@ -394,14 +406,20 @@
       hidePredictionGhost();
       return;
     }
-    syncCachedPredictionDisplay();
+    if (prediction.cached) {
+      syncCachedPredictionDisplay();
+    } else {
+      tryTriggerPendingPrediction(state.lastConversationId);
+    }
   }
 
   function handlePredictionKey(ev) {
     var input = (prediction.view && prediction.view.input) || (prediction.inflight && prediction.inflight.input) || findComposerInput(state.observedFooter);
     if (!input || !ev.target || !input.contains(ev.target)) return false;
     if (ev.key === "Escape") {
-      if (prediction.view || prediction.inflight) dismissPredictionByUser();
+      if (prediction.view || prediction.inflight || (state.lastConversationId && prediction.pendingByConv.has(state.lastConversationId))) {
+        dismissPredictionByUser();
+      }
       return false;
     }
     if (ev.key === "Enter" && !ev.shiftKey && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.isComposing && ev.keyCode !== 229) {
@@ -417,11 +435,14 @@
       cancelPredictionInflight();
       hidePredictionGhost();
       setTimeout(function () {
-        if (!state.unmounted) syncCachedPredictionDisplay();
+        if (state.unmounted) return;
+        if (prediction.cached) syncCachedPredictionDisplay();
+        else tryTriggerPendingPrediction(state.lastConversationId);
       }, 0);
       return false;
     }
-    if (ev.key !== "Tab" || ev.repeat || ev.shiftKey || ev.altKey || ev.ctrlKey || ev.metaKey || ev.defaultPrevented) return false;
+    var isAcceptKey = ev.key === "Tab" || ev.key === "ArrowRight";
+    if (!isAcceptKey || ev.repeat || ev.shiftKey || ev.altKey || ev.ctrlKey || ev.metaKey || ev.defaultPrevented) return false;
     var v = prediction.view;
     if (!v || !v.ghost || !v.ghost.isConnected || !canDisplayPredictionForConv(v.conv, v.input) || state.openHudPopover ||
         document.querySelector('[role="listbox"] [aria-selected="true"], [role="menu"] [data-highlighted]')) {

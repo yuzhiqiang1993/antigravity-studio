@@ -122,14 +122,17 @@
     var curHostRunning = detectHostComposerRunning(footer);
     if (curHostRunning !== state.lastHostRunning) {
       state.lastHostRunning = curHostRunning;
+      if (curHostRunning && conv && typeof notePredictionHostRunning === "function") {
+        notePredictionHostRunning(conv);
+      }
       if (state.metrics) {
         scheduleRenderMetrics(state.metrics);
       }
-      if (conv && !isActivelyStreamingGateway()) {
-        scheduleLivePulse(curHostRunning ? 160 : 240);
-      } else if (conv && !curHostRunning && (state.octopus || prediction.enabled)) {
-        // 停止按钮先消失时立即核对末帧，避免等待流式快照过期。
+      if (conv && !curHostRunning && (state.octopus || prediction.enabled !== false)) {
+        // 停止按钮消失意味着宿主本轮刚结束，立即核对末帧并触发预测，避免等待轮询或流式快照过期。
         requestMetrics(true);
+      } else if (conv && !isActivelyStreamingGateway()) {
+        scheduleLivePulse(curHostRunning ? 160 : 240);
       }
     }
   }

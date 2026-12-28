@@ -213,3 +213,172 @@ test('出错、已取消、已有草稿、仅附件、非空原生提示和关�
     assert.equal(e.requests().length, 1);
   } finally { e.window.__studioHudUnmount(); }
 });
+
+test('宿主占位文字在多层容器、前置装饰层、Grid 叠放与异步重挂场景下均被隐藏且不误伤非重叠文案', async () => {
+  const rects = new WeakMap();
+  const styles = new WeakMap();
+  const e = await composer();
+  const origGetStyle = e.window.getComputedStyle;
+  e.window.getComputedStyle = (node) => styles.get(node) || origGetStyle(node);
+  const setBox = (node, rect, style = {}) => {
+    rects.set(node, rect);
+    node.getBoundingClientRect = () => rects.get(node);
+    styles.set(node, { backgroundColor: 'rgba(0, 0, 0, 0)', color: 'rgb(32, 33, 36)', ...style });
+  };
+  try {
+    // 构造多层容器：card -> editorShell(relative) -> [前置无字装饰层, scrollWrap -> input(含内部装饰), 外层 placeholder, 输入框上方提示条, 右侧按钮]
+    const editorShell = e.document.createElement('div');
+    const deco = e.document.createElement('div');
+    deco.className = 'pointer-events-none absolute inset-0';
+    const scrollWrap = e.document.createElement('div');
+    const innerDeco = e.document.createElement('span');
+    innerDeco.className = 'pointer-events-none';
+    e.input.appendChild(innerDeco);
+    const placeholder = e.document.createElement('div');
+    placeholder.className = 'custom-hint-overlay';
+    placeholder.textContent = 'Ask anything, @ to mention';
+    const aboveHint = e.document.createElement('div');
+    aboveHint.className = 'pointer-events-none';
+    aboveHint.textContent = '上方辅助提示';
+    const rightBtn = e.document.createElement('button');
+    rightBtn.textContent = '快捷';
+
+    e.card.removeChild(e.input);
+    e.input.isConnected = true;
+    innerDeco.isConnected = true;
+    scrollWrap.appendChild(e.input);
+    editorShell.appendChild(deco);
+    editorShell.appendChild(scrollWrap);
+    editorShell.appendChild(placeholder);
+    editorShell.appendChild(aboveHint);
+    editorShell.appendChild(rightBtn);
+    e.card.insertBefore(editorShell, e.footer);
+
+    setBox(editorShell, { left: 100, top: 560, width: 600, height: 80 }, { position: 'relative' });
+    setBox(scrollWrap, { left: 100, top: 590, width: 560, height: 40 }, { position: 'static' });
+    setBox(e.input, { left: 108, top: 594, width: 540, height: 32 }, { paddingLeft: '8px', paddingTop: '4px' });
+    setBox(deco, { left: 100, top: 560, width: 600, height: 80 }, { position: 'absolute', pointerEvents: 'none' });
+    setBox(placeholder, { left: 116, top: 598, width: 220, height: 20 }, { position: 'static', pointerEvents: 'none' });
+    setBox(aboveHint, { left: 108, top: 564, width: 120, height: 18 }, { position: 'absolute', pointerEvents: 'none' });
+    setBox(rightBtn, { left: 640, top: 596, width: 48, height: 24 }, { position: 'absolute' });
+    setBox(e.footer, { left: 100, top: 644, width: 600, height: 32 }, { position: 'static' });
+
+    e.push('streaming');
+    e.push('ok');
+    await settle();
+    await e.reply(e.requests()[0]);
+
+    assert.equal(e.ghost()?.parentNode, editorShell, 'ghost 应挂载到最近定位祖先而非 static 滚动壳');
+    assert.equal(placeholder.getAttribute('data-studio-placeholder'), '', '越过前置装饰层与多层包装后仍须隐藏宿主占位文字');
+    assert.equal(e.input.getAttribute('data-studio-predicting'), '');
+    assert.equal(aboveHint.getAttribute('data-studio-placeholder'), null, '不与输入区重叠的提示条不得被误隐藏');
+    assert.equal(rightBtn.getAttribute('data-studio-placeholder'), null, '交互按钮不得被误隐藏');
+
+    // 模拟输入文字后全删清空，且宿主占位节点在清空后才异步挂载（或轮播替换）
+    e.input.textContent = '临时内容';
+    e.document.dispatchEvent({ type: 'input', target: e.input });
+    assert.equal(e.ghost(), null);
+    assert.equal(placeholder.getAttribute('data-studio-placeholder'), null, '隐藏预测后须立即还原宿主占位属性');
+
+    editorShell.removeChild(placeholder);
+    e.input.textContent = '';
+    e.document.dispatchEvent({ type: 'input', target: e.input });
+    assert.equal(e.ghost()?.children[0].textContent, suggestion);
+
+    // React 异步重新挂载了一个新的无特殊类名占位节点（Grid 同格叠放）
+    const latePlaceholder = e.document.createElement('div');
+    latePlaceholder.textContent = '继续提问...';
+    scrollWrap.appendChild(latePlaceholder);
+    setBox(latePlaceholder, { left: 116, top: 598, width: 140, height: 20 }, { position: 'static' });
+    e.triggerMutations([{ target: scrollWrap, type: 'childList', addedNodes: [latePlaceholder], removedNodes: [] }]);
+    assert.equal(latePlaceholder.getAttribute('data-studio-placeholder'), '', '异步挂载的新占位节点须立即被隐藏');
+
+    // 隐藏或 Esc 清除后，所有残留标记与局部 observer 均须清理
+    e.key('Escape');
+    assert.equal(e.ghost(), null);
+    assert.equal(latePlaceholder.getAttribute('data-studio-placeholder'), null);
+    assert.equal(e.input.getAttribute('data-studio-predicting'), null);
+  } finally { e.window.__studioHudUnmount(); }
+  assert.ok(e.mutationObservers.every(obs => obs.targets.size === 0), '卸载后局部 placeholder observer 必须断开');
+});
+
+test('跨会话切回、轮次步数推进、发送极速结束与开关延迟回包均能补触发预测，支持右方向键采纳', async () => {
+  // 1. 跨会话切走再切回：A 运行中切去 B，切回 A 时已是 ok，立即补触发预测，且支持 ArrowRight 采纳
+  const e = await composer();
+  try {
+    const otherConv = '44444444-4444-4444-8444-444444444444';
+    e.push('streaming');
+    e.convView.setAttribute('data-cascade-id', otherConv);
+    e.window.history.pushState({}, '', '/');
+    const otherReq = e.bridgeCalls.findLast(c => c.action === 'get_metrics');
+    e.window.__studioOnBridgeReply(otherReq.reqId, {
+      conversation_id: otherConv, updated_at: 100, source_kind: 'gateway',
+      performance: { status: 'ok', session_steps_count: 2 }, prediction_enabled: true,
+    });
+    await Promise.resolve();
+    e.flushRAF();
+    await settle(380);
+    assert.equal(e.requests().length, 0, '切换到历史会话 B 不应触发预测');
+
+    e.convView.setAttribute('data-cascade-id', conversation);
+    e.window.history.pushState({}, '', '/');
+    const backReq = e.bridgeCalls.findLast(c => c.action === 'get_metrics');
+    e.window.__studioOnBridgeReply(backReq.reqId, {
+      conversation_id: conversation, updated_at: 200, source_kind: 'gateway',
+      performance: { status: 'ok', session_steps_count: 5, timestamp: 1700000005000 }, prediction_enabled: true,
+    });
+    await Promise.resolve();
+    e.flushRAF();
+    await settle(380);
+    assert.equal(e.requests().length, 1, '切回已完成会话 A 须自动补触发预测');
+    await e.reply(e.requests()[0], { text: '运行一下单测' });
+    assert.equal(e.ghost()?.children[0].textContent, '运行一下单测');
+    assert.equal(e.key('ArrowRight'), true, '空输入框显示预测时 ArrowRight 应采纳草稿');
+    assert.equal(e.input.textContent, '运行一下单测');
+    assert.equal(e.key('ArrowRight'), false, '输入框非空时 ArrowRight 不得被拦截');
+
+    // 2. 轮询间隙错过极短 streaming 帧：仅 ok 帧轮次步数推进即可触发新一轮预测
+    e.input.textContent = '';
+    e.document.dispatchEvent({ type: 'input', target: e.input });
+    e.window.__studioOnMetricsUpdate({
+      conversation_id: conversation, updated_at: 201, source_kind: 'gateway',
+      performance: { status: 'ok', session_steps_count: 8, timestamp: 1700000010000 },
+    });
+    e.flushRAF();
+    await settle(380);
+    assert.equal(e.requests().length, 2, '错过 streaming 帧时步数推进应兜底触发预测');
+    assert.equal(e.requests()[1].sinceMs, 0);
+    await e.reply(e.requests()[1], { text: '把改动提交吧' });
+    assert.equal(e.ghost()?.children[0].textContent, '把改动提交吧');
+  } finally { e.window.__studioHudUnmount(); }
+
+  // 3. 新建空白会话发首句后跳入新 convId，即使直接收到 ok 且开关延迟回包，也须触发一次预测
+  const freshConv = '55555555-5555-4555-8555-555555555555';
+  const fresh = createFakeDOMSandbox({ cascadeId: '' });
+  try {
+    fresh.input.textContent = '帮我排查一下预测触发时机';
+    fresh.document.dispatchEvent({ type: 'keydown', key: 'Enter', target: fresh.input, preventDefault() {}, stopPropagation() {} });
+    fresh.input.textContent = '';
+    fresh.convView.setAttribute('data-cascade-id', freshConv);
+    fresh.window.history.pushState({}, '', '/');
+    // 模拟 ok 推送早于 get_metrics(prediction_enabled=true) 到达
+    fresh.window.__studioOnMetricsUpdate({
+      conversation_id: freshConv, updated_at: 10, source_kind: 'gateway',
+      performance: { status: 'ok', session_steps_count: 2 },
+    });
+    fresh.flushRAF();
+    const metricsCall = fresh.bridgeCalls.findLast(c => c.action === 'get_metrics');
+    fresh.window.__studioOnBridgeReply(metricsCall.reqId, {
+      conversation_id: freshConv, updated_at: 11, source_kind: 'gateway',
+      performance: { status: 'ok', session_steps_count: 2 }, prediction_enabled: true,
+    });
+    await Promise.resolve();
+    fresh.flushRAF();
+    // 推进沙盒虚拟时钟跨过发送冷却(600ms)，并等待冷却复查与防抖(320ms)结束后自动补发
+    fresh.advanceTime(650);
+    await settle(1050);
+    const reqs = fresh.bridgeCalls.filter(c => c.action === 'predict_prompt');
+    assert.equal(reqs.length, 1, '新会话首轮极速结束且开关晚到后须自动补发预测');
+    assert.equal(reqs[0].conversationId, freshConv);
+  } finally { fresh.window.__studioHudUnmount(); }
+});
