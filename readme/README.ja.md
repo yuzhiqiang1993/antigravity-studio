@@ -1,27 +1,27 @@
 <div align="center">
 
-<img src="img/icon.png" alt="Antigravity Studio" width="88">
+<img src="../img/icon.png" alt="Antigravity Studio" width="88">
 
 # Antigravity Studio
 
 Antigravity 向けのデスクトップ用マルチアカウントルーティング・ローカルモデルプロキシです。ローカルで動作し、第三者の中継サーバーを使いません。
 
-[简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · **日本語** · [한국어](README.ko.md)<br>
+[English](../README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · **日本語** · [한국어](README.ko.md)<br>
 [Español](README.es.md) · [Português (Brasil)](README.pt-BR.md) · [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [Русский](README.ru.md)
 
 [![リリース](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![ダウンロード](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
-[![ライセンス](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
+[![ライセンス](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](../LICENSE)
 [![QQ グループ](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
 
-[AI かんたん導入](#ai-setup) · [デモ動画](#demo-video) · [機能](#features) · [テーマギャラリー](https://yuzhiqiang1993.github.io/antigravity-themes/) · [ダウンロード](#download) · [使い方](#usage) · [利用ガイド（中国語）](https://yuzhiqiang1993.github.io/antigravity-studio/) · [スクリーンショット](#screenshots) · [よくある質問](#faq) · [変更履歴](CHANGELOG.md)
+[AI かんたん導入](#ai-setup) · [デモ動画](#demo-video) · [機能](#features) · [テーマギャラリー](https://yuzhiqiang1993.github.io/antigravity-themes/) · [ダウンロード](#download) · [使い方](#usage) · [利用ガイド（中国語）](https://yuzhiqiang1993.github.io/antigravity-studio/) · [スクリーンショット](#screenshots) · [よくある質問](#faq) · [変更履歴](../CHANGELOG.md)
 
 </div>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="img/zh/overview-dark.png">
-    <img alt="Antigravity Studio のルーティングハブ画面" src="img/zh/overview.png" width="92%">
+    <source media="(prefers-color-scheme: dark)" srcset="../img/zh/overview-dark.png">
+    <img alt="Antigravity Studio のルーティングハブ画面" src="../img/zh/overview.png" width="92%">
   </picture>
 </p>
 
@@ -114,7 +114,7 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 
 ## 使い方
 
-> アカウントプール、BYOK、サブエージェントの振り分け、ネットワーク診断、トラブル解決の詳しい手順は、オンラインの[利用ガイド（中国語）](https://yuzhiqiang1993.github.io/antigravity-studio/)をご覧ください。リポジトリ内の [docs/README.md](docs/README.md) でも読めます。
+> アカウントプール、BYOK、サブエージェントの振り分け、ネットワーク診断、トラブル解決の詳しい手順は、オンラインの[利用ガイド（中国語）](https://yuzhiqiang1993.github.io/antigravity-studio/)をご覧ください。リポジトリ内の [docs/README.md](../docs/README.md) でも読めます。
 
 **3 ステップで開始**
 
@@ -150,10 +150,10 @@ Antigravity クライアント（App / IDE / CLI / VS Code 拡張機能）
 <details>
 <summary>ルーティングハブ、Composer HUD、システムトレイのポップオーバー</summary>
 
-![クライアントの Composer HUD](img/zh/composer_hud.png)
+![クライアントの Composer HUD](../img/zh/composer_hud.png)
 
 <p align="center">
-  <img src="img/zh/tray_popover.png" alt="システムトレイのポップオーバーと軽量モード" width="388">
+  <img src="../img/zh/tray_popover.png" alt="システムトレイのポップオーバーと軽量モード" width="388">
 </p>
 
 </details>
@@ -161,36 +161,36 @@ Antigravity クライアント（App / IDE / CLI / VS Code 拡張機能）
 <details>
 <summary>アカウントのクォータ、プール設定、クライアントのログインアカウント切り替え</summary>
 
-![アカウントのクォータとルーティング](img/zh/account_quota.png)
-![アカウントプール設定](img/zh/account_pool_relay.png)
-![クライアントのログインアカウント切り替え](img/zh/account_switch.png)
+![アカウントのクォータとルーティング](../img/zh/account_quota.png)
+![アカウントプール設定](../img/zh/account_pool_relay.png)
+![クライアントのログインアカウント切り替え](../img/zh/account_switch.png)
 
 </details>
 
 <details>
 <summary>モデル管理、プロバイダーのプリセット、サブエージェントの振り分け</summary>
 
-![モデル管理](img/zh/model_management.png)
-![プロバイダーのプリセット](img/zh/provider_presets.png)
-![サブエージェントの役割別ルーティング](img/zh/settings_subagent.png)
+![モデル管理](../img/zh/model_management.png)
+![プロバイダーのプリセット](../img/zh/provider_presets.png)
+![サブエージェントの役割別ルーティング](../img/zh/settings_subagent.png)
 
 </details>
 
 <details>
 <summary>クライアント横断のセッション管理と AI タイトル生成</summary>
 
-![クライアント横断のセッション管理](img/zh/session_management.png)
-![AI タイトル生成](img/zh/session_rename_ai.png)
+![クライアント横断のセッション管理](../img/zh/session_management.png)
+![AI タイトル生成](../img/zh/session_rename_ai.png)
 
 </details>
 
 <details>
 <summary>使用量統計、呼び出しログ、ネットワーク診断、設定</summary>
 
-![使用量統計](img/zh/usage_statistics.png)
-![呼び出しログ](img/zh/activity_logs.png)
-![ネットワーク診断](img/zh/health_doctor.png)
-![一般設定](img/zh/settings_general.png)
+![使用量統計](../img/zh/usage_statistics.png)
+![呼び出しログ](../img/zh/activity_logs.png)
+![ネットワーク診断](../img/zh/health_doctor.png)
+![一般設定](../img/zh/settings_general.png)
 
 </details>
 
@@ -255,5 +255,5 @@ Antigravity App の Composer HUD では次のメッセージの予測が既定�
 
 ## ライセンスと免責事項
 
-- **ライセンス**。[MIT License](LICENSE) を適用します。
+- **ライセンス**。[MIT License](../LICENSE) を適用します。
 - **免責事項**。Google または Antigravity の公式とは無関係な、独立した第三者のツールです。各プロバイダーの利用規約を守ってください。アカウントプールやアカウント別プロキシで、プロバイダーのアクセス権、クォータ、不正利用対策を回避することはできません。アカウント停止を防ぐこと、継続的に利用できること、リクエストが中断しないことは保証しません。重要なアカウントとデータはリスクを判断したうえでバックアップしてください。

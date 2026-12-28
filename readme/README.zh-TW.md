@@ -1,27 +1,27 @@
 <div align="center">
 
-<img src="img/icon.png" alt="Antigravity Studio" width="88">
+<img src="../img/icon.png" alt="Antigravity Studio" width="88">
 
 # Antigravity Studio
 
 為 Antigravity 打造的桌面多帳號調度與模型代理工具。完全在本機執行，沒有中繼伺服器。
 
-[简体中文](README.md) · **繁體中文** · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md)<br>
+[English](../README.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [日本語](README.ja.md) · [한국어](README.ko.md)<br>
 [Español](README.es.md) · [Português (Brasil)](README.pt-BR.md) · [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [Русский](README.ru.md)
 
 [![版本](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![下載次數](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
-[![授權條款](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
+[![授權條款](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](../LICENSE)
 [![QQ 社群](https://img.shields.io/badge/QQ%E7%BE%A4-613214996-12B7F5?style=flat-square)](#support)
 
-[AI 一鍵安裝](#ai-setup) · [功能示範](#demo-video) · [功能](#features) · [主題廣場](https://yuzhiqiang1993.github.io/antigravity-themes/) · [下載](#download) · [使用方式](#usage) · [使用指南](https://yuzhiqiang1993.github.io/antigravity-studio/) · [介面截圖](#screenshots) · [常見問題](#faq) · [更新紀錄](CHANGELOG.md)
+[AI 一鍵安裝](#ai-setup) · [功能示範](#demo-video) · [功能](#features) · [主題廣場](https://yuzhiqiang1993.github.io/antigravity-themes/) · [下載](#download) · [使用方式](#usage) · [使用指南](https://yuzhiqiang1993.github.io/antigravity-studio/) · [介面截圖](#screenshots) · [常見問題](#faq) · [更新紀錄](../CHANGELOG.md)
 
 </div>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="img/zh/overview-dark.png">
-    <img alt="Antigravity Studio 調度中樞預覽" src="img/zh/overview.png" width="92%">
+    <source media="(prefers-color-scheme: dark)" srcset="../img/zh/overview-dark.png">
+    <img alt="Antigravity Studio 調度中樞預覽" src="../img/zh/overview.png" width="92%">
   </picture>
 </p>
 
@@ -114,7 +114,7 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 
 ## 使用方式
 
-> 帳號池調度、BYOK 模型接入、子代理分流、網路診斷與疑難排解的完整步驟，請參閱線上 [《Antigravity Studio 使用指南》](https://yuzhiqiang1993.github.io/antigravity-studio/)，也可直接閱讀儲存庫中的 [docs/README.md](docs/README.md)。
+> 帳號池調度、BYOK 模型接入、子代理分流、網路診斷與疑難排解的完整步驟，請參閱線上 [《Antigravity Studio 使用指南》](https://yuzhiqiang1993.github.io/antigravity-studio/)，也可直接閱讀儲存庫中的 [docs/README.md](../docs/README.md)。
 
 **三個步驟開始使用**
 
@@ -149,10 +149,10 @@ Antigravity 用戶端 (App / IDE / CLI / VS Code 擴充功能)
 <details>
 <summary>調度中樞、Composer HUD 狀態列與系統匣</summary>
 
-![用戶端介面增強功能（Composer HUD）](img/zh/composer_hud.png)
+![用戶端介面增強功能（Composer HUD）](../img/zh/composer_hud.png)
 
 <p align="center">
-  <img src="img/zh/tray_popover.png" alt="系統匣彈出視窗與輕量模式" width="388">
+  <img src="../img/zh/tray_popover.png" alt="系統匣彈出視窗與輕量模式" width="388">
 </p>
 
 </details>
@@ -160,36 +160,36 @@ Antigravity 用戶端 (App / IDE / CLI / VS Code 擴充功能)
 <details>
 <summary>帳號額度、調度設定與用戶端帳號切換</summary>
 
-![帳號額度與調度策略](img/zh/account_quota.png)
-![帳號池調度設定](img/zh/account_pool_relay.png)
-![切換用戶端登入帳號](img/zh/account_switch.png)
+![帳號額度與調度策略](../img/zh/account_quota.png)
+![帳號池調度設定](../img/zh/account_pool_relay.png)
+![切換用戶端登入帳號](../img/zh/account_switch.png)
 
 </details>
 
 <details>
 <summary>模型管理、服務商預設與子代理路由</summary>
 
-![模型管理](img/zh/model_management.png)
-![服務商預設](img/zh/provider_presets.png)
-![依角色設定子代理路由](img/zh/settings_subagent.png)
+![模型管理](../img/zh/model_management.png)
+![服務商預設](../img/zh/provider_presets.png)
+![依角色設定子代理路由](../img/zh/settings_subagent.png)
 
 </details>
 
 <details>
 <summary>跨用戶端對話與 AI 產生標題</summary>
 
-![跨用戶端對話管理](img/zh/session_management.png)
-![AI 產生標題](img/zh/session_rename_ai.png)
+![跨用戶端對話管理](../img/zh/session_management.png)
+![AI 產生標題](../img/zh/session_rename_ai.png)
 
 </details>
 
 <details>
 <summary>用量統計、呼叫記錄、網路診斷與一般設定</summary>
 
-![用量統計](img/zh/usage_statistics.png)
-![呼叫記錄](img/zh/activity_logs.png)
-![網路診斷](img/zh/health_doctor.png)
-![一般設定](img/zh/settings_general.png)
+![用量統計](../img/zh/usage_statistics.png)
+![呼叫記錄](../img/zh/activity_logs.png)
+![網路診斷](../img/zh/health_doctor.png)
+![一般設定](../img/zh/settings_general.png)
 
 </details>
 
@@ -254,5 +254,5 @@ Antigravity App 的 Composer HUD 預設開啟「下一句預測」。回覆結�
 
 ## 授權條款與免責聲明
 
-- **授權條款** — [MIT License](LICENSE)。
+- **授權條款** — [MIT License](../LICENSE)。
 - **免責聲明** — 本工具由獨立第三方開發，與 Google 或 Antigravity 官方無關。請遵守各服務商的使用條款。多帳號調度與獨立出站代理無法繞過服務商的權限、額度及風險控管，也不保證帳號不被停權、服務持續可用或請求不中斷。請自行評估重要帳號與資料的使用風險，並做好備份。

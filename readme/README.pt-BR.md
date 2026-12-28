@@ -1,27 +1,27 @@
 <div align="center">
 
-<img src="img/icon.png" alt="Antigravity Studio" width="88">
+<img src="../img/icon.png" alt="Antigravity Studio" width="88">
 
 # Antigravity Studio
 
 Ferramenta de desktop para rotear várias contas e usar um proxy local de modelos no Antigravity. Funciona no seu computador, sem servidor intermediário.
 
-[简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [日本語](README.ja.md) · [한국어](README.ko.md)<br>
+[English](../README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md)<br>
 [Español](README.es.md) · **Português (Brasil)** · [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [Русский](README.ru.md)
 
 [![Versão](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
-[![Licença](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
+[![Licença](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](../LICENSE)
 [![Grupo no QQ](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
 
-[Instalação com IA](#ai-setup) · [Vídeo de demonstração](#demo-video) · [Recursos](#features) · [Temas](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Download](#download) · [Como usar](#usage) · [Guia de uso em chinês](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Capturas de tela](#screenshots) · [Perguntas frequentes](#faq) · [Notas de versão](CHANGELOG.md)
+[Instalação com IA](#ai-setup) · [Vídeo de demonstração](#demo-video) · [Recursos](#features) · [Temas](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Download](#download) · [Como usar](#usage) · [Guia de uso em chinês](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Capturas de tela](#screenshots) · [Perguntas frequentes](#faq) · [Notas de versão](../CHANGELOG.md)
 
 </div>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="img/zh/overview-dark.png">
-    <img alt="Prévia da central do Antigravity Studio" src="img/zh/overview.png" width="92%">
+    <source media="(prefers-color-scheme: dark)" srcset="../img/zh/overview-dark.png">
+    <img alt="Prévia da central do Antigravity Studio" src="../img/zh/overview.png" width="92%">
   </picture>
 </p>
 
@@ -114,7 +114,7 @@ Quando a bandeja do sistema está disponível, o Studio continua em segundo plan
 
 ## Como usar
 
-> O [guia de uso on-line em chinês](https://yuzhiqiang1993.github.io/antigravity-studio/) explica o roteamento de contas, BYOK, subagentes, diagnóstico de rede e solução de problemas. Você também pode ler [docs/README.md](docs/README.md) no repositório.
+> O [guia de uso on-line em chinês](https://yuzhiqiang1993.github.io/antigravity-studio/) explica o roteamento de contas, BYOK, subagentes, diagnóstico de rede e solução de problemas. Você também pode ler [docs/README.md](../docs/README.md) no repositório.
 
 **Comece em três passos**
 
@@ -150,10 +150,10 @@ Clientes Antigravity (App / IDE / CLI / Extensão do VS Code)
 <details>
 <summary>Central de rotas, Composer HUD e painel da bandeja</summary>
 
-![Composer HUD do cliente](img/zh/composer_hud.png)
+![Composer HUD do cliente](../img/zh/composer_hud.png)
 
 <p align="center">
-  <img src="img/zh/tray_popover.png" alt="Painel da bandeja do sistema e Modo leve" width="388">
+  <img src="../img/zh/tray_popover.png" alt="Painel da bandeja do sistema e Modo leve" width="388">
 </p>
 
 </details>
@@ -161,36 +161,36 @@ Clientes Antigravity (App / IDE / CLI / Extensão do VS Code)
 <details>
 <summary>Cotas, configuração do grupo e troca de conta nos clientes</summary>
 
-![Cotas das contas e roteamento](img/zh/account_quota.png)
-![Configuração do grupo de contas](img/zh/account_pool_relay.png)
-![Troca da conta conectada no cliente](img/zh/account_switch.png)
+![Cotas das contas e roteamento](../img/zh/account_quota.png)
+![Configuração do grupo de contas](../img/zh/account_pool_relay.png)
+![Troca da conta conectada no cliente](../img/zh/account_switch.png)
 
 </details>
 
 <details>
 <summary>Modelos, predefinições de provedores e roteamento de subagentes</summary>
 
-![Gerenciamento de modelos](img/zh/model_management.png)
-![Predefinições de provedores](img/zh/provider_presets.png)
-![Roteamento de subagentes por função](img/zh/settings_subagent.png)
+![Gerenciamento de modelos](../img/zh/model_management.png)
+![Predefinições de provedores](../img/zh/provider_presets.png)
+![Roteamento de subagentes por função](../img/zh/settings_subagent.png)
 
 </details>
 
 <details>
 <summary>Sessões entre clientes e títulos gerados por IA</summary>
 
-![Gerenciamento de sessões entre clientes](img/zh/session_management.png)
-![Geração de títulos com IA](img/zh/session_rename_ai.png)
+![Gerenciamento de sessões entre clientes](../img/zh/session_management.png)
+![Geração de títulos com IA](../img/zh/session_rename_ai.png)
 
 </details>
 
 <details>
 <summary>Estatísticas de uso, registros de chamadas, diagnóstico de rede e configurações</summary>
 
-![Estatísticas de uso](img/zh/usage_statistics.png)
-![Registros de chamadas](img/zh/activity_logs.png)
-![Diagnóstico de rede](img/zh/health_doctor.png)
-![Configurações gerais](img/zh/settings_general.png)
+![Estatísticas de uso](../img/zh/usage_statistics.png)
+![Registros de chamadas](../img/zh/activity_logs.png)
+![Diagnóstico de rede](../img/zh/health_doctor.png)
+![Configurações gerais](../img/zh/settings_general.png)
 
 </details>
 
@@ -255,5 +255,5 @@ Se o Studio poupa seu tempo, deixe uma estrela no GitHub.
 
 ## Licença e aviso de responsabilidade
 
-- **Licença**. [Licença MIT](LICENSE).
+- **Licença**. [Licença MIT](../LICENSE).
 - **Responsabilidade**. Ferramenta independente de terceiros, sem vínculo com Google ou Antigravity. Respeite os termos de cada provedor. O grupo de contas e os proxies individuais estão sujeitos às permissões, cotas e controles de risco dos provedores. Não há garantia contra suspensão de contas, indisponibilidade ou interrupção das solicitações. Avalie os riscos e faça backup de contas e dados importantes.

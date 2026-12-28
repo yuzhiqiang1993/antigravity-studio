@@ -1,27 +1,27 @@
 <div align="center">
 
-<img src="img/icon.png" alt="Antigravity Studio" width="88">
+<img src="../img/icon.png" alt="Antigravity Studio" width="88">
 
 # Antigravity Studio
 
 Antigravity용 데스크톱 다중 계정 라우팅 및 로컬 모델 프록시 도구입니다. 중계 서버 없이 내 컴퓨터에서 실행됩니다.
 
-[简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [日本語](README.ja.md) · **한국어**<br>
+[English](../README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · **한국어**<br>
 [Español](README.es.md) · [Português (Brasil)](README.pt-BR.md) · [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [Русский](README.ru.md)
 
 [![최신 버전](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![다운로드](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
-[![라이선스](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
+[![라이선스](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](../LICENSE)
 [![QQ 그룹](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
 
-[AI 원클릭 설치](#ai-setup) · [기능 영상](#demo-video) · [주요 기능](#features) · [테마 갤러리](https://yuzhiqiang1993.github.io/antigravity-themes/) · [다운로드](#download) · [사용법](#usage) · [사용 설명서(중국어)](https://yuzhiqiang1993.github.io/antigravity-studio/) · [스크린샷](#screenshots) · [자주 묻는 질문](#faq) · [변경 내역](CHANGELOG.md)
+[AI 원클릭 설치](#ai-setup) · [기능 영상](#demo-video) · [주요 기능](#features) · [테마 갤러리](https://yuzhiqiang1993.github.io/antigravity-themes/) · [다운로드](#download) · [사용법](#usage) · [사용 설명서(중국어)](https://yuzhiqiang1993.github.io/antigravity-studio/) · [스크린샷](#screenshots) · [자주 묻는 질문](#faq) · [변경 내역](../CHANGELOG.md)
 
 </div>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="img/zh/overview-dark.png">
-    <img alt="Antigravity Studio 라우팅 허브 미리보기" src="img/zh/overview.png" width="92%">
+    <source media="(prefers-color-scheme: dark)" srcset="../img/zh/overview-dark.png">
+    <img alt="Antigravity Studio 라우팅 허브 미리보기" src="../img/zh/overview.png" width="92%">
   </picture>
 </p>
 
@@ -114,7 +114,7 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 
 ## 사용법
 
-> 계정 풀 라우팅, BYOK 설정, 하위 에이전트 라우팅, 네트워크 진단과 문제 해결에 관한 자세한 설명은 온라인 [사용 설명서(중국어)](https://yuzhiqiang1993.github.io/antigravity-studio/)에서 확인할 수 있습니다. 저장소의 [docs/README.md](docs/README.md)도 직접 읽을 수 있습니다.
+> 계정 풀 라우팅, BYOK 설정, 하위 에이전트 라우팅, 네트워크 진단과 문제 해결에 관한 자세한 설명은 온라인 [사용 설명서(중국어)](https://yuzhiqiang1993.github.io/antigravity-studio/)에서 확인할 수 있습니다. 저장소의 [docs/README.md](../docs/README.md)도 직접 읽을 수 있습니다.
 
 **세 단계로 시작하기**
 
@@ -149,10 +149,10 @@ Antigravity 클라이언트 (App / IDE / CLI / VS Code 확장)
 <details>
 <summary>라우팅 허브, Composer HUD, 시스템 트레이 팝오버</summary>
 
-![클라이언트 Composer HUD](img/zh/composer_hud.png)
+![클라이언트 Composer HUD](../img/zh/composer_hud.png)
 
 <p align="center">
-  <img src="img/zh/tray_popover.png" alt="시스템 트레이 팝오버와 경량 모드" width="388">
+  <img src="../img/zh/tray_popover.png" alt="시스템 트레이 팝오버와 경량 모드" width="388">
 </p>
 
 </details>
@@ -160,36 +160,36 @@ Antigravity 클라이언트 (App / IDE / CLI / VS Code 확장)
 <details>
 <summary>계정 할당량, 계정 풀 설정, 클라이언트 로그인 계정 전환</summary>
 
-![계정 할당량과 라우팅](img/zh/account_quota.png)
-![계정 풀 설정](img/zh/account_pool_relay.png)
-![클라이언트 로그인 계정 전환](img/zh/account_switch.png)
+![계정 할당량과 라우팅](../img/zh/account_quota.png)
+![계정 풀 설정](../img/zh/account_pool_relay.png)
+![클라이언트 로그인 계정 전환](../img/zh/account_switch.png)
 
 </details>
 
 <details>
 <summary>모델 관리, 제공업체 프리셋, 하위 에이전트 라우팅</summary>
 
-![모델 관리](img/zh/model_management.png)
-![제공업체 프리셋](img/zh/provider_presets.png)
-![역할별 하위 에이전트 라우팅](img/zh/settings_subagent.png)
+![모델 관리](../img/zh/model_management.png)
+![제공업체 프리셋](../img/zh/provider_presets.png)
+![역할별 하위 에이전트 라우팅](../img/zh/settings_subagent.png)
 
 </details>
 
 <details>
 <summary>클라이언트 통합 세션과 AI 제목 생성</summary>
 
-![클라이언트 통합 세션 관리](img/zh/session_management.png)
-![AI 제목 생성](img/zh/session_rename_ai.png)
+![클라이언트 통합 세션 관리](../img/zh/session_management.png)
+![AI 제목 생성](../img/zh/session_rename_ai.png)
 
 </details>
 
 <details>
 <summary>사용량 통계, 호출 로그, 네트워크 진단, 일반 설정</summary>
 
-![사용량 통계](img/zh/usage_statistics.png)
-![호출 로그](img/zh/activity_logs.png)
-![네트워크 진단](img/zh/health_doctor.png)
-![일반 설정](img/zh/settings_general.png)
+![사용량 통계](../img/zh/usage_statistics.png)
+![호출 로그](../img/zh/activity_logs.png)
+![네트워크 진단](../img/zh/health_doctor.png)
+![일반 설정](../img/zh/settings_general.png)
 
 </details>
 
@@ -254,5 +254,5 @@ Antigravity App의 Composer HUD에서는 다음 메시지 예측이 기본으로
 
 ## 라이선스와 면책 사항
 
-- **라이선스** [MIT License](LICENSE)를 따릅니다.
+- **라이선스** [MIT License](../LICENSE)를 따릅니다.
 - **면책 사항** Google 또는 Antigravity와 공식적인 관계가 없는 독립적인 타사 도구입니다. 각 제공업체의 이용약관을 준수하세요. 계정 풀과 계정별 프록시는 제공업체의 접근 규칙, 할당량, 위험 관리 정책을 우회하지 못합니다. 계정 정지 방지, 지속적인 가용성, 요청의 무중단 처리를 보장하지 않습니다. 중요한 계정과 데이터는 위험을 검토하고 백업하세요.
