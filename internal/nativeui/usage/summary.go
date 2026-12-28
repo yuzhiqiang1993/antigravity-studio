@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/i18n"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -93,28 +94,7 @@ func approx(lower bool) string {
 func (m currency) cost(usd float64, lower bool) string { return approx(lower) + m.format(usd) }
 
 func (d *dashboard) tokens(n int64) string {
-	if model.IsChineseLanguage(d.Lang) {
-		if n >= 10000 {
-			unit, divisor := "万", 1e4
-			if d.Lang == "zh-TW" {
-				unit = "萬"
-			}
-			if n >= 1e8 {
-				unit, divisor = "亿", 1e8
-				if d.Lang == "zh-TW" {
-					unit = "億"
-				}
-			}
-			return decimal(float64(n)/divisor, 2) + " " + unit
-		}
-	} else {
-		for i, size := range [...]int64{1e9, 1e6, 1e3} {
-			if n >= size {
-				return fixed(float64(n)/float64(size), [...]int{2, 1, 1}[i]) + [...]string{"B", "M", "K"}[i]
-			}
-		}
-	}
-	return strconv.FormatInt(n, 10)
+	return kit.FormatCompactTokens(d.Lang, n)
 }
 
 func (d *dashboard) count(n int64) string {

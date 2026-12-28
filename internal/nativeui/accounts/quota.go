@@ -31,7 +31,8 @@ func (v *page) windowValue(key activityKey, q *model.ModelQuotaInfo) string {
 	if live == nil || live.ObservedTokens <= 0 || live.ResetAtEpochSec != nil && *live.ResetAtEpochSec != resetAt(q) {
 		return ""
 	}
-	text := v.T("accountsQuotaLiveObserved", "tokens", fmt.Sprintf("%d tokens", live.ObservedTokens), "cost", fmt.Sprintf("$%.2f", live.ObservedCostUSD))
+	tokens := kit.FormatCompactTokens(v.Lang, live.ObservedTokens) + " " + v.T("usageWbLedgerColTokens")
+	text := v.T("accountsQuotaLiveObserved", "tokens", tokens, "cost", fmt.Sprintf("$%.2f", live.ObservedCostUSD))
 	if projected := live.ProjectedFullCostUSD; projected != nil && *projected > 0 {
 		text += v.T("accountsQuotaLiveProjectedSuffix", "cost", fmt.Sprintf("$%.2f", *projected))
 	}
