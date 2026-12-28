@@ -50,8 +50,8 @@ func shortURL(raw string) string {
 		return raw
 	}
 	path := []rune(u.EscapedPath())
-	if len(path) > 18 {
-		path = append(path[:18], '…')
+	if len(path) > 28 {
+		path = append(path[:28], '…')
 	}
 	if string(path) == "/" {
 		path = nil
@@ -63,9 +63,9 @@ func chevron(open *ui.Signal[bool]) {
 	kit.Icon("chevron-right", 13).Style(s.TextColor(s.Palette.TextMuted), s.When(open, s.Rotate(90)))
 }
 
-func (b *screen) urlBar() {
+func (b *screen) globalStrip() {
 	ui.Show(func() bool { return b.data.Get() != nil }, func() {
-		ui.Column().Style(sectionStyle, s.Padding(8, 12), s.Radius(12), s.Gap(10), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.28) })).Children(func() {
+		ui.Column().Style(stripStyle, s.Gap(8)).Children(func() {
 			// 收起保留草稿，取消才放弃。重新展开时若已保存的列表发生变化，采用新快照。
 			saved := b.data.Peek().LaunchURLs
 			draft := ui.NewSignalFunc(slices.Clone(saved), slices.Equal)
@@ -78,31 +78,71 @@ func (b *screen) urlBar() {
 				}
 				b.urls.Set(!b.urls.Peek())
 			}
-			ui.Row().Style(s.Gap(8)).Children(func() {
-				label := b.T("browserLaunchUrlsLabel")
-				ui.ButtonBase().Expanded(b.urls).Label(func() string { return fmt.Sprintf("%s (%d)", label, len(b.data.Get().LaunchURLs)) }).Tooltip(b.T("browserLaunchUrlsDesc")).OnClick(toggle).
-					Style(interactive, flex, s.Gap(8), s.Justify(s.Start)).Children(func() {
-					chevron(b.urls)
-					kit.Icon("globe", 13).Style(s.TextColor(kit.TitleColor))
-					ui.Text(label).Style(s.FontSize(12), s.FontWeight(s.Medium), s.SingleLine(true))
-					ui.Row().Style(flex, s.Gap(4), s.Wrap(true)).Children(func() {
-						ui.Dynamic(func() {
-							for _, raw := range b.data.Get().LaunchURLs {
-								text := b.urlLabel(raw)
-								tag(shortURL(text), 180).Tooltip(text)
-							}
-						})
-					})
-				})
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
 				ui.Dynamic(func() {
-					key := "browserLaunchUrlsEdit"
-					if b.urls.Get() {
-						key = "browserLaunchUrlsCollapse"
+					if e := b.data.Get(); e != nil {
+						b.defaultTargetSegment(e)
 					}
-					action(b.T(key), textAction, nil).Style(xs).OnClick(toggle)
 				})
+				vDivider()
+				b.launchURLsSegment(toggle)
 			})
 			ui.Show(b.urls, func() { b.urlEditor(saved, draft, input) })
+		})
+	})
+}
+
+func (b *screen) defaultTargetSegment(e *environment) {
+	name := b.targetName(e, e.DefaultTarget)
+	ui.Row().Style(s.Align(s.Center), s.Gap(5), s.MaxWidth(s.Fill)).Children(func() {
+		ui.Text(b.T("browserSettingsDefaultLabel")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true))
+		ui.ButtonBase().Label(b.T("browserSettingsDefaultLabel")).
+			Tooltip(join(b.T("browserSettingsDefaultLabel"), name, b.T("browserSettingsDefaultDesc"))).
+			Style(interactive, s.Height(24), s.Padding(0, 7), s.Gap(5), s.Radius(6), s.MaxWidth(220),
+				s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.50)), s.TextColor(s.Palette.Text),
+				s.When(!e.available(e.DefaultTarget), s.BorderColor(statusWarning.Alpha(.55))),
+				s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.BorderStrong))).
+			OnClick(func() { b.picker.Set(&pickRequest{}) }).Children(func() {
+			b.targetLabel(e, e.DefaultTarget)
+			kit.Icon("chevron-down", 11).Style(s.TextColor(s.Palette.TextMuted), s.When(func() bool { p := b.picker.Get(); return p != nil && p.accountID == "" }, s.Rotate(180)), s.When(motionAllowed, feedback))
+		})
+		tool(b.T("browserSettingsTestOpen"), 24, func() { kit.Icon("external-link", 12) }).
+			Style(s.Radius(6)).Disabled(b.busy).OnClick(func() { b.launch("", nil, "") })
+	})
+}
+
+func (b *screen) launchURLsSegment(toggle func()) {
+	label := b.T("browserLaunchUrlsLabel")
+	ui.Row().Style(s.Align(s.Center), s.Gap(6), flex, s.MinWidth(180)).Children(func() {
+		ui.ButtonBase().Expanded(b.urls).
+			Label(func() string { return fmt.Sprintf("%s (%d)", label, len(b.data.Get().LaunchURLs)) }).
+			Tooltip(b.T("browserLaunchUrlsDesc")).OnClick(toggle).
+			Style(interactive, flex, s.Height(24), s.Padding(0, 6), s.Gap(6), s.Radius(6), s.Justify(s.Start),
+				s.TextColor(s.Palette.Text), s.Hover(s.Background(quietHover))).Children(func() {
+			kit.Icon("globe", 12).Style(s.TextColor(s.Palette.TextMuted))
+			ui.Text(label).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true))
+			ui.Row().Style(flex, s.Gap(4), s.Align(s.Center), s.Overflow(s.Clip)).Children(func() {
+				ui.Dynamic(func() {
+					urls := b.data.Get().LaunchURLs
+					limit := min(3, len(urls))
+					for _, raw := range urls[:limit] {
+						text := b.urlLabel(raw)
+						tag(shortURL(text), 260).Tooltip(text)
+					}
+					if len(urls) > limit {
+						ui.Text(fmt.Sprintf("+%d", len(urls)-limit)).Style(mono, s.FontSize(10.5), s.NoShrink(true))
+					}
+				})
+			})
+		})
+		ui.Dynamic(func() {
+			key := "browserLaunchUrlsEdit"
+			if b.urls.Get() {
+				key = "browserLaunchUrlsCollapse"
+			}
+			action(b.T(key), textAction, func() {
+				kit.Icon("chevron-down", 11).Style(s.When(b.urls, s.Rotate(180)), s.When(motionAllowed, feedback))
+			}).Style(xs, s.Height(22), s.Padding(0, 6)).OnClick(toggle)
 		})
 	})
 }

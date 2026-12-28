@@ -54,6 +54,11 @@ func (f *profileForm) proxyPreview() browser.EffectiveProxyResolution {
 }
 
 func (f *profileForm) proxySettings() {
+	f.proxyFieldControl()
+	f.proxyManualRow()
+}
+
+func (f *profileForm) proxyFieldControl() {
 	ui.Column().Style(s.Gap(4)).Children(func() {
 		ui.Text(f.T("browserAccountSpecProxy")).Style(caption)
 		ui.Show(f.gecko, func() {
@@ -63,26 +68,16 @@ func (f *profileForm) proxySettings() {
 				kit.Muted(f.T("browserProxyModeSystem"))
 			}
 			warningRow(f.T("browserProxyGeckoHint"))
-		}, f.proxyPicker)
+		}, f.proxyPickerButton)
 	})
 }
 
-// 只根据保存的设置和本机候选展示状态，不发起网络探测。
-func (f *profileForm) proxyPicker() {
-	manual := ui.NewSignal(false)
+func (f *profileForm) proxyPickerButton() {
 	preview := ui.NewMemo(f.proxyPreview)
-	showManual := func() bool {
-		if f.mode.Get() != model.BrowserProxyModeCustom {
-			return false
-		}
-		res := preview.Get()
-		_, matched := browser.MatchLocalProxyHint(f.e.LocalProxyHints, res.Host, res.Port)
-		return manual.Get() || !matched
-	}
 	hasWarning := func() bool { return f.proxyWarning(preview.Get().Status) != "" }
-	ui.ButtonBase().Label(f.T("browserFormProxySectionModes")).Style(interactive, outlined, fieldStyle, s.Height(36), s.PaddingX(12), s.Gap(8),
+	ui.ButtonBase().Label(f.T("browserFormProxySectionModes")).Style(interactive, outlined, fieldStyle, s.Width(s.Fill), s.Height(36), s.PaddingX(12), s.Gap(8),
 		s.When(hasWarning, s.BorderColor(statusWarning.Alpha(.5)))).Children(func() {
-		ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(func() s.Color {
+		ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.NoShrink(true), s.Background(func() s.Color {
 			if hasWarning() {
 				return statusWarning
 			}
@@ -96,10 +91,12 @@ func (f *profileForm) proxyPicker() {
 			name := f.proxyMode(mode)
 			if res.ProxyURL != "" {
 				h, _ := browser.MatchLocalProxyHint(f.e.LocalProxyHints, res.Host, res.Port)
+				endpoint, proto := compactProxyEndpoint(res.ProxyURL)
+				display := join(proto, endpoint)
 				if mode == model.BrowserProxyModeCustom {
-					return f.visible(cmp.Or(h.Label, res.ProxyURL), name)
+					return f.visible(cmp.Or(h.Label, display), name)
 				}
-				return join(name, f.visible(res.ProxyURL, "•••"))
+				return join(name, f.visible(display, "•••"))
 			}
 			if !hasWarning() && mode != model.BrowserProxyModeSystem {
 				return join(name, f.T("browserFormProxyNotConfigured"))
@@ -107,22 +104,46 @@ func (f *profileForm) proxyPicker() {
 			return name
 		}).Style(flex, s.FontSize(12), s.FontWeight(s.Medium), s.SingleLine(true))
 		kit.Icon("chevron-down", 13).Style(s.TextColor(s.Palette.TextMuted))
-	}).PopoverMenuButton(func(menu *ui.Menu) { f.proxyMenu(menu, manual) }, menuOptions(320, 340, false))
+	}).PopoverMenuButton(func(menu *ui.Menu) { f.proxyMenu(menu, f.manualProxy()) }, menuOptions(320, 340, false))
+}
+
+func (f *profileForm) manualProxy() *ui.Signal[bool] {
+	if f.manualFlag == nil {
+		f.manualFlag = ui.NewSignal(false)
+	}
+	return f.manualFlag
+}
+
+// 只根据保存的设置和本机候选展示状态，不发起网络探测。
+func (f *profileForm) proxyManualRow() {
+	manual := f.manualProxy()
+	preview := ui.NewMemo(f.proxyPreview)
+	showManual := func() bool {
+		if f.gecko() || f.mode.Get() != model.BrowserProxyModeCustom {
+			return false
+		}
+		res := preview.Get()
+		_, matched := browser.MatchLocalProxyHint(f.e.LocalProxyHints, res.Host, res.Port)
+		return manual.Get() || !matched
+	}
 	ui.Show(showManual, func() {
-		ui.Row().Style(s.Gap(6), s.Wrap(true), s.PaddingTop(2)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Wrap(true), s.Padding(8, 10), s.Radius(10), s.Align(s.Center),
+			s.Background(tableSurface(.32)), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.42))).Children(func() {
 			protocols := []string{model.OutboundProxyProtocolHTTP, model.OutboundProxyProtocolSOCKS5}
 			selected := ui.NewSignal(max(0, slices.Index(protocols, f.protocol.Peek())))
 			labels := []string{"HTTP", "SOCKS5"}
 			seg := kit.Segmented(selected, labels...)
 			compactSegments(seg, labels, 32)
 			seg.Label(f.T("browserProxyModeCustom")).OnChange(func() { f.protocol.Set(protocols[selected.Peek()]) })
-			f.input(f.host, "browserProxyCustomHost", "browserProxyCustomHost").Style(flex, s.MinWidth(132))
-			f.input(f.port, "browserProxyCustomPort", "browserProxyCustomPort").Style(s.Width(76))
+			f.input(f.host, "browserProxyCustomHost", "browserProxyCustomHost").Style(flex, s.MinWidth(140), s.Height(32), s.Font("monospace"))
+			f.input(f.port, "browserProxyCustomPort", "browserProxyCustomPort").Style(s.Width(82), s.Height(32), s.Font("monospace"))
 		})
 	})
 	ui.Dynamic(func() {
-		if msg := f.proxyWarning(preview.Get().Status); msg != "" {
-			warningRow(msg)
+		if !f.gecko() {
+			if msg := f.proxyWarning(preview.Get().Status); msg != "" {
+				warningRow(msg)
+			}
 		}
 	})
 }

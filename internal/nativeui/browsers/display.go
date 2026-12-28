@@ -205,7 +205,8 @@ func matches(query string, fields ...string) bool {
 }
 
 func badge(label string, color s.Color) ui.Element {
-	return ui.Text(label).Style(s.SingleLine(true), s.FontSize(10), s.FontWeight(s.Medium), s.LineHeight(1.2), s.Padding(2, 6), s.Radius(5), s.Background(color.Alpha(.13)), s.TextColor(color)).Tooltip(label)
+	return ui.Text(label).Style(s.SingleLine(true), s.FontSize(10), s.FontWeight(s.Semibold), s.LineHeight(1.2), s.Padding(2, 6), s.Radius(5),
+		s.BorderWidth(1), s.BorderColor(color.Alpha(.36)), s.Background(color.Alpha(.14)), s.TextColor(color)).Tooltip(label)
 }
 
 func tag(label string, width int) ui.Element {

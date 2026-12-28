@@ -20,53 +20,71 @@ func (b *screen) list(e *environment, tab int, query string) {
 		b.systemList(e, query)
 	case kernelTab:
 		b.kernelList(e, query)
+	case accountTab:
+		b.accountList(e, query)
 	default:
-		ui.Column().Style(s.Gap(8)).Children(func() {
-			found := false
-			if tab == accountTab {
-				for _, id := range e.ids {
-					bound := e.binding(id)
-					if matches(query, b.accountName(e, id), b.targetName(e, e.effective(bound, id))) {
-						found = true
-						b.accountRow(e, id, bound)
-					}
-				}
-			} else {
-				deleting := ui.NewSignal("")
-				for _, m := range e.ManagedProfiles {
-					if query != "" {
-						fields := []string{b.targetName(e, managedTarget(m.ID)), b.email(m.DetectedEmail), b.visible(m.Note, ""), b.summary(m)}
-						for _, id := range m.BoundAccountIDs {
-							fields = append(fields, b.accountName(e, id))
-						}
-						if !matches(query, fields...) {
-							continue
-						}
-					}
-					found = true
-					b.managedRow(e, m, deleting)
-				}
-			}
-			if !found {
-				b.empty(tab, query)
-			}
-		})
+		b.managedList(e, query)
 	}
 }
 
+func managedCols(narrow bool) s.Attr {
+	if narrow {
+		return s.Of(s.Width(s.Fill), s.Columns(s.Tracks(s.Fr(1.36), s.Fr(.88), s.Fr(1.32), s.Fixed(152))), s.GapX(12), s.Align(s.Center), s.Padding(0, 14))
+	}
+	return s.Of(s.Width(s.Fill), s.Columns(s.Tracks(s.Fr(1.38), s.Fr(.90), s.Fr(1.34), s.Fixed(78), s.Fixed(162))), s.GapX(14), s.Align(s.Center), s.Padding(0, 16))
+}
+
+func (b *screen) managedList(e *environment, query string) {
+	var items []model.ManagedBrowserProfileView
+	for _, m := range e.ManagedProfiles {
+		if query != "" {
+			fields := []string{b.targetName(e, managedTarget(m.ID)), b.email(m.DetectedEmail), b.visible(m.Note, ""), b.summary(m)}
+			for _, id := range m.BoundAccountIDs {
+				fields = append(fields, b.accountName(e, id))
+			}
+			if !matches(query, fields...) {
+				continue
+			}
+		}
+		items = append(items, m)
+	}
+	if len(items) == 0 {
+		b.empty(managedTab, query)
+		return
+	}
+	deleting := ui.NewSignal("")
+	card := ui.Column().Style(tableCardStyle)
+	size := b.BodySize(card)
+	card.Children(func() {
+		ui.DynamicOn(func() bool { w := size.Get().Width; return w > 0 && w < 900 }, func(narrow bool) {
+			ui.Box().Style(tableHeaderStyle, managedCols(narrow)).Children(func() {
+				headerText(b.T("browserFieldName"), false)
+				headerText(b.T("browserAccountSpecProxy"), false)
+				headerText(b.T("browserAccountSpecFingerprint")+" / "+b.T("browserAccountSpecLocale"), false)
+				if !narrow {
+					headerText(b.T("browserAccountSpecDirectory"), true)
+				}
+				ui.Box()
+			})
+			for _, m := range items {
+				b.managedRow(e, m, narrow, deleting)
+			}
+		})
+	})
+}
+
 func (b *screen) empty(tab int, query string) {
-	ui.Column().Style(s.Gap(12), s.Radius(16), s.Padding(40, 24), s.Align(s.Center), s.TextAlign(s.Center),
-		s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.34) })).Children(func() {
+	ui.Column().Style(tableCardStyle, s.Gap(12), s.Padding(44, 24), s.Align(s.Center), s.TextAlign(s.Center)).Children(func() {
 		if tab == managedTab {
 			ui.Box().Style(s.Width(40), s.Height(40), s.Align(s.Center), s.Justify(s.Center), s.Radius(12),
-				s.Background(s.Palette.Accent.Alpha(.12)), s.TextColor(kit.TitleColor)).Children(func() { kit.Icon("folder-plus", 18) })
+				s.Background(s.Palette.Accent.Alpha(.10)), s.TextColor(kit.TitleColor)).Children(func() { kit.Icon("folder-plus", 18) })
 			if query != "" {
 				ui.Text(b.T("browserEmptySearch")).Style(strong)
 				return
 			}
 			ui.Column().Style(s.Gap(4), s.MaxWidth(420), s.Align(s.Center)).Children(func() {
-				ui.Text(b.T("browserEmptyManagedTitle")).Style(s.FontWeight(s.Semibold), s.FontSize(13))
-				ui.Text(b.T("browserEmptyManagedDesc")).Style(kit.MutedStyle, s.LineHeight(1.625))
+				ui.Text(b.T("browserEmptyManagedTitle")).Style(s.FontWeight(s.Semibold), s.FontSize(13.5))
+				ui.Text(b.T("browserEmptyManagedDesc")).Style(kit.MutedStyle, s.LineHeight(1.6))
 			})
 			action(b.T("browserCreateManagedBtn"), primary, func() { kit.Icon("folder-plus", 13) }).Disabled(b.busy).OnClick(b.create)
 			return
@@ -87,21 +105,14 @@ func (b *screen) empty(tab int, query string) {
 	})
 }
 
-func row(info, actions func()) {
-	ui.Row().Style(rowStyle, s.Wrap(true)).Children(func() {
-		ui.Column().Style(flex, s.MinWidth(s.Percent(35)), s.Gap(2)).Children(info)
-		ui.Row().Style(s.Gap(6), s.Wrap(true), s.MaxWidth(s.Fill)).Children(actions)
-	})
-}
-
 func (b *screen) title(name string, current bool, badges func()) {
-	ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
-		ui.Text(name).Style(strong, s.LineHeight(1.5)).Tooltip(name)
+	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+		ui.Text(name).Style(strong, s.LineHeight(1.4), s.Shrink(1)).TooltipTruncated()
 		if badges != nil {
 			badges()
 		}
 		if current {
-			ui.Row().Style(s.Gap(2), s.Padding(2, 6), s.Radius(5), s.Background(s.Palette.Accent.Alpha(.13)), s.TextColor(kit.TitleColor)).Children(func() {
+			ui.Row().Style(s.Gap(2), s.Padding(1, 5), s.Radius(5), s.NoShrink(true), s.Background(s.Palette.Accent.Alpha(.12)), s.TextColor(kit.TitleColor)).Children(func() {
 				kit.Icon("check", 10)
 				ui.Text(b.T("browserActionIsDefault")).Style(s.FontWeight(s.Semibold), s.FontSize(10), s.SingleLine(true))
 			})
@@ -109,63 +120,144 @@ func (b *screen) title(name string, current bool, badges func()) {
 	})
 }
 
-func (b *screen) managedRow(e *environment, m model.ManagedBrowserProfileView, deleting *ui.Signal[string]) {
+func (b *screen) managedRow(e *environment, m model.ManagedBrowserProfileView, narrow bool, deleting *ui.Signal[string]) {
 	t, name := managedTarget(m.ID), b.managedName(e, m)
-	ui.Column().Style(rowStyle, s.Gap(8)).Children(func() {
-		ui.Row().Style(s.Gap(12), s.Wrap(true)).Children(func() {
-			ui.Row().Style(flex, s.MinWidth(s.Percent(40)), s.Gap(12)).Children(func() {
-				ui.Box().Tooltip(b.kernelName(e, m.BrowserID)).Children(func() { b.brand(m.BrowserID, m.BrowserEngine, 15, m.IsRunning) })
-				ui.Column().Style(flex, s.Gap(4)).Tooltip(join(b.email(m.DetectedEmail), b.visible(m.Note, ""))).Children(func() {
-					b.title(name, t == e.DefaultTarget, func() {
-						if bound := b.boundNames(e, m.BoundAccountIDs); bound != "" {
-							tag(bound, 200)
-						}
-						if m.IsExternalDir {
-							tag(b.T("browserExternalDirBadge"), 200).Style(s.FontSize(10))
-						}
-						if msg := b.proxyWarning(m.EffectiveProxyStatus); msg != "" {
-							badge(b.T("browserProxyStatusWarningBadge"), statusWarning).Tooltip(msg)
-						}
-						if m.NeedsBrowser {
-							badge(b.T("browserRelinkBadge"), statusWarning)
-						} else if !m.BrowserAvailable {
-							badge(b.T("browserUnavailableBadge"), statusWarning)
-						}
-					})
-					b.managedSummary(m)
-				})
+	ui.Column().Style(s.Width(s.Fill), s.Gap(0), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.34))).Children(func() {
+		ui.Box().Group().Style(
+			managedCols(narrow), s.MinHeight(60), s.PaddingY(7),
+			s.When(m.IsRunning, s.Background(statusOK.Alpha(.045))),
+			s.Hover(s.Background(s.Palette.Accent.Alpha(.038))), s.When(motionAllowed, feedback),
+		).Children(func() {
+			if m.IsRunning {
+				ui.Box().IgnoreInput(true).AccessHidden(true).Style(
+					s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Width(3), s.Background(statusOK),
+				)
+			}
+			b.managedIdentityCell(e, m, name, t)
+			b.managedProxyCell(m)
+			b.managedFingerprintCell(m, narrow)
+			if !narrow {
+				b.managedDiskCell(m)
+			}
+			ui.Row().Style(s.Gap(4), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+				b.managedActions(e, m, name, t, deleting)
 			})
-			ui.Row().Style(s.Gap(4)).Children(func() { b.managedActions(e, m, name, t, deleting) })
 		})
-		ui.Show(func() bool { return deleting.Get() == m.ID }, func() { b.deleteBanner(m, name, deleting) })
+		ui.Show(func() bool { return deleting.Get() == m.ID }, func() {
+			ui.Box().Style(s.Width(s.Fill), s.Padding(0, 16, 10)).Children(func() {
+				b.deleteBanner(m, name, deleting)
+			})
+		})
 	})
 }
 
-func (b *screen) managedSummary(m model.ManagedBrowserProfileView) {
-	proxy, tone := b.proxyMode(m.ProxyMode), s.Palette.TextMuted
-	if m.EffectiveProxy != "" {
-		proxy, tone = b.visible(m.EffectiveProxy, proxy), statusOK
-	} else if cp := m.CustomProxy; cp != nil && m.ProxyMode == model.BrowserProxyModeCustom {
-		proxy = b.visible(fmt.Sprintf("%s://%s:%d", cp.Protocol, cp.Host, cp.Port), proxy)
-	}
-	if b.proxyWarning(m.EffectiveProxyStatus) != "" {
-		tone = statusWarning
-	}
-	ui.Row().Style(s.GapX(12), s.GapY(2), s.Wrap(true)).Tooltip(b.summary(m)).Children(func() {
-		part := func(label string, color s.Color, icon func()) {
-			if label == "" {
-				return
+func (b *screen) managedIdentityCell(e *environment, m model.ManagedBrowserProfileView, name string, t target) {
+	ui.Row().Style(s.MinWidth(0), s.Gap(10), s.Align(s.Center)).Children(func() {
+		ui.Box().Tooltip(b.kernelName(e, m.BrowserID)).Children(func() { b.brand(m.BrowserID, m.BrowserEngine, 15, m.IsRunning) })
+		ui.Column().Style(flex, s.Gap(2)).Children(func() {
+			b.title(name, t == e.DefaultTarget, func() {
+				if m.IsExternalDir {
+					tag(b.T("browserExternalDirBadge"), 110).Style(s.FontSize(10), s.NoShrink(true))
+				}
+				if msg := b.proxyWarning(m.EffectiveProxyStatus); msg != "" {
+					badge(b.T("browserProxyStatusWarningBadge"), statusWarning).Style(s.NoShrink(true)).Tooltip(msg)
+				}
+				if m.NeedsBrowser {
+					badge(b.T("browserRelinkBadge"), statusWarning).Style(s.NoShrink(true))
+				} else if !m.BrowserAvailable {
+					badge(b.T("browserUnavailableBadge"), statusWarning).Style(s.NoShrink(true))
+				}
+			})
+			sub := join(cmp.Or(b.boundNames(e, m.BoundAccountIDs), b.email(m.DetectedEmail)), b.visible(m.Note, ""))
+			if sub != "" {
+				ui.Text(sub).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0)).TooltipTruncated()
 			}
-			ui.Row().Style(s.Gap(4), s.MaxWidth(s.Fill), s.TextColor(color)).Children(func() {
-				icon()
-				ui.Text(label).Style(mono, s.LineHeight(1.5), s.TextColor(color)).Tooltip(label)
+		})
+	})
+}
+
+func compactProxyEndpoint(raw string) (endpoint, proto string) {
+	if addr, ok := strings.CutPrefix(raw, "http://"); ok {
+		return addr, ""
+	}
+	if addr, ok := strings.CutPrefix(raw, "https://"); ok {
+		return addr, "HTTPS"
+	}
+	if addr, ok := strings.CutPrefix(raw, "socks5://"); ok {
+		return addr, "SOCKS5"
+	}
+	return raw, ""
+}
+
+func (b *screen) managedProxyCell(m model.ManagedBrowserProfileView) {
+	modeLabel := b.proxyMode(m.ProxyMode)
+	primaryText, subText := modeLabel, ""
+	dotColor := s.Palette.TextMuted.Alpha(.55)
+	textColor := s.Palette.TextMuted
+	raw := m.EffectiveProxy
+	if raw == "" && m.CustomProxy != nil && m.ProxyMode == model.BrowserProxyModeCustom {
+		raw = fmt.Sprintf("%s://%s:%d", m.CustomProxy.Protocol, m.CustomProxy.Host, m.CustomProxy.Port)
+	}
+	if raw != "" {
+		visible := b.visible(raw, modeLabel)
+		if visible != modeLabel {
+			endpoint, proto := compactProxyEndpoint(visible)
+			primaryText = endpoint
+			subText = join(proto, modeLabel)
+		} else {
+			primaryText = visible
+		}
+		dotColor, textColor = statusOK, s.Palette.Text
+	}
+	if warnMsg := b.proxyWarning(m.EffectiveProxyStatus); warnMsg != "" {
+		dotColor, textColor = statusWarning, statusWarning
+	}
+	ui.Row().Style(s.MinWidth(0), s.Gap(7), s.Align(s.Center)).Children(func() {
+		ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.NoShrink(true), s.Background(dotColor))
+		ui.Column().Style(flex, s.Gap(1)).Children(func() {
+			ui.Text(primaryText).Style(s.Font("monospace"), s.FontSize(11.5), s.FontWeight(s.Medium), s.TextColor(textColor), s.SingleLine(true), s.MinWidth(0)).TooltipTruncated()
+			if subText != "" {
+				ui.Text(subText).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0)).TooltipTruncated()
+			}
+		})
+	})
+}
+
+func (b *screen) managedFingerprintCell(m model.ManagedBrowserProfileView, showDisk bool) {
+	fp := b.visible(m.FingerprintSummary, "")
+	if fp == "" {
+		fp = b.T("browserFingerprintModeNative")
+	}
+	locale := join(b.visible(m.EffectiveTimezone, ""), b.visible(m.Language, ""))
+	ui.Column().Style(s.MinWidth(0), s.Gap(2)).Children(func() {
+		ui.Row().Style(s.Gap(5), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+			kit.Icon("fingerprint-pattern", 11).Style(s.TextColor(s.Palette.TextMuted), s.Opacity(.72))
+			ui.Text(fp).Style(s.Font("monospace"), s.FontSize(11.5), s.TextColor(s.Palette.Text), s.SingleLine(true), flex).TooltipTruncated()
+		})
+		if locale != "" || showDisk {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+				if locale != "" {
+					kit.Icon("globe", 11).Style(s.TextColor(s.Palette.TextMuted), s.Opacity(.68))
+					ui.Text(locale).Style(s.Font("monospace"), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), flex).TooltipTruncated()
+				}
+				if showDisk {
+					heavy := m.DiskBytes >= 500<<20
+					ui.Text(sizeText(m.DiskBytes)).Style(
+						s.Font("monospace"), s.FontSize(10.5), s.SingleLine(true), s.NoShrink(true),
+						s.TextColor(s.Palette.TextMuted), s.When(heavy, s.TextColor(statusWarning), s.FontWeight(s.Semibold)),
+					)
+				}
 			})
 		}
-		part(proxy, tone, func() { kit.Icon("network", 11).Style(s.Opacity(.85)) })
-		part(b.visible(m.FingerprintSummary, ""), s.Palette.TextMuted, func() { kit.Icon("fingerprint-pattern", 11).Style(s.Opacity(.75)) })
-		part(b.visible(m.EffectiveTimezone, ""), s.Palette.TextMuted, func() { kit.Icon("globe", 11).Style(s.Opacity(.75)) })
-		part(sizeText(m.DiskBytes), s.Palette.TextMuted, func() { kit.Icon("hard-drive", 11).Style(s.Opacity(.7)) })
 	})
+}
+
+func (b *screen) managedDiskCell(m model.ManagedBrowserProfileView) {
+	heavy := m.DiskBytes >= 500<<20
+	ui.Text(sizeText(m.DiskBytes)).Style(
+		s.Font("monospace"), s.FontSize(11.5), s.SingleLine(true), s.TextAlign(s.End), s.Width(s.Fill),
+		s.TextColor(s.Palette.TextMuted), s.When(heavy, s.TextColor(statusWarning), s.FontWeight(s.Semibold)),
+	)
 }
 
 func (b *screen) managedActions(e *environment, m model.ManagedBrowserProfileView, name string, t target, deleting *ui.Signal[string]) {
@@ -177,9 +269,13 @@ func (b *screen) managedActions(e *environment, m model.ManagedBrowserProfileVie
 		b.launch(accountID, &t, "")
 	}
 	if m.IsRunning {
-		action(b.T("browserActionCloseInstance"), outlined, func() { kit.Icon("power", 12).Style(s.TextColor(statusWarning)) }).Style(xs).Disabled(b.busy).OnClick(func() { b.closeProfile(m.ID, name) })
+		action(b.T("browserActionCloseInstance"), outlined, func() { kit.Icon("power", 12).Style(s.TextColor(statusWarning)) }).
+			Style(xs, s.BorderColor(statusWarning.Alpha(.48)), s.TextColor(statusWarning), s.Hover(s.Background(statusWarning.Alpha(.10)))).
+			Disabled(b.busy).OnClick(func() { b.closeProfile(m.ID, name) })
 	} else {
-		action(b.T("browserActionOpen"), tonal, func() { kit.Icon("external-link", 12) }).Style(xs).Disabled(func() bool { return !m.BrowserAvailable || b.busy() }).OnClick(open)
+		action(b.T("browserActionOpen"), outlined, func() { kit.Icon("external-link", 12).Style(s.TextColor(kit.TitleColor)) }).
+			Style(xs, s.TextColor(kit.TitleColor), s.Hover(s.Background(s.Palette.Accent.Alpha(.09)), s.BorderColor(s.Palette.Accent.Alpha(.42)))).
+			Disabled(func() bool { return !m.BrowserAvailable || b.busy() }).OnClick(open)
 	}
 	tool(b.T("browserActionEdit"), 26, func() { kit.Icon("pencil", 13) }).Disabled(b.busy).OnClick(func() { b.editor.Set(&editRequest{profile: m}) })
 	b.more(func(menu *ui.Menu) {
@@ -309,132 +405,6 @@ func (b *screen) deleteBanner(m model.ManagedBrowserProfileView, name string, de
 		action(label, kit.DangerFillStyle(), nil).Label(b.T("commonConfirm")).Style(xs).Disabled(func() bool { return !ready.Get() || b.busy() }).OnClick(func() {
 			svc, id := b.Svc, m.ID
 			b.write(func() error { return svc.DeleteManagedBrowserProfile(id) }, func() { deleting.Set(""); b.Toast(b.T("browserToastDeleted", "name", name)) })
-		})
-	})
-}
-
-func (b *screen) systemList(e *environment, query string) {
-	var order []string
-	groups := make(map[string][]model.SystemBrowserProfile)
-	for _, sp := range e.SystemProfiles {
-		if !matches(query, b.targetName(e, systemTarget(sp)), b.email(sp.DetectedEmail), b.visible(sp.ProfileDirectory, "")) {
-			continue
-		}
-		if len(groups[sp.BrowserID]) == 0 {
-			order = append(order, sp.BrowserID)
-		}
-		groups[sp.BrowserID] = append(groups[sp.BrowserID], sp)
-	}
-	if len(order) == 0 {
-		b.empty(systemTab, query)
-		return
-	}
-	ui.Row().Style(s.Gap(8), s.Radius(12), s.Padding(8, 12), s.Background(s.Palette.Accent.Alpha(.07))).Children(func() {
-		kit.Icon("info", 13).Style(s.TextColor(kit.TitleColor))
-		ui.Text(b.T("browserSystemReadOnlyHint")).Style(caption, flex, s.FontSize(11.5))
-	})
-	for _, id := range order {
-		items := groups[id]
-		ui.Column().Style(s.Gap(6)).Children(func() {
-			ui.Row().Style(s.PaddingX(4), s.Gap(8)).Children(func() {
-				b.brand(id, items[0].Engine, 13, false)
-				ui.Text(b.kernelName(e, id)).Style(subtle, s.FontSize(11.5), s.FontWeight(s.Semibold))
-				ui.Text(fmt.Sprintf("(%d)", len(items))).Style(mono)
-			})
-			for _, sp := range items {
-				b.systemRow(e, sp)
-			}
-		})
-	}
-}
-
-func (b *screen) systemRow(e *environment, sp model.SystemBrowserProfile) {
-	t := systemTarget(sp)
-	var match string
-	var bound []string
-	for _, id := range e.ids {
-		if e.binding(id) == t {
-			bound = append(bound, id)
-		}
-		if match == "" && strings.TrimSpace(sp.DetectedEmail) != "" && strings.EqualFold(e.accounts[id].email, strings.TrimSpace(sp.DetectedEmail)) {
-			match = id
-		}
-	}
-	row(func() {
-		name := b.visible(cmp.Or(sp.DisplayName, sp.ProfileDirectory), fmt.Sprintf("#%d", e.system[t]+1))
-		b.title(name, t == e.DefaultTarget, func() {
-			if sp.IsRunning {
-				badge(b.T("browserRunningBadge"), statusOK)
-			}
-			if dir := b.visible(sp.ProfileDirectory, ""); dir != "" {
-				tag(dir, 180).Style(s.FontSize(10))
-			}
-			if len(bound) > 0 {
-				badge(b.T("browserBoundCount", "count", strconv.Itoa(len(bound))), statusOK)
-			}
-		})
-		if email := b.email(sp.DetectedEmail); email != "" {
-			ui.Text(email).Style(mono).Tooltip(join(email, b.boundNames(e, bound)))
-		}
-	}, func() {
-		if sp.IsRunning {
-			action(b.T("browserActionCloseInstance"), outlined, func() { kit.Icon("power", 12) }).Style(xs).Disabled(b.busy).OnClick(func() { b.closeTarget(t, b.targetName(e, t)) })
-		}
-		if match != "" && e.binding(match) != t {
-			label := b.T("browserActionQuickBindAccount", "email", b.accountName(e, match))
-			action(label, tonal, func() { kit.Icon("link-2", 11) }).Style(xs, s.MaxWidth(171)).Tooltip(label).Disabled(b.busy).OnClick(func() { b.saveBinding(e, match, t, nil) })
-		}
-		action(b.T("browserActionOpen"), neutral, func() { kit.Icon("external-link", 12) }).Style(xs).Disabled(b.busy).OnClick(func() { b.launch("", &t, "") })
-		if len(e.ids) > 0 {
-			action(b.T("browserActionBindAccount"), outlined, nil).Style(xs).Disabled(b.busy).PopoverMenuButton(func(menu *ui.Menu) {
-				menuSurface(menu)
-				for _, id := range e.ids {
-					menu.Item(b.accountName(e, id)).Radio(e.binding(id) == t).OnClick(func() { b.saveBinding(e, id, t, nil) })
-				}
-			}, menuOptions(240, 260, true))
-		}
-		if t != e.DefaultTarget {
-			tool(b.T("browserActionSetDefault"), 26, func() { kit.Icon("star", 13) }).Style(s.Hover(s.TextColor(s.Palette.Accent), s.Background(quietHover))).Disabled(b.busy).OnClick(func() { b.setDefault(t, nil) })
-		}
-	})
-}
-
-func (b *screen) accountRow(e *environment, id string, bound target) {
-	actual := e.effective(bound, id)
-	name := b.targetName(e, actual)
-	idx, managed := e.profiles[actual.ProfileID]
-	running := e.targetRunning(actual)
-	row(func() {
-		b.title(b.accountName(e, id), false, func() {
-			if bound.NeedsConfirmation {
-				badge(b.T("backupBrowserReview"), statusWarning)
-			}
-			if running {
-				badge(b.T("browserRunningBadge"), statusOK)
-			}
-		})
-		if bound.Mode == model.BrowserTargetSystemDefault {
-			name = b.T("browserFollowGlobalDesc", "target", name)
-		}
-		hint(name)
-		if text := b.loginWarning(e, id, bound); text != "" {
-			ui.Text(text).Style(line, warning, s.FontSize(11)).Tooltip(text)
-		}
-	}, func() {
-		if running {
-			closeName := b.targetName(e, actual)
-			action(b.T("browserActionCloseInstance"), outlined, func() { kit.Icon("power", 12) }).Style(xs).Disabled(b.busy).OnClick(func() { b.closeTarget(actual, closeName) })
-		}
-		action(b.T("browserActionOpen"), tonal, func() { kit.Icon("external-link", 12) }).Style(xs).Disabled(func() bool { return actual.NeedsConfirmation || b.busy() }).OnClick(func() { b.launch(id, nil, "") })
-		action(b.T("browserAnomalyEnvSwitch"), outlined, nil).Style(xs).Disabled(b.busy).OnClick(func() { b.picker.Set(&pickRequest{accountID: id}) })
-		b.more(func(menu *ui.Menu) {
-			menu.Item(b.T("browserAccountActionCreateBind")).OnClick(func() { b.editor.Set(&editRequest{accountID: id}) })
-			if managed {
-				menu.Item(b.T("browserAccountSpecEdit")).OnClick(func() { b.editor.Set(&editRequest{profile: e.ManagedProfiles[idx]}) })
-			}
-			if bound.Mode != model.BrowserTargetSystemDefault {
-				menu.Item(b.T("backupBrowserUnbindLocal")).OnClick(func() { b.saveBinding(e, id, target{Mode: model.BrowserTargetSystemDefault}, nil) })
-			}
 		})
 	})
 }

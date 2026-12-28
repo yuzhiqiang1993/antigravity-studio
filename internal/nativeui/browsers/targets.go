@@ -24,12 +24,12 @@ func (b *screen) targetDialog(req *pickRequest, panel ui.Element) {
 	if req.accountID != "" {
 		title = b.T("browserActionBindAccount")
 	}
-	kit.StyleDialogPanel(panel, title, 560, .88).Label(func() string {
+	kit.StyleDialogPanel(panel, title, 580, .88).Label(func() string {
 		if links.Get() {
 			return b.T("accountsQuickLinksTitle")
 		}
 		return title
-	}).Style(kit.DialogInset, s.Height(610), s.When(links, s.Width(680), s.Height(s.Percent(84))))
+	}).Style(kit.DialogInset, s.Gap(12), s.When(links, s.Width(680), s.Height(s.Percent(84))))
 	ui.Show(func() bool { return !links.Get() }, func() {
 		sub := b.T("browserSettingsDefaultDesc")
 		if req.accountID != "" {
@@ -64,18 +64,20 @@ func (b *screen) targetPanel(e *environment, req *pickRequest, id string, links 
 	ui.Show(links, func() {
 		b.quickLinks(e, id, current.Peek(), func() { links.Set(false) })
 	}, func() {
-		ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(12), s.PaddingY(4)).Children(func() {
+		ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(10), s.PaddingY(2)).Children(func() {
 			if original.NeedsConfirmation {
 				warningRow(b.T("backupBrowserConfirmLocal"))
 			}
 			query := ui.NewSignal("")
 			ui.Row().Style(s.Gap(8)).Children(func() {
-				ui.SearchField(query).Placeholder(b.T("browserSearchPlaceholder")).Label(b.T("browserSearchPlaceholder")).Style(fieldStyle, flex, s.Height(36), s.FontSize(12))
+				ui.SearchField(query).Placeholder(b.T("browserSearchPlaceholder")).Label(b.T("browserSearchPlaceholder")).Style(fieldStyle, flex, s.Height(34), s.FontSize(12))
 				if id != "" {
-					action(b.T("browserFormNewShort"), tonal, func() { kit.Icon("plus", 13) }).Tooltip(b.T("browserAccountActionCreateBind")).Disabled(b.busy).OnClick(func() { b.picker.Set(nil); b.editor.Set(&editRequest{accountID: id}) })
+					action(b.T("browserFormNewShort"), outlined, func() { kit.Icon("plus", 13).Style(s.TextColor(kit.TitleColor)) }).
+						Style(s.TextColor(kit.TitleColor), s.Hover(s.Background(s.Palette.Accent.Alpha(.09)), s.BorderColor(s.Palette.Accent.Alpha(.40)))).
+						Tooltip(b.T("browserAccountActionCreateBind")).Disabled(b.busy).OnClick(func() { b.picker.Set(nil); b.editor.Set(&editRequest{accountID: id}) })
 				}
 			})
-			ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(156), s.MinHeight(40), s.Padding(4), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.55))).Children(func() {
+			ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(152), s.MinHeight(40), s.Padding(4), s.Radius(11), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.50)), s.Background(tableSurface(0))).Children(func() {
 				ui.Dynamic(func() { b.targetOptions(e, id, query.Get(), selected, func(t target) { dir.Set(t.ProfileDirectory) }) })
 			})
 			ui.Show(func() bool { return e.manual(selected.Get()) }, func() {
@@ -89,15 +91,18 @@ func (b *screen) targetPanel(e *environment, req *pickRequest, id string, links 
 		})
 		ui.DynamicOn(current.Get, func(t target) {
 			canOpen := e.canPreview(id, t)
-			ui.Row().Style(kit.DialogActions).Children(func() {
-				action(b.T("browserActionQuickLinks"), textAction, func() { kit.Icon("link-2", 13) }).Disabled(!canOpen).OnClick(func() { links.Set(true) })
+			ui.Row().Style(kit.DialogActions, s.PaddingTop(12)).Children(func() {
+				action(b.T("browserActionQuickLinks"), textAction, func() { kit.Icon("link-2", 13) }).Style(xs, s.Height(30), s.Padding(0, 8)).Disabled(!canOpen).OnClick(func() { links.Set(true) })
 				kit.Spacer()
-				action(b.T("commonCancel"), kit.DialogOutlineStyle, nil).OnClick(func() { b.picker.Set(nil) })
+				action(b.T("commonCancel"), outlined, nil).Style(s.Height(32), s.FontSize(12.5)).OnClick(func() { b.picker.Set(nil) })
+				action(b.T("browserActionOpenBrowser"), outlined, func() { kit.Icon("external-link", 13).Style(s.TextColor(kit.TitleColor)) }).
+					Style(s.Height(32), s.FontSize(12.5), s.TextColor(kit.TitleColor), s.Hover(s.Background(s.Palette.Accent.Alpha(.09)), s.BorderColor(s.Palette.Accent.Alpha(.42)))).
+					Disabled(func() bool { return !canOpen || b.busy() }).OnClick(func() { b.launch(id, e.override(id, t), "") })
 				label := b.T("browserActionSetDefault")
 				if id != "" {
 					label = b.T("browserAccountActionSaveBind")
 				}
-				action(label, kit.DialogPrimaryStyle, nil).Disabled(func() bool { return original == t || !e.available(t) || b.busy() }).OnClick(func() {
+				action(label, primary, func() { kit.Icon("check", 13) }).Style(s.Height(32), s.FontSize(12.5)).Disabled(func() bool { return original == t || !e.available(t) || b.busy() }).OnClick(func() {
 					done := func() {
 						if b.picker.Peek() == req {
 							b.picker.Set(nil)
@@ -113,7 +118,6 @@ func (b *screen) targetPanel(e *environment, req *pickRequest, id string, links 
 						b.saveBinding(e, id, t, done)
 					}
 				})
-				action(b.T("browserActionOpenBrowser"), primary, func() { kit.Icon("external-link", 13) }).Disabled(func() bool { return !canOpen || b.busy() }).OnClick(func() { b.launch(id, e.override(id, t), "") })
 			})
 		})
 	})
@@ -299,15 +303,15 @@ func (b *screen) spec(key, value, detail string, color s.Color, icon, tail func(
 	if key != "browserAccountSpecSystemDir" {
 		separator()
 	}
-	ui.Row().Style(s.Gap(12), s.Padding(10, 14)).Children(func() {
-		ui.Row().Style(s.Width(86), s.MaxWidth(s.Percent(26)), s.Gap(6), s.TextColor(s.Palette.TextMuted)).Children(func() {
+	ui.Row().Style(s.Gap(10), s.Padding(7, 12), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(86), s.MaxWidth(s.Percent(26)), s.Gap(6), s.Align(s.Center), s.TextColor(s.Palette.TextMuted)).Children(func() {
 			icon()
 			ui.Text(b.T(key)).Style(s.SingleLine(true), s.FontSize(11.5), s.FontWeight(s.Medium)).Tooltip(b.T(key))
 		})
-		ui.Column().Style(flex, s.Gap(2)).Children(func() {
-			ui.Text(value).Style(mono, s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(color), s.LineHeight(1.375)).Tooltip(value)
+		ui.Column().Style(flex, s.Gap(1)).Children(func() {
+			ui.Text(value).Style(mono, s.FontSize(11.5), s.FontWeight(s.Medium), s.TextColor(color), s.LineHeight(1.35)).TooltipTruncated()
 			if detail != "" {
-				ui.Text(detail).Style(subtle, s.FontSize(11), s.LineHeight(1.375)).Tooltip(detail)
+				ui.Text(detail).Style(subtle, s.FontSize(10.5), s.LineHeight(1.35)).TooltipTruncated()
 			}
 		})
 		if tail != nil {
@@ -319,7 +323,12 @@ func (b *screen) spec(key, value, detail string, color s.Color, icon, tail func(
 func (b *screen) managedDetails(m model.ManagedBrowserProfileView) {
 	proxy, tone := b.proxyMode(m.ProxyMode), s.Palette.Text
 	if m.EffectiveProxy != "" {
-		proxy, tone = b.visible(m.EffectiveProxy, "•••"), statusOK
+		visible := b.visible(m.EffectiveProxy, "•••")
+		if visible != "•••" {
+			ep, proto := compactProxyEndpoint(visible)
+			visible = join(proto, ep)
+		}
+		proxy, tone = visible, statusOK
 	}
 	issue := b.proxyWarning(m.EffectiveProxyStatus)
 	if issue != "" {
@@ -335,7 +344,7 @@ func (b *screen) managedDetails(m model.ManagedBrowserProfileView) {
 		if issue != "" {
 			badge(b.T("browserProxyStatusWarningBadge"), tone)
 		} else {
-			tag(b.proxyMode(m.ProxyMode), 118)
+			ui.Text(b.proxyMode(m.ProxyMode)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true))
 		}
 	})
 	fp, detail, mode := b.T("browserFingerprintModeOff"), "", ""
@@ -352,14 +361,16 @@ func (b *screen) managedDetails(m model.ManagedBrowserProfileView) {
 	}
 	b.spec("browserAccountSpecFingerprint", fp, detail, s.Palette.Text, func() { kit.Icon("fingerprint-pattern", 13) }, func() {
 		if mode != "" {
-			tag(mode, 118)
+			ui.Text(mode).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true))
 		}
 	})
 	locale := join(cmp.Or(b.visible(m.EffectiveTimezone, ""), b.T("browserTimezoneModeSystem")), b.visible(m.Language, ""))
-	b.spec("browserAccountSpecLocale", locale, "", s.Palette.Text, func() { kit.Icon("globe", 13) }, func() { tag(b.timezoneName(m.TimezoneMode), 118) })
+	b.spec("browserAccountSpecLocale", locale, "", s.Palette.Text, func() { kit.Icon("globe", 13) }, func() {
+		ui.Text(b.timezoneName(m.TimezoneMode)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true))
+	})
 	b.spec("browserAccountSpecDirectory", shortPath(b.visible(m.DirectoryPath, "•••")), sizeText(m.DiskBytes), s.Palette.Text, func() { kit.Icon("folder-open", 13) }, func() {
 		if m.DirectoryPath != "" {
-			action(b.T("browserFormRevealFolder"), textAction, func() { kit.Icon("external-link", 11) }).Style(xs, s.MaxWidth(118)).OnClick(func() { b.reveal(m.DirectoryPath) })
+			action(b.T("browserFormRevealFolder"), textAction, func() { kit.Icon("external-link", 11) }).Style(xs, s.Height(24), s.MaxWidth(118)).OnClick(func() { b.reveal(m.DirectoryPath) })
 		}
 	})
 }

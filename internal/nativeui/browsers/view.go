@@ -21,8 +21,8 @@ import (
 const (
 	managedTab = iota
 	systemTab
-	kernelTab
 	accountTab
+	kernelTab
 )
 
 const (
@@ -180,25 +180,22 @@ func (b *screen) write(work func() error, done func()) {
 }
 
 func (b *screen) render() {
-	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.FontSize(13)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.FontSize(13), s.Gap(10)).Children(func() {
 		ui.DynamicOn(b.editor.Get, func(req *editRequest) {
 			if req != nil {
 				b.profileEditor(req)
 				return
 			}
-			b.actions()
-			ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(14), s.Padding(14, 0, 4, 0)).Children(func() {
-				b.toolbar()
+			b.controlBar()
+			ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(10), s.Padding(0, 0, 8, 0)).Children(func() {
+				b.globalStrip()
 				ui.Show(b.failed, func() {
 					kit.Toolbar(func() {
 						ui.Text(b.T("commonFetchFailed")).Style(warning)
 						action(b.T("commonRetry"), outlined, nil).OnClick(b.refresh)
 					})
 				})
-				kit.TabContent(b.tab.Get, s.Of(s.Width(s.Fill), s.Gap(14), s.NoShrink(true)), func(tab int) {
-					if tab != kernelTab {
-						b.urlBar()
-					}
+				kit.TabContent(b.tab.Get, s.Of(s.Width(s.Fill), s.Gap(12), s.NoShrink(true)), func(tab int) {
 					ui.Dynamic(func() {
 						if e := b.data.Get(); e != nil {
 							b.list(e, tab, strings.ToLower(strings.TrimSpace(b.query.Get())))
@@ -211,41 +208,86 @@ func (b *screen) render() {
 						b.kernelForm()
 					}
 				})
-			})
-			ui.Dynamic(func() {
-				if e := b.data.Get(); e != nil {
-					b.storage(e)
-				}
+				ui.Dynamic(func() {
+					if e := b.data.Get(); e != nil && e.ProfilesRootDir != "" {
+						b.storageFooter(e)
+					}
+				})
 			})
 		})
 	})
 	ui.DialogFor(b.picker, b.targetDialog)
 }
 
-func (b *screen) toolbar() {
-	row := ui.Row().Style(s.Gap(10), s.Wrap(true), s.Justify(s.SpaceBetween))
-	width := row.Size()
-	row.Children(func() {
-		ui.DynamicOn(func() [3]int {
+func (b *screen) controlBar() {
+	bar := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.Wrap(true))
+	width := b.BodySize(bar)
+	compact := func() bool { w := width.Get().Width; return w > 0 && w < 1040 }
+	bar.Children(func() {
+		ui.DynamicOn(func() [4]int {
 			if e := b.data.Get(); e != nil {
-				return [3]int{len(e.ManagedProfiles), len(e.SystemProfiles), len(e.Browsers)}
+				return [4]int{len(e.ManagedProfiles), len(e.SystemProfiles), len(e.ids), len(e.Browsers)}
 			}
-			return [3]int{}
-		}, func(n [3]int) {
-			labels := []string{b.T("browserTabManaged"), b.T("browserTabSystem"), b.T("browserTabKernels")}
+			return [4]int{}
+		}, func(n [4]int) {
+			labels := []string{
+				b.T("browserTabManaged"),
+				b.T("browserTabSystem"),
+				b.T("browserActionBindAccount"),
+				b.T("browserTabKernels"),
+			}
 			counted := make([]string, len(labels))
 			for i, label := range labels {
 				counted[i] = fmt.Sprintf("%s (%d)", label, n[i])
 			}
-			bar := kit.Segmented(b.tab, counted...)
-			compactSegments(bar, counted, 32)
-			bar.Label(b.T("browserDialogTitle")).OnChange(func() { b.switchTab(b.tab.Peek()) })
+			seg := kit.Segmented(b.tab, counted...)
+			compactSegments(seg, counted, 34)
+			seg.Label(b.T("browserDialogTitle")).OnChange(func() { b.switchTab(b.tab.Peek()) })
 			for i, label := range labels {
-				bar.Choice(i).Label(label)
+				seg.Choice(i).Label(label).Style(s.When(compact, s.Padding(0, 7), s.FontSize(11.5)))
 			}
 		})
+		ui.Box().Style(s.Grow(1), s.MinWidth(0))
 		search := b.T("browserSearchPlaceholder")
-		ui.SearchField(b.query).Placeholder(search).Label(search).Style(fieldStyle, s.Width(230), s.When(func() bool { return width.Get().Width < 550 }, s.Width(s.Fill)), s.MaxWidth(s.Fill), s.FontSize(12))
+		ui.SearchField(b.query).Placeholder(search).Label(search).Style(
+			fieldStyle, s.Grow(1), s.MinWidth(116), s.MaxWidth(205),
+			s.When(compact, s.MinWidth(100), s.MaxWidth(150)),
+			s.When(func() bool { w := width.Get().Width; return w > 0 && w < 640 }, s.Width(s.Fill), s.MaxWidth(s.Fill)),
+			s.FontSize(12),
+		)
+		ui.Dynamic(func() {
+			if e := b.data.Get(); e != nil && e.running > 0 {
+				count := strconv.Itoa(e.running)
+				full := b.T("browserActionCloseAllRunning", "count", count)
+				label := full
+				if compact() {
+					label = count
+				}
+				action(label, destructive, func() { kit.Icon("power", 13) }).Label(full).Disabled(b.busy).
+					Tooltip(b.T("browserTopBarCloseAllTooltip", "count", count)).OnClick(func() { b.closeAll(count) })
+			}
+		})
+		ui.DynamicOn(func() bool { w := width.Get().Width; return w > 0 && w < 1140 }, func(iconOnly bool) {
+			if iconOnly {
+				tool(b.T("browserAiAssistBtn"), 34, func() { kit.Icon("sparkles", 14) }).Tooltip(b.T("browserAiAssistTooltip")).
+					Style(s.Radius(9), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.52)), s.Background(s.Palette.Surface),
+						s.Hover(s.Background(s.Palette.Accent.Alpha(.09)), s.BorderColor(s.Palette.Accent.Alpha(.38)), s.TextColor(s.Palette.Accent))).OnClick(b.copySetup)
+				return
+			}
+			kit.DialogQuietButton(b.T("browserAiAssistBtn"), "sparkles", b.copySetup).
+				Tooltip(b.T("browserAiAssistTooltip")).
+				Style(s.Height(34), s.Padding(0, 10), s.Radius(9), s.FontSize(12))
+		})
+		tool(b.T("browserRefreshScan"), 34, func() {
+			ui.Dynamic(func() {
+				icon := kit.Icon("refresh-cw", 14)
+				if b.loading.Get() {
+					spin(icon)
+				}
+			})
+		}).Style(s.Radius(9), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.52)), s.Background(s.Palette.Surface),
+			s.Disabled(s.Opacity(.5))).Disabled(b.loading).OnClick(b.refresh)
+		action(b.T("browserCreateManagedBtn"), primary, func() { kit.Icon("plus", 14) }).Disabled(func() bool { return b.data.Get() == nil || b.busy() }).OnClick(b.create)
 	})
 }
 
@@ -253,55 +295,6 @@ func (b *screen) switchTab(tab int) {
 	b.tab.Set(tab)
 	b.query.Set("")
 	b.urls.Set(false)
-}
-
-func (b *screen) actions() {
-	bar := ui.Row().Style(s.Gap(6), s.Wrap(true), s.PaddingTop(4))
-	width := bar.Size()
-	narrow := func() bool { return width.Get().Width < 520 }
-	bar.Children(func() {
-		ui.Dynamic(func() {
-			if e := b.data.Get(); e != nil {
-				name := b.targetName(e, e.DefaultTarget)
-				ui.ButtonBase().Label(b.T("browserSettingsDefaultLabel")).Tooltip(join(b.T("browserSettingsDefaultLabel"), name, b.T("browserSettingsDefaultDesc"))).Style(
-					interactive, outlined, small, targetStyle, s.Width(220), s.When(!e.available(e.DefaultTarget), s.BorderColor(statusWarning.Alpha(.55))), s.When(func() bool { return width.Get().Width < 750 }, s.Width(32), s.Padding(0))).
-					OnClick(func() { b.picker.Set(&pickRequest{}) }).Children(func() {
-					ui.Show(func() bool { return width.Get().Width >= 750 }, func() {
-						b.targetLabel(e, e.DefaultTarget)
-						kit.Icon("chevron-down", 13).Style(s.TextColor(s.Palette.TextMuted), s.When(func() bool { p := b.picker.Get(); return p != nil && p.accountID == "" }, s.Rotate(180)), s.When(motionAllowed, feedback))
-					}, func() { kit.Icon("globe", 14).Style(s.TextColor(kit.TitleColor)) })
-				})
-				tool(b.T("browserSettingsTestOpen"), 32, func() { kit.Icon("external-link", 13) }).Style(outlined).Disabled(b.busy).OnClick(func() { b.launch("", nil, "") })
-				tool(b.T("browserActionBindAccount"), 32, func() { kit.Icon("link-2", 14) }).Style(outlined, s.When(func() bool { return b.tab.Get() == accountTab }, chipActive)).OnClick(func() { b.switchTab(accountTab) })
-			}
-		})
-		kit.Spacer()
-		ui.DynamicOn(narrow, func(compact bool) {
-			button := func(label string, face s.Attr, icon func()) ui.Element {
-				if compact {
-					return action("", face, icon).Style(s.Width(32), s.Padding(0)).Label(label)
-				}
-				return action(label, face, icon)
-			}
-			ui.Dynamic(func() {
-				if e := b.data.Get(); e != nil && e.running > 0 {
-					count := strconv.Itoa(e.running)
-					button(b.T("browserActionCloseAllRunning", "count", count), destructive, func() { kit.Icon("power", 13) }).Disabled(b.busy).
-						Tooltip(b.T("browserTopBarCloseAllTooltip", "count", count)).OnClick(func() { b.closeAll(count) })
-				}
-			})
-			button(b.T("browserAiAssistBtn"), tonal, func() { kit.Icon("sparkles", 13) }).Tooltip(b.T("browserAiAssistTooltip")).OnClick(b.copySetup)
-		})
-		tool(b.T("browserRefreshScan"), 32, func() {
-			ui.Dynamic(func() {
-				icon := kit.Icon("refresh-cw", 14)
-				if b.loading.Get() {
-					spin(icon)
-				}
-			})
-		}).Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.65)), s.Disabled(s.Opacity(.5))).Disabled(b.loading).OnClick(b.refresh)
-		action(b.T("browserCreateManagedBtn"), primary, func() { kit.Icon("plus", 14) }).Disabled(func() bool { return b.data.Get() == nil || b.busy() }).OnClick(b.create)
-	})
 }
 
 func (b *screen) create() { b.editor.Set(&editRequest{}) }

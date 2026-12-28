@@ -28,6 +28,7 @@ type profileForm struct {
 	mode, protocol, host, port                      *ui.Signal[string]
 	tzMode, timezone, language                      *ui.Signal[string]
 	isolated                                        *ui.Signal[bool]
+	manualFlag                                      *ui.Signal[bool]
 	seed, gpu, vendor, cores, memory, width, height *ui.Signal[string]
 }
 
@@ -97,44 +98,59 @@ func (b *screen) profileEditor(req *editRequest) {
 		title = b.T("browserCreateManagedTitle")
 	}
 	cancel := func() { b.editor.Set(nil) }
-	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(14), s.PaddingY(4)).Children(func() {
-		ui.Row().Style(s.Gap(8)).Children(func() {
-			tool(b.T("commonCancel"), 28, func() { kit.Icon("arrow-left", 15) }).Tooltip(b.T("browserFormBack")).Disabled(b.busy).OnClick(cancel)
-			ui.Text(title).Style(strong, s.FontSize(14))
+	issue := ui.NewMemo(func() string { _, msg := f.payload(); return msg })
+	blocked := func() bool { return b.busy() || issue.Get() != "" }
+	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(0)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Padding(0, 0, 10),
+			s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.42))).Children(func() {
+			tool(b.T("browserFormBack"), 28, func() { kit.Icon("arrow-left", 15) }).Style(s.Radius(7)).Disabled(b.busy).OnClick(cancel)
+			ui.Text(title).Style(strong, s.FontSize(15))
+			if !creating && req.profile.Name != "" {
+				ui.Text("·").Style(subtle)
+				ui.Text(b.managedName(f.e, req.profile)).Style(subtle, s.FontSize(12.5))
+			}
+			if req.profile.IsRunning {
+				badge(b.T("browserRunningBadge"), statusOK)
+			}
 		})
 		if len(f.kernels) == 0 && (creating || req.profile.NeedsBrowser) {
 			text := b.T("browserNoSupportedBrowsers")
 			if req.profile.NeedsBrowser {
 				text = b.T("browserRelinkMissing")
 			}
-			warningRow(text)
-			ui.Row().Style(s.Wrap(true), s.Gap(8), s.Justify(s.End)).Children(func() {
-				action(b.T("commonCancel"), outlined, nil).OnClick(cancel)
-				action(b.T("browserKernelAddBtn"), primary, func() { kit.Icon("plus", 13) }).OnClick(func() { cancel(); b.switchTab(kernelTab) })
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(760), s.Padding(16, 0), s.Gap(12)).Children(func() {
+				warningRow(text)
+				ui.Row().Style(s.Wrap(true), s.Gap(8), s.Justify(s.End)).Children(func() {
+					action(b.T("commonCancel"), outlined, nil).OnClick(cancel)
+					action(b.T("browserKernelAddBtn"), primary, func() { kit.Icon("plus", 13) }).OnClick(func() { cancel(); b.switchTab(kernelTab) })
+				})
 			})
 			return
 		}
-		ui.Column().Style(s.Gap(12)).Children(func() {
-			ui.Column().Style(sectionStyle).Children(func() { f.identity(); f.proxySettings() })
-			ui.Show(func() bool { return !f.gecko() }, f.fingerprintSettings)
-			f.advancedDrawer()
+		ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Align(s.Center), s.Padding(14, 0)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MaxWidth(780), s.Gap(12)).Children(func() {
+				ui.Column().Style(sectionStyle, s.Padding(16), s.Gap(12)).Children(func() { f.identity() })
+				ui.Show(func() bool { return !f.gecko() }, f.fingerprintSettings)
+				f.advancedDrawer()
+			})
 		})
-		issue := ui.NewMemo(func() string { _, msg := f.payload(); return msg })
-		blocked := func() bool { return b.busy() || issue.Get() != "" }
-		ui.Row().Style(s.Wrap(true), s.Gap(8), s.Justify(s.End), s.PaddingTop(4)).Children(func() {
-			ui.Text(func() string {
-				if strings.TrimSpace(f.name.Get()) == "" {
-					return ""
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.PaddingTop(10),
+			s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.45))).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.MaxWidth(780), s.Wrap(true), s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Text(func() string {
+					if strings.TrimSpace(f.name.Get()) == "" {
+						return ""
+					}
+					return issue.Get()
+				}).Style(warning, flex, s.FontSize(11.5), s.MaxLines(2))
+				action(b.T("commonCancel"), outlined, nil).Disabled(b.busy).OnClick(cancel)
+				if creating {
+					b.submitAction("browserActionCreate", neutral, nil).Disabled(blocked).OnClick(func() { f.submit(false) })
+					b.submitAction("browserActionCreateAndOpen", primary, func() { kit.Icon("external-link", 13) }).Disabled(blocked).OnClick(func() { f.submit(true) })
+				} else {
+					b.submitAction("browserActionSave", primary, nil).Disabled(blocked).OnClick(func() { f.submit(false) })
 				}
-				return issue.Get()
-			}).Style(warning, flex, s.FontSize(11), s.MaxLines(2))
-			action(b.T("commonCancel"), outlined, nil).Disabled(b.busy).OnClick(cancel)
-			if creating {
-				b.submitAction("browserActionCreate", neutral, nil).Disabled(blocked).OnClick(func() { f.submit(false) })
-				b.submitAction("browserActionCreateAndOpen", primary, func() { kit.Icon("external-link", 13) }).Disabled(blocked).OnClick(func() { f.submit(true) })
-			} else {
-				b.submitAction("browserActionSave", primary, nil).Disabled(blocked).OnClick(func() { f.submit(false) })
-			}
+			})
 		})
 	})
 }
@@ -195,22 +211,27 @@ func (f *profileForm) identity() {
 	}
 	if len(m.BoundAccountIDs) > 1 {
 		// 多账号共用的环境只能逐个修改绑定，不能整组覆盖。
-		ui.Row().Style(s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(f.boundNames(f.e, m.BoundAccountIDs)).Style(strong, flex)
-			action(f.T("browserActionBindAccount"), outlined, nil).OnClick(func() { f.editor.Set(nil); f.switchTab(accountTab) })
+			action(f.T("browserActionBindAccount"), outlined, nil).Style(xs).OnClick(func() { f.editor.Set(nil); f.switchTab(accountTab) })
 		})
+		f.proxySettings()
 		return
 	}
-	ui.Column().Style(s.Gap(4)).Children(func() {
-		ui.Text(f.T("browserFieldBindAccount")).Style(caption)
-		kit.DialogSelect(f.account, append([]string{""}, f.e.ids...), func(id string) string { return f.accountName(f.e, id) }).
-			Style(fieldStyle, s.Height(36), s.FontSize(12), s.Width(s.Fill)).Disabled(f.req.accountID != "").Label(f.T("browserFieldBindAccount")).OnChange(func() {
-			if m.ID == "" && strings.TrimSpace(f.name.Peek()) == "" {
-				name, _, _ := strings.Cut(f.e.accounts[f.account.Peek()].email, "@")
-				f.name.Set(name)
-			}
+	columns(10, s.Repeat(2, s.Fr(1)), func() {
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			ui.Text(f.T("browserFieldBindAccount")).Style(caption)
+			kit.DialogSelect(f.account, append([]string{""}, f.e.ids...), func(id string) string { return f.accountName(f.e, id) }).
+				Style(fieldStyle, s.Height(36), s.FontSize(12), s.Width(s.Fill)).Disabled(f.req.accountID != "").Label(f.T("browserFieldBindAccount")).OnChange(func() {
+				if m.ID == "" && strings.TrimSpace(f.name.Peek()) == "" {
+					name, _, _ := strings.Cut(f.e.accounts[f.account.Peek()].email, "@")
+					f.name.Set(name)
+				}
+			})
 		})
+		f.proxyFieldControl()
 	})
+	f.proxyManualRow()
 }
 
 func (f *profileForm) advancedDrawer() {

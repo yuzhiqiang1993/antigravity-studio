@@ -12,30 +12,34 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-func (b *screen) storage(e *environment) {
+func (b *screen) storageFooter(e *environment) {
 	custom := e.ProfilesRootDir != "" && e.DefaultProfilesRootDir != "" && e.ProfilesRootDir != e.DefaultProfilesRootDir
-	ui.Row().Style(s.Wrap(true), s.Gap(6), s.PaddingTop(16)).Children(func() {
-		ui.Row().Style(flex, s.MinWidth(s.Percent(28)), s.Gap(6), s.TextColor(s.Palette.TextMuted)).Children(func() {
-			kit.Icon("folder-open", 13)
-			ui.Text(b.T("browserStorageRootLabel")+":").Style(s.FontSize(11), s.SingleLine(true))
-			path := b.visible(e.ProfilesRootDir, "•••")
-			ui.Text(shortPath(path)).Style(mono).Tooltip(path)
+	path := b.visible(e.ProfilesRootDir, "•••")
+	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(6), s.Padding(2, 2, 0)).Children(func() {
+		ui.Row().Style(flex, s.MinWidth(200), s.Align(s.Center), s.Gap(6), s.TextColor(s.Palette.TextMuted)).Children(func() {
+			kit.Icon("folder-open", 12).Style(s.Opacity(.75))
+			ui.Text(b.T("browserStorageRootLabel")+":").Style(s.FontSize(11.5), s.SingleLine(true))
+			ui.Text(shortPath(path)).Style(mono, s.FontSize(11.5)).Tooltip(path)
 			if custom {
 				badge(b.T("browserStorageRootCustomBadge"), s.Palette.Accent)
 			}
 		})
-		if e.ProfilesRootDir != "" {
-			action(b.T("browserStorageRootOpen"), textAction, nil).Style(xs).Disabled(b.busy).OnClick(func() { b.reveal(e.ProfilesRootDir) })
-		}
-		action(b.T("browserStorageRootChange"), textAction, nil).Style(xs).Disabled(b.busy).OnClick(func() {
-			b.pickPath(false, b.T("browserStorageRootLabel"), func(path string) {
-				if path != e.ProfilesRootDir {
-					b.changeRoot(e, path)
+		action(b.T("browserStorageRootOpen"), textAction, nil).
+			Label(b.T("browserStorageRootLabel")+" · "+b.T("browserStorageRootOpen")).
+			Style(xs, s.Height(22), s.Padding(0, 6)).Disabled(b.busy).OnClick(func() { b.reveal(e.ProfilesRootDir) })
+		action(b.T("browserStorageRootChange"), textAction, nil).
+			Label(b.T("browserStorageRootLabel")+" · "+b.T("browserStorageRootChange")).
+			Style(xs, s.Height(22), s.Padding(0, 6)).Disabled(b.busy).OnClick(func() {
+			b.pickPath(false, b.T("browserStorageRootLabel"), func(picked string) {
+				if picked != e.ProfilesRootDir {
+					b.changeRoot(e, picked)
 				}
 			})
 		})
 		if custom {
-			action(b.T("browserStorageRootReset"), textAction, func() { kit.Icon("rotate-ccw", 11) }).Style(xs).Disabled(b.busy).OnClick(func() { b.changeRoot(e, "") })
+			action(b.T("browserStorageRootReset"), textAction, func() { kit.Icon("rotate-ccw", 11) }).
+				Label(b.T("browserStorageRootLabel")+" · "+b.T("browserStorageRootReset")).
+				Style(xs, s.Height(22), s.Padding(0, 6)).Disabled(b.busy).OnClick(func() { b.changeRoot(e, "") })
 		}
 	})
 }
@@ -105,8 +109,10 @@ func (b *screen) kernelList(e *environment, query string) {
 		if custom {
 			title = b.T("browserKernelSectionCustom")
 		}
-		ui.Column().Style(s.Gap(6)).Children(func() {
-			ui.Text(fmt.Sprintf("%s (%d)", title, len(items))).Style(subtle, s.FontSize(11.5), s.FontWeight(s.Semibold), s.PaddingX(4))
+		ui.Column().Style(tableCardStyle).Children(func() {
+			ui.Row().Style(tableHeaderStyle, s.Padding(0, 16), s.Gap(6)).Children(func() {
+				ui.Text(fmt.Sprintf("%s (%d)", title, len(items))).Style(subtle, s.FontSize(11.5), s.FontWeight(s.Semibold))
+			})
 			for _, k := range items {
 				b.kernelRow(e, k)
 			}

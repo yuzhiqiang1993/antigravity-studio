@@ -21,11 +21,11 @@ var (
 		s.GroupPressed(s.Y(0), s.Scale(.9), transition(70, iconEase)))
 	interactive = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Radius(8),
 		s.MinWidth(0), s.Cursor(s.CursorPointer), s.Disabled(s.Opacity(.4)), s.When(motionAllowed, feedback))
-	small    = s.Of(s.Height(32), s.FontSize(12), s.Padding(0, 12), s.Gap(6))
-	xs       = s.Of(s.Height(26), s.FontSize(11), s.Padding(0, 8), s.Gap(4))
-	outlined = s.Of(s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Hover(s.Background(s.Palette.Surface), s.BorderColor(s.Palette.TextMuted)), s.Pressed(s.Background(s.Palette.SurfacePressed)))
-	neutral = s.Of(outlined, s.Background(s.Palette.Surface), s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.TextMuted)))
+	small    = s.Of(s.Height(34), s.FontSize(12.5), s.Padding(0, 12), s.Gap(6), s.Radius(9))
+	xs       = s.Of(s.Height(26), s.FontSize(11.5), s.Padding(0, 9), s.Gap(4), s.Radius(7))
+	outlined = s.Of(s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.62)), s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text),
+		s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.BorderStrong)), s.Pressed(s.Background(s.Palette.SurfacePressed)))
+	neutral = s.Of(outlined, s.Background(s.Palette.Surface), s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.BorderStrong)))
 	primary = kit.PrimaryFillStyle()
 	tonal   = s.Dynamic(func() s.Attr {
 		c := kit.Colors()
@@ -35,18 +35,22 @@ var (
 		}
 		return s.Of(s.Background(c.Container), s.TextColor(c.OnContainer), s.Hover(s.Background(brightness(c.Container, ratio))), s.Pressed(s.Background(brightness(c.Container, .9))))
 	})
-	textAction   = s.Of(s.TextColor(kit.TitleColor), s.Hover(s.Background(s.Palette.SurfaceHover)))
-	destructive  = s.Of(s.BorderWidth(1), s.BorderColor(s.Palette.Danger.Alpha(.55)), s.TextColor(s.Palette.Danger), s.Hover(s.Background(s.Palette.Danger.Alpha(.10))))
+	textAction   = s.Of(s.TextColor(kit.TitleColor), s.Hover(s.Background(s.Palette.Accent.Alpha(.09))))
+	destructive  = s.Of(s.BorderWidth(1), s.BorderColor(s.Palette.Danger.Alpha(.48)), s.Background(s.Palette.Danger.Alpha(.05)), s.TextColor(s.Palette.Danger), s.Hover(s.Background(s.Palette.Danger.Alpha(.12)), s.BorderColor(s.Palette.Danger.Alpha(.7))))
 	quietHover   = s.LightDark(s.Hex("#0000000d"), s.Hex("#ffffff1a"))
-	mono         = s.Of(s.Font("monospace"), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0))
-	caption      = s.Of(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(secondary), s.LineHeight(1.5))
-	fieldStyle   = s.Of(s.Height(32), s.MinWidth(0), s.FontSize(11.5), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.65)), s.Background(s.Palette.Surface), s.Focused(s.BorderColor(s.Palette.Accent), s.Shadow(s.BoxShadow{Spread: 1, Color: s.Palette.Accent.Alpha(.20)})), s.When(motionAllowed, feedback))
-	sectionStyle = s.Of(s.Gap(12), s.Padding(14), s.Radius(16), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.48)),
-		s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.32) }))
-	rowStyle = s.Of(s.Gap(12), s.Padding(10, 14), s.Radius(12), s.Background(func() s.Color {
-		c := kit.Colors()
-		return c.Surface.Mix(c.Variant, .40)
-	}), s.When(motionAllowed, feedback))
+	mono         = s.Of(s.Font("monospace"), s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0))
+	caption      = s.Of(s.FontSize(11.5), s.FontWeight(s.Medium), s.TextColor(secondary), s.LineHeight(1.45))
+	fieldStyle   = s.Of(s.Height(34), s.MinWidth(0), s.FontSize(12), s.Radius(9), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.55)), s.Background(s.Palette.Surface), s.Focused(s.BorderColor(s.Palette.Accent), s.Shadow(s.BoxShadow{Spread: 1, Color: s.Palette.Accent.Alpha(.18)})), s.When(motionAllowed, feedback))
+	sectionStyle = s.Of(s.Gap(12), s.Padding(14), s.Radius(14), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.52)),
+		s.Background(tableSurface(0)))
+	tableCardStyle = s.Of(s.Width(s.Fill), s.Padding(0), s.Gap(0), s.Radius(14), s.BorderWidth(1),
+		s.BorderColor(s.Palette.Border.Alpha(.52)), s.Background(tableSurface(0)), s.Overflow(s.Clip))
+	tableHeaderStyle = s.Of(s.Width(s.Fill), s.Height(34), s.Align(s.Center), s.Background(tableSurface(.34)),
+		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.45)))
+	rowStyle = s.Of(s.Gap(12), s.Padding(10, 16), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.34)),
+		s.Hover(s.Background(s.Palette.Accent.Alpha(.038))), s.When(motionAllowed, feedback))
+	stripStyle = s.Of(s.Width(s.Fill), s.Padding(7, 12), s.Radius(11), s.BorderWidth(1),
+		s.BorderColor(s.Palette.Border.Alpha(.45)), s.Background(tableSurface(.30)))
 	chipStyle = s.Of(interactive, s.Radius(99), s.Height(22), s.PaddingX(8), s.Gap(4), s.FontWeight(s.Medium), s.FontSize(10.5),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.55)), s.Background(s.Palette.Surface), s.TextColor(s.Palette.TextMuted),
 		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)))
@@ -55,6 +59,25 @@ var (
 )
 
 func motionAllowed() bool { return !ui.Current().Preferences().ReduceMotion }
+
+func tableSurface(mix float32) func() s.Color {
+	return func() s.Color {
+		c := kit.Colors()
+		if mix == 0 {
+			return c.Surface
+		}
+		return c.Surface.Mix(c.Variant, mix)
+	}
+}
+
+func vDivider() {
+	ui.Box().Style(s.Width(1), s.Height(14), s.NoShrink(true), s.Background(s.Palette.Border.Alpha(.50)))
+}
+
+func headerText(label string, alignEnd bool) {
+	ui.Text(label).Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted),
+		s.SingleLine(true), s.When(alignEnd, s.TextAlign(s.End))).TooltipTruncated()
+}
 
 func transition(ms int, ease ui.Easing) s.Attr {
 	return ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: time.Duration(ms) * time.Millisecond, Ease: ease}, Colors: true, Pose: true, Opacity: true})
