@@ -35,7 +35,7 @@ type guide struct {
 func View(p *kit.Page) {
 	g := &guide{
 		Page: p, choices: make(map[string]bool), checking: ui.NewSignal(true), advanced: ui.NewSignal(false),
-		failure: ui.NewSignal(""), template: ui.NewSignal("universal"), copied: ui.NewSignal(""),
+		failure: ui.NewSignal(""), template: ui.NewSignal("intro"), copied: ui.NewSignal(""),
 		info: ui.NewSignalFunc(nil, func(a, b *model.LocalControlInfo) bool { return reflect.DeepEqual(a, b) }),
 	}
 	ui.OnCleanup(func() {

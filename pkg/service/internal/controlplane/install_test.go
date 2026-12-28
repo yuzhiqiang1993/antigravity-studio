@@ -190,6 +190,7 @@ func TestControlPromptCommands(t *testing.T) {
 			}
 		}
 		for id, command := range map[string]string{
+			"intro":     "--help",
 			"changelog": "update changelog --json",
 			"settings":  "settings get --json", "experiments": "experiments get --json",
 			"pricing": "pricing list --json", "sync": "sync status --json", "network": "network status --json",
@@ -205,6 +206,9 @@ func TestControlPromptCommands(t *testing.T) {
 		}
 		if got := PromptTemplateByID("studioctl", language, "pricing"); got.ID != "pricing" || !strings.Contains(got.Prompt, "`studioctl pricing list --json`") {
 			t.Fatalf("PromptTemplateByID failed for pricing: %+v", got)
+		}
+		if got := PromptTemplateByID("studioctl", language, "unknown-fallback"); got.ID != "universal" {
+			t.Fatalf("PromptTemplateByID unknown fallback = %q, want universal", got.ID)
 		}
 	}
 }

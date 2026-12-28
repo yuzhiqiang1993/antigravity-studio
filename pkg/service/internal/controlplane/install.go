@@ -301,7 +301,8 @@ func releasedControlSkill(digest string) bool {
 		"623b3b11bd21a3f3cc4c5531d990224701563a6b1fa8fea431434168984a669f", // pre-v3 control expansion
 		"a351a2b53896944ec6b7d135d239814221654ade0aee041bcb5695d2f056c4cd", // v3 control before changelog
 		"1260e3fa1ca57b6b83464238cf39dd0f47762fcdefae539dc2cb041588b18ccd", // v3 control before shortcuts & network assessment
-		"877939f5ae4d2cc445a6ebd8bef7bc052a97d5e474c1e328f385ac376c401443": // v3 control before password book & browser archive sync
+		"877939f5ae4d2cc445a6ebd8bef7bc052a97d5e474c1e328f385ac376c401443", // v3 control before password book & browser archive sync
+		"295fb9fcca1965b96f7349a2603b8aa5ef3aa869b05faeb038bfeb59b67f038f": // v2.0.0
 		return true
 	}
 	return false
@@ -450,10 +451,17 @@ func BrowserPrompt(cliCmd, language string) model.LocalControlPromptTemplate {
 
 func PromptTemplateByID(cliCmd, language, id string) model.LocalControlPromptTemplate {
 	all := buildControlPromptTemplates(cliCmd, language)
+	var fallback model.LocalControlPromptTemplate
 	for _, item := range all {
 		if item.ID == id {
 			return item
 		}
+		if item.ID == "universal" {
+			fallback = item
+		}
+	}
+	if fallback.ID != "" {
+		return fallback
 	}
 	if len(all) > 0 {
 		return all[0]
@@ -465,7 +473,7 @@ func buildControlPromptTemplates(cliCmd, language string) []model.LocalControlPr
 	start, end := msgPromptPrefix.Text(language), msgPromptSuffix.Text(language)
 	template := func(id string, title, prompt model.LocalizedMessage) model.LocalControlPromptTemplate {
 		text := prompt.Text(language)
-		if id != "universal" {
+		if id != "universal" && id != "intro" {
 			text = start + text + end
 		}
 		return model.LocalControlPromptTemplate{
@@ -475,6 +483,7 @@ func buildControlPromptTemplates(cliCmd, language string) []model.LocalControlPr
 		}
 	}
 	return []model.LocalControlPromptTemplate{
+		template("intro", msgIntroTitle, msgIntroPrompt),
 		template("universal", msgUniversalTitle, msgUniversalPrompt),
 		template("onboarding", msgOnboardingTitle, msgOnboardingPrompt),
 		template("changelog", msgChangelogTitle, msgChangelogPrompt),
