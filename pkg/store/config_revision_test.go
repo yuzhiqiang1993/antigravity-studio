@@ -402,6 +402,50 @@ func TestLoadMigratesLegacyXHighCatalogIDsAndReferences(t *testing.T) {
 	}
 }
 
+func TestConfigStoreRepairsZeroedCompressionPolicyOnLoad(t *testing.T) {
+	paths := NewAppDataPaths(t.TempDir())
+	legacy := DefaultAppConfig()
+	legacy.ConfigRevision = 5
+	legacy.CompressionPolicyAssignments = []model.ModelCompressionPolicyAssignment{{
+		TargetType: model.CompressionTargetProviderBinding,
+		TargetID:   "binding-1",
+		Policy: model.ModelCompressionPolicy{
+			Enabled:          true,
+			MaxOverheadRatio: "0.0",
+			MovingWindowSize: "0.0",
+			RetryConfig:      model.CustomModelCheckpointRetryConfig{ExponentialMultiplier: 1},
+			MaxTokenLimit:    280000,
+			TokenThreshold:   252000,
+			MaxOutputTokens:  16384,
+		},
+	}}
+	raw, err := json.MarshalIndent(legacy, "", "    ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFileAtomically(paths.ConfigFile(), raw, true); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cs.Get()
+	p := got.CompressionPolicyAssignments[0].Policy
+	if got.ConfigRevision != 6 || p.MaxOverheadRatio != "0.30" || p.MovingWindowSize != "1" || p.MaxUserRequests != 10 ||
+		!p.IncludeConversationLog || !p.IncludeArtifactSnapshots || p.RetryConfig.InitialSleepDurationMs != 1000 || p.RetryConfig.ExponentialMultiplier != 2 ||
+		p.MaxTokenLimit != 280000 || p.TokenThreshold != 252000 {
+		t.Fatalf("unexpected repaired config policy on load: rev=%d policy=%+v", got.ConfigRevision, p)
+	}
+	reloaded, err := NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Get().ConfigRevision != 6 {
+		t.Fatalf("expected idempotent reload without revision bump, got %d", reloaded.Get().ConfigRevision)
+	}
+}
+
 func TestSaveRejectsExhaustedRuntimeSlotsWithoutCommitting(t *testing.T) {
 	paths := NewAppDataPaths(t.TempDir())
 	cs, err := NewConfigStore(paths)

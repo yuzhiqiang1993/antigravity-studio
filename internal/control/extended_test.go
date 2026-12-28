@@ -231,6 +231,24 @@ func TestExtendedAccountsTagsBYOKModelCompressionAndPricing(t *testing.T) {
 	if updated.DisplayName != "Demo Pro" || updated.ProviderVendor != "DemoCorp" || updated.TokenLimits.ContextWindow == nil || *updated.TokenLimits.ContextWindow != 200000 {
 		t.Fatalf("unexpected updated binding: %+v", updated)
 	}
+	// BYOK 绑定清空默认压缩策略后，仍可通过控制面按 max-limit/threshold 重建完整策略
+	if code, env := runTestCLI(t, h, "models", "compression", "--target-type", "provider_model_binding", "--target-id", bindingID, "--clear"); code != 0 || !env.OK {
+		t.Fatalf("byok compression clear failed: code=%d env=%+v", code, env)
+	}
+	if code, env := runTestCLI(t, h, "models", "compression", "--target-type", "provider_model_binding", "--target-id", bindingID, "--max-limit", "160000", "--threshold", "110000"); code != 0 || !env.OK {
+		t.Fatalf("byok compression recreate failed: code=%d env=%+v", code, env)
+	}
+	var byokPol *model.ModelCompressionPolicy
+	for i := range h.configStore.Get().CompressionPolicyAssignments {
+		a := h.configStore.Get().CompressionPolicyAssignments[i]
+		if a.TargetType == model.CompressionTargetProviderBinding && a.TargetID == bindingID {
+			byokPol = &a.Policy
+			break
+		}
+	}
+	if byokPol == nil || byokPol.MaxTokenLimit != 160000 || byokPol.TokenThreshold != 110000 || byokPol.MaxOverheadRatio != "0.30" || !byokPol.IncludeConversationLog {
+		t.Fatalf("unexpected recreated byok compression policy: %+v", byokPol)
+	}
 	if code, env := runTestCLI(t, h, "byok", "model", "remove", bindingID); code == 0 || env.ErrorCode != "CONFIRMATION_REQUIRED" {
 		t.Fatalf("expected byok model remove confirmation guard, got code=%d env=%+v", code, env)
 	}

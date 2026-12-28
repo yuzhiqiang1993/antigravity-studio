@@ -352,12 +352,19 @@ func (v *screen) meter(c *card) {
 	ui.ButtonBase().Group().Label(description).Tooltip(v.T("modelsCompressionPolicyLabel")).OnClick(func() { v.policy.Set(&c.target) }).
 		Style(s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(6), s.Height(46), s.Padding(8, 10), s.Radius(10), s.BorderWidth(1), s.BorderColor(s.Transparent),
 			s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.44) }), s.Hover(s.BorderColor(s.Palette.Accent.Alpha(.30))), s.Pressed(s.Scale(.99)), feedback).Children(func() {
-		ui.Row().Style(line, s.Gap(6), s.Height(18)).Children(func() {
+		ui.Row().Style(line, s.Gap(5), s.Height(18)).Children(func() {
 			ui.Text(v.T("modelsContextLimitLabel")).Style(s.TextColor(s.Palette.TextMuted), s.FontSize(11.5), s.SingleLine(true)).TooltipTruncated()
 			ui.Text(label).Style(s.FontSize(12.5), s.FontWeight(s.Bold), s.SingleLine(true), s.When(custom || c.binding != nil || t.defaults != nil, s.Font("monospace"))).TooltipTruncated()
 			if custom {
 				ui.Text(v.T("modelsContextCustomBadge")).Style(activeBadge, s.Height(18), s.Padding(0, 6),
 					s.SingleLine(true), s.When(!c.enabled, s.TextColor(s.Palette.TextMuted), s.Background(s.Palette.Border.Alpha(.2))))
+			}
+			if v.isPendingRestart(c) {
+				ui.Row().Style(chip, tone(s.Palette.Warning), s.Height(18), s.Padding(0, 5), s.Gap(3), s.FontSize(10), s.NoShrink(true)).
+					Tooltip(v.T("modelsRestartPendingTooltip")).Children(func() {
+					kit.Icon("rotate-cw", 9)
+					ui.Text(v.T("modelsRestartPendingBadge")).Style(s.SingleLine(true))
+				})
 			}
 			kit.Spacer()
 			kit.Icon("pencil", 11).Style(s.TextColor(s.Palette.TextMuted), s.GroupHover(s.TextColor(s.Palette.Accent)), feedback)

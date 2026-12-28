@@ -377,3 +377,61 @@ func ReasoningLevelLabel(level ReasoningLevel) string {
 		return strings.ToUpper(string(level))
 	}
 }
+
+// RepairLegacyZeroedCompressionPolicy 修复 v1.28.0 前端保存 BYOK 压缩预设时
+// 将默认快照、滑动窗口与重试字段覆盖为零值/false 的存量脏数据，保留用户的上限与阈值设定。
+func RepairLegacyZeroedCompressionPolicy(p *ModelCompressionPolicy) bool {
+	if p == nil || !p.Enabled {
+		return false
+	}
+	if strings.TrimSpace(p.MaxOverheadRatio) != "0.0" ||
+		strings.TrimSpace(p.MovingWindowSize) != "0.0" ||
+		p.MaxUserRequests != 0 ||
+		p.IncludeConversationLog ||
+		p.IncludeRunningTaskSnapshots ||
+		p.IncludeSubagentSnapshots ||
+		p.IncludeArtifactSnapshots ||
+		p.RetryConfig.InitialSleepDurationMs != 0 ||
+		p.RetryConfig.ExponentialMultiplier > 1 {
+		return false
+	}
+	p.MaxOverheadRatio = "0.30"
+	p.MovingWindowSize = "1"
+	p.MaxUserRequests = 10
+	p.IncludeConversationLog = true
+	p.IncludeRunningTaskSnapshots = true
+	p.IncludeSubagentSnapshots = true
+	p.IncludeArtifactSnapshots = true
+	p.RetryConfig.InitialSleepDurationMs = 1000
+	p.RetryConfig.ExponentialMultiplier = 2
+	p.UseLastPlannerModel = true
+	if strings.TrimSpace(p.Strategy) == "" {
+		p.Strategy = "CHECKPOINT_STRATEGY_SAME_MODEL"
+	}
+	return true
+}
+
+// MigrateZeroedCompressionPolicies 扫描配置中的压缩策略指派与绑定内嵌策略，
+// 自动恢复被 v1.28.0 前端预设保存清零的默认字段。
+func MigrateZeroedCompressionPolicies(cfg *AppConfig) bool {
+	if cfg == nil {
+		return false
+	}
+	changed := false
+	for i := range cfg.CompressionPolicyAssignments {
+		if RepairLegacyZeroedCompressionPolicy(&cfg.CompressionPolicyAssignments[i].Policy) {
+			changed = true
+		}
+	}
+	for i := range cfg.ProviderModelBindings {
+		if cfg.ProviderModelBindings[i].CompressionPolicy == nil {
+			continue
+		}
+		cp := *cfg.ProviderModelBindings[i].CompressionPolicy
+		if RepairLegacyZeroedCompressionPolicy(&cp) {
+			cfg.ProviderModelBindings[i].CompressionPolicy = &cp
+			changed = true
+		}
+	}
+	return changed
+}

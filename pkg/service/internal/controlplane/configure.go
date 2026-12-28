@@ -181,19 +181,28 @@ func ApplyHostPath(s *Service, hostType, path string, clear bool) (map[string]st
 	return saved.CustomHostPaths, nil
 }
 
-// ApplyCompressionThreshold 调整压缩开关、工作上限和 token 阈值；官方模型缺失既有策略时基于目录参数创建。
+// ApplyCompressionThreshold 调整压缩开关、工作上限和 token 阈值；官方模型与 BYOK 绑定缺失既有策略时按默认参数创建。
 func ApplyCompressionThreshold(s *Service, in CompressionInput) error {
 	if in.Clear {
 		return s.SaveCompressionPolicy(in.TargetType, in.TargetID, nil)
 	}
-	current := findCompression(s.GetConfig(), in.TargetType, in.TargetID)
+	cfg := s.GetConfig()
+	current := findCompression(cfg, in.TargetType, in.TargetID)
 	if current == nil {
-		if in.TargetType != model.CompressionTargetOfficialCatalog {
+		switch in.TargetType {
+		case model.CompressionTargetOfficialCatalog:
+			current = defaultOfficialCompression(s.GetOfficialCatalog(), in.TargetID)
+		case model.CompressionTargetProviderBinding:
+			current = defaultBindingCompression(cfg, in.TargetID)
+			if current == nil {
+				return fmt.Errorf("未找到对应的第三方模型绑定 %q", in.TargetID)
+			}
+		default:
 			return fmt.Errorf("该目标还没有压缩策略，请先在模型页创建后再调整阈值")
 		}
-		current = defaultOfficialCompression(s.GetOfficialCatalog(), in.TargetID)
 	}
 	next := *current
+	model.RepairLegacyZeroedCompressionPolicy(&next)
 	if in.Enabled != nil {
 		next.Enabled = *in.Enabled
 	}
@@ -210,6 +219,38 @@ func ApplyCompressionThreshold(s *Service, in CompressionInput) error {
 		next.TokenThreshold = max(next.MaxTokenLimit-next.MaxOutputTokens, 1)
 	}
 	return s.SaveCompressionPolicy(in.TargetType, in.TargetID, &next)
+}
+
+func defaultBindingCompression(cfg model.AppConfig, bindingID string) *model.ModelCompressionPolicy {
+	id := strings.TrimSpace(bindingID)
+	for _, b := range cfg.ProviderModelBindings {
+		if b.BindingID != id {
+			continue
+		}
+		if b.CompressionPolicy != nil {
+			p := *b.CompressionPolicy
+			model.RepairLegacyZeroedCompressionPolicy(&p)
+			return &p
+		}
+		limit := int64(256_000)
+		if b.TokenLimits.ContextWindow != nil && *b.TokenLimits.ContextWindow > 0 {
+			limit = max(*b.TokenLimits.ContextWindow/2, 4)
+		}
+		output := int64(16_384)
+		if b.TokenLimits.OutputTokenLimit != nil && *b.TokenLimits.OutputTokenLimit > 0 {
+			output = min(*b.TokenLimits.OutputTokenLimit, int64(16_384))
+		}
+		output = max(min(output, max(limit/2, 1)), 1)
+		threshold := max(min((limit*54)/100, limit-output), 1)
+		return &model.ModelCompressionPolicy{
+			Enabled: true, Strategy: "CHECKPOINT_STRATEGY_SAME_MODEL", MaxOverheadRatio: "0.30", MovingWindowSize: "1",
+			UseLastPlannerModel: true, MaxUserRequests: 10, IncludeConversationLog: true, IncludeRunningTaskSnapshots: true,
+			IncludeSubagentSnapshots: true, IncludeArtifactSnapshots: true,
+			RetryConfig:   model.CustomModelCheckpointRetryConfig{InitialSleepDurationMs: 1000, ExponentialMultiplier: 2},
+			MaxTokenLimit: limit, TokenThreshold: threshold, MaxOutputTokens: output,
+		}
+	}
+	return nil
 }
 
 func defaultOfficialCompression(snap model.OfficialCatalogSnapshot, targetID string) *model.ModelCompressionPolicy {
