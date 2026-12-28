@@ -2,6 +2,7 @@
 package usage
 
 import (
+	"context"
 	"slices"
 	"time"
 
@@ -193,6 +194,7 @@ func (d *dashboard) observe() {
 	ctx := ui.Current()
 	hidden := ctx.WindowHidden()
 	ui.Watch(d.tab.Get, func(_, _ int) { d.load(false) })
+	d.watchCommunity(d.refreshCommunity)
 	if d.tab.Peek() == 0 {
 		d.loadQuota(false)
 	}
@@ -237,7 +239,54 @@ func (d *dashboard) load(force bool) {
 	d.loadStats(force, !force)
 }
 
-// 总览只读本地估值摘要。只有估值页的手动刷新才请求刷新社区汇总。
+// 只跟踪社区缓存的拉取时间，账号和用量变化不推迟下一次刷新。
+func (d *dashboard) watchCommunity(refresh func(context.Context)) {
+	win := ui.Current()
+	hidden := win.WindowHidden()
+	ui.Watch(func() int64 {
+		if d.tab.Get() != 1 || hidden.Get() {
+			return -1
+		}
+		report := d.report.Get()
+		if report == nil || !report.CommunityMeta.Enabled {
+			return -1
+		}
+		return report.CommunityMeta.FetchedAtMs
+	}, func(fetched, _ int64) {
+		if fetched < 0 {
+			return
+		}
+		ctx, cancel := context.WithCancel(d.Ctx)
+		var tick, stop func()
+		tick = func() {
+			refresh(ctx)
+			// 拉取失败时仍按周期重试；成功后由新的拉取时间重新计时。
+			stop = win.After(model.QuotaCommunityRefreshInterval, tick)
+		}
+		delay := time.UnixMilli(fetched).Add(model.QuotaCommunityRefreshInterval).Sub(win.Now())
+		if fetched == 0 || delay <= 0 {
+			tick()
+		} else {
+			stop = win.After(min(delay, model.QuotaCommunityRefreshInterval), tick)
+		}
+		ui.OnCleanup(func() { cancel(); stop() })
+	})
+}
+
+// 先展示本地报告，网络请求单独执行。离开估值页时取消请求并丢弃迟到的结果。
+func (d *dashboard) refreshCommunity(ctx context.Context) {
+	svc := d.Svc
+	d.Load("usage.community", func() error {
+		svc.RefreshQuotaCommunityIfStale(ctx)
+		return nil
+	}, func(error) {
+		if ctx.Err() == nil {
+			d.loadQuota(false)
+		}
+	})
+}
+
+// 总览只读本地摘要，手动刷新走独立的 5 分钟冷却。
 func (d *dashboard) loadQuota(force bool) {
 	var report *model.QuotaValueEstimateReport
 	get := d.Svc.GetQuotaValueEstimates

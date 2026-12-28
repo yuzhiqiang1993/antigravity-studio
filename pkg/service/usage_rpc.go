@@ -1,6 +1,8 @@
 package service
 
 import (
+	"context"
+
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/reports"
 )
@@ -45,6 +47,11 @@ func (s *StudioService) RefreshUsageStats(timeRange string, customRange *model.C
 // GetQuotaValueEstimates 返回各套餐档位 5h/周额度的本地实测与社区匿名汇总估值报告。
 func (s *StudioService) GetQuotaValueEstimates(forceRefresh bool) (*model.QuotaValueEstimateReport, error) {
 	return s.usageReports().GetQuotaValueEstimates(forceRefresh)
+}
+
+// RefreshQuotaCommunityIfStale 仅为可见的套餐估值页更新过期的社区汇总。
+func (s *StudioService) RefreshQuotaCommunityIfStale(ctx context.Context) {
+	s.reports.QuotaValue.RefreshCommunityForView(ctx)
 }
 
 // SearchPricingCatalog 在当前生效的费率目录中搜索参考模型单价，供计费覆盖配置弹窗筛选。

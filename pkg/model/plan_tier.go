@@ -1,6 +1,12 @@
 package model
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
+
+// QuotaCommunityRefreshInterval 仅用于可见的套餐估值页，后台同步有独立的周期。
+const QuotaCommunityRefreshInterval = 15 * time.Minute
 
 const (
 	PlanTierFree     = "FREE"

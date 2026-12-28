@@ -70,11 +70,12 @@ type QuotaValueService struct {
 	notifyCh     chan quotaCommitEvent
 	uploadWakeCh chan struct{}
 
+	summaryRequestMu     sync.Mutex // 串行检查缓存和发起请求，读取本地报告不等网络。
 	syncMu               sync.Mutex
 	cachedBenchmark      *store.QuotaCommunityBenchmarkCache
 	lastSummaryFail      time.Time
 	lastManualSummaryAt  time.Time
-	lastUploadAttemptAt  time.Time
+	uploadRetryStep      int
 	summaryCooldownUntil time.Time
 	uploadCooldownUntil  time.Time
 	offlineFallback      bool
@@ -211,7 +212,6 @@ func (s *QuotaValueService) processAccountQuotaCommit(ctx context.Context, accou
 	fallbackEmail := uniqueAccountFallbackEmail(s.Accounts.AccountsSnapshotReadOnly(), acc.ID, acc.Profile.Email)
 	pricing := s.currentPricingSnapshot()
 	stdPricing := s.standardPublicPricingSnapshot()
-	shareEnabled := s.isCommunityShareEnabled()
 	persistenceEnabled := s.isActivityPersistenceEnabled()
 	lastPassthroughMS := int64(0)
 	if s.Proxy != nil {
@@ -244,7 +244,7 @@ func (s *QuotaValueService) processAccountQuotaCommit(ctx context.Context, accou
 					continue
 				}
 				ledger.SealedWindows = append(ledger.SealedWindows, *sealed)
-				if shareEnabled && sealed.ReqCount > 0 {
+				if sealed.ReqCount > 0 && s.isCommunityShareEnabled() {
 					sealed.LocalBackfill = nil // 社区只使用实时采集的部分，落盘的副本保留本机补算段。
 					if sample, ok := s.buildCommunityUploadSample(*sealed, stdPricing); ok {
 						ledger.PendingCommunitySamples = append(ledger.PendingCommunitySamples, sample)

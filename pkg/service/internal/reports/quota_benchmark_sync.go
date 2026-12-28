@@ -13,20 +13,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 const (
-	benchmarkInitialSummaryDelay = 15 * time.Second
-	benchmarkInitialUploadDelay  = 30 * time.Second
-	benchmarkSyncInterval        = 6 * time.Hour
-	benchmarkSummaryTTL          = 6 * time.Hour
 	benchmarkFailCooldown        = 15 * time.Minute
 	benchmarkManualCooldown      = 5 * time.Minute
 	benchmarkRetryAfterMin       = 60 * time.Second
 	benchmarkRetryAfterMax       = 24 * time.Hour
-	benchmarkUploadBurstMinCount = 3
-	benchmarkUploadBurstCooldown = 15 * time.Minute
 	benchmarkMaxUploadBatch      = 20
 	benchmarkMaxUploadBodyBytes  = 12 * 1024
 	benchmarkMaxSummaryBodyBytes = 256 * 1024
@@ -64,90 +59,6 @@ type communitySampleWireEntry struct {
 	DominantModelShare   float64 `json:"dominant_model_share"`
 }
 
-// StartBenchmarkSync 启动社区基准拉取（15s 延迟 + 6h 周期）与匿名样本批量上报（30s 延迟 + 6h/积攒触发）。
-func (s *QuotaValueService) StartBenchmarkSync(ctx context.Context) {
-	if s == nil || s.Tasks == nil || !s.Automatic {
-		return
-	}
-	s.Tasks.GoTracked(func() {
-		if !sleepWithContext(ctx, benchmarkInitialSummaryDelay) {
-			return
-		}
-		_ = s.FetchCommunitySummary(ctx, false)
-
-		if !sleepWithContext(ctx, benchmarkInitialUploadDelay-benchmarkInitialSummaryDelay) {
-			return
-		}
-		_ = s.FlushPendingCommunitySamples(ctx)
-
-		ticker := time.NewTicker(benchmarkSyncInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				_ = s.FetchCommunitySummary(ctx, false)
-				_ = s.FlushPendingCommunitySamples(ctx)
-			case <-s.uploadWakeCh:
-				_ = s.FlushPendingCommunitySamples(ctx)
-			}
-		}
-	})
-}
-
-func sleepWithContext(ctx context.Context, d time.Duration) bool {
-	if d <= 0 {
-		return ctx.Err() == nil
-	}
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
-}
-
-func (s *QuotaValueService) maybeWakeUploadWorker() {
-	if s == nil || s.Ledger == nil || !s.isCommunityShareEnabled() || s.resolvedAPIBaseURL() == "" {
-		return
-	}
-	if s.Ledger.PendingCommunityCount() < benchmarkUploadBurstMinCount {
-		return
-	}
-	now := s.now()
-	s.syncMu.Lock()
-	inCooldown := (!s.uploadCooldownUntil.IsZero() && now.Before(s.uploadCooldownUntil)) ||
-		(!s.lastUploadAttemptAt.IsZero() && now.Sub(s.lastUploadAttemptAt) < benchmarkUploadBurstCooldown)
-	s.syncMu.Unlock()
-	if inCooldown {
-		return
-	}
-	select {
-	case s.uploadWakeCh <- struct{}{}:
-	default:
-	}
-}
-
-// OnShareConfigChanged 响应用户切换匿名共建开关；关闭时立即清空待发队列并落盘，重新开启时解除冷却并尝试唤醒上报。
-func (s *QuotaValueService) OnShareConfigChanged(enabled bool) {
-	if s == nil {
-		return
-	}
-	if !enabled {
-		if s.Ledger != nil {
-			_ = s.Ledger.ClearPendingCommunitySamples()
-		}
-		return
-	}
-	s.syncMu.Lock()
-	s.uploadCooldownUntil = time.Time{}
-	s.syncMu.Unlock()
-	s.maybeWakeUploadWorker()
-}
-
 // RefreshSummaryOnDemand 供用户手动刷新时触发（5min 冷却 + 3s 短超时），失败静默保留旧缓存。
 func (s *QuotaValueService) RefreshSummaryOnDemand(ctx context.Context) {
 	if s == nil || s.resolvedAPIBaseURL() == "" {
@@ -168,14 +79,41 @@ func (s *QuotaValueService) RefreshSummaryOnDemand(ctx context.Context) {
 	_ = s.FetchCommunitySummary(ctx, true)
 }
 
-// FetchCommunitySummary 从 Studio 后端拉取社区匿名基准汇总（支持 ETag / 304、429 冷却与离线缓存回退）。
-func (s *QuotaValueService) FetchCommunitySummary(ctx context.Context, manual bool) error {
-	if s == nil {
-		return nil
+// RefreshCommunityForView 使用独立的缓存时长，不占用手动刷新次数。
+func (s *QuotaValueService) RefreshCommunityForView(ctx context.Context) {
+	ctx = ensureContext(ctx)
+	if s == nil || !s.Automatic || ctx.Err() != nil {
+		return
 	}
+	if s.Tasks != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		stop := context.AfterFunc(s.Tasks.OperationContext(), cancel)
+		defer stop()
+	}
+	_ = s.fetchCommunitySummary(ctx, model.QuotaCommunityRefreshInterval)
+}
+
+// FetchCommunitySummary 拉取社区汇总，手动刷新跳过缓存有效期，仍遵守服务端限流。
+func (s *QuotaValueService) FetchCommunitySummary(ctx context.Context, manual bool) error {
+	ttl := benchmarkSyncInterval
+	if manual {
+		ttl = 0
+	}
+	return s.fetchCommunitySummary(ctx, ttl)
+}
+
+func (s *QuotaValueService) fetchCommunitySummary(ctx context.Context, ttl time.Duration) error {
 	base := s.resolvedAPIBaseURL()
 	if base == "" {
 		return nil
+	}
+	ctx = ensureContext(ctx)
+	s.summaryRequestMu.Lock()
+	defer s.summaryRequestMu.Unlock()
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	now := s.now()
 	s.syncMu.Lock()
@@ -184,8 +122,8 @@ func (s *QuotaValueService) FetchCommunitySummary(ctx context.Context, manual bo
 		return nil
 	}
 	cached := s.cachedBenchmark
-	if !manual {
-		if cached != nil && cached.FetchedAtMs > 0 && now.Sub(time.UnixMilli(cached.FetchedAtMs)) < benchmarkSummaryTTL {
+	if ttl > 0 {
+		if cached != nil && cached.Summary != nil && cached.FetchedAtMs > 0 && now.Sub(time.UnixMilli(cached.FetchedAtMs)) < ttl {
 			s.syncMu.Unlock()
 			return nil
 		}
@@ -201,10 +139,10 @@ func (s *QuotaValueService) FetchCommunitySummary(ctx context.Context, manual bo
 	s.syncMu.Unlock()
 
 	timeout := benchmarkBGHTTPTimeout
-	if manual {
+	if ttl == 0 {
 		timeout = benchmarkManualHTTPTimeout
 	}
-	reqCtx, cancel := context.WithTimeout(ensureContext(ctx), timeout)
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, base+"/api/v1/quota-benchmarks/summary", nil)
@@ -220,7 +158,7 @@ func (s *QuotaValueService) FetchCommunitySummary(ctx context.Context, manual bo
 	client := &http.Client{Transport: s.HTTPTransport}
 	resp, err := client.Do(req)
 	if err != nil {
-		s.recordSummaryFailure(now, 0)
+		s.recordSummaryFailure(ctx, now, 0)
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -231,21 +169,21 @@ func (s *QuotaValueService) FetchCommunitySummary(ctx context.Context, manual bo
 	}
 	if resp.StatusCode == http.StatusTooManyRequests {
 		cooldown := parseRetryAfterDuration(resp.Header.Get("Retry-After"), now, benchmarkFailCooldown)
-		s.recordSummaryFailure(now, cooldown)
+		s.recordSummaryFailure(ctx, now, cooldown)
 		return fmt.Errorf("quota benchmark summary HTTP %d", resp.StatusCode)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		s.recordSummaryFailure(now, 0)
+		s.recordSummaryFailure(ctx, now, 0)
 		return fmt.Errorf("quota benchmark summary HTTP %d", resp.StatusCode)
 	}
 	body, err := readBoundedBody(resp.Body, benchmarkMaxSummaryBodyBytes)
 	if err != nil {
-		s.recordSummaryFailure(now, 0)
+		s.recordSummaryFailure(ctx, now, 0)
 		return err
 	}
 	var payload store.QuotaBenchmarkSummaryPayload
 	if err := json.Unmarshal(body, &payload); err != nil || payload.SchemaVersion != 1 {
-		s.recordSummaryFailure(now, 0)
+		s.recordSummaryFailure(ctx, now, 0)
 		return errors.New("invalid quota benchmark summary payload")
 	}
 	nextETag := strings.TrimSpace(resp.Header.Get("ETag"))
@@ -253,7 +191,10 @@ func (s *QuotaValueService) FetchCommunitySummary(ctx context.Context, manual bo
 	return nil
 }
 
-func (s *QuotaValueService) recordSummaryFailure(now time.Time, cooldown time.Duration) {
+func (s *QuotaValueService) recordSummaryFailure(ctx context.Context, now time.Time, cooldown time.Duration) {
+	if ctx.Err() != nil && cooldown == 0 {
+		return // 主动离开页面不触发离线回退。
+	}
 	s.syncMu.Lock()
 	s.lastSummaryFail = now
 	s.offlineFallback = true
@@ -288,76 +229,30 @@ func (s *QuotaValueService) updateCachedSummary(etag string, fetchedAtMS int64, 
 	}
 }
 
-// FlushPendingCommunitySamples 批量异步上报本地待发脱敏样本；开关关闭时清空队列，429 按 Retry-After 冷却。
+// FlushPendingCommunitySamples 每次只发送一批，重试复用原样本哈希，由服务端去重。
 func (s *QuotaValueService) FlushPendingCommunitySamples(ctx context.Context) error {
-	if s == nil || s.Ledger == nil {
+	if s == nil || s.Ledger.PendingCommunityCount() == 0 {
 		return nil
 	}
 	if !s.isCommunityShareEnabled() {
-		_ = s.Ledger.ClearPendingCommunitySamples()
-		return nil
+		return s.Ledger.ClearPendingCommunitySamples()
 	}
 	base := s.resolvedAPIBaseURL()
-	if base == "" {
-		return nil
-	}
-	now := s.now()
-	s.syncMu.Lock()
-	if !s.uploadCooldownUntil.IsZero() && now.Before(s.uploadCooldownUntil) {
-		s.syncMu.Unlock()
-		return nil
-	}
-	s.syncMu.Unlock()
-
-	ledger := s.Ledger.Snapshot()
-	if len(ledger.PendingCommunitySamples) == 0 {
+	if base == "" || s.now().Before(s.uploadAllowedAt()) {
 		return nil
 	}
 	installID := store.LoadOrCreateInstallID(s.Paths)
 	if installID == "" {
 		return nil
 	}
-	s.syncMu.Lock()
-	s.lastUploadAttemptAt = now
-	s.syncMu.Unlock()
-
-	batch, body, err := marshalUploadBatch(installID, s.AppVersion, ledger.PendingCommunitySamples)
-	if err != nil || len(batch) == 0 {
+	batch, body, err := marshalUploadBatch(installID, s.AppVersion, s.Ledger.Snapshot().PendingCommunitySamples)
+	if err != nil || len(batch) == 0 || !s.isCommunityShareEnabled() {
 		return err
 	}
-
-	reqCtx, cancel := context.WithTimeout(ensureContext(ctx), benchmarkBGHTTPTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, base+"/api/v1/quota-benchmarks/samples", bytes.NewReader(body))
+	retryAfter, err := s.postCommunitySamples(ctx, base, body, len(batch))
+	s.recordUploadResult(err, retryAfter)
 	if err != nil {
 		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "Antigravity-Studio/"+s.AppVersion)
-
-	client := &http.Client{Transport: s.HTTPTransport}
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	_, _ = readBoundedBody(resp.Body, 4096)
-
-	if resp.StatusCode == http.StatusTooManyRequests {
-		cooldown := parseRetryAfterDuration(resp.Header.Get("Retry-After"), now, benchmarkFailCooldown)
-		s.syncMu.Lock()
-		s.uploadCooldownUntil = now.Add(cooldown)
-		s.syncMu.Unlock()
-		return fmt.Errorf("quota benchmark upload retryable HTTP %d", resp.StatusCode)
-	}
-	if resp.StatusCode >= 500 {
-		return fmt.Errorf("quota benchmark upload retryable HTTP %d", resp.StatusCode)
-	}
-	s.syncMu.Lock()
-	s.uploadCooldownUntil = time.Time{}
-	s.syncMu.Unlock()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		log.Printf("[QuotaBenchmark] 匿名样本批次被拒绝 HTTP %d", resp.StatusCode)
 	}
 	sentHashes := make(map[string]bool, len(batch))
 	for _, item := range batch {
@@ -376,6 +271,51 @@ func (s *QuotaValueService) FlushPendingCommunitySamples(ctx context.Context) er
 		file.PendingCommunitySamples = kept
 		return true
 	})
+}
+
+func (s *QuotaValueService) postCommunitySamples(ctx context.Context, base string, body []byte, count int) (time.Duration, error) {
+	reqCtx, cancel := context.WithTimeout(ensureContext(ctx), benchmarkBGHTTPTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, base+"/api/v1/quota-benchmarks/samples", bytes.NewReader(body))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "Antigravity-Studio/"+s.AppVersion)
+
+	client := &http.Client{Transport: s.HTTPTransport}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, readErr := readBoundedBody(resp.Body, 4096)
+	if resp.StatusCode == http.StatusTooManyRequests {
+		delay := parseRetryAfterDuration(resp.Header.Get("Retry-After"), s.now(), benchmarkFailCooldown)
+		return delay, fmt.Errorf("quota benchmark upload retryable HTTP %d", resp.StatusCode)
+	}
+	if resp.StatusCode >= 500 {
+		return 0, fmt.Errorf("quota benchmark upload retryable HTTP %d", resp.StatusCode)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		log.Printf("[QuotaBenchmark] 匿名样本批次被拒绝 HTTP %d，拒收 %d", resp.StatusCode, count)
+		return 0, nil
+	}
+	// 服务端只返回批次计数。回执完整才移除该批，明确拒收的样本不重复投递。
+	var result struct {
+		OK         bool   `json:"ok"`
+		Accepted   *uint8 `json:"accepted"`
+		Duplicates *uint8 `json:"duplicates"`
+		Rejected   *uint8 `json:"rejected"`
+	}
+	if readErr != nil || json.Unmarshal(raw, &result) != nil || !result.OK ||
+		result.Accepted == nil || result.Duplicates == nil || result.Rejected == nil ||
+		int(*result.Accepted)+int(*result.Duplicates)+int(*result.Rejected) != count {
+		log.Printf("[QuotaBenchmark] 上报回执无效，保留 %d 条匿名样本重试", count)
+		return 0, errors.New("invalid quota benchmark upload receipt")
+	}
+	log.Printf("[QuotaBenchmark] 匿名样本接收 %d，重复 %d，拒收 %d", *result.Accepted, *result.Duplicates, *result.Rejected)
+	return 0, nil
 }
 
 func parseRetryAfterDuration(raw string, now time.Time, fallback time.Duration) time.Duration {
