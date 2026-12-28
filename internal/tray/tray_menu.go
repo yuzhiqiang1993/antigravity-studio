@@ -14,6 +14,16 @@ var trayStrategies = []struct{ key, description string }{
 	{model.StrategyRoundRobin, "trayStrategySummaryRoundRobin"},
 }
 
+func formatTrayShortcut(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	if k, err := ui.ParseKeyShortcut(raw); err == nil && !k.IsZero() {
+		return k.String()
+	}
+	return ""
+}
+
 func (v *trayView) contextMenu() {
 	ui.ScrollView().Scrollbars(false).Style(s.Padding(0, 10, 10), s.Gap(8), s.MinHeight(0)).Children(func() {
 		v.relayCard()
@@ -21,10 +31,18 @@ func (v *trayView) contextMenu() {
 			row := s.Of(s.Width(s.Fill), s.MinHeight(36), s.Padding(6, 12), s.Gap(8), s.FontSize(12), s.FontWeight(s.Regular), s.Radius(0), s.Justify(s.Start))
 			v.action(v.T("trayMenuOpenTrayPanel"), v.ctrl.OpenFlyout, "layout-grid").Style(row, s.TextColor(kit.TitleColor)).Children(func() {
 				ui.Spacer()
+				ui.Show(func() bool { return formatTrayShortcut(v.data.Get().trayShortcut) != "" }, func() {
+					ui.Text(func() string { return formatTrayShortcut(v.data.Get().trayShortcut) }).Style(trayMono, s.FontSize(10.5), s.TextColor(traySecondary))
+				})
 				kit.Icon("chevron-right", 13).Style(s.TextColor(traySecondary))
 			})
 			ui.Box().Style(s.Height(1), s.Background(trayBorder.Alpha(.42)))
-			v.action(v.T("trayMenuOpenMainWindow"), v.ctrl.deps.OnShowWindow, "external-link").Style(row)
+			v.action(v.T("trayMenuOpenMainWindow"), v.ctrl.deps.OnShowWindow, "external-link").Style(row).Children(func() {
+				ui.Spacer()
+				ui.Show(func() bool { return formatTrayShortcut(v.data.Get().windowShortcut) != "" }, func() {
+					ui.Text(func() string { return formatTrayShortcut(v.data.Get().windowShortcut) }).Style(trayMono, s.FontSize(10.5), s.TextColor(traySecondary))
+				})
+			})
 			ui.Show(func() bool { return v.data.Get().WindowVisible }, func() {
 				ui.Box().Style(s.Height(1), s.Background(trayBorder.Alpha(.42)))
 				v.action(v.T("trayMenuHideMainWindow"), v.ctrl.deps.OnHideWindow, "eye-off").Style(row)

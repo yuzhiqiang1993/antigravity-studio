@@ -4552,7 +4552,27 @@
     "settingsSearchPlaceholder": "Search settings or capabilities…",
     "settingsSearchSummary": "$count match(es) for \"$query\"",
     "settingsLightweightModeConfirmTitle": "Enable Lightweight Mode",
-    "settingsLightweightModeConfirmDesc": "Closing the main window will release UI memory while keeping the background gateway and tray running.\n\nTo reopen the window or turn off Lightweight Mode later, click the Antigravity Studio icon in your system tray / menu bar (toggle at the bottom of the tray popover or in the tray menu), or reopen the window and turn it off in Settings."
+    "settingsLightweightModeConfirmDesc": "Closing the main window will release UI memory while keeping the background gateway and tray running.\n\nTo reopen the window or turn off Lightweight Mode later, click the Antigravity Studio icon in your system tray / menu bar (toggle at the bottom of the tray popover or in the tray menu), or reopen the window and turn it off in Settings.",
+    "settingsGlobalShortcutsTitle": "Global Shortcuts",
+    "settingsGlobalShortcutsDesc": "Quickly toggle the Studio window or tray panel from any app. Off by default.",
+    "settingsGlobalShortcutWindowTitle": "Toggle Main Window",
+    "settingsGlobalShortcutWindowDesc": "Bring Studio to the front when hidden or unfocused; hide it again when focused.",
+    "settingsGlobalShortcutTrayTitle": "Toggle Tray Panel",
+    "settingsGlobalShortcutTrayDesc": "Open or close the menu bar / system tray panel from anywhere.",
+    "settingsGlobalShortcutPlaceholder": "Click to record",
+    "settingsGlobalShortcutActive": "Active",
+    "settingsGlobalShortcutFailedBadge": "Failed",
+    "settingsGlobalShortcutUnavailableBadge": "Unavailable",
+    "settingsGlobalShortcutBoundBySystem": "System bound: {{keys}}",
+    "settingsGlobalShortcutErrDuplicate": "Cannot match the other global shortcut.",
+    "settingsGlobalShortcutErrMacOption": "macOS requires Cmd, Ctrl, or Shift alongside Option.",
+    "settingsGlobalShortcutErrReserved": "Reserved by the system or app; choose another combo.",
+    "settingsGlobalShortcutErrUnsupported": "Unsupported key combination; use a modifier with a standard key or F1–F20.",
+    "settingsGlobalShortcutReasonConflict": "Failed to register; this shortcut may already be used by another app.",
+    "settingsGlobalShortcutReasonNoTray": "System tray is unavailable in this environment.",
+    "settingsGlobalShortcutReasonPortalDenied": "The desktop did not grant this shortcut; approve or bind it in system settings.",
+    "settingsGlobalShortcutReasonPortalDesktopEntry": "Wayland global shortcuts require the app desktop entry to be installed.",
+    "settingsGlobalShortcutReasonUnsupported": "This Linux desktop lacks the GlobalShortcuts portal. Bind your desktop shortcut to run \"antigravity-studio\"."
   },
   "plurals": {
     "activityImageOutputCount": {

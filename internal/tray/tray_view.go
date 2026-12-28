@@ -51,7 +51,7 @@ func (c *Controller) nativeView(menu bool) {
 	ui.DynamicOn(appearance.Get, func(a trayAppearance) {
 		p := kit.NewPage(c.deps.StudioService, c.deps.EventBus, a.lang, a.private, nil)
 		v := newTrayView(c, p, menu)
-		p.On("config_updated privacy_changed proxy_status_changed account_list_updated account_quota_updated host_active_emails_changed account_pool_serving_changed", func() {
+		p.On("config_updated global_shortcuts_updated privacy_changed proxy_status_changed account_list_updated account_quota_updated host_active_emails_changed account_pool_serving_changed", func() {
 			if next := c.appearance(); next != a {
 				appearance.Set(next)
 			} else {
@@ -64,14 +64,16 @@ func (c *Controller) nativeView(menu bool) {
 
 type trayData struct {
 	model.SystemSummaryDTO
-	loaded      bool
-	revision    int64
-	relay       model.AccountPoolRelayConfig
-	lightweight bool
-	accounts    []model.AccountInfo
-	quotas      map[string]model.AccountQuotaSnapshot
-	emails      map[string]string
-	pool        *model.ComposerHUDPoolQuota
+	loaded         bool
+	revision       int64
+	relay          model.AccountPoolRelayConfig
+	lightweight    bool
+	windowShortcut string
+	trayShortcut   string
+	accounts       []model.AccountInfo
+	quotas         map[string]model.AccountQuotaSnapshot
+	emails         map[string]string
+	pool           *model.ComposerHUDPoolQuota
 }
 
 type trayView struct {
@@ -145,6 +147,7 @@ func (v *trayView) loadSummary() {
 	v.Load("summary", func() error {
 		cfg := v.Svc.GetConfig()
 		d.relay, d.revision, d.lightweight = cfg.AccountPoolRelayConfig, cfg.ConfigRevision, cfg.LightweightMode
+		d.windowShortcut, d.trayShortcut = cfg.GlobalShowWindowShortcut, cfg.GlobalToggleTrayShortcut
 		d.SystemSummaryDTO = v.Svc.GetSummary()
 		d.loaded = true
 		if proxy != nil && proxy.GetInFlightRegistry() != nil {

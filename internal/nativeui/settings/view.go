@@ -46,6 +46,8 @@ type editor struct {
 	modelsLoading, modelsFailed *ui.Signal[bool]
 	dbSize                      *ui.Signal[int64]
 	tray                        *ui.Signal[*traySnapshot]
+	shortcuts                   *ui.Signal[*model.GlobalShortcutsStatus]
+	recordingCount              int
 	aboutInfo                   *ui.Signal[*aboutInfo]
 }
 
@@ -65,7 +67,9 @@ func ViewWithNetwork(p *kit.Page, initialNetwork bool, network func()) {
 		e.tab = ui.NewSignal(overviewTab)
 	}
 	e.content()
+	ui.OnCleanup(e.resumeShortcutRecordingOnCleanup)
 	p.On("desktop_refresh config_updated", e.refresh)
+	p.On("global_shortcuts_updated", e.loadShortcuts)
 	p.On("model_catalog_updated account_quota_updated", func() {
 		if e.tab.Peek() == routingTab || e.tab.Peek() == overviewTab || e.rulesOpen.Peek() {
 			e.loadModels(false)
@@ -85,6 +89,7 @@ func newEditor(p *kit.Page) *editor {
 		path: ui.NewSignal(""), pathBase: ui.NewSignal(""), typeName: ui.NewSignal(""),
 		models: ui.NewSignal[*catalog](nil), modelsLoading: ui.NewSignal(false), modelsFailed: ui.NewSignal(false),
 		dbSize: ui.NewSignal(int64(-1)), tray: ui.NewSignal[*traySnapshot](nil),
+		shortcuts: ui.NewSignal[*model.GlobalShortcutsStatus](nil),
 		aboutInfo: ui.NewSignal[*aboutInfo](nil),
 	}
 }
@@ -177,6 +182,7 @@ func (e *editor) loadSummaryData() {
 		return
 	}
 	e.loadTray()
+	e.loadShortcuts()
 	e.loadSize()
 	e.loadAbout()
 }
@@ -191,6 +197,7 @@ func (e *editor) loadTab(ensure bool) {
 		e.loadModels(ensure)
 	case generalTab:
 		e.loadTray()
+		e.loadShortcuts()
 	case routingTab:
 		e.loadModels(ensure)
 	case dataTab:

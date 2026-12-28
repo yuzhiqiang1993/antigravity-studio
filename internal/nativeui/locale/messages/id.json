@@ -4552,7 +4552,27 @@
     "settingsSearchPlaceholder": "Cari pengaturan atau fitur…",
     "settingsSearchSummary": "$count hasil untuk \"$query\"",
     "settingsLightweightModeConfirmTitle": "Aktifkan Mode Ringan",
-    "settingsLightweightModeConfirmDesc": "Menutup jendela utama akan membebaskan memori UI sementara gateway latar belakang dan baki sistem tetap berjalan.\n\nUntuk membuka kembali jendela atau mematikan Mode Ringan, klik ikon Antigravity Studio di baki sistem / bilah menu (tombol di bagian bawah pop-up atau menu baki), atau matikan di Pengaturan."
+    "settingsLightweightModeConfirmDesc": "Menutup jendela utama akan membebaskan memori UI sementara gateway latar belakang dan baki sistem tetap berjalan.\n\nUntuk membuka kembali jendela atau mematikan Mode Ringan, klik ikon Antigravity Studio di baki sistem / bilah menu (tombol di bagian bawah pop-up atau menu baki), atau matikan di Pengaturan.",
+    "settingsGlobalShortcutsTitle": "Pintasan Global",
+    "settingsGlobalShortcutsDesc": "Tampilkan atau sembunyikan jendela Studio dan panel baki dari aplikasi mana saja. Nonaktif secara bawaan.",
+    "settingsGlobalShortcutWindowTitle": "Tampilkan / Sembunyikan Jendela Utama",
+    "settingsGlobalShortcutWindowDesc": "Bawa Studio ke depan saat tersembunyi atau tidak fokus; sembunyikan lagi saat sedang fokus.",
+    "settingsGlobalShortcutTrayTitle": "Buka / Tutup Panel Baki",
+    "settingsGlobalShortcutTrayDesc": "Buka atau tutup panel melayang baki sistem dari aplikasi mana saja.",
+    "settingsGlobalShortcutPlaceholder": "Klik untuk merekam",
+    "settingsGlobalShortcutActive": "Aktif",
+    "settingsGlobalShortcutFailedBadge": "Gagal",
+    "settingsGlobalShortcutUnavailableBadge": "Tidak tersedia",
+    "settingsGlobalShortcutBoundBySystem": "Diikat sistem: {{keys}}",
+    "settingsGlobalShortcutErrDuplicate": "Tidak boleh sama dengan pintasan global lainnya.",
+    "settingsGlobalShortcutErrMacOption": "macOS memerlukan Cmd, Ctrl, atau Shift bersama Option.",
+    "settingsGlobalShortcutErrReserved": "Dipesan oleh sistem atau aplikasi; pilih kombinasi lain.",
+    "settingsGlobalShortcutErrUnsupported": "Kombinasi tombol tidak didukung; gunakan tombol pengubah dengan tombol standar atau F1–F20.",
+    "settingsGlobalShortcutReasonConflict": "Gagal mendaftar; pintasan ini mungkin sudah digunakan aplikasi lain.",
+    "settingsGlobalShortcutReasonNoTray": "Baki sistem tidak tersedia di lingkungan ini.",
+    "settingsGlobalShortcutReasonPortalDenied": "Desktop tidak mengizinkan pintasan ini; setujui atau atur di pengaturan sistem.",
+    "settingsGlobalShortcutReasonPortalDesktopEntry": "Pintasan global Wayland memerlukan berkas .desktop aplikasi terpasang.",
+    "settingsGlobalShortcutReasonUnsupported": "Desktop Linux ini tidak memiliki portal GlobalShortcuts. Ikat pintasan sistem untuk menjalankan \"antigravity-studio\"."
   },
   "plurals": {}
 }

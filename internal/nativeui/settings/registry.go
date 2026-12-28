@@ -115,6 +115,24 @@ func (e *editor) workspaceEntries(c *model.AppConfig) []settingEntry {
 				e.submit(field(c, func(x *model.AppConfig) *bool { return &x.DesktopNotificationsEnabled }, true))
 			},
 		},
+		{
+			id: "windowShortcut", domain: "workspace", key: "workspace.global_show_window_shortcut", tab: generalTab,
+			title: e.T("settingsGlobalShortcutWindowTitle"), desc: e.T("settingsGlobalShortcutWindowDesc"),
+			defaultText: e.T("settingsSessionAutoRefreshOff"), current: cmp.Or(formatShortcutText(c.GlobalShowWindowShortcut), e.T("settingsSessionAutoRefreshOff")),
+			modified: c.GlobalShowWindowShortcut != "",
+			reset: func() {
+				e.submit(field(c, func(x *model.AppConfig) *string { return &x.GlobalShowWindowShortcut }, ""))
+			},
+		},
+		{
+			id: "trayShortcut", domain: "workspace", key: "workspace.global_toggle_tray_shortcut", tab: generalTab,
+			title: e.T("settingsGlobalShortcutTrayTitle"), desc: e.T("settingsGlobalShortcutTrayDesc"),
+			defaultText: e.T("settingsSessionAutoRefreshOff"), current: cmp.Or(formatShortcutText(c.GlobalToggleTrayShortcut), e.T("settingsSessionAutoRefreshOff")),
+			modified: c.GlobalToggleTrayShortcut != "",
+			reset: func() {
+				e.submit(field(c, func(x *model.AppConfig) *string { return &x.GlobalToggleTrayShortcut }, ""))
+			},
+		},
 	}
 }
 

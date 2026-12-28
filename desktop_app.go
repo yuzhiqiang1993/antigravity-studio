@@ -52,6 +52,7 @@ type desktopApp struct {
 	preferences   store.DesktopPreferences
 	privacyMode   atomic.Bool
 	trayCtrlPtr   atomic.Pointer[tray.Controller]
+	hotkeys       *globalShortcutManager
 
 	mainWinCreateMu  sync.Mutex
 	quitWatchdogOnce sync.Once
@@ -146,6 +147,7 @@ func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
 
 	app.sessionBroadcaster = service.NewSessionBroadcaster(proxyServer.GetInFlightRegistry(), app.eventBus)
 	app.trimmer = newMemoryTrimmer(app.isQuitting.Load, app.hasVisibleSurface)
+	app.hotkeys = app.newHotkeyManager()
 	return app, nil
 }
 
@@ -203,16 +205,20 @@ func (a *desktopApp) startBackgroundServices() {
 func (a *desktopApp) bindDesktopHooks() {
 	a.loadDesktopPreferences()
 	service.SetDesktopHostBridge(a.studioService, service.DesktopHostBridge{
-		DesktopNotifier:        service.NewDesktopNotifier(),
-		ShowWindow:             a.showMainWindow,
-		HideWindow:             a.hideMainWindow,
-		IsWindowVisible:        a.isWindowVisible.Load,
-		HasVisibleSurface:      a.hasVisibleSurface,
-		IsTrayAvailable:        a.trayCreated.Load,
-		SetLightweightMode:     a.applyLightweightMode,
-		SetThemeMode:           applyNativeThemeMode,
-		SyncSessionBroadcaster: a.syncSessionBroadcaster,
-		BeforeQuit:             a.armQuitWatchdog,
+		DesktopNotifier:          service.NewDesktopNotifier(),
+		ShowWindow:               a.showMainWindow,
+		HideWindow:               a.hideMainWindow,
+		IsWindowVisible:          a.isWindowVisible.Load,
+		HasVisibleSurface:        a.hasVisibleSurface,
+		IsTrayAvailable:          a.trayCreated.Load,
+		SetLightweightMode:       a.applyLightweightMode,
+		SetThemeMode:             applyNativeThemeMode,
+		SyncSessionBroadcaster:   a.syncSessionBroadcaster,
+		SyncGlobalShortcuts:      a.hotkeys.Apply,
+		RetryGlobalShortcuts:     a.hotkeys.Retry,
+		SetGlobalShortcutsPaused: a.hotkeys.SetPaused,
+		GetGlobalShortcutsStatus: a.hotkeys.Status,
+		BeforeQuit:               a.armQuitWatchdog,
 		LocalControlStatus: func() (bool, int) {
 			if a.controlServer == nil {
 				return false, 0
@@ -291,6 +297,7 @@ func (a *desktopApp) onAppReady() {
 	if err == nil && tc != nil {
 		a.trayCtrlPtr.Store(tc)
 		a.trayCreated.Store(true)
+		a.startGlobalShortcuts()
 		if !a.isLightweight.Load() && !a.startInBackground {
 			if win := a.ensureMainWindow(); win != nil {
 				win.Show()
@@ -305,6 +312,7 @@ func (a *desktopApp) onAppReady() {
 	log.Printf("[Tray] creation failed; close-to-hide disabled: %v", err)
 	a.isLightweight.Store(false)
 	service.ApplyGCProfile(false)
+	a.startGlobalShortcuts()
 	mygo.App.Dock.Show()
 	if win := a.ensureMainWindow(); win != nil {
 		win.Show()
@@ -312,7 +320,18 @@ func (a *desktopApp) onAppReady() {
 	a.isWindowVisible.Store(true)
 }
 
+func (a *desktopApp) startGlobalShortcuts() {
+	if a.hotkeys == nil || a.configStore == nil {
+		return
+	}
+	cfg := a.configStore.Get()
+	a.hotkeys.Start(cfg.GlobalShowWindowShortcut, cfg.GlobalToggleTrayShortcut, model.NormalizeStudioLanguage(cfg.Language))
+}
+
 func (a *desktopApp) Close() {
+	if a.hotkeys != nil {
+		a.hotkeys.Close()
+	}
 	if a.trimCancel != nil {
 		a.trimCancel()
 	}

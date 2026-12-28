@@ -4552,7 +4552,27 @@
     "settingsSearchPlaceholder": "設定や機能を検索…",
     "settingsSearchSummary": "「$query」に $count 件一致",
     "settingsLightweightModeConfirmTitle": "軽量モードを有効にする",
-    "settingsLightweightModeConfirmDesc": "有効にすると、メインウィンドウを閉じた際に UI メモリを解放し、バックグラウンドゲートウェイとトレイのみ維持します。\n\n再度ウィンドウを開く、または軽量モードをオフにするには、システムトレイ／メニューバーの Antigravity Studio アイコンからトレイ下部やメニューで切り替えるか、設定画面からオフにしてください。"
+    "settingsLightweightModeConfirmDesc": "有効にすると、メインウィンドウを閉じた際に UI メモリを解放し、バックグラウンドゲートウェイとトレイのみ維持します。\n\n再度ウィンドウを開く、または軽量モードをオフにするには、システムトレイ／メニューバーの Antigravity Studio アイコンからトレイ下部やメニューで切り替えるか、設定画面からオフにしてください。",
+    "settingsGlobalShortcutsTitle": "グローバルショートカット",
+    "settingsGlobalShortcutsDesc": "どのアプリからでも Studio ウィンドウやトレイパネルをすばやく開閉できます（既定ではオフ）。",
+    "settingsGlobalShortcutWindowTitle": "メインウィンドウの表示 / 非表示",
+    "settingsGlobalShortcutWindowDesc": "非表示または非アクティブ時に前面表示し、フォーカス中に再度押すと格納します。",
+    "settingsGlobalShortcutTrayTitle": "トレイパネルの開閉",
+    "settingsGlobalShortcutTrayDesc": "どのアプリからでもステータスバーのトレイパネルを開閉します。",
+    "settingsGlobalShortcutPlaceholder": "クリックして記録",
+    "settingsGlobalShortcutActive": "有効",
+    "settingsGlobalShortcutFailedBadge": "失敗",
+    "settingsGlobalShortcutUnavailableBadge": "利用不可",
+    "settingsGlobalShortcutBoundBySystem": "システム割当: {{keys}}",
+    "settingsGlobalShortcutErrDuplicate": "もう一方のグローバルショートカットと同じにはできません。",
+    "settingsGlobalShortcutErrMacOption": "macOS では Option 単体と文字キーは使えません。Cmd / Ctrl / Shift を併用してください。",
+    "settingsGlobalShortcutErrReserved": "システムまたはアプリの予約済みキーと競合します。別の組み合わせを選んでください。",
+    "settingsGlobalShortcutErrUnsupported": "未対応のキー組み合わせです。修飾キーと通常キー、または F1–F20 を指定してください。",
+    "settingsGlobalShortcutReasonConflict": "登録に失敗しました。他のアプリまたはシステムで使用中の可能性があります。",
+    "settingsGlobalShortcutReasonNoTray": "この環境ではシステムトレイを利用できないため、トレイショートカットは使えません。",
+    "settingsGlobalShortcutReasonPortalDenied": "デスクトップ側で許可されませんでした。システム設定から有効化または割り当ててください。",
+    "settingsGlobalShortcutReasonPortalDesktopEntry": "Wayland のグローバルショートカットにはアプリの .desktop エントリが必要です。",
+    "settingsGlobalShortcutReasonUnsupported": "この Linux デスクトップは GlobalShortcuts ポータル未対応です。システム設定で \"antigravity-studio\" を実行するよう割り当ててください。"
   },
   "plurals": {}
 }

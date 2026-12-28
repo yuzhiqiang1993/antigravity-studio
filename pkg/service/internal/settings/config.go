@@ -3,6 +3,7 @@ package settings
 import (
 	"fmt"
 	"reflect"
+	"runtime"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -100,6 +101,7 @@ func (s *Service) SaveConfig(cfg model.AppConfig) error {
 	previousOutbound := s.Config.GetOutboundProxy()
 	lightweightChanged := false
 	localControlChanged := false
+	shortcutsChanged := false
 	if _, err := s.UpdateWithAccounts(func(current *model.AppConfig, accounts []model.AccountInfo) error {
 		if cfg.ConfigRevision != current.ConfigRevision {
 			return fmt.Errorf("%w (配置已更新，请重新加载后再保存)", relay.ErrConfigConflict)
@@ -107,43 +109,19 @@ func (s *Service) SaveConfig(cfg model.AppConfig) error {
 		if err := s.Relay.Validate(accounts, cfg.AccountPoolRelayConfig); err != nil {
 			return err
 		}
-		if cfg.QuotaActiveIntervalSeconds != current.QuotaActiveIntervalSeconds || cfg.QuotaBackgroundIntervalSeconds != current.QuotaBackgroundIntervalSeconds {
-			if err := validateQuotaRefreshIntervals(cfg.QuotaActiveIntervalSeconds, cfg.QuotaBackgroundIntervalSeconds); err != nil {
-				return err
-			}
+		if err := s.normalizeAndValidateConfig(current, &cfg); err != nil {
+			return err
 		}
 		lightweightChanged = cfg.LightweightMode != current.LightweightMode
 		localControlChanged = cfg.IsLocalControlEnabled() != current.IsLocalControlEnabled()
+		shortcutsChanged = cfg.GlobalShowWindowShortcut != current.GlobalShowWindowShortcut ||
+			cfg.GlobalToggleTrayShortcut != current.GlobalToggleTrayShortcut
 		if lightweightChanged && cfg.LightweightMode {
 			if err := s.requireLightweightTray(); err != nil {
 				return err
 			}
 		}
 		relayChanged = !reflect.DeepEqual(current.AccountPoolRelayConfig, cfg.AccountPoolRelayConfig)
-		cfg.AITitleModel = strings.TrimSpace(cfg.AITitleModel)
-		// 只校验新选择的非空模型；旧型号下架不能阻止用户保存其他设置。
-		if cfg.AITitleModel != "" && cfg.AITitleModel != strings.TrimSpace(current.AITitleModel) {
-			if _, err := s.Assistance().SelectTitle(*current, cfg.AITitleModel); err != nil {
-				return err
-			}
-		}
-		if !reflect.DeepEqual(cfg.ComposerHUD, model.ComposerHUDConfig{}) {
-			cfg.ComposerHUD = model.NormalizeComposerHUDConfig(cfg.ComposerHUD)
-		}
-		normalizedLaunchArgs, err := model.NormalizeCustomHostLaunchArgs(cfg.CustomHostLaunchArgs)
-		if err != nil {
-			return err
-		}
-		cfg.CustomHostLaunchArgs = normalizedLaunchArgs
-		cfg.HostLaunchExcludedInjections = model.NormalizeHostLaunchExcludedInjections(cfg.HostLaunchExcludedInjections)
-		normalizedExperiments, err := model.NormalizeHostExperimentsConfig(cfg.HostExperiments)
-		if err != nil {
-			return err
-		}
-		cfg.HostExperiments = normalizedExperiments
-		cfg.ThemeProfile = model.NormalizeThemeProfileConfig(cfg.ThemeProfile)
-		cfg.CustomRuntimeModelSlots = current.CustomRuntimeModelSlots
-		cfg.ExternalBrowser = current.ExternalBrowser
 		if !reflect.DeepEqual(cfg.ModelRouteVariants, current.ModelRouteVariants) ||
 			!reflect.DeepEqual(cfg.ProviderModelBindings, current.ProviderModelBindings) ||
 			!reflect.DeepEqual(cfg.Providers, current.Providers) {
@@ -158,6 +136,51 @@ func (s *Service) SaveConfig(cfg model.AppConfig) error {
 	}); err != nil {
 		return err
 	}
+	return s.applySavedConfigEffects(previousOutbound, relayChanged, lightweightChanged, localControlChanged, shortcutsChanged)
+}
+
+func (s *Service) normalizeAndValidateConfig(current, cfg *model.AppConfig) error {
+	if cfg.QuotaActiveIntervalSeconds != current.QuotaActiveIntervalSeconds || cfg.QuotaBackgroundIntervalSeconds != current.QuotaBackgroundIntervalSeconds {
+		if err := validateQuotaRefreshIntervals(cfg.QuotaActiveIntervalSeconds, cfg.QuotaBackgroundIntervalSeconds); err != nil {
+			return err
+		}
+	}
+	cfg.AITitleModel = strings.TrimSpace(cfg.AITitleModel)
+	// 只校验新选择的非空模型；旧型号下架不能阻止用户保存其他设置。
+	if cfg.AITitleModel != "" && cfg.AITitleModel != strings.TrimSpace(current.AITitleModel) {
+		if _, err := s.Assistance().SelectTitle(*current, cfg.AITitleModel); err != nil {
+			return err
+		}
+	}
+	if !reflect.DeepEqual(cfg.ComposerHUD, model.ComposerHUDConfig{}) {
+		cfg.ComposerHUD = model.NormalizeComposerHUDConfig(cfg.ComposerHUD)
+	}
+	winShortcut, trayShortcut, err := model.NormalizeGlobalShortcutPair(cfg.GlobalShowWindowShortcut, cfg.GlobalToggleTrayShortcut, runtime.GOOS)
+	if err != nil {
+		return err
+	}
+	cfg.GlobalShowWindowShortcut, cfg.GlobalToggleTrayShortcut = winShortcut, trayShortcut
+	normalizedLaunchArgs, err := model.NormalizeCustomHostLaunchArgs(cfg.CustomHostLaunchArgs)
+	if err != nil {
+		return err
+	}
+	cfg.CustomHostLaunchArgs = normalizedLaunchArgs
+	cfg.HostLaunchExcludedInjections = model.NormalizeHostLaunchExcludedInjections(cfg.HostLaunchExcludedInjections)
+	normalizedExperiments, err := model.NormalizeHostExperimentsConfig(cfg.HostExperiments)
+	if err != nil {
+		return err
+	}
+	cfg.HostExperiments = normalizedExperiments
+	cfg.ThemeProfile = model.NormalizeThemeProfileConfig(cfg.ThemeProfile)
+	cfg.CustomRuntimeModelSlots = current.CustomRuntimeModelSlots
+	cfg.ExternalBrowser = current.ExternalBrowser
+	return nil
+}
+
+func (s *Service) applySavedConfigEffects(
+	previousOutbound model.OutboundProxyConfig,
+	relayChanged, lightweightChanged, localControlChanged, shortcutsChanged bool,
+) error {
 	var pricingErr error
 	if s.HasGateway {
 		_, pricingErr = s.Prices.Reload()
@@ -179,6 +202,12 @@ func (s *Service) SaveConfig(cfg model.AppConfig) error {
 	if localControlChanged {
 		if hook := s.Desktop().SetLocalControlEnabled; hook != nil {
 			_ = hook(s.Config.ReadOnlySnapshot().IsLocalControlEnabled())
+		}
+	}
+	if shortcutsChanged {
+		if hook := s.Desktop().SyncGlobalShortcuts; hook != nil {
+			snap := s.Config.ReadOnlySnapshot()
+			hook(snap.GlobalShowWindowShortcut, snap.GlobalToggleTrayShortcut, model.NormalizeStudioLanguage(snap.Language))
 		}
 	}
 	if s.Poller != nil {

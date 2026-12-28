@@ -4552,7 +4552,27 @@
     "settingsSearchPlaceholder": "Pesquisar ajustes ou recursos…",
     "settingsSearchSummary": "$count resultado(s) para \"$query\"",
     "settingsLightweightModeConfirmTitle": "Ativar modo leve",
-    "settingsLightweightModeConfirmDesc": "Fechar a janela principal liberará a memória da interface mantendo o gateway e a bandeja ativos em segundo plano.\n\nPara reabrir a janela ou desativar o modo leve, clique no ícone do Antigravity Studio na bandeja do sistema / barra de menus (interruptor no rodapé ou menu) ou desative nas Configurações."
+    "settingsLightweightModeConfirmDesc": "Fechar a janela principal liberará a memória da interface mantendo o gateway e a bandeja ativos em segundo plano.\n\nPara reabrir a janela ou desativar o modo leve, clique no ícone do Antigravity Studio na bandeja do sistema / barra de menus (interruptor no rodapé ou menu) ou desative nas Configurações.",
+    "settingsGlobalShortcutsTitle": "Atalhos globais",
+    "settingsGlobalShortcutsDesc": "Alterne rapidamente a janela do Studio ou o painel da bandeja de qualquer aplicativo. Desativado por padrão.",
+    "settingsGlobalShortcutWindowTitle": "Alternar janela principal",
+    "settingsGlobalShortcutWindowDesc": "Traz o Studio para frente quando oculto ou sem foco; oculta novamente quando já estiver em foco.",
+    "settingsGlobalShortcutTrayTitle": "Alternar painel da bandeja",
+    "settingsGlobalShortcutTrayDesc": "Abre ou fecha o painel flutuante da bandeja do sistema de qualquer lugar.",
+    "settingsGlobalShortcutPlaceholder": "Clique para gravar",
+    "settingsGlobalShortcutActive": "Ativo",
+    "settingsGlobalShortcutFailedBadge": "Falhou",
+    "settingsGlobalShortcutUnavailableBadge": "Indisponível",
+    "settingsGlobalShortcutBoundBySystem": "Vinculado pelo sistema: {{keys}}",
+    "settingsGlobalShortcutErrDuplicate": "Não pode ser igual ao outro atalho global.",
+    "settingsGlobalShortcutErrMacOption": "O macOS exige Cmd, Ctrl ou Shift junto com Option.",
+    "settingsGlobalShortcutErrReserved": "Reservado pelo sistema ou aplicativo; escolha outra combinação.",
+    "settingsGlobalShortcutErrUnsupported": "Combinação não suportada; use um modificador com uma tecla padrão ou F1–F20.",
+    "settingsGlobalShortcutReasonConflict": "Falha ao registrar; este atalho pode já estar em uso por outro aplicativo.",
+    "settingsGlobalShortcutReasonNoTray": "A bandeja do sistema não está disponível neste ambiente.",
+    "settingsGlobalShortcutReasonPortalDenied": "O ambiente de desktop não autorizou este atalho; aprove ou defina-o nas configurações do sistema.",
+    "settingsGlobalShortcutReasonPortalDesktopEntry": "Atalhos globais no Wayland exigem que o arquivo .desktop do aplicativo esteja instalado.",
+    "settingsGlobalShortcutReasonUnsupported": "Este desktop Linux não possui o portal GlobalShortcuts. Configure um atalho do sistema para executar \"antigravity-studio\"."
   },
   "plurals": {
     "accountsAddConfirmImport": {

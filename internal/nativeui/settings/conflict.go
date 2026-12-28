@@ -29,6 +29,10 @@ func (e *editor) conflictDetail(base, next *model.AppConfig) string {
 		return pair(e.T("settingsActivityRetentionTitle"), strconv.Itoa(base.ActivityRetentionDays), strconv.Itoa(next.ActivityRetentionDays))
 	case base.SessionAutoRefreshSeconds != next.SessionAutoRefreshSeconds:
 		return pair(e.T("settingsSessionAutoRefreshTitle"), strconv.Itoa(base.SessionAutoRefreshSeconds), strconv.Itoa(next.SessionAutoRefreshSeconds))
+	case base.GlobalShowWindowShortcut != next.GlobalShowWindowShortcut:
+		return pair(e.T("settingsGlobalShortcutWindowTitle"), formatShortcutText(base.GlobalShowWindowShortcut), formatShortcutText(next.GlobalShowWindowShortcut))
+	case base.GlobalToggleTrayShortcut != next.GlobalToggleTrayShortcut:
+		return pair(e.T("settingsGlobalShortcutTrayTitle"), formatShortcutText(base.GlobalToggleTrayShortcut), formatShortcutText(next.GlobalToggleTrayShortcut))
 	}
 	for _, guardian := range []bool{false, true} {
 		a, b := policyRead(base, guardian), policyRead(next, guardian)

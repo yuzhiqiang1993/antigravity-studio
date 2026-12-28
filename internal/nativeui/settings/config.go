@@ -19,8 +19,10 @@ func preferences(c model.AppConfig) model.AppConfig {
 	outbound.Auth = nil
 	return model.AppConfig{
 		ConfigRevision: c.ConfigRevision, Language: c.Language, ReduceMotion: c.ReduceMotion,
-		TrayConfig: c.TrayConfig, DesktopNotificationsEnabled: c.DesktopNotificationsEnabled,
-		IgnoredVersion: c.IgnoredVersion, SubagentModelPolicy: c.SubagentModelPolicy,
+		TrayConfig: c.TrayConfig, GlobalShowWindowShortcut: c.GlobalShowWindowShortcut,
+		GlobalToggleTrayShortcut:    c.GlobalToggleTrayShortcut,
+		DesktopNotificationsEnabled: c.DesktopNotificationsEnabled,
+		IgnoredVersion:              c.IgnoredVersion, SubagentModelPolicy: c.SubagentModelPolicy,
 		PolicyGuardianModelPolicy: c.PolicyGuardianModelPolicy, CustomPricingPath: c.CustomPricingPath,
 		CollectNonChatLogs: c.CollectNonChatLogs, ActivityPersistenceEnabled: c.ActivityPersistenceEnabled,
 		ActivityRetentionDays: c.ActivityRetentionDays, LightweightMode: c.LightweightMode,

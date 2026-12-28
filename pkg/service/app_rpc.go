@@ -59,6 +59,21 @@ func (s *StudioService) QuitApp() {
 	s.desktop().QuitApp()
 }
 
+// GetGlobalShortcutsStatus 返回主窗口与托盘面板全局快捷键的运行时状态。
+func (s *StudioService) GetGlobalShortcutsStatus() model.GlobalShortcutsStatus {
+	return s.desktop().GetGlobalShortcutsStatus()
+}
+
+// RetryGlobalShortcuts 重新尝试向系统注册已配置的全局快捷键。
+func (s *StudioService) RetryGlobalShortcuts() model.GlobalShortcutsStatus {
+	return s.desktop().RetryGlobalShortcuts()
+}
+
+// SetGlobalShortcutsPaused 在快捷键录制期间暂停或恢复系统全局热键。
+func (s *StudioService) SetGlobalShortcutsPaused(paused bool) {
+	s.desktop().SetGlobalShortcutsPaused(paused)
+}
+
 // TriggerGC 手动触发垃圾回收与 OS 内存释放，返回详细前后释放数据
 func (s *StudioService) TriggerGC() model.MemoryTrimStats {
 	return sysmetrics.TriggerGC()

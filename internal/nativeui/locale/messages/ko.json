@@ -4552,7 +4552,27 @@
     "settingsSearchPlaceholder": "설정 또는 기능 검색…",
     "settingsSearchSummary": "\"$query\" 검색 결과 $count개",
     "settingsLightweightModeConfirmTitle": "경량 모드 켜기",
-    "settingsLightweightModeConfirmDesc": "켜면 메인 창을 닫을 때 UI 메모리를 해제하고 백그라운드 게이트웨이와 트레이만 유지합니다.\n\n나중에 창을 다시 열거나 경량 모드를 끄려면 시스템 트레이/메뉴 막대의 Antigravity Studio 아이콘을 눌러 트레이 하단이나 메뉴에서 전환하거나, 설정에서 끌 수 있습니다."
+    "settingsLightweightModeConfirmDesc": "켜면 메인 창을 닫을 때 UI 메모리를 해제하고 백그라운드 게이트웨이와 트레이만 유지합니다.\n\n나중에 창을 다시 열거나 경량 모드를 끄려면 시스템 트레이/메뉴 막대의 Antigravity Studio 아이콘을 눌러 트레이 하단이나 메뉴에서 전환하거나, 설정에서 끌 수 있습니다.",
+    "settingsGlobalShortcutsTitle": "전역 단축키",
+    "settingsGlobalShortcutsDesc": "어느 앱에서나 Studio 창과 트레이 패널을 빠르게 열고 닫습니다. 기본값은 꺼짐입니다.",
+    "settingsGlobalShortcutWindowTitle": "메인 창 표시 / 숨기기",
+    "settingsGlobalShortcutWindowDesc": "숨겨져 있거나 포커스가 없을 때 앞으로 불러오고, 활성 상태일 때 다시 누르면 숨깁니다.",
+    "settingsGlobalShortcutTrayTitle": "트레이 패널 열기 / 닫기",
+    "settingsGlobalShortcutTrayDesc": "어느 앱에서나 시스템 트레이 팝업 패널을 빠르게 전환합니다.",
+    "settingsGlobalShortcutPlaceholder": "클릭하여 녹화",
+    "settingsGlobalShortcutActive": "활성",
+    "settingsGlobalShortcutFailedBadge": "실패",
+    "settingsGlobalShortcutUnavailableBadge": "사용 불가",
+    "settingsGlobalShortcutBoundBySystem": "시스템 바인딩: {{keys}}",
+    "settingsGlobalShortcutErrDuplicate": "다른 전역 단축키와 동일할 수 없습니다.",
+    "settingsGlobalShortcutErrMacOption": "macOS에서는 Option 단독 문자 조합을 사용할 수 없습니다. Cmd, Ctrl 또는 Shift와 함께 사용하세요.",
+    "settingsGlobalShortcutErrReserved": "시스템 또는 앱 예약 단축키와 충돌합니다. 다른 조합을 선택하세요.",
+    "settingsGlobalShortcutErrUnsupported": "지원되지 않는 키 조합입니다. 보조 키와 일반 키 또는 F1–F20을 사용하세요.",
+    "settingsGlobalShortcutReasonConflict": "등록에 실패했습니다. 다른 앱이나 시스템에서 이미 사용 중일 수 있습니다.",
+    "settingsGlobalShortcutReasonNoTray": "현재 환경에서 시스템 트레이를 사용할 수 없습니다.",
+    "settingsGlobalShortcutReasonPortalDenied": "데스크톱에서 단축키를 승인하지 않았습니다. 시스템 단축키 설정에서 허용하거나 지정하세요.",
+    "settingsGlobalShortcutReasonPortalDesktopEntry": "Wayland 전역 단축키를 사용하려면 앱의 .desktop 항목이 설치되어 있어야 합니다.",
+    "settingsGlobalShortcutReasonUnsupported": "현재 Linux 데스크톱은 GlobalShortcuts 포털을 지원하지 않습니다. 시스템 단축키에 \"antigravity-studio\" 실행을 연결하세요."
   },
   "plurals": {}
 }
