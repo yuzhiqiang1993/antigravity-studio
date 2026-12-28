@@ -41,7 +41,7 @@
    - Windows：執行 `.exe` 安裝程式，如遇 SmartScreen 或 Defender 誤報，教我核對官方 SHA-256 後安全放行；
    - Linux：Debian/Ubuntu 安裝 `.deb`，其他發行版解壓 `.tar.gz` 到合適目錄。
 4. 安裝並接通 Studio 的 AI 控制模組資源：
-   - 引導我在剛開啟的 Studio 歡迎頁（或左側欄「AI 助手與指南」）點擊「一鍵設定」，自動安裝 `studioctl` 命令列工具與本機已偵測 AI 助手（Antigravity / ~/.agents / Claude Code / Codex / Cursor）的技能指南 `SKILL.md`；如果你需要透過 MCP 接入，提示我從同一頁面複製 MCP JSON 設定並告訴我怎麼貼上生效；
+   - 引導我在剛開啟的 Studio 歡迎頁（或左側欄「AI 助手與指南」）點擊「一鍵安裝」（若已安裝但未啟用則點「一鍵啟用」），自動安裝 `studioctl` 命令列工具與本機已偵測 AI 助手（Antigravity / ~/.agents / Claude Code / Codex / Cursor）的技能指南 `SKILL.md`；如果你需要透過 MCP 接入，提示我從同一頁面複製 MCP JSON 設定並告訴我怎麼貼上生效；
    - 完成後執行 `studioctl status --json`（若 `studioctl` 暫未加入 PATH，可直接用主程式執行 `ctl status --json`）確認本機控制面已連通，並順手用 `studioctl update changelog --json` 告訴我目前版本有哪些核心亮點。
 5. 全部就緒後，依目前狀態列出接下來建議做的事（例如接入 Antigravity 用戶端、登入 Google 帳號並開啟多帳號池、新增 BYOK 第三方／本機模型、設定多帳號獨立瀏覽器與防關聯代理、逛逛社群主題與輸入框精靈等），問我想先從哪一項開始並陪我完成。全程不要在聊天中向我索取帳號密碼、Token、API Key 或備份口令。如果安裝和設定順利，最後可以順帶給我主倉連結和社群主題倉 https://github.com/yuzhiqiang1993/antigravity-themes 方便我收藏。
 ```

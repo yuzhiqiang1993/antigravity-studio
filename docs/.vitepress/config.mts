@@ -3,7 +3,7 @@ import { defineConfig } from 'vitepress';
 export default defineConfig({
   lang: 'zh-CN',
   title: 'Antigravity Studio',
-  description: '面向 Antigravity 四端客户端的桌面端多账号调度与模型代理使用指南',
+  description: 'Antigravity 本地助手使用指南：账号密码本与独立浏览器、接入其他模型不丢上下文、多账号管理、用量日志与 AI 代配',
   base: '/antigravity-studio/',
   cleanUrls: true,
   lastUpdated: true,
@@ -25,56 +25,58 @@ export default defineConfig({
 
     nav: [
       { text: '首页', link: '/' },
-      { text: '快速上手', link: '/01-getting-started' },
-      { text: '全书目录', link: '/README' },
-      { text: '下载安装包', link: 'https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest' },
+      { text: '3 分钟上手', link: '/01-getting-started' },
+      { text: '按需求速查', link: '/README' },
+      { text: '下载最新版', link: 'https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest' },
       { text: '更新日志', link: 'https://github.com/yuzhiqiang1993/antigravity-studio/blob/main/CHANGELOG.md' },
     ],
 
     sidebar: [
       {
-        text: '全书封面与阅读路线',
+        text: '按需求速查目录',
         link: '/README',
       },
       {
-        text: '第一卷 · 起步与总控',
+        text: '起步与接入',
         collapsed: false,
         items: [
-          { text: '第 1 章：安装与 3 分钟上手', link: '/01-getting-started' },
-          { text: '第 2 章：中枢与四端接入', link: '/02-overview-and-hosts' },
-          { text: '第 3 章：客户端界面增强 (Composer HUD)', link: '/03-composer-hud' },
+          { text: '它能帮你干什么 & 3 分钟上手', link: '/01-getting-started' },
+          { text: '接入四个客户端与中枢看板', link: '/02-overview-and-hosts' },
         ],
       },
       {
-        text: '第二卷 · 账号与调度池',
+        text: '账号、密码本与浏览器',
         collapsed: false,
         items: [
-          { text: '第 4 章：多账号管理与额度诊断', link: '/04-accounts-and-quotas' },
-          { text: '第 5 章：账号池自动调度与切号', link: '/05-account-pool-scheduling' },
+          { text: '账号密码本与独立浏览器', link: '/12-vault-and-browsers' },
+          { text: '多账号额度管理与异常处理', link: '/04-accounts-and-quotas' },
+          { text: '多账号自动切号（可选）', link: '/05-account-pool-scheduling' },
         ],
       },
       {
-        text: '第三卷 · 模型与子代理',
+        text: '接入其他模型与省额度',
         collapsed: false,
         items: [
-          { text: '第 6 章：模型管理与自带 Key (BYOK)', link: '/06-models-and-byok' },
-          { text: '第 7 章：子代理与安全审查路由', link: '/07-subagent-routing' },
+          { text: '把其他模型接进原生客户端', link: '/06-models-and-byok' },
+          { text: '子代理与安全审查分流', link: '/07-subagent-routing' },
         ],
       },
       {
-        text: '第四卷 · 会话与观测',
+        text: '界面增强与外观定制',
         collapsed: false,
         items: [
-          { text: '第 8 章：跨端会话整理与 AI 起名', link: '/08-sessions-and-ai-titles' },
-          { text: '第 9 章：用量统计、自定义计费与日志排障', link: '/09-usage-and-activity-logs' },
+          { text: '输入框状态栏、优化与预测', link: '/03-composer-hud' },
+          { text: '主题广场、互动精灵与实验开关', link: '/13-customize-and-themes' },
         ],
       },
       {
-        text: '第五卷 · 配置、备份与排障',
+        text: '记录、设置与多机同步',
         collapsed: false,
         items: [
-          { text: '第 10 章：系统设置、网络代理、托盘与高频排障', link: '/10-settings-tray-and-faq' },
-          { text: '第 11 章：多机备份与加密同步', link: '/11-backup-and-sync' },
+          { text: '跨端聊天记录整理与 AI 起名', link: '/08-sessions-and-ai-titles' },
+          { text: '用量统计、计费与日志排障', link: '/09-usage-and-activity-logs' },
+          { text: '设置、快捷键、网络与排障', link: '/10-settings-tray-and-faq' },
+          { text: '换机备份与加密同步', link: '/11-backup-and-sync' },
         ],
       },
     ],
@@ -106,8 +108,8 @@ export default defineConfig({
     },
 
     docFooter: {
-      prev: '上一章',
-      next: '下一章',
+      prev: '上一篇',
+      next: '下一篇',
     },
 
     lastUpdated: {
@@ -130,7 +132,7 @@ export default defineConfig({
     },
 
     footer: {
-      message: '基于 MIT 协议发布 · 纯本地代理，没有中转服务器',
+      message: '基于 MIT 协议发布 · 数据全部留在你本机，没有中转服务器',
       copyright: 'Antigravity Studio',
     },
   },

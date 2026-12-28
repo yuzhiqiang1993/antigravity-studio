@@ -4,7 +4,7 @@
 
 # Antigravity Studio
 
-给 Antigravity 用的桌面端多账号调度与模型代理工具。纯本地运行，没有中转服务器。
+把 Antigravity 用顺手的本地桌面助手：管账号密码本与独立浏览器、把其他模型接进原生客户端且不丢上下文、查日志算用量、可选多账号自动切号；懒得自己配，还能直接丢给 AI 帮你搞定。纯本地运行，没有中转服务器。
 
 [English](../README.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md)<br>
 [Español](README.es.md) · [Português (Brasil)](README.pt-BR.md) · [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [Русский](README.ru.md)
@@ -14,7 +14,7 @@
 [![License](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](../LICENSE)
 [![QQ 群](https://img.shields.io/badge/QQ%E7%BE%A4-613214996-12B7F5?style=flat-square)](#支持)
 
-[AI 一键安装](#ai-setup) · [功能演示](#功能演示) · [功能](#功能) · [主题广场](https://yuzhiqiang1993.github.io/antigravity-themes/) · [下载](#下载) · [使用](#使用) · [使用指南](https://yuzhiqiang1993.github.io/antigravity-studio/) · [界面截图](#界面截图) · [常见问题](#常见问题) · [更新日志](../CHANGELOG.md)
+[AI 一键安装](#ai-setup) · [功能演示](#功能演示) · [能干什么](#它能帮你干什么) · [主题广场](https://yuzhiqiang1993.github.io/antigravity-themes/) · [下载](#下载) · [使用](#使用) · [使用指南](https://yuzhiqiang1993.github.io/antigravity-studio/) · [界面截图](#界面截图) · [常见问题](#常见问题) · [更新日志](../CHANGELOG.md)
 
 </div>
 
@@ -41,9 +41,9 @@
    - Windows：运行 `.exe` 安装程序，如遇 SmartScreen 或 Defender 误报，教我按官方 SHA-256 核验后放行；
    - Linux：Debian/Ubuntu 安装 `.deb`，其他发行版解压 `.tar.gz` 到合适目录。
 4. 安装并接通 Studio 的 AI 控制模块资源：
-   - 引导我在刚打开的 Studio 欢迎页（或左侧栏「AI 助手与指南」）点击「一键配置」，自动安装 `studioctl` 命令行工具及本机已检测 AI 助手（Antigravity / ~/.agents / Claude Code / Codex / Cursor）的技能指南 `SKILL.md`；如果你需要通过 MCP 接入，提示我从同一页面复制 MCP JSON 配置并告诉我怎么粘贴生效；
+   - 引导我在刚打开的 Studio 欢迎页（或左侧栏「AI 助手与指南」）点击「一键安装」（若已装但未开启则点「一键启用」），自动安装 `studioctl` 命令行工具及本机已检测 AI 助手（Antigravity / ~/.agents / Claude Code / Codex / Cursor）的技能指南 `SKILL.md`；如果你需要通过 MCP 接入，提示我从同一页面复制 MCP JSON 配置并告诉我怎么粘贴生效；
    - 安装完成后运行 `studioctl status --json`（如 `studioctl` 暂未进 PATH，可直接用主程序执行 `ctl status --json`）确认本机控制面已连通，并顺手用 `studioctl update changelog --json` 告诉我当前版本有哪些核心亮点。
-5. 全部就绪后，根据当前状态列出接下来建议做的事（如接入 Antigravity 客户端、登录 Google 账号并开启多账号池、添加 BYOK 第三方/本地模型、配置多账号独立浏览器与防关联代理、浏览安装社区主题与输入框精灵等），问我想先从哪一项开始并陪我完成。全程不要在聊天中向我索取账号密码、Token、API Key 或备份口令。如果安装和配置顺利，最后可以顺带给我主仓链接和社区主题仓库 https://github.com/yuzhiqiang1993/antigravity-themes 方便我收藏。
+5. 全部就绪后，根据当前状态列出接下来建议做的事（如接入 Antigravity 客户端、用账号密码本与独立浏览器管日常账号、把 DeepSeek / Claude / Ollama 等外部或本地模型接进原生 Antigravity、按需开启多账号池、浏览安装社区主题与输入框精灵等），问我想先从哪一项开始并陪我完成。全程不要在聊天中向我索取账号密码、Token、API Key 或备份口令。如果安装和配置顺利，最后可以顺带给我主仓链接和社区主题仓库 https://github.com/yuzhiqiang1993/antigravity-themes 方便我收藏。
 ```
 
 ## 功能演示
@@ -52,19 +52,19 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 
 > 2 分 18 秒中文演示：四端接入、多账号自动接力、单号代理与 Google 常用链接、BYOK 接 DeepSeek / Ollama、输入框状态栏、跨端会话和本地用量。
 
-## 功能
+## 它能帮你干什么
 
-- **10 种界面语言**。在「设置 → 常规偏好 → 界面语言」中选择简体中文、繁体中文、英语、日语、韩语、西班牙语、巴西葡萄牙语、印尼语、越南语或俄语。主窗口、托盘和 Composer HUD 同步切换，模型回复语言保持原设置。公告优先显示发布者提供的对应译文。
-- **四个客户端都能接**：Antigravity App、Antigravity IDE、Antigravity CLI 和 VS Code 插件自动识别，点一下就能接入本地代理或切回官方直连。桌面端支持填附加启动参数，启动前还会先帮你查一遍节点和模型目录有没有异常。
-- **多账号池，撞限流自己切**：把多个 Google 账号放进一个面板，统一看 Gemini 和 Claude 两个池子的 5 小时与周额度。开账号池后有四种策略可选：主号优先的故障转移、谁快重置先用谁的重置优先、保缓存命中的粘性会话，还有按权重分摊的负载均衡。换号阈值同时盯 5h 和周额度，单账号能配独立的 HTTP/SOCKS5 出站代理，顺手也带了批量唤醒和 18 条 Google 常用链接。
-- **自带 Key 接第三方和本地模型（BYOK）**：内置 30 多个预设，OpenAI、Anthropic、Gemini、Vertex AI（支持直接拖入服务账号 JSON 走项目赠金）、DeepSeek、OpenRouter、硅基流动、百炼、方舟、Kimi、智谱，加上本地的 Ollama、LM Studio、vLLM，填上 Key 就能用。还能测延迟、调上下文压缩预备线（提前触发客户端压缩，改不了模型物理上限）。
-- **中枢拓扑 + 输入框状态栏（Composer HUD）**：哪条对话走了哪个号、为什么选它、上游实际回了什么模型，中枢页连线一眼看清，截图分享前点顶栏隐私模式就能隐藏敏感信息。支持的客户端还能在输入框上方挂一条轻量状态栏，直接看当前路由账号、剩余额度、输出速率和上下文占用，顺带一键优化提示词。
-- **宿主主题广场与输入框互动精灵**：内置社区主题库 [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes)，支持日夜双模式主题一键安装、更新检测、可视化微调配色/壁纸与导出 `.agtheme`；配合 Composer HUD，主题自带的互动精灵还能在输入框上沿随思考、工具调用和输出速率实时互动（可先逛 [在线主题广场](https://yuzhiqiang1993.github.io/antigravity-themes/)，或按 [贡献指南](https://github.com/yuzhiqiang1993/antigravity-themes/blob/main/CONTRIBUTING.md) 让 AI 帮你做一套并提 PR 上榜）。
-- **子代理分流，省主力额度**：调研、浏览、审查这些子代理任务没必要全跑最贵的模型。设置里可以先定一条「全局兜底策略」，也能按角色或精确类型单独指定走官方默认、跟主会话，还是切到别的模型。
-- **跨端会话汇总与 AI 起名**：四个客户端的聊天记录收拢到一个列表里，按工程、来源、上下文水位或清理规则筛着看，能展开主会话和子代理的调用树和开销对比。默认标题看不出写的啥，点一下让指定模型生成几个短标题就行。
-- **本地用量、日志和网络体检**：按时间段算 Token 拆解（普通输入、缓存读取、正文输出、思考推理）、缓存命中率和估算花费，也支持给自定义/中转模型配计费单价。请求不对劲时，去日志翻完整请求数据和选号决策，或者跑一遍网络体检定位卡在 DNS、直连还是本地网关。
-- **多机备份与可选端到端加密同步**：一键同步 Google 账号池和 BYOK 路由策略，支持本地同步目录（iCloud / OneDrive / Syncthing）、GitHub / Gitee 私有仓库、S3 对象存储（R2 / OSS / COS / MinIO）和 WebDAV，也支持导出 `.agysync` 单文件离线备份，合并前自动保留本机回滚副本。
-- **后台省内存，更新验签**：macOS、Windows、Linux 都有系统托盘；开启轻量模式后，Studio 会释放主窗口资源，并在 macOS 上隐藏 Dock 图标。代理和调度继续运行。应用内更新强制校验 Ed25519 签名和 SHA-256 摘要，校验不通过不会跳过验签。
+- **懒得自己研究配置，直接丢给 AI 搞定**：点一下「一键安装」装好 `studioctl` 和技能指南（或复制 MCP 配置），把提示词发给本机 AI 助手（Antigravity、Claude Code、Codex、Cursor 等），装软件、接客户端、配独立浏览器和查单次报错都能让 AI 代劳。
+- **本机账号密码本 + 一号一独立浏览器**：进「账号管理」统一管密码、实时 2FA 动态验证码、辅助邮箱、冷静期、备注和备选代理；每个号可以绑一个隔离的浏览器环境和专属代理、区域与指纹，日常登录、过验证、去申诉一键拉起对应窗口不串号。
+- **把其他模型接进原生 Antigravity，切模型不丢上下文**：内置 34 个常见预设加自定义入口，DeepSeek、OpenAI、Anthropic、Gemini、Vertex AI（支持服务账号 JSON 走项目赠金）、OpenRouter、硅基流动、百炼、方舟、Kimi、智谱，加上本机 Ollama、LM Studio、vLLM 都能直接塞进原生 Antigravity 模型下拉里用。同一段对话原地换模型接着聊，上下文和原生工具全都在；支持测 Fast 档位和调自动压缩上限。
+- **多账号额度管理与自动切号（完全可选）**：只有一个号直接关掉调度照常使用其他全部功能；手头号多时，一屏看清 Gemini 和 Claude 的 5 小时与周额度，支持故障转移、重置优先、粘性会话、负载均衡四种策略、单号专属代理、批量唤醒和 18 条 Google 常用链接。
+- **四个官方客户端都能接**：自动识别 Antigravity App、Antigravity IDE、Antigravity CLI 和 VS Code 插件，一键接入或切回直连，启动前先查节点和模型目录完整度，支持启动透传代理与 App 本地 Gemini Key 冲突一键清理。
+- **输入框状态栏、下一句预测与实验开关**：在客户端输入框挂一条轻量状态栏，实时看当前路由账号、余量、速度、上下文拆解，自带一键优化提示词、下一句预测（App）和聊天文件右键菜单；「应用定制 → 实验开关」还能一键打开原生多语言、原生跨对话记忆、Computer Use 等隐藏功能。
+- **主题广场与输入框互动精灵**：内置社区主题库 [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes)，支持日夜双模式主题一键安装、拿自己的图片自动取色做主题、随宿主对比度和对话宽度自动适配，配合状态栏还能在输入框上沿养互动精灵（可先逛 [在线主题广场](https://yuzhiqiang1993.github.io/antigravity-themes/)，或按 [贡献指南](https://github.com/yuzhiqiang1993/antigravity-themes/blob/main/CONTRIBUTING.md) 提 PR 上榜）。
+- **子代理与安全审查分流，省主力额度**：把后台调研、审查和 PolicyGuardian 工具安全审查按全局兜底、6 类角色或精确类型分给便宜或本地模型，外部模型报错时自动回退官方防卡死。
+- **跨端聊天记录、用量账单与调用日志**：四个端的聊天记录收进一张表里搜索、清理、弹窗直看消息、跨端接力、导入 `.code-workspace` 或 AI 起名；本地算清 Token 拆解、估算花费、套餐估值和模型实测速度，请求慢或报错了直接翻选号决策，也能一键点「帮我查这次」丢给 AI。
+- **换机备份与可选端到端加密同步**：跨电脑同步 Google 账号列表、账号密码本、全量浏览器配置和 BYOK 模型策略，支持本地同步目录（iCloud / OneDrive / Syncthing）、GitHub / Gitee 私有仓库、S3（R2 / OSS / COS / MinIO）、WebDAV 和 `.agysync` 离线包，可选 Argon2id + XChaCha20-Poly1305 加密与敏感凭据按需开关，写前自动留回滚副本。
+- **纯 Go 原生界面、全局快捷键与 10 种语言**：主窗口和托盘全面切到 MyGo 原生界面，省 CPU 和内存；支持托盘轻量模式、自定义侧栏、任意应用呼出的全局快捷键、Ed25519 + SHA-256 强制验签更新，以及简体中文、繁体中文、英语、日语、韩语、西班牙语、巴西葡萄牙语、印尼语、越南语、俄语 10 种界面语言。
 
 ## 下载
 
@@ -106,7 +106,7 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 
 ## 使用
 
-> 想把账号池调度、BYOK 模型接入、子代理分流、网络体检和排障一次摸透，可以直接看在线版 [《Antigravity Studio 使用指南》](https://yuzhiqiang1993.github.io/antigravity-studio/)（也可直接在仓库里读 [docs/README.md](../docs/README.md)）。
+> 想把账号密码本与独立浏览器、把其他模型接进原生客户端、可选多账号切号、子代理分流和日志排障一次摸透，直接看在线版 [《Antigravity Studio 使用指南》](https://yuzhiqiang1993.github.io/antigravity-studio/)（也可直接在仓库里读 [docs/README.md](../docs/README.md)）。
 
 **三步跑通**
 
@@ -196,7 +196,7 @@ Studio 不会在后台悄悄换端口，免得把现有客户端配置搅乱。�
 <summary>账号池自动调度和「切换客户端登录账号」有什么区别？</summary>
 
 - **账号池调度**：只在模型请求发出去时替你选号，不会动客户端当前登录的账号。撞限流或报错时会试着切到池里别的可用号，但不保证每次重试都能成功。
-- **切换客户端登录账号**：会直接改写客户端本地凭据，并按你的勾选重启 Antigravity App、IDE 或整个 VS Code（CLI 要自己在终端重开），切之前记得先保存代码。
+- **切换客户端登录账号**：直接改写客户端本机凭据，默认热切不重启；如果没切过去，可按需勾选重启 Antigravity App、IDE 或整个 VS Code（CLI 需自己在终端重开），重启前记得先保存代码。
 
 </details>
 
