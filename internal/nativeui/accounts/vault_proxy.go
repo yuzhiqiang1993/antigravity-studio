@@ -68,45 +68,82 @@ func (b *vaultView) loadProxyLabels(cfg, _ *model.ExternalBrowserConfig) {
 }
 
 func (b *vaultView) proxyButton(e service.PasswordEntry) {
+	b.renderProxyButton(e, false)
+}
+
+func (b *vaultView) proxyButtonCompact(e service.PasswordEntry) {
+	b.renderProxyButton(e, true)
+}
+
+func (b *vaultView) renderProxyButton(e service.PasswordEntry, compact bool) {
 	ui.Dynamic(func() {
 		p := boundProfile(b.browserConfig.Get(), e)
 		if p == nil {
-			ui.ButtonBase().Style(s.MaxWidth(s.Fill), s.Gap(4), s.Height(24), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Accent))).Label(b.actionLabel("vaultProfile", e.Email)).Disabled(b.busy).OnClick(func() { b.edit(e) }).Children(func() {
+			ui.ButtonBase().Group().Style(
+				line, s.Justify(s.Start), s.MaxWidth(s.Fill), s.Gap(6), s.Height(22), s.Padding(0, 6), s.MarginLeft(-6), s.Radius(6),
+				s.Cursor(s.CursorPointer), s.TextColor(s.Palette.TextMuted), s.Opacity(.88),
+				s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Accent), s.Opacity(1)), feedback,
+			).Label(b.actionLabel("vaultProfile", e.Email)).Disabled(b.busy).OnClick(func() { b.edit(e) }).Children(func() {
 				kit.Icon("globe", 12)
-				ui.Text(b.T("vaultProfile")).Style(s.FontSize(11), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+				ui.Text(b.T("vaultProfile")).Style(s.FontSize(11.5), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 			})
 			return
 		}
 		mode := b.proxyModeLabel(p.ProxyMode)
 		label, address, tip := mode, "", mode
+		activeProxy := p.ProxyMode != model.BrowserProxyModeSystem
 		if !b.mask.Get() {
 			if proxy := b.proxyLabels.Get()[p.ID]; proxy.Name != "" {
 				label, address = proxy.Name, proxy.Address
 				tip = label + "\n" + mode + " · " + address
+				activeProxy = true
 			} else if p.ProxyMode == model.BrowserProxyModeCustom && p.CustomProxy != nil {
 				label = net.JoinHostPort(p.CustomProxy.Host, strconv.Itoa(p.CustomProxy.Port))
 				tip = label
+				activeProxy = true
 			}
 		}
-		ui.ButtonBase().Label(b.actionLabel("vaultBrowserProxy", e.Email)).Tooltip(tip).Disabled(b.busy).OnClick(func() { b.proxyDialog(e, *p) }).
-			Style(line, s.Height(25), s.When(address != "", s.Height(42)), s.Radius(7), s.Gap(5), s.Padding(0, 7), s.Cursor(s.CursorPointer),
-				kit.StatusTone(good), s.Hover(s.Background(good.Alpha(.16))), feedback).Children(func() {
-			kit.Icon("network", 12)
-			ui.Column().Style(stretch, s.Gap(2)).Children(func() {
-				ui.Text(label).Style(s.SingleLine(true), s.FontSize(11), s.FontWeight(s.Semibold), s.Width(s.Fill))
+		dotColor := s.Palette.TextMuted.Alpha(.55)
+		if activeProxy {
+			dotColor = good
+		}
+		if compact {
+			inline := label
+			if address != "" {
+				inline += " · " + address
+			}
+			ui.ButtonBase().Group().Label(b.actionLabel("vaultBrowserProxy", e.Email)).Tooltip(tip).Disabled(b.busy).OnClick(func() { b.proxyDialog(e, *p) }).
+				Style(line, s.Justify(s.Start), s.Height(20), s.Padding(0, 5), s.MarginLeft(-5), s.Radius(6), s.Gap(5), s.Cursor(s.CursorPointer),
+					s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)), feedback).Children(func() {
+				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true), s.Background(dotColor))
+				ui.Text(inline).Style(s.SingleLine(true), s.FontSize(11), s.Font("monospace"), stretch)
+			})
+			return
+		}
+		ui.ButtonBase().Group().Label(b.actionLabel("vaultBrowserProxy", e.Email)).Tooltip(tip).Disabled(b.busy).OnClick(func() { b.proxyDialog(e, *p) }).
+			Style(line, s.Padding(4, 7), s.MarginLeft(-7), s.Radius(8), s.Gap(7), s.Cursor(s.CursorPointer),
+				s.TextColor(s.Palette.Text), s.Hover(s.Background(s.Palette.SurfaceHover)),
+				s.Pressed(s.Background(s.Palette.SurfacePressed)), feedback).Children(func() {
+			ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.NoShrink(true), s.Background(dotColor))
+			ui.Column().Style(stretch, s.Gap(1)).Children(func() {
+				ui.Text(label).Style(s.SingleLine(true), s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text), s.Width(s.Fill))
 				if address != "" {
-					ui.Text(address).Style(s.SingleLine(true), s.FontSize(10), s.Font("monospace"), s.Opacity(.82), s.Width(s.Fill))
+					ui.Text(address).Style(s.SingleLine(true), s.FontSize(10.5), s.Font("monospace"), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
 				}
 			})
-			kit.Icon("chevron-down", 11)
+			kit.Icon("chevron-down", 11).Style(s.TextColor(s.Palette.TextMuted), s.Opacity(0), s.GroupHover(s.Opacity(.85)), feedback)
 		})
 	})
 }
 
 func (b *vaultView) proxyDialog(e service.PasswordEntry, p model.ManagedBrowserProfile) {
 	b.touch()
-	b.openDialog(sheetOptions{title: b.T("vaultBrowserProxy"), subtitle: b.email(e.Email), icon: "network", width: 480}, func(d *sheet) {
-		ui.Text(b.T("vaultProxyHint")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	var save func()
+	b.openDialog(sheetOptions{
+		title: b.T("vaultBrowserProxy"), subtitle: b.email(e.Email), icon: "network", width: 490, footerBetween: true,
+		footer: func(d *sheet) { b.trackingFooter(d, func() { save() }, false, nil) },
+	}, func(d *sheet) {
+		ui.Text(b.T("vaultProxyHint")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
 		mode := ui.NewSignal(model.NormalizeBrowserProxyMode(p.ProxyMode))
 		opts := []string{model.BrowserProxyModeSystem, model.BrowserProxyModeGlobal, model.BrowserProxyModeAccount, model.BrowserProxyModeCustom}
 		cp := model.BrowserCustomProxy{Protocol: model.OutboundProxyProtocolHTTP}
@@ -125,14 +162,23 @@ func (b *vaultView) proxyDialog(e service.PasswordEntry, p model.ManagedBrowserP
 			proto.Set(h.Protocol)
 			b.touch()
 		}
-		kit.DialogSelect(mode, opts, b.proxyModeLabel).Label(b.T("browserFormProxySectionModes")).Disabled(b.busy).OnChange(b.touch).Style(s.Width(s.Fill))
-		b.proxyCandidates(e.ID, mode, host, num, proto, selectHint)
-		b.proxyHints(selectHint)
-		ui.Show(func() bool { return mode.Get() == model.BrowserProxyModeCustom }, func() {
-			b.proxyFields(host, num, proto)
-			kit.Muted(b.T("browserProxyCustomHint"))
+		ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+				ui.Text(b.T("browserFormProxySectionModes")).Style(s.FontWeight(s.Medium), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				kit.DialogSelect(mode, opts, b.proxyModeLabel).Label(b.T("browserFormProxySectionModes")).Disabled(b.busy).OnChange(b.touch).Style(s.Width(s.Fill))
+			})
+			ui.Show(func() bool { return mode.Get() == model.BrowserProxyModeCustom }, func() {
+				b.proxyFields(host, num, proto)
+				ui.Text(b.T("browserProxyCustomHint")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+			})
 		})
-		save := func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Radius(11),
+			s.Background(vaultSurface(.36)), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.42))).Children(func() {
+			b.proxyCandidates(e.ID, mode, host, num, proto, selectHint)
+			b.proxyHints(selectHint)
+		})
+		ui.Show(func() bool { return b.issue.Get() != "" }, b.issueBanner)
+		save = func() {
 			var custom *model.BrowserCustomProxy
 			selection := mode.Peek()
 			if selection == model.BrowserProxyModeCustom {
@@ -154,17 +200,16 @@ func (b *vaultView) proxyDialog(e service.PasswordEntry, p model.ManagedBrowserP
 				return nil
 			}, func() { d.close(); b.refreshAccounts(); b.Toast(b.T("vaultProxySaved")) })
 		}
-		b.trackingFooter(d, save, false, nil)
 	})
 }
 
 func (b *vaultView) proxyFields(host, port, protocol *ui.Signal[string]) {
 	ui.Dynamic(func() {
 		private := b.mask.Get()
-		ui.Row().Style(line).Children(func() {
-			kit.DialogSelect(protocol, []string{model.OutboundProxyProtocolHTTP, model.OutboundProxyProtocolSOCKS5}, strings.ToUpper).Disabled(b.busy)
-			ui.TextInput(host).Password(private).Label(b.T("browserProxyCustomHost")).Placeholder(b.T("browserProxyCustomHost")).OnChange(b.touch).Style(stretch).Disabled(b.busy)
-			ui.TextInput(port).Password(private).Label(b.T("browserProxyCustomPort")).Placeholder(b.T("browserProxyCustomPort")).OnChange(b.touch).Style(s.Width(86)).Disabled(b.busy)
+		ui.Row().Style(line, s.Gap(6)).Children(func() {
+			kit.DialogSelect(protocol, []string{model.OutboundProxyProtocolHTTP, model.OutboundProxyProtocolSOCKS5}, strings.ToUpper).Style(s.Width(96)).Disabled(b.busy)
+			ui.TextInput(host).Password(private).Label(b.T("browserProxyCustomHost")).Placeholder(b.T("browserProxyCustomHost")).OnChange(b.touch).Style(stretch, s.Height(34), s.Radius(9), s.Font("monospace"), s.FontSize(12)).Disabled(b.busy)
+			ui.TextInput(port).Password(private).Label(b.T("browserProxyCustomPort")).Placeholder(b.T("browserProxyCustomPort")).OnChange(b.touch).Style(s.Width(82), s.Height(34), s.Radius(9), s.Font("monospace"), s.FontSize(12)).Disabled(b.busy)
 		})
 	})
 }

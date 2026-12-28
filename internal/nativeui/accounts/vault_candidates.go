@@ -44,15 +44,19 @@ func (b *vaultView) proxyCandidates(id string, mode, host, port *ui.Signal[strin
 			b.issue.Set(b.T("vaultStorageError"))
 		}
 	})
-	ui.Column().Style(s.Gap(5), s.Width(s.Fill)).Children(func() {
+	ui.Column().Style(s.Gap(6), s.Width(s.Fill)).Children(func() {
+		ui.Text(b.T("vaultProxyCandidates")).Style(s.FontSize(11.5), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
 		ui.Row().Style(line, s.Gap(6)).Children(func() {
 			c.picker()
-			kit.IconButton("plus", b.T("vaultProxyCandidateAdd"), c.add).Disabled(func() bool {
+			btnStyle := s.Of(s.Width(32), s.Height(32), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.55)),
+				s.Background(s.Palette.Surface), s.TextColor(s.Palette.TextMuted),
+				s.Hover(s.Background(s.Palette.Accent.Alpha(.09)), s.BorderColor(s.Palette.Accent.Alpha(.38)), s.TextColor(s.Palette.Accent)))
+			kit.IconButton("plus", b.T("vaultProxyCandidateAdd"), c.add).Style(btnStyle).Disabled(func() bool {
 				return b.busy.Get() || !c.loaded.Get() || mode.Get() != model.BrowserProxyModeCustom || len(c.rows.Get()) >= 64
 			})
-			kit.IconButton("minus", b.T("vaultProxyCandidateRemove"), c.remove).Disabled(func() bool { return b.busy.Get() || !c.loaded.Get() || c.index() < 0 })
+			kit.IconButton("minus", b.T("vaultProxyCandidateRemove"), c.remove).Style(btnStyle).Disabled(func() bool { return b.busy.Get() || !c.loaded.Get() || c.index() < 0 })
 		})
-		kit.Muted(b.T("vaultProxyCandidateHint"))
+		ui.Text(b.T("vaultProxyCandidateHint")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 	})
 }
 

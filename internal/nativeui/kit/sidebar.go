@@ -100,9 +100,10 @@ func (p *Page) AccountManagerHeader(actions func()) {
 		}
 	}, func() {
 		ui.Show(func() bool { return !p.SidebarPinned(AccountManager) }, func() {
-			DialogOutlineButton(p.T("navAccounts"), "arrow-left", func() { p.Navigate("accounts") })
+			DialogQuietButton(p.T("navAccounts"), "arrow-left", func() { p.Navigate("accounts") }).Style(s.FontSize(12))
 		})
 		p.accountPinButton()
+		ui.Box().Style(s.Width(1), s.Height(14), s.NoShrink(true), s.Background(s.Palette.Border.Alpha(.52)))
 		actions()
 	})
 }
@@ -113,7 +114,7 @@ func (p *Page) accountPinButton() {
 		if pinned {
 			key = "vaultUnpinSidebar"
 		}
-		DialogOutlineButton(p.T(key), "pin", func() { p.SetSidebarPinned(AccountManager, !pinned) }).
-			Style(s.Height(30), s.When(pinned, StatusTone(s.Palette.Accent)))
+		DialogQuietButton(p.T(key), "pin", func() { p.SetSidebarPinned(AccountManager, !pinned) }).
+			Style(s.FontSize(12), s.When(pinned, s.TextColor(TitleColor), s.Background(s.Palette.Accent.Alpha(.09))))
 	})
 }

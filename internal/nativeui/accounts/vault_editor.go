@@ -35,24 +35,57 @@ func (b *vaultView) noteInput(note *ui.Signal[string]) {
 		return
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
-		ui.Text(b.T("vaultNote")).Style(s.FontWeight(s.Medium), s.FontSize(12))
-		ui.TextArea(note).Lines(1, 3).OnChange(b.touch).Label(b.T("vaultNote")).Disabled(b.busy).Style(s.Width(s.Fill))
+		ui.Text(b.T("vaultNote")).Style(s.FontWeight(s.Medium), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.TextArea(note).Lines(1, 3).OnChange(b.touch).Label(b.T("vaultNote")).Disabled(b.busy).Style(s.Width(s.Fill), s.Radius(9), s.FontSize(12.5))
 	})
 }
 
 func (b *vaultView) edit(e service.PasswordEntry) {
 	b.touch()
 	title := "vaultEdit"
-	if e.ID == "" {
+	if e.ID == "" && e.AccountID == "" && e.Email == "" {
 		title = "vaultAdd"
 	}
-	b.openDialog(sheetOptions{title: b.T(title), subtitle: b.email(e.Email), icon: "key-round", width: 580}, func(d *sheet) {
-		b.editor(e, d)
-		ui.Show(func() bool { return b.issue.Get() != "" }, func() { ui.Text(b.issue.Get).Style(kit.DialogBannerStyle(bad)) })
+	var save func()
+	b.openDialog(sheetOptions{
+		title: b.T(title), subtitle: b.email(e.Email), icon: "key-round", width: 560, footerBetween: true,
+		footer: func(d *sheet) { b.editorActions(e, d, func() { save() }) },
+	}, func(d *sheet) {
+		save = b.editor(e, d)
+		ui.Show(func() bool { return b.issue.Get() != "" }, b.issueBanner)
 	})
 }
 
-func (b *vaultView) editor(e service.PasswordEntry, d *sheet) {
+func (b *vaultView) secretField(key string, value *ui.Signal[string], hint string, submit func()) {
+	hidden := ui.NewSignal(b.mask.Peek())
+	ui.Watch(b.mask.Get, func(masked, prev bool) {
+		if masked != prev {
+			hidden.Set(masked)
+		}
+	})
+	ui.Column().Style(s.Width(s.Fill), s.Gap(5)).Children(func() {
+		label := b.T(key)
+		ui.Text(label).Style(s.FontWeight(s.Medium), s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Box().Style(s.Width(s.Fill), s.Height(34)).Children(func() {
+			input := ui.TextInput(value).Password(hidden.Get).InputMethod(false).Placeholder(hint).OnChange(b.touch)
+			if submit != nil {
+				input.OnSubmit(submit)
+			}
+			input.Label(label).Disabled(b.busy).Style(s.Width(s.Fill), s.Height(34), s.Radius(9), s.Padding(0, 34, 0, 10), s.Font("monospace"), s.FontSize(12.5))
+			ui.Dynamic(func() {
+				icon, tip := "eye", "commonHideSecret"
+				if hidden.Get() {
+					icon, tip = "eye-off", "commonShowSecret"
+				}
+				kit.IconButton(icon, b.T(tip), func() { hidden.Set(!hidden.Peek()) }).
+					Style(s.Position(s.Absolute), s.Right(4), s.Top(4), s.Width(26), s.Height(26), s.Radius(6),
+						s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.Accent.Alpha(.09)), s.TextColor(s.Palette.Accent)))
+			})
+		})
+	})
+}
+
+func (b *vaultView) editor(e service.PasswordEntry, d *sheet) func() {
 	fixed := e.AccountID != "" && vaultMatch(b.data.Peek(), e.Email) == e.AccountID
 	phone, recovery := ui.NewSignal(e.Phone), ui.NewSignal(e.RecoveryEmail)
 	email, pwd, seed := ui.NewSignal(e.Email), ui.NewSignal(""), ui.NewSignal("")
@@ -80,19 +113,22 @@ func (b *vaultView) editor(e service.PasswordEntry, d *sheet) {
 	if e.HasTOTP {
 		seedHint = b.T("vaultKeep")
 	}
-	ui.Column().Style(kit.DialogCardStyle, s.Background(func() s.Color { return kit.Colors().Lowest })).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 		if !fixed {
 			b.field("vaultEmail", email, b.mask.Peek(), "", nil)
 		}
-		ui.Text(b.T("vaultCredentialsHint")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-		b.field("vaultPassword", pwd, true, prompt, nil)
-		ui.Show(func() bool { return !remove.Get() }, func() { b.field("vaultSeed", seed, true, seedHint, nil) })
+		ui.Text(b.T("vaultCredentialsHint")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
+		b.secretField("vaultPassword", pwd, prompt, nil)
+		ui.Show(func() bool { return !remove.Get() }, func() {
+			b.secretField("vaultSeed", seed, seedHint, nil)
+		})
 		if e.HasTOTP {
 			b.seedActions(e, remove, seed)
 		}
 	})
-	ui.Column().Style(kit.DialogCardStyle).Children(func() {
-		ui.Row().Style(line).Children(func() {
+	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border.Alpha(.42)))
+	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+		ui.Row().Style(line, s.Gap(10)).Children(func() {
 			ui.Box().Style(stretch).Children(func() { b.field("vaultPhone", phone, b.mask.Peek(), "", nil) })
 			ui.Box().Style(stretch).Children(func() { b.field("vaultRecovery", recovery, b.mask.Peek(), "", nil) })
 		})
@@ -104,7 +140,8 @@ func (b *vaultView) editor(e service.PasswordEntry, d *sheet) {
 		}
 	})
 	var profile func() (model.BrowserLaunchTarget, bool)
-	ui.Column().Style(kit.DialogSoftCardStyle).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(10, 12), s.Gap(8), s.Radius(11),
+		s.Background(vaultSurface(.36)), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.42))).Children(func() {
 		if !fixed {
 			kit.Checkbox(link, b.T("vaultLink")).Disabled(func() bool { return b.busy.Get() || matching.Get() == "" }).OnChange(b.touch)
 		}
@@ -115,7 +152,7 @@ func (b *vaultView) editor(e service.PasswordEntry, d *sheet) {
 		})
 		profile = b.profilePicker(e, link, email, matching)
 	})
-	save := func() {
+	return func() {
 		if fixed && matching.Peek() != e.AccountID {
 			b.issue.Set(b.T("vaultStale"))
 			return
@@ -144,7 +181,6 @@ func (b *vaultView) editor(e service.PasswordEntry, d *sheet) {
 		}
 		b.saveEditor(d, e, draft, pwd.Peek(), seed.Peek(), remove.Peek(), original, next)
 	}
-	b.editorActions(e, d, save)
 }
 
 func (b *vaultView) seedActions(e service.PasswordEntry, remove *ui.Signal[bool], seed *ui.Signal[string]) {
@@ -169,19 +205,20 @@ func (b *vaultView) seedActions(e service.PasswordEntry, remove *ui.Signal[bool]
 
 func (b *vaultView) editorActions(e service.PasswordEntry, d *sheet, save func()) {
 	confirm := b.Child()
-	ui.Row().Style(line).Children(func() {
+	ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 		if e.ID != "" {
-			kit.DialogOutlineButton(b.T("commonDelete"), "trash-2", func() {
+			kit.DialogQuietButton(b.T("commonDelete"), "trash-2", func() {
 				confirm.ConfirmDanger(b.T("commonDelete"), b.T("vaultDelete", "email", b.email(e.Email)), b.T("commonDelete"), func() {
 					if d.current() {
 						b.mutate(d, func() error { return b.book.Delete(e.ID) })
 					}
 				})
-			}).Style(s.TextColor(bad)).Disabled(b.busy)
+			}).Style(s.TextColor(bad), s.Hover(s.Background(bad.Alpha(.09)), s.TextColor(bad))).Disabled(b.busy)
 		}
-		kit.Spacer()
-		kit.DialogOutlineButton(b.T("commonCancel"), "", d.close).Disabled(b.busy)
-		kit.DialogPrimaryButton(b.T("vaultSave"), "check", save).Disabled(b.busy)
+	})
+	ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+		kit.DialogOutlineButton(b.T("commonCancel"), "", d.close).Style(s.Height(32), s.FontSize(12.5)).Disabled(b.busy)
+		kit.DialogPrimaryButton(b.T("vaultSave"), "check", save).Style(s.Height(32), s.FontSize(12.5)).Disabled(b.busy)
 	})
 }
 
@@ -329,8 +366,11 @@ func (b *vaultView) profilePicker(e service.PasswordEntry, link *ui.Signal[bool]
 		}
 		return b.T("vaultNone")
 	}
-	ui.Row().Style(line).Children(func() {
-		ui.Text(b.T("vaultProfile")).Style(secondary)
+	ui.Row().Style(line, s.Gap(10)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
+			kit.Icon("globe", 13).Style(s.TextColor(s.Palette.TextMuted))
+			ui.Text(b.T("vaultProfile")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+		})
 		ui.Show(func() bool { return profiles.Get() != nil }, func() {
 			o := profiles.Peek().options
 			kit.DialogSelect(selected, o.keys, func(k string) string {
@@ -345,8 +385,8 @@ func (b *vaultView) profilePicker(e service.PasswordEntry, link *ui.Signal[bool]
 					return b.T("commonLoading")
 				}
 				return label()
-			}).Style(stretch, secondary)
-			kit.DialogOutlineButton(b.T("vaultChoose"), "globe", func() { b.touch(); load() }).Disabled(b.busy)
+			}).Style(stretch, s.FontSize(12.5), s.TextColor(s.Palette.Text), s.SingleLine(true)).TooltipTruncated()
+			kit.DialogOutlineButton(b.T("vaultChoose"), "globe", func() { b.touch(); load() }).Style(s.Height(28), s.Padding(0, 10), s.FontSize(12)).Disabled(b.busy)
 		})
 	})
 	return func() (model.BrowserLaunchTarget, bool) {

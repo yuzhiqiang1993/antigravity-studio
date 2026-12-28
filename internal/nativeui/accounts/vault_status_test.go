@@ -111,3 +111,39 @@ func TestVaultProxyTarget(t *testing.T) {
 		t.Fatal("unconfirmed target")
 	}
 }
+
+func TestVaultRunningBrowserCloseButton(t *testing.T) {
+	tt, b := vaultFixture(t)
+	b.browserStates.Set(&vaultBrowserSnapshot{
+		managed: map[string]vaultRunningTarget{
+			"p1": {
+				name:      "secret-profile-name",
+				profileID: "p1",
+				target:    model.BrowserLaunchTarget{Mode: model.BrowserTargetManagedProfile, ProfileID: "p1"},
+			},
+		},
+		bindings: map[string]model.BrowserLaunchTarget{
+			"a": {Mode: model.BrowserTargetManagedProfile, ProfileID: "p1"},
+		},
+		running: 1,
+	})
+	tt.Advance(200 * time.Millisecond)
+	closeLabel := b.T("browserActionCloseInstance") + " · " + vaultTestAccount
+	if _, ok := tt.Find(closeLabel); !ok {
+		t.Fatal("运行中浏览器未显示关闭按钮")
+	}
+	openLabel := b.T("vaultOpen") + " · two@example.test"
+	if _, ok := tt.Find(openLabel); !ok {
+		t.Fatal("未运行账号应保留打开按钮")
+	}
+	b.mask.Set(true)
+	tt.Advance(200 * time.Millisecond)
+	for _, node := range tt.AccessAll() {
+		if node.Name == "secret-profile-name" || node.Description == "secret-profile-name" {
+			t.Fatal("隐私模式泄露了运行中环境名称")
+		}
+	}
+	if un, writes := tt.Untracked(), tt.OwnedWrites(); len(un)+len(writes) > 0 {
+		t.Fatalf("signal reads %v writes %v", un, writes)
+	}
+}
