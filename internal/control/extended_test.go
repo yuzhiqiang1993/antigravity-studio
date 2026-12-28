@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
 	"strings"
 	"testing"
 
@@ -282,6 +283,9 @@ func TestExtendedAccountsTagsBYOKModelCompressionAndPricing(t *testing.T) {
 
 func TestExtendedSyncSecurityConfirmGuardsAndMCPTools(t *testing.T) {
 	h := newTestControlHarness(t)
+	if err := os.WriteFile(h.paths.PricingCatalogFile(), []byte(`{"google/gemini-2.5-pro":{"input":1.25,"output":10}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	// 1. 高风险操作确认守卫全检查
 	for _, blocked := range [][]string{

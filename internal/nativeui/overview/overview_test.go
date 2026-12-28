@@ -354,8 +354,8 @@ func TestHistoryActionAndOwnerCellDisplay(t *testing.T) {
 		t.Fatalf("窄宽度收敛后仍发生重绘/震荡: %d -> %d", before, tt.Stats().Frames)
 	}
 
-	// 拉宽窗口，空间足够时正常恢复完整 @gmail.com
-	tt.Resize(1480, 420)
+	// 拉宽窗口，空间足够时正常恢复完整 @gmail.com（留足跨平台字体宽度余量）
+	tt.Resize(1640, 420)
 	tt.Frame()
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -420,10 +420,12 @@ func TestHistoryActionAndOwnerCellDisplay(t *testing.T) {
 
 func TestHistoryOwnerCellPrivacyAndDeferredTier(t *testing.T) {
 	var d *dashboard
+	var fullW float32
 	records := []record{
 		{id: "1", session: "s1", title: "secret-title", host: "app", model: "gemini-4-neon", official: true, account: "ui_test_001@gmail.com", action: "调用工具", status: "topologyTickerSucceeded", at: 1700000001000, duration: 1000, code: 200},
 	}
 	tt := ui.NewTester(func() {
+		fullW = ui.Current().ShapeText("ui_t***001@gmail.com", s.FontSize(13), 0).Width
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			d = newDashboard(kit.NewPage(nil, nil, "zh-CN", true, nil))
 			root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
@@ -436,6 +438,16 @@ func TestHistoryOwnerCellPrivacyAndDeferredTier(t *testing.T) {
 	}, 1020, 140)
 	defer tt.Close()
 	tt.SetReduceMotion(true)
+	// 按当前系统字体真实宽度挑选临界窗口宽度：无徽章时放得下完整脱敏邮箱，加载 Pro 徽章后空间不足自动省略 @gmail.com。
+	entry := d.logEntry(records[0])
+	metrics := []kit.LogRowMetrics{entry.LayoutMetrics(d.Page)}
+	for w := float32(940); w <= 1560; w += 8 {
+		ownerW := kit.ComputeLogTableLayout(metrics, false, false, int(w)-2).OwnerWidth(w - 2)
+		if ownerW >= fullW+8 && ownerW <= fullW+26 {
+			tt.Resize(w, 140)
+			break
+		}
+	}
 	tt.Frame()
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
