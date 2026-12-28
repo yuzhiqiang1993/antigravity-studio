@@ -4572,7 +4572,27 @@
     "settingsGlobalShortcutReasonNoTray": "当前环境系统托盘不可用，无法使用托盘面板快捷键。",
     "settingsGlobalShortcutReasonPortalDenied": "桌面环境未授予该快捷键，请在系统确认框或系统快捷键设置中启用。",
     "settingsGlobalShortcutReasonPortalDesktopEntry": "Wayland 全局快捷键需要已安装应用桌面入口（.desktop）。",
-    "settingsGlobalShortcutReasonUnsupported": "当前 Linux 桌面不支持 GlobalShortcuts Portal，可在系统快捷键中绑定运行 \"antigravity-studio\" 唤醒窗口。"
+    "settingsGlobalShortcutReasonUnsupported": "当前 Linux 桌面不支持 GlobalShortcuts Portal，可在系统快捷键中绑定运行 \"antigravity-studio\" 唤醒窗口。",
+    "backupSyncCredsToggle": "包含账号凭据 (RT)",
+    "backupSyncCredsTooltip": "默认开启，随账号备份并恢复 OAuth Refresh Token；关闭后仅同步备注、标签与代理等元信息，不导出或覆盖 RT。",
+    "backupScopePasswordBookTitle": "账号密码本",
+    "backupScopePasswordBookSub": "$total 条记录 · 密码与 2FA 密钥",
+    "backupScopePasswordBookLocked": "已设主密码 · 操作时输入解锁",
+    "backupPasswordSecretsToggle": "包含登录密码与 2FA 密钥",
+    "backupPasswordSecretsTooltip": "默认开启；关闭后仅备份邮箱、恢复信息、备注与标签，合并恢复时保留本机已有登录密码和 2FA。",
+    "backupScopeBrowserProfilesTitle": "浏览器配置（全量）",
+    "backupScopeBrowserProfilesSub": "$total 个独立环境 · 含未绑定环境与启动网址",
+    "backupBrowserProfilesHint": "备份全部独立浏览器环境（含未绑定环境）、账号绑定、默认目标与默认启动网址。浏览器缓存、Cookie 和额外启动参数留在本机。",
+    "backupBookMasterLabel": "密码本主密码",
+    "backupBookMasterPlaceholder": "输入当前密码本主密码以解锁读取或合并写入",
+    "backupPasswordBookCount": "密码本 $count 条",
+    "backupBrowserProfilesCount": "$count 个浏览器环境",
+    "backupImportIncludeCreds": "同时恢复账号凭据 (RT)",
+    "backupImportPasswordBookLabel": "账号密码本（共 $count 条 · 新增 $added，更新 $updated）",
+    "backupImportIncludePasswordSecrets": "同时恢复登录密码与 2FA 密钥",
+    "backupImportBrowserProfilesLabel": "恢复全量浏览器配置（$count 个独立环境）",
+    "backupConfirmPasswordBookRow": "账号密码本",
+    "backupConfirmBrowserProfilesRow": "浏览器配置（全量）"
   },
   "plurals": {}
 }

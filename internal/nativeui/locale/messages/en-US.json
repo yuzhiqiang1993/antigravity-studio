@@ -4572,7 +4572,27 @@
     "settingsGlobalShortcutReasonNoTray": "System tray is unavailable in this environment.",
     "settingsGlobalShortcutReasonPortalDenied": "The desktop did not grant this shortcut; approve or bind it in system settings.",
     "settingsGlobalShortcutReasonPortalDesktopEntry": "Wayland global shortcuts require the app desktop entry to be installed.",
-    "settingsGlobalShortcutReasonUnsupported": "This Linux desktop lacks the GlobalShortcuts portal. Bind your desktop shortcut to run \"antigravity-studio\"."
+    "settingsGlobalShortcutReasonUnsupported": "This Linux desktop lacks the GlobalShortcuts portal. Bind your desktop shortcut to run \"antigravity-studio\".",
+    "backupSyncCredsToggle": "Include account credentials (RT)",
+    "backupSyncCredsTooltip": "On by default to back up and restore OAuth Refresh Tokens. Turn off to sync only metadata (notes, tags, proxies) without exporting or overwriting RTs.",
+    "backupScopePasswordBookTitle": "Password Book",
+    "backupScopePasswordBookSub": "$total entries · passwords & 2FA keys",
+    "backupScopePasswordBookLocked": "Master password set · unlock when needed",
+    "backupPasswordSecretsToggle": "Include login passwords & 2FA secrets",
+    "backupPasswordSecretsTooltip": "On by default. Turn off to back up only emails, recovery info, notes, and tags while preserving existing local passwords and 2FA on merge.",
+    "backupScopeBrowserProfilesTitle": "Browser Profiles (Full)",
+    "backupScopeBrowserProfilesSub": "$total profiles · includes unbound & launch URLs",
+    "backupBrowserProfilesHint": "Backs up all managed browser profiles (including unbound ones), account bindings, default target, and launch URLs. Local caches, cookies, and extra args stay on this device.",
+    "backupBookMasterLabel": "Password Book Master Password",
+    "backupBookMasterPlaceholder": "Enter your Password Book master password to unlock or merge",
+    "backupPasswordBookCount": "$count password book entries",
+    "backupBrowserProfilesCount": "$count browser profiles",
+    "backupImportIncludeCreds": "Also restore account credentials (RT)",
+    "backupImportPasswordBookLabel": "Password Book ($count entries · add $added, update $updated)",
+    "backupImportIncludePasswordSecrets": "Also restore login passwords & 2FA secrets",
+    "backupImportBrowserProfilesLabel": "Restore full browser profiles ($count profiles)",
+    "backupConfirmPasswordBookRow": "Password Book",
+    "backupConfirmBrowserProfilesRow": "Browser Profiles (Full)"
   },
   "plurals": {
     "activityImageOutputCount": {

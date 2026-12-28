@@ -270,8 +270,8 @@ func (s *LocalStore) ClearAccountTombstone(emails ...string) error {
 	return s.saveStateLocked(st)
 }
 
-// CreatePreSyncBackup 在同步或恢复写入前复制本地 accounts.v1.json 与 config.v2.json 到独立回滚目录。
-func (s *LocalStore) CreatePreSyncBackup(accountsFile, configFile string) (string, error) {
+// CreatePreSyncBackup 在同步或恢复写入前复制本地账号、配置与密码本文件到独立回滚目录。
+func (s *LocalStore) CreatePreSyncBackup(files ...string) (string, error) {
 	if strings.TrimSpace(s.backupsDir) == "" {
 		return "", nil
 	}
@@ -281,7 +281,7 @@ func (s *LocalStore) CreatePreSyncBackup(accountsFile, configFile string) (strin
 		return "", fmt.Errorf("创建写前备份目录失败: %w", err)
 	}
 	copied := 0
-	for _, src := range []string{accountsFile, configFile} {
+	for _, src := range files {
 		if strings.TrimSpace(src) == "" {
 			continue
 		}

@@ -19,7 +19,7 @@ func (w *workspace) preview(confirm bool) {
 		return
 	}
 	scope := status.Config.Scope
-	if !scope.Accounts && !scope.BYOK {
+	if !scope.HasAnySelection() {
 		w.Toast(w.T("backupNoScopeSelectedError"))
 		return
 	}
@@ -207,6 +207,12 @@ func (w *workspace) summary(plan *model.SyncPreviewResult) {
 		if browser {
 			w.summaryLine("backupBrowserToggle", w.browserSummary(plan))
 		}
+		if plan.Scope.PasswordBook {
+			w.summaryLine("backupConfirmPasswordBookRow", w.Mask(cmp.Or(plan.PasswordBook.Summary, w.T(actionKey(cmp.Or(plan.PasswordBook.Action, model.SyncActionUpToDate))))))
+		}
+		if plan.Scope.BrowserProfiles {
+			w.summaryLine("backupConfirmBrowserProfilesRow", w.Mask(cmp.Or(plan.BrowserBundle.Summary, w.T(actionKey(cmp.Or(plan.BrowserBundle.Action, model.SyncActionUpToDate))))))
+		}
 		w.summaryLine("backupConfirmByokRow", w.Mask(cmp.Or(plan.BYOK.Summary, w.T(actionKey(cmp.Or(plan.BYOK.Action, model.SyncActionUpToDate))))))
 		w.summaryLine("backupConfirmSafetyRow", w.T("backupConfirmSafetyValue"))
 		if plan.HasChanges {
@@ -254,7 +260,8 @@ func (w *workspace) reviewDialog(preview *service.DesktopSyncPreview, panel ui.E
 	plan := &preview.SyncPreviewResult
 	closeDialog := func() { w.review.Set(nil) }
 	w.dialog(panel, "backupConfirmTitle", "backupConfirmSubtitle", 520, func() { kit.Icon("refresh-cw", 18) }, closeDialog, w.busy)
-	byok, browser := ui.NewSignal(""), ui.NewSignal("")
+	byok, browser, bookPass := ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("")
+	needsBookPass := plan.Scope.PasswordBook && plan.PasswordBook.LocalLocked
 	ui.Watch(func() bool { return w.Busy(syncKey) }, func(busy, was bool) {
 		if was && !busy {
 			closeDialog()
@@ -262,6 +269,12 @@ func (w *workspace) reviewDialog(preview *service.DesktopSyncPreview, panel ui.E
 	})
 	formBody(w.busy, func() {
 		w.summary(plan)
+		if needsBookPass {
+			ui.Column().Style(formCard, s.Gap(6)).Children(func() {
+				ui.Text(w.T("backupBookMasterLabel")).Style(fieldTitle)
+				w.passwordInput(bookPass, "backupBookMasterLabel", func() string { return w.T("backupBookMasterPlaceholder") }, nil)
+			})
+		}
 		if plan.BrowserConflicts > 0 {
 			w.conflictChoice(browser, w.T("backupBrowserConflictTitle", "count", strconv.Itoa(plan.BrowserConflicts)), "backupBrowserConflictDesc", "backupBrowserUseRemote", "backupBrowserUseLocal")
 		}
@@ -280,13 +293,17 @@ func (w *workspace) reviewDialog(preview *service.DesktopSyncPreview, panel ui.E
 		w.warnings(plan.Warnings, plan.BYOK.SkippedCredentialsFiles...)
 	})
 	disabled := func() bool {
-		return w.busy() || plan.BYOK.Conflict && byok.Get() == "" || plan.BrowserConflicts > 0 && browser.Get() == ""
+		return w.busy() || plan.BYOK.Conflict && byok.Get() == "" || plan.BrowserConflicts > 0 && browser.Get() == "" ||
+			needsBookPass && strings.TrimSpace(bookPass.Get()) == ""
 	}
 	w.actions(closeDialog, func() {
 		if w.plan.Peek() != plan {
 			return
 		}
-		req := model.SyncExecuteRequest{Scope: plan.Scope, BYOKConflictResolution: byok.Peek(), BrowserConflictResolution: browser.Peek()}
+		req := model.SyncExecuteRequest{
+			Scope: plan.Scope, BYOKConflictResolution: byok.Peek(), BrowserConflictResolution: browser.Peek(),
+			PasswordBookMaster: strings.TrimSpace(bookPass.Peek()),
+		}
 		w.execute(req, preview)
 	}, w.label(syncKey, "backupConfirmSubmit", "backupSyncing"), disabled, w.busy, syncIcon)
 }
@@ -336,5 +353,5 @@ func (w *workspace) execute(req model.SyncExecuteRequest, preview *service.Deskt
 	}, func() {
 		w.acceptStatus(result.Status)
 		w.Toast(w.T("backupSyncSuccessNotice", "summary", cmp.Or(result.Status.LastSyncSummary, w.T("backupActionUpToDate"))))
-	}, w.status().Config.Username)
+	}, w.status().Config.Username, req.PasswordBookMaster)
 }

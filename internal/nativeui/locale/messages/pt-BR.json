@@ -4572,7 +4572,27 @@
     "settingsGlobalShortcutReasonNoTray": "A bandeja do sistema não está disponível neste ambiente.",
     "settingsGlobalShortcutReasonPortalDenied": "O ambiente de desktop não autorizou este atalho; aprove ou defina-o nas configurações do sistema.",
     "settingsGlobalShortcutReasonPortalDesktopEntry": "Atalhos globais no Wayland exigem que o arquivo .desktop do aplicativo esteja instalado.",
-    "settingsGlobalShortcutReasonUnsupported": "Este desktop Linux não possui o portal GlobalShortcuts. Configure um atalho do sistema para executar \"antigravity-studio\"."
+    "settingsGlobalShortcutReasonUnsupported": "Este desktop Linux não possui o portal GlobalShortcuts. Configure um atalho do sistema para executar \"antigravity-studio\".",
+    "backupSyncCredsToggle": "Incluir credenciais da conta (RT)",
+    "backupSyncCredsTooltip": "Ativado por padrão para fazer backup e restaurar OAuth Refresh Tokens. Desative para sincronizar apenas metadados sem exportar ou sobrescrever RTs.",
+    "backupScopePasswordBookTitle": "Caderno de senhas",
+    "backupScopePasswordBookSub": "$total itens · senhas e chaves 2FA",
+    "backupScopePasswordBookLocked": "Senha mestra ativa · desbloqueie ao usar",
+    "backupPasswordSecretsToggle": "Incluir senhas de login e segredos 2FA",
+    "backupPasswordSecretsTooltip": "Ativado por padrão. Desative para salvar apenas e-mails, recuperação, notas e tags, preservando senhas e 2FA locais ao mesclar.",
+    "backupScopeBrowserProfilesTitle": "Perfis de navegador (completo)",
+    "backupScopeBrowserProfilesSub": "$total perfis · inclui não vinculados e URLs iniciais",
+    "backupBrowserProfilesHint": "Faz backup de todos os perfis gerenciados (incluindo não vinculados), vínculos, destino padrão e URLs iniciais. Cache, cookies e argumentos extras ficam neste dispositivo.",
+    "backupBookMasterLabel": "Senha mestra do caderno de senhas",
+    "backupBookMasterPlaceholder": "Digite a senha mestra para desbloquear ou mesclar",
+    "backupPasswordBookCount": "$count itens do caderno",
+    "backupBrowserProfilesCount": "$count perfis de navegador",
+    "backupImportIncludeCreds": "Restaurar também credenciais da conta (RT)",
+    "backupImportPasswordBookLabel": "Caderno de senhas ($count · adicionar $added, atualizar $updated)",
+    "backupImportIncludePasswordSecrets": "Restaurar também senhas de login e segredos 2FA",
+    "backupImportBrowserProfilesLabel": "Restaurar perfis de navegador completos ($count)",
+    "backupConfirmPasswordBookRow": "Caderno de senhas",
+    "backupConfirmBrowserProfilesRow": "Perfis de navegador (completo)"
   },
   "plurals": {
     "accountsAddConfirmImport": {

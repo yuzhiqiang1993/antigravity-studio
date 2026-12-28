@@ -27,6 +27,7 @@ type Coordinator struct {
 	Paths           *store.AppDataPaths
 	Accounts        *store.AccountStore
 	Config          *store.ConfigStore
+	PasswordBook    PasswordBookStore
 	Clients         *network.Registry
 	Tasks           *lifecycle.Group
 	OfficialIDs     func() map[string]bool
@@ -113,6 +114,7 @@ func (s *Coordinator) buildSyncTargetStatus() (model.SyncTargetStatus, error) {
 		skippedCreds = []string{}
 	}
 
+	pbExists, pbLocked, pbCount := s.inspectPasswordBookStatus(s.Tasks.OperationContext(), appCfg.ExternalBrowser)
 	isEncrypted := cfg.EncryptionMode != model.SyncEncryptionNone
 	return model.SyncTargetStatus{
 		Configured:                    configured && (!isEncrypted || strings.TrimSpace(sec.Passphrase) != ""),
@@ -125,6 +127,10 @@ func (s *Coordinator) buildSyncTargetStatus() (model.SyncTargetStatus, error) {
 		LastSyncMachine:               state.LastSyncMachine,
 		LastSyncSummary:               state.LastSyncSummary,
 		LocalAccountCount:             len(accounts),
+		LocalPasswordBookExists:       pbExists,
+		LocalPasswordBookLocked:       pbLocked,
+		LocalPasswordBookCount:        pbCount,
+		LocalBrowserProfileCount:      len(appCfg.ExternalBrowser.ManagedProfiles),
 		LocalProviderCount:            len(appCfg.Providers),
 		LocalBindingCount:             len(appCfg.ProviderModelBindings),
 		LocalVariantCount:             len(appCfg.ModelRouteVariants),
@@ -274,6 +280,14 @@ func (s *Coordinator) planSyncAgainstRemote(
 	if targetLabel == "" {
 		targetLabel = defaultTargetLabel(cfg, localCfg.Language)
 	}
+	var localPB []model.PasswordBookBackupEntry
+	var pbLocked bool
+	if request.Scope.PasswordBook {
+		localPB, pbLocked, err = s.readPasswordBookForSync(ctx, request.PasswordBookMaster, request.Scope.IncludesPasswordSecrets(), localCfg.ExternalBrowser, false)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+	}
 	input := syncvault.SyncPlanInput{
 		TargetLabel:             targetLabel,
 		Backend:                 cfg.Backend,
@@ -284,6 +298,8 @@ func (s *Coordinator) planSyncAgainstRemote(
 		LocalAccounts:           localAccounts,
 		LocalCustomTags:         localTags,
 		LocalSuppressed:         localSuppressed,
+		LocalPasswordBook:       localPB,
+		LocalPasswordBookLocked: pbLocked,
 		LocalConfig:             localCfg,
 		Remote:                  *remote,
 		BYOKConflictOverride:    request.BYOKConflictResolution,
@@ -301,6 +317,7 @@ func (s *Coordinator) planSyncAgainstRemote(
 func (s *Coordinator) applySyncedAccountsToLocal(
 	shards []syncvault.AccountShard,
 	deleteEmails []string,
+	includeCredentials bool,
 	includeProxy bool,
 	customTags []string,
 	suppressedEmails []string,
@@ -321,6 +338,7 @@ func (s *Coordinator) applySyncedAccountsToLocal(
 	res, err := s.Accounts.ApplySyncedAccounts(store.AccountSyncMergeBatch{
 		Upserts:               upserts,
 		DeleteEmails:          deleteEmails,
+		IncludeCredentials:    &includeCredentials,
 		IncludeProxy:          includeProxy,
 		MergeCustomTags:       customTags,
 		MergeSuppressedEmails: suppressedEmails,
@@ -368,7 +386,7 @@ func (s *Coordinator) createPreSyncBackup() (string, error) {
 	if err != nil || s.Paths == nil {
 		return "", err
 	}
-	return localStore.CreatePreSyncBackup(s.Paths.AccountsFile(), s.Paths.ConfigFile())
+	return localStore.CreatePreSyncBackup(s.Paths.AccountsFile(), s.Paths.ConfigFile(), s.Paths.PasswordBookFile())
 }
 
 func (s *Coordinator) resolveBackupPassphrase(explicit string, useVault bool) (string, error) {

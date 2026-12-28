@@ -231,11 +231,12 @@ const rootHelpText = `studioctl - Antigravity Studio 本机 AI / 命令行控制
     list               查看已有计价覆盖与检索参考目录 [--query TEXT]
     set <target_key>   设置覆盖 --mode alias|custom|free [--alias-key K | --input N --output N ...]
     clear <target_key> 恢复默认计价
-  sync                 端到端加密云/本地同步配置与执行:
-    status|preview     查看同步状态或预览双端差异
-    scope              配置同步范围 [--accounts=true|false] [--byok=true|false] [--proxy=true|false] [--browser=true|false]
+  sync                 加密云同步与离线 .agysync 备份导出/恢复:
+    status|preview     查看同步状态与资产统计，或预览云端双端差异
+    scope              配置同步范围 [--accounts] [--credentials] [--proxy] [--browser] [--browser-profiles] [--password-book] [--password-secrets] [--byok]
     target             配置或测试同步存储目标（密钥/口令仅走 --secret-env / --passphrase-env）
-    run                执行双向同步 [--byok-conflict use_remote|use_local] [--browser-conflict ...] --confirm
+    run                执行双向同步 [--byok-conflict use_remote|use_local] [--browser-conflict ...] [--book-password-env ENV] --confirm
+    export|inspect|import 导出、预览或合并恢复 .agysync 离线备份文件（支持账号/RT、密码本/密码2FA、独立浏览器配置与 BYOK）
   announcements        查看 Studio 公告与官方 Gemini 重置摘要 [--fresh]
   update               检查/查版本更新内容/下载/忽略更新 <status|check|changelog [ver|--list]|download|cancel|ignore|clear-ignore|open>
   activity clear       永久清空本机历史活动日志 --confirm

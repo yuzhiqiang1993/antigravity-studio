@@ -14,6 +14,7 @@ import (
 type AccountSyncMergeBatch struct {
 	Upserts               []model.AccountInfo
 	DeleteEmails          []string
+	IncludeCredentials    *bool
 	IncludeProxy          bool
 	MergeCustomTags       []string
 	MergeSuppressedEmails []string
@@ -45,16 +46,17 @@ func (s *AccountStore) ApplySyncedAccounts(batch AccountSyncMergeBatch) (Account
 		result = AccountSyncMergeResult{Deleted: len(delIDs), RemovedAccountIDs: delIDs}
 		changed := len(delIDs) > 0
 
+		includeCreds := batch.IncludeCredentials == nil || *batch.IncludeCredentials
 		upsertedEmails := make([]string, 0, len(batch.Upserts))
 		for _, incoming := range batch.Upserts {
 			email := strings.TrimSpace(incoming.Profile.Email)
-			if !model.IsValidAccountEmail(email) || strings.TrimSpace(incoming.Tokens.RefreshToken) == "" {
+			if !model.IsValidAccountEmail(email) {
 				continue
 			}
-			upsertedEmails = append(upsertedEmails, email)
 			idx := findAccountIndex(accounts, email, accountLookupByTrimmedEmail)
 			if idx >= 0 {
-				next := mergeSyncedIntoExisting(accounts[idx], incoming, batch.IncludeProxy)
+				upsertedEmails = append(upsertedEmails, email)
+				next := mergeSyncedIntoExisting(accounts[idx], incoming, batch.IncludeProxy, includeCreds)
 				if !reflect.DeepEqual(accounts[idx], next) {
 					accounts[idx] = next
 					result.Updated++
@@ -62,6 +64,10 @@ func (s *AccountStore) ApplySyncedAccounts(batch AccountSyncMergeBatch) (Account
 				}
 				continue
 			}
+			if !includeCreds || strings.TrimSpace(incoming.Tokens.RefreshToken) == "" {
+				continue
+			}
+			upsertedEmails = append(upsertedEmails, email)
 			// 同批删除的 ID 仍可能关联本机浏览器，不能让新账号在配置落盘前继承它。
 			if slices.Contains(delIDs, strings.TrimSpace(incoming.ID)) {
 				incoming.ID = ""
@@ -135,7 +141,7 @@ func removeAccountsByEmail(accounts []model.AccountInfo, deleteEmails []string) 
 	return retained, removedIDs, removedEmails
 }
 
-func mergeSyncedIntoExisting(existing, incoming model.AccountInfo, includeProxy bool) model.AccountInfo {
+func mergeSyncedIntoExisting(existing, incoming model.AccountInfo, includeProxy, includeCreds bool) model.AccountInfo {
 	next := SnapshotAccount(existing)
 	if strings.TrimSpace(incoming.Profile.Name) != "" {
 		next.Profile.Name = strings.TrimSpace(incoming.Profile.Name)
@@ -169,7 +175,7 @@ func mergeSyncedIntoExisting(existing, incoming model.AccountInfo, includeProxy 
 	}
 
 	incomingRT := strings.TrimSpace(incoming.Tokens.RefreshToken)
-	if incomingRT != "" && incomingRT != strings.TrimSpace(existing.Tokens.RefreshToken) {
+	if includeCreds && incomingRT != "" && incomingRT != strings.TrimSpace(existing.Tokens.RefreshToken) {
 		next.Tokens.RefreshToken = incomingRT
 		next.Tokens.AICodeScope = ""
 		next.Tokens.AccessToken = ""

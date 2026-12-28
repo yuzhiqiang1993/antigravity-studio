@@ -4572,7 +4572,27 @@
     "settingsGlobalShortcutReasonNoTray": "この環境ではシステムトレイを利用できないため、トレイショートカットは使えません。",
     "settingsGlobalShortcutReasonPortalDenied": "デスクトップ側で許可されませんでした。システム設定から有効化または割り当ててください。",
     "settingsGlobalShortcutReasonPortalDesktopEntry": "Wayland のグローバルショートカットにはアプリの .desktop エントリが必要です。",
-    "settingsGlobalShortcutReasonUnsupported": "この Linux デスクトップは GlobalShortcuts ポータル未対応です。システム設定で \"antigravity-studio\" を実行するよう割り当ててください。"
+    "settingsGlobalShortcutReasonUnsupported": "この Linux デスクトップは GlobalShortcuts ポータル未対応です。システム設定で \"antigravity-studio\" を実行するよう割り当ててください。",
+    "backupSyncCredsToggle": "アカウント認証情報 (RT) を含める",
+    "backupSyncCredsTooltip": "既定でオン。OAuth Refresh Token をバックアップ・復元します。オフにするとメモ・タグ・プロキシなどのメタデータのみ同期します。",
+    "backupScopePasswordBookTitle": "パスワード帳",
+    "backupScopePasswordBookSub": "$total 件 · パスワードと 2FA キー",
+    "backupScopePasswordBookLocked": "マスターパスワード設定済み · 実行時にロック解除",
+    "backupPasswordSecretsToggle": "ログインパスワードと 2FA シークレットを含める",
+    "backupPasswordSecretsTooltip": "既定でオン。オフにするとメール・予備情報・メモ・タグのみ対象とし、復元時はローカルのパスワードと 2FA を保持します。",
+    "backupScopeBrowserProfilesTitle": "ブラウザ設定（全体）",
+    "backupScopeBrowserProfilesSub": "$total 個の環境 · 未紐付け環境と起動 URL を含む",
+    "backupBrowserProfilesHint": "すべての管理ブラウザ環境（未紐付け含む）、アカウント紐付け、既定ターゲット、起動 URL をバックアップします。キャッシュ・Cookie・追加引数はローカルに残ります。",
+    "backupBookMasterLabel": "パスワード帳マスターパスワード",
+    "backupBookMasterPlaceholder": "パスワード帳のマスターパスワードを入力",
+    "backupPasswordBookCount": "パスワード帳 $count 件",
+    "backupBrowserProfilesCount": "ブラウザ環境 $count 件",
+    "backupImportIncludeCreds": "アカウント認証情報 (RT) も復元",
+    "backupImportPasswordBookLabel": "パスワード帳（計 $count 件 · 追加 $added、更新 $updated）",
+    "backupImportIncludePasswordSecrets": "ログインパスワードと 2FA シークレットも復元",
+    "backupImportBrowserProfilesLabel": "ブラウザ設定を全体復元（$count 件の環境）",
+    "backupConfirmPasswordBookRow": "パスワード帳",
+    "backupConfirmBrowserProfilesRow": "ブラウザ設定（全体）"
   },
   "plurals": {}
 }

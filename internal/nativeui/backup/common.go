@@ -172,19 +172,48 @@ func (w *workspace) passwordInput(value *ui.Signal[string], label string, placeh
 
 var eyeStyle = s.Of(s.Position(s.Absolute), s.Right(6), s.Top(5), s.Width(26), s.Height(26), s.TextColor(s.Palette.TextMuted), noMotion)
 
-type scopeFields struct{ accounts, byok, proxy, browser *ui.Signal[bool] }
+type scopeFields struct {
+	accounts, creds, proxy, browser *ui.Signal[bool]
+	passwordBook, passwordSecrets   *ui.Signal[bool]
+	browserProfiles, byok           *ui.Signal[bool]
+}
 
 func newScope(cfg model.SyncScopeConfig) scopeFields {
-	return scopeFields{ui.NewSignal(cfg.Accounts), ui.NewSignal(cfg.BYOK), ui.NewSignal(cfg.IncludeAccountProxy), ui.NewSignal(cfg.IncludeAccountBrowser)}
+	return scopeFields{
+		accounts:        ui.NewSignal(cfg.Accounts),
+		creds:           ui.NewSignal(cfg.IncludesAccountCredentials()),
+		proxy:           ui.NewSignal(cfg.IncludeAccountProxy),
+		browser:         ui.NewSignal(cfg.IncludeAccountBrowser),
+		passwordBook:    ui.NewSignal(cfg.PasswordBook),
+		passwordSecrets: ui.NewSignal(cfg.IncludesPasswordSecrets()),
+		browserProfiles: ui.NewSignal(cfg.BrowserProfiles),
+		byok:            ui.NewSignal(cfg.BYOK),
+	}
 }
 
 func (f scopeFields) value() model.SyncScopeConfig {
 	accounts := f.accounts.Peek()
-	return model.SyncScopeConfig{Accounts: accounts, BYOK: f.byok.Peek(), IncludeAccountProxy: accounts && f.proxy.Peek(), IncludeAccountBrowser: accounts && f.browser.Peek()}
+	creds := accounts && f.creds.Peek()
+	pb := f.passwordBook.Peek()
+	pbSecrets := pb && f.passwordSecrets.Peek()
+	return model.SyncScopeConfig{
+		Accounts:                  accounts,
+		IncludeAccountCredentials: &creds,
+		IncludeAccountProxy:       accounts && f.proxy.Peek(),
+		IncludeAccountBrowser:     accounts && f.browser.Peek(),
+		PasswordBook:              pb,
+		IncludePasswordSecrets:    &pbSecrets,
+		BrowserProfiles:           f.browserProfiles.Peek(),
+		BYOK:                      f.byok.Peek(),
+	}
+}
+
+func (f scopeFields) hasAny() bool {
+	return f.accounts.Get() || f.passwordBook.Get() || f.browserProfiles.Get() || f.byok.Get()
 }
 
 func (w *workspace) scopeWarning(f scopeFields) {
-	ui.Show(func() bool { return !f.accounts.Get() && !f.byok.Get() }, func() { warning(w.T("backupNoScopeSelectedError")) })
+	ui.Show(func() bool { return !f.hasAny() }, func() { warning(w.T("backupNoScopeSelectedError")) })
 }
 
 func (w *workspace) saveScope(next model.SyncScopeConfig) {

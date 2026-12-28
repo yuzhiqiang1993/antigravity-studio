@@ -139,29 +139,40 @@ type TombstoneRecord struct {
 
 // LocalSyncState 保存在本机 <RootDir>/sync_state.v1.json，与 accounts.v1.json / config.v2.json 隔离。
 type LocalSyncState struct {
-	Version                 int                            `json:"version"`
-	MachineID               string                         `json:"machine_id"`
-	MachineName             string                         `json:"machine_name"`
-	LastSyncAt              int64                          `json:"last_sync_at,omitempty"`
-	LastSyncMachine         string                         `json:"last_sync_machine,omitempty"`
-	LastSyncSummary         string                         `json:"last_sync_summary,omitempty"`
-	LastBackupDir           string                         `json:"last_backup_dir,omitempty"`
-	PendingBrowserUnbindIDs []string                       `json:"pending_browser_unbind_ids,omitempty"` // 仅本机使用，不进入远端分片或归档
-	Accounts                map[string]AccountSyncBaseline `json:"accounts,omitempty"`
-	Tombstones              map[string]TombstoneRecord     `json:"tombstones,omitempty"`
-	BaseBYOKHash            string                         `json:"base_byok_hash,omitempty"`
-	LastLocalBYOKHash       string                         `json:"last_local_byok_hash,omitempty"`
-	LocalBYOKUpdatedAt      int64                          `json:"local_byok_updated_at,omitempty"`
+	Version                     int                            `json:"version"`
+	MachineID                   string                         `json:"machine_id"`
+	MachineName                 string                         `json:"machine_name"`
+	LastSyncAt                  int64                          `json:"last_sync_at,omitempty"`
+	LastSyncMachine             string                         `json:"last_sync_machine,omitempty"`
+	LastSyncSummary             string                         `json:"last_sync_summary,omitempty"`
+	LastBackupDir               string                         `json:"last_backup_dir,omitempty"`
+	PendingBrowserUnbindIDs     []string                       `json:"pending_browser_unbind_ids,omitempty"` // 仅本机使用，不进入远端分片或归档
+	Accounts                    map[string]AccountSyncBaseline `json:"accounts,omitempty"`
+	Tombstones                  map[string]TombstoneRecord     `json:"tombstones,omitempty"`
+	BaseBYOKHash                string                         `json:"base_byok_hash,omitempty"`
+	LastLocalBYOKHash           string                         `json:"last_local_byok_hash,omitempty"`
+	LocalBYOKUpdatedAt          int64                          `json:"local_byok_updated_at,omitempty"`
+	BasePasswordBookHash        string                         `json:"base_password_book_hash,omitempty"`
+	LastLocalPasswordBookHash   string                         `json:"last_local_password_book_hash,omitempty"`
+	LocalPasswordBookUpdatedAt  int64                          `json:"local_password_book_updated_at,omitempty"`
+	BaseBrowserBundleHash       string                         `json:"base_browser_bundle_hash,omitempty"`
+	LastLocalBrowserBundleHash  string                         `json:"last_local_browser_bundle_hash,omitempty"`
+	LocalBrowserBundleUpdatedAt int64                          `json:"local_browser_bundle_updated_at,omitempty"`
 }
 
 // ExtractAccountShard 从本机 AccountInfo 构造可跨机同步的分片（剥离 AccessToken 与 CloudCodeProjectID）。
 func ExtractAccountShard(acc model.AccountInfo, includeProxy bool, updatedAt int64, machineName string) (AccountShard, bool) {
+	return ExtractAccountShardWithOptions(acc, includeProxy, true, updatedAt, machineName)
+}
+
+// ExtractAccountShardWithOptions 支持按需剥离 RefreshToken（仅导出元数据/标签/代理等非凭据信息）。
+func ExtractAccountShardWithOptions(acc model.AccountInfo, includeProxy, includeCredentials bool, updatedAt int64, machineName string) (AccountShard, bool) {
 	email := strings.TrimSpace(acc.Profile.Email)
 	if !model.IsValidAccountEmail(email) {
 		return AccountShard{}, false
 	}
 	rt := strings.TrimSpace(acc.Tokens.RefreshToken)
-	if rt == "" {
+	if includeCredentials && rt == "" {
 		return AccountShard{}, false
 	}
 	shard := AccountShard{
@@ -171,8 +182,6 @@ func ExtractAccountShard(acc model.AccountInfo, includeProxy bool, updatedAt int
 		AvatarURL:        strings.TrimSpace(acc.Profile.AvatarURL),
 		Tier:             acc.Profile.Tier,
 		PlanName:         cloneStringPtr(acc.Profile.PlanName),
-		RefreshToken:     rt,
-		TokenType:        strings.TrimSpace(acc.Tokens.TokenType),
 		CustomNote:       normalizeNotePtr(acc.CustomNote),
 		Tags:             normalizeTags(acc.Tags),
 		UltraTier:        acc.UltraTier,
@@ -181,6 +190,10 @@ func ExtractAccountShard(acc model.AccountInfo, includeProxy bool, updatedAt int
 		AddedAt:          acc.AddedAt,
 		UpdatedAt:        updatedAt,
 		UpdatedByMachine: machineName,
+	}
+	if includeCredentials {
+		shard.RefreshToken = rt
+		shard.TokenType = strings.TrimSpace(acc.Tokens.TokenType)
 	}
 	if includeProxy && acc.ProxyConfig != nil {
 		cp := *acc.ProxyConfig

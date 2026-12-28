@@ -14,7 +14,7 @@ import (
 )
 
 func (s *Coordinator) ExportToPath(targetPath string, req model.EncryptedBackupExportRequest) (model.EncryptedBackupExportResult, error) {
-	if !req.Scope.Accounts && !req.Scope.BYOK {
+	if !req.Scope.HasAnySelection() {
 		return model.EncryptedBackupExportResult{}, errors.New("请至少勾选一项要导出的内容")
 	}
 	encrypted := req.Encrypted == nil || *req.Encrypted
@@ -32,8 +32,9 @@ func (s *Coordinator) ExportToPath(targetPath string, req model.EncryptedBackupE
 	}
 	state, _ := localStore.LoadState()
 	now := time.Now().UnixMilli()
-
 	accounts, appCfg := s.backupInputs()
+	includeCreds := req.Scope.IncludesAccountCredentials()
+	includePasswordSecrets := req.Scope.IncludesPasswordSecrets()
 
 	payload := syncvault.ArchivePayload{
 		FormatVersion: syncvault.VaultFormatVersion,
@@ -41,29 +42,27 @@ func (s *Coordinator) ExportToPath(targetPath string, req model.EncryptedBackupE
 		SourceMachine: state.MachineName,
 		Scope:         req.Scope,
 	}
-	browserCount := 0
-	if req.Scope.Accounts {
-		for _, acc := range accounts {
-			if shard, ok := syncvault.ExtractAccountShard(acc, req.Scope.IncludeAccountProxy, now, state.MachineName); ok {
-				if req.Scope.IncludeAccountBrowser {
-					shard.Browser = syncvault.ExtractAccountBrowser(appCfg.ExternalBrowser, acc.ID)
-					if !shard.Browser.Valid() {
-						return model.EncryptedBackupExportResult{}, errors.New("有账号的浏览器配置无效，请先检查绑定，或取消勾选浏览器配置")
-					}
-					if shard.Browser != nil {
-						browserCount++
-					}
-				}
-				payload.Accounts = append(payload.Accounts, shard)
+	browserCount, err := s.populateArchiveAccounts(&payload, accounts, appCfg, state, req.Scope, now)
+	if err != nil {
+		return model.EncryptedBackupExportResult{}, err
+	}
+	browserProfileCount := 0
+	if req.Scope.BrowserProfiles {
+		bundle := syncvault.ExtractBrowserBundle(appCfg.ExternalBrowser, accounts)
+		if !syncvault.IsEmptyBrowserBundle(bundle) {
+			if err := syncvault.ValidateBrowserBundle(bundle); err != nil {
+				return model.EncryptedBackupExportResult{}, err
 			}
+			payload.BrowserBundle = &bundle
+			browserProfileCount = len(bundle.ManagedProfiles)
 		}
-		for _, tomb := range state.Tombstones {
-			payload.Tombstones = append(payload.Tombstones, tomb)
+	}
+	if req.Scope.PasswordBook {
+		entries, _, err := s.readPasswordBookForSync(s.Tasks.OperationContext(), req.PasswordBookMaster, includePasswordSecrets, appCfg.ExternalBrowser, true)
+		if err != nil {
+			return model.EncryptedBackupExportResult{}, err
 		}
-		if s.Accounts != nil {
-			payload.CustomTags = s.Accounts.GetCustomTags()
-			payload.SuppressedHostSyncEmails = s.Accounts.GetSuppressedHostSyncEmails()
-		}
+		payload.PasswordBook = syncvault.SanitizePasswordBookEntries(entries, includePasswordSecrets)
 	}
 	var skippedCreds []string
 	if req.Scope.BYOK {
@@ -87,14 +86,58 @@ func (s *Coordinator) ExportToPath(targetPath string, req model.EncryptedBackupE
 		bindingCount = len(payload.BYOK.ProviderModelBindings)
 	}
 	return model.EncryptedBackupExportResult{
-		FilePath:                targetPath,
-		SizeBytes:               int64(len(encoded)),
-		BrowserCount:            browserCount,
-		AccountCount:            len(payload.Accounts),
-		ProviderCount:           providerCount,
-		BindingCount:            bindingCount,
-		SkippedCredentialsFiles: skippedCreds,
+		FilePath:                   targetPath,
+		SizeBytes:                  int64(len(encoded)),
+		AccountCount:               len(payload.Accounts),
+		IncludedAccountCredentials: req.Scope.Accounts && includeCreds,
+		BrowserCount:               browserCount,
+		BrowserProfileCount:        browserProfileCount,
+		PasswordBookCount:          len(payload.PasswordBook),
+		IncludedPasswordSecrets:    req.Scope.PasswordBook && includePasswordSecrets,
+		ProviderCount:              providerCount,
+		BindingCount:               bindingCount,
+		SkippedCredentialsFiles:    skippedCreds,
 	}, nil
+}
+
+func (s *Coordinator) populateArchiveAccounts(
+	payload *syncvault.ArchivePayload,
+	accounts []model.AccountInfo,
+	appCfg model.AppConfig,
+	state syncvault.LocalSyncState,
+	scope model.SyncScopeConfig,
+	now int64,
+) (int, error) {
+	if !scope.Accounts {
+		return 0, nil
+	}
+	includeCreds := scope.IncludesAccountCredentials()
+	includeBrowser := scope.IncludeAccountBrowser
+	browserCount := 0
+	for _, acc := range accounts {
+		shard, ok := syncvault.ExtractAccountShardWithOptions(acc, scope.IncludeAccountProxy, includeCreds, now, state.MachineName)
+		if !ok {
+			continue
+		}
+		if includeBrowser {
+			shard.Browser = syncvault.ExtractAccountBrowser(appCfg.ExternalBrowser, acc.ID)
+			if !shard.Browser.Valid() {
+				return 0, errors.New("有账号的浏览器配置无效，请先检查绑定，或取消勾选浏览器配置")
+			}
+			if shard.Browser != nil {
+				browserCount++
+			}
+		}
+		payload.Accounts = append(payload.Accounts, shard)
+	}
+	for _, tomb := range state.Tombstones {
+		payload.Tombstones = append(payload.Tombstones, tomb)
+	}
+	if s.Accounts != nil {
+		payload.CustomTags = s.Accounts.GetCustomTags()
+		payload.SuppressedHostSyncEmails = s.Accounts.GetSuppressedHostSyncEmails()
+	}
+	return browserCount, nil
 }
 
 func (s *Coordinator) backupInputs() ([]model.AccountInfo, model.AppConfig) {
@@ -135,7 +178,8 @@ func (s *Coordinator) InspectEncryptedBackup(req model.EncryptedBackupInspectReq
 		*version = localVersion(accounts, appCfg.ConfigRevision)
 		version.path, version.digest = filePath, sha256.Sum256(raw)
 	}
-	res := syncvault.PreviewEncryptedArchiveImport(filePath, int64(len(raw)), payload, accounts, appCfg, false)
+	localPB, pbLocked, _ := s.readPasswordBookForSync(s.Tasks.OperationContext(), req.PasswordBookMaster, true, appCfg.ExternalBrowser, false)
+	res := syncvault.PreviewEncryptedArchiveImportWithExtras(filePath, int64(len(raw)), payload, accounts, appCfg, false, localPB, pbLocked)
 	res.Encrypted = encrypted
 	return res, nil
 }
@@ -145,7 +189,7 @@ func (s *Coordinator) ImportEncryptedBackup(req model.EncryptedBackupImportReque
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if !req.ImportAccounts && !req.ImportBYOK {
+	if !req.ImportAccounts && !req.ImportBYOK && !req.ImportPasswordBook && !req.ImportBrowserBundle {
 		return model.EncryptedBackupImportResult{}, errors.New("请至少选择一项要恢复的数据")
 	}
 	filePath := strings.TrimSpace(req.FilePath)
@@ -176,7 +220,8 @@ func (s *Coordinator) ImportEncryptedBackup(req model.EncryptedBackupImportReque
 		}
 		browsers.pending = state.PendingBrowserUnbindIDs
 	}
-	if req.ImportAccounts && req.IncludeAccountBrowser {
+	useLegacyAccountBrowser := req.ImportAccounts && req.IncludeAccountBrowser && !(req.ImportBrowserBundle && payload.BrowserBundle != nil)
+	if useLegacyAccountBrowser {
 		browsers.items, err = syncvault.ArchiveBrowsers(payload)
 		if err != nil {
 			return model.EncryptedBackupImportResult{}, err
@@ -191,30 +236,8 @@ func (s *Coordinator) ImportEncryptedBackup(req model.EncryptedBackupImportReque
 		BackupDir:  backupDir,
 		Warnings:   []string{},
 	}
-
-	if req.ImportAccounts && len(payload.Accounts)+len(payload.Tombstones)+len(browsers.pending) > 0 {
-		var deleteEmails []string
-		var suppressed []string
-		if req.ApplyTombstones {
-			for _, tomb := range payload.Tombstones {
-				deleteEmails = append(deleteEmails, tomb.Email)
-			}
-			suppressed = payload.SuppressedHostSyncEmails
-		}
-		mergeRes, err := s.applySyncedAccountsToLocal(payload.Accounts, deleteEmails, req.IncludeAccountProxy, payload.CustomTags, suppressed, browsers)
-		if err != nil {
-			return model.EncryptedBackupImportResult{}, fmt.Errorf("本机恢复未完成: %w", err)
-		}
-		res.BrowsersRestored = len(browsers.items)
-		res.AccountsAdded = mergeRes.Added
-		res.AccountsUpdated = mergeRes.Updated
-		res.AccountsDeleted = mergeRes.Deleted
-	}
-	if req.ImportBYOK && payload.BYOK != nil {
-		if err := s.applySyncedBYOKToLocal(*payload.BYOK); err != nil {
-			return model.EncryptedBackupImportResult{}, fmt.Errorf("恢复 BYOK 配置失败: %w", err)
-		}
-		res.BYOKRestored = true
+	if err := s.applyArchiveRestore(req, payload, browsers, &res); err != nil {
+		return model.EncryptedBackupImportResult{}, err
 	}
 	if localStore, err := s.syncLocalStore(); err == nil && backupDir != "" {
 		if st, stErr := localStore.LoadState(); stErr == nil {
@@ -223,4 +246,51 @@ func (s *Coordinator) ImportEncryptedBackup(req model.EncryptedBackupImportReque
 		}
 	}
 	return res, nil
+}
+
+func (s *Coordinator) applyArchiveRestore(
+	req model.EncryptedBackupImportRequest,
+	payload *syncvault.ArchivePayload,
+	browsers browserRestore,
+	res *model.EncryptedBackupImportResult,
+) error {
+	if req.ImportAccounts && len(payload.Accounts)+len(payload.Tombstones)+len(browsers.pending) > 0 {
+		var deleteEmails, suppressed []string
+		if req.ApplyTombstones {
+			for _, tomb := range payload.Tombstones {
+				deleteEmails = append(deleteEmails, tomb.Email)
+			}
+			suppressed = payload.SuppressedHostSyncEmails
+		}
+		mergeRes, err := s.applySyncedAccountsToLocal(payload.Accounts, deleteEmails, req.IncludesAccountCredentials(), req.IncludeAccountProxy, payload.CustomTags, suppressed, browsers)
+		if err != nil {
+			return fmt.Errorf("本机恢复未完成: %w", err)
+		}
+		res.BrowsersRestored = len(browsers.items)
+		res.AccountsAdded, res.AccountsUpdated, res.AccountsDeleted = mergeRes.Added, mergeRes.Updated, mergeRes.Deleted
+	}
+	if req.ImportBrowserBundle && payload.BrowserBundle != nil && !syncvault.IsEmptyBrowserBundle(*payload.BrowserBundle) {
+		count, err := s.applyBrowserBundleToLocal(*payload.BrowserBundle)
+		if err != nil {
+			return fmt.Errorf("恢复浏览器配置失败: %w", err)
+		}
+		res.BrowserProfilesRestored = count
+		if res.BrowsersRestored == 0 {
+			res.BrowsersRestored = len(payload.BrowserBundle.AccountBindings)
+		}
+	}
+	if req.ImportPasswordBook && len(payload.PasswordBook) > 0 {
+		added, updated, err := s.applyPasswordBookToLocal(s.Tasks.OperationContext(), req.PasswordBookMaster, payload.PasswordBook, req.IncludesPasswordSecrets())
+		if err != nil {
+			return fmt.Errorf("恢复密码本失败: %w", err)
+		}
+		res.PasswordBookAdded, res.PasswordBookUpdated = added, updated
+	}
+	if req.ImportBYOK && payload.BYOK != nil {
+		if err := s.applySyncedBYOKToLocal(*payload.BYOK); err != nil {
+			return fmt.Errorf("恢复 BYOK 配置失败: %w", err)
+		}
+		res.BYOKRestored = true
+	}
+	return nil
 }

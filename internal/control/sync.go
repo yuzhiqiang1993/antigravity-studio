@@ -2,7 +2,6 @@ package control
 
 import (
 	"encoding/json"
-	"flag"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -13,10 +12,14 @@ import (
 )
 
 type syncScopeRequest struct {
-	Accounts              *bool `json:"accounts,omitempty"`
-	BYOK                  *bool `json:"byok,omitempty"`
-	IncludeAccountProxy   *bool `json:"include_account_proxy,omitempty"`
-	IncludeAccountBrowser *bool `json:"include_account_browser,omitempty"`
+	Accounts                  *bool `json:"accounts,omitempty"`
+	BYOK                      *bool `json:"byok,omitempty"`
+	PasswordBook              *bool `json:"password_book,omitempty"`
+	BrowserProfiles           *bool `json:"browser_profiles,omitempty"`
+	IncludeAccountCredentials *bool `json:"include_account_credentials,omitempty"`
+	IncludeAccountProxy       *bool `json:"include_account_proxy,omitempty"`
+	IncludeAccountBrowser     *bool `json:"include_account_browser,omitempty"`
+	IncludePasswordSecrets    *bool `json:"include_password_secrets,omitempty"`
 }
 
 type syncTargetControlRequest struct {
@@ -52,6 +55,8 @@ type syncExecuteControlRequest struct {
 	Scope                     *model.SyncScopeConfig `json:"scope,omitempty"`
 	BYOKConflictResolution    string                 `json:"byok_conflict_resolution,omitempty"`
 	BrowserConflictResolution string                 `json:"browser_conflict_resolution,omitempty"`
+	PasswordBookMaster        string                 `json:"password_book_master,omitempty"`
+	BookPasswordEnv           string                 `json:"book_password_env,omitempty"`
 	Confirm                   bool                   `json:"confirm"`
 }
 
@@ -79,6 +84,10 @@ type syncStatusResponse struct {
 	LastSyncMachine          string                `json:"last_sync_machine,omitempty"`
 	LastSyncSummary          string                `json:"last_sync_summary,omitempty"`
 	LocalAccountCount        int                   `json:"local_account_count"`
+	LocalPasswordBookExists  bool                  `json:"local_password_book_exists"`
+	LocalPasswordBookLocked  bool                  `json:"local_password_book_locked"`
+	LocalPasswordBookCount   int                   `json:"local_password_book_count"`
+	LocalBrowserProfileCount int                   `json:"local_browser_profile_count"`
 	LocalProviderCount       int                   `json:"local_provider_count"`
 	LocalBindingCount        int                   `json:"local_binding_count"`
 	LocalVariantCount        int                   `json:"local_variant_count"`
@@ -92,15 +101,19 @@ type syncTargetTestResponse struct {
 }
 
 type syncExecuteResponse struct {
-	SyncedAt        int64              `json:"synced_at"`
-	AccountsAdded   int                `json:"accounts_added"`
-	AccountsUpdated int                `json:"accounts_updated"`
-	AccountsDeleted int                `json:"accounts_deleted"`
-	AccountsPushed  int                `json:"accounts_pushed"`
-	BYOKAction      string             `json:"byok_action"`
-	HasBackup       bool               `json:"has_backup"`
-	WarningCount    int                `json:"warning_count"`
-	Status          syncStatusResponse `json:"status"`
+	SyncedAt            int64              `json:"synced_at"`
+	AccountsAdded       int                `json:"accounts_added"`
+	AccountsUpdated     int                `json:"accounts_updated"`
+	AccountsDeleted     int                `json:"accounts_deleted"`
+	AccountsPushed      int                `json:"accounts_pushed"`
+	PasswordBookAdded   int                `json:"password_book_added"`
+	PasswordBookUpdated int                `json:"password_book_updated"`
+	PasswordBookAction  string             `json:"password_book_action,omitempty"`
+	BrowserBundleAction string             `json:"browser_bundle_action,omitempty"`
+	BYOKAction          string             `json:"byok_action"`
+	HasBackup           bool               `json:"has_backup"`
+	WarningCount        int                `json:"warning_count"`
+	Status              syncStatusResponse `json:"status"`
 }
 
 func redactSyncEndpoint(raw string) string {
@@ -140,6 +153,10 @@ func summarizeSyncStatus(st model.SyncTargetStatus) syncStatusResponse {
 		LastSyncMachine:          st.LastSyncMachine,
 		LastSyncSummary:          st.LastSyncSummary,
 		LocalAccountCount:        st.LocalAccountCount,
+		LocalPasswordBookExists:  st.LocalPasswordBookExists,
+		LocalPasswordBookLocked:  st.LocalPasswordBookLocked,
+		LocalPasswordBookCount:   st.LocalPasswordBookCount,
+		LocalBrowserProfileCount: st.LocalBrowserProfileCount,
 		LocalProviderCount:       st.LocalProviderCount,
 		LocalBindingCount:        st.LocalBindingCount,
 		LocalVariantCount:        st.LocalVariantCount,
@@ -163,8 +180,9 @@ func (s *Server) handleSyncScope(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "同步范围参数格式无效")
 		return
 	}
-	if req.Accounts == nil && req.BYOK == nil && req.IncludeAccountProxy == nil && req.IncludeAccountBrowser == nil {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请至少指定一项同步范围（accounts、byok、include_account_proxy 或 include_account_browser）")
+	if req.Accounts == nil && req.BYOK == nil && req.PasswordBook == nil && req.BrowserProfiles == nil &&
+		req.IncludeAccountCredentials == nil && req.IncludeAccountProxy == nil && req.IncludeAccountBrowser == nil && req.IncludePasswordSecrets == nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请至少指定一项同步范围（accounts、include_account_credentials、include_account_proxy、include_account_browser、password_book、include_password_secrets、browser_profiles 或 byok）")
 		return
 	}
 	cur, err := s.studioService.GetSyncStatus()
@@ -179,11 +197,23 @@ func (s *Server) handleSyncScope(w http.ResponseWriter, r *http.Request) {
 	if req.BYOK != nil {
 		next.BYOK = *req.BYOK
 	}
+	if req.PasswordBook != nil {
+		next.PasswordBook = *req.PasswordBook
+	}
+	if req.BrowserProfiles != nil {
+		next.BrowserProfiles = *req.BrowserProfiles
+	}
+	if req.IncludeAccountCredentials != nil {
+		next.IncludeAccountCredentials = req.IncludeAccountCredentials
+	}
 	if req.IncludeAccountProxy != nil {
 		next.IncludeAccountProxy = *req.IncludeAccountProxy
 	}
 	if req.IncludeAccountBrowser != nil {
 		next.IncludeAccountBrowser = *req.IncludeAccountBrowser
+	}
+	if req.IncludePasswordSecrets != nil {
+		next.IncludePasswordSecrets = req.IncludePasswordSecrets
 	}
 	st, err := s.studioService.SaveSyncScope(next)
 	if err != nil {
@@ -326,10 +356,15 @@ func (s *Server) handleSyncExecute(w http.ResponseWriter, r *http.Request) {
 	if req.Scope != nil {
 		scope = *req.Scope
 	}
+	if req.BookPasswordEnv != "" {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请使用新版 studioctl 或 MCP 在调用端读取 STUDIO_SYNC_ 环境变量")
+		return
+	}
 	res, err := s.studioService.ExecuteSync(model.SyncExecuteRequest{
 		Scope:                     scope,
 		BYOKConflictResolution:    strings.TrimSpace(req.BYOKConflictResolution),
 		BrowserConflictResolution: strings.TrimSpace(req.BrowserConflictResolution),
+		PasswordBookMaster:        req.PasswordBookMaster,
 	})
 	if err != nil {
 		writeError(w, http.StatusConflict, "SYNC_EXECUTE_FAILED", err.Error())
@@ -340,8 +375,11 @@ func (s *Server) handleSyncExecute(w http.ResponseWriter, r *http.Request) {
 		OK: true,
 		Data: responseData(syncExecuteResponse{
 			SyncedAt: res.SyncedAt, AccountsAdded: res.AccountsAdded, AccountsUpdated: res.AccountsUpdated,
-			AccountsDeleted: res.AccountsDeleted, AccountsPushed: res.AccountsPushed, BYOKAction: res.BYOKAction,
-			HasBackup: strings.TrimSpace(res.BackupDir) != "", WarningCount: len(res.Warnings),
+			AccountsDeleted: res.AccountsDeleted, AccountsPushed: res.AccountsPushed,
+			PasswordBookAdded: res.PasswordBookAdded, PasswordBookUpdated: res.PasswordBookUpdated,
+			PasswordBookAction: res.PasswordBookAction, BrowserBundleAction: res.BrowserBundleAction,
+			BYOKAction: res.BYOKAction,
+			HasBackup:  strings.TrimSpace(res.BackupDir) != "", WarningCount: len(res.Warnings),
 			Status: summarizeSyncStatus(res.Status),
 		}),
 	})
@@ -349,11 +387,15 @@ func (s *Server) handleSyncExecute(w http.ResponseWriter, r *http.Request) {
 
 func resolveMCPSyncSecrets(args map[string]json.RawMessage) error {
 	for key := range args {
-		if strings.EqualFold(key, "secret") || strings.EqualFold(key, "passphrase") {
-			return fmt.Errorf("请勿在聊天中传递同步密钥或加密口令明文，请在 Studio 备份页输入或使用 STUDIO_SYNC_ 环境变量")
+		if strings.EqualFold(key, "secret") || strings.EqualFold(key, "passphrase") || strings.EqualFold(key, "password_book_master") {
+			return fmt.Errorf("请勿在聊天中传递同步密钥、加密口令或密码本主密码明文，请在 Studio 备份页输入或使用 STUDIO_SYNC_ 环境变量")
 		}
 	}
-	for envField, targetField := range map[string]string{"secret_env": "secret", "passphrase_env": "passphrase"} {
+	for envField, targetField := range map[string]string{
+		"secret_env":        "secret",
+		"passphrase_env":    "passphrase",
+		"book_password_env": "password_book_master",
+	} {
 		raw, ok := args[envField]
 		if !ok {
 			continue
@@ -370,120 +412,4 @@ func resolveMCPSyncSecrets(args map[string]json.RawMessage) error {
 		args[targetField], _ = json.Marshal(val)
 	}
 	return nil
-}
-
-func (c *cliContext) cmdSync(args []string) int {
-	const usage = `用法:
-  studioctl sync status
-  studioctl sync scope [--accounts=true|false] [--byok=true|false] [--proxy=true|false] [--browser=true|false]
-  studioctl sync target [--backend local|webdav|s3|github|gitee] [--preset P] [--name N] [--local-path DIR]
-                        [--endpoint URL] [--bucket B] [--region R] [--repo owner/repo] [--branch B] [--prefix P]
-                        [--username U] [--secret-env ENV] [--passphrase-env ENV] [--network direct|follow_studio]
-                        [--encryption encrypted|none] [--webdav-compat=true|false] [--test] [--test-only] [--confirm]
-  studioctl sync preview
-  studioctl sync run [--byok-conflict use_remote|use_local] [--browser-conflict use_remote|use_local] --confirm`
-	if len(args) == 0 || isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, usage)
-		return 0
-	}
-	switch strings.ToLower(strings.TrimSpace(args[0])) {
-	case "status":
-		return c.callAndEmit(http.MethodGet, pathSync, nil)
-	case "preview":
-		return postAndEmit(c, pathMaintenance, maintenanceRequest{PreviewSync: true})
-	case "scope":
-		return c.cmdSyncScope(args[1:], usage)
-	case "target":
-		return c.cmdSyncTarget(args[1:], usage)
-	case "run":
-		fs := newQuietFlagSet("sync run")
-		byokRes := fs.String("byok-conflict", "", "use_remote | use_local")
-		browserRes := fs.String("browser-conflict", "", "use_remote | use_local")
-		confirm := fs.Bool("confirm", false, "确认执行双向同步")
-		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
-			return c.emitArgError(usage)
-		}
-		return postAndEmit(c, pathSyncExecute, syncExecuteControlRequest{
-			BYOKConflictResolution: *byokRes, BrowserConflictResolution: *browserRes, Confirm: *confirm,
-		})
-	default:
-		return c.emitArgError(usage)
-	}
-}
-
-func (c *cliContext) cmdSyncScope(args []string, usage string) int {
-	fs := newQuietFlagSet("sync scope")
-	acc := fs.Bool("accounts", false, "")
-	byok := fs.Bool("byok", false, "")
-	proxy := fs.Bool("proxy", false, "")
-	browser := fs.Bool("browser", false, "")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		return c.emitArgError(usage)
-	}
-	var req syncScopeRequest
-	fs.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "accounts":
-			req.Accounts = acc
-		case "byok":
-			req.BYOK = byok
-		case "proxy":
-			req.IncludeAccountProxy = proxy
-		case "browser":
-			req.IncludeAccountBrowser = browser
-		}
-	})
-	return postAndEmit(c, pathSyncScope, req)
-}
-
-func (c *cliContext) cmdSyncTarget(args []string, usage string) int {
-	fs := newQuietFlagSet("sync target")
-	req := syncTargetControlRequest{}
-	fs.StringVar(&req.Backend, "backend", "", "")
-	fs.StringVar(&req.Preset, "preset", "", "")
-	fs.StringVar(&req.DisplayName, "name", "", "")
-	fs.StringVar(&req.LocalPath, "local-path", "", "")
-	fs.StringVar(&req.Endpoint, "endpoint", "", "")
-	fs.StringVar(&req.Bucket, "bucket", "", "")
-	fs.StringVar(&req.Region, "region", "", "")
-	fs.StringVar(&req.Repo, "repo", "", "")
-	fs.StringVar(&req.Branch, "branch", "", "")
-	fs.StringVar(&req.Prefix, "prefix", "", "")
-	fs.StringVar(&req.Username, "username", "", "")
-	fs.StringVar(&req.NetworkMode, "network", "", "")
-	fs.StringVar(&req.EncryptionMode, "encryption", "", "")
-	secretEnv := fs.String("secret-env", "", "")
-	passEnv := fs.String("passphrase-env", "", "")
-	pathStyle := fs.Bool("path-style", false, "")
-	webdavCompat := fs.Bool("webdav-compat", false, "")
-	fs.BoolVar(&req.TestConnection, "test", false, "")
-	fs.BoolVar(&req.TestOnly, "test-only", false, "")
-	fs.BoolVar(&req.ChangePassphrase, "change-passphrase", false, "")
-	fs.BoolVar(&req.Confirm, "confirm", false, "")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		return c.emitArgError(usage)
-	}
-	fs.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "path-style":
-			req.PathStyle = pathStyle
-		case "webdav-compat":
-			req.WebDAVCompatibility = webdavCompat
-		}
-	})
-	if *secretEnv != "" {
-		val, err := proxyPassword(*secretEnv, false, nil)
-		if err != nil {
-			return c.emitArgError(err.Error())
-		}
-		req.Secret = val
-	}
-	if *passEnv != "" {
-		val, err := proxyPassword(*passEnv, false, nil)
-		if err != nil {
-			return c.emitArgError(err.Error())
-		}
-		req.Passphrase = val
-	}
-	return postAndEmit(c, pathSyncTarget, req)
 }

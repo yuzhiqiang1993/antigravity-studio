@@ -190,9 +190,12 @@ studioctl session projects --json
 studioctl session handoff SESSION_ID --to app --project PROJECT_ID --json
 studioctl sync status --json
 studioctl sync preview --json
-studioctl sync scope --accounts=true --byok=true --proxy=true --browser=true --json
+studioctl sync scope --accounts=true --credentials=true --proxy=true --browser=true --browser-profiles=true --password-book=true --password-secrets=true --byok=true --json
 studioctl sync target --backend webdav --preset nas --endpoint https://nas.local/dav --username USER --secret-env STUDIO_SYNC_SECRET --passphrase-env STUDIO_SYNC_PASS --test --json
 studioctl sync run --confirm --json
+studioctl sync export --output /path/to/backup.agysync --accounts=true --credentials=true --password-book=true --password-secrets=true --browser-profiles=true --byok=true --use-vault --json
+studioctl sync inspect --file /path/to/backup.agysync --use-vault --json
+studioctl sync import --file /path/to/backup.agysync --accounts=true --credentials=true --password-book=true --password-secrets=true --browser-profiles=true --byok=true --use-vault --confirm --json
 studioctl announcements --json
 studioctl update status --json
 studioctl update check --json
@@ -210,7 +213,7 @@ studioctl maintenance --storage --json
 
 - **用量与延迟**：`usage`、`usage quota-value`、`usage latency` 对应 MCP `studio_usage` 与 `studio_usage_insights`。套餐估值与子代理谱系均为脱敏汇总（不含明文邮箱、原始样本或子代理任务正文）。
 - **会话管理**：`session subagents`、`generate-title`、`move`、`delete`、`workspace-import` 对应 MCP `studio_session_manage`。`generate-title` 会调用已配标题模型产生一次轻量推理；`move`、`delete` 与 `workspace-import --apply` 均须确认并传 `--confirm`。跨端接力 `session handoff` 须先预览再确认。
-- **加密同步**：`sync` 对应 MCP `studio_sync`。远程密钥与加密口令绝不在参数或对话中明文传递：CLI 用 `--secret-env`/`--passphrase-env` 或 `--secret-stdin`/`--passphrase-stdin`，MCP 仅接受已设定的 `STUDIO_SYNC_*` 环境变量名（保留旧密钥/口令时用 `keep_existing_secret` / `keep_existing_passphrase`）。切换明文模式（`encryption_mode=none`）、更换远端加密口令或执行 `sync run` 前必须先 `sync preview` 告知差异并征得 `confirm=true`。
+- **加密同步与离线 `.agysync` 备份恢复**：`sync` 对应 MCP `studio_sync`（支持 `status`、`scope`、`target`、`preview`、`execute`、`export`、`inspect`、`import`）。支持按需勾选四类资产及凭据开关：账号池（`--credentials=true|false` 控制是否含 OAuth RT、`--proxy` 控制账号代理、`--browser` 控制账号级绑定）、密码本（`--password-book`，`--password-secrets=true|false` 控制是否含登录密码与 2FA 密钥）、独立浏览器配置全量包（`--browser-profiles`，含全部独立环境、未绑定空闲环境、默认浏览器和启动网址）以及 BYOK 策略。远程密钥、加密口令与主密码模式密码本口令绝不在参数或对话中明文传递：CLI 优先用 `--use-vault` 或 `--secret-env`/`--passphrase-env`/`--book-password-env`，MCP 仅接受已设定的 `STUDIO_SYNC_*` 环境变量名（保留旧密钥/口令时用 `keep_existing_secret` / `keep_existing_passphrase`）。切换明文模式、明文导出、更换口令、执行 `sync run` 或 `sync import` 恢复前必须先预览差异（`sync preview` / `sync inspect`）并征得用户 `confirm=true`。
 - **版本更新内容与源码改动解读**：`studioctl update changelog [latest|current|VERSION] [--list] [--limit N] [--lang zh|en|all] [--fresh] --json`（MCP `studio_update` `action=changelog`）可直接查询最新、当前或任意指定版本的更新内容，以及 `release_url`、`repo_url`、`compare_url` 和 `commits_url`。用户想了解某版本更新了什么功能、改动细节或项目亮点时，先读取该接口的权威变更内容；若当前环境能访问本地源码仓库或公开 GitHub 提交记录，可结合对应版本的提交记录和相关源码进一步核实实现亮点，用通俗、真诚且积极的语言总结该版本解决的实际问题与工程投入。
 - **公告、更新与系统**：`announcements`（MCP `studio_announcements_list`）查公告与官方 Gemini 重置摘要；`update`（MCP `studio_update`）支持查状态、检查更新、读版本变更、验签下载、取消下载、忽略/恢复版本与打开更新弹窗，但覆盖安装与重启始终由用户在弹窗确认；`activity clear --confirm` 与 `system perf|gc` 对应 MCP `studio_system`。
 

@@ -101,45 +101,62 @@ func mcpExtendedConfigTools() []mcpToolSpec {
 	}
 }
 
+func mcpSyncToolSpec() mcpToolSpec {
+	return mcpToolSpec{
+		Name:        "studio_sync",
+		Description: "Backup, restore & cloud sync: status, scope, target (STUDIO_SYNC_* env secrets), preview, execute (confirm=true), or offline .agysync export/inspect/import (confirm=true for import or plaintext export) covering accounts (RT/proxy), password book (passwords/2FA), browser profiles, and BYOK.",
+		InputSchema: objectSchema(map[string]mcpProperty{
+			"action":                      propString("status|scope|target|preview|execute|export|inspect|import"),
+			"accounts":                    propBool("Include accounts"),
+			"include_account_credentials": propBool("Include account RT"),
+			"include_account_proxy":       propBool("Include account proxies"),
+			"include_account_browser":     propBool("Include per-account browser bindings"),
+			"browser_profiles":            propBool("Include full browser profiles & launch URLs"),
+			"password_book":               propBool("Include password book"),
+			"include_password_secrets":    propBool("Include login passwords & 2FA secrets"),
+			"byok":                        propBool("Include BYOK & relay policy"),
+			"file_path":                   propString(".agysync file path"),
+			"encrypted":                   propBool("Encrypt .agysync (default true)"),
+			"use_vault_passphrase":        propBool("Reuse saved vault passphrase"),
+			"import_accounts":             propBool("Restore accounts"),
+			"import_password_book":        propBool("Restore password book"),
+			"import_browser_bundle":       propBool("Restore full browser profiles"),
+			"import_byok":                 propBool("Restore BYOK"),
+			"apply_tombstones":            propBool("Apply account deletions"),
+			"backend":                     propString("local|webdav|s3|github|gitee"),
+			"preset":                      propString("Target preset ID"),
+			"display_name":                propString("Target display name"),
+			"local_path":                  propString("Local sync dir"),
+			"endpoint":                    propString("WebDAV/S3 URL"),
+			"bucket":                      propString("S3 bucket"),
+			"region":                      propString("S3 region"),
+			"repo":                        propString("Git owner/repo"),
+			"branch":                      propString("Git branch"),
+			"prefix":                      propString("Path prefix"),
+			"path_style":                  propBool("S3 path-style"),
+			"webdav_compatibility":        propBool("WebDAV compat mode"),
+			"username":                    propString("WebDAV user or S3 AK"),
+			"network_mode":                propString("direct|follow_studio"),
+			"encryption_mode":             propString("encrypted|none"),
+			"secret_env":                  propString("STUDIO_SYNC_* remote secret env"),
+			"passphrase_env":              propString("STUDIO_SYNC_* passphrase env"),
+			"book_password_env":           propString("STUDIO_SYNC_* password book master env"),
+			"keep_existing_secret":        propBool("Keep saved secret"),
+			"keep_existing_passphrase":    propBool("Keep saved passphrase"),
+			"change_passphrase":           propBool("Rotate passphrase"),
+			"test_connection":             propBool("Test before save"),
+			"test_only":                   propBool("Test without save"),
+			"byok_conflict_resolution":    propString("use_remote|use_local"),
+			"browser_conflict_resolution": propString("use_remote|use_local"),
+			"confirm":                     propBool("Confirm mutating or plaintext op"),
+		}, "action"),
+	}
+}
+
 func mcpExtendedOpsTools() []mcpToolSpec {
 	readOnly := map[string]bool{"readOnlyHint": true}
 	return []mcpToolSpec{
-		{
-			Name:        "studio_sync",
-			Description: "Read backup sync status (status), update sync scope (scope), configure/test target (target; secrets via STUDIO_SYNC_* env only), or run bidirectional sync (execute, confirm=true).",
-			InputSchema: objectSchema(map[string]mcpProperty{
-				"action":                      propString("status | scope | target | execute"),
-				"accounts":                    propBool("Sync accounts (scope)"),
-				"byok":                        propBool("Sync BYOK & policies (scope)"),
-				"include_account_proxy":       propBool("Include account proxies (scope)"),
-				"include_account_browser":     propBool("Include browser profiles (scope)"),
-				"backend":                     propString("local | webdav | s3 | github | gitee (target)"),
-				"preset":                      propString("Preset ID: icloud, onedrive, syncthing, github, gitee, r2, oss, cos, minio, aws, nutstore, nas, nextcloud, alist"),
-				"display_name":                propString("Display name (target)"),
-				"local_path":                  propString("Local directory for backend=local"),
-				"endpoint":                    propString("Remote URL for webdav/s3"),
-				"bucket":                      propString("S3 bucket"),
-				"region":                      propString("S3 region"),
-				"repo":                        propString("Git repo owner/name"),
-				"branch":                      propString("Git branch"),
-				"prefix":                      propString("Path prefix"),
-				"path_style":                  propBool("S3 path-style URLs"),
-				"webdav_compatibility":        propBool("WebDAV serial short-connection mode"),
-				"username":                    propString("WebDAV user or S3 Access Key"),
-				"network_mode":                propString("direct | follow_studio"),
-				"encryption_mode":             propString("encrypted | none (none requires confirm=true)"),
-				"secret_env":                  propString("STUDIO_SYNC_* env var name for remote secret"),
-				"passphrase_env":              propString("STUDIO_SYNC_* env var name for passphrase"),
-				"keep_existing_secret":        propBool("Keep saved secret"),
-				"keep_existing_passphrase":    propBool("Keep saved passphrase"),
-				"change_passphrase":           propBool("Rotate remote passphrase (confirm=true)"),
-				"test_connection":             propBool("Test before saving (target)"),
-				"test_only":                   propBool("Test without saving (target)"),
-				"byok_conflict_resolution":    propString("use_remote | use_local (execute)"),
-				"browser_conflict_resolution": propString("use_remote | use_local (execute)"),
-				"confirm":                     propBool("Required true for execute, plaintext mode, or passphrase change"),
-			}, "action"),
-		},
+		mcpSyncToolSpec(),
 		{
 			Name:        "studio_usage_insights",
 			Description: "Read redacted plan quota value estimates & community benchmarks (quota_value) or per-model TTFT/TPS latency rankings (latency).",
@@ -322,21 +339,29 @@ func executeMCPNetworkTool(ctx context.Context, client *Client, args map[string]
 }
 
 func executeMCPSyncTool(ctx context.Context, client *Client, args map[string]json.RawMessage) (Envelope, bool) {
-	switch mcpActionArg(args, "action") {
+	act := mcpActionArg(args, "action")
+	switch act {
 	case "status":
 		return callMCPRoute(ctx, client, http.MethodGet, pathSync, nil), true
+	case "preview":
+		return callMCPRoute(ctx, client, http.MethodPost, pathMaintenance, map[string]json.RawMessage{"preview_sync": json.RawMessage("true")}), true
 	case "scope":
 		return callMCPRoute(ctx, client, http.MethodPost, pathSyncScope, stripKey(args, "action")), true
-	case "target":
+	case "target", "execute", "export", "inspect", "import":
 		body := stripKey(args, "action")
 		if err := resolveMCPSyncSecrets(body); err != nil {
 			return invalidMCPInput(err.Error()), true
 		}
-		return callMCPRoute(ctx, client, http.MethodPost, pathSyncTarget, body), true
-	case "execute":
-		return callMCPRoute(ctx, client, http.MethodPost, pathSyncExecute, stripKey(args, "action")), true
+		route := map[string]string{
+			"target":  pathSyncTarget,
+			"execute": pathSyncExecute,
+			"export":  pathSyncExport,
+			"inspect": pathSyncInspect,
+			"import":  pathSyncImport,
+		}[act]
+		return callMCPRoute(ctx, client, http.MethodPost, route, body), true
 	default:
-		return invalidMCPInput("action 仅支持 status、scope、target 或 execute"), true
+		return invalidMCPInput("action 仅支持 status、scope、target、preview、execute、export、inspect 或 import"), true
 	}
 }
 
