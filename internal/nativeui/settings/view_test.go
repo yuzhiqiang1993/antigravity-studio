@@ -369,3 +369,49 @@ func TestAtlasPresetsSearchKeysAndAbout(t *testing.T) {
 		t.Fatalf("响应式绑定不正确，读取 %v，写入 %v", tt.Untracked(), tt.OwnedWrites())
 	}
 }
+
+func TestOverviewAndSearchLocateSpotlight(t *testing.T) {
+	var e *editor
+	tt := ui.NewTester(func() {
+		e = newEditor(kit.NewPage(nil, nil, "zh-CN", false, nil))
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12)).Children(e.content)
+	}, 1180, 740)
+	defer tt.Close()
+	e.accept(model.AppConfig{ConfigRevision: 1, Language: "zh-CN", ActivityPersistenceEnabled: true})
+	tt.Frame()
+
+	// 1. 从总览点击具体项「界面语言」应跳转到常规偏好并写入对应高亮锚点。
+	if err := tt.Click(e.T("settingsLanguage")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if e.tab.Peek() != generalTab || e.Spotlight.Peek().ID != "language" {
+		t.Fatalf("点击总览项未定位到界面语言: tab=%d spotlight=%+v", e.tab.Peek(), e.Spotlight.Peek())
+	}
+	tt.Advance(400 * time.Millisecond)
+
+	// 2. 普通切换页签应清空高亮锚点，避免无关卡片闪烁。
+	if err := tt.Click(e.T("settingsAiPolicyTab")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if e.tab.Peek() != routingTab || e.Spotlight.Peek().ID != "" {
+		t.Fatalf("普通切页应清空高亮锚点: tab=%d spotlight=%+v", e.tab.Peek(), e.Spotlight.Peek())
+	}
+
+	// 3. 全局搜索后点击定位，应切到对应分域并设置对应高亮锚点（含减少动态模式）。
+	tt.SetReduceMotion(true)
+	e.query.Set("custom_pricing_path")
+	tt.Frame()
+	if err := tt.Click(e.T("settingsLocateBtn")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if e.tab.Peek() != dataTab || e.Spotlight.Peek().ID != "pricingPath" {
+		t.Fatalf("搜索定位未命中自定义费率文件: tab=%d spotlight=%+v", e.tab.Peek(), e.Spotlight.Peek())
+	}
+	tt.Advance(2 * time.Second)
+	if len(tt.Untracked()) > 0 || len(tt.OwnedWrites()) > 0 {
+		t.Fatalf("定位高亮存在响应式违规，读取 %v，写入 %v", tt.Untracked(), tt.OwnedWrites())
+	}
+}

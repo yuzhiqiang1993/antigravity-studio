@@ -152,12 +152,7 @@ func (e *editor) atlasCard(titleKey, icon string, tab int, rows []settingEntry) 
 }
 
 func (e *editor) atlasRow(item settingEntry) {
-	open := item.openAction
-	if open == nil {
-		tab := item.tab
-		open = func() { e.selectTab(tab) }
-	}
-	ui.ButtonBase().Label(item.title).Disabled(e.locked).OnClick(open).Style(
+	ui.ButtonBase().Label(item.title).Disabled(e.locked).OnClick(func() { e.locateItem(item) }).Style(
 		s.Width(s.Fill), s.MinHeight(30), s.Padding(5, 8, 5, 10), s.Radius(7), s.Gap(10), s.Align(s.Center),
 		s.Justify(s.SpaceBetween), s.Cursor(s.CursorPointer), hoverSurf, feedback,
 	).Children(func() {

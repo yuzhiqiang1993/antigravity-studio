@@ -28,7 +28,7 @@ func (e *editor) logPersistenceTile() {
 		c := e.preview()
 		return !c.ActivityPersistenceEnabled || effectiveRetentionDays(c.ActivityRetentionDays) != 7
 	}
-	e.coreTile(mod, func() {
+	e.BindSpotlight(e.coreTile(mod, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(12)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 				ui.Text(e.T("settingsActivityPersistenceTitle")).Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
@@ -50,7 +50,7 @@ func (e *editor) logPersistenceTile() {
 				return days
 			}, e.retentionControls)
 		})
-	})
+	}), "logs", 16, true)
 }
 
 func (e *editor) retentionControls(current int) {
@@ -90,7 +90,7 @@ func (e *editor) retentionControls(current int) {
 }
 
 func (e *editor) nonChatLogsTile() {
-	e.coreTile(func() bool { return e.preview().CollectNonChatLogs }, func() {
+	e.BindSpotlight(e.coreTile(func() bool { return e.preview().CollectNonChatLogs }, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(12)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 				ui.Text(e.T("settingsCollectNonChatLogs")).Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
@@ -101,7 +101,7 @@ func (e *editor) nonChatLogsTile() {
 				e.submit(field(e.preview(), func(c *model.AppConfig) *bool { return &c.CollectNonChatLogs }, v.Peek()))
 			})
 		})
-	})
+	}), "nonChat", 16, true)
 }
 
 func (e *editor) dataMoreSection() {
@@ -145,9 +145,9 @@ func (e *editor) openDirectory(activity bool) {
 
 func (e *editor) pricingPath() {
 	if e.Private {
-		e.advRow(nil, "dollar-sign", e.T("settingsDataPricingTitle"), e.T("settingsDataPricingDesc"), func() {
+		e.BindSpotlight(e.advRow(nil, "dollar-sign", e.T("settingsDataPricingTitle"), e.T("settingsDataPricingDesc"), func() {
 			kit.Muted(e.T("privacyModeOn"))
-		})
+		}), "pricingPath", 0, false)
 		return
 	}
 	apply := func() {
@@ -155,12 +155,12 @@ func (e *editor) pricingPath() {
 			e.savePath(strings.TrimSpace(e.path.Peek()))
 		}
 	}
-	e.advRow(func() bool { return strings.TrimSpace(e.pathBase.Get()) != "" }, "dollar-sign", e.T("settingsDataPricingTitle"), e.T("settingsDataPricingDesc"), func() {
+	e.BindSpotlight(e.advRow(func() bool { return strings.TrimSpace(e.pathBase.Get()) != "" }, "dollar-sign", e.T("settingsDataPricingTitle"), e.T("settingsDataPricingDesc"), func() {
 		ui.TextInput(e.path).OnSubmit(apply).Placeholder(e.T("settingsDataPricingSelected", "file", "")).
 			Label(e.T("settingsDataPricingTitle")).Style(fieldStyle, s.Width(260), s.Font("monospace"), s.PaddingX(10), s.Background(softTint)).Disabled(e.locked)
 		button("", e.T("commonSave"), filled, apply).Style(s.Height(30), s.Disabled(s.Opacity(.4))).Disabled(func() bool { return e.locked() || !e.pathDirty() })
 		button("", e.T("commonReset"), outline, func() { e.savePath("") }).Style(s.Height(30)).Disabled(e.locked).Hidden(func() bool { return e.pathBase.Get() == "" && !e.pathDirty() })
-	})
+	}), "pricingPath", 10, false)
 	ui.Show(func() bool {
 		return e.pathDirty() && !e.locked() && stringValue(e.saved.Get().CustomPricingPath) != e.pathBase.Get()
 	}, func() {

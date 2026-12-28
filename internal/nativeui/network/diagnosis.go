@@ -114,7 +114,7 @@ func (v *Monitor) diagnose(silent bool) {
 }
 
 func (v *screen) diagnosisCard() {
-	panel("activity", v.T("settingsNetworkDiagTitle"), 18, func() {
+	v.BindSpotlight(panel("activity", v.T("settingsNetworkDiagTitle"), 18, func() {
 		ui.Dynamic(func() {
 			icon, key := "activity", "settingsNetworkDiagRun"
 			if v.diagnosing.Get() {
@@ -135,7 +135,7 @@ func (v *screen) diagnosisCard() {
 				v.conclusion(d)
 			}
 		})
-	})
+	}), "networkDiag", 16, true)
 }
 
 func checkIcon(status string) string {

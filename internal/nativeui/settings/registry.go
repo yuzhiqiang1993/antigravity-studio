@@ -150,7 +150,7 @@ func (e *editor) aiEntries(c *model.AppConfig) []settingEntry {
 			title: e.T("settingsSubagentRoleRulesTitle"), desc: e.T("settingsSubagentRoleRulesDesc"),
 			defaultText: e.T("settingsRulesAllFallback"), current: ruleVal,
 			modified: len(active) > 0, overview: true,
-			openAction: func() { e.selectTab(routingTab); e.rulesOpen.Set(true) },
+			openAction: func() { e.locateTab(routingTab, "subagentRules"); e.rulesOpen.Set(true) },
 			reset: func() {
 				e.submit(change{apply: func(x *model.AppConfig, _ bool) (bool, error) {
 					x.SubagentModelPolicy.RoleRules = nil

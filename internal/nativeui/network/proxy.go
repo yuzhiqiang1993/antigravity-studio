@@ -106,7 +106,7 @@ func (v *screen) saving() bool { return v.Busy(saveKey) || v.Busy("network.resta
 
 func (v *screen) proxyCard() {
 	f := v.proxy
-	panel("globe", v.T("settingsOutboundCardTitle"), 15, nil, func() {
+	v.BindSpotlight(panel("globe", v.T("settingsOutboundCardTitle"), 15, nil, func() {
 		bar := kit.Segmented(f.mode, join(v.T("settingsOutboundAuto"), v.T("settingsOutboundRecommended")),
 			v.T("settingsOutboundDirect"), v.T("settingsOutboundSystem"), v.T("settingsOutboundManual"))
 		bar.Label(v.T("settingsOutboundCardTitle")).Disabled(v.saving).OnChange(v.selectMode).Style(s.AlignSelf(s.Start), s.Wrap(true), s.MaxWidth(s.Fill))
@@ -135,11 +135,11 @@ func (v *screen) proxyCard() {
 		v.testBar()
 		ui.Divider().Style(hairline, s.MarginY(4))
 		v.hostSettings()
-	})
+	}), "outbound", 16, true)
 }
 
-func setting(icon, label, help string, controls func()) {
-	ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.GapX(16), s.GapY(10), s.Align(s.Center)).Children(func() {
+func setting(icon, label, help string, controls func()) ui.Element {
+	return ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.GapX(16), s.GapY(10), s.Align(s.Center)).Children(func() {
 		ui.Row().Style(s.Basis(200), s.Grow(1), s.Align(s.Center), s.Gap(12)).Children(func() {
 			if icon != "" {
 				kit.Icon(icon, 16).Style(s.TextColor(kit.TitleColor))

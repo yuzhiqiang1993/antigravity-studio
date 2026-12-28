@@ -164,7 +164,7 @@ func (e *editor) ecosystemSection(repo, releases, issues string) {
 }
 
 func (e *editor) developerActiveSection() {
-	ui.Row().Style(s.Width(s.Fill), s.Padding(12, 16), s.Radius(12), s.Gap(12), s.Align(s.Center), s.Wrap(true), s.BorderWidth(1),
+	e.BindSpotlight(ui.Row().Style(s.Width(s.Fill), s.Padding(12, 16), s.Radius(12), s.Gap(12), s.Align(s.Center), s.Wrap(true), s.BorderWidth(1),
 		s.Dynamic(func() s.Attr {
 			t := kit.Colors().Tertiary
 			return s.Of(s.BorderColor(t.Alpha(.30)), s.Background(t.Alpha(.08)))
@@ -182,7 +182,7 @@ func (e *editor) developerActiveSection() {
 			d.done = func() { e.Toast(e.T("settingsDeveloperDisabled")) }
 			e.submit(d)
 		}).Disabled(e.locked).Style(s.Height(28), s.Padding(0, 10), s.NoShrink(true))
-	})
+	}), "devMode", 12, true)
 }
 
 func (e *editor) quickLinksFooter(repo, releases, issues string) {

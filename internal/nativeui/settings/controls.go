@@ -188,8 +188,8 @@ func (e *editor) gridCols(gap, two, three, four int, children func()) ui.Element
 	})).Children(children)
 }
 
-func (e *editor) advRow(modified func() bool, icon, title, detail string, controls func()) {
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.GapX(16), s.GapY(10), s.Wrap(true), s.Padding(13, 16),
+func (e *editor) advRow(modified func() bool, icon, title, detail string, controls func()) ui.Element {
+	return ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.GapX(16), s.GapY(10), s.Wrap(true), s.Padding(13, 16),
 		s.MarginBottom(-1), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.50))).Children(func() {
 		if modified != nil {
 			accentStripe(modified)

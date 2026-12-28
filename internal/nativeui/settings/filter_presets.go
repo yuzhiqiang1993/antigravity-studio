@@ -157,11 +157,6 @@ func (e *editor) filteredRow(item settingEntry) {
 		if item.modified && item.reset != nil {
 			button("rotate-ccw", e.T("settingsRestoreDefaultBtn"), outline, item.reset).Disabled(e.locked).Style(s.Height(28), s.Padding(0, 10))
 		}
-		open := item.openAction
-		if open == nil {
-			tab := item.tab
-			open = func() { e.selectTab(tab) }
-		}
-		button("", e.T("settingsLocateBtn"), outline, open).Disabled(e.locked).Style(s.Height(28), s.Padding(0, 10))
+		button("", e.T("settingsLocateBtn"), outline, func() { e.locateItem(item) }).Disabled(e.locked).Style(s.Height(28), s.Padding(0, 10))
 	})
 }

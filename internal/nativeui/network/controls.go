@@ -48,12 +48,12 @@ func iconBox(icon string, box, size int) {
 	ui.Box().Style(s.Size(box), s.NoShrink(true), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Background(func() s.Color { return primary().Alpha(.10) }), s.TextColor(kit.TitleColor)).Children(func() { kit.Icon(icon, size) })
 }
 
-func panel(icon, title string, size int, trailing, body func()) {
+func panel(icon, title string, size int, trailing, body func()) ui.Element {
 	top, gap := 20, 8
 	if size == 18 {
 		top, gap = 16, 12
 	}
-	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Radius(16), s.Background(surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.75))).Children(func() {
+	return ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Radius(16), s.Background(surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.75))).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Padding(14, 20), s.GapX(16), s.GapY(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ui.Row().Style(s.MaxWidth(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 				iconBox(icon, 24, size)
