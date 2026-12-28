@@ -13,20 +13,20 @@ import (
 
 const saveKey = "settings.save"
 
-// 页面只保留用到的字段。完整配置（含凭据）只在后台读取和提交。
+// 页面只保留设置模块自身管理的字段。完整配置（含凭据）只在后台读取和提交。
 func preferences(c model.AppConfig) model.AppConfig {
+	outbound := c.OutboundProxy
+	outbound.Auth = nil
 	return model.AppConfig{
-		ConfigRevision: c.ConfigRevision, Language: c.Language, ThemeMode: c.ThemeMode,
-		ThemePalette: c.ThemePalette, ReduceMotion: c.ReduceMotion, TrayConfig: c.TrayConfig,
-		DesktopNotificationsEnabled: c.DesktopNotificationsEnabled, AutoCheckUpdate: c.AutoCheckUpdate,
-		AutoDownloadUpdate: c.AutoDownloadUpdate, IgnoredVersion: c.IgnoredVersion,
-		AITitleModel: c.AITitleModel, SubagentModelPolicy: c.SubagentModelPolicy,
+		ConfigRevision: c.ConfigRevision, Language: c.Language, ReduceMotion: c.ReduceMotion,
+		TrayConfig: c.TrayConfig, DesktopNotificationsEnabled: c.DesktopNotificationsEnabled,
+		IgnoredVersion: c.IgnoredVersion, SubagentModelPolicy: c.SubagentModelPolicy,
 		PolicyGuardianModelPolicy: c.PolicyGuardianModelPolicy, CustomPricingPath: c.CustomPricingPath,
-		PricingOverrides: c.PricingOverrides, CollectNonChatLogs: c.CollectNonChatLogs,
-		CommunityQuotaBenchmarkShareEnabled: c.CommunityQuotaBenchmarkShareEnabled,
-		ActivityPersistenceEnabled:          c.ActivityPersistenceEnabled, ActivityRetentionDays: c.ActivityRetentionDays,
-		LightweightMode: c.LightweightMode, SessionAutoRefreshSeconds: c.SessionAutoRefreshSeconds,
-		DeveloperMode: c.DeveloperMode,
+		CollectNonChatLogs: c.CollectNonChatLogs, ActivityPersistenceEnabled: c.ActivityPersistenceEnabled,
+		ActivityRetentionDays: c.ActivityRetentionDays, LightweightMode: c.LightweightMode,
+		SessionAutoRefreshSeconds: c.SessionAutoRefreshSeconds, DeveloperMode: c.DeveloperMode,
+		GoProxyPort: c.GoProxyPort, OutboundProxy: outbound,
+		HostLaunchProxyEnvEnabled: c.HostLaunchProxyEnvEnabled,
 	}
 }
 
@@ -66,9 +66,6 @@ func (e *editor) accept(cfg model.AppConfig) {
 	}
 	if !e.pathDirty() || strings.TrimSpace(e.path.Peek()) == stringValue(cfg.CustomPricingPath) {
 		e.resetPath(&cfg)
-	}
-	if !cfg.DeveloperMode && e.tab.Peek() == performanceTab {
-		e.tab.Set(generalTab)
 	}
 	e.saved.Set(&cfg)
 	if d := e.restored; d != nil {
@@ -196,10 +193,6 @@ func (e *editor) save(confirmed *int64) {
 			return
 		}
 		e.pending.Set(nil)
-		if p := e.pricing.Peek(); p != nil {
-			p.allowClose = true
-			e.pricing.Set(nil)
-		}
 		if reloadError != nil {
 			e.Error(reloadError)
 			return

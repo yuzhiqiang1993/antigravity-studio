@@ -14,27 +14,117 @@ import (
 )
 
 func (e *editor) data() {
-	e.panel("folder", "settingsStorageCardTitle", "", 20, 16, nil, func() {
-		e.grid(12, 820, 0, func() {
-			tile("folder-cog", e.T("settingsConfigDir"), e.T("settingsDataConfigDirDesc"), func() { e.directoryButton(false) })
-			tile("folder", e.T("settingsActivityDbDirTitle"), e.T("settingsStorageDescription"), func() { e.directoryButton(true) })
-		})
-		divider()
-		e.pricingPath()
-		divider()
-		ui.Column().Style(s.Width(s.Fill), s.PaddingY(4), s.Gap(10)).Children(func() {
-			ui.Dynamic(func() { e.pricingList(e.preview().PricingOverrides) })
-		})
+	e.domainHeader("settingsData", "settingsUsageAndLogsTitle")
+	e.sectionHeader(e.T("settingsCoreLayerTitle"), "", nil)
+	e.grid(12, 820, 0, func() {
+		e.logPersistenceTile()
+		e.nonChatLogsTile()
 	})
-	e.panel("database", "settingsUsageAndLogsTitle", "", 20, 16, nil, e.logSettings)
+	e.dataMoreSection()
 }
 
-func (e *editor) directoryButton(activity bool) {
-	button("", e.T("settingsOpenDirectory"), outline, func() { e.openDirectory(activity) }).Disabled(func() bool { return e.Busy("settings.directory") })
+func (e *editor) logPersistenceTile() {
+	mod := func() bool {
+		c := e.preview()
+		return !c.ActivityPersistenceEnabled || effectiveRetentionDays(c.ActivityRetentionDays) != 7
+	}
+	e.coreTile(mod, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(12)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+				ui.Text(e.T("settingsActivityPersistenceTitle")).Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
+				ui.Text(func() string {
+					return e.T("settingsActivityRetentionDesc", "databaseSize", dbSizeText(e.dbSize.Get()))
+				}).Style(caption)
+			})
+			v := follow(func() bool { return e.preview().ActivityPersistenceEnabled })
+			kit.Switch(v, e.T("settingsActivityPersistenceTitle")).Disabled(e.locked).OnChange(func() {
+				e.submit(field(e.preview(), func(x *model.AppConfig) *bool { return &x.ActivityPersistenceEnabled }, v.Peek()))
+			})
+		})
+		ui.Show(func() bool { return e.preview().ActivityPersistenceEnabled }, func() {
+			ui.DynamicOn(func() int {
+				days := effectiveRetentionDays(e.preview().ActivityRetentionDays)
+				if slices.Contains([]int{3, 7, 14, 30}, days) {
+					return 7
+				}
+				return days
+			}, e.retentionControls)
+		})
+	})
+}
+
+func (e *editor) retentionControls(current int) {
+	days := []int{3, 7, 14, 30}
+	if !slices.Contains(days, current) {
+		days = append(days, current)
+		slices.Sort(days)
+	}
+	var labels []string
+	for _, day := range days {
+		labels = append(labels, e.T("formatCountdownDays", "days", strconv.Itoa(day)))
+	}
+	index := func() int {
+		v := effectiveRetentionDays(e.preview().ActivityRetentionDays)
+		return max(0, slices.Index(days, v))
+	}
+	selected := follow(index)
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Gap(8)).Children(func() {
+		control := kit.Segmented(selected, labels...)
+		control.Style(s.Padding(3), s.Wrap(true), s.Gap(0))
+		control.Label(e.T("settingsActivityRetentionTitle")).OnChange(func() {
+			next := days[selected.Peek()]
+			d := field(e.preview(), func(c *model.AppConfig) *int { return &c.ActivityRetentionDays }, next)
+			cur := days[index()]
+			if next < cur {
+				selected.Set(slices.Index(days, cur))
+				e.Confirm(e.T("activityRetentionDays", "days", strconv.Itoa(next)), e.T("activityRetentionHint"), func() { e.submit(d) })
+			} else {
+				e.submit(d)
+			}
+		})
+		for i := range days {
+			control.Choice(i).Disabled(e.locked).Style(s.FontSize(12), s.MinHeight(24), s.Height(24), s.Padding(0, 10))
+		}
+		kit.IconButton("refresh-cw", e.T("commonReload"), e.loadSize).Style(outline, s.Size(28), s.Padding(0))
+	})
+}
+
+func (e *editor) nonChatLogsTile() {
+	e.coreTile(func() bool { return e.preview().CollectNonChatLogs }, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(12)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+				ui.Text(e.T("settingsCollectNonChatLogs")).Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
+				ui.Text(e.T("settingsCollectNonChatLogsDesc")).Style(caption)
+			})
+			v := follow(func() bool { return e.preview().CollectNonChatLogs })
+			kit.Switch(v, e.T("settingsCollectNonChatLogs")).Disabled(e.locked).OnChange(func() {
+				e.submit(field(e.preview(), func(c *model.AppConfig) *bool { return &c.CollectNonChatLogs }, v.Peek()))
+			})
+		})
+	})
+}
+
+func (e *editor) dataMoreSection() {
+	e.sectionHeader(e.T("settingsStorageCardTitle"), "", nil)
+	ui.Column().Style(softCard, s.Overflow(s.Clip)).Children(func() {
+		e.pricingPath()
+		e.advRow(nil, "folder-cog", e.T("settingsConfigDir")+" & "+e.T("settingsActivityDbDirTitle"), e.T("settingsDataConfigDirDesc"), func() {
+			e.directoryButton(false, e.T("settingsConfigDir"))
+			e.directoryButton(true, e.T("settingsActivityDbDirTitle"))
+		})
+	})
+}
+
+func (e *editor) directoryButton(activity bool, label string) {
+	button("folder", label, outline, func() { e.openDirectory(activity) }).
+		Disabled(func() bool { return e.Busy("settings.directory") }).Style(s.Height(28), s.Padding(0, 10))
 }
 
 func (e *editor) openDirectory(activity bool) {
 	svc, unavailable := e.Svc, errors.New(e.T("settingsDataStorageUnavailable"))
+	if svc == nil {
+		return
+	}
 	e.Do("settings.directory", func() error {
 		var dir string
 		var err error
@@ -55,7 +145,9 @@ func (e *editor) openDirectory(activity bool) {
 
 func (e *editor) pricingPath() {
 	if e.Private {
-		settingRow("dollar-sign", e.T("settingsDataPricingTitle"), e.T("settingsDataPricingDesc"), func() { kit.Muted(e.T("privacyModeOn")) })
+		e.advRow(nil, "dollar-sign", e.T("settingsDataPricingTitle"), e.T("settingsDataPricingDesc"), func() {
+			kit.Muted(e.T("privacyModeOn"))
+		})
 		return
 	}
 	apply := func() {
@@ -63,11 +155,11 @@ func (e *editor) pricingPath() {
 			e.savePath(strings.TrimSpace(e.path.Peek()))
 		}
 	}
-	settingRow("dollar-sign", e.T("settingsDataPricingTitle"), e.T("settingsDataPricingDesc"), func() {
+	e.advRow(func() bool { return strings.TrimSpace(e.pathBase.Get()) != "" }, "dollar-sign", e.T("settingsDataPricingTitle"), e.T("settingsDataPricingDesc"), func() {
 		ui.TextInput(e.path).OnSubmit(apply).Placeholder(e.T("settingsDataPricingSelected", "file", "")).
-			Label(e.T("settingsDataPricingTitle")).Style(fieldStyle, s.Width(280), s.Font("monospace"), s.PaddingX(12), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.50) })).Disabled(e.locked)
-		button("", e.T("commonSave"), filled, apply).Style(s.Disabled(s.Opacity(.4))).Disabled(func() bool { return e.locked() || !e.pathDirty() })
-		button("", e.T("commonReset"), outline, func() { e.savePath("") }).Disabled(e.locked).Hidden(func() bool { return e.pathBase.Get() == "" && !e.pathDirty() })
+			Label(e.T("settingsDataPricingTitle")).Style(fieldStyle, s.Width(260), s.Font("monospace"), s.PaddingX(10), s.Background(softTint)).Disabled(e.locked)
+		button("", e.T("commonSave"), filled, apply).Style(s.Height(30), s.Disabled(s.Opacity(.4))).Disabled(func() bool { return e.locked() || !e.pathDirty() })
+		button("", e.T("commonReset"), outline, func() { e.savePath("") }).Style(s.Height(30)).Disabled(e.locked).Hidden(func() bool { return e.pathBase.Get() == "" && !e.pathDirty() })
 	})
 	ui.Show(func() bool {
 		return e.pathDirty() && !e.locked() && stringValue(e.saved.Get().CustomPricingPath) != e.pathBase.Get()
@@ -100,85 +192,11 @@ func (e *editor) savePath(path string) {
 	e.submit(d)
 }
 
-func (e *editor) logSettings() {
-	e.grid(12, 820, 0, func() {
-		collect := follow(func() bool { return e.preview().CollectNonChatLogs })
-		kit.CheckTile(collect, "file-text", e.T("settingsCollectNonChatLogs"), e.T("settingsCollectNonChatLogsDesc")).Disabled(e.locked).OnChange(func() {
-			e.submit(field(e.preview(), func(c *model.AppConfig) *bool { return &c.CollectNonChatLogs }, collect.Peek()))
-		})
-		e.flag("chart-no-axes-column", "settingsActivityPersistenceTitle", "settingsActivityPersistenceDesc", func(c *model.AppConfig) *bool { return &c.ActivityPersistenceEnabled })
-	})
-	divider()
-	title := e.T("settingsCommunityQuotaShareTitle")
-	settingRow("share-2", title, e.T("settingsCommunityQuotaShareDesc"), func() {
-		share := follow(func() bool { return e.preview().IsCommunityQuotaBenchmarkShareEnabled() })
-		kit.Switch(share, title).Disabled(e.locked).OnChange(func() {
-			e.submit(field(e.preview(), func(c *model.AppConfig) **bool { return &c.CommunityQuotaBenchmarkShareEnabled }, new(share.Peek())))
-		})
-	})
-	ui.Show(func() bool { return e.preview().ActivityPersistenceEnabled }, func() {
-		divider()
-		ui.DynamicOn(e.dbSize.Get, func(_ int64) {
-			ui.DynamicOn(func() int {
-				days := e.preview().ActivityRetentionDays
-				if days <= 0 || slices.Contains([]int{3, 7, 14, 30}, days) {
-					return 7
-				}
-				return days
-			}, e.retention)
-		})
-	})
-}
-
-func (e *editor) retention(current int) {
-	days := []int{3, 7, 14, 30}
-	if !slices.Contains(days, current) {
-		days = append(days, current)
-		slices.Sort(days)
-	}
-	var labels []string
-	for _, day := range days {
-		labels = append(labels, e.T("formatCountdownDays", "days", strconv.Itoa(day)))
-	}
-	index := func() int {
-		v := e.preview().ActivityRetentionDays
-		if v <= 0 {
-			v = 7
-		}
-		return max(0, slices.Index(days, v))
-	}
-	selected := follow(index)
-	settingRow("database", e.T("settingsActivityRetentionTitle"), e.T("settingsActivityRetentionDesc", "databaseSize", dbSizeText(e.dbSize.Peek())), func() {
-		control := kit.Segmented(selected, labels...)
-		control.Style(s.Padding(4), s.MaxWidth(s.Fill), s.Wrap(true), s.Gap(0))
-		control.Label(e.T("settingsActivityRetentionTitle")).OnChange(func() {
-			next := days[selected.Peek()]
-			d := field(e.preview(), func(c *model.AppConfig) *int { return &c.ActivityRetentionDays }, next)
-			current := days[index()]
-			if next < current {
-				selected.Set(slices.Index(days, current))
-				e.Confirm(e.T("activityRetentionDays", "days", strconv.Itoa(next)), e.T("activityRetentionHint"), func() { e.submit(d) })
-			} else {
-				e.submit(d)
-			}
-		})
-		for i := range days {
-			control.Choice(i).Disabled(e.locked).Style(s.FontSize(12), s.MinHeight(22), s.Height(22), s.Padding(0, 10))
-		}
-		kit.IconButton("refresh-cw", e.T("commonReload"), e.loadSize).Style(outline, s.Padding(0))
-		button("trash-2", e.T("settingsDataClearLogs"), outline, func() {
-			e.ConfirmDanger(e.T("settingsDataClearLogsConfirmTitle"), e.T("settingsDataClearLogsConfirmMsg"), e.T("settingsDataClearLogs"), func() {
-				e.Do("settings.clear", e.Svc.ClearLogs, func() {
-					e.loadSize()
-					e.Toast(e.T("settingsDataClearLogsSuccess"))
-				})
-			})
-		}).Style(s.TextColor(s.Palette.Danger), s.BorderColor(s.Palette.Danger.Alpha(.28)), s.Hover(s.TextColor(s.Palette.Danger), s.Background(s.Palette.Danger.Alpha(.08)), s.BorderColor(s.Palette.Danger.Alpha(.28)))).Disabled(func() bool { return e.Busy("settings.clear") || e.locked() })
-	})
-}
-
 func (e *editor) loadSize() {
 	svc := e.Svc
+	if svc == nil {
+		return
+	}
 	var size int64
 	e.Load("settings.size", func() error {
 		size = svc.GetActivityDbSizeBytes()

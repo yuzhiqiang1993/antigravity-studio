@@ -1,7 +1,7 @@
 package settings
 
 import (
-	"strings"
+	"strconv"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -12,35 +12,26 @@ import (
 var modes = []string{model.SubagentModelModeOfficialDefault, model.SubagentModelModeInherit, model.SubagentModelModeCustom}
 
 func (e *editor) routing() {
-	e.panel("bot", "settingsSubagentModel", "", 20, 16, func() {
-		ui.Dynamic(func() {
-			if e.modelsLoading.Get() {
-				kit.Muted(e.T("modelsOfficialSyncing"))
-			} else if e.modelsFailed.Get() {
-				kit.Muted(e.T("storeCatalogInvalid"))
-				button("refresh-cw", e.T("commonRetry"), outline, func() { e.loadModels(true) })
-			}
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Gap(10)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(220), s.Gap(3)).Children(func() {
+			e.domainHeader("settingsAiPolicyTab", "settingsSubagentModeDesc")
 		})
-		kit.IconButton("layers", e.T("navModels"), e.navigate("models")).Style(s.Size(24)).Disabled(e.locked)
-	}, func() {
-		e.policy(false)
-		divider()
-		ui.Column().Style(s.Width(s.Fill), s.Gap(12), s.MarginTop(16)).Children(func() {
-			ui.Row().Style(s.Gap(10), s.Align(s.Start)).Children(func() {
-				kit.Icon("layers", 16).Style(s.MarginTop(2), s.TextColor(s.Palette.Accent))
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-					ui.Text(e.T("settingsSubagentRoleRulesTitle")).Style(s.FontSize(13), s.FontWeight(s.Semibold))
-					ui.Text(e.T("settingsSubagentRoleRulesDesc")).Style(caption, s.FontSize(11))
-				})
+		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+			ui.Dynamic(func() {
+				if e.modelsLoading.Get() {
+					kit.Muted(e.T("modelsOfficialSyncing"))
+				} else if e.modelsFailed.Get() {
+					kit.Muted(e.T("storeCatalogInvalid"))
+					button("refresh-cw", e.T("commonRetry"), outline, func() { e.loadModels(true) }).Style(s.Height(28), s.Padding(0, 10))
+				}
 			})
-			e.rules()
-			e.typeForm()
 		})
 	})
-	e.panel("shield-check", "settingsPolicyGuardianCardTitle", "", 20, 16, nil, func() { e.policy(true) })
-	e.panel("sparkles", "settingsAuxiliaryModelCardTitle", "", 20, 8, nil, func() {
-		ui.Dynamic(func() { e.titlePicker(e.preview(), e.choices().titles) })
+	e.grid(12, 900, 0, func() {
+		e.policyTile(false)
+		e.policyTile(true)
 	})
+	e.roleRulesTile()
 }
 
 func (e *editor) choices() *catalog {
@@ -50,7 +41,6 @@ func (e *editor) choices() *catalog {
 	return &catalog{}
 }
 
-// 全局策略与独立安全审查使用同样的三种模式。全局修改不替换角色列表。
 func policyRead(c *model.AppConfig, guardian bool) model.PolicyGuardianModelPolicy {
 	if guardian {
 		return c.PolicyGuardianModelPolicy
@@ -71,94 +61,81 @@ func policyChange(guardian bool, before, after model.PolicyGuardianModelPolicy) 
 	})
 }
 
-func (e *editor) policy(guardian bool) {
-	key, icon := "settingsSubagent", "bot"
+func (e *editor) policyTile(guardian bool) {
+	key, titleKey := "settingsSubagent", "settingsSubagentModel"
 	if guardian {
-		key, icon = "settingsPolicyGuardian", "shield-check"
+		key, titleKey = "settingsPolicyGuardian", "settingsPolicyGuardianCardTitle"
 	}
 	read := func() model.PolicyGuardianModelPolicy { return policyRead(e.preview(), guardian) }
-	settingRow("sliders-horizontal", e.T(key+"ModeTitle"), e.T(key+"ModeDesc"), func() {
+	mod := func() bool {
+		m := read().Mode
+		return m != "" && m != model.SubagentModelModeOfficialDefault
+	}
+	e.coreTile(mod, func() {
+		ui.Column().Style(s.Gap(3)).Children(func() {
+			ui.Text(e.T(titleKey)).Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
+			ui.Text(e.T(key + "ModeDesc")).Style(caption)
+		})
 		labels := []string{e.T("settingsSubagentModeOfficialDefault"), e.T("settingsSubagentModeInherit"), e.T(key + "ModeCustom")}
 		control := e.segments(e.T(key+"ModeTitle"), func() string { return read().Mode }, modes, labels, func(mode string) {
-			p := read()
-			next := p
+			cur := read()
+			next := cur
 			next.Mode = mode
-			if mode == model.SubagentModelModeCustom && stringValue(p.ModelID) == "" {
+			if mode == model.SubagentModelModeCustom && stringValue(cur.ModelID) == "" {
 				next.ModelID = new(e.choices().routes.first())
 			}
-			e.submit(policyChange(guardian, p, next))
+			e.submit(policyChange(guardian, cur, next))
 		})
+		control.Style(s.AlignSelf(s.Start), s.Wrap(true), s.MaxWidth(s.Fill))
 		control.Choice(2).Disabled(e.noCandidates)
-	})
-	ui.Dynamic(func() {
-		p, choices := read(), e.choices().routes
-		current := stringValue(p.ModelID)
-		e.policyBanner(key, p.Mode, choices.labels[current] != "" || e.modelsLoading.Get())
-		if p.Mode == model.SubagentModelModeCustom {
-			divider()
-			settingRow(icon, e.T(key+"TargetModel"), e.T(key+"TargetModelDesc"), func() {
-				e.modelPicker(e.T(key+"TargetModel"), current, e.T("settingsSubagentRuleSelectModel"), choices, 260, func(id string) {
+		ui.Dynamic(func() {
+			p, choices := read(), e.choices().routes
+			current := stringValue(p.ModelID)
+			if p.Mode == model.SubagentModelModeCustom {
+				e.modelPicker(e.T(key+"TargetModel"), current, e.T("settingsSubagentRuleSelectModel"), choices, 240, func(id string) {
 					next := p
 					next.ModelID = &id
 					e.submit(policyChange(guardian, p, next))
 				})
+				if choices.labels[current] == "" && !e.modelsLoading.Get() {
+					ui.Text(e.T(key+"ModelNotFound")).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+				}
+			} else if !guardian && len(choices.ids) == 0 && !e.modelsLoading.Get() {
+				kit.Muted(e.T("settingsSubagentCandidateEmpty"))
+			}
+		})
+	})
+}
+
+func (e *editor) roleRulesTile() {
+	e.coreTile(func() bool { return len(activeRoleRules(e.preview().SubagentModelPolicy.RoleRules)) > 0 }, func() {
+		ui.Dynamic(func() {
+			active := activeRoleRules(e.preview().SubagentModelPolicy.RoleRules)
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+					ui.Text(e.T("settingsSubagentRoleRulesTitle")).Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
+					ui.Text(e.T("settingsSubagentRoleRulesDesc")).Style(caption)
+				})
+				button("sliders-horizontal", e.T("settingsEditRulesBtn", "count", strconv.Itoa(len(active))), outline, func() {
+					e.rulesOpen.Set(true)
+				}).Disabled(e.locked).Style(s.Height(28), s.Padding(0, 10), s.NoShrink(true))
 			})
-		}
-		if !guardian && len(choices.ids) == 0 && !e.modelsLoading.Get() {
-			kit.Muted(e.T("settingsSubagentCandidateEmpty"))
-		}
+			if len(active) == 0 {
+				kit.Muted(e.T("settingsRulesAllFallback"))
+				return
+			}
+			ui.Column().Style(s.Width(s.Fill), s.Padding(8, 12), s.Radius(10), s.Background(surface), s.Gap(4)).Children(func() {
+				for _, r := range active[:min(4, len(active))] {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
+						ui.Text(e.Mask(model.NormalizeSubagentRuleMatch(r.Match))).Style(s.Font("monospace"), s.FontSize(12), s.TextColor(variantText), s.SingleLine(true))
+						ui.Text(e.policySummary(r.Mode, r.ModelID)).Style(s.FontSize(12), s.FontWeight(s.Medium), s.SingleLine(true))
+					})
+				}
+			})
+		})
 	})
 }
 
 func (e *editor) noCandidates() bool {
 	return len(e.choices().routes.ids) == 0 || e.modelsLoading.Get()
-}
-
-func (e *editor) policyBanner(key, mode string, available bool) {
-	icon, title, desc := "sparkles", "settingsSubagentModeOfficialDefault", key+"ModeOfficialDefaultDesc"
-	c := kit.Colors()
-	fg, bg, border := c.OnContainer, c.Lowest.Mix(c.Container, .76), c.Primary.Alpha(.30)
-	if ui.Current().Theme().Dark {
-		bg, border = c.Card.Mix(c.Container, .55), kit.TitleColor().Alpha(.38)
-	}
-	switch mode {
-	case model.SubagentModelModeInherit:
-		icon, title, desc = "refresh-cw", "settingsSubagentModeInherit", key+"ModeInheritDesc"
-	case model.SubagentModelModeCustom:
-		icon, title, desc = "info", key+"ModeCustom", key+"ModeCustomDesc"
-		fg, bg, border = s.Hex("#0c4a6e"), c.Lowest.Mix(s.Hex("#e8f3fa"), .86), s.Hex("#075985").Alpha(.28)
-		if ui.Current().Theme().Dark {
-			fg, bg, border = s.Hex("#bae6fd"), c.Card.Mix(s.Hex("#0c2e45"), .78), s.Hex("#38bdf8").Alpha(.38)
-		}
-		if !available {
-			icon, title, desc = "triangle-alert", "commonError", key+"ModelNotFound"
-			fg, bg, border = s.Hex("#7f1d1d"), c.Lowest.Mix(s.Hex("#fdecec"), .88), c.Error.Alpha(.30)
-			if ui.Current().Theme().Dark {
-				fg, bg, border = s.Hex("#fecaca"), c.Card.Mix(s.Hex("#3b1215"), .82), c.Error.Alpha(.42)
-			}
-		}
-	}
-	ui.Row().Style(s.Width(s.Fill), s.Padding(10, 14), s.Gap(10), s.Radius(12), s.Align(s.Center), s.Background(bg), s.BorderWidth(1), s.BorderColor(border)).Children(func() {
-		kit.Icon(icon, 18).Style(s.TextColor(fg))
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Text(e.T(title)).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(fg))
-			ui.Text(e.T(desc)).Style(caption, s.TextColor(s.LightDark(s.Hex("#334155"), s.Hex("#cbd5e1"))))
-		})
-	})
-}
-
-func (e *editor) titlePicker(c *model.AppConfig, choices options) {
-	id := strings.TrimSpace(c.AITitleModel)
-	empty := e.T("composerHudOptimizeModelNoDefault")
-	if len(choices.ids) == 0 {
-		empty = e.T("composerHudOptimizeModelEmpty")
-	}
-	settingRow("sparkles", e.T("settingsAiTitleModel"), e.T("settingsAiTitleModelDescription"), func() {
-		e.modelPicker(e.T("settingsAiTitleModel"), id, empty, choices, 260, func(value string) {
-			e.submit(field(c, func(c *model.AppConfig) *string { return &c.AITitleModel }, value))
-		})
-	})
-	if id != "" && choices.labels[id] == "" && !e.modelsLoading.Get() {
-		ui.Text(e.T("composerHudOptimizeModelUnavailable", "model", e.Mask(id))).Style(s.TextColor(s.Palette.Danger))
-	}
 }

@@ -13,7 +13,7 @@ import (
 )
 
 type catalog struct {
-	routes, titles options
+	routes options
 }
 
 type options struct {
@@ -52,8 +52,10 @@ func (o options) first() string {
 
 func (e *editor) loadModels(ensure bool) {
 	svc := e.Svc
+	if svc == nil {
+		return
+	}
 	var official []model.OfficialCatalogModel
-	var titles []model.TitleModelOption
 	var cfg model.AppConfig
 	if ensure {
 		e.modelsLoading.Set(true)
@@ -73,12 +75,11 @@ func (e *editor) loadModels(ensure bool) {
 				cfg.Providers = append(cfg.Providers, model.Provider{ID: provider.ID, Enabled: true, Name: provider.Name})
 			}
 		}
-		titles = svc.GetAiTitleModelOptions()
 		return err
 	}, func(err error) {
 		e.modelsLoading.Set(false)
 		e.modelsFailed.Set(err != nil || len(official) == 0)
-		data := &catalog{routes: e.routeOptions(cfg, official), titles: e.titleOptions(titles)}
+		data := &catalog{routes: e.routeOptions(cfg, official)}
 		if !reflect.DeepEqual(e.models.Peek(), data) {
 			e.models.Set(data)
 		}
@@ -214,47 +215,17 @@ func (e *editor) routeOptions(cfg model.AppConfig, official []model.OfficialCata
 	return result
 }
 
-func (e *editor) titleOptions(items []model.TitleModelOption) options {
-	var result options
-	for _, opt := range items {
-		if id := strings.TrimSpace(opt.ID); opt.IsDefault && id != "" {
-			// 空值跟随轻量模型，固定到同一个 ID 是另一项选择。
-			result.add("", e.T("composerHudOptimizeModelDefault", "model", e.Mask(id)))
-			break
-		}
-	}
-	for _, opt := range items {
-		id := strings.TrimSpace(opt.ID)
-		if id == "" {
-			continue
-		}
-		label := id
-		if opt.GroupName == "BYOK" {
-			if name := strings.TrimSpace(opt.DisplayName); !e.Private && name != "" && name != id {
-				label = name + " (" + id + ")"
-			}
-			label = "[BYOK] " + label
-		}
-		result.add(id, e.Mask(label))
-	}
-	return result
-}
-
 func (e *editor) modelPicker(label, current, empty string, choices options, width float32, choose func(string)) {
 	selected := ui.NewSignal(current)
 	name := func(id string) string {
 		return cmp.Or(choices.labels[id], e.Mask(id), empty)
-	}
-	icon := "bot"
-	if label == e.T("settingsAiTitleModel") {
-		icon = "sparkles"
 	}
 	invalid := current != "" && choices.labels[current] == ""
 	menuWidth := float32(280)
 	if width == 216 {
 		menuWidth = 240
 	}
-	picker(selected, label, icon, choices.ids, name, choices.sources, menuWidth, 300).Style(s.Width(width), s.MinWidth(140),
+	picker(selected, label, "bot", choices.ids, name, choices.sources, menuWidth, 300).Style(s.Width(width), s.MinWidth(140),
 		s.When(width == 216, s.Height(28)), s.When(invalid, s.BorderColor(s.Palette.Danger), s.TextColor(s.Palette.Danger))).
 		Disabled(func() bool { return len(choices.ids) == 0 || e.locked() || e.modelsLoading.Get() }).
 		OnChange(func() { choose(selected.Peek()) })

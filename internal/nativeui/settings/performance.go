@@ -2,7 +2,6 @@ package settings
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
 	"time"
 
@@ -12,12 +11,15 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-func (e *editor) performance() {
+func (e *editor) performanceInline() {
 	sample := ui.NewSignal[*model.RuntimePerformanceSnapshot](nil)
 	c := ui.Current()
 	hidden := c.WindowHidden()
 	load := func() {
 		svc := e.Svc
+		if svc == nil {
+			return
+		}
 		var v model.RuntimePerformanceSnapshot
 		e.Load("settings.performance", func() error {
 			v = svc.GetRuntimePerformanceSnapshot()
@@ -31,7 +33,7 @@ func (e *editor) performance() {
 			sample.Set(&v)
 		})
 	}
-	// 计时器归当前分区所有。隐藏、切页或卸载时取消，重新可见时立即采样。
+	// 计时器归当前面板所有。隐藏、关闭开发者模式或卸载时取消，重新可见时立即采样。
 	ui.Watch(hidden.Get, func(out, _ bool) {
 		if out {
 			return
@@ -44,36 +46,15 @@ func (e *editor) performance() {
 		tick()
 		ui.OnCleanup(func() { cancel() })
 	})
-	e.panel("activity", "settingsPerfRealtimeTitle", "settingsPerfAdvantageTitle", 20, 14, nil, func() {
-		e.resourceStats(sample)
-		ui.Text(e.T("settingsPerfAdvantageDesc")).Style(caption, s.LineHeight(1.625), s.Width(s.Fill), s.Padding(10, 14), s.Radius(12), s.BorderWidth(1),
-			s.BorderColor(func() s.Color { return primary().Alpha(.22) }), s.Background(func() s.Color { return primary().Alpha(.08) }))
-	})
-	e.panel("settings-2", "settingsMemoryStrategyLabel", "", 20, 16, nil, func() {
-		e.grid(12, 720, 0, func() {
-			value := follow(func() bool { return e.preview().LightweightMode })
-			kit.SwitchTile(value, "feather", e.T("settingsLightweightModeTitle"), e.T("settingsLightweightModeDesc")).Disabled(e.locked).OnChange(func() {
-				on := value.Peek()
-				d := field(e.preview(), func(c *model.AppConfig) *bool { return &c.LightweightMode }, on)
-				d.done = func() {
-					if on {
-						e.Toast(e.T("settingsLightweightModeEnabledNotice"))
-					} else {
-						e.Toast(e.T("settingsLightweightModeDisabledNotice"))
-					}
-				}
-				e.submit(d)
+	e.coreTile(nil, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Gap(8)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				ui.Text(e.T("settingsPerfRealtimeTitle")).Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
+				ui.Text(e.T("settingsPerfAdvantageDesc")).Style(caption)
 			})
-			tile("settings-2", e.T("settingsMemoryStrategyLabel"), e.T("settingsMemoryStrategyDesc"), func() { e.trimButton(load) })
+			e.trimButton(load)
 		})
-		divider()
-		ui.DynamicOn(func() int {
-			current := e.preview().SessionAutoRefreshSeconds
-			if current < 0 || slices.Contains([]int{0, 10, 30, 60, 300}, current) {
-				return 0
-			}
-			return current
-		}, e.sessionInterval)
+		e.resourceStats(sample)
 	})
 }
 
@@ -85,16 +66,19 @@ func (e *editor) trimButton(load func()) {
 			return e.T("settingsPerfGcRunning")
 		}
 		return e.T("settingsMemoryTrimBtn")
-	}).Style(outline).Children(func() {
+	}).Style(outline, s.Height(30), s.Padding(0, 12)).Children(func() {
 		ui.Show(func() bool { return busy() && motionEnabled() }, func() { kit.Spinner().Style(s.Size(13), s.Order(-1)) }, func() { kit.Icon("refresh-cw", 13).Style(s.Order(-1)) })
 	}).Disabled(busy).OnClick(func() {
 		svc := e.Svc
+		if svc == nil {
+			return
+		}
 		var stats model.MemoryTrimStats
 		e.Do(key, func() error {
 			stats = svc.TriggerGC()
 			return nil
 		}, func() {
-			if e.tab.Peek() == performanceTab && !ui.Current().WindowHidden().Get() {
+			if e.tab.Peek() == aboutTab && !ui.Current().WindowHidden().Get() {
 				load()
 			}
 			if stats.FreedAllocBytes > 0 {
@@ -102,35 +86,6 @@ func (e *editor) trimButton(load func()) {
 			} else {
 				e.Toast(e.T("settingsMemoryTrimSuccess"))
 			}
-		})
-	})
-}
-
-func (e *editor) sessionInterval(current int) {
-	intervals := []int{0, 10, 30, 60, 300}
-	if !slices.Contains(intervals, current) {
-		intervals = append(intervals, current)
-		slices.Sort(intervals)
-	}
-	var values, labels []string
-	for _, sec := range intervals {
-		values = append(values, strconv.Itoa(sec))
-		if sec == 0 {
-			labels = append(labels, e.T("settingsSessionAutoRefreshOff"))
-		} else {
-			labels = append(labels, e.T("sessionsAutoRefreshSeconds", "seconds", strconv.Itoa(sec)))
-		}
-	}
-	settingRow("timer", e.T("settingsSessionAutoRefreshTitle"), e.T("settingsSessionAutoRefreshDesc"), func() {
-		e.segments(e.T("settingsSessionAutoRefreshTitle"), func() string {
-			sec := e.preview().SessionAutoRefreshSeconds
-			if sec < 0 {
-				sec = 60
-			}
-			return strconv.Itoa(sec)
-		}, values, labels, func(raw string) {
-			seconds, _ := strconv.Atoi(raw)
-			e.submit(field(e.preview(), func(c *model.AppConfig) *int { return &c.SessionAutoRefreshSeconds }, seconds))
 		})
 	})
 }
@@ -155,7 +110,7 @@ func (e *editor) resourceStats(sample *ui.Signal[*model.RuntimePerformanceSnapsh
 		}
 		return fmt.Sprintf("%.0f MB", float64(n)/(1<<20))
 	}
-	e.grid(12, 768, 0, func() {
+	e.grid(12, 720, 0, func() {
 		e.resourceCard("cpu", "settingsProcessCpuLabel", "settingsProcessCpuDesc", func() string { return percent(read().NormalizedCPUPercent) }, func() string {
 			return e.T("settingsSystemCpuLabel") + ": " + percent(read().SystemCPUPercent)
 		}, func() string {
@@ -185,16 +140,16 @@ func (e *editor) resourceStats(sample *ui.Signal[*model.RuntimePerformanceSnapsh
 			}
 			return -1
 		})
-	}).Style(s.PaddingY(4))
+	})
 }
 
 func (e *editor) resourceCard(icon, title, subtitle string, value, detail, meta func() string, progress func() float32) {
-	small := s.Of(caption, s.FontSize(10))
-	ui.Column().Style(s.MinWidth(0), s.Padding(14), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.55)), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.28) })).Children(func() {
+	small := s.Of(caption, s.FontSize(11))
+	ui.Column().Style(s.MinWidth(0), s.Padding(14), s.Radius(12), s.Background(surface)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
-			iconBox(icon, 32, 16)
+			iconBox(icon, 30, 15)
 			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-				ui.Text(e.T(title)).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.SingleLine(true))
+				ui.Text(e.T(title)).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.SingleLine(true))
 				ui.Text(e.T(subtitle)).Style(small, s.SingleLine(true)).Tooltip(e.T(subtitle))
 			})
 			if icon == "cpu" {
@@ -206,12 +161,12 @@ func (e *editor) resourceCard(icon, title, subtitle string, value, detail, meta 
 					if progress() < .01 {
 						key, color = "settingsCpuStatusIdle", s.Palette.Success
 					}
-					ui.Text(e.T(key)).Style(small, s.TextColor(color), s.Padding(2, 8), s.Radius(12), s.Background(color.Alpha(.10)), s.BorderColor(color.Alpha(.24)), s.BorderWidth(1), s.FontWeight(s.Semibold))
+					ui.Text(e.T(key)).Style(small, s.TextColor(color), s.Padding(2, 8), s.Radius(10), s.Background(color.Alpha(.10)), s.FontWeight(s.Semibold))
 				})
 			}
 		})
-		ui.Row().Style(s.Align(s.Baseline), s.Wrap(true), s.Gap(8), s.MarginTop(12)).Children(func() {
-			ui.Text(value).Style(s.Font("monospace"), s.FontSize(24), s.FontWeight(s.Bold))
+		ui.Row().Style(s.Align(s.Baseline), s.Wrap(true), s.Gap(8), s.MarginTop(10)).Children(func() {
+			ui.Text(value).Style(s.Font("monospace"), s.FontSize(22), s.FontWeight(s.Bold))
 			ui.Text(detail).Style(small)
 		})
 		ui.Show(func() bool { return progress() >= 0 }, func() {

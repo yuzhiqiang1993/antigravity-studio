@@ -12,7 +12,7 @@ import (
 )
 
 func TestCommitRebasesUnrelatedFieldsAndRequiresFreshConfirmation(t *testing.T) {
-	cfg := model.AppConfig{ConfigRevision: 7, ThemeMode: "light", GoProxyPort: 8321}
+	cfg := model.AppConfig{ConfigRevision: 7, Language: "en-US", GoProxyPort: 8321}
 	read := func() model.AppConfig { return cfg }
 	write := func(next model.AppConfig) error {
 		if next.ConfigRevision != cfg.ConfigRevision {
@@ -22,8 +22,8 @@ func TestCommitRebasesUnrelatedFieldsAndRequiresFreshConfirmation(t *testing.T) 
 		cfg.ConfigRevision++
 		return nil
 	}
-	mode := func(c *model.AppConfig) *string { return &c.ThemeMode }
-	d := field(&cfg, mode, "dark")
+	lang := func(c *model.AppConfig) *string { return &c.Language }
+	d := field(&cfg, lang, "zh-CN")
 	attempts := 0
 	saved, err := commit(d, nil, read, func(next model.AppConfig) error {
 		attempts++
@@ -34,22 +34,22 @@ func TestCommitRebasesUnrelatedFieldsAndRequiresFreshConfirmation(t *testing.T) 
 		}
 		return write(next)
 	})
-	if err != nil || attempts != 2 || saved.ThemeMode != "dark" || saved.ConfigRevision != 9 || cfg.GoProxyPort != 8510 {
+	if err != nil || attempts != 2 || saved.Language != "zh-CN" || saved.ConfigRevision != 9 || cfg.GoProxyPort != 8510 {
 		t.Fatalf("未正确合并并发修改，提交 %d 次，错误 %v", attempts, err)
 	}
-	d = field(&cfg, mode, "system")
+	d = field(&cfg, lang, "ja")
 	cfg.ConfigRevision++
-	cfg.ThemeMode = "light"
+	cfg.Language = "en-US"
 	latest, err := commit(d, nil, read, write)
-	if !errors.Is(err, service.ErrConfigConflict) || cfg.ThemeMode != "light" || latest.ConfigRevision != 10 {
+	if !errors.Is(err, service.ErrConfigConflict) || cfg.Language != "en-US" || latest.ConfigRevision != 10 {
 		t.Fatal("同字段修改没有触发冲突")
 	}
 	cfg.ConfigRevision++
 	fresh, err := commit(d, &latest.ConfigRevision, read, write)
-	if !errors.Is(err, service.ErrConfigConflict) || cfg.ThemeMode != "light" {
+	if !errors.Is(err, service.ErrConfigConflict) || cfg.Language != "en-US" {
 		t.Fatal("过期的覆盖确认仍然生效")
 	}
-	if _, err := commit(d, &fresh.ConfigRevision, read, write); err != nil || cfg.ThemeMode != "system" {
+	if _, err := commit(d, &fresh.ConfigRevision, read, write); err != nil || cfg.Language != "ja" {
 		t.Fatal("确认后未保存草稿")
 	}
 }
@@ -118,39 +118,5 @@ func TestRouteAndTitleModels(t *testing.T) {
 	})
 	if !slices.Equal(ordered.ids, []string{"text-high", "text-low", "text-preview"}) {
 		t.Fatal("旧目录的档位排序或模型身份括注处理不正确")
-	}
-	titles := e.titleOptions([]model.TitleModelOption{{ID: "one"}, {ID: "two", IsDefault: true}, {ID: "two"}})
-	if !slices.Equal(titles.ids, []string{"", "one", "two"}) || !strings.Contains(titles.labels[""], "two") {
-		t.Fatal("未区分跟随默认轻量模型与固定模型")
-	}
-}
-
-func TestPricesDistinguishMissingFromZero(t *testing.T) {
-	candidate := model.PricingCatalogCandidate{HasInput: true, HasOutput: true, Output: 0.75, HasReasoning: true, ReasoningFromOutput: true}
-	value := copyCandidate(candidate)
-	p := newPriceEditor("vendor/name", value)
-	if p.rates[0].Peek() != "0" || p.rates[4].Peek() != "" || p.rates[1].Peek() != "0.75" {
-		t.Fatal("复制费率未区分空值、零和跟随输出价")
-	}
-	for _, input := range []string{"-1", "Inf", "NaN", "invalid"} {
-		p.rates[0].Set(input)
-		if _, key := p.value(); key != "usagePricingValidationNegative" {
-			t.Errorf("接受了非法单价 %q", input)
-		}
-	}
-	p.rates[0].Set("")
-	p.rates[1].Set("")
-	if _, key := p.value(); key != "usagePricingValidationCustomRequired" {
-		t.Fatal("空白费率不应保存")
-	}
-	p.rates[1].Set("0")
-	next, key := p.value()
-	if key != "" || next.Input != nil || next.Output == nil || *next.Output != 0 {
-		t.Fatal("未按原意保存零单价")
-	}
-	base := map[string]model.ModelPricingOverride{p.key: value, "other": {Mode: "free"}}
-	cfg := model.AppConfig{PricingOverrides: base}
-	if _, err := priceChange(p.key, value, next).apply(&cfg, false); err != nil || *base[p.key].Output != 0.75 || cfg.PricingOverrides["other"].Mode != "free" {
-		t.Fatal("更新费率时覆盖无关字段或污染了原始快照")
 	}
 }

@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -18,9 +19,7 @@ func TestDraftSurvivesConfigEventsAndTabs(t *testing.T) {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12)).Children(e.content)
 	}, 1080, 700)
 	defer tt.Close()
-	cfg := model.AppConfig{ConfigRevision: 2, Language: "en-US", DeveloperMode: true, ActivityPersistenceEnabled: true,
-		PricingOverrides: map[string]model.ModelPricingOverride{"test/test-model": {Mode: "custom", Input: new(0.5)}},
-	}
+	cfg := model.AppConfig{ConfigRevision: 2, Language: "en-US", DeveloperMode: true, ActivityPersistenceEnabled: true}
 	e.accept(cfg)
 	tt.Frame()
 	click := func(key string) {
@@ -30,8 +29,26 @@ func TestDraftSurvivesConfigEventsAndTabs(t *testing.T) {
 		}
 		tt.Frame()
 	}
-	if !tt.HasText(e.T("settingsTheme")) || !tt.HasText(e.T("settingsLanguage")) {
-		t.Fatal("初始快照未呈现")
+	// 初始为宽屏双栏（含左目录轨），点击左侧目录切换分域。
+	if !tt.HasText(e.T("settingsAtlasTitle")) || !tt.HasText(e.T("settingsPresetsTitle")) {
+		t.Fatal("初始星图总览未呈现")
+	}
+	click("settingsGeneral")
+	if !tt.HasText(e.T("settingsLightweightModeTitle")) || !tt.HasText(e.T("settingsLanguage")) {
+		t.Fatal("工作区常规设置未呈现")
+	}
+	if tt.HasText(e.T("settingsTheme")) || tt.HasText(e.T("settingsAutoCheckUpdate")) {
+		t.Fatal("已迁出或重复的主题与更新开关不应再出现在常规设置中")
+	}
+	// 直接点开轻量模式开关时，应先弹出托盘关闭指引确认框，取消后不提交。
+	click("settingsLightweightModeTitle")
+	if !tt.HasText(e.T("settingsLightweightModeConfirmTitle")) {
+		t.Fatal("开启轻量模式开关未弹出确认指引")
+	}
+	click("commonCancel")
+	tt.Advance(time.Second)
+	if e.preview().LightweightMode || e.pending.Peek() != nil {
+		t.Fatal("取消开启轻量模式后状态未回弹")
 	}
 	click("settingsData")
 	click("settingsDataPricingTitle")
@@ -43,34 +60,6 @@ func TestDraftSurvivesConfigEventsAndTabs(t *testing.T) {
 	if !tt.HasText(e.T("accountsRelayConfigStale")) || e.path.Peek() != "draft.json" || e.revision != 3 {
 		t.Fatal("后台配置更新覆盖了用户输入或过期快照生效")
 	}
-	click("usagePricingConfigureBtn")
-	click("usagePricingModeFree")
-	if !tt.HasText(e.T("usagePricingFreeDesc")) {
-		t.Fatal("编辑弹窗无法切换到免费模式")
-	}
-	click("usagePricingModeCustom")
-	click("usagePricingFieldOutput")
-	tt.Type("0.42")
-	cfg.ConfigRevision++
-	cfg.CollectNonChatLogs = true
-	e.accept(cfg)
-	tt.Frame()
-	if p := e.pricing.Peek(); p == nil || p.rates[1].Peek() != "0.42" || p.rates[0].Peek() != "0.5" {
-		t.Fatal("收到配置事件后费率草稿丢失")
-	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if !tt.HasText(e.T("providerDiscardConfirmTitle")) {
-		t.Fatal("意外关闭时未保护费率草稿")
-	}
-	click("commonCancel")
-	tt.Advance(time.Second)
-	if p := e.pricing.Peek(); p == nil || p.rates[1].Peek() != "0.42" {
-		t.Fatal("取消关闭后草稿丢失")
-	}
-	click("commonCancel")
-	click("commonConfirm")
-	tt.Advance(time.Second)
 	click("settingsAiPolicyTab")
 	e.modelsLoading.Set(false)
 	e.typeName.Set("Worker")
@@ -78,13 +67,16 @@ func TestDraftSurvivesConfigEventsAndTabs(t *testing.T) {
 	if e.path.Peek() != "draft.json" || e.typeName.Peek() != "Worker" {
 		t.Fatal("页签切换丢失草稿")
 	}
-	click("settingsPerformanceTab")
+	click("settingsAboutTab")
+	if !tt.HasText(e.T("settingsPerfRealtimeTitle")) {
+		t.Fatal("开发者模式开启时未展示内联性能监控")
+	}
 	cfg.ConfigRevision++
 	cfg.DeveloperMode = false
 	e.accept(cfg)
 	tt.Frame()
-	if e.tab.Peek() != generalTab || tt.HasText(e.T("settingsPerformanceTab")) {
-		t.Fatal("关闭开发者模式后仍能访问性能面板")
+	if tt.HasText(e.T("settingsPerfRealtimeTitle")) {
+		t.Fatal("关闭开发者模式后仍展示性能监控")
 	}
 	if len(tt.Untracked()) > 0 || len(tt.OwnedWrites()) > 0 {
 		t.Fatalf("响应式绑定不正确，读取 %v，写入 %v", tt.Untracked(), tt.OwnedWrites())
@@ -107,7 +99,7 @@ func TestRemountKeepsDraftInOriginalWindow(t *testing.T) {
 	e.path.Set("personal.json")
 	e.typeName.Set("Worker")
 	e.tab.Set(dataTab)
-	pending := field(&cfg, func(c *model.AppConfig) *string { return &c.ThemeMode }, "light")
+	pending := field(&cfg, func(c *model.AppConfig) *string { return &c.Language }, "zh-CN")
 	pending.done = func() { t.Fatal("执行了已卸载页面的回调") }
 	e.pending.Set(&pending)
 	e.conflict.Set(true)
@@ -121,14 +113,14 @@ func TestRemountKeepsDraftInOriginalWindow(t *testing.T) {
 	}
 	private.Set(false)
 	tt.Frame()
-	cfg.ThemeMode = "dark"
+	cfg.Language = "ja"
 	cfg.ConfigRevision++
 	e.accept(cfg)
 	tt.Frame()
 	if e.path.Peek() != "personal.json" || e.pathBase.Peek() != "original.json" || e.typeName.Peek() != "Worker" || e.tab.Peek() != dataTab {
 		t.Fatal("重建页面后草稿、原始版本或页签丢失")
 	}
-	if d := e.pending.Peek(); d == nil || d.done != nil || !e.conflict.Peek() || e.preview().ThemeMode != "light" || e.saved.Peek().ThemeMode != "dark" {
+	if d := e.pending.Peek(); d == nil || d.done != nil || !e.conflict.Peek() || e.preview().Language != "zh-CN" || e.saved.Peek().Language != "ja" {
 		t.Fatal("页面重建后未安全保留待确认修改")
 	}
 	e.pending.Set(nil)
@@ -203,7 +195,13 @@ func TestTrayDisplayAndNetworkTabLifecycle(t *testing.T) {
 	defer tt.Close()
 	cfg := model.AppConfig{ConfigRevision: 1, TrayConfig: model.TrayTitleConfig{ShowTPS: true, Style: model.TrayTitleStyleLabeled}}
 	e.accept(cfg)
+	e.tab.Set(generalTab)
 	tt.Advance(time.Second)
+	for _, key := range []string{"settingsTrayActiveSessions", "settingsTrayAvgDuration", "settingsTrayTps", "settingsTrayLatestModel"} {
+		if !tt.HasText(e.T(key)) {
+			t.Fatalf("状态栏指标卡片未渲染可见标题 %s", key)
+		}
+	}
 	optionInfo := func(role ui.AccessRole, key string) ui.AccessInfo {
 		t.Helper()
 		v, ok := tt.AccessByRole(role, e.T(key))
@@ -260,5 +258,114 @@ func TestTrayDisplayAndNetworkTabLifecycle(t *testing.T) {
 	tt.Frame()
 	if network.Ctx.Err() == nil || e.tab.Peek() != aboutTab || e.typeName.Peek() != "Worker" {
 		t.Fatal("切页未释放网络分区或丢失草稿")
+	}
+}
+
+func TestAtlasPresetsSearchKeysAndAbout(t *testing.T) {
+	var e *editor
+	tt := ui.NewTester(func() {
+		e = newEditor(kit.NewPage(nil, nil, "zh-CN", false, nil))
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12)).Children(e.content)
+	}, 1600, 900)
+	defer tt.Close()
+	cfg := model.AppConfig{
+		ConfigRevision:              5,
+		Language:                    "zh-CN",
+		ThemeMode:                   "dark",
+		ThemePalette:                "blue",
+		ActivityPersistenceEnabled:  true,
+		ActivityRetentionDays:       7,
+		AutoCheckUpdate:             true,
+		DesktopNotificationsEnabled: true,
+		SessionAutoRefreshSeconds:   60,
+		TrayConfig:                  model.TrayTitleConfig{ShowActiveSessions: true, Style: model.TrayTitleStyleCompact},
+	}
+	e.accept(cfg)
+	tt.Frame()
+	// 1. 快捷场景：点击协同降耗办公先预览再应用，涉及开启轻量模式时先弹出托盘关闭指引确认。
+	if err := tt.Click(e.T("settingsPresetSaverName")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText(e.T("settingsPresetApplyBtn")) {
+		t.Fatal("点击快捷场景后未弹出应用确认条")
+	}
+	if err := tt.Click(e.T("settingsPresetApplyBtn")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText(e.T("settingsLightweightModeConfirmTitle")) || !tt.HasText(e.T("settingsLightweightModeConfirmDesc")) {
+		t.Fatal("首次开启轻量模式未弹出托盘位置指引确认框")
+	}
+	if err := tt.Click(e.T("commonConfirm")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !e.preview().LightweightMode || e.preview().SubagentModelPolicy.Mode != model.SubagentModelModeInherit || e.preview().PolicyGuardianModelPolicy.Mode != model.SubagentModelModeInherit {
+		t.Fatal("应用协同降耗办公场景未更新轻量模式与子代理策略")
+	}
+	cfg = *e.preview()
+	cfg.ConfigRevision = e.revision + 1
+	e.pending.Set(nil)
+	e.accept(cfg)
+	tt.Frame()
+	// 2. 打开 AI 配置视图弹窗验证脱敏差异配置键。
+	if _, ok := tt.AccessByRole(ui.RoleButton, e.T("settingsKeysToggle")); ok {
+		t.Fatal("顶部工具栏不应再展示易误解的键名按钮")
+	}
+	if err := tt.Click(e.T("settingsAiViewBtn")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	diffText := e.blueprintText(true)
+	if !tt.HasText(e.T("settingsAiBlueprintTitle")) || !strings.Contains(diffText, "workspace.lightweight_mode =") || !tt.HasText(diffText) {
+		t.Fatalf("AI 配置视图弹窗未显示差异配置键，diff=%q", diffText)
+	}
+	if err := tt.Click(e.T("commonClose")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	// 3. 切到已修改筛选并测试全局搜索。
+	e.scope.Set(scopeModified)
+	tt.Frame()
+	if !tt.HasText(e.T("settingsLightweightModeTitle")) || !tt.HasText(e.T("settingsRestoreDefaultBtn")) {
+		t.Fatal("已修改筛选未列出已偏离默认的配置项")
+	}
+	e.scope.Set(scopeAll)
+	e.query.Set("custom_pricing_path")
+	tt.Frame()
+	if !tt.HasText(e.T("settingsDataPricingTitle")) {
+		t.Fatal("按语义键全局搜索未命中自定义费率文件")
+	}
+	// 4. 关于页突出展示维护者、双开源仓库与求 Star 引导；未触发彩蛋前不直接暴露开发者模式。
+	e.selectTab(aboutTab)
+	tt.Frame()
+	for _, must := range []string{"@yuzhiqiang1993", "yuzhiqiang1993/antigravity-studio", "yuzhiqiang1993/antigravity-themes", e.T("aboutStarCtaBanner"), e.T("aboutStarAction")} {
+		if !tt.HasText(must) {
+			t.Fatalf("关于页缺少核心元素 %q", must)
+		}
+	}
+	if tt.HasText(e.T("settingsDeveloperBadge")) || tt.HasText(e.T("settingsDeveloperActiveTitle")) {
+		t.Fatal("未触发彩蛋前不应直接显示开发者模式入口")
+	}
+	// 5. 连续点击应用 Logo 8 次触发开发者模式彩蛋弹窗。
+	for range 8 {
+		if err := tt.Click(model.AppName); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	if !tt.HasText(e.T("settingsDeveloperBadge")) || !tt.HasText(e.T("settingsDeveloperActiveHint")) {
+		t.Fatal("连续点击应用 Logo 8 次未触发开发者模式彩蛋确认框")
+	}
+	if err := tt.Click(e.T("commonConfirm")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !e.preview().DeveloperMode || !tt.HasText(e.T("settingsPerfRealtimeTitle")) {
+		t.Fatal("确认彩蛋后未开启开发者模式并展开性能监控")
+	}
+	if len(tt.Untracked()) > 0 || len(tt.OwnedWrites()) > 0 {
+		t.Fatalf("响应式绑定不正确，读取 %v，写入 %v", tt.Untracked(), tt.OwnedWrites())
 	}
 }

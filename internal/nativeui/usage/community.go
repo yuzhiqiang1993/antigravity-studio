@@ -258,10 +258,6 @@ func (d *dashboard) quotaFooter(meta model.QuotaValueCommunityMeta) {
 			}
 			ui.Text(label)
 		})
-		kit.Muted("·")
-		link := d.T("quotaValueShareSettingsLink")
-		action(link, func() { d.Navigate("data") }).Style(s.TextColor(s.Palette.TextMuted), s.Padding(2, 4), s.FontSize(12)).
-			Children(func() { kit.Icon("settings", 12); ui.Text(link) })
 	})
 }
 

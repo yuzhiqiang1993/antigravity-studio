@@ -12,7 +12,6 @@ import (
 type draft struct {
 	tab                      int
 	path, pathBase, typeName string
-	price                    *priceEditor
 	pending                  *change
 }
 
@@ -33,7 +32,6 @@ func (e *editor) rememberDrafts() {
 		e.path, e.pathBase = ui.NewSignal(d.path), ui.NewSignal(d.pathBase)
 		if !e.Private {
 			e.typeName = ui.NewSignal(d.typeName)
-			e.pricing = ui.NewSignal(d.price)
 			e.restored = d.pending
 		}
 	}
@@ -47,9 +45,6 @@ func (e *editor) rememberDrafts() {
 		if !e.Private || e.typeName.Peek() != "" {
 			d.typeName = e.typeName.Peek()
 		}
-		if !e.Private || e.pricing.Peek() != nil {
-			d.price = e.pricing.Peek()
-		}
 		if !e.Private {
 			d.pending = e.restored
 			if pending := e.pending.Peek(); pending != nil {
@@ -57,7 +52,7 @@ func (e *editor) rememberDrafts() {
 				d.pending = &change{apply: pending.apply}
 			}
 		}
-		if d.path != d.pathBase || d.typeName != "" || d.price != nil || d.pending != nil {
+		if d.path != d.pathBase || d.typeName != "" || d.pending != nil {
 			drafts[key] = d
 		}
 	})

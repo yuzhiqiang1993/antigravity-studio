@@ -32,6 +32,7 @@ type gallery struct {
 	cloud                                        *ui.Signal[*model.CommunityThemeCatalog]
 	loading, fetching, opening                   *ui.Signal[bool]
 	autoplay                                     *ui.Signal[bool]
+	studioMode, studioPalette                    *ui.Signal[string]
 	editor                                       *ui.Signal[*workbench]
 	apply                                        *ui.Signal[*card]
 	tab, page                                    *ui.Signal[int]
@@ -66,7 +67,9 @@ func View(p *kit.Page) {
 			g.refresh(false)
 		}
 	})
+	p.On("config_updated", g.loadStudioTheme)
 	g.loadLocalState()
+	g.loadStudioTheme()
 	g.reload(false)
 	editing := ui.NewMemo(func() bool { return g.opening.Get() || g.editor.Get() != nil })
 	if p.Fullscreen != nil {
@@ -85,8 +88,9 @@ func View(p *kit.Page) {
 func newGallery(p *kit.Page) *gallery {
 	return &gallery{
 		Page: p, covers: make(map[string]*coverJob), local: ui.NewSignal(&model.ThemeCatalogSnapshot{}), cloud: ui.NewSignal(&model.CommunityThemeCatalog{}),
-		autoplay: ui.NewSignal(p.Prefs.ThemePreviewAutoplay),
-		loading:  ui.NewSignal(true), fetching: ui.NewSignal(true), opening: ui.NewSignal(false),
+		autoplay:   ui.NewSignal(p.Prefs.ThemePreviewAutoplay),
+		studioMode: ui.NewSignal("dark"), studioPalette: ui.NewSignal("blue"),
+		loading: ui.NewSignal(true), fetching: ui.NewSignal(true), opening: ui.NewSignal(false),
 		editor: ui.NewSignal[*workbench](nil), apply: ui.NewSignal[*card](nil),
 		tab: ui.NewSignal(discover), page: ui.NewSignal(1), query: ui.NewSignal(""), author: ui.NewSignal(""),
 		status: ui.NewSignal("commonAll"), sort: ui.NewSignal("hostThemeSortPopular"),
@@ -224,6 +228,7 @@ func (g *gallery) view() {
 	ui.Watch(func() int { return result.Get().page }, func(page, _ int) { g.page.Set(page) })
 	g.scroll = ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(12), s.Padding(0, 0, 48, 0))
 	g.scroll.Children(func() {
+		g.studioAppearanceBar()
 		g.commandBar(result)
 		g.filters(result)
 		ui.Box().Style(s.Height(2), s.Margin(-6, 0), s.Width(s.Fill)).Children(func() {
