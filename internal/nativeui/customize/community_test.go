@@ -1,7 +1,11 @@
 package customize
 
 import (
+	"bytes"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -162,5 +166,106 @@ func TestCommunityRanking(t *testing.T) {
 		if got := strings.Join(order, " "); got != tc.want {
 			t.Errorf("%s spotlight=%v: got %s, want %s", tc.sort, tc.spotlight, got, tc.want)
 		}
+	}
+}
+
+func TestGalleryAuthorAvatarsAndSecurity(t *testing.T) {
+	avatarImg := image.NewRGBA(image.Rect(0, 0, 32, 32))
+	for y := 0; y < 32; y++ {
+		for x := 0; x < 32; x++ {
+			avatarImg.Set(x, y, color.RGBA{R: 230, G: 60, B: 40, A: 255})
+		}
+	}
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, avatarImg); err != nil {
+		t.Fatal(err)
+	}
+	var avatarHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/registry.json":
+			_, _ = w.Write([]byte(`{"schema_version":2,"contributors":[{"rank":1,"community_rank":1,"id":"alice","name":"Alice","github":"alice","url":"https://github.com/alice","theme_count":1,"score":10}],"themes":[{"id":"dawn","uid":"alice/dawn","display_name":"Dawn","author":{"name":"Alice","github":"alice","url":"https://github.com/alice"},"archive_path":"dawn.agtheme","sha256":"` + strings.Repeat("a", 64) + `"}]}`))
+		case "/alice":
+			avatarHits.Add(1)
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(pngBuf.Bytes())
+		case "/evil":
+			http.Redirect(w, r, "https://example.invalid/ssrf.png", http.StatusFound)
+		case "/svguser":
+			w.Header().Set("Content-Type", "image/svg+xml")
+			_, _ = w.Write([]byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("ANTIGRAVITY_THEMES_REGISTRY_BASE_URL", srv.URL)
+	t.Setenv("ANTIGRAVITY_STUDIO_API_BASE_URL", "")
+	t.Setenv("ANTIGRAVITY_GITHUB_AVATAR_BASE_URL", srv.URL)
+
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfg, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := service.NewStudioService(cfg, nil, nil, nil, nil, paths)
+	defer service.CloseStudioService(svc)
+
+	// 校验非法用户名、跨站重定向与非位图响应都会被拒绝。
+	if _, err := svc.CommunityAuthorAvatar(t.Context(), "../etc/passwd"); err == nil {
+		t.Fatal("非法 GitHub 用户名应被拒绝")
+	}
+	if _, err := svc.CommunityAuthorAvatar(t.Context(), "evil"); err == nil {
+		t.Fatal("跨站重定向应被拒绝")
+	}
+	if _, err := svc.CommunityAuthorAvatar(t.Context(), "svguser"); err == nil {
+		t.Fatal("SVG 响应不应作为头像接受")
+	}
+
+	var g *gallery
+	tt := ui.NewTester(func() {
+		g = newGallery(kit.NewPage(svc, nil, "zh-CN", false, nil))
+		g.reload(false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(g.view)
+	}, 1080, 720)
+	defer tt.Close()
+
+	for deadline := time.Now().Add(6 * time.Second); time.Now().Before(deadline); {
+		tt.Frame()
+		if pic := g.avatars["alice"]; pic != nil && pic.Peek() != nil && !g.fetching.Peek() {
+			tt.Advance(300 * time.Millisecond)
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if pic := g.avatars["alice"]; pic == nil || pic.Peek() == nil {
+		t.Fatalf("GitHub 头像未加载完成，hits=%d", avatarHits.Load())
+	}
+	if hits := avatarHits.Load(); hits != 1 {
+		t.Fatalf("创作者榜与卡片同作者头像应去重只拉取一次，实际 %d 次", hits)
+	}
+	// 再次通过服务读取应命中磁盘缓存，不再触发网络请求。
+	if data, err := svc.CommunityAuthorAvatar(t.Context(), "Alice"); err != nil || !strings.HasPrefix(data, "data:image/png;base64,") {
+		t.Fatalf("磁盘缓存读取失败: err=%v data=%q", err, data)
+	}
+	if hits := avatarHits.Load(); hits != 1 {
+		t.Fatalf("命中磁盘缓存后不应再次发 HTTP 请求，实际 %d 次", hits)
+	}
+	// 确认头像像素已渲染到画布上。
+	img := tt.Image()
+	redPixels := 0
+	for y := 0; y < img.Bounds().Dy(); y++ {
+		for x := 0; x < img.Bounds().Dx(); x++ {
+			c := img.RGBAAt(x, y)
+			if c.R > 200 && c.G < 90 && c.B < 70 {
+				redPixels++
+			}
+		}
+	}
+	if redPixels < 200 {
+		t.Fatalf("画布中未检测到渲染出的头像像素: redPixels=%d", redPixels)
+	}
+	if len(tt.Untracked())+len(tt.OwnedWrites()) != 0 {
+		t.Fatalf("响应式异常 %v %v", tt.Untracked(), tt.OwnedWrites())
 	}
 }

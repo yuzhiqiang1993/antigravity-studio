@@ -103,17 +103,6 @@ func (g *gallery) selectAuthor(key string) {
 	g.page.Set(1)
 }
 
-func authorBadge(name string) {
-	letter := "?"
-	for _, r := range name {
-		letter = strings.ToUpper(string(r))
-		break
-	}
-	ui.Box().Style(s.Width(20), s.Height(20), s.Align(s.Center), s.Justify(s.Center), s.Radius(10), s.Background(s.Palette.Accent.Alpha(.13)), s.TextColor(s.Palette.Accent)).Children(func() {
-		ui.Text(letter).Style(s.FontSize(10), s.FontWeight(s.Bold))
-	})
-}
-
 func (g *gallery) authorRow(c card) {
 	ui.Row().Style(s.Height(32), s.Gap(4), s.Padding(2, 6, 2, 10), s.Align(s.Center), s.Radius(12), s.Background(func() s.Color { return kit.Colors().Low.Alpha(.7) })).Children(func() {
 		if !g.Private && c.AuthorName != "" {
@@ -124,7 +113,7 @@ func (g *gallery) authorRow(c card) {
 				row.OnClick(func() { g.link(c.AuthorURL) }).Tooltip(g.T("hostThemeOpenAuthorProfile"))
 			}
 			row.Children(func() {
-				authorBadge(c.AuthorName)
+				g.authorBadge(c.AuthorName, cardGitHubHandle(c), 20)
 				ui.Text(c.AuthorName).Style(s.FontSize(11.5), s.FontWeight(s.Medium), s.MaxLines(1))
 			})
 			if c.AuthorURL != "" {
@@ -173,41 +162,39 @@ func (g *gallery) reactions(c card, m mark) {
 	button("bookmark", save, "favorite", c.counts().Favorites, m.Saved, m.SavePending)
 }
 
-func (g *gallery) leaderBar() {
-	ui.Row().Style(s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.45)), s.Padding(10, 0, 4, 0), s.Align(s.Center), s.Gap(6)).Children(func() {
-		action("trophy", g.T("hostThemeLeaderboardTitle"), func() { g.leaders.Set(true) }).Tooltip(g.T("hostThemeLeaderboardViewAll")).Children(func() {
-			ui.Text(func() string { return strconv.Itoa(len(g.cloud.Get().Contributors)) }).Style(s.FontSize(11))
-			kit.Icon("chevron-right", 12)
-		})
-		ui.Box().Style(s.Width(1), s.Height(14), s.Background(s.Palette.Border.Alpha(.65)))
-		ui.Row().Style(s.Grow(1), s.Width(0), s.Align(s.Center), s.Gap(6), s.Overflow(s.Clip)).Children(func() {
+// 创作者榜紧凑入口：叠放前三名社区创作者头像，点击打开完整榜单并保留投稿入口，不独占整行高度。
+func (g *gallery) creatorChip() {
+	ui.ButtonBase().Label(g.T("hostThemeLeaderboardTitle")).Tooltip(g.T("hostThemeLeaderboardViewAll")).
+		OnClick(func() { g.leaders.Set(true) }).
+		Style(toggleStyle, s.Height(26), s.Padding(0, 7), s.Gap(5)).Children(func() {
+		kit.Icon("trophy", 12).Style(s.TextColor(s.LightDark(s.Hex("#d97706"), s.Hex("#fbbf24"))))
+		ui.Text(g.T("hostThemeLeaderboardTitle")).Style(s.SingleLine(true))
+		ui.Row().Style(s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			ui.Dynamic(func() {
 				people := g.cloud.Get().Contributors
+				shown := 0
 				for _, official := range []bool{false, true} {
-					shown := 0
 					for _, a := range people {
 						if a.IsOfficial != official {
 							continue
 						}
-						id, name := cmp.Or(a.ID, a.GitHub, a.Name), cmp.Or(a.Name, a.GitHub, a.ID)
-						ui.ButtonBase().Checked(func() bool { return g.author.Get() == id }).OnClick(func() { g.selectAuthor(id) }).Tooltip(g.T("hostThemeFilterByAuthorHint")).Style(toggleStyle, s.MaxWidth(135)).Children(func() {
-							if official {
-								kit.Icon("shield-check", 13)
-							} else {
-								ui.Text(fmt.Sprintf("#%d", cmp.Or(a.CommunityRank, a.Rank))).Style(s.FontWeight(s.Semibold))
-							}
-							authorBadge(name)
-							ui.Text(name).Style(s.FontSize(11.5), s.MaxLines(1))
-						})
+						name := cmp.Or(a.Name, a.GitHub, a.ID)
+						handle := authorGitHubHandle(a.GitHub, a.URL, a.AvatarURL)
+						box := ui.Box().Style(s.NoShrink(true))
+						if shown > 0 {
+							box.Style(s.MarginLeft(-5))
+						}
+						box.Children(func() { g.authorBadge(name, handle, 18) })
 						shown++
-						if shown == 3 || official {
-							break
+						if shown == 3 {
+							return
 						}
 					}
 				}
 			})
 		})
-		action("arrow-up-right", g.T("hostThemeLeaderboardJoin"), g.submit).Checked(true)
+		ui.Text(func() string { return strconv.Itoa(len(g.cloud.Get().Contributors)) }).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+		kit.Icon("chevron-right", 11).Style(s.TextColor(s.Palette.TextMuted))
 	})
 }
 
@@ -345,28 +332,42 @@ func (g *gallery) leaderboard(panel ui.Element) {
 			}
 		})
 	}, func() {
+		kit.DialogQuietButton(g.T("hostThemeLeaderboardJoin"), "arrow-up-right", g.submit)
+		kit.Spacer()
 		kit.DialogOutlineButton(g.T("commonClose"), "", closeDialog)
 	})
 }
 
 func (g *gallery) creator(a model.CommunityThemeContributor) {
-	kit.Toolbar(func() {
-		if rank := cmp.Or(a.CommunityRank, a.Rank); rank > 0 {
-			kit.Muted(fmt.Sprintf("#%d", rank))
+	name := cmp.Or(a.Name, a.GitHub, a.ID)
+	handle := authorGitHubHandle(a.GitHub, a.URL, a.AvatarURL)
+	id := cmp.Or(a.ID, a.GitHub, a.Name)
+	ui.Row().Style(
+		s.Width(s.Fill), s.Padding(8, 10), s.Radius(10), s.Gap(8), s.Align(s.Center),
+		s.Background(func() s.Color { return kit.Colors().Low.Alpha(.55) }),
+		s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.45)),
+	).Children(func() {
+		if a.IsOfficial {
+			kit.Icon("shield-check", 14).Style(s.TextColor(s.Palette.Accent))
+		} else if rank := cmp.Or(a.CommunityRank, a.Rank); rank > 0 {
+			ui.Text(fmt.Sprintf("#%d", rank)).Style(s.Width(24), s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
 		}
-		ui.Button(cmp.Or(a.Name, a.GitHub, a.ID)).OnClick(func() {
+		ui.ButtonBase().Label(name).Tooltip(g.T("hostThemeFilterByAuthorHint")).OnClick(func() {
 			g.switchTab(discover)
-			g.author.Set(cmp.Or(a.ID, a.GitHub, a.Name))
+			g.author.Set(id)
 			g.leaders.Set(false)
+		}).Style(s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Radius(8), s.Padding(2, 6), s.Hover(s.Background(s.Palette.Accent.Alpha(.08)), s.TextColor(s.Palette.Accent)), feedback).Children(func() {
+			g.authorBadge(name, handle, 24)
+			ui.Text(name).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.MaxLines(1))
 		})
 		kit.Muted(g.count("hostThemeCreatorCount", a.ThemeCount))
 		kit.Muted(g.T("hostThemeLeaderboardStatInstalls", "count", strconv.FormatInt(a.Downloads, 10)))
 		kit.Muted(g.T("hostThemeLeaderboardStatLikes", "count", strconv.FormatInt(a.Likes, 10)))
 		kit.Muted(g.T("hostThemeLeaderboardStatSaves", "count", strconv.FormatInt(a.Favorites, 10)))
 		kit.Spacer()
-		ui.Text(fmt.Sprintf("%d %s", a.Score, g.T("hostThemeLeaderboardScoreUnit"))).Style(s.TextColor(s.Palette.Accent))
+		ui.Text(fmt.Sprintf("%d %s", a.Score, g.T("hostThemeLeaderboardScoreUnit"))).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
 		if a.URL != "" {
-			kit.IconButton("arrow-up-right", g.T("hostThemeOpenAuthorProfile"), func() { g.link(a.URL) })
+			kit.IconButton("arrow-up-right", g.T("hostThemeOpenAuthorProfile"), func() { g.link(a.URL) }).Style(s.Size(26))
 		}
 	})
 }

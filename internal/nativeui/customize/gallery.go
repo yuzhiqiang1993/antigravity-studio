@@ -33,6 +33,7 @@ type gallery struct {
 	loading, fetching, opening                   *ui.Signal[bool]
 	autoplay                                     *ui.Signal[bool]
 	studioMode, studioPalette                    *ui.Signal[string]
+	studioOpen                                   *ui.Signal[bool]
 	editor                                       *ui.Signal[*workbench]
 	apply                                        *ui.Signal[*card]
 	tab, page                                    *ui.Signal[int]
@@ -51,6 +52,7 @@ type gallery struct {
 	coverQueue                                   []*coverJob
 	activeCovers                                 int
 	coverSequence                                uint64
+	avatars                                      map[string]*ui.Signal[ui.ImageSource]
 }
 
 func View(p *kit.Page) {
@@ -87,9 +89,10 @@ func View(p *kit.Page) {
 
 func newGallery(p *kit.Page) *gallery {
 	return &gallery{
-		Page: p, covers: make(map[string]*coverJob), local: ui.NewSignal(&model.ThemeCatalogSnapshot{}), cloud: ui.NewSignal(&model.CommunityThemeCatalog{}),
+		Page: p, covers: make(map[string]*coverJob), avatars: make(map[string]*ui.Signal[ui.ImageSource]),
+		local: ui.NewSignal(&model.ThemeCatalogSnapshot{}), cloud: ui.NewSignal(&model.CommunityThemeCatalog{}),
 		autoplay:   ui.NewSignal(p.Prefs.ThemePreviewAutoplay),
-		studioMode: ui.NewSignal("dark"), studioPalette: ui.NewSignal("blue"),
+		studioMode: ui.NewSignal("dark"), studioPalette: ui.NewSignal("blue"), studioOpen: ui.NewSignal(false),
 		loading: ui.NewSignal(true), fetching: ui.NewSignal(true), opening: ui.NewSignal(false),
 		editor: ui.NewSignal[*workbench](nil), apply: ui.NewSignal[*card](nil),
 		tab: ui.NewSignal(discover), page: ui.NewSignal(1), query: ui.NewSignal(""), author: ui.NewSignal(""),
@@ -101,6 +104,13 @@ func newGallery(p *kit.Page) *gallery {
 }
 
 func (g *gallery) refresh(force bool) {
+	if force {
+		for key, pic := range g.avatars {
+			if pic.Peek() == nil {
+				delete(g.avatars, key)
+			}
+		}
+	}
 	g.loading.Set(true)
 	g.fetching.Set(true)
 	g.reload(force)
@@ -226,12 +236,11 @@ func (g *gallery) results() *galleryPage {
 func (g *gallery) view() {
 	result := ui.NewMemo(g.results)
 	ui.Watch(func() int { return result.Get().page }, func(page, _ int) { g.page.Set(page) })
-	g.scroll = ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(12), s.Padding(0, 0, 48, 0))
+	g.scroll = ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), s.Gap(8), s.Padding(0, 0, 48, 0))
 	g.scroll.Children(func() {
-		g.studioAppearanceBar()
 		g.commandBar(result)
 		g.filters(result)
-		ui.Box().Style(s.Height(2), s.Margin(-6, 0), s.Width(s.Fill)).Children(func() {
+		ui.Box().Style(s.Height(2), s.Margin(-4, 0), s.Width(s.Fill)).Children(func() {
 			ui.Show(func() bool {
 				return (g.loading.Get() || g.fetching.Get()) && (g.tab.Get() != discover || len(g.cloud.Get().Themes) != 0)
 			}, refreshBar)
@@ -239,7 +248,7 @@ func (g *gallery) view() {
 		ui.Show(func() bool { return !g.Private && len(g.local.Get().Warnings) > 0 }, func() {
 			ui.Button(func() string { return g.count("hostThemeWarningsTitle", len(g.local.Get().Warnings)) }).Style(s.AlignSelf(s.Start), s.TextColor(s.Palette.Warning)).OnClick(func() { g.warnings.Set(true) })
 		})
-		kit.TabContent(g.tab.Get, s.Of(s.Gap(10), s.Width(s.Fill)), func(tab int) {
+		kit.TabContent(g.tab.Get, s.Of(s.Gap(8), s.Width(s.Fill)), func(tab int) {
 			g.body(result, tab)
 		})
 		ui.Row().Style(s.AlignSelf(s.Center)).Children(func() { g.pager(result) })
@@ -275,11 +284,6 @@ func (g *gallery) body(result *ui.Memo[*galleryPage], tab int) {
 		return g.loading.Get() && len(g.local.Get().Packs) == 0
 	})
 	if tab == discover {
-		ui.Show(func() bool {
-			return !g.Private && !g.batch.Get() && (loading.Get() || len(g.cloud.Get().Contributors) > 0)
-		}, func() {
-			ui.Show(loading, leaderboardSkeleton, g.leaderBar)
-		})
 		ui.Show(func() bool { return g.cloud.Get().Error != "" }, g.offline)
 	} else if tab == installed {
 		ui.Show(func() bool { return !g.loading.Get() && !g.local.Get().DiscoverAppPlugins }, func() {

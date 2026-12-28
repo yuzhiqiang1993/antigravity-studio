@@ -289,9 +289,15 @@ func TestGalleryCoverPlayback(t *testing.T) {
 		check(true)
 		tt.MoveTo(ui.Point{X: 800, Y: 300})
 		check(false)
+		if err := tt.Click(g.T("settingsTheme")); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(250 * time.Millisecond)
 		if err := tt.Click(g.T("hostThemeAutoplay")); err != nil {
 			t.Fatal(err)
 		}
+		tt.Key(0, ui.KeyEscape)
+		tt.Advance(250 * time.Millisecond)
 		check(true)
 		if !g.Prefs.ThemePreviewAutoplay || saves != 1 {
 			t.Fatal("未保存自动播放偏好")
