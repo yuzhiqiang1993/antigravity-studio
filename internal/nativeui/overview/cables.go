@@ -25,9 +25,9 @@ func sessionColors(rows []record, theme *ui.Theme) map[string]s.Color {
 	slices.Sort(ids)
 	accent := theme.Resolve(s.Palette.Accent)
 	colors[ids[0]] = accent
-	palette := [...]string{"#43658C", "#745B94", "#39735D", "#956328", "#9E474E", "#34718B", "#555C9D", "#A15E3D", "#327871", "#955B84", "#687634", "#386D95"}
+	palette := [...]string{"#3B6FA8", "#7B57AD", "#237F58", "#B56A1B", "#C23B43", "#257A96", "#535CB5", "#BC5F36", "#1F8278", "#A3528B", "#6D822A", "#2C75A6"}
 	if theme.Dark {
-		palette = [...]string{"#8DAFDB", "#B69ACF", "#87BEA4", "#D8B276", "#D8989E", "#7EBDD2", "#A0A7D5", "#D69E7D", "#74BDB5", "#C691B8", "#B6C18B", "#80B6D6"}
+		palette = [...]string{"#78B2F0", "#B994E6", "#62C999", "#E8B45E", "#F07F84", "#63C2DB", "#9AA3EB", "#E8996B", "#5AC7BC", "#DA8AC2", "#B2CA6E", "#6BB8E8"}
 	}
 	var candidates []s.Color
 	for _, hex := range palette {

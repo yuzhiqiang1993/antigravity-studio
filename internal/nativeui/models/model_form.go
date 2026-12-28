@@ -188,14 +188,7 @@ func (f *modelForm) header(title string) {
 	if f.create {
 		icon, tint = func() { kit.Icon("plus", 19) }, s.Palette.Accent
 	}
-	kit.DialogHeader(kit.DialogSpec{Title: title, IconColor: tint, IconView: func() {
-		ui.Box().Style(center, s.TextColor(func() s.Color {
-			if ui.Current().Theme().Dark && !f.create {
-				return tint.Mix(s.Hex("#ffffff"), .48)
-			}
-			return tint
-		})).Children(icon)
-	}, CloseLabel: f.T("commonClose"), OnClose: func() { f.modelForm.Set(nil) }, CloseDisabled: f.saving, SubtitleView: func() {
+	kit.DialogHeader(kit.DialogSpec{Title: title, IconColor: tint, IconView: icon, CloseLabel: f.T("commonClose"), OnClose: func() { f.modelForm.Set(nil) }, CloseDisabled: f.saving, SubtitleView: func() {
 		if f.create {
 			ui.Text(protocolName(f.protocol)).Style(dim, s.SingleLine(true)).TooltipTruncated()
 			return

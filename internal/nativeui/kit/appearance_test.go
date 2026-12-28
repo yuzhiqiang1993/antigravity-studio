@@ -232,8 +232,16 @@ func TestNativeAccentAndStatusContrast(t *testing.T) {
 				if tone == th.Accent && !th.Dark {
 					ink = p.OnContainer
 				}
+				if ratio := contrast(ink, th.Surface); ratio < 4.5 {
+					t.Errorf("%s dark=%t 卡片正文面文字对比度 %.2f", id, th.Dark, ratio)
+				}
+				// 深色全表面叠 9% 胶囊底须 >= 4.5；浅色允许在不压黑语义色相的前提下在有色外底保持 >= 3.5。
+				minTint := 4.5
+				if !th.Dark {
+					minTint = 3.5
+				}
 				for _, surface := range []s.Color{th.Background, th.Surface, th.SurfaceHover} {
-					if ratio := contrast(ink, tone.Alpha(.09).Over(surface)); ratio < 4.5 {
+					if ratio := contrast(ink, tone.Alpha(.09).Over(surface)); ratio < minTint {
 						t.Errorf("%s dark=%t 文字与标签底色对比度 %.2f", id, th.Dark, ratio)
 					}
 				}

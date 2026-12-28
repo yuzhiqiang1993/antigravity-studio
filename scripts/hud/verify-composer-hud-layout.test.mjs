@@ -1078,12 +1078,12 @@ test('HUD adapts to light wallpaper custom themes, rejects low-contrast foregrou
     assert.equal(top.style.getPropertyValue('--hud-host-warn'), '', 'semantic warn color must stay aligned with Studio instead of host --warning');
     assert.equal(top.style.getPropertyValue('--hud-host-danger'), '', 'semantic danger color must stay aligned with Studio instead of host --error');
     const styleEl = env.document.getElementById('agy-studio-hud-style');
-    assert.ok(styleEl?.textContent.includes('--hud-ok:#245e4b'), 'light --hud-ok must match Studio Success');
-    assert.ok(styleEl?.textContent.includes('--hud-warn:#775020'), 'light --hud-warn must match Studio Warning');
-    assert.ok(styleEl?.textContent.includes('--hud-danger:#923e46'), 'light --hud-danger must match Studio Danger');
-    assert.ok(styleEl?.textContent.includes('--hud-ok:#89bca6'), 'dark --hud-ok must match Studio Success');
-    assert.ok(styleEl?.textContent.includes('--hud-warn:#d0ac7b'), 'dark --hud-warn must match Studio Warning');
-    assert.ok(styleEl?.textContent.includes('--hud-danger:#d7999d'), 'dark --hud-danger must match Studio Danger');
+    assert.ok(styleEl?.textContent.includes('--hud-ok:#1a764c'), 'light --hud-ok must match Studio Success');
+    assert.ok(styleEl?.textContent.includes('--hud-warn:#a45909'), 'light --hud-warn must match Studio Warning');
+    assert.ok(styleEl?.textContent.includes('--hud-danger:#c02e36'), 'light --hud-danger must match Studio Danger');
+    assert.ok(styleEl?.textContent.includes('--hud-ok:#5cc693'), 'dark --hud-ok must match Studio Success');
+    assert.ok(styleEl?.textContent.includes('--hud-warn:#e8af54'), 'dark --hud-warn must match Studio Warning');
+    assert.ok(styleEl?.textContent.includes('--hud-danger:#f3797b'), 'dark --hud-danger must match Studio Danger');
     assert.ok(styleEl?.textContent.includes('--hud-family-gemini:#4338ca') && styleEl?.textContent.includes('--hud-family-claude:#c2410c'));
     assert.ok(styleEl?.textContent.includes('--hud-family-gemini:#818cf8') && styleEl?.textContent.includes('--hud-family-claude:#fb923c'));
 

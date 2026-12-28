@@ -240,17 +240,17 @@ func (c *card) brand() (func(), string, s.Color) {
 	}
 	switch {
 	case strings.Contains(vendor, "google"), strings.Contains(vendor, "gemini"), strings.Contains(vendor, "vertex"):
-		return func() { kit.Icon("sparkles", 19) }, "Google DeepMind", s.Hex("#4338CA")
+		return func() { kit.Icon("sparkles", 19) }, "Google DeepMind", s.LightDark(s.Hex("#4338CA"), s.Hex("#818CF8"))
 	case strings.Contains(vendor, "anthropic"), strings.Contains(vendor, "claude"):
-		return func() { kit.Icon("brain", 19) }, "Anthropic", s.Hex("#C2410C")
+		return func() { kit.Icon("brain", 19) }, "Anthropic", s.LightDark(s.Hex("#C2410C"), s.Hex("#FB923C"))
 	case strings.Contains(vendor, "openai") && !strings.Contains(vendor, "compatible"):
-		return func() { kit.Icon("boxes", 19) }, "OpenAI", s.Hex("#047857")
+		return func() { kit.Icon("boxes", 19) }, "OpenAI", s.LightDark(s.Hex("#1A764C"), s.Hex("#5CC693"))
 	case strings.Contains(vendor, "deepseek"):
-		return func() { kit.Icon("terminal", 19) }, "DeepSeek", s.Hex("#0369A1")
+		return func() { kit.Icon("terminal", 19) }, "DeepSeek", s.LightDark(s.Hex("#0369A1"), s.Hex("#38BDF8"))
 	case strings.Contains(vendor, "qwen"), strings.Contains(vendor, "alibaba"):
-		return func() { kit.Icon("cloud", 19) }, "Alibaba Cloud", s.Hex("#6B21A8")
+		return func() { kit.Icon("cloud", 19) }, "Alibaba Cloud", s.LightDark(s.Hex("#7C3AED"), s.Hex("#C084FC"))
 	}
-	return func() { kit.Icon("server", 19) }, "", s.Hex("#2563EB")
+	return func() { kit.Icon("server", 19) }, "", s.LightDark(s.Hex("#2563EB"), s.Hex("#60A5FA"))
 }
 
 func (v *screen) cardView(c *card, set *probeSet) {
