@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/themes"
@@ -63,6 +64,97 @@ func readThemeCover(file themeCacheFile, digest string) string {
 		return ""
 	}
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
+}
+
+const communityAvatarTTL = 7 * 24 * time.Hour
+
+type avatarFlightCall struct {
+	done chan struct{}
+	data string
+	err  error
+}
+
+var (
+	avatarFlightMu sync.Mutex
+	avatarFlights  = map[string]*avatarFlightCall{}
+)
+
+// CommunityAuthorAvatar 拉取并缓存 GitHub 创作者头像，优先命中本地缓存，网络异常时回退过期缓存。
+func (s *Service) CommunityAuthorAvatar(ctx context.Context, github string) (string, error) {
+	handle := themes.NormalizeGitHubHandle(github)
+	if handle == "" {
+		return "", os.ErrInvalid
+	}
+	file := s.themeCacheFile("avatar|"+handle, ".avatar")
+	cached, fresh := readAuthorAvatar(file)
+	if fresh {
+		return cached, nil
+	}
+
+	avatarFlightMu.Lock()
+	if call := avatarFlights[handle]; call != nil {
+		avatarFlightMu.Unlock()
+		select {
+		case <-call.done:
+			if call.err == nil {
+				return call.data, nil
+			}
+			if cached != "" {
+				return cached, nil
+			}
+			return "", call.err
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	call := &avatarFlightCall{done: make(chan struct{})}
+	avatarFlights[handle] = call
+	avatarFlightMu.Unlock()
+
+	defer func() {
+		avatarFlightMu.Lock()
+		delete(avatarFlights, handle)
+		avatarFlightMu.Unlock()
+		close(call.done)
+	}()
+
+	reqCtx, cancel := context.WithCancel(s.opContext())
+	defer cancel()
+	raw, mime, err := themes.FetchGitHubAvatar(reqCtx, s.HTTPTransport, handle)
+	if err != nil {
+		call.err = err
+		if cached != "" {
+			return cached, nil
+		}
+		return "", err
+	}
+	if file != "" {
+		file.Save(append([]byte(mime+"\n"), raw...))
+	}
+	call.data = "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(raw)
+	return call.data, nil
+}
+
+func readAuthorAvatar(file themeCacheFile) (string, bool) {
+	if file == "" {
+		return "", false
+	}
+	info, err := os.Lstat(string(file))
+	if err != nil || !info.Mode().IsRegular() {
+		return "", false
+	}
+	raw := file.Load(themes.MaxAvatarBytes + 64)
+	format, data, ok := bytes.Cut(raw, []byte("\n"))
+	if !ok || len(format) > 24 {
+		return "", false
+	}
+	mime, valid := themes.DetectAvatarMIME(data)
+	if !valid || mime != string(format) {
+		return "", false
+	}
+	dataURL := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
+	age := time.Since(info.ModTime())
+	return dataURL, age >= -time.Minute && age <= communityAvatarTTL
 }
 
 const maxCommunityPreviewCache = 6
