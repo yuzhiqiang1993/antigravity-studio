@@ -57,6 +57,25 @@ func makeRule(match, first string) model.SubagentRoleRule {
 	return r
 }
 
+func (e *editor) rulesDialog() {
+	ui.Dialog(e.rulesOpen, func(panel ui.Element) {
+		dismiss := func() { e.rulesOpen.Set(false) }
+		kit.DialogScaffold(panel, kit.DialogSpec{
+			Title:      e.T("settingsSubagentRoleRulesTitle"),
+			Subtitle:   e.T("settingsSubagentRoleRulesDesc"),
+			Icon:       "layers",
+			Width:      680,
+			CloseLabel: e.T("commonClose"),
+			OnClose:    dismiss,
+		}, func() {
+			e.rules()
+			e.typeForm()
+		}, func() {
+			kit.DialogOutlineButton(e.T("commonClose"), "", dismiss)
+		})
+	})
+}
+
 func (e *editor) rules() {
 	e.grid(10, 1160, 0, func() {
 		for _, role := range []struct{ id, key, icon string }{

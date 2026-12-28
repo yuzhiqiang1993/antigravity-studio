@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -45,70 +46,119 @@ var languages = func() options {
 func languageLabel(tag string) string { return cmp.Or(languages.labels[tag], tag) }
 
 func (e *editor) general() {
-	e.panel("palette", "settingsAppearanceCardTitle", "settingsThemeDescription", 20, 16, nil, e.appearance)
-	e.panel("activity", "settingsTrayCardTitle", "settingsTrayPreviewDesc", 16, 14, e.trayPreview, e.traySettings)
-	e.browserSettings()
-	e.panel("bell", "settingsSystemCardTitle", "", 16, 12, func() {
-		kit.IconButton("refresh-cw", e.T("settingsCheckUpdateBtn"), e.navigate("updates")).Style(s.Size(24)).Disabled(e.locked)
-	}, e.system)
+	e.domainHeader("settingsGeneral", "settingsDesktopBehaviorTitle")
+	e.sectionHeader(e.T("settingsCoreLayerTitle"), "", nil)
+	e.lightweightTile()
+	e.trayTile()
+	e.generalMoreSection()
 }
 
-func (e *editor) appearance() {
-	size := e.size
-	wide := func() bool { return size.Get().Width >= 960 }
-	ui.Box().Style(s.Width(s.Fill), s.Gap(20), s.Columns(s.Repeat(1, s.Fr(1))), s.When(wide, s.Columns(s.Repeat(12, s.Fr(1))))).Children(func() {
-		ui.Column().Style(s.Gap(10), s.When(wide, s.ColumnSpan(7))).Children(e.themePicker)
-		ui.Column().Style(s.Gap(10), s.When(wide, s.ColumnSpan(5))).Children(e.palettePicker)
+func (e *editor) lightweightTile() {
+	e.coreTile(func() bool { return e.preview().LightweightMode }, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(12)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
+				ui.Text(e.T("settingsLightweightModeTitle")).Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
+				ui.Text(e.T("settingsLightweightModeDesc")).Style(caption)
+			})
+			val := follow(func() bool { return e.preview().LightweightMode })
+			kit.Switch(val, e.T("settingsLightweightModeTitle")).Disabled(e.locked).OnChange(func() {
+				on := val.Peek()
+				d := field(e.preview(), func(x *model.AppConfig) *bool { return &x.LightweightMode }, on)
+				d.done = func() {
+					if on {
+						e.Toast(e.T("settingsLightweightModeEnabledNotice"))
+					} else {
+						e.Toast(e.T("settingsLightweightModeDisabledNotice"))
+					}
+				}
+				if on {
+					val.Set(false)
+					e.Confirm(e.T("settingsLightweightModeConfirmTitle"), e.T("settingsLightweightModeConfirmDesc"), func() { e.submit(d) })
+					return
+				}
+				e.submit(d)
+			})
+		})
 	})
-	divider()
-	e.grid(12, 720, 0, func() {
-		tile("languages", e.T("settingsLanguage"), e.T("settingsLanguageDescription"), func() {
-			lang := follow(func() string { return model.NormalizeStudioLanguage(e.preview().Language) })
-			picker(lang, e.T("settingsLanguage"), "", languages.ids, languageLabel, nil, 162, 420).Style(s.Height(28), s.MaxWidth(188)).Disabled(e.locked).OnChange(func() {
+}
+
+func (e *editor) trayTile() {
+	e.coreTile(nil, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Gap(8)).Children(func() {
+			ui.Text(e.T("settingsTrayCardTitle")).Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
+			e.trayPreview()
+		})
+		e.traySettings()
+	})
+}
+
+func (e *editor) generalMoreSection() {
+	e.sectionHeader(e.T("settingsMoreLayerTitle"), "", nil)
+	ui.Column().Style(softCard, s.Overflow(s.Clip)).Children(func() {
+		e.advRow(nil, "languages", e.T("settingsLanguage"), e.T("settingsLanguageDescription"), func() {
+			lang := follow(func() string { return model.ResolveStudioDefaultLanguage(e.preview().Language) })
+			picker(lang, e.T("settingsLanguage"), "", languages.ids, languageLabel, nil, 162, 420).Style(s.Height(30), s.MaxWidth(188)).Disabled(e.locked).OnChange(func() {
 				e.submit(field(e.preview(), func(c *model.AppConfig) *string { return &c.Language }, lang.Peek()))
 			})
 		})
-		e.flag("zap", "settingsReduceMotion", "settingsReduceMotionDescription", func(c *model.AppConfig) *bool { return &c.ReduceMotion })
-	})
-	title := e.T("sidebarCustomize")
-	ui.ButtonBase().Label(title).OnClick(e.navigate("sidebar")).Style(kit.DialogSoftCardStyle, s.Align(s.Center),
-		s.Padding(12, 16), s.Gap(12), s.Hover(s.Background(s.Palette.Accent.Alpha(.09)))).Children(func() {
-		kit.Icon("panel-left", 16).Style(s.TextColor(variantText))
-		textPair(title, e.T("sidebarDescription"))
-		kit.Icon("chevron-right", 16).Style(s.TextColor(variantText))
-	})
-}
-
-func palette(raw string) string {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "red", "rose", "orange", "amber", "yellow":
-		return "red"
-	case "green", "emerald":
-		return "green"
-	case "blue", "ocean", "deep_ocean", "teal", "cyan", "purple", "dawn", "violet", "indigo":
-		return "blue"
-	default:
-		return "white"
-	}
-}
-
-func (e *editor) system() {
-	e.grid(12, 720, 0, func() {
-		e.flag("refresh-cw", "settingsAutoCheckUpdate", "settingsAutoCheckUpdateDesc", func(c *model.AppConfig) *bool { return &c.AutoCheckUpdate })
-		download := follow(func() bool { return e.preview().IsAutoDownloadUpdateEnabled() })
-		kit.CheckTile(download, "download", e.T("settingsAutoDownloadUpdate"), e.T("settingsAutoDownloadUpdateDesc")).
-			Disabled(func() bool { return e.locked() || !e.preview().AutoCheckUpdate }).OnChange(func() {
-			e.submit(field(e.preview(), func(c *model.AppConfig) **bool { return &c.AutoDownloadUpdate }, new(download.Peek())))
+		e.advRow(nil, "panel-left", e.T("sidebarCustomize"), e.T("sidebarDescription"), func() {
+			button("panel-left", e.T("sidebarCustomize"), outline, e.navigate("sidebar")).Disabled(e.locked).Style(s.Height(28), s.Padding(0, 10))
+		})
+		ui.DynamicOn(func() int {
+			cur := e.preview().SessionAutoRefreshSeconds
+			if cur < 0 || slices.Contains([]int{0, 10, 30, 60, 300}, cur) {
+				return 0
+			}
+			return cur
+		}, e.sessionIntervalRow)
+		e.advRow(func() bool { return e.preview().ReduceMotion }, "zap", e.T("settingsReduceMotion"), e.T("settingsReduceMotionDescription"), func() {
+			v := follow(func() bool { return e.preview().ReduceMotion })
+			kit.Switch(v, e.T("settingsReduceMotion")).Disabled(e.locked).OnChange(func() {
+				e.submit(field(e.preview(), func(c *model.AppConfig) *bool { return &c.ReduceMotion }, v.Peek()))
+			})
+		})
+		e.advRow(func() bool { return !e.preview().DesktopNotificationsEnabled }, "bell", e.T("settingsDesktopNotifications"), e.T("settingsDesktopNotificationsDesc"), func() {
+			v := follow(func() bool { return e.preview().DesktopNotificationsEnabled })
+			kit.Switch(v, e.T("settingsDesktopNotifications")).Disabled(e.locked).OnChange(func() {
+				e.submit(field(e.preview(), func(c *model.AppConfig) *bool { return &c.DesktopNotificationsEnabled }, v.Peek()))
+			})
 		})
 	})
-	e.flag("bell", "settingsDesktopNotifications", "settingsDesktopNotificationsDesc", func(c *model.AppConfig) *bool { return &c.DesktopNotificationsEnabled })
+}
+
+func (e *editor) sessionIntervalRow(current int) {
+	intervals := []int{0, 10, 30, 60, 300}
+	if !slices.Contains(intervals, current) {
+		intervals = append(intervals, current)
+		slices.Sort(intervals)
+	}
+	var values, labels []string
+	for _, sec := range intervals {
+		values = append(values, strconv.Itoa(sec))
+		if sec == 0 {
+			labels = append(labels, e.T("settingsSessionAutoRefreshOff"))
+		} else {
+			labels = append(labels, e.T("sessionsAutoRefreshSeconds", "seconds", strconv.Itoa(sec)))
+		}
+	}
+	mod := func() bool { sec := e.preview().SessionAutoRefreshSeconds; return sec >= 0 && sec != 60 }
+	e.advRow(mod, "timer", e.T("settingsSessionAutoRefreshTitle"), e.T("settingsSessionAutoRefreshDesc"), func() {
+		e.segments(e.T("settingsSessionAutoRefreshTitle"), func() string {
+			v := e.preview().SessionAutoRefreshSeconds
+			if v < 0 {
+				v = 60
+			}
+			return strconv.Itoa(v)
+		}, values, labels, func(raw string) {
+			seconds, _ := strconv.Atoi(raw)
+			e.submit(field(e.preview(), func(c *model.AppConfig) *int { return &c.SessionAutoRefreshSeconds }, seconds))
+		})
+	})
 }
 
 func (e *editor) trayPreview() {
-	size := e.size
-	ui.Text(e.T("settingsTrayPreviewTitle")).Style(caption).Hidden(func() bool { return size.Get().Width < 640 })
-	ui.Row().Style(s.MaxWidth(320), s.Align(s.Center), s.Gap(6), s.Padding(4, 10), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.65)),
-		s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.68) })).Tooltip(e.T("settingsTrayPreviewDesc")).Children(func() {
+	ui.Row().Style(s.MaxWidth(280), s.Align(s.Center), s.Gap(6), s.Padding(4, 10), s.Radius(8), s.BorderWidth(1),
+		s.BorderColor(s.Palette.Border.Alpha(.55)), s.Background(surface)).Tooltip(e.T("settingsTrayPreviewDesc")).Children(func() {
 		kit.Icon("studio", 14).Style(s.TextColor(s.Palette.Accent))
 		ui.Show(func() bool { return !e.preview().TrayConfig.ShowOnlyIcon }, func() {
 			ui.Box().Style(s.Size(6), s.Radius(3), s.Background(s.Palette.Success), s.NoShrink(true))
@@ -119,7 +169,6 @@ func (e *editor) trayPreview() {
 
 func (e *editor) traySettings() {
 	iconOnly := func() bool { return e.preview().TrayConfig.ShowOnlyIcon }
-	// 图标模式只隐藏文字，不改上次选择的样式和指标。
 	const icon = "icon"
 	style := func(c *model.AppConfig) string {
 		if c.TrayConfig.ShowOnlyIcon {
@@ -130,22 +179,19 @@ func (e *editor) traySettings() {
 		}
 		return model.TrayTitleStyleCompact
 	}
-	settingRow("sliders-vertical", e.T("settingsTrayStyle"), e.T("settingsTrayStyleDesc"), func() {
-		bar := e.segments(e.T("settingsTrayStyle"), func() string { return style(e.preview()) },
-			[]string{icon, model.TrayTitleStyleCompact, model.TrayTitleStyleLabeled},
-			[]string{e.T("settingsTrayOnlyIcon"), e.T("settingsTrayStyleCompact"), e.T("settingsTrayStyleLabeled")}, func(next string) {
-				e.submit(replace(style(e.preview()), next, style, func(c *model.AppConfig, value string) {
-					c.TrayConfig.ShowOnlyIcon = value == icon
-					if value != icon {
-						c.TrayConfig.Style = value
-					}
-				}))
-			})
-		bar.Style(s.Wrap(false))
-		bar.Choice(0).Tooltip(e.T("settingsTrayOnlyIconDesc"))
-	})
-	divider()
-	e.grid(10, 620, 940, func() {
+	bar := e.segments(e.T("settingsTrayStyle"), func() string { return style(e.preview()) },
+		[]string{icon, model.TrayTitleStyleCompact, model.TrayTitleStyleLabeled},
+		[]string{e.T("settingsTrayOnlyIcon"), e.T("settingsTrayStyleCompact"), e.T("settingsTrayStyleLabeled")}, func(next string) {
+			e.submit(replace(style(e.preview()), next, style, func(c *model.AppConfig, value string) {
+				c.TrayConfig.ShowOnlyIcon = value == icon
+				if value != icon {
+					c.TrayConfig.Style = value
+				}
+			}))
+		})
+	bar.Style(s.AlignSelf(s.Start))
+	bar.Choice(0).Tooltip(e.T("settingsTrayOnlyIconDesc"))
+	e.grid(10, 560, 880, func() {
 		for _, metric := range []struct {
 			icon, key string
 			get       func(*model.AppConfig) *bool
@@ -170,9 +216,11 @@ type traySnapshot struct {
 	tps             float64
 }
 
-// 预览只取本地汇总和最近模型，不保留日志内容，也不触发额度刷新。
 func (e *editor) loadTray() {
 	svc, private := e.Svc, e.Private
+	if svc == nil {
+		return
+	}
 	var snapshot traySnapshot
 	e.Load("settings.tray", func() error {
 		cfg := svc.GetConfig().TrayConfig
@@ -214,7 +262,7 @@ func (e *editor) loadTray() {
 		return nil
 	}, func(err error) {
 		e.tray.Set(&snapshot)
-		if err != nil && e.tab.Peek() == generalTab {
+		if err != nil && (e.tab.Peek() == generalTab || e.tab.Peek() == overviewTab) {
 			e.Error(err)
 		}
 	})

@@ -634,3 +634,33 @@ func TestPreviewNestedSVGSpriteAndCompoundTransform(t *testing.T) {
 		t.Fatalf("切帧后未显示镜像第 1 帧: right=%v", right)
 	}
 }
+
+func TestStudioAppearanceBarInCustomize(t *testing.T) {
+	var g *gallery
+	tt := ui.NewTester(func() {
+		g = newGallery(kit.NewPage(nil, nil, "zh-CN", false, nil))
+		g.local = ui.NewSignal(&model.ThemeCatalogSnapshot{DiscoverAppPlugins: true})
+		g.loading = ui.NewSignal(false)
+		g.fetching = ui.NewSignal(false)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12)).Children(g.view)
+	}, 1200, 760)
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.Click(g.T("settingsThemeLight")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if g.studioMode.Peek() != "light" {
+		t.Fatalf("点击浅色未更新 Studio 模式，实际 %q", g.studioMode.Peek())
+	}
+	if err := tt.Click(g.T("paletteGreen")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if g.studioPalette.Peek() != "green" {
+		t.Fatalf("点击配色未更新 Studio 主题色，实际 %q", g.studioPalette.Peek())
+	}
+	if len(tt.Untracked()) > 0 || len(tt.OwnedWrites()) > 0 {
+		t.Fatalf("响应式绑定不正确，读取 %v，写入 %v", tt.Untracked(), tt.OwnedWrites())
+	}
+}

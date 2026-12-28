@@ -14,6 +14,10 @@ func (e *editor) conflictDetail(base, next *model.AppConfig) string {
 		return label + "\n" + cmp.Or(e.Mask(from), e.T("commonNotSet")) + " → " + cmp.Or(e.Mask(to), e.T("commonNotSet"))
 	}
 	switch {
+	case base.LightweightMode != next.LightweightMode:
+		return pair(e.T("settingsLightweightModeTitle"), strconv.FormatBool(base.LightweightMode), strconv.FormatBool(next.LightweightMode))
+	case base.DeveloperMode != next.DeveloperMode:
+		return pair(e.T("settingsDeveloperBadge"), strconv.FormatBool(base.DeveloperMode), strconv.FormatBool(next.DeveloperMode))
 	case stringValue(base.CustomPricingPath) != stringValue(next.CustomPricingPath):
 		if e.Private {
 			return e.T("settingsDataPricingTitle")
@@ -21,23 +25,6 @@ func (e *editor) conflictDetail(base, next *model.AppConfig) string {
 		return pair(e.T("settingsDataPricingTitle"), stringValue(base.CustomPricingPath), stringValue(next.CustomPricingPath))
 	case base.Language != next.Language:
 		return pair(e.T("settingsLanguage"), languageLabel(base.Language), languageLabel(next.Language))
-	case base.ThemeMode != next.ThemeMode:
-		label := func(mode string) string {
-			switch model.NormalizeThemeMode(mode) {
-			case "system":
-				return e.T("settingsThemeSystem")
-			case "light":
-				return e.T("settingsThemeLight")
-			default:
-				return e.T("settingsThemeDark")
-			}
-		}
-		return pair(e.T("settingsTheme"), label(base.ThemeMode), label(next.ThemeMode))
-	case base.ThemePalette != next.ThemePalette:
-		names := map[string]string{"white": e.T("paletteWhite"), "red": e.T("paletteRed"), "green": e.T("paletteGreen"), "blue": e.T("paletteBlue")}
-		return pair(e.T("settingsThemePalette"), names[palette(base.ThemePalette)], names[palette(next.ThemePalette)])
-	case base.AITitleModel != next.AITitleModel:
-		return pair(e.T("settingsAiTitleModel"), base.AITitleModel, next.AITitleModel)
 	case base.ActivityRetentionDays != next.ActivityRetentionDays:
 		return pair(e.T("settingsActivityRetentionTitle"), strconv.Itoa(base.ActivityRetentionDays), strconv.Itoa(next.ActivityRetentionDays))
 	case base.SessionAutoRefreshSeconds != next.SessionAutoRefreshSeconds:
@@ -56,14 +43,6 @@ func (e *editor) conflictDetail(base, next *model.AppConfig) string {
 	before, after := base.SubagentModelPolicy.RoleRules, next.SubagentModelPolicy.RoleRules
 	if !reflect.DeepEqual(before, after) {
 		return e.ruleDiff(before, after, pair)
-	}
-	for _, rules := range []map[string]model.ModelPricingOverride{base.PricingOverrides, next.PricingOverrides} {
-		for key := range rules {
-			a, b := base.PricingOverrides[key], next.PricingOverrides[key]
-			if !reflect.DeepEqual(a, b) {
-				return pair(e.Mask(modelName(key)), e.priceSummary(a), e.priceSummary(b))
-			}
-		}
 	}
 	return e.T("themeWorkbenchUnsaved")
 }
