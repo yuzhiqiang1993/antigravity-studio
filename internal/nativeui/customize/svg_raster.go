@@ -169,7 +169,6 @@ func parseSVGRasterScene(raw []byte, pixel, animate bool) svgParseResult {
 				if alpha {
 					frame.opacity = parent.opacity
 				}
-				_, frame.clips = svgAttr(t.Attr, "clip-path")
 				if frame.name == "image" && frame.clip != nil {
 					motion.sprite(stack, frame, &res)
 				}
@@ -286,6 +285,7 @@ func enterSVGElement(
 					mapped = f.clip.intersect(mapped)
 				}
 				f.clip = &mapped
+				f.clips = true
 			}
 		}
 	}
@@ -310,6 +310,7 @@ func enterSVGElement(
 				mapped = f.clip.intersect(mapped)
 			}
 			f.clip = &mapped
+			f.clips = true
 		}
 		if vbStr, ok := svgAttr(t.Attr, "viewBox"); ok {
 			if vb, ok := parseSVGViewBox(vbStr); ok {
