@@ -3645,7 +3645,7 @@
     "aboutReleasesDesc": "各バージョンの新機能、改善、修正を確認できます",
     "aboutQuickLinksTitle": "ドキュメントとショートカット",
     "aboutLicenseLabel": "MIT ライセンス",
-    "aboutBuiltWith": "Go · MyGo · React で構築",
+    "aboutBuiltWith": "Go · MyGo Native UI で構築",
     "settingsCommunityQuotaShareTitle": "プラン別クォータ統計を匿名で共有",
     "settingsCommunityQuotaShareDesc": "サイクル終了後、プラン区分と推定使用量のみを送信します。メールアドレス、キー、チャット内容は送信しません。オフにしてもコミュニティの集計を確認できます。",
     "backupPageTitle": "バックアップと同期",

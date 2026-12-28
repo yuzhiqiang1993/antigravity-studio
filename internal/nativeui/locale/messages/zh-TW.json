@@ -3645,7 +3645,7 @@
     "aboutReleasesDesc": "檢視各版本的新功能、最佳化與問題修復",
     "aboutQuickLinksTitle": "文件與常用入口",
     "aboutLicenseLabel": "MIT 開源協議",
-    "aboutBuiltWith": "基於 Go · MyGo · React 構建",
+    "aboutBuiltWith": "基於 Go · MyGo Native UI 構建",
     "settingsCommunityQuotaShareTitle": "匿名共享方案額度統計",
     "settingsCommunityQuotaShareDesc": "週期結束後只上傳方案等級和估算用量，不傳電子郵件位址、金鑰或對話內容。關掉後照樣能看社群彙總。",
     "backupPageTitle": "備份同步",

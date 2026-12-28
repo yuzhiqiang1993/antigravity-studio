@@ -3645,7 +3645,7 @@
     "aboutReleasesDesc": "Consulta novedades, mejoras y correcciones de cada versión",
     "aboutQuickLinksTitle": "Documentación y accesos directos",
     "aboutLicenseLabel": "Licencia MIT",
-    "aboutBuiltWith": "Creado con Go · MyGo · React",
+    "aboutBuiltWith": "Creado con Go · MyGo Native UI",
     "settingsCommunityQuotaShareTitle": "Compartir estadísticas anónimas de cuota",
     "settingsCommunityQuotaShareDesc": "Al terminar cada ciclo, solo se envían el nivel del plan y el uso estimado, sin correos, claves ni conversaciones. Puedes ver las estadísticas de la comunidad aunque lo desactives.",
     "backupPageTitle": "Copias y sincronización",

@@ -3645,7 +3645,7 @@
     "aboutReleasesDesc": "Новые функции, улучшения и исправления в каждой версии",
     "aboutQuickLinksTitle": "Документация и быстрые ссылки",
     "aboutLicenseLabel": "Лицензия MIT",
-    "aboutBuiltWith": "Создано на Go · MyGo · React",
+    "aboutBuiltWith": "Создано на Go · MyGo Native UI",
     "settingsCommunityQuotaShareTitle": "Анонимная статистика квот тарифов",
     "settingsCommunityQuotaShareDesc": "По завершении цикла отправляются только тариф и примерный расход, без адресов почты, ключей и переписок. Сводная статистика сообщества доступна и при отключённой отправке.",
     "backupPageTitle": "Резервные копии и синхронизация",

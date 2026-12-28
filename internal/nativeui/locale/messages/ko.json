@@ -3645,7 +3645,7 @@
     "aboutReleasesDesc": "각 버전의 새 기능, 개선 사항 및 수정 내용을 확인할 수 있습니다",
     "aboutQuickLinksTitle": "문서 및 바로가기",
     "aboutLicenseLabel": "MIT 라이선스",
-    "aboutBuiltWith": "Go · MyGo · React로 제작",
+    "aboutBuiltWith": "Go · MyGo Native UI로 제작",
     "settingsCommunityQuotaShareTitle": "요금제 할당량 통계 익명 공유",
     "settingsCommunityQuotaShareDesc": "주기가 끝나면 요금제 등급과 예상 사용량만 업로드하며 이메일, 키 또는 대화 내용은 전송하지 않습니다. 꺼도 커뮤니티 통계를 확인할 수 있습니다.",
     "backupPageTitle": "백업 및 동기화",
