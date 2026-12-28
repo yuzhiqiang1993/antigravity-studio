@@ -171,7 +171,7 @@ func (f *profileForm) gpuField(preview *ui.Memo[browser.AccountFingerprintProfil
 	}
 	ui.Column().Style(s.Gap(4)).Children(func() {
 		ui.Text(f.T("browserFormFingerprintGPU")).Style(caption, s.FontSize(10.5))
-		ui.SelectNamed(f.gpu, values, func(value string) string {
+		kit.DialogSelect(f.gpu, values, func(value string) string {
 			if value == "" {
 				return fmt.Sprintf("%s (%s)", f.T("browserFormFingerprintAuto"), cmp.Or(preview.Get().WebGLShortName, "-"))
 			}
@@ -185,7 +185,7 @@ func (f *profileForm) gpuField(preview *ui.Memo[browser.AccountFingerprintProfil
 func (f *profileForm) numberField(key string, value *ui.Signal[string], preview *ui.Memo[browser.AccountFingerprintProfile], options []string, unit string) {
 	ui.Column().Style(s.Gap(4)).Children(func() {
 		ui.Text(f.T(key)).Style(caption, s.FontSize(10.5))
-		ui.SelectNamed(value, options, func(n string) string {
+		kit.DialogSelect(value, options, func(n string) string {
 			if n == "" {
 				actual := preview.Get().HardwareConcurrency
 				if value == f.memory {

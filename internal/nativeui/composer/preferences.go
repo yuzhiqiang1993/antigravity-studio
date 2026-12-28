@@ -188,15 +188,13 @@ func (c *controller) modelPicker(labelKey, active string, follow bool, apply fun
 				kit.Icon("chevron-down", 13).Style(s.TextColor(secondary), s.When(sel.Open, s.Rotate(180)), feedback)
 			})
 			sel.Popup(func(panel ui.Element) {
-				panel.Style(card, s.Background(s.Palette.SurfaceHover), s.Radius(12), s.Padding(6, 4), s.Width(236), s.MaxHeight(300),
-					s.Shadow(s.BoxShadow{Y: 16, Blur: 36, Spread: -8, Color: s.RGBA(15, 23, 42, .22)}, s.BoxShadow{Spread: 1, Color: s.RGBA(15, 23, 42, .05)}),
-					s.Origin(1, 0), kit.PopoverMotion())
+				panel.Style(kit.PopupPanelStyle(), s.Width(244), s.MaxHeight(270), s.Origin(1, 0))
 				sel.Items(ids, func(id string, item ui.Element) {
-					item.Label(labels[id]).Style(s.Gap(6), s.MinHeight(30), s.Padding(6, 8), s.Radius(8), s.FontSize(12), s.TextColor(s.Palette.Text), s.Focused(s.Background(s.Palette.SurfacePressed)), s.Checked(s.Background(s.Palette.Accent.Alpha(.10)), s.TextColor(s.Palette.Accent)), feedback).Children(func() {
-						ui.Text(labels[id]).Style(s.Grow(1), s.MinWidth(0))
-						ui.Show(func() bool { return id == selected.Get() }, func() { kit.Icon("check", 12) })
+					item.FocusRing(false).Label(labels[id]).Style(kit.DropdownOptionStyle(), s.MinHeight(32), s.Padding(6, 10), s.FontSize(12.5)).Children(func() {
+						ui.Text(labels[id]).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
+						ui.Show(func() bool { return id == selected.Get() }, func() { kit.Icon("check", 13).Style(s.TextColor(kit.TitleColor), s.NoShrink(true)) })
 					})
-				}).ItemLabel(func(id string) string { return labels[id] }).Scrollbars(false)
+				}).RowHeight(32).ItemLabel(func(id string) string { return labels[id] }).Scrollbars(false)
 			}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4})
 			if missing {
 				ui.Text(c.T("composerHudOptimizeModelUnavailable", "model", c.safeText(active))).Style(s.TextColor(warning), s.FontSize(12))

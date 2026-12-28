@@ -306,7 +306,7 @@ func (v *page) debug(e *entry) {
 		},
 	}, func(d *sheet) {
 		ui.Column().Style(kit.DialogCardStyle).Children(func() {
-			ui.Select(endpoint, endpoints).Label(v.T("accountsDebugApiEndpoint")).Disabled(busy).OnChange(func() { output.Set("") })
+			kit.DialogSelect(endpoint, endpoints, nil).Label(v.T("accountsDebugApiEndpoint")).Disabled(busy).OnChange(func() { output.Set("") })
 			ui.Text(func() string { return v.T(hints[endpoint.Get()]) }).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			ui.Show(func() bool { return endpoint.Get() == "streamGenerateContent" }, func() {
 				options := []string{""}

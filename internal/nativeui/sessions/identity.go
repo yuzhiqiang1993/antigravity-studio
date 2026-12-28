@@ -81,6 +81,7 @@ func (v *screen) menu(m *ui.Menu, e *entry) {
 	if v.Private || v.batch.Peek() || v.editing() {
 		return
 	}
+	m.Style(s.Background(kit.PopupSurface()))
 	pin, handoff := "sessionsTogglePin", "sessionsHandoffToCLI"
 	if e.IsPinned {
 		pin = "sessionsUnpin"
@@ -125,9 +126,11 @@ func (v *screen) rowActions(e *entry, menu func(*ui.Menu), active func() bool) {
 			label := v.T("sessionsActions")
 			show := func() bool { return active() && !v.compact(564) }
 			open := ui.NewSignal(false)
+			opts := dropdown(164)
+			opts.Open = open
 			more := ui.ButtonBase().Style(iconAction, s.Width(24), s.Height(24), s.Radius(6)).Label(label).Tooltip(label).Children(func() {
 				kit.Icon("ellipsis", 14).Style(s.Opacity(.75))
-			}).PopoverMenuButton(menu, ui.PopoverMenuButtonOptions{Open: open, Placement: ui.Placement{Align: s.End}})
+			}).PopoverMenuButton(menu, opts)
 			more.Hidden(func() bool { return !open.Get() && !more.Focused() && show() })
 			ui.Show(func() bool { return !open.Get() && !more.Focused() && show() }, func() { v.dock(e) })
 		})

@@ -42,10 +42,9 @@ func picker(value *ui.Signal[string], label, icon string, ids []string, name fun
 			return name(id)
 		}
 		draw := func(id string, item ui.Element) {
-			item.Label(itemName(id)).Tooltip(name(id)).Style(s.Direction(s.Horizontal), s.MinHeight(30), s.Padding(6, 10), s.Radius(8), s.Align(s.Center), s.Gap(8), s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text), s.Cursor(s.CursorPointer),
-				s.Focused(s.Background(s.Palette.Text.Alpha(.06))), s.Checked(s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(.10))), s.Pressed(s.Opacity(.85)), feedback).Children(func() {
-				kit.Icon("check", 12).Style(s.Opacity(0), s.When(func() bool { return value.Get() == id }, s.Opacity(1)))
+			item.FocusRing(false).Label(itemName(id)).Tooltip(name(id)).Style(kit.DropdownOptionStyle(), s.MinHeight(32), s.Padding(6, 10), s.FontSize(12.5)).Children(func() {
 				ui.Text(itemName(id)).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+				kit.Icon("check", 13).Style(s.TextColor(kit.TitleColor), s.NoShrink(true), s.Opacity(0), s.When(func() bool { return value.Get() == id }, s.Opacity(1)))
 			})
 		}
 		if len(ids) > 50 {
@@ -79,7 +78,5 @@ func picker(value *ui.Signal[string], label, icon string, ids []string, name fun
 }
 
 func menuStyle(panel ui.Element, width, height float32) {
-	panel.Style(s.Width(width), s.MaxHeight(height), s.Padding(6, 4), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Background(func() s.Color { return kit.Colors().High }), s.Shadow(s.BoxShadow{Y: 16, Blur: 36, Spread: -8, Color: s.RGBA(15, 23, 42, .22)}, s.BoxShadow{Spread: 1, Color: s.RGBA(15, 23, 42, .05)}),
-		s.Origin(1, 0), kit.PopoverMotion())
+	panel.Style(kit.PopupPanelStyle(), s.Width(width), s.MaxHeight(height), s.Origin(1, 0))
 }

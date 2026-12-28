@@ -246,7 +246,12 @@ func (v *screen) quickFilter() {
 }
 
 func dropdown(width int) ui.PopoverMenuButtonOptions {
-	return ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: s.End}, Panel: s.Of(s.MinWidth(width), s.Padding(4), s.Radius(12)), Item: s.Of(s.Padding(7, 10), s.Radius(6), s.FontSize(12))}
+	return ui.PopoverMenuButtonOptions{
+		Placement: ui.Placement{Align: s.End, Offset: 4},
+		Panel: s.Of(s.MinWidth(width), s.Padding(5), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.85)),
+			s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Spread: -6, Color: s.RGBA(15, 23, 42, .20)}, s.BoxShadow{Y: 2, Blur: 8, Spread: -2, Color: s.RGBA(15, 23, 42, .06)})),
+		Item: s.Of(s.Padding(7, 10), s.Radius(8), s.FontSize(12.5)),
+	}
 }
 
 func (v *screen) sortButton() {
@@ -256,6 +261,7 @@ func (v *screen) sortButton() {
 		ui.Text(func() string { return v.T(v.order.Get()) }).Style(s.SingleLine(true))
 		kit.Icon("chevron-down", 12).Style(s.Opacity(.7))
 	}).PopoverMenuButton(func(m *ui.Menu) {
+		m.Style(s.Background(kit.PopupSurface()))
 		if !ui.Current().Preferences().ReduceMotion {
 			m.Style(menuEnter)
 		}
@@ -315,6 +321,7 @@ func (v *screen) refreshControls() {
 			})
 			kit.Icon("chevron-down", 11).Style(s.Opacity(.7))
 		}).PopoverMenuButton(func(m *ui.Menu) {
+			m.Style(s.Background(kit.PopupSurface()))
 			if !ui.Current().Preferences().ReduceMotion {
 				m.Style(menuEnter)
 			}

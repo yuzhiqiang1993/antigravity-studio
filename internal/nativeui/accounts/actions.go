@@ -154,7 +154,7 @@ func (v *page) editTags(e *entry) {
 			ui.TokenField(tags, func() []string { return v.data.Get().tags }).Query(query).Label(v.T("accountsCurrentTagsLabel")).Placeholder(v.T("accountsQuickAddTagPlaceholder"))
 			ui.Show(func() bool { return len(v.data.Get().tags) > 0 }, func() {
 				kit.Muted(v.T("accountsAvailableTagsLabel"))
-				ui.MultiSelect(tags, func() []string { return v.data.Get().tags }).Label(v.T("accountsTagFilter"))
+				kit.DialogMultiSelect(tags, func() []string { return v.data.Get().tags }, v.T("accountsTagFilter")).Label(v.T("accountsTagFilter")).Style(s.Width(s.Fill))
 			})
 		})
 		ui.Column().Style(kit.DialogCardStyle).Children(func() {

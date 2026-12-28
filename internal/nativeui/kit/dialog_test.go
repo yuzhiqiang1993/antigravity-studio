@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -79,5 +80,34 @@ func TestDialogSelectionAndDismissal(t *testing.T) {
 	tt.Advance(time.Second)
 	if depth.Peek() != 0 || open.Peek() || tt.Animating() || len(tt.OwnedWrites())+len(tt.Untracked()) != 0 {
 		t.Fatalf("弹窗未正确退出 depth=%d writes=%v reads=%v", depth.Peek(), tt.OwnedWrites(), tt.Untracked())
+	}
+}
+
+func TestDialogMultiSelectToggleAndFocus(t *testing.T) {
+	selected := ui.NewSignalFunc([]string{"alpha"}, slices.Equal[[]string])
+	options := []string{"alpha", "beta", "gamma"}
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20)).Children(func() {
+			DialogMultiSelect(selected, options, "Pick tags").Label("Tags").Style(s.Width(240))
+		})
+	}, 600, 400)
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.Click("Tags"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	if err := tt.Click("beta"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	got := selected.Peek()
+	if len(got) != 2 || got[0] != "alpha" || got[1] != "beta" {
+		t.Fatalf("多选未按预期更新，实际 %v", got)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(250 * time.Millisecond)
+	if !tt.Focused("Tags") || len(tt.Untracked())+len(tt.OwnedWrites()) != 0 {
+		t.Fatalf("关闭多选后焦点未归还或存在响应式漏绑 writes=%v reads=%v", tt.OwnedWrites(), tt.Untracked())
 	}
 }

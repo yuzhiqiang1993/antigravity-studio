@@ -238,7 +238,7 @@ func choice(title string, selected *ui.Signal[string], presets []int, suffix str
 	}
 	return ui.Row().Style(line).Children(func() {
 		ui.Text(title).Style(flexText, s.FontSize(12), s.TextColor(secondary)).TooltipTruncated()
-		ui.SelectNamed(selected, values, func(base string) string { return base + suffix }).Label(title).Style(field, s.MinWidth(58), s.When(suffix == "s",
+		kit.DialogSelect(selected, values, func(base string) string { return base + suffix }).Label(title).Style(field, s.MinWidth(58), s.When(suffix == "s",
 			s.MinWidth(68)), s.Padding(0, 10), s.FontWeight(s.Semibold), s.NoShrink(true), s.TextColor(func() s.Color {
 			if suffix == "%" {
 				return kit.TitleColor()

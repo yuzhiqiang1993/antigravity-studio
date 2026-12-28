@@ -108,7 +108,7 @@ func menuOptions(minWidth int, right bool) ui.PopoverMenuButtonOptions {
 }
 
 func menuStyle(m *ui.Menu) {
-	m.Style(s.Background(kit.Colors().High))
+	m.Style(s.Background(kit.PopupSurface()))
 	if !ui.Current().Preferences().ReduceMotion {
 		m.Style(s.Enter(s.Scale(.97), s.Opacity(0)), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(0, 0, .58, 1)}}))
 	}

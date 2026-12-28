@@ -226,7 +226,7 @@ func (d *sheet) jobForm(screen bool, results *ui.Signal[bool], accountID string)
 			}
 		})
 		ui.Text(d.T("claudeScreeningModelsTitle"))
-		ui.MultiSelect(models, options).Label(d.T("claudeScreeningModelsTitle"))
+		kit.DialogMultiSelect(models, options, d.T("claudeScreeningModelsTitle")).Label(d.T("claudeScreeningModelsTitle")).Style(s.Width(s.Fill))
 	} else {
 		f = d.wakeOptions()
 	}

@@ -121,24 +121,26 @@ func (d *dashboard) intervalMenu() {
 		arrow(open)
 	})
 	ui.Popover(chip, open, func(panel ui.Element) {
-		panel.Style(kit.PopoverMotion(), s.MinWidth(130), s.Padding(6), s.Gap(2), s.Radius(12))
+		panel.Style(kit.PopupPanelStyle(), s.MinWidth(136), s.Gap(2))
+		checkedBg, checkedInk := kit.Colors().Container.Alpha(.70), kit.TitleColor()
 		for _, n := range []string{"0", "5", "10", "30", "60"} {
+			picked := d.interval.Peek() == n
 			action(name(n), func() {
 				d.interval.Set(n)
 				open.Set(false)
 				if n != "0" {
 					d.load(true)
 				}
-			}).Style(s.Height(30), s.Justify(s.Start), s.FontSize(12), s.TextColor(s.Palette.Text), s.When(d.interval.Peek() == n,
-				s.Background(s.Palette.Accent.Alpha(.10)), s.TextColor(s.Palette.Accent))).Children(func() {
+			}).Style(s.Height(32), s.Padding(0, 10), s.Justify(s.Start), s.FontSize(12.5), s.TextColor(s.Palette.Text),
+				s.When(picked, s.Background(checkedBg), s.TextColor(checkedInk), s.FontWeight(s.Semibold))).Children(func() {
 				ui.Text(name(n))
 				kit.Spacer()
-				if d.interval.Peek() == n {
+				if picked {
 					kit.Icon("check", 14)
 				}
 			})
 		}
-	}, ui.Placement{Align: s.End})
+	}, ui.Placement{Align: s.End, Offset: 4})
 }
 
 func (d *dashboard) filterTrigger(kind, all, hint string) {
@@ -248,7 +250,7 @@ func (d *dashboard) filterDialog(kind string, panel ui.Element, open *ui.Signal[
 	if kind == "source" {
 		title, width, height = d.T("usageFilterSourceTooltip"), 290, 190
 	}
-	panel.Label(title).Style(kit.PopoverMotion(), s.Width(width), s.MaxWidth(s.Percent(95)), s.Height(height), s.MaxHeight(s.Percent(85)), s.Padding(8), s.Gap(6), s.FontSize(12), s.Radius(12))
+	panel.Label(title).Style(kit.PopupPanelStyle(), s.Width(width), s.MaxWidth(s.Percent(95)), s.Height(height), s.MaxHeight(s.Percent(85)), s.Padding(8), s.Gap(6), s.FontSize(12))
 	options := d.options(kind)
 	if kind == "model" {
 		panel.Style(s.Height(min(height, 146+max(1, len(options))*32)))
