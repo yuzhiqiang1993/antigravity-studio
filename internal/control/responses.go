@@ -28,6 +28,7 @@ type controlResponse interface {
 		accountTagsResponse | accountCleanResponse | hostLaunchPreviewResponse | modelsSyncResponse |
 		pricingResponse | networkStatusResponse | gatewayPortResponse | nodeCheckControlResponse |
 		syncStatusResponse | syncTargetTestResponse | syncExecuteResponse |
+		syncArchiveExportResponse | syncArchiveInspectResponse | syncArchiveImportResponse |
 		quotaValueControlResponse | latencyControlResponse |
 		sessionSubagentsResponse | sessionTitlesResponse | sessionMoveResponse | sessionDeleteResponse | workspaceImportResponse |
 		announcementsControlResponse | updateControlResponse | activityClearResponse | systemPerfResponse |

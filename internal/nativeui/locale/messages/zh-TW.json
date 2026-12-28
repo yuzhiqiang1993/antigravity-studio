@@ -4572,7 +4572,27 @@
     "settingsGlobalShortcutReasonNoTray": "目前環境無法使用系統匣，無法啟用系統匣面板快捷鍵。",
     "settingsGlobalShortcutReasonPortalDenied": "桌面環境未授權此快捷鍵，請在系統確認視窗或系統快捷鍵設定中啟用。",
     "settingsGlobalShortcutReasonPortalDesktopEntry": "Wayland 全域快捷鍵需要已安裝應用程式桌面項目（.desktop）。",
-    "settingsGlobalShortcutReasonUnsupported": "目前 Linux 桌面不支援 GlobalShortcuts Portal，可在系統快捷鍵中綁定執行 \"antigravity-studio\" 來叫出視窗。"
+    "settingsGlobalShortcutReasonUnsupported": "目前 Linux 桌面不支援 GlobalShortcuts Portal，可在系統快捷鍵中綁定執行 \"antigravity-studio\" 來叫出視窗。",
+    "backupSyncCredsToggle": "包含帳號憑證 (RT)",
+    "backupSyncCredsTooltip": "預設開啟，隨帳號備份並還原 OAuth Refresh Token；關閉後僅同步備註、標籤與代理等中繼資訊，不匯出或覆蓋 RT。",
+    "backupScopePasswordBookTitle": "帳號密碼本",
+    "backupScopePasswordBookSub": "$total 筆記錄 · 密碼與 2FA 金鑰",
+    "backupScopePasswordBookLocked": "已設主密碼 · 操作時輸入解鎖",
+    "backupPasswordSecretsToggle": "包含登入密碼與 2FA 金鑰",
+    "backupPasswordSecretsTooltip": "預設開啟；關閉後僅備份電子郵件、備援資訊、備註與標籤，合併還原時保留本機既有登入密碼與 2FA。",
+    "backupScopeBrowserProfilesTitle": "瀏覽器設定（完整）",
+    "backupScopeBrowserProfilesSub": "$total 個獨立環境 · 含未綁定環境與啟動網址",
+    "backupBrowserProfilesHint": "備份全部獨立瀏覽器環境（含未綁定環境）、帳號綁定、預設目標與預設啟動網址。瀏覽器快取、Cookie 與額外啟動參數留在本機。",
+    "backupBookMasterLabel": "密碼本主密碼",
+    "backupBookMasterPlaceholder": "輸入目前密碼本主密碼以解鎖讀取或合併寫入",
+    "backupPasswordBookCount": "密碼本 $count 筆",
+    "backupBrowserProfilesCount": "$count 個瀏覽器環境",
+    "backupImportIncludeCreds": "同時還原帳號憑證 (RT)",
+    "backupImportPasswordBookLabel": "帳號密碼本（共 $count 筆 · 新增 $added，更新 $updated）",
+    "backupImportIncludePasswordSecrets": "同時還原登入密碼與 2FA 金鑰",
+    "backupImportBrowserProfilesLabel": "還原完整瀏覽器設定（$count 個獨立環境）",
+    "backupConfirmPasswordBookRow": "帳號密碼本",
+    "backupConfirmBrowserProfilesRow": "瀏覽器設定（完整）"
   },
   "plurals": {}
 }

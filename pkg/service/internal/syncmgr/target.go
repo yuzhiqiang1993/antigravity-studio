@@ -2,6 +2,7 @@ package syncmgr
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -221,7 +222,7 @@ func (s *Coordinator) ExecuteSync(req model.SyncExecuteRequest, expected *Previe
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if !req.Scope.Accounts && !req.Scope.BYOK {
+	if !req.Scope.HasAnySelection() {
 		return model.SyncExecuteResult{}, errors.New("请至少勾选一项要同步的内容")
 	}
 	backend, cfg, sec, err := s.openConfiguredBackend()
@@ -239,6 +240,9 @@ func (s *Coordinator) ExecuteSync(req model.SyncExecuteRequest, expected *Previe
 	}
 	if expected != nil && *expected != *current {
 		return model.SyncExecuteResult{}, errPreviewChanged
+	}
+	if req.Scope.PasswordBook && plan.Preview.PasswordBook.LocalLocked {
+		return model.SyncExecuteResult{}, errors.New("本机密码本已启用主密码保护，请提供密码本主密码后再同步")
 	}
 	if plan.Preview.BrowserConflicts > 0 {
 		return model.SyncExecuteResult{}, errors.New("两端的浏览器配置都改过，请先选择保留哪一端")
@@ -258,34 +262,9 @@ func (s *Coordinator) ExecuteSync(req model.SyncExecuteRequest, expected *Previe
 		cipher = newCipher
 	}
 
-	var backupDir string
-	applyAccounts := req.Scope.Accounts && (len(plan.LocalAccountsUpsert) > 0 || len(plan.LocalAccountsDelete) > 0 ||
-		plan.ShouldApplyLocalMeta || len(plan.LocalBrowsers) > 0 || len(plan.NextLocalState.PendingBrowserUnbindIDs) > 0)
-	if applyAccounts || plan.BYOKApplyToLocal != nil {
-		if backupDir, err = s.createPreSyncBackup(); err != nil {
-			return model.SyncExecuteResult{}, err
-		}
-	}
-
-	var mergeRes store.AccountSyncMergeResult
-	if applyAccounts {
-		mergeRes, err = s.applySyncedAccountsToLocal(
-			plan.LocalAccountsUpsert,
-			plan.LocalAccountsDelete,
-			req.Scope.IncludeAccountProxy,
-			plan.MergedCustomTags,
-			plan.MergedSuppressed,
-			browserRestore{items: plan.LocalBrowsers, pending: plan.NextLocalState.PendingBrowserUnbindIDs},
-		)
-		if err != nil {
-			return model.SyncExecuteResult{}, fmt.Errorf("本机同步未完成: %w", err)
-		}
-		plan.NextLocalState.PendingBrowserUnbindIDs = nil
-	}
-	if req.Scope.BYOK && plan.BYOKApplyToLocal != nil {
-		if err := s.applySyncedBYOKToLocal(*plan.BYOKApplyToLocal); err != nil {
-			return model.SyncExecuteResult{}, fmt.Errorf("合入本机 BYOK 配置失败: %w", err)
-		}
+	mergeRes, pbAdded, pbUpdated, backupDir, err := s.applySyncPlanToLocal(ctx, req, plan)
+	if err != nil {
+		return model.SyncExecuteResult{}, err
 	}
 
 	now := time.Now().UnixMilli()
@@ -306,16 +285,66 @@ func (s *Coordinator) ExecuteSync(req model.SyncExecuteRequest, expected *Previe
 		return model.SyncExecuteResult{}, err
 	}
 	return model.SyncExecuteResult{
-		SyncedAt:        now,
-		AccountsAdded:   mergeRes.Added,
-		AccountsUpdated: mergeRes.Updated,
-		AccountsDeleted: mergeRes.Deleted,
-		AccountsPushed:  pushed,
-		BYOKAction:      plan.Preview.BYOK.Action,
-		BackupDir:       backupDir,
-		Warnings:        plan.Preview.Warnings,
-		Status:          status,
+		SyncedAt:            now,
+		AccountsAdded:       mergeRes.Added,
+		AccountsUpdated:     mergeRes.Updated,
+		AccountsDeleted:     mergeRes.Deleted,
+		AccountsPushed:      pushed,
+		PasswordBookAdded:   pbAdded,
+		PasswordBookUpdated: pbUpdated,
+		PasswordBookAction:  plan.Preview.PasswordBook.Action,
+		BrowserBundleAction: plan.Preview.BrowserBundle.Action,
+		BYOKAction:          plan.Preview.BYOK.Action,
+		BackupDir:           backupDir,
+		Warnings:            plan.Preview.Warnings,
+		Status:              status,
 	}, nil
+}
+
+func (s *Coordinator) applySyncPlanToLocal(
+	ctx context.Context,
+	req model.SyncExecuteRequest,
+	plan *syncvault.SyncPlan,
+) (mergeRes store.AccountSyncMergeResult, pbAdded, pbUpdated int, backupDir string, err error) {
+	applyAccounts := req.Scope.Accounts && (len(plan.LocalAccountsUpsert) > 0 || len(plan.LocalAccountsDelete) > 0 ||
+		plan.ShouldApplyLocalMeta || len(plan.LocalBrowsers) > 0 || len(plan.NextLocalState.PendingBrowserUnbindIDs) > 0)
+	if applyAccounts || plan.BYOKApplyToLocal != nil || plan.BrowserBundleApplyToLocal != nil || len(plan.PasswordBookApplyToLocal) > 0 {
+		if backupDir, err = s.createPreSyncBackup(); err != nil {
+			return store.AccountSyncMergeResult{}, 0, 0, "", err
+		}
+	}
+	if applyAccounts {
+		mergeRes, err = s.applySyncedAccountsToLocal(
+			plan.LocalAccountsUpsert,
+			plan.LocalAccountsDelete,
+			req.Scope.IncludesAccountCredentials(),
+			req.Scope.IncludeAccountProxy,
+			plan.MergedCustomTags,
+			plan.MergedSuppressed,
+			browserRestore{items: plan.LocalBrowsers, pending: plan.NextLocalState.PendingBrowserUnbindIDs},
+		)
+		if err != nil {
+			return store.AccountSyncMergeResult{}, 0, 0, backupDir, fmt.Errorf("本机同步未完成: %w", err)
+		}
+		plan.NextLocalState.PendingBrowserUnbindIDs = nil
+	}
+	if req.Scope.BrowserProfiles && plan.BrowserBundleApplyToLocal != nil {
+		if _, err := s.applyBrowserBundleToLocal(*plan.BrowserBundleApplyToLocal); err != nil {
+			return mergeRes, 0, 0, backupDir, fmt.Errorf("合入本机浏览器配置失败: %w", err)
+		}
+	}
+	if req.Scope.PasswordBook && len(plan.PasswordBookApplyToLocal) > 0 {
+		pbAdded, pbUpdated, err = s.applyPasswordBookToLocal(ctx, req.PasswordBookMaster, plan.PasswordBookApplyToLocal, req.Scope.IncludesPasswordSecrets())
+		if err != nil {
+			return mergeRes, 0, 0, backupDir, fmt.Errorf("合入本机密码本失败: %w", err)
+		}
+	}
+	if req.Scope.BYOK && plan.BYOKApplyToLocal != nil {
+		if err := s.applySyncedBYOKToLocal(*plan.BYOKApplyToLocal); err != nil {
+			return mergeRes, pbAdded, pbUpdated, backupDir, fmt.Errorf("合入本机 BYOK 配置失败: %w", err)
+		}
+	}
+	return mergeRes, pbAdded, pbUpdated, backupDir, nil
 }
 
 // persistOutcome 仅在远端提交成功后写入本机游标，并区分每个可能失败的本地步骤。

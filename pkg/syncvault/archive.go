@@ -18,15 +18,17 @@ const archiveObjectKey = "archive/bundle.json.gz"
 
 // ArchivePayload 是离线加密备份文件 (.agysync) 内部明文结构。
 type ArchivePayload struct {
-	FormatVersion            int                   `json:"format_version"`
-	CreatedAt                int64                 `json:"created_at"`
-	SourceMachine            string                `json:"source_machine,omitempty"`
-	Scope                    model.SyncScopeConfig `json:"scope"`
-	Accounts                 []AccountShard        `json:"accounts,omitempty"`
-	Tombstones               []TombstoneRecord     `json:"tombstones,omitempty"`
-	CustomTags               []string              `json:"custom_tags,omitempty"`
-	SuppressedHostSyncEmails []string              `json:"suppressed_host_sync_emails,omitempty"`
-	BYOK                     *BYOKPayload          `json:"byok,omitempty"`
+	FormatVersion            int                             `json:"format_version"`
+	CreatedAt                int64                           `json:"created_at"`
+	SourceMachine            string                          `json:"source_machine,omitempty"`
+	Scope                    model.SyncScopeConfig           `json:"scope"`
+	Accounts                 []AccountShard                  `json:"accounts,omitempty"`
+	Tombstones               []TombstoneRecord               `json:"tombstones,omitempty"`
+	CustomTags               []string                        `json:"custom_tags,omitempty"`
+	SuppressedHostSyncEmails []string                        `json:"suppressed_host_sync_emails,omitempty"`
+	PasswordBook             []model.PasswordBookBackupEntry `json:"password_book,omitempty"`
+	BrowserBundle            *BrowserBundlePayload           `json:"browser_bundle,omitempty"`
+	BYOK                     *BYOKPayload                    `json:"byok,omitempty"`
 }
 
 // EncryptedArchive 是落盘的 .agysync 单文件 JSON 容器（支持端到端加密或明文 JSON 两种模式）。
@@ -186,55 +188,125 @@ func PreviewEncryptedArchiveImport(
 	localCfg model.AppConfig,
 	includeProxy bool,
 ) model.EncryptedBackupInspectResult {
+	return PreviewEncryptedArchiveImportWithExtras(filePath, sizeBytes, payload, localAccounts, localCfg, includeProxy, nil, false)
+}
+
+// PreviewEncryptedArchiveImportWithExtras 在离线备份预览中一并计算密码本与完整浏览器配置包差异。
+func PreviewEncryptedArchiveImportWithExtras(
+	filePath string,
+	sizeBytes int64,
+	payload *ArchivePayload,
+	localAccounts []model.AccountInfo,
+	localCfg model.AppConfig,
+	includeProxy bool,
+	localPasswordBook []model.PasswordBookBackupEntry,
+	localPasswordBookLocked bool,
+) model.EncryptedBackupInspectResult {
 	res := model.EncryptedBackupInspectResult{
-		FilePath:      filePath,
-		FormatVersion: payload.FormatVersion,
-		CreatedAt:     payload.CreatedAt,
-		SourceMachine: payload.SourceMachine,
-		SizeBytes:     sizeBytes,
-		HasAccounts:   payload.Scope.Accounts && (len(payload.Accounts) > 0 || len(payload.Tombstones) > 0),
-		HasBYOK:       payload.Scope.BYOK && payload.BYOK != nil,
-		Accounts:      []model.SyncAccountDiffItem{},
-		Warnings:      []string{},
+		FilePath:                filePath,
+		FormatVersion:           payload.FormatVersion,
+		CreatedAt:               payload.CreatedAt,
+		SourceMachine:           payload.SourceMachine,
+		SizeBytes:               sizeBytes,
+		HasAccounts:             payload.Scope.Accounts && (len(payload.Accounts) > 0 || len(payload.Tombstones) > 0),
+		HasAccountCredentials:   archiveHasAccountCredentials(payload.Accounts),
+		HasBYOK:                 payload.Scope.BYOK && payload.BYOK != nil,
+		LocalPasswordBookLocked: localPasswordBookLocked,
+		Accounts:                []model.SyncAccountDiffItem{},
+		Warnings:                []string{},
 	}
 
 	localByKey := make(map[string]AccountShard, len(localAccounts))
 	for _, acc := range localAccounts {
-		if shard, ok := ExtractAccountShard(acc, includeProxy, 0, ""); ok {
+		if shard, ok := ExtractAccountShardWithOptions(acc, includeProxy, res.HasAccountCredentials, 0, ""); ok {
 			if payload.Scope.IncludeAccountBrowser {
 				shard.Browser = ExtractAccountBrowser(localCfg.ExternalBrowser, acc.ID)
 			}
 			localByKey[shard.AccountKey] = shard
 		}
 	}
+	previewArchiveAccounts(&res, payload, localByKey, includeProxy, localCfg.Language)
+	previewArchiveBrowsers(&res, payload, localByKey, localCfg.ExternalBrowser, localCfg.Language)
+	previewArchiveExtras(&res, payload, localPasswordBook)
+	sortAccountDiffs(res.Accounts)
+	res.BYOK = buildArchiveBYOKPreview(payload, localCfg, localAccounts)
+	return res
+}
+
+func archiveHasAccountCredentials(accounts []AccountShard) bool {
+	for _, a := range accounts {
+		if strings.TrimSpace(a.RefreshToken) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func previewArchiveAccounts(
+	res *model.EncryptedBackupInspectResult,
+	payload *ArchivePayload,
+	localByKey map[string]AccountShard,
+	includeProxy bool,
+	language string,
+) {
 	for _, shard := range payload.Accounts {
 		key := AccountKeyForEmail(shard.Email)
 		shard.AccountKey = key
 		localShard, exists := localByKey[key]
 		if !exists {
-			res.Accounts = append(res.Accounts, makeDiffItem(shard, model.SyncActionAddLocal, msgArchiveAdd.Text(localCfg.Language), 0, shard.UpdatedAt, false))
+			if strings.TrimSpace(shard.RefreshToken) == "" {
+				res.Accounts = append(res.Accounts, makeDiffItem(shard, model.SyncActionSkipped, msgChangeMetadata.Text(language), 0, shard.UpdatedAt, false))
+				continue
+			}
+			res.Accounts = append(res.Accounts, makeDiffItem(shard, model.SyncActionAddLocal, msgArchiveAdd.Text(language), 0, shard.UpdatedAt, false))
 			res.AccountsAdded++
 			continue
 		}
 		if AccountContentHash(localShard, includeProxy) == AccountContentHash(shard, includeProxy) {
-			res.Accounts = append(res.Accounts, makeDiffItem(shard, model.SyncActionUpToDate, msgArchiveSame.Text(localCfg.Language), 0, shard.UpdatedAt, false))
+			res.Accounts = append(res.Accounts, makeDiffItem(shard, model.SyncActionUpToDate, msgArchiveSame.Text(language), 0, shard.UpdatedAt, false))
 			res.AccountsUnchanged++
 			continue
 		}
-		credChanged := strings.TrimSpace(localShard.RefreshToken) != strings.TrimSpace(shard.RefreshToken)
-		res.Accounts = append(res.Accounts, makeDiffItem(shard, model.SyncActionUpdateLocal, describeAccountChange(localShard, shard, includeProxy, localCfg.Language), 0, shard.UpdatedAt, credChanged))
+		credChanged := strings.TrimSpace(shard.RefreshToken) != "" && strings.TrimSpace(localShard.RefreshToken) != strings.TrimSpace(shard.RefreshToken)
+		res.Accounts = append(res.Accounts, makeDiffItem(shard, model.SyncActionUpdateLocal, describeAccountChange(localShard, shard, includeProxy, language), 0, shard.UpdatedAt, credChanged))
 		res.AccountsUpdated++
 	}
 	for _, tomb := range payload.Tombstones {
 		key := AccountKeyForEmail(tomb.Email)
 		if localShard, exists := localByKey[key]; exists {
-			res.Accounts = append(res.Accounts, makeDiffItem(localShard, model.SyncActionDeleteLocal, msgArchiveRemoval.Text(localCfg.Language), 0, tomb.DeletedAt, false))
+			res.Accounts = append(res.Accounts, makeDiffItem(localShard, model.SyncActionDeleteLocal, msgArchiveRemoval.Text(language), 0, tomb.DeletedAt, false))
 			res.AccountsTombstoned++
 		}
 	}
-	previewArchiveBrowsers(&res, payload, localByKey, localCfg.ExternalBrowser, localCfg.Language)
-	sortAccountDiffs(res.Accounts)
+}
 
+func previewArchiveExtras(res *model.EncryptedBackupInspectResult, payload *ArchivePayload, localPasswordBook []model.PasswordBookBackupEntry) {
+	if len(payload.PasswordBook) > 0 {
+		clean := SanitizePasswordBookEntries(payload.PasswordBook, true)
+		res.HasPasswordBook = len(clean) > 0
+		res.PasswordBookCount = len(clean)
+		res.HasPasswordSecrets = HasPasswordBookSecrets(clean)
+		if !res.LocalPasswordBookLocked {
+			res.PasswordBookAdded, res.PasswordBookUpdated, res.PasswordBookUnchanged = PreviewPasswordBookMerge(localPasswordBook, clean, res.HasPasswordSecrets)
+		} else {
+			res.PasswordBookAdded = len(clean)
+		}
+	}
+	if payload.BrowserBundle != nil && !IsEmptyBrowserBundle(*payload.BrowserBundle) {
+		if err := ValidateBrowserBundle(*payload.BrowserBundle); err != nil {
+			res.Warnings = append(res.Warnings, err.Error())
+		} else {
+			res.HasBrowserBundle = true
+			res.BrowserProfileCount = len(payload.BrowserBundle.ManagedProfiles)
+			res.BrowserLaunchURLCount = len(payload.BrowserBundle.LaunchURLs)
+			if res.BrowserCount == 0 {
+				res.BrowserCount = len(payload.BrowserBundle.AccountBindings)
+			}
+		}
+	}
+}
+
+func buildArchiveBYOKPreview(payload *ArchivePayload, localCfg model.AppConfig, localAccounts []model.AccountInfo) model.SyncBYOKPreview {
 	localBYOK, skippedCreds := ExtractBYOKPayload(localCfg, localAccounts)
 	byokPreview := model.SyncBYOKPreview{
 		ProvidersLocal:          len(localBYOK.Providers),
@@ -261,6 +333,5 @@ func PreviewEncryptedArchiveImport(
 		byokPreview.Action = model.SyncActionSkipped
 		byokPreview.Summary = msgArchiveBYOKMissing.Text(localCfg.Language)
 	}
-	res.BYOK = byokPreview
-	return res
+	return byokPreview
 }

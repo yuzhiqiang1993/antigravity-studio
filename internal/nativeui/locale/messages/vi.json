@@ -4572,7 +4572,27 @@
     "settingsGlobalShortcutReasonNoTray": "Khay hệ thống không khả dụng trong môi trường này.",
     "settingsGlobalShortcutReasonPortalDenied": "Môi trường desktop không cấp quyền phím tắt này; hãy xác nhận hoặc gán trong cài đặt hệ thống.",
     "settingsGlobalShortcutReasonPortalDesktopEntry": "Phím tắt toàn cục trên Wayland yêu cầu đã cài tệp .desktop của ứng dụng.",
-    "settingsGlobalShortcutReasonUnsupported": "Desktop Linux này không có cổng GlobalShortcuts. Hãy gán phím tắt hệ thống chạy lệnh \"antigravity-studio\"."
+    "settingsGlobalShortcutReasonUnsupported": "Desktop Linux này không có cổng GlobalShortcuts. Hãy gán phím tắt hệ thống chạy lệnh \"antigravity-studio\".",
+    "backupSyncCredsToggle": "Bao gồm thông tin xác thực (RT)",
+    "backupSyncCredsTooltip": "Mặc định bật để sao lưu và khôi phục OAuth Refresh Token. Tắt để chỉ đồng bộ siêu dữ liệu mà không xuất hay ghi đè RT.",
+    "backupScopePasswordBookTitle": "Sổ mật khẩu",
+    "backupScopePasswordBookSub": "$total mục · mật khẩu & khóa 2FA",
+    "backupScopePasswordBookLocked": "Đã đặt mật khẩu chính · mở khóa khi dùng",
+    "backupPasswordSecretsToggle": "Bao gồm mật khẩu đăng nhập & bí mật 2FA",
+    "backupPasswordSecretsTooltip": "Mặc định bật. Tắt để chỉ sao lưu email, thông tin khôi phục, ghi chú và thẻ, giữ nguyên mật khẩu và 2FA cục bộ khi gộp.",
+    "backupScopeBrowserProfilesTitle": "Cấu hình trình duyệt (Đầy đủ)",
+    "backupScopeBrowserProfilesSub": "$total hồ sơ · gồm hồ sơ chưa gắn & URL khởi động",
+    "backupBrowserProfilesHint": "Sao lưu toàn bộ hồ sơ trình duyệt quản lý (kể cả chưa gắn), liên kết tài khoản, mục tiêu mặc định và URL khởi động. Bộ nhớ đệm, cookie và tham số phụ ở lại máy.",
+    "backupBookMasterLabel": "Mật khẩu chính sổ mật khẩu",
+    "backupBookMasterPlaceholder": "Nhập mật khẩu chính để mở khóa hoặc gộp dữ liệu",
+    "backupPasswordBookCount": "$count mục sổ mật khẩu",
+    "backupBrowserProfilesCount": "$count hồ sơ trình duyệt",
+    "backupImportIncludeCreds": "Khôi phục cả thông tin xác thực (RT)",
+    "backupImportPasswordBookLabel": "Sổ mật khẩu ($count mục · thêm $added, cập nhật $updated)",
+    "backupImportIncludePasswordSecrets": "Khôi phục cả mật khẩu đăng nhập & bí mật 2FA",
+    "backupImportBrowserProfilesLabel": "Khôi phục đầy đủ cấu hình trình duyệt ($count hồ sơ)",
+    "backupConfirmPasswordBookRow": "Sổ mật khẩu",
+    "backupConfirmBrowserProfilesRow": "Cấu hình trình duyệt (Đầy đủ)"
   },
   "plurals": {}
 }

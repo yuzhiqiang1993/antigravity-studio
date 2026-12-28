@@ -79,28 +79,28 @@ var (
 	}
 
 	msgSyncTitle = model.LocalizedMessage{
-		"zh-CN": "配置加密备份与云同步",
-		"en-US": "Set up encrypted backup sync",
-		"zh-TW": "設定加密備份與雲端同步",
-		"ja":    "暗号化バックアップと同期を設定",
-		"ko":    "암호화 백업 및 동기화 설정",
-		"es":    "Configurar copia y sincronización cifrada",
-		"pt-BR": "Configurar backup e sincronização criptografada",
-		"id":    "Atur cadangan & sinkronisasi terenkripsi",
-		"vi":    "Thiết lập sao lưu & đồng bộ mã hóa",
-		"ru":    "Настроить шифрованную синхронизацию",
+		"zh-CN": "备份、恢复与云同步迁移",
+		"en-US": "Backup, restore & cloud sync",
+		"zh-TW": "備份、還原與雲端同步遷移",
+		"ja":    "バックアップ・復元・クラウド同期",
+		"ko":    "백업, 복원 및 클라우드 동기화",
+		"es":    "Copia, restauración y sincronización",
+		"pt-BR": "Backup, restauração e sincronização",
+		"id":    "Cadangan, pemulihan & sinkronisasi",
+		"vi":    "Sao lưu, khôi phục & đồng bộ đám mây",
+		"ru":    "Резервное копирование, восстановление и синхронизация",
 	}
 	msgSyncPrompt = model.LocalizedMessage{
-		"zh-CN": "运行 `studioctl sync status --json` 查看当前同步目标与范围。配置存储前不要在聊天中索取密钥或口令；执行同步、明文模式或换口令前先预览差异并等我确认。",
-		"en-US": "Run `studioctl sync status --json` to check the current sync target and scope. Never ask for secrets or passphrases in chat; preview differences and ask for confirmation before syncing, disabling encryption, or rotating passphrases.",
-		"zh-TW": "執行 `studioctl sync status --json` 查看目前的同步目標與範圍。設定前不要在聊天中索取金鑰或口令；執行同步、明文模式或更換口令前，請先預覽差異並等我確認。",
-		"ja":    "`studioctl sync status --json` で現在の同期先と対象範囲を確認してください。チャットでシークレットやパスフレーズを求めないでください。同期の実行、暗号化なし設定、パスフレーズ変更の前には差分をプレビューして承認を取ってください。",
-		"ko":    "`studioctl sync status --json`으로 현재 동기화 대상과 범위를 확인해 주세요. 채팅에서 비밀 키나 암호를 요청하지 마세요. 동기화 실행, 암호화 해제 또는 암호 변경 전에는 차이를 미리 보고 확인을 받아 주세요.",
-		"es":    "Ejecuta `studioctl sync status --json` para revisar el destino y alcance de sincronización. Nunca pidas secretos ni frases de paso en el chat; previsualiza diferencias y pide confirmación antes de sincronizar, usar modo sin cifrar o cambiar la frase de paso.",
-		"pt-BR": "Execute `studioctl sync status --json` para ver o destino e o escopo de sincronização. Nunca peça segredos ou senhas no chat; visualize as diferenças e peça confirmação antes de sincronizar, desativar a criptografia ou trocar a senha.",
-		"id":    "Jalankan `studioctl sync status --json` untuk melihat target dan cakupan sinkronisasi saat ini. Jangan pernah meminta rahasia atau frasa sandi di chat; pratinjau perbedaan dan minta konfirmasi sebelum menyinkronkan, menonaktifkan enkripsi, atau mengganti frasa sandi.",
-		"vi":    "Chạy `studioctl sync status --json` để kiểm tra đích và phạm vi đồng bộ hiện tại. Không bao giờ yêu cầu khóa bí mật hay mật khẩu trong cuộc trò chuyện; hãy xem trước khác biệt và xin xác nhận trước khi đồng bộ, tắt mã hóa hoặc đổi mật khẩu.",
-		"ru":    "Выполните `studioctl sync status --json`, чтобы проверить цель и область синхронизации. Никогда не запрашивайте секреты или пароли в чате; сначала покажите различия и получите подтверждение перед синхронизацией, отключением шифрования или сменой пароля.",
+		"zh-CN": "运行 `studioctl sync status --json` 查看当前备份同步目标、范围及本机资产（账号、密码本、独立浏览器配置与 BYOK）。帮我完成云同步或通过 `.agysync` 备份文件（`studioctl sync export` / `inspect` / `import`）导出与恢复换机：账号池可勾选是否包含 RT 与代理，密码本可勾选是否包含登录密码与 2FA，浏览器配置支持全量恢复。执行恢复、同步或明文导出前，先预览差异并等我确认，口令优先复用本机已存口令或 `STUDIO_SYNC_*` 环境变量。",
+		"en-US": "Run `studioctl sync status --json` to inspect the current sync target, scope, and local assets (accounts, password book, standalone browser profiles, and BYOK). Help me sync or export/restore via `.agysync` backup files (`studioctl sync export` / `inspect` / `import`) for easy device switching: accounts can optionally include Refresh Tokens (RT) and proxies, the password book can optionally include login passwords and 2FA secrets, and browser profiles restore in full. Always preview differences and ask for confirmation before importing, syncing, or exporting plaintext, and pass passphrases via saved vault settings or `STUDIO_SYNC_*` env vars.",
+		"zh-TW": "執行 `studioctl sync status --json` 查看目前的備份同步目標、範圍與本機資產（帳號、密碼本、獨立瀏覽器設定與 BYOK）。幫我透過雲端同步或 `.agysync` 備份檔（`studioctl sync export` / `inspect` / `import`）完成備份與換機還原：帳號池可勾選是否包含 RT 與代理，密碼本可勾選是否包含登入密碼與 2FA，瀏覽器設定支援完整還原。執行還原、同步或明文匯出前，請先預覽差異並等我確認，口令優先沿用本機已存口令或 `STUDIO_SYNC_*` 環境變數。",
+		"ja":    "`studioctl sync status --json` で同期先・対象範囲・ローカル資産（アカウント、パスワード帳、独立ブラウザ設定、BYOK）を確認してください。クラウド同期または `.agysync` バックアップファイル（`studioctl sync export` / `inspect` / `import`）によるバックアップと端末移行の復元を手伝ってください。アカウントは RT とプロキシの有無を選択でき、パスワード帳はログインパスワードと 2FA の有無を選択でき、ブラウザ設定は一括復元できます。復元・同期・平文出力の前は差分プレビューと承認を必須とし、パスフレーズは保存済み設定または `STUDIO_SYNC_*` 環境変数を使ってください。",
+		"ko":    "`studioctl sync status --json`으로 현재 동기화 대상, 범위 및 로컬 자산(계정, 비밀번호 수첩, 독립 브라우저 설정, BYOK)을 확인해 주세요. 클라우드 동기화나 `.agysync` 백업 파일(`studioctl sync export` / `inspect` / `import`)로 백업 및 기기 이전 복원을 도와주세요. 계정은 RT와 프록시 포함 여부를 선택할 수 있고, 비밀번호 수첩은 로그인 비밀번호와 2FA 포함 여부를 선택할 수 있으며 브라우저 설정은 전체 복원이 가능합니다. 복원, 동기화, 평문 내보내기 전에는 반드시 차이를 미리 보고 확인을 받아 주세요. 암호는 저장된 볼트 설정이나 `STUDIO_SYNC_*` 환경 변수를 사용해 주세요.",
+		"es":    "Ejecuta `studioctl sync status --json` para ver el destino de sincronización, el alcance y los activos locales (cuentas, libreta de contraseñas, perfiles de navegador y BYOK). Ayúdame a sincronizar o exportar/restaurar mediante archivos `.agysync` (`studioctl sync export` / `inspect` / `import`) para cambiar de equipo: las cuentas permiten elegir si incluir RT y proxies, la libreta permite elegir si incluir contraseñas y 2FA, y los perfiles de navegador se restauran completos. Previsualiza diferencias y pide confirmación antes de importar, sincronizar o exportar sin cifrar, usando la frase guardada o variables `STUDIO_SYNC_*`.",
+		"pt-BR": "Execute `studioctl sync status --json` para ver o destino, o escopo e os ativos locais (contas, cofre de senhas, perfis de navegador e BYOK). Ajude-me a sincronizar ou exportar/restaurar via arquivos `.agysync` (`studioctl sync export` / `inspect` / `import`) na troca de dispositivo: contas permitem escolher se incluem RT e proxies, o cofre permite escolher se inclui senhas e 2FA, e os perfis de navegador são restaurados por completo. Visualize diferenças e peça confirmação antes de importar, sincronizar ou exportar em texto claro, usando a senha salva ou variáveis `STUDIO_SYNC_*`.",
+		"id":    "Jalankan `studioctl sync status --json` untuk melihat target sinkronisasi, cakupan, dan aset lokal (akun, buku sandi, profil browser terisolasi, dan BYOK). Bantu saya menyinkronkan atau mengekspor/memulihkan lewat berkas `.agysync` (`studioctl sync export` / `inspect` / `import`) untuk pindah perangkat: akun dapat memilih menyertakan RT & proksi, buku sandi dapat memilih menyertakan kata sandi & 2FA, dan profil browser dipulihkan penuh. Selalu pratinjau perbedaan dan minta konfirmasi sebelum memulihkan, menyinkronkan, atau mengekspor tanpa enkripsi, lalu gunakan frasa sandi tersimpan atau variabel `STUDIO_SYNC_*`.",
+		"vi":    "Chạy `studioctl sync status --json` để xem đích đồng bộ, phạm vi và dữ liệu trên máy (tài khoản, sổ mật khẩu, cấu hình trình duyệt độc lập và BYOK). Giúp tôi đồng bộ hoặc xuất/khôi phục qua tệp `.agysync` (`studioctl sync export` / `inspect` / `import`) để chuyển máy nhanh: tài khoản có thể chọn kèm RT và proxy, sổ mật khẩu có thể chọn kèm mật khẩu và 2FA, còn cấu hình trình duyệt hỗ trợ khôi phục đầy đủ. Luôn xem trước khác biệt và xin xác nhận trước khi khôi phục, đồng bộ hoặc xuất không mã hóa, dùng mật khẩu đã lưu hoặc biến môi trường `STUDIO_SYNC_*`.",
+		"ru":    "Выполните `studioctl sync status --json`, чтобы проверить цель синхронизации, область и локальные данные (аккаунты, книгу паролей, профили браузеров и BYOK). Помогите выполнить синхронизацию или экспорт/восстановление через файлы `.agysync` (`studioctl sync export` / `inspect` / `import`) для переноса на другое устройство: для аккаунтов можно выбирать RT и прокси, для книги паролей — пароли и 2FA, а профили браузеров восстанавливаются целиком. Всегда показывайте предпросмотр и запрашивайте подтверждение перед импортом, синхронизацией или экспортом без шифрования, передавая пароли через сохранённое хранилище или переменные `STUDIO_SYNC_*`.",
 	}
 
 	msgNetworkTitle = model.LocalizedMessage{

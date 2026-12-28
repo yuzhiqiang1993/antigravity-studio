@@ -19,6 +19,7 @@ type controlRequest interface {
 		accountTagRequest | confirmOnlyRequest | modelsSyncRequest | removeModelRequest |
 		pricingSetRequest | gatewayPortRequest | nodeCheckActionRequest |
 		syncScopeRequest | syncTargetControlRequest | syncExecuteControlRequest |
+		syncArchiveExportControlRequest | syncArchiveInspectControlRequest | syncArchiveImportControlRequest |
 		sessionGenerateTitleRequest | sessionMoveRequest | sessionDeleteRequest | workspaceImportRequest |
 		updateActionRequest | systemPerfRequest
 }

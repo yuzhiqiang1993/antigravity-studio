@@ -130,6 +130,18 @@ func estimateSyncBytes(in SyncPlanInput, plan *SyncPlan) int64 {
 	if plan.BYOKApplyToLocal != nil {
 		est += int64(len(plan.BYOKApplyToLocal.Providers)*512 + len(plan.BYOKApplyToLocal.ProviderModelBindings)*640 + 1024)
 	}
+	if plan.PasswordBookPushToRemote != nil {
+		est += int64(len(plan.PasswordBookPushToRemote.Entries)*512 + 512)
+	}
+	if len(plan.PasswordBookApplyToLocal) > 0 {
+		est += int64(len(plan.PasswordBookApplyToLocal)*512 + 512)
+	}
+	if plan.BrowserBundlePushToRemote != nil {
+		est += int64(len(plan.BrowserBundlePushToRemote.Payload.ManagedProfiles)*512 + 512)
+	}
+	if plan.BrowserBundleApplyToLocal != nil {
+		est += int64(len(plan.BrowserBundleApplyToLocal.ManagedProfiles)*512 + 512)
+	}
 	if est == 0 && in.Remote.PayloadBytes > 0 {
 		return in.Remote.PayloadBytes
 	}

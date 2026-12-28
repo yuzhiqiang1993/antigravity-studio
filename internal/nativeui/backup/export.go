@@ -41,30 +41,50 @@ func (w *workspace) passwordFields(a archivePassword, saved bool, vault, label, 
 	})
 }
 
+func (w *workspace) exportScopeFields(scope scopeFields, status model.SyncTargetStatus, bookPass *ui.Signal[string]) {
+	ui.Column().Style(formCard).Children(func() {
+		checkbox(scope.accounts, w.T("backupScopeAccountsTitle"))
+		ui.Show(scope.accounts, func() {
+			ui.Column().Style(scopeDetails).Children(func() {
+				checkbox(scope.creds, w.T("backupSyncCredsToggle")).Tooltip(w.T("backupSyncCredsTooltip"))
+				checkbox(scope.proxy, w.T("backupSyncProxyToggle")).Tooltip(w.T("backupSyncProxyTooltip"))
+				checkbox(scope.browser, w.T("backupBrowserToggle")).Tooltip(w.T("backupBrowserHint"))
+				ui.Show(scope.browser, func() { ui.Text(w.T("backupBrowserHint")).Style(hintStyle) })
+			})
+		})
+		checkbox(scope.passwordBook, w.T("backupScopePasswordBookTitle"))
+		ui.Show(scope.passwordBook, func() {
+			ui.Column().Style(scopeDetails).Children(func() {
+				checkbox(scope.passwordSecrets, w.T("backupPasswordSecretsToggle")).Tooltip(w.T("backupPasswordSecretsTooltip"))
+				if status.LocalPasswordBookLocked {
+					ui.Column().Style(s.Gap(4)).Children(func() {
+						ui.Text(w.T("backupBookMasterLabel")).Style(fieldTitle)
+						w.passwordInput(bookPass, "backupBookMasterLabel", func() string { return w.T("backupBookMasterPlaceholder") }, nil)
+					})
+				}
+			})
+		})
+		checkbox(scope.browserProfiles, w.T("backupScopeBrowserProfilesTitle")).Tooltip(w.T("backupBrowserProfilesHint"))
+		ui.Show(scope.browserProfiles, func() { ui.Text(w.T("backupBrowserProfilesHint")).Style(hintStyle) })
+		checkbox(scope.byok, w.T("backupScopeByokTitle"))
+		w.scopeWarning(scope)
+		if skipped := len(status.LocalCredentialsFileProviders); skipped > 0 {
+			ui.Show(scope.byok, func() { warning(w.T("backupByokRowVertexSkippedBadge", "count", strconv.Itoa(skipped))) })
+		}
+	})
+}
+
 func (w *workspace) exportDialog(panel ui.Element) {
 	status := w.status()
 	scope := newScope(status.Config.Scope)
 	encrypted := ui.NewSignal(status.Config.EncryptionMode != model.SyncEncryptionNone)
 	password := newArchivePassword(status.HasPassphrase)
+	bookPass := ui.NewSignal("")
 	issue := ui.NewSignal("")
 	closeDialog := func() { w.exporting.Set(false) }
-	w.dialog(panel, "backupExportTitle", "backupExportSubtitle", 480, func() { kit.Icon("download", 18) }, closeDialog, w.busy)
+	w.dialog(panel, "backupExportTitle", "backupExportSubtitle", 500, func() { kit.Icon("download", 18) }, closeDialog, w.busy)
 	formBody(w.busy, func() {
-		ui.Column().Style(formCard).Children(func() {
-			checkbox(scope.accounts, w.T("backupScopeAccountsTitle"))
-			ui.Show(scope.accounts, func() {
-				ui.Column().Style(scopeDetails).Children(func() {
-					checkbox(scope.proxy, w.T("backupSyncProxyToggle")).Tooltip(w.T("backupSyncProxyTooltip"))
-					checkbox(scope.browser, w.T("backupBrowserToggle")).Tooltip(w.T("backupBrowserHint"))
-					ui.Show(scope.browser, func() { ui.Text(w.T("backupBrowserHint")).Style(hintStyle) })
-				})
-			})
-			checkbox(scope.byok, w.T("backupScopeByokTitle"))
-			w.scopeWarning(scope)
-			if skipped := len(status.LocalCredentialsFileProviders); skipped > 0 {
-				ui.Show(scope.byok, func() { warning(w.T("backupByokRowVertexSkippedBadge", "count", strconv.Itoa(skipped))) })
-			}
-		})
+		w.exportScopeFields(scope, status, bookPass)
 		checkbox(encrypted, w.T("backupExportEnableEncryption"))
 		ui.Show(encrypted, func() {
 			w.passwordFields(password, status.HasPassphrase, "backupExportUseVaultPass", "backupExportPassLabel", "backupExportPassPlaceholder")
@@ -78,7 +98,10 @@ func (w *workspace) exportDialog(panel ui.Element) {
 	submit := func() {
 		encrypt := encrypted.Peek()
 		pass, useVault := password.value(encrypt)
-		req := model.EncryptedBackupExportRequest{Scope: scope.value(), Encrypted: &encrypt, Passphrase: pass, UseVaultPassphrase: useVault, Title: w.T("backupExportTitle")}
+		req := model.EncryptedBackupExportRequest{
+			Scope: scope.value(), Encrypted: &encrypt, Passphrase: pass, UseVaultPassphrase: useVault,
+			PasswordBookMaster: strings.TrimSpace(bookPass.Peek()), Title: w.T("backupExportTitle"),
+		}
 		if !encrypt {
 			w.Confirm(req.Title, w.T("backupExportPlainWarning"), func() { w.exportFile(req, issue) })
 			return
@@ -86,7 +109,9 @@ func (w *workspace) exportDialog(panel ui.Element) {
 		w.exportFile(req, issue)
 	}
 	blocked := func() bool {
-		return w.busy() || !scope.accounts.Get() && !scope.byok.Get() || encrypted.Get() && !password.vault.Get() && strings.TrimSpace(password.pass.Get()) == ""
+		return w.busy() || !scope.hasAny() ||
+			encrypted.Get() && !password.vault.Get() && strings.TrimSpace(password.pass.Get()) == "" ||
+			scope.passwordBook.Get() && status.LocalPasswordBookLocked && strings.TrimSpace(bookPass.Get()) == ""
 	}
 	w.actions(closeDialog, submit, w.label(exportKey, "backupExportSubmit", "backupExporting"), blocked, w.busy, nil)
 }
@@ -104,12 +129,17 @@ func (w *workspace) exportFile(req model.EncryptedBackupExportRequest, issue *ui
 		}
 		w.exporting.Set(false)
 		summary := w.T("backupExportSuccessNotice", "size", bytesLabel(result.SizeBytes), "accounts", strconv.Itoa(result.AccountCount))
-		if result.BrowserCount > 0 {
+		if result.PasswordBookCount > 0 {
+			summary += " · " + w.T("backupPasswordBookCount", "count", strconv.Itoa(result.PasswordBookCount))
+		}
+		if result.BrowserProfileCount > 0 {
+			summary += " · " + w.T("backupBrowserProfilesCount", "count", strconv.Itoa(result.BrowserProfileCount))
+		} else if result.BrowserCount > 0 {
 			summary += " · " + w.T("backupBrowserCount", "count", strconv.Itoa(result.BrowserCount))
 		}
 		if count := len(result.SkippedCredentialsFiles); count > 0 {
 			summary += " · " + w.T("backupByokRowVertexSkippedBadge", "count", strconv.Itoa(count))
 		}
 		w.Toast(summary)
-	}, req.Passphrase)
+	}, req.Passphrase, req.PasswordBookMaster)
 }

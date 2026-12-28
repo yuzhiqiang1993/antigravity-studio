@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/passwordbook"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/syncmgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/syncvault"
@@ -16,7 +17,7 @@ func newSyncCoordinator(s *StudioService) syncmgr.Coordinator {
 			RootDir: p.RootDir(), ConfigPath: p.SyncVaultConfigFile(), SecretsPath: p.SyncVaultSecretsFile(),
 			StatePath: p.SyncStateFile(), BackupsDir: p.SyncBackupsDir(),
 		}, store.WriteFileAtomically),
-		Paths: p, Config: s.configStore, Accounts: s.accountStore, Clients: s.clientRegistry, Tasks: &s.lifecycle,
+		Paths: p, Config: s.configStore, Accounts: s.accountStore, PasswordBook: passwordbook.New(p), Clients: s.clientRegistry, Tasks: &s.lifecycle,
 		OfficialIDs:  func() map[string]bool { return s.catalogProbe.OfficialRuntimeModelIDs() },
 		UpdateConfig: s.updateConfigWithAccounts,
 		AccountsChanged: func(added []string) {
@@ -75,6 +76,11 @@ func (s *StudioService) PickEncryptedBackupFile(title string) (string, error) {
 // ExportEncryptedBackup 弹出保存对话框并导出单文件端到端加密备份 (.agysync)。
 func (s *StudioService) ExportEncryptedBackup(req model.EncryptedBackupExportRequest) (model.EncryptedBackupExportResult, error) {
 	return s.desktop().ExportEncryptedBackup(req)
+}
+
+// ExportEncryptedBackupToPath 直接导出单文件备份 (.agysync) 到指定路径（供本机 AI 控制面 CLI/MCP 使用）。
+func (s *StudioService) ExportEncryptedBackupToPath(targetPath string, req model.EncryptedBackupExportRequest) (model.EncryptedBackupExportResult, error) {
+	return s.syncCoord.ExportToPath(targetPath, req)
 }
 
 // InspectEncryptedBackup 读取 .agysync 文件（自动识别是否加密）并生成与当前本机的合并预览。

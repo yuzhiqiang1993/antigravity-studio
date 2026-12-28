@@ -71,6 +71,12 @@ func FetchRemoteSnapshot(ctx context.Context, backend StorageBackend, passphrase
 	if err := loadRemoteBYOK(ctx, backend, cipher, snap); err != nil {
 		return nil, nil, err
 	}
+	if err := loadRemotePasswordBook(ctx, backend, cipher, snap); err != nil {
+		return nil, nil, err
+	}
+	if err := loadRemoteBrowserBundle(ctx, backend, cipher, snap); err != nil {
+		return nil, nil, err
+	}
 	if err := loadRemoteMachines(ctx, backend, cipher, snap); err != nil {
 		return nil, nil, err
 	}
@@ -153,6 +159,56 @@ func loadRemoteBYOK(ctx context.Context, backend StorageBackend, cipher *Cipher,
 		return fmt.Errorf("解析远端 BYOK 配置失败: %w", err)
 	}
 	snap.BYOK = &shard
+	return nil
+}
+
+func loadRemotePasswordBook(ctx context.Context, backend StorageBackend, cipher *Cipher, snap *RemoteSnapshot) error {
+	key := PasswordBookPlainKey
+	if cipher.IsEncrypted() {
+		key = PasswordBookKey
+	}
+	raw, err := backend.Get(ctx, key)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("读取远端密码本失败: %w", err)
+	}
+	snap.PayloadBytes += int64(len(raw))
+	plain, err := cipher.DecryptObject(key, raw)
+	if err != nil {
+		return fmt.Errorf("解密远端密码本失败: %w", err)
+	}
+	var shard PasswordBookShard
+	if err := json.Unmarshal(plain, &shard); err != nil {
+		return fmt.Errorf("解析远端密码本失败: %w", err)
+	}
+	snap.PasswordBook = &shard
+	return nil
+}
+
+func loadRemoteBrowserBundle(ctx context.Context, backend StorageBackend, cipher *Cipher, snap *RemoteSnapshot) error {
+	key := BrowserBundlePlainKey
+	if cipher.IsEncrypted() {
+		key = BrowserBundleKey
+	}
+	raw, err := backend.Get(ctx, key)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("读取远端浏览器配置失败: %w", err)
+	}
+	snap.PayloadBytes += int64(len(raw))
+	plain, err := cipher.DecryptObject(key, raw)
+	if err != nil {
+		return fmt.Errorf("解密远端浏览器配置失败: %w", err)
+	}
+	var shard BrowserBundleShard
+	if err := json.Unmarshal(plain, &shard); err != nil {
+		return fmt.Errorf("解析远端浏览器配置失败: %w", err)
+	}
+	snap.BrowserBundle = &shard
 	return nil
 }
 
@@ -267,6 +323,28 @@ func encryptSyncBatch(cipher *Cipher, plan *SyncPlan, watermark MachineWatermark
 		}
 		batch[byokKey] = sealed
 	}
+	if plan.PasswordBookPushToRemote != nil {
+		pbKey := PasswordBookPlainKey
+		if encrypted {
+			pbKey = PasswordBookKey
+		}
+		sealed, err := marshalAndEncrypt(cipher, pbKey, *plan.PasswordBookPushToRemote)
+		if err != nil {
+			return nil, fmt.Errorf("编码密码本分片失败: %w", err)
+		}
+		batch[pbKey] = sealed
+	}
+	if plan.BrowserBundlePushToRemote != nil {
+		bbKey := BrowserBundlePlainKey
+		if encrypted {
+			bbKey = BrowserBundleKey
+		}
+		sealed, err := marshalAndEncrypt(cipher, bbKey, *plan.BrowserBundlePushToRemote)
+		if err != nil {
+			return nil, fmt.Errorf("编码浏览器配置分片失败: %w", err)
+		}
+		batch[bbKey] = sealed
+	}
 	if watermark.MachineID != "" {
 		key := MachineObjectKeyForMode(watermark.MachineID, encrypted)
 		sealed, err := marshalAndEncrypt(cipher, key, watermark)
@@ -280,7 +358,7 @@ func encryptSyncBatch(cipher *Cipher, plan *SyncPlan, watermark MachineWatermark
 
 // 只允许持久化格式中定义的分片进入远端编码路径。
 type remoteShard interface {
-	AccountMetaShard | AccountShard | BYOKShard | MachineWatermarkShard
+	AccountMetaShard | AccountShard | BYOKShard | PasswordBookShard | BrowserBundleShard | MachineWatermarkShard
 }
 
 func marshalAndEncrypt[T remoteShard](cipher *Cipher, key string, value T) ([]byte, error) {
@@ -318,6 +396,13 @@ func CountLocalPendingChanges(state LocalSyncState, scope model.SyncScopeConfig,
 			if !seen[key] {
 				pending++
 			}
+		}
+	}
+	if scope.BrowserProfiles {
+		bundle := ExtractBrowserBundle(cfg.ExternalBrowser, accounts)
+		if !(state.BaseBrowserBundleHash == "" && IsEmptyBrowserBundle(bundle)) &&
+			BrowserBundleContentHash(bundle) != state.BaseBrowserBundleHash {
+			pending++
 		}
 	}
 	if scope.BYOK {

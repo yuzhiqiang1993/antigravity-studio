@@ -4572,7 +4572,27 @@
     "settingsGlobalShortcutReasonNoTray": "Baki sistem tidak tersedia di lingkungan ini.",
     "settingsGlobalShortcutReasonPortalDenied": "Desktop tidak mengizinkan pintasan ini; setujui atau atur di pengaturan sistem.",
     "settingsGlobalShortcutReasonPortalDesktopEntry": "Pintasan global Wayland memerlukan berkas .desktop aplikasi terpasang.",
-    "settingsGlobalShortcutReasonUnsupported": "Desktop Linux ini tidak memiliki portal GlobalShortcuts. Ikat pintasan sistem untuk menjalankan \"antigravity-studio\"."
+    "settingsGlobalShortcutReasonUnsupported": "Desktop Linux ini tidak memiliki portal GlobalShortcuts. Ikat pintasan sistem untuk menjalankan \"antigravity-studio\".",
+    "backupSyncCredsToggle": "Sertakan kredensial akun (RT)",
+    "backupSyncCredsTooltip": "Aktif secara default untuk mencadangkan dan memulihkan OAuth Refresh Token. Matikan untuk menyinkronkan metadata saja tanpa mengekspor atau menimpa RT.",
+    "backupScopePasswordBookTitle": "Buku Kata Sandi",
+    "backupScopePasswordBookSub": "$total entri · kata sandi & kunci 2FA",
+    "backupScopePasswordBookLocked": "Sandi utama aktif · buka saat diperlukan",
+    "backupPasswordSecretsToggle": "Sertakan kata sandi masuk & rahasia 2FA",
+    "backupPasswordSecretsTooltip": "Aktif secara default. Matikan untuk mencadangkan email, info pemulihan, catatan, dan tag saja sambil menjaga kata sandi serta 2FA lokal saat digabungkan.",
+    "backupScopeBrowserProfilesTitle": "Profil Browser (Lengkap)",
+    "backupScopeBrowserProfilesSub": "$total profil · termasuk yang belum tertaut & URL awal",
+    "backupBrowserProfilesHint": "Mencadangkan semua profil browser terkelola (termasuk yang belum tertaut), tautan akun, target default, dan URL awal. Cache, cookie, dan argumen tambahan tetap lokal.",
+    "backupBookMasterLabel": "Kata Sandi Utama Buku Sandi",
+    "backupBookMasterPlaceholder": "Masukkan kata sandi utama untuk membuka atau menggabungkan",
+    "backupPasswordBookCount": "$count entri buku sandi",
+    "backupBrowserProfilesCount": "$count profil browser",
+    "backupImportIncludeCreds": "Pulihkan juga kredensial akun (RT)",
+    "backupImportPasswordBookLabel": "Buku Kata Sandi ($count entri · tambah $added, perbarui $updated)",
+    "backupImportIncludePasswordSecrets": "Pulihkan juga kata sandi masuk & rahasia 2FA",
+    "backupImportBrowserProfilesLabel": "Pulihkan profil browser lengkap ($count profil)",
+    "backupConfirmPasswordBookRow": "Buku Kata Sandi",
+    "backupConfirmBrowserProfilesRow": "Profil Browser (Lengkap)"
   },
   "plurals": {}
 }

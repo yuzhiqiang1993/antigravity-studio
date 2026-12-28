@@ -10,13 +10,15 @@ import (
 
 // RemoteSnapshot 表示从远端存储解密后的当前完整视图。
 type RemoteSnapshot struct {
-	Initialized  bool
-	Header       *VaultHeader
-	Accounts     map[string]AccountShard
-	Meta         *AccountMetaShard
-	BYOK         *BYOKShard
-	Machines     []MachineWatermarkShard
-	PayloadBytes int64
+	Initialized   bool
+	Header        *VaultHeader
+	Accounts      map[string]AccountShard
+	Meta          *AccountMetaShard
+	PasswordBook  *PasswordBookShard
+	BrowserBundle *BrowserBundleShard
+	BYOK          *BYOKShard
+	Machines      []MachineWatermarkShard
+	PayloadBytes  int64
 }
 
 // SyncPlanInput 提供三方对比规划所需的全部纯内存快照。
@@ -30,6 +32,8 @@ type SyncPlanInput struct {
 	LocalAccounts           []model.AccountInfo
 	LocalCustomTags         []string
 	LocalSuppressed         []string
+	LocalPasswordBook       []model.PasswordBookBackupEntry
+	LocalPasswordBookLocked bool
 	LocalConfig             model.AppConfig
 	Remote                  RemoteSnapshot
 	BYOKConflictOverride    string // "" | "use_remote" | "use_local"
@@ -38,20 +42,24 @@ type SyncPlanInput struct {
 
 // SyncPlan 封装预览 DTO 与可供执行阶段直接落地的双向变更指令。
 type SyncPlan struct {
-	Preview               model.SyncPreviewResult
-	LocalAccountsUpsert   []AccountShard
-	LocalBrowsers         map[string]AccountBrowser
-	BrowserOnlyPuts       int      // 仅改浏览器的分片不重复计入账号凭据推送
-	LocalAccountsDelete   []string // emails to remove & suppress
-	RemoteAccountsPut     []AccountShard
-	MergedCustomTags      []string
-	MergedSuppressed      []string
-	ShouldApplyLocalMeta  bool
-	ShouldPutRemoteMeta   bool
-	BYOKApplyToLocal      *BYOKPayload
-	BYOKPushToRemote      *BYOKShard
-	NextLocalState        LocalSyncState
-	SkippedCredFileCounts int
+	Preview                   model.SyncPreviewResult
+	LocalAccountsUpsert       []AccountShard
+	LocalBrowsers             map[string]AccountBrowser
+	BrowserOnlyPuts           int      // 仅改浏览器的分片不重复计入账号凭据推送
+	LocalAccountsDelete       []string // emails to remove & suppress
+	RemoteAccountsPut         []AccountShard
+	MergedCustomTags          []string
+	MergedSuppressed          []string
+	ShouldApplyLocalMeta      bool
+	ShouldPutRemoteMeta       bool
+	PasswordBookApplyToLocal  []model.PasswordBookBackupEntry
+	PasswordBookPushToRemote  *PasswordBookShard
+	BrowserBundleApplyToLocal *BrowserBundlePayload
+	BrowserBundlePushToRemote *BrowserBundleShard
+	BYOKApplyToLocal          *BYOKPayload
+	BYOKPushToRemote          *BYOKShard
+	NextLocalState            LocalSyncState
+	SkippedCredFileCounts     int
 }
 
 // BuildSyncPlan 对本机、上次同步基线与远端快照执行三方对比，产出可读预览与落地动作。
@@ -86,6 +94,8 @@ func BuildSyncPlan(in SyncPlanInput) *SyncPlan {
 			plan.Preview.Warnings = append(plan.Preview.Warnings, msgSyncInterrupted.Text(in.LocalConfig.Language))
 		}
 	}
+	planPasswordBook(in, plan, now)
+	planBrowserBundle(in, plan, now)
 	planBYOK(in, plan, now)
 
 	plan.Preview.EstimatedPayloadBytes = estimateSyncBytes(in, plan)
@@ -95,6 +105,10 @@ func BuildSyncPlan(in SyncPlanInput) *SyncPlan {
 		len(plan.RemoteAccountsPut) > 0 ||
 		plan.Preview.AccountMetaChanged ||
 		len(plan.LocalBrowsers) > 0 || plan.Preview.BrowserConflicts > 0 ||
+		len(plan.PasswordBookApplyToLocal) > 0 ||
+		plan.PasswordBookPushToRemote != nil ||
+		plan.BrowserBundleApplyToLocal != nil ||
+		plan.BrowserBundlePushToRemote != nil ||
 		plan.BYOKApplyToLocal != nil ||
 		plan.BYOKPushToRemote != nil ||
 		plan.Preview.BYOK.Conflict
@@ -103,12 +117,13 @@ func BuildSyncPlan(in SyncPlanInput) *SyncPlan {
 
 func planAccounts(in SyncPlanInput, plan *SyncPlan, now int64) {
 	includeProxy := in.Scope.IncludeAccountProxy
+	includeCreds := in.Scope.IncludesAccountCredentials()
 	localByKey := make(map[string]AccountShard, len(in.LocalAccounts))
 	localUpdatedAt := make(map[string]int64, len(in.LocalAccounts))
 	var skippedNoRT []string
 
 	for _, acc := range in.LocalAccounts {
-		shard, ok := ExtractAccountShard(acc, includeProxy, now, in.LocalState.MachineName)
+		shard, ok := ExtractAccountShardWithOptions(acc, includeProxy, includeCreds, now, in.LocalState.MachineName)
 		if !ok {
 			if model.IsValidAccountEmail(acc.Profile.Email) {
 				skippedNoRT = append(skippedNoRT, strings.TrimSpace(acc.Profile.Email))

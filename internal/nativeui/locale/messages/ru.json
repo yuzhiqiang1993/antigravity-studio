@@ -4572,7 +4572,27 @@
     "settingsGlobalShortcutReasonNoTray": "Системный трей недоступен в текущей среде.",
     "settingsGlobalShortcutReasonPortalDenied": "Среда рабочего стола не подтвердила сочетание; разрешите или назначьте его в системных настройках.",
     "settingsGlobalShortcutReasonPortalDesktopEntry": "Для глобальных горячих клавиш в Wayland требуется установленный файл .desktop.",
-    "settingsGlobalShortcutReasonUnsupported": "В этом окружении Linux нет портала GlobalShortcuts. Назначьте системную горячую клавишу на запуск \"antigravity-studio\"."
+    "settingsGlobalShortcutReasonUnsupported": "В этом окружении Linux нет портала GlobalShortcuts. Назначьте системную горячую клавишу на запуск \"antigravity-studio\".",
+    "backupSyncCredsToggle": "Включить учётные данные (RT)",
+    "backupSyncCredsTooltip": "Включено по умолчанию для резервного копирования и восстановления OAuth Refresh Token. Отключите, чтобы синхронизировать только метаданные без экспорта и перезаписи RT.",
+    "backupScopePasswordBookTitle": "Книга паролей",
+    "backupScopePasswordBookSub": "$total записей · пароли и ключи 2FA",
+    "backupScopePasswordBookLocked": "Задан мастер-пароль · ввод при операции",
+    "backupPasswordSecretsToggle": "Включить пароли входа и секреты 2FA",
+    "backupPasswordSecretsTooltip": "Включено по умолчанию. Отключите, чтобы сохранять только почту, данные восстановления, заметки и теги, сохраняя локальные пароли и 2FA при слиянии.",
+    "backupScopeBrowserProfilesTitle": "Профили браузера (полностью)",
+    "backupScopeBrowserProfilesSub": "$total профилей · включая непривязанные и URL запуска",
+    "backupBrowserProfilesHint": "Сохраняет все управляемые профили (включая непривязанные), привязки аккаунтов, цель по умолчанию и URL запуска. Кэш, cookie и доп. флаги остаются локально.",
+    "backupBookMasterLabel": "Мастер-пароль книги паролей",
+    "backupBookMasterPlaceholder": "Введите мастер-пароль для разблокировки или слияния",
+    "backupPasswordBookCount": "Книга паролей: $count",
+    "backupBrowserProfilesCount": "Профилей браузера: $count",
+    "backupImportIncludeCreds": "Также восстановить учётные данные (RT)",
+    "backupImportPasswordBookLabel": "Книга паролей ($count · добавить $added, обновить $updated)",
+    "backupImportIncludePasswordSecrets": "Также восстановить пароли входа и секреты 2FA",
+    "backupImportBrowserProfilesLabel": "Восстановить все профили браузера ($count)",
+    "backupConfirmPasswordBookRow": "Книга паролей",
+    "backupConfirmBrowserProfilesRow": "Профили браузера (полностью)"
   },
   "plurals": {
     "accountsAddImported": {

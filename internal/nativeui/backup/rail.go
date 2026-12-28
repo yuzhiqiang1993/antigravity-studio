@@ -70,9 +70,13 @@ func (w *workspace) scopeControls() {
 		}
 		scope := data.status.Config.Scope
 		f.accounts.Set(scope.Accounts)
-		f.byok.Set(scope.BYOK)
+		f.creds.Set(scope.IncludesAccountCredentials())
 		f.proxy.Set(scope.IncludeAccountProxy)
 		f.browser.Set(scope.IncludeAccountBrowser)
+		f.passwordBook.Set(scope.PasswordBook)
+		f.passwordSecrets.Set(scope.IncludesPasswordSecrets())
+		f.browserProfiles.Set(scope.BrowserProfiles)
+		f.byok.Set(scope.BYOK)
 	}
 	ui.Watch(w.data.Get, func(data, _ *assets) { syncScope(data) })
 	change := func() {
@@ -82,33 +86,61 @@ func (w *workspace) scopeControls() {
 	}
 	ui.Column().Style(s.Gap(8), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.65)), s.PaddingTop(10)).Disabled(w.unavailable).DimDisabled(false).Children(func() {
 		ui.Text(w.T("backupRailScopeTitle")).Style(sectionTitle)
-		ui.Column().Style(s.Gap(6)).Children(func() {
-			scopeRow(f.accounts, w.T("backupScopeAccountsTitle"), func() string {
-				count := 0
-				if data := w.data.Get(); data != nil {
-					count = data.status.LocalAccountCount
-				}
-				if plan := w.plan.Get(); plan != nil && plan.Scope.Accounts {
-					count = len(plan.Accounts)
-				}
-				return w.T("backupScopeAccountsSub", "total", strconv.Itoa(count))
-			}, change)
-			ui.Show(f.accounts, func() {
-				ui.Column().Style(s.MarginLeft(4), s.PaddingLeft(10), s.BorderWidth(0, 0, 0, 2), s.BorderColor(s.Palette.Border.Alpha(.8)), s.Gap(2)).Children(func() {
-					scopeOption(f.proxy, w.T("backupSyncProxyToggle"), w.T("backupSyncProxyTooltip"), change)
-					scopeOption(f.browser, w.T("backupBrowserToggle"), w.T("backupBrowserHint"), change)
-				})
-			})
-		})
-		scopeRow(f.byok, w.T("backupScopeByokTitle"), func() string {
-			if data := w.data.Get(); data != nil {
-				st := data.status
-				return w.byokCount(st.LocalProviderCount, routes(st.LocalVariantCount, st.LocalBindingCount))
-			}
-			return w.byokCount(0, 0)
-		}, change)
+		w.scopeModules(f, change)
 		w.scopeWarning(f)
 	})
+}
+
+func (w *workspace) scopeModules(f scopeFields, change func()) {
+	ui.Column().Style(s.Gap(6)).Children(func() {
+		scopeRow(f.accounts, w.T("backupScopeAccountsTitle"), func() string {
+			count := 0
+			if data := w.data.Get(); data != nil {
+				count = data.status.LocalAccountCount
+			}
+			if plan := w.plan.Get(); plan != nil && plan.Scope.Accounts {
+				count = len(plan.Accounts)
+			}
+			return w.T("backupScopeAccountsSub", "total", strconv.Itoa(count))
+		}, change)
+		ui.Show(f.accounts, func() {
+			ui.Column().Style(s.MarginLeft(4), s.PaddingLeft(10), s.BorderWidth(0, 0, 0, 2), s.BorderColor(s.Palette.Border.Alpha(.8)), s.Gap(2)).Children(func() {
+				scopeOption(f.creds, w.T("backupSyncCredsToggle"), w.T("backupSyncCredsTooltip"), change)
+				scopeOption(f.proxy, w.T("backupSyncProxyToggle"), w.T("backupSyncProxyTooltip"), change)
+				scopeOption(f.browser, w.T("backupBrowserToggle"), w.T("backupBrowserHint"), change)
+			})
+		})
+	})
+	ui.Column().Style(s.Gap(6)).Children(func() {
+		scopeRow(f.passwordBook, w.T("backupScopePasswordBookTitle"), func() string {
+			if data := w.data.Get(); data != nil {
+				if data.status.LocalPasswordBookLocked {
+					return w.T("backupScopePasswordBookLocked")
+				}
+				return w.T("backupScopePasswordBookSub", "total", strconv.Itoa(data.status.LocalPasswordBookCount))
+			}
+			return w.T("backupScopePasswordBookSub", "total", "0")
+		}, change)
+		ui.Show(f.passwordBook, func() {
+			ui.Column().Style(s.MarginLeft(4), s.PaddingLeft(10), s.BorderWidth(0, 0, 0, 2), s.BorderColor(s.Palette.Border.Alpha(.8)), s.Gap(2)).Children(func() {
+				scopeOption(f.passwordSecrets, w.T("backupPasswordSecretsToggle"), w.T("backupPasswordSecretsTooltip"), change)
+			})
+		})
+	})
+	scopeRow(f.browserProfiles, w.T("backupScopeBrowserProfilesTitle"), func() string {
+		count := 0
+		if data := w.data.Get(); data != nil {
+			count = data.status.LocalBrowserProfileCount
+		}
+		return w.T("backupScopeBrowserProfilesSub", "total", strconv.Itoa(count))
+	}, change)
+	scopeRow(f.byok, w.T("backupScopeByokTitle"), func() string {
+		if data := w.data.Get(); data != nil {
+			st := data.status
+			return w.byokCount(st.LocalProviderCount, routes(st.LocalVariantCount, st.LocalBindingCount))
+		}
+		return w.byokCount(0, 0)
+	}, change)
 }
 
 func scopeRow(value *ui.Signal[bool], title string, detail func() string, change func()) {
@@ -248,6 +280,12 @@ func (w *workspace) planDetails(plan *model.SyncPreviewResult) {
 			}
 			if plan.Scope.IncludeAccountBrowser {
 				kit.Muted(w.browserSummary(plan))
+			}
+			if plan.Scope.PasswordBook && plan.PasswordBook.Summary != "" {
+				kit.Muted(w.Mask(plan.PasswordBook.Summary))
+			}
+			if plan.Scope.BrowserProfiles && plan.BrowserBundle.Summary != "" {
+				kit.Muted(w.Mask(plan.BrowserBundle.Summary))
 			}
 			if plan.Scope.BYOK && plan.BYOK.Summary != "" {
 				kit.Muted(w.Mask(plan.BYOK.Summary))
