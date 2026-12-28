@@ -62,16 +62,16 @@ func policyChange(guardian bool, before, after model.PolicyGuardianModelPolicy) 
 }
 
 func (e *editor) policyTile(guardian bool) {
-	key, titleKey := "settingsSubagent", "settingsSubagentModel"
+	id, key, titleKey := "subagent", "settingsSubagent", "settingsSubagentModel"
 	if guardian {
-		key, titleKey = "settingsPolicyGuardian", "settingsPolicyGuardianCardTitle"
+		id, key, titleKey = "guardian", "settingsPolicyGuardian", "settingsPolicyGuardianCardTitle"
 	}
 	read := func() model.PolicyGuardianModelPolicy { return policyRead(e.preview(), guardian) }
 	mod := func() bool {
 		m := read().Mode
 		return m != "" && m != model.SubagentModelModeOfficialDefault
 	}
-	e.coreTile(mod, func() {
+	e.BindSpotlight(e.coreTile(mod, func() {
 		ui.Column().Style(s.Gap(3)).Children(func() {
 			ui.Text(e.T(titleKey)).Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
 			ui.Text(e.T(key + "ModeDesc")).Style(caption)
@@ -104,11 +104,11 @@ func (e *editor) policyTile(guardian bool) {
 				kit.Muted(e.T("settingsSubagentCandidateEmpty"))
 			}
 		})
-	})
+	}), id, 16, true)
 }
 
 func (e *editor) roleRulesTile() {
-	e.coreTile(func() bool { return len(activeRoleRules(e.preview().SubagentModelPolicy.RoleRules)) > 0 }, func() {
+	e.BindSpotlight(e.coreTile(func() bool { return len(activeRoleRules(e.preview().SubagentModelPolicy.RoleRules)) > 0 }, func() {
 		ui.Dynamic(func() {
 			active := activeRoleRules(e.preview().SubagentModelPolicy.RoleRules)
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
@@ -133,7 +133,7 @@ func (e *editor) roleRulesTile() {
 				}
 			})
 		})
-	})
+	}), "subagentRules", 16, true)
 }
 
 func (e *editor) noCandidates() bool {

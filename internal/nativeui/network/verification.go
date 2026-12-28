@@ -112,7 +112,7 @@ func (v *screen) testSummary(r *model.OutboundProxyTestResult, cfg model.Outboun
 
 func (v *screen) hostSettings() {
 	f := v.proxy
-	setting("globe", v.T("settingsHostLaunchProxyEnvTitle"), v.T("settingsHostLaunchProxyEnvDesc"), func() {
+	v.BindSpotlight(setting("globe", v.T("settingsHostLaunchProxyEnvTitle"), v.T("settingsHostLaunchProxyEnvDesc"), func() {
 		ui.Dynamic(func() {
 			icon, label := "shield-check", v.T("settingsHostLaunchVerifyBtn")
 			if f.verifying.Get() {
@@ -121,7 +121,7 @@ func (v *screen) hostSettings() {
 			action(icon, label, outline, v.verifyHost).Style(s.Radius(16), s.Padding(0, 10), s.TextColor(kit.TitleColor), s.FontSize(11)).Disabled(func() bool { return f.verifying.Get() || v.saving() || f.testing.Get() })
 		})
 		kit.Switch(f.forward, v.T("settingsHostLaunchProxyEnvTitle")).Disabled(v.saving).OnChange(v.toggleForward)
-	})
+	}).Style(s.Padding(8, 12), s.Margin(-8, -12)), "hostForward", 10, false)
 	ui.Dynamic(func() {
 		if f.verifying.Get() {
 			note("loader-circle", v.T("settingsHostLaunchVerifyingHint"), s.Palette.Accent)
@@ -215,7 +215,7 @@ func (v *screen) verifyHost() {
 
 func (v *screen) gatewayCard() {
 	invalid := func() bool { return !model.ValidGoProxyPort(parsePort(v.gateway.Get())) }
-	panel("network", v.T("settingsLocalProxyTitle"), 15, func() {
+	v.BindSpotlight(panel("network", v.T("settingsLocalProxyTitle"), 15, func() {
 		ui.Dynamic(func() {
 			cfg := v.saved.Get()
 			if !cfg.running {
@@ -241,7 +241,7 @@ func (v *screen) gatewayCard() {
 		ui.Show(invalid, func() {
 			ui.Text(v.T("settingsPortInvalidRange", "min", strconv.Itoa(model.MinGatewayPort), "max", strconv.Itoa(model.MaxTCPPort))).Style(caption, s.TextColor(s.Palette.Danger), s.MarginLeft(30))
 		})
-	})
+	}), "port", 16, true)
 }
 
 func (v *screen) restartGateway() {

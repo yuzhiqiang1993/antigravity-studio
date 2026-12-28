@@ -39,6 +39,7 @@ type Page struct {
 	Fullscreen     *ui.Signal[bool]
 	NetworkVisible *ui.Signal[bool]
 	NetworkView    func(*Page)
+	Spotlight      *ui.Signal[SpotlightMark]
 
 	window  *ui.Context
 	bus     *service.EventBus
@@ -96,7 +97,7 @@ func NewPage(svc *service.StudioService, bus *service.EventBus, lang string, pri
 		Prefs: new(store.DefaultDesktopPreferences()), SavePreferences: func() {},
 		Sidebar: ui.NewSignalFunc(DefaultSidebar(), slices.Equal[[]string]),
 		bus:     bus, window: ui.Current(), busy: ui.NewSet[string](), reads: make(map[string]*readTask),
-		confirm: ui.NewSignal[*confirmation](nil),
+		confirm: ui.NewSignal[*confirmation](nil), Spotlight: ui.NewSignal(SpotlightMark{}),
 	}
 	p.Jump = func(id string, _ Destination) {
 		if navigate != nil {
@@ -306,6 +307,7 @@ func (p *Page) Child() *Page {
 	child.SharePreferences(p)
 	child.ContentWidth = p.ContentWidth
 	child.Network, child.NetworkVisible, child.Fullscreen = p.Network, p.NetworkVisible, p.Fullscreen
+	child.Spotlight = p.Spotlight
 	return child
 }
 

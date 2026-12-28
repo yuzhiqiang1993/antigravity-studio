@@ -201,6 +201,7 @@ func (e *editor) loadTab(ensure bool) {
 }
 
 func (e *editor) selectTab(id int) {
+	e.ClearSpotlight()
 	if id == networkTab && e.network == nil {
 		e.navigate("network")()
 		return
@@ -212,11 +213,26 @@ func (e *editor) selectTab(id int) {
 	e.loadTab(true)
 }
 
+func (e *editor) locateTab(id int, target string) {
+	e.selectTab(id)
+	if target != "" {
+		e.FocusSpotlight(target)
+	}
+}
+
+func (e *editor) locateItem(item settingEntry) {
+	if item.openAction != nil {
+		item.openAction()
+		return
+	}
+	e.locateTab(item.tab, item.id)
+}
+
 func (e *editor) toolbar() {
 	e.Header("settingsTitle", func() {
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
 			ui.SearchField(e.query).Placeholder(e.T("settingsSearchPlaceholder")).Label(e.T("settingsSearchPlaceholder")).
-				Style(fieldStyle, s.Grow(1), s.Basis(220), s.MaxWidth(360), s.Background(softTint))
+				Style(fieldStyle, s.Padding(6, 26, 6, 28), s.Grow(1), s.Basis(220), s.MaxWidth(360), s.Background(softTint))
 			e.scopeBar()
 			ui.Row().Style(s.MarginLeft(s.AutoMargin), s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
 				e.dirtyHint()
