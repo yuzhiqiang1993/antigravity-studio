@@ -51,6 +51,17 @@ func (c *Controller) configureFlyout(opts *mygo.FlyoutOptions, menu bool) {
 	}
 }
 
+// FlyoutSize 返回托盘悬浮面板默认逻辑尺寸（DIP）。
+func FlyoutSize() (int, int) {
+	return trayFlyoutWidth, trayFlyoutHeight
+}
+
+// PreviewView 供无头截图工具在离屏画布中渲染系统托盘悬浮面板。
+func PreviewView(deps Deps) {
+	ctrl := &Controller{deps: deps}
+	ctrl.nativeView(false)
+}
+
 func (c *Controller) isPrivate() bool {
 	return c.deps.IsPrivate != nil && c.deps.IsPrivate()
 }

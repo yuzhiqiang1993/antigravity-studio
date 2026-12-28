@@ -16,6 +16,7 @@ import (
 // 同包测试和外部测试遵守相同方向，跨层集成用例放在调用方。
 var allowedImports = map[string][]string{
 	"scripts/native":                  {"pkg/model"},
+	"scripts/docshots":                {"internal/nativeui", "internal/nativeui/locale", "internal/tray", "pkg/catalog", "pkg/host/ownership", "pkg/model", "pkg/pool", "pkg/proxy", "pkg/service", "pkg/session", "pkg/store"},
 	"internal/nativeui":               {"internal/nativeui/accounts", "internal/nativeui/activity", "internal/nativeui/announcements", "internal/nativeui/backup", "internal/nativeui/browsers", "internal/nativeui/composer", "internal/nativeui/customize", "internal/nativeui/experiments", "internal/nativeui/guide", "internal/nativeui/kit", "internal/nativeui/locale", "internal/nativeui/models", "internal/nativeui/network", "internal/nativeui/overview", "internal/nativeui/relay", "internal/nativeui/sessions", "internal/nativeui/settings", "internal/nativeui/updates", "internal/nativeui/usage", "pkg/model", "pkg/service", "pkg/store"},
 	"internal/nativeui/accounts":      {"internal/nativeui/kit", "pkg/auth", "pkg/model", "pkg/service", "pkg/store"},
 	"internal/nativeui/activity":      {"internal/nativeui/kit", "pkg/model"},

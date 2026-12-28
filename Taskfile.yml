@@ -99,6 +99,11 @@ tasks:
       - bunx --no-install mygo vet .
       - go vet ./...
 
+  docs:shots:
+    desc: 离屏批量渲染最新原生界面 2x 文档截图到 img/zh
+    cmds:
+      - go run ./scripts/docshots -out img/zh
+
   deps:check-age:
     summary: Checks newly added dependencies against the minimum release age
     cmds:
