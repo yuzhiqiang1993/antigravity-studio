@@ -63,7 +63,16 @@
     return false;
   }
 
+  // 面板切换不一定触发 resize。单纯拖动分栏时仍由 ResizeObserver 对齐位置。
+  function checkOctopusVisibility() {
+    var pet = state.octopus;
+    if (!pet || !pet.card.isConnected) return;
+    if (pet.lane.hidden) positionOctopus();
+    else if (!isOctopusCardVisible(pet.card)) suspendOctopus();
+  }
+
   function checkConversationSwitch() {
+    checkOctopusVisibility();
     var footer = findComposerFooter();
     if (footer && state.observedFooter && footer !== state.observedFooter) {
       scheduleMount();
@@ -253,6 +262,7 @@
     if (handlePredictionKey(ev)) return;
     if (ev.key === "Escape") {
       closeAllHudPopovers();
+      if (state.octopus && state.octopus.lane.hidden) scheduleComposerFrame();
       return;
     }
     if (typeof handleOptimizeShortcutKeyDown === "function" && handleOptimizeShortcutKeyDown(ev)) {
@@ -280,6 +290,8 @@
     }
     var card = findComposerCard(state.observedFooter);
     if (!card || !card.contains(ev.target)) {
+      // 全屏按钮可能只改变相邻面板的样式，等宿主处理完点击再检查遮挡。
+      if (state.octopus) scheduleComposerFrame();
       return;
     }
     var clickedBtn = findClickableButton(ev.target);
@@ -334,7 +346,7 @@
       state.themeSyncDirty = false;
     }
     state.themeObserver.disconnect();
-    var opts = { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-color-scheme", "data-vscode-theme-id", "data-vscode-theme-kind"] };
+    var opts = { attributes: true, attributeFilter: ["class", "style", "hidden", "inert", "aria-hidden", "data-theme", "data-color-scheme", "data-vscode-theme-id", "data-vscode-theme-kind"] };
     // 仅监听输入区祖先与 head 外部样式表变更，不监听 HUD 自己，避免样式写入触发反馈循环。
     var node = footer && (findComposerInput(footer) || findComposerCard(footer) || footer);
     state.themeInput = node;
@@ -362,9 +374,16 @@
     }
     syncTheme();
     state.themeSyncDirty = false;
+    scheduleComposerFrame();
+  }
+
+  function scheduleComposerFrame() {
+    if (state.themeRafId) return;
     var finishFrame = function () {
       state.themeRafId = 0;
-      if (!state.unmounted && state.themeSyncDirty) {
+      if (state.unmounted) return;
+      checkOctopusVisibility();
+      if (state.themeSyncDirty) {
         state.themeSyncDirty = false;
         syncTheme();
       }

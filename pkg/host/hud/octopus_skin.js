@@ -293,10 +293,26 @@
     return parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderTopLeftRadius) >= 6 || Boolean(cs.boxShadow && cs.boxShadow !== "none");
   }
 
+  // 右栏全屏时主输入框可能仍有尺寸，挂在 body 的精灵不会跟着它被裁剪或遮住。
+  function isOctopusCardVisible(card, rect) {
+    if (card.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+    if (typeof card.checkVisibility === "function") {
+      if (!card.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+    } else if (!isVisibleHostNode(card)) return false;
+    if (typeof document.elementFromPoint !== "function") return true;
+    var box = rect || card.getBoundingClientRect();
+    // 中心被小浮窗挡住时再检查两侧，保留普通分屏和 HUD 弹窗下的巡游。
+    return [0.5, 0.15, 0.85].some(function (fraction) {
+      var hit = document.elementFromPoint(box.left + box.width * fraction, box.top + box.height / 2);
+      return hit && (card.contains(hit) || hit.closest("[data-studio-hud-portal]"));
+    });
+  }
+
   function resolveOctopusAnchor(pet, top) {
-    var base = top.classList.contains("is-empty") ? pet.card : top;
-    var baseRect = base.getBoundingClientRect();
     var cardRect = pet.card.getBoundingClientRect();
+    if (!isOctopusCardVisible(pet.card, cardRect)) return null;
+    var base = top.classList.contains("is-empty") ? pet.card : top;
+    var baseRect = base === pet.card ? cardRect : base.getBoundingClientRect();
     var left = baseRect.left, width = baseRect.width, topY = baseRect.top;
     var cardRight = cardRect.left + cardRect.width, cardBot = rectBottom(cardRect);
     var shell = null;

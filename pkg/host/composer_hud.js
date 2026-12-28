@@ -5207,10 +5207,26 @@
     return parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderTopLeftRadius) >= 6 || Boolean(cs.boxShadow && cs.boxShadow !== "none");
   }
 
+  // 右栏全屏时主输入框可能仍有尺寸，挂在 body 的精灵不会跟着它被裁剪或遮住。
+  function isOctopusCardVisible(card, rect) {
+    if (card.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
+    if (typeof card.checkVisibility === "function") {
+      if (!card.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+    } else if (!isVisibleHostNode(card)) return false;
+    if (typeof document.elementFromPoint !== "function") return true;
+    var box = rect || card.getBoundingClientRect();
+    // 中心被小浮窗挡住时再检查两侧，保留普通分屏和 HUD 弹窗下的巡游。
+    return [0.5, 0.15, 0.85].some(function (fraction) {
+      var hit = document.elementFromPoint(box.left + box.width * fraction, box.top + box.height / 2);
+      return hit && (card.contains(hit) || hit.closest("[data-studio-hud-portal]"));
+    });
+  }
+
   function resolveOctopusAnchor(pet, top) {
-    var base = top.classList.contains("is-empty") ? pet.card : top;
-    var baseRect = base.getBoundingClientRect();
     var cardRect = pet.card.getBoundingClientRect();
+    if (!isOctopusCardVisible(pet.card, cardRect)) return null;
+    var base = top.classList.contains("is-empty") ? pet.card : top;
+    var baseRect = base === pet.card ? cardRect : base.getBoundingClientRect();
     var left = baseRect.left, width = baseRect.width, topY = baseRect.top;
     var cardRight = cardRect.left + cardRect.width, cardBot = rectBottom(cardRect);
     var shell = null;
@@ -5542,7 +5558,7 @@
 
   function suspendOctopus() {
     var pet = state.octopus;
-    if (!pet) return;
+    if (!pet || pet.lane.hidden) return;
     pet.lane.hidden = true;
     pet.lastBox = null;
     if (pet.trip && pet.trip.playState === "running") pet.trip.pause();
@@ -5618,6 +5634,7 @@
       return;
     }
     var anchor = resolveOctopusAnchor(pet, top);
+    if (!anchor) return suspendOctopus();
     if (anchor.shell && anchor.shell !== pet.shell && pet.resize) {
       pet.shell = anchor.shell;
       if (!pet.observed || pet.observed.indexOf(anchor.shell) < 0) {
@@ -16501,7 +16518,16 @@
     return false;
   }
 
+  // 面板切换不一定触发 resize。单纯拖动分栏时仍由 ResizeObserver 对齐位置。
+  function checkOctopusVisibility() {
+    var pet = state.octopus;
+    if (!pet || !pet.card.isConnected) return;
+    if (pet.lane.hidden) positionOctopus();
+    else if (!isOctopusCardVisible(pet.card)) suspendOctopus();
+  }
+
   function checkConversationSwitch() {
+    checkOctopusVisibility();
     var footer = findComposerFooter();
     if (footer && state.observedFooter && footer !== state.observedFooter) {
       scheduleMount();
@@ -16691,6 +16717,7 @@
     if (handlePredictionKey(ev)) return;
     if (ev.key === "Escape") {
       closeAllHudPopovers();
+      if (state.octopus && state.octopus.lane.hidden) scheduleComposerFrame();
       return;
     }
     if (typeof handleOptimizeShortcutKeyDown === "function" && handleOptimizeShortcutKeyDown(ev)) {
@@ -16718,6 +16745,8 @@
     }
     var card = findComposerCard(state.observedFooter);
     if (!card || !card.contains(ev.target)) {
+      // 全屏按钮可能只改变相邻面板的样式，等宿主处理完点击再检查遮挡。
+      if (state.octopus) scheduleComposerFrame();
       return;
     }
     var clickedBtn = findClickableButton(ev.target);
@@ -16772,7 +16801,7 @@
       state.themeSyncDirty = false;
     }
     state.themeObserver.disconnect();
-    var opts = { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-color-scheme", "data-vscode-theme-id", "data-vscode-theme-kind"] };
+    var opts = { attributes: true, attributeFilter: ["class", "style", "hidden", "inert", "aria-hidden", "data-theme", "data-color-scheme", "data-vscode-theme-id", "data-vscode-theme-kind"] };
     // 仅监听输入区祖先与 head 外部样式表变更，不监听 HUD 自己，避免样式写入触发反馈循环。
     var node = footer && (findComposerInput(footer) || findComposerCard(footer) || footer);
     state.themeInput = node;
@@ -16800,9 +16829,16 @@
     }
     syncTheme();
     state.themeSyncDirty = false;
+    scheduleComposerFrame();
+  }
+
+  function scheduleComposerFrame() {
+    if (state.themeRafId) return;
     var finishFrame = function () {
       state.themeRafId = 0;
-      if (!state.unmounted && state.themeSyncDirty) {
+      if (state.unmounted) return;
+      checkOctopusVisibility();
+      if (state.themeSyncDirty) {
         state.themeSyncDirty = false;
         syncTheme();
       }

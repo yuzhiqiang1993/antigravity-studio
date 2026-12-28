@@ -767,7 +767,7 @@ test('新会话存在宿主原生顶部工作区栏和外层圆角壳时，宠�
   }
 });
 
-test('同会话内点击文件引起路由变化、分屏重挂载输入区或样式表注入时，精灵不重置回左侧起点', async () => {
+test('右栏全屏时隐藏精灵，退出全屏、切换路由和分屏重挂载时保留巡游进度', async () => {
   const conv = '44444444-4444-4444-8444-444444444444';
   const env = createFakeDOMSandbox({ cascadeId: conv, footerWidth: 680 });
   const lane = () => env.document.body.children.find((node) => node.classList.contains('agy-studio-octo')) || null;
@@ -805,6 +805,36 @@ test('同会话内点击文件引起路由变化、分屏重挂载输入区或�
     assert.equal(trips.length, 2);
     assert.equal(initialLane.getAttribute('data-direction'), 'left');
     const activeTrip = trips.at(-1);
+
+    // 右侧面板全屏时，主输入框仍挂在原位且尺寸不变，精灵浮层不能留在面板上。
+    const panel = env.document.body.appendChild(env.document.createElement('div'));
+    env.document.elementFromPoint = (x) => x > 360 && x < 540 ? panel : env.input;
+    env.triggerResizeFor(env.convView);
+    assert.equal(initialLane.hidden, false, '局部遮挡时保留精灵');
+    const toggle = env.document.body.appendChild(env.document.createElement('button'));
+    env.document.dispatchEvent({ type: 'click', target: toggle });
+    env.document.elementFromPoint = () => panel;
+    env.flushRAF();
+    assert.equal(initialLane.hidden, true, '右侧全屏应隐藏整条精灵轨道');
+    assert.equal(activeTrip.playState, 'paused');
+    env.window.__studioOnMetricsUpdate({ conversation_id: conv, source_kind: 'gateway', updated_at: ++ts,
+      performance: { status: 'streaming', action_kind: 'thinking' }, subagents: { active_count: 1 } });
+    env.flushRAF();
+    assert.equal(lane().hidden, true, '思考与子代理推送不能让精灵穿透全屏面板');
+    env.document.dispatchEvent({ type: 'click', target: toggle });
+    env.document.elementFromPoint = () => env.document.querySelector('[contenteditable="true"]');
+    env.flushRAF();
+    assert.equal(lane().hidden, false, '只切换右侧面板样式时，下一帧应恢复精灵');
+    env.card.checkVisibility = (options) => !options.checkOpacity;
+    env.triggerMutations([{ target: env.convView, type: 'attributes', attributeName: 'class' }]);
+    env.flushRAF();
+    assert.equal(lane().hidden, true, '输入区透明时也应隐藏精灵');
+    env.card.checkVisibility = () => true;
+    env.triggerMutations([{ target: env.convView, type: 'attributes', attributeName: 'style' }]);
+    env.flushRAF();
+    assert.equal(lane(), initialLane);
+    assert.equal(lane().hidden, false);
+    assert.equal(activeTrip.playState, 'running', '退出全屏应原地继续巡游');
 
     // 1. 点击修改的文件仅改变路由查询参数（同一会话 ID 未变）：不得清空 HUD 或重置精灵
     env.window.location.href = `http://localhost/chat/${conv}?file=pkg/service/internal/thememgr/community.go`;

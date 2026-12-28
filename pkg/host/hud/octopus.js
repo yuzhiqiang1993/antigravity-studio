@@ -108,7 +108,7 @@
 
   function suspendOctopus() {
     var pet = state.octopus;
-    if (!pet) return;
+    if (!pet || pet.lane.hidden) return;
     pet.lane.hidden = true;
     pet.lastBox = null;
     if (pet.trip && pet.trip.playState === "running") pet.trip.pause();
@@ -184,6 +184,7 @@
       return;
     }
     var anchor = resolveOctopusAnchor(pet, top);
+    if (!anchor) return suspendOctopus();
     if (anchor.shell && anchor.shell !== pet.shell && pet.resize) {
       pet.shell = anchor.shell;
       if (!pet.observed || pet.observed.indexOf(anchor.shell) < 0) {
