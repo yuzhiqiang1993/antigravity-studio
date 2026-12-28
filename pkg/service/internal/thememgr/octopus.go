@@ -71,6 +71,15 @@ func (o *OctopusTheme) Preview(paths *store.AppDataPaths, discoverPlugins bool, 
 	pet := o.Resolve(paths, "")
 	matchedTheme, themeName, petName := themes.InspectActiveHostThemeForPet(paths.AntigravityPluginsDir(), state, studioLocale)
 	if pet != nil {
+		// 宿主固定单侧明暗模式时，确认当前生效主题支持精灵后再补齐另一侧已配置槽位，
+		// 供控制面 hud status 准确统计亮/暗形态数，且不干扰 HUD 实时下发的激活槽位语义。
+		if (hostMode == "light" || hostMode == "dark") && (pet.Light == nil || pet.Dark == nil) {
+			bothState := state
+			bothState.ThemeMode = "system"
+			if full, _ := themes.ResolveActiveHostComposerPet(paths.AntigravityPluginsDir(), bothState); full != nil {
+				pet = full
+			}
+		}
 		return model.HostComposerPetPreview{
 			Status:        "supported",
 			HostThemeMode: hostMode,

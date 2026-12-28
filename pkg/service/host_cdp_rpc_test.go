@@ -306,6 +306,10 @@ func TestGetActiveComposerPetPreviewStates(t *testing.T) {
 		[]byte(`{"id":"cat-light","mode":"light","label":"Cat Light","seeds":{"primary":"#0284c7","background":"#ffffff","foreground":"#0f172a"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(petDir, "themes", "dark.json"),
+		[]byte(`{"id":"cat-dark","mode":"dark","label":"Cat Dark","seeds":{"primary":"#38bdf8","background":"#0f172a","foreground":"#f8fafc"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(petDir, "plugin.json"), []byte(`{
 		"name": "pet-theme-22222222",
 		"displayName": "Cat Theme",
@@ -322,6 +326,23 @@ func TestGetActiveComposerPetPreviewStates(t *testing.T) {
 	gotSupported := svc.GetActiveComposerPet()
 	if gotSupported.Status != "supported" || gotSupported.ThemeName != "幽林三花" || gotSupported.PetName != "Calico" || gotSupported.Pet == nil || gotSupported.Pet.Light == nil {
 		t.Fatalf("expected supported pet preview, got %+v", gotSupported)
+	}
+
+	// 3b. 固定暗色模式下双槽均启用双模式精灵主题 -> 预览同时保留亮/暗双槽供状态计数，未启用精灵的暗色槽绝不误报浅色槽
+	if err := os.WriteFile(paths.AntigravityConfigFile(),
+		[]byte(`{"userSettings":{"themeMode":"THEME_MODE_DARK","pluginThemeLight":{"preset":"Cat Light"},"pluginThemeDark":{"preset":"Cat Dark"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gotFixedDark := svc.GetActiveComposerPet()
+	if gotFixedDark.Status != "supported" || gotFixedDark.HostThemeMode != "dark" || gotFixedDark.Pet == nil || gotFixedDark.Pet.Light == nil || gotFixedDark.Pet.Dark == nil {
+		t.Fatalf("fixed dark dual-slot theme should expose both slots in preview, got %+v", gotFixedDark)
+	}
+	if err := os.WriteFile(paths.AntigravityConfigFile(),
+		[]byte(`{"userSettings":{"themeMode":"THEME_MODE_DARK","pluginThemeLight":{"preset":"Cat Light"},"pluginThemeDark":{"preset":"Other"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if gotDarkOther := svc.GetActiveComposerPet(); gotDarkOther.Status != "no_theme" || gotDarkOther.Pet != nil {
+		t.Fatalf("fixed dark non-pet preset must not leak light slot in preview, got %+v", gotDarkOther)
 	}
 
 	// 4. 关闭插件目录发现 -> discovery_disabled
