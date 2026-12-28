@@ -187,8 +187,8 @@ func (v *page) identity(e *entry, pref preferences) {
 			if pref.compact || len([]rune(v.T(key))) > 12 {
 				key = "accountsHostBadgeCurrentShort"
 			}
-			ui.Row().Style(s.Height(20), s.Radius(4), s.Padding(0, 6), s.BorderWidth(1), s.BorderColor(good.Alpha(.3)), s.Background(duo("#e6f5ef", "#072e24").Alpha(.85)), s.NoShrink(true)).Tooltip(e.login).Children(func() {
-				ui.Text(v.T(key)).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(duo("#064e3b", "#a7f3d0")), s.LetterSpacing(.25), s.SingleLine(true))
+			ui.Row().Style(s.Height(20), s.Radius(4), s.Padding(0, 6), s.BorderWidth(1), s.BorderColor(good.Alpha(.32)), s.Background(good.Alpha(.10)), s.NoShrink(true)).Tooltip(e.login).Children(func() {
+				ui.Text(v.T(key)).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(good), s.LetterSpacing(.25), s.SingleLine(true))
 			})
 		}
 		if pref.tier && e.tierLabel != "" && e.issue != "accountsBadgeExpired" {

@@ -198,7 +198,7 @@ func (v *trayView) tokens(read func() [6]int64, details bool) {
 	if details {
 		keys[1] = "trayUsageModelCacheShort"
 	}
-	colors := [...]s.Color{s.Palette.Accent, s.LightDark(s.Hex("#9a3412"), s.Hex("#fdba74")), trayPositive, s.LightDark(s.Hex("#6b21a8"), s.Hex("#c4b5fd")), trayMuted}
+	colors := [...]s.Color{s.Palette.Accent, s.LightDark(s.Hex("#c25720"), s.Hex("#fdba74")), trayPositive, s.LightDark(s.Hex("#7c3aed"), s.Hex("#c4b5fd")), trayMuted}
 	amounts := ui.NewMemo(read)
 	ui.Row().Style(s.Width(s.Fill), s.Height(6), s.Overflow(s.Clip), s.Background(trayText.Alpha(.07)), s.Radius(3)).Children(func() {
 		for i, tone := range colors {

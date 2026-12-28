@@ -106,16 +106,24 @@ func StatusTone(tone s.Color) s.Attr {
 	return s.Of(text, s.Background(tone.Alpha(.09)), s.BorderColor(tone.Alpha(.30)))
 }
 
-// 危险操作与主题主色区分开。深色主题中适合小字的浅红不直接用作按钮底色。
+// 危险操作与主题主色区分开。深色模式在 OKLCH 空间降明度并保彩度，避免与暗底混色发黑发灰。
 func DangerFillStyle() s.Attr {
 	return s.Dynamic(func() s.Attr {
 		t := ui.Current().Theme()
 		fill := t.Danger
 		if t.Dark {
-			fill = fill.Mix(t.Background, .46)
+			fill = darkDangerFill(fill)
 		}
 		return buttonFill(fill, primaryText(fill, ""))
 	})
+}
+
+func darkDangerFill(fill s.Color) s.Color {
+	l, c, h := toOKLCH(fill)
+	if c >= .04 {
+		c = min(.19, max(c, .165))
+	}
+	return fromOKLCH(min(l, .535), c, h)
 }
 
 func colorContrast(a, b s.Color) float64 {
@@ -172,10 +180,10 @@ func theme(base *ui.Theme, palette Scheme, prefs ui.Preferences) *ui.Theme {
 		t.AccentPressed = accent.Mix(s.Hex("#fff"), .04)
 	}
 	t.Text, t.TextMuted = s.Hex("#0f172a"), s.Hex("#4b5b70")
-	t.Success, t.Warning = s.Hex("#245E4B"), s.Hex("#775020")
+	t.Success, t.Warning = s.Hex("#1A764C"), s.Hex("#A45909")
 	if t.Dark {
 		t.Text, t.TextMuted = s.Hex("#f8fafc"), s.Hex("#98a8bd")
-		t.Success, t.Warning = s.Hex("#89BCA6"), s.Hex("#D0AC7B")
+		t.Success, t.Warning = s.Hex("#5CC693"), s.Hex("#E8AF54")
 	}
 	t.Radius = 8
 	t.Spacing = 3.5

@@ -39,9 +39,9 @@ func (v *page) poolSummary() {
 					if len(families) > 0 {
 						ui.Row().Style(outline, s.Background(variant), s.Radius(6), s.Padding(2)).Children(func() {
 							for _, f := range families {
-								label, dot := v.T("accountsWakeTargetGemini"), s.Hex("#4285f4")
+								label, dot := v.T("accountsWakeTargetGemini"), s.LightDark(s.Hex("#4285f4"), s.Hex("#818cf8"))
 								if f.Family == "claude" {
-									label, dot = v.T("accountsWakeTargetClaude"), s.Hex("#d97757")
+									label, dot = v.T("accountsWakeTargetClaude"), s.LightDark(s.Hex("#d97757"), s.Hex("#fb923c"))
 								}
 								action(label, s.Of(plain, s.Padding(2, 6), s.Gap(4), s.When(family == f.Family, s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text))),
 									func() { selected.Set(f.Family) }, func() { ui.Box().Style(s.Size(6), s.Radius(3), s.Background(dot)) }).Checked(family == f.Family)

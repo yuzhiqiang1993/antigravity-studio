@@ -226,7 +226,7 @@ func (v *screen) failedBeacon(r model.UpdateCheckResult) {
 		if canDownload(r) {
 			key, click = "updateDialogRetryDownload", func() { v.startDownload(r) }
 		}
-		v.beaconAction(key, click, s.BorderColor(s.LightDark(s.Hex("#b91c1c").Alpha(.30), s.Hex("#f87171").Alpha(.42))),
+		v.beaconAction(key, click, s.BorderColor(s.LightDark(s.Palette.Danger.Alpha(.30), s.Palette.Danger.Alpha(.42))),
 			s.Hover(s.Background(s.Palette.Danger.Alpha(.12))))
 	})
 }

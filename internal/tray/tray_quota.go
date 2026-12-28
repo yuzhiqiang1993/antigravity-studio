@@ -65,10 +65,10 @@ func (v *trayView) scheduleCard(d *trayData, note *ui.Signal[bool]) {
 					}
 					ui.Row().Style(s.Gap(6), s.MinHeight(17.25)).Children(func() {
 						if family.Family == "claude" {
-							dot(s.Hex("#c2410c"))
+							dot(s.LightDark(s.Hex("#c2410c"), s.Hex("#fb923c")))
 							ui.Text("Claude").Style(trayFamilyName)
 						} else {
-							dot(s.Hex("#4338ca"))
+							dot(s.LightDark(s.Hex("#4338ca"), s.Hex("#818cf8")))
 							ui.Text("Gemini").Style(trayFamilyName)
 						}
 						ui.Spacer()

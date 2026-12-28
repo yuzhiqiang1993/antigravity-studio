@@ -55,9 +55,9 @@ func (g *guide) content(snapshot *model.LocalControlInfo, compact, beside bool) 
 }
 
 func (g *guide) alert(c kit.Scheme) {
-	fg, bg := s.Hex("#7f1d1d"), c.Lowest.Mix(s.Hex("#fdecec"), .88)
+	fg, bg := s.Palette.Danger, c.Lowest.Mix(s.Hex("#fdecec"), .88)
 	if ui.Current().Theme().Dark {
-		fg, bg = s.Hex("#fecaca"), c.Card.Mix(s.Hex("#3b1215"), .82)
+		bg = c.Card.Mix(s.Hex("#3b1215"), .82)
 	}
 	ui.Row().Style(s.Gap(8), s.Align(s.Start), s.Padding(8, 10), s.Background(bg), s.Radius(12),
 		s.BorderWidth(1), s.BorderColor(fg.Alpha(.28)), s.TextColor(fg)).Children(func() {
