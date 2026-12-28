@@ -85,6 +85,7 @@ func settingsSchema() mcpInputSchema {
 	mode := propString("official_default | inherit | custom")
 	modelID := propString("Model ID for custom mode")
 	return objectSchema(map[string]mcpProperty{
+		"preset":                                  propString("Quick preset: light (low-memory standby) | saver (inherit subagent/guardian + light) | default (factory defaults)"),
 		"language":                                propString("Studio display language (" + strings.Join(model.StudioLanguages(), ", ") + ")"),
 		"reduce_motion":                           propBool("Reduce UI animations"),
 		"desktop_notifications_enabled":           propBool("Enable or disable desktop notifications"),
@@ -92,6 +93,9 @@ func settingsSchema() mcpInputSchema {
 		"auto_download_update":                    propBool("Automatically pre-download updates when available"),
 		"developer_mode":                          propBool("Enable or disable Studio developer mode"),
 		"lightweight_mode":                        propBool("Enable or disable lightweight tray-resident mode"),
+		"global_show_window_shortcut":             propString("Global shortcut to show/hide Studio window (e.g. CmdOrCtrl+Shift+Space; empty string disables)"),
+		"global_toggle_tray_shortcut":             propString("Global shortcut to toggle the tray panel (e.g. CmdOrCtrl+Shift+T; empty string disables)"),
+		"retry_global_shortcuts":                  propBool("Retry registering configured global shortcuts with the OS"),
 		"session_auto_refresh_seconds":            propInt("Sessions list auto-refresh interval in seconds (0 disables, max 3600)"),
 		"activity_auto_scroll":                    propBool("Auto-scroll activity log view"),
 		"collect_non_chat_logs":                   propBool("Collect non-chat system endpoint activity logs"),

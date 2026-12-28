@@ -105,6 +105,7 @@ type outboundProxyRequest struct {
 }
 
 type settingsRequest struct {
+	Preset                              *string                      `json:"preset,omitempty"`
 	Language                            *string                      `json:"language,omitempty"`
 	TitleModel                          *string                      `json:"title_model,omitempty"`
 	HUDOptimizeModel                    *string                      `json:"hud_optimize_model,omitempty"`
@@ -128,6 +129,9 @@ type settingsRequest struct {
 	CommunityQuotaBenchmarkShareEnabled *bool                        `json:"community_quota_benchmark_share_enabled,omitempty"`
 	HostLaunchProxyEnvEnabled           *bool                        `json:"host_launch_proxy_env_enabled,omitempty"`
 	CustomPricingPath                   *string                      `json:"custom_pricing_path,omitempty"`
+	GlobalShowWindowShortcut            *string                      `json:"global_show_window_shortcut,omitempty"`
+	GlobalToggleTrayShortcut            *string                      `json:"global_toggle_tray_shortcut,omitempty"`
+	RetryGlobalShortcuts                bool                         `json:"retry_global_shortcuts,omitempty"`
 	Tray                                *traySettingsRequest         `json:"tray,omitempty"`
 	HostLaunchArgs                      *hostLaunchArgsRequest       `json:"host_launch_args,omitempty"`
 	HostLaunchExclusions                *hostLaunchExclusionsRequest `json:"host_launch_excluded_injections,omitempty"`

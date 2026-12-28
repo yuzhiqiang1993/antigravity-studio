@@ -222,8 +222,9 @@ const rootHelpText = `studioctl - Antigravity Studio 本机 AI / 命令行控制
   proxy                全局出站代理:
     set                [--test] [--username U] [--password-env NAME|--password-stdin] [--clear-auth] [--mode auto|direct|system|manual] [--protocol http|socks5] [--host H] [--port N] [--fallback|--no-fallback]
     test               探测尚未保存的全局代理
-  network              网络状态、地区探测、网关端口与节点体检:
-    status             查看网关、路由检查 [--probe] [--regions] [--account-egress]
+  network              网络状态、地区研判、链路诊断、网关端口与节点体检:
+    status             查看网关、路由检查与上游健康 [--probe] [--diagnose] [--regions] [--account-egress]
+    diagnose           联网执行完整探测、链路体检与地区不一致研判
     gateway-port <p>   修改本地网关监听端口并重启 --confirm
     node-check         节点体检 <status|start|cancel>
   pricing              自定义模型计价规则与参考费率目录:
@@ -239,11 +240,13 @@ const rootHelpText = `studioctl - Antigravity Studio 本机 AI / 命令行控制
   update               检查/查版本更新内容/下载/忽略更新 <status|check|changelog [ver|--list]|download|cancel|ignore|clear-ignore|open>
   activity clear       永久清空本机历史活动日志 --confirm
   system               性能快照与内存回收 <perf|gc>
-  settings get         查看全部通用、外观动效、托盘、通知、日志、侧栏、策略、目录、压缩、代理和刷新设置
-  settings             局部更新 [--language LANG] [--reduce-motion=true|false] [--notifications=true|false]
-                       [--auto-check-update=true|false] [--auto-download-update=true|false] [--developer-mode=true|false]
-                       [--lightweight-mode=true|false] [--session-refresh N] [--activity-auto-scroll=true|false]
-                       [--collect-non-chat=true|false] [--activity-persistence=true|false] [--activity-retention 1..30]
+  settings get         查看全部通用、动效、托盘、全局快捷键状态、通知、日志、侧栏、策略、目录、压缩、代理和刷新设置
+  settings             局部更新 [--preset light|saver|default] [--language LANG] [--reduce-motion=true|false]
+                       [--notifications=true|false] [--auto-check-update=true|false] [--auto-download-update=true|false]
+                       [--developer-mode=true|false] [--lightweight-mode=true|false] [--session-refresh N]
+                       [--window-shortcut ACCEL] [--tray-shortcut ACCEL] [--retry-shortcuts]
+                       [--activity-auto-scroll=true|false] [--collect-non-chat=true|false]
+                       [--activity-persistence=true|false] [--activity-retention 1..30]
                        [--community-share=true|false] [--custom-pricing-path PATH] [--host-proxy-env=true|false]
                        [--tray-icon-only=true|false] [--tray-style compact|labeled] [--tray-sessions/duration/tps/model=true|false]
                        [--sidebar-order overview,accounts,...] [--pin-account-manager=true|false]

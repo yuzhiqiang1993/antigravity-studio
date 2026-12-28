@@ -4001,7 +4001,7 @@
     "sidebarNetworkStatusAvailable": "Kết nối được",
     "sidebarNetworkStatusRestricted": "Chưa xác nhận vùng",
     "sidebarNetworkRegionMismatch": "Khác vùng",
-    "sidebarNetworkRegionMismatchHint": "Hai trang web nhận diện vùng khác nhau. Proxy có thể định tuyến theo tên miền nên kết quả này không thể xác nhận đường ra của cuộc trò chuyện hoặc quyền tài khoản.",
+    "sidebarNetworkRegionMismatchHint": "Hai trang nhận diện vùng khác nhau, thường do quy tắc proxy theo tên miền. Nếu dịch vụ phía trên vẫn kết nối được và trò chuyện bình thường, bạn thường không cần xử lý.",
     "sidebarNetworkStatusDegraded": "Chưa rõ trạng thái",
     "sidebarNetworkStatusUnavailable": "Mất kết nối",
     "sidebarNetworkStatusUnknown": "Chưa kiểm tra",

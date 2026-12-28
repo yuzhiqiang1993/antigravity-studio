@@ -149,7 +149,7 @@ func metric(icon, label, value, flag, detail string, color s.Color) {
 			})
 		})
 		if detail != "" {
-			ui.Text(detail).Style(hint, s.FontSize(10.5), s.MaxLines(2), s.LineHeight(1.375)).Tooltip(detail)
+			ui.Text(detail).Style(hint, s.FontSize(10.5), s.MaxLines(3), s.LineHeight(1.375)).Tooltip(detail)
 		}
 	})
 }

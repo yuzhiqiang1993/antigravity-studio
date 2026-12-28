@@ -82,10 +82,11 @@ func mcpExtendedConfigTools() []mcpToolSpec {
 		},
 		{
 			Name:        "studio_network",
-			Description: "Inspect network/egress/regions (status), change gateway port (gateway_port, confirm=true), or manage node checks (node_check_status|node_check_start|node_check_cancel).",
+			Description: "Inspect network/egress/regions/upstream health (status), run full live probe + DNS/TLS/proxy diagnosis & region-mismatch assessment (diagnose), change gateway port (gateway_port, confirm=true), or manage node checks (node_check_status|node_check_start|node_check_cancel).",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"action":         propString("status | gateway_port | node_check_status | node_check_start | node_check_cancel"),
-				"probe":          propBool("Probe live reachability & egress (status)"),
+				"action":         propString("status | diagnose | gateway_port | node_check_status | node_check_start | node_check_cancel"),
+				"probe":          propBool("Probe live reachability, egress & assessment (status)"),
+				"diagnose":       propBool("Run DNS/TLS/proxy diagnosis checks (status)"),
 				"regions":        propBool("Include official regions (status)"),
 				"account_egress": propBool("Probe account proxy egress (status)"),
 				"port":           propInt("New gateway TCP port (gateway_port)"),
@@ -304,7 +305,9 @@ func executeMCPExtendedTool(ctx context.Context, client *Client, name string, ar
 func executeMCPNetworkTool(ctx context.Context, client *Client, args map[string]json.RawMessage) (Envelope, bool) {
 	switch act := mcpActionArg(args, "action"); act {
 	case "status":
-		return executeMCPQueryGet(ctx, client, pathNetworkStatus, args, []string{"probe", "regions", "account_egress"})
+		return executeMCPQueryGet(ctx, client, pathNetworkStatus, args, []string{"probe", "diagnose", "regions", "account_egress"})
+	case "diagnose":
+		return callMCPRoute(ctx, client, http.MethodGet, pathNetworkStatus+"?probe=true&diagnose=true", nil), true
 	case "gateway_port":
 		return callMCPRoute(ctx, client, http.MethodPost, pathNetworkGatewayPort, stripKey(args, "action")), true
 	case "node_check_status":
@@ -314,7 +317,7 @@ func executeMCPNetworkTool(ctx context.Context, client *Client, args map[string]
 		body["action"], _ = json.Marshal(strings.TrimPrefix(act, "node_check_"))
 		return callMCPRoute(ctx, client, http.MethodPost, pathNetworkNodeCheck, body), true
 	default:
-		return invalidMCPInput("action 仅支持 status、gateway_port、node_check_status、node_check_start 或 node_check_cancel"), true
+		return invalidMCPInput("action 仅支持 status、diagnose、gateway_port、node_check_status、node_check_start 或 node_check_cancel"), true
 	}
 }
 

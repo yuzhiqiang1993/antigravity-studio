@@ -4001,7 +4001,7 @@
     "sidebarNetworkStatusAvailable": "服务可达",
     "sidebarNetworkStatusRestricted": "地区待确认",
     "sidebarNetworkRegionMismatch": "地区不一致",
-    "sidebarNetworkRegionMismatchHint": "两个网站识别的地区不同。代理可能按域名分流，无法据此确定对话出口或账号权限。",
+    "sidebarNetworkRegionMismatchHint": "两站识别地区不同，多为代理按域名分流所致。只要上方服务可达且对话正常，通常无需处理。",
     "sidebarNetworkStatusDegraded": "状态待确认",
     "sidebarNetworkStatusUnavailable": "网络不可用",
     "sidebarNetworkStatusUnknown": "未检测",

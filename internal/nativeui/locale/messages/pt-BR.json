@@ -4001,7 +4001,7 @@
     "sidebarNetworkStatusAvailable": "Acessível",
     "sidebarNetworkStatusRestricted": "Região não confirmada",
     "sidebarNetworkRegionMismatch": "Regiões diferentes",
-    "sidebarNetworkRegionMismatchHint": "Os dois sites detectaram regiões diferentes. O proxy pode usar rotas por domínio; não é possível confirmar a rota da conversa nem as permissões da conta com esse resultado.",
+    "sidebarNetworkRegionMismatchHint": "Os dois sites detectam regiões diferentes, geralmente por regras de proxy por domínio. Se o serviço acima estiver acessível e o chat funcionar, normalmente você pode ignorar.",
     "sidebarNetworkStatusDegraded": "Estado não confirmado",
     "sidebarNetworkStatusUnavailable": "Sem conexão",
     "sidebarNetworkStatusUnknown": "Não verificado",

@@ -42,6 +42,19 @@ func (e *editor) copyBlueprintSummary() {
 	})
 }
 
+func (e *editor) controlPromptID() string {
+	switch e.tab.Peek() {
+	case networkTab:
+		return "network"
+	case dataTab:
+		return "pricing"
+	case aboutTab:
+		return "changelog"
+	default:
+		return "settings"
+	}
+}
+
 func (e *editor) aiBlueprintDialog() {
 	mode := ui.NewSignal(0)
 	ui.Dialog(e.aiBlueprintOpen, func(panel ui.Element) {
@@ -69,7 +82,7 @@ func (e *editor) aiBlueprintDialog() {
 			})
 		}, func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-				kit.DialogOutlineButton(e.T("browserAiAssistBtn"), "sparkles", func() { e.CopyControlPrompt("settings") })
+				kit.DialogOutlineButton(e.T("browserAiAssistBtn"), "sparkles", func() { e.CopyControlPrompt(e.controlPromptID()) })
 				kit.DialogQuietButton(e.T("settingsLocalControlManageBtn"), "terminal", func() {
 					dismiss()
 					e.navigate("guide")()

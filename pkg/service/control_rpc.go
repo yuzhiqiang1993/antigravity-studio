@@ -20,12 +20,18 @@ func (s *StudioService) control() *controlplane.Service {
 		OAuth: &s.controlOAuth, Tasks: &s.lifecycle, GatewayPort: s.gatewayPort,
 		GatewayRunning: func() bool { return s.proxyServer != nil && s.proxyServer.IsRunning() },
 		UpdateConfig:   s.updateConfig,
-		AfterGeneralPatch: func(pricingChanged, retentionChanged bool) {
+		AfterGeneralPatch: func(pricingChanged, retentionChanged, shortcutsChanged bool) {
 			if pricingChanged && s.proxyServer != nil {
 				_, _ = s.pricing.Reload()
 			}
 			if retentionChanged {
 				s.usageReports().Prune()
+			}
+			if shortcutsChanged {
+				if hook := s.desktopHostBridge().SyncGlobalShortcuts; hook != nil {
+					snap := s.configStore.ReadOnlySnapshot()
+					hook(snap.GlobalShowWindowShortcut, snap.GlobalToggleTrayShortcut, model.NormalizeStudioLanguage(snap.Language))
+				}
 			}
 		},
 		SaveAccountProxy: func(id string, cfg *model.AccountProxyConfig, before *model.AccountInfo) error {

@@ -20,6 +20,7 @@ type API interface {
 	GetAppInfo() model.AppInfo
 	GetComposerConfig() (model.ComposerHUDConfig, error)
 	GetConfig() model.AppConfig
+	GetGlobalShortcutsStatus() model.GlobalShortcutsStatus
 	GetHostCDPStatus() ([]model.HostCDPStatus, error)
 	GetHostExperimentsStatus() model.HostExperimentsStatus
 	GetHosts() []model.HostDetailedStatus
@@ -30,6 +31,7 @@ type API interface {
 	ListThemes() model.ThemeCatalogSnapshot
 	ProbeCurrentNetwork() model.CurrentNetworkStatus
 	RefreshHosts() []model.HostDetailedStatus
+	RetryGlobalShortcuts() model.GlobalShortcutsStatus
 	SaveProviderWithBindings(provider model.ProviderConfig, bindings []model.ProviderModelBinding) error
 	SaveSingleProviderModel(binding model.ProviderModelBinding) error
 	SetAccountDisabled(id string, disabled bool) error
@@ -79,7 +81,7 @@ type Service struct {
 	GatewayRunning    func() bool
 	Hooks             func() Hooks
 	UpdateConfig      func(func(*model.AppConfig) error) (model.AppConfig, error)
-	AfterGeneralPatch func(pricingChanged, retentionChanged bool)
+	AfterGeneralPatch func(pricingChanged, retentionChanged, shortcutsChanged bool)
 	SaveAccountProxy  func(string, *model.AccountProxyConfig, *model.AccountInfo) error
 	EmitAction        func(string, string, string)
 }
