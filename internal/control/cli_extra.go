@@ -234,6 +234,7 @@ func (c *cliContext) cmdSessionExtra(sub string, args []string, usage string) in
 
 func bindGeneralSettingsFlags(fs *flag.FlagSet) *generalSettingsFlags {
 	return &generalSettingsFlags{
+		preset:             fs.String("preset", "", ""),
 		reduceMotion:       fs.Bool("reduce-motion", false, ""),
 		notifications:      fs.Bool("notifications", false, ""),
 		autoCheckUpdate:    fs.Bool("auto-check-update", false, ""),
@@ -248,6 +249,9 @@ func bindGeneralSettingsFlags(fs *flag.FlagSet) *generalSettingsFlags {
 		communityShare:     fs.Bool("community-share", false, ""),
 		hostProxyEnv:       fs.Bool("host-proxy-env", false, ""),
 		customPricingPath:  fs.String("custom-pricing-path", "", ""),
+		windowShortcut:     fs.String("window-shortcut", "", ""),
+		trayShortcut:       fs.String("tray-shortcut", "", ""),
+		retryShortcuts:     fs.Bool("retry-shortcuts", false, ""),
 		trayIconOnly:       fs.Bool("tray-icon-only", false, ""),
 		trayStyle:          fs.String("tray-style", "", ""),
 		traySessions:       fs.Bool("tray-sessions", false, ""),
@@ -263,12 +267,15 @@ func bindGeneralSettingsFlags(fs *flag.FlagSet) *generalSettingsFlags {
 }
 
 type generalSettingsFlags struct {
+	preset                                                           *string
 	reduceMotion, notifications, autoCheckUpdate, autoDownloadUpdate *bool
 	developerMode, lightweightMode                                   *bool
 	sessionRefresh, activityRetention                                *int
 	activityAutoScroll, collectNonChat, activityPersist              *bool
 	communityShare, hostProxyEnv                                     *bool
 	customPricingPath, trayStyle, hostLaunchArgs, hostExclusions     *string
+	windowShortcut, trayShortcut                                     *string
+	retryShortcuts                                                   *bool
 	clearHostArgs                                                    *bool
 	trayIconOnly, traySessions, trayDuration, trayTPS, trayModel     *bool
 	sidebarOrder                                                     *string
@@ -276,6 +283,9 @@ type generalSettingsFlags struct {
 }
 
 func (f *generalSettingsFlags) apply(req *settingsRequest, seen map[string]bool, host string) {
+	if seen["preset"] {
+		req.Preset = f.preset
+	}
 	if seen["reduce-motion"] {
 		req.ReduceMotion = f.reduceMotion
 	}
@@ -317,6 +327,15 @@ func (f *generalSettingsFlags) apply(req *settingsRequest, seen map[string]bool,
 	}
 	if seen["custom-pricing-path"] {
 		req.CustomPricingPath = f.customPricingPath
+	}
+	if seen["window-shortcut"] {
+		req.GlobalShowWindowShortcut = f.windowShortcut
+	}
+	if seen["tray-shortcut"] {
+		req.GlobalToggleTrayShortcut = f.trayShortcut
+	}
+	if *f.retryShortcuts {
+		req.RetryGlobalShortcuts = true
 	}
 	if seen["tray-icon-only"] || seen["tray-style"] || seen["tray-sessions"] || seen["tray-duration"] || seen["tray-tps"] || seen["tray-model"] {
 		t := &traySettingsRequest{}

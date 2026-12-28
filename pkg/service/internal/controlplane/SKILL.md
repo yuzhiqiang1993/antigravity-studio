@@ -1,6 +1,6 @@
 ---
 name: antigravity-studio
-description: 用户想用本机 Antigravity Studio 接入客户端、排查发送失败或模型消失、检查账号额度/标签与代理、配置多账号独立浏览器/指纹/防关联环境与启动网址、调度和切号、配置 BYOK/单模型能力/压缩策略/自定义计价/子代理与实验标志、调整通用/托盘/日志/侧栏/HUD/精灵和主题、分析用量/套餐估值/模型延迟、整理/迁移/导入/接力会话、配置并执行加密备份同步、节点体检、查公告/更新或查看最新及指定版本更新内容与源码改动、准备问题反馈时，用 studioctl 或 MCP 代办并核对结果。
+description: 用户想用本机 Antigravity Studio 接入客户端、排查发送失败或模型消失、检查账号额度/标签与代理、排查网络代理或“地区不一致/地区待确认”提示、配置多账号独立浏览器/指纹/防关联环境与启动网址、调度和切号、配置 BYOK/单模型能力/压缩策略/自定义计价/子代理与实验标志、调整设置场景预设/全局快捷键/托盘/日志/侧栏/HUD/精灵和主题、分析用量/套餐估值/模型延迟、整理/迁移/导入/接力会话、配置并执行加密备份同步、节点体检、查公告/更新或查看最新及指定版本更新内容与源码改动、准备问题反馈时，用 studioctl 或 MCP 代办并核对结果。
 ---
 
 # Antigravity Studio 操作指南
@@ -39,7 +39,8 @@ studioctl verify --host app --json
 | 列表里没有模型 | `studioctl models list --query '显示名称' --json` 或 `studio_models_list` | 查绑定、服务商和变体是否启用。`in_modified_catalog` 为 `null` 表示目录未知，可用 `studioctl models sync --json` 刷新官方目录。已提供时查客户端实际接入，避免重复添加 |
 | 还有额度但不能用 | `studioctl account check ACCOUNT --model MODEL_ID --json` 或 `studio_account_check` | 先确定真实登录、权限范围和快照时间，分别查 5 小时和周额度、排除、禁用和冷却。关闭调度时只核对请求客户端身份。一次 429 不能证明额度耗尽 |
 | 一个账号失败 | `studioctl account proxy test ACCOUNT --json` | 用该账号测试现有专属线路。没有专属代理则查全局配置。更改前测试同一目标，失败时保留原配置 |
-| 多端都连不上 | `studioctl network status --json`，必要时 `studioctl doctor --host app --json` | `doctor` 与 `network status --probe` 会联网。分清本机网关、代理、客户端和上游问题，不反复重启或擅自切号 |
+| 多端都连不上 | `studioctl network status --json`，征得同意后跑 `studioctl network diagnose --json` 或 `studioctl doctor --host app --json` | `diagnose`、`doctor` 与 `network status --probe` 会联网。分清本机网关、代理、客户端和上游问题，不反复重启或擅自切号 |
+| 侧栏亮黄灯「地区不一致 / 地区待确认」或浏览器与 Studio 地区不同 | 先查 `studioctl network status --json`、`studioctl verify --host HOST --json`、`studioctl failure --json`；征得同意后再跑 `studioctl network diagnose --json` | 优先读 `assessment.can_ignore` 与 `upstream_health`：若本地网关正常、Antigravity 服务可达且近期真实对话无报错，多为代理按域名分流或匿名无 Cookie 探测差异所致，先安抚用户通常无需处理，不要盲目修改全局代理 |
 
 下文大写参数为占位符。用查询结果中的值替换，按字面量传参。命令都是单独的示例，不能整段照跑。
 
@@ -73,33 +74,53 @@ studioctl account switch ACCOUNT --app --confirm --json
 - `account tags` / `account sync-host` / `account clean-invalid` 对应 MCP `studio_account_maintenance`。清理失效账号务必先不带 `--confirm` 预览失效名单，确认后再带 `--confirm` 删除。
 - 切号影响 App、CLI、VS Code 的共享登录和可能的主号。`--ide` 也会更新共享登录。整次切换需要 `--confirm`，只给同意重启的端加 `--restart-app`、`--restart-ide`、`--restart-vscode`。按 `targets` 分端汇报，`CONFIGURED` 和 `PENDING_RESTART` 都不能当作运行中已确认。
 
-### 通用设置、托盘、日志、侧栏、代理与网络
+### 通用设置、场景预设、全局快捷键、托盘、日志、侧栏、代理与网络
 
 ```bash
 studioctl settings get --json
+studioctl settings --preset light --json
+studioctl settings --preset saver --json
+studioctl settings --preset default --json
+studioctl settings --window-shortcut 'CmdOrCtrl+Shift+Space' --tray-shortcut 'CmdOrCtrl+Shift+T' --json
+studioctl settings --window-shortcut '' --json
+studioctl settings --retry-shortcuts --json
 studioctl settings --language zh-CN --reduce-motion=true --notifications=true --json
 studioctl settings --auto-check-update=true --auto-download-update=false --developer-mode=false --lightweight-mode=false --json
 studioctl settings --session-refresh 30 --activity-persistence=true --activity-retention 14 --collect-non-chat=false --community-share=true --json
 studioctl settings --tray-icon-only=false --tray-style labeled --tray-sessions=true --tray-duration=true --tray-tps=true --tray-model=true --json
-studioctl settings --sidebar-order overview,accounts,relay,models,customize,sessions,usage,activity,backup,settings --pin-account-manager=true --json
-studioctl settings --host-proxy-env=true --host app --host-path '/Applications/Antigravity.app' --host-launch-args '--flag' --json
+studioctl settings --sidebar-order overview,accounts,models,customize,sessions,usage,activity,backup --pin-account-manager=true --json
+studioctl settings --host-proxy-env=true --host app --host-path '/path/to/host' --host-launch-args '--flag' --json
 studioctl settings --role research --subagent-mode custom --subagent-model MODEL_ID --json
 studioctl settings --role research --remove-rule --json
 studioctl settings --guardian-mode inherit --title-model '' --hud-model '' --json
 studioctl settings --catalog-host app --catalog-account ACCOUNT --json
-studioctl proxy set --test --mode manual --protocol http --host 127.0.0.1 --port 7890 --json
-studioctl account proxy set ACCOUNT --test --protocol socks5 --host 127.0.0.1 --port 7890 --username USER --password-env STUDIO_PROXY_PASS --json
+studioctl proxy set --test --mode manual --protocol http --host HOST --port PORT --json
+studioctl account proxy set ACCOUNT --test --protocol socks5 --host HOST --port PORT --username USER --password-env STUDIO_PROXY_PASS --json
 studioctl network status --json
-studioctl network status --probe --regions --account-egress --json
-studioctl network gateway-port 8322 --confirm --json
+studioctl network diagnose --json
+studioctl network status --probe --diagnose --regions --account-egress --json
+studioctl network gateway-port PORT --confirm --json
 studioctl network node-check status --json
-studioctl network node-check start --direct --ports 7890,7891 --json
+studioctl network node-check start --direct --ports PORT1,PORT2 --json
 studioctl network node-check cancel --run-id RUN_ID --json
 ```
 
-- `studio_settings_get` / `studio_settings` 覆盖全部常规、外观动效、托盘、通知、自动检查/下载更新、活动日志采集与保留天数、社区匿名基准分享、开发者/轻量模式、自定义费率文件路径、宿主代理透传与自定义启动参数/排除注入项、桌面侧栏顺序与固定账号管理器、以及标题/HUD/子代理/Guardian 路由与目录来源。每次仅改用户明确要求的字段。
+- `studio_settings_get` / `studio_settings` 覆盖设置页重构后的全部配置域：三套官方场景预设（`light` 轻驻留、`saver` 省额度、`default` 恢复默认）、桌面全局快捷键（呼出/隐藏主窗口 `global_show_window_shortcut`、打开/收起托盘 `global_toggle_tray_shortcut`、传空串关闭、`retry_global_shortcuts` 重试系统注册，并在 `settings get` 返回 `global_shortcuts` 运行时状态与冲突/Portal 原因）、常规、动效、托盘、通知、自动检查/下载更新、活动日志采集与保留天数、社区匿名基准分享、开发者/轻量模式、自定义费率文件路径、宿主代理透传与自定义启动参数/排除注入项、桌面侧栏顺序与固定账号管理器、以及标题/HUD/子代理/Guardian 路由与目录来源。Studio 自身明暗模式与主题色已归入「应用定制」，仍通过 `studioctl theme apply`（`studio_theme_apply`）调整。每次仅改用户明确要求的字段。
+- 设置全局快捷键时遵守系统规则：两个槽位不能重复，不能使用系统/应用保留热键；macOS 下 `Option` 不能单独搭配非功能键（须同时带 `Cmd`、`Ctrl` 或 `Shift`）；写完后务必核对 `settings get` 返回的 `global_shortcuts.window.state` / `tray.state`（`active`、`error`、`unsupported`）和 `reason` / `bound_keys`，不要把仅保存配置当成系统热键已生效。
 - 全局代理模式为 `auto`、`direct`、`system`、`manual`。确认要改线路后优先用 `set --test`（MCP `test_before_save=true`），只有 `success=true` 且 `session_verified=true` 才算通过；`fell_back_to_direct` 不能据此保存失败的代理。MCP 代理密码仅接受进程已有的 `STUDIO_PROXY_*` 变量名。
-- `network` 对应 MCP `studio_network`。`network status` 默认仅本地只读；加 `--probe` / `--regions` / `--account-egress` 会联网。修改网关端口会重启本地监听并可能影响正在运行的宿主，务必先确认并传 `--confirm`。节点体检 `node-check start` 会发起测速请求，只能选择 `node-check status` 发现的 `source_ids`/`kernel_id` 或用户指定的本地端口，不能传入任意内核路径。
+- `network` 对应 MCP `studio_network`。`network status` 默认仅本地只读并返回 `upstream_health`；`network diagnose`（MCP `action=diagnose`）或加 `--probe`/`--diagnose`/`--regions`/`--account-egress` 会联网，并附带结构化研判 `assessment`。修改网关端口会重启本地监听并可能影响正在运行的宿主，务必先确认并传 `--confirm`。节点体检 `node-check start` 会发起测速请求，只能选择 `node-check status` 发现的 `source_ids`/`kernel_id` 或用户指定的本地端口，不能传入任意内核路径。
+
+#### 网络代理与「地区不一致 / 地区待确认」研判准则
+
+用户对网络代理最常见的焦虑来自侧栏/浮窗出现黄灯「地区不一致」「地区待确认」，或「自己浏览器打开 Google 条款页显示支持地区，Studio 里却显示不支持地区」。排查时按以下客观步骤帮用户定性、解释并给出是否需要处理的明确结论：
+
+1. **先读客观证据再下结论**：先查只读的 `studioctl network status --json`、近期成功主对话 `studioctl verify --host HOST --json` 和近期报错 `studioctl failure --json`；征得用户同意后再运行 `studioctl network diagnose --json`（MCP `studio_network action=diagnose`），重点核对 `gateway_running`、`current_network.antigravity_status`、`upstream_health` 与 `assessment`（含 `can_ignore`、`reason_code`、`likely_causes`、`safe_when`、`action_needed_when`）。
+2. **何时可以放心不用关注（先给用户定心丸）**：若 `current_network.status == "region_mismatch"`，但 `gateway_running=true`、`antigravity_status == "reachable"`、`upstream_health` 正常（`assessment.can_ignore == true`），且真实对话能正常完成、没有地区受限或 403 报错——**明确告诉用户这通常无需处理，也不代表账号异常或封号风险**。用通俗语言说明常见原因：
+   - 代理客户端的分流规则（Rule 模式）常把 Antigravity 与 Cloudflare 走代理节点，而把 `policies.google.com` 条款页放走直连或另一出口，导致两个测速站点识别地区不一致；
+   - Studio 的地区检测全程匿名、不带账号 Cookie，而用户浏览器通常已登录 Google 账号或缓存了地区偏好，两边展示国家/地区不同属于正常现象；
+   - Cloudflare 与 Google 各自的 IP 地理库偶尔对同一出口节点归属判断不一致。
+   不要为了消掉黄灯而盲目让用户切全局代理或破坏原本正常的分流规则。
+3. **何时才需要处理**：仅当出现真实对话失败（如 `location is not supported`、403 拒绝、模型目录残缺）、`antigravity_status` 为 `unreachable`/`blocked`/`certificate`、或频繁 `HTTP 429` 限流时，才建议调整——按问题类型分别引导：检查本地代理是否启动与端口是否正确、确认代理客户端对 Google/Antigravity 上游域名的分流规则、运行节点体检挑选支持地区且延迟稳定的节点，或仅给受影响账号设置专属代理（`account proxy set --test`）。
 
 ### 模型目录、压缩策略、BYOK 与自定义计价
 
@@ -239,11 +260,11 @@ studioctl theme uninstall --target host PACK_ID --confirm --json
 
 ```bash
 studioctl browser list --json
-studioctl browser update PROFILE_ID_OR_EMAIL --proxy-mode custom --proxy-protocol http --proxy-host 127.0.0.1 --proxy-port 7894 --json
-studioctl browser create --name work --browser chrome --proxy-mode custom --proxy-protocol http --proxy-host 127.0.0.1 --proxy-port 7894 --bind ACCOUNT --json
-studioctl browser create --name existing --browser chrome --dir /path/to/profile --proxy-mode custom --proxy-protocol http --proxy-host 127.0.0.1 --proxy-port 7894 --bind ACCOUNT --json
+studioctl browser update PROFILE_ID_OR_EMAIL --proxy-mode custom --proxy-protocol http --proxy-host HOST --proxy-port PORT --json
+studioctl browser create --name work --browser chrome --proxy-mode custom --proxy-protocol http --proxy-host HOST --proxy-port PORT --bind ACCOUNT --json
+studioctl browser create --name existing --browser chrome --dir /path/to/profile --proxy-mode custom --proxy-protocol http --proxy-host HOST --proxy-port PORT --bind ACCOUNT --json
 studioctl browser update PROFILE_ID_OR_EMAIL --region JP --json
-studioctl browser update PROFILE_ID_OR_EMAIL --fp-gpu "Apple M4" --fp-cores 16 --fp-memory 32 --fp-width 1440 --fp-height 900 --json
+studioctl browser update PROFILE_ID_OR_EMAIL --fp-gpu "GPU_MODEL" --fp-cores 8 --fp-memory 16 --fp-width 1440 --fp-height 900 --json
 studioctl browser bind ACCOUNT --mode system_profile --browser chrome --profile-dir "Profile 2" --json
 studioctl browser launch-urls --url https://mail.google.com/ --json
 studioctl browser open --account ACCOUNT --json

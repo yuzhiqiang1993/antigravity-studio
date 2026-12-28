@@ -4001,7 +4001,7 @@
     "sidebarNetworkStatusAvailable": "接続可能",
     "sidebarNetworkStatusRestricted": "地域未確認",
     "sidebarNetworkRegionMismatch": "地域が不一致",
-    "sidebarNetworkRegionMismatchHint": "2 つのサイトで検出された地域が異なります。プロキシがドメインごとに通信を分岐している可能性があり、チャットの接続経路やアカウント権限は判断できません。",
+    "sidebarNetworkRegionMismatchHint": "2 つのサイトで検出地域が異なりますが、ドメイン別プロキシ分岐によるものが一般的です。上のサービスに到達でき会話も正常なら、通常は対応不要です。",
     "sidebarNetworkStatusDegraded": "状態未確認",
     "sidebarNetworkStatusUnavailable": "ネットワーク接続不可",
     "sidebarNetworkStatusUnknown": "未確認",

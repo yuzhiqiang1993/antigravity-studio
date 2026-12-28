@@ -36,6 +36,9 @@ type settingsSummary struct {
 	HasCustomPricingPath                bool                            `json:"has_custom_pricing_path"`
 	PricingOverridesCount               int                             `json:"pricing_overrides_count"`
 	Tray                                model.TrayTitleConfig           `json:"tray"`
+	GlobalShowWindowShortcut            string                          `json:"global_show_window_shortcut,omitempty"`
+	GlobalToggleTrayShortcut            string                          `json:"global_toggle_tray_shortcut,omitempty"`
+	GlobalShortcuts                     *model.GlobalShortcutsStatus    `json:"global_shortcuts,omitempty"`
 	SidebarOrder                        []string                        `json:"sidebar_order,omitempty"`
 	PasswordBookPinned                  bool                            `json:"password_book_pinned,omitempty"`
 	TitleModel                          string                          `json:"title_model"`
@@ -62,7 +65,7 @@ type compressionSummary struct {
 	TokenThreshold int64  `json:"token_threshold"`
 }
 
-func summarizeSettings(c model.AppConfig, dataDir string) settingsSummary {
+func summarizeSettings(c model.AppConfig, dataDir string, shortcuts *model.GlobalShortcutsStatus) settingsSummary {
 	st := settingsSummary{
 		Revision: c.ConfigRevision, Language: c.Language, ThemeMode: c.ThemeMode, ThemePalette: c.ThemePalette,
 		ReduceMotion: c.ReduceMotion, DesktopNotificationsEnabled: c.DesktopNotificationsEnabled,
@@ -77,6 +80,9 @@ func summarizeSettings(c model.AppConfig, dataDir string) settingsSummary {
 		HasCustomPricingPath:                c.CustomPricingPath != nil && strings.TrimSpace(*c.CustomPricingPath) != "",
 		PricingOverridesCount:               len(c.PricingOverrides),
 		Tray:                                model.NormalizeTrayTitleConfig(c.TrayConfig),
+		GlobalShowWindowShortcut:            c.GlobalShowWindowShortcut,
+		GlobalToggleTrayShortcut:            c.GlobalToggleTrayShortcut,
+		GlobalShortcuts:                     shortcuts,
 		TitleModel:                          c.AITitleModel, HUDModel: c.ComposerHUD.OptimizeModel,
 		HUDPredictionEnabled: !c.ComposerHUD.DisablePromptPrediction, HUDPredictionModel: c.ComposerHUD.PredictionModel,
 		Subagent: c.SubagentModelPolicy, Guardian: c.PolicyGuardianModelPolicy,
@@ -109,12 +115,18 @@ func summarizeSettings(c model.AppConfig, dataDir string) settingsSummary {
 	return st
 }
 
+func (s *Server) currentSettingsSummary() settingsSummary {
+	shortcuts := s.studioService.GetGlobalShortcutsStatus()
+	return summarizeSettings(s.studioService.GetConfig(), s.dataDir, &shortcuts)
+}
+
 func (s *Server) handleSettingsGet(w http.ResponseWriter, _ *http.Request) {
-	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(summarizeSettings(s.studioService.GetConfig(), s.dataDir))})
+	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(s.currentSettingsSummary())})
 }
 
 func buildGeneralSettingsInput(req settingsRequest) (service.ControlGeneralSettingsInput, bool) {
 	in := service.ControlGeneralSettingsInput{
+		Preset:                              req.Preset,
 		ReduceMotion:                        req.ReduceMotion,
 		DesktopNotificationsEnabled:         req.DesktopNotificationsEnabled,
 		AutoCheckUpdate:                     req.AutoCheckUpdate,
@@ -129,6 +141,9 @@ func buildGeneralSettingsInput(req settingsRequest) (service.ControlGeneralSetti
 		CommunityQuotaBenchmarkShareEnabled: req.CommunityQuotaBenchmarkShareEnabled,
 		HostLaunchProxyEnvEnabled:           req.HostLaunchProxyEnvEnabled,
 		CustomPricingPath:                   req.CustomPricingPath,
+		GlobalShowWindowShortcut:            req.GlobalShowWindowShortcut,
+		GlobalToggleTrayShortcut:            req.GlobalToggleTrayShortcut,
+		RetryGlobalShortcuts:                req.RetryGlobalShortcuts,
 	}
 	if req.Tray != nil {
 		in.Tray = &service.ControlTraySettingsInput{
@@ -150,14 +165,16 @@ func buildGeneralSettingsInput(req settingsRequest) (service.ControlGeneralSetti
 			Host: req.HostLaunchExclusions.Host, Excluded: req.HostLaunchExclusions.Excluded,
 		}
 	}
-	hasAny := in.ReduceMotion != nil || in.DesktopNotificationsEnabled != nil ||
+	hasAny := in.Preset != nil || in.ReduceMotion != nil || in.DesktopNotificationsEnabled != nil ||
 		in.AutoCheckUpdate != nil || in.AutoDownloadUpdate != nil ||
 		in.DeveloperMode != nil || in.LightweightMode != nil ||
 		in.SessionAutoRefreshSeconds != nil || in.ActivityAutoScroll != nil ||
 		in.CollectNonChatLogs != nil || in.ActivityPersistenceEnabled != nil ||
 		in.ActivityRetentionDays != nil || in.CommunityQuotaBenchmarkShareEnabled != nil ||
 		in.HostLaunchProxyEnvEnabled != nil || in.CustomPricingPath != nil ||
-		in.Tray != nil || in.HostLaunchArgs != nil || in.HostLaunchExclusions != nil
+		in.GlobalShowWindowShortcut != nil || in.GlobalToggleTrayShortcut != nil ||
+		in.RetryGlobalShortcuts || in.Tray != nil ||
+		in.HostLaunchArgs != nil || in.HostLaunchExclusions != nil
 	return in, hasAny
 }
 

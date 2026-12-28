@@ -17,7 +17,10 @@ type networkStatusResponse struct {
 	Outbound       outboundSummary                     `json:"outbound_proxy"`
 	HostLaunchEnv  bool                                `json:"host_launch_proxy_env_enabled"`
 	Inspection     model.OutboundProxyInspection       `json:"inspection"`
+	UpstreamHealth *sanitizedUpstreamHealth            `json:"upstream_health,omitempty"`
 	CurrentNetwork *model.CurrentNetworkStatus         `json:"current_network,omitempty"`
+	Diagnosis      *sanitizedNetworkDiagnosis          `json:"diagnosis,omitempty"`
+	Assessment     *networkAssessment                  `json:"assessment,omitempty"`
 	Regions        *model.AntigravityRegions           `json:"antigravity_regions,omitempty"`
 	AccountEgress  map[string]model.EgressRegionResult `json:"account_proxy_egress,omitempty"`
 }
@@ -49,23 +52,30 @@ type nodeCheckControlResponse struct {
 func (s *Server) handleNetworkStatus(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	probe := strings.EqualFold(q.Get("probe"), "true") || q.Get("probe") == "1"
+	diagnose := strings.EqualFold(q.Get("diagnose"), "true") || q.Get("diagnose") == "1"
 	regions := strings.EqualFold(q.Get("regions"), "true") || q.Get("regions") == "1"
 	accountEgress := strings.EqualFold(q.Get("account_egress"), "true") || q.Get("account_egress") == "1"
 
 	cfg := s.studioService.GetConfig()
 	info := s.studioService.GetAppInfo()
+	upstream := sanitizeUpstreamHealth(s.studioService.GetUpstreamHealth())
 	out := networkStatusResponse{
 		GatewayPort:    info.ProxyPort,
 		GatewayRunning: info.IsProxyRunning,
 		Outbound:       redactOutbound(cfg.OutboundProxy),
 		HostLaunchEnv:  cfg.IsHostLaunchProxyEnvEnabled(),
 		Inspection:     s.studioService.InspectOutboundProxy(cfg.OutboundProxy),
+		UpstreamHealth: upstream,
 	}
 	if probe {
 		cur := s.studioService.ProbeCurrentNetwork()
 		cur.AntigravityError, cur.GatewayDetail = "", ""
 		out.CurrentNetwork = &cur
 	}
+	if diagnose {
+		out.Diagnosis = sanitizeNetworkDiagnosis(s.studioService.DiagnoseNetwork())
+	}
+	out.Assessment = assessNetworkState(out.GatewayRunning, out.CurrentNetwork, out.UpstreamHealth, out.Diagnosis)
 	if regions {
 		reg := s.studioService.GetAntigravityRegions(false)
 		reg.Error = ""
@@ -170,7 +180,8 @@ func (s *Server) handleNodeCheckPost(w http.ResponseWriter, r *http.Request) {
 
 func (c *cliContext) cmdNetwork(args []string) int {
 	const usage = `用法:
-  studioctl network status [--probe] [--regions] [--account-egress]
+  studioctl network status [--probe] [--diagnose] [--regions] [--account-egress]
+  studioctl network diagnose
   studioctl network gateway-port <port> --confirm
   studioctl network node-check status
   studioctl network node-check start [--direct | --sources id1,id2 | --ports 7890,7891] [--kernel ID]
@@ -183,6 +194,7 @@ func (c *cliContext) cmdNetwork(args []string) int {
 	case "status":
 		fs := newQuietFlagSet("network status")
 		probe := fs.Bool("probe", false, "联网探测当前网络可达性与出口地区")
+		diagnose := fs.Bool("diagnose", false, "运行 DNS/TLS/代理链路体检并生成结构化研判")
 		regions := fs.Bool("regions", false, "返回官方支持地区名单")
 		accEgress := fs.Bool("account-egress", false, "探测各账号专属代理出口地区")
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
@@ -191,6 +203,9 @@ func (c *cliContext) cmdNetwork(args []string) int {
 		q := url.Values{}
 		if *probe {
 			q.Set("probe", "true")
+		}
+		if *diagnose {
+			q.Set("diagnose", "true")
 		}
 		if *regions {
 			q.Set("regions", "true")
@@ -203,6 +218,11 @@ func (c *cliContext) cmdNetwork(args []string) int {
 			path += "?" + q.Encode()
 		}
 		return c.callAndEmit(http.MethodGet, path, nil)
+	case "diagnose":
+		if len(args) > 1 {
+			return c.emitArgError(usage)
+		}
+		return c.callAndEmit(http.MethodGet, pathNetworkStatus+"?probe=true&diagnose=true", nil)
 	case "gateway-port":
 		pos, flags := splitLeadingPositional(args[1:])
 		fs := newQuietFlagSet("network gateway-port")

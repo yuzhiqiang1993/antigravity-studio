@@ -4001,7 +4001,7 @@
     "sidebarNetworkStatusAvailable": "Сервис доступен",
     "sidebarNetworkStatusRestricted": "Регион не подтверждён",
     "sidebarNetworkRegionMismatch": "Регионы различаются",
-    "sidebarNetworkRegionMismatchHint": "Два сайта определили разные регионы. Прокси может выбирать маршрут по домену. По этим данным нельзя определить маршрут чата или права аккаунта.",
+    "sidebarNetworkRegionMismatchHint": "Сайты определяют разные регионы — обычно из-за маршрутизации прокси по доменам. Если сервис выше доступен и чат работает, чаще всего это можно игнорировать.",
     "sidebarNetworkStatusDegraded": "Статус не подтверждён",
     "sidebarNetworkStatusUnavailable": "Сеть недоступна",
     "sidebarNetworkStatusUnknown": "Не проверено",

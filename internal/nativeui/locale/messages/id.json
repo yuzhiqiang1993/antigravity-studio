@@ -4001,7 +4001,7 @@
     "sidebarNetworkStatusAvailable": "Dapat diakses",
     "sidebarNetworkStatusRestricted": "Wilayah belum pasti",
     "sidebarNetworkRegionMismatch": "Wilayah berbeda",
-    "sidebarNetworkRegionMismatchHint": "Kedua situs mendeteksi wilayah yang berbeda. Proksi mungkin memakai rute berdasarkan domain; hasil ini tidak dapat memastikan rute chat atau izin akun.",
+    "sidebarNetworkRegionMismatchHint": "Kedua situs mendeteksi wilayah berbeda, biasanya karena aturan proksi per domain. Jika layanan di atas dapat dijangkau dan chat berjalan normal, umumnya tidak perlu ditangani.",
     "sidebarNetworkStatusDegraded": "Status belum pasti",
     "sidebarNetworkStatusUnavailable": "Tidak terhubung",
     "sidebarNetworkStatusUnknown": "Belum diperiksa",

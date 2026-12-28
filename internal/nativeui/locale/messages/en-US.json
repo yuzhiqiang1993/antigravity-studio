@@ -4001,7 +4001,7 @@
     "sidebarNetworkStatusAvailable": "Reachable",
     "sidebarNetworkStatusRestricted": "Terms region unlisted",
     "sidebarNetworkRegionMismatch": "Regions differ",
-    "sidebarNetworkRegionMismatchHint": "Routes may vary by domain. The chat route and account access are unverified.",
+    "sidebarNetworkRegionMismatchHint": "The two sites see different regions, usually due to domain-based proxy rules. If the service above is reachable and chats work, you can usually ignore this.",
     "sidebarNetworkStatusDegraded": "Limited",
     "sidebarNetworkStatusUnavailable": "Unavailable",
     "sidebarNetworkStatusUnknown": "Not Checked",

@@ -210,7 +210,10 @@ func (v *Monitor) popover(panel ui.Element, open *ui.Signal[bool], settings func
 				})
 			})
 		})
-		action("", v.T("sidebarNetworkActionSettings"), plain, settings).Style(s.Height(24), s.FontSize(11.5)).Children(func() { kit.Icon("arrow-right", 12) })
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
+			action("sparkles", v.T("browserAiAssistBtn"), plain, func() { v.CopyControlPrompt("network") }).Style(s.Height(24), s.Padding(0, 6), s.FontSize(11.5), s.TextColor(s.Palette.Accent))
+			action("", v.T("sidebarNetworkActionSettings"), plain, settings).Style(s.Height(24), s.Padding(0, 6), s.FontSize(11.5)).Children(func() { kit.Icon("arrow-right", 12) })
+		})
 	})
 }
 

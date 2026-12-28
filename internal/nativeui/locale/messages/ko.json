@@ -4001,7 +4001,7 @@
     "sidebarNetworkStatusAvailable": "연결 가능",
     "sidebarNetworkStatusRestricted": "지역 미확인",
     "sidebarNetworkRegionMismatch": "지역 불일치",
-    "sidebarNetworkRegionMismatchHint": "두 사이트에서 감지한 지역이 다릅니다. 프록시가 도메인별로 경로를 나눌 수 있어 대화 연결 경로나 계정 권한을 판단할 수 없습니다.",
+    "sidebarNetworkRegionMismatchHint": "두 사이트의 감지 지역이 다르며, 보통 도메인별 프록시 분기 때문입니다. 위 서비스가 정상 연결되고 대화가 잘 되면 대체로 신경 쓰지 않아도 됩니다.",
     "sidebarNetworkStatusDegraded": "상태 미확인",
     "sidebarNetworkStatusUnavailable": "네트워크 연결 불가",
     "sidebarNetworkStatusUnknown": "확인 안 됨",

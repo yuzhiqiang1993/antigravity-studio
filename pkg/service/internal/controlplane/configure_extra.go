@@ -33,8 +33,9 @@ type HostLaunchExclusionsInput struct {
 	Excluded []string
 }
 
-// GeneralSettingsInput 汇聚系统通用、外观动效、托盘、通知、日志、性能与宿主启动配置。
+// GeneralSettingsInput 汇聚系统通用、外观动效、托盘、通知、日志、性能、场景预设、全局快捷键与宿主启动配置。
 type GeneralSettingsInput struct {
+	Preset                              *string
 	ReduceMotion                        *bool
 	DesktopNotificationsEnabled         *bool
 	AutoCheckUpdate                     *bool
@@ -49,6 +50,9 @@ type GeneralSettingsInput struct {
 	CommunityQuotaBenchmarkShareEnabled *bool
 	HostLaunchProxyEnvEnabled           *bool
 	CustomPricingPath                   *string
+	GlobalShowWindowShortcut            *string
+	GlobalToggleTrayShortcut            *string
+	RetryGlobalShortcuts                bool
 	Tray                                *TraySettingsInput
 	HostLaunchArgs                      *HostLaunchArgsInput
 	HostLaunchExclusions                *HostLaunchExclusionsInput
@@ -62,35 +66,66 @@ func ApplyGeneralSettings(s *Service, in GeneralSettingsInput) error {
 	if err := validateGeneralSettings(in); err != nil {
 		return err
 	}
-	if in.LightweightMode != nil {
-		if err := s.SetLightweightMode(*in.LightweightMode); err != nil {
+	preset := ""
+	if in.Preset != nil {
+		var err error
+		preset, err = normalizeSettingsPreset(*in.Preset)
+		if err != nil {
 			return err
 		}
 	}
-	if !hasConfigPatch(in) {
-		return nil
+	targetLight := in.LightweightMode
+	if targetLight == nil && preset != "" {
+		v := presetLightweightTarget(preset)
+		targetLight = &v
 	}
-	_, err := s.UpdateConfig(func(c *model.AppConfig) error {
-		return applyGeneralSettingsLocked(c, in)
-	})
-	if err == nil && s.AfterGeneralPatch != nil {
-		s.AfterGeneralPatch(in.CustomPricingPath != nil, in.ActivityRetentionDays != nil)
+	if targetLight != nil {
+		if err := s.SetLightweightMode(*targetLight); err != nil {
+			return err
+		}
 	}
-	return err
+	shortcutsChanged := in.GlobalShowWindowShortcut != nil || in.GlobalToggleTrayShortcut != nil
+	if hasConfigPatch(in) {
+		if _, err := s.UpdateConfig(func(c *model.AppConfig) error {
+			if preset != "" {
+				applySettingsPresetLocked(c, preset)
+			}
+			return applyGeneralSettingsLocked(c, in)
+		}); err != nil {
+			return err
+		}
+		if s.AfterGeneralPatch != nil {
+			retentionChanged := in.ActivityRetentionDays != nil || preset == "default"
+			s.AfterGeneralPatch(in.CustomPricingPath != nil, retentionChanged, shortcutsChanged)
+		}
+	}
+	if in.RetryGlobalShortcuts && s.API != nil {
+		_ = s.RetryGlobalShortcuts()
+	}
+	return nil
 }
 
 func hasConfigPatch(in GeneralSettingsInput) bool {
-	return in.ReduceMotion != nil || in.DesktopNotificationsEnabled != nil ||
+	return in.Preset != nil || in.ReduceMotion != nil || in.DesktopNotificationsEnabled != nil ||
 		in.AutoCheckUpdate != nil || in.AutoDownloadUpdate != nil ||
 		in.DeveloperMode != nil || in.SessionAutoRefreshSeconds != nil ||
 		in.ActivityAutoScroll != nil || in.CollectNonChatLogs != nil ||
 		in.ActivityPersistenceEnabled != nil || in.ActivityRetentionDays != nil ||
 		in.CommunityQuotaBenchmarkShareEnabled != nil || in.HostLaunchProxyEnvEnabled != nil ||
-		in.CustomPricingPath != nil || in.Tray != nil ||
+		in.CustomPricingPath != nil || in.GlobalShowWindowShortcut != nil ||
+		in.GlobalToggleTrayShortcut != nil || in.Tray != nil ||
 		in.HostLaunchArgs != nil || in.HostLaunchExclusions != nil
 }
 
 func validateGeneralSettings(in GeneralSettingsInput) error {
+	if in.Preset != nil {
+		if _, err := normalizeSettingsPreset(*in.Preset); err != nil {
+			return err
+		}
+	}
+	if err := validateGlobalShortcutInputs(in.GlobalShowWindowShortcut, in.GlobalToggleTrayShortcut); err != nil {
+		return err
+	}
 	if in.SessionAutoRefreshSeconds != nil && (*in.SessionAutoRefreshSeconds < 0 || *in.SessionAutoRefreshSeconds > 3600) {
 		return fmt.Errorf("会话自动刷新间隔需在 0 到 3600 秒之间（0 表示关闭）")
 	}
@@ -182,6 +217,9 @@ func applyGeneralSettingsLocked(c *model.AppConfig, in GeneralSettingsInput) err
 		} else {
 			c.CustomPricingPath = &p
 		}
+	}
+	if err := applyGlobalShortcutsLocked(c, in.GlobalShowWindowShortcut, in.GlobalToggleTrayShortcut); err != nil {
+		return err
 	}
 	if in.Tray != nil {
 		applyTraySettings(&c.TrayConfig, *in.Tray)

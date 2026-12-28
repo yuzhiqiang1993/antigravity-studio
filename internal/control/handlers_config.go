@@ -267,10 +267,13 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			saved = append(saved, key)
 			return true
 		}
-		writeEnvelope(w, http.StatusBadRequest, Envelope{ErrorCode: key + "_FAILED", Error: err.Error(), Data: responseData(summarizeSettings(s.studioService.GetConfig(), s.dataDir)), Warnings: savedSettingsWarnings(saved)})
+		writeEnvelope(w, http.StatusBadRequest, Envelope{ErrorCode: key + "_FAILED", Error: err.Error(), Data: responseData(s.currentSettingsSummary()), Warnings: savedSettingsWarnings(saved)})
 		return false
 	}
 	svc := s.studioService
+	if generalIn, ok := buildGeneralSettingsInput(req); ok && !apply("GENERAL_SETTINGS", service.ApplyControlGeneralSettings(svc, generalIn)) {
+		return
+	}
 	if req.Language != nil && !apply("LANGUAGE", service.ApplyControlLanguage(svc, *req.Language)) {
 		return
 	}
@@ -305,9 +308,6 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if (req.CatalogAccount != nil || req.ClearCatalogAccount) && !apply("CATALOG_ACCOUNT", service.ApplyControlCatalogSource(svc, "", model.StringOrEmpty(req.CatalogAccount), req.ClearCatalogAccount)) {
-		return
-	}
-	if generalIn, ok := buildGeneralSettingsInput(req); ok && !apply("GENERAL_SETTINGS", service.ApplyControlGeneralSettings(svc, generalIn)) {
 		return
 	}
 	if (req.SidebarOrder != nil || req.PinAccountManager != nil) && !apply("SIDEBAR_PREFERENCES", s.applySidebarPreferences(req.SidebarOrder, req.PinAccountManager)) {

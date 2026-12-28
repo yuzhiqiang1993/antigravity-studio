@@ -454,3 +454,137 @@ func TestExtendedUpdateChangelogCLIAndMCP(t *testing.T) {
 		t.Fatalf("unexpected mcp changelog output: %s", out.String())
 	}
 }
+
+func TestExtendedSettingsPresetsAndGlobalShortcuts(t *testing.T) {
+	h := newTestControlHarness(t)
+	var syncedWin, syncedTray string
+	var retryCalls int
+	service.SetDesktopHostBridge(h.svc, service.DesktopHostBridge{
+		IsTrayAvailable: func() bool { return true },
+		SyncGlobalShortcuts: func(win, tray, _ string) model.GlobalShortcutsStatus {
+			syncedWin, syncedTray = win, tray
+			return model.GlobalShortcutsStatus{TrayAvailable: true}
+		},
+		GetGlobalShortcutsStatus: func() model.GlobalShortcutsStatus {
+			winState := model.GlobalShortcutStateDisabled
+			if syncedWin != "" {
+				winState = model.GlobalShortcutStateActive
+			}
+			trayState := model.GlobalShortcutStateDisabled
+			if syncedTray != "" {
+				trayState = model.GlobalShortcutStateActive
+			}
+			return model.GlobalShortcutsStatus{
+				TrayAvailable: true,
+				Window:        model.GlobalShortcutSlotStatus{ID: model.GlobalShortcutIDToggleWindow, Configured: syncedWin, State: winState},
+				Tray:          model.GlobalShortcutSlotStatus{ID: model.GlobalShortcutIDToggleTray, Configured: syncedTray, State: trayState},
+			}
+		},
+		RetryGlobalShortcuts: func() model.GlobalShortcutsStatus {
+			retryCalls++
+			return model.GlobalShortcutsStatus{TrayAvailable: true}
+		},
+	})
+
+	// 1. 场景预设：saver -> default（以及无效预设拦截）
+	if code, env := runTestCLI(t, h, "settings", "--preset", "unknown"); code == 0 || env.OK {
+		t.Fatalf("expected invalid preset rejection, got code=%d env=%+v", code, env)
+	}
+	if code, env := runTestCLI(t, h, "settings", "--preset", "saver"); code != 0 || !env.OK {
+		t.Fatalf("preset saver failed: code=%d env=%+v", code, env)
+	}
+	cfg := h.configStore.Get()
+	if !cfg.LightweightMode || cfg.SubagentModelPolicy.Mode != model.SubagentModelModeInherit || cfg.PolicyGuardianModelPolicy.Mode != model.SubagentModelModeInherit {
+		t.Fatalf("unexpected saver preset config: %+v", cfg)
+	}
+	if code, env := runTestCLI(t, h, "settings", "--preset", "default"); code != 0 || !env.OK {
+		t.Fatalf("preset default failed: code=%d env=%+v", code, env)
+	}
+	cfg = h.configStore.Get()
+	if cfg.LightweightMode || cfg.SubagentModelPolicy.Mode != model.SubagentModelModeOfficialDefault || cfg.ActivityRetentionDays != 7 || cfg.CollectNonChatLogs {
+		t.Fatalf("unexpected default preset config: %+v", cfg)
+	}
+
+	// 2. 全局快捷键配置、系统同步、回读与校验拦截
+	code, setEnv := runTestCLI(t, h, "settings", "--window-shortcut", "CmdOrCtrl+Shift+Space", "--tray-shortcut", "CmdOrCtrl+Shift+T")
+	if code != 0 || !setEnv.OK {
+		t.Fatalf("global shortcuts set failed: code=%d env=%+v", code, setEnv)
+	}
+	if syncedWin != "CmdOrCtrl+Shift+Space" || syncedTray != "CmdOrCtrl+Shift+T" {
+		t.Fatalf("desktop bridge not synced: win=%q tray=%q", syncedWin, syncedTray)
+	}
+	var got settingsSummary
+	if err := json.Unmarshal(setEnv.Data, &got); err != nil {
+		t.Fatalf("decode settings summary: %v", err)
+	}
+	if got.GlobalShowWindowShortcut != "CmdOrCtrl+Shift+Space" || got.GlobalToggleTrayShortcut != "CmdOrCtrl+Shift+T" || got.GlobalShortcuts == nil || got.GlobalShortcuts.Window.State != model.GlobalShortcutStateActive {
+		t.Fatalf("unexpected global shortcuts summary: %+v", got)
+	}
+	// 重复与保留热键均须拒绝
+	if code, env := runTestCLI(t, h, "settings", "--tray-shortcut", "CmdOrCtrl+Shift+Space"); code == 0 || env.OK {
+		t.Fatalf("expected duplicate shortcut rejection, got code=%d env=%+v", code, env)
+	}
+	if code, env := runTestCLI(t, h, "settings", "--window-shortcut", "CmdOrCtrl+C"); code == 0 || env.OK {
+		t.Fatalf("expected reserved shortcut rejection, got code=%d env=%+v", code, env)
+	}
+	// 清空与重试
+	if code, env := runTestCLI(t, h, "settings", "--window-shortcut", "", "--retry-shortcuts"); code != 0 || !env.OK {
+		t.Fatalf("clear/retry shortcuts failed: code=%d env=%+v", code, env)
+	}
+	if syncedWin != "" || syncedTray != "CmdOrCtrl+Shift+T" || retryCalls != 1 {
+		t.Fatalf("unexpected clear/retry state: win=%q tray=%q retry=%d", syncedWin, syncedTray, retryCalls)
+	}
+}
+
+func TestNetworkAssessmentRegionMismatchAndErrors(t *testing.T) {
+	healthyUpstream := &sanitizedUpstreamHealth{Status: model.UpstreamStatusHealthy}
+
+	// 1. 典型焦虑场景：网关正常 + Antigravity 可达 + Cloudflare=US 与 Google 条款=CN 不一致 -> 可安全忽略
+	mismatch := assessNetworkState(true, &model.CurrentNetworkStatus{
+		Status:            model.CurrentNetworkRegionMismatch,
+		GatewayOK:         true,
+		AntigravityStatus: model.AntigravityReachable,
+		PublicRegionCode:  "US",
+		Egress:            &model.EgressRegionResult{RegionCode: "CN"},
+		RegionStatus:      model.RegionStatusUnlisted,
+	}, healthyUpstream, nil)
+	if mismatch == nil || !mismatch.CanIgnore || mismatch.Severity != "info" || mismatch.ReasonCode != "region_mismatch_split_routing" || len(mismatch.LikelyCauses) == 0 || len(mismatch.SafeWhen) == 0 {
+		t.Fatalf("unexpected region_mismatch assessment: %+v", mismatch)
+	}
+
+	// 2. 同样地区不一致，但上游已明确报 location_unsupported -> 不可忽略
+	blocked := assessNetworkState(true, &model.CurrentNetworkStatus{
+		Status:            model.CurrentNetworkRegionMismatch,
+		GatewayOK:         true,
+		AntigravityStatus: model.AntigravityReachable,
+	}, &sanitizedUpstreamHealth{Status: model.UpstreamStatusUnhealthy, Kind: model.UpstreamHealthLocationUnsupported}, nil)
+	if blocked == nil || blocked.CanIgnore || blocked.ReasonCode != "location_unsupported" {
+		t.Fatalf("expected non-ignorable location_unsupported, got %+v", blocked)
+	}
+
+	// 3. Antigravity 不可达 -> error 且不可忽略
+	unreachable := assessNetworkState(true, &model.CurrentNetworkStatus{
+		Status:            model.CurrentNetworkUnavailable,
+		GatewayOK:         true,
+		AntigravityStatus: model.AntigravityUnreachable,
+	}, healthyUpstream, nil)
+	if unreachable == nil || unreachable.CanIgnore || unreachable.Severity != "error" || unreachable.ReasonCode != "antigravity_unreachable" {
+		t.Fatalf("expected antigravity_unreachable error, got %+v", unreachable)
+	}
+
+	// 4. 网关未运行 -> gateway_down
+	down := assessNetworkState(false, nil, healthyUpstream, nil)
+	if down == nil || down.CanIgnore || down.ReasonCode != "gateway_down" {
+		t.Fatalf("expected gateway_down, got %+v", down)
+	}
+
+	// 5. 全链路健康 -> ok 且可忽略
+	ok := assessNetworkState(true, &model.CurrentNetworkStatus{
+		Status:            model.CurrentNetworkAvailable,
+		GatewayOK:         true,
+		AntigravityStatus: model.AntigravityReachable,
+	}, healthyUpstream, nil)
+	if ok == nil || !ok.CanIgnore || ok.Severity != "ok" || ok.ReasonCode != "healthy" {
+		t.Fatalf("expected healthy ok assessment, got %+v", ok)
+	}
+}
