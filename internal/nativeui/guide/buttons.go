@@ -52,7 +52,7 @@ func action(face s.Attr, click func()) ui.Element {
 		button.OnClick(click)
 	}
 	return button.Style(
-		s.Height(32), s.Padding(0, 12), s.Gap(6), s.Radius(8), s.FontSize(12), s.FontWeight(s.Semibold),
+		s.Height(32), s.Padding(0, 12), s.Gap(6), s.Radius(8), s.FontSize(12.5), s.FontWeight(s.Medium),
 		s.Cursor(s.CursorPointer), s.MaxWidth(s.Fill), s.When(moving, buttonMotion), s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.4), s.Cursor(s.CursorNotAllowed)), face)
 }
 
@@ -62,7 +62,7 @@ func tonalButton(c kit.Scheme) s.Attr {
 		if ui.Current().Theme().Dark {
 			strength = 1.10
 		}
-		return s.Of(s.Background(c.Container), s.TextColor(c.OnContainer),
+		return s.Of(s.FontWeight(s.Semibold), s.Background(c.Container), s.TextColor(c.OnContainer),
 			s.Hover(s.Background(brightness(c.Container, strength)), s.TextColor(brightness(c.OnContainer, strength))),
 			s.Pressed(s.Background(brightness(c.Container, .90)), s.TextColor(brightness(c.OnContainer, .90))))
 	})
@@ -78,13 +78,40 @@ func surfaceText(c kit.Scheme) s.Color {
 	return s.Palette.Text
 }
 
-func textButton() s.Attr {
-	return s.Of(s.Height(30), s.Padding(0, 7), s.FontSize(13), s.Gap(5), s.TextColor(kit.TitleColor()),
-		s.Hover(s.Background(kit.Colors().High)))
+// 辅助工具链接保持低视觉权重，避免与主动作和状态胶囊争夺注意力。
+func mutedLinkButton() s.Attr {
+	return s.Dynamic(func() s.Attr {
+		hoverBg := ui.Current().Theme().Text.Alpha(.06)
+		if ui.Current().Theme().Dark {
+			hoverBg = s.Hex("#ffffff").Alpha(.08)
+		}
+		return s.Of(
+			s.Height(28), s.Padding(0, 8), s.Radius(7), s.FontSize(12), s.FontWeight(s.Medium), s.Gap(5),
+			s.TextColor(s.Palette.TextMuted),
+			s.Hover(s.Background(hoverBg), s.TextColor(s.Palette.Text)),
+		)
+	})
+}
+
+// 待更新或待同步项使用克制的柔主题胶囊，区分于低频外链且不抢实心主按钮焦点。
+func accentChipButton() s.Attr {
+	return s.Dynamic(func() s.Attr {
+		c := kit.Colors()
+		bg, hover, border := c.Container.Alpha(.52), c.Container.Alpha(.82), c.Primary.Alpha(.20)
+		if ui.Current().Theme().Dark {
+			bg, hover, border = s.Palette.Accent.Alpha(.13), s.Palette.Accent.Alpha(.22), s.Palette.Accent.Alpha(.28)
+		}
+		ink := kit.TitleColor()
+		return s.Of(
+			s.Height(26), s.Padding(0, 9), s.Radius(7), s.FontSize(12), s.FontWeight(s.Medium), s.Gap(5),
+			s.BorderWidth(1), s.BorderColor(border), s.Background(bg), s.TextColor(ink),
+			s.Hover(s.Background(hover), s.TextColor(ink)),
+		)
+	})
 }
 
 func smallAction(label string) ui.Element {
-	return action(textButton(), nil).Label(label).Children(func() { ui.Text(label).Style(s.NoWrap(true)) })
+	return action(mutedLinkButton(), nil).Label(label).Children(func() { ui.Text(label).Style(s.NoWrap(true)) })
 }
 
 func spinner(size int) {

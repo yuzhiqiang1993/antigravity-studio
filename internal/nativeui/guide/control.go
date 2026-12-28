@@ -123,7 +123,7 @@ func (g *guide) protectedNotice(info model.LocalControlInfo) string {
 }
 
 func filePath(path string) {
-	ui.Text(path).Style(s.TextColor(s.Palette.TextMuted), s.BreakAll(true), s.MinWidth(0)).Selectable()
+	ui.Text(path).Style(s.Font("monospace"), s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.BreakAll(true), s.MinWidth(0)).Selectable()
 }
 
 func (g *guide) reveal(path, status string) {
