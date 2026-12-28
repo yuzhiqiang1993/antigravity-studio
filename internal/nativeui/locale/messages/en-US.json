@@ -4505,7 +4505,7 @@
     "settingsAiBlueprintTitle": "AI Config View",
     "settingsAiViewBtn": "AI View",
     "settingsAtlasConfigure": "Configure",
-    "settingsAtlasHint": "Accent bar marks customized settings ($count modified)",
+    "settingsAtlasHint": "$count customized · Click any item to jump to it",
     "settingsAtlasTitle": "Capabilities & Active State",
     "settingsBrowserTab": "Browser",
     "settingsCoreLayerTitle": "Core Settings",

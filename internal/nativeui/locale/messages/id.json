@@ -4505,7 +4505,7 @@
     "settingsAiBlueprintTitle": "Tampilan Konfigurasi AI",
     "settingsAiViewBtn": "Tampilan AI",
     "settingsAtlasConfigure": "Atur",
-    "settingsAtlasHint": "Garis aksen menandai pengaturan yang diubah ($count diubah)",
+    "settingsAtlasHint": "$count disesuaikan · Klik item mana saja untuk menuju pengaturannya",
     "settingsAtlasTitle": "Kemampuan & Status Aktif",
     "settingsBrowserTab": "Peramban",
     "settingsCoreLayerTitle": "Pengaturan Utama",

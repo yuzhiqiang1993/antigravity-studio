@@ -55,7 +55,7 @@ func (e *editor) general() {
 }
 
 func (e *editor) lightweightTile() {
-	e.BindSpotlight(e.coreTile(func() bool { return e.preview().LightweightMode }, func() {
+	e.BindSpotlight(e.coreTile(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(12)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
 				ui.Text(e.T("settingsLightweightModeTitle")).Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
@@ -84,7 +84,7 @@ func (e *editor) lightweightTile() {
 }
 
 func (e *editor) trayTile() {
-	e.BindSpotlight(e.coreTile(nil, func() {
+	e.BindSpotlight(e.coreTile(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Gap(8)).Children(func() {
 			ui.Text(e.T("settingsTrayCardTitle")).Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
 			e.trayPreview()
@@ -96,13 +96,13 @@ func (e *editor) trayTile() {
 func (e *editor) generalMoreSection() {
 	e.sectionHeader(e.T("settingsMoreLayerTitle"), "", nil)
 	ui.Column().Style(softCard, s.Overflow(s.Clip)).Children(func() {
-		e.BindSpotlight(e.advRow(nil, "languages", e.T("settingsLanguage"), e.T("settingsLanguageDescription"), func() {
+		e.BindSpotlight(e.advRow("languages", e.T("settingsLanguage"), e.T("settingsLanguageDescription"), func() {
 			lang := follow(func() string { return model.ResolveStudioDefaultLanguage(e.preview().Language) })
 			picker(lang, e.T("settingsLanguage"), "", languages.ids, languageLabel, nil, 162, 420).Style(s.Height(30), s.MaxWidth(188)).Disabled(e.locked).OnChange(func() {
 				e.submit(field(e.preview(), func(c *model.AppConfig) *string { return &c.Language }, lang.Peek()))
 			})
 		}), "language", 0, false)
-		e.advRow(nil, "panel-left", e.T("sidebarCustomize"), e.T("sidebarDescription"), func() {
+		e.advRow("panel-left", e.T("sidebarCustomize"), e.T("sidebarDescription"), func() {
 			button("panel-left", e.T("sidebarCustomize"), outline, e.navigate("sidebar")).Disabled(e.locked).Style(s.Height(28), s.Padding(0, 10))
 		})
 		ui.DynamicOn(func() int {
@@ -112,13 +112,13 @@ func (e *editor) generalMoreSection() {
 			}
 			return cur
 		}, e.sessionIntervalRow)
-		e.BindSpotlight(e.advRow(func() bool { return e.preview().ReduceMotion }, "zap", e.T("settingsReduceMotion"), e.T("settingsReduceMotionDescription"), func() {
+		e.BindSpotlight(e.advRow("zap", e.T("settingsReduceMotion"), e.T("settingsReduceMotionDescription"), func() {
 			v := follow(func() bool { return e.preview().ReduceMotion })
 			kit.Switch(v, e.T("settingsReduceMotion")).Disabled(e.locked).OnChange(func() {
 				e.submit(field(e.preview(), func(c *model.AppConfig) *bool { return &c.ReduceMotion }, v.Peek()))
 			})
 		}), "motion", 0, false)
-		e.BindSpotlight(e.advRow(func() bool { return !e.preview().DesktopNotificationsEnabled }, "bell", e.T("settingsDesktopNotifications"), e.T("settingsDesktopNotificationsDesc"), func() {
+		e.BindSpotlight(e.advRow("bell", e.T("settingsDesktopNotifications"), e.T("settingsDesktopNotificationsDesc"), func() {
 			v := follow(func() bool { return e.preview().DesktopNotificationsEnabled })
 			kit.Switch(v, e.T("settingsDesktopNotifications")).Disabled(e.locked).OnChange(func() {
 				e.submit(field(e.preview(), func(c *model.AppConfig) *bool { return &c.DesktopNotificationsEnabled }, v.Peek()))
@@ -142,8 +142,7 @@ func (e *editor) sessionIntervalRow(current int) {
 			labels = append(labels, e.T("sessionsAutoRefreshSeconds", "seconds", strconv.Itoa(sec)))
 		}
 	}
-	mod := func() bool { sec := e.preview().SessionAutoRefreshSeconds; return sec >= 0 && sec != 60 }
-	e.BindSpotlight(e.advRow(mod, "timer", e.T("settingsSessionAutoRefreshTitle"), e.T("settingsSessionAutoRefreshDesc"), func() {
+	e.BindSpotlight(e.advRow("timer", e.T("settingsSessionAutoRefreshTitle"), e.T("settingsSessionAutoRefreshDesc"), func() {
 		e.segments(e.T("settingsSessionAutoRefreshTitle"), func() string {
 			v := e.preview().SessionAutoRefreshSeconds
 			if v < 0 {

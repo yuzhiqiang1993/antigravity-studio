@@ -147,8 +147,7 @@ func (e *editor) filterBanner(q string, onlyMod bool, total int) {
 }
 
 func (e *editor) filteredRow(item settingEntry) {
-	mod := item.modified
-	e.advRow(func() bool { return mod }, "", item.title, item.desc, func() {
+	e.advRow("", item.title, item.desc, func() {
 		if item.modified && item.defaultText != "" {
 			ui.Text(item.defaultText).Style(caption, s.Opacity(.75))
 			ui.Text("→").Style(caption)

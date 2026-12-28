@@ -4505,7 +4505,7 @@
     "settingsAiBlueprintTitle": "AI 설정 보기",
     "settingsAiViewBtn": "AI 보기",
     "settingsAtlasConfigure": "설정",
-    "settingsAtlasHint": "왼쪽 강조선은 기본값에서 변경된 항목을 나타냅니다 ($count개)",
+    "settingsAtlasHint": "$count개 사용자 지정됨 · 항목을 클릭해 이동",
     "settingsAtlasTitle": "전체 기능 및 적용 상태",
     "settingsBrowserTab": "브라우저",
     "settingsCoreLayerTitle": "핵심 설정",

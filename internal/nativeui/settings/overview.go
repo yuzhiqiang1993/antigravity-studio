@@ -153,15 +153,15 @@ func (e *editor) atlasCard(titleKey, icon string, tab int, rows []settingEntry) 
 
 func (e *editor) atlasRow(item settingEntry) {
 	ui.ButtonBase().Label(item.title).Disabled(e.locked).OnClick(func() { e.locateItem(item) }).Style(
-		s.Width(s.Fill), s.MinHeight(30), s.Padding(5, 8, 5, 10), s.Radius(7), s.Gap(10), s.Align(s.Center),
+		s.Width(s.Fill), s.MinHeight(30), s.Padding(5, 8), s.Radius(7), s.Gap(10), s.Align(s.Center),
 		s.Justify(s.SpaceBetween), s.Cursor(s.CursorPointer), hoverSurf, feedback,
 	).Children(func() {
-		mod := item.modified
-		accentStripe(func() bool { return mod })
 		ui.Text(item.title).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12.5), s.TextColor(variantText), s.SingleLine(true)).Tooltip(item.title)
 		valStyle := s.Of(s.FontSize(12.5), s.FontWeight(s.Medium), s.SingleLine(true), s.MaxWidth(s.Percent(56)))
 		if item.accentOK {
 			valStyle = s.Of(valStyle, s.TextColor(s.Palette.Success))
+		} else if item.modified {
+			valStyle = s.Of(valStyle, s.TextColor(kit.TitleColor), s.FontWeight(s.Semibold))
 		}
 		ui.Text(item.current).Style(valStyle).Tooltip(item.current)
 	})

@@ -4505,7 +4505,7 @@
     "settingsAiBlueprintTitle": "Chế độ xem cấu hình AI",
     "settingsAiViewBtn": "Xem AI",
     "settingsAtlasConfigure": "Cấu hình",
-    "settingsAtlasHint": "Vạch nhấn bên trái đánh dấu mục đã tùy chỉnh ($count mục)",
+    "settingsAtlasHint": "Đã tùy chỉnh $count mục · Nhấn vào mục bất kỳ để đi tới",
     "settingsAtlasTitle": "Khả năng & Trạng thái hiện tại",
     "settingsBrowserTab": "Trình duyệt",
     "settingsCoreLayerTitle": "Cài đặt cốt lõi",

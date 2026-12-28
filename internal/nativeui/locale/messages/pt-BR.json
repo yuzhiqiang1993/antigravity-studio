@@ -4505,7 +4505,7 @@
     "settingsAiBlueprintTitle": "Visão de configuração IA",
     "settingsAiViewBtn": "Visão IA",
     "settingsAtlasConfigure": "Configurar",
-    "settingsAtlasHint": "A barra lateral indica ajustes personalizados ($count modificados)",
+    "settingsAtlasHint": "$count personalizados · Clique em qualquer item para ir até ele",
     "settingsAtlasTitle": "Recursos e estado atual",
     "settingsBrowserTab": "Navegador",
     "settingsCoreLayerTitle": "Configurações principais",

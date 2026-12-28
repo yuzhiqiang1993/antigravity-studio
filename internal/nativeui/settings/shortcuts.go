@@ -132,10 +132,7 @@ func (e *editor) shortcutSlotStatus(isTray bool) model.GlobalShortcutSlotStatus 
 }
 
 func (e *editor) shortcutsTile() {
-	e.coreTile(func() bool {
-		c := e.preview()
-		return c != nil && (c.GlobalShowWindowShortcut != "" || c.GlobalToggleTrayShortcut != "")
-	}, func() {
+	e.coreTile(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
 			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 				kit.Icon("keyboard", 15).Style(s.TextColor(s.Palette.Accent))
@@ -182,7 +179,6 @@ func (e *editor) shortcutRow(
 	}
 	return ui.Column().Style(s.Width(s.Fill), s.Padding(13, 16), s.Gap(8), s.MarginBottom(-1),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.50))).Children(func() {
-		accentStripe(func() bool { c := e.preview(); return c != nil && *target(c) != "" })
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.GapX(16), s.GapY(10), s.Wrap(true)).Children(func() {
 			ui.Row().Style(s.Basis(220), s.Grow(1), s.Align(s.Center), s.Gap(10)).Children(func() {
 				kit.Icon(icon, 15).Style(s.TextColor(variantText))

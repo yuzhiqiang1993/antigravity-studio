@@ -4505,7 +4505,7 @@
     "settingsAiBlueprintTitle": "AI 設定檢視",
     "settingsAiViewBtn": "AI 檢視",
     "settingsAtlasConfigure": "設定",
-    "settingsAtlasHint": "色標表示偏離出廠預設（$count 項已自訂）",
+    "settingsAtlasHint": "已自訂 $count 項 · 點擊任意項定位修改",
     "settingsAtlasTitle": "全站能力與生效狀態",
     "settingsBrowserTab": "瀏覽器",
     "settingsCoreLayerTitle": "核心設定",

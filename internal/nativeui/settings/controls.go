@@ -126,14 +126,6 @@ func iconBox(name string, box, size int) {
 
 func divider() { ui.Box().Style(line, s.MarginY(4)) }
 
-// 左侧 2.5px 短竖标，标示偏离出厂默认的配置项。
-func accentStripe(active func() bool) {
-	ui.Box().IgnoreInput(true).AccessHidden(true).Hidden(func() bool { return !active() }).Style(
-		s.Position(s.Absolute), s.Left(0), s.Top(10), s.Bottom(10),
-		s.Width(2.5), s.Radius(2), s.Background(primary),
-	)
-}
-
 func (e *editor) sectionHeader(title, subtitle string, trailing func()) {
 	ui.Row().Style(s.Width(s.Fill), s.Align(s.Baseline), s.Justify(s.SpaceBetween), s.Wrap(true), s.GapX(12), s.GapY(4)).Children(func() {
 		ui.Row().Style(s.Align(s.Baseline), s.Wrap(true), s.GapX(10), s.GapY(2)).Children(func() {
@@ -158,13 +150,8 @@ func (e *editor) domainHeader(titleKey, descKey string) {
 }
 
 // 实底描边轻投影核心面块（与用量统计卡片视觉重量统一）。
-func (e *editor) coreTile(modified func() bool, body func()) ui.Element {
-	return ui.Column().Style(softCard, s.Padding(16, 18), s.Gap(12), s.Overflow(s.Visible)).Children(func() {
-		if modified != nil {
-			accentStripe(modified)
-		}
-		body()
-	})
+func (e *editor) coreTile(body func()) ui.Element {
+	return ui.Column().Style(softCard, s.Padding(16, 18), s.Gap(12), s.Overflow(s.Visible)).Children(body)
 }
 
 // 断点使用内容区实际宽度，自适应大窗口与侧栏折叠。
@@ -188,12 +175,9 @@ func (e *editor) gridCols(gap, two, three, four int, children func()) ui.Element
 	})).Children(children)
 }
 
-func (e *editor) advRow(modified func() bool, icon, title, detail string, controls func()) ui.Element {
+func (e *editor) advRow(icon, title, detail string, controls func()) ui.Element {
 	return ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.GapX(16), s.GapY(10), s.Wrap(true), s.Padding(13, 16),
 		s.MarginBottom(-1), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.50))).Children(func() {
-		if modified != nil {
-			accentStripe(modified)
-		}
 		ui.Row().Style(s.Basis(220), s.Grow(1), s.Align(s.Center), s.Gap(10)).Children(func() {
 			if icon != "" {
 				kit.Icon(icon, 15).Style(s.TextColor(variantText))

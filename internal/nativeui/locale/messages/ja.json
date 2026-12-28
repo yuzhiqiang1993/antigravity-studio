@@ -4505,7 +4505,7 @@
     "settingsAiBlueprintTitle": "AI 設定ビュー",
     "settingsAiViewBtn": "AI ビュー",
     "settingsAtlasConfigure": "設定",
-    "settingsAtlasHint": "左のアクセント線が既定値からの変更を示します（$count 件）",
+    "settingsAtlasHint": "$count 件カスタマイズ済み・項目をクリックして移動",
     "settingsAtlasTitle": "全機能と現在の設定",
     "settingsBrowserTab": "ブラウザ",
     "settingsCoreLayerTitle": "基本設定",

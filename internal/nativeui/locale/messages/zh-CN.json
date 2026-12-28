@@ -4505,7 +4505,7 @@
     "settingsAiBlueprintTitle": "AI 配置视图",
     "settingsAiViewBtn": "AI 视图",
     "settingsAtlasConfigure": "配置",
-    "settingsAtlasHint": "蓝标表示偏离出厂默认（$count 项已自定义）",
+    "settingsAtlasHint": "已自定义 $count 项 · 点击任意项定位修改",
     "settingsAtlasTitle": "全站能力与生效状态",
     "settingsBrowserTab": "浏览器",
     "settingsCoreLayerTitle": "核心配置",

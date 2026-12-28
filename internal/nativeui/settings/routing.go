@@ -67,11 +67,7 @@ func (e *editor) policyTile(guardian bool) {
 		id, key, titleKey = "guardian", "settingsPolicyGuardian", "settingsPolicyGuardianCardTitle"
 	}
 	read := func() model.PolicyGuardianModelPolicy { return policyRead(e.preview(), guardian) }
-	mod := func() bool {
-		m := read().Mode
-		return m != "" && m != model.SubagentModelModeOfficialDefault
-	}
-	e.BindSpotlight(e.coreTile(mod, func() {
+	e.BindSpotlight(e.coreTile(func() {
 		ui.Column().Style(s.Gap(3)).Children(func() {
 			ui.Text(e.T(titleKey)).Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
 			ui.Text(e.T(key + "ModeDesc")).Style(caption)
@@ -108,7 +104,7 @@ func (e *editor) policyTile(guardian bool) {
 }
 
 func (e *editor) roleRulesTile() {
-	e.BindSpotlight(e.coreTile(func() bool { return len(activeRoleRules(e.preview().SubagentModelPolicy.RoleRules)) > 0 }, func() {
+	e.BindSpotlight(e.coreTile(func() {
 		ui.Dynamic(func() {
 			active := activeRoleRules(e.preview().SubagentModelPolicy.RoleRules)
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Start), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {

@@ -4505,7 +4505,7 @@
     "settingsAiBlueprintTitle": "Снимок настроек для ИИ",
     "settingsAiViewBtn": "Для ИИ",
     "settingsAtlasConfigure": "Настроить",
-    "settingsAtlasHint": "Полоса слева отмечает изменённые параметры ($count)",
+    "settingsAtlasHint": "Изменено: $count · Нажмите на пункт для перехода",
     "settingsAtlasTitle": "Возможности и текущее состояние",
     "settingsBrowserTab": "Браузер",
     "settingsCoreLayerTitle": "Основные параметры",

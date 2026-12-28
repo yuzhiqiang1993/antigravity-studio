@@ -46,7 +46,7 @@ func (e *editor) performanceInline() {
 		tick()
 		ui.OnCleanup(func() { cancel() })
 	})
-	e.coreTile(nil, func() {
+	e.coreTile(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Gap(8)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 				ui.Text(e.T("settingsPerfRealtimeTitle")).Style(s.FontSize(13.5), s.FontWeight(s.Semibold))
