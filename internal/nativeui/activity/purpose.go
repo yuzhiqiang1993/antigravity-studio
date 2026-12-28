@@ -172,7 +172,7 @@ func (a *screen) purposeMetrics(raw map[string]json.RawMessage) {
 	}
 	before, after := num("compression_before_tokens"), num("compression_after_tokens")
 	if before != nil {
-		label := tokens(before)
+		label := a.detailTokenInt(before)
 		if string(raw["compression_before_estimated"]) == "true" {
 			label += "  ·  " + a.T("activityCompressionEstimated")
 		}
@@ -182,17 +182,17 @@ func (a *screen) purposeMetrics(raw map[string]json.RawMessage) {
 		}
 	}
 	if after != nil {
-		a.field("activityDetailCompressionAfter", tokens(after))
+		a.field("activityDetailCompressionAfter", a.detailTokenInt(after))
 	}
 	if n := num("compression_summary_tokens"); n != nil {
-		a.field("activityDetailCompressionSummaryOut", tokens(n))
+		a.field("activityDetailCompressionSummaryOut", a.detailTokenInt(n))
 	}
 	saved := num("compression_saved_tokens")
 	if saved == nil && before != nil && after != nil && *before >= *after {
 		saved = new(*before - *after)
 	}
 	if saved != nil {
-		label := tokens(saved)
+		label := a.detailTokenInt(saved)
 		if before != nil && *before > 0 {
 			label += "  ·  " + percent(100*float64(*saved)/float64(*before))
 		}

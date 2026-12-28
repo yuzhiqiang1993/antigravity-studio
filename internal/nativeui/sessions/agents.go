@@ -172,16 +172,6 @@ func (v *screen) agentPanel(e *entry) {
 	})
 }
 
-func compactCount(n int64) string {
-	if n >= 1_000_000 {
-		return fmt.Sprintf("%.1fM", float64(n)/1e6)
-	}
-	if n >= 1000 {
-		return fmt.Sprintf("%.1fK", float64(n)/1e3)
-	}
-	return strconv.FormatInt(n, 10)
-}
-
 func usd(cost float64) string {
 	if cost <= 0 {
 		return "$0.00"
@@ -193,7 +183,7 @@ func usd(cost float64) string {
 }
 
 func (v *screen) usage(calls int, total int64, cost float64, showUnit bool) string {
-	text := strconv.Itoa(calls) + " " + v.count("sessionsSubagentCallsUnit", calls) + " · " + strings.ReplaceAll(compactCount(total), "K", "k")
+	text := strconv.Itoa(calls) + " " + v.count("sessionsSubagentCallsUnit", calls) + " · " + kit.FormatCompactTokens(v.Lang, total)
 	if showUnit {
 		text += " " + v.T("quotaValueTokenUnit")
 	}
@@ -214,7 +204,7 @@ func (v *screen) agentTotals(tree *model.SessionSubagentTree) {
 	summary("sessionsSubagentMainLabel", v.usage(tree.MainCalls, tree.MainTotalTokens, tree.MainCostUsd, false), s.Palette.Accent)
 	summary("sessionsSubagentChildrenLabel", v.usage(tree.SubagentCalls, tree.SubagentTotalTokens, tree.SubagentCostUsd, false), success)
 	kit.Spacer()
-	ui.Text(v.T("sessionsSubagentCombinedLabel")+" "+strings.ReplaceAll(compactCount(tree.CombinedTotalTokens), "K", "k")+" · "+usd(tree.CombinedCostUsd)).Style(mono, s.FontWeight(s.Semibold), s.TextColor(secondary)).Tooltip(v.usage(tree.MainCalls+tree.SubagentCalls, tree.CombinedTotalTokens, tree.CombinedCostUsd, true))
+	ui.Text(v.T("sessionsSubagentCombinedLabel")+" "+kit.FormatCompactTokens(v.Lang, tree.CombinedTotalTokens)+" · "+usd(tree.CombinedCostUsd)).Style(mono, s.FontWeight(s.Semibold), s.TextColor(secondary)).Tooltip(v.usage(tree.MainCalls+tree.SubagentCalls, tree.CombinedTotalTokens, tree.CombinedCostUsd, true))
 }
 
 func statusBadge(label, status string) {
@@ -275,12 +265,14 @@ func (v *screen) node(n *model.SessionSubagentNode, last bool) {
 				})
 				kit.Spacer()
 				info := v.usage(n.CallCount, n.TotalTokens, n.EstimatedCostUsd, true)
-				if n.DurationMs >= 1000 {
-					info += fmt.Sprintf(" · %.2fs", float64(n.DurationMs)/1000)
-				} else if n.DurationMs > 0 {
-					info += fmt.Sprintf(" · %dms", n.DurationMs)
+				if n.DurationMs > 0 {
+					info += " · " + kit.FormatCompactDuration(v.Lang, n.DurationMs)
 				}
-				ui.Text(info).Style(mono, s.TextColor(secondary)).Tooltip(fmt.Sprintf("%s %d\n%s %d", v.T("composerHudPreviewInputLabel"), n.InputTokens, v.T("composerHudPreviewOutputLabel"), n.OutputTokens))
+				tip := fmt.Sprintf("%s %s\n%s %s", v.T("composerHudPreviewInputLabel"), kit.FormatTokenWithCompact(v.Lang, n.InputTokens), v.T("composerHudPreviewOutputLabel"), kit.FormatTokenWithCompact(v.Lang, n.OutputTokens))
+				if n.DurationMs >= 1000 {
+					tip += "\n" + kit.FormatDurationWithCompact(v.Lang, n.DurationMs)
+				}
+				ui.Text(info).Style(mono, s.TextColor(secondary)).Tooltip(tip)
 			})
 			if !v.Private && (n.Task != "" || n.DisplayModel != "" || n.ModelID != "" || n.PolicyMatch != "") {
 				v.nodeRoute(n)

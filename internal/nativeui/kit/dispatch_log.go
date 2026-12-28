@@ -65,10 +65,10 @@ func LogTimeWidth(tier int, cluster, withDate bool) int {
 func LogMetricWidths(tier int) [5]int {
 	i := min(max(tier, 0), 3)
 	return [4][5]int{
-		{60, 64, 64, 46, 56},
-		{62, 66, 74, 54, 64},
-		{66, 70, 80, 58, 68},
-		{70, 76, 88, 62, 72},
+		{60, 64, 64, 46, 76},
+		{62, 66, 74, 54, 80},
+		{66, 70, 80, 58, 84},
+		{70, 76, 88, 62, 88},
 	}[i]
 }
 

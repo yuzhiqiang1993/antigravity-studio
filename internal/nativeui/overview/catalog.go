@@ -394,7 +394,7 @@ func (d *dashboard) modelList(key, summary string, items []catalogEntry) {
 				ui.Badge(d.T("catalogHeaderDisabledBadge"))
 			}
 			if item.limit > 0 {
-				kit.Muted(tokens(item.limit))
+				ui.Text(kit.FormatCompactTokens(d.Lang, item.limit)).Style(kit.MutedStyle, s.FontFeatures("tnum")).Tooltip(kit.FormatTokenWithCompact(d.Lang, item.limit))
 			}
 		})
 	}

@@ -6,7 +6,6 @@ import (
 	"path"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -48,17 +47,18 @@ func (v *screen) sources(e *entry) string {
 }
 
 func (v *screen) contextInfo(e *entry) string {
-	parts := []string{v.T("sessionsCumulativeTokens", "tokens", strconv.FormatInt(e.TotalTokens, 10))}
+	fmtFull := func(n int64) string { return kit.FormatTokenWithCompact(v.Lang, n) }
+	parts := []string{v.T("sessionsCumulativeTokens", "tokens", fmtFull(e.TotalTokens))}
 	if !v.Private && e.LastModelID != "" {
 		parts = append(parts, safeText(e.LastModelID))
 	}
 	if e.limit > 0 {
-		parts = append(parts, v.T("modelsContextUsed", "used", tokens(e.ContextTokens), "limit", tokens(e.limit)))
+		parts = append(parts, v.T("modelsContextUsed", "used", fmtFull(e.ContextTokens), "limit", fmtFull(e.limit)))
 	}
 	if b := e.ContextBreakdown; b != nil {
 		for i, n := range []int64{b.SystemPromptTokens, b.ToolsTokens, b.MessagesTokens, b.McpTokens, b.SkillsTokens} {
 			label := []string{"modelsContextSystemPrompt", "modelsContextTools", "modelsContextMessages", "modelsContextMcp", "modelsContextSkills"}[i]
-			parts = append(parts, fmt.Sprintf("%s   %d", v.T(label), n))
+			parts = append(parts, fmt.Sprintf("%s   %s", v.T(label), fmtFull(n)))
 		}
 	}
 	return strings.Join(parts, "\n")

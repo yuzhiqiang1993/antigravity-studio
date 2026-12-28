@@ -27,7 +27,7 @@ func (v *screen) telemetry(e *entry, narrow func() bool) {
 			case e.ContextTokens > 0:
 				v.contextIndicator(e)
 			case e.TotalTokens > 0:
-				ui.Text(tokens(e.TotalTokens)+" "+v.T("quotaValueTokenUnit")).Style(mono, s.TextColor(secondary)).Tooltip(v.contextInfo(e))
+				ui.Text(kit.FormatCompactTokens(v.Lang, e.TotalTokens)+" "+v.T("quotaValueTokenUnit")).Style(mono, s.TextColor(secondary)).Tooltip(v.contextInfo(e))
 			default:
 				ui.Text("—").Style(s.Opacity(.6)).Tooltip(v.contextInfo(e))
 			}
@@ -86,15 +86,17 @@ func (e *entry) ratio() float32 {
 
 func (v *screen) contextIndicator(e *entry) {
 	open := ui.NewSignal(false)
-	tip := v.T("modelsContextUnknownSummary", "used", compactCount(e.ContextTokens))
+	fmtCompact := func(n int64) string { return kit.FormatCompactTokens(v.Lang, n) }
+	fmtFull := func(n int64) string { return kit.FormatTokenWithCompact(v.Lang, n) }
+	tip := v.T("modelsContextUnknownSummary", "used", fmtFull(e.ContextTokens))
 	if e.limit > 0 {
 		key, left := "modelsContextRemainingSummary", e.limit-e.ContextTokens
 		if left < 0 {
 			key, left = "modelsContextOverSummary", -left
 		}
-		tip = v.T(key, "percent", fmt.Sprintf("%.1f", 100*e.ratio()), "used", compactCount(e.ContextTokens), "limit", compactCount(e.limit), "amount", compactCount(left))
+		tip = v.T(key, "percent", fmt.Sprintf("%.1f", 100*e.ratio()), "used", fmtFull(e.ContextTokens), "limit", fmtFull(e.limit), "amount", fmtFull(left))
 		if e.physical > 0 && e.physical != e.limit {
-			tip += " · " + v.T("modelsContextModelMax", "limit", compactCount(e.physical))
+			tip += " · " + v.T("modelsContextModelMax", "limit", fmtFull(e.physical))
 		}
 	}
 	text, stroke := secondary, tertiary
@@ -110,7 +112,7 @@ func (v *screen) contextIndicator(e *entry) {
 		}
 		return tip
 	}).Style(s.Radius(6), s.Gap(4), s.Padding(2), s.TextColor(text), s.Hover(s.Background(s.Palette.SurfacePressed.Alpha(.55))), s.When(open, s.Background(s.Palette.SurfacePressed.Alpha(.55))), feedback).OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
-		ui.Text(v.T("trayDispatchContextShort")+" "+tokens(e.ContextTokens)).Style(mono, s.FontSize(11.5), s.When(e.ratio() >= .75, s.FontWeight(s.Semibold)))
+		ui.Text(v.T("trayDispatchContextShort")+" "+fmtCompact(e.ContextTokens)).Style(mono, s.FontSize(11.5), s.When(e.ratio() >= .75, s.FontWeight(s.Semibold)))
 		ui.Box().Style(s.Width(14), s.Height(14), s.Rotate(-90)).Draw(func(p *ui.Painter, r ui.Rect) {
 			ring := (&ui.Path{}).Circle(r.X+r.W/2, r.Y+r.H/2, 5.25)
 			p.StrokePath(ring, 1.63, s.Palette.Border)
@@ -138,7 +140,7 @@ func (v *screen) contextIndicator(e *entry) {
 				case "custom_compression":
 					key = "modelsContextCustomLimit"
 				}
-				ui.Text(v.T(key)).Style(s.FontSize(10.5), s.Padding(2, 6), s.Radius(6), s.Background(s.Palette.Accent.Alpha(.10)), s.TextColor(kit.TitleColor), s.MaxWidth(150), s.SingleLine(true)).Tooltip(v.T(key+"Hint", "limit", compactCount(e.limit)))
+				ui.Text(v.T(key)).Style(s.FontSize(10.5), s.Padding(2, 6), s.Radius(6), s.Background(s.Palette.Accent.Alpha(.10)), s.TextColor(kit.TitleColor), s.MaxWidth(150), s.SingleLine(true)).Tooltip(v.T(key+"Hint", "limit", fmtFull(e.limit)))
 			}
 			kit.Spacer()
 			kit.IconButton("x", v.T("commonClose"), func() { open.Set(false) }).Style(s.Width(22), s.Height(22))
@@ -146,12 +148,12 @@ func (v *screen) contextIndicator(e *entry) {
 		ui.Row().Style(line, s.Wrap(true)).Children(func() {
 			big := s.Of(mono, s.FontSize(28), s.FontWeight(s.Bold))
 			if e.limit <= 0 {
-				ui.Text(compactCount(e.ContextTokens)).Style(big)
+				ui.Text(fmtCompact(e.ContextTokens)).Style(big).Tooltip(fmtFull(e.ContextTokens))
 				kit.Muted(v.T("modelsContextLimitUnknown"))
 				return
 			}
 			ui.Text(fmt.Sprintf("%.1f%%", e.ratio()*100)).Style(big)
-			ui.Text(v.T("modelsContextUsed", "used", compactCount(e.ContextTokens), "limit", compactCount(e.limit))).Style(mono)
+			ui.Text(v.T("modelsContextUsed", "used", fmtCompact(e.ContextTokens), "limit", fmtCompact(e.limit))).Style(mono).Tooltip(v.T("modelsContextUsed", "used", fmtFull(e.ContextTokens), "limit", fmtFull(e.limit)))
 		})
 		if e.limit > 0 {
 			key, left := "modelsContextRemaining", e.limit-e.ContextTokens
@@ -159,10 +161,10 @@ func (v *screen) contextIndicator(e *entry) {
 				key, left = "modelsContextOver", -left
 			}
 			ui.Row().Style(kit.ToolbarStyle, s.FontSize(11.5)).Children(func() {
-				ui.Text(v.T(key, "amount", compactCount(left))).Style(mono, s.TextColor(text))
+				ui.Text(v.T(key, "amount", fmtCompact(left))).Style(mono, s.TextColor(text)).Tooltip(v.T(key, "amount", fmtFull(left)))
 				if e.physical > 0 && e.physical != e.limit {
 					kit.Spacer()
-					ui.Text(v.T("modelsContextModelMax", "limit", compactCount(e.physical))+fmt.Sprintf(" (%.1f%%)", 100*float64(e.ContextTokens)/float64(e.physical))).Style(mono, s.TextColor(s.Palette.TextMuted))
+					ui.Text(v.T("modelsContextModelMax", "limit", fmtCompact(e.physical))+fmt.Sprintf(" (%.1f%%)", 100*float64(e.ContextTokens)/float64(e.physical))).Style(mono, s.TextColor(s.Palette.TextMuted)).Tooltip(v.T("modelsContextModelMax", "limit", fmtFull(e.physical)))
 				}
 			})
 		}
@@ -203,10 +205,10 @@ func (v *screen) contextBreakdown(e *entry) {
 			if e.limit > 0 {
 				share = fmt.Sprintf("%.1f%%", 100*float64(value)/float64(e.limit))
 			}
-			ui.Row().Style(line, s.Gap(10), s.PaddingY(4), s.Radius(8), s.Hover(s.Background(s.Palette.Border.Alpha(.12))), feedback).Tooltip(v.T("modelsTokenCount", "tokens", strconv.FormatInt(value, 10))).Children(func() {
+			ui.Row().Style(line, s.Gap(10), s.PaddingY(4), s.Radius(8), s.Hover(s.Background(s.Palette.Border.Alpha(.12))), feedback).Tooltip(v.T("modelsTokenCount", "tokens", kit.FormatTokenWithCompact(v.Lang, value))).Children(func() {
 				ui.Box().Style(s.Width(10), s.Height(10), s.Radius(5), s.Background(colors[i]))
 				ui.Text(v.T(labels[i])).Style(grow, s.FontSize(12.5), s.TextColor(secondary), s.SingleLine(true))
-				ui.Text(compactCount(value)).Style(mono, s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+				ui.Text(kit.FormatCompactTokens(v.Lang, value)).Style(mono, s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 				ui.Text(share).Style(mono, s.MinWidth(44), s.FontSize(12.5), s.TextAlign(s.End), s.FontWeight(s.Semibold))
 			})
 		}

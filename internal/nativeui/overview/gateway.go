@@ -3,7 +3,6 @@ package overview
 import (
 	"cmp"
 	"math"
-	"strconv"
 	"strings"
 	"time"
 
@@ -86,18 +85,7 @@ func hairline(angle float32) ui.LinearGradient {
 }
 
 func (d *dashboard) today() string {
-	v := strconv.FormatInt(d.hub.Get().today, 10)
-	sep := ","
-	switch d.Lang {
-	case "ru":
-		sep = " "
-	case "es", "pt-BR", "id", "vi":
-		sep = "."
-	}
-	for i := len(v) - 3; i > 0; i -= 3 {
-		v = v[:i] + sep + v[i:]
-	}
-	return v
+	return kit.FormatInteger(d.Lang, d.hub.Get().today)
 }
 
 func (d *dashboard) metric(key string, value func() string, route, unit string) {
