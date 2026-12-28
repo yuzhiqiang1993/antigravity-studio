@@ -111,7 +111,7 @@ func (e *workbench) petControls() {
 	}
 	name := cmp.Or(pet.Name, e.T("hostThemeBadgePet"))
 	poses := []string{"idle", "walk", "tool", "thinking", "waitConfirm", "sleep", "error"}
-	ui.SelectNamed(e.pose, poses, func(pose string) string {
+	kit.DialogSelect(e.pose, poses, func(pose string) string {
 		switch pose {
 		case "walk":
 			return e.T("trayDispatchStreamingShort")
@@ -128,7 +128,7 @@ func (e *workbench) petControls() {
 		default:
 			return e.T("composerHudPreviewStatusIdle")
 		}
-	}).Label(e.T("hostThemeBadgePet")).Tooltip(e.Mask(name))
+	}).Label(e.T("hostThemeBadgePet")).Tooltip(e.Mask(name)).Style(s.Height(28), s.FontSize(12))
 	if len(pet.Stages) == 0 {
 		return
 	}
@@ -136,7 +136,7 @@ func (e *workbench) petControls() {
 	for _, st := range pet.Stages {
 		stages = append(stages, st.ID)
 	}
-	ui.SelectNamed(e.stage, stages, func(id string) string { return cmp.Or(id, e.Mask(name)) }).Label(e.T("hostThemeBadgePet")).Style(s.MaxWidth(140))
+	kit.DialogSelect(e.stage, stages, func(id string) string { return cmp.Or(id, e.Mask(name)) }).Label(e.T("hostThemeBadgePet")).Style(s.Height(28), s.FontSize(12), s.MaxWidth(140))
 }
 
 type spriteSpec struct {

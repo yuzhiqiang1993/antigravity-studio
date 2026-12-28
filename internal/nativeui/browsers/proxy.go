@@ -58,7 +58,7 @@ func (f *profileForm) proxySettings() {
 		ui.Text(f.T("browserAccountSpecProxy")).Style(caption)
 		ui.Show(f.gecko, func() {
 			if f.req.profile.ID != "" {
-				ui.SelectNamed(f.mode, []string{model.BrowserProxyModeSystem, model.BrowserProxyModeAccount, model.BrowserProxyModeGlobal}, f.proxyMode).Style(fieldStyle, s.Height(36)).Label(f.T("browserAccountSpecProxy"))
+				kit.DialogSelect(f.mode, []string{model.BrowserProxyModeSystem, model.BrowserProxyModeAccount, model.BrowserProxyModeGlobal}, f.proxyMode).Style(fieldStyle, s.Height(36)).Label(f.T("browserAccountSpecProxy"))
 			} else {
 				kit.Muted(f.T("browserProxyModeSystem"))
 			}

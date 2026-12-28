@@ -156,10 +156,10 @@ func (g *guide) promptSelector(info model.LocalControlInfo) {
 		}
 	}
 	if len(ids) > 1 {
-		ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			label := g.T("accountsWakePromptLabel")
 			ui.Text(label).Style(s.FontWeight(s.Medium))
-			ui.SelectNamed(g.template, ids, func(id string) string {
+			kit.DialogSelect(g.template, ids, func(id string) string {
 				if t, ok := titles[id]; ok {
 					return t
 				}

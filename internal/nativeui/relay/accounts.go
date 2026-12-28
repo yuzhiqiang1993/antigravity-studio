@@ -242,13 +242,13 @@ func (v *page) tagSelect(f filters) {
 		if len(counts) == 0 {
 			return
 		}
-		ui.SelectNamed(f.tag, append([]string{""}, slices.Sorted(maps.Keys(counts))...), func(k string) string {
+		kit.DialogSelect(f.tag, append([]string{""}, slices.Sorted(maps.Keys(counts))...), func(k string) string {
 			if k == "" {
 				return v.T("accountsTagFilter")
 			}
 			return fmt.Sprintf("%s (%d)", k, counts[k])
 		}).Label(v.T("accountsTagSection")).Style(field, s.Padding(0, 6), s.Background(s.Transparent), s.BorderWidth(0, 0, 0, 1), s.Radius(0), s.FontSize(11),
-			s.MaxWidth(118), s.NoShrink(true)).Children(func() { kit.Icon("tag", 13).Style(s.Order(-1)) })
+			s.MinWidth(0), s.MaxWidth(118), s.NoShrink(true)).Children(func() { kit.Icon("tag", 13).Style(s.Order(-1)) })
 	})
 }
 
@@ -297,7 +297,7 @@ func (v *page) candidates(d *draft, state *ui.Memo[selectionState], pending func
 	v.tagChips()
 	ui.Row().Style(line, s.GapY(4), s.Wrap(true), subtle).Tooltip(v.T("accountsUnifiedPoolHint")).Children(func() {
 		ui.Text(v.T("relayDialogPreviewGroup"))
-		ui.SelectNamed(v.family, func() []string {
+		kit.DialogSelect(v.family, func() []string {
 			if claude.Get() || v.family.Get() == "claude" {
 				return []string{"gemini", "claude"}
 			}

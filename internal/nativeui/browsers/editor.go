@@ -203,7 +203,7 @@ func (f *profileForm) identity() {
 	}
 	ui.Column().Style(s.Gap(4)).Children(func() {
 		ui.Text(f.T("browserFieldBindAccount")).Style(caption)
-		ui.SelectNamed(f.account, append([]string{""}, f.e.ids...), func(id string) string { return f.accountName(f.e, id) }).
+		kit.DialogSelect(f.account, append([]string{""}, f.e.ids...), func(id string) string { return f.accountName(f.e, id) }).
 			Style(fieldStyle, s.Height(36), s.FontSize(12), s.Width(s.Fill)).Disabled(f.req.accountID != "").Label(f.T("browserFieldBindAccount")).OnChange(func() {
 			if m.ID == "" && strings.TrimSpace(f.name.Peek()) == "" {
 				name, _, _ := strings.Cut(f.e.accounts[f.account.Peek()].email, "@")

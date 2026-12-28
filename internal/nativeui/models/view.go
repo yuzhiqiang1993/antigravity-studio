@@ -201,7 +201,7 @@ func (v *screen) toolbar(d *snapshot) {
 				return float32(82*len(ids)+len([]rune(strings.Join(names, "")))*10) > available
 			}, func(compact bool) {
 				if compact {
-					ui.SelectNamed(v.tab, ids, func(id string) string { i := d.tabIndex(id); return withCount(names[i], counts[i]) }).Style(fill,
+					kit.DialogSelect(v.tab, ids, func(id string) string { i := d.tabIndex(id); return withCount(names[i], counts[i]) }).Style(fill,
 						s.Height(36)).Label(v.T("activityFilterProvider")).OnChange(choose)
 					return
 				}

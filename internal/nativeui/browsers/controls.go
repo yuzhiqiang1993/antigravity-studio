@@ -107,7 +107,7 @@ func menuOptions(minWidth, maxHeight int, right bool) ui.PopoverMenuButtonOption
 
 // MyGo 在构造菜单时只接受常量样式，每次打开时解析当前色板和动态偏好。
 func menuSurface(menu *ui.Menu) {
-	menu.Style(s.Background(kit.Colors().High))
+	menu.Style(s.Background(kit.PopupSurface()))
 	if motionAllowed() {
 		menu.Style(s.Enter(s.Scale(.97), s.Opacity(0)), transition(150, ui.CubicBezier(0, 0, .58, 1)))
 	}
