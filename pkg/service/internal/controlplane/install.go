@@ -300,7 +300,8 @@ func releasedControlSkill(digest string) bool {
 		"4bac72905894d7937634f912c7b78e98f58c188d86a75b19c468fc724a7c773c", // f32223c3
 		"623b3b11bd21a3f3cc4c5531d990224701563a6b1fa8fea431434168984a669f", // pre-v3 control expansion
 		"a351a2b53896944ec6b7d135d239814221654ade0aee041bcb5695d2f056c4cd", // v3 control before changelog
-		"1260e3fa1ca57b6b83464238cf39dd0f47762fcdefae539dc2cb041588b18ccd": // v3 control before shortcuts & network assessment
+		"1260e3fa1ca57b6b83464238cf39dd0f47762fcdefae539dc2cb041588b18ccd", // v3 control before shortcuts & network assessment
+		"877939f5ae4d2cc445a6ebd8bef7bc052a97d5e474c1e328f385ac376c401443": // v3 control before password book & browser archive sync
 		return true
 	}
 	return false
@@ -414,6 +415,30 @@ func (s *Service) installControlSkill(target model.LocalControlSkillTarget) erro
 		return store.WriteFileAtomically(path, []byte(digest), true)
 	}
 	return nil
+}
+
+// SyncOutdatedLocalControlAssets 静默更新由 Studio 托管且已过期的 studioctl 与本机助手指南。
+// 仅更新状态为 outdated 的资源；未安装（missing）以及用户自定义/受保护（custom/blocked）文件保持不动。
+func (s *Service) SyncOutdatedLocalControlAssets() (model.LocalControlInfo, error) {
+	info := s.GetLocalControlInfo()
+	var firstErr error
+	if info.CLIStatus == "outdated" {
+		if _, err := s.InstallLocalControlCLI(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	var outdatedIDs []string
+	for _, target := range info.SkillTargets {
+		if target.Status == "outdated" && strings.TrimSpace(target.ID) != "" {
+			outdatedIDs = append(outdatedIDs, target.ID)
+		}
+	}
+	if len(outdatedIDs) > 0 {
+		if _, err := s.InstallLocalControlSkills(outdatedIDs); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return s.GetLocalControlInfo(), firstErr
 }
 
 func BrowserPrompt(cliCmd, language string) model.LocalControlPromptTemplate {

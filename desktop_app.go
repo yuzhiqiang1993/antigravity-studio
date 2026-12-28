@@ -193,6 +193,13 @@ func (a *desktopApp) startBackgroundServices() {
 	if a.controlServer != nil && a.configStore.Get().IsLocalControlEnabled() {
 		if err := a.controlServer.Start(); err != nil {
 			log.Printf("⚠️ 本地 AI 控制面启动失败: %v", err)
+		} else if a.studioService != nil {
+			svc := a.studioService
+			go func() {
+				if _, err := svc.SyncOutdatedLocalControlAssets(); err != nil {
+					log.Printf("⚠️ 自动更新本机 AI 资源失败: %v", err)
+				}
+			}()
 		}
 	}
 	a.syncSessionBroadcaster()

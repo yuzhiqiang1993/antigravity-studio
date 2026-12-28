@@ -88,12 +88,12 @@ func (g *guide) cli(info model.LocalControlInfo) {
 		}
 		kit.Spacer()
 		if installable(info.CLIStatus) {
-			label, hint := "hostCliInstallManual", "welcomeSetupNeedCli"
+			label := "hostCliInstallManual"
 			if info.CLIStatus == "outdated" {
-				label, hint = "welcomeRepairBtn", "welcomeSetupNeedRepair"
+				label = "welcomeRepairBtn"
 			}
 			smallAction(g.T(label)).Disabled(g.busy).OnClick(func() {
-				g.request(change{cli: true}, g.T(label)+" studioctl", g.T(hint))
+				g.run(change{cli: true}, false)
 			})
 		} else if info.CLIStatus == "current" && info.CLICommand != "" {
 			cmd := info.CLICommand + " status --json"
@@ -200,7 +200,7 @@ func (g *guide) skills(targets []model.LocalControlSkillTarget, picked map[strin
 					}
 					title := action + " · " + t.Name
 					smallAction(action).Label(title).Disabled(g.busy).OnClick(func() {
-						g.request(change{skills: []model.LocalControlSkillTarget{t}}, title, "")
+						g.run(change{skills: []model.LocalControlSkillTarget{t}}, false)
 					})
 				} else {
 					g.reveal(t.SkillFile, t.Status)

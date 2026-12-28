@@ -46,7 +46,7 @@ func TestWelcomeDialog(t *testing.T) {
 		if !tt.HasExactText(p.T("welcomePromptCopy")) {
 			t.Fatal("复制反馈应在 1800 毫秒后恢复")
 		}
-		click(p.T("welcomeSetupBtn"))
+		click(p.T("welcomeAiCopyMcp"))
 		tt.Key(0, ui.KeyEscape)
 		tt.Advance(250 * time.Millisecond)
 		if !open.Peek() || tt.HasExactText(p.T("commonConfirm")) {

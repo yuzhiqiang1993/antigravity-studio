@@ -87,6 +87,11 @@ func (s *StudioService) InstallLocalControlSkills(targetIDs []string) (model.Loc
 	return s.control().InstallLocalControlSkills(targetIDs)
 }
 
+// SyncOutdatedLocalControlAssets 静默更新已安装且过期的 studioctl 与本机助手指南，不覆盖用户自定义文件。
+func (s *StudioService) SyncOutdatedLocalControlAssets() (model.LocalControlInfo, error) {
+	return s.control().SyncOutdatedLocalControlAssets()
+}
+
 // BuildControlAccounts 返回全脱敏的账号与双池配额摘要（不含任何 OAuth Token）。
 func BuildControlAccounts(s *StudioService) []model.ControlAccountSummary {
 	return controlplane.BuildControlAccounts(s.control())

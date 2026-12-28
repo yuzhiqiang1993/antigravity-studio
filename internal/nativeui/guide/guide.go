@@ -18,16 +18,17 @@ const writeKey = "guide.write"
 
 type guide struct {
 	*kit.Page
-	info      *ui.Signal[*model.LocalControlInfo]
-	checking  *ui.Signal[bool]
-	failure   *ui.Signal[string]
-	template  *ui.Signal[string]
-	copied    *ui.Signal[string]
-	advanced  *ui.Signal[bool]
-	pending   change
-	copyID    uint64
-	clearCopy func()
-	choices   map[string]bool
+	info       *ui.Signal[*model.LocalControlInfo]
+	checking   *ui.Signal[bool]
+	failure    *ui.Signal[string]
+	template   *ui.Signal[string]
+	copied     *ui.Signal[string]
+	advanced   *ui.Signal[bool]
+	pending    change
+	autoSynced bool
+	copyID     uint64
+	clearCopy  func()
+	choices    map[string]bool
 }
 
 // View 打开时只检查本机状态。首次设置和工具安装均由用户主动触发。
@@ -123,6 +124,12 @@ func (g *guide) load() {
 		}
 		g.failure.Set("")
 		g.info.Set(&info)
+		if !g.autoSynced {
+			if op := outdatedAssets(info); op.cli || len(op.skills) > 0 {
+				g.autoSynced = true
+				g.run(op, true)
+			}
+		}
 	})
 }
 
@@ -190,22 +197,33 @@ func (g *guide) prompts(info model.LocalControlInfo, pad float32) {
 		g.copyLocal(text, "welcomePromptCopy", "welcomeAiPromptCopied", visible() != text)
 	}
 	c := kit.Colors()
-	dark := ui.Current().Theme().Dark
-	bodyBg, barBg := c.Lowest.Mix(c.Low, .28), c.Low.Mix(c.Variant, .42)
-	if dark {
-		bodyBg, barBg = c.Background.Mix(c.Card, .58), c.Card.Alpha(.55)
-	} else if c.Surface == s.Hex("#ffffff") {
-		bodyBg, barBg = c.Low.Mix(c.Variant, .45), c.Lowest
-	}
+	bodyBg := s.Background(func() s.Color {
+		if ui.Current().Theme().Dark {
+			return c.Background.Mix(c.Card, .58)
+		}
+		if c.Surface == s.Hex("#ffffff") {
+			return c.Low.Mix(c.Variant, .45)
+		}
+		return c.Lowest.Mix(c.Low, .28)
+	})
+	barBg := s.Background(func() s.Color {
+		if ui.Current().Theme().Dark {
+			return c.Card.Alpha(.55)
+		}
+		if c.Surface == s.Hex("#ffffff") {
+			return c.Lowest
+		}
+		return c.Low.Mix(c.Variant, .42)
+	})
 	ui.Column().Style(s.Gap(10)).Children(func() {
 		g.promptSelector(info)
 		// 提示词阅读区与复制操作收拢为同一工作台卡片，建立清晰的主次焦点。
 		ui.Column().Style(s.Width(s.Fill), s.Radius(14), s.Overflow(s.Clip), s.BorderWidth(1),
-			s.BorderColor(s.Palette.Border.Alpha(.58)), s.Background(bodyBg)).Children(func() {
+			s.BorderColor(s.Palette.Border.Alpha(.58)), bodyBg).Children(func() {
 			ui.Box().Style(s.Width(s.Fill), s.Padding(pad-2, pad)).Children(func() {
-				ui.DynamicOn(visible, func(text string) { promptText(text, c, dark) })
+				ui.DynamicOn(visible, func(text string) { promptText(text, c) })
 			})
-			ui.Row().Style(wrap, s.Align(s.Center), s.Gap(12), s.Padding(10, 14, 10, pad), s.Background(barBg),
+			ui.Row().Style(wrap, s.Align(s.Center), s.Gap(12), s.Padding(10, 14, 10, pad), barBg,
 				s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.42))).Children(func() {
 				ui.Text(g.T("welcomePromptHint")).Style(s.Grow(1), s.MinWidth(108), s.TextColor(s.Palette.TextMuted), s.FontSize(12), s.LineHeight(1.45))
 				button := action(s.Of(kit.DialogPrimaryStyle, s.Height(32), s.Padding(0, 14), s.Radius(8), s.FontSize(12.5)), copyPrompt).Label(label)
@@ -218,13 +236,20 @@ func (g *guide) prompts(info model.LocalControlInfo, pad float32) {
 	})
 }
 
-func promptText(text string, c kit.Scheme, dark bool) {
-	codeBg, codeInk := c.Border.Alpha(.34), c.OnContainer.Mix(s.Hex("#0f172a"), .38)
-	proseInk := s.Palette.Text.Alpha(.90)
-	if dark {
-		codeBg, codeInk = c.High.Alpha(.85), c.OnContainer
-		proseInk = s.Palette.Text.Alpha(.92)
-	}
+func promptText(text string, c kit.Scheme) {
+	codeStyle := s.Dynamic(func() s.Attr {
+		bg, ink := c.Border.Alpha(.34), c.OnContainer.Mix(s.Hex("#0f172a"), .38)
+		if ui.Current().Theme().Dark {
+			bg, ink = c.High.Alpha(.85), c.OnContainer
+		}
+		return s.Of(s.Background(bg), s.TextColor(ink))
+	})
+	proseInk := s.TextColor(func() s.Color {
+		if ui.Current().Theme().Dark {
+			return s.Palette.Text.Alpha(.92)
+		}
+		return s.Palette.Text.Alpha(.90)
+	})
 	ui.RichText(func() {
 		for {
 			prefix, rest, found := strings.Cut(text, "`")
@@ -236,13 +261,13 @@ func promptText(text string, c kit.Scheme, dark bool) {
 			ui.Text(prefix)
 			if code != "" {
 				ui.Text(code).Style(s.Font("monospace"), s.FontSize(12), s.FontWeight(s.Medium),
-					s.Padding(1, 6), s.Radius(5), s.Background(codeBg), s.TextColor(codeInk))
+					s.Padding(1, 6), s.Radius(5), codeStyle)
 			} else {
 				ui.Text("``")
 			}
 			text = tail
 		}
-	}).Style(s.FontSize(13), s.FixedLineHeight(22), s.TextColor(proseInk), s.MinWidth(0)).Selectable()
+	}).Style(s.FontSize(13), s.FixedLineHeight(22), proseInk, s.MinWidth(0)).Selectable()
 }
 
 func hasLocalPath(command string) bool {
