@@ -176,6 +176,9 @@ func (s *ConfigStore) load() error {
 	if strings.TrimSpace(cfg.Language) == "" {
 		cfg.Language = DetectDefaultStudioLanguage()
 		migrated = true
+	} else if normalized := model.ResolveStudioDefaultLanguage(cfg.Language); normalized != cfg.Language {
+		cfg.Language = normalized
+		migrated = true
 	}
 	cfg.OfficialCatalogHost = model.NormalizeOfficialCatalogHostPreference(cfg.OfficialCatalogHost)
 	sanitizedExperiments := model.SanitizeHostExperimentsConfig(cfg.HostExperiments)
@@ -359,6 +362,11 @@ func (s *ConfigStore) saveLocked(cfg model.AppConfig, mergeExistingSlots bool) e
 			return err
 		}
 		model.MigrateLegacyXHighCatalogIDs(&cfg)
+	}
+	if strings.TrimSpace(cfg.Language) == "" {
+		cfg.Language = DetectDefaultStudioLanguage()
+	} else {
+		cfg.Language = model.ResolveStudioDefaultLanguage(cfg.Language)
 	}
 	if len(cfg.CustomRuntimeModelSlots) == 0 {
 		cfg.CustomRuntimeModelSlots = nil
