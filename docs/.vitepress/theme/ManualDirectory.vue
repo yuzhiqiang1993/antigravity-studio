@@ -143,7 +143,7 @@ const quickTasks: TaskShortcut[] = [
     chapter: '12 · 设置、快捷键、网络与排障',
     group: '记录、设置与多机同步',
     link: '/10-settings-tray-and-faq',
-    keywords: '设置 快捷键 场景预设 侧栏 网络体检 节点筛选 代理 8321 端口 托盘 轻量模式 开发者模式 排障 faq',
+    keywords: '设置 快捷键 场景预设 侧栏 网络体检 节点筛选 代理 8321 端口 托盘 轻量模式 开发者模式 排障 faq windows 闪烁 偏色 游戏加加 gamepp rtss d3d11',
   },
   {
     question: '换电脑或在公司/家里同步账号、密码本、全量浏览器与模型配置',

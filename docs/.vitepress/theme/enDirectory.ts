@@ -90,7 +90,7 @@ export const enQuickTasks = [
     chapter: '12 · Settings, shortcuts, the network, and fixes',
     group: 'Records and sync',
     link: '/en/10-settings-tray-and-faq',
-    keywords: 'settings shortcut tray lightweight proxy 8321 network node',
+    keywords: 'settings shortcut tray lightweight proxy 8321 network node windows flicker washed out gamepp rtss reshade overlay d3d11',
   },
   {
     question: 'Move accounts, the password book, browsers, and model settings to another computer',

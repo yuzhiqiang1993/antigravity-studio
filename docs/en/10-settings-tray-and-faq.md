@@ -119,8 +119,24 @@ The same page is where you point at a custom rate-table JSON file in LiteLLM for
 | Logs and usage from a few days ago are gone | Settings → Data & Logs | They passed the default 7-day window and were removed. Set it to 30 days if you want to look up a month later. |
 | Prompt rewrite or AI titles says the model is unavailable | Customize → Clients | The model you pinned was turned off or deleted. Pick one that is on. |
 | Launch arguments or the forwarded proxy never took effect | How the client was opened | Extra arguments and the forwarded proxy are applied only when Studio opens or restarts the client. |
+| On Windows, the UI flickers, grays wash out to white, or borders shift cyan | Background game overlay / filter apps | Exclude `Antigravity Studio.exe` in GamePP, RTSS, or similar overlay tools. See [Windows UI flickering or washed-out colors](#windows-ui-flickering-or-washed-out-colors). |
 | You want to use less memory | The tray / General | Turn on **Lightweight Mode**. After you close the window, the gateway in the background keeps working. |
 | You want Studio fully stopped, or you are about to overwrite the install | The tray | **Quit Antigravity Studio** in the tray menu, or **Quit** at the bottom of the panel. |
+
+### Windows UI flickering or washed-out colors
+
+On Windows, the native UI renders through Direct3D 11 with partial dirty-rect presentation (`Present1`). Global game monitors and post-processing tools (such as **GamePP**, **RTSS**, **ReShade**, or some GPU overlays) can hook any D3D11 process by mistake, apply a full-frame filter over the swap chain, or break dirty-rect history. The result is sharp color seams between updated and static areas, light gray borders washing out to pure white, and rapid flickering—especially while live session animations or hover states are running.
+
+How to fix it:
+
+1. **Preferred fix.** Add `Antigravity Studio.exe` to the exclusion / ignore list in GamePP or the overlay tool (or turn off its visual filters and desktop-app hooking), then quit Studio from the tray and reopen it.
+2. **Confirm whether a hook is the cause.** Quit Studio completely from the tray, then launch it once from PowerShell with CPU rendering:
+
+```powershell
+$env:MYGO_GPU="0"; & "$env:LOCALAPPDATA\Programs\Antigravity Studio\Antigravity Studio.exe"
+```
+
+If the flicker and color shift disappear with `MYGO_GPU=0` (which skips Direct3D 11), a third-party graphics hook is injecting into Studio—find and exclude Studio in that app. To keep GPU rendering while only disabling partial dirty-rect redraws, set `$env:MYGO_PARTIAL="0"` before launching (note that an active external filter will still tint the whole window).
 
 When you file a GitHub issue, bring the **checkup result, the error source and the message from the failed log, and the Studio version**. You can also click **Help me investigate this** on the failed row and let the assistant draft a redacted issue from the id. Before a screenshot, turn on Privacy Mode in the Gateway Hub header.
 
