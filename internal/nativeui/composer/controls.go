@@ -56,12 +56,7 @@ func tooltipArea(ms time.Duration) ui.Element {
 }
 
 func tooltip(anchor ui.Element, text func() string) {
-	ui.TooltipBase(anchor, text, func(tip ui.Element) {
-		tip.Style(s.MaxWidth(380), s.Radius(8), s.Padding(6, 10), s.Background(s.Palette.Inverse), s.TextColor(s.Palette.InverseText),
-			s.BorderWidth(1), s.BorderColor(white.Alpha(.14)), s.Enter(s.Opacity(0), s.Y(5), s.Scale(.92)), s.Exit(s.Opacity(0), s.Y(2.5), s.Scale(.94)),
-			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.CubicBezier(.22, 1, .36, 1)}, ExitDuration: 120 * time.Millisecond, ExitEase: ui.CubicBezier(.32, 0, .67, 0), Flip: true}), s.When(reduced, ui.Animate(nil)))
-		ui.Text(text).Style(s.FontSize(12), s.FontWeight(s.Medium), s.LineHeight(1.625))
-	})
+	anchor.Tooltip(text)
 }
 
 func spin(icon ui.Element) {
