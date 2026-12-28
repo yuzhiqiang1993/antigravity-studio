@@ -121,7 +121,7 @@ func (v *screen) compactBeacon(r model.UpdateCheckResult, state string, highligh
 		key, icon, look = "updateBeaconCollapsedWaiting", "clock", s.Of(warning, s.Hover(s.BorderColor(s.Palette.Warning)))
 	case "completed":
 		key, icon, size = "updateBeaconCollapsedReady", "rotate-cw", 17
-		look = s.Of(primary, s.BorderColor(primaryColor), s.TextColor(s.Palette.AccentText), highlight)
+		look = s.Of(primary, highlight)
 	case "failed":
 		key, icon, look = "updateBeaconCollapsedFailed", "circle-alert", s.Of(danger, s.Hover(s.BorderColor(s.Palette.Danger)))
 	}
@@ -254,7 +254,7 @@ func (v *screen) readyBeacon(r model.UpdateCheckResult, highlight s.Attr) {
 	ui.Column().Style(beaconCard, highSurface, s.TextColor(s.Palette.Text),
 		s.BorderColor(func() s.Color { return primaryColor().Alpha(.45) }), highlight).Children(func() {
 		v.beaconLink("circle-check", v.T("updateBeaconReady", "version", r.LatestVersion), true)
-		ui.ButtonBase().Label(label).Disabled(v.blocked).OnClick(click).Style(beaconButton, primary, s.TextColor(s.Palette.AccentText)).Children(func() {
+		ui.ButtonBase().Label(label).Disabled(v.blocked).OnClick(click).Style(beaconButton, primary).Children(func() {
 			ui.DynamicOn(v.installing, func(on bool) {
 				icon := kit.Icon("rotate-cw", 13)
 				if on {

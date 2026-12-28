@@ -193,7 +193,13 @@ func (g *gallery) badges(c card, p coverColors) {
 	white := s.Hex("#ffffff")
 	ui.Show(g.batch, func() {
 		selected := func() bool { return g.selection.Has(c.key()) }
-		ui.Box().Style(s.Width(20), s.Height(20), s.Align(s.Center), s.Justify(s.Center), s.Radius(6), s.BorderWidth(1), s.BorderColor(white.Alpha(.8)), s.Background(s.RGBA(0, 0, 0, .35)), s.TextColor(white), s.When(selected, s.Background(s.Palette.Accent), s.BorderWidth(0))).Children(func() { ui.Show(selected, func() { kit.Icon("check", 13) }) })
+		ui.Box().Style(s.Width(20), s.Height(20), s.Align(s.Center), s.Justify(s.Center), s.Radius(6), s.BorderWidth(1), s.BorderColor(white.Alpha(.8)), s.Background(s.RGBA(0, 0, 0, .35)), s.TextColor(white), s.Dynamic(func() s.Attr {
+			if !selected() {
+				return s.Attr{}
+			}
+			fill, ink := kit.PrimarySolidColors()
+			return s.Of(s.Background(fill), s.BorderWidth(0), s.TextColor(ink))
+		})).Children(func() { ui.Show(selected, func() { kit.Icon("check", 13) }) })
 	}, func() {
 		if c.isNew(time.Now()) {
 			badge("sparkles", "hostThemeBadgeNew", s.Hex("#0d9488").Alpha(.92), white)
@@ -207,7 +213,10 @@ func (g *gallery) badges(c card, p coverColors) {
 	case c.HasUpdate:
 		badge("circle-arrow-up", "hostThemeUpdateBadge", s.Hex("#f59e0b").Alpha(.95), white).Tooltip(strings.Trim(c.InstalledVersion+" → "+c.Version, " →"))
 	case c.ActiveInHost:
-		badge("check", "hostThemeActiveBadge", s.Palette.Accent.Alpha(.95), white).Tooltip(g.T(c.activeKey()))
+		badge("check", "hostThemeActiveBadge", s.Transparent, white).Style(s.Dynamic(func() s.Attr {
+			fill, ink := kit.PrimarySolidColors()
+			return s.Of(s.Background(fill.Alpha(.95)), s.TextColor(ink))
+		})).Tooltip(g.T(c.activeKey()))
 	case c.InstalledInApp:
 		badge("check", "hostThemeInstalledBadge", s.Hex("#059669").Alpha(.9), white)
 	}

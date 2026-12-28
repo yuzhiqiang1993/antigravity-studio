@@ -250,9 +250,9 @@ func (n *nodeCheck) recommendation(r *nodeReport, index int, first, compact bool
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(4)).Children(func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 				if first {
-					ui.Row().Style(s.Padding(3, 8), s.Gap(4), s.Align(s.Center), s.Background(primary), s.TextColor(kit.PrimaryInk), s.Radius(15)).Children(func() {
+					ui.Row().Style(s.Padding(2, 8), s.Gap(4), s.Align(s.Center), kit.PrimarySolidStyle(), s.Radius(99), s.NoShrink(true)).Children(func() {
 						kit.Icon(icon, 11)
-						ui.Text(label).Style(s.FontSize(10), s.FontWeight(s.Semibold))
+						ui.Text(label).Style(s.FontSize(10.5), s.FontWeight(s.Semibold), s.SingleLine(true))
 					})
 				} else {
 					ui.Text(label).Style(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(kit.TitleColor), s.Padding(2, 6), s.Radius(6), s.Background(func() s.Color { return kit.Colors().Container }))

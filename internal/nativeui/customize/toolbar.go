@@ -17,12 +17,20 @@ var (
 	quick         = ui.CubicBezier(.2, 0, 0, 1)
 	standard      = ui.CubicBezier(.4, 0, .2, 1)
 	feedback      = ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: quick}, Colors: true, Pose: true})
-	compactButton = s.Of(s.Height(28), s.Padding(0, 9), s.Radius(8), s.FontSize(12), s.FontWeight(s.Medium), s.Gap(5), s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.5)), feedback)
-	toggleStyle   = s.Of(compactButton, s.Padding(0, 7), s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.Accent.Alpha(.07)), s.TextColor(s.Palette.Accent)), s.Checked(s.TextColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(.13))))
+	compactButton = s.Of(s.Height(28), s.Padding(0, 9), s.Radius(8), s.FontSize(12), s.FontWeight(s.Medium), s.Gap(5), s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Cursor(s.CursorPointer), s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.5)), feedback)
+	toggleStyle   = s.Of(compactButton, s.Padding(0, 7), s.TextColor(s.Palette.TextMuted),
+		s.Dynamic(func() s.Attr {
+			c := kit.TitleColor()
+			return s.Of(
+				s.Hover(s.Background(s.Palette.Accent.Alpha(.07)), s.TextColor(c)),
+				s.Checked(s.TextColor(c), s.Background(s.Palette.Accent.Alpha(.13))),
+			)
+		}))
+	outlineStyle = s.Of(compactButton, s.Background(func() s.Color { return kit.Colors().Surface }), s.TextColor(s.Palette.Text), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.Accent.Alpha(.6))))
 )
 
-func action(icon, label string, onClick func()) ui.Element {
-	button := ui.ButtonBase().Label(label).Style(toggleStyle).OnClick(onClick)
+func buttonBase(icon, label string, onClick func()) ui.Element {
+	button := ui.ButtonBase().Label(label).Style(compactButton).OnClick(onClick)
 	return button.Children(func() {
 		if icon != "" {
 			kit.Icon(icon, 13)
@@ -33,12 +41,16 @@ func action(icon, label string, onClick func()) ui.Element {
 	})
 }
 
+func action(icon, label string, onClick func()) ui.Element {
+	return buttonBase(icon, label, onClick).Style(toggleStyle)
+}
+
 func outline(icon, label string, click func()) ui.Element {
-	return action(icon, label, click).Style(compactButton, s.Background(func() s.Color { return kit.Colors().Surface }), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Hover(s.BorderColor(s.Palette.Accent.Alpha(.6))))
+	return buttonBase(icon, label, click).Style(outlineStyle)
 }
 
 func primary(icon, label string, click func()) ui.Element {
-	return action(icon, label, click).Style(compactButton, kit.PrimaryFillStyle())
+	return buttonBase(icon, label, click).Style(kit.PrimaryFillStyle())
 }
 
 func segmented(current *ui.Signal[int], icons []string, labels ...string) *ui.ChoiceElement {
@@ -132,7 +144,8 @@ func (g *gallery) actions() {
 		}
 		if len(updates) > 0 {
 			amber := s.Hex("#f59e0b")
-			outline("circle-arrow-up", g.count("hostThemeUpdateAllBtn", len(updates)), func() { g.runBatch(updates, false) }).Disabled(g.busy).Style(s.Height(32), s.BorderColor(amber.Alpha(.45)), s.Background(amber.Alpha(.12)), s.TextColor(s.LightDark(s.Hex("#b45309"), s.Hex("#fcd34d"))))
+			ink := s.LightDark(s.Hex("#b45309"), s.Hex("#fcd34d"))
+			outline("circle-arrow-up", g.count("hostThemeUpdateAllBtn", len(updates)), func() { g.runBatch(updates, false) }).Disabled(g.busy).Style(s.Height(32), s.BorderColor(amber.Alpha(.45)), s.Background(amber.Alpha(.12)), s.TextColor(ink), s.Hover(s.Background(amber.Alpha(.20)), s.BorderColor(amber.Alpha(.65)), s.TextColor(ink)))
 		}
 	})
 	outline("list-checks", g.T("hostThemeBatchBtn"), func() { g.batch.Set(true) }).Disabled(g.busy).Style(s.Height(32))

@@ -232,7 +232,7 @@ func (d *policyDraft) field(p *kit.Page, label string, value *ui.Signal[string],
 			value.Set(decimal(prev))
 		})
 		for i := range 2 {
-			bar.Choice(i).Style(s.Padding(0, 8), s.MinHeight(22), s.Radius(4), s.Checked(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText)))
+			bar.Choice(i).Style(s.Padding(0, 8), s.MinHeight(22), s.Radius(4), kit.PrimaryCheckedStyle())
 		}
 	})
 }

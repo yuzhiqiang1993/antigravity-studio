@@ -70,9 +70,30 @@ func primaryButtonColors(t *ui.Theme, fill s.Color) (s.Color, s.Color) {
 	return fill, primaryInk(t, fill)
 }
 
+// PrimarySolidColors 返回实心主色填充和对应的可读前景色（浅色默认天蓝自动压暗配白字）。
+func PrimarySolidColors() (s.Color, s.Color) {
+	return primaryButtonColors(ui.Current().Theme(), Colors().Primary)
+}
+
+// PrimarySolidStyle 返回静态实心主色徽章/标识的底色、边框与前景色。
+func PrimarySolidStyle() s.Attr {
+	return s.Dynamic(func() s.Attr {
+		fill, ink := PrimarySolidColors()
+		return s.Of(s.Background(fill), s.BorderColor(fill), s.TextColor(ink))
+	})
+}
+
+// PrimaryCheckedStyle 返回实心主色选中态样式，确保选中且悬停时仍保持高对比度。
+func PrimaryCheckedStyle() s.Attr {
+	return s.Dynamic(func() s.Attr {
+		fill, ink := PrimarySolidColors()
+		return s.Checked(s.Background(fill), s.BorderColor(fill), s.TextColor(ink))
+	})
+}
+
 func PrimaryFillStyle() s.Attr {
 	return s.Dynamic(func() s.Attr {
-		return buttonFill(primaryButtonColors(ui.Current().Theme(), Colors().Primary))
+		return buttonFill(PrimarySolidColors())
 	})
 }
 
@@ -97,12 +118,30 @@ func DangerFillStyle() s.Attr {
 	})
 }
 
+func colorContrast(a, b s.Color) float64 {
+	x, y := luminance(a)+.05, luminance(b)+.05
+	return max(x, y) / min(x, y)
+}
+
 func buttonFill(fill, ink s.Color) s.Attr {
 	hover := fill.Mix(s.Hex("#fff"), .06)
 	pressed := fill.Mix(s.Hex("#000"), .08)
+	if luminance(ink) < .5 {
+		hover = fill.Mix(s.Hex("#000"), .06)
+		pressed = fill.Mix(s.Hex("#000"), .12)
+		if colorContrast(hover, ink) < 4.5 {
+			hover = fill.Mix(s.Hex("#fff"), .08)
+		}
+		if colorContrast(pressed, ink) < 4.5 {
+			pressed = fill.Mix(s.Hex("#fff"), .14)
+		}
+	} else if colorContrast(hover, ink) < 4.5 {
+		hover = fill.Mix(s.Hex("#000"), .08)
+	}
+	// 显式在 Hover/Pressed 中固定前景色，防止外层或基础样式的 Hover(TextColor) 污染文字。
 	return s.Of(s.Background(fill), s.BorderColor(fill), s.TextColor(ink),
-		s.Hover(s.Background(hover), s.BorderColor(hover)),
-		s.Pressed(s.Background(pressed), s.BorderColor(pressed)))
+		s.Hover(s.Background(hover), s.BorderColor(hover), s.TextColor(ink)),
+		s.Pressed(s.Background(pressed), s.BorderColor(pressed), s.TextColor(ink)))
 }
 
 func baseTheme(dark bool) *ui.Theme {

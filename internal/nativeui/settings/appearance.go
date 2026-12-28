@@ -23,11 +23,12 @@ func checkMark(checked func() bool) {
 		s.BorderWidth(1), s.BorderColor(s.Palette.BorderStrong.Alpha(.55)),
 		s.Dynamic(func() s.Attr {
 			if checked() {
-				return s.Of(s.Background(primary()), s.BorderColor(primary()))
+				fill, ink := kit.PrimarySolidColors()
+				return s.Of(s.Background(fill), s.BorderColor(fill), s.TextColor(ink))
 			}
 			return s.Attr{}
 		}), feedback).Children(func() {
-		ui.Show(checked, func() { kit.Icon("check", 10).Style(s.TextColor(kit.PrimaryInk)) })
+		ui.Show(checked, func() { kit.Icon("check", 10) })
 	})
 }
 
@@ -76,7 +77,7 @@ func (e *editor) palettePicker() {
 				})
 				ui.Text(name).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(13))
 				ui.Show(func() bool { return selected.Get() == item.id }, func() {
-					ui.Box().Style(s.Size(16), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.Background(primary)).Children(func() { kit.Icon("check", 10).Style(s.TextColor(kit.PrimaryInk)) })
+					ui.Box().Style(s.Size(16), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), kit.PrimarySolidStyle()).Children(func() { kit.Icon("check", 10) })
 				})
 			})
 		}

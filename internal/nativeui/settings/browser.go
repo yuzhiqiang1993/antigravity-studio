@@ -403,7 +403,10 @@ func (e *editor) launchEditor() {
 		for _, preset := range []struct{ key, raw string }{
 			{"Google", model.DefaultBrowserLaunchURL}, {"Gmail", "https://mail.google.com/"}, {"IPPure", "https://ippure.com/IP-Outbound-Detect"}, {"GoogleAccount", "https://myaccount.google.com/"},
 		} {
-			button("", e.T("browserLaunchUrlsPreset"+preset.key), outline, func() { update(preset.raw, true) }).Style(s.Height(24), s.Radius(12), s.FontSize(11), s.When(func() bool { return slices.Contains(draft.Get(), preset.raw) }, s.Background(s.Palette.Accent.Alpha(.12)), s.TextColor(s.Palette.Accent)))
+			active := func() bool { return slices.Contains(draft.Get(), preset.raw) }
+			button("", e.T("browserLaunchUrlsPreset"+preset.key), outline, func() { update(preset.raw, true) }).Checked(active).Style(s.Height(24), s.Radius(12), s.FontSize(11), s.Dynamic(func() s.Attr {
+				return s.Checked(s.Background(s.Palette.Accent.Alpha(.12)), s.BorderColor(s.Palette.Accent.Alpha(.55)), s.TextColor(kit.TitleColor()))
+			}))
 		}
 	})
 	ui.Dynamic(func() {

@@ -145,7 +145,8 @@ func (e *providerEditor) steps() {
 						return s.Of(s.Background(c.Container), s.TextColor(c.OnContainer), s.BorderWidth(1), s.BorderColor(c.Primary.Alpha(.3)))
 					}
 					if i == e.step.Get() {
-						return s.Of(s.Background(c.Primary), s.TextColor(kit.PrimaryInk()))
+						fill, ink := kit.PrimarySolidColors()
+						return s.Of(s.Background(fill), s.TextColor(ink))
 					}
 					return s.Background(c.Variant)
 				})).Children(func() {

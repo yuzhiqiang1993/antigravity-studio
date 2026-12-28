@@ -320,8 +320,13 @@ func (w *waking) optionFields(o wakeOptions, m *member) {
 					s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.Palette.Accent.Alpha(.1)}))).Children(func() {
 				ui.Row().Style(line).Children(func() {
 					ui.Text(label).Style(s.FontSize(13.5), s.LineHeight(1.375), s.FontWeight(s.Semibold), s.Grow(1))
-					ui.Box().Style(outline, s.Size(18), s.Align(s.Center), s.Justify(s.Center), s.When(signal, s.Background(s.Palette.Accent),
-						s.BorderColor(s.Palette.Accent)), feedback).Children(func() { ui.Show(signal, func() { kit.Icon("check", 11).Style(s.TextColor(s.Palette.AccentText)) }) })
+					ui.Box().Style(outline, s.Size(18), s.Align(s.Center), s.Justify(s.Center), s.Dynamic(func() s.Attr {
+						if !signal.Get() {
+							return s.Attr{}
+						}
+						fill, ink := kit.PrimarySolidColors()
+						return s.Of(s.Background(fill), s.BorderColor(fill), s.TextColor(ink))
+					}), feedback).Children(func() { ui.Show(signal, func() { kit.Icon("check", 11) }) })
 				})
 				active := func() bool { return !unavailable && expiry > clock.Get() }
 				ui.Row().Style(line, s.Gap(4)).Children(func() {
