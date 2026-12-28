@@ -60,3 +60,73 @@ func TestPredictionUsesOnlyRecentFinishedExchanges(t *testing.T) {
 		t.Fatalf("old turn must not be replayed: got=%+v pending=%v", got, pend)
 	}
 }
+
+func TestPredictionExtractsGoalToolsFullReplyAndSlashCommands(t *testing.T) {
+	const id = "prediction-rich-fixture"
+	root := t.TempDir()
+	dir := filepath.Join(root, "brain", id, ".system_generated", "logs")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	compactFile := filepath.Join(dir, TranscriptName)
+	fullFile := filepath.Join(dir, FullTranscriptName)
+
+	lines := []string{
+		`{"step_index":0,"type":"USER_INPUT","source":"USER_EXPLICIT","content":"<USER_REQUEST>/plan 重构预测链路并补全测试</USER_REQUEST>"}`,
+		`{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","content":"方案已出。"}`,
+		`{"step_index":2,"type":"USER_INPUT","source":"USER_EXPLICIT","content":"先改后端"}`,
+		`{"step_index":3,"type":"PLANNER_RESPONSE","status":"DONE","content":"后端改完。"}`,
+		`{"step_index":4,"type":"USER_INPUT","source":"USER_EXPLICIT","content":"继续改前端"}`,
+		`{"step_index":5,"type":"PLANNER_RESPONSE","status":"DONE","content":"前端改完。"}`,
+		`{"step_index":6,"type":"USER_INPUT","source":"USER_EXPLICIT","content":"跑一下检查"}`,
+		`{"step_index":7,"type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[` +
+			`{"name":"edit_file","args":{"Path":"\"/repo/pkg/session/prediction.go\""}},` +
+			`{"name":"edit_file","args":{"Path":"/repo/.env.secret"}},` +
+			`{"name":"read_file","args":{"Path":"/repo/private-notes.md"}},` +
+			`{"name":"run_command","args":{"CommandLine":"go test ./pkg/session/... && git commit -m \"feat: test\""}},` +
+			`{"name":"run_command","args":{"CommandLine":"curl -H \"Authorization: Bearer tok\" https://example.com"}},` +
+			`{"name":"update_steps","args":{"steps":[{"title":"改完代码","status":"done"},{"title":"补齐前端测试","status":"pending"}]}}` +
+			`]}`,
+		`{"step_index":8,"type":"PLANNER_RESPONSE","status":"DONE","truncated_fields":["content"],"content":"前置摘要已截断"}`,
+	}
+	fullLine := `{"step_index":8,"type":"PLANNER_RESPONSE","status":"DONE","content":"说明如下：\n` + "```go\\nfunc demo() {}\\n```" + `\n代码块后的结论：核心逻辑与单测均已通过，接下来可以补齐前端测试。"}` + "\n"
+	if err := os.WriteFile(compactFile, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fullFile, []byte(fullLine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, pending := ReadPredictionContext(t.Context(), root, id, 0)
+	if pending || ctx == nil {
+		t.Fatalf("expected valid context with sinceMs=0, got ctx=%+v pending=%v", ctx, pending)
+	}
+	if !strings.Contains(ctx.OriginalGoal, "重构预测链路") {
+		t.Fatalf("expected original goal preserved, got %q", ctx.OriginalGoal)
+	}
+	if !ctx.Actions.HasTestRun || !ctx.Actions.HasCommit || ctx.Actions.HasPush {
+		t.Fatalf("unexpected command flags: %+v", ctx.Actions)
+	}
+	formatted, ok := ctx.FormatSafePromptInput(func(s string) (string, bool) { return s, true })
+	if !ok {
+		t.Fatal("expected FormatSafePromptInput ok")
+	}
+	for _, want := range []string{"[Original Goal]", "重构预测链路", "prediction.go", "补齐前端测试", "git commit already done", "接下来可以补齐前端测试"} {
+		if !strings.Contains(formatted, want) {
+			t.Fatalf("formatted input missing %q:\n%s", want, formatted)
+		}
+	}
+	for _, forbid := range []string{".env.secret", "private-notes.md", "Bearer tok"} {
+		if strings.Contains(formatted, forbid) {
+			t.Fatalf("formatted input leaked %q:\n%s", forbid, formatted)
+		}
+	}
+
+	// 错误收尾时既不预测也不 pending。
+	if err := os.WriteFile(compactFile, []byte(strings.Join(lines, "\n")+"\n"+`{"step_index":9,"type":"ERROR_MESSAGE","status":"DONE","content":"rate limit"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, pend := ReadPredictionContext(t.Context(), root, id, time.Now().UnixMilli()); got != nil || pend {
+		t.Fatalf("error tail must neither predict nor pend: got=%+v pending=%v", got, pend)
+	}
+}

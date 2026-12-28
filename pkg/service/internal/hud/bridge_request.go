@@ -93,24 +93,26 @@ func (s *Bridge) handlePredictPrompt(
 	sinceMs, endedMs int64,
 ) (string, error) {
 	id, valid := model.NormalizeConversationID(rawConvID)
-	if !valid || id == "" || !s.predictionEnabled(hostType) || s.Predict == nil || sinceMs <= 0 {
+	if !valid || id == "" || !s.predictionEnabled(hostType) || s.Predict == nil || sinceMs < 0 {
 		return "{}", nil
 	}
 	if live := findActiveInFlightSession(s.ProxyServer, id); live != nil && !live.IsRetiring {
-		return "{}", nil
+		return `{"pending":true}`, nil
 	}
 	nowMs := time.Now().UnixMilli()
 	if step, _, _, ok := readSessionDBLiveStep(s.Deps, id); ok && step != nil {
-		// 排队的用户消息(14)、等待确认(4)或模型流式生成(15/8)一律不预测。
-		if step.StepType == 14 || step.Status == 4 || (step.StepType == 15 && step.Status == 8) {
+		// 排队的用户消息(14)或等待用户授权确认(4)一律不预测，避免干扰既定队列与确认流。
+		if step.StepType == 14 || step.Status == 4 {
 			return "{}", nil
 		}
-		lastEndMs := endedMs
-		if lastEndMs <= 0 {
-			lastEndMs = nowMs
+		// 模型仍在流式生成(15)或上下文压缩(23)时，返回 pending 等待片刻补查而非放弃本轮。
+		if step.StepType == 15 || step.StepType == 23 {
+			return `{"pending":true}`, nil
 		}
+		lastEndMs := max(endedMs, nowMs)
+		// 工具步骤尚在执行或会话库尚未落盘终态时返回 pending，由前端短暂补查接住最终答复。
 		if _, _, _, busy := FindValidLocalLiveStep(s.Deps, id, sinceMs, lastEndMs, true, nowMs); busy {
-			return "{}", nil
+			return `{"pending":true}`, nil
 		}
 	}
 	// 仅信任后端保存的模型及本地转录，页面不能提供提示词、历史或服务商。

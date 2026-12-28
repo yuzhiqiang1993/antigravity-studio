@@ -15,14 +15,27 @@ type PredictionTurn struct {
 
 // PredictionContext 封装面向服务层的预测上下文，避免 assistance 直接依赖 pkg/session。
 type PredictionContext struct {
-	Turns []PredictionTurn
-	Key   string
-	raw   *session.PredictionContext
+	Turns           []PredictionTurn
+	Key             string
+	LastUser        string
+	HasCommit       bool
+	HasPush         bool
+	HasTestRun      bool
+	TranscriptModMs int64
+	raw             *session.PredictionContext
 }
 
 // Current 检查底层转录文件是否仍与读取快照一致。
 func (p *PredictionContext) Current() bool {
 	return p != nil && p.raw != nil && p.raw.Current()
+}
+
+// FormatSafePromptInput 先经调用方脱敏与硬密钥检查，再格式化为结构化预测提示输入。
+func (p *PredictionContext) FormatSafePromptInput(sanitize func(string) (string, bool)) (string, bool) {
+	if p == nil || p.raw == nil {
+		return "", false
+	}
+	return p.raw.FormatSafePromptInput(sanitize)
 }
 
 // PredictionInput 不向 IDE、CLI 或其他宿主的同名会话回退。
@@ -48,7 +61,20 @@ func (s *Service) PredictionInput(ctx context.Context, id string, sinceMs int64)
 		for i, t := range raw.Turns {
 			turns[i] = PredictionTurn{User: t.User, Assistant: t.Assistant}
 		}
-		return &PredictionContext{Turns: turns, Key: raw.Key, raw: raw}, false
+		lastUser := ""
+		if len(turns) > 0 {
+			lastUser = turns[len(turns)-1].User
+		}
+		return &PredictionContext{
+			Turns:           turns,
+			Key:             raw.Key,
+			LastUser:        lastUser,
+			HasCommit:       raw.Actions.HasCommit,
+			HasPush:         raw.Actions.HasPush,
+			HasTestRun:      raw.Actions.HasTestRun,
+			TranscriptModMs: raw.TranscriptModMs,
+			raw:             raw,
+		}, false
 	}
 	return nil, false
 }

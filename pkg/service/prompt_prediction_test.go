@@ -105,6 +105,23 @@ func TestPromptPredictionAppBridge(t *testing.T) {
 	if out := call(t.Context(), model.HostTypeApp); out != "{}" || requests.Load() != 0 {
 		t.Fatalf("queued user message must block prediction, got %s calls=%d", out, requests.Load())
 	}
+	// 模型仍在流式生成(step_type=15, status=8)或本地工具尚未落盘终态(step_type=10, status=2)时返回 pending，不永久放弃本轮。
+	for _, rowSQL := range []string{
+		`DELETE FROM steps; INSERT INTO steps VALUES (11, 15, 8, X'');`,
+		`DELETE FROM steps; INSERT INTO steps VALUES (12, 10, 2, X'');`,
+	} {
+		db, err = sql.Open("sqlite", dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(rowSQL); err != nil {
+			t.Fatal(err)
+		}
+		_ = db.Close()
+		if out := call(t.Context(), model.HostTypeApp); out != `{"pending":true}` || requests.Load() != 0 {
+			t.Fatalf("live step %q must return pending instead of dropping turn, got %s calls=%d", rowSQL, out, requests.Load())
+		}
+	}
 	_ = os.Remove(dbPath)
 
 	if call(t.Context(), model.HostTypeIDE) != "{}" || call(t.Context(), model.HostTypeApp) != `{"text":"测下耗时"}` {
@@ -134,8 +151,20 @@ func TestPromptPredictionAppBridge(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("disabling did not cancel the transport")
 	}
+	// 被取消的轮次释放去重锁：重新开启后，同一轮次仍可恢复补触发。
+	cfg.DisablePromptPrediction = false
+	if err := svc.SaveComposerConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if out := call(t.Context(), model.HostTypeApp); out != `{"text":"测下耗时"}` || requests.Load() != 3 {
+		t.Fatalf("canceled turn must release dedup guard for retry, got %s calls=%d", out, requests.Load())
+	}
+	cfg.DisablePromptPrediction = true
+	if err := svc.SaveComposerConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
 	writeSessionFixture(t, file, user+next+final+strings.Replace(next, "3", "4", 1)+final)
-	if call(t.Context(), model.HostTypeApp) != "{}" || requests.Load() != 2 {
+	if call(t.Context(), model.HostTypeApp) != "{}" || requests.Load() != 3 {
 		t.Fatal("disabled prediction still calls model")
 	}
 }

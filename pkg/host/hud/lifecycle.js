@@ -81,7 +81,7 @@
 
   function studioHudUnmountHandler() {
     state.unmounted = true;
-    resetPrediction();
+    resetPrediction(true);
     state.metricsGen += 1;
     if (state.optimizeByConv && typeof state.optimizeByConv.forEach === "function") {
       state.optimizeByConv.forEach(function (entry) {

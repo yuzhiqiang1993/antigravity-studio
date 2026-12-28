@@ -8,20 +8,39 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
-	"strings"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 )
 
 var predictionThinkRe = regexp.MustCompile(`(?is)<think>[\s\S]*?</think>`)
 
-// PredictionContext 只包含最近的显式问答。去重用用户步骤，不用一次工具或模型请求的序号。
+// PredictionActionSummary 记录最近一轮工具调用的关键工程事实（仅保留安全摘要，不暴露敏感路径或凭据）。
+type PredictionActionSummary struct {
+	EditedFiles  []string
+	Commands     []string
+	PendingSteps []string
+	HasCommit    bool
+	HasPush      bool
+	HasTestRun   bool
+	HasError     bool
+}
+
+// PredictionContext 包含最近显式问答、初始目标及本轮工具摘要。去重用用户步骤，不用单次工具或模型请求序号。
 type PredictionContext struct {
-	Turns    []PredictionTurn
-	Key      string
-	complete bool
-	path     string
-	info     os.FileInfo
+	OriginalGoal    string
+	Turns           []PredictionTurn
+	Actions         PredictionActionSummary
+	Key             string
+	TranscriptModMs int64
+	complete        bool
+	userTurnsSeen   int
+	finalStepIndex  int64
+	finalTruncated  bool
+	path            string
+	info            os.FileInfo
 }
 
 type PredictionTurn struct {
@@ -35,25 +54,35 @@ func (p *PredictionContext) Current() bool {
 	return err == nil && os.SameFile(p.info, info) && info.Size() == p.info.Size() && info.ModTime().Equal(p.info.ModTime())
 }
 
+type predictionToolCall struct {
+	Name string          `json:"name"`
+	Args jsonwire.Object `json:"args"`
+}
+
 type predictionStep struct {
-	Index     int64             `json:"step_index"`
-	Created   string            `json:"created_at"`
-	Type      string            `json:"type"`
-	Source    string            `json:"source"`
-	Status    string            `json:"status"`
-	Content   string            `json:"content"`
-	ToolCalls []json.RawMessage `json:"tool_calls"`
+	Index           int64                `json:"step_index"`
+	Created         string               `json:"created_at"`
+	Type            string               `json:"type"`
+	Source          string               `json:"source"`
+	Status          string               `json:"status"`
+	Content         string               `json:"content"`
+	TruncatedFields []string             `json:"truncated_fields"`
+	ToolCalls       []predictionToolCall `json:"tool_calls"`
 }
 
 // ReadPredictionContext 只读 App 转录尾部；pending 为 true 表示转录刚写入中或尚未落盘最终答复，可供调用方短暂补查。
 func ReadPredictionContext(ctx context.Context, root, id string, sinceMs int64) (*PredictionContext, bool) {
-	if !IsValidSessionID(id) || ctx.Err() != nil || sinceMs <= 0 {
+	if !IsValidSessionID(id) || ctx.Err() != nil || sinceMs < 0 {
 		return nil, false
 	}
-	path := ResolveTranscriptPath(filepath.Join(root, "brain", id))
+	brainDir := filepath.Join(root, "brain", id)
+	path := ResolveTranscriptPath(brainDir)
 	if path == "" {
+		if sinceMs == 0 {
+			return nil, false
+		}
 		age := time.Now().UnixMilli() - sinceMs
-		return nil, age >= -2000 && age <= 15000
+		return nil, age >= -2000 && age <= 20000
 	}
 	rel, err := filepath.Rel(root, path)
 	if err != nil || !filepath.IsLocal(rel) {
@@ -69,20 +98,24 @@ func ReadPredictionContext(ctx context.Context, root, id string, sinceMs int64) 
 		return nil, false
 	}
 	now := time.Now()
-	if info.ModTime().UnixMilli() < sinceMs-2000 {
-		age := now.UnixMilli() - sinceMs
-		return nil, age >= -2000 && age <= 20000
-	}
-	if now.Sub(info.ModTime()) > 60*time.Second {
+	if sinceMs > 0 {
+		if info.ModTime().UnixMilli() < sinceMs-2000 {
+			age := now.UnixMilli() - sinceMs
+			return nil, age >= -2000 && age <= 25000
+		}
+		if now.Sub(info.ModTime()) > 120*time.Second {
+			return nil, false
+		}
+	} else if now.Sub(info.ModTime()) > 90*time.Second {
 		return nil, false
 	}
 	if TranscriptHasSubagentMarker(io.NewSectionReader(f, 0, 64<<10)) {
 		return nil, false
 	}
-	return scanPredictionTail(ctx, f, path, info, id, now)
+	return scanPredictionTail(ctx, root, f, path, info, id, now)
 }
 
-func scanPredictionTail(ctx context.Context, f *os.File, path string, info os.FileInfo, id string, now time.Time) (*PredictionContext, bool) {
+func scanPredictionTail(ctx context.Context, root string, f *os.File, path string, info os.FileInfo, id string, now time.Time) (*PredictionContext, bool) {
 	const tailBytes = 2 << 20
 	start := max(0, info.Size()-tailBytes)
 	r := bufio.NewReader(io.NewSectionReader(f, start, info.Size()-start))
@@ -92,7 +125,7 @@ func scanPredictionTail(ctx context.Context, f *os.File, path string, info os.Fi
 			return nil, false
 		}
 	}
-	p := &PredictionContext{path: path, info: info}
+	p := &PredictionContext{path: path, info: info, TranscriptModMs: info.ModTime().UnixMilli()}
 	var lastType string
 	err := ForEachTranscriptJSONLine(ctx, r, func(_ int, line []byte) error {
 		var step predictionStep
@@ -104,11 +137,21 @@ func scanPredictionTail(ctx context.Context, f *os.File, path string, info os.Fi
 		return nil
 	})
 	if err != nil || !p.Current() {
-		return nil, now.Sub(info.ModTime()) <= 15*time.Second
+		return nil, now.Sub(info.ModTime()) <= 20*time.Second
 	}
 	if !p.complete {
-		// 若尾部已是新一轮 USER_INPUT，说明下一轮已启动（或排队消息已消费），不再补查旧轮次。
-		return nil, lastType != "USER_INPUT" && now.Sub(info.ModTime()) <= 15*time.Second
+		// 尾部已是新一轮 USER_INPUT（排队消息已消费）或刚出错结束，不再补查旧轮次。
+		if lastType == "USER_INPUT" || p.Actions.HasError {
+			return nil, false
+		}
+		return nil, now.Sub(info.ModTime()) <= 20*time.Second
+	}
+	if p.finalTruncated && p.finalStepIndex > 0 && len(p.Turns) > 0 {
+		if full := readFullPredictionStepContent(ctx, root, path, p.finalStepIndex); full != "" {
+			if restored := predictionExcerpt(full, 1600, true); restored != "" {
+				p.Turns[len(p.Turns)-1].Assistant = restored
+			}
+		}
 	}
 	p.Key = id + ":" + p.Key
 	return p, false
@@ -118,17 +161,20 @@ func (p *PredictionContext) observe(step predictionStep) bool {
 	switch step.Type {
 	case "USER_INPUT":
 		p.Key = ""
+		p.Actions = PredictionActionSummary{}
+		p.finalStepIndex = 0
+		p.finalTruncated = false
 		if step.Source != "" && step.Source != "USER_EXPLICIT" {
 			return false
 		}
-		text := step.Content
-		if _, request, ok := strings.Cut(text, "<USER_REQUEST>"); ok {
-			text = request
-			text, _, _ = strings.Cut(text, "</USER_REQUEST>")
-		}
-		text = predictionExcerpt(text, 420)
-		if text == "" || strings.HasPrefix(text, "/") {
+		text := extractPredictionUserRequest(step.Content)
+		text = predictionExcerpt(text, 600, false)
+		if text == "" || isIgnoredPredictionSlashCommand(text) {
 			return false
+		}
+		p.userTurnsSeen++
+		if p.OriginalGoal == "" && !isTrivialOrProceduralPrompt(text) {
+			p.OriginalGoal = predictionExcerpt(text, 240, false)
 		}
 		p.Key = strconv.FormatInt(step.Index, 10) + ":" + step.Created
 		p.Turns = append(p.Turns, PredictionTurn{User: text})
@@ -137,36 +183,77 @@ func (p *PredictionContext) observe(step predictionStep) bool {
 		}
 		return false
 	case "PLANNER_RESPONSE", "MODEL":
-		if p.Key == "" || step.Status != "DONE" || len(step.ToolCalls) != 0 || (step.Source != "" && step.Source != "MODEL") {
+		if p.Key == "" || (step.Source != "" && step.Source != "MODEL") {
 			return false
 		}
-		answer := predictionExcerpt(step.Content, 720)
+		if step.Status == "ERROR" {
+			p.Actions.HasError = true
+			return false
+		}
+		if len(step.ToolCalls) > 0 {
+			collectPredictionToolCalls(&p.Actions, step.ToolCalls)
+			return false
+		}
+		if step.Status != "DONE" {
+			return false
+		}
+		answer := predictionExcerpt(step.Content, 1600, true)
+		if answer == "" {
+			return false
+		}
 		p.Turns[len(p.Turns)-1].Assistant = answer
-		return answer != ""
-	case "SYSTEM_MESSAGE":
-		// 旁路系统通知不破坏本轮已经落盘的最终答复。
+		p.Actions.HasError = false
+		p.finalStepIndex = step.Index
+		p.finalTruncated = slices.Contains(step.TruncatedFields, "content")
+		return true
+	case "ERROR_MESSAGE":
+		p.Actions.HasError = true
+		return false
+	case "SYSTEM_MESSAGE", "NOTIFICATION", "METADATA":
+		// 旁路系统通知与元数据不破坏本轮已经落盘的最终答复。
 		return p.complete
 	default:
 		return false
 	}
 }
 
-func predictionExcerpt(text string, limit int) string {
-	if strings.Contains(text, "PRIVATE KEY-----") || strings.Contains(text, "data:image/") {
+func readFullPredictionStepContent(ctx context.Context, root, compactPath string, stepIndex int64) string {
+	fullPath := filepath.Join(filepath.Dir(compactPath), FullTranscriptName)
+	rel, err := filepath.Rel(root, fullPath)
+	if err != nil || !filepath.IsLocal(rel) {
 		return ""
 	}
-	text = predictionThinkRe.ReplaceAllString(text, " ")
-	if strings.Contains(text, "<think>") {
-		text, _, _ = strings.Cut(text, "<think>")
+	f, err := os.OpenInRoot(root, rel)
+	if err != nil {
+		return ""
 	}
-	text = titleMetadataBlockRe.ReplaceAllString(text, " ")
-	text = titleCodeBlockRegex.ReplaceAllString(text, " ")
-	text, _, _ = strings.Cut(text, "```")
-	text = titleHTMLTagRegex.ReplaceAllString(text, " ")
-	text = strings.Join(strings.Fields(text), " ")
-	runes := []rune(text)
-	if len(runes) <= limit {
-		return text
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
 	}
-	return string(runes[:limit/2]) + "…" + string(runes[len(runes)-limit/2:])
+	const fullTailBytes = 4 << 20
+	start := max(0, info.Size()-fullTailBytes)
+	r := bufio.NewReader(io.NewSectionReader(f, start, info.Size()-start))
+	if start > 0 {
+		if _, _, err := ReadJSONLLine(r, fullTailBytes); err != nil {
+			return ""
+		}
+	}
+	var content string
+	_ = ForEachTranscriptJSONLine(ctx, r, func(_ int, line []byte) error {
+		var entry struct {
+			Index   int64  `json:"step_index"`
+			Type    string `json:"type"`
+			Content string `json:"content"`
+		}
+		if json.Unmarshal(line, &entry) != nil {
+			return nil
+		}
+		if entry.Index == stepIndex && (entry.Type == "PLANNER_RESPONSE" || entry.Type == "MODEL") && entry.Content != "" {
+			content = entry.Content
+		}
+		return nil
+	})
+	return content
 }

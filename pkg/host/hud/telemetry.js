@@ -91,7 +91,7 @@
   }
 
   function resetHUDToEmpty(convId) {
-    resetPrediction();
+    onPredictionConversationSwitch(convId);
     resetOctopusForConversation();
     stopLiveDurationTimer();
     syncOptimizeBtnForCurrentConv(state.observedFooter);
