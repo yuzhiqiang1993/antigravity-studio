@@ -108,9 +108,6 @@ func (a *screen) logRowData(row listRow, width float32) kit.LogRowData {
 	data := entry.Row(a.Page, row.layout, width, a.plans.Get, nil)
 	data.Highlight = a.highlight
 	data.SearchTerm = a.query.Get().Search
-	if entry.Pending {
-		data.RenderDuration = func() { a.pendingTime(r) }
-	}
 	if entry.Failed && !a.Private && text(r.ErrorMessage) != "" {
 		data.Failure += " · " + short(clean(text(r.ErrorMessage)), 280)
 	}

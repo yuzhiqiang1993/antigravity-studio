@@ -53,7 +53,7 @@ type LogRowData struct {
 	Updates        ui.Reader[LogMetrics]
 	Summary        func(LogMetrics) DispatchSummary
 	Failure        string
-	RenderDuration func()
+	Elapsed        ui.Reader[int64] // 在途耗时（毫秒），同时驱动状态点。
 	ContextDetails func()
 }
 

@@ -33,39 +33,61 @@ func (a *screen) logRow(row listRow, width float32) ui.Element {
 	if t.Cluster && !(row.first && row.last) {
 		el.Draw(func(p *ui.Painter, b ui.Rect) { kit.LogTimelineLine(p, b, row.first, row.last) })
 	}
-	data := ui.NewMemoFunc(func() kit.LogRowData { return a.logRowData(row, width) }, nil)
+	var elapsed ui.Reader[int64]
+	if pending(l) && l.Timestamp > 0 {
+		elapsed = a.pendingDuration(el, l.Timestamp)
+	}
+	data := ui.NewMemoFunc(func() kit.LogRowData {
+		d := a.logRowData(row, width)
+		d.Elapsed = elapsed
+		return d
+	}, nil)
 	kit.BindLogRow(el, a.Page, data, func() kit.LogTableLayout { return t })
 	return el
 }
 
-// 只在可见且未完成的行内运行，回收、隐藏窗口或请求结束时一同停钟。
-func (a *screen) pendingTime(r *record) {
-	if r.Timestamp <= 0 {
-		ui.Text(missing).Style(metricStyle)
-		return
-	}
-	elapsed := func() string {
-		ms := time.Now().UnixMilli() - r.Timestamp
-		if ms < 0 {
-			ms = 0
+// 一个页面只运行一个耗时时钟。虚拟列表预加载的行尚未进入视口，不应唤醒窗口。
+func (a *screen) runPendingClock() {
+	ctx := ui.Current()
+	hidden := ctx.WindowHidden()
+	a.pendingRows = ui.NewSignal(0)
+	a.pendingNow = ui.NewSignal(ctx.Now().UnixMilli())
+	ui.Watch(func() time.Duration {
+		if hidden.Get() || a.pendingRows.Get() == 0 {
+			return 0
 		}
-		return compactDuration(duration(float64(ms)))
-	}
-	label := ui.NewSignal(elapsed())
-	window := ui.Current()
-	hidden := window.WindowHidden()
-	ui.Effect(func() {
-		if hidden.Get() {
+		if ctx.Preferences().ReduceMotion {
+			return time.Second
+		}
+		return time.Second / 30
+	}, func(step, _ time.Duration) {
+		if step == 0 {
 			return
 		}
-		step := 40 * time.Millisecond
-		if window.Preferences().ReduceMotion {
-			step = time.Second
+		var tick, cancel func()
+		tick = func() {
+			a.pendingNow.Set(ctx.Now().UnixMilli())
+			cancel = ctx.After(step, tick)
 		}
-		var stop, tick func()
-		tick = func() { stop = window.After(step, func() { label.Set(elapsed()); tick() }) }
 		tick()
-		ui.OnCleanup(func() { stop() })
+		ui.OnCleanup(func() { cancel() })
 	})
-	ui.Text(label).Style(metricStyle, s.TextColor(s.Palette.Accent)).Tooltip(a.T("activityPending"))
+}
+
+func (a *screen) pendingDuration(el ui.Element, started int64) ui.Reader[int64] {
+	ctx := ui.Current()
+	visible := el.InView(ui.InViewOptions{})
+	ui.Watch(visible.Get, func(on, _ bool) {
+		if !on {
+			return
+		}
+		a.pendingRows.Set(a.pendingRows.Peek() + 1)
+		ui.OnCleanup(func() { a.pendingRows.Set(a.pendingRows.Peek() - 1) })
+	})
+	return ui.NewMemo(func() int64 {
+		if !visible.Get() {
+			return ctx.Now().UnixMilli() - started
+		}
+		return a.pendingNow.Get() - started
+	})
 }

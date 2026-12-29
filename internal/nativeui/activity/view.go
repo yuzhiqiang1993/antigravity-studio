@@ -32,6 +32,8 @@ type screen struct {
 	timeline                *ui.Signal[bool]
 	fold                    *ui.Signal[map[groupID]int]
 	list                    *ui.ListElement[listRow, string]
+	pendingRows             *ui.Signal[int]
+	pendingNow              *ui.Signal[int64]
 	refreshPending          bool
 	headerMounted           bool
 	copied                  *ui.Signal[string]

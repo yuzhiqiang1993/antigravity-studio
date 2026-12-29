@@ -2,6 +2,7 @@ package activity
 
 import (
 	"math"
+	"strconv"
 	"testing"
 	"time"
 
@@ -234,4 +235,64 @@ func timelineTable() (*screen, *ui.Tester) {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(a.results)
 	}, 1108, 640)
 	return a, tt
+}
+
+// 多行共用一个计时器，减少动态效果时按秒更新。窗口恢复后立即校准，滚出视口时停钟。
+func TestActivityPendingClockLifecycle(t *testing.T) {
+	a, tt := timelineTable()
+	defer tt.Close()
+	p := &model.ActivityPage{Items: make([]model.ActivityLog, 40)}
+	started := tt.Now().Add(-2 * time.Second).UnixMilli()
+	for i := range p.Items {
+		p.Items[i] = model.ActivityLog{ID: strconv.Itoa(i), Timestamp: started, StatusCode: 200}
+		if i < 6 {
+			p.Items[i].StatusCode = 0
+		}
+	}
+	a.data.Set(p)
+	tt.Advance(350 * time.Millisecond)
+	checkTimers := func(want int) {
+		t.Helper()
+		if got := tt.Timers(); got != want {
+			t.Fatalf("计时器数量 %d，期望 %d", got, want)
+		}
+	}
+	checkTimers(1)
+	if !tt.HasExactText(compactDuration(duration(float64(a.pendingNow.Peek() - started)))) {
+		t.Fatal("耗时未显示", tt.Texts())
+	}
+	tt.SetReduceMotion(true)
+	tt.Frame()
+	before := a.pendingNow.Peek()
+	tt.Advance(500 * time.Millisecond)
+	if a.pendingNow.Peek() != before {
+		t.Fatal("减少动态效果时仍在高频更新")
+	}
+	tt.Advance(600 * time.Millisecond)
+	if a.pendingNow.Peek() <= before {
+		t.Fatal("减少动态效果后耗时停滞")
+	}
+	tt.SetWindowHidden(true)
+	tt.Advance(2 * time.Second)
+	checkTimers(0)
+	resumeAt := tt.Now().UnixMilli()
+	tt.SetWindowHidden(false)
+	tt.Frame()
+	checkTimers(1)
+	if a.pendingNow.Peek() < resumeAt {
+		t.Fatal("恢复后耗时未校准")
+	}
+	tt.SetReduceMotion(false)
+	a.list.ScrollTo(30, s.Start)
+	tt.Advance(400 * time.Millisecond)
+	checkTimers(0)
+	a.scrollToTop(false)
+	tt.Advance(400 * time.Millisecond)
+	checkTimers(1)
+	a.data.Set(&model.ActivityPage{})
+	tt.Advance(400 * time.Millisecond)
+	checkTimers(0)
+	if len(tt.Untracked())+len(tt.OwnedWrites()) > 0 {
+		t.Fatal(tt.Untracked(), tt.OwnedWrites())
+	}
 }

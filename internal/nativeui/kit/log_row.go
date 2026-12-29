@@ -66,7 +66,7 @@ func logTimeCell(r LogRowData, cluster bool) {
 
 func logStatusDot(r LogRowData, size float32, ring bool) {
 	if r.Pending {
-		logPulseDot(size, ring)
+		logPulseDot(size, ring, r.Elapsed)
 		return
 	}
 	if !ring {
@@ -78,9 +78,16 @@ func logStatusDot(r LogRowData, size float32, ring bool) {
 		s.When(r.Failed && !r.Cancelled, s.Background(s.Palette.Danger), s.BorderColor(s.Palette.Danger)))
 }
 
-func logPulseDot(size float32, ring bool) {
+func logPulseDot(size float32, ring bool, elapsed ui.Reader[int64]) {
 	dot := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true))
 	playing := WatchMotion(dot)
+	if elapsed != nil {
+		ui.Watch(elapsed.Get, func(_, _ int64) {
+			if playing() {
+				dot.Repaint()
+			}
+		})
+	}
 	dot.Draw(func(p *ui.Painter, b ui.Rect) {
 		c := b.Center()
 		accent := ui.Current().Theme().Accent
@@ -89,7 +96,9 @@ func logPulseDot(size float32, ring bool) {
 			t := float64(p.Now().UnixMilli()%2200) / 2200
 			wave := float32(0.5 - 0.5*math.Cos(2*math.Pi*t))
 			alpha = 1 - .55*wave
-			p.AnimationFrameRate(30)
+			if elapsed == nil {
+				p.AnimationFrameRate(30)
+			}
 		}
 		if ring {
 			p.Fill(ui.Rect{X: c.X - size/2, Y: c.Y - size/2, W: size, H: size}, accent.Alpha(.18), size/2)
@@ -129,7 +138,7 @@ func logActionCell(p *Page, r LogRowData, cluster bool) {
 			ui.Text("#"+r.Checkpoint).Style(dispatchAccentBadge(), dispatchMono, s.Height(22), s.NoShrink(true))
 		}
 		if r.Pending && !cluster {
-			logPulseDot(7, false)
+			logPulseDot(7, false, r.Elapsed)
 		}
 		if r.StatusTag != "" && r.StatusTag != r.ActionLabel {
 			ui.Text(r.StatusTag).Style(dispatchBadge(r.StatusColor), dispatchMono, s.Height(22), s.NoShrink(true), s.PaddingX(3), s.MaxWidth(s.Fill), s.SingleLine(true))
@@ -320,11 +329,11 @@ func logMetricCells(p *Page, r LogRowData) {
 	}
 	for i, item := range items {
 		ui.Row().Style(s.Gap(3), s.Align(s.Center), s.Justify(s.End), s.MinWidth(0)).Children(func() {
-			if i == 1 && r.Pending && (r.Updates != nil || r.RenderDuration != nil) {
-				if r.RenderDuration != nil {
-					r.RenderDuration()
-					return
-				}
+			if i == 1 && r.Pending && r.Elapsed != nil {
+				ui.Text(func() string { return logDuration(r.Elapsed.Get()) }).Style(logMetricText, s.TextColor(s.Palette.Accent)).Tooltip(p.T("activityPending"))
+				return
+			}
+			if i == 1 && r.Pending && r.Updates != nil {
 				ui.Text(func() string { return logDuration(r.Updates.Get().Duration) }).Style(logMetricText, s.TextColor(s.Palette.Accent),
 					s.When(func() bool { return r.Updates.Get().Duration <= 0 }, s.TextColor(s.Palette.TextMuted), s.FontWeight(s.Regular)))
 				return

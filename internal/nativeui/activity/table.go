@@ -60,6 +60,7 @@ func (a *screen) flatten(groups []group, w int) []listRow {
 }
 
 func (a *screen) results() {
+	a.runPendingClock()
 	batch := a.logBatches()
 	motion := a.listMotion(batch)
 	groups := ui.NewMemoFunc(func() []group { return a.groups(batch.Get()) }, nil)
