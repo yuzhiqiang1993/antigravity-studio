@@ -52,7 +52,7 @@ func (s *Service) PrepareHostLaunch(hostType string) model.HostLaunchPreflightRe
 	}
 
 	// 3. 短窗口复用：15 秒内同源刚实时在线同步成功且节点健康，避免连点重复请求。
-	if s.Catalog.Probe != nil {
+	if s.Catalog != nil && s.Catalog.Probe != nil {
 		lastOnline := s.Catalog.Probe.LastOnlineSyncAt(source)
 		cachedCount := s.Catalog.Probe.VisibleModelCount(source)
 		if cachedCount > 0 && !lastOnline.IsZero() && time.Since(lastOnline) <= hostLaunchReuseWindow && s.Catalog.State.IsHealthy() {
@@ -74,7 +74,7 @@ func (s *Service) PrepareHostLaunch(hostType string) model.HostLaunchPreflightRe
 	}
 
 	modelCount := 0
-	if s.Catalog.Probe != nil {
+	if s.Catalog != nil && s.Catalog.Probe != nil {
 		modelCount = s.Catalog.Probe.VisibleModelCount(s.Catalog.Resolver.Source())
 	}
 	result.Status = model.HostLaunchPreflightOK
@@ -102,7 +102,7 @@ func (s *Service) failedPreflight(
 ) model.HostLaunchPreflightResult {
 	base.Status = model.HostLaunchPreflightFailed
 	base.Message = strings.TrimSpace(err.Error())
-	if s.Catalog.Probe != nil {
+	if s.Catalog != nil && s.Catalog.Probe != nil {
 		curSource := s.Catalog.Resolver.Source()
 		base.ModelCount = s.Catalog.Probe.VisibleModelCount(curSource)
 		base.HasCachedCatalog = base.ModelCount > 0

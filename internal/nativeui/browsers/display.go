@@ -194,7 +194,7 @@ func matches(query string, fields ...string) bool {
 		return true
 	}
 	text := strings.ToLower(strings.Join(fields, " "))
-	for _, term := range strings.Fields(query) {
+	for term := range strings.FieldsSeq(query) {
 		if !strings.Contains(text, term) {
 			return false
 		}

@@ -212,9 +212,7 @@ func (s *cdpHostSession) unmountPossiblyInjected(targets []*cdpAttachedTarget) {
 	var unmountWG sync.WaitGroup
 	for _, target := range targets {
 		t := target
-		unmountWG.Add(1)
-		go func() {
-			defer unmountWG.Done()
+		unmountWG.Go(func() {
 			// 等待在途注入退出，保证卸载命令排在可能已执行、但未收到回包的 evaluate 之后。
 			t.injectMu.Lock()
 			defer t.injectMu.Unlock()
@@ -230,7 +228,7 @@ func (s *cdpHostSession) unmountPossiblyInjected(targets []*cdpAttachedTarget) {
 			if err := s.evalInHUDWorld(ctx, t, world, "typeof window.__studioHudUnmount === 'function' && window.__studioHudUnmount()", nil); err != nil {
 				log.Printf("[CDP] 卸载 HUD 失败 (%s/%s): %v", s.hostType, t.targetID, err)
 			}
-		}()
+		})
 	}
 	unmountWG.Wait()
 }

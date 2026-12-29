@@ -400,11 +400,9 @@ func TestAttemptFreezesScopeAndVersionAcrossRefresh(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for range 20 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			attempt.Complete(&model.RelayResult{StatusCode: 429, FailureKind: "quota_exhausted"})
-		}()
+		})
 	}
 	wg.Wait()
 	key := cooldownKey(acc.ID, "quota/gemini")

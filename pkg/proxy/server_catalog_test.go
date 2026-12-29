@@ -105,14 +105,12 @@ func TestOfficialCatalogSelectedSourceColdStartAndPassthrough(t *testing.T) {
 	})
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			rec := request()
 			if rec.Code != 200 || !strings.Contains(rec.Body.String(), "other-model") || strings.Contains(rec.Body.String(), "primary-model") {
 				t.Errorf("selected catalog: %d %s", rec.Code, rec.Body.String())
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if syncCalls.Load() != 1 {

@@ -252,7 +252,9 @@ func (m *OAuthFlowManager) fetchGoogleUserInfo(ctx context.Context, client *http
 		return googleUserInfo{}, fmt.Errorf("获取用户信息错误 (HTTP %d): %s", userResp.StatusCode, string(userBody))
 	}
 	var userInfo googleUserInfo
-	_ = json.Unmarshal(userBody, &userInfo)
+	if err := json.Unmarshal(userBody, &userInfo); err != nil {
+		return googleUserInfo{}, fmt.Errorf("解析用户信息响应失败 (HTTP %d): %w", userResp.StatusCode, err)
+	}
 	return userInfo, nil
 }
 

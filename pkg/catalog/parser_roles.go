@@ -2,7 +2,7 @@ package catalog
 
 import (
 	"encoding/json"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
@@ -116,7 +116,7 @@ func parseOfficialModelRoles(response jsonwire.Object, agentOrder map[string]*in
 		for r := range rolesMap {
 			rolesList = append(rolesList, r)
 		}
-		sort.Strings(rolesList)
+		slices.Sort(rolesList)
 		out[id] = rolesList
 	}
 

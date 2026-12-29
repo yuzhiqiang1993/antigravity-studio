@@ -2,7 +2,7 @@ package model
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -120,7 +120,7 @@ func NormalizeCustomHostLaunchArgs(raw map[string]string) (map[string]string, er
 	for k := range raw {
 		keys = append(keys, k)
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 
 	for _, rawKey := range keys {
 		val := strings.TrimSpace(raw[rawKey])

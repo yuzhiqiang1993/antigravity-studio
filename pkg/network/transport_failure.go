@@ -51,8 +51,7 @@ func TransportFailureOf(err error) TransportFailure {
 			return TransportSOCKS
 		}
 	}
-	var dns *net.DNSError
-	if errors.As(err, &dns) {
+	if _, ok := errors.AsType[*net.DNSError](err); ok {
 		return TransportDNS
 	}
 	if errors.Is(err, syscall.ECONNREFUSED) {

@@ -1,7 +1,7 @@
 package model
 
 import (
-	"sort"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -156,7 +156,7 @@ func normalizePetStageThresholds(raw []int) []int {
 	if len(out) == 0 {
 		return nil
 	}
-	sort.Ints(out)
+	slices.Sort(out)
 	return out
 }
 

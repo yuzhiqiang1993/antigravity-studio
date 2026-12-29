@@ -356,7 +356,7 @@ func splitComma(raw string) []string {
 		return []string{}
 	}
 	var out []string
-	for _, part := range strings.Split(raw, ",") {
+	for part := range strings.SplitSeq(raw, ",") {
 		if item := strings.TrimSpace(part); item != "" {
 			out = append(out, item)
 		}

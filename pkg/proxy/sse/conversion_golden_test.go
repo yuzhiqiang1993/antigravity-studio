@@ -27,7 +27,7 @@ func readConversionGolden(t *testing.T, name string) string {
 func goldenFrames(t *testing.T, wire string) []string {
 	t.Helper()
 	var frames []string
-	for _, line := range strings.Split(strings.TrimSpace(wire), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(wire), "\n") {
 		if payload, ok := strings.CutPrefix(line, "data: "); ok {
 			raw, err := jsonwire.Canonical([]byte(payload))
 			if err != nil {

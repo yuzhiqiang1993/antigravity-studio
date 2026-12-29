@@ -248,7 +248,7 @@ func extractToolProbeErrorSummary(raw []byte) string {
 	}
 	summary := extractJSONErrorMessage(trimmed)
 	if summary == "" {
-		for _, line := range strings.Split(string(trimmed), "\n") {
+		for line := range strings.SplitSeq(string(trimmed), "\n") {
 			if candidate := strings.TrimSpace(line); candidate != "" {
 				summary = candidate
 				break

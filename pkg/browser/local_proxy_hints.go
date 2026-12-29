@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -267,7 +268,7 @@ func ParseClashListenersYAML(yamlText string) []model.LocalProxyHint {
 		curPort, curProxy = 0, ""
 	}
 
-	for _, rawLine := range strings.Split(yamlText, "\n") {
+	for rawLine := range strings.SplitSeq(yamlText, "\n") {
 		trimmed := strings.TrimSpace(rawLine)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
@@ -308,7 +309,7 @@ func ParseClashListenersYAML(yamlText string) []model.LocalProxyHint {
 	for p := range byPort {
 		ports = append(ports, p)
 	}
-	sort.Ints(ports)
+	slices.Sort(ports)
 	out := make([]model.LocalProxyHint, 0, len(ports))
 	for _, p := range ports {
 		out = append(out, byPort[p])
@@ -324,7 +325,7 @@ func parseFlowListener(line string) (int, string, bool) {
 	}
 	port := 0
 	proxy := ""
-	for _, part := range strings.Split(line[start+1:end], ",") {
+	for part := range strings.SplitSeq(line[start+1:end], ",") {
 		applyListenerKV(part, &port, &proxy)
 	}
 	return port, proxy, model.ValidTCPPort(port) && proxy != ""

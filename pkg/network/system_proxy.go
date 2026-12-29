@@ -88,7 +88,7 @@ func parseMacSystemProxies(output string) []model.NetworkProxyEndpoint {
 
 func parseMacProxySettings(output string) *systemProxyEndpoints {
 	values := map[string]string{}
-	for _, line := range strings.Split(output, "\n") {
+	for line := range strings.SplitSeq(output, "\n") {
 		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
 		if !ok {
 			continue
@@ -123,7 +123,7 @@ func parseWindowsSystemProxies(output string) []model.NetworkProxyEndpoint {
 		}
 		return out
 	}
-	for _, part := range strings.Split(raw, ";") {
+	for part := range strings.SplitSeq(raw, ";") {
 		key, value, ok := strings.Cut(part, "=")
 		if !ok {
 			continue
@@ -148,7 +148,7 @@ func parseWindowsSystemProxies(output string) []model.NetworkProxyEndpoint {
 
 func windowsProxyServer(output string) string {
 	values := map[string]string{}
-	for _, line := range strings.Split(output, "\n") {
+	for line := range strings.SplitSeq(output, "\n") {
 		fields := strings.Fields(strings.TrimSpace(line))
 		if len(fields) >= 3 {
 			values[fields[0]] = strings.Join(fields[2:], " ")
@@ -200,7 +200,7 @@ func parseLinuxProxySettings(output string) *systemProxyEndpoints {
 		return nil
 	}
 	values := make(map[string]string)
-	for _, line := range strings.Split(output, "\n") {
+	for line := range strings.SplitSeq(output, "\n") {
 		fields := strings.Fields(strings.TrimSpace(line))
 		if len(fields) < 3 {
 			continue

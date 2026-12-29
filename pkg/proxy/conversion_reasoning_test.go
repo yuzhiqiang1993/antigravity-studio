@@ -17,7 +17,7 @@ import (
 func conversionEvents(t *testing.T, raw string) []jsonwire.Object {
 	t.Helper()
 	var events []jsonwire.Object
-	for _, line := range strings.Split(raw, "\n") {
+	for line := range strings.SplitSeq(raw, "\n") {
 		if !strings.HasPrefix(line, "data: ") || line == "data: [DONE]" {
 			continue
 		}

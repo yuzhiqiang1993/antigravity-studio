@@ -119,7 +119,7 @@ func validField(value *yaml.Node, kind string) bool {
 		if ports == "" || len(ports) > 1024 {
 			return false
 		}
-		for _, part := range strings.Split(ports, ",") {
+		for part := range strings.SplitSeq(ports, ",") {
 			lo, hi, span := strings.Cut(part, "-")
 			first, err := strconv.ParseUint(lo, 10, 16)
 			if err != nil || first == 0 {

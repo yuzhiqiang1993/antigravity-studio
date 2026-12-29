@@ -61,7 +61,7 @@ func parseProcHexAddr(raw string, isV6 bool) (netip.Addr, int, bool) {
 
 func parseProcNetEntries(data []byte, isV6 bool, wantState string) []procTCPEntry {
 	var out []procTCPEntry
-	for _, line := range bytes.Split(data, []byte{'\n'}) {
+	for line := range bytes.SplitSeq(data, []byte{'\n'}) {
 		fields := strings.Fields(string(line))
 		if len(fields) < 10 || !strings.EqualFold(fields[3], wantState) {
 			continue

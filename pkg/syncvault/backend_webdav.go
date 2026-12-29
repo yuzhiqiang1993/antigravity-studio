@@ -111,8 +111,7 @@ func (b *WebDAVBackend) doWithRetry(ctx context.Context, method, targetURL strin
 				continue
 			}
 			// url.Error 包含完整地址，可能带有用户名、私有目录或查询凭据。
-			var requestErr *url.Error
-			if errors.As(err, &requestErr) {
+			if requestErr, ok := errors.AsType[*url.Error](err); ok {
 				err = requestErr.Err
 			}
 			key := strings.TrimPrefix(req.URL.Path, b.baseURL.Path)

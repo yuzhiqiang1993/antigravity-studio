@@ -95,8 +95,7 @@ func (m *HostManager) detectHostWithPIDs(hostType model.HostType, actualPort int
 	}
 	status, err := m.detectHostWithPIDsContext(ctx, hostType, actualPort, scan)
 	if err != nil {
-		var accountErr *hostAccountProbeError
-		if !errors.As(err, &accountErr) {
+		if _, ok := errors.AsType[*hostAccountProbeError](err); !ok {
 			status.ConfigurationState = model.ConfigStateUnavailable
 			status.IntegrationState = model.IntegrationUnavailable
 			status.CanEnable, status.CanDisable, status.CanLaunch = false, false, false

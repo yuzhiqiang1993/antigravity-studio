@@ -62,11 +62,9 @@ func TestAccountConfigAndQuotaPersistenceIsConsistent(t *testing.T) {
 	errs := make(chan error, len(snapshots))
 	for _, snapshot := range snapshots {
 		snapshot := snapshot
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			errs <- accountStore.SaveQuotaSnapshot(snapshot.AccountID, snapshot)
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)

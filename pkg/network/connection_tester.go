@@ -54,7 +54,7 @@ func HasAPIVersionSegment(rawURL string) bool {
 	if err != nil {
 		return false
 	}
-	for _, segment := range strings.Split(parsed.Path, "/") {
+	for segment := range strings.SplitSeq(parsed.Path, "/") {
 		if IsAPIVersionSegment(segment) {
 			return true
 		}

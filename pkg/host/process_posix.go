@@ -216,7 +216,7 @@ func collectDescendantPidsChecked(ctx context.Context, parentPid int) ([]int, er
 			}
 			return nil, fmt.Errorf("scan descendants of PID %d: %w", curr, err)
 		}
-		for _, line := range strings.Fields(string(out)) {
+		for line := range strings.FieldsSeq(string(out)) {
 			child, err := strconv.Atoi(line)
 			if err != nil || child <= 0 {
 				return nil, fmt.Errorf("invalid descendant PID %q", line)

@@ -122,7 +122,7 @@ func parseFirefoxProfilesINI(browserID, browserName, baseDir, content string) []
 		current = nil
 	}
 
-	for _, rawLine := range strings.Split(content, "\n") {
+	for rawLine := range strings.SplitSeq(content, "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
 			continue

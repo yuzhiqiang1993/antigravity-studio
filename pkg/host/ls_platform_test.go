@@ -541,11 +541,10 @@ func TestLSPlatformAccountFailureKeepsManagedState(t *testing.T) {
 		return []ProcessSnapshot{{PID: 42, CommandLine: "/opt/antigravity/resources/bin/language_server"}}, nil
 	}
 	status, err := manager.DetectHostContext(context.Background(), model.HostTypeApp, 8321)
-	var accountErr *hostAccountProbeError
 	if !status.LocalGeminiApiKeyActive || status.LocalGeminiApiKeySource != "credential" {
 		t.Fatalf("account failure hid credential conflict: %+v", status)
 	}
-	if !errors.As(err, &accountErr) {
+	if _, ok := errors.AsType[*hostAccountProbeError](err); !ok {
 		t.Fatalf("account error lost instead of reaching sync: %v", err)
 	}
 	if status.IntegrationState != model.IntegrationManaged || status.ConfigurationState != model.ConfigStateMatched || !status.CanDisable || !status.CanLaunch || status.ActiveEmail != nil {

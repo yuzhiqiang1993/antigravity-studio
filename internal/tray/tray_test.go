@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -574,5 +575,39 @@ func TestNativeTraySizesRespectTextScale(t *testing.T) {
 		if w != tc.panelW || h != tc.panelH || mw != tc.menuW || mh != tc.menuH {
 			t.Fatalf("scale %v: panel %dx%d, menu %dx%d", tc.scale, w, h, mw, mh)
 		}
+	}
+}
+
+func TestControllerHasVisibleFlyoutAtomicRace(t *testing.T) {
+	var nilCtrl *Controller
+	if nilCtrl.HasVisibleFlyout() {
+		t.Fatal("nil controller must report false")
+	}
+	ctrl := &Controller{}
+	if ctrl.HasVisibleFlyout() {
+		t.Fatal("zero controller must report false")
+	}
+
+	var wg sync.WaitGroup
+	for i := range 6 {
+		worker := i
+		wg.Go(func() {
+			for j := range 100 {
+				ctrl.flyoutVisible.Store((worker+j)%3 == 0)
+				ctrl.menuFlyoutVisible.Store((worker+j)%2 == 0)
+				_ = ctrl.HasVisibleFlyout()
+			}
+		})
+	}
+	wg.Wait()
+
+	ctrl.flyoutVisible.Store(false)
+	ctrl.menuFlyoutVisible.Store(true)
+	if !ctrl.HasVisibleFlyout() {
+		t.Fatal("menuFlyoutVisible=true should make HasVisibleFlyout true")
+	}
+	ctrl.menuFlyoutVisible.Store(false)
+	if ctrl.HasVisibleFlyout() {
+		t.Fatal("both flyout flags false should make HasVisibleFlyout false")
 	}
 }

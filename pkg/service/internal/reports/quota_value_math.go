@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -201,7 +202,7 @@ func medianFloat64(values []float64) float64 {
 		return 0
 	}
 	cp := append([]float64(nil), values...)
-	sort.Float64s(cp)
+	slices.Sort(cp)
 	n := len(cp)
 	if n%2 == 1 {
 		return cp[n/2]

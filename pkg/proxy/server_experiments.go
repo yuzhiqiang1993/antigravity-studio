@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"sort"
+	"slices"
 	"sync"
 	"time"
 
@@ -340,7 +340,7 @@ func patchExperimentsFlagsArray(
 				missingKeys = append(missingKeys, key)
 			}
 		}
-		sort.Strings(missingKeys)
+		slices.Sort(missingKeys)
 		for _, key := range missingKeys {
 			changed = true
 			applied[key] = struct{}{}

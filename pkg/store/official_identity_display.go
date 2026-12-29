@@ -133,7 +133,7 @@ func sanitizeLearnedDisplayName(rawID, canonicalID, rawDisplayName string) (stri
 	if lowerCleaned == lowerCanonical {
 		return "", false
 	}
-	for _, rawPart := range strings.Split(rawID, ",") {
+	for rawPart := range strings.SplitSeq(rawID, ",") {
 		part := strings.ToLower(strings.TrimSpace(stripModelWrapperPrefix(rawPart)))
 		if part != "" && lowerCleaned == part {
 			return "", false

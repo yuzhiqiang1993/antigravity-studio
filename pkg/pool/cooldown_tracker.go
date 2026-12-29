@@ -1,7 +1,7 @@
 package pool
 
 import (
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -319,7 +319,7 @@ func (ct *CooldownTracker) ActiveScopesByAccount(now time.Time) map[string][]str
 	}
 	ct.mu.RUnlock()
 	for accountID := range out {
-		sort.Strings(out[accountID])
+		slices.Sort(out[accountID])
 	}
 	return out
 }

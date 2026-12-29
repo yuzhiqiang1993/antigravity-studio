@@ -137,9 +137,7 @@ func (c *ConnectRPCHandler) broadcastProxyURLForHost(ctx context.Context, proxyP
 			authSkipped++
 			continue
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			ep, err := c.verifiedCachedEndpoint(ctx, cand, now)
 			if err != nil {
 				recordFailure(err)
@@ -186,7 +184,7 @@ func (c *ConnectRPCHandler) broadcastProxyURLForHost(ctx context.Context, proxyP
 					recordFailure(err)
 				}
 			}
-		}()
+		})
 	}
 
 	wg.Wait()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -211,7 +212,7 @@ func buildHUDInFlightSubagentDigest(children []*model.ActiveSessionNodeState) (s
 			retireMark,
 		}, "|"))
 	}
-	sort.Strings(parts)
+	slices.Sort(parts)
 	return strings.Join(parts, ";"), tokenSum, tpsDeciSum
 }
 

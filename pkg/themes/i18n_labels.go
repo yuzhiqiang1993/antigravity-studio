@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -423,7 +423,7 @@ func sanitizeLocaleWallpapers(raw map[string]map[string]string) map[string]map[s
 	for k := range raw {
 		keys = append(keys, k)
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 	out := make(map[string]map[string]string, len(raw))
 	for _, k := range keys {
 		if len(out) >= maxLocaleLabelKeys {

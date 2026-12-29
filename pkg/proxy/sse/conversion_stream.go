@@ -215,8 +215,7 @@ func (c *conversionStream) consume(readRes sseEventReadResult) (bool, error) {
 		if errors.Is(err, io.EOF) {
 			return true, nil
 		}
-		var protocolErr *SSEProtocolError
-		if errors.As(err, &protocolErr) {
+		if protocolErr, ok := errors.AsType[*SSEProtocolError](err); ok {
 			_, failErr := c.failStream(model.ErrorSourceUpstreamProtocol, protocolErr)
 			return true, failErr
 		}

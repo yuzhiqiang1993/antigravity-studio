@@ -154,9 +154,7 @@ func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
 }
 
 func (a *desktopApp) startActivityEnricher() {
-	a.recordWg.Add(1)
-	go func() {
-		defer a.recordWg.Done()
+	a.recordWg.Go(func() {
 		for record := range a.recordCh {
 			enriched := record
 			if a.studioService != nil {
@@ -168,7 +166,7 @@ func (a *desktopApp) startActivityEnricher() {
 			}
 			a.eventBus.EmitActivityLogRecord(enriched)
 		}
-	}()
+	})
 
 	a.activityStore.SetRecordListener(func(record *model.ActivityLog) {
 		if record == nil {

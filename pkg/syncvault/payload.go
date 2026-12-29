@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -221,7 +220,7 @@ func AccountContentHash(shard AccountShard, includeProxy bool) string {
 		ProxyConfig  *model.AccountProxyConfig `json:"proxy_config,omitempty"`
 	}
 	tags := normalizeTags(shard.Tags)
-	sort.Strings(tags)
+	slices.Sort(tags)
 	c := canonicalAccount{
 		Email:        strings.ToLower(strings.TrimSpace(shard.Email)),
 		Name:         strings.TrimSpace(shard.Name),
@@ -271,7 +270,7 @@ func ExtractBYOKPayload(cfg model.AppConfig, accounts []model.AccountInfo) (BYOK
 	relay.ExcludedAccountIDs = nil
 
 	disabled := slices.Clone(cfg.DisabledOfficialCatalogModelIDs)
-	sort.Strings(disabled)
+	slices.Sort(disabled)
 
 	payload := BYOKPayload{
 		Providers:                       providers,
@@ -288,7 +287,7 @@ func ExtractBYOKPayload(cfg model.AppConfig, accounts []model.AccountInfo) (BYOK
 		AccountPoolRelayConfig:          relay,
 		ExcludedAccountEmails:           excludedEmails,
 	}
-	sort.Strings(skippedCredFiles)
+	slices.Sort(skippedCredFiles)
 	return payload, skippedCredFiles
 }
 
@@ -378,7 +377,7 @@ func mapExcludedIDsToEmails(ids []string, accounts []model.AccountInfo) []string
 			out = append(out, mapped)
 		}
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 

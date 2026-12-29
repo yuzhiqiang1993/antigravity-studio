@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -142,7 +142,7 @@ func collectWorkspaceLightContext(ctx context.Context, workspaceDir, lang string
 		}
 		topItems = append(topItems, label)
 	}
-	sort.Strings(topItems)
+	slices.Sort(topItems)
 	if len(topItems) > optimizeMaxTopEntries {
 		topItems = topItems[:optimizeMaxTopEntries]
 	}
@@ -238,7 +238,7 @@ func inspectPackageJSONStack(workspaceDir string) (string, bool) {
 				names = append(names, trimmed)
 			}
 		}
-		sort.Strings(names)
+		slices.Sort(names)
 		if len(names) > 8 {
 			names = names[:8]
 		}
@@ -375,7 +375,7 @@ func isSensitiveRelativePath(relPath string) bool {
 	if cleaned == "" || strings.HasPrefix(cleaned, "/") || strings.Contains(cleaned, "..") {
 		return true
 	}
-	for _, seg := range strings.Split(cleaned, "/") {
+	for seg := range strings.SplitSeq(cleaned, "/") {
 		if isSensitiveEntryName(seg) {
 			return true
 		}

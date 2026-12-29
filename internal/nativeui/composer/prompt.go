@@ -36,7 +36,7 @@ func togglePreset(text, id string, zh bool) (string, bool) {
 	other := model.MergePromptOptimizeInstructions("", []string{id}, !zh)
 	var kept []string
 	active := false
-	for _, line := range strings.Split(current, "\n") {
+	for line := range strings.SplitSeq(current, "\n") {
 		if t := strings.TrimSpace(line); t == instruction || t == other {
 			active = true
 		} else {
@@ -220,7 +220,7 @@ func keyCode(key ui.Key) string {
 
 func parseShortcut(raw string) ui.KeyShortcut {
 	var k ui.KeyShortcut
-	for _, token := range strings.Split(model.EffectivePromptOptimizeShortcut(raw), "+") {
+	for token := range strings.SplitSeq(model.EffectivePromptOptimizeShortcut(raw), "+") {
 		switch token {
 		case "Mod":
 			k.Mods |= ui.Cmd

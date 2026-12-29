@@ -433,7 +433,7 @@ func normalizeUserInput(content string) string {
 	cleaned = titleCodeBlockRegex.ReplaceAllString(cleaned, "\n")
 	cleaned = titleHTMLTagRegex.ReplaceAllString(cleaned, " ")
 	var lines []string
-	for _, raw := range strings.Split(cleaned, "\n") {
+	for raw := range strings.SplitSeq(cleaned, "\n") {
 		line := strings.TrimSpace(raw)
 		if line == "" {
 			continue
@@ -465,7 +465,7 @@ func sanitizeAssistantText(content string) string {
 	cleaned := titleCodeBlockRegex.ReplaceAllString(content, "")
 	cleaned = titleHTMLTagRegex.ReplaceAllString(cleaned, "")
 	var lines []string
-	for _, raw := range strings.Split(cleaned, "\n") {
+	for raw := range strings.SplitSeq(cleaned, "\n") {
 		line := strings.TrimSpace(raw)
 		if line == "" {
 			continue

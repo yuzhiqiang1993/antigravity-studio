@@ -137,7 +137,7 @@ func extractPolicyGuardianCommand(text string) string {
 	if end := strings.Index(rest, "</command>"); end >= 0 {
 		rest = rest[:end]
 	}
-	for _, line := range strings.Split(rest, "\n") {
+	for line := range strings.SplitSeq(rest, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed != "" {
 			return truncateRunes(trimmed, 56)

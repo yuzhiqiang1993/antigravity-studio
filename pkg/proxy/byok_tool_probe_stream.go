@@ -81,8 +81,7 @@ func readToolProbeStream(ctx context.Context, cancelTurn func(), protocol string
 			}
 			return probe.finishTurn(completed)
 		case err != nil:
-			var protocolErr *sse.SSEProtocolError
-			if errors.As(err, &protocolErr) {
+			if protocolErr, ok := errors.AsType[*sse.SSEProtocolError](err); ok {
 				return nil, protocolErr
 			}
 			var transportErr net.Error

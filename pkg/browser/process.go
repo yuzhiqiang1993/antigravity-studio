@@ -279,7 +279,7 @@ func selectGracefulStopPIDs(entries []managedProfileProcess) []int {
 }
 
 func isBrowserHelperCommand(command string) bool {
-	for _, token := range strings.Fields(command) {
+	for token := range strings.FieldsSeq(command) {
 		trimmed := strings.Trim(token, `"'`)
 		if strings.HasPrefix(trimmed, "--type=") || trimmed == "-contentproc" {
 			return true

@@ -41,7 +41,7 @@ func main() {
 	}
 	if strings.TrimSpace(*onlyFlag) != "" {
 		opts.only = make(map[string]bool)
-		for _, item := range strings.Split(*onlyFlag, ",") {
+		for item := range strings.SplitSeq(*onlyFlag, ",") {
 			if name := strings.TrimSpace(item); name != "" {
 				opts.only[name] = true
 			}

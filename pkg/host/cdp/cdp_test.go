@@ -1389,28 +1389,22 @@ func TestCDPManagerConcurrentBroadcastAndStopRace(t *testing.T) {
 		var wg sync.WaitGroup
 		startGate := make(chan struct{})
 		for worker := 0; worker < 4; worker++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				<-startGate
 				for j := 0; j < 25; j++ {
 					mgr.BroadcastMetrics(`{"context":{"used_tokens":1024}}`)
 				}
-			}()
+			})
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-startGate
 			_, _ = mgr.ProbeAllHosts(context.Background())
-		}()
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		})
+		wg.Go(func() {
 			<-startGate
 			time.Sleep(time.Duration(round%3) * time.Millisecond)
 			_ = mgr.StopInjection(model.HostTypeApp)
-		}()
+		})
 		close(startGate)
 		wg.Wait()
 	}
@@ -1424,21 +1418,17 @@ func TestCDPManagerConcurrentBroadcastAndStopRace(t *testing.T) {
 	var closeWG sync.WaitGroup
 	gate := make(chan struct{})
 	for i := 0; i < 3; i++ {
-		closeWG.Add(1)
-		go func() {
-			defer closeWG.Done()
+		closeWG.Go(func() {
 			<-gate
 			for j := 0; j < 20; j++ {
 				mgr.BroadcastMetrics(`{"context":{"used_tokens":2048}}`)
 			}
-		}()
+		})
 	}
-	closeWG.Add(1)
-	go func() {
-		defer closeWG.Done()
+	closeWG.Go(func() {
 		<-gate
 		mgr.Close()
-	}()
+	})
 	close(gate)
 	closeWG.Wait()
 }

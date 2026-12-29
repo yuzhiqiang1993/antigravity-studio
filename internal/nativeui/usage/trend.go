@@ -110,7 +110,7 @@ func (d *dashboard) shortDate(raw string) string {
 
 func (d *dashboard) clock(raw string, hourly, axis bool) string {
 	if hourly {
-		for _, v := range strings.Fields(raw) {
+		for v := range strings.FieldsSeq(raw) {
 			if strings.Contains(v, ":") {
 				if len(v) == 4 {
 					return "0" + v

@@ -33,8 +33,7 @@ func (e *ConversionFailure) Unwrap() error { return e.Err }
 
 // ConversionFailureSource 提取协议转换错误的来源分类。
 func ConversionFailureSource(err error) string {
-	var failure *ConversionFailure
-	if errors.As(err, &failure) {
+	if failure, ok := errors.AsType[*ConversionFailure](err); ok {
 		return failure.Source
 	}
 	return model.ErrorSourceStudioAdapter

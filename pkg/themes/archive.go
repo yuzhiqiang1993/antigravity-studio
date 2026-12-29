@@ -135,7 +135,7 @@ func sanitizeArchiveEntryPath(raw, stripPrefix string) (string, bool, error) {
 			return "", true, nil
 		}
 	}
-	for _, seg := range strings.Split(cleaned, "/") {
+	for seg := range strings.SplitSeq(cleaned, "/") {
 		if seg == ".." || strings.HasPrefix(seg, ".") {
 			if seg == ".." {
 				return "", false, fmt.Errorf("归档包含越界路径: %s", raw)
@@ -371,7 +371,7 @@ func isPackableThemeEntry(slashRel string, isDir bool) bool {
 	if slashRel == "" {
 		return false
 	}
-	for _, seg := range strings.Split(slashRel, "/") {
+	for seg := range strings.SplitSeq(slashRel, "/") {
 		if strings.HasPrefix(seg, ".") {
 			return false
 		}

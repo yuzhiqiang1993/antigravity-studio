@@ -85,11 +85,9 @@ func Diagnose(ctx context.Context, opts DiagnosisOptions) model.NetworkDiagnosis
 	go func() { defer wg.Done(); probes.directTLS = probeDirectTLS(ctx) }()
 	go func() { defer wg.Done(); probes.gateway = probeGateway(ctx, opts.GatewayPort) }()
 	if opts.ProxiesConfigured && opts.ProxyClient != nil {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			probes.proxyOutbound = probeProxyOutbound(ctx, opts.ProxyClient, opts.AntigravityURL)
-		}()
+		})
 	}
 	wg.Wait()
 	return conclude(probes, opts.ProxiesConfigured, time.Now().UnixMilli())
@@ -291,7 +289,7 @@ func configuredDNSServer() string {
 	if err != nil {
 		return ""
 	}
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) >= 2 && fields[0] == "nameserver" {
 			server := strings.TrimSpace(fields[1])

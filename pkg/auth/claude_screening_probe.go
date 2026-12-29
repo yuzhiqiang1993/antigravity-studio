@@ -105,7 +105,7 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 	endpoints := claudeEndpoints()
 	for _, endpoint := range endpoints {
 		for _, candidateModel := range m.CandidateIDs {
-			for attempt := 0; attempt < 2; attempt++ {
+			for {
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
@@ -147,7 +147,6 @@ func (s *ClaudeScreeningService) executeRound(ctx context.Context, account model
 							return ctx.Err()
 						case <-timer.C:
 						}
-						attempt--
 						continue
 					}
 					return &RateLimitedError{Msg: fmt.Sprintf("429: 触发限流（已重试 %d 次仍受限）", claudeRateLimitRetries)}
@@ -281,13 +280,12 @@ func usableScreeningToken(tokens model.OAuthTokens) bool {
 }
 
 func claudeModelResult(err error) model.ProviderStatus {
-	var limited *RateLimitedError
 	switch {
 	case err == nil:
 		return model.ProviderStatusAvailable
 	case errors.Is(err, errClaudeModelDenied):
 		return model.ProviderStatusRestricted
-	case errors.As(err, &limited):
+	case func() bool { _, ok := errors.AsType[*RateLimitedError](err); return ok }():
 		return model.ProviderStatusRateLimited
 	default:
 		return model.ProviderStatusUntested

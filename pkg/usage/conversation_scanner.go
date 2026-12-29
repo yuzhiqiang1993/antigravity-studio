@@ -10,7 +10,7 @@ import (
 	"log"
 	"maps"
 	"os"
-	"sort"
+	"slices"
 	"sync"
 	"time"
 
@@ -304,7 +304,7 @@ func (r *UsageRepository) commitUsageSnapshot(
 		keys = append(keys, key)
 		count += len(entries)
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 	diskCache := UsageDiskCacheFile{
 		Version:       usageDiskCacheVersion,
 		UpdatedAt:     time.Now().UnixMilli(),

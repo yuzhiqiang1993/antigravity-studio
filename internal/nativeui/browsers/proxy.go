@@ -225,7 +225,7 @@ func (f *profileForm) regionSettings() {
 	ui.Column().Style(s.Gap(6)).Children(func() {
 		ui.Text(f.T("browserRegionQuickLabel")).Style(caption)
 		ui.Row().Style(s.Gap(4), s.Wrap(true)).Children(func() {
-			for _, code := range strings.Split(model.SupportedBrowserRegionCodes(), ",") {
+			for code := range strings.SplitSeq(model.SupportedBrowserRegionCodes(), ",") {
 				p, err := model.ResolveBrowserRegionPreset(code)
 				if err != nil {
 					continue

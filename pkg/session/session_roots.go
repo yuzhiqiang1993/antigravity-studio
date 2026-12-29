@@ -303,7 +303,7 @@ func CheckSessionWritePath(rootDir, path string) error {
 		return fmt.Errorf("会话路径超出数据目录: %s", path)
 	}
 	current := rootDir
-	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
 		current = filepath.Join(current, part)
 		info, err := os.Lstat(current)
 		if os.IsNotExist(err) {

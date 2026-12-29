@@ -83,7 +83,7 @@ func resolveSessionGitMetadata(dir string) *sessionGitMetadata {
 	remoteURL := ""
 	if data, err := os.ReadFile(filepath.Join(actualGitDir, "config")); err == nil {
 		inOrigin := false
-		for _, line := range strings.Split(string(data), "\n") {
+		for line := range strings.SplitSeq(string(data), "\n") {
 			trimmed := strings.TrimSpace(line)
 			if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
 				inOrigin = strings.EqualFold(trimmed, `[remote "origin"]`)

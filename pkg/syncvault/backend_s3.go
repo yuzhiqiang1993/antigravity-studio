@@ -12,7 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -415,11 +415,11 @@ func encodeCanonicalQuery(q url.Values) string {
 	for k := range q {
 		keys = append(keys, k)
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 	var pairs []string
 	for _, k := range keys {
 		vals := append([]string(nil), q[k]...)
-		sort.Strings(vals)
+		slices.Sort(vals)
 		ek := awsURIEncode(k)
 		for _, v := range vals {
 			pairs = append(pairs, ek+"="+awsURIEncode(v))

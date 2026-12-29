@@ -170,7 +170,7 @@ func sortedKeys(m map[string]bool) []string {
 
 func sortedClone(in []string) []string {
 	out := normalizeTags(in)
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 

@@ -241,16 +241,27 @@ func readReadyPorts(reader io.Reader, count int) map[int]int {
 	return ports
 }
 
+func setEnvEntry(env []string, key, value string) []string {
+	prefix := key + "="
+	for i, entry := range env {
+		if strings.HasPrefix(entry, prefix) {
+			env[i] = prefix + value
+			return env
+		}
+	}
+	return append(env, prefix+value)
+}
+
 func kernelEnvironment(dir string) []string {
 	var env []string
 	for _, key := range []string{"PATH", "SystemRoot", "WINDIR", "COMSPEC", "PATHEXT", "LANG", "LC_ALL", "TMPDIR", "TEMP", "TMP"} {
 		if value := os.Getenv(key); value != "" {
-			env = append(env, key+"="+value)
+			env = setEnvEntry(env, key, value)
 		}
 	}
 	if dir != "" {
 		for _, key := range []string{"HOME", "USERPROFILE", "TMPDIR", "TMP", "TEMP", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"} {
-			env = append(env, key+"="+dir)
+			env = setEnvEntry(env, key, dir)
 		}
 	}
 	return env

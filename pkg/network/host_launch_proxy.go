@@ -188,7 +188,7 @@ func parseWindowsLaunchProxyEndpoints(output string) nativeLaunchProxyEndpoints 
 		return nativeLaunchProxyEndpoints{httpEndpoint: ep, httpsEndpoint: &copyEp}
 	}
 	var out nativeLaunchProxyEndpoints
-	for _, part := range strings.Split(raw, ";") {
+	for part := range strings.SplitSeq(raw, ";") {
 		key, value, ok := strings.Cut(part, "=")
 		if !ok {
 			continue

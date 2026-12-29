@@ -25,7 +25,7 @@ func collectConnectionHopHeaders(header http.Header) map[string]struct{} {
 	}
 	var extra map[string]struct{}
 	for _, raw := range vals {
-		for _, part := range strings.Split(raw, ",") {
+		for part := range strings.SplitSeq(raw, ",") {
 			token := strings.ToLower(strings.TrimSpace(part))
 			if token == "" {
 				continue

@@ -342,7 +342,7 @@ func HostLaunchNoProxyPreview(existingNoProxy string) string {
 	for _, r := range required {
 		add(r)
 	}
-	for _, part := range strings.Split(existingNoProxy, ",") {
+	for part := range strings.SplitSeq(existingNoProxy, ",") {
 		add(part)
 	}
 	return strings.Join(entries, ",")

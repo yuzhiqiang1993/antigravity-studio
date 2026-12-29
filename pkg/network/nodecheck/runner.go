@@ -292,7 +292,7 @@ func localPorts(input string, gateway int) []Node {
 	}
 	var nodes []Node
 	seen := map[string]bool{}
-	for _, raw := range strings.Fields(input) {
+	for raw := range strings.FieldsSeq(input) {
 		if _, err := strconv.ParseUint(raw, 10, 16); err == nil {
 			raw = "http://" + model.LoopbackIPv4 + ":" + raw
 		}

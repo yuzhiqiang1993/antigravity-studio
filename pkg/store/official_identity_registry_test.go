@@ -316,16 +316,14 @@ func TestOfficialIdentityConcurrentPersistKeepsAllUpdates(t *testing.T) {
 	start := make(chan struct{})
 	for i := 0; i < workers; i++ {
 		i := i
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-start
 			ph := fmt.Sprintf("MODEL_PLACEHOLDER_M8%02d", i)
 			canon := fmt.Sprintf("gemini-5-concur-%d", i)
 			reg.LearnFromCatalogModels([]model.OfficialCatalogModel{
 				{CatalogModelID: canon, RuntimeModelID: ph, CanonicalModelID: canon},
 			})
-		}()
+		})
 	}
 	close(start)
 	wg.Wait()

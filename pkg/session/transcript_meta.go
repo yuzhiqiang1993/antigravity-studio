@@ -184,7 +184,7 @@ func extractTranscriptTitle(content string) string {
 	if cleaned == "" {
 		cleaned = strings.TrimSpace(userRequestTagStripper.Replace(content))
 	}
-	for _, line := range strings.Split(cleaned, "\n") {
+	for line := range strings.SplitSeq(cleaned, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -248,8 +248,8 @@ func CleanRawPrompt(raw string) string {
 	}
 	text = stripXMLTags(text)
 	text = strings.TrimSpace(text)
-	lines := strings.Split(text, "\n")
-	for _, line := range lines {
+	lines := strings.SplitSeq(text, "\n")
+	for line := range lines {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

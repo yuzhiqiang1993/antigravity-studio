@@ -8,7 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -30,7 +30,7 @@ func ResolveActiveHostComposerPet(pluginsRoot string, state HostActiveThemeState
 			names = append(names, entry.Name())
 		}
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 
 	var (
 		lightSlot, darkSlot             *model.ActiveComposerPetSlot
@@ -121,7 +121,7 @@ func InspectActiveHostThemeForPet(pluginsRoot string, state HostActiveThemeState
 			names = append(names, entry.Name())
 		}
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 
 	var fallbackTheme string
 	for _, name := range names {

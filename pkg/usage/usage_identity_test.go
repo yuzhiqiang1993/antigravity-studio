@@ -1391,8 +1391,7 @@ func TestUsageScannerEmptyPlaceholderRejectsAmbiguousFiles(t *testing.T) {
 				t.Fatal("failed target acquired a checkpoint")
 			}
 			if strings.HasSuffix(failure, "stat") || strings.HasSuffix(failure, "permission") {
-				var pathErr *os.PathError
-				if !errors.As(err, &pathErr) {
+				if _, ok := errors.AsType[*os.PathError](err); !ok {
 					t.Fatalf("underlying filesystem error was lost: %v", err)
 				}
 			}

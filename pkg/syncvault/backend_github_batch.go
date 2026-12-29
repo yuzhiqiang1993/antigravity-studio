@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -54,7 +54,7 @@ func (b *GitHubBackend) PutBatch(ctx context.Context, files map[string][]byte, m
 		resolved[full] = v
 		keys = append(keys, full)
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 
 	parentSHA, baseTreeSHA, emptyRepo, err := b.resolveBranchHeadLocked(ctx, branch)
 	if err != nil {

@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -148,7 +148,7 @@ func profileFiles(root, client string) []string {
 	if client == "Mihomo" || client == "Clash" {
 		result = append(result, "config.yaml", "config.yml")
 	}
-	sort.Strings(result)
+	slices.Sort(result)
 	return result
 }
 

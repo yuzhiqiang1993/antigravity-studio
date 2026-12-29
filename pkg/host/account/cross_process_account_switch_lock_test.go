@@ -468,8 +468,7 @@ func TestCrossProcessAccountSwitchLockReleaseTimeoutRecovery(t *testing.T) {
 					t.Fatal("reclaimed an executing session")
 					return nil
 				})
-				var lockErr *AccountSwitchLockException
-				if !errors.As(activeErr, &lockErr) {
+				if _, ok := errors.AsType[*AccountSwitchLockException](activeErr); !ok {
 					t.Fatalf("active session acquisition error = %v", activeErr)
 				}
 				var err error

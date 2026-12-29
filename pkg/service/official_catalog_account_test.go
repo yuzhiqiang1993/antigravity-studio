@@ -367,11 +367,9 @@ func TestEnsureOfficialCatalogSingleFlightDiskFallbackAndHostReconcile(t *testin
 	var wg sync.WaitGroup
 	errs := make(chan error, 8)
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			errs <- s.EnsureOfficialCatalog()
-		}()
+		})
 	}
 	wg.Wait()
 	close(errs)

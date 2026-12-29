@@ -218,8 +218,7 @@ func (m *Manager) runDownloadWorker(
 
 // classifyUpdateError 包装更新检查错误，附加可识别前缀供前端区分展示。
 func classifyUpdateError(err error) error {
-	var response *update.MetadataHTTPError
-	if errors.As(err, &response) {
+	if response, ok := errors.AsType[*update.MetadataHTTPError](err); ok {
 		switch response.StatusCode {
 		case http.StatusTooManyRequests, http.StatusForbidden:
 			return fmt.Errorf("[rate_limited] %w", err)

@@ -90,7 +90,7 @@ func isLegacyMacShim(path string) (bool, error) {
 	if !bytes.HasPrefix(data, []byte("#!")) {
 		return false, nil
 	}
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		if strings.TrimSpace(line) == ShimMarkerTag {
 			return true, nil
 		}

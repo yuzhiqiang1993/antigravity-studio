@@ -130,7 +130,7 @@ func TestProductionSourceLines(t *testing.T) {
 	}
 	var measures []fileMeasure
 	scripts := []string{}
-	for _, p := range strings.Split(string(out), "\x00") {
+	for p := range strings.SplitSeq(string(out), "\x00") {
 		if !productionSource(p) {
 			continue
 		}

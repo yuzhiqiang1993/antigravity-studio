@@ -7,13 +7,31 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 // maxCatalogResponseBytes 限制单个上游响应，避免异常响应撑爆内存。
-const maxCatalogResponseBytes = network.MaxCatalogResponseBytes
+const (
+	maxCatalogResponseBytes = network.MaxCatalogResponseBytes
+	catalogRetryBackoff     = 150 * time.Millisecond
+)
+
+func waitCatalogRetry(ctx context.Context, attempt int) error {
+	if attempt > 0 {
+		return nil
+	}
+	timer := time.NewTimer(catalogRetryBackoff)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
 
 // HTTPDoer 执行目录探针的上游 HTTP 请求。
 type HTTPDoer interface {
@@ -80,6 +98,8 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 		if err == nil && newToken != "" {
 			token = newToken
 			refreshedIn = true
+		} else if err != nil && model.IsPermanentTokenRefreshError(err) {
+			return nil, err
 		}
 	}
 
@@ -116,6 +136,9 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 				refreshedIn = true
 				continue
 			}
+			if refreshErr != nil && model.IsPermanentTokenRefreshError(refreshErr) {
+				return nil, refreshErr
+			}
 		}
 
 		return nil, err
@@ -139,6 +162,11 @@ func (p *Probe) resolveProjectID(ctx context.Context, host, token, initialProjec
 	url := host + network.CloudCodeLoadCodeAssistPath
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			if err := waitCatalogRetry(ctx, attempt-1); err != nil {
+				return "", err
+			}
+		}
 		body, status, err := p.postJSON(ctx, url, token, `{"metadata":{"ideType":"ANTIGRAVITY"}}`)
 		if err != nil {
 			if errors.Is(err, network.ErrCloudCodeUserAgentUnavailable) {
@@ -231,6 +259,11 @@ func (p *Probe) fetchCatalogModels(ctx context.Context, host, token, projectID s
 	reqBody := network.BuildFetchAvailableModelsRequestBody(projectID)
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			if err := waitCatalogRetry(ctx, attempt-1); err != nil {
+				return nil, err
+			}
+		}
 		body, status, err := p.postJSON(ctx, url, token, reqBody)
 		if err != nil {
 			if errors.Is(err, network.ErrCloudCodeUserAgentUnavailable) {

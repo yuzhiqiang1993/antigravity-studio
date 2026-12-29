@@ -63,8 +63,7 @@ func ConvertNonStreamRaw(
 	chunks = portable
 	result, err := EncodeNeutralNonStreamRaw(chunks, downstream, cloudCode, modelID)
 	if err != nil {
-		var convErr *ConversionFailure
-		if errors.As(err, &convErr) {
+		if _, ok := errors.AsType[*ConversionFailure](err); ok {
 			return nil, err
 		}
 		return nil, NewConversionFailure(model.ErrorSourceStudioAdapter, err)

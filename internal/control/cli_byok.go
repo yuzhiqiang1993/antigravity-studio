@@ -78,7 +78,7 @@ func (c *cliContext) cmdBYOKAdd(args []string) int {
 	}
 
 	var modelInputs []model.ControlBYOKModelInput
-	for _, raw := range strings.Split(*modelsCSV, ",") {
+	for raw := range strings.SplitSeq(*modelsCSV, ",") {
 		if id := strings.TrimSpace(raw); id != "" {
 			modelInputs = append(modelInputs, model.ControlBYOKModelInput{ID: id})
 		}

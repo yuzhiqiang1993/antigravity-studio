@@ -103,7 +103,7 @@ func MergePromptOptimizeInstructions(customPrompt string, presetIDs []string, is
 	seen := make(map[string]bool)
 	if base != "" {
 		lines = append(lines, base)
-		for _, ln := range strings.Split(base, "\n") {
+		for ln := range strings.SplitSeq(base, "\n") {
 			if trimmed := strings.TrimSpace(ln); trimmed != "" {
 				seen[trimmed] = true
 			}

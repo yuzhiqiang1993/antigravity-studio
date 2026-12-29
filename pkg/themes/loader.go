@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -266,7 +267,7 @@ func loadPackDirectoryWithOptions(packDir, source, packID string, includeAssets 
 			fileNames = append(fileNames, entry.Name())
 		}
 	}
-	sort.Strings(fileNames)
+	slices.Sort(fileNames)
 
 	seenIDs := make(map[string]bool)
 	var variants []parsedVariant

@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -281,7 +281,7 @@ func (b *GiteeBackend) PutBatch(ctx context.Context, files map[string][]byte, me
 	for k := range files {
 		keys = append(keys, k)
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 
 	for i, key := range keys {
 		full, err := prefixedObjectKey(b.prefix, key)

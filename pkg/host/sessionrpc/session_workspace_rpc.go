@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -264,8 +265,8 @@ func (c *Client) CheckSessionWorkspace(ctx context.Context, sessionID, workspace
 			status.SyncedHosts = append(status.SyncedHosts, host)
 		}
 	}
-	sort.Strings(status.SyncedHosts)
-	sort.Strings(status.PendingHosts)
+	slices.Sort(status.SyncedHosts)
+	slices.Sort(status.PendingHosts)
 	return status, ctx.Err()
 }
 

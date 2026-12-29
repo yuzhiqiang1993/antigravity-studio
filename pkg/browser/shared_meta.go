@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -137,7 +138,7 @@ func DetectManagedProfileEmail(profileDir string) string {
 	for k := range state.Profile.InfoCache {
 		keys = append(keys, k)
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 	for _, k := range keys {
 		if email := strings.TrimSpace(state.Profile.InfoCache[k].UserName); email != "" {
 			return email

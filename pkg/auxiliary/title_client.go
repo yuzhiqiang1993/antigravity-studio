@@ -311,7 +311,7 @@ func appendGeminiSegment(sb *strings.Builder, seg string) {
 func extractGeminiResponseText(trimmed string, allowReason func(string) bool) (string, bool) {
 	if strings.Contains(trimmed, "data:") {
 		var sb strings.Builder
-		for _, line := range strings.Split(trimmed, "\n") {
+		for line := range strings.SplitSeq(trimmed, "\n") {
 			line = strings.TrimSpace(line)
 			chunk, ok := strings.CutPrefix(line, "data:")
 			if !ok {

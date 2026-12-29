@@ -1,7 +1,7 @@
 package themes
 
 import (
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -88,7 +88,7 @@ func SanitizeThemeI18n(raw map[string]model.ThemeLocaleEntry) map[string]model.T
 	for k := range raw {
 		keys = append(keys, k)
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 
 	out := make(map[string]model.ThemeLocaleEntry, 2)
 	for _, k := range keys {
@@ -251,7 +251,7 @@ func CollectI18nSearchAliases(i18n map[string]model.ThemeLocaleEntry, extra ...s
 			for lk := range entry.Labels {
 				lKeys = append(lKeys, lk)
 			}
-			sort.Strings(lKeys)
+			slices.Sort(lKeys)
 			for _, lk := range lKeys {
 				add(entry.Labels[lk])
 			}
@@ -361,7 +361,7 @@ func sanitizeLocaleEntry(raw model.ThemeLocaleEntry) model.ThemeLocaleEntry {
 		for k := range raw.Labels {
 			keys = append(keys, k)
 		}
-		sort.Strings(keys)
+		slices.Sort(keys)
 		labels := make(map[string]string, len(raw.Labels))
 		for _, k := range keys {
 			if len(labels) >= maxLocaleLabelKeys {

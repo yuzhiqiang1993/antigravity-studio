@@ -8,7 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -128,7 +128,7 @@ func filterThemeJSONFiles(entries []fs.DirEntry) []string {
 			fileNames = append(fileNames, entry.Name())
 		}
 	}
-	sort.Strings(fileNames)
+	slices.Sort(fileNames)
 	return fileNames
 }
 

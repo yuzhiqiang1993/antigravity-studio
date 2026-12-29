@@ -44,11 +44,9 @@ func TestAdvanceCloudCodeHostVersionIsConcurrentAndMonotonic(t *testing.T) {
 	versions := []string{"2.29.0", "2.31.0", "2.30.5", "2.28.9", "999invalid"}
 	var wg sync.WaitGroup
 	for _, version := range versions {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			h.AdvanceHostBuildProfile(model.HostTypeApp, DefaultCloudCodeHostSubclient, version, "")
-		}()
+		})
 	}
 	wg.Wait()
 	if got := h.CloudCodeHostVersion(); got != "2.31.0" {

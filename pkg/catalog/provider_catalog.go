@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -207,7 +207,7 @@ func parseCatalogModelMap(modelMap jsonwire.Object, protocol model.ProviderProto
 	for key := range modelMap {
 		keys = append(keys, key)
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 
 	models := make([]model.DiscoveredModelInfo, 0, len(keys))
 	for _, key := range keys {

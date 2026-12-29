@@ -104,8 +104,7 @@ func TestOwnershipLaunchctlReadStates(t *testing.T) {
 					t.Fatalf("unexpected launchctl state: %q %v %v", value, exists, err)
 				}
 				if tc.wantErr {
-					var exit *exec.ExitError
-					if !errors.As(err, &exit) {
+					if _, ok := errors.AsType[*exec.ExitError](err); !ok {
 						t.Fatalf("command error lost: %v", err)
 					}
 				}

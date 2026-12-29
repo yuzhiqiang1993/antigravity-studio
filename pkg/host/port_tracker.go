@@ -210,7 +210,7 @@ func uniqueClassifiedPID(out string, remotePort, proxyPort int, classify func(st
 		return "", ""
 	}
 	matchedPID := ""
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		pid := pidOfLine(line)
 		if pid == "" {
 			continue

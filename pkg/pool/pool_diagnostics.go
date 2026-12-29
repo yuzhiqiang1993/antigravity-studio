@@ -1,7 +1,7 @@
 package pool
 
 import (
-	"sort"
+	"slices"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -86,7 +86,7 @@ func (p *AccountPool) GetCooldownScopesByAccount() map[string][]string {
 		}
 	}
 	for accountID := range out {
-		sort.Strings(out[accountID])
+		slices.Sort(out[accountID])
 	}
 	return out
 }

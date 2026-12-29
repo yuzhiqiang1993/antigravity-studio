@@ -166,19 +166,15 @@ func TestAccountStoreConcurrentWritesNoLostUpdate(t *testing.T) {
 
 	for i := 0; i < numAccounts; i++ {
 		idx := i
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			note := fmt.Sprintf("note_%d", idx)
 			if err := as.UpdateAccountNote(fmt.Sprintf("acc_%d", idx), note); err != nil {
 				errCh <- fmt.Errorf("UpdateAccountNote acc_%d: %w", idx, err)
 			}
-		}()
+		})
 
 		if idx%2 == 0 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				expected := model.OAuthTokens{
 					AccessToken:  fmt.Sprintf("old_access_%d", idx),
 					RefreshToken: fmt.Sprintf("refresh_%d", idx),
@@ -195,19 +191,17 @@ func TestAccountStoreConcurrentWritesNoLostUpdate(t *testing.T) {
 				if !committed {
 					errCh <- fmt.Errorf("UpdateTokensIfUnchanged acc_%d lost commit", idx)
 				}
-			}()
+			})
 		}
 
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for r := 0; r < 10; r++ {
 				if len(as.GetAccounts()) != numAccounts {
 					errCh <- fmt.Errorf("GetAccounts returned unexpected count")
 					return
 				}
 			}
-		}()
+		})
 	}
 
 	wg.Wait()

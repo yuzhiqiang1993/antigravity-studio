@@ -374,16 +374,14 @@ func TestHostRestoreSerializesWithReconciliation(t *testing.T) {
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
 			})}
 			backgroundDone := make(chan error, 1)
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				if operation == "reapply" {
 					backgroundDone <- manager.ReapplyActiveIntegrationsContext(ctx, 8321)
 				} else {
 					_, err := manager.RebroadcastActiveIntegrationsContext(ctx, 8321)
 					backgroundDone <- err
 				}
-			}()
+			})
 			select {
 			case <-entered:
 			case <-ctx.Done():
@@ -401,11 +399,9 @@ func TestHostRestoreSerializesWithReconciliation(t *testing.T) {
 				t.Errorf("restore scanned before acquiring the integration lock: scans=%d", got)
 			}
 			restoreDone := make(chan error, 1)
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				restoreDone <- manager.RestoreProxyContext(ctx, model.HostTypeIDE, 8321)
-			}()
+			})
 			unblock()
 			for _, done := range []<-chan error{backgroundDone, restoreDone} {
 				select {

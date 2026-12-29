@@ -436,9 +436,7 @@ func TestPricingConcurrentConfigureAndSnapshot(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for worker := range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := range 100 {
 				if worker == 0 {
 					key := []string{"a", "b"}[i%2]
@@ -457,7 +455,7 @@ func TestPricingConcurrentConfigureAndSnapshot(t *testing.T) {
 					t.Error("snapshot changed during query")
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }

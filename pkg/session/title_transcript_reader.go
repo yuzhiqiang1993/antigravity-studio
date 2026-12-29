@@ -385,7 +385,7 @@ func summarizeRequest(input string, budget int) string {
 	for index := range chosen {
 		indices = append(indices, index)
 	}
-	sort.Ints(indices)
+	slices.Sort(indices)
 	parts := make([]string, 0, len(indices))
 	for _, index := range indices {
 		parts = append(parts, chosen[index])

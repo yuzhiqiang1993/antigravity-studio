@@ -172,7 +172,7 @@ func TestInstallScriptPrivateFiles(t *testing.T) {
 		}
 	}
 	script := buildWindowsUpdateScript(1, "test-path", "app-path")
-	for _, line := range strings.Split(script, "\n") {
+	for line := range strings.SplitSeq(script, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), "Write-UpdateLog ") && (strings.Contains(line, "-path") || strings.Contains(line, "$installerPath") || strings.Contains(line, "$appExe") || strings.Contains(line, "$errMsg")) {
 			t.Fatal("installer logs include file paths")
 		}

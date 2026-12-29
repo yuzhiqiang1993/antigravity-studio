@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -151,14 +151,14 @@ func usageQueryKey(kind string, custom *model.CustomDateRange, filters *model.Us
 		for source := range matcher.sources {
 			sources = append(sources, source)
 		}
-		sort.Strings(sources)
+		slices.Sort(sources)
 	}
 	var models []string
 	if !matcher.allowAllModels {
 		for modelKey := range matcher.models {
 			models = append(models, modelKey)
 		}
-		sort.Strings(models)
+		slices.Sort(models)
 	}
 	fixed := kind == "custom" && custom != nil && !custom.FollowNow && strings.TrimSpace(custom.EndDate) != ""
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())

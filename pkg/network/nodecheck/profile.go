@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -66,7 +66,7 @@ func LoadProfile(source Source) ([]Node, int, int, error) {
 	for key := range caches {
 		keys = append(keys, key)
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 	for _, key := range keys {
 		cfg := fieldsOf(caches[key])
 		if cfg == nil {
@@ -121,7 +121,7 @@ func localProviderPath(profile, candidate string) (string, bool) {
 	if candidate == "" || filepath.IsAbs(candidate) || strings.Contains(candidate, ":") || strings.Contains(candidate, "\\") {
 		return "", false
 	}
-	for _, part := range strings.Split(filepath.ToSlash(candidate), "/") {
+	for part := range strings.SplitSeq(filepath.ToSlash(candidate), "/") {
 		if part == ".." {
 			return "", false
 		}

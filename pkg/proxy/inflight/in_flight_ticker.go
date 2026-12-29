@@ -276,12 +276,6 @@ func (r *Registry) runTicker(stop <-chan struct{}, wake <-chan struct{}) {
 	defer timer.Stop()
 
 	resetTimer := func(d time.Duration) {
-		if !timer.Stop() {
-			select {
-			case <-timer.C:
-			default:
-			}
-		}
 		timer.Reset(d)
 	}
 

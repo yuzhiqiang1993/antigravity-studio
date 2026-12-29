@@ -3,7 +3,7 @@ package catalog
 import (
 	"cmp"
 	"encoding/json"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
@@ -196,7 +196,7 @@ func (c *reasoningCollector) collectLevelsMap(node jsonwire.Object) {
 	for k := range node {
 		keys = append(keys, k)
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 	for _, k := range keys {
 		lv, ok := normalizeCatalogReasoningLevel(k)
 		if !ok {

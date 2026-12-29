@@ -391,7 +391,7 @@ func trustedEditorMain(s ProcessSnapshot) model.HostType {
 }
 
 func isStudioProcess(executable string) bool {
-	for _, component := range strings.Split(executable, "/") {
+	for component := range strings.SplitSeq(executable, "/") {
 		name := strings.TrimSuffix(strings.TrimSuffix(component, ".app"), ".exe")
 		switch name {
 		case "antigravity-studio", "antigravity studio", "antigravity_studio":
@@ -404,7 +404,7 @@ func isStudioProcess(executable string) bool {
 // isThirdPartyAntigravityACP 排除第三方编辑器内置的 antigravity-acp（如 Android Studio 的
 // ~/.android/studio/agent/binaries/antigravity-acp/.../antigravity acp ...），避免被误判为 Antigravity App。
 func isThirdPartyAntigravityACP(executable, commandLine string) bool {
-	for _, component := range strings.Split(executable, "/") {
+	for component := range strings.SplitSeq(executable, "/") {
 		if component == "antigravity-acp" {
 			return true
 		}

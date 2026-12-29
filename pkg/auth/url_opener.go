@@ -25,12 +25,10 @@ func browserOpenFailureReason(err error) string {
 	case errors.Is(err, os.ErrPermission):
 		return "permission_denied"
 	}
-	var shellErr browserShellError
-	if errors.As(err, &shellErr) {
+	if shellErr, ok := errors.AsType[browserShellError](err); ok {
 		return fmt.Sprintf("shell_execute_%d", shellErr)
 	}
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
 		return fmt.Sprintf("exit_%d", exitErr.ExitCode())
 	}
 	return "open_failed"

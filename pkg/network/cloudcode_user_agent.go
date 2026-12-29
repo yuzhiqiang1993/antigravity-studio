@@ -469,7 +469,7 @@ func parseOfficialHostUserAgent(ua string) (subclient, version, buildCL string, 
 	if openIdx := strings.Index(rest, "("); openIdx != -1 {
 		if closeIdx := strings.Index(rest[openIdx+1:], ")"); closeIdx != -1 {
 			meta := rest[openIdx+1 : openIdx+1+closeIdx]
-			for _, part := range strings.Split(meta, ";") {
+			for part := range strings.SplitSeq(meta, ";") {
 				kv := strings.SplitN(strings.TrimSpace(part), "=", 2)
 				if len(kv) == 2 && strings.EqualFold(strings.TrimSpace(kv[0]), "cl") {
 					buildCL = parseCloudCodeBuildCL(kv[1])

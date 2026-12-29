@@ -479,9 +479,7 @@ func TestStickyConcurrentFirstBinding(t *testing.T) {
 				results := make(chan string, 64)
 				var wg sync.WaitGroup
 				for worker := range 64 {
-					wg.Add(1)
-					go func() {
-						defer wg.Done()
+					wg.Go(func() {
 						<-start
 						dCtx := model.AccountDecisionContext{SessionID: fmt.Sprintf("session-%d", round), ModelID: "gemini"}
 						if worker%2 != 0 {
@@ -499,7 +497,7 @@ func TestStickyConcurrentFirstBinding(t *testing.T) {
 							return
 						}
 						results <- got.SelectedAccount.ID
-					}()
+					})
 				}
 				close(start)
 				wg.Wait()
