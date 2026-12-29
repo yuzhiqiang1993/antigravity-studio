@@ -319,7 +319,10 @@ func localTopologyNode(s *Deps, cand *localSessionCandidate, sourceHost, clientN
 			officialID = officialHUDModelID(s.Identities, id.UpstreamModelID, modelID, cand.modelID, id.RequestedModelID, id.ResponseModelID)
 			modelName = model.FirstNonEmptyTrimmed(officialID, modelID)
 		} else {
-			modelName = localBYOKModelName(s, cand)
+			modelName = id.calledModelName(s, cand.modelID, false)
+			if modelName == "" {
+				modelName = s.Identities.FirstNonInternalModelCandidate(id.UpstreamModelID)
+			}
 		}
 		quotaBadge = resolveHUDQuotaBadge(s.ProxyServer, cand.accountID, cand.accountEmail, cand.isOfficial, officialID)
 	}

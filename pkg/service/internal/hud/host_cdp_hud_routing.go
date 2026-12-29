@@ -352,25 +352,37 @@ func parseHUDIdentityAndExtra(identityJSON, extraJSON string) (hudModelIdentityP
 	return idDoc, extraDoc
 }
 
-func activityHUDModels(identities *store.OfficialIdentityRegistry, modelID string, idDoc hudModelIdentityPayload) model.ComposerHUDRoutingMetrics {
-	reqModel := model.FirstNonEmptyTrimmed(idDoc.RequestedModelID, modelID)
-	runModel := model.FirstNonEmptyTrimmed(idDoc.RuntimeModelID, idDoc.CatalogModelID, modelID)
-	displayModel := identities.FirstNonInternalModelCandidate(idDoc.DetailedDisplayName, idDoc.DisplayName, reqModel, runModel, modelID)
-	if profile := idDoc.ReasoningProfile; displayModel != "" && profile != nil && profile.Level != nil {
-		displayModel = model.FormatActivityModelLabel(displayModel, *profile.Level)
+// 只有本轮没记名称时才查目录或配置。服务商返回的型号不能用来推断调用模型。
+func (id *hudModelIdentityPayload) calledModelName(s *Deps, modelID string, official bool) string {
+	name := s.Identities.FirstNonInternalModelCandidate(id.DetailedDisplayName, id.DisplayName)
+	if name == "" && !official {
+		name = lookupBYOKVariantDisplayName(s.ConfigStore.ReadOnlySnapshot(), id.RuntimeModelID, id.CatalogModelID, id.RequestedModelID, modelID)
 	}
+	if name == "" {
+		if official {
+			name = officialHUDModelID(s.Identities, id.RequestedModelID, modelID, id.RuntimeModelID, id.CatalogModelID)
+		} else {
+			name = s.Identities.FirstNonInternalModelCandidate(id.RequestedModelID, modelID, id.RuntimeModelID, id.CatalogModelID)
+		}
+	}
+	if profile := id.ReasoningProfile; name != "" && profile != nil && profile.Level != nil {
+		return model.FormatActivityModelLabel(name, *profile.Level)
+	}
+	return name
+}
+
+func activityHUDModels(s *Deps, modelID string, official bool, idDoc *hudModelIdentityPayload) model.ComposerHUDRoutingMetrics {
 	return model.ComposerHUDRoutingMetrics{
-		RequestedModelID: reqModel,
-		RuntimeModelID:   runModel,
+		RequestedModelID: model.FirstNonEmptyTrimmed(idDoc.RequestedModelID, modelID),
+		RuntimeModelID:   model.FirstNonEmptyTrimmed(idDoc.RuntimeModelID, idDoc.CatalogModelID, modelID),
 		UpstreamModelID:  idDoc.UpstreamModelID,
 		ResponseModelID:  idDoc.ResponseModelID,
-		DisplayModel:     displayModel,
+		DisplayModel:     idDoc.calledModelName(s, modelID, official),
 	}
 }
 
 func buildComposerHUDRoutingFromActivity(
-	identities *store.OfficialIdentityRegistry,
-	proxyServer *proxy.Server,
+	s *Deps,
 	latest model.ActivityLog,
 	anchor model.ActivityLog,
 	list []model.ActivityLog,
@@ -403,17 +415,14 @@ func buildComposerHUDRoutingFromActivity(
 	hostEmail := strings.TrimSpace(model.StringOrEmpty(routingRow.HostAccountEmail))
 	provider := strings.TrimSpace(model.StringOrEmpty(routingRow.ProviderName))
 	modelID := model.StringOrEmpty(latest.ModelID)
-	route := activityHUDModels(identities, modelID, idDoc)
-	if latest.IsOfficialPassthrough && route.DisplayModel == "" {
-		route.DisplayModel = officialHUDModelID(identities, route.RequestedModelID, route.RuntimeModelID)
-	}
+	route := activityHUDModels(s, modelID, latest.IsOfficialPassthrough, &idDoc)
 	reasonCode := strings.TrimSpace(extraDoc.DecisionReasonCode)
 	rawReason := strings.TrimSpace(extraDoc.DecisionReason)
 	target := model.FirstNonEmptyTrimmed(accEmail, provider, hostEmail)
 
 	quota := anchorQuotaBadge
 	if routingRow.ID != anchor.ID || quota == "" {
-		quota = activityHUDQuotaBadge(identities, proxyServer, routingRow)
+		quota = activityHUDQuotaBadge(s.Identities, s.ProxyServer, routingRow)
 	}
 
 	decision, key := FormatDecisionReason(reasonCode, rawReason, target, routingRow.IsOfficialPassthrough, provider, routingRow.RetryCount, routingRow.IsRelayed, lang)

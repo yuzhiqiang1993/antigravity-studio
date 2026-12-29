@@ -96,7 +96,7 @@ func TestLocalStepContextFallbackKeepsCurrentModel(t *testing.T) {
 		}
 	}
 	row := model.ActivityLog{ModelID: new(slot), IsOfficialPassthrough: true}
-	if route := buildComposerHUDRoutingFromActivity(reg, nil, row, row, nil, "", "en"); route.DisplayModel != current || route.RuntimeModelID != slot {
+	if route := buildComposerHUDRoutingFromActivity(&Deps{Identities: reg}, row, row, nil, "", "en"); route.DisplayModel != current || route.RuntimeModelID != slot {
 		t.Errorf("gateway routing lost model identity: %+v", route)
 	}
 }

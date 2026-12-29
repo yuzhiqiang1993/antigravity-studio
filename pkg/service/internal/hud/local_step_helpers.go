@@ -6,22 +6,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-// BYOK 优先保留本轮记录的名称和推理档位。返回型号只属于响应，不能用来推断用户选择的模型。
-func localBYOKModelName(s *Deps, cand *localSessionCandidate) string {
-	id := &cand.identity
-	name := s.Identities.FirstNonInternalModelCandidate(id.DetailedDisplayName, id.DisplayName)
-	if name == "" {
-		name = lookupBYOKVariantDisplayName(s.ConfigStore.ReadOnlySnapshot(), id.RuntimeModelID, id.CatalogModelID, id.RequestedModelID, cand.modelID)
-	}
-	if name == "" {
-		return s.Identities.FirstNonInternalModelCandidate(cand.modelID, id.RequestedModelID, id.RuntimeModelID, id.UpstreamModelID)
-	}
-	if profile := id.ReasoningProfile; profile != nil && profile.Level != nil {
-		return model.FormatActivityModelLabel(name, *profile.Level)
-	}
-	return name
-}
-
 func ResolveLocalCandidateHost(clientSource string, srcType model.SessionSourceType) (sourceHost, clientName string) {
 	lower := strings.ToLower(strings.TrimSpace(clientSource))
 	switch {

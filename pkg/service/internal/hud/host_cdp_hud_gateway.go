@@ -74,7 +74,7 @@ func QueryGatewaySession(
 		}
 	}
 
-	routing := buildComposerHUDRoutingFromActivity(s.Identities, s.ProxyServer, latest, anchor, list, perf.QuotaBadge, lang)
+	routing := buildComposerHUDRoutingFromActivity(s, latest, anchor, list, perf.QuotaBadge, lang)
 
 	var ctxMetrics *model.ComposerHUDContextMetrics
 	if usedTokens > 0 || cb != nil {

@@ -70,7 +70,7 @@ func TestHistoricalRoutingKeepsModelEvidenceOnLatestRequest(t *testing.T) {
 	reported := `{"upstream_model_id":"old-target","response_model_id":"old-response"}`
 	previous := model.ActivityLog{ID: "previous", ProviderName: &provider, ModelIdentityJSON: &reported}
 	latest := model.ActivityLog{ID: "latest", ModelID: &name}
-	route := buildComposerHUDRoutingFromActivity(nil, nil, latest, previous, nil, "", "en")
+	route := buildComposerHUDRoutingFromActivity(&Deps{}, latest, previous, nil, "", "en")
 	if route.DisplayModel != name || route.UpstreamModelID != "" || route.ResponseModelID != "" {
 		t.Fatalf("prior request's evidence leaked into latest model: %+v", route)
 	}
@@ -83,7 +83,7 @@ func TestCalledModelNeverFallsBackToResponseEvidence(t *testing.T) {
 	row := model.ActivityLog{ModelIdentityJSON: &json}
 	for _, route := range []*model.ComposerHUDRoutingMetrics{
 		BuildRoutingFromSession(nil, &sess, "", "en"),
-		buildComposerHUDRoutingFromActivity(nil, nil, row, row, nil, "", "en"),
+		buildComposerHUDRoutingFromActivity(&Deps{}, row, row, nil, "", "en"),
 	} {
 		if route.DisplayModel != "" || route.RequestedModelID != "" || route.UpstreamModelID != "" || route.ResponseModelID != reported {
 			t.Fatalf("response used as called or sent model: %+v", route)
@@ -543,11 +543,18 @@ func TestLocalStepTopologyNodePrefersDisplayNameOverRuntimePlaceholder(t *testin
 				"reasoning_profile":{"level":"x_high"}
 			}`,
 		}
-		if got := build(t, &Deps{ConfigStore: cfg}, row).ModelName; got != "Grok 4.7 (X-High)" {
-			t.Fatalf("configured model = %q", got)
+		deps := &Deps{ConfigStore: cfg}
+		node := build(t, deps, row)
+		log := model.ActivityLog{ModelID: &row.ModelID, ModelIdentityJSON: &row.ModelIdentityJSON, ProviderName: &row.ProviderName}
+		route := buildComposerHUDRoutingFromActivity(deps, log, log, nil, "", "en")
+		if node.ModelName != "Grok 4.7 (X-High)" || route.DisplayModel != node.ModelName || route.RuntimeModelID != slot {
+			t.Fatalf("configured model mismatch: node=%q route=%+v", node.ModelName, route)
 		}
 		if got := build(t, &Deps{}, row).ModelName; got != "grok/grok-4.7" {
 			t.Fatalf("upstream fallback = %q", got)
+		}
+		if route := buildComposerHUDRoutingFromActivity(&Deps{}, log, log, nil, "", "en"); route.DisplayModel != "" || route.UpstreamModelID != "grok/grok-4.7" {
+			t.Fatalf("upstream target was used as the called model: %+v", route)
 		}
 	})
 
