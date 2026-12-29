@@ -6,15 +6,17 @@ const (
 	// MemoryLimitNormal 为同进程的原生视图、字体和绘制缓存留出空间，避免存活数据接近软上限时逐帧回收。
 	MemoryLimitNormal int64 = 144 << 20
 
-	// MemoryLimitLightweight 轻量模式堆内存软上限（48 MiB），促使空闲堆页更快归还操作系统。
-	MemoryLimitLightweight int64 = 48 * 1024 * 1024
+	// MemoryLimitLightweight 轻量模式堆内存软上限（96 MiB）。
+	// 后台网关在多账号、活跃会话与 SQLite 读写下存活堆及运行时开销可达 45–55 MiB，
+	// 过低会贴着软上限触发高频 GC 抖动；闲置页释放由定时 trimmer 负责。
+	MemoryLimitLightweight int64 = 96 << 20
 
 	// GCPercentForeground 前台可见 GOGC。
 	GCPercentForeground = 80
 	// GCPercentBackground 常规隐藏到托盘 GOGC。
-	GCPercentBackground = 20
+	GCPercentBackground = 50
 	// GCPercentLightweight 轻量模式 GOGC。
-	GCPercentLightweight = 15
+	GCPercentLightweight = 50
 )
 
 // ApplyGCProfile 按窗口可见性统一切换 GC 口径。
