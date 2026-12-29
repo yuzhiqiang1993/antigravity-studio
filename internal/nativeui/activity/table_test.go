@@ -84,6 +84,13 @@ func TestActivityInsertMotion(t *testing.T) {
 	if tt.Animating() || !tt.HasText("1.23s") {
 		t.Fatal("completion replayed the insertion or left a stale duration")
 	}
+	// 从历史中补回中间记录时，不应播放顶部新增的滑入动画。
+	middle := model.ActivityLog{ID: "middle", ModelID: new("model-C"), StatusCode: 200, IsOfficialPassthrough: true}
+	a.data.Set(&model.ActivityPage{Items: []model.ActivityLog{second, middle, first}})
+	tt.Frame()
+	if tt.Animating() || !tt.HasText("model-C") {
+		t.Fatal("历史记录触发了入场动画")
+	}
 	if len(tt.Untracked())+len(tt.OwnedWrites()) > 0 {
 		t.Fatal(tt.Untracked(), tt.OwnedWrites())
 	}
@@ -174,4 +181,57 @@ func TestActivitySharedDisplayAndHoverSummary(t *testing.T) {
 	if len(tt.Untracked())+len(tt.OwnedWrites()) > 0 {
 		t.Fatal(tt.Untracked(), tt.OwnedWrites())
 	}
+}
+
+// 模拟分页读取后所有可空字段都换了地址。相同的行不应随查询刷新和同布局的缩放被回收。
+func TestActivityRefreshKeepsUnchangedRows(t *testing.T) {
+	a, tt := timelineTable()
+	defer tt.Close()
+	rows := func() *model.ActivityPage {
+		return &model.ActivityPage{Items: []model.ActivityLog{
+			{ID: "one", ModelID: new("model-A"), StatusCode: 200, InputTokens: new(20), DurationMs: 1000},
+			{ID: "two", ModelID: new("model-B"), StatusCode: 200, DurationMs: 2000},
+		}}
+	}
+	a.profiles.Set(map[string]model.EffectiveContextProfile{"model-A": {WorkingLimit: 100}})
+	a.data.Set(rows())
+	tt.Advance(time.Second)
+	if !tt.HasText("20%") {
+		t.Fatal(tt.Texts())
+	}
+	before := tt.Stats().Made
+	a.profiles.Set(map[string]model.EffectiveContextProfile{"model-A": {WorkingLimit: 100}})
+	a.data.Set(rows())
+	tt.Frame()
+	tt.Resize(1100, 640)
+	tt.Frame()
+	if made := tt.Stats().Made - before; made != 0 {
+		t.Fatalf("相同记录重建了 %d 个节点", made)
+	}
+	next := rows()
+	next.Items[0].InputTokens = new(50)
+	a.data.Set(next)
+	tt.Frame()
+	if !tt.HasText("50%") || tt.HasText("20%") {
+		t.Fatal("补全的输入量未更新", tt.Texts())
+	}
+	a.profiles.Set(map[string]model.EffectiveContextProfile{"model-A": {WorkingLimit: 200}})
+	tt.Frame()
+	if !tt.HasText("25%") || tt.HasText("50%") {
+		t.Fatal("模型窗口变化后仍使用旧比例", tt.Texts())
+	}
+	if len(tt.Untracked())+len(tt.OwnedWrites()) > 0 {
+		t.Fatal(tt.Untracked(), tt.OwnedWrites())
+	}
+}
+
+func timelineTable() (*screen, *ui.Tester) {
+	var a *screen
+	tt := ui.NewTester(func() {
+		a = newScreen(kit.NewPage(nil, nil, "zh-CN", false, nil))
+		a.loading = ui.NewSignal(false)
+		a.timeline = ui.NewSignal(true)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(a.results)
+	}, 1108, 640)
+	return a, tt
 }

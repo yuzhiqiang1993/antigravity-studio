@@ -23,7 +23,7 @@ func statusColor(l *model.ActivityLog) s.Color {
 	return kit.LogStatusColor(pending(l), failed(l), cancelled(l), text(l.CompressionState))
 }
 
-func (a *screen) logRow(row listRow) ui.Element {
+func (a *screen) logRow(row listRow, width float32) ui.Element {
 	r := row.record
 	l, t := r.ActivityLog, row.layout
 	selected := func() bool { sel := a.selected.Get(); return sel != nil && sel.ID == l.ID }
@@ -33,7 +33,7 @@ func (a *screen) logRow(row listRow) ui.Element {
 	if t.Cluster && !(row.first && row.last) {
 		el.Draw(func(p *ui.Painter, b ui.Rect) { kit.LogTimelineLine(p, b, row.first, row.last) })
 	}
-	data := ui.NewSignalFunc(a.logRowData(row), nil)
+	data := ui.NewMemoFunc(func() kit.LogRowData { return a.logRowData(row, width) }, nil)
 	kit.BindLogRow(el, a.Page, data, func() kit.LogTableLayout { return t })
 	return el
 }

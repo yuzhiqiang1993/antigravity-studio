@@ -3,6 +3,7 @@ package activity
 import (
 	"cmp"
 	"maps"
+	"reflect"
 	"slices"
 	"time"
 
@@ -24,7 +25,6 @@ type listRow struct {
 	id                                       groupID
 	record                                   *record
 	layout                                   kit.LogTableLayout
-	width                                    float32
 	count                                    int
 	timeline                                 bool
 	toggle, header, top, bottom, first, last bool
@@ -85,34 +85,60 @@ func (a *screen) records(page *model.ActivityPage) []model.ActivityLog {
 	return rows
 }
 
-func (a *screen) currentLogs() *logBatch {
-	page := a.data.Get()
-	if page == nil {
-		return nil
-	}
-	return &logBatch{logs: a.records(page)}
+type logBatch struct {
+	items    []*record
+	byID     map[string]*record
+	profiles map[string]model.EffectiveContextProfile
+}
+
+// 虚拟列表按值判断是否重建行。相同 ID 的日志补全后内容可能改变，
+// 只在日志及上下文配置都没变时复用上一页的节点和悬停状态。
+func (a *screen) logBatches() *ui.Memo[*logBatch] {
+	var last *logBatch
+	return ui.NewMemo(func() *logBatch {
+		page := a.data.Get()
+		if page == nil {
+			last = nil
+			return nil
+		}
+		logs, profiles := a.records(page), a.profiles.Get()
+		var previous map[string]*record
+		if last != nil && maps.Equal(last.profiles, profiles) {
+			previous = last.byID
+		}
+		next := &logBatch{items: make([]*record, len(logs)), byID: make(map[string]*record, len(logs)), profiles: profiles}
+		for i := range logs {
+			log := &logs[i]
+			r := previous[log.ID]
+			if r == nil || !reflect.DeepEqual(r.ActivityLog, log) {
+				// 单独持有这一条，避免一条复用的记录保留整页旧日志。
+				r = parse(new(*log))
+				r.resolveContext(profiles)
+				r.entry = r.meta.Entry(a.Page, r.ActivityLog, &r.identity)
+				r.layoutMetrics = r.entry.LayoutMetrics(a.Page)
+			}
+			next.byID[log.ID], next.items[i] = r, r
+		}
+		if last != nil && slices.Equal(last.items, next.items) {
+			return last
+		}
+		last = next
+		return next
+	})
 }
 
 func (a *screen) groups(batch *logBatch) []group {
-	if batch == nil || len(batch.logs) == 0 {
+	if batch == nil || len(batch.items) == 0 {
 		return nil
 	}
-	timeline, profiles := a.timeline.Get(), a.profiles.Get()
+	items := batch.items
+	if a.timeline.Get() {
+		return []group{{items: items}}
+	}
 	var groups []group
 	indices := make(map[groupID]int)
-	logs := batch.logs
-	if timeline {
-		groups = append(groups, group{})
-	}
-	for i := range logs {
-		r := parse(&logs[i])
-		r.resolveContext(profiles)
-		r.entry = r.meta.Entry(a.Page, r.ActivityLog, &r.identity)
+	for _, r := range items {
 		id := groupID{a.host(text(r.ClientSource)), r.root()}
-		if timeline {
-			groups[0].items = append(groups[0].items, r)
-			continue
-		}
 		if id.root == "" {
 			groups = append(groups, group{items: []*record{r}})
 			continue

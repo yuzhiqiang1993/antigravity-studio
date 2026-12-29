@@ -35,8 +35,6 @@ func (a *screen) scrollToTop(smooth bool) {
 	a.list.ScrollTo(0, s.Start)
 }
 
-// 对应 useSmoothListMotion。只有视图切换和由空到有时淡入整表，普通补全不会重播。
-type logBatch struct{ logs []model.ActivityLog }
 type logView struct {
 	query    *model.ActivityQuery
 	timeline bool
@@ -53,9 +51,9 @@ type listMotion struct {
 	at    time.Time
 }
 
+// 只有视图切换和由空到有时淡入整表，普通补全不会重播。
 func (a *screen) listMotion(batch *ui.Memo[*logBatch]) *listMotion {
 	m := &listMotion{fade: ui.NewAnimated(1, ui.Smooth)}
-	var seen map[string]bool
 	changed := false
 	ui.Watch(func() listFrame {
 		return listFrame{logView{a.query.Get(), a.timeline.Get()}, batch.Get()}
@@ -63,10 +61,9 @@ func (a *screen) listMotion(batch *ui.Memo[*logBatch]) *listMotion {
 		changed = changed || prev.query != nil && v.logView != prev.logView
 		m.added = nil
 		if v.data == nil {
-			seen = nil
 			return
 		}
-		logs := v.data.logs
+		logs := v.data.items
 		if prev.query != nil && len(logs) > 0 && motionEnabled() {
 			switch {
 			case changed:
@@ -74,28 +71,24 @@ func (a *screen) listMotion(batch *ui.Memo[*logBatch]) *listMotion {
 					m.fade.Jump(.78)
 					m.fade.Animate(1, ui.Animation{Duration: 160 * time.Millisecond, Ease: powerOut})
 				}
-			case len(seen) == 0:
+			case prev.data == nil || len(prev.data.items) == 0:
 				m.fade.Jump(.68)
 				m.fade.Animate(1, ui.Animation{Duration: 180 * time.Millisecond, Ease: powerOut})
 			default:
-				m.added = headInsertions(logs, seen)
+				m.added = headInsertions(logs, prev.data.byID)
 				m.at = ui.Current().Now()
 			}
 		}
 		changed = false
-		seen = make(map[string]bool, len(logs))
-		for i := range logs {
-			seen[logs[i].ID] = true
-		}
 	})
 	return m
 }
 
-func headInsertions(logs []model.ActivityLog, seen map[string]bool) map[string]time.Duration {
+func headInsertions(logs []*record, previous map[string]*record) map[string]time.Duration {
 	var added map[string]time.Duration
 	for i, l := range logs {
-		if seen[l.ID] {
-			continue
+		if previous[l.ID] != nil {
+			break
 		}
 		if i >= 4 {
 			return nil

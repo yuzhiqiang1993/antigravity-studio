@@ -14,7 +14,7 @@ import (
 func (a *screen) layout(items []*record, cluster bool, w int) kit.LogTableLayout {
 	metrics := make([]kit.LogRowMetrics, len(items))
 	for i, r := range items {
-		metrics[i] = r.entry.LayoutMetrics(a.Page)
+		metrics[i] = r.layoutMetrics
 	}
 	return kit.ComputeLogTableLayout(metrics, cluster, a.query.Get().TimeRange != "today", w)
 }
@@ -49,7 +49,7 @@ func (a *screen) flatten(groups []group, w int) []listRow {
 			rows = append(rows, listRow{key: "c:" + key, layout: t, id: g.id, timeline: timeline, header: true, top: !cluster, inflight: g.inflight})
 		}
 		for i, r := range g.items[:visible] {
-			rows = append(rows, listRow{key: "r:" + r.ID, id: g.id, record: r, layout: t, width: float32(w), timeline: timeline, top: !cluster && !header && i == 0, bottom: i == visible-1 && !more,
+			rows = append(rows, listRow{key: "r:" + r.ID, id: g.id, record: r, layout: t, timeline: timeline, top: !cluster && !header && i == 0, bottom: i == visible-1 && !more,
 				first: i == 0, last: i == visible-1, inflight: g.inflight})
 		}
 		if more {
@@ -60,7 +60,7 @@ func (a *screen) flatten(groups []group, w int) []listRow {
 }
 
 func (a *screen) results() {
-	batch := ui.NewMemo(a.currentLogs)
+	batch := a.logBatches()
 	motion := a.listMotion(batch)
 	groups := ui.NewMemoFunc(func() []group { return a.groups(batch.Get()) }, nil)
 	empty := func() bool { return len(groups.Get()) == 0 }
@@ -68,8 +68,13 @@ func (a *screen) results() {
 	pane := ui.Column().Style(s.Width(s.Fill), s.MinHeight(0), s.Grow(1), s.PaddingRight(4))
 	size := a.BodySize(pane)
 	pane.Children(func() {
-		rows := func() []listRow { return a.flatten(groups.Get(), int(size.Get().Width)-6) }
-		a.list = ui.List(rows, func(r listRow) string { return r.key }, func(row listRow, _ ui.ListRow) { a.tableRow(row, motion) }).
+		// 列布局只在跨过断点时变化。精确宽度仅用于首次挂载时估算账号列，
+		// 不参与行身份比较，避免侧栏收放期间每帧重建整个列表。
+		width := ui.NewMemo(func() int { return int(size.Get().Width) - 6 })
+		rows := ui.NewMemoFunc(func() []listRow { return a.flatten(groups.Get(), width.Get()) }, slices.Equal)
+		a.list = ui.List(rows, func(r listRow) string { return r.key }, func(row listRow, _ ui.ListRow) {
+			a.tableRow(row, motion, float32(width.Peek()))
+		}).
 			Label(a.T("activityPageTitle")).EstimatedRowHeight(46).KeepOffset(a.following).Style(s.Grow(1), s.MinHeight(0), ui.LiveOpacity(motion.fade))
 		a.list.Hidden(empty).Scrollbars(false).TrackScroll(a.MainScroll)
 		// List.Children 的空白区会按虚拟行的最小宽度测量。空态须独占列表外的整个内容宽度。
@@ -80,7 +85,7 @@ func (a *screen) results() {
 	})
 }
 
-func (a *screen) tableRow(row listRow, motion *listMotion) {
+func (a *screen) tableRow(row listRow, motion *listMotion, width float32) {
 	isGroup := row.top && row.id.root != ""
 	closed := func() bool { return isGroup && row.count > 1 && a.fold.Get()[row.id] < 0 }
 	selected := func() bool {
@@ -105,7 +110,7 @@ func (a *screen) tableRow(row listRow, motion *listMotion) {
 		case row.toggle:
 			a.expandRow(row)
 		default:
-			el := a.logRow(row)
+			el := a.logRow(row, width)
 			motion.enter(el, row.record.ID)
 		}
 	})

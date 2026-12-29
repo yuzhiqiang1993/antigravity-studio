@@ -98,16 +98,16 @@ func (a *screen) readPlans() {
 	})
 }
 
-func (a *screen) logRowData(row listRow) kit.LogRowData {
+func (a *screen) logRowData(row listRow, width float32) kit.LogRowData {
 	r := row.record
 	entry := r.entry
 	id := r.root()
 	if entry.Title == "" && id != "" {
-		entry.Title = a.metadata.Peek()[id].title
+		entry.Title = a.metadata.Get()[id].title
 	}
-	data := entry.Row(a.Page, row.layout, row.width, a.plans.Get, nil)
+	data := entry.Row(a.Page, row.layout, width, a.plans.Get, nil)
 	data.Highlight = a.highlight
-	data.SearchTerm = a.query.Peek().Search
+	data.SearchTerm = a.query.Get().Search
 	if entry.Pending {
 		data.RenderDuration = func() { a.pendingTime(r) }
 	}

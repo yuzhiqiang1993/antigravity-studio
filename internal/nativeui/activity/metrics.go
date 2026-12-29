@@ -136,9 +136,10 @@ type metadata struct {
 
 type record struct {
 	*model.ActivityLog
-	meta     metadata
-	identity model.ActivityModelIdentity
-	entry    kit.LogEntry
+	meta          metadata
+	identity      model.ActivityModelIdentity
+	entry         kit.LogEntry
+	layoutMetrics kit.LogRowMetrics
 }
 
 func parse(l *model.ActivityLog) *record {
