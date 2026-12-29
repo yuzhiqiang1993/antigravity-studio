@@ -83,7 +83,30 @@ func newDashboard(p *kit.Page) *dashboard {
 
 // View 按挂载实例隔离计价草稿、筛选条件和样本显示状态。
 func View(p *kit.Page) {
-	d := newDashboard(p)
+	newDashboard(p).attach()
+}
+
+func (d *dashboard) attach() {
+	d.Page.RebindPrivacy = func(next *kit.Page) {
+		n := newDashboard(next)
+		n.tab.Set(d.tab.Peek())
+		n.currency.Set(d.currency.Peek())
+		n.period.Set(d.period.Peek())
+		n.interval.Set(d.interval.Peek())
+		n.metric.Set(d.metric.Peek())
+		n.focus.Set(d.focus.Peek())
+		n.fold.Set(d.fold.Peek())
+		n.group.Set(d.group.Peek())
+		n.order.Set(d.order.Peek())
+		n.offset.Set(d.offset.Peek())
+		n.tier.Set(d.tier.Peek())
+		n.family.Set(d.family.Peek())
+		n.window.Set(d.window.Peek())
+		n.selection.Set(d.selection.Peek())
+		n.data.Set(d.data.Peek())
+		n.report.Set(d.report.Peek())
+		n.attach()
+	}
 	d.content()
 	d.observe()
 }

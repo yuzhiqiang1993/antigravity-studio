@@ -60,7 +60,21 @@ type dialog struct {
 }
 
 func View(p *kit.Page) {
-	v := newScreen(p, &catalog{})
+	newScreen(p, &catalog{}).attach()
+}
+
+func (v *screen) attach() {
+	v.Page.RebindPrivacy = func(next *kit.Page) {
+		n := newScreen(next, v.data.Peek())
+		n.source.Set(v.source.Peek())
+		n.layout.Set(v.layout.Peek())
+		n.order.Set(v.order.Peek())
+		n.rule.Set(v.rule.Peek())
+		n.interval.Set(v.interval.Peek())
+		n.finished.Set(v.finished.Peek())
+		n.lastSource.Set(v.lastSource.Peek())
+		n.attach()
+	}
 	v.mount()
 	v.observe()
 }

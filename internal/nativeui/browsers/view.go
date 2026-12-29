@@ -54,7 +54,19 @@ type screen struct {
 }
 
 func View(p *kit.Page) {
-	b := newScreen(p)
+	newScreen(p).attach()
+}
+
+func (b *screen) attach() {
+	p := b.Page
+	p.RebindPrivacy = func(next *kit.Page) {
+		n := newScreen(next)
+		n.data.Set(b.data.Peek())
+		n.tab.Set(b.tab.Peek())
+		n.measuredAt = b.measuredAt
+		n.loading.Set(b.data.Peek() == nil)
+		n.attach()
+	}
 	p.AccountManagerHeader(p.PrivacyIcon)
 	p.BeforeLeave = func(leave func()) {
 		if b.editor.Peek() != nil {

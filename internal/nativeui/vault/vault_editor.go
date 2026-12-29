@@ -1,4 +1,4 @@
-package accounts
+package vault
 
 import (
 	"strings"
@@ -301,7 +301,7 @@ func (b *vaultView) mutate(d *sheet, change func() error) {
 
 type vaultProfiles struct {
 	env     model.BrowserEnvironmentSnapshot
-	options *browserOptions
+	options *kit.BrowserOptions
 }
 
 func (b *vaultView) loadProfiles(scope *kit.Page, done func(*vaultProfiles)) {
@@ -315,22 +315,22 @@ func (b *vaultView) loadProfiles(scope *kit.Page, done func(*vaultProfiles)) {
 			b.issue.Set(b.T("vaultProfileError"))
 			return
 		}
-		options := b.browserOptions(env, nil, false, b.mask.Peek())
+		options := b.BrowserOptions(env, "", "", false, b.mask.Peek())
 		keys := []string{""}
-		for _, k := range options.keys {
-			mode := options.targets[k].Mode
+		for _, k := range options.Keys {
+			mode := options.Targets[k].Mode
 			if mode == model.BrowserTargetManagedProfile || mode == model.BrowserTargetSystemProfile {
 				keys = append(keys, k)
 			}
 		}
-		options.keys = keys
+		options.Keys = keys
 		done(&vaultProfiles{env, options})
 	})
 }
 
 func (p *vaultProfiles) key(target model.BrowserLaunchTarget) string {
-	for _, k := range p.options.keys {
-		if p.options.targets[k] == target {
+	for _, k := range p.options.Keys {
+		if p.options.Targets[k] == target {
 			return k
 		}
 	}
@@ -350,8 +350,8 @@ func (b *vaultView) profilePicker(e service.PasswordEntry, link *ui.Signal[bool]
 		b.loadProfiles(scope, func(p *vaultProfiles) {
 			k := p.key(e.Profile)
 			if k == "missing" {
-				p.options.keys = append(p.options.keys, k)
-				p.options.labels[k] = b.T("vaultStale")
+				p.options.Keys = append(p.options.Keys, k)
+				p.options.Labels[k] = b.T("vaultStale")
 			}
 			selected.Set(k)
 			profiles.Set(p)
@@ -373,11 +373,11 @@ func (b *vaultView) profilePicker(e service.PasswordEntry, link *ui.Signal[bool]
 		})
 		ui.Show(func() bool { return profiles.Get() != nil }, func() {
 			o := profiles.Peek().options
-			kit.DialogSelect(selected, o.keys, func(k string) string {
+			kit.DialogSelect(selected, o.Keys, func(k string) string {
 				if k == "" {
 					return label()
 				}
-				return o.labels[k]
+				return o.Labels[k]
 			}).Label(b.T("vaultProfile")).OnChange(b.touch).Disabled(b.busy).Style(stretch)
 		}, func() {
 			ui.Text(func() string {
@@ -397,7 +397,7 @@ func (b *vaultView) profilePicker(e service.PasswordEntry, link *ui.Signal[bool]
 		if p == nil || k == "missing" {
 			return model.BrowserLaunchTarget{}, false
 		}
-		draft := service.PasswordEntry{Profile: p.options.targets[k], Email: strings.TrimSpace(email.Peek())}
+		draft := service.PasswordEntry{Profile: p.options.Targets[k], Email: strings.TrimSpace(email.Peek())}
 		if link.Peek() {
 			draft.AccountID = matching.Peek()
 		}

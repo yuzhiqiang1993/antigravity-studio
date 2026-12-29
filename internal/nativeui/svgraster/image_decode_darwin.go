@@ -1,6 +1,6 @@
 //go:build darwin
 
-package customize
+package svgraster
 
 import (
 	"crypto/sha256"

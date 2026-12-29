@@ -255,23 +255,5 @@ func (v *page) resetText(q, blocker *model.ModelQuotaInfo, now int64, full bool)
 }
 
 func (v *page) countdown(seconds int64) string {
-	minutes := seconds / 60
-	switch {
-	case minutes >= 1440:
-		key := "formatCountdownDaysHours"
-		if minutes/60%24 == 0 {
-			key = "formatCountdownDays"
-		}
-		return v.T(key, "days", fmt.Sprint(minutes/1440), "hours", fmt.Sprint(minutes/60%24))
-	case minutes >= 60:
-		key := "formatCountdownHoursMinutes"
-		if minutes%60 == 0 {
-			key = "formatCountdownHours"
-		}
-		return v.T(key, "hours", fmt.Sprint(minutes/60), "minutes", fmt.Sprint(minutes%60))
-	case minutes > 0:
-		return v.T("formatCountdownMinutes", "minutes", fmt.Sprint(minutes))
-	default:
-		return v.T("formatCountdownLessThanMinute")
-	}
+	return kit.FormatCountdown(v.Page, seconds)
 }

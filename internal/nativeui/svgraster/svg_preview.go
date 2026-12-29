@@ -1,4 +1,4 @@
-package customize
+package svgraster
 
 import (
 	"bytes"
@@ -162,7 +162,8 @@ func offsetPose(class, style string, hints cssMotionHints) kit.WallpaperPose {
 	}
 }
 
-func previewMotion(raw []byte, maxSide int, pixel bool) *kit.WallpaperMotion {
+// PreviewMotion 预处理含 @keyframes 动画的 SVG，将其分层栅格化为可流畅播放的 WallpaperMotion。
+func PreviewMotion(raw []byte, maxSide int, pixel bool) *kit.WallpaperMotion {
 	if len(raw) > 512<<10 || !bytes.Contains(raw, []byte("@keyframes")) {
 		return nil
 	}

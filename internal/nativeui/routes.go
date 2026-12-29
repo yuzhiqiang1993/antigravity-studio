@@ -25,6 +25,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/settings"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/updates"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/usage"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/vault"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -50,7 +51,7 @@ func routes() []route {
 			if p.BrowserTab {
 				browsers.View(p)
 			} else {
-				accounts.Passwords(p)
+				vault.View(p)
 			}
 		}},
 		{"models", "navModels", "layers", "", models.View},

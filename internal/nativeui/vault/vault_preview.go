@@ -1,4 +1,4 @@
-package accounts
+package vault
 
 import (
 	"cmp"
@@ -7,61 +7,82 @@ import (
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
-	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
-func (v *page) resolveVaultBook() *service.PasswordBook {
-	if v.vaultBook != nil {
-		return v.vaultBook()
-	}
-	if v.Svc == nil {
-		return nil
-	}
-	return service.DesktopPasswordBook(v.Svc)
+// PreviewHost 为账号列表等外部视图托管原地密码本预览弹窗，不耦合调用方页面状态。
+type PreviewHost struct {
+	dialog    *ui.Signal[*sheet]
+	Book      func() *service.PasswordBook
+	Clipboard Clipboard
 }
 
-func (v *page) resolveVaultClipboard() vaultClipboard {
-	if v.vaultClip != nil {
-		return v.vaultClip
+// NewPreviewHost 创建独立的原地密码本预览宿主。
+func NewPreviewHost() *PreviewHost {
+	return &PreviewHost{dialog: ui.NewSignal[*sheet](nil)}
+}
+
+// Mount 在宿主页面中挂载原地预览弹窗容器。
+func (h *PreviewHost) Mount(p *kit.Page) {
+	mountSheetDialog(p, h.dialog)
+}
+
+// HasOpenDialog 返回当前是否有原地密码本弹窗处于打开状态。
+func (h *PreviewHost) HasOpenDialog() bool {
+	return h != nil && h.dialog.Peek() != nil
+}
+
+func (h *PreviewHost) resolveBook(p *kit.Page) *service.PasswordBook {
+	if h.Book != nil {
+		return h.Book()
+	}
+	if p.Svc == nil {
+		return nil
+	}
+	return service.DesktopPasswordBook(p.Svc)
+}
+
+func (h *PreviewHost) resolveClipboard() Clipboard {
+	if h.Clipboard != nil {
+		return h.Clipboard
 	}
 	return mygo.Clipboard
 }
 
-func findVaultAccountEntry(entries []service.PasswordEntry, e *entry) (service.PasswordEntry, bool) {
-	email := norm(e.Profile.Email)
+func findVaultAccountEntry(entries []service.PasswordEntry, acc model.AccountInfo) (service.PasswordEntry, bool) {
+	email := norm(acc.Profile.Email)
 	for _, item := range entries {
 		if item.ID != "" && !item.Empty() && email != "" && norm(item.Email) == email {
 			return item, true
 		}
 	}
 	for _, item := range entries {
-		if item.ID != "" && !item.Empty() && e.ID != "" && item.AccountID == e.ID {
+		if item.ID != "" && !item.Empty() && acc.ID != "" && item.AccountID == acc.ID {
 			return item, true
 		}
 	}
 	return service.PasswordEntry{}, false
 }
 
-// openAccountVault 点击卡片菜单「密码本」时，若该账号已收录在密码本则原地弹窗展示，否则跳至密码本页。
-func (v *page) openAccountVault(e *entry) {
-	jump := func() { v.Jump("passwords", kit.Destination{PasswordAccountID: e.ID}) }
-	book := v.resolveVaultBook()
+// Open 在账号已收录于密码本时原地弹窗展示，未收录时跳转到密码本页定位该账号。
+func (h *PreviewHost) Open(p *kit.Page, acc model.AccountInfo, launchBrowser func(opened func())) {
+	jump := func() { p.Jump("passwords", kit.Destination{PasswordAccountID: acc.ID}) }
+	book := h.resolveBook(p)
 	if book == nil {
 		jump()
 		return
 	}
 	var found *service.PasswordEntry
 	var needMaster bool
-	v.Load("vault-preview", func() error {
+	p.Load("vault-preview", func() error {
 		exists, err := book.Exists()
 		if err != nil || !exists {
 			return err
 		}
-		if err := book.OpenLocal(v.Ctx, false); err != nil {
+		if err := book.OpenLocal(p.Ctx, false); err != nil {
 			if err == service.ErrBookMaster {
 				needMaster = true
 				return nil
@@ -73,7 +94,7 @@ func (v *page) openAccountVault(e *entry) {
 			book.Lock()
 			return err
 		}
-		if item, ok := findVaultAccountEntry(rows, e); ok {
+		if item, ok := findVaultAccountEntry(rows, acc); ok {
 			found = &item
 			return nil
 		}
@@ -82,92 +103,66 @@ func (v *page) openAccountVault(e *entry) {
 	}, func(err error) {
 		if err != nil {
 			book.Lock()
-			v.Toast(v.T(vaultErrorKey(err)))
+			p.Toast(p.T(vaultErrorKey(err)))
 			return
 		}
 		if needMaster {
-			v.showVaultDialog(e, book, nil)
+			h.showDialog(p, acc, book, nil, launchBrowser)
 			return
 		}
 		if found == nil {
 			jump()
 			return
 		}
-		v.showVaultDialog(e, book, found)
+		h.showDialog(p, acc, book, found, launchBrowser)
 	})
 }
 
 type vaultPreview struct {
-	page      *page
-	account   *entry
-	book      *service.PasswordBook
-	clipboard vaultClipboard
-	window    *ui.Context
-	sheet     *sheet
-	record    *ui.Signal[*service.PasswordEntry]
-	mask      *ui.Signal[bool]
-	busy      *ui.Signal[bool]
-	issue     *ui.Signal[string]
-	copied    *ui.Signal[string]
-	seconds   *ui.Signal[int64]
-	clearCopy func()
-}
-
-func (vp *vaultPreview) eraseCopy() {
-	if vp.clearCopy != nil {
-		vp.clearCopy()
-		vp.clearCopy = nil
-	}
+	page          *kit.Page
+	account       model.AccountInfo
+	book          *service.PasswordBook
+	window        *ui.Context
+	sheet         *sheet
+	copier        secretCopier
+	launchBrowser func(opened func())
+	record        *ui.Signal[*service.PasswordEntry]
+	mask          *ui.Signal[bool]
+	busy          *ui.Signal[bool]
+	issue         *ui.Signal[string]
+	seconds       *ui.Signal[int64]
 }
 
 func (vp *vaultPreview) lockAndClose() {
-	vp.eraseCopy()
+	vp.copier.erase()
 	vp.book.Lock()
 	if vp.sheet != nil {
 		vp.sheet.close()
 	}
 }
 
-func (vp *vaultPreview) copySecret(text, token string) {
-	vp.eraseCopy()
-	id := uuid.NewString()
-	data := transfer.New(transfer.NewItem(transfer.Bytes(transfer.Text, []byte(text)), transfer.Bytes(vaultMarker, []byte(id))))
-	if kit.WriteClipboardData(vp.clipboard, data, mygo.ClipboardOptions{Concealed: true}) != nil {
-		clearVaultCopy(vp.clipboard, id)
-		vp.page.Toast(vp.page.T("commonCopyFailed"))
-		return
-	}
-	vp.copied.Set(token)
-	clearFeedback := vp.window.After(1500*time.Millisecond, func() { vp.copied.Set("") })
-	cancel := vp.window.After(30*time.Second, vp.eraseCopy)
-	vp.clearCopy = func() {
-		cancel()
-		clearFeedback()
-		vp.copied.Set("")
-		clearVaultCopy(vp.clipboard, id)
-	}
-}
-
-func (v *page) showVaultDialog(e *entry, book *service.PasswordBook, initial *service.PasswordEntry) {
+func (h *PreviewHost) showDialog(p *kit.Page, acc model.AccountInfo, book *service.PasswordBook, initial *service.PasswordEntry, launchBrowser func(opened func())) {
 	win := ui.Current()
 	vp := &vaultPreview{
-		page: v, account: e, book: book, clipboard: v.resolveVaultClipboard(), window: win,
-		record:  ui.NewSignal(initial),
-		mask:    ui.NewSignal(v.Private),
-		busy:    ui.NewSignal(false),
-		issue:   ui.NewSignal(""),
-		copied:  ui.NewSignal(""),
-		seconds: ui.NewSignal(win.Now().Unix()),
+		page:          p,
+		account:       acc,
+		book:          book,
+		window:        win,
+		copier:        newSecretCopier(p, win, h.resolveClipboard()),
+		launchBrowser: launchBrowser,
+		record:        ui.NewSignal(initial),
+		mask:          ui.NewSignal(p.Private),
+		busy:          ui.NewSignal(false),
+		issue:         ui.NewSignal(""),
+		seconds:       ui.NewSignal(win.Now().Unix()),
 	}
-	v.openDialog(sheetOptions{
-		title:         v.T("vaultTitle"),
-		subtitle:      v.Mask(e.Profile.Email),
+	openSheet(p, h.dialog, sheetOptions{
+		title:         p.T("vaultTitle"),
+		subtitle:      p.Mask(acc.Profile.Email),
 		icon:          "key-round",
 		width:         540,
 		footerBetween: true,
-		footer: func(d *sheet) {
-			vp.footerView(d)
-		},
+		footer:        vp.footerView,
 	}, func(d *sheet) {
 		vp.sheet = d
 		vp.bindLifecycle()
@@ -184,7 +179,7 @@ func (v *page) showVaultDialog(e *entry, book *service.PasswordBook, initial *se
 
 func (vp *vaultPreview) bindLifecycle() {
 	ui.OnCleanup(func() {
-		vp.eraseCopy()
+		vp.copier.erase()
 		vp.book.Lock()
 	})
 	if vp.page.Svc != nil {
@@ -212,8 +207,11 @@ func (vp *vaultPreview) startClock() {
 }
 
 func (vp *vaultPreview) openBrowser(rec service.PasswordEntry) {
+	if vp.launchBrowser == nil {
+		return
+	}
 	launch := func(resetCooling bool) {
-		vp.page.openThen("", vp.account.ID, nil, func() {
+		vp.launchBrowser(func() {
 			if !resetCooling || !vp.book.IsOpen() || vp.sheet == nil || !vp.sheet.current() {
 				return
 			}
@@ -243,7 +241,7 @@ func (vp *vaultPreview) openBrowser(rec service.PasswordEntry) {
 	if vp.mask.Peek() {
 		email = kit.MaskEmail(email)
 	}
-	body := email + "\n" + vp.page.T("vaultCoolingConfirm", "time", vp.page.countdown(end-now), "days", strconv.Itoa(rec.CoolingDays))
+	body := email + "\n" + vp.page.T("vaultCoolingConfirm", "time", kit.FormatCountdown(vp.page, end-now), "days", strconv.Itoa(rec.CoolingDays))
 	vp.page.Confirm(vp.page.T("vaultCoolingActive"), body, func() {
 		if vp.sheet == nil || !vp.sheet.current() {
 			return
@@ -413,13 +411,11 @@ func (vp *vaultPreview) copyRow(labelKey, token string, display func() string, r
 				vp.issue.Set(vp.page.T(vaultErrorKey(err)))
 				return
 			}
-			vp.copySecret(text, token)
+			vp.copier.copySecret(text, token)
 		})
 		btn.Children(func() {
 			ui.Text(display).AccessHidden(true).Style(stretch, s.SingleLine(true), s.FontSize(12.5), s.FontWeight(s.Medium), s.When(monoFont, s.Font("monospace")))
-			ui.Show(func() bool { return vp.copied.Get() == token }, func() {
-				kit.Icon("check", 14).Style(s.TextColor(good))
-			}, func() {
+			vp.copier.feedback(token, func() {
 				kit.Icon("copy", 14).Style(s.TextColor(kit.TitleColor), s.Opacity(.55), s.GroupHover(s.Opacity(1)), feedback)
 			})
 		})
@@ -445,7 +441,7 @@ func (vp *vaultPreview) totpRow(rec service.PasswordEntry) {
 				vp.issue.Set(vp.page.T(vaultErrorKey(err)))
 				return
 			}
-			vp.copySecret(text, "vaultCopyCode")
+			vp.copier.copySecret(text, "vaultCopyCode")
 		}).Children(func() {
 			kit.Icon("shield-check", 14)
 			ui.Text(func() string {
@@ -462,9 +458,7 @@ func (vp *vaultPreview) totpRow(rec service.PasswordEntry) {
 			ui.Show(func() bool { return !vp.mask.Get() }, func() {
 				ui.Text(func() string { return strconv.Itoa(30-int(vp.seconds.Get()%30)) + " s" }).Style(s.Font("monospace"), s.FontSize(11), s.NoShrink(true))
 			})
-			ui.Show(func() bool { return vp.copied.Get() == "vaultCopyCode" }, func() {
-				kit.Icon("check", 14).Style(s.TextColor(good))
-			}, func() {
+			vp.copier.feedback("vaultCopyCode", func() {
 				kit.Icon("copy", 14).Style(s.Opacity(.7), s.GroupHover(s.Opacity(1)), feedback)
 			})
 		})
@@ -496,7 +490,7 @@ func (vp *vaultPreview) statusRow(rec service.PasswordEntry) {
 					if now < rec.CoolingStart {
 						return vp.page.T("vaultCoolingPending")
 					}
-					return vp.page.T("vaultCoolingLeft", "time", vp.page.countdown(end-now))
+					return vp.page.T("vaultCoolingLeft", "time", kit.FormatCountdown(vp.page, end-now))
 				}
 				tip := vp.page.T("vaultCoolingEnd", "time", time.Unix(end, 0).Format(coolingFormat))
 				ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(5), s.Radius(6), s.Align(s.Center),

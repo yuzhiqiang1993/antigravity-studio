@@ -15,20 +15,13 @@ import (
 
 type browserChoice struct {
 	selected *ui.Signal[string]
-	options  *ui.Signal[*browserOptions]
-}
-
-type browserOptions struct {
-	keys    []string
-	labels  map[string]string
-	targets map[string]model.BrowserLaunchTarget
-	bound   bool
+	options  *ui.Signal[*kit.BrowserOptions]
 }
 
 // 空选择保留后端的账号绑定 → 全局设置回退。显式 system_default 只用于临时覆盖或解除绑定。
 func (b *browserChoice) target() *model.BrowserLaunchTarget {
 	if options := b.options.Peek(); options != nil {
-		if target, ok := options.targets[b.selected.Peek()]; ok {
+		if target, ok := options.Targets[b.selected.Peek()]; ok {
 			return &target
 		}
 	}
@@ -36,7 +29,7 @@ func (b *browserChoice) target() *model.BrowserLaunchTarget {
 }
 
 func (d *sheet) browserPicker(e *entry, key string, locked func() bool, binding bool) *browserChoice {
-	b := &browserChoice{selected: ui.NewSignal(""), options: ui.NewSignal[*browserOptions](nil)}
+	b := &browserChoice{selected: ui.NewSignal(""), options: ui.NewSignal[*kit.BrowserOptions](nil)}
 	scope := d.Child()
 	var env model.BrowserEnvironmentSnapshot
 	scope.Load("browsers", func() (err error) { env, err = scope.BrowserChoices(); return err }, func(err error) {
@@ -47,82 +40,28 @@ func (d *sheet) browserPicker(e *entry, key string, locked func() bool, binding 
 			d.Error(err)
 			return
 		}
-		b.options.Set(d.browserOptions(env, e, binding, d.Private))
+		var accountID, accountEmail string
+		if e != nil {
+			accountID, accountEmail = e.ID, e.Profile.Email
+		}
+		b.options.Set(d.BrowserOptions(env, accountID, accountEmail, binding, d.Private))
 	})
 	kit.Toolbar(func() {
 		ui.Text(d.T(key)).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
 		kit.DialogSelect(b.selected, func() []string {
 			if o := b.options.Get(); o != nil {
-				return o.keys
+				return o.Keys
 			}
 			return nil
 		}, func(k string) string {
 			if o := b.options.Get(); o != nil {
-				return o.labels[k]
+				return o.Labels[k]
 			}
 			return d.T("commonLoading")
 		}).Style(stretch).Label(d.T(key)).Disabled(func() bool { return b.options.Get() == nil || locked() })
 		kit.DialogQuietButton(d.T("browserAccountManageAllLink"), "", func() { d.close(); d.Navigate("browsers") }).Style(s.TextColor(kit.TitleColor)).Disabled(locked)
 	})
 	return b
-}
-
-func (d *page) browserOptions(env model.BrowserEnvironmentSnapshot, e *entry, binding, private bool) *browserOptions {
-	o := &browserOptions{keys: []string{""}, labels: map[string]string{"": d.T("browserFollowGlobal")}, targets: map[string]model.BrowserLaunchTarget{}}
-	var bound model.BrowserLaunchTarget
-	if e != nil {
-		bound, o.bound = env.AccountBindings[e.ID]
-		if o.bound {
-			o.labels[""] = d.T("browserQuickLinksFollowAccount", "email", d.Mask(e.Profile.Email))
-		}
-	}
-	add := func(label string, target model.BrowserLaunchTarget) {
-		k := strconv.Itoa(len(o.keys))
-		o.keys = append(o.keys, k)
-		o.labels[k] = label
-		o.targets[k] = target
-		if o.bound && bound == target && !bound.NeedsConfirmation {
-			o.labels[""] = d.T("browserQuickLinksFollowAccount", "email", label)
-		}
-	}
-	if binding {
-		if o.bound {
-			add(d.T("browserFollowGlobal"), model.BrowserLaunchTarget{Mode: model.BrowserTargetSystemDefault})
-		}
-	} else {
-		add(d.T("browserSystemDefault"), model.BrowserLaunchTarget{Mode: model.BrowserTargetSystemDefault})
-	}
-	name := func(kind, raw, email string, index int) string {
-		if !private {
-			return oneLine(raw)
-		}
-		label := fmt.Sprintf("%s #%d", d.T(kind), index+1)
-		if model.IsValidAccountEmail(email) {
-			label += " · " + kit.MaskEmail(strings.TrimSpace(email))
-		}
-		return label
-	}
-	for i, p := range env.ManagedProfiles {
-		if !p.BrowserAvailable || p.NeedsBrowser {
-			continue
-		}
-		add(name("browserTabManaged", p.BrowserName+" · "+p.Name, p.DetectedEmail, i), model.BrowserLaunchTarget{Mode: model.BrowserTargetManagedProfile, ProfileID: p.ID})
-	}
-	for i, p := range env.SystemProfiles {
-		add(name("browserTabSystem", p.BrowserName+" · "+p.DisplayName, p.DetectedEmail, i), model.BrowserLaunchTarget{Mode: model.BrowserTargetSystemProfile, BrowserID: p.BrowserID, ProfileDirectory: p.ProfileDirectory})
-	}
-	for i, b := range env.Browsers {
-		if !b.Available {
-			continue
-		}
-		mode := model.BrowserTargetSystemProfile
-		if b.IsCustom {
-			mode = model.BrowserTargetCustomBrowser
-		}
-		label := b.Name + " · " + d.T("browserTargetDefaultProfileHint")
-		add(name("browserDialogTitle", label, "", i), model.BrowserLaunchTarget{Mode: mode, BrowserID: b.ID})
-	}
-	return o
 }
 
 func (v *page) binding(e *entry) {
@@ -140,7 +79,7 @@ func (v *page) binding(e *entry) {
 					d.openURL("", e.ID, choice.target())
 				}
 			}).Disabled(func() bool {
-				return locked() || choice == nil || choice.options.Get() == nil || choice.options.Get().targets[choice.selected.Get()].Mode == model.BrowserTargetSystemDefault
+				return locked() || choice == nil || choice.options.Get() == nil || choice.options.Get().Targets[choice.selected.Get()].Mode == model.BrowserTargetSystemDefault
 			})
 			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 				kit.DialogOutlineButton(v.T("commonCancel"), "", d.close)
@@ -156,8 +95,8 @@ func (v *page) binding(e *entry) {
 					save := func() {
 						d.Do("binding", func() error { return svc.BindAccountBrowserProfile(id, *target) }, func() { d.saved(d.T("browserToastBound")) })
 					}
-					if choice.options.Peek().bound {
-						v.Confirm(v.T("browserAccountActionSaveBind"), v.Mask(e.Profile.Email)+"\n"+choice.options.Peek().labels[choice.selected.Peek()], save)
+					if choice.options.Peek().Bound {
+						v.Confirm(v.T("browserAccountActionSaveBind"), v.Mask(e.Profile.Email)+"\n"+choice.options.Peek().Labels[choice.selected.Peek()], save)
 					} else {
 						save()
 					}

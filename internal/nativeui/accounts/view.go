@@ -11,8 +11,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/vault"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
 var (
@@ -50,8 +50,7 @@ type page struct {
 	ordered               *ui.Signal[[]*entry]
 	dialog                *ui.Signal[*sheet]
 	jobs                  *ui.Signal[*jobStatus]
-	vaultBook             func() *service.PasswordBook
-	vaultClip             vaultClipboard
+	vaultHost             *vault.PreviewHost
 }
 
 type activityKey struct{ account, family string }
@@ -112,8 +111,8 @@ func (v *page) mount() {
 	})
 	v.render()
 	const changes = "desktop_refresh account_list_updated account_quota_updated host_status_changed host_active_emails_changed config_updated oauth_completed_event"
-	p.On(changes, v.loadAccounts)
-	p.On(changes+" quota_refresh_state account_pool_serving_changed", v.runtime)
+	p.On(changes, v.reload)
+	p.On("quota_refresh_state account_pool_serving_changed", v.runtime)
 	p.On("account_wake_progress claude_screening_progress", v.loadJobs)
 	p.OnSessions(v.sessions)
 	v.reload()
@@ -163,7 +162,7 @@ func newPage(p *kit.Page) *page {
 		tab:         ui.NewSignal(0), query: ui.NewSignal(""), group: ui.NewSignal(allTiers),
 		tag: ui.NewSignal(""), by: ui.NewSignal(priority), untagged: ui.NewSignal(false), desc: ui.NewSignal(true),
 		prefs: ui.NewSignal(cardPreferences(p.Prefs.CardViewConfig)), ordered: ui.NewSignalFunc([]*entry(nil), slices.Equal[[]*entry]),
-		dialog: ui.NewSignal[*sheet](nil), jobs: ui.NewSignal(&jobStatus{}),
+		dialog: ui.NewSignal[*sheet](nil), jobs: ui.NewSignal(&jobStatus{}), vaultHost: vault.NewPreviewHost(),
 	}
 	minute := ui.NewMemo(func() int64 { return v.clock.Get() / 60 })
 	v.visible = ui.NewMemoFunc(func() []*entry {
@@ -197,6 +196,7 @@ func (v *page) render() {
 		v.results()
 	}, v.loadingCards)
 	v.dialogs()
+	v.vaultHost.Mount(v.Page)
 }
 
 func (v *page) dialogs() {

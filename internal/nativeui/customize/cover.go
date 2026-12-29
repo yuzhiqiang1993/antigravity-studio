@@ -10,6 +10,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/svgraster"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -87,7 +88,7 @@ func (g *gallery) showCover(box ui.Element, job *coverJob) {
 		var motion *kit.WallpaperMotion
 		g.Load("cover-motion/"+job.card.coverKey(), func() error {
 			_, raw := imageData(data)
-			motion = previewMotion(raw, 480, pixel)
+			motion = svgraster.PreviewMotion(raw, 480, pixel)
 			return nil
 		}, func(error) { job.motion.Set(motion) })
 	})

@@ -1,4 +1,4 @@
-package customize
+package svgraster
 
 import (
 	"bytes"

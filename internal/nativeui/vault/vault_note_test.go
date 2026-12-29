@@ -1,4 +1,4 @@
-package accounts
+package vault
 
 import (
 	"testing"
@@ -72,7 +72,7 @@ func TestVaultSharesStudioNote(t *testing.T) {
 	b.refreshAccounts()
 	tt.Advance(time.Second)
 	click(b.T("vaultNote") + " · " + email)
-	if b.clipboard.(*vaultTestClipboard).text != "current\nStudio note" {
+	if b.copier.clipboard.(*vaultTestClipboard).text != "current\nStudio note" {
 		t.Fatal("复制未使用 Studio 的完整备注")
 	}
 	b.query.Set(legacy.Note)

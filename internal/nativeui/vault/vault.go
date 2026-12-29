@@ -1,4 +1,4 @@
-package accounts
+package vault
 
 import (
 	"cmp"
@@ -55,26 +55,27 @@ func (b *vaultView) field(key string, value *ui.Signal[string], secret bool, hin
 }
 
 type vaultView struct {
-	*page
+	*kit.Page
 	book                         *service.PasswordBook
-	clipboard                    vaultClipboard
 	window                       *ui.Context
+	data                         *ui.Signal[*snapshot]
+	dialog                       *ui.Signal[*sheet]
+	copier                       secretCopier
 	entries                      *ui.Signal[[]service.PasswordEntry]
 	rows                         *ui.Memo[[]bookRow]
 	browserConfig                *ui.Signal[*model.ExternalBrowserConfig]
 	browserStates                *ui.Signal[*vaultBrowserSnapshot]
 	proxyLabels                  *ui.Signal[map[string]service.PasswordProxyLabel]
 	query, filter, issue         *ui.Signal[string]
-	copied                       *ui.Signal[string]
 	ready, busy, protected, mask *ui.Signal[bool]
 	seconds                      *ui.Signal[int64]
 	totalRows                    *ui.Memo[int]
-	clearCopy                    func()
 	cancelBrowserRefresh         func()
 	generation                   int
 }
 
-func Passwords(p *kit.Page) {
+// View 渲染独立的密码本全页视图。
+func View(p *kit.Page) {
 	b := newVault(p, mygo.Clipboard)
 	p.On("desktop_refresh account_list_updated config_updated external_control_action", func() {
 		if b.ready.Peek() {
@@ -85,26 +86,40 @@ func Passwords(p *kit.Page) {
 	b.mount()
 }
 
-func newVault(p *kit.Page, clipboard vaultClipboard) *vaultView {
+func newVault(p *kit.Page, clipboard Clipboard) *vaultView {
+	win := ui.Current()
 	return &vaultView{
-		page: newPage(p), book: service.DesktopPasswordBook(p.Svc), window: ui.Current(), clipboard: clipboard,
+		Page:          p,
+		book:          service.DesktopPasswordBook(p.Svc),
+		window:        win,
+		data:          ui.NewSignal[*snapshot](nil),
+		dialog:        ui.NewSignal[*sheet](nil),
+		copier:        newSecretCopier(p, win, clipboard),
 		entries:       ui.NewSignalFunc([]service.PasswordEntry(nil), nil),
 		browserConfig: ui.NewSignal[*model.ExternalBrowserConfig](nil),
 		browserStates: ui.NewSignal[*vaultBrowserSnapshot](nil),
 		proxyLabels:   ui.NewSignalFunc(map[string]service.PasswordProxyLabel(nil), maps.Equal),
-		copied:        ui.NewSignal(""),
-		query:         ui.NewSignal(""), filter: ui.NewSignal(""), issue: ui.NewSignal(""), busy: ui.NewSignal(false), ready: ui.NewSignal(false), protected: ui.NewSignal(false), mask: ui.NewSignal(p.Private),
+		query:         ui.NewSignal(""), filter: ui.NewSignal(""), issue: ui.NewSignal(""),
+		busy: ui.NewSignal(false), ready: ui.NewSignal(false), protected: ui.NewSignal(false), mask: ui.NewSignal(p.Private),
 	}
+}
+
+func (b *vaultView) openDialog(opts sheetOptions, build func(*sheet)) {
+	openSheet(b.Page, b.dialog, opts, build)
+}
+
+func (b *vaultView) dialogs() {
+	mountSheetDialog(b.Page, b.dialog)
+}
+
+func (b *vaultView) countdown(seconds int64) string {
+	return kit.FormatCountdown(b.Page, seconds)
 }
 
 func (b *vaultView) refreshAccounts() {
 	cfg := b.Svc.GetConfig().ExternalBrowser
 	b.browserConfig.Set(&cfg)
-	d := &snapshot{}
-	for _, a := range b.Svc.GetAccounts() {
-		d.accounts = append(d.accounts, &entry{AccountInfo: a})
-	}
-	b.data.Set(d)
+	b.data.Set(&snapshot{accounts: b.Svc.GetAccounts()})
 }
 
 func (b *vaultView) mount() {

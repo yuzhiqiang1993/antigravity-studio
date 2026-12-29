@@ -1,6 +1,6 @@
 //go:build !darwin
 
-package customize
+package svgraster
 
 import "image"
 

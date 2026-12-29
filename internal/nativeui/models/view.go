@@ -59,7 +59,23 @@ type screen struct {
 }
 
 func View(p *kit.Page) {
-	v := newScreen(p)
+	newScreen(p).attach()
+}
+
+func (v *screen) attach() {
+	p := v.Page
+	p.RebindPrivacy = func(next *kit.Page) {
+		n := newScreen(next)
+		n.data.Set(v.data.Peek())
+		n.tab.Set(v.tab.Peek())
+		n.syncError.Set(v.syncError.Peek())
+		n.latency.Set(v.latency.Peek())
+		if !next.Private {
+			n.query.Set(v.query.Peek())
+			n.searching.Set(v.searching.Peek())
+		}
+		n.attach()
+	}
 	v.mount()
 	p.On("desktop_refresh config_updated model_catalog_updated account_list_updated account_quota_updated host_status_changed host_active_emails_changed upstream_health_changed", v.reload)
 	v.reload()
@@ -89,23 +105,29 @@ func (v *screen) mount() {
 			return strconv.Itoa(total)
 		}).Style(activeBadge, s.Radius(99), s.Padding(2, 8), s.Font("monospace"), s.FontSize(12), s.FontWeight(s.Bold))
 	}, nil)
-	ui.DynamicOn(v.data.Get, func(d *snapshot) {
-		if d == nil {
-			v.skeleton()
-			return
-		}
-		v.toolbar(d)
-		motion := kit.TabMotion(func() int { return d.tabIndex(v.tab.Get()) })
+	ui.Show(func() bool { return v.data.Get() != nil }, func() {
+		v.toolbar()
+		motion := kit.TabMotion(func() int {
+			d := v.data.Get()
+			if d == nil {
+				return 0
+			}
+			return d.tabIndex(v.tab.Get())
+		})
 		ui.Column().Style(fill, s.MinHeight(0), s.Gap(12), s.Padding(0, 4, 0, 0), motion).Children(func() {
-			ui.DynamicOn(v.tab.Get, func(id string) {
-				if provider := d.provider(id); provider != nil {
+			ui.Dynamic(func() {
+				d := v.data.Get()
+				if d == nil {
+					return
+				}
+				if provider := d.provider(v.tab.Get()); provider != nil {
 					v.providerView(d, *provider)
 				} else {
 					v.officialView(d)
 				}
 			})
 		})
-	})
+	}, v.skeleton)
 }
 
 func (d *snapshot) tabIndex(id string) int {
@@ -174,15 +196,26 @@ func byProvider(bindings []model.ProviderModelBinding) map[string][]model.Provid
 	return out
 }
 
-func (v *screen) toolbar(d *snapshot) {
-	ids := []string{""}
-	names := []string{v.T("modelsOfficialGroup")}
-	counts := []int{len(d.groups)}
-	for _, p := range d.providers {
-		ids = append(ids, p.ID)
-		names = append(names, v.providerName(p))
-		counts = append(counts, len(d.bindings[p.ID]))
+type providerTabItem struct {
+	id    string
+	name  string
+	count int
+}
+
+func (v *screen) tabItems(d *snapshot) []providerTabItem {
+	if d == nil {
+		return nil
 	}
+	items := make([]providerTabItem, 0, 1+len(d.providers))
+	items = append(items, providerTabItem{id: "", name: v.T("modelsOfficialGroup"), count: len(d.groups)})
+	for _, p := range d.providers {
+		items = append(items, providerTabItem{id: p.ID, name: v.providerName(p), count: len(d.bindings[p.ID])})
+	}
+	return items
+}
+
+func (v *screen) toolbar() {
+	tabs := ui.NewMemoFunc(func() []providerTabItem { return v.tabItems(v.data.Get()) }, slices.Equal)
 	choose := func() {
 		v.query.Set("")
 		if v.tab.Peek() == "" {
@@ -191,35 +224,22 @@ func (v *screen) toolbar(d *snapshot) {
 	}
 	row := ui.Row().Style(line, s.NoShrink(true), s.Gap(16), s.Margin(2, 0, 2, 0))
 	width := v.BodySize(row)
+	compact := ui.NewMemo(func() bool {
+		items := tabs.Get()
+		available := width.Get().Width - 174
+		if v.searching.Get() {
+			available -= 192
+		}
+		runes := 0
+		for _, item := range items {
+			runes += len([]rune(item.name))
+		}
+		return float32(82*len(items)+runes*10) > available
+	})
 	row.Children(func() {
 		ui.Row().Style(line, fill, s.Gap(6)).Children(func() {
-			ui.DynamicOn(func() bool {
-				available := width.Get().Width - 174
-				if v.searching.Get() {
-					available -= 192
-				}
-				return float32(82*len(ids)+len([]rune(strings.Join(names, "")))*10) > available
-			}, func(compact bool) {
-				if compact {
-					kit.DialogSelect(v.tab, ids, func(id string) string { i := d.tabIndex(id); return withCount(names[i], counts[i]) }).Style(fill,
-						s.Height(36)).Label(v.T("activityFilterProvider")).OnChange(choose)
-					return
-				}
-				index := ui.NewSignal(d.tabIndex(v.tab.Peek()))
-				ui.Watch(v.tab.Get, func(id, _ string) { index.Set(d.tabIndex(id)) })
-				bar := kit.Segmented(index, names...)
-				bar.Style(fill, s.Height(36), s.Radius(12), s.Padding(4), s.FontSize(12)).Label(v.T("activityFilterProvider")).OnChange(func() { v.tab.Set(ids[index.Peek()]); choose() })
-				for i, name := range names {
-					bar.Choice(i).Label(withCount(name, counts[i])).Style(s.Gap(8), s.Padding(0, 12), s.MaxWidth(250)).Children(func() {
-						if i == 0 {
-							kit.Icon("sparkles", 14).Style(s.Order(-1))
-						} else {
-							kit.Icon("server", 14).Style(s.Order(-1))
-						}
-						ui.Text(strconv.Itoa(counts[i])).Style(s.FontSize(10), s.Font("monospace"), s.FontWeight(s.Semibold),
-							s.Padding(1, 6), s.Radius(99), s.Margin(0, 0, 0, 4), s.When(func() bool { return index.Get() == i }, s.Background(s.Palette.Accent.Alpha(.12))), feedback)
-					})
-				}
+			ui.Dynamic(func() {
+				v.renderProviderTabs(tabs.Get(), compact.Get(), choose)
 			})
 			ui.DynamicOn(v.searching.Get, func(open bool) {
 				if open {
@@ -239,9 +259,52 @@ func (v *screen) toolbar(d *snapshot) {
 				}
 				v.AIAssistButton(id)
 			})
-			action("plus", label, func() { v.openEditor(d, nil) }).Label("+  "+label).Style(primary, s.Height(34), s.Padding(0, 14), s.Hover(s.Opacity(.9)))
+			action("plus", label, func() {
+				if d := v.data.Peek(); d != nil {
+					v.openEditor(d, nil)
+				}
+			}).Label("+  "+label).Style(primary, s.Height(34), s.Padding(0, 14), s.Hover(s.Opacity(.9)))
 		})
 	})
+}
+
+func (v *screen) renderProviderTabs(items []providerTabItem, compact bool, choose func()) {
+	if len(items) == 0 {
+		return
+	}
+	ids := make([]string, len(items))
+	names := make([]string, len(items))
+	for i, item := range items {
+		ids[i], names[i] = item.id, item.name
+	}
+	indexOf := func(id string) int {
+		if i := slices.Index(ids, id); i >= 0 {
+			return i
+		}
+		return 0
+	}
+	if compact {
+		kit.DialogSelect(v.tab, ids, func(id string) string {
+			item := items[indexOf(id)]
+			return withCount(item.name, item.count)
+		}).Style(fill, s.Height(36)).Label(v.T("activityFilterProvider")).OnChange(choose)
+		return
+	}
+	index := ui.NewSignal(indexOf(v.tab.Peek()))
+	ui.Watch(v.tab.Get, func(id, _ string) { index.Set(indexOf(id)) })
+	bar := kit.Segmented(index, names...)
+	bar.Style(fill, s.Height(36), s.Radius(12), s.Padding(4), s.FontSize(12)).Label(v.T("activityFilterProvider")).OnChange(func() { v.tab.Set(ids[index.Peek()]); choose() })
+	for i, item := range items {
+		bar.Choice(i).Label(withCount(item.name, item.count)).Style(s.Gap(8), s.Padding(0, 12), s.MaxWidth(250)).Children(func() {
+			if i == 0 {
+				kit.Icon("sparkles", 14).Style(s.Order(-1))
+			} else {
+				kit.Icon("server", 14).Style(s.Order(-1))
+			}
+			ui.Text(strconv.Itoa(item.count)).Style(s.FontSize(10), s.Font("monospace"), s.FontWeight(s.Semibold),
+				s.Padding(1, 6), s.Radius(99), s.Margin(0, 0, 0, 4), s.When(func() bool { return index.Get() == i }, s.Background(s.Palette.Accent.Alpha(.12))), feedback)
+		})
+	}
 }
 
 func withCount(title string, n int) string { return title + "  " + strconv.Itoa(n) }

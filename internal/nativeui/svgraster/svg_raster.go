@@ -1,4 +1,4 @@
-package customize
+package svgraster
 
 import (
 	"bytes"
@@ -52,9 +52,9 @@ type svgParseResult struct {
 	sprites      map[int]spriteMotion
 }
 
-// renderSVGWithRasterImages 将含内嵌位图 <image>（PNG/JPEG/WebP/AVIF）的 SVG 按文档层叠顺序合成为位图。
-func renderSVGWithRasterImages(raw []byte, maxSide int, pixel bool) (*ui.Bitmap, bool) {
-	dst, pixelated, ok := compositeSVGRasterImage(raw, maxSide, pixel)
+// RenderWithRasterImages 将含内嵌位图 <image>（PNG/JPEG/WebP/AVIF）的 SVG 按文档层叠顺序合成为位图。
+func RenderWithRasterImages(raw []byte, maxSide int, pixel bool) (*ui.Bitmap, bool) {
+	dst, pixelated, ok := CompositeImage(raw, maxSide, pixel)
 	if !ok {
 		return nil, false
 	}
@@ -65,7 +65,8 @@ func renderSVGWithRasterImages(raw []byte, maxSide int, pixel bool) (*ui.Bitmap,
 	return bm, true
 }
 
-func compositeSVGRasterImage(raw []byte, maxSide int, pixel bool) (*image.RGBA, bool, bool) {
+// CompositeImage 将含内嵌位图 <image> 的 SVG 栅格合成为 RGBA 位图，供预览与测试复用。
+func CompositeImage(raw []byte, maxSide int, pixel bool) (*image.RGBA, bool, bool) {
 	if !hasEmbeddedRasterImage(raw) || maxSide < 16 {
 		return nil, false, false
 	}

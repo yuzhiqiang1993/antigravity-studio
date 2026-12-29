@@ -85,6 +85,29 @@ func FormatDurationWithCompact(lang string, ms int64) string {
 	return raw + " (" + FormatCompactDuration(lang, ms) + ")"
 }
 
+// FormatCountdown 将剩余秒数格式化为简洁的本地化倒计时文本（天/时/分/<1分）。
+func FormatCountdown(p *Page, seconds int64) string {
+	minutes := seconds / 60
+	switch {
+	case minutes >= 1440:
+		key := "formatCountdownDaysHours"
+		if minutes/60%24 == 0 {
+			key = "formatCountdownDays"
+		}
+		return p.T(key, "days", strconv.FormatInt(minutes/1440, 10), "hours", strconv.FormatInt(minutes/60%24, 10))
+	case minutes >= 60:
+		key := "formatCountdownHoursMinutes"
+		if minutes%60 == 0 {
+			key = "formatCountdownHours"
+		}
+		return p.T(key, "hours", strconv.FormatInt(minutes/60, 10), "minutes", strconv.FormatInt(minutes%60, 10))
+	case minutes > 0:
+		return p.T("formatCountdownMinutes", "minutes", strconv.FormatInt(minutes, 10))
+	default:
+		return p.T("formatCountdownLessThanMinute")
+	}
+}
+
 func formatFixedSeconds(lang string, sec float64) string {
 	return i18n.FormatNumber(lang, sec, i18n.NumberOptions{
 		MinFractionDigits: 2,

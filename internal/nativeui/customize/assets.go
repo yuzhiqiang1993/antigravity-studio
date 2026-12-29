@@ -12,6 +12,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/svgraster"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -54,10 +55,10 @@ func decodePreview(data string, maxSide int, pixel, animate bool) artwork {
 		if len(raw) > 512<<10 {
 			return artwork{}
 		}
-		if composite, ok := renderSVGWithRasterImages(raw, maxSide, pixel); ok {
+		if composite, ok := svgraster.RenderWithRasterImages(raw, maxSide, pixel); ok {
 			art := artwork{source: composite}
 			if animate && bytes.Contains(raw, []byte("@keyframes")) {
-				art.motion = previewMotion(raw, min(maxSide, 1080), pixel)
+				art.motion = svgraster.PreviewMotion(raw, min(maxSide, 1080), pixel)
 				art.unsupported = []string{"@keyframes"}
 			}
 			return art
@@ -71,7 +72,7 @@ func decodePreview(data string, maxSide int, pixel, animate bool) artwork {
 		}
 		art := artwork{source: svg, unsupported: svg.Unsupported()}
 		if animate && bytes.Contains(raw, []byte("@keyframes")) {
-			art.motion = previewMotion(raw, min(1080, maxSide), pixel)
+			art.motion = svgraster.PreviewMotion(raw, min(1080, maxSide), pixel)
 			if art.motion != nil {
 				art.unsupported = slices.DeleteFunc(slices.Clone(art.unsupported), func(name string) bool {
 					return name == "@keyframes" || strings.Join(strings.Fields(name), "") == "@media(prefers-reduced-motion:reduce)"
