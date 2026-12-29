@@ -228,6 +228,7 @@
     poolActiveBadge: "Ativo",
     poolOffBadge: "Desativado",
     poolReserve: "Reserva de {n}% por conta",
+    poolReserveWindows: "Reserva 5h {five}% · sem. {weekly}%",
     poolOffFoot: "Reserva não descontada · Referência",
     poolFootCombined: "1 Pro = 100% · Por grupo",
     poolOff: "Roteamento desativado · Referência",

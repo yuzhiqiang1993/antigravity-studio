@@ -228,6 +228,7 @@
     poolActiveBadge: "활성",
     poolOffBadge: "중지됨",
     poolReserve: "계정당 {n}% 확보",
+    poolReserveWindows: "확보 5h {five}% · 주 {weekly}%",
     poolOffFoot: "예비분 미차감 · 참고용",
     poolFootCombined: "1 Pro = 100% · 풀별 집계",
     poolOff: "라우팅 중지됨 · 참고용",

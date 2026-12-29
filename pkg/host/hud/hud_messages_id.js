@@ -228,6 +228,7 @@
     poolActiveBadge: "Aktif",
     poolOffBadge: "Nonaktif",
     poolReserve: "Cadangan {n}% per akun",
+    poolReserveWindows: "Cadangan 5j {five}% · minggu {weekly}%",
     poolOffFoot: "Cadangan belum dikurangi · Acuan saja",
     poolFootCombined: "1 Pro = 100% · Per grup",
     poolOff: "Perutean nonaktif · Acuan saja",

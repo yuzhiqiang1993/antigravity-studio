@@ -85,7 +85,7 @@ func (p *AccountPool) DiagnosePreflight(family, modelID string) PreflightDiagnos
 		return diag
 	}
 	quotaFamily := ResolveQuotaFamily(routingID)
-	minPercent := model.EffectiveCandidateMinPercent(cfg.CandidateMinPercent)
+	thresholds := cfg.QuotaThresholds()
 	effectiveStrategy := effectivePoolStrategy(cfg, p.GetStrategy())
 	allowRelaxed := strategyAllowsRelaxed(effectiveStrategy)
 
@@ -93,7 +93,7 @@ func (p *AccountPool) DiagnosePreflight(family, modelID string) PreflightDiagnos
 		Identities: p.identities,
 		ModelID:    modelID, RoutingModelID: routingID, QuotaFamily: quotaFamily,
 		ExcludedMap: excludedMap, PoolQuotas: quotas, Tracker: p.cooldownTracker,
-		Breaker: p.circuitBreaker, MinPercent: minPercent, NowSec: time.Now().Unix(),
+		Breaker: p.circuitBreaker, Thresholds: thresholds, NowSec: time.Now().Unix(),
 		StrictWeeklySelection: !allowRelaxed,
 	}
 
@@ -118,7 +118,7 @@ func (p *AccountPool) DiagnosePreflight(family, modelID string) PreflightDiagnos
 	case model.PreflightNoAccountReasonAllCircuitBroken:
 		diag.BreakerTransportInduced = p.allBlockedBreakersFromTransport(supported, quotaFamily)
 	case model.PreflightNoAccountReasonAllBelowThreshold:
-		diag.BelowThresholdScope = classifyBelowThresholdScope(results, quotaFamily, minPercent)
+		diag.BelowThresholdScope = classifyBelowThresholdScope(results, quotaFamily, thresholds)
 	}
 	return diag
 }
@@ -175,7 +175,7 @@ func (p *AccountPool) classifyPreflightRejections(supported []model.AccountInfo,
 			continue
 		}
 		hasSupported = true
-		below := IsAccountBelowThreshold(snap, opts.QuotaFamily, opts.MinPercent)
+		below := IsAccountBelowThreshold(snap, opts.QuotaFamily, opts.Thresholds)
 		allBelowThreshold = allBelowThreshold && below
 		if res.Rejection != AdmissionRejectedRoutingBlock {
 			continue
@@ -222,8 +222,7 @@ func (p *AccountPool) classifyPreflightRejections(supported []model.AccountInfo,
 	}
 }
 
-func classifyBelowThresholdScope(results []AdmissionResult, family string, thresholdPercent int) LowQuotaScope {
-	minimum := candidateMinFraction(thresholdPercent)
+func classifyBelowThresholdScope(results []AdmissionResult, family string, thresholds model.QuotaThresholds) LowQuotaScope {
 	checked := 0
 	anyFiveHour, anyWeekly := false, false
 	allFiveHour, allWeekly := true, true
@@ -235,13 +234,13 @@ func classifyBelowThresholdScope(results []AdmissionResult, family string, thres
 		}
 		fiveHourLow := false
 		for _, q := range FamilyFiveHourQuotas(res.Snapshot, family) {
-			if !quotaAboveFraction(q, minimum) {
+			if !quotaAboveFraction(q, candidateMinFraction(thresholds.FiveHour)) {
 				fiveHourLow = true
 				break
 			}
 		}
 		weekly := FamilyWeeklyQuota(res.Snapshot, family)
-		weeklyLow := weekly != nil && !quotaAboveFraction(*weekly, minimum)
+		weeklyLow := weekly != nil && !quotaAboveFraction(*weekly, candidateMinFraction(thresholds.Weekly))
 		if !fiveHourLow && !weeklyLow {
 			continue
 		}

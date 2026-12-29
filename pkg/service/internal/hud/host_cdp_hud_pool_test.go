@@ -2,6 +2,7 @@ package hud
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,48 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
+
+func TestHUDPoolQuotaUsesEachWindowThreshold(t *testing.T) {
+	accounts := []model.AccountInfo{{ID: "pro", Tokens: model.OAuthTokens{RefreshToken: "fixture"}}}
+	for _, tc := range []struct {
+		name                  string
+		five, week            float64
+		enabled               bool
+		fiveThreshold         int
+		fiveLeft, weekLeft    float64
+		fiveCapacity, weekCap float64
+		available             int
+	}{
+		{"separate reserves", .12, .08, true, 10, 2, 6, 90, 98, 1},
+		{"weekly equality locks both", .12, .02, true, 10, 0, 0, 90, 98, 0},
+		{"five hour equality retains weekly", .10, .08, true, 10, 0, 6, 90, 98, 0},
+		{"paused keeps raw balances", .12, .08, false, 10, 12, 8, 100, 100, 1},
+		{"full reserve", 1, .08, true, 100, 0, 6, 0, 98, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &model.AppConfig{AccountPoolRelayConfig: model.AccountPoolRelayConfig{
+				Enabled: tc.enabled, CandidateMinPercent: 5, FiveHourMinPercent: tc.fiveThreshold, WeeklyMinPercent: 2,
+			}}
+			quotas := map[string]model.AccountQuotaSnapshot{"pro": {Tier: model.TierPro, Groups: []model.QuotaGroup{{Family: "gemini", Buckets: []model.ModelQuotaInfo{
+				{Window: model.QuotaWindowFiveHour, RemainingFraction: tc.five},
+				{Window: model.QuotaWindowWeekly, RemainingFraction: tc.week},
+			}}}}}
+			summary := SummarizeHUDPool(accounts, quotas, cfg, "gemini")
+			wantFive, wantWeek := tc.fiveThreshold, 2
+			if !tc.enabled {
+				wantFive, wantWeek = 0, 0
+			}
+			if summary.FiveHourThreshold != wantFive || summary.WeeklyThreshold != wantWeek {
+				t.Fatalf("threshold summary = %d/%d, want %d/%d", summary.FiveHourThreshold, summary.WeeklyThreshold, wantFive, wantWeek)
+			}
+			got := summary.Families[0]
+			if got.Available != tc.available || math.Abs(got.FiveHour.Remaining-tc.fiveLeft) > 1e-9 ||
+				math.Abs(got.Weekly.Remaining-tc.weekLeft) > 1e-9 || got.FiveHour.Capacity != tc.fiveCapacity || got.Weekly.Capacity != tc.weekCap {
+				t.Fatalf("incorrect reserves: available=%d, 5h=%+v weekly=%+v", got.Available, got.FiveHour, got.Weekly)
+			}
+		})
+	}
+}
 
 func TestHUDPoolQuotaUsesNetWeightedWindows(t *testing.T) {
 	cfg := &model.AppConfig{AccountPoolRelayConfig: model.AccountPoolRelayConfig{

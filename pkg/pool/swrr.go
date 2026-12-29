@@ -24,18 +24,18 @@ const (
 //   - 仅当周临期或 5h 临期且 5h 分 >= 35 时启用加权：boost = 1 + clamp(综合分/80, 0, 1.5)
 //   - 有效权重 = max(1, round(boost * EWMA 健康分 * 10))
 type SWRRAccountSelector struct {
-	mu               sync.Mutex
-	currentWeights   map[string]int
-	telemetry        *AccountTelemetryTracker
-	sticky           *StickySessionAccountSelector
-	thresholdPercent int
+	mu             sync.Mutex
+	currentWeights map[string]int
+	telemetry      *AccountTelemetryTracker
+	sticky         *StickySessionAccountSelector
+	thresholds     model.QuotaThresholds
 }
 
 func NewSWRRAccountSelector(telemetry *AccountTelemetryTracker, sticky ...*StickySessionAccountSelector) *SWRRAccountSelector {
 	s := &SWRRAccountSelector{
-		currentWeights:   make(map[string]int),
-		telemetry:        telemetry,
-		thresholdPercent: model.DefaultCandidateMinPercent,
+		currentWeights: make(map[string]int),
+		telemetry:      telemetry,
+		thresholds:     (model.AccountPoolRelayConfig{}).QuotaThresholds(),
 	}
 	if len(sticky) > 0 {
 		s.sticky = sticky[0]
@@ -49,16 +49,15 @@ func (s *SWRRAccountSelector) Clear() {
 	s.currentWeights = make(map[string]int)
 }
 
-// storeSelectorThreshold 写入配额准入阈值。小于等于 0 时使用默认 5%。
-func storeSelectorThreshold(mu *sync.Mutex, dst *int, thresholdPercent int) {
-	thresholdPercent = model.EffectiveCandidateMinPercent(thresholdPercent)
+// storeSelectorThresholds 同时更新两个窗口的配额准入阈值。
+func storeSelectorThresholds(mu *sync.Mutex, dst *model.QuotaThresholds, thresholds model.QuotaThresholds) {
 	mu.Lock()
-	*dst = thresholdPercent
+	*dst = thresholds
 	mu.Unlock()
 }
 
-func (s *SWRRAccountSelector) SetThresholdPercent(thresholdPercent int) {
-	storeSelectorThreshold(&s.mu, &s.thresholdPercent, thresholdPercent)
+func (s *SWRRAccountSelector) SetQuotaThresholds(thresholds model.QuotaThresholds) {
+	storeSelectorThresholds(&s.mu, &s.thresholds, thresholds)
 }
 
 func (s *SWRRAccountSelector) Strategy() model.AccountSelectionStrategy {
@@ -83,7 +82,7 @@ func swrrUrgency(
 	acc model.AccountInfo,
 	quotas map[string]model.AccountQuotaSnapshot,
 	family string,
-	thresholdPercent int,
+	thresholds model.QuotaThresholds,
 	nowSec int64,
 	minFiveHourScore float64,
 ) (score float64, urgent bool) {
@@ -92,12 +91,12 @@ func swrrUrgency(
 		return 0, false
 	}
 	weekly, fiveHour := lowestWeeklyBucket(&snap, family), lowestFiveHourBucket(&snap, family)
-	if quotaWindowsLow(weekly, fiveHour, thresholdPercent) {
+	if quotaWindowsLow(weekly, fiveHour, thresholds) {
 		return 0, false
 	}
 
-	weeklyUrgent := quotaWindowUrgent(weekly, thresholdPercent, nowSec, weeklyUrgentWindowSeconds)
-	if !weeklyUrgent && !quotaWindowUrgent(fiveHour, thresholdPercent, nowSec, fiveHourUrgentWindowSeconds) {
+	weeklyUrgent := quotaWindowUrgent(weekly, thresholds.Weekly, nowSec, weeklyUrgentWindowSeconds)
+	if !weeklyUrgent && !quotaWindowUrgent(fiveHour, thresholds.FiveHour, nowSec, fiveHourUrgentWindowSeconds) {
 		return 0, false
 	}
 	fiveHourScore, combinedScore := windowUrgencyScores(weekly, fiveHour, nowSec)
@@ -108,13 +107,13 @@ func (s *SWRRAccountSelector) computeEffectiveWeights(
 	accounts []model.AccountInfo,
 	quotas map[string]model.AccountQuotaSnapshot,
 	family string,
-	thresholdPercent int,
+	thresholds model.QuotaThresholds,
 ) map[string]int {
 	nowSec := time.Now().Unix()
 	weights := make(map[string]int, len(accounts))
 
 	for _, acc := range accounts {
-		combinedScore, urgent := swrrUrgency(acc, quotas, family, thresholdPercent, nowSec, swrrInitialFiveHourScore)
+		combinedScore, urgent := swrrUrgency(acc, quotas, family, thresholds, nowSec, swrrInitialFiveHourScore)
 		urgencyBoost := 1.0
 		if urgent {
 			urgencyBoost = 1.0 + clamp(combinedScore/80.0, 0.0, 1.5)
@@ -131,10 +130,10 @@ func (s *SWRRAccountSelector) computeEffectiveWeights(
 	return weights
 }
 
-func (s *SWRRAccountSelector) getThresholdPercent() int {
+func (s *SWRRAccountSelector) getQuotaThresholds() model.QuotaThresholds {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.thresholdPercent
+	return s.thresholds
 }
 
 // step 执行一次 NGINX SWRR 步进，返回本轮选中的账号。
@@ -178,7 +177,7 @@ func (s *SWRRAccountSelector) SelectAccount(
 	}
 
 	family := ResolveQuotaFamily(dCtx.ModelID)
-	threshold := s.getThresholdPercent()
+	threshold := s.getQuotaThresholds()
 	weights := s.computeEffectiveWeights(accounts, quotas, family, threshold)
 	chosen := s.step(accounts, weights, family)
 
@@ -217,7 +216,7 @@ func (s *SWRRAccountSelector) SelectNextAfterFailure(
 	}
 
 	family := ResolveQuotaFamily(dCtx.ModelID)
-	threshold := s.getThresholdPercent()
+	threshold := s.getQuotaThresholds()
 	nowSec := time.Now().Unix()
 
 	// 失败重选时按效用排序，并对临期最优账号施加 2x 权重。

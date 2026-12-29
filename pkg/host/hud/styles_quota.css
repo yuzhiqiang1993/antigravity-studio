@@ -214,7 +214,9 @@
 .agy-studio-hud-qp-title-wrap{ display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 .agy-studio-hud-qp-title{ font-size: 11.5px; font-weight: 600; color: var(--hud-fg-strong); }
 .agy-studio-hud-qp-status,
-.agy-studio-hud-qp-reserve{ font-size: 10px; font-weight: 450; color: var(--hud-muted); white-space: nowrap; }
+.agy-studio-hud-qp-reserve{ font-size: 10px; font-weight: 450; color: var(--hud-muted); }
+.agy-studio-hud-qp-status{ white-space: nowrap; }
+.agy-studio-hud-qp-reserve{ text-align: right; }
 .agy-studio-hud-qp-pools{ gap: 7px; }
 .agy-studio-hud-qp-pools .agy-studio-hud-quota-pool:not(.is-hidden) ~ .agy-studio-hud-quota-pool:not(.is-hidden){
   padding-top: 0;

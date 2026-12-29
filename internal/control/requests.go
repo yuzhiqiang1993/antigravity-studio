@@ -37,16 +37,7 @@ type codeRequest struct {
 	Input string `json:"input"`
 }
 
-type poolRequest struct {
-	Exclude                  []string  `json:"exclude,omitempty"`
-	Include                  []string  `json:"include,omitempty"`
-	Enabled                  *bool     `json:"enabled,omitempty"`
-	Strategy                 *string   `json:"strategy,omitempty"`
-	CandidateMinPercent      *int      `json:"candidate_min_percent,omitempty"`
-	RateLimitCooldownSeconds *int      `json:"rate_limit_cooldown_seconds,omitempty"`
-	ExcludedAccountIDs       *[]string `json:"excluded_account_ids,omitempty"`
-	ReplaceExcluded          bool      `json:"replace_excluded,omitempty"`
-}
+type poolRequest = service.ControlRelayConfigInput
 
 type deleteAccountRequest struct {
 	Target  string `json:"target"`

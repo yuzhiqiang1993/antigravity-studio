@@ -56,7 +56,8 @@ Title generation, the safety review, context compression, prompt rewrite, and su
 
 ## Threshold, cooldown, and who is in the pool
 
-- **Switch threshold, 5% by default.** The **Threshold** menu in the top bar offers 1%, 3%, 5%, 10%, 15%, and 20%. For 2%, open **Configure**. The check uses the real fraction upstream returned. Landing exactly on the threshold does not count as clearing it. Few accounts, and you want to use more of them: 3%. You want something left for use by hand: 10% or higher.
+- **Switch thresholds default to 5% for both windows.** Open **Configure** to set the 5-hour and weekly thresholds separately. With thresholds of 10% and 2%, balances of 12% and 8% qualify. A 5-hour balance of exactly 10% falls short. Studio checks the actual fractions returned by the provider. If the account only reports a weekly quota, only that window is checked.
+- **Use one threshold for both windows.** Choose a percentage from the **Threshold** menu on the accounts page. If you previously set a single threshold, both windows keep that value after the upgrade.
 - **429 cooldown, 60 seconds by default.** The choices are 15, 30, 60, 120, and 300 seconds. A 429 is a short rate limit, not an empty quota. There is also a shorter and a longer path. If the snapshot says that pool is still healthy (over 5%), a 429 cooldown is cut to at most 15 seconds. If that pool already has a window exhausted and a reset time, the cooldown runs until 5 seconds after the reset.
 - **Only some accounts in the pool.** **Configure · N accounts**, then check the ones you want. An expired sign-in, a suspended service, or a disabled account is gray and cannot be checked. **Select All / Deselect All** only affect the current filter. To let only accounts tagged "company" into the pool: **Deselect All**, filter to that tag, **Select All**, save.
 

@@ -31,7 +31,7 @@ type StickySessionAccountSelector struct {
 	evictMap              map[string]*list.Element
 	lruList               *list.List
 	capacity              int
-	thresholdPercent      int
+	thresholds            model.QuotaThresholds
 	parentSessionResolver func(string) string
 }
 
@@ -40,14 +40,14 @@ func NewStickySessionAccountSelector() *StickySessionAccountSelector {
 		evictMap:              make(map[string]*list.Element),
 		lruList:               list.New(),
 		capacity:              StickySessionMaxCapacity,
-		thresholdPercent:      model.DefaultCandidateMinPercent,
+		thresholds:            (model.AccountPoolRelayConfig{}).QuotaThresholds(),
 		parentSessionResolver: model.ParseParentSessionID,
 	}
 }
 
-// SetThresholdPercent 设置配额准入阈值，用于会话绑定时的账号效用排序。
-func (s *StickySessionAccountSelector) SetThresholdPercent(thresholdPercent int) {
-	storeSelectorThreshold(&s.mu, &s.thresholdPercent, thresholdPercent)
+// SetQuotaThresholds 设置配额准入阈值，用于会话绑定时的账号效用排序。
+func (s *StickySessionAccountSelector) SetQuotaThresholds(thresholds model.QuotaThresholds) {
+	storeSelectorThresholds(&s.mu, &s.thresholds, thresholds)
 }
 
 func (s *StickySessionAccountSelector) Strategy() model.AccountSelectionStrategy {
@@ -281,7 +281,7 @@ func (s *StickySessionAccountSelector) SelectAccount(
 	host := ResolveHostAccount(accounts, dCtx)
 
 	s.mu.Lock()
-	threshold := s.thresholdPercent
+	threshold := s.thresholds
 
 	// 辅助任务（标题生成 / 终端分类器）：只复用已有绑定，绝不占用新的会话账号。
 	if dCtx.IsAuxiliaryTask {

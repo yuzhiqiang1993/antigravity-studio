@@ -100,7 +100,11 @@ func (v *page) poolSummary(trigger ui.Element, open *ui.Signal[bool]) {
 				}
 				v.poolBreakdown(family, members)
 				for i, w := range []*model.ComposerHUDPoolWindow{family.FiveHour, family.Weekly} {
-					v.poolWindow(i, w, snap.pool.Threshold)
+					threshold := []int{snap.pool.FiveHourThreshold, snap.pool.WeeklyThreshold}[i]
+					if threshold == 0 {
+						threshold = snap.pool.Threshold
+					}
+					v.poolWindow(i, w, threshold)
 				}
 				v.poolMembers(members, index, open)
 			})

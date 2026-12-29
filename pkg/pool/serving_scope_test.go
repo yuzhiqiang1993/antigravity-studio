@@ -26,10 +26,10 @@ func TestOnlyWeeklyBucketStrictAdmission(t *testing.T) {
 	quotas := map[string]model.AccountQuotaSnapshot{acc.ID: snap}
 	now := time.Now().Unix()
 
-	if !IsEligibleForWeeklyResetSelection(&snap, "gemini", 5, now) {
+	if !IsEligibleForWeeklyResetSelection(&snap, "gemini", (model.AccountPoolRelayConfig{CandidateMinPercent: 5}).QuotaThresholds(), now) {
 		t.Fatal("weekly-only snapshot must satisfy strict admission")
 	}
-	if !isEligibleForHealthyRoutingPool(&snap, "gemini", 5, now) {
+	if !isEligibleForHealthyRoutingPool(&snap, "gemini", (model.AccountPoolRelayConfig{CandidateMinPercent: 5}).QuotaThresholds(), now) {
 		t.Fatal("weekly-only snapshot must satisfy healthy pool admission")
 	}
 	if !NewAccountPool(nil).passDirectModelRouting(&acc, "gemini", quotas) {
@@ -41,7 +41,7 @@ func TestOnlyWeeklyBucketStrictAdmission(t *testing.T) {
 // 5h 桶存在但低于阈值时，严格准入仍须拒绝。
 func TestOnlyWeeklyBucketKeepsFiveHourThreshold(t *testing.T) {
 	snap := relayTestQuota("account", "gemini", .8, .04)
-	if IsEligibleForWeeklyResetSelection(&snap, "gemini", 5, time.Now().Unix()) {
+	if IsEligibleForWeeklyResetSelection(&snap, "gemini", (model.AccountPoolRelayConfig{CandidateMinPercent: 5}).QuotaThresholds(), time.Now().Unix()) {
 		t.Fatal("five-hour bucket below threshold must still reject strict admission")
 	}
 }
@@ -64,13 +64,13 @@ func TestWeeklyBucketEnforcesThreshold(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			snap := relayTestQuota(acc.ID, "gemini", tc.weekly, .98)
-			if got := IsEligibleForWeeklyResetSelection(&snap, "gemini", tc.threshold, now); got != tc.eligible {
+			if got := IsEligibleForWeeklyResetSelection(&snap, "gemini", (model.AccountPoolRelayConfig{CandidateMinPercent: tc.threshold}).QuotaThresholds(), now); got != tc.eligible {
 				t.Fatalf("strict admission=%t, want %t", got, tc.eligible)
 			}
-			if got := isEligibleForHealthyRoutingPool(&snap, "gemini", tc.threshold, now); got != tc.eligible {
+			if got := isEligibleForHealthyRoutingPool(&snap, "gemini", (model.AccountPoolRelayConfig{CandidateMinPercent: tc.threshold}).QuotaThresholds(), now); got != tc.eligible {
 				t.Fatalf("healthy admission=%t, want %t", got, tc.eligible)
 			}
-			if got := IsNearDeath(acc, &snap, "gemini", tc.threshold); got == tc.eligible {
+			if got := IsNearDeath(acc, &snap, "gemini", (model.AccountPoolRelayConfig{CandidateMinPercent: tc.threshold}).QuotaThresholds()); got == tc.eligible {
 				t.Fatalf("nearDeath=%t, want %t", got, !tc.eligible)
 			}
 		})
@@ -119,7 +119,7 @@ func TestRelaxedTierPrefersBackupAndUsesRealFractions(t *testing.T) {
 	opts := AdmissionOptions{
 		ModelID: "gemini", RoutingModelID: "gemini", QuotaFamily: "gemini",
 		PoolQuotas: map[string]model.AccountQuotaSnapshot{host.ID: roundedSnap},
-		Tracker:    p.cooldownTracker, Breaker: p.circuitBreaker, MinPercent: 3, StrictWeeklySelection: true,
+		Tracker:    p.cooldownTracker, Breaker: p.circuitBreaker, Thresholds: model.QuotaThresholds{FiveHour: 3, Weekly: 3}, StrictWeeklySelection: true,
 	}
 	res := EvaluateAccountAdmission(host, opts)
 	if reason := p.classifyPreflightRejections([]model.AccountInfo{host}, []AdmissionResult{res}, opts); reason != model.PreflightNoAccountReasonAllRateLimited {

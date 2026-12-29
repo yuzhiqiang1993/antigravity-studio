@@ -298,8 +298,23 @@ func TestQuotaPoller_LowQuotaActiveAccountUsesShorterInterval(t *testing.T) {
 		snapshot       model.AccountQuotaSnapshot
 		activeInterval int
 		relayDisabled  bool
+		split          bool
 		wantActiveSec  int
 	}{
+		{
+			name: "weekly 14 percent is outside 2 percent threshold plus headroom",
+			snapshot: model.AccountQuotaSnapshot{AccountID: activeAcc.ID, Models: []model.ModelQuotaInfo{
+				{Window: model.QuotaWindowWeekly, RemainingFraction: 0.14},
+			}},
+			split: true, activeInterval: 60, wantActiveSec: 60,
+		},
+		{
+			name: "5h 18 percent is near its 10 percent threshold",
+			snapshot: model.AccountQuotaSnapshot{AccountID: activeAcc.ID, Models: []model.ModelQuotaInfo{
+				{Window: model.QuotaWindowFiveHour, RemainingFraction: 0.18},
+			}},
+			split: true, activeInterval: 60, wantActiveSec: 45,
+		},
 		{
 			name: "healthy 5h and weekly keep configured interval",
 			snapshot: model.AccountQuotaSnapshot{
@@ -411,6 +426,11 @@ func TestQuotaPoller_LowQuotaActiveAccountUsesShorterInterval(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := configStore.Update(func(cfg *model.AppConfig) error {
 				cfg.AccountPoolRelayConfig.Enabled = !tc.relayDisabled
+				if tc.split {
+					cfg.AccountPoolRelayConfig.SetQuotaThresholds(10, 2)
+				} else {
+					cfg.AccountPoolRelayConfig.SetQuotaThresholds(5, 5)
+				}
 				cfg.QuotaActiveIntervalSeconds = tc.activeInterval
 				return nil
 			}); err != nil {

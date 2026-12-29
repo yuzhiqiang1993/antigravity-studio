@@ -85,7 +85,9 @@ func SummarizeHUDPool(accounts []model.AccountInfo, quotas map[string]model.Acco
 		ActiveFamily: activeFamily,
 	}
 	if relay.Enabled {
-		result.Threshold = min(99, model.EffectiveCandidateMinPercent(relay.CandidateMinPercent))
+		result.Threshold = model.EffectiveCandidateMinPercent(relay.CandidateMinPercent)
+		thresholds := relay.QuotaThresholds()
+		result.FiveHourThreshold, result.WeeklyThreshold = thresholds.FiveHour, thresholds.Weekly
 	}
 	excluded := make(map[string]bool, len(relay.ExcludedAccountIDs))
 	for _, id := range relay.ExcludedAccountIDs {
@@ -112,10 +114,10 @@ func SummarizeHUDPool(accounts []model.AccountInfo, quotas map[string]model.Acco
 		}
 		weight := hudPoolWeight(&snap, acc.UltraTier)
 		filterDisabledHUDGroups(&snap)
-		addHUDPoolMember(&gemini, &snap, weight, float64(result.Threshold))
+		addHUDPoolMember(&gemini, &snap, weight, result.FiveHourThreshold, result.WeeklyThreshold)
 		if acc.ClaudeStatus != model.ProviderStatusRestricted && hasClaudeQuotaEvidence(&snap) {
 			claude.Members++
-			addHUDPoolMember(&claude, &snap, weight, float64(result.Threshold))
+			addHUDPoolMember(&claude, &snap, weight, result.FiveHourThreshold, result.WeeklyThreshold)
 		}
 	}
 	for _, family := range []model.ComposerHUDPoolFamily{gemini, claude} {
@@ -155,9 +157,9 @@ func filterDisabledHUDGroups(snap *model.AccountQuotaSnapshot) {
 	}
 }
 
-func addHUDPoolMember(family *model.ComposerHUDPoolFamily, snap *model.AccountQuotaSnapshot, weight, threshold float64) {
+func addHUDPoolMember(family *model.ComposerHUDPoolFamily, snap *model.AccountQuotaSnapshot, weight float64, fiveHourThreshold, weeklyThreshold int) {
 	weekly, five := pool.ExtractFamilyQuotaInfo(snap, family.Family)
-	add := func(window **model.ComposerHUDPoolWindow, quota *model.ModelQuotaInfo, locked bool) (valid, blocked bool) {
+	add := func(window **model.ComposerHUDPoolWindow, quota *model.ModelQuotaInfo, threshold float64, locked bool) (valid, blocked bool) {
 		if quota == nil || math.IsNaN(quota.RemainingFraction) || quota.RemainingFraction < 0 || quota.RemainingFraction > 1 {
 			return false, false
 		}
@@ -172,8 +174,8 @@ func addHUDPoolMember(family *model.ComposerHUDPoolFamily, snap *model.AccountQu
 		return true, false
 	}
 	// 周窗口受限时 5h 也无法使用；反过来，5h 耗尽不影响周余量。
-	hasWeek, weekBlocked := add(&family.Weekly, weekly, false)
-	hasFive, fiveBlocked := add(&family.FiveHour, five, weekBlocked)
+	hasWeek, weekBlocked := add(&family.Weekly, weekly, float64(weeklyThreshold), false)
+	hasFive, fiveBlocked := add(&family.FiveHour, five, float64(fiveHourThreshold), weekBlocked)
 	if (hasWeek || hasFive) && !weekBlocked && !fiveBlocked {
 		family.Available++
 	}

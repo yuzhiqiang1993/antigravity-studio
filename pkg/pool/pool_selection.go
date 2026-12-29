@@ -182,7 +182,7 @@ func (p *AccountPool) tryReuseStickyBindingLocked(
 		}, false
 	}
 	preserveSticky := p.isAccountStickyEligibleExceptModel(
-		boundID, allAccounts, quotas, dCtx, pipe.relayCfg, pipe.family, pipe.minPercent, strategyAllowsRelaxed(selectorStrategy),
+		boundID, allAccounts, quotas, dCtx, pipe.relayCfg, pipe.family, pipe.thresholds, strategyAllowsRelaxed(selectorStrategy),
 	)
 	return nil, preserveSticky
 }
@@ -293,7 +293,7 @@ func (p *AccountPool) selectNextAfterFailure(
 		return pipe.decision, pipe.err
 	}
 	family := pipe.family
-	minPercent := pipe.minPercent
+	thresholds := pipe.thresholds
 	selectorStrategy := pipe.activeStrategy
 	candidates := pipe.candidates
 
@@ -306,7 +306,7 @@ func (p *AccountPool) selectNextAfterFailure(
 		if boundID, boundOK := bindings.GetBoundAccount(effectiveSessionID, family); boundOK && boundID != failedAccountID {
 			if findAccountByID(candidates, boundID) == nil {
 				preserveSticky = p.isAccountStickyEligibleExceptModel(
-					boundID, allAccounts, quotas, dCtx, pipe.relayCfg, family, minPercent, strategyAllowsRelaxed(selectorStrategy),
+					boundID, allAccounts, quotas, dCtx, pipe.relayCfg, family, thresholds, strategyAllowsRelaxed(selectorStrategy),
 				)
 			}
 		}
@@ -324,8 +324,8 @@ func (p *AccountPool) electAndReserve(ctx context.Context, pipe selectionPipelin
 ) *model.AccountSelectionDecision {
 	strategy := pipe.activeStrategy
 	selector := p.activeSelector(strategy)
-	p.setSelectorThreshold(model.StrategyStickySession, pipe.minPercent)
-	p.setSelectorThreshold(strategy, pipe.minPercent)
+	p.setSelectorThresholds(model.StrategyStickySession, pipe.thresholds)
+	p.setSelectorThresholds(strategy, pipe.thresholds)
 	dCtx.ModelID = pipe.routingID
 	dCtx.PreserveStickyOnModelMismatch = preserveSticky
 	candidates := pipe.candidates

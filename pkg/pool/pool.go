@@ -426,9 +426,9 @@ func (p *AccountPool) activeSelector(strategy model.AccountSelectionStrategy) Ac
 	return p.selectors.Get(strategy)
 }
 
-func (p *AccountPool) setSelectorThreshold(strategy model.AccountSelectionStrategy, threshold int) {
-	if selector, ok := p.selectors.Get(strategy).(selectorThresholdSetter); ok {
-		selector.SetThresholdPercent(threshold)
+func (p *AccountPool) setSelectorThresholds(strategy model.AccountSelectionStrategy, threshold model.QuotaThresholds) {
+	if selector, ok := p.selectors.Get(strategy).(selectorThresholdsSetter); ok {
+		selector.SetQuotaThresholds(threshold)
 	}
 }
 

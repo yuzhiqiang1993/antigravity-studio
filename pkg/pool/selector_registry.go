@@ -133,8 +133,8 @@ type selectorStateCleaner interface {
 	Clear()
 }
 
-type selectorThresholdSetter interface {
-	SetThresholdPercent(int)
+type selectorThresholdsSetter interface {
+	SetQuotaThresholds(model.QuotaThresholds)
 }
 
 type selectorServingLookup interface {

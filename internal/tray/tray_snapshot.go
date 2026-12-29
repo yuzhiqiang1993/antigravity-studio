@@ -357,11 +357,7 @@ func hasSchedulableCandidateForFamily(
 	if len(accounts) == 0 {
 		return false
 	}
-	minPercent := relayCfg.CandidateMinPercent
-	if minPercent < 1 {
-		minPercent = 5
-	}
-	relayCfg.CandidateMinPercent = minPercent
+	thresholds := relayCfg.QuotaThresholds()
 	relayCfg.ExcludedAccountIDs = model.NormalizeRelayExcludedAccountIDs(relayCfg.ExcludedAccountIDs, accounts)
 
 	strategy := relayCfg.Strategy
@@ -416,10 +412,10 @@ func hasSchedulableCandidateForFamily(
 		if allowRelaxed {
 			return true
 		}
-		if pool.IsEligibleForWeeklyResetSelection(&snap, fam, minPercent, nowSec) {
+		if pool.IsEligibleForWeeklyResetSelection(&snap, fam, thresholds, nowSec) {
 			return true
 		}
-		if pool.FamilyWeeklyQuota(&snap, fam) == nil && !pool.IsAccountBelowThreshold(&snap, fam, minPercent) {
+		if pool.FamilyWeeklyQuota(&snap, fam) == nil && !pool.IsAccountBelowThreshold(&snap, fam, thresholds) {
 			return true
 		}
 	}

@@ -28,10 +28,10 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 	}
 	effectiveStrategy := effectivePoolStrategy(cfg, p.GetStrategy())
 	p.syncBindingStrategy(effectiveStrategy)
-	minPercent := model.EffectiveCandidateMinPercent(cfg.CandidateMinPercent)
+	thresholds := cfg.QuotaThresholds()
 
 	// 1. 检查并清理 429 冷却与版本锁
-	p.cooldownTracker.CleanRecovered(quotas, minPercent)
+	p.cooldownTracker.CleanRecovered(quotas, thresholds)
 
 	excludedMap := buildExcludedAccountMap(cfg.ExcludedAccountIDs)
 
@@ -49,7 +49,7 @@ func (p *AccountPool) CheckAndRestoreHostRelay() {
 		opts := AdmissionOptions{
 			Identities: p.identities,
 			ModelID:    target.family, RoutingModelID: target.family, QuotaFamily: target.family, ExcludedMap: excludedMap,
-			PoolQuotas: quotas, Tracker: p.cooldownTracker, Breaker: p.circuitBreaker, MinPercent: minPercent, NowSec: nowSec,
+			PoolQuotas: quotas, Tracker: p.cooldownTracker, Breaker: p.circuitBreaker, Thresholds: thresholds, NowSec: nowSec,
 			StrictWeeklySelection: true, RequireSnapshot: true,
 		}
 		p.restoreFailoverTarget(target, servingID, servingState, accounts, quotas, cfg, opts)

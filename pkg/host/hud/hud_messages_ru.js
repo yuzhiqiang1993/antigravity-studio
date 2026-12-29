@@ -228,6 +228,7 @@
     poolActiveBadge: "Активен",
     poolOffBadge: "Пауза",
     poolReserve: "Резерв {n}% на аккаунт",
+    poolReserveWindows: "Резерв 5 ч {five}% · нед. {weekly}%",
     poolOffFoot: "Резерв не вычтен · Справочно",
     poolFootCombined: "1 Pro = 100% · По пулам",
     poolOff: "Маршрутизация отключена · Справочно",

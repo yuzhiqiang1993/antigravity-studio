@@ -188,15 +188,15 @@ func QuotaIsLow(q model.ModelQuotaInfo, thresholdPercent int) bool {
 }
 
 // familyQuotaAbove 要求至少有一个真实窗口，代表周桶和全部 5h 桶均须严格高于下限。
-func familyQuotaAbove(snap *model.AccountQuotaSnapshot, family string, minimum float64) bool {
+func familyQuotaAbove(snap *model.AccountQuotaSnapshot, family string, weeklyMinimum, fiveHourMinimum float64) bool {
 	weekly := lowestWeeklyBucket(snap, family)
-	if weekly != nil && !quotaAboveFraction(*weekly, minimum) {
+	if weekly != nil && !quotaAboveFraction(*weekly, weeklyMinimum) {
 		return false
 	}
 	found, healthy := weekly != nil, true
 	visitFiveHourBuckets(snap, family, func(q *model.ModelQuotaInfo) {
 		found = true
-		if !quotaAboveFraction(*q, minimum) {
+		if !quotaAboveFraction(*q, fiveHourMinimum) {
 			healthy = false
 		}
 	})
@@ -205,7 +205,7 @@ func familyQuotaAbove(snap *model.AccountQuotaSnapshot, family string, minimum f
 
 // IsQuotaZero 按真实余量判定清零。没有有效快照时不作清零结论。
 func IsQuotaZero(snap *model.AccountQuotaSnapshot, family string) bool {
-	return quotaSnapshotAvailable(snap) && !familyQuotaAbove(snap, family, 0)
+	return quotaSnapshotAvailable(snap) && !familyQuotaAbove(snap, family, 0, 0)
 }
 
 // HasDepletedQuotaBucket 按真实 RemainingFraction 判定目标额度池是否已有未禁用的桶确认清零。
@@ -254,8 +254,8 @@ func FamilyQuotaBuckets(snap *model.AccountQuotaSnapshot, family string) []model
 }
 
 // IsAccountBelowThreshold 判定账号在指定模型族上的配额是否低于安全门槛
-func IsAccountBelowThreshold(snap *model.AccountQuotaSnapshot, family string, thresholdPercent int) bool {
-	return quotaSnapshotAvailable(snap) && !familyQuotaAbove(snap, family, candidateMinFraction(thresholdPercent))
+func IsAccountBelowThreshold(snap *model.AccountQuotaSnapshot, family string, thresholds model.QuotaThresholds) bool {
+	return quotaSnapshotAvailable(snap) && !familyQuotaAbove(snap, family, candidateMinFraction(thresholds.Weekly), candidateMinFraction(thresholds.FiveHour))
 }
 
 // ResetSeconds 返回距离重置的秒数；无有效未来重置时间返回 nil。
@@ -290,8 +290,8 @@ func HasUsableCredential(acc model.AccountInfo) bool {
 // hasHealthyOrdinaryQuota 判定普通模型族（Gemini / Claude）是否存在健康的可用配额：
 //   - 至少存在周桶或 5h 桶之一，不因缺失某一窗口或上游未下发/刚过期的 resetTime 拒之门外；
 //   - 周桶与 5h 桶只要存在，均须未禁用、未耗尽且真实余量严格高于配置阈值。
-func hasHealthyOrdinaryQuota(snap *model.AccountQuotaSnapshot, family string, thresholdPercent int) bool {
-	return quotaSnapshotAvailable(snap) && familyQuotaAbove(snap, family, candidateMinFraction(thresholdPercent))
+func hasHealthyOrdinaryQuota(snap *model.AccountQuotaSnapshot, family string, thresholds model.QuotaThresholds) bool {
+	return quotaSnapshotAvailable(snap) && familyQuotaAbove(snap, family, candidateMinFraction(thresholds.Weekly), candidateMinFraction(thresholds.FiveHour))
 }
 
 // IsEligibleForWeeklyResetSelection 严格策略（故障转移 / 重置优先）的配额准入。
@@ -302,23 +302,23 @@ func hasHealthyOrdinaryQuota(snap *model.AccountQuotaSnapshot, family string, th
 func IsEligibleForWeeklyResetSelection(
 	snap *model.AccountQuotaSnapshot,
 	family string,
-	thresholdPercent int,
+	thresholds model.QuotaThresholds,
 	_ int64,
 ) bool {
-	return hasHealthyOrdinaryQuota(snap, family, thresholdPercent)
+	return hasHealthyOrdinaryQuota(snap, family, thresholds)
 }
 
 // isEligibleForHealthyRoutingPool 保留会话型策略的健康池准入，允许冷启动无快照或仅有单窗口。
 func isEligibleForHealthyRoutingPool(
 	snap *model.AccountQuotaSnapshot,
 	family string,
-	thresholdPercent int,
+	thresholds model.QuotaThresholds,
 	_ int64,
 ) bool {
 	if snap == nil {
 		return true
 	}
-	return hasHealthyOrdinaryQuota(snap, family, thresholdPercent)
+	return hasHealthyOrdinaryQuota(snap, family, thresholds)
 }
 
 // HasFiveHourQuotaRemaining
@@ -350,20 +350,20 @@ func IsNearDeath(
 	acc model.AccountInfo,
 	snap *model.AccountQuotaSnapshot,
 	family string,
-	thresholdPercent int,
+	thresholds model.QuotaThresholds,
 ) bool {
 	if CredentialExpired(acc, snap) || !quotaSnapshotAvailable(snap) {
 		return true
 	}
 	weekly, fiveHour := lowestWeeklyBucket(snap, family), lowestFiveHourBucket(snap, family)
-	return quotaWindowsLow(weekly, fiveHour, thresholdPercent)
+	return quotaWindowsLow(weekly, fiveHour, thresholds)
 }
 
 // 效用排序和轮询加权看代表桶。严格准入仍需检查全部 5h 桶。
-func quotaWindowsLow(weekly, fiveHour *model.ModelQuotaInfo, thresholdPercent int) bool {
+func quotaWindowsLow(weekly, fiveHour *model.ModelQuotaInfo, thresholds model.QuotaThresholds) bool {
 	return weekly == nil && fiveHour == nil ||
-		fiveHour != nil && QuotaIsLow(*fiveHour, thresholdPercent) ||
-		weekly != nil && QuotaIsLow(*weekly, thresholdPercent)
+		fiveHour != nil && QuotaIsLow(*fiveHour, thresholds.FiveHour) ||
+		weekly != nil && QuotaIsLow(*weekly, thresholds.Weekly)
 }
 
 func allQuotaBalancesPositive(buckets []model.ModelQuotaInfo) bool {

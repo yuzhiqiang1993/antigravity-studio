@@ -228,6 +228,7 @@
     poolActiveBadge: "有効",
     poolOffBadge: "停止中",
     poolReserve: "各アカウントに{n}%を確保",
+    poolReserveWindows: "確保 5h {five}% · 週 {weekly}%",
     poolOffFoot: "確保分は未控除 · 参考値",
     poolFootCombined: "1 Pro = 100% · プールごとに集計",
     poolOff: "ルーティング停止中 · 参考値",

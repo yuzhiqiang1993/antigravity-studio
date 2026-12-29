@@ -228,6 +228,7 @@
     poolActiveBadge: "Hoạt động",
     poolOffBadge: "Tạm dừng",
     poolReserve: "Giữ lại {n}% mỗi tài khoản",
+    poolReserveWindows: "Giữ lại 5h {five}% · tuần {weekly}%",
     poolOffFoot: "Chưa trừ phần giữ lại · Tham khảo",
     poolFootCombined: "1 Pro = 100% · Theo nhóm",
     poolOff: "Đã tắt định tuyến · Chỉ tham khảo",

@@ -446,39 +446,32 @@ func summarizeDoctorIssues(report model.ControlDoctorReport) ([]string, []string
 }
 
 // ApplyControlRelayConfig 在后端自动持有最新 ConfigRevision 执行账号池调度局部更新。
-func ApplyControlRelayConfig(
-	s *Service,
-	enabled *bool,
-	strategy *string,
-	minPercent *int,
-	cooldownSec *int,
-	excludeIDs *[]string, exclude, include []string,
-) (model.AccountPoolRelayConfig, error) {
+func ApplyControlRelayConfig(s *Service, in RelayConfigInput) (model.AccountPoolRelayConfig, error) {
 	if s == nil || s.Config == nil {
 		return model.AccountPoolRelayConfig{}, fmt.Errorf("配置存储未初始化")
 	}
 	cfg := s.GetConfig()
 	next := cfg.AccountPoolRelayConfig
-	if enabled != nil {
-		next.Enabled = *enabled
+	if in.Enabled != nil {
+		next.Enabled = *in.Enabled
 	}
-	if strategy != nil && strings.TrimSpace(*strategy) != "" {
-		next.Strategy = model.AccountSelectionStrategy(strings.ToUpper(strings.TrimSpace(*strategy)))
+	if in.Strategy != nil && strings.TrimSpace(*in.Strategy) != "" {
+		next.Strategy = model.AccountSelectionStrategy(strings.ToUpper(strings.TrimSpace(*in.Strategy)))
 	}
-	if minPercent != nil {
-		next.CandidateMinPercent = *minPercent
+	if err := in.applyThresholds(&next); err != nil {
+		return next, err
 	}
-	if cooldownSec != nil {
-		next.RateLimitCooldownSeconds = *cooldownSec
+	if in.RateLimitCooldownSeconds != nil {
+		next.RateLimitCooldownSeconds = *in.RateLimitCooldownSeconds
 	}
-	if excludeIDs != nil || len(exclude)+len(include) > 0 {
-		if (excludeIDs != nil && len(exclude)+len(include) > 0) || (len(exclude) > 0 && len(include) > 0) {
+	if in.ExcludedAccountIDs != nil || len(in.Exclude)+len(in.Include) > 0 {
+		if (in.ExcludedAccountIDs != nil && len(in.Exclude)+len(in.Include) > 0) || (len(in.Exclude) > 0 && len(in.Include) > 0) {
 			return next, fmt.Errorf("追加排除、恢复和替换名单每次只能选一种")
 		}
 		accounts := s.GetAccounts()
-		targets := append(exclude, include...)
-		if excludeIDs != nil {
-			targets = *excludeIDs
+		targets := append(in.Exclude, in.Include...)
+		if in.ExcludedAccountIDs != nil {
+			targets = *in.ExcludedAccountIDs
 		}
 		ids := model.NormalizeRelayAccountIDs(targets, accounts)
 		if len(targets) != 0 && len(ids) == 0 {
@@ -494,9 +487,9 @@ func ApplyControlRelayConfig(
 			}
 		}
 		switch {
-		case excludeIDs != nil:
+		case in.ExcludedAccountIDs != nil:
 			next.ExcludedAccountIDs = ids
-		case len(include) > 0:
+		case len(in.Include) > 0:
 			next.ExcludedAccountIDs = slices.DeleteFunc(next.ExcludedAccountIDs, func(id string) bool { return slices.Contains(ids, id) })
 		default:
 			next.ExcludedAccountIDs = append(next.ExcludedAccountIDs, ids...)

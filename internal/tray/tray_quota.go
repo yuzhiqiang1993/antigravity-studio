@@ -43,7 +43,12 @@ func (v *trayView) scheduleCard(d *trayData, note *ui.Signal[bool]) {
 			})
 			ui.Row().Style(s.Gap(6)).Children(func() {
 				if enabled {
-					ui.Text(v.T("trayDispatchThresholdBadge", "pct", strconv.Itoa(model.EffectiveCandidateMinPercent(d.relay.CandidateMinPercent)))).Style(trayCaption)
+					thresholds := d.relay.QuotaThresholds()
+					badge := v.T("trayDispatchThresholdBadge", "pct", strconv.Itoa(thresholds.FiveHour))
+					if thresholds.FiveHour != thresholds.Weekly {
+						badge = v.T("accountsPoolThresholdPair", "five", strconv.Itoa(thresholds.FiveHour), "weekly", strconv.Itoa(thresholds.Weekly))
+					}
+					ui.Text(badge).Style(trayCaption)
 				}
 				if !enabled {
 					ui.Text(label).Style(trayCaption, s.Padding(2, 8), s.Radius(12), s.Background(trayBorder.Alpha(.45))).Tooltip(description)

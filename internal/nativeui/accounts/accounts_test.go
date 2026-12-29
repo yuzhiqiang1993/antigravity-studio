@@ -25,7 +25,7 @@ func TestRepresentativeWindows(t *testing.T) {
 		{ID: gemini, Buckets: []model.ModelQuotaInfo{bucket("a", "5h", .01, 100), bucket("c", "5h", .0201, 50)}},
 		{Family: claude, Buckets: []model.ModelQuotaInfo{bucket("weekly", "weekly", .3, 3400)}},
 	}}
-	g, c := familyWindows(snap, gemini, 2), familyWindows(snap, claude, 2)
+	g, c := familyWindows(snap, gemini, model.QuotaThresholds{FiveHour: 2, Weekly: 2}), familyWindows(snap, claude, model.QuotaThresholds{FiveHour: 2, Weekly: 2})
 	if g.week != nil || g.five == nil || g.five.ID != "c" || !g.eligible || c.five != nil || c.week == nil {
 		t.Fatal("双池窗口、同 ID 去重、平局重置时间或精确阈值错误")
 	}
@@ -34,12 +34,12 @@ func TestRepresentativeWindows(t *testing.T) {
 	}
 	week := bucket("gemini-weekly", "weekly", .02, 900)
 	snap.Models = []model.ModelQuotaInfo{week}
-	if w := familyWindows(snap, gemini, 2); w.eligible || w.week == nil {
+	if w := familyWindows(snap, gemini, model.QuotaThresholds{FiveHour: 2, Weekly: 2}); w.eligible || w.week == nil {
 		t.Fatal("旧快照周额度等于阈值时应排在不达标组")
 	}
 	snap.Models[0].RemainingFraction = 1
 	snap.Models[0].ResetTimeEpochSeconds = nil
-	if !familyWindows(snap, gemini, 2).eligible {
+	if !familyWindows(snap, gemini, model.QuotaThresholds{FiveHour: 2, Weekly: 2}).eligible {
 		t.Fatal("满额未下发重置时间仍有效")
 	}
 }
@@ -82,7 +82,7 @@ func isolatedView(t *testing.T, private bool, lang string) (*ui.Tester, *page) {
 	for i := 0; i < 6; i++ {
 		q := &model.AccountQuotaSnapshot{Tier: model.TierPro, FetchedAt: time.Now().UnixMilli(), Groups: []model.QuotaGroup{{Family: gemini, Buckets: []model.ModelQuotaInfo{{ID: "primary", Window: "5h", RemainingFraction: .721, Percentage: 72, ResetTimeEpochSeconds: new(time.Now().Unix() + 3600)}}}}}
 		e := &entry{AccountInfo: model.AccountInfo{ID: fmt.Sprint(i), Profile: model.AccountProfile{Email: fmt.Sprintf("account-long-address-%d@example.test", i)}, HasUsableCredential: true, CustomNote: new("private-note"), Tags: d.tags}, quota: q, hasClaude: i == 0, inPool: true}
-		e.windows[0] = familyWindows(q, gemini, 5)
+		e.windows[0] = familyWindows(q, gemini, model.QuotaThresholds{FiveHour: 5, Weekly: 5})
 		if i == 0 {
 			e.login = "VS Code"
 			e.windows[1] = windows{week: &model.ModelQuotaInfo{RemainingFraction: .31, Window: "weekly"}}
@@ -209,11 +209,16 @@ func TestPoolAndActionLayout(t *testing.T) {
 		t.Run(lang, func(t *testing.T) {
 			tt, v := isolatedView(t, false, lang)
 			d := *v.data.Peek()
+			d.relay.SetQuotaThresholds(10, 2)
 			d.pool = &model.ComposerHUDPoolQuota{Threshold: 5, Families: []model.ComposerHUDPoolFamily{{Family: gemini, Members: 6, Available: 5, FiveHour: &model.ComposerHUDPoolWindow{Remaining: 275, Capacity: 550}}}}
 			v.data.Set(&d)
 			tt.Advance(time.Second)
 			if !strings.Contains(v.poolLabel(d.pool, 0), "50.00%") {
 				t.Error("汇总没有按有效容量展示")
+			}
+			thresholdLabel := v.T("accountsPoolThresholdPrefix") + " " + v.T("accountsPoolThresholdPair", "five", "10", "weekly", "2")
+			if box, ok := tt.Find(thresholdLabel); !ok || box.X < 0 || box.X+box.W > 1081 {
+				t.Errorf("双窗口阈值快捷入口越界 %+v", box)
 			}
 			for _, key := range []string{"accountsPoolQuotaOverview", "accountsAddAccountButton", "accountsSwitchDialogTitle", "accountsRefreshThisTooltip", "accountsCardViewButton"} {
 				box, ok := tt.Find(v.T(key))
@@ -287,7 +292,7 @@ func TestDisabledBucketAndResetOrdering(t *testing.T) {
 		{ID: "inactive", Window: "weekly", Disabled: true, RemainingFraction: 0},
 		{ID: "ok", Window: "weekly", RemainingFraction: .57, ResetTimeIso: new("2030-01-01T00:00:00Z")},
 	}}}}
-	w := familyWindows(q, gemini, 5)
+	w := familyWindows(q, gemini, model.QuotaThresholds{FiveHour: 5, Weekly: 5})
 	if w.week == nil || w.week.ID != "ok" || resetAt(w.week) != 1893456000 || len(q.Groups[0].Buckets) != 2 {
 		t.Fatal("显示应排除禁用桶并保留输入快照")
 	}

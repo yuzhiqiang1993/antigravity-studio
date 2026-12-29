@@ -174,7 +174,7 @@ func (ct *CooldownTracker) IsCoolingDown(accountID string, family ...string) boo
 
 // CleanRecovered 在配额快照更新后扫描并解除已恢复健康的冷却与版本锁。
 // 时间窗已过 + 快照非错误 + 版本已前进 + 配额健康，四者同时满足才解锁。
-func (ct *CooldownTracker) CleanRecovered(quotas map[string]model.AccountQuotaSnapshot, thresholdPercent int) {
+func (ct *CooldownTracker) CleanRecovered(quotas map[string]model.AccountQuotaSnapshot, thresholds model.QuotaThresholds) {
 	now := time.Now()
 
 	type recoveredEntry struct {
@@ -205,7 +205,7 @@ func (ct *CooldownTracker) CleanRecovered(quotas map[string]model.AccountQuotaSn
 			if snap.FetchedAt <= failedVersion {
 				continue
 			}
-			if !quotasHealthyForFamily(&snap, family, thresholdPercent) {
+			if !quotasHealthyForFamily(&snap, family, thresholds) {
 				continue
 			}
 
@@ -230,7 +230,7 @@ func splitCooldownKey(key string) (accountID, family string) {
 	return key, "default"
 }
 
-func quotasHealthyForFamily(snap *model.AccountQuotaSnapshot, family string, thresholdPercent int) bool {
+func quotasHealthyForFamily(snap *model.AccountQuotaSnapshot, family string, thresholds model.QuotaThresholds) bool {
 	if snap == nil {
 		return false
 	}
@@ -238,14 +238,13 @@ func quotasHealthyForFamily(snap *model.AccountQuotaSnapshot, family string, thr
 		// Recovery needs positive balances, not the thresholds or reset metadata used for selection.
 		return allQuotaBalancesPositive(FamilyQuotaBuckets(snap, scope))
 	}
-	thresholdFraction := candidateMinFraction(thresholdPercent)
 	checks := FamilyQuotaBuckets(snap, family)
 	if len(checks) == 0 {
 		return false
 	}
 	for _, q := range checks {
-		// 周窗口与 5h（及旧快照未标记窗口的桶）统一使用实际余量判断阈值。
-		if q.Disabled || q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= thresholdFraction {
+		// 每个窗口分别判断真实余量，旧快照未标记窗口时采用 5h 门槛。
+		if q.Disabled || q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= candidateMinFraction(thresholds.ForWindow(q.Window)) {
 			return false
 		}
 	}

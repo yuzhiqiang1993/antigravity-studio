@@ -242,6 +242,7 @@
     poolActiveBadge: "Active",
     poolOffBadge: "Paused",
     poolReserve: "{n}% reserved / account",
+    poolReserveWindows: "Reserve 5h {five}% · Wk {weekly}%",
     poolOffFoot: "Threshold not deducted · Reference only",
     poolFootCombined: "1 Pro = 100% · Per pool",
     poolOff: "Scheduling off · Reference only",

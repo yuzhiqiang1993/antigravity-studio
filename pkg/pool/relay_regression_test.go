@@ -76,7 +76,7 @@ func TestUtilitySortingHealthyPoolPermutations(t *testing.T) {
 			snap.Groups[0].Buckets[0].RemainingFraction = 1
 			snap.Groups[0].Buckets[0].Percentage = 100
 		}
-		if !isEligibleForHealthyRoutingPool(&snap, "gemini", 5, now) || IsNearDeath(acc, &snap, "gemini", 5) {
+		if !isEligibleForHealthyRoutingPool(&snap, "gemini", model.QuotaThresholds{FiveHour: 5, Weekly: 5}, now) || IsNearDeath(acc, &snap, "gemini", model.QuotaThresholds{FiveHour: 5, Weekly: 5}) {
 			t.Fatalf("%s must qualify for the ordinary healthy tier", acc.ID)
 		}
 		if got, want := CombinedUrgencyScore(&snap, "gemini", now), []float64{35, 95, 50}[i]; got != want {
@@ -91,7 +91,7 @@ func TestUtilitySortingHealthyPoolPermutations(t *testing.T) {
 			if len(healthy) != 3 {
 				t.Fatalf("healthy candidates=%v, want all three", healthy)
 			}
-			got := SortAccountsByUtility(healthy, quotas, "gemini", 5)
+			got := SortAccountsByUtility(healthy, quotas, "gemini", model.QuotaThresholds{FiveHour: 5, Weekly: 5})
 			for i, acc := range got {
 				if acc.ID != accounts[i].ID {
 					t.Fatalf("sorted=%s%s%s, want ABC", got[0].ID, got[1].ID, got[2].ID)
@@ -107,14 +107,14 @@ func TestNearDeathUtilityKeepsMissingWeeklyFractionAtZero(t *testing.T) {
 	weeklySnap := relayTestQuota(withWeekly.ID, "gemini", .02, .80)
 	fiveHourSnap := relayTestQuota(fiveHourOnly.ID, "gemini", 0, .04)
 	fiveHourSnap.Groups[0].Buckets = fiveHourSnap.Groups[0].Buckets[1:]
-	if !IsNearDeath(withWeekly, &weeklySnap, "gemini", 5) || !IsNearDeath(fiveHourOnly, &fiveHourSnap, "gemini", 5) {
+	if !IsNearDeath(withWeekly, &weeklySnap, "gemini", model.QuotaThresholds{FiveHour: 5, Weekly: 5}) || !IsNearDeath(fiveHourOnly, &fiveHourSnap, "gemini", model.QuotaThresholds{FiveHour: 5, Weekly: 5}) {
 		t.Fatal("both accounts must be in the near-death tier")
 	}
 	got := SortAccountsByUtility(
 		[]model.AccountInfo{fiveHourOnly, withWeekly},
 		map[string]model.AccountQuotaSnapshot{withWeekly.ID: weeklySnap, fiveHourOnly.ID: fiveHourSnap},
 		"gemini",
-		5,
+		model.QuotaThresholds{FiveHour: 5, Weekly: 5},
 	)
 	if len(got) != 2 || got[0].ID != withWeekly.ID || got[1].ID != fiveHourOnly.ID {
 		t.Fatalf("sorted=%v, want weekly remainder before a missing weekly bucket", []string{got[0].ID, got[1].ID})
@@ -139,7 +139,7 @@ func TestHealthyPoolUsesRealFiveHourThreshold(t *testing.T) {
 			snap.Groups[0].Buckets[1].RemainingFraction = tc.remaining
 			snap.Groups[0].Buckets[1].Percentage = 1
 			snap.Groups[0].Buckets[1].IsExhausted = tc.exhausted
-			if got := isEligibleForHealthyRoutingPool(&snap, "gemini", 1, time.Now().Unix()); got != tc.eligible {
+			if got := isEligibleForHealthyRoutingPool(&snap, "gemini", model.QuotaThresholds{FiveHour: 1, Weekly: 1}, time.Now().Unix()); got != tc.eligible {
 				t.Fatalf("healthy admission=%t, want %t", got, tc.eligible)
 			}
 			quotas := map[string]model.AccountQuotaSnapshot{
@@ -299,7 +299,7 @@ func TestCleanRecoveredWindowRules(t *testing.T) {
 				ct := NewCooldownTracker()
 				expireRelayTest429(ct, "account", family)
 				snap := relayTestQuota("account", "gemini", tc.weekly, tc.fiveHour)
-				ct.CleanRecovered(map[string]model.AccountQuotaSnapshot{"account": snap}, tc.threshold)
+				ct.CleanRecovered(map[string]model.AccountQuotaSnapshot{"account": snap}, (model.AccountPoolRelayConfig{CandidateMinPercent: tc.threshold}).QuotaThresholds())
 				if got := !ct.IsCoolingDown("account", "gemini"); got != tc.want {
 					t.Fatalf("recovered=%t, want %t", got, tc.want)
 				}
@@ -362,7 +362,7 @@ func TestCleanRecoveredPreservesSnapshotAndWindowCompatibility(t *testing.T) {
 				if tc.name == "no snapshot" {
 					quotas = nil
 				}
-				ct.CleanRecovered(quotas, 5)
+				ct.CleanRecovered(quotas, model.QuotaThresholds{FiveHour: 5, Weekly: 5})
 				want := tc.want && !(family == "default" && tc.name == "other family exhausted")
 				if got := !ct.IsCoolingDown("account", "gemini"); got != want {
 					t.Fatalf("recovered=%t, want %t", got, want)

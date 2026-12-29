@@ -118,19 +118,12 @@ func (s *Server) handleAccountPoolSet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if (req.Exclude != nil && len(req.Exclude) == 0) || (req.Include != nil && len(req.Include) == 0) ||
-		(req.Enabled == nil && req.CandidateMinPercent == nil && req.RateLimitCooldownSeconds == nil && req.ExcludedAccountIDs == nil &&
+		(req.Enabled == nil && req.CandidateMinPercent == nil && req.FiveHourMinPercent == nil && req.WeeklyMinPercent == nil && req.RateLimitCooldownSeconds == nil && req.ExcludedAccountIDs == nil &&
 			len(req.Exclude)+len(req.Include) == 0 && (req.Strategy == nil || strings.TrimSpace(*req.Strategy) == "")) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请明确指定要调整的调度设置或账号名单")
 		return
 	}
-	next, err := service.ApplyControlRelayConfig(
-		s.studioService,
-		req.Enabled,
-		req.Strategy,
-		req.CandidateMinPercent,
-		req.RateLimitCooldownSeconds,
-		req.ExcludedAccountIDs, req.Exclude, req.Include,
-	)
+	next, err := service.ApplyControlRelayConfig(s.studioService, req)
 	if err != nil {
 		code := "RELAY_CONFIG_ERROR"
 		var nextActions []string

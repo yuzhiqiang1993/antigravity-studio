@@ -48,7 +48,7 @@ func TestOfficialPreflightReportsConfiguredThreshold(t *testing.T) {
 			if want < 1 {
 				want = 5
 			}
-			wantMsg := fmt.Sprintf("5 小时额度都低于 %d%% 阈值", want)
+			wantMsg := fmt.Sprintf("5 小时额度都未超过 %d%% 阈值", want)
 			if response.Code != http.StatusTooManyRequests || !strings.Contains(response.Body.String(), wantMsg) {
 				t.Fatalf("status=%d body=%s, want %q", response.Code, response.Body.String(), wantMsg)
 			}
@@ -251,7 +251,7 @@ func TestOfficialPreflightBelowThresholdMessageScopes(t *testing.T) {
 			}
 		}
 		rec := runGeminiReq(t, s, "gemini-4-neon-xhigh")
-		want := "账号池内支持 gemini-4-neon-xhigh 的 3 个账号，5 小时和周额度都低于 5% 阈值，请检查。"
+		want := "账号池内支持 gemini-4-neon-xhigh 的 3 个账号，5 小时额度未超过 5% 且周额度未超过 5%，请检查。"
 		if rec.Code != http.StatusTooManyRequests ||
 			!strings.Contains(rec.Body.String(), want) ||
 			strings.Contains(rec.Body.String(), "其余") ||
@@ -263,23 +263,39 @@ func TestOfficialPreflightBelowThresholdMessageScopes(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		quotas   [2][2]float64 // [account][5h, weekly]
+		split    bool
 		wantText string
 	}{
 		{
+			name:     "split-thresholds-at-exact-boundaries",
+			split:    true,
+			quotas:   [2][2]float64{{0.10, 0.08}, {0.12, 0.02}},
+			wantText: "5 小时额度未超过 10% 或周额度未超过 2%",
+		},
+		{
+			name:     "split-weekly-only",
+			split:    true,
+			quotas:   [2][2]float64{{0.20, 0.01}, {0.12, 0.02}},
+			wantText: "周额度都未超过 2%",
+		},
+		{
 			name:     "weekly-only-low",
 			quotas:   [2][2]float64{{0.8, 0.02}, {0.7, 0.03}},
-			wantText: "账号池内支持 gemini-4-neon-xhigh 的 2 个账号，周额度都低于 5% 阈值，请检查。",
+			wantText: "账号池内支持 gemini-4-neon-xhigh 的 2 个账号，周额度都未超过 5% 阈值，请检查。",
 		},
 		{
 			name:     "either-window-low",
 			quotas:   [2][2]float64{{0.02, 0.8}, {0.8, 0.02}},
-			wantText: "账号池内支持 gemini-4-neon-xhigh 的 2 个账号，5 小时或周额度低于 5% 阈值，请检查。",
+			wantText: "账号池内支持 gemini-4-neon-xhigh 的 2 个账号，5 小时额度未超过 5% 或周额度未超过 5%，请检查。",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
 			if err := s.configStore.Update(func(cfg *model.AppConfig) error {
 				cfg.AccountPoolRelayConfig.CandidateMinPercent = 5
+				if tc.split {
+					cfg.AccountPoolRelayConfig.SetQuotaThresholds(10, 2)
+				}
 				cfg.AccountPoolRelayConfig.ExcludedAccountIDs = nil
 				return nil
 			}); err != nil {

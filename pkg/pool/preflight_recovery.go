@@ -34,8 +34,8 @@ func (p *AccountPool) TransientRateLimitWait(dCtx model.AccountDecisionContext) 
 	if !valid {
 		return 0
 	}
-	minPercent := model.EffectiveCandidateMinPercent(relayCfg.CandidateMinPercent)
-	p.cooldownTracker.CleanRecovered(quotas, minPercent)
+	thresholds := relayCfg.QuotaThresholds()
+	p.cooldownTracker.CleanRecovered(quotas, thresholds)
 
 	strategy := effectivePoolStrategy(relayCfg, p.GetStrategy())
 	opts := recoveryAdmissionOptions(p.identities, dCtx, routingID, quotas, relayCfg, strategy)
@@ -62,7 +62,7 @@ func recoveryAdmissionOptions(
 		ModelID:    dCtx.ModelID, RoutingModelID: routingID, QuotaFamily: ResolveQuotaFamily(routingID),
 		HostAccountID: dCtx.HostAccountID, ActiveHostMap: buildActiveHostAccountMap(dCtx.ActiveHostIDs, excludeActiveHosts),
 		ExcludedMap: buildExcludedAccountMap(cfg.ExcludedAccountIDs), PoolQuotas: quotas,
-		MinPercent:         model.EffectiveCandidateMinPercent(cfg.CandidateMinPercent),
+		Thresholds:         cfg.QuotaThresholds(),
 		ExcludeActiveHosts: excludeActiveHosts, StrictWeeklySelection: !strategyAllowsRelaxed(strategy), SkipScopedRouting: true,
 	}
 }
@@ -143,7 +143,7 @@ func (p *AccountPool) SelectBestEffortCircuitBrokenAccount(dCtx model.AccountDec
 	}
 	effectiveStrategy := effectivePoolStrategy(relayCfg, p.GetStrategy())
 	host := resolveSelectionHost(rawAccounts, dCtx)
-	p.cooldownTracker.CleanRecovered(quotas, model.EffectiveCandidateMinPercent(relayCfg.CandidateMinPercent))
+	p.cooldownTracker.CleanRecovered(quotas, relayCfg.QuotaThresholds())
 
 	if len(rawAccounts) < 2 {
 		return p.selectSingleSoftBypassAccount(allAccounts[0], quotas, dCtx, effectiveStrategy, host)

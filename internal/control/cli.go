@@ -208,7 +208,7 @@ const rootHelpText = `studioctl - Antigravity Studio 本机 AI / 命令行控制
     login-status       查询当前 OAuth 授权状态
     submit-code <url>  提交回调 URL 或授权码完成登录
     cancel-login       取消进行中的 OAuth 流程
-    pool set           配置账号池 [--enable|--disable] [--strategy ...] [--min-percent N] [--cooldown N] [--exclude a,b | --include a,b | --replace-excluded a,b]
+    pool set           配置账号池 [--enable|--disable] [--strategy ...] [--min-percent N | --five-hour-min-percent N --weekly-min-percent N] [--cooldown N] [--exclude a,b | --include a,b | --replace-excluded a,b]
     proxy set          设置账号专属代理 <id|email> [--test] --protocol http|socks5 --host H --port N [--username U] [--password-env NAME|--password-stdin]
     proxy clear        清除账号专属代理 <id|email>
     proxy test         探测账号专属代理，不保存

@@ -174,16 +174,12 @@ func ControlModelAccess(s *StudioService, accountID, modelID string) (string, bo
 	return "", false
 }
 
+// ControlRelayConfigInput 局部调整调度设置，未传字段保留原值。
+type ControlRelayConfigInput = controlplane.RelayConfigInput
+
 // ApplyControlRelayConfig 在后端自动持有最新 ConfigRevision 执行账号池调度局部更新。
-func ApplyControlRelayConfig(
-	s *StudioService,
-	enabled *bool,
-	strategy *string,
-	minPercent *int,
-	cooldownSec *int,
-	excludeIDs *[]string, exclude, include []string,
-) (model.AccountPoolRelayConfig, error) {
-	return controlplane.ApplyControlRelayConfig(s.control(), enabled, strategy, minPercent, cooldownSec, excludeIDs, exclude, include)
+func ApplyControlRelayConfig(s *StudioService, in ControlRelayConfigInput) (model.AccountPoolRelayConfig, error) {
+	return controlplane.ApplyControlRelayConfig(s.control(), in)
 }
 
 // StartControlOAuth 启动 Google OAuth 流程供外部 AI 使用，支持可选阻塞等待，且超时后保留后台监听不中断。

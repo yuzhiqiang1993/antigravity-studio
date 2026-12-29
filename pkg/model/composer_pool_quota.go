@@ -60,15 +60,17 @@ func (c ComposerHUDConfig) EffectivePoolSidebar() ComposerHUDSidebarConfig {
 
 // ComposerHUDPoolQuota 只向宿主传递聚合值与当前宿主登录账号信息，不包含池内其他成员身份或凭据。
 type ComposerHUDPoolQuota struct {
-	Hidden       bool                      `json:"hidden,omitempty"`
-	Sidebar      *ComposerHUDSidebarConfig `json:"sidebar,omitempty"`
-	ActiveFamily string                    `json:"active_family,omitempty"`
-	HostAccount  string                    `json:"host_account,omitempty"`
-	HostDisabled bool                      `json:"host_disabled,omitempty"`
-	HostExcluded bool                      `json:"host_excluded,omitempty"`
-	HostQuota    *ComposerHUDQuotaSummary  `json:"host_quota,omitempty"`
-	Threshold    int                       `json:"threshold"`
-	Families     []ComposerHUDPoolFamily   `json:"families,omitempty"`
+	Hidden            bool                      `json:"hidden,omitempty"`
+	Sidebar           *ComposerHUDSidebarConfig `json:"sidebar,omitempty"`
+	ActiveFamily      string                    `json:"active_family,omitempty"`
+	HostAccount       string                    `json:"host_account,omitempty"`
+	HostDisabled      bool                      `json:"host_disabled,omitempty"`
+	HostExcluded      bool                      `json:"host_excluded,omitempty"`
+	HostQuota         *ComposerHUDQuotaSummary  `json:"host_quota,omitempty"`
+	Threshold         int                       `json:"threshold"`
+	FiveHourThreshold int                       `json:"five_hour_threshold,omitempty"`
+	WeeklyThreshold   int                       `json:"weekly_threshold,omitempty"`
+	Families          []ComposerHUDPoolFamily   `json:"families,omitempty"`
 }
 
 type ComposerHUDPoolFamily struct {

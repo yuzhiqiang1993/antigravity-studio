@@ -107,7 +107,9 @@ func (c *cliContext) cmdAccountPool(args []string) int {
 	enable := fs.Bool("enable", false, "开启多账号池自动调度")
 	disable := fs.Bool("disable", false, "关闭多账号池自动调度")
 	strategy := fs.String("strategy", "", "调度策略: FAILOVER_RELAY | RESET_FIRST | STICKY_SESSION | ROUND_ROBIN")
-	minPercent := fs.Int("min-percent", -1, "换号剩余额度门槛 (1~100)")
+	minPercent := fs.Int("min-percent", -1, "同时设置两个窗口的换号门槛 (1~100)")
+	fiveHour := fs.Int("five-hour-min-percent", -1, "5 小时窗口换号门槛 (1~100)")
+	weekly := fs.Int("weekly-min-percent", -1, "周额度窗口换号门槛 (1~100)")
 	cooldown := fs.Int("cooldown", -1, "429 冷却秒数")
 	exclude := fs.String("exclude", "", "追加排除的账号 ID 或邮箱，逗号分隔")
 	replace := fs.String("replace-excluded", "", "明确替换整个排除名单，空字符串清空")
@@ -127,15 +129,18 @@ func (c *cliContext) cmdAccountPool(args []string) int {
 	if s := strings.TrimSpace(*strategy); s != "" {
 		payload.Strategy = &s
 	}
-	if *minPercent >= 0 {
-		payload.CandidateMinPercent = minPercent
-	}
 	if *cooldown >= 0 {
 		payload.RateLimitCooldownSeconds = cooldown
 	}
 	invalid := fs.NArg() != 0
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
+		case "min-percent":
+			payload.CandidateMinPercent = minPercent
+		case "five-hour-min-percent":
+			payload.FiveHourMinPercent = fiveHour
+		case "weekly-min-percent":
+			payload.WeeklyMinPercent = weekly
 		case "replace-excluded":
 			ids := splitComma(*replace)
 			payload.ExcludedAccountIDs = &ids

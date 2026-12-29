@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 	"time"
@@ -21,6 +22,8 @@ func TestNormalizeAccountPoolRelayConfig(t *testing.T) {
 		{name: "below effective minimum", input: AccountPoolRelayConfig{CandidateMinPercent: 0}, strategy: StrategyFailoverRelay, threshold: 5, cooldown: 60},
 		{name: "unknown strategy", input: AccountPoolRelayConfig{Strategy: "UNKNOWN"}, invalid: true},
 		{name: "invalid threshold", input: AccountPoolRelayConfig{CandidateMinPercent: 101}, invalid: true},
+		{name: "invalid 5h threshold", input: AccountPoolRelayConfig{FiveHourMinPercent: 101}, invalid: true},
+		{name: "invalid weekly threshold", input: AccountPoolRelayConfig{WeeklyMinPercent: -1}, invalid: true},
 		{name: "overflow cooldown", input: AccountPoolRelayConfig{RateLimitCooldownSeconds: int((1<<63-1)/time.Second) + 1}, invalid: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -42,6 +45,33 @@ func TestNormalizeAccountPoolRelayConfig(t *testing.T) {
 				t.Fatalf("normalization must be idempotent: %+v, %v", second, err)
 			}
 		})
+	}
+}
+
+func TestRelayThresholdCompatibility(t *testing.T) {
+	var cfg AccountPoolRelayConfig
+	if err := json.Unmarshal([]byte(`{"candidate_min_percent":7}`), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.QuotaThresholds(); got.FiveHour != 7 || got.Weekly != 7 {
+		t.Fatalf("legacy thresholds: %+v", got)
+	}
+	cfg.WeeklyMinPercent = 1
+	if got := cfg.QuotaThresholds(); got.FiveHour != 7 || got.Weekly != 1 {
+		t.Fatalf("weekly override: %+v", got)
+	}
+	cfg.SetQuotaThresholds(10, 2)
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loaded AccountPoolRelayConfig
+	if err := json.Unmarshal(raw, &loaded); err != nil || loaded.QuotaThresholds() != (QuotaThresholds{FiveHour: 10, Weekly: 2}) {
+		t.Fatalf("round trip: %s, %v", raw, err)
+	}
+	loaded.SetQuotaThresholds(3, 3)
+	if loaded.CandidateMinPercent != 3 || loaded.FiveHourMinPercent != 0 || loaded.WeeklyMinPercent != 0 {
+		t.Fatalf("unified threshold kept overrides: %+v", loaded)
 	}
 }
 

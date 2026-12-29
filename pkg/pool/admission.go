@@ -33,7 +33,7 @@ type AdmissionOptions struct {
 	PoolQuotas            map[string]model.AccountQuotaSnapshot
 	Tracker               *CooldownTracker
 	Breaker               *AccountCircuitBreaker
-	MinPercent            int
+	Thresholds            model.QuotaThresholds
 	NowSec                int64
 	ExcludeActiveHosts    bool
 	StrictWeeklySelection bool
@@ -113,9 +113,9 @@ func evaluateAdmission(acc model.AccountInfo, opts AdmissionOptions, snap *model
 	}
 	var quotaOK bool
 	if opts.StrictWeeklySelection {
-		quotaOK = IsEligibleForWeeklyResetSelection(res.Snapshot, opts.QuotaFamily, opts.MinPercent, nowSec)
+		quotaOK = IsEligibleForWeeklyResetSelection(res.Snapshot, opts.QuotaFamily, opts.Thresholds, nowSec)
 	} else {
-		quotaOK = isEligibleForHealthyRoutingPool(res.Snapshot, opts.QuotaFamily, opts.MinPercent, nowSec)
+		quotaOK = isEligibleForHealthyRoutingPool(res.Snapshot, opts.QuotaFamily, opts.Thresholds, nowSec)
 	}
 	if !quotaOK {
 		res.Rejection = AdmissionRejectedQuota

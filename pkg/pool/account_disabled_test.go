@@ -121,7 +121,7 @@ func TestGlobalCooldownRecoverySkipsDisabledAndPlaceholderModels(t *testing.T) {
 			{ID: "no-quota-info-model", Window: model.QuotaWindowUnknown, RemainingFraction: 0, Percentage: 0},
 		},
 	}
-	tracker.CleanRecovered(map[string]model.AccountQuotaSnapshot{"acc-1": snap}, 5)
+	tracker.CleanRecovered(map[string]model.AccountQuotaSnapshot{"acc-1": snap}, model.QuotaThresholds{FiveHour: 5, Weekly: 5})
 	if tracker.IsCoolingDown("acc-1", "default") {
 		t.Fatal("expected global lock recovered when active buckets are healthy")
 	}

@@ -243,6 +243,8 @@ type AccountPoolRelayConfig struct {
 	Strategy                 AccountSelectionStrategy `json:"strategy"`
 	ExcludedAccountIDs       []string                 `json:"excluded_account_ids"`
 	CandidateMinPercent      int                      `json:"candidate_min_percent"`
+	FiveHourMinPercent       int                      `json:"five_hour_min_percent,omitempty"`
+	WeeklyMinPercent         int                      `json:"weekly_min_percent,omitempty"`
 	RateLimitCooldownSeconds int                      `json:"rate_limit_cooldown_seconds"`
 }
 
@@ -265,6 +267,40 @@ func EffectiveCandidateMinPercent(percent int) int {
 	return percent
 }
 
+// QuotaThresholds 在读取配置时解析一次，两项都是百分数。
+type QuotaThresholds struct {
+	FiveHour int
+	Weekly   int
+}
+
+func (t QuotaThresholds) ForWindow(window QuotaWindow) int {
+	if window == QuotaWindowWeekly {
+		return t.Weekly
+	}
+	return t.FiveHour
+}
+
+func (cfg AccountPoolRelayConfig) QuotaThresholds() QuotaThresholds {
+	base := EffectiveCandidateMinPercent(cfg.CandidateMinPercent)
+	t := QuotaThresholds{FiveHour: base, Weekly: base}
+	if cfg.FiveHourMinPercent > 0 {
+		t.FiveHour = cfg.FiveHourMinPercent
+	}
+	if cfg.WeeklyMinPercent > 0 {
+		t.Weekly = cfg.WeeklyMinPercent
+	}
+	return t
+}
+
+// SetQuotaThresholds 两个窗口使用相同门槛时，仍写旧版统一阈值。
+func (cfg *AccountPoolRelayConfig) SetQuotaThresholds(fiveHour, weekly int) {
+	if fiveHour == weekly {
+		cfg.CandidateMinPercent = fiveHour
+		fiveHour, weekly = 0, 0
+	}
+	cfg.FiveHourMinPercent, cfg.WeeklyMinPercent = fiveHour, weekly
+}
+
 // NormalizeAccountPoolRelayConfig 将旧配置的缺省值归一化为运行时规范值。
 func NormalizeAccountPoolRelayConfig(cfg AccountPoolRelayConfig) (AccountPoolRelayConfig, error) {
 	cfg.Strategy = AccountSelectionStrategy(strings.ToUpper(strings.TrimSpace(string(cfg.Strategy))))
@@ -280,6 +316,9 @@ func NormalizeAccountPoolRelayConfig(cfg AccountPoolRelayConfig) (AccountPoolRel
 	cfg.CandidateMinPercent = EffectiveCandidateMinPercent(cfg.CandidateMinPercent)
 	if cfg.CandidateMinPercent > 100 {
 		return cfg, fmt.Errorf("candidate quota threshold must not exceed 100%%")
+	}
+	if cfg.FiveHourMinPercent < 0 || cfg.FiveHourMinPercent > 100 || cfg.WeeklyMinPercent < 0 || cfg.WeeklyMinPercent > 100 {
+		return cfg, fmt.Errorf("window quota thresholds must be 1–100%% or 0 to inherit")
 	}
 	if cfg.RateLimitCooldownSeconds <= 0 {
 		cfg.RateLimitCooldownSeconds = DefaultRateLimitCooldownSeconds

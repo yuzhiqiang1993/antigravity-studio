@@ -171,7 +171,7 @@ func (d *snapshot) prepareEntry(previous *snapshot, e *entry, excluded bool) *en
 	e.inPool = !excluded && service.EligibleRelayMember(e.AccountInfo, e.quota)
 	i := len(d.accounts)
 	if previous != nil && i < len(previous.accounts) && previous.developer == d.developer &&
-		previous.relay.CandidateMinPercent == d.relay.CandidateMinPercent {
+		previous.relay.QuotaThresholds() == d.relay.QuotaThresholds() {
 		old := previous.accounts[i]
 		if old.ID == e.ID && old.login == e.login && old.excluded == excluded && old.inPool == e.inPool &&
 			reflect.DeepEqual(&old.AccountInfo, &e.AccountInfo) && reflect.DeepEqual(old.quota, e.quota) {
@@ -180,8 +180,8 @@ func (d *snapshot) prepareEntry(previous *snapshot, e *entry, excluded bool) *en
 	}
 	e.issue = anomaly(e.AccountInfo, e.quota)
 	e.tier, e.tierLabel = tier(e)
-	e.windows[0] = familyWindows(e.quota, gemini, d.relay.CandidateMinPercent)
-	e.windows[1] = familyWindows(e.quota, claude, d.relay.CandidateMinPercent)
+	e.windows[0] = familyWindows(e.quota, gemini, d.relay.QuotaThresholds())
+	e.windows[1] = familyWindows(e.quota, claude, d.relay.QuotaThresholds())
 	e.hasClaude = claudeScope(e)
 	return e
 }
@@ -305,7 +305,7 @@ func earlier(a, b *model.ModelQuotaInfo) bool {
 }
 
 // 服务门面保留同族全部 5h 桶并选出最低周桶，也处理旧版 Models 快照。
-func familyWindows(q *model.AccountQuotaSnapshot, family string, threshold int) windows {
+func familyWindows(q *model.AccountQuotaSnapshot, family string, thresholds model.QuotaThresholds) windows {
 	if q == nil {
 		return windows{}
 	}
@@ -329,11 +329,10 @@ func familyWindows(q *model.AccountQuotaSnapshot, family string, threshold int) 
 	}
 	buckets := service.ControlQuotaWindows(&view, family)
 	w := windows{eligible: !cloned && len(buckets) > 0 && !q.IsForbidden && !q.IsError}
-	floor := float64(model.EffectiveCandidateMinPercent(threshold)) / 100
 	for i := range buckets {
 		b := &buckets[i]
 		left := remaining(b)
-		if b.Disabled || !(left > floor && left <= 1) {
+		if b.Disabled || !(left > float64(thresholds.ForWindow(b.Window))/100 && left <= 1) {
 			w.eligible = false
 		}
 		if b.Disabled || math.IsNaN(left) || left < 0 || left > 1 {

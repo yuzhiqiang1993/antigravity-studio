@@ -12,7 +12,7 @@ type selectionPipelineResult struct {
 	host           *model.AccountInfo
 	routingID      string
 	family         string
-	minPercent     int
+	thresholds     model.QuotaThresholds
 	activeStrategy model.AccountSelectionStrategy
 	relayCfg       model.AccountPoolRelayConfig
 	decision       *model.AccountSelectionDecision
@@ -79,7 +79,7 @@ func (p *AccountPool) prepareSelectionPipeline(
 	if !valid {
 		return selectionPipelineResult{err: ErrRoutingDenied}
 	}
-	p.cooldownTracker.CleanRecovered(quotas, opts.MinPercent)
+	p.cooldownTracker.CleanRecovered(quotas, opts.Thresholds)
 	candidates := admittedCandidates(remaining, opts)
 	if relaxed {
 		candidates = prioritizeKnownCandidates(candidates, quotas, dCtx.HostAccountID)
@@ -96,7 +96,7 @@ func (p *AccountPool) prepareSelectionPipeline(
 		host:           host,
 		routingID:      opts.RoutingModelID,
 		family:         opts.QuotaFamily,
-		minPercent:     opts.MinPercent,
+		thresholds:     opts.Thresholds,
 		activeStrategy: activeStrategy,
 		relayCfg:       relayCfg,
 	}
@@ -136,7 +136,7 @@ func (p *AccountPool) isAccountStickyEligibleExceptModel(
 	dCtx model.AccountDecisionContext,
 	relayCfg model.AccountPoolRelayConfig,
 	family string,
-	minPercent int,
+	thresholds model.QuotaThresholds,
 	allowRelaxed bool,
 ) bool {
 	if accountID == "" || accountFailed(accountID, dCtx) {
@@ -170,10 +170,10 @@ func (p *AccountPool) isAccountStickyEligibleExceptModel(
 		}
 		nowSec := time.Now().Unix()
 		if allowRelaxed {
-			return isEligibleForHealthyRoutingPool(snap, family, minPercent, nowSec) ||
+			return isEligibleForHealthyRoutingPool(snap, family, thresholds, nowSec) ||
 				HasFiveHourQuotaRemaining(snap, family, false)
 		}
-		return IsEligibleForWeeklyResetSelection(snap, family, minPercent, nowSec)
+		return IsEligibleForWeeklyResetSelection(snap, family, thresholds, nowSec)
 	}
 	return false
 }

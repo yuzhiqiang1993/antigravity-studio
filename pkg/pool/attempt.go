@@ -105,7 +105,7 @@ func (p *AccountPool) AcquireRetryLease(accountID string, dCtx model.AccountDeci
 		host := resolveDisabledHost(accounts, dCtx)
 		return nil, host != nil && host.ID == accountID
 	}
-	p.cooldownTracker.CleanRecovered(quotas, model.EffectiveCandidateMinPercent(cfg.CandidateMinPercent))
+	p.cooldownTracker.CleanRecovered(quotas, cfg.QuotaThresholds())
 	if len(accounts) < 2 {
 		for i := range accounts {
 			if accounts[i].ID == accountID {
@@ -138,7 +138,7 @@ func (p *AccountPool) passDirectModelRouting(acc *model.AccountInfo, modelID str
 	if acc == nil {
 		return false
 	}
-	p.cooldownTracker.CleanRecovered(quotas, 0)
+	p.cooldownTracker.CleanRecovered(quotas, (model.AccountPoolRelayConfig{}).QuotaThresholds())
 	snap := quotas[acc.ID]
 	if !passModelSupport(p.identities, snapshotForAccount(quotas, acc.ID), modelID, quotas) {
 		return false

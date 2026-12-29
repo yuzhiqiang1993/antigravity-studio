@@ -596,11 +596,20 @@ test('输入框顶栏不再显示账号池微胶囊与顶栏设置按钮，历�
   assert.match(pop.textContent, /118% \/ 570%/);
   assert.match(pop.textContent, /可用 3\/6/);
   assert.equal(pop.querySelector('.agy-studio-hud-quota-bar-fill').style.width, '20.70%');
+  assert.match(pop.querySelector('.agy-studio-hud-quota-foot').textContent, /每号预留 5%/);
+  push({ ...snapshot, updated_at: 5500, pool_quota: {
+    ...snapshot.pool_quota, five_hour_threshold: 10, weekly_threshold: 2,
+  } });
+  assert.match(pop.querySelector('.agy-studio-hud-quota-foot').textContent, /5h.*10%.*周.*2%/);
+  push({ ...snapshot, updated_at: 5600, pool_quota: {
+    ...snapshot.pool_quota, fiveHourThreshold: 10, weeklyThreshold: 2,
+  } });
+  assert.match(pop.querySelector('.agy-studio-hud-quota-foot').textContent, /5h.*10%.*周.*2%/);
   env.document.dispatchEvent({ type: 'keydown', key: 'Escape' });
   assert.equal(pop.classList.contains('is-open'), false);
   push({
     ...snapshot, language: 'en-US', updated_at: 6000,
-    pool_quota: { ...snapshot.pool_quota, active_family: 'claude', threshold: 0 },
+    pool_quota: { ...snapshot.pool_quota, active_family: 'claude', threshold: 0, five_hour_threshold: 0, weekly_threshold: 0 },
   });
   poolBtn.click();
   assert.match(pop.textContent, /Paused/);

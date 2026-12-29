@@ -14,33 +14,38 @@ import (
 
 // base 与编辑项同时创建。后台快照更新时，绝不将未保存的草稿迁移到新版本上。
 type draft struct {
-	base                settings
-	enabled             *ui.Signal[bool]
-	strategy            *ui.Signal[model.AccountSelectionStrategy]
-	threshold, cooldown *ui.Signal[string]
-	excluded            *ui.Signal[map[string]bool]
+	base                               settings
+	enabled                            *ui.Signal[bool]
+	strategy                           *ui.Signal[model.AccountSelectionStrategy]
+	fiveHourThreshold, weeklyThreshold *ui.Signal[string]
+	cooldown                           *ui.Signal[string]
+	excluded                           *ui.Signal[map[string]bool]
 }
 
 func newDraft(base settings) *draft {
 	cfg := base.config
+	thresholds := cfg.QuotaThresholds()
 	excluded := make(map[string]bool, len(cfg.ExcludedAccountIDs))
 	for _, id := range cfg.ExcludedAccountIDs {
 		excluded[id] = true
 	}
 	return &draft{base: base, enabled: ui.NewSignal(cfg.Enabled), strategy: ui.NewSignal(cfg.Strategy),
-		threshold: ui.NewSignal(strconv.Itoa(cfg.CandidateMinPercent)), cooldown: ui.NewSignal(strconv.Itoa(cfg.RateLimitCooldownSeconds)),
+		fiveHourThreshold: ui.NewSignal(strconv.Itoa(thresholds.FiveHour)), weeklyThreshold: ui.NewSignal(strconv.Itoa(thresholds.Weekly)), cooldown: ui.NewSignal(strconv.Itoa(cfg.RateLimitCooldownSeconds)),
 		excluded: ui.NewSignalFunc(excluded, maps.Equal)}
 }
 
 func sameConfig(a, b model.AccountPoolRelayConfig) bool {
 	return a.Enabled == b.Enabled && a.Strategy == b.Strategy && a.CandidateMinPercent == b.CandidateMinPercent &&
+		a.FiveHourMinPercent == b.FiveHourMinPercent && a.WeeklyMinPercent == b.WeeklyMinPercent &&
 		a.RateLimitCooldownSeconds == b.RateLimitCooldownSeconds && slices.Equal(a.ExcludedAccountIDs, b.ExcludedAccountIDs)
 }
 
 func (d *draft) dirty() bool {
 	base := d.base.config
+	thresholds := base.QuotaThresholds()
 	excluded := d.excluded.Get()
-	if d.enabled.Get() != base.Enabled || d.strategy.Get() != base.Strategy || d.threshold.Get() != strconv.Itoa(base.CandidateMinPercent) ||
+	if d.enabled.Get() != base.Enabled || d.strategy.Get() != base.Strategy || d.fiveHourThreshold.Get() != strconv.Itoa(thresholds.FiveHour) ||
+		d.weeklyThreshold.Get() != strconv.Itoa(thresholds.Weekly) ||
 		d.cooldown.Get() != strconv.Itoa(base.RateLimitCooldownSeconds) || len(excluded) != len(base.ExcludedAccountIDs) {
 		return true
 	}
@@ -56,7 +61,11 @@ func (d *draft) value() model.AccountPoolRelayConfig {
 	cfg := d.base.config
 	cfg.Enabled = d.enabled.Peek()
 	cfg.Strategy = d.strategy.Peek()
-	cfg.CandidateMinPercent, _ = strconv.Atoi(d.threshold.Peek())
+	fiveHour, _ := strconv.Atoi(d.fiveHourThreshold.Peek())
+	weekly, _ := strconv.Atoi(d.weeklyThreshold.Peek())
+	if thresholds := cfg.QuotaThresholds(); thresholds.FiveHour != fiveHour || thresholds.Weekly != weekly {
+		cfg.SetQuotaThresholds(fiveHour, weekly)
+	}
 	cfg.RateLimitCooldownSeconds, _ = strconv.Atoi(d.cooldown.Peek())
 	cfg.ExcludedAccountIDs = slices.Sorted(maps.Keys(d.excluded.Peek()))
 	return cfg
@@ -189,7 +198,8 @@ func (v *page) controls(d *draft, state *ui.Memo[selectionState]) {
 		}
 	})
 	ui.Column().Style(s.Gap(6), s.Margin(10, 0, 12)).Children(func() {
-		choice(v.T("accountsRelayThresholdLabel"), d.threshold, []int{1, 2, 3, 5, 10, 15, 20}, "%").Tooltip(v.T("accountsRelayThresholdHint"))
+		choice(v.T("accountsRelayThresholdLabel"), d.fiveHourThreshold, []int{1, 2, 3, 5, 10, 15, 20}, "%").Tooltip(v.T("accountsRelayThresholdHint"))
+		choice(v.T("accountsRelayWeeklyThresholdLabel"), d.weeklyThreshold, []int{1, 2, 3, 5, 10, 15, 20}, "%").Tooltip(v.T("accountsRelayThresholdHint"))
 		choice(v.T("accountsRelayCooldownLabel"), d.cooldown, []int{15, 30, 60, 120, 300}, "s")
 	})
 	ui.Text(v.T("relayDialogStrategyLabel")).Style(topLine, subtle, s.Padding(10, 4, 6), s.FontWeight(s.Semibold), s.LineHeight(1.5))

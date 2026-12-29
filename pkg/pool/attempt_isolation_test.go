@@ -626,7 +626,7 @@ func TestQuotaRecoveryAllowsRelaxedButNotStrictSelection(t *testing.T) {
 			ct := NewCooldownTracker()
 			ct.Record429("a", "quota/gemini", time.Minute, 100)
 			ct.cooldowns["a:quota/gemini"] = time.Now().Add(-time.Second)
-			ct.CleanRecovered(quotas, 5)
+			ct.CleanRecovered(quotas, model.QuotaThresholds{FiveHour: 5, Weekly: 5})
 			if ct.IsCoolingDown("a", "quota/gemini") {
 				t.Fatal("positive refreshed pool stayed exhausted")
 			}
@@ -790,7 +790,7 @@ func TestOrdinarySingleWindowQuotaRecovery(t *testing.T) {
 						snap.IsForbidden = true
 					}
 					quotas := map[string]model.AccountQuotaSnapshot{"a": snap}
-					ct.CleanRecovered(quotas, 5)
+					ct.CleanRecovered(quotas, model.QuotaThresholds{FiveHour: 5, Weekly: 5})
 					wantRecovered := condition == "healthy" || condition == "expired" || condition == "no-reset" || condition == "fractional positive rounded to zero"
 					if recovered := !ct.IsCoolingDown("a", "quota/"+family); recovered != wantRecovered {
 						t.Fatalf("recovered=%t want %t", recovered, wantRecovered)

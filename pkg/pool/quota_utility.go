@@ -108,13 +108,13 @@ type accountUtilityMetrics struct {
 	fiveHourFraction float64
 }
 
-func computeUtilityMetrics(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, family string, thresholdPercent int, nowSec int64) accountUtilityMetrics {
+func computeUtilityMetrics(acc model.AccountInfo, snap *model.AccountQuotaSnapshot, family string, thresholds model.QuotaThresholds, nowSec int64) accountUtilityMetrics {
 	weekly := FamilyWeeklyQuota(snap, family)
 	fiveHours := FamilyFiveHourQuotas(snap, family)
 	fiveHour := pickLowestQuota(fiveHours)
 	available := quotaSnapshotAvailable(snap)
 	m := accountUtilityMetrics{
-		nearDeath:        !available || CredentialExpired(acc, snap) || quotaWindowsLow(weekly, fiveHour, thresholdPercent),
+		nearDeath:        !available || CredentialExpired(acc, snap) || quotaWindowsLow(weekly, fiveHour, thresholds),
 		weeklyResetSec:   futureResetSeconds(weekly, nowSec),
 		fiveHourResetSec: futureResetSeconds(fiveHour, nowSec),
 		fiveHourFraction: fiveHourFractionOf(fiveHours),
@@ -216,7 +216,7 @@ func SortAccountsByUtility(
 	accounts []model.AccountInfo,
 	quotas map[string]model.AccountQuotaSnapshot,
 	family string,
-	thresholdPercent int,
+	thresholds model.QuotaThresholds,
 ) []model.AccountInfo {
 	if len(accounts) <= 1 {
 		return accounts
@@ -230,7 +230,7 @@ func SortAccountsByUtility(
 		if v, ok := quotas[sorted[i].ID]; ok {
 			snap = &v
 		}
-		metrics[sorted[i].ID] = computeUtilityMetrics(sorted[i], snap, family, thresholdPercent, nowSec)
+		metrics[sorted[i].ID] = computeUtilityMetrics(sorted[i], snap, family, thresholds, nowSec)
 	}
 
 	sort.SliceStable(sorted, func(i, j int) bool {

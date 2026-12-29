@@ -83,7 +83,9 @@ func mcpCoreToolDefinitions() []mcpToolSpec {
 			InputSchema: objectSchema(map[string]mcpProperty{
 				"enabled":                     propBool("Enable or disable multi-account relay scheduling"),
 				"strategy":                    propString("FAILOVER_RELAY | RESET_FIRST | STICKY_SESSION | ROUND_ROBIN"),
-				"candidate_min_percent":       propInt("Minimum remaining quota percent threshold (1-100)"),
+				"candidate_min_percent":       propInt("Set both window thresholds together (1-100). Cannot combine with window-specific thresholds"),
+				"five_hour_min_percent":       propInt("5-hour remaining quota threshold (1-100). Omitted value keeps the current setting"),
+				"weekly_min_percent":          propInt("Weekly remaining quota threshold (1-100). Omitted value keeps the current setting"),
 				"rate_limit_cooldown_seconds": propInt("Cooldown seconds after 429 rate limit"),
 				"exclude":                     stringList("Add these account IDs or emails to the exclusion list"),
 				"include":                     stringList("Remove only these account IDs or emails from the exclusion list"),

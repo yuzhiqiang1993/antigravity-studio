@@ -242,6 +242,7 @@
     poolActiveBadge: "调度中",
     poolOffBadge: "调度已关闭",
     poolReserve: "每号预留 {n}%",
+    poolReserveWindows: "预留 5h {five}% · 周 {weekly}%",
     poolOffFoot: "未扣除换号预留 · 仅供参考",
     poolFootCombined: "1 Pro = 100% · 各池独立计额",
     poolOff: "调度已关闭 · 仅供参考",

@@ -133,7 +133,11 @@ func (v *page) poolOptions() {
 			return
 		}
 		name := v.strategyName(d.relay.Strategy)
-		percent := strconv.Itoa(model.EffectiveCandidateMinPercent(d.relay.CandidateMinPercent))
+		thresholds := d.relay.QuotaThresholds()
+		percent := strconv.Itoa(thresholds.FiveHour) + "%"
+		if thresholds.FiveHour != thresholds.Weekly {
+			percent = v.T("accountsPoolThresholdPair", "five", strconv.Itoa(thresholds.FiveHour), "weekly", strconv.Itoa(thresholds.Weekly))
+		}
 		strategy := poolOption(v.T("accountsPoolStrategyPrefix"), name, "").Tooltip(v.T("accountsPoolStrategyTooltip")).MenuBase(ui.NewSignal(false))
 		strategy.Popup(func(panel ui.Element) {
 			panel.Scrollbars(false).Style(menuPanel, kit.PopoverMotion(), s.Origin(0, 0), s.Width(264), s.Gap(1))
@@ -152,7 +156,7 @@ func (v *page) poolOptions() {
 				})
 			}
 		}, ui.Placement{Align: s.Start})
-		threshold := poolOption(v.T("accountsPoolThresholdPrefix"), percent+"%", v.T("accountsPoolThresholdSuffix")).Tooltip(v.T("accountsPoolThresholdTooltip", "percent", percent)).MenuBase(ui.NewSignal(false))
+		threshold := poolOption(v.T("accountsPoolThresholdPrefix"), percent, v.T("accountsPoolThresholdSuffix")).Tooltip(v.T("accountsPoolThresholdTooltip")).MenuBase(ui.NewSignal(false))
 		threshold.Popup(func(panel ui.Element) {
 			panel.Scrollbars(false).Style(menuPanel, kit.PopoverMotion(), s.Origin(0, 0), s.Width(160))
 			for _, pct := range []int{1, 3, 5, 10, 15, 20} {
@@ -160,9 +164,9 @@ func (v *page) poolOptions() {
 				if pct == 5 {
 					label += " (" + v.T("accountsPoolThresholdDefaultSuffix") + ")"
 				}
-				menuOption(threshold, label, pct == model.EffectiveCandidateMinPercent(d.relay.CandidateMinPercent), func() {
+				menuOption(threshold, label, pct == thresholds.FiveHour && pct == thresholds.Weekly, func() {
 					next := d.relay
-					next.CandidateMinPercent = pct
+					next.SetQuotaThresholds(pct, pct)
 					v.savePool(d, next, v.T("accountsPoolThreshold", "percent", strconv.Itoa(pct)))
 				})
 			}
@@ -174,7 +178,7 @@ func poolOption(prefix, value, suffix string) ui.Element {
 	return ui.ButtonBase().Style(chipStyle).Label(prefix + " " + value + suffix).Children(func() {
 		ui.Text(prefix).Style(s.TextColor(func() s.Color { return kit.Colors().VariantText }))
 		ui.Row().Style(s.Gap(2)).Children(func() {
-			ui.Text(value).Style(s.SingleLine(true), s.MaxWidth(120), s.FontWeight(s.Semibold))
+			ui.Text(value).Style(s.SingleLine(true), s.MaxWidth(180), s.FontWeight(s.Semibold))
 			kit.Icon("chevron-down", 13)
 		})
 		if suffix != "" {

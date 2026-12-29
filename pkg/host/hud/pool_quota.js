@@ -115,7 +115,9 @@
       hostExcluded: Boolean(input && pick(input, "host_excluded", "hostExcluded")),
       hostQuota: input ? pick(input, "host_quota", "hostQuota") : null,
       active: input ? (pick(input, "active_family", "activeFamily") || "") : "",
-      threshold: input ? numVal(pick(input, "threshold"), 0) : 0
+      threshold: input ? numVal(pick(input, "threshold"), 0) : 0,
+      fiveHourThreshold: input ? numVal(pick(input, "five_hour_threshold", "fiveHourThreshold"), numVal(input.threshold, 0)) : 0,
+      weeklyThreshold: input ? numVal(pick(input, "weekly_threshold", "weeklyThreshold"), numVal(input.threshold, 0)) : 0
     };
   }
 
@@ -127,7 +129,7 @@
     };
     var families = parsed.families;
     renderSidebarPanel(e, data, parsed);
-    e.poolData = families.length ? { families: families, threshold: parsed.threshold, active: parsed.active } : null;
+    e.poolData = families.length ? parsed : null;
     if (e.poolAnchor) {
       if (!e.poolData) closePoolDetails(e);
       else renderPoolDetails(e);
@@ -237,8 +239,14 @@
     var off = e.poolData.threshold === 0;
     setClassFlag(embed.statusDot, "is-off", off);
     setTextIfChanged(embed.statusText, tHud(off ? "poolOffBadge" : "poolActiveBadge"));
-    setTextIfChanged(embed.reserve, off ? tHud("poolOffFoot") : tHud("poolReserve", { n: e.poolData.threshold }));
+    setTextIfChanged(embed.reserve, poolReserveText(e.poolData));
     renderPoolFamilyBlocks(embed, embed.wrap, e.poolData, "", false);
+  }
+
+  function poolReserveText(data) {
+    if (data.threshold === 0) return tHud("poolOffFoot");
+    if (data.fiveHourThreshold === data.weeklyThreshold) return tHud("poolReserve", { n: data.fiveHourThreshold });
+    return tHud("poolReserveWindows", { five: data.fiveHourThreshold, weekly: data.weeklyThreshold });
   }
 
   function buildPoolDetails() {
@@ -271,7 +279,7 @@
     var off = threshold === 0;
     setTextIfChanged(details.statusBadge, tHud(off ? "poolOffBadge" : "poolActiveBadge"));
     setClassFlag(details.statusBadge, "is-off", off);
-    setTextIfChanged(details.footReserve, off ? tHud("poolOffFoot") : tHud("poolReserve", { n: threshold }));
+    setTextIfChanged(details.footReserve, poolReserveText(e.poolData));
     renderPoolFamilyBlocks(details, details.wrap, e.poolData, e.poolFocusFamily, true);
   }
 

@@ -26,6 +26,8 @@ type accountCheckResponse struct {
 	ExcludedFromPool    bool                 `json:"excluded_from_pool,omitempty"`
 	CooldownScopes      []string             `json:"cooldown_scopes,omitempty"`
 	CandidateMinPercent int                  `json:"candidate_min_percent,omitempty"`
+	FiveHourMinPercent  int                  `json:"five_hour_min_percent,omitempty"`
+	WeeklyMinPercent    int                  `json:"weekly_min_percent,omitempty"`
 	QuotaStatus         string               `json:"quota_status"`
 	FetchedAt           int64                `json:"fetched_at,omitempty"`
 	Windows             []accountCheckWindow `json:"windows,omitempty"`
@@ -108,6 +110,8 @@ func (s *Server) checkAccount(w http.ResponseWriter, req accountCheckRequest) {
 	}
 	if cfg.Enabled {
 		out.CandidateMinPercent = model.EffectiveCandidateMinPercent(cfg.CandidateMinPercent)
+		thresholds := cfg.QuotaThresholds()
+		out.FiveHourMinPercent, out.WeeklyMinPercent = thresholds.FiveHour, thresholds.Weekly
 		out.ExcludedFromPool = slices.Contains(cfg.ExcludedAccountIDs, acc.ID)
 		for _, scope := range svc.GetAccountPoolCooldownScopes()[acc.ID] {
 			switch scope {
@@ -178,19 +182,21 @@ func (out *accountCheckResponse) inspectQuota(svc *service.StudioService, modelI
 }
 
 func (out *accountCheckResponse) inspectWindows(snap *model.AccountQuotaSnapshot, env *Envelope) {
+	thresholds := model.QuotaThresholds{FiveHour: out.FiveHourMinPercent, Weekly: out.WeeklyMinPercent}
 	for _, family := range []string{"gemini", "claude"} {
 		if out.QuotaFamily != "" && out.QuotaFamily != family {
 			continue
 		}
 		for _, b := range service.ControlQuotaWindows(snap, family) {
+			threshold := thresholds.ForWindow(model.QuotaWindow(b.Window))
 			out.Windows = append(out.Windows, accountCheckWindow{family, b.Window, b.RemainingFraction, b.Disabled, b.IsExhausted, b.ResetTimeEpochSeconds})
 			switch {
 			case b.Disabled:
 				env.Warnings = append(env.Warnings, fmt.Sprintf("%s %s 窗口已禁用", family, b.Window))
 			case b.IsExhausted || b.RemainingFraction <= 0:
 				env.Warnings = append(env.Warnings, fmt.Sprintf("%s %s 窗口额度已耗尽", family, b.Window))
-			case out.RelayEnabled && b.RemainingFraction <= float64(out.CandidateMinPercent)/100:
-				env.Warnings = append(env.Warnings, fmt.Sprintf("%s %s 窗口余量未超过调度门槛 %d%%", family, b.Window, out.CandidateMinPercent))
+			case out.RelayEnabled && b.RemainingFraction <= float64(threshold)/100:
+				env.Warnings = append(env.Warnings, fmt.Sprintf("%s %s 窗口余量未超过调度门槛 %d%%", family, b.Window, threshold))
 			}
 		}
 	}

@@ -26,8 +26,8 @@ func (p *officialPipeline) handlePreflightRejected() {
 	}
 	diag := s.accountPool.DiagnosePreflight(family, p.modelID)
 	reason := diag.Reason
-	threshold := model.EffectiveCandidateMinPercent(p.relayCfg.CandidateMinPercent)
-	errorMessage := formatPreflightErrorMessage(diag, familyName, p.modelID, threshold)
+	thresholds := p.relayCfg.QuotaThresholds()
+	errorMessage := formatPreflightErrorMessage(diag, familyName, p.modelID, thresholds)
 	errorSource := resolvePreflightErrorSource(diag)
 	log.Printf("[ProxyServer] 预检拦截: 账号池无法为 [%s] 分配可用账号 (原因=%s): %s", familyName, reason, errorMessage)
 
@@ -86,7 +86,7 @@ func formatPreflightMultiAccount(diag pool.PreflightDiagnosis) bool {
 	return diag.TotalUsableAccounts > 1
 }
 
-func formatPreflightErrorMessage(diag pool.PreflightDiagnosis, familyName, modelID string, threshold int) string {
+func formatPreflightErrorMessage(diag pool.PreflightDiagnosis, familyName, modelID string, thresholds model.QuotaThresholds) string {
 	subject := formatPreflightSubject(diag, familyName, modelID)
 	multi := formatPreflightMultiAccount(diag)
 	switch diag.Reason {
@@ -117,43 +117,31 @@ func formatPreflightErrorMessage(diag pool.PreflightDiagnosis, familyName, model
 		}
 		return fmt.Sprintf("上游针对 %s 连续返回服务异常，熔断保护中，请稍后重试。", target)
 	case model.PreflightNoAccountReasonAllBelowThreshold:
-		return formatBelowThresholdMessage(diag, familyName, modelID, threshold)
+		return formatBelowThresholdMessage(diag, familyName, modelID, thresholds)
 	default:
 		return fmt.Sprintf("账号池内暂无符合 %s 调度条件的账号，请检查账号状态或刷新额度。", familyName)
 	}
 }
 
-func formatBelowThresholdMessage(diag pool.PreflightDiagnosis, familyName, modelID string, threshold int) string {
+func formatBelowThresholdMessage(diag pool.PreflightDiagnosis, familyName, modelID string, thresholds model.QuotaThresholds) string {
 	subject := formatPreflightSubject(diag, familyName, modelID)
-	multi := formatPreflightMultiAccount(diag)
-
-	var quotaDesc string
-	switch diag.BelowThresholdScope {
-	case pool.LowQuotaScopeBoth:
-		quotaDesc = fmt.Sprintf("5 小时和周额度都低于 %d%% 阈值", threshold)
-	case pool.LowQuotaScopeFiveHour:
-		if multi {
-			quotaDesc = fmt.Sprintf("5 小时额度都低于 %d%% 阈值", threshold)
-		} else {
-			quotaDesc = fmt.Sprintf("5 小时额度低于 %d%% 阈值", threshold)
-		}
-	case pool.LowQuotaScopeWeekly:
-		if multi {
-			quotaDesc = fmt.Sprintf("周额度都低于 %d%% 阈值", threshold)
-		} else {
-			quotaDesc = fmt.Sprintf("周额度低于 %d%% 阈值", threshold)
-		}
-	case pool.LowQuotaScopeEither:
-		quotaDesc = fmt.Sprintf("5 小时或周额度低于 %d%% 阈值", threshold)
-	default:
-		if multi {
-			quotaDesc = fmt.Sprintf("剩余额度都低于 %d%% 阈值", threshold)
-		} else {
-			quotaDesc = fmt.Sprintf("剩余额度低于 %d%% 阈值", threshold)
-		}
+	all := ""
+	if formatPreflightMultiAccount(diag) {
+		all = "都"
 	}
-
-	return fmt.Sprintf("%s，%s，请检查。", subject, quotaDesc)
+	five, weekly := thresholds.FiveHour, thresholds.Weekly
+	var desc string
+	switch diag.BelowThresholdScope {
+	case pool.LowQuotaScopeFiveHour:
+		desc = fmt.Sprintf("5 小时额度%s未超过 %d%% 阈值", all, five)
+	case pool.LowQuotaScopeWeekly:
+		desc = fmt.Sprintf("周额度%s未超过 %d%% 阈值", all, weekly)
+	case pool.LowQuotaScopeBoth:
+		desc = fmt.Sprintf("5 小时额度未超过 %d%% 且周额度未超过 %d%%", five, weekly)
+	default:
+		desc = fmt.Sprintf("5 小时额度未超过 %d%% 或周额度未超过 %d%%", five, weekly)
+	}
+	return fmt.Sprintf("%s，%s，请检查。", subject, desc)
 }
 
 func (p *officialPipeline) writePreflightRejection(reason, errorMessage string) int {

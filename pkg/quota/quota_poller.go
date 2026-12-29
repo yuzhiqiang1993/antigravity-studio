@@ -275,19 +275,18 @@ func (qp *QuotaPoller) accountInterval(cfg model.AppConfig, accountID string, ac
 	if !ok {
 		return base
 	}
-	if isNearRelayThreshold(&snap, cfg.AccountPoolRelayConfig.CandidateMinPercent) {
+	if isNearRelayThreshold(&snap, cfg.AccountPoolRelayConfig.QuotaThresholds()) {
 		return lowQuotaActiveInterval
 	}
 	return base
 }
 
-func isNearRelayThreshold(snap *model.AccountQuotaSnapshot, candidateMinPercent int) bool {
+func isNearRelayThreshold(snap *model.AccountQuotaSnapshot, thresholds model.QuotaThresholds) bool {
 	if snap == nil || snap.IsForbidden || snap.IsError {
 		return false
 	}
-	threshold := model.EffectiveCandidateMinPercent(candidateMinPercent)
-	ceiling := float64(min(threshold+lowQuotaHeadroomPercent, 100)) / 100.0
 	near := func(q model.ModelQuotaInfo) bool {
+		ceiling := float64(min(thresholds.ForWindow(q.Window)+lowQuotaHeadroomPercent, 100)) / 100
 		return !q.Disabled && !q.IsExhausted && q.RemainingFraction > 0 && q.RemainingFraction <= ceiling
 	}
 	isTrackedWindow := func(w model.QuotaWindow) bool {
