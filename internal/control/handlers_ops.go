@@ -224,11 +224,20 @@ func (s *Server) handleExperimentsSet(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
 		return
 	}
-	if req.EnableAll && req.DisableAll {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "enable_all 与 disable_all 不能同时为 true")
+	enable := req.EnableAll || req.Enabled != nil && *req.Enabled
+	disable := req.DisableAll || req.Enabled != nil && !*req.Enabled
+	if enable && disable {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "启用和停用实验覆写不能同时指定")
+		return
+	}
+	if req.EnableAll && !req.Confirm {
+		writeError(w, http.StatusPreconditionRequired, "CONFIRMATION_REQUIRED",
+			"全部开启包含桌面控制、原生记忆、远程浏览器流和外部代理迁移，可能影响客户端运行和数据存储。",
+			"请先征得用户确认，再运行 studioctl experiments set --enable-all --confirm 或传入 confirm=true")
 		return
 	}
 	next := s.studioService.GetConfig().HostExperiments
+	paused := !next.Enabled && len(next.Overrides) > 0
 	if req.DisableAll {
 		next = model.HostExperimentsConfig{}
 	} else {
@@ -264,7 +273,7 @@ func (s *Server) handleExperimentsSet(w http.ResponseWriter, r *http.Request) {
 					delete(next.Overrides, flag)
 				}
 			}
-			if on && req.Enabled == nil {
+			if on && req.Enabled == nil && !paused {
 				next.Enabled = true
 			}
 		}

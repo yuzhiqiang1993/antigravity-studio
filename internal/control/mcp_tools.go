@@ -130,14 +130,15 @@ func mcpConfigToolDefinitions() []mcpToolSpec {
 		},
 		{
 			Name:        "studio_experiments_set",
-			Description: "Enable/disable or update host experiment flag overrides in Studio. Supports raw flags, built-in catalog items (from studio_experiments_get), enable_all, or disable_all.",
+			Description: "Update host experiment overrides. Use enabled=false to pause and keep the selection. Routing protection remains active. Obtain user confirmation before enabling all experiments.",
 			InputSchema: objectSchema(map[string]mcpProperty{
 				"enabled":     propBool("Enable or disable host experiment overrides"),
 				"items":       {Type: "object", AdditionalProperties: &mcpProperty{Type: "boolean"}, Description: "Map of built-in catalog item ID to desired enabled state (automatically expands grouped/inverted flags)"},
 				"overrides":   {Type: "object", AdditionalProperties: &mcpProperty{Type: "boolean"}, Description: "Map of raw experiment flag name to boolean value"},
 				"remove":      {Type: "array", Items: &mcpProperty{Type: "string"}, Description: "Flag names to remove"},
 				"replace":     propBool("Replace all existing overrides instead of merging"),
-				"enable_all":  propBool("Enable all 28 built-in catalog items"),
+				"enable_all":  propBool("Enable all built-in items, including computer use, memory, remote browser and migration. Requires confirm=true."),
+				"confirm":     propBool("Set true only after the user confirms enable_all"),
 				"disable_all": propBool("Clear all overrides and disable"),
 			}),
 		},

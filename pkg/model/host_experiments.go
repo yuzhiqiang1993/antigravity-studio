@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"strings"
 )
@@ -13,14 +14,15 @@ var hostExperimentFlagPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0
 
 // HostExperimentCatalogItem 描述一项 Studio 内置可开关的宿主实验特性。
 type HostExperimentCatalogItem struct {
-	ID       string   `json:"id"`
-	Group    string   `json:"group"`
-	I18nKey  string   `json:"-"`
-	TitleZh  string   `json:"title_zh"`
-	TitleEn  string   `json:"title_en"`
-	Flags    []string `json:"flags"`
-	Inverted bool     `json:"inverted,omitempty"`
-	Restart  bool     `json:"restart_required,omitempty"`
+	ID         string   `json:"id"`
+	Group      string   `json:"group"`
+	I18nKey    string   `json:"-"`
+	TitleZh    string   `json:"title_zh"`
+	TitleEn    string   `json:"title_en"`
+	Flags      []string `json:"flags"`
+	Inverted   bool     `json:"inverted,omitempty"`
+	Restart    bool     `json:"restart_required,omitempty"`
+	HighImpact bool     `json:"high_impact,omitempty"`
 }
 
 // HostExperimentCatalogGroup 按界面分组聚合内置宿主实验项。
@@ -38,8 +40,8 @@ func HostExperimentCatalog() []HostExperimentCatalogGroup {
 		{ID: "featured", I18nKey: "settingsHostFlagGroupFeatured", TitleZh: "精选推荐", TitleEn: "Featured", Items: []HostExperimentCatalogItem{
 			{ID: "developer_mode", Group: "featured", I18nKey: "settingsHostDevMode", TitleZh: "开发者模式", TitleEn: "Developer Mode", Flags: []string{"enable-developer-mode"}},
 			{ID: "i18n", Group: "featured", I18nKey: "settingsHostI18n", TitleZh: "多语言界面", TitleEn: "Multilingual UI", Flags: []string{"enable-i18n"}},
-			{ID: "native_memory", Group: "featured", I18nKey: "settingsHostNativeMemory", TitleZh: "原生记忆", TitleEn: "Native Memory", Flags: []string{"enable-native-memory", "enable-native-memory-consolidation"}},
-			{ID: "cua", Group: "featured", I18nKey: "settingsHostCua", TitleZh: "CUA 桌面控制", TitleEn: "Computer Use (CUA)", Flags: []string{"enable-agy-hub-cua-macos", "enable-agy-hub-cua-windows"}, Restart: true},
+			{ID: "native_memory", HighImpact: true, Group: "featured", I18nKey: "settingsHostNativeMemory", TitleZh: "原生记忆", TitleEn: "Native Memory", Flags: []string{"enable-native-memory", "enable-native-memory-consolidation"}},
+			{ID: "cua", HighImpact: true, Group: "featured", I18nKey: "settingsHostCua", TitleZh: "CUA 桌面控制", TitleEn: "Computer Use (CUA)", Flags: []string{"enable-agy-hub-cua-macos", "enable-agy-hub-cua-windows"}, Restart: true},
 		}},
 		{ID: "workspace", I18nKey: "settingsHostFlagGroupWorkspace", TitleZh: "工作区与导航", TitleEn: "Workspace & Navigation", Items: []HostExperimentCatalogItem{
 			{ID: "bottom_terminal", Group: "workspace", I18nKey: "settingsHostBottomTerminal", TitleZh: "底部终端", TitleEn: "Bottom Terminal", Flags: []string{"enable-bottom-terminal-panel"}},
@@ -68,8 +70,8 @@ func HostExperimentCatalog() []HostExperimentCatalogGroup {
 			{ID: "chrome_cookie_import", Group: "browser_remote", I18nKey: "settingsHostChromeCookie", TitleZh: "Chrome Cookie 导入", TitleEn: "Chrome Cookie Import", Flags: []string{"enable-browser-chrome-cookie-import"}},
 			{ID: "browser_webmcp", Group: "browser_remote", I18nKey: "settingsHostBrowserWebMcp", TitleZh: "浏览器子代理 WebMCP", TitleEn: "Browser Subagent WebMCP", Flags: []string{"enable-browser-subagent-webmcp"}},
 			{ID: "browser_inline_pdf", Group: "browser_remote", I18nKey: "settingsHostBrowserInlinePdf", TitleZh: "浏览器子代理内联 PDF", TitleEn: "Browser Subagent Inline PDF", Flags: []string{"enable-browser-subagent-inline-pdf"}},
-			{ID: "remote_browser_stream", Group: "browser_remote", I18nKey: "settingsHostRemoteBrowserStream", TitleZh: "远程浏览器流", TitleEn: "Remote Browser Stream", Flags: []string{"remote-control-setting-enabled", "enable-remote-control-hub-browser-stream", "enable-desktop-remote-control-federation", "remote-control-session-visibility"}},
-			{ID: "external_agent_migration", Group: "browser_remote", I18nKey: "settingsHostExternalMigration", TitleZh: "外部代理迁移", TitleEn: "External Agent Migration", Flags: []string{"enable-external-agent-migration"}},
+			{ID: "remote_browser_stream", HighImpact: true, Group: "browser_remote", I18nKey: "settingsHostRemoteBrowserStream", TitleZh: "远程浏览器流", TitleEn: "Remote Browser Stream", Flags: []string{"remote-control-setting-enabled", "enable-remote-control-hub-browser-stream", "enable-desktop-remote-control-federation", "remote-control-session-visibility"}},
+			{ID: "external_agent_migration", HighImpact: true, Group: "browser_remote", I18nKey: "settingsHostExternalMigration", TitleZh: "外部代理迁移", TitleEn: "External Agent Migration", Flags: []string{"enable-external-agent-migration"}},
 		}},
 	}
 }
@@ -115,22 +117,40 @@ type HostExperimentsConfig struct {
 	Overrides map[string]bool `json:"overrides,omitempty"`
 }
 
-// HostExperimentsStatus 汇总网关对宿主实验接口的拦截与生效遥测状态。
+// HostExperimentChange 只记录实际修改过的布尔值。新增标志没有上游原值。
+type HostExperimentChange struct {
+	Name   string `json:"name"`
+	Source string `json:"source"`
+	From   *bool  `json:"from"`
+	To     bool   `json:"to"`
+	Added  bool   `json:"added"`
+}
+
+// HostExperimentsStatus 区分当前保存的配置和最近一次请求的实际改写。
 type HostExperimentsStatus struct {
-	RelayProxyRunning     bool   `json:"relay_proxy_running"`
-	Enabled               bool   `json:"enabled"`
-	ActiveOverrideCount   int    `json:"active_override_count"`
-	InterceptCount        int64  `json:"intercept_count"`
-	LastInterceptedAtMs   int64  `json:"last_intercepted_at_ms"`
-	LastAppliedCount      int    `json:"last_applied_count"`
-	LastUpstreamFlagCount int    `json:"last_upstream_flag_count"`
-	LastClientSource      string `json:"last_client_source,omitempty"`
-	LastError             string `json:"last_error,omitempty"`
+	RelayProxyRunning     bool                   `json:"relay_proxy_running"`
+	Enabled               bool                   `json:"enabled"`
+	ActiveOverrideCount   int                    `json:"active_override_count"`
+	SavedOverrides        map[string]bool        `json:"saved_overrides,omitempty"`
+	InterceptCount        int64                  `json:"intercept_count"`
+	LastInterceptedAtMs   int64                  `json:"last_intercepted_at_ms"`
+	LastAppliedCount      int                    `json:"last_applied_count"`
+	LastChanges           []HostExperimentChange `json:"last_changes"`
+	LastUpstreamFlagCount int                    `json:"last_upstream_flag_count"`
+	LastClientSource      string                 `json:"last_client_source,omitempty"`
+	LastError             string                 `json:"last_error,omitempty"`
 }
 
 func (status HostExperimentsStatus) WithExperimentConfig(cfg HostExperimentsConfig) HostExperimentsStatus {
 	status.Enabled = cfg.Enabled
-	status.ActiveOverrideCount = len(cfg.Overrides)
+	status.SavedOverrides = maps.Clone(cfg.Overrides)
+	if status.LastChanges == nil {
+		status.LastChanges = []HostExperimentChange{}
+	}
+	status.ActiveOverrideCount = 0
+	if cfg.Enabled {
+		status.ActiveOverrideCount = len(cfg.Overrides)
+	}
 	return status
 }
 

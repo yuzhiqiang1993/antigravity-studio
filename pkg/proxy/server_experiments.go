@@ -4,12 +4,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/redact"
 )
 
 var aicodeRoutingFlags = map[string]struct{}{
@@ -25,46 +29,36 @@ var aicodeRoutingFlags = map[string]struct{}{
 }
 
 type hostExperimentsTracker struct {
-	mu                    sync.RWMutex
-	interceptCount        int64
-	lastInterceptedAtMs   int64
-	lastAppliedCount      int
-	lastUpstreamFlagCount int
-	lastClientSource      string
-	lastError             string
+	mu   sync.RWMutex
+	last model.HostExperimentsStatus
 }
 
-func (t *hostExperimentsTracker) recordSuccess(clientSource string, upstreamCount, appliedCount int) {
+// 用同一次请求的数据整体替换，避免本次失败沿用上次成功的改写明细。
+func (t *hostExperimentsTracker) record(client string, upstream int, changes []model.HostExperimentChange, failure string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.interceptCount++
-	t.lastInterceptedAtMs = time.Now().UnixMilli()
-	t.lastUpstreamFlagCount = upstreamCount
-	t.lastAppliedCount = appliedCount
-	t.lastClientSource = clientSource
-	t.lastError = ""
-}
-
-func (t *hostExperimentsTracker) recordError(clientSource, errMsg string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.interceptCount++
-	t.lastInterceptedAtMs = time.Now().UnixMilli()
-	t.lastClientSource = clientSource
-	t.lastError = errMsg
+	t.last = model.HostExperimentsStatus{
+		InterceptCount:        t.last.InterceptCount + 1,
+		LastInterceptedAtMs:   time.Now().UnixMilli(),
+		LastUpstreamFlagCount: upstream,
+		LastAppliedCount:      len(changes),
+		LastChanges:           changes,
+		LastClientSource:      client,
+		LastError:             failure,
+	}
 }
 
 func (t *hostExperimentsTracker) snapshot() model.HostExperimentsStatus {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	return model.HostExperimentsStatus{
-		InterceptCount:        t.interceptCount,
-		LastInterceptedAtMs:   t.lastInterceptedAtMs,
-		LastAppliedCount:      t.lastAppliedCount,
-		LastUpstreamFlagCount: t.lastUpstreamFlagCount,
-		LastClientSource:      t.lastClientSource,
-		LastError:             t.lastError,
+	out := t.last
+	out.LastChanges = slices.Clone(t.last.LastChanges)
+	for i, change := range out.LastChanges {
+		if change.From != nil {
+			out.LastChanges[i].From = new(*change.From)
+		}
 	}
+	return out
 }
 
 // HostExperimentsStatus 返回当前网关对宿主实验配置接口的拦截统计与启用状态。
@@ -95,12 +89,13 @@ func (s *Server) handleOfficialExperiments(w http.ResponseWriter, r *http.Reques
 		if r.Context().Err() != nil {
 			return
 		}
-		s.experimentsState.recordError(clientSource, fetchErr.Error())
-		http.Error(w, "获取宿主实验配置失败: "+fetchErr.Error(), http.StatusBadGateway)
+		detail := redact.SafeMessage(fetchErr.Error())
+		s.experimentsState.record(clientSource, 0, nil, detail)
+		http.Error(w, "获取宿主实验配置失败: "+detail, http.StatusBadGateway)
 		return
 	}
 	if respStatus < 200 || respStatus >= 300 {
-		s.experimentsState.recordError(clientSource, fmt.Sprintf("HTTP %d", respStatus))
+		s.experimentsState.record(clientSource, 0, nil, fmt.Sprintf("HTTP %d", respStatus))
 		writeExperimentsPassthroughResponse(w, respStatus, respHeader, respBody)
 		return
 	}
@@ -112,15 +107,15 @@ func (s *Server) handleOfficialExperiments(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
-	patched, upstreamCount, appliedCount, changed, patchErr := patchExperimentsResponseBody(respBody, overrides)
+	patched, upstreamCount, changes, patchErr := patchExperimentsResponseBody(respBody, overrides)
 	if patchErr != nil {
-		s.experimentsState.recordError(clientSource, "上游实验响应解析失败")
+		s.experimentsState.record(clientSource, 0, nil, "上游实验响应解析失败")
 		writeExperimentsPassthroughResponse(w, respStatus, respHeader, respBody)
 		return
 	}
-	s.experimentsState.recordSuccess(clientSource, upstreamCount, appliedCount)
-	if changed {
-		log.Printf("[ProxyExperiments] client=%q upstream=%d applied=%d", clientSource, upstreamCount, appliedCount)
+	s.experimentsState.record(clientSource, upstreamCount, changes, "")
+	if len(changes) > 0 {
+		log.Printf("[ProxyExperiments] client=%q upstream=%d applied=%d %s", clientSource, upstreamCount, len(changes), describeExperimentChanges(changes))
 		writeExperimentsPatchedResponse(w, respStatus, respHeader, patched)
 		return
 	}
@@ -208,165 +203,142 @@ func writeExperimentsPatchedResponse(w http.ResponseWriter, status int, srcHeade
 	_, _ = w.Write(body)
 }
 
-func patchExperimentsResponseBody(respBody []byte, overrides map[string]bool) ([]byte, int, int, bool, error) {
-	var top map[string]json.RawMessage
-	if err := json.Unmarshal(respBody, &top); err != nil || top == nil {
-		return nil, 0, 0, false, fmt.Errorf("invalid experiments response json")
-	}
-
-	target := top
-	wrapped := false
-	if rawResp, ok := top["response"]; ok && len(rawResp) > 0 {
-		var inner map[string]json.RawMessage
-		if err := json.Unmarshal(rawResp, &inner); err == nil && inner != nil {
-			target = inner
-			wrapped = true
+func describeExperimentChanges(changes []model.HostExperimentChange) string {
+	var summary strings.Builder
+	for i, change := range changes {
+		if i > 0 {
+			summary.WriteString(", ")
 		}
-	}
-
-	upstreamCount := countExperimentFlags(target["flags"])
-	effective := make(map[string]bool, len(overrides)+1)
-	for k, v := range overrides {
-		effective[k] = v
-	}
-	if len(overrides) > 0 {
-		if _, hasMendel := effective["use-aicode-mendel"]; !hasMendel {
-			// 阻止上游通过 use-aicode-mendel 将后续实验配置拉取切换至外部 fetchConfig 端点，导致网关覆写旁路失效。
-			effective["use-aicode-mendel"] = false
+		from := "unset"
+		if change.Added {
+			from = "added"
+		} else if change.From != nil {
+			from = fmt.Sprint(*change.From)
 		}
+		fmt.Fprintf(&summary, "%s:%s=%s->%t", change.Source, redact.SafeMessage(change.Name), from, change.To)
 	}
+	return summary.String()
+}
 
-	patchedFlags, appliedCount, changed, err := patchExperimentsFlagsArray(target["flags"], overrides, effective, len(overrides) > 0)
+func patchExperimentsResponseBody(body []byte, overrides map[string]bool) ([]byte, int, []model.HostExperimentChange, error) {
+	top := jsonwire.ParseObject(body)
+	if top == nil {
+		return nil, 0, nil, fmt.Errorf("invalid experiments response json")
+	}
+	target, wrapped := top.LookupObject("response")
+	if !wrapped {
+		target = top
+	}
+	raw := target["flags"]
+	items := jsonwire.Array(raw)
+	if items == nil && len(raw) != 0 && string(raw) != "null" {
+		return nil, 0, nil, fmt.Errorf("invalid experiments flags array")
+	}
+	upstream := len(items)
+	items, changes, err := patchExperimentFlags(items, overrides)
+	if err != nil || len(changes) == 0 {
+		return body, upstream, nil, err
+	}
+	target["flags"], err = marshalJSONNoEscapeHTML(items)
 	if err != nil {
-		return nil, upstreamCount, 0, false, err
+		return nil, upstream, nil, err
 	}
-	if !changed && len(overrides) == 0 {
-		return respBody, upstreamCount, 0, false, nil
-	}
-	target["flags"] = patchedFlags
-
 	if wrapped {
-		innerBytes, err := marshalJSONNoEscapeHTML(target)
+		top["response"], err = marshalJSONNoEscapeHTML(target)
 		if err != nil {
-			return nil, upstreamCount, 0, false, err
+			return nil, upstream, nil, err
 		}
-		top["response"] = innerBytes
 	}
-
 	out, err := marshalJSONNoEscapeHTML(top)
-	if err != nil {
-		return nil, upstreamCount, 0, false, err
-	}
-	return out, upstreamCount, appliedCount, true, nil
+	return out, upstream, changes, err
 }
 
-func countExperimentFlags(rawFlags json.RawMessage) int {
-	if len(rawFlags) == 0 {
-		return 0
-	}
-	var items []json.RawMessage
-	if err := json.Unmarshal(rawFlags, &items); err != nil {
-		return 0
-	}
-	return len(items)
-}
-
-type experimentBoolFlag struct {
-	Value bool   `json:"boolValue"`
-	Name  string `json:"name"`
-}
-
-func patchExperimentsFlagsArray(
-	rawFlags json.RawMessage,
-	overrides map[string]bool,
-	effective map[string]bool,
-	appendMissing bool,
-) (json.RawMessage, int, bool, error) {
-	var items []json.RawMessage
-	if len(rawFlags) > 0 && string(rawFlags) != "null" {
-		if err := json.Unmarshal(rawFlags, &items); err != nil {
-			return nil, 0, false, err
+func patchExperimentFlags(items []json.RawMessage, overrides map[string]bool) ([]json.RawMessage, []model.HostExperimentChange, error) {
+	pending := maps.Clone(overrides)
+	if len(pending) > 0 {
+		// 使用用户覆写时，防止下一次拉取实验配置绕开网关。显式设置优先。
+		if _, explicit := pending["use-aicode-mendel"]; !explicit {
+			pending["use-aicode-mendel"] = false
 		}
 	}
-
-	changed := false
-	seen := make(map[string]bool, len(effective))
-	applied := make(map[string]struct{}, len(effective))
-	for i, rawItem := range items {
-		var obj map[string]json.RawMessage
-		if err := json.Unmarshal(rawItem, &obj); err != nil || obj == nil {
+	var changes []model.HostExperimentChange
+	seen := make(map[string]bool)
+	var camel, snake bool
+	fields := make(jsonwire.Object)
+	for i, item := range items {
+		if !fields.ReadView(item) {
 			continue
 		}
-		var name string
-		if rawName, ok := obj["name"]; ok {
-			_ = json.Unmarshal(rawName, &name)
+		camel = camel || fields["boolValue"] != nil
+		snake = snake || fields["bool_value"] != nil
+		name := fields.Text("name")
+		delete(pending, name)
+		value, explicit := overrides[name]
+		_, routing := aicodeRoutingFlags[name]
+		if !explicit && !routing {
+			continue
 		}
-		val, matched := overrides[name]
-		if !matched {
-			if _, isRoutingFlag := aicodeRoutingFlags[name]; !isRoutingFlag {
-				continue
-			}
-			seen[name] = true
-			// 仅当上游路由开关为 true 时就地压制为 false；原本为 false 时保持不动。
-			if !experimentFlagIsTrue(obj) {
-				continue
-			}
-			val = false
-		} else {
-			seen[name] = true
+		change, changed := updateExperimentFlag(fields, name, value, explicit)
+		if !changed {
+			continue
 		}
-		changed = true
-		applied[name] = struct{}{}
-		valBytes, err := marshalJSONNoEscapeHTML(val)
+		encoded, err := marshalJSONNoEscapeHTML(fields)
 		if err != nil {
-			return nil, 0, false, err
-		}
-		if _, hasSnake := obj["bool_value"]; hasSnake {
-			obj["bool_value"] = valBytes
-		} else {
-			obj["boolValue"] = valBytes
-		}
-		encoded, err := marshalJSONNoEscapeHTML(obj)
-		if err != nil {
-			return nil, 0, false, err
+			return nil, nil, err
 		}
 		items[i] = encoded
-	}
-
-	if appendMissing {
-		missingKeys := make([]string, 0, len(effective))
-		for key := range effective {
-			if !seen[key] {
-				missingKeys = append(missingKeys, key)
-			}
-		}
-		slices.Sort(missingKeys)
-		for _, key := range missingKeys {
-			changed = true
-			applied[key] = struct{}{}
-			encoded, err := marshalJSONNoEscapeHTML(experimentBoolFlag{Value: effective[key], Name: key})
-			if err != nil {
-				return nil, 0, false, err
-			}
-			items = append(items, encoded)
+		// 同名记录都要改写，明细按标志名只计一次。
+		if !seen[name] {
+			changes = append(changes, change)
+			seen[name] = true
 		}
 	}
 
-	out, err := marshalJSONNoEscapeHTML(items)
-	if err != nil {
-		return nil, 0, false, err
+	field := "boolValue"
+	if snake && !camel {
+		field = "bool_value"
 	}
-	return out, len(applied), changed, nil
+	for _, name := range slices.Sorted(maps.Keys(pending)) {
+		value := pending[name]
+		added, err := marshalJSONNoEscapeHTML(jsonwire.Object{"name": jsonwire.Scalar(name), field: jsonwire.Scalar(value)})
+		if err != nil {
+			return nil, nil, err
+		}
+		items = append(items, added)
+		_, explicit := overrides[name]
+		changes = append(changes, model.HostExperimentChange{Name: name, To: value, Source: experimentSource(explicit), Added: true})
+	}
+	return items, changes, nil
 }
 
-func experimentFlagIsTrue(obj map[string]json.RawMessage) bool {
-	for _, key := range []string{"boolValue", "bool_value"} {
-		if raw, ok := obj[key]; ok {
-			var b bool
-			if json.Unmarshal(raw, &b) == nil && b {
-				return true
-			}
-		}
+func experimentSource(explicit bool) string {
+	if explicit {
+		return "override"
 	}
-	return false
+	return "routing"
+}
+
+// 自动路由保护只压制明确开启的标志。两种拼写共存时，一并修正，避免宿主读到冲突值。
+func updateExperimentFlag(fields jsonwire.Object, name string, value, explicit bool) (model.HostExperimentChange, bool) {
+	change := model.HostExperimentChange{Name: name, To: value, Source: experimentSource(explicit)}
+	changed := false
+	for _, field := range []string{"boolValue", "bool_value"} {
+		if fields[field] == nil {
+			continue
+		}
+		previous, ok := fields.Bool(field)
+		if ok && previous == value || !ok && !explicit {
+			continue
+		}
+		if ok {
+			change.From = new(previous)
+		}
+		fields[field] = jsonwire.Scalar(value)
+		changed = true
+	}
+	if explicit && fields["boolValue"] == nil && fields["bool_value"] == nil {
+		fields["boolValue"] = jsonwire.Scalar(value)
+		changed = true
+	}
+	return change, changed
 }

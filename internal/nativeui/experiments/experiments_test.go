@@ -12,24 +12,24 @@ import (
 
 func TestLinkedAndInvertedFlags(t *testing.T) {
 	cfg := model.HostExperimentsConfig{Enabled: true, Overrides: map[string]bool{"enable-native-memory": true}}
-	if countEnabled(cfg, allItems) != 0 {
+	if countSelected(cfg, allItems) != 0 {
 		t.Fatal("部分联动项或缺少反向标志时不能显示为已开启")
 	}
 	all := updated(cfg, allItems, true)
-	if value, ok := all.Overrides["enable-model-selector-upgrade-prompts"]; !ok || value || countEnabled(all, allItems) != 28 {
+	if value, ok := all.Overrides["enable-model-selector-upgrade-prompts"]; !ok || value || countSelected(all, allItems) != 28 {
 		t.Fatal("全部开启未正确应用联动项和反向标志")
 	}
 	if len(cfg.Overrides) != 1 {
 		t.Fatal("更新污染了已保存的快照")
 	}
 	others := updated(all, groups[0].items, false)
-	if countEnabled(others, allItems) != 24 || !others.Enabled {
+	if countSelected(others, allItems) != 24 || !others.Enabled {
 		t.Fatal("关闭推荐组误改了其余分组")
 	}
 	all.Enabled = false
 	first := updated(all, allItems[:1], true)
-	if !maps.Equal(first.Overrides, map[string]bool{"enable-developer-mode": true}) || updated(first, allItems[:1], false).Enabled {
-		t.Fatal("重新开启带回了已关闭的覆盖值，或取消最后一项未恢复默认")
+	if first.Enabled || !maps.Equal(first.Overrides, all.Overrides) {
+		t.Fatal("暂停期间编辑不能恢复总开关或丢失已有名单")
 	}
 }
 

@@ -277,7 +277,7 @@ const rootHelpText = `studioctl - Antigravity Studio 本机 AI / 命令行控制
     disable            关闭自动注入并卸载注入 --host all|app|ide|vscode
   experiments          宿主实验标志覆写（含 28 项内置目录）:
     get                查看当前覆写配置、拦截统计与全部 28 项内置实验目录
-    set                更新覆写 [--enable|--disable] [--item id=true|false] [--flag key=true] [--remove key] [--replace] [--enable-all|--disable-all]
+    set                更新覆写 [--enable|--disable] [--item id=true|false] [--flag key=true] [--remove key] [--replace] [--enable-all --confirm|--disable-all]
   byok                 第三方与本地自定义模型管理:
     presets            查看内置 30+ 服务商预设 ID、协议与默认地址
     list               查看已配置 BYOK 服务商与模型（API Key 自动脱敏）

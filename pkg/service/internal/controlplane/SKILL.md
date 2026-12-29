@@ -172,12 +172,16 @@ studioctl hud tune --prediction=true --prediction-model MODEL_ID --pool-quota=tr
 studioctl hud disable --host app --json
 studioctl experiments get --json
 studioctl experiments set --enable --item hide_upgrade_prompts=true --item native_memory=true --json
-studioctl experiments set --enable-all --json
+studioctl experiments set --disable --json
+studioctl experiments set --enable --json
+studioctl experiments set --enable-all --confirm --json
 studioctl experiments set --disable-all --json
 ```
 
 - `studio_hud_status` 先看目标端注入态，再看 `pet`、`config` 偏好。`studio_hud_tune` 只改指定项，完整支持提示词优化器（模型、自定义指令、快捷键、工作区/规则/历史上下文）、下一句提示词预测（开关与专用模型）、侧栏额度卡显示与 `pool_sidebar` 8 项细节、文件操作和精灵形态。`--reset` 仅重置精灵外观参数。
-- `studio_experiments_get` 同时返回全部 28 项内置实验目录（`catalog`，含分组、ID、底层 flag 键名、是否反向及当前生效态）。优先使用 `--item id=true|false`（MCP `items` 对象）按语义开关，系统会自动处理如 `hide_upgrade_prompts` 的反向映射；自定义原始键名仍可用 `--flag key=true`。
+- `studio_experiments_get` 同时返回全部 28 项内置实验目录（`catalog`，含分组、ID、底层 flag 键名、是否反向、影响较大的项目及当前配置状态）。优先使用 `--item id=true|false`（MCP `items` 对象）按语义开关，系统会自动处理如 `hide_upgrade_prompts` 的反向映射；自定义原始键名仍可用 `--flag key=true`。
+- 排障时先用 `--disable`（MCP `enabled=false`）暂停并保留选择，`--enable` 恢复。`--disable-all` 会清空选择。自动路由保护独立生效。对比 `status.saved_overrides` 与 `status.last_changes`，后者只代表网关最近一次响应的实际改写，不能据此认定客户端崩溃原因。
+- 全部开启包含桌面控制、原生记忆、远程浏览器流和外部代理迁移。先告知影响并征得用户明确同意，再使用 `--enable-all --confirm`，MCP `studio_experiments_set` 需同时传 `enable_all=true` 和 `confirm=true`。旧脚本缺少确认时返回 `CONFIRMATION_REQUIRED`，不要自动补参重试。
 
 ## 用量洞察、会话管理、加密同步、公告、更新与维护
 

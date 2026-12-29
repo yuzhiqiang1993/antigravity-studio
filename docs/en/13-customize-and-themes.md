@@ -62,14 +62,17 @@ The second tab, **Clients**, opens with an interactive **example**. Click it to 
 
 The third tab, **Experiments**, is only for an **Antigravity App that is already pointed at Studio's local proxy**. Turn a switch on and Studio injects the flag when the App fetches the official experiment config. You do not edit the low-level files yourself. If the local gateway is not running, a note at the top says so and offers **Recheck**.
 
-- **4 groups, 28 switches.** Search by a keyword or by the underlying flag name. Filter to all, on, or off. Toggle a whole group. The top bar has **Enable all / Disable all**. The page also has **Ask AI to Set Up**.
+- **4 groups, 28 switches.** Search by name or flag. Computer Use, Native Memory, Remote Browser Stream, and External Agent Migration can affect background tasks or storage. Studio asks for confirmation before enabling everything or a group containing these options.
+- **Pause overrides** keeps your selections and custom flags. Pause and reload the client, then try restoring smaller groups. Edits made while paused update your selection. Click **Resume overrides** to apply it. **Clear selections** removes the saved list.
+- Open **Change details** and click **Recheck** to compare the saved flags with changes made to the latest gateway response. Matching values are excluded from the change count. Automatic routing protection stays active during a pause and is labeled separately. This history cannot establish which flags the client used or what caused a crash.
+- **Update existing scripts.** Inspect `status.last_changes` with `studioctl experiments get --json`. Use `--disable` to pause and `--enable` to resume. `--disable-all` clears the list. After reviewing the impact, run `studioctl experiments set --enable-all --confirm` to enable everything. MCP clients must send both `enable_all=true` and `confirm=true` to `studio_experiments_set`. Without confirmation, Studio returns `CONFIRMATION_REQUIRED` and leaves settings unchanged.
 - **4 pinned recommendations:**
   1. **Developer Panel** (opens `Settings → Developer` on the host)
   2. **Native Localization** (follows the system language and turns on built-in UI languages, including Chinese)
   3. **Native Cross-Chat Memory** (the host's own memory across chats)
   4. **Computer Use** (the only item in the whole list marked as needing a restart)
   - In the browser and migration group, **Import Chrome Cookies** is one people use a lot.
-- **How they take effect.** **Computer Use** needs you to quit Antigravity App all the way and start it again. The operating system and the host still check the system permission. Almost every other switch takes effect when you go back to Antigravity App and press `⌘R` (`Ctrl+R` on Windows and Linux) to reload the window. Turn every switch off and you are back on the ordinary official config. The gateway still suppresses routing flags that would send traffic away from the local proxy, so the connection you set up does not drop.
+- **How they take effect.** **Computer Use** needs you to quit Antigravity App all the way and start it again. The operating system and the host still check the system permission. Almost every other switch takes effect when you go back to Antigravity App and press `⌘R` (`Ctrl+R` on Windows and Linux) to reload the window.
 
 ---
 

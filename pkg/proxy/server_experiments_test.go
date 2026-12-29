@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -205,6 +206,17 @@ func TestHandleOfficialExperimentsLifecycleAndRelayDisabled(t *testing.T) {
 	if st2.InterceptCount != 3 || st2.LastAppliedCount != 5 || st2.ActiveOverrideCount != 4 || !st2.Enabled {
 		t.Fatalf("unexpected telemetry after patch (want applied=5: 4 overrides + 1 suppressed routing flag): %+v", st2)
 	}
+	if len(st2.LastChanges) != st2.LastAppliedCount {
+		t.Fatalf("missing change details: %+v", st2)
+	}
+	for _, change := range st2.LastChanges {
+		if change.To != want[change.Name] || (change.Source == "routing") != (change.Name == "use-aicode-mendel") {
+			t.Fatalf("wrong target or source: %+v", change)
+		}
+		if change.Added != (change.From == nil) || change.From != nil && *change.From == change.To {
+			t.Fatalf("wrong old value: %+v", change)
+		}
+	}
 
 	// 3. 验证包装字段 {"response":{"flags":[...]}} 以及显式设置 use-aicode-mendel=true 时保留用户值。
 	if err := s.configStore.Update(func(cfg *model.AppConfig) error {
@@ -269,33 +281,91 @@ func TestHandleOfficialExperimentsLifecycleAndRelayDisabled(t *testing.T) {
 	if recErr.Code != http.StatusServiceUnavailable || recErr.Body.String() != upstreamBody {
 		t.Fatalf("expected 503 passthrough, got (%d, %s)", recErr.Code, recErr.Body.String())
 	}
-	if stErr := s.HostExperimentsStatus(); stErr.LastError == "" {
-		t.Fatalf("expected LastError to be populated on upstream 503")
+	if stErr := s.HostExperimentsStatus(); stErr.LastError == "" || len(stErr.LastChanges) != 0 || stErr.LastAppliedCount != 0 || stErr.LastUpstreamFlagCount != 0 {
+		t.Fatalf("failed request retained prior changes: %+v", stErr)
+	}
+}
+
+func TestExperimentStatusIsolationAndRedaction(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyFailoverRelay)
+	const secret = "private-marker"
+	s.httpClient = &http.Client{Transport: recoveryRoundTripper(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("unreachable https://example.invalid/path?api_key=" + secret)
+	})}
+	req := httptest.NewRequest(http.MethodPost, "/v1internal:listExperiments", strings.NewReader(`{}`))
+	req.Header.Set("X-Antigravity-Client", "Antigravity App")
+	req.Header.Set("Authorization", "Bearer host-token")
+	rec := httptest.NewRecorder()
+	s.handleOfficialRequest(rec, req)
+	status := s.HostExperimentsStatus()
+	if rec.Code != http.StatusBadGateway || status.LastError == "" || strings.Contains(status.LastError+rec.Body.String(), secret) {
+		t.Fatal("experiment fetch error was missing or exposed credentials")
+	}
+	s.experimentsState.record("app", 1, []model.HostExperimentChange{{Name: "flag", From: new(true), To: false, Source: "override"}}, "")
+	first := s.HostExperimentsStatus()
+	*first.LastChanges[0].From = false
+	first.LastChanges[0].Name = "edited"
+	second := s.HostExperimentsStatus()
+	if second.LastChanges[0].Name != "flag" || !*second.LastChanges[0].From {
+		t.Fatal("a caller modified the tracker's change history")
+	}
+}
+
+func TestExperimentChangesAreDistinctAndKeepSnakeCase(t *testing.T) {
+	body := []byte(`{"response":{"flags":[{"name":"legacy","bool_value":false},{"name":"legacy","bool_value":false},{"name":"use-aicode-mendel","bool_value":true}]}}`)
+	patched, upstream, changes, err := patchExperimentsResponseBody(body, map[string]bool{"legacy": true, "new": false})
+	if err != nil || upstream != 3 || len(changes) != 3 || strings.Contains(string(patched), "boolValue") {
+		t.Fatalf("unexpected patch: %s, %+v, %v", patched, changes, err)
+	}
+	logged := describeExperimentChanges(changes)
+	for _, expected := range []string{"override:legacy=false->true", "routing:use-aicode-mendel=true->false", "override:new=added->false"} {
+		if strings.Count(logged, expected) != 1 {
+			t.Errorf("missing %q in %s", expected, logged)
+		}
 	}
 }
 
 func TestPatchExperimentsAppliedCountSemantics(t *testing.T) {
+	t.Run("matching override does not change bytes or count", func(t *testing.T) {
+		body := []byte(`{"flags": [ {"name":"user", "bool_value":false}, {"name":"use-aicode-mendel","bool_value":false} ]}`)
+		patched, _, changes, err := patchExperimentsResponseBody(body, map[string]bool{"user": false})
+		applied := len(changes)
+		if err != nil || applied != 0 || string(patched) != string(body) {
+			t.Fatalf("unchanged flags counted or reencoded: %s, %d, %v", patched, applied, err)
+		}
+	})
+	t.Run("conflicting aliases agree after routing protection", func(t *testing.T) {
+		body := []byte(`{"flags":[{"name":"use-aicode-mendel","boolValue":true,"bool_value":false}]}`)
+		patched, _, changes, err := patchExperimentsResponseBody(body, nil)
+		applied := len(changes)
+		if err != nil || applied != 1 || strings.Contains(string(patched), "true") {
+			t.Fatalf("conflicting route: %s %v", patched, err)
+		}
+	})
 	t.Run("no overrides and already false routing flags", func(t *testing.T) {
 		body := []byte(`{"flags":[{"name":"use-aicode-mendel","boolValue":false}]}`)
-		_, upstream, applied, changed, err := patchExperimentsResponseBody(body, nil)
-		if err != nil || upstream != 1 || applied != 0 || changed {
-			t.Fatalf("got upstream=%d applied=%d changed=%v err=%v", upstream, applied, changed, err)
+		_, upstream, changes, err := patchExperimentsResponseBody(body, nil)
+		applied := len(changes)
+		if err != nil || upstream != 1 || applied != 0 {
+			t.Fatalf("got upstream=%d applied=%d err=%v", upstream, applied, err)
 		}
 	})
 
 	t.Run("override with already false mendel does not overcount", func(t *testing.T) {
 		body := []byte(`{"flags":[{"name":"enable-battle-mode","boolValue":false},{"name":"use-aicode-mendel","boolValue":false}]}`)
-		_, upstream, applied, changed, err := patchExperimentsResponseBody(body, map[string]bool{"enable-battle-mode": true})
-		if err != nil || upstream != 2 || applied != 1 || !changed {
-			t.Fatalf("got upstream=%d applied=%d changed=%v err=%v", upstream, applied, changed, err)
+		_, upstream, changes, err := patchExperimentsResponseBody(body, map[string]bool{"enable-battle-mode": true})
+		applied := len(changes)
+		if err != nil || upstream != 2 || applied != 1 {
+			t.Fatalf("got upstream=%d applied=%d err=%v", upstream, applied, err)
 		}
 	})
 
 	t.Run("override with missing mendel counts appended protection flag", func(t *testing.T) {
 		body := []byte(`{"flags":[{"name":"enable-battle-mode","boolValue":false}]}`)
-		patched, upstream, applied, changed, err := patchExperimentsResponseBody(body, map[string]bool{"enable-battle-mode": true})
-		if err != nil || upstream != 1 || applied != 2 || !changed || !strings.Contains(string(patched), `"use-aicode-mendel"`) {
-			t.Fatalf("got upstream=%d applied=%d changed=%v err=%v body=%s", upstream, applied, changed, err, patched)
+		patched, upstream, changes, err := patchExperimentsResponseBody(body, map[string]bool{"enable-battle-mode": true})
+		applied := len(changes)
+		if err != nil || upstream != 1 || applied != 2 || !strings.Contains(string(patched), `"use-aicode-mendel"`) {
+			t.Fatalf("got upstream=%d applied=%d err=%v body=%s", upstream, applied, err, patched)
 		}
 	})
 }

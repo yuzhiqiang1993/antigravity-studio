@@ -9,9 +9,9 @@ import (
 )
 
 type item struct {
-	key               string
-	flags             []string
-	inverted, restart bool
+	key                           string
+	flags                         []string
+	inverted, restart, highImpact bool
 }
 
 type group struct {
@@ -26,7 +26,7 @@ var groups = func() []group {
 	for _, cg := range catalog {
 		g := group{key: cg.I18nKey, items: make([]item, 0, len(cg.Items))}
 		for _, ci := range cg.Items {
-			g.items = append(g.items, item{key: ci.I18nKey, flags: ci.Flags, inverted: ci.Inverted, restart: ci.Restart})
+			g.items = append(g.items, item{key: ci.I18nKey, flags: ci.Flags, inverted: ci.Inverted, restart: ci.Restart, highImpact: ci.HighImpact})
 		}
 		out = append(out, g)
 	}
@@ -41,10 +41,7 @@ var allItems = func() []item {
 	return items
 }()
 
-func (i item) enabled(cfg model.HostExperimentsConfig) bool {
-	if !cfg.Enabled {
-		return false
-	}
+func (i item) selected(cfg model.HostExperimentsConfig) bool {
 	expected := !i.inverted
 	for _, key := range i.flags {
 		// 反向开关要求显式写入 false，缺失键意味着跟随宿主默认值。
@@ -55,10 +52,10 @@ func (i item) enabled(cfg model.HostExperimentsConfig) bool {
 	return true
 }
 
-func countEnabled(cfg model.HostExperimentsConfig, items []item) int {
+func countSelected(cfg model.HostExperimentsConfig, items []item) int {
 	n := 0
 	for _, i := range items {
-		if i.enabled(cfg) {
+		if i.selected(cfg) {
 			n++
 		}
 	}
@@ -77,11 +74,11 @@ func (i item) matches(q, title, description string) bool {
 	return false
 }
 
-// 单项与分组只改选中项。总开关已关闭时，不能把历史覆盖值一起恢复。
+// 暂停期间编辑只更新保存名单，继续保持暂停。
 func updated(cfg model.HostExperimentsConfig, items []item, enable bool) model.HostExperimentsConfig {
-	next := make(map[string]bool)
-	if cfg.Enabled {
-		maps.Copy(next, cfg.Overrides)
+	next := maps.Clone(cfg.Overrides)
+	if next == nil {
+		next = make(map[string]bool)
 	}
 	for _, item := range items {
 		for _, flag := range item.flags {
@@ -92,5 +89,5 @@ func updated(cfg model.HostExperimentsConfig, items []item, enable bool) model.H
 			}
 		}
 	}
-	return model.HostExperimentsConfig{Enabled: len(next) > 0, Overrides: next}
+	return model.HostExperimentsConfig{Enabled: len(next) > 0 && (cfg.Enabled || len(cfg.Overrides) == 0), Overrides: next}
 }

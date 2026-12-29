@@ -354,7 +354,7 @@ func (c *cliContext) cmdHUDTune(args []string) int {
 
 func (c *cliContext) cmdExperiments(args []string) int {
 	if len(args) == 0 || isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, "用法: studioctl experiments <get|set> [--enable|--disable] [--flag key=true] [--remove key]")
+		fmt.Fprintln(c.stdout, "用法: studioctl experiments <get|set> [--enable|--disable] [--flag key=true] [--remove key] [--enable-all --confirm|--disable-all]")
 		return 0
 	}
 	sub := strings.ToLower(args[0])
@@ -372,9 +372,10 @@ func (c *cliContext) cmdExperiments(args []string) int {
 func (c *cliContext) cmdExperimentsSet(args []string) int {
 	fs := newQuietFlagSet("experiments set")
 	enable := fs.Bool("enable", false, "启用实验标志覆写")
-	disable := fs.Bool("disable", false, "关闭实验标志覆写")
+	disable := fs.Bool("disable", false, "暂停用户覆写并保留已选标志")
 	replace := fs.Bool("replace", false, "清空旧覆写并完全替换")
 	enableAll := fs.Bool("enable-all", false, "开启全部 28 项内置实验特性")
+	confirm := fs.Bool("confirm", false, "确认开启全部实验特性")
 	disableAll := fs.Bool("disable-all", false, "清空全部实验覆写并恢复默认")
 	var flags, items, removes multiStringFlag
 	fs.Var(&flags, "flag", "覆写项 key=true|false（可重复）")
@@ -382,6 +383,9 @@ func (c *cliContext) cmdExperimentsSet(args []string) int {
 	fs.Var(&removes, "remove", "要移除的标志名（可重复）")
 	if err := fs.Parse(args); err != nil {
 		return c.emitFlagError(err)
+	}
+	if fs.NArg() != 0 || (*enable || *enableAll) && (*disable || *disableAll) {
+		return c.emitArgError("请核对实验开关参数，启用和停用不能同时指定")
 	}
 	overrides, err := parseBoolPairs(flags, "--flag")
 	if err != nil {
@@ -393,7 +397,7 @@ func (c *cliContext) cmdExperimentsSet(args []string) int {
 	}
 	payload := experimentsRequest{
 		Overrides: overrides, Items: itemMap, Remove: []string(removes), Replace: *replace,
-		EnableAll: *enableAll, DisableAll: *disableAll,
+		EnableAll: *enableAll, DisableAll: *disableAll, Confirm: *confirm,
 	}
 	if *enable {
 		payload.Enabled = new(true)

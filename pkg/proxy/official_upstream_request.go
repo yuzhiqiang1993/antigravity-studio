@@ -288,7 +288,7 @@ func deriveScopedSessionID(accountID, origSessionID string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-func marshalJSONNoEscapeHTML[T string | bool | map[string]json.RawMessage | []json.RawMessage | experimentBoolFlag](v T) ([]byte, error) {
+func marshalJSONNoEscapeHTML[T string | ~map[string]json.RawMessage | []json.RawMessage](v T) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)

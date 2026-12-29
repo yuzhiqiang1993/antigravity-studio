@@ -20,6 +20,8 @@ type panel struct {
 	*kit.Page
 	saved    *ui.Signal[*model.HostExperimentsConfig]
 	stopped  *ui.Signal[bool]
+	status   *ui.Signal[*model.HostExperimentsStatus]
+	details  *ui.Signal[bool]
 	query    *ui.Signal[string]
 	filter   *ui.Signal[int]
 	revision int64
@@ -28,7 +30,7 @@ type panel struct {
 func newPanel(p *kit.Page) *panel {
 	return &panel{
 		Page: p, saved: ui.NewSignal[*model.HostExperimentsConfig](nil), stopped: ui.NewSignal(false),
-		query: ui.NewSignal(""), filter: ui.NewSignal(0),
+		query: ui.NewSignal(""), filter: ui.NewSignal(0), status: ui.NewSignal[*model.HostExperimentsStatus](nil), details: ui.NewSignal(false),
 	}
 }
 
@@ -42,17 +44,18 @@ func View(p *kit.Page) {
 func (v *panel) reload() {
 	var cfg model.HostExperimentsConfig
 	var revision int64
-	var running bool
+	var status model.HostExperimentsStatus
 	v.Load("experiments.config", func() error {
 		cfg, revision = v.readConfig()
-		running = v.Svc.GetHostExperimentsStatus().RelayProxyRunning
+		status = v.Svc.GetHostExperimentsStatus()
 		return nil
 	}, func(err error) {
 		if err != nil {
 			v.Error(err)
 			return
 		}
-		v.stopped.Set(!running)
+		v.stopped.Set(!status.RelayProxyRunning)
+		v.status.Set(&status)
 		v.accept(cfg, revision)
 	})
 }
@@ -78,24 +81,55 @@ func (v *panel) saving() bool { return v.Busy(saveKey) }
 
 // 只由显式操作触发。写入前重读当前配置，避免把页面打开后修改的无关标志覆盖掉。
 func (v *panel) save(items []item, enable bool, notice string) {
+	v.persist(func(cfg model.HostExperimentsConfig) (model.HostExperimentsConfig, string) {
+		if items == nil {
+			return model.HostExperimentsConfig{}, notice
+		}
+		next := updated(cfg, items, enable)
+		if !next.Enabled && len(next.Overrides) > 0 {
+			return next, v.T("settingsHostFlagsPausedEdited")
+		}
+		return next, notice
+	})
+}
+
+func (v *panel) persist(apply func(model.HostExperimentsConfig) (model.HostExperimentsConfig, string)) {
 	svc := v.Svc
 	var saved model.HostExperimentsConfig
+	var notice string
 	var revision int64
 	v.Do(saveKey, func() error {
-		var next model.HostExperimentsConfig
-		// 只有全局「全部关闭」传入 nil，清掉所有覆盖并恢复默认。
-		if items != nil {
-			next = updated(svc.GetConfig().HostExperiments, items, enable)
-		}
+		next, message := apply(svc.GetConfig().HostExperiments)
 		if err := svc.SaveHostExperimentsConfig(next); err != nil {
 			return errors.New(v.T("settingsHostDevModeSaveFailed", "error", err.Error()))
 		}
 		saved, revision = v.readConfig()
+		notice = message
 		return nil
 	}, func() {
 		v.accept(saved, revision)
 		v.Toast(notice)
 	})
+}
+
+func (v *panel) setEnabled(enabled bool) {
+	key := "settingsHostFlagsPaused"
+	if enabled {
+		key = "settingsHostFlagsResumed"
+	}
+	v.persist(func(cfg model.HostExperimentsConfig) (model.HostExperimentsConfig, string) {
+		cfg.Enabled = enabled
+		return cfg, v.T(key)
+	})
+}
+
+func (v *panel) enableItems(items []item, notice string) {
+	apply := func() { v.save(items, true, notice) }
+	if slices.ContainsFunc(items, func(i item) bool { return i.highImpact }) {
+		v.Confirm(v.T("settingsHostFlagsEnableConfirmTitle"), v.T("settingsHostFlagsEnableConfirmDetail"), apply)
+		return
+	}
+	apply()
 }
 
 func (v *panel) content() {
@@ -104,7 +138,7 @@ func (v *panel) content() {
 			ui.Dynamic(func() {
 				cfg := *v.saved.Get()
 				total := len(allItems)
-				on := countEnabled(cfg, allItems)
+				on := countSelected(cfg, allItems)
 				label := func(key string, count int) string { return fmt.Sprintf("%s %d", v.T(key), count) }
 				kit.Segmented(v.filter, label("settingsHostFlagsFilterAll", total), label("settingsHostFlagsFilterEnabled", on),
 					label("settingsHostFlagsFilterDisabled", total-on)).Label(v.T("settingsExperimentsTab"))
@@ -113,26 +147,18 @@ func (v *panel) content() {
 			ui.Show(v.saving, func() { kit.Spinner().Label(v.T("commonSaving")) })
 			placeholder := v.T("settingsHostFlagsSearchPlaceholder")
 			ui.SearchField(v.query).Label(placeholder).Placeholder(placeholder).Style(s.Grow(1), s.MinWidth(165))
-			ui.Dynamic(func() {
-				cfg := *v.saved.Get()
-				if cfg.Enabled && len(cfg.Overrides) > 0 {
-					ui.Button(v.T("settingsHostFlagsDisableAll")).Disabled(v.saving).OnClick(func() { v.save(nil, false, v.T("settingsHostFlagsResetNotice")) })
-				}
-				if countEnabled(cfg, allItems) < len(allItems) {
-					ui.Button(v.T("settingsHostFlagsEnableAll")).Disabled(v.saving).OnClick(func() {
-						v.save(allItems, true, v.T("settingsHostFlagsEnableAllNotice", "count", strconv.Itoa(len(allItems))))
-					})
-				}
-			})
+
 			v.AIAssistButton("experiments")
 		})
+		v.controls()
+
 		ui.Show(v.stopped, func() {
 			kit.Toolbar(func() {
 				ui.Text(v.T("settingsHostDevModeGatewayStopped")).Style(s.TextColor(s.Palette.Warning), s.FontSize(13), s.Grow(1))
-				ui.Button(v.T("settingsHostFlagsRecheck")).OnClick(v.reload)
 			})
 		})
 		ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), kit.ChangeFade(v.filter.Get), s.Gap(20), s.Padding(0, 8, 16, 0), s.FontSize(13)).Children(func() {
+			ui.Show(v.details, func() { ui.Dynamic(v.changeDetails) })
 			ui.Dynamic(v.list)
 		})
 	}, func() { kit.Empty(v.T("commonLoading"), "") })
@@ -145,7 +171,7 @@ func (v *panel) list() {
 	for _, g := range groups {
 		var visible []item
 		for _, i := range g.items {
-			on := i.enabled(cfg)
+			on := i.selected(cfg)
 			if mode == 1 && !on || mode == 2 && on {
 				continue
 			}
@@ -169,7 +195,7 @@ func (v *panel) list() {
 
 func (v *panel) section(cfg model.HostExperimentsConfig, g group, visible []item) {
 	// 搜索和筛选只改变可见项，组内计数和批量操作仍覆盖整组。
-	on := countEnabled(cfg, g.items)
+	on := countSelected(cfg, g.items)
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		kit.Toolbar(func() {
 			kit.Heading(v.T(g.key))
@@ -195,7 +221,7 @@ func (v *panel) section(cfg model.HostExperimentsConfig, g group, visible []item
 			return s.Repeat(1, s.Fr(1))
 		})).Children(func() {
 			for _, i := range visible {
-				v.row(i, i.enabled(cfg))
+				v.row(i, i.selected(cfg))
 			}
 		})
 	})
@@ -209,7 +235,12 @@ func (v *panel) toggleGroup(g group, enable bool) {
 			key = "settingsHostFlagsGroupRestartEnabledNotice"
 		}
 	}
-	v.save(g.items, enable, v.T(key, "group", v.T(g.key), "count", strconv.Itoa(len(g.items))))
+	notice := v.T(key, "group", v.T(g.key), "count", strconv.Itoa(len(g.items)))
+	if enable {
+		v.enableItems(g.items, notice)
+	} else {
+		v.save(g.items, false, notice)
+	}
 }
 
 func (v *panel) row(i item, on bool) {
@@ -234,6 +265,9 @@ func (v *panel) row(i item, on bool) {
 		ui.Column().Style(s.MinWidth(0), s.Grow(1), s.Gap(4)).Children(func() {
 			kit.Toolbar(func() {
 				ui.Text(title).Style(s.FontWeight(s.Medium))
+				if i.highImpact {
+					ui.Badge(v.T("settingsHostFlagsHighImpactBadge")).Style(s.TextColor(s.Palette.Warning))
+				}
 				if i.restart {
 					ui.Badge(v.T("settingsHostFlagRestartBadge")).Style(s.TextColor(s.Palette.Warning))
 				}

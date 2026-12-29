@@ -209,6 +209,7 @@ type experimentsRequest struct {
 	Replace    bool            `json:"replace"`
 	EnableAll  bool            `json:"enable_all,omitempty"`
 	DisableAll bool            `json:"disable_all,omitempty"`
+	Confirm    bool            `json:"confirm,omitempty"`
 }
 
 type testModelRequest struct {
