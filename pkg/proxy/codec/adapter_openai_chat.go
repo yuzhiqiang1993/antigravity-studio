@@ -81,9 +81,11 @@ func BuildOpenAIChatRequestBody(req *NeutralRequest, exec *ResolvedExecution, di
 	}
 	if req.OfficialOpenAI {
 		body.MaxCompletionTokens = options.maxTokens
-		body.PromptCacheKey = req.PromptCacheKey
 	} else {
 		body.MaxTokens = options.maxTokens
+	}
+	if req.OfficialOpenAI || req.SendPromptCacheKey {
+		body.PromptCacheKey = req.PromptCacheKey
 	}
 	messages := make([]chatInput, 0, len(req.Messages)+len(req.HistoryUpdates)+1)
 	if req.SystemPrompt != "" {

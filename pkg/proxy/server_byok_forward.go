@@ -381,7 +381,7 @@ func (p *byokPipeline) buildUpstreamPayload() bool {
 		}
 	} else {
 		p.server.historyReplay.Store(p.replaySessionID, p.replayScope, nil, p.replayGeneration)
-		p.upstreamBody = p.server.buildBYOKPassthroughBody(p.in.bodyBytes, route, exec, p.diag, sessionID, p.thoughtScopeKey)
+		p.upstreamBody = p.buildBYOKPassthroughBody()
 	}
 
 	if policyErr := p.diag.CheckLossPolicy(model.ParseToolLossPolicy(

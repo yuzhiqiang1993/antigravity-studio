@@ -273,6 +273,16 @@ func normalizeDesktopHostKey(raw string) (string, error) {
 }
 
 func applyControlProviderOptions(p *model.Provider, req model.ControlBYOKUpsertRequest) error {
+	openAI := model.SupportsPromptCacheKey(p.Protocol)
+	if req.SendPromptCacheKey != nil {
+		if *req.SendPromptCacheKey && !openAI {
+			return fmt.Errorf("send_prompt_cache_key 仅适用于 OpenAI Chat 或 Responses 协议")
+		}
+		p.SendPromptCacheKey = *req.SendPromptCacheKey
+	}
+	if !openAI {
+		p.SendPromptCacheKey = false
+	}
 	if req.Enabled != nil {
 		p.Enabled = *req.Enabled
 	}

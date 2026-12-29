@@ -155,7 +155,7 @@ type connection struct {
 	name, protocol, base, models, generate         *ui.Signal[string]
 	apiKey, file, inline, project, location, email *ui.Signal[string]
 	connect, idle, request, retries                *ui.Signal[string]
-	enabled, advanced                              *ui.Signal[bool]
+	enabled, advanced, sendPromptCacheKey          *ui.Signal[bool]
 	auth                                           *ui.Signal[int]
 	keyTarget, serviceTarget                       destination
 	keyPending, servicePending                     bool
@@ -189,7 +189,8 @@ func newConnection(p model.Provider) *connection {
 		apiKey: text(key), file: text(model.StringOrEmpty(p.CredentialsFile)), inline: text(inline),
 		project: text(model.StringOrEmpty(p.GCPProjectID)), location: text(model.StringOrEmpty(p.GCPLocation)), email: text(""),
 		connect: seconds(p.ConnectTimeoutMs, 30000), idle: seconds(p.StreamIdleTimeoutMs, 600000), request: seconds(p.RequestTimeoutMs, 600000), retries: text(strconv.Itoa(p.MaxRetries)),
-		enabled: ui.NewSignal(p.Enabled), advanced: ui.NewSignal(modelsURL != "" || genURL != ""), auth: ui.NewSignal(mode),
+		sendPromptCacheKey: ui.NewSignal(p.SendPromptCacheKey),
+		enabled:            ui.NewSignal(p.Enabled), advanced: ui.NewSignal(modelsURL != "" || genURL != ""), auth: ui.NewSignal(mode),
 		keyTarget: providerDestination(p), serviceTarget: providerDestination(p),
 	}
 }
@@ -243,6 +244,7 @@ func (c *connection) build(original *model.Provider, id, scope string) (model.Pr
 	p := c.target()
 	p.Name = strings.TrimSpace(c.name.Peek())
 	p.Enabled = c.enabled.Peek()
+	p.SendPromptCacheKey = model.SupportsPromptCacheKey(p.Protocol) && c.sendPromptCacheKey.Peek()
 	p.ID = id
 	if p.Name == "" && scope == "save" {
 		return p, "providerNameRequired"

@@ -241,24 +241,23 @@ func prepareBYOKRequest(cfg model.AppConfig, bodyBytes []byte, modelID, sessionI
 }
 
 // buildBYOKPassthroughBody 构造同协议直通的上游请求体：剥壳或改写模型名，再应用生效参数。
-func (s *Server) buildBYOKPassthroughBody(
-	bodyBytes []byte,
-	route *byok.BYOKRoute,
-	exec *codec.ResolvedExecution,
-	diag *model.DiagnosticCollector,
-	sessionID, thoughtScopeKey string,
-) []byte {
+func (p *byokPipeline) buildBYOKPassthroughBody() []byte {
+	s, bodyBytes, provider := p.server, p.in.bodyBytes, p.route.Provider
+	sessionID, thoughtScopeKey := p.in.prepared.sessionID, p.thoughtScopeKey
 	var upstreamBody []byte
-	if route.Provider.Protocol == model.ProtocolGeminiGenerateContent {
+	if provider.Protocol == model.ProtocolGeminiGenerateContent {
 		// Gemini / Vertex AI 标准 generateContent 仅接收 GenerateContentRequest 本体，
 		// 需剥离 Cloud Code (/v1internal) 外壳及网关路由字段，同时无损保留内层 thoughtSignature 等字段。
 		upstreamBody = unwrapGeminiRequestBody(bodyBytes)
 		upstreamBody, _ = s.thoughtSignatures.PrepareRequest(sessionID, thoughtScopeKey, upstreamBody)
 	} else {
 		_, _ = s.thoughtSignatures.PrepareRequest(sessionID, thoughtScopeKey, nil)
-		// 重写请求体中的模型标识，让上游按真实 Provider 模型名执行
-		upstreamBody = rewriteModelField(bodyBytes, exec.TargetUpstreamModelID)
+		var cacheKey string
+		if !p.in.isAuxTask && provider.SendPromptCacheKey && model.SupportsPromptCacheKey(provider.Protocol) {
+			cacheKey = providerSessionPromptCacheKey(provider.ID, p.exec.TargetUpstreamModelID, sessionID)
+		}
+		upstreamBody = rewritePassthroughFields(bodyBytes, p.exec.TargetUpstreamModelID, cacheKey)
 	}
 	// 应用生效参数（温度 / topP / topK / maxTokens / extraBody）
-	return byok.ApplyParamOverrides(upstreamBody, exec, diag)
+	return byok.ApplyParamOverrides(upstreamBody, p.exec, p.diag)
 }

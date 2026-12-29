@@ -98,9 +98,11 @@ func BuildOpenAIResponsesRequestBody(req *NeutralRequest, exec *ResolvedExecutio
 	body := responsesRequest{Model: req.TargetModelID, Input: input, Stream: req.Stream, Temperature: options.temperature, MaxOutputTokens: options.maxTokens, TopP: options.topP}
 	if req.OfficialOpenAI {
 		body.Include = []string{"reasoning.encrypted_content"}
-		body.PromptCacheKey = req.PromptCacheKey
 	} else {
 		body.Instructions = req.SystemPrompt
+	}
+	if req.OfficialOpenAI || req.SendPromptCacheKey {
+		body.PromptCacheKey = req.PromptCacheKey
 	}
 	if effort := reasoningEffortOf(exec); effort != "" {
 		body.Reasoning = map[string]string{"effort": effort}

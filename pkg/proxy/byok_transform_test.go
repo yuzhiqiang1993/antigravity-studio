@@ -354,7 +354,7 @@ func BenchmarkBYOKTransform(b *testing.B) {
 	gemini := []byte(`{"model":"old","request":{"contents":[{"parts":[{"inlineData":{"data":"` + media + `"}}]}]}}`)
 	b.Run("model", func(b *testing.B) {
 		for b.Loop() {
-			if !bytes.Contains(rewriteModelField(chat, "new"), []byte(`"new"`)) {
+			if !bytes.Contains(rewritePassthroughFields(chat, "new", ""), []byte(`"new"`)) {
 				b.Fatal("模型未改写")
 			}
 		}
@@ -380,7 +380,7 @@ func BenchmarkBYOKTransform(b *testing.B) {
 func TestBYOKTransformsPreserveJSONFieldsAndSSEBoundaries(t *testing.T) {
 	const input = `{"model":"old","m\u006fdel":null,"tools":[1],"contents":[2],"request":{"tools":null,"id":9007199254740993}}`
 	body := []byte(input)
-	modelBody := rewriteModelField(body, "new")
+	modelBody := rewritePassthroughFields(body, "new", "")
 	if bytes.Count(modelBody, []byte(`"model"`)) != 1 || !bytes.Contains(modelBody, []byte(`"model":"new"`)) {
 		t.Fatalf("重名或转义的模型字段未正确替换: %s", modelBody)
 	}
@@ -388,7 +388,7 @@ func TestBYOKTransformsPreserveJSONFieldsAndSSEBoundaries(t *testing.T) {
 		t.Fatalf("内层 null、大整数或原请求被覆盖: %s", out)
 	}
 	for _, raw := range []string{`{"model":"m"}extra`, `[]`, `null`} {
-		if string(rewriteModelField([]byte(raw), "x")) != raw || string(unwrapGeminiRequestBody([]byte(raw))) != raw {
+		if string(rewritePassthroughFields([]byte(raw), "x", "")) != raw || string(unwrapGeminiRequestBody([]byte(raw))) != raw {
 			t.Fatal("非对象或无效 JSON 被改写")
 		}
 	}

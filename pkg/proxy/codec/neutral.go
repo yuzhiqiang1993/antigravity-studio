@@ -135,6 +135,8 @@ type NeutralRequest struct {
 	HasStrippedToolIDs bool
 	// OfficialOpenAI 标识上游是否为官方 api.openai.com（控制 max_completion_tokens / allowed_tools / include 等专属特性）。
 	OfficialOpenAI bool
+	// SendPromptCacheKey 为兼容端点单独开启会话缓存键，不影响其他官方扩展。
+	SendPromptCacheKey bool
 	// PreferDeveloperRole 标识 Responses 系统消息与历史更新优先使用 developer 角色。
 	PreferDeveloperRole bool
 	// SingleToolCall 强制下发 parallel_tool_calls=false（当历史存在剥离的 tool id 时由网关降级）。

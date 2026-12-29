@@ -163,6 +163,7 @@ func mcpConfigToolDefinitions() []mcpToolSpec {
 				"request_timeout_ms":     propInt("Request timeout in ms (5000-3600000)"),
 				"stream_idle_timeout_ms": propInt("Stream idle timeout in ms (5000-3600000)"),
 				"max_retries":            propInt("Max retries (0-5)"),
+				"send_prompt_cache_key":  propBool("Send a session cache key to compatible OpenAI Chat or Responses providers. Omit to keep the saved setting."),
 				"api_key":                propString("Provider API key (write-only; never returned in responses)"),
 				"credentials_file":       propString("Path to Google Vertex AI service account JSON file"),
 				"gcp_project_id":         propString("Optional GCP project ID for Vertex AI"),

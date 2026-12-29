@@ -250,6 +250,7 @@ func toControlBYOKProviderSummary(p model.Provider, models []model.ControlBYOKMo
 		RequestTimeoutMs:          p.RequestTimeoutMs,
 		StreamIdleTimeoutMs:       p.StreamIdleTimeoutMs,
 		MaxRetries:                p.MaxRetries,
+		SendPromptCacheKey:        p.SendPromptCacheKey,
 		Models:                    models,
 	}
 }

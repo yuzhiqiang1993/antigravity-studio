@@ -16,16 +16,28 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
 )
 
-// rewriteModelField 将请求体中的 model 字段改写为 Provider 侧真实模型 ID（保留消息与媒体字段零拷贝）。
-func rewriteModelField(body []byte, providerModelID string) []byte {
-	if providerModelID == "" {
+// 直通请求只解析一次顶层对象来改写模型和补齐缓存键。调用方显式传入的键优先。
+func rewritePassthroughFields(body []byte, providerModelID, cacheKey string) []byte {
+	if providerModelID == "" && cacheKey == "" {
 		return body
 	}
 	root := jsonwire.ParseObject(body)
-	if _, ok := root["model"]; !ok {
+	if root == nil {
 		return body
 	}
-	root["model"] = jsonwire.Scalar(providerModelID)
+	_, hasModel := root["model"]
+	_, hasKey := root["prompt_cache_key"]
+	rewriteModel := hasModel && providerModelID != ""
+	addKey := !hasKey && cacheKey != ""
+	if !rewriteModel && !addKey {
+		return body
+	}
+	if rewriteModel {
+		root["model"] = jsonwire.Scalar(providerModelID)
+	}
+	if addKey {
+		root["prompt_cache_key"] = jsonwire.Scalar(cacheKey)
+	}
 	rewritten, err := json.Marshal(root)
 	if err != nil {
 		return body

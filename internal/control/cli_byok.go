@@ -59,6 +59,7 @@ func (c *cliContext) cmdBYOKAdd(args []string) int {
 	reqTimeout := fs.Int64("request-timeout-ms", 0, "请求超时毫秒")
 	idleTimeout := fs.Int64("stream-idle-timeout-ms", 0, "流式空闲超时毫秒")
 	maxRetries := fs.Int("max-retries", -1, "最大重试次数 (0~5)")
+	sendPromptCacheKey := fs.Bool("send-prompt-cache-key", false, "向 OpenAI 兼容服务商发送会话缓存键")
 	enable := fs.Bool("enable", false, "启用该服务商")
 	disable := fs.Bool("disable", false, "停用该服务商")
 	apiKey := fs.String("api-key", "", "API Key 明文（推荐优先用 --api-key-env 或 --api-key-stdin）")
@@ -128,6 +129,8 @@ func (c *cliContext) cmdBYOKAdd(args []string) int {
 			req.StreamIdleTimeoutMs = idleTimeout
 		case "max-retries":
 			req.MaxRetries = maxRetries
+		case "send-prompt-cache-key":
+			req.SendPromptCacheKey = sendPromptCacheKey
 		}
 	})
 	return postAndEmit(c, pathBYOKUpsert, req)

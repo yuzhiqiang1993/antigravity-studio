@@ -121,6 +121,7 @@ type ControlBYOKModelSummary struct {
 
 // ControlBYOKProviderSummary 脱敏后的 BYOK 服务商摘要（严禁暴露明文 API Key）。
 type ControlBYOKProviderSummary struct {
+	SendPromptCacheKey        bool                      `json:"send_prompt_cache_key"`
 	ID                        string                    `json:"id"`
 	Name                      string                    `json:"name"`
 	Protocol                  ProviderProtocol          `json:"protocol"`
@@ -234,6 +235,7 @@ type ControlBYOKModelUpdateRequest struct {
 
 // ControlBYOKUpsertRequest 一键添加或更新 BYOK 服务商及模型的高阶请求。
 type ControlBYOKUpsertRequest struct {
+	SendPromptCacheKey  *bool                   `json:"send_prompt_cache_key,omitempty"`
 	ProviderID          string                  `json:"provider_id,omitempty"`
 	PresetID            string                  `json:"preset_id,omitempty"`
 	Name                string                  `json:"name,omitempty"`

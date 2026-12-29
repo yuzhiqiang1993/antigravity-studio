@@ -184,6 +184,10 @@ func (e *providerEditor) advancedFields() {
 			})
 		}
 	})
+	ui.Show(func() bool { return model.SupportsPromptCacheKey(e.protocol.Get()) }, func() {
+		kit.Checkbox(e.sendPromptCacheKey, e.T("providerPromptCacheKeyLabel")).Disabled(e.busy).OnChange(e.changed)
+		ui.Text(e.T("providerPromptCacheKeyHint")).Style(fieldHint)
+	})
 	ui.Text(e.T("providerAdvancedNetworkSectionTitle")).Style(fieldTitle)
 	pair(func() {
 		e.input("providerConnectTimeoutLabel", "providerConnectTimeoutDesc", e.connect, false)

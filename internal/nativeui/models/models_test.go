@@ -269,6 +269,22 @@ func TestNativeCardPolicyAndProbes(t *testing.T) {
 	}
 }
 
+func TestProviderEditorKeepsPromptCachePreference(t *testing.T) {
+	for _, protocol := range []string{model.ProtocolOpenAIChatCompletions, model.ProtocolOpenAIResponses} {
+		p := model.Provider{ID: "p", Name: "Gateway", BaseURL: "https://example.invalid/v1", Protocol: protocol, SendPromptCacheKey: true}
+		c := newConnection(p)
+		edited, errKey := c.build(&p, p.ID, "save")
+		if errKey != "" || !edited.SendPromptCacheKey {
+			t.Fatalf("editing %s lost the cache preference: %s", protocol, errKey)
+		}
+		c.protocol.Set(model.ProtocolAnthropicMessages)
+		edited, errKey = c.build(&p, p.ID, "save")
+		if errKey != "" || edited.SendPromptCacheKey {
+			t.Fatalf("protocol switch retained an unsupported setting: %s", errKey)
+		}
+	}
+}
+
 func TestProviderConnectionVisibility(t *testing.T) {
 	for _, private := range []bool{false, true} {
 		d := &snapshot{}
@@ -280,7 +296,7 @@ func TestProviderConnectionVisibility(t *testing.T) {
 		editor.apiKey.Set("fake-credential")
 		editor.advanced.Set(true)
 		tt.Advance(time.Second)
-		for _, text := range []string{"Example", base, protocolName(model.ProtocolOpenAIResponses), base + "/models", base + "/responses"} {
+		for _, text := range []string{"Example", base, protocolName(model.ProtocolOpenAIResponses), base + "/models", base + "/responses", v.T("providerPromptCacheKeyLabel")} {
 			if !tt.HasExactText(text) {
 				t.Fatalf("隐私模式 %t 缺少连接配置 %q", private, text)
 			}

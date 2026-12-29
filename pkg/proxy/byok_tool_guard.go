@@ -180,6 +180,7 @@ func (p *byokPipeline) applyStabilityAndReplay(neutralReq *codec.NeutralRequest)
 	}
 	officialOpenAI := isOfficialOpenAIProvider(p.route.Provider)
 	neutralReq.OfficialOpenAI = officialOpenAI
+	neutralReq.SendPromptCacheKey = p.route.Provider.SendPromptCacheKey
 	neutralReq.PreferDeveloperRole = officialOpenAI
 	if p.in.isAuxTask {
 		return
