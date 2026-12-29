@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"net/netip"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -251,6 +252,11 @@ func (f *profileForm) regionSettings() {
 		ui.Show(func() bool { return f.tzMode.Get() == model.BrowserTimezoneModeCustom }, func() {
 			f.input(f.timezone, "browserFieldTimezoneMode", "browserFieldTimezonePlaceholder").Style(s.Width(s.Fill))
 		})
+		if runtime.GOOS == "windows" {
+			ui.Show(func() bool { return !f.isolated.Get() && f.tzMode.Get() != model.BrowserTimezoneModeSystem }, func() {
+				warningRow(f.T("browserNativeTimezoneHint"))
+			})
+		}
 	})
 }
 
@@ -260,7 +266,7 @@ func (f *profileForm) localeSummary() string {
 	}
 	res := f.proxyPreview()
 	h, _ := browser.MatchLocalProxyHint(f.e.LocalProxyHints, res.Host, res.Port)
-	mode := f.tzMode.Get()
+	mode := browser.EffectiveTimezoneMode(f.tzMode.Get(), f.isolated.Get())
 	tz := browser.ResolveEffectiveTimezone(mode, f.timezone.Get(), h.Timezone, h.Region)
 	return f.visible(join(cmp.Or(tz, f.timezoneName(mode)), f.language.Get()), "")
 }

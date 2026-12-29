@@ -312,7 +312,7 @@ func (b *screen) more(build func(*ui.Menu)) {
 func (b *screen) targetActions(menu *ui.Menu, e *environment, t target, available bool) {
 	menuAction(menu, b.T("browserActionSetDefault"), func() { kit.Icon("star", 13) }).Disabled(!available || e.DefaultTarget == t).OnClick(func() { b.setDefault(t, nil) })
 	menuAction(menu, b.T("browserActionBindAccount"), func() { kit.Icon("link-2", 13) }).Disabled(!available || len(e.ids) == 0).OnClick(func() {
-		b.picker.Set(&pickRequest{accountID: e.ids[0], preset: t})
+		b.picker.Set(e.bindingRequest(t))
 	})
 }
 

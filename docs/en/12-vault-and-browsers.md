@@ -57,6 +57,8 @@ Open **Account management → Browser Profiles**. The top bar sets the **Global 
 4. **Region, time zone, and fingerprint (Chromium).** 15 built-in region presets set the time zone, the language, and the location coordinates together. The fingerprint can follow this machine, or an isolated mode that builds stable hardware values from a seed: WebGL, CPU cores, memory, and window size. You can randomize, go back to automatic, or type an override.
 5. **Startup URLs.** Open the startup-URL bar. Up to 8 addresses. Built-in presets cover the Google home page, Gmail, an IP exit check, and the Google account page. Any URL is fine. They open every time the profile starts.
 
+On Windows, a managed Chromium profile using the machine's native fingerprint follows the system time zone in automatic mode. Only a custom time zone enables a local debugging port to apply the time zone and any selected language. Hardware and location settings stay unchanged. Close the profile and reopen it from Studio after a change. To follow the proxy region automatically, use an isolated fingerprint. A region inferred from a Clash listener name is only a hint.
+
 ### Once it is bound
 
 These then use that account's own browser:

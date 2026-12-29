@@ -81,26 +81,20 @@ func scanAllProcessesForExecutable() ([]rawExecutableProcess, error) {
 }
 
 func terminateProcessIDs(pids []int) error {
-	var lastErr error
-	succeeded := false
+	return terminateProcessIDsWith(pids, (*exec.Cmd).Run)
+}
+
+func terminateProcessIDsWith(pids []int, run func(*exec.Cmd) error) error {
+	var failed []error
 	for _, pid := range pids {
 		ctx, cancel := context.WithTimeout(context.Background(), windowsProcessCmdTimeout)
-		cmd := exec.CommandContext(ctx, "taskkill", "/PID", strconv.Itoa(pid), "/T")
+		cmd := exec.CommandContext(ctx, "taskkill", "/PID", strconv.Itoa(pid))
 		network.HideCommandWindow(cmd)
-		err := cmd.Run()
+		err := run(cmd)
 		cancel()
-		if err == nil {
-			succeeded = true
-			continue
+		if err != nil {
+			failed = append(failed, fmt.Errorf("stop browser process %d: %w", pid, err))
 		}
-		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && exitErr.ExitCode() == 128 {
-			succeeded = true
-			continue
-		}
-		lastErr = err
 	}
-	if !succeeded && lastErr != nil {
-		return fmt.Errorf("stop managed browser process: %w", lastErr)
-	}
-	return nil
+	return errors.Join(failed...)
 }

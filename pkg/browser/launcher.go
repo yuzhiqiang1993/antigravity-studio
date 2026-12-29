@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
 // proxyGuardError 表示浏览器无法使用指定的代理配置，避免静默回退到系统默认浏览器。
@@ -364,8 +364,9 @@ func assembleChromiumManagedLaunch(
 			"--enforce-webrtc-ip-handling-policy",
 		)
 	}
+	mode := EffectiveTimezoneMode(profile.TimezoneMode, fpEnabled)
 	hintTZ, region := "", ""
-	if model.NormalizeBrowserTimezoneMode(profile.TimezoneMode) == model.BrowserTimezoneModeAuto && proxyRes.Port > 0 {
+	if mode == model.BrowserTimezoneModeAuto && proxyRes.Port > 0 {
 		hints := opts.LocalProxyHints
 		if hints == nil && isLoopbackProxyHost(proxyRes.Host) {
 			hints = ReadClashListenerHints()
@@ -374,7 +375,7 @@ func assembleChromiumManagedLaunch(
 			hintTZ, region = matched.Timezone, matched.Region
 		}
 	}
-	if tz := ResolveEffectiveTimezone(profile.TimezoneMode, profile.Timezone, hintTZ, region); tz != "" {
+	if tz := ResolveEffectiveTimezone(mode, profile.Timezone, hintTZ, region); tz != "" {
 		out.args = append(out.args, "--timezone="+tz)
 		out.timezoneApplied = tz
 	}
@@ -384,6 +385,11 @@ func assembleChromiumManagedLaunch(
 		out.args = append(out.args, "--lang="+lang, "--accept-lang="+formatAcceptLanguageFlag(lang))
 	}
 	if !fpEnabled {
+		// Windows 版 Chromium 不应用 --timezone。仅在确有时区设置时使用
+		// 本机 CDP，不修改硬件、窗口尺寸、定位和用户偏好。
+		if runtime.GOOS == "windows" && mode == model.BrowserTimezoneModeCustom && out.timezoneApplied != "" {
+			out.configureNativeTimezone(profileDir, lang, extraArgs, opts)
+		}
 		return out
 	}
 
@@ -398,28 +404,44 @@ func assembleChromiumManagedLaunch(
 		out.args = append(out.args, fmt.Sprintf("--window-position=%d,%d", fp.WindowX, fp.WindowY))
 	}
 
-	alreadyRunning := isManagedProfileRunning(profileDir, opts)
-	if !alreadyRunning {
+	if !isManagedProfileRunning(profileDir, opts) {
 		_ = EnsureHardenedPreferences(profileDir, lang)
 		if !hasCLIFlagPrefix(extraArgs, "--remote-debugging-port") {
-			portPicker := opts.pickCDPPort
-			if portPicker == nil {
-				portPicker = PickAvailableCDPPort
-			}
-			cdpPort := portPicker(fp.SeedLo)
-			out.args = append(out.args, fmt.Sprintf("--remote-debugging-port=%d", cdpPort))
 			cdpLocale, cdpGeo := resolveRegionCDPOverrides(lang, out.timezoneApplied, fp)
-			out.daemonCfg = &FingerprintDaemonConfig{
-				ProfileDir:  profileDir,
-				Port:        cdpPort,
-				ShieldJS:    BuildShieldScript(fp, lang),
-				Timezone:    out.timezoneApplied,
-				Locale:      cdpLocale,
-				Geolocation: cdpGeo,
-			}
+			out.configureCDP(profileDir, fp.SeedLo, opts, FingerprintDaemonConfig{
+				ShieldJS: BuildShieldScript(fp, lang), Locale: cdpLocale, Geolocation: cdpGeo,
+			})
 		}
 	}
 	return out
+}
+
+// EffectiveTimezoneMode 保持预览和启动一致。Windows 本机模式不能因识别到代理地区就开启调试端口。
+func EffectiveTimezoneMode(mode model.BrowserTimezoneMode, isolated bool) model.BrowserTimezoneMode {
+	mode = model.NormalizeBrowserTimezoneMode(mode)
+	if runtime.GOOS == "windows" && !isolated && mode == model.BrowserTimezoneModeAuto {
+		return model.BrowserTimezoneModeSystem
+	}
+	return mode
+}
+
+func (out *managedLaunchAssembly) configureNativeTimezone(dir, lang string, args []string, opts OpenOptions) {
+	if opts.FingerprintDaemons == nil || strings.TrimSpace(os.Getenv("ANTIGRAVITY_STUDIO_FP_OFF")) == "1" ||
+		hasCLIFlagPrefix(args, "--remote-debugging-port") || isManagedProfileRunning(dir, opts) {
+		out.timezoneApplied = ""
+		return
+	}
+	out.configureCDP(dir, 0, opts, FingerprintDaemonConfig{Locale: lang})
+}
+
+func (out *managedLaunchAssembly) configureCDP(dir string, seed uint32, opts OpenOptions, cfg FingerprintDaemonConfig) {
+	pick := opts.pickCDPPort
+	if pick == nil {
+		pick = PickAvailableCDPPort
+	}
+	cfg.ProfileDir, cfg.Port, cfg.Timezone = dir, pick(seed), out.timezoneApplied
+	out.args = append(out.args, fmt.Sprintf("--remote-debugging-port=%d", cfg.Port))
+	out.daemonCfg = &cfg
 }
 
 func resolveRegionCDPOverrides(lang, timezone string, fp AccountFingerprintProfile) (string, *FingerprintGeolocation) {
@@ -461,6 +483,10 @@ func hasCLIFlagPrefix(args []string, prefix string) bool {
 	return false
 }
 
+func browserCommand(plan launchPlan) *exec.Cmd {
+	return exec.Command(plan.exePath, plan.args...)
+}
+
 func startBrowserProcess(ctx context.Context, plan launchPlan, opts OpenOptions) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -468,8 +494,7 @@ func startBrowserProcess(ctx context.Context, plan launchPlan, opts OpenOptions)
 	if opts.launchProcess != nil {
 		return opts.launchProcess(plan.exePath, plan.args)
 	}
-	cmd := exec.Command(plan.exePath, plan.args...)
-	network.HideCommandWindow(cmd)
+	cmd := browserCommand(plan)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start browser process: %w", err)
 	}

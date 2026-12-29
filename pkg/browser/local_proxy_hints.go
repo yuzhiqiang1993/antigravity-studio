@@ -3,6 +3,7 @@ package browser
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"go.yaml.in/yaml/v3"
 )
 
 const hintProbeTimeout = 120 * time.Millisecond
@@ -257,96 +259,35 @@ func resolveFlClashAcceptedBody(flclashDir string) string {
 
 // ParseClashListenersYAML 仅解析 Clash/FlClash YAML 的 listeners 本地端口与地区标签（绝不读取任何节点密码/密钥）。
 func ParseClashListenersYAML(yamlText string) []model.LocalProxyHint {
-	inListeners := false
-	curPort := 0
-	curProxy := ""
+	var config struct {
+		Listeners []struct {
+			Name  string `yaml:"name"`
+			Port  string `yaml:"port"`
+			Proxy string `yaml:"proxy"`
+		} `yaml:"listeners"`
+	}
+	if err := yaml.Unmarshal([]byte(yamlText), &config); err != nil {
+		return nil
+	}
 	byPort := make(map[int]model.LocalProxyHint)
-	flush := func() {
-		if model.ValidTCPPort(curPort) && curProxy != "" {
-			byPort[curPort] = buildListenerHint(curPort, curProxy)
-		}
-		curPort, curProxy = 0, ""
-	}
-
-	for rawLine := range strings.SplitSeq(yamlText, "\n") {
-		trimmed := strings.TrimSpace(rawLine)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+	for _, listener := range config.Listeners {
+		port, err := strconv.Atoi(strings.TrimSpace(listener.Port))
+		if err != nil || !model.ValidTCPPort(port) {
 			continue
 		}
-		isTopLevel := !strings.HasPrefix(rawLine, " ") && !strings.HasPrefix(rawLine, "\t")
-		if isTopLevel {
-			if inListeners {
-				flush()
-				break
-			}
-			if trimmed == "listeners:" {
-				inListeners = true
-			}
-			continue
+		name := strings.TrimSpace(listener.Proxy)
+		if name == "" {
+			// 未固定 proxy 的监听器可按规则选路，保留名称提示，不推断规则的真实出口。
+			name = strings.TrimSpace(listener.Name)
 		}
-		if !inListeners {
-			continue
-		}
-		if strings.HasPrefix(trimmed, "-") {
-			flush()
-			rest := strings.TrimSpace(strings.TrimPrefix(trimmed, "-"))
-			if strings.HasPrefix(rest, "{") {
-				if p, name, ok := parseFlowListener(rest); ok {
-					byPort[p] = buildListenerHint(p, name)
-				}
-				continue
-			}
-			applyListenerKV(rest, &curPort, &curProxy)
-			continue
-		}
-		applyListenerKV(trimmed, &curPort, &curProxy)
+		byPort[port] = buildListenerHint(port, name)
 	}
-	if inListeners {
-		flush()
-	}
-
-	ports := make([]int, 0, len(byPort))
-	for p := range byPort {
-		ports = append(ports, p)
-	}
-	slices.Sort(ports)
+	ports := slices.Sorted(maps.Keys(byPort))
 	out := make([]model.LocalProxyHint, 0, len(ports))
-	for _, p := range ports {
-		out = append(out, byPort[p])
+	for _, port := range ports {
+		out = append(out, byPort[port])
 	}
 	return out
-}
-
-func parseFlowListener(line string) (int, string, bool) {
-	start := strings.IndexByte(line, '{')
-	end := strings.LastIndexByte(line, '}')
-	if start < 0 || end <= start {
-		return 0, "", false
-	}
-	port := 0
-	proxy := ""
-	for part := range strings.SplitSeq(line[start+1:end], ",") {
-		applyListenerKV(part, &port, &proxy)
-	}
-	return port, proxy, model.ValidTCPPort(port) && proxy != ""
-}
-
-func applyListenerKV(segment string, port *int, proxy *string) {
-	k, v, ok := strings.Cut(segment, ":")
-	if !ok {
-		return
-	}
-	val := strings.Trim(strings.TrimSpace(v), `"'`)
-	switch strings.TrimSpace(k) {
-	case "port":
-		if p, err := strconv.Atoi(val); err == nil {
-			*port = p
-		}
-	case "proxy":
-		if val != "" {
-			*proxy = val
-		}
-	}
 }
 
 func buildListenerHint(port int, rawName string) model.LocalProxyHint {
@@ -376,28 +317,42 @@ func stripListenerPoolPrefix(raw string) string {
 
 func inferRegionFromNodeName(name string) string {
 	lower := strings.ToLower(name)
-	switch {
-	case strings.Contains(name, "🇯🇵") || strings.Contains(name, "日本") || strings.Contains(name, "东京") || strings.Contains(name, "大阪") || strings.Contains(lower, "japan"):
-		return "JP"
-	case strings.Contains(name, "🇸🇬") || strings.Contains(name, "新加坡") || strings.Contains(name, "狮城") || strings.Contains(lower, "singapore"):
-		return "SG"
-	case strings.Contains(name, "🇬🇧") || strings.Contains(name, "英国") || strings.Contains(name, "伦敦") || strings.Contains(lower, "london"):
-		return "GB"
-	case strings.Contains(name, "🇩🇪") || strings.Contains(name, "德国") || strings.Contains(name, "法兰克福"):
-		return "DE"
-	case strings.Contains(name, "🇫🇷") || strings.Contains(name, "法国"):
-		return "FR"
-	case strings.Contains(name, "🇰🇷") || strings.Contains(name, "韩国") || strings.Contains(name, "首尔"):
-		return "KR"
-	case strings.Contains(name, "🇹🇼") || strings.Contains(name, "台湾") || strings.Contains(name, "台北"):
-		return "TW"
-	case strings.Contains(name, "🇭🇰") || strings.Contains(name, "香港"):
-		return "HK"
-	case strings.Contains(name, "🇺🇸") || strings.Contains(name, "美国") || strings.Contains(name, "洛杉矶") || strings.Contains(name, "圣何塞") || strings.Contains(name, "凤凰城") || strings.Contains(name, "圣克拉拉") || strings.Contains(lower, "united states"):
-		return "US"
-	default:
-		return ""
+	words := " " + strings.Join(strings.FieldsFunc(lower, func(r rune) bool {
+		return r < 'a' || r > 'z'
+	}), " ") + " "
+	for _, region := range []struct {
+		code, local, english string
+	}{
+		{"JP", "🇯🇵 日本 东京 東京 大阪", "jp japan tokyo osaka"},
+		{"SG", "🇸🇬 新加坡 狮城 獅城", "sg singapore"},
+		{"GB", "🇬🇧 英国 英國 伦敦 倫敦", "gb uk britain london"},
+		{"DE", "🇩🇪 德国 德國 法兰克福 法蘭克福", "de germany frankfurt"},
+		{"FR", "🇫🇷 法国 法國 巴黎", "fr france paris"},
+		{"KR", "🇰🇷 韩国 韓國 首尔 首爾", "kr korea seoul"},
+		{"TW", "🇹🇼 台湾 台灣 臺灣 台北 臺北 板橋 板桥", "tw taiwan taipei"},
+		{"HK", "🇭🇰 香港", "hk hongkong"},
+		{"US", "🇺🇸 美国 美國 洛杉矶 洛杉磯 圣何塞 聖何塞 凤凰城 鳳凰城 圣克拉拉 聖克拉拉", "us usa la losangeles sanjose"},
+	} {
+		for word := range strings.FieldsSeq(region.local) {
+			if strings.Contains(name, word) {
+				return region.code
+			}
+		}
+		for word := range strings.FieldsSeq(region.english) {
+			if strings.Contains(words, " "+word+" ") {
+				return region.code
+			}
+		}
 	}
+	// 保留常见的英文城市全名，单词边界避免把短地区码匹配到普通单词中。
+	for _, region := range []struct{ phrase, code string }{
+		{"united states", "US"}, {"los angeles", "US"}, {"san jose", "US"}, {"hong kong", "HK"},
+	} {
+		if strings.Contains(words, " "+region.phrase+" ") {
+			return region.code
+		}
+	}
+	return ""
 }
 
 // MatchLocalProxyHint 查找与指定 host:port 匹配的本机代理提示，用于 auto 时区推导。

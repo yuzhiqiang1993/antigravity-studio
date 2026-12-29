@@ -79,7 +79,7 @@ func NewFingerprintDaemonRegistry() *FingerprintDaemonRegistry {
 
 // Start 为指定 Profile 启动 CDP 守护协程（若同目录已有旧守护会先优雅取消替换）。
 func (r *FingerprintDaemonRegistry) Start(cfg FingerprintDaemonConfig) {
-	if r == nil || cfg.Port <= 0 || strings.TrimSpace(cfg.ShieldJS) == "" {
+	if r == nil || cfg.Port <= 0 || (strings.TrimSpace(cfg.ShieldJS) == "" && strings.TrimSpace(cfg.Timezone) == "") {
 		return
 	}
 	if strings.TrimSpace(os.Getenv("ANTIGRAVITY_STUDIO_FP_OFF")) == "1" {
@@ -355,7 +355,9 @@ func runFingerprintDaemon(ctx context.Context, cfg FingerprintDaemonConfig) {
 	if cfg.Geolocation != nil {
 		payloads.geolocation, _ = json.Marshal(cfg.Geolocation)
 	}
-	payloads.script, _ = json.Marshal(cdpAddScriptParams{Source: cfg.ShieldJS})
+	if cfg.ShieldJS != "" {
+		payloads.script, _ = json.Marshal(cdpAddScriptParams{Source: cfg.ShieldJS})
+	}
 
 	for {
 		raw, err := ws.ReadText()
@@ -400,10 +402,12 @@ func handleAttachedTarget(
 	if len(payloads.geolocation) > 0 {
 		_ = sender.send(sid, "Emulation.setGeolocationOverride", payloads.geolocation)
 	}
-	_ = sender.send(sid, "Page.addScriptToEvaluateOnNewDocument", payloads.script)
+	if len(payloads.script) > 0 {
+		_ = sender.send(sid, "Page.addScriptToEvaluateOnNewDocument", payloads.script)
+	}
 	if attached.WaitingForDebugger {
 		_ = sender.send(sid, "Runtime.runIfWaitingForDebugger", nil)
-	} else {
+	} else if len(payloads.script) > 0 {
 		_ = sender.send(sid, "Page.reload", nil)
 	}
 }

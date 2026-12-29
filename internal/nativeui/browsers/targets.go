@@ -11,17 +11,34 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-// 空账号编辑全局默认。有账号时，preset 仅预选，直到显式保存才改变绑定。
+// 空请求编辑全局默认；账号或预选环境都表示账号绑定，保存前允许暂未选择账号。
 type pickRequest struct {
 	accountID string
 	preset    target
+}
+
+func (r *pickRequest) isAccountBinding() bool { return r.accountID != "" || r.preset.Mode != "" }
+
+func (e *environment) bindingRequest(t target) *pickRequest {
+	r := &pickRequest{preset: t}
+	for _, id := range e.ids {
+		if confirmed(e.binding(id)) != confirmed(t) {
+			continue
+		}
+		if r.accountID != "" {
+			r.accountID = ""
+			return r
+		}
+		r.accountID = id
+	}
+	return r
 }
 
 func (b *screen) targetDialog(req *pickRequest, panel ui.Element) {
 	e := b.data.Peek()
 	id, links := ui.NewSignal(req.accountID), ui.NewSignal(false)
 	title := b.T("browserSettingsDefaultLabel")
-	if req.accountID != "" {
+	if req.isAccountBinding() {
 		title = b.T("browserActionBindAccount")
 	}
 	kit.StyleDialogPanel(panel, title, 580, .88).Label(func() string {
@@ -32,12 +49,17 @@ func (b *screen) targetDialog(req *pickRequest, panel ui.Element) {
 	}).Style(kit.DialogInset, s.Gap(12), s.When(links, s.Width(680), s.Height(s.Percent(84))))
 	ui.Show(func() bool { return !links.Get() }, func() {
 		sub := b.T("browserSettingsDefaultDesc")
-		if req.accountID != "" {
+		if req.isAccountBinding() {
 			sub = b.T("browserAccountDialogSubtitle")
 		}
 		kit.DialogHeading(kit.DialogSpec{Title: title, Subtitle: sub, Icon: "globe", CloseLabel: b.T("commonClose"), OnClose: func() { b.picker.Set(nil) }})
-		if req.accountID != "" {
-			kit.DialogSelect(id, e.ids, func(value string) string { return b.accountName(e, value) }).Style(s.Width(s.Fill)).Label(b.T("quotaValueSamplesAccount"))
+		if req.isAccountBinding() {
+			kit.DialogSelect(id, e.ids, func(value string) string {
+				if value == "" {
+					return b.T("browserAccountChoose")
+				}
+				return b.accountName(e, value)
+			}).Style(s.Width(s.Fill)).Label(b.T("quotaValueSamplesAccount"))
 		}
 	})
 	ui.DynamicOn(id.Get, func(accountID string) { b.targetPanel(e, req, accountID, links) })
@@ -90,7 +112,8 @@ func (b *screen) targetPanel(e *environment, req *pickRequest, id string, links 
 			ui.DynamicOn(current.Get, func(t target) { b.choiceDetails(e, id, t) })
 		})
 		ui.DynamicOn(current.Get, func(t target) {
-			canOpen := e.canPreview(id, t)
+			needsAccount := req.isAccountBinding() && id == ""
+			canOpen := !needsAccount && e.canPreview(id, t)
 			ui.Row().Style(kit.DialogActions, s.PaddingTop(12)).Children(func() {
 				action(b.T("browserActionQuickLinks"), textAction, func() { kit.Icon("link-2", 13) }).Style(xs, s.Height(30), s.Padding(0, 8)).Disabled(!canOpen).OnClick(func() { links.Set(true) })
 				kit.Spacer()
@@ -99,22 +122,22 @@ func (b *screen) targetPanel(e *environment, req *pickRequest, id string, links 
 					Style(s.Height(32), s.FontSize(12.5), s.TextColor(kit.TitleColor), s.Hover(s.Background(s.Palette.Accent.Alpha(.09)), s.BorderColor(s.Palette.Accent.Alpha(.42)))).
 					Disabled(func() bool { return !canOpen || b.busy() }).OnClick(func() { b.launch(id, e.override(id, t), "") })
 				label := b.T("browserActionSetDefault")
-				if id != "" {
+				if req.isAccountBinding() {
 					label = b.T("browserAccountActionSaveBind")
 				}
-				action(label, primary, func() { kit.Icon("check", 13) }).Style(s.Height(32), s.FontSize(12.5)).Disabled(func() bool { return original == t || !e.available(t) || b.busy() }).OnClick(func() {
+				action(label, primary, func() { kit.Icon("check", 13) }).Style(s.Height(32), s.FontSize(12.5)).Disabled(func() bool { return needsAccount || original == t || !e.available(t) || b.busy() }).OnClick(func() {
 					done := func() {
 						if b.picker.Peek() == req {
 							b.picker.Set(nil)
 						}
 					}
-					if id == "" {
+					if !req.isAccountBinding() {
 						if b.data.Peek().DefaultTarget != original {
 							b.Toast(b.T("accountsRelayConfigStale"))
 							return
 						}
 						b.setDefault(t, done)
-					} else {
+					} else if id != "" {
 						b.saveBinding(e, id, t, done)
 					}
 				})

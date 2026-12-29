@@ -300,8 +300,9 @@ func buildManagedProfileViews(
 		}
 		view.TimezoneMode = model.NormalizeBrowserTimezoneMode(mp.TimezoneMode)
 		view.Timezone, view.Language = mp.Timezone, mp.Language
-		view.EffectiveTimezone = browser.ResolveEffectiveTimezone(view.TimezoneMode, mp.Timezone, hintTZ, hintRegion)
 		view.FingerprintMode = model.NormalizeBrowserFingerprintMode(mp.FingerprintMode)
+		mode := browser.EffectiveTimezoneMode(view.TimezoneMode, view.FingerprintMode == model.BrowserFingerprintModeIsolated)
+		view.EffectiveTimezone = browser.ResolveEffectiveTimezone(mode, mp.Timezone, hintTZ, hintRegion)
 		view.FingerprintSeed = mp.FingerprintSeed
 		if mp.FingerprintOverride != nil {
 			ov := *mp.FingerprintOverride

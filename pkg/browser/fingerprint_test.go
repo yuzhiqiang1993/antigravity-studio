@@ -162,6 +162,42 @@ type recordedCDPCommand struct {
 }
 
 func TestFingerprintDaemonRegistryEndToEndMockCDP(t *testing.T) {
+	recorded := runMockDaemon(t, FingerprintDaemonConfig{
+		ShieldJS:    "window.__test_fp = 1;",
+		Timezone:    "America/New_York",
+		Locale:      "en-US",
+		Geolocation: DeriveDeterministicGeolocation(40.7128, -74.0060, 123, 456),
+	})
+	assertHasCommand(t, recorded, "", "Target.setAutoAttach")
+	for _, id := range []string{"sess-initial", "sess-newtab"} {
+		assertHasCommand(t, recorded, id, "Page.enable")
+		assertHasCommand(t, recorded, id, "Emulation.setTimezoneOverride")
+		assertHasCommand(t, recorded, id, "Emulation.setLocaleOverride")
+		assertHasCommand(t, recorded, id, "Emulation.setGeolocationOverride")
+		assertHasCommand(t, recorded, id, "Page.addScriptToEvaluateOnNewDocument")
+	}
+	assertHasCommand(t, recorded, "sess-initial", "Page.reload")
+	assertHasCommand(t, recorded, "sess-newtab", "Runtime.runIfWaitingForDebugger")
+	assertHasCommand(t, recorded, "sess-worker", "Runtime.runIfWaitingForDebugger")
+}
+
+func TestNativeTimezoneDoesNotInjectFingerprint(t *testing.T) {
+	commands := runMockDaemon(t, FingerprintDaemonConfig{Timezone: "Asia/Taipei"})
+	for _, id := range []string{"sess-initial", "sess-newtab"} {
+		assertHasCommand(t, commands, id, "Emulation.setTimezoneOverride")
+	}
+	for _, cmd := range commands {
+		switch cmd.Method {
+		case "Page.addScriptToEvaluateOnNewDocument", "Emulation.setGeolocationOverride", "Page.reload":
+			t.Fatalf("unexpected fingerprint command %s", cmd.Method)
+		}
+	}
+	assertHasCommand(t, commands, "sess-newtab", "Runtime.runIfWaitingForDebugger")
+}
+
+func runMockDaemon(t *testing.T, cfg FingerprintDaemonConfig) []recordedCDPCommand {
+	t.Helper()
+	t.Setenv("ANTIGRAVITY_STUDIO_FP_OFF", "")
 	var mu sync.Mutex
 	var recorded []recordedCDPCommand
 	doneSignal := make(chan struct{}, 1)
@@ -176,9 +212,8 @@ func TestFingerprintDaemonRegistryEndToEndMockCDP(t *testing.T) {
 			handleMockCDPWebSocket(w, r, func(cmd recordedCDPCommand) {
 				mu.Lock()
 				recorded = append(recorded, cmd)
-				count := len(recorded)
 				mu.Unlock()
-				if count >= 14 {
+				if cmd.SessionID == "sess-worker" && cmd.Method == "Runtime.runIfWaitingForDebugger" {
 					select {
 					case doneSignal <- struct{}{}:
 					default:
@@ -201,23 +236,16 @@ func TestFingerprintDaemonRegistryEndToEndMockCDP(t *testing.T) {
 	}
 
 	reg := NewFingerprintDaemonRegistry()
-	profileDir := filepath.Join(t.TempDir(), "alice.golden@gmail.com")
-	reg.Start(FingerprintDaemonConfig{
-		ProfileDir:  profileDir,
-		Port:        port,
-		ShieldJS:    "window.__test_fp = 1;",
-		Timezone:    "America/New_York",
-		Locale:      "en-US",
-		Geolocation: DeriveDeterministicGeolocation(40.7128, -74.0060, 123, 456),
-		PollTimeout: 2 * time.Second,
-	})
+	cfg.ProfileDir, cfg.Port, cfg.PollTimeout = t.TempDir(), port, 2*time.Second
+	reg.Start(cfg)
 
 	select {
 	case <-doneSignal:
 	case <-time.After(4 * time.Second):
+		reg.Close()
 		mu.Lock()
+		defer mu.Unlock()
 		t.Fatalf("timed out waiting for CDP commands; received %d: %+v", len(recorded), recorded)
-		mu.Unlock()
 	}
 
 	reg.Close()
@@ -227,20 +255,7 @@ func TestFingerprintDaemonRegistryEndToEndMockCDP(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	assertHasCommand(t, recorded, "", "Target.setAutoAttach")
-	assertHasCommand(t, recorded, "sess-initial", "Page.enable")
-	assertHasCommand(t, recorded, "sess-initial", "Emulation.setTimezoneOverride")
-	assertHasCommand(t, recorded, "sess-initial", "Emulation.setLocaleOverride")
-	assertHasCommand(t, recorded, "sess-initial", "Emulation.setGeolocationOverride")
-	assertHasCommand(t, recorded, "sess-initial", "Page.addScriptToEvaluateOnNewDocument")
-	assertHasCommand(t, recorded, "sess-initial", "Page.reload")
-	assertHasCommand(t, recorded, "sess-newtab", "Page.enable")
-	assertHasCommand(t, recorded, "sess-newtab", "Emulation.setTimezoneOverride")
-	assertHasCommand(t, recorded, "sess-newtab", "Emulation.setLocaleOverride")
-	assertHasCommand(t, recorded, "sess-newtab", "Emulation.setGeolocationOverride")
-	assertHasCommand(t, recorded, "sess-newtab", "Page.addScriptToEvaluateOnNewDocument")
-	assertHasCommand(t, recorded, "sess-newtab", "Runtime.runIfWaitingForDebugger")
-	assertHasCommand(t, recorded, "sess-worker", "Runtime.runIfWaitingForDebugger")
+	return slices.Clone(recorded)
 }
 
 func TestRegionPresetAndDeterministicGeolocation(t *testing.T) {
