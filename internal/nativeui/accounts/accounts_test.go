@@ -457,3 +457,42 @@ func TestActivePromotionHoldHoverFreezeAndGlide(t *testing.T) {
 		t.Fatalf("未绑定的响应式读取 %v", u)
 	}
 }
+
+func TestReducedMotionKeepsHoveredAccountInPlace(t *testing.T) {
+	tt, v := isolatedView(t, false, "zh-CN")
+	tt.SetReduceMotion(true)
+	v.gridHovered.Set(true)
+	v.sessions([]model.ActiveSessionNodeState{{
+		RequestID: "req", AccountID: "4", IsOfficial: true, ExitAlpha: 1,
+		FlowPhase: model.PhaseThinking, ModelName: "gemini-2.5-pro",
+	}})
+	tt.Advance(time.Second)
+	if v.visible.Peek()[1].ID != "4" || v.ordered.Peek()[1].ID != "1" {
+		t.Fatal("减少动态效果时，自动重排仍应避开鼠标悬停的卡片")
+	}
+	// 位置冻结期间，同一账号的数据仍要更新。
+	d := *v.data.Peek()
+	d.accounts = append([]*entry(nil), d.accounts...)
+	updated := *d.accounts[4]
+	updated.CustomNote = new("updated")
+	d.accounts[4] = &updated
+	v.data.Set(&d)
+	tt.Frame()
+	if v.ordered.Peek()[4] != &updated {
+		t.Fatal("悬停期间丢失卡片更新")
+	}
+	v.gridHovered.Set(false)
+	tt.Frame()
+	if v.ordered.Peek()[1] != &updated {
+		t.Fatal("鼠标离开后未立即落位")
+	}
+	v.gridHovered.Set(true)
+	v.query.Set("address-3")
+	tt.Frame()
+	if rows := v.ordered.Peek(); len(rows) != 1 || rows[0].ID != "3" {
+		t.Fatal("主动筛选被悬停拦截")
+	}
+	if len(tt.Untracked())+len(tt.OwnedWrites()) > 0 {
+		t.Fatal(tt.Untracked(), tt.OwnedWrites())
+	}
+}

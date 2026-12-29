@@ -1,7 +1,6 @@
 package accounts
 
 import (
-	"maps"
 	"slices"
 	"time"
 
@@ -25,12 +24,6 @@ type promotionState struct {
 	tab     int
 	nextSeq int
 	entries map[string]promotionEntry
-}
-
-type orderContext struct {
-	tab                   int
-	query, tag, group, by string
-	untagged, desc        bool
 }
 
 func newPromotionState(tab int) promotionState {
@@ -189,92 +182,67 @@ func (v *page) activeIDsFor(d *snapshot, tab int, active map[activityKey][]accou
 func (v *page) trackPromotion() {
 	ctx := ui.Current()
 	hidden := ctx.WindowHidden()
-	focused := ctx.WindowActive()
 	state := newPromotionState(v.tab.Peek())
-	var cancelExpiry func()
-	stopTimer := func() {
-		if cancelExpiry != nil {
-			cancelExpiry()
-			cancelExpiry = nil
-		}
-	}
-	ui.Watch(focused.Get, func(on, _ bool) {
+	ui.Watch(ctx.WindowActive().Get, func(on, _ bool) {
 		if !on {
 			v.gridHovered.Set(false)
 		}
 	})
-	var sync func()
-	sync = func() {
-		stopTimer()
-		if hidden.Peek() {
-			return
-		}
-		d := v.data.Peek()
-		tab := v.tab.Peek()
-		activeIDs, validIDs := v.activeIDsFor(d, tab, v.active.Peek())
-		frozen := v.gridHovered.Peek()
-		now := ctx.Now()
-		state, _ = reconcilePromotion(state, tab, activeIDs, validIDs, now, activePromotionHold, frozen)
-		nextOrder := state.orderMap()
-		if !maps.Equal(v.promoted.Peek(), nextOrder) {
-			v.promoted.Set(nextOrder)
-		}
-		if !frozen {
-			if delay, ok := state.nextExpiry(now, activePromotionHold); ok {
-				cancelExpiry = ctx.After(max(16*time.Millisecond, delay), sync)
-			}
-		}
+	type promotionInput struct {
+		data           *snapshot
+		tab            int
+		active         map[activityKey][]accountSession
+		frozen, hidden bool
 	}
-	var trackRev uint64
-	ui.Watch(func() uint64 {
-		v.data.Get()
-		v.tab.Get()
-		v.active.Get()
-		v.gridHovered.Get()
-		hidden.Get()
-		trackRev++
-		return trackRev
-	}, func(_, _ uint64) {
-		if hidden.Peek() {
-			stopTimer()
+	ui.WatchFunc(func() promotionInput {
+		if hidden.Get() {
+			return promotionInput{hidden: true}
+		}
+		return promotionInput{
+			data: v.data.Get(), tab: v.tab.Get(), active: v.active.Get(), frozen: v.gridHovered.Get(),
+		}
+	}, func(in, _ promotionInput) {
+		if in.hidden {
 			v.gridHovered.Set(false)
 			return
 		}
-		sync()
-	})
-	ui.OnCleanup(stopTimer)
-}
-
-func (v *page) orderKey() orderContext {
-	return orderContext{
-		tab: v.tab.Get(), query: v.query.Get(), tag: v.tag.Get(), group: v.group.Get(),
-		by: v.by.Get(), untagged: v.untagged.Get(), desc: v.desc.Get(),
-	}
+		if len(in.active) == 0 && len(state.entries) == 0 {
+			return
+		}
+		active, valid := v.activeIDsFor(in.data, in.tab, in.active)
+		var cancel, update func()
+		update = func() {
+			now := ctx.Now()
+			state, _ = reconcilePromotion(state, in.tab, active, valid, now, activePromotionHold, in.frozen)
+			v.promoted.Set(state.orderMap())
+			if delay, ok := state.nextExpiry(now, activePromotionHold); ok && !in.frozen {
+				cancel = ctx.After(max(16*time.Millisecond, delay), update)
+			}
+		}
+		update()
+		ui.OnCleanup(func() {
+			if cancel != nil {
+				cancel()
+			}
+		})
+	}, nil)
 }
 
 func sameOrderIDs(a, b []*entry) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i].ID != b[i].ID {
-			return false
-		}
-	}
-	return true
+	return slices.EqualFunc(a, b, func(x, y *entry) bool { return x.ID == y.ID })
 }
 
-func remapByOrder(items []*entry, ids []string) ([]*entry, bool) {
-	if len(items) != len(ids) {
+func remapByOrder(items, current []*entry) ([]*entry, bool) {
+	if len(items) != len(current) {
 		return nil, false
 	}
 	byID := make(map[string]*entry, len(items))
 	for _, e := range items {
 		byID[e.ID] = e
 	}
-	out := make([]*entry, len(ids))
-	for i, id := range ids {
-		e, ok := byID[id]
+	out := make([]*entry, len(current))
+	for i, old := range current {
+		e, ok := byID[old.ID]
 		if !ok {
 			return nil, false
 		}
@@ -287,9 +255,7 @@ func remapByOrder(items []*entry, ids []string) ([]*entry, bool) {
 // 悬停在网格上时冻结自动换位但持续刷新卡片数据；用户切筛选/排序或增删成员时立即生效。
 func (v *page) coalesceOrder() {
 	ctx := ui.Current()
-	var committedIDs []string
-	var committedKey orderContext
-	var pending []*entry
+	hidden := ctx.WindowHidden()
 	var trailing, maximum func()
 	clearTimers := func() {
 		if trailing != nil {
@@ -300,59 +266,40 @@ func (v *page) coalesceOrder() {
 			maximum()
 			maximum = nil
 		}
-		pending = nil
 	}
-	commit := func(items []*entry, key orderContext) {
+	flush := func() {
 		clearTimers()
-		committedKey = key
-		committedIDs = make([]string, len(items))
-		for i, e := range items {
-			committedIDs[i] = e.ID
-		}
-		v.ordered.Set(items)
+		v.ordered.Set(v.visible.Peek())
 	}
-	var orderRev uint64
-	ui.Watch(func() uint64 {
-		v.visible.Get()
-		v.orderKey()
-		v.gridHovered.Get()
-		orderRev++
-		return orderRev
-	}, func(_, _ uint64) {
-		items := v.visible.Peek()
-		key := orderContext{
-			tab: v.tab.Peek(), query: v.query.Peek(), tag: v.tag.Peek(), group: v.group.Peek(),
-			by: v.by.Peek(), untagged: v.untagged.Peek(), desc: v.desc.Peek(),
+	type order struct {
+		items                   []*entry
+		filters                 filters
+		frozen, reduced, hidden bool
+	}
+	ui.WatchFunc(func() order {
+		return order{
+			items: v.visible.Get(), filters: v.filters(), frozen: v.gridHovered.Get(),
+			reduced: ctx.Preferences().ReduceMotion, hidden: hidden.Get(),
 		}
-		frozen := v.gridHovered.Peek()
-		reduced := ctx.Preferences().ReduceMotion
+	}, func(next, prev order) {
+		items, current := next.items, v.ordered.Peek()
 		if len(items) == 0 {
 			v.gridHovered.Set(false)
-			commit(nil, key)
+		}
+		// 减少动态效果时跳过延迟，但仍要防止卡片在指针下换位。
+		if next.hidden || next.filters != prev.filters || next.reduced && !next.frozen || sameOrderIDs(items, current) {
+			flush()
 			return
 		}
-		// 首次加载、用户主动切换筛选/排序、减少动态或成员增删时立即落位。
-		mapped, sameMembers := remapByOrder(items, committedIDs)
-		if reduced || len(committedIDs) == 0 || key != committedKey || !sameMembers {
-			commit(items, key)
+		mapped, sameMembers := remapByOrder(items, current)
+		if !sameMembers {
+			flush()
 			return
 		}
-		if sameOrderIDs(items, mapped) {
-			clearTimers()
-			v.ordered.Set(items)
-			return
-		}
-		// 保持旧顺序但同步刷新每张卡片的最新数据（流光、额度、状态）。
 		v.ordered.Set(mapped)
-		if frozen {
+		if next.frozen {
 			clearTimers()
 			return
-		}
-		pending = items
-		flush := func() {
-			if next := pending; next != nil {
-				commit(next, key)
-			}
 		}
 		if trailing != nil {
 			trailing()
@@ -361,6 +308,6 @@ func (v *page) coalesceOrder() {
 		if maximum == nil {
 			maximum = ctx.After(reorderMaxWait, flush)
 		}
-	})
+	}, nil)
 	ui.OnCleanup(clearTimers)
 }

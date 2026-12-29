@@ -170,11 +170,18 @@ func newPage(p *kit.Page) *page {
 		if d == nil {
 			return nil
 		}
-		f := filters{tab: v.tab.Get(), query: v.query.Get(), tag: v.tag.Get(), group: v.group.Get(), by: v.by.Get(), untagged: v.untagged.Get(), desc: v.desc.Get()}
+		f := v.filters()
 		minute.Get()
 		return applyActivePromotion(f.visible(d, v.clock.Peek()), v.promoted.Get(), f.tab)
 	}, slices.Equal[[]*entry])
 	return v
+}
+
+func (v *page) filters() filters {
+	return filters{
+		tab: v.tab.Get(), query: v.query.Get(), tag: v.tag.Get(), group: v.group.Get(),
+		by: v.by.Get(), untagged: v.untagged.Get(), desc: v.desc.Get(),
+	}
 }
 
 func (v *page) render() {
