@@ -364,6 +364,11 @@ func ToggleControlOfficialModels(s *StudioService, modelIDs []string, enable boo
 	return controlplane.ToggleOfficialModels(s.control(), modelIDs, enable)
 }
 
+// FetchControlBYOKModels 刷新已有服务商的模型目录，不保存服务商或绑定。
+func FetchControlBYOKModels(s *StudioService, providerID string) ([]model.DiscoveredModelInfo, error) {
+	return controlplane.FetchBYOKModels(s.control(), providerID)
+}
+
 // QuickUpsertBYOKProvider 为外部 AI 提供一键添加/更新 BYOK 服务商与模型的复合能力。
 // 内部完整复用 SaveProviderWithBindings 管线，自动生成绑定、路由变体、运行期槽位与默认压缩策略。
 func QuickUpsertBYOKProvider(s *StudioService, req model.ControlBYOKUpsertRequest) (*model.ControlBYOKUpsertResult, error) {

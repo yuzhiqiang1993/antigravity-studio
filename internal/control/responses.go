@@ -19,7 +19,7 @@ type controlResponse interface {
 		usageResponse | sessionsResponse | accountCheckResponse | handoffResponse | maintenanceResponse | verifyResponse |
 		[]model.ControlHostSummary |
 		[]model.ControlBYOKProviderSummary | *model.ControlBYOKUpsertResult | *model.TestModelResult |
-		model.ControlBYOKModelSummary | []model.ModelTestResult |
+		model.ControlBYOKModelSummary | []model.ModelTestResult | []model.DiscoveredModelInfo |
 		model.ThemeValidationReport | model.ThemePackActionResult | model.ThemeExportToAppResult |
 		model.ThemeActivateHostResult | model.CommunityThemeCatalog |
 		model.BrowserEnvironmentSnapshot | model.ManagedBrowserProfile | model.ExternalURLOpenResult |
@@ -32,7 +32,7 @@ type controlResponse interface {
 		quotaValueControlResponse | latencyControlResponse |
 		sessionSubagentsResponse | sessionTitlesResponse | sessionMoveResponse | sessionDeleteResponse | workspaceImportResponse |
 		announcementsControlResponse | updateControlResponse | activityClearResponse | systemPerfResponse |
-		model.ReleaseChangelogEntry | model.ReleaseChangelogListResult
+		model.ReleaseChangelogEntry | model.ReleaseChangelogListResult | controlInstallStatus
 }
 
 func responseData[T controlResponse](value T) json.RawMessage {

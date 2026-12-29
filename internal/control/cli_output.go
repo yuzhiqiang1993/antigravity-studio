@@ -10,7 +10,10 @@ func (c *cliContext) emit(env Envelope) int {
 		enc := json.NewEncoder(c.stdout)
 		enc.SetIndent("", "  ")
 		enc.SetEscapeHTML(false)
-		_ = enc.Encode(env)
+		if err := enc.Encode(env); err != nil {
+			fmt.Fprintln(c.stderr, "写入标准输出失败:", err)
+			return 1
+		}
 		if env.OK {
 			return 0
 		}
@@ -31,7 +34,10 @@ func (c *cliContext) emit(env Envelope) int {
 		enc := json.NewEncoder(c.stdout)
 		enc.SetIndent("", "  ")
 		enc.SetEscapeHTML(false)
-		_ = enc.Encode(env.Data)
+		if err := enc.Encode(env.Data); err != nil {
+			fmt.Fprintln(c.stderr, "写入标准输出失败:", err)
+			return 1
+		}
 	}
 	for _, w := range env.Warnings {
 		fmt.Fprintf(c.stderr, "警告: %s\n", w)

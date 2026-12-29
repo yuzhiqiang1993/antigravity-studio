@@ -240,7 +240,7 @@ const rootHelpText = `studioctl - Antigravity Studio 本机 AI / 命令行控制
   announcements        查看 Studio 公告与官方 Gemini 重置摘要 [--fresh]
   update               检查/查版本更新内容/下载/忽略更新 <status|check|changelog [ver|--list]|download|cancel|ignore|clear-ignore|open>
   activity clear       永久清空本机历史活动日志 --confirm
-  system               性能快照与内存回收 <perf|gc>
+  system               CLI 与 Skill 安装状态、性能快照与内存回收 <install-status|perf|gc>
   settings get         查看全部通用、动效、托盘、全局快捷键状态、通知、日志、侧栏、策略、目录、压缩、代理和刷新设置
   settings             局部更新 [--preset light|saver|default] [--language LANG] [--reduce-motion=true|false]
                        [--notifications=true|false] [--auto-check-update=true|false] [--auto-download-update=true|false]
@@ -281,6 +281,7 @@ const rootHelpText = `studioctl - Antigravity Studio 本机 AI / 命令行控制
   byok                 第三方与本地自定义模型管理:
     presets            查看内置 30+ 服务商预设 ID、协议与默认地址
     list               查看已配置 BYOK 服务商与模型（API Key 自动脱敏）
+    fetch <provider>   刷新服务商模型目录，保留已有绑定
     add                一键添加/更新服务商及模型（支持 --preset / --enable|--disable / 端点与超时 / --models / --auto-fetch / --test）
     model              单模型精细配置与删除 <update <binding_id> ... | remove <binding_id> --confirm>
     test <target>      测试指定 provider_id / binding_id / model_id [--tools] [--stream] [--fast] [--all]

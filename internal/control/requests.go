@@ -11,7 +11,7 @@ type controlRequest interface {
 		accountSwitchRequest | accountMetaRequest | quotaRefreshRequest | outboundProxyRequest |
 		settingsRequest | officialModelsRequest | compressionRequest | issueDraftRequest | sessionSetRequest | accountCheckRequest | handoffRequest | maintenanceRequest |
 		hostRequest | hostControlRequest | hostClearRequest | enableHUDRequest | experimentsRequest |
-		model.ControlBYOKUpsertRequest | model.ControlBYOKModelUpdateRequest | testModelRequest | toggleBindingRequest | removeProviderRequest |
+		model.ControlBYOKUpsertRequest | model.ControlBYOKModelUpdateRequest | testModelRequest | toggleBindingRequest | removeProviderRequest | fetchProviderRequest |
 		themePathRequest | themeInstallRequest | themeCommunityInstallRequest | themeActivateHostRequest |
 		model.SaveThemePackDraftRequest | themePackRequest | model.ApplyThemeRequest |
 		themeExportAppRequest | themeUninstallRequest |

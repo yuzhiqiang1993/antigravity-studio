@@ -239,6 +239,7 @@ func (s *Server) buildMux() *http.ServeMux {
 
 	mux.HandleFunc("GET "+pathBYOKPresets, s.handleBYOKPresets)
 	mux.HandleFunc("GET "+pathBYOKProviders, s.handleBYOKProviders)
+	mux.HandleFunc("POST "+pathBYOKFetch, s.handleBYOKFetch)
 	mux.HandleFunc("POST "+pathBYOKUpsert, s.handleBYOKUpsert)
 	mux.HandleFunc("POST "+pathBYOKTest, s.handleBYOKTest)
 	mux.HandleFunc("POST "+pathBYOKToggle, s.handleBYOKToggle)
@@ -309,6 +310,7 @@ func (s *Server) registerExtendedRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+pathUpdatesChangelog, s.handleUpdateChangelog)
 	mux.HandleFunc("POST "+pathActivityClear, s.handleActivityClear)
 	mux.HandleFunc("GET "+pathSystemPerformance, s.handleSystemPerformance)
+	mux.HandleFunc("GET "+pathControlInstallStatus, s.handleControlInstallStatus)
 	mux.HandleFunc("POST "+pathSystemPerformance, s.handleSystemPerformance)
 }
 

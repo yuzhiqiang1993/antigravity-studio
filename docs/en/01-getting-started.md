@@ -42,6 +42,8 @@ The first launch opens a short welcome. Later, use **AI Setup & Guide** at the b
 
 On later upgrades, Studio quietly refreshes a managed `studioctl` and `SKILL.md` when they are stale. Files you edited yourself, or dropped in yourself, are left alone. `studioctl` can also start Studio in the background, so the assistant does not need you to open the main window first.
 
+Run `studioctl system install-status --json` to check whether the CLI and each assistant's guide are installed and up to date. Windows installers include a standalone `studioctl.exe`. If an older MCP setup receives no output, copy the configuration again from **AI Setup & Guide** and reconnect so the assistant starts the console executable directly.
+
 > Sign-in happens on Google's own page. Type passwords, 2FA secrets, and API keys in Studio. Do not paste them into the chat.
 
 ## Install it yourself

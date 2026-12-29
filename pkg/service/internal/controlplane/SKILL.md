@@ -133,6 +133,7 @@ studioctl models official --disable --id MODEL_ID --json
 studioctl models compression --target-type official_catalog_model --target-id MODEL_ID --max-limit 200000 --threshold 150000 --json
 studioctl byok presets --json
 studioctl byok list --json
+studioctl byok fetch PROVIDER_ID --json
 studioctl byok add --preset deepseek --api-key-env DEEPSEEK_API_KEY --models deepseek-chat,deepseek-reasoner --test --json
 studioctl byok model update BINDING_ID --name 'DeepSeek R1' --vendor DeepSeek --context-window 128000 --output-limit 8192 --tools=true --vision=false --fast=false --reasoning=true --reasoning-levels low,medium,high --json
 studioctl byok model remove BINDING_ID --confirm --json
@@ -148,6 +149,7 @@ studioctl pricing clear MODEL_KEY --json
 
 - `models sync`（MCP `studio_models_sync`）向官方拉取最新目录；网络代理刚切换后可加 `--retry`。
 - `models compression` 支持为 `official_catalog_model` 首次创建策略，并调整工作上限 `--max-limit`（`max_token_limit`）与压缩阈值 `--threshold`（`token_threshold`），`--clear` 恢复默认。
+- 只刷新已保存服务商的模型目录时，用 `byok fetch PROVIDER_ID` 或 `studio_byok_fetch`。已有绑定不变。`byok add --auto-fetch` 会保存绑定。
 - `byok add` 支持服务商级 `--enable`/`--disable`、端点覆写（`--base-url`/`--chat-path`/`--models-path`）与连接超时/重试参数。单模型精细配置与删除使用 `byok model update/remove`（MCP `studio_byok_model`）。`byok test` 支持 `--tools`、`--stream`、`--fast`（两轮工具/流式/Fast 探测可能产生费用，先确认）和 `--all`（对服务商下全部启用模型）。
 - `pricing`（MCP `studio_pricing`）管理自定义计价覆盖（`alias` / `custom` / `free` / `clear`）并检索内置参考目录。
 
@@ -208,6 +210,7 @@ studioctl update changelog --fresh --json
 studioctl update download --json
 studioctl update open --json
 studioctl activity clear --confirm --json
+studioctl system install-status --json
 studioctl system perf --json
 studioctl system gc --json
 studioctl maintenance --storage --json
@@ -217,6 +220,7 @@ studioctl maintenance --storage --json
 - **会话管理**：`session subagents`、`generate-title`、`move`、`delete`、`workspace-import` 对应 MCP `studio_session_manage`。`generate-title` 会调用已配标题模型产生一次轻量推理；`move`、`delete` 与 `workspace-import --apply` 均须确认并传 `--confirm`。跨端接力 `session handoff` 须先预览再确认。
 - **加密同步与离线 `.agysync` 备份恢复**：`sync` 对应 MCP `studio_sync`（支持 `status`、`scope`、`target`、`preview`、`execute`、`export`、`inspect`、`import`）。支持按需勾选四类资产及凭据开关：账号池（`--credentials=true|false` 控制是否含 OAuth RT、`--proxy` 控制账号代理、`--browser` 控制账号级绑定）、密码本（`--password-book`，`--password-secrets=true|false` 控制是否含登录密码与 2FA 密钥）、独立浏览器配置全量包（`--browser-profiles`，含全部独立环境、未绑定空闲环境、默认浏览器和启动网址）以及 BYOK 策略。远程密钥、加密口令与主密码模式密码本口令绝不在参数或对话中明文传递：CLI 优先用 `--use-vault` 或 `--secret-env`/`--passphrase-env`/`--book-password-env`，MCP 仅接受已设定的 `STUDIO_SYNC_*` 环境变量名（保留旧密钥/口令时用 `keep_existing_secret` / `keep_existing_passphrase`）。切换明文模式、明文导出、更换口令、执行 `sync run` 或 `sync import` 恢复前必须先预览差异（`sync preview` / `sync inspect`）并征得用户 `confirm=true`。
 - **版本更新内容与源码改动解读**：`studioctl update changelog [latest|current|VERSION] [--list] [--limit N] [--lang zh|en|all] [--fresh] --json`（MCP `studio_update` `action=changelog`）可直接查询最新、当前或任意指定版本的更新内容，以及 `release_url`、`repo_url`、`compare_url` 和 `commits_url`。用户想了解某版本更新了什么功能、改动细节或项目亮点时，先读取该接口的权威变更内容；若当前环境能访问本地源码仓库或公开 GitHub 提交记录，可结合对应版本的提交记录和相关源码进一步核实实现亮点，用通俗、真诚且积极的语言总结该版本解决的实际问题与工程投入。
+- 查命令行和各助手指南的安装状态，用 `system install-status` 或 `studio_system` 的 `install_status`。安装状态只反映本地文件，MCP 是否已连通还需另行验证。
 - **公告、更新与系统**：`announcements`（MCP `studio_announcements_list`）查公告与官方 Gemini 重置摘要；`update`（MCP `studio_update`）支持查状态、检查更新、读版本变更、验签下载、取消下载、忽略/恢复版本与打开更新弹窗，但覆盖安装与重启始终由用户在弹窗确认；`activity clear --confirm` 与 `system perf|gc` 对应 MCP `studio_system`。
 
 ## 反馈问题

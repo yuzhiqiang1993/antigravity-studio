@@ -143,13 +143,31 @@ func controlCLIPowerShellPath(cliPath string) string {
 	return cliPath + ".ps1"
 }
 
+func bundledWindowsCLI(exe string) string {
+	if !strings.EqualFold(filepath.Base(exe), model.AppName+".exe") {
+		return ""
+	}
+	path := filepath.Join(filepath.Dir(exe), "studioctl.exe")
+	if fi, err := os.Lstat(path); err == nil && fi.Mode().IsRegular() {
+		return path
+	}
+	return ""
+}
+
+func controlPowerShellScript(marker, exe, args string) string {
+	literal := "'" + strings.ReplaceAll(exe, "'", "''") + "'"
+	return "\ufeff# " + marker + "\n$ErrorActionPreference = 'Stop'\n& " + literal + args + " @args\nexit $LASTEXITCODE\n"
+}
+
 func controlCLIWrapperForOS(goos, exe string) (script, ps, legacyScript, legacyPS string) {
 	if goos == "windows" {
 		script = "@echo off\r\nrem " + controlCLIWrapperMarker + "\r\nsetlocal DisableDelayedExpansion\r\npowershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%~dpn0.ps1\" %*\r\nexit /b %errorlevel%\r\n"
-		psLiteral := "'" + strings.ReplaceAll(exe, "'", "''") + "'"
-		ps = "\ufeff# " + controlCLIWrapperMarker + "\n$ErrorActionPreference = 'Stop'\n& " + psLiteral + " ctl @args\nexit $LASTEXITCODE\n"
+		ps = controlPowerShellScript(controlCLIWrapperMarker, exe, " ctl")
+		if cli := bundledWindowsCLI(exe); cli != "" {
+			ps = controlPowerShellScript(controlCLIWrapperMarker, cli, "")
+		}
 		legacyScript = "@echo off\r\nrem " + legacyControlCLIWrapperMarkerV1 + "\r\nsetlocal DisableDelayedExpansion\r\npowershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%~f0.ps1\" %*\r\nexit /b %errorlevel%\r\n"
-		legacyPS = "\ufeff# " + legacyControlCLIWrapperMarkerV1 + "\n$ErrorActionPreference = 'Stop'\n& " + psLiteral + " ctl @args\nexit $LASTEXITCODE\n"
+		legacyPS = controlPowerShellScript(legacyControlCLIWrapperMarkerV1, exe, " ctl")
 		return script, ps, legacyScript, legacyPS
 	}
 	quoted := "'" + strings.ReplaceAll(exe, "'", "'\"'\"'") + "'"
@@ -187,7 +205,10 @@ func controlCLIStatusForOS(goos, path, exe string) string {
 			return state
 		}
 		if state != "missing" && string(companion) != ps {
-			return "custom"
+			if string(companion) != controlPowerShellScript(controlCLIWrapperMarker, exe, " ctl") {
+				return "custom"
+			}
+			isLegacyScript = true
 		}
 		if legacyData, legacyState := readControlFile(path + ".ps1"); legacyState == "blocked" {
 			return legacyState
@@ -270,10 +291,13 @@ func resolveDisplayedControlCLICommand(cliPath string, installed, inPath bool) s
 func buildControlMCPConfigJSON(cliPath string, installed, inPath bool) string {
 	command := "studioctl"
 	args := []string{"mcp"}
-	if !inPath {
+	exe, _ := os.Executable()
+	if cli := bundledWindowsCLI(exe); runtime.GOOS == "windows" && cli != "" {
+		command = cli
+	} else if !inPath {
 		if installed {
 			command = cliPath
-		} else if exe, err := os.Executable(); err == nil && strings.TrimSpace(exe) != "" {
+		} else if strings.TrimSpace(exe) != "" {
 			command = exe
 			args = []string{"ctl", "mcp"}
 		}

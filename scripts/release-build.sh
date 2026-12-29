@@ -42,6 +42,15 @@ arch=${platform#*/}
 out="build/$os-$arch"
 # MyGo replaces this target from staging on success. Do not erase an earlier good build on failure.
 [ ! -L build ] && [ ! -L "$out" ] || fail 'refusing a symlinked build directory'
+if [ "$os" = windows ]; then
+	# MyGo packages platform resources next to the desktop executable.
+	cli_dir="$root/resources/$os-$arch"
+	cli="$cli_dir/studioctl.exe"
+	[ ! -L resources ] && [ ! -L "$cli_dir" ] && [ ! -e "$cli" ] && [ ! -L "$cli" ] || fail "refusing to overwrite $cli"
+	mkdir -p "$cli_dir"
+	trap 'if [ -f "$cli" ]; then rm "$cli"; fi' EXIT
+	GOOS=windows GOARCH="$arch" go build -mod=readonly -tags=mygo_nowebview -trimpath -ldflags="-s -w" -o "$cli" ./cmd/studioctl
+fi
 bun run build -platform "$platform"
 [ -d "$out" ] && [ ! -L "$out" ] || fail "missing or invalid MyGo output directory: $out"
 cd "$out"
@@ -54,6 +63,7 @@ darwin)
 	;;
 windows)
 	bin='Antigravity Studio.exe'
+	require_file studioctl.exe
 	package="antigravity-studio-setup-$version-$arch.exe"
 	;;
 linux)

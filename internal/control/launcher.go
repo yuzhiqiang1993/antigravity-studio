@@ -34,8 +34,12 @@ func resolveStudioExecutable(stateHint *StateFile) string {
 	if stateHint != nil && strings.TrimSpace(stateHint.Executable) != "" {
 		candidates = append(candidates, strings.TrimSpace(stateHint.Executable))
 	}
-	if selfExe, err := os.Executable(); err == nil && looksLikeStudioMainBinary(selfExe) {
-		candidates = append(candidates, selfExe)
+	if selfExe, err := os.Executable(); err == nil {
+		if runtime.GOOS == "windows" && strings.EqualFold(filepath.Base(selfExe), "studioctl.exe") {
+			candidates = append(candidates, filepath.Join(filepath.Dir(selfExe), model.AppName+".exe"))
+		} else if looksLikeStudioMainBinary(selfExe) {
+			candidates = append(candidates, selfExe)
+		}
 	}
 	candidates = append(candidates, defaultStudioInstallPaths()...)
 

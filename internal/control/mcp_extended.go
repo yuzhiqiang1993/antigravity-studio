@@ -190,9 +190,9 @@ func mcpExtendedOpsTools() []mcpToolSpec {
 		},
 		{
 			Name:        "studio_system",
-			Description: "Read runtime CPU/memory snapshot (perf), trigger GC (gc), or clear all activity logs (clear_activity_logs, confirm=true).",
+			Description: "Check CLI and Skill installations (install_status), read runtime CPU/memory (perf), trigger GC (gc), or clear all activity logs (clear_activity_logs, confirm=true).",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"action":  propString("perf | gc | clear_activity_logs"),
+				"action":  propString("install_status | perf | gc | clear_activity_logs"),
 				"confirm": propBool("Required true for clear_activity_logs"),
 			}, "action"),
 		},
@@ -288,6 +288,8 @@ func executeMCPExtendedTool(ctx context.Context, client *Client, name string, ar
 		return do(http.MethodPost, pathUpdates, args)
 	case "studio_system":
 		switch mcpActionArg(args, "action") {
+		case "install_status":
+			return do(http.MethodGet, pathControlInstallStatus, nil)
 		case "perf":
 			return do(http.MethodGet, pathSystemPerformance, nil)
 		case "gc":
@@ -295,7 +297,7 @@ func executeMCPExtendedTool(ctx context.Context, client *Client, name string, ar
 		case "clear_activity_logs":
 			return do(http.MethodPost, pathActivityClear, stripKey(args, "action"))
 		default:
-			return invalidMCPInput("action 仅支持 perf、gc 或 clear_activity_logs"), true
+			return invalidMCPInput("action 仅支持 install_status、perf、gc 或 clear_activity_logs"), true
 		}
 	default:
 		return Envelope{}, false

@@ -44,6 +44,8 @@
 
 后续升级 Studio 时，过期的托管 `studioctl` 和 `SKILL.md` 会自动静默更新，但你手动改过或自己放的文件绝不会被覆盖。另外 `studioctl` 支持自动在后台拉起 Studio，平时不用先手动点开主窗口也能直接让 AI 干活。
 
+用 `studioctl system install-status --json` 可以检查命令行和各助手指南是否已安装、是否过期。Windows 安装包附带独立的 `studioctl.exe`。如果旧版 MCP 配置收不到输出，从「AI 助手与指南」重新复制配置并重连，让助手直接启动这个控制台程序。
+
 > 账号登录在官方页面完成；密码、2FA 密钥和 API Key 直接在 Studio 界面里填，别粘贴到聊天框里。
 
 ## 自己下载安装

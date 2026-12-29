@@ -233,6 +233,23 @@ func (s *Server) handleActivityClear(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type controlInstallStatus struct {
+	CLIStatus string            `json:"cli_status"`
+	CLIInPath bool              `json:"cli_in_path"`
+	Skills    map[string]string `json:"skills"`
+}
+
+func (s *Server) handleControlInstallStatus(w http.ResponseWriter, _ *http.Request) {
+	info := s.studioService.GetLocalControlInfo()
+	// 仅返回安装状态，省略本机路径、命令行、提示词和 MCP 配置。
+	skills := make(map[string]string, len(info.SkillTargets))
+	for _, target := range info.SkillTargets {
+		skills[target.ID] = target.Status
+	}
+	status := controlInstallStatus{CLIStatus: info.CLIStatus, CLIInPath: info.CLIInPath, Skills: skills}
+	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(status)})
+}
+
 func (s *Server) handleSystemPerformance(w http.ResponseWriter, r *http.Request) {
 	var req systemPerfRequest
 	if r.Method == http.MethodPost {
@@ -409,15 +426,17 @@ func (c *cliContext) cmdActivity(args []string) int {
 
 func (c *cliContext) cmdSystem(args []string) int {
 	if len(args) == 0 || isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, "用法: studioctl system <perf|gc> [--json]")
+		fmt.Fprintln(c.stdout, "用法: studioctl system <install-status|perf|gc> [--json]")
 		return 0
 	}
 	switch strings.ToLower(strings.TrimSpace(args[0])) {
+	case "install-status":
+		return c.callAndEmit(http.MethodGet, pathControlInstallStatus, nil)
 	case "perf":
 		return c.callAndEmit(http.MethodGet, pathSystemPerformance, nil)
 	case "gc":
 		return postAndEmit(c, pathSystemPerformance, systemPerfRequest{TriggerGC: true})
 	default:
-		return c.emitArgError("用法: studioctl system <perf|gc>")
+		return c.emitArgError("用法: studioctl system <install-status|perf|gc>")
 	}
 }

@@ -258,6 +258,41 @@ func TestControlWindowsWrapperUsesSiblingPS1AndUpgradesV1(t *testing.T) {
 	}
 }
 
+func TestWindowsCLIUpgradesUnmodifiedGUIWrapper(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Studio's 测试")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(dir, model.AppName+".exe")
+	path := filepath.Join(dir, "studioctl.cmd")
+	oldCMD, oldPS, _, _ := controlCLIWrapperForOS("windows", exe)
+	write := func(name, data string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(path, oldCMD)
+	write(controlCLIPowerShellPath(path), oldPS)
+	write(filepath.Join(dir, "studioctl.exe"), "console fixture")
+	if state := controlCLIStatusForOS("windows", path, exe); state != "outdated" {
+		t.Fatalf("original GUI wrapper should be upgraded, got %s", state)
+	}
+	cmd, ps, _, _ := controlCLIWrapperForOS("windows", exe)
+	if !strings.Contains(ps, "studioctl.exe' @args") || !strings.Contains(ps, "Studio''s 测试") || strings.Contains(ps, " ctl @args") {
+		t.Fatalf("PowerShell should invoke the console binary directly: %s", ps)
+	}
+	write(path, cmd)
+	write(controlCLIPowerShellPath(path), ps)
+	if state := controlCLIStatusForOS("windows", path, exe); state != "current" {
+		t.Fatalf("console wrapper status %s", state)
+	}
+	write(controlCLIPowerShellPath(path), oldPS+"# customized")
+	if state := controlCLIStatusForOS("windows", path, exe); state != "custom" {
+		t.Fatalf("custom wrapper status %s", state)
+	}
+}
+
 func TestSyncOutdatedLocalControlAssets(t *testing.T) {
 	s := tempControlService(t)
 	home, _ := os.UserHomeDir()

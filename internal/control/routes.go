@@ -45,6 +45,7 @@ const (
 	pathExperiments              = "/v1/experiments"
 	pathBYOKPresets              = "/v1/byok/presets"
 	pathBYOKProviders            = "/v1/byok/providers"
+	pathBYOKFetch                = "/v1/byok/fetch"
 	pathBYOKUpsert               = "/v1/byok/upsert"
 	pathBYOKTest                 = "/v1/byok/test"
 	pathBYOKToggle               = "/v1/byok/toggle"
@@ -104,4 +105,5 @@ const (
 	pathUpdatesChangelog         = "/v1/updates/changelog"
 	pathActivityClear            = "/v1/activity/clear"
 	pathSystemPerformance        = "/v1/system/performance"
+	pathControlInstallStatus     = "/v1/control-plane/status"
 )

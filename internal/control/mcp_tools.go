@@ -191,6 +191,7 @@ func mcpConfigToolDefinitions() []mcpToolSpec {
 
 func mcpSetupToolDefinitions() []mcpToolSpec {
 	return []mcpToolSpec{
+		{Name: "studio_byok_fetch", Description: "Refresh a saved provider model catalog without changing providers or bindings. Contacts the configured upstream.", InputSchema: objectSchema(map[string]mcpProperty{"provider_id": propString("Saved provider ID")}, "provider_id"), Annotations: map[string]bool{"readOnlyHint": true, "idempotentHint": true}},
 		{Name: "studio_byok_toggle", Description: "Enable or disable one saved BYOK model binding.", InputSchema: objectSchema(map[string]mcpProperty{"binding_id": propString("Binding ID")}, "binding_id")},
 		{Name: "studio_byok_remove", Description: "Delete a BYOK provider after the user confirms. Requires confirm=true.", InputSchema: objectSchema(map[string]mcpProperty{"provider_id": propString("Provider ID"), "confirm": propBool("Must be true after explicit user confirmation")}, "provider_id", "confirm"), Annotations: map[string]bool{"destructiveHint": true}},
 		{Name: "studio_account_login_cancel", Description: "Cancel the in-progress Google OAuth flow.", InputSchema: objectSchema(map[string]mcpProperty{})},
@@ -221,6 +222,7 @@ var mcpDirectPostRoutes = map[string]string{
 	"studio_host_disconnect":             pathHostsDisconnect,
 	"studio_host_control":                pathHostsControl,
 	"studio_experiments_set":             pathExperiments,
+	"studio_byok_fetch":                  pathBYOKFetch,
 	"studio_byok_upsert":                 pathBYOKUpsert,
 	"studio_byok_test":                   pathBYOKTest,
 	"studio_byok_toggle":                 pathBYOKToggle,

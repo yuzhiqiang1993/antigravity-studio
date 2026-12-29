@@ -13,7 +13,7 @@ import (
 
 func (c *cliContext) cmdBYOK(args []string) int {
 	if len(args) == 0 || isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, "用法: studioctl byok <presets|list|add|model|test|toggle|remove> [参数]")
+		fmt.Fprintln(c.stdout, "用法: studioctl byok <presets|list|fetch|add|model|test|toggle|remove> [参数]")
 		return 0
 	}
 	sub := strings.ToLower(args[0])
@@ -23,6 +23,11 @@ func (c *cliContext) cmdBYOK(args []string) int {
 		return c.callAndEmit(http.MethodGet, pathBYOKPresets, nil)
 	case "list":
 		return c.callAndEmit(http.MethodGet, pathBYOKProviders, nil)
+	case "fetch":
+		if len(rest) != 1 || strings.TrimSpace(rest[0]) == "" {
+			return c.emitArgError("用法: studioctl byok fetch <provider_id>")
+		}
+		return postAndEmit(c, pathBYOKFetch, fetchProviderRequest{ProviderID: rest[0]})
 	case "add", "upsert":
 		return c.cmdBYOKAdd(rest)
 	case "model":
