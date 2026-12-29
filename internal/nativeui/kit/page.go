@@ -52,6 +52,7 @@ type Page struct {
 // Destination 只携带本次跨页跳转的初始筛选条件，不持久化。
 type Destination struct {
 	PasswordAccountID                 string
+	ComposerSetting                   string
 	BrowserTab                        bool
 	QuotaValue, DataSettings          bool
 	QuotaFamily, QuotaTier, SessionID string

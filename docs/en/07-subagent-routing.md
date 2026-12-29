@@ -10,9 +10,11 @@ The Activity Log explains it. Behind the chat you see, the client sends its own 
 
 ![Subagents and the safety review](../../img/en/settings_subagent.png)
 
-It lives at **Settings → AI Policy**. Three cards: **Subagent Model** (the global fallback), **Tool Safety Guard Model** (PolicyGuardian), and **Role & Exact Type Overrides** (a summary; **Edit Rules (N)** opens the detail).
+Open **Settings → AI Policy → Auxiliary model routing** to review the settings for session titles, prompt optimization, research subagents, and tool safety review. Each button opens the relevant model picker or rule editor. Viewing or opening a setting leaves routing unchanged.
 
-> The model that titles a session moved to the bottom of **Customize → Clients**, and into the session rename dialog. It is no longer on **Settings → AI Policy**.
+- The title and optimization shortcuts take you to the corresponding options under **Customize → Clients**.
+- Research shows the enabled `role:research` rule or the global subagent fallback. An exact type rule can take priority. The model that actually handles the request also depends on availability.
+- Tool safety review has its own setting. Inheriting the main model may still consume its quota. Before choosing a third-party provider, check that you can share that task’s data with it.
 
 ## How a rule is chosen
 

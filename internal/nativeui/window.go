@@ -139,6 +139,11 @@ func (w *window) workspace(size ui.Reader[ui.Size]) {
 				p.ContentWidth = func() float32 { return max(0, size.Get().Width-2*inset) }
 				p.SharePreferences(w.root)
 				p.Destination, p.Jump = w.destination, w.jump
+				w.destination.ComposerSetting = ""
+				if target := p.ComposerSetting; target == "title" || target == "optimize" {
+					p.Spotlight = ui.NewSignal(kit.SpotlightMark{ID: target, Seq: 1, At: ui.Current().Now()})
+				}
+				p.ComposerSetting = ""
 				p.Network, p.NetworkVisible = w.network, w.showingNetwork
 				p.NetworkView = func(section *kit.Page) { w.networkMonitor.View(section) }
 				p.Fullscreen = full

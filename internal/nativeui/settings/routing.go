@@ -27,6 +27,7 @@ func (e *editor) routing() {
 			})
 		})
 	})
+	e.auxiliaryOverview()
 	e.grid(12, 900, 0, func() {
 		e.policyTile(false)
 		e.policyTile(true)

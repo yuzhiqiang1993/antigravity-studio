@@ -286,3 +286,35 @@ func TestQuickSettingsSharesEditors(t *testing.T) {
 		t.Fatalf("preferences lost on tab switch: %v %v", tt.Untracked(), tt.OwnedWrites())
 	}
 }
+
+func TestAuxiliaryDestinationFocusesComposerPreference(t *testing.T) {
+	for _, target := range []string{"title", "optimize"} {
+		t.Run(target, func(t *testing.T) {
+			var c *controller
+			tt := ui.NewTester(func() {
+				p := kit.NewPage(nil, nil, "en-US", false, nil)
+				p.Spotlight = ui.NewSignal(kit.SpotlightMark{ID: target, Seq: 1, At: ui.Current().Now()})
+				c = newController(p)
+				c.prefs = ui.NewSignal(&preferences{hud: model.NormalizeComposerHUDConfig(model.ComposerHUDConfig{})})
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(c.render)
+			}, 1080, 700)
+			defer tt.Close()
+			tt.Frame()
+			tt.Advance(time.Second)
+			if c.Spotlight.Peek().ID != target {
+				t.Fatal("composer lost its inherited preference spotlight")
+			}
+			label := c.T("settingsAiTitleModel")
+			if target == "optimize" {
+				label = c.T("composerHudOptimizeModelLabel")
+			}
+			row, found := tt.AccessNamed(label)
+			if !found || row.Bounds.Y < 0 || row.Bounds.Y >= 700 {
+				t.Fatalf("preference %s not scrolled into view: %+v", target, row)
+			}
+			if issues := append(tt.Untracked(), tt.OwnedWrites()...); len(issues) > 0 {
+				t.Fatal(issues)
+			}
+		})
+	}
+}

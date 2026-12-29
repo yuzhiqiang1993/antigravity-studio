@@ -160,6 +160,11 @@ func (v *page) policy(d *draft) {
 				return v.saveError.Get()
 			}).Role(ui.RoleAlert).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
 		})
+		ui.Show(func() bool { return d.strategy.Get() != d.base.config.Strategy }, func() {
+			ui.Text(func() string {
+				return v.T("relayDialogStrategyChangePreview", "from", model.SelectionStrategyLabel(d.base.config.Strategy, v.Lang), "to", model.SelectionStrategyLabel(d.strategy.Get(), v.Lang))
+			}).Style(s.FontSize(12), s.TextColor(kit.TitleColor), s.LineHeight(1.4))
+		})
 		ui.Row().Style(footer).Children(func() {
 			v.tools()
 			ui.Text(v.backgroundProgress).Style(flexText, subtle).Tooltip(v.backgroundProgress)
@@ -203,6 +208,7 @@ func (v *page) controls(d *draft, state *ui.Memo[selectionState]) {
 		choice(v.T("accountsRelayCooldownLabel"), d.cooldown, []int{15, 30, 60, 120, 300}, "s")
 	})
 	ui.Text(v.T("relayDialogStrategyLabel")).Style(topLine, subtle, s.Padding(10, 4, 6), s.FontWeight(s.Semibold), s.LineHeight(1.5))
+	ui.Text(v.T("relayDialogStrategySceneHint")).Style(subtle, s.LineHeight(1.5), s.Margin(0, 4, 6))
 	ui.RadioGroup(func() {
 		for _, opt := range strategies {
 			selected := func() bool { return d.strategy.Get() == opt.id }

@@ -29,7 +29,9 @@ If you have fewer than 2 accounts in total, the pool has no available member, or
 
 ## Picking a strategy
 
-**Strategy** on the scheduling bar switches it. The client does not need a restart.
+Open **Configure** in the account pool and choose the strategy that fits your work. Try **Sticky Session** for long conversations or **Round Robin** for concurrent tasks. Review the change and save to apply it. Choosing a strategy leaves the scheduling switch, both quota thresholds, cooldown, and exclusions unchanged.
+
+You can also switch directly from the **Strategy** menu on the scheduling bar.
 
 - **Failover (the default).** Keep preferring the account signed in on the client that sent the request. When that primary misses the bar, or is rate limited, a backup takes over, in reset order. When that backup misses the bar, the next one. As soon as the primary recovers, it switches back.
 - **Reset First.** Spend the quota that is about to reset, so a weekly window does not expire unused. A valid weekly reset time is compared first. If that is missing, the 5-hour reset time is next. Both at 40% left: the one resetting tomorrow ranks ahead of one resetting in five days that still has 90%.

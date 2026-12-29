@@ -76,7 +76,7 @@ func (c *controller) preferenceText(title, hint string) {
 }
 
 func (c *controller) prefRow(key string, enabled func() bool, icon, description, controls func()) {
-	ui.Row().Style(s.Width(s.Fill), s.GapX(16), s.GapY(10), s.Padding(12, 0), s.Wrap(true), s.Align(s.Center)).Children(func() {
+	row := ui.Row().Style(s.Width(s.Fill), s.GapX(16), s.GapY(10), s.Padding(12, 0), s.Wrap(true), s.Align(s.Center)).Children(func() {
 		ui.Row().Style(s.Basis(240), s.Grow(1), s.MinWidth(0), s.Gap(10), s.Align(s.Start)).Children(func() {
 			ui.Box().Style(outline, s.Width(28), s.Height(28), s.NoShrink(true), s.Y(2), s.Justify(s.Center), s.Align(s.Center),
 				s.BorderWidth(0), s.Background(low), s.TextColor(kit.TitleColor), s.When(func() bool { return !enabled() }, s.TextColor(s.Palette.TextMuted)), feedback).Children(icon)
@@ -87,6 +87,12 @@ func (c *controller) prefRow(key string, enabled func() bool, icon, description,
 			return w > 0 && w < 672 && (key == "composerHudOptimizeModelLabel" || key == "composerHudPredictionLabel" && !c.config().DisablePromptPrediction)
 		}, s.Width(s.Fill), s.Padding(0, 0, 0, 38))).Children(controls)
 	})
+	switch key {
+	case "settingsAiTitleModel":
+		c.BindSpotlight(row, "title", 10, false)
+	case "composerHudOptimizeModelLabel":
+		c.BindSpotlight(row, "optimize", 10, false)
+	}
 }
 
 func (c *controller) optimizeRow() {

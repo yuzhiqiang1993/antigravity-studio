@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/locale"
@@ -333,6 +334,43 @@ func TestDesktopShortcutsAcrossLocalesAndScale(t *testing.T) {
 			}
 			if len(tt.Untracked())+len(tt.OwnedWrites()) > 0 {
 				t.Fatalf("%v %v", tt.Untracked(), tt.OwnedWrites())
+			}
+		})
+	}
+}
+
+func TestAuxiliaryJumpReachesComposerChild(t *testing.T) {
+	for _, target := range []string{"title", "optimize"} {
+		t.Run(target, func(t *testing.T) {
+			svc, bus := windowService(t)
+			var child *kit.Page
+			start := func(p *kit.Page) {
+				ui.Button("Open auxiliary setting").OnClick(func() { p.Jump("composer", kit.Destination{ComposerSetting: target}) })
+			}
+			config := func(p *kit.Page) {
+				child = p
+				ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					ui.Box().Style(s.Height(1000), s.NoShrink(true))
+					p.BindSpotlight(ui.Text("target preference").Style(s.Height(40), s.NoShrink(true)), target, 0, false)
+				})
+			}
+			list := []route{{"overview", "navOverview", "layout-grid", "", start}, {"composer", "composerHudHeaderLabel", "monitor", "customize", config}}
+			tt := ui.NewTester(func() { mount(svc, bus, &atomic.Bool{}, list, nil) }, 1280, 800)
+			defer tt.Close()
+			tt.Advance(time.Second)
+			if err := tt.Click("Open auxiliary setting"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			if child == nil || child.Spotlight.Peek().ID != target || child.Spotlight.Peek().At.IsZero() || child.ComposerSetting != "" {
+				t.Fatal("composer child did not receive the one-shot setting spotlight")
+			}
+			pref, found := tt.AccessNamed("target preference")
+			if !found || pref.Bounds.Y < 0 || pref.Bounds.Y >= 800 {
+				t.Fatalf("preference not scrolled into view: %+v", pref)
+			}
+			if issues := append(tt.Untracked(), tt.OwnedWrites()...); len(issues) > 0 {
+				t.Fatal(issues)
 			}
 		})
 	}

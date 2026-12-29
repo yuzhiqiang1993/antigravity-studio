@@ -29,6 +29,8 @@ func preferences(c model.AppConfig) model.AppConfig {
 		SessionAutoRefreshSeconds: c.SessionAutoRefreshSeconds, DeveloperMode: c.DeveloperMode,
 		GoProxyPort: c.GoProxyPort, OutboundProxy: outbound,
 		HostLaunchProxyEnvEnabled: c.HostLaunchProxyEnvEnabled,
+		AITitleModel:              c.AITitleModel,
+		ComposerHUD:               model.ComposerHUDConfig{OptimizeModel: c.ComposerHUD.OptimizeModel},
 	}
 }
 
