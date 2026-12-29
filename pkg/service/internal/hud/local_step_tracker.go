@@ -170,8 +170,8 @@ func applyLocalStepHUDMetrics(
 	perf.DurationMs = &elapsedMs
 	perf.DurationFallbackUsed = false
 	perf.Timestamp = nowMs
-	if perf.ModelID == "" && sess.ModelName != "" {
-		perf.ModelID = sess.ModelName
+	if perf.ModelID == "" {
+		perf.ModelID = model.FirstNonEmptyTrimmed(sess.RuntimeModelID, sess.RequestedModelID)
 	}
 	out.Performance = &perf
 	return &out
@@ -290,12 +290,15 @@ func buildLocalRunningTopologyNode(
 }
 
 func localTopologyNode(s *Deps, cand *localSessionCandidate, sourceHost, clientName, dbPath string) model.ActiveSessionNodeState {
-	modelID := model.FirstNonEmptyTrimmed(cand.runtimeModelID, cand.modelID, cand.requestedModelID, cand.upstreamModelID, cand.responseModelID)
+	id := &cand.identity
+	modelID := model.FirstNonEmptyTrimmed(id.RuntimeModelID, cand.modelID, id.CatalogModelID, id.RequestedModelID)
+	// BYOK 的宿主库只记录服务商返回的型号，不能拿它补请求编号。
+	needModel := cand.isOfficial && modelID == "" && id.UpstreamModelID == "" && id.ResponseModelID == ""
 	ctxTokens := cand.contextTokens
-	if (modelID == "" || ctxTokens <= 0) && dbPath != "" && s != nil && s.Sessions != nil {
+	if (needModel || ctxTokens <= 0) && dbPath != "" && s != nil && s.Sessions != nil {
 		// 宿主库可能还停留在上一轮。缺少用量时，只补用量，保留本轮的模型。
 		stats := s.Sessions.ReadSessionDBTokenStats(dbPath)
-		if modelID == "" {
+		if needModel {
 			modelID = strings.TrimSpace(stats.LastModelID)
 		}
 		if ctxTokens <= 0 && stats.ContextTokens > 0 {
@@ -313,17 +316,19 @@ func localTopologyNode(s *Deps, cand *localSessionCandidate, sourceHost, clientN
 	if s != nil {
 		var officialID string
 		if cand.isOfficial {
-			officialID = officialHUDModelID(s.Identities, cand.upstreamModelID, cand.runtimeModelID, cand.modelID, cand.requestedModelID, cand.responseModelID, modelID)
+			officialID = officialHUDModelID(s.Identities, id.UpstreamModelID, modelID, cand.modelID, id.RequestedModelID, id.ResponseModelID)
 			modelName = model.FirstNonEmptyTrimmed(officialID, modelID)
+		} else {
+			modelName = localBYOKModelName(s, cand)
 		}
 		quotaBadge = resolveHUDQuotaBadge(s.ProxyServer, cand.accountID, cand.accountEmail, cand.isOfficial, officialID)
 	}
 	return model.ActiveSessionNodeState{
 		SessionAttribution: model.SessionAttribution{
-			RequestedModelID:   model.FirstNonEmptyTrimmed(cand.requestedModelID, modelID),
-			RuntimeModelID:     model.FirstNonEmptyTrimmed(cand.runtimeModelID, modelID),
-			UpstreamModelID:    cand.upstreamModelID,
-			ResponseModelID:    cand.responseModelID,
+			RequestedModelID:   model.FirstNonEmptyTrimmed(id.RequestedModelID, modelID),
+			RuntimeModelID:     modelID,
+			UpstreamModelID:    id.UpstreamModelID,
+			ResponseModelID:    id.ResponseModelID,
 			RoutingStrategy:    cand.routingStrategy,
 			DecisionReasonCode: cand.decisionReasonCode,
 			DecisionReason:     cand.decisionReason,

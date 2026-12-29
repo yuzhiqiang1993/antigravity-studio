@@ -24,10 +24,7 @@ type localSessionCandidate struct {
 	convID             string
 	clientSource       string
 	modelID            string
-	requestedModelID   string
-	runtimeModelID     string
-	upstreamModelID    string
-	responseModelID    string
+	identity           hudModelIdentityPayload
 	accountID          string
 	accountEmail       string
 	hostAccountEmail   string
@@ -123,21 +120,18 @@ func parseLocalStepCandidateRow(row store.LocalStepActivityRow) (string, bool, l
 	if row.StatusCode < 200 || row.StatusCode >= 400 {
 		return norm, false, localSessionCandidate{}
 	}
-	reqModel, runModel, upModel, respModel, reasonCode, reason := parseHUDCandidateIdentity(row.ModelIdentityJSON, row.ExtraMetadataJSON)
+	identity, extra := parseHUDIdentityAndExtra(row.ModelIdentityJSON, row.ExtraMetadataJSON)
 	return norm, true, localSessionCandidate{
 		convID:             norm,
 		clientSource:       row.ClientSource,
 		modelID:            row.ModelID,
-		requestedModelID:   reqModel,
-		runtimeModelID:     runModel,
-		upstreamModelID:    upModel,
-		responseModelID:    respModel,
+		identity:           identity,
 		accountID:          row.RoutedAccountID,
 		accountEmail:       row.RoutedAccountEmail,
 		hostAccountEmail:   row.HostAccountEmail,
 		routingStrategy:    row.RoutingStrategy,
-		decisionReasonCode: reasonCode,
-		decisionReason:     reason,
+		decisionReasonCode: strings.TrimSpace(extra.DecisionReasonCode),
+		decisionReason:     strings.TrimSpace(extra.DecisionReason),
 		isRelayed:          row.IsRelayed,
 		providerName:       row.ProviderName,
 		isOfficial:         row.IsOfficialPassthrough,

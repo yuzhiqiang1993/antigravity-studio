@@ -16,12 +16,15 @@ var hudDOMContextWindowPattern = regexp.MustCompile(`^(\d+(?:\.\d+)?)\s*([kKmM])
 
 var hudBYOKCatalogID = regexp.MustCompile(`^byok-(.+)-[0-9a-f]{8}(-.*)?$`)
 
-func hudContextModelName(id string, cfg *model.AppConfig) string {
-	key := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(id)), "models/")
-	if key == "" {
+func lookupBYOKVariantDisplayName(cfg *model.AppConfig, ids ...string) string {
+	if cfg == nil {
 		return ""
 	}
-	if cfg != nil {
+	for _, id := range ids {
+		key := model.NormalizeModelID(strings.ToLower(id))
+		if key == "" {
+			continue
+		}
 		for _, v := range cfg.ModelRouteVariants {
 			if strings.EqualFold(key, v.CatalogModelID) || strings.EqualFold(key, v.VariantID) || strings.EqualFold(key, v.RuntimeModelID) {
 				if name := strings.TrimSpace(v.DisplayName); name != "" {
@@ -30,6 +33,14 @@ func hudContextModelName(id string, cfg *model.AppConfig) string {
 			}
 		}
 	}
+	return ""
+}
+
+func hudContextModelName(id string, cfg *model.AppConfig) string {
+	if name := lookupBYOKVariantDisplayName(cfg, id); name != "" {
+		return name
+	}
+	key := model.NormalizeModelID(strings.ToLower(id))
 	// 已删除的 BYOK 配置仍可能出现在历史会话中。
 	if parts := hudBYOKCatalogID.FindStringSubmatch(key); parts != nil {
 		return parts[1] + parts[2]

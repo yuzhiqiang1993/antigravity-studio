@@ -141,10 +141,10 @@ func mergeHUDSubagentActivityLogs(
 		}
 		st.activityCount++
 		st.lastActivityTs = max(st.lastActivityTs, row.Timestamp)
-		idDoc, extraDoc := parseHUDActivityIdentityAndExtra(model.ActivityLog{ModelIdentityJSON: &row.ModelIdentityJSON, ExtraMetadataJSON: &row.ExtraMetadataJSON})
+		idDoc, extraDoc := parseHUDIdentityAndExtra(row.ModelIdentityJSON, row.ExtraMetadataJSON)
 		if candModel := model.FirstNonEmptyTrimmed(row.ModelID, idDoc.CatalogModelID, idDoc.RuntimeModelID, idDoc.RequestedModelID); candModel != "" {
 			st.item.ModelID = candModel
-			st.applyModelEvidence(activityHUDModels(s.Identities, row.ModelID, idDoc, extraDoc), idDoc.ReasoningProfile)
+			st.applyModelEvidence(activityHUDModels(s.Identities, row.ModelID, idDoc), idDoc.ReasoningProfile)
 		}
 		if hasSubagentRowRouting(row) {
 			applyActivityRowRoutingToSubagent(st, row, extraDoc)

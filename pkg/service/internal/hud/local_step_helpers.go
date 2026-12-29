@@ -1,38 +1,25 @@
 package hud
 
 import (
-	"encoding/json"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-func parseHUDCandidateIdentity(identJSON, extraJSON string) (reqModel, runModel, upModel, respModel, reasonCode, reason string) {
-	if identJSON != "" {
-		var idDoc struct {
-			RequestedModelID string `json:"requested_model_id"`
-			RuntimeModelID   string `json:"runtime_model_id"`
-			UpstreamModelID  string `json:"upstream_model_id"`
-			ResponseModelID  string `json:"response_model_id"`
-		}
-		if err := json.Unmarshal([]byte(identJSON), &idDoc); err == nil {
-			reqModel = strings.TrimSpace(idDoc.RequestedModelID)
-			runModel = strings.TrimSpace(idDoc.RuntimeModelID)
-			upModel = strings.TrimSpace(idDoc.UpstreamModelID)
-			respModel = strings.TrimSpace(idDoc.ResponseModelID)
-		}
+// BYOK 优先保留本轮记录的名称和推理档位。返回型号只属于响应，不能用来推断用户选择的模型。
+func localBYOKModelName(s *Deps, cand *localSessionCandidate) string {
+	id := &cand.identity
+	name := s.Identities.FirstNonInternalModelCandidate(id.DetailedDisplayName, id.DisplayName)
+	if name == "" {
+		name = lookupBYOKVariantDisplayName(s.ConfigStore.ReadOnlySnapshot(), id.RuntimeModelID, id.CatalogModelID, id.RequestedModelID, cand.modelID)
 	}
-	if extraJSON != "" {
-		var exDoc struct {
-			DecisionReasonCode string `json:"decision_reason_code"`
-			DecisionReason     string `json:"decision_reason"`
-		}
-		if err := json.Unmarshal([]byte(extraJSON), &exDoc); err == nil {
-			reasonCode = strings.TrimSpace(exDoc.DecisionReasonCode)
-			reason = strings.TrimSpace(exDoc.DecisionReason)
-		}
+	if name == "" {
+		return s.Identities.FirstNonInternalModelCandidate(cand.modelID, id.RequestedModelID, id.RuntimeModelID, id.UpstreamModelID)
 	}
-	return reqModel, runModel, upModel, respModel, reasonCode, reason
+	if profile := id.ReasoningProfile; profile != nil && profile.Level != nil {
+		return model.FormatActivityModelLabel(name, *profile.Level)
+	}
+	return name
 }
 
 func ResolveLocalCandidateHost(clientSource string, srcType model.SessionSourceType) (sourceHost, clientName string) {

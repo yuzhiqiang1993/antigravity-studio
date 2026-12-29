@@ -482,3 +482,88 @@ func TestBuildMetricsOverlaysLocalToolDuringRetiringAndWatcherPushesChange(t *te
 	}
 	cancel()
 }
+
+func TestLocalStepTopologyNodePrefersDisplayNameOverRuntimePlaceholder(t *testing.T) {
+	const slot = "MODEL_PLACEHOLDER_M981"
+	cfg, err := store.NewConfigStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Update(func(c *model.AppConfig) error {
+		c.ModelRouteVariants = []model.ModelRouteVariant{{
+			VariantID: "v-grok", RuntimeModelID: slot, DisplayName: "Grok 4.7",
+		}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	step := &session.SessionDBLiveStep{StepIndex: 7, StepType: 132, Status: 2, ToolName: "run_command"}
+	build := func(t *testing.T, deps *Deps, row store.LocalStepActivityRow) model.ActiveSessionNodeState {
+		t.Helper()
+		row.SessionID = "11111111-2222-3333-4444-555555555555"
+		row.StatusCode = 200
+		_, ok, cand := parseLocalStepCandidateRow(row)
+		if !ok {
+			t.Fatal("expected valid candidate")
+		}
+		return buildLocalRunningTopologyNode(deps, &cand, step, "app", "Antigravity App", "", 0)
+	}
+
+	t.Run("byok with display_name and reasoning_profile", func(t *testing.T) {
+		node := build(t, &Deps{ConfigStore: cfg}, store.LocalStepActivityRow{
+			ModelID: slot, ProviderName: "ThirdParty",
+			ModelIdentityJSON: `{
+				"requested_model_id":"MODEL_PLACEHOLDER_M981",
+				"catalog_model_id":"byok-grok-4-7-12345678-xhigh",
+				"runtime_model_id":"MODEL_PLACEHOLDER_M981",
+				"provider_model_id":"grok/grok-4.7",
+				"upstream_model_id":"grok/grok-4.7",
+				"response_model_id":"grok-4.7-release",
+				"display_name":"Grok 4.7 (Extra High)",
+				"reasoning_profile":{"level":"x_high"}
+			}`,
+		})
+		if node.RequestedModelID != slot || node.RuntimeModelID != slot || node.UpstreamModelID != "grok/grok-4.7" || node.ResponseModelID != "grok-4.7-release" {
+			t.Fatalf("model IDs changed: %+v", node.SessionAttribution)
+		}
+		route := BuildRoutingFromSession(nil, &node, "", "zh-CN")
+		if node.ModelName != "Grok 4.7 (Extra High)" || route.DisplayModel != node.ModelName {
+			t.Fatalf("expected recorded name and reasoning level, got node=%q route=%q", node.ModelName, route.DisplayModel)
+		}
+	})
+
+	t.Run("byok missing display_name falls back to config then upstream", func(t *testing.T) {
+		row := store.LocalStepActivityRow{
+			ModelID: slot, ProviderName: "ThirdParty",
+			ModelIdentityJSON: `{
+				"requested_model_id":"MODEL_PLACEHOLDER_M981",
+				"runtime_model_id":"MODEL_PLACEHOLDER_M981",
+				"upstream_model_id":"grok/grok-4.7",
+				"reasoning_profile":{"level":"x_high"}
+			}`,
+		}
+		if got := build(t, &Deps{ConfigStore: cfg}, row).ModelName; got != "Grok 4.7 (X-High)" {
+			t.Fatalf("configured model = %q", got)
+		}
+		if got := build(t, &Deps{}, row).ModelName; got != "grok/grok-4.7" {
+			t.Fatalf("upstream fallback = %q", got)
+		}
+	})
+
+	t.Run("official keeps model id or resolves placeholder", func(t *testing.T) {
+		reg := store.NewOfficialIdentityRegistry("")
+		reg.LearnFromCatalogModels([]model.OfficialCatalogModel{{
+			CanonicalModelID: "claude-sonnet-4-6", RuntimeModelID: "MODEL_PLACEHOLDER_M403",
+		}})
+		for _, tc := range []struct{ id, want string }{
+			{"gemini-4-neon-xhigh", "gemini-4-neon-xhigh"},
+			{"MODEL_PLACEHOLDER_M403", "claude-sonnet-4-6"},
+		} {
+			row := store.LocalStepActivityRow{ModelID: tc.id, IsOfficialPassthrough: true}
+			if got := build(t, &Deps{Identities: reg}, row).ModelName; got != tc.want {
+				t.Errorf("model %q: got %q, want %q", tc.id, got, tc.want)
+			}
+		}
+	})
+}

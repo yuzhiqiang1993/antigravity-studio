@@ -100,3 +100,59 @@ func TestLocalStepContextFallbackKeepsCurrentModel(t *testing.T) {
 		t.Errorf("gateway routing lost model identity: %+v", route)
 	}
 }
+
+func TestLocalBYOKResponseDoesNotIdentifyCalledModel(t *testing.T) {
+	const (
+		requested = "byok-gpt-6-2-astra-db498837-max"
+		runtimeID = "MODEL_PLACEHOLDER_M999"
+		reported  = "provider-response-only"
+	)
+	for _, tc := range []struct {
+		name, identity, extra                 string
+		wantRequest, wantRuntime, wantDisplay string
+	}{
+		{
+			name:        "internal request and runtime IDs",
+			identity:    `{"requested_model_id":"byok-gpt-6-2-astra-db498837-max","runtime_model_id":"MODEL_PLACEHOLDER_M999","response_model_id":"provider-response-only"}`,
+			wantRequest: requested, wantRuntime: runtimeID,
+		},
+		{
+			name:     "response only",
+			identity: `{"response_model_id":"provider-response-only"}`,
+		},
+		{
+			name:     "provider target without a requested model",
+			identity: `{"provider_model_id":"configured-target","response_model_id":"provider-response-only"}`,
+		},
+		{
+			name:        "name without IDs",
+			identity:    `{"display_name":"My model","response_model_id":"provider-response-only"}`,
+			extra:       `{"response_model_id":"outdated-response"}`,
+			wantDisplay: "My model",
+		},
+		{
+			name:  "legacy response metadata",
+			extra: `{"response_model_id":"provider-response-only"}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, ok, cand := parseLocalStepCandidateRow(store.LocalStepActivityRow{
+				SessionID: "11111111-2222-3333-4444-555555555558", StatusCode: 200, ProviderName: "ThirdParty",
+				ModelIdentityJSON: tc.identity, ExtraMetadataJSON: tc.extra,
+			})
+			if !ok {
+				t.Fatal("expected local candidate")
+			}
+			node := buildLocalBackgroundTopologyNode(&Deps{}, &cand, backgroundTaskSummary{Count: 1}, "app", "", 0)
+			if node.ModelName == reported || node.RequestedModelID != tc.wantRequest || node.RuntimeModelID != tc.wantRuntime ||
+				node.UpstreamModelID != "" || node.ResponseModelID != reported {
+				t.Errorf("name=%q, unexpected model attribution: %+v", node.ModelName, node.SessionAttribution)
+			}
+			route := BuildRoutingFromSession(nil, &node, "", "en")
+			if route.DisplayModel != tc.wantDisplay || route.RequestedModelID != tc.wantRequest || route.RuntimeModelID != tc.wantRuntime ||
+				route.UpstreamModelID != "" || route.ResponseModelID != reported {
+				t.Errorf("unexpected BYOK routing: %+v", route)
+			}
+		})
+	}
+}

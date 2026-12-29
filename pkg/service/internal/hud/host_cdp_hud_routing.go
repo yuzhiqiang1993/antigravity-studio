@@ -222,11 +222,13 @@ func BuildRoutingFromSession(identities *store.OfficialIdentityRegistry, sess *m
 		return nil
 	}
 	reqModel := strings.TrimSpace(sess.RequestedModelID)
-	runModel := model.FirstNonEmptyTrimmed(sess.RuntimeModelID, sess.ModelName)
+	runModel := strings.TrimSpace(sess.RuntimeModelID)
 	upModel := strings.TrimSpace(sess.UpstreamModelID)
 	respModel := strings.TrimSpace(sess.ResponseModelID)
-	if reqModel == "" {
-		reqModel = strings.TrimSpace(sess.ModelName)
+	// 本地步骤的名称可能来自配置，仅用于展示，不能补写执行编号。
+	if !model.IsLocalExecutionActionKind(sess.ActionKind) {
+		reqModel = model.FirstNonEmptyTrimmed(reqModel, sess.ModelName)
+		runModel = model.FirstNonEmptyTrimmed(runModel, sess.ModelName)
 	}
 	accEmail := strings.TrimSpace(sess.AccountEmail)
 	hostEmail := strings.TrimSpace(sess.HostAccountEmail)
@@ -330,22 +332,29 @@ type hudExtraMetaPayload struct {
 }
 
 func parseHUDActivityIdentityAndExtra(r model.ActivityLog) (hudModelIdentityPayload, hudExtraMetaPayload) {
+	return parseHUDIdentityAndExtra(model.StringOrEmpty(r.ModelIdentityJSON), model.StringOrEmpty(r.ExtraMetadataJSON))
+}
+
+func parseHUDIdentityAndExtra(identityJSON, extraJSON string) (hudModelIdentityPayload, hudExtraMetaPayload) {
 	var idDoc hudModelIdentityPayload
-	if r.ModelIdentityJSON != nil {
-		_ = json.Unmarshal([]byte(*r.ModelIdentityJSON), &idDoc)
+	if identityJSON != "" {
+		_ = json.Unmarshal([]byte(identityJSON), &idDoc)
 	}
 	var extraDoc hudExtraMetaPayload
-	if r.ExtraMetadataJSON != nil {
-		_ = json.Unmarshal([]byte(*r.ExtraMetadataJSON), &extraDoc)
+	if extraJSON != "" {
+		_ = json.Unmarshal([]byte(extraJSON), &extraDoc)
 	}
+	// 旧记录把模型编号放在附加信息里，只补同一条记录缺失的对应字段。
+	idDoc.RequestedModelID = model.FirstNonEmptyTrimmed(idDoc.RequestedModelID, extraDoc.RequestedModelID)
+	idDoc.RuntimeModelID = strings.TrimSpace(idDoc.RuntimeModelID)
+	idDoc.UpstreamModelID = model.FirstNonEmptyTrimmed(idDoc.UpstreamModelID, extraDoc.UpstreamModelID)
+	idDoc.ResponseModelID = model.FirstNonEmptyTrimmed(idDoc.ResponseModelID, extraDoc.ResponseModelID)
 	return idDoc, extraDoc
 }
 
-func activityHUDModels(identities *store.OfficialIdentityRegistry, modelID string, idDoc hudModelIdentityPayload, evidence hudExtraMetaPayload) model.ComposerHUDRoutingMetrics {
-	reqModel := model.FirstNonEmptyTrimmed(idDoc.RequestedModelID, evidence.RequestedModelID, modelID)
+func activityHUDModels(identities *store.OfficialIdentityRegistry, modelID string, idDoc hudModelIdentityPayload) model.ComposerHUDRoutingMetrics {
+	reqModel := model.FirstNonEmptyTrimmed(idDoc.RequestedModelID, modelID)
 	runModel := model.FirstNonEmptyTrimmed(idDoc.RuntimeModelID, idDoc.CatalogModelID, modelID)
-	upModel := model.FirstNonEmptyTrimmed(idDoc.UpstreamModelID, evidence.UpstreamModelID)
-	respModel := model.FirstNonEmptyTrimmed(idDoc.ResponseModelID, evidence.ResponseModelID)
 	displayModel := identities.FirstNonInternalModelCandidate(idDoc.DetailedDisplayName, idDoc.DisplayName, reqModel, runModel, modelID)
 	if profile := idDoc.ReasoningProfile; displayModel != "" && profile != nil && profile.Level != nil {
 		displayModel = model.FormatActivityModelLabel(displayModel, *profile.Level)
@@ -353,8 +362,8 @@ func activityHUDModels(identities *store.OfficialIdentityRegistry, modelID strin
 	return model.ComposerHUDRoutingMetrics{
 		RequestedModelID: reqModel,
 		RuntimeModelID:   runModel,
-		UpstreamModelID:  upModel,
-		ResponseModelID:  respModel,
+		UpstreamModelID:  idDoc.UpstreamModelID,
+		ResponseModelID:  idDoc.ResponseModelID,
 		DisplayModel:     displayModel,
 	}
 }
@@ -385,8 +394,7 @@ func buildComposerHUDRoutingFromActivity(
 		}
 	}
 
-	idDoc, evidence := parseHUDActivityIdentityAndExtra(latest)
-	extraDoc := evidence
+	idDoc, extraDoc := parseHUDActivityIdentityAndExtra(latest)
 	if routingRow.ID != latest.ID {
 		_, extraDoc = parseHUDActivityIdentityAndExtra(routingRow)
 	}
@@ -395,7 +403,7 @@ func buildComposerHUDRoutingFromActivity(
 	hostEmail := strings.TrimSpace(model.StringOrEmpty(routingRow.HostAccountEmail))
 	provider := strings.TrimSpace(model.StringOrEmpty(routingRow.ProviderName))
 	modelID := model.StringOrEmpty(latest.ModelID)
-	route := activityHUDModels(identities, modelID, idDoc, evidence)
+	route := activityHUDModels(identities, modelID, idDoc)
 	if latest.IsOfficialPassthrough && route.DisplayModel == "" {
 		route.DisplayModel = officialHUDModelID(identities, route.RequestedModelID, route.RuntimeModelID)
 	}
@@ -434,9 +442,8 @@ func buildComposerHUDRoutingFromActivity(
 func activityHUDQuotaBadge(identities *store.OfficialIdentityRegistry, proxyServer *proxy.Server, row model.ActivityLog) string {
 	id := model.StringOrEmpty(row.ModelID)
 	if row.IsOfficialPassthrough && store.IsPlaceholderOrEmpty(id) {
-		doc, extra := parseHUDActivityIdentityAndExtra(row)
-		id = officialHUDModelID(identities, doc.UpstreamModelID, extra.UpstreamModelID, doc.RuntimeModelID, id,
-			doc.RequestedModelID, extra.RequestedModelID, doc.ResponseModelID, extra.ResponseModelID)
+		doc, _ := parseHUDActivityIdentityAndExtra(row)
+		id = officialHUDModelID(identities, doc.UpstreamModelID, doc.RuntimeModelID, id, doc.RequestedModelID, doc.ResponseModelID)
 	}
 	return resolveHUDQuotaBadge(proxyServer, model.StringOrEmpty(row.RoutedAccountID), model.StringOrEmpty(row.RoutedAccountEmail), row.IsOfficialPassthrough, id)
 }
