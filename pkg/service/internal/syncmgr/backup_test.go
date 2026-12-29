@@ -35,7 +35,7 @@ func BenchmarkBackupPreview(b *testing.B) {
 	if err := os.WriteFile(path, raw, 0600); err != nil {
 		b.Fatal(err)
 	}
-	s := &Coordinator{}
+	s := newPreviewCoordinator(b)
 	request := model.EncryptedBackupInspectRequest{FilePath: path}
 	b.ReportAllocs()
 	b.SetBytes(int64(len(raw)))
@@ -47,7 +47,7 @@ func BenchmarkBackupPreview(b *testing.B) {
 	}
 }
 
-func newPreviewCoordinator(t *testing.T) *Coordinator {
+func newPreviewCoordinator(t testing.TB) *Coordinator {
 	t.Helper()
 	p := store.NewAppDataPaths(t.TempDir())
 	accounts, err := store.NewAccountStore(p)
