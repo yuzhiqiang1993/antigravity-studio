@@ -223,6 +223,7 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 	usageObserver := sse.NewStreamObserverWithStartTime(p.in.start, nil)
 	usageObserver.SetContextCallback(p.server.newStreamContextCallback(p.in.reqID, true))
 	usageObserver.SetActivityCallback(p.server.newStreamActivityCallback(p.in.reqID, true))
+	usageObserver.SetProtocolHint(p.route.Provider.Protocol)
 
 	curResp := upstreamResp
 	defer func() {
@@ -241,6 +242,7 @@ func (p *byokPipeline) deliverConvertedStreamWithToolGuard(upstreamResp *http.Re
 			OnChunk:            func(tokens int, first bool) { onChunk(tokens, first && recordedTTFT == 0) },
 			AccumulatedUsage:   usageObserver.AccumulatedUsage,
 			OnPayloadBytes:     usageObserver.FeedPayloadBytes,
+			OnVerifiedPayload:  usageObserver.FeedVerifiedPayloadBytes,
 			OnDoneMarker:       usageObserver.ObserveDoneMarker,
 			OnTruncatedTail:    usageObserver.MarkTruncatedTail,
 			OnModel:            []func(string){p.onResponseModel},

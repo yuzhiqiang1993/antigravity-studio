@@ -1,4 +1,4 @@
-package codec_test
+package promptcache_test
 
 import (
 	"encoding/base64"
@@ -12,6 +12,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/promptcache"
 )
 
 func TestDiffPromptParagraphsAnchorsAndReordering(t *testing.T) {
@@ -29,7 +30,7 @@ func TestDiffPromptParagraphsAnchorsAndReordering(t *testing.T) {
 		"rule-b-updated",
 		"footer",
 	}
-	removed, added := codec.DiffPromptParagraphs(base, current)
+	removed, added := promptcache.DiffPromptParagraphs(base, current)
 	if len(removed) != 2 || removed[0] != "rule-a" || removed[1] != "rule-b" {
 		t.Fatalf("removed = %v, want [rule-a rule-b] without duplicating middle anchor", removed)
 	}
@@ -39,7 +40,7 @@ func TestDiffPromptParagraphsAnchorsAndReordering(t *testing.T) {
 
 	reorderedBase := []string{"first", "second", "third"}
 	reorderedCur := []string{"third", "second", "first"}
-	rem2, add2 := codec.DiffPromptParagraphs(reorderedBase, reorderedCur)
+	rem2, add2 := promptcache.DiffPromptParagraphs(reorderedBase, reorderedCur)
 	if len(rem2) == 0 || len(add2) == 0 {
 		t.Fatalf("expected non-empty diff on crossing reorder: rem=%v add=%v", rem2, add2)
 	}
@@ -47,12 +48,12 @@ func TestDiffPromptParagraphsAnchorsAndReordering(t *testing.T) {
 	// 单段落首尾移动：LIS 应保住中间所有未改段落，仅产生移动那 1 段的移除与新增。
 	moveBase := []string{"p0", "p1", "p2", "p3", "p4"}
 	moveHeadToTail := []string{"p1", "p2", "p3", "p4", "p0"}
-	remMove, addMove := codec.DiffPromptParagraphs(moveBase, moveHeadToTail)
+	remMove, addMove := promptcache.DiffPromptParagraphs(moveBase, moveHeadToTail)
 	if !slices.Equal(remMove, []string{"p0"}) || !slices.Equal(addMove, []string{"p0"}) {
 		t.Fatalf("head-to-tail move should diff only moved paragraph, got rem=%v add=%v", remMove, addMove)
 	}
 	moveTailToHead := []string{"p4", "p0", "p1", "p2", "p3"}
-	remMove2, addMove2 := codec.DiffPromptParagraphs(moveBase, moveTailToHead)
+	remMove2, addMove2 := promptcache.DiffPromptParagraphs(moveBase, moveTailToHead)
 	if !slices.Equal(remMove2, []string{"p4"}) || !slices.Equal(addMove2, []string{"p4"}) {
 		t.Fatalf("tail-to-head move should diff only moved paragraph, got rem=%v add=%v", remMove2, addMove2)
 	}
@@ -66,8 +67,8 @@ func TestPromptStabilityCurrentSystemOnWire(t *testing.T) {
 	}
 	type message struct{ Role, Content string }
 	for _, protocol := range []string{model.ProtocolOpenAIChatCompletions, model.ProtocolOpenAIResponses} {
-		var cache codec.PromptStabilityCache
-		opts := codec.PromptStabilityOptions{Enabled: true, CatalogKey: protocol, SessionID: "current"}
+		var cache promptcache.PromptStabilityCache
+		opts := promptcache.PromptStabilityOptions{Enabled: true, CatalogKey: protocol, SessionID: "current"}
 		// 官方 Chat 也不能用 developer 发送增量。
 		chat := protocol == model.ProtocolOpenAIChatCompletions
 		first := &codec.NeutralRequest{SystemPrompt: base + "\n\nReply in English", Messages: msgs[:1], OfficialOpenAI: chat, PreferDeveloperRole: chat}
@@ -103,7 +104,7 @@ func TestPromptStabilityCurrentSystemOnWire(t *testing.T) {
 }
 
 func TestPromptStabilityCacheLanesRewindAndShiftReset(t *testing.T) {
-	var cache codec.PromptStabilityCache
+	var cache promptcache.PromptStabilityCache
 
 	// 1. 工具超集保序与计划模式轨道隔离
 	req1 := &codec.NeutralRequest{
@@ -114,7 +115,7 @@ func TestPromptStabilityCacheLanesRewindAndShiftReset(t *testing.T) {
 			{Name: "read_file"},
 		},
 	}
-	res1 := cache.Apply(req1, codec.PromptStabilityOptions{
+	res1 := cache.Apply(req1, promptcache.PromptStabilityOptions{
 		Enabled: true, CatalogKey: "chat:p1:m1", SessionID: "s1", NormalizeToolJSON: true,
 	})
 	res1.Commit()
@@ -136,7 +137,7 @@ func TestPromptStabilityCacheLanesRewindAndShiftReset(t *testing.T) {
 			AllowedNames: []string{"read_file"},
 		},
 	}
-	res2 := cache.Apply(req2, codec.PromptStabilityOptions{
+	res2 := cache.Apply(req2, promptcache.PromptStabilityOptions{
 		Enabled: true, CatalogKey: "chat:p1:m1", SessionID: "s1", NormalizeToolJSON: true,
 	})
 	res2.Commit()
@@ -150,7 +151,7 @@ func TestPromptStabilityCacheLanesRewindAndShiftReset(t *testing.T) {
 		t.Fatalf("本轮工具权限或计划指令不正确: tools=%v sys=%q", res2.OfferedTools, req2.SystemPrompt)
 	}
 	if len(req2.HistoryUpdates) != 1 || req2.HistoryUpdates[0].AfterIndex != 3 ||
-		req2.HistoryUpdates[0].Text != codec.FormatToolAvailabilityDelta([]string{"enter_plan_mode"}) {
+		req2.HistoryUpdates[0].Text != promptcache.FormatToolAvailabilityDelta([]string{"enter_plan_mode"}) {
 		t.Fatalf("unexpected history updates: %+v", req2.HistoryUpdates)
 	}
 
@@ -160,7 +161,7 @@ func TestPromptStabilityCacheLanesRewindAndShiftReset(t *testing.T) {
 		Messages:     []codec.NeutralMessage{{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "hi"}}}},
 		Tools:        []codec.NeutralToolDefinition{{Name: "enter_plan_mode"}, {Name: "read_file"}},
 	}
-	rewind := cache.Apply(reqRewind, codec.PromptStabilityOptions{
+	rewind := cache.Apply(reqRewind, promptcache.PromptStabilityOptions{
 		Enabled: true, CatalogKey: "chat:p1:m1", SessionID: "s1", NormalizeToolJSON: true,
 	})
 	if d := rewind.Diagnostics; d == nil || !d.Shortened || d.ResetReason != "rewind" || d.Matched != 1 {
@@ -171,7 +172,7 @@ func TestPromptStabilityCacheLanesRewindAndShiftReset(t *testing.T) {
 	}
 
 	// 4. 官方 Responses 的非 Plan 轨道系统提示变化超过 50% 时重建起点。
-	opts := codec.PromptStabilityOptions{Enabled: true, CatalogKey: "responses", SessionID: "s2", ServerLimitsTools: true}
+	opts := promptcache.PromptStabilityOptions{Enabled: true, CatalogKey: "responses", SessionID: "s2", ServerLimitsTools: true}
 	reqTools1 := &codec.NeutralRequest{
 		SystemPrompt: "p1\n\np2\n\np3",
 		Messages:     []codec.NeutralMessage{{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "a"}}}},
@@ -196,8 +197,8 @@ func TestPromptStabilityCacheLanesRewindAndShiftReset(t *testing.T) {
 }
 
 func TestPromptStabilityPublishesOnlySuccessfulSessionDrafts(t *testing.T) {
-	var cache codec.PromptStabilityCache
-	opts := codec.PromptStabilityOptions{Enabled: true, CatalogKey: "chat", SessionID: "A"}
+	var cache promptcache.PromptStabilityCache
+	opts := promptcache.PromptStabilityOptions{Enabled: true, CatalogKey: "chat", SessionID: "A"}
 	request := func(tool string) *codec.NeutralRequest {
 		return &codec.NeutralRequest{Tools: []codec.NeutralToolDefinition{{Name: tool}}}
 	}
@@ -240,8 +241,8 @@ func TestPromptStabilityPublishesOnlySuccessfulSessionDrafts(t *testing.T) {
 func TestPromptStabilityEmptyPermissionsAndCapacity(t *testing.T) {
 	for _, serverLimits := range []bool{false, true} {
 		t.Run(fmt.Sprintf("serverLimits=%t", serverLimits), func(t *testing.T) {
-			var cache codec.PromptStabilityCache
-			opts := codec.PromptStabilityOptions{Enabled: true, CatalogKey: "responses", SessionID: "s", ServerLimitsTools: serverLimits}
+			var cache promptcache.PromptStabilityCache
+			opts := promptcache.PromptStabilityOptions{Enabled: true, CatalogKey: "responses", SessionID: "s", ServerLimitsTools: serverLimits}
 			full := &codec.NeutralRequest{}
 			for i := range 256 {
 				full.Tools = append(full.Tools, codec.NeutralToolDefinition{Name: fmt.Sprintf("t%d", i)})
@@ -335,8 +336,8 @@ func TestGeminiInboundSchemaToolConfigAndTextInlineData(t *testing.T) {
 
 func TestPromptStabilityHardLimitsPlainEmptyAndToolChoiceNone(t *testing.T) {
 	t.Run("empty opening resets on non-empty prompt", func(t *testing.T) {
-		var cache codec.PromptStabilityCache
-		opts := codec.PromptStabilityOptions{Enabled: true, CatalogKey: "chat", SessionID: "empty-init"}
+		var cache promptcache.PromptStabilityCache
+		opts := promptcache.PromptStabilityOptions{Enabled: true, CatalogKey: "chat", SessionID: "empty-init"}
 		r1 := &codec.NeutralRequest{
 			SystemPrompt: "",
 			Messages:     []codec.NeutralMessage{{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "u1"}}}},
@@ -356,8 +357,8 @@ func TestPromptStabilityHardLimitsPlainEmptyAndToolChoiceNone(t *testing.T) {
 	})
 
 	t.Run("tool_choice none preserves unavailable snapshot", func(t *testing.T) {
-		var cache codec.PromptStabilityCache
-		opts := codec.PromptStabilityOptions{Enabled: true, CatalogKey: "chat", SessionID: "none-preserve"}
+		var cache promptcache.PromptStabilityCache
+		opts := promptcache.PromptStabilityOptions{Enabled: true, CatalogKey: "chat", SessionID: "none-preserve"}
 		msgs := []codec.NeutralMessage{{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "u1"}}}}
 		r1 := &codec.NeutralRequest{
 			SystemPrompt: "s1\n\ns2",
@@ -385,8 +386,8 @@ func TestPromptStabilityHardLimitsPlainEmptyAndToolChoiceNone(t *testing.T) {
 	})
 
 	t.Run("plain lane ignores thinking omission and hashes images", func(t *testing.T) {
-		var cache codec.PromptStabilityCache
-		opts := codec.PromptStabilityOptions{Enabled: true, CatalogKey: "responses", SessionID: "plain-think-img", ServerLimitsTools: true}
+		var cache promptcache.PromptStabilityCache
+		opts := promptcache.PromptStabilityOptions{Enabled: true, CatalogKey: "responses", SessionID: "plain-think-img", ServerLimitsTools: true}
 		sig := "sig-1"
 		r1 := &codec.NeutralRequest{
 			SystemPrompt: "p1\n\np2\n\np3\n\np4",
@@ -447,8 +448,8 @@ func TestPromptStabilityHardLimitsPlainEmptyAndToolChoiceNone(t *testing.T) {
 	})
 
 	t.Run("update count and bytes caps reset opening", func(t *testing.T) {
-		var cache codec.PromptStabilityCache
-		opts := codec.PromptStabilityOptions{Enabled: true, CatalogKey: "responses", SessionID: "cap-plan", ServerLimitsTools: true}
+		var cache promptcache.PromptStabilityCache
+		opts := promptcache.PromptStabilityOptions{Enabled: true, CatalogKey: "responses", SessionID: "cap-plan", ServerLimitsTools: true}
 		msgs := []codec.NeutralMessage{{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "start"}}}}
 		baseParas := make([]string, 20)
 		for i := range baseParas {
@@ -481,4 +482,39 @@ func TestPromptStabilityHardLimitsPlainEmptyAndToolChoiceNone(t *testing.T) {
 			t.Fatal("超过 32 KiB 的 developer 增量未重建系统提示")
 		}
 	})
+}
+
+func TestObservePrefixIgnoresSlidingAnthropicCacheControl(t *testing.T) {
+	var cache promptcache.PromptStabilityCache
+	opts := promptcache.PromptStabilityOptions{Enabled: true, CatalogKey: "anthropic", SessionID: "s1"}
+	turn1Req := &codec.NeutralRequest{
+		TargetModelID:     "claude-opus",
+		SystemPrompt:      "sys prompt",
+		EnablePromptCache: true,
+		Messages:          []codec.NeutralMessage{{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "u1"}}}},
+	}
+	turn1Raw, err := codec.BuildAnthropicRequestBody(turn1Req, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache.ObservePrefix(turn1Raw, opts).Commit()
+
+	turn2Req := &codec.NeutralRequest{
+		TargetModelID:     "claude-opus",
+		SystemPrompt:      "sys prompt",
+		EnablePromptCache: true,
+		Messages: []codec.NeutralMessage{
+			{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "u1"}}},
+			{Role: codec.NeutralRoleAssistant, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "a1"}}},
+			{Role: codec.NeutralRoleUser, Contents: []codec.NeutralContent{{Kind: codec.NeutralContentText, Text: "u2"}}},
+		},
+	}
+	turn2Raw, err := codec.BuildAnthropicRequestBody(turn2Req, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn2Res := cache.ObservePrefix(turn2Raw, opts)
+	if turn2Res.Diagnostics == nil || turn2Res.Diagnostics.SystemChanged || turn2Res.Diagnostics.Matched != 1 {
+		t.Fatalf("ObservePrefix misclassified sliding cache_control: %+v", turn2Res.Diagnostics)
+	}
 }

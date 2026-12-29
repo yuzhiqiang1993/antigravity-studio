@@ -2,7 +2,6 @@ package sse
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strconv"
@@ -13,18 +12,23 @@ import (
 )
 
 // stripLargeInlineDataFields 在观测超大生图 SSE 帧前将 inlineData.data 置空，避免在观测分支重复分配数 MB Base64 字符串。
+// 调用方已校验 payload 为合法 JSON；仅替换合法字符串字面量为空串 ""，结果恒保持合法 JSON。
 func stripLargeInlineDataFields(payload []byte) []byte {
 	const dataKey = `"data"`
 	idx := bytes.Index(payload, []byte(dataKey))
-	if idx < 0 || !json.Valid(payload) {
+	if idx < 0 {
 		return nil
 	}
 	var out bytes.Buffer
 	out.Grow(min(len(payload), 16*1024))
 	cursor := 0
+	replaced := false
 	for cursor < len(payload) {
 		rel := bytes.Index(payload[cursor:], []byte(dataKey))
 		if rel < 0 {
+			if !replaced {
+				return nil
+			}
 			out.Write(payload[cursor:])
 			break
 		}
@@ -41,13 +45,14 @@ func stripLargeInlineDataFields(payload []byte) []byte {
 				out.Write(payload[cursor:strStart])
 				out.WriteString(`""`)
 				cursor = strEnd
+				replaced = true
 				continue
 			}
 		}
 		out.Write(payload[cursor : pos+len(dataKey)])
 		cursor = pos + len(dataKey)
 	}
-	if !json.Valid(out.Bytes()) {
+	if !replaced {
 		return nil
 	}
 	return out.Bytes()

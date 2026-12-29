@@ -10,7 +10,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/promptcache"
 )
 
 var optionalBYOKStripCandidates = []string{
@@ -190,7 +190,7 @@ func stripBYOKParam(root map[string]json.RawMessage, path string, rules []byokPa
 	}
 	raw := obj[key]
 	if len(raw) == 0 || (rules != nil && !slices.Contains(rules, byokParamRule{path: path}) &&
-		!slices.Contains(rules, byokParamRule{path: path, value: codec.DigestShortHex(string(raw))})) {
+		!slices.Contains(rules, byokParamRule{path: path, value: promptcache.DigestShortHex(string(raw))})) {
 		return nil
 	}
 	delete(obj, key)
@@ -290,7 +290,7 @@ func tryStripUnsupportedBYOKParams(body, snippet []byte) ([]byte, []string, []by
 		}
 		rule := byokParamRule{path: path}
 		if valueOnly && path != "cache_control" {
-			rule.value = codec.DigestShortHex(string(raw))
+			rule.value = promptcache.DigestShortHex(string(raw))
 		}
 		stripped = append(stripped, path)
 		rules = append(rules, rule)
@@ -316,7 +316,7 @@ func byokParamScope(provider model.Provider) string {
 	if provider.GenerateEndpoint != nil {
 		endpoint = *provider.GenerateEndpoint
 	}
-	return codec.DigestShortHex(provider.Protocol, provider.BaseURL, endpoint)
+	return promptcache.DigestShortHex(provider.Protocol, provider.BaseURL, endpoint)
 }
 
 // 写入前核对已提交的端点，避免旧请求晚返回覆盖新规则。读取使用请求自身的路由快照。

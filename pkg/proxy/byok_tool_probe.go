@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -22,6 +21,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/redact"
 )
 
 const (
@@ -34,10 +34,6 @@ const (
 
 var (
 	toolProbeURLQueryRe = regexp.MustCompile(`(https?://[^\s"'<>?#]+)\?[^\s"'<>#]+`)
-	toolProbeQueryKeyRe = regexp.MustCompile(`(?i)([?&](?:key|api_key|token|access_token|secret|auth|signature|sig|x-goog-api-key)=)[^&\s"'<>#]+`)
-	toolProbeBearerRe   = regexp.MustCompile(`(?i)\bBearer\s+[^\s"',;]+`)
-	toolProbeSKRe       = regexp.MustCompile(`\bsk-[A-Za-z0-9._-]{8,}`)
-	toolProbeAIzaRe     = regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{12,}`)
 	toolProbeSpaceRe    = regexp.MustCompile(`\s+`)
 )
 
@@ -235,19 +231,14 @@ func classifyToolProbeTransportError(err error) error {
 }
 
 func decodeToolProbeBody(resp *http.Response) (io.ReadCloser, error) {
-	encoding := strings.ToLower(strings.TrimSpace(strings.Join(resp.Header.Values(model.HeaderContentEncoding), ",")))
-	switch encoding {
-	case "", "identity":
-		return resp.Body, nil
-	case "gzip", "x-gzip":
-		decoded, err := gzip.NewReader(resp.Body)
-		if err != nil {
-			return nil, fmt.Errorf("上游响应解压失败")
+	reader, _, err := decodeGzipResponseBody(resp)
+	if err != nil {
+		if _, after, ok := strings.Cut(err.Error(), "上游响应解压失败: "); ok && strings.HasPrefix(after, "不支持的上游 Content-Encoding:") {
+			return nil, errors.New(after)
 		}
-		return &gzipReadCloser{Reader: decoded, underlying: resp.Body}, nil
-	default:
-		return nil, fmt.Errorf("不支持的上游 Content-Encoding: %s", encoding)
+		return nil, fmt.Errorf("上游响应解压失败")
 	}
+	return reader, nil
 }
 
 func extractToolProbeErrorSummary(raw []byte) string {
@@ -306,11 +297,7 @@ func extractJSONErrorMessage(raw []byte) string {
 
 func sanitizeToolProbeError(text string) string {
 	text = toolProbeURLQueryRe.ReplaceAllString(text, "${1}?[REDACTED]")
-	text = toolProbeQueryKeyRe.ReplaceAllString(text, "${1}[REDACTED]")
-	text = toolProbeBearerRe.ReplaceAllString(text, "Bearer [REDACTED]")
-	text = toolProbeSKRe.ReplaceAllString(text, "sk-[REDACTED]")
-	text = toolProbeAIzaRe.ReplaceAllString(text, "AIza[REDACTED]")
-	return text
+	return redact.Text(text)
 }
 
 func decodeToolProbeResponse(adapter codec.ProtocolAdapter, protocol string, raw []byte) ([]codec.NeutralChunk, error) {

@@ -61,7 +61,7 @@ func isStudioSessionTitleActivityLog(log *model.ActivityLog) bool {
 
 // applyActivityMetrics 只映射公共指标；归因、计价、终态和官方 TTFT 回退由调用方保留。
 // 普通请求保持历史零值语义；Studio 辅助请求的缺失上游用量保持 nil。
-func applyActivityMetrics(log *model.ActivityLog, metrics *sse.SSEMetrics, preserveUnknownOpt ...bool) {
+func applyActivityMetrics(log *model.ActivityLog, metrics *sse.SSEMetrics) {
 	prediction := isPromptPredictionLog(log)
 	preserveUnknown := prediction || (log.CompressionState != nil && *log.CompressionState == string(requestctx.CompressionStatePromptOptimize)) ||
 		isStudioSessionTitleActivityLog(log)

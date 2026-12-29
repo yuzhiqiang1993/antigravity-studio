@@ -1,6 +1,9 @@
-package codec
+package promptcache
 
-import "slices"
+import (
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
+	"slices"
+)
 
 const (
 	maxPromptHistoryUpdates     = 16
@@ -44,7 +47,7 @@ func (s *promptSessionState) latest() (promptSnapshot, historyCheckpoint) {
 
 func applyHistoryDelta(
 	state *promptSessionState,
-	req *NeutralRequest,
+	req *codec.NeutralRequest,
 	planTools bool,
 	unavailable []string,
 	preserveUnavailable bool,
@@ -106,9 +109,9 @@ func applyHistoryDelta(
 	}
 
 	if len(state.updates) > 0 {
-		updates := make([]NeutralHistoryUpdate, len(state.updates))
+		updates := make([]codec.NeutralHistoryUpdate, len(state.updates))
 		for i, u := range state.updates {
-			updates[i] = NeutralHistoryUpdate{AfterIndex: u.after, Text: u.text}
+			updates[i] = codec.NeutralHistoryUpdate{AfterIndex: u.after, Text: u.text}
 		}
 		req.HistoryUpdates = updates
 	} else {

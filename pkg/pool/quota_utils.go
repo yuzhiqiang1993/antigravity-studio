@@ -208,22 +208,49 @@ func IsQuotaZero(snap *model.AccountQuotaSnapshot, family string) bool {
 	return quotaSnapshotAvailable(snap) && !familyQuotaAbove(snap, family, 0)
 }
 
-// HasDepletedQuotaBucket 按真实 RemainingFraction 判定目标额度池是否已有桶确认清零。
+// HasDepletedQuotaBucket 按真实 RemainingFraction 判定目标额度池是否已有未禁用的桶确认清零。
 // 与严格准入同口径：展示取整为 0% 的正余额不算清零，仍需刷新确认。
 func HasDepletedQuotaBucket(snap *model.AccountQuotaSnapshot, family string) bool {
 	if !quotaSnapshotAvailable(snap) {
 		return false
 	}
-	buckets := FamilyFiveHourQuotas(snap, family)
-	if weekly := FamilyWeeklyQuota(snap, family); weekly != nil {
-		buckets = append(buckets, *weekly)
-	}
-	for _, q := range buckets {
-		if !q.Disabled && (q.IsExhausted || q.RemainingFraction <= 0) {
+	for _, q := range FamilyQuotaBuckets(snap, family) {
+		if !q.Disabled && isFiniteFraction(q.RemainingFraction) && (q.IsExhausted || q.RemainingFraction <= 0) {
 			return true
 		}
 	}
 	return false
+}
+
+// FamilyQuotaBuckets 收集指定额度池（或 "default" 全局）的配额桶（保留 Disabled 状态供调用方按语义区分“禁用非清零”与“禁用不健康”）。
+// 在 "default" 全局扫描时自动跳过无窗口、无重置时间且未耗尽的无 quotaInfo 占位模型条目。
+func FamilyQuotaBuckets(snap *model.AccountQuotaSnapshot, family string) []model.ModelQuotaInfo {
+	if snap == nil {
+		return nil
+	}
+	var raw []model.ModelQuotaInfo
+	if family == "default" {
+		for _, g := range snap.Groups {
+			raw = append(raw, g.Buckets...)
+		}
+		raw = append(raw, snap.Models...)
+	} else {
+		if weekly := FamilyWeeklyQuota(snap, family); weekly != nil {
+			raw = append(raw, *weekly)
+		}
+		raw = append(raw, FamilyFiveHourQuotas(snap, family)...)
+	}
+	if family != "default" {
+		return raw
+	}
+	out := make([]model.ModelQuotaInfo, 0, len(raw))
+	for _, q := range raw {
+		if q.Disabled || (q.Window == model.QuotaWindowUnknown && !q.IsExhausted && q.RemainingFraction <= 0 && q.ResetTimeEpochSeconds == nil) {
+			continue
+		}
+		out = append(out, q)
+	}
+	return out
 }
 
 // IsAccountBelowThreshold 判定账号在指定模型族上的配额是否低于安全门槛

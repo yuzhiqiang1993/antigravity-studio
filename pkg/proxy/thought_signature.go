@@ -33,6 +33,22 @@ var invalidThoughtSignatureHints = []string{
 	"thought signature",
 }
 
+// tryStripMediaOnTooLarge 在上游返回 413 或请求体超限时剥离早期历史轮次的内联媒体。
+func tryStripMediaOnTooLarge(resp *http.Response, body []byte) ([]byte, int) {
+	if !requestctx.IsPayloadTooLargeResponse(resp) {
+		return nil, 0
+	}
+	return requestctx.TryStripHistoricalInlineMedia(body)
+}
+
+// trySanitizeThoughtSignatureOn400 在上游返回 400 Invalid thought signature 时清洗异源历史思考签名。
+func (s *Server) trySanitizeThoughtSignatureOn400(resp *http.Response, sessionID, scopeKey string, body []byte) ([]byte, int) {
+	if !isInvalidThoughtSignatureResponse(resp) {
+		return nil, 0
+	}
+	return s.thoughtSignatures.SanitizeOnError(sessionID, scopeKey, body)
+}
+
 // isInvalidThoughtSignatureResponse 判定上游 400 响应是否因历史 thoughtSignature 校验失败或缺失引起。
 // 检查前缀后会完整复原 resp.Body，不影响未命中时的错误透传。
 func isInvalidThoughtSignatureResponse(resp *http.Response) bool {

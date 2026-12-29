@@ -2,9 +2,8 @@ package pool
 
 import (
 	"math"
-	"math/rand"
+	"math/rand/v2"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -41,15 +40,12 @@ type breakerEntry struct {
 type AccountCircuitBreaker struct {
 	mu             sync.RWMutex
 	entries        map[string]*breakerEntry // key: accountID + ":" + family
-	rng            *rand.Rand
-	rngMu          sync.Mutex
 	nextGeneration atomic.Uint64
 }
 
 func NewAccountCircuitBreaker() *AccountCircuitBreaker {
 	return &AccountCircuitBreaker{
 		entries: make(map[string]*breakerEntry),
-		rng:     rand.New(rand.NewSource(time.Now().UnixNano())),
 	}
 }
 
@@ -277,14 +273,12 @@ func (cb *AccountCircuitBreaker) ReleaseLease(accountID, group string, generatio
 func (cb *AccountCircuitBreaker) CalculateBackoffMs(tripCount int) int64 {
 	tripCount = max(tripCount, 1)
 
-	// 5000 * 2^(tripCount - 1), capped at 300000
+	// 5000 * 2^(tripCount - 1), capped at MaxBackoffMs (30000ms)
 	shift := min(tripCount-1, 10)
 	raw := min(float64(BaseBackoffMs)*math.Pow(2, float64(shift)), float64(MaxBackoffMs))
 
 	// Jitter: ±20%
-	cb.rngMu.Lock()
-	factor := (cb.rng.Float64()*0.4 - 0.2) // [-0.2, 0.2]
-	cb.rngMu.Unlock()
+	factor := rand.Float64()*0.4 - 0.2 // [-0.2, 0.2]
 
 	jittered := max(raw*(1.0+factor), 1)
 	return int64(jittered)
@@ -413,7 +407,7 @@ func (cb *AccountCircuitBreaker) BlockedFamiliesByAccount(now time.Time) map[str
 		}
 	}
 	for accountID := range out {
-		sort.Strings(out[accountID])
+		slices.Sort(out[accountID])
 	}
 	return out
 }

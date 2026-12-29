@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"bytes"
-	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,7 +15,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/promptcache"
 )
 
 func collectConnectionHopHeaders(header http.Header) map[string]struct{} {
@@ -139,23 +138,16 @@ func (p *byokPipeline) sendBYOKUpstreamRequest(req *http.Request, stream bool) (
 	if doErr != nil {
 		return nil, &byokSendError{kind: upstreamErrTransport, err: doErr}
 	}
-	encoding := strings.ToLower(strings.TrimSpace(strings.Join(resp.Header.Values(model.HeaderContentEncoding), ",")))
-	switch encoding {
-	case "", "identity":
-	case "gzip", "x-gzip":
-		decoded, gzErr := gzip.NewReader(resp.Body)
-		if gzErr != nil {
-			_ = resp.Body.Close()
-			return nil, &byokSendError{kind: upstreamErrDecompress, err: fmt.Errorf("上游响应解压失败: %w", gzErr)}
-		}
-		origBody := resp.Body
-		resp.Body = &gzipReadCloser{Reader: decoded, underlying: origBody}
+	bodyReader, uncompressed, gzErr := decodeGzipResponseBody(resp)
+	if gzErr != nil {
+		_ = resp.Body.Close()
+		return nil, &byokSendError{kind: upstreamErrDecompress, err: gzErr}
+	}
+	resp.Body = bodyReader
+	if uncompressed {
 		resp.Uncompressed = true
 		resp.ContentLength = -1
 		resp.Header.Del(model.HeaderContentLength)
-	default:
-		_ = resp.Body.Close()
-		return nil, &byokSendError{kind: upstreamErrDecompress, err: fmt.Errorf("上游响应解压失败: 不支持的上游 Content-Encoding: %s", encoding)}
 	}
 	// 解析与转码后回写的是明文，绝不能保留上游压缩标记。
 	resp.Header.Del(model.HeaderContentEncoding)
@@ -199,18 +191,15 @@ func (s *Server) executeBYOKWithRetries(
 		return false
 	}
 
-	// 当上游返回 413（或 400 请求体体积超限）时，被动剥离早期历史轮次的内联媒体并原地重试一次。
-	if requestctx.IsPayloadTooLargeResponse(upstreamResp) {
-		if strippedBody, strippedCount := requestctx.TryStripHistoricalInlineMedia(upstreamBody); strippedCount > 0 {
-			log.Printf("[ProxyServer] BYOK 上游返回 %d 请求体超限，已剥离 %d 处历史内联媒体 (%d -> %d bytes) 并重试 provider=%s model=%s",
-				upstreamResp.StatusCode, strippedCount, len(upstreamBody), len(strippedBody), route.Provider.Name, targetUpstreamModelID)
-			attemptRetry(strippedBody, "historical_media")
-		}
+	if strippedBody, strippedCount := tryStripMediaOnTooLarge(upstreamResp, upstreamBody); strippedCount > 0 {
+		log.Printf("[ProxyServer] BYOK 上游返回 %d 请求体超限，已剥离 %d 处历史内联媒体 (%d -> %d bytes) 并重试 provider=%s model=%s",
+			upstreamResp.StatusCode, strippedCount, len(upstreamBody), len(strippedBody), route.Provider.Name, targetUpstreamModelID)
+		attemptRetry(strippedBody, "historical_media")
 	}
 
 	// 当 Gemini / Vertex AI 上游返回 400 Invalid thought signature 时，自动清洗异源历史思考签名并原地重试一次。
-	if route.Provider.Protocol == model.ProtocolGeminiGenerateContent && isInvalidThoughtSignatureResponse(upstreamResp) {
-		if sanitizedBody, sanitizedTurns := s.thoughtSignatures.SanitizeOnError(sessionID, thoughtScopeKey, upstreamBody); sanitizedTurns > 0 {
+	if route.Provider.Protocol == model.ProtocolGeminiGenerateContent {
+		if sanitizedBody, sanitizedTurns := s.trySanitizeThoughtSignatureOn400(upstreamResp, sessionID, thoughtScopeKey, upstreamBody); sanitizedTurns > 0 {
 			log.Printf("[ProxyServer] BYOK 上游返回 400 思考签名不兼容，已清洗 %d 个异源历史轮次并重试 provider=%s model=%s",
 				sanitizedTurns, route.Provider.Name, targetUpstreamModelID)
 			attemptRetry(sanitizedBody, "thought_signature")
@@ -253,7 +242,7 @@ func isOfficialOpenAIProvider(provider model.Provider) bool {
 }
 
 func providerPromptCacheKey(providerID, modelID string) string {
-	return "agy-studio-" + codec.DigestShortHex(providerID, modelID)
+	return "agy-studio-" + promptcache.DigestShortHex(providerID, modelID)
 }
 
 func providerSessionPromptCacheKey(providerID, modelID, sessionID string) string {
@@ -261,7 +250,7 @@ func providerSessionPromptCacheKey(providerID, modelID, sessionID string) string
 	if sessionID == "" {
 		return providerPromptCacheKey(providerID, modelID)
 	}
-	return "agy-studio-" + codec.DigestShortHex(providerID, modelID, sessionID)
+	return "agy-studio-" + promptcache.DigestShortHex(providerID, modelID, sessionID)
 }
 
 func providerHostKind(rawURL string) string {
@@ -293,7 +282,7 @@ func vendorScopeURL(rawURL string) string {
 func (p *byokPipeline) anonOpenCodeSessionToken(r *http.Request, provider model.Provider, targetURL string) string {
 	if r != nil {
 		if reqID := strings.TrimSpace(r.Header.Get(model.HeaderXRequestID)); reqID != "" {
-			return "agy-studio-" + codec.DigestShortHex(provider.ID, vendorScopeURL(targetURL), "req", reqID)
+			return "agy-studio-" + promptcache.DigestShortHex(provider.ID, vendorScopeURL(targetURL), "req", reqID)
 		}
 	}
 	if p.anonymousSession == "" {
@@ -341,7 +330,7 @@ func (p *byokPipeline) applyVendorCacheAffinityHeadersForTarget(
 	}
 	sessionToken := ""
 	if sessionID != "" {
-		sessionToken = "agy-studio-" + codec.DigestShortHex(provider.ID, vendorScopeURL(targetURL), sessionID)
+		sessionToken = "agy-studio-" + promptcache.DigestShortHex(provider.ID, vendorScopeURL(targetURL), sessionID)
 	}
 	switch kind {
 	case "xai":

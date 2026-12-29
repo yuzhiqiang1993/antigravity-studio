@@ -18,6 +18,7 @@ const (
 	maxResponsesTrackedSessions   = 512
 	maxResponsesBundlesPerSession = 128
 	maxResponsesCacheTotalBytes   = 32 << 20
+	MaxSessionIDBytes             = maxSessionIDBytes
 )
 
 // ResponsesReasoningBundle 保存 Responses 工具轮次前导的原始加密推理/消息项，供后续轮次无损回放。

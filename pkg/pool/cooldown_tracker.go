@@ -235,35 +235,17 @@ func quotasHealthyForFamily(snap *model.AccountQuotaSnapshot, family string, thr
 		return false
 	}
 	if scope, ok := strings.CutPrefix(family, "quota/"); ok {
-		buckets := FamilyFiveHourQuotas(snap, scope)
-		if weekly := FamilyWeeklyQuota(snap, scope); weekly != nil {
-			buckets = append(buckets, *weekly)
-		}
 		// Recovery needs positive balances, not the thresholds or reset metadata used for selection.
-		return allQuotaBalancesPositive(buckets)
+		return allQuotaBalancesPositive(FamilyQuotaBuckets(snap, scope))
 	}
 	thresholdFraction := candidateMinFraction(thresholdPercent)
-
-	var checks []model.ModelQuotaInfo
-	if family == "default" {
-		// 全局检查：所有分组桶 + 模型桶
-		for _, g := range snap.Groups {
-			checks = append(checks, g.Buckets...)
-		}
-		checks = append(checks, snap.Models...)
-	} else {
-		if weekly := FamilyWeeklyQuota(snap, family); weekly != nil {
-			checks = append(checks, *weekly)
-		}
-		checks = append(checks, FamilyFiveHourQuotas(snap, family)...)
-	}
-
+	checks := FamilyQuotaBuckets(snap, family)
 	if len(checks) == 0 {
 		return false
 	}
 	for _, q := range checks {
 		// 周窗口与 5h（及旧快照未标记窗口的桶）统一使用实际余量判断阈值。
-		if q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= thresholdFraction {
+		if q.Disabled || q.IsExhausted || !isFiniteFraction(q.RemainingFraction) || q.RemainingFraction <= thresholdFraction {
 			return false
 		}
 	}

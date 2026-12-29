@@ -18,6 +18,44 @@ func ValidateToolChoice(req *NeutralRequest) error {
 	return err
 }
 
+// ResolveToolChoice 只把可编码的函数计为合法选择。nil 白名单不限制名称，空切片禁止全部。
+// 禁用时保留原声明，由协议显式发送 none，避免破坏历史工具上下文。
+func ResolveToolChoice(req *NeutralRequest) ([]NeutralToolDefinition, *NeutralToolChoice, error) {
+	return resolveToolChoice(req)
+}
+
+// ResolveAllowedToolNames 返回当前轮次被允许调用的唯一函数名列表与集合。
+func ResolveAllowedToolNames(tools []NeutralToolDefinition, choice *NeutralToolChoice) ([]string, map[string]struct{}) {
+	if choice != nil && choice.Mode == NeutralToolChoiceNone {
+		return nil, map[string]struct{}{}
+	}
+	var allowedFilter map[string]struct{}
+	if choice != nil && choice.AllowedNames != nil {
+		allowedFilter = make(map[string]struct{}, len(choice.AllowedNames))
+		for _, name := range choice.AllowedNames {
+			allowedFilter[name] = struct{}{}
+		}
+	}
+	var names []string
+	set := make(map[string]struct{}, len(tools))
+	for _, tool := range tools {
+		if choice != nil && choice.Mode == NeutralToolChoiceTool && tool.Name != choice.ToolName {
+			continue
+		}
+		if allowedFilter != nil {
+			if _, ok := allowedFilter[tool.Name]; !ok {
+				continue
+			}
+		}
+		if _, dup := set[tool.Name]; dup {
+			continue
+		}
+		set[tool.Name] = struct{}{}
+		names = append(names, tool.Name)
+	}
+	return names, set
+}
+
 // resolveToolChoice 只把可编码的函数计为合法选择。nil 白名单不限制名称，空切片禁止全部。
 // 禁用时保留原声明，由协议显式发送 none，避免破坏历史工具上下文。
 func resolveToolChoice(req *NeutralRequest) ([]NeutralToolDefinition, *NeutralToolChoice, error) {

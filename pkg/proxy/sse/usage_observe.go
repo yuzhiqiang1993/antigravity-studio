@@ -432,7 +432,7 @@ func ObserveResponseUsage(body []byte) (*codec.NeutralUsage, bool) {
 	o := NewStreamObserver(nil)
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) > 0 && (trimmed[0] == '{' || trimmed[0] == '[') {
-		o.parsePayloadBytes(trimmed, time.Now())
+		o.parsePayloadBytes(trimmed, time.Now(), false)
 		o.streamCompleted = true
 		o.finalUsageObserved = true
 	} else {
@@ -445,7 +445,7 @@ func ObserveResponseUsage(body []byte) (*codec.NeutralUsage, bool) {
 // ObserveNonStreamUsage 从非流式 JSON 响应中提取用量并写入 SSEMetrics。
 func ObserveNonStreamUsage(body []byte, metrics *SSEMetrics, onModel ...func(string)) *SSEMetrics {
 	o := NewStreamObserver(nil, onModel...)
-	o.parsePayloadBytes(body, time.Now())
+	o.parsePayloadBytes(body, time.Now(), false)
 	o.streamCompleted = true
 	o.finalUsageObserved = true
 	metrics = o.ApplyUsage(metrics, true)

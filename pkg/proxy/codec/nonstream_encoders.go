@@ -63,7 +63,7 @@ func encodeAnthropicNonStream(agg *aggregatedNeutral) ([]byte, error) {
 		usage.CacheRead = agg.usage.CacheReadTokens
 		usage.CacheWrite = agg.usage.CacheWriteTokens
 	}
-	stop := anthropicStopReason(cand.finishReason, len(cand.toolCalls) > 0, "stop")
+	stop := anthropicStopReason(cand.finishReason, len(cand.tools) > 0, "stop")
 	return json.Marshal(anthropicMessage{
 		ID: fmt.Sprintf("msg_%d", time.Now().UnixNano()), Type: "message", Role: "assistant", Model: agg.modelID,
 		Content: content, StopReason: &stop, Usage: usage,
@@ -102,7 +102,7 @@ func encodeResponsesNonStream(agg *aggregatedNeutral) ([]byte, error) {
 }
 
 func geminiFinishReasonFor(cand *aggregatedCandidate) string {
-	if len(cand.toolCalls) > 0 && IsNormalNeutralFinishReason(cand.finishReason) {
+	if len(cand.tools) > 0 && IsNormalNeutralFinishReason(cand.finishReason) {
 		return "TOOL_CALL"
 	}
 	return NeutralFinishReason(cand.finishReason)

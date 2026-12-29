@@ -16,6 +16,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/inflight"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/promptcache"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -86,7 +87,7 @@ type Server struct {
 	activeReqs                    atomic.Int64
 	historyReplay                 codec.HistoryReplayCache
 	responsesReasoning            codec.ResponsesReasoningCache
-	promptStability               codec.PromptStabilityCache
+	promptStability               promptcache.PromptStabilityCache
 	mainSessionModels             mainSessionModelTracker
 	thoughtSignatures             geminiThoughtSignatureCache
 	sessionCompressions           sessionCompressionTracker

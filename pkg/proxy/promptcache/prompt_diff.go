@@ -1,9 +1,10 @@
-package codec
+package promptcache
 
 import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 	"hash"
 	"strings"
 )
@@ -172,12 +173,12 @@ func FormatToolAvailabilityDelta(unavailable []string) string {
 var emptyPrefixHash = sha256.Sum256([]byte("prompt-prefix-v2"))
 
 type messagePrefixHasher struct {
-	messages          []NeutralMessage
+	messages          []codec.NeutralMessage
 	normalizeToolJSON bool
 	hashes            [][32]byte
 }
 
-func newMessagePrefixHasher(messages []NeutralMessage, normalizeToolJSON bool) *messagePrefixHasher {
+func newMessagePrefixHasher(messages []codec.NeutralMessage, normalizeToolJSON bool) *messagePrefixHasher {
 	hashes := make([][32]byte, 1, len(messages)+1)
 	hashes[0] = emptyPrefixHash
 	return &messagePrefixHasher{messages: messages, normalizeToolJSON: normalizeToolJSON, hashes: hashes}
@@ -201,38 +202,38 @@ func (h *messagePrefixHasher) at(prefixLen int) [32]byte {
 	return h.hashes[prefixLen]
 }
 
-func hashNeutralMessage(msg NeutralMessage, normalizeToolJSON bool) [32]byte {
+func hashNeutralMessage(msg codec.NeutralMessage, normalizeToolJSON bool) [32]byte {
 	h := sha256.New()
 	writeLenString(h, string(msg.Role))
 	writeLenString(h, msg.ToolCallID)
 	writeLenString(h, msg.Name)
 	for _, block := range msg.Contents {
 		// 跳过不可移植的思考块，避免宿主后续省略思考文本或签名导致前缀缓存失效。
-		if block.Kind == NeutralContentThinking {
+		if block.Kind == codec.NeutralContentThinking {
 			continue
 		}
 		writeLenString(h, string(block.Kind))
 		switch block.Kind {
-		case NeutralContentText:
+		case codec.NeutralContentText:
 			writeLenString(h, block.Text)
-		case NeutralContentImage:
+		case codec.NeutralContentImage:
 			writeLenString(h, block.MimeType)
 			writeUint64(h, uint64(len(block.Data)))
 			imgHash := sha256.New()
 			writeStringBytes(imgHash, block.Data)
 			_, _ = h.Write(imgHash.Sum(nil))
-		case NeutralContentToolCall:
+		case codec.NeutralContentToolCall:
 			args := block.Arguments
 			if normalizeToolJSON {
-				args = CanonicalJSONString(args)
+				args = codec.CanonicalJSONString(args)
 			}
 			writeLenString(h, block.ToolCallID)
 			writeLenString(h, block.ToolName)
 			writeLenString(h, args)
-		case NeutralContentToolResult:
+		case codec.NeutralContentToolResult:
 			text := block.Text
 			if normalizeToolJSON {
-				text = CanonicalJSONString(text)
+				text = codec.CanonicalJSONString(text)
 			}
 			writeLenString(h, block.ToolCallID)
 			writeLenString(h, block.ToolName)

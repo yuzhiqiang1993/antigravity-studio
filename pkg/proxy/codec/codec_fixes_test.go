@@ -411,25 +411,7 @@ func TestAnthropicToolSchemaAndPromptCacheBreakpoints(t *testing.T) {
 	if u2Block.Text("type") != "tool_result" || !u2Block.Present("cache_control") || !u3Block.Present("cache_control") {
 		t.Fatalf("expected cache_control on last 2 user messages (including tool_result): u2=%+v u3=%+v", u2Block, u3Block)
 	}
-
-	// 2. ObservePrefix 在多轮滑动 cache_control 断点时应保持前缀匹配数正确。
-	var cache PromptStabilityCache
-	opts := PromptStabilityOptions{Enabled: true, CatalogKey: "anthropic", SessionID: "s1"}
-	turn1Req := &NeutralRequest{
-		TargetModelID:     "claude-opus",
-		SystemPrompt:      "sys prompt",
-		EnablePromptCache: true,
-		Messages:          []NeutralMessage{{Role: NeutralRoleUser, Contents: []NeutralContent{{Kind: NeutralContentText, Text: "u1"}}}},
-	}
-	turn1Raw, err := BuildAnthropicRequestBody(turn1Req, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cache.ObservePrefix(turn1Raw, opts).Commit()
-	turn2Res := cache.ObservePrefix(cachedRaw, opts)
-	if turn2Res.Diagnostics == nil || turn2Res.Diagnostics.SystemChanged || turn2Res.Diagnostics.Matched != 1 {
-		t.Fatalf("ObservePrefix misclassified sliding cache_control: %+v", turn2Res.Diagnostics)
-	}
+	_ = cachedRaw
 }
 
 func TestResponsesReplaySurvivesFrameReuse(t *testing.T) {

@@ -100,3 +100,29 @@ func TestDisabledAccountRestartPreservesOnlyHostAndCooldown(t *testing.T) {
 		t.Fatalf("unexpected restored serving assignments: %v", serving)
 	}
 }
+
+func TestGlobalCooldownRecoverySkipsDisabledAndPlaceholderModels(t *testing.T) {
+	tracker := NewCooldownTracker()
+	// 传入 0 时长使冷却窗口已到期，仅剩配额版本锁等待新快照验证恢复。
+	tracker.Record429("acc-1", "default", 0, 100)
+	if !tracker.IsCoolingDown("acc-1", "default") {
+		t.Fatal("expected acc-1 default version lock active")
+	}
+	snap := model.AccountQuotaSnapshot{
+		FetchedAt: 200,
+		Groups: []model.QuotaGroup{{
+			Family: "gemini",
+			Buckets: []model.ModelQuotaInfo{
+				{ID: "gemini-2.5-pro", Window: model.QuotaWindowFiveHour, RemainingFraction: 0.85, Percentage: 85},
+			},
+		}},
+		Models: []model.ModelQuotaInfo{
+			{ID: "disabled-model", Disabled: true, RemainingFraction: 0, Percentage: 0},
+			{ID: "no-quota-info-model", Window: model.QuotaWindowUnknown, RemainingFraction: 0, Percentage: 0},
+		},
+	}
+	tracker.CleanRecovered(map[string]model.AccountQuotaSnapshot{"acc-1": snap}, 5)
+	if tracker.IsCoolingDown("acc-1", "default") {
+		t.Fatal("expected global lock recovered when active buckets are healthy")
+	}
+}

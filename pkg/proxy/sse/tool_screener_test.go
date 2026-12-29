@@ -274,3 +274,57 @@ func TestNormalizeUpstreamEventPreservesTypeAndErrors(t *testing.T) {
 		}
 	}
 }
+
+type failingEncoderStub struct {
+	codec.NeutralEncoder
+	err error
+}
+
+func (f *failingEncoderStub) Encode(_ codec.NeutralChunk) []string { return []string{"data: {}\n\n"} }
+func (f *failingEncoderStub) Failure() error                       { return f.err }
+
+type closeTrackingReader struct {
+	closed chan struct{}
+}
+
+func (r *closeTrackingReader) Read(_ []byte) (int, error) {
+	<-r.closed
+	return 0, io.EOF
+}
+
+func (r *closeTrackingReader) Close() error {
+	select {
+	case <-r.closed:
+	default:
+		close(r.closed)
+	}
+	return nil
+}
+
+func TestFlushDraftEncoderFailureClosesUpstreamBodyAndClearsDraftBytes(t *testing.T) {
+	upstream := &closeTrackingReader{closed: make(chan struct{})}
+	c := conversionStream{
+		w:                 httptest.NewRecorder(),
+		body:              upstream,
+		start:             time.Now(),
+		metrics:           &SSEMetrics{},
+		encoder:           &failingEncoderStub{err: fmt.Errorf("encoder buffer exceeded")},
+		draft:             []codec.NeutralChunk{{Kind: codec.NeutralChunkText, Text: "draft"}},
+		draftBytes:        5,
+		hooks:             ConvertStreamHooks{DeferErrorFrame: func(int) bool { return true }},
+		replayObserver:    codec.NewHistoryReplayObserver(),
+		responsesObserver: codec.NewResponsesReasoningObserver(),
+	}
+	err := c.flushDraft()
+	if err == nil {
+		t.Fatal("expected flushDraft to fail on encoder failure")
+	}
+	if c.draftBytes != 0 || len(c.draft) != 0 {
+		t.Fatalf("expected draftBytes=0 and draft=nil after flushDraft, got bytes=%d len=%d", c.draftBytes, len(c.draft))
+	}
+	select {
+	case <-upstream.closed:
+	default:
+		t.Fatal("expected writeEncoded encoder failure to close upstream body")
+	}
+}

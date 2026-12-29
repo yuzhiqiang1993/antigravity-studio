@@ -17,6 +17,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/promptcache"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
 )
@@ -77,11 +78,11 @@ type byokForwardResult struct {
 
 // 一次下游调用可以包含兼容重试和多轮工具纠偏。这里只保留计数、固定原因和本地前缀状态。
 type byokDiagnostics struct {
-	PostAttempts int                      `json:"post_attempts"`
-	Generations  int                      `json:"generations"`
-	UsageReports int                      `json:"usage_reports"`
-	RetryReasons []string                 `json:"retry_reasons,omitempty"`
-	Prefix       *codec.PromptDiagnostics `json:"prefix,omitempty"`
+	PostAttempts int                            `json:"post_attempts"`
+	Generations  int                            `json:"generations"`
+	UsageReports int                            `json:"usage_reports"`
+	RetryReasons []string                       `json:"retry_reasons,omitempty"`
+	Prefix       *promptcache.PromptDiagnostics `json:"prefix,omitempty"`
 }
 
 type byokPipeline struct {
@@ -103,7 +104,7 @@ type byokPipeline struct {
 	reasoningGeneration uint64
 	replayGeneration    uint64
 	promptGeneration    uint64
-	promptDraft         codec.PromptStabilityResult
+	promptDraft         promptcache.PromptStabilityResult
 	releaseReplay       func()
 	offeredTools        map[string]struct{}
 	neutralReq          *codec.NeutralRequest
@@ -393,8 +394,8 @@ func (p *byokPipeline) buildUpstreamPayload() bool {
 	return true
 }
 
-func (p *byokPipeline) promptOptions() codec.PromptStabilityOptions {
-	return codec.PromptStabilityOptions{
+func (p *byokPipeline) promptOptions() promptcache.PromptStabilityOptions {
+	return promptcache.PromptStabilityOptions{
 		Generation: p.promptGeneration, Enabled: true, SessionID: p.replaySessionID,
 		CatalogKey: fmt.Sprintf("%s:%x", p.downstream, p.replayScope),
 	}

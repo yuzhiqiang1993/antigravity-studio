@@ -307,11 +307,7 @@ func smartCooldown(snap *model.AccountQuotaSnapshot, family string, configured t
 	now := time.Now()
 	nowSec := now.Unix()
 
-	var buckets []model.ModelQuotaInfo
-	if weekly := FamilyWeeklyQuota(snap, family); weekly != nil {
-		buckets = append(buckets, *weekly)
-	}
-	buckets = append(buckets, FamilyFiveHourQuotas(snap, family)...)
+	buckets := FamilyQuotaBuckets(snap, family)
 	if len(buckets) == 0 {
 		return configured, time.Time{}
 	}

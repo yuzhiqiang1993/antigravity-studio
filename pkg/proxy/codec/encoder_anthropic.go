@@ -3,6 +3,8 @@ package codec
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 )
 
@@ -181,7 +183,8 @@ func (e *AnthropicStreamEncoder) Finish() []string {
 	frames := e.ensureStart()
 	e.closeBlock(&e.textBlock, &frames)
 	e.closeBlock(&e.thinkingBlock, &frames)
-	for _, blockIndex := range e.toolBlocks {
+	for _, toolIdx := range slices.Sorted(maps.Keys(e.toolBlocks)) {
+		blockIndex := e.toolBlocks[toolIdx]
 		e.closeBlock(&blockIndex, &frames)
 	}
 

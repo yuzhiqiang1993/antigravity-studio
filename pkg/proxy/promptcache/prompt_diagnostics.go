@@ -1,9 +1,10 @@
-package codec
+package promptcache
 
 import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 	"slices"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
@@ -35,7 +36,7 @@ type promptPrefix struct {
 	messages   [][32]byte
 }
 
-func neutralPromptPrefix(req *NeutralRequest, mode string, serverLimitsTools bool, allowedNames []string, hasher *messagePrefixHasher) promptPrefix {
+func neutralPromptPrefix(req *codec.NeutralRequest, mode string, serverLimitsTools bool, allowedNames []string, hasher *messagePrefixHasher) promptPrefix {
 	next := promptPrefix{
 		mode:   mode,
 		system: sha256.Sum256([]byte(req.SystemPrompt)),
@@ -45,7 +46,7 @@ func neutralPromptPrefix(req *NeutralRequest, mode string, serverLimitsTools boo
 	return next
 }
 
-func neutralWireMessageHashes(req *NeutralRequest, hasher *messagePrefixHasher) (int, [][32]byte) {
+func neutralWireMessageHashes(req *codec.NeutralRequest, hasher *messagePrefixHasher) (int, [][32]byte) {
 	if len(req.HistoryUpdates) == 0 {
 		// 复用稳定化的增量哈希。每会话最多保留 16 KiB，不持有整段历史的底层数组。
 		n := min(len(req.Messages), maxComparedMessages)
@@ -75,17 +76,17 @@ func neutralWireMessageHashes(req *NeutralRequest, hasher *messagePrefixHasher) 
 	}
 	nextUpdate := 0
 	for msgIdx, message := range req.Messages {
-		if message.Role != NeutralRoleTool {
-			nextUpdate = applyHistoryUpdatesAt(nextUpdate, req.HistoryUpdates, msgIdx, appendUpdate)
+		if message.Role != codec.NeutralRoleTool {
+			nextUpdate = codec.ApplyHistoryUpdatesAt(nextUpdate, req.HistoryUpdates, msgIdx, appendUpdate)
 		}
 		chain(hashNeutralMessage(message, hasher.normalizeToolJSON))
 	}
-	applyHistoryUpdatesAt(nextUpdate, req.HistoryUpdates, len(req.Messages), appendUpdate)
+	codec.ApplyHistoryUpdatesAt(nextUpdate, req.HistoryUpdates, len(req.Messages), appendUpdate)
 	return total, out
 }
 
-func neutralWireToolDigests(req *NeutralRequest, serverLimitsTools bool, allowedNames []string) (declsDigest, choiceDigest [32]byte) {
-	selected, choice, _ := resolveToolChoice(req)
+func neutralWireToolDigests(req *codec.NeutralRequest, serverLimitsTools bool, allowedNames []string) (declsDigest, choiceDigest [32]byte) {
+	selected, choice, _ := codec.ResolveToolChoice(req)
 	wireDecls := selected
 	if serverLimitsTools {
 		wireDecls = req.Tools
@@ -100,7 +101,7 @@ func neutralWireToolDigests(req *NeutralRequest, serverLimitsTools bool, allowed
 	hChoice := sha256.New()
 	if len(wireDecls) > 0 || len(allowedNames) > 0 || choice != nil {
 		encChoice := json.NewEncoder(hChoice)
-		mode := NeutralToolChoiceAuto
+		mode := codec.NeutralToolChoiceAuto
 		toolName := ""
 		if choice != nil {
 			if choice.Mode != "" {
@@ -109,7 +110,7 @@ func neutralWireToolDigests(req *NeutralRequest, serverLimitsTools bool, allowed
 			toolName = choice.ToolName
 		}
 		_ = encChoice.Encode(mode)
-		if mode == NeutralToolChoiceTool {
+		if mode == codec.NeutralToolChoiceTool {
 			_ = encChoice.Encode(toolName)
 		}
 		// 仅比较允许调用的工具权限集合（忽略宿主重排顺序），使声明保序与权限收窄可被准确区分。

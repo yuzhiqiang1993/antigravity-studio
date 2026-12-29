@@ -49,6 +49,9 @@ type DefaultStreamObserver struct {
 	generatedImageCount    int
 	generatedImageMimeType string
 	lastActivityKey        [3]string
+	rootScratch            jsonwire.Object
+	responseScratch        jsonwire.Object
+	messageScratch         jsonwire.Object
 
 	onChunk    func(tokens int, isFirst bool)
 	onContext  func(contextTokens int64)
@@ -205,7 +208,7 @@ func (o *DefaultStreamObserver) processEvent(now time.Time) {
 	if bytes.Equal(payload, []byte("[DONE]")) {
 		o.observeDoneMarker()
 	} else if len(payload) > 0 {
-		o.parsePayloadBytes(payload, now)
+		o.parsePayloadBytes(payload, now, false)
 	}
 }
 
@@ -214,7 +217,32 @@ func (o *DefaultStreamObserver) FeedPayloadBytes(payload []byte) {
 	if len(payload) == 0 {
 		return
 	}
-	o.parsePayloadBytes(payload, time.Now())
+	o.parsePayloadBytes(payload, time.Now(), false)
+}
+
+// FeedVerifiedPayloadBytes 投喂已通过解码器 json.Valid + CheckFloatRange 校验的单帧 JSON 载荷，跳过重复校验。
+func (o *DefaultStreamObserver) FeedVerifiedPayloadBytes(payload []byte) {
+	if len(payload) == 0 {
+		return
+	}
+	o.parsePayloadBytes(payload, time.Now(), true)
+}
+
+// SetProtocolHint 预设已知上游协议，使首帧起即精准分发协议观测器而非盲扫 4 个协议。
+func (o *DefaultStreamObserver) SetProtocolHint(providerProtocol string) {
+	if o == nil {
+		return
+	}
+	switch providerProtocol {
+	case model.ProtocolOpenAIChatCompletions:
+		o.usageProtocol = "openai"
+	case model.ProtocolAnthropicMessages:
+		o.usageProtocol = "anthropic"
+	case model.ProtocolGeminiGenerateContent:
+		o.usageProtocol = "gemini"
+	case model.ProtocolOpenAIResponses:
+		o.usageProtocol = "responses"
+	}
 }
 
 // ObserveDoneMarker 标记协议转换流已收到 SSE [DONE] 终止帧。
@@ -227,15 +255,15 @@ func (o *DefaultStreamObserver) MarkTruncatedTail() {
 	o.usageInvalid = true
 }
 
-func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time) {
+func (o *DefaultStreamObserver) parsePayloadBytes(payload []byte, now time.Time, preVerified bool) {
+	if !preVerified && (!json.Valid(payload) || jsonwire.CheckFloatRange(payload) != nil) {
+		o.usageInvalid = true
+		return
+	}
 	if len(payload) > 32*1024 && (bytes.Contains(payload, []byte(`"inlineData"`)) || bytes.Contains(payload, []byte(`"inline_data"`))) {
 		if slim := stripLargeInlineDataFields(payload); len(slim) > 0 {
 			payload = slim
 		}
-	}
-	if !json.Valid(payload) || jsonwire.CheckFloatRange(payload) != nil {
-		o.usageInvalid = true
-		return
 	}
 	visitResponseValues(bytes.TrimSpace(payload), func(raw []byte) { o.observeFrame(raw, now) })
 }
@@ -251,19 +279,49 @@ type sseFrameObservation struct {
 	frameToolTarget string
 }
 
+func reuseJSONView(scratch *jsonwire.Object, raw []byte) jsonwire.Object {
+	if len(raw) == 0 {
+		return nil
+	}
+	if *scratch == nil {
+		*scratch = make(jsonwire.Object, 16)
+	} else {
+		clear(*scratch)
+	}
+	if !(*scratch).ReadView(raw) {
+		return nil
+	}
+	return *scratch
+}
+
+func (o *DefaultStreamObserver) dispatchProtocolFrame(root, effectiveRoot jsonwire.Object, obs *sseFrameObservation) {
+	switch o.usageProtocol {
+	case "openai":
+		o.observeOpenAIChatFrame(root, effectiveRoot, obs)
+	case "anthropic":
+		o.observeAnthropicFrame(effectiveRoot, obs)
+	case "gemini":
+		o.observeGeminiFrame(root, effectiveRoot, obs)
+	case "responses":
+		o.observeResponsesFrame(root, obs)
+	default:
+		o.observeOpenAIChatFrame(root, effectiveRoot, obs)
+		o.observeAnthropicFrame(effectiveRoot, obs)
+		o.observeGeminiFrame(root, effectiveRoot, obs)
+		o.observeResponsesFrame(root, obs)
+	}
+}
+
 func (o *DefaultStreamObserver) observeFrame(raw []byte, now time.Time) {
-	root := make(jsonwire.Object)
-	if !root.ReadView(raw) {
+	root := reuseJSONView(&o.rootScratch, raw)
+	if root == nil {
 		o.usageInvalid = true
 		return
 	}
-	frame := responseFields{root: root}
-	response, message := make(jsonwire.Object), make(jsonwire.Object)
-	if response.ReadView(root["response"]) {
-		frame.response = response
-	}
-	if message.ReadView(root["message"]) {
-		frame.message = message
+	frame := responseFields{
+		root:     root,
+		response: reuseJSONView(&o.responseScratch, root["response"]),
+		message:  reuseJSONView(&o.messageScratch, root["message"]),
 	}
 	effectiveRoot := frame.response
 	if effectiveRoot == nil {
@@ -277,10 +335,7 @@ func (o *DefaultStreamObserver) observeFrame(raw []byte, now time.Time) {
 	o.observeUsage(frame, effectiveRoot)
 
 	var obs sseFrameObservation
-	o.observeOpenAIChatFrame(root, effectiveRoot, &obs)
-	o.observeAnthropicFrame(effectiveRoot, &obs)
-	o.observeGeminiFrame(root, effectiveRoot, &obs)
-	o.observeResponsesFrame(root, &obs)
+	o.dispatchProtocolFrame(root, effectiveRoot, &obs)
 
 	if obs.frameToolName != "" {
 		o.notifyActivity("tool_call", obs.frameToolName, obs.frameToolTarget)

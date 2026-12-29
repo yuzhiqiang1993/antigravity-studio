@@ -153,7 +153,7 @@ func (r *NeutralRequest) RestrictedToolNames() map[string]struct{} {
 	if choice == nil || (choice.Mode != NeutralToolChoiceNone && choice.Mode != NeutralToolChoiceTool && choice.AllowedNames == nil) {
 		return nil
 	}
-	_, allowed := resolveAllowedToolNames(r.Tools, choice)
+	_, allowed := ResolveAllowedToolNames(r.Tools, choice)
 	return allowed
 }
 

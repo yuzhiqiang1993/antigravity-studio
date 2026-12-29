@@ -3,11 +3,15 @@ package proxy
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/requestctx"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/sse"
 )
@@ -210,4 +214,21 @@ func (g *gzipReadCloser) Close() error {
 		return g.underlying.Close()
 	}
 	return nil
+}
+
+// decodeGzipResponseBody 统一处理上游 identity / gzip / x-gzip 响应解压，不支持的编码返回明确错误。
+func decodeGzipResponseBody(resp *http.Response) (io.ReadCloser, bool, error) {
+	encoding := strings.ToLower(strings.TrimSpace(strings.Join(resp.Header.Values(model.HeaderContentEncoding), ",")))
+	switch encoding {
+	case "", "identity":
+		return resp.Body, false, nil
+	case "gzip", "x-gzip":
+		decoded, err := gzip.NewReader(resp.Body)
+		if err != nil {
+			return nil, false, fmt.Errorf("上游响应解压失败: %w", err)
+		}
+		return &gzipReadCloser{Reader: decoded, underlying: resp.Body}, true, nil
+	default:
+		return nil, false, fmt.Errorf("上游响应解压失败: 不支持的上游 Content-Encoding: %s", encoding)
+	}
 }

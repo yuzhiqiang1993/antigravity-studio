@@ -228,15 +228,7 @@ func (p *AccountPool) BeginRelayAttempt(accountID, modelID string, reservation .
 	if token != nil && token.AccountID == accountID && token.SchedulingGroup == a.group {
 		a.breakerGeneration = token.Generation
 	}
-	buckets := FamilyFiveHourQuotas(&snap, scope)
-	if weekly := FamilyWeeklyQuota(&snap, scope); weekly != nil {
-		buckets = append(buckets, *weekly)
-	}
-	for _, q := range buckets {
-		if !q.Disabled && isFiniteFraction(q.RemainingFraction) && (q.IsExhausted || q.RemainingFraction <= 0) {
-			a.quotaExhausted = true
-		}
-	}
+	a.quotaExhausted = HasDepletedQuotaBucket(&snap, scope)
 	return a
 }
 

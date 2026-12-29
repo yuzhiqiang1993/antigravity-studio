@@ -1,8 +1,9 @@
-package codec
+package promptcache
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 	"maps"
 	"slices"
 	"sync"
@@ -43,7 +44,7 @@ func (r PromptStabilityResult) Commit() {
 }
 
 type stableToolEntry struct {
-	def    NeutralToolDefinition
+	def    codec.NeutralToolDefinition
 	seenAt time.Time
 }
 
@@ -80,7 +81,7 @@ func (c *PromptStabilityCache) Clear() {
 }
 
 func (c *PromptStabilityCache) draft(opts PromptStabilityOptions) (*promptSession, func()) {
-	if c == nil || !opts.Enabled || opts.SessionID == "" || len(opts.SessionID) > maxSessionIDBytes {
+	if c == nil || !opts.Enabled || opts.SessionID == "" || len(opts.SessionID) > codec.MaxSessionIDBytes {
 		return nil, nil
 	}
 	key := promptSessionKey{opts.CatalogKey, opts.SessionID}
@@ -98,7 +99,7 @@ func (c *PromptStabilityCache) draft(opts PromptStabilityOptions) (*promptSessio
 }
 
 // Apply 使用最后一次成功交付的快照构造请求，缓存只在 Commit 时改变。
-func (c *PromptStabilityCache) Apply(req *NeutralRequest, opts PromptStabilityOptions) PromptStabilityResult {
+func (c *PromptStabilityCache) Apply(req *codec.NeutralRequest, opts PromptStabilityOptions) PromptStabilityResult {
 	draft, commit := c.draft(opts)
 	if req == nil || draft == nil {
 		return PromptStabilityResult{}
@@ -108,7 +109,7 @@ func (c *PromptStabilityCache) Apply(req *NeutralRequest, opts PromptStabilityOp
 	req.SingleToolCall = req.SingleToolCall || draft.stripped
 	var res PromptStabilityResult
 	if hasUnsupportedStabilityTools(req.Tools) {
-		if req.ToolChoice != nil && req.ToolChoice.Mode == NeutralToolChoiceNone {
+		if req.ToolChoice != nil && req.ToolChoice.Mode == codec.NeutralToolChoiceNone {
 			res.OfferedTools = map[string]struct{}{}
 		}
 		if req.HasStrippedToolIDs && !wasStripped {
@@ -121,7 +122,7 @@ func (c *PromptStabilityCache) Apply(req *NeutralRequest, opts PromptStabilityOp
 	if now.IsZero() {
 		now = time.Now()
 	}
-	allowedNames, allowedSet := resolveAllowedToolNames(req.Tools, req.ToolChoice)
+	allowedNames, allowedSet := codec.ResolveAllowedToolNames(req.Tools, req.ToolChoice)
 	res.PlanLane = hasPlanModeTools(req.Tools)
 	lane := "plain"
 	if res.PlanLane {
@@ -159,14 +160,14 @@ func (c *PromptStabilityCache) Apply(req *NeutralRequest, opts PromptStabilityOp
 	switch {
 	case len(allowedSet) == 0:
 		if len(req.Tools) != 0 {
-			req.ToolChoice = &NeutralToolChoice{Mode: NeutralToolChoiceNone}
+			req.ToolChoice = &codec.NeutralToolChoice{Mode: codec.NeutralToolChoiceNone}
 			res.OfferedTools = allowedSet
-		} else if req.ToolChoice != nil && req.ToolChoice.Mode == NeutralToolChoiceNone {
+		} else if req.ToolChoice != nil && req.ToolChoice.Mode == codec.NeutralToolChoiceNone {
 			res.OfferedTools = allowedSet
 		}
 	case opts.ServerLimitsTools:
 		if req.ToolChoice == nil {
-			req.ToolChoice = &NeutralToolChoice{Mode: NeutralToolChoiceAuto}
+			req.ToolChoice = &codec.NeutralToolChoice{Mode: codec.NeutralToolChoiceAuto}
 		}
 		req.ToolChoice.AllowedNames = allowedNames
 	default:
@@ -210,9 +211,9 @@ func (c *PromptStabilityCache) commit(key promptSessionKey, generation uint64, p
 	c.sessions[key] = &published
 }
 
-func mergeStableTools(existing []stableToolEntry, incoming []NeutralToolDefinition, now time.Time) []stableToolEntry {
+func mergeStableTools(existing []stableToolEntry, incoming []codec.NeutralToolDefinition, now time.Time) []stableToolEntry {
 	incoming = incoming[:min(len(incoming), maxToolsPerPromptCatalog)]
-	current := make(map[string]NeutralToolDefinition, len(incoming))
+	current := make(map[string]codec.NeutralToolDefinition, len(incoming))
 	for _, decl := range incoming {
 		current[decl.Name] = decl
 	}
@@ -242,66 +243,35 @@ func mergeStableTools(existing []stableToolEntry, incoming []NeutralToolDefiniti
 	return kept
 }
 
-func extractToolDefs(entries []stableToolEntry) []NeutralToolDefinition {
-	out := make([]NeutralToolDefinition, len(entries))
+func extractToolDefs(entries []stableToolEntry) []codec.NeutralToolDefinition {
+	out := make([]codec.NeutralToolDefinition, len(entries))
 	for i, entry := range entries {
 		out[i] = cloneToolDef(entry.def)
 	}
 	return out
 }
 
-func cloneToolDef(def NeutralToolDefinition) NeutralToolDefinition {
+func cloneToolDef(def codec.NeutralToolDefinition) codec.NeutralToolDefinition {
 	def.Parameters = def.Parameters.Clone()
 	return def
 }
 
-func hasUnsupportedStabilityTools(tools []NeutralToolDefinition) bool {
+func hasUnsupportedStabilityTools(tools []codec.NeutralToolDefinition) bool {
 	for _, t := range tools {
-		if t.Kind != "" && t.Kind != NeutralToolFunction {
+		if t.Kind != "" && t.Kind != codec.NeutralToolFunction {
 			return true
 		}
 	}
 	return false
 }
 
-func hasPlanModeTools(tools []NeutralToolDefinition) bool {
+func hasPlanModeTools(tools []codec.NeutralToolDefinition) bool {
 	for _, t := range tools {
 		if t.Name == "enter_plan_mode" || t.Name == "exit_plan_mode" {
 			return true
 		}
 	}
 	return false
-}
-
-func resolveAllowedToolNames(tools []NeutralToolDefinition, choice *NeutralToolChoice) ([]string, map[string]struct{}) {
-	if choice != nil && choice.Mode == NeutralToolChoiceNone {
-		return nil, map[string]struct{}{}
-	}
-	var allowedFilter map[string]struct{}
-	if choice != nil && choice.AllowedNames != nil {
-		allowedFilter = make(map[string]struct{}, len(choice.AllowedNames))
-		for _, name := range choice.AllowedNames {
-			allowedFilter[name] = struct{}{}
-		}
-	}
-	var names []string
-	set := make(map[string]struct{}, len(tools))
-	for _, tool := range tools {
-		if choice != nil && choice.Mode == NeutralToolChoiceTool && tool.Name != choice.ToolName {
-			continue
-		}
-		if allowedFilter != nil {
-			if _, ok := allowedFilter[tool.Name]; !ok {
-				continue
-			}
-		}
-		if _, dup := set[tool.Name]; dup {
-			continue
-		}
-		set[tool.Name] = struct{}{}
-		names = append(names, tool.Name)
-	}
-	return names, set
 }
 
 // DigestShortHex 生成确定性短十六进制摘要（用于 prompt_cache_key 与会话亲和头）。

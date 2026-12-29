@@ -84,6 +84,7 @@ type ConvertStreamHooks struct {
 	GeminiJSONOnly     bool
 	OnChunk            func(tokens int, isFirst bool)
 	OnPayloadBytes     func(payload []byte)
+	OnVerifiedPayload  func(payload []byte)
 	OnDoneMarker       func()
 	OnTruncatedTail    func()
 	OnModel            []func(string)
@@ -239,13 +240,20 @@ func (c *conversionStream) consume(readRes sseEventReadResult) (bool, error) {
 	}
 
 	payloadBytes := NormalizeUpstreamEvent(c.providerProtocol, event, payload)
-	if c.hooks.OnPayloadBytes != nil {
-		c.hooks.OnPayloadBytes(payloadBytes)
-	}
 	chunks, decodeErr := c.decoder.Decode(payloadBytes)
 	if decodeErr != nil {
+		if c.hooks.OnVerifiedPayload != nil {
+			c.hooks.OnPayloadBytes(payloadBytes)
+		} else if c.hooks.OnPayloadBytes != nil {
+			c.hooks.OnPayloadBytes(payloadBytes)
+		}
 		_, failErr := c.failStream(model.ErrorSourceUpstreamProtocol, decodeErr)
 		return true, failErr
+	}
+	if c.hooks.OnVerifiedPayload != nil {
+		c.hooks.OnVerifiedPayload(payloadBytes)
+	} else if c.hooks.OnPayloadBytes != nil {
+		c.hooks.OnPayloadBytes(payloadBytes)
 	}
 	if len(chunks) > 0 {
 		c.decodedEvents++
@@ -371,13 +379,15 @@ func (c *conversionStream) validateDelivery() error {
 
 func (c *conversionStream) flushDraft() error {
 	c.flush = pendingFlush{}
-	for _, chunk := range c.draft {
+	draft := c.draft
+	c.draft = nil
+	c.draftBytes = 0
+	for _, chunk := range draft {
 		c.observeOutput(chunk)
 		if err := c.writeEncoded(c.encoder.Encode(chunk)); err != nil {
 			return err
 		}
 	}
-	c.draft = nil
 	return nil
 }
 

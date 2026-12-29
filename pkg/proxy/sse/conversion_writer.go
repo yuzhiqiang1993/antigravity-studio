@@ -72,6 +72,7 @@ func (c *conversionStream) writeEncoded(frames []string) error {
 	}
 	if failure != nil {
 		c.metrics.ResponseError = true
+		CloseReaderIfCloser(c.body)
 		return codec.NewConversionFailure(model.ErrorSourceStudioAdapter, failure)
 	}
 	return nil

@@ -247,6 +247,11 @@ func openAIChatToolChoice(choice *NeutralToolChoice) json.RawMessage {
 	return nil
 }
 
+// ApplyHistoryUpdatesAt 按消息下标边界触发历史系统提示或工具可用性增量更新。
+func ApplyHistoryUpdatesAt(next int, updates []NeutralHistoryUpdate, boundary int, emit func(string)) int {
+	return applyHistoryUpdatesAt(next, updates, boundary, emit)
+}
+
 func applyHistoryUpdatesAt(next int, updates []NeutralHistoryUpdate, boundary int, emit func(string)) int {
 	for next < len(updates) && updates[next].AfterIndex <= boundary {
 		// 连续工具结果期间跳过的边界在本次一起补发。

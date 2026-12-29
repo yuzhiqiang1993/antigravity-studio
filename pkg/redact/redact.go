@@ -73,7 +73,18 @@ func TextWithMarker(raw, marker string) string {
 	return fragmentPattern.ReplaceAllStringFunc(out, func(match string) string {
 		// 保留 "1//" 前置分隔符（非单词边界捕获的首字符）。
 		if len(match) > 3 && match[1:4] == "1//" && !isAlphaNumSlash(match[0]) {
-			return match[:1] + marker
+			return match[:1] + "1//" + marker
+		}
+		lower := strings.ToLower(match)
+		for _, prefix := range []string{"bearer ", "bearer\t", "basic ", "basic\t"} {
+			if strings.HasPrefix(lower, prefix) {
+				return match[:len(prefix)-1] + " " + marker
+			}
+		}
+		for _, tokenPrefix := range []string{"sk-", "AIza", "ya29.", "1//", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"} {
+			if strings.HasPrefix(match, tokenPrefix) {
+				return tokenPrefix + marker
+			}
 		}
 		return marker
 	})

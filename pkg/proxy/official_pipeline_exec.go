@@ -387,9 +387,9 @@ func (p *officialPipeline) handlePayloadSanitizeRetry(attempt int, resp *http.Re
 		return false
 	}
 	// 上游返回 413（或 400 请求体超限）时，被动剥离早期历史轮次的内联媒体并原地重试一次。
-	if !p.inlineMediaStripped && requestctx.IsPayloadTooLargeResponse(resp) {
-		p.inlineMediaStripped = true
-		if strippedBody, strippedCount := requestctx.TryStripHistoricalInlineMedia(p.bodyBytes); strippedCount > 0 {
+	if !p.inlineMediaStripped {
+		if strippedBody, strippedCount := tryStripMediaOnTooLarge(resp, p.bodyBytes); strippedCount > 0 {
+			p.inlineMediaStripped = true
 			p.finalAttempt.Cancel()
 			if p.acquireInPlaceRetry() {
 				p.markRetryingAction()
@@ -399,12 +399,14 @@ func (p *officialPipeline) handlePayloadSanitizeRetry(attempt int, resp *http.Re
 				p.rawBodyBytes = strippedBody
 				return true
 			}
+		} else if requestctx.IsPayloadTooLargeResponse(resp) {
+			p.inlineMediaStripped = true
 		}
 	}
 	// 上游返回 400 Invalid thought signature 时，被动清洗异源历史思考签名并原地重试一次。
-	if !p.thoughtSigSanitized && isInvalidThoughtSignatureResponse(resp) {
-		p.thoughtSigSanitized = true
-		if sanitizedBody, sanitizedCount := p.server.thoughtSignatures.SanitizeOnError(p.sess.SessionID, p.thoughtScopeKey, p.bodyBytes); sanitizedCount > 0 {
+	if !p.thoughtSigSanitized {
+		if sanitizedBody, sanitizedCount := p.server.trySanitizeThoughtSignatureOn400(resp, p.sess.SessionID, p.thoughtScopeKey, p.bodyBytes); sanitizedCount > 0 {
+			p.thoughtSigSanitized = true
 			p.finalAttempt.Cancel()
 			if p.acquireInPlaceRetry() {
 				p.markRetryingAction()
@@ -412,6 +414,8 @@ func (p *officialPipeline) handlePayloadSanitizeRetry(attempt int, resp *http.Re
 				p.bodyBytes = sanitizedBody
 				return true
 			}
+		} else if isInvalidThoughtSignatureResponse(resp) {
+			p.thoughtSigSanitized = true
 		}
 	}
 	return false
