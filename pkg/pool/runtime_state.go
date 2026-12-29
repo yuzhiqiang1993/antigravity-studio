@@ -168,7 +168,6 @@ func (s *StickySessionAccountSelector) importPersistedBindings(bindings []Persis
 		}
 		elem := s.lruList.PushFront(item)
 		s.evictMap[b.Key] = elem
-		s.addBindingCountLocked(family, b.AccountID)
 	}
 }
 

@@ -326,8 +326,11 @@ func TestAccountSelectors_CoreStrategies(t *testing.T) {
 			ModelID:   "gemini-2.5-pro",
 			SessionID: "parent-session/child-session",
 		})
-		if err != nil || slashChild.SelectedAccount == nil || slashChild.SelectedAccount.ID == slashParent.SelectedAccount.ID {
+		if err != nil || slashChild.SelectedAccount == nil || slashChild.ReasonCode != model.ReasonStickyBoundNew {
 			t.Fatalf("default resolver unexpectedly parsed slash child: child=%+v parent=%+v err=%v", slashChild, slashParent, err)
+		}
+		if bound, ok := slashSelector.GetBoundAccount("parent-session/child-session", "gemini"); !ok || bound != slashChild.SelectedAccount.ID {
+			t.Fatal("slash child did not create its own binding")
 		}
 
 		accountStore, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))

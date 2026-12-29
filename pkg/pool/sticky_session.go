@@ -30,7 +30,6 @@ type StickySessionAccountSelector struct {
 	mu                    sync.Mutex
 	evictMap              map[string]*list.Element
 	lruList               *list.List
-	bindingCounts         map[string]map[string]int // family -> accountID -> count
 	capacity              int
 	thresholdPercent      int
 	parentSessionResolver func(string) string
@@ -40,7 +39,6 @@ func NewStickySessionAccountSelector() *StickySessionAccountSelector {
 	return &StickySessionAccountSelector{
 		evictMap:              make(map[string]*list.Element),
 		lruList:               list.New(),
-		bindingCounts:         make(map[string]map[string]int),
 		capacity:              StickySessionMaxCapacity,
 		thresholdPercent:      model.DefaultCandidateMinPercent,
 		parentSessionResolver: model.ParseParentSessionID,
@@ -67,38 +65,6 @@ func (s *StickySessionAccountSelector) makeKey(sessionID, family string) string 
 	return sessionID + ":" + s.normalizeFamily(family)
 }
 
-func (s *StickySessionAccountSelector) addBindingCountLocked(family, accountID string) {
-	if accountID == "" {
-		return
-	}
-	family = s.normalizeFamily(family)
-	if s.bindingCounts == nil {
-		s.bindingCounts = make(map[string]map[string]int)
-	}
-	groupCounts := s.bindingCounts[family]
-	if groupCounts == nil {
-		groupCounts = make(map[string]int)
-		s.bindingCounts[family] = groupCounts
-	}
-	groupCounts[accountID]++
-}
-
-func (s *StickySessionAccountSelector) subBindingCountLocked(family, accountID string) {
-	if accountID == "" || s.bindingCounts == nil {
-		return
-	}
-	family = s.normalizeFamily(family)
-	groupCounts := s.bindingCounts[family]
-	if groupCounts == nil {
-		return
-	}
-	if next := groupCounts[accountID] - 1; next > 0 {
-		groupCounts[accountID] = next
-	} else {
-		delete(groupCounts, accountID)
-	}
-}
-
 func (s *StickySessionAccountSelector) removeElementLocked(elem *list.Element) {
 	if elem == nil {
 		return
@@ -106,7 +72,6 @@ func (s *StickySessionAccountSelector) removeElementLocked(elem *list.Element) {
 	s.lruList.Remove(elem)
 	if item, ok := elem.Value.(*lruItem); ok && item != nil {
 		delete(s.evictMap, item.key)
-		s.subBindingCountLocked(item.family, item.accountID)
 	}
 }
 
@@ -129,10 +94,6 @@ func (s *StickySessionAccountSelector) bindSessionLocked(sessionID, family, acco
 	if elem, ok := s.evictMap[key]; ok {
 		s.lruList.MoveToFront(elem)
 		item := elem.Value.(*lruItem)
-		if item.accountID != accountID || item.family != family {
-			s.subBindingCountLocked(item.family, item.accountID)
-			s.addBindingCountLocked(family, accountID)
-		}
 		item.family = family
 		item.accountID = accountID
 		item.updatedAt = now
@@ -155,7 +116,6 @@ func (s *StickySessionAccountSelector) bindSessionLocked(sessionID, family, acco
 	}
 	elem := s.lruList.PushFront(item)
 	s.evictMap[key] = elem
-	s.addBindingCountLocked(family, accountID)
 }
 
 // GetBoundAccount 获取指定 sessionID 绑定的账号 ID
@@ -188,7 +148,6 @@ func (s *StickySessionAccountSelector) Clear() {
 	defer s.mu.Unlock()
 	s.evictMap = make(map[string]*list.Element)
 	s.lruList.Init()
-	s.bindingCounts = make(map[string]map[string]int)
 }
 
 // CurrentBindings 返回当前全部活跃会话绑定
@@ -256,14 +215,6 @@ func (s *StickySessionAccountSelector) InvalidateAccountFamily(accountID, family
 	for _, elem := range toRemove {
 		s.removeElementLocked(elem)
 	}
-}
-
-// countBindingsLocked 直接返回增量维护的模型族绑定计数表，避免持锁遍历 1000 节点链表。
-func (s *StickySessionAccountSelector) countBindingsLocked(group string) map[string]int {
-	if s.bindingCounts == nil {
-		return nil
-	}
-	return s.bindingCounts[s.normalizeFamily(group)]
 }
 
 func (s *StickySessionAccountSelector) resolveParentSessionID(sessionID string) string {
@@ -399,20 +350,8 @@ func (s *StickySessionAccountSelector) allocateStickyBindingLocked(
 	host *model.AccountInfo,
 	preserve bool,
 ) *model.AccountSelectionDecision {
-	// 全新绑定：独占优先（counts == 0）与最少绑定平滑分摊，直接从已排序列表中取首个最小负载账号
-	counts := s.countBindingsLocked(family)
-	minCount := int(^uint(0) >> 1)
-	var chosen model.AccountInfo
-	for _, acc := range sorted {
-		cnt := counts[acc.ID]
-		if cnt < minCount {
-			minCount = cnt
-			chosen = acc
-			if minCount == 0 {
-				break
-			}
-		}
-	}
+	// 新会话按效用排序选号，长期保留的历史绑定不代表当前负载。
+	chosen := sorted[0]
 
 	if effectiveSessionID != "" && !preserve {
 		s.bindSessionLocked(effectiveSessionID, family, chosen.ID)
