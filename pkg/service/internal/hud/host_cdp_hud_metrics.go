@@ -54,7 +54,7 @@ func buildMetrics(s *Deps, ctx context.Context, hostType model.HostType, convers
 	if push && hostDirect {
 		return nil
 	}
-	base, sessionAgg := resolveCommittedComposerHUDMetrics(s, ctx, hostType, convID, style, domLimit, inFlight != nil && !inFlight.IsRetiring, hostDirect, lang)
+	base, sessionAgg := resolveCommittedComposerHUDMetrics(s, ctx, hostType, convID, style, domLimit, inFlight, hostDirect, lang)
 	subagents, inFlightSubTokens := collectHUDSubagentsSummary(s, ctx, convID, nowMs, lang, activeSessions)
 	subagentOverlayApplied := false
 	if inFlight == nil && !hostDirect {
@@ -215,14 +215,17 @@ func resolveCommittedComposerHUDMetrics(
 	convID string,
 	style model.PromptOptimizeStyle,
 	domLimit int64,
-	skipSlowRPC bool,
+	inFlight *model.ActiveSessionNodeState,
 	hostDirect bool,
 	lang string,
 ) (*model.ComposerHUDMetrics, hudSessionAggregates) {
 	// 1. 查询 L1（Gateway activity_logs）与本地 L2b（conversations/<id>.db）头部时间戳，防止在切换直连或停用网关后仍返回过期缓存。
 	l1Metrics, l1Agg, l1HasUsage := QueryGatewaySession(s, ctx, convID, style, domLimit, lang)
-	dbDetail, dbOK := s.sessionDetail(convID, skipSlowRPC && !hostDirect && l1Metrics != nil && l1HasUsage)
-	l1Stale := isHUDGatewaySnapshotStale(l1Metrics, dbDetail, dbOK, hostDirect)
+	active := inFlight != nil && !inFlight.IsRetiring
+	dbDetail, dbOK := s.sessionDetail(convID, active && !hostDirect && l1Metrics != nil && l1HasUsage)
+	// 网关已确认本轮仍在执行本地任务。任务写库也会更新文件时间，不能据此切回上一轮模型。
+	localStep := active && model.IsLocalExecutionActionKind(inFlight.ActionKind)
+	l1Stale := !localStep && isHUDGatewaySnapshotStale(l1Metrics, dbDetail, dbOK, hostDirect)
 
 	dbSteps := 0
 	if dbOK {
@@ -238,13 +241,17 @@ func resolveCommittedComposerHUDMetrics(
 
 	gatewayReady := l1Metrics != nil && l1HasUsage && !l1Stale
 	// 2. 查询 L2a（宿主语言服务 ConnectRPC GetCascadeTrajectoryGeneratorMetadata）。
-	if !skipSlowRPC && (hostDirect || !gatewayReady) {
+	if !active && (hostDirect || !gatewayReady) {
 		if l2aMetrics := queryHUDCascadeRPCSnapshot(s, ctx, hostType, convID, style, domLimit, lang); l2aMetrics != nil {
 			return mergeCascadeHUDMetrics(l1Metrics, l2aMetrics, l1HasUsage, l1Stale, l1Agg, dbDetail, dbOK, dbSteps, hostDirect), l1Agg
 		}
 	}
 
 	if gatewayReady {
+		if localStep && l1Metrics.Context == nil && inFlight.ContextTokens > 0 {
+			modelID := model.FirstNonEmptyTrimmed(inFlight.RuntimeModelID, inFlight.RequestedModelID)
+			l1Metrics.Context = inFlightHUDContext(s, l1Metrics, inFlight, false, modelID, l1Metrics.SourceLabel, domLimit)
+		}
 		if l1Metrics.Context != nil && dbOK && (dbDetail.StepCount > 0 || l1Metrics.Context.StepsCount == 0) {
 			l1Metrics.Context.StepsCount = dbSteps
 		}

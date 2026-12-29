@@ -133,7 +133,7 @@ func TestBackgroundTaskOverviewHUDTrayAndIsolation(t *testing.T) {
 		) VALUES
 			('bg-proxy-1', ?, 'POST', '/v1/generateContent', 200, ?, 'MODEL_PLACEHOLDER_M403',
 			 '{"requested_model_id":"MODEL_PLACEHOLDER_M403","response_model_id":"claude-sonnet-4-6"}',
-			 1, ?, 0, 'acc-bg-1', 'bg@example.com', 'Antigravity App', 1800, 260),
+			 1, ?, 0, 'acc-bg-1', 'bg@example.com', 'Antigravity App', 0, 260),
 			('bg-bypass-1', ?, 'POST', '/v1/generateContent', 200, ?, 'gemini-3-pro', NULL, 1, ?, 0, 'acc-bg-1', 'bg@example.com', 'Antigravity App', 1200, 180)
 	`, proxyTurnMs, proxyDurMs, proxyConv, proxyTurnMs, proxyDurMs, bypassConv); err != nil {
 		t.Fatalf("insert activity logs: %v", err)
@@ -187,6 +187,11 @@ func TestBackgroundTaskOverviewHUDTrayAndIsolation(t *testing.T) {
 	proxyDBPath := filepath.Join(runtimeDir, "conversations", proxyConv+".db")
 	proxyDB := createTestBgConversationDB(t, proxyDBPath)
 	defer proxyDB.Close()
+	// 后台任务仍在写库，但 gen_metadata 只记到了上一轮 Gemini。
+	if _, err := proxyDB.Exec("INSERT INTO gen_metadata (idx, data) VALUES (1, ?)",
+		encodeTestGenMetadataBlob("gemini-3-pro", 150, 0, 0, 0, 0)); err != nil {
+		t.Fatal(err)
+	}
 	meta1, td1 := buildTestBgTaskStepPayloads("run_command", proxyTurnMs+500, proxyTurnMs+1500, proxyConv+"/task-3", log1, "task build", false, "Build macOS package")
 	if _, err := proxyDB.Exec(
 		`INSERT INTO steps (idx, step_type, status, metadata, task_details) VALUES (1, 14, 3, ?, NULL), (2, 15, 3, NULL, NULL), (3, 132, 2, ?, ?), (4, 15, 3, NULL, NULL)`,
@@ -268,6 +273,12 @@ func TestBackgroundTaskOverviewHUDTrayAndIsolation(t *testing.T) {
 	}
 	if mProxy.Quota == nil || mProxy.Quota.ActiveFamily != "claude" || mProxy.PoolQuota == nil || mProxy.PoolQuota.ActiveFamily != "claude" {
 		t.Errorf("expected Claude in both quota views, got account=%+v pool=%+v", mProxy.Quota, mProxy.PoolQuota)
+	}
+	if node.ModelName != "claude-sonnet-4-6" || mProxy.Routing == nil || mProxy.Routing.ResponseModelID != node.ModelName ||
+		mProxy.Performance.ModelID != "MODEL_PLACEHOLDER_M403" || mProxy.Context == nil || mProxy.Context.ModelID != mProxy.Performance.ModelID ||
+		node.ContextTokens != 150 || mProxy.Context.UsedTokens != node.ContextTokens {
+		t.Errorf("expected current gateway model and 150 context tokens, got node=%q performance=%q routing=%+v context=%+v",
+			node.ModelName, mProxy.Performance.ModelID, mProxy.Routing, mProxy.Context)
 	}
 
 	// HUD 直连新会话（空 L1/L2b 历史）仍展示后台任务芯片，且 SourceKind != "empty"
