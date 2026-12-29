@@ -1,4 +1,4 @@
-package kit
+package wallpaper
 
 import (
 	"cmp"
@@ -464,12 +464,12 @@ func (a *wallLoop) at(seconds float64) (ui.Matrix, float32) {
 	return m, a.sample(float32(phase), a.alpha)[opacityChannel]
 }
 
-// WallpaperPose 只输出变换和不透明度，不执行样式或脚本。
-type WallpaperPose func(seconds float64) (ui.Matrix, float32)
+// Pose 只输出变换和不透明度，不执行样式或脚本。
+type Pose func(seconds float64) (ui.Matrix, float32)
 
 // PreviewPoses 只供工坊和封面合成器使用。比主窗口允许更多数值关键帧，
 // 忽略无法处理的样式规则，保留这些图层的静态绘制。
-func PreviewPoses(raw string) func(classes, style string) (WallpaperPose, bool) {
+func PreviewPoses(raw string) func(classes, style string) (Pose, bool) {
 	css := &wallStyles{classes: map[string]string{}, frames: map[string]wallFrames{}, preview: true}
 	for raw = strings.TrimSpace(raw); raw != "" && len(css.classes)+len(css.frames) < 1024; {
 		if strings.HasPrefix(raw, "/*") {
@@ -510,7 +510,7 @@ func PreviewPoses(raw string) func(classes, style string) (WallpaperPose, bool) 
 		}
 		raw = strings.TrimSpace(raw[len(block[0]):])
 	}
-	return func(classes, style string) (WallpaperPose, bool) {
+	return func(classes, style string) (Pose, bool) {
 		a := css.loop(classes, style)
 		if a == nil {
 			return nil, false

@@ -10,6 +10,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/wallpaper"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	_ "golang.org/x/image/webp"
 )
@@ -31,12 +32,12 @@ type themeChoice struct {
 
 type themeArtwork struct {
 	variant model.ThemeVariant
-	wall    wallpaper
+	wall    themeWallpaper
 }
 
-type wallpaper struct {
+type themeWallpaper struct {
 	image  ui.ImageSource
-	motion *WallpaperMotion
+	motion *wallpaper.Motion
 }
 
 type themeDetails struct {
@@ -101,11 +102,11 @@ func windowTheme(p *Page, cfg func() model.AppConfig, load func(string) model.Ac
 	p.On("config_updated", revision.Notify)
 	p.On("themes_updated", func() { revision.Set(revision.Peek() + 1) })
 	choice := ui.NewMemo(func() themeChoice { return readThemeChoice(cfg(), revision.Get()) })
-	picture := ui.NewSignal(wallpaper{})
+	picture := ui.NewSignal(themeWallpaper{})
 	opacity := ui.NewSignal(1.0)
 	layer := s.Of(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
 		s.Opacity(func() float64 { return cmp.Or(choice.Get().opacity, opacity.Get()) }))
-	ui.DynamicOn(picture.Get, func(w wallpaper) {
+	ui.DynamicOn(picture.Get, func(w themeWallpaper) {
 		if w.motion != nil {
 			w.motion.View(ui.Cover).Style(layer)
 		} else if w.image != nil {
@@ -117,13 +118,13 @@ func windowTheme(p *Page, cfg func() model.AppConfig, load func(string) model.Ac
 	var active *themeArtwork
 	apply := func() {
 		if active == nil {
-			picture.Set(wallpaper{})
+			picture.Set(themeWallpaper{})
 			ApplyTheme(model.AppConfig{ThemeMode: current.mode, ThemePalette: current.palette, ReduceMotion: current.reduce})
 			return
 		}
 		current.applyExternal(c, active.variant)
 		if current.preferences.ReduceTransparency || !current.request.wallpaper {
-			picture.Set(wallpaper{})
+			picture.Set(themeWallpaper{})
 			return
 		}
 		opacity.Set(cmp.Or(active.variant.WallpaperOpacity, 1.0))
@@ -152,7 +153,7 @@ func windowTheme(p *Page, cfg func() model.AppConfig, load func(string) model.Ac
 		req := next.request
 		// 关闭壁纸只需释放已解码的图像。切换壁纸或刷新同名主题时保留当前配色。
 		if !req.wallpaper && active != nil && p.reads["window-theme"] == nil {
-			active.wall = wallpaper{}
+			active.wall = themeWallpaper{}
 			previous.wallpaper = false
 		}
 		identity := previous
@@ -415,13 +416,13 @@ func readable(color s.Color, target float64, dark bool, surfaces ...s.Color) s.C
 	return best
 }
 
-func loadWallpaper(w *model.ActiveThemeWallpaper, dark bool) wallpaper {
-	if w.MimeType == "image/svg+xml" && len(w.DataURL) <= base64.StdEncoding.EncodedLen(maxMotionBytes)+32 {
-		if motion := ParseWallpaperMotion(wallpaperBytes(w), 1600, w.Rendering == "pixelated"); motion != nil {
-			return wallpaper{motion: motion}
+func loadWallpaper(w *model.ActiveThemeWallpaper, dark bool) themeWallpaper {
+	if w.MimeType == "image/svg+xml" && len(w.DataURL) <= base64.StdEncoding.EncodedLen(wallpaper.MaxMotionBytes)+32 {
+		if motion := wallpaper.ParseMotion(wallpaperBytes(w), 1600, w.Rendering == "pixelated"); motion != nil {
+			return themeWallpaper{motion: motion}
 		}
 	}
-	return wallpaper{image: decodeWallpaper(w, dark)}
+	return themeWallpaper{image: decodeWallpaper(w, dark)}
 }
 
 // 只接收 GetActiveTheme 经 ValidateWallpaperFile 校验的内联资源，绝不从路径或 URL 加载。

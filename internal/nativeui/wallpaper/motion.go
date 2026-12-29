@@ -1,4 +1,5 @@
-package kit
+// Package wallpaper 解析和绘制主窗口壁纸与主题预览共用的动画图层。
+package wallpaper
 
 import (
 	"bytes"
@@ -17,8 +18,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// WallpaperMotion 保存一次性离屏解析和裁剪后的有序图层。每个视图独立计时，不保留源 XML 或历史帧。
-type WallpaperMotion struct {
+// Motion 保存一次性离屏解析和裁剪后的有序图层。每个视图独立计时，不保留源 XML 或历史帧。
+type Motion struct {
 	width, height float32
 	textWidth     float32
 	layers        []wallLayer
@@ -28,12 +29,13 @@ type wallLayer struct {
 	image *ui.Bitmap
 	box   ui.Rect
 	loop  *wallLoop
-	pose  WallpaperPose
+	pose  Pose
 	frame func(float64) ui.Rect
 }
 
 const (
-	maxMotionBytes = 32 << 10
+	// MaxMotionBytes 限制主窗口解析的动态 SVG 大小。超限时仍可静态展示。
+	MaxMotionBytes = 32 << 10
 	maxWallLayers  = 24
 )
 
@@ -118,7 +120,7 @@ func (doc *wallSource) element(tag xml.StartElement) *wallNode {
 }
 
 func readWallSource(raw []byte) *wallSource {
-	if len(raw) > maxMotionBytes || !bytes.Contains(raw, []byte("@keyframes")) || !utf8.Valid(raw) {
+	if len(raw) > MaxMotionBytes || !bytes.Contains(raw, []byte("@keyframes")) || !utf8.Valid(raw) {
 		return nil
 	}
 	doc := &wallSource{raw: string(raw)}
@@ -239,8 +241,8 @@ func (doc *wallSource) parts(css *wallStyles) []wallPart {
 	return parts
 }
 
-// ParseWallpaperMotion 仅处理经主题服务安全校验的 SVG。在工作线程调用，返回 nil 时按原静态图显示。
-func ParseWallpaperMotion(raw []byte, maxSide int, pixel bool) *WallpaperMotion {
+// ParseMotion 仅处理经主题服务安全校验的 SVG。在工作线程调用，返回 nil 时按原静态图显示。
+func ParseMotion(raw []byte, maxSide int, pixel bool) *Motion {
 	doc := readWallSource(raw)
 	if doc == nil || maxSide < 16 {
 		return nil
@@ -264,10 +266,10 @@ func ParseWallpaperMotion(raw []byte, maxSide int, pixel bool) *WallpaperMotion 
 	width, height := max(1, int(float64(w)*scale)), max(1, int(float64(h)*scale))
 	budget := min(8<<20, 2*maxSide*maxSide)
 	prefix := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="%g %g %g %g" preserveAspectRatio="none">`, -w/16, -h/16, w*1.125, h*1.125) + doc.defs
-	result := &WallpaperMotion{width: w, height: h}
+	result := &Motion{width: w, height: h}
 	moving := false
 	for _, part := range parts {
-		if len(part.body)+len(prefix) > 2*maxMotionBytes {
+		if len(part.body)+len(prefix) > 2*MaxMotionBytes {
 			return nil
 		}
 		svg, err := ui.ParseSVG([]byte(prefix + part.body + "</svg>"))
@@ -320,16 +322,16 @@ func wallBounds(img *image.RGBA) image.Rectangle {
 }
 
 // View 在可见区域按 20 帧请求重绘。隐藏、降低动效或卸载时停止续帧，不创建后台计时器。
-func (m *WallpaperMotion) View(fit ui.Fit) ui.Element {
+func (m *Motion) View(fit ui.Fit) ui.Element {
 	return m.view(fit, 20, .5)
 }
 
 // CoverView 与静态封面一样顶端对齐，缩略图使用较低的刷新率。
-func (m *WallpaperMotion) CoverView() ui.Element {
+func (m *Motion) CoverView() ui.Element {
 	return m.view(ui.Cover, 12, 0)
 }
 
-func (m *WallpaperMotion) view(fit ui.Fit, fps, alignY float32) ui.Element {
+func (m *Motion) view(fit ui.Fit, fps, alignY float32) ui.Element {
 	c := ui.Current()
 	hidden := c.WindowHidden()
 	box := ui.Box().IgnoreInput(true).AccessHidden(true)
@@ -354,7 +356,7 @@ func (m *WallpaperMotion) view(fit ui.Fit, fps, alignY float32) ui.Element {
 	})
 }
 
-func (m *WallpaperMotion) draw(p *ui.Painter, r ui.Rect, fit ui.Fit, seconds float64, alignY float32) {
+func (m *Motion) draw(p *ui.Painter, r ui.Rect, fit ui.Fit, seconds float64, alignY float32) {
 	if r.W <= 0 || r.H <= 0 {
 		return
 	}
@@ -398,18 +400,18 @@ func (m *WallpaperMotion) draw(p *ui.Painter, r ui.Rect, fit ui.Fit, seconds flo
 	})
 }
 
-// NewWallpaperMotion 以 SVG 的坐标系装配已在后台合成的图层。
-func NewWallpaperMotion(width, height float32) *WallpaperMotion {
-	return &WallpaperMotion{width: width, height: height}
+// NewMotion 以 SVG 的坐标系装配已在后台合成的图层。
+func NewMotion(width, height float32) *Motion {
+	return &Motion{width: width, height: height}
 }
 
 // AddSprite 复用整张精灵图，裁剪框内的位移只切换源帧，外层变换移动整个精灵。
-func (m *WallpaperMotion) AddSprite(sheet *ui.Bitmap, box ui.Rect, pose WallpaperPose, frame func(float64) ui.Rect) {
+func (m *Motion) AddSprite(sheet *ui.Bitmap, box ui.Rect, pose Pose, frame func(float64) ui.Rect) {
 	m.layers = append(m.layers, wallLayer{image: sheet, box: box, pose: pose, frame: frame})
 }
 
 // AddLayer 裁去透明边界，返回常驻像素数供调用方控制整张预览的开销。
-func (m *WallpaperMotion) AddLayer(img *image.RGBA, pixel bool, pose WallpaperPose, hasText bool) int {
+func (m *Motion) AddLayer(img *image.RGBA, pixel bool, pose Pose, hasText bool) int {
 	b := wallBounds(img)
 	if b.Empty() {
 		return 0

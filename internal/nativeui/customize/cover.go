@@ -9,8 +9,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/svgraster"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/wallpaper"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -18,7 +18,7 @@ import (
 type coverJob struct {
 	card                 card
 	pic                  *ui.Signal[ui.ImageSource]
-	motion               *ui.Signal[*kit.WallpaperMotion]
+	motion               *ui.Signal[*wallpaper.Motion]
 	data                 string
 	started, triedMotion bool
 }
@@ -48,7 +48,7 @@ func (g *gallery) thumbnail(c card) *coverJob {
 			}
 		}
 	}
-	job := &coverJob{card: c, pic: ui.NewSignal[ui.ImageSource](nil), motion: ui.NewSignal[*kit.WallpaperMotion](nil)}
+	job := &coverJob{card: c, pic: ui.NewSignal[ui.ImageSource](nil), motion: ui.NewSignal[*wallpaper.Motion](nil)}
 	g.covers[key] = job
 	return job
 }
@@ -85,7 +85,7 @@ func (g *gallery) showCover(box ui.Element, job *coverJob) {
 		job.triedMotion = true
 		data, pixel := job.data, job.card.CoverRendering == "pixelated"
 		job.data = ""
-		var motion *kit.WallpaperMotion
+		var motion *wallpaper.Motion
 		g.Load("cover-motion/"+job.card.coverKey(), func() error {
 			_, raw := imageData(data)
 			motion = svgraster.PreviewMotion(raw, 480, pixel)

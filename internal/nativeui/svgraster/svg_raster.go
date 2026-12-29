@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/wallpaper"
 )
 
 const (
@@ -23,7 +23,7 @@ const (
 type svgStackFrame struct {
 	name      string
 	id        string
-	pose      kit.WallpaperPose
+	pose      wallpaper.Pose
 	clips     bool
 	ctm       aff2d
 	vw, vh    float64
@@ -141,7 +141,7 @@ func parseSVGRasterScene(raw []byte, pixel, animate bool) svgParseResult {
 	res.motion = hints
 	var motion motionParser
 	if animate {
-		motion.lookup = kit.PreviewPoses(cssBuf)
+		motion.lookup = wallpaper.PreviewPoses(cssBuf)
 	}
 
 	clipBoxes := map[string]rectF{}

@@ -5,13 +5,13 @@ import (
 	"math"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/wallpaper"
 )
 
 // clipPath 或嵌套 <svg> 外侧的动画控制位置和朝向，内侧（含 <image> 自身）的动画在精灵图上切帧。
 // 保留各自的时间轴，不依赖主题 ID、CSS 类名或固定帧尺寸。
 type spriteMotion struct {
-	outer, inner []kit.WallpaperPose
+	outer, inner []wallpaper.Pose
 }
 
 func (p *motionParser) sprite(stack []svgStackFrame, frame svgStackFrame, res *svgParseResult) {
@@ -51,7 +51,7 @@ func (p *motionParser) sprite(stack []svgStackFrame, frame svgStackFrame, res *s
 	res.sprites[frame.startOff] = sprite
 }
 
-func combinePoses(poses []kit.WallpaperPose, seconds float64) (ui.Matrix, float32) {
+func combinePoses(poses []wallpaper.Pose, seconds float64) (ui.Matrix, float32) {
 	transform, opacity := ui.Identity, float32(1)
 	for _, pose := range poses {
 		m, alpha := pose(seconds)
@@ -61,7 +61,7 @@ func combinePoses(poses []kit.WallpaperPose, seconds float64) (ui.Matrix, float3
 	return transform, opacity
 }
 
-func (s spriteMotion) add(motion *kit.WallpaperMotion, op svgRasterOp, img *image.RGBA, viewScaleX, viewScaleY float64) int {
+func (s spriteMotion) add(motion *wallpaper.Motion, op svgRasterOp, img *image.RGBA, viewScaleX, viewScaleY float64) int {
 	if img == nil || op.clip == nil || op.clip.empty() {
 		return 0
 	}

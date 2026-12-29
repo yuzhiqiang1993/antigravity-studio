@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/svgraster"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/wallpaper"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -22,7 +23,7 @@ type artKey struct {
 }
 type artwork struct {
 	source      ui.ImageSource
-	motion      *kit.WallpaperMotion
+	motion      *wallpaper.Motion
 	unsupported []string
 }
 

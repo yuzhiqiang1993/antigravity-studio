@@ -9,32 +9,32 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/wallpaper"
 )
 
 // 预览按文档顺序合成父子变换，裁剪框内的精灵图单独切帧。
 // 在后台一次性分层、裁剪，播放时只变换位图，不逐帧解析 XML 或解码图片。
 type motionGroup struct {
 	svgByteSpan
-	pose kit.WallpaperPose
+	pose wallpaper.Pose
 }
 
 type motionParser struct {
 	stack  []motionParent
 	count  int
-	lookup func(string, string) (kit.WallpaperPose, bool)
+	lookup func(string, string) (wallpaper.Pose, bool)
 }
 
 type motionParent struct {
 	depth int
-	pose  kit.WallpaperPose
+	pose  wallpaper.Pose
 }
 
 func (m aff2d) matrix() ui.Matrix {
 	return ui.Matrix{A: float32(m.a), B: float32(m.b), C: float32(m.c), D: float32(m.d), X: float32(m.e), Y: float32(m.f)}
 }
 
-func (p *motionParser) start(t xml.StartElement, tag []byte, start, depth int, parent aff2d, res *svgParseResult) (kit.WallpaperPose, bool) {
+func (p *motionParser) start(t xml.StartElement, tag []byte, start, depth int, parent aff2d, res *svgParseResult) (wallpaper.Pose, bool) {
 	if t.Name.Local == "use" {
 		if href, ok := svgAttr(t.Attr, "href"); ok && strings.HasPrefix(href, "#") {
 			if res.references == nil {
@@ -127,7 +127,7 @@ func (p svgParseResult) withVectorRefs(buf, raw []byte, keep []svgByteSpan) []by
 	return slices.Insert(buf, p.rootTagEnd, defs...)
 }
 
-func parentPose(parent aff2d, local kit.WallpaperPose) kit.WallpaperPose {
+func parentPose(parent aff2d, local wallpaper.Pose) wallpaper.Pose {
 	inverse, ok := parent.invert()
 	if !ok {
 		return nil
@@ -141,7 +141,7 @@ func parentPose(parent aff2d, local kit.WallpaperPose) kit.WallpaperPose {
 }
 
 // 带负延迟的元素在静态合成时已定位到路径中段，播放时按弧长采样相对位移。
-func offsetPose(class, style string, hints cssMotionHints) kit.WallpaperPose {
+func offsetPose(class, style string, hints cssMotionHints) wallpaper.Pose {
 	path := motionPathData(class, style, hints)
 	if path == "" || len(path) > 4096 {
 		return nil
@@ -162,8 +162,8 @@ func offsetPose(class, style string, hints cssMotionHints) kit.WallpaperPose {
 	}
 }
 
-// PreviewMotion 预处理含 @keyframes 动画的 SVG，将其分层栅格化为可流畅播放的 WallpaperMotion。
-func PreviewMotion(raw []byte, maxSide int, pixel bool) *kit.WallpaperMotion {
+// PreviewMotion 预处理含 @keyframes 动画的 SVG，将其分层栅格化为可播放的动画图层。
+func PreviewMotion(raw []byte, maxSide int, pixel bool) *wallpaper.Motion {
 	if len(raw) > 512<<10 || !bytes.Contains(raw, []byte("@keyframes")) {
 		return nil
 	}
@@ -174,13 +174,13 @@ func PreviewMotion(raw []byte, maxSide int, pixel bool) *kit.WallpaperMotion {
 	}
 	w, h := targetRasterSize(vb.x1, vb.y1, maxSide, parsed.pixelated)
 	matrix := aff2d{a: float64(w) / vb.x1, d: float64(h) / vb.y1}
-	motion := kit.NewWallpaperMotion(float32(vb.x1), float32(vb.y1))
+	motion := wallpaper.NewMotion(float32(vb.x1), float32(vb.y1))
 	cache := decodeRasterLayers(parsed.ops)
 	ops, vecs := parsed.ops, parsed.vectorSpans
 	budget := min(8<<20, 6*maxSide*maxSide)
 	moving := false
 	var dst *image.RGBA
-	flush := func(end int, pose kit.WallpaperPose) {
+	flush := func(end int, pose wallpaper.Pose) {
 		if budget <= 0 {
 			return
 		}
@@ -221,7 +221,7 @@ func PreviewMotion(raw []byte, maxSide int, pixel bool) *kit.WallpaperMotion {
 		moving = moving || pose != nil && area > 0
 		budget -= area
 	}
-	add := func(end int, pose kit.WallpaperPose) {
+	add := func(end int, pose wallpaper.Pose) {
 		for _, op := range ops {
 			if op.start >= end || budget <= 0 {
 				break

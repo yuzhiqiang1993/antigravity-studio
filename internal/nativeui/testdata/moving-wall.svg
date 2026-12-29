@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90">
+<defs><style>
+.dot {animation:rise 2s linear infinite alternate}
+.late {animation-duration:4s; animation-delay:-1s}
+@keyframes rise {0% {transform:translateX(0);opacity:1} 50% {opacity:0.5} 100% {transform:translateX(80px);opacity:1}}
+@media (prefers-reduced-motion: reduce) { .dot { animation: none } }
+</style></defs>
+<rect width="160" height="90" fill="#101010"/>
+<g fill="#fff"><rect class="dot" x="10" y="10" width="18" height="18"/><rect class="dot late" x="10" y="60" width="18" height="18"/></g>
+<rect x="100" y="8" width="10" height="22" fill="#f00"/></svg>
