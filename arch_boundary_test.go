@@ -12,8 +12,7 @@ import (
 	"testing"
 )
 
-// 列出允许直接导入的仓内包。子包独立登记，不继承父包的装配权限。
-// 同包测试和外部测试遵守相同方向，跨层集成用例放在调用方。
+// 生产代码允许直接导入的仓内包。子包独立登记，不继承父包的装配权限。
 var allowedImports = map[string][]string{
 	"scripts/native":                  {"pkg/model"},
 	"scripts/docshots":                {"internal/nativeui", "internal/nativeui/locale", "internal/tray", "pkg/catalog", "pkg/host/ownership", "pkg/model", "pkg/pool", "pkg/proxy", "pkg/service", "pkg/session", "pkg/store"},
@@ -39,7 +38,7 @@ var allowedImports = map[string][]string{
 	"internal/nativeui/settings":      {"internal/nativeui/kit", "pkg/model", "pkg/service"},
 	"internal/nativeui/updates":       {"internal/nativeui/kit", "pkg/model"},
 	"internal/nativeui/usage":         {"internal/nativeui/kit", "pkg/model"},
-	"internal/nativeui/vault":         {"internal/nativeui/kit", "pkg/model", "pkg/service", "pkg/store"},
+	"internal/nativeui/vault":         {"internal/nativeui/kit", "pkg/model", "pkg/service"},
 
 	"pkg/jsonwire":          {},
 	"pkg/privatefs":         {},
@@ -76,22 +75,21 @@ var allowedImports = map[string][]string{
 	"pkg/proxy/byok":        {"pkg/jsonwire", "pkg/model", "pkg/network", "pkg/proxy/codec"},
 	"pkg/proxy/codec":       {"pkg/jsonwire", "pkg/model"},
 	"pkg/proxy/inflight":    {"pkg/model", "pkg/proxy/requestctx"},
-	"pkg/proxy/promptcache": {"pkg/jsonwire", "pkg/model", "pkg/proxy/codec"},
+	"pkg/proxy/promptcache": {"pkg/jsonwire", "pkg/proxy/codec"},
 	"pkg/proxy/requestctx":  {"pkg/jsonwire", "pkg/catalog", "pkg/model", "pkg/store"},
 	"pkg/proxy/sse":         {"pkg/jsonwire", "pkg/model", "pkg/proxy/codec"},
 
 	"pkg/host":            {"pkg/jsonwire", "pkg/limitio", "pkg/host/ownership", "pkg/host/statedb", "pkg/model", "pkg/network", "pkg/session", "pkg/store"},
-	"pkg/host/account":    {"test/itemtable", "pkg/jsonwire", "pkg/auth", "pkg/host", "pkg/host/ownership", "pkg/host/statedb", "pkg/model", "pkg/network", "pkg/store"},
+	"pkg/host/account":    {"pkg/jsonwire", "pkg/auth", "pkg/host", "pkg/host/ownership", "pkg/host/statedb", "pkg/model", "pkg/network", "pkg/store"},
 	"pkg/host/cdp":        {"internal/cdpws", "pkg/host", "pkg/model"},
 	"pkg/host/ownership":  {"pkg/model", "pkg/store"},
 	"pkg/host/sessionrpc": {"pkg/sqliteutil", "pkg/limitio", "pkg/host", "pkg/host/statedb", "pkg/model", "pkg/session", "pkg/store"},
-	"pkg/host/statedb":    {"test/itemtable", "pkg/sqliteutil", "pkg/limitio", "pkg/model", "pkg/session"},
+	"pkg/host/statedb":    {"pkg/sqliteutil", "pkg/limitio", "pkg/model", "pkg/session"},
 
 	"pkg/service": {
 		"pkg/service/internal/desktop",
 		"pkg/service/internal/settings",
 		"pkg/service/internal/netops",
-		"pkg/sqliteutil", // 仅用于测试夹具，生产代码在下方额外检查。
 		"pkg/service/internal/hostops",
 		"pkg/service/internal/accountmgr",
 		"pkg/service/internal/assistance",
@@ -109,11 +107,10 @@ var allowedImports = map[string][]string{
 		"pkg/service/internal/syncmgr",
 		"pkg/service/internal/thememgr",
 		"pkg/service/internal/lifecycle",
-		"pkg/jsonwire",
-		"pkg/auth", "pkg/auxiliary", "pkg/catalog", "pkg/host", "pkg/host/account", "pkg/host/cdp",
+		"pkg/auth", "pkg/catalog", "pkg/host", "pkg/host/account", "pkg/host/cdp",
 		"pkg/host/ownership", "pkg/host/statedb", "pkg/model", "pkg/network",
-		"pkg/network/nodecheck", "pkg/pool", "pkg/proxy", "pkg/proxy/byok", "pkg/proxy/inflight",
-		"pkg/proxy/requestctx", "pkg/quota", "pkg/session", "pkg/store", "pkg/syncvault", "pkg/update", "pkg/usage",
+		"pkg/network/nodecheck", "pkg/pool", "pkg/proxy", "pkg/proxy/inflight",
+		"pkg/proxy/requestctx", "pkg/quota", "pkg/session", "pkg/store", "pkg/syncvault", "pkg/usage",
 		"pkg/service/internal/hostroute", "pkg/service/internal/hud",
 		"pkg/service/internal/sessionstate", "pkg/service/internal/updatemgr",
 	},
@@ -127,7 +124,7 @@ var allowedImports = map[string][]string{
 	"pkg/service/internal/nodechecks":   {"pkg/limitio", "pkg/model", "pkg/network", "pkg/network/nodecheck", "pkg/service/internal/lifecycle", "pkg/store"},
 	"pkg/service/internal/quotas":       {"pkg/model", "pkg/network", "pkg/pool", "pkg/proxy", "pkg/proxy/inflight", "pkg/quota", "pkg/store"},
 	"pkg/service/internal/pricebook":    {"pkg/limitio", "pkg/model", "pkg/network", "pkg/service/internal/lifecycle", "pkg/store"},
-	"pkg/service/internal/sessions":     {"pkg/host", "pkg/host/ownership", "pkg/host/sessionrpc", "pkg/host/statedb", "pkg/jsonwire", "pkg/model", "pkg/proxy", "pkg/service/internal/hud", "pkg/service/internal/lifecycle", "pkg/service/internal/sessionstate", "pkg/session", "pkg/store"},
+	"pkg/service/internal/sessions":     {"pkg/host", "pkg/host/sessionrpc", "pkg/host/statedb", "pkg/model", "pkg/proxy", "pkg/service/internal/hud", "pkg/service/internal/lifecycle", "pkg/service/internal/sessionstate", "pkg/session", "pkg/store"},
 	"pkg/service/internal/controlplane": {"pkg/auth", "pkg/model", "pkg/network", "pkg/redact", "pkg/service/internal/lifecycle", "pkg/store"},
 	"pkg/service/internal/relay":        {"pkg/host/account", "pkg/model", "pkg/pool", "pkg/quota", "pkg/store"},
 	"pkg/service/internal/reports":      {"pkg/model", "pkg/proxy", "pkg/service/internal/lifecycle", "pkg/service/internal/pricebook", "pkg/service/internal/relay", "pkg/service/internal/sessions", "pkg/store", "pkg/store/quotaledger", "pkg/usage"},
@@ -143,7 +140,17 @@ var allowedImports = map[string][]string{
 	"pkg/service/internal/desktop":      {"pkg/auth", "pkg/model", "pkg/proxy", "pkg/store"},
 }
 
-// 跨平台文件不会同时编译，在白名单上检查依赖环，禁止引入反向授权。
+// 同包和外部测试都可以使用生产依赖。只在 _test.go 中导入的包单独登记。
+var testOnlyImports = map[string][]string{
+	"internal/nativeui/vault":       {"pkg/store"},
+	"pkg/host/account":              {"test/itemtable"},
+	"pkg/host/statedb":              {"test/itemtable"},
+	"pkg/proxy/promptcache":         {"pkg/model"},
+	"pkg/service":                   {"pkg/auxiliary", "pkg/jsonwire", "pkg/proxy/byok", "pkg/sqliteutil", "pkg/update"},
+	"pkg/service/internal/sessions": {"pkg/host/ownership", "pkg/jsonwire"},
+}
+
+// 跨平台文件不会同时编译，在两张表上共同检查依赖环，禁止引入反向授权。
 func TestPackageDependenciesAcyclic(t *testing.T) {
 	done := make(map[string]bool)
 	var visit func(string, []string)
@@ -158,7 +165,7 @@ func TestPackageDependenciesAcyclic(t *testing.T) {
 		if !ok {
 			t.Fatalf("unknown package %s, imported by %v", pkg, path)
 		}
-		for _, dep := range deps {
+		for _, dep := range slices.Concat(deps, testOnlyImports[pkg]) {
 			visit(dep, append(path, pkg))
 		}
 		done[pkg] = true
@@ -171,7 +178,8 @@ func TestPackageDependenciesAcyclic(t *testing.T) {
 func TestPackageDependencyBoundaries(t *testing.T) {
 	const module = "github.com/yuzhiqiang1993/antigravity-studio"
 	// 扫描所有平台及测试文件，撤销已不再使用的包间授权。
-	used := make(map[[2]string]bool)
+	production := make(map[[2]string]bool)
+	tests := make(map[[2]string]bool)
 	fset := token.NewFileSet()
 	err := filepath.WalkDir(".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -217,13 +225,23 @@ func TestPackageDependencyBoundaries(t *testing.T) {
 				return err
 			}
 			if target, local := strings.CutPrefix(name, module+"/"); local {
-				if isTest && target == from && strings.HasSuffix(file.Name.Name, "_test") {
+				edge := [2]string{from, target}
+				if isTest {
+					// 测试使用生产依赖，不能替已移除的生产导入保留权限。
+					self := target == from && strings.HasSuffix(file.Name.Name, "_test")
+					if self || slices.Contains(allowed, target) {
+						continue
+					}
+					if !slices.Contains(testOnlyImports[from], target) {
+						t.Errorf("forbidden test dependency: %s imports %s", path, target)
+					}
+					tests[edge] = true
 					continue
 				}
-				used[[2]string{from, target}] = true
+				production[edge] = true
 				fixture := strings.HasPrefix(target, "test/") && !strings.HasPrefix(from, "test/")
 				serviceSQL := strings.HasPrefix(from, "pkg/service") && target == "pkg/sqliteutil"
-				if !slices.Contains(allowed, target) || !isTest && (fixture || serviceSQL) {
+				if !slices.Contains(allowed, target) || fixture || serviceSQL {
 					t.Errorf("forbidden dependency: %s imports %s", path, target)
 				}
 			} else if !isTest {
@@ -239,13 +257,17 @@ func TestPackageDependencyBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for from, targets := range allowedImports {
-		for _, target := range targets {
-			if !used[[2]string{from, target}] {
-				t.Errorf("unused dependency permission: %s -> %s", from, target)
+	checkUnused := func(name string, permissions map[string][]string, used map[[2]string]bool) {
+		for from, targets := range permissions {
+			for _, target := range targets {
+				if !used[[2]string{from, target}] {
+					t.Errorf("unused %s permission: %s -> %s", name, from, target)
+				}
 			}
 		}
 	}
+	checkUnused("allowedImports", allowedImports, production)
+	checkUnused("testOnlyImports", testOnlyImports, tests)
 }
 
 // 对外方法保留绑定签名及必要的结果类型转换。状态和业务分支应归属各领域子包。

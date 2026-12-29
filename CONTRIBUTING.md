@@ -18,7 +18,7 @@
 - 安装 **Go 1.27.3、Bun 1.3.14、Node.js 22.13+ LTS**（构建 Windows 安装包另需 NSIS `makensis`），在仓库根目录执行 `bun install --frozen-lockfile`（或 `task setup`）安装桌面工具依赖；原生调试只需根目录依赖，单独使用 `go run .` 只需 Go。调度规则、宿主边界与核心约束见 [AGENTS.md](AGENTS.md)。
 - JavaScript 工具依赖由 Bun 管理，根目录与 `docs/` 各自维护 `package.json` 和 `bun.lock`。不要引入 `package-lock.json`、`yarn.lock` 或 `pnpm-lock.yaml`。新增或升级依赖时运行下表的冷却检查（默认 7 天）。
 - 先找负责这项行为的包和已有用例。修改 `StudioService` 或事件时先核对原生页面、托盘与控制面的调用方。共享默认值以 Go 模型为准。
-- [包依赖表](arch_boundary_test.go)覆盖所有平台和测试文件。移除最后一处直接导入时，一并删掉对应的授权。
+- [包依赖表](arch_boundary_test.go)覆盖所有平台。生产代码直接导入的包登记在 `allowedImports`，只在测试中导入的包登记在 `testOnlyImports`。移除最后一处生产导入时，如果测试仍需要该包，就把它移到测试表。两张表一起检查循环依赖。
 - 生产源码受物理行数门禁约束（单文件最多 540 行、单函数含闭包最多 100 行），大改动前注意拆分职责。
 - 测试使用一次性源码副本、独立的用户目录和共享数据目录。仅复制源码**不会**隔离本机账号、宿主配置或进程；需要验证切号、宿主启动或安装时，请用一次性虚拟机和测试数据，不要用日常账号。
 
