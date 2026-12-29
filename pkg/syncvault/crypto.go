@@ -25,6 +25,11 @@ const (
 	defaultArgon2MemoryKiB uint32 = 64 * 1024
 	defaultArgon2Threads   uint8  = 4
 	defaultArgon2KeyLen    uint32 = 32
+	minArgon2MemoryKiB     uint32 = 8 * 1024
+	maxArgon2MemoryKiB     uint32 = 512 * 1024
+	maxArgon2Time          uint32 = 16
+	maxArgon2Threads       uint8  = 16
+	maxArgon2SaltBytes            = 128
 	vaultSaltSize                 = 32
 	vaultDEKSize                  = 32
 
@@ -173,12 +178,18 @@ func OpenVault(header VaultHeader, passphrase string) (*Cipher, error) {
 
 // RewrapVault 用旧口令解封 DEK 并以新口令与新盐值重新包裹，无需重传已有密文分片。
 func RewrapVault(header VaultHeader, oldPassphrase, newPassphrase string) (*VaultHeader, *Cipher, error) {
+	if !header.IsEncrypted() {
+		return nil, nil, errors.New("明文同步仓不支持重设加密口令")
+	}
 	if strings.TrimSpace(newPassphrase) == "" {
 		return nil, nil, errors.New("新的同步加密口令不能为空")
 	}
 	cipher, err := OpenVault(header, oldPassphrase)
 	if err != nil {
 		return nil, nil, err
+	}
+	if !cipher.IsEncrypted() || len(cipher.dek) != vaultDEKSize {
+		return nil, nil, ErrInvalidPassphrase
 	}
 	salt, err := randomBytes(vaultSaltSize)
 	if err != nil {
@@ -312,10 +323,13 @@ func deriveKEK(params Argon2Params, passphrase string) ([]byte, error) {
 		return nil, fmt.Errorf("不支持的 KDF 算法: %s", params.Algorithm)
 	}
 	salt, err := base64.StdEncoding.DecodeString(params.Salt)
-	if err != nil || len(salt) < 16 {
+	if err != nil || len(salt) < 16 || len(salt) > maxArgon2SaltBytes {
 		return nil, ErrInvalidPassphrase
 	}
-	if params.Time < 1 || params.MemoryKiB < 8*1024 || params.Threads < 1 || params.KeyLen != chacha20poly1305.KeySize {
+	if params.Time < 1 || params.Time > maxArgon2Time ||
+		params.MemoryKiB < minArgon2MemoryKiB || params.MemoryKiB > maxArgon2MemoryKiB ||
+		params.Threads < 1 || params.Threads > maxArgon2Threads ||
+		params.KeyLen != chacha20poly1305.KeySize {
 		return nil, fmt.Errorf("无效的 Argon2id 参数")
 	}
 	return argon2.IDKey([]byte(passphrase), salt, params.Time, params.MemoryKiB, params.Threads, params.KeyLen), nil

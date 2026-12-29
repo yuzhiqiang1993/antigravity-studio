@@ -4,9 +4,9 @@ import (
 	_ "embed"
 	"io"
 	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime/debug"
 	"sync"
 
@@ -15,6 +15,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/privatefs"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/redact"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -48,16 +49,6 @@ func init() {
 
 const maxAppLogFileBytes = 5 << 20
 
-// 标准库 log 每次 Write 传入一条完整记录。原始字节仍归调用方所有。
-var logCredential = regexp.MustCompile(
-	`(?i:\b(?:bearer|basic)[ \t]+[^\s"',;&}\]]+` +
-		`|\b(?:access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|client[_-]?secret|private[_-]?key|pass(?:word|phrase)|csrf[_-]?token|code[_-]?verifier)["']?\s*[:=]\s*` +
-		`(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|(?:bearer[ \t]+)?[^\s"',;&}\]]+)` +
-		`|[?&](?:code|token|key|access_token|refresh_token)=[^&#\s"']+` +
-		`|(?:https?|socks5h?)://[^/\s?#@]+@)` +
-		`|(?:ya29\.|1//|AIza|\bsk-)[a-zA-Z0-9_./+\x7e=!-]+`,
-)
-
 type rotatingLogWriter struct {
 	mirror io.Writer
 	mu     sync.Mutex
@@ -70,9 +61,7 @@ func (w *rotatingLogWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	inputLen := len(p)
-	if logCredential.Match(p) {
-		p = logCredential.ReplaceAllLiteral(p, []byte("[REDACTED]"))
-	}
+	p = redact.Bytes(p)
 	if w.mirror != nil {
 		if _, err := w.mirror.Write(p); err != nil {
 			return 0, err
@@ -149,7 +138,10 @@ func initFileLogging(rootDir string) func() {
 	}
 	writer := &rotatingLogWriter{path: logPath, file: file, size: info.Size(), mirror: os.Stderr}
 	log.SetOutput(writer)
+	prevDefault := slog.Default()
+	slog.SetDefault(slog.New(redact.NewSlogHandler(writer, nil)))
 	return func() {
+		slog.SetDefault(prevDefault)
 		log.SetOutput(os.Stderr)
 		_ = writer.Close()
 	}

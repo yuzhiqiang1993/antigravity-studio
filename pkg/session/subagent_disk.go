@@ -7,7 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 )
+
+const maxSubagentJSONBytes = 4 << 20
 
 // SubagentDiskEntry 表示从 brain/<id>/.system_generated/{swarm/members.json,subagents/*.json} 解析的子代理磁盘记录。
 type SubagentDiskEntry struct {
@@ -95,8 +99,8 @@ func ComputeSubagentDiskStamp(rootDirs []string, convID string, maxScan int) str
 
 // ParseSwarmMembers 解析 swarm/members.json 中的非 coordinator 成员。
 func ParseSwarmMembers(swarmPath string) []SubagentDiskEntry {
-	raw, err := os.ReadFile(swarmPath)
-	if err != nil || len(raw) == 0 {
+	raw, exceeded, err := limitio.ReadFile(swarmPath, maxSubagentJSONBytes)
+	if err != nil || exceeded || len(raw) == 0 {
 		return nil
 	}
 	var doc struct {
@@ -143,8 +147,8 @@ func ParseSwarmMembers(swarmPath string) []SubagentDiskEntry {
 
 // ParseSubagentDescriptor 解析单个 subagents/<childID>.json 描述文件。
 func ParseSubagentDescriptor(fullPath, fileName string, maxRoleRunes int) (SubagentDiskEntry, bool) {
-	raw, err := os.ReadFile(fullPath)
-	if err != nil || len(raw) == 0 {
+	raw, exceeded, err := limitio.ReadFile(fullPath, maxSubagentJSONBytes)
+	if err != nil || exceeded || len(raw) == 0 {
 		return SubagentDiskEntry{}, false
 	}
 	var subDoc struct {

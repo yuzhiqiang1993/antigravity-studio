@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -305,9 +306,12 @@ func runCopyContentAction(ctx context.Context, target string, info os.FileInfo, 
 	if info.IsDir() || !isInspectableTextFile(target, info.Size()) {
 		return runCopyFileAction(ctx, target, lang)
 	}
-	data, err := os.ReadFile(target)
+	data, exceeded, err := limitio.ReadFile(target, fileActionMaxTextCopyBytes)
 	if err != nil {
 		return fileActionRunResult{OK: false, Message: fmt.Sprintf(msgReadContentFailed.Text(lang), err.Error())}
+	}
+	if exceeded {
+		return runCopyFileAction(ctx, target, lang)
 	}
 	if err := platformCopyTextToClipboard(ctx, string(data)); err != nil {
 		return fileActionRunResult{OK: false, Message: fmt.Sprintf(msgCopyContentFailed.Text(lang), err.Error())}

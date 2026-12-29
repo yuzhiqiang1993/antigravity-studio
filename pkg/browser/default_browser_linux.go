@@ -4,11 +4,15 @@ package browser
 
 import (
 	"bufio"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
+
+const linuxXDGQueryTimeout = 2 * time.Second
 
 // detectSystemDefaultBrowserExecutable 通过 xdg-settings/xdg-mime 查询 Linux 默认浏览器 .desktop 对应的精确可执行路径。
 func detectSystemDefaultBrowserExecutable() string {
@@ -34,7 +38,9 @@ func readLinuxDefaultBrowserDesktopID() string {
 		{"xdg-mime", "query", "default", "x-scheme-handler/https"},
 		{"xdg-mime", "query", "default", "x-scheme-handler/http"},
 	} {
-		out, err := exec.Command(spec[0], spec[1:]...).Output()
+		ctx, cancel := context.WithTimeout(context.Background(), linuxXDGQueryTimeout)
+		out, err := exec.CommandContext(ctx, spec[0], spec[1:]...).Output()
+		cancel()
 		if err != nil {
 			continue
 		}

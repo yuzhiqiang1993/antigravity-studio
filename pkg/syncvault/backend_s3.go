@@ -197,6 +197,32 @@ func (b *S3Backend) doSigned(ctx context.Context, method, objectKey string, quer
 	return b.client.Do(req)
 }
 
+func (b *S3Backend) doSignedWithRetry(ctx context.Context, method, key string, query url.Values, body []byte, contentType string) (*http.Response, error) {
+	const s3MaxRetries = 3
+	for attempt := 0; ; attempt++ {
+		resp, err := b.doSigned(ctx, method, key, query, body, contentType)
+		if err != nil {
+			if attempt < s3MaxRetries && ctx.Err() == nil {
+				if !sleepContext(ctx, retryBackoff(attempt, "")) {
+					return nil, ctx.Err()
+				}
+				continue
+			}
+			return nil, err
+		}
+		if (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable) && attempt < s3MaxRetries {
+			retryAfter := resp.Header.Get(model.HeaderRetryAfter)
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, remoteErrorPrefixBytes))
+			_ = resp.Body.Close()
+			if !sleepContext(ctx, retryBackoff(attempt, retryAfter)) {
+				return nil, ctx.Err()
+			}
+			continue
+		}
+		return resp, nil
+	}
+}
+
 func s3Sign(secret, dateStamp, region, service, stringToSign string) []byte {
 	kDate := hmacSHA256([]byte("AWS4"+secret), dateStamp)
 	kRegion := hmacSHA256(kDate, region)
@@ -217,7 +243,7 @@ func (b *S3Backend) Check(ctx context.Context) error {
 	if b.prefix != "" {
 		q.Set("prefix", b.prefix+"/")
 	}
-	resp, err := b.doSigned(ctx, http.MethodGet, "", q, nil, "")
+	resp, err := b.doSignedWithRetry(ctx, http.MethodGet, "", q, nil, "")
 	if err != nil {
 		return fmt.Errorf("连接 S3 存储失败: %w", err)
 	}
@@ -269,11 +295,11 @@ func (b *S3Backend) List(ctx context.Context, prefix string) ([]RemoteObject, er
 		if token != "" {
 			q.Set("continuation-token", token)
 		}
-		resp, err := b.doSigned(ctx, http.MethodGet, "", q, nil, "")
+		resp, err := b.doSignedWithRetry(ctx, http.MethodGet, "", q, nil, "")
 		if err != nil {
 			return nil, err
 		}
-		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxRemoteBody))
+		raw, readErr := readBoundedBody(resp.Body, maxRemoteBody, "S3 对象列表响应")
 		_ = resp.Body.Close()
 		if readErr != nil {
 			return nil, readErr
@@ -312,7 +338,7 @@ func (b *S3Backend) Get(ctx context.Context, key string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := b.doSigned(ctx, http.MethodGet, full, nil, nil, "")
+	resp, err := b.doSignedWithRetry(ctx, http.MethodGet, full, nil, nil, "")
 	if err != nil {
 		return nil, err
 	}
@@ -320,7 +346,7 @@ func (b *S3Backend) Get(ctx context.Context, key string) ([]byte, error) {
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, ErrNotFound
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxRemoteBody))
+	raw, err := readBoundedBody(resp.Body, maxRemoteBody, "S3 下载对象")
 	if err != nil {
 		return nil, err
 	}
@@ -336,7 +362,7 @@ func (b *S3Backend) Put(ctx context.Context, key string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	resp, err := b.doSigned(ctx, http.MethodPut, full, nil, data, model.ContentTypeBinary)
+	resp, err := b.doSignedWithRetry(ctx, http.MethodPut, full, nil, data, model.ContentTypeBinary)
 	if err != nil {
 		return err
 	}
@@ -354,7 +380,7 @@ func (b *S3Backend) Delete(ctx context.Context, key string) error {
 	if err != nil {
 		return err
 	}
-	resp, err := b.doSigned(ctx, http.MethodDelete, full, nil, nil, "")
+	resp, err := b.doSignedWithRetry(ctx, http.MethodDelete, full, nil, nil, "")
 	if err != nil {
 		return err
 	}

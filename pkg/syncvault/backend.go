@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"path"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -137,4 +139,15 @@ func cleanPrefix(raw string) (string, error) {
 		return "", err
 	}
 	return cleaned, nil
+}
+
+func readBoundedBody(r io.Reader, limit int64, label string) ([]byte, error) {
+	data, exceeded, err := limitio.Read(r, limit)
+	if err != nil {
+		return nil, err
+	}
+	if exceeded {
+		return nil, fmt.Errorf("%s超出大小上限 (%d MiB)", label, max(int64(1), limit>>20))
+	}
+	return data, nil
 }

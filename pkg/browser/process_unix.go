@@ -3,19 +3,26 @@
 package browser
 
 import (
+	"context"
 	"fmt"
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 )
 
-func scanBrowserProcessesRaw() ([]rawBrowserProcess, error) {
-	out, err := exec.Command("ps", "-A", "-o", "pid=,command=").Output()
+const unixProcessCmdTimeout = 3 * time.Second
+
+func scanUnixProcessTable(filterBrowserFlags bool) ([]rawExecutableProcess, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), unixProcessCmdTimeout)
+	defer cancel()
+
+	out, err := exec.CommandContext(ctx, "ps", "-A", "-o", "pid=,command=").Output()
 	if err != nil {
 		return nil, fmt.Errorf("scan browser processes: %w", err)
 	}
-	var entries []rawBrowserProcess
-	for _, rawLine := range strings.Split(string(out), "\n") {
+	var entries []rawExecutableProcess
+	for rawLine := range strings.SplitSeq(string(out), "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" {
 			continue
@@ -29,10 +36,10 @@ func scanBrowserProcessesRaw() ([]rawBrowserProcess, error) {
 			continue
 		}
 		cmdLine := strings.TrimSpace(fields[1])
-		if !strings.Contains(cmdLine, "--user-data-dir=") && !strings.Contains(cmdLine, "--profile") {
+		if filterBrowserFlags && !strings.Contains(cmdLine, "--user-data-dir=") && !strings.Contains(cmdLine, "--profile") {
 			continue
 		}
-		entries = append(entries, rawBrowserProcess{
+		entries = append(entries, rawExecutableProcess{
 			PID:     pid,
 			Command: cmdLine,
 		})
@@ -40,31 +47,23 @@ func scanBrowserProcessesRaw() ([]rawBrowserProcess, error) {
 	return entries, nil
 }
 
-func scanAllProcessesForExecutable() ([]rawExecutableProcess, error) {
-	out, err := exec.Command("ps", "-A", "-o", "pid=,command=").Output()
+func scanBrowserProcessesRaw() ([]rawBrowserProcess, error) {
+	rows, err := scanUnixProcessTable(true)
 	if err != nil {
-		return nil, fmt.Errorf("scan browser processes: %w", err)
+		return nil, err
 	}
-	var entries []rawExecutableProcess
-	for _, rawLine := range strings.Split(string(out), "\n") {
-		line := strings.TrimSpace(rawLine)
-		if line == "" {
-			continue
+	entries := make([]rawBrowserProcess, len(rows))
+	for i, row := range rows {
+		entries[i] = rawBrowserProcess{
+			PID:     row.PID,
+			Command: row.Command,
 		}
-		fields := strings.SplitN(line, " ", 2)
-		if len(fields) != 2 {
-			continue
-		}
-		pid, err := strconv.Atoi(strings.TrimSpace(fields[0]))
-		if err != nil || pid <= 0 {
-			continue
-		}
-		entries = append(entries, rawExecutableProcess{
-			PID:     pid,
-			Command: strings.TrimSpace(fields[1]),
-		})
 	}
 	return entries, nil
+}
+
+func scanAllProcessesForExecutable() ([]rawExecutableProcess, error) {
+	return scanUnixProcessTable(false)
 }
 
 func terminateProcessIDs(pids []int) error {
@@ -76,7 +75,10 @@ func terminateProcessIDs(pids []int) error {
 	for _, pid := range pids {
 		args = append(args, strconv.Itoa(pid))
 	}
-	if err := exec.Command("kill", args...).Run(); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), unixProcessCmdTimeout)
+	defer cancel()
+
+	if err := exec.CommandContext(ctx, "kill", args...).Run(); err != nil {
 		return fmt.Errorf("stop managed browser process: %w", err)
 	}
 	return nil

@@ -229,7 +229,7 @@ func (b *WebDAVBackend) propfindDir(ctx context.Context, relDir string) ([]Remot
 		return nil, nil, webDAVStatusError("PROPFIND", relDir+"/", resp.StatusCode)
 	}
 	b.rememberDir(relDir)
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxRemoteBody))
+	raw, err := readBoundedBody(resp.Body, maxRemoteBody, "WebDAV 目录响应")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -254,7 +254,7 @@ func (b *WebDAVBackend) Get(ctx context.Context, key string) ([]byte, error) {
 		return nil, webDAVStatusError(http.MethodGet, key, resp.StatusCode)
 	}
 	b.rememberDir(path.Dir(key))
-	return io.ReadAll(io.LimitReader(resp.Body, maxRemoteBody))
+	return readBoundedBody(resp.Body, maxRemoteBody, "WebDAV 下载对象")
 }
 
 // Put 上传对象，自动创建父目录；优先使用临时文件 + MOVE 保证覆盖原子性，不支持 MOVE 时降级直接 PUT。

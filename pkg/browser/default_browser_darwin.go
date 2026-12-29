@@ -3,6 +3,8 @@
 package browser
 
 import (
+	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +13,14 @@ import (
 	"sync"
 	"time"
 )
+
+const darwinPlutilTimeout = 3 * time.Second
+
+func runPlutilXML(plistPath string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), darwinPlutilTimeout)
+	defer cancel()
+	return exec.CommandContext(ctx, "plutil", "-convert", "xml1", "-o", "-", plistPath).Output()
+}
 
 var (
 	darwinDictBlockPattern = regexp.MustCompile(`(?s)<dict>(.*?)</dict>`)
@@ -72,7 +82,7 @@ func readDarwinDefaultBrowserBundleID(plistPath string) string {
 	if plistPath == "" {
 		return ""
 	}
-	out, err := exec.Command("plutil", "-convert", "xml1", "-o", "-", plistPath).Output()
+	out, err := runPlutilXML(plistPath)
 	if err != nil || len(out) == 0 {
 		return ""
 	}
@@ -168,8 +178,13 @@ func darwinApplicationDirs() []string {
 
 func readDarwinBundleID(appBundlePath string) string {
 	plistPath := filepath.Join(appBundlePath, "Contents", "Info.plist")
-	data, err := os.ReadFile(plistPath)
+	f, err := os.Open(plistPath)
 	if err != nil {
+		return ""
+	}
+	data, readErr := io.ReadAll(io.LimitReader(f, 1<<20))
+	_ = f.Close()
+	if readErr != nil || len(data) == 0 {
 		return ""
 	}
 	if m := darwinBundleIDPattern.FindSubmatch(data); len(m) == 2 {
@@ -177,7 +192,7 @@ func readDarwinBundleID(appBundlePath string) string {
 	}
 	// 部分系统应用使用二进制 plist，仅在直接读取 XML 失败时回退 plutil。
 	if len(data) >= 6 && string(data[:6]) == "bplist" {
-		if xmlOut, err := exec.Command("plutil", "-convert", "xml1", "-o", "-", plistPath).Output(); err == nil {
+		if xmlOut, err := runPlutilXML(plistPath); err == nil {
 			if m := darwinBundleIDPattern.FindSubmatch(xmlOut); len(m) == 2 {
 				return strings.TrimSpace(string(m[1]))
 			}

@@ -2,35 +2,19 @@ package themes
 
 import (
 	"encoding/json"
-	"os"
-	"os/exec"
-	"runtime"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/syslocale"
 )
+
+const maxAppStorageBytes = 4 << 20
 
 // DetectSystemLocaleTag 检测当前操作系统首选界面语言的规范 BCP 47 标签（如 "zh-CN"、"ja-JP"、"en-US"）。
 // 无法检测时返回空串，由调用方回退至 "en"。
 func DetectSystemLocaleTag() string {
-	if envLocale := firstNonEmptyEnv("LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"); envLocale != "" {
-		if norm := NormalizeLocaleTag(envLocale); norm != "" {
-			return norm
-		}
-	}
-	if runtime.GOOS == "darwin" {
-		if out, err := exec.Command("defaults", "read", "-g", "AppleLanguages").Output(); err == nil {
-			if first := parseAppleLanguagesFirst(string(out)); first != "" {
-				if norm := NormalizeLocaleTag(first); norm != "" {
-					return norm
-				}
-			}
-		}
-	}
-	if runtime.GOOS == "windows" {
-		if out, err := exec.Command("powershell", "-NoProfile", "-Command", "(Get-UICulture).Name").Output(); err == nil {
-			if norm := NormalizeLocaleTag(strings.TrimSpace(string(out))); norm != "" {
-				return norm
-			}
-		}
+	if raw := syslocale.DetectPreferredRaw(); raw != "" {
+		return NormalizeLocaleTag(raw)
 	}
 	return ""
 }
@@ -42,13 +26,13 @@ func DetectSystemChineseLocale() bool {
 }
 
 // ReadHostI18nEnabled 只读检查 Antigravity App 的 app_storage.json 中是否手动开启了 enable-i18n。
-// 文件不存在或无该标志时返回 (false, false)。
+// 文件不存在、超限或无该标志时返回 (false, false)。
 func ReadHostI18nEnabled(appStoragePath string) (enabled bool, found bool) {
 	if strings.TrimSpace(appStoragePath) == "" {
 		return false, false
 	}
-	raw, err := os.ReadFile(appStoragePath)
-	if err != nil || len(raw) == 0 || len(raw) > 4<<20 {
+	raw, exceeded, err := limitio.ReadFile(appStoragePath, maxAppStorageBytes)
+	if err != nil || exceeded || len(raw) == 0 {
 		return false, false
 	}
 	var storage map[string]json.RawMessage
@@ -87,26 +71,6 @@ func ResolveHostUsesChinese(studioExpEnabled bool, studioOverrides map[string]bo
 		return false
 	}
 	return DetectSystemChineseLocale()
-}
-
-func firstNonEmptyEnv(keys ...string) string {
-	for _, k := range keys {
-		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
-func parseAppleLanguagesFirst(output string) string {
-	for _, line := range strings.Split(output, "\n") {
-		trimmed := strings.TrimSpace(line)
-		trimmed = strings.Trim(trimmed, `()", `)
-		if trimmed != "" {
-			return trimmed
-		}
-	}
-	return ""
 }
 
 func isChineseLocaleTag(tag string) bool {

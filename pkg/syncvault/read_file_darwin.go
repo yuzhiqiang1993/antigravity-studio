@@ -5,12 +5,12 @@ package syncvault
 import (
 	"errors"
 	"fmt"
-	"os"
 	"runtime"
 	"sync"
 	"syscall"
 
 	"github.com/ebitengine/purego"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 )
 
 // macOS <sys/resource.h> 中的 VFS dataless 文件物化策略常量。
@@ -39,11 +39,22 @@ func loadDarwinIOPolicy() bool {
 	return darwinIOPolicy.get != nil && darwinIOPolicy.set != nil
 }
 
+func readBoundedLocalFile(path string) ([]byte, error) {
+	data, exceeded, err := limitio.ReadFile(path, maxRemoteBody)
+	if err != nil {
+		return nil, err
+	}
+	if exceeded {
+		return nil, fmt.Errorf("本地同步文件超出大小上限 (%d MiB): %s", maxRemoteBody>>20, path)
+	}
+	return data, nil
+}
+
 // ReadLocalFile 读取本地文件；在 macOS 桌面进程默认禁用 dataless 物化时，
 // 若遇到 iCloud Drive / OneDrive 等云盘占位文件触发 EDEADLK，
 // 仅在当前 OS 线程临时开启按需物化读取，并在返回前恢复原线程策略。
 func ReadLocalFile(path string) ([]byte, error) {
-	data, err := os.ReadFile(path)
+	data, err := readBoundedLocalFile(path)
 	if err == nil || !errors.Is(err, syscall.EDEADLK) {
 		return data, err
 	}
@@ -69,10 +80,10 @@ func readMaterializedOnThread(path string) ([]byte, error) {
 		prev = iopolMaterializeDatalessFilesDefault
 	}
 	if darwinIOPolicy.set(iopolTypeVFSMaterializeDatalessFiles, iopolScopeThread, iopolMaterializeDatalessFilesOn) != 0 {
-		return os.ReadFile(path)
+		return readBoundedLocalFile(path)
 	}
 	defer darwinIOPolicy.set(iopolTypeVFSMaterializeDatalessFiles, iopolScopeThread, prev)
-	return os.ReadFile(path)
+	return readBoundedLocalFile(path)
 }
 
 func wrapDatalessError(path string, err error) error {

@@ -3,24 +3,36 @@
 package browser
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
+const windowsProcessCmdTimeout = 5 * time.Second
+
+func runHiddenPowerShell(script string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), windowsProcessCmdTimeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", script)
+	network.HideCommandWindow(cmd)
+	return cmd.Output()
+}
+
 func scanBrowserProcessesRaw() ([]rawBrowserProcess, error) {
 	const script = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and ($_.CommandLine -like '*--user-data-dir=*' -or $_.CommandLine -like '*--profile*') } | ForEach-Object { "$($_.ProcessId)|$($_.CommandLine)" }`
-	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
-	network.HideCommandWindow(cmd)
-	out, err := cmd.Output()
+	out, err := runHiddenPowerShell(script)
 	if err != nil {
 		return nil, fmt.Errorf("scan browser processes: %w", err)
 	}
 	var entries []rawBrowserProcess
-	for _, rawLine := range strings.Split(string(out), "\n") {
+	for rawLine := range strings.SplitSeq(string(out), "\n") {
 		line := strings.TrimSpace(rawLine)
 		pidText, cmdLine, ok := strings.Cut(line, "|")
 		if !ok {
@@ -40,14 +52,12 @@ func scanBrowserProcessesRaw() ([]rawBrowserProcess, error) {
 
 func scanAllProcessesForExecutable() ([]rawExecutableProcess, error) {
 	const script = `Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | ForEach-Object { "$($_.ProcessId)|$($_.ExecutablePath)|$($_.CommandLine)" }`
-	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
-	network.HideCommandWindow(cmd)
-	out, err := cmd.Output()
+	out, err := runHiddenPowerShell(script)
 	if err != nil {
 		return nil, fmt.Errorf("scan browser processes: %w", err)
 	}
 	var entries []rawExecutableProcess
-	for _, rawLine := range strings.Split(string(out), "\n") {
+	for rawLine := range strings.SplitSeq(string(out), "\n") {
 		line := strings.TrimSpace(rawLine)
 		pidText, rest, ok := strings.Cut(line, "|")
 		if !ok {
@@ -74,14 +84,16 @@ func terminateProcessIDs(pids []int) error {
 	var lastErr error
 	succeeded := false
 	for _, pid := range pids {
-		cmd := exec.Command("taskkill", "/PID", strconv.Itoa(pid), "/T")
+		ctx, cancel := context.WithTimeout(context.Background(), windowsProcessCmdTimeout)
+		cmd := exec.CommandContext(ctx, "taskkill", "/PID", strconv.Itoa(pid), "/T")
 		network.HideCommandWindow(cmd)
 		err := cmd.Run()
+		cancel()
 		if err == nil {
 			succeeded = true
 			continue
 		}
-		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 128 {
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && exitErr.ExitCode() == 128 {
 			succeeded = true
 			continue
 		}

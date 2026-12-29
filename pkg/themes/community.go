@@ -69,30 +69,13 @@ func (a *rawCommunityAuthor) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-type rawCommunityContributor struct {
-	Rank          int      `json:"rank"`
-	CommunityRank int      `json:"community_rank"`
-	IsOfficial    bool     `json:"is_official"`
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	GitHub        string   `json:"github"`
-	URL           string   `json:"url"`
-	AvatarURL     string   `json:"avatar_url"`
-	ThemeCount    int      `json:"theme_count"`
-	Downloads     int64    `json:"downloads"`
-	Likes         int64    `json:"likes"`
-	Favorites     int64    `json:"favorites"`
-	Score         int64    `json:"score"`
-	Themes        []string `json:"themes"`
-}
-
 type rawCommunityRegistry struct {
-	SchemaVersion    int                       `json:"schema_version"`
-	GeneratedAt      string                    `json:"generated_at"`
-	Repository       string                    `json:"repository"`
-	AvailableLocales []string                  `json:"available_locales,omitempty"`
-	Contributors     []rawCommunityContributor `json:"contributors"`
-	Themes           []rawCommunityThemeRow    `json:"themes"`
+	SchemaVersion    int                               `json:"schema_version"`
+	GeneratedAt      string                            `json:"generated_at"`
+	Repository       string                            `json:"repository"`
+	AvailableLocales []string                          `json:"available_locales,omitempty"`
+	Contributors     []model.CommunityThemeContributor `json:"contributors"`
+	Themes           []rawCommunityThemeRow            `json:"themes"`
 }
 
 type rawCommunityThemeRow struct {

@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 )
 
 const (
@@ -28,8 +30,8 @@ const (
 
 var (
 	packIDPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
-	unsafeSVGAttrRef  = regexp.MustCompile(`(?i)//|\b(?:https?:|javascript:|vbscript:|data\s*:\s*text/html|file:)`)
-	unsafeSVGStyleURL = regexp.MustCompile(`(?i)url\s*\(\s*['"]?\s*(?:https?:|//|javascript:|data\s*:\s*text/html|file:)`)
+	unsafeSVGAttrRef  = regexp.MustCompile(`(?i)//|\b(?:https?:|javascript:|vbscript:|data\s*:\s*(?:text/html|image/svg\+xml|application/xhtml\+xml)|file:)`)
+	unsafeSVGStyleURL = regexp.MustCompile(`(?i)url\s*\(\s*['"]?\s*(?:https?:|//|javascript:|data\s*:\s*(?:text/html|image/svg\+xml|application/xhtml\+xml)|file:)`)
 )
 
 // Antigravity /theme 规范保留的内置预设名称（导出到 Antigravity App 时给出提示）。
@@ -187,19 +189,15 @@ func ValidateWallpaperFile(packDir, relPath string) (string, []byte, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	info, err := os.Stat(absPath)
+	data, exceeded, err := limitio.ReadFile(absPath, maxBytes)
 	if err != nil {
 		return "", nil, err
 	}
-	if info.Size() <= 0 {
+	if exceeded {
+		return "", nil, fmt.Errorf("壁纸超出体积限制（> %d 字节）", maxBytes)
+	}
+	if len(data) == 0 {
 		return "", nil, errors.New("壁纸文件为空")
-	}
-	if info.Size() > maxBytes {
-		return "", nil, fmt.Errorf("壁纸超出体积限制（%d > %d 字节）", info.Size(), maxBytes)
-	}
-	data, err := os.ReadFile(absPath)
-	if err != nil {
-		return "", nil, err
 	}
 	mimeType, err := ValidateWallpaperBytes(ext, data)
 	if err != nil {

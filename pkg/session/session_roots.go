@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -243,8 +244,8 @@ func ReadFirstStepUserPrompt(brainDir string) string {
 		if !strings.HasSuffix(entry.Name(), ".json") {
 			continue
 		}
-		raw, readErr := os.ReadFile(filepath.Join(stepsDir, entry.Name()))
-		if readErr != nil {
+		raw, exceeded, readErr := limitio.ReadFile(filepath.Join(stepsDir, entry.Name()), 4<<20)
+		if readErr != nil || exceeded {
 			continue
 		}
 		var step struct {

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"time"
 
@@ -161,8 +160,8 @@ func DecodeArchiveWithPassphrase(raw []byte, resolve func() (string, error)) (*A
 		return nil, true, ErrCiphertextCorrupted
 	}
 	defer gzReader.Close()
-	// 限制最大解压 64MB 防止异常压缩炸弹
-	plain, err := io.ReadAll(io.LimitReader(gzReader, 64<<20))
+	// 限制最大解压 64MB 防止异常压缩炸弹，超限明确报错而非静默截断
+	plain, err := readBoundedBody(gzReader, 64<<20, "备份归档解压内容")
 	if err != nil {
 		return nil, true, fmt.Errorf("解压备份文件失败: %w", err)
 	}

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 )
@@ -436,8 +437,8 @@ func (r *ParentSessionResolver) resolveFromMessages(childID, home string) string
 			}
 			scanned++
 
-			data, err := os.ReadFile(filepath.Join(messagesDir, entry.Name()))
-			if err != nil {
+			data, exceeded, err := limitio.ReadFile(filepath.Join(messagesDir, entry.Name()), 4<<20)
+			if err != nil || exceeded {
 				continue
 			}
 

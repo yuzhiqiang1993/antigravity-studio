@@ -317,7 +317,7 @@ func assignContributorRanks(list []model.CommunityThemeContributor) {
 }
 
 func resolveCommunityContributors(
-	raw []rawCommunityContributor,
+	raw []model.CommunityThemeContributor,
 	items []model.CommunityThemeItem,
 ) []model.CommunityThemeContributor {
 	if len(raw) > 0 {

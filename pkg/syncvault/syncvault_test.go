@@ -74,6 +74,27 @@ func TestEnvelopeCrypto_RoundTripTamperAndRewrap(t *testing.T) {
 	if _, err := reopened.DecryptObject("accounts/acc_1.enc", sealed); err != nil {
 		t.Fatalf("reopened cipher should decrypt existing shard: %v", err)
 	}
+
+	// 明文同步仓禁止 RewrapVault
+	plainHeader, _, err := CreatePlainVault()
+	if err != nil {
+		t.Fatalf("CreatePlainVault: %v", err)
+	}
+	if _, _, err := RewrapVault(*plainHeader, "", "new-pass"); err == nil {
+		t.Fatal("expected RewrapVault to reject plain vault")
+	}
+
+	// Argon2id 参数超出安全上限必须被拒绝，防止恶意信封触发 OOM / CPU DoS
+	dosHeader := *header
+	dosHeader.KDF.MemoryKiB = maxArgon2MemoryKiB + 1024
+	if _, err := OpenVault(dosHeader, "strong-pass-123"); err == nil {
+		t.Fatal("expected OpenVault to reject excessive Argon2 MemoryKiB")
+	}
+	dosTimeHeader := *header
+	dosTimeHeader.KDF.Time = maxArgon2Time + 1
+	if _, err := OpenVault(dosTimeHeader, "strong-pass-123"); err == nil {
+		t.Fatal("expected OpenVault to reject excessive Argon2 Time")
+	}
 }
 
 func TestLocalBackend_RoundTripAndSecurity(t *testing.T) {

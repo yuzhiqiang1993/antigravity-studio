@@ -96,7 +96,7 @@ func (b *gitRepository) request(ctx context.Context, method, targetURL, accept, 
 		return nil, nil, err
 	}
 	defer resp.Body.Close()
-	data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxRemoteBody))
+	data, readErr := readBoundedBody(resp.Body, maxRemoteBody, "Git 远端响应")
 	return resp, data, readErr
 }
 
