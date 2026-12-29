@@ -38,9 +38,7 @@ type Deps struct {
 	OnQuitApp                 func()
 }
 
-// Controller 系统托盘悬浮面板与状态栏控制器。
-// 采用零死锁单协程防抖模型：主线程回调与外部调用方仅派发无锁非阻塞的 RequestRefresh()，
-// 所有 last* 缓存字段均由后台唯一 runLoop 协程串行读写。
+// Controller 在后台合并刷新请求并读取快照，在主线程更新托盘。
 type Controller struct {
 	deps      Deps
 	tray      *mygo.Tray
@@ -73,7 +71,7 @@ type Controller struct {
 	offThemeUpdated func()
 	lastTextScale   float64
 
-	// 缓存字段（由 runLoop 串行访问，无需跨线程持锁）
+	// 图标、标题和菜单状态只在主线程更新。
 	iconInitialized bool
 	lastVisualState trayVisualState
 	lastDark        bool
@@ -83,6 +81,7 @@ type Controller struct {
 
 	lastToolTip string
 
+	// 首次加载后，统计缓存只由 runLoop 读取和更新。
 	metricsInitialized bool
 	lastMetricsVer     uint64
 	lastMetricsDay     int64
@@ -142,7 +141,7 @@ func NewController(deps Deps) (*Controller, error) {
 	})
 
 	// 构造阶段同步挂载初始图标、标题与 Tooltip
-	ctrl.refresh()
+	ctrl.applySnapshot(ctrl.snapshot())
 
 	if deps.EventBus != nil {
 		ctrl.unsubEventBus = deps.EventBus.SubscribeTrayState(ctrl.RequestRefresh)
@@ -250,7 +249,7 @@ func (c *Controller) runLoop() {
 		case <-timerCh:
 			timer = nil
 			timerCh = nil
-			c.refresh()
+			c.refreshFromBackground()
 		}
 	}
 }
@@ -303,13 +302,8 @@ func (c *Controller) resolveCachedTodayMetrics() *model.TodayTrayMetrics {
 	return &metrics
 }
 
-// refresh 收集最新状态快照并执行增量刷新。
-func (c *Controller) refresh() {
-	if c.ctx.Err() != nil {
-		return
-	}
-
-	snap := collectTraySnapshotWithMetrics(
+func (c *Controller) snapshot() traySnapshot {
+	return collectTraySnapshotWithMetrics(
 		c.deps.ConfigStore,
 		c.deps.AccountStore,
 		c.deps.ProxyServer,
@@ -317,7 +311,28 @@ func (c *Controller) refresh() {
 		c.deps.ActivityStore,
 		c.resolveCachedTodayMetrics(),
 	)
+}
 
+func (c *Controller) refreshFromBackground() {
+	if c.ctx.Err() != nil {
+		return
+	}
+	snap := c.snapshot()
+	// 一次只排队一份快照。退出时主线程会等待 runLoop，后台必须能取消等待。
+	done := make(chan struct{})
+	mygo.App.WhenReady(func() {
+		defer close(done)
+		if c.ctx.Err() == nil {
+			c.applySnapshot(snap)
+		}
+	})
+	select {
+	case <-done:
+	case <-c.ctx.Done():
+	}
+}
+
+func (c *Controller) applySnapshot(snap traySnapshot) {
 	// 1. 四态动态图标更新
 	// 注意：仅在真实 dark 状态或 VisualState 变化时调用 SetIcon。
 	// macOS (Tahoe/Sequoia) 在 SetIcon 后生成 NSStatusItem Replicant 快照时会瞬时切换按钮 Appearance

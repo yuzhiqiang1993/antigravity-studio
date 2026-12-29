@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -425,6 +426,61 @@ func TestTrayIconCacheEncoding(t *testing.T) {
 				t.Errorf("cache failed to reuse slice buffer for state=%v dark=%v", state, dark)
 			}
 		}
+	}
+}
+
+func TestCloseWhileTrayRefreshNeedsMainThread(t *testing.T) {
+	server := proxy.NewServer(nil, nil, nil, nil, nil, nil)
+	defer server.Stop()
+	var ctrl *Controller
+	var err error
+	var updates atomic.Int32
+	mygo.RunOnMain(func() {
+		ctrl, err = NewController(Deps{
+			ProxyServer: server,
+			IsPrivate:   func() bool { updates.Add(1); return false },
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ctrl.tray.Destroy()
+	defer mygo.RunOnMain(ctrl.Close)
+
+	// 把后台刷新停在读取会话的阶段，等主线程进入退出流程后再返回快照。
+	reading, resume := make(chan struct{}), make(chan struct{})
+	server.GetInFlightRegistry().SetExternalSessionsProvider(func(time.Time, []model.ActiveSessionNodeState) []model.ActiveSessionNodeState {
+		close(reading)
+		<-resume
+		return nil
+	})
+	ctrl.RequestRefresh()
+	select {
+	case <-reading:
+	case <-time.After(2 * time.Second):
+		close(resume)
+		t.Fatal("tray refresh did not start")
+	}
+
+	stopped := make(chan struct{})
+	mygo.RunOnMain(func() {
+		// 模拟 Close 取消并等待 runLoop。限时等待，避免回归时卡住整个测试进程。
+		ctrl.cancel()
+		close(resume)
+		go func() {
+			ctrl.wg.Wait()
+			close(stopped)
+		}()
+		select {
+		case <-stopped:
+		case <-time.After(2 * time.Second):
+			t.Error("tray shutdown waited for a main-thread update")
+		}
+	})
+	<-stopped
+	mygo.RunOnMain(func() {}) // 排空已入队的刷新
+	if got := updates.Load(); got != 1 {
+		t.Fatalf("got %d updates, want only the initial refresh", got)
 	}
 }
 
