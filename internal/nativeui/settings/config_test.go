@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
@@ -51,6 +52,59 @@ func TestCommitRebasesUnrelatedFieldsAndRequiresFreshConfirmation(t *testing.T) 
 	}
 	if _, err := commit(d, &fresh.ConfigRevision, read, write); err != nil || cfg.Language != "ja" {
 		t.Fatal("确认后未保存草稿")
+	}
+}
+
+func TestResetSettingsChecksFreshValuesBeforeWriting(t *testing.T) {
+	for _, id := range []string{"logs", "subagentRules"} {
+		t.Run(id, func(t *testing.T) {
+			cfg := model.AppConfig{ConfigRevision: 1, ActivityRetentionDays: 21}
+			cfg.SubagentModelPolicy.RoleRules = []model.SubagentRoleRule{makeRule("role:coder", "one")}
+			var e *editor
+			tt := ui.NewTester(func() { e = newEditor(kit.NewPage(nil, nil, "zh-CN", false, nil)) }, 1080, 700)
+			defer tt.Close()
+			e.accept(cfg)
+			for _, item := range e.entries() {
+				if item.id == id {
+					item.reset()
+					break
+				}
+			}
+			d := e.pending.Peek()
+			if d == nil {
+				t.Fatal("没有生成还原操作")
+			}
+			cfg.ConfigRevision++
+			if id == "logs" {
+				cfg.ActivityRetentionDays = 30
+			} else {
+				cfg.SubagentModelPolicy.RoleRules = []model.SubagentRoleRule{makeRule("role:coder", "two")}
+			}
+			read := func() model.AppConfig { return cfg }
+			writes := 0
+			write := func(next model.AppConfig) error {
+				writes++
+				cfg = next
+				cfg.ConfigRevision++
+				return nil
+			}
+			current, err := commit(*d, nil, read, write)
+			if !errors.Is(err, service.ErrConfigConflict) || writes != 0 || current.ActivityPersistenceEnabled {
+				t.Fatalf("确认前已覆盖新值，写入 %d 次，错误 %v", writes, err)
+			}
+			if _, err := commit(*d, &current.ConfigRevision, read, write); err != nil {
+				t.Fatalf("已确认的还原失败 %v", err)
+			}
+			if id == "logs" && (!cfg.ActivityPersistenceEnabled || cfg.ActivityRetentionDays != 7) {
+				t.Fatal("未同时还原日志保存开关与保留天数")
+			}
+			if id == "subagentRules" && len(cfg.SubagentModelPolicy.RoleRules) != 0 {
+				t.Fatal("角色规则未清空")
+			}
+			if _, err := commit(*d, nil, read, write); err != nil || writes != 1 {
+				t.Fatalf("重复还原应当跳过，写入 %d 次，错误 %v", writes, err)
+			}
+		})
 	}
 }
 

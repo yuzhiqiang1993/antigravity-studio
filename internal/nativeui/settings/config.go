@@ -117,6 +117,25 @@ func field[T comparable](c *model.AppConfig, ptr func(*model.AppConfig) *T, valu
 		func(cfg *model.AppConfig, next T) { *ptr(cfg) = next })
 }
 
+// 组合修改只在所有字段都通过冲突检查后生效。失败时回读结果仍是原始快照。
+func combine(fields ...change) change {
+	return change{apply: func(c *model.AppConfig, confirmed bool) (bool, error) {
+		draft := *c
+		changed := false
+		for _, f := range fields {
+			write, err := f.apply(&draft, confirmed)
+			if err != nil {
+				return false, err
+			}
+			changed = changed || write
+		}
+		if changed {
+			*c = draft
+		}
+		return changed, nil
+	}}
+}
+
 func (e *editor) preview() *model.AppConfig {
 	base := e.saved.Get()
 	if d := e.pending.Get(); base != nil && d != nil {

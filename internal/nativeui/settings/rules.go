@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
 func typeMatch(name string) string {
@@ -47,6 +49,20 @@ func ruleChange(match string, before, after *model.SubagentRoleRule) change {
 		}
 		c.SubagentModelPolicy.RoleRules = rules
 	})
+}
+
+func clearRoleRules(before []model.SubagentRoleRule) change {
+	return change{apply: func(c *model.AppConfig, confirmed bool) (bool, error) {
+		current := c.SubagentModelPolicy.RoleRules
+		if len(current) == 0 {
+			return false, nil
+		}
+		if !confirmed && !reflect.DeepEqual(current, before) {
+			return false, service.ErrConfigConflict
+		}
+		c.SubagentModelPolicy.RoleRules = nil
+		return true, nil
+	}}
 }
 
 func makeRule(match, first string) model.SubagentRoleRule {

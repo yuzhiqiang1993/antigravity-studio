@@ -169,12 +169,7 @@ func (e *editor) aiEntries(c *model.AppConfig) []settingEntry {
 			defaultText: e.T("settingsRulesAllFallback"), current: ruleVal,
 			modified: len(active) > 0, overview: true,
 			openAction: func() { e.locateTab(routingTab, "subagentRules"); e.rulesOpen.Set(true) },
-			reset: func() {
-				e.submit(change{apply: func(x *model.AppConfig, _ bool) (bool, error) {
-					x.SubagentModelPolicy.RoleRules = nil
-					return true, nil
-				}})
-			},
+			reset:      func() { e.submit(clearRoleRules(c.SubagentModelPolicy.RoleRules)) },
 		},
 		{
 			id: "guardian", domain: "ai", key: "ai.policy_guardian", tab: routingTab,
@@ -274,10 +269,10 @@ func (e *editor) dataEntries(c *model.AppConfig) []settingEntry {
 			title: e.T("settingsActivityPersistenceTitle"), desc: e.T("settingsActivityPersistenceDesc"),
 			defaultText: e.T("formatCountdownDays", "days", "7"), current: logVal, modified: logMod, overview: true,
 			reset: func() {
-				e.submit(change{apply: func(x *model.AppConfig, _ bool) (bool, error) {
-					x.ActivityPersistenceEnabled, x.ActivityRetentionDays = true, 7
-					return true, nil
-				}})
+				e.submit(combine(
+					field(c, func(x *model.AppConfig) *bool { return &x.ActivityPersistenceEnabled }, true),
+					field(c, func(x *model.AppConfig) *int { return &x.ActivityRetentionDays }, 7),
+				))
 			},
 		},
 		{
