@@ -35,7 +35,7 @@ func (s *StudioService) OptimizePrompt(req model.PromptOptimizeRequest) (*model.
 	return s.assist().OptimizePrompt(s.operationContext(), req)
 }
 
-// GetPromptOptimizeModelOptions 返回已报告的官方文本生成模型及可路由的 BYOK 目录项，不发起探测。
+// GetPromptOptimizeModelOptions 返回官方文本生成模型及可用的 BYOK 绑定，不发起探测。
 func (s *StudioService) GetPromptOptimizeModelOptions() []model.TitleModelOption {
 	return s.assist().GetPromptOptimizeModelOptions()
 }

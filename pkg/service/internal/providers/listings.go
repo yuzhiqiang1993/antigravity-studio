@@ -103,7 +103,7 @@ func (c *Listings) beginProviderModelListing(p model.Provider) func(model.Provid
 			valid = ok && now == source
 		}
 		if !valid || p.ID == "" || result.ErrorMessage != "" || result.StatusCode < 200 || result.StatusCode >= 300 || len(result.Models) == 0 {
-			c.entries.CompareAndDelete(p.ID, pending)
+			// 保留空记录，避免刷新失败被误当成刚启动、尚未获取过目录。
 			return
 		}
 		models := make(map[string]ListedModel, len(result.Models))
@@ -114,6 +114,8 @@ func (c *Listings) beginProviderModelListing(p model.Provider) func(model.Provid
 	}
 }
 
+// Models 只有本次运行尚未探测过该服务商时才返回 nil。
+// 探测中、失败或来源变化均返回空表，禁止继续使用旧绑定。
 func (c *Listings) Models(p model.Provider) map[string]ListedModel {
 	entry, ok := c.entries.Load(p.ID)
 	if !ok {
@@ -125,7 +127,7 @@ func (c *Listings) Models(p model.Provider) map[string]ListedModel {
 			return listing.models
 		}
 	}
-	return nil
+	return map[string]ListedModel{}
 }
 
 func (c *Listings) Clear() { c.entries.Clear() }
@@ -133,4 +135,5 @@ func (c *Listings) Clear() { c.entries.Clear() }
 func (m ListedModel) RejectsText() bool {
 	return m.input == textUnsupported || m.output == textUnsupported
 }
+func (m ListedModel) ReportsTextInput() bool  { return m.input == textSupported }
 func (m ListedModel) ReportsTextOutput() bool { return m.output == textSupported }

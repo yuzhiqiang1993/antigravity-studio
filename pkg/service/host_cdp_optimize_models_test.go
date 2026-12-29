@@ -13,8 +13,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
-
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/providers"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func TestPromptOptimizeOptionsMergeCatalogAndQuota(t *testing.T) {
@@ -106,6 +106,64 @@ func newOptimizeTestProvider(t *testing.T, id, catalogBody string) model.Provide
 	return model.Provider{ID: id, Enabled: true, Protocol: model.ProtocolOpenAIChatCompletions, BaseURL: srv.URL + "/v1"}
 }
 
+func TestBYOKAuxiliaryModelsAfterRestart(t *testing.T) {
+	s, paths := newRelayConfigService(t)
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) > 1 {
+			http.Error(w, "denied", http.StatusForbidden)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":[
+			{"id":"chat","supports_vision":true},
+			{"id":"picture","input_modalities":["image"],"output_modalities":["text"]},
+			{"id":"draw","input_modalities":["text"],"output_modalities":["image"]}]}`)
+	}))
+	defer server.Close()
+	_, err := QuickUpsertBYOKProvider(s, model.ControlBYOKUpsertRequest{
+		ProviderID: "local", Name: "Local", BaseURL: server.URL + "/v1", Protocol: model.ProtocolOpenAIChatCompletions,
+		Models: []model.ControlBYOKModelInput{{ID: "chat"}, {ID: "picture"}, {ID: "draw"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := s.GetAiTitleModelOptions()
+	if len(opts) != 1 || opts[0].DisplayName != "chat" {
+		t.Fatalf("expected only the text-capable chat route, got %+v", opts)
+	}
+	chatID := opts[0].ID
+	config, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted := &StudioService{configStore: config, accountStore: s.accountStore, clientRegistry: s.clientRegistry}
+	if !slices.Equal(opts, restarted.GetAiTitleModelOptions()) || !slices.Equal(opts, restarted.GetPromptOptimizeModelOptions()) {
+		t.Fatal("restart changed the available auxiliary models")
+	}
+	if err := restarted.UpdateAiTitleModel(chatID); err != nil {
+		t.Errorf("save title: %v", err)
+	}
+	hud := config.GetComposerConfig()
+	hud.OptimizeModel, hud.PredictionModel = chatID, chatID
+	if err := restarted.SaveComposerConfig(hud); err != nil {
+		t.Errorf("save HUD: %v", err)
+	}
+	cfg := config.Get()
+	if cfg.AITitleModel != chatID || cfg.ComposerHUD.OptimizeModel != chatID || cfg.ComposerHUD.PredictionModel != chatID {
+		t.Fatal("auxiliary model selections were not saved")
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("restart or settings validation requested the catalog again: %d calls", calls.Load())
+	}
+	// 主动刷新时服务商拒绝了访问，不能再回退到已保存的选择。
+	if res := restarted.FetchProviderModels(cfg.Providers[0]); res.ErrorMessage == "" {
+		t.Fatal("expected catalog refresh to fail")
+	}
+	if _, err := restarted.assist().SelectTitle(cfg, chatID); err == nil || len(restarted.GetPromptOptimizeModelOptions()) != 0 {
+		t.Fatal("failed refresh must invalidate the saved selection")
+	}
+}
+
 func TestPromptOptimizeOptionsUseOnlyAddressableBYOKIDs(t *testing.T) {
 	s, _ := newRelayConfigService(t)
 	s.catalogProbe = catalog.NewProbe(network.NewRegistry())
@@ -157,13 +215,17 @@ func TestPromptOptimizeOptionsUseOnlyAddressableBYOKIDs(t *testing.T) {
 			t.Errorf("wrong selection for %q: opt=%+v, err=%v", id, opt, err)
 		}
 	}
-	// 同一配置存储，新服务实例不能从 binding 恢复证据。
+	// 既没有能力信息也没被选过的手工绑定，仍要提示用户确认服务商目录。
 	restarted := &StudioService{clientRegistry: s.clientRegistry, configStore: s.configStore, accountStore: s.accountStore, catalogProbe: s.catalogProbe}
 	for lang, hint := range map[string]string{"zh-CN": "重新获取模型列表", "en-US": "fetch the model list again"} {
 		cfg.Language = lang
 		if _, err := restarted.assist().SelectPrompt(cfg, "byok-chat"); err == nil || !strings.Contains(err.Error(), hint) || !strings.Contains(err.Error(), `"on"`) {
 			t.Fatalf("restart (%s): want provider recovery hint, got %v", lang, err)
 		}
+	}
+	cfg.ComposerHUD.OptimizeModel = "byok-chat"
+	if opt, err := restarted.assist().SelectPrompt(cfg, "byok-chat"); err != nil || opt.GroupName != "BYOK" {
+		t.Fatalf("saved selection lost on restart: %+v, %v", opt, err)
 	}
 	if res := restarted.FetchProviderModels(provider); res.ErrorMessage != "" {
 		t.Fatal(res.ErrorMessage)
@@ -195,18 +257,25 @@ func TestPromptOptimizeBYOKReportedModalities(t *testing.T) {
 		{"id":"one","architecture":{"output_modalities":[" IMAGE "]}},
 		{"id":"two","inputModalities":["IMAGE"],"outputModalities":["TEXT"]},
 		{"id":"three","modalities":{"input":["text","image"],"output":["text"]}},
+		{"id":"legacy","input_modalities":["text","image"],"output_modalities":["text"]},
+		{"id":"restricted","input_modalities":["text","image"],"output_modalities":["text"]},
 		{"id":"four"},{"id":"five","output_modalities":["text"]},
 		{"id":"image-captioner","output_modalities":["text"]}]}`)
 	cfg := s.configStore.Get()
 	cfg.Language = "en-US"
 	cfg.Providers = []model.Provider{p}
-	for _, id := range []string{"one", "two", "three", "four", "five", "image-captioner"} {
+	for _, id := range []string{"one", "two", "three", "four", "five", "image-captioner", "legacy", "restricted"} {
 		caps := model.ModelCapabilities{Roles: []string{"agent"}, InputModalities: []string{"text"}, OutputModalities: []string{"text"}}
 		switch id {
 		case "five":
 			caps.OutputModalities = []string{"audio"} // 接口不能放宽手动限制
 		case "image-captioner":
 			caps.OutputModalities = nil // 明确的输出不靠名字判断
+		case "legacy":
+			// 旧版控制面给对话模型开启视觉时只写了 image，没写输出模态。
+			caps.InputModalities, caps.OutputModalities = []string{"image"}, nil
+		case "restricted":
+			caps.InputModalities = []string{"image"}
 		}
 		cfg.ProviderModelBindings = append(cfg.ProviderModelBindings, model.ProviderModelBinding{BindingID: id, ProviderConfigID: p.ID, ProviderModelID: id, Enabled: true, Capabilities: caps})
 		cfg.ModelRouteVariants = append(cfg.ModelRouteVariants, model.ModelRouteVariant{VariantID: "v-" + id, CatalogModelID: id, BindingID: new(id), Enabled: true})
@@ -221,10 +290,10 @@ func TestPromptOptimizeBYOKReportedModalities(t *testing.T) {
 	for _, opt := range s.GetPromptOptimizeModelOptions() {
 		ids = append(ids, opt.ID)
 	}
-	if !slices.Equal(ids, []string{"three", "four", "image-captioner"}) {
+	if !slices.Equal(ids, []string{"three", "four", "image-captioner", "legacy"}) {
 		t.Fatalf("unexpected options %v", ids)
 	}
-	for _, id := range []string{"one", "two", "five"} {
+	for _, id := range []string{"one", "two", "five", "restricted"} {
 		_, err := s.OptimizePrompt(model.PromptOptimizeRequest{Text: "fixture", ModelID: id})
 		if err == nil || !strings.Contains(err.Error(), "no longer available") {
 			t.Errorf("%s: want execution rejected by selection, not a refresh hint or upstream error: %v", id, err)

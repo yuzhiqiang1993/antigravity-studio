@@ -155,6 +155,7 @@ func modalities(reported, old []string) []string {
 }
 
 func mergeCapabilities(c *model.ModelCapabilities, m model.DiscoveredModelInfo, protocol string, out *int64, prior bool) {
+	c.RestoreVisionTextInput(model.ContainsTrimmedFold(m.InputModalities, "text"))
 	c.InputModalities = modalities(m.InputModalities, c.InputModalities)
 	c.OutputModalities = modalities(m.OutputModalities, c.OutputModalities)
 	if len(c.OutputModalities) == 0 {

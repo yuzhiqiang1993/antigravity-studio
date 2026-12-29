@@ -128,6 +128,15 @@ type ModelCapabilities struct {
 	Reasoning        ReasoningCapability `json:"reasoning"`
 }
 
+// RestoreVisionTextInput 兼容旧版控制面开启视觉时只写入 image 的对话绑定。
+// 只有服务商明确报告支持文本输入才补齐，保留已配置输入和输出的模型限制。
+func (c *ModelCapabilities) RestoreVisionTextInput(reportsText bool) {
+	if reportsText && len(c.OutputModalities) == 0 && len(c.InputModalities) == 1 &&
+		c.InputModalities[0] == ModelModalityImage && ContainsTrimmedFold(c.Roles, ModelRoleAgent) {
+		c.InputModalities = []string{"text", ModelModalityImage}
+	}
+}
+
 type TokenLimitSource = string
 
 const (

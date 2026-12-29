@@ -120,7 +120,11 @@ func (s *Service) byokOptions(cfg model.AppConfig, officialByID map[string]model
 		if _, checked := listed[route.Provider.ID]; !checked {
 			listed[route.Provider.ID] = s.Listings.Models(route.Provider)
 		}
-		opt, valid := evaluateBYOKAuxiliaryRoute(id, route, listed[route.Provider.ID])
+		reported, ok := auxiliaryModelInfo(&cfg, id, route, listed[route.Provider.ID])
+		if !ok {
+			continue
+		}
+		opt, valid := evaluateBYOKAuxiliaryRoute(id, route, reported)
 		if !valid {
 			continue
 		}
@@ -130,22 +134,28 @@ func (s *Service) byokOptions(cfg model.AppConfig, officialByID map[string]model
 	return options
 }
 
-func evaluateBYOKAuxiliaryRoute(
-	id string,
-	route *byok.BYOKRoute,
-	listed map[string]providers.ListedModel,
-) (model.TitleModelOption, bool) {
-	if route == nil || route.Variant == nil || !route.Variant.Enabled || route.Variant.Fast || route.Variant.Kind == model.ModelVariantTiered {
-		return model.TitleModelOption{}, false
+// 目录一旦探测过，就只能选择当前清单内的型号。重启后先用已保存的模型或
+// 带有能力信息的绑定，避免在配置写锁内请求服务商。只有 ID 的手工绑定仍需验证。
+func auxiliaryModelInfo(cfg *model.AppConfig, id string, route *byok.BYOKRoute, listed map[string]providers.ListedModel) (providers.ListedModel, bool) {
+	if listed != nil {
+		info, ok := listed[route.ProviderModelID]
+		return info, ok
 	}
-	reported, found := listed[route.ProviderModelID]
-	if !found || reported.RejectsText() {
+	caps := route.Binding.Capabilities
+	selected := id == cfg.AITitleModel || id == cfg.ComposerHUD.OptimizeModel || id == cfg.ComposerHUD.PredictionModel
+	known := len(caps.Roles) > 0 || len(caps.InputModalities) > 0 || len(caps.OutputModalities) > 0
+	return providers.ListedModel{}, route.ProviderModelID != "" && (selected || known)
+}
+
+func evaluateBYOKAuxiliaryRoute(id string, route *byok.BYOKRoute, reported providers.ListedModel) (model.TitleModelOption, bool) {
+	if route.Variant.Fast || route.Variant.Kind == model.ModelVariantTiered || reported.RejectsText() {
 		return model.TitleModelOption{}, false
 	}
 	if _, err := byok.BuildUpstreamURL(route.Provider, route.ProviderModelID, false); err != nil {
 		return model.TitleModelOption{}, false
 	}
 	caps := route.Binding.Capabilities
+	caps.RestoreVisionTextInput(reported.ReportsTextInput())
 	if len(caps.OutputModalities) == 0 && reported.ReportsTextOutput() {
 		// 明确的文本输出优先于旧绑定缺元数据时的名称猜测，但不能放宽绑定自身的限制。
 		caps.OutputModalities = []string{"text"}
@@ -164,12 +174,12 @@ func (s *Service) byokOption(cfg model.AppConfig, id string) (model.TitleModelOp
 	if !ok || route.Variant == nil || model.CatalogKey(*route.Variant) != id {
 		return model.TitleModelOption{}, false, nil
 	}
-	listed := s.Listings.Models(route.Provider)
-	if _, found := listed[route.ProviderModelID]; !found {
+	reported, found := auxiliaryModelInfo(&cfg, id, route, s.Listings.Models(route.Provider))
+	if !found {
 		return model.TitleModelOption{}, false, fmt.Errorf(msgBYOKModelUnlisted.Text(cfg.Language),
 			id, model.FirstNonEmptyTrimmed(route.Provider.Name, route.Provider.ID))
 	}
-	opt, valid := evaluateBYOKAuxiliaryRoute(id, route, listed)
+	opt, valid := evaluateBYOKAuxiliaryRoute(id, route, reported)
 	return opt, valid, nil
 }
 

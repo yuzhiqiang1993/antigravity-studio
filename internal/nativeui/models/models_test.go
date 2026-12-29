@@ -100,6 +100,17 @@ func TestRediscoveryPreservesConfiguredValues(t *testing.T) {
 	}
 }
 
+func TestRediscoveryRestoresTextForLegacyVisionBinding(t *testing.T) {
+	legacy := model.ModelCapabilities{Roles: []string{"agent"}, InputModalities: []string{"image"}}
+	for _, inputs := range [][]string{nil, {"image"}, {"text", "image"}} {
+		caps := legacy
+		mergeCapabilities(&caps, model.DiscoveredModelInfo{InputModalities: inputs}, protocols[0], nil, true)
+		if !slices.Contains(caps.InputModalities, "image") || slices.Contains(caps.InputModalities, "text") != slices.Contains(inputs, "text") {
+			t.Errorf("reported inputs %v, merged inputs %v", inputs, caps.InputModalities)
+		}
+	}
+}
+
 func TestPolicyUnitsAndReserve(t *testing.T) {
 	p := &kit.Page{Lang: "zh-CN"}
 	target := policyTarget{capacity: 1000000, output: 64000}

@@ -625,11 +625,13 @@ func TestGenerateSessionTitlesBYOKWithoutGoogleToken(t *testing.T) {
 			}
 			registry := network.NewRegistry()
 			oauthCalls, titleCalls := 0, 0
-			// 先拉取供应商清单再替换 GlobalAPIClient 传输拦截本地代理请求。
 			svc := &StudioService{paths: paths, configStore: config, accountStore: accounts, clientRegistry: registry, proxyServer: server,
 				sessionRootsOverride: []session.Root{{SourceType: model.SessionSourceStandaloneApp, RootDir: root}}}
-			if res := svc.FetchProviderModels(provider); res.ErrorMessage != "" {
-				t.Fatalf("FetchProviderModels failed: %s", res.ErrorMessage)
+			// 无官方账号时同时覆盖重启后直接用已保存的 BYOK 模型起名。
+			if !tc.noAccount {
+				if res := svc.FetchProviderModels(provider); res.ErrorMessage != "" {
+					t.Fatalf("FetchProviderModels failed: %s", res.ErrorMessage)
+				}
 			}
 			registry.GlobalAPIClient().Transport = serviceRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				status, body := http.StatusOK, ""

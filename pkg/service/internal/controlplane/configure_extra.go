@@ -436,6 +436,9 @@ func patchBYOKBinding(b *model.ProviderModelBinding, protocol model.ProviderProt
 
 func setBindingVision(c *model.ModelCapabilities, enabled bool) {
 	if enabled {
+		if len(c.InputModalities) == 0 {
+			c.InputModalities = []string{"text"}
+		}
 		if !slices.Contains(c.InputModalities, model.ModelModalityImage) {
 			c.InputModalities = append(c.InputModalities, model.ModelModalityImage)
 		}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -230,6 +231,9 @@ func TestExtendedAccountsTagsBYOKModelCompressionAndPricing(t *testing.T) {
 		t.Fatalf("byok model update failed: code=%d env=%+v", code, env)
 	}
 	updated := h.configStore.Get().ProviderModelBindings[0]
+	if !slices.Equal(updated.Capabilities.InputModalities, []string{"text", "image"}) {
+		t.Fatalf("turning on vision lost text input: %v", updated.Capabilities.InputModalities)
+	}
 	if updated.DisplayName != "Demo Pro" || updated.ProviderVendor != "DemoCorp" || updated.TokenLimits.ContextWindow == nil || *updated.TokenLimits.ContextWindow != 200000 {
 		t.Fatalf("unexpected updated binding: %+v", updated)
 	}

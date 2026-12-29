@@ -343,6 +343,14 @@ func applyBYOKCapabilitiesAndLimits(
 	input model.ControlBYOKModelInput,
 ) {
 	if disc != nil {
+		// 重启后辅助模型选择依赖绑定，保存服务商明确声明的输入与输出限制。
+		binding.Capabilities.RestoreVisionTextInput(model.ContainsTrimmedFold(disc.InputModalities, "text"))
+		if len(binding.Capabilities.InputModalities) == 0 {
+			binding.Capabilities.InputModalities = slices.Clone(disc.InputModalities)
+		}
+		if len(binding.Capabilities.OutputModalities) == 0 {
+			binding.Capabilities.OutputModalities = slices.Clone(disc.OutputModalities)
+		}
 		if disc.SupportsTools != nil {
 			binding.Capabilities.Tools = *disc.SupportsTools
 		} else if binding.BindingID != "" {
