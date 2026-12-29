@@ -8,6 +8,13 @@ import (
 )
 
 func (s *StudioService) usageReports() *reports.Usage {
+	if s != nil && s.usageSvc != nil {
+		return s.usageSvc
+	}
+	return s.buildUsageReports()
+}
+
+func (s *StudioService) buildUsageReports() *reports.Usage {
 	return &reports.Usage{
 		State: &s.reports, Prices: &s.pricing, Activity: s.activityStore, Sessions: s.sessions, Tasks: &s.lifecycle,
 		Automatic: s.automaticTasks, Config: s.configStore, Paths: s.paths, Identities: s.identities,
@@ -15,6 +22,13 @@ func (s *StudioService) usageReports() *reports.Usage {
 }
 
 func (s *StudioService) overview() *reports.Overview {
+	if s != nil && s.overviewSvc != nil {
+		return s.overviewSvc
+	}
+	return s.buildOverviewReports()
+}
+
+func (s *StudioService) buildOverviewReports() *reports.Overview {
 	return &reports.Overview{
 		State: &s.reports, Activity: s.activityStore, Proxy: s.proxyServer, Relay: s.relay(),
 		Hosts: s.GetHosts, Sessions: s.sessions, GatewayPort: s.gatewayPort, WindowVisible: s.isMainWindowVisible,

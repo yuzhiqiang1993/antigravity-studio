@@ -14,7 +14,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sysmetrics"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -93,7 +92,7 @@ func (s *Service) ShowWindow() {
 		win.Focus()
 	}
 	// 恢复前台 GC 口径（隐藏时被压到后台档位）
-	sysmetrics.ApplyGCProfile(false)
+	ApplyGCProfile(false)
 }
 
 // HideWindow 最小化/隐藏主窗口至系统托盘，并执行内存修剪
@@ -105,7 +104,7 @@ func (s *Service) HideWindow() {
 	win := s.Window()
 	if win != nil {
 		win.Hide()
-		sysmetrics.ApplyGCProfile(true)
+		ApplyGCProfile(true)
 		go debug.FreeOSMemory()
 	}
 }

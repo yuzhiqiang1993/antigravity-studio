@@ -8,6 +8,13 @@ import (
 )
 
 func (s *StudioService) browserManager() *browsermgr.Service {
+	if s != nil && s.browserSvc != nil {
+		return s.browserSvc
+	}
+	return s.buildBrowserService()
+}
+
+func (s *StudioService) buildBrowserService() *browsermgr.Service {
 	return &browsermgr.Service{
 		Config:       s.configStore,
 		Accounts:     s.accountStore,

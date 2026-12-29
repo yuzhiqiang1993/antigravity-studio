@@ -146,6 +146,12 @@ func (s *ActivityStore) QueryLogs(page, pageSize int, search, modelID string, st
 }
 
 func (s *ActivityStore) queryLogStatistics(selection activitySelection) (model.ActivityStatistics, int, error) {
+	ver := s.Version()
+	cacheKey := activityStatsCacheKey{version: ver, base: selection.base, band: selection.band, values: selection.values}
+	if cachedStats, cachedFiltered, ok := s.queryCache.getStats(cacheKey); ok {
+		return cachedStats, cachedFiltered, nil
+	}
+
 	// 1. 统计筛选范围内（不受状态过滤截断，确保全部/异常总数基线稳定）的 6 大 KPI：
 	//    - 首字/耗时/速率只取成功请求（2xx–3xx 且无终态错误）；
 	//    - 生成速率要求 Version 5 且无不可测原因，另给 E2E 回退；
@@ -208,6 +214,9 @@ func (s *ActivityStore) queryLogStatistics(selection activitySelection) (model.A
 	}
 	if stats.TpsSamples > 0 || stats.E2eTpsSamples > 0 {
 		s.populateActivitySpeedPercentiles(&stats, selection)
+	}
+	if s.Version() == ver {
+		s.queryCache.putStats(cacheKey, stats, filtered)
 	}
 	return stats, filtered, nil
 }

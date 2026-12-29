@@ -7,6 +7,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
 const (
@@ -59,7 +60,7 @@ func (s *QuotaValueService) BuildReport(ctx context.Context, forceRefresh bool) 
 		accounts = s.Accounts.AccountsSnapshotReadOnly()
 		quotas = s.Accounts.QuotasSnapshotReadOnly()
 	}
-	ledger := store.QuotaCapacityLedgerFile{}
+	ledger := quotaledger.QuotaCapacityLedgerFile{}
 	if s.Ledger != nil {
 		ledger = s.Ledger.Snapshot()
 	}
@@ -126,7 +127,7 @@ func tierFamilyKey(family, tier string) string {
 }
 
 // 重启后可能很晚才发现旧周期已经结束，样本年龄以实际观测时间为准。
-func quotaSampleTime(rec store.QuotaCapacityWindowRecord) int64 {
+func quotaSampleTime(rec quotaledger.QuotaCapacityWindowRecord) int64 {
 	if rec.LastCleanTS > 0 {
 		return rec.LastCleanTS
 	}
@@ -137,7 +138,7 @@ func quotaSampleTime(rec store.QuotaCapacityWindowRecord) int64 {
 }
 
 func (s *QuotaValueService) evaluateSealedSamples(
-	sealed []store.QuotaCapacityWindowRecord,
+	sealed []quotaledger.QuotaCapacityWindowRecord,
 	accIndex map[string]accountTierSnapshot,
 	sharedAccounts map[string]bool,
 	pricing *store.PricingCatalog,
@@ -226,7 +227,7 @@ func (s *QuotaValueService) evaluateSealedSamples(
 
 // resolveHistoricalSamplePlanTier 实现 Ultra 手动纠偏动态重映射：
 // 非 Ultra 严格冻结；Ultra 仅在同一 paid_tier_id 且用户手动设置了 UltraTier 时重映射。
-func resolveHistoricalSamplePlanTier(rec store.QuotaCapacityWindowRecord, accIndex map[string]accountTierSnapshot) string {
+func resolveHistoricalSamplePlanTier(rec quotaledger.QuotaCapacityWindowRecord, accIndex map[string]accountTierSnapshot) string {
 	if rec.BaseTier != model.TierUltra {
 		return rec.CapturedPlanTier
 	}
@@ -250,7 +251,7 @@ func resolveHistoricalSamplePlanTier(rec store.QuotaCapacityWindowRecord, accInd
 	return rec.CapturedPlanTier
 }
 
-func meetsLocalSampleThreshold(rec store.QuotaCapacityWindowRecord, effectiveTier string) bool {
+func meetsLocalSampleThreshold(rec quotaledger.QuotaCapacityWindowRecord, effectiveTier string) bool {
 	if rec.CleanDeltaFraction <= 0 || rec.CleanDeltaFraction > 1.0 {
 		return false
 	}
@@ -267,7 +268,7 @@ func meetsLocalSampleThreshold(rec store.QuotaCapacityWindowRecord, effectiveTie
 }
 
 func observeActiveAndSnapshotWindows(
-	active map[string]*store.QuotaCapacityWindowRecord,
+	active map[string]*quotaledger.QuotaCapacityWindowRecord,
 	accIndex map[string]accountTierSnapshot,
 	observedFiveHour map[string]bool,
 	observedWeekly map[string]bool,

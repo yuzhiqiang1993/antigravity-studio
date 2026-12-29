@@ -124,3 +124,63 @@ func TestActivityStoreSessionVersionIsolation(t *testing.T) {
 		t.Fatalf("expected ClearLogs to bump session version epoch for convA")
 	}
 }
+
+func TestActivityQueryVersionCacheAndFlushCheckpoint(t *testing.T) {
+	paths := NewAppDataPaths(t.TempDir())
+	s, err := NewActivityStore(paths, nil)
+	if err != nil {
+		t.Fatalf("new activity store: %v", err)
+	}
+	defer s.Close()
+
+	now := time.Now().UnixMilli()
+	for i := range 3 {
+		s.Enqueue(&model.ActivityLog{
+			ID:         "log-cache-" + string(rune('a'+i)),
+			Timestamp:  now + int64(i),
+			Method:     "POST",
+			Path:       "/v1/chat/completions",
+			StatusCode: 200,
+			DurationMs: 120,
+		}, nil)
+	}
+	s.Flush(t.Context())
+
+	page1, err := s.QueryLogsMulti(1, 2, "", "", 0, nil)
+	if err != nil || page1.Total != 3 || page1.Statistics.TotalCount != 3 {
+		t.Fatalf("page1 mismatch: err=%v total=%d stats=%+v", err, page1.Total, page1.Statistics)
+	}
+	// 翻页命中同一版本缓存
+	page2, err := s.QueryLogsMulti(2, 2, "", "", 0, nil)
+	if err != nil || len(page2.Items) != 1 || page2.Statistics.TotalCount != 3 {
+		t.Fatalf("page2 mismatch: err=%v len=%d stats=%+v", err, len(page2.Items), page2.Statistics)
+	}
+	facets1, err := s.ActivityFilterFacets(10)
+	if err != nil || len(facets1.Endpoints) != 1 {
+		t.Fatalf("facets1 mismatch: err=%v facets=%+v", err, facets1)
+	}
+	// 修改返回切片不应污染内部缓存
+	facets1.Endpoints[0].Count = 999
+	facets2, err := s.ActivityFilterFacets(10)
+	if err != nil || facets2.Endpoints[0].Count != 3 {
+		t.Fatalf("facets cache mutated or wrong count: err=%v facets=%+v", err, facets2)
+	}
+
+	// 新写入推进 Version() 后缓存必须自动失效
+	s.Enqueue(&model.ActivityLog{
+		ID:         "log-cache-d",
+		Timestamp:  now + 10,
+		Method:     "POST",
+		Path:       "/v1/messages",
+		StatusCode: 500,
+	}, nil)
+	s.Flush(t.Context())
+
+	pageAfter, err := s.QueryLogsMulti(1, 10, "", "", 0, nil)
+	if err != nil || pageAfter.Total != 4 || pageAfter.Statistics.FailedCount != 1 {
+		t.Fatalf("cache failed to invalidate after write: err=%v page=%+v", err, pageAfter)
+	}
+	if err := s.CheckpointWAL(t.Context()); err != nil {
+		t.Fatalf("CheckpointWAL failed: %v", err)
+	}
+}

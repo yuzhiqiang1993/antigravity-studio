@@ -8,6 +8,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
 func modelReasoningKey(modelID, reasoningLevel string) string {
@@ -234,9 +235,9 @@ func findPrimaryTrack(snap *model.AccountQuotaSnapshot, family, window string) *
 }
 
 func findActivePrimaryRecord(
-	active map[string]*store.QuotaCapacityWindowRecord,
+	active map[string]*quotaledger.QuotaCapacityWindowRecord,
 	accountID, family, window, preferredBucketID string,
-) *store.QuotaCapacityWindowRecord {
+) *quotaledger.QuotaCapacityWindowRecord {
 	if len(active) == 0 {
 		return nil
 	}
@@ -247,7 +248,7 @@ func findActivePrimaryRecord(
 		}
 		return exact
 	}
-	var best *store.QuotaCapacityWindowRecord
+	var best *quotaledger.QuotaCapacityWindowRecord
 	for _, rec := range active {
 		if rec == nil || rec.AccountID != accountID || rec.Family != family || rec.Window != window || rec.IsSpecialSubBucket {
 			continue
@@ -261,7 +262,7 @@ func findActivePrimaryRecord(
 }
 
 func projectActiveRecordLive(
-	rec *store.QuotaCapacityWindowRecord,
+	rec *quotaledger.QuotaCapacityWindowRecord,
 	track *quotaTrackSnapshot,
 	planTier string,
 	pricing *store.PricingCatalog,
@@ -271,7 +272,7 @@ func projectActiveRecordLive(
 }
 
 func evaluateLiveRecord(
-	rec *store.QuotaCapacityWindowRecord,
+	rec *quotaledger.QuotaCapacityWindowRecord,
 	track *quotaTrackSnapshot,
 	email, planTier string,
 	pricing *store.PricingCatalog,
@@ -321,7 +322,7 @@ func (s *QuotaValueService) projectColdBackfillLive(
 	fallbackEmail string,
 	pricing *store.PricingCatalog,
 	nowMS int64,
-	rec *store.QuotaCapacityWindowRecord,
+	rec *quotaledger.QuotaCapacityWindowRecord,
 	current liveWindowEvaluation,
 ) liveWindowEvaluation {
 	remaining := track.RemainingFraction
@@ -378,7 +379,7 @@ func (s *QuotaValueService) projectColdBackfillLive(
 		}
 	}
 	// 先用全区间独立估算，再提取尚未采集的部分。
-	temp := store.QuotaCapacityWindowRecord{
+	temp := quotaledger.QuotaCapacityWindowRecord{
 		AccountID: info.Account.ID, Family: track.Family, Window: track.Window,
 		CleanDeltaFraction: delta, LastObservedTS: endMS,
 		LastCleanFraction: remaining,
@@ -454,7 +455,7 @@ func communityBucketKey(planTier, family, window string) string {
 	return planTier + "|" + family + "|" + window
 }
 
-func projectCommunityBucket(b store.QuotaBenchmarkSummaryBucket, identities *store.OfficialIdentityRegistry) *model.QuotaCommunityWindowEstimate {
+func projectCommunityBucket(b quotaledger.QuotaBenchmarkSummaryBucket, identities *store.OfficialIdentityRegistry) *model.QuotaCommunityWindowEstimate {
 	est := &model.QuotaCommunityWindowEstimate{
 		Status:           b.Status,
 		ContributorCount: b.ContributorCount,

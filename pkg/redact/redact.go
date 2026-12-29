@@ -17,12 +17,12 @@ var (
 	fragmentPattern = regexp.MustCompile(
 		`(?i:\b(?:bearer|basic)[ \t]+[^\s"',;&}\]]+` +
 			`|\b(?:authorization|cookie|(?:access|refresh|auth|id|csrf)[_-]?token|x-goog-api-key|api[_-]?key|client[_-]?secret|private[_-]?key|pass(?:word|wd|phrase)|code[_-]?verifier|credential|secret|signature)["']?[ \t]*[:=][ \t]*` +
-			`(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|(?:bearer[ \t]+)?[^\s"',;&}\]]+)` +
+			`(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|(?:(?:bearer|basic)[ \t]+)?[^\s"',;&}\]]+)` +
 			`|--[a-z0-9_-]*(?:key|token|password|passwd|secret|authorization)[ \t]+(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s"']+)` +
 			`|[?&#](?:code|token|key|api_key|access_token|refresh_token|id_token|secret|auth|signature|sig|x-goog-api-key)=(?:[^&#\s"',;}\]]+)` +
 			`|[a-z][a-z0-9+.-]*://[^/\s?#@]+@` +
 			`|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$))` +
-			`|(?:\bya29\.[A-Za-z0-9_./+\x7e=!-]{6,}|(?:^|[^A-Za-z0-9/])1//[A-Za-z0-9_./+\x7e=!-]{8,}|\bAIza[A-Za-z0-9_-]{10,}|\bsk-[A-Za-z0-9._-]{8,}|\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{10,}|\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]*)`,
+			`|(?:\bya29\.[A-Za-z0-9_./+\x7e=!-]{6,}|(?:^|[^A-Za-z0-9/])1//[A-Za-z0-9_./+\x7e=!-]{8,}|\bAIza[A-Za-z0-9_-]{8,}|\bsk-[A-Za-z0-9._-]{6,}|\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{8,}|\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]*)`,
 	)
 
 	// assignmentHintPattern 捕获截断体或特殊编码（如 %3D）中的疑似敏感赋值，供整段掩蔽判断使用。

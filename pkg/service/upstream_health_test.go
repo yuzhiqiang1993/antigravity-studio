@@ -285,6 +285,7 @@ func TestPrepareHostLaunchLocalGeminiAPIKeyConflictAndClear(t *testing.T) {
 	)
 	hm.SetProcessScanner(func(context.Context) ([]host.ProcessSnapshot, error) { return nil, nil })
 	svc.hostManager = hm
+	svc.initCachedSubServices()
 
 	warnRes := svc.PrepareHostLaunch(string(model.HostTypeApp))
 	if warnRes.Status != model.HostLaunchPreflightWarning || !warnRes.LocalGeminiApiKeyActive || warnRes.LocalGeminiApiKeySource != "credential" {
@@ -400,6 +401,7 @@ func TestHostStatusEventLocalGeminiKeySerializationAndClearProbeTolerance(t *tes
 		return []host.ProcessSnapshot{{PID: os.Getpid(), CommandLine: lsCmd}}, nil
 	})
 	svc.hostManager = hm
+	svc.initCachedSubServices()
 
 	// 2a. 清除成功但二次探测遇到账号读取失败（500）→ 仍应返回 nil 且已清空观测状态
 	credPresent.Store(true)

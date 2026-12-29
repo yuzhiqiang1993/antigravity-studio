@@ -1,4 +1,4 @@
-package store
+package quotaledger
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func TestPricingContextBucketRepricingDoesNotDoubleStdAggregate(t *testing.T) {
@@ -31,7 +32,7 @@ func TestPricingContextBucketRepricingDoesNotDoubleStdAggregate(t *testing.T) {
 			}
 		}
 	}`)
-	pc := NewPricingCatalogFromJSON(rawCatalog)
+	pc := store.NewPricingCatalogFromJSON(rawCatalog)
 	zero := 0.0
 	if err := pc.ConfigureWithOverrides("", nil, map[string]model.ModelPricingOverride{
 		"claude-sonnet-4-6": {Mode: "custom", Input: &zero, Output: &zero, CacheRead: &zero, CacheWrite: &zero},
@@ -41,7 +42,7 @@ func TestPricingContextBucketRepricingDoesNotDoubleStdAggregate(t *testing.T) {
 
 	keys := []string{"claude-sonnet-4-6", "anthropic/claude-sonnet-4-6"}
 	// 50 条各 10k 的普通请求聚合为 500k：std 桶必须严格按基础价 $3/M 计算，绝不能触发 >200k 的 $6/M 阶梯。
-	stdEst := pc.EstimateCostWithKeysForContextBucket(keys, PricingContextBucketStd, true, 500_000, 100_000, 0, 0, 0)
+	stdEst := pc.EstimateCostWithKeysForContextBucket(keys, store.PricingContextBucketStd, true, 500_000, 100_000, 0, 0, 0)
 	if !stdEst.Matched || !stdEst.Complete {
 		t.Fatalf("expected matched complete std estimate, got %+v", stdEst)
 	}
@@ -51,22 +52,22 @@ func TestPricingContextBucketRepricingDoesNotDoubleStdAggregate(t *testing.T) {
 	}
 
 	// over_200k 分桶按 >200k 阶梯（$6/M 输入, $22.5/M 输出）计算。
-	longEst := pc.EstimateCostWithKeysForContextBucket(keys, PricingContextBucketOver200k, true, 250_000, 100_000, 0, 0, 0)
+	longEst := pc.EstimateCostWithKeysForContextBucket(keys, store.PricingContextBucketOver200k, true, 250_000, 100_000, 0, 0, 0)
 	wantLong := 0.25*6.0 + 0.1*22.5
 	if diff := longEst.CostUSD - wantLong; diff < -1e-6 || diff > 1e-6 {
 		t.Fatalf("over_200k cost = %.6f, want %.6f", longEst.CostUSD, wantLong)
 	}
 
 	// 非 ignoreOverrides 模式应尊重用户的 $0 覆盖价。
-	ovEst := pc.EstimateCostWithKeysForContextBucket(keys, PricingContextBucketStd, false, 500_000, 100_000, 0, 0, 0)
+	ovEst := pc.EstimateCostWithKeysForContextBucket(keys, store.PricingContextBucketStd, false, 500_000, 100_000, 0, 0, 0)
 	if !ovEst.FromOverride || ovEst.CostUSD != 0 {
 		t.Fatalf("expected override estimate $0, got %+v", ovEst)
 	}
 }
 
 func TestActivityOfficialWindowLogsIndexAndQuery(t *testing.T) {
-	paths := NewAppDataPaths(t.TempDir())
-	act, err := NewActivityStore(paths, nil)
+	paths := store.NewAppDataPaths(t.TempDir())
+	act, err := store.NewActivityStore(paths, nil)
 	if err != nil {
 		t.Fatalf("NewActivityStore: %v", err)
 	}
@@ -129,7 +130,7 @@ func TestActivityOfficialWindowLogsIndexAndQuery(t *testing.T) {
 }
 
 func TestQuotaLocalBackfillAtomicUpdateAndSnapshotIsolation(t *testing.T) {
-	paths := NewAppDataPaths(t.TempDir())
+	paths := store.NewAppDataPaths(t.TempDir())
 	path := paths.QuotaCapacityLedgerPath()
 	ledger := NewQuotaCapacityLedgerStore(path)
 	if err := os.Mkdir(path, 0o700); err != nil {
@@ -163,7 +164,7 @@ func TestQuotaLocalBackfillAtomicUpdateAndSnapshotIsolation(t *testing.T) {
 }
 
 func TestQuotaLedgerPersistenceLimitsSaltAndBenchmarkCache(t *testing.T) {
-	paths := NewAppDataPaths(t.TempDir())
+	paths := store.NewAppDataPaths(t.TempDir())
 	salt1 := LoadOrCreateQuotaBenchmarkSalt(paths)
 	salt2 := LoadOrCreateQuotaBenchmarkSalt(paths)
 	if len(salt1) != 64 || salt1 != salt2 {

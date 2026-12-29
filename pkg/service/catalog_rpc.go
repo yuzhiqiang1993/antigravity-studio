@@ -18,6 +18,16 @@ func (s *StudioService) upstream() *catalogmgr.Service {
 	if s == nil {
 		return nil
 	}
+	if s.upstreamSvc != nil {
+		return s.upstreamSvc
+	}
+	return s.buildUpstreamService()
+}
+
+func (s *StudioService) buildUpstreamService() *catalogmgr.Service {
+	if s == nil {
+		return nil
+	}
 	upstream := &catalogmgr.Service{
 		Resolver: s.catalogResolver(),
 		Paths:    s.paths, Tasks: &s.lifecycle, Clients: s.clientRegistry, Probe: s.catalogProbe, Identities: s.identities, Prices: &s.pricing,

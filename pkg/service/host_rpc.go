@@ -11,6 +11,16 @@ func (s *StudioService) hostEnv() *hostroute.Environment {
 	if s == nil {
 		return nil
 	}
+	if s.hostEnvSvc != nil {
+		return s.hostEnvSvc
+	}
+	return s.buildHostEnvironment()
+}
+
+func (s *StudioService) buildHostEnvironment() *hostroute.Environment {
+	if s == nil {
+		return nil
+	}
 	return &hostroute.Environment{
 		Automatic: s.automaticTasks, Manager: s.hostManager, Config: s.configStore,
 		Clients: s.clientRegistry, Supervisor: &s.hostSup, Tasks: &s.lifecycle,
@@ -18,6 +28,16 @@ func (s *StudioService) hostEnv() *hostroute.Environment {
 }
 
 func (s *StudioService) hosts() *hostops.Service {
+	if s == nil {
+		return nil
+	}
+	if s.hostsSvc != nil {
+		return s.hostsSvc
+	}
+	return s.buildHostsService()
+}
+
+func (s *StudioService) buildHostsService() *hostops.Service {
 	if s == nil {
 		return nil
 	}

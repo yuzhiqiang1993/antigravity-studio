@@ -139,6 +139,9 @@ func (s *ActivityStore) ListRecentLocalStepCandidates(ctx context.Context, cutof
 		}
 		out = append(out, r)
 	}
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
 	return out, nil
 }
 
@@ -250,6 +253,9 @@ func (s *ActivityStore) ListSubagentActivities(ctx context.Context, parentConvID
 		}
 		out = append(out, r)
 	}
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
 	return out, nil
 }
 
@@ -326,6 +332,9 @@ func (s *ActivityStore) ListConversationHUDActivityRows(ctx context.Context, con
 		}
 		r.IsSubagent = isSubInt != 0
 		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return out, err
 	}
 	return out, nil
 }

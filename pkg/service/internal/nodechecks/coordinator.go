@@ -121,7 +121,7 @@ func (n *Coordinator) directAllowed() bool {
 
 // DiscoverNodeSources 只查找本机配置和内核，不执行内核或更新订阅。
 func (n *Coordinator) DiscoverNodeSources() model.NodeCheckSources {
-	profiles, kernels := nodecheck.Discover(n.Tasks.OperationContext(), store.ReadFlClashProfileLabels)
+	profiles, kernels := nodecheck.Discover(n.Tasks.OperationContext(), nodecheck.ReadFlClashProfileLabels)
 	direct := n.directAllowed()
 	n.mu.Lock()
 	defer n.mu.Unlock()

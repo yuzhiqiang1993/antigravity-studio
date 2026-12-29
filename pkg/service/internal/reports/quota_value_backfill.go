@@ -7,15 +7,16 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
 // 一次报告只提交一次新增的本机补算段，查询日志时不持有台账写锁。
 type quotaReportWindows struct {
-	active  map[string]*store.QuotaCapacityWindowRecord
-	pending map[string]*store.QuotaCapacityWindowRecord
+	active  map[string]*quotaledger.QuotaCapacityWindowRecord
+	pending map[string]*quotaledger.QuotaCapacityWindowRecord
 }
 
-func (w *quotaReportWindows) remember(info accountTierSnapshot, track quotaTrackSnapshot, rec *store.QuotaCapacityWindowRecord, part *store.QuotaLocalBackfill) {
+func (w *quotaReportWindows) remember(info accountTierSnapshot, track quotaTrackSnapshot, rec *quotaledger.QuotaCapacityWindowRecord, part *quotaledger.QuotaLocalBackfill) {
 	key := quotaTrackKey(info.Account.ID, track.Family, track.Window, track.BucketID)
 	if rec == nil {
 		if w.active[key] != nil {
@@ -27,16 +28,16 @@ func (w *quotaReportWindows) remember(info accountTierSnapshot, track quotaTrack
 	next := *rec
 	next.LocalBackfill = part
 	if w.pending == nil {
-		w.pending = make(map[string]*store.QuotaCapacityWindowRecord)
+		w.pending = make(map[string]*quotaledger.QuotaCapacityWindowRecord)
 	}
 	w.pending[key] = &next
 }
 
-func (w *quotaReportWindows) save(ledger *store.QuotaCapacityLedgerStore) error {
+func (w *quotaReportWindows) save(ledger *quotaledger.QuotaCapacityLedgerStore) error {
 	if len(w.pending) == 0 || ledger == nil {
 		return nil
 	}
-	return ledger.Update(func(file *store.QuotaCapacityLedgerFile) bool {
+	return ledger.Update(func(file *quotaledger.QuotaCapacityLedgerFile) bool {
 		changed := false
 		for key, next := range w.pending {
 			current := file.ActiveWindows[key]
@@ -63,13 +64,13 @@ func (w *quotaReportWindows) save(ledger *store.QuotaCapacityLedgerStore) error 
 }
 
 // 只保存早于已采集请求的用量。实时尾段的 ID 已由 extendsLiveObservation 完整核对。
-func localBackfillPart(rec *store.QuotaCapacityWindowRecord, temp *store.QuotaCapacityWindowRecord,
+func localBackfillPart(rec *quotaledger.QuotaCapacityWindowRecord, temp *quotaledger.QuotaCapacityWindowRecord,
 	logs []resolvedSegmentLog, baselineMS int64, pricing *store.PricingCatalog,
-) *store.QuotaLocalBackfill {
+) *quotaledger.QuotaLocalBackfill {
 	if baselineMS <= 0 || baselineMS >= temp.LastObservedTS || temp.CleanDeltaFraction <= 0 || temp.CleanDeltaFraction > 1 {
 		return nil
 	}
-	part := &store.QuotaLocalBackfill{
+	part := &quotaledger.QuotaLocalBackfill{
 		StartMS: baselineMS, ObservedAtMS: temp.LastObservedTS,
 		StartFraction: quotaDelta(temp.LastCleanFraction+temp.CleanDeltaFraction, 0),
 		DeltaFraction: temp.CleanDeltaFraction,
@@ -82,7 +83,7 @@ func localBackfillPart(rec *store.QuotaCapacityWindowRecord, temp *store.QuotaCa
 				prefix = append(prefix, entry)
 			}
 		}
-		temp = &store.QuotaCapacityWindowRecord{}
+		temp = &quotaledger.QuotaCapacityWindowRecord{}
 		accumulateSegmentLogs(temp, prefix, pricing, nil)
 	}
 	if part.DeltaFraction <= 0 || part.StartFraction > 1 || temp.ReqCount == 0 {
@@ -92,7 +93,7 @@ func localBackfillPart(rec *store.QuotaCapacityWindowRecord, temp *store.QuotaCa
 	return part
 }
 
-func validLocalBackfill(rec *store.QuotaCapacityWindowRecord) bool {
+func validLocalBackfill(rec *quotaledger.QuotaCapacityWindowRecord) bool {
 	p := rec.LocalBackfill
 	if p == nil || p.StartMS <= 0 || p.ObservedAtMS <= p.StartMS || p.ObservedAtMS > rec.LastCleanTS ||
 		p.StartMS < rec.WindowStartTS || p.ReqCount <= 0 || len(p.ModelBuckets) == 0 ||
@@ -105,7 +106,7 @@ func validLocalBackfill(rec *store.QuotaCapacityWindowRecord) bool {
 }
 
 // 仅在本机投影上合并，保留实时请求计数、计价桶以及社区样本的独立性。
-func withLocalBackfill(rec store.QuotaCapacityWindowRecord) (store.QuotaCapacityWindowRecord, bool) {
+func withLocalBackfill(rec quotaledger.QuotaCapacityWindowRecord) (quotaledger.QuotaCapacityWindowRecord, bool) {
 	if !validLocalBackfill(&rec) {
 		return rec, false
 	}
@@ -125,7 +126,7 @@ func withLocalBackfill(rec store.QuotaCapacityWindowRecord) (store.QuotaCapacity
 	return rec, true
 }
 
-func (s *QuotaValueService) evaluateSavedBackfill(rec store.QuotaCapacityWindowRecord, track *quotaTrackSnapshot,
+func (s *QuotaValueService) evaluateSavedBackfill(rec quotaledger.QuotaCapacityWindowRecord, track *quotaTrackSnapshot,
 	email, planTier string, pricing *store.PricingCatalog, nowMS int64, current liveWindowEvaluation,
 ) liveWindowEvaluation {
 	combined, ok := withLocalBackfill(rec)
@@ -143,7 +144,7 @@ func (s *QuotaValueService) evaluateSavedBackfill(rec store.QuotaCapacityWindowR
 }
 
 // 上游重置后第一次刷新可能晚于截止时间。在报告快照里先按历史样本展示，实际封存仍由采集器负责。
-func historyForReport(ledger store.QuotaCapacityLedgerFile, accounts map[string]accountTierSnapshot, nowMS int64) []store.QuotaCapacityWindowRecord {
+func historyForReport(ledger quotaledger.QuotaCapacityLedgerFile, accounts map[string]accountTierSnapshot, nowMS int64) []quotaledger.QuotaCapacityWindowRecord {
 	history := ledger.SealedWindows
 	for _, rec := range ledger.ActiveWindows {
 		if rec == nil || rec.LocalBackfill == nil || rec.ResetEpochSec <= 0 || rec.ResetEpochSec > nowMS/1000 {
@@ -159,7 +160,7 @@ func historyForReport(ledger store.QuotaCapacityLedgerFile, accounts map[string]
 }
 
 // 已结束的补算记录保留原观测时间和初估权重，不能冒充完整实测周期。
-func (s *QuotaValueService) historicalBackfill(rec store.QuotaCapacityWindowRecord, email, tier string, pricing *store.PricingCatalog, nowMS int64) *evaluatedLocalSample {
+func (s *QuotaValueService) historicalBackfill(rec quotaledger.QuotaCapacityWindowRecord, email, tier string, pricing *store.PricingCatalog, nowMS int64) *evaluatedLocalSample {
 	combined, ok := withLocalBackfill(rec)
 	if !ok {
 		return nil
@@ -186,7 +187,7 @@ func (s *QuotaValueService) backfillMinTS(endMS int64) int64 {
 }
 
 // 首个有效快照到达时即尝试保存历史，用户不必先打开套餐估算页面。
-func (s *QuotaValueService) captureInitialBackfill(ctx context.Context, rec *store.QuotaCapacityWindowRecord,
+func (s *QuotaValueService) captureInitialBackfill(ctx context.Context, rec *quotaledger.QuotaCapacityWindowRecord,
 	acc model.AccountInfo, snap *model.AccountQuotaSnapshot, track quotaTrackSnapshot, fallbackEmail string, pricing *store.PricingCatalog, interrupted bool,
 ) {
 	if rec.StandbyFull || rec.IsSpecialSubBucket || rec.HasCleanOrigin || track.ResetEpochSec <= rec.LastObservedTS/1000 {
@@ -215,7 +216,7 @@ func hasDisqualifyingLiveDirtyReason(reasons []string) bool {
 	return false
 }
 
-func shouldSkipLiveBackfill(rec *store.QuotaCapacityWindowRecord, current liveWindowEvaluation) bool {
+func shouldSkipLiveBackfill(rec *quotaledger.QuotaCapacityWindowRecord, current liveWindowEvaluation) bool {
 	if hasDisqualifyingLiveDirtyReason(rec.DirtyReasons) {
 		return true
 	}
@@ -231,7 +232,7 @@ func shouldSkipLiveBackfill(rec *store.QuotaCapacityWindowRecord, current liveWi
 	return false
 }
 
-func canPersistLiveBackfill(rec *store.QuotaCapacityWindowRecord, matched []resolvedSegmentLog, baselineMS, endMS, minTS int64) bool {
+func canPersistLiveBackfill(rec *quotaledger.QuotaCapacityWindowRecord, matched []resolvedSegmentLog, baselineMS, endMS, minTS int64) bool {
 	if baselineMS <= 0 || baselineMS < minTS {
 		return false
 	}
@@ -246,7 +247,7 @@ func canPersistLiveBackfill(rec *store.QuotaCapacityWindowRecord, matched []reso
 }
 
 // 首次写入脏段（如重启或外部扣减）前，先以脏段发生前的干净游标抢救此前同周期历史补算段。
-func (s *QuotaValueService) rescueBackfillBeforeDirty(ctx context.Context, rec *store.QuotaCapacityWindowRecord,
+func (s *QuotaValueService) rescueBackfillBeforeDirty(ctx context.Context, rec *quotaledger.QuotaCapacityWindowRecord,
 	snap *model.AccountQuotaSnapshot, track quotaTrackSnapshot, fallbackEmail string, pricing *store.PricingCatalog, persistenceEnabled bool,
 ) {
 	if !persistenceEnabled || rec.LocalBackfill != nil || rec.DirtyDeltaFraction > 0 || len(rec.DirtyReasons) > 0 ||

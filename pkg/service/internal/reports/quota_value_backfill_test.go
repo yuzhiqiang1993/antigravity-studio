@@ -11,6 +11,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
 // 重建服务及仓储，关闭旧连接，避免误读上一个进程的内存状态。
@@ -225,10 +226,10 @@ func TestQuotaLocalBackfillDoesNotEnterCommunity(t *testing.T) {
 }
 
 func TestQuotaStaleReportNeverOverwritesNewCycle(t *testing.T) {
-	ledger := store.NewQuotaCapacityLedgerStore("")
+	ledger := quotaledger.NewQuotaCapacityLedgerStore("")
 	key := quotaTrackKey("id", "gemini", "weekly", "gemini-weekly")
-	initial := &store.QuotaCapacityWindowRecord{TrackKey: key, LastCleanTS: 10_000, LastObservedTS: 10_000, ResetEpochSec: 1000}
-	if err := ledger.Update(func(l *store.QuotaCapacityLedgerFile) bool {
+	initial := &quotaledger.QuotaCapacityWindowRecord{TrackKey: key, LastCleanTS: 10_000, LastObservedTS: 10_000, ResetEpochSec: 1000}
+	if err := ledger.Update(func(l *quotaledger.QuotaCapacityLedgerFile) bool {
 		l.ActiveWindows[key] = initial
 		return true
 	}); err != nil {
@@ -236,16 +237,16 @@ func TestQuotaStaleReportNeverOverwritesNewCycle(t *testing.T) {
 	}
 	prior := ledger.Snapshot().ActiveWindows
 	next := *prior[key]
-	next.LocalBackfill = &store.QuotaLocalBackfill{ReqCount: 1}
-	pending := map[string]*store.QuotaCapacityWindowRecord{key: &next}
-	if err := ledger.Update(func(l *store.QuotaCapacityLedgerFile) bool {
+	next.LocalBackfill = &quotaledger.QuotaLocalBackfill{ReqCount: 1}
+	pending := map[string]*quotaledger.QuotaCapacityWindowRecord{key: &next}
+	if err := ledger.Update(func(l *quotaledger.QuotaCapacityLedgerFile) bool {
 		l.ActiveWindows[key].ResetEpochSec += 604800
 		l.ActiveWindows[key].LastObservedTS += 1000
 		return true
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, snapshot := range []map[string]*store.QuotaCapacityWindowRecord{prior, nil} {
+	for _, snapshot := range []map[string]*quotaledger.QuotaCapacityWindowRecord{prior, nil} {
 		w := quotaReportWindows{active: snapshot, pending: pending}
 		if err := w.save(ledger); err != nil {
 			t.Fatal(err)

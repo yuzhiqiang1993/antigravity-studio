@@ -4,10 +4,16 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/desktop"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/netops"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sysmetrics"
 )
 
 func (s *StudioService) desktop() *desktop.Service {
+	if s != nil && s.desktopSvc != nil {
+		return s.desktopSvc
+	}
+	return s.buildDesktopService()
+}
+
+func (s *StudioService) buildDesktopService() *desktop.Service {
 	return &desktop.Service{
 		Window:           s.window,
 		Host:             s.desktopHostBridge,
@@ -76,12 +82,12 @@ func (s *StudioService) SetGlobalShortcutsPaused(paused bool) {
 
 // TriggerGC 手动触发垃圾回收与 OS 内存释放，返回详细前后释放数据
 func (s *StudioService) TriggerGC() model.MemoryTrimStats {
-	return sysmetrics.TriggerGC()
+	return desktop.TriggerGC()
 }
 
 // GetRuntimePerformanceSnapshot 返回前端性能页所需的真实 CPU/RSS/Go 运行时指标。
 func (s *StudioService) GetRuntimePerformanceSnapshot() model.RuntimePerformanceSnapshot {
-	return sysmetrics.CurrentRuntimePerformanceSnapshot()
+	return desktop.CurrentRuntimePerformanceSnapshot()
 }
 
 // RevealInFileManager 在操作系统文件管理器中高亮定位文件或目录

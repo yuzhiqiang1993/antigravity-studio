@@ -7,6 +7,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
 // 首次快照在周期中间。回查范围内可能有已经结束的请求和跨快照的长请求。
@@ -93,7 +94,7 @@ func TestQuotaSamplesStayInOnePoolAndRespectBounds(t *testing.T) {
 	if len(tracks) != 1 || tracks[0].BucketID != "gemini-5h" {
 		t.Fatalf("one family must not consume the same logs twice: %+v", tracks)
 	}
-	if got := findActivePrimaryRecord(map[string]*store.QuotaCapacityWindowRecord{
+	if got := findActivePrimaryRecord(map[string]*quotaledger.QuotaCapacityWindowRecord{
 		"old": {AccountID: "a", Family: "gemini", Window: "5h", BucketID: "old"},
 	}, "a", "gemini", "5h", "gemini-5h"); got != nil {
 		t.Fatalf("crossed bucket IDs: %+v", got)
@@ -203,19 +204,19 @@ func TestQuotaWeeklyUnitsStandbyGapLiveAndLogFallback(t *testing.T) {
 		saveTestAccount(t, f.accStore, id, email, model.TierPro, "")
 		now := f.nowMS
 		fiveReset, weekReset := now/1000+14400, now/1000+86400*3
-		if err := f.svc.Ledger.Update(func(l *store.QuotaCapacityLedgerFile) bool {
+		if err := f.svc.Ledger.Update(func(l *quotaledger.QuotaCapacityLedgerFile) bool {
 			// 两条旧封存小段合计不到 5%，单看不足门槛；活跃窗口有锚点但因在途未落盘。
-			l.SealedWindows = append(l.SealedWindows, store.QuotaCapacityWindowRecord{
+			l.SealedWindows = append(l.SealedWindows, quotaledger.QuotaCapacityWindowRecord{
 				AccountID: id, Family: "gemini", Window: "5h", BucketID: "gemini-5h",
 				CapturedPlanTier: model.PlanTierPro, LastCleanTS: now - 7200_000,
-				PairedUsage: store.QuotaPairedUsage{FiveHourDelta: 0.02, WeeklyDelta: 0.005, PreciseWeekly: true},
+				PairedUsage: quotaledger.QuotaPairedUsage{FiveHourDelta: 0.02, WeeklyDelta: 0.005, PreciseWeekly: true},
 			})
 			key := quotaTrackKey(id, "gemini", "5h", "gemini-5h")
-			l.ActiveWindows[key] = &store.QuotaCapacityWindowRecord{
+			l.ActiveWindows[key] = &quotaledger.QuotaCapacityWindowRecord{
 				TrackKey: key, AccountID: id, Family: "gemini", Window: "5h", BucketID: "gemini-5h",
 				CapturedPlanTier: model.PlanTierPro, ResetEpochSec: fiveReset,
 				LastCleanTS: now - 600_000, LastObservedTS: now, LastCleanFraction: 0.90, LatestFraction: 0.10,
-				PairedUsage: store.QuotaPairedUsage{
+				PairedUsage: quotaledger.QuotaPairedUsage{
 					FiveHourRemaining: 0.90, WeeklyRemaining: 0.50,
 					WeeklyResetSec: weekReset, WeeklyBucketID: "gemini-weekly",
 				},
@@ -319,21 +320,21 @@ func TestQuotaWeeklyUnitsBackfillStartsWithFiveHourSnapshot(t *testing.T) {
 
 func TestQuotaWeeklyUnitsRequireMatchingLegacyIntervals(t *testing.T) {
 	const end = int64(1760000000000)
-	record := func(window string, delta float64) store.QuotaCapacityWindowRecord {
-		return store.QuotaCapacityWindowRecord{
+	record := func(window string, delta float64) quotaledger.QuotaCapacityWindowRecord {
+		return quotaledger.QuotaCapacityWindowRecord{
 			AccountID: "same", Family: "gemini", CapturedPlanTier: model.PlanTierPro, Window: window,
 			LastCleanTS: end, LastCleanFraction: 1 - delta,
-			LocalBackfill: &store.QuotaLocalBackfill{
+			LocalBackfill: &quotaledger.QuotaLocalBackfill{
 				StartMS: end - 60000, ObservedAtMS: end, StartFraction: 1, DeltaFraction: delta, ReqCount: 1,
-				ModelBuckets: map[string]*store.QuotaModelContextBucket{"m": {InputTokens: 1000}},
+				ModelBuckets: map[string]*quotaledger.QuotaModelContextBucket{"m": {InputTokens: 1000}},
 			},
 		}
 	}
 	h := record("5h", .4)
-	check := func(w store.QuotaCapacityWindowRecord, want float64) {
+	check := func(w quotaledger.QuotaCapacityWindowRecord, want float64) {
 		t.Helper()
 		families := []model.QuotaValueFamilyReport{{Family: "gemini", Tiers: []model.QuotaTierValueEstimate{{TierKey: "PRO", FiveHourSupported: true}}}}
-		ledger := store.QuotaCapacityLedgerFile{SealedWindows: []store.QuotaCapacityWindowRecord{h, w}}
+		ledger := quotaledger.QuotaCapacityLedgerFile{SealedWindows: []quotaledger.QuotaCapacityWindowRecord{h, w}}
 		applyWeeklyQuotaRatios(families, ledger, nil, nil, end)
 		if got := families[0].Tiers[0].FiveHourUnitsPerWeek; got != want {
 			t.Fatalf("旧台账换算为 %v 份，预期 %v", got, want)
@@ -353,14 +354,14 @@ func TestQuotaWeeklyUnitsRequireMatchingLegacyIntervals(t *testing.T) {
 
 func TestQuotaRepricingAndModelShares(t *testing.T) {
 	catalog := store.NewPricingCatalogFromJSON([]byte(`{"gemini-a":{"cost":{"input":2,"output":5,"tiers":[{"threshold_tokens":100000,"input":4}]} }}`))
-	var rec store.QuotaCapacityWindowRecord
+	var rec quotaledger.QuotaCapacityWindowRecord
 	for i, input := range []int64{50_000, 150_000} {
 		accumulateSegmentLogs(&rec, []resolvedSegmentLog{{
 			Row:         store.OfficialWindowLogRow{ID: fmt.Sprint(i), InputTokens: input, CacheReadTokens: 10_000},
 			CanonicalID: "gemini-a", PricingKeys: []string{"gemini-a"}, UsageComplete: true,
 		}}, catalog, nil)
 	}
-	rec.ModelBuckets["unpriced"] = &store.QuotaModelContextBucket{ModelID: "gemini-b", InputTokens: 20_000}
+	rec.ModelBuckets["unpriced"] = &quotaledger.QuotaModelContextBucket{ModelID: "gemini-b", InputTokens: 20_000}
 	m := repriceWindowRecord(rec, catalog, false, nil)
 	if math.Abs(m.CostUSD-0.7) > 1e-9 || m.PricedTokens != 200_000 || m.UnpricedTokens != 40_000 || !m.HasLowerBound {
 		t.Errorf("only input has a price, expected 0.1 + 0.6 and 200k/240k coverage, got %+v", m)

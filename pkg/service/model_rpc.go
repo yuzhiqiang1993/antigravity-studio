@@ -8,6 +8,13 @@ import (
 )
 
 func (s *StudioService) providers() *providers.Service {
+	if s != nil && s.providersSvc != nil {
+		return s.providersSvc
+	}
+	return s.buildProvidersService()
+}
+
+func (s *StudioService) buildProvidersService() *providers.Service {
 	return &providers.Service{
 		Listings: &s.listings, Accounts: s.accountStore, Config: s.configStore,
 		Clients: s.clientRegistry, Probe: s.catalogProbe, Identities: s.identities, Tasks: &s.lifecycle,

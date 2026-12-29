@@ -15,6 +15,16 @@ func (s *StudioService) control() *controlplane.Service {
 	if s == nil {
 		return nil
 	}
+	if s.controlSvc != nil {
+		return s.controlSvc
+	}
+	return s.buildControlService()
+}
+
+func (s *StudioService) buildControlService() *controlplane.Service {
+	if s == nil {
+		return nil
+	}
 	return &controlplane.Service{
 		API: s, Paths: s.paths, Accounts: s.accountStore, Activity: s.activityStore, Config: s.configStore, Clients: s.clientRegistry,
 		OAuth: &s.controlOAuth, Tasks: &s.lifecycle, GatewayPort: s.gatewayPort,

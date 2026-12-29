@@ -12,6 +12,13 @@ func SkipBatchQuotaRefresh(account model.AccountInfo, snap *model.AccountQuotaSn
 }
 
 func (s *StudioService) accounts() *accountmgr.Service {
+	if s != nil && s.accountsSvc != nil {
+		return s.accountsSvc
+	}
+	return s.buildAccountsService()
+}
+
+func (s *StudioService) buildAccountsService() *accountmgr.Service {
 	a := &accountmgr.Service{
 		Accounts: s.accountStore, Config: s.configStore, Identities: s.identities, Pool: s.accountPool,
 		Clients: s.clientRegistry, OAuth: s.oauthManager, Wake: s.accountWake, Screening: s.claudeScreening,

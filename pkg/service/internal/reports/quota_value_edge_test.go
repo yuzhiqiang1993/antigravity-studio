@@ -11,6 +11,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
 func TestDiscreteStepFlatRefreshesDoNotDropAccumulatedLogs(t *testing.T) {
@@ -98,9 +99,9 @@ func TestRetryAfter429CooldownAndRecovery(t *testing.T) {
 	f.svc.APIBaseURL = func() string { return srv.URL }
 	f.svc.HTTPTransport = srv.Client().Transport
 
-	_ = f.svc.Ledger.Update(func(l *store.QuotaCapacityLedgerFile) bool {
+	_ = f.svc.Ledger.Update(func(l *quotaledger.QuotaCapacityLedgerFile) bool {
 		for i := 0; i < 3; i++ {
-			l.PendingCommunitySamples = append(l.PendingCommunitySamples, store.QuotaCommunityUploadSample{
+			l.PendingCommunitySamples = append(l.PendingCommunitySamples, quotaledger.QuotaCommunityUploadSample{
 				SampleHash:         fmt.Sprintf("%064x", i+1),
 				PlanTier:           model.PlanTierPro,
 				TierSource:         model.PlanTierSourceInferred,
@@ -213,8 +214,8 @@ func TestLiveWindowExactBucketLookupAndStaleResetFallback(t *testing.T) {
 	// 台账里仍是上一轮旧窗口的 active 记录（已消耗 50%，ObservedCostUSD 较高），
 	// 但 quotas 快照已跨入新窗口（newReset > oldReset + tol，余量 0.90），collector 尚未落盘。
 	oldKey := quotaTrackKey("acc-live", "claude", model.QuotaWindowFiveHour, "claude-5h")
-	_ = f.svc.Ledger.Update(func(l *store.QuotaCapacityLedgerFile) bool {
-		l.ActiveWindows[oldKey] = &store.QuotaCapacityWindowRecord{
+	_ = f.svc.Ledger.Update(func(l *quotaledger.QuotaCapacityLedgerFile) bool {
+		l.ActiveWindows[oldKey] = &quotaledger.QuotaCapacityWindowRecord{
 			TrackKey:           oldKey,
 			AccountID:          "acc-live",
 			Family:             "claude",
@@ -225,7 +226,7 @@ func TestLiveWindowExactBucketLookupAndStaleResetFallback(t *testing.T) {
 			LatestFraction:     0.50,
 			CleanDeltaFraction: 0.50,
 			ReqCount:           10,
-			ModelBuckets: map[string]*store.QuotaModelContextBucket{
+			ModelBuckets: map[string]*quotaledger.QuotaModelContextBucket{
 				"claude-sonnet-4-6|std": {
 					ModelID:       "claude-sonnet-4-6",
 					ContextBucket: store.PricingContextBucketStd,
@@ -268,7 +269,7 @@ func TestLiveWindowExactBucketLookupAndStaleResetFallback(t *testing.T) {
 	}
 
 	// 活跃记录有外部扣减但本机 0 token 时，PricingIncomplete 与 SuspectedOffGateway 均必须为 false。
-	dirtyOnly := projectActiveRecordLive(&store.QuotaCapacityWindowRecord{
+	dirtyOnly := projectActiveRecordLive(&quotaledger.QuotaCapacityWindowRecord{
 		LatestFraction:     0.02,
 		DirtyDeltaFraction: 0.98,
 		DirtyReasons:       []string{dirtyReasonExternalConsumption},
@@ -385,7 +386,7 @@ func TestExternalUsage60PercentAndLocal40PercentStillEstimatesAndUploads(t *test
 
 	// 3. 冷起点（HasCleanOrigin=false）进入且本机干净用掉 40% 也允许社区上报；
 	// 但本机通道异常（host_passthrough / persistence_disabled）仍必须拦截。
-	coldRec := store.QuotaCapacityWindowRecord{
+	coldRec := quotaledger.QuotaCapacityWindowRecord{
 		AccountID:          "acc-mixed",
 		Family:             "claude",
 		Window:             model.QuotaWindowFiveHour,
@@ -397,7 +398,7 @@ func TestExternalUsage60PercentAndLocal40PercentStillEstimatesAndUploads(t *test
 		CapturedTierSource: model.PlanTierSourceInferred,
 		ReqCount:           6,
 		SealedAtMS:         f.nowMS,
-		ModelBuckets: map[string]*store.QuotaModelContextBucket{
+		ModelBuckets: map[string]*quotaledger.QuotaModelContextBucket{
 			"claude-sonnet-4-6|std": {
 				ModelID:       "claude-sonnet-4-6",
 				ContextBucket: store.PricingContextBucketStd,

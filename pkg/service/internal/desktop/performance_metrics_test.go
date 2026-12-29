@@ -1,4 +1,4 @@
-package sysmetrics
+package desktop
 
 import (
 	"encoding/json"

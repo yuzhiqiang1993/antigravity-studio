@@ -15,6 +15,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/lifecycle"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
 type benchmarkTransport func(*http.Request) (*http.Response, error)
@@ -28,7 +29,7 @@ func benchmarkResponse(code int, body string) *http.Response {
 func benchmarkService(t *testing.T, transport benchmarkTransport) *QuotaValueService {
 	t.Helper()
 	return NewQuotaValueService(QuotaValueDeps{
-		Ledger: store.NewQuotaCapacityLedgerStore(""), Paths: store.NewAppDataPaths(t.TempDir()),
+		Ledger: quotaledger.NewQuotaCapacityLedgerStore(""), Paths: store.NewAppDataPaths(t.TempDir()),
 		Automatic: true, Tasks: &lifecycle.Group{}, HTTPTransport: transport,
 		APIBaseURL: func() string { return "https://studio.test" },
 	})
@@ -36,9 +37,9 @@ func benchmarkService(t *testing.T, transport benchmarkTransport) *QuotaValueSer
 
 func enqueueBenchmark(t *testing.T, s *QuotaValueService, hashes ...string) {
 	t.Helper()
-	if err := s.Ledger.Update(func(file *store.QuotaCapacityLedgerFile) bool {
+	if err := s.Ledger.Update(func(file *quotaledger.QuotaCapacityLedgerFile) bool {
 		for _, hash := range hashes {
-			file.PendingCommunitySamples = append(file.PendingCommunitySamples, store.QuotaCommunityUploadSample{
+			file.PendingCommunitySamples = append(file.PendingCommunitySamples, quotaledger.QuotaCommunityUploadSample{
 				SampleHash: hash, EnqueuedAtMS: s.now().UnixMilli(),
 			})
 		}

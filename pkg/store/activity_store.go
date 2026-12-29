@@ -49,6 +49,7 @@ type ActivityStore struct {
 	sessionVerMu    sync.RWMutex
 	sessionVerEpoch uint64
 	sessionVersions map[string]uint64
+	queryCache      activityQueryCache
 }
 
 // SetRecordListener 注入落库回调；注销返回时，已取得的回调也已完成。
@@ -82,6 +83,7 @@ func (s *ActivityStore) ShrinkMemory(lightweight bool) {
 	if lightweight {
 		db.SetMaxIdleConns(0)
 		db.SetMaxIdleConns(1)
+		s.queryCache = activityQueryCache{}
 		_, _ = db.Exec("PRAGMA shrink_memory;")
 		if writeDB != nil {
 			_, _ = writeDB.Exec("PRAGMA shrink_memory;")
@@ -199,12 +201,7 @@ func (s *ActivityStore) batchWriter() {
 	defer s.wg.Done()
 	const flushInterval = 150 * time.Millisecond
 	flushTimer := time.NewTimer(flushInterval)
-	if !flushTimer.Stop() {
-		select {
-		case <-flushTimer.C:
-		default:
-		}
-	}
+	flushTimer.Stop()
 	defer flushTimer.Stop()
 	timerActive := false
 
@@ -214,12 +211,7 @@ func (s *ActivityStore) batchWriter() {
 		if !timerActive {
 			return
 		}
-		if !flushTimer.Stop() {
-			select {
-			case <-flushTimer.C:
-			default:
-			}
-		}
+		flushTimer.Stop()
 		timerActive = false
 	}
 

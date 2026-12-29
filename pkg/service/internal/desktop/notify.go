@@ -1,4 +1,4 @@
-package desktopnotify
+package desktop
 
 import (
 	"context"
@@ -12,8 +12,8 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// NewSender 注册本次桌面运行期的退出回调。MyGo 退出时仍可能排空主线程队列。
-func NewSender() func(context.Context, string, string) {
+// NewNotifier 注册本次桌面运行期的退出回调。MyGo 退出时仍可能排空主线程队列。
+func NewNotifier() func(context.Context, string, string) {
 	var stopped atomic.Bool
 	if runtime.GOOS == "windows" {
 		mygo.App.OnQuit(func() { stopped.Store(true) })

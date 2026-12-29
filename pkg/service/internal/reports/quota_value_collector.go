@@ -12,6 +12,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/lifecycle"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/pricebook"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
 const (
@@ -27,7 +28,7 @@ const (
 
 // QuotaValueDeps 描述创建 QuotaValueService 所需的外部依赖与可选测试覆写项。
 type QuotaValueDeps struct {
-	Ledger             *store.QuotaCapacityLedgerStore
+	Ledger             *quotaledger.QuotaCapacityLedgerStore
 	Accounts           *store.AccountStore
 	Activity           *store.ActivityStore
 	Config             *store.ConfigStore
@@ -47,7 +48,7 @@ type QuotaValueDeps struct {
 
 // QuotaValueService 编排本地套餐额度台账采集、加权估算与社区匿名基准同步。
 type QuotaValueService struct {
-	Ledger        *store.QuotaCapacityLedgerStore
+	Ledger        *quotaledger.QuotaCapacityLedgerStore
 	Accounts      *store.AccountStore
 	Activity      *store.ActivityStore
 	Config        *store.ConfigStore
@@ -72,7 +73,7 @@ type QuotaValueService struct {
 
 	summaryRequestMu     sync.Mutex // 串行检查缓存和发起请求，读取本地报告不等网络。
 	syncMu               sync.Mutex
-	cachedBenchmark      *store.QuotaCommunityBenchmarkCache
+	cachedBenchmark      *quotaledger.QuotaCommunityBenchmarkCache
 	lastSummaryFail      time.Time
 	lastManualSummaryAt  time.Time
 	uploadRetryStep      int
@@ -113,7 +114,7 @@ func NewQuotaValueService(deps QuotaValueDeps) *QuotaValueService {
 		svc.processStartedAtMS = svc.nowFunc().UnixMilli()
 	}
 	if svc.Ledger == nil && svc.Paths != nil {
-		svc.Ledger = store.NewQuotaCapacityLedgerStore(svc.Paths.QuotaCapacityLedgerPath())
+		svc.Ledger = quotaledger.NewQuotaCapacityLedgerStore(svc.Paths.QuotaCapacityLedgerPath())
 	}
 	if svc.Ledger != nil {
 		svc.Ledger.SetNowFunc(svc.nowFunc)
@@ -122,7 +123,7 @@ func NewQuotaValueService(deps QuotaValueDeps) *QuotaValueService {
 		svc.AppVersion = model.AppVersion
 	}
 	if svc.Paths != nil {
-		if cached, err := store.LoadQuotaCommunityBenchmarkCache(svc.Paths.QuotaCommunityBenchmarkPath()); err == nil && cached != nil {
+		if cached, err := quotaledger.LoadQuotaCommunityBenchmarkCache(svc.Paths.QuotaCommunityBenchmarkPath()); err == nil && cached != nil {
 			svc.cachedBenchmark = cached
 		}
 	}
@@ -223,7 +224,7 @@ func (s *QuotaValueService) processAccountQuotaCommit(ctx context.Context, accou
 	sharedPeers := detectSharedPoolPeersForAccount(acc.ID, &snap, s.Accounts.QuotasSnapshotReadOnly())
 
 	var enqueuedNewSamples int
-	updateErr := s.Ledger.Update(func(ledger *store.QuotaCapacityLedgerFile) bool {
+	updateErr := s.Ledger.Update(func(ledger *quotaledger.QuotaCapacityLedgerFile) bool {
 		changed := false
 		for _, track := range tracks {
 			key := quotaTrackKey(acc.ID, track.Family, track.Window, track.BucketID)
@@ -277,7 +278,7 @@ func (s *QuotaValueService) processAccountQuotaCommit(ctx context.Context, accou
 
 func (s *QuotaValueService) advanceTrack(
 	ctx context.Context,
-	existing *store.QuotaCapacityWindowRecord,
+	existing *quotaledger.QuotaCapacityWindowRecord,
 	trackKey string,
 	acc model.AccountInfo,
 	snap *model.AccountQuotaSnapshot,
@@ -292,7 +293,7 @@ func (s *QuotaValueService) advanceTrack(
 	planTier string,
 	tierSource string,
 	unambiguousUltra bool,
-) (sealed *store.QuotaCapacityWindowRecord, next *store.QuotaCapacityWindowRecord, changed bool) {
+) (sealed *quotaledger.QuotaCapacityWindowRecord, next *quotaledger.QuotaCapacityWindowRecord, changed bool) {
 	isStandbyFull := track.RemainingFraction >= 0.9999 && track.ResetEpochSec == 0
 	if existing == nil {
 		rec := newWindowRecord(trackKey, acc.ID, snap, track, fetchedAtMS, isStandbyFull, baseTier, planTier, tierSource, unambiguousUltra)
@@ -359,7 +360,7 @@ func (s *QuotaValueService) advanceTrack(
 
 func (s *QuotaValueService) advanceFromStandbyFull(
 	ctx context.Context,
-	existing *store.QuotaCapacityWindowRecord,
+	existing *quotaledger.QuotaCapacityWindowRecord,
 	snap *model.AccountQuotaSnapshot,
 	track quotaTrackSnapshot,
 	fetchedAtMS int64,
@@ -373,7 +374,7 @@ func (s *QuotaValueService) advanceFromStandbyFull(
 	planTier string,
 	tierSource string,
 	unambiguousUltra bool,
-) (*store.QuotaCapacityWindowRecord, *store.QuotaCapacityWindowRecord, bool) {
+) (*quotaledger.QuotaCapacityWindowRecord, *quotaledger.QuotaCapacityWindowRecord, bool) {
 	if isStandbyFull {
 		updateQuotaPair(existing, snap, fetchedAtMS)
 		existing.LastFullTS = fetchedAtMS
@@ -423,8 +424,8 @@ func newWindowRecord(
 	baseTier model.AccountTier,
 	planTier, tierSource string,
 	unambiguousUltra bool,
-) *store.QuotaCapacityWindowRecord {
-	rec := &store.QuotaCapacityWindowRecord{
+) *quotaledger.QuotaCapacityWindowRecord {
+	rec := &quotaledger.QuotaCapacityWindowRecord{
 		TrackKey:                trackKey,
 		AccountID:               accountID,
 		Family:                  track.Family,
@@ -458,7 +459,7 @@ func newWindowRecord(
 
 func (s *QuotaValueService) settleCleanSegment(
 	ctx context.Context,
-	rec *store.QuotaCapacityWindowRecord,
+	rec *quotaledger.QuotaCapacityWindowRecord,
 	snap *model.AccountQuotaSnapshot,
 	track quotaTrackSnapshot,
 	fetchedAtMS int64,

@@ -10,6 +10,13 @@ import (
 )
 
 func (s *StudioService) themeManager() *thememgr.Service {
+	if s != nil && s.themeSvc != nil {
+		return s.themeSvc
+	}
+	return s.buildThemeService()
+}
+
+func (s *StudioService) buildThemeService() *thememgr.Service {
 	svc := &thememgr.Service{
 		Paths:        s.paths,
 		Config:       s.configStore,

@@ -33,6 +33,7 @@ func TestPromptPredictionAppBridge(t *testing.T) {
 	const next = `{"step_index":3,"type":"USER_INPUT","content":"继续"}` + "\n"
 	provider := newOptimizeTestProvider(t, "prediction-provider", `{"data":[{"id":"fixture-model"}]}`)
 	svc.proxyServer = proxy.NewServer(nil, nil, nil, nil, nil, nil)
+	svc.initCachedSubServices()
 	startAuxiliaryTestProxy(t, svc.proxyServer)
 	if err := svc.configStore.Update(func(cfg *model.AppConfig) error {
 		cfg.ComposerHUD.OptimizeModel = "predict-light"

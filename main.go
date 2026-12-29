@@ -137,12 +137,12 @@ func initFileLogging(rootDir string) func() {
 		return func() {}
 	}
 	writer := &rotatingLogWriter{path: logPath, file: file, size: info.Size(), mirror: os.Stderr}
-	log.SetOutput(writer)
 	prevDefault := slog.Default()
 	slog.SetDefault(slog.New(redact.NewSlogHandler(writer, nil)))
+	log.SetOutput(writer)
 	return func() {
-		slog.SetDefault(prevDefault)
 		log.SetOutput(os.Stderr)
+		slog.SetDefault(prevDefault)
 		_ = writer.Close()
 	}
 }

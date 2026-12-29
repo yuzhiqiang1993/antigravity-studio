@@ -68,14 +68,29 @@ func (s *ActivityStore) PruneLogs(ctx context.Context, retentionDays int) (int64
 		return 0, fmt.Errorf("failed to commit pruning: %w", commitErr)
 	}
 
-	// 3. 截断 WAL 文件以释放物理磁盘占用
-	_, _ = wdb.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	// 3. 截断 WAL 文件以释放物理磁盘占用（已在 writeMu 内）
+	_ = s.checkpointWALLocked(ctx)
 
 	return deletedCount, nil
 }
 
-// CheckpointWAL 主动执行 WAL 检查点
+// CheckpointWAL 主动执行 WAL 检查点（持 writeMu 避免与批量写入或 VACUUM 并发冲突）。
 func (s *ActivityStore) CheckpointWAL(ctx context.Context) error {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	closed := s.closed || s.db == nil
+	s.mu.RUnlock()
+	if closed {
+		return fmt.Errorf("activity store is closed")
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	return s.checkpointWALLocked(ctx)
+}
+
+func (s *ActivityStore) checkpointWALLocked(ctx context.Context) error {
 	_, err := s.writerHandle().ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
 	return err
 }
@@ -106,7 +121,7 @@ func (s *ActivityStore) ClearLogs() error {
 		_, _ = wdb.Exec(`PRAGMA wal_checkpoint(PASSIVE)`)
 		return nil
 	}
-	return s.CheckpointWAL(context.Background())
+	return s.checkpointWALLocked(context.Background())
 }
 
 // DatabaseSizeBytes 返回活动库的物理占用（db + wal + shm）。

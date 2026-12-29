@@ -12,6 +12,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
 func (f *quotaValueTestFixture) insertRichOfficialLog(
@@ -195,8 +196,8 @@ func TestActiveInProgressWindowsEstimateImmediatelyWithoutCommunityUpload(t *tes
 
 	// 3. 当存在已封存周期（满额 $20，clean=0.50，weight=0.50）与进行中活跃周期（满额 $9.48，clean=0.20，weight=0.20*0.85=0.17）时：
 	//    两者共同纳入本机估算，且活跃样本权重略低于已封存完整周期，加权中位数应更贴近已封存值。
-	_ = f.svc.Ledger.Update(func(l *store.QuotaCapacityLedgerFile) bool {
-		l.SealedWindows = []store.QuotaCapacityWindowRecord{{
+	_ = f.svc.Ledger.Update(func(l *quotaledger.QuotaCapacityLedgerFile) bool {
+		l.SealedWindows = []quotaledger.QuotaCapacityWindowRecord{{
 			AccountID:          "acc-live",
 			Family:             "claude",
 			Window:             model.QuotaWindowFiveHour,
@@ -209,7 +210,7 @@ func TestActiveInProgressWindowsEstimateImmediatelyWithoutCommunityUpload(t *tes
 			CapturedTierSource: model.PlanTierSourceInferred,
 			ReqCount:           10,
 			SealedAtMS:         f.nowMS,
-			ModelBuckets: map[string]*store.QuotaModelContextBucket{
+			ModelBuckets: map[string]*quotaledger.QuotaModelContextBucket{
 				"claude-sonnet-4-6|std": {
 					ModelID:       "claude-sonnet-4-6",
 					ContextBucket: store.PricingContextBucketStd,
@@ -331,8 +332,8 @@ func TestColdBackfillLiveEstimatesFirstLoadCapsConfidenceLowAndYieldsToActive(t 
 
 	// 一旦有任意活跃台账干净段（例如 acc-cold-1 推进出满额 $10 的活跃记录），冷态样本必须让位，不混算！
 	activeKey := quotaTrackKey("acc-cold-1", "claude", model.QuotaWindowFiveHour, "claude-5h")
-	_ = f.svc.Ledger.Update(func(l *store.QuotaCapacityLedgerFile) bool {
-		l.ActiveWindows[activeKey] = &store.QuotaCapacityWindowRecord{
+	_ = f.svc.Ledger.Update(func(l *quotaledger.QuotaCapacityLedgerFile) bool {
+		l.ActiveWindows[activeKey] = &quotaledger.QuotaCapacityWindowRecord{
 			TrackKey:           activeKey,
 			AccountID:          "acc-cold-1",
 			Family:             "claude",
@@ -347,7 +348,7 @@ func TestColdBackfillLiveEstimatesFirstLoadCapsConfidenceLowAndYieldsToActive(t 
 			CapturedPlanTier:   model.PlanTierPro,
 			CapturedTierSource: model.PlanTierSourceInferred,
 			ReqCount:           3,
-			ModelBuckets: map[string]*store.QuotaModelContextBucket{
+			ModelBuckets: map[string]*quotaledger.QuotaModelContextBucket{
 				"claude-sonnet-4-6|std": {
 					ModelID:       "claude-sonnet-4-6",
 					ContextBucket: store.PricingContextBucketStd,
@@ -401,8 +402,8 @@ func TestWindowSampleEvidencesSortingAllSamplesAndDeletedAccount(t *testing.T) {
 		})
 	}
 
-	makeSealed := func(accID string, sealedAtMS int64, delta float64) store.QuotaCapacityWindowRecord {
-		return store.QuotaCapacityWindowRecord{
+	makeSealed := func(accID string, sealedAtMS int64, delta float64) quotaledger.QuotaCapacityWindowRecord {
+		return quotaledger.QuotaCapacityWindowRecord{
 			AccountID:          accID,
 			Family:             "claude",
 			Window:             model.QuotaWindowFiveHour,
@@ -415,7 +416,7 @@ func TestWindowSampleEvidencesSortingAllSamplesAndDeletedAccount(t *testing.T) {
 			CapturedTierSource: model.PlanTierSourceInferred,
 			ReqCount:           5,
 			SealedAtMS:         sealedAtMS,
-			ModelBuckets: map[string]*store.QuotaModelContextBucket{
+			ModelBuckets: map[string]*quotaledger.QuotaModelContextBucket{
 				"claude-sonnet-4-6|std": {
 					ModelID:       "claude-sonnet-4-6",
 					ContextBucket: store.PricingContextBucketStd,
@@ -428,9 +429,9 @@ func TestWindowSampleEvidencesSortingAllSamplesAndDeletedAccount(t *testing.T) {
 	}
 
 	activeKey := quotaTrackKey("acc-b", "claude", model.QuotaWindowFiveHour, "claude-5h")
-	_ = f.svc.Ledger.Update(func(l *store.QuotaCapacityLedgerFile) bool {
+	_ = f.svc.Ledger.Update(func(l *quotaledger.QuotaCapacityLedgerFile) bool {
 		// 1 条进行中活跃样本（观测时间更早，也应因 Source 优先级排第 0 位）。
-		l.ActiveWindows[activeKey] = &store.QuotaCapacityWindowRecord{
+		l.ActiveWindows[activeKey] = &quotaledger.QuotaCapacityWindowRecord{
 			TrackKey:           activeKey,
 			AccountID:          "acc-b",
 			Family:             "claude",
@@ -445,7 +446,7 @@ func TestWindowSampleEvidencesSortingAllSamplesAndDeletedAccount(t *testing.T) {
 			CapturedPlanTier:   model.PlanTierPro,
 			CapturedTierSource: model.PlanTierSourceInferred,
 			ReqCount:           4,
-			ModelBuckets: map[string]*store.QuotaModelContextBucket{
+			ModelBuckets: map[string]*quotaledger.QuotaModelContextBucket{
 				"claude-sonnet-4-6|std": {
 					ModelID:       "claude-sonnet-4-6",
 					ContextBucket: store.PricingContextBucketStd,
@@ -456,7 +457,7 @@ func TestWindowSampleEvidencesSortingAllSamplesAndDeletedAccount(t *testing.T) {
 			},
 		}
 		// 15 条已封存样本：含同时间不同消耗、同时间同消耗不同 AccountID、以及已删除账号。
-		sealed := []store.QuotaCapacityWindowRecord{
+		sealed := []quotaledger.QuotaCapacityWindowRecord{
 			makeSealed("acc-deleted", t0-10_000, 0.50),
 			makeSealed("acc-b", t0-20_000, 0.40),
 			makeSealed("acc-a", t0-20_000, 0.40),
@@ -574,7 +575,7 @@ func TestCommunityBenchmarkMinMedianMaxAndLegacyCacheFallback(t *testing.T) {
 	}
 
 	// 验证落盘缓存往返保留 min/max 字段。
-	reloaded, err := store.LoadQuotaCommunityBenchmarkCache(f.paths.QuotaCommunityBenchmarkPath())
+	reloaded, err := quotaledger.LoadQuotaCommunityBenchmarkCache(f.paths.QuotaCommunityBenchmarkPath())
 	if err != nil || reloaded == nil || reloaded.Summary == nil || len(reloaded.Summary.Buckets) != 5 {
 		t.Fatalf("reloaded cache invalid: err=%v cache=%+v", err, reloaded)
 	}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
 func TestPostRestartIdleFlatRefreshAdvancesWeeklyCleanCursor(t *testing.T) {
@@ -182,35 +183,35 @@ func TestSharedQuotaPoolAccountsExcludedFromLocalAndCommunity(t *testing.T) {
 	// 以及独立账号 acc-solo 的正常活跃 5h 样本（消耗 20%，实耗 $6.00 -> 真实满额 $30.00）。
 	soloKey := quotaTrackKey("acc-solo", "gemini", model.QuotaWindowFiveHour, "gemini-5h")
 	sharedActiveKey := quotaTrackKey("acc-shared-a", "gemini", model.QuotaWindowWeekly, "gemini-weekly")
-	if err := f.svc.Ledger.Update(func(l *store.QuotaCapacityLedgerFile) bool {
-		l.SealedWindows = append(l.SealedWindows, store.QuotaCapacityWindowRecord{
+	if err := f.svc.Ledger.Update(func(l *quotaledger.QuotaCapacityLedgerFile) bool {
+		l.SealedWindows = append(l.SealedWindows, quotaledger.QuotaCapacityWindowRecord{
 			TrackKey:  quotaTrackKey("acc-shared-a", "gemini", model.QuotaWindowFiveHour, "gemini-5h"),
 			AccountID: "acc-shared-a", Family: "gemini", Window: model.QuotaWindowFiveHour, BucketID: "gemini-5h",
 			ResetEpochSec: reset5hShared - 18000, LastObservedTS: now - 3600_000, LastCleanTS: now - 3600_000,
 			LastCleanFraction: 0.0089976, LatestFraction: 0.0089976, CleanDeltaFraction: 0.4605717,
 			BaseTier: model.TierPro, PaidTierID: "g1-pro-tier", CapturedPlanTier: model.PlanTierPro,
 			CapturedTierSource: model.PlanTierSourceInferred, ReqCount: 19, SealedAtMS: now - 3600_000,
-			ModelBuckets: map[string]*store.QuotaModelContextBucket{
+			ModelBuckets: map[string]*quotaledger.QuotaModelContextBucket{
 				"diluted": {ModelID: "gemini-3-pro", PricingKeys: []string{"google/gemini-3-pro"}, InputTokens: 2_275_000, ContextBucket: store.PricingContextBucketStd},
 			},
 		})
-		l.ActiveWindows[soloKey] = &store.QuotaCapacityWindowRecord{
+		l.ActiveWindows[soloKey] = &quotaledger.QuotaCapacityWindowRecord{
 			TrackKey: soloKey, AccountID: "acc-solo", Family: "gemini", Window: model.QuotaWindowFiveHour, BucketID: "gemini-5h",
 			ResetEpochSec: reset5hSolo, LastObservedTS: now, LastCleanTS: now,
 			LastCleanFraction: 0.80123456, LatestFraction: 0.80123456, CleanDeltaFraction: 0.20,
 			BaseTier: model.TierPro, PaidTierID: "g1-pro-tier", CapturedPlanTier: model.PlanTierPro,
 			CapturedTierSource: model.PlanTierSourceInferred, ReqCount: 10,
-			ModelBuckets: map[string]*store.QuotaModelContextBucket{
+			ModelBuckets: map[string]*quotaledger.QuotaModelContextBucket{
 				"solo": {ModelID: "gemini-3-pro", PricingKeys: []string{"google/gemini-3-pro"}, InputTokens: 3_000_000, ContextBucket: store.PricingContextBucketStd},
 			},
 		}
-		l.ActiveWindows[sharedActiveKey] = &store.QuotaCapacityWindowRecord{
+		l.ActiveWindows[sharedActiveKey] = &quotaledger.QuotaCapacityWindowRecord{
 			TrackKey: sharedActiveKey, AccountID: "acc-shared-a", Family: "gemini", Window: model.QuotaWindowWeekly, BucketID: "gemini-weekly",
 			ResetEpochSec: resetWkShared, LastObservedTS: now - 10_000, LastCleanTS: now - 10_000,
 			LastCleanFraction: 0.97177464, LatestFraction: 0.97177464, CleanDeltaFraction: 0.30,
 			BaseTier: model.TierPro, PaidTierID: "g1-pro-tier", CapturedPlanTier: model.PlanTierPro,
 			CapturedTierSource: model.PlanTierSourceInferred, ReqCount: 15,
-			ModelBuckets: map[string]*store.QuotaModelContextBucket{
+			ModelBuckets: map[string]*quotaledger.QuotaModelContextBucket{
 				"shared-wk": {ModelID: "gemini-3-pro", PricingKeys: []string{"google/gemini-3-pro"}, InputTokens: 1_500_000, ContextBucket: store.PricingContextBucketStd},
 			},
 		}
@@ -285,7 +286,7 @@ func TestSharedQuotaPoolIgnoresCoarseFractionsAndCatchesSealedCollisions(t *test
 	}
 
 	// 历史已封存记录即使实时快照已重置或账号已删除，只要同周期高精度余量撞车仍会被识别。
-	sealed := []store.QuotaCapacityWindowRecord{
+	sealed := []quotaledger.QuotaCapacityWindowRecord{
 		{AccountID: "old-a", Family: "gemini", Window: model.QuotaWindowFiveHour, ResetEpochSec: reset, LatestFraction: 0.36396506, LastCleanFraction: 0.36396506},
 		{AccountID: "old-b", Family: "gemini", Window: model.QuotaWindowFiveHour, ResetEpochSec: reset, LatestFraction: 0.36396506, LastCleanFraction: 0.36396506},
 		{AccountID: "solo", Family: "gemini", Window: model.QuotaWindowFiveHour, ResetEpochSec: reset, LatestFraction: 0.51234567, LastCleanFraction: 0.51234567},

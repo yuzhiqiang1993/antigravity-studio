@@ -1,4 +1,4 @@
-package desktopnotify
+package desktop
 
 import (
 	"bytes"

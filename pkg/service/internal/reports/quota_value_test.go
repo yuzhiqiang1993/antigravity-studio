@@ -17,6 +17,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/lifecycle"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/pricebook"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
 const testPricingCatalogJSON = `{
@@ -417,8 +418,8 @@ func TestEstimatorWeightedMedianOutliersTierThresholdsUltraRemapAndFreeFiveHour(
 		}},
 	})
 
-	makeSealed := func(accID, fam, win string, baseTier model.AccountTier, paidID, capturedTier string, cleanDelta float64, highPrec bool, reqs int, inputTok int64) store.QuotaCapacityWindowRecord {
-		return store.QuotaCapacityWindowRecord{
+	makeSealed := func(accID, fam, win string, baseTier model.AccountTier, paidID, capturedTier string, cleanDelta float64, highPrec bool, reqs int, inputTok int64) quotaledger.QuotaCapacityWindowRecord {
+		return quotaledger.QuotaCapacityWindowRecord{
 			AccountID:               accID,
 			Family:                  fam,
 			Window:                  win,
@@ -432,7 +433,7 @@ func TestEstimatorWeightedMedianOutliersTierThresholdsUltraRemapAndFreeFiveHour(
 			CapturedTierSource:      model.PlanTierSourceInferred,
 			ReqCount:                reqs,
 			SealedAtMS:              f.nowMS - 3_600_000,
-			ModelBuckets: map[string]*store.QuotaModelContextBucket{
+			ModelBuckets: map[string]*quotaledger.QuotaModelContextBucket{
 				"claude-sonnet-4-6|std": {
 					ModelID:       "claude-sonnet-4-6",
 					ContextBucket: store.PricingContextBucketStd,
@@ -447,8 +448,8 @@ func TestEstimatorWeightedMedianOutliersTierThresholdsUltraRemapAndFreeFiveHour(
 	// 5 个 PRO 5h 样本：4 个正常（满额约 $10），1 个极端低谷离群（满额 $1，应被 N>=5 低侧过滤剔除）。
 	// 1 个 ULTRA 高精度 6% weekly 样本（原采集时归为 ULTRA_5X，但同 paid_tier_id 且用户手动改 20x -> 应动态重映射至 ULTRA_20X！）。
 	// 1 个 ULTRA 整数步长 6% weekly 样本（非高精度 -> 不满足 >= 10% 门槛，被拒）。
-	_ = f.svc.Ledger.Update(func(l *store.QuotaCapacityLedgerFile) bool {
-		l.SealedWindows = []store.QuotaCapacityWindowRecord{
+	_ = f.svc.Ledger.Update(func(l *quotaledger.QuotaCapacityLedgerFile) bool {
+		l.SealedWindows = []quotaledger.QuotaCapacityWindowRecord{
 			makeSealed("acc-pro", "claude", model.QuotaWindowFiveHour, model.TierPro, "g1-pro-tier", model.PlanTierPro, 0.50, false, 10, 1_666_667),        // $5/0.5 = $10
 			makeSealed("acc-pro", "claude", model.QuotaWindowFiveHour, model.TierPro, "g1-pro-tier", model.PlanTierPro, 0.50, false, 10, 1_666_667),        // $10
 			makeSealed("acc-pro", "claude", model.QuotaWindowFiveHour, model.TierPro, "g1-pro-tier", model.PlanTierPro, 0.50, false, 10, 1_666_667),        // $10
@@ -631,8 +632,8 @@ func TestShareToggleDisablesUploadsWhileAllowingReadOnlySummaryAndETag304(t *tes
 	f.svc.HTTPTransport = srv.Client().Transport
 
 	// 1. 先塞一条待发样本并关闭开关 -> 必须立刻清空队列且零 POST 请求。
-	_ = f.svc.Ledger.Update(func(l *store.QuotaCapacityLedgerFile) bool {
-		l.PendingCommunitySamples = []store.QuotaCommunityUploadSample{{
+	_ = f.svc.Ledger.Update(func(l *quotaledger.QuotaCapacityLedgerFile) bool {
+		l.PendingCommunitySamples = []quotaledger.QuotaCommunityUploadSample{{
 			SampleHash:         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 			PlanTier:           model.PlanTierPro,
 			TierSource:         model.PlanTierSourceInferred,
@@ -710,8 +711,8 @@ func TestShareToggleDisablesUploadsWhileAllowingReadOnlySummaryAndETag304(t *tes
 		cfg.CommunityQuotaBenchmarkShareEnabled = &enabled
 		return nil
 	})
-	_ = f.svc.Ledger.Update(func(l *store.QuotaCapacityLedgerFile) bool {
-		l.PendingCommunitySamples = []store.QuotaCommunityUploadSample{{
+	_ = f.svc.Ledger.Update(func(l *quotaledger.QuotaCapacityLedgerFile) bool {
+		l.PendingCommunitySamples = []quotaledger.QuotaCommunityUploadSample{{
 			SampleHash:         "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
 			PlanTier:           model.PlanTierPro,
 			TierSource:         model.PlanTierSourceInferred,

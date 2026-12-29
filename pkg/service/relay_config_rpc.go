@@ -16,6 +16,16 @@ func (s *StudioService) relay() *relay.Coordinator {
 	if s == nil {
 		return nil
 	}
+	if s.relaySvc != nil {
+		return s.relaySvc
+	}
+	return s.buildRelayCoordinator()
+}
+
+func (s *StudioService) buildRelayCoordinator() *relay.Coordinator {
+	if s == nil {
+		return nil
+	}
 	r := &relay.Coordinator{
 		Accounts: s.accountStore, Config: s.configStore, Pool: s.accountPool, Hosts: s.hostAccountSync,
 		Poller: s.quotaPoller, Update: s.updateConfigWithAccounts,

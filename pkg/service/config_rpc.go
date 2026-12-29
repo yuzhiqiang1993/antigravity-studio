@@ -6,6 +6,13 @@ import (
 )
 
 func (s *StudioService) settings() *settings.Service {
+	if s != nil && s.settingsSvc != nil {
+		return s.settingsSvc
+	}
+	return s.buildSettingsService()
+}
+
+func (s *StudioService) buildSettingsService() *settings.Service {
 	cfg := &settings.Service{
 		Config: s.configStore, Accounts: s.accountStore, Relay: s.relay(), Prices: &s.pricing, Poller: s.quotaPoller,
 		CDP: s.cdpManager, HUD: &s.hud, Probe: s.catalogProbe, Clients: s.clientRegistry, HasGateway: s.proxyServer != nil,

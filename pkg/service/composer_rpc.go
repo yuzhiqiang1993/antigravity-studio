@@ -14,6 +14,13 @@ func NotifyActivityLogged(s *StudioService, record *model.ActivityLog) {
 }
 
 func (s *StudioService) composer() *hud.Bridge {
+	if s != nil && s.composerSvc != nil {
+		return s.composerSvc
+	}
+	return s.buildComposerBridge()
+}
+
+func (s *StudioService) buildComposerBridge() *hud.Bridge {
 	b := &hud.Bridge{
 		Deps: s.hudDeps(), UpdateConfig: s.updateConfig,
 		OctopusMode: s.octopusTheme.Mode,

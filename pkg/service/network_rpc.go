@@ -6,6 +6,13 @@ import (
 )
 
 func (s *StudioService) netOps() *netops.Service {
+	if s != nil && s.netOpsSvc != nil {
+		return s.netOpsSvc
+	}
+	return s.buildNetOpsService()
+}
+
+func (s *StudioService) buildNetOpsService() *netops.Service {
 	n := &netops.Service{
 		Tasks: &s.lifecycle, Accounts: s.accountStore, Config: s.configStore, Clients: s.clientRegistry,
 		Regions: &s.antigravityRegions, GatewayPort: s.gatewayPort, Proxy: s.proxyServer, ProxyURL: s.localProxyBaseURL,

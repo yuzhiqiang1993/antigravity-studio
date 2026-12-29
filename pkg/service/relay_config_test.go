@@ -587,6 +587,7 @@ func TestGetAccountPoolCooldownScopes(t *testing.T) {
 func TestRelayGuardIgnoresTransientErrorSnapshotWithRefreshToken(t *testing.T) {
 	svc, _ := newRelayConfigService(t)
 	svc.hostAccountSync = account.NewHostAccountSyncService(account.NewSystemCredentials(nil), svc.accountStore, nil, nil)
+	svc.initCachedSubServices()
 	svc.hostAccountSync.RecordObservedHostEmail(model.HostTypeApp, "alice@example.invalid")
 	if err := svc.SetRelayConfig(model.AccountPoolRelayConfig{
 		Enabled:  true,

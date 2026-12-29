@@ -1,7 +1,8 @@
-package store
+package quotaledger
 
 import (
 	"encoding/json"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 	"maps"
 	"os"
 	"path/filepath"
@@ -105,7 +106,7 @@ type QuotaCapacityWindowRecord struct {
 	SealedAtMS              int64                               `json:"sealed_at_ms,omitempty"`
 }
 
-// QuotaCommunityUploadSample 是严格脱敏、不可逆、与服务端契约完全对齐的待上报窗口样本。
+// QuotaCommunityUploadSample 是严格脱敏、不可逆、与服务端契约对齐的待上报窗口样本。
 type QuotaCommunityUploadSample struct {
 	SampleHash           string  `json:"sample_hash"`
 	PlanTier             string  `json:"plan_tier"`
@@ -128,6 +129,12 @@ type QuotaCommunityUploadSample struct {
 	DominantModel        string  `json:"dominant_model"`
 	DominantModelShare   float64 `json:"dominant_model_share"`
 	EnqueuedAtMS         int64   `json:"enqueued_at_ms,omitempty"`
+}
+
+// WireSample 返回清除本机队列时间戳后的纯上报样本载荷，可直接序列化发往服务端。
+func (s QuotaCommunityUploadSample) WireSample() QuotaCommunityUploadSample {
+	s.EnqueuedAtMS = 0
+	return s
 }
 
 // QuotaCapacityLedgerFile 对应 <RootDir>/quota_capacity_ledger.v1.json 持久化结构。
@@ -272,7 +279,7 @@ func (s *QuotaCapacityLedgerStore) persistLocked(draft *QuotaCapacityLedgerFile)
 	if err != nil {
 		return err
 	}
-	return WriteFileAtomically(s.path, payload, true)
+	return store.WriteFileAtomically(s.path, payload, true)
 }
 
 func pruneLedgerLimitsLocked(ledger *QuotaCapacityLedgerFile, nowMS int64) {

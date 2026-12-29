@@ -5,7 +5,7 @@ import (
 	"slices"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
 const (
@@ -170,12 +170,12 @@ func detectSharedPoolPeersForAccount(
 }
 
 // detectSharedPoolSealedIndices 识别历史已封存记录中不同账号在同一周期碰撞高精度余量的共享池样本。
-func detectSharedPoolSealedIndices(sealed []store.QuotaCapacityWindowRecord) map[int]bool {
+func detectSharedPoolSealedIndices(sealed []quotaledger.QuotaCapacityWindowRecord) map[int]bool {
 	if len(sealed) < 2 {
 		return nil
 	}
 	grouped := make(map[string][]sharedPoolObservation)
-	addObs := func(idx int, rec store.QuotaCapacityWindowRecord, frac float64) {
+	addObs := func(idx int, rec quotaledger.QuotaCapacityWindowRecord, frac float64) {
 		if !isSubBasisPointFraction(frac) {
 			return
 		}
@@ -217,7 +217,7 @@ func detectSharedPoolSealedIndices(sealed []store.QuotaCapacityWindowRecord) map
 	return flagged
 }
 
-func markSharedPoolActiveWindows(ledger *store.QuotaCapacityLedgerFile, accountID string, sharedPeers map[string][]string) bool {
+func markSharedPoolActiveWindows(ledger *quotaledger.QuotaCapacityLedgerFile, accountID string, sharedPeers map[string][]string) bool {
 	if ledger == nil || len(sharedPeers) == 0 {
 		return false
 	}
@@ -241,7 +241,7 @@ func markSharedPoolActiveWindows(ledger *store.QuotaCapacityLedgerFile, accountI
 	return changed
 }
 
-func isSharedPoolSealedRecord(rec store.QuotaCapacityWindowRecord, idx int, sharedAccounts map[string]bool, sharedSealed map[int]bool) bool {
+func isSharedPoolSealedRecord(rec quotaledger.QuotaCapacityWindowRecord, idx int, sharedAccounts map[string]bool, sharedSealed map[int]bool) bool {
 	if hasSharedQuotaPoolReason(rec.DirtyReasons) {
 		return true
 	}

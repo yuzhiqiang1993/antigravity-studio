@@ -98,6 +98,9 @@ func (s *ActivityStore) QuerySessionTokenStats() (map[string]SessionTokenStats, 
 		entry.ContextBreakdown = parseContextBreakdownFromExtraMetadata(extraMetaJSON)
 		result[sessionID] = entry
 	}
+	if err := ctxRows.Err(); err != nil {
+		return result, err
+	}
 	return result, nil
 }
 
@@ -210,26 +213,12 @@ func (s *ActivityStore) ActivityFilterFacetsForQuery(limit int, query *model.Act
 		return facets, err
 	}
 	selection := buildActivityWhere("", "", 0, nil, bounds)
-	whereSQL := selection.base
-	// 六个聚合分支复用同一时段和条数绑定。
-	limitParam := "?1"
-	if selection.values != "" {
-		limitParam = "?2"
+	ver := s.Version()
+	cacheKey := activityFacetsCacheKey{version: ver, limit: limit, base: selection.base, values: selection.values}
+	if cached, ok := s.queryCache.getFacets(cacheKey); ok {
+		return cached, nil
 	}
-	combinedSQL := fmt.Sprintf(`
-		SELECT 'endpoint' AS kind, k, c FROM (SELECT path AS k, count(*) AS c FROM activity_logs %[2]s AND path IS NOT NULL AND path != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT %[1]s)
-		UNION ALL
-		SELECT 'compression' AS kind, k, c FROM (SELECT coalesce(compression_state, '') AS k, count(*) AS c FROM activity_logs %[2]s AND coalesce(compression_state, '') != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT %[1]s)
-		UNION ALL
-		SELECT 'client' AS kind, k, c FROM (SELECT %[3]s AS k, count(*) AS c FROM activity_logs %[2]s AND client_source IS NOT NULL AND client_source != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT %[1]s)
-		UNION ALL
-		SELECT 'route' AS kind, k, c FROM (SELECT %[4]s AS k, count(*) AS c FROM activity_logs %[2]s GROUP BY k ORDER BY c DESC, k ASC LIMIT %[1]s)
-		UNION ALL
-		SELECT 'model' AS kind, k, c FROM (SELECT coalesce(model_id, '') AS k, count(*) AS c FROM activity_logs %[2]s AND model_id IS NOT NULL AND model_id != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT %[1]s)
-		UNION ALL
-		SELECT 'session' AS kind, k, c FROM (SELECT coalesce(nullif(CASE WHEN json_valid(extra_metadata_json) THEN json_extract(extra_metadata_json, '$.parent_session_id') END, ''), session_id) AS k, count(*) AS c FROM activity_logs %[2]s AND session_id IS NOT NULL AND session_id != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT %[1]s)
-	`, limitParam, whereSQL, clientKindCaseSQL(), activityRouteKeySQL())
-
+	combinedSQL := buildActivityFacetUnionSQL(selection)
 	var rows *sql.Rows
 	if selection.values == "" {
 		rows, err = s.db.Query(combinedSQL, limit)
@@ -247,43 +236,77 @@ func (s *ActivityStore) ActivityFilterFacetsForQuery(limit int, query *model.Act
 		if err := rows.Scan(&kind, &f.Key, &f.Count); err != nil {
 			return facets, fmt.Errorf("读取日志筛选项失败: %w", err)
 		}
-		switch kind {
-		case "endpoint":
-			facets.Endpoints = append(facets.Endpoints, f)
-		case "compression":
-			facets.CompressionStates = append(facets.CompressionStates, f)
-		case "client":
-			facets.Clients = append(facets.Clients, f)
-		case "route":
-			facets.Routes = append(facets.Routes, f)
-		case "model":
-			facets.Models = append(facets.Models, f)
-		case "session":
-			facets.Sessions = append(facets.Sessions, f)
-		}
+		appendActivityFacet(&facets, kind, f)
 	}
 	if err := rows.Err(); err != nil {
 		return facets, fmt.Errorf("遍历日志筛选项失败: %w", err)
 	}
 
+	statuses, err := queryActivityStatusFacets(s.db, selection)
+	if err != nil {
+		return facets, err
+	}
+	facets.Statuses = append(facets.Statuses, statuses...)
+	if s.Version() == ver {
+		s.queryCache.putFacets(cacheKey, facets)
+	}
+	return facets, nil
+}
+
+func buildActivityFacetUnionSQL(selection activitySelection) string {
+	limitParam := "?1"
+	if selection.values != "" {
+		limitParam = "?2"
+	}
+	return fmt.Sprintf(`
+		SELECT 'endpoint' AS kind, k, c FROM (SELECT path AS k, count(*) AS c FROM activity_logs %[2]s AND path IS NOT NULL AND path != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT %[1]s)
+		UNION ALL
+		SELECT 'compression' AS kind, k, c FROM (SELECT coalesce(compression_state, '') AS k, count(*) AS c FROM activity_logs %[2]s AND coalesce(compression_state, '') != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT %[1]s)
+		UNION ALL
+		SELECT 'client' AS kind, k, c FROM (SELECT %[3]s AS k, count(*) AS c FROM activity_logs %[2]s AND client_source IS NOT NULL AND client_source != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT %[1]s)
+		UNION ALL
+		SELECT 'route' AS kind, k, c FROM (SELECT %[4]s AS k, count(*) AS c FROM activity_logs %[2]s GROUP BY k ORDER BY c DESC, k ASC LIMIT %[1]s)
+		UNION ALL
+		SELECT 'model' AS kind, k, c FROM (SELECT coalesce(model_id, '') AS k, count(*) AS c FROM activity_logs %[2]s AND model_id IS NOT NULL AND model_id != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT %[1]s)
+		UNION ALL
+		SELECT 'session' AS kind, k, c FROM (SELECT coalesce(nullif(CASE WHEN json_valid(extra_metadata_json) THEN json_extract(extra_metadata_json, '$.parent_session_id') END, ''), session_id) AS k, count(*) AS c FROM activity_logs %[2]s AND session_id IS NOT NULL AND session_id != '' GROUP BY k ORDER BY c DESC, k ASC LIMIT %[1]s)
+	`, limitParam, selection.base, clientKindCaseSQL(), activityRouteKeySQL())
+}
+
+func appendActivityFacet(facets *model.ActivityFilterFacets, kind string, f model.ActivityFilterFacet) {
+	switch kind {
+	case "endpoint":
+		facets.Endpoints = append(facets.Endpoints, f)
+	case "compression":
+		facets.CompressionStates = append(facets.CompressionStates, f)
+	case "client":
+		facets.Clients = append(facets.Clients, f)
+	case "route":
+		facets.Routes = append(facets.Routes, f)
+	case "model":
+		facets.Models = append(facets.Models, f)
+	case "session":
+		facets.Sessions = append(facets.Sessions, f)
+	}
+}
+
+func queryActivityStatusFacets(db *sql.DB, selection activitySelection) ([]model.ActivityFilterFacet, error) {
 	// 与状态筛选共用终态判断；重试仍与成功/失败/在途正交。
 	var success, failed, pending, retried int64
-	if err := selection.row(s.db, `SELECT
+	if err := selection.row(db, `SELECT
 		coalesce(sum(case when `+activitySuccessSQL+` then 1 else 0 end), 0),
 		coalesce(sum(case when `+activityFailedSQL+` then 1 else 0 end), 0),
 		coalesce(sum(case when `+activityPendingSQL+` then 1 else 0 end), 0),
 		coalesce(sum(case when retry_count > 0 then 1 else 0 end), 0)
-		FROM activity_logs`+whereSQL).Scan(&success, &failed, &pending, &retried); err != nil {
-		return facets, fmt.Errorf("查询日志状态计数失败: %w", err)
+		FROM activity_logs`+selection.base).Scan(&success, &failed, &pending, &retried); err != nil {
+		return nil, fmt.Errorf("查询日志状态计数失败: %w", err)
 	}
-	facets.Statuses = append(facets.Statuses,
-		model.ActivityFilterFacet{Key: "success", Count: success},
-		model.ActivityFilterFacet{Key: "failed", Count: failed},
-		model.ActivityFilterFacet{Key: "pending", Count: pending},
-		model.ActivityFilterFacet{Key: "retried", Count: retried},
-	)
-
-	return facets, nil
+	return []model.ActivityFilterFacet{
+		{Key: "success", Count: success},
+		{Key: "failed", Count: failed},
+		{Key: "pending", Count: pending},
+		{Key: "retried", Count: retried},
+	}, nil
 }
 
 type trayModelIdentityDoc struct {

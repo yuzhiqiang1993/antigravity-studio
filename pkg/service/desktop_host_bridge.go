@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -11,6 +12,53 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/passwordbook"
 )
+
+const (
+	MemoryLimitNormal   = desktop.MemoryLimitNormal
+	GCPercentForeground = desktop.GCPercentForeground
+)
+
+// ApplyGCProfile 按窗口可见性统一切换 GC 口径。
+func ApplyGCProfile(hidden bool) {
+	desktop.ApplyGCProfile(hidden)
+}
+
+// ApplyLightweightGCProfile 应用轻量模式 GC 与内存软上限配置。
+func ApplyLightweightGCProfile() {
+	desktop.ApplyLightweightGCProfile()
+}
+
+// NewDesktopNotifier 只由桌面组合根注册，独立服务不触发系统通知。
+func NewDesktopNotifier() func(context.Context, string, string) {
+	return desktop.NewNotifier()
+}
+
+// NotifyDesktop 供桌面组合根（如系统托盘快捷操作）在配置允许时发送系统通知。
+func NotifyDesktop(s *StudioService, message string) {
+	if s == nil {
+		return
+	}
+	s.notifyDesktop(message)
+}
+
+// notifyDesktop 在配置允许时弹出一条系统通知。
+func (s *StudioService) notifyDesktop(message string) {
+	if s == nil || strings.TrimSpace(message) == "" {
+		return
+	}
+	if s.configStore != nil && !s.configStore.ReadOnlySnapshot().DesktopNotificationsEnabled {
+		return
+	}
+	notifier := s.desktopHostBridge().DesktopNotifier
+	if notifier == nil {
+		return
+	}
+	s.spawnBackground(false, false, func(ctx context.Context) {
+		if ctx.Err() == nil {
+			notifier(ctx, model.AppName, message)
+		}
+	})
+}
 
 // DesktopHostBridge 保持桌面组合根使用的回调契约。
 type DesktopHostBridge = desktop.Bridge

@@ -10,6 +10,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
 const (
@@ -58,7 +59,7 @@ func sameQuotaWeek(prevReset, nextReset, prevAnchorTS, atMS int64, prevRemaining
 		nextReset*1000-weeklyWindowMS >= prevAnchorTS-weeklyResetToleranceS*1000
 }
 
-func pairAnchorContext(rec *store.QuotaCapacityWindowRecord) (fiveReset, anchorTS int64) {
+func pairAnchorContext(rec *quotaledger.QuotaCapacityWindowRecord) (fiveReset, anchorTS int64) {
 	p := rec.PairedUsage
 	if p.AnchorTS > 0 {
 		return p.FiveHourResetSec, p.AnchorTS
@@ -77,7 +78,7 @@ func pairAnchorContext(rec *store.QuotaCapacityWindowRecord) (fiveReset, anchorT
 }
 
 func pairStepDelta(
-	rec *store.QuotaCapacityWindowRecord,
+	rec *quotaledger.QuotaCapacityWindowRecord,
 	fiveFrac float64,
 	fiveReset int64,
 	week *quotaTrackSnapshot,
@@ -108,7 +109,7 @@ func pairStepDelta(
 }
 
 // 5 小时窗口保留自己的周额度起点。同期双窗口扣减只依赖上游快照，不依赖本机调用日志是否完整。
-func updateQuotaPair(rec *store.QuotaCapacityWindowRecord, snap *model.AccountQuotaSnapshot, atMS int64) {
+func updateQuotaPair(rec *quotaledger.QuotaCapacityWindowRecord, snap *model.AccountQuotaSnapshot, atMS int64) {
 	if rec == nil || rec.Window != model.QuotaWindowFiveHour || rec.IsSpecialSubBucket {
 		return
 	}
@@ -134,7 +135,7 @@ func updateQuotaPair(rec *store.QuotaCapacityWindowRecord, snap *model.AccountQu
 }
 
 // 兼容升级前遗留或在途未落盘的活跃窗口，只读补齐锚点到当前最新快照的同期扣减。
-func liveUnsettledPairDelta(rec *store.QuotaCapacityWindowRecord, snap *model.AccountQuotaSnapshot) (float64, float64, bool) {
+func liveUnsettledPairDelta(rec *quotaledger.QuotaCapacityWindowRecord, snap *model.AccountQuotaSnapshot) (float64, float64, bool) {
 	if rec == nil || snap == nil || snap.IsError || snap.IsForbidden ||
 		rec.Window != model.QuotaWindowFiveHour || rec.IsSpecialSubBucket {
 		return 0, 0, false
@@ -161,8 +162,8 @@ func liveUnsettledPairDelta(rec *store.QuotaCapacityWindowRecord, snap *model.Ac
 }
 
 // 直接取 5 小时补算起点那条日志里的周余量，避免周回查从更早的请求开始。
-func backfillWeeklyDelta(rec *store.QuotaCapacityWindowRecord, snap *model.AccountQuotaSnapshot, family string,
-	part *store.QuotaLocalBackfill, logs []resolvedSegmentLog,
+func backfillWeeklyDelta(rec *quotaledger.QuotaCapacityWindowRecord, snap *model.AccountQuotaSnapshot, family string,
+	part *quotaledger.QuotaLocalBackfill, logs []resolvedSegmentLog,
 ) float64 {
 	// 回查旧游标时快照可能已经更新。只用该游标当时保存的周余量。
 	var week *quotaTrackSnapshot
@@ -202,7 +203,7 @@ type quotaBackfillKey struct {
 	requests                      int
 }
 
-func backfillKey(rec *store.QuotaCapacityWindowRecord) quotaBackfillKey {
+func backfillKey(rec *quotaledger.QuotaCapacityWindowRecord) quotaBackfillKey {
 	p := rec.LocalBackfill
 	return quotaBackfillKey{rec.AccountID, rec.Family, rec.CapturedPlanTier, rec.PaidTierID, p.StartMS, p.ObservedAtMS, p.ReqCount}
 }
@@ -225,8 +226,8 @@ func meetsWeeklyRatioThreshold(five, week float64, precise bool) bool {
 func (s *QuotaValueService) populateWeeklyQuotaRatios(
 	ctx context.Context,
 	families []model.QuotaValueFamilyReport,
-	ledger store.QuotaCapacityLedgerFile,
-	pending map[string]*store.QuotaCapacityWindowRecord,
+	ledger quotaledger.QuotaCapacityLedgerFile,
+	pending map[string]*quotaledger.QuotaCapacityWindowRecord,
 	accounts map[string]accountTierSnapshot,
 	nowMS int64,
 ) {
@@ -234,16 +235,16 @@ func (s *QuotaValueService) populateWeeklyQuotaRatios(
 	s.applyLogWeeklyQuotaRatios(ctx, families, accounts, nowMS)
 }
 
-func applyWeeklyQuotaRatios(families []model.QuotaValueFamilyReport, ledger store.QuotaCapacityLedgerFile,
-	pending map[string]*store.QuotaCapacityWindowRecord, accounts map[string]accountTierSnapshot, nowMS int64,
+func applyWeeklyQuotaRatios(families []model.QuotaValueFamilyReport, ledger quotaledger.QuotaCapacityLedgerFile,
+	pending map[string]*quotaledger.QuotaCapacityWindowRecord, accounts map[string]accountTierSnapshot, nowMS int64,
 ) {
 	type pairEntry struct {
-		rec    *store.QuotaCapacityWindowRecord
+		rec    *quotaledger.QuotaCapacityWindowRecord
 		active bool
 	}
 	var fiveHours []pairEntry
 	weeks := make(map[quotaBackfillKey]float64)
-	collect := func(rec *store.QuotaCapacityWindowRecord, active bool) {
+	collect := func(rec *quotaledger.QuotaCapacityWindowRecord, active bool) {
 		if rec == nil || rec.IsSpecialSubBucket || rec.AccountID == "" {
 			return
 		}

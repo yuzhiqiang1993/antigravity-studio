@@ -17,20 +17,26 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/accountmgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/assistance"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/browsermgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/catalogmgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/controlplane"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/desktop"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hostops"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hostroute"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/lifecycle"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/netops"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/nodechecks"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/pricebook"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/providers"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/quotas"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/relay"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/reports"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sessions"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/sessionstate"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/settings"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/syncmgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/thememgr"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/updatemgr"
@@ -93,6 +99,24 @@ type StudioService struct {
 	syncCoord       syncmgr.Coordinator
 	controlOAuth    controlplane.OAuthState
 	browserCoord    browsermgr.Coordinator
+
+	// 构造期一次性预装配的无状态子服务句柄（兼容单测零值结构体惰性回退）。
+	desktopSvc   *desktop.Service
+	browserSvc   *browsermgr.Service
+	themeSvc     *thememgr.Service
+	hostEnvSvc   *hostroute.Environment
+	relaySvc     *relay.Coordinator
+	upstreamSvc  *catalogmgr.Service
+	accountsSvc  *accountmgr.Service
+	providersSvc *providers.Service
+	netOpsSvc    *netops.Service
+	hostsSvc     *hostops.Service
+	settingsSvc  *settings.Service
+	controlSvc   *controlplane.Service
+	assistSvc    *assistance.Service
+	composerSvc  *hud.Bridge
+	usageSvc     *reports.Usage
+	overviewSvc  *reports.Overview
 
 	// sessionRootsOverride 仅供测试注入沙箱会话根目录。
 	sessionRootsOverride []session.Root
@@ -318,8 +342,28 @@ func NewStudioServiceWithDependencies(
 	wireProxyRouting(svc)
 	wireHostAccountProviders(svc)
 	initializeProxyCatalog(svc)
+	svc.initCachedSubServices()
 	svc.enforceRelayAccountCountGuard()
 	return svc
+}
+
+func (s *StudioService) initCachedSubServices() {
+	s.browserSvc = s.buildBrowserService()
+	s.themeSvc = s.buildThemeService()
+	s.desktopSvc = s.buildDesktopService()
+	s.hostEnvSvc = s.buildHostEnvironment()
+	s.relaySvc = s.buildRelayCoordinator()
+	s.upstreamSvc = s.buildUpstreamService()
+	s.accountsSvc = s.buildAccountsService()
+	s.providersSvc = s.buildProvidersService()
+	s.netOpsSvc = s.buildNetOpsService()
+	s.hostsSvc = s.buildHostsService()
+	s.usageSvc = s.buildUsageReports()
+	s.overviewSvc = s.buildOverviewReports()
+	s.settingsSvc = s.buildSettingsService()
+	s.controlSvc = s.buildControlService()
+	s.assistSvc = s.buildAssistService()
+	s.composerSvc = s.buildComposerBridge()
 }
 
 func newPriceBook(s *StudioService, catalog *store.PricingCatalog) pricebook.Coordinator {

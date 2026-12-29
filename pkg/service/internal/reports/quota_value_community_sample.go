@@ -10,6 +10,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
 type quotaCommitEvent struct {
@@ -127,7 +128,7 @@ func detectSegmentDirtyReasons(
 // 避免 7 天周窗口因重启前陈旧的 LastCleanTS 将重启后真实消耗整段判为 process_restart_gap。
 func (s *QuotaValueService) advancePostRestartCleanCursor(
 	ctx context.Context,
-	rec *store.QuotaCapacityWindowRecord,
+	rec *quotaledger.QuotaCapacityWindowRecord,
 	snap *model.AccountQuotaSnapshot,
 	track quotaTrackSnapshot,
 	fetchedAtMS int64,
@@ -156,7 +157,7 @@ func (s *QuotaValueService) advancePostRestartCleanCursor(
 	return true
 }
 
-func markLogsCounted(rec *store.QuotaCapacityWindowRecord, logs []resolvedSegmentLog) {
+func markLogsCounted(rec *quotaledger.QuotaCapacityWindowRecord, logs []resolvedSegmentLog) {
 	if len(logs) == 0 {
 		return
 	}
@@ -168,7 +169,7 @@ func markLogsCounted(rec *store.QuotaCapacityWindowRecord, logs []resolvedSegmen
 	}
 }
 
-func accumulateSegmentLogs(rec *store.QuotaCapacityWindowRecord, logs []resolvedSegmentLog, pricing, standard *store.PricingCatalog) {
+func accumulateSegmentLogs(rec *quotaledger.QuotaCapacityWindowRecord, logs []resolvedSegmentLog, pricing, standard *store.PricingCatalog) {
 	if len(logs) == 0 {
 		return
 	}
@@ -176,7 +177,7 @@ func accumulateSegmentLogs(rec *store.QuotaCapacityWindowRecord, logs []resolved
 		rec.CountedLogIDs = make(map[string]bool, len(logs))
 	}
 	if rec.ModelBuckets == nil {
-		rec.ModelBuckets = make(map[string]*store.QuotaModelContextBucket)
+		rec.ModelBuckets = make(map[string]*quotaledger.QuotaModelContextBucket)
 	}
 	for _, item := range logs {
 		row := item.Row
@@ -199,7 +200,7 @@ func accumulateSegmentLogs(rec *store.QuotaCapacityWindowRecord, logs []resolved
 		}
 		bucket := rec.ModelBuckets[key]
 		if bucket == nil {
-			bucket = &store.QuotaModelContextBucket{
+			bucket = &quotaledger.QuotaModelContextBucket{
 				ModelID:        item.CanonicalID,
 				ReasoningLevel: item.ReasoningLevel,
 				ContextBucket:  ctxBucket,
@@ -222,10 +223,10 @@ func accumulateSegmentLogs(rec *store.QuotaCapacityWindowRecord, logs []resolved
 }
 
 func (s *QuotaValueService) buildCommunityUploadSample(
-	rec store.QuotaCapacityWindowRecord,
+	rec quotaledger.QuotaCapacityWindowRecord,
 	stdPricing *store.PricingCatalog,
-) (store.QuotaCommunityUploadSample, bool) {
-	var empty store.QuotaCommunityUploadSample
+) (quotaledger.QuotaCommunityUploadSample, bool) {
+	var empty quotaledger.QuotaCommunityUploadSample
 	if rec.IsSpecialSubBucket || stdPricing == nil {
 		return empty, false
 	}
@@ -271,7 +272,7 @@ func (s *QuotaValueService) buildCommunityUploadSample(
 		return empty, false
 	}
 
-	salt := store.LoadOrCreateQuotaBenchmarkSalt(s.Paths)
+	salt := quotaledger.LoadOrCreateQuotaBenchmarkSalt(s.Paths)
 	if salt == "" {
 		return empty, false
 	}
@@ -291,7 +292,7 @@ func (s *QuotaValueService) buildCommunityUploadSample(
 	if metrics.CacheHitRatio != nil {
 		cacheHit = *metrics.CacheHitRatio
 	}
-	return store.QuotaCommunityUploadSample{
+	return quotaledger.QuotaCommunityUploadSample{
 		SampleHash:           sampleHash,
 		PlanTier:             rec.CapturedPlanTier,
 		TierSource:           rec.CapturedTierSource,
@@ -316,7 +317,7 @@ func (s *QuotaValueService) buildCommunityUploadSample(
 	}, true
 }
 
-func meetsCommunitySpanThreshold(rec store.QuotaCapacityWindowRecord) bool {
+func meetsCommunitySpanThreshold(rec quotaledger.QuotaCapacityWindowRecord) bool {
 	if rec.CleanDeltaFraction > 1.0 {
 		return false
 	}

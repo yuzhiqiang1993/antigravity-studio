@@ -15,6 +15,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
 const (
@@ -30,33 +31,10 @@ const (
 )
 
 type communitySampleUploadRequest struct {
-	SchemaVersion int                        `json:"schema_version"`
-	InstallID     string                     `json:"install_id"`
-	AppVersion    string                     `json:"app_version"`
-	Samples       []communitySampleWireEntry `json:"samples"`
-}
-
-type communitySampleWireEntry struct {
-	SampleHash           string  `json:"sample_hash"`
-	PlanTier             string  `json:"plan_tier"`
-	TierSource           string  `json:"tier_source"`
-	Family               string  `json:"family"`
-	WindowType           string  `json:"window_type"`
-	WindowDay            string  `json:"window_day"`
-	CleanDeltaFraction   float64 `json:"clean_delta_fraction"`
-	CleanRatio           float64 `json:"clean_ratio"`
-	RequestCount         int     `json:"request_count"`
-	FullCostUSD          float64 `json:"full_cost_usd"`
-	FullTotalTokens      float64 `json:"full_total_tokens"`
-	FullInputTokens      float64 `json:"full_input_tokens"`
-	FullOutputTokens     float64 `json:"full_output_tokens"`
-	FullCacheReadTokens  float64 `json:"full_cache_read_tokens"`
-	FullCacheWriteTokens float64 `json:"full_cache_write_tokens"`
-	FullReasoningTokens  float64 `json:"full_reasoning_tokens"`
-	CacheHitRatio        float64 `json:"cache_hit_ratio"`
-	PricingCoverageRatio float64 `json:"pricing_coverage_ratio"`
-	DominantModel        string  `json:"dominant_model"`
-	DominantModelShare   float64 `json:"dominant_model_share"`
+	SchemaVersion int                                      `json:"schema_version"`
+	InstallID     string                                   `json:"install_id"`
+	AppVersion    string                                   `json:"app_version"`
+	Samples       []quotaledger.QuotaCommunityUploadSample `json:"samples"`
 }
 
 // RefreshSummaryOnDemand 供用户手动刷新时触发（5min 冷却 + 3s 短超时），失败静默保留旧缓存。
@@ -181,7 +159,7 @@ func (s *QuotaValueService) fetchCommunitySummary(ctx context.Context, ttl time.
 		s.recordSummaryFailure(ctx, now, 0)
 		return err
 	}
-	var payload store.QuotaBenchmarkSummaryPayload
+	var payload quotaledger.QuotaBenchmarkSummaryPayload
 	if err := json.Unmarshal(body, &payload); err != nil || payload.SchemaVersion != 1 {
 		s.recordSummaryFailure(ctx, now, 0)
 		return errors.New("invalid quota benchmark summary payload")
@@ -204,9 +182,9 @@ func (s *QuotaValueService) recordSummaryFailure(ctx context.Context, now time.T
 	s.syncMu.Unlock()
 }
 
-func (s *QuotaValueService) updateCachedSummary(etag string, fetchedAtMS int64, payload *store.QuotaBenchmarkSummaryPayload) {
+func (s *QuotaValueService) updateCachedSummary(etag string, fetchedAtMS int64, payload *quotaledger.QuotaBenchmarkSummaryPayload) {
 	s.syncMu.Lock()
-	next := &store.QuotaCommunityBenchmarkCache{
+	next := &quotaledger.QuotaCommunityBenchmarkCache{
 		ETag:        etag,
 		FetchedAtMs: fetchedAtMS,
 	}
@@ -225,7 +203,7 @@ func (s *QuotaValueService) updateCachedSummary(etag string, fetchedAtMS int64, 
 	s.syncMu.Unlock()
 
 	if s.Paths != nil && next.Summary != nil {
-		_ = store.SaveQuotaCommunityBenchmarkCache(s.Paths.QuotaCommunityBenchmarkPath(), next)
+		_ = quotaledger.SaveQuotaCommunityBenchmarkCache(s.Paths.QuotaCommunityBenchmarkPath(), next)
 	}
 }
 
@@ -258,11 +236,11 @@ func (s *QuotaValueService) FlushPendingCommunitySamples(ctx context.Context) er
 	for _, item := range batch {
 		sentHashes[item.SampleHash] = true
 	}
-	return s.Ledger.Update(func(file *store.QuotaCapacityLedgerFile) bool {
+	return s.Ledger.Update(func(file *quotaledger.QuotaCapacityLedgerFile) bool {
 		if len(file.PendingCommunitySamples) == 0 {
 			return false
 		}
-		kept := make([]store.QuotaCommunityUploadSample, 0, len(file.PendingCommunitySamples))
+		kept := make([]quotaledger.QuotaCommunityUploadSample, 0, len(file.PendingCommunitySamples))
 		for _, item := range file.PendingCommunitySamples {
 			if !sentHashes[item.SampleHash] {
 				kept = append(kept, item)
@@ -342,11 +320,11 @@ func clampRetryAfter(d time.Duration) time.Duration {
 	return d
 }
 
-func marshalUploadBatch(installID, appVersion string, pending []store.QuotaCommunityUploadSample) ([]communitySampleWireEntry, []byte, error) {
+func marshalUploadBatch(installID, appVersion string, pending []quotaledger.QuotaCommunityUploadSample) ([]quotaledger.QuotaCommunityUploadSample, []byte, error) {
 	limit := min(len(pending), benchmarkMaxUploadBatch)
-	wire := make([]communitySampleWireEntry, 0, limit)
+	wire := make([]quotaledger.QuotaCommunityUploadSample, 0, limit)
 	for i := 0; i < limit; i++ {
-		wire = append(wire, toWireUploadSample(pending[i]))
+		wire = append(wire, pending[i].WireSample())
 	}
 	for len(wire) > 0 {
 		raw, err := json.Marshal(communitySampleUploadRequest{
@@ -364,31 +342,6 @@ func marshalUploadBatch(installID, appVersion string, pending []store.QuotaCommu
 		wire = wire[:len(wire)-1]
 	}
 	return nil, nil, nil
-}
-
-func toWireUploadSample(sp store.QuotaCommunityUploadSample) communitySampleWireEntry {
-	return communitySampleWireEntry{
-		SampleHash:           sp.SampleHash,
-		PlanTier:             sp.PlanTier,
-		TierSource:           sp.TierSource,
-		Family:               sp.Family,
-		WindowType:           sp.WindowType,
-		WindowDay:            sp.WindowDay,
-		CleanDeltaFraction:   sp.CleanDeltaFraction,
-		CleanRatio:           sp.CleanRatio,
-		RequestCount:         sp.RequestCount,
-		FullCostUSD:          sp.FullCostUSD,
-		FullTotalTokens:      sp.FullTotalTokens,
-		FullInputTokens:      sp.FullInputTokens,
-		FullOutputTokens:     sp.FullOutputTokens,
-		FullCacheReadTokens:  sp.FullCacheReadTokens,
-		FullCacheWriteTokens: sp.FullCacheWriteTokens,
-		FullReasoningTokens:  sp.FullReasoningTokens,
-		CacheHitRatio:        sp.CacheHitRatio,
-		PricingCoverageRatio: sp.PricingCoverageRatio,
-		DominantModel:        sp.DominantModel,
-		DominantModelShare:   sp.DominantModelShare,
-	}
 }
 
 func (s *QuotaValueService) resolvedAPIBaseURL() string {

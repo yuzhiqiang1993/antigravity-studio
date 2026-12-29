@@ -9,6 +9,16 @@ func (s *StudioService) assist() *assistance.Service {
 	if s == nil {
 		return nil
 	}
+	if s.assistSvc != nil {
+		return s.assistSvc
+	}
+	return s.buildAssistService()
+}
+
+func (s *StudioService) buildAssistService() *assistance.Service {
+	if s == nil {
+		return nil
+	}
 	a := &assistance.Service{
 		Guard: &s.optimizeGuard, Config: s.configStore, Accounts: s.accountStore, Pool: s.accountPool, Relay: s.relay(),
 		Activity: s.activityStore, Catalog: s.upstream(), Listings: &s.listings, Sessions: s.sessions(), Prices: &s.pricing,

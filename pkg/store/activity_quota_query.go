@@ -31,9 +31,13 @@ func (r OfficialWindowLogRow) CompletedAtMS() int64 {
 }
 
 // Flush 等待当前已入队的活动日志全部落盘，供配额台账结算前对齐 SQLite 可见性。
+// 当队列暂时满载时在 ctx 允许范围内阻塞投递 flush 栅栏，避免静默跳过导致台账漏计。
 func (s *ActivityStore) Flush(ctx context.Context) {
 	if s == nil {
 		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	done := make(chan struct{})
 	s.mu.RLock()
@@ -44,12 +48,8 @@ func (s *ActivityStore) Flush(ctx context.Context) {
 	select {
 	case s.queue <- logItem{flushDone: done}:
 		s.mu.RUnlock()
-	default:
+	case <-ctx.Done():
 		s.mu.RUnlock()
-		return
-	}
-	if ctx == nil {
-		<-done
 		return
 	}
 	select {

@@ -1,9 +1,10 @@
-package store
+package quotaledger
 
 import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,7 +70,7 @@ type QuotaCommunityBenchmarkCache struct {
 
 // LoadOrCreateQuotaBenchmarkSalt 读取或生成本地不可逆样本哈希盐（32 字节随机 64 位小写 hex，0600 权限）。
 // 该盐永不上传、不纳入云端备份，仅用于在本地计算跨重试幂等去重键 sample_hash。
-func LoadOrCreateQuotaBenchmarkSalt(paths *AppDataPaths) string {
+func LoadOrCreateQuotaBenchmarkSalt(paths *store.AppDataPaths) string {
 	if paths == nil {
 		return ""
 	}
@@ -93,7 +94,7 @@ func LoadOrCreateQuotaBenchmarkSalt(paths *AppDataPaths) string {
 	if err := os.MkdirAll(filepath.Dir(filePath), 0o700); err != nil {
 		return ""
 	}
-	if err := WriteFileAtomically(filePath, []byte(salt+"\n"), true); err != nil {
+	if err := store.WriteFileAtomically(filePath, []byte(salt+"\n"), true); err != nil {
 		return ""
 	}
 	_ = os.Chmod(filePath, 0o600)
@@ -134,5 +135,5 @@ func SaveQuotaCommunityBenchmarkCache(path string, cache *QuotaCommunityBenchmar
 	if err != nil {
 		return err
 	}
-	return WriteFileAtomically(path, payload, true)
+	return store.WriteFileAtomically(path, payload, true)
 }

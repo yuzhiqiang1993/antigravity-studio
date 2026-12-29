@@ -7,6 +7,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
 const (
@@ -24,7 +25,7 @@ const (
 type liveWindowEvaluation struct {
 	Snapshot *model.QuotaWindowLiveSnapshot
 	Sample   *evaluatedLocalSample
-	Backfill *store.QuotaLocalBackfill
+	Backfill *quotaledger.QuotaLocalBackfill
 }
 
 type accountLiveSampleResult struct {
@@ -41,7 +42,7 @@ func liveMinDelta(window string, precise bool) float64 {
 }
 
 // 进度提示和本机入样共用一次判断。只有能配对起止余量的精细周样本才降低门槛。
-func liveEstimatePending(rec *store.QuotaCapacityWindowRecord, metrics repricedWindowMetrics, legacy bool) *model.QuotaEstimateProgress {
+func liveEstimatePending(rec *quotaledger.QuotaCapacityWindowRecord, metrics repricedWindowMetrics, legacy bool) *model.QuotaEstimateProgress {
 	switch {
 	case hasSharedQuotaPoolReason(rec.DirtyReasons):
 		return &model.QuotaEstimateProgress{Reason: dirtyReasonSharedQuotaPool}
@@ -70,7 +71,7 @@ func liveEstimatePending(rec *store.QuotaCapacityWindowRecord, metrics repricedW
 
 // 活跃台账和回查日志共用本机估算，均不写入社区待发队列。
 func buildLiveWindowSample(
-	rec *store.QuotaCapacityWindowRecord,
+	rec *quotaledger.QuotaCapacityWindowRecord,
 	email, planTier, source string,
 	legacy bool,
 	metrics repricedWindowMetrics,
@@ -229,7 +230,7 @@ func summarizeLiveSampleFlags(samples []evaluatedLocalSample) (includesLive bool
 }
 
 // 旧缓存只有分位数时只展示中位数，不能把四分位数当成极值。
-func resolveQuantileBounds(q *store.QuotaBenchmarkQuantiles) (*float64, *float64) {
+func resolveQuantileBounds(q *quotaledger.QuotaBenchmarkQuantiles) (*float64, *float64) {
 	if q.Min <= 0 || q.Min > q.P50 || q.P50 > q.Max {
 		return nil, nil
 	}
@@ -299,7 +300,7 @@ func coldObservation(logs []resolvedSegmentLog, startMS, endMS int64, remaining 
 }
 
 // 回查必须完整覆盖台账，且确实找到了更早的调用。仅换用更大的分母不能产生样本。
-func extendsLiveObservation(rec *store.QuotaCapacityWindowRecord, logs []resolvedSegmentLog, delta float64) bool {
+func extendsLiveObservation(rec *quotaledger.QuotaCapacityWindowRecord, logs []resolvedSegmentLog, delta float64) bool {
 	if delta <= rec.CleanDeltaFraction || len(logs) <= rec.ReqCount || len(rec.CountedLogIDs) != rec.ReqCount {
 		return false
 	}
@@ -320,7 +321,7 @@ func extendsLiveObservation(rec *store.QuotaCapacityWindowRecord, logs []resolve
 }
 
 // 持久化补算段拆分 prefix 时，要求所有未计数请求严格早于已计数区间，避免并发交错重叠。
-func strictlyBeforeCounted(rec *store.QuotaCapacityWindowRecord, logs []resolvedSegmentLog) bool {
+func strictlyBeforeCounted(rec *quotaledger.QuotaCapacityWindowRecord, logs []resolvedSegmentLog) bool {
 	if rec == nil || rec.ReqCount == 0 {
 		return true
 	}

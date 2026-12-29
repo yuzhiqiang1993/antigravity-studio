@@ -455,6 +455,7 @@ func TestCatalogQuotaBackfillSharesIdleSchedule(t *testing.T) {
 		})
 		svc.quotaService = quotas.New(quota.NewFetcher(nil, nil, svc.clientRegistry, fixtureQuotaUserAgent), svc.accountStore, nil, nil, nil)
 		wireQuotaPolling(svc)
+		svc.initCachedSubServices()
 		ctx, _ := svc.lifecycle.BeginStart()
 		svc.quotaPoller.Start(ctx)
 		defer CloseStudioService(svc)

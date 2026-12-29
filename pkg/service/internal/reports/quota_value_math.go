@@ -9,6 +9,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
 type repricedWindowMetrics struct {
@@ -37,7 +38,7 @@ type repricedModelMetric struct {
 // repriceWindowRecord 按 (model_id, context_bucket) 精确重算窗口费用与覆盖率，
 // 绝不将聚合后的 Token 总和直接与 200k 阈值比较。
 func repriceWindowRecord(
-	rec store.QuotaCapacityWindowRecord,
+	rec quotaledger.QuotaCapacityWindowRecord,
 	catalog *store.PricingCatalog,
 	ignoreOverrides bool,
 	identities *store.OfficialIdentityRegistry,

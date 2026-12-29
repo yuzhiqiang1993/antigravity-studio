@@ -7,6 +7,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
 // 同一个账号在周中开始采样。两次调用均在当前 5h 和周周期内，台账只记录了第二次。
@@ -47,12 +48,12 @@ func TestQuotaPartialWeekReplaysSameCycleOnce(t *testing.T) {
 			add("before-week", weeklyWindowMS, 1_000_000, w, 1)
 			add("after-snapshot", -60_000, 1_000_000, w, remaining)
 			key := quotaTrackKey(id, "gemini", "weekly", "gemini-weekly")
-			if err := f.svc.Ledger.Update(func(l *store.QuotaCapacityLedgerFile) bool {
-				l.ActiveWindows[key] = &store.QuotaCapacityWindowRecord{TrackKey: key, AccountID: id, Family: "gemini", Window: "weekly", BucketID: "gemini-weekly",
+			if err := f.svc.Ledger.Update(func(l *quotaledger.QuotaCapacityLedgerFile) bool {
+				l.ActiveWindows[key] = &quotaledger.QuotaCapacityWindowRecord{TrackKey: key, AccountID: id, Family: "gemini", Window: "weekly", BucketID: "gemini-weekly",
 					CapturedPlanTier: "PRO", BaseTier: model.TierPro, PaidTierID: "g1-pro-tier", ResetEpochSec: w, LatestFraction: remaining,
 					LastObservedTS: end, LastCleanTS: end, LastCleanFraction: remaining, CleanDeltaFraction: partial, IsHighPrecisionFraction: true,
 					ReqCount: 1, CountedLogIDs: map[string]bool{"recent": true},
-					ModelBuckets: map[string]*store.QuotaModelContextBucket{"recent": {ModelID: "gemini-3-pro", PricingKeys: []string{"google/gemini-3-pro"}, InputTokens: 875_000, ContextBucket: store.PricingContextBucketOver200k}},
+					ModelBuckets: map[string]*quotaledger.QuotaModelContextBucket{"recent": {ModelID: "gemini-3-pro", PricingKeys: []string{"google/gemini-3-pro"}, InputTokens: 875_000, ContextBucket: store.PricingContextBucketOver200k}},
 				}
 				return true
 			}); err != nil {
@@ -112,7 +113,7 @@ func TestQuotaPartialWeekReplaysSameCycleOnce(t *testing.T) {
 				other.AccountID, other.CleanDeltaFraction = "second", .08
 				other.TrackKey = quotaTrackKey(other.AccountID, other.Family, other.Window, other.BucketID)
 				saveTestAccount(t, f.accStore, other.AccountID, "second@example.org", model.TierPro, "")
-				if err := f.svc.Ledger.Update(func(l *store.QuotaCapacityLedgerFile) bool {
+				if err := f.svc.Ledger.Update(func(l *quotaledger.QuotaCapacityLedgerFile) bool {
 					l.ActiveWindows[other.TrackKey] = &other
 					return true
 				}); err != nil {
@@ -126,7 +127,7 @@ func TestQuotaPartialWeekReplaysSameCycleOnce(t *testing.T) {
 			if l.ActiveWindows[key].ReqCount != 1 || len(l.PendingCommunitySamples) != 0 || len(l.SealedWindows) != 0 {
 				t.Fatal("report must not advance live counters, seal or upload provisional samples")
 			}
-			if err := f.svc.Ledger.Update(func(l *store.QuotaCapacityLedgerFile) bool {
+			if err := f.svc.Ledger.Update(func(l *quotaledger.QuotaCapacityLedgerFile) bool {
 				l.ActiveWindows[key].DirtyDeltaFraction = .06
 				l.ActiveWindows[key].DirtyReasons = []string{dirtyReasonExternalConsumption}
 				return true
@@ -160,7 +161,7 @@ func TestQuotaLiveProgressThresholds(t *testing.T) {
 		{"same snapshot", "weekly", 0, 1, true, false, "quota_change", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rec := &store.QuotaCapacityWindowRecord{Window: tc.window, ReqCount: 1, HasPreciseCleanSegment: tc.precise, CleanDeltaFraction: tc.fraction}
+			rec := &quotaledger.QuotaCapacityWindowRecord{Window: tc.window, ReqCount: 1, HasPreciseCleanSegment: tc.precise, CleanDeltaFraction: tc.fraction}
 			metrics := repricedWindowMetrics{TotalTokens: 100_000, CostUSD: 1, CoverageRatio: tc.coverage}
 			pending := liveEstimatePending(rec, metrics, tc.legacy)
 			if tc.reason == "" {
@@ -338,8 +339,8 @@ func TestQuotaRescuesPriorCleanBackfillBeforeDirtySegment(t *testing.T) {
 	w := base/1000 + 48*3600
 	key := quotaTrackKey(id, "gemini", "weekly", "gemini-weekly")
 	// 模拟老版本已建窗但尚未写入 LocalBackfill 的干净台账。
-	if err := f.svc.Ledger.Update(func(l *store.QuotaCapacityLedgerFile) bool {
-		l.ActiveWindows[key] = &store.QuotaCapacityWindowRecord{
+	if err := f.svc.Ledger.Update(func(l *quotaledger.QuotaCapacityLedgerFile) bool {
+		l.ActiveWindows[key] = &quotaledger.QuotaCapacityWindowRecord{
 			TrackKey: key, AccountID: id, Family: "gemini", Window: "weekly", BucketID: "gemini-weekly",
 			ResetEpochSec: w, WindowStartTS: w*1000 - weeklyWindowMS,
 			LastObservedTS: base, LastCleanTS: base, LastCleanFraction: 0.70, LatestFraction: 0.70,
@@ -450,15 +451,15 @@ func TestQuotaConcurrentOverlappingLogsReplayWithoutPersistingOverlap(t *testing
 		t.Fatal(err)
 	}
 	key := quotaTrackKey(id, "gemini", "weekly", "gemini-weekly")
-	if err := f.svc.Ledger.Update(func(l *store.QuotaCapacityLedgerFile) bool {
-		l.ActiveWindows[key] = &store.QuotaCapacityWindowRecord{
+	if err := f.svc.Ledger.Update(func(l *quotaledger.QuotaCapacityLedgerFile) bool {
+		l.ActiveWindows[key] = &quotaledger.QuotaCapacityWindowRecord{
 			TrackKey: key, AccountID: id, Family: "gemini", Window: "weekly", BucketID: "gemini-weekly",
 			ResetEpochSec: w, WindowStartTS: w*1000 - weeklyWindowMS,
 			LastObservedTS: end, LastCleanTS: end, LastCleanFraction: 0.70, LatestFraction: 0.70,
 			CleanDeltaFraction: 0.015, HasPreciseCleanSegment: true,
 			BaseTier: model.TierPro, PaidTierID: "g1-pro-tier", CapturedPlanTier: "PRO",
 			ReqCount: 1, CountedLogIDs: map[string]bool{"fast": true},
-			ModelBuckets: map[string]*store.QuotaModelContextBucket{"fast": {
+			ModelBuckets: map[string]*quotaledger.QuotaModelContextBucket{"fast": {
 				ModelID: "gemini-3-pro", PricingKeys: []string{"google/gemini-3-pro"}, InputTokens: 100_000, ContextBucket: store.PricingContextBucketStd,
 			}},
 		}
@@ -516,23 +517,23 @@ func TestQuotaSavedBackfillAndPairedColdSurviveOtherAccountActive(t *testing.T) 
 	f.insertOfficialLog(t, "d-1", "acc-d", "d@example.org", "gemini-3-pro", end-60_000, 500, 100_000, 0, 0)
 
 	keyC := quotaTrackKey("acc-c", "gemini", "5h", "gemini-5h")
-	if err := f.svc.Ledger.Update(func(l *store.QuotaCapacityLedgerFile) bool {
-		l.ActiveWindows[keyC] = &store.QuotaCapacityWindowRecord{
+	if err := f.svc.Ledger.Update(func(l *quotaledger.QuotaCapacityLedgerFile) bool {
+		l.ActiveWindows[keyC] = &quotaledger.QuotaCapacityWindowRecord{
 			TrackKey: keyC, AccountID: "acc-c", Family: "gemini", Window: "5h", BucketID: "gemini-5h",
 			ResetEpochSec: h, LastObservedTS: end, LastCleanTS: end, LastCleanFraction: 0.60, LatestFraction: 0.60,
 			CleanDeltaFraction: 0.20, BaseTier: model.TierPro, PaidTierID: "g1-pro-tier", CapturedPlanTier: "PRO",
-			ReqCount: 1, ModelBuckets: map[string]*store.QuotaModelContextBucket{
+			ReqCount: 1, ModelBuckets: map[string]*quotaledger.QuotaModelContextBucket{
 				"c": {ModelID: "gemini-3-pro", PricingKeys: []string{"google/gemini-3-pro"}, InputTokens: 200_000, ContextBucket: store.PricingContextBucketStd},
 			},
 		}
-		l.SealedWindows = append(l.SealedWindows, store.QuotaCapacityWindowRecord{
+		l.SealedWindows = append(l.SealedWindows, quotaledger.QuotaCapacityWindowRecord{
 			TrackKey: quotaTrackKey("acc-b", "gemini", "5h", "gemini-5h"), AccountID: "acc-b", Family: "gemini", Window: "5h", BucketID: "gemini-5h",
 			ResetEpochSec: h - 18000, WindowStartTS: (h-18000)*1000 - fiveHourWindowMS,
 			LastObservedTS: end - 3600_000, LastCleanTS: end - 3600_000, LastCleanFraction: 0.50, LatestFraction: 0.50,
 			BaseTier: model.TierPro, PaidTierID: "g1-pro-tier", CapturedPlanTier: "PRO", SealedAtMS: end - 3600_000,
-			LocalBackfill: &store.QuotaLocalBackfill{
+			LocalBackfill: &quotaledger.QuotaLocalBackfill{
 				StartMS: end - 4000_000, ObservedAtMS: end - 3600_000, StartFraction: 0.90, DeltaFraction: 0.40, ReqCount: 1,
-				ModelBuckets: map[string]*store.QuotaModelContextBucket{
+				ModelBuckets: map[string]*quotaledger.QuotaModelContextBucket{
 					"b": {ModelID: "gemini-3-pro", PricingKeys: []string{"google/gemini-3-pro"}, InputTokens: 400_000, ContextBucket: store.PricingContextBucketStd},
 				},
 			},
