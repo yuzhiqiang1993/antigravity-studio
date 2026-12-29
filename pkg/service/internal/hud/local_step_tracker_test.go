@@ -101,6 +101,42 @@ func TestLocalStepContextFallbackKeepsCurrentModel(t *testing.T) {
 	}
 }
 
+func TestLocalStepDoesNotSearchHistoryForKnownFields(t *testing.T) {
+	for _, tc := range []struct {
+		name, model, storedModel string
+		context, storedContext   int64
+	}{
+		{"need context", "current", "", 0, 150},
+		{"need model", "", "current", 150, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "session.db")
+			db, err := sql.Open("sqlite", path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			chat := appendTestProtoBytes(nil, 19, []byte(tc.storedModel))
+			chat = appendTestProtoBytes(chat, 4, appendTestProtoVarint(nil, 2, uint64(tc.storedContext)))
+			// 旧行被读取就触发整数溢出。拿到缺少的字段后必须立刻停下。
+			if _, err := db.Exec(`
+				CREATE TABLE generations (idx INTEGER PRIMARY KEY, data BLOB);
+				INSERT INTO generations VALUES (0, NULL), (1, ?);
+				CREATE VIEW gen_metadata AS SELECT idx,
+					CASE WHEN idx = 0 THEN abs(-9223372036854775808) ELSE data END AS data
+					FROM generations`, appendTestProtoBytes(nil, 1, chat)); err != nil {
+				t.Fatal(err)
+			}
+			deps := &Deps{Sessions: session.NewReader(), Identities: store.NewOfficialIdentityRegistry("")}
+			cand := localSessionCandidate{isOfficial: true, isSubagent: true, modelID: tc.model, contextTokens: tc.context}
+			node := localTopologyNode(deps, &cand, "app", "", path)
+			if node.ContextTokens != 150 || node.RuntimeModelID != "current" {
+				t.Fatalf("model = %q, context = %d", node.RuntimeModelID, node.ContextTokens)
+			}
+		})
+	}
+}
+
 func TestLocalBYOKResponseDoesNotIdentifyCalledModel(t *testing.T) {
 	const (
 		requested = "byok-gpt-6-2-astra-db498837-max"

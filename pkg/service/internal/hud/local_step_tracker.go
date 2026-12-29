@@ -297,12 +297,12 @@ func localTopologyNode(s *Deps, cand *localSessionCandidate, sourceHost, clientN
 	ctxTokens := cand.contextTokens
 	if (needModel || ctxTokens <= 0) && dbPath != "" && s != nil && s.Sessions != nil {
 		// 宿主库可能还停留在上一轮。缺少用量时，只补用量，保留本轮的模型。
-		stats := s.Sessions.ReadSessionDBTokenStats(dbPath)
+		lastContext, lastModel := s.Sessions.ReadSessionDBLatestUsage(dbPath, ctxTokens <= 0, needModel)
 		if needModel {
-			modelID = strings.TrimSpace(stats.LastModelID)
+			modelID = strings.TrimSpace(lastModel)
 		}
-		if ctxTokens <= 0 && stats.ContextTokens > 0 {
-			ctxTokens = stats.ContextTokens
+		if ctxTokens <= 0 && lastContext > 0 {
+			ctxTokens = lastContext
 		}
 	}
 

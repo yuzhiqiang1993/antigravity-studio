@@ -346,7 +346,12 @@ func cloneSessionDBHUDDetail(src SessionDBHUDDetail) SessionDBHUDDetail {
 }
 
 func querySessionDBLiveStep(db *sql.DB, fallbackUpdatedMs int64) *SessionDBLiveStep {
-	rows, err := db.Query("SELECT idx, step_type, status, metadata FROM steps ORDER BY idx DESC LIMIT 32")
+	// 跳过已完成步骤的大字段。历史轮次边界仍要提供时间戳，供后面的工具步骤归属轮次。
+	rows, err := db.Query(`SELECT idx, step_type, status,
+		CASE WHEN status IN (1, 2, 4) OR (step_type = 15 AND status = 8)
+			OR (step_type IN (14, 15, 23) AND idx < (SELECT MAX(idx) FROM steps))
+			THEN metadata END
+		FROM steps ORDER BY idx DESC LIMIT 32`)
 	if err != nil {
 		return nil
 	}
@@ -359,7 +364,7 @@ func querySessionDBLiveStep(db *sql.DB, fallbackUpdatedMs int64) *SessionDBLiveS
 			idx      int64
 			stepType int
 			status   int
-			meta     []byte
+			meta     sql.RawBytes
 		)
 		if err := rows.Scan(&idx, &stepType, &status, &meta); err != nil {
 			continue

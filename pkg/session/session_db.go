@@ -17,8 +17,18 @@ type sessionDBMetaCacheEntry struct {
 	workspace      string
 	hasWorkspace   bool
 	tokenStats     SessionDBTokenStats
-	hasTokenStats  bool
+	tokens         tokenScope
 }
+
+// 完整统计包含末轮信息，反过来不能用末轮读数代替累计用量。
+type tokenScope uint8
+
+const (
+	latestContext tokenScope = 1 << iota
+	latestModel
+	totalTokens
+	allTokens = latestContext | latestModel | totalTokens
+)
 
 // SessionDBTokenStats 会话级 sqlite gen_metadata 汇总结果
 type SessionDBTokenStats struct {
@@ -92,7 +102,29 @@ type SessionDBMetadata struct {
 // ReadSessionDBMetadata 使用单个只读数据库连接按需聚合读取步数、工作区与 Token 统计，
 // 避免在目录扫描时对同一物理 .db 文件多次 open/close。
 func (r *Reader) ReadSessionDBMetadata(dbFile string, needStepCount, needWorkspace, needTokens bool) SessionDBMetadata {
+	var scope tokenScope
+	if needTokens {
+		scope = allTokens
+	}
+	return r.readSessionDBMetadata(dbFile, needStepCount, needWorkspace, scope)
+}
+
+// ReadSessionDBLatestUsage 只补读最近的上下文用量和型号，两者可能来自不同记录。
+func (r *Reader) ReadSessionDBLatestUsage(dbFile string, needContext, needModel bool) (int64, string) {
+	var scope tokenScope
+	if needContext {
+		scope |= latestContext
+	}
+	if needModel {
+		scope |= latestModel
+	}
+	stats := r.readSessionDBMetadata(dbFile, false, false, scope).TokenStats
+	return stats.ContextTokens, stats.LastModelID
+}
+
+func (r *Reader) readSessionDBMetadata(dbFile string, needStepCount, needWorkspace bool, scope tokenScope) SessionDBMetadata {
 	var result SessionDBMetadata
+	needTokens := scope != 0
 	if !needStepCount && !needWorkspace && !needTokens {
 		return result
 	}
@@ -122,7 +154,7 @@ func (r *Reader) ReadSessionDBMetadata(dbFile string, needStepCount, needWorkspa
 				result.Workspace = entry.workspace
 				needWorkspace = false
 			}
-			if needTokens && entry.hasTokenStats {
+			if needTokens && entry.tokens&scope == scope {
 				result.TokenStats = entry.tokenStats
 				needTokens = false
 			}
@@ -131,7 +163,7 @@ func (r *Reader) ReadSessionDBMetadata(dbFile string, needStepCount, needWorkspa
 			if stats, ok := r.lookupSessionDBHUDTokenStats(dbFile, sig); ok {
 				result.TokenStats = stats
 				updated.tokenStats = stats
-				updated.hasTokenStats = true
+				updated.tokens = allTokens
 				needTokens = false
 			}
 		}
@@ -170,13 +202,13 @@ func (r *Reader) ReadSessionDBMetadata(dbFile string, needStepCount, needWorkspa
 		}
 	}
 	if needTokens && hasSig {
-		if stats, ok := querySessionDBTokenStats(db); ok {
+		if stats, ok := querySessionDBTokenStats(db, scope); ok {
 			result.TokenStats = stats
 			updated.tokenStats = stats
-			updated.hasTokenStats = true
+			updated.tokens = scope
 		}
 	}
-	if hasSig && (updated.hasStepCount || updated.hasWorkspace || updated.hasTokenStats) {
+	if hasSig && (updated.hasStepCount || updated.hasWorkspace || updated.tokens != 0) {
 		r.storeSessionDBMetaCache(dbFile, updated)
 	}
 	return result
@@ -198,8 +230,8 @@ func parseWorkspaceFromBlob(blob []byte) string {
 	return ""
 }
 
-func querySessionDBTokenStats(db *sql.DB) (SessionDBTokenStats, bool) {
-	rows, err := db.Query("SELECT data FROM gen_metadata WHERE data IS NOT NULL ORDER BY idx ASC")
+func querySessionDBTokenStats(db *sql.DB, scope tokenScope) (SessionDBTokenStats, bool) {
+	rows, err := db.Query("SELECT data FROM gen_metadata WHERE data IS NOT NULL ORDER BY idx DESC")
 	if err != nil {
 		return SessionDBTokenStats{}, false
 	}
@@ -208,19 +240,24 @@ func querySessionDBTokenStats(db *sql.DB) (SessionDBTokenStats, bool) {
 	var total, lastContext int64
 	var lastModel string
 	for rows.Next() {
-		var blob []byte
+		var blob sql.RawBytes
 		if err := rows.Scan(&blob); err != nil || len(blob) == 0 {
 			continue
 		}
 		rowTokens, rowContext, rowModel := extractGenMetadataRowStats(blob)
-		if rowTokens > 0 && rowTokens <= math.MaxInt64-total {
+		if scope&totalTokens != 0 && rowTokens > 0 && rowTokens <= math.MaxInt64-total {
 			total += rowTokens
 		}
-		if rowContext > 0 {
+		if scope&latestContext != 0 && rowContext > 0 {
 			lastContext = rowContext
+			scope &^= latestContext
 		}
-		if rowModel != "" {
+		if scope&latestModel != 0 && rowModel != "" {
 			lastModel = rowModel
+			scope &^= latestModel
+		}
+		if scope == 0 {
+			break
 		}
 	}
 	if rows.Err() != nil {
