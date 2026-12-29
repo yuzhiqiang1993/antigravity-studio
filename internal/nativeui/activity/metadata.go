@@ -107,7 +107,8 @@ func (a *screen) logRowData(row listRow, width float32) kit.LogRowData {
 	}
 	data := entry.Row(a.Page, row.layout, width, a.plans.Get, nil)
 	data.Highlight = a.highlight
-	data.SearchTerm = a.query.Get().Search
+	// 换查询时列表先清空，新挂载的行再读取搜索词。不要让翻页先刷新即将回收的旧行。
+	data.SearchTerm = a.query.Peek().Search
 	if entry.Failed && !a.Private && text(r.ErrorMessage) != "" {
 		data.Failure += " · " + short(clean(text(r.ErrorMessage)), 280)
 	}

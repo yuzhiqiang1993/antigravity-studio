@@ -209,6 +209,14 @@ func TestActivityRefreshKeepsUnchangedRows(t *testing.T) {
 	if made := tt.Stats().Made - before; made != 0 {
 		t.Fatalf("相同记录重建了 %d 个节点", made)
 	}
+	// 页码变化时旧行即将卸载，不能仅为读取相同的搜索词再挂载一遍。
+	q := *a.query.Peek()
+	q.Page++
+	a.query.Set(&q)
+	tt.Frame()
+	if made := tt.Stats().Made - before; made != 0 {
+		t.Fatalf("翻页前重建了 %d 个旧节点", made)
+	}
 	next := rows()
 	next.Items[0].InputTokens = new(50)
 	a.data.Set(next)
