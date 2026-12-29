@@ -10,40 +10,12 @@ import (
 )
 
 func normalizeSettingsPreset(raw string) (string, error) {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "light", "saver", "default":
-		return strings.ToLower(strings.TrimSpace(raw)), nil
+	preset := strings.ToLower(strings.TrimSpace(raw))
+	switch preset {
+	case model.SettingsPresetLight, model.SettingsPresetSaver, model.SettingsPresetDefault:
+		return preset, nil
 	default:
 		return "", fmt.Errorf("不支持的场景预设 %q，仅支持 light（轻驻留）、saver（省额度）或 default（恢复默认）", raw)
-	}
-}
-
-func presetLightweightTarget(preset string) bool {
-	return preset == "light" || preset == "saver"
-}
-
-// applySettingsPresetLocked 与设置总览页的三套快捷场景预设保持同一配置口径。
-func applySettingsPresetLocked(c *model.AppConfig, preset string) {
-	switch preset {
-	case "light":
-		c.TrayConfig.ShowOnlyIcon = false
-		c.TrayConfig.Style = model.TrayTitleStyleCompact
-		c.TrayConfig = model.NormalizeTrayTitleConfig(c.TrayConfig)
-		c.SessionAutoRefreshSeconds = 60
-	case "saver":
-		c.SubagentModelPolicy.Mode = model.SubagentModelModeInherit
-		c.SubagentModelPolicy.ModelID = nil
-		c.PolicyGuardianModelPolicy.Mode = model.SubagentModelModeInherit
-		c.PolicyGuardianModelPolicy.ModelID = nil
-	case "default":
-		c.ReduceMotion = false
-		c.SessionAutoRefreshSeconds = 60
-		c.DesktopNotificationsEnabled = true
-		c.SubagentModelPolicy = model.SubagentModelPolicy{Mode: model.SubagentModelModeOfficialDefault}
-		c.PolicyGuardianModelPolicy = model.PolicyGuardianModelPolicy{Mode: model.SubagentModelModeOfficialDefault}
-		c.ActivityPersistenceEnabled = true
-		c.ActivityRetentionDays = 7
-		c.CollectNonChatLogs = false
 	}
 }
 
@@ -60,26 +32,7 @@ func formatGlobalShortcutError(err error) error {
 	}
 }
 
-func validateGlobalShortcutInputs(winPtr, trayPtr *string) error {
-	if winPtr != nil && trayPtr != nil {
-		if _, _, err := model.NormalizeGlobalShortcutPair(*winPtr, *trayPtr, runtime.GOOS); err != nil {
-			return formatGlobalShortcutError(err)
-		}
-		return nil
-	}
-	if winPtr != nil {
-		if _, err := model.ValidateGlobalShortcutForPlatform(*winPtr, runtime.GOOS); err != nil {
-			return formatGlobalShortcutError(err)
-		}
-	}
-	if trayPtr != nil {
-		if _, err := model.ValidateGlobalShortcutForPlatform(*trayPtr, runtime.GOOS); err != nil {
-			return formatGlobalShortcutError(err)
-		}
-	}
-	return nil
-}
-
+// 合并未指定的旧值后一次性校验两组快捷键。
 func applyGlobalShortcutsLocked(c *model.AppConfig, winPtr, trayPtr *string) error {
 	if winPtr == nil && trayPtr == nil {
 		return nil

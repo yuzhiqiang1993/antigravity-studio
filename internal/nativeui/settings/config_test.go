@@ -138,6 +138,36 @@ func TestOnlyReplaceMatchingRule(t *testing.T) {
 	}
 }
 
+func TestPresetKeepsUnrelatedChangesAndChecksRetention(t *testing.T) {
+	before := model.AppConfig{LightweightMode: true, SessionAutoRefreshSeconds: 90, ActivityRetentionDays: 21}
+	restore := settingPreset{id: model.SettingsPresetDefault}
+	d := restore.change(&before)
+	current := before
+	current.ActivityRetentionDays = 30
+	if changed, err := d.apply(&current, false); !errors.Is(err, service.ErrConfigConflict) || changed || current.ActivityRetentionDays != 30 {
+		t.Fatal("恢复默认预设前未检查最新的日志保留期")
+	}
+	latest := current
+	if changed, err := d.apply(&current, true); !changed || err != nil || current.ActivityRetentionDays != 7 || !restore.active(&current) {
+		t.Fatal("确认后未能完整恢复默认设置")
+	}
+	e := newEditor(&kit.Page{Lang: "zh-CN"})
+	if !strings.Contains(e.conflictDetail(&latest, &current), "30 → 7") {
+		t.Fatal("覆盖确认应显示日志保留天数的变化")
+	}
+	current.SessionAutoRefreshSeconds = 120
+	if restore.active(&current) {
+		t.Fatal("会话刷新间隔已改动，预设不应仍显示生效")
+	}
+
+	current = before
+	current.SubagentModelPolicy.RoleRules = []model.SubagentRoleRule{makeRule("role:coder", "one")}
+	save := settingPreset{id: model.SettingsPresetSaver}.change(&before)
+	if changed, err := save.apply(&current, false); !changed || err != nil || len(current.SubagentModelPolicy.RoleRules) != 1 {
+		t.Fatal("省额度预设不应覆盖另一处刚添加的角色规则")
+	}
+}
+
 func TestRouteAndTitleModels(t *testing.T) {
 	e := newEditor(&kit.Page{Lang: "en-US", Private: true})
 	cfg := model.AppConfig{

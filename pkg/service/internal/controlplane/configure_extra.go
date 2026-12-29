@@ -79,25 +79,21 @@ func ApplyGeneralSettings(s *Service, in GeneralSettingsInput) error {
 			return err
 		}
 	}
-	targetLight := in.LightweightMode
-	if targetLight == nil && preset != "" {
-		v := presetLightweightTarget(preset)
-		targetLight = &v
-	}
 	// 只重试快捷键注册时无须保存配置。
 	retry := in.RetryGlobalShortcuts
 	in.RetryGlobalShortcuts = false
 	if in.HasAny() {
-		if err := s.UpdateGeneral(targetLight, func(c *model.AppConfig) error {
+		applyWindow := in.LightweightMode != nil || preset != ""
+		if err := s.UpdateGeneral(applyWindow, func(c *model.AppConfig) error {
 			if preset != "" {
-				applySettingsPresetLocked(c, preset)
+				model.ApplySettingsPreset(c, preset)
 			}
 			return applyGeneralSettingsLocked(c, in)
 		}); err != nil {
 			return err
 		}
 		if s.AfterGeneralPatch != nil {
-			retentionChanged := in.ActivityRetentionDays != nil || preset == "default"
+			retentionChanged := in.ActivityRetentionDays != nil || preset == model.SettingsPresetDefault
 			shortcutsChanged := in.GlobalShowWindowShortcut != nil || in.GlobalToggleTrayShortcut != nil
 			s.AfterGeneralPatch(in.CustomPricingPath != nil, retentionChanged, shortcutsChanged)
 		}
@@ -109,9 +105,6 @@ func ApplyGeneralSettings(s *Service, in GeneralSettingsInput) error {
 }
 
 func validateGeneralSettings(in GeneralSettingsInput) error {
-	if err := validateGlobalShortcutInputs(in.GlobalShowWindowShortcut, in.GlobalToggleTrayShortcut); err != nil {
-		return err
-	}
 	if in.SessionAutoRefreshSeconds != nil && (*in.SessionAutoRefreshSeconds < 0 || *in.SessionAutoRefreshSeconds > 3600) {
 		return fmt.Errorf("会话自动刷新间隔需在 0 到 3600 秒之间（0 表示关闭）")
 	}
@@ -157,6 +150,9 @@ func validateGeneralSettings(in GeneralSettingsInput) error {
 }
 
 func applyGeneralSettingsLocked(c *model.AppConfig, in GeneralSettingsInput) error {
+	if in.LightweightMode != nil {
+		c.LightweightMode = *in.LightweightMode
+	}
 	if in.ReduceMotion != nil {
 		c.ReduceMotion = *in.ReduceMotion
 	}

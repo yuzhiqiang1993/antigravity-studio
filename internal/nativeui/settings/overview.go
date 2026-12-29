@@ -23,7 +23,6 @@ func (e *editor) presetStrip() {
 		if c == nil {
 			return
 		}
-		presets := e.presets()
 		picked := e.previewPreset.Get()
 		e.gridCols(10, 620, 860, 0, func() {
 			for _, p := range presets {

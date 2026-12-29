@@ -304,10 +304,19 @@ func TestAtlasPresetsSearchKeysAndAbout(t *testing.T) {
 	if !e.preview().LightweightMode || e.preview().SubagentModelPolicy.Mode != model.SubagentModelModeInherit || e.preview().PolicyGuardianModelPolicy.Mode != model.SubagentModelModeInherit {
 		t.Fatal("应用协同降耗办公场景未更新轻量模式与子代理策略")
 	}
-	cfg = *e.preview()
-	cfg.ConfigRevision = e.revision + 1
+	// 模拟预览后另一个入口改了无关字段。保存和回读走正式的提交逻辑。
+	cfg.ConfigRevision++
+	cfg.SessionAutoRefreshSeconds = 90
+	saved, err := commit(*e.pending.Peek(), nil, func() model.AppConfig { return cfg }, func(next model.AppConfig) error {
+		cfg = next
+		cfg.ConfigRevision++
+		return nil
+	})
+	if err != nil || !saved.LightweightMode || saved.SessionAutoRefreshSeconds != 90 {
+		t.Fatalf("应用预设时覆盖了刷新间隔或误报冲突 %v", err)
+	}
 	e.pending.Set(nil)
-	e.accept(cfg)
+	e.accept(saved)
 	tt.Frame()
 	// 2. 打开 AI 配置视图弹窗验证脱敏差异配置键。
 	if _, ok := tt.AccessByRole(ui.RoleButton, e.T("settingsKeysToggle")); ok {

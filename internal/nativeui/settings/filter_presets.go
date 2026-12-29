@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -8,66 +9,57 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
 type settingPreset struct {
 	id, nameKey, descKey, diffKey string
-	active                        func(*model.AppConfig) bool
-	apply                         func(*model.AppConfig)
 }
 
-func (e *editor) presets() []settingPreset {
-	return []settingPreset{
-		{
-			id: "light", nameKey: "settingsPresetLightName", descKey: "settingsPresetLightDesc", diffKey: "settingsPresetLightDiff",
-			active: func(c *model.AppConfig) bool {
-				return c.LightweightMode && !c.TrayConfig.ShowOnlyIcon &&
-					c.TrayConfig.Style != model.TrayTitleStyleLabeled && c.SessionAutoRefreshSeconds == 60
-			},
-			apply: func(c *model.AppConfig) {
-				c.LightweightMode = true
-				c.TrayConfig.ShowOnlyIcon = false
-				c.TrayConfig.Style = model.TrayTitleStyleCompact
-				c.SessionAutoRefreshSeconds = 60
-			},
-		},
-		{
-			id: "saver", nameKey: "settingsPresetSaverName", descKey: "settingsPresetSaverDesc", diffKey: "settingsPresetSaverDiff",
-			active: func(c *model.AppConfig) bool {
-				return c.LightweightMode &&
-					c.SubagentModelPolicy.Mode == model.SubagentModelModeInherit &&
-					c.PolicyGuardianModelPolicy.Mode == model.SubagentModelModeInherit
-			},
-			apply: func(c *model.AppConfig) {
-				c.LightweightMode = true
-				c.SubagentModelPolicy.Mode = model.SubagentModelModeInherit
-				c.SubagentModelPolicy.ModelID = nil
-				c.PolicyGuardianModelPolicy.Mode = model.SubagentModelModeInherit
-				c.PolicyGuardianModelPolicy.ModelID = nil
-			},
-		},
-		{
-			id: "default", nameKey: "settingsPresetDefaultName", descKey: "settingsPresetDefaultDesc", diffKey: "settingsPresetDefaultDiff",
-			active: func(c *model.AppConfig) bool {
-				return !c.LightweightMode && !c.ReduceMotion &&
-					c.SubagentModelPolicy.Mode == model.SubagentModelModeOfficialDefault &&
-					len(activeRoleRules(c.SubagentModelPolicy.RoleRules)) == 0 &&
-					c.PolicyGuardianModelPolicy.Mode == model.SubagentModelModeOfficialDefault &&
-					c.ActivityPersistenceEnabled && effectiveRetentionDays(c.ActivityRetentionDays) == 7 && !c.CollectNonChatLogs
-			},
-			apply: func(c *model.AppConfig) {
-				c.LightweightMode = false
-				c.ReduceMotion = false
-				c.SessionAutoRefreshSeconds = 60
-				c.DesktopNotificationsEnabled = true
-				c.SubagentModelPolicy = model.SubagentModelPolicy{Mode: model.SubagentModelModeOfficialDefault}
-				c.PolicyGuardianModelPolicy = model.PolicyGuardianModelPolicy{Mode: model.SubagentModelModeOfficialDefault}
-				c.ActivityPersistenceEnabled = true
-				c.ActivityRetentionDays = 7
-				c.CollectNonChatLogs = false
-			},
-		},
+var presets = []settingPreset{
+	{model.SettingsPresetLight, "settingsPresetLightName", "settingsPresetLightDesc", "settingsPresetLightDiff"},
+	{model.SettingsPresetSaver, "settingsPresetSaverName", "settingsPresetSaverDesc", "settingsPresetSaverDiff"},
+	{model.SettingsPresetDefault, "settingsPresetDefaultName", "settingsPresetDefaultDesc", "settingsPresetDefaultDiff"},
+}
+
+func (p settingPreset) active(c *model.AppConfig) bool {
+	next := *c
+	model.ApplySettingsPreset(&next, p.id)
+	return reflect.DeepEqual(c, &next)
+}
+
+// 只比较预设会覆盖的字段。省额度预设保留角色规则，低内存预设保留托盘指标。
+func (p settingPreset) fields(c *model.AppConfig) model.AppConfig {
+	v := model.AppConfig{LightweightMode: c.LightweightMode}
+	switch p.id {
+	case model.SettingsPresetLight:
+		v.TrayConfig.ShowOnlyIcon, v.TrayConfig.Style = c.TrayConfig.ShowOnlyIcon, c.TrayConfig.Style
+		v.SessionAutoRefreshSeconds = c.SessionAutoRefreshSeconds
+	case model.SettingsPresetSaver:
+		v.SubagentModelPolicy.Mode, v.SubagentModelPolicy.ModelID = c.SubagentModelPolicy.Mode, c.SubagentModelPolicy.ModelID
+		v.PolicyGuardianModelPolicy = c.PolicyGuardianModelPolicy
+	case model.SettingsPresetDefault:
+		v.ReduceMotion, v.DesktopNotificationsEnabled = c.ReduceMotion, c.DesktopNotificationsEnabled
+		v.SessionAutoRefreshSeconds = c.SessionAutoRefreshSeconds
+		v.SubagentModelPolicy, v.PolicyGuardianModelPolicy = c.SubagentModelPolicy, c.PolicyGuardianModelPolicy
+		v.ActivityPersistenceEnabled, v.ActivityRetentionDays = c.ActivityPersistenceEnabled, c.ActivityRetentionDays
+		v.CollectNonChatLogs = c.CollectNonChatLogs
 	}
+	return v
+}
+
+func (p settingPreset) change(c *model.AppConfig) change {
+	before := p.fields(c)
+	return change{apply: func(cfg *model.AppConfig, confirmed bool) (bool, error) {
+		if p.active(cfg) {
+			return false, nil
+		}
+		if !confirmed && !reflect.DeepEqual(p.fields(cfg), before) {
+			return false, service.ErrConfigConflict
+		}
+		model.ApplySettingsPreset(cfg, p.id)
+		return true, nil
+	}}
 }
 
 func (e *editor) applyPreset(p settingPreset) {
@@ -76,18 +68,13 @@ func (e *editor) applyPreset(p settingPreset) {
 		return
 	}
 	name := e.T(p.nameKey)
-	d := change{
-		apply: func(cfg *model.AppConfig, _ bool) (bool, error) {
-			p.apply(cfg)
-			return true, nil
-		},
-		done: func() {
-			e.previewPreset.Set("")
-			e.Toast(e.T("settingsPresetApplied", "name", name))
-		},
+	d := p.change(c)
+	d.done = func() {
+		e.previewPreset.Set("")
+		e.Toast(e.T("settingsPresetApplied", "name", name))
 	}
 	probe := *c
-	p.apply(&probe)
+	model.ApplySettingsPreset(&probe, p.id)
 	if !c.LightweightMode && probe.LightweightMode {
 		e.Confirm(e.T("settingsLightweightModeConfirmTitle"), e.T("settingsLightweightModeConfirmDesc"), func() { e.submit(d) })
 		return

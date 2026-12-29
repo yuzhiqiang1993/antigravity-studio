@@ -14,6 +14,9 @@ func (e *editor) conflictDetail(base, next *model.AppConfig) string {
 		return label + "\n" + cmp.Or(e.Mask(from), e.T("commonNotSet")) + " → " + cmp.Or(e.Mask(to), e.T("commonNotSet"))
 	}
 	switch {
+	// 恢复默认预设会同时修改多项设置，优先让用户看到影响历史日志的保留期。
+	case base.ActivityRetentionDays != next.ActivityRetentionDays:
+		return pair(e.T("settingsActivityRetentionTitle"), strconv.Itoa(base.ActivityRetentionDays), strconv.Itoa(next.ActivityRetentionDays))
 	case base.LightweightMode != next.LightweightMode:
 		return pair(e.T("settingsLightweightModeTitle"), strconv.FormatBool(base.LightweightMode), strconv.FormatBool(next.LightweightMode))
 	case base.DeveloperMode != next.DeveloperMode:
@@ -25,8 +28,6 @@ func (e *editor) conflictDetail(base, next *model.AppConfig) string {
 		return pair(e.T("settingsDataPricingTitle"), stringValue(base.CustomPricingPath), stringValue(next.CustomPricingPath))
 	case base.Language != next.Language:
 		return pair(e.T("settingsLanguage"), languageLabel(base.Language), languageLabel(next.Language))
-	case base.ActivityRetentionDays != next.ActivityRetentionDays:
-		return pair(e.T("settingsActivityRetentionTitle"), strconv.Itoa(base.ActivityRetentionDays), strconv.Itoa(next.ActivityRetentionDays))
 	case base.SessionAutoRefreshSeconds != next.SessionAutoRefreshSeconds:
 		return pair(e.T("settingsSessionAutoRefreshTitle"), strconv.Itoa(base.SessionAutoRefreshSeconds), strconv.Itoa(next.SessionAutoRefreshSeconds))
 	case base.GlobalShowWindowShortcut != next.GlobalShowWindowShortcut:

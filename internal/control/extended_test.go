@@ -492,6 +492,12 @@ func TestGeneralSettingsCommitBeforeWindowSwitch(t *testing.T) {
 	if code, env := runTestCLI(t, h, "settings", "--retry-shortcuts"); code != 0 || !env.OK || h.configStore.Get().ConfigRevision != saved.ConfigRevision {
 		t.Fatal("单独重试快捷键注册不应保存配置")
 	}
+	if code, env := runTestCLI(t, h, "settings", "--preset=saver", "--lightweight-mode=false"); code != 0 || !env.OK {
+		t.Fatal(env.ErrorCode)
+	}
+	if cfg := h.configStore.Get(); cfg.LightweightMode || cfg.SubagentModelPolicy.Mode != model.SubagentModelModeInherit || switches.Load() != 2 {
+		t.Fatal("显式关闭轻量模式应优先于预设，并保留其他预设项")
+	}
 }
 
 func TestExtendedSettingsPresetsAndGlobalShortcuts(t *testing.T) {
