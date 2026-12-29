@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
 // 语言注册表只导出标签列表，展示名由同一份前端语言资源生成，新增语言先回退到标签。
@@ -227,8 +228,8 @@ func (e *editor) loadTray() {
 		if cfg.ShowOnlyIcon {
 			return nil
 		}
-		summary := svc.GetSummary()
-		snapshot.active, snapshot.latency = summary.ActiveReqs, summary.AvgLatency
+		summary, sessions := service.DesktopTraySummary(svc)
+		snapshot.active, snapshot.latency = model.TrayTitleSessionCount(sessions), summary.AvgLatency
 		if !cfg.ShowTPS && (private || !cfg.ShowLatestModel) {
 			return nil
 		}

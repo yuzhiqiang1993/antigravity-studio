@@ -122,11 +122,7 @@ func (s *Overview) gatewayOverview() model.OverviewData {
 		return overview
 	}
 	overview.TopologySessions = registry.GetActiveSessions()
-	for i := range overview.TopologySessions {
-		if !overview.TopologySessions[i].IsRetiring {
-			overview.ActiveChannelsCount++
-		}
-	}
+	overview.ActiveChannelsCount = model.ActiveSessionCount(overview.TopologySessions)
 	return overview
 }
 
@@ -147,6 +143,12 @@ func (s *Overview) GetOverviewData() (*model.OverviewData, error) {
 
 // GetSummary 获取系统汇总指标。
 func (s *Overview) GetSummary() model.SystemSummaryDTO {
+	summary, _ := s.SummaryWithSessions()
+	return summary
+}
+
+// SummaryWithSessions 同时返回用于计算活跃数的会话，避免调用方再次扫描宿主任务。
+func (s *Overview) SummaryWithSessions() (model.SystemSummaryDTO, []model.ActiveSessionNodeState) {
 	reqCount, tokenCount := s.State.cachedSummaryStats(s.Activity)
 	overview := s.gatewayOverview()
 	relayStatus := s.Relay.CurrentStatus()
@@ -164,5 +166,5 @@ func (s *Overview) GetSummary() model.SystemSummaryDTO {
 		ActiveReqs:              overview.ActiveChannelsCount,
 		AvgLatency:              overview.AvgLatencyText,
 		Strategy:                overview.RoutingStrategyName,
-	}
+	}, overview.TopologySessions
 }

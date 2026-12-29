@@ -1,6 +1,9 @@
 package model
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // SessionFlowPhase 表示在途请求的状态机阶段
 type SessionFlowPhase string
@@ -89,6 +92,29 @@ func (s ActiveSessionNodeState) ToSessionItem() SessionItem {
 		IsSubagent:           s.IsSubagent,
 		HostDetail:           &account,
 	}
+}
+
+// ActiveSessionCount 总览和托盘浮窗都展示宿主接力的本地步骤，退场节点仅用于动画。
+func ActiveSessionCount(rows []ActiveSessionNodeState) int {
+	count := 0
+	for i := range rows {
+		if !rows[i].IsRetiring {
+			count++
+		}
+	}
+	return count
+}
+
+// TrayTitleSessionCount 菜单栏保留后台任务，跳过短暂的本地工具和步骤。
+func TrayTitleSessionCount(rows []ActiveSessionNodeState) int {
+	count := 0
+	for i := range rows {
+		row := &rows[i]
+		if !row.IsRetiring && row.ActionKind != "local_tool" && !strings.HasPrefix(row.RequestID, "local_step_") {
+			count++
+		}
+	}
+	return count
 }
 
 // IsLocalExecutionActionKind 标记本地工具与后台任务。此类活动显示在拓扑中，不代表官方请求仍在途。

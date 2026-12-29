@@ -31,15 +31,19 @@ type dispatchItem struct {
 }
 
 func (v *trayView) applySessions(rows []model.ActiveSessionNodeState) {
-	count := 0
+	v.active.Set(model.ActiveSessionCount(rows))
+	v.updateDispatchRows(rows)
+}
+
+func (v *trayView) updateDispatchRows(rows []model.ActiveSessionNodeState) {
+	if v.menu {
+		return
+	}
 	live := make([]dispatchItem, 0, len(rows))
 	started := make(map[string]int64, len(rows))
 	now := time.Now().UnixMilli()
 	for _, row := range rows {
-		if !row.IsRetiring {
-			count++
-		}
-		if v.menu || row.RequestID == "" {
+		if row.RequestID == "" {
 			continue
 		}
 		at := cmp.Or(v.startedAt[row.RequestID], now-int64(max(0, row.ElapsedSeconds))*1000)
@@ -74,11 +78,8 @@ func (v *trayView) applySessions(rows []model.ActiveSessionNodeState) {
 		}
 		live = append(live, item)
 	}
-	v.active.Set(count)
-	if !v.menu {
-		v.startedAt = started
-		v.sessions.Set(live)
-	}
+	v.startedAt = started
+	v.sessions.Set(live)
 }
 
 func observed[T int | int64 | float64](n *T) T {

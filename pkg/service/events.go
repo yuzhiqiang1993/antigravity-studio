@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -83,7 +82,7 @@ func (eb *EventBus) notifyTrayListeners() {
 	}
 }
 
-// EmitActiveSessions 仅在网关在途会话数量变化时刷新托盘，避免 TPS 和时延更新触发重算。
+// EmitActiveSessions 仅在菜单栏计数变化时刷新托盘，避免 TPS 和时延更新触发重算。
 func (eb *EventBus) EmitActiveSessions(sessions []model.ActiveSessionNodeState) {
 	eb.notifyDesktop(func(sub *DesktopEvents) {
 		if sub.Sessions != nil {
@@ -91,13 +90,7 @@ func (eb *EventBus) EmitActiveSessions(sessions []model.ActiveSessionNodeState) 
 		}
 	})
 	eb.changed("active_sessions_event")
-	var inFlight int64
-	for i := range sessions {
-		sess := &sessions[i]
-		if !sess.IsRetiring && sess.ActionKind != "local_tool" && !strings.HasPrefix(sess.RequestID, "local_step_") {
-			inFlight++
-		}
-	}
+	inFlight := int64(model.TrayTitleSessionCount(sessions))
 	if eb != nil && eb.lastTrayInFlight.Swap(inFlight) != inFlight {
 		eb.notifyTrayListeners()
 	}

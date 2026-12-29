@@ -143,16 +143,12 @@ func (v *trayView) loadSummary() {
 	var d trayData
 	var active []model.ActiveSessionNodeState
 	version := v.sessionVersion
-	proxy := v.ctrl.deps.ProxyServer
 	v.Load("summary", func() error {
 		cfg := v.Svc.GetConfig()
 		d.relay, d.revision, d.lightweight = cfg.AccountPoolRelayConfig, cfg.ConfigRevision, cfg.LightweightMode
 		d.windowShortcut, d.trayShortcut = cfg.GlobalShowWindowShortcut, cfg.GlobalToggleTrayShortcut
-		d.SystemSummaryDTO = v.Svc.GetSummary()
+		d.SystemSummaryDTO, active = service.DesktopTraySummary(v.Svc)
 		d.loaded = true
-		if proxy != nil && proxy.GetInFlightRegistry() != nil {
-			active = proxy.GetInFlightRegistry().GetActiveSessions()
-		}
 		if !v.menu {
 			d.accounts, d.quotas, d.emails = v.Svc.GetAccounts(), v.Svc.GetQuotas(), v.Svc.GetHostActiveEmails()
 			if d.relay.Enabled {
@@ -164,15 +160,14 @@ func (v *trayView) loadSummary() {
 		if d.revision < v.data.Peek().revision {
 			return
 		}
-		v.data.Set(&d)
 		// 较晚抵达的摘要不覆盖已经收到的流式会话事件。
 		if version == v.sessionVersion {
-			if proxy != nil && proxy.GetInFlightRegistry() != nil {
-				v.applySessions(active)
-			} else {
-				v.active.Set(d.ActiveReqs)
-			}
+			v.active.Set(d.ActiveReqs)
+			v.updateDispatchRows(active)
+		} else {
+			d.ActiveReqs = v.active.Peek()
 		}
+		v.data.Set(&d)
 	})
 }
 

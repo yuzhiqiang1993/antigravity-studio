@@ -2,6 +2,7 @@ package tray
 
 import (
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -240,6 +242,94 @@ func TestNativeTrayMenuCommits(t *testing.T) {
 			t.Fatal("关闭调度未生效或覆盖轻量偏好", tt.Texts())
 		}
 	})
+}
+
+func TestTraySummaryUsesOneSessionSnapshot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		paths := store.NewAppDataPaths(t.TempDir())
+		cfg, err := store.NewConfigStore(paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		accounts, err := store.NewAccountStore(paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		logs, err := store.NewActivityStore(paths, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer logs.Close()
+		server := proxy.NewServer(cfg, accounts, logs, nil, nil, nil)
+		reg := server.GetInFlightRegistry()
+		defer reg.Close()
+		bus := service.NewEventBus()
+		svc := service.NewStudioServiceWithDependencies(cfg, accounts, logs, nil, server, service.StudioServiceDependencies{Paths: paths, EventBus: bus})
+		defer service.CloseStudioService(svc)
+		ctrl := &Controller{deps: Deps{StudioService: svc, ProxyServer: server, ConfigStore: cfg, EventBus: bus}}
+
+		var reads atomic.Int32
+		reg.SetExternalSessionsProvider(func(time.Time, []model.ActiveSessionNodeState) []model.ActiveSessionNodeState {
+			if reads.Add(1) == 1 {
+				return []model.ActiveSessionNodeState{{RequestID: "local_bg_a", ActionKind: "background_task"}}
+			}
+			return nil
+		})
+		var panel *trayView
+		tt := ui.NewTester(func() {
+			panel = newTrayView(ctrl, kit.NewPage(svc, bus, "zh-CN", true, nil), false)
+			panel.mount()
+		}, trayFlyoutWidth, trayFlyoutHeight)
+		defer tt.Close()
+		settle := func() {
+			for range 4 {
+				synctest.Wait()
+				tt.Frame()
+			}
+		}
+		settle()
+		if n, d := reads.Load(), panel.data.Peek(); n != 1 || !d.loaded || d.ActiveReqs != 1 || panel.active.Peek() != 1 {
+			t.Fatalf("读取 %d 次，摘要 %d，浮窗 %d", n, d.ActiveReqs, panel.active.Peek())
+		}
+		if rows := panel.sessions.Peek(); len(rows) != 1 || rows[0].id != "local_bg_a" {
+			t.Fatal("浮窗没有展示摘要对应的会话")
+		}
+
+		// 刷新进行中收到更新的会话广播，旧快照晚到时不能把计数清零。
+		release := make(chan struct{})
+		reg.SetExternalSessionsProvider(func(time.Time, []model.ActiveSessionNodeState) []model.ActiveSessionNodeState {
+			<-release
+			return nil
+		})
+		panel.loadSummary()
+		synctest.Wait()
+		bus.EmitActiveSessions([]model.ActiveSessionNodeState{{RequestID: "a"}, {RequestID: "b"}, {IsRetiring: true}})
+		tt.Frame()
+		close(release)
+		settle()
+		if panel.active.Peek() != 2 || panel.data.Peek().ActiveReqs != 2 || len(panel.sessions.Peek()) != 2 {
+			t.Fatal("旧摘要覆盖了较新的会话广播")
+		}
+	})
+}
+
+func TestTrayTitleSkipsLocalStepsButKeepsBackgroundTasks(t *testing.T) {
+	server := proxy.NewServer(nil, nil, nil, nil, nil, nil)
+	reg := server.GetInFlightRegistry()
+	defer reg.Close()
+	rows := []model.ActiveSessionNodeState{
+		{RequestID: "local_step_a_1", ActionKind: "thinking"},
+		{RequestID: "tool", ActionKind: "local_tool"},
+		{RequestID: "local_bg_b", ActionKind: "background_task"},
+		{RequestID: "done", IsRetiring: true},
+	}
+	reg.SetExternalSessionsProvider(func(time.Time, []model.ActiveSessionNodeState) []model.ActiveSessionNodeState {
+		return rows
+	})
+	snap := collectTraySnapshotWithMetrics(nil, nil, server, nil, nil, nil)
+	if snap.InFlightCount != 1 || model.ActiveSessionCount(rows) != 3 {
+		t.Fatal("菜单栏只计后台任务，浮窗还应包括两条本地步骤")
+	}
 }
 
 func TestNativeTrayMotionAndLiveRow(t *testing.T) {

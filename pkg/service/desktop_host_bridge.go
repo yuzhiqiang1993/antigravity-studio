@@ -125,6 +125,11 @@ func DesktopOpenPasswordProfile(s *StudioService, ctx context.Context, e Passwor
 	return s.browserManager().OpenPasswordProfile(ctx, e.Email, e.AccountID, e.Profile, expected)
 }
 
+// DesktopTraySummary 为托盘提供同一次读取的摘要和明细，不扩展对外的摘要字段。
+func DesktopTraySummary(s *StudioService) (model.SystemSummaryDTO, []model.ActiveSessionNodeState) {
+	return s.overview().SummaryWithSessions()
+}
+
 // DesktopPoolQuota 与宿主 HUD 共享本地快照汇总规则，避免把凭据传给界面判定。
 func DesktopPoolQuota(s *StudioService) *model.ComposerHUDPoolQuota {
 	if s == nil || s.accountStore == nil || s.configStore == nil {
