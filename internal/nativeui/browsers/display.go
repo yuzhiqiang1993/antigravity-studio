@@ -3,18 +3,16 @@ package browsers
 import (
 	"cmp"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-var secretPattern = regexp.MustCompile(`(?i)(://[^/\s]*@|\b(?:authorization|bearer|cookie|password|passwd|secret|(?:api[_-]?)?key|(?:access[_-]?|refresh[_-]?)?token|code)[\s:=]+|[?&#](?:auth|signature|sig)=)`)
-
-func sensitive(text string) bool { return secretPattern.MatchString(text) }
+func sensitive(text string) bool { return kit.ContainsCredential(text) }
 
 func (b *screen) visible(text, fallback string) string {
 	if b.Private || sensitive(text) {

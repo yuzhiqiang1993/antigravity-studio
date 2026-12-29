@@ -220,9 +220,9 @@ func (b *vaultView) vaultFilterChips() {
 		if len(statuses) == 0 && cooling == 0 {
 			return
 		}
-		chip := func(key, label, icon, tip string, tone s.Color) {
+		chip := func(key string, label func() string, icon, tip string, tone s.Color) {
 			active := func() bool { return b.filter.Get() == key }
-			btn := ui.ButtonBase().Label(cmp.Or(tip, label)).Checked(active).OnClick(func() {
+			btn := ui.ButtonBase().Label(cmp.Or(tip, label())).Checked(active).OnClick(func() {
 				if key != "" && b.filter.Peek() == key {
 					b.filter.Set("")
 					return
@@ -244,16 +244,20 @@ func (b *vaultView) vaultFilterChips() {
 			})
 		}
 		ui.Row().Style(s.Align(s.Center), s.Gap(5), s.Wrap(true)).Children(func() {
-			chip("", b.T("commonAll"), "", "", s.Palette.Accent)
+			allLabel := b.T("commonAll")
+			chip("", func() string { return allLabel }, "", "", s.Palette.Accent)
 			if cooling > 0 {
-				chip(vaultFilterCooling, strconv.Itoa(cooling), "clock", b.T("vaultCooling"), warn)
+				coolLabel := strconv.Itoa(cooling)
+				chip(vaultFilterCooling, func() string { return coolLabel }, "clock", b.T("vaultCooling"), warn)
 			}
 			for _, name := range statuses[:min(3, len(statuses))] {
-				display := name
-				if b.mask.Get() {
-					display = kit.MaskEmails(name)
-				}
-				chip("status:"+norm(name), display, "", "", s.Palette.Accent)
+				statusName := name
+				chip("status:"+norm(statusName), func() string {
+					if b.mask.Get() {
+						return kit.MaskEmails(statusName)
+					}
+					return statusName
+				}, "", "", s.Palette.Accent)
 			}
 		})
 	})

@@ -28,7 +28,7 @@ func pair(body func()) {
 
 // 普通连接配置始终可读，误填在配置里的凭据仍需保护。
 func (e *providerEditor) containsCredential(raw string) bool {
-	return privateText.MatchString(raw) || containsKey(raw, e.apiKey.Get())
+	return kit.ContainsCredential(raw) || containsKey(raw, e.apiKey.Get())
 }
 
 func (e *providerEditor) input(label, hint string, value *ui.Signal[string], textField bool) {

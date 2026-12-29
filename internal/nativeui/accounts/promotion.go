@@ -225,12 +225,17 @@ func (v *page) trackPromotion() {
 			}
 		}
 	}
-	ui.Effect(func() {
+	var trackRev uint64
+	ui.Watch(func() uint64 {
 		v.data.Get()
 		v.tab.Get()
 		v.active.Get()
 		v.gridHovered.Get()
-		if hidden.Get() {
+		hidden.Get()
+		trackRev++
+		return trackRev
+	}, func(_, _ uint64) {
+		if hidden.Peek() {
 			stopTimer()
 			v.gridHovered.Set(false)
 			return
@@ -306,10 +311,20 @@ func (v *page) coalesceOrder() {
 		}
 		v.ordered.Set(items)
 	}
-	ui.Effect(func() {
-		items := v.visible.Get()
-		key := v.orderKey()
-		frozen := v.gridHovered.Get()
+	var orderRev uint64
+	ui.Watch(func() uint64 {
+		v.visible.Get()
+		v.orderKey()
+		v.gridHovered.Get()
+		orderRev++
+		return orderRev
+	}, func(_, _ uint64) {
+		items := v.visible.Peek()
+		key := orderContext{
+			tab: v.tab.Peek(), query: v.query.Peek(), tag: v.tag.Peek(), group: v.group.Peek(),
+			by: v.by.Peek(), untagged: v.untagged.Peek(), desc: v.desc.Peek(),
+		}
+		frozen := v.gridHovered.Peek()
 		reduced := ctx.Preferences().ReduceMotion
 		if len(items) == 0 {
 			v.gridHovered.Set(false)

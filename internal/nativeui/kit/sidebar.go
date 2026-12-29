@@ -114,7 +114,10 @@ func (p *Page) accountPinButton() {
 		if pinned {
 			key = "vaultUnpinSidebar"
 		}
-		DialogQuietButton(p.T(key), "pin", func() { p.SetSidebarPinned(AccountManager, !pinned) }).
-			Style(s.FontSize(12), s.When(pinned, s.TextColor(TitleColor), s.Background(s.Palette.Accent.Alpha(.09))))
+		btn := DialogQuietButton(p.T(key), "pin", func() { p.SetSidebarPinned(AccountManager, !pinned) }).
+			Style(s.FontSize(12))
+		if pinned {
+			btn.Style(s.TextColor(TitleColor), s.Background(s.Palette.Accent.Alpha(.09)))
+		}
 	})
 }

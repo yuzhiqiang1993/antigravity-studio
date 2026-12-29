@@ -31,13 +31,13 @@ func (c *Controller) currentMenuFlyout() *mygo.Window {
 	return mf
 }
 
-// HasVisibleFlyout 返回当前是否存在处于显示状态的托盘浮窗或右键菜单。
+// HasVisibleFlyout 通过原子可见性标志无锁判断当前是否存在处于显示状态的托盘浮窗或右键菜单，
+// 避免后台 memoryTrimmer 等协程跨线程调用 GUI Window.IsVisible()。
 func (c *Controller) HasVisibleFlyout() bool {
-	c.flyoutMu.Lock()
-	f, mf := c.flyout, c.menuFlyout
-	c.flyoutMu.Unlock()
-	return (f != nil && !f.IsDestroyed() && f.IsVisible()) ||
-		(mf != nil && !mf.IsDestroyed() && mf.IsVisible())
+	if c == nil {
+		return false
+	}
+	return c.flyoutVisible.Load() || c.menuFlyoutVisible.Load()
 }
 
 func (c *Controller) cancelFlyoutIdleTimer() {
@@ -91,7 +91,11 @@ func (c *Controller) ensureFlyout(menu bool) *mygo.Window {
 
 func (c *Controller) bindFlyout(f *mygo.Window, menu bool) {
 	setVisible := func(show bool) {
-		if !menu && c.flyoutVisible.Swap(show) != show && c.deps.OnFlyoutVisibilityChanged != nil {
+		if menu {
+			c.menuFlyoutVisible.Store(show)
+			return
+		}
+		if c.flyoutVisible.Swap(show) != show && c.deps.OnFlyoutVisibilityChanged != nil {
 			c.deps.OnFlyoutVisibilityChanged(show)
 		}
 	}
@@ -121,6 +125,7 @@ func (c *Controller) stopping() bool {
 
 // HideFlyout 收起面板，状态广播由 OnHide 统一触发。
 func (c *Controller) HideFlyout() {
+	c.flyoutVisible.Store(false)
 	if f := c.currentFlyout(); f != nil && !f.IsDestroyed() {
 		f.Hide()
 	}
@@ -129,6 +134,7 @@ func (c *Controller) HideFlyout() {
 
 // HideMenuFlyout 同时取消正在创建或等待主线程显示的菜单。
 func (c *Controller) HideMenuFlyout() {
+	c.menuFlyoutVisible.Store(false)
 	c.flyoutMu.Lock()
 	c.pendingMenuShow = false
 	mf := c.menuFlyout
@@ -229,6 +235,7 @@ func (c *Controller) releaseIdleFlyout(seq uint64) {
 		targetMain.Destroy()
 	}
 	if targetMenu != nil {
+		c.menuFlyoutVisible.Store(false)
 		targetMenu.Destroy()
 	}
 	if c.deps.OnIdleFlyoutReleased != nil {

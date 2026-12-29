@@ -310,8 +310,7 @@ func (v *screen) officialStatus(d *snapshot) {
 		ui.Row().Style(line, s.MinWidth(148), s.Grow(1)).Children(func() {
 			mark := dot(color, 8)
 			if loading {
-				curve := ui.CubicBezier(.42, 0, .58, 1)
-				mark.Style(ui.LiveOpacity(ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: 1100 * time.Millisecond, Value: .45, Ease: curve}, {At: 2200 * time.Millisecond, Value: 1, Ease: curve}}, ui.KeyframeOptions{Repeat: ui.RepeatForever})))
+				mark.Style(kit.PulseOpacity(.45, 1100*time.Millisecond, ui.CubicBezier(.42, 0, .58, 1)))
 			}
 			text := ui.Text(msg).Style(s.FontSize(13), s.FontWeight(s.Medium), s.SingleLine(true), s.When(color == s.Palette.Danger, s.TextColor(color))).Tooltip(msg)
 			if !loading && failure != "" {

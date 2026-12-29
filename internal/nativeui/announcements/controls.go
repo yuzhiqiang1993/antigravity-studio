@@ -58,10 +58,10 @@ func unreadDot(p *kit.Page, size int) ui.Element {
 
 func refreshIcon(size int, loading func() bool) {
 	ui.DynamicOn(loading, func(spinning bool) {
-		icon := kit.Icon("refresh-cw", size)
 		if spinning {
-			spin := ui.Loop(time.Second, ui.Linear)
-			icon.Style(ui.LivePose(func() s.Transform { return s.Transform{Rotate: 360 * spin.Get()} }))
+			kit.SpinIcon("refresh-cw", size)
+			return
 		}
+		kit.Icon("refresh-cw", size)
 	})
 }

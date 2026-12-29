@@ -5,6 +5,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 )
 
 var (
@@ -40,14 +41,10 @@ func pop(value func() string, scale float32) s.Attr {
 	return ui.LivePose(ui.AnimatedPose{Scale: x})
 }
 
-func spin() s.Attr {
-	angle := ui.Keyframes([]ui.Keyframe{{Value: 0}, {At: time.Second, Value: 360, Ease: ui.Linear}}, ui.KeyframeOptions{Repeat: ui.RepeatForever})
-	return ui.LivePose(ui.AnimatedPose{Rotate: angle})
-}
+func spin() s.Attr { return kit.SpinAttr() }
 
 func pulse(low float32, half time.Duration, ease ui.Easing) s.Attr {
-	alpha := ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: half, Value: low, Ease: ease}, {At: 2 * half, Value: 1, Ease: ease}}, ui.KeyframeOptions{Repeat: ui.RepeatForever})
-	return ui.LiveOpacity(alpha)
+	return kit.PulseOpacity(low, half, ease)
 }
 
 func progressTrack(color s.Color, bottom bool) {

@@ -144,9 +144,8 @@ func (g *gallery) actions() {
 	})
 	outline("list-checks", g.T("hostThemeBatchBtn"), func() { g.batch.Set(true) }).Disabled(g.busy).Style(s.Height(30))
 	ui.Show(func() bool { return g.loading.Get() || g.fetching.Get() }, func() {
-		spin := ui.Loop(time.Second, ui.Linear)
 		ui.Box().Style(s.Width(30), s.Height(30), s.Align(s.Center), s.Justify(s.Center)).Tooltip(g.T("hostThemeRefreshingNotice")).Children(func() {
-			kit.Icon("refresh-cw", 14).Style(ui.LivePose(func() s.Transform { return s.Transform{Rotate: 360 * spin.Get()} }))
+			kit.SpinIcon("refresh-cw", 14)
 		})
 	}, func() {
 		kit.IconButton("refresh-cw", g.T("commonRefresh"), func() { g.refresh(true) }).Tooltip(g.T("hostThemeRefreshTooltip")).Disabled(g.busy).Style(s.Size(30))

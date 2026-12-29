@@ -18,8 +18,19 @@ func Spinner() ui.Element { return ui.Spinner().Hidden(ui.Current().WindowHidden
 func Panel(body func())   { ui.Column().Style(PanelStyle).Children(body) }
 func Toolbar(body func()) { ui.Row().Style(ToolbarStyle).Children(body) }
 func Spacer()             { ui.Box().Style(s.Grow(1)) }
+func Divider() {
+	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border.Alpha(.5)))
+}
 func Heading(text string) { ui.Text(text).Style(HeadingStyle) }
 func Muted(text string)   { ui.Text(text).Style(MutedStyle) }
+
+// StatusBadge 渲染标准圆角语义状态徽章（浅底+淡框+前景色）。
+func StatusBadge(text string, tone s.Color) ui.Element {
+	return ui.Text(text).Style(
+		s.FontSize(11), s.FontWeight(s.Semibold), s.SingleLine(true),
+		s.Padding(2, 8), s.Radius(99), s.BorderWidth(1), StatusTone(tone),
+	)
+}
 func Empty(title, detail string) {
 	ui.Column().Style(s.Width(s.Fill), s.Padding(36, 16), s.Align(s.Center), s.Gap(8)).Children(func() {
 		Heading(title)

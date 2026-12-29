@@ -179,7 +179,7 @@ func (v *screen) checkNotice() {
 }
 
 func (v *screen) safeMessage(message string) string {
-	if v.Private || sensitive.MatchString(message) {
+	if v.Private || kit.ContainsCredential(message) {
 		message = ""
 	}
 	message = errorURL.ReplaceAllString(message, "…")

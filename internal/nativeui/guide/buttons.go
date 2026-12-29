@@ -114,10 +114,7 @@ func smallAction(label string) ui.Element {
 	return action(mutedLinkButton(), nil).Label(label).Children(func() { ui.Text(label).Style(s.NoWrap(true)) })
 }
 
-func spinner(size int) {
-	progress := ui.Loop(time.Second, ui.Linear)
-	kit.Icon("loader-circle", size).Style(s.Rotate(func() float32 { return progress.Get() * 360 }))
-}
+func spinner(size int) { kit.SpinIcon("loader-circle", size) }
 
 func skillBox(box *ui.Signal[bool], name string) ui.Element {
 	return kit.Checkbox(box, name).DimDisabled(false).Style(s.FontWeight(s.Medium), s.Disabled(s.Opacity(.45)))

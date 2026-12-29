@@ -62,7 +62,8 @@ type Controller struct {
 	menuFlyoutSeq   uint64
 	pendingMenuShow bool
 
-	flyoutVisible atomic.Bool
+	flyoutVisible     atomic.Bool
+	menuFlyoutVisible atomic.Bool
 
 	traySurface
 	unsubEventBus   func()
@@ -257,6 +258,8 @@ func (c *Controller) runLoop() {
 // Close 幂等注销监听并停止后台防抖协程（注意不要在此处调用 tray.Destroy）。
 func (c *Controller) Close() {
 	c.closeOnce.Do(func() {
+		c.flyoutVisible.Store(false)
+		c.menuFlyoutVisible.Store(false)
 		c.cancel()
 		c.cancelFlyoutIdleTimer()
 		c.stopSurface()

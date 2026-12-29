@@ -570,10 +570,11 @@ func TestLiveDurationSmoothClock(t *testing.T) {
 	if !tt.HasExactText("1.20s") {
 		t.Fatalf("应按精确 StartedAtMs 显示初始耗时 1.20s，当前文本: %v", tt.Texts())
 	}
-	tt.Advance(120 * time.Millisecond)
-	want := shortTime(d.now().UnixMilli() - startedAt)
-	if want == "1.20s" || !tt.HasExactText(want) {
-		t.Fatalf("本地高频时钟推进后应显示精确耗时 %s，当前文本: %v", want, tt.Texts())
+	tt.Advance(100 * time.Millisecond)
+	ticked := d.clock.Peek()
+	want := shortTime(ticked - startedAt)
+	if ticked <= startedAt+1200 || want == "1.20s" || !tt.HasExactText(want) {
+		t.Fatalf("本地高频时钟推进后应显示最新耗时 %s（clock=%d），当前文本: %v", want, ticked-startedAt, tt.Texts())
 	}
 	tt.SetWindowHidden(true)
 	tt.Advance(200 * time.Millisecond)

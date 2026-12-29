@@ -45,10 +45,7 @@ func action(icon, label string, click func()) ui.Element {
 	})
 }
 
-func spinner(size int) {
-	spin := ui.Loop(time.Second, ui.Linear)
-	kit.Icon("loader-circle", size).Style(ui.LivePose(func() s.Transform { return s.Transform{Rotate: 360 * spin.Get()} }))
-}
+func spinner(size int) { kit.SpinIcon("loader-circle", size) }
 
 func dot(color s.Color, size int) ui.Element {
 	return ui.Box().Style(s.NoShrink(true), s.Width(size), s.Height(size), s.Radius(99), s.Background(color))
@@ -61,7 +58,7 @@ func emptyPanel(body func()) {
 }
 
 func (v *screen) skeleton() {
-	progress := ui.Loop(1200*time.Millisecond, ui.Linear)
+	progress := kit.VisibilityLoop(1200*time.Millisecond, ui.Linear)
 	ui.GridView([]int{1, 2, 3, 4, 5, 6}, func(i int) int { return i }, func(_ int, row ui.ListRow) {
 		row.Element().Style(s.Padding(0))
 		ui.Row().Style(kit.PanelStyle, s.Height(172), s.Padding(0, 20), s.Gap(16), s.Align(s.Center), s.Overflow(s.Clip)).Children(func() {

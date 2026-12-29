@@ -42,8 +42,7 @@ var (
 func actionIcon(icon ui.Element) { icon.Style(actionMotion) }
 
 func spinningRefresh(size int) {
-	spin := ui.Loop(time.Second, ui.Linear)
-	kit.Icon("refresh-cw", size).Style(s.TextColor(s.Palette.Accent), ui.LivePose(func() s.Transform { return s.Transform{Rotate: 360 * spin.Get()} }))
+	kit.SpinIcon("refresh-cw", size, s.TextColor(s.Palette.Accent))
 }
 
 func divider(height int) {

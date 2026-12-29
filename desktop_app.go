@@ -40,6 +40,7 @@ type desktopApp struct {
 
 	recordCh chan model.ActivityLog
 	recordWg sync.WaitGroup
+	bgWg     sync.WaitGroup
 
 	startInBackground bool
 	isLightweight     atomic.Bool
@@ -54,8 +55,9 @@ type desktopApp struct {
 	trayCtrlPtr   atomic.Pointer[tray.Controller]
 	hotkeys       *globalShortcutManager
 
-	mainWinCreateMu  sync.Mutex
-	quitWatchdogOnce sync.Once
+	mainWinCreateMu    sync.Mutex
+	mainThreadStopOnce sync.Once
+	quitWatchdogOnce   sync.Once
 }
 
 func newDesktopApp(paths *store.AppDataPaths) (*desktopApp, error) {
@@ -195,11 +197,11 @@ func (a *desktopApp) startBackgroundServices() {
 			log.Printf("⚠️ 本地 AI 控制面启动失败: %v", err)
 		} else if a.studioService != nil {
 			svc := a.studioService
-			go func() {
+			a.bgWg.Go(func() {
 				if _, err := svc.SyncOutdatedLocalControlAssets(); err != nil {
 					log.Printf("⚠️ 自动更新本机 AI 资源失败: %v", err)
 				}
-			}()
+			})
 		}
 	}
 	a.syncSessionBroadcaster()
@@ -254,6 +256,7 @@ func (a *desktopApp) bindDesktopHooks() {
 	applyNativeThemeMode(a.configStore.Get().ThemeMode)
 
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+		a.stopMainThreadServices()
 		a.armQuitWatchdog()
 	})
 	mygo.App.OnWindowAllClosed(func() {
@@ -335,15 +338,23 @@ func (a *desktopApp) startGlobalShortcuts() {
 	a.hotkeys.Start(cfg.GlobalShowWindowShortcut, cfg.GlobalToggleTrayShortcut, model.NormalizeStudioLanguage(cfg.Language))
 }
 
+// stopMainThreadServices 在主事件循环仍存活时提前停止依赖主线程排空的快捷键与托盘控制器，
+// 避免 mygo.App.Run 退出后在 Close 中等待 RunOnMain 死锁触发 Watchdog 强杀。
+func (a *desktopApp) stopMainThreadServices() {
+	a.mainThreadStopOnce.Do(func() {
+		if a.hotkeys != nil {
+			a.hotkeys.Close()
+		}
+		if tc := a.trayCtrlPtr.Load(); tc != nil {
+			tc.Close()
+		}
+	})
+}
+
 func (a *desktopApp) Close() {
-	if a.hotkeys != nil {
-		a.hotkeys.Close()
-	}
+	a.stopMainThreadServices()
 	if a.trimCancel != nil {
 		a.trimCancel()
-	}
-	if tc := a.trayCtrlPtr.Load(); tc != nil {
-		tc.Close()
 	}
 	if a.sessionBroadcaster != nil {
 		a.sessionBroadcaster.Stop()
@@ -362,6 +373,7 @@ func (a *desktopApp) Close() {
 	if a.studioService != nil {
 		service.CloseStudioService(a.studioService)
 	}
+	a.bgWg.Wait()
 	if a.activityStore != nil {
 		_ = a.activityStore.Close()
 	}

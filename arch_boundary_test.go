@@ -27,7 +27,7 @@ var allowedImports = map[string][]string{
 	"internal/nativeui/customize":     {"internal/nativeui/kit", "pkg/model", "pkg/service", "pkg/store"},
 	"internal/nativeui/experiments":   {"internal/nativeui/kit", "pkg/model"},
 	"internal/nativeui/guide":         {"internal/nativeui/kit", "pkg/model", "pkg/service"},
-	"internal/nativeui/kit":           {"internal/nativeui/locale", "pkg/model", "pkg/service", "pkg/store"},
+	"internal/nativeui/kit":           {"internal/nativeui/locale", "pkg/model", "pkg/redact", "pkg/service", "pkg/store"},
 	"internal/nativeui/locale":        {"pkg/model"},
 	"internal/nativeui/models":        {"internal/nativeui/kit", "pkg/model", "pkg/service"},
 	"internal/nativeui/network":       {"internal/nativeui/kit", "pkg/model", "pkg/service"},

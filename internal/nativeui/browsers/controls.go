@@ -136,12 +136,7 @@ func menuSurface(menu *ui.Menu) {
 	}
 }
 
-func spin(icon ui.Element) {
-	if motionAllowed() {
-		loop := ui.Loop(time.Second, ui.Linear)
-		icon.Style(ui.LivePose(func() s.Transform { return s.Transform{Rotate: 360 * loop.Get()} }))
-	}
-}
+func spin(icon ui.Element) { icon.Style(kit.SpinAttr()) }
 
 func (b *screen) submitAction(key string, face s.Attr, icon func()) ui.Element {
 	btn := action(b.T(key), face, nil)

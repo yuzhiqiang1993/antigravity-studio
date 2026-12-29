@@ -10,7 +10,7 @@ import (
 
 func refreshBar() {
 	ui.Box().Style(s.Width(s.Fill), s.Height(2), s.Radius(1), s.Overflow(s.Clip), s.Background(s.Palette.Accent.Alpha(.14)), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)), ui.Animate(&ui.Transition{Opacity: true, Animation: ui.Animation{Duration: 200 * time.Millisecond}})).Children(func() {
-		loop := ui.Loop(1100*time.Millisecond, standard)
+		loop := kit.VisibilityLoop(1100*time.Millisecond, standard)
 		ui.Box().Style(s.Width(s.Percent(100.0/3)), s.Height(s.Fill), s.When(func() bool { return ui.Current().Preferences().ReduceMotion }, s.Width(s.Fill)), ui.LivePose(func() s.Transform {
 			if ui.Current().Preferences().ReduceMotion {
 				return s.Transform{}
@@ -30,7 +30,7 @@ func shimmer(loop *ui.Animated, w s.Length, h int) {
 }
 
 func skeletonGrid() {
-	loop := ui.Loop(1200*time.Millisecond, ui.Linear)
+	loop := kit.VisibilityLoop(1200*time.Millisecond, ui.Linear)
 	ui.Box().Style(cardGrid).Children(func() {
 		for range 6 {
 			ui.Column().Style(cardStyle).Children(func() {
@@ -59,7 +59,7 @@ func skeletonGrid() {
 
 func (g *gallery) loadingPreview() {
 	c := g.openingCard
-	loop := ui.Loop(1200*time.Millisecond, ui.Linear)
+	loop := kit.VisibilityLoop(1200*time.Millisecond, ui.Linear)
 	back := func() { g.openSequence++; g.opening.Set(false) }
 	ui.Row().DragWindow().Style(headerStyle).Children(func() {
 		outline("arrow-left", g.T("themeWorkbenchBack"), back).Style(s.Height(32))

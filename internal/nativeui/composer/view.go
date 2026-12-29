@@ -2,9 +2,7 @@
 package composer
 
 import (
-	"errors"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -300,34 +298,22 @@ func scroll(body func()) ui.Element {
 	return ui.ScrollView().ScrollbarStyle(kit.DialogScrollbar).Style(s.Grow(1), s.MinHeight(0), s.Gap(12), s.Padding(0, 10, 8, 0)).Children(body)
 }
 
-func rule() { ui.Box().Style(s.Height(1), s.Background(s.Palette.Border.Alpha(.5)), s.Width(s.Fill)) }
+func rule() { kit.Divider() }
 
-// 外部错误中不透传鉴权头、代理凭据或密钥。
-var sensitive = regexp.MustCompile(`(?i)(?:bearer\s+|(?:access[_-]?token|refresh[_-]?token|api[_-]?key|password|authorization|csrf[_-]?token|secret|token)["']?\s*[:=]|--[\w-]*(?:key|token|password|secret|authorization)\s+|://[^/\s]+@|\b(?:sk-|ya29\.|AIza|1//)[A-Za-z0-9_-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)`)
+// 外部错误中不透传鉴权头、代理凭据或密钥（统一委托 pkg/redact）。
+type credentialMatcher struct{}
 
-func safeError(err error) error {
-	if err != nil && sensitive.MatchString(err.Error()) {
-		return errors.New("•••")
-	}
-	return err
-}
+func (credentialMatcher) MatchString(text string) bool { return kit.ContainsCredential(text) }
+
+var sensitive credentialMatcher
+
+func safeError(err error) error { return kit.SafeError(err, "•••") }
 
 func (c *controller) safeText(text string) string {
-	if sensitive.MatchString(text) {
+	if kit.ContainsCredential(text) {
 		return "•••"
 	}
 	return c.Mask(strings.TrimSpace(text))
 }
 
-func (c *controller) copyText(text, success string) {
-	kit.WriteClipboardThen(ui.Current(), text, func(err error) {
-		if c.Ctx.Err() != nil {
-			return
-		}
-		if err != nil {
-			c.Error(errors.New(c.T("commonCopyFailed")))
-			return
-		}
-		c.Toast(c.T(success))
-	})
-}
+func (c *controller) copyText(text, success string) { c.CopyText(text, success) }

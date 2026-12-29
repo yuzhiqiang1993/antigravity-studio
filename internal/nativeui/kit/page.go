@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/locale"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/redact"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -122,6 +123,27 @@ func (p *Page) ControlPrompt(id string) model.LocalControlPromptTemplate {
 	return service.DesktopControlPrompt(p.Lang, id)
 }
 
+// CopyText 统一向系统剪贴板写入文本并处理页面卸载取消、失败提示与成功通知。
+func (p *Page) CopyText(text, successKey string, done ...func()) {
+	WriteClipboardThen(ui.Current(), text, func(err error) {
+		if p.Ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			p.Error(errors.New(p.T("commonCopyFailed")))
+			return
+		}
+		if successKey != "" {
+			p.Toast(p.T(successKey))
+		}
+		for _, fn := range done {
+			if fn != nil {
+				fn()
+			}
+		}
+	})
+}
+
 // CopyControlPrompt 复制指定场景的通用 AI 配置提示词（不含本机路径或账号隐私数据）。
 func (p *Page) CopyControlPrompt(id string) {
 	tpl := p.ControlPrompt(id)
@@ -129,16 +151,7 @@ func (p *Page) CopyControlPrompt(id string) {
 		p.Error(errors.New(p.T("commonCopyEmpty")))
 		return
 	}
-	WriteClipboardThen(ui.Current(), tpl.Prompt, func(err error) {
-		if p.Ctx.Err() != nil {
-			return
-		}
-		if err != nil {
-			p.Toast(p.T("commonCopyFailed"))
-			return
-		}
-		p.Toast(p.T("welcomeAiPromptCopied"))
-	})
+	p.CopyText(tpl.Prompt, "welcomeAiPromptCopied")
 }
 
 // AIAssistButton 渲染轻量「AI 帮我配」图标按钮，点击复制对应场景的通用配置提示词。
@@ -155,21 +168,40 @@ func (p *Page) BrowserDetails(ctx context.Context) (model.BrowserEnvironmentSnap
 	return service.DesktopBrowserEnvironment(p.Svc, ctx, true)
 }
 
-var (
-	credentials = regexp.MustCompile(`(?i)(?:\b(?:bearer|basic)\s+[^\s"'\\,;]+|\b(?:sk-|AIza|ya29\.|1//|gh[pousr]_|eyJ[A-Za-z0-9_-]+\.)[a-z0-9_.+/=-]{6,}|[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@|-----BEGIN [A-Z ]*PRIVATE KEY-----)`)
-	assignment  = regexp.MustCompile(`(?i)\b(?:authorization|cookie|(?:access|refresh|auth|id)[_ -]?token|token|api[_ -]?key|key|auth|password|passwd|passphrase|(?:client[_ -]?)?secret|private[_ -]?key|credential|signature)[\\"'\s]*(?:[:=]|%3[dD])`)
-)
-
 // 非 JSON、截断体或日志自由文本中发现疑似凭据时，隐藏整段，避免泄露剩余片段。
 func SafeMessage(raw string) string {
-	if raw == "" {
-		return ""
-	}
-	if credentials.MatchString(raw) || assignment.MatchString(raw) {
-		return "[REDACTED]"
-	}
-	return strings.ReplaceAll(raw, "\x00", "")
+	return redact.SafeMessage(raw)
 }
+
+// SafeMessageWithFallback 命中疑似凭据时整段替换为 fallback（如 "•••" 或 ""）。
+func SafeMessageWithFallback(raw, fallback string) string {
+	return redact.SafeMessageWithFallback(raw, fallback)
+}
+
+// SafeError 当 err 包含疑似凭据时返回仅含 marker 的脱敏错误。
+func SafeError(err error, marker string) error {
+	return redact.SafeError(err, marker)
+}
+
+// ContainsCredential 判断文本是否包含疑似凭据、密钥、鉴权头或带用户信息的 URL。
+func ContainsCredential(raw string) bool { return redact.ContainsCredential(raw) }
+
+// IsSecretFieldName 判断 JSON/Header 字段名是否属于敏感凭据字段。
+func IsSecretFieldName(name string) bool { return redact.IsSecretFieldName(name) }
+
+// RedactText 将自由文本中的疑似凭据片段替换为 [REDACTED]。
+func RedactText(raw string) string { return redact.Text(raw) }
+
+// RedactTextWithMarker 将自由文本中的疑似凭据片段替换为指定标记。
+func RedactTextWithMarker(raw, marker string) string { return redact.TextWithMarker(raw, marker) }
+
+// PublicEndpoint 剥离 URL 中的用户信息、查询串和锚点，仅保留合法 scheme 的公开部分。
+func PublicEndpoint(raw string, keepPath bool, allowedSchemes ...string) string {
+	return redact.PublicEndpoint(raw, keepPath, allowedSchemes...)
+}
+
+// SanitizeInlineURLs 剥离文本中内嵌 URL 的敏感部分并替换剩余疑似凭据片段。
+func SanitizeInlineURLs(raw, marker string) string { return redact.SanitizeInlineURLs(raw, marker) }
 
 var email = regexp.MustCompile("(?i)[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\\.[a-z0-9-]+)*")
 

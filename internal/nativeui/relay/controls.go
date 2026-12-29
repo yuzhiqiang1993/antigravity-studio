@@ -83,8 +83,5 @@ func activeStyle() s.Attr {
 	return s.Of(s.Background(kit.Colors().Container.Alpha(.76)), s.TextColor(kit.TitleColor()), s.BorderColor(s.Palette.Accent.Alpha(.3)))
 }
 
-// 旧版 animate-spin 使用 1 秒线性循环。MyGo 在偏好减少动态或视图卸载时停止。
-func spinner(size int) ui.Element {
-	rotation := ui.Keyframes([]ui.Keyframe{{Value: 0}, {At: time.Second, Value: 360, Ease: ui.Linear}}, ui.KeyframeOptions{Repeat: ui.RepeatForever})
-	return kit.Icon("loader-circle", size).Style(ui.LivePose(ui.AnimatedPose{Rotate: rotation}))
-}
+// 旧版 animate-spin 使用 1 秒线性循环。窗口隐藏、偏好减少动态或视图卸载时停止。
+func spinner(size int) ui.Element { return kit.SpinIcon("loader-circle", size) }

@@ -241,7 +241,7 @@ func (d *dashboard) pathDialog(state *pathSettings, panel ui.Element) {
 	}, func() {
 		ui.Column().Style(kit.DialogCardStyle).Children(func() {
 			ui.Text(d.T("settingsHostPathFieldLabel")).Style(strong)
-			ui.TextInput(path).Password(func() bool { return d.Private || sensitive.MatchString(path.Get()) }).Placeholder(d.T("settingsHostPathStatusAuto")).OnSubmit(save).OnChange(validate).Label(d.T("settingsHostPathFieldLabel")).Disabled(busy)
+			ui.TextInput(path).Password(func() bool { return d.Private || isSensitive(path.Get()) }).Placeholder(d.T("settingsHostPathStatusAuto")).OnSubmit(save).OnChange(validate).Label(d.T("settingsHostPathFieldLabel")).Disabled(busy)
 			if state.detected != "" && !d.Private {
 				kit.Toolbar(func() {
 					ui.Text(d.display(state.detected)).Style(muted, s.Grow(1)).Tooltip(d.display(state.detected))
@@ -259,7 +259,7 @@ func (d *dashboard) pathDialog(state *pathSettings, panel ui.Element) {
 		if !cli {
 			ui.Column().Style(kit.DialogCardStyle).Children(func() {
 				ui.Text(d.T("settingsHostLaunchArgsLabel")).Style(strong)
-				ui.TextInput(args).Password(func() bool { return d.Private || sensitive.MatchString(args.Get()) }).Placeholder(d.T("settingsHostLaunchArgsPlaceholder")).OnSubmit(save).Label(d.T("settingsHostLaunchArgsLabel")).Disabled(busy)
+				ui.TextInput(args).Password(func() bool { return d.Private || isSensitive(args.Get()) }).Placeholder(d.T("settingsHostLaunchArgsPlaceholder")).OnSubmit(save).Label(d.T("settingsHostLaunchArgsLabel")).Disabled(busy)
 				kit.Muted(d.T("settingsHostLaunchArgsHelperDesc", "host", hostName(k)))
 				d.launchPreview(state, path, args)
 			})

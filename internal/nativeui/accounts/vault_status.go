@@ -172,94 +172,107 @@ func (b *vaultView) coolingDialog(e service.PasswordEntry) {
 	})
 }
 
-func (b *vaultView) tracking(e service.PasswordEntry) {
+var vaultQuietPill = s.Of(
+	s.MaxWidth(s.Fill), s.Height(22), s.Gap(4), s.Padding(0, 7), s.Radius(6), s.FontSize(11), s.FontWeight(s.Medium),
+	s.Cursor(s.CursorPointer), s.TextColor(s.Palette.TextMuted),
+	s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.45)), s.Background(s.Palette.Surface),
+	s.Hover(s.Background(s.Palette.Accent.Alpha(.08)), s.BorderColor(s.Palette.Accent.Alpha(.35)), s.TextColor(s.Palette.Accent)), feedback,
+)
+
+func (b *vaultView) renderStatusPill(e service.PasswordEntry, compact bool) {
+	hasStatus := e.Status != ""
+	btn := ui.ButtonBase().Label(b.actionLabel("vaultStatus", e.Email)).OnClick(func() { b.statusDialog(e) }).Disabled(b.busy)
+	if compact {
+		btn.Tooltip(b.T("vaultSetStatus"))
+		btn.Style(vaultQuietPill, s.Width(22), s.Padding(0), s.Justify(s.Center), s.NoShrink(true),
+			s.Opacity(0), s.GroupHover(s.Opacity(1)), s.When(btn.FocusVisible, s.Opacity(1))).
+			Children(func() { kit.Icon("plus", 11) })
+		return
+	}
+	btn.Style(vaultQuietPill)
+	if hasStatus {
+		btn.Style(kit.StatusTone(s.Palette.Accent))
+	} else {
+		btn.Style(s.Opacity(0), s.GroupHover(s.Opacity(1)), s.When(btn.FocusVisible, s.Opacity(1)))
+	}
+	btn.Children(func() {
+		if hasStatus {
+			dot(5, s.Palette.Accent)
+		} else {
+			kit.Icon("plus", 11)
+		}
+		ui.Text(func() string {
+			if !hasStatus {
+				return b.T("vaultSetStatus")
+			}
+			if b.mask.Get() {
+				return kit.MaskEmails(e.Status)
+			}
+			return e.Status
+		}).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1)).TooltipTruncated()
+	})
+}
+
+func (b *vaultView) renderCoolingPill(e service.PasswordEntry, compact bool) {
 	end := e.CoolingEnd()
-	hasStatus, hasCooling := e.Status != "", end > 0
-	quietPill := s.Of(
-		s.MaxWidth(s.Fill), s.Height(22), s.Gap(4), s.Padding(0, 7), s.Radius(6), s.FontSize(11), s.FontWeight(s.Medium),
-		s.Cursor(s.CursorPointer), s.TextColor(s.Palette.TextMuted),
-		s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.45)), s.Background(s.Palette.Surface),
-		s.Hover(s.Background(s.Palette.Accent.Alpha(.08)), s.BorderColor(s.Palette.Accent.Alpha(.35)), s.TextColor(s.Palette.Accent)), feedback,
-	)
-	renderStatus := func(compact bool) {
-		btn := ui.ButtonBase().Label(b.actionLabel("vaultStatus", e.Email)).OnClick(func() { b.statusDialog(e) }).Disabled(b.busy)
-		if compact {
-			btn.Tooltip(b.T("vaultSetStatus"))
-			btn.Style(quietPill, s.Width(22), s.Padding(0), s.Justify(s.Center), s.NoShrink(true),
-				s.Opacity(0), s.GroupHover(s.Opacity(1)), s.When(btn.FocusVisible, s.Opacity(1))).
-				Children(func() { kit.Icon("plus", 11) })
-			return
+	hasCooling := end > 0
+	coolText := func() string {
+		if !hasCooling {
+			return b.T("vaultCooling")
 		}
-		btn.Style(quietPill,
-			s.When(hasStatus, kit.StatusTone(s.Palette.Accent)),
-			s.When(!hasStatus, s.Opacity(0), s.GroupHover(s.Opacity(1)), s.When(btn.FocusVisible, s.Opacity(1))),
-		).Children(func() {
-			if hasStatus {
-				dot(5, s.Palette.Accent)
-			} else {
-				kit.Icon("plus", 11)
-			}
-			ui.Text(func() string {
-				if !hasStatus {
-					return b.T("vaultSetStatus")
-				}
-				if b.mask.Get() {
-					return kit.MaskEmails(e.Status)
-				}
-				return e.Status
-			}).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1)).TooltipTruncated()
-		})
+		now := b.seconds.Get()
+		if now >= end {
+			return b.T("vaultCoolingDone")
+		}
+		if now < e.CoolingStart {
+			return b.T("vaultCoolingPending")
+		}
+		return b.T("vaultCoolingLeft", "time", b.countdown(end-now))
 	}
-	renderCooling := func(compact bool) {
-		coolText := func() string {
-			if !hasCooling {
-				return b.T("vaultCooling")
-			}
-			now := b.seconds.Get()
-			if now >= end {
-				return b.T("vaultCoolingDone")
-			}
-			if now < e.CoolingStart {
-				return b.T("vaultCoolingPending")
-			}
-			return b.T("vaultCoolingLeft", "time", b.countdown(end-now))
+	btn := ui.ButtonBase().Label(b.actionLabel("vaultCooling", e.Email)).Tooltip(func() string {
+		if !hasCooling {
+			return coolText()
 		}
-		btn := ui.ButtonBase().Label(b.actionLabel("vaultCooling", e.Email)).Tooltip(func() string {
-			if !hasCooling {
-				return coolText()
-			}
-			return coolText() + " · " + b.T("vaultCoolingEnd", "time", time.Unix(end, 0).Format(coolingFormat))
-		}).OnClick(func() { b.coolingDialog(e) }).Disabled(b.busy)
-		if compact {
-			btn.Style(quietPill, s.Width(22), s.Padding(0), s.Justify(s.Center), s.NoShrink(true),
-				s.Opacity(0), s.GroupHover(s.Opacity(1)), s.When(btn.FocusVisible, s.Opacity(1))).
-				Children(func() { kit.Icon("clock", 11) })
-			return
-		}
-		btn.Style(quietPill,
-			s.When(func() bool { return hasCooling && b.seconds.Get() < end }, kit.StatusTone(warn)),
-			s.When(func() bool { return hasCooling && b.seconds.Get() >= end }, kit.StatusTone(good)),
-			s.When(!hasCooling, s.Opacity(0), s.GroupHover(s.Opacity(1)), s.When(btn.FocusVisible, s.Opacity(1))),
-		).Children(func() {
-			kit.Icon("clock", 11)
-			ui.Text(coolText).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-		})
+		return coolText() + " · " + b.T("vaultCoolingEnd", "time", time.Unix(end, 0).Format(coolingFormat))
+	}).OnClick(func() { b.coolingDialog(e) }).Disabled(b.busy)
+	if compact {
+		btn.Style(vaultQuietPill, s.Width(22), s.Padding(0), s.Justify(s.Center), s.NoShrink(true),
+			s.Opacity(0), s.GroupHover(s.Opacity(1)), s.When(btn.FocusVisible, s.Opacity(1))).
+			Children(func() { kit.Icon("clock", 11) })
+		return
 	}
+	btn.Style(vaultQuietPill)
+	if hasCooling {
+		btn.Style(
+			s.When(func() bool { return b.seconds.Get() < end }, kit.StatusTone(warn)),
+			s.When(func() bool { return b.seconds.Get() >= end }, kit.StatusTone(good)),
+		)
+	} else {
+		btn.Style(s.Opacity(0), s.GroupHover(s.Opacity(1)), s.When(btn.FocusVisible, s.Opacity(1)))
+	}
+	btn.Children(func() {
+		kit.Icon("clock", 11)
+		ui.Text(coolText).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+	})
+}
+
+func (b *vaultView) tracking(e service.PasswordEntry) {
+	hasStatus, hasCooling := e.Status != "", e.CoolingEnd() > 0
 	switch {
 	case hasStatus && hasCooling:
 		ui.Column().Style(s.MinWidth(0), s.Gap(4), s.Align(s.Start)).Children(func() {
-			renderStatus(false)
-			renderCooling(false)
+			b.renderStatusPill(e, false)
+			b.renderCoolingPill(e, false)
 		})
 	case hasStatus:
 		ui.Row().Style(s.MinWidth(0), s.Gap(4), s.Align(s.Center)).Children(func() {
-			renderStatus(false)
-			renderCooling(true)
+			b.renderStatusPill(e, false)
+			b.renderCoolingPill(e, true)
 		})
 	case hasCooling:
 		ui.Row().Style(s.MinWidth(0), s.Gap(4), s.Align(s.Center)).Children(func() {
-			renderCooling(false)
-			renderStatus(true)
+			b.renderCoolingPill(e, false)
+			b.renderStatusPill(e, true)
 		})
 	default:
 		ui.Row().Style(s.MinWidth(0), s.Gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
@@ -267,8 +280,8 @@ func (b *vaultView) tracking(e service.PasswordEntry) {
 				s.Position(s.Absolute), s.Left(2), s.Top(3), s.FontSize(12),
 				s.TextColor(s.Palette.TextMuted), s.Opacity(.48), s.GroupHover(s.Opacity(0)), feedback,
 			)
-			renderStatus(false)
-			renderCooling(true)
+			b.renderStatusPill(e, false)
+			b.renderCoolingPill(e, true)
 		})
 	}
 }
@@ -400,9 +413,8 @@ func (b *vaultView) rowBrowserButton(e service.PasswordEntry) {
 				Label(b.actionLabel("browserActionCloseInstance", e.Email)).
 				Tooltip(b.T("browserChipCloseTooltip", "target", display)).
 				Disabled(b.busy).
-				Style(s.Width(28), s.Height(28), s.Radius(7), s.TextColor(warn), s.Background(warn.Alpha(.10)),
-					s.BorderWidth(1), s.BorderColor(warn.Alpha(.38)),
-					s.Hover(s.Background(warn.Alpha(.18)), s.BorderColor(warn.Alpha(.58)), s.TextColor(warn)))
+				Style(s.Width(28), s.Height(28), s.Radius(7), s.TextColor(warn),
+					s.Hover(s.Background(warn.Alpha(.12)), s.TextColor(warn)))
 			return
 		}
 		kit.IconButton("globe", b.T("vaultOpen"), func() { b.openProfile(e) }).

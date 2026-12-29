@@ -45,10 +45,7 @@ func transition(ms time.Duration, ease ui.Easing) s.Attr {
 		s.When(func() bool { return ui.Current().Preferences().ReduceMotion }, ui.Animate(nil)))
 }
 
-func spin(icon ui.Element) {
-	turn := ui.Loop(time.Second, ui.Linear)
-	icon.Style(ui.LivePose(func() s.Transform { return s.Transform{Rotate: 360 * turn.Get()} }))
-}
+func spin(icon ui.Element) { icon.Style(kit.SpinAttr()) }
 
 func (v *screen) button(key string, look s.Attr, busy string, click, icon func()) ui.Element {
 	label := v.T(key)

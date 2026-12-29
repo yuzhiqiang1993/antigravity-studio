@@ -40,12 +40,7 @@ func dot(size int, color s.Color) {
 	ui.Box().Style(s.Width(size), s.Height(size), s.Radius(99), s.Background(color), s.NoShrink(true))
 }
 
-func loadingIcon() {
-	ui.Show(motionEnabled, func() {
-		spin := ui.Loop(time.Second, ui.Linear)
-		kit.Icon("loader-circle", 16).Style(ui.LivePose(func() s.Transform { return s.Transform{Rotate: spin.Get() * 360} }))
-	}, func() { kit.Icon("loader-circle", 16) })
-}
+func loadingIcon() { kit.SpinIcon("loader-circle", 16) }
 
 func lockIcon(encrypted bool, size int) {
 	if encrypted {

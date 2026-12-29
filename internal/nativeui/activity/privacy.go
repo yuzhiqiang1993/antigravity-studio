@@ -15,9 +15,8 @@ import (
 const redacted = "[REDACTED]"
 
 var (
-	secretField = regexp.MustCompile(`(?i)(?:authorization|cookie|access[_-]?token|refresh[_-]?token|auth[_-]?token|id[_-]?token|api[_-]?key|client[_-]?secret|password|passphrase|credential|private[_-]?key|secret|^token$|^key$|^x-.*-(?:token|key|auth|signature)$|^auth$|^bearer$|^session[_-]?cookie$|^passwd$)`)
-	safeToken   = regexp.MustCompile(`^[a-zA-Z0-9_.:-]{1,128}$`)
-	geminiPath  = regexp.MustCompile(`^/(v1beta|v1)/models/[^/]+:(generateContent|streamGenerateContent)$`)
+	safeToken  = regexp.MustCompile(`^[a-zA-Z0-9_.:-]{1,128}$`)
+	geminiPath = regexp.MustCompile(`^/(v1beta|v1)/models/[^/]+:(generateContent|streamGenerateContent)$`)
 )
 
 func clean(raw string) string { return kit.SafeMessage(raw) }
@@ -50,7 +49,7 @@ func safeJSON(raw json.RawMessage, depth int) json.RawMessage {
 			switch {
 			case clean(k) == redacted:
 				delete(fields, k)
-			case secretField.MatchString(k):
+			case kit.IsSecretFieldName(k):
 				fields[k] = masked
 			default:
 				fields[k] = safeJSON(v, depth+1)

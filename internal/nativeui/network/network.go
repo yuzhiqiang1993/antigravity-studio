@@ -392,8 +392,16 @@ func copyText(p *kit.Page, text, successKey string) {
 	})
 }
 
-// 网络错误可能附带代理 URL 或上游回显。疑似凭据时整段丢弃，不展示截断后的秘密。
-var sensitive = regexp.MustCompile(`(?i)(@|bearer\s|authorization|api[-_]?key|password|secret|token\s*["':=]|ya29\.|AIza[\w-]+|[\w-]{40,})`)
+// 网络错误可能附带代理 URL 或上游回显。疑似凭据时整段丢弃，不展示截断后的秘密（统一委托 pkg/redact）。
+var longOpaqueToken = regexp.MustCompile(`[\w-]{40,}`)
+
+type networkCredentialMatcher struct{}
+
+func (networkCredentialMatcher) MatchString(text string) bool {
+	return kit.ContainsCredential(text) || strings.Contains(text, "@") || longOpaqueToken.MatchString(text)
+}
+
+var sensitive networkCredentialMatcher
 
 func (v *Monitor) detail(text string) string {
 	if v.Private || sensitive.MatchString(text) {

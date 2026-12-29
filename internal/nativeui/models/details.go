@@ -250,32 +250,28 @@ func (v *screen) detailDialog(d *details, panel ui.Element) {
 var publicModelName = regexp.MustCompile(`(?i)^(?:gemini|claude|gpt|qwen|deepseek|o[1-9])[a-z0-9._ -]{0,48}$`)
 
 func (v *screen) modelHint(name string) string {
-	if !v.Private && publicModelName.MatchString(name) && !privateText.MatchString(name) {
+	if !v.Private && publicModelName.MatchString(name) && !kit.ContainsCredential(name) {
 		return name
 	}
 	return v.T("assistantModelChoose")
 }
 
-var (
-	privateField = regexp.MustCompile(`(?i)^(?:.*(?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|private[_-]?key|secret|password|credentials?|authorization|cookie|headers?|signature|csrf).*|key|token|auth|client_email|project_id)$`)
-	privateText  = regexp.MustCompile(`(?i)(?:bearer\s+|(?:authorization|api[-_]?key|secret|password|[a-z_]*token|cookie)["']?\s*[:=]\s*["']?)[^\r\n,}"']+|(?:sk-|AIza|ya29\.)[\w.-]{8,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*`)
-	urlParts     = regexp.MustCompile(`(?i)https?://[^\s"'<>]+`)
-)
+var extraPrivateField = regexp.MustCompile(`(?i)^(?:.*headers?.*|client_email|project_id)$`)
+
+func isPrivateModelField(key string) bool {
+	return kit.IsSecretFieldName(key) || extraPrivateField.MatchString(strings.TrimSpace(key))
+}
 
 func containsKey(text, key string) bool {
 	return key != "" && (strings.Contains(text, key) || strings.Contains(text, url.QueryEscape(key)))
 }
 
 func publicURL(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" {
+	pub := kit.PublicEndpoint(raw, true)
+	if pub == "" {
 		return "••••"
 	}
-	u.User = nil
-	u.RawQuery = ""
-	u.Fragment = ""
-	u.ForceQuery = false
-	return privateText.ReplaceAllString(u.String(), "••••")
+	return kit.RedactTextWithMarker(pub, "••••")
 }
 
 func redact(text string, providers ...model.Provider) string {
@@ -300,8 +296,7 @@ func redact(text string, providers ...model.Provider) string {
 			}
 		}
 	}
-	text = urlParts.ReplaceAllStringFunc(text, publicURL)
-	return privateText.ReplaceAllString(text, "••••")
+	return kit.SanitizeInlineURLs(text, "••••")
 }
 
 func safeError(err error, p model.Provider) error {
@@ -337,7 +332,7 @@ func scrubJSON(raw json.RawMessage, providers []model.Provider, depth int) json.
 			return nil
 		}
 		for key, value := range obj {
-			if privateField.MatchString(key) {
+			if isPrivateModelField(key) {
 				obj[key] = json.RawMessage(`"••••"`)
 			} else {
 				obj[key] = scrubJSON(value, providers, depth+1)

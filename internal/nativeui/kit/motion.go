@@ -23,6 +23,90 @@ var (
 
 func motionEnabled() bool { return !ui.Current().Preferences().ReduceMotion }
 
+// MotionEnabled 返回当前窗口是否允许播放过渡与持续动效。
+func MotionEnabled() bool { return motionEnabled() }
+
+// Transition 构造受 ReduceMotion 约束的标准过渡动画属性。
+func Transition(ms int, ease ui.Easing) s.Attr {
+	return s.When(motionEnabled, ui.Animate(&ui.Transition{
+		Animation: ui.Animation{Duration: time.Duration(ms) * time.Millisecond, Ease: ease},
+		Colors:    true, Pose: true, Opacity: true,
+	}))
+}
+
+// SpinIcon 渲染带连续旋转动效的图标，自动联动 WindowHidden() 与 ReduceMotion 停帧，避免窗口隐藏后空转。
+func SpinIcon(name string, size int, extra ...s.Attr) ui.Element {
+	el := Icon(name, size).Style(SpinAttr())
+	if len(extra) > 0 {
+		el.Style(extra...)
+	}
+	return el
+}
+
+// VisibilityLoop 返回与 WindowHidden() 及 ReduceMotion 联动的 0→1 周期动画值，隐藏时真正停止驱动帧。
+func VisibilityLoop(period time.Duration, ease ui.Easing) *ui.Animated {
+	c := ui.Current()
+	hidden := c.WindowHidden()
+	if ease == nil {
+		ease = ui.Linear
+	}
+	v := ui.NewAnimated(0, ui.Smooth)
+	frames := []ui.Keyframe{{Value: 0}, {At: period, Value: 1, Ease: ease}}
+	opts := ui.KeyframeOptions{Repeat: ui.RepeatForever}
+	ui.Watch(func() bool { return !hidden.Get() && !c.Preferences().ReduceMotion }, func(on, _ bool) {
+		if on {
+			v.Play(frames, opts)
+		} else {
+			v.Stop()
+			v.Jump(0)
+		}
+	})
+	return v
+}
+
+// SpinAttr 为指定图标元素绑定受 WindowHidden() 与 ReduceMotion 约束的旋转属性。
+func SpinAttr() s.Attr {
+	c := ui.Current()
+	hidden := c.WindowHidden()
+	angle := ui.NewAnimated(0, ui.Smooth)
+	frames := []ui.Keyframe{{Value: 0}, {At: time.Second, Value: 360, Ease: ui.Linear}}
+	opts := ui.KeyframeOptions{Repeat: ui.RepeatForever}
+	ui.Watch(func() bool { return !hidden.Get() && !c.Preferences().ReduceMotion }, func(on, _ bool) {
+		if on {
+			angle.Play(frames, opts)
+		} else {
+			angle.Stop()
+			angle.Jump(0)
+		}
+	})
+	return ui.LivePose(ui.AnimatedPose{Rotate: angle})
+}
+
+// PulseOpacity 返回受 WindowHidden() 与 ReduceMotion 约束的呼吸透明度动画属性。
+func PulseOpacity(low float32, half time.Duration, ease ui.Easing) s.Attr {
+	c := ui.Current()
+	hidden := c.WindowHidden()
+	if ease == nil {
+		ease = ui.CubicBezier(.4, 0, .6, 1)
+	}
+	alpha := ui.NewAnimated(1, ui.Smooth)
+	frames := []ui.Keyframe{
+		{Value: 1},
+		{At: half, Value: low, Ease: ease},
+		{At: 2 * half, Value: 1, Ease: ease},
+	}
+	opts := ui.KeyframeOptions{Repeat: ui.RepeatForever}
+	ui.Watch(func() bool { return !hidden.Get() && !c.Preferences().ReduceMotion }, func(on, _ bool) {
+		if on {
+			alpha.Play(frames, opts)
+		} else {
+			alpha.Stop()
+			alpha.Jump(1)
+		}
+	})
+	return ui.LiveOpacity(alpha)
+}
+
 // WatchMotion 让持续绘制的元素在窗口隐藏时停止续帧，恢复可见时主动重绘一次。
 func WatchMotion(el ui.Element) func() bool {
 	c := ui.Current()

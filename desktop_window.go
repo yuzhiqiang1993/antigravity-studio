@@ -9,6 +9,17 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
+func (a *desktopApp) runOnMain(fn func()) {
+	if fn == nil {
+		return
+	}
+	if mygo.App.IsReady() {
+		mygo.RunOnMain(fn)
+		return
+	}
+	fn()
+}
+
 func (a *desktopApp) hasVisibleSurface() bool {
 	if a.isWindowVisible.Load() {
 		return true
@@ -98,7 +109,9 @@ func (a *desktopApp) ensureMainWindow() *mygo.Window {
 }
 
 func (a *desktopApp) destroyMainWindow() {
+	a.mainWinCreateMu.Lock()
 	win := a.mainWindowPtr.Swap(nil)
+	a.mainWinCreateMu.Unlock()
 	if win == nil || win.IsDestroyed() {
 		a.isWindowVisible.Store(false)
 		return
@@ -110,6 +123,10 @@ func (a *desktopApp) destroyMainWindow() {
 }
 
 func (a *desktopApp) showMainWindow() {
+	a.runOnMain(a.showMainWindowOnMain)
+}
+
+func (a *desktopApp) showMainWindowOnMain() {
 	if tc := a.trayCtrlPtr.Load(); tc != nil {
 		tc.HideFlyout()
 		tc.HideMenuFlyout()
@@ -140,6 +157,10 @@ func (a *desktopApp) showMainWindow() {
 }
 
 func (a *desktopApp) hideMainWindow() {
+	a.runOnMain(a.hideMainWindowOnMain)
+}
+
+func (a *desktopApp) hideMainWindowOnMain() {
 	win := a.mainWindowPtr.Load()
 	if win == nil || win.IsDestroyed() {
 		return
@@ -155,6 +176,10 @@ func (a *desktopApp) hideMainWindow() {
 }
 
 func (a *desktopApp) applyLightweightMode(enabled bool) {
+	a.runOnMain(func() { a.applyLightweightModeOnMain(enabled) })
+}
+
+func (a *desktopApp) applyLightweightModeOnMain(enabled bool) {
 	if enabled && !a.trayCreated.Load() {
 		return
 	}
@@ -177,7 +202,7 @@ func (a *desktopApp) applyLightweightMode(enabled bool) {
 	if tc := a.trayCtrlPtr.Load(); tc != nil {
 		tc.OnLightweightModeChanged(false)
 	}
-	a.showMainWindow()
+	a.showMainWindowOnMain()
 }
 
 func applyNativeThemeMode(mode string) {

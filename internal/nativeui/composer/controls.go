@@ -59,10 +59,7 @@ func tooltip(anchor ui.Element, text func() string) {
 	anchor.Tooltip(text)
 }
 
-func spin(icon ui.Element) {
-	turn := ui.Keyframes([]ui.Keyframe{{Value: 0}, {At: time.Second, Value: 360, Ease: ui.Linear}}, ui.KeyframeOptions{Repeat: ui.RepeatForever})
-	icon.Style(ui.LivePose(ui.AnimatedPose{Rotate: turn}))
-}
+func spin(icon ui.Element) { icon.Style(kit.SpinAttr()) }
 
 func activeStyle() s.Attr {
 	p := kit.Colors()

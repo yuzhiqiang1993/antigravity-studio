@@ -15,10 +15,7 @@ import (
 )
 
 // 网络错误可能带有签名跳转地址、代理用户信息及请求头，只保留可展示的原因。
-var (
-	errorURL  = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s"']+`)
-	sensitive = regexp.MustCompile(`(?i)authorization|bearer\s|api[-_ ]?key|token[=: ]|password[=: ]`)
-)
+var errorURL = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s"']+`)
 
 func versionLabel(r model.UpdateCheckResult) string {
 	return model.AppName + "  v" + r.LatestVersion

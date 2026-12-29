@@ -99,31 +99,24 @@ func (d *dashboard) refreshButton(key string) {
 
 func (d *dashboard) refreshIcon(size int) {
 	ui.DynamicOn(d.pending.Get, func(busy bool) {
-		icon := kit.Icon("refresh-cw", size)
 		if busy {
-			spin := ui.Loop(time.Second, ui.Linear)
-			icon.Style(ui.LivePose(func() s.Transform { return s.Transform{Rotate: 360 * spin.Get()} }))
+			kit.SpinIcon("refresh-cw", size)
+			return
 		}
+		kit.Icon("refresh-cw", size)
 	})
 }
 
 func skeleton(tab int) {
 	if tab == 1 {
-		var pulse s.Attr
-		if !ui.Current().Preferences().ReduceMotion {
-			cycle := ui.Keyframes([]ui.Keyframe{{Value: 1}, {At: time.Second, Value: .5, Ease: ui.CubicBezier(.4, 0, .6, 1)}}, ui.KeyframeOptions{Repeat: ui.RepeatForever, Alternate: true})
-			pulse = ui.LiveOpacity(cycle)
-		}
+		pulse := kit.PulseOpacity(.5, time.Second, ui.CubicBezier(.4, 0, .6, 1))
 		for _, height := range []int{228, 312} {
 			ui.Box().Style(card(), s.Background(s.Palette.Surface), s.Height(height), pulse)
 		}
 		return
 	}
-	var sweep s.Attr
-	if !ui.Current().Preferences().ReduceMotion {
-		k := ui.Loop(1400*time.Millisecond, ui.Linear)
-		sweep = s.Dynamic(func() s.Attr { return s.TranslatePercent(200*k.Get()-100, 0) })
-	}
+	k := kit.VisibilityLoop(1400*time.Millisecond, ui.Linear)
+	sweep := ui.LivePose(func() s.Transform { return s.Transform{XPercent: 200*k.Get() - 100} })
 	bone := func(width s.Length, height int) {
 		ui.Box().Style(s.Width(width), s.Height(height), s.Radius(min(8, height/2)), s.Background(s.Palette.Border.Alpha(.42)), s.Overflow(s.Clip)).Children(func() {
 			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), sweep,

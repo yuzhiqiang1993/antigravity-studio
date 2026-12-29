@@ -3,10 +3,7 @@ package overview
 
 import (
 	"cmp"
-	"errors"
-	"net/url"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -152,7 +149,7 @@ func (d *dashboard) runLiveClock(ctx *ui.Context) {
 		if hidden.Get() || !hasLive.Get() {
 			return
 		}
-		step := 40 * time.Millisecond
+		step := 100 * time.Millisecond
 		if ctx.Preferences().ReduceMotion {
 			step = time.Second
 		}
@@ -397,33 +394,19 @@ func (d *dashboard) detect(versions bool) {
 	})
 }
 
-func (d *dashboard) copyText(text, message string) { d.copyThen(text, message, nil) }
+func (d *dashboard) copyText(text, message string) { d.CopyText(text, message) }
 
 func (d *dashboard) copyThen(text, message string, done func()) {
-	kit.WriteClipboardThen(ui.Current(), text, func(err error) {
-		if err != nil {
-			d.Error(errors.New(d.T("commonCopyFailed")))
-			return
-		}
-		d.Toast(d.T(message))
-		if done != nil && d.Ctx.Err() == nil {
-			done()
-		}
-	})
+	d.CopyText(text, message, done)
 }
 
 // 不把代理凭据、密钥参数或认证头放进错误提示、工具提示和可复制文本。
-var sensitive = regexp.MustCompile(`(?i)(?:[a-z][\w+.-]*://[^\s/]+@|bearer\s+|(?:api[-_]?key|access[-_]?token|refresh[-_]?token|authorization|secret|password|token)\s*["'=:\s]|AIza[\w-]{20}|\bsk-[\w-]{10}|ya29\.)`)
+func isSensitive(text string) bool { return kit.ContainsCredential(text) }
 
-func safeError(err error) error {
-	if err != nil && sensitive.MatchString(err.Error()) {
-		return errors.New("•••")
-	}
-	return err
-}
+func safeError(err error) error { return kit.SafeError(err, "•••") }
 
 func (d *dashboard) display(text string) string {
-	if sensitive.MatchString(text) {
+	if isSensitive(text) {
 		return "•••"
 	}
 	return d.Mask(text)
@@ -431,8 +414,8 @@ func (d *dashboard) display(text string) string {
 
 func (d *dashboard) endpoint(text string) string {
 	if !d.Private {
-		if u, err := url.Parse(text); err == nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https" || u.Scheme == "socks5") {
-			return u.Scheme + "://" + u.Host
+		if pub := kit.PublicEndpoint(text, false, "http", "https", "socks5"); pub != "" {
+			return pub
 		}
 	}
 	return "•••"

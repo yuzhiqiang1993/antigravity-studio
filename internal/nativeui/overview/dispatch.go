@@ -269,7 +269,7 @@ func (d *dashboard) detailDialog(selected *record, panel ui.Element) {
 		})
 	}, func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-			if selected.session != "" && !d.Private && !sensitive.MatchString(selected.session) {
+			if selected.session != "" && !d.Private && !isSensitive(selected.session) {
 				kit.DialogOutlineButton(d.T("sessionsCopySessionId"), "copy", func() { d.copyText(selected.session, "sessionsIdCopied") })
 			}
 			kit.DialogOutlineButton(d.T("dispatchTableOpenAll"), "", func() { closeDialog(); d.Navigate("activity") })
