@@ -6,12 +6,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
+	"golang.org/x/sys/windows"
 )
 
 const windowsProcessCmdTimeout = 5 * time.Second
@@ -97,4 +99,62 @@ func terminateProcessIDsWith(pids []int, run func(*exec.Cmd) error) error {
 		}
 	}
 	return errors.Join(failed...)
+}
+
+// waitProcessIDsExit 使用原生 Win32 进程同步句柄等待目标主进程退出，避免每轮冷启动 PowerShell 轮询。
+func waitProcessIDsExit(pids []int, timeout time.Duration) (waited bool, exited bool) {
+	return waitProcessIDsExitWith(pids, timeout, windows.OpenProcess, windows.WaitForSingleObject, windows.CloseHandle)
+}
+
+func waitProcessIDsExitWith(
+	pids []int,
+	timeout time.Duration,
+	open func(uint32, bool, uint32) (windows.Handle, error),
+	wait func(windows.Handle, uint32) (uint32, error),
+	closeHandle func(windows.Handle) error,
+) (waited bool, exited bool) {
+	if len(pids) == 0 {
+		return true, true
+	}
+	handles := make([]windows.Handle, 0, len(pids))
+	defer func() {
+		for _, h := range handles {
+			_ = closeHandle(h)
+		}
+	}()
+	for _, pid := range pids {
+		if pid <= 0 || pid > math.MaxUint32 {
+			continue
+		}
+		handle, err := open(windows.SYNCHRONIZE, false, uint32(pid))
+		if err != nil {
+			if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+				continue
+			}
+			return false, false
+		}
+		handles = append(handles, handle)
+	}
+	if len(handles) == 0 {
+		return true, true
+	}
+	deadline := time.Now().Add(timeout)
+	for _, h := range handles {
+		waitMs := uint32(0)
+		if rem := time.Until(deadline); rem > 0 {
+			ms := max(rem.Milliseconds(), 1)
+			waitMs = uint32(min(ms, int64(math.MaxUint32-1)))
+		}
+		res, err := wait(h, waitMs)
+		if err != nil {
+			return false, false
+		}
+		if res == uint32(windows.WAIT_TIMEOUT) {
+			return true, false
+		}
+		if res != windows.WAIT_OBJECT_0 {
+			return false, false
+		}
+	}
+	return true, true
 }

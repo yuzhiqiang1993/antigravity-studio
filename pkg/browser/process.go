@@ -98,7 +98,7 @@ func CloseManagedProfileDir(profileDir string) error {
 	if err := terminateProcessIDs(pids); err != nil {
 		return err
 	}
-	return waitProfileDirExit(profileDir, targetKey)
+	return waitProfileDirExit(pids, profileDir, targetKey)
 }
 
 // CloseAllManagedProfileDirs 一键优雅关闭共享根目录及外部挂载目录中所有运行中的托管浏览器实例。
@@ -115,7 +115,7 @@ func CloseAllManagedProfileDirs(rootDir string, extraDirs []string) (int, error)
 	if err := terminateProcessIDs(pids); err != nil {
 		return 0, err
 	}
-	if err := waitAllManagedProfilesExit(rootDir, extraDirs); err != nil {
+	if err := waitAllManagedProfilesExit(pids, rootDir, extraDirs); err != nil {
 		return len(grouped), err
 	}
 	return len(grouped), nil
@@ -192,29 +192,100 @@ func filterProcessesForDir(profileDir, targetKey string) ([]managedProfileProces
 	return matched, nil
 }
 
-func waitProfileDirExit(profileDir, targetKey string) error {
-	cleanedHelpers := false
-	for attempt := 0; attempt < 20; attempt++ {
-		remaining, err := filterProcessesForDir(profileDir, targetKey)
-		if err != nil {
-			return err
-		}
-		if len(remaining) == 0 {
-			return nil
-		}
-		if attempt >= 10 && !cleanedHelpers && allHelperProcesses(remaining) {
-			_ = terminateProcessIDs(collectPIDs(remaining))
-			cleanedHelpers = true
-		}
-		time.Sleep(250 * time.Millisecond)
-	}
-	return fmt.Errorf("managed browser profile %q did not exit in time", filepath.Base(profileDir))
+const (
+	browserGracefulExitTimeout = 5 * time.Second
+	browserExitPollInterval    = 250 * time.Millisecond
+)
+
+func waitProfileDirExit(pids []int, profileDir, targetKey string) error {
+	return waitBrowserProcessesExit(
+		pids,
+		func() ([]managedProfileProcess, error) { return filterProcessesForDir(profileDir, targetKey) },
+		fmt.Errorf("managed browser profile %q did not exit in time", filepath.Base(profileDir)),
+	)
 }
 
-func waitAllManagedProfilesExit(rootDir string, extraDirs []string) error {
+func waitAllManagedProfilesExit(pids []int, rootDir string, extraDirs []string) error {
+	return waitBrowserProcessesExit(
+		pids,
+		func() ([]managedProfileProcess, error) { return scanManagedProfileEntries(rootDir, extraDirs) },
+		fmt.Errorf("some managed browser profiles did not exit in time"),
+	)
+}
+
+func waitBrowserProcessesExit(
+	pids []int,
+	scan func() ([]managedProfileProcess, error),
+	timeoutErr error,
+) error {
+	return waitBrowserProcessesExitWith(
+		pids,
+		browserGracefulExitTimeout,
+		waitProcessIDsExit,
+		scan,
+		terminateProcessIDs,
+		time.Sleep,
+		timeoutErr,
+	)
+}
+
+func waitBrowserProcessesExitWith(
+	pids []int,
+	timeout time.Duration,
+	waitPIDs func([]int, time.Duration) (waited bool, exited bool),
+	scan func() ([]managedProfileProcess, error),
+	stop func([]int) error,
+	sleep func(time.Duration),
+	timeoutErr error,
+) error {
+	if waitPIDs != nil {
+		if waited, exited := waitPIDs(pids, timeout); waited {
+			if !exited {
+				return timeoutErr
+			}
+			return verifyRemainingProcessesCleared(scan, stop, sleep, timeoutErr)
+		}
+	}
+	return pollProcessesUntilExit(scan, stop, sleep, timeout, timeoutErr)
+}
+
+func verifyRemainingProcessesCleared(
+	scan func() ([]managedProfileProcess, error),
+	stop func([]int) error,
+	sleep func(time.Duration),
+	timeoutErr error,
+) error {
+	cleanedHelpers := false
+	for attempt := 0; attempt < 3; attempt++ {
+		remaining, err := scan()
+		if err != nil {
+			return err
+		}
+		if len(remaining) == 0 {
+			return nil
+		}
+		if attempt >= 1 && !cleanedHelpers && allHelperProcesses(remaining) {
+			_ = stop(collectPIDs(remaining))
+			cleanedHelpers = true
+		}
+		if attempt < 2 {
+			sleep(browserExitPollInterval)
+		}
+	}
+	return timeoutErr
+}
+
+func pollProcessesUntilExit(
+	scan func() ([]managedProfileProcess, error),
+	stop func([]int) error,
+	sleep func(time.Duration),
+	timeout time.Duration,
+	timeoutErr error,
+) error {
+	deadline := time.Now().Add(timeout)
 	cleanedHelpers := false
 	for attempt := 0; attempt < 20; attempt++ {
-		remaining, err := scanManagedProfileEntries(rootDir, extraDirs)
+		remaining, err := scan()
 		if err != nil {
 			return err
 		}
@@ -222,12 +293,15 @@ func waitAllManagedProfilesExit(rootDir string, extraDirs []string) error {
 			return nil
 		}
 		if attempt >= 10 && !cleanedHelpers && allHelperProcesses(remaining) {
-			_ = terminateProcessIDs(collectPIDs(remaining))
+			_ = stop(collectPIDs(remaining))
 			cleanedHelpers = true
 		}
-		time.Sleep(250 * time.Millisecond)
+		if time.Now().After(deadline) {
+			break
+		}
+		sleep(browserExitPollInterval)
 	}
-	return fmt.Errorf("some managed browser profiles did not exit in time")
+	return timeoutErr
 }
 
 func groupProcessesByProfileKey(entries []managedProfileProcess) map[string][]managedProfileProcess {

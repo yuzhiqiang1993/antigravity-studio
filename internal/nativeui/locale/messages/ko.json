@@ -3791,6 +3791,7 @@
     "browserFieldName": "환경 이름",
     "browserFieldNamePlaceholder": "예: work-main 또는 이메일 앞부분",
     "browserFieldBrowser": "브라우저",
+    "browserFieldBrowserLockedTooltip": "저장된 쿠키와 로그인 상태를 보호하기 위해 생성 후에는 변경할 수 없습니다. 다른 브라우저를 쓰려면 새 프로필을 만드세요.",
     "browserFieldBindAccount": "계정 연결(선택)",
     "browserFieldBindAccountNone": "지금은 연결 안 함",
     "browserProxyModeSystem": "시스템 따르기",

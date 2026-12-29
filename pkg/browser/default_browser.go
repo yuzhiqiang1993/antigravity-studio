@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
@@ -40,7 +39,7 @@ func (s NonManagedProcessSnapshot) IsExecutableRunning(exePath string) bool {
 	if len(candidates) == 0 {
 		return false
 	}
-	return len(matchExecutableProcessEntries(s.raws, candidates, s.caseInsensitive)) > 0
+	return hasMainBrowserProcess(matchExecutableProcessEntries(s.raws, candidates, s.caseInsensitive))
 }
 
 // ResolveTargetExecutable 解析任意非托管目标对应的浏览器精确可执行路径。
@@ -151,7 +150,7 @@ func CloseBrowserExecutable(exePath string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if len(entries) == 0 {
+	if !hasMainBrowserProcess(entries) {
 		return false, nil
 	}
 	pids := selectGracefulStopPIDs(entries)
@@ -161,7 +160,7 @@ func CloseBrowserExecutable(exePath string) (bool, error) {
 	if err := terminateProcessIDs(pids); err != nil {
 		return false, err
 	}
-	if err := waitExecutableExit(candidates, filepath.Base(candidates[0])); err != nil {
+	if err := waitExecutableExit(pids, candidates, filepath.Base(candidates[0])); err != nil {
 		return true, err
 	}
 	return true, nil
@@ -213,7 +212,7 @@ func matchExecutableProcessEntries(raws []rawExecutableProcess, candidates []str
 		if !matchesAnyExecutable(proc, candidates, caseInsensitive) {
 			continue
 		}
-		if hasManagedIsolationFlag(proc.Command) {
+		if hasManagedIsolationFlag(proc.Command) || isBackgroundPreloadCommand(proc.Command) {
 			continue
 		}
 		matched = append(matched, managedProfileProcess{
@@ -290,21 +289,30 @@ func hasManagedIsolationFlag(command string) bool {
 	return false
 }
 
-func waitExecutableExit(candidates []string, name string) error {
-	cleanedHelpers := false
-	for attempt := 0; attempt < 20; attempt++ {
-		remaining, err := scanExecutableMatches(candidates)
-		if err != nil {
-			return err
+// isBackgroundPreloadCommand 过滤 Windows Edge Startup Boost 等零窗口后台预热主进程，
+// 避免未打开任何浏览器窗口时误报为「运行中」或计入关闭全部。
+func isBackgroundPreloadCommand(command string) bool {
+	for token := range strings.FieldsSeq(command) {
+		if strings.EqualFold(strings.Trim(token, `"'`), "--no-startup-window") {
+			return true
 		}
-		if len(remaining) == 0 {
-			return nil
-		}
-		if attempt >= 10 && !cleanedHelpers && allHelperProcesses(remaining) {
-			_ = terminateProcessIDs(collectPIDs(remaining))
-			cleanedHelpers = true
-		}
-		time.Sleep(250 * time.Millisecond)
 	}
-	return fmt.Errorf("default browser %q did not exit in time", name)
+	return false
+}
+
+func hasMainBrowserProcess(entries []managedProfileProcess) bool {
+	for _, entry := range entries {
+		if !entry.IsHelper {
+			return true
+		}
+	}
+	return false
+}
+
+func waitExecutableExit(pids []int, candidates []string, name string) error {
+	return waitBrowserProcessesExit(
+		pids,
+		func() ([]managedProfileProcess, error) { return scanExecutableMatches(candidates) },
+		fmt.Errorf("default browser %q did not exit in time", name),
+	)
 }

@@ -3791,6 +3791,7 @@
     "browserFieldName": "Имя профиля",
     "browserFieldNamePlaceholder": "Например: work-main или начало адреса почты",
     "browserFieldBrowser": "Браузер",
+    "browserFieldBrowserLockedTooltip": "Заблокировано после создания, чтобы защитить сохранённые cookie и вход. Для другого браузера создайте новый профиль.",
     "browserFieldBindAccount": "Привязать аккаунт (необязательно)",
     "browserFieldBindAccountNone": "Пока не привязывать",
     "browserProxyModeSystem": "Как в системе",

@@ -3791,6 +3791,7 @@
     "browserFieldName": "Profile Name",
     "browserFieldNamePlaceholder": "e.g. work-main or email prefix",
     "browserFieldBrowser": "Browser",
+    "browserFieldBrowserLockedTooltip": "Locked after creation to protect saved cookies and sign-in state. Create a new profile to use another browser.",
     "browserFieldBindAccount": "Bind Account (Optional)",
     "browserFieldBindAccountNone": "Do not bind yet",
     "browserProxyModeSystem": "Follow System",

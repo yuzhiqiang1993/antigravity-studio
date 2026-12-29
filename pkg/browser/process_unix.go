@@ -83,3 +83,7 @@ func terminateProcessIDs(pids []int) error {
 	}
 	return nil
 }
+
+func waitProcessIDsExit([]int, time.Duration) (bool, bool) {
+	return false, false
+}

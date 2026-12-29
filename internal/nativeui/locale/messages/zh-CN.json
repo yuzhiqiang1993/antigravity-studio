@@ -3791,6 +3791,7 @@
     "browserFieldName": "环境名称",
     "browserFieldNamePlaceholder": "例如 work-main 或邮箱前缀",
     "browserFieldBrowser": "浏览器内核",
+    "browserFieldBrowserLockedTooltip": "已创建的环境会锁定浏览器内核，避免跨内核读取本地登录态出错。如需更换请新建环境。",
     "browserFieldBindAccount": "关联账号（可选）",
     "browserFieldBindAccountNone": "暂不绑定账号",
     "browserProxyModeSystem": "跟随系统",

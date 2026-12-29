@@ -3791,6 +3791,7 @@
     "browserFieldName": "Nama profil",
     "browserFieldNamePlaceholder": "Contoh: work-main atau awal alamat email",
     "browserFieldBrowser": "Browser",
+    "browserFieldBrowserLockedTooltip": "Dikunci setelah dibuat untuk melindungi cookie dan sesi login. Buat profil baru jika ingin memakai browser lain.",
     "browserFieldBindAccount": "Tautkan akun (opsional)",
     "browserFieldBindAccountNone": "Jangan tautkan dulu",
     "browserProxyModeSystem": "Ikuti sistem",

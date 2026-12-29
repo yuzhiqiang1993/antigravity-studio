@@ -7,8 +7,10 @@ import (
 	"os/exec"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"golang.org/x/sys/windows"
 )
 
 func TestBrowserCommandKeepsGUIVisible(t *testing.T) {
@@ -86,4 +88,73 @@ func TestStopBrowserDoesNotIgnoreExit128(t *testing.T) {
 	if err := terminateProcessIDsWith([]int{41}, func(*exec.Cmd) error { return failure }); !errors.Is(err, failure) {
 		t.Fatalf("exit 128 was swallowed: %v", err)
 	}
+}
+
+func TestWaitProcessIDsExitWith(t *testing.T) {
+	t.Run("waits until all handles signal and closes them", func(t *testing.T) {
+		var closed []windows.Handle
+		open := func(_ uint32, _ bool, pid uint32) (windows.Handle, error) {
+			if pid == 10 {
+				return 0, windows.ERROR_INVALID_PARAMETER
+			}
+			return windows.Handle(pid), nil
+		}
+		wait := func(_ windows.Handle, _ uint32) (uint32, error) {
+			return windows.WAIT_OBJECT_0, nil
+		}
+		closeHandle := func(h windows.Handle) error {
+			closed = append(closed, h)
+			return nil
+		}
+		waited, exited := waitProcessIDsExitWith([]int{10, 20, 30}, time.Second, open, wait, closeHandle)
+		if !waited || !exited {
+			t.Fatalf("got waited=%v exited=%v, want true/true", waited, exited)
+		}
+		if !slices.Equal(closed, []windows.Handle{20, 30}) {
+			t.Fatalf("unclosed or unexpected handles: %v", closed)
+		}
+	})
+
+	t.Run("timeout reports still running without fallback scan", func(t *testing.T) {
+		var closed []windows.Handle
+		open := func(_ uint32, _ bool, pid uint32) (windows.Handle, error) { return windows.Handle(pid), nil }
+		wait := func(h windows.Handle, _ uint32) (uint32, error) {
+			if h == 20 {
+				return uint32(windows.WAIT_TIMEOUT), nil
+			}
+			return windows.WAIT_OBJECT_0, nil
+		}
+		closeHandle := func(h windows.Handle) error {
+			closed = append(closed, h)
+			return nil
+		}
+		waited, exited := waitProcessIDsExitWith([]int{10, 20}, time.Second, open, wait, closeHandle)
+		if !waited || exited {
+			t.Fatalf("got waited=%v exited=%v, want true/false", waited, exited)
+		}
+		if !slices.Equal(closed, []windows.Handle{10, 20}) {
+			t.Fatalf("handles leaked on timeout: %v", closed)
+		}
+	})
+
+	t.Run("open error falls back to process scan and closes opened handles", func(t *testing.T) {
+		var closed []windows.Handle
+		open := func(_ uint32, _ bool, pid uint32) (windows.Handle, error) {
+			if pid == 20 {
+				return 0, windows.ERROR_ACCESS_DENIED
+			}
+			return windows.Handle(pid), nil
+		}
+		closeHandle := func(h windows.Handle) error {
+			closed = append(closed, h)
+			return nil
+		}
+		waited, exited := waitProcessIDsExitWith([]int{10, 20}, time.Second, open, nil, closeHandle)
+		if waited || exited {
+			t.Fatalf("got waited=%v exited=%v, want false/false", waited, exited)
+		}
+		if !slices.Equal(closed, []windows.Handle{10}) {
+			t.Fatalf("opened handle leaked on open error: %v", closed)
+		}
+	})
 }

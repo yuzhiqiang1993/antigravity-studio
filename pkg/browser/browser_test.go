@@ -2,12 +2,14 @@ package browser
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
@@ -577,4 +579,86 @@ func TestMatchExecutableProcessEntriesAndDefaultTargetResolve(t *testing.T) {
 	if !snap.IsExecutableRunning(fakeExe) || snap.IsExecutableRunning(fakeExe2) {
 		t.Fatal("unexpected NonManagedProcessSnapshot running state")
 	}
+
+	// Edge Startup Boost 零窗口后台预热主进程及其 helper 子进程不应被判定为已打开窗口。
+	edgeExe := `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`
+	edgeCandidates := []string{strings.ToLower(edgeExe)}
+	preloadRaws := []rawExecutableProcess{
+		{PID: 201, ExecutablePath: edgeExe, Command: `"` + edgeExe + `" --no-startup-window --win-session-start`},
+		{PID: 202, ExecutablePath: edgeExe, Command: `"` + edgeExe + `" --type=gpu-process`},
+	}
+	if hasMainBrowserProcess(matchExecutableProcessEntries(preloadRaws, edgeCandidates, true)) {
+		t.Fatal("background preload --no-startup-window must not be reported as running")
+	}
+	preloadRaws = append(preloadRaws, rawExecutableProcess{
+		PID: 203, ExecutablePath: edgeExe, Command: `"` + edgeExe + `" --profile-directory=Default`,
+	})
+	edgeMatched := matchExecutableProcessEntries(preloadRaws, edgeCandidates, true)
+	if !hasMainBrowserProcess(edgeMatched) {
+		t.Fatal("visible Edge main process should be reported as running")
+	}
+	if pids := selectGracefulStopPIDs(edgeMatched); !slices.Equal(pids, []int{203}) {
+		t.Fatalf("expected only visible main PID [203], got %v", pids)
+	}
+
+	// 同时用本机路径覆盖 NonManagedProcessSnapshot.IsExecutableRunning 端到端判定。
+	preloadSnap := NonManagedProcessSnapshot{
+		raws: []rawExecutableProcess{
+			{PID: 301, Command: fakeExe + " --no-startup-window"},
+			{PID: 302, Command: fakeExe + " --type=gpu-process"},
+		},
+	}
+	if preloadSnap.IsExecutableRunning(fakeExe) {
+		t.Fatal("NonManagedProcessSnapshot must ignore --no-startup-window preload and helper-only processes")
+	}
+}
+
+func TestWaitBrowserProcessesExitWithHandleFastPath(t *testing.T) {
+	timeoutErr := errors.New("browser did not exit")
+	noSleep := func(time.Duration) {}
+
+	t.Run("handle wait timeout skips process scan", func(t *testing.T) {
+		scanCalls := 0
+		err := waitBrowserProcessesExitWith(
+			[]int{100},
+			time.Second,
+			func([]int, time.Duration) (bool, bool) { return true, false },
+			func() ([]managedProfileProcess, error) {
+				scanCalls++
+				return nil, nil
+			},
+			func([]int) error { return nil },
+			noSleep,
+			timeoutErr,
+		)
+		if !errors.Is(err, timeoutErr) || scanCalls != 0 {
+			t.Fatalf("got err=%v scanCalls=%d, want timeoutErr with 0 scans", err, scanCalls)
+		}
+	})
+
+	t.Run("handle exited verifies once and cleans helper if lingering", func(t *testing.T) {
+		scanCalls := 0
+		var stopped []int
+		err := waitBrowserProcessesExitWith(
+			[]int{100},
+			time.Second,
+			func([]int, time.Duration) (bool, bool) { return true, true },
+			func() ([]managedProfileProcess, error) {
+				scanCalls++
+				if scanCalls <= 2 {
+					return []managedProfileProcess{{PID: 101, IsHelper: true}}, nil
+				}
+				return nil, nil
+			},
+			func(pids []int) error {
+				stopped = append(stopped, pids...)
+				return nil
+			},
+			noSleep,
+			timeoutErr,
+		)
+		if err != nil || scanCalls != 3 || !slices.Equal(stopped, []int{101}) {
+			t.Fatalf("got err=%v scanCalls=%d stopped=%v", err, scanCalls, stopped)
+		}
+	})
 }

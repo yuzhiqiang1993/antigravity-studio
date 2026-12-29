@@ -179,7 +179,11 @@ func (f *profileForm) identity() {
 		ui.Column().Style(s.Gap(4)).Children(func() {
 			ui.Text(f.T("browserFieldBrowser")).Style(caption)
 			locked := m.ID != "" && !m.NeedsBrowser
-			ui.ButtonBase().Label(f.T("browserFieldBrowser")).Disabled(locked).Style(interactive, outlined, fieldStyle, s.Height(36), s.PaddingX(12), s.Gap(8), s.Disabled(s.Opacity(.8))).Children(func() {
+			btn := ui.ButtonBase().Label(f.T("browserFieldBrowser")).Disabled(locked).Style(interactive, outlined, fieldStyle, s.Height(36), s.PaddingX(12), s.Gap(8), s.Disabled(s.Opacity(.8)))
+			if locked {
+				btn.Tooltip(f.T("browserFieldBrowserLockedTooltip"))
+			}
+			btn.Children(func() {
 				ui.Dynamic(func() {
 					id := f.kernel.Get()
 					name := f.kernelName(f.e, id)

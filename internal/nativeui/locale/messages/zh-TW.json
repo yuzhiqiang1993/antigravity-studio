@@ -3791,6 +3791,7 @@
     "browserFieldName": "環境名稱",
     "browserFieldNamePlaceholder": "例如 work-main 或電子郵件前綴",
     "browserFieldBrowser": "瀏覽器核心",
+    "browserFieldBrowserLockedTooltip": "已建立的環境會鎖定瀏覽器核心，避免跨核心讀取本機登入狀態出錯。如需更換請新建環境。",
     "browserFieldBindAccount": "關聯帳號（可選）",
     "browserFieldBindAccountNone": "目前不綁定帳號",
     "browserProxyModeSystem": "跟隨系統",

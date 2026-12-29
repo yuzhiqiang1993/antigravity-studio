@@ -3791,6 +3791,7 @@
     "browserFieldName": "環境名",
     "browserFieldNamePlaceholder": "例：work-main、メールの先頭部分",
     "browserFieldBrowser": "ブラウザ",
+    "browserFieldBrowserLockedTooltip": "保存済みの Cookie とログイン状態を保護するため、作成後は変更できません。別のブラウザを使う場合は新しいプロファイルを作成してください。",
     "browserFieldBindAccount": "連携アカウント（任意）",
     "browserFieldBindAccountNone": "今は連携しない",
     "browserProxyModeSystem": "システムに従う",

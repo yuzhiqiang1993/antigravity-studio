@@ -3791,6 +3791,7 @@
     "browserFieldName": "Tên hồ sơ",
     "browserFieldNamePlaceholder": "Ví dụ: work-main hoặc phần đầu email",
     "browserFieldBrowser": "Trình duyệt",
+    "browserFieldBrowserLockedTooltip": "Đã khóa sau khi tạo để bảo vệ cookie và trạng thái đăng nhập. Hãy tạo hồ sơ mới nếu muốn đổi trình duyệt.",
     "browserFieldBindAccount": "Liên kết tài khoản (tùy chọn)",
     "browserFieldBindAccountNone": "Chưa liên kết",
     "browserProxyModeSystem": "Theo hệ thống",

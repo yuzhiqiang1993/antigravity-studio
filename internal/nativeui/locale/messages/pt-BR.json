@@ -3791,6 +3791,7 @@
     "browserFieldName": "Nome do perfil",
     "browserFieldNamePlaceholder": "Ex.: work-main ou o início do e-mail",
     "browserFieldBrowser": "Navegador",
+    "browserFieldBrowserLockedTooltip": "Bloqueado após a criação para proteger cookies e login salvos. Crie um novo perfil para usar outro navegador.",
     "browserFieldBindAccount": "Vincular conta (opcional)",
     "browserFieldBindAccountNone": "Não vincular agora",
     "browserProxyModeSystem": "Usar sistema",
