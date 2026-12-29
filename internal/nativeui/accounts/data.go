@@ -54,7 +54,7 @@ type entry struct {
 	model.AccountInfo
 	quota                         *model.AccountQuotaSnapshot
 	login, tier, tierLabel, issue string
-	inPool, excluded, hasClaude   bool
+	inPool, hasClaude             bool
 	windows                       [2]windows
 }
 
@@ -167,13 +167,12 @@ func readSnapshot(svc *service.StudioService, previous *snapshot) *snapshot {
 
 // 账号和额度快照发布后只读。先核对输入，未变化的行可跳过额度计算并保留原卡片。
 func (d *snapshot) prepareEntry(previous *snapshot, e *entry, excluded bool) *entry {
-	e.excluded = excluded
 	e.inPool = !excluded && service.EligibleRelayMember(e.AccountInfo, e.quota)
 	i := len(d.accounts)
 	if previous != nil && i < len(previous.accounts) && previous.developer == d.developer &&
 		previous.relay.QuotaThresholds() == d.relay.QuotaThresholds() {
 		old := previous.accounts[i]
-		if old.ID == e.ID && old.login == e.login && old.excluded == excluded && old.inPool == e.inPool &&
+		if old.ID == e.ID && old.login == e.login && old.inPool == e.inPool &&
 			reflect.DeepEqual(&old.AccountInfo, &e.AccountInfo) && reflect.DeepEqual(old.quota, e.quota) {
 			return old
 		}
