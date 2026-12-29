@@ -69,7 +69,7 @@ jobs:
           go list -deps . > "$RUNNER_TEMP/studio-deps"
           grep -Fxq "$(go list -m)/internal/nativeui" "$RUNNER_TEMP/studio-deps"
           go test ./... -count=1 -timeout=240s
-          CGO_ENABLED=1 go test -race ./pkg/pool ./pkg/proxy/... ./pkg/quota ./pkg/service/... ./pkg/store -count=1 -timeout=240s
+          CGO_ENABLED=1 go test -race ./internal/control ./pkg/auth ./pkg/browser ./pkg/host/... ./pkg/network/... ./pkg/pool ./pkg/proxy/... ./pkg/quota ./pkg/service/... ./pkg/store/... ./pkg/syncvault -count=1 -timeout=240s
           go run ./test/e2e/rpcprobe
 
       - name: Verify native desktop without WebView
@@ -80,6 +80,6 @@ jobs:
           bunx --no-install mygo vet .
           go vet ./...
           go test . ./internal/nativeui/... ./internal/tray -count=1 -timeout=240s
-          CGO_ENABLED=1 go test -race ./internal/nativeui/... ./internal/tray -count=1 -timeout=240s
+          CGO_ENABLED=1 go test -race . ./internal/nativeui/... ./internal/tray -count=1 -timeout=240s
           go build -trimpath -o "$RUNNER_TEMP/studio-native" .
           sh scripts/check-release-binary.sh "$RUNNER_TEMP/studio-native"
