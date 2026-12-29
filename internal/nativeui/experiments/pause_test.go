@@ -3,6 +3,7 @@ package experiments
 import (
 	"maps"
 	"testing"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -73,12 +74,12 @@ func TestDetailsSeparateSavedAndAppliedFlags(t *testing.T) {
 	v.status.Set(&model.HostExperimentsStatus{LastInterceptedAtMs: 1000, LastAppliedCount: 1, LastChanges: []model.HostExperimentChange{{Name: "use-aicode-mendel", From: new(true), To: false, Source: "routing"}}})
 	tt.Frame()
 	if tt.HasText("custom-saved = false") {
-		t.Fatal("details should start collapsed")
+		t.Fatal("details dialog should start closed")
 	}
 	if err := tt.Click(v.T("settingsHostFlagsDetails")); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 	if !tt.HasText("custom-saved = false") || !tt.HasText("use-aicode-mendel") || !tt.HasText(v.T("settingsHostFlagsSourceRouting")) || !tt.HasText("true → false") {
 		t.Fatal("saved custom flags or routing modifications are missing", tt.Texts())
 	}
@@ -86,6 +87,11 @@ func TestDetailsSeparateSavedAndAppliedFlags(t *testing.T) {
 	tt.Frame()
 	if tt.HasText("old-success") || !tt.HasText(v.T("settingsHostFlagsResponseError")) {
 		t.Fatal("failed response presented stale successful changes")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(time.Second)
+	if v.details.Peek() || tt.HasText("custom-saved = false") || tt.Animating() {
+		t.Fatal("escape did not dismiss details dialog cleanly")
 	}
 	if len(tt.Untracked()) > 0 || len(tt.OwnedWrites()) > 0 {
 		t.Fatal("details contain untracked reads or render-time writes")
