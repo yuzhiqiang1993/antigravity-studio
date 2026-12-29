@@ -400,7 +400,7 @@ func buildComposerHUDRoutingFromActivity(
 
 	quota := anchorQuotaBadge
 	if routingRow.ID != anchor.ID || quota == "" {
-		quota = resolveHUDQuotaBadge(proxyServer, model.StringOrEmpty(routingRow.RoutedAccountID), model.StringOrEmpty(routingRow.RoutedAccountEmail), routingRow.IsOfficialPassthrough, model.StringOrEmpty(routingRow.ModelID))
+		quota = activityHUDQuotaBadge(identities, proxyServer, routingRow)
 	}
 
 	decision, key := FormatDecisionReason(reasonCode, rawReason, target, routingRow.IsOfficialPassthrough, provider, routingRow.RetryCount, routingRow.IsRelayed, lang)
@@ -426,6 +426,16 @@ func buildComposerHUDRoutingFromActivity(
 	}
 }
 
+func activityHUDQuotaBadge(identities *store.OfficialIdentityRegistry, proxyServer *proxy.Server, row model.ActivityLog) string {
+	id := model.StringOrEmpty(row.ModelID)
+	if row.IsOfficialPassthrough && store.IsPlaceholderOrEmpty(id) {
+		doc, extra := parseHUDActivityIdentityAndExtra(row)
+		id = officialHUDModelID(identities, doc.UpstreamModelID, extra.UpstreamModelID, doc.RuntimeModelID, id,
+			doc.RequestedModelID, extra.RequestedModelID, doc.ResponseModelID, extra.ResponseModelID)
+	}
+	return resolveHUDQuotaBadge(proxyServer, model.StringOrEmpty(row.RoutedAccountID), model.StringOrEmpty(row.RoutedAccountEmail), row.IsOfficialPassthrough, id)
+}
+
 func resolveHUDQuotaBadge(proxyServer *proxy.Server, accountID, accountEmail string, isOfficial bool, modelID string) string {
 	if !isOfficial {
 		if strings.TrimSpace(accountID) != "" {
@@ -433,7 +443,7 @@ func resolveHUDQuotaBadge(proxyServer *proxy.Server, accountID, accountEmail str
 		}
 		return ""
 	}
-	if proxyServer == nil {
+	if proxyServer == nil || strings.TrimSpace(modelID) == "" {
 		return ""
 	}
 	return proxyServer.ResolveQuotaBadgeText(strings.TrimSpace(accountID), strings.TrimSpace(accountEmail), strings.TrimSpace(modelID))

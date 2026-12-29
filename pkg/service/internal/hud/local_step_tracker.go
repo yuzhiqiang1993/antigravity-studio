@@ -298,7 +298,11 @@ func resolveLocalCandidateNodeMeta(
 			isSub = true
 		}
 	}
-	quotaBadge = resolveHUDQuotaBadge(s.ProxyServer, cand.accountID, cand.accountEmail, cand.isOfficial, modelID)
+	quotaModelID := modelID
+	if cand.isOfficial {
+		quotaModelID = officialHUDModelID(s.Identities, cand.upstreamModelID, cand.runtimeModelID, cand.modelID, cand.requestedModelID, cand.responseModelID, modelID)
+	}
+	quotaBadge = resolveHUDQuotaBadge(s.ProxyServer, cand.accountID, cand.accountEmail, cand.isOfficial, quotaModelID)
 	return modelID, ctxTokens, isSub, quotaBadge
 }
 

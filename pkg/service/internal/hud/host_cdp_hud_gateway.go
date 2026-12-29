@@ -145,7 +145,7 @@ func buildHUDPerfFromGatewayAnchor(
 			agg.ReasoningTokens = int64(reasVal)
 		}
 	}
-	quotaBadge := localizeHUDQuotaBadge(resolveHUDQuotaBadge(s.ProxyServer, model.StringOrEmpty(anchor.RoutedAccountID), model.StringOrEmpty(anchor.RoutedAccountEmail), anchor.IsOfficialPassthrough, modelID), lang)
+	quotaBadge := localizeHUDQuotaBadge(activityHUDQuotaBadge(s.Identities, s.ProxyServer, anchor), lang)
 	srcLabel := msgGatewayLive.Text(lang)
 	perf := &model.ComposerHUDPerfMetrics{
 		FirstTokenMs:            ttftPtr,

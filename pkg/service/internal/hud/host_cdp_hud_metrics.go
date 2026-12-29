@@ -41,10 +41,7 @@ func buildMetrics(s *Deps, ctx context.Context, hostType model.HostType, convers
 	if convID == "" {
 		out := buildEmptyComposerHUDMetrics("", style, lang, nowMs)
 		family := resolveHUDQuotaFamilyFromModel(resolveHUDDOMModelID(s.CatalogProbe, s.ConfigStore, domModelLabel))
-		out.Quota = buildComposerHUDQuotaSummary(s, ctx, hostType, "", out, nowMs/1000)
-		if out.Quota != nil {
-			out.Quota.ActiveFamily = family
-		}
+		out.Quota = buildComposerHUDQuotaSummary(s, ctx, hostType, "", out, family, nowMs/1000)
 		out.PoolQuota = buildHUDPoolQuota(s, ctx, hostType, "", out, family, nowMs/1000)
 		applyOptimizeConfig(out, cfg)
 		return out
@@ -88,8 +85,9 @@ func buildMetrics(s *Deps, ctx context.Context, hostType model.HostType, convers
 		out.Context.ModelDisplayName = hudContextModelName(out.Context.ModelID, cfg)
 	}
 	out.Subagents = subagents
-	out.Quota = buildComposerHUDQuotaSummary(s, ctx, hostType, convID, out, nowMs/1000)
-	out.PoolQuota = buildHUDPoolQuota(s, ctx, hostType, convID, out, resolveHUDQuotaActiveFamily(out), nowMs/1000)
+	family := resolveHUDQuotaActiveFamily(s.Identities, out)
+	out.Quota = buildComposerHUDQuotaSummary(s, ctx, hostType, convID, out, family, nowMs/1000)
+	out.PoolQuota = buildHUDPoolQuota(s, ctx, hostType, convID, out, family, nowMs/1000)
 	if out.Performance != nil && inFlightSubTokens > 0 {
 		out.Performance.SessionTotalTokens += inFlightSubTokens
 		out.Performance.SessionOutputTokens += inFlightSubTokens

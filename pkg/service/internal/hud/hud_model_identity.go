@@ -9,6 +9,22 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
+// 官方模型的占位符只有在目录能还原时才可用，未收录的编号不能当成 Gemini。
+func officialHUDModelID(identities *store.OfficialIdentityRegistry, candidates ...string) string {
+	for _, raw := range candidates {
+		if raw == "" {
+			continue
+		}
+		if id := identities.FirstNonInternalModelCandidate(raw); id != "" {
+			return id
+		}
+		if id, ok := identities.LookupPlaceholder(raw); ok {
+			return id
+		}
+	}
+	return ""
+}
+
 func hudModelSlug(raw string) string {
 	s := StripModelPrefix(model.StripContextWindowSuffix(raw))
 	if s == "" {

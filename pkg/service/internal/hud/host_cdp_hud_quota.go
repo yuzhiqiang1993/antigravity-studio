@@ -19,13 +19,14 @@ func buildComposerHUDQuotaSummary(
 	hostType model.HostType,
 	convID string,
 	metrics *model.ComposerHUDMetrics,
+	activeFamily string,
 	nowSec int64,
 ) *model.ComposerHUDQuotaSummary {
 	if s == nil || s.AccountStore == nil {
 		return nil
 	}
 	acc, isRelayed := resolveHUDQuotaAccount(s, ctx, hostType, convID, metrics)
-	return buildComposerHUDQuotaSummaryForAccount(s.AccountStore, acc, isRelayed, resolveHUDQuotaActiveFamily(metrics), nowSec)
+	return buildComposerHUDQuotaSummaryForAccount(s.AccountStore, acc, isRelayed, activeFamily, nowSec)
 }
 
 func buildHUDHostQuotaSummary(
@@ -84,7 +85,7 @@ func buildComposerHUDQuotaSummaryForAccount(
 	}
 }
 
-func resolveHUDQuotaActiveFamily(metrics *model.ComposerHUDMetrics) string {
+func resolveHUDQuotaActiveFamily(identities *store.OfficialIdentityRegistry, metrics *model.ComposerHUDMetrics) string {
 	if metrics == nil {
 		return ""
 	}
@@ -92,23 +93,14 @@ func resolveHUDQuotaActiveFamily(metrics *model.ComposerHUDMetrics) string {
 		return ""
 	}
 	var raw string
-	if metrics.Routing != nil {
-		raw = model.FirstNonEmptyTrimmed(
-			metrics.Routing.RuntimeModelID,
-			metrics.Routing.UpstreamModelID,
-			metrics.Routing.ResponseModelID,
-			metrics.Routing.RequestedModelID,
-			metrics.Routing.DisplayModel,
-		)
+	if r := metrics.Routing; r != nil {
+		raw = officialHUDModelID(identities, r.UpstreamModelID, r.RuntimeModelID, r.RequestedModelID, r.ResponseModelID)
 	}
 	if raw == "" && metrics.Performance != nil {
-		raw = strings.TrimSpace(metrics.Performance.ModelID)
+		raw = officialHUDModelID(identities, metrics.Performance.ModelID)
 	}
 	if raw == "" && metrics.Context != nil {
-		raw = model.FirstNonEmptyTrimmed(metrics.Context.ModelID, metrics.Context.ModelDisplayName)
-	}
-	if raw == "" {
-		return ""
+		raw = officialHUDModelID(identities, metrics.Context.ModelID)
 	}
 	return resolveHUDQuotaFamilyFromModel(raw)
 }

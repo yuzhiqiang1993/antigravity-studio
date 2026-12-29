@@ -104,6 +104,15 @@ func TestBackgroundTaskOverviewHUDTrayAndIsolation(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("save account: %v", err)
 	}
+	if err := svc.accountStore.SaveQuotaSnapshot("acc-bg-1", model.AccountQuotaSnapshot{
+		AccountID: "acc-bg-1",
+		Groups: []model.QuotaGroup{
+			{Family: "gemini", Buckets: []model.ModelQuotaInfo{{ID: "gemini-5h", Window: "5h", RemainingFraction: .82}}},
+			{Family: "claude", Buckets: []model.ModelQuotaInfo{{ID: "claude-5h", Window: "5h", RemainingFraction: .16}}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	const (
 		proxyConv  = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -118,12 +127,14 @@ func TestBackgroundTaskOverviewHUDTrayAndIsolation(t *testing.T) {
 	if _, err := svc.activityStore.DB().Exec(`
 		INSERT INTO activity_logs (
 			id, timestamp, method, path, status_code, duration_ms,
-			model_id, is_official_passthrough, session_id, is_subagent,
+			model_id, model_identity_json, is_official_passthrough, session_id, is_subagent,
 			routed_account_id, routed_account_email, client_source,
 			input_tokens, output_tokens
 		) VALUES
-			('bg-proxy-1', ?, 'POST', '/v1/generateContent', 200, ?, 'gemini-3-pro', 1, ?, 0, 'acc-bg-1', 'bg@example.com', 'Antigravity App', 1800, 260),
-			('bg-bypass-1', ?, 'POST', '/v1/generateContent', 200, ?, 'gemini-3-pro', 1, ?, 0, 'acc-bg-1', 'bg@example.com', 'Antigravity App', 1200, 180)
+			('bg-proxy-1', ?, 'POST', '/v1/generateContent', 200, ?, 'MODEL_PLACEHOLDER_M403',
+			 '{"requested_model_id":"MODEL_PLACEHOLDER_M403","response_model_id":"claude-sonnet-4-6"}',
+			 1, ?, 0, 'acc-bg-1', 'bg@example.com', 'Antigravity App', 1800, 260),
+			('bg-bypass-1', ?, 'POST', '/v1/generateContent', 200, ?, 'gemini-3-pro', NULL, 1, ?, 0, 'acc-bg-1', 'bg@example.com', 'Antigravity App', 1200, 180)
 	`, proxyTurnMs, proxyDurMs, proxyConv, proxyTurnMs, proxyDurMs, bypassConv); err != nil {
 		t.Fatalf("insert activity logs: %v", err)
 	}
@@ -248,6 +259,15 @@ func TestBackgroundTaskOverviewHUDTrayAndIsolation(t *testing.T) {
 		mProxy.Performance.ActionLabel != "后台任务" || mProxy.Performance.BackgroundTaskCount != 1 ||
 		mProxy.Performance.ActionTarget != "Build macOS package" || mProxy.SourceKind == "empty" {
 		t.Fatalf("unexpected proxy HUD metrics: %+v / %+v", mProxy, mProxy.Performance)
+	}
+	// 官方占位符尚未收录时，响应中的 Claude 型号仍能确定额度池。
+	const wantBadge = "5h 16.00%"
+	if node.QuotaBadgeText != wantBadge || mProxy.Performance.QuotaBadge != wantBadge ||
+		mProxy.Routing == nil || mProxy.Routing.QuotaBadge != wantBadge {
+		t.Errorf("want Claude quota %q, got overview=%q performance=%q routing=%+v", wantBadge, node.QuotaBadgeText, mProxy.Performance.QuotaBadge, mProxy.Routing)
+	}
+	if mProxy.Quota == nil || mProxy.Quota.ActiveFamily != "claude" || mProxy.PoolQuota == nil || mProxy.PoolQuota.ActiveFamily != "claude" {
+		t.Errorf("expected Claude in both quota views, got account=%+v pool=%+v", mProxy.Quota, mProxy.PoolQuota)
 	}
 
 	// HUD 直连新会话（空 L1/L2b 历史）仍展示后台任务芯片，且 SourceKind != "empty"
