@@ -70,11 +70,7 @@ func ViewWithNetwork(p *kit.Page, initialNetwork bool, network func()) {
 	ui.OnCleanup(e.resumeShortcutRecordingOnCleanup)
 	p.On("desktop_refresh config_updated", e.refresh)
 	p.On("global_shortcuts_updated", e.loadShortcuts)
-	p.On("model_catalog_updated account_quota_updated", func() {
-		if e.tab.Peek() == routingTab || e.tab.Peek() == overviewTab || e.rulesOpen.Peek() {
-			e.loadModels(false)
-		}
-	})
+	p.On("model_catalog_updated account_quota_updated", e.refreshModels)
 	p.On("update_available update_download_progress", e.loadAbout)
 	e.refresh()
 }
@@ -174,7 +170,13 @@ func (e *editor) mainArea() {
 func (e *editor) refresh() {
 	e.reload()
 	e.loadSummaryData()
-	e.loadTab(false)
+	e.refreshModels()
+}
+
+func (e *editor) refreshModels() {
+	if tab := e.tab.Peek(); tab == routingTab || tab == overviewTab || e.rulesOpen.Peek() {
+		e.loadModels(false)
+	}
 }
 
 func (e *editor) loadSummaryData() {
@@ -187,26 +189,6 @@ func (e *editor) loadSummaryData() {
 	e.loadAbout()
 }
 
-func (e *editor) loadTab(ensure bool) {
-	if e.Svc == nil {
-		return
-	}
-	switch e.tab.Peek() {
-	case overviewTab:
-		e.loadSummaryData()
-		e.loadModels(ensure)
-	case generalTab:
-		e.loadTray()
-		e.loadShortcuts()
-	case routingTab:
-		e.loadModels(ensure)
-	case dataTab:
-		e.loadSize()
-	case aboutTab:
-		e.loadAbout()
-	}
-}
-
 func (e *editor) selectTab(id int) {
 	e.ClearSpotlight()
 	if id == networkTab && e.network == nil {
@@ -217,7 +199,20 @@ func (e *editor) selectTab(id int) {
 	e.query.Set("")
 	e.previewPreset.Set("")
 	e.tab.Set(id)
-	e.loadTab(true)
+	switch id {
+	case overviewTab:
+		e.loadSummaryData()
+		e.loadModels(true)
+	case generalTab:
+		e.loadTray()
+		e.loadShortcuts()
+	case routingTab:
+		e.loadModels(true)
+	case dataTab:
+		e.loadSize()
+	case aboutTab:
+		e.loadAbout()
+	}
 }
 
 func (e *editor) locateTab(id int, target string) {
