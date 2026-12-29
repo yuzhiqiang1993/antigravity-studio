@@ -3,6 +3,7 @@ package relay
 import (
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -27,15 +28,30 @@ func TestDraftPreservesSeparateWindowThresholds(t *testing.T) {
 	}
 }
 
-func TestSeparateWindowThresholdsAreVisible(t *testing.T) {
+func TestRelayThresholdSelectorsAndSharedPreset(t *testing.T) {
 	v, tt := testPage(t, false)
 	latest := *v.live.Peek()
 	latest.revision++
 	latest.config.SetQuotaThresholds(10, 2)
+	saved := latest.config
 	v.accept(&latest)
 	v.editor.Set(newDraft(latest.settings))
 	tt.Frame()
-	if !tt.HasText(v.T("accountsRelayThresholdLabel")) || !tt.HasText(v.T("accountsRelayWeeklyThresholdLabel")) || !tt.HasText("10%") || !tt.HasText("2%") {
-		t.Fatal("both window thresholds must be visible in the scheduling draft", tt.Texts())
+	check := func(key, want string) {
+		t.Helper()
+		field, ok := tt.AccessByRole(ui.RolePopUpButton, v.T(key))
+		if !ok || field.Offscreen || field.Value != want {
+			t.Fatalf("%s selector: got %q, want %q", key, field.Value, want)
+		}
+	}
+	check("accountsRelayThresholdLabel", "10%")
+	check("accountsRelayWeeklyThresholdLabel", "2%")
+	click(t, tt, v.T("accountsPoolThresholdBoth")+" 3%")
+	check("accountsRelayThresholdLabel", "3%")
+	check("accountsRelayWeeklyThresholdLabel", "3%")
+	want := saved
+	want.SetQuotaThresholds(3, 3)
+	if !sameConfig(v.editor.Peek().value(), want) || !sameConfig(v.live.Peek().config, saved) {
+		t.Fatal("preset should only update the two thresholds in the draft")
 	}
 }

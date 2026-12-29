@@ -86,7 +86,8 @@ func (v *page) scopeBar() {
 			})
 		})
 		v.poolSwitch(state)
-		ui.Show(func() bool { return state.Get().enabled }, v.poolOptions)
+		ui.Show(func() bool { return state.Get().enabled }, v.poolStrategy)
+		v.thresholdButton()
 		needsMembers := func() bool { return state.Get().hint == "accountsPoolNeedConfigMembersHint" }
 		count := func() string { return v.T("accountsPoolQuotaSampleCount", "count", strconv.Itoa(state.Get().members)) }
 		ui.ButtonBase().Group().Style(chipStyle, s.When(needsMembers, s.Background(s.Palette.Accent.Alpha(.08)), s.BorderColor(s.Palette.Accent.Alpha(.35)), s.TextColor(s.Palette.Accent))).
@@ -119,25 +120,20 @@ func (v *page) poolSwitch(state ui.Reader[poolState]) {
 			}
 			next := d.relay
 			next.Enabled = !next.Enabled
-			v.savePool(d, next, v.T("accountsRelayConfigSaved"))
+			v.savePool(d, next, func() { v.Toast(v.T("accountsRelayConfigSaved")) })
 		}).Children(func() {
 		ui.Text(v.T("accountsPoolShortLabel"))
 		kit.SwitchTrack(on)
 	})
 }
 
-func (v *page) poolOptions() {
+func (v *page) poolStrategy() {
 	ui.Dynamic(func() {
 		d := v.data.Get()
 		if d == nil {
 			return
 		}
-		name := v.strategyName(d.relay.Strategy)
-		thresholds := d.relay.QuotaThresholds()
-		percent := strconv.Itoa(thresholds.FiveHour) + "%"
-		if thresholds.FiveHour != thresholds.Weekly {
-			percent = v.T("accountsPoolThresholdPair", "five", strconv.Itoa(thresholds.FiveHour), "weekly", strconv.Itoa(thresholds.Weekly))
-		}
+		name := func() string { return v.strategyName(d.relay.Strategy) }
 		strategy := poolOption(v.T("accountsPoolStrategyPrefix"), name, "").Tooltip(v.T("accountsPoolStrategyTooltip")).MenuBase(ui.NewSignal(false))
 		strategy.Popup(func(panel ui.Element) {
 			panel.Scrollbars(false).Style(menuPanel, kit.PopoverMotion(), s.Origin(0, 0), s.Width(264), s.Gap(1))
@@ -146,7 +142,7 @@ func (v *page) poolOptions() {
 				strategy.Item().Style(menuItem, s.Height(s.Auto), s.Padding(6, 10), s.Gap(8), s.Align(s.Start), s.When(selected, s.Background(s.Palette.Accent.Alpha(.10)))).Label(v.T(opt.label)).OnClick(func() {
 					next := d.relay
 					next.Strategy = opt.id
-					v.savePool(d, next, v.T("accountsPoolStrategyLabel", "strategy", v.T(opt.label)))
+					v.savePool(d, next, func() { v.Toast(v.T("accountsPoolStrategyLabel", "strategy", v.T(opt.label))) })
 				}).Children(func() {
 					kit.Icon("check", 12).Style(s.When(!selected, s.Opacity(0)), s.TextColor(s.Palette.Accent))
 					ui.Column().Style(stretch, s.Gap(2)).Children(func() {
@@ -156,26 +152,11 @@ func (v *page) poolOptions() {
 				})
 			}
 		}, ui.Placement{Align: s.Start})
-		threshold := poolOption(v.T("accountsPoolThresholdPrefix"), percent, v.T("accountsPoolThresholdSuffix")).Tooltip(v.T("accountsPoolThresholdTooltip")).MenuBase(ui.NewSignal(false))
-		threshold.Popup(func(panel ui.Element) {
-			panel.Scrollbars(false).Style(menuPanel, kit.PopoverMotion(), s.Origin(0, 0), s.Width(160))
-			for _, pct := range []int{1, 3, 5, 10, 15, 20} {
-				label := strconv.Itoa(pct) + "%"
-				if pct == 5 {
-					label += " (" + v.T("accountsPoolThresholdDefaultSuffix") + ")"
-				}
-				menuOption(threshold, label, pct == thresholds.FiveHour && pct == thresholds.Weekly, func() {
-					next := d.relay
-					next.SetQuotaThresholds(pct, pct)
-					v.savePool(d, next, v.T("accountsPoolThreshold", "percent", strconv.Itoa(pct)))
-				})
-			}
-		})
 	})
 }
 
-func poolOption(prefix, value, suffix string) ui.Element {
-	return ui.ButtonBase().Style(chipStyle).Label(prefix + " " + value + suffix).Children(func() {
+func poolOption(prefix string, value func() string, suffix string) ui.Element {
+	return ui.ButtonBase().Style(chipStyle).Label(func() string { return prefix + " " + value() + suffix }).Children(func() {
 		ui.Text(prefix).Style(s.TextColor(func() s.Color { return kit.Colors().VariantText }))
 		ui.Row().Style(s.Gap(2)).Children(func() {
 			ui.Text(value).Style(s.SingleLine(true), s.MaxWidth(180), s.FontWeight(s.Semibold))
@@ -188,7 +169,7 @@ func poolOption(prefix, value, suffix string) ui.Element {
 }
 
 // 快捷操作使用用户看到的同一份配置和版本。更新失败时开关保持服务端状态。
-func (v *page) savePool(base *snapshot, next model.AccountPoolRelayConfig, notice string) {
+func (v *page) savePool(base *snapshot, next model.AccountPoolRelayConfig, saved func()) {
 	if latest := v.data.Peek(); latest == nil || latest.revision != base.revision {
 		v.Toast(v.T("accountsRelayConfigStale"))
 		return
@@ -202,7 +183,7 @@ func (v *page) savePool(base *snapshot, next model.AccountPoolRelayConfig, notic
 			return stale
 		}
 		return err
-	}, func() { v.reload(); v.Toast(notice) })
+	}, func() { v.reload(); saved() })
 }
 
 func (v *page) poolButton(state ui.Reader[poolState]) {

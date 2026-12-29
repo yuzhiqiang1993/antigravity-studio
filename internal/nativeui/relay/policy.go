@@ -61,11 +61,7 @@ func (d *draft) value() model.AccountPoolRelayConfig {
 	cfg := d.base.config
 	cfg.Enabled = d.enabled.Peek()
 	cfg.Strategy = d.strategy.Peek()
-	fiveHour, _ := strconv.Atoi(d.fiveHourThreshold.Peek())
-	weekly, _ := strconv.Atoi(d.weeklyThreshold.Peek())
-	if thresholds := cfg.QuotaThresholds(); thresholds.FiveHour != fiveHour || thresholds.Weekly != weekly {
-		cfg.SetQuotaThresholds(fiveHour, weekly)
-	}
+	kit.ApplyQuotaThresholds(&cfg, d.fiveHourThreshold, d.weeklyThreshold)
 	cfg.RateLimitCooldownSeconds, _ = strconv.Atoi(d.cooldown.Peek())
 	cfg.ExcludedAccountIDs = slices.Sorted(maps.Keys(d.excluded.Peek()))
 	return cfg
@@ -203,9 +199,8 @@ func (v *page) controls(d *draft, state *ui.Memo[selectionState]) {
 		}
 	})
 	ui.Column().Style(s.Gap(6), s.Margin(10, 0, 12)).Children(func() {
-		choice(v.T("accountsRelayThresholdLabel"), d.fiveHourThreshold, []int{1, 2, 3, 5, 10, 15, 20}, "%").Tooltip(v.T("accountsRelayThresholdHint"))
-		choice(v.T("accountsRelayWeeklyThresholdLabel"), d.weeklyThreshold, []int{1, 2, 3, 5, 10, 15, 20}, "%").Tooltip(v.T("accountsRelayThresholdHint"))
-		choice(v.T("accountsRelayCooldownLabel"), d.cooldown, []int{15, 30, 60, 120, 300}, "s")
+		v.QuotaThresholdFields(d.fiveHourThreshold, d.weeklyThreshold)
+		kit.RelayChoice(v.T("accountsRelayCooldownLabel"), d.cooldown, []int{15, 30, 60, 120, 300}, "s")
 	})
 	ui.Text(v.T("relayDialogStrategyLabel")).Style(topLine, subtle, s.Padding(10, 4, 6), s.FontWeight(s.Semibold), s.LineHeight(1.5))
 	ui.Text(v.T("relayDialogStrategySceneHint")).Style(subtle, s.LineHeight(1.5), s.Margin(0, 4, 6))
@@ -240,28 +235,6 @@ func (v *page) controls(d *draft, state *ui.Memo[selectionState]) {
 			})
 		}
 	}).Label(v.T("relayDialogStrategyLabel")).Style(s.Gap(4))
-}
-
-func choice(title string, selected *ui.Signal[string], presets []int, suffix string) ui.Element {
-	current, _ := strconv.Atoi(selected.Peek())
-	if !slices.Contains(presets, current) {
-		presets = append(presets, current)
-		slices.Sort(presets)
-	}
-	values := make([]string, len(presets))
-	for i, n := range presets {
-		values[i] = strconv.Itoa(n)
-	}
-	return ui.Row().Style(line).Children(func() {
-		ui.Text(title).Style(flexText, s.FontSize(12), s.TextColor(secondary)).TooltipTruncated()
-		kit.DialogSelect(selected, values, func(base string) string { return base + suffix }).Label(title).Style(field, s.MinWidth(58), s.When(suffix == "s",
-			s.MinWidth(68)), s.Padding(0, 10), s.FontWeight(s.Semibold), s.NoShrink(true), s.TextColor(func() s.Color {
-			if suffix == "%" {
-				return kit.TitleColor()
-			}
-			return s.Palette.Text
-		}))
-	})
 }
 
 func (v *page) rules(d *draft) {
