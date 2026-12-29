@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -86,6 +87,40 @@ func TestGeminiToChatNonstreamGolden(t *testing.T) {
 	}
 	if jsonwire.CompactValue(gotJSON) != jsonwire.CompactValue(wantJSON) {
 		t.Fatalf("got %s, want %s", gotJSON, wantJSON)
+	}
+}
+
+func TestConvertStreamPayloadHooksOnDecodeError(t *testing.T) {
+	const valid = `{"choices":[{"delta":{"content":"ok"}}]}`
+	const invalid = `{invalid}`
+	const input = "data: " + valid + "\n\ndata: " + invalid + "\n\n"
+	for _, tc := range []struct {
+		name          string
+		raw, verified bool
+		want          []string
+	}{
+		{"both", true, true, []string{"verified:" + valid, "raw:" + invalid}},
+		{"raw only", true, false, []string{"raw:" + valid, "raw:" + invalid}},
+		{"verified only", false, true, []string{"verified:" + valid}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			var hooks ConvertStreamHooks
+			if tc.raw {
+				hooks.OnPayloadBytes = func(p []byte) { got = append(got, "raw:"+string(p)) }
+			}
+			if tc.verified {
+				hooks.OnVerifiedPayload = func(p []byte) { got = append(got, "verified:"+string(p)) }
+			}
+			metrics, err := ConvertStreamWithHooks(httptest.NewRecorder(), strings.NewReader(input),
+				model.ProtocolOpenAIChatCompletions, codec.DownstreamGemini, false, "test-model", time.Time{}, hooks)
+			if codec.ConversionFailureSource(err) != model.ErrorSourceUpstreamProtocol || !metrics.ResponseError {
+				t.Fatalf("expected upstream protocol failure, got metrics=%+v err=%v", metrics, err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("payload callbacks = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 
