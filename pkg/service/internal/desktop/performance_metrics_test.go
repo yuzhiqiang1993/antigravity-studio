@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"testing"
+	"time"
 )
 
 func TestRuntimePerformanceNullableMetrics(t *testing.T) {
@@ -28,7 +29,6 @@ func TestRuntimePerformanceNullableMetrics(t *testing.T) {
 		{name: "linux zero", goos: "linux", processCPU: "0", rss: "100 0 0 0 0 0 0", want: [4]string{"0", "0", "null", "0"}},
 		{name: "linux file failure", goos: "linux", processCPU: "0", fileErr: failure, want: [4]string{"0", "0", "null", "null"}},
 		{name: "linux incomplete statm", goos: "linux", processCPU: "0", rss: "100", want: [4]string{"0", "0", "null", "null"}},
-		{name: "windows unsupported", goos: "windows", want: [4]string{"null", "null", "null", "null"}},
 		{name: "unknown unsupported", goos: "other", want: [4]string{"null", "null", "null", "null"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -84,6 +84,31 @@ func TestRuntimePerformanceNullableMetrics(t *testing.T) {
 				t.Fatal("unavailable OS metrics must not discard Go runtime metrics")
 			}
 		})
+	}
+}
+
+func TestCPUCounterDeltas(t *testing.T) {
+	start := time.Now()
+	base := cpuCounters{at: start, process: time.Second, total: 1_000, idle: 600}
+	next := cpuCounters{at: start.Add(time.Second), process: 3 * time.Second, total: 1_400, idle: 700}
+	process, system := next.since(base)
+	sample := performanceSnapshot(4, process, system, new(int64(4096)))
+	if process == nil || *process != 200 || sample.NormalizedCPUPercent == nil || *sample.NormalizedCPUPercent != 50 ||
+		system == nil || *system != 75 || *sample.PhysicalRSSBytes != 4096 {
+		t.Fatalf("invalid multi-core sample: %+v", sample)
+	}
+	for _, prev := range []cpuCounters{{}, next, {at: next.at.Add(time.Second), total: 1_600}} {
+		if p, s := next.since(prev); p != nil || s != nil {
+			t.Error("missing or non-increasing counters must not report zero CPU")
+		}
+	}
+	next.process, next.idle = base.process, base.idle+400
+	if p, s := next.since(base); p == nil || s == nil || *p != 0 || *s != 0 {
+		t.Fatal("idle CPU must be reported as zero")
+	}
+	next.at = time.Time{}
+	if p, s := next.since(base); p != nil || s == nil {
+		t.Fatal("missing process counters discarded the system sample")
 	}
 }
 

@@ -13,17 +13,39 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-// CurrentRuntimePerformanceSnapshot 返回前端性能页所需的真实 CPU/RSS/Go 运行时指标。
-func CurrentRuntimePerformanceSnapshot() model.RuntimePerformanceSnapshot {
-	return sampleRuntimePerformance(runtime.GOOS, runtime.NumCPU(), performanceCommandOutput, os.ReadFile)
+// CPU 累计时间只对相邻有效读数求差。系统内核时间已包含空闲时间。
+type cpuCounters struct {
+	at      time.Time
+	process time.Duration
+	total   uint64
+	idle    uint64
+}
+
+func (now cpuCounters) since(prev cpuCounters) (process, system *float64) {
+	if elapsed := now.at.Sub(prev.at); !prev.at.IsZero() && elapsed > 0 && now.process >= prev.process {
+		value := 100 * float64(now.process-prev.process) / float64(elapsed)
+		process = &value
+	}
+	if prev.total > 0 && now.total > prev.total && now.idle >= prev.idle {
+		total, idle := now.total-prev.total, now.idle-prev.idle
+		if idle <= total {
+			value := 100 * float64(total-idle) / float64(total)
+			system = &value
+		}
+	}
+	return process, system
 }
 
 // 注入采样 I/O，测试无需运行真实命令或读取宿主的 /proc。
 func sampleRuntimePerformance(goos string, processors int, output func(string, ...string) ([]byte, error), readFile func(string) ([]byte, error)) model.RuntimePerformanceSnapshot {
+	processCPU, rssBytes := readProcessCPUAndRSS(goos, output, readFile)
+	return performanceSnapshot(processors, processCPU, readSystemCPUPercent(goos, processors, output), rssBytes)
+}
+
+func performanceSnapshot(processors int, processCPU, systemCPU *float64, rssBytes *int64) model.RuntimePerformanceSnapshot {
 	var mem runtime.MemStats
 	runtime.ReadMemStats(&mem)
 	processors = max(processors, 1)
-	processCPU, rssBytes := readProcessCPUAndRSS(goos, output, readFile)
 	var normalizedCPU *float64
 	if processCPU != nil {
 		value := *processCPU / float64(processors)
@@ -32,7 +54,7 @@ func sampleRuntimePerformance(goos string, processors int, output func(string, .
 	return model.RuntimePerformanceSnapshot{
 		ProcessCPUPercent:    processCPU,
 		NormalizedCPUPercent: normalizedCPU,
-		SystemCPUPercent:     readSystemCPUPercent(goos, processors, output),
+		SystemCPUPercent:     systemCPU,
 		AvailableProcessors:  processors,
 		PhysicalRSSBytes:     rssBytes,
 		HeapAllocBytes:       int64(mem.HeapAlloc),
