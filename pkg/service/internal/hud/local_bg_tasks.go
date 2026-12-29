@@ -227,13 +227,12 @@ func buildLocalBackgroundTopologyNode(
 	sourceHost, clientName string,
 	nowMs int64,
 ) model.ActiveSessionNodeState {
-	modelID, ctxTokens, isSub, quotaBadge := resolveLocalCandidateNodeMeta(s, cand, summary.DBPath)
-	return localTopologyNode(cand, sourceHost, clientName, modelID, quotaBadge, ctxTokens, isSub, localTopologyAction{
-		kind:            "background_task",
-		label:           model.FormatBackgroundTaskLabelForLang(summary.Count, model.LanguageChinese),
-		target:          summary.ActionTarget,
-		backgroundCount: summary.Count,
-		elapsedSec:      int(max(0, nowMs-summary.EarliestStartedAtMs) / 1000),
-		requestID:       fmt.Sprintf("local_bg_%s", cand.convID),
-	})
+	node := localTopologyNode(s, cand, sourceHost, clientName, summary.DBPath)
+	node.ActionKind = "background_task"
+	node.ActionLabel = model.FormatBackgroundTaskLabelForLang(summary.Count, model.LanguageChinese)
+	node.ActionTarget = summary.ActionTarget
+	node.BackgroundTaskCount = summary.Count
+	node.ElapsedSeconds = int(max(0, nowMs-summary.EarliestStartedAtMs) / 1000)
+	node.RequestID = fmt.Sprintf("local_bg_%s", cand.convID)
+	return node
 }

@@ -275,37 +275,6 @@ func matchLocalBackgroundTaskNode(
 	return buildLocalBackgroundTopologyNode(s, cand, summary, sourceHost, clientName, nowMs), true
 }
 
-func resolveLocalCandidateNodeMeta(
-	s *Deps,
-	cand *localSessionCandidate,
-	dbPath string,
-) (modelID string, ctxTokens int64, isSub bool, quotaBadge string) {
-	modelID = model.FirstNonEmptyTrimmed(cand.runtimeModelID, cand.upstreamModelID, cand.responseModelID, cand.requestedModelID, cand.modelID)
-	ctxTokens = cand.contextTokens
-	if (modelID == "" || ctxTokens <= 0) && dbPath != "" {
-		dbStats := s.Sessions.ReadSessionDBTokenStats(dbPath)
-		if modelID == "" && dbStats.LastModelID != "" {
-			modelID = dbStats.LastModelID
-		}
-		if ctxTokens <= 0 && dbStats.ContextTokens > 0 {
-			ctxTokens = dbStats.ContextTokens
-		}
-	}
-
-	isSub = cand.isSubagent
-	if !isSub {
-		if parentID, _ := ResolveParentSessionID(s, cand.convID, ""); parentID != "" && parentID != cand.convID {
-			isSub = true
-		}
-	}
-	quotaModelID := modelID
-	if cand.isOfficial {
-		quotaModelID = officialHUDModelID(s.Identities, cand.upstreamModelID, cand.runtimeModelID, cand.modelID, cand.requestedModelID, cand.responseModelID, modelID)
-	}
-	quotaBadge = resolveHUDQuotaBadge(s.ProxyServer, cand.accountID, cand.accountEmail, cand.isOfficial, quotaModelID)
-	return modelID, ctxTokens, isSub, quotaBadge
-}
-
 func buildLocalRunningTopologyNode(
 	s *Deps,
 	cand *localSessionCandidate,
@@ -313,31 +282,42 @@ func buildLocalRunningTopologyNode(
 	sourceHost, clientName, dbPath string,
 	nowMs int64,
 ) model.ActiveSessionNodeState {
-	actionKind, toolName, actionLabel, actionTarget := resolveLocalStepAction(step)
-	modelID, ctxTokens, isSub, quotaBadge := resolveLocalCandidateNodeMeta(s, cand, dbPath)
-	return localTopologyNode(cand, sourceHost, clientName, modelID, quotaBadge, ctxTokens, isSub, localTopologyAction{
-		kind:       actionKind,
-		label:      actionLabel,
-		tool:       toolName,
-		target:     actionTarget,
-		elapsedSec: int(max(0, nowMs-step.StartedAtMs) / 1000),
-		requestID:  fmt.Sprintf("local_step_%s_%d", cand.convID, step.StepIndex),
-	})
+	node := localTopologyNode(s, cand, sourceHost, clientName, dbPath)
+	node.ActionKind, node.ToolCallName, node.ActionLabel, node.ActionTarget = resolveLocalStepAction(step)
+	node.ElapsedSeconds = int(max(0, nowMs-step.StartedAtMs) / 1000)
+	node.RequestID = fmt.Sprintf("local_step_%s_%d", cand.convID, step.StepIndex)
+	return node
 }
 
-type localTopologyAction struct {
-	kind, label, tool, target, requestID string
-	backgroundCount                      int
-	elapsedSec                           int
-}
+func localTopologyNode(s *Deps, cand *localSessionCandidate, sourceHost, clientName, dbPath string) model.ActiveSessionNodeState {
+	modelID := model.FirstNonEmptyTrimmed(cand.runtimeModelID, cand.modelID, cand.requestedModelID, cand.upstreamModelID, cand.responseModelID)
+	ctxTokens := cand.contextTokens
+	if (modelID == "" || ctxTokens <= 0) && dbPath != "" && s != nil && s.Sessions != nil {
+		// 宿主库可能还停留在上一轮。缺少用量时，只补用量，保留本轮的模型。
+		stats := s.Sessions.ReadSessionDBTokenStats(dbPath)
+		if modelID == "" {
+			modelID = strings.TrimSpace(stats.LastModelID)
+		}
+		if ctxTokens <= 0 && stats.ContextTokens > 0 {
+			ctxTokens = stats.ContextTokens
+		}
+	}
 
-func localTopologyNode(
-	cand *localSessionCandidate,
-	sourceHost, clientName, modelID, quotaBadge string,
-	ctxTokens int64,
-	isSub bool,
-	action localTopologyAction,
-) model.ActiveSessionNodeState {
+	isSub := cand.isSubagent
+	if !isSub {
+		parentID, _ := ResolveParentSessionID(s, cand.convID, "")
+		isSub = parentID != "" && parentID != cand.convID
+	}
+	modelName := modelID
+	var quotaBadge string
+	if s != nil {
+		var officialID string
+		if cand.isOfficial {
+			officialID = officialHUDModelID(s.Identities, cand.upstreamModelID, cand.runtimeModelID, cand.modelID, cand.requestedModelID, cand.responseModelID, modelID)
+			modelName = model.FirstNonEmptyTrimmed(officialID, modelID)
+		}
+		quotaBadge = resolveHUDQuotaBadge(s.ProxyServer, cand.accountID, cand.accountEmail, cand.isOfficial, officialID)
+	}
 	return model.ActiveSessionNodeState{
 		SessionAttribution: model.SessionAttribution{
 			RequestedModelID:   model.FirstNonEmptyTrimmed(cand.requestedModelID, modelID),
@@ -352,27 +332,18 @@ func localTopologyNode(
 			IsRelayed:          cand.isRelayed,
 			StatusCode:         200,
 		},
-		SessionID:           cand.convID,
-		SourceHost:          sourceHost,
-		ClientSourceName:    clientName,
-		AccountEmail:        cand.accountEmail,
-		AccountID:           cand.accountID,
-		IsOfficial:          cand.isOfficial,
-		ModelName:           modelID,
-		QuotaBadgeText:      quotaBadge,
-		ElapsedSeconds:      action.elapsedSec,
-		TokenCount:          0,
-		ContextTokens:       ctxTokens,
-		FlowPhase:           model.PhaseStreamingBack,
-		ActionKind:          action.kind,
-		ActionLabel:         action.label,
-		ToolCallName:        action.tool,
-		ActionTarget:        action.target,
-		BackgroundTaskCount: action.backgroundCount,
-		ExitAlpha:           1.0,
-		IsRetiring:          false,
-		IsSubagent:          isSub,
-		RequestID:           action.requestID,
+		SessionID:        cand.convID,
+		SourceHost:       sourceHost,
+		ClientSourceName: clientName,
+		AccountEmail:     cand.accountEmail,
+		AccountID:        cand.accountID,
+		IsOfficial:       cand.isOfficial,
+		ModelName:        modelName,
+		QuotaBadgeText:   quotaBadge,
+		ContextTokens:    ctxTokens,
+		FlowPhase:        model.PhaseStreamingBack,
+		ExitAlpha:        1.0,
+		IsSubagent:       isSub,
 	}
 }
 

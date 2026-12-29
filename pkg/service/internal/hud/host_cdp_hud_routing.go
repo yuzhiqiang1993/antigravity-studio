@@ -232,9 +232,11 @@ func BuildRoutingFromSession(identities *store.OfficialIdentityRegistry, sess *m
 	hostEmail := strings.TrimSpace(sess.HostAccountEmail)
 	provider := strings.TrimSpace(sess.ProviderName)
 	target := model.FirstNonEmptyTrimmed(accEmail, provider, hostEmail)
-	displayName := ""
-	if !sess.IsOfficial {
-		displayName = sess.ModelName
+	var displayName string
+	if sess.IsOfficial {
+		displayName = officialHUDModelID(identities, reqModel, runModel)
+	} else {
+		displayName = identities.FirstNonInternalModelCandidate(sess.ModelName, reqModel, runModel)
 	}
 	reasonCode := strings.TrimSpace(sess.DecisionReasonCode)
 	rawReason := strings.TrimSpace(sess.DecisionReason)
@@ -252,7 +254,7 @@ func BuildRoutingFromSession(identities *store.OfficialIdentityRegistry, sess *m
 		RuntimeModelID:    runModel,
 		UpstreamModelID:   upModel,
 		ResponseModelID:   respModel,
-		DisplayModel:      identities.FirstNonInternalModelCandidate(displayName, reqModel, runModel),
+		DisplayModel:      displayName,
 		DecisionReason:    decision,
 		DecisionReasonKey: key,
 		DecisionRaw:       rawReason,
@@ -394,6 +396,9 @@ func buildComposerHUDRoutingFromActivity(
 	provider := strings.TrimSpace(model.StringOrEmpty(routingRow.ProviderName))
 	modelID := model.StringOrEmpty(latest.ModelID)
 	route := activityHUDModels(identities, modelID, idDoc, evidence)
+	if latest.IsOfficialPassthrough && route.DisplayModel == "" {
+		route.DisplayModel = officialHUDModelID(identities, route.RequestedModelID, route.RuntimeModelID)
+	}
 	reasonCode := strings.TrimSpace(extraDoc.DecisionReasonCode)
 	rawReason := strings.TrimSpace(extraDoc.DecisionReason)
 	target := model.FirstNonEmptyTrimmed(accEmail, provider, hostEmail)
