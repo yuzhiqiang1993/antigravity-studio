@@ -146,3 +146,29 @@ func TestIconButtonHoverDoesNotBlink(t *testing.T) {
 		tt.Advance(16 * time.Millisecond)
 	}
 }
+
+func TestLoopMotionFollowsWindowAndPreferences(t *testing.T) {
+	var progress *ui.Animated
+	tt := ui.NewTester(func() {
+		progress = VisibilityLoop(time.Second, nil)
+		ui.Box().Style(s.Size(20), ui.LiveOpacity(progress), SpinAttr())
+		ui.Box().Style(s.Size(20), PulseOpacity(.4, 500*time.Millisecond, nil))
+	}, 120, 100)
+	defer tt.Close()
+	check := func(playing bool) {
+		t.Helper()
+		tt.Advance(200 * time.Millisecond)
+		if tt.Animating() != playing || (progress.Peek() > 0) != playing {
+			t.Fatalf("playing=%v running=%v progress=%v", playing, tt.Animating(), progress.Peek())
+		}
+	}
+	check(true)
+	tt.SetWindowHidden(true)
+	check(false)
+	tt.SetWindowHidden(false)
+	check(true)
+	tt.SetReduceMotion(true)
+	check(false)
+	tt.SetReduceMotion(false)
+	check(true)
+}

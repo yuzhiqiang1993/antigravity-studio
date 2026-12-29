@@ -43,68 +43,46 @@ func SpinIcon(name string, size int, extra ...s.Attr) ui.Element {
 	return el
 }
 
-// VisibilityLoop 返回与 WindowHidden() 及 ReduceMotion 联动的 0→1 周期动画值，隐藏时真正停止驱动帧。
+// 窗口隐藏或开启减少动态效果时，停止循环并恢复第一帧。
+func visibleKeyframes(frames []ui.Keyframe) *ui.Animated {
+	ctx := ui.Current()
+	hidden := ctx.WindowHidden()
+	start := frames[0].Value
+	value := ui.NewAnimated(start, ui.Smooth)
+	ui.Watch(func() bool { return !hidden.Get() && !ctx.Preferences().ReduceMotion }, func(on, _ bool) {
+		if on {
+			value.Play(frames, ui.KeyframeOptions{Repeat: ui.RepeatForever})
+		} else {
+			value.Jump(start)
+		}
+	})
+	return value
+}
+
+// VisibilityLoop 返回受窗口可见性与减少动态效果约束的 0→1 周期动画值。
 func VisibilityLoop(period time.Duration, ease ui.Easing) *ui.Animated {
-	c := ui.Current()
-	hidden := c.WindowHidden()
 	if ease == nil {
 		ease = ui.Linear
 	}
-	v := ui.NewAnimated(0, ui.Smooth)
-	frames := []ui.Keyframe{{Value: 0}, {At: period, Value: 1, Ease: ease}}
-	opts := ui.KeyframeOptions{Repeat: ui.RepeatForever}
-	ui.Watch(func() bool { return !hidden.Get() && !c.Preferences().ReduceMotion }, func(on, _ bool) {
-		if on {
-			v.Play(frames, opts)
-		} else {
-			v.Stop()
-			v.Jump(0)
-		}
-	})
-	return v
+	return visibleKeyframes([]ui.Keyframe{{Value: 0}, {At: period, Value: 1, Ease: ease}})
 }
 
-// SpinAttr 为指定图标元素绑定受 WindowHidden() 与 ReduceMotion 约束的旋转属性。
+// SpinAttr 为图标绑定每秒一圈的旋转。
 func SpinAttr() s.Attr {
-	c := ui.Current()
-	hidden := c.WindowHidden()
-	angle := ui.NewAnimated(0, ui.Smooth)
-	frames := []ui.Keyframe{{Value: 0}, {At: time.Second, Value: 360, Ease: ui.Linear}}
-	opts := ui.KeyframeOptions{Repeat: ui.RepeatForever}
-	ui.Watch(func() bool { return !hidden.Get() && !c.Preferences().ReduceMotion }, func(on, _ bool) {
-		if on {
-			angle.Play(frames, opts)
-		} else {
-			angle.Stop()
-			angle.Jump(0)
-		}
-	})
+	angle := visibleKeyframes([]ui.Keyframe{{Value: 0}, {At: time.Second, Value: 360, Ease: ui.Linear}})
 	return ui.LivePose(ui.AnimatedPose{Rotate: angle})
 }
 
-// PulseOpacity 返回受 WindowHidden() 与 ReduceMotion 约束的呼吸透明度动画属性。
+// PulseOpacity 返回从不透明到 low 再恢复的呼吸动效。
 func PulseOpacity(low float32, half time.Duration, ease ui.Easing) s.Attr {
-	c := ui.Current()
-	hidden := c.WindowHidden()
 	if ease == nil {
 		ease = ui.CubicBezier(.4, 0, .6, 1)
 	}
-	alpha := ui.NewAnimated(1, ui.Smooth)
-	frames := []ui.Keyframe{
+	return ui.LiveOpacity(visibleKeyframes([]ui.Keyframe{
 		{Value: 1},
 		{At: half, Value: low, Ease: ease},
 		{At: 2 * half, Value: 1, Ease: ease},
-	}
-	opts := ui.KeyframeOptions{Repeat: ui.RepeatForever}
-	ui.Watch(func() bool { return !hidden.Get() && !c.Preferences().ReduceMotion }, func(on, _ bool) {
-		if on {
-			alpha.Play(frames, opts)
-		} else {
-			alpha.Stop()
-			alpha.Jump(1)
-		}
-	})
-	return ui.LiveOpacity(alpha)
+	}))
 }
 
 // WatchMotion 让持续绘制的元素在窗口隐藏时停止续帧，恢复可见时主动重绘一次。
