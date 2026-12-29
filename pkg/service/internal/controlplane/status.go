@@ -27,13 +27,15 @@ func BuildControlAccounts(s *Service) []model.ControlAccountSummary {
 	cooldowns := s.GetAccountPoolCooldownScopes()
 	excluded := map[string]bool{}
 	if s.Config != nil {
-		for _, id := range s.Config.GetRelayConfig().ExcludedAccountIDs {
+		for _, id := range model.NormalizeRelayExcludedAccountIDs(s.Config.GetRelayConfig().ExcludedAccountIDs, accounts) {
 			excluded[id] = true
 		}
 	}
 
 	out := make([]model.ControlAccountSummary, 0, len(accounts))
 	for _, acc := range accounts {
+		// 账号凭据仍有效时也可能因配额被拒而暂时无法入池。
+		snap, hasQuota := quotas[acc.ID]
 		item := model.ControlAccountSummary{
 			ID:                  acc.ID,
 			Email:               acc.Profile.Email,
@@ -45,6 +47,7 @@ func BuildControlAccounts(s *Service) []model.ControlAccountSummary {
 			HasRefreshToken:     acc.HasRefreshToken,
 			Disabled:            acc.Disabled,
 			ExcludedFromPool:    excluded[acc.ID],
+			PoolMember:          !excluded[acc.ID] && s.EligibleMember(acc, &snap),
 			IsPinned:            acc.IsPinned,
 			UltraTier:           acc.UltraTier,
 			Tags:                acc.Tags,
@@ -52,7 +55,7 @@ func BuildControlAccounts(s *Service) []model.ControlAccountSummary {
 			Proxy:               controlProxySummary(acc.ProxyConfig),
 			CooldownScopes:      cooldowns[acc.ID],
 		}
-		if snap, ok := quotas[acc.ID]; ok {
+		if hasQuota {
 			fillControlQuotaSummary(&item, snap)
 		}
 		out = append(out, item)

@@ -78,6 +78,7 @@ type Service struct {
 	Tasks             *lifecycle.Group
 	GatewayPort       func() int
 	GatewayRunning    func() bool
+	EligibleMember    func(model.AccountInfo, *model.AccountQuotaSnapshot) bool
 	Hooks             func() Hooks
 	UpdateConfig      func(func(*model.AppConfig) error) (model.AppConfig, error)
 	UpdateGeneral     func(applyWindow bool, patch func(*model.AppConfig) error) error

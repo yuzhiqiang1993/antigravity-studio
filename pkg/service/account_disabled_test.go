@@ -46,6 +46,9 @@ func TestDisabledAccountGuardAndHostPassthrough(t *testing.T) {
 	}
 	configure()
 	toggle("account-b", true)
+	if list := BuildControlAccounts(s); !list[0].PoolMember || list[1].PoolMember || list[1].ExcludedFromPool {
+		t.Fatal("disabling an account should remove it from the pool without a manual exclusion")
+	}
 	if s.GetConfig().AccountPoolRelayConfig.Enabled || s.GetSummary().RelayPoolDisabledReason != relay.DisabledHostOnlyPool {
 		t.Fatal("only the current host remains, scheduling must be off")
 	}

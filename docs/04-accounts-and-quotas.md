@@ -64,6 +64,8 @@
 | 需重新登录 | 凭据过期或被撤销 | 直接点卡片上的红色「重新登录」按钮（详情弹窗底部和菜单顶部也能直接点） |
 | 同步失败 | 拉额度时网络断了 | 检查出站代理后刷新一次 |
 
+用 `studioctl account list --json` 或 MCP 的 `studio_accounts_list` 查账号时，`pool_member` 表示这个账号是否计入调度池。地区限制或待验证时，即使 `status` 仍是 `ACTIVE`，也可能看到 `quota_error: "account_forbidden"` 和 `pool_member: false`。这时先看异常标签，别直接删号。`excluded_from_pool` 只表示手动排除。
+
 ## 日常维护功能
 
 ### 禁用账号与重置 RT

@@ -60,6 +60,7 @@ type ControlAccountSummary struct {
 	HasRefreshToken     bool                        `json:"has_refresh_token"`
 	Disabled            bool                        `json:"disabled"`
 	ExcludedFromPool    bool                        `json:"excluded_from_pool"`
+	PoolMember          bool                        `json:"pool_member"` // 计入 relay_pool_count，具体型号仍需单独判断
 	IsPinned            bool                        `json:"is_pinned"`
 	UltraTier           UltraTier                   `json:"ultra_tier,omitempty"`
 	Tags                []string                    `json:"tags,omitempty"`

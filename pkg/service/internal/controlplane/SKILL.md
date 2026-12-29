@@ -69,6 +69,7 @@ studioctl account switch ACCOUNT --app --confirm --json
 ```
 
 - `account list` 同时返回全局自定义标签（`custom_tags`）和双池汇总余量（`pool_quota`）。
+- 判断账号是否计入 `relay_pool_count` 看 `pool_member`。地区限制或待验证时，`status` 可能仍为 `ACTIVE`，但 `quota_error` 为 `account_forbidden`，此时账号不入池。`excluded_from_pool` 只表示手动排除。具体型号能否使用请查 `account check`。
 - 登录超时先查 `login-status`。额度异步刷新，稍后复核。单号用 `--target ACCOUNT`，明确要求全部时用 `--all`。MCP `studio_quota_refresh` 传 `refresh_now=true`，另选 `target` 或 `all=true`。
 - 策略有 `FAILOVER_RELAY`、`RESET_FIRST`、`STICKY_SESSION`、`ROUND_ROBIN`。开启调度至少两个账号，池中不可只剩当前宿主账号。`--exclude` 追加，`--include` 恢复。只有明确替换整份名单时才用 `--replace-excluded`。MCP `studio_account_pool_configure` 对应 `exclude`、`include`、`excluded_account_ids` 三选一，整表替换还要传 `replace_excluded=true`。
 - `--tags` 替换标签，保留旧标签需先合并；`--tags ''`、`--note ''` 分别清空；`--primary` 改主号，`--pin`/`--unpin` 置顶，`--enable`/`--disable` 启停账号，`--tier auto|5x|20x` 改倍率标记。

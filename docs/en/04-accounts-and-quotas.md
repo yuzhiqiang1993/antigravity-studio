@@ -64,6 +64,8 @@ Open the label for the raw error and the shortcut. If the account has its own br
 | Sign in again | The credentials expired or were revoked | The red **Sign in again** button on the card. The bottom of the details dialog and the top of the menu have it too |
 | Sync failed | The network died while fetching quota | Check the outbound proxy, then refresh once |
 
+In `studioctl account list --json` and the MCP tool `studio_accounts_list`, `pool_member` tells you whether an account counts toward the relay pool. A region restriction or a pending verification can leave `status` at `ACTIVE` with `quota_error: "account_forbidden"` and `pool_member: false`. Check the red label before removing the account. The `excluded_from_pool` flag only indicates a manual exclusion.
+
 ## Keeping accounts in shape
 
 ### Disable an account, and Reset RT

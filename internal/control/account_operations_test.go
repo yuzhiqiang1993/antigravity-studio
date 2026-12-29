@@ -76,6 +76,68 @@ func TestMCPAdvertisesPoolMembership(t *testing.T) {
 	t.Fatal("未注册账号池工具")
 }
 
+func TestAccountPoolMembershipWithForbiddenQuota(t *testing.T) {
+	h := fixtureControls(t)
+	for id, status := range map[string]string{"a": model.AccountStatusActive, "b": model.AccountStatusError} {
+		if err := h.accountStore.MarkAccountStatus(id, status, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.accountStore.SaveQuotaSnapshot(id, model.AccountQuotaSnapshot{AccountID: id, IsForbidden: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if env := h.cliResult(t, "account", "pool", "set", "--exclude", "c"); !env.OK {
+		t.Fatal(env.Error)
+	}
+	check := func(env Envelope, recovered bool) {
+		t.Helper()
+		if !env.OK {
+			t.Fatal(env.Error)
+		}
+		var data struct {
+			Accounts []struct {
+				ID               string `json:"id"`
+				Status           string `json:"status"`
+				QuotaError       string `json:"quota_error"`
+				ExcludedFromPool bool   `json:"excluded_from_pool"`
+				PoolMember       *bool  `json:"pool_member"`
+			} `json:"accounts"`
+		}
+		if err := json.Unmarshal(env.Data, &data); err != nil {
+			t.Fatal(err)
+		}
+		if len(data.Accounts) != 4 {
+			t.Fatalf("got %d accounts, want 4", len(data.Accounts))
+		}
+		members := 0
+		for _, a := range data.Accounts {
+			want := a.ID == "d" || a.ID == "a" && recovered
+			if a.PoolMember == nil || *a.PoolMember != want {
+				t.Fatalf("account %s: missing or incorrect pool_member, want %t", a.ID, want)
+			}
+			if a.ID == "a" && a.Status != model.AccountStatusActive || a.ID == "b" && a.Status != model.AccountStatusError {
+				t.Errorf("unexpected account status for %s: %s", a.ID, a.Status)
+			}
+			forbidden := a.ID == "b" || a.ID == "a" && !recovered
+			if (a.QuotaError == "account_forbidden") != forbidden || a.ExcludedFromPool != (a.ID == "c") {
+				t.Errorf("account %s: quota_error=%q, excluded_from_pool=%t", a.ID, a.QuotaError, a.ExcludedFromPool)
+			}
+			if *a.PoolMember {
+				members++
+			}
+		}
+		if count := h.svc.GetSummary().RelayPoolCount; count != members {
+			t.Errorf("pool size = %d, want %d", count, members)
+		}
+	}
+	check(h.mcpResult(t, "studio_accounts_list", "{}"), false)
+	check(h.cliResult(t, "account", "list"), false)
+	if err := h.accountStore.SaveQuotaSnapshot("a", model.AccountQuotaSnapshot{AccountID: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	check(h.mcpResult(t, "studio_accounts_list", "{}"), true)
+}
+
 func TestPoolMembershipKeepsOtherAccountsAndClearsLast(t *testing.T) {
 	h := fixtureControls(t)
 	check := func(env Envelope, want ...string) {
