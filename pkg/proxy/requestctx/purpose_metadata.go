@@ -15,7 +15,7 @@ import (
 var (
 	pendingToolRegex          = regexp.MustCompile(`(?i)Tool:\s*([^\r\n]+)`)
 	stepTagRegex              = regexp.MustCompile(`(?i)<STEP_(\d+)>([^\r\n<]*)`)
-	requestIdStepRegex        = regexp.MustCompile(`(?i)["']requestId["']\s*:\s*["'](?:agent|checkpoint)(?:/|\\/)[^"']*(?:/|\\/)(\d+)["']`)
+	requestIDStepRegex        = regexp.MustCompile(`(?i)^(?:agent|checkpoint)(?:/|\\/)[^"']*(?:/|\\/)(\d+)["']`)
 	jsonBlockUnescapeReplacer = strings.NewReplacer(`\n`, "\n", `\r`, "\r", `\t`, "\t", `\"`, `"`, `\\`, `\`)
 )
 
@@ -264,37 +264,34 @@ func extractDecodedPromptText(bodyBytes []byte) []byte {
 	return []byte(sb.String())
 }
 
-func matchRequestIDStep(bodyBytes, snippet []byte) []byte {
-	if len(snippet) > 0 {
-		if m := requestIdStepRegex.FindSubmatch(snippet); len(m) >= 2 {
-			return m[1]
-		}
+// 先读首部 32 KiB，再读末尾 16 KiB。仅中间可能还有 requestId 时扫描整个请求。
+func matchRequestIDStep(body []byte) []byte {
+	if bytes.IndexByte(body, '/') < 0 {
+		return nil
 	}
-	if len(bodyBytes) > 0 {
-		head := bodyBytes[:min(len(bodyBytes), 32768)]
-		if m := requestIdStepRegex.FindSubmatch(head); len(m) >= 2 {
+	head := body[:min(len(body), 2*maxCompressionScanChars)]
+	if m := matchRequestID(head, requestIDStepRegex); m != nil {
+		return m[1]
+	}
+	if len(body) <= len(head) {
+		return nil
+	}
+	if m := matchRequestID(body[len(body)-maxCompressionScanChars:], requestIDStepRegex); m != nil {
+		return m[1]
+	}
+	if jsonwire.ContainsFoldASCII(body, "requestid") {
+		if m := matchRequestID(body, requestIDStepRegex); m != nil {
 			return m[1]
-		}
-		if len(bodyBytes) > 32768 {
-			tail := bodyBytes[max(0, len(bodyBytes)-16384):]
-			if m := requestIdStepRegex.FindSubmatch(tail); len(m) >= 2 {
-				return m[1]
-			}
-			if jsonwire.ContainsFoldASCII(bodyBytes, "requestid") {
-				if m := requestIdStepRegex.FindSubmatch(bodyBytes); len(m) >= 2 {
-					return m[1]
-				}
-			}
 		}
 	}
 	return nil
 }
 
-func extractStepInfoFromRequest(bodyBytes, snippet []byte, info *RequestPurposeInfo) {
+func extractStepInfoFromRequest(bodyBytes []byte, info *RequestPurposeInfo) {
 	if info == nil || info.StepNumber != nil {
 		return
 	}
-	if stepBytes := matchRequestIDStep(bodyBytes, snippet); len(stepBytes) > 0 {
+	if stepBytes := matchRequestIDStep(bodyBytes); len(stepBytes) > 0 {
 		if stepNum, err := strconv.Atoi(string(stepBytes)); err == nil {
 			info.StepNumber = &stepNum
 		}

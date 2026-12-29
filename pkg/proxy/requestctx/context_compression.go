@@ -28,14 +28,7 @@ const (
 
 const maxCompressionScanChars = 16384
 
-var (
-	// 请求前缀识别正则。
-	agentRequestRegex      = regexp.MustCompile(`(?i)["']requestId["']\s*:\s*["']agent/`)
-	checkpointRequestRegex = regexp.MustCompile(`(?i)["'](?:requestId|requestType)["']\s*:\s*["']checkpoint[/"']`)
-	chatPrefixRegex        = regexp.MustCompile(`(?i)["']requestId["']\s*:\s*["']chat/`)
-	searchPrefixRegex      = regexp.MustCompile(`(?i)["'](?:requestId|requestType)["']\s*:\s*["']search[/"']`)
-	checkpointIndexRegex   = regexp.MustCompile(`(?i)["'](?:checkpointIndex|checkpoint_index)["']\s*:\s*(\d+)`)
-)
+var checkpointIndexRegex = regexp.MustCompile(`(?i)["'](?:checkpointIndex|checkpoint_index)["']\s*:\s*(\d+)`)
 
 // DetectContextCompressionState 识别请求是否属于宿主后台的上下文压缩/辅助任务，或携带已压缩的上下文摘要。
 //

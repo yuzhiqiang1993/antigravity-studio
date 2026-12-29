@@ -34,7 +34,7 @@ type policyGuardianEnvelope struct {
 
 // detectPolicyGuardianInfo 从结构化请求字段（tools / systemInstruction / 首条 user 消息）识别新版 PolicyGuardian，
 // 避免普通主对话正文讨论安全审查关键词时发生误判。
-func detectPolicyGuardianInfo(bodyBytes, snippet []byte) (RequestPurposeInfo, bool) {
+func detectPolicyGuardianInfo(bodyBytes []byte) (RequestPurposeInfo, bool) {
 	if !jsonwire.ContainsFoldASCII(bodyBytes, `"submit_verdict"`) &&
 		!jsonwire.ContainsFoldASCII(bodyBytes, "command safety adjudicator") {
 		return RequestPurposeInfo{}, false
@@ -66,7 +66,7 @@ func detectPolicyGuardianInfo(bodyBytes, snippet []byte) (RequestPurposeInfo, bo
 		PendingTarget:     extractPolicyGuardianCommand(firstUserText),
 		GuardianCascadeID: extractPolicyGuardianCascadeID(&env),
 	}
-	extractStepInfoFromRequest(bodyBytes, snippet, &info)
+	extractStepInfoFromRequest(bodyBytes, &info)
 	return info, true
 }
 
