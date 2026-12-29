@@ -69,9 +69,9 @@ func ViewWithNetwork(p *kit.Page, initialNetwork bool, network func()) {
 	e.content()
 	ui.OnCleanup(e.resumeShortcutRecordingOnCleanup)
 	p.On("desktop_refresh config_updated", e.refresh)
-	p.On("global_shortcuts_updated", e.loadShortcuts)
-	p.On("model_catalog_updated account_quota_updated", e.refreshModels)
-	p.On("update_available update_download_progress", e.loadAbout)
+	p.OnEventOnly("global_shortcuts_updated", e.loadShortcuts)
+	p.OnEventOnly("model_catalog_updated account_quota_updated", e.refreshModels)
+	p.OnEventOnly("update_available update_download_progress", e.loadAbout)
 	e.refresh()
 }
 

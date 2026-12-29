@@ -49,6 +49,24 @@ func TestSettingsRefreshAndPresetReadback(t *testing.T) {
 		if n := reads.Load(); n != 1 {
 			t.Errorf("刷新一次总览读取了 %d 次快捷键状态", n)
 		}
+		tt.SetWindowHidden(true)
+		settle()
+		reads.Store(0)
+		bus.EmitGlobalShortcutsChanged()
+		settle()
+		if reads.Load() != 0 {
+			t.Error("隐藏的设置页仍在读取快捷键状态")
+		}
+		tt.SetWindowHidden(false)
+		settle()
+		if n := reads.Swap(0); n != 1 {
+			t.Errorf("恢复窗口读取了 %d 次快捷键状态", n)
+		}
+		bus.EmitGlobalShortcutsChanged()
+		settle()
+		if n := reads.Load(); n != 1 {
+			t.Errorf("恢复后单独更新快捷键时读取了 %d 次状态", n)
+		}
 
 		click("settingsPresetSaverName")
 		click("settingsPresetApplyBtn")

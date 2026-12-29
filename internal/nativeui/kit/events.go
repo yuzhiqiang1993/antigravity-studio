@@ -29,13 +29,22 @@ func (p *Page) watch(sub service.DesktopEvents, resume func()) {
 }
 
 func (p *Page) On(events string, fn func()) {
+	p.onChange(events, fn, fn)
+}
+
+// OnEventOnly 只响应可见期间的事件。用于恢复窗口时已有整页刷新覆盖的局部数据。
+func (p *Page) OnEventOnly(events string, fn func()) {
+	p.onChange(events, fn, nil)
+}
+
+func (p *Page) onChange(events string, fn, resume func()) {
 	var pending atomic.Bool
 	names := strings.Fields(events)
 	p.watch(service.DesktopEvents{Changed: func(name string) {
 		if slices.Contains(names, name) && pending.CompareAndSwap(false, true) {
 			p.Post(func() { pending.Store(false); fn() })
 		}
-	}}, fn)
+	}}, resume)
 }
 
 // 只合并完整快照和进度。增量日志与拓扑事件仍保序转发。
