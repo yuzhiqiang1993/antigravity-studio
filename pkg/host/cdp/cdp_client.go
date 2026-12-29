@@ -102,12 +102,30 @@ func (m *CDPManager) SetCustomPaths(paths map[string]string) {
 	m.customPaths = copied
 }
 
-// SetHUDLanguage 同步注入端 HUD 使用的初始界面语言。
+// SetHUDLanguage 同步注入端 HUD 使用的界面语言，并向所有已注入宿主实时补发目标语种词典包。
 func (m *CDPManager) SetHUDLanguage(lang string) {
 	norm := model.NormalizeStudioLanguage(lang)
 	m.mu.Lock()
+	changed := m.hudLang != norm
 	m.hudLang = norm
+	closed := m.closed
+	var sessions []*cdpHostSession
+	if changed && !closed && len(m.sessions) > 0 {
+		sessions = make([]*cdpHostSession, 0, len(m.sessions))
+		for _, s := range m.sessions {
+			if s != nil && s.isAlive() {
+				sessions = append(sessions, s)
+			}
+		}
+	}
 	m.mu.Unlock()
+	if len(sessions) > 0 {
+		if localeJS := host.ComposerHUDLocaleBootstrapJS(norm); localeJS != "" {
+			for _, s := range sessions {
+				s.broadcastEval(localeJS)
+			}
+		}
+	}
 }
 
 func (m *CDPManager) hudInjectionScript() string {
@@ -122,7 +140,13 @@ func (m *CDPManager) hudInjectionScript() string {
 	if err != nil {
 		return script
 	}
-	return fmt.Sprintf("window.__studioHudLang=%s;\n%s", lit, script)
+	prefix := fmt.Sprintf("window.__studioHudLang=%s;\n", lit)
+	if script == host.ComposerHUDJS {
+		if localeJS := host.ComposerHUDLocaleBootstrapJS(lang); localeJS != "" {
+			prefix += localeJS + "\n"
+		}
+	}
+	return prefix + script
 }
 
 func (m *CDPManager) getCustomPath(hostType model.HostType) string {

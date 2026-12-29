@@ -62,20 +62,15 @@ func TestComposerHUDStaticSafetyAndAnchors(t *testing.T) {
 		`.agy-studio-hud-opt-tip`,
 		`is-collapsed`,
 		`agy_studio_hud_top_collapsed`,
-		`会话概览`,
 		`backdrop-filter`,
 		`tabular-nums`,
 		`requestAnimationFrame`,
 		`prefers-reduced-motion`,
-		`调度与用量`,
-		`会话累计`,
-		`缓存命中`,
-		`用量`,
-		`总用量`,
 		`.agy-studio-hud-trace-matrix`,
 		`__studioBridge`,
 		`__studioOnBridgeReply`,
 		`__studioOnMetricsUpdate`,
+		`__studioRegisterHudLocale`,
 		`__studioHudUnmount`,
 		`MutationObserver`,
 		`ResizeObserver`,
@@ -84,8 +79,6 @@ func TestComposerHUDStaticSafetyAndAnchors(t *testing.T) {
 		`InputEvent`,
 		`.agy-studio-hud-subagent-trigger`,
 		`.agy-studio-hud-subagent-pop`,
-		`所属子代理`,
-		`子代理运行中`,
 		`HUD_I18N`,
 		`en-US`,
 		`Context Window`,
@@ -95,6 +88,16 @@ func TestComposerHUDStaticSafetyAndAnchors(t *testing.T) {
 	} {
 		if !strings.Contains(host.ComposerHUDJS, required) {
 			t.Fatalf("composer_hud.js missing expected contract/anchor %q", required)
+		}
+	}
+	// 验证非 en-US 词典已从核心包剥离并由 ComposerHUDJSForLanguage 按需动态拼装
+	if strings.Contains(host.ComposerHUDJS, `HUD_I18N["zh-CN"]`) {
+		t.Fatal("core composer_hud.js should only embed en-US baseline dictionary")
+	}
+	zhFull := host.ComposerHUDJSForLanguage("zh-CN")
+	for _, zhAnchor := range []string{`window.__studioHudLang="zh-CN";`, `会话概览`, `调度与用量`, `会话累计`, `缓存命中`, `所属子代理`, `子代理运行中`} {
+		if !strings.Contains(zhFull, zhAnchor) {
+			t.Fatalf("ComposerHUDJSForLanguage(zh-CN) missing expected anchor %q", zhAnchor)
 		}
 	}
 	for _, removed := range []string{`.agy-studio-hud-marquee`, `agyStudioMarqueeOrbit`} {
@@ -2069,6 +2072,18 @@ func TestCDPManagerSetHUDLanguageInjectionPrefix(t *testing.T) {
 	got := mgr.hudInjectionScript()
 	if !strings.HasPrefix(got, `window.__studioHudLang="en-US";`) || !strings.Contains(got, "/* mock-hud */") {
 		t.Fatalf("expected en-US language bootstrap prefix, got %q", got)
+	}
+
+	realMgr := NewCDPManager()
+	realMgr.SetHUDLanguage("ja")
+	jaScript := realMgr.hudInjectionScript()
+	if !strings.HasPrefix(jaScript, `window.__studioHudLang="ja";`) || !strings.Contains(jaScript, `__studioHudLocaleBundles["ja"]`) {
+		t.Fatal("expected real HUD script for ja to prepend dynamic ja locale bundle")
+	}
+	realMgr.SetHUDLanguage("en-US")
+	enScript := realMgr.hudInjectionScript()
+	if strings.HasPrefix(enScript, `window.__studioHudLang="en-US";`+"\n(function(){var HUD_I18N=") || strings.Contains(enScript, `__studioHudLocaleBundles["ja"]`) {
+		t.Fatal("en-US baseline should not prepend extra locale bootstrap")
 	}
 }
 

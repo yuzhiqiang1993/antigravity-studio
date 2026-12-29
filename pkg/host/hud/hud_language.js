@@ -2,6 +2,42 @@
   var HUD_PLURALS = {};
   var hudPluralRules = new Map();
   var HUD_DEFAULT_LANGUAGE = "en-US";
+  var hudLabelRebuilders = [];
+
+  function registerHudLocaleBundle(lang, messages, plurals) {
+    if (!lang || !messages || typeof messages !== "object") {
+      return;
+    }
+    HUD_I18N[lang] = messages;
+    if (plurals && typeof plurals === "object") {
+      HUD_PLURALS[lang] = plurals;
+    }
+    for (var i = 0; i < hudLabelRebuilders.length; i += 1) {
+      hudLabelRebuilders[i]();
+    }
+  }
+
+  function ingestWindowHudLocaleBundles() {
+    var pending = null;
+    try {
+      if (typeof window !== "undefined" && window.__studioHudLocaleBundles) {
+        pending = window.__studioHudLocaleBundles;
+      } else if (typeof globalThis !== "undefined" && globalThis.__studioHudLocaleBundles) {
+        pending = globalThis.__studioHudLocaleBundles;
+      }
+    } catch (_) {
+      pending = null;
+    }
+    if (!pending || typeof pending !== "object") {
+      return;
+    }
+    Object.keys(pending).forEach(function (lang) {
+      var entry = pending[lang];
+      if (entry && typeof entry === "object") {
+        registerHudLocaleBundle(lang, entry.messages || entry, entry.plurals || null);
+      }
+    });
+  }
 
   function hudLocaleTag(raw) {
     return String(raw || "").trim().replace(/[.@:].*$/, "").replace(/_/g, "-").toLowerCase();
@@ -65,15 +101,20 @@
     return Object.keys(HUD_I18N).some(function (lang) { return HUD_I18N[lang][key] === text; });
   }
 
-  // 仅重译词典里已知的展示标签，透传宿主的自定义名称和诊断原文。
+  // 仅重译词典里已知的展示标签，透传宿主的自定义名称和诊断原文；动态加载新语种词典时自动重建索引。
   function hudLabelLookup(keys) {
     var byLabel = Object.create(null);
-    Object.keys(HUD_I18N).forEach(function (lang) {
-      keys.forEach(function (key) {
-        var label = HUD_I18N[lang][key];
-        if (label) byLabel[label] = key;
+    var rebuild = function () {
+      byLabel = Object.create(null);
+      Object.keys(HUD_I18N).forEach(function (lang) {
+        keys.forEach(function (key) {
+          var label = HUD_I18N[lang][key];
+          if (label) byLabel[label] = key;
+        });
       });
-    });
+    };
+    rebuild();
+    hudLabelRebuilders.push(rebuild);
     return function (text) { return byLabel[text] ? tHud(byLabel[text]) : text; };
   }
 
@@ -136,6 +177,7 @@
   }
 
   function setHudLanguage(rawLang) {
+    ingestWindowHudLocaleBundles();
     if (!String(rawLang || "").trim()) {
       return false;
     }

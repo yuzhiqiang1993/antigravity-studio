@@ -1,8 +1,7 @@
   var HUD_SIDEBAR_ATTR = "data-studio-hud-sidebar";
 
   function isSidebarNodeHidden(node) {
-    if (!node || (node.nodeType !== undefined && node.nodeType !== 1)) return true;
-    if (node.classList && (node.classList.contains("is-hidden") || node.classList.contains("hidden"))) return true;
+    if (!node || (node.nodeType !== undefined && node.nodeType !== 1) || hasHiddenClass(node)) return true;
     try {
       var cs = typeof window.getComputedStyle === "function" ? window.getComputedStyle(node) : null;
       if (cs && (cs.display === "none" || cs.visibility === "hidden")) return true;

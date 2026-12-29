@@ -1,7 +1,8 @@
 import vm from 'node:vm';
-import { assembleHudSource } from './build-hud.mjs';
+import { assembleHudSource, assembleHudLocaleBootstrapSource } from './build-hud.mjs';
 
 export const hudSource = assembleHudSource();
+export const hudLocaleBootstrapSource = assembleHudLocaleBootstrapSource();
 
 export function createFakeDOMSandbox(options = {}) {
   const listeners = new Map();
@@ -413,6 +414,9 @@ export function createFakeDOMSandbox(options = {}) {
   };
   const originalHistory = { ...windowObj.history };
   vm.createContext(sandbox);
+  if (!options.coreLocaleOnly) {
+    vm.runInContext(hudLocaleBootstrapSource, sandbox);
+  }
   vm.runInContext(hudSource, sandbox);
 
   const flushRAF = () => {

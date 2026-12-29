@@ -1036,6 +1036,7 @@ test('HUD samples local surfaces and follows theme changes and input replacement
       backgroundImage: 'none',
     });
     env.triggerMutations([{ target: env.card, type: 'attributes', attributeName: 'style' }]);
+    env.flushRAF();
     assert.equal(top.style.getPropertyValue('--hud-host-surface'), 'rgb(24, 28, 32)');
     assert.equal(top.getAttribute('data-theme'), 'dark');
     assert.equal(top.style.getPropertyValue('--hud-host-fg'), 'rgb(224, 224, 224)');
@@ -1052,6 +1053,7 @@ test('HUD samples local surfaces and follows theme changes and input replacement
 
     env.window.getComputedStyle = () => ({ backgroundImage: 'linear-gradient(white, black)' });
     env.triggerMutations([{ target: replacement, type: 'attributes', attributeName: 'class' }]);
+    env.flushRAF();
     assert.equal(top.classList.contains('has-host-surface'), false);
     assert.equal(top.style.getPropertyValue('--hud-host-surface'), '', 'unsupported surfaces must not retain a stale sampled color');
   } finally {

@@ -372,3 +372,47 @@
       node.classList.remove(className);
     }
   }
+
+  function hasHiddenClass(node) {
+    return Boolean(node && node.classList && (node.classList.contains("is-hidden") || node.classList.contains("hidden")));
+  }
+
+  function isHudOwnNode(target) {
+    if (!target) {
+      return false;
+    }
+    if ((state.hudEl && state.hudEl.contains(target)) || (state.topEl && state.topEl.contains(target))) {
+      return true;
+    }
+    if (state.octopus && state.octopus.lane && state.octopus.lane.contains(target)) {
+      return true;
+    }
+    var els = state.els;
+    if (els) {
+      if ((els.ctxPop && els.ctxPop.contains(target)) || (els.quotaPop && els.quotaPop.contains(target))) {
+        return true;
+      }
+      if (els.poolDetails && els.poolDetails.pop && els.poolDetails.pop.contains(target)) {
+        return true;
+      }
+    }
+    if (state.sidebarPanel && state.sidebarPanel.root && state.sidebarPanel.root.contains(target)) {
+      return true;
+    }
+    if (state.sidebarLauncher && state.sidebarLauncher.btn && state.sidebarLauncher.btn.contains(target)) {
+      return true;
+    }
+    if (state.displaySettingsPop && state.displaySettingsPop.contains(target)) {
+      return true;
+    }
+    if (state.optPresetPop && state.optPresetPop.contains(target)) {
+      return true;
+    }
+    if (state.fileMenu && ((state.fileMenu.root && state.fileMenu.root.contains(target)) || (state.fileMenu.toast && state.fileMenu.toast.contains(target)))) {
+      return true;
+    }
+    if (typeof isPredictionGhostNode === "function" && isPredictionGhostNode(target)) {
+      return true;
+    }
+    return false;
+  }

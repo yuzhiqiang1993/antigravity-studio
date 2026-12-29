@@ -18,49 +18,24 @@
     }, delayMs || LIVE_PULSE_MS);
   }
 
-  function hasExternalMutation(mutations, inputEl) {
+  function classifyExternalMutations(mutations, inputEl) {
+    var hasExternal = false;
+    var hasNonInputExternal = false;
     if (!mutations || mutations.length === 0) {
-      return false;
+      return { any: false, nonInput: false };
     }
     for (var i = 0; i < mutations.length; i++) {
       var target = mutations[i] && mutations[i].target;
-      if (!target) {
+      if (!target || isHudOwnNode(target)) {
         continue;
       }
-      if (state.hudEl && state.hudEl.contains(target)) {
-        continue;
+      hasExternal = true;
+      if (!inputEl || (target !== inputEl && !inputEl.contains(target))) {
+        hasNonInputExternal = true;
+        break;
       }
-      if (state.topEl && state.topEl.contains(target)) {
-        continue;
-      }
-      if (state.octopus && state.octopus.lane.contains(target)) {
-        continue;
-      }
-      if (state.els && state.els.ctxPop && state.els.ctxPop.contains(target)) {
-        continue;
-      }
-      if (state.els && state.els.poolDetails && state.els.poolDetails.pop.contains(target)) continue;
-      if (state.sidebarPanel && state.sidebarPanel.root && state.sidebarPanel.root.contains(target)) continue;
-      if (state.sidebarLauncher && state.sidebarLauncher.btn && state.sidebarLauncher.btn.contains(target)) continue;
-      if (state.displaySettingsPop && state.displaySettingsPop.contains(target)) continue;
-      if (state.els && state.els.quotaPop && state.els.quotaPop.contains(target)) {
-        continue;
-      }
-      if (state.optPresetPop && state.optPresetPop.contains(target)) {
-        continue;
-      }
-      if (state.fileMenu && ((state.fileMenu.root && state.fileMenu.root.contains(target)) || (state.fileMenu.toast && state.fileMenu.toast.contains(target)))) {
-        continue;
-      }
-      if (typeof isPredictionGhostNode === "function" && isPredictionGhostNode(target)) {
-        continue;
-      }
-      if (inputEl && (target === inputEl || inputEl.contains(target))) {
-        continue;
-      }
-      return true;
     }
-    return false;
+    return { any: hasExternal, nonInput: hasNonInputExternal };
   }
 
   // 面板切换不一定触发 resize。单纯拖动分栏时仍由 ResizeObserver 对齐位置。
@@ -368,12 +343,7 @@
     if (state.unmounted || isOwnHudStyleMutation(mutations)) {
       return;
     }
-    if (state.themeRafId) {
-      state.themeSyncDirty = true;
-      return;
-    }
-    syncTheme();
-    state.themeSyncDirty = false;
+    state.themeSyncDirty = true;
     scheduleComposerFrame();
   }
 
@@ -421,6 +391,50 @@
     }
   }
 
+  function onHudDomMutations(mutations) {
+    if (state.unmounted) {
+      return;
+    }
+    // 热路径防抖检查：先单次分类外部 DOM 变更，过滤 HUD 自身刷新，彻底杜绝自激发布局读取
+    var hudConnected = Boolean(state.hudEl && state.hudEl.isConnected && (!state.topEl || state.topEl.isConnected) && state.observedFooter && state.observedFooter.isConnected);
+    var hrefChanged = window.location.href !== state.lastHref;
+    var ext = classifyExternalMutations(mutations, null);
+    if (hudConnected && !hrefChanged && !ext.any) {
+      return;
+    }
+    if (typeof syncPredictionOnDomMutation === "function") {
+      syncPredictionOnDomMutation();
+    }
+    if (hudConnected) {
+      if (state.themeInput && !state.themeInput.isConnected) {
+        scheduleMount();
+        return;
+      }
+      if (state.optimizeByConv.size > 0 && (hrefChanged || detectConversationId(state.observedFooter) !== state.lastConversationId)) {
+        checkConversationSwitch();
+        return;
+      }
+      var input = findComposerInput(state.observedFooter);
+      syncOptimizeButtonVisibility(state.observedFooter, input);
+      if (hrefChanged) {
+        onLocationChanged();
+      } else if (!state.switchTimer) {
+        state.switchTimer = setTimeout(function () {
+          state.switchTimer = null;
+          if (!state.unmounted) {
+            checkConversationSwitch();
+          }
+        }, 50);
+      }
+      if (state.lastConversationId && !isActivelyStreamingGateway() && classifyExternalMutations(mutations, input).nonInput) {
+        scheduleLivePulse();
+      }
+      return;
+    }
+    suspendOctopus();
+    scheduleMount();
+  }
+
   function startObserver() {
     if (state.unmounted || state.observer) {
       return;
@@ -429,43 +443,7 @@
     if (!target || typeof MutationObserver !== "function") {
       return;
     }
-    state.observer = new MutationObserver(function (mutations) {
-      if (state.unmounted) {
-        return;
-      }
-      if (typeof syncPredictionOnDomMutation === "function") syncPredictionOnDomMutation();
-      // 热路径防抖检查：保留 O(1) 节点存活判定，同时捕获无 URL 变化的切换与直连输出变化
-      if (state.hudEl && state.hudEl.isConnected && (!state.topEl || state.topEl.isConnected) && state.observedFooter && state.observedFooter.isConnected) {
-        if (state.themeInput && !state.themeInput.isConnected) {
-          scheduleMount();
-          return;
-        }
-        if (state.optimizeByConv.size > 0 && (window.location.href !== state.lastHref || detectConversationId(state.observedFooter) !== state.lastConversationId)) {
-          checkConversationSwitch();
-          return;
-        }
-        // 自身文本更新不触发布局读取。混合批次与地址变化仍要检查宿主。
-        if (window.location.href === state.lastHref && !hasExternalMutation(mutations, null)) return;
-        var input = findComposerInput(state.observedFooter);
-        syncOptimizeButtonVisibility(state.observedFooter, input);
-        if (window.location.href !== state.lastHref) {
-          onLocationChanged();
-        } else if (!state.switchTimer) {
-          state.switchTimer = setTimeout(function () {
-            state.switchTimer = null;
-            if (!state.unmounted) {
-              checkConversationSwitch();
-            }
-          }, 50);
-        }
-        if (state.lastConversationId && !isActivelyStreamingGateway() && hasExternalMutation(mutations, input)) {
-          scheduleLivePulse();
-        }
-        return;
-      }
-      suspendOctopus();
-      scheduleMount();
-    });
+    state.observer = new MutationObserver(onHudDomMutations);
     state.observer.observe(target, { childList: true, subtree: true });
 
     if (!state.themeObserver && typeof MutationObserver === "function") {

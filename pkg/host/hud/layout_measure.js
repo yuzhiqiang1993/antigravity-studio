@@ -77,10 +77,7 @@
   }
 
   function isElementOutOfFlowOrHidden(el) {
-    if (!el || (el.nodeType !== undefined && el.nodeType !== 1)) {
-      return true;
-    }
-    if (el.classList && (el.classList.contains("is-hidden") || el.classList.contains("hidden"))) {
+    if (!el || (el.nodeType !== undefined && el.nodeType !== 1) || hasHiddenClass(el)) {
       return true;
     }
     try {
@@ -511,21 +508,8 @@
     if (!forceRemeasure && state.hostReservedWidth > 0 && state.hostReservedSig === sig) {
       return state.hostReservedWidth;
     }
+    // measureHostReservedWidth 已通过 scrollWidth/intrinsicWidth 还原被截断兄弟的自然宽度，零 DOM 写入即可得到真实预留宽度
     var measured = measureHostReservedWidth(container, hud);
-    if (measured > 0 && isAnyHostSiblingSqueezed(container, hud)) {
-      // 仅在首次发现宿主已被挤窄时同步测量一次未挤压自然宽度并缓存，拖拽期间绝不反复切换 display:none
-      var prevInlineDisplay = (hud.style && hud.style.display) ? hud.style.display : "";
-      if (hud.style) {
-        hud.style.display = "none";
-      }
-      var relaxed = measureHostReservedWidth(container, hud);
-      if (hud.style) {
-        hud.style.display = prevInlineDisplay;
-      }
-      if (relaxed > measured) {
-        measured = relaxed;
-      }
-    }
     if (measured > 0) {
       state.hostReservedWidth = measured;
       state.hostReservedSig = sig;

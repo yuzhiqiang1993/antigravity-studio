@@ -122,7 +122,11 @@
     removeAllByAttr(HUD_ATTR);
     removeAllByAttr(HUD_TOP_ATTR);
     removeAllByAttr("data-studio-hud-portal");
-    cleanupLegacyMarquee();
+    ingestWindowHudLocaleBundles();
+  if (typeof window !== "undefined") {
+    window.__studioRegisterHudLocale = registerHudLocaleBundle;
+  }
+  cleanupLegacyMarquee();
     removeStyles();
     state.metrics = null;
     state.i18nBindings = [];
@@ -151,6 +155,9 @@
     if (window.__studioOnMetricsUpdate === studioOnMetricsUpdateHandler) {
       delete window.__studioOnMetricsUpdate;
     }
+    if (window.__studioRegisterHudLocale === registerHudLocaleBundle) {
+      delete window.__studioRegisterHudLocale;
+    }
     if (window.__studioHudUnmount === studioHudUnmountHandler) {
       delete window.__studioHudUnmount;
     }
@@ -168,6 +175,10 @@
     }
   }
 
+  ingestWindowHudLocaleBundles();
+  if (typeof window !== "undefined") {
+    window.__studioRegisterHudLocale = registerHudLocaleBundle;
+  }
   cleanupLegacyMarquee();
   mountIfNeeded();
   startObserver();

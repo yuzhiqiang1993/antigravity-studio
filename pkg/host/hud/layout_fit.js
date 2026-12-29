@@ -205,6 +205,26 @@
     state.hudFitInitialized = true;
   }
 
+  function pickHudFitTierPosition(tiers, hud, pw, hudBudget, prevTier, applyDownshiftHysteresis) {
+    for (var i = 0; i < tiers.length; i++) {
+      var tier = tiers[i];
+      if (tier.idx === 8) {
+        return i;
+      }
+      var estW = estimateHudWidthForTier(tier.idx, hud, pw);
+      if (estW <= 0) {
+        return i;
+      }
+      var limit = (applyDownshiftHysteresis && tier.idx < prevTier)
+        ? Math.max(0, hudBudget - HUD_FIT_HYSTERESIS)
+        : hudBudget;
+      if (estW <= limit) {
+        return i;
+      }
+    }
+    return tiers.length - 1;
+  }
+
   function updateCompactMode(footer, forceRemeasure) {
     if (!footer) {
       return;
@@ -242,27 +262,8 @@
     var prevTier = state.hudFitInitialized ? (state.hudFitTier || 0) : 0;
     var footerWidthChanged = Boolean(state.hudFitInitialized && prevFooterW > 0 && Math.abs(w - prevFooterW) > 0.5);
     var tiers = buildHudFitTiers(hud);
-
-    // 1. 纯数学预算选档（拖拽调整宽度期间零 classList 试探、零 display:none 切换、零布局抖动）
-    var chosenPos = tiers.length - 1;
-    for (var i = 0; i < tiers.length; i++) {
-      var tier = tiers[i];
-      if (tier.idx === 8) {
-        chosenPos = i;
-        break;
-      }
-      var estW = estimateHudWidthForTier(tier.idx, hud, pw);
-      if (estW <= 0) {
-        chosenPos = i;
-        break;
-      }
-      var applyHysteresis = !forceRemeasure && !hostSigChanged && footerWidthChanged && state.hudFitInitialized && tier.idx < prevTier;
-      var limit = applyHysteresis ? Math.max(0, hudBudget - HUD_FIT_HYSTERESIS) : hudBudget;
-      if (estW <= limit) {
-        chosenPos = i;
-        break;
-      }
-    }
+    var useHysteresis = !forceRemeasure && !hostSigChanged && footerWidthChanged && state.hudFitInitialized;
+    var chosenPos = pickHudFitTierPosition(tiers, hud, pw, hudBudget, prevTier, useHysteresis);
 
     var chosen = tiers[chosenPos];
     var tierChanged = !state.hudFitInitialized || chosen.idx !== prevTier;
@@ -272,21 +273,26 @@
         syncOptimizePresetTriggerState();
       }
     }
-    // 若档位切换或文本变宽导致实测未裁剪宽度超预算，则顺延一档，避免文本被 overflow:hidden 截断
-    while (chosen.idx < 8 && chosenPos + 1 < tiers.length) {
+    // 若实测未裁剪宽度超预算，仅测量一次溢出差值并通过纯算术一次性跳到首个满足预算的档位，杜绝循环交替写 DOM 与回流测量
+    if (chosen.idx < 8 && chosenPos + 1 < tiers.length) {
       if (tierChanged) {
-        recordVisibleHudPieceWidths(hud, containerW);
+        pw = recordVisibleHudPieceWidths(hud, containerW);
       }
       var actualW = measureHudInlineWidth(hud);
-      if (actualW <= 0 || actualW <= hudBudget) {
-        break;
-      }
-      chosenPos += 1;
-      chosen = tiers[chosenPos];
-      tierChanged = true;
-      applyHudFitClasses(hud, chosen.classes);
-      if (typeof syncOptimizePresetTriggerState === "function") {
-        syncOptimizePresetTriggerState();
+      if (actualW > hudBudget) {
+        var extraSlack = Math.max(0, actualW - Math.max(1, estimateHudWidthForTier(chosen.idx, hud, pw)));
+        var nextPos = tiers.length - 1;
+        for (var j = chosenPos + 1; j < tiers.length; j++) {
+          if (tiers[j].idx === 8 || estimateHudWidthForTier(tiers[j].idx, hud, pw) + extraSlack <= hudBudget) {
+            nextPos = j;
+            break;
+          }
+        }
+        chosen = tiers[nextPos];
+        applyHudFitClasses(hud, chosen.classes);
+        if (typeof syncOptimizePresetTriggerState === "function") {
+          syncOptimizePresetTriggerState();
+        }
       }
     }
 
