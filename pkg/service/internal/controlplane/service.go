@@ -35,7 +35,6 @@ type API interface {
 	SaveProviderWithBindings(provider model.ProviderConfig, bindings []model.ProviderModelBinding) error
 	SaveSingleProviderModel(binding model.ProviderModelBinding) error
 	SetAccountDisabled(id string, disabled bool) error
-	SetLightweightMode(enabled bool) error
 	SetRelayConfig(config model.AccountPoolRelayConfig, expectedRevision int64) error
 	StartGoogleOAuth(openBrowser bool) (*auth.OAuthURLResponse, error)
 	SubmitOAuthCode(rawInput string) (*model.AccountInfo, error)
@@ -81,6 +80,7 @@ type Service struct {
 	GatewayRunning    func() bool
 	Hooks             func() Hooks
 	UpdateConfig      func(func(*model.AppConfig) error) (model.AppConfig, error)
+	UpdateGeneral     func(lightweight *bool, patch func(*model.AppConfig) error) error
 	AfterGeneralPatch func(pricingChanged, retentionChanged, shortcutsChanged bool)
 	SaveAccountProxy  func(string, *model.AccountProxyConfig, *model.AccountInfo) error
 	EmitAction        func(string, string, string)

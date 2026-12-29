@@ -60,7 +60,7 @@ type GeneralSettingsInput struct {
 
 // HasAny 判断是否指定了任意一项通用设置变更或重试操作。
 func (in GeneralSettingsInput) HasAny() bool {
-	return hasConfigPatch(in) || in.LightweightMode != nil || in.RetryGlobalShortcuts
+	return in != (GeneralSettingsInput{})
 }
 
 // ApplyGeneralSettings 校验并局部更新一组系统通用配置。
@@ -84,14 +84,11 @@ func ApplyGeneralSettings(s *Service, in GeneralSettingsInput) error {
 		v := presetLightweightTarget(preset)
 		targetLight = &v
 	}
-	if targetLight != nil {
-		if err := s.SetLightweightMode(*targetLight); err != nil {
-			return err
-		}
-	}
-	shortcutsChanged := in.GlobalShowWindowShortcut != nil || in.GlobalToggleTrayShortcut != nil
-	if hasConfigPatch(in) {
-		if _, err := s.UpdateConfig(func(c *model.AppConfig) error {
+	// 只重试快捷键注册时无须保存配置。
+	retry := in.RetryGlobalShortcuts
+	in.RetryGlobalShortcuts = false
+	if in.HasAny() {
+		if err := s.UpdateGeneral(targetLight, func(c *model.AppConfig) error {
 			if preset != "" {
 				applySettingsPresetLocked(c, preset)
 			}
@@ -101,33 +98,17 @@ func ApplyGeneralSettings(s *Service, in GeneralSettingsInput) error {
 		}
 		if s.AfterGeneralPatch != nil {
 			retentionChanged := in.ActivityRetentionDays != nil || preset == "default"
+			shortcutsChanged := in.GlobalShowWindowShortcut != nil || in.GlobalToggleTrayShortcut != nil
 			s.AfterGeneralPatch(in.CustomPricingPath != nil, retentionChanged, shortcutsChanged)
 		}
 	}
-	if in.RetryGlobalShortcuts && s.API != nil {
+	if retry && s.API != nil {
 		_ = s.RetryGlobalShortcuts()
 	}
 	return nil
 }
 
-func hasConfigPatch(in GeneralSettingsInput) bool {
-	return in.Preset != nil || in.ReduceMotion != nil || in.DesktopNotificationsEnabled != nil ||
-		in.AutoCheckUpdate != nil || in.AutoDownloadUpdate != nil ||
-		in.DeveloperMode != nil || in.SessionAutoRefreshSeconds != nil ||
-		in.ActivityAutoScroll != nil || in.CollectNonChatLogs != nil ||
-		in.ActivityPersistenceEnabled != nil || in.ActivityRetentionDays != nil ||
-		in.CommunityQuotaBenchmarkShareEnabled != nil || in.HostLaunchProxyEnvEnabled != nil ||
-		in.CustomPricingPath != nil || in.GlobalShowWindowShortcut != nil ||
-		in.GlobalToggleTrayShortcut != nil || in.Tray != nil ||
-		in.HostLaunchArgs != nil || in.HostLaunchExclusions != nil
-}
-
 func validateGeneralSettings(in GeneralSettingsInput) error {
-	if in.Preset != nil {
-		if _, err := normalizeSettingsPreset(*in.Preset); err != nil {
-			return err
-		}
-	}
 	if err := validateGlobalShortcutInputs(in.GlobalShowWindowShortcut, in.GlobalToggleTrayShortcut); err != nil {
 		return err
 	}

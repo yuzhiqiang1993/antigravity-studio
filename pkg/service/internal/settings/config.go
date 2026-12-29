@@ -230,20 +230,31 @@ func (s *Service) requireLightweightTray() error {
 
 // SetLightweightMode 切换轻量模式并持久化配置，同步通知桌面宿主销毁或恢复主窗口。
 func (s *Service) SetLightweightMode(enabled bool) error {
-	prev := false
-	if enabled {
+	return s.UpdateDesktopSettings(&enabled, nil)
+}
+
+// UpdateDesktopSettings 将控制面或托盘请求的窗口切换与其余设置一起保存。
+// 未指定轻量模式时不碰窗口。显式开启时，即使偏好已保存也要收起当前窗口。
+func (s *Service) UpdateDesktopSettings(lightweight *bool, patch func(*model.AppConfig) error) error {
+	if lightweight != nil && *lightweight {
 		if err := s.requireLightweightTray(); err != nil {
 			return err
 		}
 	}
+	switchWindow := false
 	if _, err := s.Update(func(cfg *model.AppConfig) error {
-		prev = cfg.LightweightMode
-		cfg.LightweightMode = enabled
+		if lightweight != nil {
+			switchWindow = cfg.LightweightMode != *lightweight || *lightweight
+			cfg.LightweightMode = *lightweight
+		}
+		if patch != nil {
+			return patch(cfg)
+		}
 		return nil
 	}); err != nil {
 		return err
 	}
-	if prev != enabled || enabled {
+	if switchWindow {
 		if hook := s.Desktop().SetLightweightMode; hook != nil {
 			hook(s.Config.GetLightweightMode())
 		}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -456,6 +457,40 @@ func TestExtendedUpdateChangelogCLIAndMCP(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "增强 Composer HUD 提示词优化") || !strings.Contains(out.String(), `\"versions\"`) || strings.Contains(out.String(), `"isError":true`) {
 		t.Fatalf("unexpected mcp changelog output: %s", out.String())
+	}
+}
+
+func TestGeneralSettingsCommitBeforeWindowSwitch(t *testing.T) {
+	h := newTestControlHarness(t)
+	var switches atomic.Int32
+	service.SetDesktopHostBridge(h.svc, service.DesktopHostBridge{
+		IsTrayAvailable:    func() bool { return true },
+		SetLightweightMode: func(bool) { switches.Add(1) },
+	})
+	const window = "CmdOrCtrl+Shift+Space"
+	if code, env := runTestCLI(t, h, "settings", "--window-shortcut", window); code != 0 || !env.OK {
+		t.Fatal(env.ErrorCode)
+	}
+	before := h.configStore.Get()
+	for _, option := range []string{"--preset=light", "--lightweight-mode=true"} {
+		code, env := runTestCLI(t, h, "settings", option, "--tray-shortcut", window)
+		if code == 0 || env.ErrorCode != "GENERAL_SETTINGS_FAILED" {
+			t.Fatalf("%s 应拒绝与现有主窗口快捷键冲突的设置，返回 %d %s", option, code, env.ErrorCode)
+		}
+		cfg := h.configStore.Get()
+		if cfg.ConfigRevision != before.ConfigRevision || cfg.LightweightMode || switches.Load() != 0 {
+			t.Fatalf("%s 校验失败后仍保存了配置或切换了窗口", option)
+		}
+	}
+	if code, env := runTestCLI(t, h, "settings", "--preset=light", "--session-refresh=45"); code != 0 || !env.OK {
+		t.Fatal(env.ErrorCode)
+	}
+	saved := h.configStore.Get()
+	if saved.ConfigRevision != before.ConfigRevision+1 || !saved.LightweightMode || saved.SessionAutoRefreshSeconds != 45 || switches.Load() != 1 {
+		t.Fatal("预设和显式参数应合并保存一次，再切换一次窗口")
+	}
+	if code, env := runTestCLI(t, h, "settings", "--retry-shortcuts"); code != 0 || !env.OK || h.configStore.Get().ConfigRevision != saved.ConfigRevision {
+		t.Fatal("单独重试快捷键注册不应保存配置")
 	}
 }
 

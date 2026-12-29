@@ -30,6 +30,7 @@ func (s *StudioService) buildControlService() *controlplane.Service {
 		OAuth: &s.controlOAuth, Tasks: &s.lifecycle, GatewayPort: s.gatewayPort,
 		GatewayRunning: func() bool { return s.proxyServer != nil && s.proxyServer.IsRunning() },
 		UpdateConfig:   s.updateConfig,
+		UpdateGeneral:  s.settings().UpdateDesktopSettings,
 		AfterGeneralPatch: func(pricingChanged, retentionChanged, shortcutsChanged bool) {
 			if pricingChanged && s.proxyServer != nil {
 				_, _ = s.pricing.Reload()
