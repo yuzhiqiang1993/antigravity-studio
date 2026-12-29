@@ -125,18 +125,41 @@
 
 ### Windows 界面闪烁与偏色
 
-Studio 原生版在 Windows 上通过 Direct3D 11 局部脏矩形重绘（`Present1`）渲染界面。部分后台游戏监控或画质增强工具（例如**游戏加加 / GamePP**、**RTSS**、**ReShade** 及部分显卡覆层）会全局监听 D3D11 进程，误把 Studio 当成 3D 游戏注入钩子并叠加全屏滤镜，导致局部重绘区域内外出现色差断层、浅灰边框/底色漂白以及画面高频闪烁（中枢有活跃会话动画或鼠标悬停时尤为明显）。
+在 Windows 上，Studio 默认尝试用 Direct3D 11 绘制界面。游戏加加、RTSS、ReShade 等工具的覆盖层可能干扰局部刷新。常见现象有鼠标悬停时闪屏、窗口局部偏色，或浅灰色边框发白。
 
-处理方式：
+先在覆盖层工具中排除 Studio，再从托盘彻底退出并重新打开 Studio。
 
-1. **首选**：在游戏加加或同类工具的设置里，将 `Antigravity Studio.exe` 加入**白名单 / 排除进程 / 不监控列表**（或关闭其画质滤镜与桌面程序注入），然后彻底退出并重新打开 Studio。
-2. **快速确认是否为第三方注入冲突**：如果暂时不确定是哪个后台程序在注入，先从托盘彻底退出 Studio，再在 PowerShell 里用软件渲染启动一次：
+根据 [游戏加加 V5.6.141.1016 的用户实测](https://github.com/yuzhiqiang1993/antigravity-studio/issues/76)，请在「进程注入管理」里找到 `Antigravity Studio.exe`，点「**禁用**」并保留这条记录。点「删除」后，下次启动可能重新扫描并启用。仅关闭「游戏内监控」和「游戏滤镜」开关，在该报告的环境中仍有注入，无法解决闪屏。其他版本或工具请核对实际的排除设置。
+
+如果问题仍在，可以对照以下两种启动方式。每次先从托盘彻底退出 Studio。示例使用默认安装路径，自定义安装目录请替换为实际的 `Antigravity Studio.exe` 路径。
+
+临时使用 CPU 光栅渲染。
 
 ```powershell
-$env:MYGO_GPU="0"; & "$env:LOCALAPPDATA\Programs\Antigravity Studio\Antigravity Studio.exe"
+$savedGPU = $env:MYGO_GPU
+try {
+    $env:MYGO_GPU = "0"
+    & "$env:LOCALAPPDATA\Programs\Antigravity Studio\Antigravity Studio.exe"
+} finally {
+    $env:MYGO_GPU = $savedGPU
+}
 ```
 
-如果加上 `MYGO_GPU=0`（绕过 D3D11 走 CPU 光栅绘制）后闪烁和偏色立刻消失，就说明是第三方图形 Hook 冲突，排查并排除对应后台软件即可；若仅想临时关闭局部脏矩形重绘、保留 GPU 渲染，可用 `$env:MYGO_PARTIAL="0"`（需在启动进程前设置，注意若外部工具仍叠加滤镜，整屏色彩仍会偏色）。
+临时关闭局部脏矩形重绘，保留默认的渲染器选择。
+
+```powershell
+$savedPartial = $env:MYGO_PARTIAL
+try {
+    $env:MYGO_PARTIAL = "0"
+    & "$env:LOCALAPPDATA\Programs\Antigravity Studio\Antigravity Studio.exe"
+} finally {
+    $env:MYGO_PARTIAL = $savedPartial
+}
+```
+
+这些命令会恢复当前 PowerShell 的环境变量，已启动的 Studio 会继续使用启动时的值。从托盘退出后正常启动，即可回到原来的启动环境。若外部工具仍在叠加滤镜，关闭局部重绘后整屏仍可能偏色。
+
+如果软件渲染后恢复正常，可以优先排查 GPU 渲染路径。覆盖层注入、显卡驱动等都值得继续检查。请结合排除覆盖层后的对照结果判断原因。
 
 提 GitHub Issue 反馈问题时，最好带上**网络体检结果、出错日志的错误来源与报错信息、Studio 版本号**（也可以在日志失败详情点「帮我查这次」后让 AI 帮你起草脱敏草稿），截图前别忘了点中枢顶栏的隐私模式。
 
