@@ -187,6 +187,19 @@ func ContainsFoldASCII(haystack []byte, lowerNeedle string) bool {
 	if len(haystack) < n {
 		return false
 	}
+	// 标点不受大小写影响，先按顺序找它们可排除不含目标字段的大段正文。
+	// 只收窄一次起始位置，避免标点密集时对每个候选串都调用 IndexByte。
+	for i := range n {
+		c := lowerNeedle[i]
+		if c >= 'a' && c <= 'z' {
+			continue
+		}
+		skip := bytes.IndexByte(haystack[i:], c)
+		if skip < 0 || skip > len(haystack)-n {
+			return false
+		}
+		haystack = haystack[skip:]
+	}
 	first := lowerNeedle[0]
 	firstUpper := first
 	if first >= 'a' && first <= 'z' {
