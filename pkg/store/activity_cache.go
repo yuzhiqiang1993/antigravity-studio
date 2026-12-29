@@ -1,7 +1,9 @@
 package store
 
 import (
+	"slices"
 	"sync"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
@@ -11,11 +13,27 @@ const (
 	maxCachedActivityFacets = 8
 )
 
+// 滚动区间的毫秒边界每次都变。用时间索引找到区间内首尾两条记录，
+// 同一写入版本下，首尾不变就能复用统计。跨过任一记录时立即失效。
+func (s *ActivityStore) activityCacheBounds(filter *model.ActivityLogFilter, now time.Time) (*activityTimeBounds, error) {
+	bounds, err := resolveActivityTimeBounds(filter, now)
+	// 未限制时间或结束时间固定的查询已可直接复用原键。
+	if err != nil || bounds == nil || bounds.end != now.UnixMilli() {
+		return bounds, err
+	}
+	const edges = `
+		SELECT coalesce((SELECT min(timestamp) FROM activity_logs WHERE timestamp BETWEEN ?1 AND ?2), ?1),
+		       coalesce((SELECT max(timestamp) FROM activity_logs WHERE timestamp BETWEEN ?1 AND ?2), ?2)`
+	var window activityTimeBounds
+	if err := s.db.QueryRow(edges, bounds.start, bounds.end).Scan(&window.start, &window.end); err != nil {
+		return nil, err
+	}
+	return &window, nil
+}
+
 type activityStatsCacheKey struct {
-	version uint64
-	base    string
-	band    string
-	values  string
+	version   uint64
+	selection activitySelection
 }
 
 type activityStatsCacheVal struct {
@@ -24,16 +42,22 @@ type activityStatsCacheVal struct {
 }
 
 type activityFacetsCacheKey struct {
-	version uint64
-	limit   int
-	base    string
-	values  string
+	version   uint64
+	limit     int
+	selection activitySelection
 }
 
 type activityQueryCache struct {
 	mu     sync.RWMutex
 	stats  map[activityStatsCacheKey]activityStatsCacheVal
 	facets map[activityFacetsCacheKey]model.ActivityFilterFacets
+}
+
+func (c *activityQueryCache) reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.stats = nil
+	c.facets = nil
 }
 
 func (c *activityQueryCache) getStats(key activityStatsCacheKey) (model.ActivityStatistics, int, bool) {
@@ -72,21 +96,13 @@ func (c *activityQueryCache) putFacets(key activityFacetsCacheKey, facets model.
 }
 
 func cloneActivityFacets(in model.ActivityFilterFacets) model.ActivityFilterFacets {
-	cp := func(s []model.ActivityFilterFacet) []model.ActivityFilterFacet {
-		if s == nil {
-			return nil
-		}
-		out := make([]model.ActivityFilterFacet, len(s))
-		copy(out, s)
-		return out
-	}
 	return model.ActivityFilterFacets{
-		Clients:           cp(in.Clients),
-		Endpoints:         cp(in.Endpoints),
-		Routes:            cp(in.Routes),
-		Statuses:          cp(in.Statuses),
-		CompressionStates: cp(in.CompressionStates),
-		Models:            cp(in.Models),
-		Sessions:          cp(in.Sessions),
+		Clients:           slices.Clone(in.Clients),
+		Endpoints:         slices.Clone(in.Endpoints),
+		Routes:            slices.Clone(in.Routes),
+		Statuses:          slices.Clone(in.Statuses),
+		CompressionStates: slices.Clone(in.CompressionStates),
+		Models:            slices.Clone(in.Models),
+		Sessions:          slices.Clone(in.Sessions),
 	}
 }

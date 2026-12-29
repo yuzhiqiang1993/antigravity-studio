@@ -208,13 +208,13 @@ func (s *ActivityStore) ActivityFilterFacetsForQuery(limit int, query *model.Act
 	if s.db == nil {
 		return facets, fmt.Errorf("数据库未初始化")
 	}
-	bounds, err := resolveActivityTimeBounds(query, time.Now())
+	bounds, err := s.activityCacheBounds(query, time.Now())
 	if err != nil {
 		return facets, err
 	}
 	selection := buildActivityWhere("", "", 0, nil, bounds)
 	ver := s.Version()
-	cacheKey := activityFacetsCacheKey{version: ver, limit: limit, base: selection.base, values: selection.values}
+	cacheKey := activityFacetsCacheKey{version: ver, limit: limit, selection: selection}
 	if cached, ok := s.queryCache.getFacets(cacheKey); ok {
 		return cached, nil
 	}

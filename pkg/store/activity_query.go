@@ -147,7 +147,7 @@ func (s *ActivityStore) QueryLogs(page, pageSize int, search, modelID string, st
 
 func (s *ActivityStore) queryLogStatistics(selection activitySelection) (model.ActivityStatistics, int, error) {
 	ver := s.Version()
-	cacheKey := activityStatsCacheKey{version: ver, base: selection.base, band: selection.band, values: selection.values}
+	cacheKey := activityStatsCacheKey{version: ver, selection: selection}
 	if cachedStats, cachedFiltered, ok := s.queryCache.getStats(cacheKey); ok {
 		return cachedStats, cachedFiltered, nil
 	}
@@ -330,7 +330,7 @@ func (s *ActivityStore) QueryLogsMulti(
 	offset := (page - 1) * pageSize
 
 	// 固定一次 now，避免滚动范围的列表、分页计数与去状态 KPI 使用不同边界。
-	bounds, err := resolveActivityTimeBounds(filter, time.Now())
+	bounds, err := s.activityCacheBounds(filter, time.Now())
 	if err != nil {
 		return model.ActivityLogPage{}, err
 	}
@@ -360,6 +360,9 @@ func (s *ActivityStore) QueryLogsMulti(
 	defer rows.Close()
 
 	var items []model.ActivityLog
+	if n := min(pageSize, filteredTotal-offset); n > 0 {
+		items = make([]model.ActivityLog, 0, n)
+	}
 	for rows.Next() {
 		l, err := scanFullActivityLog(rows)
 		if err != nil {

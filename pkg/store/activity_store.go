@@ -83,7 +83,7 @@ func (s *ActivityStore) ShrinkMemory(lightweight bool) {
 	if lightweight {
 		db.SetMaxIdleConns(0)
 		db.SetMaxIdleConns(1)
-		s.queryCache = activityQueryCache{}
+		s.queryCache.reset()
 		_, _ = db.Exec("PRAGMA shrink_memory;")
 		if writeDB != nil {
 			_, _ = writeDB.Exec("PRAGMA shrink_memory;")
