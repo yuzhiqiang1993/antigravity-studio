@@ -19,16 +19,23 @@ const (
 	activityPendingSQL  = "((status_code = 0 OR status_code IS NULL) AND NOT " + activityHasErrorSQL + ")"
 	// 即使 JSON 损坏也保留原有的逐行回退路径，只有确定没有 generations 才省去二次筛选。
 	activityHasGenerationsSQL = `(model_identity_json IS NOT NULL AND instr(model_identity_json, '"generations"') > 0)`
-	// Studio 主动发起的辅助请求不参与对话性能样本，既有宿主辅助任务统计口径不变。
-	activityStudioSessionTitleSQL         = "(lower(coalesce(compression_state, '')) = 'title_generation' AND (lower(coalesce(path, '')) = '/studio/session-title' OR (json_valid(extra_metadata_json) AND lower(coalesce(json_extract(extra_metadata_json, '$.purpose_subtype'), '')) = 'studio_session_title')))"
-	activityStudioAuxiliarySQL            = "(lower(coalesce(compression_state, '')) IN ('prompt_optimize', 'prompt_prediction') OR " + activityStudioSessionTitleSQL + ")"
+	// Studio 主动发起的辅助请求不参与对话性能样本。只在标题任务上解析有效 JSON，
+	// 避免旧记录的损坏元数据中断整次统计。
+	activityStudioAuxiliarySQL = `(CASE lower(compression_state)
+		WHEN 'prompt_optimize' THEN 1
+		WHEN 'prompt_prediction' THEN 1
+		WHEN 'title_generation' THEN CASE
+			WHEN lower(path) = '/studio/session-title' THEN 1
+			WHEN json_valid(extra_metadata_json) THEN lower(coalesce(json_extract(extra_metadata_json, '$.purpose_subtype'), '')) = 'studio_session_title'
+			ELSE 0 END
+		ELSE 0 END)`
 	activityPerformanceEligibleSQL        = activitySuccessSQL + " AND NOT " + activityStudioAuxiliarySQL
 	activityAuxiliaryCompressionStatesSQL = "'title_generation', 'chapter_title', 'agent_monitoring', 'web_search', 'terminal_classifier', 'compression_task', 'prompt_optimize', 'prompt_prediction'"
 )
 
 var (
 	activityGenerationRateSQL = "tokens_per_second > 0 AND speed_metrics_version = " + strconv.Itoa(model.SpeedMetricsVersionGeneration)
-	activityTpsEligibleSQL    = activityPerformanceEligibleSQL + " AND " + activityGenerationRateSQL + " AND speed_unmeasurable_reason IS NULL"
+	activityTpsEligibleSQL    = activityGenerationRateSQL + " AND speed_unmeasurable_reason IS NULL AND " + activityPerformanceEligibleSQL
 )
 
 func scanFullActivityLog(scanner *sql.Rows) (model.ActivityLog, error) {
@@ -160,10 +167,10 @@ func (s *ActivityStore) queryLogStatistics(selection activitySelection) (model.A
 	const success = activityPerformanceEligibleSQL
 	tpsEligible := activityTpsEligibleSQL
 	const totalGeneratedSQL = "((case when coalesce(output_tokens, 0) > 0 then output_tokens else 0 end) + (case when coalesce(reasoning_tokens, 0) > 0 then reasoning_tokens else 0 end))"
-	const usageNotIncompleteSQL = "NOT (extra_metadata_json IS NOT NULL AND json_valid(extra_metadata_json) = 1 AND coalesce(json_extract(extra_metadata_json, '$.usage_complete'), 1) = 0)"
-	const e2eEligible = success + " and " + totalGeneratedSQL + " > 0 and duration_ms > 0 and " + usageNotIncompleteSQL
-	const ttftEligible = success + " and first_token_ms > 0"
-	const durationEligible = success + " and duration_ms > 0"
+	const usageNotIncompleteSQL = "(CASE WHEN json_valid(extra_metadata_json) THEN coalesce(json_extract(extra_metadata_json, '$.usage_complete'), 1) <> 0 ELSE 1 END)"
+	const durationEligible = "duration_ms > 0 AND " + success
+	const e2eEligible = "(output_tokens > 0 OR reasoning_tokens > 0) AND " + durationEligible + " AND " + usageNotIncompleteSQL
+	const ttftEligible = "first_token_ms > 0 AND " + success
 	const cacheEligible = "input_tokens >= 0 and cache_read_tokens >= 0 and coalesce(cache_write_tokens, 0) >= 0"
 	const baseCacheEligible = cacheEligible + " and not " + activityHasGenerationsSQL
 

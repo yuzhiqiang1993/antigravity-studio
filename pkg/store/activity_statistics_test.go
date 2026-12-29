@@ -117,6 +117,29 @@ func latencyLog(id, modelID string, ts, duration, firstToken int64, tps float64)
 	}
 }
 
+// 历史日志的扩展字段可能截断。普通调用和宿主标题仍计入耗时，Studio 的标题请求由路径识别。
+func TestActivityPerformanceWithMalformedMetadata(t *testing.T) {
+	row := func(id, path, state string, ms int64) *model.ActivityLog {
+		return &model.ActivityLog{
+			ID: id, Method: "POST", Path: path, StatusCode: 200, DurationMs: ms, ModelID: new("chat"),
+			CompressionState: new(state), OutputTokens: new(90), ExtraMetadataJSON: new(`{"purpose_subtype":`),
+		}
+	}
+	s := persistedActivityLogs(t,
+		row("normal", "/v1/messages", "none", 1000),
+		row("host", "/v1/messages", "title_generation", 2000),
+		row("studio", "/studio/session-title", "TITLE_GENERATION", 9000),
+	)
+	page, err := s.QueryLogsFilter(model.ActivityLogFilter{})
+	if err != nil || page.Total != 3 || page.Statistics.DurationSamples != 2 || page.Statistics.AverageDuration != 1500 || page.Statistics.E2eTpsSamples != 2 {
+		t.Fatalf("statistics=%+v err=%v", page.Statistics, err)
+	}
+	overview, err := s.GetModelLatencyOverview(model.ActivityLogFilter{})
+	if err != nil || overview.TotalCompletedRequests != 2 || overview.OverallAvgDuration != 1500 {
+		t.Fatalf("overview=%+v err=%v", overview, err)
+	}
+}
+
 func TestGetModelLatencyOverviewMatchesOverallStatistics(t *testing.T) {
 	const m1, m2 = "gemini-3.8-flash-high", "gemini-4-argon-medium"
 	ts := time.Now().UnixMilli()
