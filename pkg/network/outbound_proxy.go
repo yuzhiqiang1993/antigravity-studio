@@ -60,8 +60,12 @@ func isSelfProxy(endpoint model.NetworkProxyEndpoint, actualProxyPort int) bool 
 	if actualProxyPort < 1 || endpoint.Port != actualProxyPort {
 		return false
 	}
-	host := strings.Trim(strings.ToLower(strings.TrimSpace(endpoint.Host)), "[]")
-	if model.IsLoopbackHost(host) || host == "0.0.0.0" || host == "::" {
+	return isLocalHost(strings.Trim(strings.TrimSpace(endpoint.Host), "[]"))
+}
+
+// 只按主机名和 IP 字面量判断，不做 DNS 解析，也不放行局域网地址。
+func isLocalHost(host string) bool {
+	if model.IsLoopbackHost(strings.ToLower(host)) {
 		return true
 	}
 	ip := net.ParseIP(host)
@@ -97,17 +101,17 @@ func noProxyBypass(req *http.Request, environment map[string]string) bool {
 	if host == "" || isNonASCII(host) {
 		return false
 	}
-	if host == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	if ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
+	if isLocalHost(host) {
 		return true
 	}
 	raw := environment["NO_PROXY"]
 	if strings.TrimSpace(raw) == "" {
 		raw = environment["no_proxy"]
 	}
+	if raw == "" {
+		return false
+	}
+	ip := net.ParseIP(host)
 	port := req.URL.Port()
 	if port == "" {
 		switch req.URL.Scheme {

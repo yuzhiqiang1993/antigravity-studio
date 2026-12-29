@@ -1,12 +1,71 @@
 package network
 
 import (
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
+
+func TestGatewayClientConnectsToLocalBYOKWithoutProxy(t *testing.T) {
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer gateway.Close()
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("local BYOK request reached the outbound proxy")
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer proxy.Close()
+
+	registry := NewRegistry()
+	defer registry.CloseAll()
+	registry.SetOutboundProxyProvider(func() model.OutboundProxyConfig {
+		return model.OutboundProxyConfig{
+			Mode: model.OutboundProxyModeManual, Protocol: model.OutboundProxyProtocolHTTP,
+			Host: "127.0.0.1", Port: proxy.Listener.Addr().(*net.TCPAddr).Port, FallbackToDirect: false,
+		}
+	})
+	resp, err := registry.GetGatewayClient(nil).Get(gateway.URL + "/v1/models")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("local gateway returned %d", resp.StatusCode)
+	}
+}
+
+func TestGlobalProxyBypassesOnlyLocalTargets(t *testing.T) {
+	registry := NewRegistry()
+	defer registry.CloseAll()
+	endpoint := model.NetworkProxyEndpoint{Protocol: model.OutboundProxyProtocolHTTP, Host: "127.0.0.1", Port: 7890}
+	registry.systemProxy.entries = []model.NetworkProxyEndpoint{endpoint}
+	registry.systemProxy.checked = time.Now()
+	for _, mode := range []string{model.OutboundProxyModeManual, model.OutboundProxyModeSystem, model.OutboundProxyModeAuto} {
+		registry.SetOutboundProxyProvider(func() model.OutboundProxyConfig {
+			return model.OutboundProxyConfig{Mode: mode, Host: endpoint.Host, Port: endpoint.Port, Protocol: endpoint.Protocol}
+		})
+		for _, tc := range []struct {
+			host   string
+			direct bool
+		}{
+			{"LOCALHOST", true}, {"127.0.0.2", true}, {"[::1]", true}, {"[::ffff:127.0.0.1]", true},
+			{"0.0.0.0", true}, {"[::]", true},
+			{"localhost.example", false}, {"127.0.0.1.example", false}, {"192.168.1.1", false},
+		} {
+			req := httptest.NewRequest(http.MethodGet, "http://"+tc.host+":11434/", nil)
+			got, err := registry.globalProxyFunc()(req)
+			if err != nil || (got == nil) != tc.direct {
+				t.Errorf("%s %s: direct=%v, err=%v, want direct=%v", mode, tc.host, got == nil, err, tc.direct)
+			}
+		}
+	}
+}
 
 // 全局出站代理必须在每次请求时按最新配置选路：设置页保存后无需重建客户端。
 func TestGlobalProxyFuncFollowsConfig(t *testing.T) {
@@ -101,6 +160,10 @@ func TestGlobalProxyFuncBlocksWhenStrictAndNoRoute(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "直连回退") {
 		t.Fatalf("block reason should mention direct fallback, got %v", err)
+	}
+	local := httptest.NewRequest(http.MethodGet, "http://localhost:11434/v1/models", nil)
+	if proxy, err := registry.globalProxyFunc()(local); err != nil || proxy != nil {
+		t.Fatalf("unavailable external proxy blocked local gateway: proxy=%v err=%v", proxy != nil, err)
 	}
 }
 

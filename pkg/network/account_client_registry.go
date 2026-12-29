@@ -196,6 +196,10 @@ func (r *Registry) resetGlobalClients() {
 // globalProxyFunc 返回全局出站代理的动态选路函数。
 func (r *Registry) globalProxyFunc() func(*http.Request) (*url.URL, error) {
 	return func(req *http.Request) (*url.URL, error) {
+		// 本机网关始终直连，不受外网代理的“禁止直连回退”限制。
+		if isLocalHost(req.URL.Hostname()) {
+			return nil, nil
+		}
 		r.mu.RLock()
 		provider := r.outboundProvider
 		portProvider := r.gatewayPort
