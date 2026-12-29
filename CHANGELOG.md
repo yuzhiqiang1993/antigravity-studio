@@ -2,6 +2,64 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [2.1.0]
+
+### 🇨🇳 中文
+
+#### 新增与改进
+- 账号池换号门槛拆分为 5 小时与周额度两个独立阈值，账号页、调度设置与 CLI/MCP 均支持分别调整，兼容旧版配置与 `--min-percent` 快捷参数（#80, @q969468098）。
+- 账号池配置支持按使用场景选择调度策略，保存前展示策略变化并保留既有阈值与排除名单；「设置 → AI 策略」集中展示标题生成、提示词润色、调研子代理与工具安全审查所用模型，点击直达对应设置（#84, @q969468098）。
+- 账号列表与本机控制面状态查询新增 `pool_member` 字段，与调度池准入统计口径保持一致；账号页将「已排除」调整为「未入池」并补充悬停说明（#86, @guilingzhouyi-creator）。
+- OpenAI Chat / Responses 兼容服务商可在高级设置、CLI（`--send-prompt-cache-key`）与 MCP（`send_prompt_cache_key`）中单独开启会话提示缓存键 `prompt_cache_key`（默认关闭，网关明确拒绝时自动剥离重试）（#81, @q969468098）。
+- 宿主实验页与本机控制面新增「暂停实验」开关（保留已选名单与自定义标志），分开展示保存名单与最近一次实际改写（区分用户覆写与自动路由保护）；为高影响实验补充提示，「全部开启」增加二次确认（CLI 需 `--confirm`，MCP 需 `confirm=true`）（#88, @guilingzhouyi-creator）。
+- Windows 安装包附带独立控制台版 `studioctl.exe`，自动更新托管脚本（保留手改脚本），解决非交互管道与子进程重定向无输出问题；CLI 与 MCP 补齐安装状态查询及按服务商单独刷新模型目录的能力（#83, @q969468098）。
+- 性能优化：HUD 补读上下文用量改为从会话末尾倒序读取并跳过已结束工具的大字段，降低后台页缓存循环读取；轻量模式堆内存软上限放宽至 96 MiB，后台与轻量模式 GOGC 调至 50%，消除多账号活跃会话下的高频 GC 抖动与 CPU 占用（#85, @guilingzhouyi-creator）。
+- 同步优化 HUD 单语动态注入与热路径回流、活动库版本化查询缓存与行级增量刷新、长对话与带图请求字段解析、额度倒计时更新以及设置页唤醒刷新，降低日常 CPU 与重绘开销。
+- 新增「认识 Studio」默认 AI 指南入口并升级通用提示词，全面重写中英文使用指南并同步双语界面截图；补充 Windows 下游戏加加（GamePP）引起界面闪烁时的实测排查步骤（#76, @q969468098）。
+
+#### 修复
+- 修复 Windows 独立浏览器启动隐藏窗口、关闭超时、绑定弹窗默认错选首个账号、Clash 监听端口与地区名解析缺失以及本机指纹模式手动时区不生效 5 项问题；同步过滤 Edge `--no-startup-window` 后台预热进程、改用 Win32 进程句柄等待关窗退出，并为编辑页锁定的浏览器内核按钮补充提示（#77, @q969468098）。
+- 修复手动全局代理未绕过本机回环地址导致本机 BYOK 网关（`127.0.0.1` / `localhost` / `::1`）请求全量 502 的问题，关闭直连回退时同样直连本地网关（#78, @q969468098）。
+- 修复 `STICKY_SESSION` 粘性会话选号受历史累计绑定数干扰导致偏离效用排序的问题：新会话按当前额度和重置时间优先选排名第一的合格账号，老会话继续尽量复用原账号（#80, @q969468098）。
+- 修复重启 Studio 后未手动拉取服务商目录时，已绑定的 BYOK 起名/润色模型直接失效的问题，并修复开启视觉能力时漏写 `text` 输入模态导致多模态对话模型被误过滤的问题（#82, @q969468098）。
+- 修复 Windows GUI 进程在无可用控制台时写 `os.Stderr` 失败提前返回导致 `logs/app.log` 长期为 0 字节的问题（#75, @q969468098）。
+- 修复 Windows 下性能面板和 `studio_system(action="perf")` 的 CPU 占用与物理内存字段全部返回 `null` 的问题（#87, @guilingzhouyi-creator）。
+- 修复流式响应解码失败偶发空回调崩溃、HUD 本地任务将 Claude 余量误显为 Gemini 余量、后台写库或补读上下文切回上一轮模型、右侧面板全屏未隐藏输入框精灵、退出时托盘刷新与主线程互等、收起托盘后后台继续刷新会话、共享额度池单号估值误计入与重启后周窗口游标停滞、损坏旧日志阻塞模型耗时统计、快捷键设置失败提前切换轻量模式、设置页预设保存误报冲突、减少动态效果下账号卡片悬停跳动，以及 Google 两步验证快捷链接 404 等问题。
+
+#### 社区致谢
+- 感谢 @q969468098、@guilingzhouyi-creator 在本版本中提供的详实复现、源码级定位、性能采样与改进建议。
+
+#### 安装提醒（macOS）
+- macOS 安装或覆盖升级后若系统提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，打开「终端」执行以下命令移除隔离标记：`sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
+### 🌐 English
+
+#### Added & Changed
+- Split account pool switching thresholds into independent 5-hour and weekly minimums across the Accounts page, pool settings, CLI, and MCP while keeping legacy configs and `--min-percent` compatible (#80, @q969468098).
+- Added scenario-based pool strategy selection with pre-save diff previews (preserving existing thresholds and exclusion lists), plus a unified **Settings → AI Routing** overview showing active models for titles, prompt optimization, research subagents, and PolicyGuardian with one-click jumps (#84, @q969468098).
+- Added `pool_member` to control-plane account lists and status responses to match scheduler eligibility (`relay_pool_count`), and clarified the Accounts UI label as "Not in pool" with an explanatory tooltip (#86, @guilingzhouyi-creator).
+- Added an opt-in `prompt_cache_key` toggle for OpenAI Chat and Responses compatible providers in Advanced Settings, CLI (`--send-prompt-cache-key`), and MCP (`send_prompt_cache_key`), disabled by default and auto-stripped on explicit upstream rejection (#81, @q969468098).
+- Added a reversible **Pause experiments** toggle that keeps selected flags and custom overrides intact, separated saved lists from last applied gateway rewrites (distinguishing user overrides from automatic routing guards), added risk hints for high-impact flags, and required explicit confirmation for "Enable all" (`--confirm` in CLI, `confirm=true` in MCP) (#88, @guilingzhouyi-creator).
+- Bundled a standalone console `studioctl.exe` in the Windows installer with automatic managed-wrapper upgrades (preserving hand-edited scripts) to fix empty stdout on piped/non-interactive calls, and added control-plane installation status inspection and per-provider model catalog refresh (#83, @q969468098).
+- Performance tuning: HUD context backfill now scans from the tail of the session and skips large payloads on finished tool steps to curb background page-cache churn; raised lightweight mode's soft heap limit to 96 MiB and background/lightweight GOGC to 50% to eliminate high-frequency GC thrashing and CPU spikes (#85, @guilingzhouyi-creator).
+- Optimized single-locale HUD injection and layout measurements, versioned activity DB query caching and row-level diff updates, long-conversation/image request parsing, quota countdown updates, and window-wake refreshes.
+- Added a "Get to know Studio" default AI guide entry, rewrote the Chinese and English user guides with matching screenshots, and expanded Windows GamePP flicker troubleshooting steps (#76, @q969468098).
+
+#### Fixed
+- Fixed five Windows isolated-browser bugs—hidden startup window, close timeout, bind-dialog preselecting the first account, Clash listener/region parsing gaps, and ignored manual timezones in native-fingerprint mode—while filtering Edge `--no-startup-window` preload processes, using native Win32 process handles for faster close waits, and adding a locked-kernel tooltip in the editor (#77, @q969468098).
+- Fixed manual global outbound proxies intercepting loopback BYOK gateways (`127.0.0.1` / `localhost` / `::1`) with 502 errors, bypassing proxies for loopback targets even when direct fallback is disabled (#78, @q969468098).
+- Fixed `STICKY_SESSION` new-session allocation being skewed by historical binding counts instead of current utility ranking, while preserving existing session stickiness (#80, @q969468098).
+- Fixed bound BYOK title and prompt-optimization models failing after restart before manually fetching the provider catalog, and preserved the `text` input modality when saving vision-capable chat models (#82, @q969468098).
+- Fixed Windows GUI builds leaving `logs/app.log` at 0 bytes when writing to an invalid `os.Stderr` handle returned early (#75, @q969468098).
+- Fixed Windows CPU usage and physical memory fields returning `null` in the performance panel and `studio_system(action="perf")` (#87, @guilingzhouyi-creator).
+- Fixed nil-callback crashes on stream decode failure, HUD displaying Gemini quota for local Claude tasks, background session writes reverting the displayed model, Composer sprites remaining visible during right-pane fullscreen, tray-exit deadlocks and hidden-tray background refreshes, shared-pool valuation skew and stalled weekly cursors after restart, corrupted old logs blocking latency stats, premature lightweight-mode switches on failed shortcut registration, false settings preset conflict alerts, hovered account card jumps under Reduce Motion, and a broken Google 2FA shortcut link.
+
+#### Acknowledgments
+- Thanks to @q969468098 and @guilingzhouyi-creator for detailed reproductions, source-level diagnostics, performance traces, and suggestions in this release.
+
+#### macOS Installation Note
+- If macOS reports that the app is "damaged" or "cannot be opened" after installing or upgrading from an official verified Release, run the following command in Terminal to clear the quarantine attribute: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
 ## [2.0.0]
 
 ### 🇨🇳 中文
