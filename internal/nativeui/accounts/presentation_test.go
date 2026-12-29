@@ -236,3 +236,31 @@ func TestRecheckClockStopsWhenHiddenOrDismissed(t *testing.T) {
 		t.Fatal("弹窗释放后复查仍在继续")
 	}
 }
+
+// 刻意让重置时刻偏离整分钟，剩余 59 秒仍在倒计时，到期才切换为周桶阻塞。
+func TestQuotaResetLabelTracksBucketBoundaries(t *testing.T) {
+	const start int64 = 1700000007
+	var v *page
+	tt := ui.NewTester(func() {
+		v = newPage(kit.NewPage(nil, nil, "zh-CN", false, nil))
+		v.clock = ui.NewSignal(start)
+		bucket := &model.ModelQuotaInfo{RemainingFraction: 1, ResetTimeEpochSeconds: new(start + 61)}
+		weekly := &model.ModelQuotaInfo{IsExhausted: true, ResetTimeEpochSeconds: new(start + 121)}
+		v.quotaMatrix(&entry{windows: [2]windows{{five: bucket, week: weekly}}}, 0, preferences{})
+	}, 600, 200)
+	defer tt.Close()
+	check := func(offset int64, want string) {
+		t.Helper()
+		v.clock.Set(start + offset)
+		tt.Frame()
+		if !tt.HasText(want) {
+			t.Fatalf("after %ds: want %q, got %v", offset, want, tt.Texts())
+		}
+	}
+	suffix := v.T("accountsQuotaResetInSuffix")
+	check(1, kit.FormatCountdown(v.Page, 60)+suffix)
+	check(2, kit.FormatCountdown(v.Page, 59)+suffix)
+	check(61, v.T("accountsQuotaWaitWeeklyReset", "countdown", kit.FormatCountdown(v.Page, 60)))
+	check(62, v.T("accountsQuotaWaitWeeklyReset", "countdown", kit.FormatCountdown(v.Page, 59)))
+	check(121, v.T("accountsQuotaResetSoon"))
+}

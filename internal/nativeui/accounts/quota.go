@@ -137,11 +137,12 @@ func (v *page) quotaMatrix(e *entry, tab int, pref preferences) {
 				color = quotaColor(remaining(q))
 			}
 		}
+		reset := v.resetLabel(q, blocker)
 		tip := func() string {
 			if q == nil {
 				return v.T("accountsNoQuotaData")
 			}
-			text := v.resetText(q, blocker, v.clock.Get(), true)
+			text := reset(true)
 			if observed := v.windowValue(key, q); observed != "" {
 				text += "\n" + observed
 			}
@@ -154,7 +155,7 @@ func (v *page) quotaMatrix(e *entry, tab int, pref preferences) {
 				}
 				return v.T("accountsNoQuotaData")
 			}
-			return v.resetText(q, blocker, v.clock.Get(), pref.reset == "accountsCardViewResetFull")
+			return reset(pref.reset == "accountsCardViewResetFull")
 		}
 		gauge := func() { v.gauge(gaugeKey{e.ID, tab, i}, float32(remaining(q)), color, pref, label) }
 		show := pref.reset != "accountsCardViewResetHidden"
@@ -232,28 +233,41 @@ func (v *page) gauge(key gaugeKey, target float32, color s.Color, pref preferenc
 	})
 }
 
-func (v *page) resetText(q, blocker *model.ModelQuotaInfo, now int64, full bool) string {
-	at := resetAt(q)
-	if at <= 0 || at <= now && remaining(q) == 1 {
-		if blocker != nil {
-			if until := resetAt(blocker) - now; until > 0 {
-				return v.T("accountsQuotaWaitWeeklyReset", "countdown", v.countdown(until))
-			}
-		} else if remaining(q) == 1 {
-			return v.T("accountsQuotaFull")
-		}
-		return v.T("accountsQuotaResetSoon")
+// 按每个额度桶的重置时刻计算剩余整分钟，最后一分钟与已到期必须区分。
+func resetMinutes(at, now int64) int64 {
+	if at <= now {
+		return -1
 	}
-	text := v.T("accountsQuotaResetSoon")
-	if at > now {
-		text = v.countdown(at-now) + v.T("accountsQuotaResetInSuffix")
-	}
-	if full {
-		text += " (" + time.Unix(at, 0).Format("01/02 15:04") + ")"
-	}
-	return text
+	return (at - now) / 60
 }
 
-func (v *page) countdown(seconds int64) string {
-	return kit.FormatCountdown(v.Page, seconds)
+// 卡片和悬浮提示共享同一读数。秒钟仍精确驱动到期切换，只有显示变化时才格式化文案。
+func (v *page) resetLabel(q, blocker *model.ModelQuotaInfo) func(bool) string {
+	at, weekly := resetAt(q), resetAt(blocker)
+	full := remaining(q) == 1
+	type countdown struct{ bucket, week int64 }
+	left := ui.NewMemo(func() countdown {
+		now := v.clock.Get()
+		return countdown{resetMinutes(at, now), resetMinutes(weekly, now)}
+	})
+	return func(showDate bool) string {
+		m := left.Get()
+		if at <= 0 || m.bucket < 0 && full {
+			if m.week >= 0 {
+				return v.T("accountsQuotaWaitWeeklyReset", "countdown", kit.FormatCountdown(v.Page, m.week*60))
+			}
+			if blocker == nil && full {
+				return v.T("accountsQuotaFull")
+			}
+			return v.T("accountsQuotaResetSoon")
+		}
+		text := v.T("accountsQuotaResetSoon")
+		if m.bucket >= 0 {
+			text = kit.FormatCountdown(v.Page, m.bucket*60) + v.T("accountsQuotaResetInSuffix")
+		}
+		if showDate {
+			text += " (" + time.Unix(at, 0).Format("01/02 15:04") + ")"
+		}
+		return text
+	}
 }
