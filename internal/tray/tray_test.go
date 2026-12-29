@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,10 +15,16 @@ import (
 	"unsafe"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/apptest"
+	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
+
+func TestMain(m *testing.M) {
+	os.Exit(apptest.Run(m))
+}
 
 func TestTraySnapshotQuotaAndTierContract(t *testing.T) {
 	acc := model.AccountInfo{
@@ -418,6 +425,32 @@ func TestTrayIconCacheEncoding(t *testing.T) {
 				t.Errorf("cache failed to reuse slice buffer for state=%v dark=%v", state, dark)
 			}
 		}
+	}
+}
+
+func TestHideFlyoutNotifiesDesktopOnce(t *testing.T) {
+	icon, err := mygo.NewTray(mygo.TrayOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer icon.Destroy()
+	f := mygo.NewFlyout(mygo.FlyoutOptions{
+		Tray: icon, Placement: mygo.PlacementBottom, Hidden: true,
+		Content: ui.View(func() { ui.Text("Panel") }),
+	})
+	defer f.Destroy()
+
+	var events []bool
+	ctrl := &Controller{flyout: f}
+	ctrl.deps.OnFlyoutVisibilityChanged = func(visible bool) { events = append(events, visible) }
+	ctrl.bindFlyout(f, false)
+	defer ctrl.cancelFlyoutIdleTimer()
+
+	f.Show()
+	ctrl.HideFlyout()
+	ctrl.HideFlyout()
+	if f.IsVisible() || ctrl.HasVisibleFlyout() || !slices.Equal(events, []bool{true, false}) {
+		t.Fatalf("window visible=%t, controller visible=%t, events=%v, want hidden with [true false]", f.IsVisible(), ctrl.HasVisibleFlyout(), events)
 	}
 }
 

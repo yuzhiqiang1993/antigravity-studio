@@ -125,7 +125,6 @@ func (c *Controller) stopping() bool {
 
 // HideFlyout 收起面板，状态广播由 OnHide 统一触发。
 func (c *Controller) HideFlyout() {
-	c.flyoutVisible.Store(false)
 	if f := c.currentFlyout(); f != nil && !f.IsDestroyed() {
 		f.Hide()
 	}
