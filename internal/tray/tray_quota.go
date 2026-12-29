@@ -159,9 +159,9 @@ func (v *trayView) hostQuota(d *trayData) {
 		dot(s.Palette.Accent)
 		ui.Text(v.Mask(cmp.Or(acc.Profile.Email, acc.ID))).Style(trayLine, trayTitle, s.FontSize(11.5)).TooltipTruncated()
 		if acc.Disabled {
-			ui.Text(v.T("accountsDisabled")).Style(trayCaption, s.SingleLine(true))
+			ui.Text(v.T("accountsDisabled")).Style(trayCaption, s.SingleLine(true)).Tooltip(v.T("accountsDisabledTooltip"))
 		} else if slices.Contains(d.relay.ExcludedAccountIDs, acc.ID) {
-			ui.Text(v.T("relayDialogStandbyExcluded")).Style(trayCaption, s.SingleLine(true))
+			ui.Text(v.T("relayDialogStandbyExcluded")).Style(trayCaption, s.SingleLine(true)).Tooltip(v.T("accountsPoolExcludedTooltip"))
 		}
 		kit.DrawTierBadge(v.Page, d.tier(*acc), true)
 		q, found := d.quotas[acc.ID]

@@ -269,7 +269,7 @@
     cfgContentLabel: "Show",
     cfgItemPool: "Pool",
     hostDisabled: "Disabled",
-    hostExcluded: "Excluded",
+    hostExcluded: "Not in pool",
     cfgItemHost: "Host",
     cfgItemHostQuota: "Host quota",
     cfgFamilyLabel: "Family",

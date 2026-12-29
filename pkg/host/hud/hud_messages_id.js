@@ -253,7 +253,7 @@
     cfgContentLabel: "Tampilkan",
     cfgItemPool: "Grup",
     hostDisabled: "Nonaktif",
-    hostExcluded: "Dikecualikan",
+    hostExcluded: "Di luar grup",
     cfgItemHost: "Klien",
     cfgItemHostQuota: "Kuota klien",
     cfgFamilyLabel: "Keluarga",

@@ -253,7 +253,7 @@
     cfgContentLabel: "Mostrar",
     cfgItemPool: "Grupo",
     hostDisabled: "Desactivada",
-    hostExcluded: "Excluida",
+    hostExcluded: "Fuera del grupo",
     cfgItemHost: "Cliente",
     cfgItemHostQuota: "Cuota",
     cfgFamilyLabel: "Familia",

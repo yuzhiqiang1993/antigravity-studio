@@ -253,7 +253,7 @@
     cfgContentLabel: "Nội dung hiện",
     cfgItemPool: "Nhóm",
     hostDisabled: "Đã tắt",
-    hostExcluded: "Đã loại khỏi nhóm",
+    hostExcluded: "Ngoài nhóm",
     cfgItemHost: "Ứng dụng",
     cfgItemHostQuota: "Hạn mức",
     cfgFamilyLabel: "Họ mô hình",

@@ -269,7 +269,7 @@
     cfgContentLabel: "显示内容",
     cfgItemPool: "账号池",
     hostDisabled: "已禁用",
-    hostExcluded: "已排除",
+    hostExcluded: "未入池",
     cfgItemHost: "宿主账号",
     cfgItemHostQuota: "宿主额度",
     cfgFamilyLabel: "模型族",

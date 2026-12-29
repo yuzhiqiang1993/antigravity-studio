@@ -253,7 +253,7 @@
     cfgContentLabel: "표시 내용",
     cfgItemPool: "계정 풀",
     hostDisabled: "비활성",
-    hostExcluded: "제외됨",
+    hostExcluded: "풀 미포함",
     cfgItemHost: "호스트",
     cfgItemHostQuota: "호스트 한도",
     cfgFamilyLabel: "모델",

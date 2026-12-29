@@ -336,8 +336,15 @@ func (v *page) rank(m member, included, pending bool) {
 	if m.cooldown != "" {
 		extra = strings.TrimSpace(extra + "  " + v.T("accountsPoolQuotaMemberLocked") + " · " + m.cooldown)
 	}
+	tip := v.T(key)
+	switch key {
+	case "relayDialogStandbyExcluded":
+		tip = v.T("relayDialogStandbyExcludedTooltip")
+	case "accountsDisabled":
+		tip = v.T("accountsDisabledTooltip")
+	}
 	ui.Column().Style(s.MaxWidth(135), s.Align(s.End)).Children(func() {
-		ui.Text(v.T(key)).Style(badge, tone, s.MaxWidth(135)).Tooltip(v.T(key))
+		ui.Text(v.T(key)).Style(badge, tone, s.MaxWidth(135)).Tooltip(tip)
 		if extra != "" {
 			ui.Text(extra).Style(subtle, s.SingleLine(true), s.TextColor(s.Palette.Warning)).Tooltip(extra)
 		}

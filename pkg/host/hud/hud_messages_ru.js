@@ -253,7 +253,7 @@
     cfgContentLabel: "Что показывать",
     cfgItemPool: "Пул",
     hostDisabled: "Отключён",
-    hostExcluded: "Исключён",
+    hostExcluded: "Вне пула",
     cfgItemHost: "Клиент",
     cfgItemHostQuota: "Квота",
     cfgFamilyLabel: "Семейство",

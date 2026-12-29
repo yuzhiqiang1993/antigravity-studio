@@ -174,13 +174,13 @@ func (v *page) identity(e *entry, pref preferences) {
 		text := s.Of(s.SingleLine(true), s.MinWidth(0), s.Shrink(1), s.FontWeight(s.Semibold), s.FontSize(14), s.When(pref.compact, s.FontSize(13)))
 		ui.Row().Style(stretch).Children(func() { v.emailButton(email, text) })
 		if e.Disabled || e.excluded {
-			key := "relayDialogStandbyExcluded"
+			key, tip := "relayDialogStandbyExcluded", "accountsPoolExcludedTooltip"
 			if e.Disabled {
-				key = disabledKey
+				key, tip = disabledKey, "accountsDisabledTooltip"
 			}
 			ui.Text(v.T(key)).Style(s.FontSize(10.5), s.FontWeight(s.Semibold), s.Padding(2, 6), s.Radius(5),
-				s.SingleLine(true), s.MaxWidth(88), s.TextColor(s.Palette.TextMuted), s.Background(s.Palette.Border.Alpha(.28)),
-				s.When(e.Disabled, kit.StatusTone(warn), s.BorderWidth(1), s.FontWeight(s.Bold))).TooltipTruncated()
+				s.SingleLine(true), s.MaxWidth(104), s.TextColor(s.Palette.TextMuted), s.Background(s.Palette.Border.Alpha(.28)),
+				s.When(e.Disabled, kit.StatusTone(warn), s.BorderWidth(1), s.FontWeight(s.Bold))).Tooltip(v.T(tip))
 		}
 		if e.login != "" {
 			key := "accountsHostBadgeCurrent"
