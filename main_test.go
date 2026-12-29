@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -135,6 +136,32 @@ func TestFileLoggingRedactsCredentialsAcrossRotation(t *testing.T) {
 		info, err := os.Stat(name)
 		if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != mode) {
 			t.Errorf("expected %s with mode %o: %v", filepath.Base(name), mode, err)
+		}
+	}
+}
+
+func TestFileLoggingSurvivesBrokenStderr(t *testing.T) {
+	// 用已关闭读端的管道模拟 GUI 进程没有可写的标准错误。
+	reader, stderr := io.Pipe()
+	_ = reader.Close()
+	defer stderr.Close()
+	path := filepath.Join(t.TempDir(), "app.log")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &rotatingLogWriter{path: path, file: file, mirror: stderr}
+	defer w.Close()
+	log.New(w, "", 0).Println("started")
+	w.size = maxAppLogFileBytes
+	line := []byte("ready Bearer fixture-secret\n")
+	if n, err := w.Write(line); err != nil || n != len(line) {
+		t.Fatalf("Write returned %d, %v", n, err)
+	}
+	for name, want := range map[string]string{path + ".1": "started\n", path: "ready Bearer [REDACTED]\n"} {
+		got, err := os.ReadFile(name)
+		if err != nil || string(got) != want {
+			t.Errorf("%s: unexpected log contents, read error: %v", filepath.Base(name), err)
 		}
 	}
 }

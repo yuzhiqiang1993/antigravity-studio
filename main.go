@@ -63,7 +63,8 @@ func (w *rotatingLogWriter) Write(p []byte) (int, error) {
 	inputLen := len(p)
 	p = redact.Bytes(p)
 	if w.mirror != nil {
-		if _, err := w.mirror.Write(p); err != nil {
+		// Windows GUI 进程可能没有可写的 stderr，仍要把日志写入文件。
+		if _, err := w.mirror.Write(p); err != nil && w.file == nil {
 			return 0, err
 		}
 	}
