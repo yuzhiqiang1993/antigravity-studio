@@ -125,7 +125,7 @@ var allowedImports = map[string][]string{
 	"pkg/service/internal/quotas":       {"pkg/model", "pkg/network", "pkg/pool", "pkg/proxy", "pkg/proxy/inflight", "pkg/quota", "pkg/store"},
 	"pkg/service/internal/pricebook":    {"pkg/limitio", "pkg/model", "pkg/network", "pkg/service/internal/lifecycle", "pkg/store"},
 	"pkg/service/internal/sessions":     {"pkg/host", "pkg/host/ownership", "pkg/host/sessionrpc", "pkg/host/statedb", "pkg/jsonwire", "pkg/model", "pkg/proxy", "pkg/service/internal/hud", "pkg/service/internal/lifecycle", "pkg/service/internal/sessionstate", "pkg/session", "pkg/store"},
-	"pkg/service/internal/controlplane": {"pkg/auth", "pkg/model", "pkg/network", "pkg/service/internal/lifecycle", "pkg/store"},
+	"pkg/service/internal/controlplane": {"pkg/auth", "pkg/model", "pkg/network", "pkg/redact", "pkg/service/internal/lifecycle", "pkg/store"},
 	"pkg/service/internal/relay":        {"pkg/host/account", "pkg/model", "pkg/pool", "pkg/quota", "pkg/store"},
 	"pkg/service/internal/reports":      {"pkg/model", "pkg/proxy", "pkg/service/internal/lifecycle", "pkg/service/internal/pricebook", "pkg/service/internal/relay", "pkg/service/internal/sessions", "pkg/store", "pkg/store/quotaledger", "pkg/usage"},
 	"pkg/service/internal/catalogmgr":   {"pkg/catalog", "pkg/model", "pkg/network", "pkg/proxy", "pkg/service/internal/hostroute", "pkg/service/internal/lifecycle", "pkg/service/internal/pricebook", "pkg/store"},

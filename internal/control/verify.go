@@ -38,11 +38,7 @@ func (c *cliContext) cmdVerify(args []string) int {
 }
 
 func maskedLogin(email string) string {
-	local, domain, ok := strings.Cut(strings.TrimSpace(email), "@")
-	if !ok || !model.IsValidAccountEmail(email) {
-		return ""
-	}
-	return local[:1] + "***@" + domain
+	return service.MaskControlEmail(email)
 }
 
 func (s *Server) handleVerify(w http.ResponseWriter, r *http.Request) {

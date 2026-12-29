@@ -10,22 +10,15 @@ import (
 )
 
 type syncArchiveExportControlRequest struct {
-	FilePath                  string `json:"file_path"`
-	Accounts                  *bool  `json:"accounts,omitempty"`
-	BYOK                      *bool  `json:"byok,omitempty"`
-	PasswordBook              *bool  `json:"password_book,omitempty"`
-	BrowserProfiles           *bool  `json:"browser_profiles,omitempty"`
-	IncludeAccountCredentials *bool  `json:"include_account_credentials,omitempty"`
-	IncludeAccountProxy       *bool  `json:"include_account_proxy,omitempty"`
-	IncludeAccountBrowser     *bool  `json:"include_account_browser,omitempty"`
-	IncludePasswordSecrets    *bool  `json:"include_password_secrets,omitempty"`
-	Encrypted                 *bool  `json:"encrypted,omitempty"`
-	Passphrase                string `json:"passphrase,omitempty"`
-	PassphraseEnv             string `json:"passphrase_env,omitempty"`
-	UseVaultPassphrase        bool   `json:"use_vault_passphrase,omitempty"`
-	PasswordBookMaster        string `json:"password_book_master,omitempty"`
-	BookPasswordEnv           string `json:"book_password_env,omitempty"`
-	Confirm                   bool   `json:"confirm,omitempty"`
+	FilePath string `json:"file_path"`
+	syncScopeRequest
+	Encrypted          *bool  `json:"encrypted,omitempty"`
+	Passphrase         string `json:"passphrase,omitempty"`
+	PassphraseEnv      string `json:"passphrase_env,omitempty"`
+	UseVaultPassphrase bool   `json:"use_vault_passphrase,omitempty"`
+	PasswordBookMaster string `json:"password_book_master,omitempty"`
+	BookPasswordEnv    string `json:"book_password_env,omitempty"`
+	Confirm            bool   `json:"confirm,omitempty"`
 }
 
 type syncArchiveInspectControlRequest struct {
@@ -71,34 +64,10 @@ type syncArchiveExportResponse struct {
 }
 
 type syncArchiveInspectResponse struct {
-	FilePath                string                      `json:"file_path"`
-	FormatVersion           int                         `json:"format_version"`
-	Encrypted               bool                        `json:"encrypted"`
-	CreatedAt               int64                       `json:"created_at"`
-	SourceMachine           string                      `json:"source_machine,omitempty"`
-	SizeBytes               int64                       `json:"size_bytes"`
-	HasAccounts             bool                        `json:"has_accounts"`
-	HasAccountCredentials   bool                        `json:"has_account_credentials"`
-	AccountsAdded           int                         `json:"accounts_added"`
-	AccountsUpdated         int                         `json:"accounts_updated"`
-	AccountsTombstoned      int                         `json:"accounts_tombstoned"`
-	AccountsUnchanged       int                         `json:"accounts_unchanged"`
-	Accounts                []model.SyncAccountDiffItem `json:"accounts"`
-	HasPasswordBook         bool                        `json:"has_password_book"`
-	HasPasswordSecrets      bool                        `json:"has_password_secrets"`
-	PasswordBookCount       int                         `json:"password_book_count"`
-	PasswordBookAdded       int                         `json:"password_book_added"`
-	PasswordBookUpdated     int                         `json:"password_book_updated"`
-	PasswordBookUnchanged   int                         `json:"password_book_unchanged"`
-	LocalPasswordBookLocked bool                        `json:"local_password_book_locked"`
-	HasBrowserBundle        bool                        `json:"has_browser_bundle"`
-	BrowserCount            int                         `json:"browser_count"`
-	BrowserProfileCount     int                         `json:"browser_profile_count"`
-	BrowserLaunchURLCount   int                         `json:"browser_launch_url_count"`
-	HasBYOK                 bool                        `json:"has_byok"`
-	BYOKAction              string                      `json:"byok_action,omitempty"`
-	BYOKSummary             string                      `json:"byok_summary,omitempty"`
-	Warnings                []string                    `json:"warnings"`
+	model.EncryptedBackupInspectResult
+	BYOK        *struct{} `json:"byok,omitempty"`
+	BYOKAction  string    `json:"byok_action,omitempty"`
+	BYOKSummary string    `json:"byok_summary,omitempty"`
 }
 
 type syncArchiveImportResponse struct {
@@ -142,7 +111,7 @@ func (s *Server) handleSyncArchiveExport(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, "SYNC_STATUS_FAILED", "无法读取当前备份范围配置")
 		return
 	}
-	scope := mergeArchiveExportScope(cur.Config.Scope, req)
+	scope := req.ApplyTo(cur.Config.Scope)
 	res, err := s.studioService.ExportEncryptedBackupToPath(targetPath, model.EncryptedBackupExportRequest{
 		Scope:              scope,
 		Encrypted:          &encrypted,
@@ -163,35 +132,6 @@ func (s *Server) handleSyncArchiveExport(w http.ResponseWriter, r *http.Request)
 		ProviderCount: res.ProviderCount, BindingCount: res.BindingCount,
 		SkippedCredentialsFiles: len(res.SkippedCredentialsFiles),
 	})})
-}
-
-func mergeArchiveExportScope(base model.SyncScopeConfig, req syncArchiveExportControlRequest) model.SyncScopeConfig {
-	scope := base
-	if req.Accounts != nil {
-		scope.Accounts = *req.Accounts
-	}
-	if req.BYOK != nil {
-		scope.BYOK = *req.BYOK
-	}
-	if req.PasswordBook != nil {
-		scope.PasswordBook = *req.PasswordBook
-	}
-	if req.BrowserProfiles != nil {
-		scope.BrowserProfiles = *req.BrowserProfiles
-	}
-	if req.IncludeAccountCredentials != nil {
-		scope.IncludeAccountCredentials = req.IncludeAccountCredentials
-	}
-	if req.IncludeAccountProxy != nil {
-		scope.IncludeAccountProxy = *req.IncludeAccountProxy
-	}
-	if req.IncludeAccountBrowser != nil {
-		scope.IncludeAccountBrowser = *req.IncludeAccountBrowser
-	}
-	if req.IncludePasswordSecrets != nil {
-		scope.IncludePasswordSecrets = req.IncludePasswordSecrets
-	}
-	return scope
 }
 
 func (s *Server) handleSyncArchiveInspect(w http.ResponseWriter, r *http.Request) {
@@ -220,20 +160,9 @@ func (s *Server) handleSyncArchiveInspect(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(syncArchiveInspectResponse{
-		FilePath: res.FilePath, FormatVersion: res.FormatVersion, Encrypted: res.Encrypted,
-		CreatedAt: res.CreatedAt, SourceMachine: res.SourceMachine, SizeBytes: res.SizeBytes,
-		HasAccounts: res.HasAccounts, HasAccountCredentials: res.HasAccountCredentials,
-		AccountsAdded: res.AccountsAdded, AccountsUpdated: res.AccountsUpdated,
-		AccountsTombstoned: res.AccountsTombstoned, AccountsUnchanged: res.AccountsUnchanged,
-		Accounts:        res.Accounts,
-		HasPasswordBook: res.HasPasswordBook, HasPasswordSecrets: res.HasPasswordSecrets,
-		PasswordBookCount: res.PasswordBookCount, PasswordBookAdded: res.PasswordBookAdded,
-		PasswordBookUpdated: res.PasswordBookUpdated, PasswordBookUnchanged: res.PasswordBookUnchanged,
-		LocalPasswordBookLocked: res.LocalPasswordBookLocked,
-		HasBrowserBundle:        res.HasBrowserBundle, BrowserCount: res.BrowserCount,
-		BrowserProfileCount: res.BrowserProfileCount, BrowserLaunchURLCount: res.BrowserLaunchURLCount,
-		HasBYOK: res.HasBYOK, BYOKAction: res.BYOK.Action, BYOKSummary: res.BYOK.Summary,
-		Warnings: res.Warnings,
+		EncryptedBackupInspectResult: res,
+		BYOKAction:                   res.BYOK.Action,
+		BYOKSummary:                  res.BYOK.Summary,
 	})})
 }
 

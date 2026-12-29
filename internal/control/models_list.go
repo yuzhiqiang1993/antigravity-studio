@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -232,22 +231,9 @@ func (m listedModel) matches(query string, aliases []string, names ...string) (e
 	return false, partial
 }
 
-// 名称和 ID 可由用户填写，误粘的 URL、令牌、报文和长文本不进入控制面。
-var unsafeModelLabel = regexp.MustCompile(`(?i)://|[?&={}"\x00-\x1f]|:[^\s/]+@|\b(bearer\s|sk-|AIza|ya29\.|1//|api[_-]?key\b|access_token\b|refresh_token\b)`)
-
 func (m *listedModel) sanitize(providers []model.Provider) {
 	for _, field := range []*string{&m.DisplayName, &m.CatalogModelID, &m.RuntimeModelID, &m.ProviderModelID, &m.ProviderID, &m.ProviderName, &m.BindingID, &m.VariantID, &m.ReplacementID} {
-		value := strings.TrimSpace(*field)
-		if utf8.RuneCountInString(value) > 128 || unsafeModelLabel.MatchString(value) {
-			value = ""
-		}
-		for i := range providers {
-			if key := strings.TrimSpace(model.StringOrEmpty(providers[i].APIKey)); key != "" && strings.Contains(value, key) {
-				value = ""
-				break
-			}
-		}
-		*field = value
+		*field = service.SanitizeControlModelLabel(*field, providers...)
 	}
 }
 

@@ -466,3 +466,113 @@ func TestControlThemeCLIAndMCPWorkflow(t *testing.T) {
 		}
 	}
 }
+
+func TestControlStatusAndDoctorRedactionUnification(t *testing.T) {
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", t.TempDir())
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfgStore, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatalf("new config store: %v", err)
+	}
+	accStore, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatalf("new account store: %v", err)
+	}
+	actStore, err := store.NewActivityStore(paths, nil)
+	if err != nil {
+		t.Fatalf("new activity store: %v", err)
+	}
+	t.Cleanup(func() { _ = actStore.Close() })
+
+	const leakedKey = "sk-provider-secret-99887766"
+	if err := cfgStore.Update(func(c *model.AppConfig) error {
+		key := leakedKey
+		c.Providers = []model.Provider{{
+			ID:       "p_leak_test",
+			Name:     "LeakTestProvider",
+			Protocol: model.ProtocolOpenAIChatCompletions,
+			BaseURL:  "https://user:pass@api.example.com/v1?api_key=topsecret#frag",
+			APIKey:   &key,
+			Enabled:  true,
+		}}
+		return nil
+	}); err != nil {
+		t.Fatalf("seed provider: %v", err)
+	}
+
+	svc := service.NewStudioService(cfgStore, accStore, actStore, nil, nil, paths)
+	t.Cleanup(func() { service.CloseStudioService(svc) })
+
+	// 写入携带误粘密钥与供应商 APIKey 的失败活动日志记录
+	badModel := "gpt-4o?api_key=sk-inline-leak-123456"
+	badProvider := "Leak-" + leakedKey
+	if _, err := actStore.DB().Exec(`
+		INSERT INTO activity_logs (id, timestamp, method, path, status_code, duration_ms, model_id, provider_name)
+		VALUES ('fail-leak-1', 1700000000000, 'POST', '/v1/chat/completions', 502, 120, ?, ?)`,
+		badModel, badProvider,
+	); err != nil {
+		t.Fatalf("seed failed log: %v", err)
+	}
+
+	// 1. 直接验证统一脱敏原语对 HostCDPStatus / UpstreamHealth / Endpoint 的清洗
+	sanitizedHosts := service.SanitizeHostCDPStatuses([]model.HostCDPStatus{{
+		HostType:  model.HostTypeApp,
+		ArgvPath:  "/Users/private-user/.antigravity/argv.json",
+		LastError: "Runtime.evaluate failed at ws://127.0.0.1:9222/devtools/page/SECRET_TOKEN: connection refused",
+	}})
+	if sanitizedHosts[0].ArgvPath != "" || strings.Contains(sanitizedHosts[0].LastError, "SECRET_TOKEN") || sanitizedHosts[0].LastError != "Runtime.evaluate: connection refused" {
+		t.Fatalf("unexpected sanitized CDP status: %+v", sanitizedHosts[0])
+	}
+
+	sanitizedUpstream := service.SanitizeUpstreamHealth(model.UpstreamHealthStatus{
+		Status:              model.UpstreamStatusDegraded,
+		Kind:                model.UpstreamHealthNetworkUnreachable,
+		Source:              "internal-probe-detail",
+		Message:             "dial tcp 10.0.0.8:7890: Bearer secret-token",
+		CatalogAccountID:    "acc-internal-uuid",
+		CatalogAccountEmail: "alice@example.com",
+	})
+	if sanitizedUpstream.Message != "" || sanitizedUpstream.Source != "" || sanitizedUpstream.CatalogAccountID != "" || sanitizedUpstream.CatalogAccountEmail != "a***@example.com" {
+		t.Fatalf("unexpected sanitized upstream health: %+v", sanitizedUpstream)
+	}
+	if got := service.SanitizeControlEndpoint("ftp://user:secret@files.example.com/vault"); got != "[已隐藏]" {
+		t.Fatalf("expected non-http scheme hidden, got %q", got)
+	}
+
+	// 2. 通过 HTTP 控制面验证 /v1/status 与 /v1/doctor 输出
+	srv := NewServer(svc, paths.ControlStateFile(), paths.RootDir())
+	if err := srv.Start(); err != nil {
+		t.Fatalf("start server: %v", err)
+	}
+	t.Cleanup(func() { srv.Stop() })
+
+	client := NewClient(WithStatePath(paths.ControlStateFile()), WithAutoStart(false))
+	statusEnv, code, err := client.Do(t.Context(), http.MethodGet, pathStatus, nil)
+	if err != nil || code != http.StatusOK || !statusEnv.OK {
+		t.Fatalf("GET /v1/status failed: code=%d err=%v env=%+v", code, err, statusEnv)
+	}
+	statusBody := string(statusEnv.Data)
+	for _, forbidden := range []string{leakedKey, "user:pass", "topsecret", "argv.json"} {
+		if strings.Contains(statusBody, forbidden) {
+			t.Fatalf("/v1/status leaked %q: %s", forbidden, statusBody)
+		}
+	}
+
+	doctorEnv, code, err := client.Do(t.Context(), http.MethodGet, pathDoctor, nil)
+	if err != nil || code != http.StatusOK || !doctorEnv.OK {
+		t.Fatalf("GET /v1/doctor failed: code=%d err=%v env=%+v", code, err, doctorEnv)
+	}
+	doctorBody := string(doctorEnv.Data)
+	for _, forbidden := range []string{leakedKey, "sk-inline-leak", "topsecret"} {
+		if strings.Contains(doctorBody, forbidden) {
+			t.Fatalf("/v1/doctor leaked %q: %s", forbidden, doctorBody)
+		}
+	}
+	var report model.ControlDoctorReport
+	if err := json.Unmarshal(doctorEnv.Data, &report); err != nil {
+		t.Fatalf("decode doctor report: %v", err)
+	}
+	if len(report.RecentErrors) != 1 || report.RecentErrors[0].ModelID != "" || report.RecentErrors[0].ProviderName != "" {
+		t.Fatalf("expected tainted recent error labels cleared, got %+v", report.RecentErrors)
+	}
+}

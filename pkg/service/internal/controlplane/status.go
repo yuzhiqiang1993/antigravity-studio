@@ -2,7 +2,6 @@ package controlplane
 
 import (
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -254,14 +253,7 @@ func toControlBYOKProviderSummary(p model.Provider, models []model.ControlBYOKMo
 
 // 自定义端点可能把认证放在 URL 的用户信息、查询、路径或片段中。
 func controlEndpoint(raw string) string {
-	if strings.TrimSpace(raw) == "" {
-		return ""
-	}
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return "[已隐藏]"
-	}
-	return u.Scheme + "://" + u.Host
+	return SanitizeControlEndpoint(raw)
 }
 
 func maskSecretTail(raw string) string {
@@ -286,8 +278,7 @@ func BuildControlStatus(s *Service) model.ControlStatusSnapshot {
 	providers := providerSummaries(cfg)
 	cdpStatuses, _ := s.GetHostCDPStatus()
 	hudCfg, _ := s.GetComposerConfig()
-	upstream := s.GetUpstreamHealth()
-	upstream.Message = ""
+	upstream := SanitizeUpstreamHealth(s.GetUpstreamHealth())
 
 	enabledBYOK := 0
 	for _, p := range providers {
@@ -308,7 +299,7 @@ func BuildControlStatus(s *Service) model.ControlStatusSnapshot {
 		Accounts:           accounts,
 		BYOKProviders:      providers,
 		ComposerHUDConfig:  hudCfg,
-		HostCDPStatuses:    cdpStatuses,
+		HostCDPStatuses:    SanitizeHostCDPStatuses(cdpStatuses),
 		HostExperiments:    s.GetHostExperimentsStatus(),
 		Theme:              buildControlThemeSummary(s, cfg),
 		OfficialModelCount: upstream.CachedModelCount,
@@ -375,12 +366,11 @@ func BuildControlDoctor(s *Service, hostType string) model.ControlDoctorReport {
 		CheckedAt:        time.Now().UnixMilli(),
 		GatewayRunning:   s.GatewayRunning(),
 		GatewayPort:      s.GatewayPort(),
-		UpstreamHealth:   s.GetUpstreamHealth(),
+		UpstreamHealth:   SanitizeUpstreamHealth(s.GetUpstreamHealth()),
 		NetworkDiagnosis: s.DiagnoseNetwork(),
 		CurrentNetwork:   s.ProbeCurrentNetwork(),
 		Hosts:            BuildControlHosts(s, true),
 	}
-	report.UpstreamHealth.Message = ""
 	report.NetworkDiagnosis.AIAdvice = ""
 	report.NetworkDiagnosis.Checks = slices.Clone(report.NetworkDiagnosis.Checks)
 	for i := range report.NetworkDiagnosis.Checks {
@@ -407,16 +397,20 @@ func recentFailedLogSummaries(s *Service, limit int) []model.ControlDoctorLogEnt
 	if err != nil || page == nil || len(page.Items) == 0 {
 		return nil
 	}
+	var providers []model.Provider
+	if s.Config != nil {
+		providers = s.Config.ReadOnlySnapshot().Providers
+	}
 	out := make([]model.ControlDoctorLogEntry, 0, len(page.Items))
 	for _, row := range page.Items {
 		out = append(out, model.ControlDoctorLogEntry{
 			Timestamp:     row.Timestamp,
 			ClientSource:  model.StringOrEmpty(row.ClientSource),
-			ModelID:       model.StringOrEmpty(row.ModelID),
+			ModelID:       SanitizeControlModelLabel(model.StringOrEmpty(row.ModelID), providers...),
 			StatusCode:    row.StatusCode,
 			DurationMs:    row.DurationMs,
 			ErrorSource:   model.StringOrEmpty(row.ErrorSource),
-			ProviderName:  model.StringOrEmpty(row.ProviderName),
+			ProviderName:  SanitizeControlModelLabel(model.StringOrEmpty(row.ProviderName), providers...),
 			RouteDecision: model.StringOrEmpty(row.RoutingStrategy),
 		})
 	}

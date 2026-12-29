@@ -1,6 +1,9 @@
 package control
 
-import "github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+import (
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
+)
 
 // CLI 发送与服务端解码使用同一组请求结构，避免把内部配置直接传入控制面。
 type controlRequest interface {
@@ -106,58 +109,18 @@ type outboundProxyRequest struct {
 }
 
 type settingsRequest struct {
-	Preset                              *string                      `json:"preset,omitempty"`
-	Language                            *string                      `json:"language,omitempty"`
-	TitleModel                          *string                      `json:"title_model,omitempty"`
-	HUDOptimizeModel                    *string                      `json:"hud_optimize_model,omitempty"`
-	Subagent                            *subagentPolicyRequest       `json:"subagent,omitempty"`
-	Guardian                            *guardianPolicyRequest       `json:"guardian,omitempty"`
-	HostPath                            *hostPathRequest             `json:"host_path,omitempty"`
-	CatalogHost                         *string                      `json:"catalog_host,omitempty"`
-	CatalogAccount                      *string                      `json:"catalog_account,omitempty"`
-	ClearCatalogAccount                 bool                         `json:"clear_catalog_account,omitempty"`
-	ReduceMotion                        *bool                        `json:"reduce_motion,omitempty"`
-	DesktopNotificationsEnabled         *bool                        `json:"desktop_notifications_enabled,omitempty"`
-	AutoCheckUpdate                     *bool                        `json:"auto_check_update,omitempty"`
-	AutoDownloadUpdate                  *bool                        `json:"auto_download_update,omitempty"`
-	DeveloperMode                       *bool                        `json:"developer_mode,omitempty"`
-	LightweightMode                     *bool                        `json:"lightweight_mode,omitempty"`
-	SessionAutoRefreshSeconds           *int                         `json:"session_auto_refresh_seconds,omitempty"`
-	ActivityAutoScroll                  *bool                        `json:"activity_auto_scroll,omitempty"`
-	CollectNonChatLogs                  *bool                        `json:"collect_non_chat_logs,omitempty"`
-	ActivityPersistenceEnabled          *bool                        `json:"activity_persistence_enabled,omitempty"`
-	ActivityRetentionDays               *int                         `json:"activity_retention_days,omitempty"`
-	CommunityQuotaBenchmarkShareEnabled *bool                        `json:"community_quota_benchmark_share_enabled,omitempty"`
-	HostLaunchProxyEnvEnabled           *bool                        `json:"host_launch_proxy_env_enabled,omitempty"`
-	CustomPricingPath                   *string                      `json:"custom_pricing_path,omitempty"`
-	GlobalShowWindowShortcut            *string                      `json:"global_show_window_shortcut,omitempty"`
-	GlobalToggleTrayShortcut            *string                      `json:"global_toggle_tray_shortcut,omitempty"`
-	RetryGlobalShortcuts                bool                         `json:"retry_global_shortcuts,omitempty"`
-	Tray                                *traySettingsRequest         `json:"tray,omitempty"`
-	HostLaunchArgs                      *hostLaunchArgsRequest       `json:"host_launch_args,omitempty"`
-	HostLaunchExclusions                *hostLaunchExclusionsRequest `json:"host_launch_excluded_injections,omitempty"`
-	SidebarOrder                        *[]string                    `json:"sidebar_order,omitempty"`
-	PinAccountManager                   *bool                        `json:"pin_account_manager,omitempty"`
-}
-
-type traySettingsRequest struct {
-	ShowOnlyIcon       *bool   `json:"show_only_icon,omitempty"`
-	Style              *string `json:"style,omitempty"`
-	ShowActiveSessions *bool   `json:"show_active_sessions,omitempty"`
-	ShowAvgDuration    *bool   `json:"show_avg_duration,omitempty"`
-	ShowTPS            *bool   `json:"show_tps,omitempty"`
-	ShowLatestModel    *bool   `json:"show_latest_model,omitempty"`
-}
-
-type hostLaunchArgsRequest struct {
-	Host  string `json:"host"`
-	Args  string `json:"args,omitempty"`
-	Clear bool   `json:"clear,omitempty"`
-}
-
-type hostLaunchExclusionsRequest struct {
-	Host     string   `json:"host"`
-	Excluded []string `json:"excluded"`
+	service.ControlGeneralSettingsInput
+	Language            *string                `json:"language,omitempty"`
+	TitleModel          *string                `json:"title_model,omitempty"`
+	HUDOptimizeModel    *string                `json:"hud_optimize_model,omitempty"`
+	Subagent            *subagentPolicyRequest `json:"subagent,omitempty"`
+	Guardian            *guardianPolicyRequest `json:"guardian,omitempty"`
+	HostPath            *hostPathRequest       `json:"host_path,omitempty"`
+	CatalogHost         *string                `json:"catalog_host,omitempty"`
+	CatalogAccount      *string                `json:"catalog_account,omitempty"`
+	ClearCatalogAccount bool                   `json:"clear_catalog_account,omitempty"`
+	SidebarOrder        *[]string              `json:"sidebar_order,omitempty"`
+	PinAccountManager   *bool                  `json:"pin_account_manager,omitempty"`
 }
 
 type subagentPolicyRequest struct {

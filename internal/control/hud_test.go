@@ -95,7 +95,7 @@ func TestControlHUDPetCapabilitiesAndRedaction(t *testing.T) {
 		{HostType: "extension", LastError: "dial tcp 127.0.0.1:9222: connect: connection refused"},
 		{HostType: "app", LastError: "open /private/secret: permission denied"},
 	}
-	sanitized := safeHUDHosts(hosts)
+	sanitized := service.SanitizeHostCDPStatuses(hosts)
 	raw := string(responseData(hudResponse{Pet: pet, Hosts: sanitized}))
 	for _, key := range []string{"sprite", "data:image", "secret", "/private", "argv_path", "127.0.0.1", "9222"} {
 		if strings.Contains(raw, key) {

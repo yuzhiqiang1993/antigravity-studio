@@ -1,11 +1,5 @@
 package control
 
-import (
-	"context"
-	"encoding/json"
-	"net/http"
-)
-
 func mcpThemeToolDefinitions() []mcpToolSpec {
 	return append(mcpThemeReadToolDefinitions(), mcpThemeWriteToolDefinitions()...)
 }
@@ -123,56 +117,5 @@ func mcpThemeWriteToolDefinitions() []mcpToolSpec {
 			}, "pack_id", "confirm"),
 			Annotations: map[string]bool{"destructiveHint": true},
 		},
-	}
-}
-
-func executeMCPThemeTool(
-	ctx context.Context,
-	client *Client,
-	name string,
-	args map[string]json.RawMessage,
-) (Envelope, bool) {
-	do := func(method, path string, body map[string]json.RawMessage) (Envelope, bool) {
-		if body == nil {
-			env, _, _ := client.Do(ctx, method, path, nil)
-			return env, true
-		}
-		raw, err := json.Marshal(body)
-		if err != nil {
-			return Envelope{}, true
-		}
-		env, _, _ := client.Do(ctx, method, path, raw)
-		return env, true
-	}
-	switch name {
-	case "studio_theme_list":
-		return do(http.MethodGet, pathThemes, nil)
-	case "studio_theme_community_list":
-		endpoint := pathThemesCommunity
-		var force bool
-		if json.Unmarshal(args["force"], &force) == nil && force {
-			endpoint += "?force=1"
-		}
-		return do(http.MethodGet, endpoint, nil)
-	case "studio_theme_community_install":
-		return do(http.MethodPost, pathThemesCommunityInstall, args)
-	case "studio_theme_activate_host":
-		return do(http.MethodPost, pathThemesActivate, args)
-	case "studio_theme_apply":
-		return do(http.MethodPost, pathThemesApply, args)
-	case "studio_theme_save":
-		return do(http.MethodPost, pathThemesSave, args)
-	case "studio_theme_validate":
-		return do(http.MethodPost, pathThemesValidate, args)
-	case "studio_theme_install":
-		return do(http.MethodPost, pathThemesInstall, args)
-	case "studio_theme_pack":
-		return do(http.MethodPost, pathThemesPack, args)
-	case "studio_theme_export_app":
-		return do(http.MethodPost, pathThemesExportApp, args)
-	case "studio_theme_uninstall":
-		return do(http.MethodPost, pathThemesUninstall, args)
-	default:
-		return Envelope{}, false
 	}
 }

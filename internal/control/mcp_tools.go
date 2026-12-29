@@ -166,13 +166,7 @@ func mcpConfigToolDefinitions() []mcpToolSpec {
 				"gcp_project_id":         propString("Optional GCP project ID for Vertex AI"),
 				"gcp_location":           propString("Optional GCP location for Vertex AI"),
 				"models": {Type: "array", Description: "Explicit models to bind", Items: &mcpProperty{
-					Type: "object", Properties: map[string]mcpProperty{
-						"id": propString("Upstream model ID"), "display_name": propString("Optional display name"), "vendor": propString("Optional vendor"),
-						"context_window": propInt("Context window tokens"), "output_limit": propInt("Output limit tokens"),
-						"tools": propBool("Tool calling support"), "vision": propBool("Image input support"), "show_fast": propBool("Offer Fast tier"),
-						"reasoning": propBool("Reasoning support"), "reasoning_levels": stringList("Reasoning levels (low, medium, high, x_high, max, adaptive)"),
-						"thinking_budget": propInt("Gemini thinking budget"), "min_thinking_budget": propInt("Gemini min thinking budget"), "enabled": propBool("Enable binding"),
-					}, Required: []string{"id"},
+					Type: "object", Properties: byokModelItemProperties(true), Required: []string{"id"},
 				}},
 				"auto_fetch":       propBool("Automatically fetch and bind models from provider catalog"),
 				"auto_fetch_limit": propInt("Max models to bind when auto_fetch=true (1-20)"),
@@ -216,30 +210,60 @@ func mcpSetupToolDefinitions() []mcpToolSpec {
 }
 
 var mcpDirectPostRoutes = map[string]string{
-	"studio_host_clear_local_key":      pathHostsClearLocalKey,
-	"studio_account_check":             pathAccountCheck,
-	"studio_session_handoff":           pathSessionHandoff,
-	"studio_maintenance":               pathMaintenance,
-	"studio_session_set":               pathSessionSet,
-	"studio_account_submit_oauth_code": pathAccountsLoginSubmit,
-	"studio_account_pool_configure":    pathAccountsPool,
-	"studio_host_connect":              pathHostsConnect,
-	"studio_host_disconnect":           pathHostsDisconnect,
-	"studio_host_control":              pathHostsControl,
-	"studio_experiments_set":           pathExperiments,
-	"studio_byok_upsert":               pathBYOKUpsert,
-	"studio_byok_test":                 pathBYOKTest,
-	"studio_byok_toggle":               pathBYOKToggle,
-	"studio_byok_remove":               pathBYOKRemove,
-	"studio_account_delete":            pathAccountsDelete,
-	"studio_account_switch":            pathAccountsSwitch,
-	"studio_account_meta":              pathAccountsMeta,
-	"studio_quota_refresh":             pathAccountsQuotaRefresh,
-	"studio_settings":                  pathSettings,
-	"studio_models_official":           pathModelsOfficial,
-	"studio_models_compression":        pathModelsCompression,
-	"studio_hud_tune":                  pathHUDTune,
-	"studio_issue_draft":               pathIssuesDraft,
+	"studio_host_clear_local_key":        pathHostsClearLocalKey,
+	"studio_account_check":               pathAccountCheck,
+	"studio_session_handoff":             pathSessionHandoff,
+	"studio_maintenance":                 pathMaintenance,
+	"studio_session_set":                 pathSessionSet,
+	"studio_account_submit_oauth_code":   pathAccountsLoginSubmit,
+	"studio_account_pool_configure":      pathAccountsPool,
+	"studio_host_connect":                pathHostsConnect,
+	"studio_host_disconnect":             pathHostsDisconnect,
+	"studio_host_control":                pathHostsControl,
+	"studio_experiments_set":             pathExperiments,
+	"studio_byok_upsert":                 pathBYOKUpsert,
+	"studio_byok_test":                   pathBYOKTest,
+	"studio_byok_toggle":                 pathBYOKToggle,
+	"studio_byok_remove":                 pathBYOKRemove,
+	"studio_account_delete":              pathAccountsDelete,
+	"studio_account_switch":              pathAccountsSwitch,
+	"studio_account_meta":                pathAccountsMeta,
+	"studio_quota_refresh":               pathAccountsQuotaRefresh,
+	"studio_settings":                    pathSettings,
+	"studio_models_official":             pathModelsOfficial,
+	"studio_models_compression":          pathModelsCompression,
+	"studio_models_sync":                 pathModelsSync,
+	"studio_hud_tune":                    pathHUDTune,
+	"studio_issue_draft":                 pathIssuesDraft,
+	"studio_theme_community_install":     pathThemesCommunityInstall,
+	"studio_theme_activate_host":         pathThemesActivate,
+	"studio_theme_apply":                 pathThemesApply,
+	"studio_theme_save":                  pathThemesSave,
+	"studio_theme_validate":              pathThemesValidate,
+	"studio_theme_install":               pathThemesInstall,
+	"studio_theme_pack":                  pathThemesPack,
+	"studio_theme_export_app":            pathThemesExportApp,
+	"studio_theme_uninstall":             pathThemesUninstall,
+	"studio_browser_profile_create":      pathBrowserProfileCreate,
+	"studio_browser_profile_update":      pathBrowserProfileUpdate,
+	"studio_browser_bind":                pathBrowserBind,
+	"studio_browser_default_set":         pathBrowserDefault,
+	"studio_browser_open":                pathBrowserOpen,
+	"studio_browser_close":               pathBrowserProfileClose,
+	"studio_browser_profile_clear_cache": pathBrowserProfileClearCache,
+	"studio_browser_profile_delete":      pathBrowserProfileDelete,
+	"studio_browser_custom_add":          pathBrowserCustomAdd,
+	"studio_browser_custom_remove":       pathBrowserCustomRemove,
+	"studio_browser_root_set":            pathBrowserRoot,
+	"studio_browser_launch_urls_set":     pathBrowserLaunchURLs,
+}
+
+var mcpDirectGetRoutes = map[string]string{
+	"studio_status":               pathStatus,
+	"studio_account_login_status": pathAccountsLoginStatus,
+	"studio_byok_presets":         pathBYOKPresets,
+	"studio_theme_list":           pathThemes,
+	"studio_browser_list":         pathBrowser,
 }
 
 func executeMCPTool(ctx context.Context, client *Client, name string, args map[string]json.RawMessage) (Envelope, bool) {
@@ -252,6 +276,9 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 	if path, ok := mcpDirectPostRoutes[name]; ok {
 		return do(http.MethodPost, path, args)
 	}
+	if path, ok := mcpDirectGetRoutes[name]; ok {
+		return do(http.MethodGet, path, nil)
+	}
 	switch name {
 	case "studio_accounts_list", "studio_hosts_list", "studio_experiments_get", "studio_byok_list",
 		"studio_verify", "studio_session_projects", "studio_failure", "studio_models_list", "studio_settings_get", "studio_hud_status", "studio_usage", "studio_sessions_list":
@@ -260,8 +287,6 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 			return invalidMCPInput(err.Error()), true
 		}
 		return do(http.MethodGet, path, nil)
-	case "studio_status":
-		return do(http.MethodGet, pathStatus, nil)
 	case "studio_doctor":
 		path := pathDoctor
 		var h string
@@ -269,14 +294,17 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 			path += "?host=" + url.QueryEscape(strings.TrimSpace(h))
 		}
 		return do(http.MethodGet, path, nil)
+	case "studio_theme_community_list":
+		endpoint := pathThemesCommunity
+		var force bool
+		if json.Unmarshal(args["force"], &force) == nil && force {
+			endpoint += "?force=1"
+		}
+		return do(http.MethodGet, endpoint, nil)
 	case "studio_account_login":
 		return do(http.MethodPost, pathAccountsLogin, loginArguments(args))
-	case "studio_account_login_status":
-		return do(http.MethodGet, pathAccountsLoginStatus, nil)
 	case "studio_account_login_cancel":
 		return do(http.MethodPost, pathAccountsLoginCancel, nil)
-	case "studio_byok_presets":
-		return do(http.MethodGet, pathBYOKPresets, nil)
 	case "studio_hud_configure":
 		var enabled *bool
 		if json.Unmarshal(args["enabled"], &enabled) != nil || enabled == nil {
@@ -294,12 +322,6 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 		path := map[string]string{"studio_account_proxy_set": pathAccountsProxy, "studio_account_proxy_test": pathAccountsProxyTest, "studio_outbound_proxy_set": pathNetworkProxy, "studio_outbound_proxy_test": pathNetworkProxyTest}[name]
 		return do(http.MethodPost, path, args)
 	default:
-		if env, ok := executeMCPThemeTool(ctx, client, name, args); ok {
-			return env, true
-		}
-		if env, ok := executeMCPBrowserTool(ctx, client, name, args); ok {
-			return env, true
-		}
 		return executeMCPExtendedTool(ctx, client, name, args)
 	}
 }
@@ -310,6 +332,31 @@ func objectSchema(props map[string]mcpProperty, required ...string) mcpInputSche
 func propString(desc string) mcpProperty { return mcpProperty{Type: "string", Description: desc} }
 func propBool(desc string) mcpProperty   { return mcpProperty{Type: "boolean", Description: desc} }
 func propInt(desc string) mcpProperty    { return mcpProperty{Type: "integer", Description: desc} }
+
+func byokModelItemProperties(forUpsert bool) map[string]mcpProperty {
+	props := map[string]mcpProperty{
+		"display_name":        propString("Display name"),
+		"vendor":              propString("Vendor label"),
+		"context_window":      propInt("Context window tokens"),
+		"output_limit":        propInt("Output limit tokens"),
+		"tools":               propBool("Tool calling support"),
+		"vision":              propBool("Image input support"),
+		"show_fast":           propBool("Offer Fast tier"),
+		"reasoning":           propBool("Reasoning support"),
+		"reasoning_levels":    stringList("Reasoning levels (off, low, medium, high, x_high, max, adaptive)"),
+		"thinking_budget":     propInt("Gemini thinking budget"),
+		"min_thinking_budget": propInt("Gemini min thinking budget"),
+	}
+	if forUpsert {
+		props["id"] = propString("Upstream model ID")
+		props["enabled"] = propBool("Enable binding")
+	} else {
+		props["action"] = propString("update | remove")
+		props["binding_id"] = propString("Target binding ID")
+		props["confirm"] = propBool("Required true when action=remove")
+	}
+	return props
+}
 
 func callMCPRoute(ctx context.Context, client *Client, method, path string, body map[string]json.RawMessage) Envelope {
 	var raw []byte

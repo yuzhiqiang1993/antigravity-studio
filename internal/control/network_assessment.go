@@ -1,6 +1,9 @@
 package control
 
-import "github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+import (
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
+)
 
 type sanitizedUpstreamHealth struct {
 	Status              string                   `json:"status"`
@@ -46,6 +49,7 @@ func sanitizeUpstreamHealth(h model.UpstreamHealthStatus) *sanitizedUpstreamHeal
 	if h.Status == "" && h.Kind == "" && h.CachedModelCount == 0 && h.LastCheckedAt == 0 {
 		return nil
 	}
+	h = service.SanitizeUpstreamHealth(h)
 	return &sanitizedUpstreamHealth{
 		Status:              h.Status,
 		Kind:                h.Kind,
@@ -56,7 +60,7 @@ func sanitizeUpstreamHealth(h model.UpstreamHealthStatus) *sanitizedUpstreamHeal
 		FromDiskCache:       h.FromDiskCache,
 		ConsecutiveFailures: h.ConsecutiveFailures,
 		CatalogHost:         h.CatalogHost,
-		CatalogAccountEmail: maskedLogin(h.CatalogAccountEmail),
+		CatalogAccountEmail: h.CatalogAccountEmail,
 		LastCheckedAt:       h.LastCheckedAt,
 		LastHealthyAt:       h.LastHealthyAt,
 	}

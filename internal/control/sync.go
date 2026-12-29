@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -20,6 +19,40 @@ type syncScopeRequest struct {
 	IncludeAccountProxy       *bool `json:"include_account_proxy,omitempty"`
 	IncludeAccountBrowser     *bool `json:"include_account_browser,omitempty"`
 	IncludePasswordSecrets    *bool `json:"include_password_secrets,omitempty"`
+}
+
+func (r syncScopeRequest) HasAny() bool {
+	return r.Accounts != nil || r.BYOK != nil || r.PasswordBook != nil || r.BrowserProfiles != nil ||
+		r.IncludeAccountCredentials != nil || r.IncludeAccountProxy != nil || r.IncludeAccountBrowser != nil || r.IncludePasswordSecrets != nil
+}
+
+func (r syncScopeRequest) ApplyTo(base model.SyncScopeConfig) model.SyncScopeConfig {
+	scope := base
+	if r.Accounts != nil {
+		scope.Accounts = *r.Accounts
+	}
+	if r.BYOK != nil {
+		scope.BYOK = *r.BYOK
+	}
+	if r.PasswordBook != nil {
+		scope.PasswordBook = *r.PasswordBook
+	}
+	if r.BrowserProfiles != nil {
+		scope.BrowserProfiles = *r.BrowserProfiles
+	}
+	if r.IncludeAccountCredentials != nil {
+		scope.IncludeAccountCredentials = r.IncludeAccountCredentials
+	}
+	if r.IncludeAccountProxy != nil {
+		scope.IncludeAccountProxy = *r.IncludeAccountProxy
+	}
+	if r.IncludeAccountBrowser != nil {
+		scope.IncludeAccountBrowser = *r.IncludeAccountBrowser
+	}
+	if r.IncludePasswordSecrets != nil {
+		scope.IncludePasswordSecrets = r.IncludePasswordSecrets
+	}
+	return scope
 }
 
 type syncTargetControlRequest struct {
@@ -117,15 +150,7 @@ type syncExecuteResponse struct {
 }
 
 func redactSyncEndpoint(raw string) string {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return ""
-	}
-	u, err := url.Parse(trimmed)
-	if err != nil || u.Hostname() == "" {
-		return "[已隐藏]"
-	}
-	return u.Scheme + "://" + u.Host
+	return service.SanitizeControlEndpoint(raw)
 }
 
 func summarizeSyncStatus(st model.SyncTargetStatus) syncStatusResponse {
@@ -180,8 +205,7 @@ func (s *Server) handleSyncScope(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "同步范围参数格式无效")
 		return
 	}
-	if req.Accounts == nil && req.BYOK == nil && req.PasswordBook == nil && req.BrowserProfiles == nil &&
-		req.IncludeAccountCredentials == nil && req.IncludeAccountProxy == nil && req.IncludeAccountBrowser == nil && req.IncludePasswordSecrets == nil {
+	if !req.HasAny() {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请至少指定一项同步范围（accounts、include_account_credentials、include_account_proxy、include_account_browser、password_book、include_password_secrets、browser_profiles 或 byok）")
 		return
 	}
@@ -190,31 +214,7 @@ func (s *Server) handleSyncScope(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "SYNC_STATUS_FAILED", "无法读取当前同步配置")
 		return
 	}
-	next := cur.Config.Scope
-	if req.Accounts != nil {
-		next.Accounts = *req.Accounts
-	}
-	if req.BYOK != nil {
-		next.BYOK = *req.BYOK
-	}
-	if req.PasswordBook != nil {
-		next.PasswordBook = *req.PasswordBook
-	}
-	if req.BrowserProfiles != nil {
-		next.BrowserProfiles = *req.BrowserProfiles
-	}
-	if req.IncludeAccountCredentials != nil {
-		next.IncludeAccountCredentials = req.IncludeAccountCredentials
-	}
-	if req.IncludeAccountProxy != nil {
-		next.IncludeAccountProxy = *req.IncludeAccountProxy
-	}
-	if req.IncludeAccountBrowser != nil {
-		next.IncludeAccountBrowser = *req.IncludeAccountBrowser
-	}
-	if req.IncludePasswordSecrets != nil {
-		next.IncludePasswordSecrets = req.IncludePasswordSecrets
-	}
+	next := req.ApplyTo(cur.Config.Scope)
 	st, err := s.studioService.SaveSyncScope(next)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "SYNC_SCOPE_FAILED", err.Error())

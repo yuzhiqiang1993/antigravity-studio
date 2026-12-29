@@ -1,12 +1,46 @@
 package control
 
-import (
-	"context"
-	"encoding/json"
-	"net/http"
+import "github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-)
+func browserProfileSchemaProperties(forCreate bool) map[string]mcpProperty {
+	props := map[string]mcpProperty{
+		"name":                 propString("Display name"),
+		"browser_id":           propString("Browser ID from studio_browser_list (e.g. chrome, edge, brave)"),
+		"proxy_mode":           propString("account | custom | global | system"),
+		"custom_proxy":         {Type: "object", Description: "Custom proxy {protocol, host, port}"},
+		"region":               propString("Region preset (US, US-WEST, JP, SG, GB, DE, FR, NL, KR, TW, HK, CA, AU, IN, BR)"),
+		"timezone_mode":        propString("auto | system | custom"),
+		"timezone":             propString("IANA timezone when timezone_mode=custom"),
+		"language":             propString("Language tag, e.g. en-US"),
+		"fingerprint_mode":     propString("isolated | off"),
+		"fingerprint_seed":     propString("Fingerprint seed (blank auto-derives)"),
+		"fingerprint_override": {Type: "object", Description: "{hardware_concurrency, device_memory, webgl_vendor, webgl_renderer (e.g. 'Apple M4'/'RTX 4070'), window_width, window_height}"},
+		"extra_args":           propString("Extra CLI flags"),
+		"note":                 propString("Note"),
+		"bind_account":         propString("Account ID or email to bind (empty unbinds on update)"),
+	}
+	if forCreate {
+		props["directory_path"] = propString("Existing profile dir to mount without copying")
+	} else {
+		props["id"] = propString("Managed profile ID or bound account email/ID")
+		props["reset_fingerprint_override"] = propBool("Reset fingerprint_override & seed to auto")
+		props["update_binding"] = propBool("Update or clear bound account")
+	}
+	return props
+}
+
+func browserTargetSchemaProperties(withTarget bool) map[string]mcpProperty {
+	props := map[string]mcpProperty{
+		"mode":              propString("system_default | managed_profile | system_profile | custom_browser"),
+		"profile_id":        propString("Managed profile ID when mode=managed_profile"),
+		"browser_id":        propString("Browser ID when mode=system_profile or custom_browser"),
+		"profile_directory": propString("Optional profile directory name (e.g. Default, Profile 2) or empty for browser default"),
+	}
+	if withTarget {
+		props["target"] = propString("Studio account ID or email")
+	}
+	return props
+}
 
 func mcpBrowserToolDefinitions() []mcpToolSpec {
 	defs := []mcpToolSpec{
@@ -19,46 +53,12 @@ func mcpBrowserToolDefinitions() []mcpToolSpec {
 		{
 			Name:        "studio_browser_profile_create",
 			Description: "Create an isolated browser profile or mount an existing local user-data-dir (zero copy). Supports proxy modes, deterministic fingerprint isolation, timezone/region alignment, language, extra flags, and immediate account binding.",
-			InputSchema: objectSchema(map[string]mcpProperty{
-				"name":                 propString("Display name"),
-				"browser_id":           propString("Browser ID from studio_browser_list (e.g. chrome, edge, brave)"),
-				"proxy_mode":           propString("account (default) | custom | global | system"),
-				"custom_proxy":         {Type: "object", Description: "For proxy_mode=custom: {protocol, host, port}"},
-				"region":               propString("Region preset (US, US-WEST, JP, SG, GB, DE, FR, NL, KR, TW, HK, CA, AU, IN, BR) to align timezone, language & geolocation"),
-				"timezone_mode":        propString("auto | system | custom"),
-				"timezone":             propString("IANA timezone when timezone_mode=custom"),
-				"language":             propString("Language tag, e.g. en-US"),
-				"fingerprint_mode":     propString("isolated (default) | off"),
-				"fingerprint_seed":     propString("Explicit fingerprint seed (blank auto-derives)"),
-				"fingerprint_override": {Type: "object", Description: "{hardware_concurrency, device_memory, webgl_vendor, webgl_renderer (e.g. 'Apple M4'/'RTX 4070'), window_width, window_height}"},
-				"extra_args":           propString("Extra CLI flags"),
-				"directory_path":       propString("Existing profile dir to mount without copying"),
-				"note":                 propString("Note"),
-				"bind_account":         propString("Account ID or email to bind"),
-			}, "name", "browser_id"),
+			InputSchema: objectSchema(browserProfileSchemaProperties(true), "name", "browser_id"),
 		},
 		{
 			Name:        "studio_browser_profile_update",
 			Description: "Update a managed/mounted browser profile by profile_id or bound account email/ID. Unspecified fields stay unchanged; fingerprint_override patches fields and accepts GPU presets like 'Apple M4' or 'RTX 4070'.",
-			InputSchema: objectSchema(map[string]mcpProperty{
-				"id":                         propString("Managed profile ID or bound account email/ID"),
-				"browser_id":                 propString("Local browser ID for restored profile with needs_browser=true"),
-				"name":                       propString("Display name"),
-				"proxy_mode":                 propString("account | custom | global | system"),
-				"custom_proxy":               {Type: "object", Description: "Custom proxy {protocol, host, port}"},
-				"region":                     propString("Region preset (US, US-WEST, JP, SG, GB, DE, FR, NL, KR, TW, HK, CA, AU, IN, BR)"),
-				"timezone_mode":              propString("auto | system | custom"),
-				"timezone":                   propString("IANA timezone"),
-				"language":                   propString("Language tag (empty resets to system)"),
-				"fingerprint_mode":           propString("isolated | off"),
-				"fingerprint_seed":           propString("Fingerprint seed (empty auto-derives)"),
-				"fingerprint_override":       {Type: "object", Description: "Partial hardware override ({} clears overrides)"},
-				"reset_fingerprint_override": propBool("Reset fingerprint_override & seed to auto"),
-				"extra_args":                 propString("Extra CLI flags"),
-				"note":                       propString("Note"),
-				"update_binding":             propBool("Update or clear bound account"),
-				"bind_account":               propString("Account ID or email (empty unbinds)"),
-			}, "id"),
+			InputSchema: objectSchema(browserProfileSchemaProperties(false), "id"),
 		},
 	}
 	defs = append(defs, mcpBrowserActionToolDefinitions()...)
@@ -70,23 +70,12 @@ func mcpBrowserActionToolDefinitions() []mcpToolSpec {
 		{
 			Name:        "studio_browser_bind",
 			Description: "Bind a Studio account to a managed profile, scanned system profile, custom browser, or unbind back to global default (mode=system_default).",
-			InputSchema: objectSchema(map[string]mcpProperty{
-				"target":            propString("Studio account ID or email"),
-				"mode":              propString("system_default | managed_profile | system_profile | custom_browser"),
-				"profile_id":        propString("Managed profile ID when mode=managed_profile"),
-				"browser_id":        propString("Browser ID when mode=system_profile or custom_browser"),
-				"profile_directory": propString("Optional profile directory name (e.g. Default, Profile 2) or empty for browser default"),
-			}, "target", "mode"),
+			InputSchema: objectSchema(browserTargetSchemaProperties(true), "target", "mode"),
 		},
 		{
 			Name:        "studio_browser_default_set",
 			Description: "Set the global default external browser/profile target (use mode=system_default to restore OS default browser).",
-			InputSchema: objectSchema(map[string]mcpProperty{
-				"mode":              propString("system_default | managed_profile | system_profile | custom_browser"),
-				"profile_id":        propString("Managed profile ID when mode=managed_profile"),
-				"browser_id":        propString("Browser ID when mode=system_profile or custom_browser"),
-				"profile_directory": propString("Optional profile directory name"),
-			}, "mode"),
+			InputSchema: objectSchema(browserTargetSchemaProperties(false), "mode"),
 		},
 		{
 			Name:        "studio_browser_open",
@@ -160,46 +149,5 @@ func mcpBrowserAdminToolDefinitions() []mcpToolSpec {
 				"reset": propBool("Set true to restore default " + model.DefaultBrowserLaunchURL),
 			}),
 		},
-	}
-}
-
-func executeMCPBrowserTool(
-	ctx context.Context,
-	client *Client,
-	name string,
-	args map[string]json.RawMessage,
-) (Envelope, bool) {
-	do := func(method, path string, body map[string]json.RawMessage) (Envelope, bool) {
-		return callMCPRoute(ctx, client, method, path, body), true
-	}
-	switch name {
-	case "studio_browser_list":
-		return do(http.MethodGet, pathBrowser, nil)
-	case "studio_browser_profile_create":
-		return do(http.MethodPost, pathBrowserProfileCreate, args)
-	case "studio_browser_profile_update":
-		return do(http.MethodPost, pathBrowserProfileUpdate, args)
-	case "studio_browser_bind":
-		return do(http.MethodPost, pathBrowserBind, args)
-	case "studio_browser_default_set":
-		return do(http.MethodPost, pathBrowserDefault, args)
-	case "studio_browser_open":
-		return do(http.MethodPost, pathBrowserOpen, args)
-	case "studio_browser_close":
-		return do(http.MethodPost, pathBrowserProfileClose, args)
-	case "studio_browser_profile_clear_cache":
-		return do(http.MethodPost, pathBrowserProfileClearCache, args)
-	case "studio_browser_profile_delete":
-		return do(http.MethodPost, pathBrowserProfileDelete, args)
-	case "studio_browser_custom_add":
-		return do(http.MethodPost, pathBrowserCustomAdd, args)
-	case "studio_browser_custom_remove":
-		return do(http.MethodPost, pathBrowserCustomRemove, args)
-	case "studio_browser_root_set":
-		return do(http.MethodPost, pathBrowserRoot, args)
-	case "studio_browser_launch_urls_set":
-		return do(http.MethodPost, pathBrowserLaunchURLs, args)
-	default:
-		return Envelope{}, false
 	}
 }

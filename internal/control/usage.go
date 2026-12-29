@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -113,7 +114,7 @@ func (c *cliContext) cmdUsage(args []string) int {
 var usageModelPattern = regexp.MustCompile(`^[\pL\pN_][\pL\pN_+#.:-]*(/[\pL\pN_][\pL\pN_+#.:-]*)*(@default|@[0-9]{8})?$`)
 
 func validUsageModel(id string) bool {
-	return len(id) <= 256 && !strings.Contains(id, ":/") && usageModelPattern.MatchString(id) && !unsafeModelLabel.MatchString(id)
+	return len(id) <= 256 && !strings.Contains(id, ":/") && usageModelPattern.MatchString(id) && service.SanitizeControlModelLabel(id) != ""
 }
 
 func parseUsageOptions(q url.Values) (usageOptions, error) {
@@ -229,7 +230,7 @@ func summarizeUsageCosts(stats *model.UsageStats) *usageCosts {
 		name := strings.TrimSpace(b.Name)
 		if name == "" {
 			name = "未关联项目"
-		} else if len(name) > 256 || strings.ContainsAny(name, "/\\@") || unsafeModelLabel.MatchString(name) {
+		} else if len(name) > 256 || strings.ContainsAny(name, "/\\@") || service.SanitizeControlModelLabel(name) == "" {
 			name = "已隐藏项目名"
 		}
 		costs.TopProjects = append(costs.TopProjects, usageRank{name, b.Calls, b.TotalTokens, b.CostUsd, b.CostLowerBound, b.UnpricedCalls})

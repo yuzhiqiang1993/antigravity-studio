@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
@@ -122,60 +121,6 @@ func (s *Server) currentSettingsSummary() settingsSummary {
 
 func (s *Server) handleSettingsGet(w http.ResponseWriter, _ *http.Request) {
 	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(s.currentSettingsSummary())})
-}
-
-func buildGeneralSettingsInput(req settingsRequest) (service.ControlGeneralSettingsInput, bool) {
-	in := service.ControlGeneralSettingsInput{
-		Preset:                              req.Preset,
-		ReduceMotion:                        req.ReduceMotion,
-		DesktopNotificationsEnabled:         req.DesktopNotificationsEnabled,
-		AutoCheckUpdate:                     req.AutoCheckUpdate,
-		AutoDownloadUpdate:                  req.AutoDownloadUpdate,
-		DeveloperMode:                       req.DeveloperMode,
-		LightweightMode:                     req.LightweightMode,
-		SessionAutoRefreshSeconds:           req.SessionAutoRefreshSeconds,
-		ActivityAutoScroll:                  req.ActivityAutoScroll,
-		CollectNonChatLogs:                  req.CollectNonChatLogs,
-		ActivityPersistenceEnabled:          req.ActivityPersistenceEnabled,
-		ActivityRetentionDays:               req.ActivityRetentionDays,
-		CommunityQuotaBenchmarkShareEnabled: req.CommunityQuotaBenchmarkShareEnabled,
-		HostLaunchProxyEnvEnabled:           req.HostLaunchProxyEnvEnabled,
-		CustomPricingPath:                   req.CustomPricingPath,
-		GlobalShowWindowShortcut:            req.GlobalShowWindowShortcut,
-		GlobalToggleTrayShortcut:            req.GlobalToggleTrayShortcut,
-		RetryGlobalShortcuts:                req.RetryGlobalShortcuts,
-	}
-	if req.Tray != nil {
-		in.Tray = &service.ControlTraySettingsInput{
-			ShowOnlyIcon:       req.Tray.ShowOnlyIcon,
-			Style:              req.Tray.Style,
-			ShowActiveSessions: req.Tray.ShowActiveSessions,
-			ShowAvgDuration:    req.Tray.ShowAvgDuration,
-			ShowTPS:            req.Tray.ShowTPS,
-			ShowLatestModel:    req.Tray.ShowLatestModel,
-		}
-	}
-	if req.HostLaunchArgs != nil {
-		in.HostLaunchArgs = &service.ControlHostLaunchArgsInput{
-			Host: req.HostLaunchArgs.Host, Args: req.HostLaunchArgs.Args, Clear: req.HostLaunchArgs.Clear,
-		}
-	}
-	if req.HostLaunchExclusions != nil {
-		in.HostLaunchExclusions = &service.ControlHostLaunchExclusionsInput{
-			Host: req.HostLaunchExclusions.Host, Excluded: req.HostLaunchExclusions.Excluded,
-		}
-	}
-	hasAny := in.Preset != nil || in.ReduceMotion != nil || in.DesktopNotificationsEnabled != nil ||
-		in.AutoCheckUpdate != nil || in.AutoDownloadUpdate != nil ||
-		in.DeveloperMode != nil || in.LightweightMode != nil ||
-		in.SessionAutoRefreshSeconds != nil || in.ActivityAutoScroll != nil ||
-		in.CollectNonChatLogs != nil || in.ActivityPersistenceEnabled != nil ||
-		in.ActivityRetentionDays != nil || in.CommunityQuotaBenchmarkShareEnabled != nil ||
-		in.HostLaunchProxyEnvEnabled != nil || in.CustomPricingPath != nil ||
-		in.GlobalShowWindowShortcut != nil || in.GlobalToggleTrayShortcut != nil ||
-		in.RetryGlobalShortcuts || in.Tray != nil ||
-		in.HostLaunchArgs != nil || in.HostLaunchExclusions != nil
-	return in, hasAny
 }
 
 var controlSidebarAllowed = []string{"overview", "accounts", "models", "customize", "sessions", "usage", "activity", "backup", "accountManager"}

@@ -12,50 +12,55 @@ import (
 
 // TraySettingsInput 局部更新系统托盘显示配置。
 type TraySettingsInput struct {
-	ShowOnlyIcon       *bool
-	Style              *string
-	ShowActiveSessions *bool
-	ShowAvgDuration    *bool
-	ShowTPS            *bool
-	ShowLatestModel    *bool
+	ShowOnlyIcon       *bool   `json:"show_only_icon,omitempty"`
+	Style              *string `json:"style,omitempty"`
+	ShowActiveSessions *bool   `json:"show_active_sessions,omitempty"`
+	ShowAvgDuration    *bool   `json:"show_avg_duration,omitempty"`
+	ShowTPS            *bool   `json:"show_tps,omitempty"`
+	ShowLatestModel    *bool   `json:"show_latest_model,omitempty"`
 }
 
 // HostLaunchArgsInput 设置或清除桌面宿主自定义启动参数。
 type HostLaunchArgsInput struct {
-	Host  string
-	Args  string
-	Clear bool
+	Host  string `json:"host"`
+	Args  string `json:"args,omitempty"`
+	Clear bool   `json:"clear,omitempty"`
 }
 
 // HostLaunchExclusionsInput 设置桌面宿主显式移除的自动注入项白名单。
 type HostLaunchExclusionsInput struct {
-	Host     string
-	Excluded []string
+	Host     string   `json:"host"`
+	Excluded []string `json:"excluded"`
 }
 
 // GeneralSettingsInput 汇聚系统通用、外观动效、托盘、通知、日志、性能、场景预设、全局快捷键与宿主启动配置。
 type GeneralSettingsInput struct {
-	Preset                              *string
-	ReduceMotion                        *bool
-	DesktopNotificationsEnabled         *bool
-	AutoCheckUpdate                     *bool
-	AutoDownloadUpdate                  *bool
-	DeveloperMode                       *bool
-	LightweightMode                     *bool
-	SessionAutoRefreshSeconds           *int
-	ActivityAutoScroll                  *bool
-	CollectNonChatLogs                  *bool
-	ActivityPersistenceEnabled          *bool
-	ActivityRetentionDays               *int
-	CommunityQuotaBenchmarkShareEnabled *bool
-	HostLaunchProxyEnvEnabled           *bool
-	CustomPricingPath                   *string
-	GlobalShowWindowShortcut            *string
-	GlobalToggleTrayShortcut            *string
-	RetryGlobalShortcuts                bool
-	Tray                                *TraySettingsInput
-	HostLaunchArgs                      *HostLaunchArgsInput
-	HostLaunchExclusions                *HostLaunchExclusionsInput
+	Preset                              *string                    `json:"preset,omitempty"`
+	ReduceMotion                        *bool                      `json:"reduce_motion,omitempty"`
+	DesktopNotificationsEnabled         *bool                      `json:"desktop_notifications_enabled,omitempty"`
+	AutoCheckUpdate                     *bool                      `json:"auto_check_update,omitempty"`
+	AutoDownloadUpdate                  *bool                      `json:"auto_download_update,omitempty"`
+	DeveloperMode                       *bool                      `json:"developer_mode,omitempty"`
+	LightweightMode                     *bool                      `json:"lightweight_mode,omitempty"`
+	SessionAutoRefreshSeconds           *int                       `json:"session_auto_refresh_seconds,omitempty"`
+	ActivityAutoScroll                  *bool                      `json:"activity_auto_scroll,omitempty"`
+	CollectNonChatLogs                  *bool                      `json:"collect_non_chat_logs,omitempty"`
+	ActivityPersistenceEnabled          *bool                      `json:"activity_persistence_enabled,omitempty"`
+	ActivityRetentionDays               *int                       `json:"activity_retention_days,omitempty"`
+	CommunityQuotaBenchmarkShareEnabled *bool                      `json:"community_quota_benchmark_share_enabled,omitempty"`
+	HostLaunchProxyEnvEnabled           *bool                      `json:"host_launch_proxy_env_enabled,omitempty"`
+	CustomPricingPath                   *string                    `json:"custom_pricing_path,omitempty"`
+	GlobalShowWindowShortcut            *string                    `json:"global_show_window_shortcut,omitempty"`
+	GlobalToggleTrayShortcut            *string                    `json:"global_toggle_tray_shortcut,omitempty"`
+	RetryGlobalShortcuts                bool                       `json:"retry_global_shortcuts,omitempty"`
+	Tray                                *TraySettingsInput         `json:"tray,omitempty"`
+	HostLaunchArgs                      *HostLaunchArgsInput       `json:"host_launch_args,omitempty"`
+	HostLaunchExclusions                *HostLaunchExclusionsInput `json:"host_launch_excluded_injections,omitempty"`
+}
+
+// HasAny 判断是否指定了任意一项通用设置变更或重试操作。
+func (in GeneralSettingsInput) HasAny() bool {
+	return hasConfigPatch(in) || in.LightweightMode != nil || in.RetryGlobalShortcuts
 }
 
 // ApplyGeneralSettings 校验并局部更新一组系统通用配置。

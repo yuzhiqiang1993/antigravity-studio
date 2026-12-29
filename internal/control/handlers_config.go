@@ -271,7 +271,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		return false
 	}
 	svc := s.studioService
-	if generalIn, ok := buildGeneralSettingsInput(req); ok && !apply("GENERAL_SETTINGS", service.ApplyControlGeneralSettings(svc, generalIn)) {
+	if req.ControlGeneralSettingsInput.HasAny() && !apply("GENERAL_SETTINGS", service.ApplyControlGeneralSettings(svc, req.ControlGeneralSettingsInput)) {
 		return
 	}
 	if req.Language != nil && !apply("LANGUAGE", service.ApplyControlLanguage(svc, *req.Language)) {

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -252,7 +251,7 @@ func (s *Server) writeHUDStatus(w http.ResponseWriter, targets []model.HostType,
 		env.Warnings = append(env.Warnings, "无法确认宿主 HUD 注入状态")
 		env.NextActions = append(env.NextActions, "运行 studioctl hud status --json 重试")
 	} else {
-		out.Hosts = safeHUDHosts(hosts)
+		out.Hosts = service.SanitizeHostCDPStatuses(hosts)
 		out.addHostHints(&env, targets, action, checkPet)
 	}
 	if checkPet {
@@ -260,60 +259,6 @@ func (s *Server) writeHUDStatus(w http.ResponseWriter, targets []model.HostType,
 	}
 	env.Data = responseData(out)
 	writeEnvelope(w, status, env)
-}
-
-var cdpMethodPrefixRe = regexp.MustCompile(`\b((?:Page|Runtime|Target|Browser|DOM|Network|Emulation)\.[A-Za-z][A-Za-z0-9]*)\b`)
-
-func sanitizeHUDHostError(raw string) string {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return ""
-	}
-	method := ""
-	if match := cdpMethodPrefixRe.FindStringSubmatch(trimmed); len(match) == 2 {
-		method = match[1]
-	}
-	lower := strings.ToLower(trimmed)
-	reason := ""
-	switch {
-	case strings.Contains(lower, "deadline exceeded"), strings.Contains(lower, "i/o timeout"), strings.Contains(lower, "timed out"), strings.Contains(lower, "timeout"):
-		reason = "context deadline exceeded"
-	case strings.Contains(lower, "context canceled"), strings.Contains(lower, "context cancelled"):
-		reason = "context canceled"
-	case strings.Contains(lower, "connection refused"):
-		reason = "connection refused"
-	case strings.Contains(lower, "target closed"), strings.Contains(lower, "no such target"), strings.Contains(lower, "session closed"), strings.Contains(lower, "detached"):
-		reason = "target closed"
-	case strings.Contains(lower, "connection reset"), strings.Contains(lower, "broken pipe"), strings.Contains(lower, "unexpected eof"), strings.Contains(lower, "use of closed network connection"):
-		reason = "connection closed"
-	case strings.Contains(lower, "permission denied"), strings.Contains(lower, "access is denied"):
-		reason = "permission denied"
-	case strings.Contains(lower, "no such file or directory"), strings.Contains(lower, "cannot find the file"):
-		reason = "file not found"
-	case strings.Contains(lower, "websocket"), strings.Contains(lower, "bad handshake"):
-		reason = "cdp websocket error"
-	}
-	switch {
-	case method != "" && reason != "":
-		return method + ": " + reason
-	case method != "":
-		return method + ": 宿主调试或注入异常"
-	case reason != "":
-		return "宿主调试或注入异常 (" + reason + ")"
-	default:
-		return "宿主调试或注入异常"
-	}
-}
-
-func safeHUDHosts(hosts []model.HostCDPStatus) []model.HostCDPStatus {
-	out := make([]model.HostCDPStatus, 0, len(hosts))
-	for _, st := range hosts {
-		// argv 路径和底层错误可能含本机目录、WebSocket 地址等信息，仅保留白名单脱敏原因。
-		st.ArgvPath = ""
-		st.LastError = sanitizeHUDHostError(st.LastError)
-		out = append(out, st)
-	}
-	return out
 }
 
 func (out *hudResponse) addHostHints(env *Envelope, targets []model.HostType, action string, checkPet bool) {

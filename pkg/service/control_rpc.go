@@ -127,6 +127,27 @@ func BuildControlDoctor(s *StudioService, hostType string) model.ControlDoctorRe
 	return controlplane.BuildControlDoctor(s.control(), hostType)
 }
 
+// MaskControlEmail 对合法账号邮箱做首字母掩码。
+func MaskControlEmail(email string) string { return controlplane.MaskControlEmail(email) }
+
+// SanitizeControlEndpoint 剥离端点 URL 敏感部分，仅保留 http/https 的 scheme://host。
+func SanitizeControlEndpoint(raw string) string { return controlplane.SanitizeControlEndpoint(raw) }
+
+// SanitizeHostCDPStatuses 清洗宿主 CDP 状态中的本机路径和底层错误。
+func SanitizeHostCDPStatuses(hosts []model.HostCDPStatus) []model.HostCDPStatus {
+	return controlplane.SanitizeHostCDPStatuses(hosts)
+}
+
+// SanitizeUpstreamHealth 清洗上游健康快照中的内部字段与目录账号邮箱。
+func SanitizeUpstreamHealth(h model.UpstreamHealthStatus) model.UpstreamHealthStatus {
+	return controlplane.SanitizeUpstreamHealth(h)
+}
+
+// SanitizeControlModelLabel 过滤模型/供应商名称与 ID 中的疑似凭据或超长文本。
+func SanitizeControlModelLabel(raw string, providers ...model.Provider) string {
+	return controlplane.SanitizeControlModelLabel(raw, providers...)
+}
+
 // ControlQuotaWindows 复用调度侧窗口筛选，包括旧快照回退。
 func ControlQuotaWindows(snap *model.AccountQuotaSnapshot, family string) []model.ModelQuotaInfo {
 	windows := pool.FamilyFiveHourQuotas(snap, family)

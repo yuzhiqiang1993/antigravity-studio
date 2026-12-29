@@ -225,7 +225,7 @@ func (s *Server) handleModelsSync(w http.ResponseWriter, r *http.Request) {
 		}
 		health = s.studioService.GetUpstreamHealth()
 	}
-	health.Message = ""
+	health = service.SanitizeUpstreamHealth(health)
 	snap := s.studioService.GetOfficialCatalog()
 	service.EmitExternalControlAction(s.studioService, "models_sync", "外部 AI 已刷新官方模型目录", "")
 	writeEnvelope(w, http.StatusOK, Envelope{

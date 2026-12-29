@@ -47,22 +47,7 @@ func mcpExtendedConfigTools() []mcpToolSpec {
 		{
 			Name:        "studio_byok_model",
 			Description: "Update one saved BYOK binding (name, vendor, limits, tools, vision, fast, reasoning levels/budget) or remove it (confirm=true).",
-			InputSchema: objectSchema(map[string]mcpProperty{
-				"action":              propString("update | remove"),
-				"binding_id":          propString("Target binding ID"),
-				"display_name":        propString("Display name"),
-				"vendor":              propString("Vendor label"),
-				"context_window":      propInt("Context window tokens"),
-				"output_limit":        propInt("Max output tokens"),
-				"tools":               propBool("Tool calling support"),
-				"vision":              propBool("Image input support"),
-				"show_fast":           propBool("Offer Fast tier"),
-				"reasoning":           propBool("Enable reasoning"),
-				"reasoning_levels":    stringList("off, low, medium, high, x_high, max, adaptive"),
-				"thinking_budget":     propInt("Gemini thinking budget (<=0 clears)"),
-				"min_thinking_budget": propInt("Gemini min thinking budget (<=0 clears)"),
-				"confirm":             propBool("Required true when action=remove"),
-			}, "action", "binding_id"),
+			InputSchema: objectSchema(byokModelItemProperties(false), "action", "binding_id"),
 		},
 		{
 			Name:        "studio_pricing",
@@ -257,8 +242,6 @@ func executeMCPExtendedTool(ctx context.Context, client *Client, name string, ar
 		default:
 			return invalidMCPInput("action 仅支持 preview 或 migrate_env"), true
 		}
-	case "studio_models_sync":
-		return do(http.MethodPost, pathModelsSync, args)
 	case "studio_byok_model":
 		switch mcpActionArg(args, "action") {
 		case "update":

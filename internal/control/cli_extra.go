@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
 func (c *cliContext) cmdAccountTags(args []string) int {
@@ -338,7 +339,7 @@ func (f *generalSettingsFlags) apply(req *settingsRequest, seen map[string]bool,
 		req.RetryGlobalShortcuts = true
 	}
 	if seen["tray-icon-only"] || seen["tray-style"] || seen["tray-sessions"] || seen["tray-duration"] || seen["tray-tps"] || seen["tray-model"] {
-		t := &traySettingsRequest{}
+		t := &service.ControlTraySettingsInput{}
 		if seen["tray-icon-only"] {
 			t.ShowOnlyIcon = f.trayIconOnly
 		}
@@ -360,10 +361,10 @@ func (f *generalSettingsFlags) apply(req *settingsRequest, seen map[string]bool,
 		req.Tray = t
 	}
 	if seen["host-launch-args"] || *f.clearHostArgs {
-		req.HostLaunchArgs = &hostLaunchArgsRequest{Host: host, Args: *f.hostLaunchArgs, Clear: *f.clearHostArgs}
+		req.HostLaunchArgs = &service.ControlHostLaunchArgsInput{Host: host, Args: *f.hostLaunchArgs, Clear: *f.clearHostArgs}
 	}
 	if seen["host-exclude-injections"] {
-		req.HostLaunchExclusions = &hostLaunchExclusionsRequest{Host: host, Excluded: splitComma(*f.hostExclusions)}
+		req.HostLaunchExclusions = &service.ControlHostLaunchExclusionsInput{Host: host, Excluded: splitComma(*f.hostExclusions)}
 	}
 	if seen["sidebar-order"] {
 		list := splitComma(*f.sidebarOrder)
