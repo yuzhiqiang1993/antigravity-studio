@@ -415,6 +415,6 @@
     for (var i = 0; i < targets.length; i++) {
       applyThemePropsToNode(targets[i], theme, Boolean(surface), values);
     }
-    syncOctopusTheme(theme, accent);
+    callOpt("syncOctopusTheme", theme, accent);
     return theme;
   }

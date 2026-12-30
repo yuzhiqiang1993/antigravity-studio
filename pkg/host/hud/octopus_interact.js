@@ -132,3 +132,14 @@
     triggerOctopusTransition(pet, "wake");
     syncOctopus();
   }
+
+  optHud.syncOctopus = syncOctopus;
+  optHud.removeOctopus = removeOctopus;
+  optHud.resetOctopusForConversation = resetOctopusForConversation;
+  optHud.positionOctopus = positionOctopus;
+  optHud.suspendOctopus = suspendOctopus;
+  optHud.isOctopusCardVisible = isOctopusCardVisible;
+  optHud.octopusInput = octopusInput;
+  optHud.syncOctopusTheme = syncOctopusTheme;
+  optHud.syncOctopusPreference = syncOctopusPreference;
+  optHud.triggerOctopusNewChatGreet = triggerOctopusNewChatGreet;

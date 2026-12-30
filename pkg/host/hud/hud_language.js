@@ -164,7 +164,7 @@
     for (var i = 0; i < state.i18nBindings.length; i += 1) {
       applySingleI18nBinding(state.i18nBindings[i]);
     }
-    if (state.fileMenu && state.fileMenu.open) renderFileActionMenu();
+    if (state.fileMenu && state.fileMenu.open) callOpt("renderFileActionMenu");
     if (typeof applyCollapseState === "function") {
       applyCollapseState(state.topCollapsed);
     }

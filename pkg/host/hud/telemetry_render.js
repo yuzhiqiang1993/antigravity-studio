@@ -85,8 +85,8 @@
     } else {
       renderPerformanceMetrics(e, view);
     }
-    syncOctopus();
-    syncPromptPrediction(view);
+    callOpt("syncOctopus");
+    callOpt("syncPromptPrediction", view);
   }
 
   function applyEmptyQuotaAccount(e, data, quotaData, ctxData) {

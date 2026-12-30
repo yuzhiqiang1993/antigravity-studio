@@ -2,13 +2,38 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { test } from 'bun:test';
-import { HUD_OUTPUT_PATH, HUD_DIR, HUD_PART_FILES, HUD_LANGUAGE_TAGS } from './build-hud.mjs';
-import { hudSource, createFakeDOMSandbox, matrixTextMap, statTextMap, kvTextMap } from './composer-hud-harness.mjs';
+import { HUD_OUTPUT_PATH, HUD_DIR, HUD_PART_FILES, HUD_LANGUAGE_TAGS, HUD_OPTIONAL_MODULES, assembleHudModuleChunk } from './build-hud.mjs';
+import { hudCoreSource, hudSource, createFakeDOMSandbox, matrixTextMap, statTextMap, kvTextMap } from './composer-hud-harness.mjs';
 
 test('composer_hud.js stays synchronized with modular pkg/host/hud/* parts', () => {
   const sources = fs.readdirSync(HUD_DIR).filter(name => /\.(?:js|css)$/.test(name));
   assert.deepEqual([...HUD_PART_FILES].sort(), sources.sort(), 'each HUD source must be assembled exactly once');
-  assert.equal(fs.readFileSync(HUD_OUTPUT_PATH, 'utf8'), hudSource, 'pkg/host/composer_hud.js is out of sync with pkg/host/hud/*; run build:hud');
+  assert.equal(fs.readFileSync(HUD_OUTPUT_PATH, 'utf8'), hudCoreSource, 'pkg/host/composer_hud.js is out of sync with pkg/host/hud/*; run build:hud');
+  for (const [name, spec] of Object.entries(HUD_OPTIONAL_MODULES)) {
+    assert.equal(fs.readFileSync(spec.outputPath, 'utf8'), assembleHudModuleChunk(name), `${spec.repoRelPath} is out of sync; run build:hud`);
+  }
+});
+
+test('核心精简 HUD（不带可选模块）可独立挂载、渲染遥测与安全卸载', async () => {
+  const env = createFakeDOMSandbox({ source: hudCoreSource, cascadeId: '11111111-1111-4111-8111-111111111111' });
+  try {
+    assert.ok(env.hud(), '精简核心 HUD 应成功挂载');
+    assert.ok(hudCoreSource.length < hudSource.length - 100000, '精简核心体积应显著小于全量包');
+    env.window.__studioOnBridgeReply(env.bridgeCalls[0].reqId, {
+      conversation_id: '11111111-1111-4111-8111-111111111111',
+      source_kind: 'gateway',
+      updated_at: 1000,
+      octopus_mode: 'both',
+      prediction_enabled: true,
+      file_actions_enabled: true,
+      performance: { status: 'ok', output_tokens: 120, duration_ms: 800 },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+    assert.equal(env.document.body.children.find((n) => n.classList.contains('agy-studio-octo')), undefined, '未加载精灵模块时不应挂载精灵');
+  } finally {
+    env.window.__studioHudUnmount();
+  }
 });
 
 test('HUD 词典的键和占位符一致，插值不重复替换参数内容', () => {

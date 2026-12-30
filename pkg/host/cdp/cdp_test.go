@@ -34,10 +34,20 @@ func TestComposerHUDStaticSafetyAndAnchors(t *testing.T) {
 	if strings.TrimSpace(host.ComposerHUDJS) == "" {
 		t.Fatal("embedded composer_hud.js must not be empty")
 	}
+	fullHUD := host.ComposerHUDJSForFeatures(host.AllComposerHUDFeatures())
 	// 严格安全红线：禁止 innerHTML / outerHTML / document.write 防止 XSS 与 Trusted Types 阻拦
 	for _, forbidden := range []string{"innerHTML", "outerHTML", "document.write"} {
-		if strings.Contains(host.ComposerHUDJS, forbidden) {
-			t.Fatalf("composer_hud.js contains forbidden DOM sink %q", forbidden)
+		if strings.Contains(fullHUD, forbidden) {
+			t.Fatalf("assembled composer HUD contains forbidden DOM sink %q", forbidden)
+		}
+	}
+	// 核心包剥离可选扩展模块，未启用时零字节注入
+	for _, optToken := range []string{".agy-studio-octo", "function syncPromptPrediction(", "function initFileActions("} {
+		if strings.Contains(host.ComposerHUDJS, optToken) {
+			t.Fatalf("core composer_hud.js should not embed optional module token %q", optToken)
+		}
+		if !strings.Contains(fullHUD, optToken) {
+			t.Fatalf("full assembled HUD missing optional module token %q", optToken)
 		}
 	}
 	if strings.Contains(host.ComposerHUDJS, ".agy-studio-hud-top::after") {
@@ -2098,5 +2108,99 @@ func TestCDPManagerSharesHostProcessScanner(t *testing.T) {
 	running := cdpMgr.detectRunningHosts(t.Context())
 	if !running[model.HostTypeApp] || scans != 1 {
 		t.Fatalf("expected cdp to share hostMgr scanner (scans=%d, running=%+v)", scans, running)
+	}
+}
+
+func TestCDPManagerOnDemandFeaturesAndHotReinject(t *testing.T) {
+	installRoot, hudURL := mockInstalledDocument(t)
+	mock := newMockCDPServer(t, []mockCDPTarget{
+		{
+			TargetID:          "app-main-1",
+			Type:              "page",
+			URL:               hudURL,
+			HasComposerFooter: true,
+		},
+	})
+	defer mock.Close()
+
+	mgr := NewCDPManager()
+	defer mgr.Close()
+	mgr.SetHUDLanguage("zh-CN")
+	// 初始配置关闭精灵与提示词预测，仅保留文件快捷操作
+	mgr.SyncHUDConfig(&model.AppConfig{
+		ComposerHUD: model.ComposerHUDConfig{
+			HideOctopus:             true,
+			DisablePromptPrediction: true,
+		},
+	})
+
+	// IDE 宿主即使所有开关开启，也不应拼入仅限 App 的精灵和提示词预测模块
+	ideScript, ideFeat := mgr.hudInjectionScriptForHost(model.HostTypeIDE)
+	if ideFeat.Octopus || ideFeat.Prediction || !ideFeat.FileActions {
+		t.Fatalf("IDE features unexpected: %+v", ideFeat)
+	}
+	if strings.Contains(ideScript, ".agy-studio-octo") || strings.Contains(ideScript, "function syncPromptPrediction(") || !strings.Contains(ideScript, "function initFileActions(") {
+		t.Fatal("IDE script should strip App-only octopus/prediction chunks while retaining file_actions")
+	}
+
+	mgr.readActivePort = func(model.HostType) (*host.DevToolsActivePortInfo, error) {
+		return &host.DevToolsActivePortInfo{
+			Port:         mock.Port(),
+			BrowserPath:  "/devtools/browser/test-browser-id",
+			WebSocketURL: fmt.Sprintf("ws://127.0.0.1:%d/devtools/browser/test-browser-id", mock.Port()),
+		}, nil
+	}
+	mgr.resolveInstall = func(context.Context, model.HostType, string) (host.HostInstallation, error) {
+		return host.HostInstallation{Root: installRoot}, nil
+	}
+	if err := mgr.StartInjection(t.Context(), model.HostTypeApp); err != nil {
+		t.Fatalf("StartInjection app failed: %v", err)
+	}
+
+	waitHUDInjects := func(want int) []string {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			mock.mu.Lock()
+			var scripts []string
+			for _, expr := range mock.evals["app-main-1"] {
+				if strings.Contains(expr, "__studioHudUnmount") && strings.Contains(expr, "HUD_LANGUAGE_TAGS") {
+					scripts = append(scripts, expr)
+				}
+			}
+			mock.mu.Unlock()
+			if len(scripts) >= want {
+				return scripts
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for %d HUD injections", want)
+		return nil
+	}
+
+	initial := waitHUDInjects(1)
+	if strings.Contains(initial[0], ".agy-studio-octo") || strings.Contains(initial[0], "function syncPromptPrediction(") {
+		t.Fatal("initial App HUD script should omit disabled octopus and prediction chunks")
+	}
+	if !strings.Contains(initial[0], "function initFileActions(") {
+		t.Fatal("initial App HUD script should include enabled file_actions chunk")
+	}
+
+	// 热开启精灵与预测模块，应触发一次自动安全重注并携带完整模块
+	mgr.SyncHUDConfig(&model.AppConfig{
+		ComposerHUD: model.ComposerHUDConfig{},
+	})
+	reinjected := waitHUDInjects(2)
+	if !strings.Contains(reinjected[1], ".agy-studio-octo") || !strings.Contains(reinjected[1], "function syncPromptPrediction(") {
+		t.Fatal("hot-enabling octopus and prediction should reinject HUD with both chunks")
+	}
+
+	// 热关闭模块不触发额外重注（由 metrics 刷新即时隐藏清理）
+	mgr.SyncHUDConfig(&model.AppConfig{
+		ComposerHUD: model.ComposerHUDConfig{HideOctopus: true, HideFileActions: true},
+	})
+	time.Sleep(60 * time.Millisecond)
+	if got := waitHUDInjects(2); len(got) != 2 {
+		t.Fatalf("disabling optional features should not trigger unnecessary reinjection, got %d", len(got))
 	}
 }

@@ -38,6 +38,7 @@ type CDPManager struct {
 	httpClient    *http.Client
 	hudScript     string
 	hudLang       string
+	hudFeatures   host.ComposerHUDFeatures
 
 	// 可测试依赖钩子，生产环境使用默认跨平台实现
 	ownsHUDPort     func(context.Context, model.HostType, int) bool
@@ -71,6 +72,7 @@ func NewCDPManager(hudScript ...string) *CDPManager {
 		},
 		ownsHUDPort:    new(composerPortOwners).ownsHostComposerPort,
 		hudScript:      script,
+		hudFeatures:    host.AllComposerHUDFeatures(),
 		resolveInstall: host.ResolveHostInstallation,
 		readActivePort: host.ReadHostDevToolsActivePort,
 		inspectArgv:    host.InspectHostArgvDebug,
@@ -128,25 +130,54 @@ func (m *CDPManager) SetHUDLanguage(lang string) {
 	}
 }
 
+// SyncHUDConfig 从应用配置同步 HUD 可选模块开关，热开启缺失模块时自动安全重注对应宿主。
+func (m *CDPManager) SyncHUDConfig(cfg *model.AppConfig) {
+	m.SetHUDFeatures(host.ComposerHUDFeaturesFromConfig(cfg))
+}
+
+// SetHUDFeatures 更新按需拼装的 HUD 可选模块开关；当已注入窗口需要新增原本未加载的模块时自动触发安全热重注。
+func (m *CDPManager) SetHUDFeatures(features host.ComposerHUDFeatures) {
+	m.mu.Lock()
+	changed := m.hudFeatures != features
+	m.hudFeatures = features
+	closed := m.closed
+	var sessions []*cdpHostSession
+	if changed && !closed && len(m.sessions) > 0 {
+		sessions = make([]*cdpHostSession, 0, len(m.sessions))
+		for _, s := range m.sessions {
+			if s != nil && s.isAlive() {
+				sessions = append(sessions, s)
+			}
+		}
+	}
+	m.mu.Unlock()
+	for _, s := range sessions {
+		s.ensureFeaturesLoaded(host.ComposerHUDFeaturesForHost(s.hostType, features))
+	}
+}
+
 func (m *CDPManager) hudInjectionScript() string {
+	script, _ := m.hudInjectionScriptForHost(model.HostTypeApp)
+	return script
+}
+
+func (m *CDPManager) hudInjectionScriptForHost(hostType model.HostType) (string, host.ComposerHUDFeatures) {
 	m.mu.RLock()
 	script := m.hudScript
 	lang := m.hudLang
+	features := host.ComposerHUDFeaturesForHost(hostType, m.hudFeatures)
 	m.mu.RUnlock()
+	if script == host.ComposerHUDJS {
+		return host.ComposerHUDJSForTarget(lang, features), features
+	}
 	if strings.TrimSpace(lang) == "" {
-		return script
+		return script, features
 	}
 	lit, err := json.Marshal(lang)
 	if err != nil {
-		return script
+		return script, features
 	}
-	prefix := fmt.Sprintf("window.__studioHudLang=%s;\n", lit)
-	if script == host.ComposerHUDJS {
-		if localeJS := host.ComposerHUDLocaleBootstrapJS(lang); localeJS != "" {
-			prefix += localeJS + "\n"
-		}
-	}
-	return prefix + script
+	return fmt.Sprintf("window.__studioHudLang=%s;\n%s", lit, script), features
 }
 
 func (m *CDPManager) getCustomPath(hostType model.HostType) string {

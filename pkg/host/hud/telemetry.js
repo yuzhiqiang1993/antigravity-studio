@@ -91,8 +91,8 @@
   }
 
   function resetHUDToEmpty(convId) {
-    onPredictionConversationSwitch(convId);
-    resetOctopusForConversation();
+    callOpt("onPredictionConversationSwitch", convId);
+    callOpt("resetOctopusForConversation");
     stopLiveDurationTimer();
     syncOptimizeBtnForCurrentConv(state.observedFooter);
     state.liveTimerAnchor = null;
@@ -122,9 +122,7 @@
     };
     clearQuotaTelemetry(state.els);
     closeAllHudPopovers();
-    if (typeof closeFileActionMenu === "function") {
-      closeFileActionMenu();
-    }
+    callOpt("closeFileActionMenu");
     renderMetrics(state.metrics);
   }
 
@@ -290,8 +288,8 @@
       return;
     }
     if (typeof window.__studioBridge !== "function") {
-      syncOctopusPreference(null);
-      syncPredictionPreference(null);
+      callOpt("syncOctopusPreference", null);
+      callOpt("syncPredictionPreference", null);
       if (!state.retryBridgeTimer) {
         state.retryBridgeTimer = setTimeout(function () {
           state.retryBridgeTimer = null;
@@ -325,9 +323,9 @@
         if (state.unmounted || !res) return;
         // 会话推送可能先于这次查询到达；仅窗口级回复能决定此宿主的主题。
         if (appearanceGen === state.appearanceGen) {
-          syncOctopusPreference(res);
-          syncFileActionsPreference(res);
-          syncPredictionPreference(res);
+          callOpt("syncOctopusPreference", res);
+          callOpt("syncFileActionsPreference", res);
+          callOpt("syncPredictionPreference", res);
         }
         if (reqGen !== state.metricsGen) return;
         setHudLanguage(pick(res, "language"));
@@ -349,8 +347,8 @@
       .catch(function (err) {
         if (state.unmounted) return;
         if (appearanceGen === state.appearanceGen) {
-          syncOctopusPreference(null);
-          syncPredictionPreference(null);
+          callOpt("syncOctopusPreference", null);
+          callOpt("syncPredictionPreference", null);
         }
         if (reqGen !== state.metricsGen) return;
         var msg = err && err.message ? String(err.message) : "";

@@ -1,7 +1,8 @@
 import vm from 'node:vm';
 import { assembleHudSource, assembleHudLocaleBootstrapSource } from './build-hud.mjs';
 
-export const hudSource = assembleHudSource();
+export const hudCoreSource = assembleHudSource();
+export const hudSource = assembleHudSource({ includeAllModules: true });
 export const hudLocaleBootstrapSource = assembleHudLocaleBootstrapSource();
 
 export function createFakeDOMSandbox(options = {}) {
@@ -417,7 +418,7 @@ export function createFakeDOMSandbox(options = {}) {
   if (!options.coreLocaleOnly) {
     vm.runInContext(hudLocaleBootstrapSource, sandbox);
   }
-  vm.runInContext(hudSource, sandbox);
+  vm.runInContext(options.source || hudSource, sandbox);
 
   const flushRAF = () => {
     const items = Array.from(rafQueue.entries());

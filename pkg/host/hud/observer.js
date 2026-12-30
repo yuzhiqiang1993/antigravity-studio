@@ -42,8 +42,8 @@
   function checkOctopusVisibility() {
     var pet = state.octopus;
     if (!pet || !pet.card.isConnected) return;
-    if (pet.lane.hidden) positionOctopus();
-    else if (!isOctopusCardVisible(pet.card)) suspendOctopus();
+    if (pet.lane.hidden) callOpt("positionOctopus");
+    else if (!callOpt("isOctopusCardVisible", pet.card)) callOpt("suspendOctopus");
   }
 
   function checkConversationSwitch() {
@@ -69,8 +69,8 @@
       state.lastModelText = modelLabel;
       state.metricsGen += 1;
       resetHUDToEmpty(conv);
-      if (isNewBlankEntry && typeof triggerOctopusNewChatGreet === "function") {
-        triggerOctopusNewChatGreet();
+      if (isNewBlankEntry) {
+        callOpt("triggerOctopusNewChatGreet");
       }
       requestMetrics(true);
       return;
@@ -111,13 +111,13 @@
     var curHostRunning = detectHostComposerRunning(footer);
     if (curHostRunning !== state.lastHostRunning) {
       state.lastHostRunning = curHostRunning;
-      if (curHostRunning && conv && typeof notePredictionHostRunning === "function") {
-        notePredictionHostRunning(conv);
+      if (curHostRunning && conv) {
+        callOpt("notePredictionHostRunning", conv);
       }
       if (state.metrics) {
         scheduleRenderMetrics(state.metrics);
       }
-      if (conv && !curHostRunning && (state.octopus || prediction.enabled !== false)) {
+      if (conv && !curHostRunning && (state.octopus || callOpt("isPredictionEnabled"))) {
         // 停止按钮消失意味着宿主本轮刚结束，立即核对末帧并触发预测，避免等待轮询或流式快照过期。
         requestMetrics(true);
       } else if (conv && !isActivelyStreamingGateway()) {
@@ -155,7 +155,7 @@
     if (!widthSame) {
       updateCompactMode(state.observedFooter);
       if (state.octopus) {
-        positionOctopus();
+        callOpt("positionOctopus");
       }
     }
     if (state.els && state.els.ctxSeg && state.els.ctxSeg.classList.contains("is-open")) {
@@ -178,15 +178,13 @@
 
   function onHostWakeRefresh() {
     if (state.unmounted || document.hidden) {
-      removeOctopus();
+      callOpt("removeOctopus");
       return;
     }
     state.lastUserActiveAt = Date.now();
     syncTheme();
     checkConversationSwitch();
-    if (typeof syncCachedPredictionDisplay === "function") {
-      syncCachedPredictionDisplay();
-    }
+    callOpt("syncCachedPredictionDisplay");
     if (state.octopusMode || detectConversationId() !== "") {
       requestMetrics(true);
     }
@@ -239,7 +237,7 @@
     if (state.unmounted || !ev) {
       return;
     }
-    if (handlePredictionKey(ev)) return;
+    if (callOpt("handlePredictionKey", ev)) return;
     if (ev.key === "Escape") {
       closeAllHudPopovers();
       if (state.octopus && state.octopus.lane.hidden) scheduleComposerFrame();
@@ -276,8 +274,8 @@
     }
     var clickedBtn = findClickableButton(ev.target);
     if (clickedBtn) {
-      if (typeof isPredictionSendButton === "function" && isPredictionSendButton(clickedBtn) && hasComposerInputText(findComposerInput(state.observedFooter))) {
-        notePredictionSend();
+      if (callOpt("isPredictionSendButton", clickedBtn) && hasComposerInputText(findComposerInput(state.observedFooter))) {
+        callOpt("notePredictionSend");
       }
       scheduleSendRefresh();
     }
@@ -407,9 +405,7 @@
     if (hudConnected && !hrefChanged && !ext.any) {
       return;
     }
-    if (typeof syncPredictionOnDomMutation === "function") {
-      syncPredictionOnDomMutation();
-    }
+    callOpt("syncPredictionOnDomMutation");
     if (hudConnected) {
       if (state.themeInput && !state.themeInput.isConnected) {
         scheduleMount();
@@ -436,8 +432,12 @@
       }
       return;
     }
-    suspendOctopus();
+    callOpt("suspendOctopus");
     scheduleMount();
+  }
+
+  function handlePredictionEditEvent(ev) {
+    callOpt("onPredictionEdit", ev);
   }
 
   function startObserver() {
@@ -466,8 +466,8 @@
       window.addEventListener("hashchange", onLocationChanged);
       window.addEventListener("resize", onWindowResize);
       window.addEventListener("focus", onHostWakeRefresh);
-      document.addEventListener("beforeinput", onPredictionEdit, true);
-      document.addEventListener("compositionstart", onPredictionEdit, true);
+      document.addEventListener("beforeinput", handlePredictionEditEvent, true);
+      document.addEventListener("compositionstart", handlePredictionEditEvent, true);
       document.addEventListener("visibilitychange", onHostWakeRefresh);
       document.addEventListener("keydown", onComposerKeyDown, true);
       document.addEventListener("click", onComposerPointerClick, true);

@@ -472,3 +472,9 @@
     }
     state.fileMenu = null;
   }
+
+  optHud.initFileActions = initFileActions;
+  optHud.destroyFileActions = destroyFileActions;
+  optHud.closeFileActionMenu = closeFileActionMenu;
+  optHud.syncFileActionsPreference = syncFileActionsPreference;
+  optHud.renderFileActionMenu = renderFileActionMenu;

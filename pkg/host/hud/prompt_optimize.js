@@ -97,9 +97,9 @@
       return;
     }
     state.lastUserActiveAt = Date.now();
-    if (ev) onPredictionEdit(ev);
+    if (ev) callOpt("onPredictionEdit", ev);
     if (state.octopus && ev && ev.target && (ev.type === "input" || ev.type === "compositionend")) {
-      octopusInput(ev.target);
+      callOpt("octopusInput", ev.target);
     }
     if (ev && (ev.type === "paste" || ev.type === "cut")) {
       setTimeout(function () {

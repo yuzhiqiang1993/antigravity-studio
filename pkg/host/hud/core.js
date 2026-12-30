@@ -377,6 +377,13 @@
     return Boolean(node && node.classList && (node.classList.contains("is-hidden") || node.classList.contains("hidden")));
   }
 
+  var optHud = Object.create(null);
+
+  function callOpt(name, a, b, c) {
+    var fn = optHud[name];
+    return typeof fn === "function" ? fn(a, b, c) : undefined;
+  }
+
   function isHudOwnNode(target) {
     if (!target) {
       return false;
@@ -411,7 +418,7 @@
     if (state.fileMenu && ((state.fileMenu.root && state.fileMenu.root.contains(target)) || (state.fileMenu.toast && state.fileMenu.toast.contains(target)))) {
       return true;
     }
-    if (typeof isPredictionGhostNode === "function" && isPredictionGhostNode(target)) {
+    if (callOpt("isPredictionGhostNode", target)) {
       return true;
     }
     return false;

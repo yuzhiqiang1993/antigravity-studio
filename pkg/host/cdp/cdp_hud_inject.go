@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 )
 
 func (s *cdpHostSession) injectHUDLocked(ctx context.Context, target *cdpAttachedTarget) {
@@ -105,7 +107,8 @@ func (s *cdpHostSession) installHUDInWorld(ctx context.Context, target *cdpAttac
 	world.install = install
 	s.targetsMu.Unlock()
 	defer close(install.done)
-	err = s.evalInHUDWorld(evalCtx, target, world, s.manager.hudInjectionScript(), decodeCDP(&evalResp))
+	script, features := s.manager.hudInjectionScriptForHost(s.hostType)
+	err = s.evalInHUDWorld(evalCtx, target, world, script, decodeCDP(&evalResp))
 	cancelEval()
 	if err != nil {
 		s.setTargetError(target, fmt.Errorf("Runtime.evaluate: %w", err))
@@ -122,9 +125,44 @@ func (s *cdpHostSession) installHUDInWorld(ctx context.Context, target *cdpAttac
 		return
 	}
 	install.ok = true
+	target.injectedFeatures = features
 	target.injected.Store(true)
 	if target.autoAtSet {
 		target.lastError.Store(nil)
+	}
+}
+
+// ensureFeaturesLoaded 在运行期热开启新功能开关时，对缺少对应模块的已注入目标安全触发一次幂等重注。
+func (s *cdpHostSession) ensureFeaturesLoaded(want host.ComposerHUDFeatures) {
+	if s.stopping.Load() || !s.isAlive() {
+		return
+	}
+	for _, target := range s.activeInjectedTargets() {
+		t := target
+		s.targetsMu.Lock()
+		needs := t.world != nil && t.injected.Load() && t.injectedFeatures.MissingAny(want)
+		s.targetsMu.Unlock()
+		if !needs {
+			continue
+		}
+		s.spawnWorker(func() {
+			t.injectMu.Lock()
+			defer t.injectMu.Unlock()
+			if s.stopping.Load() || t.ctx.Err() != nil {
+				return
+			}
+			s.targetsMu.Lock()
+			world := t.world
+			stillNeeds := world != nil && world.ctx.Err() == nil && t.injected.Load() && t.injectedFeatures.MissingAny(want)
+			s.targetsMu.Unlock()
+			if !stillNeeds {
+				return
+			}
+			ctx, cancelWorld := context.WithCancel(s.ctx)
+			stop := context.AfterFunc(world.ctx, cancelWorld)
+			defer func() { stop(); cancelWorld() }()
+			s.installHUDInWorld(ctx, t, world)
+		})
 	}
 }
 

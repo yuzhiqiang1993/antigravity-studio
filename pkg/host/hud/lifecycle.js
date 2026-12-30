@@ -49,8 +49,8 @@
       window.removeEventListener("hashchange", onLocationChanged);
       window.removeEventListener("resize", onWindowResize);
       window.removeEventListener("focus", onHostWakeRefresh);
-      document.removeEventListener("beforeinput", onPredictionEdit, true);
-      document.removeEventListener("compositionstart", onPredictionEdit, true);
+      document.removeEventListener("beforeinput", handlePredictionEditEvent, true);
+      document.removeEventListener("compositionstart", handlePredictionEditEvent, true);
       document.removeEventListener("visibilitychange", onHostWakeRefresh);
       document.removeEventListener("keydown", onComposerKeyDown, true);
       document.removeEventListener("click", onComposerPointerClick, true);
@@ -81,7 +81,7 @@
 
   function studioHudUnmountHandler() {
     state.unmounted = true;
-    resetPrediction(true);
+    callOpt("resetPrediction", true);
     state.metricsGen += 1;
     if (state.optimizeByConv && typeof state.optimizeByConv.forEach === "function") {
       state.optimizeByConv.forEach(function (entry) {
@@ -98,10 +98,8 @@
       });
       state.optimizeByConv.clear();
     }
-    removeOctopus(true);
-    if (typeof destroyFileActions === "function") {
-      destroyFileActions();
-    }
+    callOpt("removeOctopus", true);
+    callOpt("destroyFileActions");
     if (typeof destroyOptimizePresetPopover === "function") {
       destroyOptimizePresetPopover();
     }
@@ -182,6 +180,4 @@
   cleanupLegacyMarquee();
   mountIfNeeded();
   startObserver();
-  if (typeof initFileActions === "function") {
-    initFileActions();
-  }
+  callOpt("initFileActions");

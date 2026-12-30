@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assembleHudSource } from './hud/build-hud.mjs';
+import { assembleHudSource, assembleHudModuleChunk, HUD_OPTIONAL_MODULES } from './hud/build-hud.mjs';
 
 function functionName(fn) {
   if (fn.name) return fn.name.getText();
@@ -14,7 +14,12 @@ function functionName(fn) {
 
 function measureScript(path, text) {
   if (path === 'pkg/host/composer_hud.js' && text === assembleHudSource()) {
-    return { path, excluded: 'assembled HUD (sources measured)' };
+    return { path, excluded: 'assembled HUD core (sources measured)' };
+  }
+  for (const [name, spec] of Object.entries(HUD_OPTIONAL_MODULES)) {
+    if (path === spec.repoRelPath && text === assembleHudModuleChunk(name)) {
+      return { path, excluded: `assembled HUD module ${name} (sources measured)` };
+    }
   }
   const lines = text === '' ? 0 : text.split('\n').length - Number(text.endsWith('\n'));
   if (path.endsWith('.css')) return { path, lines };

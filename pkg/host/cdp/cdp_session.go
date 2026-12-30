@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -52,11 +53,12 @@ type cdpAttachedTarget struct {
 	injected  atomic.Bool
 	lastError atomic.Pointer[string]
 
-	runtimeOn      bool
-	rootFrameID    string                       // targetsMu：最近由 Page.getFrameTree 确认的根。
-	contexts       map[string]cdpDefaultContext // targetsMu：各 frame 的活跃默认世界，本身不授予权限。
-	refreshPending bool                         // targetsMu：合并等待 injectMu 的上下文刷新。
-	world          *cdpHUDWorld                 // targetsMu；导航或销毁时立即撤销。
+	runtimeOn        bool
+	rootFrameID      string                       // targetsMu：最近由 Page.getFrameTree 确认的根。
+	contexts         map[string]cdpDefaultContext // targetsMu：各 frame 的活跃默认世界，本身不授予权限。
+	refreshPending   bool                         // targetsMu：合并等待 injectMu 的上下文刷新。
+	world            *cdpHUDWorld                 // targetsMu；导航或销毁时立即撤销。
+	injectedFeatures host.ComposerHUDFeatures     // targetsMu；最近一次成功注入时包含的可选功能模块。
 
 	ctx       context.Context
 	cancel    context.CancelFunc

@@ -30,7 +30,7 @@
         if (typeof alignSidebarLauncher === "function") alignSidebarLauncher();
         repositionTopPopover(state.openHudPopover);
         if (state.octopus) {
-          positionOctopus();
+          callOpt("positionOctopus");
         }
         if (state.els && state.els.ctxSeg && state.els.ctxSeg.classList.contains("is-open")) {
           alignContextPopover();
@@ -107,7 +107,7 @@
 
     var footer = findComposerFooter();
     if (!footer) {
-      removeOctopus();
+      callOpt("removeOctopus");
       return;
     }
 

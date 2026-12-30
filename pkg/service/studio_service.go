@@ -220,6 +220,7 @@ func initStudioHost(
 		cdpManager.SetCustomPaths(cfg.CustomHostPaths)
 		cdpManager.SetAutoInjectionEnabled(model.NormalizeComposerHUDConfig(cfg.ComposerHUD).AutoInject)
 		cdpManager.SetHUDLanguage(cfg.Language)
+		cdpManager.SyncHUDConfig(cfg)
 	}
 	return clientRegistry, hostManager, cdpManager, pricingCatalog, resolver, identityResolver
 }

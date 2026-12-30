@@ -466,3 +466,17 @@
     writeBackInputText(targetInput, targetText, [], live.lexicalSnapshot, canCommit);
     return true;
   }
+
+  optHud.syncPromptPrediction = syncPromptPrediction;
+  optHud.syncPredictionPreference = syncPredictionPreference;
+  optHud.resetPrediction = resetPrediction;
+  optHud.onPredictionConversationSwitch = onPredictionConversationSwitch;
+  optHud.onPredictionEdit = onPredictionEdit;
+  optHud.handlePredictionKey = handlePredictionKey;
+  optHud.notePredictionHostRunning = notePredictionHostRunning;
+  optHud.notePredictionSend = notePredictionSend;
+  optHud.isPredictionSendButton = isPredictionSendButton;
+  optHud.syncCachedPredictionDisplay = syncCachedPredictionDisplay;
+  optHud.syncPredictionOnDomMutation = syncPredictionOnDomMutation;
+  optHud.isPredictionGhostNode = isPredictionGhostNode;
+  optHud.isPredictionEnabled = function () { return prediction.enabled !== false; };

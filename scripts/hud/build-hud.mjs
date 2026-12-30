@@ -19,6 +19,45 @@ export const REPO_ROOT = resolve(__dirname, '../..');
 export const HUD_DIR = resolve(REPO_ROOT, 'pkg/host/hud');
 export const HUD_OUTPUT_PATH = resolve(REPO_ROOT, 'pkg/host/composer_hud.js');
 
+export const HUD_OPTIONAL_MODULES = {
+  octopus: {
+    outputPath: resolve(REPO_ROOT, 'pkg/host/composer_hud_octopus.chunk.js'),
+    repoRelPath: 'pkg/host/composer_hud_octopus.chunk.js',
+    marker: '  /*__STUDIO_HUD_MODULE:octopus__*/',
+    files: [
+      'octopus.css',
+      'octopus_skin.js',
+      'octopus_caption.js',
+      'octopus_interact.js',
+      'octopus.js',
+    ],
+  },
+  prediction: {
+    outputPath: resolve(REPO_ROOT, 'pkg/host/composer_hud_prediction.chunk.js'),
+    repoRelPath: 'pkg/host/composer_hud_prediction.chunk.js',
+    marker: '  /*__STUDIO_HUD_MODULE:prediction__*/',
+    files: [
+      'prompt_prediction.js',
+      'prompt_prediction_view.js',
+    ],
+  },
+  file_actions: {
+    outputPath: resolve(REPO_ROOT, 'pkg/host/composer_hud_file_actions.chunk.js'),
+    repoRelPath: 'pkg/host/composer_hud_file_actions.chunk.js',
+    marker: '  /*__STUDIO_HUD_MODULE:file_actions__*/',
+    files: [
+      'styles_file_actions.css',
+      'file_actions_detect.js',
+      'file_actions.js',
+    ],
+  },
+};
+
+export const HUD_OPTIONAL_MODULE_NAMES = Object.keys(HUD_OPTIONAL_MODULES);
+const HUD_OPTIONAL_FILE_SET = new Set(
+  Object.values(HUD_OPTIONAL_MODULES).flatMap((m) => m.files),
+);
+
 // 注入脚本不依赖模块加载器，在构建时展开与主窗口共用的语言标签。
 export const HUD_LANGUAGE_TAGS = Object.fromEntries(Object.entries(languages).flatMap(
   ([language, { aliases }]) => [language, ...aliases].map(tag => [tag.toLowerCase(), language]),
@@ -82,11 +121,12 @@ const HUD_BODY_FILES = [
   'lifecycle.js',
 ];
 
-// 核心拼装产物仅内嵌 en-US 基线词典；HUD_PART_FILES 保留完整 57 分片清单用于源码完整性对账。
+// 核心拼装产物仅内嵌 en-US 基线词典与基础遥测/优化/侧栏核心；
+// 其余 9 语词典与 3 个可选功能块（octopus / prediction / file_actions）由 Go 按宿主和用户开关按需拼装。
 export const HUD_CORE_PART_FILES = [
   'hud_language.js',
   'hud_messages_en_us.js',
-  ...HUD_BODY_FILES,
+  ...HUD_BODY_FILES.filter((name) => !HUD_OPTIONAL_FILE_SET.has(name)),
 ];
 
 export const HUD_PART_FILES = [
@@ -395,29 +435,72 @@ export function assembleHudLocaleBootstrapSource(extraFiles = HUD_EXTRA_MESSAGE_
   ].join('\n');
 }
 
+function readCssPart(filename) {
+  const fullPath = resolve(HUD_DIR, filename);
+  const content = readFileSync(fullPath, 'utf8').replace(/\r\n/g, '\n');
+  const css = filename === 'octopus.css'
+    ? content.replace('assets/octopus.png', `data:image/png;base64,${readFileSync(resolve(HUD_DIR, 'assets/octopus.png')).toString('base64')}`)
+    : content;
+  return minifyHudCss(css);
+}
+
+export function assembleHudModuleChunk(moduleName) {
+  const spec = HUD_OPTIONAL_MODULES[moduleName];
+  if (!spec) {
+    throw new Error(`Unknown optional HUD module: ${moduleName}`);
+  }
+  const cssParts = [];
+  const jsParts = [];
+  for (const filename of spec.files) {
+    if (filename.endsWith('.css')) {
+      cssParts.push(readCssPart(filename));
+      continue;
+    }
+    const content = readFileSync(resolve(HUD_DIR, filename), 'utf8').replace(/\r\n/g, '\n');
+    assertSafeJsChunk(content, filename);
+    jsParts.push(content.replace(/\s+$/, ''));
+  }
+  const out = [];
+  if (cssParts.length > 0) {
+    const cssAppend = `  CSS_TEXT += ${JSON.stringify(cssParts.join(''))};`;
+    assertSafeJsChunk(cssAppend, `${moduleName}.css`);
+    out.push(cssAppend);
+  }
+  for (const js of jsParts) {
+    out.push(js);
+  }
+  const assembled = out.join('\n\n') + '\n';
+  assertSafeJsChunk(assembled, `composer_hud_${moduleName}.chunk.js`);
+  return assembled;
+}
+
 export function assembleHudSource(options = {}) {
   const includeAllLocales = Boolean(options.includeAllLocales);
-  const partFiles = includeAllLocales ? HUD_PART_FILES : HUD_CORE_PART_FILES;
+  const requestedModules = options.includeAllModules
+    ? HUD_OPTIONAL_MODULE_NAMES
+    : Array.isArray(options.modules)
+      ? options.modules
+      : [];
+  const moduleSet = new Set(requestedModules);
+  const partFiles = includeAllLocales
+    ? ['hud_language.js', ...HUD_MESSAGE_FILES, ...HUD_BODY_FILES.filter((name) => !HUD_OPTIONAL_FILE_SET.has(name))]
+    : HUD_CORE_PART_FILES;
   const bodyChunks = [];
   const cssParts = [];
   let cssInsertIndex = -1;
 
   for (const filename of partFiles) {
-    const fullPath = resolve(HUD_DIR, filename);
-    const content = readFileSync(fullPath, 'utf8').replace(/\r\n/g, '\n');
-
     if (filename.endsWith('.css')) {
       if (cssInsertIndex < 0) {
         cssInsertIndex = bodyChunks.length;
         bodyChunks.push('');
       }
-      const css = filename === 'octopus.css'
-        ? content.replace('assets/octopus.png', `data:image/png;base64,${readFileSync(resolve(HUD_DIR, 'assets/octopus.png')).toString('base64')}`)
-        : content;
-      cssParts.push(minifyHudCss(css));
+      cssParts.push(readCssPart(filename));
       continue;
     }
 
+    const fullPath = resolve(HUD_DIR, filename);
+    const content = readFileSync(fullPath, 'utf8').replace(/\r\n/g, '\n');
     assertSafeJsChunk(content, filename);
     bodyChunks.push(content.replace(/\s+$/, ''));
   }
@@ -430,7 +513,10 @@ export function assembleHudSource(options = {}) {
   if (cssInsertIndex >= 0) {
     const cssDecl = `  var CSS_TEXT = ${JSON.stringify(cssParts.join(''))};`;
     assertSafeJsChunk(cssDecl, 'styles.css');
-    bodyChunks[cssInsertIndex] = cssDecl;
+    const moduleSlots = HUD_OPTIONAL_MODULE_NAMES.map((name) =>
+      moduleSet.has(name) ? assembleHudModuleChunk(name).replace(/\s+$/, '') : HUD_OPTIONAL_MODULES[name].marker,
+    );
+    bodyChunks[cssInsertIndex] = [cssDecl, ...moduleSlots].join('\n');
   }
 
   const assembled = [
@@ -444,39 +530,65 @@ export function assembleHudSource(options = {}) {
     '',
   ].join('\n');
 
-  assertSafeJsChunk(assembled, 'composer_hud.js');
-  verifyHudStaticSemantics(assembled, 'composer_hud.js');
+  const label = requestedModules.length > 0 ? `composer_hud(+${requestedModules.join(',')}).js` : 'composer_hud.js';
+  assertSafeJsChunk(assembled, label);
+  verifyHudStaticSemantics(assembled, label);
   return assembled;
 }
 
 const isCliEntry = process.argv[1] && resolve(process.argv[1]) === __filename;
 if (isCliEntry) {
   const checkOnly = process.argv.includes('--check');
-  const nextSource = assembleHudSource();
+  const nextCore = assembleHudSource();
+  // 校验纯核心、逐个单模块与全量组合的词法作用域，防止跨分片未声明标识符。
+  assembleHudSource({ includeAllModules: true });
+  const nextChunks = Object.fromEntries(
+    HUD_OPTIONAL_MODULE_NAMES.map((name) => {
+      assembleHudSource({ modules: [name] });
+      return [name, assembleHudModuleChunk(name)];
+    }),
+  );
   verifyHudStaticSemantics(assembleHudLocaleBootstrapSource(), 'hud_locale_bootstrap.js');
-  let currentSource = '';
-  try {
-    currentSource = readFileSync(HUD_OUTPUT_PATH, 'utf8');
-  } catch (_) {
-    currentSource = '';
+
+  const targets = [
+    { path: HUD_OUTPUT_PATH, rel: 'pkg/host/composer_hud.js', next: nextCore },
+    ...HUD_OPTIONAL_MODULE_NAMES.map((name) => ({
+      path: HUD_OPTIONAL_MODULES[name].outputPath,
+      rel: HUD_OPTIONAL_MODULES[name].repoRelPath,
+      next: nextChunks[name],
+    })),
+  ];
+
+  const stale = [];
+  for (const item of targets) {
+    let cur = '';
+    try {
+      cur = readFileSync(item.path, 'utf8');
+    } catch (_) {
+      cur = '';
+    }
+    if (cur !== item.next) {
+      stale.push({ ...item, cur });
+    }
   }
 
   if (checkOnly) {
-    if (currentSource !== nextSource) {
+    if (stale.length > 0) {
       console.error(
-        `[build-hud] pkg/host/composer_hud.js is out of sync with pkg/host/hud/*. Run: node scripts/hud/build-hud.mjs`
+        `[build-hud] Out of sync: ${stale.map((s) => s.rel).join(', ')}. Run: node scripts/hud/build-hud.mjs`,
       );
       process.exit(1);
     }
-    console.log(`[build-hud] OK (${HUD_CORE_PART_FILES.length} core parts + ${HUD_EXTRA_MESSAGE_FILES.length} dynamic locales verified, ${nextSource.length}B)`);
+    const chunkDesc = HUD_OPTIONAL_MODULE_NAMES.map((n) => `${n}=${nextChunks[n].length}B`).join(', ');
+    console.log(`[build-hud] OK (core=${nextCore.length}B, chunks: ${chunkDesc}, +${HUD_EXTRA_MESSAGE_FILES.length} dynamic locales)`);
   } else {
-    if (currentSource !== nextSource) {
-      writeFileSync(HUD_OUTPUT_PATH, nextSource, 'utf8');
-      console.log(
-        `[build-hud] Built pkg/host/composer_hud.js (${HUD_CORE_PART_FILES.length} core parts, ${currentSource.length}B -> ${nextSource.length}B)`
-      );
+    if (stale.length > 0) {
+      for (const item of stale) {
+        writeFileSync(item.path, item.next, 'utf8');
+        console.log(`[build-hud] Built ${item.rel} (${item.cur.length}B -> ${item.next.length}B)`);
+      }
     } else {
-      console.log(`[build-hud] Up to date (${nextSource.length}B)`);
+      console.log(`[build-hud] Up to date (core=${nextCore.length}B)`);
     }
   }
 }

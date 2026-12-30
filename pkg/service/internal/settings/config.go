@@ -62,6 +62,7 @@ func (s *Service) UpdateWithAccounts(mutator func(*model.AppConfig, []model.Acco
 	// 与提交顺序一致地同步策略与配置广播，覆盖 Composer 专用保存、槽位对账和全量 SaveConfig；不在 Update 回调内做副作用。
 	if s.CDP != nil {
 		s.CDP.SetHUDLanguage(nextLang)
+		s.CDP.SyncHUDConfig(&committed)
 		if s.CDP.SetAutoInjectionEnabled(model.NormalizeComposerHUDConfig(committed.ComposerHUD).AutoInject) {
 			s.HUD.WakeAutoInject()
 		}
@@ -83,6 +84,8 @@ func (s *Service) UpdateWithAccounts(mutator func(*model.AppConfig, []model.Acco
 	}
 	languageChanged := prevLang != "" && prevLang != nextLang
 	if languageChanged || predictionChanged || (prev != nil && (prev.ReduceMotion != committed.ReduceMotion ||
+		prev.ComposerHUD.HideOctopus != committed.ComposerHUD.HideOctopus ||
+		prev.ComposerHUD.HideFileActions != committed.ComposerHUD.HideFileActions ||
 		prev.ThemeProfile.IsDiscoverAppPluginsEnabled() != committed.ThemeProfile.IsDiscoverAppPluginsEnabled())) {
 		s.HUD.EnqueuePush(s.CDP, "")
 	}
