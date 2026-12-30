@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -72,14 +73,32 @@ func TestQuotaEstimateExplainsBoundsAndConfidence(t *testing.T) {
 	}
 }
 
-func TestQuotaRulerUsesOneScaleAcrossTiers(t *testing.T) {
-	pro := benchmark{tier: model.QuotaTierValueEstimate{TierKey: model.PlanTierPro}, low: 10.85, mid: 27.17, high: 30.86, mine: true}
-	pro.window.Local = &model.QuotaWindowValueEstimate{EstimatedCostUSD: 30.53}
-	ultra := benchmark{tier: model.QuotaTierValueEstimate{TierKey: model.PlanTierUltra5x}, low: 120, mid: 146, high: 151}
-	_, high, mid, mine := pro.positions(ultra.high)
-	low, _, _, _ := ultra.positions(ultra.high)
-	if !(mid < mine && mine < high && high < low) {
-		t.Errorf("misleading price positions: median %.2f mine %.2f pro max %.2f ultra min %.2f", mid, mine, high, low)
+func TestQuotaRulerUsesEachTiersOwnRange(t *testing.T) {
+	for _, b := range []benchmark{{low: .5, high: .7}, {low: 10.85, high: 30.86}, {low: 120, high: 151}} {
+		if b.position(b.low) != 0 || b.position(b.high) != 1 || math.Abs(b.position((b.low+b.high)/2)-.5) > 1e-8 {
+			t.Fatalf("tier does not use full width: %.2f–%.2f", b.low, b.high)
+		}
+		if b.position(b.low/2) != 0 || b.position(b.high*2) != 1 {
+			t.Fatal("local estimate outside observed range must stay on the rail")
+		}
+	}
+}
+
+func TestQuotaRulerLabelsOutOfRangeEstimates(t *testing.T) {
+	_, d := mountContent(t, true, &snapshot{UsageStats: &model.UsageStats{}}, nil)
+	b := benchmark{low: 10.85, high: 30.86, mine: true}
+	for _, tc := range []struct {
+		usd  float64
+		want string
+	}{
+		{8, "我的 ≈ $8.00 · 低于本档最低值"},
+		{38, "我的 ≈ $38.00 · 高于本档最高值"},
+		{30.861, "我的 ≈ $30.86"},
+	} {
+		b.window.Local = &model.QuotaWindowValueEstimate{EstimatedCostUSD: tc.usd}
+		if got := d.mineLabel(b, newMoney(7.25, 0)); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
 	}
 }
 
@@ -103,5 +122,49 @@ func TestQuotaIncompleteUsageAndUnpricedTokensHaveDifferentHints(t *testing.T) {
 	}
 	if tt.HasText(d.T("quotaValueSampleRange")) || tt.HasText(d.T("quotaValueMiddleHalf")) {
 		t.Fatal("one sample cannot provide a range")
+	}
+}
+
+func TestQuotaCommunityDisplaysTierBoundsAndSwitchesWindows(t *testing.T) {
+	window := func(low, mid, high float64, count int) model.QuotaWindowDualEstimate {
+		return model.QuotaWindowDualEstimate{Community: &model.QuotaCommunityWindowEstimate{
+			Status: "ready", ContributorCount: count, SampleCount: count, CostUSDMin: &low, CostUSDP50: &mid, CostUSDMax: &high,
+		}}
+	}
+	free := model.QuotaTierValueEstimate{TierKey: model.PlanTierFree, AccountCount: 1, FiveHourSupported: true, FiveHour: window(.71, .71, .71, 1)}
+	pro := model.QuotaTierValueEstimate{TierKey: model.PlanTierPro, AccountCount: 2, FiveHourSupported: true,
+		FiveHour: window(10.85, 27.17, 30.86, 45), Weekly: window(51.12, 114.91, 123.69, 22)}
+	ultra := model.QuotaTierValueEstimate{TierKey: model.PlanTierUltra5x, FiveHourSupported: true, FiveHour: window(120, 146, 151, 3)}
+	report := &model.QuotaValueEstimateReport{CNYRate: 7.25, Families: []model.QuotaValueFamilyReport{{Family: "gemini", Tiers: []model.QuotaTierValueEstimate{free, pro, ultra}}}}
+	tt, d := mountContent(t, true, &snapshot{UsageStats: &model.UsageStats{}}, report)
+	tt.Resize(1060, 920)
+	click(t, tt, d.T("usageSubViewQuotaValue"))
+	click(t, tt, d.T("usageWbCurrencyUsd"))
+	tt.Advance(time.Second)
+	for _, text := range []string{"最低 $10.85", "最高 $30.86", "最低 $120.00", "最高 $151.00", "$0.71（单样本）"} {
+		if !tt.HasExactText(text) {
+			t.Errorf("missing %s", text)
+		}
+	}
+	if tt.HasText("最低 $0.71") || tt.HasText("最高 $0.71") {
+		t.Error("one observation is not an interval")
+	}
+	click(t, tt, "$0.71（单样本）")
+	if d.tier.Peek() != model.PlanTierFree {
+		t.Error("clicking the single observation must select Free")
+	}
+	click(t, tt, "最高 $30.86")
+	if d.tier.Peek() != model.PlanTierPro {
+		t.Error("clicking the endpoint must select Pro")
+	}
+	click(t, tt, d.T("quotaValueWindowWeeklyTab"))
+	tt.Advance(time.Second)
+	if !tt.HasExactText("最低 $51.12") || !tt.HasExactText("最高 $123.69") || tt.HasExactText("最高 $30.86") {
+		t.Error("ruler did not switch to weekly samples")
+	}
+	click(t, tt, d.T("usageWbCurrencyCny"))
+	tt.Advance(time.Second)
+	if !tt.HasExactText("最低 ¥370.62") || !tt.HasExactText("最高 ¥896.75") || tt.HasText("最高 $") {
+		t.Error("endpoint amounts did not follow currency")
 	}
 }

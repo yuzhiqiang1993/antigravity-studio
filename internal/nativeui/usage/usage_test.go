@@ -244,12 +244,12 @@ func TestCommunitySingleContributorAndWeeklyOnly(t *testing.T) {
 		{TierKey: model.PlanTierFree, Weekly: window},
 		{TierKey: model.PlanTierPro, FiveHourSupported: true, FiveHour: window},
 	}
-	rows, maxCost := benchmarkRows(tiers, false)
-	if !rows[0].weeklyOnly || !rows[1].available || !rows[1].bounded || !rows[1].mine || maxCost != 12 {
+	rows := benchmarkRows(tiers, false)
+	if !rows[0].weeklyOnly || !rows[1].available || !rows[1].bounded || !rows[1].mine || rows[1].low != low || rows[1].high != high {
 		t.Fatal("单人样本和本机值应该可见，周额度不能冒充 5 小时额度")
 	}
 	community.CostUSDMin = nil
-	rows, _ = benchmarkRows(tiers, true)
+	rows = benchmarkRows(tiers, true)
 	if !rows[0].available || rows[0].bounded || rows[0].mine {
 		t.Fatal("缺少边界时只能显示中位数")
 	}
