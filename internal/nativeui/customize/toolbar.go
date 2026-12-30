@@ -148,7 +148,7 @@ func (g *gallery) actions() {
 			kit.SpinIcon("refresh-cw", 14)
 		})
 	}, func() {
-		kit.IconButton("refresh-cw", g.T("commonRefresh"), func() { g.refresh(true) }).Tooltip(g.T("hostThemeRefreshTooltip")).Disabled(g.busy).Style(s.Size(30))
+		kit.IconButtonSized("refresh-cw", g.T("commonRefresh"), 14, func() { g.refresh(true) }).Tooltip(g.T("hostThemeRefreshTooltip")).Disabled(g.busy).Style(s.Size(30))
 	})
 	kit.IconButton("ellipsis", g.T("hostThemeMoreActions"), nil).Menu(g.tools).Disabled(g.busy).Style(s.Size(30))
 	primary("plus", g.T("hostThemeCreateBtn"), g.create).Disabled(g.busy).Style(s.Height(30), s.Padding(0, 12))

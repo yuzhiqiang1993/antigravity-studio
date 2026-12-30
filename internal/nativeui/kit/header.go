@@ -45,8 +45,13 @@ var feedback = ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 *
 
 // MyGo 颜色过渡只读节点自身 TextColor，未显式设基色时会从透明起步闪烁。
 func IconButton(name, label string, click func()) ui.Element {
+	return IconButtonSized(name, label, 16, click)
+}
+
+// IconButtonSized 创建指定图标尺寸的紧凑图标按钮，避免小按钮仍使用 16px 图标导致拥挤。
+func IconButtonSized(name, label string, iconSize int, click func()) ui.Element {
 	return ui.ButtonBase().Label(label).Tooltip(label).OnClick(click).Style(s.Width(32), s.Height(32), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.TextColor(s.Palette.Text), feedback,
-		s.Hover(s.Background(s.Palette.Accent.Alpha(.10)), s.TextColor(s.Palette.Accent)), s.Pressed(s.Scale(.95))).Children(func() { Icon(name, 16) })
+		s.Hover(s.Background(s.Palette.Accent.Alpha(.10)), s.TextColor(s.Palette.Accent)), s.Pressed(s.Scale(.95))).Children(func() { Icon(name, iconSize) })
 }
 
 func (p *Page) Header(titleKey string, left, right func()) {

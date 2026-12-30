@@ -113,7 +113,7 @@ func (c *controller) previewHeader(dirty, busy, loading func() bool, verify, rel
 				ui.Text(label)
 			})
 		})
-		kit.IconButton("refresh-cw", c.T("commonRefresh"), reload).Style(demoIcon).Disabled(busy)
+		kit.IconButtonSized("refresh-cw", c.T("commonRefresh"), 12, reload).Style(demoIcon).Disabled(busy)
 	})
 }
 

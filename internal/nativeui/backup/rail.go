@@ -166,7 +166,7 @@ func (w *workspace) railHeading(key string, edit func()) {
 	ui.Row().Style(s.Gap(6)).Children(func() {
 		ui.Text(w.T(key)).Style(sectionTitle, cell(1))
 		// 保留原生页的手动刷新，避免占用顶栏主操作的位置。
-		kit.IconButton("refresh-cw", w.T("commonRefresh"), w.refresh).Style(s.Width(22), s.Height(22), s.MarginY(-3), noMotion).Disabled(func() bool { return w.busy() || w.loading.Get() })
+		kit.IconButtonSized("refresh-cw", w.T("commonRefresh"), 12, w.refresh).Style(s.Width(22), s.Height(22), s.MarginY(-3), noMotion).Disabled(func() bool { return w.busy() || w.loading.Get() })
 		if edit != nil {
 			textButton(w.T("backupEditTarget"), edit).Disabled(w.blocked)
 		}

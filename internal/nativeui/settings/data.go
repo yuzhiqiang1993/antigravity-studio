@@ -81,7 +81,7 @@ func (e *editor) retentionControls(current int) {
 		for i := range days {
 			control.Choice(i).Disabled(e.locked).Style(s.FontSize(12), s.MinHeight(24), s.Height(24), s.Padding(0, 10))
 		}
-		kit.IconButton("refresh-cw", e.T("commonReload"), e.loadSize).Style(outline, s.Size(28), s.Padding(0))
+		kit.IconButtonSized("refresh-cw", e.T("commonReload"), 14, e.loadSize).Style(outline, s.Size(28), s.Padding(0))
 	})
 }
 

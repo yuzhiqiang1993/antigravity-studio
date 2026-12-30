@@ -239,7 +239,7 @@ func (e *editor) toolbar() {
 			ui.Row().Style(s.MarginLeft(s.AutoMargin), s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
 				e.dirtyHint()
 				button("sparkles", e.T("settingsAiViewBtn"), softAccent, func() { e.aiBlueprintOpen.Set(true) }).Style(s.Height(30), s.Padding(0, 11))
-				kit.IconButton("refresh-cw", e.T("commonReload"), e.refresh).Style(s.Size(30))
+				kit.IconButtonSized("refresh-cw", e.T("commonReload"), 15, e.refresh).Style(s.Size(30))
 			})
 		})
 	}, nil)
