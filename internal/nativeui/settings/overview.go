@@ -24,7 +24,8 @@ func (e *editor) presetStrip() {
 			return
 		}
 		picked := e.previewPreset.Get()
-		e.gridCols(10, 620, 860, 0, func() {
+		// 固定 3 张快捷场景卡：常规与最小桌面宽度下保持单行 3 列，避免退化成 2+1 浪费垂直空间。
+		e.gridCols(10, 0, 580, 0, func() {
 			for _, p := range presets {
 				e.presetCard(p, p.active(c), picked == p.id)
 			}
@@ -57,8 +58,8 @@ func (e *editor) presetCard(p settingPreset, active, previewing bool) {
 			e.previewPreset.Set(p.id)
 		}
 	}).Style(
-		s.Width(s.Fill), s.MinWidth(0), s.Direction(s.Vertical), s.Align(s.Stretch),
-		s.Padding(13, 15), s.Gap(5), s.Radius(14), s.BorderWidth(1), s.Cursor(s.CursorPointer), cardShadow,
+		s.Width(s.Fill), s.MinWidth(0), s.Direction(s.Vertical), s.Align(s.Stretch), s.Justify(s.Start),
+		s.Padding(11, 14), s.Gap(4), s.Radius(14), s.BorderWidth(1), s.Cursor(s.CursorPointer), cardShadow,
 		s.Dynamic(func() s.Attr {
 			c := kit.Colors()
 			if active {
@@ -71,10 +72,10 @@ func (e *editor) presetCard(p settingPreset, active, previewing bool) {
 		}), tileMotion,
 	).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
-			ui.Text(name).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.SingleLine(true))
+			ui.Text(name).Style(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.FontWeight(s.Semibold), s.SingleLine(true)).TooltipTruncated()
 			ui.Text(tag).Style(s.FontSize(11.5), s.FontWeight(s.Medium), s.Opacity(.82), s.NoShrink(true))
 		})
-		ui.Text(e.T(p.descKey)).Style(caption, s.FontSize(12), s.MaxLines(2))
+		ui.Text(e.T(p.descKey)).Style(caption, s.Width(s.Fill), s.FontSize(12), s.MaxLines(2)).TooltipTruncated()
 	})
 }
 

@@ -191,17 +191,12 @@ func TestTrayDisplayAndNetworkTabLifecycle(t *testing.T) {
 		e = newEditor(kit.NewPage(nil, nil, "zh-CN", false, nil))
 		e.network = func() { network = e.Child(); ui.Text(network.T("settingsNetwork")) }
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12)).Children(e.content)
-	}, 1108, 760)
+	}, 1068, 760)
 	defer tt.Close()
 	cfg := model.AppConfig{ConfigRevision: 1, TrayConfig: model.TrayTitleConfig{ShowTPS: true, Style: model.TrayTitleStyleLabeled}}
 	e.accept(cfg)
 	e.tab.Set(generalTab)
 	tt.Advance(time.Second)
-	for _, key := range []string{"settingsTrayActiveSessions", "settingsTrayAvgDuration", "settingsTrayTps", "settingsTrayLatestModel"} {
-		if !tt.HasText(e.T(key)) {
-			t.Fatalf("状态栏指标卡片未渲染可见标题 %s", key)
-		}
-	}
 	optionInfo := func(role ui.AccessRole, key string) ui.AccessInfo {
 		t.Helper()
 		v, ok := tt.AccessByRole(role, e.T(key))
@@ -209,6 +204,17 @@ func TestTrayDisplayAndNetworkTabLifecycle(t *testing.T) {
 			t.Fatalf("缺少选项 %s", key)
 		}
 		return v
+	}
+	var prevMetric ui.AccessInfo
+	for i, key := range []string{"settingsTrayActiveSessions", "settingsTrayAvgDuration", "settingsTrayTps", "settingsTrayLatestModel"} {
+		if !tt.HasText(e.T(key)) {
+			t.Fatalf("状态栏指标卡片未渲染可见标题 %s", key)
+		}
+		cur := optionInfo(ui.RoleCheckBox, key)
+		if i > 0 && (cur.Bounds.Y != prevMetric.Bounds.Y || cur.Bounds.H != prevMetric.Bounds.H || cur.Bounds.X <= prevMetric.Bounds.X) {
+			t.Fatalf("状态栏指标卡未单行等高排列: prev=%+v cur=%+v", prevMetric.Bounds, cur.Bounds)
+		}
+		prevMetric = cur
 	}
 	before := optionInfo(ui.RoleRadio, "settingsTrayOnlyIcon")
 	if err := tt.Click(before.Name); err != nil {
@@ -384,10 +390,24 @@ func TestOverviewAndSearchLocateSpotlight(t *testing.T) {
 	tt := ui.NewTester(func() {
 		e = newEditor(kit.NewPage(nil, nil, "zh-CN", false, nil))
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12)).Children(e.content)
-	}, 1180, 740)
+	}, 1068, 740)
 	defer tt.Close()
 	e.accept(model.AppConfig{ConfigRevision: 1, Language: "zh-CN", ActivityPersistenceEnabled: true})
 	tt.Frame()
+	tt.Frame()
+
+	// 0. 最小桌面宽度（1360px -> 工作区 1068px）下，3 张快速场景卡须排在同一行且等高，不退化成 2+1。
+	var prev ui.AccessInfo
+	for i, p := range presets {
+		cur, ok := tt.AccessByRole(ui.RoleButton, e.T(p.nameKey))
+		if !ok {
+			t.Fatalf("缺少快捷场景按钮 %s", p.id)
+		}
+		if i > 0 && (cur.Bounds.Y != prev.Bounds.Y || cur.Bounds.H != prev.Bounds.H || cur.Bounds.X <= prev.Bounds.X) {
+			t.Fatalf("快捷场景卡未单行等高排列: prev=%+v cur=%+v", prev.Bounds, cur.Bounds)
+		}
+		prev = cur
+	}
 
 	// 1. 从总览点击具体项「界面语言」应跳转到常规偏好并写入对应高亮锚点。
 	if err := tt.Click(e.T("settingsLanguage")); err != nil {

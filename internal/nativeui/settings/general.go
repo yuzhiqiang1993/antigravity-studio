@@ -249,7 +249,8 @@ func (e *editor) traySettings() {
 		})
 	bar.Style(s.AlignSelf(s.Start))
 	bar.Choice(0).Tooltip(e.T("settingsTrayOnlyIconDesc"))
-	e.grid(10, 560, 880, func() {
+	// 固定 4 项状态栏指标：常规与最小桌面宽度下保持单行 4 列，避免退化成 2×2 多占一行高度。
+	e.grid(8, 460, 680, func() {
 		for _, metric := range []struct {
 			icon, key string
 			get       func(*model.AppConfig) *bool
@@ -260,11 +261,25 @@ func (e *editor) traySettings() {
 			{"sparkles", "settingsTrayLatestModel", func(c *model.AppConfig) *bool { return &c.TrayConfig.ShowLatestModel }},
 		} {
 			value := follow(func() bool { return *metric.get(e.preview()) })
-			kit.CheckTile(value, metric.icon, e.T(metric.key), e.T(metric.key+"Desc")).
+			trayMetricTile(value, metric.icon, e.T(metric.key), e.T(metric.key+"Desc")).
 				Disabled(func() bool { return iconOnly() || e.locked() }).OnChange(func() {
 				e.submit(field(e.preview(), metric.get, value.Peek()))
 			})
 		}
+	})
+}
+
+func trayMetricTile(value *ui.Signal[bool], icon, title, detail string) ui.Element {
+	return kit.CheckCard(value, title).Style(
+		s.Width(s.Fill), s.Direction(s.Vertical), s.Align(s.Stretch), s.Justify(s.Start),
+		s.Padding(10, 12), s.Gap(5),
+	).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+			kit.Icon(icon, 14).Style(s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+			ui.Text(title).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12.5), s.FontWeight(s.Semibold), s.SingleLine(true)).TooltipTruncated()
+			kit.CheckMark(value.Get)
+		})
+		ui.Text(detail).Style(s.Width(s.Fill), s.FontSize(11.5), s.LineHeight(1.38), s.TextColor(s.Palette.TextMuted), s.MaxLines(2)).TooltipTruncated()
 	})
 }
 
