@@ -59,6 +59,12 @@ type QuotaPairedUsage struct {
 	WeeklyDelta       float64 `json:"weekly_delta"`
 	FiveHourRemaining float64 `json:"five_hour_remaining"`
 	WeeklyRemaining   float64 `json:"weekly_remaining"`
+	// 同一 5h/周窗口周期内的首尾起点快照，用于冲抵上游并发预扣退还导致的微回升误差。
+	SpanStartFiveHour float64 `json:"span_start_five_hour,omitempty"`
+	SpanStartWeekly   float64 `json:"span_start_weekly,omitempty"`
+	SpanBaseFiveHour  float64 `json:"span_base_five_hour,omitempty"`
+	SpanBaseWeekly    float64 `json:"span_base_weekly,omitempty"`
+	SpanActive        bool    `json:"span_active,omitempty"`
 	FiveHourResetSec  int64   `json:"five_hour_reset_sec,omitempty"`
 	WeeklyResetSec    int64   `json:"weekly_reset_sec"`
 	WeeklyBucketID    string  `json:"weekly_bucket_id"`

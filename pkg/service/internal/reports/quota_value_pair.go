@@ -1,15 +1,11 @@
 package reports
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"math"
-	"slices"
-	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
@@ -17,6 +13,14 @@ const (
 	pairPreciseMinWeeklyDelta    = 0.01
 	pairLargeFiveHourDelta       = 0.20
 	pairLargeRatioMinWeeklyDelta = 0.005
+)
+
+type pairSpanStatus uint8
+
+const (
+	pairSpanUpdate pairSpanStatus = iota
+	pairSpanHold
+	pairSpanReanchor
 )
 
 func normalizeEpochMS(ts int64) int64 {
@@ -77,38 +81,50 @@ func pairAnchorContext(rec *quotaledger.QuotaCapacityWindowRecord) (fiveReset, a
 	return 0, rec.LastFullTS
 }
 
-func pairStepDelta(
+func pairSameSpan(
 	rec *quotaledger.QuotaCapacityWindowRecord,
-	fiveFrac float64,
 	fiveReset int64,
 	week *quotaTrackSnapshot,
 	atMS int64,
-) (fiveDelta, weekDelta float64, holdAnchor, precise bool) {
+) bool {
 	p := rec.PairedUsage
 	if p.WeeklyBucketID == "" || week == nil || p.WeeklyBucketID != week.BucketID {
-		return 0, 0, false, false
+		return false
 	}
 	prevFiveReset, prevAnchorTS := pairAnchorContext(rec)
 	if prevAnchorTS > 0 && atMS < prevAnchorTS {
-		return 0, 0, false, false
+		return false
 	}
-	if !sameQuotaFiveHour(prevFiveReset, fiveReset, prevAnchorTS, atMS, p.FiveHourRemaining) ||
-		!sameQuotaWeek(p.WeeklyResetSec, week.ResetEpochSec, prevAnchorTS, atMS, p.WeeklyRemaining) {
-		return 0, 0, false, false
+	return sameQuotaFiveHour(prevFiveReset, fiveReset, prevAnchorTS, atMS, p.FiveHourRemaining) &&
+		sameQuotaWeek(p.WeeklyResetSec, week.ResetEpochSec, prevAnchorTS, atMS, p.WeeklyRemaining)
+}
+
+func pairSpanTotals(
+	p quotaledger.QuotaPairedUsage,
+	fiveFrac, weekFrac float64,
+) (totalFive, totalWeek float64, status pairSpanStatus, precise bool) {
+	startFive, startWeek := p.FiveHourRemaining, p.WeeklyRemaining
+	baseFive, baseWeek := p.FiveHourDelta, p.WeeklyDelta
+	if p.SpanActive {
+		startFive, startWeek = p.SpanStartFiveHour, p.SpanStartWeekly
+		baseFive, baseWeek = p.SpanBaseFiveHour, p.SpanBaseWeekly
 	}
-	fiveDelta = quotaDelta(p.FiveHourRemaining, fiveFrac)
-	weekDelta = quotaDelta(p.WeeklyRemaining, week.RemainingFraction)
-	if fiveDelta > 0 && weekDelta == 0 {
-		return 0, 0, true, false // 周额度可能晚一次刷新才变化，保留共同起点。
+	dh := quotaDelta(startFive, fiveFrac)
+	dw := quotaDelta(startWeek, weekFrac)
+	if dh > 0 && dw > 0 {
+		precise = p.PreciseWeekly || isHighPrecisionFraction(startWeek) || isHighPrecisionFraction(weekFrac)
+		return quotaDelta(baseFive+dh, 0), quotaDelta(baseWeek+dw, 0), pairSpanUpdate, precise
 	}
-	if fiveDelta > 0 && weekDelta > 0 {
-		precise = isHighPrecisionFraction(p.WeeklyRemaining) || isHighPrecisionFraction(week.RemainingFraction)
-		return fiveDelta, weekDelta, false, precise
+	if dh > 0 && dw == 0 {
+		// 周额度可能晚一次刷新才变化，保留当前段起点等待下次配对。
+		return baseFive, baseWeek, pairSpanHold, p.PreciseWeekly
 	}
-	return 0, 0, false, false
+	// 5h 未扣减或上游预扣退还导致余量高于段起点时，重锚到最新余量避免永久偏差。
+	return baseFive, baseWeek, pairSpanReanchor, p.PreciseWeekly
 }
 
 // 5 小时窗口保留自己的周额度起点。同期双窗口扣减只依赖上游快照，不依赖本机调用日志是否完整。
+// 同一 (5h, 周) 重置周期内始终按首尾净差计算，自动冲抵上游并发预扣退还带来的微回升误差。
 func updateQuotaPair(rec *quotaledger.QuotaCapacityWindowRecord, snap *model.AccountQuotaSnapshot, atMS int64) {
 	if rec == nil || rec.Window != model.QuotaWindowFiveHour || rec.IsSpecialSubBucket {
 		return
@@ -118,47 +134,71 @@ func updateQuotaPair(rec *quotaledger.QuotaCapacityWindowRecord, snap *model.Acc
 	if week == nil || (week.ResetEpochSec > 0 && week.ResetEpochSec <= atMS/1000) ||
 		(rec.ResetEpochSec > 0 && rec.ResetEpochSec <= atMS/1000) {
 		p.WeeklyBucketID = ""
+		p.SpanActive = false
 		return
 	}
-	fiveDelta, weekDelta, holdAnchor, precise := pairStepDelta(rec, rec.LatestFraction, rec.ResetEpochSec, week, atMS)
-	if holdAnchor {
+	if pairSameSpan(rec, rec.ResetEpochSec, week, atMS) {
+		if !p.SpanActive {
+			p.SpanStartFiveHour, p.SpanStartWeekly = p.FiveHourRemaining, p.WeeklyRemaining
+			p.SpanBaseFiveHour, p.SpanBaseWeekly = p.FiveHourDelta, p.WeeklyDelta
+			p.SpanActive = true
+		}
+		totalFive, totalWeek, status, precise := pairSpanTotals(*p, rec.LatestFraction, week.RemainingFraction)
+		switch status {
+		case pairSpanHold:
+			return
+		case pairSpanReanchor:
+			p.SpanStartFiveHour, p.SpanStartWeekly = rec.LatestFraction, week.RemainingFraction
+			p.FiveHourDelta, p.WeeklyDelta = p.SpanBaseFiveHour, p.SpanBaseWeekly
+		case pairSpanUpdate:
+			p.FiveHourDelta, p.WeeklyDelta = totalFive, totalWeek
+			p.PreciseWeekly = precise
+		}
+		p.FiveHourRemaining, p.WeeklyRemaining = rec.LatestFraction, week.RemainingFraction
+		p.FiveHourResetSec, p.WeeklyResetSec = rec.ResetEpochSec, week.ResetEpochSec
+		p.WeeklyBucketID, p.AnchorTS = week.BucketID, atMS
 		return
 	}
-	if fiveDelta > 0 && weekDelta > 0 {
-		p.PreciseWeekly = p.PreciseWeekly || precise
-		p.FiveHourDelta = quotaDelta(p.FiveHourDelta+fiveDelta, 0)
-		p.WeeklyDelta = quotaDelta(p.WeeklyDelta+weekDelta, 0)
-	}
+	p.SpanStartFiveHour, p.SpanStartWeekly = rec.LatestFraction, week.RemainingFraction
+	p.SpanBaseFiveHour, p.SpanBaseWeekly = p.FiveHourDelta, p.WeeklyDelta
+	p.SpanActive = true
 	p.FiveHourRemaining, p.WeeklyRemaining = rec.LatestFraction, week.RemainingFraction
 	p.FiveHourResetSec, p.WeeklyResetSec = rec.ResetEpochSec, week.ResetEpochSec
 	p.WeeklyBucketID, p.AnchorTS = week.BucketID, atMS
 }
 
-// 兼容升级前遗留或在途未落盘的活跃窗口，只读补齐锚点到当前最新快照的同期扣减。
-func liveUnsettledPairDelta(rec *quotaledger.QuotaCapacityWindowRecord, snap *model.AccountQuotaSnapshot) (float64, float64, bool) {
+// 兼容升级前遗留或在途未落盘的活跃窗口，只读计算锚点到当前最新快照的净同期扣减。
+func liveResolvedPairUsage(rec *quotaledger.QuotaCapacityWindowRecord, snap *model.AccountQuotaSnapshot) (float64, float64, bool) {
 	if rec == nil || snap == nil || snap.IsError || snap.IsForbidden ||
 		rec.Window != model.QuotaWindowFiveHour || rec.IsSpecialSubBucket {
-		return 0, 0, false
+		return rec.PairedUsage.FiveHourDelta, rec.PairedUsage.WeeklyDelta, rec.PairedUsage.PreciseWeekly
 	}
+	h, w, precise := rec.PairedUsage.FiveHourDelta, rec.PairedUsage.WeeklyDelta, rec.PairedUsage.PreciseWeekly
 	snapMS := normalizeEpochMS(snap.FetchedAt)
 	if snapMS <= 0 {
-		return 0, 0, false
+		return h, w, precise
 	}
 	five := findPrimaryTrack(snap, rec.Family, model.QuotaWindowFiveHour)
 	week := findPrimaryTrack(snap, rec.Family, model.QuotaWindowWeekly)
 	if five == nil || week == nil || five.BucketID != rec.BucketID {
-		return 0, 0, false
+		return h, w, precise
 	}
 	if (five.ResetEpochSec > 0 && five.ResetEpochSec <= snapMS/1000) ||
 		(week.ResetEpochSec > 0 && week.ResetEpochSec <= snapMS/1000) {
-		return 0, 0, false
+		return h, w, precise
 	}
 	_, anchorTS := pairAnchorContext(rec)
 	if anchorTS > 0 && snapMS <= anchorTS {
-		return 0, 0, false
+		return h, w, precise
 	}
-	h, w, _, precise := pairStepDelta(rec, five.RemainingFraction, five.ResetEpochSec, week, snapMS)
-	return h, w, precise
+	if !pairSameSpan(rec, five.ResetEpochSec, week, snapMS) {
+		return h, w, precise
+	}
+	totalFive, totalWeek, status, nextPrecise := pairSpanTotals(rec.PairedUsage, five.RemainingFraction, week.RemainingFraction)
+	if status != pairSpanUpdate {
+		return h, w, precise
+	}
+	return totalFive, totalWeek, nextPrecise
 }
 
 // 直接取 5 小时补算起点那条日志里的周余量，避免周回查从更早的请求开始。
@@ -208,9 +248,19 @@ func backfillKey(rec *quotaledger.QuotaCapacityWindowRecord) quotaBackfillKey {
 	return quotaBackfillKey{rec.AccountID, rec.Family, rec.CapturedPlanTier, rec.PaidTierID, p.StartMS, p.ObservedAtMS, p.ReqCount}
 }
 
-type pairedQuotaTotal struct {
+type pairedQuotaSample struct {
 	five, week float64
 	precise    bool
+}
+
+type pairedQuotaCluster struct {
+	family, tier string
+	fiveReset    int64
+	weekReset    int64
+	sharedPool   bool
+	accountID    string
+	five, week   float64
+	precise      bool
 }
 
 func meetsWeeklyRatioThreshold(five, week float64, precise bool) bool {
@@ -238,11 +288,52 @@ func (s *QuotaValueService) populateWeeklyQuotaRatios(
 func applyWeeklyQuotaRatios(families []model.QuotaValueFamilyReport, ledger quotaledger.QuotaCapacityLedgerFile,
 	pending map[string]*quotaledger.QuotaCapacityWindowRecord, accounts map[string]accountTierSnapshot, nowMS int64,
 ) {
-	type pairEntry struct {
-		rec    *quotaledger.QuotaCapacityWindowRecord
-		active bool
+	fiveHours, weeks := collectLedgerPairEntries(ledger, pending, nowMS)
+	sharedAccounts := detectSharedPoolAccountsFromIndex(accounts)
+	var clusters []pairedQuotaCluster
+	for _, entry := range fiveHours {
+		rec := entry.rec
+		h, w, precise := rec.PairedUsage.FiveHourDelta, rec.PairedUsage.WeeklyDelta, rec.PairedUsage.PreciseWeekly
+		if entry.active {
+			h, w, precise = liveResolvedPairUsage(rec, accounts[rec.AccountID].Snapshot)
+		}
+		precise = precise || isHighPrecisionFraction(w)
+		if validLocalBackfill(rec) {
+			delta := rec.LocalBackfill.WeeklyDelta
+			if delta == 0 {
+				delta = weeks[backfillKey(rec)]
+			}
+			if delta > 0 {
+				h = quotaDelta(h+rec.LocalBackfill.DeltaFraction, 0)
+				w = quotaDelta(w+delta, 0)
+				precise = precise || isHighPrecisionFraction(delta)
+			}
+		}
+		if h <= 0 || h > 1 || w <= 0 || w > 1 {
+			continue
+		}
+		cand := pairedQuotaCluster{
+			family: rec.Family, tier: resolveHistoricalSamplePlanTier(*rec, accounts),
+			fiveReset: rec.ResetEpochSec, weekReset: rec.PairedUsage.WeeklyResetSec,
+			sharedPool: hasSharedQuotaPoolReason(rec.DirtyReasons) || sharedAccounts[accountFamilyKey(rec.AccountID, rec.Family)],
+			accountID:  rec.AccountID, five: h, week: w, precise: precise,
+		}
+		clusters = mergeSharedPoolPairCluster(clusters, cand)
 	}
-	var fiveHours []pairEntry
+	assignWeeklyRatioClusters(families, clusters, false)
+}
+
+type ledgerPairEntry struct {
+	rec    *quotaledger.QuotaCapacityWindowRecord
+	active bool
+}
+
+func collectLedgerPairEntries(
+	ledger quotaledger.QuotaCapacityLedgerFile,
+	pending map[string]*quotaledger.QuotaCapacityWindowRecord,
+	nowMS int64,
+) ([]ledgerPairEntry, map[quotaBackfillKey]float64) {
+	var fiveHours []ledgerPairEntry
 	weeks := make(map[quotaBackfillKey]float64)
 	collect := func(rec *quotaledger.QuotaCapacityWindowRecord, active bool) {
 		if rec == nil || rec.IsSpecialSubBucket || rec.AccountID == "" {
@@ -254,7 +345,7 @@ func applyWeeklyQuotaRatios(families []model.QuotaValueFamilyReport, ledger quot
 		}
 		switch rec.Window {
 		case model.QuotaWindowFiveHour:
-			fiveHours = append(fiveHours, pairEntry{rec: rec, active: active})
+			fiveHours = append(fiveHours, ledgerPairEntry{rec: rec, active: active})
 		case model.QuotaWindowWeekly:
 			if validLocalBackfill(rec) {
 				weeks[backfillKey(rec)] = rec.LocalBackfill.DeltaFraction
@@ -272,216 +363,95 @@ func applyWeeklyQuotaRatios(families []model.QuotaValueFamilyReport, ledger quot
 	for _, rec := range pending {
 		collect(rec, true)
 	}
-
-	// 按实际消耗加权合并同期扣减，最终在 (模型池, 套餐档位) 汇总后再判断门槛。
-	totals := make(map[string]pairedQuotaTotal)
-	for _, entry := range fiveHours {
-		rec := entry.rec
-		h, w := rec.PairedUsage.FiveHourDelta, rec.PairedUsage.WeeklyDelta
-		precise := rec.PairedUsage.PreciseWeekly || isHighPrecisionFraction(w)
-		if entry.active {
-			if lh, lw, lp := liveUnsettledPairDelta(rec, accounts[rec.AccountID].Snapshot); lh > 0 && lw > 0 {
-				h = quotaDelta(h+lh, 0)
-				w = quotaDelta(w+lw, 0)
-				precise = precise || lp
-			}
-		}
-		if validLocalBackfill(rec) {
-			delta := rec.LocalBackfill.WeeklyDelta
-			if delta == 0 {
-				delta = weeks[backfillKey(rec)]
-			}
-			if delta > 0 {
-				h = quotaDelta(h+rec.LocalBackfill.DeltaFraction, 0)
-				w = quotaDelta(w+delta, 0)
-				precise = precise || isHighPrecisionFraction(delta)
-			}
-		}
-		if h <= 0 || h > 1 || w <= 0 || w > 1 {
-			continue
-		}
-		key := tierFamilyKey(rec.Family, resolveHistoricalSamplePlanTier(*rec, accounts))
-		total := totals[key]
-		totals[key] = pairedQuotaTotal{five: total.five + h, week: total.week + w, precise: total.precise || precise}
-	}
-	for _, family := range families {
-		for i := range family.Tiers {
-			tier := &family.Tiers[i]
-			total := totals[tierFamilyKey(family.Family, tier.TierKey)]
-			if tier.FiveHourSupported && meetsWeeklyRatioThreshold(total.five, total.week, total.precise) {
-				tier.FiveHourUnitsPerWeek = total.five / total.week
-			}
-		}
-	}
+	return fiveHours, weeks
 }
 
-type logPairGroupKey struct {
-	account, family, tier string
-}
-
-type logPairPoint struct {
-	snapMS int64
-	h, w   float64
-	hReset int64
-	wReset int64
-}
-
-func (s *QuotaValueService) applyLogWeeklyQuotaRatios(
-	ctx context.Context,
-	families []model.QuotaValueFamilyReport,
-	accounts map[string]accountTierSnapshot,
-	nowMS int64,
-) {
-	if s.Activity == nil {
-		return
-	}
-	needed := make(map[string]bool)
-	for _, family := range families {
-		for _, tier := range family.Tiers {
-			if tier.FiveHourSupported && tier.AccountCount > 0 && tier.FiveHourUnitsPerWeek == 0 {
-				needed[tierFamilyKey(family.Family, tier.TierKey)] = true
-			}
-		}
-	}
-	if len(needed) == 0 {
-		return
-	}
-	minTSMS := max(int64(0), nowMS-int64(localSampleMaxAgeDays)*24*60*60*1000)
-	rows, err := s.Activity.QueryOfficialPairedQuotaLogs(ctx, minTSMS, nowMS)
-	if err != nil || len(rows) == 0 {
-		return
-	}
-	groups := collectLogPairGroups(rows, accounts, needed, minTSMS, nowMS)
-	appendLiveSnapshotsToLogPairs(groups, accounts, needed, minTSMS, nowMS)
-
-	totals := make(map[string]pairedQuotaTotal)
-	for gk, pts := range groups {
-		h, w, precise := accumulateLogPairPoints(pts)
-		if h <= 0 || w <= 0 {
-			continue
-		}
-		key := tierFamilyKey(gk.family, gk.tier)
-		total := totals[key]
-		totals[key] = pairedQuotaTotal{five: total.five + h, week: total.week + w, precise: total.precise || precise}
-	}
-	for _, family := range families {
-		for i := range family.Tiers {
-			tier := &family.Tiers[i]
-			if !tier.FiveHourSupported || tier.FiveHourUnitsPerWeek > 0 {
+func mergeSharedPoolPairCluster(clusters []pairedQuotaCluster, cand pairedQuotaCluster) []pairedQuotaCluster {
+	if cand.fiveReset > 0 && cand.weekReset > 0 {
+		for i := range clusters {
+			if !sameSharedPoolPairCycle(clusters[i], cand) {
 				continue
 			}
-			total := totals[tierFamilyKey(family.Family, tier.TierKey)]
-			if meetsWeeklyRatioThreshold(total.five, total.week, total.precise) {
-				tier.FiveHourUnitsPerWeek = total.five / total.week
+			if cand.five > clusters[i].five {
+				clusters[i] = cand
+			}
+			return clusters
+		}
+	}
+	return append(clusters, cand)
+}
+
+func assignWeeklyRatioClusters(families []model.QuotaValueFamilyReport, clusters []pairedQuotaCluster, onlyMissing bool) {
+	byKey := make(map[string][]pairedQuotaSample)
+	for _, cl := range clusters {
+		key := tierFamilyKey(cl.family, cl.tier)
+		byKey[key] = append(byKey[key], pairedQuotaSample{five: cl.five, week: cl.week, precise: cl.precise})
+	}
+	for _, family := range families {
+		for i := range family.Tiers {
+			tier := &family.Tiers[i]
+			if !tier.FiveHourSupported || (onlyMissing && tier.FiveHourUnitsPerWeek > 0) {
+				continue
+			}
+			if ratio := aggregateWeeklyRatioSamples(byKey[tierFamilyKey(family.Family, tier.TierKey)]); ratio > 0 {
+				tier.FiveHourUnitsPerWeek = ratio
 			}
 		}
 	}
 }
 
-func collectLogPairGroups(
-	rows []store.OfficialPairedQuotaRow,
-	accounts map[string]accountTierSnapshot,
-	needed map[string]bool,
-	minTSMS, nowMS int64,
-) map[logPairGroupKey][]logPairPoint {
-	groups := make(map[logPairGroupKey][]logPairPoint)
-	for _, row := range rows {
-		var meta quotaLogMetadata
-		if json.Unmarshal([]byte(row.ExtraMetadataJSON), &meta) != nil {
-			continue
-		}
-		if (meta.Family != "gemini" && meta.Family != "claude") ||
-			meta.FiveHourRemaining == nil || meta.WeeklyRemaining == nil {
-			continue
-		}
-		h, w := *meta.FiveHourRemaining, *meta.WeeklyRemaining
-		snapMS := meta.SnapshotSec * 1000
-		if h < 0 || h > 1 || w < 0 || w > 1 || meta.SnapshotSec <= 0 || snapMS < minTSMS || snapMS > nowMS ||
-			meta.FiveHourReset <= meta.SnapshotSec || meta.WeeklyReset <= meta.SnapshotSec ||
-			snapMS < meta.FiveHourReset*1000-fiveHourWindowMS || snapMS < meta.WeeklyReset*1000-weeklyWindowMS {
-			continue
-		}
-		tier := meta.PlanTier
-		if info, ok := accounts[row.AccountID]; ok {
-			if tier == "" || (model.IsUltraPlanTier(tier) && info.BaseTier == model.TierUltra) {
-				tier = info.PlanTier
-			}
-		}
-		if !needed[tierFamilyKey(meta.Family, tier)] {
-			continue
-		}
-		accKey := strings.TrimSpace(row.AccountID)
-		if accKey == "" {
-			if email := strings.TrimSpace(row.HostEmail); email != "" {
-				accKey = "email:" + email
-			}
-		}
-		if accKey == "" {
-			continue
-		}
-		gk := logPairGroupKey{account: accKey, family: meta.Family, tier: tier}
-		groups[gk] = append(groups[gk], logPairPoint{snapMS: snapMS, h: h, w: w, hReset: meta.FiveHourReset, wReset: meta.WeeklyReset})
+func detectSharedPoolAccountsFromIndex(accounts map[string]accountTierSnapshot) map[string]bool {
+	if len(accounts) < 2 {
+		return nil
 	}
-	return groups
-}
-
-func appendLiveSnapshotsToLogPairs(
-	groups map[logPairGroupKey][]logPairPoint,
-	accounts map[string]accountTierSnapshot,
-	needed map[string]bool,
-	minTSMS, nowMS int64,
-) {
+	quotas := make(map[string]model.AccountQuotaSnapshot, len(accounts))
 	for id, info := range accounts {
-		snap := info.Snapshot
-		if snap == nil || snap.IsError || snap.IsForbidden {
-			continue
-		}
-		snapMS := normalizeEpochMS(snap.FetchedAt)
-		if snapMS < minTSMS || snapMS > nowMS {
-			continue
-		}
-		for _, family := range []string{"gemini", "claude"} {
-			if !needed[tierFamilyKey(family, info.PlanTier)] {
-				continue
-			}
-			five := findPrimaryTrack(snap, family, model.QuotaWindowFiveHour)
-			week := findPrimaryTrack(snap, family, model.QuotaWindowWeekly)
-			if five == nil || week == nil || five.ResetEpochSec <= snapMS/1000 || week.ResetEpochSec <= snapMS/1000 {
-				continue
-			}
-			gk := logPairGroupKey{account: id, family: family, tier: info.PlanTier}
-			groups[gk] = append(groups[gk], logPairPoint{
-				snapMS: snapMS, h: five.RemainingFraction, w: week.RemainingFraction,
-				hReset: five.ResetEpochSec, wReset: week.ResetEpochSec,
-			})
+		if info.Snapshot != nil {
+			quotas[id] = *info.Snapshot
 		}
 	}
+	return detectSharedPoolAccountsFromQuotas(quotas)
 }
 
-func accumulateLogPairPoints(pts []logPairPoint) (fiveTotal, weekTotal float64, precise bool) {
-	if len(pts) < 2 {
-		return 0, 0, false
+func sameSharedPoolPairCycle(a, b pairedQuotaCluster) bool {
+	if a.family != b.family || a.tier != b.tier || a.accountID == b.accountID {
+		return false
 	}
-	slices.SortFunc(pts, func(a, b logPairPoint) int { return cmp.Compare(a.snapMS, b.snapMS) })
-	anchor := pts[0]
-	for _, pt := range pts[1:] {
-		if pt.snapMS == anchor.snapMS {
-			continue
-		}
-		if sameQuotaFiveHour(anchor.hReset, pt.hReset, anchor.snapMS, pt.snapMS, anchor.h) &&
-			sameQuotaWeek(anchor.wReset, pt.wReset, anchor.snapMS, pt.snapMS, anchor.w) {
-			dh := quotaDelta(anchor.h, pt.h)
-			dw := quotaDelta(anchor.w, pt.w)
-			if dh > 0 && dw == 0 {
-				continue
-			}
-			if dh > 0 && dw > 0 {
-				fiveTotal = quotaDelta(fiveTotal+dh, 0)
-				weekTotal = quotaDelta(weekTotal+dw, 0)
-				precise = precise || isHighPrecisionFraction(anchor.w) || isHighPrecisionFraction(pt.w)
-			}
-		}
-		anchor = pt
+	if !a.sharedPool && !b.sharedPool {
+		return false
 	}
-	return fiveTotal, weekTotal, precise
+	return absInt64(a.fiveReset-b.fiveReset) <= sharedPoolResetToleranceSec &&
+		absInt64(a.weekReset-b.weekReset) <= sharedPoolResetToleranceSec
+}
+
+func absInt64(v int64) int64 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// aggregateWeeklyRatioSamples 先核验总扣减是否达门槛，在有效周期数 >= 3 时取加权中位数抑制在途瞬时预扣抖动；
+// 周期数较少（< 3）时直接按总 5h 扣减除以总周扣减。
+func aggregateWeeklyRatioSamples(samples []pairedQuotaSample) float64 {
+	var sumFive, sumWeek float64
+	precise := false
+	for _, sp := range samples {
+		sumFive += sp.five
+		sumWeek += sp.week
+		precise = precise || sp.precise
+	}
+	if !meetsWeeklyRatioThreshold(sumFive, sumWeek, precise) {
+		return 0
+	}
+	ratios := make([]weightedValue, 0, len(samples))
+	for _, sp := range samples {
+		if sp.five >= 0.05 && sp.week > 0 {
+			ratios = append(ratios, weightedValue{Value: sp.five / sp.week, Weight: sp.five})
+		}
+	}
+	if len(ratios) >= 3 {
+		return weightedQuantile(ratios, 0.50)
+	}
+	return sumFive / sumWeek
 }

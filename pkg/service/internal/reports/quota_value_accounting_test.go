@@ -383,3 +383,83 @@ func TestQuotaRepricingAndModelShares(t *testing.T) {
 		}
 	}
 }
+
+func TestQuotaWeeklyUnitsNetSpanCancelsReboundsAndDedupesSharedPool(t *testing.T) {
+	t.Run("mid_window_weekly_refund_cancels_out_instead_of_double_counting", func(t *testing.T) {
+		f := newQuotaValueFixture(t)
+		const id, email = "rebound", "rebound@example.org"
+		saveTestAccount(t, f.accStore, id, email, model.TierPro, "")
+		fiveReset, weekReset := f.nowMS/1000+18000, f.nowMS/1000+86400*4
+		commit := func(five, week float64) {
+			t.Helper()
+			f.nowMS += 5000
+			snap := model.AccountQuotaSnapshot{AccountID: id, PaidTierID: "g1-pro-tier", FetchedAt: f.nowMS,
+				Groups: []model.QuotaGroup{{Family: "gemini", Buckets: []model.ModelQuotaInfo{
+					{ID: "gemini-5h", Window: "5h", RemainingFraction: five, ResetTimeEpochSeconds: &fiveReset},
+					{ID: "gemini-weekly", Window: "weekly", RemainingFraction: week, ResetTimeEpochSeconds: &weekReset},
+				}}},
+			}
+			if err := f.accStore.SaveQuotaSnapshot(id, snap); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.svc.ProcessAccountQuotaCommit(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		commit(1.00, 0.800)
+		// 5h 未动但周桶先落账上个周期尾款：重锚起点到 (1.00, 0.790)，不能算到本周期头上。
+		commit(1.00, 0.790)
+		// 并发期间上游多预扣周额度 0.0075（应耗 0.075，实际扣成 0.0825）。
+		commit(0.70, 0.7075)
+		// 请求结算退还预扣：周额度微升 0.0055，同时 5h 继续下降 0.02。
+		commit(0.68, 0.7130)
+		// 后续恢复平稳结算：净耗 5h=0.40、wk=0.10（精确 4.0 倍）。
+		commit(0.60, 0.690)
+
+		key := quotaTrackKey(id, "gemini", model.QuotaWindowFiveHour, "gemini-5h")
+		rec := f.svc.Ledger.Snapshot().ActiveWindows[key]
+		if math.Abs(rec.PairedUsage.FiveHourDelta-0.40) > 1e-9 || math.Abs(rec.PairedUsage.WeeklyDelta-0.10) > 1e-9 {
+			t.Fatalf("expected net span (0.40, 0.10), got (%v, %v)", rec.PairedUsage.FiveHourDelta, rec.PairedUsage.WeeklyDelta)
+		}
+		if got := f.quotaPro(t).FiveHourUnitsPerWeek; math.Abs(got-4.0) > 1e-6 {
+			t.Fatalf("expected exact 4.0 after rebound cancellation, got %v", got)
+		}
+	})
+
+	t.Run("shared_pool_dedup_and_weighted_median_resist_inflight_tail", func(t *testing.T) {
+		const now = int64(1798637000000)
+		r1, r2, r3, r4 := now/1000-72000, now/1000-54000, now/1000-36000, now/1000-18000
+		wReset := now/1000 + 86400*4
+		mkRec := func(acc string, reset, wr int64, h, w float64, shared bool) quotaledger.QuotaCapacityWindowRecord {
+			var reasons []string
+			if shared {
+				reasons = []string{dirtyReasonSharedQuotaPool}
+			}
+			return quotaledger.QuotaCapacityWindowRecord{
+				AccountID: acc, Family: "gemini", Window: "5h", BucketID: "gemini-5h",
+				CapturedPlanTier: model.PlanTierPro, ResetEpochSec: reset, LastCleanTS: now - 3600_000,
+				DirtyReasons: reasons,
+				PairedUsage: quotaledger.QuotaPairedUsage{
+					FiveHourDelta: h, WeeklyDelta: w, WeeklyResetSec: wr, PreciseWeekly: true,
+				},
+			}
+		}
+		// 同一共享池在 r4 周期被两个账号各记了一条带偏低预扣尾差的记录（3.5 倍）；去重后仅占 1 条，
+		// 与其余 3 条平稳 4.0 倍周期合并后，加权中位数应保持精确 4.0。
+		ledger := quotaledger.QuotaCapacityLedgerFile{
+			SealedWindows: []quotaledger.QuotaCapacityWindowRecord{
+				mkRec("solo-1", r1, wReset, 0.80, 0.20, false),
+				mkRec("solo-2", r2, wReset, 0.60, 0.15, false),
+				mkRec("solo-3", r3, wReset, 0.50, 0.125, false),
+				mkRec("shared-a", r4, wReset, 0.70, 0.20, true),
+				mkRec("shared-b", r4+1, wReset+1, 0.65, 0.185, true),
+			},
+		}
+		families := []model.QuotaValueFamilyReport{{Family: "gemini", Tiers: []model.QuotaTierValueEstimate{{TierKey: "PRO", FiveHourSupported: true}}}}
+		applyWeeklyQuotaRatios(families, ledger, nil, nil, now)
+		if got := families[0].Tiers[0].FiveHourUnitsPerWeek; math.Abs(got-4.0) > 1e-6 {
+			t.Fatalf("expected 4.0 after shared-pool dedup & weighted median, got %v", got)
+		}
+	})
+}
