@@ -67,13 +67,14 @@ func (v sprite) bitmap() (*ui.Bitmap, error) {
 	invalid := errors.New("composerPet")
 	data := octopus
 	if !v.builtin {
+		const maxBytes = 512 * 1024
 		prefix, payload, ok := strings.Cut(v.data, ",")
-		if !ok || (prefix != "data:image/png;base64" && prefix != "data:image/webp;base64") || len(payload) > 224*1024 {
+		if !ok || (prefix != "data:image/png;base64" && prefix != "data:image/webp;base64") || len(payload) > base64.StdEncoding.EncodedLen(maxBytes)+4 {
 			return nil, invalid
 		}
 		var err error
 		data, err = base64.StdEncoding.DecodeString(payload)
-		if err != nil || len(data) > 160*1024 {
+		if err != nil || len(data) > maxBytes {
 			return nil, invalid
 		}
 	}
