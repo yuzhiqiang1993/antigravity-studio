@@ -28,14 +28,14 @@ func NormalizeProxyPath(path string) string {
 		}
 	}
 
-	// 2. 剥离内部动态哈希 ^/v1internal/[hash]/(.*) -> /$1
+	// 2. 剥离内部动态哈希 ^/v1internal/[hash]/(.*) -> /$1；单段 REST 资源（如 /v1internal/cascadeNuxes）原样保留。
 	if rest, ok := strings.CutPrefix(normalized, "/v1internal/"); ok {
 		matches := v1InternalRegex.FindStringSubmatch(normalized)
 		if len(matches) == 2 {
 			normalized = "/" + matches[1]
 		} else if slashIdx := strings.Index(rest, "/"); slashIdx >= 0 {
 			normalized = rest[slashIdx:]
-		} else {
+		} else if rest == "" {
 			normalized = "/"
 		}
 	}
