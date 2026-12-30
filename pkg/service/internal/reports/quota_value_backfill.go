@@ -143,11 +143,16 @@ func (s *QuotaValueService) evaluateSavedBackfill(rec quotaledger.QuotaCapacityW
 	return result
 }
 
+// 到期展示和实际封存共用同一判断，后续再按历史样本门槛筛选。
+func hasQuotaWindowHistory(rec *quotaledger.QuotaCapacityWindowRecord) bool {
+	return rec != nil && !rec.IsSpecialSubBucket && (rec.ReqCount > 0 || rec.LocalBackfill != nil)
+}
+
 // 上游重置后第一次刷新可能晚于截止时间。在报告快照里先按历史样本展示，实际封存仍由采集器负责。
 func historyForReport(ledger quotaledger.QuotaCapacityLedgerFile, accounts map[string]accountTierSnapshot, nowMS int64) []quotaledger.QuotaCapacityWindowRecord {
 	history := ledger.SealedWindows
 	for _, rec := range ledger.ActiveWindows {
-		if rec == nil || rec.LocalBackfill == nil || rec.ResetEpochSec <= 0 || rec.ResetEpochSec > nowMS/1000 {
+		if !hasQuotaWindowHistory(rec) || rec.ResetEpochSec <= 0 || rec.ResetEpochSec > nowMS/1000 {
 			continue
 		}
 		track := findPrimaryTrack(accounts[rec.AccountID].Snapshot, rec.Family, rec.Window)

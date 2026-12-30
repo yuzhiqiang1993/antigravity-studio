@@ -244,7 +244,7 @@ func (s *QuotaValueService) processAccountQuotaCommit(ctx context.Context, accou
 				if len(sharedPeers[sealed.Family]) > 0 {
 					sealed.DirtyReasons = appendUniqueReason(sealed.DirtyReasons, dirtyReasonSharedQuotaPool)
 				}
-				if sealed.IsSpecialSubBucket || (sealed.ReqCount == 0 && sealed.LocalBackfill == nil) {
+				if !hasQuotaWindowHistory(sealed) {
 					ledger.ActiveWindows[key] = nextRec
 					changed = true
 					continue

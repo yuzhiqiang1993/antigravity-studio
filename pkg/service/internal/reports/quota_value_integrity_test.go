@@ -206,3 +206,36 @@ func TestQuotaConfidenceReflectsDispersionAndWeight(t *testing.T) {
 		})
 	}
 }
+
+func TestQuotaExpiredWindowRemainsVisibleUntilSealed(t *testing.T) {
+	const id, email = "expiry", "expiry@example.org"
+	f := newQuotaValueFixture(t)
+	saveTestAccount(t, f.accStore, id, email, model.TierPro, "")
+	reset := (f.nowMS + fiveHourWindowMS) / 1000
+	f.commitGeminiQuota(t, id, reset, 1)
+	for i := range 5 {
+		f.insertOfficialLog(t, fmt.Sprintf("r%d", i), id, email, "gemini-3-pro", f.nowMS+1000, 500, 120_000, 30_000, 0)
+	}
+	f.nowMS += 60_000
+	f.commitGeminiQuota(t, id, reset, .8)
+	check := func(live bool) {
+		t.Helper()
+		w := f.quotaPro(t).FiveHour.Local
+		if len(w.Samples) != 1 || w.IncludesLiveWindow != live || math.Abs(w.EstimatedCostUSD-15) > 1e-6 {
+			t.Fatalf("want one $15 sample (live=%t), got n=%d live=%t $%.2f", live, len(w.Samples), w.IncludesLiveWindow, w.EstimatedCostUSD)
+		}
+	}
+	check(true)
+	f.nowMS = reset * 1000
+	check(false)
+	f.nowMS += 60_000
+	check(false)
+	if l := f.svc.Ledger.Snapshot(); len(l.SealedWindows) != 0 || len(l.PendingCommunitySamples) != 0 {
+		t.Fatal("reading the report must not seal or upload a window")
+	}
+	f.commitGeminiQuota(t, id, reset+fiveHourWindowMS/1000, 1)
+	check(false)
+	if l := f.svc.Ledger.Snapshot(); len(l.SealedWindows) != 1 || len(l.PendingCommunitySamples) != 1 {
+		t.Fatal("expected exactly one sealed sample and one upload after refresh")
+	}
+}
