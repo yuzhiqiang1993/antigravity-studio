@@ -9,7 +9,7 @@ description: 用户想用本机 Antigravity Studio 接入客户端、排查发�
 
 ## 怎样开始
 
-- 优先使用当前助手实际可用的工具。命令行看 `studioctl --help`，MCP 看已注册的工具。命令缺失时检查运行中的 Studio 版本和「AI 助手与指南」里的接入状态，提醒用户为当前助手更新指南、重连 MCP。CLI 已安装不能证明 MCP 已经连上。遇到 `CONTROL_VERSION_MISMATCH`，更新并重新打开 Studio，检查命令行工具再重连助手。不要删除参数后重试写入。
+- 优先使用当前助手实际可用的工具。命令行看 `studioctl --help`，MCP 看已注册的工具；若用户只需只读排障或想减小 MCP 工具上下文体积，可启动 `studioctl mcp --profile core|standard|full` 或 `--domains` / `--exclude-domains`（支持 `STUDIO_MCP_PROFILE` / `STUDIO_MCP_DOMAINS` / `STUDIO_MCP_EXCLUDE_DOMAINS`，默认 `full`）。命令缺失时检查运行中的 Studio 版本和「AI 助手与指南」里的接入状态，提醒用户为当前助手更新指南、重连 MCP。CLI 已安装不能证明 MCP 已经连上。遇到 `CONTROL_VERSION_MISMATCH`，更新并重新打开 Studio，检查命令行工具再重连助手。不要删除参数后重试写入。
 - 写入前先用 `studioctl status --json` 或 `studio_status` 了解当前状态。只读排查优先用下方的专项查询。CLI 默认尝试启动 Studio，用户只想检查是否在运行时加 `--no-autostart`。应用没启动、控制已关闭或工具不可用时，打开 Studio 的「调度中枢」或「AI 助手与指南」即可查看与修复。
 - 当用户刚接触、想认识 Antigravity Studio 是什么、有什么用、能解决什么问题时，先只读运行 `studioctl status --json` 与 `studioctl --help`（或对应 MCP 工具），结合用户本机已安装的客户端与当前配置状态，用通俗直白的话按「它是什么 → 核心能力与能解决的实际痛点 → 结合本机现状最建议先试的 1~2 项」做一次清晰导览；默认不修改任何配置，讲完后再问用户想先从哪一项开始体验。
 - 只处理用户选定的目标。能唯一匹配的直接说明，重名时给出易懂的选项。不要默认对所有客户端执行。共享登录、修改全局出口、修改网关端口、更换主题、停止或重启、删除、覆盖、清空日志、迁移/复制会话、执行同步、禁用加密、公开分享和额外计费试跑前说清影响，取得相应同意。涉及重启先提醒保存工作。

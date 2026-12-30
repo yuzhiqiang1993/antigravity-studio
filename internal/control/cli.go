@@ -76,11 +76,7 @@ func RunCLI(args []string, stdout, stderr io.Writer, stdin io.Reader, clientOpts
 		printRootHelp(stdout)
 		return 0
 	case "mcp":
-		if err := ServeMCPStdio(context.Background(), cctx.client, stdin, stdout); err != nil {
-			fmt.Fprintf(stderr, "mcp server error: %v\n", err)
-			return 1
-		}
-		return 0
+		return cctx.cmdMCP(rest)
 	case "status":
 		return cctx.cmdStatus(rest)
 	case "failure":
@@ -139,6 +135,35 @@ func RunCLI(args []string, stdout, stderr io.Writer, stdin io.Reader, clientOpts
 			NextActions: []string{"运行 studioctl --help 查看所有可用命令"},
 		})
 	}
+}
+
+func (c *cliContext) cmdMCP(args []string) int {
+	if len(args) > 0 && isHelpToken(args[0]) {
+		fmt.Fprintf(c.stdout, "用法: studioctl mcp [--profile core|standard|full] [--domains d1,d2] [--exclude-domains d1,d2]\n可选工具域: %s\n环境变量: STUDIO_MCP_PROFILE / STUDIO_MCP_DOMAINS / STUDIO_MCP_EXCLUDE_DOMAINS\n", strings.Join(validMCPDomains, ","))
+		return 0
+	}
+	fs := newQuietFlagSet("mcp")
+	profile := fs.String("profile", "", "暴露档位: core | standard | full（默认 full）")
+	domains := fs.String("domains", "", "仅暴露指定工具域（逗号分隔）")
+	excludeDomains := fs.String("exclude-domains", "", "排除指定工具域（逗号分隔）")
+	if err := fs.Parse(args); err != nil {
+		fmt.Fprintf(c.stderr, "mcp flag error: %v\n", err)
+		return 1
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(c.stderr, "mcp error: 存在未识别参数 %q\n", strings.Join(fs.Args(), " "))
+		return 1
+	}
+	filter, err := parseMCPFilterFromEnvAndFlags(*profile, *domains, *excludeDomains)
+	if err != nil {
+		fmt.Fprintf(c.stderr, "mcp config error: %v\n", err)
+		return 1
+	}
+	if err := ServeMCPStdioWithFilter(context.Background(), c.client, c.stdin, c.stdout, filter); err != nil {
+		fmt.Fprintf(c.stderr, "mcp server error: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 func extractGlobalFlags(args []string) (rest []string, jsonOut bool, noAutoStart bool, statePath string) {
@@ -316,5 +341,5 @@ const rootHelpText = `studioctl - Antigravity Studio 本机 AI / 命令行控制
     delete <id|email>  删除托管环境或移除外部目录引用（需 --confirm）
     custom add|remove  登记或移除自定义/便携版浏览器可执行路径 [--name N --path PATH --engine chromium|gecko|generic]
     root               修改或重置托管环境存储根目录 [--dir PATH | --reset]
-  mcp                  以 stdio MCP Server 模式运行（供无终端 AI 客户端接入）
+  mcp                  以 stdio MCP Server 模式运行 [--profile core|standard|full] [--domains ...] [--exclude-domains ...]
 `
