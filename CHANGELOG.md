@@ -2,6 +2,52 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [2.2.0]
+
+### 🇨🇳 中文
+
+#### 新增与改进
+- **套餐估值与社区实测全面升级**：社区实测满 4 个匿名安装时改用「偏低 25% · 中间 50% · 偏高 25%」三段分位区间标尺，直接标出 `Min / P25 / P75 / Max` 边界与本机落点区间，社区窗口同步收紧至近 7 天以反映最新真实额度；本地估值补充「校准中 / 基本校准 / 已校准」状态标签、悬停原因说明与样本范围 / 中间 50%，并保留到期尚未刷新额度的历史样本。
+- **主题与互动精灵生态升级**（#90, @q969468098）：单张精灵图上限提升至 512 KiB；新增纯声明式精灵点击冒泡互动（`tapCaptions` / `captions.tap`）与新空白会话登场招呼（`greet`）；主题工坊预览补齐飙速冲刺、阶段晋级与子代理跟班，并支持本地源目录重载；社区广场新增动态壁纸筛选。
+- **Composer HUD 按需拆包与性能优化**（#90, @q969468098）：非核心 HUD 模块改为按功能开关按需注入并接入 AST 精简，主脚本体积由约 677 KB 降至约 426 KB；同时优化流式渲染热路径、空闲轮询节流与账号池额度摘要缓存去重，降低宿主前台与驻留开销。
+- **本机 AI 控制面按需精简与能力扩展**（#95, @guilingzhouyi-creator）：`studioctl mcp` 新增 `--profile core|standard|full` 档位及 `--domains` / `--exclude-domains` 按域过滤，可按场景大幅压缩 MCP 工具上下文占用（默认保持 `full` 向后兼容）；补充备选代理、账号密码本运维与账号相关 CLI / MCP 接口，并移除已下线的控制面公告查询入口。
+- **用量查询性能与缓存清理**（#93, @guilingzhouyi-creator）：修复滚动时间窗口毫秒漂移导致内存查询缓存无法命中的问题，在活跃请求期间保留历史已完成日期的缓存结果，并在迁移后自动清理旧版 `.deep_stats_cache.json.v*.bak` 残留备份，大幅缩短 30 天用量聚合耗时。
+- 界面细节与文档完善：统一按钮图标尺寸并替换刷新图标，优化宿主升级胶囊、未接入工具卡片、设置页快捷场景与状态栏卡片单行等高排版；心跳上报补充系统时区维度，补齐十语 README 贡献者墙。
+
+#### 修复
+- **修正周额度与 5 小时额度折算偏差**：同一 `(5h, 周)` 周期改按段起点到最新快照的首尾净差计算，自动冲抵上游并发预扣退还导致的微回升复算；汇总前对共享额度池同周期重复观测去重，有效周期 ≥ 3 时采用加权中位数抑制在途尾差。
+- **提升套餐估值数据完整性**：本地估算跳过请求用量不完整的扣减区间，避免少量额度的短样本挤掉接近满额的观测，社区样本仅上报用量与公共费率完整的数据。
+- 修复代理路径规范化将单段 `/v1internal/<resource>`（如 `/v1internal/cascadeNuxes`）误剥离为 `/` 导致 `nuxHub` 目录刷新持续返回 404 的问题（#94, @guilingzhouyi-creator）。
+- 修复主会话模型追踪器（`mainSessionModelTracker`）采用 FIFO 误淘汰活跃长会话及重启后丢失 `inherit` 父模型记忆的问题，改为 LRU 并在缓存未命中时从活动日志库回填；同步修正 CLI / MCP / `SKILL.md` 中对 `token_threshold` 的描述以对齐 `v2.1.1` 实际行为（#92, @q969468098）。
+
+#### 社区致谢
+- 感谢 @q969468098、@guilingzhouyi-creator 在本版本中提供的主题精灵底座建议、Windows 用量性能排查、代理路径与会话追踪源码定位及 MCP 工具精简方案。
+
+#### 安装提醒（macOS）
+- macOS 安装或覆盖升级后若系统提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，打开「终端」执行以下命令移除隔离标记：`sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
+### 🌐 English
+
+#### Added & Changed
+- **Plan Value & Community Benchmarks Overhaul**: Community Benchmarks now render a 3-zone quartile scale (Lower 25% · Middle 50% · Upper 25%) for tiers with at least 4 anonymous installs, showing `Min / P25 / P75 / Max` bounds and your exact landing zone directly on the pin, backed by a tighter 7-day rolling community window. Local estimates add Calibrating / Refining / Calibrated badges with hover explanations, sample range / Middle 50% spreads, and retention of expired unrefreshed samples.
+- **Theme & Composer Sprite Platform Upgrade** (#90, @q969468098): Raised the per-sprite-sheet size limit to 512 KiB; added declarative tap-to-chat reactions (`tapCaptions` / `captions.tap`) and new-chat greetings (`greet`); expanded Theme Studio previews with turbo sprint, stage-up, subagent squad, and local source directory reload; added an animated wallpaper filter to the Community Gallery.
+- **On-Demand Composer HUD Splitting & Performance** (#90, @q969468098): Split optional HUD modules for on-demand injection with AST minification (cutting the main bundle from ~677 KB to ~426 KB), paired with streaming render hot-path tuning, idle polling throttling, and cached/deduplicated pool quota pushes.
+- **MCP Tool Filtering & Control Plane Expansion** (#95, @guilingzhouyi-creator): Added `--profile core|standard|full` and `--domains` / `--exclude-domains` filters to `studioctl mcp` to shrink MCP tool schema context on demand while keeping `full` as the default; expanded CLI/MCP coverage for fallback proxies, password vault maintenance, and account operations, and removed the deprecated control-plane announcements endpoint.
+- **Usage Query Caching & Backup Cleanup** (#93, @guilingzhouyi-creator): Fixed rolling-window millisecond drift breaking in-memory usage cache hits, preserved historical date caches during active traffic, and automatically pruned stale `.deep_stats_cache.json.v*.bak` backups to speed up 30-day usage queries.
+- UI polish and docs: standardized button icon sizing with an updated refresh icon, refined host-upgrade pills, unlinked-tool cards, and single-row equal-height settings cards; added system timezone telemetry and synced the 10-language README contributor walls.
+
+#### Fixed
+- **Weekly-to-5-Hour Quota Ratio Accuracy**: Switched paired quota tracking to net start-to-end span drops within each `(5h, weekly)` cycle so transient upstream reservation refunds cancel out cleanly instead of being double-counted; deduplicated shared-pool peers per cycle and switched to a weighted median when 3+ usable cycles are available.
+- **Plan Value Integrity**: Skipped intervals with incomplete request usage, prevented short low-delta samples from crowding out near-full cycles, and restricted community benchmark uploads to complete usage and public-rate samples.
+- Fixed `NormalizeProxyPath` stripping single-segment `/v1internal/<resource>` paths (such as `/v1internal/cascadeNuxes`) down to `/`, eliminating recurring `nuxHub` 404 refresh errors (#94, @guilingzhouyi-creator).
+- Fixed `mainSessionModelTracker` evicting active long sessions under FIFO and losing `inherit` parent models across restarts by switching to LRU with activity-DB fallback recovery; clarified `token_threshold` descriptions in CLI, MCP, and `SKILL.md` to match `v2.1.1` behavior (#92, @q969468098).
+
+#### Acknowledgments
+- Thanks to @q969468098 and @guilingzhouyi-creator for sprite platform proposals, Windows usage profiling, proxy/session tracker diagnostics, and MCP tool-filtering design in this release.
+
+#### macOS Installation Note
+- If macOS reports that the app is "damaged" or "cannot be opened" after installing or upgrading from an official verified Release, run the following command in Terminal to clear the quarantine attribute: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
 ## [2.1.1]
 
 ### 🇨🇳 中文
