@@ -85,10 +85,91 @@ func (b *vaultView) secretField(key string, value *ui.Signal[string], hint strin
 	})
 }
 
+type vaultSavedSecrets struct {
+	password, seed       string
+	hasPassword, hasSeed bool
+}
+
+type vaultSecretChange struct {
+	password, seed             string
+	removePassword, removeSeed bool
+}
+
+func (c vaultSecretChange) changed() bool {
+	return c.password != "" || c.removePassword || c.seed != "" || c.removeSeed
+}
+
+func (b *vaultView) loadSavedSecrets(e service.PasswordEntry) vaultSavedSecrets {
+	var saved vaultSavedSecrets
+	if e.ID == "" {
+		return saved
+	}
+	if e.HasPassword {
+		if v, err := b.book.Password(e.ID); err == nil {
+			saved.password, saved.hasPassword = v, true
+		}
+	}
+	if e.HasTOTP {
+		if v, err := b.book.SetupKey(e.ID); err == nil {
+			saved.seed, saved.hasSeed = v, true
+		}
+	}
+	return saved
+}
+
+func (sv vaultSavedSecrets) diff(pwdVal, seedVal string, removeSeedFlag bool) vaultSecretChange {
+	var out vaultSecretChange
+	if sv.hasPassword {
+		if pwdVal == "" {
+			out.removePassword = true
+		} else if pwdVal != sv.password {
+			out.password = pwdVal
+		}
+	} else if pwdVal != "" {
+		out.password = pwdVal
+	}
+	if removeSeedFlag {
+		out.removeSeed = true
+	} else if sv.hasSeed {
+		if seedVal == "" {
+			out.removeSeed = true
+		} else if seedVal != sv.seed {
+			out.seed = seedVal
+		}
+	} else if seedVal != "" {
+		out.seed = seedVal
+	}
+	return out
+}
+
+func (b *vaultView) editorCredentials(e service.PasswordEntry, fixed bool, saved vaultSavedSecrets, email, pwd, seed *ui.Signal[string], remove *ui.Signal[bool]) {
+	prompt, seedHint := "", b.T("vaultSeedHint")
+	if e.HasPassword && !saved.hasPassword {
+		prompt = b.T("vaultKeep")
+	}
+	if e.HasTOTP && !saved.hasSeed {
+		seedHint = b.T("vaultKeep")
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+		if !fixed {
+			b.field("vaultEmail", email, b.mask.Peek(), "", nil)
+		}
+		ui.Text(b.T("vaultCredentialsHint")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
+		b.secretField("vaultPassword", pwd, prompt, nil)
+		ui.Show(func() bool { return !remove.Get() }, func() {
+			b.secretField("vaultSeed", seed, seedHint, nil)
+		})
+		if e.HasTOTP {
+			b.seedActions(e, remove, seed, saved.seed)
+		}
+	})
+}
+
 func (b *vaultView) editor(e service.PasswordEntry, d *sheet) func() {
 	fixed := e.AccountID != "" && vaultMatch(b.data.Peek(), e.Email) == e.AccountID
+	saved := b.loadSavedSecrets(e)
 	phone, recovery := ui.NewSignal(e.Phone), ui.NewSignal(e.RecoveryEmail)
-	email, pwd, seed := ui.NewSignal(e.Email), ui.NewSignal(""), ui.NewSignal("")
+	email, pwd, seed := ui.NewSignal(e.Email), ui.NewSignal(saved.password), ui.NewSignal(saved.seed)
 	source := ui.NewMemo(func() vaultNoteSource { return vaultStudioNote(b.data.Get(), email.Get()) })
 	matching := ui.NewMemo(func() string { return source.Get().id })
 	note := ui.NewSignal("")
@@ -106,26 +187,7 @@ func (b *vaultView) editor(e service.PasswordEntry, d *sheet) func() {
 	remove := ui.NewSignal(false)
 	link := ui.NewSignal(fixed)
 	ui.OnCleanup(func() { pwd.Set(""); seed.Set("") })
-	prompt, seedHint := "", b.T("vaultSeedHint")
-	if e.HasPassword {
-		prompt = b.T("vaultKeep")
-	}
-	if e.HasTOTP {
-		seedHint = b.T("vaultKeep")
-	}
-	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-		if !fixed {
-			b.field("vaultEmail", email, b.mask.Peek(), "", nil)
-		}
-		ui.Text(b.T("vaultCredentialsHint")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.LineHeight(1.45))
-		b.secretField("vaultPassword", pwd, prompt, nil)
-		ui.Show(func() bool { return !remove.Get() }, func() {
-			b.secretField("vaultSeed", seed, seedHint, nil)
-		})
-		if e.HasTOTP {
-			b.seedActions(e, remove, seed)
-		}
-	})
+	b.editorCredentials(e, fixed, saved, email, pwd, seed, remove)
 	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border.Alpha(.42)))
 	ui.Column().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 		ui.Row().Style(line, s.Gap(10)).Children(func() {
@@ -179,18 +241,25 @@ func (b *vaultView) editor(e service.PasswordEntry, d *sheet) func() {
 			b.issue.Set(b.T("vaultNoteSaveFailed"))
 			return
 		}
-		b.saveEditor(d, e, draft, pwd.Peek(), seed.Peek(), remove.Peek(), original, next)
+		b.saveEditor(d, e, draft, saved.diff(pwd.Peek(), seed.Peek(), remove.Peek()), original, next)
 	}
 }
 
-func (b *vaultView) seedActions(e service.PasswordEntry, remove *ui.Signal[bool], seed *ui.Signal[string]) {
+func (b *vaultView) seedActions(e service.PasswordEntry, remove *ui.Signal[bool], seed *ui.Signal[string], savedSeed string) {
 	confirm := b.Child()
 	ui.Row().Style(line, s.Wrap(true)).Children(func() {
-		kit.Checkbox(remove, b.T("vaultRemoveSeed")).Disabled(b.busy).OnChange(func() { b.touch(); seed.Set("") })
+		kit.Checkbox(remove, b.T("vaultRemoveSeed")).Disabled(b.busy).OnChange(func() {
+			b.touch()
+			if remove.Peek() {
+				seed.Set("")
+				return
+			}
+			seed.Set(savedSeed)
+		})
 		kit.Spacer()
 		token := e.ID + "/setup"
 		ui.ButtonBase().Style(s.Height(26), s.Gap(5), s.FontSize(12), s.TextColor(kit.TitleColor), s.Hover(s.Underline(true))).
-			Label(b.T("vaultCopySeed")).Disabled(func() bool { return remove.Get() || seed.Get() != "" || b.busy.Get() }).OnClick(func() {
+			Label(b.T("vaultCopySeed")).Disabled(func() bool { return remove.Get() || seed.Get() != savedSeed || b.busy.Get() }).OnClick(func() {
 			confirm.Confirm(b.T("vaultCopySeed"), b.T("vaultCopySeedHint"), func() {
 				key, err := b.book.SetupKey(e.ID)
 				if err != nil {
@@ -222,39 +291,39 @@ func (b *vaultView) editorActions(e service.PasswordEntry, d *sheet, save func()
 	})
 }
 
-func (b *vaultView) saveEntry(d *sheet, e service.PasswordEntry, password, seed string, removeSeed bool) {
-	b.mutate(d, func() error { return b.writeEntry(e, password, seed, removeSeed) })
+func (b *vaultView) saveEntry(d *sheet, e service.PasswordEntry, secrets vaultSecretChange) {
+	b.mutate(d, func() error { return b.writeEntry(e, secrets) })
 }
 
-func (b *vaultView) writeEntry(e service.PasswordEntry, password, seed string, removeSeed bool) error {
+func (b *vaultView) writeEntry(e service.PasswordEntry, secrets vaultSecretChange) error {
 	if !b.book.IsOpen() {
 		if err := b.book.OpenLocal(b.Ctx, true); err != nil {
 			return err
 		}
 	}
-	_, err := b.book.Save(e, password, seed, removeSeed)
+	_, err := b.book.SaveEntry(e, secrets.password, secrets.seed, secrets.removePassword, secrets.removeSeed)
 	return err
 }
 
 // 只改 Studio 备注无需创建或重写密码本。两者都修改时先校验并保存登录资料。
-func (b *vaultView) saveEditor(d *sheet, before, draft service.PasswordEntry, password, seed string, remove bool, old vaultNoteSource, next string) {
+func (b *vaultView) saveEditor(d *sheet, before, draft service.PasswordEntry, secrets vaultSecretChange, old vaultNoteSource, next string) {
 	if old.id == "" {
 		draft.Note = next
 	}
-	updateBook := password != "" || seed != "" || remove || draft != before && (before.ID != "" || !draft.Empty())
+	updateBook := secrets.changed() || draft != before && (before.ID != "" || !draft.Empty())
 	if old.id == "" || next == strings.TrimSpace(old.text) {
 		if draft == before && old.id != "" && !updateBook {
 			d.close()
 			return
 		}
-		b.saveEntry(d, draft, password, seed, remove)
+		b.saveEntry(d, draft, secrets)
 		return
 	}
 	var rows []service.PasswordEntry
 	var noteErr error
 	b.run(func() error {
 		if updateBook {
-			if err := b.writeEntry(draft, password, seed, remove); err != nil {
+			if err := b.writeEntry(draft, secrets); err != nil {
 				return err
 			}
 			var err error

@@ -40,7 +40,7 @@ func (b *vaultView) saveTracking(d *sheet, e service.PasswordEntry) {
 		b.mutate(d, func() error { return b.book.Delete(e.ID) })
 		return
 	}
-	b.saveEntry(d, e, "", "", false)
+	b.saveEntry(d, e, vaultSecretChange{})
 }
 
 func (b *vaultView) statusDialog(e service.PasswordEntry) {
@@ -476,7 +476,7 @@ func (b *vaultView) confirmLaunch(e service.PasswordEntry, launch func() error) 
 		}
 		b.run(launch, func() {
 			e.CoolingStart = b.window.Now().Unix()
-			b.saveEntry(nil, e, "", "", false)
+			b.saveEntry(nil, e, vaultSecretChange{})
 			b.scheduleBrowserRefresh()
 		})
 	})

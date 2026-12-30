@@ -109,6 +109,17 @@ func TestLocalBookLifecycle(t *testing.T) {
 	if err != nil || e.HasTOTP {
 		t.Fatal("remove seed", err)
 	}
+	if _, err := b.SaveEntry(e, "", "", true, false); err != ErrPassword {
+		t.Fatal("clearing the last remaining field must fail")
+	}
+	e.Phone = "555-0100"
+	e, err = b.SaveEntry(e, "", "", true, false)
+	if err != nil || e.HasPassword {
+		t.Fatal("remove password", err)
+	}
+	if p, err := b.Password(e.ID); p != "" || err != ErrPassword {
+		t.Fatal("removed password still readable")
+	}
 	if err := b.Delete(e.ID); err != nil {
 		t.Fatal(err)
 	}

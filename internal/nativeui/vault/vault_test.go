@@ -184,7 +184,13 @@ func TestVaultNativeFlow(t *testing.T) {
 	}
 	click(b.T("privacyModeOn"))
 	click(edit)
-	fill("vaultPassword", "replacement")
+	if !tt.HasText(password) || !tt.HasText(vaultTestSeed) || tt.HasText(b.T("vaultKeep")) {
+		t.Fatal("editor did not display saved credentials")
+	}
+	fill("vaultPassword", "")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(0, ui.KeyBackspace)
+	tt.Type("replacement")
 	click(b.T("vaultSave"))
 	if !tt.HasText("replacement") || tt.HasText(password) {
 		t.Fatal("stale password")
@@ -386,5 +392,61 @@ func TestVaultEditorKeepsOnlyConfirmedAccount(t *testing.T) {
 	}
 	if b.dialog.Peek() == nil || b.book.IsOpen() {
 		t.Fatal("saved stale link")
+	}
+}
+
+func TestVaultEditorDisplaysAndClearsSecrets(t *testing.T) {
+	tt, b := vaultFixture(t)
+	if err := b.book.OpenLocal(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	e, err := b.book.Save(service.PasswordEntry{Email: vaultTestAccount, AccountID: "a", Phone: "+1 202-555-0100"}, "saved-pass-1", vaultTestSeed, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.entries.Set([]service.PasswordEntry{e})
+	tt.Advance(time.Second)
+
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(label, err)
+		}
+		vaultWait(t, tt, b)
+	}
+	clearField := func(key string) {
+		t.Helper()
+		vaultFill(t, tt, b, key, "")
+		tt.Key(ui.Cmd, ui.KeyA)
+		tt.Key(0, ui.KeyBackspace)
+	}
+	edit := b.T("vaultEdit") + " · " + vaultTestAccount
+
+	// 打开编辑弹窗直接展示已保存的密码和 2FA 密钥；勾选再取消勾选移除 TOTP 不误删原密钥。
+	click(edit)
+	if !tt.HasText("saved-pass-1") || !tt.HasText(vaultTestSeed) || tt.HasText(b.T("vaultKeep")) {
+		t.Fatal("expected saved password and TOTP seed to be displayed directly")
+	}
+	click(b.T("vaultRemoveSeed"))
+	click(b.T("vaultRemoveSeed"))
+	click(b.T("vaultSave"))
+	if got := b.entries.Peek()[0]; !got.HasPassword || !got.HasTOTP {
+		t.Fatal("canceling remove seed or unchanged save dropped secrets")
+	}
+
+	// 清空密码框并保存应清除密码，同时保留 2FA 与手机号。
+	click(edit)
+	clearField("vaultPassword")
+	click(b.T("vaultSave"))
+	if got := b.entries.Peek()[0]; got.HasPassword || !got.HasTOTP || got.Phone != "+1 202-555-0100" {
+		t.Fatal("clearing password field did not remove password")
+	}
+
+	// 直接清空 2FA 密钥框并保存应清除 2FA。
+	click(edit)
+	clearField("vaultSeed")
+	click(b.T("vaultSave"))
+	if got := b.entries.Peek()[0]; got.HasPassword || got.HasTOTP || got.Phone != "+1 202-555-0100" {
+		t.Fatal("clearing seed field did not remove TOTP")
 	}
 }

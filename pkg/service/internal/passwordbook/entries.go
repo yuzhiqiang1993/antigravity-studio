@@ -68,6 +68,11 @@ func find(rows []record, id string) int {
 
 // Save 空 ID 新建，编辑时密码和种子留空即保留原值。
 func (b *Book) Save(e Entry, password, seed string, removeSeed bool) (Entry, error) {
+	return b.SaveEntry(e, password, seed, false, removeSeed)
+}
+
+// SaveEntry 保存条目并显式区分保留原值与清除密码或 2FA 密钥。
+func (b *Book) SaveEntry(e Entry, password, seed string, removePassword, removeSeed bool) (Entry, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	rows, err := b.records()
@@ -112,10 +117,13 @@ func (b *Book) Save(e Entry, password, seed string, removeSeed bool) (Entry, err
 		return Entry{}, ErrStorage
 	}
 	r := &rows[i]
-	if password != "" {
+	if removePassword || password != "" {
 		clear(r.Password)
-		r.Password = []byte(password)
-		defer clear(r.Password)
+		r.Password = nil
+		if !removePassword {
+			r.Password = []byte(password)
+			defer clear(r.Password)
+		}
 	}
 	if removeSeed || seed != "" {
 		clear(r.Seed)
