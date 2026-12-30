@@ -12,16 +12,16 @@ Ferramenta de desktop para rotear várias contas e usar um proxy local de modelo
 [![Versão](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
 [![Licença](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](../LICENSE)
-[![Grupo no QQ](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
+[![Themes](https://img.shields.io/badge/themes-gallery-7c3aed?style=flat-square)](https://yuzhiqiang1993.github.io/antigravity-themes/)
 
-[Instalação com IA](#ai-setup) · [Vídeo de demonstração](#demo-video) · [Recursos](#features) · [Temas](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Download](#download) · [Como usar](#usage) · [Guia de uso em chinês](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Capturas de tela](#screenshots) · [Perguntas frequentes](#faq) · [Notas de versão](../CHANGELOG.md)
+[Instalação com IA](#ai-setup) · [Vídeo de demonstração](#demo-video) · [Recursos](#features) · [Temas](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Download](#download) · [Como usar](#usage) · [Guia de uso (EN)](https://yuzhiqiang1993.github.io/antigravity-studio/en/) · [Capturas de tela](#screenshots) · [Perguntas frequentes](#faq) · [Notas de versão](../CHANGELOG.md)
 
 </div>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../img/zh/overview-dark.png">
-    <img alt="Prévia da central do Antigravity Studio" src="../img/zh/overview.png" width="92%">
+    <source media="(prefers-color-scheme: dark)" srcset="../img/en/overview-dark.png">
+    <img alt="Prévia da central do Antigravity Studio" src="../img/en/overview.png" width="92%">
   </picture>
 </p>
 
@@ -114,7 +114,7 @@ Quando a bandeja do sistema está disponível, o Studio continua em segundo plan
 
 ## Como usar
 
-> O [guia de uso on-line em chinês](https://yuzhiqiang1993.github.io/antigravity-studio/) explica o roteamento de contas, BYOK, subagentes, diagnóstico de rede e solução de problemas. Você também pode ler [docs/README.md](../docs/README.md) no repositório.
+> O [guia de uso on-line (em inglês)](https://yuzhiqiang1993.github.io/antigravity-studio/en/) explica o roteamento de contas, BYOK, subagentes, diagnóstico de rede e solução de problemas. Você também pode ler [docs/en/README.md](../docs/en/README.md) no repositório.
 
 **Comece em três passos**
 
@@ -150,10 +150,10 @@ Clientes Antigravity (App / IDE / CLI / Extensão do VS Code)
 <details>
 <summary>Central de rotas, Composer HUD e painel da bandeja</summary>
 
-![Composer HUD do cliente](../img/zh/composer_hud.png)
+![Composer HUD do cliente](../img/en/composer_hud.png)
 
 <p align="center">
-  <img src="../img/zh/tray_popover.png" alt="Painel da bandeja do sistema e Modo leve" width="388">
+  <img src="../img/en/tray_popover.png" alt="Painel da bandeja do sistema e Modo leve" width="388">
 </p>
 
 </details>
@@ -161,36 +161,36 @@ Clientes Antigravity (App / IDE / CLI / Extensão do VS Code)
 <details>
 <summary>Cotas, configuração do grupo e troca de conta nos clientes</summary>
 
-![Cotas das contas e roteamento](../img/zh/account_quota.png)
-![Configuração do grupo de contas](../img/zh/account_pool_relay.png)
-![Troca da conta conectada no cliente](../img/zh/account_switch.png)
+![Cotas das contas e roteamento](../img/en/account_quota.png)
+![Configuração do grupo de contas](../img/en/account_pool_relay.png)
+![Troca da conta conectada no cliente](../img/en/account_switch.png)
 
 </details>
 
 <details>
 <summary>Modelos, predefinições de provedores e roteamento de subagentes</summary>
 
-![Gerenciamento de modelos](../img/zh/model_management.png)
-![Predefinições de provedores](../img/zh/provider_presets.png)
-![Roteamento de subagentes por função](../img/zh/settings_subagent.png)
+![Gerenciamento de modelos](../img/en/model_management.png)
+![Predefinições de provedores](../img/en/provider_presets.png)
+![Roteamento de subagentes por função](../img/en/settings_subagent.png)
 
 </details>
 
 <details>
 <summary>Sessões entre clientes e títulos gerados por IA</summary>
 
-![Gerenciamento de sessões entre clientes](../img/zh/session_management.png)
-![Geração de títulos com IA](../img/zh/session_rename_ai.png)
+![Gerenciamento de sessões entre clientes](../img/en/session_management.png)
+![Geração de títulos com IA](../img/en/session_rename_ai.png)
 
 </details>
 
 <details>
 <summary>Estatísticas de uso, registros de chamadas, diagnóstico de rede e configurações</summary>
 
-![Estatísticas de uso](../img/zh/usage_statistics.png)
-![Registros de chamadas](../img/zh/activity_logs.png)
-![Diagnóstico de rede](../img/zh/health_doctor.png)
-![Configurações gerais](../img/zh/settings_general.png)
+![Estatísticas de uso](../img/en/usage_statistics.png)
+![Registros de chamadas](../img/en/activity_logs.png)
+![Diagnóstico de rede](../img/en/health_doctor.png)
+![Configurações gerais](../img/en/settings_general.png)
 
 </details>
 
@@ -290,7 +290,7 @@ Se o Studio poupa seu tempo, deixe uma estrela no GitHub.
 
 - **Temas da comunidade**. Explore a [galeria interativa de temas](https://yuzhiqiang1993.github.io/antigravity-themes/) ou envie um PR ao [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes) com seu tema claro e escuro e mascote interativo. Após a mesclagem, o tema aparece na aba **Galeria** do Studio e passa a contar na classificação de criadores.
 - **Falhas e sugestões**. Abra um [GitHub Issue](https://github.com/yuzhiqiang1993/antigravity-studio/issues) com a versão do aplicativo, a versão do sistema, os passos para reproduzir e os erros sem dados sensíveis. Nunca publique tokens, chaves de API ou conversas privadas.
-- **Grupo no QQ**. `613214996` para ajuda de configuração e avisos de novas versões.
+- **Dúvidas e discussões**. Tire dúvidas de configuração ou compartilhe fluxos de trabalho no [GitHub Discussions](https://github.com/yuzhiqiang1993/antigravity-studio/discussions).
 
 <a href="https://star-history.com/#yuzhiqiang1993/antigravity-studio&Date">
   <picture>

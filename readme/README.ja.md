@@ -12,16 +12,16 @@ Antigravity 向けのデスクトップ用マルチアカウントルーティ�
 [![リリース](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![ダウンロード](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
 [![ライセンス](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](../LICENSE)
-[![QQ グループ](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
+[![Themes](https://img.shields.io/badge/themes-gallery-7c3aed?style=flat-square)](https://yuzhiqiang1993.github.io/antigravity-themes/)
 
-[AI かんたん導入](#ai-setup) · [デモ動画](#demo-video) · [機能](#features) · [テーマギャラリー](https://yuzhiqiang1993.github.io/antigravity-themes/) · [ダウンロード](#download) · [使い方](#usage) · [利用ガイド（中国語）](https://yuzhiqiang1993.github.io/antigravity-studio/) · [スクリーンショット](#screenshots) · [よくある質問](#faq) · [変更履歴](../CHANGELOG.md)
+[AI かんたん導入](#ai-setup) · [デモ動画](#demo-video) · [機能](#features) · [テーマギャラリー](https://yuzhiqiang1993.github.io/antigravity-themes/) · [ダウンロード](#download) · [使い方](#usage) · [利用ガイド（英語）](https://yuzhiqiang1993.github.io/antigravity-studio/en/) · [スクリーンショット](#screenshots) · [よくある質問](#faq) · [変更履歴](../CHANGELOG.md)
 
 </div>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../img/zh/overview-dark.png">
-    <img alt="Antigravity Studio のルーティングハブ画面" src="../img/zh/overview.png" width="92%">
+    <source media="(prefers-color-scheme: dark)" srcset="../img/en/overview-dark.png">
+    <img alt="Antigravity Studio のルーティングハブ画面" src="../img/en/overview.png" width="92%">
   </picture>
 </p>
 
@@ -114,7 +114,7 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 
 ## 使い方
 
-> アカウントプール、BYOK、サブエージェントの振り分け、ネットワーク診断、トラブル解決の詳しい手順は、オンラインの[利用ガイド（中国語）](https://yuzhiqiang1993.github.io/antigravity-studio/)をご覧ください。リポジトリ内の [docs/README.md](../docs/README.md) でも読めます。
+> アカウントプール、BYOK、サブエージェントの振り分け、ネットワーク診断、トラブル解決の詳しい手順は、オンラインの[利用ガイド（英語）](https://yuzhiqiang1993.github.io/antigravity-studio/en/)をご覧ください。リポジトリ内の [docs/en/README.md](../docs/en/README.md) でも読めます。
 
 **3 ステップで開始**
 
@@ -150,10 +150,10 @@ Antigravity クライアント（App / IDE / CLI / VS Code 拡張機能）
 <details>
 <summary>ルーティングハブ、Composer HUD、システムトレイのポップオーバー</summary>
 
-![クライアントの Composer HUD](../img/zh/composer_hud.png)
+![クライアントの Composer HUD](../img/en/composer_hud.png)
 
 <p align="center">
-  <img src="../img/zh/tray_popover.png" alt="システムトレイのポップオーバーと軽量モード" width="388">
+  <img src="../img/en/tray_popover.png" alt="システムトレイのポップオーバーと軽量モード" width="388">
 </p>
 
 </details>
@@ -161,36 +161,36 @@ Antigravity クライアント（App / IDE / CLI / VS Code 拡張機能）
 <details>
 <summary>アカウントのクォータ、プール設定、クライアントのログインアカウント切り替え</summary>
 
-![アカウントのクォータとルーティング](../img/zh/account_quota.png)
-![アカウントプール設定](../img/zh/account_pool_relay.png)
-![クライアントのログインアカウント切り替え](../img/zh/account_switch.png)
+![アカウントのクォータとルーティング](../img/en/account_quota.png)
+![アカウントプール設定](../img/en/account_pool_relay.png)
+![クライアントのログインアカウント切り替え](../img/en/account_switch.png)
 
 </details>
 
 <details>
 <summary>モデル管理、プロバイダーのプリセット、サブエージェントの振り分け</summary>
 
-![モデル管理](../img/zh/model_management.png)
-![プロバイダーのプリセット](../img/zh/provider_presets.png)
-![サブエージェントの役割別ルーティング](../img/zh/settings_subagent.png)
+![モデル管理](../img/en/model_management.png)
+![プロバイダーのプリセット](../img/en/provider_presets.png)
+![サブエージェントの役割別ルーティング](../img/en/settings_subagent.png)
 
 </details>
 
 <details>
 <summary>クライアント横断のセッション管理と AI タイトル生成</summary>
 
-![クライアント横断のセッション管理](../img/zh/session_management.png)
-![AI タイトル生成](../img/zh/session_rename_ai.png)
+![クライアント横断のセッション管理](../img/en/session_management.png)
+![AI タイトル生成](../img/en/session_rename_ai.png)
 
 </details>
 
 <details>
 <summary>使用量統計、呼び出しログ、ネットワーク診断、設定</summary>
 
-![使用量統計](../img/zh/usage_statistics.png)
-![呼び出しログ](../img/zh/activity_logs.png)
-![ネットワーク診断](../img/zh/health_doctor.png)
-![一般設定](../img/zh/settings_general.png)
+![使用量統計](../img/en/usage_statistics.png)
+![呼び出しログ](../img/en/activity_logs.png)
+![ネットワーク診断](../img/en/health_doctor.png)
+![一般設定](../img/en/settings_general.png)
 
 </details>
 
@@ -290,7 +290,7 @@ Antigravity App の Composer HUD では次のメッセージの予測が既定�
 
 - **コミュニティのテーマ**。[インタラクティブなテーマギャラリー](https://yuzhiqiang1993.github.io/antigravity-themes/)を閲覧するか、[antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes) に PR を送り、ライト／ダーク対応テーマやマスコットを公開できます。マージされたテーマは Studio の「テーマギャラリー」とクリエイターランキングに自動反映されます。
 - **不具合や提案**。[GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues) にアプリのバージョン、OS のバージョン、再現手順、機密情報を除いたエラーを添えて投稿してください。Token、API Key、非公開の会話内容は投稿しないでください。
-- **コミュニティ**。QQ グループ `613214996` で設定の相談やリリース情報を共有しています。
+- **質問・ディスカッション**。設定の相談や使い方の共有は [GitHub Discussions](https://github.com/yuzhiqiang1993/antigravity-studio/discussions) へどうぞ。
 
 <a href="https://star-history.com/#yuzhiqiang1993/antigravity-studio&Date">
   <picture>

@@ -12,16 +12,16 @@ Antigravity용 데스크톱 다중 계정 라우팅 및 로컬 모델 프록시 
 [![최신 버전](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![다운로드](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
 [![라이선스](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](../LICENSE)
-[![QQ 그룹](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
+[![Themes](https://img.shields.io/badge/themes-gallery-7c3aed?style=flat-square)](https://yuzhiqiang1993.github.io/antigravity-themes/)
 
-[AI 원클릭 설치](#ai-setup) · [기능 영상](#demo-video) · [주요 기능](#features) · [테마 갤러리](https://yuzhiqiang1993.github.io/antigravity-themes/) · [다운로드](#download) · [사용법](#usage) · [사용 설명서(중국어)](https://yuzhiqiang1993.github.io/antigravity-studio/) · [스크린샷](#screenshots) · [자주 묻는 질문](#faq) · [변경 내역](../CHANGELOG.md)
+[AI 원클릭 설치](#ai-setup) · [기능 영상](#demo-video) · [주요 기능](#features) · [테마 갤러리](https://yuzhiqiang1993.github.io/antigravity-themes/) · [다운로드](#download) · [사용법](#usage) · [사용 설명서(영어)](https://yuzhiqiang1993.github.io/antigravity-studio/en/) · [스크린샷](#screenshots) · [자주 묻는 질문](#faq) · [변경 내역](../CHANGELOG.md)
 
 </div>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../img/zh/overview-dark.png">
-    <img alt="Antigravity Studio 라우팅 허브 미리보기" src="../img/zh/overview.png" width="92%">
+    <source media="(prefers-color-scheme: dark)" srcset="../img/en/overview-dark.png">
+    <img alt="Antigravity Studio 라우팅 허브 미리보기" src="../img/en/overview.png" width="92%">
   </picture>
 </p>
 
@@ -114,7 +114,7 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 
 ## 사용법
 
-> 계정 풀 라우팅, BYOK 설정, 하위 에이전트 라우팅, 네트워크 진단과 문제 해결에 관한 자세한 설명은 온라인 [사용 설명서(중국어)](https://yuzhiqiang1993.github.io/antigravity-studio/)에서 확인할 수 있습니다. 저장소의 [docs/README.md](../docs/README.md)도 직접 읽을 수 있습니다.
+> 계정 풀 라우팅, BYOK 설정, 하위 에이전트 라우팅, 네트워크 진단과 문제 해결에 관한 자세한 설명은 온라인 [사용 설명서(영어)](https://yuzhiqiang1993.github.io/antigravity-studio/en/)에서 확인할 수 있습니다. 저장소의 [docs/en/README.md](../docs/en/README.md)도 직접 읽을 수 있습니다.
 
 **세 단계로 시작하기**
 
@@ -149,10 +149,10 @@ Antigravity 클라이언트 (App / IDE / CLI / VS Code 확장)
 <details>
 <summary>라우팅 허브, Composer HUD, 시스템 트레이 팝오버</summary>
 
-![클라이언트 Composer HUD](../img/zh/composer_hud.png)
+![클라이언트 Composer HUD](../img/en/composer_hud.png)
 
 <p align="center">
-  <img src="../img/zh/tray_popover.png" alt="시스템 트레이 팝오버와 경량 모드" width="388">
+  <img src="../img/en/tray_popover.png" alt="시스템 트레이 팝오버와 경량 모드" width="388">
 </p>
 
 </details>
@@ -160,36 +160,36 @@ Antigravity 클라이언트 (App / IDE / CLI / VS Code 확장)
 <details>
 <summary>계정 할당량, 계정 풀 설정, 클라이언트 로그인 계정 전환</summary>
 
-![계정 할당량과 라우팅](../img/zh/account_quota.png)
-![계정 풀 설정](../img/zh/account_pool_relay.png)
-![클라이언트 로그인 계정 전환](../img/zh/account_switch.png)
+![계정 할당량과 라우팅](../img/en/account_quota.png)
+![계정 풀 설정](../img/en/account_pool_relay.png)
+![클라이언트 로그인 계정 전환](../img/en/account_switch.png)
 
 </details>
 
 <details>
 <summary>모델 관리, 제공업체 프리셋, 하위 에이전트 라우팅</summary>
 
-![모델 관리](../img/zh/model_management.png)
-![제공업체 프리셋](../img/zh/provider_presets.png)
-![역할별 하위 에이전트 라우팅](../img/zh/settings_subagent.png)
+![모델 관리](../img/en/model_management.png)
+![제공업체 프리셋](../img/en/provider_presets.png)
+![역할별 하위 에이전트 라우팅](../img/en/settings_subagent.png)
 
 </details>
 
 <details>
 <summary>클라이언트 통합 세션과 AI 제목 생성</summary>
 
-![클라이언트 통합 세션 관리](../img/zh/session_management.png)
-![AI 제목 생성](../img/zh/session_rename_ai.png)
+![클라이언트 통합 세션 관리](../img/en/session_management.png)
+![AI 제목 생성](../img/en/session_rename_ai.png)
 
 </details>
 
 <details>
 <summary>사용량 통계, 호출 로그, 네트워크 진단, 일반 설정</summary>
 
-![사용량 통계](../img/zh/usage_statistics.png)
-![호출 로그](../img/zh/activity_logs.png)
-![네트워크 진단](../img/zh/health_doctor.png)
-![일반 설정](../img/zh/settings_general.png)
+![사용량 통계](../img/en/usage_statistics.png)
+![호출 로그](../img/en/activity_logs.png)
+![네트워크 진단](../img/en/health_doctor.png)
+![일반 설정](../img/en/settings_general.png)
 
 </details>
 
@@ -289,7 +289,7 @@ Antigravity App의 Composer HUD에서는 다음 메시지 예측이 기본으로
 
 - **커뮤니티 테마** [온라인 테마 갤러리](https://yuzhiqiang1993.github.io/antigravity-themes/)를 둘러보거나 [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes)에 PR로 라이트·다크 테마와 인터랙티브 마스코트를 제출하세요. 병합된 테마는 Studio의 테마 갤러리에 자동으로 등록되고 제작자 순위에도 반영됩니다.
 - **오류와 제안** [GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues)에 앱 버전, 운영체제 버전, 재현 단계, 민감한 정보를 제거한 오류 내용을 첨부하세요. Token, API 키, 비공개 대화를 게시하지 마세요.
-- **QQ 그룹** `613214996`에서 설정 관련 질문과 릴리스 소식을 나눕니다.
+- **질문 및 토론** — 설정 문의나 사용 팁은 [GitHub Discussions](https://github.com/yuzhiqiang1993/antigravity-studio/discussions)에서 나눌 수 있습니다.
 
 <a href="https://star-history.com/#yuzhiqiang1993/antigravity-studio&Date">
   <picture>

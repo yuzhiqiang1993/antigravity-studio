@@ -12,7 +12,7 @@
 [![版本](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![下載次數](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
 [![授權條款](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](../LICENSE)
-[![QQ 社群](https://img.shields.io/badge/QQ%E7%BE%A4-613214996-12B7F5?style=flat-square)](#support)
+[![主題廣場](https://img.shields.io/badge/%E4%B8%BB%E9%A1%8C%E5%BB%A3%E5%A0%B4-antigravity--themes-7c3aed?style=flat-square)](https://yuzhiqiang1993.github.io/antigravity-themes/)
 
 [AI 一鍵安裝](#ai-setup) · [功能示範](#demo-video) · [功能](#features) · [主題廣場](https://yuzhiqiang1993.github.io/antigravity-themes/) · [下載](#download) · [使用方式](#usage) · [使用指南](https://yuzhiqiang1993.github.io/antigravity-studio/) · [介面截圖](#screenshots) · [常見問題](#faq) · [更新紀錄](../CHANGELOG.md)
 
@@ -289,6 +289,7 @@ Antigravity App 的 Composer HUD 預設開啟「下一句預測」。回覆結�
 
 - **社群主題與投稿** — 瀏覽 [線上主題廣場](https://yuzhiqiang1993.github.io/antigravity-themes/)，或到 [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes) 提交 PR，分享日夜雙模式主題與互動精靈。合併後會自動上架 Studio 主題廣場，並計入社群創作者排行榜。
 - **問題回報與建議** — 請在 [GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues) 附上應用程式版本、作業系統版本、重現步驟與移除敏感資訊後的錯誤訊息。請勿公開 Token、API Key 或私人對話。
+- **問答與討論** — 公開問答與使用經驗交流請見 [GitHub Discussions](https://github.com/yuzhiqiang1993/antigravity-studio/discussions)。
 - **日常交流** — QQ 群組 `613214996`，提供使用協助與版本通知。
 
 <a href="https://star-history.com/#yuzhiqiang1993/antigravity-studio&Date">

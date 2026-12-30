@@ -12,16 +12,16 @@
 [![Версия](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![Скачивания](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
 [![Лицензия](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](../LICENSE)
-[![Группа QQ](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
+[![Themes](https://img.shields.io/badge/themes-gallery-7c3aed?style=flat-square)](https://yuzhiqiang1993.github.io/antigravity-themes/)
 
-[Установка с ИИ](#ai-setup) · [Демонстрация](#demo-video) · [Возможности](#features) · [Галерея тем](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Скачать](#download) · [Начало работы](#usage) · [Руководство на китайском](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Скриншоты](#screenshots) · [Частые вопросы](#faq) · [История изменений](../CHANGELOG.md)
+[Установка с ИИ](#ai-setup) · [Демонстрация](#demo-video) · [Возможности](#features) · [Галерея тем](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Скачать](#download) · [Начало работы](#usage) · [Руководство (EN)](https://yuzhiqiang1993.github.io/antigravity-studio/en/) · [Скриншоты](#screenshots) · [Частые вопросы](#faq) · [История изменений](../CHANGELOG.md)
 
 </div>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../img/zh/overview-dark.png">
-    <img alt="Главное окно Antigravity Studio с маршрутизацией запросов" src="../img/zh/overview.png" width="92%">
+    <source media="(prefers-color-scheme: dark)" srcset="../img/en/overview-dark.png">
+    <img alt="Главное окно Antigravity Studio с маршрутизацией запросов" src="../img/en/overview.png" width="92%">
   </picture>
 </p>
 
@@ -114,7 +114,7 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 
 ## Начало работы
 
-> Подробное описание пула аккаунтов, BYOK, маршрутизации субагентов, диагностики сети и устранения неполадок есть в [онлайн-руководстве на китайском](https://yuzhiqiang1993.github.io/antigravity-studio/). Его также можно прочитать в [docs/README.md](../docs/README.md) прямо в репозитории.
+> Подробное описание пула аккаунтов, BYOK, маршрутизации субагентов, диагностики сети и устранения неполадок есть в [онлайн-руководстве (на английском)](https://yuzhiqiang1993.github.io/antigravity-studio/en/). Его также можно прочитать в [docs/en/README.md](../docs/en/README.md) прямо в репозитории.
 
 **Три шага до первого запроса**
 
@@ -151,10 +151,10 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 <details>
 <summary>Маршрутизация, Composer HUD и панель трея</summary>
 
-![Composer HUD в клиенте](../img/zh/composer_hud.png)
+![Composer HUD в клиенте](../img/en/composer_hud.png)
 
 <p align="center">
-  <img src="../img/zh/tray_popover.png" alt="Панель трея и лёгкий режим" width="388">
+  <img src="../img/en/tray_popover.png" alt="Панель трея и лёгкий режим" width="388">
 </p>
 
 </details>
@@ -162,36 +162,36 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 <details>
 <summary>Квоты аккаунтов, настройки пула и смена аккаунта клиента</summary>
 
-![Квоты аккаунтов и стратегии маршрутизации](../img/zh/account_quota.png)
-![Настройки пула аккаунтов](../img/zh/account_pool_relay.png)
-![Смена аккаунта входа в клиенте](../img/zh/account_switch.png)
+![Квоты аккаунтов и стратегии маршрутизации](../img/en/account_quota.png)
+![Настройки пула аккаунтов](../img/en/account_pool_relay.png)
+![Смена аккаунта входа в клиенте](../img/en/account_switch.png)
 
 </details>
 
 <details>
 <summary>Управление моделями, готовые настройки провайдеров и маршрутизация субагентов</summary>
 
-![Управление моделями](../img/zh/model_management.png)
-![Готовые настройки провайдеров](../img/zh/provider_presets.png)
-![Маршрутизация субагентов по ролям](../img/zh/settings_subagent.png)
+![Управление моделями](../img/en/model_management.png)
+![Готовые настройки провайдеров](../img/en/provider_presets.png)
+![Маршрутизация субагентов по ролям](../img/en/settings_subagent.png)
 
 </details>
 
 <details>
 <summary>Общая история сеансов и названия от ИИ</summary>
 
-![Управление сеансами разных клиентов](../img/zh/session_management.png)
-![Создание названий сеансов с помощью ИИ](../img/zh/session_rename_ai.png)
+![Управление сеансами разных клиентов](../img/en/session_management.png)
+![Создание названий сеансов с помощью ИИ](../img/en/session_rename_ai.png)
 
 </details>
 
 <details>
 <summary>Статистика использования, журнал вызовов, диагностика сети и основные настройки</summary>
 
-![Статистика использования](../img/zh/usage_statistics.png)
-![Журнал вызовов](../img/zh/activity_logs.png)
-![Диагностика сети](../img/zh/health_doctor.png)
-![Основные настройки](../img/zh/settings_general.png)
+![Статистика использования](../img/en/usage_statistics.png)
+![Журнал вызовов](../img/en/activity_logs.png)
+![Диагностика сети](../img/en/health_doctor.png)
+![Основные настройки](../img/en/settings_general.png)
 
 </details>
 
@@ -291,7 +291,7 @@ Studio сохраняет выбранный порт, чтобы настрой
 
 - **Темы сообщества.** Посетите [интерактивную галерею](https://yuzhiqiang1993.github.io/antigravity-themes/) или отправьте PR в [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes) со своей темой для светлого и тёмного режимов и маскотом. После принятия тема появится во вкладке «Галерея» Studio и будет учтена в рейтинге авторов.
 - **Ошибки и идеи.** Создайте [GitHub Issue](https://github.com/yuzhiqiang1993/antigravity-studio/issues), укажите версию приложения и ОС, шаги воспроизведения и сообщение об ошибке без секретных данных. Не публикуйте Token, API-ключи или личную переписку.
-- **Группа QQ.** `613214996` для вопросов по настройке и уведомлений о новых версиях.
+- **Вопросы и обсуждения.** Вопросы по настройке и обмен опытом — в [GitHub Discussions](https://github.com/yuzhiqiang1993/antigravity-studio/discussions).
 
 <a href="https://star-history.com/#yuzhiqiang1993/antigravity-studio&Date">
   <picture>

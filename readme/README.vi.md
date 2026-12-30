@@ -12,16 +12,16 @@
 [![Phiên bản](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![Lượt tải](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
 [![Giấy phép](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](../LICENSE)
-[![Nhóm QQ](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
+[![Themes](https://img.shields.io/badge/themes-gallery-7c3aed?style=flat-square)](https://yuzhiqiang1993.github.io/antigravity-themes/)
 
-[Cài đặt bằng AI](#ai-setup) · [Video giới thiệu](#demo-video) · [Tính năng](#features) · [Thư viện chủ đề](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Tải xuống](#download) · [Cách dùng](#usage) · [Hướng dẫn sử dụng bằng tiếng Trung](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Ảnh giao diện](#screenshots) · [Câu hỏi thường gặp](#faq) · [Lịch sử cập nhật](../CHANGELOG.md)
+[Cài đặt bằng AI](#ai-setup) · [Video giới thiệu](#demo-video) · [Tính năng](#features) · [Thư viện chủ đề](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Tải xuống](#download) · [Cách dùng](#usage) · [Hướng dẫn sử dụng (EN)](https://yuzhiqiang1993.github.io/antigravity-studio/en/) · [Ảnh giao diện](#screenshots) · [Câu hỏi thường gặp](#faq) · [Lịch sử cập nhật](../CHANGELOG.md)
 
 </div>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../img/zh/overview-dark.png">
-    <img alt="Xem trước trung tâm định tuyến Antigravity Studio" src="../img/zh/overview.png" width="92%">
+    <source media="(prefers-color-scheme: dark)" srcset="../img/en/overview-dark.png">
+    <img alt="Xem trước trung tâm định tuyến Antigravity Studio" src="../img/en/overview.png" width="92%">
   </picture>
 </p>
 
@@ -114,7 +114,7 @@ Khi khay hệ thống khả dụng, Studio vẫn chạy nền sau khi bạn đó
 
 ## Cách dùng
 
-> Để xem đầy đủ cách định tuyến nhóm tài khoản, kết nối mô hình BYOK, định tuyến tác nhân phụ, chẩn đoán mạng và xử lý lỗi, đọc [hướng dẫn sử dụng trực tuyến bằng tiếng Trung](https://yuzhiqiang1993.github.io/antigravity-studio/) hoặc [docs/README.md](../docs/README.md) trong kho mã.
+> Để xem đầy đủ cách định tuyến nhóm tài khoản, kết nối mô hình BYOK, định tuyến tác nhân phụ, chẩn đoán mạng và xử lý lỗi, đọc [hướng dẫn sử dụng trực tuyến (tiếng Anh)](https://yuzhiqiang1993.github.io/antigravity-studio/en/) hoặc [docs/en/README.md](../docs/en/README.md) trong kho mã.
 
 **Bắt đầu qua ba bước**
 
@@ -151,10 +151,10 @@ Khi khay hệ thống khả dụng, Studio vẫn chạy nền sau khi bạn đó
 <details>
 <summary>Trung tâm định tuyến, Composer HUD và khay hệ thống</summary>
 
-![Composer HUD trong ứng dụng khách](../img/zh/composer_hud.png)
+![Composer HUD trong ứng dụng khách](../img/en/composer_hud.png)
 
 <p align="center">
-  <img src="../img/zh/tray_popover.png" alt="Bảng khay hệ thống và chế độ nhẹ" width="388">
+  <img src="../img/en/tray_popover.png" alt="Bảng khay hệ thống và chế độ nhẹ" width="388">
 </p>
 
 </details>
@@ -162,36 +162,36 @@ Khi khay hệ thống khả dụng, Studio vẫn chạy nền sau khi bạn đó
 <details>
 <summary>Hạn mức tài khoản, cài đặt nhóm và chuyển tài khoản đăng nhập</summary>
 
-![Hạn mức và định tuyến tài khoản](../img/zh/account_quota.png)
-![Cài đặt nhóm tài khoản](../img/zh/account_pool_relay.png)
-![Chuyển tài khoản đăng nhập của ứng dụng khách](../img/zh/account_switch.png)
+![Hạn mức và định tuyến tài khoản](../img/en/account_quota.png)
+![Cài đặt nhóm tài khoản](../img/en/account_pool_relay.png)
+![Chuyển tài khoản đăng nhập của ứng dụng khách](../img/en/account_switch.png)
 
 </details>
 
 <details>
 <summary>Quản lý mô hình, cấu hình sẵn của nhà cung cấp và định tuyến tác nhân phụ</summary>
 
-![Quản lý mô hình](../img/zh/model_management.png)
-![Cấu hình sẵn của nhà cung cấp](../img/zh/provider_presets.png)
-![Định tuyến tác nhân phụ theo vai trò](../img/zh/settings_subagent.png)
+![Quản lý mô hình](../img/en/model_management.png)
+![Cấu hình sẵn của nhà cung cấp](../img/en/provider_presets.png)
+![Định tuyến tác nhân phụ theo vai trò](../img/en/settings_subagent.png)
 
 </details>
 
 <details>
 <summary>Phiên giữa các ứng dụng và tạo tiêu đề bằng AI</summary>
 
-![Quản lý phiên giữa các ứng dụng](../img/zh/session_management.png)
-![Tạo tiêu đề bằng AI](../img/zh/session_rename_ai.png)
+![Quản lý phiên giữa các ứng dụng](../img/en/session_management.png)
+![Tạo tiêu đề bằng AI](../img/en/session_rename_ai.png)
 
 </details>
 
 <details>
 <summary>Thống kê sử dụng, nhật ký hoạt động, chẩn đoán mạng và cài đặt chung</summary>
 
-![Thống kê sử dụng](../img/zh/usage_statistics.png)
-![Nhật ký hoạt động](../img/zh/activity_logs.png)
-![Chẩn đoán mạng](../img/zh/health_doctor.png)
-![Cài đặt chung](../img/zh/settings_general.png)
+![Thống kê sử dụng](../img/en/usage_statistics.png)
+![Nhật ký hoạt động](../img/en/activity_logs.png)
+![Chẩn đoán mạng](../img/en/health_doctor.png)
+![Cài đặt chung](../img/en/settings_general.png)
 
 </details>
 
@@ -291,7 +291,7 @@ Nếu ứng dụng giúp bạn tiết kiệm thời gian, hãy tặng một Star
 
 - **Chủ đề cộng đồng và đóng góp**. Duyệt [thư viện chủ đề tương tác](https://yuzhiqiang1993.github.io/antigravity-themes/) hoặc gửi PR đến [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes) để chia sẻ chủ đề sáng/tối cùng linh vật của bạn. Sau khi hợp nhất, chủ đề tự xuất hiện trong thư viện của Studio và được tính vào bảng xếp hạng tác giả.
 - **Báo lỗi và đề xuất**. Mở [GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues), kèm phiên bản ứng dụng, hệ điều hành, bước tái hiện và thông báo lỗi đã ẩn dữ liệu nhạy cảm. Không đăng Token, API Key hay cuộc trò chuyện riêng tư.
-- **Nhóm QQ**. `613214996` để trao đổi cách thiết lập và nhận thông tin phát hành.
+- **Hỏi đáp & thảo luận**. Đặt câu hỏi về cấu hình hoặc chia sẻ cách dùng tại [GitHub Discussions](https://github.com/yuzhiqiang1993/antigravity-studio/discussions).
 
 <a href="https://star-history.com/#yuzhiqiang1993/antigravity-studio&Date">
   <picture>

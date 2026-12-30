@@ -12,16 +12,16 @@ Aplikasi desktop untuk perutean multiakun dan proksi model lokal Antigravity. Be
 [![Rilis](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![Unduhan](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
 [![Lisensi](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](../LICENSE)
-[![Grup QQ](https://img.shields.io/badge/QQ%20Group-613214996-12B7F5?style=flat-square)](#support)
+[![Themes](https://img.shields.io/badge/themes-gallery-7c3aed?style=flat-square)](https://yuzhiqiang1993.github.io/antigravity-themes/)
 
-[Pasang lewat AI](#ai-setup) · [Video demo](#demo-video) · [Fitur](#features) · [Tema](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Unduh](#download) · [Penggunaan](#usage) · [Panduan pengguna (Mandarin)](https://yuzhiqiang1993.github.io/antigravity-studio/) · [Tangkapan layar](#screenshots) · [Tanya jawab](#faq) · [Catatan perubahan](../CHANGELOG.md)
+[Pasang lewat AI](#ai-setup) · [Video demo](#demo-video) · [Fitur](#features) · [Tema](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Unduh](#download) · [Penggunaan](#usage) · [Panduan pengguna (EN)](https://yuzhiqiang1993.github.io/antigravity-studio/en/) · [Tangkapan layar](#screenshots) · [Tanya jawab](#faq) · [Catatan perubahan](../CHANGELOG.md)
 
 </div>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../img/zh/overview-dark.png">
-    <img alt="Pratinjau Pusat perutean Antigravity Studio" src="../img/zh/overview.png" width="92%">
+    <source media="(prefers-color-scheme: dark)" srcset="../img/en/overview-dark.png">
+    <img alt="Pratinjau Pusat perutean Antigravity Studio" src="../img/en/overview.png" width="92%">
   </picture>
 </p>
 
@@ -114,7 +114,7 @@ Jika baki sistem tersedia, Studio tetap berjalan di latar belakang saat jendela 
 
 ## Penggunaan
 
-> Panduan lengkap perutean grup akun, penyiapan BYOK, perutean subagen, diagnosis jaringan, dan pemecahan masalah tersedia di [panduan pengguna daring berbahasa Mandarin](https://yuzhiqiang1993.github.io/antigravity-studio/). Anda juga dapat membaca [docs/README.md](../docs/README.md) langsung di repositori.
+> Panduan lengkap perutean grup akun, penyiapan BYOK, perutean subagen, diagnosis jaringan, dan pemecahan masalah tersedia di [panduan pengguna daring berbahasa Inggris](https://yuzhiqiang1993.github.io/antigravity-studio/en/). Anda juga dapat membaca [docs/en/README.md](../docs/en/README.md) langsung di repositori.
 
 **Mulai dalam tiga langkah**
 
@@ -151,10 +151,10 @@ Klien Antigravity (App / IDE / CLI / ekstensi VS Code)
 <details>
 <summary>Pusat perutean, Composer HUD, dan panel baki sistem</summary>
 
-![Composer HUD pada klien](../img/zh/composer_hud.png)
+![Composer HUD pada klien](../img/en/composer_hud.png)
 
 <p align="center">
-  <img src="../img/zh/tray_popover.png" alt="Panel baki sistem dan mode ringan" width="388">
+  <img src="../img/en/tray_popover.png" alt="Panel baki sistem dan mode ringan" width="388">
 </p>
 
 </details>
@@ -162,36 +162,36 @@ Klien Antigravity (App / IDE / CLI / ekstensi VS Code)
 <details>
 <summary>Kuota akun, pengaturan grup, dan pergantian akun klien</summary>
 
-![Kuota akun dan perutean](../img/zh/account_quota.png)
-![Pengaturan perutean grup akun](../img/zh/account_pool_relay.png)
-![Pergantian akun login klien](../img/zh/account_switch.png)
+![Kuota akun dan perutean](../img/en/account_quota.png)
+![Pengaturan perutean grup akun](../img/en/account_pool_relay.png)
+![Pergantian akun login klien](../img/en/account_switch.png)
 
 </details>
 
 <details>
 <summary>Pengelolaan model, prasetel penyedia, dan perutean subagen</summary>
 
-![Pengelolaan model](../img/zh/model_management.png)
-![Prasetel penyedia](../img/zh/provider_presets.png)
-![Perutean subagen berdasarkan peran](../img/zh/settings_subagent.png)
+![Pengelolaan model](../img/en/model_management.png)
+![Prasetel penyedia](../img/en/provider_presets.png)
+![Perutean subagen berdasarkan peran](../img/en/settings_subagent.png)
 
 </details>
 
 <details>
 <summary>Sesi lintas klien dan judul dari AI</summary>
 
-![Pengelolaan sesi lintas klien](../img/zh/session_management.png)
-![Pembuatan judul dengan AI](../img/zh/session_rename_ai.png)
+![Pengelolaan sesi lintas klien](../img/en/session_management.png)
+![Pembuatan judul dengan AI](../img/en/session_rename_ai.png)
 
 </details>
 
 <details>
 <summary>Statistik penggunaan, log panggilan, diagnosis jaringan, dan pengaturan</summary>
 
-![Statistik penggunaan](../img/zh/usage_statistics.png)
-![Log panggilan](../img/zh/activity_logs.png)
-![Diagnosis jaringan](../img/zh/health_doctor.png)
-![Pengaturan umum](../img/zh/settings_general.png)
+![Statistik penggunaan](../img/en/usage_statistics.png)
+![Log panggilan](../img/en/activity_logs.png)
+![Diagnosis jaringan](../img/en/health_doctor.png)
+![Pengaturan umum](../img/en/settings_general.png)
 
 </details>
 
@@ -291,7 +291,7 @@ Jika membantu menghemat waktu, dukung proyek ini dengan Star.
 
 - **Tema komunitas** — Jelajahi [galeri tema interaktif](https://yuzhiqiang1993.github.io/antigravity-themes/) atau kirim tema terang/gelap beserta maskot interaktif melalui PR di [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes). Tema yang sudah digabungkan otomatis tersedia di tab Galeri tema dan masuk peringkat kreator Studio.
 - **Bug dan ide** — Buka [GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues) dengan versi aplikasi, versi sistem operasi, langkah reproduksi, dan pesan kesalahan yang sudah disamarkan. Jangan sertakan Token, API Key, atau percakapan pribadi.
-- **Komunitas QQ** — Grup `613214996` untuk bantuan konfigurasi dan kabar rilis.
+- **Tanya jawab & diskusi** — Ajukan pertanyaan konfigurasi atau bagikan alur kerja di [GitHub Discussions](https://github.com/yuzhiqiang1993/antigravity-studio/discussions).
 
 <a href="https://star-history.com/#yuzhiqiang1993/antigravity-studio&Date">
   <picture>
