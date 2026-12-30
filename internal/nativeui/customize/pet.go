@@ -5,7 +5,10 @@ import (
 	"cmp"
 	"errors"
 	"image"
+	"maps"
+	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,10 +30,14 @@ func (e *workbench) petPanel() {
 				ui.Text(e.Mask(pet.Name)).Style(s.MaxLines(1), s.MaxWidth(152))
 			}
 		})
-		// 有本地源目录时服务始终保留原清单中的精灵，故只给无本地源的草稿提供替换入口。
+		// 有本地源目录时服务始终保留原清单中的精灵，故只给无本地源的草稿提供替换入口；
+		// 本地源提供只读热重载，方便外部编辑精灵或壁纸后直接刷新预览。
 		if d.SourceType != "" && d.SourceType != community {
 			if pet == nil {
 				ui.Text(e.T("composerHudPetUnsupportedTheme")).Style(s.TextColor(s.Palette.TextMuted))
+			}
+			if e.canReloadLocal() {
+				outline("refresh-cw", e.T("themeWorkbenchReloadLocal"), e.reloadLocalPreview).Disabled(e.busy).Style(s.AlignSelf(s.Start), s.Height(28))
 			}
 			return
 		}
@@ -106,23 +113,90 @@ func (e *workbench) pickSprite() {
 	})
 }
 
+func (e *workbench) canReloadLocal() bool {
+	return e.Svc != nil && e.original.Source != "" && e.original.Source != community && e.original.PackID != ""
+}
+
+// 仅只读重新扫描源目录素材以刷新预览；保留原目录保护，且不覆盖尚未保存的配色/文案草稿。
+func (e *workbench) reloadLocalPreview() {
+	if !e.canReloadLocal() || e.busy() {
+		return
+	}
+	svc, src, id := e.Svc, e.original.Source, e.original.PackID
+	var pack model.EditableThemePack
+	e.Load("theme-reload-local", func() error {
+		var err error
+		pack, err = svc.GetEditableThemePack(src, id)
+		if err == nil {
+			localPet(svc, &pack)
+		}
+		return err
+	}, func(err error) {
+		if err != nil {
+			e.Error(errors.New(e.T("themeWorkbenchOpenFailed", "error", err.Error())))
+			return
+		}
+		e.applyReloadedLocalPack(pack)
+	})
+}
+
+func (e *workbench) applyReloadedLocalPack(pack model.EditableThemePack) {
+	assets := map[string]string{}
+	maps.Copy(assets, pack.WallpaperURLs)
+	maps.Copy(assets, pack.PetSpriteURLs)
+	e.sources = assets
+	e.pictures = make(map[artKey]*ui.Signal[*artwork])
+	e.warnings = pack.Warnings
+
+	prev := e.doc.Peek()
+	next := *prev
+	if !prev.dirty && len(pack.Variants) > 0 {
+		variants := slices.Clone(pack.Variants)
+		for i := range variants {
+			fillCore(&variants[i])
+		}
+		next.Variants = variants
+		next.Manifest = pack.Manifest
+		next.Manifest.DisplayName = cmp.Or(next.Manifest.DisplayName, e.original.title(), pack.PackID)
+		if e.variant.Peek() >= len(variants) {
+			e.variant.Set(0)
+		}
+	} else {
+		next.Manifest.ComposerPet = pack.Manifest.ComposerPet
+	}
+	if pet := next.Manifest.ComposerPet; pet == nil {
+		e.stage.Set("")
+	} else if curStage := e.stage.Peek(); curStage != "" && !slices.ContainsFunc(pet.Stages, func(st model.ThemeComposerPetStage) bool { return st.ID == curStage }) {
+		e.stage.Set("")
+	}
+	e.doc.Set(&next)
+	e.resetControls()
+	e.Toast(e.T("themeWorkbenchReloadLocalDone"))
+}
+
 func (e *workbench) petControls() {
 	pet := e.doc.Get().Manifest.ComposerPet
 	if pet == nil {
 		return
 	}
 	name := cmp.Or(pet.Name, e.T("hostThemeBadgePet"))
-	poses := []string{"idle", "walk", "tool", "thinking", "waitConfirm", "sleep", "error"}
+	poses := []string{"idle", "walk", "turbo", "tool", "thinking", "waitConfirm", "stageUp", "subagent", "sleep", "error"}
 	kit.DialogSelect(e.pose, poses, func(pose string) string {
 		switch pose {
 		case "walk":
 			return e.T("trayDispatchStreamingShort")
+		case "turbo":
+			return e.T("themeWorkbenchPetPoseTurbo")
 		case "tool":
 			return e.T("activityToolCall")
 		case "thinking":
 			return e.T("trayDispatchThinkingShort")
 		case "waitConfirm":
 			return e.T("nodeCheckPending")
+		case "stageUp":
+			return e.T("themeWorkbenchPetPoseStageUp")
+		case "subagent":
+			return e.T("themeWorkbenchPetPoseSubagent")
 		case "sleep":
 			return "☾  Zzz"
 		case "error":
@@ -196,7 +270,7 @@ func spriteFrame(w, h int, dark bool, pose string, tick int) ui.Rect {
 	}
 	row, col := 0, tick%8
 	switch pose {
-	case "walk":
+	case "walk", "turbo", "subagent":
 		row = 1
 	case "tool":
 		row = 2
@@ -213,6 +287,100 @@ func spriteFrame(w, h int, dark bool, pose string, tick int) ui.Rect {
 		}
 	}
 	return ui.Rect{X: float32(col * side), Y: float32((start + row) * side), W: float32(side), H: float32(side)}
+}
+
+func petAccentColor(pet *model.ThemeComposerPet, mode string) s.Color {
+	fallback := s.Hex("#3894ea")
+	if mode == "dark" {
+		fallback = s.Hex("#52dafa")
+	}
+	if pet == nil || len(pet.Palette) == 0 {
+		return fallback
+	}
+	pal := pet.Palette[mode]
+	return colorOr(cmp.Or(pal.Glint, pal.Water), fallback)
+}
+
+func petAllowsSubagentSquad(pet *model.ThemeComposerPet) bool {
+	return pet == nil || pet.Effects == nil || pet.Effects.SubagentSquad == nil || *pet.Effects.SubagentSquad
+}
+
+// 与 HUD 保持一致：处于高阶形态时，迷你跟班倒序复用更低阶段及基础形态精灵图。
+func petSubagentSpecs(pet *model.ThemeComposerPet, mode, stage string) []spriteSpec {
+	if pet == nil || !petAllowsSubagentSquad(pet) {
+		return nil
+	}
+	stageIdx := -1
+	if stage != "" {
+		stageIdx = slices.IndexFunc(pet.Stages, func(st model.ThemeComposerPetStage) bool { return st.ID == stage })
+	}
+	if stageIdx < 0 {
+		sp := petSpec(pet, mode, "")
+		if sp.src == "" {
+			return nil
+		}
+		return []spriteSpec{sp}
+	}
+	var pool []spriteSpec
+	for i := stageIdx - 1; i >= 0; i-- {
+		sp := petSpec(pet, mode, pet.Stages[i].ID)
+		if sp.src != "" {
+			pool = append(pool, sp)
+		}
+	}
+	if base := petSpec(pet, mode, ""); base.src != "" {
+		pool = append(pool, base)
+	}
+	return pool
+}
+
+func petPreviewStep(pose string) time.Duration {
+	switch pose {
+	case "turbo":
+		return 75 * time.Millisecond
+	case "stageUp":
+		return 95 * time.Millisecond
+	default:
+		return 150 * time.Millisecond
+	}
+}
+
+func drawPetEffects(p *ui.Painter, dst ui.Rect, accent s.Color, pose string, tick int, animate bool) float32 {
+	switch pose {
+	case "turbo":
+		p.Fill(ui.Rect{X: dst.X + dst.W*.12, Y: dst.Y + dst.H*.82, W: dst.W * .76, H: 4}, accent.Alpha(.28), 2)
+		shift := float32(0)
+		if animate {
+			shift = float32(tick%3) * 3
+		}
+		for i, ratio := range []float32{.34, .58} {
+			w := float32(14 - i*4)
+			p.Fill(ui.Rect{X: dst.X - w - 5 - shift, Y: dst.Y + dst.H*ratio, W: w, H: 2.5}, accent.Alpha(.55-float32(i)*.15), 1.25)
+		}
+		return 0
+	case "stageUp":
+		phase := float64(tick%12) / 12.0
+		hop := float32(0)
+		if animate {
+			hop = float32(math.Sin(phase*math.Pi)) * 6
+		}
+		glowAlpha := float32(.22)
+		if animate {
+			glowAlpha = float32(.16 + .2*math.Sin(phase*math.Pi))
+		}
+		p.Fill(ui.Rect{X: dst.X + dst.W*.08, Y: dst.Y + dst.H*.78, W: dst.W * .84, H: 5}, accent.Alpha(glowAlpha), 2.5)
+		for i, pt := range [][2]float32{{-.12, .18}, {1.04, .12}, {.5, -.08}} {
+			pulse := float32(1)
+			if animate {
+				pulse = float32(.45 + .55*math.Sin((phase+float64(i)*.28)*math.Pi*2))
+			}
+			sz := float32(3.5) + pulse*1.5
+			p.Fill(ui.Rect{X: dst.X + dst.W*pt[0], Y: dst.Y + dst.H*pt[1] - hop*.6, W: sz, H: sz}, accent.Alpha(.35+.55*pulse), sz*.5)
+		}
+		return -hop
+	default:
+		return 0
+	}
 }
 
 func (e *workbench) sprite(mode, stage, pose string, pet *model.ThemeComposerPet) string {
@@ -235,18 +403,56 @@ func (e *workbench) sprite(mode, stage, pose string, pet *model.ThemeComposerPet
 	if spriteFrame(w, h, false, pose, 0).W == 0 {
 		return e.T("themeImgDecodeFailed")
 	}
+	var squadBitmaps []*ui.Bitmap
+	if pose == "subagent" {
+		for _, subSpec := range petSubagentSpecs(pet, mode, stage) {
+			if subArt := e.picture(subSpec.src, subSpec.render != "auto"); subArt != nil {
+				if subBmp, ok := subArt.source.(*ui.Bitmap); ok {
+					squadBitmaps = append(squadBitmaps, subBmp)
+				}
+			}
+		}
+	}
+	accent := petAccentColor(pet, mode)
 	box := ui.Box().Label(e.Mask(cmp.Or(pet.Name, e.T("hostThemeBadgePet")))).Style(s.Width(s.Fill), s.NoShrink(true), s.Height(s.Length(spec.size)))
 	playing := kit.WatchMotion(box)
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		tick := 0
-		if playing() && pose != "sleep" && pose != "error" {
-			const step = 150 * time.Millisecond
+		animate := playing() && !p.ReduceMotion() && pose != "sleep" && pose != "error"
+		if animate {
+			step := petPreviewStep(pose)
 			tick = int(p.Now().UnixMilli()/step.Milliseconds()%24 + 24)
 			p.RepaintAfter(step)
 		}
 		side := min(r.H, r.W)
-		dst := ui.Rect{X: r.X + (r.W-side)*.5, Y: r.Y + float32(spec.offset), W: side, H: side}
+		baseX := r.X + (r.W-side)*.5
+		mini := side * .56
+		if pose == "subagent" && len(squadBitmaps) > 0 {
+			totalW := side + 2*(mini+2)
+			baseX = r.X + max(0, (r.W-totalW)*.5)
+		}
+		dst := ui.Rect{X: baseX, Y: r.Y + float32(spec.offset), W: side, H: side}
+		dy := drawPetEffects(p, dst, accent, pose, tick, animate)
+		dst.Y += dy
 		p.ImageRegion(bitmap, spriteFrame(w, h, mode == "dark", pose, tick), dst)
+		if pose == "subagent" && len(squadBitmaps) > 0 {
+			subPoses := [2]string{"walk", "tool"}
+			for i := range 2 {
+				sb := squadBitmaps[i%len(squadBitmaps)]
+				sw, sh := sb.Size()
+				frame := spriteFrame(sw, sh, mode == "dark", subPoses[i], tick+2+i*3)
+				if frame.W == 0 {
+					continue
+				}
+				subDst := ui.Rect{
+					X: baseX + side + 2 + float32(i)*(mini+2),
+					Y: dst.Y + side - mini,
+					W: mini,
+					H: mini,
+				}
+				p.ImageRegion(sb, frame, subDst, ui.ImageOptions{Tint: s.RGBA(255, 255, 255, .86-float32(i)*.08)})
+			}
+		}
 	})
 	return ""
 }

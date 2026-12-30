@@ -485,3 +485,60 @@ func TestStudioAppearanceBarInCustomize(t *testing.T) {
 		t.Fatalf("响应式绑定不正确，读取 %v，写入 %v", tt.Untracked(), tt.OwnedWrites())
 	}
 }
+
+func TestWorkbenchPetPreviewPosesAndLocalReload(t *testing.T) {
+	// 1. 验证 turbo / stageUp / subagent 帧映射与高阶跟班池倒序复用下级阶段图集
+	if got := spriteFrame(512, 256, false, "turbo", 3); got.Y != 64 || got.X != 192 {
+		t.Fatalf("turbo 应映射至 Row 1，实际 %+v", got)
+	}
+	if got := spriteFrame(512, 256, false, "stageUp", 2); got.Y != 0 || got.X != 128 {
+		t.Fatalf("stageUp 应映射至 Row 0，实际 %+v", got)
+	}
+	if got := spriteFrame(512, 256, false, "subagent", 1); got.Y != 64 || got.X != 64 {
+		t.Fatalf("subagent 应映射至 Row 1，实际 %+v", got)
+	}
+	pet := &model.ThemeComposerPet{
+		Sprite: "assets/base.png",
+		Stages: []model.ThemeComposerPetStage{
+			{ID: "mid", Sprite: "assets/mid.png"},
+			{ID: "pro", Sprite: "assets/pro.png"},
+		},
+	}
+	pool := petSubagentSpecs(pet, "light", "pro")
+	if len(pool) != 2 || pool[0].src != "assets/mid.png" || pool[1].src != "assets/base.png" {
+		t.Fatalf("高阶跟班应按 mid -> base 顺序复用，实际 %+v", pool)
+	}
+	disabled := false
+	pet.Effects = &model.ThemeComposerPetEffects{SubagentSquad: &disabled}
+	if got := petSubagentSpecs(pet, "light", "pro"); len(got) != 0 {
+		t.Fatalf("关闭 subagentSquad 后预览应隐藏跟班，实际 %+v", got)
+	}
+
+	// 2. 验证只读热重载更新资源与宠物配置，且保留未保存配色草稿
+	v := baseVariant("local-pack", "Local Pack", "light")
+	origPack := model.EditableThemePack{
+		Source: plugin, PackID: "local-pack",
+		Manifest:      model.ThemePackManifest{DisplayName: "Local Pack", ComposerPet: &model.ThemeComposerPet{Name: "OldPet", Sprite: "assets/pet.png"}},
+		Variants:      []model.EditableThemeVariant{v},
+		PetSpriteURLs: map[string]string{"assets/pet.png": "data:image/png;base64,OLD"},
+	}
+	var e *workbench
+	tt := ui.NewTester(func() {
+		g := newGallery(kit.NewPage(nil, nil, "zh-CN", false, nil))
+		g.editPack(card{ThemePackSummary: model.ThemePackSummary{Source: plugin, PackID: "local-pack"}}, origPack)
+		e = g.editor.Peek()
+	}, 1080, 700)
+	defer tt.Close()
+	tt.Frame()
+	e.change("color", func(_ *draft, cur *model.EditableThemeVariant) { cur.Seeds.Primary = "#123456" })
+	reloaded := origPack
+	reloaded.Manifest.ComposerPet = &model.ThemeComposerPet{Name: "NewPet", Sprite: "assets/pet.png"}
+	reloaded.PetSpriteURLs = map[string]string{"assets/pet.png": "data:image/png;base64,NEW"}
+	e.applyReloadedLocalPack(reloaded)
+	if e.sources["assets/pet.png"] != "data:image/png;base64,NEW" || e.doc.Peek().Manifest.ComposerPet.Name != "NewPet" {
+		t.Fatalf("热重载未刷新精灵资源与配置: src=%q pet=%+v", e.sources["assets/pet.png"], e.doc.Peek().Manifest.ComposerPet)
+	}
+	if e.current().Seeds.Primary != "#123456" || !e.doc.Peek().dirty {
+		t.Fatal("存在未保存草稿时，热重载不应覆盖用户配色修改")
+	}
+}

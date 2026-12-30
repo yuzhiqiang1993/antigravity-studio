@@ -32,6 +32,9 @@ func (e *workbench) stageView() {
 		})
 		kit.Spacer()
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			if e.canReloadLocal() {
+				outline("refresh-cw", "", e.reloadLocalPreview).Disabled(e.busy).Label(e.T("themeWorkbenchReloadLocal")).Tooltip(e.T("themeWorkbenchReloadLocal")).Style(s.Height(32))
+			}
 			ui.Show(func() bool { return e.scene.Get() != 2 }, func() {
 				outline("panel-left", "", e.toggleSidebar).Style(s.Height(32)).Checked(e.sidebar).Label(e.T("themeWorkbenchToggleSidebar")).Tooltip(e.T("themeWorkbenchToggleSidebar"))
 			})
