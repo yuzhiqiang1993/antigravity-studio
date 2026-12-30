@@ -119,26 +119,30 @@ func TestPolicyUnitsAndReserve(t *testing.T) {
 		t.Fatal("无工作窗口仍允许保存默认值")
 	}
 	d := newPolicyDraft(&target)
-	d.preset.Set(7)
+	d.preset.Set(len(presetLimits) + 1)
 	if parseTokens("1M", 1024) != 1<<20 || parseTokens("1M", 1000) != 1000000 {
 		t.Fatal("上限单位混用")
 	}
 	d.limit.Set("94")
 	d.limitUnit.Set(1)
-	d.threshold.Set("50")
-	d.thresholdUnit.Set(1)
 	if d.validate(p) == "" {
 		t.Fatal("未扣除主模型预留")
 	}
 	d.limit.Set("80")
-	d.threshold.Set("99")
-	if d.validate(p) == "" {
-		t.Fatal("未扣除摘要预留")
-	}
-	d.threshold.Set("60")
 	a, b := d.values()
-	if a != 800000 || b != 480000 || d.validate(p) != "" {
-		t.Fatal("有效百分比未通过校验")
+	if a != 800000 || b <= 0 || b >= a || d.validate(p) != "" {
+		t.Fatalf("有效百分比未通过校验: limit=%d threshold=%d err=%q", a, b, d.validate(p))
+	}
+	// 官方模型保留原有透传 token_threshold 且受安全上限约束。
+	official := policyTarget{
+		kind: model.CompressionTargetOfficialCatalog, capacity: 1000000, output: 64000,
+		defaults: &model.ModelCompressionPolicy{Enabled: true, MaxTokenLimit: 512000, TokenThreshold: 50000, MaxOutputTokens: 32768},
+	}
+	od := newPolicyDraft(&official)
+	od.preset.Set(1)
+	od.selectPreset()
+	if lim, th := od.values(); lim != 256000 || th != 50000 {
+		t.Fatalf("官方模型切预设应保留官方透传阈值: limit=%d threshold=%d", lim, th)
 	}
 }
 
@@ -218,10 +222,13 @@ func TestNativeCardPolicyAndProbes(t *testing.T) {
 	}
 	click(v.T("modelsOfficialDefault") + " · 1M")
 	click("512K")
-	if !tt.HasText(v.T("policyCheckpoint") + "  280K") {
-		t.Error("预设未更新压缩预备线")
+	if !tt.HasText("512,000") || !tt.HasText(v.T("policyGaugeTriggerAt", "value", "512K")) {
+		t.Error("预设未更新自动压缩上限")
 	}
 	click(v.T("policyPresetCustom"))
+	if !tt.HasText(v.T("policyMaxShort", "value", "936K")) {
+		t.Error("自定义模式缺少安全上限快捷按钮")
+	}
 	click(v.T("commonCancel"))
 	click(withCount(p.Name, 1))
 	if tt.HasExactText("工具") || !tt.HasText(v.T("modelsFastProbeShort")) {

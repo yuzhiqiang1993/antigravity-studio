@@ -158,6 +158,52 @@ func ResolveEffectiveCompressionPolicy(policy *ModelCompressionPolicy, capacity 
 	return &resolved
 }
 
+// DefaultBYOKCompressionPolicy 生成自定义模型的默认检查点压缩策略。
+// 对齐官方主力模型的同步压缩、模型回报 Token 计数（缺失时宿主自动回退本地估算）与摘要重试参数。
+func DefaultBYOKCompressionPolicy(contextWindow, outputTokenLimit *int64) ModelCompressionPolicy {
+	limit := int64(256_000)
+	hasWindow := contextWindow != nil && *contextWindow > 0
+	if hasWindow {
+		limit = max((*contextWindow*50)/100, 4)
+	}
+	output := int64(16_384)
+	if outputTokenLimit != nil && *outputTokenLimit > 0 {
+		output = min(*outputTokenLimit, int64(16_384))
+	}
+	output = max(min(output, max(limit/2, 1)), 1)
+	threshold := max(min((limit*54)/100, limit-output), 1)
+	policy := ModelCompressionPolicy{
+		Enabled:                     true,
+		Strategy:                    "CHECKPOINT_STRATEGY_SAME_MODEL",
+		MaxOverheadRatio:            "0.30",
+		MovingWindowSize:            "1",
+		UseLastPlannerModel:         true,
+		IsSync:                      true,
+		UseModelReportedTokenCount:  true,
+		MaxUserRequests:             10,
+		IncludeLastUserMessage:      false,
+		IncludeConversationLog:      true,
+		IncludeRunningTaskSnapshots: true,
+		IncludeSubagentSnapshots:    true,
+		IncludeArtifactSnapshots:    true,
+		RetryConfig: CustomModelCheckpointRetryConfig{
+			MaxRetries:             4,
+			InitialSleepDurationMs: 1000,
+			ExponentialMultiplier:  2,
+			IncludeErrorFeedback:   false,
+		},
+		TokenThreshold:  threshold,
+		MaxTokenLimit:   limit,
+		MaxOutputTokens: output,
+	}
+	if hasWindow {
+		if resolved := ResolveEffectiveCompressionPolicy(&policy, contextWindow, outputTokenLimit); resolved != nil {
+			return *resolved
+		}
+	}
+	return policy
+}
+
 // CLIGatewayWindow 仅用于 agy 的 Gemini REST 目录。CLI 1.5.30 不读取该目录里的
 // Checkpointer 实验，而从 inputTokenLimit 扣除输出预留，工作窗口最多 256K。
 // 只缩小宿主看到的输入预算，不扩大物理窗口，也不改变生成输出上限。
@@ -402,6 +448,9 @@ func RepairLegacyZeroedCompressionPolicy(p *ModelCompressionPolicy) bool {
 	p.IncludeRunningTaskSnapshots = true
 	p.IncludeSubagentSnapshots = true
 	p.IncludeArtifactSnapshots = true
+	p.IsSync = true
+	p.UseModelReportedTokenCount = true
+	p.RetryConfig.MaxRetries = 4
 	p.RetryConfig.InitialSleepDurationMs = 1000
 	p.RetryConfig.ExponentialMultiplier = 2
 	p.UseLastPlannerModel = true

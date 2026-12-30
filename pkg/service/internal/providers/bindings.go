@@ -106,58 +106,21 @@ func retainValidCompressionPolicyAssignments(
 
 // DefaultCompressionPolicy 根据绑定当前 Token 上限生成默认压缩策略
 func DefaultCompressionPolicy(binding model.ProviderModelBinding) *model.ModelCompressionPolicy {
-	// 默认压缩策略计算规则：
-	//   limit    = (contextWindow * 50 / 100)，无窗口时 256_000，下限 4
-	//   output   = min(outputTokenLimit ?: 16384, 16384)，且不超过 limit/2，下限 1
-	//   threshold= limit * 54 / 100，且不超过 limit - output，下限 1
-	limit := int64(256_000)
-	hasWindow := binding.TokenLimits.ContextWindow != nil && *binding.TokenLimits.ContextWindow > 0
-	if hasWindow {
-		limit = (*binding.TokenLimits.ContextWindow * 50) / 100
-	}
-	limit = max(limit, 4)
+	policy := model.DefaultBYOKCompressionPolicy(binding.TokenLimits.ContextWindow, binding.TokenLimits.OutputTokenLimit)
+	return &policy
+}
 
-	output := int64(16384)
-	if binding.TokenLimits.OutputTokenLimit != nil {
-		output = min(*binding.TokenLimits.OutputTokenLimit, int64(16384))
+func matchesDefaultCompressionPolicy(binding model.ProviderModelBinding, current model.ModelCompressionPolicy) bool {
+	def := *DefaultCompressionPolicy(binding)
+	if current == def {
+		return true
 	}
-	halfLimit := max(limit/2, 1)
-	output = max(min(output, halfLimit), 1)
-
-	threshold := max(min((limit*54)/100, limit-output), 1)
-
-	policy := &model.ModelCompressionPolicy{
-		Enabled:                     true,
-		CheckpointModel:             "",
-		Strategy:                    "CHECKPOINT_STRATEGY_SAME_MODEL",
-		MaxOverheadRatio:            "0.30",
-		MovingWindowSize:            "1",
-		UseLastPlannerModel:         true,
-		IsSync:                      false,
-		MaxUserRequests:             10,
-		IncludeLastUserMessage:      false,
-		IncludeConversationLog:      true,
-		IncludeRunningTaskSnapshots: true,
-		IncludeSubagentSnapshots:    true,
-		IncludeArtifactSnapshots:    true,
-		RetryConfig: model.CustomModelCheckpointRetryConfig{
-			MaxRetries:             0,
-			InitialSleepDurationMs: 1000,
-			ExponentialMultiplier:  2,
-			IncludeErrorFeedback:   false,
-		},
-		TokenThreshold:  threshold,
-		MaxTokenLimit:   limit,
-		MaxOutputTokens: output,
-	}
-
-	// 有窗口时按真实容量再收敛一次（1:1 对齐 resolveEffective）
-	if hasWindow {
-		if resolved := model.ResolveEffectiveCompressionPolicy(policy, binding.TokenLimits.ContextWindow, binding.TokenLimits.OutputTokenLimit); resolved != nil {
-			return resolved
-		}
-	}
-	return policy
+	// 兼容旧版默认策略（升级前 is_sync=false / use_model_reported_token_count=false / max_retries=0）。
+	legacy := def
+	legacy.IsSync = false
+	legacy.UseModelReportedTokenCount = false
+	legacy.RetryConfig.MaxRetries = 0
+	return current == legacy
 }
 
 var ErrProviderChanged = errors.New("待编辑模型已变更，请刷新后重试")
@@ -304,7 +267,7 @@ func reconcileProviderCompressionAssignments(
 			continue
 		}
 		next := newBindings[assignment.TargetID]
-		if old.CompressionPolicy == nil && next.CompressionPolicy == nil && assignment.Policy == *DefaultCompressionPolicy(old) {
+		if old.CompressionPolicy == nil && next.CompressionPolicy == nil && matchesDefaultCompressionPolicy(old, assignment.Policy) {
 			assignment.Policy = *DefaultCompressionPolicy(next)
 			continue
 		}

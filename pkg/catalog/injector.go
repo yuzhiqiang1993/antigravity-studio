@@ -226,7 +226,6 @@ func applyCompressionPolicies(models jsonwire.Object, assignments []model.ModelC
 			}
 		}
 
-		item["compressionPolicy"] = catalogJSON(effective)
 		mergeCheckpointExperiment(item, effective)
 		models[id] = catalogJSON(item)
 	}

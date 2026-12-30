@@ -86,7 +86,6 @@
     } else {
       var used = numVal(pick(ctxData, "used_tokens", "usedTokens", "total_tokens", "totalTokens", "estimated_tokens", "estimatedTokens"), 0);
       var limit = numVal(pick(ctxData, "limit_tokens", "limitTokens", "max_tokens", "maxTokens", "budget_tokens", "budgetTokens"), 0);
-      var compThreshold = numVal(pick(ctxData, "compression_threshold", "compressionThreshold"), 0);
       var remaining = pick(ctxData, "remaining_tokens", "remainingTokens");
       if (remaining === undefined && limit > 0) {
         remaining = Math.max(0, limit - used);
@@ -101,7 +100,7 @@
       var color = "var(--hud-ring-ok)";
       if (earlyPerfStatus === "context_overflow" || pct >= 95) {
         color = "var(--hud-ring-danger)";
-      } else if ((compThreshold > 0 && used >= compThreshold) || pct >= 80) {
+      } else if (pct >= 80) {
         color = "var(--hud-ring-warn)";
       }
 
@@ -124,13 +123,7 @@
       setTextIfChanged(e.ctxPopRatio, ratioText);
       setClassFlag(e.ctxPopRatio, "is-hidden", !ratioText);
 
-      if (limit > 0 && compThreshold > 0 && compThreshold < limit && used < compThreshold) {
-        e.ctxBarThreshold.style.left = Math.min(99, Math.max(1, (compThreshold / limit) * 100)).toFixed(1) + "%";
-        e.ctxBarThreshold.style.display = "block";
-        e.ctxBarThreshold.title = tHud("ctxCompactTip", { val: formatTokens(compThreshold) });
-      } else {
-        e.ctxBarThreshold.style.display = "none";
-      }
+      e.ctxBarThreshold.style.display = "none";
 
       var isStreamingCtx = Boolean(perfData && pick(perfData, "status") === "streaming");
       var rawCtxSrc = isStreamingCtx ? (pick(ctxData, "source_label", "sourceLabel") || rootSrcLabel || "") : "";
@@ -142,12 +135,12 @@
       setClassFlag(e.ctxSourceBadge, "is-hidden", !ctxSrcLabel);
       applyAlertStyle(e.ctxSourceBadge, isStreamingCtx ? "streaming" : "");
 
-      var segments = renderContextRows(e, ctxData, perfData, used, compThreshold, limit, remaining);
+      var segments = renderContextRows(e, ctxData, perfData, used, limit, remaining);
       renderStackedContextBar(e, segments, limit, pct, color);
     }
   }
 
-  function renderContextRows(e, ctxData, perfData, used, compThreshold, limit, remaining) {
+  function renderContextRows(e, ctxData, perfData, used, limit, remaining) {
     var breakdownKind = pick(ctxData, "breakdown_kind", "breakdownKind") || "";
     var items = e.ctxRowItems;
     var isExact = breakdownKind === "gateway_5" || breakdownKind === "conversation_6";
@@ -207,7 +200,7 @@
       var pInTotal = perfData ? (pUncached + pCacheRead + pCacheWrite) : used;
       var pOutTok = perfData ? numVal(pick(perfData, "output_tokens", "outputTokens"), 0) : 0;
       var pHitPctText = pInTotal > 0 && pCacheRead > 0 ? formatTokens(pCacheRead) + " · " + Math.round((pCacheRead / pInTotal) * 100) + "%" : formatTokens(pCacheRead);
-      var hasDetailRows = pCacheRead > 0 || pOutTok > 0 || stepsCount > 0 || compThreshold > 0;
+      var hasDetailRows = pCacheRead > 0 || pOutTok > 0 || stepsCount > 0;
       setRowItem(items[0], pCacheRead > 0, tHud("ctxCacheHit"), "", pHitPctText);
       setRowItem(items[1], pUncached > 0 && pCacheRead > 0, tHud("ctxUncachedInput"), "", formatTokens(pUncached));
       if (!hasDetailRows && used > 0) {
@@ -215,7 +208,7 @@
       }
       setRowItem(items[2], pOutTok > 0, tHud("ctxTurnOutput"), "", formatTokens(pOutTok));
       setRowItem(items[3], stepsCount > 0, tHud("ctxTurns"), "", formatTurnShortLabel(stepsCount));
-      setRowItem(items[4], compThreshold > 0, tHud("ctxCompactLimit"), "", formatTokens(compThreshold));
+      setRowItem(items[4], false);
       setRowItem(items[5], false);
     }
     if (e.ctxFreeRow) {

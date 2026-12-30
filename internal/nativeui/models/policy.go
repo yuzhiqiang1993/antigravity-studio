@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -90,18 +91,14 @@ func (t *policyTarget) assign(ids []string, list []model.ModelCompressionPolicyA
 }
 
 func (t *policyTarget) base() model.ModelCompressionPolicy {
-	limit := int64(256000)
+	var capacityPtr, outputPtr *int64
 	if t.capacity > 0 {
-		limit = max(4, t.capacity/2)
+		capacityPtr = &t.capacity
 	}
-	reserve := min(cmp.Or(t.output, int64(16384)), 16384, limit/2)
-	p := model.ModelCompressionPolicy{
-		Enabled: true, UseLastPlannerModel: true, Strategy: "CHECKPOINT_STRATEGY_SAME_MODEL",
-		MaxOverheadRatio: "0.30", MovingWindowSize: "1", MaxUserRequests: 10,
-		IncludeConversationLog: true, IncludeRunningTaskSnapshots: true, IncludeSubagentSnapshots: true, IncludeArtifactSnapshots: true,
-		RetryConfig:   model.CustomModelCheckpointRetryConfig{InitialSleepDurationMs: 1000, ExponentialMultiplier: 2},
-		MaxTokenLimit: limit, MaxOutputTokens: reserve, TokenThreshold: min(limit*54/100, limit-reserve),
+	if t.output > 0 {
+		outputPtr = &t.output
 	}
+	p := model.DefaultBYOKCompressionPolicy(capacityPtr, outputPtr)
 	if t.defaults != nil && t.defaults.MaxTokenLimit > 0 {
 		p = *t.defaults
 	}
@@ -113,47 +110,52 @@ func (t *policyTarget) base() model.ModelCompressionPolicy {
 	return p
 }
 
-var presets = [][2]int64{{256000, 128000}, {384000, 210000}, {512000, 280000}, {640000, 350000}, {768000, 420000}, {896000, 490000}}
+var presetLimits = []int64{256000, 384000, 512000, 640000, 768000, 896000}
+
+type policyGaugeID string
 
 type policyDraft struct {
 	*policyTarget
-	basePolicy                       model.ModelCompressionPolicy
-	limit, threshold                 *ui.Signal[string]
-	limitUnit, thresholdUnit, preset *ui.Signal[int]
+	basePolicy          model.ModelCompressionPolicy
+	limit               *ui.Signal[string]
+	limitUnit, preset   *ui.Signal[int]
+	passthroughHintBase int64
 }
 
 func newPolicyDraft(t *policyTarget) *policyDraft {
 	base := t.base()
 	p := cmp.Or(t.current, &base)
 	selected := 0
-	if t.current != nil && (p.MaxTokenLimit != base.MaxTokenLimit || p.TokenThreshold != base.TokenThreshold || p.MaxOutputTokens != base.MaxOutputTokens || !p.Enabled) {
-		selected = len(presets) + 1
-		for i, pair := range presets {
-			if pair[0] == p.MaxTokenLimit && p.TokenThreshold <= pair[0]-max(128000, base.MaxOutputTokens) && p.TokenThreshold >= 50000 {
+	if t.current != nil && (p.MaxTokenLimit != base.MaxTokenLimit || p.MaxOutputTokens != base.MaxOutputTokens || !p.Enabled) {
+		selected = len(presetLimits) + 1
+		for i, lim := range presetLimits {
+			if lim == p.MaxTokenLimit {
 				selected = i + 1
+				break
 			}
 		}
 	}
 	return &policyDraft{
-		policyTarget: t, basePolicy: base, preset: ui.NewSignal(selected),
-		limit: ui.NewSignal(decimal(p.MaxTokenLimit)), threshold: ui.NewSignal(decimal(p.TokenThreshold)),
-		limitUnit: ui.NewSignal(0), thresholdUnit: ui.NewSignal(0),
+		policyTarget:        t,
+		basePolicy:          base,
+		preset:              ui.NewSignal(selected),
+		limit:               ui.NewSignal(decimal(p.MaxTokenLimit)),
+		limitUnit:           ui.NewSignal(0),
+		passthroughHintBase: p.TokenThreshold,
 	}
 }
 
 func (d *policyDraft) selectPreset() {
 	index := d.preset.Peek()
-	if index > len(presets) {
+	if index > len(presetLimits) {
 		return
 	}
-	pair := [2]int64{d.basePolicy.MaxTokenLimit, d.basePolicy.TokenThreshold}
+	limit := d.basePolicy.MaxTokenLimit
 	if index > 0 {
-		pair = presets[index-1]
+		limit = presetLimits[index-1]
 	}
 	d.limitUnit.Set(0)
-	d.thresholdUnit.Set(0)
-	d.limit.Set(decimal(pair[0]))
-	d.threshold.Set(decimal(pair[1]))
+	d.limit.Set(decimal(limit))
 }
 
 func policyValue(text string, unit int, base int64) int64 {
@@ -167,38 +169,63 @@ func policyValue(text string, unit int, base int64) int64 {
 	return base * pct / 100
 }
 
+func (d *policyDraft) safeLimit() int64 {
+	if d.capacity <= 0 {
+		return 0
+	}
+	return max(0, d.capacity-d.plannerReserve())
+}
+
+func (d *policyDraft) plannerReserve() int64 {
+	return cmp.Or(d.output, d.basePolicy.MaxOutputTokens)
+}
+
+func (d *policyDraft) limitValue() int64 {
+	return policyValue(d.limit.Get(), d.limitUnit.Get(), cmp.Or(d.capacity, int64(256000)))
+}
+
+// derivedThreshold 自动维护底层透传的 token_threshold，满足服务端校验边界。
+// 官方模型优先沿用官方默认值（如 50K），BYOK 按工作上限的 54% 派生，均钳制在安全范围内。
+func (d *policyDraft) derivedThreshold(limit int64) int64 {
+	if limit < 2 {
+		return 1
+	}
+	out := min(max(d.basePolicy.MaxOutputTokens, 1), limit-1)
+	maxAllowed := max(limit-out, 1)
+	if d.kind == model.CompressionTargetOfficialCatalog && d.basePolicy.TokenThreshold > 0 {
+		return max(min(d.basePolicy.TokenThreshold, maxAllowed), 1)
+	}
+	if d.preset.Get() == 0 && d.passthroughHintBase > 0 {
+		return max(min(d.passthroughHintBase, maxAllowed), 1)
+	}
+	return max(min((limit*54)/100, maxAllowed), 1)
+}
+
 func (d *policyDraft) values() (int64, int64) {
-	limit := policyValue(d.limit.Get(), d.limitUnit.Get(), cmp.Or(d.capacity, int64(256000)))
-	return limit, policyValue(d.threshold.Get(), d.thresholdUnit.Get(), limit)
+	limit := d.limitValue()
+	return limit, d.derivedThreshold(limit)
 }
 
 func (d *policyDraft) isDefault() bool {
-	return d.preset.Get() == 0 && d.threshold.Get() == decimal(d.basePolicy.TokenThreshold)
+	return d.preset.Get() == 0
 }
 
 func (d *policyDraft) validate(p *kit.Page) string {
-	out := d.basePolicy.MaxOutputTokens
-	planner := cmp.Or(d.output, out)
+	planner := d.plannerReserve()
 	if d.capacity > 0 && d.capacity-planner < 4 {
 		return p.T("policyNoWorkingWindow")
 	}
 	if d.isDefault() {
 		return ""
 	}
-	limit, threshold := d.values()
+	limit := d.limitValue()
 	switch {
-	case limit > math.MaxUint32 || threshold > math.MaxUint32:
+	case limit > math.MaxUint32:
 		return p.T("policyTokenValueTooLarge")
 	case limit < 4:
 		return p.T("policyLimitMustPositive")
-	case threshold < 1:
-		return p.T("policyThresholdMustPositive")
 	case d.capacity > 0 && limit > d.capacity-planner:
 		return p.T("policyLimitExceedsSafeLimit", "context", tokenLabel(d.capacity), "reserve", tokenLabel(planner), "limit", tokenLabel(limit), "safeLimit", tokenLabel(d.capacity-planner))
-	case threshold >= limit:
-		return p.T("policyThresholdExceedsLimit", "threshold", decimal(threshold), "limit", decimal(limit))
-	case threshold+out > limit:
-		return p.T("policySumExceedsLimit", "sum", decimal(threshold+out), "limit", decimal(limit))
 	}
 	return ""
 }
@@ -218,160 +245,172 @@ func percent(n, total int64) string {
 	return strconv.FormatFloat(math.Round(float64(n)*1000/float64(total))/10, 'f', -1, 64)
 }
 
-func (d *policyDraft) field(p *kit.Page, label string, value *ui.Signal[string], unit *ui.Signal[int], base func() int64) {
-	ui.Row().Style(line, s.Gap(4), s.Radius(8), s.Height(38), s.Background(func() s.Color { return kit.Colors().Surface }),
-		s.Padding(3, 5), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.7)), s.FocusWithin(s.BorderColor(s.Palette.Accent))).Children(func() {
-		ui.TextInput(value).Label(label).Placeholder(p.T("providerCustomTokenPlaceholder")).Style(fill, s.BorderWidth(0), s.Background(s.Transparent), s.FontSize(14))
-		bar := kit.Segmented(unit, p.T("modelsTokenUnit"), "%")
-		bar.Style(s.Height(26), s.Padding(1), s.Radius(5), s.FontSize(10)).Label(label).OnChange(func() {
+func (d *policyDraft) field(p *kit.Page, label string) {
+	base := func() int64 { return cmp.Or(d.capacity, int64(256000)) }
+	ui.Row().Style(line, s.Gap(6), s.Radius(10), s.Height(40), s.Background(func() s.Color { return kit.Colors().Surface }),
+		s.Padding(3, 6), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.75)), s.FocusWithin(s.BorderColor(s.Palette.Accent))).Children(func() {
+		ui.TextInput(d.limit).Label(label).Placeholder(p.T("providerCustomTokenPlaceholder")).Style(fill, s.BorderWidth(0), s.Background(s.Transparent), s.FontSize(14), s.Font("monospace"))
+		if safe := d.safeLimit(); safe > 0 {
+			action("", p.T("policyMaxShort", "value", tokenLabel(safe)), func() {
+				d.limitUnit.Set(0)
+				d.limit.Set(decimal(safe))
+			}).Style(ghost, s.Height(26), s.Padding(0, 8), s.FontSize(11), s.FontWeight(s.Medium)).
+				Tooltip(kit.FormatInteger(p.Lang, safe))
+		}
+		bar := kit.Segmented(d.limitUnit, p.T("modelsTokenUnit"), "%")
+		bar.Style(s.Height(28), s.Padding(1), s.Radius(6), s.FontSize(10.5)).Label(label).OnChange(func() {
 			denom := max(base(), 1)
-			prev := policyValue(value.Peek(), 1-unit.Peek(), denom)
-			if unit.Peek() == 1 {
+			prev := policyValue(d.limit.Peek(), 1-d.limitUnit.Peek(), denom)
+			if d.limitUnit.Peek() == 1 {
 				prev = min(100, (prev*100+denom/2)/denom)
 			}
-			value.Set(decimal(prev))
+			d.limit.Set(decimal(prev))
 		})
 		for i := range 2 {
-			bar.Choice(i).Style(s.Padding(0, 8), s.MinHeight(22), s.Radius(4), kit.PrimaryCheckedStyle())
+			bar.Choice(i).Style(s.Padding(0, 9), s.MinHeight(24), s.Radius(5), kit.PrimaryCheckedStyle())
 		}
 	})
 }
 
-func (d *policyDraft) controls(p *kit.Page) {
-	labels := []string{p.T("policyPresetDefault")}
-	for _, pair := range presets {
-		labels = append(labels, tokenLabel(pair[0]))
+func (d *policyDraft) presetBar(p *kit.Page) {
+	labels := make([]string, 0, len(presetLimits)+2)
+	labels = append(labels, p.T("policyPresetDefault"))
+	for _, lim := range presetLimits {
+		labels = append(labels, tokenLabel(lim))
 	}
 	labels = append(labels, p.T("policyPresetCustom"))
 	seg := kit.Segmented(d.preset, labels...).FillEqually()
 	seg.OnChange(d.selectPreset)
+	safe := d.safeLimit()
 	for i, label := range labels {
 		seg.Choice(i).Style(s.Padding(0, 2)).Tooltip(label)
 	}
-	for i, pair := range presets {
-		seg.Choice(i + 1).Disabled(d.capacity > 0 && pair[0] > d.capacity-cmp.Or(d.output, d.basePolicy.MaxOutputTokens) || pair[0]-pair[1] < d.basePolicy.MaxOutputTokens)
+	for i, lim := range presetLimits {
+		seg.Choice(i + 1).Disabled(safe > 0 && lim > safe)
 	}
-	ui.DynamicOn(d.preset.Get, func(idx int) {
-		limit, initial, description := d.basePolicy.MaxTokenLimit, d.basePolicy.TokenThreshold, "policyDefaultDesc"
-		custom := idx > len(presets)
-		if custom {
-			description = "policyCustomDesc"
-		} else if idx > 0 {
-			limit, initial, description = presets[idx-1][0], presets[idx-1][1], "policyPresetDesc"
-		}
-		kit.Muted(p.T(description))
-		pair(func() {
-			for i, key := range []string{"policyContextLimit", "policyCheckpoint"} {
-				ui.Column().Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.6)), s.Radius(10),
-					s.Padding(12, 14), s.Gap(8), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.45) })).Children(func() {
-					values := func() (int64, int64) {
-						a, b := d.values()
-						if i == 0 {
-							return a, cmp.Or(d.capacity, int64(256000))
-						}
-						return b, a
+}
+
+func (d *policyDraft) heroCard(p *kit.Page) {
+	ui.Column().Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.55)), s.Radius(12),
+		s.Padding(16, 18), s.Gap(12), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.42) })).Children(func() {
+		d.heroHeader(p)
+		ui.DynamicOn(func() bool { return d.preset.Get() > len(presetLimits) }, func(custom bool) {
+			if custom {
+				d.field(p, p.T("policyContextLimit"))
+				ui.Text(func() string {
+					limit := d.limitValue()
+					if d.capacity > 0 {
+						return kit.FormatInteger(p.Lang, limit) + " / " + kit.FormatInteger(p.Lang, d.capacity) + " (" + percent(limit, d.capacity) + "%)"
 					}
-					label := p.T(key)
-					ui.Row().Style(line, s.Height(20)).Children(func() {
-						ui.Text(func() string {
-							if i == 1 && !custom {
-								n, _ := values()
-								return label + "  " + tokenLabel(n)
-							}
-							return label
-						}).Style(fieldTitle, fill, s.SingleLine(true)).TooltipTruncated()
-						ui.Text(func() string {
-							n, total := values()
-							if i == 0 {
-								return tokenLabel(n)
-							}
-							return tokenLabel(n) + " · " + percent(n, total) + "%"
-						}).Style(tonal, s.Padding(2, 6), s.FontSize(10), s.FontWeight(s.Bold), s.Radius(6))
-					})
-					if !custom {
-						ui.Text(func() string { n, _ := values(); return groupedTokens(n) }).Style(s.FontSize(17), s.FontWeight(s.Bold))
-					}
-					ui.Text(p.T(key + "Help")).Style(fieldHint)
+					return kit.FormatInteger(p.Lang, limit)
+				}).Style(fieldHint, s.Font("monospace"))
+			} else {
+				ui.Row().Style(line, s.Gap(10), s.Wrap(true)).Children(func() {
+					ui.Text(func() string { return kit.FormatInteger(p.Lang, d.limitValue()) }).
+						Style(s.FontSize(28), s.FontWeight(s.Bold), s.Font("monospace"), s.FontFeatures("tnum"), s.LetterSpacing(-.5))
+					ui.Text(func() string { return tokenLabel(d.limitValue()) }).
+						Style(tonal, s.Padding(3, 8), s.FontSize(12), s.FontWeight(s.Bold), s.Radius(7), s.Font("monospace"))
 					kit.Spacer()
-					if custom {
-						if i == 0 {
-							d.field(p, label, d.limit, d.limitUnit, func() int64 { return cmp.Or(d.capacity, int64(256000)) })
-						} else {
-							d.field(p, label, d.threshold, d.thresholdUnit, func() int64 { n, _ := d.values(); return n })
-						}
+					if safe := d.safeLimit(); safe > 0 {
 						ui.Text(func() string {
-							n, total := values()
-							return groupedTokens(n) + " / " + groupedTokens(total) + " (" + percent(n, total) + "%)"
-						}).Style(fieldHint)
-					} else if i == 1 {
-						d.slider(p, limit, initial)
-					} else {
-						ui.Text(func() string {
-							a, b := d.values()
-							text := p.T("policyBufferSummary", "buffer", tokenLabel(max(0, a-b)))
-							if d.capacity > 0 {
-								text += " · " + p.T("policyWindowPercent", "pct", percent(a, d.capacity))
+							rem := safe - d.limitValue()
+							if rem >= 0 {
+								return p.T("policyWindowPercent", "pct", percent(d.limitValue(), d.capacity))
 							}
-							return text
-						}).Style(fieldHint, s.MinHeight(24))
+							return p.T("policyMaxShort", "value", tokenLabel(safe))
+						}).Style(fieldHint, s.Font("monospace"))
 					}
 				})
 			}
+			ui.Text(p.T("policyContextLimitHelp")).Style(fieldHint)
 		})
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border.Alpha(.38)))
+		d.gauge(p)
 	})
 }
 
-func (d *policyDraft) slider(p *kit.Page, limit, initial int64) {
-	low, high, step := int64(50000), limit-max(128000, d.basePolicy.MaxOutputTokens), int64(1000)
-	if high < low {
-		high = limit - max(1, d.basePolicy.MaxOutputTokens)
-		low = min(50000, max(1, high*4/10))
-		step = 500
-		if high-low < 5000 {
-			step = 1
-		}
-	}
-	if high <= low {
-		return
-	}
-	high = low + (high-low)/step*step
-	value := ui.NewSignal(float64(min(high, max(low, parseTokens(d.threshold.Peek(), 1000)))))
-	update := func(n int64) { value.Set(float64(min(high, max(low, n)))); d.threshold.Set(decimal(n)) }
-	ui.Row().Style(line, s.Gap(4)).Children(func() {
-		small := s.Of(ghost, s.Height(22), s.Padding(0, 4), s.FontSize(10.5))
-		action("", tokenLabel(low), func() { update(low) }).Style(small)
-		ui.StepSlider(value, float64(low), float64(high), float64(step)).Style(fill).Label(p.T("policyCheckpoint")).OnChange(func() { d.threshold.Set(decimal(int64(value.Peek()))) })
-		action("", p.T("policyMaxShort", "value", tokenLabel(high)), func() { update(high) }).Style(small)
-		ui.Show(func() bool { return d.threshold.Get() != decimal(initial) }, func() { action("rotate-ccw", p.T("policyResetThreshold"), func() { update(initial) }).Style(small) })
-	})
-}
-
-func (d *policyDraft) distribution(p *kit.Page) {
-	ui.Column().Style(kit.PanelStyle, s.Padding(14), s.Gap(10), s.Radius(8), s.Background(func() s.Color { return kit.Colors().Lowest })).Children(func() {
-		kit.Toolbar(func() {
-			ui.Text(p.T("policyDistribution")).Style(fieldTitle)
-			kit.Spacer()
-			for i, key := range []string{"policyLegendNormal", "policyLegendArchive", "policyLegendUnused"} {
-				color := []s.Color{successDot, warningDot, s.Palette.TextMuted}[i]
-				ui.Row().Style(line, s.Gap(4)).Children(func() { dot(color, 6); ui.Text(p.T(key)).Style(s.FontSize(10)) })
+func (d *policyDraft) heroHeader(p *kit.Page) {
+	ui.Row().Style(line, s.Gap(8)).Children(func() {
+		ui.Text(p.T("policyContextLimit")).Style(fieldTitle)
+		ui.Text("max_token_limit").Style(s.FontSize(11), s.Font("monospace"), s.TextColor(s.Palette.TextMuted))
+		kit.Spacer()
+		ui.Text(func() string {
+			idx := d.preset.Get()
+			switch {
+			case idx == 0:
+				return p.T("policyPresetDefault")
+			case idx > len(presetLimits):
+				return p.T("policyPresetCustom")
+			default:
+				return p.T("policyPresetBadge")
 			}
+		}).Style(activeBadge, s.Radius(6), s.Padding(2, 7), s.FontSize(10.5))
+	})
+}
+
+func (d *policyDraft) gauge(p *kit.Page) {
+	reserveDotColor := func() s.Color { return kit.Colors().Tertiary.Alpha(.72) }
+	reserveBarColor := func() s.Color { return kit.Colors().Tertiary.Alpha(.48) }
+	ui.Column().Style(s.Gap(8)).Children(func() {
+		kit.Toolbar(func() {
+			ui.Text(p.T("policyDistribution")).Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
+			kit.Spacer()
+			ui.Row().Style(line, s.Gap(10), s.Wrap(true)).Children(func() {
+				ui.Row().Style(line, s.Gap(4)).Children(func() {
+					dot(s.Palette.Accent, 6)
+					ui.Text(p.T("policyLegendWorking")).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
+				})
+				if d.capacity > 0 && d.plannerReserve() > 0 {
+					ui.Row().Style(line, s.Gap(4)).Children(func() {
+						ui.Box().Style(s.NoShrink(true), s.Width(6), s.Height(6), s.Radius(99), s.Background(reserveDotColor))
+						ui.Text(p.T("policyLegendOutputReserve")).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
+					})
+				}
+				ui.Row().Style(line, s.Gap(4)).Children(func() {
+					dot(s.Palette.Border.Alpha(.9), 6)
+					ui.Text(p.T("policyLegendUnused")).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
+				})
+			})
 		})
 		ui.Dynamic(func() {
-			limit, threshold := d.values()
+			limit := d.limitValue()
+			reserve := d.plannerReserve()
 			capacity := max(1, cmp.Or(d.capacity, limit*2), limit)
-			history := min(threshold, limit)
-			ui.Row().Style(s.Height(10), s.Width(s.Fill), s.Radius(99), s.Background(s.Palette.Border), s.Overflow(s.Clip)).Label(p.T("policyDistribution")).Children(func() {
-				for i, n := range []int64{history, limit - history} {
-					if n > 0 {
-						ui.Box().Style(s.Width(s.Percent(100*float32(n)/float32(capacity))), s.Height(10), s.Background([]s.Color{successDot, warningDot}[i]))
-					}
+			overSafe := d.capacity > 0 && limit > d.safeLimit()
+			workPct := float32(min(100, max(0, float64(limit)*100/float64(capacity))))
+			reservePct := float32(0)
+			if d.capacity > 0 && reserve > 0 {
+				reservePct = float32(min(100, max(0, float64(reserve)*100/float64(capacity))))
+				if workPct+reservePct > 100 {
+					workPct = max(0, 100-reservePct)
+				}
+			}
+			ui.Row().Style(s.Height(10), s.Width(s.Fill), s.Radius(99), s.Background(s.Palette.Border.Alpha(.55)), s.Overflow(s.Clip)).Label(p.T("policyDistribution")).Children(func() {
+				if workPct > 0 {
+					ui.Box().Style(s.Width(s.Percent(workPct)), s.Height(10), s.Dynamic(func() s.Attr {
+						if overSafe {
+							return s.Background(s.Palette.Danger)
+						}
+						c := kit.Colors()
+						return ui.GradientFill(ui.LinearGradient{Angle: 90, From: c.Primary, To: c.Primary.Mix(c.Tertiary, .54)})
+					}), ui.Animate(&ui.Transition{Match: policyGaugeID(d.id), Size: true, Colors: true, Animation: ui.Animation{Duration: 260 * time.Millisecond, Ease: easeOut}}))
+				}
+				kit.Spacer()
+				if reservePct > 0 {
+					ui.Box().Style(s.Width(s.Percent(reservePct)), s.Height(10), s.Background(reserveBarColor))
 				}
 			})
-			ui.Row().Style(line, s.FontSize(10), s.Justify(s.SpaceBetween)).Children(func() {
-				ui.Text("0")
-				ui.Text(tokenLabel(threshold)).Style(s.TextColor(s.Palette.Warning))
-				ui.Text(tokenLabel(limit)).Style(s.TextColor(s.Palette.Accent))
-				ui.Text(tokenLabel(capacity))
+			ui.Row().Style(line, s.FontSize(10.5), s.Font("monospace"), s.Justify(s.SpaceBetween)).Children(func() {
+				ui.Text("0").Style(s.TextColor(s.Palette.TextMuted))
+				limitColor := s.Palette.Accent
+				if overSafe {
+					limitColor = s.Palette.Danger
+				}
+				ui.Text(p.T("policyGaugeTriggerAt", "value", tokenLabel(limit))).Style(s.TextColor(limitColor), s.FontWeight(s.Semibold))
+				if d.capacity > 0 && reserve > 0 {
+					ui.Text(p.T("policyGaugeReserve", "value", tokenLabel(reserve))).Style(s.TextColor(s.Palette.TextMuted))
+				}
+				ui.Text(tokenLabel(capacity)).Style(s.TextColor(s.Palette.TextMuted))
 			})
 		})
 	})
@@ -381,39 +420,39 @@ func (v *screen) policyDialog(t *policyTarget, panel ui.Element) {
 	d := newPolicyDraft(t)
 	title := v.T("modelsCompressionPolicy")
 	win := ui.Current().Size()
-	kit.StyleDialogPanel(panel, title, 840, .90).Style(kit.DialogInset, s.Dynamic(func() s.Attr {
+	kit.StyleDialogPanel(panel, title, 660, .90).Style(kit.DialogInset, s.Dynamic(func() s.Attr {
 		b := win.Get()
-		h := float32(520)
-		if t.kind == model.CompressionTargetProviderBinding {
-			h += 96
+		h := float32(416)
+		if d.preset.Get() > len(presetLimits) {
+			h += 34
 		}
-		if b.Width < 640 {
-			h += 165
+		if t.kind == model.CompressionTargetProviderBinding {
+			h += 72
+		}
+		if b.Width < 560 {
+			h += 56
 		}
 		return s.Height(h)
 	}))
 	subtitle := v.Mask(t.name)
 	if t.capacity > 0 {
-		output := cmp.Or(t.output, d.basePolicy.MaxOutputTokens)
-		subtitle += " · " + v.T("policyModelContext", "context", groupedTokens(t.capacity), "output", groupedTokens(output), "available", groupedTokens(max(0, t.capacity-output)))
+		output := d.plannerReserve()
+		subtitle += " · " + v.T("policyModelContext", "context", kit.FormatInteger(v.Lang, t.capacity), "output", kit.FormatInteger(v.Lang, output), "available", kit.FormatInteger(v.Lang, max(0, t.capacity-output)))
 	}
 	kit.DialogHeading(kit.DialogSpec{Title: title, Subtitle: subtitle, Icon: "gauge", CloseLabel: v.T("commonClose"), OnClose: func() { v.policy.Set(nil) }, CloseDisabled: v.saving})
-	ui.ScrollView().Scrollbars(false).Style(fill, s.MinHeight(0), s.Gap(14)).Children(func() {
-		d.controls(v.Page)
+	ui.ScrollView().Scrollbars(false).Style(fill, s.MinHeight(0), s.Gap(12)).Children(func() {
+		d.presetBar(v.Page)
+		d.heroCard(v.Page)
 		if t.kind == model.CompressionTargetProviderBinding {
 			kit.Muted(v.T("policyCliGatewayHelp"))
-		}
-		d.distribution(v.Page)
-		if t.kind == model.CompressionTargetProviderBinding {
-			ui.Row().Style(line, outline, s.Padding(8, 12), s.Radius(8)).Children(func() { kit.Icon("gauge", 14); kit.Muted(v.T("modelsReasoningConfig")) })
 		}
 	})
 	ui.Row().Style(kit.DialogActions).Children(func() {
 		ui.Dynamic(func() {
-			limit, threshold := d.values()
+			limit := d.limitValue()
 			initial := cmp.Or(t.current, &d.basePolicy)
 			msg, icon, color := v.T("policyRestartHostHint"), "rotate-cw", s.Palette.TextMuted
-			if limit != initial.MaxTokenLimit || threshold != initial.TokenThreshold {
+			if limit != initial.MaxTokenLimit || (d.isDefault() && t.current != nil) {
 				msg, color = v.T("policyRestartHostModifiedHint"), s.Palette.Warning
 			}
 			if problem := d.validate(v.Page); problem != "" {

@@ -100,12 +100,12 @@ Two numbers on the card, and they are not the same:
 
 ![Context window and compaction](../../img/en/guide/model_context_policy.png)
 
-The row on top is the **context window capacity (`max_token_limit`)**. That is what actually decides when the client compresses. The presets are `256K / 384K / 512K / 640K / 768K / 896K`. A preset past the physical window minus the output reserve is gray. **Custom** takes `256K`, `1M`, or a percentage. On the right, the **preparation line (`token_threshold`)** tells the client where to start preparing a summary. On a normal preset the slider runs from 50K up to the working cap minus at least 128K of buffer. A very small window scales that range down. If you drag it into a mess, **Reset**.
+The row on top picks the **context window capacity (`max_token_limit`)**, which controls when the client compresses. The presets are `256K / 384K / 512K / 640K / 768K / 896K`. A preset past the physical window minus the output reserve is gray. **Custom** takes `256K`, `1M`, or a percentage, and the gauge below shows the working window alongside the output reserve.
 
 Three limits when you change this:
 
-1. **Compaction only. The physical cap does not move.** Save is blocked if the working cap is past the physical window minus the output reserve, or if the preparation line plus the summary's output reserve is past the working cap.
-2. **The 256K cap is only Antigravity CLI in Gemini REST mode.** In that mode the working window caps at 256K (if the total window is over 40K, at least 40K is reserved for output), and the separate preparation line does not apply. Antigravity App, the IDE, VS Code, and `agy acp` go through the local gateway injection path. They are **not** under the 256K cap.
+1. **Compaction only. The physical cap does not move.** Save is blocked if the working cap is past the physical window minus the output reserve.
+2. **The 256K cap is only Antigravity CLI in Gemini REST mode.** In that mode the working window caps at 256K (if the total window is over 40K, at least 40K is reserved for output). Antigravity App, the IDE, VS Code, and `agy acp` go through the local gateway injection path. They are **not** under the 256K cap.
 3. **The client has to restart before it takes effect.** If a client process is running when you save, the model card gets a **Restart** mark. It clears after every old client process has been restarted. If an old chat was already over the new cap, one more message after the restart triggers compaction.
 
 > If you upgraded from `v1.28.0`, an older save of a compaction preset for a provider you added could zero the snapshot and retry defaults. Loading and saving in `v2.0.0` puts those fields back. The working cap and the preparation line you set stay.

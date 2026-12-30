@@ -340,7 +340,7 @@ func (v *screen) meter(c *card) {
 		}
 	} else if p := t.current; p != nil {
 		base := t.base()
-		custom = p.MaxTokenLimit != base.MaxTokenLimit || p.TokenThreshold != base.TokenThreshold || p.MaxOutputTokens != base.MaxOutputTokens || p.Enabled != base.Enabled
+		custom = p.MaxTokenLimit != base.MaxTokenLimit || p.MaxOutputTokens != base.MaxOutputTokens || p.Enabled != base.Enabled
 	}
 	if label == "—" {
 		label = v.T("commonNotSet")

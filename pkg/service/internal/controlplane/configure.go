@@ -232,31 +232,15 @@ func defaultBindingCompression(cfg model.AppConfig, bindingID string) *model.Mod
 			model.RepairLegacyZeroedCompressionPolicy(&p)
 			return &p
 		}
-		limit := int64(256_000)
-		if b.TokenLimits.ContextWindow != nil && *b.TokenLimits.ContextWindow > 0 {
-			limit = max(*b.TokenLimits.ContextWindow/2, 4)
-		}
-		output := int64(16_384)
-		if b.TokenLimits.OutputTokenLimit != nil && *b.TokenLimits.OutputTokenLimit > 0 {
-			output = min(*b.TokenLimits.OutputTokenLimit, int64(16_384))
-		}
-		output = max(min(output, max(limit/2, 1)), 1)
-		threshold := max(min((limit*54)/100, limit-output), 1)
-		return &model.ModelCompressionPolicy{
-			Enabled: true, Strategy: "CHECKPOINT_STRATEGY_SAME_MODEL", MaxOverheadRatio: "0.30", MovingWindowSize: "1",
-			UseLastPlannerModel: true, MaxUserRequests: 10, IncludeConversationLog: true, IncludeRunningTaskSnapshots: true,
-			IncludeSubagentSnapshots: true, IncludeArtifactSnapshots: true,
-			RetryConfig:   model.CustomModelCheckpointRetryConfig{InitialSleepDurationMs: 1000, ExponentialMultiplier: 2},
-			MaxTokenLimit: limit, TokenThreshold: threshold, MaxOutputTokens: output,
-		}
+		policy := model.DefaultBYOKCompressionPolicy(b.TokenLimits.ContextWindow, b.TokenLimits.OutputTokenLimit)
+		return &policy
 	}
 	return nil
 }
 
 func defaultOfficialCompression(snap model.OfficialCatalogSnapshot, targetID string) *model.ModelCompressionPolicy {
 	norm := model.NormalizeModelID(targetID)
-	limit := int64(256_000)
-	output := int64(16_384)
+	var capacity, output *int64
 	for _, m := range snap.Models {
 		if model.NormalizeModelID(m.CatalogModelID) == norm || model.NormalizeModelID(m.RuntimeModelID) == norm {
 			if m.CompressionPolicy != nil {
@@ -264,24 +248,12 @@ func defaultOfficialCompression(snap model.OfficialCatalogSnapshot, targetID str
 				p.Enabled = true
 				return &p
 			}
-			if m.ContextWindow != nil && *m.ContextWindow > 0 {
-				limit = max(*m.ContextWindow/2, 4)
-			}
-			if m.OutputTokenLimit != nil && *m.OutputTokenLimit > 0 {
-				output = min(*m.OutputTokenLimit, int64(16_384))
-			}
+			capacity, output = m.ContextWindow, m.OutputTokenLimit
 			break
 		}
 	}
-	output = max(min(output, max(limit/2, 1)), 1)
-	threshold := max(min((limit*54)/100, limit-output), 1)
-	return &model.ModelCompressionPolicy{
-		Enabled: true, Strategy: "CHECKPOINT_STRATEGY_SAME_MODEL", MaxOverheadRatio: "0.30", MovingWindowSize: "1",
-		UseLastPlannerModel: true, MaxUserRequests: 10, IncludeConversationLog: true, IncludeRunningTaskSnapshots: true,
-		IncludeSubagentSnapshots: true, IncludeArtifactSnapshots: true,
-		RetryConfig:   model.CustomModelCheckpointRetryConfig{InitialSleepDurationMs: 1000, ExponentialMultiplier: 2},
-		MaxTokenLimit: limit, TokenThreshold: threshold, MaxOutputTokens: output,
-	}
+	policy := model.DefaultBYOKCompressionPolicy(capacity, output)
+	return &policy
 }
 
 // ApplyCatalogSource 设置官方目录使用的宿主和账号。空账号表示跟随宿主当前登录账号。

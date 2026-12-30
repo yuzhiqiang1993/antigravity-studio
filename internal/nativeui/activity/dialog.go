@@ -326,9 +326,6 @@ func (a *screen) contextBreakdown(r *record, n, limit int64) {
 		a.field("modelsContextMessages", fmtTok(b.MessagesTokens))
 		a.field("modelsContextMcp", fmtTok(b.McpTokens))
 		a.field("modelsContextSkills", fmtTok(b.SkillsTokens))
-		if b.CompressionThreshold > 0 {
-			a.field("policyCheckpoint", fmtTok(b.CompressionThreshold))
-		}
 	} else {
 		kit.Muted(a.T("modelsContextNoBreakdown"))
 	}
