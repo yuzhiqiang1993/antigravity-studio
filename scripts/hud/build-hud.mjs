@@ -227,6 +227,107 @@ export function minifyHudCss(rawCss) {
   return out.trim();
 }
 
+/**
+ * 基于 TypeScript AST 的无损 JS 压缩：利用 AST 精确标出所有字符串/正则/模板字面量区间，
+ * 在字面量外安全剔除全部注释（保留模块插槽标记）与多余空白，保留全部标识符及 ASI 换行边界。
+ */
+export function minifyHudJs(code, label = 'hud.js') {
+  const src = String(code || '').replace(/\r\n/g, '\n');
+  const sf = ts.createSourceFile(label, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const literalSpans = [];
+  const collectLiterals = (node) => {
+    if (
+      ts.isStringLiteralLike(node) ||
+      ts.isRegularExpressionLiteral(node) ||
+      ts.isNoSubstitutionTemplateLiteral(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node)
+    ) {
+      literalSpans.push([node.getStart(sf), node.end]);
+      return;
+    }
+    ts.forEachChild(node, collectLiterals);
+  };
+  collectLiterals(sf);
+  literalSpans.sort((a, b) => a[0] - b[0]);
+
+  // 在 AST 验证的非字面量代码段中安全剥离全部单行/多行注释（含空 catch 块内注释），保留模块插槽标记。
+  const stripCommentsOutsideLiterals = (seg) => {
+    let res = '';
+    for (let i = 0; i < seg.length; i += 1) {
+      const ch = seg[i];
+      const next = seg[i + 1];
+      if (ch === '/' && next === '/') {
+        while (i < seg.length && seg[i] !== '\n') i += 1;
+        if (i < seg.length && seg[i] === '\n') res += '\n';
+        continue;
+      }
+      if (ch === '/' && next === '*') {
+        const endIdx = seg.indexOf('*/', i + 2);
+        const closePos = endIdx >= 0 ? endIdx + 2 : seg.length;
+        const rawComment = seg.slice(i, closePos);
+        if (rawComment.startsWith('/*__STUDIO_HUD_MODULE:')) {
+          res += `\n  ${rawComment}\n`;
+        } else {
+          res += rawComment.includes('\n') ? '\n' : ' ';
+        }
+        i = closePos - 1;
+        continue;
+      }
+      res += ch;
+    }
+    return res;
+  };
+
+  const compactCodeSeg = (seg) => {
+    const clean = stripCommentsOutsideLiterals(seg);
+    // 保留模块插槽标记独立成行，仅压缩标记之外的纯代码空白。
+    return clean
+      .split(/(\n  \/\*__STUDIO_HUD_MODULE:[a-z0-9_]+__\*\/\n)/)
+      .map((part) => {
+        if (part.startsWith('\n  /*__STUDIO_HUD_MODULE:')) return part;
+        return part
+          .replace(/[ \t]+/g, ' ')
+          .replace(/ *\n */g, '\n')
+          .replace(/\n{2,}/g, '\n')
+          .replace(/ *([;,?:=<>|&!^%*()[\]{}]) */g, '$1')
+          .replace(/([;,{])\n/g, '$1')
+          .replace(/\n([}\])])/g, '$1')
+          .replace(/}\n(?=(?:else|catch|finally)\b)/g, '}');
+      })
+      .join('');
+  };
+
+  let out = '';
+  let pos = 0;
+  for (const [s, e] of literalSpans) {
+    if (s < pos) continue;
+    if (s > pos) {
+      const orig = src.slice(pos, s);
+      let chunk = compactCodeSeg(orig);
+      if (pos > 0 && /^[ \t\n]/.test(orig) && /^[A-Za-z0-9_$]/.test(chunk)) {
+        chunk = ' ' + chunk;
+      }
+      if (/[ \t\n]$/.test(orig) && /[A-Za-z0-9_$]$/.test(chunk)) {
+        chunk += ' ';
+      }
+      out += chunk;
+    }
+    out += src.slice(s, e);
+    pos = e;
+  }
+  if (pos < src.length) {
+    const orig = src.slice(pos);
+    let chunk = compactCodeSeg(orig);
+    if (pos > 0 && /^[ \t\n]/.test(orig) && /^[A-Za-z0-9_$]/.test(chunk)) {
+      chunk = ' ' + chunk;
+    }
+    out += chunk;
+  }
+  return out.trim() + '\n';
+}
+
 function assertSafeJsChunk(code, label) {
   for (const forbidden of FORBIDDEN_SINKS) {
     if (code.includes(forbidden)) {
@@ -469,7 +570,7 @@ export function assembleHudModuleChunk(moduleName) {
   for (const js of jsParts) {
     out.push(js);
   }
-  const assembled = out.join('\n\n') + '\n';
+  const assembled = minifyHudJs(out.join('\n\n') + '\n', `composer_hud_${moduleName}.chunk.js`);
   assertSafeJsChunk(assembled, `composer_hud_${moduleName}.chunk.js`);
   return assembled;
 }
@@ -519,8 +620,7 @@ export function assembleHudSource(options = {}) {
     bodyChunks[cssInsertIndex] = [cssDecl, ...moduleSlots].join('\n');
   }
 
-  const assembled = [
-    '// Generated from pkg/host/hud/* by scripts/hud/build-hud.mjs. Edit pkg/host/hud/* instead.',
+  const assembledRaw = [
     '(function () {',
     '  "use strict";',
     '',
@@ -531,6 +631,9 @@ export function assembleHudSource(options = {}) {
   ].join('\n');
 
   const label = requestedModules.length > 0 ? `composer_hud(+${requestedModules.join(',')}).js` : 'composer_hud.js';
+  const assembled =
+    '// Generated from pkg/host/hud/* by scripts/hud/build-hud.mjs. Edit pkg/host/hud/* instead.\n' +
+    minifyHudJs(assembledRaw, label);
   assertSafeJsChunk(assembled, label);
   verifyHudStaticSemantics(assembled, label);
   return assembled;

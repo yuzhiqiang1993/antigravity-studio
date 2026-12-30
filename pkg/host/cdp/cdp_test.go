@@ -105,7 +105,7 @@ func TestComposerHUDStaticSafetyAndAnchors(t *testing.T) {
 		t.Fatal("core composer_hud.js should only embed en-US baseline dictionary")
 	}
 	zhFull := host.ComposerHUDJSForLanguage("zh-CN")
-	for _, zhAnchor := range []string{`window.__studioHudLang="zh-CN";`, `会话概览`, `调度与用量`, `会话累计`, `缓存命中`, `所属子代理`, `子代理运行中`} {
+	for _, zhAnchor := range []string{`window.__studioHudLang="zh-CN";`, `会话概览`, `调度与用量`, `会话累计`, `缓存命中`, `运行中的子代理`, `子代理运行中`} {
 		if !strings.Contains(zhFull, zhAnchor) {
 			t.Fatalf("ComposerHUDJSForLanguage(zh-CN) missing expected anchor %q", zhAnchor)
 		}
