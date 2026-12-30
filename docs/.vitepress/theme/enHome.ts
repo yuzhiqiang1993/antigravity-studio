@@ -4,8 +4,8 @@ import providerPresetsImg from '../../../img/en/provider_presets.png';
 import activityLogsImg from '../../../img/en/activity_logs.png';
 
 export const enAiPrompt = `Help me download, install, and configure Antigravity Studio on this machine (https://github.com/yuzhiqiang1993/antigravity-studio). Tell me in plain language what you are doing at each step:
-1. Check the OS and CPU architecture, then read the latest GitHub Release for the matching installer and its SHA-256.
-2. Verify the checksum, then install. Ask me before sudo or any system prompt. Do not turn off security protection for the whole machine.
+1. Check the OS and CPU architecture; if an older copy is running, remind me to quit it from the tray first.
+2. Prefer package managers when available (macOS with brew: brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio; Windows with winget once listed: winget install --id yuzhiqiang1993.AntigravityStudio -e). Otherwise read the latest GitHub Release, verify the SHA-256, and install. Ask me before sudo, trusting a tap, or any system prompt. Do not turn off security protection for the whole machine.
 3. Point me at AI Setup & Guide in the sidebar and One-Click Install (One-Click Enable if it is installed but off). After studioctl status --json succeeds, ask whether I want to connect a client, set up the password book and browsers, or add another model.
 Never ask me for an account password, token, or API key in the chat.`;
 

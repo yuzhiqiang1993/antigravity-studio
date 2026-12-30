@@ -34,10 +34,13 @@ Antigravity 向けのデスクトップ用マルチアカウントルーティ�
 ```text
 このパソコンに Antigravity Studio（公式リポジトリ: https://github.com/yuzhiqiang1993/antigravity-studio ）をゼロからダウンロード・インストール・初期設定するのを手伝ってください。自分で配布ページを探さなくて済むよう、各手順をわかりやすく説明してください。
 
-1. OS と CPU アーキテクチャ（macOS Apple Silicon/Intel、Windows x64、Linux x64/ARM64）を確認し、公式メタデータ https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json（取得できない場合は https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest ）から最新版のインストーラー URL と公式 SHA-256 を確認してください。
-2. 旧バージョンが起動中なら先にトレイから終了するよう案内し、インストーラーをダウンロードしてローカルで SHA-256 を照合してください。不一致なら即座に中止し、検証を飛ばさないでください。
-3. OS に合わせてインストールし Antigravity Studio を起動してください（sudo やセキュリティ操作の前には必ず確認を取ってください）：
-   - macOS：DMG をマウントして `/Applications/Antigravity Studio.app` へコピーし、検証と承認後にこのアプリだけ `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"` を実行（Gatekeeper 全体は無効化しない）；
+1. OS と CPU アーキテクチャ（macOS Apple Silicon/Intel、Windows x64、Linux x64/ARM64）を確認し、旧バージョンが起動中なら先にトレイから終了するよう案内してください。
+2. 利用可能な場合はパッケージマネージャーで最新版を導入・起動してください（sudo、tap の信頼、セキュリティ操作の前には必ず確認を取り、検証の省略や Gatekeeper / Defender の全体無効化は行わないこと）：
+   - macOS：Homebrew（`brew`）があれば `brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio`（Homebrew 導入済みなら `brew upgrade --cask --no-quarantine antigravity-studio`）を優先。利用できない場合は手順 3 へ；
+   - Windows：`winget` が利用でき `yuzhiqiang1993.AntigravityStudio` が見つかる場合は `winget install --id yuzhiqiang1993.AntigravityStudio -e` を優先（ハッシュは自動検証されます）。未登録または失敗時は手順 3 へ；
+   - Linux（または macOS / Windows のフォールバック）：手順 3 へ。
+3. 公式 Release からの直接導入（フォールバック）：公式メタデータ https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json（取得できない場合は https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest ）からインストーラー URL と公式 SHA-256 を確認し、ダウンロード後にローカル SHA-256 を照合（不一致なら即中止）：
+   - macOS：DMG をマウントして `/Applications/Antigravity Studio.app` へコピーし、検証と承認後にこのアプリだけ `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"` を実行；
    - Windows：`.exe` インストーラーを実行し、SmartScreen や Defender の警告が出た場合は SHA-256 照合後の安全な許可手順を案内；
    - Linux：Debian/Ubuntu は `.deb`、その他は `.tar.gz` を展開。
 4. Studio の AI 制御モジュールをセットアップしてください：
@@ -74,7 +77,13 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 
 ## ダウンロード
 
-[GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) から OS に合うインストーラーを入手してください。`<version>` はリリースタグに置き換えます。
+**macOS（Homebrew）**
+
+```bash
+brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio
+```
+
+または [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) から OS に合うインストーラーを入手してください。`<version>` はリリースタグに置き換えます。
 
 | プラットフォーム | インストーラー | 補足 |
 | :--- | :--- | :--- |

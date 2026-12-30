@@ -23,8 +23,8 @@ interface StageItem {
 }
 
 const aiPrompt = `请帮我从零下载、安装并配置本机的 Antigravity Studio（https://github.com/yuzhiqiang1993/antigravity-studio），每一步用大白话告诉我你在做什么：
-1. 检查系统和 CPU 架构，读取官方最新 Release 找到安装包和 SHA-256 校验值；
-2. 校验无误后完成安装（涉及 sudo 或系统弹窗先问我，不全局关闭安全防护）；
+1. 检查系统和 CPU 架构，如有旧版正在运行先提醒我从托盘退出；
+2. 优先用包管理器安装（macOS 有 brew 时用 brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio；Windows 有 winget 且源已收录时用 winget install --id yuzhiqiang1993.AntigravityStudio -e）；否则读取官方最新 Release 并核对 SHA-256 后安装（涉及 sudo、信任 Tap 或系统弹窗先问我，不全局关闭安全防护）；
 3. 引导我在侧栏「AI 助手与指南」点「一键安装」（已装未启点「一键启用」），确认 studioctl status --json 通了之后，问我想先接客户端、配密码本与独立浏览器，还是接其他模型。
 全程不要在聊天里向我要账号密码、Token 或 API Key。`;
 

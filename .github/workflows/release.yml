@@ -136,6 +136,7 @@ jobs:
           fi
           {
             printf '\n---\n\n### 下载指引\n\n'
+            printf -- '- macOS (Homebrew)：%s\n' "\`brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio\`"
             printf -- '- macOS Apple Silicon：%s\n' "\`Antigravity-Studio-${VERSION}-macos-arm64.dmg\`"
             printf -- '- macOS Intel：%s\n' "\`Antigravity-Studio-${VERSION}-macos-x64.dmg\`"
             printf -- '- Windows x64 安装包：%s\n' "\`Antigravity-Studio-${VERSION}-windows-x64.exe\`"

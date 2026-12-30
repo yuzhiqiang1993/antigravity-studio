@@ -18,12 +18,12 @@ Accounts, the password book, settings, and logs stay on your computer. There is 
 
 ### Studio is not installed yet
 
-Paste this to any assistant on this machine that can run commands. It checks your OS and CPU, verifies the published SHA-256, installs Studio, and stops before asking you for a secret.
+Paste this to any assistant on this machine that can run commands. It checks your OS and CPU, installs via Homebrew / WinGet (or verifies the published SHA-256 from GitHub Releases), and stops before asking you for a secret.
 
 ```text
 Help me download, install, and configure Antigravity Studio on this machine (https://github.com/yuzhiqiang1993/antigravity-studio). Tell me in plain language what you are doing at each step:
-1. Check the OS and CPU architecture, then read the latest GitHub Release for the matching installer and its SHA-256.
-2. Verify the checksum, then install. Ask me before sudo or any system prompt. Do not turn off security protection for the whole machine.
+1. Check the OS and CPU architecture; if an older copy is running, remind me to quit it from the tray first.
+2. Prefer package managers when available (macOS with `brew`: `brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio`; Windows with `winget` once listed: `winget install --id yuzhiqiang1993.AntigravityStudio -e`). Otherwise read the latest GitHub Release, verify the SHA-256, and install. Ask me before sudo, trusting a tap, or any system prompt. Do not turn off security protection for the whole machine.
 3. Point me at AI Setup & Guide in the sidebar and the One-Click Install button (One-Click Enable if it is installed but off). After `studioctl status --json` succeeds, ask whether I want to connect a client, set up the password book and browsers, or add another model.
 Never ask me for an account password, token, or API key in the chat.
 ```
@@ -48,7 +48,13 @@ Run `studioctl system install-status --json` to check whether the CLI and each a
 
 ## Install it yourself
 
-Grab the build for your machine from [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest). Replace `<version>` with the version you downloaded.
+**macOS (Homebrew)**
+
+```bash
+brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio
+```
+
+Or grab the build for your machine from [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest). Replace `<version>` with the version you downloaded.
 
 | Platform | File | How to install |
 | :--- | :--- | :--- |

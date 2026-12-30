@@ -34,10 +34,13 @@
 ```text
 請幫我從零下載、安裝並設定本機的 Antigravity Studio（開源儲存庫：https://github.com/yuzhiqiang1993/antigravity-studio ），全程用淺顯的話告訴我每一步在做什麼，不要讓我自己去翻網頁或手動找安裝檔：
 
-1. 偵測我的作業系統與 CPU 架構（macOS Apple Silicon/Intel、Windows x64、Linux x64/ARM64），優先讀取官方最新中繼資料 https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json（無法存取時參考 https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest ），找出最新版對應的官方安裝檔下載連結與官方 SHA-256 摘要（可在 latest.json 的 base64 manifest 或 Release 頁核對）。
-2. 如果我已經裝過舊版且正在執行，先提醒我從系統匣退出舊版；接著下載對應安裝檔並計算本機 SHA-256 比對，摘要不一致立刻停止，不要跳過驗證。
-3. 依我的系統完成安裝並啟動 Antigravity Studio（涉及 sudo、系統權限或安全提示前先徵得我同意）：
-   - macOS：掛載 DMG 並複製到 `/Applications/Antigravity Studio.app`，核對驗證無誤並經我同意後，僅對此應用程式執行 `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`，不要關閉全域 Gatekeeper；
+1. 偵測我的作業系統與 CPU 架構（macOS Apple Silicon/Intel、Windows x64、Linux x64/ARM64）；如果我已經裝過舊版且正在執行，先提醒我從系統匣徹底退出舊版。
+2. 依我的系統優先採用可驗證的套件管理員安裝最新版（涉及 sudo、信任 Tap、系統權限或安全提示前先徵得我同意，嚴禁跳過驗證或關閉全域 Gatekeeper / Defender）：
+   - macOS：若本機已安裝 Homebrew（`brew`），優先執行 `brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio`（已用 Homebrew 安裝過則改用 `brew upgrade --cask --no-quarantine antigravity-studio`）；未安裝 Homebrew 或失敗時轉第 3 步；
+   - Windows：若本機有 `winget` 且官方來源已收錄 `yuzhiqiang1993.AntigravityStudio`，優先執行 `winget install --id yuzhiqiang1993.AntigravityStudio -e`（WinGet 會自動核對雜湊）；若尚未收錄或不可用則轉第 3 步；
+   - Linux（或 macOS / Windows 備援路徑）：走第 3 步。
+3. 官方 Release 直裝備援：讀取官方最新中繼資料 https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json（無法存取時參考 https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest ），找出最新版對應安裝檔連結與官方 SHA-256 摘要，下載並比對本機 SHA-256，不一致立刻停止：
+   - macOS：掛載 DMG 並複製到 `/Applications/Antigravity Studio.app`，核對驗證無誤並經我同意後，僅對此應用程式執行 `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`；
    - Windows：執行 `.exe` 安裝程式，如遇 SmartScreen 或 Defender 誤報，教我核對官方 SHA-256 後安全放行；
    - Linux：Debian/Ubuntu 安裝 `.deb`，其他發行版解壓 `.tar.gz` 到合適目錄。
 4. 安裝並接通 Studio 的 AI 控制模組資源：
@@ -74,7 +77,13 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 
 ## 下載
 
-前往 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 下載適用於作業系統的安裝檔，並將下列 `<version>` 換成實際版本號。
+**macOS（Homebrew 一行安裝）**
+
+```bash
+brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio
+```
+
+或前往 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 下載適用於作業系統的安裝檔，並將下列 `<version>` 換成實際版本號。
 
 | 平台 | 安裝檔 | 說明 |
 | :--- | :--- | :--- |

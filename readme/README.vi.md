@@ -34,10 +34,13 @@ Dán đoạn lệnh dưới đây vào bất kỳ trợ lý AI nào hỗ trợ t
 ```text
 Hãy giúp tôi tải, cài đặt và thiết lập Antigravity Studio từ đầu trên máy này (kho mã nguồn: https://github.com/yuzhiqiang1993/antigravity-studio). Giải thích ngắn gọn, dễ hiểu từng bước để tôi không phải tự tìm bộ cài trên web:
 
-1. Kiểm tra hệ điều hành và kiến trúc CPU của tôi (macOS Apple Silicon/Intel, Windows x64, Linux x64/ARM64). Đọc tệp siêu dữ liệu chính thức tại https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json (hoặc dự phòng https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) để tìm đúng liên kết tải và mã băm SHA-256 chính thức.
-2. Nếu phiên bản cũ đang chạy, nhắc tôi thoát trước từ biểu tượng khay hệ thống. Tải bộ cài và đối chiếu SHA-256 trên máy; dừng ngay nếu không khớp và không bỏ qua bước xác minh.
-3. Cài đặt và mở Antigravity Studio phù hợp với hệ điều hành (hỏi ý kiến tôi trước khi chạy sudo hoặc thay đổi cảnh báo bảo mật):
-   - macOS: gắn DMG, chép `Antigravity Studio.app` vào `/Applications`, sau khi đối chiếu SHA-256 và được tôi đồng ý thì chỉ gỡ cách ly cho ứng dụng này bằng `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"` (không tắt Gatekeeper toàn cục);
+1. Kiểm tra hệ điều hành và kiến trúc CPU của tôi (macOS Apple Silicon/Intel, Windows x64, Linux x64/ARM64); nếu phiên bản cũ đang chạy, nhắc tôi thoát trước từ biểu tượng khay hệ thống.
+2. Cài đặt và mở bản chính thức mới nhất ưu tiên qua trình quản lý gói nếu có (hỏi ý kiến tôi trước khi chạy sudo, tin cậy tap hoặc thay đổi cảnh báo bảo mật; không bỏ qua bước xác minh hay tắt Gatekeeper/Defender toàn cục):
+   - macOS: nếu đã có Homebrew (`brew`), ưu tiên chạy `brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio` (hoặc `brew upgrade --cask --no-quarantine antigravity-studio` nếu đã cài qua Homebrew); nếu chưa có Homebrew hoặc lỗi thì chuyển sang bước 3;
+   - Windows: nếu có `winget` và tìm thấy `yuzhiqiang1993.AntigravityStudio`, ưu tiên chạy `winget install --id yuzhiqiang1993.AntigravityStudio -e` (WinGet tự xác minh mã băm); nếu chưa có hoặc lỗi thì chuyển sang bước 3;
+   - Linux (hoặc dự phòng trên macOS/Windows): làm theo bước 3.
+3. Dự phòng cài trực tiếp từ GitHub Releases: đọc https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json (hoặc https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) để tìm liên kết tải và mã băm SHA-256 chính thức; tải xuống và đối chiếu SHA-256 trên máy (dừng ngay nếu không khớp):
+   - macOS: gắn DMG, chép `Antigravity Studio.app` vào `/Applications`, sau khi đối chiếu SHA-256 và được tôi đồng ý thì chỉ gỡ cách ly cho ứng dụng này bằng `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`;
    - Windows: chạy tệp `.exe`, nếu SmartScreen hoặc Defender cảnh báo thì hướng dẫn tôi cho phép an toàn sau khi xác minh SHA-256;
    - Linux: cài tệp `.deb` trên Debian/Ubuntu hoặc giải nén `.tar.gz` trên bản phân phối khác.
 4. Cài đặt và kết nối tài nguyên mô-đun điều khiển AI của Studio:
@@ -74,7 +77,13 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 
 ## Tải xuống
 
-Tải bộ cài phù hợp từ [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest). Thay `<version>` bên dưới bằng phiên bản phát hành thực tế.
+**macOS (Homebrew)**
+
+```bash
+brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio
+```
+
+Hoặc tải bộ cài phù hợp từ [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest). Thay `<version>` bên dưới bằng phiên bản phát hành thực tế.
 
 | Nền tảng | Bộ cài | Ghi chú |
 | :--- | :--- | :--- |

@@ -34,10 +34,13 @@ Tempel prompt di bawah ini ke asisten AI yang bisa menjalankan terminal atau men
 ```text
 Tolong bantu saya mengunduh, memasang, dan menyiapkan Antigravity Studio dari nol di komputer ini (repositori: https://github.com/yuzhiqiang1993/antigravity-studio). Jelaskan setiap langkah dengan bahasa sederhana agar saya tidak perlu mencari penginstal sendiri:
 
-1. Deteksi sistem operasi dan arsitektur CPU saya (macOS Apple Silicon/Intel, Windows x64, Linux x64/ARM64). Baca metadata rilis resmi terbaru di https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json (atau lihat https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest jika tidak bisa diakses) untuk menemukan tautan penginstal yang tepat beserta hash SHA-256 resminya.
-2. Jika versi lama sedang berjalan, ingatkan saya untuk menutupnya dulu lewat ikon baki. Unduh penginstal lalu verifikasi SHA-256 lokal—hentikan segera jika tidak cocok dan jangan lewati verifikasi.
-3. Pasang dan jalankan Antigravity Studio sesuai sistem saya (minta izin dulu sebelum menjalankan sudo atau mengubah izin keamanan):
-   - macOS: mount DMG, salin `Antigravity Studio.app` ke `/Applications`, lalu setelah hash cocok dan saya setuju hapus karantina khusus aplikasi ini dengan `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"` (jangan matikan Gatekeeper secara global);
+1. Deteksi sistem operasi dan arsitektur CPU saya (macOS Apple Silicon/Intel, Windows x64, Linux x64/ARM64); jika versi lama sedang berjalan, ingatkan saya untuk menutupnya dulu lewat ikon baki.
+2. Pasang dan jalankan versi resmi terbaru lewat manajer paket jika tersedia (minta izin dulu sebelum menjalankan sudo, memercayai tap, atau mengubah izin keamanan; jangan lewati verifikasi atau mematikan Gatekeeper/Defender secara global):
+   - macOS: jika Homebrew (`brew`) tersedia, utamakan `brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio` (atau `brew upgrade --cask --no-quarantine antigravity-studio` jika sudah dipasang via Homebrew); jika tidak tersedia atau gagal, lanjut ke langkah 3;
+   - Windows: jika `winget` tersedia dan menemukan `yuzhiqiang1993.AntigravityStudio`, utamakan `winget install --id yuzhiqiang1993.AntigravityStudio -e` (WinGet memverifikasi hash secara otomatis); jika belum terdaftar atau gagal, lanjut ke langkah 3;
+   - Linux (atau jalur cadangan macOS/Windows): ikuti langkah 3.
+3. Cadangan instalasi langsung dari GitHub Releases: baca https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json (atau https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) untuk menemukan tautan penginstal beserta hash SHA-256 resmi, unduh lalu verifikasi SHA-256 lokal (hentikan segera jika tidak cocok):
+   - macOS: mount DMG, salin `Antigravity Studio.app` ke `/Applications`, lalu setelah hash cocok dan saya setuju hapus karantina khusus aplikasi ini dengan `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`;
    - Windows: jalankan penginstal `.exe`, dan jika muncul peringatan SmartScreen atau Defender, pandu saya mengizinkannya secara aman setelah memeriksa SHA-256;
    - Linux: pasang `.deb` di Debian/Ubuntu atau ekstrak `.tar.gz` untuk distro lain.
 4. Pasang dan hubungkan komponen modul kontrol AI Studio:
@@ -74,7 +77,13 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 
 ## Unduh
 
-Ambil penginstal yang sesuai dengan sistem Anda dari [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest). Ganti `<version>` dengan versi rilis sebenarnya.
+**macOS (Homebrew)**
+
+```bash
+brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio
+```
+
+Atau ambil penginstal yang sesuai dengan sistem Anda dari [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest). Ganti `<version>` dengan versi rilis sebenarnya.
 
 | Platform | Penginstal | Catatan |
 | :--- | :--- | :--- |

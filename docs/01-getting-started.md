@@ -20,12 +20,12 @@
 
 ### 情况一：电脑里还没装 Studio
 
-把下面这段话直接发给本机任意能执行命令的 AI 助手（Antigravity、Claude Code、Codex、Cursor 都可以），它会自己看你的系统和芯片架构、核对官方 SHA-256 校验值，帮你装好并接通：
+把下面这段话直接发给本机任意能执行命令的 AI 助手（Antigravity、Claude Code、Codex、Cursor 都可以），它会自己看你的系统和芯片架构，优先走 Homebrew / WinGet（或核对官方 SHA-256 直装），帮你装好并接通：
 
 ```text
 请帮我从零下载、安装并配置本机的 Antigravity Studio（仓库：https://github.com/yuzhiqiang1993/antigravity-studio），每一步用大白话告诉我你在做什么：
-1. 检查我的系统和 CPU 架构，读取官方最新 Release 元数据找到对应安装包和 SHA-256 校验值；
-2. 核对校验值无误后完成安装（涉及 sudo 或系统弹窗先问我，不要全局关闭安全防护）；
+1. 检查我的系统和 CPU 架构，如有旧版正在运行先提醒我从托盘退出；
+2. 优先用包管理器安装（macOS 有 `brew` 时用 `brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio`；Windows 有 `winget` 且源已收录时用 `winget install --id yuzhiqiang1993.AntigravityStudio -e`）；否则从官方最新 Release 读取对应安装包并核对 SHA-256 后安装（涉及 sudo、信任 Tap 或系统弹窗先问我，不全局关闭安全防护）；
 3. 引导我在 Studio 侧栏「AI 助手与指南」点「一键安装」（如已安装但未开启则点「一键启用」），确认 `studioctl status --json` 通了之后，问我接下来想先接客户端、配账号密码本/浏览器，还是接第三方模型。
 全程不要在聊天里向我要账号密码、Token 或 API Key。
 ```
@@ -50,7 +50,13 @@
 
 ## 自己下载安装
 
-如果你习惯自己装，去 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 下对应系统的包（把 `<version>` 换成实际版本号）：
+**macOS（Homebrew 一行安装）**
+
+```bash
+brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio
+```
+
+如果你习惯手动下载，去 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 下对应系统的包（把 `<version>` 换成实际版本号）：
 
 | 平台 | 安装包 | 怎么装 |
 | :--- | :--- | :--- |

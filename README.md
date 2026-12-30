@@ -80,7 +80,13 @@ Plug external or local models into native Antigravity without losing context · 
 
 ## Install
 
-Download the latest release for your platform from [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) (replace `<version>` with the release tag):
+**macOS (Homebrew)**
+
+```bash
+brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio
+```
+
+Or download the latest release for your platform from [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) (replace `<version>` with the release tag):
 
 | Platform | Installer | Notes |
 | :--- | :--- | :--- |
@@ -127,7 +133,7 @@ If the system tray is available, Studio keeps running when you close the main wi
 
 ### Prefer letting your AI set it up?
 
-Paste the prompt below into any AI coding assistant with terminal access (Antigravity, Claude Code, Codex, Cursor, etc.). It detects your OS/arch, verifies SHA-256, installs the latest release, wires up `studioctl` / `SKILL.md` / MCP, and guides you through the next steps.
+Paste the prompt below into any AI coding assistant with terminal access (Antigravity, Claude Code, Codex, Cursor, etc.). It detects your OS/arch, installs via Homebrew / WinGet (or verified GitHub Release + SHA-256 fallback), wires up `studioctl` / `SKILL.md` / MCP, and guides you through the next steps.
 
 <details>
 <summary><b>Copy AI installation &amp; setup prompt</b></summary>
@@ -135,10 +141,13 @@ Paste the prompt below into any AI coding assistant with terminal access (Antigr
 ```text
 Please help me download, install, and set up Antigravity Studio on this machine from scratch (repo: https://github.com/yuzhiqiang1993/antigravity-studio). Explain each step in plain language so I don't have to hunt through GitHub Releases myself:
 
-1. Detect my OS and CPU architecture (macOS Apple Silicon/Intel, Windows x64, Linux x64/ARM64). Read the official latest metadata at https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json (or fall back to https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) to find the matching official installer URL and SHA-256 digest (in the base64 manifest inside latest.json or on the Release page).
-2. If an older version is already running, remind me to quit it from the tray first. Download the installer and verify its local SHA-256 against the official digest—abort immediately on mismatch and never skip verification.
-3. Install and launch Antigravity Studio for my OS (ask for my approval before running sudo or changing security prompts):
-   - macOS: mount the DMG and copy `Antigravity Studio.app` to `/Applications`, then after checksum verification and my approval clear quarantine for this app only with `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"` (never disable Gatekeeper globally);
+1. Detect my OS and CPU architecture (macOS Apple Silicon/Intel, Windows x64, Linux x64/ARM64), and check whether an older Antigravity Studio instance is already running—if so, remind me to quit it from the tray first.
+2. Install and launch the latest official Antigravity Studio (ask for my approval before running sudo, trusting a tap, or changing security prompts, and never skip checksum verification or disable Gatekeeper/Defender globally):
+   - macOS: if Homebrew (`brew`) is installed, prefer `brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio` (or `brew upgrade --cask --no-quarantine antigravity-studio` if already installed via Homebrew; if brew asks to trust the tap, ask my approval first). If Homebrew isn't available or fails, fall back to step 3;
+   - Windows: if `winget` is available and finds `yuzhiqiang1993.AntigravityStudio`, prefer `winget install --id yuzhiqiang1993.AntigravityStudio -e` (WinGet verifies the package hash automatically). If not available yet or not found, fall back to step 3;
+   - Linux (or fallback on macOS/Windows): follow step 3.
+3. Direct official Release fallback (when not using Homebrew / WinGet): read https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json (or https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) to find the matching installer URL and official SHA-256 digest (in the base64 manifest inside latest.json or on the Release page). Download the installer, verify its local SHA-256—abort immediately on mismatch—then install:
+   - macOS: mount the DMG, copy `Antigravity Studio.app` to `/Applications`, and after checksum verification and my approval clear quarantine for this app only with `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`;
    - Windows: run the `.exe` installer, and if SmartScreen or Defender flags it, guide me to verify SHA-256 and allow it safely;
    - Linux: install the `.deb` on Debian/Ubuntu, or extract the `.tar.gz` cleanly on other distros.
 4. Install and connect Studio's AI control module resources:

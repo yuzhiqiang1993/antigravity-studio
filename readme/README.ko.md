@@ -34,10 +34,13 @@ Antigravity용 데스크톱 다중 계정 라우팅 및 로컬 모델 프록시 
 ```text
 이 컴퓨터에 Antigravity Studio(공식 저장소: https://github.com/yuzhiqiang1993/antigravity-studio )를 처음부터 다운로드·설치·설정할 수 있도록 도와주세요. 제가 직접 릴리스 페이지를 찾지 않도록 각 단계를 쉽게 설명해 주세요.
 
-1. 제 운영체제와 CPU 아키텍처(macOS Apple Silicon/Intel, Windows x64, Linux x64/ARM64)를 확인하고, 공식 메타데이터 https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json(접속 불가 시 https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest )에서 최신 설치 파일 주소와 공식 SHA-256 해시를 찾으세요.
-2. 이전 버전이 실행 중이면 트레이에서 먼저 종료하도록 안내한 뒤, 설치 파일을 다운로드해 로컬 SHA-256과 대조하세요. 해시가 다르면 즉시 중단하고 검증을 건너뛰지 마세요.
-3. OS에 맞게 설치하고 Antigravity Studio를 실행해 주세요(sudo나 보안 권한 변경 전에는 반드시 제 동의를 구하세요):
-   - macOS: DMG를 마운트해 `/Applications/Antigravity Studio.app`으로 복사하고, 해시 확인과 제 동의 후 이 앱에만 `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"` 실행(전체 Gatekeeper 해제 금지);
+1. 제 운영체제와 CPU 아키텍처(macOS Apple Silicon/Intel, Windows x64, Linux x64/ARM64)를 확인하고, 이전 버전이 실행 중이면 트레이에서 먼저 종료하도록 안내해 주세요.
+2. 가능하면 패키지 관리자로 최신 공식 버전을 설치·실행해 주세요(sudo, tap 신뢰, 보안 권한 변경 전에는 반드시 제 동의를 구하고, 해시 검증 생략이나 Gatekeeper / Defender 전체 해제는 금지):
+   - macOS: Homebrew(`brew`)가 설치되어 있으면 `brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio`(이미 Homebrew로 설치했다면 `brew upgrade --cask --no-quarantine antigravity-studio`)를 우선 사용; 없거나 실패하면 3단계로 이동;
+   - Windows: `winget`이 사용 가능하고 `yuzhiqiang1993.AntigravityStudio`가 검색되면 `winget install --id yuzhiqiang1993.AntigravityStudio -e`를 우선 사용(해시 자동 검증); 아직 등록되지 않았거나 실패하면 3단계로 이동;
+   - Linux(또는 macOS / Windows 대체 경로): 3단계로 이동.
+3. 공식 Release 직접 설치(대체 경로): 공식 메타데이터 https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json(접속 불가 시 https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest )에서 설치 파일 주소와 공식 SHA-256 해시를 확인해 다운로드하고 로컬 SHA-256을 대조하세요(불일치 시 즉시 중단):
+   - macOS: DMG를 마운트해 `/Applications/Antigravity Studio.app`으로 복사하고, 해시 확인과 제 동의 후 이 앱에만 `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"` 실행;
    - Windows: `.exe` 설치 프로그램 실행, SmartScreen 또는 Defender 경고가 뜨면 공식 SHA-256 확인 후 안전하게 허용하는 방법 안내;
    - Linux: Debian/Ubuntu는 `.deb` 설치, 그 외 배포판은 `.tar.gz` 압축 해제.
 4. Studio의 AI 제어 모듈 리소스를 설치·연결해 주세요:
@@ -74,7 +77,13 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 
 ## 다운로드
 
-[GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)에서 운영체제에 맞는 설치 파일을 받으세요. 아래의 `<version>`은 실제 릴리스 버전으로 바꿉니다.
+**macOS (Homebrew)**
+
+```bash
+brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio
+```
+
+또는 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)에서 운영체제에 맞는 설치 파일을 받으세요. 아래의 `<version>`은 실제 릴리스 버전으로 바꿉니다.
 
 | 플랫폼 | 설치 파일 | 안내 |
 | :--- | :--- | :--- |

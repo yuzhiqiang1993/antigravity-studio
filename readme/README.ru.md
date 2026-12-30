@@ -34,10 +34,13 @@
 ```text
 Помоги мне с нуля скачать, установить и настроить Antigravity Studio на этом компьютере (репозиторий: https://github.com/yuzhiqiang1993/antigravity-studio). Объясняй каждый шаг простыми словами, чтобы мне не пришлось вручную искать нужный установщик:
 
-1. Определи мою ОС и архитектуру процессора (macOS Apple Silicon/Intel, Windows x64, Linux x64/ARM64). Сначала проверь официальные метаданные по адресу https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json (или открой https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest при недоступности), чтобы найти нужный файл и официальный хеш SHA-256.
-2. Если старая версия уже запущена, напомни сначала закрыть её из системного трея. Скачай установщик и сверь локальный SHA-256 с официальным — при несовпадении немедленно остановись и не пропускай проверку.
-3. Установи и запусти Antigravity Studio для моей системы (запрашивай подтверждение перед sudo и изменением настроек безопасности):
-   - macOS: смонтируй DMG, скопируй `Antigravity Studio.app` в `/Applications`, а после проверки хеша и моего согласия сними карантин только с этого приложения командой `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"` (не отключай Gatekeeper глобально);
+1. Определи мою ОС и архитектуру процессора (macOS Apple Silicon/Intel, Windows x64, Linux x64/ARM64); если старая версия уже запущена, напомни сначала закрыть её из системного трея.
+2. По возможности установи и запусти последнюю официальную версию через пакетный менеджер (запрашивай подтверждение перед sudo, добавлением доверия к tap и изменением настроек безопасности; не пропускай проверку контрольных сумм и не отключай Gatekeeper/Defender глобально):
+   - macOS: если установлен Homebrew (`brew`), предпочти `brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio` (или `brew upgrade --cask --no-quarantine antigravity-studio`, если уже ставили через Homebrew); если Homebrew недоступен или не сработал — перейди к шагу 3;
+   - Windows: если доступен `winget` и находится пакет `yuzhiqiang1993.AntigravityStudio`, предпочти `winget install --id yuzhiqiang1993.AntigravityStudio -e` (WinGet проверяет хеш автоматически); если пакет ещё не опубликован или недоступен — перейди к шагу 3;
+   - Linux (или резервный путь для macOS/Windows): перейди к шагу 3.
+3. Резервная прямая установка с GitHub Releases: открой https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json (или https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest), найди нужный файл и официальный хеш SHA-256, скачай и сверь локальный SHA-256 (при несовпадении немедленно остановись):
+   - macOS: смонтируй DMG, скопируй `Antigravity Studio.app` в `/Applications`, а после проверки хеша и моего согласия сними карантин только с этого приложения командой `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`;
    - Windows: запусти `.exe`-установщик; при предупреждении SmartScreen или Defender подскажи, как безопасно разрешить запуск после проверки SHA-256;
    - Linux: установи `.deb` на Debian/Ubuntu или распакуй `.tar.gz` в других дистрибутивах.
 4. Настрой ресурсы ИИ-модуля Studio:
@@ -74,7 +77,13 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 
 ## Скачать
 
-Выберите установщик для своей системы в [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest). В именах ниже замените `<version>` на номер нужного выпуска.
+**macOS (Homebrew)**
+
+```bash
+brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio
+```
+
+Или выберите установщик для своей системы в [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest). В именах ниже замените `<version>` на номер нужного выпуска.
 
 | Платформа | Установщик | Установка |
 | :--- | :--- | :--- |

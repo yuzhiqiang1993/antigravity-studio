@@ -75,7 +75,13 @@
 
 ## 下载
 
-去 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 下对应系统的包（把下面 `<version>` 换成实际版本号）：
+**macOS（Homebrew 一行安装）**
+
+```bash
+brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio
+```
+
+或去 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 手动下载对应系统的安装包（把下面 `<version>` 换成实际版本号）：
 
 | 平台 | 安装包 | 说明 |
 | :--- | :--- | :--- |
@@ -122,7 +128,7 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 
 ### 懒得自己下载配置？让 AI 帮你装
 
-把下面这段提示词直接复制发给任意支持终端或电脑操作的 AI 助手（Antigravity、Claude Code、Codex、Cursor 等），AI 会自动识别架构、校验并安装最新版，接通 `studioctl` / `SKILL.md` / MCP，再一步步带你上手。
+把下面这段提示词直接复制发给任意支持终端或电脑操作的 AI 助手（Antigravity、Claude Code、Codex、Cursor 等），AI 会自动识别系统架构，优先通过 Homebrew / WinGet（或官方 Release 核对 SHA-256）安装最新版，接通 `studioctl` / `SKILL.md` / MCP，再一步步带你上手。
 
 <details>
 <summary><b>展开复制 AI 一键安装提示词</b></summary>
@@ -130,10 +136,13 @@ Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
 ```text
 请帮我从零下载、安装并配置本机的 Antigravity Studio（开源仓库：https://github.com/yuzhiqiang1993/antigravity-studio ），全程用通俗的话告诉我每一步在做什么，不要让我自己去翻网页或手动找安装包：
 
-1. 检测我的操作系统和 CPU 架构（macOS Apple Silicon/Intel、Windows x64、Linux x64/ARM64），优先读取官方最新元数据 https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json（无法访问时参考 https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest ），找出最新版对应的官方安装包下载地址与官方 SHA-256 摘要（可在 latest.json 的 base64 manifest 或 Release 页核对）。
-2. 如果我已经装过旧版且正在运行，先提醒我从托盘退出旧版；然后下载对应安装包并计算本地 SHA-256 进行比对，摘要不一致立刻停止，不要跳过校验。
-3. 按我的系统完成安装并启动 Antigravity Studio（涉及 sudo、系统权限或安全弹窗前先征得我同意）：
-   - macOS：挂载 DMG 并复制到 `/Applications/Antigravity Studio.app`，核对校验无误并经我同意后仅对该应用执行 `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`，不要关闭全局 Gatekeeper；
+1. 检测我的操作系统和 CPU 架构（macOS Apple Silicon/Intel、Windows x64、Linux x64/ARM64）；如果我已经装过旧版且正在运行，先提醒我从托盘彻底退出旧版。
+2. 按我的系统优先选择最省心且可验证的方式安装并启动最新版（涉及 sudo、信任 Tap、系统权限或安全弹窗前先征得我同意，严禁跳过校验或全局关闭 Gatekeeper / Defender）：
+   - macOS：若本机已安装 Homebrew（`brew`），优先执行 `brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio`（已用 Homebrew 装过则 `brew upgrade --cask --no-quarantine antigravity-studio`；若 brew 提示需要信任第三方 tap，先征得我同意后再信任）；未装 Homebrew 或失败时转第 3 步；
+   - Windows：若本机有 `winget` 且官方源已能查到 `yuzhiqiang1993.AntigravityStudio`，优先执行 `winget install --id yuzhiqiang1993.AntigravityStudio -e`（WinGet 会自动校验安装包哈希）；若暂未收录或不可用则转第 3 步；
+   - Linux（或 macOS / Windows 回退路径）：走第 3 步。
+3. 官方 Release 直装回退路径：读取官方最新元数据 https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json（无法访问时参考 https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest ），找出最新版对应安装包链接与官方 SHA-256 摘要（在 latest.json 的 base64 manifest 或 Release 页核对），下载并计算本地 SHA-256 比对，不一致立刻停止：
+   - macOS：挂载 DMG 并复制到 `/Applications/Antigravity Studio.app`，核对校验无误并经我同意后仅对该应用执行 `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`；
    - Windows：运行 `.exe` 安装程序，如遇 SmartScreen 或 Defender 误报，教我按官方 SHA-256 核验后放行；
    - Linux：Debian/Ubuntu 安装 `.deb`，其他发行版解压 `.tar.gz` 到合适目录。
 4. 安装并接通 Studio 的 AI 控制模块资源：

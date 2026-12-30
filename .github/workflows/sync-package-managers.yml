@@ -1,0 +1,120 @@
+name: Sync Package Managers (Homebrew & WinGet)
+
+on:
+  release:
+    types: [published]
+  workflow_run:
+    workflows:
+      - 'Build & Release Multiplatform Desktop'
+    types:
+      - completed
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '发布标签（如 v2.2.0）；留空则自动读取最新稳定版'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-package-managers
+  cancel-in-progress: false
+
+jobs:
+  resolve-release:
+    name: Resolve Stable Release
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.conclusion == 'success'
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - name: Resolve latest stable release tag
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag || '' }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || '' }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && -n "$INPUT_TAG" ]]; then
+            JSON=$(gh api "repos/${REPO}/releases/tags/${INPUT_TAG}")
+          elif [[ "$EVENT_NAME" == "release" && -n "$RELEASE_TAG" ]]; then
+            JSON=$(gh api "repos/${REPO}/releases/tags/${RELEASE_TAG}")
+          else
+            JSON=$(gh api "repos/${REPO}/releases/latest")
+          fi
+
+          DRAFT=$(jq -r '.draft' <<< "$JSON")
+          PRERELEASE=$(jq -r '.prerelease' <<< "$JSON")
+          TAG=$(jq -r '.tag_name' <<< "$JSON")
+          VERSION="${TAG#v}"
+
+          if [[ "$DRAFT" == "true" || "$PRERELEASE" == "true" ]]; then
+            echo "Skipping draft/prerelease: $TAG"
+            exit 0
+          fi
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Skipping non-stable semver tag: $TAG"
+            exit 0
+          fi
+
+          echo "Resolved stable release: $TAG ($VERSION)"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  sync-homebrew-tap:
+    name: Trigger Homebrew Tap Sync
+    needs: resolve-release
+    if: needs.resolve-release.outputs.tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch sync event to yuzhiqiang1993/homebrew-tap
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ needs.resolve-release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$TAP_TOKEN" ]]; then
+            echo "::notice::HOMEBREW_TAP_TOKEN 未配置；yuzhiqiang1993/homebrew-tap 的定时任务会自动拉取 ${TAG}。如需发版后秒级同步，请添加仅授权 homebrew-tap Contents 读写权限的 Fine-grained PAT 到 Secrets。"
+            exit 0
+          fi
+          jq -n --arg tag "$TAG" '{event_type: "antigravity-studio-release", client_payload: {tag: $tag}}' \
+            | gh api --method POST repos/yuzhiqiang1993/homebrew-tap/dispatches --input - \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer ${TAP_TOKEN}"
+          echo "Dispatched antigravity-studio-release for ${TAG} to yuzhiqiang1993/homebrew-tap."
+
+  sync-winget:
+    name: Publish WinGet Manifest Update
+    needs: resolve-release
+    if: needs.resolve-release.outputs.tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check WINGET_TOKEN
+        id: check
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          TAG: ${{ needs.resolve-release.outputs.tag }}
+        run: |
+          if [[ -z "$WINGET_TOKEN" ]]; then
+            echo "::notice::WINGET_TOKEN 未配置；跳过自动提交 WinGet 清单更新 (${TAG})。初始 PR 合入 microsoft/winget-pkgs 后，添加具有 public_repo 权限的 PAT 到 WINGET_TOKEN 即可每次发版自动提 PR。"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Submit WinGet package update via WinGet Releaser
+        if: steps.check.outputs.enabled == 'true'
+        uses: vedantmgoyal9/winget-releaser@main
+        with:
+          identifier: yuzhiqiang1993.AntigravityStudio
+          version: ${{ needs.resolve-release.outputs.version }}
+          installers-regex: 'windows-x64\.exe$'
+          token: ${{ secrets.WINGET_TOKEN }}
