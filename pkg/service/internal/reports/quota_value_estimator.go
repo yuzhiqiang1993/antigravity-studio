@@ -436,12 +436,16 @@ func aggregateLocalWindowSamples(
 
 	costP50 := weightedQuantile(acc.costVals, 0.50)
 	tokP50 := weightedQuantile(acc.tokenVals, 0.50)
+	status := "low_sample"
+	var spread float64
 	var costP25Ptr, costP75Ptr, tokP25Ptr, tokP75Ptr *float64
 	if len(filtered) >= 2 {
+		status = "ready"
 		c25, c75 := weightedQuantile(acc.costVals, 0.25), weightedQuantile(acc.costVals, 0.75)
 		t25, t75 := weightedQuantile(acc.tokenVals, 0.25), weightedQuantile(acc.tokenVals, 0.75)
 		costP25Ptr, costP75Ptr = &c25, &c75
 		tokP25Ptr, tokP75Ptr = &t25, &t75
+		spread = math.Max((c75-c25)/costP50, (t75-t25)/tokP50)
 	}
 	var cachePtr *float64
 	if acc.sumCacheDen > 0 {
@@ -449,19 +453,14 @@ func aggregateLocalWindowSamples(
 		cachePtr = &v
 	}
 
-	includesLive, coldOnly := summarizeLiveSampleFlags(filtered)
-	status, confidence := classifyLocalConfidence(len(filtered), acc.sumDelta)
-	if coldOnly || disputed {
-		confidence = "low"
-	}
 	breakdown := scaleTokenBreakdown(tokP50, acc.sumTotal, acc.sumIn, acc.sumOut, acc.sumCR, acc.sumCW, acc.sumReas)
 	modelMix := buildLocalModelMix(acc.modelCosts, acc.modelTokens, acc.sumWeight, costP50, tokP50, identities)
 
 	return model.QuotaWindowValueEstimate{
 		Status:               status,
-		Confidence:           confidence,
+		Confidence:           acc.confidence(spread, disputed),
 		SampleWindowCount:    len(filtered),
-		IncludesLiveWindow:   includesLive,
+		IncludesLiveWindow:   acc.includesLive,
 		EstimatedCostUSD:     costP50,
 		CostUSDP25:           costP25Ptr,
 		CostUSDP75:           costP75Ptr,
@@ -509,25 +508,4 @@ func filterQuotaOutliers(samples []evaluatedLocalSample) (kept []evaluatedLocalS
 		return samples, true
 	}
 	return kept, false
-}
-
-func classifyLocalConfidence(sampleCount int, sumDelta float64) (status, confidence string) {
-	if sampleCount <= 0 {
-		return "insufficient_data", "none"
-	}
-	avgDelta := sumDelta / float64(sampleCount)
-	status = "ready"
-	if sampleCount == 1 {
-		status = "low_sample"
-	}
-	if avgDelta < 0.15 {
-		return status, "low"
-	}
-	if sampleCount >= 5 && sumDelta >= 2.0 {
-		return status, "high"
-	}
-	if sampleCount >= 2 && sumDelta >= 0.6 {
-		return status, "medium"
-	}
-	return status, "low"
 }

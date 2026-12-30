@@ -139,3 +139,70 @@ func TestQuotaOutliersRespectObservationWeight(t *testing.T) {
 		t.Fatalf("failed to filter light outliers: n=%d full=%.4f", w.SampleWindowCount, w.EstimatedCostUSD)
 	}
 }
+
+func TestQuotaConfidenceReflectsSampleQuality(t *testing.T) {
+	f := newQuotaValueFixture(t)
+	// 五个窗口累计消耗 250%，已知 Token 都能计价。
+	records := make([]quotaledger.QuotaCapacityWindowRecord, 5)
+	for i := range records {
+		records[i] = quotaledger.QuotaCapacityWindowRecord{
+			AccountID: "a", Family: "gemini", Window: model.QuotaWindowFiveHour, CapturedPlanTier: model.PlanTierPro,
+			CleanDeltaFraction: .5, ReqCount: 10, SealedAtMS: f.nowMS - int64(i)*fiveHourWindowMS,
+			ModelBuckets: map[string]*quotaledger.QuotaModelContextBucket{
+				"known": {ModelID: "gemini-3-pro", PricingKeys: []string{"google/gemini-3-pro"}, InputTokens: 1_000_000, ReqCount: 10},
+			},
+		}
+	}
+	check := func(want string) {
+		t.Helper()
+		samples, _, _, _ := f.svc.evaluateSealedSamples(records, nil, nil, f.svc.currentPricingSnapshot(), f.nowMS)
+		w := aggregateLocalWindowSamples(samples, 1, nil)
+		if w.Confidence != want || w.EstimatedCostUSD != 4 || w.SampleWindowCount != 5 || w.PricingCoverageRatio != 1 {
+			t.Errorf("want %s at $4 with full pricing coverage, got %s at $%.2f coverage=%.2f", want, w.Confidence, w.EstimatedCostUSD, w.PricingCoverageRatio)
+		}
+	}
+	check("high")
+	records[0].IncompleteCalls = 1
+	check("medium")
+	for i := range records {
+		records[i].IncompleteCalls = 10
+	}
+	check("low")
+	for i := range records {
+		records[i].IncompleteCalls = 0
+		records[i].DirtyDeltaFraction = .35
+		records[i].DirtyReasons = []string{dirtyReasonExternalConsumption}
+	}
+	check("low")
+}
+
+func TestQuotaConfidenceReflectsDispersionAndWeight(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		cost, tokens, weights []float64
+		want                  string
+	}{
+		{"similar", []float64{29, 30, 31}, nil, nil, "medium"},
+		{"different prices", []float64{15, 30, 45}, nil, nil, "low"},
+		{"different token mixes", []float64{30, 30, 30}, []float64{1e6, 3e6, 5e6}, nil, "low"},
+		{"one dominant sample", []float64{30, 30, 30}, nil, []float64{.9, .05, .05}, "low"},
+		{"small spans", []float64{98.07, 128.34}, nil, []float64{.1466, .1685}, "low"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := make([]evaluatedLocalSample, len(tc.cost))
+			for i, usd := range tc.cost {
+				delta, tokens := .5, 3e6
+				if tc.weights != nil {
+					delta = tc.weights[i]
+				}
+				if tc.tokens != nil {
+					tokens = tc.tokens[i]
+				}
+				rows[i] = evaluatedLocalSample{FullCostUSD: usd, FullTokens: tokens, Weight: delta, CleanDelta: delta}
+			}
+			if got := aggregateLocalWindowSamples(rows, len(rows), nil).Confidence; got != tc.want {
+				t.Errorf("confidence = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

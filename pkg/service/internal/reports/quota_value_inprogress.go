@@ -216,22 +216,6 @@ func buildWindowSampleEvidences(
 	return out
 }
 
-func summarizeLiveSampleFlags(samples []evaluatedLocalSample) (includesLive bool, coldOnly bool) {
-	if len(samples) == 0 {
-		return false, false
-	}
-	coldOnly = true
-	for _, sp := range samples {
-		if sp.IsLive {
-			includesLive = true
-		}
-		if sp.Source != quotaSampleSourceCold {
-			coldOnly = false
-		}
-	}
-	return includesLive, coldOnly
-}
-
 // 旧缓存只有分位数时只展示中位数，不能把四分位数当成极值。
 func resolveQuantileBounds(q *quotaledger.QuotaBenchmarkQuantiles) (*float64, *float64) {
 	if q.Min <= 0 || q.Min > q.P50 || q.P50 > q.Max {
@@ -348,22 +332,25 @@ func strictlyBeforeCounted(rec *quotaledger.QuotaCapacityWindowRecord, logs []re
 }
 
 type weightedSampleAccumulator struct {
-	costVals      []weightedValue
-	tokenVals     []weightedValue
-	sumDelta      float64
-	sumWeight     float64
-	sumCoverage   float64
-	sumCacheNum   float64
-	sumCacheDen   float64
-	hasLowerBound bool
-	sumIn         float64
-	sumOut        float64
-	sumCR         float64
-	sumCW         float64
-	sumReas       float64
-	sumTotal      float64
-	modelCosts    map[string]float64
-	modelTokens   map[string]float64
+	costVals          []weightedValue
+	tokenVals         []weightedValue
+	sumDelta          float64
+	sumWeight         float64
+	sumSquaredWeights float64
+	limitedWeight     float64
+	includesLive      bool
+	sumCoverage       float64
+	sumCacheNum       float64
+	sumCacheDen       float64
+	hasLowerBound     bool
+	sumIn             float64
+	sumOut            float64
+	sumCR             float64
+	sumCW             float64
+	sumReas           float64
+	sumTotal          float64
+	modelCosts        map[string]float64
+	modelTokens       map[string]float64
 }
 
 func accumulateWeightedSamples(filtered []evaluatedLocalSample) weightedSampleAccumulator {
@@ -378,6 +365,11 @@ func accumulateWeightedSamples(filtered []evaluatedLocalSample) weightedSampleAc
 		acc.tokenVals[i] = weightedValue{Value: sp.FullTokens, Weight: sp.Weight}
 		acc.sumDelta += sp.CleanDelta
 		acc.sumWeight += sp.Weight
+		acc.sumSquaredWeights += sp.Weight * sp.Weight
+		acc.includesLive = acc.includesLive || sp.IsLive
+		if sp.Source == quotaSampleSourceCold || sp.Metrics.HasLowerBound || sp.Metrics.HasUsageGap {
+			acc.limitedWeight += sp.Weight
+		}
 		acc.sumCoverage += sp.Metrics.CoverageRatio * sp.Weight
 		if sp.Metrics.HasLowerBound {
 			acc.hasLowerBound = true

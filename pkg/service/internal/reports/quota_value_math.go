@@ -25,6 +25,7 @@ type repricedWindowMetrics struct {
 	ReasoningTokens  int64
 	CoverageRatio    float64
 	HasLowerBound    bool
+	HasUsageGap      bool
 	CacheHitRatio    *float64
 	ModelShares      []repricedModelMetric
 }
@@ -44,7 +45,7 @@ func repriceWindowRecord(
 	ignoreOverrides bool,
 	identities *store.OfficialIdentityRegistry,
 ) repricedWindowMetrics {
-	var out repricedWindowMetrics
+	out := repricedWindowMetrics{HasUsageGap: rec.DirtyDeltaFraction > 0}
 	byModel := make(map[string]*repricedModelMetric)
 
 	for _, b := range rec.ModelBuckets {
@@ -139,6 +140,23 @@ func computeSampleHash(localSalt, accountID, family, window, bucketID string, no
 type weightedValue struct {
 	Value  float64
 	Weight float64
+}
+
+// 置信度是样本质量提示，不代表预测误差。金额和 Token 取相对四分位距较大的一项。
+func (a *weightedSampleAccumulator) confidence(spread float64, disputed bool) string {
+	n := len(a.costVals)
+	if n < 2 || disputed || a.sumDelta < .6 || a.sumDelta/float64(n) < .15 {
+		return "low"
+	}
+	// Kish 有效样本量。权重集中时，不能把一条长观测和几条短观测当作等量证据。
+	effective := a.sumWeight * a.sumWeight / a.sumSquaredWeights
+	if effective < 1.5 || spread >= .5 || a.limitedWeight >= a.sumWeight/2 {
+		return "low"
+	}
+	if n >= 5 && effective >= 3 && a.sumDelta >= 2 && spread < .25 && a.limitedWeight == 0 {
+		return "high"
+	}
+	return "medium"
 }
 
 func weightedQuantile(items []weightedValue, q float64) float64 {
