@@ -2,6 +2,7 @@ package reports
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -46,6 +47,8 @@ func liveEstimatePending(rec *quotaledger.QuotaCapacityWindowRecord, metrics rep
 	switch {
 	case hasSharedQuotaPoolReason(rec.DirtyReasons):
 		return &model.QuotaEstimateProgress{Reason: dirtyReasonSharedQuotaPool}
+	case rec.ReqCount == 0 && slices.Contains(rec.DirtyReasons, dirtyReasonIncompleteUsage):
+		return &model.QuotaEstimateProgress{Reason: dirtyReasonIncompleteUsage}
 	case rec.ReqCount <= 0 || metrics.TotalTokens <= 0:
 		return &model.QuotaEstimateProgress{Reason: "no_matching_logs"}
 	case metrics.CoverageRatio < liveWindowMinCoverageRatio:

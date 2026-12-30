@@ -1,0 +1,88 @@
+package reports
+
+import (
+	"fmt"
+	"math"
+	"testing"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+)
+
+func (f *quotaValueTestFixture) commitGeminiQuota(t *testing.T, id string, reset int64, remaining float64) {
+	t.Helper()
+	snap := model.AccountQuotaSnapshot{
+		AccountID: id, FetchedAt: f.nowMS, PaidTierID: "g1-pro-tier",
+		Groups: []model.QuotaGroup{{Family: "gemini", Buckets: []model.ModelQuotaInfo{{
+			ID: "gemini-5h", Window: model.QuotaWindowFiveHour, RemainingFraction: remaining, ResetTimeEpochSeconds: &reset,
+		}}}},
+	}
+	if err := f.accStore.SaveQuotaSnapshot(id, snap); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.ProcessAccountQuotaCommit(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestQuotaIsolatesIncompleteIntervals(t *testing.T) {
+	const id, email, mid = "usage", "usage@example.org", "gemini-3-pro"
+	for _, tc := range []struct {
+		name  string
+		input int64
+		cold  bool
+	}{
+		{"missing", 0, false},
+		{"partial", 120_000, false},
+		{"backfill", 0, true},
+		{"partial backfill", 120_000, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newQuotaValueFixture(t)
+			saveTestAccount(t, f.accStore, id, email, model.TierPro, "")
+			reset := (f.nowMS + fiveHourWindowMS) / 1000
+			if !tc.cold {
+				f.commitGeminiQuota(t, id, reset, 1)
+			}
+			// 五条完整请求和五条缺失用量的请求共享一次扣减，无法单独归属。
+			for i := range 10 {
+				key := fmt.Sprintf("req-%d", i)
+				at := f.nowMS + int64(i+1)*1000
+				if i < 5 {
+					f.insertOfficialLog(t, key, id, email, mid, at, 200, 120_000, 30_000, 0)
+					continue
+				}
+				f.insertOfficialLog(t, key, id, email, mid, at, 200, tc.input, 0, 0)
+				meta := fmt.Sprintf(`{"usage_complete":false,"quota_snapshot_at":%d,"quota_5h_remaining":1}`, f.nowMS/1000)
+				if _, err := f.actStore.DB().Exec("UPDATE activity_logs SET extra_metadata_json=? WHERE id=?", meta, key); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.nowMS += 60_000
+			f.commitGeminiQuota(t, id, reset, .8)
+			tier := f.quotaPro(t)
+			if w := tier.FiveHour.Local; w.SampleWindowCount != 0 {
+				t.Errorf("incomplete interval counted as $%.2f", w.EstimatedCostUSD)
+			}
+			if p := tier.Accounts[0].CurrentFiveHour.Pending; p == nil || p.Reason != "incomplete_usage" {
+				t.Errorf("missing reason for unusable interval: %+v", p)
+			}
+			// 有效区间独立入样，非生成请求、明确的零用量和其他模型池的缺失记录不影响估值。
+			for i := range 5 {
+				f.insertOfficialLog(t, fmt.Sprintf("ok-%d", i), id, email, mid, f.nowMS+1000, 500, 120_000, 30_000, 0)
+			}
+			f.insertOfficialLog(t, "zero", id, email, mid, f.nowMS+1000, 500, 0, 0, 0)
+			f.insertOfficialLog(t, "other", id, email, "claude-sonnet-4-6", f.nowMS+1000, 500, 0, 0, 0)
+			f.insertOfficialLog(t, "check", id, email, mid, f.nowMS+1000, 500, 0, 0, 0)
+			if _, err := f.actStore.DB().Exec(`UPDATE activity_logs SET extra_metadata_json='{"usage_complete":false}',
+				path=CASE WHEN id='check' THEN '/v1internal:countTokens' ELSE path END WHERE id IN ('other','check')`); err != nil {
+				t.Fatal(err)
+			}
+			f.nowMS += 60_000
+			f.commitGeminiQuota(t, id, reset, .7)
+			w := f.quotaPro(t).FiveHour.Local
+			if len(w.Samples) != 1 || w.Samples[0].RequestCount != 5 || math.Abs(w.EstimatedCostUSD-30) > 1e-6 || w.Samples[0].ConsumedPercent != 10 {
+				t.Fatalf("want only complete 10%% interval, got %+v", w.Samples)
+			}
+		})
+	}
+}

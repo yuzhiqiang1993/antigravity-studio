@@ -14,6 +14,7 @@ type OfficialWindowLogRow struct {
 	ModelID           string
 	ModelIdentityJSON string
 	ExtraMetadataJSON string
+	IsGeneration      bool
 	InputTokens       int64
 	OutputTokens      int64
 	CacheReadTokens   int64
@@ -68,6 +69,7 @@ const officialWindowLogsSelectPrefix = `
 		coalesce(model_id, ''),
 		coalesce(model_identity_json, ''),
 		coalesce(extra_metadata_json, ''),
+		` + activityGenerationPathSQL + `,
 		coalesce(input_tokens, 0),
 		coalesce(output_tokens, 0),
 		coalesce(cache_read_tokens, 0),
@@ -144,6 +146,7 @@ func (s *ActivityStore) QueryOfficialWindowLogs(
 			&row.ModelID,
 			&row.ModelIdentityJSON,
 			&row.ExtraMetadataJSON,
+			&row.IsGeneration,
 			&row.InputTokens,
 			&row.OutputTokens,
 			&row.CacheReadTokens,

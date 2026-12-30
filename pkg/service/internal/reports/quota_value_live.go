@@ -365,6 +365,12 @@ func (s *QuotaValueService) projectColdBackfillLive(
 	}
 	logs := filterNewFamilyLogs(rows, track, info.PlanTier, nil, info.Snapshot, s.Identities)
 	matched, delta, baselineMS := coldObservation(logs, startMS, endMS, remaining, track.Window)
+	if hasIncompleteUsage(matched) {
+		if current.Snapshot.ObservedTokens == 0 {
+			current.Snapshot.Pending = &model.QuotaEstimateProgress{Reason: dirtyReasonIncompleteUsage}
+		}
+		return current
+	}
 	legacy := baselineMS == 0 && delta > 0
 	if len(matched) == 0 || (legacy && (current.Sample != nil || startMS > windowStart)) {
 		return current

@@ -11,6 +11,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
+const activityGenerationPathSQL = `(lower(path) LIKE '%generatecontent%' OR lower(path) LIKE '%chat%' OR lower(path) LIKE '%complet%' OR lower(path) LIKE '%messages%' OR lower(path) LIKE '%responses%')`
+
 // 一个查询只绑定一次已编码的过滤值，SQL 中的键和数组下标均由本地生成。
 // SQLite 对常量 JSON 只需提取一次。列表通过 json_each 展开，IN 左侧保留可索引的列。
 type activityBindings struct {
@@ -339,7 +341,7 @@ func buildActivityWhere(search, modelID string, statusCode int, filter *model.Ac
 		}
 		if filter.OnlyAiChat {
 			// Studio 辅助请求保留在默认 AI 请求列表；其余宿主后台辅助任务沿用既有排除口径。
-			clauses = append(clauses, "("+activityStudioAuxiliarySQL+" OR ((lower(path) LIKE '%generatecontent%' OR lower(path) LIKE '%chat%' OR lower(path) LIKE '%complet%' OR lower(path) LIKE '%messages%' OR lower(path) LIKE '%responses%') AND (compression_state IS NULL OR lower(compression_state) NOT IN ("+activityAuxiliaryCompressionStatesSQL+"))))")
+			clauses = append(clauses, "("+activityStudioAuxiliarySQL+" OR ("+activityGenerationPathSQL+" AND (compression_state IS NULL OR lower(compression_state) NOT IN ("+activityAuxiliaryCompressionStatesSQL+"))))")
 		}
 	}
 	q.base = " WHERE " + strings.Join(clauses, " AND ")

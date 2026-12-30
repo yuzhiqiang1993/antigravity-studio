@@ -207,7 +207,7 @@ func (s *QuotaValueService) captureInitialBackfill(ctx context.Context, rec *quo
 func hasDisqualifyingLiveDirtyReason(reasons []string) bool {
 	for _, r := range reasons {
 		switch r {
-		case dirtyReasonExternalConsumption, dirtyReasonHostPassthrough,
+		case dirtyReasonExternalConsumption, dirtyReasonIncompleteUsage, dirtyReasonHostPassthrough,
 			dirtyReasonPersistenceDisabled, dirtyReasonBankedResetInterrupt,
 			dirtyReasonSharedQuotaPool:
 			return true

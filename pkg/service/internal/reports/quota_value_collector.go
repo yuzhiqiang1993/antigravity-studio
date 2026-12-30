@@ -23,6 +23,7 @@ const (
 	dirtyReasonProcessRestartGap    = "process_restart_gap"
 	dirtyReasonHostPassthrough      = "host_passthrough_detected"
 	dirtyReasonExternalConsumption  = "external_consumption"
+	dirtyReasonIncompleteUsage      = "incomplete_usage"
 	dirtyReasonBankedResetInterrupt = "banked_reset_interrupted"
 )
 
@@ -488,7 +489,7 @@ func (s *QuotaValueService) settleCleanSegment(
 	matchedLogs := filterNewFamilyLogs(rows, track, rec.CapturedPlanTier, rec.CountedLogIDs, snap, s.Identities)
 
 	dirtyReasons := detectSegmentDirtyReasons(
-		rec.LastCleanTS, fetchedAtMS, deltaF, len(matchedLogs),
+		rec.LastCleanTS, fetchedAtMS, deltaF, matchedLogs,
 		persistenceEnabled, s.processStartedAtMS, lastPassthroughMS,
 	)
 	if len(dirtyReasons) > 0 {

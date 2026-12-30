@@ -48,9 +48,6 @@ func filterNewFamilyLogs(
 		if counted != nil && counted[row.ID] {
 			continue
 		}
-		if row.InputTokens+row.OutputTokens+row.CacheReadTokens+row.CacheWriteTokens+row.ReasoningTokens <= 0 {
-			continue
-		}
 		var meta quotaLogMetadata
 		if row.ExtraMetadataJSON != "" && json.Unmarshal([]byte(row.ExtraMetadataJSON), &meta) != nil {
 			meta = quotaLogMetadata{}
@@ -72,6 +69,14 @@ func filterNewFamilyLogs(
 		}
 		family, canonID, reasoningLevel, keys, complete := resolveOfficialLogModel(row, meta, snap, identities)
 		if family != track.Family {
+			continue
+		}
+		// 缺失用量的生成请求也要留下，否则同段其他调用会承担整段扣减。
+		tokens := row.InputTokens + row.OutputTokens + row.CacheReadTokens + row.CacheWriteTokens + row.ReasoningTokens
+		if row.TotalTokens > 0 && row.TotalTokens != tokens {
+			complete = false
+		}
+		if (complete && tokens <= 0) || (!complete && !row.IsGeneration) {
 			continue
 		}
 		matched = append(matched, resolvedSegmentLog{
@@ -100,10 +105,14 @@ func isStalePreWindowMeta(snapshotSec, resetSec, reqTSMS, windowStartMS int64) b
 	return resetSec > 0 && snapshotSec <= resetSec && resetSec <= reqTSMS/1000
 }
 
+func hasIncompleteUsage(logs []resolvedSegmentLog) bool {
+	return slices.ContainsFunc(logs, func(log resolvedSegmentLog) bool { return !log.UsageComplete })
+}
+
 func detectSegmentDirtyReasons(
 	prevCleanTS, fetchedAtMS int64,
 	deltaF float64,
-	segReqCount int,
+	logs []resolvedSegmentLog,
 	persistenceEnabled bool,
 	processStartedAtMS int64,
 	lastPassthroughMS int64,
@@ -118,8 +127,11 @@ func detectSegmentDirtyReasons(
 	if lastPassthroughMS > 0 && lastPassthroughMS > prevCleanTS && lastPassthroughMS <= fetchedAtMS {
 		reasons = append(reasons, dirtyReasonHostPassthrough)
 	}
-	if deltaF > 0 && segReqCount == 0 {
+	if deltaF > 0 && len(logs) == 0 {
 		reasons = append(reasons, dirtyReasonExternalConsumption)
+	}
+	if hasIncompleteUsage(logs) {
+		reasons = append(reasons, dirtyReasonIncompleteUsage)
 	}
 	return reasons
 }
