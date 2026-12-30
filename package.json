@@ -5,7 +5,9 @@
     "check:i18n": "node scripts/check-native-locales.mjs",
     "build:hud": "node scripts/hud/build-hud.mjs",
     "check:hud": "node scripts/hud/build-hud.mjs --check",
-    "test:hud": "bun test ./scripts/hud"
+    "test:hud": "bun test ./scripts/hud",
+    "sync:contributors": "node scripts/sync-contributors.mjs",
+    "check:contributors": "node scripts/sync-contributors.mjs --check"
   },
   "dependencies": {},
   "devDependencies": {
