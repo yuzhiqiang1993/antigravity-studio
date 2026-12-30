@@ -192,8 +192,8 @@ func TestWeightedQuantileMidpointCDFAndZeroMADOutlierFilter(t *testing.T) {
 		{FullCostUSD: 10.0, Weight: 1},
 	}
 	for _, values := range [][]evaluatedLocalSample{samples, append(samples, evaluatedLocalSample{FullCostUSD: 90, Weight: 1})} {
-		kept := filterQuotaOutliers(values)
-		if len(kept) != 6 || kept[0].FullCostUSD != 9.5 || kept[5].FullCostUSD != 10 {
+		kept, disputed := filterQuotaOutliers(values)
+		if disputed || len(kept) != 6 || kept[0].FullCostUSD != 9.5 || kept[5].FullCostUSD != 10 {
 			t.Fatalf("zero or small MAD: wanted only 9.5, 9.9 and the four 10s, got %+v", kept)
 		}
 	}

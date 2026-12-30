@@ -431,7 +431,7 @@ func aggregateLocalWindowSamples(
 			ModelMix:   []model.QuotaValueModelShare{},
 		}
 	}
-	filtered := filterQuotaOutliers(samples)
+	filtered, disputed := filterQuotaOutliers(samples)
 	acc := accumulateWeightedSamples(filtered)
 
 	costP50 := weightedQuantile(acc.costVals, 0.50)
@@ -451,7 +451,7 @@ func aggregateLocalWindowSamples(
 
 	includesLive, coldOnly := summarizeLiveSampleFlags(filtered)
 	status, confidence := classifyLocalConfidence(len(filtered), acc.sumDelta)
-	if coldOnly {
+	if coldOnly || disputed {
 		confidence = "low"
 	}
 	breakdown := scaleTokenBreakdown(tokP50, acc.sumTotal, acc.sumIn, acc.sumOut, acc.sumCR, acc.sumCW, acc.sumReas)
@@ -478,9 +478,9 @@ func aggregateLocalWindowSamples(
 }
 
 // 双向剔除极端值。小样本不做截尾，避免把正常的模型组合差异当成异常。
-func filterQuotaOutliers(samples []evaluatedLocalSample) []evaluatedLocalSample {
+func filterQuotaOutliers(samples []evaluatedLocalSample) (kept []evaluatedLocalSample, disputed bool) {
 	if len(samples) < 5 {
-		return samples
+		return samples, false
 	}
 	rawCosts := make([]float64, len(samples))
 	for i, sp := range samples {
@@ -494,16 +494,21 @@ func filterQuotaOutliers(samples []evaluatedLocalSample) []evaluatedLocalSample 
 	mad := medianFloat64(devs)
 	// 1% 的额度步长在 10% 的观测跨度下可带来约 10% 的波动，避免误删接近中位数的记录。
 	limit := math.Max(0.1*med, 3.5*1.4826*mad)
-	kept := make([]evaluatedLocalSample, 0, len(samples))
+	kept = make([]evaluatedLocalSample, 0, len(samples))
+	var keptWeight, rejectedWeight float64
 	for _, sp := range samples {
 		if sp.FullCostUSD >= 0.35*med && sp.FullCostUSD <= med/0.35 && (mad == 0 || math.Abs(sp.FullCostUSD-med) <= limit) {
 			kept = append(kept, sp)
+			keptWeight += sp.Weight
+		} else {
+			rejectedWeight += sp.Weight
 		}
 	}
-	if len(kept) == 0 {
-		return samples
+	// 按条数识别的异常若占一半以上观测权重，保留所有样本交给加权中位数，并降低置信度。
+	if rejectedWeight >= keptWeight {
+		return samples, true
 	}
-	return kept
+	return kept, false
 }
 
 func classifyLocalConfidence(sampleCount int, sumDelta float64) (status, confidence string) {

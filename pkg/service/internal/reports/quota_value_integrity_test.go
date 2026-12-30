@@ -119,3 +119,23 @@ func TestQuotaIsolatesIncompleteIntervals(t *testing.T) {
 		})
 	}
 }
+
+func TestQuotaOutliersRespectObservationWeight(t *testing.T) {
+	sample := func(full, delta float64) evaluatedLocalSample {
+		return evaluatedLocalSample{FullCostUSD: full, FullTokens: full * 500_000, CleanDelta: delta, Weight: delta * liveActiveWeightFactor}
+	}
+	short := []evaluatedLocalSample{sample(20, .05), sample(20.1, .05), sample(20.2, .05)}
+	long := []evaluatedLocalSample{sample(30, .95), sample(30.1, .95)}
+	// 第五条刚好触发异常过滤。三条短记录仅占总观测权重的 7.3%。
+	for _, rows := range [][]evaluatedLocalSample{append(short, long...), append(long, short...)} {
+		w := aggregateLocalWindowSamples(rows, len(rows), nil)
+		if w.SampleWindowCount != 5 || math.Abs(w.EstimatedCostUSD-30.04210526) > 1e-6 || w.Confidence != "low" {
+			t.Errorf("dropped long observations or hid disagreement: n=%d full=%.4f confidence=%s", w.SampleWindowCount, w.EstimatedCostUSD, w.Confidence)
+		}
+	}
+	// 多数权重和多数记录一致时，仍剔除两侧的异常值。
+	rows := []evaluatedLocalSample{sample(1, .05), sample(30, .8), sample(30.1, .7), sample(30.2, .9), sample(300, .1)}
+	if w := aggregateLocalWindowSamples(rows, len(rows), nil); w.SampleWindowCount != 3 || math.Abs(w.EstimatedCostUSD-30.1) > .1 {
+		t.Fatalf("failed to filter light outliers: n=%d full=%.4f", w.SampleWindowCount, w.EstimatedCostUSD)
+	}
+}
