@@ -275,7 +275,8 @@ func (s *QuotaValueService) buildCommunityUploadSample(
 	// 严格使用标准公共费率目录（ignoreOverrides=true）按 (model_id, context_bucket) 重算，
 	// 防止用户自定义 PricingOverrides / CustomPricingPath 污染社区均值。
 	metrics := repriceWindowRecord(rec, stdPricing, true, s.Identities)
-	if metrics.TotalTokens <= 0 || metrics.CoverageRatio < 0.90 || metrics.CostUSD <= 0 {
+	// 社区汇总无法区分下限和完整金额。旧台账中的残缺调用、公共费率缺失都只留在本机。
+	if metrics.TotalTokens <= 0 || metrics.HasLowerBound || metrics.CostUSD <= 0 {
 		return empty, false
 	}
 	fullCost := metrics.CostUSD / rec.CleanDeltaFraction
@@ -348,7 +349,7 @@ func meetsCommunitySpanThreshold(rec quotaledger.QuotaCapacityWindowRecord) bool
 func hasDisqualifyingCommunityDirtyReason(reasons []string) bool {
 	for _, r := range reasons {
 		switch r {
-		case dirtyReasonHostPassthrough, dirtyReasonPersistenceDisabled, dirtyReasonSharedQuotaPool:
+		case dirtyReasonHostPassthrough, dirtyReasonPersistenceDisabled, dirtyReasonSharedQuotaPool, dirtyReasonIncompleteUsage:
 			return true
 		}
 	}

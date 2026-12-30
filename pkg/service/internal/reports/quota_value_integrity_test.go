@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/quotaledger"
 )
 
 func (f *quotaValueTestFixture) commitGeminiQuota(t *testing.T, id string, reset int64, remaining float64) {
@@ -21,6 +22,38 @@ func (f *quotaValueTestFixture) commitGeminiQuota(t *testing.T, id string, reset
 	}
 	if err := f.svc.ProcessAccountQuotaCommit(t.Context(), id); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestQuotaCommunityRequiresCompleteUsageAndPublicPricing(t *testing.T) {
+	f := newQuotaValueFixture(t)
+	prices := f.svc.standardPublicPricingSnapshot()
+	rec := quotaledger.QuotaCapacityWindowRecord{
+		AccountID: "pro", Family: "gemini", Window: model.QuotaWindowFiveHour,
+		CapturedPlanTier: model.PlanTierPro, CapturedTierSource: model.PlanTierSourceInferred,
+		ReqCount: 10, CleanDeltaFraction: .2, SealedAtMS: f.nowMS,
+		ModelBuckets: map[string]*quotaledger.QuotaModelContextBucket{
+			"known": {ModelID: "gemini-3-pro", PricingKeys: []string{"google/gemini-3-pro"}, ReqCount: 10, InputTokens: 1_000_000},
+		},
+	}
+	if s, ok := f.svc.buildCommunityUploadSample(rec, prices); !ok || s.FullCostUSD != 10 {
+		t.Fatalf("expected fully priced sample at $10, got %+v", s)
+	}
+	// 旧版台账可能保留了只有部分用量的请求，即使每个已知 Token 都有价格。
+	rec.IncompleteCalls = 1
+	if _, ok := f.svc.buildCommunityUploadSample(rec, prices); ok {
+		t.Error("incomplete calls passed community admission")
+	}
+	rec.IncompleteCalls = 0
+	rec.DirtyReasons = []string{dirtyReasonIncompleteUsage}
+	if _, ok := f.svc.buildCommunityUploadSample(rec, prices); ok {
+		t.Error("window with missing usage passed community admission")
+	}
+	rec.DirtyReasons = nil
+	rec.ReqCount++
+	rec.ModelBuckets["unknown"] = &quotaledger.QuotaModelContextBucket{ModelID: "unknown", ReqCount: 1, OutputTokens: 10_000}
+	if _, ok := f.svc.buildCommunityUploadSample(rec, prices); ok {
+		t.Error("partially priced sample passed community admission")
 	}
 }
 
