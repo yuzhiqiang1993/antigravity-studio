@@ -1,52 +1,30 @@
 package usage
 
 import (
-	"math"
-	"slices"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-// 标尺为每档分配固定的可视区间，区间内部按该档的社区最低价、最高价线性定位。
-func (b benchmark) positions(weekly, single bool) (left, right, mid, mine float64) {
-	slots := [4][2]float64{{5, 44}, {6, 60}, {17, 61}, {31, 63}}
-	if weekly {
-		slots = [4][2]float64{{5, 43}, {15, 52}, {27, 54}, {40, 54}}
+// 各档和本机共用同一金额刻度，两端各留 2% 给标记。
+func (b benchmark) positions(ceiling float64) (left, right, mid, mine float64) {
+	if ceiling <= 0 {
+		return 50, 50, 50, 50
 	}
-	slot := slots[max(0, slices.Index(model.AllPlanTiers, b.tier.TierKey))]
-	left, right = slot[0], slot[0]+slot[1]
-	mid = left + slot[1]/2
-	if !single {
-		mid = left + (b.mid-b.low)/(b.high-b.low)*slot[1]
-	}
+	position := func(usd float64) float64 { return 2 + 96*usd/ceiling }
 	if b.mine {
-		local := b.window.Local.EstimatedCostUSD
-		switch {
-		case single:
-			mine = mid
-			if math.Abs(local-b.low) > 1e-6 {
-				mine = max(5, min(95, mid+math.Copysign(12, local-b.low)))
-			}
-		case local < b.low:
-			mine = max(2, left-3)
-		case local > b.high:
-			mine = min(98, right+3)
-		default:
-			mine = left + (local-b.low)/(b.high-b.low)*slot[1]
-		}
+		mine = position(b.window.Local.EstimatedCostUSD)
 	}
-	return
+	return position(b.low), position(b.high), position(b.mid), mine
 }
 
 var rulerMotion = ui.Animation{Duration: 300 * time.Millisecond, Ease: ui.CubicBezier(.22, 1, .36, 1)}
 
-func (d *dashboard) rulerTrack(b benchmark, weekly bool, m currency, tip string) {
+func (d *dashboard) rulerTrack(b benchmark, ceiling float64, m currency, tip string) {
 	key := b.tier.TierKey
 	single := b.single(m)
-	left, right, mid, mine := b.positions(weekly, single)
+	left, right, mid, mine := b.positions(ceiling)
 	track := ui.Box().Style(s.Width(s.Fill), s.Height(54)).Label(d.T("quotaValueColRuler")).Tooltip(tip)
 	ink := tierColor(key)
 	x1 := tween(d.values, key+"Left", left, rulerMotion)
@@ -65,14 +43,14 @@ func (d *dashboard) rulerTrack(b benchmark, weekly bool, m currency, tip string)
 	var minLabel, maxLabel, midLabel, mineLabel string
 	ui.Effect(func() {
 		from, to, center, pin = float32(x1()/100), float32(x2()/100), float32(xm()/100), float32(xp()/100)
-		minLabel = d.T("quotaValueTickMin", "value", m.amount(low()))
-		maxLabel = d.T("quotaValueTickMax", "value", m.amount(high()))
+		minLabel = d.T("quotaValueTickMin", "value", m.quotaAmount(low()))
+		maxLabel = d.T("quotaValueTickMax", "value", m.quotaAmount(high()))
 		text := "quotaValueTickMid"
-		if single && b.window.Community.ContributorCount <= 1 {
+		if single && b.window.Community.SampleCount == 1 {
 			text = "quotaValueSingleSampleTick"
 		}
-		midLabel = d.T(text, "value", m.amount(med()))
-		mineLabel = d.T("quotaValueMinePinLabel", "value", m.amount(price()))
+		midLabel = d.T(text, "value", m.quotaAmount(med()))
+		mineLabel = d.T("quotaValueMinePinLabel", "value", "≈ "+m.quotaAmount(price()))
 		track.Repaint()
 	})
 	track.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -94,12 +72,13 @@ func (d *dashboard) rulerTrack(b benchmark, weekly bool, m currency, tip string)
 		}
 		labelStyle := s.Of(mono, s.FontSize(11.5), s.SingleLine(true))
 		midText := p.ShapeText(midLabel, labelStyle, r.W)
-		if single {
+		l := p.ShapeText(minLabel, labelStyle, r.W)
+		h := p.ShapeText(maxLabel, labelStyle, r.W)
+		// 在共用刻度下窄区间放不下两端标签，具体边界仍可在范围列查看。
+		if single || z-a < l.Width+h.Width+8 {
 			p.Text(midText, max(r.X, min(x-midText.Width/2, r.X+r.W-midText.Width)), r.Y+37, s.Palette.TextMuted)
 			return
 		}
-		l := p.ShapeText(minLabel, labelStyle, (z-a)/2-2)
-		h := p.ShapeText(maxLabel, labelStyle, (z-a)/2-2)
 		p.Text(l, a, r.Y+37, s.Palette.TextMuted)
 		p.Text(h, z-h.Width, r.Y+37, s.Palette.TextMuted)
 		if center-from >= .19 && to-center >= .19 && x-midText.Width/2 > a+l.Width+3 && x+midText.Width/2 < z-h.Width-3 {

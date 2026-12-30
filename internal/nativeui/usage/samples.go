@@ -29,7 +29,7 @@ func (d *dashboard) mix(models []model.QuotaValueModelShare, m currency) (string
 			labels = append(labels, name)
 		}
 		if b.EstimatedCostUSD > 0 {
-			name += "  ≈ " + m.format(b.EstimatedCostUSD)
+			name += "  ≈ " + m.formatQuota(b.EstimatedCostUSD)
 		}
 		if b.EstimatedTokens > 0 {
 			name += "  " + d.tokens(int64(math.Round(b.EstimatedTokens))) + " " + d.T("quotaValueTokenUnit")
@@ -43,11 +43,11 @@ func (d *dashboard) mix(models []model.QuotaValueModelShare, m currency) (string
 }
 
 type sampleList struct {
-	rows                 []model.QuotaWindowSampleEvidence
-	indices              []int
-	title, meta, summary string
-	money                currency
-	lower                bool
+	rows        []model.QuotaWindowSampleEvidence
+	indices     []int
+	title, meta string
+	money       currency
+	lower       bool
 }
 
 func (d *dashboard) sampleButton(rows []model.QuotaWindowSampleEvidence, weekly bool, m currency, context string) {
@@ -93,11 +93,7 @@ func (d *dashboard) sampleButton(rows []model.QuotaWindowSampleEvidence, weekly 
 	if len(rows) > 3 {
 		used = decimal(low, 2) + "%–" + decimal(high, 2) + "%"
 	}
-	prefix := "≈ "
-	if items.lower {
-		prefix = "≥ "
-	}
-	observed := prefix + m.format(amount)
+	observed := m.sampleAmount(amount, items.lower)
 	if amount == 0 {
 		observed = d.tokens(tokens) + " " + d.T("quotaValueTokenUnit")
 	}
@@ -112,14 +108,18 @@ func (d *dashboard) sampleButton(rows []model.QuotaWindowSampleEvidence, weekly 
 	if len(rows) > 3 {
 		usedLabel += " · " + d.T("quotaValueSamplesSummarySampleCount", "count", samplesN)
 	}
-	items.summary = accountLabel + " · " + usedLabel + " · " + d.T("quotaValueSamplesSummaryObserved", "value", observed)
+	scope := accountLabel + " · " + usedLabel
+	total := d.T("quotaValueSamplesSummaryObserved", "value", observed)
 	label := items.title
 	items.title = context + " · " + label
 	ui.ButtonBase().Group().Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(3), s.PaddingTop(10), s.BorderWidth(1, 0, 0, 0),
 		s.BorderColor(s.Palette.Border.Alpha(.5)), s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Cursor(s.CursorPointer), hoverMotion,
-		s.Hover(s.TextColor(s.Palette.Text)), s.Pressed(s.Scale(.99))).Label(label).Tooltip(items.summary).OnClick(func() { d.samples.Set(items) }).Children(func() {
-		ui.Text(items.summary).Style(s.Grow(1), s.SingleLine(true))
-		ui.Text(d.T("quotaValueSamplesToggleOpen")).Style(s.TextColor(s.Palette.Accent), s.FontWeight(s.Medium))
+		s.Hover(s.TextColor(s.Palette.Text)), s.Pressed(s.Scale(.99))).Label(label).Tooltip(scope + " · " + total).OnClick(func() { d.samples.Set(items) }).Children(func() {
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Wrap(true), s.GapX(10), s.GapY(3)).Children(func() {
+			ui.Text(scope)
+			ui.Text(total).Style(s.SingleLine(true), s.FontWeight(s.Medium))
+		})
+		ui.Text(d.T("quotaValueSamplesToggleOpen")).Style(s.TextColor(s.Palette.Accent), s.FontWeight(s.Medium), s.SingleLine(true), s.NoShrink(true))
 		kit.Icon("chevron-right", 14).Style(s.TextColor(s.Palette.Accent), s.GroupHover(s.X(2)), hoverMotion)
 	})
 }
@@ -170,19 +170,6 @@ func (d *dashboard) sampleDialog(items *sampleList, panel ui.Element) {
 	}
 }
 
-func (m currency) sampleAmount(usd float64, lower bool) string {
-	value := m.convert(usd)
-	whole := int64(math.Round(value * 100))
-	text := number(whole/100) + "." + strconv.FormatInt(100+whole%100, 10)[1:]
-	if value > 0 && value < .01 {
-		text = decimal(value, 4)
-	}
-	if lower {
-		return "≥ " + m.symbol() + text
-	}
-	return m.symbol() + text
-}
-
 func (d *dashboard) sampleRow(items *sampleList, i int, show *ui.Signal[bool]) {
 	r := items.rows[i]
 	account := func() string {
@@ -195,8 +182,12 @@ func (d *dashboard) sampleRow(items *sampleList, i int, show *ui.Signal[bool]) {
 		return "#" + strconv.Itoa(items.indices[i]) + "  " + mail
 	}
 	amount := func(usd float64, n int64, projected bool) {
+		text := items.money.sampleAmount(usd, r.CostLowerBound && !projected)
+		if projected {
+			text = "≈ " + text
+		}
 		ui.Column().Style(s.Width(120), s.Gap(4)).Children(func() {
-			cell(items.money.sampleAmount(usd, r.CostLowerBound), 120).Style(mono, s.FontWeight(s.Medium), s.When(projected, s.FontSize(15), s.FontWeight(s.Bold)))
+			cell(text, 120).Style(mono, s.FontWeight(s.Medium), s.When(projected, s.FontSize(15), s.FontWeight(s.Bold)))
 			cell(d.tokens(n)+" "+d.T("quotaValueTokenUnit"), 120).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted)).Tooltip(number(n))
 		})
 	}

@@ -102,19 +102,19 @@ func (d *dashboard) benchmarks(tiers []model.QuotaTierValueEstimate, selected st
 			if !hasData(weekly) {
 				return
 			}
-			rows, _ := benchmarkRows(tiers, weekly)
+			rows, ceiling := benchmarkRows(tiers, weekly)
 			ui.Column().Scrollbars(false).Style(s.Overflow(s.ScrollX), motion).Children(func() {
-				ui.Column().Style(s.Width(660), s.MinWidth(s.Fill)).Children(func() {
+				ui.Column().Style(s.Width(704), s.MinWidth(s.Fill)).Children(func() {
 					ui.Row().Style(s.Gap(16), s.Padding(0, 12, 8, 12), s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.BorderWidth(0, 0, 1, 0),
 						s.BorderColor(s.Palette.Border.Alpha(.65))).Children(func() {
 						cell(d.T("quotaValueColTier"), 106).Style(s.TextAlign(s.Start))
 						ui.Text(d.T("quotaValueColRuler")).Style(s.Grow(1), s.SingleLine(true))
 						cell(d.T("quotaValueColMedian"), 118)
-						cell(d.T("quotaValueColMinMax"), 126)
+						cell(d.T("quotaValueColMinMax"), 150)
 						cell(d.T("quotaValueColUsers"), 62)
 					})
 					for _, b := range rows {
-						d.benchmarkRow(b, selected, meta.MinContributors, weekly, m)
+						d.benchmarkRow(b, selected, meta.MinContributors, ceiling, m)
 					}
 				})
 			})
@@ -122,7 +122,7 @@ func (d *dashboard) benchmarks(tiers []model.QuotaTierValueEstimate, selected st
 	})
 }
 
-func (d *dashboard) benchmarkRow(b benchmark, selected string, minimum int, weekly bool, m currency) {
+func (d *dashboard) benchmarkRow(b benchmark, selected string, minimum int, ceiling float64, m currency) {
 	key := b.tier.TierKey
 	name := tierName(d.Page, key)
 	owned := b.tier.AccountCount > 0
@@ -147,7 +147,7 @@ func (d *dashboard) benchmarkRow(b benchmark, selected string, minimum int, week
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 			if b.available && !b.weeklyOnly {
-				d.ruler(b, weekly, m)
+				d.ruler(b, ceiling, m)
 				return
 			}
 			note := d.T("quotaValueCommunityNoData")
@@ -168,9 +168,9 @@ func (d *dashboard) benchmarkRow(b benchmark, selected string, minimum int, week
 			}
 			d.counter(key+"Mid", m.convert(b.mid), func(n float64) string {
 				if b.weeklyOnly {
-					return m.amount(n)
+					return m.quotaAmount(n)
 				}
-				return "≈ " + m.amount(n)
+				return "≈ " + m.quotaAmount(n)
 			}).Style(s.FontWeight(s.Semibold), s.FontSize(15))
 			if b.weeklyOnly {
 				kit.Muted(d.T("quotaValueWeeklyRefMedian"))
@@ -182,13 +182,13 @@ func (d *dashboard) benchmarkRow(b benchmark, selected string, minimum int, week
 		if b.bounded && !b.weeklyOnly && !b.single(m) {
 			low := tween(d.values, key+"Low", m.convert(b.low), counterMotion)
 			high := tween(d.values, key+"High", m.convert(b.high), counterMotion)
-			ui.Text(func() string { return m.amount(low()) + " – " + m.amount(high()) }).Style(mono, s.Width(126), s.TextAlign(s.End), s.FontSize(12.5),
-				s.SingleLine(true)).Tooltip(m.format(b.low) + " – " + m.format(b.high))
+			ui.Text(func() string { return m.quotaAmount(low()) + "–" + m.quotaAmount(high()) }).Style(mono, s.Width(150), s.TextAlign(s.End), s.FontSize(12.5),
+				s.SingleLine(true)).Tooltip(m.formatQuota(b.low) + " – " + m.formatQuota(b.high))
 		} else {
-			cell("—", 126).Style(muted)
+			cell("—", 150).Style(muted)
 		}
 		if c != nil && c.ContributorCount > 0 {
-			d.counter(key+"Users", float64(c.ContributorCount), func(n float64) string { return d.T("quotaValueCommunityUsers", "count", fixed(n, 0)) }).
+			d.counter(key+"Users", float64(c.ContributorCount), func(n float64) string { return fixed(n, 0) }).
 				Style(s.Width(62), s.TextAlign(s.End), s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
 		} else {
 			cell("—", 62).Style(muted)
@@ -197,23 +197,23 @@ func (d *dashboard) benchmarkRow(b benchmark, selected string, minimum int, week
 }
 
 func (b benchmark) single(m currency) bool {
-	return b.high-b.low <= 1e-6 || m.format(b.low) == m.format(b.high)
+	return b.high-b.low <= 1e-6 || m.formatQuota(b.low) == m.formatQuota(b.high)
 }
 
-func (d *dashboard) ruler(b benchmark, weekly bool, m currency) {
+func (d *dashboard) ruler(b benchmark, ceiling float64, m currency) {
 	c := b.window.Community
 	tip := []string{d.T("quotaValueRulerTooltipMeta", "users", strconv.Itoa(c.ContributorCount), "samples", strconv.Itoa(c.SampleCount))}
 	if b.bounded {
-		tip = append(tip, d.T("quotaValueRulerTooltipRange", "min", m.format(b.low), "max", m.format(b.high), "mid", m.format(b.mid)))
+		tip = append(tip, d.T("quotaValueRulerTooltipRange", "min", m.formatQuota(b.low), "max", m.formatQuota(b.high), "mid", m.formatQuota(b.mid)))
 	} else {
-		tip = append(tip, d.T("quotaValueTickMid", "value", m.format(b.mid)))
+		tip = append(tip, d.T("quotaValueTickMid", "value", m.formatQuota(b.mid)))
 	}
 	if b.mine {
-		own := m.format(b.window.Local.EstimatedCostUSD)
-		if b.window.Local.CostLowerBound {
-			own = "≥ " + own
-		}
+		own := "≈ " + m.formatQuota(b.window.Local.EstimatedCostUSD)
 		tip = append(tip, d.T("quotaValueRulerTooltipMine", "value", own))
+		if b.window.Local.CostLowerBound {
+			tip = append(tip, d.estimateWarning(b.window.Local))
+		}
 	}
 	if c.TotalTokensP50 != nil {
 		tip = append(tip, d.tokens(int64(math.Round(*c.TotalTokensP50)))+" "+d.T("quotaValueTokenUnit"))
@@ -225,7 +225,7 @@ func (d *dashboard) ruler(b benchmark, weekly bool, m currency) {
 		_, detail := d.mix(c.TopModels, m)
 		tip = append(tip, detail)
 	}
-	d.rulerTrack(b, weekly, m, strings.Join(tip, "\n"))
+	d.rulerTrack(b, ceiling, m, strings.Join(tip, "\n"))
 }
 
 func (d *dashboard) quotaFooter(meta model.QuotaValueCommunityMeta) {

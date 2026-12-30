@@ -80,7 +80,7 @@ func (d *dashboard) spotlight(v *snapshot, m currency) {
 		ui.Column().Style(s.Gap(4)).Children(func() {
 			d.counter("cost", m.convert(v.EstimatedCostUsd), func(n float64) string { return prefix + m.amount(n) }).Style(s.FontSize(30), s.FontWeight(s.Bold), s.LetterSpacing(-.75))
 			wrap(func() {
-				d.alternate("costAlt", m, v.EstimatedCostUsd)
+				d.alternate("costAlt", m, v.EstimatedCostUsd, currency.amount)
 				if v.TotalCalls > 0 && v.EstimatedCostUsd > 0 {
 					ui.Text("·  " + d.T("usageWbAvgCallCost")).Style(s.TextColor(white.Alpha(.85)))
 					d.counter("avgCost", m.convert(v.EstimatedCostUsd)/float64(v.TotalCalls), func(n float64) string { return prefix + m.average(n) }).Style(s.FontWeight(s.Semibold))
@@ -91,7 +91,7 @@ func (d *dashboard) spotlight(v *snapshot, m currency) {
 	})
 }
 
-func (d *dashboard) alternate(key string, m currency, usd float64) {
+func (d *dashboard) alternate(key string, m currency, usd float64, format func(currency, float64) string) {
 	other := m.opposite()
 	label := d.T("usageWbCurrencyCny")
 	if m.cny {
@@ -99,7 +99,7 @@ func (d *dashboard) alternate(key string, m currency, usd float64) {
 	}
 	action(label, func() { d.currency.Set(1 - d.currency.Peek()) }).Style(s.Padding(1, 4), s.Radius(4), s.FontSize(12), s.FontWeight(s.Medium),
 		s.TextColor(white.Alpha(.85)), s.Hover(s.Background(white.Alpha(.14)), s.TextColor(white))).Tooltip(d.T("usageWbCurrencyToggleTooltip")).Children(func() {
-		d.counter(key, other.convert(usd), func(n float64) string { return "≈" + other.amount(n) })
+		d.counter(key, other.convert(usd), func(n float64) string { return "≈" + format(other, n) })
 	})
 }
 

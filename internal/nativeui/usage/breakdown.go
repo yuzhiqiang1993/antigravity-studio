@@ -1,9 +1,6 @@
 package usage
 
 import (
-	"cmp"
-	"math"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -40,7 +37,7 @@ func (d *dashboard) breakdownCard(t model.QuotaTierValueEstimate, w *model.Quota
 					kit.Muted(d.T("quotaValueModelsHeading"))
 					kit.Spacer()
 					if len(w.ModelMix) > 3 {
-						kit.Muted(d.T("quotaValueModelsTotalCount", "count", strconv.Itoa(len(w.ModelMix))))
+						kit.Muted(d.T("quotaValueModelsTop", "count", "3"))
 					}
 				})
 				for i, b := range w.ModelMix[:min(3, len(w.ModelMix))] {
@@ -54,36 +51,11 @@ func (d *dashboard) breakdownCard(t model.QuotaTierValueEstimate, w *model.Quota
 	})
 }
 
-// 与旧版一致，非空分项至少显示 1%，余数优先补给小数部分最大的分项。
-func splitPercent(parts [3]int64, total int64) (pct [3]int) {
-	var fractions [3]float64
-	remaining := 100
-	for i, n := range parts {
-		if n <= 0 {
-			continue
-		}
-		exact := 100 * float64(n) / float64(total)
-		pct[i] = max(1, int(exact))
-		remaining -= pct[i]
-		fractions[i] = exact - math.Floor(exact)
+func tokenPercent(percent float64) string {
+	if percent > 0 && percent < .1 {
+		return "<0.1%"
 	}
-	indices := []int{0, 1, 2}
-	slices.SortStableFunc(indices, func(a, b int) int {
-		if remaining < 0 {
-			return cmp.Compare(pct[b], pct[a])
-		}
-		return cmp.Compare(fractions[b], fractions[a])
-	})
-	for _, i := range indices {
-		if remaining > 0 && parts[i] > 0 {
-			pct[i]++
-			remaining--
-		} else if remaining < 0 && pct[i] > 1 {
-			pct[i]--
-			remaining++
-		}
-	}
-	return pct
+	return decimal(percent, 1) + "%"
 }
 
 func (d *dashboard) spectrum(title string, w *model.QuotaWindowValueEstimate) {
@@ -93,9 +65,17 @@ func (d *dashboard) spectrum(title string, w *model.QuotaWindowValueEstimate) {
 	if total <= 0 {
 		return
 	}
-	pct := splitPercent(parts, total)
+	percent := func(n int64) float64 { return 100 * float64(n) / float64(total) }
 	labels := []string{d.T("quotaValueSpectrumInput"), d.T("quotaValueSpectrumCache"), d.T("quotaValueSpectrumOutput")}
-	tips := []string{labels[0] + " · " + d.tokens(b.Input) + " (" + strconv.Itoa(pct[0]) + "%)", d.T("quotaValueSpectrumTooltipCacheDetail", "read", d.tokens(b.CacheRead), "write", d.tokens(b.CacheWrite)), d.T("quotaValueSpectrumTooltipOutputDetail", "output", d.tokens(b.Output), "reasoning", d.tokens(b.Reasoning)), d.T("quotaValueSpectrumTooltipPricedShare", "pct", fixed(w.PricingCoverageRatio*100, 0))}
+	tips := []string{
+		labels[0] + " · " + d.tokens(b.Input) + " (" + tokenPercent(percent(b.Input)) + ")",
+		d.T("quotaValueSpectrumTooltipCacheDetail", "read", d.tokens(b.CacheRead), "write", d.tokens(b.CacheWrite)),
+		d.T("quotaValueSpectrumTooltipOutputDetail", "output", d.tokens(b.Output), "reasoning", d.tokens(b.Reasoning)),
+		d.T("quotaValueSpectrumTooltipPricedShare", "pct", decimal(w.PricingCoverageRatio*100, 2)),
+	}
+	if w.CostLowerBound {
+		tips = append(tips, d.estimateWarning(w))
+	}
 	if w.PromptCacheHitRatio != nil {
 		tips = append(tips, d.T("quotaValueSpectrumTooltipCacheHit", "pct", fixed(*w.PromptCacheHitRatio*100, 1)))
 	}
@@ -117,7 +97,7 @@ func (d *dashboard) spectrum(title string, w *model.QuotaWindowValueEstimate) {
 					ui.Row().Style(s.Gap(6), s.TextColor(s.Palette.TextMuted)).Children(func() {
 						dot(colors[i], 8)
 						ui.Text(labels[i]).Style(s.Grow(1), s.SingleLine(true))
-						d.counter(title+labels[i]+"%", float64(pct[i]), func(n float64) string { return fixed(n, 0) + "%" })
+						d.counter(title+labels[i]+"%", percent(n), tokenPercent)
 					})
 					d.tokenCounter(title+labels[i], n).Style(s.FontSize(14), s.FontWeight(s.Bold)).Tooltip(number(n))
 				})

@@ -145,7 +145,7 @@ func entrySummary(p *kit.Page, report *model.QuotaValueEstimateReport, family in
 			continue
 		}
 		label := p.T([...]string{"quotaValueEntryFiveHourShort", "quotaValueEntryWeeklyShort"}[i])
-		parts = append(parts, label+" ≈"+m.format(w.EstimatedCostUSD))
+		parts = append(parts, label+" ≈"+m.formatQuota(w.EstimatedCostUSD))
 	}
 	return t.TierKey, parts
 }
@@ -330,12 +330,14 @@ func (d *dashboard) localWindow(t model.QuotaTierValueEstimate, w *model.QuotaWi
 	supported := weekly || t.FiveHourSupported
 	show := supported && ready(w)
 	key := d.windowTitle(weekly)
-	row(func() {
+	wrap(func() {
 		ui.Text(key).Style(s.FontWeight(s.Semibold), s.TextColor(white.Alpha(.9)))
-		kit.Spacer()
 		if !supported {
+			kit.Spacer()
 			ui.Text(d.T("quotaValueWeeklyOnlyShort")).Style(s.TextColor(white.Alpha(.65)))
 		} else if show {
+			d.confidenceLabel(w.Confidence)
+			kit.Spacer()
 			ui.Text(d.cycles(w)).Style(s.TextColor(white.Alpha(.75)))
 		}
 	})
@@ -344,12 +346,8 @@ func (d *dashboard) localWindow(t model.QuotaTierValueEstimate, w *model.QuotaWi
 			ui.Text("—").Style(mono, s.FontSize(32), s.TextColor(white.Alpha(.45)), s.FontWeight(s.Bold))
 		} else {
 			ui.Row().Style(s.Gap(2), s.Align(s.Baseline)).Children(func() {
-				if w.CostLowerBound {
-					ui.Text("≥").Style(mono, s.FontSize(22), s.TextColor(s.Hex("#fde68a"))).Tooltip(d.T("quotaValueLowerBoundTooltip", "pct", fixed(w.PricingCoverageRatio*100, 0)))
-				} else {
-					ui.Text("≈").Style(mono, s.FontSize(22), s.TextColor(white.Alpha(.65)))
-				}
-				d.counter(key+"amount", m.convert(w.EstimatedCostUSD), m.amount).Style(s.FontSize(34), s.LetterSpacing(-.85), s.FontWeight(s.Bold))
+				ui.Text("≈").Style(mono, s.FontSize(22), s.TextColor(white.Alpha(.65)))
+				d.counter(key+"amount", m.convert(w.EstimatedCostUSD), m.quotaAmount).Style(s.FontSize(34), s.LetterSpacing(-.85), s.FontWeight(s.Bold))
 			})
 		}
 		// 只展示同一时段的双窗口扣减比，不能拿两个窗口的金额相除。
@@ -373,8 +371,12 @@ func (d *dashboard) localWindow(t model.QuotaTierValueEstimate, w *model.QuotaWi
 	wrap(func() {
 		d.counter(key+"tokens", w.EstimatedTotalTokens, func(n float64) string { return d.tokens(int64(math.Round(n))) + " " + d.T("quotaValueTokenUnit") }).Style(s.TextColor(white.Alpha(.85))).Tooltip(d.count(int64(math.Round(w.EstimatedTotalTokens))))
 		ui.Text("·").Style(s.TextColor(white.Alpha(.45)))
-		d.alternate(key+"alt", m, w.EstimatedCostUSD)
+		d.alternate(key+"alt", m, w.EstimatedCostUSD, currency.quotaAmount)
+		if w.CostLowerBound {
+			ui.Text(d.estimateWarning(w)).Style(s.TextColor(s.Hex("#fde68a")))
+		}
 	})
+	d.referenceRange(w, m)
 }
 
 type activity struct {
@@ -446,6 +448,8 @@ func (d *dashboard) pendingHint(p *model.QuotaEstimateProgress) string {
 		return d.T("quotaValueWaitingForChange")
 	case "no_matching_logs":
 		return d.T("quotaValueNoMatchingLogs")
+	case "incomplete_usage":
+		return d.T("quotaValueIncompleteInterval")
 	case "shared_quota_pool":
 		return d.T("quotaValueSharedPoolExcluded")
 	default:
@@ -466,7 +470,7 @@ func (d *dashboard) pendingWindow(accounts []model.QuotaAccountWindowSample, wee
 	}
 	amount := d.tokens(a.tokens) + " " + d.T("quotaValueTokenUnit")
 	if a.cost > 0 {
-		amount = "≈ " + m.format(a.cost)
+		amount = "≈ " + m.formatQuota(a.cost)
 	}
 	text := d.T("quotaValueLocalRecordedSingle", "value", amount)
 	if a.count > 1 {
