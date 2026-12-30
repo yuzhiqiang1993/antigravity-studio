@@ -119,8 +119,6 @@ func RunCLI(args []string, stdout, stderr io.Writer, stdin io.Reader, clientOpts
 		return cctx.cmdSync(rest)
 	case "pricing":
 		return cctx.cmdPricing(rest)
-	case "announcements":
-		return cctx.cmdAnnouncements(rest)
 	case "update", "updates":
 		return cctx.cmdUpdate(rest)
 	case "activity":
@@ -239,7 +237,6 @@ const rootHelpText = `studioctl - Antigravity Studio 本机 AI / 命令行控制
     target             配置或测试同步存储目标（密钥/口令仅走 --secret-env / --passphrase-env）
     run                执行双向同步 [--byok-conflict use_remote|use_local] [--browser-conflict ...] [--book-password-env ENV] --confirm
     export|inspect|import 导出、预览或合并恢复 .agysync 离线备份文件（支持账号/RT、密码本/密码2FA、独立浏览器配置与 BYOK）
-  announcements        查看 Studio 公告与官方 Gemini 重置摘要 [--fresh]
   update               检查/查版本更新内容/下载/忽略更新 <status|check|changelog [ver|--list]|download|cancel|ignore|clear-ignore|open>
   activity             本机脱敏活动日志查询与清理 <logs [--range 7d] [--facets] | clear --confirm>
   system               CLI 与 Skill 安装状态/同步、性能快照与内存回收 <install-status|sync-assets --confirm|perf|gc>

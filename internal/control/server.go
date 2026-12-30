@@ -307,7 +307,6 @@ func (s *Server) registerExtendedRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+pathSessionMove, s.handleSessionMove)
 	mux.HandleFunc("POST "+pathSessionDelete, s.handleSessionDelete)
 	mux.HandleFunc("POST "+pathSessionWorkspaceImport, s.handleSessionWorkspaceImport)
-	mux.HandleFunc("GET "+pathAnnouncements, s.handleAnnouncements)
 	mux.HandleFunc("POST "+pathUpdates, s.handleUpdates)
 	mux.HandleFunc("GET "+pathUpdatesChangelog, s.handleUpdateChangelog)
 	mux.HandleFunc("POST "+pathAccountsAvailability, s.handleAccountAvailability)

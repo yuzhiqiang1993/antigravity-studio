@@ -365,7 +365,7 @@ func TestExtendedSyncSecurityConfirmGuardsAndMCPTools(t *testing.T) {
 	for _, want := range []string{
 		"studio_account_maintenance", "studio_host_launch", "studio_models_sync", "studio_byok_model",
 		"studio_pricing", "studio_network", "studio_sync", "studio_usage_insights",
-		"studio_session_manage", "studio_announcements_list", "studio_update", "studio_system",
+		"studio_session_manage", "studio_update", "studio_system",
 	} {
 		if !registered[want] {
 			t.Fatalf("expected MCP tool %s to be registered", want)

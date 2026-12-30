@@ -34,7 +34,7 @@ type controlResponse interface {
 		syncArchiveExportResponse | syncArchiveInspectResponse | syncArchiveImportResponse |
 		quotaValueControlResponse | latencyControlResponse |
 		sessionSubagentsResponse | sessionTitlesResponse | sessionMoveResponse | sessionDeleteResponse | workspaceImportResponse |
-		announcementsControlResponse | updateControlResponse | activityClearResponse | systemPerfResponse |
+		updateControlResponse | activityClearResponse | systemPerfResponse |
 		model.ReleaseChangelogEntry | model.ReleaseChangelogListResult | controlInstallStatus
 }
 

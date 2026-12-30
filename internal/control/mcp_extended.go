@@ -195,14 +195,6 @@ func mcpExtendedOpsTools() []mcpToolSpec {
 			}, "action"),
 		},
 		{
-			Name:        "studio_announcements_list",
-			Description: "Read Studio announcements and Gemini quota reset summary.",
-			InputSchema: objectSchema(map[string]mcpProperty{
-				"fresh": propBool("Bypass 5m cache"),
-			}),
-			Annotations: readOnly,
-		},
-		{
 			Name:        "studio_update",
 			Description: "Check updates, read changelogs, manage signed downloads, or open dialog.",
 			InputSchema: objectSchema(map[string]mcpProperty{
@@ -305,8 +297,6 @@ func executeMCPExtendedTool(ctx context.Context, client *Client, name string, ar
 		}
 	case "studio_session_manage":
 		return executeMCPSessionManageTool(ctx, client, args)
-	case "studio_announcements_list":
-		return executeMCPQueryGet(ctx, client, pathAnnouncements, args, []string{"fresh"})
 	case "studio_update":
 		if mcpActionArg(args, "action") == "changelog" {
 			return executeMCPQueryGet(ctx, client, pathUpdatesChangelog, args, []string{"version", "list", "limit", "lang", "fresh"})

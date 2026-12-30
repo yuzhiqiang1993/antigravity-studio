@@ -101,7 +101,6 @@ const (
 	pathSessionMove              = "/v1/sessions/move"
 	pathSessionDelete            = "/v1/sessions/delete"
 	pathSessionWorkspaceImport   = "/v1/sessions/workspace-import"
-	pathAnnouncements            = "/v1/announcements"
 	pathUpdates                  = "/v1/updates"
 	pathUpdatesChangelog         = "/v1/updates/changelog"
 	pathAccountsAvailability     = "/v1/accounts/availability"

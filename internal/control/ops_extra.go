@@ -12,23 +12,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
-type announcementControlItem struct {
-	ID          string `json:"id"`
-	Kind        string `json:"kind,omitempty"`
-	Level       string `json:"level"`
-	Pinned      bool   `json:"pinned,omitempty"`
-	Title       string `json:"title"`
-	Body        string `json:"body"`
-	ActionLabel string `json:"action_label,omitempty"`
-	ActionURL   string `json:"action_url,omitempty"`
-	UpdatedAt   int64  `json:"updated_at"`
-}
-
-type announcementsControlResponse struct {
-	Items        []announcementControlItem        `json:"items"`
-	ResetSummary *model.StudioAnnouncementPayload `json:"reset_summary,omitempty"`
-}
-
 type updateActionRequest struct {
 	Action  string `json:"action"` // status | check | changelog | download | cancel_download | ignore | clear_ignore | open
 	Version string `json:"version,omitempty"`
@@ -65,28 +48,6 @@ type systemPerfRequest struct {
 type systemPerfResponse struct {
 	Performance model.RuntimePerformanceSnapshot `json:"performance"`
 	GCTriggered bool                             `json:"gc_triggered,omitempty"`
-}
-
-func (s *Server) handleAnnouncements(w http.ResponseWriter, r *http.Request) {
-	fresh := strings.EqualFold(r.URL.Query().Get("fresh"), "true") || r.URL.Query().Get("fresh") == "1"
-	feed := s.studioService.GetStudioAnnouncementFeed(fresh)
-	items := make([]announcementControlItem, 0, len(feed.Items))
-	for _, it := range feed.Items {
-		items = append(items, announcementControlItem{
-			ID: it.ID, Kind: it.Kind, Level: it.Level, Pinned: it.Pinned,
-			Title: it.Title, Body: it.Body, ActionLabel: it.ActionLabel, ActionURL: it.ActionURL, UpdatedAt: it.UpdatedAt,
-		})
-	}
-	var reset *model.StudioAnnouncementPayload
-	if feed.ResetSummary != nil {
-		cp := *feed.ResetSummary
-		cp.MediaURLs, cp.CoverImageURL, cp.AuthorAvatar = nil, "", ""
-		reset = &cp
-	}
-	writeEnvelope(w, http.StatusOK, Envelope{
-		OK:   true,
-		Data: responseData(announcementsControlResponse{Items: items, ResetSummary: reset}),
-	})
 }
 
 func (s *Server) handleUpdates(w http.ResponseWriter, r *http.Request) {
@@ -266,19 +227,6 @@ func (s *Server) handleSystemPerformance(w http.ResponseWriter, r *http.Request)
 		OK:   true,
 		Data: responseData(systemPerfResponse{Performance: snap, GCTriggered: req.TriggerGC}),
 	})
-}
-
-func (c *cliContext) cmdAnnouncements(args []string) int {
-	fs := newQuietFlagSet("announcements")
-	fresh := fs.Bool("fresh", false, "跳过缓存强制拉取最新公告与重置状态")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		return c.emitArgError("用法: studioctl announcements [--fresh] [--json]")
-	}
-	path := pathAnnouncements
-	if *fresh {
-		path += "?fresh=true"
-	}
-	return c.callAndEmit(http.MethodGet, path, nil)
 }
 
 func (c *cliContext) cmdUpdate(args []string) int {

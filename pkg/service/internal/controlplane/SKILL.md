@@ -1,6 +1,6 @@
 ---
 name: antigravity-studio
-description: 用户想用本机 Antigravity Studio 接入客户端、排查发送失败或模型消失、检查账号额度/标签与代理、排查网络代理或“地区不一致/地区待确认”提示、配置多账号独立浏览器/备选代理/指纹/防关联环境与启动网址、调度和切号、配置 BYOK/单模型能力/压缩策略/自定义计价/子代理与实验标志、调整设置场景预设/全局快捷键/托盘/日志/侧栏/HUD/精灵和主题、分析用量/套餐估值/模型延迟、整理/迁移/导入/接力会话、配置并执行加密备份同步、节点体检、查公告/更新或查看最新及指定版本更新内容与源码改动、准备问题反馈时，用 studioctl 或 MCP 代办并核对结果。
+description: 用户想用本机 Antigravity Studio 接入客户端、排查发送失败或模型消失、检查账号额度/标签与代理、排查网络代理或“地区不一致/地区待确认”提示、配置多账号独立浏览器/备选代理/指纹/防关联环境与启动网址、调度和切号、配置 BYOK/单模型能力/压缩策略/自定义计价/子代理与实验标志、调整设置场景预设/全局快捷键/托盘/日志/侧栏/HUD/精灵和主题、分析用量/套餐估值/模型延迟、整理/迁移/导入/接力会话、配置并执行加密备份同步、节点体检、查更新或查看最新及指定版本更新内容与源码改动、准备问题反馈时，用 studioctl 或 MCP 代办并核对结果。
 ---
 
 # Antigravity Studio 操作指南
@@ -195,7 +195,7 @@ studioctl experiments set --disable-all --json
 - 排障时先用 `--disable`（MCP `enabled=false`）暂停并保留选择，`--enable` 恢复。`--disable-all` 会清空选择。自动路由保护独立生效。对比 `status.saved_overrides` 与 `status.last_changes`，后者只代表网关最近一次响应的实际改写，不能据此认定客户端崩溃原因。
 - 全部开启包含桌面控制、原生记忆、远程浏览器流和外部代理迁移。先告知影响并征得用户明确同意，再使用 `--enable-all --confirm`，MCP `studio_experiments_set` 需同时传 `enable_all=true` 和 `confirm=true`。旧脚本缺少确认时返回 `CONFIRMATION_REQUIRED`，不要自动补参重试。
 
-## 用量洞察、会话管理、加密同步、公告、更新与维护
+## 用量洞察、会话管理、加密同步、更新与维护
 
 ```bash
 studioctl usage --days 7 --host app --json
@@ -219,7 +219,6 @@ studioctl sync run --confirm --json
 studioctl sync export --output /path/to/backup.agysync --accounts=true --credentials=true --password-book=true --password-secrets=true --browser-profiles=true --byok=true --use-vault --json
 studioctl sync inspect --file /path/to/backup.agysync --use-vault --json
 studioctl sync import --file /path/to/backup.agysync --accounts=true --credentials=true --password-book=true --password-secrets=true --browser-profiles=true --byok=true --use-vault --confirm --json
-studioctl announcements --json
 studioctl update status --json
 studioctl update check --json
 studioctl update changelog --json
@@ -242,7 +241,7 @@ studioctl maintenance --storage --json
 - **加密同步与离线 `.agysync` 备份恢复**：`sync` 对应 MCP `studio_sync`（支持 `status`、`scope`、`target`、`preview`、`execute`、`export`、`inspect`、`import`）。支持按需勾选四类资产及凭据开关：账号池（`--credentials=true|false` 控制是否含 OAuth RT、`--proxy` 控制账号代理、`--browser` 控制账号级绑定）、密码本（`--password-book`，`--password-secrets=true|false` 控制是否含登录密码与 2FA 密钥）、独立浏览器配置全量包（`--browser-profiles`，含全部独立环境、未绑定空闲环境、默认浏览器和启动网址）以及 BYOK 策略。远程密钥、加密口令与主密码模式密码本口令绝不在参数或对话中明文传递：CLI 优先用 `--use-vault` 或 `--secret-env`/`--passphrase-env`/`--book-password-env`，MCP 仅接受已设定的 `STUDIO_SYNC_*` 环境变量名（保留旧密钥/口令时用 `keep_existing_secret` / `keep_existing_passphrase`）。切换明文模式、明文导出、更换口令、执行 `sync run` 或 `sync import` 恢复前必须先预览差异（`sync preview` / `sync inspect`）并征得用户 `confirm=true`。
 - **版本更新内容与源码改动解读**：`studioctl update changelog [latest|current|VERSION] [--list] [--limit N] [--lang zh|en|all] [--fresh] --json`（MCP `studio_update` `action=changelog`）可直接查询最新、当前或任意指定版本的更新内容，以及 `release_url`、`repo_url`、`compare_url` 和 `commits_url`。用户想了解某版本更新了什么功能、改动细节或项目亮点时，先读取该接口的权威变更内容；若当前环境能访问本地源码仓库或公开 GitHub 提交记录，可结合对应版本的提交记录和相关源码进一步核实实现亮点，用通俗、真诚且积极的语言总结该版本解决的实际问题与工程投入。
 - 查命令行和各助手指南的安装状态，用 `system install-status` 或 `studio_system` 的 `install_status`；发现过期的托管脚本或 Skill 时，经确认后可用 `system sync-assets --confirm`（MCP `action=sync_assets`）同步更新（不覆盖用户自定义文件）。安装状态只反映本地文件，MCP 是否已连通还需另行验证。
-- **公告、更新、日志与系统**：`announcements`（MCP `studio_announcements_list`）查公告与官方 Gemini 重置摘要；`update`（MCP `studio_update`）支持查状态、检查更新、读版本变更、验签下载、取消下载、忽略/恢复版本与打开更新弹窗，但覆盖安装与重启始终由用户在弹窗确认；`activity logs`（分页检索脱敏请求元数据，不含对话正文）、`activity clear --confirm` 与 `system perf|gc` 对应 MCP `studio_system`。
+- **更新、日志与系统**：`update`（MCP `studio_update`）支持查状态、检查更新、读版本变更、验签下载、取消下载、忽略/恢复版本与打开更新弹窗，但覆盖安装与重启始终由用户在弹窗确认；`activity logs`（分页检索脱敏请求元数据，不含对话正文）、`activity clear --confirm` 与 `system perf|gc` 对应 MCP `studio_system`。
 
 ## 反馈问题
 
