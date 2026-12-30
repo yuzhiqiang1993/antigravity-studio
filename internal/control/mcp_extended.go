@@ -19,47 +19,73 @@ func mcpExtendedConfigTools() []mcpToolSpec {
 	return []mcpToolSpec{
 		{
 			Name:        "studio_account_maintenance",
-			Description: "Manage custom tags, sync signed-in host accounts, or preview/clean invalid accounts. tag_delete and clean_invalid delete require confirm=true.",
+			Description: "Tags, host sync, clean invalid, availability probe, claim reset, revoke, wake, and Claude screening.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"action":  propString("tags_list | tag_create | tag_rename | tag_delete | sync_host | clean_invalid"),
-				"tag":     propString("Tag name"),
-				"new_tag": propString("New tag name for tag_rename"),
-				"confirm": propBool("Required true for tag_delete or executing clean_invalid"),
+				"action":       propString("tags_list|tag_create|tag_rename|tag_delete|sync_host|clean_invalid|availability|claim_reset|revoke|wake_status|wake_quick|wake_start|wake_stop|claude_screen_status|claude_screen_start|claude_screen_stop|claude_screen_apply"),
+				"tag":          propString("Tag"),
+				"new_tag":      propString("New tag"),
+				"target":       propString("Account ID/email"),
+				"reset_id":     propString("Reset ticket ID"),
+				"accounts":     stringList("Account IDs/emails"),
+				"targets":      stringList("GEMINI|CLAUDE"),
+				"prompt":       propString("Wake prompt"),
+				"gemini_model": propString("Gemini model ID"),
+				"claude_model": propString("Claude model ID"),
+				"model_ids":    stringList("Claude model IDs"),
+				"rounds":       propInt("Screening rounds"),
+				"concurrency":  propInt("Concurrency"),
+				"confirm":      propBool("Confirm mutating/probing op"),
+			}, "action"),
+		},
+		{
+			Name:        "studio_vault_tracking",
+			Description: "List/update non-secret password book tracking (status, cooling, standalone browser binding).",
+			InputSchema: objectSchema(map[string]mcpProperty{
+				"action":            propString("list|update"),
+				"target":            propString("Account ID, email, or entry ID"),
+				"create_email":      propString("Email for new standalone entry"),
+				"status":            propString("Status label (empty clears)"),
+				"cooling_start":     propInt("Cooling start Unix s"),
+				"cooling_days":      propInt("Cooling days (>0)"),
+				"clear_cooling":     propBool("Clear cooling"),
+				"profile":           {Type: "object", Description: "Standalone BrowserLaunchTarget"},
+				"clear_profile":     propBool("Clear standalone binding"),
+				"book_password_env": propString("STUDIO_SYNC_ env name"),
 			}, "action"),
 		},
 		{
 			Name:        "studio_host_launch",
-			Description: "Inspect host launch args/proxy forwarding (preview, optional verify=true) or migrate conflicting shared proxy env vars (migrate_env, confirm=true).",
+			Description: "Preview/verify host launch args or migrate shared proxy env (confirm=true).",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"action":  propString("preview | migrate_env"),
-				"host":    propString("app | ide | vscode | cli (for preview)"),
-				"verify":  propBool("Run live launch verification (for preview)"),
-				"confirm": propBool("Required true for migrate_env"),
+				"action":  propString("preview|migrate_env"),
+				"host":    propString("app|ide|vscode|cli"),
+				"verify":  propBool("Run live check"),
+				"confirm": propBool("Confirm migrate_env"),
 			}, "action"),
 		},
 		{
 			Name:        "studio_models_sync",
-			Description: "Refresh the official model catalog from upstream (set retry_upstream=true to reset proxy pools first).",
+			Description: "Sync official model catalog.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"retry_upstream": propBool("Reset proxy pools and retry sync"),
+				"retry_upstream": propBool("Reset proxy pools first"),
 			}),
 		},
 		{
 			Name:        "studio_byok_model",
-			Description: "Update one saved BYOK binding (name, vendor, limits, tools, vision, fast, reasoning levels/budget) or remove it (confirm=true).",
+			Description: "Update or remove (confirm=true) one saved BYOK binding.",
 			InputSchema: objectSchema(byokModelItemProperties(false), "action", "binding_id"),
 		},
 		{
 			Name:        "studio_pricing",
-			Description: "List custom pricing overrides / search built-in pricing catalog (list), set an override (set: alias|custom|free), or remove it (clear).",
+			Description: "List/search pricing catalog or set/clear custom overrides.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"action":      propString("list | set | clear"),
-				"query":       propString("Catalog search keyword (for list)"),
-				"target_key":  propString("Model pricing key (for set/clear)"),
-				"mode":        propString("alias | custom | free (for set)"),
-				"alias_key":   propString("Reference key when mode=alias"),
-				"input":       {Type: "number", Description: "USD/1M input"},
-				"output":      {Type: "number", Description: "USD/1M output"},
+				"action":      propString("list|set|clear"),
+				"query":       propString("Search keyword"),
+				"target_key":  propString("Pricing key"),
+				"mode":        propString("alias|custom|free"),
+				"alias_key":   propString("Reference key"),
+				"input":       {Type: "number", Description: "USD/1M in"},
+				"output":      {Type: "number", Description: "USD/1M out"},
 				"cache_read":  {Type: "number", Description: "USD/1M cache read"},
 				"cache_write": {Type: "number", Description: "USD/1M cache write"},
 				"reasoning":   {Type: "number", Description: "USD/1M reasoning"},
@@ -67,20 +93,20 @@ func mcpExtendedConfigTools() []mcpToolSpec {
 		},
 		{
 			Name:        "studio_network",
-			Description: "Inspect network/egress/regions/upstream health (status), run full live probe + DNS/TLS/proxy diagnosis & region-mismatch assessment (diagnose), change gateway port (gateway_port, confirm=true), or manage node checks (node_check_status|node_check_start|node_check_cancel).",
+			Description: "Network status/diagnose, gateway port (confirm=true), and node checks.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"action":         propString("status | diagnose | gateway_port | node_check_status | node_check_start | node_check_cancel"),
-				"probe":          propBool("Probe live reachability, egress & assessment (status)"),
-				"diagnose":       propBool("Run DNS/TLS/proxy diagnosis checks (status)"),
-				"regions":        propBool("Include official regions (status)"),
-				"account_egress": propBool("Probe account proxy egress (status)"),
-				"port":           propInt("New gateway TCP port (gateway_port)"),
-				"direct":         propBool("Test direct route (node_check_start)"),
-				"source_ids":     stringList("Discovered node source IDs (node_check_start)"),
-				"kernel_id":      propString("Discovered kernel ID (node_check_start)"),
-				"ports":          propString("Comma-separated local proxy ports (node_check_start)"),
-				"run_id":         propInt("Run ID (node_check_cancel)"),
-				"confirm":        propBool("Required true for gateway_port"),
+				"action":         propString("status|diagnose|gateway_port|node_check_status|node_check_start|node_check_cancel"),
+				"probe":          propBool("Live probe"),
+				"diagnose":       propBool("DNS/TLS diagnosis"),
+				"regions":        propBool("Official regions"),
+				"account_egress": propBool("Account egress"),
+				"port":           propInt("Gateway port"),
+				"direct":         propBool("Test direct"),
+				"source_ids":     stringList("Node source IDs"),
+				"kernel_id":      propString("Kernel ID"),
+				"ports":          propString("Comma-separated ports"),
+				"run_id":         propInt("Run ID"),
+				"confirm":        propBool("Confirm gateway_port"),
 			}, "action"),
 		},
 	}
@@ -144,56 +170,65 @@ func mcpExtendedOpsTools() []mcpToolSpec {
 		mcpSyncToolSpec(),
 		{
 			Name:        "studio_usage_insights",
-			Description: "Read redacted plan quota value estimates & community benchmarks (quota_value) or per-model TTFT/TPS latency rankings (latency).",
+			Description: "Read quota value estimates (quota_value) or model latency stats (latency).",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"kind":    propString("quota_value | latency"),
-				"refresh": propBool("Force refresh community benchmarks (quota_value)"),
-				"days":    propInt("1, 7 (default), or 30 (latency)"),
-				"host":    propString("app | ide | vscode | cli (latency)"),
-				"model":   propString("Exact model ID (latency)"),
+				"kind":    propString("quota_value|latency"),
+				"refresh": propBool("Refresh benchmarks"),
+				"days":    propInt("1|7|30"),
+				"host":    propString("app|ide|vscode|cli"),
+				"model":   propString("Model ID"),
 			}, "kind"),
 			Annotations: readOnly,
 		},
 		{
 			Name:        "studio_session_manage",
-			Description: "Inspect subagent lineage (subagents), generate AI title candidates (generate_title), move workspace (move, confirm=true), delete sessions (delete, confirm=true), or scan/apply .code-workspace import (workspace_import).",
+			Description: "Subagents, AI title, move/delete sessions (confirm=true), or workspace import.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"action":          propString("subagents | generate_title | move | delete | workspace_import"),
+				"action":          propString("subagents|generate_title|move|delete|workspace_import"),
 				"id":              propString("Session ID"),
-				"ids":             stringList("Session IDs (delete)"),
-				"rejected_titles": stringList("Rejected titles (generate_title)"),
-				"workspace":       propString("Destination workspace path (move)"),
-				"path":            propString(".code-workspace file or dir path (workspace_import)"),
-				"apply":           propBool("Apply recommended import (workspace_import, requires confirm=true)"),
-				"confirm":         propBool("Required true for move, delete, or workspace_import apply"),
+				"ids":             stringList("Session IDs"),
+				"rejected_titles": stringList("Rejected titles"),
+				"workspace":       propString("Target workspace"),
+				"path":            propString(".code-workspace path"),
+				"apply":           propBool("Apply import (confirm=true)"),
+				"confirm":         propBool("Confirm mutating op"),
 			}, "action"),
 		},
 		{
 			Name:        "studio_announcements_list",
-			Description: "Read Studio announcements and official Gemini quota reset summary.",
+			Description: "Read Studio announcements and Gemini quota reset summary.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"fresh": propBool("Bypass 5-minute cache"),
+				"fresh": propBool("Bypass 5m cache"),
 			}),
 			Annotations: readOnly,
 		},
 		{
 			Name:        "studio_update",
-			Description: "Check updates, read release notes/changelogs for latest/current/specific versions (action=changelog, optional list=true), start/cancel signed download, ignore/clear ignored version, or open the update dialog. Never installs automatically.",
+			Description: "Check updates, read changelogs, manage signed downloads, or open dialog.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"action":  propString("status | check | changelog | download | cancel_download | ignore | clear_ignore | open"),
-				"version": propString("Version for changelog (latest|current|x.y.z), download, or ignore"),
-				"list":    propBool("List recent versions with summaries (action=changelog)"),
-				"limit":   propInt("Number of versions to list (action=changelog, default 10, max 50)"),
-				"lang":    propString("zh | en | all (action=changelog)"),
-				"fresh":   propBool("Fetch latest remote release notes directly (action=changelog)"),
+				"action":  propString("status|check|changelog|download|cancel_download|ignore|clear_ignore|open"),
+				"version": propString("latest|current|x.y.z"),
+				"list":    propBool("List recent versions"),
+				"limit":   propInt("List limit (1-50)"),
+				"lang":    propString("zh|en|all"),
+				"fresh":   propBool("Bypass cache"),
 			}, "action"),
 		},
 		{
 			Name:        "studio_system",
-			Description: "Check CLI and Skill installations (install_status), read runtime CPU/memory (perf), trigger GC (gc), or clear all activity logs (clear_activity_logs, confirm=true).",
+			Description: "CLI/Skill status or sync (confirm=true), redacted activity logs, perf, GC, or clear logs (confirm=true).",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"action":  propString("install_status | perf | gc | clear_activity_logs"),
-				"confirm": propBool("Required true for clear_activity_logs"),
+				"action":       propString("install_status|sync_assets|activity_logs|perf|gc|clear_activity_logs"),
+				"time_range":   propString("today|1d|24h|7d|14d|30d|all"),
+				"page":         propInt("Page"),
+				"page_size":    propInt("Max 50"),
+				"model":        propString("Models CSV"),
+				"client":       propString("Clients CSV"),
+				"status":       propString("Statuses CSV"),
+				"session":      propString("Sessions CSV"),
+				"only_ai_chat": propBool("AI chats only"),
+				"facets":       propBool("Include facets"),
+				"confirm":      propBool("Confirm sync_assets/clear_activity_logs"),
 			}, "action"),
 		},
 	}
@@ -219,20 +254,11 @@ func executeMCPExtendedTool(ctx context.Context, client *Client, name string, ar
 	}
 	switch name {
 	case "studio_account_maintenance":
-		switch act := mcpActionArg(args, "action"); act {
-		case "tags_list":
-			return do(http.MethodGet, pathAccountsTags, nil)
-		case "tag_create", "tag_rename", "tag_delete":
-			body := stripKey(args, "action")
-			body["action"], _ = json.Marshal(strings.TrimPrefix(act, "tag_"))
-			return do(http.MethodPost, pathAccountsTags, body)
-		case "sync_host":
-			return do(http.MethodPost, pathAccountsSyncHost, nil)
-		case "clean_invalid":
-			return do(http.MethodPost, pathAccountsCleanInvalid, stripKey(args, "action"))
-		default:
-			return invalidMCPInput("action 仅支持 tags_list、tag_create、tag_rename、tag_delete、sync_host 或 clean_invalid"), true
-		}
+		return executeMCPAccountMaintenanceTool(ctx, client, args)
+	case "studio_vault_tracking":
+		return executeMCPVaultTrackingTool(ctx, client, args)
+	case "studio_theme_editable":
+		return executeMCPQueryGet(ctx, client, pathThemesEditable, args, []string{"pack_id", "source"})
 	case "studio_host_launch":
 		switch mcpActionArg(args, "action") {
 		case "preview":
@@ -290,6 +316,10 @@ func executeMCPExtendedTool(ctx context.Context, client *Client, name string, ar
 		switch mcpActionArg(args, "action") {
 		case "install_status":
 			return do(http.MethodGet, pathControlInstallStatus, nil)
+		case "sync_assets":
+			return do(http.MethodPost, pathControlSyncAssets, stripKey(args, "action"))
+		case "activity_logs":
+			return executeMCPQueryGet(ctx, client, pathActivityLogs, args, []string{"time_range", "page", "page_size", "model", "client", "status", "session", "only_ai_chat", "facets"})
 		case "perf":
 			return do(http.MethodGet, pathSystemPerformance, nil)
 		case "gc":
@@ -297,7 +327,7 @@ func executeMCPExtendedTool(ctx context.Context, client *Client, name string, ar
 		case "clear_activity_logs":
 			return do(http.MethodPost, pathActivityClear, stripKey(args, "action"))
 		default:
-			return invalidMCPInput("action 仅支持 install_status、perf、gc 或 clear_activity_logs"), true
+			return invalidMCPInput("action 仅支持 install_status、sync_assets、activity_logs、perf、gc 或 clear_activity_logs"), true
 		}
 	default:
 		return Envelope{}, false
@@ -393,4 +423,69 @@ func executeMCPQueryGet(ctx context.Context, client *Client, base string, args m
 		path += "?" + q.Encode()
 	}
 	return callMCPRoute(ctx, client, http.MethodGet, path, nil), true
+}
+
+func executeMCPAccountMaintenanceTool(ctx context.Context, client *Client, args map[string]json.RawMessage) (Envelope, bool) {
+	do := func(method, path string, body map[string]json.RawMessage) (Envelope, bool) {
+		return callMCPRoute(ctx, client, method, path, body), true
+	}
+	switch act := mcpActionArg(args, "action"); act {
+	case "tags_list":
+		return do(http.MethodGet, pathAccountsTags, nil)
+	case "tag_create", "tag_rename", "tag_delete":
+		body := stripKey(args, "action")
+		body["action"], _ = json.Marshal(strings.TrimPrefix(act, "tag_"))
+		return do(http.MethodPost, pathAccountsTags, body)
+	case "sync_host":
+		return do(http.MethodPost, pathAccountsSyncHost, nil)
+	case "clean_invalid":
+		return do(http.MethodPost, pathAccountsCleanInvalid, stripKey(args, "action"))
+	case "availability":
+		return do(http.MethodPost, pathAccountsAvailability, stripKey(args, "action"))
+	case "claim_reset":
+		return do(http.MethodPost, pathAccountsClaimReset, stripKey(args, "action"))
+	case "revoke":
+		return do(http.MethodPost, pathAccountsRevoke, stripKey(args, "action"))
+	case "wake_status":
+		return do(http.MethodGet, pathAccountsWake, nil)
+	case "wake_quick", "wake_start", "wake_stop":
+		body := stripKey(args, "action")
+		body["action"], _ = json.Marshal(strings.TrimPrefix(act, "wake_"))
+		return do(http.MethodPost, pathAccountsWake, body)
+	case "claude_screen_status":
+		return do(http.MethodGet, pathAccountsClaudeScreen, nil)
+	case "claude_screen_start", "claude_screen_stop", "claude_screen_apply":
+		body := stripKey(args, "action")
+		body["action"], _ = json.Marshal(strings.TrimPrefix(act, "claude_screen_"))
+		return do(http.MethodPost, pathAccountsClaudeScreen, body)
+	default:
+		return invalidMCPInput("action 仅支持 tags_list、tag_create、tag_rename、tag_delete、sync_host、clean_invalid、availability、claim_reset、revoke、wake_* 或 claude_screen_*"), true
+	}
+}
+
+func executeMCPVaultTrackingTool(ctx context.Context, client *Client, args map[string]json.RawMessage) (Envelope, bool) {
+	act := mcpActionArg(args, "action")
+	if act != "list" && act != "update" {
+		return invalidMCPInput("action 仅支持 list 或 update"), true
+	}
+	body := stripKey(args, "action")
+	for key := range body {
+		switch key {
+		case "book_password_env":
+		case "target", "create_email", "status", "cooling_start", "cooling_days", "clear_cooling", "profile", "clear_profile":
+			if act == "list" {
+				return invalidMCPInput("查询密码本状态时请勿传修改参数"), true
+			}
+		default:
+			return invalidMCPInput("密码本运维参数无效，请勿传密码、2FA 密钥或明文口令"), true
+		}
+	}
+	if err := resolveMCPSyncSecrets(body); err != nil {
+		return invalidMCPInput("请使用 MCP 进程中已设置的 STUDIO_SYNC_ 查看密码环境变量名"), true
+	}
+	route := pathVaultTrackingList
+	if act == "update" {
+		route = pathVaultTrackingUpdate
+	}
+	return callMCPRoute(ctx, client, http.MethodPost, route, body), true
 }

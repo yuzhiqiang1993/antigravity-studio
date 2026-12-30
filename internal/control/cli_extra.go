@@ -96,7 +96,7 @@ func (c *cliContext) cmdBYOKModel(args []string) int {
 	const usage = `用法:
   studioctl byok model update <binding_id> [--name TEXT] [--vendor TEXT] [--context-window N] [--output-limit N]
                                [--tools=true|false] [--vision=true|false] [--fast=true|false]
-                               [--reasoning=true|false] [--reasoning-levels low,medium,high] [--thinking-budget N] [--min-thinking-budget N]
+                               [--reasoning=true|false] [--reasoning-levels low,medium,high] [--auto-reasoning VALUE] [--thinking-budget N] [--min-thinking-budget N]
   studioctl byok model remove <binding_id> --confirm`
 	if len(args) == 0 || isHelpToken(args[0]) {
 		fmt.Fprintln(c.stdout, usage)
@@ -134,6 +134,7 @@ func (c *cliContext) cmdBYOKModelUpdate(args []string, usage string) int {
 	fast := fs.Bool("fast", false, "")
 	reasoning := fs.Bool("reasoning", false, "")
 	levels := fs.String("reasoning-levels", "", "")
+	autoReasoning := fs.String("auto-reasoning", "", "")
 	budget := fs.Int("thinking-budget", 0, "")
 	minBudget := fs.Int("min-thinking-budget", 0, "")
 	if err := fs.Parse(flags); err != nil {
@@ -165,6 +166,8 @@ func (c *cliContext) cmdBYOKModelUpdate(args []string, usage string) int {
 		case "reasoning-levels":
 			list := splitComma(*levels)
 			req.ReasoningLevels = &list
+		case "auto-reasoning":
+			req.AutoReasoning = autoReasoning
 		case "thinking-budget":
 			req.ThinkingBudget = budget
 		case "min-thinking-budget":

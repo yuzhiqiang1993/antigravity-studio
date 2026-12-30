@@ -109,6 +109,8 @@ func RunCLI(args []string, stdout, stderr io.Writer, stdin io.Reader, clientOpts
 		return cctx.cmdTheme(rest)
 	case "browser", "browsers":
 		return cctx.cmdBrowser(rest)
+	case "vault":
+		return cctx.cmdVault(rest)
 	case "proxy":
 		return cctx.cmdProxy(rest)
 	case "network":
@@ -239,8 +241,8 @@ const rootHelpText = `studioctl - Antigravity Studio 本机 AI / 命令行控制
     export|inspect|import 导出、预览或合并恢复 .agysync 离线备份文件（支持账号/RT、密码本/密码2FA、独立浏览器配置与 BYOK）
   announcements        查看 Studio 公告与官方 Gemini 重置摘要 [--fresh]
   update               检查/查版本更新内容/下载/忽略更新 <status|check|changelog [ver|--list]|download|cancel|ignore|clear-ignore|open>
-  activity clear       永久清空本机历史活动日志 --confirm
-  system               CLI 与 Skill 安装状态、性能快照与内存回收 <install-status|perf|gc>
+  activity             本机脱敏活动日志查询与清理 <logs [--range 7d] [--facets] | clear --confirm>
+  system               CLI 与 Skill 安装状态/同步、性能快照与内存回收 <install-status|sync-assets --confirm|perf|gc>
   settings get         查看全部通用、动效、托盘、全局快捷键状态、通知、日志、侧栏、策略、目录、压缩、代理和刷新设置
   settings             局部更新 [--preset light|saver|default] [--language LANG] [--reduce-motion=true|false]
                        [--notifications=true|false] [--auto-check-update=true|false] [--auto-download-update=true|false]
@@ -289,6 +291,7 @@ const rootHelpText = `studioctl - Antigravity Studio 本机 AI / 命令行控制
     remove <provider>  删除服务商及其模型（需 --confirm）
   theme                Studio 外观与 Antigravity 宿主主题管理（兼容 /theme 规范）:
     list               列出 Studio 外观、宿主当前生效主题、本地主题包与已安装插件
+    editable <id>      读取已安装主题包结构化编辑数据（manifest + variants），供增量保存 [--source ...]
     community          浏览公开社区主题广场 antigravity-themes [--fresh]
     install-community  从社区下载安装或更新主题 <id_or_uid> [--activate] [--mode light|dark]
     activate <id>      立即将指定主题设为 Antigravity 宿主生效主题 [--source ...] [--mode light|dark]
@@ -301,6 +304,10 @@ const rootHelpText = `studioctl - Antigravity Studio 本机 AI / 命令行控制
     uninstall <id>     卸载宿主纯主题插件或本地主题包 [--target host|studio] --confirm
   browser              外链浏览器、独立 Profile、代理防风控、硬件指纹与启动网址管理:
     list               扫描本机浏览器、系统/托管 Profile、生效代理/指纹状态、启动网址与本机代理端口线索
+    proxy-candidates   管理各账号或独立密码本条目的备选代理 <list|add|update|delete> --account ID [--proxy 端口或本机URL] [--confirm]
+  vault                密码本非凭据运维字段管理（不含密码/2FA明文）:
+    list               查看密码本条目的状态、冷静期、独立浏览器绑定与备选代理数量 [--book-password-env ENV]
+    set <target>       修改自定义状态、冷静期或独立条目浏览器绑定 [--status|--cooling-days|--browser-mode ...]
     create             新建托管环境或零复制挂载已有目录 [--name N --browser chrome --region US|JP|SG|... --proxy-mode ... --fp-gpu ... --dir PATH --bind ACCOUNT]
     update <id|email>  局部修改区域（--region）、代理、硬件指纹（--fp-gpu/--fp-cores/--fp-memory/--fp-width/--fp-height/--reset-fp）、时区、语言或账号绑定
     bind <id|email>    为账号绑定浏览器/Profile（--mode system_default 解除绑定）

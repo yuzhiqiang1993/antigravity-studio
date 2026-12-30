@@ -35,7 +35,7 @@ func (b *Book) ExportEntries(
 	if err != nil || !exists {
 		return nil, err
 	}
-	if err := b.openForSync(ctx, master, requiresMaster, false); err != nil {
+	if err := b.openForOperation(ctx, master, requiresMaster, false); err != nil {
 		return nil, err
 	}
 	defer b.Lock()
@@ -93,7 +93,7 @@ func (b *Book) MergeEntries(
 	if err != nil {
 		return 0, 0, err
 	}
-	if err := b.openForSync(ctx, master, requiresMaster, !exists); err != nil {
+	if err := b.openForOperation(ctx, master, requiresMaster, !exists); err != nil {
 		return 0, 0, err
 	}
 	defer b.Lock()
@@ -137,7 +137,7 @@ func (b *Book) MergeEntries(
 	return added, updated, nil
 }
 
-func (b *Book) openForSync(ctx context.Context, master string, requiresMaster, create bool) error {
+func (b *Book) openForOperation(ctx context.Context, master string, requiresMaster, create bool) error {
 	if create {
 		if master != "" {
 			return b.Unlock(ctx, master, true)

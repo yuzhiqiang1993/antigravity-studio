@@ -74,6 +74,24 @@ Both **Passwords** and **Browser Profiles** have **Ask AI to Set Up** in the top
 
 Click it, paste the prompt to an assistant that can already talk to Studio, and it first checks which browsers are installed, which profiles exist, and which proxy ports are open. It gives you a plan for bindings and proxies and waits for a yes before it does anything. It does not change your global proxy on its own.
 
+### Manage alternative proxies with the CLI or MCP
+
+Choose **Manage alternative browser proxies** in the AI assistant guide, or use these independent examples. Substitute your own account IDs and local ports. Check the old address before editing or deleting.
+
+```bash
+studioctl browser proxy-candidates list --account ACCOUNT_A --account ACCOUNT_B --json
+studioctl browser proxy-candidates add --account ACCOUNT_A --account ACCOUNT_B --proxy 7900 --proxy 7898 --json
+studioctl browser proxy-candidates update --account ACCOUNT_A --from 7900 --proxy socks5://127.0.0.1:7897 --confirm --json
+studioctl browser proxy-candidates delete --account ACCOUNT_B --proxy 7898 --confirm --json
+```
+
+Call `studio_browser_proxy_candidates_list` with an `accounts` array to query saved alternatives. For writes, call `studio_browser_proxy_candidates_manage` with arguments such as `{"action":"add","accounts":["ACCOUNT_A","ACCOUNT_B"],"proxies":["7900","7898"]}`. Use `action=update` with `from` and a single replacement, or `action=delete` with the addresses to remove. Both require `confirm=true`.
+
+- Specify Studio account IDs or emails. The same change applies to each account. Appending skips duplicates. Updates keep the original position. A missing target, duplicate replacement or more than 64 entries per account stops the entire batch.
+- A port alone uses HTTP on 127.0.0.1. Only credential-free loopback HTTP and SOCKS5 addresses are accepted. Other addresses are preserved and counted in `other_count`. The first addition can create a record with alternatives only. Removing the last alternative removes the empty record only if it contains no other data.
+- Check `changed` for each account and list `candidates` again. Active browser proxies, account proxies and the gateway stay unchanged. Reopen the password book if it was already on screen.
+- Studio uses the system keychain by default. For a protected book, use `--book-password-env` or MCP `book_password_env` with the name of a `STUDIO_SYNC_` variable already available in the calling process.
+
 ## Take it to another computer
 
 On **Backup & Sync**, check the password book and **Browser profiles, the full set**. They travel with the encrypted sync:

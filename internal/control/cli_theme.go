@@ -37,7 +37,7 @@ func parseInterspersedFlags(fs *flag.FlagSet, args []string) ([]string, error) {
 
 func (c *cliContext) cmdTheme(args []string) int {
 	if len(args) == 0 || isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, "用法: studioctl theme <list|community|install-community|activate|apply|save|validate|install|pack|export-app|uninstall> [参数]")
+		fmt.Fprintln(c.stdout, "用法: studioctl theme <list|editable|community|install-community|activate|apply|save|validate|install|pack|export-app|uninstall> [参数]")
 		return 0
 	}
 	sub := strings.ToLower(strings.TrimSpace(args[0]))
@@ -45,6 +45,8 @@ func (c *cliContext) cmdTheme(args []string) int {
 	switch sub {
 	case "list":
 		return c.callAndEmit(http.MethodGet, pathThemes, nil)
+	case "editable":
+		return c.cmdThemeEditable(rest)
 	case "community":
 		return c.cmdThemeCommunity(rest)
 	case "install-community":

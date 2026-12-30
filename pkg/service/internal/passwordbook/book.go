@@ -1,4 +1,4 @@
-// Package passwordbook 只为原生密码本页面提供本机加密存储。没有后台任务或账号事件。
+// Package passwordbook 为原生密码本、备选代理和同步提供本机加密存储。没有后台任务或账号事件。
 package passwordbook
 
 import (

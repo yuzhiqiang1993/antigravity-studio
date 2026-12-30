@@ -4,10 +4,13 @@ import "github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 
 const browserReadCommands = "`studioctl browser list --json` / `studio_browser_list` · `studioctl account list --json` / `studio_accounts_list`"
 
+const candidateListExample = "\n`studioctl browser proxy-candidates list --account ACCOUNT_ID --json` / `studio_browser_proxy_candidates_list`"
+
 const browserCommandExamples = "\n`studioctl browser create --name NAME --browser BROWSER_ID --proxy-mode custom --proxy-protocol PROTOCOL --proxy-host HOST --proxy-port PORT --fingerprint-mode isolated --json`" +
 	"\n`studioctl browser bind ACCOUNT_ID --mode managed_profile --profile-id PROFILE_ID --json`" +
 	"\n`studioctl browser update PROFILE_ID --proxy-mode custom --proxy-protocol PROTOCOL --proxy-host HOST --proxy-port PORT --json`" +
-	"\n`studioctl browser update PROFILE_ID --fingerprint-mode isolated --json`"
+	"\n`studioctl browser update PROFILE_ID --fingerprint-mode isolated --json`" +
+	candidateListExample
 
 var (
 	msgPromptPrefix = model.LocalizedMessage{
@@ -433,5 +436,37 @@ var (
 		"id":    "Gunakan `studioctl maintenance --json` untuk memeriksa cakupan cadangan. Minta izin sebelum membaca tujuan sinkronisasi untuk melihat perbedaannya. Sebutkan data yang perlu dipindahkan secara terpisah. Jangan menyinkronkan atau menghapus apa pun.",
 		"vi":    "Dùng `studioctl maintenance --json` để kiểm tra phạm vi sao lưu. Hỏi tôi trước khi đọc đích đồng bộ để xem trước khác biệt. Liệt kê dữ liệu cần chuyển riêng. Không đồng bộ hoặc xóa bất cứ thứ gì.",
 		"ru":    "Используйте `studioctl maintenance --json`, чтобы проверить охват резервного копирования. Спросите разрешение перед чтением места назначения синхронизации для просмотра различий. Перечислите данные, которые нужно переносить отдельно. Не запускайте синхронизацию и ничего не удаляйте.",
+	}
+)
+
+const candidateExamples = candidateListExample +
+	"\n`studioctl browser proxy-candidates add --account ACCOUNT_ID --account OTHER_ID --proxy PORT --proxy OTHER_PORT --json` / `studio_browser_proxy_candidates_manage` (`action=add`)" +
+	"\n`studioctl browser proxy-candidates update --account ACCOUNT_ID --from OLD_URL --proxy NEW_URL --confirm --json` / `studio_browser_proxy_candidates_manage` (`action=update`)" +
+	"\n`studioctl browser proxy-candidates delete --account ACCOUNT_ID --proxy OLD_URL --confirm --json` / `studio_browser_proxy_candidates_manage` (`action=delete`)" + "\n"
+
+var (
+	msgCandidateTitle = model.LocalizedMessage{
+		"zh-CN": "管理浏览器备选代理",
+		"en-US": "Manage alternative browser proxies",
+		"zh-TW": "管理瀏覽器備選代理",
+		"ja":    "ブラウザの予備プロキシを管理",
+		"ko":    "브라우저 예비 프록시 관리",
+		"es":    "Gestionar proxies alternativos del navegador",
+		"pt-BR": "Gerenciar proxies alternativos do navegador",
+		"id":    "Kelola proksi alternatif browser",
+		"vi":    "Quản lý proxy dự phòng của trình duyệt",
+		"ru":    "Управление резервными прокси браузера",
+	}
+	msgCandidatePrompt = model.LocalizedMessage{
+		"zh-CN": "请直接通过 CLI 或 MCP 管理指定账号的备选代理。先查账号、绑定和本机端口，再按账号查询备选并列出差异。仅使用无账密的本机代理。按地区分批，追加去重，修改和删除前核对原地址并取得确认。提交后逐账号回查，保留当前代理、网关和其他资料。不要索取或展示任何密码。以下是独立示例，请替换占位符，仅执行获准的操作。" + "\n" + browserReadCommands + candidateExamples,
+		"en-US": "Use the CLI or MCP for the specified accounts. Check accounts, bindings and local ports, then list alternatives and show the proposed changes. Use only credential-free loopback proxies. Batch by region, skip duplicates, and confirm the old address before updating or deleting. Recheck each account. Preserve active proxies, gateway and other data. Never request or show passwords. Replace the placeholders and run only approved examples." + "\n" + browserReadCommands + candidateExamples,
+		"zh-TW": "請透過 CLI 或 MCP 管理指定帳號的備選代理。先核對帳號、綁定和本機連接埠，再查詢備選並列出差異。僅用免帳密的本機代理，依地區分批新增並去重，修改和刪除前請核對原地址並取得確認。完成後逐一複查，保留目前代理、閘道和其他資料。不要索取或顯示密碼。請替換範例中的預留位置，只執行獲准的操作。" + "\n" + browserReadCommands + candidateExamples,
+		"ja":    "CLI または MCP で指定アカウントの割り当てとローカルポートを確認し、予備プロキシの一覧と変更案を示してください。認証不要のローカルプロキシのみを地域別に重複なく追加してください。変更と削除の前に元のアドレスを確認し、承認を得てください。各アカウントを再確認し、使用中のプロキシ、ゲートウェイ、他のデータは維持してください。パスワードを求めたり表示したりしないでください。例の変数を置き換え、許可された操作だけ実行してください。" + "\n" + browserReadCommands + candidateExamples,
+		"ko":    "CLI 또는 MCP로 지정된 계정 연결과 로컬 포트를 확인하고 예비 프록시 목록과 변경안을 보여 주세요. 인증이 필요 없는 로컬 프록시만 지역별로 중복 없이 추가하세요. 수정 및 삭제 전에 기존 주소와 승인을 확인하세요. 작업 후 계정별로 다시 확인하고 사용 중인 프록시, 게이트웨이, 기타 정보는 유지하세요. 암호를 요청하거나 표시하지 마세요. 예시의 자리 표시자를 바꾸고 승인된 작업만 실행하세요." + "\n" + browserReadCommands + candidateExamples,
+		"es":    "Usa la CLI o MCP para revisar las cuentas indicadas, sus perfiles y los puertos locales. Muestra los proxies alternativos y los cambios previstos. Añade por región solo proxies locales sin credenciales y sin duplicados. Confirma la dirección anterior y pide permiso antes de modificar o eliminar. Verifica cada cuenta y conserva los proxies activos, la puerta de enlace y los demás datos. Nunca pidas ni muestres contraseñas. Sustituye los marcadores y ejecuta solo las acciones autorizadas." + "\n" + browserReadCommands + candidateExamples,
+		"pt-BR": "Use a CLI ou o MCP para conferir as contas indicadas, seus perfis e as portas locais. Liste os proxies alternativos e as alterações previstas. Adicione por região apenas proxies locais sem credenciais e sem duplicatas. Confirme o endereço antigo e peça autorização antes de editar ou excluir. Confira cada conta e preserve os proxies ativos, o gateway e os demais dados. Nunca peça nem mostre senhas. Substitua os marcadores e execute só as ações aprovadas." + "\n" + browserReadCommands + candidateExamples,
+		"id":    "Gunakan CLI atau MCP untuk memeriksa akun yang dipilih, profil, dan porta lokal. Tampilkan proksi alternatif serta rencana perubahan. Tambahkan hanya proksi lokal tanpa kredensial, kelompokkan menurut wilayah dan hindari duplikat. Periksa alamat lama dan minta persetujuan sebelum mengubah atau menghapusnya. Periksa kembali setiap akun tanpa mengubah proksi aktif, gateway, atau data lain. Jangan meminta atau menampilkan kata sandi. Ganti penanda dan jalankan hanya tindakan yang disetujui." + "\n" + browserReadCommands + candidateExamples,
+		"vi":    "Dùng CLI hoặc MCP để kiểm tra các tài khoản đã chọn, hồ sơ và cổng cục bộ. Liệt kê proxy dự phòng và các thay đổi dự kiến. Chỉ thêm proxy cục bộ không cần thông tin đăng nhập, nhóm theo khu vực và bỏ qua bản trùng. Kiểm tra địa chỉ cũ và xin xác nhận trước khi sửa hoặc xóa. Kiểm tra lại từng tài khoản, giữ nguyên proxy đang dùng, cổng kết nối và dữ liệu khác. Không hỏi hoặc hiển thị mật khẩu. Thay các biến mẫu và chỉ thực hiện thao tác đã được duyệt." + "\n" + browserReadCommands + candidateExamples,
+		"ru":    "Через CLI или MCP проверьте указанные аккаунты, привязки и локальные порты. Покажите резервные прокси и план изменений. Добавляйте только локальные прокси без авторизации, группируя по регионам и пропуская дубликаты. Перед изменением или удалением проверьте старый адрес и запросите подтверждение. Сверьте результат по каждому аккаунту. Сохраните текущие прокси, шлюз и прочие данные. Не запрашивайте и не показывайте пароли. Замените параметры в примерах и выполняйте только одобренные действия." + "\n" + browserReadCommands + candidateExamples,
 	}
 )

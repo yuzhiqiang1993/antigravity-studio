@@ -246,6 +246,7 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("POST "+pathBYOKRemove, s.handleBYOKRemove)
 
 	mux.HandleFunc("GET "+pathThemes, s.handleThemesList)
+	mux.HandleFunc("GET "+pathThemesEditable, s.handleThemesEditable)
 	mux.HandleFunc("GET "+pathThemesCommunity, s.handleThemesCommunityList)
 	mux.HandleFunc("POST "+pathThemesCommunityInstall, s.handleThemesCommunityInstall)
 	mux.HandleFunc("POST "+pathThemesActivate, s.handleThemesActivateHost)
@@ -258,6 +259,7 @@ func (s *Server) buildMux() *http.ServeMux {
 	mux.HandleFunc("POST "+pathThemesUninstall, s.handleThemesUninstall)
 
 	mux.HandleFunc("GET "+pathBrowser, s.handleBrowserList)
+	mux.HandleFunc("POST "+pathBrowserCandidates+"{action}", s.handleBrowserCandidates)
 	mux.HandleFunc("POST "+pathBrowserDefault, s.handleBrowserDefaultSet)
 	mux.HandleFunc("POST "+pathBrowserBind, s.handleBrowserBind)
 	mux.HandleFunc("POST "+pathBrowserProfileCreate, s.handleBrowserProfileCreate)
@@ -308,9 +310,20 @@ func (s *Server) registerExtendedRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+pathAnnouncements, s.handleAnnouncements)
 	mux.HandleFunc("POST "+pathUpdates, s.handleUpdates)
 	mux.HandleFunc("GET "+pathUpdatesChangelog, s.handleUpdateChangelog)
+	mux.HandleFunc("POST "+pathAccountsAvailability, s.handleAccountAvailability)
+	mux.HandleFunc("POST "+pathAccountsClaimReset, s.handleAccountClaimReset)
+	mux.HandleFunc("POST "+pathAccountsRevoke, s.handleAccountRevoke)
+	mux.HandleFunc("GET "+pathAccountsWake, s.handleAccountWake)
+	mux.HandleFunc("POST "+pathAccountsWake, s.handleAccountWake)
+	mux.HandleFunc("GET "+pathAccountsClaudeScreen, s.handleAccountClaudeScreen)
+	mux.HandleFunc("POST "+pathAccountsClaudeScreen, s.handleAccountClaudeScreen)
+	mux.HandleFunc("POST "+pathVaultTrackingList, s.handleVaultTrackingList)
+	mux.HandleFunc("POST "+pathVaultTrackingUpdate, s.handleVaultTrackingUpdate)
+	mux.HandleFunc("GET "+pathActivityLogs, s.handleActivityLogs)
 	mux.HandleFunc("POST "+pathActivityClear, s.handleActivityClear)
 	mux.HandleFunc("GET "+pathSystemPerformance, s.handleSystemPerformance)
 	mux.HandleFunc("GET "+pathControlInstallStatus, s.handleControlInstallStatus)
+	mux.HandleFunc("POST "+pathControlSyncAssets, s.handleControlAssetsSync)
 	mux.HandleFunc("POST "+pathSystemPerformance, s.handleSystemPerformance)
 }
 

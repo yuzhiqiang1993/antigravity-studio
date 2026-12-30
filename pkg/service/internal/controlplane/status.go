@@ -89,6 +89,9 @@ func fillControlQuotaSummary(item *model.ControlAccountSummary, snap model.Accou
 	} else if snap.IsError {
 		item.QuotaError = "quota_refresh_failed"
 	}
+	if len(snap.BankedResets) > 0 {
+		item.BankedResets = slices.Clone(snap.BankedResets)
+	}
 	for _, group := range snap.Groups {
 		if group.BucketMatchesScope("gemini") {
 			item.Gemini5h = minWindowSummary(group.Buckets, model.QuotaWindowFiveHour)

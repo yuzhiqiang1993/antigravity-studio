@@ -18,8 +18,11 @@ type controlRequest interface {
 		model.BrowserLaunchTarget | browserBindRequest | browserProfileCreateRequest |
 		browserProfileUpdateRequest | browserProfileDeleteRequest | browserProfileCloseRequest |
 		browserProfileClearCacheRequest | model.AddCustomBrowserRequest | browserCustomRemoveRequest |
-		browserOpenRequest | browserRootRequest | browserLaunchURLsRequest |
-		accountTagRequest | confirmOnlyRequest | modelsSyncRequest | removeModelRequest |
+		browserOpenRequest | browserRootRequest | browserLaunchURLsRequest | browserCandidatesRequest |
+		vaultTrackingListRequest | vaultTrackingUpdateRequest |
+		accountTagRequest | confirmOnlyRequest | accountAvailabilityRequest | accountClaimResetRequest |
+		accountRevokeRequest | accountWakeRequest | accountClaudeScreenRequest |
+		modelsSyncRequest | removeModelRequest |
 		pricingSetRequest | gatewayPortRequest | nodeCheckActionRequest |
 		syncScopeRequest | syncTargetControlRequest | syncExecuteControlRequest |
 		syncArchiveExportControlRequest | syncArchiveInspectControlRequest | syncArchiveImportControlRequest |
@@ -29,8 +32,11 @@ type controlRequest interface {
 
 // 命令行构造和 HTTP 解码共用字段定义。指针区分零值和未提供的可选参数。
 type loginRequest struct {
-	OpenBrowser *bool `json:"open_browser"`
-	WaitSeconds int   `json:"wait_seconds"`
+	Target          string                     `json:"target,omitempty"`
+	OpenBrowser     *bool                      `json:"open_browser"`
+	WaitSeconds     int                        `json:"wait_seconds"`
+	BrowserTarget   *model.BrowserLaunchTarget `json:"browser_target,omitempty"`
+	AutoBindBrowser bool                       `json:"auto_bind_browser,omitempty"`
 }
 
 type codeRequest struct {
@@ -79,6 +85,7 @@ type accountMetaRequest struct {
 type quotaRefreshRequest struct {
 	All                bool   `json:"all,omitempty"`
 	Target             string `json:"target,omitempty"`
+	CheckAvailability  bool   `json:"check_availability,omitempty"`
 	Enabled            *bool  `json:"enabled,omitempty"`
 	ActiveSeconds      *int   `json:"active_seconds,omitempty"`
 	BackgroundSeconds  *int   `json:"background_seconds,omitempty"`
@@ -101,17 +108,18 @@ type outboundProxyRequest struct {
 
 type settingsRequest struct {
 	service.ControlGeneralSettingsInput
-	Language            *string                `json:"language,omitempty"`
-	TitleModel          *string                `json:"title_model,omitempty"`
-	HUDOptimizeModel    *string                `json:"hud_optimize_model,omitempty"`
-	Subagent            *subagentPolicyRequest `json:"subagent,omitempty"`
-	Guardian            *guardianPolicyRequest `json:"guardian,omitempty"`
-	HostPath            *hostPathRequest       `json:"host_path,omitempty"`
-	CatalogHost         *string                `json:"catalog_host,omitempty"`
-	CatalogAccount      *string                `json:"catalog_account,omitempty"`
-	ClearCatalogAccount bool                   `json:"clear_catalog_account,omitempty"`
-	SidebarOrder        *[]string              `json:"sidebar_order,omitempty"`
-	PinAccountManager   *bool                  `json:"pin_account_manager,omitempty"`
+	Language            *string                  `json:"language,omitempty"`
+	TitleModel          *string                  `json:"title_model,omitempty"`
+	HUDOptimizeModel    *string                  `json:"hud_optimize_model,omitempty"`
+	Subagent            *subagentPolicyRequest   `json:"subagent,omitempty"`
+	Guardian            *guardianPolicyRequest   `json:"guardian,omitempty"`
+	HostPath            *hostPathRequest         `json:"host_path,omitempty"`
+	CatalogHost         *string                  `json:"catalog_host,omitempty"`
+	CatalogAccount      *string                  `json:"catalog_account,omitempty"`
+	ClearCatalogAccount bool                     `json:"clear_catalog_account,omitempty"`
+	SidebarOrder        *[]string                `json:"sidebar_order,omitempty"`
+	PinAccountManager   *bool                    `json:"pin_account_manager,omitempty"`
+	DesktopPreferences  *desktopPreferencesPatch `json:"desktop_preferences,omitempty"`
 }
 
 type subagentPolicyRequest struct {
@@ -214,6 +222,7 @@ type experimentsRequest struct {
 
 type testModelRequest struct {
 	Target          string `json:"target"`
+	VariantID       string `json:"variant_id,omitempty"`
 	CheckTools      bool   `json:"check_tools"`
 	ToolProbeStream bool   `json:"tool_probe_stream,omitempty"`
 	CheckFast       bool   `json:"check_fast,omitempty"`
@@ -321,8 +330,11 @@ type browserProfileDeleteRequest struct {
 }
 
 type browserProfileCloseRequest struct {
-	ProfileID string `json:"profile_id,omitempty"`
-	All       bool   `json:"all,omitempty"`
+	ProfileID     string                     `json:"profile_id,omitempty"`
+	Target        *model.BrowserLaunchTarget `json:"target,omitempty"`
+	All           bool                       `json:"all,omitempty"`
+	IncludeSystem bool                       `json:"include_system,omitempty"`
+	Confirm       bool                       `json:"confirm,omitempty"`
 }
 
 type browserProfileClearCacheRequest struct {

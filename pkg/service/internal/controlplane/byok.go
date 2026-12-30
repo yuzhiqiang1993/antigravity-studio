@@ -151,7 +151,12 @@ func buildControlBYOKProvider(
 	if apiKey := strings.TrimSpace(req.APIKey); apiKey != "" {
 		provider.APIKey = &apiKey
 	}
-	if credFile := strings.TrimSpace(req.CredentialsFile); credFile != "" {
+	if req.ClearCredentialsFile && strings.TrimSpace(req.CredentialsFile) != "" {
+		return model.Provider{}, fmt.Errorf("不能同时设置和清除 credentials_file")
+	}
+	if req.ClearCredentialsFile {
+		provider.CredentialsFile = nil
+	} else if credFile := strings.TrimSpace(req.CredentialsFile); credFile != "" {
 		info, err := s.InspectGoogleCredentialsFile(credFile)
 		if err != nil {
 			return model.Provider{}, fmt.Errorf("校验 Google 服务账号凭据文件失败: %w", err)
@@ -394,6 +399,9 @@ func applyBYOKCapabilitiesAndLimits(
 	}
 	if len(input.ReasoningLevels) > 0 {
 		_ = applyReasoningLevels(binding, protocol, input.ReasoningLevels)
+	}
+	if input.AutoReasoning != nil {
+		_ = applyAutoReasoningMapping(binding, protocol, *input.AutoReasoning)
 	}
 	if input.ThinkingBudget != nil {
 		if *input.ThinkingBudget <= 0 {

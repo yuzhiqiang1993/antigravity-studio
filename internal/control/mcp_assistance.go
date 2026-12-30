@@ -11,120 +11,121 @@ import (
 )
 
 func mcpAssistanceTools() []mcpToolSpec {
-	host := propString("Client: app, ide, vscode or cli")
-	modelID := propString("Exact model ID. Look it up with studio_models_list first.")
+	host := propString("app|ide|vscode|cli")
+	modelID := propString("Exact model ID")
 	readOnly := map[string]bool{"readOnlyHint": true}
 	return []mcpToolSpec{
-		{Name: "studio_accounts_list", Description: "List local accounts, quota snapshots and current pool settings.", InputSchema: objectSchema(map[string]mcpProperty{}), Annotations: readOnly},
-		{Name: "studio_hosts_list", Description: "Inspect client setup, conflicts, and optionally check latest versions online.", InputSchema: objectSchema(map[string]mcpProperty{"fresh": propBool("Rescan installed clients"), "versions": propBool("Check latest host versions online")}), Annotations: readOnly},
-		{Name: "studio_experiments_get", Description: "Read current host experiment overrides and their status before making changes.", InputSchema: objectSchema(map[string]mcpProperty{}), Annotations: readOnly},
-		{Name: "studio_byok_list", Description: "List configured providers and bindings without credentials.", InputSchema: objectSchema(map[string]mcpProperty{}), Annotations: readOnly},
-		{Name: "studio_host_clear_local_key", Description: "Clear a conflicting local Gemini key for Antigravity App only after explicit approval.", InputSchema: objectSchema(map[string]mcpProperty{"host": propString("app only"), "confirm": propBool("Confirm removing this local key")}, "host", "confirm"), Annotations: map[string]bool{"destructiveHint": true}},
-		{Name: "studio_verify", Description: "Verify a completed primary chat and masked routing via local logs. Use since from the setup time to exclude earlier chats. No test message is sent.", InputSchema: objectSchema(map[string]mcpProperty{"host": host, "model": modelID, "since": propInt("Earliest request start, Unix milliseconds. Defaults to the last 24h.")}, "host"), Annotations: readOnly},
-		{Name: "studio_session_projects", Description: "List available local projects before copying a conversation to App.", InputSchema: objectSchema(map[string]mcpProperty{}), Annotations: readOnly},
-		{Name: "studio_session_handoff", Description: "Preview copying a session and attachments to CLI or shared App/IDE/VS Code history. Set confirm only after the user approves the destination.", InputSchema: objectSchema(map[string]mcpProperty{"id": propString("Source session UUID"), "to": propString("app or cli"), "project": propString("Exact destination project ID"), "confirm": propBool("Confirm this copy")}, "id", "to")},
-		{Name: "studio_maintenance", Description: "Summarize local storage, sync and update state. Choose at most one option. preview_sync reads the configured target, check_update contacts upstream, open_update requires a cached release. Never installs or applies sync.", InputSchema: objectSchema(map[string]mcpProperty{"storage": propBool("Measure local session storage"), "preview_sync": propBool("Compare the configured sync target"), "check_update": propBool("Check for a newer version online"), "open_update": propBool("Show update details in Studio")})},
-		{Name: "studio_failure", Description: "Explain one local failed request by ID, or the latest failure in the last 24h. No payloads. Start here for a specific error.", InputSchema: objectSchema(map[string]mcpProperty{
-			"id": propString("Local failure reference from Studio"), "host": host, "model": modelID,
-		}), Annotations: readOnly},
-		{Name: "studio_models_list", Description: "Find models by display name or ID in local official and BYOK catalogs. Check whether Studio offers them. Client visibility still requires evidence.", InputSchema: objectSchema(map[string]mcpProperty{
-			"query": propString("Model or provider name, alias or ID"),
-		}), Annotations: readOnly},
-		{Name: "studio_account_check", Description: "Inspect account and model evidence locally.", InputSchema: objectSchema(map[string]mcpProperty{
-			"target": propString("Account ID or email"), "model": modelID,
-		}, "target"), Annotations: readOnly},
-		{Name: "studio_settings_get", Description: "Read current model policies, compression, quota refresh and safe proxy settings before or after a change.", InputSchema: objectSchema(map[string]mcpProperty{}), Annotations: readOnly},
-		{Name: "studio_hud_status", Description: "Check injection per client, sprite visibility, sizes, speed and theme support before tuning or requesting restarts.", InputSchema: objectSchema(map[string]mcpProperty{}), Annotations: readOnly},
-		{Name: "studio_usage", Description: "Summarize local estimated cost, unpriced usage and latency. Do not present estimates as a bill.", InputSchema: objectSchema(map[string]mcpProperty{
-			"days": propInt("1, 7 (default), or 30"), "host": host, "model": modelID,
-		}), Annotations: readOnly},
-		{Name: "studio_sessions_list", Description: "Find local conversations by title, workspace or ID. Do not infer deletion from incomplete sources.", InputSchema: objectSchema(map[string]mcpProperty{
-			"query": propString("Title, project or ID"), "days": propInt("Optional number of recent days"), "host": host,
-		}), Annotations: readOnly},
-		{Name: "studio_session_set", Description: "Rename or set the pin state of one unambiguous session. Specify only one change.", InputSchema: objectSchema(map[string]mcpProperty{
-			"id": propString("Exact ID from studio_sessions_list"), "title": propString("New title"), "pinned": propBool("Desired pin state"),
-		}, "id")},
-		{Name: "studio_issue_draft", Description: "Prepare a local GitHub preview from a failure ID or a reviewed title and body. Never submit or open it automatically.", InputSchema: objectSchema(map[string]mcpProperty{
-			"id": propString("Local failure ID, not sent to GitHub"), "title": propString("Public title"), "body": propString("Public reproduction steps only, no logs or private text"), "repo": propString("studio (default) or themes"),
-		}), Annotations: readOnly},
+		{Name: "studio_accounts_list", Description: "List accounts, quotas, banked resets, and pool settings.", InputSchema: objectSchema(map[string]mcpProperty{}), Annotations: readOnly},
+		{Name: "studio_hosts_list", Description: "Inspect hosts, conflicts, and optional latest versions.", InputSchema: objectSchema(map[string]mcpProperty{"fresh": propBool("Rescan clients"), "versions": propBool("Check latest versions online")}), Annotations: readOnly},
+		{Name: "studio_experiments_get", Description: "Read host experiment overrides and built-in catalog.", InputSchema: objectSchema(map[string]mcpProperty{}), Annotations: readOnly},
+		{Name: "studio_byok_list", Description: "List BYOK providers and bindings (redacted).", InputSchema: objectSchema(map[string]mcpProperty{}), Annotations: readOnly},
+		{Name: "studio_host_clear_local_key", Description: "Clear conflicting App local Gemini key (confirm=true).", InputSchema: objectSchema(map[string]mcpProperty{"host": propString("app only"), "confirm": propBool("Confirm removal")}, "host", "confirm"), Annotations: map[string]bool{"destructiveHint": true}},
+		{Name: "studio_verify", Description: "Verify a recent completed chat via local logs.", InputSchema: objectSchema(map[string]mcpProperty{"host": host, "model": modelID, "since": propInt("Start Unix ms")}, "host"), Annotations: readOnly},
+		{Name: "studio_session_projects", Description: "List local projects for session handoff.", InputSchema: objectSchema(map[string]mcpProperty{}), Annotations: readOnly},
+		{Name: "studio_session_handoff", Description: "Preview/copy session to app or cli (confirm=true).", InputSchema: objectSchema(map[string]mcpProperty{"id": propString("Session UUID"), "to": propString("app|cli"), "project": propString("Destination project ID"), "confirm": propBool("Confirm copy")}, "id", "to")},
+		{Name: "studio_maintenance", Description: "Storage, sync preview, update check, or open update dialog (one option).", InputSchema: objectSchema(map[string]mcpProperty{"storage": propBool("Session storage"), "preview_sync": propBool("Preview sync"), "check_update": propBool("Check update"), "open_update": propBool("Show update dialog")})},
+		{Name: "studio_failure", Description: "Explain one local failure by ID or latest 24h.", InputSchema: objectSchema(map[string]mcpProperty{"id": propString("Failure ID"), "host": host, "model": modelID}), Annotations: readOnly},
+		{Name: "studio_models_list", Description: "Find models in local official and BYOK catalogs.", InputSchema: objectSchema(map[string]mcpProperty{"query": propString("Name, alias, or ID")}), Annotations: readOnly},
+		{Name: "studio_account_check", Description: "Inspect local account and model evidence.", InputSchema: objectSchema(map[string]mcpProperty{"target": propString("Account ID/email"), "model": modelID}, "target"), Annotations: readOnly},
+		{Name: "studio_settings_get", Description: "Read Studio settings, policies, preferences, and shortcuts.", InputSchema: objectSchema(map[string]mcpProperty{}), Annotations: readOnly},
+		{Name: "studio_hud_status", Description: "Inspect HUD injection, config, and sprite support.", InputSchema: objectSchema(map[string]mcpProperty{}), Annotations: readOnly},
+		{Name: "studio_usage", Description: "Summarize local estimated cost and latency.", InputSchema: objectSchema(map[string]mcpProperty{"days": propInt("1|7|30"), "host": host, "model": modelID}), Annotations: readOnly},
+		{Name: "studio_sessions_list", Description: "Find local sessions by title, workspace, or ID.", InputSchema: objectSchema(map[string]mcpProperty{"query": propString("Filter"), "days": propInt("Recent days"), "host": host}), Annotations: readOnly},
+		{Name: "studio_session_set", Description: "Rename or pin/unpin one session.", InputSchema: objectSchema(map[string]mcpProperty{"id": propString("Session ID"), "title": propString("New title"), "pinned": propBool("Pin state")}, "id")},
+		{Name: "studio_issue_draft", Description: "Prepare sanitized local GitHub issue draft.", InputSchema: objectSchema(map[string]mcpProperty{"id": propString("Failure ID"), "title": propString("Title"), "body": propString("Sanitized steps"), "repo": propString("studio|themes")}), Annotations: readOnly},
 	}
 }
 
 func hudMCPProperties(withToggle bool) map[string]mcpProperty {
 	props := map[string]mcpProperty{
-		"optimize_model":         propString("Optional model ID used by the HUD prompt optimizer (empty restores default)"),
-		"optimize_custom_prompt": propString("Custom additional instruction for prompt optimization (<=1500 chars, empty restores default)"),
-		"optimize_shortcut":      propString("Prompt optimizer shortcut (e.g. Alt+KeyP, Mod+Shift+KeyP, default, or none to disable)"),
-		"optimize_workspace":     propBool("Inject lightweight workspace context into prompt optimization"),
-		"optimize_rules":         propBool("Inject workspace rules summary into prompt optimization"),
-		"optimize_history":       propBool("Inject recent conversation summary into prompt optimization"),
-		"prompt_prediction":      propBool("Enable or disable next-prompt prediction (Antigravity App)"),
-		"prediction_model":       propString("Model ID for next-prompt prediction (empty follows optimize_model)"),
-		"show_pool_quota":        propBool("Show or hide the host left-sidebar account pool & quota card"),
-		"pool_sidebar": {Type: "object", Description: "Fine-tune host left-sidebar pool/quota card", Properties: map[string]mcpProperty{
-			"enabled": propBool("Enable sidebar card"), "expanded": propBool("Expand by default"),
-			"show_pool_quota": propBool("Show pool aggregate quota"), "pool_family": propString("auto | both | gemini | claude"),
-			"pool_window": propString("both | 5h | weekly"), "show_pool_members": propBool("Show active/total members"),
-			"show_host_account": propBool("Show signed-in host account"), "show_account_quota": propBool("Show host account 5h/weekly quota"),
+		"optimize_model":         propString("Optimizer model ID"),
+		"optimize_custom_prompt": propString("Custom optimizer instruction (<=1500 chars)"),
+		"optimize_shortcut":      propString("Shortcut (e.g. Alt+KeyP, default, none)"),
+		"optimize_workspace":     propBool("Include workspace context"),
+		"optimize_rules":         propBool("Include rules summary"),
+		"optimize_history":       propBool("Include recent history"),
+		"prompt_prediction":      propBool("Enable next-prompt prediction"),
+		"prediction_model":       propString("Prediction model ID"),
+		"show_pool_quota":        propBool("Show sidebar pool quota card"),
+		"pool_sidebar": {Type: "object", Description: "Sidebar pool card options", Properties: map[string]mcpProperty{
+			"enabled": propBool("Enable"), "expanded": propBool("Expanded"),
+			"show_pool_quota": propBool("Pool quota"), "pool_family": propString("auto|both|gemini|claude"),
+			"pool_window": propString("both|5h|weekly"), "show_pool_members": propBool("Members"),
+			"show_host_account": propBool("Host account"), "show_account_quota": propBool("Account quota"),
 		}},
-		"pet_size":          propInt("Sprite size percent, 75 to 150; 100 is default"),
-		"pet_speed":         propInt("Sprite speed percent, 50 to 200; 100 is default"),
-		"pet_stages":        {Type: "array", Items: &mcpProperty{Type: "integer"}, Description: "Two increasing stage boundaries, for example 30 and 70"},
-		"show_file_actions": propBool("Show or hide HUD file actions"),
-		"show_pet":          propBool("Show or hide the composer sprite"),
-		"reset_pet":         propBool("Restore sprite size, speed, and stages to defaults"),
+		"pet_size":          propInt("75-150 (100 default)"),
+		"pet_speed":         propInt("50-200 (100 default)"),
+		"pet_stages":        {Type: "array", Items: &mcpProperty{Type: "integer"}, Description: "Two boundaries, e.g. [30,70]"},
+		"show_file_actions": propBool("Show file actions"),
+		"show_pet":          propBool("Show sprite"),
+		"reset_pet":         propBool("Reset sprite defaults"),
 	}
 	if withToggle {
-		props["enabled"] = propBool("true to enable Composer HUD, false to disable")
-		props["host"] = propString("Required immediate target: app | ide | vscode | all. Automatic injection is shared across clients.")
+		props["enabled"] = propBool("Enable/disable HUD")
+		props["host"] = propString("app|ide|vscode|all")
 	}
 	return props
 }
 
 func settingsSchema() mcpInputSchema {
-	mode := propString("official_default | inherit | custom")
-	modelID := propString("Model ID for custom mode")
+	mode := propString("official_default|inherit|custom")
+	modelID := propString("Custom model ID")
 	return objectSchema(map[string]mcpProperty{
-		"preset":                                  propString("Quick preset: light (low-memory standby) | saver (inherit subagent/guardian + light) | default (factory defaults)"),
-		"language":                                propString("Studio display language (" + strings.Join(model.StudioLanguages(), ", ") + ")"),
-		"reduce_motion":                           propBool("Reduce UI animations"),
-		"desktop_notifications_enabled":           propBool("Enable or disable desktop notifications"),
-		"auto_check_update":                       propBool("Automatically check for Studio updates"),
-		"auto_download_update":                    propBool("Automatically pre-download updates when available"),
-		"developer_mode":                          propBool("Enable or disable Studio developer mode"),
-		"lightweight_mode":                        propBool("Enable or disable lightweight tray-resident mode"),
-		"graphics_render_mode":                    propString("Graphics rendering mode (restart required): auto | no_partial (Windows only) | software"),
-		"global_show_window_shortcut":             propString("Global shortcut to show/hide Studio window (e.g. CmdOrCtrl+Shift+Space; empty string disables)"),
-		"global_toggle_tray_shortcut":             propString("Global shortcut to toggle the tray panel (e.g. CmdOrCtrl+Shift+T; empty string disables)"),
-		"retry_global_shortcuts":                  propBool("Retry registering configured global shortcuts with the OS"),
-		"session_auto_refresh_seconds":            propInt("Sessions list auto-refresh interval in seconds (0 disables, max 3600)"),
-		"activity_auto_scroll":                    propBool("Auto-scroll activity log view"),
-		"collect_non_chat_logs":                   propBool("Collect non-chat system endpoint activity logs"),
-		"activity_persistence_enabled":            propBool("Persist activity logs to local SQLite DB"),
-		"activity_retention_days":                 propInt("Activity log retention days (1 to 30)"),
-		"community_quota_benchmark_share_enabled": propBool("Anonymously share redacted plan quota benchmark windows"),
-		"host_launch_proxy_env_enabled":           propBool("Forward unauthenticated HTTP proxy env vars when launching desktop hosts"),
-		"custom_pricing_path":                     propString("Absolute path to custom pricing JSON file (empty string restores built-in)"),
-		"tray": {Type: "object", Description: "System tray status bar display settings", Properties: map[string]mcpProperty{
-			"show_only_icon": propBool("Show tray icon only"), "style": propString("compact | labeled"),
-			"show_active_sessions": propBool("Show active sessions count"), "show_avg_duration": propBool("Show average duration"),
-			"show_tps": propBool("Show average TPS"), "show_latest_model": propBool("Show latest model name"),
+		"preset":                                  propString("light|saver|default"),
+		"language":                                propString(strings.Join(model.StudioLanguages(), "|")),
+		"reduce_motion":                           propBool("Reduce motion"),
+		"desktop_notifications_enabled":           propBool("Desktop notifications"),
+		"auto_check_update":                       propBool("Auto check updates"),
+		"auto_download_update":                    propBool("Auto download updates"),
+		"developer_mode":                          propBool("Developer mode"),
+		"lightweight_mode":                        propBool("Lightweight tray mode"),
+		"graphics_render_mode":                    propString("auto|no_partial|software"),
+		"global_show_window_shortcut":             propString("Window shortcut (empty disables)"),
+		"global_toggle_tray_shortcut":             propString("Tray shortcut (empty disables)"),
+		"retry_global_shortcuts":                  propBool("Retry shortcut registration"),
+		"session_auto_refresh_seconds":            propInt("0-3600s"),
+		"activity_auto_scroll":                    propBool("Auto-scroll activity"),
+		"collect_non_chat_logs":                   propBool("Collect non-chat logs"),
+		"activity_persistence_enabled":            propBool("Persist activity logs"),
+		"activity_retention_days":                 propInt("1-30 days"),
+		"community_quota_benchmark_share_enabled": propBool("Share anonymous quota benchmarks"),
+		"host_launch_proxy_env_enabled":           propBool("Forward HTTP proxy env to hosts"),
+		"custom_pricing_path":                     propString("Absolute pricing JSON path"),
+		"tray": {Type: "object", Description: "Tray title options", Properties: map[string]mcpProperty{
+			"show_only_icon": propBool("Icon only"), "style": propString("compact|labeled"),
+			"show_active_sessions": propBool("Sessions"), "show_avg_duration": propBool("Duration"),
+			"show_tps": propBool("TPS"), "show_latest_model": propBool("Latest model"),
 		}},
-		"host_launch_args": {Type: "object", Description: "Set or clear custom desktop host launch args", Properties: map[string]mcpProperty{
-			"host": propString("app | ide | vscode"), "args": propString("Custom CLI launch arguments"), "clear": propBool("Clear custom launch args"),
+		"host_launch_args": {Type: "object", Description: "Host launch args", Properties: map[string]mcpProperty{
+			"host": propString("app|ide|vscode"), "args": propString("CLI flags"), "clear": propBool("Clear"),
 		}, Required: []string{"host"}},
-		"host_launch_excluded_injections": {Type: "object", Description: "Excluded removable auto-injections per desktop host", Properties: map[string]mcpProperty{
-			"host": propString("app | ide | vscode"), "excluded": stringList("Removable IDs: arg:--remote-debugging-port=0, env:HTTP_PROXY, env:HTTPS_PROXY"),
+		"host_launch_excluded_injections": {Type: "object", Description: "Excluded host injections", Properties: map[string]mcpProperty{
+			"host": propString("app|ide|vscode"), "excluded": stringList("Removable injection IDs"),
 		}, Required: []string{"host"}},
-		"sidebar_order":         stringList("Custom sidebar page order (overview is always kept first; optional accountManager)"),
-		"pin_account_manager":   propBool("Pin or unpin Account Manager (Vault & Browsers) in the sidebar"),
-		"title_model":           propString("Title model, empty restores default"),
-		"hud_optimize_model":    propString("Optimizer model, empty restores default"),
-		"subagent":              {Type: "object", Properties: map[string]mcpProperty{"mode": mode, "model_id": modelID, "role": propString("Change only research, coder, auditor, browser, image, self, or type:Name"), "remove": propBool("Remove only the named rule")}},
+		"sidebar_order":       stringList("Sidebar page IDs"),
+		"pin_account_manager": propBool("Pin Account Manager"),
+		"desktop_preferences": {Type: "object", Description: "Desktop UI preferences", Properties: map[string]mcpProperty{
+			"refresh_batch_check_availability":  propBool("Batch refresh availability"),
+			"refresh_single_check_availability": propBool("Single refresh availability"),
+			"activity_list_mode":                propString("cluster|timeline"),
+			"overview_list_mode":                propString("cluster|timeline"),
+			"theme_preview_autoplay":            propBool("Autoplay theme previews"),
+			"card_view": {Type: "object", Description: "Account card view", Properties: map[string]mcpProperty{
+				"density": propString("standard|compact"), "quota_style": propString("ring|bar"),
+				"reset_time": propString("countdown|full|hidden"), "feature_models": propString("summary|all|hidden"),
+				"note_mode": propString("filled|always|hidden"), "show_tier_badge": propBool("Tier"),
+				"show_runtime_row": propBool("Runtime"), "show_custom_tags": propBool("Tags"),
+				"show_proxy": propBool("Proxy"), "show_banked_reset": propBool("Resets"),
+				"show_sync_time": propBool("Sync time"), "show_diagnostics": propBool("Diagnostics"),
+			}},
+		}},
+		"title_model":           propString("AI title model"),
+		"hud_optimize_model":    propString("HUD optimizer model"),
+		"subagent":              {Type: "object", Properties: map[string]mcpProperty{"mode": mode, "model_id": modelID, "role": propString("research|coder|auditor|browser|image|self|type:Name"), "remove": propBool("Remove rule")}},
 		"guardian":              {Type: "object", Properties: map[string]mcpProperty{"mode": mode, "model_id": modelID}},
-		"host_path":             {Type: "object", Properties: map[string]mcpProperty{"host": propString("app, ide, vscode or cli"), "path": propString("Installation path"), "clear": propBool("Explicitly clear path")}, Required: []string{"host"}},
-		"catalog_host":          propString("auto, app, ide, extension or cli"),
-		"catalog_account":       propString("Account ID or email"),
+		"host_path":             {Type: "object", Properties: map[string]mcpProperty{"host": propString("app|ide|vscode|cli"), "path": propString("Install path"), "clear": propBool("Clear")}, Required: []string{"host"}},
+		"catalog_host":          propString("auto|app|ide|extension|cli"),
+		"catalog_account":       propString("Account ID/email"),
 		"clear_catalog_account": propBool("Follow host sign-in"),
 	})
 }

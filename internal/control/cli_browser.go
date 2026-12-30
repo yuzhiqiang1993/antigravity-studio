@@ -12,7 +12,7 @@ import (
 
 func (c *cliContext) cmdBrowser(args []string) int {
 	if len(args) == 0 || isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, "用法: studioctl browser <list|create|update|bind|default|open|close|clear-cache|delete|custom|root|launch-urls> [参数]")
+		fmt.Fprintln(c.stdout, "用法: studioctl browser <list|create|update|bind|default|open|close|clear-cache|delete|custom|root|launch-urls|proxy-candidates> [参数]")
 		return 0
 	}
 	sub := strings.ToLower(strings.TrimSpace(args[0]))
@@ -20,6 +20,8 @@ func (c *cliContext) cmdBrowser(args []string) int {
 	switch sub {
 	case "list":
 		return c.callAndEmit(http.MethodGet, pathBrowser, nil)
+	case "proxy-candidates":
+		return c.cmdBrowserCandidates(rest)
 	case "create":
 		return c.cmdBrowserCreate(rest)
 	case "update":
@@ -43,7 +45,7 @@ func (c *cliContext) cmdBrowser(args []string) int {
 	case "launch-urls":
 		return c.cmdBrowserLaunchURLs(rest)
 	default:
-		return c.emitArgError(fmt.Sprintf("未知 browser 子命令 %q，可选: list|create|update|bind|default|open|close|clear-cache|delete|custom|root|launch-urls", sub))
+		return c.emitArgError(fmt.Sprintf("未知 browser 子命令 %q，可选: list|create|update|bind|default|open|close|clear-cache|delete|custom|root|launch-urls|proxy-candidates", sub))
 	}
 }
 
@@ -285,16 +287,32 @@ func (c *cliContext) cmdBrowserClose(args []string) int {
 	fs := flag.NewFlagSet("browser close", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	all := fs.Bool("all", false, "")
-	if err := fs.Parse(args); err != nil {
-		return c.emitArgError("用法: studioctl browser close [<profile_id> | --all]")
+	includeSystem := fs.Bool("include-system", false, "")
+	mode := fs.String("mode", "", "")
+	browserID := fs.String("browser", "", "")
+	profileDir := fs.String("profile-dir", "", "")
+	confirm := fs.Bool("confirm", false, "")
+	pos, err := parseInterspersedFlags(fs, args)
+	if err != nil {
+		return c.emitArgError("用法: studioctl browser close [<profile_id> | --mode system_profile|custom_browser --browser ID [--profile-dir DIR] --confirm | --all [--include-system --confirm]]")
 	}
 	if *all {
-		return postAndEmit(c, pathBrowserProfileClose, browserProfileCloseRequest{All: true})
+		return postAndEmit(c, pathBrowserProfileClose, browserProfileCloseRequest{All: true, IncludeSystem: *includeSystem, Confirm: *confirm})
 	}
-	if fs.NArg() == 0 {
-		return c.emitArgError("请指定 <profile_id> 或 --all")
+	if strings.TrimSpace(*mode) != "" || strings.TrimSpace(*browserID) != "" {
+		m := strings.TrimSpace(*mode)
+		if m == "" {
+			m = model.BrowserTargetSystemProfile
+		}
+		return postAndEmit(c, pathBrowserProfileClose, browserProfileCloseRequest{
+			Target:  &model.BrowserLaunchTarget{Mode: m, BrowserID: strings.TrimSpace(*browserID), ProfileDirectory: strings.TrimSpace(*profileDir)},
+			Confirm: *confirm,
+		})
 	}
-	return postAndEmit(c, pathBrowserProfileClose, browserProfileCloseRequest{ProfileID: strings.TrimSpace(fs.Arg(0))})
+	if len(pos) == 0 {
+		return c.emitArgError("请指定 <profile_id>、--mode/--browser 或 --all")
+	}
+	return postAndEmit(c, pathBrowserProfileClose, browserProfileCloseRequest{ProfileID: strings.TrimSpace(pos[0])})
 }
 
 func (c *cliContext) cmdBrowserDelete(args []string) int {

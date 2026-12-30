@@ -41,6 +41,7 @@ type settingsSummary struct {
 	GlobalShortcuts                     *model.GlobalShortcutsStatus    `json:"global_shortcuts,omitempty"`
 	SidebarOrder                        []string                        `json:"sidebar_order,omitempty"`
 	PasswordBookPinned                  bool                            `json:"password_book_pinned,omitempty"`
+	DesktopPreferences                  *desktopPreferencesSummary      `json:"desktop_preferences,omitempty"`
 	TitleModel                          string                          `json:"title_model"`
 	HUDModel                            string                          `json:"hud_optimize_model"`
 	HUDPredictionEnabled                bool                            `json:"hud_prediction_enabled"`
@@ -111,6 +112,7 @@ func summarizeSettings(c model.AppConfig, dataDir string, shortcuts *model.Globa
 		if prefs, err := store.LoadDesktopPreferences(dataDir); err == nil {
 			st.SidebarOrder = effectiveControlSidebarOrder(prefs)
 			st.PasswordBookPinned = slices.Contains(st.SidebarOrder, "accountManager")
+			st.DesktopPreferences = summarizeDesktopPreferences(prefs)
 		}
 	}
 	return st
@@ -190,4 +192,151 @@ func (s *Server) applySidebarPreferences(order *[]string, pinAccountManager *boo
 		p.SidebarOrder = next
 		p.PasswordBookPinned = slices.Contains(next, "accountManager")
 	})
+}
+
+type desktopPreferencesSummary struct {
+	CardView                       store.AccountCardViewConfig `json:"card_view"`
+	RefreshBatchCheckAvailability  bool                        `json:"refresh_batch_check_availability"`
+	RefreshSingleCheckAvailability bool                        `json:"refresh_single_check_availability"`
+	ActivityListMode               string                      `json:"activity_list_mode"`
+	OverviewListMode               string                      `json:"overview_list_mode"`
+	ThemePreviewAutoplay           bool                        `json:"theme_preview_autoplay"`
+}
+
+type accountCardViewPatch struct {
+	Density         *string `json:"density,omitempty"`
+	QuotaStyle      *string `json:"quota_style,omitempty"`
+	ResetTime       *string `json:"reset_time,omitempty"`
+	FeatureModels   *string `json:"feature_models,omitempty"`
+	NoteMode        *string `json:"note_mode,omitempty"`
+	ShowTierBadge   *bool   `json:"show_tier_badge,omitempty"`
+	ShowRuntimeRow  *bool   `json:"show_runtime_row,omitempty"`
+	ShowCustomTags  *bool   `json:"show_custom_tags,omitempty"`
+	ShowProxy       *bool   `json:"show_proxy,omitempty"`
+	ShowBankedReset *bool   `json:"show_banked_reset,omitempty"`
+	ShowSyncTime    *bool   `json:"show_sync_time,omitempty"`
+	ShowDiagnostics *bool   `json:"show_diagnostics,omitempty"`
+}
+
+type desktopPreferencesPatch struct {
+	CardView                       *accountCardViewPatch `json:"card_view,omitempty"`
+	RefreshBatchCheckAvailability  *bool                 `json:"refresh_batch_check_availability,omitempty"`
+	RefreshSingleCheckAvailability *bool                 `json:"refresh_single_check_availability,omitempty"`
+	ActivityListMode               *string               `json:"activity_list_mode,omitempty"`
+	OverviewListMode               *string               `json:"overview_list_mode,omitempty"`
+	ThemePreviewAutoplay           *bool                 `json:"theme_preview_autoplay,omitempty"`
+}
+
+func summarizeDesktopPreferences(prefs store.DesktopPreferences) *desktopPreferencesSummary {
+	return &desktopPreferencesSummary{
+		CardView:                       prefs.CardViewConfig,
+		RefreshBatchCheckAvailability:  prefs.RefreshBatchCheckAvailability,
+		RefreshSingleCheckAvailability: prefs.RefreshSingleCheckAvailability,
+		ActivityListMode:               prefs.ActivityListMode,
+		OverviewListMode:               prefs.OverviewListMode,
+		ThemePreviewAutoplay:           prefs.ThemePreviewAutoplay,
+	}
+}
+
+func validateDesktopPreferencesPatch(in desktopPreferencesPatch) error {
+	checkEnum := func(val *string, field string, allowed ...string) error {
+		if val == nil {
+			return nil
+		}
+		v := strings.ToLower(strings.TrimSpace(*val))
+		if !slices.Contains(allowed, v) {
+			return fmt.Errorf("%s 仅支持 %s", field, strings.Join(allowed, "、"))
+		}
+		return nil
+	}
+	for _, err := range []error{
+		checkEnum(in.ActivityListMode, "activity_list_mode", "cluster", "timeline"),
+		checkEnum(in.OverviewListMode, "overview_list_mode", "cluster", "timeline"),
+	} {
+		if err != nil {
+			return err
+		}
+	}
+	if c := in.CardView; c != nil {
+		for _, err := range []error{
+			checkEnum(c.Density, "card_view.density", "standard", "compact"),
+			checkEnum(c.QuotaStyle, "card_view.quota_style", "ring", "bar"),
+			checkEnum(c.ResetTime, "card_view.reset_time", "countdown", "full", "hidden"),
+			checkEnum(c.FeatureModels, "card_view.feature_models", "summary", "all", "hidden"),
+			checkEnum(c.NoteMode, "card_view.note_mode", "filled", "always", "hidden"),
+		} {
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Server) applyDesktopPreferences(in desktopPreferencesPatch) error {
+	if strings.TrimSpace(s.dataDir) == "" {
+		return fmt.Errorf("未找到桌面偏好存储目录")
+	}
+	if err := validateDesktopPreferencesPatch(in); err != nil {
+		return err
+	}
+	return store.UpdateDesktopPreferences(s.dataDir, func(p *store.DesktopPreferences) {
+		if in.RefreshBatchCheckAvailability != nil {
+			p.RefreshBatchCheckAvailability = *in.RefreshBatchCheckAvailability
+		}
+		if in.RefreshSingleCheckAvailability != nil {
+			p.RefreshSingleCheckAvailability = *in.RefreshSingleCheckAvailability
+		}
+		if in.ActivityListMode != nil {
+			p.ActivityListMode = strings.ToLower(strings.TrimSpace(*in.ActivityListMode))
+		}
+		if in.OverviewListMode != nil {
+			p.OverviewListMode = strings.ToLower(strings.TrimSpace(*in.OverviewListMode))
+		}
+		if in.ThemePreviewAutoplay != nil {
+			p.ThemePreviewAutoplay = *in.ThemePreviewAutoplay
+		}
+		if c := in.CardView; c != nil {
+			applyCardViewPatch(&p.CardViewConfig, *c)
+		}
+	})
+}
+
+func applyCardViewPatch(dst *store.AccountCardViewConfig, c accountCardViewPatch) {
+	if c.Density != nil {
+		dst.Density = strings.ToLower(strings.TrimSpace(*c.Density))
+	}
+	if c.QuotaStyle != nil {
+		dst.QuotaStyle = strings.ToLower(strings.TrimSpace(*c.QuotaStyle))
+	}
+	if c.ResetTime != nil {
+		dst.ResetTime = strings.ToLower(strings.TrimSpace(*c.ResetTime))
+	}
+	if c.FeatureModels != nil {
+		dst.FeatureModels = strings.ToLower(strings.TrimSpace(*c.FeatureModels))
+	}
+	if c.NoteMode != nil {
+		dst.NoteMode = strings.ToLower(strings.TrimSpace(*c.NoteMode))
+	}
+	if c.ShowTierBadge != nil {
+		dst.ShowTierBadge = *c.ShowTierBadge
+	}
+	if c.ShowRuntimeRow != nil {
+		dst.ShowRuntimeRow = *c.ShowRuntimeRow
+	}
+	if c.ShowCustomTags != nil {
+		dst.ShowCustomTags = *c.ShowCustomTags
+	}
+	if c.ShowProxy != nil {
+		dst.ShowProxy = *c.ShowProxy
+	}
+	if c.ShowBankedReset != nil {
+		dst.ShowBankedReset = *c.ShowBankedReset
+	}
+	if c.ShowSyncTime != nil {
+		dst.ShowSyncTime = *c.ShowSyncTime
+	}
+	if c.ShowDiagnostics != nil {
+		dst.ShowDiagnostics = *c.ShowDiagnostics
+	}
 }

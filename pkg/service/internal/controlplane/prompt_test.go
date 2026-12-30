@@ -26,3 +26,26 @@ func TestBrowserPromptAcrossLanguages(t *testing.T) {
 		}
 	}
 }
+
+func TestCandidateGuideAndSkill(t *testing.T) {
+	for _, lang := range model.StudioLanguages() {
+		p := PromptTemplateByID("studioctl", lang, "proxy_candidates")
+		if p.ID != "proxy_candidates" || msgCandidateTitle[lang] == "" || msgCandidatePrompt[lang] == "" || !strings.Contains(p.Prompt, "studioctl status --json") {
+			t.Fatalf("missing candidate guide: %s", lang)
+		}
+		for _, action := range []string{"list", "add", "update", "delete"} {
+			tool := "studio_browser_proxy_candidates_list"
+			if action != "list" {
+				tool = "studio_browser_proxy_candidates_manage"
+			}
+			for _, name := range []string{"studioctl browser proxy-candidates " + action, tool} {
+				if !strings.Contains(p.Prompt, name) || !strings.Contains(string(embeddedControlSkillMD), name) {
+					t.Fatalf("missing %s in guide or skill (%s)", name, lang)
+				}
+			}
+		}
+		if !strings.Contains(BrowserPrompt("custom-cli", lang).Prompt, "custom-cli browser proxy-candidates list") {
+			t.Fatalf("browser setup does not reference candidates for %s", lang)
+		}
+	}
+}

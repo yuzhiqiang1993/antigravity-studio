@@ -66,6 +66,7 @@ func (c *cliContext) cmdBYOKAdd(args []string) int {
 	apiKeyEnv := fs.String("api-key-env", "", "从指定环境变量名读取 API Key")
 	apiKeyStdin := fs.Bool("api-key-stdin", false, "从标准输入读取 API Key")
 	credFile := fs.String("credentials-file", "", "Vertex AI 服务账号 JSON 文件路径")
+	clearCredFile := fs.Bool("clear-credentials-file", false, "清除已保存的 Vertex AI 服务账号凭据文件路径")
 	gcpProject := fs.String("gcp-project", "", "Vertex AI GCP Project ID")
 	gcpLocation := fs.String("gcp-location", "", "Vertex AI Location（如 global / us-central1）")
 	modelsCSV := fs.String("models", "", "逗号分隔的模型 ID 列表（例如 deepseek-chat,deepseek-reasoner）")
@@ -91,21 +92,22 @@ func (c *cliContext) cmdBYOKAdd(args []string) int {
 	}
 
 	req := model.ControlBYOKUpsertRequest{
-		ProviderID:      strings.TrimSpace(*providerID),
-		PresetID:        strings.TrimSpace(*preset),
-		Name:            strings.TrimSpace(*name),
-		Protocol:        strings.TrimSpace(*protocol),
-		BaseURL:         strings.TrimSpace(*baseURL),
-		APIKey:          resolvedKey,
-		CredentialsFile: strings.TrimSpace(*credFile),
-		GCPProjectID:    strings.TrimSpace(*gcpProject),
-		GCPLocation:     strings.TrimSpace(*gcpLocation),
-		Models:          modelInputs,
-		AutoFetch:       *autoFetch,
-		AutoFetchLimit:  *limit,
-		ModelFilter:     strings.TrimSpace(*filter),
-		ReplaceModels:   *replaceModels,
-		TestConnection:  *runTest,
+		ProviderID:           strings.TrimSpace(*providerID),
+		PresetID:             strings.TrimSpace(*preset),
+		Name:                 strings.TrimSpace(*name),
+		Protocol:             strings.TrimSpace(*protocol),
+		BaseURL:              strings.TrimSpace(*baseURL),
+		APIKey:               resolvedKey,
+		CredentialsFile:      strings.TrimSpace(*credFile),
+		ClearCredentialsFile: *clearCredFile,
+		GCPProjectID:         strings.TrimSpace(*gcpProject),
+		GCPLocation:          strings.TrimSpace(*gcpLocation),
+		Models:               modelInputs,
+		AutoFetch:            *autoFetch,
+		AutoFetchLimit:       *limit,
+		ModelFilter:          strings.TrimSpace(*filter),
+		ReplaceModels:        *replaceModels,
+		TestConnection:       *runTest,
 	}
 	if *enable && *disable {
 		return c.emitArgError("--enable 与 --disable 不能同时指定")
@@ -164,6 +166,7 @@ func resolveCLIAPIKey(direct, envName string, fromStdin bool, stdin io.Reader) (
 func (c *cliContext) cmdBYOKTest(args []string) int {
 	target, flags := splitLeadingPositional(args)
 	fs := newQuietFlagSet("byok test")
+	variantID := fs.String("variant", "", "可选：指定已保存的推理路由变体 variant_id")
 	stream := fs.Bool("stream", false, "使用流式连接执行两轮工具调用探测")
 	checkTools := fs.Bool("tools", false, "执行两轮工具调用探测")
 	checkFast := fs.Bool("fast", false, "核验 Fast 加速档")
@@ -175,10 +178,10 @@ func (c *cliContext) cmdBYOKTest(args []string) int {
 		target = fs.Arg(0)
 	}
 	if target == "" {
-		return c.emitArgError("用法: studioctl byok test <provider_id|binding_id|model_id> [--tools] [--stream] [--fast] [--all]")
+		return c.emitArgError("用法: studioctl byok test <provider_id|binding_id|model_id> [--variant ID] [--tools] [--stream] [--fast] [--all]")
 	}
 	return postAndEmit(c, pathBYOKTest, testModelRequest{
-		Target: target, CheckTools: *checkTools || *stream, ToolProbeStream: *stream, CheckFast: *checkFast, All: *all,
+		Target: target, VariantID: strings.TrimSpace(*variantID), CheckTools: *checkTools || *stream, ToolProbeStream: *stream, CheckFast: *checkFast, All: *all,
 	})
 }
 

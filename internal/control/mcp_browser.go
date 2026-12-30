@@ -5,25 +5,25 @@ import "github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 func browserProfileSchemaProperties(forCreate bool) map[string]mcpProperty {
 	props := map[string]mcpProperty{
 		"name":                 propString("Display name"),
-		"browser_id":           propString("Browser ID from studio_browser_list (e.g. chrome, edge, brave)"),
+		"browser_id":           propString("Browser ID from studio_browser_list"),
 		"proxy_mode":           propString("account | custom | global | system"),
-		"custom_proxy":         {Type: "object", Description: "Custom proxy {protocol, host, port}"},
-		"region":               propString("Region preset (US, US-WEST, JP, SG, GB, DE, FR, NL, KR, TW, HK, CA, AU, IN, BR)"),
+		"custom_proxy":         {Type: "object", Description: "{protocol,host,port}"},
+		"region":               propString("US/US-WEST/JP/SG/GB/DE/FR/NL/KR/TW/HK/CA/AU/IN/BR"),
 		"timezone_mode":        propString("auto | system | custom"),
 		"timezone":             propString("IANA timezone when timezone_mode=custom"),
 		"language":             propString("Language tag, e.g. en-US"),
 		"fingerprint_mode":     propString("isolated | off"),
 		"fingerprint_seed":     propString("Fingerprint seed (blank auto-derives)"),
-		"fingerprint_override": {Type: "object", Description: "{hardware_concurrency, device_memory, webgl_vendor, webgl_renderer (e.g. 'Apple M4'/'RTX 4070'), window_width, window_height}"},
+		"fingerprint_override": {Type: "object", Description: "{hardware_concurrency,device_memory,webgl_vendor,webgl_renderer,window_width,window_height}"},
 		"extra_args":           propString("Extra CLI flags"),
 		"note":                 propString("Note"),
-		"bind_account":         propString("Account ID or email to bind (empty unbinds on update)"),
+		"bind_account":         propString("Account ID/email. Blank unbinds on update."),
 	}
 	if forCreate {
 		props["directory_path"] = propString("Existing profile dir to mount without copying")
 	} else {
-		props["id"] = propString("Managed profile ID or bound account email/ID")
-		props["reset_fingerprint_override"] = propBool("Reset fingerprint_override & seed to auto")
+		props["id"] = propString("Profile ID or bound account ID/email")
+		props["reset_fingerprint_override"] = propBool("Reset overrides and seed")
 		props["update_binding"] = propBool("Update or clear bound account")
 	}
 	return props
@@ -32,9 +32,9 @@ func browserProfileSchemaProperties(forCreate bool) map[string]mcpProperty {
 func browserTargetSchemaProperties(withTarget bool) map[string]mcpProperty {
 	props := map[string]mcpProperty{
 		"mode":              propString("system_default | managed_profile | system_profile | custom_browser"),
-		"profile_id":        propString("Managed profile ID when mode=managed_profile"),
-		"browser_id":        propString("Browser ID when mode=system_profile or custom_browser"),
-		"profile_directory": propString("Optional profile directory name (e.g. Default, Profile 2) or empty for browser default"),
+		"profile_id":        propString("For managed_profile"),
+		"browser_id":        propString("For system_profile or custom_browser"),
+		"profile_directory": propString("Directory (e.g. Profile 2), blank for default"),
 	}
 	if withTarget {
 		props["target"] = propString("Studio account ID or email")
@@ -46,21 +46,37 @@ func mcpBrowserToolDefinitions() []mcpToolSpec {
 	defs := []mcpToolSpec{
 		{
 			Name:        "studio_browser_list",
-			Description: "List browsers, scanned profiles, Studio managed/mounted profiles (effective proxy/timezone/fingerprint/email/running), account bindings, launch_urls, storage root, and local proxy hints.",
+			Description: "List browsers, profiles, effective proxy and fingerprint, bindings, launch URLs, root and local_proxy_hints.",
 			InputSchema: objectSchema(map[string]mcpProperty{}),
 			Annotations: map[string]bool{"readOnlyHint": true, "idempotentHint": true},
 		},
 		{
 			Name:        "studio_browser_profile_create",
-			Description: "Create an isolated browser profile or mount an existing local user-data-dir (zero copy). Supports proxy modes, deterministic fingerprint isolation, timezone/region alignment, language, extra flags, and immediate account binding.",
+			Description: "Create an isolated profile or mount an existing directory without copying it.",
 			InputSchema: objectSchema(browserProfileSchemaProperties(true), "name", "browser_id"),
 		},
 		{
 			Name:        "studio_browser_profile_update",
-			Description: "Update a managed/mounted browser profile by profile_id or bound account email/ID. Unspecified fields stay unchanged; fingerprint_override patches fields and accepts GPU presets like 'Apple M4' or 'RTX 4070'.",
+			Description: "Patch only supplied fields of a managed or mounted profile. GPU presets include Apple M4 and RTX 4070.",
 			InputSchema: objectSchema(browserProfileSchemaProperties(false), "id"),
 		},
 	}
+	defs = append(defs, mcpToolSpec{
+		Name:        "studio_browser_proxy_candidates_list",
+		Description: "List saved local browser proxy alternatives per account.",
+		InputSchema: objectSchema(candidateProperties(), "accounts"),
+		Annotations: map[string]bool{"readOnlyHint": true, "idempotentHint": true},
+	})
+	props := candidateProperties()
+	props["action"] = propString("add (deduplicated), update or delete")
+	props["proxies"] = stringList("Local ports (HTTP 127.0.0.1) or loopback HTTP/SOCKS5 URLs without credentials. Max 64 per account.")
+	props["from"] = propString("Update: replace this exact address with one proxy")
+	props["confirm"] = propBool("User confirmation required for update/delete")
+	defs = append(defs, mcpToolSpec{
+		Name:        "studio_browser_proxy_candidates_manage",
+		Description: "Change saved alternatives atomically for all targets. Active proxies stay unchanged.",
+		InputSchema: objectSchema(props, "accounts", "action", "proxies"),
+	})
 	defs = append(defs, mcpBrowserActionToolDefinitions()...)
 	return append(defs, mcpBrowserAdminToolDefinitions()...)
 }
@@ -69,37 +85,40 @@ func mcpBrowserActionToolDefinitions() []mcpToolSpec {
 	return []mcpToolSpec{
 		{
 			Name:        "studio_browser_bind",
-			Description: "Bind a Studio account to a managed profile, scanned system profile, custom browser, or unbind back to global default (mode=system_default).",
+			Description: "Bind an account to a browser profile. system_default unbinds.",
 			InputSchema: objectSchema(browserTargetSchemaProperties(true), "target", "mode"),
 		},
 		{
 			Name:        "studio_browser_default_set",
-			Description: "Set the global default external browser/profile target (use mode=system_default to restore OS default browser).",
+			Description: "Set default browser/profile. system_default restores OS default.",
 			InputSchema: objectSchema(browserTargetSchemaProperties(false), "mode"),
 		},
 		{
 			Name:        "studio_browser_open",
-			Description: "Open one or more http/https URLs in the same browser window using an account's bound browser profile or explicit override. Omit url/urls to open the configured default launch_urls (defaults to " + model.DefaultBrowserLaunchURL + "). Passes supported proxy settings to the browser without testing connectivity first.",
+			Description: "Open tabs in one profile without a proxy preflight. Omit URLs to use configured launch URLs.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"url":             propString("Optional single http/https URL to open"),
-				"urls":            {Type: "array", Items: &mcpProperty{Type: "string"}, Description: "Optional ordered list of http/https URLs to open together as tabs in one launch (max 8); omit both url and urls to use configured launch_urls"},
+				"url":             propString("Single HTTP(S) URL"),
+				"urls":            {Type: "array", Items: &mcpProperty{Type: "string"}, Description: "Up to 8 HTTP(S) URLs in tab order"},
 				"target":          propString("Optional Studio account ID or email"),
-				"override_target": {Type: "object", Description: "Optional explicit BrowserLaunchTarget override"},
+				"override_target": {Type: "object", Description: "BrowserLaunchTarget"},
 			}),
 		},
 		{
 			Name:        "studio_browser_close",
-			Description: "Gracefully close a running managed browser profile window by profile_id OR bound account email/ID, or close all running managed windows when all=true.",
+			Description: "Gracefully close one managed profile, an explicit browser target (system/custom requires confirm=true), or all profiles (include_system=true requires confirm=true).",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"profile_id": propString("Managed profile ID OR bound Studio account email/ID"),
-				"all":        propBool("Close all running managed browser windows"),
+				"profile_id":     propString("Managed profile ID or bound account ID/email"),
+				"target":         {Type: "object", Description: "Optional BrowserLaunchTarget {mode, profile_id, browser_id, profile_directory}"},
+				"all":            propBool("Close all running managed profiles (or all browser sessions when include_system=true)"),
+				"include_system": propBool("When all=true, also close system/custom browser sessions (requires confirm=true)"),
+				"confirm":        propBool("Required true when closing system/custom browsers or include_system=true"),
 			}),
 		},
 		{
 			Name:        "studio_browser_profile_clear_cache",
-			Description: "Clear disk caches for a managed browser profile (accepts profile_id OR bound account email/ID) while keeping Cookies and sign-in sessions intact.",
+			Description: "Clear profile disk caches, preserving cookies and sign-ins.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"profile_id": propString("Managed profile ID OR bound Studio account email/ID"),
+				"profile_id": propString("Profile ID or bound account ID/email"),
 			}, "profile_id"),
 		},
 	}
@@ -109,16 +128,16 @@ func mcpBrowserAdminToolDefinitions() []mcpToolSpec {
 	return []mcpToolSpec{
 		{
 			Name:        "studio_browser_profile_delete",
-			Description: "Delete a managed profile (or remove an external directory mount reference without deleting disk files). Accepts profile_id OR bound account email/ID. Requires confirm=true after user confirmation.",
+			Description: "Delete managed profile or detach external directory without deleting its files. Confirm first.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"profile_id": propString("Managed profile ID OR bound Studio account email/ID"),
+				"profile_id": propString("Profile ID or bound account ID/email"),
 				"confirm":    propBool("Required true after explicit user confirmation"),
 			}, "profile_id", "confirm"),
 			Annotations: map[string]bool{"destructiveHint": true},
 		},
 		{
 			Name:        "studio_browser_custom_add",
-			Description: "Register a custom or portable browser executable path when it is not auto-detected by studio_browser_list.",
+			Description: "Register an undetected browser executable.",
 			InputSchema: objectSchema(map[string]mcpProperty{
 				"name":            propString("Display name (e.g. Portable Chromium)"),
 				"engine":          propString("chromium (default) | gecko | generic"),
@@ -128,14 +147,14 @@ func mcpBrowserAdminToolDefinitions() []mcpToolSpec {
 		},
 		{
 			Name:        "studio_browser_custom_remove",
-			Description: "Remove a previously registered custom browser entry by browser_id.",
+			Description: "Unregister a custom browser.",
 			InputSchema: objectSchema(map[string]mcpProperty{
 				"browser_id": propString("Custom browser ID from studio_browser_list"),
 			}, "browser_id"),
 		},
 		{
 			Name:        "studio_browser_root_set",
-			Description: "Change or reset Studio's managed browser profiles storage directory.",
+			Description: "Set/reset the managed profiles directory.",
 			InputSchema: objectSchema(map[string]mcpProperty{
 				"dir":   propString("Absolute directory path"),
 				"reset": propBool("Set true to restore OS standard default directory"),
@@ -143,11 +162,18 @@ func mcpBrowserAdminToolDefinitions() []mcpToolSpec {
 		},
 		{
 			Name:        "studio_browser_launch_urls_set",
-			Description: "Configure or reset the default http/https URLs opened when launching a browser profile (defaults to " + model.DefaultBrowserLaunchURL + ").",
+			Description: "Set/reset default profile launch URLs.",
 			InputSchema: objectSchema(map[string]mcpProperty{
-				"urls":  {Type: "array", Items: &mcpProperty{Type: "string"}, Description: "Ordered list of http/https URLs to open on launch (max 8)"},
+				"urls":  {Type: "array", Items: &mcpProperty{Type: "string"}, Description: "Up to 8 HTTP(S) URLs in tab order"},
 				"reset": propBool("Set true to restore default " + model.DefaultBrowserLaunchURL),
 			}),
 		},
+	}
+}
+
+func candidateProperties() map[string]mcpProperty {
+	return map[string]mcpProperty{
+		"accounts":          stringList("Studio account IDs, emails, or standalone vault entry IDs"),
+		"book_password_env": propString("STUDIO_SYNC_ variable name only"),
 	}
 }

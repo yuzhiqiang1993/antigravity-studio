@@ -74,6 +74,24 @@ Studio 把**本机密码本**和**独立浏览器配置**合并放进了「账�
 
 点一下复制提示词发给已接通 Studio 的 AI 助手，它会先检查电脑里装了哪些浏览器、已有 Profile 和代理端口，给你一份绑定与代理方案，等你点头再执行，不会擅自改你的全局代理。
 
+### 用 CLI 或 MCP 管理备选代理
+
+在「AI 助手与指南」选择「管理浏览器备选代理」，也可直接使用下面的独立示例。先替换账号 ID 和端口，修改或删除前核对原地址。
+
+```bash
+studioctl browser proxy-candidates list --account ACCOUNT_A --account ACCOUNT_B --json
+studioctl browser proxy-candidates add --account ACCOUNT_A --account ACCOUNT_B --proxy 7900 --proxy 7898 --json
+studioctl browser proxy-candidates update --account ACCOUNT_A --from 7900 --proxy socks5://127.0.0.1:7897 --confirm --json
+studioctl browser proxy-candidates delete --account ACCOUNT_B --proxy 7898 --confirm --json
+```
+
+MCP 查询用 `studio_browser_proxy_candidates_list` 和 `accounts` 数组。写入用 `studio_browser_proxy_candidates_manage`，例如 `{"action":"add","accounts":["ACCOUNT_A","ACCOUNT_B"],"proxies":["7900","7898"]}`。修改用 `action=update`、`from` 和一个新地址，删除用 `action=delete` 和待删除的地址列表。两者均需 `confirm=true`。
+
+- 用 Studio 账号 ID 或邮箱指定目标。同一批地址应用到每个指定账号。追加去重，修改保留顺序。目标不匹配、替换后重复或超过每号 64 条上限时整批不写。
+- 数字端口默认使用 HTTP 和 127.0.0.1。仅支持无账密的本机 HTTP 或 SOCKS5 地址。其他地址保留原值，只计入 `other_count`。首次追加可以创建仅含备选的记录，删除最后一条时只移除没有其他资料的空记录。
+- 写入结果的 `changed` 表示该账号是否发生变化。再次查询 `candidates` 核对结果。当前浏览器、账号代理和网关都不会切换。若密码本已打开，请重新进入查看。
+- 默认使用系统钥匙串。设有查看密码时，用 `--book-password-env` 或 MCP 的 `book_password_env`，只传调用进程中已设置的 `STUDIO_SYNC_` 环境变量名。
+
 ## 换电脑也不用重配
 
 在「备份同步」里勾选「账号密码本」和「浏览器配置（全量）」，就可以跟着加密同步一起带到新电脑：

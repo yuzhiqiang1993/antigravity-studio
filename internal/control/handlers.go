@@ -63,7 +63,13 @@ func (s *Server) handleAccountLoginStart(w http.ResponseWriter, r *http.Request)
 	if req.OpenBrowser != nil {
 		openBrowser = *req.OpenBrowser
 	}
-	status, err := service.StartControlOAuth(s.studioService, openBrowser, req.WaitSeconds)
+	status, err := service.StartControlOAuthWithOptions(s.studioService, service.ControlOAuthStartInput{
+		Target:          req.Target,
+		OpenBrowser:     openBrowser,
+		WaitSeconds:     req.WaitSeconds,
+		BrowserTarget:   req.BrowserTarget,
+		AutoBindBrowser: req.AutoBindBrowser,
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "OAUTH_START_FAILED", err.Error())
 		return

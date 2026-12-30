@@ -338,37 +338,7 @@ func (s *Server) handleBrowserProfileDelete(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleBrowserProfileClose(w http.ResponseWriter, r *http.Request) {
-	var req browserProfileCloseRequest
-	if err := decodeJSONBody(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "无效的关闭参数")
-		return
-	}
-	if req.All {
-		closed, err := s.studioService.CloseAllManagedBrowserProfiles()
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "BROWSER_CLOSE_FAILED", err.Error())
-			return
-		}
-		service.EmitExternalControlAction(s.studioService, "browser_profile_close", fmt.Sprintf("外部 AI 已关闭全部 %d 个浏览器实例", closed), "")
-		writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(browserCloseResponse{ClosedCount: closed})})
-		return
-	}
-	if strings.TrimSpace(req.ProfileID) == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请提供 profile_id（或已绑定账号邮箱/ID），或设置 all=true")
-		return
-	}
-	snap := s.studioService.ListBrowserEnvironment()
-	target, ok := s.resolveManagedProfileTarget(snap, strings.TrimSpace(req.ProfileID))
-	if !ok {
-		writeError(w, http.StatusNotFound, "PROFILE_NOT_FOUND", fmt.Sprintf("未找到托管环境 %q", req.ProfileID))
-		return
-	}
-	if err := s.studioService.CloseManagedBrowserProfile(target.ID); err != nil {
-		writeError(w, http.StatusBadRequest, "BROWSER_CLOSE_FAILED", err.Error())
-		return
-	}
-	service.EmitExternalControlAction(s.studioService, "browser_profile_close", fmt.Sprintf("外部 AI 已关闭浏览器环境 %s", target.Name), target.ID)
-	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(browserCloseResponse{ProfileID: target.ID, ClosedCount: 1})})
+	s.closeBrowserProfile(w, r)
 }
 
 func (s *Server) handleBrowserProfileClearCache(w http.ResponseWriter, r *http.Request) {

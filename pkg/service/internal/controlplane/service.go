@@ -11,13 +11,19 @@ import (
 
 // API 是 CLI 和 MCP 操作需要的桌面能力。调用方复用同一套授权与持久化流程。
 type API interface {
+	ApplyClaudeScreeningResults() (int, error)
 	CancelOAuthFlow()
+	CheckAccountAvailability(accountID string) (*model.AccountAvailabilityCheckResult, error)
+	ClaimAccountBankedQuotaReset(accountID string, resetID string) (*model.AccountQuotaSnapshot, error)
 	DiagnoseNetwork() model.NetworkDiagnosis
 	FetchProviderModels(provider model.Provider) model.ProviderModelCatalogResult
 	GetAccountPoolCooldownScopes() map[string][]string
+	GetAccountWakeProgress() model.AccountWakeProgress
 	GetAccounts() []model.AccountInfo
 	GetActivityLogs(query *model.ActivityQuery) (*model.ActivityPage, error)
 	GetAppInfo() model.AppInfo
+	GetAvailableClaudeModels() []auth.ClaudeModelOption
+	GetClaudeScreeningProgress() auth.ClaudeScreeningProgress
 	GetComposerConfig() (model.ComposerHUDConfig, error)
 	GetConfig() model.AppConfig
 	GetGlobalShortcutsStatus() model.GlobalShortcutsStatus
@@ -29,18 +35,32 @@ type API interface {
 	GetUpstreamHealth() model.UpstreamHealthStatus
 	InspectGoogleCredentialsFile(path string) (*model.GoogleCredentialsFileInfo, error)
 	ListThemes() model.ThemeCatalogSnapshot
+	PrepareClaudeScreening(defaultRounds, modelCount int) auth.ClaudeScreeningProgress
 	ProbeCurrentNetwork() model.CurrentNetworkStatus
+	QuickWakeAccount(accountID string, targets []model.AccountWakeTarget, prompt string) (*model.AccountWakeItemState, error)
 	RefreshHosts() []model.HostDetailedStatus
 	RetryGlobalShortcuts() model.GlobalShortcutsStatus
+	RevokeAccountRefreshToken(accountID string) (*model.RevokeRefreshTokenResult, error)
 	SaveProviderWithBindings(provider model.ProviderConfig, bindings []model.ProviderModelBinding) error
 	SaveSingleProviderModel(binding model.ProviderModelBinding) error
 	SetAccountDisabled(id string, disabled bool) error
+	SetAllClaudeScreeningSelected(selected bool)
 	SetRelayConfig(config model.AccountPoolRelayConfig, expectedRevision int64) error
+	StartAccountReauthorizationWithOptions(accountID string, opts model.StartOAuthBrowserOptions) (*auth.OAuthURLResponse, error)
+	StartAccountWake(req model.AccountWakeRequest) error
+	StartClaudeScreening(modelIDs []string, rounds, concurrency int) error
 	StartGoogleOAuth(openBrowser bool) (*auth.OAuthURLResponse, error)
+	StartGoogleOAuthWithOptions(opts model.StartOAuthBrowserOptions) (*auth.OAuthURLResponse, error)
+	StopAccountWake() model.AccountWakeProgress
+	StopClaudeScreening()
+	StopQuickWakeAccount(accountID string) error
 	SubmitOAuthCode(rawInput string) (*model.AccountInfo, error)
 	TestModelConnection(req model.TestModelRequest) (*model.TestModelResult, error)
+	ToggleClaudeScreeningAccount(accountID string, isSelected bool)
 	RefreshAccountQuota(accountID string) (*model.QuotaRefreshResult, error)
+	RefreshAccountQuotaWithOptions(accountID string, checkAvailability bool) (*model.QuotaRefreshResult, error)
 	RefreshQuotas() (map[string]model.QuotaRefreshResult, error)
+	RefreshQuotasWithOptions(checkAvailability bool) (map[string]model.QuotaRefreshResult, error)
 	SaveComposerConfig(cfg model.ComposerHUDConfig) error
 	SaveCompressionPolicy(targetType string, targetID string, policy *model.ModelCompressionPolicy) error
 	SetOfficialCatalogAccount(accountID string) error

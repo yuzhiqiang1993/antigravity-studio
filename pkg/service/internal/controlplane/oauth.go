@@ -7,8 +7,18 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/auth"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
+
+// OAuthStartInput 控制外部 AI 发起新增登录或单账号补授权的选项。
+type OAuthStartInput struct {
+	Target          string                     `json:"target,omitempty"`
+	OpenBrowser     bool                       `json:"open_browser"`
+	WaitSeconds     int                        `json:"wait_seconds,omitempty"`
+	BrowserTarget   *model.BrowserLaunchTarget `json:"browser_target,omitempty"`
+	AutoBindBrowser bool                       `json:"auto_bind_browser,omitempty"`
+}
 
 const (
 	controlOAuthBackgroundTimeoutSec = 300
@@ -31,22 +41,44 @@ func (c *OAuthState) snapshot() model.ControlOAuthStatus {
 		acc := *c.status.Account
 		cp.Account = &acc
 	}
+	if c.status.BrowserOpen != nil {
+		bo := *c.status.BrowserOpen
+		cp.BrowserOpen = &bo
+	}
 	return cp
 }
 
 // StartControlOAuth 启动 Google OAuth 流程供外部 AI 使用，支持可选阻塞等待，且超时后保留后台监听不中断。
 func StartControlOAuth(s *Service, openBrowser bool, waitSeconds int) (model.ControlOAuthStatus, error) {
+	return StartControlOAuthWithOptions(s, OAuthStartInput{OpenBrowser: openBrowser, WaitSeconds: waitSeconds})
+}
+
+// StartControlOAuthWithOptions 支持指定浏览器环境拉起登录、自动绑定新账号，或对指定账号发起补授权。
+func StartControlOAuthWithOptions(s *Service, in OAuthStartInput) (model.ControlOAuthStatus, error) {
 	if s == nil {
 		return model.ControlOAuthStatus{}, fmt.Errorf("服务未初始化")
 	}
-	if waitSeconds < 0 {
-		waitSeconds = 0
+	waitSeconds := min(max(in.WaitSeconds, 0), controlOAuthMaxWaitSec)
+	opts := model.StartOAuthBrowserOptions{
+		OpenBrowser:     in.OpenBrowser,
+		Target:          normalizeControlOAuthBrowserTarget(in.BrowserTarget),
+		AutoBindAccount: in.AutoBindBrowser && in.OpenBrowser && strings.TrimSpace(in.Target) == "",
 	}
-	if waitSeconds > controlOAuthMaxWaitSec {
-		waitSeconds = controlOAuthMaxWaitSec
+	var (
+		resp     *auth.OAuthURLResponse
+		err      error
+		targetID string
+	)
+	if strings.TrimSpace(in.Target) != "" {
+		acc, findErr := findControlAccount(s, in.Target)
+		if findErr != nil {
+			return model.ControlOAuthStatus{}, findErr
+		}
+		targetID = acc.ID
+		resp, err = s.StartAccountReauthorizationWithOptions(acc.ID, opts)
+	} else {
+		resp, err = s.StartGoogleOAuthWithOptions(opts)
 	}
-
-	resp, err := s.StartGoogleOAuth(openBrowser)
 	if err != nil {
 		return model.ControlOAuthStatus{}, err
 	}
@@ -55,11 +87,13 @@ func StartControlOAuth(s *Service, openBrowser bool, waitSeconds int) (model.Con
 	flowID := resp.State
 	s.OAuth.mu.Lock()
 	s.OAuth.status = model.ControlOAuthStatus{
-		State:       "pending",
-		FlowID:      flowID,
-		AuthURL:     resp.AuthURL,
-		RedirectURI: resp.RedirectURI,
-		StartedAt:   time.Now().UnixMilli(),
+		State:           "pending",
+		FlowID:          flowID,
+		TargetAccountID: targetID,
+		AuthURL:         resp.AuthURL,
+		RedirectURI:     resp.RedirectURI,
+		BrowserOpen:     sanitizeBrowserOpenResult(resp.BrowserOpen),
+		StartedAt:       time.Now().UnixMilli(),
 	}
 	s.OAuth.mu.Unlock()
 
@@ -76,6 +110,29 @@ func StartControlOAuth(s *Service, openBrowser bool, waitSeconds int) (model.Con
 		}
 	}
 	return s.OAuth.snapshot(), nil
+}
+
+func normalizeControlOAuthBrowserTarget(raw *model.BrowserLaunchTarget) *model.BrowserLaunchTarget {
+	if raw == nil {
+		return nil
+	}
+	cp := *raw
+	if strings.TrimSpace(cp.Mode) == "" && strings.TrimSpace(cp.ProfileID) != "" {
+		cp.Mode = model.BrowserTargetManagedProfile
+	}
+	return &cp
+}
+
+func sanitizeBrowserOpenResult(res *model.ExternalURLOpenResult) *model.ExternalURLOpenResult {
+	if res == nil {
+		return nil
+	}
+	return &model.ExternalURLOpenResult{
+		Opened:         res.Opened,
+		UsedFallback:   res.UsedFallback,
+		ResolvedLabel:  res.ResolvedLabel,
+		FallbackReason: res.FallbackReason,
+	}
 }
 
 func awaitControlOAuthCompletion(s *Service, flowID string, doneCh chan struct{}) {

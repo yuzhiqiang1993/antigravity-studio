@@ -141,7 +141,7 @@ func (s *Server) handleQuotaRefresh(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "刷新额度请指定 --target 账号或 --all，MCP 使用 refresh_now=true 并指定 target 或 all=true")
 		return
 	}
-	result, err := service.RefreshControlQuota(s.studioService, req.Target)
+	result, err := service.RefreshControlQuotaWithOptions(s.studioService, req.Target, req.CheckAvailability)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "QUOTA_REFRESH_FAILED", "未完成额度刷新，请核对目标账号、授权和网络")
 		return
@@ -311,6 +311,9 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if (req.SidebarOrder != nil || req.PinAccountManager != nil) && !apply("SIDEBAR_PREFERENCES", s.applySidebarPreferences(req.SidebarOrder, req.PinAccountManager)) {
+		return
+	}
+	if req.DesktopPreferences != nil && !apply("DESKTOP_PREFERENCES", s.applyDesktopPreferences(*req.DesktopPreferences)) {
 		return
 	}
 	if len(saved) == 0 {

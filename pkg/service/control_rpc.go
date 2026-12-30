@@ -182,9 +182,17 @@ func ApplyControlRelayConfig(s *StudioService, in ControlRelayConfigInput) (mode
 	return controlplane.ApplyControlRelayConfig(s.control(), in)
 }
 
+// ControlOAuthStartInput 指定外部 AI 登录或补授权的选项。
+type ControlOAuthStartInput = controlplane.OAuthStartInput
+
 // StartControlOAuth 启动 Google OAuth 流程供外部 AI 使用，支持可选阻塞等待，且超时后保留后台监听不中断。
 func StartControlOAuth(s *StudioService, openBrowser bool, waitSeconds int) (model.ControlOAuthStatus, error) {
 	return controlplane.StartControlOAuth(s.control(), openBrowser, waitSeconds)
+}
+
+// StartControlOAuthWithOptions 支持指定浏览器环境拉起登录、自动绑定新账号，或对指定账号发起补授权。
+func StartControlOAuthWithOptions(s *StudioService, in ControlOAuthStartInput) (model.ControlOAuthStatus, error) {
+	return controlplane.StartControlOAuthWithOptions(s.control(), in)
 }
 
 // GetControlOAuthStatus 返回最近一次外部 AI OAuth 流程状态。
@@ -300,16 +308,85 @@ type ControlQuotaRefreshResult struct {
 
 // RefreshControlQuota 刷新一个或全部账号额度。
 func RefreshControlQuota(s *StudioService, target string) (ControlQuotaRefreshResult, error) {
+	return RefreshControlQuotaWithOptions(s, target, false)
+}
+
+// RefreshControlQuotaWithOptions 刷新一个或全部账号额度，可选附带真实可用性探测。
+func RefreshControlQuotaWithOptions(s *StudioService, target string, checkAvailability bool) (ControlQuotaRefreshResult, error) {
 	if strings.TrimSpace(target) == "" {
-		all, err := s.RefreshQuotas()
+		all, err := s.RefreshQuotasWithOptions(checkAvailability)
 		return ControlQuotaRefreshResult{All: all}, err
 	}
 	acc, err := controlplane.FindAccount(s.control(), target)
 	if err != nil {
 		return ControlQuotaRefreshResult{}, err
 	}
-	one, err := s.RefreshAccountQuotaWithOptions(acc.ID, false)
+	one, err := s.RefreshAccountQuotaWithOptions(acc.ID, checkAvailability)
 	return ControlQuotaRefreshResult{Account: one}, err
+}
+
+type (
+	ControlAvailabilitySummary          = controlplane.AvailabilitySummary
+	ControlWakeItemSummary              = controlplane.WakeItemSummary
+	ControlWakeProgressSummary          = controlplane.WakeProgressSummary
+	ControlWakeStartInput               = controlplane.WakeStartInput
+	ControlClaudeScreeningStatusSummary = controlplane.ClaudeScreeningStatusSummary
+	ControlClaudeScreeningStartInput    = controlplane.ClaudeScreeningStartInput
+)
+
+// CheckControlAccountAvailability 对指定账号执行真实在线可用性探测并返回脱敏结果。
+func CheckControlAccountAvailability(s *StudioService, target string) (ControlAvailabilitySummary, error) {
+	return controlplane.CheckAccountAvailability(s.control(), target)
+}
+
+// ClaimControlBankedQuotaReset 核销指定账号的预存配额重置券。
+func ClaimControlBankedQuotaReset(s *StudioService, target, resetID string) (model.ControlAccountSummary, error) {
+	return controlplane.ClaimBankedQuotaReset(s.control(), target, resetID)
+}
+
+// RevokeControlAccountToken 远程撤销指定账号的 Google 授权并清理本机凭据。
+func RevokeControlAccountToken(s *StudioService, target string) (*model.RevokeRefreshTokenResult, error) {
+	return controlplane.RevokeAccountToken(s.control(), target)
+}
+
+// GetControlWakeProgress 返回脱敏后的批量唤醒进度。
+func GetControlWakeProgress(s *StudioService) ControlWakeProgressSummary {
+	return controlplane.GetWakeProgress(s.control())
+}
+
+// QuickControlWakeAccount 对单个账号执行快捷唤醒。
+func QuickControlWakeAccount(s *StudioService, target string, targets []string, prompt string) (ControlWakeItemSummary, error) {
+	return controlplane.QuickWakeAccount(s.control(), target, targets, prompt)
+}
+
+// StartControlBatchWake 启动批量账号唤醒。
+func StartControlBatchWake(s *StudioService, in ControlWakeStartInput) (ControlWakeProgressSummary, error) {
+	return controlplane.StartBatchWake(s.control(), in)
+}
+
+// StopControlWake 停止指定单号或批量唤醒任务。
+func StopControlWake(s *StudioService, target string) (ControlWakeProgressSummary, error) {
+	return controlplane.StopWake(s.control(), target)
+}
+
+// GetControlClaudeScreeningStatus 返回可选模型列表与当前脱敏 Claude 筛查进度。
+func GetControlClaudeScreeningStatus(s *StudioService) ControlClaudeScreeningStatusSummary {
+	return controlplane.GetClaudeScreeningStatus(s.control())
+}
+
+// StartControlClaudeScreening 启动批量 Claude 可用性筛查。
+func StartControlClaudeScreening(s *StudioService, in ControlClaudeScreeningStartInput) (ControlClaudeScreeningStatusSummary, error) {
+	return controlplane.StartClaudeScreening(s.control(), in)
+}
+
+// StopControlClaudeScreening 停止运行中的 Claude 筛查。
+func StopControlClaudeScreening(s *StudioService) ControlClaudeScreeningStatusSummary {
+	return controlplane.StopClaudeScreening(s.control())
+}
+
+// ApplyControlClaudeScreening 将已完成筛查结果写回账号池。
+func ApplyControlClaudeScreening(s *StudioService) (int, ControlClaudeScreeningStatusSummary, error) {
+	return controlplane.ApplyClaudeScreening(s.control())
 }
 
 // ApplyControlHostPath 设置或清除宿主自定义安装路径。

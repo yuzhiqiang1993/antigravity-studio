@@ -141,6 +141,7 @@ func (c *cliContext) cmdAccountQuota(args []string) int {
 	fs := newQuietFlagSet("account quota")
 	target := fs.String("target", "", "只刷新这个账号")
 	all := fs.Bool("all", false, "明确刷新全部账号")
+	checkAvail := fs.Bool("check-availability", false, "刷新时附带真实可用性探测")
 	enable := fs.Bool("enable", false, "开启自动刷新")
 	disable := fs.Bool("disable", false, "关闭自动刷新")
 	active := fs.Int("active", -1, "活跃刷新间隔秒数")
@@ -153,7 +154,7 @@ func (c *cliContext) cmdAccountQuota(args []string) int {
 	if fs.NArg() != 0 {
 		return c.emitArgError("请用 --target 指定一个账号，刷新全部请用 --all")
 	}
-	req := quotaRefreshRequest{Target: strings.TrimSpace(*target), All: *all, RefreshNow: *all || *target != ""}
+	req := quotaRefreshRequest{Target: strings.TrimSpace(*target), All: *all, CheckAvailability: *checkAvail, RefreshNow: *all || *target != ""}
 	if *enable && *disable {
 		return c.emitArgError("--enable 与 --disable 不能同时指定")
 	}
@@ -248,6 +249,7 @@ func (c *cliContext) cmdSettings(args []string) int {
 	catalogAccount := fs.String("catalog-account", "", "官方目录账号")
 	clearCatalog := fs.Bool("clear-catalog-account", false, "官方目录跟随宿主当前账号")
 	general := bindGeneralSettingsFlags(fs)
+	desktopPrefs := bindDesktopPrefFlags(fs)
 	seen := map[string]bool{}
 	if err := fs.Parse(args); err != nil {
 		return c.emitFlagError(err)
@@ -294,6 +296,7 @@ func (c *cliContext) cmdSettings(args []string) int {
 		req.CatalogAccount = catalogAccount
 	}
 	general.apply(&req, seen, *host)
+	desktopPrefs.apply(&req, seen)
 	return postAndEmit(c, pathSettings, req)
 }
 

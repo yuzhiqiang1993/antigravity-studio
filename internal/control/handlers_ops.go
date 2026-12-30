@@ -397,6 +397,7 @@ func (s *Server) handleBYOKTest(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.studioService.TestModelConnection(model.TestModelRequest{
 		ModelID:         strings.TrimSpace(req.Target),
+		VariantID:       strings.TrimSpace(req.VariantID),
 		CheckTools:      req.CheckTools || req.ToolProbeStream,
 		ToolProbeStream: req.ToolProbeStream,
 		CheckFast:       req.CheckFast,

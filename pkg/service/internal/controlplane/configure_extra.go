@@ -446,6 +446,11 @@ func patchBYOKBinding(b *model.ProviderModelBinding, protocol model.ProviderProt
 			return err
 		}
 	}
+	if req.AutoReasoning != nil {
+		if err := applyAutoReasoningMapping(b, protocol, *req.AutoReasoning); err != nil {
+			return err
+		}
+	}
 	if req.ThinkingBudget != nil {
 		if *req.ThinkingBudget <= 0 {
 			b.Capabilities.Reasoning.ThinkingBudget = nil

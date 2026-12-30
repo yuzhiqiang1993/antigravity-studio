@@ -70,6 +70,7 @@ type ControlAccountSummary struct {
 	GeminiWeekly        *ControlQuotaWindowSummary  `json:"gemini_weekly,omitempty"`
 	Claude5h            *ControlQuotaWindowSummary  `json:"claude_5h,omitempty"`
 	ClaudeWeekly        *ControlQuotaWindowSummary  `json:"claude_weekly,omitempty"`
+	BankedResets        []BankedQuotaReset          `json:"banked_resets,omitempty"`
 	QuotaError          string                      `json:"quota_error,omitempty"`
 	CooldownScopes      []string                    `json:"cooldown_scopes,omitempty"`
 }
@@ -210,6 +211,7 @@ type ControlBYOKModelInput struct {
 	Tools             *bool    `json:"tools,omitempty"`
 	Reasoning         *bool    `json:"reasoning,omitempty"`
 	ReasoningLevels   []string `json:"reasoning_levels,omitempty"`
+	AutoReasoning     *string  `json:"auto_reasoning,omitempty"`
 	ThinkingBudget    *int     `json:"thinking_budget,omitempty"`
 	MinThinkingBudget *int     `json:"min_thinking_budget,omitempty"`
 	ShowFast          *bool    `json:"show_fast,omitempty"`
@@ -229,35 +231,37 @@ type ControlBYOKModelUpdateRequest struct {
 	ShowFast          *bool     `json:"show_fast,omitempty"`
 	Reasoning         *bool     `json:"reasoning,omitempty"`
 	ReasoningLevels   *[]string `json:"reasoning_levels,omitempty"`
+	AutoReasoning     *string   `json:"auto_reasoning,omitempty"`
 	ThinkingBudget    *int      `json:"thinking_budget,omitempty"`
 	MinThinkingBudget *int      `json:"min_thinking_budget,omitempty"`
 }
 
 // ControlBYOKUpsertRequest 一键添加或更新 BYOK 服务商及模型的高阶请求。
 type ControlBYOKUpsertRequest struct {
-	SendPromptCacheKey  *bool                   `json:"send_prompt_cache_key,omitempty"`
-	ProviderID          string                  `json:"provider_id,omitempty"`
-	PresetID            string                  `json:"preset_id,omitempty"`
-	Name                string                  `json:"name,omitempty"`
-	Protocol            ProviderProtocol        `json:"protocol,omitempty"`
-	BaseURL             string                  `json:"base_url,omitempty"`
-	ModelsEndpoint      *string                 `json:"models_endpoint,omitempty"`
-	GenerateEndpoint    *string                 `json:"generate_endpoint,omitempty"`
-	ConnectTimeoutMs    *int64                  `json:"connect_timeout_ms,omitempty"`
-	RequestTimeoutMs    *int64                  `json:"request_timeout_ms,omitempty"`
-	StreamIdleTimeoutMs *int64                  `json:"stream_idle_timeout_ms,omitempty"`
-	MaxRetries          *int                    `json:"max_retries,omitempty"`
-	Enabled             *bool                   `json:"enabled,omitempty"`
-	APIKey              string                  `json:"api_key,omitempty"`
-	CredentialsFile     string                  `json:"credentials_file,omitempty"`
-	GCPProjectID        string                  `json:"gcp_project_id,omitempty"`
-	GCPLocation         string                  `json:"gcp_location,omitempty"`
-	Models              []ControlBYOKModelInput `json:"models,omitempty"`
-	AutoFetch           bool                    `json:"auto_fetch,omitempty"`
-	AutoFetchLimit      int                     `json:"auto_fetch_limit,omitempty"`
-	ModelFilter         string                  `json:"model_filter,omitempty"`
-	ReplaceModels       bool                    `json:"replace_models,omitempty"`
-	TestConnection      bool                    `json:"test_connection,omitempty"`
+	SendPromptCacheKey   *bool                   `json:"send_prompt_cache_key,omitempty"`
+	ProviderID           string                  `json:"provider_id,omitempty"`
+	PresetID             string                  `json:"preset_id,omitempty"`
+	Name                 string                  `json:"name,omitempty"`
+	Protocol             ProviderProtocol        `json:"protocol,omitempty"`
+	BaseURL              string                  `json:"base_url,omitempty"`
+	ModelsEndpoint       *string                 `json:"models_endpoint,omitempty"`
+	GenerateEndpoint     *string                 `json:"generate_endpoint,omitempty"`
+	ConnectTimeoutMs     *int64                  `json:"connect_timeout_ms,omitempty"`
+	RequestTimeoutMs     *int64                  `json:"request_timeout_ms,omitempty"`
+	StreamIdleTimeoutMs  *int64                  `json:"stream_idle_timeout_ms,omitempty"`
+	MaxRetries           *int                    `json:"max_retries,omitempty"`
+	Enabled              *bool                   `json:"enabled,omitempty"`
+	APIKey               string                  `json:"api_key,omitempty"`
+	CredentialsFile      string                  `json:"credentials_file,omitempty"`
+	ClearCredentialsFile bool                    `json:"clear_credentials_file,omitempty"`
+	GCPProjectID         string                  `json:"gcp_project_id,omitempty"`
+	GCPLocation          string                  `json:"gcp_location,omitempty"`
+	Models               []ControlBYOKModelInput `json:"models,omitempty"`
+	AutoFetch            bool                    `json:"auto_fetch,omitempty"`
+	AutoFetchLimit       int                     `json:"auto_fetch_limit,omitempty"`
+	ModelFilter          string                  `json:"model_filter,omitempty"`
+	ReplaceModels        bool                    `json:"replace_models,omitempty"`
+	TestConnection       bool                    `json:"test_connection,omitempty"`
 }
 
 // ControlBYOKUpsertResult 一键添加/更新 BYOK 后的结构化反馈（脱敏）。
@@ -272,14 +276,16 @@ type ControlBYOKUpsertResult struct {
 
 // ControlOAuthStatus 描述当前外部 AI 发起的 Google OAuth 流程状态。
 type ControlOAuthStatus struct {
-	State       string                 `json:"state"` // idle | pending | succeeded | failed | cancelled
-	FlowID      string                 `json:"flow_id,omitempty"`
-	AuthURL     string                 `json:"auth_url,omitempty"`
-	RedirectURI string                 `json:"redirect_uri,omitempty"`
-	StartedAt   int64                  `json:"started_at,omitempty"`
-	CompletedAt int64                  `json:"completed_at,omitempty"`
-	Account     *ControlAccountSummary `json:"account,omitempty"`
-	Error       string                 `json:"error,omitempty"`
+	State           string                 `json:"state"` // idle | pending | succeeded | failed | cancelled
+	FlowID          string                 `json:"flow_id,omitempty"`
+	TargetAccountID string                 `json:"target_account_id,omitempty"`
+	AuthURL         string                 `json:"auth_url,omitempty"`
+	RedirectURI     string                 `json:"redirect_uri,omitempty"`
+	BrowserOpen     *ExternalURLOpenResult `json:"browser_open,omitempty"`
+	StartedAt       int64                  `json:"started_at,omitempty"`
+	CompletedAt     int64                  `json:"completed_at,omitempty"`
+	Account         *ControlAccountSummary `json:"account,omitempty"`
+	Error           string                 `json:"error,omitempty"`
 }
 
 // ControlModelTestSummary 只保留测试证据，服务商原始报错和文本可能包含凭据。
@@ -287,8 +293,11 @@ func ControlModelTestSummary(result *ModelTestResult, bindingID string) ModelTes
 	if result == nil {
 		return ModelTestResult{BindingID: bindingID, Status: "error", Error: "未能完成测试，请检查服务商配置和网络"}
 	}
-	out := ModelTestResult{BindingID: result.BindingID, Status: result.Status, LatencyMs: result.LatencyMs,
-		StatusCode: result.StatusCode, ServiceTierStatus: result.ServiceTierStatus}
+	out := ModelTestResult{
+		BindingID: result.BindingID, Status: result.Status, LatencyMs: result.LatencyMs,
+		StatusCode: result.StatusCode, ServiceTierStatus: result.ServiceTierStatus,
+		ReasoningLevel: result.ReasoningLevel,
+	}
 	if out.Status != "success" {
 		out.Error = "模型测试未通过，请核对具体绑定、协议和授权"
 	}

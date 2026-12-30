@@ -409,34 +409,41 @@ func (c *cliContext) cmdPricing(args []string) int {
 }
 
 func (c *cliContext) cmdActivity(args []string) int {
+	const usage = "用法: studioctl activity <logs [--range 7d] [--facets] | clear --confirm> [--json]"
 	if len(args) == 0 || isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, "用法: studioctl activity clear --confirm [--json]")
+		fmt.Fprintln(c.stdout, usage)
 		return 0
 	}
-	if strings.ToLower(strings.TrimSpace(args[0])) != "clear" {
-		return c.emitArgError("用法: studioctl activity clear --confirm")
+	switch strings.ToLower(strings.TrimSpace(args[0])) {
+	case "logs":
+		return c.cmdActivityLogs(args[1:])
+	case "clear":
+		fs := newQuietFlagSet("activity clear")
+		confirm := fs.Bool("confirm", false, "确认清空历史日志")
+		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
+			return c.emitArgError("用法: studioctl activity clear --confirm")
+		}
+		return postAndEmit(c, pathActivityClear, confirmOnlyRequest{Confirm: *confirm})
+	default:
+		return c.emitArgError(usage)
 	}
-	fs := newQuietFlagSet("activity clear")
-	confirm := fs.Bool("confirm", false, "确认清空历史日志")
-	if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
-		return c.emitArgError("用法: studioctl activity clear --confirm")
-	}
-	return postAndEmit(c, pathActivityClear, confirmOnlyRequest{Confirm: *confirm})
 }
 
 func (c *cliContext) cmdSystem(args []string) int {
 	if len(args) == 0 || isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, "用法: studioctl system <install-status|perf|gc> [--json]")
+		fmt.Fprintln(c.stdout, "用法: studioctl system <install-status|sync-assets --confirm|perf|gc> [--json]")
 		return 0
 	}
 	switch strings.ToLower(strings.TrimSpace(args[0])) {
 	case "install-status":
 		return c.callAndEmit(http.MethodGet, pathControlInstallStatus, nil)
+	case "sync-assets":
+		return c.cmdSystemSyncAssets(args[1:])
 	case "perf":
 		return c.callAndEmit(http.MethodGet, pathSystemPerformance, nil)
 	case "gc":
 		return postAndEmit(c, pathSystemPerformance, systemPerfRequest{TriggerGC: true})
 	default:
-		return c.emitArgError("用法: studioctl system <install-status|perf|gc>")
+		return c.emitArgError("用法: studioctl system <install-status|sync-assets --confirm|perf|gc>")
 	}
 }

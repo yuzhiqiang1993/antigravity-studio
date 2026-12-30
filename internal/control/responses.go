@@ -21,9 +21,12 @@ type controlResponse interface {
 		[]model.ControlBYOKProviderSummary | *model.ControlBYOKUpsertResult | *model.TestModelResult |
 		model.ControlBYOKModelSummary | []model.ModelTestResult | []model.DiscoveredModelInfo |
 		model.ThemeValidationReport | model.ThemePackActionResult | model.ThemeExportToAppResult |
-		model.ThemeActivateHostResult | model.CommunityThemeCatalog |
+		model.ThemeActivateHostResult | model.CommunityThemeCatalog | model.EditableThemePack |
 		model.BrowserEnvironmentSnapshot | model.ManagedBrowserProfile | model.ExternalURLOpenResult |
-		model.CustomBrowserEntry | browserCloseResponse | browserClearCacheResponse |
+		model.CustomBrowserEntry | []service.ControlCandidateResult | []service.ControlVaultEntrySummary |
+		vaultTrackingUpdateResponse | browserCloseResponse | browserClearCacheResponse |
+		service.ControlAvailabilitySummary | *model.RevokeRefreshTokenResult |
+		accountWakeResponse | accountClaudeScreenResponse | activityLogsControlResponse |
 		map[string]string | map[string]bool | officialModelsResponse | issueDraftResponse | []map[string]string |
 		accountTagsResponse | accountCleanResponse | hostLaunchPreviewResponse | modelsSyncResponse |
 		pricingResponse | networkStatusResponse | gatewayPortResponse | nodeCheckControlResponse |

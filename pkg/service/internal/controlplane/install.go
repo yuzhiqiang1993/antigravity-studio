@@ -522,6 +522,7 @@ func buildControlPromptTemplates(cliCmd, language string) []model.LocalControlPr
 		template("proxy", msgProxyTitle, msgProxyPrompt),
 		template("network", msgNetworkTitle, msgNetworkPrompt),
 		BrowserPrompt(cliCmd, language),
+		template("proxy_candidates", msgCandidateTitle, msgCandidatePrompt),
 		template("sync", msgSyncTitle, msgSyncPrompt),
 		template("usage", msgUsageTitle, msgUsagePrompt),
 		template("sessions", msgSessionsTitle, msgSessionsPrompt),

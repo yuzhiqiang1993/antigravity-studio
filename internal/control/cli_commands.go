@@ -44,7 +44,7 @@ func (c *cliContext) cmdDoctor(args []string) int {
 
 func (c *cliContext) cmdAccount(args []string) int {
 	if len(args) == 0 || isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, "用法: studioctl account <list|check|login|login-status|submit-code|cancel-login|pool|proxy|switch|meta|quota|delete> [参数]")
+		fmt.Fprintln(c.stdout, "用法: studioctl account <list|check|availability|login|login-status|submit-code|cancel-login|pool|proxy|switch|meta|tags|sync-host|clean-invalid|quota|claim-reset|wake|claude-screen|revoke|delete> [参数]")
 		return 0
 	}
 	sub := strings.ToLower(args[0])
@@ -65,6 +65,8 @@ func (c *cliContext) cmdAccount(args []string) int {
 		return c.callAndEmit(http.MethodPost, pathAccountsLoginCancel, nil)
 	case "check":
 		return c.cmdAccountCheck(rest)
+	case "availability":
+		return c.cmdAccountAvailability(rest)
 	case "pool":
 		return c.cmdAccountPool(rest)
 	case "proxy":
@@ -81,6 +83,14 @@ func (c *cliContext) cmdAccount(args []string) int {
 		return c.cmdAccountCleanInvalid(rest)
 	case "quota":
 		return c.cmdAccountQuota(rest)
+	case "claim-reset":
+		return c.cmdAccountClaimReset(rest)
+	case "wake":
+		return c.cmdAccountWake(rest)
+	case "claude-screen":
+		return c.cmdAccountClaudeScreen(rest)
+	case "revoke":
+		return c.cmdAccountRevoke(rest)
 	case "delete":
 		return c.cmdAccountDelete(rest)
 	default:
@@ -90,13 +100,21 @@ func (c *cliContext) cmdAccount(args []string) int {
 
 func (c *cliContext) cmdAccountLogin(args []string) int {
 	fs := newQuietFlagSet("account login")
+	target := fs.String("target", "", "可选：指定已有账号 ID 或邮箱发起补授权")
 	waitSec := fs.Int("wait", 120, "最多阻塞等待浏览器授权秒数（0 表示立即返回 auth_url）")
 	noBrowser := fs.Bool("no-browser", false, "只生成授权链接，不自动拉起系统浏览器")
+	bMode, profileID, browserID, profileDir, autoBind := bindLoginBrowserTargetFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return c.emitFlagError(err)
 	}
 	openBrowser := !*noBrowser
-	return postAndEmit(c, pathAccountsLogin, loginRequest{OpenBrowser: &openBrowser, WaitSeconds: *waitSec})
+	return postAndEmit(c, pathAccountsLogin, loginRequest{
+		Target:          strings.TrimSpace(*target),
+		OpenBrowser:     &openBrowser,
+		WaitSeconds:     *waitSec,
+		BrowserTarget:   buildLoginBrowserTarget(*bMode, *profileID, *browserID, *profileDir),
+		AutoBindBrowser: *autoBind,
+	})
 }
 
 func (c *cliContext) cmdAccountPool(args []string) int {
