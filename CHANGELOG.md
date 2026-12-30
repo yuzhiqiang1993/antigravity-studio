@@ -2,6 +2,44 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [2.1.1]
+
+### 🇨🇳 中文
+
+#### 新增与改进
+- 升级原生 UI 框架 `mygo` 至 `v1.0.0-beta.19`：Windows D3D11 统一通过 `Present1` 提交帧以消除多数游戏加加/覆盖层双入口 Hook 引起的闪屏，并带入隐藏窗口释放 GPU 显存等上游改进；同时在「设置 → 常规偏好 → 更多配置」及本机控制面新增「图形渲染模式」（Windows 可选「自动 / 关闭局部刷新 / 软件渲染」，非 Windows 可选「自动 / 软件渲染」，彻底退出重启后生效，外部启动环境变量仍优先）并同步更新排障文档（#76, @q969468098）。
+- 重构模型「自动压缩上限配置」弹窗：移除当前宿主暂未读取的压缩预备线滑块与黄色触发区，改用聚焦 `max_token_limit` 的单列面板与工作窗口/主模型输出预留比例尺，自定义模式支持一键填入安全上限，底层继续保留 `token_threshold` 透传兼容（#89, @q969468098）。
+- 统一收口 BYOK 默认检查点压缩策略并与官方主力模型对齐：默认开启同步压缩（`is_sync`）与模型上报 Token 计数（`use_model_reported_token_count`，上游缺失 `usage` 时宿主自动回退本地估算），摘要重试次数 `max_retries` 设为 `4`（#89, @q969468098）。
+- 宿主实验页的改动详情改为弹窗展示，查阅单次实际改写更清晰；账号密码本编辑已有条目时自动回填已保存的密码与 2FA 密钥，并支持直接清空删除对应凭据。
+
+#### 修复
+- 修复 Composer HUD 上下文进度环按未生效的 `token_threshold`（如官方默认 50K）提前变黄预警和绘制假压缩刻度线的问题，改回按真实工作上限百分比提示；同步移除调用日志上下文拆解中的预备线行，并清理官方目录注入中未被引用的冗余 `compressionPolicy` 字段（#89, @q969468098）。
+- 移除账号卡片上多余的「未入池」标签，保持卡片视觉清爽。
+
+#### 社区致谢
+- 感谢 @q969468098 在本版本中提供的 Windows 图形渲染实测反馈以及宿主压缩参数深度排查。
+
+#### 安装提醒（macOS）
+- macOS 安装或覆盖升级后若系统提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，打开「终端」执行以下命令移除隔离标记：`sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
+### 🌐 English
+
+#### Added & Changed
+- Upgraded `mygo` to `v1.0.0-beta.19`: Windows D3D11 now consistently presents via `Present1` to eliminate dual-hook flicker with overlays such as GamePP and releases GPU memory while windows remain hidden. Added a **Graphics rendering** setting under **Settings → General → More** and the local control plane (`auto` / `no_partial` on Windows / `software`, applied after a full restart with external env vars taking precedence), plus updated troubleshooting docs (#76, @q969468098).
+- Redesigned the model **Compaction Limit** dialog: removed the unused preparation-threshold slider and yellow trigger band in favor of a focused `max_token_limit` panel with a working-window and output-reserve gauge and one-click safe-limit fill in Custom mode, while preserving `token_threshold` passthrough underneath (#89, @q969468098).
+- Consolidated default BYOK checkpointer policies and aligned them with official flagship models: enabled `is_sync` and `use_model_reported_token_count` (falling back to local estimation when upstream omits `usage`), and set summary `max_retries` to `4` (#89, @q969468098).
+- Moved Host Experiments rewrite details into a dedicated modal for clearer inspection; Account Vault now pre-fills saved passwords and 2FA keys when editing existing entries and supports explicitly clearing them.
+
+#### Fixed
+- Fixed Composer HUD context rings turning amber early and drawing misleading threshold ticks from unread `token_threshold` values (such as the official 50K value), restoring percentage-based warnings against the real working limit; removed the preparation-threshold row from Activity Log context breakdowns and dropped the unused `compressionPolicy` field from official catalog injection (#89, @q969468098).
+- Removed the redundant "Not in pool" badge from account cards to keep the card layout clean.
+
+#### Acknowledgments
+- Thanks to @q969468098 for Windows rendering verification and deep investigation of host compaction parameters in this release.
+
+#### macOS Installation Note
+- If macOS reports that the app is "damaged" or "cannot be opened" after installing or upgrading from an official verified Release, run the following command in Terminal to clear the quarantine attribute: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
 ## [2.1.0]
 
 ### 🇨🇳 中文
