@@ -148,20 +148,49 @@ func TestQuotaRulerUsesEachTiersOwnRange(t *testing.T) {
 	}
 }
 
-func TestQuotaRulerLabelsOutOfRangeEstimates(t *testing.T) {
+func TestQuotaRulerLabelsZonesAndKeepsPinsInsideSegments(t *testing.T) {
 	_, d := mountContent(t, true, &snapshot{UsageStats: &model.UsageStats{}}, nil)
-	b := benchmark{low: 10.85, high: 30.86, mine: true}
+	m := newMoney(7.25, 0)
+
+	// 1. 满 4 人四分位模式：验证五段区间判定与段内几何约束（避免贴近 P25/P75 边界时视觉歧义）。
+	core := benchmark{bounded: true, hasCore: true, mine: true, low: 10.01, p25: 15.93, mid: 27.58, p75: 29.97, high: 30.57}
+	for _, tc := range []struct {
+		usd       float64
+		wantLabel string
+		minX      float64
+		maxX      float64
+	}{
+		{8.00, "我的 ≈ $8.00 · 低于最低", 0, 0},
+		{15.80, "我的 ≈ $15.80 · 偏低 25%", .01, .23},
+		{27.58, "我的 ≈ $27.58 · 中间 50%", .49, .51},
+		{30.38, "我的 ≈ $30.38 · 偏高 25%", .78, .99},
+		{30.571, "我的 ≈ $30.57 · 偏高 25%", .78, .99},
+		{38.00, "我的 ≈ $38.00 · 高于最高", 1, 1},
+	} {
+		core.window.Local = &model.QuotaWindowValueEstimate{EstimatedCostUSD: tc.usd}
+		if got := d.mineLabel(core, m); got != tc.wantLabel {
+			t.Errorf("core %.3f label = %q, want %q", tc.usd, got, tc.wantLabel)
+		}
+		if x := core.minePosition(m); x < tc.minX || x > tc.maxX {
+			t.Errorf("core %.3f pos = %.4f, want in [%.2f, %.2f]", tc.usd, x, tc.minX, tc.maxX)
+		}
+	}
+
+	// 2. 不足 4 人的线性范围模式：直接按中位数与边界判定，不虚构四分位。
+	linear := benchmark{bounded: true, mine: true, low: 10.85, mid: 22.00, high: 30.86}
 	for _, tc := range []struct {
 		usd  float64
 		want string
 	}{
-		{8, "我的 ≈ $8.00 · 低于本档最低值"},
-		{38, "我的 ≈ $38.00 · 高于本档最高值"},
-		{30.861, "我的 ≈ $30.86"},
+		{8.00, "我的 ≈ $8.00 · 低于最低"},
+		{15.00, "我的 ≈ $15.00 · 低于中位"},
+		{22.20, "我的 ≈ $22.20 · 接近中位"},
+		{28.00, "我的 ≈ $28.00 · 高于中位"},
+		{38.00, "我的 ≈ $38.00 · 高于最高"},
 	} {
-		b.window.Local = &model.QuotaWindowValueEstimate{EstimatedCostUSD: tc.usd}
-		if got := d.mineLabel(b, newMoney(7.25, 0)); got != tc.want {
-			t.Errorf("got %q, want %q", got, tc.want)
+		linear.window.Local = &model.QuotaWindowValueEstimate{EstimatedCostUSD: tc.usd}
+		if got := d.mineLabel(linear, m); got != tc.want {
+			t.Errorf("linear %.2f label = %q, want %q", tc.usd, got, tc.want)
 		}
 	}
 }
@@ -198,22 +227,23 @@ func TestQuotaIncompleteUsageAndUnpricedTokensHaveDifferentHints(t *testing.T) {
 }
 
 func TestQuotaCommunityDisplaysTierBoundsAndSwitchesWindows(t *testing.T) {
-	window := func(low, mid, high float64, count int) model.QuotaWindowDualEstimate {
+	window := func(low, p25, mid, p75, high float64, count int) model.QuotaWindowDualEstimate {
 		return model.QuotaWindowDualEstimate{Community: &model.QuotaCommunityWindowEstimate{
-			Status: "ready", ContributorCount: count, SampleCount: count, CostUSDMin: &low, CostUSDP50: &mid, CostUSDMax: &high,
+			Status: "ready", ContributorCount: count, SampleCount: count,
+			CostUSDMin: &low, CostUSDP25: &p25, CostUSDP50: &mid, CostUSDP75: &p75, CostUSDMax: &high,
 		}}
 	}
-	free := model.QuotaTierValueEstimate{TierKey: model.PlanTierFree, AccountCount: 1, FiveHourSupported: true, FiveHour: window(.71, .71, .71, 1)}
+	free := model.QuotaTierValueEstimate{TierKey: model.PlanTierFree, AccountCount: 1, FiveHourSupported: true, FiveHour: window(.71, .71, .71, .71, .71, 1)}
 	pro := model.QuotaTierValueEstimate{TierKey: model.PlanTierPro, AccountCount: 2, FiveHourSupported: true,
-		FiveHour: window(10.85, 27.17, 30.86, 45), Weekly: window(51.12, 114.91, 123.69, 22)}
-	ultra := model.QuotaTierValueEstimate{TierKey: model.PlanTierUltra5x, FiveHourSupported: true, FiveHour: window(120, 146, 151, 3)}
+		FiveHour: window(10.85, 15.93, 27.17, 29.97, 30.86, 45), Weekly: window(51.12, 110.20, 114.91, 120.16, 123.69, 22)}
+	ultra := model.QuotaTierValueEstimate{TierKey: model.PlanTierUltra5x, FiveHourSupported: true, FiveHour: window(120, 130, 146, 149, 151, 3)}
 	report := &model.QuotaValueEstimateReport{CNYRate: 7.25, Families: []model.QuotaValueFamilyReport{{Family: "gemini", Tiers: []model.QuotaTierValueEstimate{free, pro, ultra}}}}
 	tt, d := mountContent(t, true, &snapshot{UsageStats: &model.UsageStats{}}, report)
 	tt.Resize(1060, 920)
 	click(t, tt, d.T("usageSubViewQuotaValue"))
 	click(t, tt, d.T("usageWbCurrencyUsd"))
 	tt.Advance(time.Second)
-	for _, text := range []string{"最低 $10.85", "最高 $30.86", "最低 $120.00", "最高 $151.00", "$0.71（单样本）"} {
+	for _, text := range []string{"偏低 25%", "中间 50%", "偏高 25%", "$10.85", "$15.93", "$29.97", "$30.86", "最低 $120.00", "最高 $151.00", "$0.71（单样本）"} {
 		if !tt.HasExactText(text) {
 			t.Errorf("missing %s", text)
 		}
@@ -225,18 +255,18 @@ func TestQuotaCommunityDisplaysTierBoundsAndSwitchesWindows(t *testing.T) {
 	if d.tier.Peek() != model.PlanTierFree {
 		t.Error("clicking the single observation must select Free")
 	}
-	click(t, tt, "最高 $30.86")
+	click(t, tt, "$30.86")
 	if d.tier.Peek() != model.PlanTierPro {
 		t.Error("clicking the endpoint must select Pro")
 	}
 	click(t, tt, d.T("quotaValueWindowWeeklyTab"))
 	tt.Advance(time.Second)
-	if !tt.HasExactText("最低 $51.12") || !tt.HasExactText("最高 $123.69") || tt.HasExactText("最高 $30.86") {
+	if !tt.HasExactText("$51.12") || !tt.HasExactText("$110.20") || !tt.HasExactText("$120.16") || !tt.HasExactText("$123.69") || tt.HasExactText("$30.86") {
 		t.Error("ruler did not switch to weekly samples")
 	}
 	click(t, tt, d.T("usageWbCurrencyCny"))
 	tt.Advance(time.Second)
-	if !tt.HasExactText("最低 ¥370.62") || !tt.HasExactText("最高 ¥896.75") || tt.HasText("最高 $") {
+	if !tt.HasExactText("¥370.62") || !tt.HasExactText("¥798.95") || !tt.HasExactText("¥871.16") || !tt.HasExactText("¥896.75") || tt.HasText("$123.69") {
 		t.Error("endpoint amounts did not follow currency")
 	}
 }

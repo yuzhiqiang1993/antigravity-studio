@@ -236,8 +236,8 @@ func TestPrivateLedgerAndRateBoundary(t *testing.T) {
 }
 
 func TestCommunitySingleContributorAndWeeklyOnly(t *testing.T) {
-	low, mid, high := 4., 6., 9.
-	community := &model.QuotaCommunityWindowEstimate{Status: "ready", ContributorCount: 1, SampleCount: 2, CostUSDMin: &low, CostUSDP50: &mid, CostUSDMax: &high}
+	low, p25, mid, p75, high := 4., 5., 6., 8., 9.
+	community := &model.QuotaCommunityWindowEstimate{Status: "ready", ContributorCount: 1, SampleCount: 2, CostUSDMin: &low, CostUSDP25: &p25, CostUSDP50: &mid, CostUSDP75: &p75, CostUSDMax: &high}
 	local := &model.QuotaWindowValueEstimate{Status: "ready", EstimatedCostUSD: 12}
 	window := model.QuotaWindowDualEstimate{Local: local, Community: community}
 	tiers := []model.QuotaTierValueEstimate{
@@ -245,13 +245,18 @@ func TestCommunitySingleContributorAndWeeklyOnly(t *testing.T) {
 		{TierKey: model.PlanTierPro, FiveHourSupported: true, FiveHour: window},
 	}
 	rows := benchmarkRows(tiers, false)
-	if !rows[0].weeklyOnly || !rows[1].available || !rows[1].bounded || !rows[1].mine || rows[1].low != low || rows[1].high != high {
-		t.Fatal("单人样本和本机值应该可见，周额度不能冒充 5 小时额度")
+	if !rows[0].weeklyOnly || !rows[1].available || !rows[1].bounded || rows[1].hasCore || !rows[1].mine || rows[1].low != low || rows[1].high != high {
+		t.Fatal("单人样本和本机值应该可见，人数不足 4 人不应启用四分位区间，周额度不能冒充 5 小时额度")
+	}
+	community.ContributorCount = 4
+	rows = benchmarkRows(tiers, false)
+	if !rows[1].hasCore || rows[1].p25 != p25 || rows[1].p75 != p75 {
+		t.Fatal("满 4 个匿名安装且四分位有序时应启用中间 50% 核心带")
 	}
 	community.CostUSDMin = nil
 	rows = benchmarkRows(tiers, true)
-	if !rows[0].available || rows[0].bounded || rows[0].mine {
-		t.Fatal("缺少边界时只能显示中位数")
+	if !rows[0].available || rows[0].bounded || rows[0].hasCore || !rows[0].mine {
+		t.Fatal("缺少边界时只能显示中位数，但仍应保留本机估算对照")
 	}
 }
 

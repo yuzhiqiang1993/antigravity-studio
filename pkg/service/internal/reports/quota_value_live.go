@@ -422,7 +422,7 @@ func (s *QuotaValueService) buildCommunityProjection(
 		Enabled:         baseEnabled,
 		ShareEnabled:    s.isCommunityShareEnabled(),
 		OfflineFallback: offlineFallback,
-		WindowDays:      60,
+		WindowDays:      7,
 		MinContributors: 1,
 		PendingUploads:  s.Ledger.PendingCommunityCount(),
 	}

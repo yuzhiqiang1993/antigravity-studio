@@ -12,10 +12,10 @@ import (
 )
 
 type benchmark struct {
-	tier                                 model.QuotaTierValueEstimate
-	window                               model.QuotaWindowDualEstimate
-	weeklyOnly, available, bounded, mine bool
-	low, mid, high                       float64
+	tier                                          model.QuotaTierValueEstimate
+	window                                        model.QuotaWindowDualEstimate
+	weeklyOnly, available, bounded, hasCore, mine bool
+	low, p25, mid, p75, high                      float64
 }
 
 func benchmarkRows(tiers []model.QuotaTierValueEstimate, weekly bool) []benchmark {
@@ -29,15 +29,31 @@ func benchmarkRows(tiers []model.QuotaTierValueEstimate, weekly bool) []benchmar
 			b.available = true
 			b.mid = *c.CostUSDP50
 			b.low, b.high = b.mid, b.mid
+			b.mine = ready(b.window.Local) && b.window.Local.EstimatedCostUSD > 0
 			if c.CostUSDMin != nil && c.CostUSDMax != nil && *c.CostUSDMin > 0 && *c.CostUSDMin <= b.mid && b.mid <= *c.CostUSDMax {
 				b.low, b.high = *c.CostUSDMin, *c.CostUSDMax
 				b.bounded = true
-				b.mine = ready(b.window.Local)
+				if c.ContributorCount >= 4 && c.CostUSDP25 != nil && c.CostUSDP75 != nil {
+					p25, p75 := *c.CostUSDP25, *c.CostUSDP75
+					if b.low <= p25 && p25 <= b.mid && b.mid <= p75 && p75 <= b.high && p75 > p25 && (p25 > b.low || b.high > p75) {
+						b.p25, b.p75 = p25, p75
+						b.hasCore = true
+					}
+				}
 			}
 		}
 		rows = append(rows, b)
 	}
 	return rows
+}
+
+func hasCoreBenchmarks(rows []benchmark, m currency) bool {
+	for _, b := range rows {
+		if b.available && !b.weeklyOnly && b.showCore(m) {
+			return true
+		}
+	}
+	return false
 }
 
 func tierColor(key string) s.Color {
@@ -80,11 +96,9 @@ func (d *dashboard) benchmarks(tiers []model.QuotaTierValueEstimate, selected st
 				return
 			}
 			kit.Spacer()
-			ui.Row().Style(s.Gap(6)).Hidden(func() bool { return ui.Current().Size().Get().Width < 640 }).Children(func() {
-				ui.Box().Style(s.Width(8), s.Height(8), s.Rotate(45), s.Radius(1.5), s.Background(s.Palette.Accent))
-				kit.Muted(d.T("quotaValueLegendMine"))
-				dot(tierColor(model.PlanTierPro), 8)
-				kit.Muted(d.T("quotaValueLegendMedian"))
+			ui.Dynamic(func() {
+				rows := benchmarkRows(tiers, d.window.Get() == 1)
+				d.benchmarkLegend(hasCoreBenchmarks(rows, m))
 			})
 			smallGroup(d.window, d.T("quotaValueWindowFiveHourTab"), d.T("quotaValueWindowWeeklyTab")).Label(d.T("quotaValueCommunityTitle"))
 		})
@@ -95,22 +109,55 @@ func (d *dashboard) benchmarks(tiers []model.QuotaTierValueEstimate, selected st
 				return
 			}
 			rows := benchmarkRows(tiers, weekly)
+			anyCore := hasCoreBenchmarks(rows, m)
 			ui.Column().Scrollbars(false).Style(s.Overflow(s.ScrollX), motion).Children(func() {
-				ui.Column().Style(s.Width(600), s.MinWidth(s.Fill)).Children(func() {
-					ui.Row().Style(s.Gap(16), s.Padding(0, 12, 8, 12), s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.BorderWidth(0, 0, 1, 0),
-						s.BorderColor(s.Palette.Border.Alpha(.65))).Children(func() {
-						cell(d.T("quotaValueColTier"), 106).Style(s.TextAlign(s.Start))
-						ruler := d.T("quotaValueColRuler")
-						ui.Text(ruler).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true)).Tooltip(ruler)
-						cell(d.T("quotaValueColMedian"), 118)
-						cell(d.T("quotaValueColUsers"), 80)
-					})
+				ui.Column().Style(s.Width(640), s.MinWidth(s.Fill)).Children(func() {
+					d.benchmarkHeader(anyCore)
 					for _, b := range rows {
 						d.benchmarkRow(b, selected, meta.MinContributors, m)
 					}
 				})
 			})
 		})
+	})
+}
+
+func (d *dashboard) benchmarkLegend(showCore bool) {
+	ink := tierColor(model.PlanTierPro)
+	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Hidden(func() bool { return ui.Current().Size().Get().Width < 680 }).Children(func() {
+		if showCore {
+			ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+				ui.Box().Style(s.Width(12), s.Height(6), s.Radius(3), s.Background(ink))
+				kit.Muted(d.T("quotaValueMiddleHalf"))
+			})
+		}
+		ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+			ui.Box().Style(s.Width(2.5), s.Height(10), s.Radius(1.25), s.Background(ink))
+			kit.Muted(d.T("quotaValueLegendMedian"))
+		})
+		ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+			ui.Box().Style(s.Width(8), s.Height(8), s.Rotate(45), s.Radius(1.5), s.Background(s.Palette.Accent))
+			kit.Muted(d.T("quotaValueLegendMine"))
+		})
+	})
+}
+
+func (d *dashboard) benchmarkHeader(anyCore bool) {
+	ruler := d.T("quotaValueColRuler")
+	ui.Row().Style(s.Gap(16), s.Padding(0, 12, 8, 12), s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.BorderWidth(0, 0, 1, 0),
+		s.BorderColor(s.Palette.Border.Alpha(.65))).Children(func() {
+		cell(d.T("quotaValueColTier"), 106).Style(s.TextAlign(s.Start))
+		if anyCore {
+			ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Padding(0, 8), s.Columns(s.Tracks(s.Fr(1), s.Fr(2), s.Fr(1)))).Tooltip(ruler).Children(func() {
+				ui.Text(d.T("quotaValueZoneLower")).Style(s.TextAlign(s.Center), s.SingleLine(true))
+				ui.Text(d.T("quotaValueMiddleHalf")).Style(s.TextAlign(s.Center), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text.Alpha(.8)), s.SingleLine(true))
+				ui.Text(d.T("quotaValueZoneUpper")).Style(s.TextAlign(s.Center), s.SingleLine(true))
+			})
+		} else {
+			ui.Text(ruler).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true)).Tooltip(ruler)
+		}
+		cell(d.T("quotaValueColMedian"), 118)
+		cell(d.T("quotaValueColUsers"), 80)
 	})
 }
 
@@ -121,7 +168,7 @@ func (d *dashboard) benchmarkRow(b benchmark, selected string, minimum int, m cu
 	active := owned && selected == key
 	c := b.window.Community
 	ink := tierColor(key)
-	line := ui.Row().Style(s.Gap(16), s.Align(s.Center), s.MinHeight(62), s.Padding(4, 12), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.42)))
+	line := ui.Row().Style(s.Gap(16), s.Align(s.Center), s.MinHeight(68), s.Padding(6, 12), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.42)))
 	if owned {
 		tint := s.LightDark(ink.Alpha(.06), ink.Alpha(.12))
 		line.Focusable().Role(ui.RoleButton).Label(name).Style(hover, s.Radius(8), s.When(active, s.Background(tint), s.BorderColor(s.Transparent))).
@@ -187,9 +234,15 @@ func (b benchmark) single(m currency) bool {
 func (d *dashboard) ruler(b benchmark, m currency) {
 	c := b.window.Community
 	tip := []string{d.T("quotaValueRulerTooltipMeta", "users", strconv.Itoa(c.ContributorCount), "samples", strconv.Itoa(c.SampleCount))}
-	if b.bounded && !b.single(m) {
+	switch {
+	case b.showCore(m):
+		tip = append(tip,
+			d.T("quotaValueRulerTooltipCore", "p25", m.formatQuota(b.p25), "p75", m.formatQuota(b.p75), "mid", m.formatQuota(b.mid)),
+			d.T("quotaValueRulerTooltipFullRange", "min", m.formatQuota(b.low), "max", m.formatQuota(b.high)),
+		)
+	case b.bounded && !b.single(m):
 		tip = append(tip, d.T("quotaValueRulerTooltipRange", "min", m.formatQuota(b.low), "max", m.formatQuota(b.high), "mid", m.formatQuota(b.mid)))
-	} else {
+	default:
 		tip = append(tip, d.T("quotaValueTickMid", "value", m.formatQuota(b.mid)))
 	}
 	if b.mine {
