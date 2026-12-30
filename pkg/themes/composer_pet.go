@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	MaxComposerPetSpriteBytes     = 160 << 10 // 160 KiB（兼容 5 行高清精灵图）
+	MaxComposerPetSpriteBytes     = 512 << 10 // 512 KiB（兼容 5 行高清 / 双模式精灵图）
 	MaxComposerPetSpriteDimension = 1024
 	ComposerPetCols               = 8
 	ComposerPetMinFrameSize       = 16

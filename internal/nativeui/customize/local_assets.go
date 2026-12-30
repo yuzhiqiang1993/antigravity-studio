@@ -49,7 +49,7 @@ func localPet(svc *service.StudioService, pack *model.EditableThemePack) {
 		if ext != ".png" && ext != ".webp" {
 			return
 		}
-		data := readAsset(root, filepath.FromSlash(src), 160<<10)
+		data := readAsset(root, filepath.FromSlash(src), maxPetSpriteBytes)
 		if len(data) > 0 {
 			urls[src] = "data:image/" + ext[1:] + ";base64," + base64.StdEncoding.EncodeToString(data)
 		}

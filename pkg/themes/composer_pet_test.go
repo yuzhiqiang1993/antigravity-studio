@@ -23,6 +23,16 @@ func makeTestPNG(t *testing.T, w, h int) []byte {
 	return buf.Bytes()
 }
 
+func makeUncompressedTestPNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	enc := png.Encoder{CompressionLevel: png.NoCompression}
+	if err := enc.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, w, h))); err != nil {
+		t.Fatalf("encode uncompressed png: %v", err)
+	}
+	return buf.Bytes()
+}
+
 func makeTestWebPVP8L(w, h int) []byte {
 	buf := make([]byte, 32)
 	copy(buf[0:4], "RIFF")
@@ -80,6 +90,7 @@ func TestValidateComposerPetFormatsAndRejectsInvalid(t *testing.T) {
 		"single-4x8.png":   makeTestPNG(t, 128, 64),
 		"single-5x8.png":   makeTestPNG(t, 128, 80),
 		"dual-8x8.png":     makeTestPNG(t, 128, 128),
+		"dual-8x8-hd.png":  makeUncompressedTestPNG(t, 256, 256),
 		"dual-10x8.png":    makeTestPNG(t, 128, 160),
 		"single-vp8l.webp": makeTestWebPVP8L(128, 64),
 		"dual-vp8x.webp":   makeTestWebPVP8X(256, 256),
@@ -127,6 +138,7 @@ func TestValidateComposerPetFormatsAndRejectsInvalid(t *testing.T) {
 	}{
 		{"assets/single-5x8.png", false, 5},
 		{"assets/dual-8x8.png", true, 4},
+		{"assets/dual-8x8-hd.png", true, 4},
 		{"assets/dual-10x8.png", true, 5},
 		{"assets/single-vp8l.webp", false, 4},
 		{"assets/dual-vp8x.webp", true, 4},

@@ -15,6 +15,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
+const maxPetSpriteBytes = 512 << 10
+
 func (e *workbench) petPanel() {
 	ui.Dynamic(func() {
 		d := e.doc.Get()
@@ -49,13 +51,13 @@ func (e *workbench) petPanel() {
 				})
 			}
 		})
-		ui.Text("8 × 4 / 5 / 8 / 10 · ≤ 1024 px · ≤ 160 KiB").Style(s.TextColor(s.Palette.TextMuted), s.FontSize(12))
+		ui.Text("8 × 4 / 5 / 8 / 10 · ≤ 1024 px · ≤ 512 KiB").Style(s.TextColor(s.Palette.TextMuted), s.FontSize(12))
 	})
 }
 
 func validSprite(data string) bool {
 	mime, raw := imageData(data)
-	if mime != "image/png" && mime != "image/webp" || len(raw) > 160<<10 {
+	if mime != "image/png" && mime != "image/webp" || len(raw) > maxPetSpriteBytes {
 		return false
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(raw))
@@ -69,14 +71,14 @@ func validSprite(data string) bool {
 func (e *workbench) pickSprite() {
 	svc, title := e.Svc, e.T("hostThemeBadgePet")
 	var data, ext string
-	bad := errors.New(title + " · PNG / WebP · 8 × 4 / 5 / 8 / 10 · ≤ 1024 px · ≤ 160 KiB")
+	bad := errors.New(title + " · PNG / WebP · 8 × 4 / 5 / 8 / 10 · ≤ 1024 px · ≤ 512 KiB")
 	e.Do(writeKey, func() error {
 		picked, err := svc.PickThemeWallpaperFile(title)
 		if err != nil || picked.DataURL == "" {
 			return err
 		}
 		ext = strings.ToLower(filepath.Ext(picked.FileName))
-		if ext != ".png" && ext != ".webp" || picked.SizeBytes > 160<<10 {
+		if ext != ".png" && ext != ".webp" || picked.SizeBytes > maxPetSpriteBytes {
 			return bad
 		}
 		if !validSprite(picked.DataURL) {
