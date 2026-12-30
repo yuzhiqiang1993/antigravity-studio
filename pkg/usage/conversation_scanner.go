@@ -10,7 +10,10 @@ import (
 	"log"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -376,6 +379,7 @@ func (r *UsageRepository) commitUsageSnapshot(
 	r.cacheLoadErr = nil
 	r.mu.Unlock()
 	r.scannedMtimes = nextMtimes
+	pruneStaleUsageCacheBackups(cachePath, usageDiskCacheVersion-1)
 	log.Printf("[UsageScanner] 会话快照已保存: 目标=%d, 保留会话=%d, Token=%d, 耗时=%v", targetCount, len(keys), totalTokens, time.Since(start))
 	return len(keys), totalTokens, nil
 }
@@ -403,6 +407,35 @@ func backupLegacyUsageCache(cachePath string, cacheMissing bool, oldVersion int)
 		return fmt.Errorf("usage backup is not a regular file")
 	}
 	return nil
+}
+
+// pruneStaleUsageCacheBackups 清理比 minKeepVersion 更早的历史迁移备份（.v<N>.bak），
+// 仅保留最近一次跨版本升级备份以防磁盘长期堆积。
+func pruneStaleUsageCacheBackups(cachePath string, minKeepVersion int) {
+	if minKeepVersion <= 1 {
+		return
+	}
+	dir := filepath.Dir(cachePath)
+	prefix := filepath.Base(cachePath) + ".v"
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".bak") {
+			continue
+		}
+		verText := strings.TrimSuffix(strings.TrimPrefix(name, prefix), ".bak")
+		ver, err := strconv.Atoi(verText)
+		if err != nil || ver <= 0 || ver >= minKeepVersion {
+			continue
+		}
+		fullPath := filepath.Join(dir, name)
+		if info, statErr := os.Lstat(fullPath); statErr == nil && info.Mode().IsRegular() {
+			_ = os.Remove(fullPath)
+		}
+	}
 }
 
 // 只读引用输入字段，当前会话编码完成后再复用缓冲。

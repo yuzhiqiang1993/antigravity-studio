@@ -160,10 +160,7 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 		return
 	}
-	// 两次查询使用同一对毫秒边界，避免滚动窗口在扫描宿主记录时漂移。
-	start, end, _ := store.UsageTimeRange(strconv.Itoa(opts.Days)+"d", nil, time.Now())
-	out := usageResponse{usageOptions: opts, Start: time.UnixMilli(start).Format(time.RFC3339Nano), End: time.UnixMilli(end).Format(time.RFC3339Nano)}
-	window := &model.CustomDateRange{StartDate: out.Start, EndDate: out.End}
+	rangeKey := strconv.Itoa(opts.Days) + "d"
 	filters := &model.UsageFilter{Model: opts.Model}
 	if opts.Host != "" {
 		filters.Sources = []string{opts.Host}
@@ -172,7 +169,11 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var warnings []string
-	stats, err := s.studioService.GetUsageStats("custom", window, filters)
+	// 使用标准滚动窗口键命中用量汇总缓存，避免毫秒边界抖动击穿缓存。
+	stats, err := s.studioService.GetUsageStats(rangeKey, nil, filters)
+	start, end, _ := store.UsageTimeRange(rangeKey, nil, time.Now())
+	out := usageResponse{usageOptions: opts, Start: time.UnixMilli(start).Format(time.RFC3339Nano), End: time.UnixMilli(end).Format(time.RFC3339Nano)}
+	window := &model.CustomDateRange{StartDate: out.Start, EndDate: out.End}
 	if err != nil {
 		warnings = append(warnings, "无法读取本地用量或计价数据。")
 	} else {

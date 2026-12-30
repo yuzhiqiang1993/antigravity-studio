@@ -443,6 +443,16 @@ func (s *ActivityStore) Version() uint64 {
 	return s.activityVersion.Load()
 }
 
+// PurgeEpoch 返回仅在清空或裁剪历史活动日志时递增的纪元号。
+func (s *ActivityStore) PurgeEpoch() uint64 {
+	if s == nil {
+		return 0
+	}
+	s.sessionVerMu.RLock()
+	defer s.sessionVerMu.RUnlock()
+	return s.sessionVerEpoch
+}
+
 // SessionVersion 返回指定会话（含其子代理日志）的局部写入版本号。
 // 无关会话写入不会使该值变化，避免多会话并发时 HUD L1 与子代理查询缓存互相误失效。
 func (s *ActivityStore) SessionVersion(convID string) uint64 {

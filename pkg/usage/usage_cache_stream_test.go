@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func usageScanRawConversation(entries []ParsedEntry) RawConversation {
@@ -84,5 +86,101 @@ func TestUsageIdentityRefreshMatchesFreshDecode(t *testing.T) {
 	_, want, _, err := r.readUsageCache(strings.NewReader(raw), int64(len(raw)))
 	if err != nil || !reflect.DeepEqual(got, want) || got[0].IdentityUncertain || !got[1].IdentityUncertain {
 		t.Fatalf("模型映射更新结果与重新读取不同：%v", err)
+	}
+}
+
+func TestUsageQueryCachePreservesHistoricalOnLiveActivityWrite(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	activity, err := store.NewActivityStore(paths, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = activity.Close() })
+	pricing := store.NewPricingCatalogFromJSON([]byte(`{}`)).Snapshot()
+	r := NewUsageRepository(session.NewReader(), paths, pricing, nil)
+	r.conversationRoots = []conversationScanRoot{{dir: paths.RootDir() + "/no-host", appSource: "cli"}}
+	r.SetActivityStore(activity)
+	t.Cleanup(func() { _ = r.Close() })
+
+	now := time.Now()
+	yesterdayStart := time.Date(now.Year(), now.Month(), now.Day()-2, 0, 0, 0, 0, now.Location())
+	yesterdayEnd := time.Date(now.Year(), now.Month(), now.Day()-1, 0, 0, 0, 0, now.Location()).Add(-time.Second)
+	histRange := &model.CustomDateRange{
+		StartDate: yesterdayStart.Format(time.RFC3339),
+		EndDate:   yesterdayEnd.Format(time.RFC3339),
+	}
+
+	if _, err := r.QueryUsageStatsWithPricing("custom", histRange, nil, pricing, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.QueryUsageStatsWithPricing("7d", nil, nil, pricing, false); err != nil {
+		t.Fatal(err)
+	}
+	r.queryMu.Lock()
+	if len(r.query.entries) != 2 {
+		r.queryMu.Unlock()
+		t.Fatalf("expected 2 cached query entries, got %d", len(r.query.entries))
+	}
+	r.queryMu.Unlock()
+
+	// 常规实时对话写入：仅失效动态窗口，保留历史窗口缓存
+	inTok := 120
+	modelID := "gemini-test"
+	activity.Enqueue(&model.ActivityLog{
+		ID:          "live-1",
+		Timestamp:   now.UnixMilli(),
+		Method:      "POST",
+		Path:        "/v1/messages",
+		StatusCode:  200,
+		ModelID:     &modelID,
+		InputTokens: &inTok,
+	}, nil)
+	activity.Flush(t.Context())
+
+	if _, err := r.QueryUsageStatsWithPricing("custom", histRange, nil, pricing, false); err != nil {
+		t.Fatal(err)
+	}
+	r.queryMu.Lock()
+	if len(r.query.entries) != 1 || !r.query.entries[0].historical {
+		r.queryMu.Unlock()
+		t.Fatalf("expected historical entry preserved and dynamic entry cleared, got %+v", r.query.entries)
+	}
+	r.queryMu.Unlock()
+
+	// 清空历史日志：PurgeEpoch 变化应清空所有缓存（含历史窗口）
+	if err := activity.ClearLogs(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.QueryUsageStatsWithPricing("7d", nil, nil, pricing, false); err != nil {
+		t.Fatal(err)
+	}
+	r.queryMu.Lock()
+	for _, entry := range r.query.entries {
+		if entry.historical {
+			r.queryMu.Unlock()
+			t.Fatal("historical entry should be cleared after ClearLogs")
+		}
+	}
+	r.queryMu.Unlock()
+}
+
+func TestPruneStaleUsageCacheBackupsKeepsLatestMigrationBackup(t *testing.T) {
+	dir := t.TempDir()
+	cachePath := dir + "/.deep_stats_cache.json"
+	for _, name := range []string{".v10.bak", ".v11.bak", ".v12.bak", ".notes.bak"} {
+		if err := os.WriteFile(cachePath+name, []byte("backup"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pruneStaleUsageCacheBackups(cachePath, usageDiskCacheVersion-1)
+	for _, removed := range []string{".v10.bak", ".v11.bak"} {
+		if _, err := os.Stat(cachePath + removed); !os.IsNotExist(err) {
+			t.Fatalf("stale backup %s should be removed", removed)
+		}
+	}
+	for _, kept := range []string{".v12.bak", ".notes.bak"} {
+		if _, err := os.Stat(cachePath + kept); err != nil {
+			t.Fatalf("expected %s to remain, got err=%v", kept, err)
+		}
 	}
 }

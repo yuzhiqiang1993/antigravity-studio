@@ -30,11 +30,12 @@ const (
 var errUsageRepositoryClosed = errors.New("usage repository is closed")
 
 type usageQueryEntry struct {
-	key     string
-	data    []byte
-	expires time.Time
-	used    uint64
-	bytes   int
+	key        string
+	data       []byte
+	expires    time.Time
+	used       uint64
+	bytes      int
+	historical bool
 }
 
 // Protected by UsageRepository.queryMu. Only serialized summaries are retained:
@@ -45,6 +46,7 @@ type usageQueryState struct {
 	bytes                   int
 	sequence                uint64
 	activityVersion         uint64
+	activityPurgeEpoch      uint64
 	identityVersion         uint64
 	pricingRevision         string
 	fileKnown               bool
@@ -65,10 +67,15 @@ func (r *UsageRepository) QueryUsageStatsWithPricing(kind string, custom *model.
 		return nil, errUsageRepositoryClosed
 	}
 	if r.activityStore != nil {
-		// A commit during this query must remain visible to the next query.
+		// 历史裁剪/清空需全量失效；常规新对话写入仅失效动态窗口，保留已完成的历史窗口汇总。
+		purgeEpoch := r.activityStore.PurgeEpoch()
 		version := r.activityStore.Version()
-		if version != r.query.activityVersion {
+		if purgeEpoch != r.query.activityPurgeEpoch {
 			r.clearUsageQueriesLocked()
+			r.query.activityPurgeEpoch = purgeEpoch
+			r.query.activityVersion = version
+		} else if version != r.query.activityVersion {
+			r.clearDynamicUsageQueriesLocked()
 			r.query.activityVersion = version
 		}
 	}
@@ -139,7 +146,7 @@ func (r *UsageRepository) QueryUsageStatsWithPricing(kind string, custom *model.
 	// An external atomic writer may replace the source during aggregation. Return
 	// the query's result, but do not label it as a summary of the newer file.
 	if !r.query.lastScan.IsZero() && sameUsageCacheFile(before, r.query.fileInfo) {
-		r.storeUsageQueryLocked(key, stats, usageQueryExpiry(now, r.query.lastScan, ttl))
+		r.storeUsageQueryEntryLocked(key, stats, usageQueryExpiry(now, r.query.lastScan, ttl), ttl == usageHistoricalTTL)
 	}
 	return stats, nil
 }
@@ -263,6 +270,16 @@ func (r *UsageRepository) clearUsageQueriesLocked() {
 	r.query.bytes = 0
 }
 
+func (r *UsageRepository) clearDynamicUsageQueriesLocked() {
+	for i := 0; i < len(r.query.entries); {
+		if !r.query.entries[i].historical {
+			r.removeUsageQueryLocked(i)
+			continue
+		}
+		i++
+	}
+}
+
 func (r *UsageRepository) removeUsageQueryLocked(i int) {
 	entries := r.query.entries
 	r.query.bytes -= entries[i].bytes
@@ -273,6 +290,10 @@ func (r *UsageRepository) removeUsageQueryLocked(i int) {
 }
 
 func (r *UsageRepository) storeUsageQueryLocked(key string, stats *model.UsageStats, expires time.Time) {
+	r.storeUsageQueryEntryLocked(key, stats, expires, false)
+}
+
+func (r *UsageRepository) storeUsageQueryEntryLocked(key string, stats *model.UsageStats, expires time.Time, historical bool) {
 	data, err := json.Marshal(stats)
 	if err != nil {
 		return
@@ -291,7 +312,7 @@ func (r *UsageRepository) storeUsageQueryLocked(key string, stats *model.UsageSt
 		r.removeUsageQueryLocked(oldest)
 	}
 	r.query.sequence++
-	r.query.entries = append(r.query.entries, usageQueryEntry{key, data, expires, r.query.sequence, size})
+	r.query.entries = append(r.query.entries, usageQueryEntry{key, data, expires, r.query.sequence, size, historical})
 	r.query.bytes += size
 }
 
