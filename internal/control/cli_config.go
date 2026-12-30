@@ -327,8 +327,8 @@ func (c *cliContext) cmdModels(args []string) int {
 		targetID := fs.String("target-id", "", "策略目标 ID")
 		enable := fs.Bool("enable", false, "开启")
 		disable := fs.Bool("disable", false, "关闭")
-		maxLimit := fs.Int64("max-limit", -1, "工作上限 max_token_limit")
-		threshold := fs.Int64("threshold", -1, "token 阈值")
+		maxLimit := fs.Int64("max-limit", -1, "生效工作上限 max_token_limit")
+		threshold := fs.Int64("threshold", -1, "透传保留字段 token_threshold（当前宿主未作为提前触发线读取，生效上限请设 --max-limit）")
 		clear := fs.Bool("clear", false, "移除该目标的压缩策略")
 		if err := fs.Parse(args[1:]); err != nil {
 			return c.emitFlagError(err)

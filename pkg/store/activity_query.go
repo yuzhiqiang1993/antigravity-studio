@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -126,6 +127,59 @@ func (s *ActivityStore) LatestSessionClientSource(ctx context.Context, sessionID
 		return "", nil
 	}
 	return source.String, err
+}
+
+// LatestMainSessionModel 读取主会话最近一条非子代理、非辅助请求的模型 ID，
+// 供服务重启或内存缓存淘汰后恢复 inherit 子代理策略的父会话模型。
+func (s *ActivityStore) LatestMainSessionModel(ctx context.Context, sessionID string) (string, error) {
+	if s == nil || s.db == nil || strings.TrimSpace(sessionID) == "" {
+		return "", nil
+	}
+	var modelID, identityJSON sql.NullString
+	query := `SELECT coalesce(model_id, ''), coalesce(model_identity_json, '')
+	FROM activity_logs
+	WHERE session_id = ?
+	  AND (
+	      is_subagent = 0
+	      OR NOT (json_valid(extra_metadata_json) AND coalesce(json_extract(extra_metadata_json, '$.parent_session_id'), '') <> '')
+	  )
+	  AND ` + hudNonAuxCompressionWhereSQL + `
+	  AND (trim(coalesce(model_id, '')) <> '' OR trim(coalesce(model_identity_json, '')) <> '')
+	ORDER BY timestamp DESC, rowid DESC
+	LIMIT 1`
+	err := s.db.QueryRowContext(ctx, query, strings.TrimSpace(sessionID)).Scan(&modelID, &identityJSON)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return extractMainSessionModelID(modelID.String, identityJSON.String), nil
+}
+
+func extractMainSessionModelID(modelID, identityJSON string) string {
+	var meta struct {
+		CatalogModelID   string `json:"catalog_model_id"`
+		RequestedModelID string `json:"requested_model_id"`
+		UpstreamModelID  string `json:"upstream_model_id"`
+	}
+	if trimmed := strings.TrimSpace(identityJSON); trimmed != "" {
+		_ = json.Unmarshal([]byte(trimmed), &meta)
+	}
+	isPlaceholder := func(id string) bool {
+		return strings.HasPrefix(strings.ToUpper(strings.TrimSpace(id)), "MODEL_PLACEHOLDER_")
+	}
+	for _, cand := range []string{meta.CatalogModelID, meta.RequestedModelID, modelID, meta.UpstreamModelID} {
+		if v := strings.TrimSpace(cand); v != "" && !isPlaceholder(v) {
+			return v
+		}
+	}
+	for _, cand := range []string{meta.RequestedModelID, modelID} {
+		if v := strings.TrimSpace(cand); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // ListRecentSessionActivity 获取会话最近 30 条活动，排除辅助任务和带父会话关联的子代理请求。

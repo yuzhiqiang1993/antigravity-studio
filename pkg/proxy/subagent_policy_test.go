@@ -513,3 +513,83 @@ func TestSubagentRoleRulesPriorityAndFallback(t *testing.T) {
 		t.Fatalf("broken rule should fallback to global custom: %+v", decBroken)
 	}
 }
+
+func TestMainSessionModelTrackerLRUAndRestartRecovery(t *testing.T) {
+	// 1. LRU：持续更新的活跃长会话不应被后来者按 FIFO 淘汰
+	var tracker mainSessionModelTracker
+	tracker.Record("active-long", "gemini-2.5-pro")
+	for i := range maxTrackedMainSessions - 1 {
+		tracker.Record(fmt.Sprintf("short-%d", i), "gemini-3.8-flash-high")
+	}
+	// 刷新活跃会话到队尾，再插入一条新会话触发淘汰
+	tracker.Record("active-long", "gemini-4-argon-medium")
+	tracker.Record("overflow-new", "gemini-3.8-flash-high")
+	if got := tracker.Lookup("active-long"); got != "gemini-4-argon-medium" {
+		t.Fatalf("active long session was evicted early: got %q", got)
+	}
+	if got := tracker.Lookup("short-0"); got != "" {
+		t.Fatalf("oldest idle session should be evicted, got %q", got)
+	}
+
+	// 2. 重启清空内存后，inherit 策略应从 ActivityStore 回填父会话模型（跳过子代理和辅助请求）
+	srv, cfgStore, actStore, _ := newSubagentPolicyTestEnv(t)
+	if err := cfgStore.Update(func(cfg *model.AppConfig) error {
+		cfg.SubagentModelPolicy = model.SubagentModelPolicy{Mode: model.SubagentModelModeInherit}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sid := "conv-persisted-parent"
+	mainModel := "gemini-4-argon-medium"
+	mainIdentity := `{"requested_model_id":"MODEL_PLACEHOLDER_M999","catalog_model_id":"gemini-4-argon-medium"}`
+	subModel := "gemini-3.8-flash-high"
+	subExtra := `{"parent_session_id":"conv-persisted-parent"}`
+	auxState := "prompt_prediction"
+	auxModel := "gemini-aux-ignore"
+	now := time.Now().UnixMilli()
+	actStore.Enqueue(&model.ActivityLog{
+		ID:                "log-main",
+		Timestamp:         now - 3000,
+		Method:            http.MethodPost,
+		Path:              "/v1internal:generateContent",
+		StatusCode:        200,
+		SessionID:         &sid,
+		ModelID:           &mainModel,
+		ModelIdentityJSON: &mainIdentity,
+	}, nil)
+	actStore.Enqueue(&model.ActivityLog{
+		ID:                "log-sub",
+		Timestamp:         now - 2000,
+		Method:            http.MethodPost,
+		Path:              "/v1internal:generateContent",
+		StatusCode:        200,
+		SessionID:         &sid,
+		IsSubagent:        true,
+		ModelID:           &subModel,
+		ExtraMetadataJSON: &subExtra,
+	}, nil)
+	actStore.Enqueue(&model.ActivityLog{
+		ID:               "log-aux",
+		Timestamp:        now - 1000,
+		Method:           http.MethodPost,
+		Path:             "/v1internal:generateContent",
+		StatusCode:       200,
+		SessionID:        &sid,
+		CompressionState: &auxState,
+		ModelID:          &auxModel,
+	}, nil)
+	actStore.Flush(t.Context())
+	srv.mainSessionModels.Clear()
+
+	dec := srv.resolveSubagentPolicyDecision(cfgStore.Get(), "gemini-3.8-flash-high", &requestSessionContext{
+		SessionID:       "child-after-restart",
+		IsSubagent:      true,
+		ParentSessionID: sid,
+	})
+	if !dec.Applied || dec.TargetModelID != "gemini-4-argon-medium" {
+		t.Fatalf("expected restart recovery to inherit %q, got %+v", mainModel, dec)
+	}
+	if got := srv.mainSessionModels.Lookup(sid); got != "gemini-4-argon-medium" {
+		t.Fatalf("expected recovered model to warm tracker cache, got %q", got)
+	}
+}

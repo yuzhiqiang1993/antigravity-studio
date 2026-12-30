@@ -3,8 +3,10 @@ package proxy
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
@@ -54,6 +56,9 @@ func (t *mainSessionModelTracker) Record(sessionID, modelID string) {
 	}
 	if _, exists := t.models[sid]; exists {
 		t.models[sid] = mid
+		if idx := slices.Index(t.order, sid); idx >= 0 && idx != len(t.order)-1 {
+			t.order = append(slices.Delete(t.order, idx, idx+1), sid)
+		}
 		return
 	}
 	if len(t.order) >= maxTrackedMainSessions {
@@ -83,6 +88,23 @@ func (t *mainSessionModelTracker) Clear() {
 	defer t.mu.Unlock()
 	t.models = nil
 	t.order = nil
+}
+
+func (s *Server) lookupMainSessionModel(parentSessionID string) string {
+	if mid := s.mainSessionModels.Lookup(parentSessionID); mid != "" {
+		return mid
+	}
+	if s == nil || s.activityStore == nil || strings.TrimSpace(parentSessionID) == "" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	recovered, err := s.activityStore.LatestMainSessionModel(ctx, parentSessionID)
+	if err != nil || strings.TrimSpace(recovered) == "" {
+		return ""
+	}
+	s.mainSessionModels.Record(parentSessionID, recovered)
+	return s.mainSessionModels.Lookup(parentSessionID)
 }
 
 type subagentPolicyDecision struct {
@@ -177,7 +199,7 @@ func (s *Server) evaluateSubagentPolicyCandidate(
 	case model.SubagentModelModeOfficialDefault, "":
 		return subagentPolicyDecision{PolicyMatch: cand.MatchSource}, true
 	case model.SubagentModelModeInherit:
-		desired = s.mainSessionModels.Lookup(parentSessionID)
+		desired = s.lookupMainSessionModel(parentSessionID)
 		if desired == "" {
 			return subagentPolicyDecision{PolicyMatch: cand.MatchSource}, false
 		}

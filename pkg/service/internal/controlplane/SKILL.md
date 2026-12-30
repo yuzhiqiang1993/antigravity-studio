@@ -144,7 +144,7 @@ studioctl network node-check cancel --run-id RUN_ID --json
 studioctl models list --query '显示名称' --json
 studioctl models sync --json
 studioctl models official --disable --id MODEL_ID --json
-studioctl models compression --target-type official_catalog_model --target-id MODEL_ID --max-limit 200000 --threshold 150000 --json
+studioctl models compression --target-type official_catalog_model --target-id MODEL_ID --max-limit 200000 --json
 studioctl byok presets --json
 studioctl byok list --json
 studioctl byok fetch PROVIDER_ID --json
@@ -162,7 +162,7 @@ studioctl pricing clear MODEL_KEY --json
 ```
 
 - `models sync`（MCP `studio_models_sync`）向官方拉取最新目录；网络代理刚切换后可加 `--retry`。
-- `models compression` 支持为 `official_catalog_model` 首次创建策略，并调整工作上限 `--max-limit`（`max_token_limit`）与压缩阈值 `--threshold`（`token_threshold`），`--clear` 恢复默认。
+- `models compression` 支持为 `official_catalog_model` 首次创建策略，并调整生效工作上限 `--max-limit`（`max_token_limit`），`--clear` 恢复默认；`--threshold`（`token_threshold`）当前宿主暂未作为提前压缩触发线读取，仅保留透传兼容。
 - 只刷新已保存服务商的模型目录时，用 `byok fetch PROVIDER_ID` 或 `studio_byok_fetch`。已有绑定不变。`byok add --auto-fetch` 会保存绑定。
 - 仅当 OpenAI Chat 或 Responses 兼容网关支持 `prompt_cache_key` 且用户希望启用时，用 `studioctl byok add --id PROVIDER_ID --send-prompt-cache-key=true --json`。MCP `studio_byok_upsert` 对应 `send_prompt_cache_key`。传 `false` 可关闭，省略保留原值。此项不改变工具权限和推理回放。
 - `byok add`（MCP `studio_byok_upsert`）支持 `--api-key-env` / MCP `api_key_env` 从进程环境变量注入密钥（优先于明文）、Vertex AI `--clear-credentials-file` 清除凭据路径、服务商级 `--enable`/`--disable`、端点覆写与连接超时/重试参数。单模型精细配置与删除使用 `byok model update/remove`（MCP `studio_byok_model`，支持 `--auto-reasoning` 自定义 `auto` 思考映射）。`byok test` 支持 `--variant VARIANT_ID`、`--tools`、`--stream`、`--fast`（两轮工具/流式/Fast 探测可能产生费用，先确认）和 `--all`。
