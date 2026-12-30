@@ -79,40 +79,41 @@ type rawCommunityRegistry struct {
 }
 
 type rawCommunityThemeRow struct {
-	ID              string                            `json:"id"`
-	UID             string                            `json:"uid"`
-	Slug            string                            `json:"slug"`
-	LegacyID        string                            `json:"legacy_id"`
-	AuthorKey       string                            `json:"author_key"`
-	SourcePath      string                            `json:"source_path"`
-	Name            string                            `json:"name"`
-	DisplayName     string                            `json:"display_name"`
-	DisplayNameZH   string                            `json:"display_name_zh"`
-	Description     string                            `json:"description"`
-	DescriptionZH   string                            `json:"description_zh"`
-	I18n            map[string]model.ThemeLocaleEntry `json:"i18n,omitempty"`
-	Version         string                            `json:"version"`
-	Author          rawCommunityAuthor                `json:"author"`
-	Homepage        string                            `json:"homepage"`
-	Repository      string                            `json:"repository"`
-	Tags            []string                          `json:"tags"`
-	HasLight        bool                              `json:"has_light"`
-	HasDark         bool                              `json:"has_dark"`
-	HasWallpaper    bool                              `json:"has_wallpaper"`
-	HasComposerPet  bool                              `json:"has_composer_pet"`
-	CoverPath       string                            `json:"cover_path"`
-	CoverRendering  string                            `json:"cover_rendering"`
-	CoverBackground string                            `json:"cover_background"`
-	ArchivePath     string                            `json:"archive_path"`
-	SHA256          string                            `json:"sha256"`
-	SizeBytes       int64                             `json:"size_bytes"`
-	Downloads       int64                             `json:"downloads"`
-	RecentDownloads int64                             `json:"recent_downloads"`
-	Likes           int64                             `json:"likes"`
-	Favorites       int64                             `json:"favorites"`
-	PublishedAt     string                            `json:"published_at"`
-	UpdatedAt       string                            `json:"updated_at"`
-	Variants        []rawCommunityVariantRow          `json:"variants"`
+	ID                   string                            `json:"id"`
+	UID                  string                            `json:"uid"`
+	Slug                 string                            `json:"slug"`
+	LegacyID             string                            `json:"legacy_id"`
+	AuthorKey            string                            `json:"author_key"`
+	SourcePath           string                            `json:"source_path"`
+	Name                 string                            `json:"name"`
+	DisplayName          string                            `json:"display_name"`
+	DisplayNameZH        string                            `json:"display_name_zh"`
+	Description          string                            `json:"description"`
+	DescriptionZH        string                            `json:"description_zh"`
+	I18n                 map[string]model.ThemeLocaleEntry `json:"i18n,omitempty"`
+	Version              string                            `json:"version"`
+	Author               rawCommunityAuthor                `json:"author"`
+	Homepage             string                            `json:"homepage"`
+	Repository           string                            `json:"repository"`
+	Tags                 []string                          `json:"tags"`
+	HasLight             bool                              `json:"has_light"`
+	HasDark              bool                              `json:"has_dark"`
+	HasWallpaper         bool                              `json:"has_wallpaper"`
+	HasAnimatedWallpaper bool                              `json:"has_animated_wallpaper"`
+	HasComposerPet       bool                              `json:"has_composer_pet"`
+	CoverPath            string                            `json:"cover_path"`
+	CoverRendering       string                            `json:"cover_rendering"`
+	CoverBackground      string                            `json:"cover_background"`
+	ArchivePath          string                            `json:"archive_path"`
+	SHA256               string                            `json:"sha256"`
+	SizeBytes            int64                             `json:"size_bytes"`
+	Downloads            int64                             `json:"downloads"`
+	RecentDownloads      int64                             `json:"recent_downloads"`
+	Likes                int64                             `json:"likes"`
+	Favorites            int64                             `json:"favorites"`
+	PublishedAt          string                            `json:"published_at"`
+	UpdatedAt            string                            `json:"updated_at"`
+	Variants             []rawCommunityVariantRow          `json:"variants"`
 }
 
 type rawCommunityVariantRow struct {
@@ -402,41 +403,42 @@ func buildCommunityRecord(
 	}
 
 	item := model.CommunityThemeItem{
-		ID:              id,
-		UID:             uid,
-		Slug:            slug,
-		LegacyID:        legacyID,
-		AuthorKey:       authorKey,
-		Name:            id,
-		DisplayName:     baseDisplay,
-		Description:     baseDesc,
-		Version:         strings.TrimSpace(row.Version),
-		AuthorName:      authorName,
-		AuthorURL:       authorURL,
-		AuthorGitHub:    authorGH,
-		AuthorAvatar:    authorAvatar,
-		IsOfficial:      isOfficialCommunityAuthor(authorKey, authorGH),
-		Homepage:        sanitizeExternalURL(row.Homepage),
-		Repository:      sanitizeExternalURL(row.Repository),
-		Tags:            cleanTagSlice(row.Tags),
-		HasLight:        row.HasLight,
-		HasDark:         row.HasDark,
-		HasWallpaper:    row.HasWallpaper,
-		HasComposerPet:  row.HasComposerPet,
-		CoverURL:        coverURL,
-		CoverFallback:   coverFallback,
-		CoverRendering:  normalizeRendering(row.CoverRendering),
-		CoverBackground: strings.TrimSpace(row.CoverBackground),
-		ArchiveURL:      archiveURL,
-		ArchiveFallback: archiveFallback,
-		SHA256:          strings.ToLower(strings.TrimSpace(row.SHA256)),
-		SizeBytes:       row.SizeBytes,
-		Downloads:       downloads,
-		RecentDownloads: max(0, row.RecentDownloads),
-		PublishedAt:     strings.TrimSpace(row.PublishedAt),
-		UpdatedAt:       strings.TrimSpace(row.UpdatedAt),
-		I18n:            CloneThemeI18n(i18n),
-		Variants:        variants,
+		ID:                   id,
+		UID:                  uid,
+		Slug:                 slug,
+		LegacyID:             legacyID,
+		AuthorKey:            authorKey,
+		Name:                 id,
+		DisplayName:          baseDisplay,
+		Description:          baseDesc,
+		Version:              strings.TrimSpace(row.Version),
+		AuthorName:           authorName,
+		AuthorURL:            authorURL,
+		AuthorGitHub:         authorGH,
+		AuthorAvatar:         authorAvatar,
+		IsOfficial:           isOfficialCommunityAuthor(authorKey, authorGH),
+		Homepage:             sanitizeExternalURL(row.Homepage),
+		Repository:           sanitizeExternalURL(row.Repository),
+		Tags:                 cleanTagSlice(row.Tags),
+		HasLight:             row.HasLight,
+		HasDark:              row.HasDark,
+		HasWallpaper:         row.HasWallpaper,
+		HasAnimatedWallpaper: row.HasAnimatedWallpaper,
+		HasComposerPet:       row.HasComposerPet,
+		CoverURL:             coverURL,
+		CoverFallback:        coverFallback,
+		CoverRendering:       normalizeRendering(row.CoverRendering),
+		CoverBackground:      strings.TrimSpace(row.CoverBackground),
+		ArchiveURL:           archiveURL,
+		ArchiveFallback:      archiveFallback,
+		SHA256:               strings.ToLower(strings.TrimSpace(row.SHA256)),
+		SizeBytes:            row.SizeBytes,
+		Downloads:            downloads,
+		RecentDownloads:      max(0, row.RecentDownloads),
+		PublishedAt:          strings.TrimSpace(row.PublishedAt),
+		UpdatedAt:            strings.TrimSpace(row.UpdatedAt),
+		I18n:                 CloneThemeI18n(i18n),
+		Variants:             variants,
 	}
 	applyLocalizedCommunityItem(&item, targetLocale)
 	return CommunityRegistryRecord{

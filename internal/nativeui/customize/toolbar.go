@@ -180,6 +180,9 @@ func (g *gallery) filters(result *ui.Memo[*galleryPage]) {
 				ui.Show(func() bool {
 					return slices.ContainsFunc(g.cloud.Get().Themes, func(c model.CommunityThemeItem) bool { return c.HasComposerPet })
 				}, func() { toggle("ghost", "hostThemeFilterPet", g.pets) })
+				ui.Show(func() bool {
+					return slices.ContainsFunc(g.cloud.Get().Themes, func(c model.CommunityThemeItem) bool { return c.HasAnimatedWallpaper })
+				}, func() { toggle("wand-sparkles", "hostThemeFilterAnimatedWallpaper", g.animated) })
 				status("package-plus", "hostThemeUninstalled")
 			})
 			ui.Show(func() bool {

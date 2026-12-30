@@ -461,6 +461,7 @@ func TestServiceCloudLiveStatsReportAndAnnouncements(t *testing.T) {
 					"version": "1.0.0",
 					"author": {"name": "Alice", "url": "https://github.com/alice", "github": "alice"},
 					"has_light": true,
+					"has_animated_wallpaper": true,
 					"has_composer_pet": true,
 					"published_at": "2026-12-21T12:00:00Z",
 					"updated_at": "2026-12-22T01:00:00Z",
@@ -525,7 +526,7 @@ func TestServiceCloudLiveStatsReportAndAnnouncements(t *testing.T) {
 
 	cat := mgr.ListCommunityThemes(true)
 	if len(cat.Themes) != 1 || cat.Themes[0].Downloads != 128 || cat.Themes[0].RecentDownloads != 9 ||
-		!cat.Themes[0].HasComposerPet || cat.Themes[0].PublishedAt != "2026-12-21T12:00:00Z" || cat.Themes[0].IsOfficial {
+		!cat.Themes[0].HasAnimatedWallpaper || !cat.Themes[0].HasComposerPet || cat.Themes[0].PublishedAt != "2026-12-21T12:00:00Z" || cat.Themes[0].IsOfficial {
 		t.Fatalf("expected live downloads, recent_downloads, pet & published_at merged into catalog, got %+v", cat.Themes)
 	}
 	if counts := cat.Themes[0].Reactions; counts == nil || counts.Likes != 4 || counts.Favorites != 2 {
@@ -818,6 +819,7 @@ func TestThemeManagerCommunityLocalePatchAndLegacyPluginBackfill(t *testing.T) {
 					"version": "1.0.1",
 					"author": {"name": "yuzhiqiang1993", "url": "https://github.com/yuzhiqiang1993", "github": "yuzhiqiang1993"},
 					"has_light": true,
+					"has_animated_wallpaper": true,
 					"has_composer_pet": true,
 					"published_at": "2026-12-21T12:00:00Z",
 					"updated_at": "2026-12-22T01:00:00Z",

@@ -254,7 +254,7 @@ func TestGalleryFilteringAndActionTargets(t *testing.T) {
 			{Source: model.ThemeSourcePack, PackID: "installed-id", DisplayName: "Legacy"},
 		}})
 		g.cloud = ui.NewSignal(&model.CommunityThemeCatalog{Themes: []model.CommunityThemeItem{
-			{ID: "catalog-id", UID: "artist/name", InstalledPackID: "installed-id", InstalledInApp: true, HasLight: true, HasDark: true, DisplayName: "Dawn", HasComposerPet: true, AuthorName: "Artist", SearchAliases: []string{"sunrise"},
+			{ID: "catalog-id", UID: "artist/name", InstalledPackID: "installed-id", InstalledInApp: true, HasLight: true, HasDark: true, DisplayName: "Dawn", HasComposerPet: true, HasAnimatedWallpaper: true, AuthorName: "Artist", SearchAliases: []string{"sunrise"},
 				Variants: []model.ThemeVariantSummary{{Mode: "dark", Preview: model.ThemePreviewPalette{Background: "#121212", Foreground: "#efefef", Primary: "#bedffe"}}}},
 			{ID: "another-id", DisplayName: "Sunset", AuthorName: "Other"},
 		}})
@@ -280,6 +280,16 @@ func TestGalleryFilteringAndActionTargets(t *testing.T) {
 	if !tt.HasText("Dawn") || tt.HasText("Sunset") {
 		t.Fatal("精灵筛选未生效")
 	}
+	click("hostThemeFilterPet")
+	click("hostThemeFilterAnimatedWallpaper")
+	if !tt.HasText("Dawn") || tt.HasText("Sunset") {
+		t.Fatal("动态壁纸筛选未生效")
+	}
+	click("hostThemeClearFilterBtn")
+	if !tt.HasText("Dawn") || !tt.HasText("Sunset") {
+		t.Fatal("清除动态壁纸筛选未生效")
+	}
+	click("hostThemeFilterPet")
 	tt.Resize(780, 600)
 	tt.Frame()
 	click("hostThemeApplyBtn")

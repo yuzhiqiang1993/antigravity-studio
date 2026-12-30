@@ -28,31 +28,31 @@ const (
 
 type gallery struct {
 	*kit.Page
-	local                                        *ui.Signal[*model.ThemeCatalogSnapshot]
-	cloud                                        *ui.Signal[*model.CommunityThemeCatalog]
-	loading, fetching, opening                   *ui.Signal[bool]
-	autoplay                                     *ui.Signal[bool]
-	studioMode, studioPalette                    *ui.Signal[string]
-	studioOpen                                   *ui.Signal[bool]
-	editor                                       *ui.Signal[*workbench]
-	apply                                        *ui.Signal[*card]
-	tab, page                                    *ui.Signal[int]
-	query, status, sort, author                  *ui.Signal[string]
-	pets, liked, saved, batch, leaders, warnings *ui.Signal[bool]
-	selection                                    *ui.Set[string]
-	progress                                     *ui.Signal[string]
-	marks                                        *ui.Signal[*marks]
-	marksPath                                    string
-	writingMarks, syncAfterSave                  bool
-	savedMarks                                   *marks
-	openSequence                                 uint64
-	openingCard                                  card
-	scroll                                       ui.Element
-	covers                                       map[string]*coverJob
-	coverQueue                                   []*coverJob
-	activeCovers                                 int
-	coverSequence                                uint64
-	avatars                                      map[string]*ui.Signal[ui.ImageSource]
+	local                                                  *ui.Signal[*model.ThemeCatalogSnapshot]
+	cloud                                                  *ui.Signal[*model.CommunityThemeCatalog]
+	loading, fetching, opening                             *ui.Signal[bool]
+	autoplay                                               *ui.Signal[bool]
+	studioMode, studioPalette                              *ui.Signal[string]
+	studioOpen                                             *ui.Signal[bool]
+	editor                                                 *ui.Signal[*workbench]
+	apply                                                  *ui.Signal[*card]
+	tab, page                                              *ui.Signal[int]
+	query, status, sort, author                            *ui.Signal[string]
+	pets, animated, liked, saved, batch, leaders, warnings *ui.Signal[bool]
+	selection                                              *ui.Set[string]
+	progress                                               *ui.Signal[string]
+	marks                                                  *ui.Signal[*marks]
+	marksPath                                              string
+	writingMarks, syncAfterSave                            bool
+	savedMarks                                             *marks
+	openSequence                                           uint64
+	openingCard                                            card
+	scroll                                                 ui.Element
+	covers                                                 map[string]*coverJob
+	coverQueue                                             []*coverJob
+	activeCovers                                           int
+	coverSequence                                          uint64
+	avatars                                                map[string]*ui.Signal[ui.ImageSource]
 }
 
 func View(p *kit.Page) {
@@ -97,7 +97,7 @@ func newGallery(p *kit.Page) *gallery {
 		editor: ui.NewSignal[*workbench](nil), apply: ui.NewSignal[*card](nil),
 		tab: ui.NewSignal(discover), page: ui.NewSignal(1), query: ui.NewSignal(""), author: ui.NewSignal(""),
 		status: ui.NewSignal("commonAll"), sort: ui.NewSignal("hostThemeSortPopular"),
-		pets: ui.NewSignal(false), liked: ui.NewSignal(false), saved: ui.NewSignal(false),
+		pets: ui.NewSignal(false), animated: ui.NewSignal(false), liked: ui.NewSignal(false), saved: ui.NewSignal(false),
 		batch: ui.NewSignal(false), leaders: ui.NewSignal(false), warnings: ui.NewSignal(false),
 		selection: ui.NewSet[string](), progress: ui.NewSignal(""), marks: ui.NewSignal(&marks{}),
 	}
@@ -198,6 +198,7 @@ func (g *gallery) reset() {
 	g.status.Set("commonAll")
 	g.author.Set("")
 	g.pets.Set(false)
+	g.animated.Set(false)
 	g.liked.Set(false)
 	g.saved.Set(false)
 	g.page.Set(1)
@@ -229,7 +230,7 @@ func (g *gallery) results() *galleryPage {
 	pages := max(1, (len(list)+pageSize-1)/pageSize)
 	page := max(1, min(g.page.Get(), pages))
 	shown := list[(page-1)*pageSize : min(page*pageSize, len(list))]
-	filtered := g.author.Get() != "" || strings.TrimSpace(g.query.Get()) != "" || g.status.Get() != "commonAll" || g.liked.Get() || g.saved.Get() || g.pets.Get()
+	filtered := g.author.Get() != "" || strings.TrimSpace(g.query.Get()) != "" || g.status.Get() != "commonAll" || g.liked.Get() || g.saved.Get() || g.pets.Get() || g.animated.Get()
 	return &galleryPage{tab: tab, page: page, pages: pages, total: len(list), items: list, shown: shown, filtered: filtered}
 }
 
@@ -351,7 +352,7 @@ func (g *gallery) offline() {
 
 func (g *gallery) filter(items []card, tab int) []card {
 	q, status, author := strings.ToLower(strings.TrimSpace(g.query.Get())), g.status.Get(), g.author.Get()
-	liked, saved, pets := g.liked.Get(), g.saved.Get(), g.pets.Get()
+	liked, saved, pets, animated := g.liked.Get(), g.saved.Get(), g.pets.Get(), g.animated.Get()
 	var flags marks
 	if liked || saved {
 		flags = *g.marks.Get()
@@ -361,7 +362,7 @@ func (g *gallery) filter(items []card, tab int) []card {
 		if status == "hostThemeUpdateBadge" && !c.HasUpdate || status == "hostThemeUninstalled" && c.InstalledInApp {
 			continue
 		}
-		if pets && (c.remote == nil || !c.remote.HasComposerPet) || author != "" && !c.by(author) {
+		if pets && (c.remote == nil || !c.remote.HasComposerPet) || animated && (c.remote == nil || !c.remote.HasAnimatedWallpaper) || author != "" && !c.by(author) {
 			continue
 		}
 		mark := flags[c.markKey()]
