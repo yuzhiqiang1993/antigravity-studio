@@ -55,6 +55,7 @@ type studioTelemetryPingPayload struct {
 	OS         string `json:"os"`
 	Arch       string `json:"arch"`
 	Locale     string `json:"locale"`
+	Timezone   string `json:"timezone,omitempty"`
 	Channel    string `json:"channel"`
 }
 
@@ -291,7 +292,7 @@ func ReportCommunityThemeInstall(ctx context.Context, transport http.RoundTrippe
 	return 0
 }
 
-// SendTelemetryPing 发送匿名装机/日活心跳（仅版本、平台、架构与语言，不含任何账号或隐私数据）。
+// SendTelemetryPing 发送匿名装机/日活心跳（仅版本、平台、架构、语言与粗粒度时区，不含任何账号或隐私数据）。
 func SendTelemetryPing(ctx context.Context, transport http.RoundTripper, installID, appVersion, osName, arch, locale string) error {
 	base := StudioAPIBaseURL()
 	cleanID := strings.TrimSpace(installID)
@@ -304,6 +305,7 @@ func SendTelemetryPing(ctx context.Context, transport http.RoundTripper, install
 		OS:         strings.TrimSpace(osName),
 		Arch:       strings.TrimSpace(arch),
 		Locale:     strings.TrimSpace(locale),
+		Timezone:   detectLocalTimezone(),
 		Channel:    "stable",
 	}
 	raw, err := json.Marshal(payload)
@@ -312,6 +314,51 @@ func SendTelemetryPing(ctx context.Context, transport http.RoundTripper, install
 	}
 	_, err = postStudioJSON(ctx, transport, base+"/api/v1/telemetry/ping", raw)
 	return err
+}
+
+// detectLocalTimezone 返回本机粗粒度 IANA 时区（如 Asia/Shanghai），无法识别时回退标准 UTC 偏移（如 UTC+8）。
+func detectLocalTimezone() string {
+	now := time.Now()
+	if name := normalizeTimezoneName(now.Location().String()); name != "" {
+		return name
+	}
+	if name := normalizeTimezoneName(strings.TrimPrefix(os.Getenv("TZ"), ":")); name != "" {
+		return name
+	}
+	if target, err := os.Readlink("/etc/localtime"); err == nil {
+		if _, after, ok := strings.Cut(target, "zoneinfo/"); ok {
+			if name := normalizeTimezoneName(after); name != "" {
+				return name
+			}
+		}
+	}
+	_, offset := now.Zone()
+	return formatUTCOffset(offset)
+}
+
+func normalizeTimezoneName(raw string) string {
+	name := strings.TrimSpace(raw)
+	if name == "" || name == "Local" || name == "UTC" || len(name) > 48 || !strings.Contains(name, "/") {
+		return ""
+	}
+	return name
+}
+
+func formatUTCOffset(offsetSec int) string {
+	if offsetSec == 0 {
+		return "UTC"
+	}
+	sign := "+"
+	if offsetSec < 0 {
+		sign = "-"
+		offsetSec = -offsetSec
+	}
+	hours := offsetSec / 3600
+	mins := (offsetSec % 3600) / 60
+	if mins == 0 {
+		return fmt.Sprintf("UTC%s%d", sign, hours)
+	}
+	return fmt.Sprintf("UTC%s%d:%02d", sign, hours, mins)
 }
 
 func postStudioJSON(ctx context.Context, transport http.RoundTripper, target string, raw []byte) ([]byte, error) {
