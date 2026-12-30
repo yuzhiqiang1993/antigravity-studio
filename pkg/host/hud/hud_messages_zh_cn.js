@@ -13,6 +13,10 @@
     runningFallback: "正在执行",
     replying: "生成回复",
 
+    octopusGreet: "新会话，随时待命",
+    octopusTap1: "在呢，随时开工",
+    octopusTap2: "点我干嘛，干活啦",
+    octopusTap3: "随时待命中",
     octopusTyping: "准备干点什么大事？",
     octopusWaiting: "等待响应…",
     octopusThinking: "思考中…",

@@ -112,12 +112,19 @@ func TestValidateComposerPetFormatsAndRejectsInvalid(t *testing.T) {
 			"light": {Water: "#c89d6c", Glint: "#d97706", Paper: "#fffbeb", Ink: "#92400e"},
 		},
 		Captions: map[string]map[string]string{
-			"zh-CN": {"typing": "汪，想干点啥？", "idea": "汪！想到了，开干"},
-			"en":    {"typing": "Woof! What's next?", "idea": "Woof! On it!"},
+			"zh-CN": {"typing": "汪，想干点啥？", "idea": "汪！想到了，开干", "greet": "新会话汪！", "tap": "摸摸头"},
+			"en":    {"typing": "Woof! What's next?", "idea": "Woof! On it!", "greet": "Fresh chat!", "tap": "Good pup!"},
+		},
+		TapCaptions: map[string][]string{
+			"zh-CN": {"汪！别戳了", "在岗待命！"},
+			"en":    {"Woof! Ready!", "Pet me again!"},
 		},
 	})
 	if len(errs) != 0 || len(warns) != 0 || parsed == nil || parsed.light == nil || parsed.light.DualSheet || parsed.sharedURL == "" {
 		t.Fatalf("expected valid 4x8 pet, got parsed=%+v errs=%v warns=%v", parsed, errs, warns)
+	}
+	if len(parsed.light.TapCaptions["zh-CN"]) != 2 || parsed.light.Captions["zh-CN"]["greet"] != "新会话汪！" {
+		t.Fatalf("unexpected tap/greet captions: captions=%+v tap=%+v", parsed.light.Captions, parsed.light.TapCaptions)
 	}
 	if strings.Join(parsed.light.StationaryPoses, ",") != "think,walk,reply,tool,subagent" || strings.Join(parsed.dark.StationaryPoses, ",") != "think,walk,reply,tool,subagent" {
 		t.Fatalf("unexpected stationary poses: light=%v dark=%v", parsed.light.StationaryPoses, parsed.dark.StationaryPoses)
@@ -174,6 +181,18 @@ func TestValidateComposerPetFormatsAndRejectsInvalid(t *testing.T) {
 			Version: 1, Sprite: "assets/single-4x8.png",
 			Captions: map[string]map[string]string{"zh-CN": {"thinking": strings.Repeat("想", MaxComposerPetCaptionRunes+1)}},
 		}, "超过"},
+		{"tapCaptions too many", &model.ThemeComposerPet{
+			Version: 1, Sprite: "assets/single-4x8.png",
+			TapCaptions: map[string][]string{"zh-CN": {"1", "2", "3", "4", "5", "6", "7", "8", "9"}},
+		}, "超过 8 条"},
+		{"tapCaptions line too long", &model.ThemeComposerPet{
+			Version: 1, Sprite: "assets/single-4x8.png",
+			TapCaptions: map[string][]string{"en": {strings.Repeat("a", MaxComposerPetCaptionRunes+1)}},
+		}, "超过"},
+		{"tapCaptions unsupported locale", &model.ThemeComposerPet{
+			Version: 1, Sprite: "assets/single-4x8.png",
+			TapCaptions: map[string][]string{"tlh": {"Qapla'"}},
+		}, "不支持语言"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

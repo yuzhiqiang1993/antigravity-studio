@@ -31,6 +31,7 @@ type ThemeComposerPetStage struct {
 	GroundOffsetY   *int                         `json:"groundOffsetY,omitempty"`
 	StationaryPoses *[]string                    `json:"stationaryPoses,omitempty"`
 	Captions        map[string]map[string]string `json:"captions,omitempty"`
+	TapCaptions     map[string][]string          `json:"tapCaptions,omitempty"`
 }
 
 // ThemeComposerPet 对应 plugin.json 中的声明式 composerPet 协议字段（零 JS）。
@@ -54,6 +55,7 @@ type ThemeComposerPet struct {
 	WaitingPose     string                             `json:"waitingPose,omitempty"`
 	PoseDebounceMs  int                                `json:"poseDebounceMs,omitempty"`
 	Captions        map[string]map[string]string       `json:"captions,omitempty"`
+	TapCaptions     map[string][]string                `json:"tapCaptions,omitempty"`
 	Stages          []ThemeComposerPetStage            `json:"stages,omitempty"`
 }
 
@@ -72,6 +74,7 @@ type ActiveComposerPetStage struct {
 	GroundOffsetY   int                          `json:"ground_offset_y"`
 	StationaryPoses *[]string                    `json:"stationary_poses,omitempty"`
 	Captions        map[string]map[string]string `json:"captions,omitempty"`
+	TapCaptions     map[string][]string          `json:"tap_captions,omitempty"`
 }
 
 // ActiveComposerPetSlot 表示单个明暗模式（light / dark）下已校验的宠物运行时配置。
@@ -95,6 +98,7 @@ type ActiveComposerPetSlot struct {
 	WaitingPose     string                       `json:"waiting_pose,omitempty"`
 	PoseDebounceMs  int                          `json:"pose_debounce_ms,omitempty"`
 	Captions        map[string]map[string]string `json:"captions,omitempty"`
+	TapCaptions     map[string][]string          `json:"tap_captions,omitempty"`
 	Stages          []ActiveComposerPetStage     `json:"stages,omitempty"`
 }
 

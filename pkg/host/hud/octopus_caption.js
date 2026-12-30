@@ -75,8 +75,10 @@
     if (!activity) {
       if (pet.alertKeys) return { text: petCaption(pet.alertKeys[0], pet.alertKeys[1]), sub: "", idea: false, tone: "danger" };
       if (stageUpText) return { text: stageUpText, sub: "", idea: true, tone: "" };
-      var idleText = pet.typingTimer ? petCaption("typing", "octopusTyping") : petCaption("sleep");
-      return { text: idleText, sub: "", idea: false, tone: "" };
+      if (pet.tapTimer && pet.tapText) return { text: pet.tapText, sub: "", idea: false, tone: "" };
+      if (pet.typingTimer) return { text: petCaption("typing", "octopusTyping"), sub: "", idea: false, tone: "" };
+      if (pet.greetTimer) return { text: petCaption("greet", "octopusGreet"), sub: "", idea: false, tone: "" };
+      return { text: petCaption("sleep"), sub: "", idea: false, tone: "" };
     }
     var badge = subs.count > 0 ? tHud("octopusSubagentBadge", { count: subs.count }) : "";
     if (activity === "wait") {
@@ -86,6 +88,7 @@
       return { text: waitText, sub: badge, idea: false, tone: "warn" };
     }
     if (stageUpText) return { text: stageUpText, sub: badge, idea: true, tone: "" };
+    if (pet.tapTimer && pet.tapText) return { text: pet.tapText, sub: badge, idea: false, tone: "" };
     if (activity === "think") {
       var sec = octopusThinkingElapsedSec(pet, perf);
       var thinkText = sec >= 15 ? petCaption("deepThinking", "octopusDeepThink", { sec: sec }) : petCaption("thinking", "octopusThinking");

@@ -45,6 +45,7 @@ const HUD_BODY_FILES = [
   'octopus.css',
   'octopus_skin.js',
   'octopus_caption.js',
+  'octopus_interact.js',
   'octopus.js',
   'popover_layout.js',
   'ui.js',

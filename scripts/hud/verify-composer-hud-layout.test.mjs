@@ -2105,3 +2105,73 @@ test('拖动分栏边框改变输入框位置或尺寸时，监听外层分栏�
     env.window.__studioHudUnmount();
   }
 });
+
+test('互动精灵支持轻点击互动与真正新空白会话登场，且不抢焦点、不误触发', async () => {
+  const convA = '88888888-8888-4888-8888-888888888888';
+  const convB = '99999999-9999-4999-8999-999999999999';
+  const env = createFakeDOMSandbox({ cascadeId: convA, footerWidth: 720, language: 'zh-CN' });
+  try {
+    // 初始加载历史会话时不得误触发新会话登场
+    env.window.__studioOnBridgeReply(env.bridgeCalls[0].reqId, {
+      conversation_id: convA,
+      source_kind: 'gateway',
+      updated_at: 8000,
+      language: 'zh-CN',
+      pet_locale: 'zh-CN',
+      composer_pet: {
+        hash: 'tap-pet-1',
+        mode: 'both',
+        shared_sprite: 'data:image/png;base64,AA==',
+        light: {
+          rows_per_mode: 4,
+          captions: { 'zh-CN': { greet: '新局开张！' } },
+          tap_captions: { 'zh-CN': ['第一句互动', '第二句互动'] },
+        },
+        dark: {
+          rows_per_mode: 4,
+          captions: { 'zh-CN': { greet: '新局开张！' } },
+          tap_captions: { 'zh-CN': ['第一句互动', '第二句互动'] },
+        },
+      },
+      performance: { status: 'ok' },
+    });
+    await Promise.resolve();
+    env.flushRAF();
+
+    const lane = env.document.body.children.find((n) => n.classList.contains('agy-studio-octo'));
+    assert.ok(lane, '应挂载精灵轨道');
+    const body = lane.querySelector('.agy-studio-octo-body');
+    const capText = lane.querySelector('.agy-studio-octo-caption-text');
+    assert.equal(lane.getAttribute('data-react'), null, '初始挂载历史会话不得误触发 greet');
+
+    // 1. mousedown 必须 preventDefault 以避免抢走输入框焦点
+    let prevented = false;
+    body.dispatchEvent({ type: 'mousedown', preventDefault() { prevented = true; } });
+    assert.equal(prevented, true, '点击精灵时 mousedown 应阻止焦点抢占');
+
+    // 2. 点击精灵触发随机纯文本台词与轻互动状态，连续点击不重复同一句
+    body.dispatchEvent({ type: 'click', button: 0, stopPropagation() {} });
+    const firstLine = capText.textContent;
+    assert.ok(firstLine === '第一句互动' || firstLine === '第二句互动', `应显示自定义 tap_captions，实际为 ${firstLine}`);
+    assert.equal(lane.getAttribute('data-react'), 'tap');
+
+    // 超过冷却后再次点击应切到另一句
+    env.advanceTime(400);
+    body.dispatchEvent({ type: 'click', button: 0, stopPropagation() {} });
+    const secondLine = capText.textContent;
+    assert.notEqual(secondLine, firstLine, '多条点击台词连续点击时不应立即重复');
+
+    // 3. 切换到另一个历史会话不得触发 greet
+    env.convView.setAttribute('data-cascade-id', convB);
+    env.window.history.pushState({}, '', '/?conversationId=' + convB);
+    assert.equal(lane.getAttribute('data-react'), null, '切换至另一个历史会话不得触发新会话登场');
+
+    // 4. 从历史会话切入真正的新空白会话时，触发简短登场招呼与 greet 台词
+    env.convView.removeAttribute('data-cascade-id');
+    env.window.history.pushState({}, '', '/');
+    assert.equal(lane.getAttribute('data-react'), 'greet', '从历史会话切入新空白会话应触发登场');
+    assert.equal(capText.textContent, '新局开张！');
+  } finally {
+    env.window.__studioHudUnmount();
+  }
+});

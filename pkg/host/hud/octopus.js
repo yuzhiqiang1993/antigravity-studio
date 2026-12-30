@@ -62,6 +62,7 @@
     clearTimeout(pet.transTimer);
     clearTimeout(pet.poseTimer);
     clearInterval(pet.thinkTimer);
+    clearOctopusReactions(pet);
     if (pet.controls) pet.controls.disconnect();
     if (pet.trip) pet.trip.cancel();
     if (pet.resize) pet.resize.disconnect();
@@ -75,24 +76,15 @@
   function resetOctopusForConversation() {
     var pet = state.octopus;
     if (!pet) return;
-    clearTimeout(pet.typingTimer);
-    pet.typingTimer = null;
-    clearTimeout(pet.ideaTimer);
-    pet.ideaTimer = null;
-    pet.ideaPending = false;
-    clearTimeout(pet.alertTimer);
-    pet.alertTimer = null;
-    pet.alertKeys = null;
-    clearTimeout(pet.stageUpTimer);
-    pet.stageUpTimer = null;
-    clearTimeout(pet.poseTimer);
-    pet.poseTimer = null;
-    pet.pendingPose = null;
+    clearTimeout(pet.typingTimer); pet.typingTimer = null;
+    clearTimeout(pet.ideaTimer); pet.ideaTimer = null; pet.ideaPending = false;
+    clearTimeout(pet.alertTimer); pet.alertTimer = null; pet.alertKeys = null;
+    clearTimeout(pet.stageUpTimer); pet.stageUpTimer = null;
+    clearTimeout(pet.poseTimer); pet.poseTimer = null; pet.pendingPose = null;
+    clearInterval(pet.thinkTimer); pet.thinkTimer = null; pet.thinkStartAt = 0;
+    clearOctopusReactions(pet);
     pet.lastStageIndex = -1;
     pet.lastStageConv = "";
-    clearInterval(pet.thinkTimer);
-    pet.thinkTimer = null;
-    pet.thinkStartAt = 0;
     pet.activity = "";
     pet.waitingPace = false;
     pet.subThinking = false;
@@ -255,6 +247,7 @@
     };
     state.octopusProgress = null;
     lane.setAttribute("data-direction", pet.right ? "right" : "left");
+    bindOctopusInteraction(pet);
     document.body.appendChild(lane);
     if (pet.motion && pet.motion.addEventListener) pet.motion.addEventListener("change", syncOctopus);
     observeOctopusAnchors(pet, card, state.topEl);
@@ -399,7 +392,9 @@
     if (!input || !input.contains(target)) return;
     var wasTyping = Boolean(pet.typingTimer);
     clearTimeout(pet.typingTimer);
-    pet.typingTimer = hasComposerInputText(input) ? setTimeout(function () {
+    var hasText = hasComposerInputText(input);
+    if (hasText) clearOctopusReactions(pet);
+    pet.typingTimer = hasText ? setTimeout(function () {
       pet.typingTimer = null;
       if (state.octopus === pet) syncOctopus();
     }, 1350) : null;
@@ -447,6 +442,10 @@
       clearTimeout(pet.alertTimer);
       pet.alertTimer = null;
       pet.alertKeys = null;
+      clearOctopusGreet(pet);
+      if (pet.lane && pet.lane.getAttribute("data-react") === "tap") {
+        pet.lane.removeAttribute("data-react");
+      }
     }
     // 长思考满 15 秒自动过渡为“深度思考 · Ns”，离开思考立即停表。
     clearInterval(pet.thinkTimer);

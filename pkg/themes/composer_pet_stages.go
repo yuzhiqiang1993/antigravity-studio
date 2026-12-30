@@ -3,6 +3,7 @@ package themes
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
@@ -90,7 +91,9 @@ func loadSinglePetStage(
 		}
 	}
 	captions, cErrs, cWarns := sanitizePetCaptions(st.Captions, prefix+".captions")
+	tapCaptions, tErrs := sanitizePetTapCaptions(st.TapCaptions, prefix+".tapCaptions")
 	errs = append(errs, cErrs...)
+	errs = append(errs, tErrs...)
 	warns = append(warns, cWarns...)
 
 	opts, oWarns := resolvePetStageOptions(prefix, st, baseOpts)
@@ -121,6 +124,7 @@ func loadSinglePetStage(
 			GroundOffsetY:   opts.groundOffset,
 			StationaryPoses: stStationary,
 			Captions:        captions,
+			TapCaptions:     tapCaptions,
 		}
 	}
 	if stCommon != nil && stLight == nil && stDark == nil {
@@ -193,4 +197,45 @@ func isValidPetStageID(id string) bool {
 		}
 	}
 	return true
+}
+
+func sanitizePetTapCaptions(raw map[string][]string, prefix string) (map[string][]string, []string) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var errs []string
+	out := make(map[string][]string)
+	for localeKey, list := range raw {
+		norm := NormalizeLocaleTag(localeKey)
+		if norm == "" {
+			errs = append(errs, fmt.Sprintf("%s 不支持语言 %q（支持 %s）", prefix, localeKey, strings.Join(supportedLocaleOrder, ", ")))
+			continue
+		}
+		if len(list) > MaxComposerPetTapCaptions {
+			errs = append(errs, fmt.Sprintf("%s.%s 超过 %d 条上限", prefix, localeKey, MaxComposerPetTapCaptions))
+			continue
+		}
+		var cleanList []string
+		for i, v := range list {
+			clean := stripControlChars(strings.TrimSpace(v))
+			if clean == "" {
+				continue
+			}
+			if utf8.RuneCountInString(clean) > MaxComposerPetCaptionRunes {
+				errs = append(errs, fmt.Sprintf("%s.%s[%d] 超过 %d 字符上限", prefix, localeKey, i, MaxComposerPetCaptionRunes))
+				continue
+			}
+			cleanList = append(cleanList, clean)
+		}
+		if len(cleanList) > 0 {
+			out[norm] = append(out[norm], cleanList...)
+			if len(out[norm]) > MaxComposerPetTapCaptions {
+				out[norm] = out[norm][:MaxComposerPetTapCaptions]
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil, errs
+	}
+	return out, errs
 }

@@ -13,6 +13,10 @@
     runningFallback: "Session is executing a step",
     replying: "Replying",
 
+    octopusGreet: "Fresh chat, ready!",
+    octopusTap1: "Right here, ready!",
+    octopusTap2: "Hey! Back to work?",
+    octopusTap3: "Standing by!",
     octopusTyping: "Got big plans?",
     octopusWaiting: "Waiting…",
     octopusThinking: "Thinking…",

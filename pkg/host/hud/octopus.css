@@ -42,6 +42,8 @@
   position: relative;
   width: var(--octo-size);
   height: var(--octo-size);
+  pointer-events: auto;
+  cursor: pointer;
   transform-origin: 50% 92%;
   transform: translateY(var(--octo-ground-y));
 }
@@ -51,6 +53,7 @@
 .agy-studio-octo:not(.is-still) .agy-studio-octo-body[data-trans='boost'] { animation: agyOctoTransBoost .22s cubic-bezier(.22,1,.36,1); }
 .agy-studio-octo:not(.is-still) .agy-studio-octo-body[data-trans='turn'] { animation: agyOctoTransTurn .2s cubic-bezier(.22,1,.36,1); }
 .agy-studio-octo:not(.is-still) .agy-studio-octo-body[data-trans='shift'] { animation: agyOctoTransShift .21s cubic-bezier(.22,1,.36,1); }
+.agy-studio-octo:not(.is-still) .agy-studio-octo-body[data-trans='tap'] { animation: agyOctoTransTap .26s cubic-bezier(.22,1,.36,1); }
 .agy-studio-octo-sprite {
   position: absolute;
   inset: 0;
@@ -283,7 +286,7 @@
 .agy-studio-octo:is(.is-stationary,.is-steady-pace):not(.is-still) .agy-studio-octo-body[data-trans='shift'] {
   animation: agyOctoTransSoft .28s ease-out;
 }
-.agy-studio-octo:is(.is-stationary,.is-steady-pace):not(.is-still) .agy-studio-octo-body:is([data-trans='wake'],[data-trans='sleep'],[data-trans='wait'],[data-trans='turn']) {
+.agy-studio-octo:is(.is-stationary,.is-steady-pace):not(.is-still) .agy-studio-octo-body:is([data-trans='wake'],[data-trans='sleep'],[data-trans='wait'],[data-trans='turn'],[data-trans='tap']) {
   animation: agyOctoTransCalm .32s ease-out;
 }
 .agy-studio-octo[data-pose='typing'] .agy-studio-octo-sprite {
@@ -337,6 +340,12 @@
   display: block;
   animation: agyOctoBob 3s ease-in-out infinite;
 }
+.agy-studio-octo[data-pose='sleep']:is([data-react='tap'],[data-react='greet']) .agy-studio-octo-sprite {
+  background-position-y: var(--octo-base);
+  transform: none;
+  animation: agyOctoFrames 1.2s steps(8, end) infinite;
+}
+.agy-studio-octo[data-pose='sleep']:is([data-react='tap'],[data-react='greet']) .agy-studio-octo-signal::before { display: none; }
 @keyframes agyOctoFrames { to { background-position-x: calc(-8 * var(--octo-size)); } }
 @keyframes agyOctoMiniFrames { to { background-position-x: calc(-8 * var(--mini-size)); } }
 @keyframes agyOctoThink {
@@ -389,6 +398,12 @@
 @keyframes agyOctoTransShift {
   0% { transform: translateY(var(--octo-ground-y)) scale(1.05, .93); }
   52% { transform: translateY(calc(var(--octo-ground-y) - 2.5px)) scale(.97, 1.04); }
+  100% { transform: translateY(var(--octo-ground-y)) scale(1, 1); }
+}
+@keyframes agyOctoTransTap {
+  0% { transform: translateY(var(--octo-ground-y)) scale(1.08, .88); }
+  42% { transform: translateY(calc(var(--octo-ground-y) - 5.5px)) scale(.94, 1.08) rotate(-3deg); }
+  76% { transform: translateY(calc(var(--octo-ground-y) + .5px)) scale(1.02, .98) rotate(1.5deg); }
   100% { transform: translateY(var(--octo-ground-y)) scale(1, 1); }
 }
 @keyframes agyOctoTransSoft {

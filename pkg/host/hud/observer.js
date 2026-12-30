@@ -58,15 +58,20 @@
     var trigger = findModelTrigger(footer);
     var domWin = readModelContextWindow(trigger);
     var modelLabel = readModelTriggerLabel(trigger);
-    var convChanged = conv !== state.lastConversationId;
-    var routeChangedWithoutConv = !conv && !state.lastConversationId && href !== state.lastHref;
+    var prevConv = state.lastConversationId;
+    var convChanged = conv !== prevConv;
+    var routeChangedWithoutConv = !conv && !prevConv && href !== state.lastHref;
     if (convChanged || routeChangedWithoutConv) {
+      var isNewBlankEntry = (convChanged && prevConv !== "" && !conv) || (routeChangedWithoutConv && isHomeNewChatView(footer));
       state.lastHref = href;
       state.lastConversationId = conv;
       state.lastDomCtxWin = domWin;
       state.lastModelText = modelLabel;
       state.metricsGen += 1;
       resetHUDToEmpty(conv);
+      if (isNewBlankEntry && typeof triggerOctopusNewChatGreet === "function") {
+        triggerOctopusNewChatGreet();
+      }
       requestMetrics(true);
       return;
     }
@@ -260,7 +265,7 @@
     if (!isTargetInsideHudPopover(ev.target)) {
       closeAllHudPopovers();
     }
-    if ((state.hudEl && state.hudEl.contains(ev.target)) || (state.topEl && state.topEl.contains(ev.target)) || (state.els && state.els.ctxPop && state.els.ctxPop.contains(ev.target)) || (state.els && state.els.quotaPop && state.els.quotaPop.contains(ev.target))) {
+    if ((state.hudEl && state.hudEl.contains(ev.target)) || (state.topEl && state.topEl.contains(ev.target)) || (state.octopus && state.octopus.lane && state.octopus.lane.contains(ev.target)) || (state.els && state.els.ctxPop && state.els.ctxPop.contains(ev.target)) || (state.els && state.els.quotaPop && state.els.quotaPop.contains(ev.target))) {
       return;
     }
     var card = findComposerCard(state.observedFooter);

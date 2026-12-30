@@ -23,6 +23,7 @@ const (
 	ComposerPetCols               = 8
 	ComposerPetMinFrameSize       = 16
 	MaxComposerPetCaptionRunes    = 36
+	MaxComposerPetTapCaptions     = 8
 	MaxComposerPetNameRunes       = 48
 	MaxComposerPetStages          = 4
 	MaxComposerPetStageIDRunes    = 24
@@ -31,6 +32,8 @@ const (
 
 var allowedComposerPetCaptionKeys = map[string]bool{
 	"sleep":        true,
+	"greet":        true,
+	"tap":          true,
 	"typing":       true,
 	"waiting":      true,
 	"thinking":     true,
@@ -121,9 +124,11 @@ func loadValidatedComposerPet(packDir string, raw *model.ThemeComposerPet) (*val
 	palLight, pErrL := sanitizePetPalette(raw.Palette, "light")
 	palDark, pErrD := sanitizePetPalette(raw.Palette, "dark")
 	captions, cErrs, cWarns := sanitizePetCaptions(raw.Captions, "composerPet.captions")
+	tapCaptions, tErrs := sanitizePetTapCaptions(raw.TapCaptions, "composerPet.tapCaptions")
 	errs = append(errs, pErrL...)
 	errs = append(errs, pErrD...)
 	errs = append(errs, cErrs...)
+	errs = append(errs, tErrs...)
 	warns = append(warns, cWarns...)
 
 	spriteURLs := make(map[string]string)
@@ -140,7 +145,7 @@ func loadValidatedComposerPet(packDir string, raw *model.ThemeComposerPet) (*val
 	if len(errs) > 0 {
 		return nil, errs, warns
 	}
-	res := assembleValidatedPet(common, lightSp, darkSp, spritePaths, opts, palLight, palDark, captions)
+	res := assembleValidatedPet(common, lightSp, darkSp, spritePaths, opts, palLight, palDark, captions, tapCaptions)
 	res.spriteURLs = spriteURLs
 	res.sharedStageURLs = sharedStageURLs
 	if res.light != nil && len(lightStages) > 0 {
@@ -205,6 +210,7 @@ func assembleValidatedPet(
 	opts normalizedPetOptions,
 	palLight, palDark *model.ThemeComposerPetPalette,
 	captions map[string]map[string]string,
+	tapCaptions map[string][]string,
 ) *validatedComposerPet {
 	makeSlot := func(sp *validatedPetSprite, shared bool, pal *model.ThemeComposerPetPalette) *model.ActiveComposerPetSlot {
 		if sp == nil {
@@ -233,6 +239,7 @@ func assembleValidatedPet(
 			WaitingPose:     opts.waitingPose,
 			PoseDebounceMs:  opts.poseDebounceMs,
 			Captions:        captions,
+			TapCaptions:     tapCaptions,
 		}
 	}
 	res := &validatedComposerPet{spritePaths: spritePaths}
