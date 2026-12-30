@@ -129,7 +129,7 @@ func TestQuotaOutliersRespectObservationWeight(t *testing.T) {
 	// 第五条刚好触发异常过滤。三条短记录仅占总观测权重的 7.3%。
 	for _, rows := range [][]evaluatedLocalSample{append(short, long...), append(long, short...)} {
 		w := aggregateLocalWindowSamples(rows, len(rows), nil)
-		if w.SampleWindowCount != 5 || math.Abs(w.EstimatedCostUSD-30.04210526) > 1e-6 || w.Confidence != "low" {
+		if w.SampleWindowCount != 5 || math.Abs(w.EstimatedCostUSD-30.04210526) > 1e-6 || w.Confidence != "low" || w.ConfidenceReason != model.QuotaReasonCostSpread {
 			t.Errorf("dropped long observations or hid disagreement: n=%d full=%.4f confidence=%s", w.SampleWindowCount, w.EstimatedCostUSD, w.Confidence)
 		}
 	}
@@ -153,27 +153,37 @@ func TestQuotaConfidenceReflectsSampleQuality(t *testing.T) {
 			},
 		}
 	}
-	check := func(want string) {
+	check := func(want string, reason model.QuotaConfidenceReason) {
 		t.Helper()
 		samples, _, _, _ := f.svc.evaluateSealedSamples(records, nil, nil, f.svc.currentPricingSnapshot(), f.nowMS)
 		w := aggregateLocalWindowSamples(samples, 1, nil)
+		if w.ConfidenceReason != reason {
+			t.Errorf("reason = %q, want %q", w.ConfidenceReason, reason)
+		}
 		if w.Confidence != want || w.EstimatedCostUSD != 4 || w.SampleWindowCount != 5 || w.PricingCoverageRatio != 1 {
 			t.Errorf("want %s at $4 with full pricing coverage, got %s at $%.2f coverage=%.2f", want, w.Confidence, w.EstimatedCostUSD, w.PricingCoverageRatio)
 		}
 	}
-	check("high")
+	check("high", "")
 	records[0].IncompleteCalls = 1
-	check("medium")
+	check("medium", model.QuotaReasonLowerBound)
 	for i := range records {
 		records[i].IncompleteCalls = 10
 	}
-	check("low")
-	for i := range records {
-		records[i].IncompleteCalls = 0
-		records[i].DirtyDeltaFraction = .35
-		records[i].DirtyReasons = []string{dirtyReasonExternalConsumption}
+	check("low", model.QuotaReasonLowerBound)
+	// 重启可能打断连续观测，即使本机仍有对应的请求记录。
+	for dirty, reason := range map[string]model.QuotaConfidenceReason{
+		dirtyReasonExternalConsumption: model.QuotaReasonUnmatchedUsage,
+		dirtyReasonProcessRestartGap:   model.QuotaReasonMissingInterval,
+		dirtyReasonIncompleteUsage:     model.QuotaReasonMissingInterval,
+	} {
+		for i := range records {
+			records[i].IncompleteCalls = 0
+			records[i].DirtyDeltaFraction = .35
+			records[i].DirtyReasons = []string{dirty}
+		}
+		check("low", reason)
 	}
-	check("low")
 }
 
 func TestQuotaConfidenceReflectsDispersionAndWeight(t *testing.T) {
@@ -181,12 +191,15 @@ func TestQuotaConfidenceReflectsDispersionAndWeight(t *testing.T) {
 		name                  string
 		cost, tokens, weights []float64
 		want                  string
+		reason                model.QuotaConfidenceReason
 	}{
-		{"similar", []float64{29, 30, 31}, nil, nil, "medium"},
-		{"different prices", []float64{15, 30, 45}, nil, nil, "low"},
-		{"different token mixes", []float64{30, 30, 30}, []float64{1e6, 3e6, 5e6}, nil, "low"},
-		{"one dominant sample", []float64{30, 30, 30}, nil, []float64{.9, .05, .05}, "low"},
-		{"small spans", []float64{98.07, 128.34}, nil, []float64{.1466, .1685}, "low"},
+		{"one window", []float64{30}, nil, nil, "low", model.QuotaReasonFewWindows},
+		{"similar", []float64{29, 30, 31}, nil, nil, "medium", model.QuotaReasonFewWindows},
+		{"different prices", []float64{15, 30, 45}, nil, nil, "low", model.QuotaReasonCostSpread},
+		{"different token mixes", []float64{30, 30, 30}, []float64{1e6, 3e6, 5e6}, nil, "low", model.QuotaReasonTokenSpread},
+		{"one dominant sample", []float64{30, 30, 30}, nil, []float64{.9, .05, .05}, "low", model.QuotaReasonConcentrated},
+		{"small spans", []float64{98.07, 128.34}, nil, []float64{.1466, .1685}, "low", model.QuotaReasonSmallSpan},
+		{"weekly spread", []float64{128.34, 98.07}, []float64{382702684, 209236939}, []float64{.1685, .1466}, "low", model.QuotaReasonTokenSpread},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rows := make([]evaluatedLocalSample, len(tc.cost))
@@ -200,8 +213,9 @@ func TestQuotaConfidenceReflectsDispersionAndWeight(t *testing.T) {
 				}
 				rows[i] = evaluatedLocalSample{FullCostUSD: usd, FullTokens: tokens, Weight: delta, CleanDelta: delta}
 			}
-			if got := aggregateLocalWindowSamples(rows, len(rows), nil).Confidence; got != tc.want {
-				t.Errorf("confidence = %q, want %q", got, tc.want)
+			w := aggregateLocalWindowSamples(rows, len(rows), nil)
+			if w.Confidence != tc.want || w.ConfidenceReason != tc.reason {
+				t.Errorf("confidence = %q (%s), want %q (%s)", w.Confidence, w.ConfidenceReason, tc.want, tc.reason)
 			}
 		})
 	}

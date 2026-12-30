@@ -25,7 +25,7 @@ type repricedWindowMetrics struct {
 	ReasoningTokens  int64
 	CoverageRatio    float64
 	HasLowerBound    bool
-	HasUsageGap      bool
+	GapReason        model.QuotaConfidenceReason
 	CacheHitRatio    *float64
 	ModelShares      []repricedModelMetric
 }
@@ -45,7 +45,13 @@ func repriceWindowRecord(
 	ignoreOverrides bool,
 	identities *store.OfficialIdentityRegistry,
 ) repricedWindowMetrics {
-	out := repricedWindowMetrics{HasUsageGap: rec.DirtyDeltaFraction > 0}
+	var out repricedWindowMetrics
+	if rec.DirtyDeltaFraction > 0 {
+		out.GapReason = model.QuotaReasonMissingInterval
+		if slices.Contains(rec.DirtyReasons, dirtyReasonExternalConsumption) {
+			out.GapReason = model.QuotaReasonUnmatchedUsage
+		}
+	}
 	byModel := make(map[string]*repricedModelMetric)
 
 	for _, b := range rec.ModelBuckets {
@@ -142,21 +148,51 @@ type weightedValue struct {
 	Weight float64
 }
 
-// 置信度是样本质量提示，不代表预测误差。金额和 Token 取相对四分位距较大的一项。
-func (a *weightedSampleAccumulator) confidence(spread float64, disputed bool) string {
+// 等级和原因在同一处分配。多个条件同时命中时，先解释导致降级的记录缺失或样本分歧。
+func (a *weightedSampleAccumulator) confidence(costSpread, tokenSpread float64, disputed bool) (string, model.QuotaConfidenceReason) {
 	n := len(a.costVals)
-	if n < 2 || disputed || a.sumDelta < .6 || a.sumDelta/float64(n) < .15 {
-		return "low"
+	spread, spreadReason := costSpread, model.QuotaReasonCostSpread
+	if tokenSpread > costSpread {
+		spread, spreadReason = tokenSpread, model.QuotaReasonTokenSpread
 	}
 	// Kish 有效样本量。权重集中时，不能把一条长观测和几条短观测当作等量证据。
 	effective := a.sumWeight * a.sumWeight / a.sumSquaredWeights
-	if effective < 1.5 || spread >= .5 || a.limitedWeight >= a.sumWeight/2 {
-		return "low"
+	switch {
+	case disputed:
+		return "low", model.QuotaReasonCostSpread
+	case a.limitedWeight >= a.sumWeight/2:
+		return "low", a.limitation()
+	case n < 2:
+		return "low", model.QuotaReasonFewWindows
+	case spread >= .5:
+		return "low", spreadReason
+	case a.sumDelta < .6 || a.sumDelta/float64(n) < .15:
+		return "low", model.QuotaReasonSmallSpan
+	case effective < 1.5:
+		return "low", model.QuotaReasonConcentrated
+	case a.limitedWeight > 0:
+		return "medium", a.limitation()
+	case spread >= .25:
+		return "medium", spreadReason
+	case n < 5:
+		return "medium", model.QuotaReasonFewWindows
+	case a.sumDelta < 2:
+		return "medium", model.QuotaReasonSmallSpan
+	case effective < 3:
+		return "medium", model.QuotaReasonConcentrated
+	default:
+		return "high", ""
 	}
-	if n >= 5 && effective >= 3 && a.sumDelta >= 2 && spread < .25 && a.limitedWeight == 0 {
-		return "high"
+}
+
+func (a *weightedSampleAccumulator) limitation() model.QuotaConfidenceReason {
+	if a.hasLowerBound {
+		return model.QuotaReasonLowerBound
 	}
-	return "medium"
+	if a.gapReason != "" {
+		return a.gapReason
+	}
+	return model.QuotaReasonBackfill
 }
 
 func weightedQuantile(items []weightedValue, q float64) float64 {

@@ -195,7 +195,8 @@ func (d *dashboard) ruler(b benchmark, m currency) {
 	if b.mine {
 		tip = append(tip, d.mineLabel(b, m))
 		if b.window.Local.CostLowerBound {
-			tip = append(tip, d.estimateWarning(b.window.Local))
+			_, hint := d.estimateWarning(b.window.Local)
+			tip = append(tip, hint)
 		}
 	}
 	if c.TotalTokensP50 != nil {

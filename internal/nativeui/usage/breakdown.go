@@ -74,7 +74,8 @@ func (d *dashboard) spectrum(title string, w *model.QuotaWindowValueEstimate) {
 		d.T("quotaValueSpectrumTooltipPricedShare", "pct", decimal(w.PricingCoverageRatio*100, 2)),
 	}
 	if w.CostLowerBound {
-		tips = append(tips, d.estimateWarning(w))
+		_, hint := d.estimateWarning(w)
+		tips = append(tips, hint)
 	}
 	if w.PromptCacheHitRatio != nil {
 		tips = append(tips, d.T("quotaValueSpectrumTooltipCacheHit", "pct", fixed(*w.PromptCacheHitRatio*100, 1)))

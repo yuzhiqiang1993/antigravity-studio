@@ -437,7 +437,7 @@ func aggregateLocalWindowSamples(
 	costP50 := weightedQuantile(acc.costVals, 0.50)
 	tokP50 := weightedQuantile(acc.tokenVals, 0.50)
 	status := "low_sample"
-	var spread float64
+	var costSpread, tokenSpread float64
 	var costP25Ptr, costP75Ptr, tokP25Ptr, tokP75Ptr *float64
 	if len(filtered) >= 2 {
 		status = "ready"
@@ -445,7 +445,7 @@ func aggregateLocalWindowSamples(
 		t25, t75 := weightedQuantile(acc.tokenVals, 0.25), weightedQuantile(acc.tokenVals, 0.75)
 		costP25Ptr, costP75Ptr = &c25, &c75
 		tokP25Ptr, tokP75Ptr = &t25, &t75
-		spread = math.Max((c75-c25)/costP50, (t75-t25)/tokP50)
+		costSpread, tokenSpread = (c75-c25)/costP50, (t75-t25)/tokP50
 	}
 	var cachePtr *float64
 	if acc.sumCacheDen > 0 {
@@ -455,10 +455,12 @@ func aggregateLocalWindowSamples(
 
 	breakdown := scaleTokenBreakdown(tokP50, acc.sumTotal, acc.sumIn, acc.sumOut, acc.sumCR, acc.sumCW, acc.sumReas)
 	modelMix := buildLocalModelMix(acc.modelCosts, acc.modelTokens, acc.sumWeight, costP50, tokP50, identities)
+	confidence, reason := acc.confidence(costSpread, tokenSpread, disputed)
 
 	return model.QuotaWindowValueEstimate{
 		Status:               status,
-		Confidence:           acc.confidence(spread, disputed),
+		Confidence:           confidence,
+		ConfidenceReason:     reason,
 		SampleWindowCount:    len(filtered),
 		IncludesLiveWindow:   acc.includesLive,
 		EstimatedCostUSD:     costP50,

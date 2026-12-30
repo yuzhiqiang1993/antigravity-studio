@@ -338,6 +338,7 @@ type weightedSampleAccumulator struct {
 	sumWeight         float64
 	sumSquaredWeights float64
 	limitedWeight     float64
+	gapReason         model.QuotaConfidenceReason
 	includesLive      bool
 	sumCoverage       float64
 	sumCacheNum       float64
@@ -367,8 +368,11 @@ func accumulateWeightedSamples(filtered []evaluatedLocalSample) weightedSampleAc
 		acc.sumWeight += sp.Weight
 		acc.sumSquaredWeights += sp.Weight * sp.Weight
 		acc.includesLive = acc.includesLive || sp.IsLive
-		if sp.Source == quotaSampleSourceCold || sp.Metrics.HasLowerBound || sp.Metrics.HasUsageGap {
+		if sp.Source == quotaSampleSourceCold || sp.Metrics.HasLowerBound || sp.Metrics.GapReason != "" {
 			acc.limitedWeight += sp.Weight
+		}
+		if acc.gapReason == "" || sp.Metrics.GapReason == model.QuotaReasonUnmatchedUsage {
+			acc.gapReason = sp.Metrics.GapReason
 		}
 		acc.sumCoverage += sp.Metrics.CoverageRatio * sp.Weight
 		if sp.Metrics.HasLowerBound {

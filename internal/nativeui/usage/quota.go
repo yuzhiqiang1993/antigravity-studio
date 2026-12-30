@@ -336,16 +336,16 @@ func (d *dashboard) localWindow(t model.QuotaTierValueEstimate, w *model.QuotaWi
 			kit.Spacer()
 			ui.Text(d.T("quotaValueWeeklyOnlyShort")).Style(s.TextColor(white.Alpha(.65)))
 		} else if show {
-			d.confidenceLabel(w.Confidence)
+			d.confidenceLabel(w)
 			kit.Spacer()
-			ui.Text(d.cycles(w)).Style(s.TextColor(white.Alpha(.75)))
+			ui.Text(d.cycles(w)).Style(s.TextColor(white.Alpha(.75))).Tooltip(d.T("quotaValueCyclesHint"))
 		}
 	})
 	ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.Wrap(true)).Children(func() {
 		if !show {
 			ui.Text("—").Style(mono, s.FontSize(32), s.TextColor(white.Alpha(.45)), s.FontWeight(s.Bold))
 		} else {
-			ui.Row().Style(s.Gap(2), s.Align(s.Baseline)).Children(func() {
+			ui.Row().Style(s.Gap(2), s.Align(s.Baseline)).Tooltip(d.T("quotaValueAmountHint")).Children(func() {
 				ui.Text("≈").Style(mono, s.FontSize(22), s.TextColor(white.Alpha(.65)))
 				d.counter(key+"amount", m.convert(w.EstimatedCostUSD), m.quotaAmount).Style(s.FontSize(34), s.LetterSpacing(-.85), s.FontWeight(s.Bold))
 			})
@@ -373,7 +373,8 @@ func (d *dashboard) localWindow(t model.QuotaTierValueEstimate, w *model.QuotaWi
 		ui.Text("·").Style(s.TextColor(white.Alpha(.45)))
 		d.alternate(key+"alt", m, w.EstimatedCostUSD, currency.quotaAmount)
 		if w.CostLowerBound {
-			ui.Text(d.estimateWarning(w)).Style(s.TextColor(s.Hex("#fde68a")))
+			label, hint := d.estimateWarning(w)
+			ui.Text(label).Style(s.TextColor(s.Hex("#fde68a"))).Tooltip(hint)
 		}
 	})
 	d.referenceRange(w, m)

@@ -288,10 +288,26 @@ type QuotaWindowSampleEvidence struct {
 	Models               []QuotaValueModelShare `json:"models,omitempty"`
 }
 
+// QuotaConfidenceReason 记录影响本次估算可信度的主要原因，供原生界面解释。
+type QuotaConfidenceReason string
+
+const (
+	QuotaReasonFewWindows      QuotaConfidenceReason = "few_windows"
+	QuotaReasonSmallSpan       QuotaConfidenceReason = "small_span"
+	QuotaReasonConcentrated    QuotaConfidenceReason = "concentrated"
+	QuotaReasonCostSpread      QuotaConfidenceReason = "cost_spread"
+	QuotaReasonTokenSpread     QuotaConfidenceReason = "token_spread"
+	QuotaReasonLowerBound      QuotaConfidenceReason = "lower_bound"
+	QuotaReasonMissingInterval QuotaConfidenceReason = "missing_interval"
+	QuotaReasonUnmatchedUsage  QuotaConfidenceReason = "unmatched_usage"
+	QuotaReasonBackfill        QuotaConfidenceReason = "backfill"
+)
+
 // QuotaWindowValueEstimate 本机网关实测折算的 100% 完整窗口估值。
 type QuotaWindowValueEstimate struct {
 	Status               string                      `json:"status"`
 	Confidence           string                      `json:"confidence"`
+	ConfidenceReason     QuotaConfidenceReason       `json:"-"`
 	SampleWindowCount    int                         `json:"sample_window_count"`
 	IncludesLiveWindow   bool                        `json:"includes_live_window,omitempty"`
 	EstimatedCostUSD     float64                     `json:"estimated_cost_usd"`

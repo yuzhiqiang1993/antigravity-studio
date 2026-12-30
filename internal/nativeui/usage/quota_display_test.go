@@ -2,9 +2,11 @@ package usage
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -28,6 +30,7 @@ func TestQuotaSampleAmountNeverRaisesLowerBound(t *testing.T) {
 func TestQuotaEstimateExplainsBoundsAndConfidence(t *testing.T) {
 	five := &model.QuotaWindowValueEstimate{
 		Status: "ready", Confidence: "medium", SampleWindowCount: 3, IncludesLiveWindow: true,
+		ConfidenceReason: model.QuotaReasonLowerBound,
 		EstimatedCostUSD: 30.5307, CostUSDP25: new(30.05), CostUSDP75: new(30.76),
 		CostLowerBound: true, PricingCoverageRatio: 1, EstimatedTotalTokens: 88997437,
 		TokenBreakdown: model.QuotaValueTokenBreakdown{Input: 6314791, CacheRead: 82232689, Output: 271810, Reasoning: 178146},
@@ -40,10 +43,11 @@ func TestQuotaEstimateExplainsBoundsAndConfidence(t *testing.T) {
 	}
 	week := &model.QuotaWindowValueEstimate{
 		Status: "ready", Confidence: "low", SampleWindowCount: 2, EstimatedCostUSD: 113.1749,
-		CostUSDP25: new(98.07), CostUSDP75: new(128.31), EstimatedTotalTokens: 295804887,
+		ConfidenceReason: model.QuotaReasonTokenSpread,
+		CostUSDP25:       new(98.07), CostUSDP75: new(128.31), EstimatedTotalTokens: 295804887,
 		Samples: []model.QuotaWindowSampleEvidence{
-			{AccountID: "a", ProjectedFullCostUSD: 128.34, ProjectedFullTokens: 209236939},
-			{AccountID: "b", ProjectedFullCostUSD: 98.07, ProjectedFullTokens: 382702684},
+			{AccountID: "a", ConsumedPercent: 16.85458, ProjectedFullCostUSD: 128.34, ProjectedFullTokens: 209236939},
+			{AccountID: "b", ConsumedPercent: 14.66402, ProjectedFullCostUSD: 98.07, ProjectedFullTokens: 382702684},
 		},
 	}
 	tier := model.QuotaTierValueEstimate{TierKey: model.PlanTierPro, AccountCount: 3, FiveHourSupported: true, FiveHourUnitsPerWeek: 3.91}
@@ -53,13 +57,30 @@ func TestQuotaEstimateExplainsBoundsAndConfidence(t *testing.T) {
 	d.currency.Set(0)
 	click(t, tt, d.T("usageSubViewQuotaValue"))
 	tt.Advance(time.Second)
-	for _, want := range []string{"$30.53", "$113.17", "可信度中等", "初估", "部分用量缺失", "$30.05–$30.76", "$98.07–$128.34", "2.09 亿–3.83 亿", "样本合计 ≥ $71.58", "前 3 项", "0.5%"} {
+	for _, want := range []string{"$30.53", "$113.17", "可信度中等", "可信度较低", "部分用量缺失", "$30.05–$30.76", "$98.07–$128.34", "2.09 亿–3.83 亿", "样本合计 ≥ $71.58", "前 3 项", "0.5%"} {
 		if !tt.HasText(want) {
 			t.Errorf("missing %q", want)
 		}
 	}
 	if tt.HasText("共 5 个") || tt.HasExactText("≥") || tt.HasText("≥ $72") {
 		t.Error("inflated bound or truncated model count")
+	}
+	for _, tc := range []struct{ target, want string }{
+		{"可信度较低", "16.85% 和 14.66%"},
+		{"可信度较低", "满额 Token"},
+		{"可信度中等", "部分请求的用量记录不完整"},
+		{"3 个周期 · 含当前", "每个账号的额度周期单独计数"},
+		{"中间 50% $30.05–$30.76", "加权"},
+		{"样本范围 $98.07–$128.34", "分别按从低到高排列"},
+		{"$113.17", "实际扣款"},
+	} {
+		if err := tt.Hover(tc.target); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(time.Second)
+		if !tt.HasText(tc.want) {
+			t.Errorf("hover %q did not explain %q", tc.target, tc.want)
+		}
 	}
 	click(t, tt, d.T("quotaValueSamplesTitleFiveHour"))
 	if !tt.HasText("≥ $28.88") || !tt.HasText("≈ $30.00") {
@@ -70,6 +91,49 @@ func TestQuotaEstimateExplainsBoundsAndConfidence(t *testing.T) {
 	tt.Advance(time.Second)
 	if !tt.HasExactText("¥221.35") || !tt.HasText("¥711.01–¥930.47") || !tt.HasExactText("≈$30.53") {
 		t.Error("currency switch must update the range and preserve cents on the alternate amount")
+	}
+}
+
+func TestQuotaConfidenceHintUsesLocalRecords(t *testing.T) {
+	d := &dashboard{Page: &kit.Page{Lang: "zh-CN"}}
+	w := &model.QuotaWindowValueEstimate{Confidence: "low"}
+	for _, tc := range []struct {
+		reason model.QuotaConfidenceReason
+		want   string
+	}{
+		{model.QuotaReasonFewWindows, "可供比较的周期还少"},
+		{model.QuotaReasonSmallSpan, "一小部分额度消耗"},
+		{model.QuotaReasonConcentrated, "个别周期"},
+		{model.QuotaReasonCostSpread, "满额金额相差较大"},
+		{model.QuotaReasonTokenSpread, "满额 Token 数相差较大"},
+		{model.QuotaReasonMissingInterval, "已跳过这些时段"},
+		{model.QuotaReasonUnmatchedUsage, "找不到对应的用量记录"},
+		{model.QuotaReasonBackfill, "历史日志补算"},
+	} {
+		w.ConfidenceReason = tc.reason
+		if hint := d.confidenceHint(w); !strings.Contains(hint, tc.want) || strings.Contains(hint, "其他设备") {
+			t.Errorf("reason %q: %s", tc.reason, hint)
+		}
+	}
+	if hint := d.confidenceHint(&model.QuotaWindowValueEstimate{Confidence: "high"}); !strings.Contains(hint, "比较接近") {
+		t.Errorf("high confidence: %s", hint)
+	}
+}
+
+func TestQuotaConfidenceLocalizesObservedPercentages(t *testing.T) {
+	w := &model.QuotaWindowValueEstimate{Confidence: "low", ConfidenceReason: model.QuotaReasonSmallSpan}
+	for _, lang := range model.StudioLanguages() {
+		d := &dashboard{Page: &kit.Page{Lang: lang}}
+		w.Samples = []model.QuotaWindowSampleEvidence{{ConsumedPercent: 16.85458}}
+		one := d.confidenceHint(w)
+		w.Samples = append(w.Samples, model.QuotaWindowSampleEvidence{ConsumedPercent: 14.66402})
+		pair := d.confidenceHint(w)
+		if strings.Count(one, "%") != 1 || strings.Count(pair, "%") != 2 || strings.ContainsAny(one+pair, "{}") {
+			t.Errorf("%s: %q / %q", lang, one, pair)
+		}
+		if lang == "es" && (!strings.Contains(pair, "16,85") || !strings.Contains(pair, "14,66")) {
+			t.Errorf("Spanish decimal separator: %q", pair)
+		}
 	}
 }
 
@@ -105,7 +169,8 @@ func TestQuotaRulerLabelsOutOfRangeEstimates(t *testing.T) {
 func TestQuotaIncompleteUsageAndUnpricedTokensHaveDifferentHints(t *testing.T) {
 	partial := &model.QuotaWindowValueEstimate{
 		Status: "low_sample", Confidence: "low", SampleWindowCount: 1, EstimatedCostUSD: 9.12,
-		CostLowerBound: true, PricingCoverageRatio: .95,
+		ConfidenceReason: model.QuotaReasonLowerBound,
+		CostLowerBound:   true, PricingCoverageRatio: .95,
 	}
 	tier := model.QuotaTierValueEstimate{
 		TierKey: model.PlanTierPro, AccountCount: 1, FiveHourSupported: true,
@@ -122,6 +187,13 @@ func TestQuotaIncompleteUsageAndUnpricedTokensHaveDifferentHints(t *testing.T) {
 	}
 	if tt.HasText(d.T("quotaValueSampleRange")) || tt.HasText(d.T("quotaValueMiddleHalf")) {
 		t.Fatal("one sample cannot provide a range")
+	}
+	if err := tt.Hover(d.T("quotaValueMissingPrices")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if !tt.HasText(d.T("quotaValueMissingPricesHint")) || tt.HasText(d.T("quotaValueMissingUsageHint")) {
+		t.Fatal("the warning should explain the missing prices, not missing usage")
 	}
 }
 

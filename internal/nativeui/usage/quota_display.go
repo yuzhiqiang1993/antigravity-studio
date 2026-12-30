@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 
+	"github.com/egoist/mygo/i18n"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -37,10 +38,10 @@ func (m currency) sampleAmount(usd float64, lower bool) string {
 	return "≥ " + m.quotaAmount(units/scale)
 }
 
-func (d *dashboard) confidenceLabel(confidence string) {
+func (d *dashboard) confidenceLabel(w *model.QuotaWindowValueEstimate) {
 	var label string
 	ink := white
-	switch confidence {
+	switch w.Confidence {
 	case "high":
 		label = d.T("quotaValueConfidenceHigh")
 	case "medium":
@@ -51,18 +52,63 @@ func (d *dashboard) confidenceLabel(confidence string) {
 	default:
 		return
 	}
-	ui.Text(label).Style(s.TextColor(ink), s.Background(ink.Alpha(.14)), s.FontSize(11), s.FontWeight(s.Semibold), s.Padding(3, 7), s.Radius(6)).Tooltip(d.T("quotaValueConfidenceHint"))
+	ui.Text(label).Focusable().Style(s.TextColor(ink), s.Background(ink.Alpha(.14)), s.FontSize(11), s.FontWeight(s.Semibold),
+		s.Padding(3, 7), s.Radius(6)).Tooltip(d.confidenceHint(w))
 }
 
-func (d *dashboard) estimateWarning(w *model.QuotaWindowValueEstimate) string {
-	if w.PricingCoverageRatio < 1 {
-		return d.T("quotaValueMissingPrices")
+func (d *dashboard) confidenceHint(w *model.QuotaWindowValueEstimate) string {
+	reason := d.confidenceReason(w)
+	percent := func(n float64) string {
+		return i18n.FormatNumber(d.Lang, min(n, 100)/100, i18n.NumberOptions{Percent: true, MaxFractionDigits: 2})
 	}
-	return d.T("quotaValueMissingUsage")
+	samples := w.Samples
+	switch {
+	case len(samples) == 1 && samples[0].ConsumedPercent > 0:
+		return d.T("quotaValueConfidenceOne", "used", percent(samples[0].ConsumedPercent)) + "\n" + reason
+	case len(samples) == 2 && samples[0].ConsumedPercent > 0 && samples[1].ConsumedPercent > 0:
+		return d.T("quotaValueConfidencePair", "first", percent(samples[0].ConsumedPercent), "second", percent(samples[1].ConsumedPercent)) + "\n" + reason
+	default:
+		return reason
+	}
+}
+
+func (d *dashboard) confidenceReason(w *model.QuotaWindowValueEstimate) string {
+	switch w.ConfidenceReason {
+	case model.QuotaReasonFewWindows:
+		return d.T("quotaValueConfidenceFewWindows")
+	case model.QuotaReasonSmallSpan:
+		return d.T("quotaValueConfidenceSmallSpan")
+	case model.QuotaReasonConcentrated:
+		return d.T("quotaValueConfidenceConcentrated")
+	case model.QuotaReasonCostSpread:
+		return d.T("quotaValueConfidenceCostSpread")
+	case model.QuotaReasonTokenSpread:
+		return d.T("quotaValueConfidenceTokenSpread")
+	case model.QuotaReasonLowerBound:
+		_, hint := d.estimateWarning(w)
+		return hint
+	case model.QuotaReasonMissingInterval:
+		return d.T("quotaValueConfidenceMissingInterval")
+	case model.QuotaReasonUnmatchedUsage:
+		return d.T("quotaValueConfidenceUnmatchedUsage")
+	case model.QuotaReasonBackfill:
+		return d.T("quotaValueConfidenceBackfill")
+	}
+	if w.Confidence == "high" {
+		return d.T("quotaValueConfidenceHighHint")
+	}
+	return d.T("quotaValueConfidenceHint")
+}
+
+func (d *dashboard) estimateWarning(w *model.QuotaWindowValueEstimate) (label, hint string) {
+	if w.PricingCoverageRatio < 1 {
+		return d.T("quotaValueMissingPrices"), d.T("quotaValueMissingPricesHint")
+	}
+	return d.T("quotaValueMissingUsage"), d.T("quotaValueMissingUsageHint")
 }
 
 func (d *dashboard) referenceRange(w *model.QuotaWindowValueEstimate, m currency) {
-	var label string
+	var label, hint string
 	var low, high, minTokens, maxTokens float64
 	switch {
 	case len(w.Samples) == 2:
@@ -71,21 +117,23 @@ func (d *dashboard) referenceRange(w *model.QuotaWindowValueEstimate, m currency
 		low, high = min(a.ProjectedFullCostUSD, b.ProjectedFullCostUSD), max(a.ProjectedFullCostUSD, b.ProjectedFullCostUSD)
 		minTokens, maxTokens = min(a.ProjectedFullTokens, b.ProjectedFullTokens), max(a.ProjectedFullTokens, b.ProjectedFullTokens)
 		label = d.T("quotaValueSampleRange")
+		hint = d.T("quotaValueSampleRangeHint")
 	case w.SampleWindowCount > 2 && w.CostUSDP25 != nil && w.CostUSDP75 != nil:
 		low, high = *w.CostUSDP25, *w.CostUSDP75
 		if w.TotalTokensP25 != nil && w.TotalTokensP75 != nil {
 			minTokens, maxTokens = *w.TotalTokensP25, *w.TotalTokensP75
 		}
 		label = d.T("quotaValueMiddleHalf")
+		hint = d.T("quotaValueMiddleHalfHint")
 	default:
 		return
 	}
 	wrap(func() {
 		amount := m.formatQuota(low) + "–" + m.formatQuota(high)
-		ui.Text(label + " " + amount).Style(s.TextColor(white.Alpha(.85)))
+		ui.Text(label + " " + amount).Style(s.TextColor(white.Alpha(.85))).Tooltip(hint)
 		if minTokens > 0 {
 			tokens := d.tokens(int64(math.Round(minTokens))) + "–" + d.tokens(int64(math.Round(maxTokens)))
-			ui.Text("·  " + tokens + " " + d.T("quotaValueTokenUnit")).Style(s.TextColor(white.Alpha(.75)))
+			ui.Text("·  " + tokens + " " + d.T("quotaValueTokenUnit")).Style(s.TextColor(white.Alpha(.75))).Tooltip(hint)
 		}
 	})
 }

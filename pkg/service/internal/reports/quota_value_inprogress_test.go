@@ -297,8 +297,8 @@ func TestColdBackfillLiveEstimatesFirstLoadCapsConfidenceLowAndYieldsToActive(t 
 		t.Fatalf("expected 2 cold backfill 5h samples, got %+v", fh)
 	}
 	// 即使 2 个冷态样本合计消耗 0.80 >= 0.60，冷态初估置信度也必须强制封顶为 low！
-	if fh.Confidence != "low" {
-		t.Fatalf("cold backfill confidence = %q, want low", fh.Confidence)
+	if fh.Confidence != "low" || fh.ConfidenceReason != model.QuotaReasonBackfill {
+		t.Fatalf("cold backfill confidence = %q (%s), want low due to backfill", fh.Confidence, fh.ConfidenceReason)
 	}
 	if math.Abs(fh.EstimatedCostUSD-1.5375) > 1e-4 || math.Abs(fh.EstimatedTotalTokens-425_000) > 1 {
 		t.Fatalf("cold 5h projection mismatch: cost=%.4f tokens=%.1f", fh.EstimatedCostUSD, fh.EstimatedTotalTokens)
