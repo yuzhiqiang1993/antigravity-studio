@@ -31,7 +31,7 @@ export default defineConfig({
     root: {
       label: '简体中文',
       lang: 'zh-CN',
-      description: 'Antigravity 本地助手使用指南：账号密码本与独立浏览器、接入其他模型不丢上下文、多账号管理、用量日志与 AI 代配',
+      description: 'Google Antigravity 本地桌面网关与使用指南：把其他模型接进原生客户端不丢上下文、Composer HUD 与主题精灵、账号密码本与独立浏览器、可选多账号切号与 AI 代配',
       themeConfig: {
         nav: [
           { text: '首页', link: '/' },
@@ -121,7 +121,7 @@ export default defineConfig({
       label: 'English',
       lang: 'en-US',
       link: '/en/',
-      description: 'Local manual for Antigravity Studio: a password book with separate browsers, other models inside the native client, optional multi-account switching, and usage logs on your own machine.',
+      description: 'Local desktop gateway & manual for Google Antigravity (App, IDE, CLI, VS Code): BYOK models inside native Antigravity without losing context, Composer HUD, themes & sprites, Account Vault, isolated browsers, and optional multi-account switching.',
       themeConfig: {
         nav: [
           { text: 'Home', link: '/en/' },
