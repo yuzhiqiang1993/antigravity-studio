@@ -57,7 +57,7 @@ func TestQuotaEstimateExplainsBoundsAndConfidence(t *testing.T) {
 	d.currency.Set(0)
 	click(t, tt, d.T("usageSubViewQuotaValue"))
 	tt.Advance(time.Second)
-	for _, want := range []string{"$30.53", "$113.17", "可信度中等", "可信度较低", "部分用量缺失", "$30.05–$30.76", "$98.07–$128.34", "2.09 亿–3.83 亿", "样本合计 ≥ $71.58", "前 3 项", "0.5%"} {
+	for _, want := range []string{"$30.53", "$113.17", "基本校准", "校准中", "部分用量缺失", "$30.05–$30.76", "$98.07–$128.34", "2.09 亿–3.83 亿", "样本合计 ≥ $71.58", "前 3 项", "0.5%"} {
 		if !tt.HasText(want) {
 			t.Errorf("missing %q", want)
 		}
@@ -66,9 +66,9 @@ func TestQuotaEstimateExplainsBoundsAndConfidence(t *testing.T) {
 		t.Error("inflated bound or truncated model count")
 	}
 	for _, tc := range []struct{ target, want string }{
-		{"可信度较低", "16.85% 和 14.66%"},
-		{"可信度较低", "满额 Token"},
-		{"可信度中等", "部分请求的用量记录不完整"},
+		{"校准中", "16.85% 和 14.66%"},
+		{"校准中", "满额 Token"},
+		{"基本校准", "部分请求的用量记录不完整"},
 		{"3 个周期 · 含当前", "每个账号的额度周期单独计数"},
 		{"中间 50% $30.05–$30.76", "加权"},
 		{"样本范围 $98.07–$128.34", "分别按从低到高排列"},
