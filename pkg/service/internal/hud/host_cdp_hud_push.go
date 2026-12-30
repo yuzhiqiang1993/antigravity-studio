@@ -1,15 +1,25 @@
 package hud
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/cdp"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
+
+const hudPushDedupTTL = 2 * time.Second
+
+type hudPushDedupEntry struct {
+	digest   [32]byte
+	pushedAt time.Time
+}
 
 func StartPushWorker(s *Deps, ctx context.Context) {
 	s.HUD.EnsureChannels()
@@ -35,8 +45,8 @@ func StartPushWorker(s *Deps, ctx context.Context) {
 						hasRefreshSignal = true
 						continue
 					}
-					if payload, err := json.Marshal(metrics); err == nil {
-						s.CDPManager.BroadcastMetrics(string(payload))
+					if payload, shouldSend := s.HUD.prepareBroadcastPayload(convID, metrics, time.Now()); shouldSend {
+						s.CDPManager.BroadcastMetrics(payload)
 					}
 				}
 				if hasRefreshSignal {
@@ -73,6 +83,9 @@ func drainHUDPushQueue(ch <-chan string, firstID string) (queuedIDs []string, ha
 }
 
 func broadcastHUDRefreshSignal(s *Deps) {
+	if s.HUD != nil {
+		s.HUD.clearPushDedupCache()
+	}
 	cfg := s.ConfigStore.ReadOnlySnapshot()
 	metrics := &model.ComposerHUDMetrics{
 		Language:       hudLanguage(cfg),
@@ -85,6 +98,59 @@ func broadcastHUDRefreshSignal(s *Deps) {
 	if err == nil {
 		s.CDPManager.BroadcastMetrics(string(refreshPayload))
 	}
+}
+
+func (h *Coordinator) clearPushDedupCache() {
+	if h == nil {
+		return
+	}
+	h.pushDedupMu.Lock()
+	clear(h.pushDedupCache)
+	h.pushDedupMu.Unlock()
+}
+
+// prepareBroadcastPayload 忽略 UpdatedAt 对比同会话连续推送快照，在短窗口内跳过重复广播；
+// 需发送时单次序列化并拼回原 updated_at，避免重复 JSON 编排。
+func (h *Coordinator) prepareBroadcastPayload(convID string, metrics *model.ComposerHUDMetrics, now time.Time) (string, bool) {
+	if metrics == nil {
+		return "", false
+	}
+	if h == nil || convID == "" || metrics.RequestRefresh {
+		payload, err := json.Marshal(metrics)
+		return string(payload), err == nil
+	}
+	origUpdatedAt := metrics.UpdatedAt
+	metrics.UpdatedAt = 0
+	normalized, err := json.Marshal(metrics)
+	metrics.UpdatedAt = origUpdatedAt
+	if err != nil {
+		return "", false
+	}
+	digest := sha256.Sum256(normalized)
+
+	h.pushDedupMu.Lock()
+	if prev, ok := h.pushDedupCache[convID]; ok && prev.digest == digest && now.Sub(prev.pushedAt) < hudPushDedupTTL {
+		h.pushDedupMu.Unlock()
+		return "", false
+	}
+	h.pushDedupCache = retainBoundedCache(h.pushDedupCache, convID, maxHUDL1SessionCacheEntries)
+	h.pushDedupCache[convID] = hudPushDedupEntry{digest: digest, pushedAt: now}
+	h.pushDedupMu.Unlock()
+
+	if origUpdatedAt == 0 {
+		return string(normalized), true
+	}
+	const zeroSuffix = `,"updated_at":0}`
+	if bytes.HasSuffix(normalized, []byte(zeroSuffix)) {
+		out := make([]byte, 0, len(normalized)+24)
+		out = append(out, normalized[:len(normalized)-len(zeroSuffix)]...)
+		out = append(out, `,"updated_at":`...)
+		out = strconv.AppendInt(out, origUpdatedAt, 10)
+		out = append(out, '}')
+		return string(out), true
+	}
+	payload, err := json.Marshal(metrics)
+	return string(payload), err == nil
 }
 
 // NotifyActivityLogged 在网关完成并落盘一条活动日志后由应用组合根调用，异步触发 CDP HUD 指标推送。

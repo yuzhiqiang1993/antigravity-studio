@@ -66,6 +66,7 @@ type AccountStore struct {
 	customTags               []string
 	suppressedHostSyncEmails []string
 	quotas                   map[string]model.AccountQuotaSnapshot
+	snapshotRev              uint64
 	requiresInvalidBackup    bool
 	pendingNormalization     bool
 }
@@ -116,6 +117,14 @@ func (s *AccountStore) AccountsSnapshotReadOnly() []model.AccountInfo {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.accounts
+}
+
+// PoolStateSnapshotReadOnly 在同一把读锁下返回只读账号切片、配额映射及单调递增的快照修订号。
+// 返回值严禁原地修改；供 HUD 账号池汇总缓存校验使用。
+func (s *AccountStore) PoolStateSnapshotReadOnly() ([]model.AccountInfo, map[string]model.AccountQuotaSnapshot, uint64) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.accounts, s.quotas, s.snapshotRev
 }
 
 // GetAccountByEmail 按邮箱查找首个账号并返回独立快照，未找到时返回 nil。

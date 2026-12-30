@@ -82,6 +82,7 @@ func (s *AccountStore) commitSwitchedAccount(acc model.AccountInfo, writeMirror 
 	s.activeAccountID = target.ID
 	s.suppressedHostSyncEmails = nextSuppressed
 	s.pendingNormalization = false
+	s.snapshotRev++
 	s.mu.Unlock()
 	return nil
 }

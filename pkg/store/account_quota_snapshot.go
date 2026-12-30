@@ -34,6 +34,7 @@ func (s *AccountStore) loadQuotas() error {
 	defer s.mu.Unlock()
 	s.quotaVersion = qData.Version
 	s.quotas = qData.Snapshots
+	s.snapshotRev++
 	return nil
 }
 
@@ -137,6 +138,7 @@ func (s *AccountStore) persistQuotaSnapshots(version int, snapshots map[string]m
 	s.mu.Lock()
 	s.quotaVersion = version
 	s.quotas = snapshots
+	s.snapshotRev++
 	s.mu.Unlock()
 	return nil
 }

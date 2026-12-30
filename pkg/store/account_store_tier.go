@@ -76,6 +76,7 @@ func (s *AccountStore) reconcileAccountTiersFromQuotasInMemory() {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	anyChanged := false
 	for i := range s.accounts {
 		snap, ok := s.quotas[s.accounts[i].ID]
 		if !ok {
@@ -84,7 +85,11 @@ func (s *AccountStore) reconcileAccountTiersFromQuotasInMemory() {
 		if nextTier, nextPlan, changed := resolveProfileTierAndPlan(s.accounts[i].Profile, snap); changed {
 			s.accounts[i].Profile.Tier = nextTier
 			s.accounts[i].Profile.PlanName = nextPlan
+			anyChanged = true
 		}
+	}
+	if anyChanged {
+		s.snapshotRev++
 	}
 }
 

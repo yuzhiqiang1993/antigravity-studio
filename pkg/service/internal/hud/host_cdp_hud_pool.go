@@ -45,13 +45,82 @@ func buildHUDPoolQuota(
 	// 无论当前会话使用官方订阅、BYOK 还是新会话，均按配置汇总账号池额度（隐藏左侧卡片时也保留池聚合供顶栏额度浮层查看）。
 	var accounts []model.AccountInfo
 	var quotas map[string]model.AccountQuotaSnapshot
+	var accountRev uint64
 	if s.AccountStore != nil {
-		accounts = s.AccountStore.AccountsSnapshotReadOnly()
-		quotas = s.AccountStore.QuotasSnapshotReadOnly()
+		accounts, quotas, accountRev = s.AccountStore.PoolStateSnapshotReadOnly()
 	}
-	result := SummarizeHUDPool(accounts, quotas, cfg, activeFamily)
+	result := summarizeHUDPoolCached(s.HUD, accounts, quotas, accountRev, cfg, activeFamily)
 	result.Hidden = cfg.ComposerHUD.HidePoolQuota
 	return attachHostInfo(result)
+}
+
+type hudPoolSummaryCache struct {
+	accountRev uint64
+	configRev  int64
+	cfgPtr     *model.AppConfig
+	byFamily   map[string]*model.ComposerHUDPoolQuota
+}
+
+func summarizeHUDPoolCached(
+	h *Coordinator,
+	accounts []model.AccountInfo,
+	quotas map[string]model.AccountQuotaSnapshot,
+	accountRev uint64,
+	cfg *model.AppConfig,
+	activeFamily string,
+) *model.ComposerHUDPoolQuota {
+	if h == nil || cfg == nil {
+		return SummarizeHUDPool(accounts, quotas, cfg, activeFamily)
+	}
+	h.poolCacheMu.Lock()
+	cache := &h.poolSummaryCache
+	if cache.byFamily != nil && cache.accountRev == accountRev && cache.configRev == cfg.ConfigRevision && cache.cfgPtr == cfg {
+		if cached, ok := cache.byFamily[activeFamily]; ok {
+			h.poolCacheMu.Unlock()
+			return cloneHUDPoolSummary(cached)
+		}
+	}
+	h.poolCacheMu.Unlock()
+
+	computed := SummarizeHUDPool(accounts, quotas, cfg, activeFamily)
+
+	h.poolCacheMu.Lock()
+	cache = &h.poolSummaryCache
+	if cache.byFamily == nil || cache.accountRev != accountRev || cache.configRev != cfg.ConfigRevision || cache.cfgPtr != cfg {
+		cache.accountRev = accountRev
+		cache.configRev = cfg.ConfigRevision
+		cache.cfgPtr = cfg
+		cache.byFamily = make(map[string]*model.ComposerHUDPoolQuota, 3)
+	}
+	cache.byFamily[activeFamily] = cloneHUDPoolSummary(computed)
+	h.poolCacheMu.Unlock()
+	return computed
+}
+
+func cloneHUDPoolSummary(src *model.ComposerHUDPoolQuota) *model.ComposerHUDPoolQuota {
+	if src == nil {
+		return nil
+	}
+	cp := *src
+	if src.Sidebar != nil {
+		sb := *src.Sidebar
+		cp.Sidebar = &sb
+	}
+	if len(src.Families) > 0 {
+		cp.Families = make([]model.ComposerHUDPoolFamily, len(src.Families))
+		for i, fam := range src.Families {
+			if fam.FiveHour != nil {
+				w := *fam.FiveHour
+				fam.FiveHour = &w
+			}
+			if fam.Weekly != nil {
+				w := *fam.Weekly
+				fam.Weekly = &w
+			}
+			cp.Families[i] = fam
+		}
+	}
+	return &cp
 }
 
 func resolveHUDHostAccountEmail(

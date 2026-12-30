@@ -19,6 +19,7 @@ func (s *AccountStore) loadAccounts() error {
 		s.activeAccountID = ""
 		s.customTags = []string{}
 		s.suppressedHostSyncEmails = []string{}
+		s.snapshotRev++
 		s.mu.Unlock()
 		return nil
 	}
@@ -60,6 +61,7 @@ func (s *AccountStore) loadAccounts() error {
 	if needsNormalize {
 		s.pendingNormalization = true
 	}
+	s.snapshotRev++
 	s.mu.Unlock()
 
 	if needsNormalize {
@@ -127,6 +129,7 @@ func (s *AccountStore) persistAccountsLocked(accounts []model.AccountInfo, activ
 	}
 	s.suppressedHostSyncEmails = normalizedSuppressed
 	s.pendingNormalization = false
+	s.snapshotRev++
 	s.mu.Unlock()
 	return nil
 }

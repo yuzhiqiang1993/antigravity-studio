@@ -200,3 +200,137 @@ func TestHUDPoolQuotaAvailableAcrossAllRoutes(t *testing.T) {
 		t.Fatalf("hidden pool payload mismatch: %+v", hiddenPayload)
 	}
 }
+
+func TestHUDPoolSummaryCacheInvalidatesOnStoreAndConfigChanges(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfg, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.SaveAccount(model.AccountInfo{
+		ID:      "acc-1",
+		Status:  model.AccountStatusActive,
+		Profile: model.AccountProfile{Email: "acc1@example.test"},
+		Tokens:  model.OAuthTokens{RefreshToken: "tok-1"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.SaveQuotaSnapshot("acc-1", model.AccountQuotaSnapshot{
+		AccountID: "acc-1",
+		Tier:      model.TierPro,
+		Groups: []model.QuotaGroup{{
+			Family:  "gemini",
+			Buckets: []model.ModelQuotaInfo{{ID: "g-5h", Window: "5h", RemainingFraction: 0.80}},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	hudCoord := NewCoordinator()
+	deps := &Deps{ConfigStore: cfg, AccountStore: accounts, HUD: hudCoord}
+	nowSec := time.Now().Unix()
+	metrics := &model.ComposerHUDMetrics{SourceKind: "empty"}
+
+	first := buildHUDPoolQuota(deps, t.Context(), model.HostTypeApp, "", metrics, "gemini", nowSec)
+	if first == nil || len(first.Families) != 1 || math.Abs(first.Families[0].FiveHour.Remaining-75) > 1e-6 {
+		t.Fatalf("unexpected initial cached summary: %+v", first)
+	}
+	// 调用方原地篡改返回结果不应污染缓存副本
+	first.Hidden = true
+	first.HostAccount = "tampered@example.test"
+	first.Families[0].FiveHour.Remaining = 0
+
+	second := buildHUDPoolQuota(deps, t.Context(), model.HostTypeApp, "", metrics, "gemini", nowSec)
+	if second == nil || second.Hidden || second.HostAccount != "" || math.Abs(second.Families[0].FiveHour.Remaining-75) > 1e-6 {
+		t.Fatalf("cache was polluted by caller mutation: %+v", second)
+	}
+
+	// 配额变更后必须立即失效
+	if err := accounts.SaveQuotaSnapshot("acc-1", model.AccountQuotaSnapshot{
+		AccountID: "acc-1",
+		Tier:      model.TierPro,
+		Groups: []model.QuotaGroup{{
+			Family:  "gemini",
+			Buckets: []model.ModelQuotaInfo{{ID: "g-5h", Window: "5h", RemainingFraction: 0.50}},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	afterQuota := buildHUDPoolQuota(deps, t.Context(), model.HostTypeApp, "", metrics, "gemini", nowSec)
+	if afterQuota == nil || len(afterQuota.Families) != 1 || math.Abs(afterQuota.Families[0].FiveHour.Remaining-45) > 1e-6 {
+		t.Fatalf("pool cache did not invalidate after quota update: %+v", afterQuota)
+	}
+
+	// 配置门槛变更后必须立即失效
+	if err := cfg.Update(func(draft *model.AppConfig) error {
+		draft.AccountPoolRelayConfig.Enabled = false
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	afterCfg := buildHUDPoolQuota(deps, t.Context(), model.HostTypeApp, "", metrics, "gemini", nowSec)
+	if afterCfg == nil || len(afterCfg.Families) != 1 || math.Abs(afterCfg.Families[0].FiveHour.Remaining-50) > 1e-6 {
+		t.Fatalf("pool cache did not invalidate after config update: %+v", afterCfg)
+	}
+
+	// 账号禁用后必须立即失效
+	if err := accounts.SetAccountDisabled("acc-1", true); err != nil {
+		t.Fatal(err)
+	}
+	afterDisable := buildHUDPoolQuota(deps, t.Context(), model.HostTypeApp, "", metrics, "gemini", nowSec)
+	if afterDisable == nil || len(afterDisable.Families) != 0 {
+		t.Fatalf("pool cache did not invalidate after disabling account: %+v", afterDisable)
+	}
+}
+
+func TestPrepareBroadcastPayloadDeduplicatesIdenticalMetrics(t *testing.T) {
+	coord := NewCoordinator()
+	baseTime := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	mk := func(outTokens int, updatedAt int64) *model.ComposerHUDMetrics {
+		return &model.ComposerHUDMetrics{
+			ConversationID: "conv-1",
+			SourceKind:     "gateway",
+			OptimizeStyle:  model.PromptOptimizeStyleConcise,
+			Performance:    &model.ComposerHUDPerfMetrics{OutputTokens: &outTokens},
+			UpdatedAt:      updatedAt,
+		}
+	}
+
+	payload1, ok1 := coord.prepareBroadcastPayload("conv-1", mk(100, 1000), baseTime)
+	if !ok1 || payload1 == "" {
+		t.Fatal("first broadcast should be emitted")
+	}
+	var decoded model.ComposerHUDMetrics
+	if err := json.Unmarshal([]byte(payload1), &decoded); err != nil {
+		t.Fatalf("broadcast payload is invalid JSON: %v", err)
+	}
+	if decoded.UpdatedAt != 1000 || decoded.Performance == nil || decoded.Performance.OutputTokens == nil || *decoded.Performance.OutputTokens != 100 {
+		t.Fatalf("decoded payload mismatch: %+v", decoded)
+	}
+
+	// 仅 UpdatedAt 变化且在 TTL 内应跳过重复广播
+	if _, ok := coord.prepareBroadcastPayload("conv-1", mk(100, 1200), baseTime.Add(300*time.Millisecond)); ok {
+		t.Fatal("identical payload within TTL should be deduplicated")
+	}
+
+	// 业务字段变化立即放行并携带最新 UpdatedAt
+	payload2, ok2 := coord.prepareBroadcastPayload("conv-1", mk(120, 1400), baseTime.Add(400*time.Millisecond))
+	if !ok2 || !strings.Contains(payload2, `"updated_at":1400`) {
+		t.Fatalf("changed payload should be emitted with updated_at=1400, got ok=%v payload=%s", ok2, payload2)
+	}
+
+	// TTL 过期后相同内容重新放行
+	if _, ok := coord.prepareBroadcastPayload("conv-1", mk(120, 4000), baseTime.Add(hudPushDedupTTL+time.Second)); !ok {
+		t.Fatal("payload after TTL expiration should be emitted")
+	}
+
+	// 清理去重缓存后立即放行
+	coord.clearPushDedupCache()
+	if _, ok := coord.prepareBroadcastPayload("conv-1", mk(120, 4100), baseTime.Add(hudPushDedupTTL+1100*time.Millisecond)); !ok {
+		t.Fatal("payload after clearing dedup cache should be emitted")
+	}
+}
