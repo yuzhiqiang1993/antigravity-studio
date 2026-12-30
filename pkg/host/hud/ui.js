@@ -398,7 +398,10 @@
       }
     }
     state.topCollapsed = next;
-    if (changed) callOpt("syncOctopus");
+    if (changed) {
+      callOpt("syncOctopus");
+      if (state.liveDurationTimer) renderLiveDurationTick();
+    }
     if (state.topEl) {
       setClassFlag(state.topEl, "is-collapsed", next);
       if (state.els && state.els.topInner) state.els.topInner.inert = next;

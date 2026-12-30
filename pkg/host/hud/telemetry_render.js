@@ -49,44 +49,51 @@
       return;
     }
     var e = state.els;
-    syncPrivacyButtonState(detectHostPrivacyMode(data));
-    var ctxData = pick(data, "context", "breakdown");
-    var perfData = pick(data, "performance", "metrics");
-    var rootSrcKind = pick(data, "source_kind", "sourceKind") || "";
-    var rawRootSrcLabel = pick(data, "source_label", "sourceLabel") || "";
-    var rootSrcLabel = isHiddenOriginLabel(rawRootSrcLabel) ? "" : hudSourceLabel(rawRootSrcLabel);
+    state.framePrivacy = null;
+    var privacy = detectHostPrivacyMode(data);
+    state.framePrivacy = privacy;
+    try {
+      syncPrivacyButtonState(privacy);
+      var ctxData = pick(data, "context", "breakdown");
+      var perfData = pick(data, "performance", "metrics");
+      var rootSrcKind = pick(data, "source_kind", "sourceKind") || "";
+      var rawRootSrcLabel = pick(data, "source_label", "sourceLabel") || "";
+      var rootSrcLabel = isHiddenOriginLabel(rawRootSrcLabel) ? "" : hudSourceLabel(rawRootSrcLabel);
 
-    var curOptEntry = state.optimizeByConv.size > 0
-      ? state.optimizeByConv.get(getOptimizeScopeKey(state.observedFooter))
-      : null;
-    if (!(curOptEntry && curOptEntry.optimizing) && e.optBtn && !e.optBtn.classList.contains("is-success") && !e.optBtn.classList.contains("is-error")) {
-      syncOptimizeTooltip("idle");
-    }
-    if (typeof syncOptimizePresetTriggerState === "function") {
-      syncOptimizePresetTriggerState();
-    }
-    if (state.optPresetPop && state.optPresetPop.classList.contains("is-open") && typeof renderOptimizePresetPopover === "function") {
-      renderOptimizePresetPopover();
-    }
+      var curOptEntry = state.optimizeByConv.size > 0
+        ? state.optimizeByConv.get(getOptimizeScopeKey(state.observedFooter))
+        : null;
+      if (!(curOptEntry && curOptEntry.optimizing) && e.optBtn && !e.optBtn.classList.contains("is-success") && !e.optBtn.classList.contains("is-error")) {
+        syncOptimizeTooltip("idle");
+      }
+      if (typeof syncOptimizePresetTriggerState === "function") {
+        syncOptimizePresetTriggerState();
+      }
+      if (state.optPresetPop && state.optPresetPop.classList.contains("is-open") && typeof renderOptimizePresetPopover === "function") {
+        renderOptimizePresetPopover();
+      }
 
-    // 1. 渲染底部上下文窗口环与比例摘要（已用/上限合并于底部圆环旁）
-    var hasCtx = rootSrcKind !== "empty" && hasSnapshotFields(ctxData);
-    renderContextRing(e, ctxData, perfData, hasCtx, rootSrcLabel, data);
+      // 1. 渲染底部上下文窗口环与比例摘要（已用/上限合并于底部圆环旁）
+      var hasCtx = rootSrcKind !== "empty" && hasSnapshotFields(ctxData);
+      renderContextRing(e, ctxData, perfData, hasCtx, rootSrcLabel, data);
 
-    // 2. 渲染顶部外槽顶眉（全链路调度身份链 + 所属子代理 + 纯数字遥测轨）与折叠摘要
-    var subagentsData = pick(data, "subagents");
-    var activeSubCount = subagentsData ? Math.max(0, numVal(pick(subagentsData, "active_count", "activeCount"), 0)) : 0;
-    var hostRunning = detectHostComposerRunning(state.observedFooter || findComposerFooter());
-    state.lastHostRunning = hostRunning;
-    var view = { data, ctxData, perfData, rootSrcKind, rootSrcLabel, hasCtx, subagentsData, activeSubCount, hostRunning };
-    var hasPerf = rootSrcKind !== "empty" && hasSnapshotFields(perfData);
-    if (!hasPerf) {
-      renderWithoutPerformance(e, view);
-    } else {
-      renderPerformanceMetrics(e, view);
+      // 2. 渲染顶部外槽顶眉（全链路调度身份链 + 所属子代理 + 纯数字遥测轨）与折叠摘要
+      var subagentsData = pick(data, "subagents");
+      var activeSubCount = subagentsData ? Math.max(0, numVal(pick(subagentsData, "active_count", "activeCount"), 0)) : 0;
+      var hostRunning = detectHostComposerRunning(state.observedFooter || findComposerFooter());
+      state.lastHostRunning = hostRunning;
+      var view = { data, ctxData, perfData, rootSrcKind, rootSrcLabel, hasCtx, subagentsData, activeSubCount, hostRunning };
+      var hasPerf = rootSrcKind !== "empty" && hasSnapshotFields(perfData);
+      if (!hasPerf) {
+        renderWithoutPerformance(e, view);
+      } else {
+        renderPerformanceMetrics(e, view);
+      }
+      callOpt("syncOctopus");
+      callOpt("syncPromptPrediction", view);
+    } finally {
+      state.framePrivacy = null;
     }
-    callOpt("syncOctopus");
-    callOpt("syncPromptPrediction", view);
   }
 
   function applyEmptyQuotaAccount(e, data, quotaData, ctxData) {
@@ -99,6 +106,32 @@
     setClassFlag(e.accountPill, "is-hidden", !quotaEmail);
     e.accountPill.title = quotaEmail;
     renderQuotaTelemetry(e, data, null, null, ctxData, "");
+  }
+
+  function hudFooterLayoutSig(e) {
+    var avgHidden = !e.sessionAvg || e.sessionAvg.classList.contains("is-hidden");
+    var avgLens = "";
+    if (!avgHidden && Array.isArray(e.sessionAvgItems)) {
+      for (var i = 0; i < e.sessionAvgItems.length; i += 1) {
+        var it = e.sessionAvgItems[i];
+        avgLens += (!it || !it.wrap || it.wrap.classList.contains("is-hidden")) ? "0," : String(it.val && it.val.textContent ? it.val.textContent.length : 0) + ",";
+      }
+    }
+    var ctxHidden = !e.ctxSeg || e.ctxSeg.classList.contains("is-hidden");
+    var pctLen = !ctxHidden && e.pctLabel && e.pctLabel.textContent ? e.pctLabel.textContent.length : 0;
+    var capLen = !ctxHidden && e.capLabel && e.capLabel.textContent ? e.capLabel.textContent.length : 0;
+    var optHidden = !e.optBtn || e.optBtn.classList.contains("is-hidden");
+    var emptyFlag = e.hud && e.hud.classList.contains("is-empty") ? "1" : "0";
+    return emptyFlag + "|" + (avgHidden ? "1" : "0") + ":" + avgLens + "|" + (ctxHidden ? "1" : "0") + ":" + pctLen + ":" + capLen + "|" + (optHidden ? "1" : "0");
+  }
+
+  function syncCompactModeIfLayoutChanged(e) {
+    if (!state.observedFooter) return;
+    var sig = hudFooterLayoutSig(e);
+    if (!state.hudFitInitialized || sig !== state.lastHudLayoutSig) {
+      state.lastHudLayoutSig = sig;
+      updateCompactMode(state.observedFooter);
+    }
   }
 
   function renderWithoutPerformance(e, view) {
@@ -188,9 +221,7 @@
     setClassFlag(e.heroSessCost, "is-muted", subHeroCost === "-");
     setTextIfChanged(e.heroTurnCostSub, "");
     setClassFlag(e.heroTurnCostSub, "is-hidden", true);
-    if (state.observedFooter) {
-      updateCompactMode(state.observedFooter);
-    }
+    syncCompactModeIfLayoutChanged(e);
   }
 
   function renderPerformanceMetrics(e, view) {
@@ -213,9 +244,7 @@
     renderTokenTrace(e, perfData, turn, usage.sessTokens, isStreaming);
     renderLatencyTrace(e, perfData, latency, isStreaming, liveStatus);
     renderSessionSummary(e, perfData, ctxData, turn, usage);
-    if (state.observedFooter) {
-      updateCompactMode(state.observedFooter);
-    }
+    syncCompactModeIfLayoutChanged(e);
   }
 
   function renderPerformanceStatus(e, view, perfStatus, perfSrcLabel, isStreaming) {

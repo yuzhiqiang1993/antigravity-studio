@@ -135,6 +135,9 @@
     state.lastHostRunning = false;
     state.hudFitTier = 0;
     state.hudFitInitialized = false;
+    state.lastHudLayoutSig = "";
+    state.framePrivacy = null;
+    state.themePollTick = 0;
     state.hostReservedWidth = 0;
     state.hostReservedSig = "";
     state.hudPieceWidths = null;

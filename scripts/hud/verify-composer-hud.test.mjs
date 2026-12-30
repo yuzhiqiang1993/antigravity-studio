@@ -36,6 +36,56 @@ test('核心精简 HUD（不带可选模块）可独立挂载、渲染遥测与�
   }
 });
 
+test('流式连续推送相同配额与布局时复用配额 DOM 节点、跳过重复重排且弹窗惰性渲染', async () => {
+  const conv = '11111111-1111-4111-8111-111111111112';
+  const env = createFakeDOMSandbox({ cascadeId: conv, footerWidth: 720, language: 'zh-CN' });
+  try {
+    const makeSnap = (ts, outTok) => ({
+      conversation_id: conv,
+      source_kind: 'gateway',
+      updated_at: ts,
+      language: 'zh-CN',
+      context: { used_tokens: 12000, limit_tokens: 200000, used_percent: 6 },
+      quota: {
+        account_email: 'perf@example.test',
+        active_family: 'gemini',
+        families: [{ family: 'gemini', five_hour: { remaining_percent: 82 }, weekly: { remaining_percent: 64 } }],
+      },
+      performance: { status: 'streaming', output_tokens: outTok, duration_ms: 500 + outTok, tokens_per_second: 42.5 },
+    });
+    env.window.__studioOnBridgeReply(env.bridgeCalls[0].reqId, makeSnap(1000, 120));
+    await Promise.resolve();
+    env.flushRAF();
+
+    const topHud = env.topHud();
+    const pill = topHud.querySelector('.agy-studio-hud-quota-pill');
+    const firstChildRef = pill.firstChild;
+    assert.ok(firstChildRef, '配额胶囊应渲染子节点');
+    // 弹窗未打开时惰性跳过详情写入
+    const quotaPop = topHud.querySelector('.agy-studio-hud-quota-pop');
+    assert.equal(quotaPop.querySelector('.agy-studio-hud-quota-acc').textContent, '');
+
+    let footerReads = 0;
+    const origRect = env.footer.getBoundingClientRect;
+    env.footer.getBoundingClientRect = function () { footerReads++; return origRect.call(this); };
+
+    // 连续 3 帧流式输出（配额和底栏元素位数均不变）
+    for (let i = 1; i <= 3; i++) {
+      env.window.__studioOnMetricsUpdate(makeSnap(1000 + i * 110, 120 + i * 10));
+      env.flushRAF();
+    }
+    assert.equal(pill.firstChild, firstChildRef, '配额未变时应复用既有 DOM 节点避免拆建');
+    assert.equal(footerReads, 0, '底栏元素显隐与位数未变时流式帧不应触发底栏同步重排');
+
+    // 点击打开配额弹窗时应立即惰性渲染最新详情
+    topHud.querySelector('.agy-studio-hud-quota-trigger').click();
+    assert.equal(quotaPop.classList.contains('is-open'), true);
+    assert.match(quotaPop.querySelector('.agy-studio-hud-quota-acc').textContent, /perf@example\.test/);
+  } finally {
+    env.window.__studioHudUnmount();
+  }
+});
+
 test('HUD 词典的键和占位符一致，插值不重复替换参数内容', () => {
   const context = vm.createContext({ HUD_LANGUAGE_TAGS, state: { language: 'zh-CN' } });
   for (const file of HUD_PART_FILES.filter(name => name === 'hud_language.js' || name.startsWith('hud_messages_'))) {

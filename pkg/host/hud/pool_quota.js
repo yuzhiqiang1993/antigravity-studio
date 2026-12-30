@@ -134,7 +134,9 @@
       if (!e.poolData) closePoolDetails(e);
       else renderPoolDetails(e);
     }
-    renderQuotaPoolEmbedSection(e);
+    if (e.quotaPop && e.quotaPop.classList.contains("is-open")) {
+      renderQuotaPoolEmbedSection(e);
+    }
     if (typeof refreshDisplaySettingsPopoverIfOpen === "function") {
       refreshDisplaySettingsPopoverIfOpen();
     }

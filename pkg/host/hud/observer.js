@@ -483,14 +483,17 @@
         if (state.unmounted || (typeof document !== "undefined" && document.hidden)) {
           return;
         }
-        syncTheme();
-        checkConversationSwitch();
         state.pollTickCount = (state.pollTickCount + 1) % IDLE_POLL_STRIDE;
         var idleLong = Date.now() - state.lastUserActiveAt > USER_IDLE_MS;
         var unfocused = typeof document.hasFocus === "function" && !document.hasFocus();
         if ((idleLong || unfocused) && state.pollTickCount !== 0 && !state.lastHostRunning) {
           return;
         }
+        state.themePollTick = ((state.themePollTick || 0) + 1) % 8;
+        if (state.themePollTick === 0 && !idleLong && !unfocused) {
+          syncTheme();
+        }
+        checkConversationSwitch();
         var staleStreaming = isActivelyStreamingGateway() && (Date.now() - (state.lastAppliedAt || 0) > STREAM_STALE_MS);
         if (detectConversationId() !== "" && (!isActivelyStreamingGateway() || staleStreaming)) {
           requestMetrics(true);

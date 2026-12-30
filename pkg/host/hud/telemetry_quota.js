@@ -173,10 +173,20 @@
     if (!container) {
       return false;
     }
+    var w5 = poolData ? poolData.fiveHour : null;
+    var ww = poolData ? poolData.weekly : null;
+    var hasAny = Boolean(w5 || ww || fallbackText);
+    var sig = (state.language || "") + "|" + (fallbackText || "") + "|" + (fallbackTone || "") + "|" +
+      (w5 ? w5.compactText + ":" + w5.tone : "") + "|" +
+      (ww ? ww.compactText + ":" + ww.tone : "");
+    if (container.__hudQuotaSig === sig) {
+      return hasAny;
+    }
+    container.__hudQuotaSig = sig;
     while (container.firstChild) {
       container.removeChild(container.firstChild);
     }
-    if (!poolData || (!poolData.fiveHour && !poolData.weekly)) {
+    if (!poolData || (!w5 && !ww)) {
       if (!fallbackText) {
         return false;
       }
@@ -186,8 +196,6 @@
       container.appendChild(single);
       return true;
     }
-    var w5 = poolData.fiveHour;
-    var ww = poolData.weekly;
     if (w5) {
       var s5 = el("span", "agy-studio-hud-qwin");
       applyQuotaTone(s5, w5.tone);
@@ -372,7 +380,9 @@
     setClassFlag(e.hopQuotaNode, "is-clickable", Boolean(hasHopQuota && qState.hasAny));
     var hasFoldQuota = populateInlineDualQuota(e.foldRouteQuota, activePool, fallbackText, fallbackTone);
     setClassFlag(e.foldRouteQuota, "is-hidden", !hasFoldQuota);
-    renderQuotaPopoverContent(e, data, qState);
+    if (e.quotaPop && e.quotaPop.classList.contains("is-open") && e.quotaPop.getAttribute("data-sb-anchor") !== "1") {
+      renderQuotaPopoverContent(e, data, qState);
+    }
     return qState;
   }
 
@@ -385,12 +395,14 @@
     setClassFlag(e.quotaTrigger, "is-hidden", true);
     setClassFlag(e.quotaTrigger, "is-open", false);
     if (e.quotaPill) {
+      e.quotaPill.__hudQuotaSig = "";
       while (e.quotaPill.firstChild) {
         e.quotaPill.removeChild(e.quotaPill.firstChild);
       }
       setClassFlag(e.quotaPill, "is-hidden", true);
     }
     if (e.hopQuotaNode) {
+      e.hopQuotaNode.__hudQuotaSig = "";
       while (e.hopQuotaNode.firstChild) {
         e.hopQuotaNode.removeChild(e.hopQuotaNode.firstChild);
       }
@@ -398,6 +410,7 @@
       setClassFlag(e.hopQuotaNode, "is-clickable", false);
     }
     if (e.foldRouteQuota) {
+      e.foldRouteQuota.__hudQuotaSig = "";
       while (e.foldRouteQuota.firstChild) {
         e.foldRouteQuota.removeChild(e.foldRouteQuota.firstChild);
       }

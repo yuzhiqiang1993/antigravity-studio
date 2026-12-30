@@ -188,7 +188,7 @@
 
   function detectConversationId(footer) {
     try {
-      var localFooter = footer || findComposerFooter();
+      var localFooter = footer || ((state.observedFooter && state.observedFooter.isConnected) ? state.observedFooter : null) || findComposerFooter();
 
       // P0: 明确的新会话主页视图（如 .agy-home / home-greeting），禁止向外层 Fiber、URL 或侧边栏借用旧会话 ID
       if (isHomeNewChatView(localFooter)) {

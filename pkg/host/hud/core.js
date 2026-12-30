@@ -94,6 +94,7 @@
     lastAppliedAt: 0,
     lastUserActiveAt: Date.now(),
     pollTickCount: 0,
+    themePollTick: 0,
     pending: new Map(),
     metrics: null,
     lastSubagentRenderKey: "",
@@ -105,6 +106,7 @@
     lastHostPrivacy: false,
     manualPrivacy: readPrivacyPref(),
     cachedAccountNavPrivacy: null,
+    framePrivacy: null,
     lastNativeCtxVisible: false,
     lastConversationId: "",
     lastHref: window.location.href,
@@ -112,6 +114,7 @@
     lastModelText: "",
     hudFitTier: 0,
     hudFitInitialized: false,
+    lastHudLayoutSig: "",
     hostReservedWidth: 0,
     hostReservedSig: "",
     hudPieceWidths: null,
@@ -256,6 +259,9 @@
     var explicit = data ? pick(data, "privacy_mode", "privacyMode") : undefined;
     if (typeof explicit === "boolean") {
       return explicit;
+    }
+    if (typeof state.framePrivacy === "boolean") {
+      return state.framePrivacy;
     }
     var fiberAnchor = state.observedFooter || (typeof document !== "undefined" ? document.body : null);
     var fromFiber = readHostHideAccountPrefFromFiber(fiberAnchor);

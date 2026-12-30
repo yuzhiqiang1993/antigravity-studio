@@ -57,17 +57,18 @@
     var durText = formatLiveDurationCompact(liveMs);
     var popDurText = formatLiveDurationPopover(liveMs);
     var elapsedTitle = tHud("liveElapsed", { val: popDurText });
-    setKVItem(e.durKV, durText, elapsedTitle, false);
-    setClassFlag(e.durKV.val, "is-live", true);
+    if (!state.topCollapsed) {
+      setKVItem(e.durKV, durText, elapsedTitle, false);
+      setClassFlag(e.durKV.val, "is-live", true);
+    } else if (e.foldSumDur) {
+      setTextIfChanged(e.foldSumDur, durText);
+      setClassFlag(e.foldSumDur, "is-muted", false);
+      setClassFlag(e.foldSumDur, "is-live", true);
+    }
     if (e.mxDur && e.mxDur.turn) {
       setTraceCell(e.mxDur.turn, popDurText, "", "live", elapsedTitle);
     } else {
       setTextIfChanged(e.durRow, popDurText);
-    }
-    if (e.foldSumDur) {
-      setTextIfChanged(e.foldSumDur, durText);
-      setClassFlag(e.foldSumDur, "is-muted", false);
-      setClassFlag(e.foldSumDur, "is-live", true);
     }
   }
 
@@ -104,6 +105,8 @@
     state.lastHostRunning = false;
     state.hudFitTier = 0;
     state.hudFitInitialized = false;
+    state.lastHudLayoutSig = "";
+    state.framePrivacy = null;
     state.hudPieceWidths = null;
     cancelPendingRenderRaf();
     state.metrics = {
