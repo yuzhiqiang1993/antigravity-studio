@@ -201,23 +201,74 @@ func (d *dashboard) openOfficial(k string) {
 
 func (d *dashboard) updateButton(h model.HostDetailedStatus) {
 	version := strings.TrimPrefix(d.display(h.LatestVersion), "v")
+	label := "v" + version
 	if h.Type != model.HostTypeCLI {
-		ui.Button("↑ v" + version).Style(updateStyle).Tooltip(d.T("hostNewVersionAvailableTitle", "version", version)).OnClick(func() { d.openOfficial(h.Type) })
+		tip := d.T("hostNewVersionAvailableTitle", "version", version)
+		ui.ButtonBase().Label(label).Tooltip(tip).Style(updateStyle, s.Padding(0, 5, 0, 6), s.Gap(2)).OnClick(func() { d.openOfficial(h.Type) }).Children(func() {
+			ui.Text(label).Style(mono, s.SingleLine(true))
+			kit.Icon("arrow-up-right", 9).Style(s.Opacity(.76))
+		})
 		return
 	}
-	ui.MenuButton("↑ v"+version, func(m *ui.Menu) {
-		m.Item(d.T("hostCliUpgradeMenuTitle", "version", version)).Disabled(true)
-		m.Item(d.T("hostCliUpgradeOpenPage")).OnClick(func() { d.openOfficial(h.Type) })
-		copyCommand := func(key, cmd string) {
-			m.Item(d.T(key)).OnClick(func() { d.Confirm(d.T(key), cmd, func() { d.copyText(cmd, "hostCliUpgradeCommandCopied") }) })
-		}
-		if runtime.GOOS == "windows" {
-			copyCommand("hostCliUpgradeCopyPowerShell", `Remove-Item "$env:LOCALAPPDATA\agy\bin\agy.exe" -Force -ErrorAction SilentlyContinue; irm https://antigravity.google/cli/install.ps1 | iex`)
-			copyCommand("hostCliUpgradeCopyCmd", `(if exist "%LOCALAPPDATA%\agy\bin\agy.exe" del /f /q "%LOCALAPPDATA%\agy\bin\agy.exe") && curl -fsSL https://antigravity.google/cli/install.cmd -o install.cmd && install.cmd && del install.cmd`)
-		} else {
-			copyCommand("hostCliUpgradeCopyCommand", `rm -f "$HOME/.local/bin/agy" && curl -fsSL https://antigravity.google/cli/install.sh | bash`)
-		}
-	}).Style(updateStyle).Tooltip(d.T("hostCliUpgradeTitle", "version", version))
+	open := ui.NewSignal(false)
+	tip := d.T("hostCliUpgradeTitle", "version", version)
+	ui.ButtonBase().Label(label).Tooltip(tip).Style(updateStyle, s.Padding(0, 4.5, 0, 6), s.Gap(2),
+		s.When(open, s.Background(s.Palette.Warning.Alpha(.20)), s.BorderColor(s.Palette.Warning.Alpha(.58)))).
+		PopoverMenuButton(func(m *ui.Menu) {
+			d.cliUpgradeMenu(m, h.Type, version)
+		}, cliUpgradeMenuOptions(open)).Children(func() {
+		ui.Text(label).Style(mono, s.SingleLine(true))
+		kit.Icon("chevron-down", 9).Style(s.Opacity(.76), transition(150, fastOutSlowIn), s.Rotate(func() float32 {
+			if open.Get() {
+				return 180
+			}
+			return 0
+		}))
+	})
+}
+
+func (d *dashboard) cliUpgradeMenu(m *ui.Menu, hostType, version string) {
+	m.Style(s.Background(kit.PopupSurface()))
+	if !ui.Current().Preferences().ReduceMotion {
+		m.Style(s.Enter(s.Scale(.97), s.Opacity(0)), transition(150, ui.CubicBezier(0, 0, .58, 1)))
+	}
+	item := func(label, icon string) *ui.MenuItem {
+		return m.Item(label).Content(func(ui.MenuItemContent) {
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				kit.Icon(icon, 13).Style(s.TextColor(s.Palette.TextMuted))
+				ui.Text(label).Style(s.FontSize(12), s.SingleLine(true))
+			})
+		})
+	}
+	m.Item(d.T("hostCliUpgradeMenuTitle", "version", version)).Disabled(true).Content(func(ui.MenuItemContent) {
+		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+			dot(s.Palette.Warning, 6)
+			ui.Text(d.T("hostCliUpgradeMenuTitle", "version", version)).Style(s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+		})
+	})
+	m.Separator()
+	item(d.T("hostCliUpgradeOpenPage"), "external-link").OnClick(func() { d.openOfficial(hostType) })
+	copyCommand := func(key, cmd string) {
+		item(d.T(key), "terminal").OnClick(func() { d.Confirm(d.T(key), cmd, func() { d.copyText(cmd, "hostCliUpgradeCommandCopied") }) })
+	}
+	if runtime.GOOS == "windows" {
+		copyCommand("hostCliUpgradeCopyPowerShell", `Remove-Item "$env:LOCALAPPDATA\agy\bin\agy.exe" -Force -ErrorAction SilentlyContinue; irm https://antigravity.google/cli/install.ps1 | iex`)
+		copyCommand("hostCliUpgradeCopyCmd", `(if exist "%LOCALAPPDATA%\agy\bin\agy.exe" del /f /q "%LOCALAPPDATA%\agy\bin\agy.exe") && curl -fsSL https://antigravity.google/cli/install.cmd -o install.cmd && install.cmd && del install.cmd`)
+	} else {
+		copyCommand("hostCliUpgradeCopyCommand", `rm -f "$HOME/.local/bin/agy" && curl -fsSL https://antigravity.google/cli/install.sh | bash`)
+	}
+}
+
+func cliUpgradeMenuOptions(open *ui.Signal[bool]) ui.PopoverMenuButtonOptions {
+	return ui.PopoverMenuButtonOptions{
+		Placement: ui.Placement{Align: s.Start, Offset: 4},
+		Open:      open,
+		Panel: s.Of(s.MinWidth(212), s.MaxHeight(320), s.Radius(12), s.Padding(6, 4), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.85)),
+			s.Shadow(s.BoxShadow{Y: 14, Blur: 32, Spread: -6, Color: s.RGBA(15, 23, 42, .20)}, s.BoxShadow{Y: 2, Blur: 6, Spread: -2, Color: s.RGBA(15, 23, 42, .06)}),
+			s.Origin(0, 0)),
+		Item:      s.Of(s.Radius(8), s.Padding(6, 10), s.FontSize(12), s.MinHeight(28)),
+		Separator: s.Margin(4, 0),
+	}
 }
 
 func (d *dashboard) notices() {
