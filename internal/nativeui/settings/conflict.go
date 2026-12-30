@@ -19,6 +19,8 @@ func (e *editor) conflictDetail(base, next *model.AppConfig) string {
 		return pair(e.T("settingsActivityRetentionTitle"), strconv.Itoa(base.ActivityRetentionDays), strconv.Itoa(next.ActivityRetentionDays))
 	case base.LightweightMode != next.LightweightMode:
 		return pair(e.T("settingsLightweightModeTitle"), strconv.FormatBool(base.LightweightMode), strconv.FormatBool(next.LightweightMode))
+	case base.EffectiveGraphicsRenderMode() != next.EffectiveGraphicsRenderMode():
+		return pair(e.T("settingsGraphicsRenderTitle"), e.graphicsRenderLabel(base.EffectiveGraphicsRenderMode()), e.graphicsRenderLabel(next.EffectiveGraphicsRenderMode()))
 	case base.DeveloperMode != next.DeveloperMode:
 		return pair(e.T("settingsDeveloperBadge"), strconv.FormatBool(base.DeveloperMode), strconv.FormatBool(next.DeveloperMode))
 	case stringValue(base.CustomPricingPath) != stringValue(next.CustomPricingPath):

@@ -9,7 +9,7 @@
   },
   "dependencies": {},
   "devDependencies": {
-    "mygo-cli": "1.0.0-beta.16",
+    "mygo-cli": "1.0.0-beta.19",
     "typescript": "5.9.3"
   }
 }

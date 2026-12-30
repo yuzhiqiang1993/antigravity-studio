@@ -26,6 +26,7 @@ func preferences(c model.AppConfig) model.AppConfig {
 		PolicyGuardianModelPolicy: c.PolicyGuardianModelPolicy, CustomPricingPath: c.CustomPricingPath,
 		CollectNonChatLogs: c.CollectNonChatLogs, ActivityPersistenceEnabled: c.ActivityPersistenceEnabled,
 		ActivityRetentionDays: c.ActivityRetentionDays, LightweightMode: c.LightweightMode,
+		GraphicsRenderMode:        c.GraphicsRenderMode,
 		SessionAutoRefreshSeconds: c.SessionAutoRefreshSeconds, DeveloperMode: c.DeveloperMode,
 		GoProxyPort: c.GoProxyPort, OutboundProxy: outbound,
 		HostLaunchProxyEnvEnabled: c.HostLaunchProxyEnvEnabled,

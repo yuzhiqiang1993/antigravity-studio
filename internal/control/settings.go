@@ -23,6 +23,7 @@ type settingsSummary struct {
 	IgnoredVersion                      string                          `json:"ignored_version,omitempty"`
 	DeveloperMode                       bool                            `json:"developer_mode"`
 	LightweightMode                     bool                            `json:"lightweight_mode"`
+	GraphicsRenderMode                  string                          `json:"graphics_render_mode"`
 	SessionAutoRefreshSeconds           int                             `json:"session_auto_refresh_seconds"`
 	ActivityAutoScroll                  bool                            `json:"activity_auto_scroll"`
 	CollectNonChatLogs                  bool                            `json:"collect_non_chat_logs"`
@@ -70,8 +71,9 @@ func summarizeSettings(c model.AppConfig, dataDir string, shortcuts *model.Globa
 		ReduceMotion: c.ReduceMotion, DesktopNotificationsEnabled: c.DesktopNotificationsEnabled,
 		AutoCheckUpdate: c.AutoCheckUpdate, AutoDownloadUpdate: c.IsAutoDownloadUpdateEnabled(),
 		IgnoredVersion: model.StringOrEmpty(c.IgnoredVersion), DeveloperMode: c.DeveloperMode,
-		LightweightMode: c.LightweightMode, SessionAutoRefreshSeconds: c.SessionAutoRefreshSeconds,
-		ActivityAutoScroll: c.ActivityAutoScroll, CollectNonChatLogs: c.CollectNonChatLogs,
+		LightweightMode: c.LightweightMode, GraphicsRenderMode: c.EffectiveGraphicsRenderMode(),
+		SessionAutoRefreshSeconds: c.SessionAutoRefreshSeconds,
+		ActivityAutoScroll:        c.ActivityAutoScroll, CollectNonChatLogs: c.CollectNonChatLogs,
 		ActivityPersistenceEnabled: c.ActivityPersistenceEnabled, ActivityRetentionDays: c.ActivityRetentionDays,
 		CommunityQuotaBenchmarkShareEnabled: c.IsCommunityQuotaBenchmarkShareEnabled(),
 		HostLaunchProxyEnvEnabled:           c.IsHostLaunchProxyEnvEnabled(),

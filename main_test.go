@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -188,5 +189,52 @@ func TestLogWriterRedactsQuotedSecretsAndProxyURLs(t *testing.T) {
 	out.Reset()
 	if _, err := w.Write([]byte(ordinary)); err != nil || out.String() != ordinary {
 		t.Fatal("unexpected redaction of ordinary fields")
+	}
+}
+
+func TestApplyGraphicsRenderModeRespectsOSAndExternalEnv(t *testing.T) {
+	reset := func() {
+		t.Setenv("MYGO_GPU", "")
+		_ = os.Unsetenv("MYGO_GPU")
+		t.Setenv("MYGO_PARTIAL", "")
+		_ = os.Unsetenv("MYGO_PARTIAL")
+	}
+
+	reset()
+	applyGraphicsRenderMode(model.GraphicsRenderModeSoftware, "darwin")
+	if got := os.Getenv("MYGO_GPU"); got != "0" {
+		t.Fatalf("software mode should set MYGO_GPU=0, got %q", got)
+	}
+	if _, ok := os.LookupEnv("MYGO_PARTIAL"); ok {
+		t.Fatal("software mode should not set MYGO_PARTIAL")
+	}
+
+	reset()
+	applyGraphicsRenderMode(model.GraphicsRenderModeNoPartial, "windows")
+	if got := os.Getenv("MYGO_PARTIAL"); got != "0" {
+		t.Fatalf("windows no_partial mode should set MYGO_PARTIAL=0, got %q", got)
+	}
+	if _, ok := os.LookupEnv("MYGO_GPU"); ok {
+		t.Fatal("no_partial mode should not set MYGO_GPU")
+	}
+
+	reset()
+	applyGraphicsRenderMode(model.GraphicsRenderModeNoPartial, "darwin")
+	if _, ok := os.LookupEnv("MYGO_PARTIAL"); ok {
+		t.Fatal("non-windows no_partial mode must not set MYGO_PARTIAL")
+	}
+
+	reset()
+	t.Setenv("MYGO_GPU", "1")
+	applyGraphicsRenderMode(model.GraphicsRenderModeSoftware, "linux")
+	if got := os.Getenv("MYGO_GPU"); got != "1" {
+		t.Fatalf("external MYGO_GPU must take precedence, got %q", got)
+	}
+
+	reset()
+	t.Setenv("MYGO_PARTIAL", "1")
+	applyGraphicsRenderMode(model.GraphicsRenderModeNoPartial, "windows")
+	if got := os.Getenv("MYGO_PARTIAL"); got != "1" {
+		t.Fatalf("external MYGO_PARTIAL must take precedence, got %q", got)
 	}
 }

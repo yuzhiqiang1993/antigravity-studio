@@ -160,6 +160,20 @@ func (s *Service) normalizeAndValidateConfig(current, cfg *model.AppConfig) erro
 		return err
 	}
 	cfg.GlobalShowWindowShortcut, cfg.GlobalToggleTrayShortcut = winShortcut, trayShortcut
+	if strings.TrimSpace(cfg.GraphicsRenderMode) != "" {
+		mode, ok := model.NormalizeGraphicsRenderMode(cfg.GraphicsRenderMode)
+		if !ok {
+			return fmt.Errorf("不支持的图形渲染模式 %q，仅支持 auto、no_partial 或 software", cfg.GraphicsRenderMode)
+		}
+		if mode == model.GraphicsRenderModeNoPartial && runtime.GOOS != "windows" && current.EffectiveGraphicsRenderMode() != model.GraphicsRenderModeNoPartial {
+			return fmt.Errorf("关闭局部刷新（no_partial）仅在 Windows 生效，当前系统请使用 auto 或 software")
+		}
+		if mode == model.GraphicsRenderModeAuto {
+			cfg.GraphicsRenderMode = ""
+		} else {
+			cfg.GraphicsRenderMode = mode
+		}
+	}
 	normalizedLaunchArgs, err := model.NormalizeCustomHostLaunchArgs(cfg.CustomHostLaunchArgs)
 	if err != nil {
 		return err

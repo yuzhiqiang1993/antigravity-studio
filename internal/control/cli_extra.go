@@ -242,6 +242,7 @@ func bindGeneralSettingsFlags(fs *flag.FlagSet) *generalSettingsFlags {
 		autoDownloadUpdate: fs.Bool("auto-download-update", false, ""),
 		developerMode:      fs.Bool("developer-mode", false, ""),
 		lightweightMode:    fs.Bool("lightweight-mode", false, ""),
+		graphicsRenderMode: fs.String("graphics-render-mode", "", ""),
 		sessionRefresh:     fs.Int("session-refresh", 0, ""),
 		activityAutoScroll: fs.Bool("activity-auto-scroll", false, ""),
 		collectNonChat:     fs.Bool("collect-non-chat", false, ""),
@@ -271,6 +272,7 @@ type generalSettingsFlags struct {
 	preset                                                           *string
 	reduceMotion, notifications, autoCheckUpdate, autoDownloadUpdate *bool
 	developerMode, lightweightMode                                   *bool
+	graphicsRenderMode                                               *string
 	sessionRefresh, activityRetention                                *int
 	activityAutoScroll, collectNonChat, activityPersist              *bool
 	communityShare, hostProxyEnv                                     *bool
@@ -304,6 +306,9 @@ func (f *generalSettingsFlags) apply(req *settingsRequest, seen map[string]bool,
 	}
 	if seen["lightweight-mode"] {
 		req.LightweightMode = f.lightweightMode
+	}
+	if seen["graphics-render-mode"] {
+		req.GraphicsRenderMode = f.graphicsRenderMode
 	}
 	if seen["session-refresh"] {
 		req.SessionAutoRefreshSeconds = f.sessionRefresh

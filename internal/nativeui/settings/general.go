@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -119,12 +120,68 @@ func (e *editor) generalMoreSection() {
 				e.submit(field(e.preview(), func(c *model.AppConfig) *bool { return &c.ReduceMotion }, v.Peek()))
 			})
 		}), "motion", 0, false)
+		e.graphicsRenderRow()
 		e.BindSpotlight(e.advRow("bell", e.T("settingsDesktopNotifications"), e.T("settingsDesktopNotificationsDesc"), func() {
 			v := follow(func() bool { return e.preview().DesktopNotificationsEnabled })
 			kit.Switch(v, e.T("settingsDesktopNotifications")).Disabled(e.locked).OnChange(func() {
 				e.submit(field(e.preview(), func(c *model.AppConfig) *bool { return &c.DesktopNotificationsEnabled }, v.Peek()))
 			})
 		}), "notifications", 0, false)
+	})
+}
+
+func graphicsRenderChoices(goos, current string) []string {
+	if goos == "windows" || current == model.GraphicsRenderModeNoPartial {
+		return []string{model.GraphicsRenderModeAuto, model.GraphicsRenderModeNoPartial, model.GraphicsRenderModeSoftware}
+	}
+	return []string{model.GraphicsRenderModeAuto, model.GraphicsRenderModeSoftware}
+}
+
+func graphicsRenderChange(c *model.AppConfig, next string) change {
+	return replace(c.EffectiveGraphicsRenderMode(), next, func(cfg *model.AppConfig) string {
+		return cfg.EffectiveGraphicsRenderMode()
+	}, func(cfg *model.AppConfig, v string) {
+		if v == model.GraphicsRenderModeAuto {
+			cfg.GraphicsRenderMode = ""
+		} else {
+			cfg.GraphicsRenderMode = v
+		}
+	})
+}
+
+func (e *editor) graphicsRenderLabel(mode string) string {
+	switch mode {
+	case model.GraphicsRenderModeNoPartial:
+		return e.T("settingsGraphicsRenderNoPartial")
+	case model.GraphicsRenderModeSoftware:
+		return e.T("settingsGraphicsRenderSoftware")
+	default:
+		return e.T("settingsGraphicsRenderAuto")
+	}
+}
+
+func (e *editor) graphicsRenderRow() {
+	ui.DynamicOn(func() bool {
+		return runtime.GOOS != "windows" && e.preview().EffectiveGraphicsRenderMode() == model.GraphicsRenderModeNoPartial
+	}, func(includeNoPartial bool) {
+		current := ""
+		if includeNoPartial {
+			current = model.GraphicsRenderModeNoPartial
+		}
+		values := graphicsRenderChoices(runtime.GOOS, current)
+		labels := make([]string, len(values))
+		for i, v := range values {
+			labels[i] = e.graphicsRenderLabel(v)
+		}
+		e.BindSpotlight(e.advRow("monitor", e.T("settingsGraphicsRenderTitle"), e.T("settingsGraphicsRenderDesc"), func() {
+			e.segments(e.T("settingsGraphicsRenderTitle"), func() string {
+				return e.preview().EffectiveGraphicsRenderMode()
+			}, values, labels, func(next string) {
+				d := graphicsRenderChange(e.preview(), next)
+				d.done = func() { e.Toast(e.T("settingsGraphicsRenderSavedRestart")) }
+				e.submit(d)
+			})
+		}), "graphics", 0, false)
 	})
 }
 

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"sync"
 
@@ -184,6 +185,7 @@ func main() {
 		log.Fatalf("初始化应用依赖失败: %v", err)
 	}
 	defer app.Close()
+	applyGraphicsRenderMode(app.configStore.Get().GraphicsRenderMode, runtime.GOOS)
 	if hasBackgroundLaunchFlag(os.Args[1:]) {
 		app.startInBackground = true
 		app.isWindowVisible.Store(false)
@@ -205,4 +207,21 @@ func hasBackgroundLaunchFlag(args []string) bool {
 		}
 	}
 	return false
+}
+
+// applyGraphicsRenderMode 在启动 MyGo 事件循环前将持久化的渲染兼容模式写入进程环境。
+// 若外部启动环境已显式设置 MYGO_GPU 或 MYGO_PARTIAL，保留外部启动参数优先级。
+func applyGraphicsRenderMode(mode, goos string) {
+	switch model.EffectiveGraphicsRenderModeForOS(mode, goos) {
+	case model.GraphicsRenderModeSoftware:
+		if _, exists := os.LookupEnv("MYGO_GPU"); !exists {
+			_ = os.Setenv("MYGO_GPU", "0")
+			log.Println("🖥️ 图形渲染模式：软件渲染（MYGO_GPU=0）")
+		}
+	case model.GraphicsRenderModeNoPartial:
+		if _, exists := os.LookupEnv("MYGO_PARTIAL"); !exists {
+			_ = os.Setenv("MYGO_PARTIAL", "0")
+			log.Println("🖥️ 图形渲染模式：兼容模式，关闭局部刷新（MYGO_PARTIAL=0）")
+		}
+	}
 }

@@ -194,12 +194,13 @@ func (v *page) openJob(screen bool, accountID string) {
 
 func (d *sheet) jobForm(screen bool, results *ui.Signal[bool], accountID string) {
 	svc := d.Svc
-	selected := ui.NewSet[string]()
+	var initialIDs []string
 	for _, e := range d.visible.Peek() {
 		if (accountID == "" && !e.Disabled || e.ID == accountID) && jobEligible(e, screen) {
-			selected.Add(e.ID)
+			initialIDs = append(initialIDs, e.ID)
 		}
 	}
+	selected := ui.NewSet(initialIDs...)
 	d.jobSelection(screen, selected)
 	concurrency, rounds := ui.NewSignal(1.0), ui.NewSignal(1.0)
 	models := ui.NewSignalFunc([]string(nil), nil)

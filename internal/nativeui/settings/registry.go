@@ -126,6 +126,17 @@ func (e *editor) workspaceEntries(c *model.AppConfig) []settingEntry {
 			reset: func() { e.submit(field(c, func(x *model.AppConfig) *bool { return &x.ReduceMotion }, false)) },
 		},
 		{
+			id: "graphics", domain: "workspace", key: "workspace.graphics_render_mode", tab: generalTab,
+			title: e.T("settingsGraphicsRenderTitle"), desc: e.T("settingsGraphicsRenderDesc"),
+			defaultText: e.graphicsRenderLabel(model.GraphicsRenderModeAuto), current: e.graphicsRenderLabel(c.EffectiveGraphicsRenderMode()),
+			modified: c.EffectiveGraphicsRenderMode() != model.GraphicsRenderModeAuto,
+			reset: func() {
+				d := graphicsRenderChange(c, model.GraphicsRenderModeAuto)
+				d.done = func() { e.Toast(e.T("settingsGraphicsRenderSavedRestart")) }
+				e.submit(d)
+			},
+		},
+		{
 			id: "notifications", domain: "workspace", key: "workspace.desktop_notifications", tab: generalTab,
 			title: e.T("settingsDesktopNotifications"), desc: e.T("settingsDesktopNotificationsDesc"),
 			defaultText: onOff(true), current: onOff(c.DesktopNotificationsEnabled), modified: !c.DesktopNotificationsEnabled,

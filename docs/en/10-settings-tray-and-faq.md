@@ -11,7 +11,7 @@ The top has a search box, an **All / Modified** switch, and **AI View** (it pack
 | Section | What it covers |
 | :--- | :--- |
 | Overview | A summary of the whole config, and three **Quick Presets**. Preview the changes, then apply. |
-| General | Lightweight Mode, the menu-bar status, **global shortcuts**, 10 UI languages, a custom sidebar, how often the session list refreshes, reduce motion, desktop notifications |
+| General | Lightweight Mode, the menu-bar status, **global shortcuts**, 10 UI languages, a custom sidebar, how often the session list refreshes, reduce motion, **graphics rendering**, desktop notifications |
 | AI Policy | The subagent model (the global fallback), the PolicyGuardian model for tool safety review, and overrides by role or by an exact type. See [Send background work to a cheaper model](07-subagent-routing.md). |
 | Network | The layered checkup, screening nodes, the local listen port, the outbound proxy, and forwarding a proxy when a client is launched |
 | Data & Logs | Saving the activity log locally, how many days to keep it, logging non-chat endpoints, the custom rate-file path, and opening the config folder and the log database folder |
@@ -125,13 +125,14 @@ The same page is where you point at a custom rate-table JSON file in LiteLLM for
 
 ### Windows UI flickering or washed-out colors
 
-On Windows, Studio tries to use Direct3D 11 by default. Overlays from GamePP, RTSS, ReShade, or other tools can interfere with partial redraws. You may see flickering on hover, patches of uneven color, or washed-out borders.
+On Windows, Studio tries to use Direct3D 11 by default (frames are presented consistently through `Present1` to avoid dual-hook flicker with most overlays). If GamePP, RTSS, ReShade, or graphics drivers still interfere with partial redraws, you may see flickering on hover, patches of uneven color, or washed-out borders.
 
-Exclude Studio in the overlay tool, then quit Studio from the tray and reopen it.
+Try these steps first:
 
-A [user testing GamePP V5.6.141.1016](https://github.com/yuzhiqiang1993/antigravity-studio/issues/76) found that `Antigravity Studio.exe` must be set to **Disable** in **Process injection management**, with its entry kept in the list. Deleting the entry can let GamePP detect it again and enable injection on the next launch. In the reported environment, turning off **In-game monitoring** and **Game filters** still left injection active and did not resolve the flicker. Check the actual exclusion settings for other versions or tools.
+1. **Switch graphics rendering in Settings**: Open **Settings → General → More → Graphics rendering**. Try **No partial redraw** first (keeps hardware acceleration while redrawing full frames), or switch to **Software** (CPU rasterization) if the issue persists. Quit Studio completely from the tray and reopen it to apply.
+2. **Exclude Studio in your overlay tool**: A [user testing GamePP V5.6.141.1016](https://github.com/yuzhiqiang1993/antigravity-studio/issues/76) found that `Antigravity Studio.exe` must be set to **Disable** in **Process injection management**, with its entry kept in the list, followed by quitting and reopening Studio. Deleting the entry can let GamePP detect it again and enable injection on the next launch. In the reported environment, turning off **In-game monitoring** and **Game filters** still left injection active and did not resolve the flicker. Check the actual exclusion settings for other versions or tools.
 
-If the problem persists, compare the following launch modes. Quit Studio completely from the tray before each test. The examples use the default install path. Replace it with your actual `Antigravity Studio.exe` path if you installed elsewhere.
+If you cannot reach Settings or want a one-off comparison, you can still launch via PowerShell environment variables (explicit external environment variables take precedence over the saved setting). Quit Studio completely from the tray before each test. The examples use the default install path. Replace it with your actual `Antigravity Studio.exe` path if you installed elsewhere.
 
 Temporarily use CPU rasterization.
 

@@ -181,6 +181,17 @@ func (s *ConfigStore) load() error {
 		migrated = true
 	}
 	cfg.OfficialCatalogHost = model.NormalizeOfficialCatalogHostPreference(cfg.OfficialCatalogHost)
+	if strings.TrimSpace(cfg.GraphicsRenderMode) != "" {
+		mode, ok := model.NormalizeGraphicsRenderMode(cfg.GraphicsRenderMode)
+		stored := mode
+		if !ok || mode == model.GraphicsRenderModeAuto {
+			stored = ""
+		}
+		if stored != cfg.GraphicsRenderMode {
+			cfg.GraphicsRenderMode = stored
+			migrated = true
+		}
+	}
 	sanitizedExperiments := model.SanitizeHostExperimentsConfig(cfg.HostExperiments)
 	if !reflect.DeepEqual(cfg.HostExperiments, sanitizedExperiments) {
 		cfg.HostExperiments = sanitizedExperiments

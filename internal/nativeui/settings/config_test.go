@@ -204,3 +204,27 @@ func TestRouteAndTitleModels(t *testing.T) {
 		t.Fatal("旧目录的档位排序或模型身份括注处理不正确")
 	}
 }
+
+func TestGraphicsRenderChoicesAndChange(t *testing.T) {
+	if got := graphicsRenderChoices("windows", ""); !slices.Equal(got, []string{"auto", "no_partial", "software"}) {
+		t.Fatalf("windows 选项应含三档，实际 %v", got)
+	}
+	if got := graphicsRenderChoices("darwin", ""); !slices.Equal(got, []string{"auto", "software"}) {
+		t.Fatalf("非 Windows 默认选项应仅含两档，实际 %v", got)
+	}
+	if got := graphicsRenderChoices("darwin", "no_partial"); !slices.Equal(got, []string{"auto", "no_partial", "software"}) {
+		t.Fatalf("存在历史 no_partial 值时应保留展示以便切回，实际 %v", got)
+	}
+
+	cfg := model.AppConfig{}
+	if changed, err := graphicsRenderChange(&cfg, model.GraphicsRenderModeSoftware).apply(&cfg, false); err != nil || !changed || cfg.GraphicsRenderMode != "software" {
+		t.Fatalf("切到软件渲染失败: changed=%t err=%v val=%q", changed, err, cfg.GraphicsRenderMode)
+	}
+	e := newEditor(&kit.Page{Lang: "zh-CN"})
+	if detail := e.conflictDetail(&model.AppConfig{}, &cfg); !strings.Contains(detail, "自动 → 软件渲染") {
+		t.Fatalf("冲突详情缺少图形渲染模式变化: %q", detail)
+	}
+	if changed, err := graphicsRenderChange(&cfg, model.GraphicsRenderModeAuto).apply(&cfg, false); err != nil || !changed || cfg.GraphicsRenderMode != "" {
+		t.Fatalf("切回自动应清空持久化字段: changed=%t err=%v val=%q", changed, err, cfg.GraphicsRenderMode)
+	}
+}

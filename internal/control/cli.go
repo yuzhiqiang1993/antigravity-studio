@@ -244,7 +244,7 @@ const rootHelpText = `studioctl - Antigravity Studio 本机 AI / 命令行控制
   settings get         查看全部通用、动效、托盘、全局快捷键状态、通知、日志、侧栏、策略、目录、压缩、代理和刷新设置
   settings             局部更新 [--preset light|saver|default] [--language LANG] [--reduce-motion=true|false]
                        [--notifications=true|false] [--auto-check-update=true|false] [--auto-download-update=true|false]
-                       [--developer-mode=true|false] [--lightweight-mode=true|false] [--session-refresh N]
+                       [--developer-mode=true|false] [--lightweight-mode=true|false] [--graphics-render-mode auto|no_partial|software] [--session-refresh N]
                        [--window-shortcut ACCEL] [--tray-shortcut ACCEL] [--retry-shortcuts]
                        [--activity-auto-scroll=true|false] [--collect-non-chat=true|false]
                        [--activity-persistence=true|false] [--activity-retention 1..30]

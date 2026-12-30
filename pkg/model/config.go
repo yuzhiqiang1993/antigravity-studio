@@ -98,6 +98,7 @@ type AppConfig struct {
 	WindowState                     WindowState                        `json:"window_state"`
 	DesktopNotificationsEnabled     bool                               `json:"desktop_notifications_enabled"`
 	LightweightMode                 bool                               `json:"lightweight_mode"`
+	GraphicsRenderMode              string                             `json:"graphics_render_mode,omitempty"`
 	TrayConfig                      TrayTitleConfig                    `json:"tray_config"`
 	GlobalShowWindowShortcut        string                             `json:"global_show_window_shortcut,omitempty"`
 	GlobalToggleTrayShortcut        string                             `json:"global_toggle_tray_shortcut,omitempty"`
@@ -454,4 +455,40 @@ func NormalizeTrayTitleConfig(c TrayTitleConfig) TrayTitleConfig {
 		c.ShowActiveSessions = true
 	}
 	return c
+}
+
+const (
+	GraphicsRenderModeAuto      = "auto"
+	GraphicsRenderModeNoPartial = "no_partial"
+	GraphicsRenderModeSoftware  = "software"
+)
+
+// NormalizeGraphicsRenderMode 规范化图形渲染模式；空值与 auto 均视为默认硬件加速。
+func NormalizeGraphicsRenderMode(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", GraphicsRenderModeAuto:
+		return GraphicsRenderModeAuto, true
+	case GraphicsRenderModeNoPartial:
+		return GraphicsRenderModeNoPartial, true
+	case GraphicsRenderModeSoftware:
+		return GraphicsRenderModeSoftware, true
+	default:
+		return GraphicsRenderModeAuto, false
+	}
+}
+
+// EffectiveGraphicsRenderModeForOS 返回指定系统上实际可生效的图形渲染模式。
+// 关闭局部刷新（MYGO_PARTIAL=0）仅在 Windows D3D11 上支持启动前动态生效，其他平台回退为自动。
+func EffectiveGraphicsRenderModeForOS(raw, goos string) string {
+	mode, _ := NormalizeGraphicsRenderMode(raw)
+	if mode == GraphicsRenderModeNoPartial && goos != "windows" {
+		return GraphicsRenderModeAuto
+	}
+	return mode
+}
+
+// EffectiveGraphicsRenderMode 返回规范化后的图形渲染模式配置值。
+func (c AppConfig) EffectiveGraphicsRenderMode() string {
+	mode, _ := NormalizeGraphicsRenderMode(c.GraphicsRenderMode)
+	return mode
 }

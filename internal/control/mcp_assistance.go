@@ -93,6 +93,7 @@ func settingsSchema() mcpInputSchema {
 		"auto_download_update":                    propBool("Automatically pre-download updates when available"),
 		"developer_mode":                          propBool("Enable or disable Studio developer mode"),
 		"lightweight_mode":                        propBool("Enable or disable lightweight tray-resident mode"),
+		"graphics_render_mode":                    propString("Graphics rendering mode (restart required): auto | no_partial (Windows only) | software"),
 		"global_show_window_shortcut":             propString("Global shortcut to show/hide Studio window (e.g. CmdOrCtrl+Shift+Space; empty string disables)"),
 		"global_toggle_tray_shortcut":             propString("Global shortcut to toggle the tray panel (e.g. CmdOrCtrl+Shift+T; empty string disables)"),
 		"retry_global_shortcuts":                  propBool("Retry registering configured global shortcuts with the OS"),

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -42,6 +43,7 @@ type GeneralSettingsInput struct {
 	AutoDownloadUpdate                  *bool                      `json:"auto_download_update,omitempty"`
 	DeveloperMode                       *bool                      `json:"developer_mode,omitempty"`
 	LightweightMode                     *bool                      `json:"lightweight_mode,omitempty"`
+	GraphicsRenderMode                  *string                    `json:"graphics_render_mode,omitempty"`
 	SessionAutoRefreshSeconds           *int                       `json:"session_auto_refresh_seconds,omitempty"`
 	ActivityAutoScroll                  *bool                      `json:"activity_auto_scroll,omitempty"`
 	CollectNonChatLogs                  *bool                      `json:"collect_non_chat_logs,omitempty"`
@@ -108,6 +110,15 @@ func validateGeneralSettings(in GeneralSettingsInput) error {
 	if in.SessionAutoRefreshSeconds != nil && (*in.SessionAutoRefreshSeconds < 0 || *in.SessionAutoRefreshSeconds > 3600) {
 		return fmt.Errorf("会话自动刷新间隔需在 0 到 3600 秒之间（0 表示关闭）")
 	}
+	if in.GraphicsRenderMode != nil {
+		mode, ok := model.NormalizeGraphicsRenderMode(*in.GraphicsRenderMode)
+		if !ok {
+			return fmt.Errorf("不支持的图形渲染模式 %q，仅支持 auto、no_partial 或 software", *in.GraphicsRenderMode)
+		}
+		if mode == model.GraphicsRenderModeNoPartial && runtime.GOOS != "windows" {
+			return fmt.Errorf("关闭局部刷新（no_partial）仅在 Windows 生效，当前系统请使用 auto 或 software")
+		}
+	}
 	if in.ActivityRetentionDays != nil && (*in.ActivityRetentionDays < 1 || *in.ActivityRetentionDays > 30) {
 		return fmt.Errorf("活动日志保留天数需在 1 到 30 天之间")
 	}
@@ -152,6 +163,14 @@ func validateGeneralSettings(in GeneralSettingsInput) error {
 func applyGeneralSettingsLocked(c *model.AppConfig, in GeneralSettingsInput) error {
 	if in.LightweightMode != nil {
 		c.LightweightMode = *in.LightweightMode
+	}
+	if in.GraphicsRenderMode != nil {
+		mode, _ := model.NormalizeGraphicsRenderMode(*in.GraphicsRenderMode)
+		if mode == model.GraphicsRenderModeAuto {
+			c.GraphicsRenderMode = ""
+		} else {
+			c.GraphicsRenderMode = mode
+		}
 	}
 	if in.ReduceMotion != nil {
 		c.ReduceMotion = *in.ReduceMotion

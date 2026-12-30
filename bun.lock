@@ -4,25 +4,25 @@
   "workspaces": {
     "": {
       "devDependencies": {
-        "mygo-cli": "1.0.0-beta.16",
+        "mygo-cli": "1.0.0-beta.19",
         "typescript": "5.9.3",
       },
     },
   },
   "packages": {
-    "@egoist/mygo-cli-darwin-arm64": ["@egoist/mygo-cli-darwin-arm64@1.0.0-beta.16", "", { "os": "darwin", "cpu": "arm64" }, "sha512-VWSEaobDpuc0W8Y0io3bCj5JUTXAv3LDWcA48TCjVfgxVF11bMNnZOq7YXkuKDZjz+9OgGBEJ/pab1DY9So2gA=="],
+    "@egoist/mygo-cli-darwin-arm64": ["@egoist/mygo-cli-darwin-arm64@1.0.0-beta.19", "", { "os": "darwin", "cpu": "arm64" }, "sha512-s/sFgIkGtRpeDST8foXc+Z63g93m7uo/tSkUqs922lvvaoHRNVMPI/I0XhUUg63/sXpJrXfaGRjGGngOctjL2w=="],
 
-    "@egoist/mygo-cli-darwin-x64": ["@egoist/mygo-cli-darwin-x64@1.0.0-beta.16", "", { "os": "darwin", "cpu": "x64" }, "sha512-AKbStWi3FL6ngnuDLY2r3xNjaNxqE5XU/fx5pE5i4iGDBfr++x0hP013udf8At9Scuj1KlQFiTeOfVZZbj+x+Q=="],
+    "@egoist/mygo-cli-darwin-x64": ["@egoist/mygo-cli-darwin-x64@1.0.0-beta.19", "", { "os": "darwin", "cpu": "x64" }, "sha512-glcCeTuNR0jypeApGQDvNuBc2I8zs3BOx1DrPMODvOwFz36Yv5gQ5B2kDsRZtDzUyZVaIuTQTua9BzLEtnbdWQ=="],
 
-    "@egoist/mygo-cli-linux-arm64": ["@egoist/mygo-cli-linux-arm64@1.0.0-beta.16", "", { "os": "linux", "cpu": "arm64" }, "sha512-RkDzC7B8TktciK5QFUdYJpDZUOQb0Lmh7GwWfBJ+0hdbo6B1E1Ls+d5w94gZMwT6zcfo5ajRsls2zD+BnYECVA=="],
+    "@egoist/mygo-cli-linux-arm64": ["@egoist/mygo-cli-linux-arm64@1.0.0-beta.19", "", { "os": "linux", "cpu": "arm64" }, "sha512-y68zgWWt7sXubxMzISMmtTb/pdPGJsfC7MHvW07S7IB66WC0ZbUyPWE/TQ6N8CMKygYqiO5VQOVyC6Zbida+Jg=="],
 
-    "@egoist/mygo-cli-linux-x64": ["@egoist/mygo-cli-linux-x64@1.0.0-beta.16", "", { "os": "linux", "cpu": "x64" }, "sha512-PlkkqMsH9dn6NfFopSVDGf50fsAqzvwDI8rEHpimqs8YFbKAYWhPysben6a0coQ0WhYsDyflVqtc95K9WDDA2Q=="],
+    "@egoist/mygo-cli-linux-x64": ["@egoist/mygo-cli-linux-x64@1.0.0-beta.19", "", { "os": "linux", "cpu": "x64" }, "sha512-mEzWJBGrZEF59bjFlFItJO8v+jIHNdsA/lr0OzSCSUuQzBEBbJ0wT4w0dzP07lO/ok9jDGQ3G+8LHMva4nvA3A=="],
 
-    "@egoist/mygo-cli-win32-arm64": ["@egoist/mygo-cli-win32-arm64@1.0.0-beta.16", "", { "os": "win32", "cpu": "arm64" }, "sha512-TQ3El8mxeBPCy+duIYuB1FO5wjNMC1xxZlEiOo1qrSbtxmGmDoml6ZvJDmMigVPbJu+nhp7w3smyBvyjsXa8mA=="],
+    "@egoist/mygo-cli-win32-arm64": ["@egoist/mygo-cli-win32-arm64@1.0.0-beta.19", "", { "os": "win32", "cpu": "arm64" }, "sha512-ik9VclnY/XUvGVEtjwHGDWzp5iHidUssO+MMoe4/09P4cDEM6Zeeta3C9KYgwtUXHAgILIEbXT8P7sqXECJv4Q=="],
 
-    "@egoist/mygo-cli-win32-x64": ["@egoist/mygo-cli-win32-x64@1.0.0-beta.16", "", { "os": "win32", "cpu": "x64" }, "sha512-0GcP0GSjhkmdBg6S3z5y9+PoeX87jF+MkycbjO1DfZ5FtOzIGqfOjMSWWwrxFXdjXIxsfgVmlYZSoAdnVRaTyA=="],
+    "@egoist/mygo-cli-win32-x64": ["@egoist/mygo-cli-win32-x64@1.0.0-beta.19", "", { "os": "win32", "cpu": "x64" }, "sha512-YhH4GKskjnmWkPPJUN29b5yVcCaom+sbWSkbtyjj+FRkPNiMbQ8r7zPGfgcEtbMUEv40ZB5tc28qZR1vfEB2VQ=="],
 
-    "mygo-cli": ["mygo-cli@1.0.0-beta.16", "", { "optionalDependencies": { "@egoist/mygo-cli-darwin-arm64": "1.0.0-beta.16", "@egoist/mygo-cli-darwin-x64": "1.0.0-beta.16", "@egoist/mygo-cli-linux-arm64": "1.0.0-beta.16", "@egoist/mygo-cli-linux-x64": "1.0.0-beta.16", "@egoist/mygo-cli-win32-arm64": "1.0.0-beta.16", "@egoist/mygo-cli-win32-x64": "1.0.0-beta.16" }, "bin": { "mygo": "bin/mygo.js" } }, "sha512-opiZeol0oKSz98pNtrO+W4DU9sY5/ImygV2sFZJVJHjevQE1ahjMCrb2GlwfX+eio5j38RIp77qGm/Jsp2eFaw=="],
+    "mygo-cli": ["mygo-cli@1.0.0-beta.19", "", { "optionalDependencies": { "@egoist/mygo-cli-darwin-arm64": "1.0.0-beta.19", "@egoist/mygo-cli-darwin-x64": "1.0.0-beta.19", "@egoist/mygo-cli-linux-arm64": "1.0.0-beta.19", "@egoist/mygo-cli-linux-x64": "1.0.0-beta.19", "@egoist/mygo-cli-win32-arm64": "1.0.0-beta.19", "@egoist/mygo-cli-win32-x64": "1.0.0-beta.19" }, "bin": { "mygo": "bin/mygo.js" } }, "sha512-IIcXTiPZQJH/btD9FPtihDbXEuA1fStEje3L4j9jKDr3ym8MmB4TTEKCN2hwH0V3ltv9gO2njoNR0JgBp3Lv2A=="],
 
     "typescript": ["typescript@5.9.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="],
   }
