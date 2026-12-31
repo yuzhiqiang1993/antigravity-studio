@@ -45,43 +45,6 @@ func (v *page) setDisabled(e *entry, disabled bool) {
 	apply()
 }
 
-func (v *page) remove(e *entry) {
-	svc, id := v.Svc, e.ID
-	title, label := v.T("accountsDeleteConfirmTitle"), v.T("accountsDeleteConfirmBtn")
-	detail := v.T("accountsDeleteConfirmMsg", "email", v.Mask(e.Profile.Email))
-	if e.login != "" {
-		title, label = v.T("accountsDeleteActiveHostTitle"), v.T("accountsDeleteActiveHostConfirmBtn")
-		detail += "\n\n" + v.T("accountsDeleteActiveHostWarning", "hosts", e.login)
-	}
-	v.ConfirmDanger(title, detail, label, func() {
-		v.Do("remove:"+id, func() error { return svc.DeleteAccount(id) }, func() { v.reload(); v.Toast(v.T("noticeAccountRemoved")) })
-	})
-}
-
-func (v *page) clean() {
-	confirmed := make(map[string]string)
-	var names []string
-	for _, e := range v.data.Peek().accounts {
-		if !e.IsActive && (e.Status == model.AccountStatusError || e.Status == model.AccountStatusExpired || !e.HasUsableCredential && !e.HasRefreshToken) {
-			confirmed[e.ID] = e.Profile.Email
-			names = append(names, v.Mask(e.Profile.Email))
-		}
-	}
-	if len(names) == 0 {
-		v.Toast(v.T("noticeCleanAccountsNone"))
-		return
-	}
-	detail := v.T("accountsPoolQuotaSampleCount", "count", strconv.Itoa(len(names))) + "\n" + strings.Join(names[:min(len(names), 6)], "\n")
-	if len(names) > 6 {
-		detail += "\n…"
-	}
-	svc := v.Svc
-	v.ConfirmDanger(v.T("accountsCleanInvalidMenu"), detail, v.T("accountsCleanInvalidMenu"), func() {
-		var count int
-		v.Do("clean", func() error { var err error; count, err = service.CleanConfirmedAccounts(svc, confirmed); return err }, func() { v.reload(); v.Toast(v.T("noticeCleanAccountsSuccess", "count", strconv.Itoa(count))) })
-	})
-}
-
 func (v *page) tagMenu(trigger ui.Element) {
 	m := trigger.MenuBase(ui.NewSignal(false))
 	m.Popup(func(panel ui.Element) {

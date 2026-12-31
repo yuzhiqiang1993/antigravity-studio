@@ -51,10 +51,10 @@ type refreshConfig struct {
 
 type entry struct {
 	model.AccountInfo
-	quota                         *model.AccountQuotaSnapshot
-	login, tier, tierLabel, issue string
-	inPool, hasClaude             bool
-	windows                       [2]windows
+	quota                           *model.AccountQuotaSnapshot
+	login, tier, tierLabel, issue   string
+	inPool, hasClaude, browserBound bool
+	windows                         [2]windows
 }
 
 type windows struct {
@@ -123,6 +123,7 @@ func readSnapshot(svc *service.StudioService, previous *snapshot) *snapshot {
 	for _, acc := range accounts {
 		email := norm(acc.Profile.Email)
 		e := &entry{AccountInfo: acc, login: logins[email]}
+		_, e.browserBound = cfg.ExternalBrowser.AccountBindings[acc.ID]
 		delete(logins, email)
 		if q, ok := quotas[acc.ID]; ok {
 			e.quota = &q
@@ -171,7 +172,7 @@ func (d *snapshot) prepareEntry(previous *snapshot, e *entry, excluded bool) *en
 	if previous != nil && i < len(previous.accounts) && previous.developer == d.developer &&
 		previous.relay.QuotaThresholds() == d.relay.QuotaThresholds() {
 		old := previous.accounts[i]
-		if old.ID == e.ID && old.login == e.login && old.inPool == e.inPool &&
+		if old.ID == e.ID && old.login == e.login && old.browserBound == e.browserBound && old.inPool == e.inPool &&
 			reflect.DeepEqual(&old.AccountInfo, &e.AccountInfo) && reflect.DeepEqual(old.quota, e.quota) {
 			return old
 		}
