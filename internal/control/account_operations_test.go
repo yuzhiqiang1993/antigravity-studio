@@ -286,8 +286,7 @@ func TestOlderControlCannotIgnoreWriteConditions(t *testing.T) {
 	if err := WriteStateFile(state, wire.StateFile{Port: 1, Token: "fixture"}); err != nil {
 		t.Fatal(err)
 	}
-	c := NewClient(WithStatePath(state), WithAutoStart(false))
-	c.httpClient.Transport = modelsListTransport{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			t.Fatal("不应向旧版发送写入请求")
 		}
@@ -296,7 +295,8 @@ func TestOlderControlCannotIgnoreWriteConditions(t *testing.T) {
 			return
 		}
 		http.Error(w, "private-response", http.StatusNotFound)
-	})}
+	})
+	c := NewClient(handlerClientOptions(state, handler)...)
 	for _, req := range []struct{ method, path string }{{http.MethodPost, wire.PathAccountsProxy}, {http.MethodGet, wire.PathModelsList}} {
 		env, _, err := c.Do(context.Background(), req.method, req.path, nil)
 		if err != nil || env.ErrorCode != "CONTROL_VERSION_MISMATCH" || strings.Contains(env.Error, "private-response") {

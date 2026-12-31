@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -96,14 +95,6 @@ func TestModelsListLimitsAndUnknownCatalog(t *testing.T) {
 	}
 }
 
-type modelsListTransport struct{ http.Handler }
-
-func (tr modelsListTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	w := httptest.NewRecorder()
-	tr.ServeHTTP(w, req)
-	return w.Result(), nil
-}
-
 func TestModelsListReadOnlyCLI(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("HOME", root)
@@ -135,9 +126,7 @@ func TestModelsListReadOnlyCLI(t *testing.T) {
 	}
 	before := cfg.ReadOnlySnapshot()
 	var out bytes.Buffer
-	opts := []ClientOption{WithStatePath(paths.ControlStateFile()), WithAutoStart(false), func(c *Client) {
-		c.httpClient.Transport = modelsListTransport{srv.authMiddleware(srv.buildMux())}
-	}}
+	opts := handlerClientOptions(paths.ControlStateFile(), srv.authMiddleware(srv.buildMux()))
 	code := RunCLI([]string{"models", "list", "--query", "test/a+b", "--json"}, &out, &out, nil, opts...)
 	var env Envelope
 	var r modelsListResponse

@@ -75,7 +75,7 @@ func TestHandoffCLIAndMCP(t *testing.T) {
 	})
 	mux.HandleFunc("GET "+wire.PathSessionProjects, func(w http.ResponseWriter, r *http.Request) { sessionProjects(w, r, f) })
 	mux.HandleFunc("POST "+wire.PathSessionHandoff, func(w http.ResponseWriter, r *http.Request) { srv.handoffSession(w, r, f) })
-	opts := []ClientOption{WithStatePath(state), WithAutoStart(false), func(c *Client) { c.httpClient.Transport = modelsListTransport{mux} }}
+	opts := handlerClientOptions(state, mux)
 	cli := func(args ...string) handoffResponse {
 		t.Helper()
 		var buf bytes.Buffer

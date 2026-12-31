@@ -91,9 +91,7 @@ func TestFailureCLIAndMCP(t *testing.T) {
 	if err := WriteStateFile(s.statePath, wire.StateFile{Port: 1, Token: s.token}); err != nil {
 		t.Fatal(err)
 	}
-	opts := []ClientOption{WithStatePath(s.statePath), WithAutoStart(false), func(c *Client) {
-		c.httpClient.Transport = modelsListTransport{s.authMiddleware(s.buildMux())}
-	}}
+	opts := handlerClientOptions(s.statePath, s.authMiddleware(s.buildMux()))
 	var out bytes.Buffer
 	args := []string{"failure", "--id", "req_1773877542575_6a0eddf70bab0123", "--host", "app", "--model", "vendor/a+b", "--json"}
 	var cli Envelope

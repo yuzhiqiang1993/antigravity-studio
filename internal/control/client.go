@@ -38,6 +38,15 @@ func WithAutoStart(enabled bool) ClientOption {
 	return func(c *Client) { c.autoStart = enabled }
 }
 
+// WithTransport 允许测试在内存中转发环回请求，未指定时沿用直连配置。
+func WithTransport(transport http.RoundTripper) ClientOption {
+	return func(c *Client) {
+		if transport != nil {
+			c.httpClient.Transport = transport
+		}
+	}
+}
+
 // NewClient 创建本机控制面 HTTP 客户端（显式禁用外部代理，强制直连环回地址）。
 func NewClient(opts ...ClientOption) *Client {
 	c := &Client{
