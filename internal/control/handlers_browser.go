@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -52,7 +53,7 @@ func (s *Server) handleBrowserDefaultSet(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleBrowserBind(w http.ResponseWriter, r *http.Request) {
-	var req browserBindRequest
+	var req wire.BrowserBindRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Target) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定要绑定的账号 target（ID 或邮箱）及目标浏览器模式 mode")
 		return
@@ -77,7 +78,7 @@ func (s *Server) handleBrowserBind(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBrowserProfileCreate(w http.ResponseWriter, r *http.Request) {
-	var req browserProfileCreateRequest
+	var req wire.BrowserProfileCreateRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.BrowserID) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请提供环境名称 name 和浏览器标识 browser_id（如 chrome / edge / brave）")
 		return
@@ -133,7 +134,7 @@ func (s *Server) handleBrowserProfileCreate(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleBrowserProfileUpdate(w http.ResponseWriter, r *http.Request) {
-	var req browserProfileUpdateRequest
+	var req wire.BrowserProfileUpdateRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.ID) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定要更新的托管环境 id（或已绑定账号邮箱/ID）")
 		return
@@ -179,7 +180,7 @@ func (s *Server) resolveManagedProfileTarget(
 
 func (s *Server) mergeBrowserProfileUpdate(
 	cur model.ManagedBrowserProfileView,
-	req browserProfileUpdateRequest,
+	req wire.BrowserProfileUpdateRequest,
 ) (model.UpdateManagedBrowserProfileRequest, error) {
 	out := model.UpdateManagedBrowserProfileRequest{
 		ID:                  cur.ID,
@@ -306,7 +307,7 @@ func findManagedProfileView(list []model.ManagedBrowserProfileView, id string) (
 }
 
 func (s *Server) handleBrowserProfileDelete(w http.ResponseWriter, r *http.Request) {
-	var req browserProfileDeleteRequest
+	var req wire.BrowserProfileDeleteRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.ProfileID) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请提供要删除的 profile_id（或已绑定账号邮箱/ID）")
 		return
@@ -342,7 +343,7 @@ func (s *Server) handleBrowserProfileClose(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleBrowserProfileClearCache(w http.ResponseWriter, r *http.Request) {
-	var req browserProfileClearCacheRequest
+	var req wire.BrowserProfileClearCacheRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.ProfileID) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请提供要清理缓存的 profile_id（或已绑定账号邮箱/ID）")
 		return
@@ -378,7 +379,7 @@ func (s *Server) handleBrowserCustomAdd(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleBrowserCustomRemove(w http.ResponseWriter, r *http.Request) {
-	var req browserCustomRemoveRequest
+	var req wire.BrowserCustomRemoveRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.BrowserID) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请提供要移除的自定义浏览器 browser_id")
 		return
@@ -392,7 +393,7 @@ func (s *Server) handleBrowserCustomRemove(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleBrowserOpen(w http.ResponseWriter, r *http.Request) {
-	var req browserOpenRequest
+	var req wire.BrowserOpenRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "无效的打开链接参数")
 		return
@@ -430,7 +431,7 @@ func (s *Server) handleBrowserOpen(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBrowserRootSet(w http.ResponseWriter, r *http.Request) {
-	var req browserRootRequest
+	var req wire.BrowserRootRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "无效的存储目录参数")
 		return
@@ -448,7 +449,7 @@ func (s *Server) handleBrowserRootSet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBrowserLaunchURLsSet(w http.ResponseWriter, r *http.Request) {
-	var req browserLaunchURLsRequest
+	var req wire.BrowserLaunchURLsRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "无效的启动网址参数")
 		return

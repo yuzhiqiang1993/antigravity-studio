@@ -15,11 +15,11 @@ type controlRequest interface {
 		themePathRequest | themeInstallRequest | themeCommunityInstallRequest | themeActivateHostRequest |
 		model.SaveThemePackDraftRequest | themePackRequest | model.ApplyThemeRequest |
 		themeExportAppRequest | themeUninstallRequest |
-		model.BrowserLaunchTarget | browserBindRequest | browserProfileCreateRequest |
-		browserProfileUpdateRequest | browserProfileDeleteRequest | browserProfileCloseRequest |
-		browserProfileClearCacheRequest | model.AddCustomBrowserRequest | browserCustomRemoveRequest |
-		browserOpenRequest | browserRootRequest | browserLaunchURLsRequest | browserCandidatesRequest |
-		vaultTrackingListRequest | vaultTrackingUpdateRequest |
+		model.BrowserLaunchTarget | wire.BrowserBindRequest | wire.BrowserProfileCreateRequest |
+		wire.BrowserProfileUpdateRequest | wire.BrowserProfileDeleteRequest | wire.BrowserProfileCloseRequest |
+		wire.BrowserProfileClearCacheRequest | model.AddCustomBrowserRequest | wire.BrowserCustomRemoveRequest |
+		wire.BrowserOpenRequest | wire.BrowserRootRequest | wire.BrowserLaunchURLsRequest | wire.BrowserCandidatesRequest |
+		wire.VaultTrackingListRequest | wire.VaultTrackingUpdateRequest |
 		wire.AccountTagRequest | confirmOnlyRequest | wire.AccountAvailabilityRequest | wire.AccountClaimResetRequest |
 		wire.AccountRevokeRequest | wire.AccountWakeRequest | wire.AccountClaudeScreenRequest |
 		modelsSyncRequest | removeModelRequest |
@@ -136,88 +136,4 @@ type themeUninstallRequest struct {
 	PackID  string `json:"pack_id"`
 	Target  string `json:"target,omitempty"` // "" | "host" | "studio"
 	Confirm bool   `json:"confirm"`
-}
-
-type browserBindRequest struct {
-	Target           string                  `json:"target"`
-	Mode             model.BrowserTargetMode `json:"mode"`
-	ProfileID        string                  `json:"profile_id,omitempty"`
-	BrowserID        string                  `json:"browser_id,omitempty"`
-	ProfileDirectory string                  `json:"profile_directory,omitempty"`
-}
-
-type browserProfileCreateRequest struct {
-	Name                string                            `json:"name"`
-	BrowserID           string                            `json:"browser_id"`
-	ProxyMode           model.BrowserProxyMode            `json:"proxy_mode,omitempty"`
-	CustomProxy         *model.BrowserCustomProxy         `json:"custom_proxy,omitempty"`
-	Region              string                            `json:"region,omitempty"`
-	TimezoneMode        model.BrowserTimezoneMode         `json:"timezone_mode,omitempty"`
-	Timezone            string                            `json:"timezone,omitempty"`
-	Language            string                            `json:"language,omitempty"`
-	FingerprintMode     model.BrowserFingerprintMode      `json:"fingerprint_mode,omitempty"`
-	FingerprintSeed     string                            `json:"fingerprint_seed,omitempty"`
-	FingerprintOverride *model.BrowserFingerprintOverride `json:"fingerprint_override,omitempty"`
-	ExtraArgs           string                            `json:"extra_args,omitempty"`
-	DirectoryPath       string                            `json:"directory_path,omitempty"`
-	Note                string                            `json:"note,omitempty"`
-	BindAccount         string                            `json:"bind_account,omitempty"`
-}
-
-type browserProfileUpdateRequest struct {
-	ID                       string                            `json:"id"`
-	BrowserID                string                            `json:"browser_id,omitempty"`
-	Name                     string                            `json:"name,omitempty"`
-	ProxyMode                model.BrowserProxyMode            `json:"proxy_mode,omitempty"`
-	CustomProxy              *model.BrowserCustomProxy         `json:"custom_proxy,omitempty"`
-	Region                   string                            `json:"region,omitempty"`
-	TimezoneMode             model.BrowserTimezoneMode         `json:"timezone_mode,omitempty"`
-	Timezone                 *string                           `json:"timezone,omitempty"`
-	Language                 *string                           `json:"language,omitempty"`
-	FingerprintMode          model.BrowserFingerprintMode      `json:"fingerprint_mode,omitempty"`
-	FingerprintSeed          *string                           `json:"fingerprint_seed,omitempty"`
-	FingerprintOverride      *model.BrowserFingerprintOverride `json:"fingerprint_override,omitempty"`
-	ResetFingerprintOverride bool                              `json:"reset_fingerprint_override,omitempty"`
-	ExtraArgs                *string                           `json:"extra_args,omitempty"`
-	Note                     *string                           `json:"note,omitempty"`
-	UpdateBinding            bool                              `json:"update_binding,omitempty"`
-	BindAccount              string                            `json:"bind_account,omitempty"`
-}
-
-type browserProfileDeleteRequest struct {
-	ProfileID string `json:"profile_id"`
-	Confirm   bool   `json:"confirm"`
-}
-
-type browserProfileCloseRequest struct {
-	ProfileID     string                     `json:"profile_id,omitempty"`
-	Target        *model.BrowserLaunchTarget `json:"target,omitempty"`
-	All           bool                       `json:"all,omitempty"`
-	IncludeSystem bool                       `json:"include_system,omitempty"`
-	Confirm       bool                       `json:"confirm,omitempty"`
-}
-
-type browserProfileClearCacheRequest struct {
-	ProfileID string `json:"profile_id"`
-}
-
-type browserCustomRemoveRequest struct {
-	BrowserID string `json:"browser_id"`
-}
-
-type browserOpenRequest struct {
-	URL            string                     `json:"url,omitempty"`
-	URLs           []string                   `json:"urls,omitempty"`
-	Target         string                     `json:"target,omitempty"`
-	OverrideTarget *model.BrowserLaunchTarget `json:"override_target,omitempty"`
-}
-
-type browserRootRequest struct {
-	Dir   string `json:"dir,omitempty"`
-	Reset bool   `json:"reset,omitempty"`
-}
-
-type browserLaunchURLsRequest struct {
-	URLs  []string `json:"urls,omitempty"`
-	Reset bool     `json:"reset,omitempty"`
 }

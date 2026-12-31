@@ -20,11 +20,6 @@ const candidateUsage = `用法: studioctl browser proxy-candidates <list|add|upd
 地址可用端口号（默认 http://127.0.0.1）或无账密的本机 HTTP/SOCKS5 URL。每号最多 64 条。
 仅修改备选列表，不切换当前代理。查看密码保护可用 --book-password-env STUDIO_SYNC_BOOK_PASSWORD。`
 
-type browserCandidatesRequest struct {
-	model.ControlCandidateRequest
-	PasswordBookMaster string `json:"password_book_master,omitempty"`
-}
-
 func (c *cliContext) cmdBrowserCandidates(args []string) int {
 	if len(args) == 0 || isHelpToken(args[0]) || len(args) == 2 && isHelpToken(args[1]) {
 		fmt.Fprintln(c.stdout, candidateUsage)
@@ -36,7 +31,7 @@ func (c *cliContext) cmdBrowserCandidates(args []string) int {
 	default:
 		return c.emitArgError(candidateUsage)
 	}
-	var req browserCandidatesRequest
+	var req wire.BrowserCandidatesRequest
 	fs := newQuietFlagSet("browser proxy-candidates")
 	fs.Var((*multiStringFlag)(&req.Accounts), "account", "")
 	fs.Var((*multiStringFlag)(&req.Proxies), "proxy", "")
@@ -56,7 +51,7 @@ func (c *cliContext) cmdBrowserCandidates(args []string) int {
 
 func (s *Server) handleBrowserCandidates(w http.ResponseWriter, r *http.Request) {
 	action := r.PathValue("action")
-	var req browserCandidatesRequest
+	var req wire.BrowserCandidatesRequest
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, wire.MaxBodyBytes))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&req) != nil || dec.Decode(new(json.RawMessage)) != io.EOF || len(req.Accounts) == 0 {
@@ -95,7 +90,7 @@ func (s *Server) handleBrowserCandidates(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) closeBrowserProfile(w http.ResponseWriter, r *http.Request) {
-	var req browserProfileCloseRequest
+	var req wire.BrowserProfileCloseRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "无效的关闭参数")
 		return

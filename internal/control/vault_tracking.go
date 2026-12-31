@@ -10,18 +10,8 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
-
-type vaultTrackingListRequest struct {
-	PasswordBookMaster string `json:"password_book_master,omitempty"`
-}
-
-type vaultTrackingUpdateRequest struct {
-	model.ControlVaultTrackingRequest
-	PasswordBookMaster string `json:"password_book_master,omitempty"`
-}
 
 type vaultTrackingUpdateResponse struct {
 	Entry   service.ControlVaultEntrySummary `json:"entry"`
@@ -29,7 +19,7 @@ type vaultTrackingUpdateResponse struct {
 }
 
 func (s *Server) handleVaultTrackingList(w http.ResponseWriter, r *http.Request) {
-	var req vaultTrackingListRequest
+	var req wire.VaultTrackingListRequest
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, wire.MaxBodyBytes))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil && err != io.EOF {
@@ -45,7 +35,7 @@ func (s *Server) handleVaultTrackingList(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleVaultTrackingUpdate(w http.ResponseWriter, r *http.Request) {
-	var req vaultTrackingUpdateRequest
+	var req wire.VaultTrackingUpdateRequest
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, wire.MaxBodyBytes))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&req) != nil || dec.Decode(new(json.RawMessage)) != io.EOF {
@@ -98,7 +88,7 @@ func (c *cliContext) cmdVault(args []string) int {
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
 			return c.emitArgError(usage)
 		}
-		var req vaultTrackingListRequest
+		var req wire.VaultTrackingListRequest
 		if *env != "" && (!strings.HasPrefix(*env, "STUDIO_SYNC_") || fillCLISyncEnvSecrets("", *env, nil, &req.PasswordBookMaster) != nil) {
 			return c.emitArgError("请指定本机已设置的 STUDIO_SYNC_ 查看密码环境变量名")
 		}
@@ -131,7 +121,7 @@ func (c *cliContext) cmdVaultSet(args []string, usage string) int {
 	if target == "" {
 		return c.emitArgError(usage)
 	}
-	req := vaultTrackingUpdateRequest{}
+	req := wire.VaultTrackingUpdateRequest{}
 	req.Target = target
 	seen := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { seen[f.Name] = true })
