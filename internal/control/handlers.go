@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -14,7 +15,7 @@ func (s *Server) handlePing(w http.ResponseWriter, _ *http.Request) {
 	info := s.studioService.GetAppInfo()
 	writeEnvelope(w, http.StatusOK, Envelope{
 		OK:   true,
-		Data: responseData(pingResponse{Protocol: controlProtocol, Product: "antigravity-studio", Version: info.Version, ProxyPort: info.ProxyPort, Running: info.IsProxyRunning}),
+		Data: responseData(wire.PingResponse{Protocol: wire.Version, Product: "antigravity-studio", Version: info.Version, ProxyPort: info.ProxyPort, Running: info.IsProxyRunning}),
 	})
 }
 

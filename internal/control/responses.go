@@ -3,13 +3,14 @@ package control
 import (
 	"encoding/json"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
 // 仅允许对外响应类型进入 data。账号和服务商使用控制面摘要，不能返回含凭据的内部对象。
 type controlResponse interface {
-	pingResponse | accountsResponse | hostToggleResponse | hostControlResponse | clearKeyResponse |
+	wire.PingResponse | accountsResponse | hostToggleResponse | hostControlResponse | clearKeyResponse |
 		hudResponse | experimentsResponse | themesListResponse | themeApplyResponse | themeUninstallResponse |
 		themeInstallResponse | model.ControlStatusSnapshot | model.ControlDoctorReport |
 		model.ControlOAuthStatus | model.AccountPoolRelayConfig | outboundSummary |
@@ -69,17 +70,6 @@ type issueDraftResponse struct {
 	Body      string `json:"body"`
 	URL       string `json:"url"`
 	IssuesURL string `json:"issues_url"`
-}
-
-// 旧版本会忽略新的写入条件，不能只按产品版本判断是否支持。
-const controlProtocol = 3
-
-type pingResponse struct {
-	Protocol  int    `json:"control_protocol"`
-	Product   string `json:"product"`
-	Version   string `json:"version"`
-	ProxyPort int    `json:"proxy_port"`
-	Running   bool   `json:"is_proxy_running"`
 }
 
 type accountsResponse struct {

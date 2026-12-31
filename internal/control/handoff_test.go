@@ -71,7 +71,7 @@ func TestHandoffCLIAndMCP(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+wire.PathPing, func(w http.ResponseWriter, r *http.Request) {
-		writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(pingResponse{Protocol: controlProtocol})})
+		writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(wire.PingResponse{Protocol: wire.Version})})
 	})
 	mux.HandleFunc("GET "+wire.PathSessionProjects, func(w http.ResponseWriter, r *http.Request) { sessionProjects(w, r, f) })
 	mux.HandleFunc("POST "+wire.PathSessionHandoff, func(w http.ResponseWriter, r *http.Request) { srv.handoffSession(w, r, f) })

@@ -30,7 +30,7 @@ type vaultTrackingUpdateResponse struct {
 
 func (s *Server) handleVaultTrackingList(w http.ResponseWriter, r *http.Request) {
 	var req vaultTrackingListRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxControlBodyBytes))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, wire.MaxBodyBytes))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil && err != io.EOF {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "密码本状态查询参数无效")
@@ -46,7 +46,7 @@ func (s *Server) handleVaultTrackingList(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) handleVaultTrackingUpdate(w http.ResponseWriter, r *http.Request) {
 	var req vaultTrackingUpdateRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxControlBodyBytes))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, wire.MaxBodyBytes))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&req) != nil || dec.Decode(new(json.RawMessage)) != io.EOF {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "密码本运维参数无效，请勿传明文密码、2FA 或备注")

@@ -128,7 +128,7 @@ func (c *Client) ping(ctx context.Context, state *StateFile) bool {
 	if err != nil || code != http.StatusOK || !env.OK {
 		return false
 	}
-	var info pingResponse
+	var info wire.PingResponse
 	if json.Unmarshal(env.Data, &info) == nil {
 		state.protocol = info.Protocol
 	}
@@ -141,7 +141,7 @@ func (c *Client) doWithState(
 	method, path string,
 	payload json.RawMessage,
 ) (Envelope, int, error) {
-	if method == http.MethodPost && state.protocol < controlProtocol {
+	if method == http.MethodPost && state.protocol < wire.Version {
 		return incompatibleControl(), http.StatusUpgradeRequired, nil
 	}
 	var bodyReader io.Reader

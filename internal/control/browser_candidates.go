@@ -57,7 +57,7 @@ func (c *cliContext) cmdBrowserCandidates(args []string) int {
 func (s *Server) handleBrowserCandidates(w http.ResponseWriter, r *http.Request) {
 	action := r.PathValue("action")
 	var req browserCandidatesRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxControlBodyBytes))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, wire.MaxBodyBytes))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&req) != nil || dec.Decode(new(json.RawMessage)) != io.EOF || len(req.Accounts) == 0 {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请明确提供 accounts 账号列表，勿传代理凭据")

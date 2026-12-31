@@ -137,8 +137,8 @@ func (c *cliContext) cmdThemeSave(args []string) int {
 	case strings.TrimSpace(*filePath) != "":
 		raw, err = os.ReadFile(strings.TrimSpace(*filePath))
 	case *fromStdin:
-		raw, err = io.ReadAll(io.LimitReader(c.stdin, maxControlBodyBytes+1))
-		if err == nil && len(raw) > maxControlBodyBytes {
+		raw, err = io.ReadAll(io.LimitReader(c.stdin, wire.MaxBodyBytes+1))
+		if err == nil && len(raw) > wire.MaxBodyBytes {
 			return c.emitArgError("主题草稿 JSON 超出 2 MiB 大小限制")
 		}
 	default:

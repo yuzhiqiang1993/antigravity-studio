@@ -21,8 +21,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
-const maxControlBodyBytes = 2 << 20
-
 // Server 提供仅供本机持有 0600 令牌文件客户端访问的受控管理接口。
 // 独立于 8321 模型网关端口，严禁任何浏览器 Origin 访问。
 type Server struct {
@@ -381,7 +379,7 @@ func isLoopbackHost(hostHeader string) bool {
 }
 
 func decodeJSONBody[T controlRequest](w http.ResponseWriter, r *http.Request, dst *T) error {
-	r.Body = http.MaxBytesReader(w, r.Body, maxControlBodyBytes)
+	r.Body = http.MaxBytesReader(w, r.Body, wire.MaxBodyBytes)
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
 		return err
