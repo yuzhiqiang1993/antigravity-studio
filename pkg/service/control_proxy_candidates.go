@@ -3,13 +3,14 @@ package service
 import (
 	"context"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/passwordbook"
 )
 
-type ControlCandidateRequest = passwordbook.CandidateRequest
+type ControlCandidateRequest = model.ControlCandidateRequest
 type ControlCandidateResult = passwordbook.CandidateResult
 type ControlVaultEntrySummary = passwordbook.VaultEntrySummary
-type ControlVaultTrackingRequest = passwordbook.VaultTrackingRequest
+type ControlVaultTrackingRequest = model.ControlVaultTrackingRequest
 
 var (
 	ErrCandidateTarget   = passwordbook.ErrCandidateTarget

@@ -26,18 +26,6 @@ type VaultEntrySummary struct {
 	ProxyCandidatesCount int                        `json:"proxy_candidates_count"`
 }
 
-// VaultTrackingRequest 用于通过控制面调整密码本条目的自定义状态、冷静期和独立浏览器绑定。
-type VaultTrackingRequest struct {
-	Target       string                     `json:"target"`
-	CreateEmail  string                     `json:"create_email,omitempty"`
-	Status       *string                    `json:"status,omitempty"`
-	CoolingStart *int64                     `json:"cooling_start,omitempty"`
-	CoolingDays  *int                       `json:"cooling_days,omitempty"`
-	ClearCooling bool                       `json:"clear_cooling,omitempty"`
-	Profile      *model.BrowserLaunchTarget `json:"profile,omitempty"`
-	ClearProfile bool                       `json:"clear_profile,omitempty"`
-}
-
 // ListVaultTracking 读取密码本中所有条目的非凭据运维视图（短生命周期打开，不修改桌面窗口状态）。
 func ListVaultTracking(ctx context.Context, paths *store.AppDataPaths, accounts []model.AccountInfo, master string) ([]VaultEntrySummary, error) {
 	b := New(paths)
@@ -63,7 +51,7 @@ func ListVaultTracking(ctx context.Context, paths *store.AppDataPaths, accounts 
 }
 
 // ApplyVaultTracking 更新单条密码本记录的状态、冷静期或独立浏览器绑定，可按需创建仅含运维信息的独立条目。
-func ApplyVaultTracking(ctx context.Context, paths *store.AppDataPaths, accounts []model.AccountInfo, req VaultTrackingRequest, master string) (VaultEntrySummary, bool, error) {
+func ApplyVaultTracking(ctx context.Context, paths *store.AppDataPaths, accounts []model.AccountInfo, req model.ControlVaultTrackingRequest, master string) (VaultEntrySummary, bool, error) {
 	if err := validateVaultTrackingRequest(req); err != nil {
 		return VaultEntrySummary{}, false, err
 	}
@@ -127,7 +115,7 @@ func ApplyVaultTracking(ctx context.Context, paths *store.AppDataPaths, accounts
 	return summarizeVaultRecord(rows[idx], accountByEmail), true, nil
 }
 
-func validateVaultTrackingRequest(req VaultTrackingRequest) error {
+func validateVaultTrackingRequest(req model.ControlVaultTrackingRequest) error {
 	if strings.TrimSpace(req.Target) == "" && strings.TrimSpace(req.CreateEmail) == "" {
 		return ErrCandidateTarget
 	}
@@ -143,7 +131,7 @@ func validateVaultTrackingRequest(req VaultTrackingRequest) error {
 	return nil
 }
 
-func resolveTrackingRow(rows []record, accounts []model.AccountInfo, req VaultTrackingRequest) (int, Entry, error) {
+func resolveTrackingRow(rows []record, accounts []model.AccountInfo, req model.ControlVaultTrackingRequest) (int, Entry, error) {
 	rawTarget := strings.TrimSpace(req.Target)
 	if rawTarget != "" {
 		entry, err := resolveCandidateTarget(rawTarget, accounts, rows)
@@ -167,7 +155,7 @@ func resolveTrackingRow(rows []record, accounts []model.AccountInfo, req VaultTr
 	return -1, Entry{Email: email}, nil
 }
 
-func applyTrackingPatch(prev record, rows []record, selfIdx int, req VaultTrackingRequest) (record, error) {
+func applyTrackingPatch(prev record, rows []record, selfIdx int, req model.ControlVaultTrackingRequest) (record, error) {
 	next := prev
 	if req.Status != nil {
 		next.Status = strings.TrimSpace(*req.Status)

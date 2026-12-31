@@ -84,6 +84,26 @@ type ControlAccountProxySummary struct {
 	HasAuth  bool                  `json:"has_auth"`
 }
 
+// ControlCandidateRequest 通过控制面修改或查询账号的本机备选代理。
+type ControlCandidateRequest struct {
+	Accounts []string `json:"accounts"`
+	Proxies  []string `json:"proxies,omitempty"`
+	From     string   `json:"from,omitempty"`
+	Confirm  bool     `json:"confirm,omitempty"`
+}
+
+// ControlVaultTrackingRequest 用于通过控制面调整密码本条目的自定义状态、冷静期和独立浏览器绑定。
+type ControlVaultTrackingRequest struct {
+	Target       string               `json:"target"`
+	CreateEmail  string               `json:"create_email,omitempty"`
+	Status       *string              `json:"status,omitempty"`
+	CoolingStart *int64               `json:"cooling_start,omitempty"`
+	CoolingDays  *int                 `json:"cooling_days,omitempty"`
+	ClearCooling bool                 `json:"clear_cooling,omitempty"`
+	Profile      *BrowserLaunchTarget `json:"profile,omitempty"`
+	ClearProfile bool                 `json:"clear_profile,omitempty"`
+}
+
 // ControlHostSummary 宿主接入、运行态与冲突摘要。
 type ControlHostSummary struct {
 	Type                    HostType                 `json:"type"`

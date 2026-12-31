@@ -20,7 +20,7 @@ const candidateUsage = `用法: studioctl browser proxy-candidates <list|add|upd
 仅修改备选列表，不切换当前代理。查看密码保护可用 --book-password-env STUDIO_SYNC_BOOK_PASSWORD。`
 
 type browserCandidatesRequest struct {
-	service.ControlCandidateRequest
+	model.ControlCandidateRequest
 	PasswordBookMaster string `json:"password_book_master,omitempty"`
 }
 

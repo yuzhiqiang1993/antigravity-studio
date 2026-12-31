@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
@@ -17,7 +18,7 @@ type vaultTrackingListRequest struct {
 }
 
 type vaultTrackingUpdateRequest struct {
-	service.ControlVaultTrackingRequest
+	model.ControlVaultTrackingRequest
 	PasswordBookMaster string `json:"password_book_master,omitempty"`
 }
 

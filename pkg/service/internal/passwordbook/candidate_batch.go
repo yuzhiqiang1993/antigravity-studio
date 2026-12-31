@@ -18,13 +18,6 @@ var (
 	ErrCandidateConflict = errors.New("candidate missing or replacement already present")
 )
 
-type CandidateRequest struct {
-	Accounts []string `json:"accounts"`
-	Proxies  []string `json:"proxies,omitempty"`
-	From     string   `json:"from,omitempty"`
-	Confirm  bool     `json:"confirm,omitempty"`
-}
-
 // CandidateResult 只返回本机备选。非本机的历史记录保留在原列表中。
 type CandidateResult struct {
 	AccountID  string                     `json:"account_id,omitempty"`
@@ -53,7 +46,7 @@ func localCandidate(raw string) (model.BrowserCustomProxy, error) {
 	return model.BrowserCustomProxy{Protocol: model.OutboundProxyProtocol(protocol), Host: host, Port: int(port)}, nil
 }
 
-func (req CandidateRequest) parse(action string, gateway int) (items []model.BrowserCustomProxy, from model.BrowserCustomProxy, err error) {
+func parseCandidateRequest(req model.ControlCandidateRequest, action string, gateway int) (items []model.BrowserCustomProxy, from model.BrowserCustomProxy, err error) {
 	switch action {
 	case "list":
 		if len(req.Proxies) != 0 || req.From != "" || req.Confirm {
@@ -200,8 +193,8 @@ func candidateRow(rows []record, target Entry) (int, error) {
 }
 
 // ApplyCandidates 使用短生命周期会话，整批校验完成后只提交一次。并发修改由 write 的密文比对拦截。
-func ApplyCandidates(ctx context.Context, paths *store.AppDataPaths, accounts []model.AccountInfo, gateway int, action string, req CandidateRequest, master string) ([]CandidateResult, error) {
-	items, from, err := req.parse(action, gateway)
+func ApplyCandidates(ctx context.Context, paths *store.AppDataPaths, accounts []model.AccountInfo, gateway int, action string, req model.ControlCandidateRequest, master string) ([]CandidateResult, error) {
+	items, from, err := parseCandidateRequest(req, action, gateway)
 	if err != nil {
 		return nil, err
 	}
