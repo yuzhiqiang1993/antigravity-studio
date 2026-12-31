@@ -197,6 +197,7 @@ func (a *byokActivity) settle(r *http.Request, bodyBytes []byte, forwardRes byok
 			Identity:            a.identity,
 			ByokProviderName:    a.attribution.ProviderName,
 			ByokDiagnostics:     &forwardRes.diagnostics,
+			Trace:               forwardRes.trace.summary(),
 			RetryCount:          len(forwardRes.diagnostics.RetryReasons),
 			StatusCode:          statusCode,
 			Metrics:             metrics,

@@ -177,12 +177,13 @@ func (p *byokPipeline) sendBYOKUpstreamRequest(req *http.Request, stream bool) (
 	// 优先请求明文，仍兼容不遵循 identity、主动返回 gzip 的上游。
 	req.Header.Set(model.HeaderAcceptEncoding, "identity")
 
-	resp, doErr := p.client.Do(req)
+	resp, doErr, recorded := p.result.trace.do(p.client, req, p.in.start, model.ActivityAttempt{})
 	if doErr != nil {
 		return nil, &byokSendError{kind: upstreamErrTransport, err: doErr}
 	}
 	bodyReader, uncompressed, gzErr := decodeGzipResponseBody(resp)
 	if gzErr != nil {
+		recorded.Failure = model.ErrorSourceUpstreamProtocol
 		_ = resp.Body.Close()
 		return nil, &byokSendError{kind: upstreamErrDecompress, err: gzErr}
 	}

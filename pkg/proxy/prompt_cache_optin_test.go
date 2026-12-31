@@ -126,7 +126,7 @@ func TestBYOKPromptCacheKeyUnsupportedFallback(t *testing.T) {
 		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`)
 	}))
 	defer upstream.Close()
-	cfg, _, _, server := newSandboxServer(t)
+	cfg, _, logs, server := newSandboxServer(t)
 	configureProvider(t, cfg, model.ProtocolOpenAIChatCompletions, upstream.URL, "upstream-model")
 	if err := cfg.Update(func(c *model.AppConfig) error { c.Providers[0].SendPromptCacheKey = true; return nil }); err != nil {
 		t.Fatal(err)
@@ -139,6 +139,24 @@ func TestBYOKPromptCacheKeyUnsupportedFallback(t *testing.T) {
 		}
 		if got := calls.Load(); got != int32(i+2) {
 			t.Fatalf("upstream calls=%d, want=%d", got, i+2)
+		}
+	}
+
+	entry := waitActivity(t, logs, func(l model.ActivityLog) bool { return l.RetryCount == 1 && l.StatusCode == http.StatusOK })
+	var meta struct {
+		Trace model.ActivityTrace `json:"request_trace"`
+	}
+	if entry.ExtraMetadataJSON == nil || json.Unmarshal([]byte(*entry.ExtraMetadataJSON), &meta) != nil || len(meta.Trace.Attempts) != 2 {
+		t.Fatalf("missing retry trace: %+v", meta.Trace)
+	}
+	steps := meta.Trace.Attempts
+	if steps[0].Status != 400 || steps[0].Retry != "" || steps[1].Status != 200 || steps[1].Retry != "unsupported_parameters" || meta.Trace.SelectionMs != nil {
+		t.Fatalf("wrong BYOK sequence: %+v", steps)
+	}
+	raw, _ := json.Marshal(meta.Trace)
+	for _, private := range []string{"test-key", upstream.URL, "private-session", "prompt_cache_key"} {
+		if strings.Contains(string(raw), private) {
+			t.Fatal("private information in trace")
 		}
 	}
 }

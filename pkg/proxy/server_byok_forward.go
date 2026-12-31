@@ -67,6 +67,7 @@ type byokForwardInput struct {
 }
 
 type byokForwardResult struct {
+	trace                requestTrace
 	statusCode           int
 	metrics              *sse.SSEMetrics
 	errorSource          *string
@@ -461,6 +462,7 @@ func (p *byokPipeline) doSendUpstreamWithStream(bodyBytes []byte, stream bool, r
 			p.result.requestedServiceTier = tier
 		}
 	}
+	p.result.trace.next = reason
 	return p.sendBYOKUpstreamRequest(req, stream)
 }
 
