@@ -1,7 +1,6 @@
 package control
 
 import (
-	"flag"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -250,107 +249,4 @@ func (c *cliContext) cmdSystemSyncAssets(args []string) int {
 		return c.emitArgError("用法: studioctl system sync-assets --confirm")
 	}
 	return postAndEmit(c, pathControlSyncAssets, confirmOnlyRequest{Confirm: *confirm})
-}
-
-func bindDesktopPrefFlags(fs *flag.FlagSet) *desktopPrefFlags {
-	return &desktopPrefFlags{
-		refreshBatchAvail:  fs.Bool("refresh-batch-availability", false, "批量刷新额度时默认检查账号可用性"),
-		refreshSingleAvail: fs.Bool("refresh-single-availability", false, "单个刷新额度时默认检查账号可用性"),
-		activityListMode:   fs.String("activity-list-mode", "", "活动列表模式 cluster | timeline"),
-		overviewListMode:   fs.String("overview-list-mode", "", "总览列表模式 cluster | timeline"),
-		themeAutoplay:      fs.Bool("theme-preview-autoplay", false, "自动播放主题预览"),
-		cardDensity:        fs.String("card-density", "", "账号卡片密度 standard | compact"),
-		cardQuotaStyle:     fs.String("card-quota-style", "", "额度样式 ring | bar"),
-		cardResetTime:      fs.String("card-reset-time", "", "额度重置时间 countdown | full | hidden"),
-		cardFeatureModels:  fs.String("card-feature-models", "", "特性模型显示方式 summary | all | hidden"),
-		cardNoteMode:       fs.String("card-note-mode", "", "备注显示方式 filled | always | hidden"),
-		cardShowTier:       fs.Bool("card-show-tier", false, "显示套餐标识"),
-		cardShowRuntime:    fs.Bool("card-show-runtime", false, "显示运行状态"),
-		cardShowTags:       fs.Bool("card-show-tags", false, "显示自定义标签"),
-		cardShowProxy:      fs.Bool("card-show-proxy", false, "显示账号代理"),
-		cardShowBanked:     fs.Bool("card-show-banked", false, "显示可用重置次数"),
-		cardShowSyncTime:   fs.Bool("card-show-sync-time", false, "显示同步时间"),
-		cardShowDiag:       fs.Bool("card-show-diagnostics", false, "显示诊断信息"),
-	}
-}
-
-type desktopPrefFlags struct {
-	refreshBatchAvail, refreshSingleAvail, themeAutoplay *bool
-	activityListMode, overviewListMode                   *string
-	cardDensity, cardQuotaStyle, cardResetTime           *string
-	cardFeatureModels, cardNoteMode                      *string
-	cardShowTier, cardShowRuntime, cardShowTags          *bool
-	cardShowProxy, cardShowBanked, cardShowSyncTime      *bool
-	cardShowDiag                                         *bool
-}
-
-func (f *desktopPrefFlags) apply(req *settingsRequest, seen map[string]bool) {
-	if !seen["refresh-batch-availability"] && !seen["refresh-single-availability"] &&
-		!seen["activity-list-mode"] && !seen["overview-list-mode"] && !seen["theme-preview-autoplay"] &&
-		!seen["card-density"] && !seen["card-quota-style"] && !seen["card-reset-time"] &&
-		!seen["card-feature-models"] && !seen["card-note-mode"] &&
-		!seen["card-show-tier"] && !seen["card-show-runtime"] && !seen["card-show-tags"] &&
-		!seen["card-show-proxy"] && !seen["card-show-banked"] && !seen["card-show-sync-time"] && !seen["card-show-diagnostics"] {
-		return
-	}
-	dp := &desktopPreferencesPatch{}
-	if seen["refresh-batch-availability"] {
-		dp.RefreshBatchCheckAvailability = f.refreshBatchAvail
-	}
-	if seen["refresh-single-availability"] {
-		dp.RefreshSingleCheckAvailability = f.refreshSingleAvail
-	}
-	if seen["activity-list-mode"] {
-		dp.ActivityListMode = f.activityListMode
-	}
-	if seen["overview-list-mode"] {
-		dp.OverviewListMode = f.overviewListMode
-	}
-	if seen["theme-preview-autoplay"] {
-		dp.ThemePreviewAutoplay = f.themeAutoplay
-	}
-	if seen["card-density"] || seen["card-quota-style"] || seen["card-reset-time"] ||
-		seen["card-feature-models"] || seen["card-note-mode"] ||
-		seen["card-show-tier"] || seen["card-show-runtime"] || seen["card-show-tags"] ||
-		seen["card-show-proxy"] || seen["card-show-banked"] || seen["card-show-sync-time"] || seen["card-show-diagnostics"] {
-		c := &accountCardViewPatch{}
-		if seen["card-density"] {
-			c.Density = f.cardDensity
-		}
-		if seen["card-quota-style"] {
-			c.QuotaStyle = f.cardQuotaStyle
-		}
-		if seen["card-reset-time"] {
-			c.ResetTime = f.cardResetTime
-		}
-		if seen["card-feature-models"] {
-			c.FeatureModels = f.cardFeatureModels
-		}
-		if seen["card-note-mode"] {
-			c.NoteMode = f.cardNoteMode
-		}
-		if seen["card-show-tier"] {
-			c.ShowTierBadge = f.cardShowTier
-		}
-		if seen["card-show-runtime"] {
-			c.ShowRuntimeRow = f.cardShowRuntime
-		}
-		if seen["card-show-tags"] {
-			c.ShowCustomTags = f.cardShowTags
-		}
-		if seen["card-show-proxy"] {
-			c.ShowProxy = f.cardShowProxy
-		}
-		if seen["card-show-banked"] {
-			c.ShowBankedReset = f.cardShowBanked
-		}
-		if seen["card-show-sync-time"] {
-			c.ShowSyncTime = f.cardShowSyncTime
-		}
-		if seen["card-show-diagnostics"] {
-			c.ShowDiagnostics = f.cardShowDiag
-		}
-		dp.CardView = c
-	}
-	req.DesktopPreferences = dp
 }

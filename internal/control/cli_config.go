@@ -245,7 +245,7 @@ func (c *cliContext) cmdSettings(args []string) int {
 	if len(args) == 0 || (len(args) == 1 && args[0] == "get") {
 		return c.callAndEmit(http.MethodGet, pathSettings, nil)
 	}
-	fs := newQuietFlagSet("settings")
+	fs := newSettingsFlags()
 	role := fs.String("role", "", "仅调整一条角色或类型规则")
 	remove := fs.Bool("remove-rule", false, "删除指定角色规则")
 	lang := fs.String("language", "", "界面语言（"+strings.Join(model.StudioLanguages(), "、")+"）")
@@ -261,19 +261,25 @@ func (c *cliContext) cmdSettings(args []string) int {
 	catalogHost := fs.String("catalog-host", "", "官方目录宿主")
 	catalogAccount := fs.String("catalog-account", "", "官方目录账号")
 	clearCatalog := fs.Bool("clear-catalog-account", false, "官方目录跟随宿主当前账号")
-	general := bindGeneralSettingsFlags(fs)
-	desktopPrefs := bindDesktopPrefFlags(fs)
+	general := bindGeneralSettingsFlags(fs.FlagSet)
+	applyDesktop := bindDesktopPrefFlags(fs)
 	seen := map[string]bool{}
 	if len(args) == 1 && args[0] == "help" {
 		args = []string{"--help"}
 	}
 	if err := fs.Parse(args); err == flag.ErrHelp {
-		printSettingsHelp(c.stdout, fs)
+		printSettingsHelp(c.stdout, fs.FlagSet)
 		return 0
 	} else if err != nil {
 		return c.emitFlagError(err)
 	}
-	fs.Visit(func(f *flag.Flag) { seen[f.Name] = true })
+	fs.Visit(func(f *flag.Flag) {
+		if set := fs.assign[f.Name]; set != nil {
+			set()
+		} else {
+			seen[f.Name] = true
+		}
+	})
 	if fs.NArg() != 0 || (*remove && *role == "") || (seen["role"] && strings.TrimSpace(*role) == "") {
 		return c.emitArgError("请核对设置参数，指定角色时使用 --role research 或 --role type:名称")
 	}
@@ -315,7 +321,7 @@ func (c *cliContext) cmdSettings(args []string) int {
 		req.CatalogAccount = catalogAccount
 	}
 	general.apply(&req, seen, *host)
-	desktopPrefs.apply(&req, seen)
+	applyDesktop(&req)
 	return postAndEmit(c, pathSettings, req)
 }
 
