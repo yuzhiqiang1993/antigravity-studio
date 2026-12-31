@@ -48,15 +48,8 @@ func (s *AccountStore) IsAccountDisabled(id string) bool {
 
 // SetAccountDisabled 只更新本机的手动禁用标记，不改凭据与健康状态。
 func (s *AccountStore) SetAccountDisabled(id string, disabled bool) error {
-	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
-		idx := findAccountIndex(accounts, id, accountLookupByID)
-		if idx < 0 {
-			return nil, "", nil, false, fmt.Errorf("account not found: %s", id)
-		}
-		changed := accounts[idx].Disabled != disabled
-		accounts[idx].Disabled = disabled
-		return accounts, activeID, customTags, changed, nil
-	})
+	_, err := s.changeAvailability([]AccountTarget{{ID: id}}, disabled, true, nil)
+	return err
 }
 
 // TogglePinAccount 按点击时的最新状态切换置顶。

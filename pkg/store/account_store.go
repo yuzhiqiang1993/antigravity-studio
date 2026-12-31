@@ -54,6 +54,8 @@ type AccountStore struct {
 	// accountWriteMu 串行化账号落盘与写操作：并发保存或导入时保证写盘顺序，
 	// 并在 WriteFileAtomically 期间释放 s.mu，避免阻塞 GetAccounts() 等并发只读调用。
 	accountWriteMu sync.Mutex
+	// 仅记录最近一次批量停用的操作标识，受 accountWriteMu 保护，不落盘。
+	pendingDisable map[string]*byte
 	// quotaWriteMu 串行化配额快照落盘：并发刷新（如 QuotaPoller 多协程）时
 	// 避免多个 goroutine 同时写 quotas.v1.json 造成内容互相覆盖。
 	quotaWriteMu             sync.Mutex
