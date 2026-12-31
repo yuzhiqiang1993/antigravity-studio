@@ -588,9 +588,9 @@ func TestUsageConflictCacheReconciliation(t *testing.T) {
 			if err := os.WriteFile(repo.paths.DeepStatsCacheFile(), data, 0600); err != nil {
 				t.Fatal(err)
 			}
-			loaded, _, _ := repo.loadDiskCacheEntries()
-			if repo.cacheLoadErr != nil || len(loaded) != 1 || loaded[0].UsageIncomplete != host[0].UsageIncomplete || loaded[0].IdentityUncertain != host[0].IdentityUncertain || loaded[0].UsageConflict != wantUsageConflict || loaded[0].IdentityConflict != wantIdentityConflict {
-				t.Fatalf("cache round trip: %+v, %v", loaded, repo.cacheLoadErr)
+			loaded, loadErr := repo.loadDiskCacheEntries(usageWork{ctx: t.Context()})
+			if loadErr != nil || len(loaded) != 1 || loaded[0].UsageIncomplete != host[0].UsageIncomplete || loaded[0].IdentityUncertain != host[0].IdentityUncertain || loaded[0].UsageConflict != wantUsageConflict || loaded[0].IdentityConflict != wantIdentityConflict {
+				t.Fatalf("cache round trip: %+v, %v", loaded, loadErr)
 			}
 			usageQueryTestInsert(t, db, "log", at, 10)
 			if _, err := db.Exec(`UPDATE activity_logs SET extra_metadata_json = '{"response_id":"response","usage_semantics_version":1,"usage_complete":true}'`); err != nil {
@@ -645,9 +645,9 @@ func TestUsageLosingKnownModelSurvivesCacheAndLog(t *testing.T) {
 			if err := os.WriteFile(repo.paths.DeepStatsCacheFile(), data, 0600); err != nil {
 				t.Fatal(err)
 			}
-			loaded, _, _ := repo.loadDiskCacheEntries()
-			if repo.cacheLoadErr != nil || len(loaded) != 1 || loaded[0].ObservedModelID != gemini.ModelID || loaded[0].ModelID != "unknown" {
-				t.Fatalf("cache reload: %+v, %v", loaded, repo.cacheLoadErr)
+			loaded, loadErr := repo.loadDiskCacheEntries(usageWork{ctx: t.Context()})
+			if loadErr != nil || len(loaded) != 1 || loaded[0].ObservedModelID != gemini.ModelID || loaded[0].ModelID != "unknown" {
+				t.Fatalf("cache reload: %+v, %v", loaded, loadErr)
 			}
 			usageQueryTestInsert(t, db, "log", at, 10)
 			if _, err := db.Exec(`UPDATE activity_logs SET model_id = ?, extra_metadata_json = '{"response_id":"response","usage_semantics_version":1,"usage_complete":true}'`, tc.logModel); err != nil {
@@ -808,7 +808,10 @@ func TestUsageLegacyCacheAndReadFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := NewUsageRepository(session.NewReader(), paths, store.NewPricingCatalogFromJSON([]byte(`{"gemini-3.8-flash":{"input":1}}`)), nil)
-	entries, _, _ := repo.loadDiskCacheEntries()
+	entries, loadErr := repo.loadDiskCacheEntries(usageWork{ctx: t.Context()})
+	if loadErr != nil {
+		t.Fatal(loadErr)
+	}
 	if len(entries) != 1 || !entries[0].IdentityUncertain || entries[0].ModelID != "unresolved:gemini-3.8-flash" {
 		t.Fatalf("legacy identity fabricated: %+v", entries)
 	}

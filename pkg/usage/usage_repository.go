@@ -117,7 +117,6 @@ type UsageRepository struct {
 	cachedConvoCount      int
 	cachedIdentityVersion uint64
 	decodedSnapshot       bool
-	cacheLoadErr          error
 	conversationRoots     []conversationScanRoot
 	// Protected by sessions.UsageScan; coupled to this instance's source cache.
 	scannedMtimes map[string]int64
@@ -323,17 +322,17 @@ func (r *UsageRepository) applyCachedRawModelIdentity(entry *ParsedEntry) {
 	}
 }
 
-func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
+// 调用方以 queryMu 串行化快照。读盘解码和批次等待不持有 mu，完整解码后再发布。
+func (r *UsageRepository) loadDiskCacheEntries(work usageWork) ([]ParsedEntry, error) {
 	path := r.paths.DeepStatsCacheFile()
 	fi, err := os.Stat(path)
 	idVer := r.identities.IdentityRevision()
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	// 模型目录与会话扫描并行启动。磁盘文件未变且保留了原始证据时，
 	// 只更新模型身份，不为同一份明细再分配一次解码结果。
 	sameFile := err == nil && r.cachedEntries != nil && sameUsageCacheFile(fi, r.diskCacheFileInfo)
 	if os.IsNotExist(err) || sameFile && (r.cachedIdentityVersion == idVer || r.decodedSnapshot) {
-		r.cacheLoadErr = nil
+		defer r.mu.Unlock()
 		if r.cachedEntries != nil && r.cachedIdentityVersion != idVer {
 			for i := range r.cachedEntries {
 				e := &r.cachedEntries[i]
@@ -347,23 +346,26 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 			}
 			r.cachedIdentityVersion = idVer
 		}
-		return r.cachedEntries, r.cachedConvoCount, r.diskCacheUpdatedAt
+		return r.cachedEntries, nil
 	}
+	r.mu.Unlock()
 	if err != nil {
-		r.cacheLoadErr = fmt.Errorf("stat usage cache: %w", err)
-		return nil, 0, 0
+		return nil, fmt.Errorf("stat usage cache: %w", err)
 	}
 	file, err := os.Open(path)
 	if err != nil {
-		r.cacheLoadErr = err
-		return nil, 0, 0
+		return nil, err
 	}
 	defer file.Close()
-	cache, entries, count, err := r.readUsageCache(file, fi.Size())
-	if err != nil {
-		r.cacheLoadErr = fmt.Errorf("decode usage cache: %w", err)
-		return nil, 0, 0
+	cache, entries, count, err := r.readUsageCache(work, file, fi.Size())
+	if ctxErr := work.ctx.Err(); ctxErr != nil {
+		return nil, ctxErr
 	}
+	if err != nil {
+		return nil, fmt.Errorf("decode usage cache: %w", err)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.cachedEntries, r.cachedConvoCount, r.diskCacheUpdatedAt = entries, count, cache.UpdatedAt
 	r.cachedIdentityVersion = idVer
 	r.decodedSnapshot = true
@@ -373,13 +375,12 @@ func (r *UsageRepository) loadDiskCacheEntries() ([]ParsedEntry, int, int64) {
 	} else {
 		r.diskCacheMtimes = nil
 	}
-	r.cacheLoadErr = nil
 	r.diskCacheFileInfo = fi
-	return entries, r.cachedConvoCount, r.diskCacheUpdatedAt
+	return entries, nil
 }
 
 // 启动预热的明细可能有数十 MiB。复用单个会话的解码缓冲，直接生成只读明细。
-func (r *UsageRepository) readUsageCache(file io.Reader, size int64) (UsageDiskCacheFile, []ParsedEntry, int, error) {
+func (r *UsageRepository) readUsageCache(work usageWork, file io.Reader, size int64) (UsageDiskCacheFile, []ParsedEntry, int, error) {
 	var meta UsageDiskCacheFile
 	count := 0
 	entries := []ParsedEntry{}
@@ -398,6 +399,9 @@ func (r *UsageRepository) readUsageCache(file io.Reader, size int64) (UsageDiskC
 		}
 		var conv RawConversation
 		for in.PeekKind() != ']' {
+			if err := work.checkpoint(count, 128); err != nil {
+				return err
+			}
 			if err := jsonv2.UnmarshalDecode(in, &conv); err != nil {
 				return err
 			}
@@ -421,6 +425,9 @@ func (r *UsageRepository) readUsageCache(file io.Reader, size int64) (UsageDiskC
 	// 兼容 version 位于 conversations 之后的旧文件。
 	if meta.Version < usageDiskCacheVersion {
 		for i := range entries {
+			if err := work.checkpoint(i, usageAggregationBatch); err != nil {
+				return UsageDiskCacheFile{}, nil, 0, err
+			}
 			entries[i].UsageIncomplete = true
 		}
 	}

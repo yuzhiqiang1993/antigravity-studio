@@ -109,16 +109,11 @@ func (r *UsageRepository) scanHostConversationsLocked(work usageWork) (count int
 
 	_, cacheStatErr := os.Stat(r.paths.DeepStatsCacheFile())
 	cacheMissing := os.IsNotExist(cacheStatErr)
-	previousEntries, _, _ := r.loadDiskCacheEntries()
+	previousEntries, err := r.loadDiskCacheEntries(work)
+	if err != nil {
+		return 0, 0, err
+	}
 	r.mu.RLock()
-	if r.cacheLoadErr != nil {
-		loadErr := r.cacheLoadErr
-		r.mu.RUnlock()
-		return 0, 0, loadErr
-	}
-	if previousEntries == nil {
-		previousEntries = r.cachedEntries
-	}
 	cachedCount := r.cachedConvoCount
 	diskVersion := r.diskCacheVersion
 	diskMtimes := r.diskCacheMtimes
@@ -408,7 +403,6 @@ func (r *UsageRepository) commitUsageSnapshot(
 		r.diskCacheMtimes = nil
 	}
 	r.diskCacheFileInfo = fi
-	r.cacheLoadErr = nil
 	r.mu.Unlock()
 	r.scannedMtimes = nextMtimes
 	pruneStaleUsageCacheBackups(cachePath, usageDiskCacheVersion-1)

@@ -13,12 +13,9 @@ import (
 // The caller holds queryMu; date filtering deliberately remains after reconciliation.
 func (r *UsageRepository) aggregateUsageStatsLocked(work usageWork, start, end int64, loc *time.Location, kind string, filters *model.UsageFilter, pricing *store.PricingCatalog) (*model.UsageStats, error) {
 	defer r.touchUsageRawLocked()
-	host, _, _ := r.loadDiskCacheEntries()
-	r.mu.RLock()
-	cacheErr := r.cacheLoadErr
-	r.mu.RUnlock()
-	if cacheErr != nil {
-		return nil, cacheErr
+	host, err := r.loadDiskCacheEntries(work)
+	if err != nil {
+		return nil, err
 	}
 	activity, err := r.loadActivityEntries(work, start, end, host)
 	if err != nil {

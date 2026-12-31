@@ -111,3 +111,37 @@ func TestUsageHistoryCancellationAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestUsageColdCacheCanStopBeforePublish(t *testing.T) {
+	r, _, _, _, _ := usageQueryTestRepository(t)
+	var data bytes.Buffer
+	data.WriteString(`{"version":13,"conversations":[`)
+	for i := range 130 {
+		if i > 0 {
+			data.WriteByte(',')
+		}
+		fmt.Fprintf(&data, `{"conversationId":"c%d","entries":[{"input":1}]}`, i)
+	}
+	data.WriteString(`]}`)
+	if err := os.WriteFile(r.paths.DeepStatsCacheFile(), data.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r.queryMu.Lock()
+	defer r.queryMu.Unlock()
+	entries, err := r.loadDiskCacheEntries(usageWork{ctx: ctx, yield: func(ctx context.Context) error {
+		if !r.mu.TryLock() {
+			t.Fatal("持有仓储锁等待")
+		}
+		r.mu.Unlock()
+		cancel()
+		return ctx.Err()
+	}})
+	if !errors.Is(err, context.Canceled) || entries != nil || r.cachedEntries != nil || r.diskCacheFileInfo != nil {
+		t.Fatal("取消后仍发布冷缓存", err)
+	}
+	if entries, err := r.loadDiskCacheEntries(usageWork{ctx: t.Context()}); err != nil || len(entries) != 130 {
+		t.Fatal("重读冷缓存失败", err)
+	}
+}
