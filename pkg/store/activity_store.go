@@ -103,7 +103,7 @@ func NewActivityStore(p *AppDataPaths, identities *OfficialIdentityRegistry) (*A
 		return nil, fmt.Errorf("failed to create db directory: %w", err)
 	}
 
-	const options = "&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=foreign_keys(ON)"
+	const options = "&_pragma=synchronous(NORMAL)&_pragma=temp_store(MEMORY)&_pragma=foreign_keys(ON)&_pragma=auto_vacuum(INCREMENTAL)"
 	const journal = "&_pragma=journal_mode(WAL)"
 	const writeOptions = "_txlock=immediate&" + sqliteutil.WriteTimeout + journal + "&_pragma=journal_size_limit(8388608)" + options + "&_pragma=cache_size(-1024)"
 	const readOptions = sqliteutil.SharedTimeout + journal + options + "&_pragma=cache_size(-4096)"

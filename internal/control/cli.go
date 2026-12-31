@@ -242,6 +242,11 @@ const rootHelpText = `studioctl - Antigravity Studio 本机 AI / 命令行控制
     tags               全局自定义标签管理 <list|create|rename|delete>
     sync-host          立即同步当前宿主登录账号
     clean-invalid      预览或清理失效账号 [--confirm]
+    availability       检测账号可用性 <id|email> [--confirm]
+    claim-reset        领取已存重置配额 <id|email> --reset-id ID --confirm
+    revoke             重置并撤销账号 Refresh Token <id|email> --confirm
+    wake               唤醒账号 <status|quick <id> --confirm|start --confirm|stop>
+    claude-screen      批量筛查 Claude 资格 <status|start --confirm|stop|apply --confirm>
     quota              刷新额度 --target id|email 或 --all，或调整自动刷新 [--enable|--disable] [--active N] [--background N] [--idle|--no-idle]
     delete <id|email>  移除账号（需 --confirm）
   proxy                全局出站代理:
@@ -327,9 +332,6 @@ const rootHelpText = `studioctl - Antigravity Studio 本机 AI / 命令行控制
   browser              外链浏览器、独立 Profile、代理防风控、硬件指纹与启动网址管理:
     list               扫描本机浏览器、系统/托管 Profile、生效代理/指纹状态、启动网址与本机代理端口线索
     proxy-candidates   管理各账号或独立密码本条目的备选代理 <list|add|update|delete> --account ID [--proxy 端口或本机URL] [--confirm]
-  vault                密码本非凭据运维字段管理（不含密码/2FA明文）:
-    list               查看密码本条目的状态、冷静期、独立浏览器绑定与备选代理数量 [--book-password-env ENV]
-    set <target>       修改自定义状态、冷静期或独立条目浏览器绑定 [--status|--cooling-days|--browser-mode ...]
     create             新建托管环境或零复制挂载已有目录 [--name N --browser chrome --region US|JP|SG|... --proxy-mode ... --fp-gpu ... --dir PATH --bind ACCOUNT]
     update <id|email>  局部修改区域（--region）、代理、硬件指纹（--fp-gpu/--fp-cores/--fp-memory/--fp-width/--fp-height/--reset-fp）、时区、语言或账号绑定
     bind <id|email>    为账号绑定浏览器/Profile（--mode system_default 解除绑定）
@@ -341,5 +343,8 @@ const rootHelpText = `studioctl - Antigravity Studio 本机 AI / 命令行控制
     delete <id|email>  删除托管环境或移除外部目录引用（需 --confirm）
     custom add|remove  登记或移除自定义/便携版浏览器可执行路径 [--name N --path PATH --engine chromium|gecko|generic]
     root               修改或重置托管环境存储根目录 [--dir PATH | --reset]
+  vault                密码本非凭据运维字段管理（不含密码/2FA明文）:
+    list               查看密码本条目的状态、冷静期、独立浏览器绑定与备选代理数量 [--book-password-env ENV]
+    set <target>       修改自定义状态、冷静期或独立条目浏览器绑定 [--status|--cooling-days|--browser-mode ...]
   mcp                  以 stdio MCP Server 模式运行 [--profile core|standard|full] [--domains ...] [--exclude-domains ...]
 `

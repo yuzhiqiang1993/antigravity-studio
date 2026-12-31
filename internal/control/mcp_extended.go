@@ -12,7 +12,41 @@ import (
 )
 
 func mcpExtendedToolDefinitions() []mcpToolSpec {
-	return append(mcpExtendedConfigTools(), mcpExtendedOpsTools()...)
+	return append(append(mcpExtendedConfigTools(), mcpExtendedNetworkTools()...), mcpExtendedOpsTools()...)
+}
+
+func mcpExtendedNetworkTools() []mcpToolSpec {
+	return []mcpToolSpec{
+		{
+			Name:        "studio_network_status",
+			Description: "Read-only network status, outbound proxy inspection, official regions, and live DNS/TLS diagnosis.",
+			InputSchema: objectSchema(map[string]mcpProperty{
+				"probe":          propBool("Live probe"),
+				"diagnose":       propBool("DNS/TLS diagnosis"),
+				"regions":        propBool("Official regions"),
+				"account_egress": propBool("Account egress"),
+			}),
+			Annotations: map[string]bool{"readOnlyHint": true},
+		},
+		{
+			Name:        "studio_network",
+			Description: "Network status/diagnose, gateway port (confirm=true), and node checks.",
+			InputSchema: objectSchema(map[string]mcpProperty{
+				"action":         propString("status|diagnose|gateway_port|node_check_status|node_check_start|node_check_cancel"),
+				"probe":          propBool("Live probe"),
+				"diagnose":       propBool("DNS/TLS diagnosis"),
+				"regions":        propBool("Official regions"),
+				"account_egress": propBool("Account egress"),
+				"port":           propInt("Gateway port"),
+				"direct":         propBool("Test direct"),
+				"source_ids":     stringList("Node source IDs"),
+				"kernel_id":      propString("Kernel ID"),
+				"ports":          propString("Comma-separated ports"),
+				"run_id":         propInt("Run ID"),
+				"confirm":        propBool("Confirm gateway_port"),
+			}, "action"),
+		},
+	}
 }
 
 func mcpExtendedConfigTools() []mcpToolSpec {
@@ -89,24 +123,6 @@ func mcpExtendedConfigTools() []mcpToolSpec {
 				"cache_read":  {Type: "number", Description: "USD/1M cache read"},
 				"cache_write": {Type: "number", Description: "USD/1M cache write"},
 				"reasoning":   {Type: "number", Description: "USD/1M reasoning"},
-			}, "action"),
-		},
-		{
-			Name:        "studio_network",
-			Description: "Network status/diagnose, gateway port (confirm=true), and node checks.",
-			InputSchema: objectSchema(map[string]mcpProperty{
-				"action":         propString("status|diagnose|gateway_port|node_check_status|node_check_start|node_check_cancel"),
-				"probe":          propBool("Live probe"),
-				"diagnose":       propBool("DNS/TLS diagnosis"),
-				"regions":        propBool("Official regions"),
-				"account_egress": propBool("Account egress"),
-				"port":           propInt("Gateway port"),
-				"direct":         propBool("Test direct"),
-				"source_ids":     stringList("Node source IDs"),
-				"kernel_id":      propString("Kernel ID"),
-				"ports":          propString("Comma-separated ports"),
-				"run_id":         propInt("Run ID"),
-				"confirm":        propBool("Confirm gateway_port"),
 			}, "action"),
 		},
 	}
@@ -282,6 +298,8 @@ func executeMCPExtendedTool(ctx context.Context, client *Client, name string, ar
 		default:
 			return invalidMCPInput("action 仅支持 list、set 或 clear"), true
 		}
+	case "studio_network_status":
+		return executeMCPQueryGet(ctx, client, pathNetworkStatus, args, []string{"probe", "diagnose", "regions", "account_egress"})
 	case "studio_network":
 		return executeMCPNetworkTool(ctx, client, args)
 	case "studio_sync":

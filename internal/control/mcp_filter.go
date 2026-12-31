@@ -37,7 +37,7 @@ var mcpCoreProfileTools = map[string]bool{
 	"studio_hosts_list":     true,
 	"studio_accounts_list":  true,
 	"studio_account_check":  true,
-	"studio_network":        true,
+	"studio_network_status": true,
 	"studio_usage":          true,
 	"studio_usage_insights": true,
 	"studio_models_list":    true,
@@ -133,7 +133,7 @@ func mcpToolDomain(name string) string {
 		return "account"
 	case strings.HasPrefix(name, "studio_host") || name == "studio_hosts_list":
 		return "host"
-	case name == "studio_network" || strings.HasPrefix(name, "studio_outbound_proxy"):
+	case name == "studio_network" || name == "studio_network_status" || strings.HasPrefix(name, "studio_outbound_proxy"):
 		return "network"
 	case strings.HasPrefix(name, "studio_usage") || name == "studio_pricing":
 		return "usage"

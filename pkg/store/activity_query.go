@@ -317,6 +317,7 @@ func (s *ActivityStore) queryGenerationCacheStats(selection activitySelection) (
 }
 
 func (s *ActivityStore) populateActivitySpeedPercentiles(stats *model.ActivityStatistics, selection activitySelection) {
+	const maxPercentileSampleRows = 12000
 	condSQL := activityPerformanceEligibleSQL + ` AND (
 		(` + activityGenerationRateSQL + `) OR
 		(duration_ms > 0 AND (output_tokens > 0 OR reasoning_tokens > 0)))`
@@ -332,7 +333,7 @@ func (s *ActivityStore) populateActivitySpeedPercentiles(stats *model.ActivitySt
 		is_official_passthrough,
 		coalesce(tool_call_name, ''),
 		coalesce(extra_metadata_json, '')
-	FROM activity_logs`+whereClause)
+	FROM activity_logs`+whereClause+` ORDER BY timestamp DESC LIMIT `+strconv.Itoa(maxPercentileSampleRows))
 	if err != nil {
 		return
 	}

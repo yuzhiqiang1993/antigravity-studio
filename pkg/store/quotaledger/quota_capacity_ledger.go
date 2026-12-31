@@ -281,7 +281,7 @@ func (s *QuotaCapacityLedgerStore) persistLocked(draft *QuotaCapacityLedgerFile)
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
-	payload, err := json.MarshalIndent(draft, "", "  ")
+	payload, err := json.Marshal(draft)
 	if err != nil {
 		return err
 	}
@@ -289,6 +289,20 @@ func (s *QuotaCapacityLedgerStore) persistLocked(draft *QuotaCapacityLedgerFile)
 }
 
 func pruneLedgerLimitsLocked(ledger *QuotaCapacityLedgerFile, nowMS int64) {
+	const activeWindowMaxStaleMS = 30 * 24 * 60 * 60 * 1000
+	if len(ledger.ActiveWindows) > 0 && nowMS > activeWindowMaxStaleMS {
+		staleCutoff := nowMS - activeWindowMaxStaleMS
+		for key, rec := range ledger.ActiveWindows {
+			if rec == nil {
+				delete(ledger.ActiveWindows, key)
+				continue
+			}
+			lastTS := max(rec.LastObservedTS, max(rec.LastCleanTS, rec.WindowStartTS))
+			if lastTS > 0 && lastTS < staleCutoff {
+				delete(ledger.ActiveWindows, key)
+			}
+		}
+	}
 	if len(ledger.SealedWindows) > MaxSealedQuotaWindows {
 		ledger.SealedWindows = append([]QuotaCapacityWindowRecord(nil), ledger.SealedWindows[len(ledger.SealedWindows)-MaxSealedQuotaWindows:]...)
 	}

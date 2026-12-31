@@ -68,7 +68,10 @@ func (s *ActivityStore) PruneLogs(ctx context.Context, retentionDays int) (int64
 		return 0, fmt.Errorf("failed to commit pruning: %w", commitErr)
 	}
 
-	// 3. 截断 WAL 文件以释放物理磁盘占用（已在 writeMu 内）
+	// 3. 大批量删行后按有界页数归还空闲页并截断 WAL（已在 writeMu 内，不阻塞常规短写入）
+	if deletedCount > 0 {
+		_, _ = wdb.ExecContext(ctx, `PRAGMA incremental_vacuum(256);`)
+	}
 	_ = s.checkpointWALLocked(ctx)
 
 	return deletedCount, nil

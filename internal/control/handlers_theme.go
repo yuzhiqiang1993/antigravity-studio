@@ -282,7 +282,7 @@ func (s *Server) handleThemesUninstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !req.Confirm {
-		writeError(w, http.StatusBadRequest, "CONFIRMATION_REQUIRED", "卸载主题需要用户确认后传入 confirm=true",
+		writeError(w, http.StatusPreconditionRequired, "CONFIRMATION_REQUIRED", "卸载主题需要用户确认后传入 confirm=true",
 			fmt.Sprintf("确认删除主题 %q 后，请补充 --confirm 重试", req.PackID))
 		return
 	}
