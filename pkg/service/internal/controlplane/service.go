@@ -16,7 +16,6 @@ type API interface {
 	CheckAccountAvailability(accountID string) (*model.AccountAvailabilityCheckResult, error)
 	ClaimAccountBankedQuotaReset(accountID string, resetID string) (*model.AccountQuotaSnapshot, error)
 	DiagnoseNetwork() model.NetworkDiagnosis
-	FetchProviderModels(provider model.Provider) model.ProviderModelCatalogResult
 	GetAccountPoolCooldownScopes() map[string][]string
 	GetAccountWakeProgress() model.AccountWakeProgress
 	GetAccounts() []model.AccountInfo
@@ -33,7 +32,6 @@ type API interface {
 	GetOfficialCatalog() model.OfficialCatalogSnapshot
 	GetSummary() model.SystemSummaryDTO
 	GetUpstreamHealth() model.UpstreamHealthStatus
-	InspectGoogleCredentialsFile(path string) (*model.GoogleCredentialsFileInfo, error)
 	ListThemes() model.ThemeCatalogSnapshot
 	PrepareClaudeScreening(defaultRounds, modelCount int) auth.ClaudeScreeningProgress
 	ProbeCurrentNetwork() model.CurrentNetworkStatus
@@ -53,7 +51,6 @@ type API interface {
 	StopClaudeScreening()
 	StopQuickWakeAccount(accountID string) error
 	SubmitOAuthCode(rawInput string) (*model.AccountInfo, error)
-	TestModelConnection(req model.TestModelRequest) (*model.TestModelResult, error)
 	ToggleClaudeScreeningAccount(accountID string, isSelected bool)
 	RefreshAccountQuota(accountID string) (*model.QuotaRefreshResult, error)
 	RefreshAccountQuotaWithOptions(accountID string, checkAvailability bool) (*model.QuotaRefreshResult, error)
@@ -103,7 +100,4 @@ type Service struct {
 	AfterGeneralPatch func(pricingChanged, retentionChanged, shortcutsChanged bool)
 	SaveAccountProxy  func(string, *model.AccountProxyConfig, *model.AccountInfo) error
 	EmitAction        func(string, string, string)
-
-	SaveModelIfCurrent    func(model.ProviderProtocol, model.ProviderModelBinding, model.ProviderModelBinding) error
-	SaveProviderIfCurrent func(model.Provider, []model.ProviderModelBinding, *model.Provider, []model.ProviderModelBinding) error
 }

@@ -348,7 +348,7 @@ func applyControlProviderOptions(p *model.Provider, req model.ControlBYOKUpsertR
 }
 
 // ApplySingleBYOKModel 局部更新单个已保存 BYOK 绑定的元信息、上下文窗口、能力与思考档位。
-func ApplySingleBYOKModel(s *Service, req model.ControlBYOKModelUpdateRequest) (model.ControlBYOKModelSummary, error) {
+func ApplySingleBYOKModel(s *BYOK, req model.ControlBYOKModelUpdateRequest) (model.ControlBYOKModelSummary, error) {
 	if s == nil || s.Config == nil {
 		return model.ControlBYOKModelSummary{}, fmt.Errorf("配置存储未初始化")
 	}

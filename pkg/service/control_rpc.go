@@ -46,12 +46,6 @@ func (s *StudioService) buildControlService() *controlplane.Service {
 				}
 			}
 		},
-		SaveModelIfCurrent: func(protocol model.ProviderProtocol, before, binding model.ProviderModelBinding) error {
-			return SaveSingleProviderModelIfCurrent(s, protocol, before, binding)
-		},
-		SaveProviderIfCurrent: func(p model.Provider, bindings []model.ProviderModelBinding, before *model.Provider, original []model.ProviderModelBinding) error {
-			return SaveProviderWithBindingsIfCurrent(s, p, bindings, before, original)
-		},
 		SaveAccountProxy: func(id string, cfg *model.AccountProxyConfig, before *model.AccountInfo) error {
 			return s.accounts().UpdateAccountProxyConfigIfCurrent(id, cfg, before)
 		},
@@ -120,9 +114,27 @@ func BuildControlHosts(s *StudioService, fresh bool) []model.ControlHostSummary 
 	return controlplane.BuildControlHosts(s.control(), fresh)
 }
 
+func (s *StudioService) controlBYOK() *controlplane.BYOK {
+	if s == nil {
+		return nil
+	}
+	return &controlplane.BYOK{
+		Config:                       s.configStore,
+		FetchProviderModels:          s.FetchProviderModels,
+		InspectGoogleCredentialsFile: s.InspectGoogleCredentialsFile,
+		TestModelConnection:          s.TestModelConnection,
+		SaveModelIfCurrent: func(protocol model.ProviderProtocol, before, binding model.ProviderModelBinding) error {
+			return SaveSingleProviderModelIfCurrent(s, protocol, before, binding)
+		},
+		SaveProviderIfCurrent: func(p model.Provider, bindings []model.ProviderModelBinding, before *model.Provider, original []model.ProviderModelBinding) error {
+			return SaveProviderWithBindingsIfCurrent(s, p, bindings, before, original)
+		},
+	}
+}
+
 // BuildControlBYOKProviders 返回全脱敏的 BYOK 服务商与已绑定模型列表（严禁返回明文 API Key）。
 func BuildControlBYOKProviders(s *StudioService) []model.ControlBYOKProviderSummary {
-	return controlplane.BuildControlBYOKProviders(s.control())
+	return controlplane.BuildControlBYOKProviders(s.controlBYOK())
 }
 
 // BuildControlStatus 一次性聚合面向外部 AI 的全局只读状态快照（全脱敏）。
@@ -422,7 +434,7 @@ func ApplyControlGeneralSettings(s *StudioService, in ControlGeneralSettingsInpu
 
 // ApplyControlSingleBYOKModel 局部更新单个已保存 BYOK 绑定的元信息、上下文上限、能力与思考档位。
 func ApplyControlSingleBYOKModel(s *StudioService, req model.ControlBYOKModelUpdateRequest) (model.ControlBYOKModelSummary, error) {
-	return controlplane.ApplySingleBYOKModel(s.control(), req)
+	return controlplane.ApplySingleBYOKModel(s.controlBYOK(), req)
 }
 
 // ControlPoolQuota 返回脱敏的账号池双池聚合余量摘要（不含其他成员身份或凭据）。
@@ -445,13 +457,13 @@ func ToggleControlOfficialModels(s *StudioService, modelIDs []string, enable boo
 
 // FetchControlBYOKModels 刷新已有服务商的模型目录，不保存服务商或绑定。
 func FetchControlBYOKModels(s *StudioService, providerID string) ([]model.DiscoveredModelInfo, error) {
-	return controlplane.FetchBYOKModels(s.control(), providerID)
+	return controlplane.FetchBYOKModels(s.controlBYOK(), providerID)
 }
 
 // QuickUpsertBYOKProvider 为外部 AI 提供一键添加/更新 BYOK 服务商与模型的复合能力。
 // 内部完整复用 SaveProviderWithBindings 管线，自动生成绑定、路由变体、运行期槽位与默认压缩策略。
 func QuickUpsertBYOKProvider(s *StudioService, req model.ControlBYOKUpsertRequest) (*model.ControlBYOKUpsertResult, error) {
-	return controlplane.QuickUpsertBYOKProvider(s.control(), req)
+	return controlplane.QuickUpsertBYOKProvider(s.controlBYOK(), req)
 }
 
 // LookupControlSuccess 查询接入后的实际请求，无须发起计费测试。

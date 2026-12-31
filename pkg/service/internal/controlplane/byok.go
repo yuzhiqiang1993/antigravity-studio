@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 const (
@@ -20,9 +21,19 @@ const (
 	maxBYOKTestModels              = 3
 )
 
+// BYOK 只接入目录、凭据检查、连接测试和带快照校验的保存能力。
+type BYOK struct {
+	Config                       *store.ConfigStore
+	FetchProviderModels          func(provider model.Provider) model.ProviderModelCatalogResult
+	InspectGoogleCredentialsFile func(path string) (*model.GoogleCredentialsFileInfo, error)
+	TestModelConnection          func(req model.TestModelRequest) (*model.TestModelResult, error)
+	SaveModelIfCurrent           func(model.ProviderProtocol, model.ProviderModelBinding, model.ProviderModelBinding) error
+	SaveProviderIfCurrent        func(model.Provider, []model.ProviderModelBinding, *model.Provider, []model.ProviderModelBinding) error
+}
+
 // QuickUpsertBYOKProvider 为外部 AI 提供一键添加/更新 BYOK 服务商与模型的复合能力。
 // 拉取目录期间可能有其他入口编辑同组模型，提交时核对读取到的服务商及绑定。
-func QuickUpsertBYOKProvider(s *Service, req model.ControlBYOKUpsertRequest) (*model.ControlBYOKUpsertResult, error) {
+func QuickUpsertBYOKProvider(s *BYOK, req model.ControlBYOKUpsertRequest) (*model.ControlBYOKUpsertResult, error) {
 	if s == nil || s.Config == nil {
 		return nil, fmt.Errorf("配置存储未初始化")
 	}
@@ -84,7 +95,7 @@ func findExistingBYOKProvider(providers []model.Provider, req model.ControlBYOKU
 }
 
 func buildControlBYOKProvider(
-	s *Service,
+	s *BYOK,
 	existing model.Provider,
 	isUpdate bool,
 	req model.ControlBYOKUpsertRequest,
@@ -191,7 +202,7 @@ func validateControlProviderProtocol(protocol string) error {
 }
 
 func discoverBYOKCatalogIfNeeded(
-	s *Service,
+	s *BYOK,
 	provider model.Provider,
 	req model.ControlBYOKUpsertRequest,
 ) (map[string]model.DiscoveredModelInfo, int, string) {
@@ -443,7 +454,7 @@ func applyBYOKCapabilitiesAndLimits(
 }
 
 func runQuickBYOKConnectionTests(
-	s *Service,
+	s *BYOK,
 	providerID string,
 	req model.ControlBYOKUpsertRequest,
 ) []model.ModelTestResult {
@@ -478,7 +489,7 @@ func runQuickBYOKConnectionTests(
 	return out
 }
 
-func lookupControlBYOKProviderSummary(s *Service, providerID string) model.ControlBYOKProviderSummary {
+func lookupControlBYOKProviderSummary(s *BYOK, providerID string) model.ControlBYOKProviderSummary {
 	for _, item := range BuildControlBYOKProviders(s) {
 		if item.ID == providerID {
 			return item

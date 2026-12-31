@@ -172,7 +172,7 @@ func BuildControlHosts(s *Service, fresh bool) []model.ControlHostSummary {
 }
 
 // BuildControlBYOKProviders 返回全脱敏的 BYOK 服务商与已绑定模型列表（严禁返回明文 API Key）。
-func BuildControlBYOKProviders(s *Service) []model.ControlBYOKProviderSummary {
+func BuildControlBYOKProviders(s *BYOK) []model.ControlBYOKProviderSummary {
 	if s == nil || s.Config == nil {
 		return []model.ControlBYOKProviderSummary{}
 	}

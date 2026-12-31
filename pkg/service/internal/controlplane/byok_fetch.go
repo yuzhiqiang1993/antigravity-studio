@@ -8,12 +8,12 @@ import (
 )
 
 // FetchBYOKModels 仅刷新已保存服务商的运行时目录，外部控制面不返回原始报文或授权信息。
-func FetchBYOKModels(s *Service, providerID string) ([]model.DiscoveredModelInfo, error) {
+func FetchBYOKModels(s *BYOK, providerID string) ([]model.DiscoveredModelInfo, error) {
 	providerID = strings.TrimSpace(providerID)
 	if providerID == "" {
 		return nil, errors.New("请指定服务商 ID")
 	}
-	for _, provider := range s.GetConfig().Providers {
+	for _, provider := range s.Config.Get().Providers {
 		if provider.ID != providerID {
 			continue
 		}
