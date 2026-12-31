@@ -3,7 +3,6 @@ package control
 import (
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -214,84 +213,4 @@ func (s *Server) handleSystemPerformance(w http.ResponseWriter, r *http.Request)
 		OK:   true,
 		Data: responseData(systemPerfResponse{Performance: snap, GCTriggered: req.TriggerGC}),
 	})
-}
-
-func (c *cliContext) cmdUpdate(args []string) int {
-	const usage = "用法: studioctl update <status|check|changelog [latest|current|ver] [--list] [--limit N] [--lang zh|en|all] [--fresh]|download [ver]|cancel|ignore <ver>|clear-ignore|open> [--json]"
-	if len(args) == 0 || isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, usage)
-		return 0
-	}
-	sub := strings.ToLower(strings.TrimSpace(args[0]))
-	if sub == "changelog" {
-		return c.cmdUpdateChangelog(args[1:])
-	}
-	ver := ""
-	if len(args) > 1 {
-		ver = strings.TrimSpace(args[1])
-	}
-	action := sub
-	if sub == "cancel" {
-		action = "cancel_download"
-	} else if sub == "clear-ignore" {
-		action = "clear_ignore"
-	}
-	return postAndEmit(c, wire.PathUpdates, wire.UpdateActionRequest{Action: action, Version: ver})
-}
-
-func (c *cliContext) cmdUpdateChangelog(args []string) int {
-	target, flags := splitLeadingPositional(args)
-	fs := newQuietFlagSet("update changelog")
-	versionFlag := fs.String("version", "", "目标版本（latest | current | 具体版本号）")
-	list := fs.Bool("list", false, "列出最近版本摘要清单")
-	limit := fs.Int("limit", 0, "列出版本数量（默认 10，最大 50）")
-	lang := fs.String("lang", "", "语言筛选（zh | en | all）")
-	fresh := fs.Bool("fresh", false, "跳过本地缓存联网拉取远端最新版本说明")
-	if err := fs.Parse(flags); err != nil {
-		return c.emitFlagError(err)
-	}
-	ver := strings.TrimSpace(*versionFlag)
-	if ver == "" {
-		ver = singleTarget(target, fs.Args())
-	}
-	q := url.Values{}
-	if ver != "" {
-		q.Set("version", ver)
-	}
-	if *list {
-		q.Set("list", "true")
-	}
-	if *limit > 0 {
-		q.Set("limit", strconv.Itoa(*limit))
-	}
-	if strings.TrimSpace(*lang) != "" {
-		q.Set("lang", strings.TrimSpace(*lang))
-	}
-	if *fresh {
-		q.Set("fresh", "true")
-	}
-	path := wire.PathUpdatesChangelog
-	if enc := q.Encode(); enc != "" {
-		path += "?" + enc
-	}
-	return c.callAndEmit(http.MethodGet, path, nil)
-}
-
-func (c *cliContext) cmdSystem(args []string) int {
-	if len(args) == 0 || isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, "用法: studioctl system <install-status|sync-assets --confirm|perf|gc> [--json]")
-		return 0
-	}
-	switch strings.ToLower(strings.TrimSpace(args[0])) {
-	case "install-status":
-		return c.callAndEmit(http.MethodGet, wire.PathControlInstallStatus, nil)
-	case "sync-assets":
-		return c.cmdSystemSyncAssets(args[1:])
-	case "perf":
-		return c.callAndEmit(http.MethodGet, wire.PathSystemPerformance, nil)
-	case "gc":
-		return postAndEmit(c, wire.PathSystemPerformance, wire.SystemPerfRequest{TriggerGC: true})
-	default:
-		return c.emitArgError("用法: studioctl system <install-status|sync-assets --confirm|perf|gc>")
-	}
 }

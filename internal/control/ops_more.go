@@ -202,12 +202,3 @@ func (c *cliContext) cmdThemeEditable(args []string) int {
 	}
 	return c.callAndEmit(http.MethodGet, wire.PathThemesEditable+"?"+q.Encode(), nil)
 }
-
-func (c *cliContext) cmdSystemSyncAssets(args []string) int {
-	fs := newQuietFlagSet("system sync-assets")
-	confirm := fs.Bool("confirm", false, "确认同步更新过期的 CLI 与 Skill 文件")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		return c.emitArgError("用法: studioctl system sync-assets --confirm")
-	}
-	return postAndEmit(c, wire.PathControlSyncAssets, wire.ConfirmOnlyRequest{Confirm: *confirm})
-}

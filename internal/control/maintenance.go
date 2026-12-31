@@ -1,7 +1,6 @@
 package control
 
 import (
-	"fmt"
 	"net/http"
 	"regexp"
 
@@ -64,24 +63,6 @@ type maintenanceUpdate struct {
 	DownloadStatus  string `json:"download_status"`
 	BytesDownloaded int64  `json:"bytes_downloaded"`
 	DialogRequested bool   `json:"dialog_requested"`
-}
-
-func (c *cliContext) cmdMaintenance(args []string) int {
-	const usage = "studioctl maintenance [--storage | --preview-sync | --check-update | --open-update] [--json]"
-	if len(args) == 1 && isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, usage)
-		return 0
-	}
-	var req wire.MaintenanceRequest
-	fs := newQuietFlagSet("maintenance")
-	fs.BoolVar(&req.Storage, "storage", false, "汇总会话列表的占用")
-	fs.BoolVar(&req.PreviewSync, "preview-sync", false, "与已配置的同步目标比对")
-	fs.BoolVar(&req.CheckUpdate, "check-update", false, "联网检查更新")
-	fs.BoolVar(&req.OpenUpdate, "open-update", false, "在 Studio 中查看已发现的更新")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || len(args) > 1 {
-		return c.emitArgError(usage)
-	}
-	return postAndEmit(c, wire.PathMaintenance, req)
 }
 
 func (s *Server) handleMaintenance(w http.ResponseWriter, r *http.Request) {

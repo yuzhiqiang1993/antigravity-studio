@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -24,18 +23,6 @@ type verifyResponse struct {
 	ServedBy  string `json:"served_by,omitempty"`
 	Relayed   bool   `json:"relayed,omitempty"`
 	Strategy  string `json:"strategy,omitempty"`
-}
-
-func (c *cliContext) cmdVerify(args []string) int {
-	fs := newQuietFlagSet("verify")
-	q := url.Values{}
-	for _, k := range []string{"host", "model", "since"} {
-		fs.Func(k, "", func(v string) error { q.Add(k, v); return nil })
-	}
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || q.Get("host") == "" {
-		return c.emitArgError("用法: studioctl verify --host app|ide|vscode|cli [--model ID] [--since 毫秒]")
-	}
-	return c.callAndEmit(http.MethodGet, wire.PathVerify+"?"+q.Encode(), nil)
 }
 
 func maskedLogin(email string) string {
