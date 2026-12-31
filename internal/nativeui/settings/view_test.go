@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -197,57 +198,68 @@ func TestTrayDisplayAndNetworkTabLifecycle(t *testing.T) {
 	e.accept(cfg)
 	e.tab.Set(generalTab)
 	tt.Advance(time.Second)
-	optionInfo := func(role ui.AccessRole, key string) ui.AccessInfo {
-		t.Helper()
-		v, ok := tt.AccessByRole(role, e.T(key))
-		if !ok {
-			t.Fatalf("缺少选项 %s", key)
+	if runtime.GOOS == "darwin" {
+		optionInfo := func(role ui.AccessRole, key string) ui.AccessInfo {
+			t.Helper()
+			v, ok := tt.AccessByRole(role, e.T(key))
+			if !ok {
+				t.Fatalf("缺少选项 %s", key)
+			}
+			return v
 		}
-		return v
-	}
-	var prevMetric ui.AccessInfo
-	for i, key := range []string{"settingsTrayActiveSessions", "settingsTrayAvgDuration", "settingsTrayTps", "settingsTrayLatestModel"} {
-		if !tt.HasText(e.T(key)) {
-			t.Fatalf("状态栏指标卡片未渲染可见标题 %s", key)
+		var prevMetric ui.AccessInfo
+		for i, key := range []string{"settingsTrayActiveSessions", "settingsTrayAvgDuration", "settingsTrayTps", "settingsTrayLatestModel"} {
+			if !tt.HasText(e.T(key)) {
+				t.Fatalf("状态栏指标卡片未渲染可见标题 %s", key)
+			}
+			cur := optionInfo(ui.RoleCheckBox, key)
+			if i > 0 && (cur.Bounds.Y != prevMetric.Bounds.Y || cur.Bounds.H != prevMetric.Bounds.H || cur.Bounds.X <= prevMetric.Bounds.X) {
+				t.Fatalf("状态栏指标卡未单行等高排列: prev=%+v cur=%+v", prevMetric.Bounds, cur.Bounds)
+			}
+			prevMetric = cur
 		}
-		cur := optionInfo(ui.RoleCheckBox, key)
-		if i > 0 && (cur.Bounds.Y != prevMetric.Bounds.Y || cur.Bounds.H != prevMetric.Bounds.H || cur.Bounds.X <= prevMetric.Bounds.X) {
-			t.Fatalf("状态栏指标卡未单行等高排列: prev=%+v cur=%+v", prevMetric.Bounds, cur.Bounds)
+		before := optionInfo(ui.RoleRadio, "settingsTrayOnlyIcon")
+		if err := tt.Click(before.Name); err != nil {
+			t.Fatal(err)
 		}
-		prevMetric = cur
-	}
-	before := optionInfo(ui.RoleRadio, "settingsTrayOnlyIcon")
-	if err := tt.Click(before.Name); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if e.pending.Peek() == nil || !e.preview().TrayConfig.ShowOnlyIcon || e.preview().TrayConfig.Style != model.TrayTitleStyleLabeled || e.saved.Peek().TrayConfig.ShowOnlyIcon {
-		t.Fatal("显示风格没有生成独立的待保存修改")
-	}
-	cfg.TrayConfig = e.preview().TrayConfig
-	cfg.ConfigRevision++
-	e.accept(cfg)
-	e.pending.Set(nil)
-	tt.Advance(time.Second)
-	if current := optionInfo(ui.RoleRadio, "settingsTrayOnlyIcon"); !current.Checked || current.ID != before.ID {
-		t.Fatal("保存回读重建或重置了显示风格")
-	}
-	if metric := optionInfo(ui.RoleCheckBox, "settingsTrayTps"); !metric.Disabled || !metric.Checked {
-		t.Fatal("仅显示图标应禁用指标且保留其原值")
-	}
-	if err := tt.Click(e.T("settingsTrayStyleCompact")); err != nil {
-		t.Fatal(err)
-	}
-	if next := e.preview().TrayConfig; next.ShowOnlyIcon || next.Style != model.TrayTitleStyleCompact || !next.ShowTPS {
-		t.Fatal("切回文字模式后指标或风格不正确")
-	}
-	cfg.TrayConfig = e.preview().TrayConfig
-	cfg.ConfigRevision++
-	e.accept(cfg)
-	e.pending.Set(nil)
-	tt.Frame()
-	if metric := optionInfo(ui.RoleCheckBox, "settingsTrayTps"); metric.Disabled || !metric.Checked {
-		t.Fatal("恢复文字模式后指标未重新可用")
+		tt.Frame()
+		if e.pending.Peek() == nil || !e.preview().TrayConfig.ShowOnlyIcon || e.preview().TrayConfig.Style != model.TrayTitleStyleLabeled || e.saved.Peek().TrayConfig.ShowOnlyIcon {
+			t.Fatal("显示风格没有生成独立的待保存修改")
+		}
+		cfg.TrayConfig = e.preview().TrayConfig
+		cfg.ConfigRevision++
+		e.accept(cfg)
+		e.pending.Set(nil)
+		tt.Advance(time.Second)
+		if current := optionInfo(ui.RoleRadio, "settingsTrayOnlyIcon"); !current.Checked || current.ID != before.ID {
+			t.Fatal("保存回读重建或重置了显示风格")
+		}
+		if metric := optionInfo(ui.RoleCheckBox, "settingsTrayTps"); !metric.Disabled || !metric.Checked {
+			t.Fatal("仅显示图标应禁用指标且保留其原值")
+		}
+		if err := tt.Click(e.T("settingsTrayStyleCompact")); err != nil {
+			t.Fatal(err)
+		}
+		if next := e.preview().TrayConfig; next.ShowOnlyIcon || next.Style != model.TrayTitleStyleCompact || !next.ShowTPS {
+			t.Fatal("切回文字模式后指标或风格不正确")
+		}
+		cfg.TrayConfig = e.preview().TrayConfig
+		cfg.ConfigRevision++
+		e.accept(cfg)
+		e.pending.Set(nil)
+		tt.Frame()
+		if metric := optionInfo(ui.RoleCheckBox, "settingsTrayTps"); metric.Disabled || !metric.Checked {
+			t.Fatal("恢复文字模式后指标未重新可用")
+		}
+	} else {
+		if tt.HasText(e.T("settingsTrayActiveSessions")) {
+			t.Fatal("非 macOS 常规偏好页不应渲染状态栏指标卡片")
+		}
+		for _, item := range e.entries() {
+			if item.id == "tray" {
+				t.Fatal("非 macOS 设置目录不应包含状态栏显示条目")
+			}
+		}
 	}
 	tt.SetReduceMotion(true)
 	e.typeName.Set("Worker")

@@ -292,6 +292,9 @@ type traySnapshot struct {
 }
 
 func (e *editor) loadTray() {
+	if runtime.GOOS != "darwin" {
+		return
+	}
 	svc, private := e.Svc, e.Private
 	if svc == nil {
 		return

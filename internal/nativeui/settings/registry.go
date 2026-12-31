@@ -2,6 +2,7 @@ package settings
 
 import (
 	"cmp"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -50,7 +51,7 @@ func (e *editor) entries() []settingEntry {
 	return out
 }
 
-func (e *editor) workspaceEntries(c *model.AppConfig) []settingEntry {
+func (e *editor) trayEntry(c *model.AppConfig) settingEntry {
 	trayCfg := model.NormalizeTrayTitleConfig(c.TrayConfig)
 	traySummary := e.T("settingsTrayStyleCompact")
 	if trayCfg.ShowOnlyIcon {
@@ -60,6 +61,18 @@ func (e *editor) workspaceEntries(c *model.AppConfig) []settingEntry {
 	}
 	trayMod := trayCfg.ShowOnlyIcon || trayCfg.Style != model.TrayTitleStyleCompact || !trayCfg.ShowActiveSessions ||
 		trayCfg.ShowAvgDuration || trayCfg.ShowTPS || trayCfg.ShowLatestModel
+	return settingEntry{
+		id: "tray", domain: "workspace", key: "workspace.tray", tab: generalTab,
+		title: e.T("settingsTrayCardTitle"), desc: e.T("settingsTrayPreviewDesc"),
+		defaultText: e.T("settingsTrayStyleCompact"), current: traySummary, modified: trayMod, overview: true,
+		reset: func() {
+			def := model.TrayTitleConfig{ShowActiveSessions: true, Style: model.TrayTitleStyleCompact}
+			e.submit(field(c, func(x *model.AppConfig) *model.TrayTitleConfig { return &x.TrayConfig }, def))
+		},
+	}
+}
+
+func (e *editor) workspaceEntries(c *model.AppConfig) []settingEntry {
 	sec := c.SessionAutoRefreshSeconds
 	if sec < 0 {
 		sec = 60
@@ -74,22 +87,18 @@ func (e *editor) workspaceEntries(c *model.AppConfig) []settingEntry {
 		}
 		return e.T("settingsSessionAutoRefreshOff")
 	}
-	return []settingEntry{
+	entries := []settingEntry{
 		{
 			id: "lightweight", domain: "workspace", key: "workspace.lightweight_mode", tab: generalTab,
 			title: e.T("settingsLightweightModeTitle"), desc: e.T("settingsLightweightModeDesc"),
 			defaultText: onOff(false), current: onOff(c.LightweightMode), modified: c.LightweightMode, overview: true,
 			reset: func() { e.submit(field(c, func(x *model.AppConfig) *bool { return &x.LightweightMode }, false)) },
 		},
-		{
-			id: "tray", domain: "workspace", key: "workspace.tray", tab: generalTab,
-			title: e.T("settingsTrayCardTitle"), desc: e.T("settingsTrayPreviewDesc"),
-			defaultText: e.T("settingsTrayStyleCompact"), current: traySummary, modified: trayMod, overview: true,
-			reset: func() {
-				def := model.TrayTitleConfig{ShowActiveSessions: true, Style: model.TrayTitleStyleCompact}
-				e.submit(field(c, func(x *model.AppConfig) *model.TrayTitleConfig { return &x.TrayConfig }, def))
-			},
-		},
+	}
+	if runtime.GOOS == "darwin" {
+		entries = append(entries, e.trayEntry(c))
+	}
+	return append(entries, []settingEntry{
 		{
 			id: "windowShortcut", domain: "workspace", key: "workspace.global_show_window_shortcut", tab: generalTab,
 			title: e.T("settingsGlobalShortcutWindowTitle"), desc: e.T("settingsGlobalShortcutWindowDesc"),
@@ -144,7 +153,7 @@ func (e *editor) workspaceEntries(c *model.AppConfig) []settingEntry {
 				e.submit(field(c, func(x *model.AppConfig) *bool { return &x.DesktopNotificationsEnabled }, true))
 			},
 		},
-	}
+	}...)
 }
 
 func (e *editor) aiEntries(c *model.AppConfig) []settingEntry {
