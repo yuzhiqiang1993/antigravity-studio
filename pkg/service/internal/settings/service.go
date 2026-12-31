@@ -3,7 +3,6 @@ package settings
 import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/catalog"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/cdp"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/quota"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/assistance"
@@ -28,7 +27,7 @@ type Service struct {
 	Relay                   *relay.Coordinator
 	Desktop                 func() desktop.Bridge
 	Assistance              func() *assistance.Service
-	Emit                    func(model.AppConfig)
+	NotifyConfigChanged     func()
 	OnLanguageChanged       func()
 	OnCommunityShareChanged func(bool)
 	PruneUsage              func()

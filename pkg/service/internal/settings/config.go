@@ -73,8 +73,8 @@ func (s *Service) UpdateWithAccounts(mutator func(*model.AppConfig, []model.Acco
 	if predictionChanged && s.Assistance != nil {
 		s.Assistance().Guard.CancelPredictions()
 	}
-	if s.Emit != nil {
-		s.Emit(committed)
+	if s.NotifyConfigChanged != nil {
+		s.NotifyConfigChanged()
 	}
 	s.Prices.CommitMu.Unlock()
 	if prevThemeMode != "" && prevThemeMode != nextThemeMode {

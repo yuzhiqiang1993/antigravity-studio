@@ -24,7 +24,7 @@ func (s *StudioService) buildSettingsService() *settings.Service {
 		},
 	}
 	if s.eventBus != nil {
-		cfg.Emit = s.eventBus.EmitConfigChanged
+		cfg.NotifyConfigChanged = s.eventBus.NotifyConfigChanged
 		cfg.OnLanguageChanged = func() {
 			s.themeManager().SyncInstalledHostThemeLabels()
 			s.eventBus.EmitThemesUpdated()

@@ -31,7 +31,7 @@ func (s *StudioService) buildUpstreamService() *catalogmgr.Service {
 	upstream := &catalogmgr.Service{
 		Resolver: s.catalogResolver(),
 		Paths:    s.paths, Tasks: &s.lifecycle, Clients: s.clientRegistry, Probe: s.catalogProbe, Identities: s.identities, Prices: &s.pricing,
-		Automatic: s.automaticTasks, GatewayPort: s.gatewayPort, Notify: s.notifyDesktop, GetConfig: s.GetConfig,
+		Automatic: s.automaticTasks, GatewayPort: s.gatewayPort, Notify: s.notifyDesktop,
 		PrimeHost:    func() { s.hostEnv().CatalogHost() },
 		ProbeContext: func() network.OutboundProbe { return s.netOps().OutboundProbe() },
 		CanNotify:    func() bool { return canSendBackgroundDesktopNotice(s) },

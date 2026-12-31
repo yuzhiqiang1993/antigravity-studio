@@ -105,7 +105,7 @@ func (s *Service) PersistRuntimeIDs(officialIDs map[string]bool) error {
 		return err
 	}
 	if s.Events != nil {
-		s.Events.EmitConfigChanged(s.GetConfig())
+		s.Events.NotifyConfigChanged()
 	}
 	return nil
 }

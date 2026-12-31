@@ -187,8 +187,13 @@ func (eb *EventBus) EmitUpdateDownloadProgress(state model.UpdateDownloadState) 
 	eb.changed("update_download_progress")
 }
 
-// EmitConfigChanged 通知界面重读最新配置。
-func (eb *EventBus) EmitConfigChanged(cfg model.AppConfig) {
+// EmitConfigChanged 保留既有调用签名，配置内容不随通知传递。
+func (eb *EventBus) EmitConfigChanged(_ model.AppConfig) {
+	eb.NotifyConfigChanged()
+}
+
+// NotifyConfigChanged 通知界面重读最新配置。
+func (eb *EventBus) NotifyConfigChanged() {
 	eb.changed("config_updated")
 	eb.notifyTrayListeners()
 }

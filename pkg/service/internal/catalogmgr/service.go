@@ -36,7 +36,7 @@ type Events interface {
 	EmitCatalogSync(count int, projectID, host string)
 	EmitCatalogSource(count int, source string)
 	EmitUpstreamHealthChanged(model.UpstreamHealthStatus)
-	EmitConfigChanged(model.AppConfig)
+	NotifyConfigChanged()
 }
 
 type Service struct {
@@ -55,7 +55,6 @@ type Service struct {
 	QueueQuota   func(ids []string, since time.Time)
 	GatewayPort  func() int
 	PushHUD      func()
-	GetConfig    func() model.AppConfig
 	UpdateConfig func(func(*model.AppConfig) error) error
 	CanNotify    func() bool
 	Notify       func(string)

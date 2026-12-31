@@ -191,7 +191,7 @@ func (c *capturer) setThemeMode(mode string) error {
 	}); err != nil {
 		return err
 	}
-	c.env.bus.EmitConfigChanged(c.env.svc.GetConfig())
+	c.env.bus.NotifyConfigChanged()
 	c.settle(240 * time.Millisecond)
 	return nil
 }
