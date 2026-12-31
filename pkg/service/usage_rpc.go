@@ -118,3 +118,10 @@ func (s *StudioService) ClearLogs() error {
 func (s *StudioService) GetActivityDbSizeBytes() int64 {
 	return s.usageReports().GetActivityDbSizeBytes()
 }
+
+type QuotaPace = reports.QuotaPace
+
+// WindowPace 与额度报表共用窗口长度、样本资格和重置边界。
+func WindowPace(q *model.ModelQuotaInfo, fetchedAt, now int64, live *model.QuotaWindowLiveSnapshot) (QuotaPace, bool) {
+	return reports.WindowPace(q, fetchedAt, now, live)
+}
