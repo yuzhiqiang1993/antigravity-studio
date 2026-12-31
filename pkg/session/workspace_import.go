@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -142,7 +143,8 @@ func parseCodeWorkspaceFolders(wsFile string) ([]model.WorkspaceImportFolder, []
 	if err != nil {
 		return nil, nil, fmt.Errorf("读取文件失败: %w", err)
 	}
-	cleaned := stripJSONC(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}))
+	cleaned := bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
+	jsonwire.MaskJSONC(cleaned)
 	var doc rawCodeWorkspace
 	if err := json.Unmarshal(cleaned, &doc); err != nil {
 		return nil, nil, fmt.Errorf("解析工作区 JSON 失败: %w", err)
@@ -393,78 +395,4 @@ func pathCompareKey(p string) string {
 		return strings.ToLower(cleaned)
 	}
 	return cleaned
-}
-
-// stripJSONC 去除 JSONC 中的单行/多行注释及对象/数组尾逗号，保留字符串内部字符不变。
-func stripJSONC(raw []byte) []byte {
-	out := make([]byte, len(raw))
-	copy(out, raw)
-	inStr := false
-	for i := 0; i < len(out); i++ {
-		if inStr {
-			if out[i] == '\\' && i+1 < len(out) {
-				i++
-			} else if out[i] == '"' {
-				inStr = false
-			}
-			continue
-		}
-		if out[i] == '"' {
-			inStr = true
-			continue
-		}
-		if out[i] == '/' && i+1 < len(out) {
-			if out[i+1] == '/' {
-				for i < len(out) && out[i] != '\n' {
-					if out[i] != '\r' {
-						out[i] = ' '
-					}
-					i++
-				}
-				continue
-			}
-			if out[i+1] == '*' {
-				out[i], out[i+1] = ' ', ' '
-				i += 2
-				for i < len(out) {
-					if out[i] == '*' && i+1 < len(out) && out[i+1] == '/' {
-						out[i], out[i+1] = ' ', ' '
-						i++
-						break
-					}
-					if out[i] != '\n' && out[i] != '\r' {
-						out[i] = ' '
-					}
-					i++
-				}
-				continue
-			}
-		}
-	}
-
-	inStr = false
-	for i := 0; i < len(out); i++ {
-		if inStr {
-			if out[i] == '\\' && i+1 < len(out) {
-				i++
-			} else if out[i] == '"' {
-				inStr = false
-			}
-			continue
-		}
-		if out[i] == '"' {
-			inStr = true
-			continue
-		}
-		if out[i] == ',' {
-			j := i + 1
-			for j < len(out) && (out[j] == ' ' || out[j] == '\t' || out[j] == '\r' || out[j] == '\n') {
-				j++
-			}
-			if j < len(out) && (out[j] == '}' || out[j] == ']') {
-				out[i] = ' '
-			}
-		}
-	}
-	return out
 }

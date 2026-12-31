@@ -82,7 +82,7 @@ var allowedImports = map[string][]string{
 	"pkg/host":            {"pkg/jsonwire", "pkg/limitio", "pkg/host/ownership", "pkg/host/statedb", "pkg/model", "pkg/network", "pkg/session", "pkg/store"},
 	"pkg/host/account":    {"pkg/jsonwire", "pkg/auth", "pkg/host", "pkg/host/ownership", "pkg/host/statedb", "pkg/model", "pkg/network", "pkg/store"},
 	"pkg/host/cdp":        {"internal/cdpws", "pkg/host", "pkg/model"},
-	"pkg/host/ownership":  {"pkg/model", "pkg/store"},
+	"pkg/host/ownership":  {"pkg/jsonwire", "pkg/model", "pkg/store"},
 	"pkg/host/sessionrpc": {"pkg/sqliteutil", "pkg/limitio", "pkg/host", "pkg/host/statedb", "pkg/model", "pkg/session", "pkg/store"},
 	"pkg/host/statedb":    {"pkg/sqliteutil", "pkg/limitio", "pkg/model", "pkg/session"},
 
