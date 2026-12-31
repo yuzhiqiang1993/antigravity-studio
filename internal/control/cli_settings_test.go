@@ -10,9 +10,7 @@ import (
 )
 
 func TestSettingsHelpIsLocalAndComplete(t *testing.T) {
-	fs := newSettingsFlags()
-	bindGeneralSettingsFlags(fs, &settingsRequest{})
-	bindDesktopPrefFlags(fs)
+	fs, _ := newSettingsFlags()
 	if !strings.Contains(rootHelpText, "settings --help") {
 		t.Error("根帮助缺少设置入口")
 	}

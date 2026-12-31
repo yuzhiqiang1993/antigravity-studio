@@ -2,6 +2,10 @@ package control
 
 import (
 	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
@@ -13,8 +17,86 @@ type settingsFlags struct {
 	assign map[string]func()
 }
 
-func newSettingsFlags() *settingsFlags {
-	return &settingsFlags{FlagSet: newQuietFlagSet("settings"), assign: make(map[string]func())}
+func printSettingsHelp(w io.Writer, fs *flag.FlagSet) {
+	fmt.Fprintln(w, "studioctl settings get          查看当前设置")
+	fmt.Fprintln(w, "studioctl settings [参数]       仅更新指定项，布尔值用 --参数=true 或 --参数=false")
+	fs.VisitAll(func(f *flag.Flag) {
+		value, usage := flag.UnquoteUsage(f)
+		name := "--" + f.Name
+		if value != "" {
+			name += " " + value
+		}
+		fmt.Fprintf(w, "  %-38s %s\n", name, usage)
+	})
+}
+
+func (c *cliContext) cmdSettings(args []string) int {
+	if len(args) == 0 || (len(args) == 1 && args[0] == "get") {
+		return c.callAndEmit(http.MethodGet, pathSettings, nil)
+	}
+	fs, request := newSettingsFlags()
+	if len(args) == 1 && args[0] == "help" {
+		args = []string{"--help"}
+	}
+	if err := fs.Parse(args); err == flag.ErrHelp {
+		printSettingsHelp(c.stdout, fs.FlagSet)
+		return 0
+	} else if err != nil {
+		return c.emitFlagError(err)
+	}
+	req, err := request()
+	if err != nil {
+		return c.emitArgError(err.Error())
+	}
+	return postAndEmit(c, pathSettings, req)
+}
+
+func newSettingsFlags() (*settingsFlags, func() (settingsRequest, error)) {
+	fs := &settingsFlags{FlagSet: newQuietFlagSet("settings"), assign: make(map[string]func())}
+	var req settingsRequest
+	var role, host, hostPath *string
+	var subagent subagentPolicyRequest
+	var guardian guardianPolicyRequest
+	fs.optionalString(&role, "role", "仅调整一条角色或类型规则")
+	fs.BoolVar(&subagent.Remove, "remove-rule", false, "删除指定角色规则")
+	fs.optionalString(&req.Language, "language", "界面语言（"+strings.Join(model.StudioLanguages(), "、")+"）")
+	fs.optionalString(&req.TitleModel, "title-model", "AI 起名模型；空字符串恢复默认")
+	fs.optionalString(&req.HUDOptimizeModel, "hud-model", "提示词优化模型")
+	fs.optionalString(&subagent.Mode, "subagent-mode", "official_default | inherit | custom")
+	fs.optionalString(&subagent.ModelID, "subagent-model", "子代理自定义模型")
+	fs.optionalString(&guardian.Mode, "guardian-mode", "official_default | inherit | custom")
+	fs.optionalString(&guardian.ModelID, "guardian-model", "工具审查自定义模型")
+	fs.optionalString(&host, "host", "要设置安装路径的宿主")
+	fs.optionalString(&hostPath, "host-path", "宿主安装路径")
+	clearHost := fs.Bool("clear-host-path", false, "清除宿主自定义路径")
+	fs.optionalString(&req.CatalogHost, "catalog-host", "官方目录宿主")
+	fs.optionalString(&req.CatalogAccount, "catalog-account", "官方目录账号")
+	fs.BoolVar(&req.ClearCatalogAccount, "clear-catalog-account", false, "官方目录跟随宿主当前账号")
+	applyGeneral := bindGeneralSettingsFlags(fs, &req)
+	applyDesktop := bindDesktopPrefFlags(fs)
+	return fs, func() (settingsRequest, error) {
+		fs.Visit(func(f *flag.Flag) {
+			if set := fs.assign[f.Name]; set != nil {
+				set()
+			}
+		})
+		if fs.NArg() != 0 || subagent.Remove && role == nil || role != nil && strings.TrimSpace(*role) == "" {
+			return settingsRequest{}, fmt.Errorf("请核对设置参数，指定角色时使用 --role research 或 --role type:名称")
+		}
+		if role != nil || subagent.Mode != nil || subagent.ModelID != nil {
+			subagent.Role = model.StringOrEmpty(role)
+			req.Subagent = &subagent
+		}
+		if guardian.Mode != nil || guardian.ModelID != nil {
+			req.Guardian = &guardian
+		}
+		applyGeneral(model.StringOrEmpty(host))
+		if hostPath != nil || *clearHost || (host != nil && req.HostLaunchArgs == nil && req.HostLaunchExclusions == nil) {
+			req.HostPath = &hostPathRequest{Host: model.StringOrEmpty(host), Path: model.StringOrEmpty(hostPath), Clear: *clearHost}
+		}
+		applyDesktop(&req)
+		return req, nil
+	}
 }
 
 func (fs *settingsFlags) optionalBool(dst **bool, name, usage string) {

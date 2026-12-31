@@ -5,11 +5,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"strings"
-
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func (c *cliContext) cmdAccountProxy(args []string) int {
@@ -226,104 +223,6 @@ func (c *cliContext) cmdProxy(args []string) int {
 	default:
 		return c.emitArgError(fmt.Sprintf("未知 proxy 子命令 %q", args[0]))
 	}
-}
-
-func printSettingsHelp(w io.Writer, fs *flag.FlagSet) {
-	fmt.Fprintln(w, "studioctl settings get          查看当前设置")
-	fmt.Fprintln(w, "studioctl settings [参数]       仅更新指定项，布尔值用 --参数=true 或 --参数=false")
-	fs.VisitAll(func(f *flag.Flag) {
-		value, usage := flag.UnquoteUsage(f)
-		name := "--" + f.Name
-		if value != "" {
-			name += " " + value
-		}
-		fmt.Fprintf(w, "  %-38s %s\n", name, usage)
-	})
-}
-
-func (c *cliContext) cmdSettings(args []string) int {
-	if len(args) == 0 || (len(args) == 1 && args[0] == "get") {
-		return c.callAndEmit(http.MethodGet, pathSettings, nil)
-	}
-	fs := newSettingsFlags()
-	role := fs.String("role", "", "仅调整一条角色或类型规则")
-	remove := fs.Bool("remove-rule", false, "删除指定角色规则")
-	lang := fs.String("language", "", "界面语言（"+strings.Join(model.StudioLanguages(), "、")+"）")
-	title := fs.String("title-model", "", "AI 起名模型；空字符串恢复默认")
-	hud := fs.String("hud-model", "", "提示词优化模型")
-	subagent := fs.String("subagent-mode", "", "official_default | inherit | custom")
-	subagentModel := fs.String("subagent-model", "", "子代理自定义模型")
-	guardian := fs.String("guardian-mode", "", "official_default | inherit | custom")
-	guardianModel := fs.String("guardian-model", "", "工具审查自定义模型")
-	host := fs.String("host", "", "要设置安装路径的宿主")
-	hostPath := fs.String("host-path", "", "宿主安装路径")
-	clearHost := fs.Bool("clear-host-path", false, "清除宿主自定义路径")
-	catalogHost := fs.String("catalog-host", "", "官方目录宿主")
-	catalogAccount := fs.String("catalog-account", "", "官方目录账号")
-	clearCatalog := fs.Bool("clear-catalog-account", false, "官方目录跟随宿主当前账号")
-	var req settingsRequest
-	applyGeneral := bindGeneralSettingsFlags(fs, &req)
-	applyDesktop := bindDesktopPrefFlags(fs)
-	seen := map[string]bool{}
-	if len(args) == 1 && args[0] == "help" {
-		args = []string{"--help"}
-	}
-	if err := fs.Parse(args); err == flag.ErrHelp {
-		printSettingsHelp(c.stdout, fs.FlagSet)
-		return 0
-	} else if err != nil {
-		return c.emitFlagError(err)
-	}
-	fs.Visit(func(f *flag.Flag) {
-		if set := fs.assign[f.Name]; set != nil {
-			set()
-		} else {
-			seen[f.Name] = true
-		}
-	})
-	if fs.NArg() != 0 || (*remove && *role == "") || (seen["role"] && strings.TrimSpace(*role) == "") {
-		return c.emitArgError("请核对设置参数，指定角色时使用 --role research 或 --role type:名称")
-	}
-	req.ClearCatalogAccount = *clearCatalog
-	applyGeneral(*host)
-	if seen["language"] {
-		req.Language = lang
-	}
-	if seen["title-model"] {
-		req.TitleModel = title
-	}
-	if seen["hud-model"] {
-		req.HUDOptimizeModel = hud
-	}
-	if seen["role"] || seen["subagent-mode"] || seen["subagent-model"] {
-		req.Subagent = &subagentPolicyRequest{Role: *role, Remove: *remove}
-		if seen["subagent-mode"] {
-			req.Subagent.Mode = subagent
-		}
-		if seen["subagent-model"] {
-			req.Subagent.ModelID = subagentModel
-		}
-	}
-	if seen["guardian-mode"] || seen["guardian-model"] {
-		req.Guardian = &guardianPolicyRequest{}
-		if seen["guardian-mode"] {
-			req.Guardian.Mode = guardian
-		}
-		if seen["guardian-model"] {
-			req.Guardian.ModelID = guardianModel
-		}
-	}
-	if seen["host-path"] || *clearHost || (seen["host"] && req.HostLaunchArgs == nil && req.HostLaunchExclusions == nil) {
-		req.HostPath = &hostPathRequest{Host: *host, Path: *hostPath, Clear: *clearHost}
-	}
-	if seen["catalog-host"] {
-		req.CatalogHost = catalogHost
-	}
-	if seen["catalog-account"] {
-		req.CatalogAccount = catalogAccount
-	}
-	applyDesktop(&req)
-	return postAndEmit(c, pathSettings, req)
 }
 
 func (c *cliContext) cmdModels(args []string) int {
