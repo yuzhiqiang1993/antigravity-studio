@@ -152,8 +152,9 @@ func (e *editor) pricingPath() {
 		}
 	}
 	e.BindSpotlight(e.advRow("dollar-sign", e.T("settingsDataPricingTitle"), e.T("settingsDataPricingDesc"), func() {
-		ui.TextInput(e.path).OnSubmit(apply).Placeholder(e.T("settingsDataPricingSelected", "file", "")).
+		ui.TextInput(e.path).OnSubmit(apply).Placeholder(e.T("settingsDataPricingSelected", "file", "pricing.json")).
 			Label(e.T("settingsDataPricingTitle")).Style(fieldStyle, s.Width(260), s.Font("monospace"), s.PaddingX(10), s.Background(softTint)).Disabled(e.locked)
+		button("folder-open", e.T("commonBrowse"), outline, e.pickPricingFile).Style(s.Height(30)).Disabled(func() bool { return e.locked() || e.Busy("settings.pricing.pick") })
 		button("", e.T("commonSave"), filled, apply).Style(s.Height(30), s.Disabled(s.Opacity(.4))).Disabled(func() bool { return e.locked() || !e.pathDirty() })
 		button("", e.T("commonReset"), outline, func() { e.savePath("") }).Style(s.Height(30)).Disabled(e.locked).Hidden(func() bool { return e.pathBase.Get() == "" && !e.pathDirty() })
 	}), "pricingPath", 10, false)
@@ -186,6 +187,23 @@ func (e *editor) savePath(path string) {
 		return
 	}
 	e.submit(d)
+}
+
+func (e *editor) pickPricingFile() {
+	svc := e.Svc
+	if svc == nil || e.locked() {
+		return
+	}
+	var picked string
+	e.Do("settings.pricing.pick", func() error {
+		var err error
+		picked, err = svc.PickCustomPricingFile(e.T("settingsDataPricingTitle"))
+		return err
+	}, func() {
+		if strings.TrimSpace(picked) != "" {
+			e.path.Set(strings.TrimSpace(picked))
+		}
+	})
 }
 
 func (e *editor) loadSize() {

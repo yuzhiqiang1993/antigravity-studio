@@ -69,7 +69,7 @@ func money(amount float64, symbol string, lower bool) string {
 		symbol = "≥" + symbol
 	}
 	digits := i18n.NumberOptions{MinFractionDigits: 2, MaxFractionDigits: 2}
-	if symbol == "$" && amount > 0 && amount < .01 {
+	if strings.HasSuffix(symbol, "$") && amount > 0 && amount < .01 {
 		digits = i18n.NumberOptions{MaxFractionDigits: 4}
 	}
 	return symbol + i18n.FormatNumber("en-US", amount, digits)

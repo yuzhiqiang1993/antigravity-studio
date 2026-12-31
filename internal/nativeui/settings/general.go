@@ -51,7 +51,9 @@ func (e *editor) general() {
 	e.domainHeader("settingsGeneral", "settingsDesktopBehaviorTitle")
 	e.sectionHeader(e.T("settingsCoreLayerTitle"), "", nil)
 	e.lightweightTile()
-	e.trayTile()
+	if runtime.GOOS == "darwin" {
+		e.trayTile()
+	}
 	e.shortcutsTile()
 	e.generalMoreSection()
 }

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
@@ -346,9 +347,13 @@ func (c *Controller) applySnapshot(snap traySnapshot) {
 		c.lastDark = dark
 	}
 
-	// 2. macOS 状态栏微指标
+	// 2. macOS 状态栏微指标与悬停提示（只读取一次隐私态，避免单次刷新重复回调）
+	private := c.isPrivate()
+	maskText := func(text string) string {
+		return (&kit.Page{Private: private}).Mask(text)
+	}
 	if runtime.GOOS == "darwin" {
-		title := formatDarwinTrayTitle(snap)
+		title := maskText(formatDarwinTrayTitle(snap))
 		if !c.titleInitialized || title != c.lastDarwinTitle {
 			c.tray.SetTitle(title)
 			c.titleInitialized = true
@@ -357,7 +362,7 @@ func (c *Controller) applySnapshot(snap traySnapshot) {
 	}
 
 	// 3. 悬停提示
-	snap.ToolTip = c.trayTooltip(snap.ToolTip)
+	snap.ToolTip = maskText(snap.ToolTip)
 	if snap.ToolTip != c.lastToolTip {
 		c.tray.SetToolTip(snap.ToolTip)
 		c.lastToolTip = snap.ToolTip

@@ -39,6 +39,10 @@ func (s *Service) PickWorkspaceImportDirectory(title string) (string, error) {
 	return s.pick(title, "选择工作区目录", nil)
 }
 
+func (s *Service) PickCustomPricingFile(title string) (string, error) {
+	return s.pick(title, "选择自定义费率 JSON 文件", []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}})
+}
+
 func (s *Service) PickWorkspaceImportFile(title string) (string, error) {
 	return s.pick(title, "选择 .code-workspace 工作区文件", []mygo.FileFilter{{Name: "VS Code Workspace", Extensions: []string{"code-workspace"}}})
 }

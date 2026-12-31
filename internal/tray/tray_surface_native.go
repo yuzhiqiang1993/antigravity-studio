@@ -24,11 +24,13 @@ func (c *Controller) startSurface() {
 	if c.deps.StudioService != nil {
 		c.restoreTab(c.deps.StudioService.GetAppInfo().DataDir)
 	}
-	c.unsubPrivacy = c.deps.EventBus.SubscribeDesktop(service.DesktopEvents{Changed: func(event string) {
-		if event == "privacy_changed" {
-			c.RequestRefresh()
-		}
-	}})
+	if c.deps.EventBus != nil {
+		c.unsubPrivacy = c.deps.EventBus.SubscribeDesktop(service.DesktopEvents{Changed: func(event string) {
+			if event == "privacy_changed" {
+				c.RequestRefresh()
+			}
+		}})
+	}
 }
 
 func (c *Controller) stopSurface() {

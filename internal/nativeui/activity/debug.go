@@ -31,7 +31,40 @@ func pretty(raw string) string {
 }
 
 func codeBlock(raw string) {
-	ui.Text(raw).Style(s.Width(s.Fill), s.BreakAll(true), s.Font("monospace"), s.FontSize(11), s.Padding(10), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(func() s.Color { return kit.Colors().Lowest })).Selectable()
+	const chunkSize = 8192
+	if len(raw) <= chunkSize {
+		ui.Text(raw).Style(s.Width(s.Fill), s.BreakAll(true), s.Font("monospace"), s.FontSize(11), s.Padding(10), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(func() s.Color { return kit.Colors().Lowest })).Selectable()
+		return
+	}
+	chunks := splitCodeChunks(raw, chunkSize)
+	ui.Column().Style(s.Width(s.Fill), s.Padding(10), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(func() s.Color { return kit.Colors().Lowest })).Children(func() {
+		for _, part := range chunks {
+			ui.Text(part).Style(s.Width(s.Fill), s.BreakAll(true), s.Font("monospace"), s.FontSize(11)).Selectable()
+		}
+	})
+}
+
+func splitCodeChunks(raw string, maxBytes int) []string {
+	var out []string
+	for len(raw) > maxBytes {
+		cut := maxBytes
+		if nl := strings.LastIndexByte(raw[:cut], '\n'); nl > maxBytes/2 {
+			cut = nl + 1
+		} else {
+			for cut > 0 && !utf8.RuneStart(raw[cut]) {
+				cut--
+			}
+		}
+		if cut == 0 {
+			cut = len(raw)
+		}
+		out = append(out, raw[:cut])
+		raw = raw[cut:]
+	}
+	if raw != "" {
+		out = append(out, raw)
+	}
+	return out
 }
 
 type debugData struct {
@@ -102,17 +135,48 @@ func (a *screen) payloadView(d *debugData) {
 
 func (a *screen) payloadPart(title, raw string) {
 	const preview = 24000
+	const inlinePrettyMaxBytes = 64000
 	showAll, mode := ui.NewSignal(false), ui.NewSignal(0)
+	trimmed := strings.TrimSpace(raw)
+	looksJSON := strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[")
+	canPretty := looksJSON && (len(raw) > inlinePrettyMaxBytes || json.Valid([]byte(raw)))
+	asyncPretty := ui.NewSignal("")
+	formatting := ui.NewSignal(false)
 	formatted := ui.NewMemo(func() string {
-		if mode.Get() == 0 && (len(raw) <= 64000 || showAll.Get()) {
+		if mode.Get() != 0 || !canPretty {
+			return raw
+		}
+		if len(raw) <= inlinePrettyMaxBytes {
 			return pretty(raw)
 		}
+		if !showAll.Get() {
+			return raw
+		}
+		if v := asyncPretty.Get(); v != "" {
+			return v
+		}
 		return raw
+	})
+	ui.Effect(func() {
+		if !canPretty || mode.Get() != 0 || !showAll.Get() || len(raw) <= inlinePrettyMaxBytes || asyncPretty.Peek() != "" || formatting.Peek() {
+			return
+		}
+		formatting.Set(true)
+		var out string
+		a.Load("activity.pretty."+title, func() error {
+			out = pretty(raw)
+			return nil
+		}, func(error) {
+			formatting.Set(false)
+			if out != "" {
+				asyncPretty.Set(out)
+			}
+		})
 	})
 	kit.Toolbar(func() {
 		kit.Heading(title)
 		kit.Spacer()
-		if json.Valid([]byte(raw)) {
+		if canPretty {
 			kit.Segmented(mode, a.T("activityPayloadPretty"), a.T("activityPayloadRaw")).Label(title)
 		}
 		a.copyButton("activityPayloadCopySection", title, formatted.Peek)

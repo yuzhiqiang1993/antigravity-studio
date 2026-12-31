@@ -78,7 +78,7 @@ func (e *editor) trimButton(load func()) {
 			stats = svc.TriggerGC()
 			return nil
 		}, func() {
-			if e.tab.Peek() == aboutTab && !ui.Current().WindowHidden().Get() {
+			if e.tab.Peek() == aboutTab && !ui.Current().WindowHidden().Peek() {
 				load()
 			}
 			if stats.FreedAllocBytes > 0 {

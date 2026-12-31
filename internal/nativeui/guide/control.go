@@ -53,8 +53,10 @@ func (g *guide) connection(info model.LocalControlInfo) {
 			smallAction(reset).Disabled(func() bool { return !info.Running || g.busy() }).OnClick(func() {
 				g.request(change{rotate: true}, reset, "CLI / MCP · Token → "+g.T("trayDispatchCredentialExpired"))
 			})
-			// 以回读为准，取消确认或启停失败不留下乐观开关状态。
-			kit.Switch(ui.NewSignal(info.Enabled), "CLI / MCP").Disabled(g.busy).OnClick(func() {
+			// 以回读为准，取消确认或启停失败不留下乐观开关状态；使用 OnChange 同步支持鼠标与键盘 Space。
+			sw := ui.NewSignal(info.Enabled)
+			kit.Switch(sw, "CLI / MCP").Disabled(g.busy).OnChange(func() {
+				sw.Set(info.Enabled)
 				label, state := "composerHudInjectHostBtn", "hostStatusRunning"
 				if info.Enabled {
 					label, state = "composerHudStopHostBtn", "hostStatusStopped"

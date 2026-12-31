@@ -249,16 +249,20 @@ func (v *panel) row(i item, on bool) {
 	toggle := func() {
 		// 与已保存状态保持一致，失败时也不留下错误的勾选。
 		checked.Set(on)
+		if v.Svc == nil {
+			return
+		}
 		key := "settingsHostFlag"
 		if i.restart {
 			key += "Restart"
 		}
 		if on {
 			key += "DisabledNotice"
-		} else {
-			key += "EnabledNotice"
+			v.save([]item{i}, false, v.T(key, "name", title))
+			return
 		}
-		v.save([]item{i}, !on, v.T(key, "name", title))
+		key += "EnabledNotice"
+		v.enableItems([]item{i}, v.T(key, "name", title))
 	}
 	kit.CheckCard(checked, title).Tooltip(v.T("settingsHostFlagsFlagTooltipPrefix") + strings.Join(i.flags, ", ")).
 		Disabled(v.saving).OnChange(toggle).Children(func() {

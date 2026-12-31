@@ -312,6 +312,10 @@ func (a *desktopApp) onAppReady() {
 			}
 			a.isWindowVisible.Store(true)
 		} else {
+			a.isWindowVisible.Store(false)
+			if !a.isLightweight.Load() {
+				service.ApplyGCProfile(true)
+			}
 			go a.trimServiceAndOSMemory()
 		}
 		return

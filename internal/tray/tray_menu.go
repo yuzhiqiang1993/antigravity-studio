@@ -92,7 +92,7 @@ func (v *trayView) relayCard() {
 					for _, strategy := range trayStrategies[i : i+2] {
 						label := model.SelectionStrategyLabel(strategy.key, v.Lang)
 						selected := func() bool { return enabled() && v.data.Get().relay.Strategy == strategy.key }
-						ui.ButtonBase().Label(label).Checked(selected).Tooltip(v.T(strategy.description)).Disabled(busy).
+						ui.ButtonBase().Label(label).Checked(selected).Tooltip(v.T(strategy.description)).Disabled(func() bool { return !available() || busy() }).
 							Style(trayAction, s.Grow(1), s.MinWidth(0), s.MinHeight(30.5), s.Padding(6, 8), s.BorderWidth(1), s.FontSize(11), s.BorderColor(trayBorder.Alpha(.45)),
 								s.Background(traySurfaceColor), s.Dynamic(func() s.Attr {
 									return s.Checked(s.Background(trayPrimary().Alpha(.15)), s.TextColor(kit.TitleColor()), s.FontWeight(s.Semibold), s.BorderColor(trayPrimary().Alpha(.42)))

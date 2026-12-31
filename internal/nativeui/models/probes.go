@@ -416,9 +416,19 @@ func (v *screen) batch(set *probeSet) {
 }
 
 func (v *screen) retry(set *probeSet, failed []model.ProviderModelBinding) {
-	remaining, recovered := len(failed), 0
+	if len(failed) == 0 {
+		return
+	}
+	const maxConcurrentRetries = 4
+	remaining, recovered, nextIdx := len(failed), 0, 0
 	set.retryTotal, set.retried = len(failed), 0
-	for _, b := range failed {
+	var launchNext func()
+	launchNext = func() {
+		if nextIdx >= len(failed) {
+			return
+		}
+		b := failed[nextIdx]
+		nextIdx++
 		v.testBinding(set, b, ping, func() {
 			if set.rows[b.BindingID][ping].Peek().result.Status == "success" {
 				recovered++
@@ -428,7 +438,12 @@ func (v *screen) retry(set *probeSet, failed []model.ProviderModelBinding) {
 			if remaining == 0 {
 				set.retryTotal, set.retried = 0, 0
 				v.Toast(v.T("modelsRetrySummary", "passed", strconv.Itoa(recovered), "failed", strconv.Itoa(len(failed)-recovered)))
+				return
 			}
+			launchNext()
 		})
+	}
+	for range min(maxConcurrentRetries, len(failed)) {
+		launchNext()
 	}
 }

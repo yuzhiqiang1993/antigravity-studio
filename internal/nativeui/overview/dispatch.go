@@ -301,7 +301,7 @@ func (d *dashboard) detailContent(r record) {
 	}
 	d.field("activityColModel", d.display(r.model))
 	d.field("activityRequestModelId", d.display(r.requested))
-	d.field("activityByokCalls", d.display(r.upstream))
+	d.field("modelsRouteSent", d.display(r.upstream))
 	d.field("activityResponseModelId", d.display(r.response))
 	if r.official {
 		if r.hostAccount != "" {

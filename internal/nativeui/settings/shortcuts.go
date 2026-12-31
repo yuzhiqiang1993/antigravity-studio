@@ -22,6 +22,7 @@ var appBuiltinShortcuts = map[ui.KeyShortcut]bool{
 	{Mods: ui.Cmd, Key: ui.Key8}:     true,
 	{Mods: ui.Cmd, Key: ui.Key9}:     true,
 	{Mods: ui.Cmd, Key: ui.Key0}:     true,
+	{Mods: ui.Cmd, Key: ui.KeyComma}: true,
 	{Mods: ui.Cmd, Key: ui.KeyB}:     true,
 	{Mods: ui.Cmd, Key: ui.KeyR}:     true,
 	{Mods: ui.Cmd, Key: ui.KeyMinus}: true,
@@ -177,6 +178,13 @@ func (e *editor) shortcutRow(
 	disabled := func() bool {
 		return e.locked() || (isTray && !e.trayShortcutAvailable())
 	}
+	recordingLocal := false
+	ui.OnCleanup(func() {
+		if recordingLocal {
+			recordingLocal = false
+			e.setShortcutRecording(false)
+		}
+	})
 	return ui.Column().Style(s.Width(s.Fill), s.Padding(13, 16), s.Gap(8), s.MarginBottom(-1),
 		s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.50))).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.GapX(16), s.GapY(10), s.Wrap(true)).Children(func() {
@@ -195,7 +203,13 @@ func (e *editor) shortcutRow(
 					Validate(func(k ui.KeyShortcut) error {
 						return e.validateGlobalShortcut(k, other)
 					}).
-					OnRecording(e.setShortcutRecording)
+					OnRecording(func(on bool) {
+						if on == recordingLocal {
+							return
+						}
+						recordingLocal = on
+						e.setShortcutRecording(on)
+					})
 				rec.Style(s.Width(186), s.MinWidth(160)).Disabled(disabled).OnChange(func() {
 					next := recorded.Peek().Accelerator()
 					c := e.preview()

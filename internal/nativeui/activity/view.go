@@ -127,7 +127,7 @@ func (a *screen) readPreferences() {
 		cfg := svc.GetConfig()
 		days := cfg.ActivityRetentionDays
 		if days < 1 || days > 30 {
-			days = 30
+			days = 7
 		}
 		prefs = preferences{auto: cfg.ActivityAutoScroll, debug: cfg.DeveloperMode, transient: !cfg.ActivityPersistenceEnabled, retention: days, port: cfg.EffectiveGoProxyPort()}
 		return nil

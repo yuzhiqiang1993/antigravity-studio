@@ -35,15 +35,20 @@ func (a *desktopApp) saveWindowBounds(win *mygo.Window) {
 		return
 	}
 	b := win.Bounds()
-	if err := a.configStore.Update(func(cfg *model.AppConfig) error {
+	if b.Width <= 0 || b.Height <= 0 {
+		return
+	}
+	cur := a.configStore.Get().WindowState
+	if cur.Width == b.Width && cur.Height == b.Height {
+		return
+	}
+	_ = a.configStore.Update(func(cfg *model.AppConfig) error {
 		cfg.WindowState.Width = b.Width
 		cfg.WindowState.Height = b.Height
 		cfg.WindowState.X = &b.X
 		cfg.WindowState.Y = &b.Y
 		return nil
-	}); err == nil {
-		a.eventBus.EmitConfigChanged(a.configStore.Get())
-	}
+	})
 }
 
 func (a *desktopApp) ensureMainWindow() *mygo.Window {

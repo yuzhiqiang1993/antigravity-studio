@@ -95,6 +95,11 @@ func (s *StudioService) RevealInFileManager(targetPath string) error {
 	return s.desktop().RevealInFileManager(targetPath)
 }
 
+// PickCustomPricingFile 弹出系统文件选择器选取自定义费率 JSON 文件。
+func (s *StudioService) PickCustomPricingFile(title string) (string, error) {
+	return s.desktop().PickCustomPricingFile(title)
+}
+
 // GetStudioAnnouncements 获取当前面向本版本与平台生效的系统公告（离线或无公告时返回空列表）。
 func (s *StudioService) GetStudioAnnouncements() []model.StudioAnnouncement {
 	return s.themeManager().GetStudioAnnouncements()

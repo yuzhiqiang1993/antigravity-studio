@@ -241,7 +241,12 @@ var headerStyle = s.Of(kit.ToolbarStyle, s.NoShrink(true), s.BorderWidth(0, 0, 1
 }))
 
 func (e *workbench) view() {
-	ui.Shortcut(ui.Cmd, ui.KeyZ, e.undo)
+	c := ui.Current()
+	ui.Shortcut(ui.Cmd, ui.KeyZ, func() {
+		if !c.FocusTakesText() {
+			e.undo()
+		}
+	})
 	ui.Shortcut(ui.Cmd, ui.KeyS, func() {
 		if !e.busy() && e.doc.Peek().dirty {
 			e.save(false)

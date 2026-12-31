@@ -152,6 +152,7 @@ func buildTraySnapshot(in traySnapshotInput) traySnapshot {
 		}
 	}
 
+	poolCount := countEligiblePoolMembers(in.Accounts, relayCfg)
 	tooltip := formatTrayToolTip(
 		lang,
 		in.ProxyRunning,
@@ -161,7 +162,7 @@ func buildTraySnapshot(in traySnapshotInput) traySnapshot {
 		strategyLabel,
 		primaryEmail,
 		rateLimitedBlocked,
-		len(in.Accounts),
+		poolCount,
 		in.Metrics,
 	)
 
@@ -420,6 +421,24 @@ func hasSchedulableCandidateForFamily(
 		}
 	}
 	return false
+}
+
+func countEligiblePoolMembers(accounts []model.AccountInfo, relayCfg model.AccountPoolRelayConfig) int {
+	excluded := make(map[string]struct{}, len(relayCfg.ExcludedAccountIDs))
+	for _, id := range relayCfg.ExcludedAccountIDs {
+		excluded[id] = struct{}{}
+	}
+	count := 0
+	for _, acc := range accounts {
+		if acc.Disabled {
+			continue
+		}
+		if _, skip := excluded[acc.ID]; skip {
+			continue
+		}
+		count++
+	}
+	return count
 }
 
 func suspendedReasonDisplayName(reason, lang string) string {

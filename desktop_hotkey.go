@@ -254,7 +254,14 @@ func (m *globalShortcutManager) reconcileOnMain(force bool) {
 			continue
 		}
 		slots[i].registered = nextReg[i]
-		slots[i].status = nextStatus[i]
+		// 若 Linux Portal 在 RegisterWith 期间已同步或先到回调 OnKeys（填入 BoundKeys 或 PortalDenied），
+		// 不得用初始无 BoundKeys 的 Active 状态覆盖掉真实结果。
+		existing := slots[i].status
+		portalUpdated := existing.ID == p.id && existing.Configured == nextStatus[i].Configured &&
+			(existing.BoundKeys != "" || existing.Reason == model.GlobalShortcutReasonPortalDenied)
+		if !(portalUpdated && nextStatus[i].State == model.GlobalShortcutStateActive) {
+			slots[i].status = nextStatus[i]
+		}
 	}
 	onChange := m.onChange
 	m.mu.Unlock()
@@ -416,10 +423,16 @@ func (a *desktopApp) newHotkeyManager() *globalShortcutManager {
 
 // toggleMainWindow 在后台/失焦/最小化/轻量态时拉起主窗口，已在前台聚焦时自动收起。
 func (a *desktopApp) toggleMainWindow() {
-	win := a.mainWindowPtr.Load()
-	if win != nil && !win.IsDestroyed() && a.isWindowVisible.Load() && win.IsVisible() && !win.IsMinimized() && win.IsFocused() {
-		if !a.trayCreated.Load() {
+	var shouldHide bool
+	a.runOnMain(func() {
+		win := a.mainWindowPtr.Load()
+		shouldHide = win != nil && !win.IsDestroyed() && a.isWindowVisible.Load() && win.IsVisible() && !win.IsMinimized() && win.IsFocused()
+		if shouldHide && !a.trayCreated.Load() {
 			win.Minimize()
+		}
+	})
+	if shouldHide {
+		if !a.trayCreated.Load() {
 			return
 		}
 		if a.configStore.Get().LightweightMode {

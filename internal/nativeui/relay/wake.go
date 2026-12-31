@@ -245,14 +245,32 @@ func (w *waking) stats() string {
 	return w.T("accountsWakeSelectedStats", "count", strconv.Itoa(len(w.chosen.Get()))) + "  ·  " + w.T("accountsWakeConcurrencyStats", "count", strconv.Itoa(w.concurrencyValue()))
 }
 
-// 秒表与窗口倒计时都使用窗口时钟，关闭对应弹窗或切换步骤即取消。
+// 秒表与窗口倒计时都使用窗口时钟，窗口隐藏期间暂停、恢复时补刷，关闭弹窗或切换步骤即取消。
 func viewClock(interval time.Duration) *ui.Signal[time.Time] {
 	ctx := ui.Current()
 	now := ui.NewSignal(ctx.Now())
-	var tick, cancel func()
-	tick = func() { now.Set(ctx.Now()); cancel = ctx.After(interval, tick) }
-	cancel = ctx.After(interval, tick)
-	ui.OnCleanup(func() { cancel() })
+	ui.Watch(ctx.WindowHidden().Get, func(hidden, _ bool) {
+		if hidden {
+			return
+		}
+		now.Set(ctx.Now())
+		var tick, cancel func()
+		stopped := false
+		tick = func() {
+			if stopped {
+				return
+			}
+			now.Set(ctx.Now())
+			cancel = ctx.After(interval, tick)
+		}
+		cancel = ctx.After(interval, tick)
+		ui.OnCleanup(func() {
+			stopped = true
+			if cancel != nil {
+				cancel()
+			}
+		})
+	})
 	return now
 }
 

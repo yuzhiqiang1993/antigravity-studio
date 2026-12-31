@@ -156,8 +156,13 @@ func (b *vaultView) mount() {
 				if masked {
 					key, icon = "privacyModeOn", "eye-off"
 				}
-				kit.IconButton(icon, b.T(key), func() { b.mask.Set(!b.mask.Peek()) }).
-					Style(s.When(masked, s.TextColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(.12))))
+				kit.IconButton(icon, b.T(key), func() {
+					if b.Private {
+						b.Navigate("privacy")
+						return
+					}
+					b.mask.Set(!b.mask.Peek())
+				}).Style(s.When(masked, s.TextColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(.12))))
 			})
 			kit.DialogQuietButton(b.T("vaultAccess"), "shield-check", b.accessDialog).Style(s.FontSize(12)).Disabled(b.busy)
 			ui.Show(b.protected.Get, func() { kit.DialogQuietButton(b.T("vaultLock"), "lock", b.lock).Style(s.FontSize(12)) })

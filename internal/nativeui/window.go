@@ -309,11 +309,31 @@ func (w *window) shortcuts() {
 			}
 		})
 	}
-	ui.Shortcut(ui.Cmd, ui.KeyB, w.toggleSidebar)
-	ui.Shortcut(ui.Cmd, ui.KeyR, w.refresh)
-	ui.Shortcut(ui.Cmd, ui.Key0, func() { c.SetZoom(1) })
-	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() { c.SetZoom(max(.75, c.Zoom()-.1)) })
-	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { c.SetZoom(min(2, c.Zoom()+.1)) })
+	ui.Shortcut(ui.Cmd, ui.KeyB, func() {
+		if w.modal.Peek() == nil {
+			w.toggleSidebar()
+		}
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyR, func() {
+		if w.modal.Peek() == nil {
+			w.refresh()
+		}
+	})
+	ui.Shortcut(ui.Cmd, ui.Key0, func() {
+		if !c.FocusTakesText() {
+			c.SetZoom(1)
+		}
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() {
+		if !c.FocusTakesText() {
+			c.SetZoom(max(.75, c.Zoom()-.1))
+		}
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() {
+		if !c.FocusTakesText() {
+			c.SetZoom(min(2, c.Zoom()+.1))
+		}
+	})
 }
 
 func (w *window) togglePrivacy() {

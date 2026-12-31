@@ -238,12 +238,20 @@ func (e *editor) networkEntries(c *model.AppConfig) []settingEntry {
 			title: e.T("settingsOutboundCardTitle"), desc: e.T("settingsOutboundFallbackDescription"),
 			defaultText: e.T("settingsOutboundAuto"), current: modeLabel,
 			modified: mode != model.OutboundProxyModeAuto, overview: true,
+			reset: func() {
+				e.submit(field(e.preview(), func(cfg *model.AppConfig) *model.OutboundProxyConfig { return &cfg.OutboundProxy }, model.OutboundProxyConfig{
+					Mode: model.OutboundProxyModeAuto, Protocol: model.OutboundProxyProtocolHTTP, FallbackToDirect: true,
+				}))
+			},
 		},
 		{
 			id: "hostForward", domain: "network", key: "network.host_launch_proxy_env", tab: networkTab,
 			title: e.T("settingsHostLaunchProxyEnvTitle"), desc: e.T("settingsHostLaunchProxyEnvDesc"),
 			defaultText: e.T("hostReadyLabel"), current: fwdVal,
 			modified: !forward, overview: true,
+			reset: func() {
+				e.submit(field(e.preview(), func(cfg *model.AppConfig) **bool { return &cfg.HostLaunchProxyEnvEnabled }, new(true)))
+			},
 		},
 		{
 			id: "port", domain: "network", key: "network.gateway_port", tab: networkTab,
