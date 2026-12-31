@@ -429,6 +429,21 @@ type SaveThemePackDraftRequest struct {
 	ActiveThemeID       string                 `json:"active_theme_id,omitempty"`
 }
 
+// ValidGitHubHandle 校验社区作者标识。去除 @ 和解析链接由各入口处理。
+func ValidGitHubHandle(raw string) bool {
+	if len(raw) == 0 || len(raw) > 39 {
+		return false
+	}
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || (c == '-' && i > 0 && i < len(raw)-1)
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
 // CommunityThemeContributor 描述公开社区主题仓库的创作者排行榜条目。
 type CommunityThemeContributor struct {
 	Rank          int      `json:"rank"`

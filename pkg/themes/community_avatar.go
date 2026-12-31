@@ -10,6 +10,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 const (
@@ -23,7 +25,7 @@ const (
 // NormalizeGitHubHandle 校验并归一化 GitHub 用户名（小写），非法输入返回空字符串。
 func NormalizeGitHubHandle(raw string) string {
 	h := strings.TrimPrefix(strings.TrimSpace(raw), "@")
-	if !isValidGitHubHandle(h) {
+	if !model.ValidGitHubHandle(h) {
 		return ""
 	}
 	return strings.ToLower(h)

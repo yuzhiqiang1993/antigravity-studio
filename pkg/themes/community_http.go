@@ -250,7 +250,7 @@ func withDefaultTimeout(ctx context.Context, timeout time.Duration) (context.Con
 
 func extractGitHubHandle(rawURL, explicit string) string {
 	cleaned := strings.TrimPrefix(strings.TrimSpace(explicit), "@")
-	if isValidGitHubHandle(cleaned) {
+	if model.ValidGitHubHandle(cleaned) {
 		return cleaned
 	}
 	u, err := url.Parse(strings.TrimSpace(rawURL))
@@ -258,24 +258,10 @@ func extractGitHubHandle(rawURL, explicit string) string {
 		return ""
 	}
 	seg := strings.Split(strings.Trim(u.Path, "/"), "/")[0]
-	if isValidGitHubHandle(seg) {
+	if model.ValidGitHubHandle(seg) {
 		return seg
 	}
 	return ""
-}
-
-func isValidGitHubHandle(raw string) bool {
-	if len(raw) == 0 || len(raw) > 39 {
-		return false
-	}
-	for i := 0; i < len(raw); i++ {
-		c := raw[i]
-		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || (c == '-' && i > 0 && i < len(raw)-1)
-		if !ok {
-			return false
-		}
-	}
-	return true
 }
 
 func resolveAuthorFields(author rawCommunityAuthor) (name, link, github, avatar string) {

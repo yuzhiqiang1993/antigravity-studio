@@ -10,26 +10,13 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 const maxCachedAvatars = 128
 
-func validGitHubHandle(raw string) bool {
-	if len(raw) == 0 || len(raw) > 39 {
-		return false
-	}
-	for i := 0; i < len(raw); i++ {
-		c := raw[i]
-		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || (c == '-' && i > 0 && i < len(raw)-1)
-		if !ok {
-			return false
-		}
-	}
-	return true
-}
-
 func authorGitHubHandle(handle, authorURL, avatarURL string) string {
-	if clean := strings.TrimPrefix(strings.TrimSpace(handle), "@"); validGitHubHandle(clean) {
+	if clean := strings.TrimPrefix(strings.TrimSpace(handle), "@"); model.ValidGitHubHandle(clean) {
 		return strings.ToLower(clean)
 	}
 	for _, raw := range []string{authorURL, avatarURL} {
@@ -45,7 +32,7 @@ func authorGitHubHandle(handle, authorURL, avatarURL string) string {
 		if host == "avatars.githubusercontent.com" && strings.EqualFold(seg, "u") {
 			continue
 		}
-		if validGitHubHandle(seg) {
+		if model.ValidGitHubHandle(seg) {
 			return strings.ToLower(seg)
 		}
 	}
