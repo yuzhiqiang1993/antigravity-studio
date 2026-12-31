@@ -4,7 +4,7 @@
 
 # Antigravity Studio
 
-**Local desktop gateway and companion for Google Antigravity — App, IDE, CLI, and VS Code.**
+**Local BYOK Gateway & Composer HUD for Google Antigravity — App, IDE, CLI, and VS Code.**
 
 Plug external or local models into native Antigravity without losing context · Live Composer HUD, themes & pixel sprites · Local Account Vault & optional multi-account switching · 100% local, zero relay server.
 
