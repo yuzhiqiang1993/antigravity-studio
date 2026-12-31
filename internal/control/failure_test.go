@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -126,7 +127,7 @@ func TestFailureProjectionAndErrors(t *testing.T) {
 	check := func(query string, status int, code string) {
 		t.Helper()
 		w := httptest.NewRecorder()
-		s.handleFailure(w, httptest.NewRequest(http.MethodGet, pathFailure+query, nil))
+		s.handleFailure(w, httptest.NewRequest(http.MethodGet, wire.PathFailure+query, nil))
 		var env Envelope
 		if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil || w.Code != status || env.ErrorCode != code || env.OK != (status == 200) {
 			t.Fatalf("响应不符 %d %s, %v", w.Code, w.Body, err)

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -547,7 +548,7 @@ func TestControlStatusAndDoctorRedactionUnification(t *testing.T) {
 	t.Cleanup(func() { srv.Stop() })
 
 	client := NewClient(WithStatePath(paths.ControlStateFile()), WithAutoStart(false))
-	statusEnv, code, err := client.Do(t.Context(), http.MethodGet, pathStatus, nil)
+	statusEnv, code, err := client.Do(t.Context(), http.MethodGet, wire.PathStatus, nil)
 	if err != nil || code != http.StatusOK || !statusEnv.OK {
 		t.Fatalf("GET /v1/status failed: code=%d err=%v env=%+v", code, err, statusEnv)
 	}
@@ -558,7 +559,7 @@ func TestControlStatusAndDoctorRedactionUnification(t *testing.T) {
 		}
 	}
 
-	doctorEnv, code, err := client.Do(t.Context(), http.MethodGet, pathDoctor, nil)
+	doctorEnv, code, err := client.Do(t.Context(), http.MethodGet, wire.PathDoctor, nil)
 	if err != nil || code != http.StatusOK || !doctorEnv.OK {
 		t.Fatalf("GET /v1/doctor failed: code=%d err=%v env=%+v", code, err, doctorEnv)
 	}

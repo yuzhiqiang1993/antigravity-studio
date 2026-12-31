@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 )
 
 type mcpToolSpec struct {
@@ -222,60 +224,60 @@ func mcpSetupToolDefinitions() []mcpToolSpec {
 }
 
 var mcpDirectPostRoutes = map[string]string{
-	"studio_host_clear_local_key":        pathHostsClearLocalKey,
-	"studio_account_check":               pathAccountCheck,
-	"studio_session_handoff":             pathSessionHandoff,
-	"studio_maintenance":                 pathMaintenance,
-	"studio_session_set":                 pathSessionSet,
-	"studio_account_submit_oauth_code":   pathAccountsLoginSubmit,
-	"studio_account_pool_configure":      pathAccountsPool,
-	"studio_host_connect":                pathHostsConnect,
-	"studio_host_disconnect":             pathHostsDisconnect,
-	"studio_host_control":                pathHostsControl,
-	"studio_experiments_set":             pathExperiments,
-	"studio_byok_fetch":                  pathBYOKFetch,
-	"studio_byok_test":                   pathBYOKTest,
-	"studio_byok_toggle":                 pathBYOKToggle,
-	"studio_byok_remove":                 pathBYOKRemove,
-	"studio_account_delete":              pathAccountsDelete,
-	"studio_account_switch":              pathAccountsSwitch,
-	"studio_account_meta":                pathAccountsMeta,
-	"studio_quota_refresh":               pathAccountsQuotaRefresh,
-	"studio_settings":                    pathSettings,
-	"studio_models_official":             pathModelsOfficial,
-	"studio_models_compression":          pathModelsCompression,
-	"studio_models_sync":                 pathModelsSync,
-	"studio_hud_tune":                    pathHUDTune,
-	"studio_issue_draft":                 pathIssuesDraft,
-	"studio_theme_community_install":     pathThemesCommunityInstall,
-	"studio_theme_activate_host":         pathThemesActivate,
-	"studio_theme_apply":                 pathThemesApply,
-	"studio_theme_save":                  pathThemesSave,
-	"studio_theme_validate":              pathThemesValidate,
-	"studio_theme_install":               pathThemesInstall,
-	"studio_theme_pack":                  pathThemesPack,
-	"studio_theme_export_app":            pathThemesExportApp,
-	"studio_theme_uninstall":             pathThemesUninstall,
-	"studio_browser_profile_create":      pathBrowserProfileCreate,
-	"studio_browser_profile_update":      pathBrowserProfileUpdate,
-	"studio_browser_bind":                pathBrowserBind,
-	"studio_browser_default_set":         pathBrowserDefault,
-	"studio_browser_open":                pathBrowserOpen,
-	"studio_browser_close":               pathBrowserProfileClose,
-	"studio_browser_profile_clear_cache": pathBrowserProfileClearCache,
-	"studio_browser_profile_delete":      pathBrowserProfileDelete,
-	"studio_browser_custom_add":          pathBrowserCustomAdd,
-	"studio_browser_custom_remove":       pathBrowserCustomRemove,
-	"studio_browser_root_set":            pathBrowserRoot,
-	"studio_browser_launch_urls_set":     pathBrowserLaunchURLs,
+	"studio_host_clear_local_key":        wire.PathHostsClearLocalKey,
+	"studio_account_check":               wire.PathAccountCheck,
+	"studio_session_handoff":             wire.PathSessionHandoff,
+	"studio_maintenance":                 wire.PathMaintenance,
+	"studio_session_set":                 wire.PathSessionSet,
+	"studio_account_submit_oauth_code":   wire.PathAccountsLoginSubmit,
+	"studio_account_pool_configure":      wire.PathAccountsPool,
+	"studio_host_connect":                wire.PathHostsConnect,
+	"studio_host_disconnect":             wire.PathHostsDisconnect,
+	"studio_host_control":                wire.PathHostsControl,
+	"studio_experiments_set":             wire.PathExperiments,
+	"studio_byok_fetch":                  wire.PathBYOKFetch,
+	"studio_byok_test":                   wire.PathBYOKTest,
+	"studio_byok_toggle":                 wire.PathBYOKToggle,
+	"studio_byok_remove":                 wire.PathBYOKRemove,
+	"studio_account_delete":              wire.PathAccountsDelete,
+	"studio_account_switch":              wire.PathAccountsSwitch,
+	"studio_account_meta":                wire.PathAccountsMeta,
+	"studio_quota_refresh":               wire.PathAccountsQuotaRefresh,
+	"studio_settings":                    wire.PathSettings,
+	"studio_models_official":             wire.PathModelsOfficial,
+	"studio_models_compression":          wire.PathModelsCompression,
+	"studio_models_sync":                 wire.PathModelsSync,
+	"studio_hud_tune":                    wire.PathHUDTune,
+	"studio_issue_draft":                 wire.PathIssuesDraft,
+	"studio_theme_community_install":     wire.PathThemesCommunityInstall,
+	"studio_theme_activate_host":         wire.PathThemesActivate,
+	"studio_theme_apply":                 wire.PathThemesApply,
+	"studio_theme_save":                  wire.PathThemesSave,
+	"studio_theme_validate":              wire.PathThemesValidate,
+	"studio_theme_install":               wire.PathThemesInstall,
+	"studio_theme_pack":                  wire.PathThemesPack,
+	"studio_theme_export_app":            wire.PathThemesExportApp,
+	"studio_theme_uninstall":             wire.PathThemesUninstall,
+	"studio_browser_profile_create":      wire.PathBrowserProfileCreate,
+	"studio_browser_profile_update":      wire.PathBrowserProfileUpdate,
+	"studio_browser_bind":                wire.PathBrowserBind,
+	"studio_browser_default_set":         wire.PathBrowserDefault,
+	"studio_browser_open":                wire.PathBrowserOpen,
+	"studio_browser_close":               wire.PathBrowserProfileClose,
+	"studio_browser_profile_clear_cache": wire.PathBrowserProfileClearCache,
+	"studio_browser_profile_delete":      wire.PathBrowserProfileDelete,
+	"studio_browser_custom_add":          wire.PathBrowserCustomAdd,
+	"studio_browser_custom_remove":       wire.PathBrowserCustomRemove,
+	"studio_browser_root_set":            wire.PathBrowserRoot,
+	"studio_browser_launch_urls_set":     wire.PathBrowserLaunchURLs,
 }
 
 var mcpDirectGetRoutes = map[string]string{
-	"studio_status":               pathStatus,
-	"studio_account_login_status": pathAccountsLoginStatus,
-	"studio_byok_presets":         pathBYOKPresets,
-	"studio_theme_list":           pathThemes,
-	"studio_browser_list":         pathBrowser,
+	"studio_status":               wire.PathStatus,
+	"studio_account_login_status": wire.PathAccountsLoginStatus,
+	"studio_byok_presets":         wire.PathBYOKPresets,
+	"studio_theme_list":           wire.PathThemes,
+	"studio_browser_list":         wire.PathBrowser,
 }
 
 func executeMCPTool(ctx context.Context, client *Client, name string, args map[string]json.RawMessage) (Envelope, bool) {
@@ -300,14 +302,14 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 		}
 		return do(http.MethodGet, path, nil)
 	case "studio_doctor":
-		path := pathDoctor
+		path := wire.PathDoctor
 		var h string
 		if json.Unmarshal(args["host"], &h) == nil && strings.TrimSpace(h) != "" {
 			path += "?host=" + url.QueryEscape(strings.TrimSpace(h))
 		}
 		return do(http.MethodGet, path, nil)
 	case "studio_theme_community_list":
-		endpoint := pathThemesCommunity
+		endpoint := wire.PathThemesCommunity
 		var force bool
 		if json.Unmarshal(args["force"], &force) == nil && force {
 			endpoint += "?force=1"
@@ -338,32 +340,32 @@ func executeMCPTool(ctx context.Context, client *Client, name string, args map[s
 		if err := resolveMCPSyncSecrets(args); err != nil {
 			return invalidMCPInput("请使用 MCP 进程中已设置的 STUDIO_SYNC_ 查看密码环境变量名"), true
 		}
-		return do(http.MethodPost, pathBrowserCandidates+action, args)
+		return do(http.MethodPost, wire.PathBrowserCandidates+action, args)
 	case "studio_byok_upsert":
 		args = maps.Clone(args)
 		if err := resolveMCPBYOKAPIKey(args); err != nil {
 			return invalidMCPInput(err.Error()), true
 		}
-		return do(http.MethodPost, pathBYOKUpsert, args)
+		return do(http.MethodPost, wire.PathBYOKUpsert, args)
 	case "studio_account_login":
-		return do(http.MethodPost, pathAccountsLogin, loginArguments(args))
+		return do(http.MethodPost, wire.PathAccountsLogin, loginArguments(args))
 	case "studio_account_login_cancel":
-		return do(http.MethodPost, pathAccountsLoginCancel, nil)
+		return do(http.MethodPost, wire.PathAccountsLoginCancel, nil)
 	case "studio_hud_configure":
 		var enabled *bool
 		if json.Unmarshal(args["enabled"], &enabled) != nil || enabled == nil {
 			return invalidMCPInput("请明确指定 enabled=true 或 false"), true
 		}
 		if *enabled {
-			return do(http.MethodPost, pathHUDEnable, args)
+			return do(http.MethodPost, wire.PathHUDEnable, args)
 		}
-		return do(http.MethodPost, pathHUDDisable, args)
+		return do(http.MethodPost, wire.PathHUDDisable, args)
 	case "studio_account_proxy_set", "studio_account_proxy_test", "studio_outbound_proxy_set", "studio_outbound_proxy_test":
 		args = maps.Clone(args)
 		if err := resolveMCPProxyPassword(args); err != nil {
 			return invalidMCPInput(err.Error()), true
 		}
-		path := map[string]string{"studio_account_proxy_set": pathAccountsProxy, "studio_account_proxy_test": pathAccountsProxyTest, "studio_outbound_proxy_set": pathNetworkProxy, "studio_outbound_proxy_test": pathNetworkProxyTest}[name]
+		path := map[string]string{"studio_account_proxy_set": wire.PathAccountsProxy, "studio_account_proxy_test": wire.PathAccountsProxyTest, "studio_outbound_proxy_set": wire.PathNetworkProxy, "studio_outbound_proxy_test": wire.PathNetworkProxyTest}[name]
 		return do(http.MethodPost, path, args)
 	default:
 		return executeMCPExtendedTool(ctx, client, name, args)

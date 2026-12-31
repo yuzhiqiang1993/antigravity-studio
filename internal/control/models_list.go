@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -47,7 +48,7 @@ func (c *cliContext) cmdModelsList(args []string) int {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || !validModelQuery(q) {
 		return c.emitArgError("用法：studioctl models list [--query NAME] --json")
 	}
-	path := pathModelsList
+	path := wire.PathModelsList
 	if len(q) != 0 {
 		path += "?" + q.Encode()
 	}

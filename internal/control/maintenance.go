@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"regexp"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -104,7 +105,7 @@ func (c *cliContext) cmdMaintenance(args []string) int {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || len(args) > 1 {
 		return c.emitArgError(usage)
 	}
-	return postAndEmit(c, pathMaintenance, req)
+	return postAndEmit(c, wire.PathMaintenance, req)
 }
 
 func (s *Server) handleMaintenance(w http.ResponseWriter, r *http.Request) {

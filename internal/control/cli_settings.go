@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -31,7 +32,7 @@ func printSettingsHelp(w io.Writer, fs *flag.FlagSet) {
 
 func (c *cliContext) cmdSettings(args []string) int {
 	if len(args) == 0 || (len(args) == 1 && args[0] == "get") {
-		return c.callAndEmit(http.MethodGet, pathSettings, nil)
+		return c.callAndEmit(http.MethodGet, wire.PathSettings, nil)
 	}
 	fs, request := newSettingsFlags()
 	if len(args) == 1 && args[0] == "help" {
@@ -47,7 +48,7 @@ func (c *cliContext) cmdSettings(args []string) int {
 	if err != nil {
 		return c.emitArgError(err.Error())
 	}
-	return postAndEmit(c, pathSettings, req)
+	return postAndEmit(c, wire.PathSettings, req)
 }
 
 func newSettingsFlags() (*settingsFlags, func() (settingsRequest, error)) {

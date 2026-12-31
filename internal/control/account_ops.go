@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -250,7 +251,7 @@ func (c *cliContext) cmdAccountAvailability(args []string) int {
 	if len(args) != 1 || isHelpToken(args[0]) {
 		return c.emitArgError("用法: studioctl account availability <id|email>")
 	}
-	return postAndEmit(c, pathAccountsAvailability, accountAvailabilityRequest{Target: strings.TrimSpace(args[0])})
+	return postAndEmit(c, wire.PathAccountsAvailability, accountAvailabilityRequest{Target: strings.TrimSpace(args[0])})
 }
 
 func (c *cliContext) cmdAccountClaimReset(args []string) int {
@@ -265,7 +266,7 @@ func (c *cliContext) cmdAccountClaimReset(args []string) int {
 	if target == "" || strings.TrimSpace(*resetID) == "" {
 		return c.emitArgError("用法: studioctl account claim-reset <id|email> --reset-id ID --confirm")
 	}
-	return postAndEmit(c, pathAccountsClaimReset, accountClaimResetRequest{
+	return postAndEmit(c, wire.PathAccountsClaimReset, accountClaimResetRequest{
 		Target: target, ResetID: strings.TrimSpace(*resetID), Confirm: *confirm,
 	})
 }
@@ -281,7 +282,7 @@ func (c *cliContext) cmdAccountRevoke(args []string) int {
 	if target == "" {
 		return c.emitArgError("用法: studioctl account revoke <id|email> --confirm")
 	}
-	return postAndEmit(c, pathAccountsRevoke, accountRevokeRequest{Target: target, Confirm: *confirm})
+	return postAndEmit(c, wire.PathAccountsRevoke, accountRevokeRequest{Target: target, Confirm: *confirm})
 }
 
 func (c *cliContext) cmdAccountWake(args []string) int {
@@ -297,7 +298,7 @@ func (c *cliContext) cmdAccountWake(args []string) int {
 	sub := strings.ToLower(strings.TrimSpace(args[0]))
 	switch sub {
 	case "status":
-		return c.callAndEmit(http.MethodGet, pathAccountsWake, nil)
+		return c.callAndEmit(http.MethodGet, wire.PathAccountsWake, nil)
 	case "quick":
 		target, flags := splitLeadingPositional(args[1:])
 		fs := newQuietFlagSet("account wake quick")
@@ -311,7 +312,7 @@ func (c *cliContext) cmdAccountWake(args []string) int {
 		if target == "" {
 			return c.emitArgError(usage)
 		}
-		return postAndEmit(c, pathAccountsWake, accountWakeRequest{
+		return postAndEmit(c, wire.PathAccountsWake, accountWakeRequest{
 			Action: "quick", Target: target, Targets: splitComma(*targets), Prompt: *prompt, Confirm: *confirm,
 		})
 	case "start":
@@ -327,7 +328,7 @@ func (c *cliContext) cmdAccountWake(args []string) int {
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
 			return c.emitArgError(usage)
 		}
-		return postAndEmit(c, pathAccountsWake, accountWakeRequest{
+		return postAndEmit(c, wire.PathAccountsWake, accountWakeRequest{
 			Action: "start", Accounts: accounts, Targets: splitComma(*targets), Prompt: *prompt,
 			Concurrency: *concurrency, GeminiModel: *geminiModel, ClaudeModel: *claudeModel, Confirm: *confirm,
 		})
@@ -336,7 +337,7 @@ func (c *cliContext) cmdAccountWake(args []string) int {
 		if len(args) > 1 {
 			target = strings.TrimSpace(args[1])
 		}
-		return postAndEmit(c, pathAccountsWake, accountWakeRequest{Action: "stop", Target: target})
+		return postAndEmit(c, wire.PathAccountsWake, accountWakeRequest{Action: "stop", Target: target})
 	default:
 		return c.emitArgError(usage)
 	}
@@ -355,7 +356,7 @@ func (c *cliContext) cmdAccountClaudeScreen(args []string) int {
 	sub := strings.ToLower(strings.TrimSpace(args[0]))
 	switch sub {
 	case "status":
-		return c.callAndEmit(http.MethodGet, pathAccountsClaudeScreen, nil)
+		return c.callAndEmit(http.MethodGet, wire.PathAccountsClaudeScreen, nil)
 	case "start":
 		fs := newQuietFlagSet("account claude-screen start")
 		var accounts multiStringFlag
@@ -367,19 +368,19 @@ func (c *cliContext) cmdAccountClaudeScreen(args []string) int {
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
 			return c.emitArgError(usage)
 		}
-		return postAndEmit(c, pathAccountsClaudeScreen, accountClaudeScreenRequest{
+		return postAndEmit(c, wire.PathAccountsClaudeScreen, accountClaudeScreenRequest{
 			Action: "start", Accounts: accounts, ModelIDs: splitComma(*models),
 			Rounds: *rounds, Concurrency: *concurrency, Confirm: *confirm,
 		})
 	case "stop":
-		return postAndEmit(c, pathAccountsClaudeScreen, accountClaudeScreenRequest{Action: "stop"})
+		return postAndEmit(c, wire.PathAccountsClaudeScreen, accountClaudeScreenRequest{Action: "stop"})
 	case "apply":
 		fs := newQuietFlagSet("account claude-screen apply")
 		confirm := fs.Bool("confirm", false, "")
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
 			return c.emitArgError(usage)
 		}
-		return postAndEmit(c, pathAccountsClaudeScreen, accountClaudeScreenRequest{Action: "apply", Confirm: *confirm})
+		return postAndEmit(c, wire.PathAccountsClaudeScreen, accountClaudeScreenRequest{Action: "apply", Confirm: *confirm})
 	default:
 		return c.emitArgError(usage)
 	}

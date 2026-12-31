@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -50,7 +51,7 @@ func (c *cliContext) cmdBrowserCandidates(args []string) int {
 			return c.emitArgError("请指定本机已设置的 STUDIO_SYNC_ 查看密码环境变量名")
 		}
 	}
-	return postAndEmit(c, pathBrowserCandidates+action, req)
+	return postAndEmit(c, wire.PathBrowserCandidates+action, req)
 }
 
 func (s *Server) handleBrowserCandidates(w http.ResponseWriter, r *http.Request) {

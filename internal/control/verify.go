@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -34,7 +35,7 @@ func (c *cliContext) cmdVerify(args []string) int {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || q.Get("host") == "" {
 		return c.emitArgError("用法: studioctl verify --host app|ide|vscode|cli [--model ID] [--since 毫秒]")
 	}
-	return c.callAndEmit(http.MethodGet, pathVerify+"?"+q.Encode(), nil)
+	return c.callAndEmit(http.MethodGet, wire.PathVerify+"?"+q.Encode(), nil)
 }
 
 func maskedLogin(email string) string {

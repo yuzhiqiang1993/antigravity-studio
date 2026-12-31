@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -132,12 +133,12 @@ func settingsSchema() mcpInputSchema {
 
 func assistanceURL(name string, args map[string]json.RawMessage) (string, error) {
 	path := map[string]string{
-		"studio_verify": pathVerify, "studio_session_projects": pathSessionProjects,
-		"studio_failure": pathFailure, "studio_models_list": pathModelsList,
-		"studio_settings_get": pathSettings, "studio_hud_status": pathHUD,
-		"studio_usage": pathUsage, "studio_sessions_list": pathSessions,
-		"studio_accounts_list": pathAccounts, "studio_hosts_list": pathHosts,
-		"studio_experiments_get": pathExperiments, "studio_byok_list": pathBYOKProviders,
+		"studio_verify": wire.PathVerify, "studio_session_projects": wire.PathSessionProjects,
+		"studio_failure": wire.PathFailure, "studio_models_list": wire.PathModelsList,
+		"studio_settings_get": wire.PathSettings, "studio_hud_status": wire.PathHUD,
+		"studio_usage": wire.PathUsage, "studio_sessions_list": wire.PathSessions,
+		"studio_accounts_list": wire.PathAccounts, "studio_hosts_list": wire.PathHosts,
+		"studio_experiments_get": wire.PathExperiments, "studio_byok_list": wire.PathBYOKProviders,
 	}[name]
 	values := url.Values{}
 	for k, v := range args {

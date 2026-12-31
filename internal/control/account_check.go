@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -59,7 +60,7 @@ func (c *cliContext) cmdAccountCheck(args []string) int {
 	if strings.TrimSpace(req.Target) == "" || target != "" && fs.NArg() != 0 {
 		return c.emitArgError("用法: studioctl account check <id|email> [--model ID]")
 	}
-	return postAndEmit(c, pathAccountCheck, req)
+	return postAndEmit(c, wire.PathAccountCheck, req)
 }
 
 func (s *Server) handleAccountCheck(w http.ResponseWriter, r *http.Request) {

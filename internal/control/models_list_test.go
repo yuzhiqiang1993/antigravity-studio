@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -149,7 +150,7 @@ func TestModelsListReadOnlyCLI(t *testing.T) {
 		t.Fatalf("MCP 查询未匹配到同一绑定 %+v", mcp)
 	}
 	for _, suffix := range []string{"?query=", "?query=a&query=b", "?name=a", "?query=%zz"} {
-		if env, status, _ := client.Do(t.Context(), http.MethodGet, pathModelsList+suffix, nil); status != http.StatusBadRequest || env.OK {
+		if env, status, _ := client.Do(t.Context(), http.MethodGet, wire.PathModelsList+suffix, nil); status != http.StatusBadRequest || env.OK {
 			t.Errorf("无效筛选不应返回模型列表 %q", suffix)
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -101,7 +102,7 @@ func (c *cliContext) cmdVault(args []string) int {
 		if *env != "" && (!strings.HasPrefix(*env, "STUDIO_SYNC_") || fillCLISyncEnvSecrets("", *env, nil, &req.PasswordBookMaster) != nil) {
 			return c.emitArgError("请指定本机已设置的 STUDIO_SYNC_ 查看密码环境变量名")
 		}
-		return postAndEmit(c, pathVaultTrackingList, req)
+		return postAndEmit(c, wire.PathVaultTrackingList, req)
 	case "set":
 		return c.cmdVaultSet(args[1:], usage)
 	default:
@@ -162,7 +163,7 @@ func (c *cliContext) cmdVaultSet(args []string, usage string) int {
 	if *env != "" && (!strings.HasPrefix(*env, "STUDIO_SYNC_") || fillCLISyncEnvSecrets("", *env, nil, &req.PasswordBookMaster) != nil) {
 		return c.emitArgError("请指定本机已设置的 STUDIO_SYNC_ 查看密码环境变量名")
 	}
-	return postAndEmit(c, pathVaultTrackingUpdate, req)
+	return postAndEmit(c, wire.PathVaultTrackingUpdate, req)
 }
 
 func parseCoolingStart(raw string) (int64, error) {

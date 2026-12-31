@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 )
 
 func (c *cliContext) cmdSync(args []string) int {
@@ -31,9 +33,9 @@ func (c *cliContext) cmdSync(args []string) int {
 	}
 	switch strings.ToLower(strings.TrimSpace(args[0])) {
 	case "status":
-		return c.callAndEmit(http.MethodGet, pathSync, nil)
+		return c.callAndEmit(http.MethodGet, wire.PathSync, nil)
 	case "preview":
-		return postAndEmit(c, pathMaintenance, maintenanceRequest{PreviewSync: true})
+		return postAndEmit(c, wire.PathMaintenance, maintenanceRequest{PreviewSync: true})
 	case "scope":
 		return c.cmdSyncScope(args[1:], usage)
 	case "target":
@@ -57,7 +59,7 @@ func (c *cliContext) cmdSync(args []string) int {
 		if err := fillCLISyncEnvSecrets("", *bookPassEnv, nil, &bookMaster); err != nil {
 			return c.emitArgError(err.Error())
 		}
-		return postAndEmit(c, pathSyncExecute, syncExecuteControlRequest{
+		return postAndEmit(c, wire.PathSyncExecute, syncExecuteControlRequest{
 			BYOKConflictResolution: *byokRes, BrowserConflictResolution: *browserRes,
 			PasswordBookMaster: bookMaster, Confirm: *confirm,
 		})
@@ -100,7 +102,7 @@ func (c *cliContext) cmdSyncScope(args []string, usage string) int {
 			req.IncludePasswordSecrets = pbSecrets
 		}
 	})
-	return postAndEmit(c, pathSyncScope, req)
+	return postAndEmit(c, wire.PathSyncScope, req)
 }
 
 func (c *cliContext) cmdSyncTarget(args []string, usage string) int {
@@ -152,7 +154,7 @@ func (c *cliContext) cmdSyncTarget(args []string, usage string) int {
 		}
 		req.Passphrase = val
 	}
-	return postAndEmit(c, pathSyncTarget, req)
+	return postAndEmit(c, wire.PathSyncTarget, req)
 }
 
 func (c *cliContext) cmdSyncExport(args []string, usage string) int {
@@ -200,7 +202,7 @@ func (c *cliContext) cmdSyncExport(args []string, usage string) int {
 	if err := fillCLISyncEnvSecrets(*passEnv, *bookPassEnv, &req.Passphrase, &req.PasswordBookMaster); err != nil {
 		return c.emitArgError(err.Error())
 	}
-	return postAndEmit(c, pathSyncExport, req)
+	return postAndEmit(c, wire.PathSyncExport, req)
 }
 
 func (c *cliContext) cmdSyncInspect(args []string, usage string) int {
@@ -216,7 +218,7 @@ func (c *cliContext) cmdSyncInspect(args []string, usage string) int {
 	if err := fillCLISyncEnvSecrets(*passEnv, *bookPassEnv, &req.Passphrase, &req.PasswordBookMaster); err != nil {
 		return c.emitArgError(err.Error())
 	}
-	return postAndEmit(c, pathSyncInspect, req)
+	return postAndEmit(c, wire.PathSyncInspect, req)
 }
 
 func (c *cliContext) cmdSyncImport(args []string, usage string) int {
@@ -258,7 +260,7 @@ func (c *cliContext) cmdSyncImport(args []string, usage string) int {
 	if err := fillCLISyncEnvSecrets(*passEnv, *bookPassEnv, &req.Passphrase, &req.PasswordBookMaster); err != nil {
 		return c.emitArgError(err.Error())
 	}
-	return postAndEmit(c, pathSyncImport, req)
+	return postAndEmit(c, wire.PathSyncImport, req)
 }
 
 func fillCLISyncEnvSecrets(passEnv, bookPassEnv string, passphrase, bookMaster *string) error {

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -44,7 +45,7 @@ func (c *cliContext) cmdTheme(args []string) int {
 	rest := args[1:]
 	switch sub {
 	case "list":
-		return c.callAndEmit(http.MethodGet, pathThemes, nil)
+		return c.callAndEmit(http.MethodGet, wire.PathThemes, nil)
 	case "editable":
 		return c.cmdThemeEditable(rest)
 	case "community":
@@ -78,7 +79,7 @@ func (c *cliContext) cmdThemeCommunity(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return c.emitFlagError(err)
 	}
-	endpoint := pathThemesCommunity
+	endpoint := wire.PathThemesCommunity
 	if *fresh {
 		endpoint += "?force=1"
 	}
@@ -96,7 +97,7 @@ func (c *cliContext) cmdThemeCommunityInstall(args []string) int {
 	if len(pos) == 0 {
 		return c.emitArgError("用法: studioctl theme install-community [--activate] [--mode light|dark] <theme_id_or_uid>")
 	}
-	return postAndEmit(c, pathThemesCommunityInstall, themeCommunityInstallRequest{
+	return postAndEmit(c, wire.PathThemesCommunityInstall, themeCommunityInstallRequest{
 		ThemeID:  strings.TrimSpace(pos[0]),
 		Activate: *activate,
 		Mode:     strings.TrimSpace(*mode),
@@ -114,7 +115,7 @@ func (c *cliContext) cmdThemeActivate(args []string) int {
 	if len(pos) == 0 {
 		return c.emitArgError("用法: studioctl theme activate [--source antigravity_plugin|pack] [--mode light|dark] <pack_id>")
 	}
-	return postAndEmit(c, pathThemesActivate, themeActivateHostRequest{
+	return postAndEmit(c, wire.PathThemesActivate, themeActivateHostRequest{
 		Source: strings.TrimSpace(*source),
 		PackID: strings.TrimSpace(pos[0]),
 		Mode:   strings.TrimSpace(*mode),
@@ -150,7 +151,7 @@ func (c *cliContext) cmdThemeSave(args []string) int {
 	if err := json.Unmarshal(raw, &req); err != nil {
 		return c.emitArgError("解析主题草稿 JSON 失败: " + err.Error())
 	}
-	return postAndEmit(c, pathThemesSave, req)
+	return postAndEmit(c, wire.PathThemesSave, req)
 }
 
 func (c *cliContext) cmdThemeValidate(args []string) int {
@@ -161,7 +162,7 @@ func (c *cliContext) cmdThemeValidate(args []string) int {
 	if err != nil {
 		return c.emitArgError(err.Error())
 	}
-	return postAndEmit(c, pathThemesValidate, themePathRequest{Path: absPath})
+	return postAndEmit(c, wire.PathThemesValidate, themePathRequest{Path: absPath})
 }
 
 func (c *cliContext) cmdThemeInstall(args []string) int {
@@ -185,7 +186,7 @@ func (c *cliContext) cmdThemeInstall(args []string) int {
 	if *toHost || *activate {
 		target = "host"
 	}
-	return postAndEmit(c, pathThemesInstall, themeInstallRequest{
+	return postAndEmit(c, wire.PathThemesInstall, themeInstallRequest{
 		Path:     absPath,
 		Target:   target,
 		Apply:    *applyNow,
@@ -214,7 +215,7 @@ func (c *cliContext) cmdThemePack(args []string) int {
 			absOut = resolved
 		}
 	}
-	return postAndEmit(c, pathThemesPack, themePackRequest{Dir: absDir, Output: absOut})
+	return postAndEmit(c, wire.PathThemesPack, themePackRequest{Dir: absDir, Output: absOut})
 }
 
 func (c *cliContext) cmdThemeApply(args []string) int {
@@ -270,7 +271,7 @@ func (c *cliContext) cmdThemeApply(args []string) int {
 			req.DiscoverAppPlugins = discover
 		}
 	})
-	return postAndEmit(c, pathThemesApply, req)
+	return postAndEmit(c, wire.PathThemesApply, req)
 }
 
 func (c *cliContext) cmdThemeExportApp(args []string) int {
@@ -283,7 +284,7 @@ func (c *cliContext) cmdThemeExportApp(args []string) int {
 	if len(pos) == 0 {
 		return c.emitArgError("用法: studioctl theme export-app [--source pack] <pack_id>")
 	}
-	return postAndEmit(c, pathThemesExportApp, themeExportAppRequest{
+	return postAndEmit(c, wire.PathThemesExportApp, themeExportAppRequest{
 		Source: strings.TrimSpace(*source),
 		PackID: strings.TrimSpace(pos[0]),
 	})
@@ -300,7 +301,7 @@ func (c *cliContext) cmdThemeUninstall(args []string) int {
 	if len(pos) == 0 {
 		return c.emitArgError("用法: studioctl theme uninstall [--target host|studio] <pack_id> --confirm")
 	}
-	return postAndEmit(c, pathThemesUninstall, themeUninstallRequest{
+	return postAndEmit(c, wire.PathThemesUninstall, themeUninstallRequest{
 		PackID:  strings.TrimSpace(pos[0]),
 		Target:  strings.TrimSpace(*target),
 		Confirm: *confirm,

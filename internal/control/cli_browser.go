@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -19,7 +20,7 @@ func (c *cliContext) cmdBrowser(args []string) int {
 	rest := args[1:]
 	switch sub {
 	case "list":
-		return c.callAndEmit(http.MethodGet, pathBrowser, nil)
+		return c.callAndEmit(http.MethodGet, wire.PathBrowser, nil)
 	case "proxy-candidates":
 		return c.cmdBrowserCandidates(rest)
 	case "create":
@@ -119,7 +120,7 @@ func (c *cliContext) cmdBrowserCreate(args []string) int {
 	if strings.TrimSpace(*proxyHost) != "" || *proxyPort > 0 {
 		customProxy = &model.BrowserCustomProxy{Protocol: *proxyProto, Host: strings.TrimSpace(*proxyHost), Port: *proxyPort}
 	}
-	return postAndEmit(c, pathBrowserProfileCreate, browserProfileCreateRequest{
+	return postAndEmit(c, wire.PathBrowserProfileCreate, browserProfileCreateRequest{
 		Name:                strings.TrimSpace(*name),
 		BrowserID:           strings.TrimSpace(*browserID),
 		ProxyMode:           strings.TrimSpace(*proxyMode),
@@ -209,7 +210,7 @@ func (c *cliContext) cmdBrowserUpdate(args []string) int {
 			req.BindAccount = strings.TrimSpace(*bindAccount)
 		}
 	}
-	return postAndEmit(c, pathBrowserProfileUpdate, req)
+	return postAndEmit(c, wire.PathBrowserProfileUpdate, req)
 }
 
 func (c *cliContext) cmdBrowserBind(args []string) int {
@@ -226,7 +227,7 @@ func (c *cliContext) cmdBrowserBind(args []string) int {
 	if err := fs.Parse(args[1:]); err != nil || strings.TrimSpace(*mode) == "" {
 		return c.emitArgError("请指定 --mode（system_default|managed_profile|system_profile|custom_browser）")
 	}
-	return postAndEmit(c, pathBrowserBind, browserBindRequest{
+	return postAndEmit(c, wire.PathBrowserBind, browserBindRequest{
 		Target:           accountTarget,
 		Mode:             strings.TrimSpace(*mode),
 		ProfileID:        strings.TrimSpace(*profileID),
@@ -245,7 +246,7 @@ func (c *cliContext) cmdBrowserDefault(args []string) int {
 	if err := fs.Parse(args); err != nil || strings.TrimSpace(*mode) == "" {
 		return c.emitArgError("用法: studioctl browser default --mode system_default|managed_profile|system_profile|custom_browser [--profile-id ID] [--browser ID] [--profile-dir DIR]")
 	}
-	return postAndEmit(c, pathBrowserDefault, model.BrowserLaunchTarget{
+	return postAndEmit(c, wire.PathBrowserDefault, model.BrowserLaunchTarget{
 		Mode:             strings.TrimSpace(*mode),
 		ProfileID:        strings.TrimSpace(*profileID),
 		BrowserID:        strings.TrimSpace(*browserID),
@@ -280,7 +281,7 @@ func (c *cliContext) cmdBrowserOpen(args []string) int {
 			ProfileID: strings.TrimSpace(*profileID),
 		}
 	}
-	return postAndEmit(c, pathBrowserOpen, req)
+	return postAndEmit(c, wire.PathBrowserOpen, req)
 }
 
 func (c *cliContext) cmdBrowserClose(args []string) int {
@@ -297,14 +298,14 @@ func (c *cliContext) cmdBrowserClose(args []string) int {
 		return c.emitArgError("用法: studioctl browser close [<profile_id> | --mode system_profile|custom_browser --browser ID [--profile-dir DIR] --confirm | --all [--include-system --confirm]]")
 	}
 	if *all {
-		return postAndEmit(c, pathBrowserProfileClose, browserProfileCloseRequest{All: true, IncludeSystem: *includeSystem, Confirm: *confirm})
+		return postAndEmit(c, wire.PathBrowserProfileClose, browserProfileCloseRequest{All: true, IncludeSystem: *includeSystem, Confirm: *confirm})
 	}
 	if strings.TrimSpace(*mode) != "" || strings.TrimSpace(*browserID) != "" {
 		m := strings.TrimSpace(*mode)
 		if m == "" {
 			m = model.BrowserTargetSystemProfile
 		}
-		return postAndEmit(c, pathBrowserProfileClose, browserProfileCloseRequest{
+		return postAndEmit(c, wire.PathBrowserProfileClose, browserProfileCloseRequest{
 			Target:  &model.BrowserLaunchTarget{Mode: m, BrowserID: strings.TrimSpace(*browserID), ProfileDirectory: strings.TrimSpace(*profileDir)},
 			Confirm: *confirm,
 		})
@@ -312,7 +313,7 @@ func (c *cliContext) cmdBrowserClose(args []string) int {
 	if len(pos) == 0 {
 		return c.emitArgError("请指定 <profile_id>、--mode/--browser 或 --all")
 	}
-	return postAndEmit(c, pathBrowserProfileClose, browserProfileCloseRequest{ProfileID: strings.TrimSpace(pos[0])})
+	return postAndEmit(c, wire.PathBrowserProfileClose, browserProfileCloseRequest{ProfileID: strings.TrimSpace(pos[0])})
 }
 
 func (c *cliContext) cmdBrowserDelete(args []string) int {
@@ -326,7 +327,7 @@ func (c *cliContext) cmdBrowserDelete(args []string) int {
 	if err := fs.Parse(args[1:]); err != nil {
 		return c.emitArgError("用法: studioctl browser delete <profile_id> --confirm")
 	}
-	return postAndEmit(c, pathBrowserProfileDelete, browserProfileDeleteRequest{ProfileID: profileID, Confirm: *confirm})
+	return postAndEmit(c, wire.PathBrowserProfileDelete, browserProfileDeleteRequest{ProfileID: profileID, Confirm: *confirm})
 }
 
 func (c *cliContext) cmdBrowserRoot(args []string) int {
@@ -337,7 +338,7 @@ func (c *cliContext) cmdBrowserRoot(args []string) int {
 	if err := fs.Parse(args); err != nil || (!*reset && strings.TrimSpace(*dir) == "") {
 		return c.emitArgError("用法: studioctl browser root --dir <绝对路径> | --reset")
 	}
-	return postAndEmit(c, pathBrowserRoot, browserRootRequest{Dir: strings.TrimSpace(*dir), Reset: *reset})
+	return postAndEmit(c, wire.PathBrowserRoot, browserRootRequest{Dir: strings.TrimSpace(*dir), Reset: *reset})
 }
 
 func (c *cliContext) cmdBrowserLaunchURLs(args []string) int {
@@ -362,14 +363,14 @@ func (c *cliContext) cmdBrowserLaunchURLs(args []string) int {
 	if !*reset && len(urls) == 0 {
 		return c.emitArgError("用法: studioctl browser launch-urls --url https://... [--url https://...] | --reset")
 	}
-	return postAndEmit(c, pathBrowserLaunchURLs, browserLaunchURLsRequest{URLs: urls, Reset: *reset})
+	return postAndEmit(c, wire.PathBrowserLaunchURLs, browserLaunchURLsRequest{URLs: urls, Reset: *reset})
 }
 
 func (c *cliContext) cmdBrowserClearCache(args []string) int {
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		return c.emitArgError("用法: studioctl browser clear-cache <profile_id|account_email>")
 	}
-	return postAndEmit(c, pathBrowserProfileClearCache, browserProfileClearCacheRequest{ProfileID: strings.TrimSpace(args[0])})
+	return postAndEmit(c, wire.PathBrowserProfileClearCache, browserProfileClearCacheRequest{ProfileID: strings.TrimSpace(args[0])})
 }
 
 func (c *cliContext) cmdBrowserCustom(args []string) int {
@@ -388,7 +389,7 @@ func (c *cliContext) cmdBrowserCustom(args []string) int {
 		if err := fs.Parse(args[1:]); err != nil || strings.TrimSpace(*name) == "" || strings.TrimSpace(*exePath) == "" {
 			return c.emitArgError("用法: studioctl browser custom add --name 名称 --path 可执行文件路径 [--engine chromium|gecko|generic] [--extra-args '...']")
 		}
-		return postAndEmit(c, pathBrowserCustomAdd, model.AddCustomBrowserRequest{
+		return postAndEmit(c, wire.PathBrowserCustomAdd, model.AddCustomBrowserRequest{
 			Name:           strings.TrimSpace(*name),
 			Engine:         strings.TrimSpace(*engine),
 			ExecutablePath: strings.TrimSpace(*exePath),
@@ -398,7 +399,7 @@ func (c *cliContext) cmdBrowserCustom(args []string) int {
 		if len(args) < 2 || strings.HasPrefix(args[1], "-") {
 			return c.emitArgError("用法: studioctl browser custom remove <browser_id>")
 		}
-		return postAndEmit(c, pathBrowserCustomRemove, browserCustomRemoveRequest{BrowserID: strings.TrimSpace(args[1])})
+		return postAndEmit(c, wire.PathBrowserCustomRemove, browserCustomRemoveRequest{BrowserID: strings.TrimSpace(args[1])})
 	default:
 		return c.emitArgError("用法: studioctl browser custom <add|remove> [参数]")
 	}

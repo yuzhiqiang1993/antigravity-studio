@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -213,7 +214,7 @@ func (c *cliContext) cmdNetwork(args []string) int {
 		if *accEgress {
 			q.Set("account_egress", "true")
 		}
-		path := pathNetworkStatus
+		path := wire.PathNetworkStatus
 		if len(q) > 0 {
 			path += "?" + q.Encode()
 		}
@@ -222,7 +223,7 @@ func (c *cliContext) cmdNetwork(args []string) int {
 		if len(args) > 1 {
 			return c.emitArgError(usage)
 		}
-		return c.callAndEmit(http.MethodGet, pathNetworkStatus+"?probe=true&diagnose=true", nil)
+		return c.callAndEmit(http.MethodGet, wire.PathNetworkStatus+"?probe=true&diagnose=true", nil)
 	case "gateway-port":
 		pos, flags := splitLeadingPositional(args[1:])
 		fs := newQuietFlagSet("network gateway-port")
@@ -235,7 +236,7 @@ func (c *cliContext) cmdNetwork(args []string) int {
 		if err != nil {
 			return c.emitArgError("用法: studioctl network gateway-port <port> --confirm")
 		}
-		return postAndEmit(c, pathNetworkGatewayPort, gatewayPortRequest{Port: port, Confirm: *confirm})
+		return postAndEmit(c, wire.PathNetworkGatewayPort, gatewayPortRequest{Port: port, Confirm: *confirm})
 	case "node-check":
 		return c.cmdNodeCheck(args[1:], usage)
 	default:
@@ -250,7 +251,7 @@ func (c *cliContext) cmdNodeCheck(args []string, usage string) int {
 	}
 	switch strings.ToLower(strings.TrimSpace(args[0])) {
 	case "status":
-		return c.callAndEmit(http.MethodGet, pathNetworkNodeCheck, nil)
+		return c.callAndEmit(http.MethodGet, wire.PathNetworkNodeCheck, nil)
 	case "start":
 		fs := newQuietFlagSet("network node-check start")
 		direct := fs.Bool("direct", false, "直连检测")
@@ -260,7 +261,7 @@ func (c *cliContext) cmdNodeCheck(args []string, usage string) int {
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
 			return c.emitArgError(usage)
 		}
-		return postAndEmit(c, pathNetworkNodeCheck, nodeCheckActionRequest{
+		return postAndEmit(c, wire.PathNetworkNodeCheck, nodeCheckActionRequest{
 			Action: "start", Direct: *direct, SourceIDs: splitComma(*sources), KernelID: *kernel, Ports: *ports,
 		})
 	case "cancel":
@@ -272,7 +273,7 @@ func (c *cliContext) cmdNodeCheck(args []string, usage string) int {
 			}
 			runID = n
 		}
-		return postAndEmit(c, pathNetworkNodeCheck, nodeCheckActionRequest{Action: "cancel", RunID: runID})
+		return postAndEmit(c, wire.PathNetworkNodeCheck, nodeCheckActionRequest{Action: "cancel", RunID: runID})
 	default:
 		return c.emitArgError(usage)
 	}

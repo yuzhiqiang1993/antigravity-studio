@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -222,7 +223,7 @@ func (c *cliContext) cmdActivityLogs(args []string) int {
 	if *facets {
 		q.Set("facets", "true")
 	}
-	return c.callAndEmit(http.MethodGet, pathActivityLogs+"?"+q.Encode(), nil)
+	return c.callAndEmit(http.MethodGet, wire.PathActivityLogs+"?"+q.Encode(), nil)
 }
 
 func (c *cliContext) cmdThemeEditable(args []string) int {
@@ -239,7 +240,7 @@ func (c *cliContext) cmdThemeEditable(args []string) int {
 	if strings.TrimSpace(*source) != "" {
 		q.Set("source", strings.TrimSpace(*source))
 	}
-	return c.callAndEmit(http.MethodGet, pathThemesEditable+"?"+q.Encode(), nil)
+	return c.callAndEmit(http.MethodGet, wire.PathThemesEditable+"?"+q.Encode(), nil)
 }
 
 func (c *cliContext) cmdSystemSyncAssets(args []string) int {
@@ -248,5 +249,5 @@ func (c *cliContext) cmdSystemSyncAssets(args []string) int {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return c.emitArgError("用法: studioctl system sync-assets --confirm")
 	}
-	return postAndEmit(c, pathControlSyncAssets, confirmOnlyRequest{Confirm: *confirm})
+	return postAndEmit(c, wire.PathControlSyncAssets, confirmOnlyRequest{Confirm: *confirm})
 }

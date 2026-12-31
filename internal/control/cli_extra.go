@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -18,17 +19,17 @@ func (c *cliContext) cmdAccountTags(args []string) int {
 	}
 	switch strings.ToLower(strings.TrimSpace(args[0])) {
 	case "list":
-		return c.callAndEmit(http.MethodGet, pathAccountsTags, nil)
+		return c.callAndEmit(http.MethodGet, wire.PathAccountsTags, nil)
 	case "create":
 		if len(args) != 2 || strings.TrimSpace(args[1]) == "" {
 			return c.emitArgError(usage)
 		}
-		return postAndEmit(c, pathAccountsTags, accountTagRequest{Action: "create", Tag: strings.TrimSpace(args[1])})
+		return postAndEmit(c, wire.PathAccountsTags, accountTagRequest{Action: "create", Tag: strings.TrimSpace(args[1])})
 	case "rename":
 		if len(args) != 3 || strings.TrimSpace(args[1]) == "" || strings.TrimSpace(args[2]) == "" {
 			return c.emitArgError(usage)
 		}
-		return postAndEmit(c, pathAccountsTags, accountTagRequest{Action: "rename", Tag: strings.TrimSpace(args[1]), NewTag: strings.TrimSpace(args[2])})
+		return postAndEmit(c, wire.PathAccountsTags, accountTagRequest{Action: "rename", Tag: strings.TrimSpace(args[1]), NewTag: strings.TrimSpace(args[2])})
 	case "delete":
 		target, flags := splitLeadingPositional(args[1:])
 		fs := newQuietFlagSet("account tags delete")
@@ -40,7 +41,7 @@ func (c *cliContext) cmdAccountTags(args []string) int {
 		if target == "" {
 			return c.emitArgError(usage)
 		}
-		return postAndEmit(c, pathAccountsTags, accountTagRequest{Action: "delete", Tag: target, Confirm: *confirm})
+		return postAndEmit(c, wire.PathAccountsTags, accountTagRequest{Action: "delete", Tag: target, Confirm: *confirm})
 	default:
 		return c.emitArgError(usage)
 	}
@@ -52,7 +53,7 @@ func (c *cliContext) cmdAccountCleanInvalid(args []string) int {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return c.emitArgError("用法: studioctl account clean-invalid [--confirm]")
 	}
-	return postAndEmit(c, pathAccountsCleanInvalid, confirmOnlyRequest{Confirm: *confirm})
+	return postAndEmit(c, wire.PathAccountsCleanInvalid, confirmOnlyRequest{Confirm: *confirm})
 }
 
 func (c *cliContext) cmdHostLaunchPreview(args []string) int {
@@ -70,7 +71,7 @@ func (c *cliContext) cmdHostLaunchPreview(args []string) int {
 	if *verify {
 		q.Set("verify", "true")
 	}
-	return c.callAndEmit(http.MethodGet, pathHostsLaunchPreview+"?"+q.Encode(), nil)
+	return c.callAndEmit(http.MethodGet, wire.PathHostsLaunchPreview+"?"+q.Encode(), nil)
 }
 
 func (c *cliContext) cmdHostMigrateEnv(args []string) int {
@@ -79,7 +80,7 @@ func (c *cliContext) cmdHostMigrateEnv(args []string) int {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return c.emitArgError("用法: studioctl host migrate-env --confirm")
 	}
-	return postAndEmit(c, pathHostsMigrateEnv, confirmOnlyRequest{Confirm: *confirm})
+	return postAndEmit(c, wire.PathHostsMigrateEnv, confirmOnlyRequest{Confirm: *confirm})
 }
 
 func (c *cliContext) cmdModelsSync(args []string) int {
@@ -88,7 +89,7 @@ func (c *cliContext) cmdModelsSync(args []string) int {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return c.emitArgError("用法: studioctl models sync [--retry]")
 	}
-	return postAndEmit(c, pathModelsSync, modelsSyncRequest{RetryUpstream: *retry})
+	return postAndEmit(c, wire.PathModelsSync, modelsSyncRequest{RetryUpstream: *retry})
 }
 
 func (c *cliContext) cmdBYOKModel(args []string) int {
@@ -115,7 +116,7 @@ func (c *cliContext) cmdBYOKModel(args []string) int {
 		if target == "" {
 			return c.emitArgError(usage)
 		}
-		return postAndEmit(c, pathBYOKModelRemove, removeModelRequest{BindingID: target, Confirm: *confirm})
+		return postAndEmit(c, wire.PathBYOKModelRemove, removeModelRequest{BindingID: target, Confirm: *confirm})
 	default:
 		return c.emitArgError(usage)
 	}
@@ -173,7 +174,7 @@ func (c *cliContext) cmdBYOKModelUpdate(args []string, usage string) int {
 			req.MinThinkingBudget = minBudget
 		}
 	})
-	return postAndEmit(c, pathBYOKModelUpdate, req)
+	return postAndEmit(c, wire.PathBYOKModelUpdate, req)
 }
 
 func (c *cliContext) cmdSessionExtra(sub string, args []string, usage string) int {
@@ -182,7 +183,7 @@ func (c *cliContext) cmdSessionExtra(sub string, args []string, usage string) in
 		if len(args) != 1 || strings.TrimSpace(args[0]) == "" {
 			return c.emitArgError("用法: studioctl session subagents <session_id>")
 		}
-		return c.callAndEmit(http.MethodGet, pathSessionSubagents+"?id="+url.QueryEscape(strings.TrimSpace(args[0])), nil)
+		return c.callAndEmit(http.MethodGet, wire.PathSessionSubagents+"?id="+url.QueryEscape(strings.TrimSpace(args[0])), nil)
 	case "generate-title":
 		target, flags := splitLeadingPositional(args)
 		fs := newQuietFlagSet("session generate-title")
@@ -194,7 +195,7 @@ func (c *cliContext) cmdSessionExtra(sub string, args []string, usage string) in
 		if target == "" {
 			return c.emitArgError("用法: studioctl session generate-title <session_id> [--rejected t1,t2]")
 		}
-		return postAndEmit(c, pathSessionGenerateTitle, sessionGenerateTitleRequest{ID: target, RejectedTitles: splitComma(*rejected)})
+		return postAndEmit(c, wire.PathSessionGenerateTitle, sessionGenerateTitleRequest{ID: target, RejectedTitles: splitComma(*rejected)})
 	case "move":
 		target, flags := splitLeadingPositional(args)
 		fs := newQuietFlagSet("session move")
@@ -207,7 +208,7 @@ func (c *cliContext) cmdSessionExtra(sub string, args []string, usage string) in
 		if target == "" || strings.TrimSpace(*ws) == "" {
 			return c.emitArgError("用法: studioctl session move <session_id> --workspace /path/to/dir --confirm")
 		}
-		return postAndEmit(c, pathSessionMove, sessionMoveRequest{ID: target, Workspace: *ws, Confirm: *confirm})
+		return postAndEmit(c, wire.PathSessionMove, sessionMoveRequest{ID: target, Workspace: *ws, Confirm: *confirm})
 	case "delete":
 		target, flags := splitLeadingPositional(args)
 		fs := newQuietFlagSet("session delete")
@@ -220,7 +221,7 @@ func (c *cliContext) cmdSessionExtra(sub string, args []string, usage string) in
 		if len(ids) == 0 {
 			return c.emitArgError("用法: studioctl session delete <id1[,id2]> --confirm")
 		}
-		return postAndEmit(c, pathSessionDelete, sessionDeleteRequest{IDs: ids, Confirm: *confirm})
+		return postAndEmit(c, wire.PathSessionDelete, sessionDeleteRequest{IDs: ids, Confirm: *confirm})
 	case "workspace-import":
 		fs := newQuietFlagSet("session workspace-import")
 		path := fs.String("path", "", ".code-workspace 文件或目录路径")
@@ -229,7 +230,7 @@ func (c *cliContext) cmdSessionExtra(sub string, args []string, usage string) in
 		if err := fs.Parse(args); err != nil || fs.NArg() != 0 || strings.TrimSpace(*path) == "" {
 			return c.emitArgError("用法: studioctl session workspace-import --path /path/to/workspace [--apply --confirm]")
 		}
-		return postAndEmit(c, pathSessionWorkspaceImport, workspaceImportRequest{Path: *path, Apply: *apply, Confirm: *confirm})
+		return postAndEmit(c, wire.PathSessionWorkspaceImport, workspaceImportRequest{Path: *path, Apply: *apply, Confirm: *confirm})
 	default:
 		return c.emitArgError(usage)
 	}

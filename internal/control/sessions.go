@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -58,7 +59,7 @@ studioctl session handoff <id> --to cli|app [--project ID] [--confirm]
 		if len(args) != 1 {
 			return c.emitArgError(usage)
 		}
-		return c.callAndEmit(http.MethodGet, pathSessionProjects, nil)
+		return c.callAndEmit(http.MethodGet, wire.PathSessionProjects, nil)
 	case "handoff":
 		return c.cmdSessionHandoff(args[1:], usage)
 	case "list":
@@ -71,7 +72,7 @@ studioctl session handoff <id> --to cli|app [--project ID] [--confirm]
 		}
 		q := url.Values{}
 		fs.Visit(func(f *flag.Flag) { q.Set(f.Name, f.Value.String()) })
-		return c.callAndEmit(http.MethodGet, pathSessions+"?"+q.Encode(), nil)
+		return c.callAndEmit(http.MethodGet, wire.PathSessions+"?"+q.Encode(), nil)
 	case "set":
 		fs := newQuietFlagSet("session set")
 		pin := fs.Bool("pin", false, "置顶")
@@ -89,7 +90,7 @@ studioctl session handoff <id> --to cli|app [--project ID] [--confirm]
 		} else {
 			return c.emitArgError(usage)
 		}
-		return postAndEmit(c, pathSessionSet, req)
+		return postAndEmit(c, wire.PathSessionSet, req)
 	case "subagents", "generate-title", "move", "delete", "workspace-import":
 		return c.cmdSessionExtra(args[0], args[1:], usage)
 	default:

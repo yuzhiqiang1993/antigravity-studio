@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -249,7 +250,7 @@ func (c *cliContext) cmdUpdate(args []string) int {
 	} else if sub == "clear-ignore" {
 		action = "clear_ignore"
 	}
-	return postAndEmit(c, pathUpdates, updateActionRequest{Action: action, Version: ver})
+	return postAndEmit(c, wire.PathUpdates, updateActionRequest{Action: action, Version: ver})
 }
 
 func (c *cliContext) cmdUpdateChangelog(args []string) int {
@@ -283,7 +284,7 @@ func (c *cliContext) cmdUpdateChangelog(args []string) int {
 	if *fresh {
 		q.Set("fresh", "true")
 	}
-	path := pathUpdatesChangelog
+	path := wire.PathUpdatesChangelog
 	if enc := q.Encode(); enc != "" {
 		path += "?" + enc
 	}
@@ -308,7 +309,7 @@ func (c *cliContext) cmdPricing(args []string) int {
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
 			return c.emitArgError(usage)
 		}
-		path := pathPricing
+		path := wire.PathPricing
 		if strings.TrimSpace(*query) != "" {
 			path += "?query=" + url.QueryEscape(strings.TrimSpace(*query))
 		}
@@ -317,7 +318,7 @@ func (c *cliContext) cmdPricing(args []string) int {
 		if len(args) != 2 || strings.TrimSpace(args[1]) == "" {
 			return c.emitArgError("用法: studioctl pricing clear <target_key>")
 		}
-		return postAndEmit(c, pathPricing, pricingSetRequest{TargetKey: strings.TrimSpace(args[1]), Clear: true})
+		return postAndEmit(c, wire.PathPricing, pricingSetRequest{TargetKey: strings.TrimSpace(args[1]), Clear: true})
 	case "set":
 		target, flags := splitLeadingPositional(args[1:])
 		fs := newQuietFlagSet("pricing set")
@@ -350,7 +351,7 @@ func (c *cliContext) cmdPricing(args []string) int {
 				req.Reasoning = rs
 			}
 		})
-		return postAndEmit(c, pathPricing, req)
+		return postAndEmit(c, wire.PathPricing, req)
 	default:
 		return c.emitArgError(usage)
 	}
@@ -371,7 +372,7 @@ func (c *cliContext) cmdActivity(args []string) int {
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
 			return c.emitArgError("用法: studioctl activity clear --confirm")
 		}
-		return postAndEmit(c, pathActivityClear, confirmOnlyRequest{Confirm: *confirm})
+		return postAndEmit(c, wire.PathActivityClear, confirmOnlyRequest{Confirm: *confirm})
 	default:
 		return c.emitArgError(usage)
 	}
@@ -384,13 +385,13 @@ func (c *cliContext) cmdSystem(args []string) int {
 	}
 	switch strings.ToLower(strings.TrimSpace(args[0])) {
 	case "install-status":
-		return c.callAndEmit(http.MethodGet, pathControlInstallStatus, nil)
+		return c.callAndEmit(http.MethodGet, wire.PathControlInstallStatus, nil)
 	case "sync-assets":
 		return c.cmdSystemSyncAssets(args[1:])
 	case "perf":
-		return c.callAndEmit(http.MethodGet, pathSystemPerformance, nil)
+		return c.callAndEmit(http.MethodGet, wire.PathSystemPerformance, nil)
 	case "gc":
-		return postAndEmit(c, pathSystemPerformance, systemPerfRequest{TriggerGC: true})
+		return postAndEmit(c, wire.PathSystemPerformance, systemPerfRequest{TriggerGC: true})
 	default:
 		return c.emitArgError("用法: studioctl system <install-status|sync-assets --confirm|perf|gc>")
 	}

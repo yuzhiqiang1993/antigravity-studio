@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -69,11 +70,11 @@ func TestHandoffCLIAndMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+pathPing, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+wire.PathPing, func(w http.ResponseWriter, r *http.Request) {
 		writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(pingResponse{Protocol: controlProtocol})})
 	})
-	mux.HandleFunc("GET "+pathSessionProjects, func(w http.ResponseWriter, r *http.Request) { sessionProjects(w, r, f) })
-	mux.HandleFunc("POST "+pathSessionHandoff, func(w http.ResponseWriter, r *http.Request) { srv.handoffSession(w, r, f) })
+	mux.HandleFunc("GET "+wire.PathSessionProjects, func(w http.ResponseWriter, r *http.Request) { sessionProjects(w, r, f) })
+	mux.HandleFunc("POST "+wire.PathSessionHandoff, func(w http.ResponseWriter, r *http.Request) { srv.handoffSession(w, r, f) })
 	opts := []ClientOption{WithStatePath(state), WithAutoStart(false), func(c *Client) { c.httpClient.Transport = modelsListTransport{mux} }}
 	cli := func(args ...string) handoffResponse {
 		t.Helper()
@@ -125,7 +126,7 @@ func TestHandoffRejectsAmbiguousConfirmation(t *testing.T) {
 	for _, field := range []string{`"project_id":"wrong"`, `"confirm":true`, `"to":"cli"`} {
 		raw := `{"id":"` + handoffSource + `","to":"app","confirm":true,` + field + `}`
 		w := httptest.NewRecorder()
-		(&Server{}).handleSessionHandoff(w, httptest.NewRequest(http.MethodPost, pathSessionHandoff, strings.NewReader(raw)))
+		(&Server{}).handleSessionHandoff(w, httptest.NewRequest(http.MethodPost, wire.PathSessionHandoff, strings.NewReader(raw)))
 		if w.Code != http.StatusBadRequest {
 			t.Fatalf("应拒绝重复或未知字段 %s", field)
 		}
@@ -143,7 +144,7 @@ func TestHandoffConcurrentProjects(t *testing.T) {
 		wg.Go(func() {
 			body, _ := json.Marshal(handoffRequest{ID: handoffSource, To: "app", Project: project, Confirm: true})
 			w := httptest.NewRecorder()
-			s.handoffSession(w, httptest.NewRequest(http.MethodPost, pathSessionHandoff, bytes.NewReader(body)), f)
+			s.handoffSession(w, httptest.NewRequest(http.MethodPost, wire.PathSessionHandoff, bytes.NewReader(body)), f)
 			if w.Code != http.StatusOK {
 				t.Errorf("确认失败 %s", w.Body)
 			}
@@ -190,7 +191,7 @@ func TestHandoffTargetAndReadback(t *testing.T) {
 			body, _ := json.Marshal(req)
 			for range 2 {
 				w := httptest.NewRecorder()
-				s.handoffSession(w, httptest.NewRequest(http.MethodPost, pathSessionHandoff, bytes.NewReader(body)), f)
+				s.handoffSession(w, httptest.NewRequest(http.MethodPost, wire.PathSessionHandoff, bytes.NewReader(body)), f)
 				if (w.Code == 200) != (mode == "cli") || strings.Contains(w.Body.String(), "private") || len(f.calls) != writes {
 					t.Fatalf("写入 %d 次，响应 %s", len(f.calls), w.Body)
 				}

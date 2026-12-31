@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -164,7 +165,7 @@ func TestPoolMembershipKeepsOtherAccountsAndClearsLast(t *testing.T) {
 	}
 	// v1.26.0 的 --exclude a 只发送 excluded_account_ids，不能误清已排除的 b。
 	client := NewClient(WithStatePath(h.paths.ControlStateFile()), WithAutoStart(false))
-	env, _, err := client.Do(t.Context(), http.MethodPost, pathAccountsPool, json.RawMessage(`{"excluded_account_ids":["a"]}`))
+	env, _, err := client.Do(t.Context(), http.MethodPost, wire.PathAccountsPool, json.RawMessage(`{"excluded_account_ids":["a"]}`))
 	if err != nil || env.ErrorCode != "EXCLUSION_REPLACE_REQUIRED" || !slices.Equal(h.configStore.GetRelayConfig().ExcludedAccountIDs, []string{"b"}) {
 		t.Fatal("应拒绝旧版未明确要求替换的请求并保留原名单")
 	}
@@ -295,13 +296,13 @@ func TestOlderControlCannotIgnoreWriteConditions(t *testing.T) {
 		if r.Method != http.MethodGet {
 			t.Fatal("不应向旧版发送写入请求")
 		}
-		if r.URL.Path == pathPing {
+		if r.URL.Path == wire.PathPing {
 			writeEnvelope(w, http.StatusOK, Envelope{OK: true})
 			return
 		}
 		http.Error(w, "private-response", http.StatusNotFound)
 	})}
-	for _, req := range []struct{ method, path string }{{http.MethodPost, pathAccountsProxy}, {http.MethodGet, pathModelsList}} {
+	for _, req := range []struct{ method, path string }{{http.MethodPost, wire.PathAccountsProxy}, {http.MethodGet, wire.PathModelsList}} {
 		env, _, err := c.Do(context.Background(), req.method, req.path, nil)
 		if err != nil || env.ErrorCode != "CONTROL_VERSION_MISMATCH" || strings.Contains(env.Error, "private-response") {
 			t.Fatal("旧版应提示升级，不能回显响应正文")

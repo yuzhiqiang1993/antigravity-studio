@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -73,7 +74,7 @@ func (c *cliContext) cmdSessionHandoff(args []string, usage string) int {
 	if !req.valid() {
 		return c.emitArgError(usage)
 	}
-	return postAndEmit(c, pathSessionHandoff, req)
+	return postAndEmit(c, wire.PathSessionHandoff, req)
 }
 
 func handoffUUID(id string) bool {

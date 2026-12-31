@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 )
 
 func mcpExtendedToolDefinitions() []mcpToolSpec {
@@ -266,40 +268,40 @@ func executeMCPExtendedTool(ctx context.Context, client *Client, name string, ar
 	case "studio_vault_tracking":
 		return executeMCPVaultTrackingTool(ctx, client, args)
 	case "studio_theme_editable":
-		return executeMCPQueryGet(ctx, client, pathThemesEditable, args, []string{"pack_id", "source"})
+		return executeMCPQueryGet(ctx, client, wire.PathThemesEditable, args, []string{"pack_id", "source"})
 	case "studio_host_launch":
 		switch mcpActionArg(args, "action") {
 		case "preview":
-			return executeMCPQueryGet(ctx, client, pathHostsLaunchPreview, args, []string{"host", "verify"})
+			return executeMCPQueryGet(ctx, client, wire.PathHostsLaunchPreview, args, []string{"host", "verify"})
 		case "migrate_env":
-			return do(http.MethodPost, pathHostsMigrateEnv, stripKey(args, "action"))
+			return do(http.MethodPost, wire.PathHostsMigrateEnv, stripKey(args, "action"))
 		default:
 			return invalidMCPInput("action 仅支持 preview 或 migrate_env"), true
 		}
 	case "studio_byok_model":
 		switch mcpActionArg(args, "action") {
 		case "update":
-			return do(http.MethodPost, pathBYOKModelUpdate, stripKey(args, "action"))
+			return do(http.MethodPost, wire.PathBYOKModelUpdate, stripKey(args, "action"))
 		case "remove":
-			return do(http.MethodPost, pathBYOKModelRemove, stripKey(args, "action"))
+			return do(http.MethodPost, wire.PathBYOKModelRemove, stripKey(args, "action"))
 		default:
 			return invalidMCPInput("action 仅支持 update 或 remove"), true
 		}
 	case "studio_pricing":
 		switch mcpActionArg(args, "action") {
 		case "list":
-			return executeMCPQueryGet(ctx, client, pathPricing, args, []string{"query"})
+			return executeMCPQueryGet(ctx, client, wire.PathPricing, args, []string{"query"})
 		case "set":
-			return do(http.MethodPost, pathPricing, stripKey(args, "action"))
+			return do(http.MethodPost, wire.PathPricing, stripKey(args, "action"))
 		case "clear":
 			body := stripKey(args, "action")
 			body["clear"] = json.RawMessage("true")
-			return do(http.MethodPost, pathPricing, body)
+			return do(http.MethodPost, wire.PathPricing, body)
 		default:
 			return invalidMCPInput("action 仅支持 list、set 或 clear"), true
 		}
 	case "studio_network_status":
-		return executeMCPQueryGet(ctx, client, pathNetworkStatus, args, []string{"probe", "diagnose", "regions", "account_egress"})
+		return executeMCPQueryGet(ctx, client, wire.PathNetworkStatus, args, []string{"probe", "diagnose", "regions", "account_egress"})
 	case "studio_network":
 		return executeMCPNetworkTool(ctx, client, args)
 	case "studio_sync":
@@ -307,9 +309,9 @@ func executeMCPExtendedTool(ctx context.Context, client *Client, name string, ar
 	case "studio_usage_insights":
 		switch mcpActionArg(args, "kind") {
 		case "quota_value":
-			return executeMCPQueryGet(ctx, client, pathUsageQuotaValue, args, []string{"refresh"})
+			return executeMCPQueryGet(ctx, client, wire.PathUsageQuotaValue, args, []string{"refresh"})
 		case "latency":
-			return executeMCPQueryGet(ctx, client, pathUsageLatency, args, []string{"days", "host", "model"})
+			return executeMCPQueryGet(ctx, client, wire.PathUsageLatency, args, []string{"days", "host", "model"})
 		default:
 			return invalidMCPInput("kind 仅支持 quota_value 或 latency"), true
 		}
@@ -317,23 +319,23 @@ func executeMCPExtendedTool(ctx context.Context, client *Client, name string, ar
 		return executeMCPSessionManageTool(ctx, client, args)
 	case "studio_update":
 		if mcpActionArg(args, "action") == "changelog" {
-			return executeMCPQueryGet(ctx, client, pathUpdatesChangelog, args, []string{"version", "list", "limit", "lang", "fresh"})
+			return executeMCPQueryGet(ctx, client, wire.PathUpdatesChangelog, args, []string{"version", "list", "limit", "lang", "fresh"})
 		}
-		return do(http.MethodPost, pathUpdates, args)
+		return do(http.MethodPost, wire.PathUpdates, args)
 	case "studio_system":
 		switch mcpActionArg(args, "action") {
 		case "install_status":
-			return do(http.MethodGet, pathControlInstallStatus, nil)
+			return do(http.MethodGet, wire.PathControlInstallStatus, nil)
 		case "sync_assets":
-			return do(http.MethodPost, pathControlSyncAssets, stripKey(args, "action"))
+			return do(http.MethodPost, wire.PathControlSyncAssets, stripKey(args, "action"))
 		case "activity_logs":
-			return executeMCPQueryGet(ctx, client, pathActivityLogs, args, []string{"time_range", "page", "page_size", "model", "client", "status", "session", "only_ai_chat", "facets"})
+			return executeMCPQueryGet(ctx, client, wire.PathActivityLogs, args, []string{"time_range", "page", "page_size", "model", "client", "status", "session", "only_ai_chat", "facets"})
 		case "perf":
-			return do(http.MethodGet, pathSystemPerformance, nil)
+			return do(http.MethodGet, wire.PathSystemPerformance, nil)
 		case "gc":
-			return do(http.MethodPost, pathSystemPerformance, map[string]json.RawMessage{"trigger_gc": json.RawMessage("true")})
+			return do(http.MethodPost, wire.PathSystemPerformance, map[string]json.RawMessage{"trigger_gc": json.RawMessage("true")})
 		case "clear_activity_logs":
-			return do(http.MethodPost, pathActivityClear, stripKey(args, "action"))
+			return do(http.MethodPost, wire.PathActivityClear, stripKey(args, "action"))
 		default:
 			return invalidMCPInput("action 仅支持 install_status、sync_assets、activity_logs、perf、gc 或 clear_activity_logs"), true
 		}
@@ -345,17 +347,17 @@ func executeMCPExtendedTool(ctx context.Context, client *Client, name string, ar
 func executeMCPNetworkTool(ctx context.Context, client *Client, args map[string]json.RawMessage) (Envelope, bool) {
 	switch act := mcpActionArg(args, "action"); act {
 	case "status":
-		return executeMCPQueryGet(ctx, client, pathNetworkStatus, args, []string{"probe", "diagnose", "regions", "account_egress"})
+		return executeMCPQueryGet(ctx, client, wire.PathNetworkStatus, args, []string{"probe", "diagnose", "regions", "account_egress"})
 	case "diagnose":
-		return callMCPRoute(ctx, client, http.MethodGet, pathNetworkStatus+"?probe=true&diagnose=true", nil), true
+		return callMCPRoute(ctx, client, http.MethodGet, wire.PathNetworkStatus+"?probe=true&diagnose=true", nil), true
 	case "gateway_port":
-		return callMCPRoute(ctx, client, http.MethodPost, pathNetworkGatewayPort, stripKey(args, "action")), true
+		return callMCPRoute(ctx, client, http.MethodPost, wire.PathNetworkGatewayPort, stripKey(args, "action")), true
 	case "node_check_status":
-		return callMCPRoute(ctx, client, http.MethodGet, pathNetworkNodeCheck, nil), true
+		return callMCPRoute(ctx, client, http.MethodGet, wire.PathNetworkNodeCheck, nil), true
 	case "node_check_start", "node_check_cancel":
 		body := stripKey(args, "action")
 		body["action"], _ = json.Marshal(strings.TrimPrefix(act, "node_check_"))
-		return callMCPRoute(ctx, client, http.MethodPost, pathNetworkNodeCheck, body), true
+		return callMCPRoute(ctx, client, http.MethodPost, wire.PathNetworkNodeCheck, body), true
 	default:
 		return invalidMCPInput("action 仅支持 status、diagnose、gateway_port、node_check_status、node_check_start 或 node_check_cancel"), true
 	}
@@ -365,22 +367,22 @@ func executeMCPSyncTool(ctx context.Context, client *Client, args map[string]jso
 	act := mcpActionArg(args, "action")
 	switch act {
 	case "status":
-		return callMCPRoute(ctx, client, http.MethodGet, pathSync, nil), true
+		return callMCPRoute(ctx, client, http.MethodGet, wire.PathSync, nil), true
 	case "preview":
-		return callMCPRoute(ctx, client, http.MethodPost, pathMaintenance, map[string]json.RawMessage{"preview_sync": json.RawMessage("true")}), true
+		return callMCPRoute(ctx, client, http.MethodPost, wire.PathMaintenance, map[string]json.RawMessage{"preview_sync": json.RawMessage("true")}), true
 	case "scope":
-		return callMCPRoute(ctx, client, http.MethodPost, pathSyncScope, stripKey(args, "action")), true
+		return callMCPRoute(ctx, client, http.MethodPost, wire.PathSyncScope, stripKey(args, "action")), true
 	case "target", "execute", "export", "inspect", "import":
 		body := stripKey(args, "action")
 		if err := resolveMCPSyncSecrets(body); err != nil {
 			return invalidMCPInput(err.Error()), true
 		}
 		route := map[string]string{
-			"target":  pathSyncTarget,
-			"execute": pathSyncExecute,
-			"export":  pathSyncExport,
-			"inspect": pathSyncInspect,
-			"import":  pathSyncImport,
+			"target":  wire.PathSyncTarget,
+			"execute": wire.PathSyncExecute,
+			"export":  wire.PathSyncExport,
+			"inspect": wire.PathSyncInspect,
+			"import":  wire.PathSyncImport,
 		}[act]
 		return callMCPRoute(ctx, client, http.MethodPost, route, body), true
 	default:
@@ -391,15 +393,15 @@ func executeMCPSyncTool(ctx context.Context, client *Client, args map[string]jso
 func executeMCPSessionManageTool(ctx context.Context, client *Client, args map[string]json.RawMessage) (Envelope, bool) {
 	switch mcpActionArg(args, "action") {
 	case "subagents":
-		return executeMCPQueryGet(ctx, client, pathSessionSubagents, args, []string{"id"})
+		return executeMCPQueryGet(ctx, client, wire.PathSessionSubagents, args, []string{"id"})
 	case "generate_title":
-		return callMCPRoute(ctx, client, http.MethodPost, pathSessionGenerateTitle, stripKey(args, "action")), true
+		return callMCPRoute(ctx, client, http.MethodPost, wire.PathSessionGenerateTitle, stripKey(args, "action")), true
 	case "move":
-		return callMCPRoute(ctx, client, http.MethodPost, pathSessionMove, stripKey(args, "action")), true
+		return callMCPRoute(ctx, client, http.MethodPost, wire.PathSessionMove, stripKey(args, "action")), true
 	case "delete":
-		return callMCPRoute(ctx, client, http.MethodPost, pathSessionDelete, stripKey(args, "action")), true
+		return callMCPRoute(ctx, client, http.MethodPost, wire.PathSessionDelete, stripKey(args, "action")), true
 	case "workspace_import":
-		return callMCPRoute(ctx, client, http.MethodPost, pathSessionWorkspaceImport, stripKey(args, "action")), true
+		return callMCPRoute(ctx, client, http.MethodPost, wire.PathSessionWorkspaceImport, stripKey(args, "action")), true
 	default:
 		return invalidMCPInput("action 仅支持 subagents、generate_title、move、delete 或 workspace_import"), true
 	}
@@ -439,33 +441,33 @@ func executeMCPAccountMaintenanceTool(ctx context.Context, client *Client, args 
 	}
 	switch act := mcpActionArg(args, "action"); act {
 	case "tags_list":
-		return do(http.MethodGet, pathAccountsTags, nil)
+		return do(http.MethodGet, wire.PathAccountsTags, nil)
 	case "tag_create", "tag_rename", "tag_delete":
 		body := stripKey(args, "action")
 		body["action"], _ = json.Marshal(strings.TrimPrefix(act, "tag_"))
-		return do(http.MethodPost, pathAccountsTags, body)
+		return do(http.MethodPost, wire.PathAccountsTags, body)
 	case "sync_host":
-		return do(http.MethodPost, pathAccountsSyncHost, nil)
+		return do(http.MethodPost, wire.PathAccountsSyncHost, nil)
 	case "clean_invalid":
-		return do(http.MethodPost, pathAccountsCleanInvalid, stripKey(args, "action"))
+		return do(http.MethodPost, wire.PathAccountsCleanInvalid, stripKey(args, "action"))
 	case "availability":
-		return do(http.MethodPost, pathAccountsAvailability, stripKey(args, "action"))
+		return do(http.MethodPost, wire.PathAccountsAvailability, stripKey(args, "action"))
 	case "claim_reset":
-		return do(http.MethodPost, pathAccountsClaimReset, stripKey(args, "action"))
+		return do(http.MethodPost, wire.PathAccountsClaimReset, stripKey(args, "action"))
 	case "revoke":
-		return do(http.MethodPost, pathAccountsRevoke, stripKey(args, "action"))
+		return do(http.MethodPost, wire.PathAccountsRevoke, stripKey(args, "action"))
 	case "wake_status":
-		return do(http.MethodGet, pathAccountsWake, nil)
+		return do(http.MethodGet, wire.PathAccountsWake, nil)
 	case "wake_quick", "wake_start", "wake_stop":
 		body := stripKey(args, "action")
 		body["action"], _ = json.Marshal(strings.TrimPrefix(act, "wake_"))
-		return do(http.MethodPost, pathAccountsWake, body)
+		return do(http.MethodPost, wire.PathAccountsWake, body)
 	case "claude_screen_status":
-		return do(http.MethodGet, pathAccountsClaudeScreen, nil)
+		return do(http.MethodGet, wire.PathAccountsClaudeScreen, nil)
 	case "claude_screen_start", "claude_screen_stop", "claude_screen_apply":
 		body := stripKey(args, "action")
 		body["action"], _ = json.Marshal(strings.TrimPrefix(act, "claude_screen_"))
-		return do(http.MethodPost, pathAccountsClaudeScreen, body)
+		return do(http.MethodPost, wire.PathAccountsClaudeScreen, body)
 	default:
 		return invalidMCPInput("action 仅支持 tags_list、tag_create、tag_rename、tag_delete、sync_host、clean_invalid、availability、claim_reset、revoke、wake_* 或 claude_screen_*"), true
 	}
@@ -491,9 +493,9 @@ func executeMCPVaultTrackingTool(ctx context.Context, client *Client, args map[s
 	if err := resolveMCPSyncSecrets(body); err != nil {
 		return invalidMCPInput("请使用 MCP 进程中已设置的 STUDIO_SYNC_ 查看密码环境变量名"), true
 	}
-	route := pathVaultTrackingList
+	route := wire.PathVaultTrackingList
 	if act == "update" {
-		route = pathVaultTrackingUpdate
+		route = wire.PathVaultTrackingUpdate
 	}
 	return callMCPRoute(ctx, client, http.MethodPost, route, body), true
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/paths"
 )
@@ -123,7 +124,7 @@ func (c *Client) ping(ctx context.Context, state *StateFile) bool {
 	}
 	pingCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()
-	env, code, err := c.doWithState(pingCtx, state, http.MethodGet, pathPing, nil)
+	env, code, err := c.doWithState(pingCtx, state, http.MethodGet, wire.PathPing, nil)
 	if err != nil || code != http.StatusOK || !env.OK {
 		return false
 	}

@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -44,7 +45,7 @@ func (c *cliContext) cmdFailure(args []string) int {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return c.emitArgError("用法：studioctl failure [--id ID] [--host app] [--model ID] --json")
 	}
-	return c.callAndEmit(http.MethodGet, pathFailure+"?"+query.Encode(), nil)
+	return c.callAndEmit(http.MethodGet, wire.PathFailure+"?"+query.Encode(), nil)
 }
 
 func (s *Server) handleFailure(w http.ResponseWriter, r *http.Request) {

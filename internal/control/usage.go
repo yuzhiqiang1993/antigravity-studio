@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/redact"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -76,7 +77,7 @@ func (c *cliContext) cmdUsage(args []string) int {
 			if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
 				return c.emitArgError("用法: studioctl usage quota-value [--refresh]")
 			}
-			path := pathUsageQuotaValue
+			path := wire.PathUsageQuotaValue
 			if *refresh {
 				path += "?refresh=true"
 			}
@@ -93,7 +94,7 @@ func (c *cliContext) cmdUsage(args []string) int {
 			if _, err := parseUsageOptions(q); err != nil {
 				return c.emitArgError(err.Error())
 			}
-			return c.callAndEmit(http.MethodGet, pathUsageLatency+"?"+q.Encode(), nil)
+			return c.callAndEmit(http.MethodGet, wire.PathUsageLatency+"?"+q.Encode(), nil)
 		}
 	}
 	fs := newQuietFlagSet("usage")
@@ -107,7 +108,7 @@ func (c *cliContext) cmdUsage(args []string) int {
 	if _, err := parseUsageOptions(q); err != nil {
 		return c.emitArgError(err.Error())
 	}
-	return c.callAndEmit(http.MethodGet, pathUsage+"?"+q.Encode(), nil)
+	return c.callAndEmit(http.MethodGet, wire.PathUsage+"?"+q.Encode(), nil)
 }
 
 // 保留服务商命名空间和 #fast 等档位，禁止回显路径、邮箱或自由文本。

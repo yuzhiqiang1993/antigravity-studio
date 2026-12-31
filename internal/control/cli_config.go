@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 )
 
 func (c *cliContext) cmdAccountProxy(args []string) int {
@@ -43,14 +45,14 @@ func (c *cliContext) cmdAccountProxy(args []string) int {
 		}
 		req.Password = password
 		if action == "test" {
-			return postAndEmit(c, pathAccountsProxyTest, req)
+			return postAndEmit(c, wire.PathAccountsProxyTest, req)
 		}
-		return postAndEmit(c, pathAccountsProxy, req)
+		return postAndEmit(c, wire.PathAccountsProxy, req)
 	case "clear":
 		if fs.NFlag() != 0 {
 			return c.emitArgError("清除代理时只需指定账号")
 		}
-		return postAndEmit(c, pathAccountsProxy, accountProxyRequest{Target: target, Enabled: new(false)})
+		return postAndEmit(c, wire.PathAccountsProxy, accountProxyRequest{Target: target, Enabled: new(false)})
 	default:
 		return c.emitArgError(fmt.Sprintf("未知 account proxy 子命令 %q", action))
 	}
@@ -72,7 +74,7 @@ func (c *cliContext) cmdAccountSwitch(args []string) int {
 	if target == "" {
 		return c.emitArgError("请指定一个账号 ID 或邮箱，不能同时指定多个账号")
 	}
-	return postAndEmit(c, pathAccountsSwitch, accountSwitchRequest{
+	return postAndEmit(c, wire.PathAccountsSwitch, accountSwitchRequest{
 		Target: target, Confirm: *confirm, ApplyIDE: *ide, ApplyAppCLI: *app,
 		RestartIDE: *restartIDE, RestartApp: *restartApp, RestartVSCode: *restartCode,
 	})
@@ -131,7 +133,7 @@ func (c *cliContext) cmdAccountMeta(args []string) int {
 		}
 		req.Tier = &value
 	}
-	return postAndEmit(c, pathAccountsMeta, req)
+	return postAndEmit(c, wire.PathAccountsMeta, req)
 }
 
 func (c *cliContext) cmdAccountQuota(args []string) int {
@@ -174,7 +176,7 @@ func (c *cliContext) cmdAccountQuota(args []string) int {
 	} else if *noIdle {
 		req.IdleRefreshEnabled = new(false)
 	}
-	return postAndEmit(c, pathAccountsQuotaRefresh, req)
+	return postAndEmit(c, wire.PathAccountsQuotaRefresh, req)
 }
 
 func (c *cliContext) cmdProxy(args []string) int {
@@ -217,9 +219,9 @@ func (c *cliContext) cmdProxy(args []string) int {
 	}
 	switch strings.ToLower(args[0]) {
 	case "set":
-		return postAndEmit(c, pathNetworkProxy, req)
+		return postAndEmit(c, wire.PathNetworkProxy, req)
 	case "test":
-		return postAndEmit(c, pathNetworkProxyTest, req)
+		return postAndEmit(c, wire.PathNetworkProxyTest, req)
 	default:
 		return c.emitArgError(fmt.Sprintf("未知 proxy 子命令 %q", args[0]))
 	}
@@ -245,7 +247,7 @@ func (c *cliContext) cmdModels(args []string) int {
 		if *enable == *disable {
 			return c.emitArgError("请指定 --enable 或 --disable")
 		}
-		return postAndEmit(c, pathModelsOfficial, officialModelsRequest{ModelIDs: splitComma(*ids), Enable: enable})
+		return postAndEmit(c, wire.PathModelsOfficial, officialModelsRequest{ModelIDs: splitComma(*ids), Enable: enable})
 	case "compression":
 		fs := newQuietFlagSet("models compression")
 		targetType := fs.String("target-type", "provider_model_binding", "official_catalog_model | provider_model_binding | model_route_variant")
@@ -273,7 +275,7 @@ func (c *cliContext) cmdModels(args []string) int {
 		if *threshold >= 0 {
 			req.TokenThreshold = threshold
 		}
-		return postAndEmit(c, pathModelsCompression, req)
+		return postAndEmit(c, wire.PathModelsCompression, req)
 	default:
 		return c.emitArgError(fmt.Sprintf("未知 models 子命令 %q", args[0]))
 	}
@@ -378,5 +380,5 @@ func (c *cliContext) cmdIssue(args []string) int {
 			return c.emitArgError(err.Error())
 		}
 	}
-	return postAndEmit(c, pathIssuesDraft, issueDraftRequest{ID: *id, Title: *title, Body: bodyText, Repo: *repo})
+	return postAndEmit(c, wire.PathIssuesDraft, issueDraftRequest{ID: *id, Title: *title, Body: bodyText, Repo: *repo})
 }
