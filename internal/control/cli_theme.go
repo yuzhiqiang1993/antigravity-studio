@@ -97,7 +97,7 @@ func (c *cliContext) cmdThemeCommunityInstall(args []string) int {
 	if len(pos) == 0 {
 		return c.emitArgError("用法: studioctl theme install-community [--activate] [--mode light|dark] <theme_id_or_uid>")
 	}
-	return postAndEmit(c, wire.PathThemesCommunityInstall, themeCommunityInstallRequest{
+	return postAndEmit(c, wire.PathThemesCommunityInstall, wire.ThemeCommunityInstallRequest{
 		ThemeID:  strings.TrimSpace(pos[0]),
 		Activate: *activate,
 		Mode:     strings.TrimSpace(*mode),
@@ -115,7 +115,7 @@ func (c *cliContext) cmdThemeActivate(args []string) int {
 	if len(pos) == 0 {
 		return c.emitArgError("用法: studioctl theme activate [--source antigravity_plugin|pack] [--mode light|dark] <pack_id>")
 	}
-	return postAndEmit(c, wire.PathThemesActivate, themeActivateHostRequest{
+	return postAndEmit(c, wire.PathThemesActivate, wire.ThemeActivateHostRequest{
 		Source: strings.TrimSpace(*source),
 		PackID: strings.TrimSpace(pos[0]),
 		Mode:   strings.TrimSpace(*mode),
@@ -162,7 +162,7 @@ func (c *cliContext) cmdThemeValidate(args []string) int {
 	if err != nil {
 		return c.emitArgError(err.Error())
 	}
-	return postAndEmit(c, wire.PathThemesValidate, themePathRequest{Path: absPath})
+	return postAndEmit(c, wire.PathThemesValidate, wire.ThemePathRequest{Path: absPath})
 }
 
 func (c *cliContext) cmdThemeInstall(args []string) int {
@@ -186,7 +186,7 @@ func (c *cliContext) cmdThemeInstall(args []string) int {
 	if *toHost || *activate {
 		target = "host"
 	}
-	return postAndEmit(c, wire.PathThemesInstall, themeInstallRequest{
+	return postAndEmit(c, wire.PathThemesInstall, wire.ThemeInstallRequest{
 		Path:     absPath,
 		Target:   target,
 		Apply:    *applyNow,
@@ -215,7 +215,7 @@ func (c *cliContext) cmdThemePack(args []string) int {
 			absOut = resolved
 		}
 	}
-	return postAndEmit(c, wire.PathThemesPack, themePackRequest{Dir: absDir, Output: absOut})
+	return postAndEmit(c, wire.PathThemesPack, wire.ThemePackRequest{Dir: absDir, Output: absOut})
 }
 
 func (c *cliContext) cmdThemeApply(args []string) int {
@@ -284,7 +284,7 @@ func (c *cliContext) cmdThemeExportApp(args []string) int {
 	if len(pos) == 0 {
 		return c.emitArgError("用法: studioctl theme export-app [--source pack] <pack_id>")
 	}
-	return postAndEmit(c, wire.PathThemesExportApp, themeExportAppRequest{
+	return postAndEmit(c, wire.PathThemesExportApp, wire.ThemeExportAppRequest{
 		Source: strings.TrimSpace(*source),
 		PackID: strings.TrimSpace(pos[0]),
 	})
@@ -301,7 +301,7 @@ func (c *cliContext) cmdThemeUninstall(args []string) int {
 	if len(pos) == 0 {
 		return c.emitArgError("用法: studioctl theme uninstall [--target host|studio] <pack_id> --confirm")
 	}
-	return postAndEmit(c, wire.PathThemesUninstall, themeUninstallRequest{
+	return postAndEmit(c, wire.PathThemesUninstall, wire.ThemeUninstallRequest{
 		PackID:  strings.TrimSpace(pos[0]),
 		Target:  strings.TrimSpace(*target),
 		Confirm: *confirm,

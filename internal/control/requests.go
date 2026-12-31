@@ -12,9 +12,9 @@ type controlRequest interface {
 		wire.SettingsRequest | wire.OfficialModelsRequest | wire.CompressionRequest | wire.IssueDraftRequest | wire.SessionSetRequest | wire.AccountCheckRequest | wire.HandoffRequest | wire.MaintenanceRequest |
 		wire.HostRequest | wire.HostControlRequest | wire.HostClearRequest | wire.EnableHUDRequest | wire.ExperimentsRequest |
 		model.ControlBYOKUpsertRequest | model.ControlBYOKModelUpdateRequest | wire.TestModelRequest | wire.ToggleBindingRequest | wire.RemoveProviderRequest | wire.FetchProviderRequest |
-		themePathRequest | themeInstallRequest | themeCommunityInstallRequest | themeActivateHostRequest |
-		model.SaveThemePackDraftRequest | themePackRequest | model.ApplyThemeRequest |
-		themeExportAppRequest | themeUninstallRequest |
+		wire.ThemePathRequest | wire.ThemeInstallRequest | wire.ThemeCommunityInstallRequest | wire.ThemeActivateHostRequest |
+		model.SaveThemePackDraftRequest | wire.ThemePackRequest | model.ApplyThemeRequest |
+		wire.ThemeExportAppRequest | wire.ThemeUninstallRequest |
 		model.BrowserLaunchTarget | wire.BrowserBindRequest | wire.BrowserProfileCreateRequest |
 		wire.BrowserProfileUpdateRequest | wire.BrowserProfileDeleteRequest | wire.BrowserProfileCloseRequest |
 		wire.BrowserProfileClearCacheRequest | model.AddCustomBrowserRequest | wire.BrowserCustomRemoveRequest |
@@ -28,44 +28,4 @@ type controlRequest interface {
 		wire.SyncArchiveExportRequest | wire.SyncArchiveInspectRequest | wire.SyncArchiveImportRequest |
 		wire.SessionGenerateTitleRequest | wire.SessionMoveRequest | wire.SessionDeleteRequest | wire.WorkspaceImportRequest |
 		wire.UpdateActionRequest | wire.SystemPerfRequest
-}
-
-type themePathRequest struct {
-	Path string `json:"path"`
-}
-
-type themeInstallRequest struct {
-	Path     string `json:"path"`
-	Target   string `json:"target,omitempty"` // "host" | "studio"
-	Apply    bool   `json:"apply,omitempty"`
-	Activate bool   `json:"activate,omitempty"`
-	Mode     string `json:"mode,omitempty"` // "" | "light" | "dark"
-}
-
-type themeCommunityInstallRequest struct {
-	ThemeID  string `json:"theme_id"`
-	Activate bool   `json:"activate,omitempty"`
-	Mode     string `json:"mode,omitempty"` // "" | "light" | "dark"
-}
-
-type themeActivateHostRequest struct {
-	Source string `json:"source,omitempty"` // "" | "antigravity_plugin" | "preset" | "pack"
-	PackID string `json:"pack_id"`
-	Mode   string `json:"mode,omitempty"` // "" | "light" | "dark"
-}
-
-type themePackRequest struct {
-	Dir    string `json:"dir"`
-	Output string `json:"output,omitempty"`
-}
-
-type themeExportAppRequest struct {
-	Source string `json:"source,omitempty"`
-	PackID string `json:"pack_id"`
-}
-
-type themeUninstallRequest struct {
-	PackID  string `json:"pack_id"`
-	Target  string `json:"target,omitempty"` // "" | "host" | "studio"
-	Confirm bool   `json:"confirm"`
 }

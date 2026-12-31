@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -44,7 +45,7 @@ func (s *Server) handleThemesCommunityList(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleThemesCommunityInstall(w http.ResponseWriter, r *http.Request) {
-	var req themeCommunityInstallRequest
+	var req wire.ThemeCommunityInstallRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.ThemeID) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请提供社区主题 ID 或唯一 UID（如 yuzhiqiang1993/sakura-washi）")
 		return
@@ -82,7 +83,7 @@ func (s *Server) handleThemesCommunityInstall(w http.ResponseWriter, r *http.Req
 }
 
 func (s *Server) handleThemesActivateHost(w http.ResponseWriter, r *http.Request) {
-	var req themeActivateHostRequest
+	var req wire.ThemeActivateHostRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.PackID) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定要激活的主题 pack_id")
 		return
@@ -143,7 +144,7 @@ func (s *Server) handleThemesSaveDraft(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleThemesValidate(w http.ResponseWriter, r *http.Request) {
-	var req themePathRequest
+	var req wire.ThemePathRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Path) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请提供要校验的主题目录或 .agtheme 文件路径")
 		return
@@ -158,7 +159,7 @@ func (s *Server) handleThemesValidate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleThemesInstall(w http.ResponseWriter, r *http.Request) {
-	var req themeInstallRequest
+	var req wire.ThemeInstallRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Path) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请提供要安装的主题目录或 .agtheme 文件路径")
 		return
@@ -215,7 +216,7 @@ func (s *Server) handleThemesInstall(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleThemesPack(w http.ResponseWriter, r *http.Request) {
-	var req themePackRequest
+	var req wire.ThemePackRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Dir) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请提供待打包的主题目录路径")
 		return
@@ -255,7 +256,7 @@ func (s *Server) handleThemesApply(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleThemesExportApp(w http.ResponseWriter, r *http.Request) {
-	var req themeExportAppRequest
+	var req wire.ThemeExportAppRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.PackID) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定要导出的主题包 ID")
 		return
@@ -276,7 +277,7 @@ func (s *Server) handleThemesExportApp(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleThemesUninstall(w http.ResponseWriter, r *http.Request) {
-	var req themeUninstallRequest
+	var req wire.ThemeUninstallRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.PackID) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定要卸载的主题包 ID")
 		return
