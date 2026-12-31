@@ -171,16 +171,22 @@ func TestQuotaConfidenceReflectsSampleQuality(t *testing.T) {
 		records[i].IncompleteCalls = 10
 	}
 	check("low", model.QuotaReasonLowerBound)
-	// 重启可能打断连续观测，即使本机仍有对应的请求记录。
+	// 仅重启跳过的空白段不污染干净段，干净段充分收敛时不应永久锁死在校准中。
+	for i := range records {
+		records[i].IncompleteCalls = 0
+		records[i].DirtyDeltaFraction = .35
+		records[i].DirtyReasons = []string{dirtyReasonProcessRestartGap}
+	}
+	check("high", "")
+	// 真正的未匹配外部消耗或残缺记录仍须降级为低置信度。
 	for dirty, reason := range map[string]model.QuotaConfidenceReason{
 		dirtyReasonExternalConsumption: model.QuotaReasonUnmatchedUsage,
-		dirtyReasonProcessRestartGap:   model.QuotaReasonMissingInterval,
 		dirtyReasonIncompleteUsage:     model.QuotaReasonMissingInterval,
 	} {
 		for i := range records {
 			records[i].IncompleteCalls = 0
 			records[i].DirtyDeltaFraction = .35
-			records[i].DirtyReasons = []string{dirty}
+			records[i].DirtyReasons = []string{dirtyReasonProcessRestartGap, dirty}
 		}
 		check("low", reason)
 	}

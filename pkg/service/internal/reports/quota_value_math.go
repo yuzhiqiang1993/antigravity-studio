@@ -47,10 +47,7 @@ func repriceWindowRecord(
 ) repricedWindowMetrics {
 	var out repricedWindowMetrics
 	if rec.DirtyDeltaFraction > 0 {
-		out.GapReason = model.QuotaReasonMissingInterval
-		if slices.Contains(rec.DirtyReasons, dirtyReasonExternalConsumption) {
-			out.GapReason = model.QuotaReasonUnmatchedUsage
-		}
+		out.GapReason = dirtyConfidenceGapReason(rec.DirtyReasons)
 	}
 	byModel := make(map[string]*repricedModelMetric)
 
@@ -193,6 +190,23 @@ func (a *weightedSampleAccumulator) limitation() model.QuotaConfidenceReason {
 		return a.gapReason
 	}
 	return model.QuotaReasonBackfill
+}
+
+// dirtyConfidenceGapReason 区分真正影响可信度的记录缺失与正常的进程重启跳过段。
+// 仅因重启跳过的空白段不会混入干净段分子分母，其观测跨度缩短已体现在权重与 sumDelta 中。
+func dirtyConfidenceGapReason(reasons []string) model.QuotaConfidenceReason {
+	if len(reasons) == 0 {
+		return model.QuotaReasonMissingInterval
+	}
+	if slices.Contains(reasons, dirtyReasonExternalConsumption) {
+		return model.QuotaReasonUnmatchedUsage
+	}
+	for _, r := range reasons {
+		if r != "" && r != dirtyReasonProcessRestartGap {
+			return model.QuotaReasonMissingInterval
+		}
+	}
+	return ""
 }
 
 func weightedQuantile(items []weightedValue, q float64) float64 {
