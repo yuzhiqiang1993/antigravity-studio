@@ -29,6 +29,7 @@ type Resolver struct {
 	Accounts     *store.AccountStore
 	Config       *store.ConfigStore
 	Hosts        *hostroute.HostSupervisor
+	Profiles     *network.HostProfiles
 	ActiveEmails func() map[string]string
 }
 

@@ -10,7 +10,8 @@ import (
 
 func (s *StudioService) catalogResolver() catalogmgr.Resolver {
 	return catalogmgr.Resolver{
-		State: &s.officialCatalog, Accounts: s.accountStore, Config: s.configStore, Hosts: &s.hostSup, ActiveEmails: s.GetHostActiveEmails,
+		State: &s.officialCatalog, Accounts: s.accountStore, Config: s.configStore,
+		Hosts: &s.hostSup, Profiles: s.clientRegistry.Hosts(), ActiveEmails: s.GetHostActiveEmails,
 	}
 }
 

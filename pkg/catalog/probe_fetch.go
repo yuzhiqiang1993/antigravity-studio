@@ -79,6 +79,17 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 		return nil, network.AccountAuthError("当前账号暂无可用认证凭据")
 	}
 
+	// 项目查询与目录请求共用同一份编辑器构建，不能随全局来源切换或借用其他宿主。
+	provider := p.userAgentProvider
+	if host := model.NormalizeOfficialCatalogHostType(opts.Source.Host); host == model.HostTypeIDE || host == model.HostTypeExtension {
+		build := opts.Source.EditorBuild
+		if build.Version == "" {
+			return nil, network.ErrCloudCodeUserAgentUnavailable
+		}
+		provider = func() string {
+			return network.CloudCodeUserAgentWithBuild(build.Version, build.Subclient, build.BuildCL)
+		}
+	}
 	token := opts.AccessToken
 	attemptedRefresh := false
 	refreshedIn := false
@@ -112,7 +123,7 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 		if client == nil {
 			client = p.httpClient
 		}
-		worker := NewProbeWithHTTPDoer(p.projects, client, p.userAgentProvider)
+		worker := NewProbeWithHTTPDoer(p.projects, client, provider)
 		result, err := worker.executeFetch(ctx, token, opts.ProjectID, opts.OnProjectIDResolved, opts.ExcludedModelIDs)
 		if err == nil {
 			if err := p.commitWorkerCatalog(worker, opts.Source); err != nil {

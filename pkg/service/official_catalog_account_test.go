@@ -542,3 +542,81 @@ func BenchmarkOfficialCatalogSource(b *testing.B) {
 		}
 	}
 }
+
+func TestEditorCatalogRefreshesOnBuildChange(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfg, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := model.AccountInfo{ID: "selected", Profile: model.AccountProfile{Email: "demo@example.invalid"}, Tokens: model.OAuthTokens{AccessToken: "fixture"}}
+	if err := accounts.SaveAccount(a); err != nil {
+		t.Fatal(err)
+	}
+	clients := network.NewRegistry()
+	defer clients.CloseAll()
+	s := &StudioService{configStore: cfg, accountStore: accounts, clientRegistry: clients, paths: paths}
+	s.catalogProbe = catalog.NewProbe(clients, s.officialUserAgentProvider)
+	s.catalogProbe.SetSourceProvider(s.catalogResolver().Source)
+	s.hostEnv().Observe([]model.HostDetailedStatus{
+		{Type: model.HostTypeApp, IsInstalled: true, Version: "2.43.1"}, {Type: model.HostTypeCLI, IsInstalled: true, Version: "1.6.7"},
+		{Type: model.HostTypeVSCode, IsInstalled: true, Version: "1.14.0"}, {Type: model.HostTypeIDE, IsInstalled: true, Version: "2.10.0"},
+	})
+	if err := s.SetOfficialCatalogAccount(a.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ host, sub, version string }{{"extension", "vscode", "1.14.0"}, {"ide", "ide", "2.10.0"}} {
+		if err := s.SetOfficialCatalogHost(tc.host); err != nil {
+			t.Fatal(err)
+		}
+		old := s.catalogResolver().Source()
+		missing := old
+		missing.EditorBuild = network.CloudCodeHostBuildProfile{}
+		if _, err := s.catalogProbe.Fetch(t.Context(), catalog.FetchOptions{Source: missing, AccessToken: "fixture", HTTPClient: &http.Client{Transport: serviceRoundTripFunc(func(*http.Request) (*http.Response, error) {
+			t.Fatal("编辑器缺少构建信息时借用了其他宿主")
+			return nil, nil
+		})}}); !errors.Is(err, network.ErrCloudCodeUserAgentUnavailable) {
+			t.Fatal(err)
+		}
+		const subset = `{"models":{"claude":{"displayName":"Claude"}},"agentModelSorts":[{"groups":[{"modelIds":["claude"]}]}]}`
+		catalogmgr.SaveCache(paths, subset, old)
+		s.upstream().LoadCache()
+		if !s.catalogProbe.HasData() {
+			t.Fatal("未载入同源缓存")
+		}
+		ua := network.CloudCodeUserAgentWithBuild(tc.version, tc.sub, "112233")
+		clients.Hosts().ObserveCloudCodeUserAgentForHost(tc.host, ua)
+		calls := 0
+		clients.GetAPIClient(&a).Transport = serviceRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.UserAgent() != ua || r.Header.Get("Authorization") != "Bearer fixture" {
+				t.Fatalf("目录请求的宿主或账号不匹配 %q", r.UserAgent())
+			}
+			if r.URL.Path == network.CloudCodeLoadCodeAssistPath {
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"cloudaicompanionProject":"fixture-project"}`))}, nil
+			}
+			if r.URL.Path != network.CloudCodeFetchAvailableModelsPath {
+				t.Fatal(r.URL.Path)
+			}
+			calls++
+			const raw = `{"models":{"claude":{"displayName":"Claude"},"gemini":{"displayName":"Gemini"}},"agentModelSorts":[{"groups":[{"modelIds":["gemini","claude"]}]}]}`
+			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(raw))}, nil
+		})
+		if err := s.EnsureOfficialCatalog(); err != nil {
+			t.Fatal(err)
+		}
+		if calls != 1 || len(s.GetOfficialCatalog().RoleModelIDs["agent"]) != 2 {
+			t.Fatalf("%s 仍在复用旧的目录，实际请求数 %d", tc.host, calls)
+		}
+		if _, err := s.catalogProbe.ApplyRawCatalogForSource(subset, nil, old); err == nil {
+			t.Fatal("接受了过去构建的迟到响应")
+		}
+		s.catalogProbe.Clear()
+		if err := s.EnsureOfficialCatalog(); err != nil || calls != 1 {
+			t.Fatal("相同构建未复用缓存", calls, err)
+		}
+	}
+}

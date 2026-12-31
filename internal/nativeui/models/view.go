@@ -56,6 +56,7 @@ type screen struct {
 	policy                      *ui.Signal[*policyTarget]
 	details                     *ui.Signal[*details]
 	probes                      map[string]*probeSet
+	catalogUpdated              bool
 }
 
 func View(p *kit.Page) {
@@ -77,7 +78,11 @@ func (v *screen) attach() {
 		n.attach()
 	}
 	v.mount()
-	p.On("desktop_refresh config_updated model_catalog_updated account_list_updated account_quota_updated host_status_changed host_active_emails_changed upstream_health_changed", v.reload)
+	p.On("desktop_refresh config_updated account_list_updated account_quota_updated host_status_changed host_active_emails_changed upstream_health_changed", v.reload)
+	p.OnEventOnly("model_catalog_updated", func() {
+		v.catalogUpdated = true
+		v.reload()
+	})
 	v.reload()
 }
 
@@ -182,7 +187,10 @@ func (v *screen) reload() {
 		if !reflect.DeepEqual(prev, &next) {
 			v.data.Set(&next)
 		}
-		if changed && next.source.problem == "" && len(next.groups) == 0 {
+		// 首次同步期间也可能收到编辑器构建更新。消费一次通知，避免失败后随常规刷新反复请求。
+		checkCatalog := changed || v.catalogUpdated || len(prev.groups) > 0
+		v.catalogUpdated = false
+		if checkCatalog && next.source.problem == "" && len(next.groups) == 0 {
 			v.syncCatalog(next.source.key, false, false)
 		}
 	})

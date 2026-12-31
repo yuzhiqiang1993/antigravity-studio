@@ -16,9 +16,10 @@ import (
 
 // Source 标识目录所属宿主与账号；Generation 阻止切走再切回后的旧请求提交。
 type Source struct {
-	Host       string `json:"host"`
-	AccountID  string `json:"account_id"`
-	Generation uint64 `json:"generation"`
+	Host        string                            `json:"host"`
+	AccountID   string                            `json:"account_id"`
+	Generation  uint64                            `json:"generation"`
+	EditorBuild network.CloudCodeHostBuildProfile `json:"editor_build,omitzero"`
 }
 
 type modifiedCatalogCacheEntry struct {

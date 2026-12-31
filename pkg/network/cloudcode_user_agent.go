@@ -64,9 +64,9 @@ func CloudCodeEnvBaseURL() string {
 
 // CloudCodeHostBuildProfile 描述单个宿主的 CloudCode 客户端标识（subclient/version/cl）。
 type CloudCodeHostBuildProfile struct {
-	Subclient string
-	Version   string
-	BuildCL   string
+	Subclient string `json:"subclient,omitempty"`
+	Version   string `json:"version"`
+	BuildCL   string `json:"build_cl,omitempty"`
 }
 
 type installedHostEntry struct {
@@ -401,6 +401,15 @@ func (h *HostProfiles) CloudCodeUserAgentForHost(hostType, detectedVersion strin
 		p.Subclient = "cli"
 	}
 	return CloudCodeUserAgentWithBuild(p.Version, p.Subclient, p.BuildCL)
+}
+
+// EditorBuild 在目录锁内只读当前编辑器的构建，不探测进程，也不回退到其他宿主。
+func (h *HostProfiles) EditorBuild(host string) CloudCodeHostBuildProfile {
+	key := model.NormalizeOfficialCatalogHostType(host)
+	if h == nil || key != model.HostTypeIDE && key != model.HostTypeExtension {
+		return CloudCodeHostBuildProfile{}
+	}
+	return h.effectiveHostProfile(key, "")
 }
 
 func (h *HostProfiles) effectiveHostProfile(hostKey, detectedVersion string) CloudCodeHostBuildProfile {

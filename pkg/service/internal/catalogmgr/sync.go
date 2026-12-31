@@ -198,6 +198,11 @@ func (s *Service) ProxyCatalogUpdated(rawBody, accountID string) {
 // HostBuildUpdated 当代理观测到更高版本或带有构建 CL 的官方宿主请求时，
 // 为仍缺失最新官方目录模型的可用账号触发一次按需额度/模型刷新。
 func (s *Service) HostBuildUpdated(version, buildCL string) {
+	if s != nil && s.Events != nil && s.Probe != nil && version != "" && !s.Probe.HasData() {
+		if build := s.Source().EditorBuild; build.Version == version && build.BuildCL == buildCL {
+			s.Events.EmitCatalogSource(0, "editor_build_updated")
+		}
+	}
 	if s == nil || s.QueueQuota == nil || s.Accounts == nil || strings.TrimSpace(buildCL) == "" {
 		return
 	}
