@@ -77,12 +77,7 @@ func (p *AccountPool) selectAccountWithContext(
 	if parentID == "" && dCtx.SessionID != "" {
 		parentID = p.resolveParentSessionID(dCtx.SessionID)
 	}
-	isSubagent := dCtx.IsSubagent || parentID != ""
-	dCtx.IsSubagent, dCtx.ParentSessionID = isSubagent, parentID
-	effectiveSessionID := dCtx.SessionID
-	if isSubagent && parentID != "" {
-		effectiveSessionID = parentID
-	}
+	dCtx.IsSubagent, dCtx.ParentSessionID = dCtx.IsSubagent || parentID != "", parentID
 
 	allAccounts = p.lockSelectionAccounts()
 	defer p.selectorMu.Unlock()
@@ -90,7 +85,18 @@ func (p *AccountPool) selectAccountWithContext(
 		return nil, nil
 	}
 
-	pipe := p.prepareSelectionPipeline(allAccounts, quotas, &dCtx, false)
+	pipe := p.prepareSelectionPipeline(allAccounts, quotas, &dCtx, false, p.getRelayConfigForAccounts(allAccounts))
+	return p.selectPreparedAccount(ctx, allAccounts, quotas, dCtx, pipe)
+}
+
+// selectPreparedAccount 在调用方持有的选择器状态上执行首次选举。模拟请求使用独立副本。
+func (p *AccountPool) selectPreparedAccount(ctx context.Context, allAccounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot,
+	dCtx model.AccountDecisionContext, pipe selectionPipelineResult) (*model.AccountSelectionDecision, error) {
+	isSubagent, parentID := dCtx.IsSubagent, dCtx.ParentSessionID
+	effectiveSessionID := dCtx.SessionID
+	if isSubagent && parentID != "" {
+		effectiveSessionID = parentID
+	}
 	if pipe.err != nil || pipe.decision != nil || len(pipe.candidates) == 0 {
 		return pipe.decision, pipe.err
 	}
@@ -319,7 +325,7 @@ func (p *AccountPool) selectNextAfterFailure(
 	}
 	dCtx.PoolAccountIDs = accountIDs(allAccounts)
 
-	pipe := p.prepareSelectionPipeline(allAccounts, quotas, &dCtx, true)
+	pipe := p.prepareSelectionPipeline(allAccounts, quotas, &dCtx, true, p.getRelayConfigForAccounts(allAccounts))
 	if pipe.err != nil || pipe.decision != nil || len(pipe.candidates) == 0 {
 		return pipe.decision, pipe.err
 	}

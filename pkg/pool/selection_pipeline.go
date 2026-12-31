@@ -41,8 +41,8 @@ func (p *AccountPool) prepareSelectionPipeline(
 	quotas map[string]model.AccountQuotaSnapshot,
 	dCtx *model.AccountDecisionContext,
 	isRetry bool,
+	relayCfg model.AccountPoolRelayConfig,
 ) selectionPipelineResult {
-	relayCfg := p.getRelayConfigForAccounts(allAccounts)
 	if !relayCfg.Enabled {
 		p.clearRuntimeSelectorsLocked()
 		if isRetry {
