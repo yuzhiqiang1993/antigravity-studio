@@ -14,10 +14,6 @@ type accountTagsResponse struct {
 	Tags []string `json:"tags"`
 }
 
-type confirmOnlyRequest struct {
-	Confirm bool `json:"confirm"`
-}
-
 type accountCleanResponse struct {
 	Preview        bool     `json:"preview"`
 	InvalidCount   int      `json:"invalid_count"`
@@ -102,7 +98,7 @@ func (s *Server) handleAccountSyncHost(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleAccountCleanInvalid(w http.ResponseWriter, r *http.Request) {
-	var req confirmOnlyRequest
+	var req wire.ConfirmOnlyRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "参数格式无效")
 		return
@@ -160,7 +156,7 @@ func (s *Server) handleHostLaunchPreview(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleHostMigrateEnv(w http.ResponseWriter, r *http.Request) {
-	var req confirmOnlyRequest
+	var req wire.ConfirmOnlyRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "参数格式无效")
 		return

@@ -378,7 +378,7 @@ func isLoopbackHost(hostHeader string) bool {
 	return model.IsLoopbackHost(host)
 }
 
-func decodeJSONBody[T controlRequest](w http.ResponseWriter, r *http.Request, dst *T) error {
+func decodeJSONBody[T wire.Request](w http.ResponseWriter, r *http.Request, dst *T) error {
 	r.Body = http.MaxBytesReader(w, r.Body, wire.MaxBodyBytes)
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {

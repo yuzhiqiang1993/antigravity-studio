@@ -139,7 +139,7 @@ func sanitizeActivityLogItem(row model.ActivityLog) activityLogsControlItem {
 }
 
 func (s *Server) handleControlAssetsSync(w http.ResponseWriter, r *http.Request) {
-	var req confirmOnlyRequest
+	var req wire.ConfirmOnlyRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "参数格式无效")
 		return
@@ -249,5 +249,5 @@ func (c *cliContext) cmdSystemSyncAssets(args []string) int {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return c.emitArgError("用法: studioctl system sync-assets --confirm")
 	}
-	return postAndEmit(c, wire.PathControlSyncAssets, confirmOnlyRequest{Confirm: *confirm})
+	return postAndEmit(c, wire.PathControlSyncAssets, wire.ConfirmOnlyRequest{Confirm: *confirm})
 }

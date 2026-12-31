@@ -14,7 +14,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 )
 
-func postAndEmit[T controlRequest](c *cliContext, path string, request T) int {
+func postAndEmit[T wire.Request](c *cliContext, path string, request T) int {
 	raw, err := json.Marshal(request)
 	if err != nil {
 		return c.emitArgError(err.Error())

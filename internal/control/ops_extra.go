@@ -160,7 +160,7 @@ func (s *Server) writeChangelogResponse(w http.ResponseWriter, version string, l
 }
 
 func (s *Server) handleActivityClear(w http.ResponseWriter, r *http.Request) {
-	var req confirmOnlyRequest
+	var req wire.ConfirmOnlyRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "参数格式无效")
 		return
@@ -359,7 +359,7 @@ func (c *cliContext) cmdActivity(args []string) int {
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
 			return c.emitArgError("用法: studioctl activity clear --confirm")
 		}
-		return postAndEmit(c, wire.PathActivityClear, confirmOnlyRequest{Confirm: *confirm})
+		return postAndEmit(c, wire.PathActivityClear, wire.ConfirmOnlyRequest{Confirm: *confirm})
 	default:
 		return c.emitArgError(usage)
 	}

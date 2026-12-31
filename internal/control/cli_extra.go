@@ -53,7 +53,7 @@ func (c *cliContext) cmdAccountCleanInvalid(args []string) int {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return c.emitArgError("用法: studioctl account clean-invalid [--confirm]")
 	}
-	return postAndEmit(c, wire.PathAccountsCleanInvalid, confirmOnlyRequest{Confirm: *confirm})
+	return postAndEmit(c, wire.PathAccountsCleanInvalid, wire.ConfirmOnlyRequest{Confirm: *confirm})
 }
 
 func (c *cliContext) cmdHostLaunchPreview(args []string) int {
@@ -80,7 +80,7 @@ func (c *cliContext) cmdHostMigrateEnv(args []string) int {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return c.emitArgError("用法: studioctl host migrate-env --confirm")
 	}
-	return postAndEmit(c, wire.PathHostsMigrateEnv, confirmOnlyRequest{Confirm: *confirm})
+	return postAndEmit(c, wire.PathHostsMigrateEnv, wire.ConfirmOnlyRequest{Confirm: *confirm})
 }
 
 func (c *cliContext) cmdModelsSync(args []string) int {
