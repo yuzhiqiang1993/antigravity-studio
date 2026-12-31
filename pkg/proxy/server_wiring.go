@@ -294,6 +294,16 @@ func (s *Server) observeIncomingCloudCodeUserAgent(r *http.Request, knownClientS
 	}
 	ua := r.UserAgent()
 	profiles := s.getClientRegistry().Hosts()
+	// 仅在目录请求上核对编辑器自带的 Hub，避免在每次推理时重复反查进程。
+	if profiles != nil && IsOfficialCatalogPath(r.URL.Path) && strings.HasPrefix(strings.ToLower(ua), "antigravity/hub/") {
+		owner := s.credentialHostSource(r)
+		if build, changed := profiles.ObserveEditorHub(owner, ua); build.Version != "" {
+			if changed {
+				s.notifyHostBuildUpdated(build)
+			}
+			return
+		}
+	}
 	subclient, canAdvance := profiles.CanAdvanceOfficialHostUserAgent(ua)
 	if !canAdvance {
 		return
@@ -322,6 +332,10 @@ func (s *Server) observeIncomingCloudCodeUserAgent(r *http.Request, knownClientS
 		return
 	}
 	s.identities.RecordCloudCodeHostBuildForHost(hostKey, profile.Subclient, profile.Version, profile.BuildCL)
+	s.notifyHostBuildUpdated(profile)
+}
+
+func (s *Server) notifyHostBuildUpdated(profile network.CloudCodeHostBuildProfile) {
 	s.mu.RLock()
 	cb := s.onOfficialHostBuildUpdated
 	s.mu.RUnlock()

@@ -805,3 +805,34 @@ func TestHandleSelectedOfficialCatalogReconcilesBYOKConflictAndPreservesObserved
 		t.Fatalf("source switch cleared historical officialRuntimeIDs: %+v", observed)
 	}
 }
+
+func TestEditorHubBuildBoundToVerifiedInstallation(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
+	clients := network.NewRegistry()
+	defer clients.CloseAll()
+	s.SetClientRegistry(clients)
+	h := clients.Hosts()
+	editor := model.HostDetailedStatus{Type: model.HostTypeVSCode, IsInstalled: true, Version: "1.14.0"}
+	app := model.HostDetailedStatus{Type: model.HostTypeApp, IsInstalled: true, Version: "2.43.1"}
+	h.SetInstalledCloudCodeHosts([]model.HostDetailedStatus{app, editor})
+	ua := network.CloudCodeUserAgentWithBuild("2.43.1", "hub", "555")
+	h.ObserveCloudCodeUserAgentForHost("app", ua)
+	r := withTestHostConnection(httptest.NewRequest(http.MethodPost, network.CloudCodeFetchAvailableModelsPath, nil))
+	r.Header.Set("User-Agent", ua)
+	r.Header.Set("X-Antigravity-Client", "vscode")
+	s.observeIncomingCloudCodeUserAgent(r)
+	if got := h.CloudCodeUserAgentForHost("extension", ""); got != network.CloudCodeUserAgent(editor.Version, "") {
+		t.Fatalf("未经核实的声明改变了客户端 %s", got)
+	}
+	s.SetClientSourceResolver(requestctx.ClientSourceDetectors{ResolveConnClientFn: func(string, string) string { return "VS Code" }})
+	s.observeIncomingCloudCodeUserAgent(r)
+	h.SetInstalledCloudCodeHosts([]model.HostDetailedStatus{editor, app})
+	if got := h.CloudCodeUserAgentForHost("extension", editor.Version); got != ua {
+		t.Fatalf("丢失已核实的 Hub 构建 %s", got)
+	}
+	editor.Version = "1.15.0"
+	h.SetInstalledCloudCodeHosts([]model.HostDetailedStatus{editor, app})
+	if got := h.CloudCodeUserAgentForHost("extension", ""); got != network.CloudCodeUserAgent(editor.Version, "") || h.CloudCodeUserAgentForHost("app", "") != ua {
+		t.Fatalf("升级后串用了旧构建 %s", got)
+	}
+}

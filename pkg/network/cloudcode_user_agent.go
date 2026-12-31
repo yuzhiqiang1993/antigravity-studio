@@ -72,6 +72,7 @@ type CloudCodeHostBuildProfile struct {
 type installedHostEntry struct {
 	installed bool
 	version   string
+	hub       CloudCodeHostBuildProfile // 编辑器捆绑的 Hub 可能独立版本化，仅限本次安装。
 }
 
 type parsedCloudCodeVersion struct {
@@ -110,7 +111,11 @@ func (h *HostProfiles) SetInstalledCloudCodeHosts(hosts []model.HostDetailedStat
 			if host.IsInstalled {
 				version = strings.TrimSpace(host.Version)
 			}
-			h.installed[key] = installedHostEntry{installed: host.IsInstalled, version: version}
+			entry := installedHostEntry{installed: host.IsInstalled, version: version}
+			if old := prev[key]; old.installed && entry.installed && old.version == version {
+				entry.hub = old.hub
+			}
+			h.installed[key] = entry
 		}
 	}
 	for key, prevEntry := range prev {
@@ -184,6 +189,10 @@ func (h *HostProfiles) advanceHostBuildProfile(hostType, subclient, version, bui
 	}
 	h.profiles[hostKey] = next
 	if wireObserved {
+		if entry.hub.Version != "" {
+			entry.hub = CloudCodeHostBuildProfile{}
+			h.installed[hostKey] = entry
+		}
 		h.observed[hostKey] = true
 	} else if cur.Version != next.Version {
 		delete(h.observed, hostKey)
@@ -423,6 +432,9 @@ func (h *HostProfiles) effectiveHostProfile(hostKey, detectedVersion string) Clo
 				return cached
 			}
 			return CloudCodeHostBuildProfile{}
+		}
+		if entry.hub.Version != "" {
+			return entry.hub
 		}
 		if cached.Version != targetVer {
 			return CloudCodeHostBuildProfile{Version: targetVer}

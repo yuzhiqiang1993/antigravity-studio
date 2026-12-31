@@ -57,6 +57,31 @@ func (h *HostProfiles) CanAdvanceOfficialHostUserAgent(ua string) (subclient str
 	return "", false
 }
 
+// ObserveEditorHub 仅用于已确认编辑器进程归属的目录请求。保留整组运行时版本和 CL，
+// 不把 Hub 构建号套到扩展安装版本上，也不持久化跨版本信息。
+func (h *HostProfiles) ObserveEditorHub(host, ua string) (CloudCodeHostBuildProfile, bool) {
+	host = model.NormalizeOfficialCatalogHostType(host)
+	if h == nil || host != model.HostTypeExtension && host != model.HostTypeIDE {
+		return CloudCodeHostBuildProfile{}, false
+	}
+	sub, version, cl, ok := parseOfficialHostUserAgent(ua)
+	if _, valid := parseCloudCodeHostVersion(version); !ok || !valid || sub != "hub" || cl == "" {
+		return CloudCodeHostBuildProfile{}, false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	entry := h.installed[host]
+	if _, valid := parseCloudCodeHostVersion(entry.version); !entry.installed || !valid || version == entry.version {
+		return CloudCodeHostBuildProfile{}, false
+	}
+	if entry.hub.Version == version && compareCloudCodeBuildCL(entry.hub.BuildCL, cl) >= 0 {
+		return entry.hub, false
+	}
+	entry.hub = CloudCodeHostBuildProfile{Subclient: sub, Version: version, BuildCL: cl}
+	h.installed[host] = entry
+	return entry.hub, true
+}
+
 // Hub 流量可能来自编辑器。其余有明确标识的客户端不能跨宿主写入。
 func matchesHostSubclient(host, subclient string, fromRequest bool) bool {
 	switch subclient {
