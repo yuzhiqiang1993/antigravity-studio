@@ -44,6 +44,7 @@ type activityMetadata struct {
 	GeneratedImageCount    int                       `json:"generated_image_count,omitempty"`
 	GeneratedImageMimeType string                    `json:"generated_image_mime_type,omitempty"`
 	ContextBreakdown       *model.ContextBreakdown   `json:"context_breakdown,omitempty"`
+	Trace                  *model.ActivityTrace      `json:"request_trace,omitempty"`
 	BYOKDiagnostics        *byokDiagnostics          `json:"byok_diagnostics,omitempty"`
 	RelayCategory          *string                   `json:"relay_category,omitempty"`
 	DecisionReason         *string                   `json:"decision_reason,omitempty"`

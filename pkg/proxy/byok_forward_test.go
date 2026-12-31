@@ -516,6 +516,16 @@ func TestOfficialForwardingRelayAndAttribution(t *testing.T) {
 	if activity.RoutingStrategy == nil || *activity.RoutingStrategy != string(model.StrategyFailoverRelay) {
 		t.Fatalf("routing strategy = %v", activity.RoutingStrategy)
 	}
+	var meta struct {
+		Trace model.ActivityTrace `json:"request_trace"`
+	}
+	if activity.ExtraMetadataJSON == nil || json.Unmarshal([]byte(*activity.ExtraMetadataJSON), &meta) != nil || len(meta.Trace.Attempts) != 2 {
+		t.Fatalf("missing relay trace: %+v", meta.Trace)
+	}
+	steps := meta.Trace.Attempts
+	if steps[0].Status != 429 || steps[0].AccountID != "primary" || steps[1].Status != 200 || steps[1].AccountID != "backup" || steps[1].StartMs < steps[0].StartMs+steps[0].WaitMs || meta.Trace.SelectionMs == nil {
+		t.Fatalf("incorrect relay trace: %+v", meta.Trace)
+	}
 	if activity.TotalTokens == nil || *activity.TotalTokens != 8 {
 		t.Fatalf("total tokens = %v, want 8", activity.TotalTokens)
 	}

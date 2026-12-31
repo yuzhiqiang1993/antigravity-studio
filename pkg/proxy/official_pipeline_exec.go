@@ -199,7 +199,7 @@ func (p *officialPipeline) executeRetryLoop() (upstreamResp *http.Response, abor
 		p.publishAttribution()
 		p.upstreamAttempts++
 
-		resp, doErr := client.Do(upstreamReq)
+		resp, doErr, recorded := p.trace.do(client, upstreamReq, p.start, model.ActivityAttempt{AccountID: p.accountID, Decision: p.decisionReasonCode})
 		if doErr != nil {
 			if p.r.Context().Err() == nil {
 				evictClientIdleConnections(client)
@@ -214,6 +214,7 @@ func (p *officialPipeline) executeRetryLoop() (upstreamResp *http.Response, abor
 			return resp, false
 		}
 		p.lastInspection = inspectRelayResponse(resp)
+		recorded.Failure = p.lastInspection.FailureKind
 		if p.r.Context().Err() == nil && resp.StatusCode != http.StatusForbidden &&
 			p.lastInspection.FailureKind != model.RelayFailureAccountUnavailable && p.handlePayloadSanitizeRetry(attempt, resp) {
 			_ = resp.Body.Close()
@@ -272,6 +273,7 @@ func (p *officialPipeline) prepareRetryAttempt(attempt int, fullURL string) (*ht
 		if errors.Is(buildErr, errAbortedBeforeDelivery) {
 			return nil, attemptAborted
 		}
+		p.traceProjectFailure(buildErr)
 		return nil, p.handleRelayedProjectResolveFailure(attempt, buildErr)
 	}
 	if action := p.checkAttemptState(); action != attemptReady {
@@ -397,6 +399,7 @@ func (p *officialPipeline) handlePayloadSanitizeRetry(attempt int, resp *http.Re
 					resp.StatusCode, strippedCount, len(p.bodyBytes), len(strippedBody))
 				p.bodyBytes = strippedBody
 				p.rawBodyBytes = strippedBody
+				p.trace.next = "historical_media"
 				return true
 			}
 		} else if requestctx.IsPayloadTooLargeResponse(resp) {
@@ -412,6 +415,7 @@ func (p *officialPipeline) handlePayloadSanitizeRetry(attempt int, resp *http.Re
 				p.markRetryingAction()
 				log.Printf("[ProxyServer] 官方上游返回 400 思考签名不兼容，已清洗 %d 个异源历史轮次并原地重试", sanitizedCount)
 				p.bodyBytes = sanitizedBody
+				p.trace.next = "thought_signature"
 				return true
 			}
 		} else if isInvalidThoughtSignatureResponse(resp) {

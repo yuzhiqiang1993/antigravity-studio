@@ -43,6 +43,7 @@ func (p *officialPipeline) writeNoUpstreamResponse() {
 func (p *officialPipeline) terminalActivity(reqID string, statusCode int, durationMs int64) terminalActivityParams {
 	return terminalActivityParams{
 		ReqID:            reqID,
+		Trace:            p.trace.summary(),
 		Request:          p.r,
 		Path:             p.cleanPath,
 		BodyBytes:        p.bodyBytes,

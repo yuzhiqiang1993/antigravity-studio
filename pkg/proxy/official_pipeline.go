@@ -69,6 +69,7 @@ type officialPipeline struct {
 	failedAccountIDs            []string
 	refreshedAccounts           map[string]bool
 	breakerPenalizedAccounts    map[string]bool
+	trace                       requestTrace
 	upstreamAttempts            int
 	failoverSwitches            int
 	accountUnavailableFailovers int
@@ -331,7 +332,10 @@ func (p *officialPipeline) selectInitialAccount() bool {
 			p.decisionReasonCode = model.ReasonRelayDisabledKeepHost
 			p.decisionReason = "Relay disabled; keep host account"
 		} else if s.accountPool != nil {
+			selection := time.Now()
 			p.selectPoolInitialAccount()
+			p.trace.SelectionAtMs = traceOffset(p.start, selection)
+			p.trace.SelectionMs = new(time.Since(selection).Milliseconds())
 		}
 
 		p.attribution.RoutingStrategy = p.routingStrategy

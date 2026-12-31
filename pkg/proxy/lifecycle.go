@@ -43,6 +43,7 @@ type terminalActivityParams struct {
 	ByokProviderName    string
 	ByokRelayCategory   string
 	ByokDiagnostics     *byokDiagnostics
+	Trace               *model.ActivityTrace
 	StatusCode          int
 	Metrics             *sse.SSEMetrics
 	UsageComplete       bool
@@ -158,7 +159,7 @@ func (ar ActivityRecorder) RecordFailure(p terminalActivityParams) {
 		failedLog.RoutingStrategy = &st
 	}
 
-	meta := activityMetadata{PurposeMetadata: p.Session.Purpose.Metadata()}
+	meta := activityMetadata{PurposeMetadata: p.Session.Purpose.Metadata(), Trace: p.Trace}
 	if p.IsOfficial {
 		meta.officialQuotaActivitySnapshot = s.officialQuotaSnapshotMetadata(p)
 	}
@@ -363,6 +364,7 @@ func (s *Server) terminalActivityMetadata(p terminalActivityParams) *activityMet
 		}
 	}
 	meta := s.activityUsageMetadata(pricingModelID, pricingIdentity, p.Metrics, p.UsageComplete, p.IsOfficial, p.Session.Purpose)
+	meta.Trace = p.Trace
 	if p.Metrics != nil {
 		if p.Metrics.OutputText != "" {
 			meta.ExtractResponsePurpose(p.Metrics.OutputText, p.Session.Purpose)
