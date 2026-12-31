@@ -88,12 +88,19 @@ func (a *screen) workspace(id string) {
 func (a *screen) readPlans() {
 	svc := a.Svc
 	var plans kit.AccountTiers
+	var emails map[string]string
 	a.Load("activity.plans", func() error {
-		plans = kit.IndexAccountTiers(svc.GetAccounts(), svc.GetQuotas())
+		accounts := svc.GetAccounts()
+		plans = kit.IndexAccountTiers(accounts, svc.GetQuotas())
+		emails = make(map[string]string, len(accounts))
+		for _, acc := range accounts {
+			emails[acc.ID] = acc.Profile.Email
+		}
 		return nil
 	}, func(err error) {
 		if err == nil {
 			a.plans.Set(plans)
+			a.traceEmails.Set(emails)
 		}
 	})
 }

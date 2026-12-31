@@ -82,10 +82,11 @@ func TestPrivateDetailAndGrouping(t *testing.T) {
 	var a *screen
 	log := model.ActivityLog{ID: "req_1234567890123_0123456789abcdef", Timestamp: time.Now().UnixMilli(), StatusCode: 429,
 		ModelID: new("model-A"), SessionID: new("private-root::child"), SessionTitle: new("private-title"), ClientSource: new("app"),
-		RoutedAccountEmail: new("private@example.test"), ErrorMessage: new("private-error"), IsSubagent: true, ExtraMetadataJSON: new(`{"tool_calls":[{"name":"run_command","target":"private-target"}]}`)}
+		RoutedAccountEmail: new("private@example.test"), ErrorMessage: new("private-error"), IsSubagent: true, ExtraMetadataJSON: new(`{"request_trace":{"attempts":[{"start_ms":1,"wait_ms":2,"status":429,"account_id":"private-account","failure":"quota_exhausted"}]},"tool_calls":[{"name":"run_command","target":"private-target"}]}`)}
 	page := &model.ActivityPage{Page: 1, PageSize: 50, Total: 2, TotalPages: 1, Items: []model.ActivityLog{log, {ID: "b", StatusCode: 200, SessionID: new("private-root"), ClientSource: new("app"), ModelID: new("model-B")}}}
 	tt := ui.NewTester(func() {
 		a = newScreen(kit.NewPage(nil, nil, "en-US", true, nil))
+		a.traceEmails = ui.NewSignalFunc(map[string]string{"private-account": "private-email@example.test"}, nil)
 		a.data = ui.NewSignal(page)
 		a.prefs = ui.NewSignal(preferences{debug: true, auto: true, retention: 7})
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12)).Children(func() {
@@ -105,7 +106,7 @@ func TestPrivateDetailAndGrouping(t *testing.T) {
 		t.Fatal("private error panel incorrect")
 	}
 	click(t, tt, a.T("activityDetailCopySanitizedDiag"))
-	if !json.Valid([]byte(tt.Clipboard())) || strings.Contains(tt.Clipboard(), "private-") {
+	if !json.Valid([]byte(tt.Clipboard())) || !strings.Contains(tt.Clipboard(), "account_slot") || strings.Contains(tt.Clipboard(), "private-") {
 		t.Fatal("private clipboard data")
 	}
 	for _, tab := range []string{"activityDetailPurposeSection", "activityDetailTimingTitle", "activityDetailTokenSection"} {

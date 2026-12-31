@@ -110,6 +110,9 @@ func (a *screen) sections(r *record, d *debugData) {
 			a.section("activityToolProgressTitle", func() { a.tools(r) })
 		}
 		anchors[1] = a.section(keys[1], func() { a.timing(r) })
+		if trace := timelineFor(r); trace != nil {
+			a.section("activityTraceTitle", func() { a.traceView(r, trace) })
+		}
 		anchors[2] = a.section(keys[2], func() { a.route(r) })
 		anchors[3] = a.section(keys[3], func() { a.usage(r) })
 		if cost := r.cost(); cost != "" {

@@ -16,6 +16,7 @@ type preferences struct {
 }
 
 type screen struct {
+	traceEmails   *ui.Signal[map[string]string]
 	metadata      *ui.Signal[map[string]sessionInfo]
 	plans         *ui.Signal[kit.AccountTiers]
 	selectedGroup *ui.Memo[groupID]
@@ -46,7 +47,8 @@ func initialQuery(size int) *model.ActivityQuery {
 
 func newScreen(p *kit.Page) *screen {
 	a := &screen{
-		metadata: ui.NewSignalFunc(map[string]sessionInfo(nil), nil), plans: ui.NewSignalFunc(kit.AccountTiers(nil), nil),
+		traceEmails: ui.NewSignalFunc(map[string]string(nil), nil),
+		metadata:    ui.NewSignalFunc(map[string]sessionInfo(nil), nil), plans: ui.NewSignalFunc(kit.AccountTiers(nil), nil),
 		copied: ui.NewSignal(""),
 		Page:   p, query: ui.NewSignal(initialQuery(50)), search: ui.NewSignal(""),
 		prefs: ui.NewSignal(preferences{auto: true, port: model.DefaultGoProxyPort}),
