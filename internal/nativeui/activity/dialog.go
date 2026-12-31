@@ -91,7 +91,7 @@ func (a *screen) sections(r *record, d *debugData) {
 	selection := ui.NewSignal(-1)
 	jump := func(index int) {
 		options := ui.ScrollIntoViewOptions{Align: s.Start, NearestContainer: true}
-		if motionEnabled() {
+		if kit.MotionEnabled() {
 			options.Animation = &ui.Animation{Duration: 180 * time.Millisecond, Ease: powerOut}
 		}
 		anchors[index].ScrollIntoView(options)

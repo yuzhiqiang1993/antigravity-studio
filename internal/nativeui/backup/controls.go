@@ -8,21 +8,20 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 )
 
-func surface() s.Color    { return kit.Colors().Surface }
-func low() s.Color        { return kit.Colors().Low }
-func variant() s.Color    { return kit.Colors().VariantText }
-func motionEnabled() bool { return !ui.Current().Preferences().ReduceMotion }
+func surface() s.Color { return kit.Colors().Surface }
+func low() s.Color     { return kit.Colors().Low }
+func variant() s.Color { return kit.Colors().VariantText }
 
 // MyGo 的减少动态默认仍保留颜色和透明度动画。旧版也会关闭这两项。
 func transition(ms time.Duration, ease ui.Easing) s.Attr {
-	return s.When(motionEnabled, ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: ms, Ease: ease}}))
+	return s.When(kit.MotionEnabled, ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: ms, Ease: ease}}))
 }
 
 var (
 	standard    = ui.CubicBezier(.4, 0, .2, 1)
 	emphasis    = ui.CubicBezier(.2, 0, 0, 1)
 	feedback    = transition(150*time.Millisecond, standard)
-	noMotion    = s.When(func() bool { return !motionEnabled() }, ui.Animate(nil))
+	noMotion    = s.When(func() bool { return !kit.MotionEnabled() }, ui.Animate(nil))
 	rowFeedback = transition(100*time.Millisecond, standard)
 
 	secondary    = s.Of(s.FontSize(12), s.LineHeight(1.333), s.TextColor(s.LightDark(s.Hex("#475569"), s.Hex("#94a3b8"))))
@@ -60,7 +59,7 @@ func button(label string, primary bool, icon, click func()) ui.Element {
 func busyButton(label func() string, primary bool, icon func(), busy func() bool, click func()) ui.Element {
 	btn := ui.ButtonBase().Group().Label(label).OnClick(click)
 	btn.Style(s.Cursor(s.CursorPointer), s.Height(32), s.Radius(8), s.Gap(6), s.Padding(0, 12), s.FontSize(12), s.FontWeight(s.Semibold),
-		s.MaxWidth(s.Fill), s.Disabled(s.Opacity(.4)), s.When(motionEnabled, s.Pressed(s.Scale(.98))), feedback)
+		s.MaxWidth(s.Fill), s.Disabled(s.Opacity(.4)), s.When(kit.MotionEnabled, s.Pressed(s.Scale(.98))), feedback)
 	if primary {
 		btn.Style(kit.PrimaryFillStyle(), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, .05)}))
 	} else {
@@ -72,10 +71,10 @@ func busyButton(label func() string, primary bool, icon func(), busy func() bool
 	return btn.Children(func() {
 		draw := func() {
 			if icon != nil {
-				ui.Box().Style(s.NoShrink(true), s.When(motionEnabled,
+				ui.Box().Style(s.NoShrink(true), s.When(kit.MotionEnabled,
 					ui.Animate(&ui.Transition{Pose: true, Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: emphasis}}),
 					s.GroupHover(s.Y(-1), s.Scale(1.08)),
-					s.GroupPressed(s.Y(0), s.Scale(.9), ui.Animate(&ui.Transition{Pose: true, Animation: ui.Animation{Duration: 70 * time.Millisecond, Ease: emphasis}}))), s.When(func() bool { return motionEnabled() && btn.FocusVisible() }, s.Y(-1), s.Scale(1.08))).Children(icon)
+					s.GroupPressed(s.Y(0), s.Scale(.9), ui.Animate(&ui.Transition{Pose: true, Animation: ui.Animation{Duration: 70 * time.Millisecond, Ease: emphasis}}))), s.When(func() bool { return kit.MotionEnabled() && btn.FocusVisible() }, s.Y(-1), s.Scale(1.08))).Children(icon)
 			}
 		}
 		if busy != nil {

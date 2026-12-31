@@ -100,7 +100,7 @@ func (a *screen) rankValue(v *stat, i int, maximum, best float64) {
 func barMetric(value, maximum float64, color s.Color) {
 	ui.Row().Style(s.Height(3), s.Radius(2), s.Background(s.Palette.Border.Alpha(.4))).Children(func() {
 		if maximum > 0 && value > 0 {
-			ui.Box().Style(s.Width(s.Percent(float32(100*value/maximum))), s.Height(3), s.Radius(2), s.Background(color), s.When(motionEnabled, ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 300 * time.Millisecond, Ease: standard}, Size: true})))
+			ui.Box().Style(s.Width(s.Percent(float32(100*value/maximum))), s.Height(3), s.Radius(2), s.Background(color), s.When(kit.MotionEnabled, ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 300 * time.Millisecond, Ease: standard}, Size: true})))
 		}
 	})
 }

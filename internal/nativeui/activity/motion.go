@@ -17,12 +17,10 @@ var (
 	standard     = ui.CubicBezier(.4, 0, .2, 1)
 	gentle       = ui.CubicBezier(.42, 0, .58, 1)
 	powerOut     = ui.CubicBezier(.22, 1, .36, 1)
-	feedback     = s.When(motionEnabled, ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: standard}}))
-	actionMotion = s.When(motionEnabled, s.GroupHover(s.Y(-1), s.Scale(1.08)), s.GroupFocusWithin(s.Y(-1), s.Scale(1.08)), s.GroupPressed(s.Scale(.9), s.Y(0), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 70 * time.Millisecond, Ease: ui.CubicBezier(.2, 0, 0, 1)}})),
+	feedback     = s.When(kit.MotionEnabled, ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: standard}}))
+	actionMotion = s.When(kit.MotionEnabled, s.GroupHover(s.Y(-1), s.Scale(1.08)), s.GroupFocusWithin(s.Y(-1), s.Scale(1.08)), s.GroupPressed(s.Scale(.9), s.Y(0), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 70 * time.Millisecond, Ease: ui.CubicBezier(.2, 0, 0, 1)}})),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.CubicBezier(.2, 0, 0, 1)}}))
 )
-
-func motionEnabled() bool { return !ui.Current().Preferences().ReduceMotion }
 
 func (a *screen) scrollToTop(smooth bool) {
 	if a.list == nil {
@@ -64,7 +62,7 @@ func (a *screen) listMotion(batch *ui.Memo[*logBatch]) *listMotion {
 			return
 		}
 		logs := v.data.items
-		if prev.query != nil && len(logs) > 0 && motionEnabled() {
+		if prev.query != nil && len(logs) > 0 && kit.MotionEnabled() {
 			switch {
 			case changed:
 				if ui.Untrack(m.fade.Settled) {

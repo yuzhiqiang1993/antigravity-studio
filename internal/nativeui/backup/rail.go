@@ -211,7 +211,7 @@ func (w *workspace) targets() {
 						})
 						ui.Text(hint).Style(secondary, s.FontSize(11.5), s.LineHeight(1.5), s.SingleLine(true))
 					})
-					kit.Icon("chevron-right", 14).Style(s.TextColor(s.Palette.TextMuted), s.GroupHover(s.TextColor(s.Palette.Accent)), s.When(motionEnabled, s.GroupHover(s.X(2))), feedback)
+					kit.Icon("chevron-right", 14).Style(s.TextColor(s.Palette.TextMuted), s.GroupHover(s.TextColor(s.Palette.Accent)), s.When(kit.MotionEnabled, s.GroupHover(s.X(2))), feedback)
 				})
 			}
 		})
