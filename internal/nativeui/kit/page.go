@@ -175,11 +175,6 @@ func SafeMessage(raw string) string {
 	return redact.SafeMessage(raw)
 }
 
-// SafeMessageWithFallback 命中疑似凭据时整段替换为 fallback（如 "•••" 或 ""）。
-func SafeMessageWithFallback(raw, fallback string) string {
-	return redact.SafeMessageWithFallback(raw, fallback)
-}
-
 // SafeError 当 err 包含疑似凭据时返回仅含 marker 的脱敏错误。
 func SafeError(err error, marker string) error {
 	return redact.SafeError(err, marker)
@@ -190,9 +185,6 @@ func ContainsCredential(raw string) bool { return redact.ContainsCredential(raw)
 
 // IsSecretFieldName 判断 JSON/Header 字段名是否属于敏感凭据字段。
 func IsSecretFieldName(name string) bool { return redact.IsSecretFieldName(name) }
-
-// RedactText 将自由文本中的疑似凭据片段替换为 [REDACTED]。
-func RedactText(raw string) string { return redact.Text(raw) }
 
 // RedactTextWithMarker 将自由文本中的疑似凭据片段替换为指定标记。
 func RedactTextWithMarker(raw, marker string) string { return redact.TextWithMarker(raw, marker) }
