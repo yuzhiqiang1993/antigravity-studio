@@ -133,12 +133,12 @@ func (p *AccountPool) SelectBestEffortCircuitBrokenAccount(dCtx model.AccountDec
 	quotas := p.getQuotas()
 	rawAccounts := p.lockSelectionAccounts()
 	defer p.selectorMu.Unlock()
+	return p.softBypassFromSnapshot(rawAccounts, quotas, dCtx, p.getRelayConfigForAccounts(rawAccounts))
+}
+
+func (p *AccountPool) softBypassFromSnapshot(rawAccounts []model.AccountInfo, quotas map[string]model.AccountQuotaSnapshot, dCtx model.AccountDecisionContext, relayCfg model.AccountPoolRelayConfig) *model.AccountSelectionDecision {
 	allAccounts := excludeFailedAccounts(rawAccounts, dCtx)
-	if len(allAccounts) == 0 {
-		return nil
-	}
-	relayCfg := p.getRelayConfigForAccounts(rawAccounts)
-	if !relayCfg.Enabled {
+	if len(allAccounts) == 0 || !relayCfg.Enabled {
 		return nil
 	}
 	effectiveStrategy := effectivePoolStrategy(relayCfg, p.GetStrategy())
