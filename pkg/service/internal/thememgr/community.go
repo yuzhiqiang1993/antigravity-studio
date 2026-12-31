@@ -86,19 +86,9 @@ func (s *Service) InstallCommunityTheme(themeID string) (model.ThemePackActionRe
 
 func (s *Service) resolveCommunityRecordForInstall(cleanID string) (themes.CommunityRegistryRecord, error) {
 	studioLocale := s.studioLocaleTag()
-	forced := false
-	_, records, err := s.loadCommunityRegistry(false, studioLocale)
-	rec, ok := records[cleanID]
-	if !ok {
-		forced = true
-		_, records, err = s.loadCommunityRegistry(true, studioLocale)
-		if err != nil {
-			return themes.CommunityRegistryRecord{}, err
-		}
-		rec, ok = records[cleanID]
-		if !ok {
-			return themes.CommunityRegistryRecord{}, fmt.Errorf("社区主题广场中未找到 %q", cleanID)
-		}
+	rec, forced, err := s.lookupCommunityRecord(cleanID, studioLocale)
+	if err != nil {
+		return themes.CommunityRegistryRecord{}, err
 	}
 
 	installed, hasInstalled := s.findInstalledCommunityPack(rec.Item)
@@ -147,19 +137,26 @@ func (s *Service) resolveCommunityRecord(cleanID string) (themes.CommunityRegist
 			return rec, nil
 		}
 	}
-	_, records, err := s.loadCommunityRegistry(false, studioLocale)
+	rec, _, err := s.lookupCommunityRecord(cleanID, studioLocale)
+	return rec, err
+}
+
+// 首次读取失败时仍可能带回可用的旧缓存。未命中才强刷一次，
+// 并告知安装流程是否已强刷，避免版本比较时重复请求。
+func (s *Service) lookupCommunityRecord(cleanID, locale string) (themes.CommunityRegistryRecord, bool, error) {
+	_, records, _ := s.loadCommunityRegistry(false, locale)
 	if rec, ok := records[cleanID]; ok {
-		return rec, nil
+		return rec, false, nil
 	}
-	_, records, err = s.loadCommunityRegistry(true, studioLocale)
+	_, records, err := s.loadCommunityRegistry(true, locale)
 	if err != nil {
-		return themes.CommunityRegistryRecord{}, err
+		return themes.CommunityRegistryRecord{}, true, err
 	}
 	rec, ok := records[cleanID]
 	if !ok {
-		return themes.CommunityRegistryRecord{}, fmt.Errorf("社区主题广场中未找到 %q", cleanID)
+		return themes.CommunityRegistryRecord{}, true, fmt.Errorf("社区主题广场中未找到 %q", cleanID)
 	}
-	return rec, nil
+	return rec, true, nil
 }
 
 func (s *Service) loadCommunityRegistry(
