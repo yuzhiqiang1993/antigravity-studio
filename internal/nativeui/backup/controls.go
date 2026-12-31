@@ -99,7 +99,6 @@ func checkbox(value *ui.Signal[bool], title string) ui.Element {
 }
 
 var (
-	outline     = s.LightDark(s.Hex("#94a3b8"), s.Hex("#64748b"))
 	warningInk  = s.Palette.Warning
 	warningFill = warningInk.Alpha(.09)
 )
