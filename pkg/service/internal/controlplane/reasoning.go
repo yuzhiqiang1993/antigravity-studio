@@ -11,8 +11,8 @@ import (
 
 func applyAutoReasoningMapping(b *model.ProviderModelBinding, protocol model.ProviderProtocol, raw string) error {
 	mappings, err := model.ParseReasoningMappings(b.Capabilities.Reasoning.Levels)
-	if err != nil || mappings == nil {
-		mappings = map[string]model.ReasoningMapping{}
+	if err != nil {
+		return err
 	}
 	text := strings.TrimSpace(raw)
 	if text == "" {

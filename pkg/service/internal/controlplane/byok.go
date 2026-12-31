@@ -250,7 +250,10 @@ func buildControlBYOKBindings(
 			d := disc
 			discPtr = &d
 		}
-		binding := buildSingleBYOKBinding(provider, existingByModelID[modelID], discPtr, item)
+		binding, err := buildSingleBYOKBinding(provider, existingByModelID[modelID], discPtr, item)
+		if err != nil {
+			return nil, fmt.Errorf("模型 %q 参数无效，%w", SanitizeControlModelLabel(modelID, provider), err)
+		}
 		if idx := slices.IndexFunc(result, func(b model.ProviderModelBinding) bool {
 			return b.ProviderModelID == modelID
 		}); idx >= 0 {
@@ -298,7 +301,7 @@ func buildSingleBYOKBinding(
 	prev model.ProviderModelBinding,
 	disc *model.DiscoveredModelInfo,
 	input model.ControlBYOKModelInput,
-) model.ProviderModelBinding {
+) (model.ProviderModelBinding, error) {
 	binding := prev
 	if binding.BindingID == "" {
 		binding.BindingID = "b_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
@@ -334,13 +337,15 @@ func buildSingleBYOKBinding(
 	if len(binding.Capabilities.Roles) == 0 {
 		binding.Capabilities.Roles = []model.ModelRole{model.ModelRoleAgent}
 	}
-	applyBYOKCapabilitiesAndLimits(&binding, provider.Protocol, disc, input)
+	if err := applyBYOKCapabilitiesAndLimits(&binding, provider.Protocol, disc, input); err != nil {
+		return model.ProviderModelBinding{}, err
+	}
 	if input.Enabled != nil {
 		binding.Enabled = *input.Enabled
 	} else if prev.BindingID == "" {
 		binding.Enabled = true
 	}
-	return binding
+	return binding, nil
 }
 
 func applyBYOKCapabilitiesAndLimits(
@@ -348,7 +353,7 @@ func applyBYOKCapabilitiesAndLimits(
 	protocol model.ProviderProtocol,
 	disc *model.DiscoveredModelInfo,
 	input model.ControlBYOKModelInput,
-) {
+) error {
 	if disc != nil {
 		// 重启后辅助模型选择依赖绑定，保存服务商明确声明的输入与输出限制。
 		binding.Capabilities.RestoreVisionTextInput(model.ContainsTrimmedFold(disc.InputModalities, "text"))
@@ -399,12 +404,6 @@ func applyBYOKCapabilitiesAndLimits(
 			binding.Capabilities.Reasoning.MinThinkingBudget = nil
 		}
 	}
-	if len(input.ReasoningLevels) > 0 {
-		_ = applyReasoningLevels(binding, protocol, input.ReasoningLevels)
-	}
-	if input.AutoReasoning != nil {
-		_ = applyAutoReasoningMapping(binding, protocol, *input.AutoReasoning)
-	}
 	if input.ThinkingBudget != nil {
 		if *input.ThinkingBudget <= 0 {
 			binding.Capabilities.Reasoning.ThinkingBudget = nil
@@ -434,6 +433,18 @@ func applyBYOKCapabilitiesAndLimits(
 		binding.TokenLimits.OutputTokenLimit = &v
 		binding.TokenLimits.OutputTokenLimitSource = model.TokenLimitSourceConfigured
 	}
+	// 显式上限优先于目录值，预算校验必须使用最终上限。
+	if len(input.ReasoningLevels) > 0 {
+		if err := applyReasoningLevels(binding, protocol, input.ReasoningLevels); err != nil {
+			return fmt.Errorf("reasoning_levels %w", err)
+		}
+	}
+	if input.AutoReasoning != nil {
+		if err := applyAutoReasoningMapping(binding, protocol, *input.AutoReasoning); err != nil {
+			return fmt.Errorf("auto_reasoning %w", err)
+		}
+	}
+	return nil
 }
 
 func runQuickBYOKConnectionTests(

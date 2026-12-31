@@ -13,6 +13,7 @@ import (
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func TestBYOKFetchCatalogWithoutSavingBindings(t *testing.T) {
@@ -113,5 +114,64 @@ func TestBYOKUpsertRejectsChangesDuringDiscovery(t *testing.T) {
 	}
 	if got := h.configStore.Get().ProviderModelBindings; len(got) != 2 || got[0].Enabled {
 		t.Fatal("new binding was not appended to the current set")
+	}
+}
+
+func TestBYOKReasoningValidatedBeforeBatchSave(t *testing.T) {
+	h := newTestControlHarness(t)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"data":[{"id":"first","type":"model"},{"id":"second","type":"model"}],"has_more":false}`)
+	}))
+	defer upstream.Close()
+	upsert := func(fields string) Envelope {
+		return h.mcpResult(t, "studio_byok_upsert", fmt.Sprintf(`{"name":"reasoning-local","protocol":"anthropic_messages","base_url":%q,"models":[{"id":"first"},{"id":"second","reasoning":true,"output_limit":4096,%s}]}`, upstream.URL, fields))
+	}
+	read := func() model.AppConfig {
+		t.Helper()
+		disk, err := store.NewConfigStore(h.paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return disk.Get()
+	}
+	invalid := []struct{ field, json, flag, value string }{
+		{"reasoning_levels", `"reasoning_levels":["unsupported"]`, "--reasoning-levels", "unsupported"},
+		{"auto_reasoning", `"auto_reasoning":"512"`, "--auto-reasoning", "512"},
+		{"auto_reasoning", `"auto_reasoning":"4096"`, "--auto-reasoning", "4096"},
+	}
+	for _, tc := range invalid {
+		env := upsert(tc.json)
+		if env.OK || env.ErrorCode != "BYOK_UPSERT_FAILED" || !strings.Contains(env.Error, "second") || !strings.Contains(env.Error, tc.field) {
+			t.Fatalf("%s 未定位到具体模型和字段：%+v", tc.field, env)
+		}
+		if cfg := read(); len(cfg.Providers) != 0 || len(cfg.ProviderModelBindings) != 0 {
+			t.Fatal("无效批次写入了服务商或部分模型")
+		}
+	}
+	if env := upsert(`"auto_reasoning":"2048"`); !env.OK {
+		t.Fatal(env.Error)
+	}
+	cfg := read()
+	if len(cfg.ProviderModelBindings) != 2 {
+		t.Fatal("合法批次未保存两条绑定")
+	}
+	b := cfg.ProviderModelBindings[1]
+	if _, ok := b.Capabilities.Reasoning.Levels["auto"]; b.ProviderModelID != "second" || !ok {
+		t.Fatal("未保存合法的 auto 映射")
+	}
+	for _, tc := range invalid {
+		if env := h.cliResult(t, "byok", "model", "update", b.BindingID, tc.flag, tc.value); env.OK || env.ErrorCode != "BYOK_MODEL_UPDATE_FAILED" {
+			t.Fatalf("单模型校验与批量不一致：%+v", env)
+		}
+	}
+	if !reflect.DeepEqual(read().ProviderModelBindings, cfg.ProviderModelBindings) {
+		t.Fatal("失败的单模型更新改动了绑定")
+	}
+	if env := h.cliResult(t, "byok", "model", "update", b.BindingID, "--auto-reasoning="); !env.OK {
+		t.Fatal(env.Error)
+	}
+	if _, ok := read().ProviderModelBindings[1].Capabilities.Reasoning.Levels["auto"]; ok {
+		t.Fatal("显式空字符串未清除 auto 映射")
 	}
 }
