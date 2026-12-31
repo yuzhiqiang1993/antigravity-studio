@@ -53,3 +53,17 @@ type ControlGeneralSettingsInput struct {
 func (in ControlGeneralSettingsInput) HasAny() bool {
 	return in != (ControlGeneralSettingsInput{})
 }
+
+// ControlRelayConfigInput 未传字段保留原值，统一阈值和窗口阈值每次只能选择一种。
+type ControlRelayConfigInput struct {
+	Exclude                  []string  `json:"exclude,omitempty"`
+	Include                  []string  `json:"include,omitempty"`
+	Enabled                  *bool     `json:"enabled,omitempty"`
+	Strategy                 *string   `json:"strategy,omitempty"`
+	CandidateMinPercent      *int      `json:"candidate_min_percent,omitempty"`
+	FiveHourMinPercent       *int      `json:"five_hour_min_percent,omitempty"`
+	WeeklyMinPercent         *int      `json:"weekly_min_percent,omitempty"`
+	RateLimitCooldownSeconds *int      `json:"rate_limit_cooldown_seconds,omitempty"`
+	ExcludedAccountIDs       *[]string `json:"excluded_account_ids,omitempty"`
+	ReplaceExcluded          bool      `json:"replace_excluded,omitempty"`
+}

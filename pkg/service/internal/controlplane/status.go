@@ -435,7 +435,7 @@ func summarizeDoctorIssues(report model.ControlDoctorReport) ([]string, []string
 }
 
 // ApplyControlRelayConfig 在后端自动持有最新 ConfigRevision 执行账号池调度局部更新。
-func ApplyControlRelayConfig(s *Service, in RelayConfigInput) (model.AccountPoolRelayConfig, error) {
+func ApplyControlRelayConfig(s *Service, in model.ControlRelayConfigInput) (model.AccountPoolRelayConfig, error) {
 	if s == nil || s.Config == nil {
 		return model.AccountPoolRelayConfig{}, fmt.Errorf("配置存储未初始化")
 	}
@@ -447,7 +447,7 @@ func ApplyControlRelayConfig(s *Service, in RelayConfigInput) (model.AccountPool
 	if in.Strategy != nil && strings.TrimSpace(*in.Strategy) != "" {
 		next.Strategy = model.AccountSelectionStrategy(strings.ToUpper(strings.TrimSpace(*in.Strategy)))
 	}
-	if err := in.applyThresholds(&next); err != nil {
+	if err := applyRelayThresholds(in, &next); err != nil {
 		return next, err
 	}
 	if in.RateLimitCooldownSeconds != nil {

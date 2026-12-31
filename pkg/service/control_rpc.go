@@ -200,7 +200,7 @@ func ControlModelAccess(s *StudioService, accountID, modelID string) (string, bo
 }
 
 // ControlRelayConfigInput 局部调整调度设置，未传字段保留原值。
-type ControlRelayConfigInput = controlplane.RelayConfigInput
+type ControlRelayConfigInput = model.ControlRelayConfigInput
 
 // ApplyControlRelayConfig 在后端自动持有最新 ConfigRevision 执行账号池调度局部更新。
 func ApplyControlRelayConfig(s *StudioService, in ControlRelayConfigInput) (model.AccountPoolRelayConfig, error) {

@@ -2,7 +2,6 @@ package control
 
 import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
 // CLI 发送与服务端解码使用同一组请求结构，避免把内部配置直接传入控制面。
@@ -43,7 +42,7 @@ type codeRequest struct {
 	Input string `json:"input"`
 }
 
-type poolRequest = service.ControlRelayConfigInput
+type poolRequest = model.ControlRelayConfigInput
 
 type deleteAccountRequest struct {
 	Target  string `json:"target"`
