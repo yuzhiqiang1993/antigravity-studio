@@ -50,11 +50,6 @@ func TitleColor() s.Color {
 	return Colors().OnContainer
 }
 
-// PrimaryInk 取实心主色上的文字和图标色，优先保留主题包提供的前景色。
-func PrimaryInk() s.Color {
-	return primaryInk(ui.Current().Theme(), Colors().Primary)
-}
-
 func primaryInk(t *ui.Theme, fill s.Color) s.Color {
 	if fill == t.Accent {
 		return t.AccentText
@@ -104,21 +99,6 @@ func StatusTone(tone s.Color) s.Attr {
 		text = s.TextColor(TitleColor)
 	}
 	return s.Of(text, s.Background(tone.Alpha(.09)), s.BorderColor(tone.Alpha(.30)))
-}
-
-// Brightness 返回 sRGB 相对亮度 [0, 1]，用于对比度与明暗前景判定。
-func Brightness(c s.Color) float64 { return luminance(c) }
-
-// Tonal 返回基于当前主题卡片与语义色混色的柔和强调容器样式。
-func Tonal(tone s.Color) s.Attr {
-	return s.Dynamic(func() s.Attr {
-		t := ui.Current().Theme()
-		alpha, border := float32(0.10), float32(0.28)
-		if t.Dark {
-			alpha, border = 0.16, 0.36
-		}
-		return s.Of(s.Background(tone.Alpha(alpha)), s.BorderColor(tone.Alpha(border)))
-	})
 }
 
 // 危险操作与主题主色区分开。深色模式在 OKLCH 空间降明度并保彩度，避免与暗底混色发黑发灰。
