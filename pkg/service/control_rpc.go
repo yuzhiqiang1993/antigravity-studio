@@ -46,6 +46,9 @@ func (s *StudioService) buildControlService() *controlplane.Service {
 				}
 			}
 		},
+		SaveModelIfCurrent: func(protocol model.ProviderProtocol, before, binding model.ProviderModelBinding) error {
+			return SaveSingleProviderModelIfCurrent(s, protocol, before, binding)
+		},
 		SaveProviderIfCurrent: func(p model.Provider, bindings []model.ProviderModelBinding, before *model.Provider, original []model.ProviderModelBinding) error {
 			return SaveProviderWithBindingsIfCurrent(s, p, bindings, before, original)
 		},

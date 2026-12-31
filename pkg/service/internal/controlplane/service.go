@@ -41,7 +41,6 @@ type API interface {
 	RefreshHosts() []model.HostDetailedStatus
 	RetryGlobalShortcuts() model.GlobalShortcutsStatus
 	RevokeAccountRefreshToken(accountID string) (*model.RevokeRefreshTokenResult, error)
-	SaveSingleProviderModel(binding model.ProviderModelBinding) error
 	SetAccountDisabled(id string, disabled bool) error
 	SetAllClaudeScreeningSelected(selected bool)
 	SetRelayConfig(config model.AccountPoolRelayConfig, expectedRevision int64) error
@@ -105,5 +104,6 @@ type Service struct {
 	SaveAccountProxy  func(string, *model.AccountProxyConfig, *model.AccountInfo) error
 	EmitAction        func(string, string, string)
 
+	SaveModelIfCurrent    func(model.ProviderProtocol, model.ProviderModelBinding, model.ProviderModelBinding) error
 	SaveProviderIfCurrent func(model.Provider, []model.ProviderModelBinding, *model.Provider, []model.ProviderModelBinding) error
 }

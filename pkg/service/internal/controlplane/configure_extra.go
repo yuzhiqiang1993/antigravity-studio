@@ -376,10 +376,11 @@ func ApplySingleBYOKModel(s *Service, req model.ControlBYOKModelUpdateRequest) (
 			break
 		}
 	}
+	before := binding
 	if err := patchBYOKBinding(&binding, protocol, req); err != nil {
 		return model.ControlBYOKModelSummary{}, err
 	}
-	if err := s.SaveSingleProviderModel(binding); err != nil {
+	if err := s.SaveModelIfCurrent(protocol, before, binding); err != nil {
 		return model.ControlBYOKModelSummary{}, err
 	}
 	for _, b := range s.Config.Get().ProviderModelBindings {
