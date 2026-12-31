@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -128,6 +129,14 @@ func DesktopOpenPasswordProfile(s *StudioService, ctx context.Context, e Passwor
 // DesktopTraySummary 为托盘提供同一次读取的摘要和明细，不扩展对外的摘要字段。
 func DesktopTraySummary(s *StudioService) (model.SystemSummaryDTO, []model.ActiveSessionNodeState) {
 	return s.overview().SummaryWithSessions()
+}
+
+// DesktopPreviewSelection 只为本机界面试算未保存的调度草稿，不公开控制面写入能力。
+func DesktopPreviewSelection(s *StudioService, ctx context.Context, in model.SelectionPreviewRequest) (model.SelectionPreview, error) {
+	if s == nil || s.accountPool == nil {
+		return model.SelectionPreview{}, errors.New("account pool unavailable")
+	}
+	return s.accountPool.PreviewSelection(ctx, in)
 }
 
 // DesktopPoolQuota 与宿主 HUD 共享本地快照汇总规则，避免把凭据传给界面判定。
