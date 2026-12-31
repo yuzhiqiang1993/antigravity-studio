@@ -1,8 +1,6 @@
 package network
 
 import (
-	"time"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
@@ -12,16 +10,11 @@ func primary() s.Color     { return kit.Colors().Primary }
 func surface() s.Color     { return kit.Colors().Surface }
 func low() s.Color         { return kit.Colors().Low }
 func variantText() s.Color { return kit.Colors().VariantText }
-func motionEnabled() bool  { return !ui.Current().Preferences().ReduceMotion }
-
-func transition(ms int, curve ui.Easing) s.Attr {
-	return s.When(motionEnabled, ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: time.Duration(ms) * time.Millisecond, Ease: curve}, Colors: true, Pose: true, Opacity: true}))
-}
 
 var (
 	standard   = ui.CubicBezier(.4, 0, .2, 1)
-	feedback   = transition(150, standard)
-	cardEnter  = s.Of(s.When(motionEnabled, s.Enter(s.Y(12), s.Scale(.98), s.Opacity(0))), transition(240, ui.CubicBezier(.2, 0, 0, 1)))
+	feedback   = kit.Transition(150, standard)
+	cardEnter  = s.Of(s.When(kit.MotionEnabled, s.Enter(s.Y(12), s.Scale(.98), s.Opacity(0))), kit.Transition(240, ui.CubicBezier(.2, 0, 0, 1)))
 	hairline   = s.Of(s.Height(1), s.NoShrink(true), s.Background(s.Palette.Border.Alpha(.55)))
 	caption    = s.Of(s.FontSize(12), s.LineHeight(1.625), s.TextColor(variantText))
 	hint       = s.Of(caption, s.FontSize(11))

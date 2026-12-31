@@ -2,7 +2,6 @@ package settings
 
 import (
 	"slices"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -12,7 +11,6 @@ import (
 func primary() s.Color     { return kit.Colors().Primary }
 func surface() s.Color     { return kit.Colors().Surface }
 func variantText() s.Color { return kit.Colors().VariantText }
-func motionEnabled() bool  { return !ui.Current().Preferences().ReduceMotion }
 
 func cardBg() s.Color {
 	c := kit.Colors()
@@ -30,16 +28,12 @@ func softTint() s.Color {
 	return c.Low.Mix(c.Variant, .45)
 }
 
-func transition(ms int, curve ui.Easing) s.Attr {
-	return s.When(motionEnabled, ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: time.Duration(ms) * time.Millisecond, Ease: curve}, Colors: true, Pose: true, Opacity: true}))
-}
-
 var (
 	heroWhite  = s.Hex("#ffffff")
 	heroInk    = s.Hex("#020617")
 	cardShadow = s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, .06)})
-	feedback   = transition(150, ui.CubicBezier(.4, 0, .2, 1))
-	tileMotion = transition(200, ui.CubicBezier(.22, 1, .36, 1))
+	feedback   = kit.Transition(150, ui.CubicBezier(.4, 0, .2, 1))
+	tileMotion = kit.Transition(200, ui.CubicBezier(.22, 1, .36, 1))
 	line       = s.Of(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(s.Palette.Border.Alpha(.52)))
 	softCard   = s.Of(s.Width(s.Fill), s.MinWidth(0), s.Radius(16), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(cardBg), cardShadow, tileMotion)
 	hoverSoft  = s.Dynamic(func() s.Attr { return s.Hover(s.BorderColor(s.Palette.Accent.Alpha(.52))) })

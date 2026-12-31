@@ -67,7 +67,7 @@ func (e *editor) trimButton(load func()) {
 		}
 		return e.T("settingsMemoryTrimBtn")
 	}).Style(outline, s.Height(30), s.Padding(0, 12)).Children(func() {
-		ui.Show(func() bool { return busy() && motionEnabled() }, func() { kit.Spinner().Style(s.Size(13), s.Order(-1)) }, func() { kit.Icon("refresh-cw", 13).Style(s.Order(-1)) })
+		ui.Show(func() bool { return busy() && kit.MotionEnabled() }, func() { kit.Spinner().Style(s.Size(13), s.Order(-1)) }, func() { kit.Icon("refresh-cw", 13).Style(s.Order(-1)) })
 	}).Disabled(busy).OnClick(func() {
 		svc := e.Svc
 		if svc == nil {
@@ -172,7 +172,7 @@ func (e *editor) resourceCard(icon, title, subtitle string, value, detail, meta 
 		ui.Show(func() bool { return progress() >= 0 }, func() {
 			ui.Box().Style(s.Width(s.Fill), s.Height(4), s.MarginTop(8), s.Radius(2), s.Background(func() s.Color { return kit.Colors().Variant })).Children(func() {
 				ui.Box().Style(s.Height(4), s.Radius(2), s.Background(primary), s.Width(func() s.Length { return s.Percent(max(0, min(progress(), 1)) * 100) }),
-					s.When(motionEnabled, ui.Animate(&ui.Transition{Width: true, Animation: ui.Animation{Duration: 300 * time.Millisecond, Ease: ui.CubicBezier(.4, 0, .2, 1)}})))
+					s.When(kit.MotionEnabled, ui.Animate(&ui.Transition{Width: true, Animation: ui.Animation{Duration: 300 * time.Millisecond, Ease: ui.CubicBezier(.4, 0, .2, 1)}})))
 			})
 		})
 		ui.Text(meta).Style(small, s.MarginTop(8))

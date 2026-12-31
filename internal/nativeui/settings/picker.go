@@ -31,7 +31,7 @@ func picker(value *ui.Signal[string], label, icon string, ids []string, name fun
 			kit.Icon(icon, 12).Style(s.TextColor(s.Palette.Accent))
 		}
 		ui.Text(text).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.When(model, s.Font("monospace"), s.FontSize(11)))
-		kit.Icon("chevron-down", 13).Style(s.Opacity(.7), s.When(sel.Open, s.Rotate(180)), transition(200, ui.CubicBezier(.4, 0, .2, 1)))
+		kit.Icon("chevron-down", 13).Style(s.Opacity(.7), s.When(sel.Open, s.Rotate(180)), kit.Transition(200, ui.CubicBezier(.4, 0, .2, 1)))
 	})
 	sel.Popup(func(panel ui.Element) {
 		menuStyle(panel, width, height)
