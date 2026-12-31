@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"hash/fnv"
@@ -83,7 +84,7 @@ func (e usageMergeEvidence) apply(entry *ParsedEntry) {
 	entry.IdentityUncertain = entry.IdentityUncertain || e.identityConflict
 }
 
-func mergeConversationUsage(genEntries, stepEntries []ParsedEntry) []ParsedEntry {
+func mergeConversationUsage(ctx context.Context, genEntries, stepEntries []ParsedEntry) []ParsedEntry {
 	combined := make([]ParsedEntry, 0, len(genEntries)+len(stepEntries))
 	type responseEvidence struct {
 		usageMergeEvidence
@@ -106,11 +107,17 @@ func mergeConversationUsage(genEntries, stepEntries []ParsedEntry) []ParsedEntry
 	}
 	genHasWeakID := false
 	for _, entry := range genEntries {
+		if ctx.Err() != nil {
+			return nil
+		}
 		genHasWeakID = genHasWeakID || strongUsageResponseID(entry.ResponseID) == ""
 		appendEntry(entry)
 	}
 	ambiguousSteps := false
 	for _, entry := range stepEntries {
+		if ctx.Err() != nil {
+			return nil
+		}
 		id := strongUsageResponseID(entry.ResponseID)
 		_, matched := seen[id]
 		if len(genEntries) > 0 && !matched && (id == "" || genHasWeakID) {
@@ -125,6 +132,9 @@ func mergeConversationUsage(genEntries, stepEntries []ParsedEntry) []ParsedEntry
 		appendEntry(entry)
 	}
 	for _, evidence := range seen {
+		if ctx.Err() != nil {
+			return nil
+		}
 		evidence.apply(&combined[evidence.index])
 	}
 	if ambiguousSteps {
@@ -195,10 +205,13 @@ func (r *UsageRepository) decodeGenMetadataRow(idx int, blob []byte) decodedGenM
 	return out
 }
 
-func (r *UsageRepository) scanGenMetadataQuery(rows *sql.Rows) ([]decodedGenMetadataRow, error) {
+func (r *UsageRepository) scanGenMetadataQuery(ctx context.Context, rows *sql.Rows) ([]decodedGenMetadataRow, error) {
 	defer rows.Close()
 	var result []decodedGenMetadataRow
 	for rows.Next() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		var idx int
 		var blob []byte
 		if err := rows.Scan(&idx, &blob); err != nil {
@@ -212,9 +225,9 @@ func (r *UsageRepository) scanGenMetadataQuery(rows *sql.Rows) ([]decodedGenMeta
 	return result, nil
 }
 
-func (r *UsageRepository) readGenMetadataRows(db *sql.DB, dbPath string) ([]decodedGenMetadataRow, error) {
+func (r *UsageRepository) readGenMetadataRows(ctx context.Context, db *sql.DB, dbPath string) ([]decodedGenMetadataRow, error) {
 	var rowCount, maxIdx int
-	if err := db.QueryRow("SELECT COUNT(*), COALESCE(MAX(idx), -1) FROM gen_metadata").Scan(&rowCount, &maxIdx); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*), COALESCE(MAX(idx), -1) FROM gen_metadata").Scan(&rowCount, &maxIdx); err != nil {
 		return nil, err
 	}
 	if rowCount == 0 || maxIdx < 0 {
@@ -234,15 +247,15 @@ func (r *UsageRepository) readGenMetadataRows(db *sql.DB, dbPath string) ([]deco
 		firstMatched := true
 		if anchorPos > 0 {
 			var firstBlob []byte
-			if err := db.QueryRow("SELECT data FROM gen_metadata WHERE idx = ? LIMIT 1", prev.rows[0].idx).Scan(&firstBlob); err != nil || hashGenBlob(firstBlob) != prev.rows[0].dataHash {
+			if err := db.QueryRowContext(ctx, "SELECT data FROM gen_metadata WHERE idx = ? LIMIT 1", prev.rows[0].idx).Scan(&firstBlob); err != nil || hashGenBlob(firstBlob) != prev.rows[0].dataHash {
 				firstMatched = false
 			}
 		}
 		if firstMatched {
-			deltaQuery, err := db.Query("SELECT idx, data FROM gen_metadata WHERE idx >= ? ORDER BY idx ASC", anchorRow.idx)
+			deltaQuery, err := db.QueryContext(ctx, "SELECT idx, data FROM gen_metadata WHERE idx >= ? ORDER BY idx ASC", anchorRow.idx)
 			if err == nil {
-				deltaRows, scanErr := r.scanGenMetadataQuery(deltaQuery)
-				if scanErr == nil && len(deltaRows) > 0 &&
+				deltaRows, scanErr := r.scanGenMetadataQuery(ctx, deltaQuery)
+				if scanErr == nil && ctx.Err() == nil && len(deltaRows) > 0 &&
 					deltaRows[0].idx == anchorRow.idx &&
 					deltaRows[0].dataHash == anchorRow.dataHash &&
 					anchorPos+len(deltaRows) == rowCount {
@@ -259,12 +272,15 @@ func (r *UsageRepository) readGenMetadataRows(db *sql.DB, dbPath string) ([]deco
 		}
 	}
 
-	fullQuery, err := db.Query("SELECT idx, data FROM gen_metadata ORDER BY idx ASC")
+	fullQuery, err := db.QueryContext(ctx, "SELECT idx, data FROM gen_metadata ORDER BY idx ASC")
 	if err != nil {
 		return nil, err
 	}
-	allRows, err := r.scanGenMetadataQuery(fullQuery)
+	allRows, err := r.scanGenMetadataQuery(ctx, fullQuery)
 	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if len(allRows) == rowCount && len(allRows) > 0 {
@@ -303,9 +319,12 @@ func (r *UsageRepository) clearIncrementalGenCache() {
 
 // enrichConversationEntriesWithTranscript 当 SQLite 条目存在不完整记录时，
 // 按强 ResponseID 从同会话 transcript.jsonl 优选补全。
-func (r *UsageRepository) enrichConversationEntriesWithTranscript(entries []ParsedEntry, dbPath, conversationID, appSource string) []ParsedEntry {
+func (r *UsageRepository) enrichConversationEntriesWithTranscript(ctx context.Context, entries []ParsedEntry, dbPath, conversationID, appSource string) []ParsedEntry {
 	needsFallback := false
 	for _, entry := range entries {
+		if ctx.Err() != nil {
+			return nil
+		}
 		if (entry.UsageIncomplete || entry.IdentityUncertain || entry.TimeEstimated) && strongUsageResponseID(entry.ResponseID) != "" {
 			needsFallback = true
 			break
@@ -314,12 +333,15 @@ func (r *UsageRepository) enrichConversationEntriesWithTranscript(entries []Pars
 	if !needsFallback {
 		return entries
 	}
-	fbEntries, _, ok := r.readFallbackTranscript(dbPath, conversationID, appSource)
+	fbEntries, _, ok := r.readFallbackTranscript(ctx, dbPath, conversationID, appSource)
 	if !ok || len(fbEntries) == 0 {
 		return entries
 	}
 	byID := make(map[string]ParsedEntry, len(fbEntries))
 	for _, fb := range fbEntries {
+		if ctx.Err() != nil {
+			return nil
+		}
 		if id := strongUsageResponseID(fb.ResponseID); id != "" {
 			if existing, exists := byID[id]; !exists || usageEntryQuality(fb) > usageEntryQuality(existing) {
 				byID[id] = fb
@@ -330,6 +352,9 @@ func (r *UsageRepository) enrichConversationEntriesWithTranscript(entries []Pars
 		return entries
 	}
 	for i := range entries {
+		if ctx.Err() != nil {
+			return nil
+		}
 		id := strongUsageResponseID(entries[i].ResponseID)
 		if id == "" {
 			continue

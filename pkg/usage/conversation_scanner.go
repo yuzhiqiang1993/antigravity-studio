@@ -127,7 +127,11 @@ func (r *UsageRepository) scanHostConversationsLocked(work usageWork) (count int
 		r.scannedMtimes = maps.Clone(diskMtimes)
 	}
 
-	if r.isScanUnchanged(discovery, previousEntries, cachedCount, rebuildCache) {
+	unchanged, err := r.isScanUnchanged(work, discovery, previousEntries, cachedCount, rebuildCache)
+	if err != nil {
+		return 0, 0, err
+	}
+	if unchanged {
 		return cachedCount, 0, nil
 	}
 
@@ -144,25 +148,28 @@ func (r *UsageRepository) scanHostConversationsLocked(work usageWork) (count int
 	return r.commitUsageSnapshot(work, next, nextMtimes, cacheMissing, len(discovery.targets), start)
 }
 
-func (r *UsageRepository) isScanUnchanged(d usageScanDiscovery, previousEntries []ParsedEntry, cachedCount int, rebuildCache bool) bool {
+func (r *UsageRepository) isScanUnchanged(work usageWork, d usageScanDiscovery, previousEntries []ParsedEntry, cachedCount int, rebuildCache bool) (bool, error) {
 	if rebuildCache || previousEntries == nil || r.scannedMtimes == nil {
-		return false
+		return false, nil
 	}
 	var uncheckpointedTargets []usageScanTarget
 	matchedCheckpoints := 0
-	for _, target := range d.targets {
+	for i, target := range d.targets {
+		if err := work.checkpoint(i, usageAggregationBatch); err != nil {
+			return false, err
+		}
 		mtime, exists := r.scannedMtimes[target.path]
 		if exists && mtime == target.modTime {
 			matchedCheckpoints++
 			continue
 		}
 		if exists {
-			return false
+			return false, nil
 		}
 		uncheckpointedTargets = append(uncheckpointedTargets, target)
 	}
 	if matchedCheckpoints != len(r.scannedMtimes) {
-		return false
+		return false, nil
 	}
 
 	var previousKeys map[string]bool
@@ -170,25 +177,31 @@ func (r *UsageRepository) isScanUnchanged(d usageScanDiscovery, previousEntries 
 		previousKeys = make(map[string]bool, cachedCount)
 	}
 	// 冷加载后失败目标可能尚无 mtime，但其旧条目仍需在完整发现确认删除时移除。
-	for _, entry := range previousEntries {
+	for i, entry := range previousEntries {
+		if err := work.checkpoint(i, usageAggregationBatch); err != nil {
+			return false, err
+		}
 		key := usageScanKey(entry.AppSource, entry.ConversationID)
 		if previousKeys != nil {
 			previousKeys[key] = true
 		}
 		if d.completeSources[usageScanSource(entry.AppSource)] && !d.currentKeys[key] {
-			return false
+			return false, nil
 		}
 	}
-	for _, target := range uncheckpointedTargets {
+	for i, target := range uncheckpointedTargets {
+		if err := work.checkpoint(i, 64); err != nil {
+			return false, err
+		}
 		if target.isTranscript || previousKeys[usageScanKey(target.appSource, target.convoID)] {
-			return false
+			return false, nil
 		}
 		uninitialized, err := r.isUninitializedUsageConversation(target.path)
 		if err != nil || !uninitialized || hasFallbackTranscript(target.path, target.convoID) {
-			return false
+			return false, nil
 		}
 	}
-	return true
+	return true, nil
 }
 
 func (r *UsageRepository) loadIncrementalTargets(
@@ -235,14 +248,19 @@ func (r *UsageRepository) loadIncrementalTargets(
 		if work.ctx.Err() != nil {
 			break
 		}
-		sem <- struct{}{}
+		select {
+		case sem <- struct{}{}:
+		case <-work.ctx.Done():
+			wg.Wait()
+			return nil, nil, nil, false
+		}
 		wg.Add(1)
 		n++
 		go func(target usageScanTarget, key string) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			entries, title, skip, err := r.readScanTarget(target, len(previous[key]) > 0)
-			if skip {
+			entries, title, skip, err := r.readScanTarget(work.ctx, target, len(previous[key]) > 0)
+			if skip || work.ctx.Err() != nil {
 				return
 			}
 			if err != nil {
@@ -296,9 +314,9 @@ func groupUsageEntries(entries []ParsedEntry) map[string][]ParsedEntry {
 	return groups
 }
 
-func (r *UsageRepository) readScanTarget(target usageScanTarget, hasPrevious bool) ([]ParsedEntry, string, bool, error) {
+func (r *UsageRepository) readScanTarget(ctx context.Context, target usageScanTarget, hasPrevious bool) ([]ParsedEntry, string, bool, error) {
 	if target.isTranscript {
-		entries, title, err := r.ReadTranscriptEntries(target.path, target.convoID, target.appSource)
+		entries, title, err := r.readTranscriptEntries(ctx, target.path, target.convoID, target.appSource)
 		return entries, title, false, err
 	}
 	if !hasPrevious {
@@ -310,7 +328,7 @@ func (r *UsageRepository) readScanTarget(target usageScanTarget, hasPrevious boo
 			return nil, "", true, nil // No checkpoint: a subsequent scan must retry initialization.
 		}
 	}
-	entries, title, err := r.ReadConversationEntries(target.path, target.convoID, target.appSource)
+	entries, title, err := r.readConversationEntries(ctx, target.path, target.convoID, target.appSource)
 	return entries, title, false, err
 }
 

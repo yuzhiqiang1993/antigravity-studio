@@ -132,11 +132,11 @@ func TestUsageStrongResponseDedup(t *testing.T) {
 	conflicted := better
 	conflicted.UsageIncomplete, conflicted.UsageConflict = true, true // 100 与 5 是冲突证据，不能因整条选优而消失。
 	conflicted.ObservedModelID = better.ModelID
-	entries := mergeConversationUsage([]ParsedEntry{base, better}, []ParsedEntry{base, better})
+	entries := mergeConversationUsage(t.Context(), []ParsedEntry{base, better}, []ParsedEntry{base, better})
 	if len(entries) != 1 || !reflect.DeepEqual(entries[0], conflicted) {
 		t.Fatalf("strong duplicates must select one whole record: %+v", entries)
 	}
-	entries = mergeConversationUsage(nil, []ParsedEntry{base, better, better})
+	entries = mergeConversationUsage(t.Context(), nil, []ParsedEntry{base, better, better})
 	if len(entries) != 1 || !reflect.DeepEqual(entries[0], conflicted) {
 		t.Fatalf("steps-only duplicates: %+v", entries)
 	}
@@ -144,23 +144,23 @@ func TestUsageStrongResponseDedup(t *testing.T) {
 	weak1, weak2 := better, better
 	weak1.ResponseID, weak1.RecordID = "cli-gen-1", "gen:1"
 	weak2.ResponseID, weak2.RecordID = "cli-gen-2", "gen:2"
-	entries = mergeConversationUsage([]ParsedEntry{weak1, weak2}, nil)
+	entries = mergeConversationUsage(t.Context(), []ParsedEntry{weak1, weak2}, nil)
 	if len(entries) != 2 {
 		t.Fatalf("identical token/time values swallowed real calls: %+v", entries)
 	}
 	step := better
 	step.ResponseID, step.RecordID = "steps-1", "steps:1"
-	entries = mergeConversationUsage([]ParsedEntry{weak1, weak2}, []ParsedEntry{step})
+	entries = mergeConversationUsage(t.Context(), []ParsedEntry{weak1, weak2}, []ParsedEntry{step})
 	if len(entries) != 2 || !entries[0].UsageIncomplete || !entries[1].UsageIncomplete {
 		t.Fatalf("unlinked tables must use primary source and expose uncertainty: %+v", entries)
 	}
-	entries = mergeConversationUsage(nil, []ParsedEntry{step, step})
+	entries = mergeConversationUsage(t.Context(), nil, []ParsedEntry{step, step})
 	if len(entries) != 2 || !entries[0].UsageIncomplete {
 		t.Fatalf("local IDs must not deduplicate: %+v", entries)
 	}
 	other := better
 	other.ResponseID = "response-2"
-	entries = mergeConversationUsage([]ParsedEntry{better}, []ParsedEntry{other, other})
+	entries = mergeConversationUsage(t.Context(), []ParsedEntry{better}, []ParsedEntry{other, other})
 	if len(entries) != 2 || entries[1].UsageIncomplete {
 		t.Fatalf("distinct strong IDs are separate calls: %+v", entries)
 	}
@@ -174,7 +174,7 @@ func TestUsageStrongResponseConflictEvidence(t *testing.T) {
 		want.ObservedModelID = best.ModelID
 		// 同表、跨表及 steps-only 都必须保留相同证据与整条优选记录。
 		for split := 0; split <= len(observations); split++ {
-			got := mergeConversationUsage(observations[:split], observations[split:])
+			got := mergeConversationUsage(t.Context(), observations[:split], observations[split:])
 			if len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 				t.Fatalf("split %d: got %+v, want %+v", split, got, want)
 			}
@@ -571,7 +571,7 @@ func TestUsageConflictCacheReconciliation(t *testing.T) {
 				a.IdentityUncertain, a.UsageIncomplete = true, true
 				b = a
 			}
-			host := mergeConversationUsage([]ParsedEntry{a}, []ParsedEntry{b})
+			host := mergeConversationUsage(t.Context(), []ParsedEntry{a}, []ParsedEntry{b})
 			wantUsageConflict := scenario == "tokens" || scenario == "both"
 			wantIdentityConflict := scenario == "identity" || scenario == "both"
 			if len(host) != 1 || host[0].UsageConflict != wantUsageConflict || host[0].IdentityConflict != wantIdentityConflict {
@@ -629,7 +629,7 @@ func TestUsageLosingKnownModelSurvivesCacheAndLog(t *testing.T) {
 			gemini := unknown
 			gemini.RecordID, gemini.ModelID, gemini.RawModelID = "host:b", "gemini-3.8-flash", "gemini-3.8-flash"
 			gemini.IdentityUncertain, gemini.UsageIncomplete = false, true
-			host := mergeConversationUsage([]ParsedEntry{unknown, gemini}, nil)
+			host := mergeConversationUsage(t.Context(), []ParsedEntry{unknown, gemini}, nil)
 			if len(host) != 1 || host[0].RecordID != "host:a" || host[0].IdentityConflict || host[0].UsageConflict || host[0].UsageIncomplete || host[0].ObservedModelID != gemini.ModelID {
 				t.Fatalf("host winner or evidence: %+v", host)
 			}
@@ -2066,7 +2066,7 @@ func TestUsageOrchestratorOfficialFallbackAndBYOKRouterOverrides(t *testing.T) {
 	stepArgon := genTrial
 	stepArgon.RecordID, stepArgon.ModelID, stepArgon.DisplayName = "standalone:c-trial:steps:0", "gemini-4-argon", "Gemini 4 Argon"
 	stepArgon.RawModelID, stepArgon.RawDisplayName = "MODEL_PLACEHOLDER_M419", ""
-	hostConflicted := mergeConversationUsage([]ParsedEntry{genTrial}, []ParsedEntry{stepArgon})
+	hostConflicted := mergeConversationUsage(t.Context(), []ParsedEntry{genTrial}, []ParsedEntry{stepArgon})
 	if len(hostConflicted) != 1 || !hostConflicted[0].IdentityConflict || !hostConflicted[0].IdentityUncertain {
 		t.Fatalf("expected conflicted trial host entry, got %+v", hostConflicted)
 	}

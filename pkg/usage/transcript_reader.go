@@ -16,6 +16,13 @@ import (
 // ReadTranscriptEntries 从 brain/<id>/.system_generated/logs/transcript.jsonl (或 transcript_full.jsonl)
 // 流式提取会话用量条目。
 func (r *UsageRepository) ReadTranscriptEntries(transcriptPath string, conversationID string, appSource string) ([]ParsedEntry, string, error) {
+	return r.readTranscriptEntries(context.Background(), transcriptPath, conversationID, appSource)
+}
+
+func (r *UsageRepository) readTranscriptEntries(ctx context.Context, transcriptPath, conversationID, appSource string) ([]ParsedEntry, string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
 	fi, err := os.Stat(transcriptPath)
 	if err != nil {
 		return nil, "", err
@@ -38,7 +45,7 @@ func (r *UsageRepository) ReadTranscriptEntries(transcriptPath string, conversat
 
 	fallbackTs := fi.ModTime().UnixMilli()
 	var rawEntries []ParsedEntry
-	err = session.ForEachTranscriptJSONLine(context.Background(), file, func(lineNum int, trimmedBytes []byte) error {
+	err = session.ForEachTranscriptJSONLine(ctx, file, func(lineNum int, trimmedBytes []byte) error {
 		if containsTranscriptUsageKeyword(trimmedBytes) {
 			rawEntries = append(rawEntries, r.parseTranscriptUsageLine(trimmedBytes, conversationID, resolvedSource, fallbackTs, lineNum)...)
 		}
@@ -50,7 +57,7 @@ func (r *UsageRepository) ReadTranscriptEntries(transcriptPath string, conversat
 	if len(rawEntries) == 0 {
 		return nil, title, nil
 	}
-	return mergeConversationUsage(rawEntries, nil), title, nil
+	return mergeConversationUsage(ctx, rawEntries, nil), title, ctx.Err()
 }
 
 func resolveBrainDirFromTranscriptPath(transcriptPath, conversationID string) string {

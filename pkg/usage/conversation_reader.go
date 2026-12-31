@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -59,18 +60,21 @@ type stepTimestampIndex struct {
 }
 
 // readStepInfo 从 steps 表中提取步骤级别的时间戳索引及步骤级用量。
-func (r *UsageRepository) readStepInfo(db *sql.DB, conversationID, appSource string, fallbackTs int64) stepTimestampIndex {
+func (r *UsageRepository) readStepInfo(ctx context.Context, db *sql.DB, conversationID, appSource string, fallbackTs int64) stepTimestampIndex {
 	idx := stepTimestampIndex{
 		byUuid: make(map[string]int64),
 	}
 
-	rows, err := db.Query("SELECT idx, metadata FROM steps WHERE metadata IS NOT NULL ORDER BY idx ASC")
+	rows, err := db.QueryContext(ctx, "SELECT idx, metadata FROM steps WHERE metadata IS NOT NULL ORDER BY idx ASC")
 	if err != nil {
 		return idx
 	}
 	defer rows.Close()
 
 	for rows.Next() {
+		if ctx.Err() != nil {
+			return stepTimestampIndex{}
+		}
 		var stepIdx int
 		var metadataBlob []byte
 		if err := rows.Scan(&stepIdx, &metadataBlob); err != nil || len(metadataBlob) == 0 {
@@ -229,12 +233,12 @@ func hasFallbackTranscript(dbPath, conversationID string) bool {
 	return ok
 }
 
-func (r *UsageRepository) readFallbackTranscript(dbPath, conversationID, appSource string) ([]ParsedEntry, string, bool) {
+func (r *UsageRepository) readFallbackTranscript(ctx context.Context, dbPath, conversationID, appSource string) ([]ParsedEntry, string, bool) {
 	transcriptPath, ok := resolveConversationFallbackTranscriptPath(dbPath, conversationID)
 	if !ok {
 		return nil, "", false
 	}
-	entries, title, err := r.ReadTranscriptEntries(transcriptPath, conversationID, appSource)
+	entries, title, err := r.readTranscriptEntries(ctx, transcriptPath, conversationID, appSource)
 	if err != nil || len(entries) == 0 {
 		return nil, "", false
 	}
@@ -313,15 +317,28 @@ func strongUsageResponseID(id string) string {
 // ReadConversationEntries 从指定会话 SQLite 数据库（conversations/<id>.db）
 // 中提取全部有效的用量条目。
 func (r *UsageRepository) ReadConversationEntries(dbPath string, conversationID string, appSource string) ([]ParsedEntry, string, error) {
+	return r.readConversationEntries(context.Background(), dbPath, conversationID, appSource)
+}
+
+func (r *UsageRepository) readConversationEntries(ctx context.Context, dbPath, conversationID, appSource string) (entries []ParsedEntry, title string, err error) {
+	// 取消优先于缺表和空库等兼容回退，不把已读取的部分记录当作成功结果。
+	defer func() {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			entries, err = nil, ctxErr
+		}
+	}()
 	r.sessions.Files.RLock()
 	defer r.sessions.Files.RUnlock()
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
 
 	fi, err := os.Stat(dbPath)
 	if err != nil {
 		return nil, "", err
 	}
 	if fi.Size() == 0 {
-		if fbEntries, fbTitle, ok := r.readFallbackTranscript(dbPath, conversationID, appSource); ok {
+		if fbEntries, fbTitle, ok := r.readFallbackTranscript(ctx, dbPath, conversationID, appSource); ok {
 			return fbEntries, fbTitle, nil
 		}
 		return nil, "", fmt.Errorf("empty conversation database: %s", dbPath)
@@ -332,7 +349,7 @@ func (r *UsageRepository) ReadConversationEntries(dbPath string, conversationID 
 
 	db, err := session.OpenReadOnlySQLite(dbPath)
 	if err != nil {
-		if fbEntries, fbTitle, ok := r.readFallbackTranscript(dbPath, conversationID, appSource); ok {
+		if fbEntries, fbTitle, ok := r.readFallbackTranscript(ctx, dbPath, conversationID, appSource); ok {
 			return fbEntries, fbTitle, nil
 		}
 		return nil, title, err
@@ -340,17 +357,20 @@ func (r *UsageRepository) ReadConversationEntries(dbPath string, conversationID 
 	defer db.Close()
 
 	// 1. 读取 steps 表的时间戳索引及用量
-	stepIndex := r.readStepInfo(db, conversationID, resolvedSource, fallbackTs)
+	stepIndex := r.readStepInfo(ctx, db, conversationID, resolvedSource, fallbackTs)
 
 	// 2. 读取 gen_metadata 表（支持双游标增量解析与 Undo 回退自愈）
-	decodedRows, err := r.readGenMetadataRows(db, dbPath)
+	decodedRows, err := r.readGenMetadataRows(ctx, db, dbPath)
+	if ctx.Err() != nil {
+		return nil, title, ctx.Err()
+	}
 	if err != nil {
 		_ = db.Close()
 		// 若 gen_metadata 失败但 steps 中有记录，仍返回 steps 结果
 		if len(stepIndex.entries) > 0 {
-			return r.enrichConversationEntriesWithTranscript(mergeConversationUsage(nil, stepIndex.entries), dbPath, conversationID, appSource), title, nil
+			return r.enrichConversationEntriesWithTranscript(ctx, mergeConversationUsage(ctx, nil, stepIndex.entries), dbPath, conversationID, appSource), title, nil
 		}
-		if fbEntries, fbTitle, ok := r.readFallbackTranscript(dbPath, conversationID, appSource); ok {
+		if fbEntries, fbTitle, ok := r.readFallbackTranscript(ctx, dbPath, conversationID, appSource); ok {
 			return fbEntries, fbTitle, nil
 		}
 		return nil, title, err
@@ -359,6 +379,9 @@ func (r *UsageRepository) ReadConversationEntries(dbPath string, conversationID 
 
 	genEntries := make([]ParsedEntry, 0, len(decodedRows))
 	for _, row := range decodedRows {
+		if err := ctx.Err(); err != nil {
+			return nil, title, err
+		}
 		if !row.valid {
 			continue
 		}
@@ -380,11 +403,11 @@ func (r *UsageRepository) ReadConversationEntries(dbPath string, conversationID 
 		entry.EpochMillis, entry.Timestamp = epochMillis, iso
 		genEntries = append(genEntries, entry)
 	}
-	merged := mergeConversationUsage(genEntries, stepIndex.entries)
+	merged := mergeConversationUsage(ctx, genEntries, stepIndex.entries)
 	if len(merged) == 0 {
-		if fbEntries, fbTitle, ok := r.readFallbackTranscript(dbPath, conversationID, appSource); ok {
+		if fbEntries, fbTitle, ok := r.readFallbackTranscript(ctx, dbPath, conversationID, appSource); ok {
 			return fbEntries, fbTitle, nil
 		}
 	}
-	return r.enrichConversationEntriesWithTranscript(merged, dbPath, conversationID, appSource), title, nil
+	return r.enrichConversationEntriesWithTranscript(ctx, merged, dbPath, conversationID, appSource), title, nil
 }
