@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -47,20 +48,20 @@ func TestControlHUDRequestValidation(t *testing.T) {
 
 func TestControlHUDPartialTuningAndReset(t *testing.T) {
 	cfg := model.ComposerHUDConfig{AutoInject: true, OptimizeModel: "model", HideOctopus: true, PetSizeScale: 120, PetSpeedScale: 80, PetStageThresholds: []int{25, 75}}
-	if err := applyPetTuning(&cfg, enableHUDRequest{ResetPet: true, PetSpeed: new(-1)}); err == nil || cfg.PetSizeScale != 120 || !cfg.HideOctopus {
+	if err := applyPetTuning(&cfg, wire.EnableHUDRequest{ResetPet: true, PetSpeed: new(-1)}); err == nil || cfg.PetSizeScale != 120 || !cfg.HideOctopus {
 		t.Fatalf("失败的调节修改了设置 %+v", cfg)
 	}
-	if err := applyPetTuning(&cfg, enableHUDRequest{ShowFileActions: new(false), PetSpeed: new(100)}); err != nil {
+	if err := applyPetTuning(&cfg, wire.EnableHUDRequest{ShowFileActions: new(false), PetSpeed: new(100)}); err != nil {
 		t.Fatal(err)
 	}
 	cfg = model.NormalizeComposerHUDConfig(cfg)
 	if !cfg.HideFileActions || !cfg.HideOctopus || cfg.PetSizeScale != 120 || cfg.PetSpeedScale != 0 || !slices.Equal(cfg.PetStageThresholds, []int{25, 75}) {
 		t.Fatalf("部分调节误改其他字段 %+v", cfg)
 	}
-	if err := applyPetTuning(&cfg, enableHUDRequest{PetStages: &[]int{}}); err != nil || cfg.PetStageThresholds != nil || cfg.PetSizeScale != 120 {
+	if err := applyPetTuning(&cfg, wire.EnableHUDRequest{PetStages: &[]int{}}); err != nil || cfg.PetStageThresholds != nil || cfg.PetSizeScale != 120 {
 		t.Fatalf("单独恢复阶段失败 %+v", cfg)
 	}
-	if err := applyPetTuning(&cfg, enableHUDRequest{ResetPet: true}); err != nil || cfg.PetSizeScale != 0 || !cfg.AutoInject || !cfg.HideFileActions || cfg.OptimizeModel != "model" {
+	if err := applyPetTuning(&cfg, wire.EnableHUDRequest{ResetPet: true}); err != nil || cfg.PetSizeScale != 0 || !cfg.AutoInject || !cfg.HideFileActions || cfg.OptimizeModel != "model" {
 		t.Fatalf("恢复宠物偏好影响了其他配置 %+v", cfg)
 	}
 }

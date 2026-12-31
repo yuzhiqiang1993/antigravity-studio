@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -39,7 +40,7 @@ func bindHUDExtraFlags(fs *flag.FlagSet) *hudExtraFlags {
 	}
 }
 
-func (f *hudExtraFlags) apply(req *enableHUDRequest, seen map[string]bool) {
+func (f *hudExtraFlags) apply(req *wire.EnableHUDRequest, seen map[string]bool) {
 	if seen["optimize-model"] {
 		req.OptimizeModel = f.optModel
 	}
@@ -78,7 +79,7 @@ func (f *hudExtraFlags) apply(req *enableHUDRequest, seen map[string]bool) {
 	if !hasSidebar {
 		return
 	}
-	p := &hudSidebarPatch{}
+	p := &wire.HUDSidebarPatch{}
 	if seen["sidebar-enabled"] {
 		p.Enabled = f.sbEnabled
 	}
@@ -106,14 +107,14 @@ func (f *hudExtraFlags) apply(req *enableHUDRequest, seen map[string]bool) {
 	req.PoolSidebar = p
 }
 
-func (req enableHUDRequest) tunesNonPetPrefs() bool {
+func tunesNonPetPrefs(req wire.EnableHUDRequest) bool {
 	return req.ShowFileActions != nil || req.OptimizeModel != nil || req.OptimizeCustomPrompt != nil ||
 		req.OptimizeShortcut != nil || req.OptimizeWorkspace != nil || req.OptimizeRules != nil ||
 		req.OptimizeHistory != nil || req.PromptPrediction != nil || req.PredictionModel != nil ||
 		req.ShowPoolQuota != nil || req.PoolSidebar != nil
 }
 
-func applyHUDExtraPrefs(cfg *model.ComposerHUDConfig, req enableHUDRequest) error {
+func applyHUDExtraPrefs(cfg *model.ComposerHUDConfig, req wire.EnableHUDRequest) error {
 	if req.OptimizeModel != nil {
 		cfg.OptimizeModel = strings.TrimSpace(*req.OptimizeModel)
 	}
@@ -162,7 +163,7 @@ func applyHUDExtraPrefs(cfg *model.ComposerHUDConfig, req enableHUDRequest) erro
 	return nil
 }
 
-func applyHUDSidebarPatch(cfg *model.ComposerHUDConfig, patch hudSidebarPatch) error {
+func applyHUDSidebarPatch(cfg *model.ComposerHUDConfig, patch wire.HUDSidebarPatch) error {
 	sidebar := cfg.EffectivePoolSidebar()
 	if patch.Enabled != nil {
 		sidebar.Enabled = *patch.Enabled

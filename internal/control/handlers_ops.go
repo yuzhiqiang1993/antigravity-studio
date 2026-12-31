@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -219,7 +220,7 @@ func (s *Server) handleExperimentsGet(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleExperimentsSet(w http.ResponseWriter, r *http.Request) {
-	var req experimentsRequest
+	var req wire.ExperimentsRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
 		return

@@ -9,8 +9,8 @@ import (
 type controlRequest interface {
 	wire.LoginRequest | wire.CodeRequest | wire.PoolRequest | wire.DeleteAccountRequest | wire.AccountProxyRequest |
 		wire.AccountSwitchRequest | wire.AccountMetaRequest | wire.QuotaRefreshRequest | outboundProxyRequest |
-		settingsRequest | officialModelsRequest | compressionRequest | issueDraftRequest | sessionSetRequest | wire.AccountCheckRequest | handoffRequest | maintenanceRequest |
-		hostRequest | hostControlRequest | hostClearRequest | enableHUDRequest | experimentsRequest |
+		wire.SettingsRequest | officialModelsRequest | compressionRequest | issueDraftRequest | sessionSetRequest | wire.AccountCheckRequest | handoffRequest | maintenanceRequest |
+		hostRequest | hostControlRequest | hostClearRequest | wire.EnableHUDRequest | wire.ExperimentsRequest |
 		model.ControlBYOKUpsertRequest | model.ControlBYOKModelUpdateRequest | testModelRequest | toggleBindingRequest | removeProviderRequest | fetchProviderRequest |
 		themePathRequest | themeInstallRequest | themeCommunityInstallRequest | themeActivateHostRequest |
 		model.SaveThemePackDraftRequest | themePackRequest | model.ApplyThemeRequest |
@@ -41,41 +41,6 @@ type outboundProxyRequest struct {
 	Password       string `json:"password,omitempty"`
 	PasswordEnv    string `json:"password_env,omitempty"`
 	ClearAuth      bool   `json:"clear_auth"`
-}
-
-type settingsRequest struct {
-	model.ControlGeneralSettingsInput
-	Language            *string                  `json:"language,omitempty"`
-	TitleModel          *string                  `json:"title_model,omitempty"`
-	HUDOptimizeModel    *string                  `json:"hud_optimize_model,omitempty"`
-	Subagent            *subagentPolicyRequest   `json:"subagent,omitempty"`
-	Guardian            *guardianPolicyRequest   `json:"guardian,omitempty"`
-	HostPath            *hostPathRequest         `json:"host_path,omitempty"`
-	CatalogHost         *string                  `json:"catalog_host,omitempty"`
-	CatalogAccount      *string                  `json:"catalog_account,omitempty"`
-	ClearCatalogAccount bool                     `json:"clear_catalog_account,omitempty"`
-	SidebarOrder        *[]string                `json:"sidebar_order,omitempty"`
-	PinAccountManager   *bool                    `json:"pin_account_manager,omitempty"`
-	DesktopPreferences  *desktopPreferencesPatch `json:"desktop_preferences,omitempty"`
-}
-
-type subagentPolicyRequest struct {
-	Role      string                    `json:"role,omitempty"`
-	Remove    bool                      `json:"remove,omitempty"`
-	Mode      *string                   `json:"mode,omitempty"`
-	ModelID   *string                   `json:"model_id,omitempty"`
-	RoleRules *[]model.SubagentRoleRule `json:"role_rules,omitempty"`
-}
-
-type guardianPolicyRequest struct {
-	Mode    *string `json:"mode,omitempty"`
-	ModelID *string `json:"model_id,omitempty"`
-}
-
-type hostPathRequest struct {
-	Host  string `json:"host"`
-	Path  string `json:"path,omitempty"`
-	Clear bool   `json:"clear"`
 }
 
 type officialModelsRequest struct {
@@ -113,48 +78,6 @@ type hostControlRequest struct {
 type hostClearRequest struct {
 	Host    string `json:"host"`
 	Confirm bool   `json:"confirm"`
-}
-
-type hudSidebarPatch struct {
-	Enabled          *bool   `json:"enabled,omitempty"`
-	Expanded         *bool   `json:"expanded,omitempty"`
-	ShowPoolQuota    *bool   `json:"show_pool_quota,omitempty"`
-	PoolFamily       *string `json:"pool_family,omitempty"`
-	PoolWindow       *string `json:"pool_window,omitempty"`
-	ShowPoolMembers  *bool   `json:"show_pool_members,omitempty"`
-	ShowHostAccount  *bool   `json:"show_host_account,omitempty"`
-	ShowAccountQuota *bool   `json:"show_account_quota,omitempty"`
-}
-
-type enableHUDRequest struct {
-	Host                 string           `json:"host"`
-	OptimizeModel        *string          `json:"optimize_model,omitempty"`
-	OptimizeCustomPrompt *string          `json:"optimize_custom_prompt,omitempty"`
-	OptimizeShortcut     *string          `json:"optimize_shortcut,omitempty"`
-	OptimizeWorkspace    *bool            `json:"optimize_workspace,omitempty"`
-	OptimizeRules        *bool            `json:"optimize_rules,omitempty"`
-	OptimizeHistory      *bool            `json:"optimize_history,omitempty"`
-	PromptPrediction     *bool            `json:"prompt_prediction,omitempty"`
-	PredictionModel      *string          `json:"prediction_model,omitempty"`
-	ShowPoolQuota        *bool            `json:"show_pool_quota,omitempty"`
-	PoolSidebar          *hudSidebarPatch `json:"pool_sidebar,omitempty"`
-	PetSize              *int             `json:"pet_size,omitempty"`
-	PetSpeed             *int             `json:"pet_speed,omitempty"`
-	PetStages            *[]int           `json:"pet_stages,omitempty"`
-	ShowPet              *bool            `json:"show_pet,omitempty"`
-	ResetPet             bool             `json:"reset_pet,omitempty"`
-	ShowFileActions      *bool            `json:"show_file_actions,omitempty"`
-}
-
-type experimentsRequest struct {
-	Enabled    *bool           `json:"enabled,omitempty"`
-	Overrides  map[string]bool `json:"overrides"`
-	Items      map[string]bool `json:"items,omitempty"`
-	Remove     []string        `json:"remove"`
-	Replace    bool            `json:"replace"`
-	EnableAll  bool            `json:"enable_all,omitempty"`
-	DisableAll bool            `json:"disable_all,omitempty"`
-	Confirm    bool            `json:"confirm,omitempty"`
 }
 
 type testModelRequest struct {

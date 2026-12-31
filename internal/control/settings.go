@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -168,30 +169,6 @@ type desktopPreferencesSummary struct {
 	ThemePreviewAutoplay           bool                        `json:"theme_preview_autoplay"`
 }
 
-type accountCardViewPatch struct {
-	Density         *string `json:"density,omitempty"`
-	QuotaStyle      *string `json:"quota_style,omitempty"`
-	ResetTime       *string `json:"reset_time,omitempty"`
-	FeatureModels   *string `json:"feature_models,omitempty"`
-	NoteMode        *string `json:"note_mode,omitempty"`
-	ShowTierBadge   *bool   `json:"show_tier_badge,omitempty"`
-	ShowRuntimeRow  *bool   `json:"show_runtime_row,omitempty"`
-	ShowCustomTags  *bool   `json:"show_custom_tags,omitempty"`
-	ShowProxy       *bool   `json:"show_proxy,omitempty"`
-	ShowBankedReset *bool   `json:"show_banked_reset,omitempty"`
-	ShowSyncTime    *bool   `json:"show_sync_time,omitempty"`
-	ShowDiagnostics *bool   `json:"show_diagnostics,omitempty"`
-}
-
-type desktopPreferencesPatch struct {
-	CardView                       *accountCardViewPatch `json:"card_view,omitempty"`
-	RefreshBatchCheckAvailability  *bool                 `json:"refresh_batch_check_availability,omitempty"`
-	RefreshSingleCheckAvailability *bool                 `json:"refresh_single_check_availability,omitempty"`
-	ActivityListMode               *string               `json:"activity_list_mode,omitempty"`
-	OverviewListMode               *string               `json:"overview_list_mode,omitempty"`
-	ThemePreviewAutoplay           *bool                 `json:"theme_preview_autoplay,omitempty"`
-}
-
 func summarizeDesktopPreferences(prefs store.DesktopPreferences) *desktopPreferencesSummary {
 	return &desktopPreferencesSummary{
 		CardView:                       prefs.CardViewConfig,
@@ -203,7 +180,7 @@ func summarizeDesktopPreferences(prefs store.DesktopPreferences) *desktopPrefere
 	}
 }
 
-func validateDesktopPreferencesPatch(in desktopPreferencesPatch) error {
+func validateDesktopPreferencesPatch(in wire.DesktopPreferencesPatch) error {
 	checkEnum := func(val *string, field string, allowed ...string) error {
 		if val == nil {
 			return nil
@@ -238,7 +215,7 @@ func validateDesktopPreferencesPatch(in desktopPreferencesPatch) error {
 	return nil
 }
 
-func (s *Server) applyDesktopPreferences(in desktopPreferencesPatch) error {
+func (s *Server) applyDesktopPreferences(in wire.DesktopPreferencesPatch) error {
 	if strings.TrimSpace(s.dataDir) == "" {
 		return fmt.Errorf("未找到桌面偏好存储目录")
 	}
@@ -267,7 +244,7 @@ func (s *Server) applyDesktopPreferences(in desktopPreferencesPatch) error {
 	})
 }
 
-func applyCardViewPatch(dst *store.AccountCardViewConfig, c accountCardViewPatch) {
+func applyCardViewPatch(dst *store.AccountCardViewConfig, c wire.AccountCardViewPatch) {
 	if c.Density != nil {
 		dst.Density = strings.ToLower(strings.TrimSpace(*c.Density))
 	}

@@ -292,7 +292,7 @@ func (c *cliContext) cmdHUD(args []string) int {
 		if fs.NArg() != 0 || strings.TrimSpace(*host) == "" {
 			return c.emitArgError("请用 --host 指定 app / ide / vscode，全部客户端请指定 all")
 		}
-		payload := enableHUDRequest{Host: *host}
+		payload := wire.EnableHUDRequest{Host: *host}
 		if strings.TrimSpace(*optModel) != "" {
 			payload.OptimizeModel = new(strings.TrimSpace(*optModel))
 		}
@@ -330,7 +330,7 @@ func (c *cliContext) cmdHUDTune(args []string) int {
 	if fs.NArg() != 0 {
 		return c.emitArgError("HUD 调节参数格式无效，请用 --size、--speed 等选项")
 	}
-	req := enableHUDRequest{ResetPet: *reset}
+	req := wire.EnableHUDRequest{ResetPet: *reset}
 	seen := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) {
 		seen[f.Name] = true
@@ -415,7 +415,7 @@ func (c *cliContext) cmdExperimentsSet(args []string) int {
 	if err != nil {
 		return c.emitArgError(err.Error())
 	}
-	payload := experimentsRequest{
+	payload := wire.ExperimentsRequest{
 		Overrides: overrides, Items: itemMap, Remove: []string(removes), Replace: *replace,
 		EnableAll: *enableAll, DisableAll: *disableAll, Confirm: *confirm,
 	}

@@ -254,7 +254,7 @@ func writeProxyProbe(w http.ResponseWriter, result *model.OutboundProxyTestResul
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
-	var req settingsRequest
+	var req wire.SettingsRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "设置参数无效")
 		return

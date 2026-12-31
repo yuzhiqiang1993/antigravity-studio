@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -82,11 +83,11 @@ func (s *Server) handleHUDDisable(w http.ResponseWriter, r *http.Request) {
 	s.updateHUD(w, r, "hud_disable")
 }
 
-func (req enableHUDRequest) tunesPet() bool {
+func tunesPet(req wire.EnableHUDRequest) bool {
 	return req.ResetPet || req.ShowPet != nil || req.PetSize != nil || req.PetSpeed != nil || req.PetStages != nil
 }
 
-func applyPetTuning(cfg *model.ComposerHUDConfig, req enableHUDRequest) error {
+func applyPetTuning(cfg *model.ComposerHUDConfig, req wire.EnableHUDRequest) error {
 	if size := req.PetSize; size != nil && *size != 0 && (*size < 75 || *size > 150) {
 		return fmt.Errorf("精灵大小需在 75 到 150 之间，100 表示默认")
 	}
@@ -122,7 +123,7 @@ func applyPetTuning(cfg *model.ComposerHUDConfig, req enableHUDRequest) error {
 }
 
 func (s *Server) updateHUD(w http.ResponseWriter, r *http.Request, action string) {
-	var req enableHUDRequest
+	var req wire.EnableHUDRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "HUD 请求参数格式无效")
 		return
@@ -132,7 +133,7 @@ func (s *Server) updateHUD(w http.ResponseWriter, r *http.Request, action string
 		writeError(w, http.StatusBadRequest, "INVALID_HOST", "HUD 仅支持 app / ide / vscode(extension) / all")
 		return
 	}
-	if action == "hud_tune" && !req.tunesPet() && !req.tunesNonPetPrefs() {
+	if action == "hud_tune" && !tunesPet(req) && !tunesNonPetPrefs(req) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定至少一项 HUD 精灵、提示词优化、下一句预测、侧栏额度或文件操作偏好")
 		return
 	}
@@ -180,11 +181,11 @@ func (s *Server) updateHUD(w http.ResponseWriter, r *http.Request, action string
 		return
 	}
 	var env Envelope
-	checkPet := req.tunesPet() && action != "hud_disable"
+	checkPet := tunesPet(req) && action != "hud_disable"
 	if checkPet && !slices.Contains(targets, model.HostTypeApp) {
 		env.Warnings = append(env.Warnings, "精灵偏好已保存，输入框精灵仅支持 Antigravity App")
 		env.NextActions = append(env.NextActions, "运行 studioctl hud status --json 检查 App 注入和主题状态")
-	} else if action == "hud_tune" && !req.tunesNonPetPrefs() {
+	} else if action == "hud_tune" && !tunesNonPetPrefs(req) {
 		targets = []model.HostType{model.HostTypeApp}
 	}
 	if action != "hud_tune" {
