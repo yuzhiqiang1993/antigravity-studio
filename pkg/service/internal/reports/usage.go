@@ -96,11 +96,7 @@ func (s *Usage) Query(ctx context.Context, timeRange string, customRange *model.
 	if err != nil {
 		return nil, err
 	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	s.Sessions().EnrichUsage(stats)
-	if err := ctx.Err(); err != nil {
+	if err := s.Sessions().EnrichUsage(ctx, stats, s.yieldMaintenance); err != nil {
 		return nil, err
 	}
 	return stats, nil

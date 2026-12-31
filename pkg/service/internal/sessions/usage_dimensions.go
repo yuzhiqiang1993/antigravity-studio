@@ -26,81 +26,6 @@ type usageSessionMeta struct {
 	parentID      string
 }
 
-// EnrichUsage 为用量统计回填会话标题与所属项目目录，
-// 先将子代理归并至父会话并剔除会话页不可见的幽灵/临时/墓碑会话，再基于同一份真实主会话集合聚合项目明细，
-// 确保「按项目」与「按会话」的会话数、列表与展开下钻 100% 一致，最后收敛下发会话上限。
-func (s *Service) EnrichUsage(stats *model.UsageStats) {
-	if stats == nil {
-		return
-	}
-	if stats.SessionBuckets == nil {
-		stats.SessionBuckets = []model.UsageSessionBucket{}
-	}
-	hasRoots := s != nil && (s.Paths != nil || len(s.RootsOverride) > 0)
-	if len(stats.SessionBuckets) > 0 && hasRoots {
-		metaMap := applyUsageSessionMetadata(s, stats.SessionBuckets)
-		stats.SessionBuckets = filterAndMergeCatalogSessions(stats.SessionBuckets, metaMap)
-	}
-	// 基于截断前的全量真实主会话聚合项目，既保项目统计准确，又避免孤立的后台临时请求制造空壳「未关联项目」。
-	stats.ProjectBuckets = aggregateUsageProjects(stats.SessionBuckets)
-	if len(stats.SessionBuckets) > maxUsageSessionBuckets {
-		sortUsageSessionsForLimit(stats.SessionBuckets)
-		stats.SessionBuckets = stats.SessionBuckets[:maxUsageSessionBuckets]
-	}
-}
-
-func applyUsageSessionMetadata(s *Service, buckets []model.UsageSessionBucket) map[string]usageSessionMeta {
-	ids := make([]string, 0, len(buckets))
-	seen := make(map[string]bool, len(buckets))
-	for i := range buckets {
-		id := strings.TrimSpace(buckets[i].ID)
-		if id == "" || seen[id] || !session.IsValidSessionID(id) {
-			continue
-		}
-		seen[id] = true
-		ids = append(ids, id)
-	}
-	if len(ids) == 0 {
-		return nil
-	}
-
-	metaMap := lookupUsageSessionMetaBatch(s, ids)
-	resolveMissingUsageParentMeta(s, ids, metaMap)
-
-	for i := range buckets {
-		b := &buckets[i]
-		meta, ok := metaMap[b.ID]
-		if !ok {
-			if b.Title != "" {
-				b.Title = cleanSessionDisplayTitle(b.Title)
-			}
-			continue
-		}
-		if meta.title != "" {
-			b.Title = meta.title
-		} else if b.Title != "" {
-			b.Title = cleanSessionDisplayTitle(b.Title)
-		}
-		if meta.workspacePath != "" {
-			b.WorkspacePath = meta.workspacePath
-			b.WorkspaceName = workspaceDisplayName(meta.workspacePath)
-		}
-	}
-	return metaMap
-}
-
-func lookupUsageSessionMetaBatch(s *Service, validIDs []string) map[string]usageSessionMeta {
-	out := make(map[string]usageSessionMeta, len(validIDs))
-	dbLookupsLeft := maxUsageSessionDBLookups
-	for _, root := range s.roots() {
-		if strings.TrimSpace(root.RootDir) == "" {
-			continue
-		}
-		lookupUsageSessionMetaInRoot(s, root, validIDs, out, &dbLookupsLeft)
-	}
-	return out
-}
-
 type rootMetaCaches struct {
 	sessions   *session.Reader
 	deleted    map[string]bool
@@ -128,24 +53,6 @@ func (c *rootMetaCaches) loadCLI(root session.Root) map[string]session.CliConver
 		c.cliLoaded = true
 	}
 	return c.cliHistory
-}
-
-func lookupUsageSessionMetaInRoot(
-	s *Service,
-	root session.Root,
-	validIDs []string,
-	out map[string]usageSessionMeta,
-	dbLookupsLeft *int,
-) {
-	caches := &rootMetaCaches{
-		sessions: s.State.Reader(),
-		deleted:  session.LoadDeletedSessionIDs(root.RootDir),
-	}
-	caches.summary, _ = session.QuerySummaryTitlesBatch(filepath.Join(root.RootDir, session.SummaryDBName), validIDs)
-
-	for _, id := range validIDs {
-		inspectUsageSessionInRoot(s, root, id, caches, out, dbLookupsLeft)
-	}
 }
 
 func inspectUsageSessionInRoot(
@@ -296,49 +203,6 @@ func mergeUsageSessionMeta(out map[string]usageSessionMeta, id string, next usag
 		prev.workspacePath = next.workspacePath
 	}
 	out[id] = prev
-}
-
-func resolveMissingUsageParentMeta(s *Service, ids []string, metaMap map[string]usageSessionMeta) {
-	parentByChild := make(map[string]string)
-	parentQueries := make([]string, 0)
-	parentSeen := make(map[string]bool)
-	for _, id := range ids {
-		parentID := resolveTitleParentID(s.ParentSessionResolver, id, "")
-		if parentID == "" || parentID == id || !session.IsValidSessionID(parentID) {
-			continue
-		}
-		meta := metaMap[id]
-		meta.parentID = parentID
-		meta.isSubagent = true
-		meta.inCatalog = false
-		metaMap[id] = meta
-
-		parentByChild[id] = parentID
-		if _, known := metaMap[parentID]; known || parentSeen[parentID] {
-			continue
-		}
-		parentSeen[parentID] = true
-		parentQueries = append(parentQueries, parentID)
-	}
-	if len(parentQueries) > 0 {
-		for pid, pmeta := range lookupUsageSessionMetaBatch(s, parentQueries) {
-			metaMap[pid] = pmeta
-		}
-	}
-	for childID, parentID := range parentByChild {
-		parent, ok := metaMap[parentID]
-		if !ok {
-			continue
-		}
-		child := metaMap[childID]
-		if child.title == "" && parent.title != "" {
-			child.title = parent.title
-		}
-		if child.workspacePath == "" && parent.workspacePath != "" {
-			child.workspacePath = parent.workspacePath
-		}
-		metaMap[childID] = child
-	}
 }
 
 // filterAndMergeCatalogSessions 仅保留在「会话」页真实可见的主会话，

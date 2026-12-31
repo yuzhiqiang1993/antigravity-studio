@@ -1,7 +1,9 @@
 package sessions
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -48,7 +50,9 @@ func TestEnrichUsageSessionAndProjectBucketsAggregatesBeforeLimit(t *testing.T) 
 		SessionBuckets:   sessions,
 	}
 
-	(*Service)(nil).EnrichUsage(stats)
+	if err := (*Service)(nil).EnrichUsage(t.Context(), stats, nil); err != nil {
+		t.Fatal(err)
+	}
 
 	if len(stats.SessionBuckets) != maxUsageSessionBuckets {
 		t.Fatalf("expected SessionBuckets capped at %d, got %d", maxUsageSessionBuckets, len(stats.SessionBuckets))
@@ -136,7 +140,9 @@ func TestEnrichUsageFiltersGhostDeletedAndMergesSubagents(t *testing.T) {
 		},
 	}
 
-	svc.EnrichUsage(stats)
+	if err := svc.EnrichUsage(t.Context(), stats, nil); err != nil {
+		t.Fatal(err)
+	}
 
 	if len(stats.SessionBuckets) != 1 {
 		t.Fatalf("expected only 1 real catalog session after filtering ghost/deleted and merging subagent, got %d: %+v",
@@ -155,5 +161,19 @@ func TestEnrichUsageFiltersGhostDeletedAndMergesSubagents(t *testing.T) {
 	pb := stats.ProjectBuckets[0]
 	if pb.Name != "antigravity-studio" || pb.SessionCount != 1 || pb.TotalTokens != 13000 || pb.Calls != 2 {
 		t.Fatalf("unexpected project bucket: %+v", pb)
+	}
+}
+
+func TestUsageMetadataCancellationBeforeProjectRollup(t *testing.T) {
+	svc := testService(Service{RootsOverride: []session.Root{{RootDir: t.TempDir(), SourceType: model.SessionSourceStandaloneApp}}})
+	stats := &model.UsageStats{}
+	for i := range 160 {
+		stats.SessionBuckets = append(stats.SessionBuckets, model.UsageSessionBucket{ID: fmt.Sprintf("41d87f18-7853-4c56-8b10-%012d", i)})
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	err := svc.EnrichUsage(ctx, stats, func(ctx context.Context) error { cancel(); return ctx.Err() })
+	if !errors.Is(err, context.Canceled) || stats.ProjectBuckets != nil || len(stats.SessionBuckets) != 160 {
+		t.Fatal("取消后不应以部分会话计算项目或截断列表", err)
 	}
 }

@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -156,8 +157,13 @@ func LoadSummaryRows(dbPath string) (map[string]SummaryRow, error) {
 
 // QuerySummaryTitlesBatch 批量定向查询指定会话 ID 的摘要标题、工作区与修改时间。
 func QuerySummaryTitlesBatch(dbPath string, ids []string) (map[string]SummaryRow, int64) {
+	return QuerySummaryTitlesBatchContext(context.Background(), dbPath, ids)
+}
+
+// QuerySummaryTitlesBatchContext 取消时丢弃尚未读完的摘要。
+func QuerySummaryTitlesBatchContext(ctx context.Context, dbPath string, ids []string) (map[string]SummaryRow, int64) {
 	rowsMap := make(map[string]SummaryRow)
-	if len(ids) == 0 || !FileExists(dbPath) {
+	if ctx.Err() != nil || len(ids) == 0 || !FileExists(dbPath) {
 		return rowsMap, 0
 	}
 	info, err := os.Stat(dbPath)
@@ -184,7 +190,7 @@ func QuerySummaryTitlesBatch(dbPath string, ids []string) (map[string]SummaryRow
 		projection = "conversation_id, title, preview, last_modified_time, workspace_uris"
 	}
 	query := "SELECT " + projection + " FROM conversation_summaries WHERE conversation_id IN (SELECT value FROM json_each(?))"
-	res, err := db.Query(query, string(encoded))
+	res, err := db.QueryContext(ctx, query, string(encoded))
 	if err != nil {
 		return rowsMap, modMs
 	}
@@ -212,6 +218,9 @@ func QuerySummaryTitlesBatch(dbPath string, ids []string) (map[string]SummaryRow
 			}
 		}
 		rowsMap[id] = row
+	}
+	if ctx.Err() != nil {
+		return nil, modMs
 	}
 	return rowsMap, modMs
 }
