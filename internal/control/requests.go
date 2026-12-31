@@ -107,7 +107,7 @@ type outboundProxyRequest struct {
 }
 
 type settingsRequest struct {
-	service.ControlGeneralSettingsInput
+	model.ControlGeneralSettingsInput
 	Language            *string                  `json:"language,omitempty"`
 	TitleModel          *string                  `json:"title_model,omitempty"`
 	HUDOptimizeModel    *string                  `json:"hud_optimize_model,omitempty"`

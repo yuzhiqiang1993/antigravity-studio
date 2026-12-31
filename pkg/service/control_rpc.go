@@ -261,16 +261,16 @@ type ControlGuardianPolicyInput = controlplane.GuardianPolicyInput
 type ControlCompressionInput = controlplane.CompressionInput
 
 // ControlTraySettingsInput 局部更新托盘标题配置。
-type ControlTraySettingsInput = controlplane.TraySettingsInput
+type ControlTraySettingsInput = model.ControlTraySettingsInput
 
 // ControlHostLaunchArgsInput 设置或清除宿主自定义启动参数。
-type ControlHostLaunchArgsInput = controlplane.HostLaunchArgsInput
+type ControlHostLaunchArgsInput = model.ControlHostLaunchArgsInput
 
 // ControlHostLaunchExclusionsInput 设置宿主启动可移除自动注入项白名单。
-type ControlHostLaunchExclusionsInput = controlplane.HostLaunchExclusionsInput
+type ControlHostLaunchExclusionsInput = model.ControlHostLaunchExclusionsInput
 
 // ControlGeneralSettingsInput 局部更新通用、外观、托盘、通知、日志、性能与启动设置。
-type ControlGeneralSettingsInput = controlplane.GeneralSettingsInput
+type ControlGeneralSettingsInput = model.ControlGeneralSettingsInput
 
 // ApplyControlAccountProxy 设置或清除账号专属代理，响应不含代理密码。
 func ApplyControlAccountProxy(s *StudioService, in ControlAccountProxyInput) (model.ControlAccountSummary, error) {

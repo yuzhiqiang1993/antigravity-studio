@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
 // 设置只提交显式传入的参数。保留 flag 的标准解析、错误和帮助信息。
@@ -115,7 +114,7 @@ func (fs *settingsFlags) optionalInt(dst **int, name, usage string) {
 }
 
 func bindGeneralSettingsFlags(fs *settingsFlags, req *settingsRequest) func(host string) {
-	var tray service.ControlTraySettingsInput
+	var tray model.ControlTraySettingsInput
 	var hostLaunchArgs, hostExclusions, sidebarOrder *string
 	fs.optionalString(&req.Preset, "preset", "应用预设 light | saver | default")
 	fs.optionalBool(&req.ReduceMotion, "reduce-motion", "减少界面动效")
@@ -148,14 +147,14 @@ func bindGeneralSettingsFlags(fs *settingsFlags, req *settingsRequest) func(host
 	fs.optionalString(&sidebarOrder, "sidebar-order", "按逗号分隔的入口 ID 设置侧栏顺序")
 	fs.optionalBool(&req.PinAccountManager, "pin-account-manager", "在侧栏固定账号管理")
 	return func(host string) {
-		if tray != (service.ControlTraySettingsInput{}) {
+		if tray != (model.ControlTraySettingsInput{}) {
 			req.Tray = &tray
 		}
 		if hostLaunchArgs != nil || *clearHostArgs {
-			req.HostLaunchArgs = &service.ControlHostLaunchArgsInput{Host: host, Args: model.StringOrEmpty(hostLaunchArgs), Clear: *clearHostArgs}
+			req.HostLaunchArgs = &model.ControlHostLaunchArgsInput{Host: host, Args: model.StringOrEmpty(hostLaunchArgs), Clear: *clearHostArgs}
 		}
 		if hostExclusions != nil {
-			req.HostLaunchExclusions = &service.ControlHostLaunchExclusionsInput{Host: host, Excluded: splitComma(*hostExclusions)}
+			req.HostLaunchExclusions = &model.ControlHostLaunchExclusionsInput{Host: host, Excluded: splitComma(*hostExclusions)}
 		}
 		if sidebarOrder != nil {
 			req.SidebarOrder = new(splitComma(*sidebarOrder))
