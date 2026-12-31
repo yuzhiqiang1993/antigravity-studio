@@ -6,7 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
 func TestReminderDoesNotSuggestBlockedOrStaleQuota(t *testing.T) {
@@ -104,5 +107,43 @@ func TestCardUsageChoicesAndExpiration(t *testing.T) {
 	tt.Frame()
 	if strings.Contains(strings.Join(tt.Texts(), " "), label) {
 		t.Fatal("previous window still visible")
+	}
+}
+
+func TestCardUsageRefreshCoalescesWhileVisible(t *testing.T) {
+	bus := service.NewEventBus()
+	var p *page
+	reads := 0
+	tt := ui.NewTester(func() {
+		p = newPage(kit.NewPage(nil, bus, "zh-CN", false, nil))
+		p.watchCardUsage(func() { reads++ })
+	}, 420, 300)
+	defer tt.Close()
+	tt.Frame()
+	burst := func() {
+		for range 100 {
+			bus.EmitQuotaUpdated(model.QuotaUpdateEvent{})
+		}
+		tt.Frame()
+		p.clock.Set(p.clock.Peek() + 10)
+		tt.Frame()
+	}
+	burst()
+	if reads != 0 {
+		t.Fatal("unused metrics refreshed")
+	}
+	p.prefs.Set(preferences{requests: true})
+	tt.Frame()
+	burst()
+	if reads != 2 {
+		t.Fatalf("expected enable + one batched read, got %d", reads)
+	}
+	tt.SetWindowHidden(true)
+	tt.Frame()
+	burst()
+	tt.SetWindowHidden(false)
+	tt.Frame()
+	if reads != 2 {
+		t.Fatal("hidden page collected updates")
 	}
 }

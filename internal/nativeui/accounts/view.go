@@ -129,6 +129,7 @@ func (v *page) mount() {
 	}
 	p.On("desktop_refresh config_updated account_list_updated external_control_action", v.loadBrowsers)
 	p.On("desktop_refresh", v.loadValues)
+	v.watchCardUsage(v.loadValues)
 	active := ui.Current().WindowActive()
 	ui.Watch(active.Get, func(focused, _ bool) {
 		if focused {

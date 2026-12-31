@@ -54,3 +54,30 @@ func (v *page) cardUsage(e *entry, tab int, pref preferences) {
 		})
 	}
 }
+
+// 只在启用统计的可见页面合并批量额度通知。复用页面时钟和本地台账，
+// 不为单张卡片开定时器，也不触发上游额度刷新。
+func (v *page) watchCardUsage(refresh func()) {
+	initial, dirty := true, false
+	v.OnEventOnly("account_quota_updated account_list_updated", func() {
+		dirty = v.prefs.Peek().showUsage()
+	})
+	ui.Watch(func() int64 {
+		if !v.prefs.Get().showUsage() {
+			return 0
+		}
+		return v.clock.Get() / 10
+	}, func(tick, prev int64) {
+		if initial {
+			initial = false
+			return
+		}
+		if tick == 0 || tick == prev {
+			return
+		}
+		if dirty || prev == 0 {
+			dirty = false
+			refresh()
+		}
+	})
+}
