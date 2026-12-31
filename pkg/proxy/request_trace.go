@@ -45,8 +45,10 @@ func (t *requestTrace) do(client *http.Client, req *http.Request, origin time.Ti
 	start := time.Now()
 	entry.StartMs = traceOffset(origin, start)
 	entry.Retry, t.next = t.next, ""
-	resp, err := client.Do(req)
+	var phases attemptPhases
+	resp, err := client.Do(phases.observe(req))
 	entry.WaitMs = time.Since(start).Milliseconds()
+	entry.Network = phases.snapshot()
 	if resp != nil {
 		entry.Status = resp.StatusCode
 	}
