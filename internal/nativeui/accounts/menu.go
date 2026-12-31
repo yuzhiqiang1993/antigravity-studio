@@ -40,16 +40,16 @@ var (
 			s.Background(s.LightDark(s.Hex("#ffffff"), s.RGBA(255, 255, 255, .11))),
 			s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.LightDark(s.RGBA(15, 23, 42, .07), s.RGBA(0, 0, 0, .24))}),
 		),
-		s.When(motionEnabled, s.Pressed(s.Scale(.985))),
+		s.When(kit.MotionEnabled, s.Pressed(s.Scale(.985))),
 		s.Disabled(s.Opacity(.42)), s.Cursor(s.CursorPointer), feedback)
 	cardMenuIconSlot = s.Of(s.Width(15), s.Height(15), s.Align(s.Center), s.Justify(s.Center), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 	cardMenuReauth   = s.Of(s.Width(s.Fill), s.Gap(9), s.Align(s.Center), s.Justify(s.Start), s.Padding(6, 9), s.MinHeight(44), s.Radius(10),
 		s.NoShrink(true), s.Background(s.Palette.Accent.Alpha(.08)),
 		s.Focused(s.Background(s.Palette.Accent.Alpha(.15))),
-		s.When(motionEnabled, s.Pressed(s.Scale(.988))), s.Cursor(s.CursorPointer), feedback)
+		s.When(kit.MotionEnabled, s.Pressed(s.Scale(.988))), s.Cursor(s.CursorPointer), feedback)
 	cardMenuDeleteBtn = s.Of(s.Width(s.Fill), s.Gap(7), s.Align(s.Center), s.Justify(s.Start), s.Padding(4, 13), s.MinHeight(28), s.Radius(9),
 		s.NoShrink(true), s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(bad),
-		s.Focused(s.Background(bad.Alpha(.09))), s.When(motionEnabled, s.Pressed(s.Scale(.988))),
+		s.Focused(s.Background(bad.Alpha(.09))), s.When(kit.MotionEnabled, s.Pressed(s.Scale(.988))),
 		s.Disabled(s.Opacity(.42)), s.Cursor(s.CursorPointer), feedback)
 )
 

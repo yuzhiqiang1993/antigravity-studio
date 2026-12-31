@@ -133,7 +133,7 @@ func (v *page) refreshCountdown(e *entry, compact, busy bool) {
 }
 
 func cardButtonStyle(size int) s.Attr {
-	return s.Of(toolStyle, s.Radius(8), s.Padding(0), s.MinWidth(size), s.Size(size), s.When(motionEnabled, s.Pressed(s.Scale(.95))))
+	return s.Of(toolStyle, s.Radius(8), s.Padding(0), s.MinWidth(size), s.Size(size), s.When(kit.MotionEnabled, s.Pressed(s.Scale(.95))))
 }
 
 var cardButton, compactCardButton = cardButtonStyle(32), cardButtonStyle(26)

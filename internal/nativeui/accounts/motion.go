@@ -150,6 +150,6 @@ func (v *page) tierBadge(e *entry, compact bool) {
 	badge := kit.DrawTierBadge(v.Page, key, compact)
 	if e.ultra() {
 		badge.Role(ui.RoleButton).Focusable().Label(kit.TierDisplayText(v.Page, key)).Tooltip(v.T("accountsTierUltraClickToSwitchHint")).Menu(func(m *ui.Menu) { v.ultraMenu(m, e) }).
-			Style(feedback, s.When(motionEnabled, s.Pressed(s.Scale(.97))))
+			Style(feedback, s.When(kit.MotionEnabled, s.Pressed(s.Scale(.97))))
 	}
 }

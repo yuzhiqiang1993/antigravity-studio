@@ -22,19 +22,17 @@ var (
 	soft       = ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: easeOut}})
 	toolStyle  = s.Of(s.Radius(7), s.Height(28), s.Gap(4), s.Padding(0, 6), s.MinWidth(32), s.FontSize(12), s.FontWeight(s.Medium),
 		s.TextColor(func() s.Color { return kit.Colors().VariantText }), s.Hover(s.TextColor(s.Palette.Accent), s.Background(s.Palette.Text.Alpha(.06))),
-		s.When(motionEnabled, s.Pressed(s.Scale(.98))), s.Disabled(s.Opacity(.4)), feedback)
+		s.When(kit.MotionEnabled, s.Pressed(s.Scale(.98))), s.Disabled(s.Opacity(.4)), feedback)
 	chipStyle = s.Of(s.Height(28), s.BorderWidth(1), s.Radius(6), s.Padding(0, 8), s.Gap(6), s.FontSize(12), s.FontWeight(s.Medium),
 		s.TextColor(s.Palette.Text), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.65) }), s.BorderColor(s.Palette.Border.Alpha(.5)),
 		s.Hover(s.Background(s.Palette.Text.Alpha(.06))), s.Pressed(s.Background(s.Palette.Text.Alpha(.10))), feedback)
 	noticeStyle = s.Of(line, s.Padding(8, 14), s.FontSize(12), s.Radius(8), s.Background(s.Palette.Accent.Alpha(.08)), s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(.25)))
-	linkStyle   = s.Of(s.FontSize(12), s.TextColor(kit.TitleColor), s.Underline(true), s.Hover(s.Opacity(.8)), s.When(motionEnabled, s.Pressed(s.Scale(.98))), feedback)
+	linkStyle   = s.Of(s.FontSize(12), s.TextColor(kit.TitleColor), s.Underline(true), s.Hover(s.Opacity(.8)), s.When(kit.MotionEnabled, s.Pressed(s.Scale(.98))), feedback)
 )
-
-func motionEnabled() bool { return !ui.Current().Preferences().ReduceMotion }
 
 var (
 	actionLift   = s.Of(s.Y(-1), s.Scale(1.08))
-	actionMotion = s.When(motionEnabled, s.GroupHover(actionLift), s.GroupFocusWithin(actionLift),
+	actionMotion = s.When(kit.MotionEnabled, s.GroupHover(actionLift), s.GroupFocusWithin(actionLift),
 		ui.Animate(&ui.Transition{Pose: true, Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: iconEase}}),
 		s.GroupPressed(s.Y(0), s.Scale(.9), ui.Animate(&ui.Transition{Pose: true, Animation: ui.Animation{Duration: 70 * time.Millisecond, Ease: iconEase}})))
 )

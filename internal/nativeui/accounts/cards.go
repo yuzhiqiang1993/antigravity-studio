@@ -239,7 +239,7 @@ func (v *page) status(e *entry, tab int, compact bool) {
 	label := v.T("accountsModelFamily", "label", family)
 	w := e.windows[tab]
 	ui.Row().Style(line, s.Gap(6), s.Height(24)).Children(func() {
-		ui.ButtonBase().Style(s.MinWidth(0), s.Shrink(1), s.TextColor(s.Palette.Text), s.Hover(s.TextColor(s.Palette.Accent)), s.When(motionEnabled, s.Pressed(s.Scale(.98))), feedback).
+		ui.ButtonBase().Style(s.MinWidth(0), s.Shrink(1), s.TextColor(s.Palette.Text), s.Hover(s.TextColor(s.Palette.Accent)), s.When(kit.MotionEnabled, s.Pressed(s.Scale(.98))), feedback).
 			Label(v.T("accountsAnomalyViewDetails")).Tooltip(v.T("accountsAnomalyViewMoreHint")).OnClick(func() { v.details(e, tab) }).Children(func() {
 			ui.Text(label).Style(s.SingleLine(true), s.FontSize(14), s.When(compact, s.FontSize(12.5)), s.FontWeight(s.Bold), s.When(w.five == nil && w.week == nil, s.TextColor(s.Palette.TextMuted)))
 		})
@@ -308,7 +308,7 @@ func (v *page) statusDot(e *entry, tab int) {
 		}
 		button := ui.Box()
 		if tab == 1 {
-			button.Role(ui.RoleButton).Focusable().OnClick(func() { v.openJob(true, e.ID) }).Style(s.Cursor(s.CursorPointer), s.When(motionEnabled, s.Hover(s.Scale(1.05)), s.Pressed(s.Scale(.95))), feedback)
+			button.Role(ui.RoleButton).Focusable().OnClick(func() { v.openJob(true, e.ID) }).Style(s.Cursor(s.CursorPointer), s.When(kit.MotionEnabled, s.Hover(s.Scale(1.05)), s.Pressed(s.Scale(.95))), feedback)
 		}
 		label := []string{"Gemini", "Claude"}[tab] + " · " + v.T(key)
 		button.Style(s.Width(20), s.Height(20), s.NoShrink(true)).Label(label).Tooltip(label).Draw(func(p *ui.Painter, r ui.Rect) {

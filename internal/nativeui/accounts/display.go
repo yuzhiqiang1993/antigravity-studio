@@ -56,7 +56,7 @@ func (v *page) displayButton(expanded func() bool) {
 	open := ui.NewSignal(false)
 	modified := func() bool { return v.prefs.Get() != defaults() }
 	button := ui.ButtonBase().Label(v.T("accountsCardViewButton")).Tooltip(v.T("accountsCardViewTooltip")).
-		Disabled(func() bool { return v.data.Get() == nil }).OnClick(func() { open.Set(!open.Peek()) }).Style(toolStyle, s.Padding(0), s.MinWidth(30), s.BorderWidth(1), s.BorderColor(s.Transparent), s.When(expanded, s.Padding(0, 8)), s.When(motionEnabled, s.Pressed(s.Scale(.97))),
+		Disabled(func() bool { return v.data.Get() == nil }).OnClick(func() { open.Set(!open.Peek()) }).Style(toolStyle, s.Padding(0), s.MinWidth(30), s.BorderWidth(1), s.BorderColor(s.Transparent), s.When(expanded, s.Padding(0, 8)), s.When(kit.MotionEnabled, s.Pressed(s.Scale(.97))),
 		s.When(func() bool { return open.Get() || modified() }, s.Background(s.Palette.Accent.Alpha(.12)), s.TextColor(s.Palette.Accent), s.BorderWidth(1), s.BorderColor(s.Palette.Accent.Alpha(.38))))
 	button.Children(func() {
 		kit.Icon("sliders-horizontal", 15)
@@ -162,7 +162,7 @@ func (v *page) modules() {
 		ui.Box().Style(s.Width(s.Fill), s.Columns(s.Repeat(2, s.Fr(1))), s.Gap(6)).Children(func() {
 			for _, f := range fields {
 				label, on := v.T("accountsCardViewModule"+f.key), *f.field
-				ui.ButtonBase().Role(ui.RoleCheckBox).Checked(on).Label(label).Tooltip(label).Style(chipStyle, s.Height(32), s.Gap(8), s.Radius(8), s.Padding(0, 10), s.When(motionEnabled, s.Pressed(s.Scale(.98))), s.Justify(s.Start), s.FontSize(12),
+				ui.ButtonBase().Role(ui.RoleCheckBox).Checked(on).Label(label).Tooltip(label).Style(chipStyle, s.Height(32), s.Gap(8), s.Radius(8), s.Padding(0, 10), s.When(kit.MotionEnabled, s.Pressed(s.Scale(.98))), s.Justify(s.Start), s.FontSize(12),
 					s.When(on, s.TextColor(s.Palette.Accent), s.BorderColor(s.Palette.Accent.Alpha(.32)), s.Background(s.Palette.Accent.Alpha(.08)))).OnClick(func() { *f.field = !on; v.prefs.Set(p) }).Children(func() {
 					kit.CheckMark(func() bool { return on })
 					ui.Text(label).Style(stretch, s.SingleLine(true))

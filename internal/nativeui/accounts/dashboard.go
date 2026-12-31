@@ -92,7 +92,7 @@ func (v *page) scopeBar() {
 		count := func() string { return v.T("accountsPoolQuotaSampleCount", "count", strconv.Itoa(state.Get().members)) }
 		ui.ButtonBase().Group().Style(chipStyle, s.When(needsMembers, s.Background(s.Palette.Accent.Alpha(.08)), s.BorderColor(s.Palette.Accent.Alpha(.35)), s.TextColor(s.Palette.Accent))).
 			Label(func() string { return v.T("accountsPoolConfigureBtnLabel") + " · " + count() }).Tooltip(v.T("accountsPoolConfigureBtnTooltip")).OnClick(func() { v.Navigate("relay") }).Children(func() {
-			ui.Box().Style(s.When(motionEnabled, s.GroupHover(s.Rotate(24)), s.GroupFocusWithin(s.Rotate(24)), settingsTurn)).Children(func() { actionIcon(kit.Icon("settings", 13)) })
+			ui.Box().Style(s.When(kit.MotionEnabled, s.GroupHover(s.Rotate(24)), s.GroupFocusWithin(s.Rotate(24)), settingsTurn)).Children(func() { actionIcon(kit.Icon("settings", 13)) })
 			ui.Text(v.T("accountsPoolConfigureBtnLabel"))
 			ui.Text("·").Style(s.Opacity(.4))
 			ui.Text(count).Style(s.TextColor(s.Palette.TextMuted), s.When(needsMembers, s.TextColor(s.Palette.Accent)))
