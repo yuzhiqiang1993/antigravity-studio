@@ -2,7 +2,6 @@ package control
 
 import (
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -184,21 +183,4 @@ func (s *Server) handleThemesEditable(w http.ResponseWriter, r *http.Request) {
 	pack.WallpaperURLs = nil
 	pack.PetSpriteURLs = nil
 	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(pack), Warnings: pack.Warnings})
-}
-
-func (c *cliContext) cmdThemeEditable(args []string) int {
-	fs := newQuietFlagSet("theme editable")
-	source := fs.String("source", "", "主题来源: antigravity_plugin | pack | preset（留空自动识别）")
-	pos, err := parseInterspersedFlags(fs, args)
-	if err != nil {
-		return c.emitFlagError(err)
-	}
-	if len(pos) != 1 || strings.TrimSpace(pos[0]) == "" {
-		return c.emitArgError("用法: studioctl theme editable [--source antigravity_plugin|pack|preset] <pack_id>")
-	}
-	q := url.Values{"pack_id": {strings.TrimSpace(pos[0])}}
-	if strings.TrimSpace(*source) != "" {
-		q.Set("source", strings.TrimSpace(*source))
-	}
-	return c.callAndEmit(http.MethodGet, wire.PathThemesEditable+"?"+q.Encode(), nil)
 }
