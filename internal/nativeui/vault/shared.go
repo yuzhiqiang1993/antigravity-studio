@@ -15,10 +15,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-const (
-	vaultMarker transfer.Format = "application/x-antigravity-studio-copy"
-	disabledKey                 = "accountsDisabled"
-)
+const vaultMarker transfer.Format = "application/x-antigravity-studio-copy"
+const disabledKey = "accountsDisabled"
 
 var (
 	line      = s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))
