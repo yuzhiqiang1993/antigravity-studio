@@ -12,6 +12,18 @@ const AccountManager = store.SidebarAccountManager
 
 func (p *Page) SharePreferences(parent *Page) {
 	p.Prefs, p.SavePreferences, p.Sidebar = parent.Prefs, parent.SavePreferences, parent.Sidebar
+	p.preferencesRevision = parent.preferencesRevision
+}
+
+// ApplyPreferences 原地更新共享的窗口偏好，已打开页面无需重新挂载。
+func (p *Page) ApplyPreferences(latest store.DesktopPreferences) {
+	*p.Prefs = latest
+	p.Sidebar.Set(latest.EffectiveSidebarOrder())
+	p.preferencesRevision.Set(p.preferencesRevision.Peek() + 1)
+}
+
+func (p *Page) OnPreferencesChanged(fn func()) {
+	ui.Watch(p.preferencesRevision.Get, func(_, _ int) { fn() })
 }
 
 func (p *Page) SidebarPinned(id string) bool {

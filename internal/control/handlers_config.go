@@ -3,6 +3,7 @@ package control
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -310,6 +311,12 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if (req.CatalogAccount != nil || req.ClearCatalogAccount) && !apply("CATALOG_ACCOUNT", service.ApplyControlCatalogSource(svc, "", model.StringOrEmpty(req.CatalogAccount), req.ClearCatalogAccount)) {
 		return
 	}
+	// 后一项失败时，前面已落盘的侧栏修改同样需要通知。
+	defer func() {
+		if slices.Contains(saved, "SIDEBAR_PREFERENCES") || slices.Contains(saved, "DESKTOP_PREFERENCES") {
+			service.NotifyDesktopPreferencesChanged(svc)
+		}
+	}()
 	if (req.SidebarOrder != nil || req.PinAccountManager != nil) && !apply("SIDEBAR_PREFERENCES", s.applySidebarPreferences(req.SidebarOrder, req.PinAccountManager)) {
 		return
 	}

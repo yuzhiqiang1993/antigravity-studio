@@ -108,6 +108,7 @@ func (v *page) mount() {
 		n.active = ui.NewSignalFunc(v.active.Peek(), sameSessions)
 		n.mount()
 	}
+	p.OnPreferencesChanged(func() { v.prefs.Set(cardPreferences(p.Prefs.CardViewConfig)) })
 	ui.Watch(v.prefs.Get, func(next, _ preferences) {
 		if cfg := next.config(); cfg != p.Prefs.CardViewConfig {
 			p.Prefs.CardViewConfig = cfg

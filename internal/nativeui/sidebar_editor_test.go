@@ -15,6 +15,9 @@ func TestSidebarEditor(t *testing.T) {
 	svc, bus := windowService(t)
 	prefs := store.DefaultDesktopPreferences()
 	prefs.PasswordBookPinned = true // 旧版只有这个开关，没有布局。
+	if err := store.UpdateDesktopPreferences(svc.GetAppInfo().DataDir, func(p *store.DesktopPreferences) { *p = prefs }); err != nil {
+		t.Fatal(err)
+	}
 	var page *kit.Page
 	pages := routes()
 	for i, r := range pages {
@@ -120,6 +123,9 @@ func TestAccountManagerTabs(t *testing.T) {
 	svc, bus := windowService(t)
 	prefs := store.DefaultDesktopPreferences()
 	prefs.SidebarOrder = []string{"overview", "browsers", "models", "passwords", "accounts"}
+	if err := store.UpdateDesktopPreferences(svc.GetAppInfo().DataDir, func(p *store.DesktopPreferences) { *p = prefs }); err != nil {
+		t.Fatal(err)
+	}
 	var page *kit.Page
 	pages := routes()
 	for i, r := range pages {

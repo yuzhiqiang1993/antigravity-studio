@@ -57,6 +57,7 @@ type gallery struct {
 
 func View(p *kit.Page) {
 	g := newGallery(p)
+	p.OnPreferencesChanged(func() { g.autoplay.Set(p.Prefs.ThemePreviewAutoplay) })
 	p.BeforeLeave = func(done func()) {
 		if e := g.editor.Peek(); e != nil {
 			e.beforeLeave(done)

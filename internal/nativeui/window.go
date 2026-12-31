@@ -2,7 +2,6 @@
 package nativeui
 
 import (
-	"slices"
 	"sync/atomic"
 	"time"
 
@@ -67,29 +66,7 @@ func mount(svc *service.StudioService, bus *service.EventBus, privacy *atomic.Bo
 	}
 	w.root = kit.NewPage(svc, bus, w.lang.Peek(), false, w.open)
 	if prefs != nil {
-		w.root.Prefs = prefs
-		for _, id := range prefs.SidebarOrder {
-			if id == "passwords" || id == "browsers" || id == kit.AccountManager {
-				w.browserTab = id == "browsers"
-				break
-			}
-		}
-		w.root.Sidebar = ui.NewSignalFunc(prefs.EffectiveSidebarOrder(), slices.Equal[[]string])
-		// Load 只保留最后一个待执行任务。以串行任务上次成功写入的快照为基准，
-		// 即使中间任务被合并，不同字段的改动和撤销也会一起提交。
-		last := *prefs
-		w.root.SavePreferences = func() {
-			next := *prefs
-			w.root.Load("preferences", func() error {
-				err := store.UpdateDesktopPreferences(svc.GetAppInfo().DataDir, func(saved *store.DesktopPreferences) {
-					mergeWindowPreferences(saved, last, next)
-				})
-				if err == nil {
-					last = next
-				}
-				return err
-			}, nil)
-		}
+		w.bindPreferences(prefs)
 	}
 	kit.BindOverlayPrivacy(w.private)
 	kit.MountToasts(w.lang.Get)

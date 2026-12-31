@@ -286,6 +286,13 @@ func (eb *EventBus) NotifyDesktopRefresh() {
 	eb.changed("desktop_refresh")
 }
 
+// NotifyDesktopPreferencesChanged 通知可见窗口按最新持久化偏好刷新。
+func NotifyDesktopPreferencesChanged(s *StudioService) {
+	if s != nil && s.eventBus != nil {
+		s.eventBus.changed("desktop_preferences_updated")
+	}
+}
+
 // NotifyPrivacyChanged 仅告知其他原生窗口重读内存中的隐私开关。
 func (eb *EventBus) NotifyPrivacyChanged() {
 	eb.changed("privacy_changed")

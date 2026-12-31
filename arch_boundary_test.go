@@ -142,6 +142,7 @@ var allowedImports = map[string][]string{
 
 // 同包和外部测试都可以使用生产依赖。只在 _test.go 中导入的包单独登记。
 var testOnlyImports = map[string][]string{
+	"internal/nativeui":             {"internal/control"},
 	"internal/nativeui/vault":       {"pkg/store"},
 	"pkg/host/account":              {"test/itemtable"},
 	"pkg/host/statedb":              {"test/itemtable"},

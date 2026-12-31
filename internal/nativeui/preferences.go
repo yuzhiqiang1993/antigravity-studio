@@ -1,10 +1,60 @@
 package nativeui
 
 import (
+	"reflect"
 	"slices"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
+
+func (w *window) bindPreferences(prefs *store.DesktopPreferences) {
+	w.root.Prefs = prefs
+	for _, id := range prefs.SidebarOrder {
+		if id == "passwords" || id == "browsers" || id == store.SidebarAccountManager {
+			w.browserTab = id == "browsers"
+			break
+		}
+	}
+	w.root.Sidebar = ui.NewSignalFunc(prefs.EffectiveSidebarOrder(), slices.Equal[[]string])
+
+	// 保存、外部更新、窗口恢复共用串行队列。Load 只保留最后一个待执行任务，
+	// 每次都与上次成功提交的窗口快照比较，保留中间合并的修改和撤销。
+	last := *prefs
+	syncPreferences := func() {
+		next := *prefs
+		var latest store.DesktopPreferences
+		w.root.Load("preferences", func() error {
+			dir := w.svc.GetAppInfo().DataDir
+			if reflect.DeepEqual(last, next) {
+				var err error
+				latest, err = store.LoadDesktopPreferences(dir)
+				return err
+			}
+			err := store.UpdateDesktopPreferences(dir, func(saved *store.DesktopPreferences) {
+				mergeWindowPreferences(saved, last, next)
+				latest = *saved
+			})
+			if err == nil {
+				last = next
+			}
+			return err
+		}, func(err error) {
+			if err != nil {
+				w.root.Error(err)
+				return
+			}
+			// 只有没有后续任务时才发布，防止旧结果覆盖进行中的交互。
+			last = latest
+			if !reflect.DeepEqual(*prefs, latest) {
+				w.root.ApplyPreferences(latest)
+			}
+		})
+	}
+	w.root.SavePreferences = syncPreferences
+	w.root.On("desktop_preferences_updated", syncPreferences)
+	w.root.Post(syncPreferences) // 轻量模式重建窗口时，内存快照可能已过期。
+}
 
 // 只合并本窗口实际修改的字段。工作区导入路径由会话页独立写入。
 func mergeWindowPreferences(dst *store.DesktopPreferences, before, after store.DesktopPreferences) {

@@ -75,6 +75,7 @@ func View(p *kit.Page) { newScreen(p).mount() }
 
 func (a *screen) mount() {
 	p := a.Page
+	p.OnPreferencesChanged(func() { a.timeline.Set(p.Prefs.ActivityListMode == "timeline") })
 	p.RebindPrivacy = func(next *kit.Page) {
 		n := newScreen(next)
 		// 搜索输入与会话筛选不跨越隐私边界，也不能把原查询的结果当成新查询展示。

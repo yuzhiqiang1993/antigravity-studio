@@ -105,6 +105,7 @@ func (d *dashboard) clusters(rows []record, mode string, group bool) []cluster {
 
 func (d *dashboard) dispatches(size ui.Reader[ui.Size]) {
 	open, timeline := ui.NewSignal(true), ui.NewSignal(d.Prefs.OverviewListMode == "timeline")
+	d.OnPreferencesChanged(func() { timeline.Set(d.Prefs.OverviewListMode == "timeline") })
 	mode := ui.NewSignal("all")
 	rows := ui.NewMemoFunc(func() []record {
 		feed := d.feed.Get()
