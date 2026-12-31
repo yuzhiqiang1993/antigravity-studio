@@ -383,7 +383,7 @@ func (f *modelForm) applyReasoning(b *model.ProviderModelBinding) string {
 	if off, ok := mappings["off"]; ok {
 		next["off"] = off
 	}
-	if !encodeLevels(&r, next) {
+	if r.SetLevelMappings(next) != nil {
 		return f.T("reasoningCustomValueInvalid")
 	}
 	b.Capabilities.Reasoning = r

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -241,6 +242,20 @@ func IsReasoningMappingSupported(protocol ProviderProtocol, mapping ReasoningMap
 		return false
 	}
 	return false
+}
+
+// SetLevelMappings 通过开放 JSON 字段的兼容编码写回思考映射，失败时保留原配置。
+func (r *ReasoningCapability) SetLevelMappings(mappings map[ReasoningLevel]ReasoningMapping) error {
+	data, err := json.Marshal(mappings)
+	if err != nil {
+		return err
+	}
+	var levels map[string]jsonwire.Value
+	if err := json.Unmarshal(data, &levels); err != nil {
+		return err
+	}
+	r.Levels = levels
+	return nil
 }
 
 // ParseReasoningMappings 解析能力表里的档位映射。

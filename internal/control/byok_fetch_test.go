@@ -149,7 +149,7 @@ func TestBYOKReasoningValidatedBeforeBatchSave(t *testing.T) {
 			t.Fatal("无效批次写入了服务商或部分模型")
 		}
 	}
-	if env := upsert(`"auto_reasoning":"2048"`); !env.OK {
+	if env := upsert(`"reasoning_levels":["low"],"auto_reasoning":"2048"`); !env.OK {
 		t.Fatal(env.Error)
 	}
 	cfg := read()
@@ -171,7 +171,11 @@ func TestBYOKReasoningValidatedBeforeBatchSave(t *testing.T) {
 	if env := h.cliResult(t, "byok", "model", "update", b.BindingID, "--auto-reasoning="); !env.OK {
 		t.Fatal(env.Error)
 	}
-	if _, ok := read().ProviderModelBindings[1].Capabilities.Reasoning.Levels["auto"]; ok {
+	levels := read().ProviderModelBindings[1].Capabilities.Reasoning.Levels
+	if levels["low"] == "" || levels["low"] != b.Capabilities.Reasoning.Levels["low"] {
+		t.Fatal("清除 auto 改动了已有档位")
+	}
+	if _, ok := levels["auto"]; ok {
 		t.Fatal("显式空字符串未清除 auto 映射")
 	}
 }

@@ -1,7 +1,6 @@
 package controlplane
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -16,7 +15,10 @@ func applyAutoReasoningMapping(b *model.ProviderModelBinding, protocol model.Pro
 	text := strings.TrimSpace(raw)
 	if text == "" {
 		delete(mappings, model.ReasoningLevelAuto)
-		return encodeControlReasoningLevels(&b.Capabilities.Reasoning, mappings)
+		if len(mappings) == 0 {
+			mappings = nil
+		}
+		return b.Capabilities.Reasoning.SetLevelMappings(mappings)
 	}
 	m, ok := model.ParseCustomReasoningMapping(protocol, text, b.TokenLimits.OutputTokenLimit)
 	if !ok {
@@ -24,22 +26,5 @@ func applyAutoReasoningMapping(b *model.ProviderModelBinding, protocol model.Pro
 	}
 	mappings[model.ReasoningLevelAuto] = m
 	b.Capabilities.Reasoning.Supported = new(true)
-	return encodeControlReasoningLevels(&b.Capabilities.Reasoning, mappings)
-}
-
-func encodeControlReasoningLevels(r *model.ReasoningCapability, mappings map[string]model.ReasoningMapping) error {
-	if len(mappings) == 0 {
-		r.Levels = nil
-		return nil
-	}
-	rawJSON, err := json.Marshal(mappings)
-	if err != nil {
-		return err
-	}
-	var parsed model.ReasoningCapability
-	if err := json.Unmarshal(rawJSON, &parsed.Levels); err != nil {
-		return err
-	}
-	r.Levels = parsed.Levels
-	return nil
+	return b.Capabilities.Reasoning.SetLevelMappings(mappings)
 }

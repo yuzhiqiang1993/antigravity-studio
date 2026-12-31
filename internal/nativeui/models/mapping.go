@@ -2,7 +2,6 @@ package models
 
 import (
 	"cmp"
-	"encoding/json"
 	"math"
 	"slices"
 	"strings"
@@ -218,7 +217,7 @@ func mergeCapabilities(c *model.ModelCapabilities, m model.DiscoveredModelInfo, 
 			}
 		}
 	}
-	encodeLevels(r, mappings)
+	_ = r.SetLevelMappings(mappings)
 }
 
 func alignMIME(c *model.ModelCapabilities) {
@@ -268,20 +267,6 @@ func hasReasoning(c model.ReasoningCapability) bool {
 	return len(c.Levels) > 0 || c.ThinkingBudget != nil || c.MinThinkingBudget != nil
 }
 
-// Levels 是支持开放 JSON 字段的模型类型，通过它的 JSON 契约写入协议映射。
-func encodeLevels(c *model.ReasoningCapability, mappings map[string]model.ReasoningMapping) bool {
-	data, err := json.Marshal(mappings)
-	if err != nil {
-		return false
-	}
-	var next model.ReasoningCapability
-	if json.Unmarshal(data, &next.Levels) != nil {
-		return false
-	}
-	c.Levels = next.Levels
-	return true
-}
-
 func alignProtocol(b *model.ProviderModelBinding, protocol string) string {
 	if !b.CanOfferFast(protocol) {
 		b.ShowFast = false
@@ -310,7 +295,7 @@ func alignProtocol(b *model.ProviderModelBinding, protocol string) string {
 		levels[level] = *mapping
 		changed = true
 	}
-	if changed && !encodeLevels(r, levels) {
+	if changed && r.SetLevelMappings(levels) != nil {
 		return "reasoningCustomValueInvalid"
 	}
 	return ""

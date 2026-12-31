@@ -1,7 +1,6 @@
 package controlplane
 
 import (
-	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -505,15 +504,9 @@ func applyReasoningLevels(b *model.ProviderModelBinding, protocol model.Provider
 		}
 		mappings[level] = *m
 	}
-	rawJSON, err := json.Marshal(mappings)
-	if err != nil {
-		return err
-	}
-	var parsed model.ReasoningCapability
-	if err := json.Unmarshal(rawJSON, &parsed.Levels); err != nil {
+	if err := b.Capabilities.Reasoning.SetLevelMappings(mappings); err != nil {
 		return err
 	}
 	b.Capabilities.Reasoning.Supported = new(true)
-	b.Capabilities.Reasoning.Levels = parsed.Levels
 	return nil
 }
