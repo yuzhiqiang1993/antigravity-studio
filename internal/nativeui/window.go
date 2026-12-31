@@ -75,15 +75,19 @@ func mount(svc *service.StudioService, bus *service.EventBus, privacy *atomic.Bo
 			}
 		}
 		w.root.Sidebar = ui.NewSignalFunc(prefs.EffectiveSidebarOrder(), slices.Equal[[]string])
+		// Load 只保留最后一个待执行任务。以串行任务上次成功写入的快照为基准，
+		// 即使中间任务被合并，不同字段的改动和撤销也会一起提交。
+		last := *prefs
 		w.root.SavePreferences = func() {
 			next := *prefs
 			w.root.Load("preferences", func() error {
-				return store.UpdateDesktopPreferences(svc.GetAppInfo().DataDir, func(saved *store.DesktopPreferences) {
-					// 导入路径由会话页单独更新，不用先前快照覆盖它。
-					source := saved.LastWorkspaceImportSource
-					*saved = next
-					saved.LastWorkspaceImportSource = source
+				err := store.UpdateDesktopPreferences(svc.GetAppInfo().DataDir, func(saved *store.DesktopPreferences) {
+					mergeWindowPreferences(saved, last, next)
 				})
+				if err == nil {
+					last = next
+				}
+				return err
 			}, nil)
 		}
 	}
