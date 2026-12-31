@@ -306,11 +306,12 @@ func TestQuotaRestartGapAllowsTemporaryLogReplayWithoutPersisting(t *testing.T) 
 			f.reloadQuotaReport(t) // 重启进程，processStartedAtMS = base + 120_000 > LastCleanTS(base)
 			commit(base+180_000, init5h-0.20, initW-0.05)
 
+			const loggedCostUSD = 0.20 // 测试定价为每百万输入 token 2 美元，本次输入 10 万。
 			pro := f.quotaPro(t)
-			if len(pro.FiveHour.Local.Samples) != 1 || math.Abs(pro.FiveHour.Local.EstimatedCostUSD-0.2/0.2) > 1e-6 {
+			if len(pro.FiveHour.Local.Samples) != 1 || math.Abs(pro.FiveHour.Local.EstimatedCostUSD-loggedCostUSD/0.20) > 1e-6 {
 				t.Fatalf("5h should replay after restart gap: %+v", pro.FiveHour.Local)
 			}
-			if len(pro.Weekly.Local.Samples) != 1 || math.Abs(pro.Weekly.Local.EstimatedCostUSD-0.2/0.05) > 1e-6 {
+			if len(pro.Weekly.Local.Samples) != 1 || math.Abs(pro.Weekly.Local.EstimatedCostUSD-loggedCostUSD/0.05) > 1e-6 {
 				t.Fatalf("weekly should replay after restart gap: %+v", pro.Weekly.Local)
 			}
 			if f.svc.Ledger.PendingCommunityCount() != 0 {
