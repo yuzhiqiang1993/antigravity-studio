@@ -158,6 +158,9 @@ func (v *page) card(e *entry, pref preferences) {
 					}
 					v.quotaMatrix(e, tab, pref)
 					v.resetReminder(e, tab)
+					if pref.showUsage() {
+						v.cardUsage(e, tab, pref)
+					}
 					v.features(e, tab, pref)
 				})
 			})

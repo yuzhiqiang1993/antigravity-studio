@@ -28,18 +28,21 @@ type DesktopPreferences struct {
 }
 
 type AccountCardViewConfig struct {
-	Density         string `json:"density"`
-	QuotaStyle      string `json:"quotaStyle"`
-	ResetTime       string `json:"resetTime"`
-	FeatureModels   string `json:"featureModels"`
-	NoteMode        string `json:"noteMode"`
-	ShowTierBadge   bool   `json:"showTierBadge"`
-	ShowRuntimeRow  bool   `json:"showRuntimeRow"`
-	ShowCustomTags  bool   `json:"showCustomTags"`
-	ShowProxy       bool   `json:"showProxy"`
-	ShowBankedReset bool   `json:"showBankedReset"`
-	ShowSyncTime    bool   `json:"showSyncTime"`
-	ShowDiagnostics bool   `json:"showDiagnostics"`
+	Density            string `json:"density"`
+	QuotaStyle         string `json:"quotaStyle"`
+	ResetTime          string `json:"resetTime"`
+	FeatureModels      string `json:"featureModels"`
+	NoteMode           string `json:"noteMode"`
+	ShowTierBadge      bool   `json:"showTierBadge"`
+	ShowRuntimeRow     bool   `json:"showRuntimeRow"`
+	ShowCustomTags     bool   `json:"showCustomTags"`
+	ShowProxy          bool   `json:"showProxy"`
+	ShowBankedReset    bool   `json:"showBankedReset"`
+	ShowSyncTime       bool   `json:"showSyncTime"`
+	ShowDiagnostics    bool   `json:"showDiagnostics"`
+	ShowWindowRequests bool   `json:"showWindowRequests,omitempty"`
+	ShowWindowTokens   bool   `json:"showWindowTokens,omitempty"`
+	ShowWindowCost     bool   `json:"showWindowCost,omitempty"`
 }
 
 func DefaultDesktopPreferences() DesktopPreferences {

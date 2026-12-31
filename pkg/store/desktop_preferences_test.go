@@ -26,6 +26,8 @@ func TestDesktopPreferencesUpgrade(t *testing.T) {
 	}
 	want.ActivityListMode = "timeline"
 	want.CardViewConfig.ShowRuntimeRow = false
+	want.CardViewConfig.ShowWindowRequests = true
+	want.CardViewConfig.ShowWindowTokens = true
 	want.LastWorkspaceImportSource = filepath.Join(dir, "私有项目")
 	snapshot := DesktopPreferenceSnapshot{
 		Views: &want, TrayTab: "usage",

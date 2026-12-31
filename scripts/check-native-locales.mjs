@@ -94,7 +94,7 @@ function collectReferencedKeys(allKeys) {
   ]) {
     mark('accountsCardView' + sfx);
   }
-  for (const sfx of ['Tier', 'Runtime', 'Tags', 'Proxy', 'Tickets', 'SyncTime', 'Diagnostics']) {
+  for (const sfx of ['Tier', 'Runtime', 'Tags', 'Proxy', 'Tickets', 'SyncTime', 'Diagnostics', 'Requests', 'Tokens', 'Cost']) {
     mark('accountsCardViewModule' + sfx);
   }
   return referenced;

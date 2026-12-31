@@ -20,6 +20,7 @@ var (
 )
 
 type preferences struct {
+	requests, tokens, cost                                                  bool
 	compact, bars, tier, runtime, tags, proxy, tickets, synced, diagnostics bool
 	reset, features, note                                                   string
 }
@@ -34,6 +35,7 @@ func cardPreferences(c store.AccountCardViewConfig) preferences {
 		return "accountsCardView" + prefix + strings.ToUpper(raw[:1]) + raw[1:]
 	}
 	return preferences{compact: c.Density == "compact", bars: c.QuotaStyle == "bar", tier: c.ShowTierBadge, runtime: c.ShowRuntimeRow, tags: c.ShowCustomTags, proxy: c.ShowProxy, tickets: c.ShowBankedReset, synced: c.ShowSyncTime, diagnostics: c.ShowDiagnostics,
+		requests: c.ShowWindowRequests, tokens: c.ShowWindowTokens, cost: c.ShowWindowCost,
 		reset: key("Reset", c.ResetTime), features: key("Feature", c.FeatureModels), note: key("Note", c.NoteMode)}
 }
 
@@ -42,6 +44,7 @@ func (pref preferences) config() store.AccountCardViewConfig {
 		return strings.ToLower(strings.TrimPrefix(key, "accountsCardView"+prefix))
 	}
 	c := store.AccountCardViewConfig{Density: "standard", QuotaStyle: "ring", ShowTierBadge: pref.tier, ShowRuntimeRow: pref.runtime, ShowCustomTags: pref.tags, ShowProxy: pref.proxy, ShowBankedReset: pref.tickets, ShowSyncTime: pref.synced, ShowDiagnostics: pref.diagnostics,
+		ShowWindowRequests: pref.requests, ShowWindowTokens: pref.tokens, ShowWindowCost: pref.cost,
 		ResetTime: field(pref.reset, "Reset"), FeatureModels: field(pref.features, "Feature"), NoteMode: field(pref.note, "Note")}
 	if pref.compact {
 		c.Density = "compact"
@@ -146,6 +149,7 @@ func (v *page) modules() {
 			fields = append(fields, item{"Tags", &p.tags}, item{"Proxy", &p.proxy})
 		}
 		fields = append(fields, item{"Tickets", &p.tickets}, item{"SyncTime", &p.synced})
+		fields = append(fields, item{"Requests", &p.requests}, item{"Tokens", &p.tokens}, item{"Cost", &p.cost})
 		if d.developer {
 			fields = append(fields, item{"Diagnostics", &p.diagnostics})
 		}

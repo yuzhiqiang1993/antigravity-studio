@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,5 +68,41 @@ func TestActiveWindowUsageRequiresMatchingBucketAndReset(t *testing.T) {
 	v.clock.Set(end)
 	if v.liveWindow(key, q) != nil {
 		t.Fatal("expired period")
+	}
+}
+
+func TestCardUsageChoicesAndExpiration(t *testing.T) {
+	tt, v := isolatedView(t, false, "zh-CN")
+	e := v.data.Peek().accounts[0]
+	q := e.windows[0].five
+	v.live.Set(map[activityKey]model.QuotaAccountWindowSample{{e.ID, gemini}: {CurrentFiveHour: &model.QuotaWindowLiveSnapshot{
+		BucketID: q.ID, ResetAtEpochSec: new(q.ResetUnix()), ObservedRequests: 33, ObservedTokens: 2500, ObservedCostUSD: 3.75,
+	}}})
+	tt.Frame()
+	label := v.T("accountsLocalRequestCount", "count", "33")
+	if tt.HasText(label) || v.prefs.Peek().showUsage() {
+		t.Fatal("legacy layout changed")
+	}
+	if err := tt.Click(v.T("accountsCardViewButton")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	for _, key := range []string{"accountsCardViewModuleRequests", "accountsCardViewModuleTokens", "accountsCardViewModuleCost"} {
+		if err := tt.Click(v.T(key)); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(100 * time.Millisecond)
+	}
+	pref := v.prefs.Peek()
+	if !pref.requests || !pref.tokens || !pref.cost || cardPreferences(pref.config()) != pref {
+		t.Fatal("settings round-trip failed")
+	}
+	if texts := strings.Join(tt.Texts(), " "); !strings.Contains(texts, label) || !strings.Contains(texts, "≈$3.75") {
+		t.Fatalf("missing metrics: %s", texts)
+	}
+	v.clock.Set(q.ResetUnix())
+	tt.Frame()
+	if strings.Contains(strings.Join(tt.Texts(), " "), label) {
+		t.Fatal("previous window still visible")
 	}
 }
