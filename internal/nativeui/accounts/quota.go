@@ -22,13 +22,21 @@ func quotaPercent(left float64) string {
 	return fmt.Sprintf("%.2f%%", min(99.99, max(.01, math.Round(left*10000)/100)))
 }
 
-func (v *page) windowValue(key activityKey, q *model.ModelQuotaInfo) string {
+func (v *page) liveWindow(key activityKey, q *model.ModelQuotaInfo) *model.QuotaWindowLiveSnapshot {
 	sample := v.live.Get()[key]
 	live := sample.CurrentFiveHour
 	if q.Window == model.QuotaWindowWeekly {
 		live = sample.CurrentWeekly
 	}
-	if live == nil || live.ObservedTokens <= 0 || live.ResetAtEpochSec != nil && *live.ResetAtEpochSec != q.ResetUnix() {
+	if live == nil || live.BucketID != "" && q.ID != "" && live.BucketID != q.ID || live.ResetAtEpochSec != nil && *live.ResetAtEpochSec != q.ResetUnix() {
+		return nil
+	}
+	return live
+}
+
+func (v *page) windowValue(key activityKey, q *model.ModelQuotaInfo) string {
+	live := v.liveWindow(key, q)
+	if live == nil || live.ObservedTokens <= 0 {
 		return ""
 	}
 	tokens := kit.FormatCompactTokens(v.Lang, live.ObservedTokens) + " " + v.T("usageWbLedgerColTokens")
@@ -138,11 +146,15 @@ func (v *page) quotaMatrix(e *entry, tab int, pref preferences) {
 			}
 		}
 		reset := v.resetLabel(q, blocker)
+		pace := v.windowPace(e, key, q)
 		tip := func() string {
 			if q == nil {
 				return v.T("accountsNoQuotaData")
 			}
 			text := reset(true)
+			if p := pace.Get(); p.valid {
+				text += "\n" + v.paceText(p)
+			}
 			if observed := v.windowValue(key, q); observed != "" {
 				text += "\n" + observed
 			}

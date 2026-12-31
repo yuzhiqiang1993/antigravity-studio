@@ -167,6 +167,7 @@ func (d *sheet) windowDetails(e *entry, index int) {
 		}
 		for _, q := range list {
 			d.windowRow(q)
+			d.showPace(d.windowPace(e, activityKey{e.ID, family}, &q))
 		}
 		for _, b := range []*model.ModelQuotaInfo{e.windows[index].five, e.windows[index].week} {
 			if b == nil {
