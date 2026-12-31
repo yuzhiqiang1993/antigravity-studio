@@ -28,6 +28,7 @@ func (s *StudioService) buildControlService() *controlplane.Service {
 	return &controlplane.Service{
 		API: s, Paths: s.paths, Accounts: s.accountStore, Activity: s.activityStore, Config: s.configStore, Clients: s.clientRegistry,
 		OAuth: &s.controlOAuth, Tasks: &s.lifecycle, GatewayPort: s.gatewayPort,
+		DisplayWindows: pool.DisplayQuotaWindows,
 		EligibleMember: EligibleRelayMember,
 		GatewayRunning: func() bool { return s.proxyServer != nil && s.proxyServer.IsRunning() },
 		UpdateConfig:   s.updateConfig,

@@ -101,3 +101,48 @@ func TestAccountCheckWindowThresholds(t *testing.T) {
 		t.Fatalf("weekly threshold was not applied: %s", warnings)
 	}
 }
+
+func TestAccountListSelectsQuotaWindowsAcrossGroups(t *testing.T) {
+	h := fixtureControls(t)
+	snap := model.AccountQuotaSnapshot{
+		AccountID: "a",
+		Groups: []model.QuotaGroup{
+			{ID: "gemini-pro", Buckets: []model.ModelQuotaInfo{{ID: "shared", Window: "5h", RemainingFraction: .42, Percentage: 42}}},
+			{Family: "gemini", Buckets: []model.ModelQuotaInfo{{ID: "shared", Window: "5h", RemainingFraction: .01, Percentage: 1}}},
+			{Family: "claude", Buckets: []model.ModelQuotaInfo{{ID: "short", Window: "5h", RemainingFraction: .95, Percentage: 95, IsExhausted: true}}},
+			{Family: "claude", Buckets: []model.ModelQuotaInfo{
+				{ID: "inactive", Window: "weekly", Disabled: true},
+				{ID: "active", Window: "weekly", RemainingFraction: .34, Percentage: 34},
+			}},
+		},
+		Models: []model.ModelQuotaInfo{{ID: "gemini-week", Window: "weekly", RemainingFraction: .17, Percentage: 17}},
+	}
+	if err := h.accountStore.SaveQuotaSnapshot("a", snap); err != nil {
+		t.Fatal(err)
+	}
+	for _, env := range []Envelope{h.cliResult(t, "account", "list"), h.mcpResult(t, "studio_accounts_list", "{}")} {
+		var list accountsResponse
+		if !env.OK || json.Unmarshal(env.Data, &list) != nil {
+			t.Fatalf("账号列表失败：%s", env.ErrorCode)
+		}
+		found := false
+		for _, a := range list.Accounts {
+			if a.ID != "a" {
+				continue
+			}
+			found = true
+			if a.Gemini5h == nil || a.Gemini5h.Percent != 42 || a.GeminiWeekly == nil || a.GeminiWeekly.Percent != 17 ||
+				a.Claude5h == nil || a.Claude5h.Percent != 0 || a.ClaudeWeekly == nil || a.ClaudeWeekly.Percent != 34 {
+				t.Fatalf("双窗口选择错误：%+v %+v %+v %+v", a.Gemini5h, a.GeminiWeekly, a.Claude5h, a.ClaudeWeekly)
+			}
+		}
+		if !found {
+			t.Fatal("缺少账号 a")
+		}
+	}
+	// 列表过滤禁用桶，单号诊断仍要能显示它。
+	check := h.cliResult(t, "account", "check", "a")
+	if !check.OK || !strings.Contains(strings.Join(check.Warnings, "\n"), "claude weekly 窗口已禁用") {
+		t.Fatalf("单号诊断缺少禁用桶告警：%v", check.Warnings)
+	}
+}

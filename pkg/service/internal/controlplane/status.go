@@ -56,7 +56,7 @@ func BuildControlAccounts(s *Service) []model.ControlAccountSummary {
 			CooldownScopes:      cooldowns[acc.ID],
 		}
 		if hasQuota {
-			fillControlQuotaSummary(&item, snap)
+			s.fillControlQuotaSummary(&item, &snap)
 		}
 		out = append(out, item)
 	}
@@ -83,7 +83,7 @@ func controlProxySummary(cfg *model.AccountProxyConfig) *model.ControlAccountPro
 	}
 }
 
-func fillControlQuotaSummary(item *model.ControlAccountSummary, snap model.AccountQuotaSnapshot) {
+func (s *Service) fillControlQuotaSummary(item *model.ControlAccountSummary, snap *model.AccountQuotaSnapshot) {
 	if snap.IsForbidden {
 		item.QuotaError = "account_forbidden"
 	} else if snap.IsError {
@@ -92,36 +92,21 @@ func fillControlQuotaSummary(item *model.ControlAccountSummary, snap model.Accou
 	if len(snap.BankedResets) > 0 {
 		item.BankedResets = slices.Clone(snap.BankedResets)
 	}
-	for _, group := range snap.Groups {
-		if group.BucketMatchesScope("gemini") {
-			item.Gemini5h = minWindowSummary(group.Buckets, model.QuotaWindowFiveHour)
-			item.GeminiWeekly = minWindowSummary(group.Buckets, model.QuotaWindowWeekly)
-		} else if group.BucketMatchesScope("claude") {
-			item.Claude5h = minWindowSummary(group.Buckets, model.QuotaWindowFiveHour)
-			item.ClaudeWeekly = minWindowSummary(group.Buckets, model.QuotaWindowWeekly)
-		}
-	}
+	weekly, five, _ := s.DisplayWindows(snap, "gemini")
+	item.Gemini5h, item.GeminiWeekly = controlWindowSummary(five), controlWindowSummary(weekly)
+	weekly, five, _ = s.DisplayWindows(snap, "claude")
+	item.Claude5h, item.ClaudeWeekly = controlWindowSummary(five), controlWindowSummary(weekly)
 }
 
-func minWindowSummary(buckets []model.ModelQuotaInfo, window model.QuotaWindow) *model.ControlQuotaWindowSummary {
-	var best *model.ModelQuotaInfo
-	for i := range buckets {
-		b := &buckets[i]
-		if b.Disabled || b.Window != window {
-			continue
-		}
-		if best == nil || b.RemainingFraction < best.RemainingFraction {
-			best = b
-		}
-	}
-	if best == nil {
+func controlWindowSummary(bucket *model.ModelQuotaInfo) *model.ControlQuotaWindowSummary {
+	if bucket == nil {
 		return nil
 	}
-	out := &model.ControlQuotaWindowSummary{Percent: best.Percentage}
-	if best.ResetTimeIso != nil {
-		out.ResetTime = strings.TrimSpace(*best.ResetTimeIso)
+	percent := bucket.Percentage
+	if bucket.IsExhausted {
+		percent = 0
 	}
-	return out
+	return &model.ControlQuotaWindowSummary{Percent: percent, ResetTime: strings.TrimSpace(model.StringOrEmpty(bucket.ResetTimeIso))}
 }
 
 // BuildControlHosts 返回四个宿主的精简状态、冲突标记与 CLI 启动命令。

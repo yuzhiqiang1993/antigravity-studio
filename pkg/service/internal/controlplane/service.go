@@ -93,6 +93,7 @@ type Service struct {
 	Tasks             *lifecycle.Group
 	GatewayPort       func() int
 	GatewayRunning    func() bool
+	DisplayWindows    func(*model.AccountQuotaSnapshot, string) (weekly, five *model.ModelQuotaInfo, skipped bool)
 	EligibleMember    func(model.AccountInfo, *model.AccountQuotaSnapshot) bool
 	Hooks             func() Hooks
 	UpdateConfig      func(func(*model.AppConfig) error) (model.AppConfig, error)
