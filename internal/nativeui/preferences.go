@@ -56,13 +56,15 @@ func (w *window) bindPreferences(prefs *store.DesktopPreferences) {
 			latest, err = syncSnapshot(next, false)
 			return err
 		}, func(err error) {
-			pending = false
 			if err != nil {
 				w.root.Error(err)
 				return
 			}
+			pending = false
 			// 只有没有后续任务时才发布，防止旧结果覆盖进行中的交互。
+			mu.Lock()
 			last = latest
+			mu.Unlock()
 			if !reflect.DeepEqual(*prefs, latest) {
 				w.root.ApplyPreferences(latest)
 			}
@@ -76,7 +78,7 @@ func (w *window) bindPreferences(prefs *store.DesktopPreferences) {
 	ui.OnCleanup(func() {
 		if pending {
 			if _, err := syncSnapshot(*prefs, true); err != nil {
-				log.Print("[Native] 关窗时未能保存界面偏好")
+				log.Printf("[Native] 关窗时未能保存界面偏好: %v", err)
 			}
 		}
 	})
