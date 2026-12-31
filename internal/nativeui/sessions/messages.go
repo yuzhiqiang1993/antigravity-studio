@@ -170,13 +170,17 @@ func readMessages(ctx context.Context, id, dir string, offset int64, query strin
 	if offset > info.Size() {
 		return page, io.ErrUnexpectedEOF
 	}
+	branch, err := currentBranch(ctx, dir, io.NewSectionReader(f, 0, info.Size()))
+	if err != nil {
+		return page, err
+	}
 	r := io.NewSectionReader(f, offset, info.Size()-offset)
 	var full *fullTranscript
 	if filepath.Base(rel) == session.TranscriptName {
 		full = &fullTranscript{dir: dir, rel: filepath.Join(filepath.Dir(rel), session.FullTranscriptName)}
 		defer full.close()
 	}
-	return scanMessages(ctx, r, offset, query, full)
+	return scanMessages(ctx, r, offset, query, full, branch)
 }
 
 const (
@@ -184,7 +188,7 @@ const (
 	messageLineLimit = 4 << 20
 )
 
-func scanMessages(ctx context.Context, source io.ReadSeeker, base int64, query string, full *fullTranscript) (messagePage, error) {
+func scanMessages(ctx context.Context, source io.ReadSeeker, base int64, query string, full *fullTranscript, branch messageBranch) (messagePage, error) {
 	var page messagePage
 	query = strings.ToLower(strings.TrimSpace(query))
 	r := bufio.NewReaderSize(source, 64<<10)
@@ -212,6 +216,9 @@ func scanMessages(ctx context.Context, source io.ReadSeeker, base int64, query s
 		var row transcriptRecord
 		if json.Unmarshal(bytes.TrimPrefix(line, []byte("\xef\xbb\xbf")), &row) != nil {
 			page.skipped = true
+			continue
+		}
+		if !branch.visible(row.stepHeader, base+start) {
 			continue
 		}
 		if full != nil && slices.Contains(row.Truncated, "content") && (row.Type == "USER_INPUT" || row.Type == "PLANNER_RESPONSE" || row.Type == "MODEL") {

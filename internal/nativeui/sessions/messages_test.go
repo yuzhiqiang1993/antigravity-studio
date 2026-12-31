@@ -1,9 +1,14 @@
 package sessions
 
 import (
+	"database/sql"
+	"encoding/binary"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func transcriptFixture(t *testing.T, compact, full string) (string, string) {
@@ -44,5 +49,77 @@ func TestTruncatedMessageIdentity(t *testing.T) {
 				t.Fatal("旧正文进入搜索结果")
 			}
 		})
+	}
+}
+
+func TestMessageBranchesBeforeSearchAndPagination(t *testing.T) {
+	write := func(b *strings.Builder, i int, prefix string) {
+		kind := "PLANNER_RESPONSE"
+		if i%2 == 0 {
+			kind = "USER_INPUT"
+		}
+		fmt.Fprintf(b, `{"step_index":%d,"type":"%s","content":"%s-%d"}`+"\n", i, kind, prefix, i)
+	}
+	for _, n := range []int{0, 4, 6, 40} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			var b strings.Builder
+			for i := range n {
+				write(&b, i, "old")
+			}
+			for _, i := range []int{0, 2, 1, 3} {
+				write(&b, i, "current")
+			}
+			id, dir := transcriptFixture(t, "", b.String())
+			page, err := readMessages(t.Context(), id, dir, 0, "")
+			if err != nil || len(page.items) != 4 || page.next != 0 || page.items[0].text != "current-0" {
+				t.Fatalf("page %+v: %v", page, err)
+			}
+			if hits, err := readMessages(t.Context(), id, dir, 0, "old"); err != nil || len(hits.items) > 0 {
+				t.Fatal("旧分支参与搜索")
+			}
+		})
+	}
+	var b strings.Builder
+	for i := range 42 {
+		write(&b, i, "kept")
+	}
+	for i := 36; i < 38; i++ {
+		write(&b, i, "replaced")
+	}
+	write(&b, 37, "another-part")
+	id, dir := transcriptFixture(t, b.String(), "")
+	p, err := readMessages(t.Context(), id, dir, 0, "")
+	if err != nil || len(p.items) != messagesPerPage || p.next == 0 {
+		t.Fatalf("first page %+v: %v", p, err)
+	}
+	p, err = readMessages(t.Context(), id, dir, p.next, "")
+	if err != nil || len(p.items) != 7 || p.items[4].text != "replaced-36" || p.items[6].text != "another-part-37" {
+		t.Fatalf("second page %+v: %v", p, err)
+	}
+}
+
+func TestMessageBranchesUseCurrentSteps(t *testing.T) {
+	id, dir := transcriptFixture(t, "", `{"type":"USER_INPUT","step_index":0,"content":"start"}
+{"type":"PLANNER_RESPONSE","step_index":1,"content":"current","created_at":"2026-12-01T13:00:00Z"}
+{"type":"PLANNER_RESPONSE","step_index":1,"content":"old","created_at":"2026-12-01T12:00:00Z"}
+{"type":"USER_INPUT","step_index":2,"content":"undone"}`)
+	dbDir := filepath.Join(dir, "..", "..", "conversations")
+	if err := os.MkdirAll(dbDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dbDir, id+".db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	stamp := time.Date(2026, 12, 1, 13, 0, 0, 0, time.UTC).Unix()
+	ts := binary.AppendUvarint([]byte{8}, uint64(stamp))
+	if _, err := db.Exec(`CREATE TABLE steps(idx INTEGER PRIMARY KEY, step_type INTEGER, metadata BLOB);
+		INSERT INTO steps VALUES(0,14,NULL),(1,15,?)`, append([]byte{10, byte(len(ts))}, ts...)); err != nil {
+		t.Fatal(err)
+	}
+	p, err := readMessages(t.Context(), id, dir, 0, "")
+	if err != nil || len(p.items) != 2 || p.items[1].text != "current" {
+		t.Fatalf("steps %+v: %v", p, err)
 	}
 }

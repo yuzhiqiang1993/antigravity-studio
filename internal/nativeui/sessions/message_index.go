@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
+	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/session"
 )
@@ -132,4 +134,62 @@ func (f *fullTranscript) restore(ctx context.Context, record *transcriptRecord) 
 	}
 	record.Content = content
 	return true
+}
+
+// 没有数据库的旧版转录也可能追加撤回后的分支。只有显式复用用户步骤才截断，
+// 不能用步骤号回退推断撤回，工具及并发回复本来就可能乱序或分段写入。
+type branchCut struct {
+	index, start int64
+}
+
+type messageBranch struct {
+	steps session.TranscriptSteps
+	cuts  []branchCut
+}
+
+func (b *messageBranch) boundary(index int64) int64 {
+	i := sort.Search(len(b.cuts), func(i int) bool { return b.cuts[i].index > index })
+	if i == 0 {
+		return 0
+	}
+	return b.cuts[i-1].start
+}
+
+func (h stepHeader) user() bool {
+	return h.Type == "USER_INPUT" || h.Type == "USER" || (h.Type == "" || h.Type == "MESSAGE") && strings.EqualFold(h.Role, "user")
+}
+
+func (b *messageBranch) visible(h stepHeader, start int64) bool {
+	return h.Index == nil || *h.Index < 0 || start >= b.boundary(*h.Index) && b.steps.Contains(*h.Index, h.Created, h.user())
+}
+
+func currentBranch(ctx context.Context, dir string, src *io.SectionReader) (messageBranch, error) {
+	branch := messageBranch{steps: session.ReadTranscriptSteps(ctx, dir)}
+	type anchor struct {
+		start int64
+		stamp string
+	}
+	users := make(map[int64]anchor)
+	var highest int64
+	err := walkStepHeaders(ctx, src, func(h stepHeader, span lineSpan) error {
+		idx := *h.Index
+		if !h.user() || h.Source != "" && h.Source != "USER" && h.Source != "USER_EXPLICIT" {
+			highest = max(highest, idx)
+			return nil
+		}
+		old, seen := users[idx]
+		if seen && old.start >= branch.boundary(idx) && (highest > idx || old.stamp != h.Created) &&
+			(old.stamp == "" || old.stamp != h.Created) && branch.steps.Contains(idx, h.Created, true) {
+			n := sort.Search(len(branch.cuts), func(i int) bool { return branch.cuts[i].index >= idx })
+			branch.cuts = append(branch.cuts[:n], branchCut{idx, span.start})
+			highest = idx
+		}
+		if !seen && len(users) >= 100000 {
+			return os.ErrInvalid
+		}
+		users[idx] = anchor{span.start, h.Created}
+		highest = max(highest, idx)
+		return nil
+	})
+	return branch, err
 }
