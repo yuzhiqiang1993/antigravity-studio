@@ -12,43 +12,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
-const candidateUsage = `用法: studioctl browser proxy-candidates <list|add|update|delete> --account 账号ID或邮箱 [--account ...]
-  list                         查询本机备选代理
-  add    --proxy 地址 [--proxy 地址 ...]   向每个指定账号追加，保留原值并去重
-  update --from 原地址 --proxy 新地址 --confirm
-  delete --proxy 地址 [--proxy 地址 ...] --confirm
-地址可用端口号（默认 http://127.0.0.1）或无账密的本机 HTTP/SOCKS5 URL。每号最多 64 条。
-仅修改备选列表，不切换当前代理。查看密码保护可用 --book-password-env STUDIO_SYNC_BOOK_PASSWORD。`
-
-func (c *cliContext) cmdBrowserCandidates(args []string) int {
-	if len(args) == 0 || isHelpToken(args[0]) || len(args) == 2 && isHelpToken(args[1]) {
-		fmt.Fprintln(c.stdout, candidateUsage)
-		return 0
-	}
-	action := args[0]
-	switch action {
-	case "list", "add", "update", "delete":
-	default:
-		return c.emitArgError(candidateUsage)
-	}
-	var req wire.BrowserCandidatesRequest
-	fs := newQuietFlagSet("browser proxy-candidates")
-	fs.Var((*multiStringFlag)(&req.Accounts), "account", "")
-	fs.Var((*multiStringFlag)(&req.Proxies), "proxy", "")
-	fs.StringVar(&req.From, "from", "", "")
-	fs.BoolVar(&req.Confirm, "confirm", false, "")
-	env := fs.String("book-password-env", "", "")
-	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 || len(req.Accounts) == 0 {
-		return c.emitArgError(candidateUsage)
-	}
-	if *env != "" {
-		if !strings.HasPrefix(*env, "STUDIO_SYNC_") || fillCLISyncEnvSecrets("", *env, nil, &req.PasswordBookMaster) != nil {
-			return c.emitArgError("请指定本机已设置的 STUDIO_SYNC_ 查看密码环境变量名")
-		}
-	}
-	return postAndEmit(c, wire.PathBrowserCandidates+action, req)
-}
-
 func (s *Server) handleBrowserCandidates(w http.ResponseWriter, r *http.Request) {
 	action := r.PathValue("action")
 	var req wire.BrowserCandidatesRequest
