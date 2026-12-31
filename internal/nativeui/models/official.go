@@ -96,10 +96,11 @@ func resolveSource(cfg model.AppConfig, hosts []model.HostDetailedStatus, emails
 	}
 	for _, a := range accounts {
 		q, exists := quotas[a.ID]
-		item := catalogAccount{id: a.ID, email: strings.TrimSpace(a.Profile.Email), tier: a.Profile.Tier}
+		var snap *model.AccountQuotaSnapshot
 		if exists {
-			item.tier = model.ResolveBaseAccountTier(a, &q)
+			snap = &q
 		}
+		item := catalogAccount{id: a.ID, email: strings.TrimSpace(a.Profile.Email), tier: kit.ResolveAccountTierKey(a, snap)}
 		item.badge = accountBadge(a, q)
 		item.blocked = item.badge != "" && item.badge != "accountsBadgeError"
 		if a.ID == src.key.explicit || (src.key.explicit == "" && email != "" && strings.EqualFold(item.email, email)) {
@@ -111,12 +112,8 @@ func resolveSource(cfg model.AppConfig, hosts []model.HostDetailedStatus, emails
 		}
 		src.accounts = append(src.accounts, item)
 	}
-	tiers := []string{model.TierUltra, model.TierEnterprise, model.TierPro, model.TierFree}
 	score := func(a catalogAccount) int {
-		n := slices.Index(tiers, a.tier)
-		if n < 0 {
-			n = len(tiers)
-		}
+		n := kit.TierRank(a.tier)
 		if a.blocked {
 			return n + 20
 		}
@@ -264,7 +261,7 @@ func (v *screen) accountPicker(src catalogSource) {
 			ui.Text(v.T(badge)).Style(chip, tone(s.Palette.Warning), s.MaxWidth(95), s.SingleLine(true)).TooltipTruncated()
 		}
 		if tier != "" {
-			ui.Text(tier).Style(activeBadge, s.Radius(4), s.Padding(1, 6), s.FontSize(10), s.NoShrink(true))
+			kit.DrawTierBadge(v.Page, tier, true)
 		}
 		kit.Icon("chevron-down", 13)
 	}).PopoverMenuButton(func(m *ui.Menu) {
@@ -297,7 +294,15 @@ func (v *screen) accountPicker(src catalogSource) {
 			if a.badge != "" {
 				label += " · " + v.T(a.badge)
 			}
-			m.Item(label).Trailing(a.tier).Checked(a.id == k.explicit).Disabled(a.blocked).OnClick(func() { choose(a.id) })
+			item := m.Item(label).Checked(a.id == k.explicit).Disabled(a.blocked).OnClick(func() { choose(a.id) })
+			if a.tier != "" {
+				item.Content(func(ui.MenuItemContent) {
+					ui.Row().Style(line, s.Width(s.Fill)).Children(func() {
+						ui.Text(label).Style(fill, s.SingleLine(true)).TooltipTruncated()
+						kit.DrawTierBadge(v.Page, a.tier, true)
+					})
+				})
+			}
 		}
 	}, menuOptions(288, true)).Label(v.T("modelsOfficialAccountLabel")).Tooltip(v.T("modelsOfficialAccountTooltip")).Disabled(v.changing)
 }
