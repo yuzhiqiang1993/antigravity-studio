@@ -176,16 +176,17 @@ func (v *screen) sourcePickers(src catalogSource) {
 
 func (v *screen) hostPicker(src catalogSource) {
 	k := src.key
-	hostNames := map[string]string{
-		"app": "modelsOfficialHostAppShort", "cli": "modelsOfficialHostCliShort",
-		"extension": "modelsOfficialHostExtensionShort", "ide": "modelsOfficialHostIdeShort",
+	// 长短名都显式引用，避免文案检查把运行时拼出的完整名称当作死键。
+	hostNames := map[string]struct{ full, short string }{
+		model.HostTypeApp:       {"modelsOfficialHostApp", "modelsOfficialHostAppShort"},
+		model.HostTypeCLI:       {"modelsOfficialHostCli", "modelsOfficialHostCliShort"},
+		model.HostTypeExtension: {"modelsOfficialHostExtension", "modelsOfficialHostExtensionShort"},
+		model.HostTypeIDE:       {"modelsOfficialHostIde", "modelsOfficialHostIdeShort"},
 	}
-	hostName := v.T(cmp.Or(hostNames[k.host], "modelsOfficialHostAutoShort"))
-	if k.preference == model.OfficialCatalogHostAuto && hostNames[k.host] != "" {
-		hostName = v.T("modelsOfficialHostAutoShort") + " · " + hostName
-	}
-	if len(src.hosts) <= 1 || k.preference != model.OfficialCatalogHostAuto {
-		hostName = v.T(strings.TrimSuffix(cmp.Or(hostNames[k.host], "modelsOfficialHostAppShort"), "Short"))
+	name := hostNames[k.host]
+	hostName := v.T(cmp.Or(name.full, "modelsOfficialHostApp"))
+	if k.preference == model.OfficialCatalogHostAuto && len(src.hosts) > 1 && name.short != "" {
+		hostName = v.T("modelsOfficialHostAutoShort") + " · " + v.T(name.short)
 	}
 	host := v.T("modelsLabelValue", "label", v.T("modelsOfficialHostLabel"), "value", hostName)
 	tip := v.T("modelsOfficialHostTooltip")
@@ -222,7 +223,7 @@ func (v *screen) hostPicker(src catalogSource) {
 			if h.IsRunning {
 				state = v.T("modelsOfficialHostRunning")
 			}
-			label := v.T(strings.TrimSuffix(hostNames[typ], "Short"))
+			label := v.T(hostNames[typ].full)
 			if h.Version != "" {
 				state = h.Version + " · " + state
 			}
