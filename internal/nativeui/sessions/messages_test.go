@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"context"
 	"database/sql"
 	"encoding/binary"
 	"fmt"
@@ -10,6 +11,10 @@ import (
 	"testing"
 	"time"
 )
+
+func readMessages(ctx context.Context, id, dir string, offset int64, query string) (messagePage, error) {
+	return messageIndex{}.read(ctx, id, dir, offset, query)
+}
 
 func transcriptFixture(t *testing.T, compact, full string) (string, string) {
 	t.Helper()
@@ -92,7 +97,7 @@ func TestMessageBranchesBeforeSearchAndPagination(t *testing.T) {
 	if err != nil || len(p.items) != messagesPerPage || p.next == 0 {
 		t.Fatalf("first page %+v: %v", p, err)
 	}
-	p, err = readMessages(t.Context(), id, dir, p.next, "")
+	p, err = p.index.read(t.Context(), id, dir, p.next, "")
 	if err != nil || len(p.items) != 7 || p.items[4].text != "replaced-36" || p.items[6].text != "another-part-37" {
 		t.Fatalf("second page %+v: %v", p, err)
 	}
@@ -122,4 +127,31 @@ func TestMessageBranchesUseCurrentSteps(t *testing.T) {
 	if err != nil || len(p.items) != 2 || p.items[1].text != "current" {
 		t.Fatalf("steps %+v: %v", p, err)
 	}
+}
+
+func TestMessageIndexRefresh(t *testing.T) {
+	const compact = `{"step_index":0,"type":"USER_INPUT","content":"short","truncated_fields":["content"]}`
+	const full = `{"step_index":0,"type":"USER_INPUT","content":"complete"}`
+	id, dir := transcriptFixture(t, compact, full)
+	first, err := readMessages(t.Context(), id, dir, 0, "")
+	if err != nil || len(first.items) != 1 || first.items[0].text != "complete" {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		p, err := first.index.read(t.Context(), id, dir, 0, "")
+		if err != nil || len(p.items) != 1 || p.items[0].text != want {
+			t.Fatalf("read %v %v", p.items, err)
+		}
+	}
+	check("complete")
+	logs := filepath.Join(dir, ".system_generated", "logs")
+	if err := os.WriteFile(filepath.Join(logs, "transcript_full.jsonl"), []byte(strings.ReplaceAll(full, "complete", "updated text")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check("updated text")
+	if err := os.WriteFile(filepath.Join(logs, "transcript.jsonl"), []byte(compact+"\n"+`{"step_index":0,"type":"USER_INPUT","created_at":"2026-11-11T10:11:12Z","content":"new turn"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check("new turn")
 }

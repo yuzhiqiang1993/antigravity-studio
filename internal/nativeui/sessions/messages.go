@@ -51,6 +51,7 @@ type message struct {
 }
 
 type messagePage struct {
+	index   messageIndex
 	items   []message
 	next    int64
 	skipped bool
@@ -119,7 +120,7 @@ func (row transcriptRecord) message() (message, bool) {
 }
 
 // 正文没有公开的 StudioService RPC。只在点开会话时读取目录快照指向的转录，复用同一回退与超长行策略。
-func readMessages(ctx context.Context, id, dir string, offset int64, query string) (messagePage, error) {
+func (index messageIndex) read(ctx context.Context, id, dir string, offset int64, query string) (messagePage, error) {
 	var page messagePage
 	if err := ctx.Err(); err != nil {
 		return page, err
@@ -170,17 +171,21 @@ func readMessages(ctx context.Context, id, dir string, offset int64, query strin
 	if offset > info.Size() {
 		return page, io.ErrUnexpectedEOF
 	}
-	branch, err := currentBranch(ctx, dir, io.NewSectionReader(f, 0, info.Size()))
-	if err != nil {
+	if err := index.prepare(ctx, dir, f, info); err != nil {
 		return page, err
 	}
 	r := io.NewSectionReader(f, offset, info.Size()-offset)
 	var full *fullTranscript
 	if filepath.Base(rel) == session.TranscriptName {
-		full = &fullTranscript{dir: dir, rel: filepath.Join(filepath.Dir(rel), session.FullTranscriptName)}
+		full = &fullTranscript{fullIndex: index.full, dir: dir, rel: filepath.Join(filepath.Dir(rel), session.FullTranscriptName)}
 		defer full.close()
 	}
-	return scanMessages(ctx, r, offset, query, full, branch)
+	page, err = scanMessages(ctx, r, offset, query, full, index.branch)
+	if full != nil {
+		index.full = full.fullIndex
+	}
+	page.index = index
+	return page, err
 }
 
 const (
@@ -266,9 +271,13 @@ func (v *screen) messageDialog(panel ui.Element, d *dialog) {
 		prev := offsets.Peek()
 		from, needle := prev[len(prev)-1], query.Peek()
 		id, dir := e.ID, e.BrainPath
+		var index messageIndex
+		if old := page.Peek(); old != nil {
+			index = old.index
+		}
 		v.Load("sessions.messages", func() error {
 			var err error
-			result, err = readMessages(ctx, id, dir, from, needle)
+			result, err = index.read(ctx, id, dir, from, needle)
 			return err
 		}, func(err error) {
 			if ctx.Err() != nil {

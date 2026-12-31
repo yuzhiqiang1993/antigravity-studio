@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,10 +53,39 @@ func walkStepHeaders(ctx context.Context, src *io.SectionReader, visit func(step
 	}
 }
 
+// 同一消息弹窗内共享只读索引，重载时重新核对文件身份与数据库步骤。
+type messageIndex struct {
+	info   os.FileInfo
+	branch messageBranch
+	full   fullIndex
+}
+
+func sameSnapshot(a, b os.FileInfo) bool {
+	return a != nil && b != nil && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime()) && os.SameFile(a, b)
+}
+
+func (i *messageIndex) prepare(ctx context.Context, dir string, file *os.File, info os.FileInfo) error {
+	steps := session.ReadTranscriptSteps(ctx, dir)
+	if sameSnapshot(info, i.info) && (steps == nil) == (i.branch.steps == nil) && maps.Equal(steps, i.branch.steps) {
+		return ctx.Err()
+	}
+	branch, err := currentBranch(ctx, steps, io.NewSectionReader(file, 0, info.Size()))
+	if err != nil {
+		return err
+	}
+	i.info, i.branch = info, branch
+	return nil
+}
+
+type fullIndex struct {
+	info  os.FileInfo
+	spans map[int64][]lineSpan
+}
+
 type fullTranscript struct {
+	fullIndex
 	dir, rel string
 	file     *os.File
-	spans    map[int64][]lineSpan
 	tried    bool
 }
 
@@ -70,6 +100,8 @@ func (f *fullTranscript) open(ctx context.Context) bool {
 		return f.spans != nil
 	}
 	f.tried = true
+	cached := f.fullIndex
+	f.fullIndex = fullIndex{}
 	info, err := os.Lstat(filepath.Join(f.dir, f.rel))
 	if err != nil || !info.Mode().IsRegular() {
 		return false
@@ -81,6 +113,10 @@ func (f *fullTranscript) open(ctx context.Context) bool {
 	info, err = f.file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		return false
+	}
+	if sameSnapshot(info, cached.info) {
+		f.fullIndex = cached
+		return true
 	}
 	spans := make(map[int64][]lineSpan)
 	count := 0
@@ -98,7 +134,7 @@ func (f *fullTranscript) open(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	f.spans = spans
+	f.fullIndex = fullIndex{info, spans}
 	return true
 }
 
@@ -163,8 +199,8 @@ func (b *messageBranch) visible(h stepHeader, start int64) bool {
 	return h.Index == nil || *h.Index < 0 || start >= b.boundary(*h.Index) && b.steps.Contains(*h.Index, h.Created, h.user())
 }
 
-func currentBranch(ctx context.Context, dir string, src *io.SectionReader) (messageBranch, error) {
-	branch := messageBranch{steps: session.ReadTranscriptSteps(ctx, dir)}
+func currentBranch(ctx context.Context, steps session.TranscriptSteps, src *io.SectionReader) (messageBranch, error) {
+	branch := messageBranch{steps: steps}
 	type anchor struct {
 		start int64
 		stamp string
@@ -185,6 +221,9 @@ func currentBranch(ctx context.Context, dir string, src *io.SectionReader) (mess
 			highest = idx
 		}
 		if !seen && len(users) >= 100000 {
+			return os.ErrInvalid
+		}
+		if len(h.Created) > 128 {
 			return os.ErrInvalid
 		}
 		users[idx] = anchor{span.start, h.Created}
