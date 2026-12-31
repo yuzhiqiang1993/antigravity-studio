@@ -100,11 +100,8 @@ func (s *Service) UpdateWithAccounts(mutator func(*model.AppConfig, []model.Acco
 
 // SaveConfig 保存整份快照，拒绝覆盖快照读取后已经提交的字段级更新。
 func (s *Service) SaveConfig(cfg model.AppConfig) error {
-	relayChanged := false
+	var changed savedConfigChanges
 	previousOutbound := s.Config.GetOutboundProxy()
-	lightweightChanged := false
-	localControlChanged := false
-	shortcutsChanged := false
 	if _, err := s.UpdateWithAccounts(func(current *model.AppConfig, accounts []model.AccountInfo) error {
 		if cfg.ConfigRevision != current.ConfigRevision {
 			return fmt.Errorf("%w (配置已更新，请重新加载后再保存)", relay.ErrConfigConflict)
@@ -115,16 +112,17 @@ func (s *Service) SaveConfig(cfg model.AppConfig) error {
 		if err := s.normalizeAndValidateConfig(current, &cfg); err != nil {
 			return err
 		}
-		lightweightChanged = cfg.LightweightMode != current.LightweightMode
-		localControlChanged = cfg.IsLocalControlEnabled() != current.IsLocalControlEnabled()
-		shortcutsChanged = cfg.GlobalShowWindowShortcut != current.GlobalShowWindowShortcut ||
+		changed.retention = cfg.ActivityRetentionDays != current.ActivityRetentionDays
+		changed.lightweight = cfg.LightweightMode != current.LightweightMode
+		changed.localControl = cfg.IsLocalControlEnabled() != current.IsLocalControlEnabled()
+		changed.shortcuts = cfg.GlobalShowWindowShortcut != current.GlobalShowWindowShortcut ||
 			cfg.GlobalToggleTrayShortcut != current.GlobalToggleTrayShortcut
-		if lightweightChanged && cfg.LightweightMode {
+		if changed.lightweight && cfg.LightweightMode {
 			if err := s.requireLightweightTray(); err != nil {
 				return err
 			}
 		}
-		relayChanged = !reflect.DeepEqual(current.AccountPoolRelayConfig, cfg.AccountPoolRelayConfig)
+		changed.relay = !reflect.DeepEqual(current.AccountPoolRelayConfig, cfg.AccountPoolRelayConfig)
 		if !reflect.DeepEqual(cfg.ModelRouteVariants, current.ModelRouteVariants) ||
 			!reflect.DeepEqual(cfg.ProviderModelBindings, current.ProviderModelBindings) ||
 			!reflect.DeepEqual(cfg.Providers, current.Providers) {
@@ -139,7 +137,7 @@ func (s *Service) SaveConfig(cfg model.AppConfig) error {
 	}); err != nil {
 		return err
 	}
-	return s.applySavedConfigEffects(previousOutbound, relayChanged, lightweightChanged, localControlChanged, shortcutsChanged)
+	return s.applySavedConfigEffects(previousOutbound, changed)
 }
 
 func (s *Service) normalizeAndValidateConfig(current, cfg *model.AppConfig) error {
@@ -194,34 +192,35 @@ func (s *Service) normalizeAndValidateConfig(current, cfg *model.AppConfig) erro
 	return nil
 }
 
-func (s *Service) applySavedConfigEffects(
-	previousOutbound model.OutboundProxyConfig,
-	relayChanged, lightweightChanged, localControlChanged, shortcutsChanged bool,
-) error {
+type savedConfigChanges struct {
+	relay, lightweight, localControl, shortcuts, retention bool
+}
+
+func (s *Service) applySavedConfigEffects(previousOutbound model.OutboundProxyConfig, changed savedConfigChanges) error {
 	var pricingErr error
 	if s.HasGateway {
 		_, pricingErr = s.Prices.Reload()
 	}
-	if relayChanged {
+	if changed.relay {
 		s.Relay.Apply()
 	}
 	if !previousOutbound.Equal(s.Config.GetOutboundProxy()) && s.Clients != nil {
 		// 出站代理目标切换后旧 Transport 仍持有指向旧代理的空闲连接，必须整体替换。
 		s.Clients.InvalidateGlobalPool()
 	}
-	if lightweightChanged && !s.Config.GetLightweightMode() {
+	if changed.lightweight && !s.Config.GetLightweightMode() {
 		// 通过保存配置开启轻量模式仅持久化关窗释放偏好，不立刻销毁当前主窗口；
 		// 关闭偏好时若主窗口正处于轻量销毁态则恢复显示。即时销毁由托盘入口 SetLightweightMode 触发。
 		if hook := s.Desktop().SetLightweightMode; hook != nil {
 			hook(false)
 		}
 	}
-	if localControlChanged {
+	if changed.localControl {
 		if hook := s.Desktop().SetLocalControlEnabled; hook != nil {
 			_ = hook(s.Config.ReadOnlySnapshot().IsLocalControlEnabled())
 		}
 	}
-	if shortcutsChanged {
+	if changed.shortcuts {
 		if hook := s.Desktop().SyncGlobalShortcuts; hook != nil {
 			snap := s.Config.ReadOnlySnapshot()
 			hook(snap.GlobalShowWindowShortcut, snap.GlobalToggleTrayShortcut, model.NormalizeStudioLanguage(snap.Language))
@@ -230,7 +229,10 @@ func (s *Service) applySavedConfigEffects(
 	if s.Poller != nil {
 		s.Poller.Wake()
 	}
-	s.PruneUsage()
+	// 启动和定时维护负责日常裁剪。仅保留周期变更需要额外触发清理。
+	if changed.retention {
+		s.PruneUsage()
+	}
 	if pricingErr != nil {
 		return fmt.Errorf("configuration saved, but pricing is unavailable: %w", pricingErr)
 	}

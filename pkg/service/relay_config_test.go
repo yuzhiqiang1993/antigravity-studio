@@ -721,3 +721,24 @@ func TestRelayGuardDoesNotFallbackToStaleIsActiveOnRestartOrHostExit(t *testing.
 		t.Fatalf("RelayPoolDisabledReason = %q, want %q", summary.RelayPoolDisabledReason, relay.DisabledHostOnlyPool)
 	}
 }
+
+func TestSaveConfigPrunesOnlyOnCommittedRetentionChange(t *testing.T) {
+	s, _ := newRelayConfigService(t)
+	s.settingsSvc = s.buildSettingsService()
+	var calls int
+	s.settingsSvc.PruneUsage = func() { calls++ }
+	cfg := s.GetConfig()
+	cfg.ReduceMotion = !cfg.ReduceMotion
+	if err := s.SaveConfig(cfg); err != nil || calls != 0 {
+		t.Fatal("preference change triggered maintenance", calls, err)
+	}
+	cfg.ActivityRetentionDays = 2
+	if err := s.SaveConfig(cfg); !errors.Is(err, ErrConfigConflict) || calls != 0 {
+		t.Fatal("stale mutation triggered maintenance", calls, err)
+	}
+	cfg = s.GetConfig()
+	cfg.ActivityRetentionDays = 2
+	if err := s.SaveConfig(cfg); err != nil || calls != 1 {
+		t.Fatal("new retention policy not enforced", calls, err)
+	}
+}
