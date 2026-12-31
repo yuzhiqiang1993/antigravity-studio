@@ -142,7 +142,7 @@ func TestHandoffConcurrentProjects(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, project := range []string{"one", "two", "one", "two"} {
 		wg.Go(func() {
-			body, _ := json.Marshal(handoffRequest{ID: handoffSource, To: "app", Project: project, Confirm: true})
+			body, _ := json.Marshal(wire.HandoffRequest{ID: handoffSource, To: "app", Project: project, Confirm: true})
 			w := httptest.NewRecorder()
 			s.handoffSession(w, httptest.NewRequest(http.MethodPost, wire.PathSessionHandoff, bytes.NewReader(body)), f)
 			if w.Code != http.StatusOK {
@@ -159,7 +159,7 @@ func TestHandoffConcurrentProjects(t *testing.T) {
 func TestHandoffTargetAndReadback(t *testing.T) {
 	for _, mode := range []string{"cli", "same-pool", "ambiguous", "incomplete", "invalid-id", "cli-project", "wrong-pool", "failed", "project-fallback"} {
 		t.Run(mode, func(t *testing.T) {
-			req := handoffRequest{ID: handoffSource, To: "cli", Confirm: true}
+			req := wire.HandoffRequest{ID: handoffSource, To: "cli", Confirm: true}
 			f := &fakeHandoff{result: &model.SessionHandoffResult{Target: model.SessionHandoffTargetCLI, NewSessionID: handoffCopy}}
 			f.catalog.Items = []model.SessionItem{handoffItem(handoffSource, model.SessionSourceIDE), handoffItem(handoffCopy, model.SessionSourceCLI)}
 			writes := 0

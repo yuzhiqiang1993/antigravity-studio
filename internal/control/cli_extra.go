@@ -195,7 +195,7 @@ func (c *cliContext) cmdSessionExtra(sub string, args []string, usage string) in
 		if target == "" {
 			return c.emitArgError("用法: studioctl session generate-title <session_id> [--rejected t1,t2]")
 		}
-		return postAndEmit(c, wire.PathSessionGenerateTitle, sessionGenerateTitleRequest{ID: target, RejectedTitles: splitComma(*rejected)})
+		return postAndEmit(c, wire.PathSessionGenerateTitle, wire.SessionGenerateTitleRequest{ID: target, RejectedTitles: splitComma(*rejected)})
 	case "move":
 		target, flags := splitLeadingPositional(args)
 		fs := newQuietFlagSet("session move")
@@ -208,7 +208,7 @@ func (c *cliContext) cmdSessionExtra(sub string, args []string, usage string) in
 		if target == "" || strings.TrimSpace(*ws) == "" {
 			return c.emitArgError("用法: studioctl session move <session_id> --workspace /path/to/dir --confirm")
 		}
-		return postAndEmit(c, wire.PathSessionMove, sessionMoveRequest{ID: target, Workspace: *ws, Confirm: *confirm})
+		return postAndEmit(c, wire.PathSessionMove, wire.SessionMoveRequest{ID: target, Workspace: *ws, Confirm: *confirm})
 	case "delete":
 		target, flags := splitLeadingPositional(args)
 		fs := newQuietFlagSet("session delete")
@@ -221,7 +221,7 @@ func (c *cliContext) cmdSessionExtra(sub string, args []string, usage string) in
 		if len(ids) == 0 {
 			return c.emitArgError("用法: studioctl session delete <id1[,id2]> --confirm")
 		}
-		return postAndEmit(c, wire.PathSessionDelete, sessionDeleteRequest{IDs: ids, Confirm: *confirm})
+		return postAndEmit(c, wire.PathSessionDelete, wire.SessionDeleteRequest{IDs: ids, Confirm: *confirm})
 	case "workspace-import":
 		fs := newQuietFlagSet("session workspace-import")
 		path := fs.String("path", "", ".code-workspace 文件或目录路径")
@@ -230,7 +230,7 @@ func (c *cliContext) cmdSessionExtra(sub string, args []string, usage string) in
 		if err := fs.Parse(args); err != nil || fs.NArg() != 0 || strings.TrimSpace(*path) == "" {
 			return c.emitArgError("用法: studioctl session workspace-import --path /path/to/workspace [--apply --confirm]")
 		}
-		return postAndEmit(c, wire.PathSessionWorkspaceImport, workspaceImportRequest{Path: *path, Apply: *apply, Confirm: *confirm})
+		return postAndEmit(c, wire.PathSessionWorkspaceImport, wire.WorkspaceImportRequest{Path: *path, Apply: *apply, Confirm: *confirm})
 	default:
 		return c.emitArgError(usage)
 	}

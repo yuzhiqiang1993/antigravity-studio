@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -140,7 +141,7 @@ func TestControlSessionRenameReadback(t *testing.T) {
 			f.catalog.Items = append(f.catalog.Items, item)
 		}
 		w := httptest.NewRecorder()
-		updateSession(w, f, sessionSetRequest{ID: id, Title: &title})
+		updateSession(w, f, wire.SessionSetRequest{ID: id, Title: &title})
 		var env Envelope
 		if json.Unmarshal(w.Body.Bytes(), &env) != nil || env.OK != (mode == "ok") || strings.Contains(w.Body.String(), "private") {
 			t.Fatalf("改名结果异常 %s %s", mode, w.Body)

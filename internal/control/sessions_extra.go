@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -28,20 +29,9 @@ type sessionSubagentsResponse struct {
 	Tree *model.SessionSubagentTree `json:"tree"`
 }
 
-type sessionGenerateTitleRequest struct {
-	ID             string   `json:"id"`
-	RejectedTitles []string `json:"rejected_titles,omitempty"`
-}
-
 type sessionTitlesResponse struct {
 	ID     string   `json:"id"`
 	Titles []string `json:"titles"`
-}
-
-type sessionMoveRequest struct {
-	ID        string `json:"id"`
-	Workspace string `json:"workspace"`
-	Confirm   bool   `json:"confirm"`
 }
 
 type sessionMoveResponse struct {
@@ -52,20 +42,8 @@ type sessionMoveResponse struct {
 	PendingHosts []string `json:"pending_hosts,omitempty"`
 }
 
-type sessionDeleteRequest struct {
-	IDs     []string `json:"ids"`
-	Confirm bool     `json:"confirm"`
-}
-
 type sessionDeleteResponse struct {
 	DeletedCount int `json:"deleted_count"`
-}
-
-type workspaceImportRequest struct {
-	Path    string                             `json:"path"`
-	Apply   bool                               `json:"apply,omitempty"`
-	Items   []model.WorkspaceImportItemRequest `json:"items,omitempty"`
-	Confirm bool                               `json:"confirm,omitempty"`
 }
 
 type workspaceImportResponse struct {
@@ -169,7 +147,7 @@ func (s *Server) handleSessionSubagents(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleSessionGenerateTitle(w http.ResponseWriter, r *http.Request) {
-	var req sessionGenerateTitleRequest
+	var req wire.SessionGenerateTitleRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.ID) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定要生成标题的会话 ID")
 		return
@@ -183,7 +161,7 @@ func (s *Server) handleSessionGenerateTitle(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleSessionMove(w http.ResponseWriter, r *http.Request) {
-	var req sessionMoveRequest
+	var req wire.SessionMoveRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.ID) == "" || strings.TrimSpace(req.Workspace) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定会话 ID 和目标工作区绝对路径 workspace")
 		return
@@ -211,7 +189,7 @@ func (s *Server) handleSessionMove(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSessionDelete(w http.ResponseWriter, r *http.Request) {
-	var req sessionDeleteRequest
+	var req wire.SessionDeleteRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || len(req.IDs) == 0 {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定要删除的会话 ID 列表 ids")
 		return
@@ -231,7 +209,7 @@ func (s *Server) handleSessionDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSessionWorkspaceImport(w http.ResponseWriter, r *http.Request) {
-	var req workspaceImportRequest
+	var req wire.WorkspaceImportRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "工作区导入参数格式无效")
 		return

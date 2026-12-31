@@ -1,32 +1,15 @@
 package control
 
 import (
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
 	"regexp"
 	"strings"
 	"unicode"
 
-	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
-
-const handoffReuseNotice = "相同会话、目标和项目会复用最近 64 条接力记录中的副本。Studio 重启或记录淘汰后，请先核对已有副本。"
-
-type handoffRequest struct {
-	ID      string `json:"id"`
-	To      string `json:"to"`
-	Project string `json:"project,omitempty"`
-	Confirm bool   `json:"confirm"`
-}
-
-// 拒绝拼错或重复的目标字段，避免带确认的请求静默落到默认项目。
-func (req *handoffRequest) UnmarshalJSON(raw []byte) error {
-	type wire handoffRequest
-	return jsonv2.Unmarshal(raw, (*wire)(req), jsonv2.RejectUnknownMembers(true))
-}
 
 type handoffProject struct {
 	ID   string `json:"id"`
@@ -53,7 +36,7 @@ type handoffService interface {
 
 func (c *cliContext) cmdSessionHandoff(args []string, usage string) int {
 	fs := newQuietFlagSet("session handoff")
-	var req handoffRequest
+	var req wire.HandoffRequest
 	once := func(dst *string) func(string) error {
 		return func(v string) error {
 			if v == "" || *dst != "" {
@@ -71,19 +54,10 @@ func (c *cliContext) cmdSessionHandoff(args []string, usage string) int {
 		return c.emitArgError(usage)
 	}
 	req.ID = ids[0]
-	if !req.valid() {
+	if !req.Valid() {
 		return c.emitArgError(usage)
 	}
 	return postAndEmit(c, wire.PathSessionHandoff, req)
-}
-
-func handoffUUID(id string) bool {
-	return len(id) == 36 && uuid.Validate(id) == nil
-}
-
-func (req handoffRequest) valid() bool {
-	return handoffUUID(req.ID) &&
-		(req.To == model.HostTypeApp || (req.To == model.HostTypeCLI && req.Project == ""))
 }
 
 var handoffProjectID = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
@@ -96,7 +70,7 @@ func safeHandoffProjects(options []model.SessionHandoffProjectOption) []handoffP
 	projects := make([]handoffProject, 0, len(options))
 	for _, p := range options {
 		id, name := p.ProjectID, strings.TrimSpace(p.ProjectName)
-		if counts[id] != 1 || !handoffProjectID.MatchString(id) || (!handoffUUID(id) && privateIssueText.MatchString(id)) {
+		if counts[id] != 1 || !handoffProjectID.MatchString(id) || (!wire.HandoffUUID(id) && privateIssueText.MatchString(id)) {
 			continue
 		}
 		if len(name) > 256 || strings.ContainsAny(name, `/\`) || strings.IndexFunc(name, unicode.IsControl) >= 0 || privateIssueText.MatchString(name) {
@@ -135,8 +109,8 @@ func sessionPool(source string) string {
 }
 
 func (s *Server) handoffSession(w http.ResponseWriter, r *http.Request, svc handoffService) {
-	var req handoffRequest
-	if err := decodeJSONBody(w, r, &req); err != nil || r.URL.RawQuery != "" || !req.valid() {
+	var req wire.HandoffRequest
+	if err := decodeJSONBody(w, r, &req); err != nil || r.URL.RawQuery != "" || !req.Valid() {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "需提供完整会话 UUID 和目标 cli 或 app，只有 app 可指定项目")
 		return
 	}
@@ -179,7 +153,7 @@ func (s *Server) handoffSession(w http.ResponseWriter, r *http.Request, svc hand
 			action = "未列出可选项目，将沿用原会话的工作区。确认后加 --confirm 执行"
 		}
 		writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(out),
-			Warnings:    []string{"仅预览，未写入。接力会将会话和附件复制到目标库，保留原会话。app 指 App、IDE 和 VS Code 共享库。", handoffReuseNotice},
+			Warnings:    []string{"仅预览，未写入。接力会将会话和附件复制到目标库，保留原会话。app 指 App、IDE 和 VS Code 共享库。", wire.HandoffReuseNotice},
 			NextActions: []string{action}})
 		return
 	}
@@ -205,7 +179,7 @@ func (s *Server) handoffSession(w http.ResponseWriter, r *http.Request, svc hand
 			Error: "副本可能已写入，未能核对目标库、项目或新会话。请先在 Studio 核对，避免重复接力。"})
 		return
 	}
-	env := Envelope{OK: true, Data: responseData(out), Warnings: []string{"已在本地会话列表核对副本，未验证客户端是否已显示。", handoffReuseNotice}}
+	env := Envelope{OK: true, Data: responseData(out), Warnings: []string{"已在本地会话列表核对副本，未验证客户端是否已显示。", wire.HandoffReuseNotice}}
 	if receipt.needsReload {
 		env.NextActions = []string{"创建时未收到客户端刷新回执，若仍未显示，请手动刷新目标客户端"}
 	}
@@ -231,7 +205,7 @@ func (s *Server) cloneSession(svc handoffService, req model.SessionHandoffReques
 		return handoffReceipt{}, false, err
 	}
 	receipt := handoffReceipt{request: req}
-	if result != nil && handoffUUID(result.NewSessionID) && !strings.EqualFold(result.NewSessionID, req.SessionID) {
+	if result != nil && wire.HandoffUUID(result.NewSessionID) && !strings.EqualFold(result.NewSessionID, req.SessionID) {
 		receipt.newID, receipt.needsReload = result.NewSessionID, result.NeedsHostReload
 		receipt.matched = err == nil && result.Target == req.Target && (req.TargetProjectID == "" || result.ProjectID == req.TargetProjectID)
 	}

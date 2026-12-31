@@ -16,12 +16,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-type sessionSetRequest struct {
-	ID     string  `json:"id"`
-	Pinned *bool   `json:"pinned,omitempty"`
-	Title  *string `json:"title,omitempty"`
-}
-
 type sessionsResponse struct {
 	Items                     []sessionSummary `json:"items"`
 	SourceDetectionIncomplete bool             `json:"source_detection_incomplete"`
@@ -49,7 +43,7 @@ studioctl session workspace-import --path /path/to/workspace [--apply --confirm]
 studioctl session projects
 studioctl session handoff <id> --to cli|app [--project ID] [--confirm]
 默认仅预览。app 指 App、IDE 和 VS Code 共享库，有项目时需指定项目 ID。
-` + handoffReuseNotice
+` + wire.HandoffReuseNotice
 	if len(args) == 0 || isHelpToken(args[0]) {
 		fmt.Fprintln(c.stdout, usage)
 		return 0
@@ -82,7 +76,7 @@ studioctl session handoff <id> --to cli|app [--project ID] [--confirm]
 		if err != nil || len(ids) != 1 || fs.NFlag() != 1 {
 			return c.emitArgError(usage)
 		}
-		req := sessionSetRequest{ID: ids[0]}
+		req := wire.SessionSetRequest{ID: ids[0]}
 		if *pin || *unpin {
 			req.Pinned = pin
 		} else if strings.TrimSpace(*title) != "" {
@@ -198,7 +192,7 @@ type sessionEditor interface {
 var sessionSetMu sync.Mutex
 
 func (s *Server) handleSessionSet(w http.ResponseWriter, r *http.Request) {
-	var req sessionSetRequest
+	var req wire.SessionSetRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.ID) == "" || (req.Pinned == nil) == (req.Title == nil) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定完整会话 ID，并且只设置 pinned 或 title 其中一项")
 		return
@@ -236,7 +230,7 @@ func exactSession(svc sessionEditor, id string) (model.SessionItem, string) {
 	return found, ""
 }
 
-func updateSession(w http.ResponseWriter, svc sessionEditor, req sessionSetRequest) {
+func updateSession(w http.ResponseWriter, svc sessionEditor, req wire.SessionSetRequest) {
 	before, issue := exactSession(svc, req.ID)
 	if issue != "" {
 		writeError(w, http.StatusConflict, "SESSION_UNAVAILABLE", issue)

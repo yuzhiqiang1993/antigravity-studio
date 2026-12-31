@@ -9,7 +9,7 @@ import (
 type controlRequest interface {
 	wire.LoginRequest | wire.CodeRequest | wire.PoolRequest | wire.DeleteAccountRequest | wire.AccountProxyRequest |
 		wire.AccountSwitchRequest | wire.AccountMetaRequest | wire.QuotaRefreshRequest | wire.OutboundProxyRequest |
-		wire.SettingsRequest | wire.OfficialModelsRequest | wire.CompressionRequest | issueDraftRequest | sessionSetRequest | wire.AccountCheckRequest | handoffRequest | maintenanceRequest |
+		wire.SettingsRequest | wire.OfficialModelsRequest | wire.CompressionRequest | issueDraftRequest | wire.SessionSetRequest | wire.AccountCheckRequest | wire.HandoffRequest | maintenanceRequest |
 		hostRequest | hostControlRequest | hostClearRequest | wire.EnableHUDRequest | wire.ExperimentsRequest |
 		model.ControlBYOKUpsertRequest | model.ControlBYOKModelUpdateRequest | wire.TestModelRequest | wire.ToggleBindingRequest | wire.RemoveProviderRequest | wire.FetchProviderRequest |
 		themePathRequest | themeInstallRequest | themeCommunityInstallRequest | themeActivateHostRequest |
@@ -26,7 +26,7 @@ type controlRequest interface {
 		wire.PricingSetRequest | wire.GatewayPortRequest | wire.NodeCheckActionRequest |
 		syncScopeRequest | syncTargetControlRequest | syncExecuteControlRequest |
 		syncArchiveExportControlRequest | syncArchiveInspectControlRequest | syncArchiveImportControlRequest |
-		sessionGenerateTitleRequest | sessionMoveRequest | sessionDeleteRequest | workspaceImportRequest |
+		wire.SessionGenerateTitleRequest | wire.SessionMoveRequest | wire.SessionDeleteRequest | wire.WorkspaceImportRequest |
 		updateActionRequest | systemPerfRequest
 }
 
