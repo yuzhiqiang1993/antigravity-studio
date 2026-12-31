@@ -43,3 +43,29 @@ func TestReminderDoesNotSuggestBlockedOrStaleQuota(t *testing.T) {
 		t.Fatal("expired reminder")
 	}
 }
+
+func TestActiveWindowUsageRequiresMatchingBucketAndReset(t *testing.T) {
+	_, v := isolatedView(t, false, "zh-CN")
+	key := activityKey{"0", gemini}
+	end := v.clock.Peek() + 300
+	q := &model.ModelQuotaInfo{Window: "5h", ID: "first", ResetTimeEpochSeconds: &end}
+	live := &model.QuotaWindowLiveSnapshot{BucketID: "first", ResetAtEpochSec: &end, ObservedRequests: 4, ObservedTokens: 128, ObservedCostUSD: 1.879, PricingIncomplete: true}
+	v.live.Set(map[activityKey]model.QuotaAccountWindowSample{key: {CurrentFiveHour: live}})
+	if got := v.usageNumbers(v.liveWindow(key, q)); got.requests != "4" || got.cost != "≥$1.87" {
+		t.Fatalf("incomplete price %+v", got)
+	}
+	q.ID = "other"
+	if v.liveWindow(key, q) != nil {
+		t.Fatal("different bucket")
+	}
+	q.ID = "first"
+	q.ResetTimeEpochSeconds = new(end + 1)
+	if v.liveWindow(key, q) != nil {
+		t.Fatal("different period")
+	}
+	q.ResetTimeEpochSeconds = &end
+	v.clock.Set(end)
+	if v.liveWindow(key, q) != nil {
+		t.Fatal("expired period")
+	}
+}

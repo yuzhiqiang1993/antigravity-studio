@@ -3,6 +3,8 @@ package accounts
 import (
 	"fmt"
 	"math"
+	"strconv"
+	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -23,24 +25,61 @@ func quotaPercent(left float64) string {
 }
 
 func (v *page) liveWindow(key activityKey, q *model.ModelQuotaInfo) *model.QuotaWindowLiveSnapshot {
+	if q == nil || q.ResetUnix() <= v.clock.Peek() {
+		return nil
+	}
 	sample := v.live.Get()[key]
 	live := sample.CurrentFiveHour
 	if q.Window == model.QuotaWindowWeekly {
 		live = sample.CurrentWeekly
 	}
-	if live == nil || live.BucketID != "" && q.ID != "" && live.BucketID != q.ID || live.ResetAtEpochSec != nil && *live.ResetAtEpochSec != q.ResetUnix() {
+	if live == nil || live.ResetAtEpochSec == nil || *live.ResetAtEpochSec != q.ResetUnix() || live.BucketID != "" && q.ID != "" && live.BucketID != q.ID {
 		return nil
 	}
 	return live
 }
 
+type usageNumbers struct {
+	requests, tokens, cost string
+}
+
+func (v *page) usageNumbers(live *model.QuotaWindowLiveSnapshot) usageNumbers {
+	out := usageNumbers{"—", "—", "—"}
+	if live == nil {
+		return out
+	}
+	if live.ObservedRequests > 0 {
+		out.requests = strconv.Itoa(live.ObservedRequests)
+	}
+	if live.ObservedTokens > 0 {
+		out.tokens = kit.FormatCompactTokens(v.Lang, live.ObservedTokens)
+	}
+	if cost := live.ObservedCostUSD; cost > 0 && !math.IsInf(cost, 0) {
+		switch {
+		case live.PricingIncomplete:
+			if cost >= .01 {
+				out.cost = fmt.Sprintf("≥$%.2f", math.Floor(cost*100)/100)
+			}
+		case cost < .01:
+			out.cost = "<$0.01"
+		default:
+			out.cost = fmt.Sprintf("≈$%.2f", cost)
+		}
+	}
+	return out
+}
+
 func (v *page) windowValue(key activityKey, q *model.ModelQuotaInfo) string {
 	live := v.liveWindow(key, q)
-	if live == nil || live.ObservedTokens <= 0 {
+	if live == nil || live.ObservedTokens <= 0 && live.ObservedRequests <= 0 {
 		return ""
 	}
-	tokens := kit.FormatCompactTokens(v.Lang, live.ObservedTokens) + " " + v.T("usageWbLedgerColTokens")
-	text := v.T("accountsQuotaLiveObserved", "tokens", tokens, "cost", fmt.Sprintf("$%.2f", live.ObservedCostUSD))
+	n := v.usageNumbers(live)
+	parts := []string{n.tokens + " " + v.T("usageWbLedgerColTokens")}
+	if live.ObservedRequests > 0 {
+		parts = append([]string{v.T("accountsLocalRequestCount", "count", n.requests)}, parts...)
+	}
+	text := v.T("accountsQuotaLiveObserved", "tokens", strings.Join(parts, " · "), "cost", n.cost)
 	if projected := live.ProjectedFullCostUSD; projected != nil && *projected > 0 {
 		text += v.T("accountsQuotaLiveProjectedSuffix", "cost", fmt.Sprintf("$%.2f", *projected))
 	}
