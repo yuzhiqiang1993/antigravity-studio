@@ -478,21 +478,23 @@ func (s *Service) BindAccountTarget(accountID string, target model.BrowserLaunch
 }
 
 // UnbindAccount 删除账号时仅解除浏览器绑定，不删除托管目录本身。
-func (s *Service) UnbindAccount(accountID string) {
-	trimmedID := strings.TrimSpace(accountID)
-	if trimmedID == "" {
+func (s *Service) UnbindAccount(accountIDs ...string) {
+	if s.Config == nil {
 		return
 	}
-	_ = s.saveBrowserConfig(func(cfg *model.ExternalBrowserConfig) error {
-		if cfg.AccountBindings == nil {
-			return nil
+	bindings := s.Config.ReadOnlySnapshot().ExternalBrowser.AccountBindings
+	for _, id := range accountIDs {
+		if _, ok := bindings[strings.TrimSpace(id)]; !ok {
+			continue
 		}
-		if _, ok := cfg.AccountBindings[trimmedID]; !ok {
+		_ = s.saveBrowserConfig(func(cfg *model.ExternalBrowserConfig) error {
+			for _, id := range accountIDs {
+				delete(cfg.AccountBindings, strings.TrimSpace(id))
+			}
 			return nil
-		}
-		delete(cfg.AccountBindings, trimmedID)
-		return nil
-	})
+		})
+		return
+	}
 }
 
 func validateTargetExists(cfg model.ExternalBrowserConfig, target model.BrowserLaunchTarget) error {

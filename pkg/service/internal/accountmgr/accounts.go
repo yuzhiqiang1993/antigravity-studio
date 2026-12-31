@@ -83,26 +83,37 @@ func (s *Service) pruneClients() {
 
 // DeleteAccount 删除指定账号
 func (s *Service) DeleteAccount(id string) error {
-	var deletedEmail string
-	if s.Accounts != nil {
-		for _, a := range s.Accounts.AccountsSnapshotReadOnly() {
-			if a.ID == id || strings.EqualFold(strings.TrimSpace(a.Profile.Email), strings.TrimSpace(id)) {
-				deletedEmail = a.Profile.Email
-				break
-			}
-		}
-	}
-	if err := s.Accounts.DeleteAccount(id); err != nil {
+	return s.DeleteAccountIfCurrent(id, nil)
+}
+
+func (s *Service) DeleteAccountIfCurrent(id string, expected *store.AccountTarget) error {
+	removed, err := s.Accounts.DeleteAccountIfCurrent(id, expected)
+	if err != nil {
 		return err
 	}
-	if s.UnbindAccountBrowser != nil {
-		s.UnbindAccountBrowser(id)
+	if removed != nil {
+		s.afterRemoval([]store.AccountTarget{*removed})
 	}
-	if deletedEmail != "" {
-		s.Sync.RecordAccountDeletions(deletedEmail)
-	}
-	s.AccountsChanged()
 	return nil
+}
+
+func (s *Service) afterRemoval(removed []store.AccountTarget) {
+	if len(removed) == 0 {
+		return
+	}
+	ids := make([]string, 0, len(removed))
+	emails := make([]string, 0, len(removed))
+	for _, target := range removed {
+		ids = append(ids, target.ID)
+		if target.Email != "" {
+			emails = append(emails, target.Email)
+		}
+	}
+	if s.UnbindAccountBrowser != nil {
+		s.UnbindAccountBrowser(ids...)
+	}
+	s.Sync.RecordAccountDeletions(emails...)
+	s.AccountsChanged()
 }
 
 // SetPrimaryAccount 设为主账号
@@ -162,33 +173,12 @@ func (s *Service) CleanInvalidAccounts() (int, error) {
 }
 
 func (s *Service) CleanInvalidAccountsIn(confirmed map[string]string) (int, error) {
-	beforeEmails := map[string]bool{}
-	if s.Accounts != nil {
-		for _, a := range s.Accounts.AccountsSnapshotReadOnly() {
-			if email := strings.ToLower(strings.TrimSpace(a.Profile.Email)); email != "" {
-				beforeEmails[email] = true
-			}
-		}
-	}
-	count, err := s.Accounts.CleanInvalidAccountsIn(confirmed)
+	removed, err := s.Accounts.CleanInvalidAccountTargets(confirmed)
 	if err != nil {
 		return 0, err
 	}
-	if count > 0 {
-		if s.Accounts != nil && len(beforeEmails) > 0 {
-			for _, a := range s.Accounts.AccountsSnapshotReadOnly() {
-				delete(beforeEmails, strings.ToLower(strings.TrimSpace(a.Profile.Email)))
-			}
-			var removed []string
-			for email := range beforeEmails {
-				removed = append(removed, email)
-			}
-			s.Sync.RecordAccountDeletions(removed...)
-		}
-		s.pruneClients()
-	}
-	s.emitMutation()
-	return count, nil
+	s.afterRemoval(removed)
+	return len(removed), nil
 }
 
 // GetCustomTags 获取全局自定义分类标签列表

@@ -49,7 +49,7 @@ type Service struct {
 	SetPendingOAuthBind   func(state string, target model.BrowserLaunchTarget)
 	ClearPendingOAuthBind func()
 	ApplyPendingOAuthBind func(state, accountID string)
-	UnbindAccountBrowser  func(accountID string)
+	UnbindAccountBrowser  func(accountIDs ...string)
 	ScanProxyHints        func() []model.LocalProxyHint
 	NodeCheckSnapshot     func() model.NodeCheckSnapshot
 	BoundBrowserSummary   func(accountID string) (profileID, profileName string)

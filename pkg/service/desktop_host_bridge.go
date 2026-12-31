@@ -12,6 +12,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/desktop"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/hud"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/passwordbook"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 const (
@@ -69,6 +70,11 @@ func NotifySurfaceVisibilityChanged(s *StudioService) {
 	if s != nil && s.quotaPoller != nil {
 		s.quotaPoller.Wake()
 	}
+}
+
+// DeleteConfirmedAccount 在落盘时复核原生确认框对应的账号身份。
+func DeleteConfirmedAccount(s *StudioService, target store.AccountTarget) error {
+	return s.accounts().DeleteAccountIfCurrent(target.ID, &target)
 }
 
 // CleanConfirmedAccounts 只接受原生确认框记录的账号 ID 与邮箱，空选择不得退化为全量清理。
