@@ -133,8 +133,13 @@ func (eb *EventBus) EmitQuotaUpdated(event model.QuotaUpdateEvent) {
 	eb.notifyTrayListeners()
 }
 
-// EmitQuotaRefreshState 派发刷新开始与结束，包括失败后的下一次调度时间。
-func (eb *EventBus) EmitQuotaRefreshState(state model.QuotaRefreshState) {
+// EmitQuotaRefreshState 保留既有调用签名。窗口在收到通知后读取当前状态。
+func (eb *EventBus) EmitQuotaRefreshState(_ model.QuotaRefreshState) {
+	eb.NotifyQuotaRefreshState()
+}
+
+// NotifyQuotaRefreshState 通知桌面和托盘刷新开始或结束。
+func (eb *EventBus) NotifyQuotaRefreshState() {
 	eb.changed("quota_refresh_state")
 	eb.notifyTrayListeners()
 }

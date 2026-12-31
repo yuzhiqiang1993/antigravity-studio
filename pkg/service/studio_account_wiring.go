@@ -79,7 +79,6 @@ func wireQuotaPolling(svc *StudioService) {
 	if proxyServer != nil {
 		proxyServer.SetOnTrafficResumed(svc.quotaPoller.Wake)
 	}
-	svc.quotaService.RefreshStateProvider = svc.quotaPoller.RefreshState
 }
 
 func wireHostAndAuthServices(svc *StudioService) {

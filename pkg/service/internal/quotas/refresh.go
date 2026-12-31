@@ -38,7 +38,6 @@ type Service struct {
 	proxyServer               *proxy.Server
 	accountPool               *pool.AccountPool
 	eventBus                  Events
-	RefreshStateProvider      func(string) model.QuotaRefreshState
 	OnRelayEligibilityChanged func()
 	OnQuotaCommitted          func(string)
 	OnUpstreamOutcome         func(*model.AccountInfo, error)

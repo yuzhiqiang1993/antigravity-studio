@@ -10,17 +10,17 @@ import (
 
 type Events interface {
 	quota.EventBroadcaster
-	EmitQuotaRefreshState(model.QuotaRefreshState)
+	NotifyQuotaRefreshState()
 	EmitAccountPoolServingChanged()
 	EmitAccountListChanged([]model.AccountInfo)
 }
 
-// EmitQuotaRefreshState 发布手动、自动及按需刷新共用的真实任务状态。
-func (s *Service) EmitQuotaRefreshState(accountID string) {
+// EmitQuotaRefreshState 接收刷新器的账号级通知，界面按需读取整组状态。
+func (s *Service) EmitQuotaRefreshState(_ string) {
 	s.refreshStateMu.Lock()
 	defer s.refreshStateMu.Unlock()
-	if s.eventBus != nil && s.RefreshStateProvider != nil {
-		s.eventBus.EmitQuotaRefreshState(s.RefreshStateProvider(accountID))
+	if s.eventBus != nil {
+		s.eventBus.NotifyQuotaRefreshState()
 	}
 }
 
