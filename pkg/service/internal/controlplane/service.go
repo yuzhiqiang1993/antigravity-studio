@@ -41,7 +41,6 @@ type API interface {
 	RefreshHosts() []model.HostDetailedStatus
 	RetryGlobalShortcuts() model.GlobalShortcutsStatus
 	RevokeAccountRefreshToken(accountID string) (*model.RevokeRefreshTokenResult, error)
-	SaveProviderWithBindings(provider model.ProviderConfig, bindings []model.ProviderModelBinding) error
 	SaveSingleProviderModel(binding model.ProviderModelBinding) error
 	SetAccountDisabled(id string, disabled bool) error
 	SetAllClaudeScreeningSelected(selected bool)
@@ -105,4 +104,6 @@ type Service struct {
 	AfterGeneralPatch func(pricingChanged, retentionChanged, shortcutsChanged bool)
 	SaveAccountProxy  func(string, *model.AccountProxyConfig, *model.AccountInfo) error
 	EmitAction        func(string, string, string)
+
+	SaveProviderIfCurrent func(model.Provider, []model.ProviderModelBinding, *model.Provider, []model.ProviderModelBinding) error
 }

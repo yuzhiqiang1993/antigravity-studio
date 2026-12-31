@@ -483,8 +483,9 @@ func setBindingVision(c *model.ModelCapabilities, enabled bool) {
 		}
 		return
 	}
-	c.InputModalities = slices.DeleteFunc(c.InputModalities, func(m string) bool { return m == model.ModelModalityImage })
-	c.InputMimeTypes = slices.DeleteFunc(c.InputMimeTypes, func(m string) bool { return strings.HasPrefix(strings.ToLower(m), "image/") })
+	// 保留提交时用于比较的原始能力切片。
+	c.InputModalities = slices.DeleteFunc(slices.Clone(c.InputModalities), func(m string) bool { return m == model.ModelModalityImage })
+	c.InputMimeTypes = slices.DeleteFunc(slices.Clone(c.InputMimeTypes), func(m string) bool { return strings.HasPrefix(strings.ToLower(m), "image/") })
 }
 
 func applyReasoningLevels(b *model.ProviderModelBinding, protocol model.ProviderProtocol, rawLevels []string) error {

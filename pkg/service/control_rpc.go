@@ -46,6 +46,9 @@ func (s *StudioService) buildControlService() *controlplane.Service {
 				}
 			}
 		},
+		SaveProviderIfCurrent: func(p model.Provider, bindings []model.ProviderModelBinding, before *model.Provider, original []model.ProviderModelBinding) error {
+			return SaveProviderWithBindingsIfCurrent(s, p, bindings, before, original)
+		},
 		SaveAccountProxy: func(id string, cfg *model.AccountProxyConfig, before *model.AccountInfo) error {
 			return s.accounts().UpdateAccountProxyConfigIfCurrent(id, cfg, before)
 		},

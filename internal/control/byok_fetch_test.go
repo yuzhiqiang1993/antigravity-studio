@@ -2,6 +2,7 @@ package control
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
 func TestBYOKFetchCatalogWithoutSavingBindings(t *testing.T) {
@@ -79,5 +81,37 @@ func TestBYOKFetchCatalogWithoutSavingBindings(t *testing.T) {
 	}
 	if requests.Load() != 4 {
 		t.Fatal("invalid provider selection reached the upstream")
+	}
+}
+
+func TestBYOKUpsertRejectsChangesDuringDiscovery(t *testing.T) {
+	h := newTestControlHarness(t)
+	var changed atomic.Bool
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !changed.Swap(true) {
+			if err := h.svc.ToggleCustomModel("existing"); err != nil {
+				t.Error(err)
+			}
+		}
+		fmt.Fprint(w, `{"data":[{"id":"new-model"}]}`)
+	}))
+	defer upstream.Close()
+	p := model.Provider{ID: "local", Name: "Local", BaseURL: upstream.URL, Protocol: model.ProtocolOpenAIChatCompletions, Enabled: true}
+	b := model.ProviderModelBinding{BindingID: "existing", ProviderConfigID: p.ID, ProviderModelID: "saved-model", Enabled: true}
+	if err := h.svc.SaveProviderWithBindings(p, []model.ProviderModelBinding{b}); err != nil {
+		t.Fatal(err)
+	}
+	req := model.ControlBYOKUpsertRequest{ProviderID: p.ID, Models: []model.ControlBYOKModelInput{{ID: "new-model"}}}
+	if _, err := service.QuickUpsertBYOKProvider(h.svc, req); !errors.Is(err, service.ErrProviderChanged) {
+		t.Fatalf("expected stale provider conflict, got %v", err)
+	}
+	if got := h.configStore.Get().ProviderModelBindings; len(got) != 1 || got[0].Enabled {
+		t.Fatal("stale update overwrote the disabled model or partially saved a new one")
+	}
+	if _, err := service.QuickUpsertBYOKProvider(h.svc, req); err != nil {
+		t.Fatalf("fresh attempt: %v", err)
+	}
+	if got := h.configStore.Get().ProviderModelBindings; len(got) != 2 || got[0].Enabled {
+		t.Fatal("new binding was not appended to the current set")
 	}
 }

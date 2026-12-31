@@ -21,7 +21,7 @@ const (
 )
 
 // QuickUpsertBYOKProvider 为外部 AI 提供一键添加/更新 BYOK 服务商与模型的复合能力。
-// 内部完整复用 SaveProviderWithBindings 管线，自动生成绑定、路由变体、运行期槽位与默认压缩策略。
+// 拉取目录期间可能有其他入口编辑同组模型，提交时核对读取到的服务商及绑定。
 func QuickUpsertBYOKProvider(s *Service, req model.ControlBYOKUpsertRequest) (*model.ControlBYOKUpsertResult, error) {
 	if s == nil || s.Config == nil {
 		return nil, fmt.Errorf("配置存储未初始化")
@@ -33,8 +33,10 @@ func QuickUpsertBYOKProvider(s *Service, req model.ControlBYOKUpsertRequest) (*m
 		return nil, err
 	}
 
+	var before *model.Provider
 	var existingBindings []model.ProviderModelBinding
 	if isUpdate {
+		before = &existingProvider
 		for _, b := range cfg.ProviderModelBindings {
 			if b.ProviderConfigID == provider.ID {
 				existingBindings = append(existingBindings, b)
@@ -47,7 +49,7 @@ func QuickUpsertBYOKProvider(s *Service, req model.ControlBYOKUpsertRequest) (*m
 	if err != nil {
 		return nil, err
 	}
-	if err := s.SaveProviderWithBindings(provider, bindings); err != nil {
+	if err := s.SaveProviderIfCurrent(provider, bindings, before, existingBindings); err != nil {
 		return nil, err
 	}
 
