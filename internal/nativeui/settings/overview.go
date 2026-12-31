@@ -17,7 +17,7 @@ func (e *editor) overview() {
 }
 
 func (e *editor) presetStrip() {
-	e.sectionHeader(e.T("settingsPresetsTitle"), e.T("settingsPresetsHint"), nil)
+	e.sectionHeader(e.T("settingsPresetsTitle"), e.T("settingsPresetsHint"), e.profileButton)
 	ui.Dynamic(func() {
 		c := e.preview()
 		if c == nil {
