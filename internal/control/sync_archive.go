@@ -188,7 +188,7 @@ func (s *Server) handleSyncArchiveImport(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定要恢复的 .agysync 备份文件路径")
 		return
 	}
-	inspect, err := s.studioService.InspectEncryptedBackup(model.EncryptedBackupInspectRequest{
+	preview, err := service.InspectDesktopBackup(s.studioService, model.EncryptedBackupInspectRequest{
 		FilePath:           filePath,
 		Passphrase:         req.Passphrase,
 		UseVaultPassphrase: req.UseVaultPassphrase,
@@ -198,8 +198,9 @@ func (s *Server) handleSyncArchiveImport(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "SYNC_IMPORT_FAILED", err.Error())
 		return
 	}
-	importReq := buildArchiveImportRequest(req, inspect)
-	res, err := s.studioService.ImportEncryptedBackup(importReq)
+	// 自动选择恢复范围和实际导入必须基于同一份文件、账号与配置。
+	importReq := buildArchiveImportRequest(req, preview.EncryptedBackupInspectResult)
+	res, err := service.ImportDesktopBackup(s.studioService, importReq, preview)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "SYNC_IMPORT_FAILED", err.Error())
 		return

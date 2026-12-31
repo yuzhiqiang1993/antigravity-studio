@@ -102,6 +102,19 @@ func TestConfirmedPreviewRejectsChangedInput(t *testing.T) {
 		if result, err := s.ImportEncryptedBackup(req, &v); err != nil || result.AccountsAdded != 1 {
 			t.Fatalf("重新预览后恢复失败，新增 %d，错误 %v", result.AccountsAdded, err)
 		}
+		if _, err := s.InspectEncryptedBackup(inspect, &v); err != nil {
+			t.Fatal(err)
+		}
+		account := s.Accounts.GetAccounts()[0]
+		if err := s.Accounts.UpdateAccountNote(account.ID, "changed after preview"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.ImportEncryptedBackup(req, &v); !errors.Is(err, errPreviewChanged) {
+			t.Fatalf("本机账号在预览后已修改，应拒绝按旧预览恢复，得到 %v", err)
+		}
+		if got := s.Accounts.GetAccounts()[0]; model.StringOrEmpty(got.CustomNote) != "changed after preview" {
+			t.Fatal("旧预览覆盖了最新备注")
+		}
 	})
 	t.Run("remote", func(t *testing.T) {
 		s := newPreviewCoordinator(t)
