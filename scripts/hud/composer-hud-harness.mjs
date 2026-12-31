@@ -5,6 +5,16 @@ export const hudCoreSource = assembleHudSource();
 export const hudSource = assembleHudSource({ includeAllModules: true });
 export const hudLocaleBootstrapSource = assembleHudLocaleBootstrapSource();
 
+// Rich-text writeback waits for selection and editor updates before reporting success.
+export async function waitForOptimizeSuccess(button) {
+  const deadline = performance.now() + 1500;
+  while (!button.classList.contains('is-success')) {
+    if (button.classList.contains('is-error')) throw new Error('Prompt optimization failed');
+    if (performance.now() >= deadline) throw new Error('Timed out waiting for prompt writeback');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
 export function createFakeDOMSandbox(options = {}) {
   const listeners = new Map();
   let footerWidth = options.footerWidth ?? 720;

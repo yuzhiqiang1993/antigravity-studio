@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'bun:test';
-import { createFakeDOMSandbox } from './composer-hud-harness.mjs';
+import { createFakeDOMSandbox, waitForOptimizeSuccess } from './composer-hud-harness.mjs';
 
 test('composer_hud optimizes prompt without requiring manual select-all and guards stale writebacks', async () => {
   const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
@@ -88,13 +88,12 @@ test('composer_hud optimizes prompt without requiring manual select-all and guar
     optCall1.reqId,
     JSON.stringify({ optimized_text: '全量替换后的高质量提示词', model_id: 'gemini-3-flash', duration_ms: 180 })
   );
-  await new Promise((resolve) => setTimeout(resolve, 80));
+  await waitForOptimizeSuccess(optBtn);
 
   assert.ok(execCalls.includes('selectAll'), 'should issue selectAll before replacing');
   assert.ok(execCalls.includes('insertText'), 'should use execCommand insertText');
   assert.equal(directTextAssignCount, 0, 'should not nuke rich editor DOM with direct textContent write when insertText succeeds');
   assert.equal(env.input.textContent, '全量替换后的高质量提示词');
-  assert.equal(optBtn.classList.contains('is-success'), true);
 
   // 3. 多行排版写入应通过 insertLineBreak 保持换行，且不会重复插入多份结果
   const multiCalls = [];
@@ -130,7 +129,7 @@ test('composer_hud optimizes prompt without requiring manual select-all and guar
     optCallMulti.reqId,
     JSON.stringify({ optimized_text: '优化要求：\n1. 排版清晰\n2. 避免冗余', model_id: 'gemini-3-flash', duration_ms: 120 })
   );
-  await new Promise((resolve) => setTimeout(resolve, 90));
+  await waitForOptimizeSuccess(optBtn);
   assert.equal(env.input.textContent, '优化要求：\n1. 排版清晰\n2. 避免冗余');
   assert.equal(pasteCount, 0, 'should not fire duplicate paste fallback once insertLinesViaExecCommand succeeds');
   assert.equal(multiCalls.filter((c) => c.cmd === 'insertLineBreak').length, 2);
@@ -426,8 +425,7 @@ test('composer_hud short-circuits trivial inputs, blocks oversized prompts, and 
       duration_ms: 90,
     })
   );
-  await new Promise((resolve) => setTimeout(resolve, 30));
-  assert.equal(optBtn.classList.contains('is-success'), true);
+  await waitForOptimizeSuccess(optBtn);
   const chipInstances = root.__children[0].__children.filter((n) => n === liveSkill);
   assert.equal(chipInstances.length, 1, 'duplicate chip reference must be deduplicated so live chip mounts once');
 
@@ -474,7 +472,7 @@ test('composer_hud offers one-click undo toast after write-back and guards user 
     call1.reqId,
     JSON.stringify({ optimized_text: '请排查当前报错的根本原因并给出分析（暂不修改代码）。', model_id: 'gemini-3-flash', duration_ms: 150 })
   );
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  await waitForOptimizeSuccess(optBtn);
   assert.equal(env.input.textContent, '请排查当前报错的根本原因并给出分析（暂不修改代码）。');
   assert.equal(toast.classList.contains('has-action'), true);
   const undoBtn = toast.querySelector('.agy-studio-hud-toast-action');
@@ -492,7 +490,7 @@ test('composer_hud offers one-click undo toast after write-back and guards user 
     call2.reqId,
     JSON.stringify({ optimized_text: '改写版本二', model_id: 'gemini-3-flash', duration_ms: 90 })
   );
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  await waitForOptimizeSuccess(optBtn);
   const undoBtn2 = toast.querySelector('.agy-studio-hud-toast-action');
   assert.ok(undoBtn2);
   editorInternalText = '用户手工又追加了新要求';

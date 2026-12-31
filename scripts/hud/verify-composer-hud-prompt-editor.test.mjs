@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'bun:test';
-import { createFakeDOMSandbox } from './composer-hud-harness.mjs';
+import { createFakeDOMSandbox, waitForOptimizeSuccess } from './composer-hud-harness.mjs';
 
 test('composer_hud preserves inline skill chip DOM nodes around rewritten prompt text', async () => {
   const env = createFakeDOMSandbox({ cascadeId: '11111111-1111-4111-8111-111111111111' });
@@ -98,7 +98,7 @@ test('composer_hud preserves inline skill chip DOM nodes around rewritten prompt
       duration_ms: 150,
     })
   );
-  await new Promise((resolve) => setTimeout(resolve, 90));
+  await waitForOptimizeSuccess(optBtn);
 
   assert.equal(p.children.includes(skillChip), true, 'live skill chip node must stay mounted in editor');
   assert.equal(skillChip.textContent, 'humanizer-zh', 'skill chip content must remain unmodified');
@@ -107,7 +107,6 @@ test('composer_hud preserves inline skill chip DOM nodes around rewritten prompt
     '请按以下要求优化提示词：\n1. 排版清晰合理\n2. 原样保留以下 skill：\n\n',
     'only surrounding text should be updated with clean multi-line formatting'
   );
-  assert.equal(optBtn.classList.contains('is-success'), true);
 
   env.window.__studioHudUnmount();
 });
@@ -190,7 +189,7 @@ test('composer_hud preserves mid-sentence Lexical skill nodes atomically via __l
       duration_ms: 140,
     })
   );
-  await new Promise((resolve) => setTimeout(resolve, 40));
+  await waitForOptimizeSuccess(optBtn);
 
   assert.equal(setEditorStateCount, 1, 'should apply reconstructed Lexical state atomically in one transaction');
   assert.equal(currentLexicalJSON.root.children.length, 3);
@@ -201,7 +200,6 @@ test('composer_hud preserves mid-sentence Lexical skill nodes atomically via __l
   ]);
   assert.equal(currentLexicalJSON.root.children[1].children[0].text, '1. 拆分独立原子提交');
   assert.equal(currentLexicalJSON.root.children[2].children[0].text, '2. 保持默认不推送');
-  assert.equal(optBtn.classList.contains('is-success'), true);
 
   env.window.__studioHudUnmount();
 });
@@ -332,7 +330,7 @@ test('composer_hud preserves contextScopeItemMention chip via update() in tree-s
       duration_ms: 110,
     })
   );
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await waitForOptimizeSuccess(optBtn);
 
   assert.equal(discreteUpdates, 1, 'must update via discrete lexicalEditor.update()');
   const finalParas = [];
@@ -345,7 +343,6 @@ test('composer_hud preserves contextScopeItemMention chip via update() in tree-s
   assert.equal(children[1], liveChip, 'must re-parent the exact live skill node instance with _component & schema intact');
   assert.equal(children[2].getTextContent(), ' 检查变更并提交一版代码。');
   assert.equal(root.selectedEnd, true);
-  assert.equal(optBtn.classList.contains('is-success'), true);
 
   env.window.__studioHudUnmount();
 });
@@ -490,9 +487,8 @@ test('composer_hud ignores images and ghost-text during prompt optimization and 
       duration_ms: 95,
     })
   );
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  await waitForOptimizeSuccess(optBtn);
 
-  assert.equal(optBtn.classList.contains('is-success'), true);
   assert.equal(root.__children.includes(liveImage), true, 'text rewrite must keep the untouched live image node intact');
   assert.equal(root.__children[0].__children.includes(liveSkill), true, 'skill node must remain intact');
 
