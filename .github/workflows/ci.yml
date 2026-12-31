@@ -69,6 +69,12 @@ jobs:
           # 即使用户直接 go run .，默认入口也必须是原生 UI。
           go list -deps . > "$RUNNER_TEMP/studio-deps"
           grep -Fxq "$(go list -m)/internal/nativeui" "$RUNNER_TEMP/studio-deps"
+          # Windows 安装包单独携带 studioctl，避免客户端再链接桌面框架和数据库。
+          GOOS=windows GOARCH=amd64 go list -tags=mygo_nowebview -deps ./cmd/studioctl > "$RUNNER_TEMP/studioctl-deps"
+          if grep -E '^(github\.com/egoist/mygo|modernc\.org/sqlite)(/|$)' "$RUNNER_TEMP/studioctl-deps"; then
+            echo '::error::独立 studioctl 不应依赖 MyGo 或 SQLite'
+            exit 1
+          fi
           go test ./... -count=1 -timeout=240s
           CGO_ENABLED=1 go test -race ./internal/control/... ./pkg/auth ./pkg/browser ./pkg/host/... ./pkg/network/... ./pkg/pool ./pkg/proxy/... ./pkg/quota ./pkg/service/... ./pkg/store/... ./pkg/syncvault -count=1 -timeout=240s
           go run ./test/e2e/rpcprobe
