@@ -155,10 +155,10 @@ func bindGeneralSettingsFlags(fs *settingsFlags, req *wire.SettingsRequest) func
 			req.HostLaunchArgs = &model.ControlHostLaunchArgsInput{Host: host, Args: model.StringOrEmpty(hostLaunchArgs), Clear: *clearHostArgs}
 		}
 		if hostExclusions != nil {
-			req.HostLaunchExclusions = &model.ControlHostLaunchExclusionsInput{Host: host, Excluded: splitComma(*hostExclusions)}
+			req.HostLaunchExclusions = &model.ControlHostLaunchExclusionsInput{Host: host, Excluded: wire.SplitComma(*hostExclusions)}
 		}
 		if sidebarOrder != nil {
-			req.SidebarOrder = new(splitComma(*sidebarOrder))
+			req.SidebarOrder = new(wire.SplitComma(*sidebarOrder))
 		}
 	}
 }

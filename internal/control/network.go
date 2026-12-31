@@ -248,7 +248,7 @@ func (c *cliContext) cmdNodeCheck(args []string, usage string) int {
 			return c.emitArgError(usage)
 		}
 		return postAndEmit(c, wire.PathNetworkNodeCheck, wire.NodeCheckActionRequest{
-			Action: "start", Direct: *direct, SourceIDs: splitComma(*sources), KernelID: *kernel, Ports: *ports,
+			Action: "start", Direct: *direct, SourceIDs: wire.SplitComma(*sources), KernelID: *kernel, Ports: *ports,
 		})
 	case "cancel":
 		var runID int64

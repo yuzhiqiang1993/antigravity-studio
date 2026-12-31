@@ -2,10 +2,8 @@ package control
 
 import (
 	"cmp"
-	"errors"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,14 +15,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
-type usageOptions struct {
-	Days  int    `json:"days"`
-	Model string `json:"model,omitempty"`
-	Host  string `json:"host,omitempty"`
-}
-
 type usageResponse struct {
-	usageOptions
+	wire.UsageOptions
 	Start    string         `json:"start"`
 	End      string         `json:"end"`
 	Usage    *usageCosts    `json:"usage"`
@@ -91,7 +83,7 @@ func (c *cliContext) cmdUsage(args []string) int {
 			if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
 				return c.emitArgError("用法：studioctl usage latency [--days 1|7|30] [--model ID] [--host app|ide|vscode|cli]")
 			}
-			if _, err := parseUsageOptions(q); err != nil {
+			if _, err := wire.ParseUsageOptions(q); err != nil {
 				return c.emitArgError(err.Error())
 			}
 			return c.callAndEmit(http.MethodGet, wire.PathUsageLatency+"?"+q.Encode(), nil)
@@ -105,49 +97,10 @@ func (c *cliContext) cmdUsage(args []string) int {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return c.emitArgError("用法：studioctl usage [--days 1|7|30] [--model ID] [--host app|ide|vscode|cli] | quota-value [--refresh] | latency [...]")
 	}
-	if _, err := parseUsageOptions(q); err != nil {
+	if _, err := wire.ParseUsageOptions(q); err != nil {
 		return c.emitArgError(err.Error())
 	}
 	return c.callAndEmit(http.MethodGet, wire.PathUsage+"?"+q.Encode(), nil)
-}
-
-// 保留服务商命名空间和 #fast 等档位，禁止回显路径、邮箱或自由文本。
-var usageModelPattern = regexp.MustCompile(`^[\pL\pN_][\pL\pN_+#.:-]*(/[\pL\pN_][\pL\pN_+#.:-]*)*(@default|@[0-9]{8})?$`)
-
-func validUsageModel(id string) bool {
-	return len(id) <= 256 && !strings.Contains(id, ":/") && usageModelPattern.MatchString(id) && redact.ModelLabel(id) != ""
-}
-
-func parseUsageOptions(q url.Values) (usageOptions, error) {
-	opts := usageOptions{Days: 7}
-	for key, values := range q {
-		if len(values) != 1 || strings.TrimSpace(values[0]) == "" {
-			return opts, errors.New("筛选条件不能为空或重复")
-		}
-		v := strings.TrimSpace(values[0])
-		switch key {
-		case "days":
-			if v != "1" && v != "7" && v != "30" {
-				return opts, errors.New("days 仅支持 1、7 或 30")
-			}
-			opts.Days, _ = strconv.Atoi(v)
-		case "host":
-			opts.Host = strings.ToLower(v)
-			switch opts.Host {
-			case "app", "ide", "vscode", "cli":
-			default:
-				return opts, errors.New("host 仅支持 app、ide、vscode 或 cli")
-			}
-		case "model":
-			if !validUsageModel(v) || strings.EqualFold(v, "all") {
-				return opts, errors.New("请传入具体模型 ID，查询全部模型时省略 model")
-			}
-			opts.Model = v
-		default:
-			return opts, errors.New("仅支持 days、model 和 host 筛选")
-		}
-	}
-	return opts, nil
 }
 
 func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +109,7 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "用量筛选参数格式无效")
 		return
 	}
-	opts, err := parseUsageOptions(q)
+	opts, err := wire.ParseUsageOptions(q)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 		return
@@ -173,7 +126,7 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 	// 使用标准滚动窗口键命中用量汇总缓存，避免毫秒边界抖动击穿缓存。
 	stats, err := s.studioService.GetUsageStats(rangeKey, nil, filters)
 	start, end, _ := store.UsageTimeRange(rangeKey, nil, time.Now())
-	out := usageResponse{usageOptions: opts, Start: time.UnixMilli(start).Format(time.RFC3339Nano), End: time.UnixMilli(end).Format(time.RFC3339Nano)}
+	out := usageResponse{UsageOptions: opts, Start: time.UnixMilli(start).Format(time.RFC3339Nano), End: time.UnixMilli(end).Format(time.RFC3339Nano)}
 	window := &model.CustomDateRange{StartDate: out.Start, EndDate: out.End}
 	if err != nil {
 		warnings = append(warnings, "无法读取本地用量或计价数据。")
@@ -223,7 +176,7 @@ func summarizeUsageCosts(stats *model.UsageStats) *usageCosts {
 	}
 	for _, b := range stats.ModelBuckets {
 		name := b.ID
-		if !validUsageModel(name) {
+		if !wire.ValidUsageModel(name) {
 			name = "已隐藏模型名"
 		}
 		costs.TopModels = append(costs.TopModels, usageRank{name, b.Calls, b.TotalTokens, b.CostUsd, b.CostLowerBound, b.UnpricedCalls})

@@ -21,7 +21,7 @@ type quotaValueControlResponse struct {
 }
 
 type latencyControlResponse struct {
-	usageOptions
+	wire.UsageOptions
 	Overview *model.ModelLatencyOverview `json:"overview"`
 }
 
@@ -98,7 +98,7 @@ func (s *Server) handleUsageLatency(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "延迟筛选参数格式无效")
 		return
 	}
-	opts, err := parseUsageOptions(q)
+	opts, err := wire.ParseUsageOptions(q)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 		return
@@ -122,7 +122,7 @@ func (s *Server) handleUsageLatency(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "LATENCY_UNAVAILABLE", "无法读取模型延迟统计")
 		return
 	}
-	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(latencyControlResponse{usageOptions: opts, Overview: overview})})
+	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(latencyControlResponse{UsageOptions: opts, Overview: overview})})
 }
 
 func (s *Server) handleSessionSubagents(w http.ResponseWriter, r *http.Request) {

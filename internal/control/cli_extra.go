@@ -164,7 +164,7 @@ func (c *cliContext) cmdBYOKModelUpdate(args []string, usage string) int {
 		case "reasoning":
 			req.Reasoning = reasoning
 		case "reasoning-levels":
-			list := splitComma(*levels)
+			list := wire.SplitComma(*levels)
 			req.ReasoningLevels = &list
 		case "auto-reasoning":
 			req.AutoReasoning = autoReasoning
@@ -195,7 +195,7 @@ func (c *cliContext) cmdSessionExtra(sub string, args []string, usage string) in
 		if target == "" {
 			return c.emitArgError("用法: studioctl session generate-title <session_id> [--rejected t1,t2]")
 		}
-		return postAndEmit(c, wire.PathSessionGenerateTitle, wire.SessionGenerateTitleRequest{ID: target, RejectedTitles: splitComma(*rejected)})
+		return postAndEmit(c, wire.PathSessionGenerateTitle, wire.SessionGenerateTitleRequest{ID: target, RejectedTitles: wire.SplitComma(*rejected)})
 	case "move":
 		target, flags := splitLeadingPositional(args)
 		fs := newQuietFlagSet("session move")
@@ -217,7 +217,7 @@ func (c *cliContext) cmdSessionExtra(sub string, args []string, usage string) in
 			return c.emitFlagError(err)
 		}
 		target = singleTarget(target, fs.Args())
-		ids := splitComma(target)
+		ids := wire.SplitComma(target)
 		if len(ids) == 0 {
 			return c.emitArgError("用法: studioctl session delete <id1[,id2]> --confirm")
 		}

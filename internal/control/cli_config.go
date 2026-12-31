@@ -121,7 +121,7 @@ func (c *cliContext) cmdAccountMeta(args []string) int {
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "tags":
-			req.Tags = new(splitComma(*tags))
+			req.Tags = new(wire.SplitComma(*tags))
 		case "note":
 			req.Note = note
 		}
@@ -247,7 +247,7 @@ func (c *cliContext) cmdModels(args []string) int {
 		if *enable == *disable {
 			return c.emitArgError("请指定 --enable 或 --disable")
 		}
-		return postAndEmit(c, wire.PathModelsOfficial, wire.OfficialModelsRequest{ModelIDs: splitComma(*ids), Enable: enable})
+		return postAndEmit(c, wire.PathModelsOfficial, wire.OfficialModelsRequest{ModelIDs: wire.SplitComma(*ids), Enable: enable})
 	case "compression":
 		fs := newQuietFlagSet("models compression")
 		targetType := fs.String("target-type", "provider_model_binding", "official_catalog_model | provider_model_binding | model_route_variant")
@@ -279,19 +279,6 @@ func (c *cliContext) cmdModels(args []string) int {
 	default:
 		return c.emitArgError(fmt.Sprintf("未知 models 子命令 %q", args[0]))
 	}
-}
-
-func splitComma(raw string) []string {
-	if strings.TrimSpace(raw) == "" {
-		return []string{}
-	}
-	var out []string
-	for part := range strings.SplitSeq(raw, ",") {
-		if item := strings.TrimSpace(part); item != "" {
-			out = append(out, item)
-		}
-	}
-	return out
 }
 
 func proxyPassword(env string, fromStdin bool, in io.Reader) (string, error) {

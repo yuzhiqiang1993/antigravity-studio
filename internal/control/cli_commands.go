@@ -162,15 +162,15 @@ func (c *cliContext) cmdAccountPool(args []string) int {
 		case "weekly-min-percent":
 			payload.WeeklyMinPercent = weekly
 		case "replace-excluded":
-			ids := splitComma(*replace)
+			ids := wire.SplitComma(*replace)
 			payload.ExcludedAccountIDs = &ids
 			payload.ReplaceExcluded = true
 			invalid = invalid || (*replace != "" && len(ids) == 0)
 		case "exclude":
-			payload.Exclude = splitComma(*exclude)
+			payload.Exclude = wire.SplitComma(*exclude)
 			invalid = invalid || len(payload.Exclude) == 0
 		case "include":
-			payload.Include = splitComma(*include)
+			payload.Include = wire.SplitComma(*include)
 			invalid = invalid || len(payload.Include) == 0
 		}
 	})

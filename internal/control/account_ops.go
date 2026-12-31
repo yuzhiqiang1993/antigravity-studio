@@ -277,7 +277,7 @@ func (c *cliContext) cmdAccountWake(args []string) int {
 			return c.emitArgError(usage)
 		}
 		return postAndEmit(c, wire.PathAccountsWake, wire.AccountWakeRequest{
-			Action: "quick", Target: target, Targets: splitComma(*targets), Prompt: *prompt, Confirm: *confirm,
+			Action: "quick", Target: target, Targets: wire.SplitComma(*targets), Prompt: *prompt, Confirm: *confirm,
 		})
 	case "start":
 		fs := newQuietFlagSet("account wake start")
@@ -293,7 +293,7 @@ func (c *cliContext) cmdAccountWake(args []string) int {
 			return c.emitArgError(usage)
 		}
 		return postAndEmit(c, wire.PathAccountsWake, wire.AccountWakeRequest{
-			Action: "start", Accounts: accounts, Targets: splitComma(*targets), Prompt: *prompt,
+			Action: "start", Accounts: accounts, Targets: wire.SplitComma(*targets), Prompt: *prompt,
 			Concurrency: *concurrency, GeminiModel: *geminiModel, ClaudeModel: *claudeModel, Confirm: *confirm,
 		})
 	case "stop":
@@ -333,7 +333,7 @@ func (c *cliContext) cmdAccountClaudeScreen(args []string) int {
 			return c.emitArgError(usage)
 		}
 		return postAndEmit(c, wire.PathAccountsClaudeScreen, wire.AccountClaudeScreenRequest{
-			Action: "start", Accounts: accounts, ModelIDs: splitComma(*models),
+			Action: "start", Accounts: accounts, ModelIDs: wire.SplitComma(*models),
 			Rounds: *rounds, Concurrency: *concurrency, Confirm: *confirm,
 		})
 	case "stop":

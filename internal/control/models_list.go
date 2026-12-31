@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
@@ -45,7 +44,7 @@ func (c *cliContext) cmdModelsList(args []string) int {
 	fs := newQuietFlagSet("models list")
 	q := url.Values{}
 	fs.Func("query", "模型名称、ID、别名或服务商", func(v string) error { q.Add("query", strings.TrimSpace(v)); return nil })
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || !validModelQuery(q) {
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || !wire.ValidModelQuery(q) {
 		return c.emitArgError("用法：studioctl models list [--query NAME] --json")
 	}
 	path := wire.PathModelsList
@@ -55,14 +54,9 @@ func (c *cliContext) cmdModelsList(args []string) int {
 	return c.callAndEmit(http.MethodGet, path, nil)
 }
 
-func validModelQuery(q url.Values) bool {
-	query := strings.TrimSpace(q.Get("query"))
-	return len(q) == 0 || len(q) == 1 && len(q["query"]) == 1 && query != "" && utf8.RuneCountInString(query) <= 128
-}
-
 func (s *Server) handleModelsList(w http.ResponseWriter, r *http.Request) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil || !validModelQuery(q) {
+	if err != nil || !wire.ValidModelQuery(q) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "仅支持一个非空 query，最多 128 个字符。查询全部时请省略该参数。")
 		return
 	}

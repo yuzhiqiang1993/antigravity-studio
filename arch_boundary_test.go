@@ -54,7 +54,7 @@ var allowedImports = map[string][]string{
 	"internal/cdpws":        {},
 	"internal/tray":         {"internal/nativeui/kit", "pkg/model", "pkg/pool", "pkg/proxy", "pkg/service", "pkg/store"},
 	"internal/control":      {"internal/control/wire", "pkg/model", "pkg/redact", "pkg/service", "pkg/store", "pkg/store/paths"},
-	"internal/control/wire": {"pkg/model"},
+	"internal/control/wire": {"pkg/model", "pkg/redact"},
 	"pkg/model":             {"pkg/jsonwire"},
 	"pkg/network":           {"pkg/jsonwire", "pkg/limitio", "pkg/model"},
 	"pkg/network/nodecheck": {"pkg/jsonwire", "pkg/limitio", "pkg/sqliteutil", "pkg/model", "pkg/network"},

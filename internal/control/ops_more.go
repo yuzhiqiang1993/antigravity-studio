@@ -71,16 +71,16 @@ func (s *Server) handleActivityLogs(w http.ResponseWriter, r *http.Request) {
 		filter.TimeRange = "7d"
 	}
 	if v := strings.TrimSpace(q.Get("model")); v != "" {
-		filter.Models = splitComma(v)
+		filter.Models = wire.SplitComma(v)
 	}
 	if v := strings.TrimSpace(q.Get("client")); v != "" {
-		filter.Clients = splitComma(v)
+		filter.Clients = wire.SplitComma(v)
 	}
 	if v := strings.TrimSpace(q.Get("status")); v != "" {
-		filter.Statuses = splitComma(v)
+		filter.Statuses = wire.SplitComma(v)
 	}
 	if v := strings.TrimSpace(q.Get("session")); v != "" {
-		filter.Sessions = splitComma(v)
+		filter.Sessions = wire.SplitComma(v)
 	}
 	result, err := s.studioService.GetActivityLogs(filter)
 	if err != nil {
