@@ -318,7 +318,7 @@ func (c *cliContext) cmdPricing(args []string) int {
 		if len(args) != 2 || strings.TrimSpace(args[1]) == "" {
 			return c.emitArgError("用法: studioctl pricing clear <target_key>")
 		}
-		return postAndEmit(c, wire.PathPricing, pricingSetRequest{TargetKey: strings.TrimSpace(args[1]), Clear: true})
+		return postAndEmit(c, wire.PathPricing, wire.PricingSetRequest{TargetKey: strings.TrimSpace(args[1]), Clear: true})
 	case "set":
 		target, flags := splitLeadingPositional(args[1:])
 		fs := newQuietFlagSet("pricing set")
@@ -336,7 +336,7 @@ func (c *cliContext) cmdPricing(args []string) int {
 		if target == "" {
 			return c.emitArgError(usage)
 		}
-		req := pricingSetRequest{TargetKey: target, Mode: *mode, AliasKey: *aliasKey}
+		req := wire.PricingSetRequest{TargetKey: target, Mode: *mode, AliasKey: *aliasKey}
 		fs.Visit(func(f *flag.Flag) {
 			switch f.Name {
 			case "input":

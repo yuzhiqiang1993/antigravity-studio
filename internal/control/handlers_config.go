@@ -185,12 +185,12 @@ func quotaOutcome(result service.ControlQuotaRefreshResult) Envelope {
 }
 
 func (s *Server) handleOutboundProxySet(w http.ResponseWriter, r *http.Request) {
-	var req outboundProxyRequest
+	var req wire.OutboundProxyRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "出站代理参数无效")
 		return
 	}
-	if req == (outboundProxyRequest{}) {
+	if req == (wire.OutboundProxyRequest{}) {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定需要更改的出站设置")
 		return
 	}
@@ -204,7 +204,7 @@ func (s *Server) handleOutboundProxySet(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleOutboundProxyTest(w http.ResponseWriter, r *http.Request) {
-	var req outboundProxyRequest
+	var req wire.OutboundProxyRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "出站代理探测参数无效")
 		return
@@ -217,7 +217,7 @@ func (s *Server) handleOutboundProxyTest(w http.ResponseWriter, r *http.Request)
 	writeProxyProbe(w, result)
 }
 
-func outboundInput(req outboundProxyRequest) service.ControlOutboundProxyInput {
+func outboundInput(req wire.OutboundProxyRequest) service.ControlOutboundProxyInput {
 	return service.ControlOutboundProxyInput{
 		TestBeforeSave: req.TestBeforeSave,
 		Mode:           req.Mode, Protocol: req.Protocol, Host: req.Host, Port: req.Port, Fallback: req.Fallback,
@@ -340,7 +340,7 @@ func savedSettingsWarnings(saved []string) []string {
 }
 
 func (s *Server) handleOfficialModels(w http.ResponseWriter, r *http.Request) {
-	var req officialModelsRequest
+	var req wire.OfficialModelsRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || len(req.ModelIDs) == 0 || req.Enable == nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请提供模型 ID 和明确的启停状态 enable")
 		return
@@ -353,7 +353,7 @@ func (s *Server) handleOfficialModels(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCompression(w http.ResponseWriter, r *http.Request) {
-	var req compressionRequest
+	var req wire.CompressionRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定压缩策略目标和阈值")
 		return

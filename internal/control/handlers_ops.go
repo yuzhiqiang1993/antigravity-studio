@@ -368,7 +368,7 @@ func (s *Server) handleBYOKUpsert(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBYOKTest(w http.ResponseWriter, r *http.Request) {
-	var req testModelRequest
+	var req wire.TestModelRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Target) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请提供要测试的 provider_id / binding_id / model_id")
 		return
@@ -417,7 +417,7 @@ func (s *Server) handleBYOKTest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBYOKToggle(w http.ResponseWriter, r *http.Request) {
-	var req toggleBindingRequest
+	var req wire.ToggleBindingRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.BindingID) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定 binding_id")
 		return
@@ -434,7 +434,7 @@ func (s *Server) handleBYOKToggle(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBYOKRemove(w http.ResponseWriter, r *http.Request) {
-	var req removeProviderRequest
+	var req wire.RemoveProviderRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.ProviderID) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定 provider_id")
 		return

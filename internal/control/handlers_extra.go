@@ -31,30 +31,9 @@ type hostLaunchPreviewResponse struct {
 	Verification *model.HostLaunchVerificationResult `json:"verification,omitempty"`
 }
 
-type modelsSyncRequest struct {
-	RetryUpstream bool `json:"retry_upstream,omitempty"`
-}
-
 type modelsSyncResponse struct {
 	OfficialModelCount int                        `json:"official_model_count"`
 	UpstreamHealth     model.UpstreamHealthStatus `json:"upstream_health"`
-}
-
-type removeModelRequest struct {
-	BindingID string `json:"binding_id"`
-	Confirm   bool   `json:"confirm"`
-}
-
-type pricingSetRequest struct {
-	TargetKey  string   `json:"target_key"`
-	Mode       string   `json:"mode,omitempty"` // alias | custom | free
-	AliasKey   string   `json:"alias_key,omitempty"`
-	Input      *float64 `json:"input,omitempty"`
-	Output     *float64 `json:"output,omitempty"`
-	CacheRead  *float64 `json:"cache_read,omitempty"`
-	CacheWrite *float64 `json:"cache_write,omitempty"`
-	Reasoning  *float64 `json:"reasoning,omitempty"`
-	Clear      bool     `json:"clear,omitempty"`
 }
 
 type pricingResponse struct {
@@ -204,7 +183,7 @@ func (s *Server) handleHostMigrateEnv(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleModelsSync(w http.ResponseWriter, r *http.Request) {
-	var req modelsSyncRequest
+	var req wire.ModelsSyncRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "参数格式无效")
 		return
@@ -244,7 +223,7 @@ func (s *Server) handleBYOKModelUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBYOKModelRemove(w http.ResponseWriter, r *http.Request) {
-	var req removeModelRequest
+	var req wire.RemoveModelRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.BindingID) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定要删除的 binding_id")
 		return
@@ -285,7 +264,7 @@ func (s *Server) handlePricingGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePricingSet(w http.ResponseWriter, r *http.Request) {
-	var req pricingSetRequest
+	var req wire.PricingSetRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.TargetKey) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定模型计价键 target_key")
 		return

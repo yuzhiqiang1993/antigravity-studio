@@ -205,7 +205,7 @@ func (c *cliContext) cmdProxy(args []string) int {
 	if err != nil {
 		return c.emitArgError(err.Error())
 	}
-	req := outboundProxyRequest{
+	req := wire.OutboundProxyRequest{
 		TestBeforeSave: *verify,
 		Mode:           *mode, Protocol: *protocol, Host: *host, Port: *port, Username: *user, Password: password, ClearAuth: *clearAuth,
 	}
@@ -247,7 +247,7 @@ func (c *cliContext) cmdModels(args []string) int {
 		if *enable == *disable {
 			return c.emitArgError("请指定 --enable 或 --disable")
 		}
-		return postAndEmit(c, wire.PathModelsOfficial, officialModelsRequest{ModelIDs: splitComma(*ids), Enable: enable})
+		return postAndEmit(c, wire.PathModelsOfficial, wire.OfficialModelsRequest{ModelIDs: splitComma(*ids), Enable: enable})
 	case "compression":
 		fs := newQuietFlagSet("models compression")
 		targetType := fs.String("target-type", "provider_model_binding", "official_catalog_model | provider_model_binding | model_route_variant")
@@ -260,7 +260,7 @@ func (c *cliContext) cmdModels(args []string) int {
 		if err := fs.Parse(args[1:]); err != nil {
 			return c.emitFlagError(err)
 		}
-		req := compressionRequest{TargetType: *targetType, TargetID: *targetID, Clear: *clear}
+		req := wire.CompressionRequest{TargetType: *targetType, TargetID: *targetID, Clear: *clear}
 		if *enable && *disable {
 			return c.emitArgError("--enable 与 --disable 不能同时指定")
 		}

@@ -28,7 +28,7 @@ func (c *cliContext) cmdBYOK(args []string) int {
 		if len(rest) != 1 || strings.TrimSpace(rest[0]) == "" {
 			return c.emitArgError("用法: studioctl byok fetch <provider_id>")
 		}
-		return postAndEmit(c, wire.PathBYOKFetch, fetchProviderRequest{ProviderID: rest[0]})
+		return postAndEmit(c, wire.PathBYOKFetch, wire.FetchProviderRequest{ProviderID: rest[0]})
 	case "add", "upsert":
 		return c.cmdBYOKAdd(rest)
 	case "model":
@@ -39,7 +39,7 @@ func (c *cliContext) cmdBYOK(args []string) int {
 		if len(rest) == 0 {
 			return c.emitArgError("用法: studioctl byok toggle <binding_id>")
 		}
-		return postAndEmit(c, wire.PathBYOKToggle, toggleBindingRequest{BindingID: rest[0]})
+		return postAndEmit(c, wire.PathBYOKToggle, wire.ToggleBindingRequest{BindingID: rest[0]})
 	case "remove", "delete":
 		return c.cmdBYOKRemove(rest)
 	default:
@@ -181,7 +181,7 @@ func (c *cliContext) cmdBYOKTest(args []string) int {
 	if target == "" {
 		return c.emitArgError("用法: studioctl byok test <provider_id|binding_id|model_id> [--variant ID] [--tools] [--stream] [--fast] [--all]")
 	}
-	return postAndEmit(c, wire.PathBYOKTest, testModelRequest{
+	return postAndEmit(c, wire.PathBYOKTest, wire.TestModelRequest{
 		Target: target, VariantID: strings.TrimSpace(*variantID), CheckTools: *checkTools || *stream, ToolProbeStream: *stream, CheckFast: *checkFast, All: *all,
 	})
 }
@@ -199,5 +199,5 @@ func (c *cliContext) cmdBYOKRemove(args []string) int {
 	if target == "" {
 		return c.emitArgError("用法: studioctl byok remove <provider_id> --confirm")
 	}
-	return postAndEmit(c, wire.PathBYOKRemove, removeProviderRequest{ProviderID: target, Confirm: *confirm})
+	return postAndEmit(c, wire.PathBYOKRemove, wire.RemoveProviderRequest{ProviderID: target, Confirm: *confirm})
 }

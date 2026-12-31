@@ -89,7 +89,7 @@ func (c *cliContext) cmdModelsSync(args []string) int {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return c.emitArgError("用法: studioctl models sync [--retry]")
 	}
-	return postAndEmit(c, wire.PathModelsSync, modelsSyncRequest{RetryUpstream: *retry})
+	return postAndEmit(c, wire.PathModelsSync, wire.ModelsSyncRequest{RetryUpstream: *retry})
 }
 
 func (c *cliContext) cmdBYOKModel(args []string) int {
@@ -116,7 +116,7 @@ func (c *cliContext) cmdBYOKModel(args []string) int {
 		if target == "" {
 			return c.emitArgError(usage)
 		}
-		return postAndEmit(c, wire.PathBYOKModelRemove, removeModelRequest{BindingID: target, Confirm: *confirm})
+		return postAndEmit(c, wire.PathBYOKModelRemove, wire.RemoveModelRequest{BindingID: target, Confirm: *confirm})
 	default:
 		return c.emitArgError(usage)
 	}

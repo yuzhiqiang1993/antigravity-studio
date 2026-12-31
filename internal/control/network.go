@@ -26,23 +26,9 @@ type networkStatusResponse struct {
 	AccountEgress  map[string]model.EgressRegionResult `json:"account_proxy_egress,omitempty"`
 }
 
-type gatewayPortRequest struct {
-	Port    int  `json:"port"`
-	Confirm bool `json:"confirm"`
-}
-
 type gatewayPortResponse struct {
 	Port    int  `json:"port"`
 	Running bool `json:"running"`
-}
-
-type nodeCheckActionRequest struct {
-	Action    string   `json:"action"` // start | cancel
-	Direct    bool     `json:"direct,omitempty"`
-	SourceIDs []string `json:"source_ids,omitempty"`
-	KernelID  string   `json:"kernel_id,omitempty"`
-	Ports     string   `json:"ports,omitempty"`
-	RunID     int64    `json:"run_id,omitempty"`
 }
 
 type nodeCheckControlResponse struct {
@@ -104,7 +90,7 @@ func (s *Server) handleNetworkStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGatewayPortSet(w http.ResponseWriter, r *http.Request) {
-	var req gatewayPortRequest
+	var req wire.GatewayPortRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || !model.ValidGoProxyPort(req.Port) {
 		writeError(w, http.StatusBadRequest, "INVALID_PORT", fmt.Sprintf("本地网关端口需在 %d 到 %d 之间", model.MinGatewayPort, model.MaxTCPPort))
 		return
@@ -150,7 +136,7 @@ func (s *Server) handleNodeCheckGet(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleNodeCheckPost(w http.ResponseWriter, r *http.Request) {
-	var req nodeCheckActionRequest
+	var req wire.NodeCheckActionRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "节点体检参数格式无效")
 		return
@@ -236,7 +222,7 @@ func (c *cliContext) cmdNetwork(args []string) int {
 		if err != nil {
 			return c.emitArgError("用法: studioctl network gateway-port <port> --confirm")
 		}
-		return postAndEmit(c, wire.PathNetworkGatewayPort, gatewayPortRequest{Port: port, Confirm: *confirm})
+		return postAndEmit(c, wire.PathNetworkGatewayPort, wire.GatewayPortRequest{Port: port, Confirm: *confirm})
 	case "node-check":
 		return c.cmdNodeCheck(args[1:], usage)
 	default:
@@ -261,7 +247,7 @@ func (c *cliContext) cmdNodeCheck(args []string, usage string) int {
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
 			return c.emitArgError(usage)
 		}
-		return postAndEmit(c, wire.PathNetworkNodeCheck, nodeCheckActionRequest{
+		return postAndEmit(c, wire.PathNetworkNodeCheck, wire.NodeCheckActionRequest{
 			Action: "start", Direct: *direct, SourceIDs: splitComma(*sources), KernelID: *kernel, Ports: *ports,
 		})
 	case "cancel":
@@ -273,7 +259,7 @@ func (c *cliContext) cmdNodeCheck(args []string, usage string) int {
 			}
 			runID = n
 		}
-		return postAndEmit(c, wire.PathNetworkNodeCheck, nodeCheckActionRequest{Action: "cancel", RunID: runID})
+		return postAndEmit(c, wire.PathNetworkNodeCheck, wire.NodeCheckActionRequest{Action: "cancel", RunID: runID})
 	default:
 		return c.emitArgError(usage)
 	}
