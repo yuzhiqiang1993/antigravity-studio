@@ -105,18 +105,17 @@ func compatibleSwitches(saved, current map[string]ProfileSwitch) bool {
 	return true
 }
 
-func (p SettingsProfile) CheckReferences(c *AppConfig) error {
+func (p SettingsProfile) CheckReferences(now SettingsProfile, cur OutboundProxyConfig) error {
 	if !p.Outbound.Valid() {
 		return ErrProfileProxy
 	}
 	if p.SessionRefresh < 0 {
 		return ErrProfileInvalid
 	}
-	now := CaptureSettingsProfile(c)
 	if !compatibleSwitches(p.Providers, now.Providers) || !compatibleSwitches(p.Bindings, now.Bindings) || !compatibleSwitches(p.Variants, now.Variants) {
 		return ErrProfileReference
 	}
-	out, cur := p.Outbound, c.OutboundProxy
+	out := p.Outbound
 	if out.Mode == OutboundProxyModeManual {
 		if out.RequiresAuth != (cur.Auth != nil) || cur.Auth != nil && (out.Protocol != cur.Protocol || !strings.EqualFold(out.Host, cur.Host) || out.Port != cur.Port) {
 			return ErrProfileProxy
@@ -127,7 +126,7 @@ func (p SettingsProfile) CheckReferences(c *AppConfig) error {
 
 // ApplyTo 修改配置仓储提供的独立草稿。手动代理认证只能用于仍指向原地址的配置。
 func (p SettingsProfile) ApplyTo(c *AppConfig) error {
-	if err := p.CheckReferences(c); err != nil {
+	if err := p.CheckReferences(CaptureSettingsProfile(c), c.OutboundProxy); err != nil {
 		return err
 	}
 	c.OutboundProxy.Mode, c.OutboundProxy.FallbackToDirect = p.Outbound.Mode, p.Outbound.Fallback

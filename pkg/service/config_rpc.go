@@ -94,3 +94,22 @@ func (s *StudioService) UpdateLanguage(lang string) error {
 func (s *StudioService) UpdateQuotaRefreshConfig(enabled bool, activeSec int, bgSec int, backgroundEnabled bool) error {
 	return s.settings().UpdateQuotaRefreshConfig(enabled, activeSec, bgSec, backgroundEnabled)
 }
+
+// DesktopSettingsProfileSnapshot 等仅供原生快捷场景使用，不注册控制面或 RPC 写入能力。
+type DesktopSettingsProfileSnapshot = settings.ProfileSnapshot
+
+func DesktopSettingsProfiles(s *StudioService) (*DesktopSettingsProfileSnapshot, error) {
+	return s.settings().Profiles(s.gatewayPort())
+}
+
+func SaveDesktopSettingsProfile(s *StudioService, name string, preview *DesktopSettingsProfileSnapshot) error {
+	return s.settings().SaveProfile(name, preview.Revision, preview.ConfigRevision, s.gatewayPort())
+}
+
+func DeleteDesktopSettingsProfile(s *StudioService, name string, preview *DesktopSettingsProfileSnapshot) error {
+	return s.configStore.UpdateSettingsProfile(preview.Revision, name, nil)
+}
+
+func ApplyDesktopSettingsProfile(s *StudioService, name string, preview *DesktopSettingsProfileSnapshot) error {
+	return s.settings().ApplyProfile(name, preview.Revision, preview.ConfigRevision, s.gatewayPort())
+}
