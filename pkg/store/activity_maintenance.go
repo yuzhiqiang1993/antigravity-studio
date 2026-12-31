@@ -2,79 +2,147 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
+	"runtime"
 	"time"
 )
 
-// PruneLogs 按保留天数清理过期记录、裁剪超量抓包原文并触发 WAL Checkpoint
+const activityPruneBatch = 128
+
+// PruneLogs 按保留天数和抓包上限清理，返回已经提交的条数（包括取消前已提交的批次）。
 func (s *ActivityStore) PruneLogs(ctx context.Context, retentionDays int) (int64, error) {
-	s.mu.RLock()
-	if s.closed || s.db == nil {
-		s.mu.RUnlock()
-		return 0, fmt.Errorf("activity store is closed")
-	}
-	s.mu.RUnlock()
+	return s.PruneLogsBatched(ctx, retentionDays, nil)
+}
 
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-
+// PruneLogsBatched 每批独立提交，暂停期间不占写连接和写锁。整轮使用固定截止时间。
+func (s *ActivityStore) PruneLogsBatched(ctx context.Context, retentionDays int, yield func(context.Context) error) (int64, error) {
 	if retentionDays < 1 {
 		retentionDays = 7
 	}
-	retentionDays = min(retentionDays, 30)
-
-	cutoffTimestamp := time.Now().UnixMilli() - int64(retentionDays)*24*60*60*1000
-
-	wdb := s.writerHandle()
-	tx, err := wdb.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, fmt.Errorf("failed to begin tx: %w", err)
-	}
-	defer tx.Rollback()
-
-	// 1. 删除主表过期日志 (由于外键启用了 CASCADE，对应的 payload 会自动级联删除)
-	res, err := tx.ExecContext(ctx, `DELETE FROM activity_logs WHERE timestamp < ?`, cutoffTimestamp)
-	if err != nil {
-		return 0, fmt.Errorf("failed to prune activity_logs: %w", err)
-	}
-	deletedCount, err := res.RowsAffected()
-	if err != nil {
-		return 0, err
-	}
-
-	// 2. 兜底清除遗留孤儿报文并按条数上限裁剪旧抓包原文，防止长期开启开发者模式撑满磁盘
-	_, _ = tx.ExecContext(ctx, `DELETE FROM activity_payloads WHERE log_id NOT IN (SELECT id FROM activity_logs)`)
-	if capRes, capErr := tx.ExecContext(ctx, `
-		DELETE FROM activity_payloads
-		WHERE log_id IN (
-			SELECT p.log_id FROM activity_payloads p
-			JOIN activity_logs l ON l.id = p.log_id
-			ORDER BY l.timestamp DESC, l.rowid DESC
-			LIMIT -1 OFFSET ?
-		)`, maxRetainedActivityPayloads); capErr == nil {
-		if trimmed, _ := capRes.RowsAffected(); trimmed > 0 {
-			_, _ = tx.ExecContext(ctx, `UPDATE activity_logs SET has_payload = 0 WHERE has_payload = 1 AND id NOT IN (SELECT log_id FROM activity_payloads)`)
-			deletedCount += trimmed
+	cutoff := time.Now().Add(-time.Duration(min(retentionDays, 30)) * 24 * time.Hour).UnixMilli()
+	var total int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return total, err
+		}
+		n, more, err := s.pruneActivityBatch(ctx, cutoff)
+		if err != nil {
+			return total, err
+		}
+		total += n
+		if !more {
+			break
+		}
+		if yield != nil {
+			if err := yield(ctx); err != nil {
+				return total, err
+			}
+		} else {
+			runtime.Gosched()
 		}
 	}
 
-	commitErr := tx.Commit()
-	if deletedCount > 0 {
+	// 定期维护不等待仍在读历史快照的连接。清空日志及显式检查点仍执行 TRUNCATE。
+	if ctx.Err() == nil && s.writeMu.TryLock() {
+		defer s.writeMu.Unlock()
+		if total > 0 {
+			_, _ = s.writerHandle().ExecContext(ctx, `PRAGMA incremental_vacuum(256)`)
+		}
+		_, _ = s.writerHandle().ExecContext(ctx, `PRAGMA wal_checkpoint(PASSIVE)`)
+	}
+	return total, ctx.Err()
+}
+
+func (s *ActivityStore) pruneActivityBatch(ctx context.Context, cutoff int64) (int64, bool, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	s.mu.RLock()
+	closed := s.closed || s.db == nil
+	s.mu.RUnlock()
+	if closed {
+		return 0, false, fmt.Errorf("activity store is closed")
+	}
+	tx, err := s.writerHandle().BeginTx(ctx, nil)
+	if err != nil {
+		return 0, false, fmt.Errorf("begin activity pruning: %w", err)
+	}
+	defer tx.Rollback()
+	// 按时间索引选取最早的一批，关联抓包由外键级联删除。
+	res, err := tx.ExecContext(ctx, `DELETE FROM activity_logs WHERE rowid IN (
+		SELECT rowid FROM activity_logs WHERE timestamp < ? ORDER BY timestamp, rowid LIMIT ?
+	)`, cutoff, activityPruneBatch)
+	if err != nil {
+		return 0, false, fmt.Errorf("prune activity logs: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, false, err
+	}
+	more := n == activityPruneBatch
+	if !more {
+		var trimmed int64
+		trimmed, more, err = pruneActivityPayloads(ctx, tx, activityPruneBatch-n)
+		if err != nil {
+			return 0, false, fmt.Errorf("prune activity payloads: %w", err)
+		}
+		n += trimmed
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, false, fmt.Errorf("commit activity pruning: %w", err)
+	}
+	if n > 0 {
 		s.activityVersion.Add(1)
 		s.bumpSessionVersionEpoch()
 	}
-	if commitErr != nil {
-		return 0, fmt.Errorf("failed to commit pruning: %w", commitErr)
+	return n, more, nil
+}
+
+func pruneActivityPayloads(ctx context.Context, tx *sql.Tx, remaining int64) (int64, bool, error) {
+	// 旧版本可能遗留孤儿报文，不计入对外报告的日志/超额抓包数量。
+	res, err := tx.ExecContext(ctx, `DELETE FROM activity_payloads WHERE rowid IN (
+		SELECT rowid FROM activity_payloads WHERE log_id NOT IN (SELECT id FROM activity_logs) LIMIT ?
+	)`, remaining)
+	if err != nil {
+		return 0, false, err
+	}
+	orphans, err := res.RowsAffected()
+	if err != nil {
+		return 0, false, err
+	}
+	remaining -= orphans
+	if remaining == 0 {
+		return 0, true, nil
 	}
 
-	// 3. 大批量删行后按有界页数归还空闲页并截断 WAL（已在 writeMu 内，不阻塞常规短写入）
-	if deletedCount > 0 {
-		_, _ = wdb.ExecContext(ctx, `PRAGMA incremental_vacuum(256);`)
+	// 从抓包表出发，避免未启用抓包时扫描整张日志表。只同步本批删除的标记。
+	rows, err := tx.QueryContext(ctx, `DELETE FROM activity_payloads WHERE log_id IN (
+		SELECT p.log_id FROM activity_payloads p CROSS JOIN activity_logs l ON l.id=p.log_id
+		ORDER BY l.timestamp DESC,l.rowid DESC LIMIT ? OFFSET ?
+	) RETURNING log_id`, remaining, maxRetainedActivityPayloads)
+	if err != nil {
+		return 0, false, err
 	}
-	_ = s.checkpointWALLocked(ctx)
-
-	return deletedCount, nil
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return 0, false, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil || len(ids) == 0 {
+		return 0, false, err
+	}
+	data, err := json.Marshal(ids)
+	if err != nil {
+		return 0, false, err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE activity_logs SET has_payload=0 WHERE id IN (SELECT value FROM json_each(?))`, string(data))
+	return int64(len(ids)), int64(len(ids)) == remaining, err
 }
 
 // CheckpointWAL 主动执行 WAL 检查点（持 writeMu 避免与批量写入或 VACUUM 并发冲突）。
