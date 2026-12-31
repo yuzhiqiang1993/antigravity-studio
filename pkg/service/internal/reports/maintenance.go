@@ -8,13 +8,46 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 type maintenance struct {
-	mu   sync.Mutex
-	wake chan struct{}
-	next time.Time
+	mu         sync.Mutex
+	wake       chan struct{}
+	next       time.Time
+	queried    bool
+	cancelWarm context.CancelFunc
+}
+
+// WarmToday 只预热可复用的本地汇总。前台已经查询过就跳过，正在预热时由前台取消。
+func (s *Usage) WarmToday(parent context.Context) {
+	m := &s.maintenance
+	m.mu.Lock()
+	if m.queried || m.cancelWarm != nil || parent.Err() != nil {
+		m.mu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithCancel(parent)
+	m.cancelWarm = cancel
+	m.mu.Unlock()
+	defer cancel()
+	if _, err := s.queryLocal(ctx, "today", nil, nil, model.UsageCached); err != nil && ctx.Err() == nil {
+		log.Printf("[UsageScanner] 后台预热失败: %v", err)
+	}
+	m.mu.Lock()
+	m.cancelWarm = nil
+	m.mu.Unlock()
+}
+
+func (m *maintenance) stopWarmup() {
+	m.mu.Lock()
+	m.queried = true
+	cancel := m.cancelWarm
+	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
 // 只在网关有实际在途请求时限速。多个维护任务共用同一时间表，

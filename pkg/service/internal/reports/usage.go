@@ -85,24 +85,14 @@ func (s *Usage) Query(ctx context.Context, timeRange string, customRange *model.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	s.maintenance.stopWarmup()
 	if mode == model.UsageManualRefresh {
 		s.Prices.RefreshOnDemand(ctx)
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 	}
-	s.Prices.CommitMu.Lock()
-	pricing, err := s.Prices.ReloadLocked()
-	repo := s.State.Repository
-	s.Prices.CommitMu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	if repo == nil {
-		repo = s.NewRepository(pricing)
-		defer repo.Close()
-	}
-	stats, err := repo.QueryUsageStatsContext(ctx, timeRange, customRange, filters, pricing, mode, s.yieldMaintenance)
+	stats, err := s.queryLocal(ctx, timeRange, customRange, filters, mode)
 	if err != nil {
 		return nil, err
 	}
@@ -114,4 +104,19 @@ func (s *Usage) Query(ctx context.Context, timeRange string, customRange *model.
 		return nil, err
 	}
 	return stats, nil
+}
+
+func (s *Usage) queryLocal(ctx context.Context, timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter, mode model.UsageRefresh) (*model.UsageStats, error) {
+	s.Prices.CommitMu.Lock()
+	pricing, err := s.Prices.ReloadLocked()
+	repo := s.State.Repository
+	s.Prices.CommitMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if repo == nil {
+		repo = s.NewRepository(pricing)
+		defer repo.Close()
+	}
+	return repo.QueryUsageStatsContext(ctx, timeRange, customRange, filters, pricing, mode, s.yieldMaintenance)
 }

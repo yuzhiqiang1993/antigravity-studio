@@ -89,9 +89,7 @@ func (s *StudioService) startAutomaticTasks(ctx context.Context) {
 			if s.configStore != nil && s.configStore.ReadOnlySnapshot().LightweightMode {
 				return
 			}
-			if _, err := s.GetUsageStats("today", nil, nil); err != nil {
-				log.Printf("[UsageScanner] 后台预热失败: %v", err)
-			}
+			s.usageReports().WarmToday(ctx)
 		})
 	}
 	s.updates().StartPoller(ctx)

@@ -1501,3 +1501,52 @@ func TestDesktopUsageRefreshOnlyFetchesPricesManually(t *testing.T) {
 		t.Fatal("页面取消不应阻止再次手动刷新", calls.Load(), err)
 	}
 }
+
+func TestUsageForegroundInterruptsWarmup(t *testing.T) {
+	svc := newUsagePricingService(t, store.NewPricingCatalogFromJSON(nil))
+	if _, err := svc.activityStore.DB().Exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 4097)
+		INSERT INTO activity_logs (id,timestamp,method,path,status_code,duration_ms,session_id,client_source,model_id,input_tokens,total_tokens)
+		SELECT 'warm-' || i, ?, 'POST','/generate',200,1,'session','ide','m',1,1 FROM n`, time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	svc.usageSvc = svc.buildUsageReports()
+	entered, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	defer resume()
+	var batches atomic.Int32
+	svc.usageSvc.GatewayBusy = func() bool {
+		if batches.Add(1) == 1 {
+			close(entered)
+			<-release
+		}
+		return false
+	}
+	go func() { svc.usageSvc.WarmToday(t.Context()); close(done) }()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("预热未进入分批读取")
+	}
+	// 费率请求在仓储排队之前开始，此时预热已收到取消信号。
+	svc.pricing.Clients = network.NewRegistry()
+	defer svc.pricing.Clients.CloseAll()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		resume()
+		_, _ = w.Write([]byte(`{"vendor":{"models":{"m":{"cost":{"input":2,"output":1}}}}}`))
+	}))
+	defer srv.Close()
+	svc.pricing.CatalogURL = srv.URL
+	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+	defer cancel()
+	stop := context.AfterFunc(ctx, resume)
+	defer stop()
+	stats, err := DesktopUsageStats(svc, ctx, "custom", &model.CustomDateRange{StartDate: "2020-01-01", EndDate: "2020-01-01"}, nil, model.UsageManualRefresh)
+	<-done
+	if err != nil || stats.TotalCalls != 0 || batches.Load() != 1 {
+		t.Fatal("前台查询没有及时接替预热", batches.Load(), err)
+	}
+	svc.usageSvc.WarmToday(t.Context())
+	if batches.Load() != 1 {
+		t.Fatal("前台已有查询仍重复预热")
+	}
+}
