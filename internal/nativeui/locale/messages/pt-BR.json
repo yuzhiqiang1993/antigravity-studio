@@ -1143,7 +1143,7 @@
     "accountsDeleteActiveHostConfirmBtn": "Excluir mesmo assim",
     "accountsDeleteActiveHostWarning": "Esta conta está conectada em $hosts. A exclusão apenas a remove do Studio e impede uma nova sincronização automática, sem encerrar a sessão no aplicativo de origem. Você pode importá-la novamente em “Adicionar conta” a qualquer momento.",
     "accountsAddTabOAuth": "Entrar com Google (OAuth)",
-    "accountsAddTabTokenImport": "Importar Token / JSON",
+    "accountsAddTabTokenImport": "Importar RT",
     "accountsAddReopenBrowser": "Reabrir no navegador",
     "accountsAddOpenBrowser": "Abrir no navegador",
     "accountsAddCopyAuthUrl": "Copiar link de autorização",
@@ -1151,10 +1151,10 @@
     "accountsAddFallbackManualHint": "Se o retorno automático falhar, cole abaixo a URL completa da barra de endereços do navegador:",
     "accountsAddFallbackManualPlaceholder": "http://localhost:.../auth/callback?code=... ou código de autorização",
     "accountsAddSubmit": "Enviar",
-    "accountsAddTokenBatchDesc": "Aceita credenciais OAuth do Antigravity em JSON do Studio, CPA / CLIProxyAPI e Sub2API, ou um Refresh Token por linha. Você pode selecionar vários arquivos de uma vez.",
-    "accountsAddImportJsonFile": "Importar arquivo JSON",
+    "accountsAddTokenBatchDesc": "Aceita um RT por linha ou JSON do Studio / CPA / Sub2API",
+    "accountsAddImportJsonFile": "Importar de arquivos",
     "accountsAddPasteClipboard": "Colar da área de transferência",
-    "accountsAddTokenPlaceholder": "Cole tokens 1//0g... (várias linhas ou um objeto ou array JSON)",
+    "accountsAddTokenPlaceholder": "1//0g...\nCole um refresh token por linha ou cole o JSON exportado",
     "accountsAddUnrecognizedTokens": "Nenhum Refresh Token ou dado JSON válido foi reconhecido",
     "accountsImportUnsupportedJson": "Formato JSON de credenciais não compatível",
     "accountsImportInvalidJson": "JSON inválido. Confira o formato e importe novamente.",
@@ -4212,7 +4212,13 @@
     "accountsBatchTagsAddMode": "Adicionar tags",
     "accountsBatchTagsRemoveMode": "Remover tags",
     "accountsBatchResultToast": "{success} conta(s) atualizada(s) ({failed} ignoradas/falhas)",
-    "accountsBatchDisableConfirm": "Desativar as {count} conta(s) selecionadas? Elas deixarão de participar do pool e da atualização automática."
+    "accountsBatchDisableConfirm": "Desativar as {count} conta(s) selecionadas? Elas deixarão de participar do pool e da atualização automática.",
+    "accountsImportPasteTitle": "Colar RT",
+    "accountsImportLiveCount": "{count} detectado(s)",
+    "accountsImportFileDropHint": "Arraste .json / .txt aqui ou selecione vários arquivos",
+    "accountsImportPickFiles": "Escolher arquivos",
+    "accountsImportTokenOnlyHint": "RT puro (e-mail resolvido na importação)",
+    "accountsImportPrivacyPasteHint": "Modo privacidade ativo: colar várias linhas ou da área de transferência vai direto para a prévia mascarada"
   },
   "plurals": {
     "accountsAddImported": {

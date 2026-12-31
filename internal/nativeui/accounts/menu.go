@@ -115,7 +115,7 @@ func (v *page) more(trigger ui.Element) {
 		})
 		v.item(m, "accountsExportSaveJson", func() { kit.Icon("folder-open", 16) }, func() { v.export(false) }).Disabled(d.exportable == 0)
 		ui.Divider()
-		v.item(m, "accountsAddTabTokenImport", func() { kit.Icon("folder-input", 16) }, func() { v.authorize(nil, true) })
+		v.item(m, "accountsAddTabTokenImport", func() { kit.Icon("key-round", 16) }, func() { v.authorize(nil, true) })
 		v.item(m, "accountsTagManage", func() { kit.Icon("tag", 16) }, v.manageTags).Disabled(v.Private)
 		v.item(m, "browserTopMenuManage", func() { kit.Icon("globe", 16) }, func() { v.Navigate("browsers") })
 		ui.Show(func() bool { return v.profiles.Get().managed > 0 }, func() {

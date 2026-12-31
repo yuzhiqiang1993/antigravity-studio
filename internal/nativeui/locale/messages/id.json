@@ -1143,7 +1143,7 @@
     "accountsDeleteActiveHostConfirmBtn": "Tetap hapus",
     "accountsDeleteActiveHostWarning": "Akun ini sedang masuk di $hosts. Penghapusan hanya menghapusnya dari Studio dan menghentikan sinkronisasi ulang otomatis, tanpa keluar dari aplikasi tersebut. Anda dapat mengimpornya kembali kapan saja melalui “Tambah akun”.",
     "accountsAddTabOAuth": "Masuk Google (OAuth)",
-    "accountsAddTabTokenImport": "Impor Token / JSON",
+    "accountsAddTabTokenImport": "Impor RT",
     "accountsAddReopenBrowser": "Buka lagi di browser",
     "accountsAddOpenBrowser": "Buka di browser",
     "accountsAddCopyAuthUrl": "Salin tautan otorisasi",
@@ -1151,10 +1151,10 @@
     "accountsAddFallbackManualHint": "Jika callback otomatis gagal, tempel URL lengkap dari bilah alamat browser di bawah ini:",
     "accountsAddFallbackManualPlaceholder": "http://localhost:.../auth/callback?code=... atau kode otorisasi",
     "accountsAddSubmit": "Kirim",
-    "accountsAddTokenBatchDesc": "Mendukung kredensial OAuth Antigravity berformat JSON dari Studio, CPA / CLIProxyAPI dan Sub2API, atau satu Refresh Token per baris. Anda dapat memilih beberapa file sekaligus.",
-    "accountsAddImportJsonFile": "Impor file JSON",
+    "accountsAddTokenBatchDesc": "Mendukung satu RT per baris, atau JSON Studio / CPA / Sub2API",
+    "accountsAddImportJsonFile": "Impor dari File",
     "accountsAddPasteClipboard": "Tempel dari papan klip",
-    "accountsAddTokenPlaceholder": "Tempel token 1//0g... (beberapa baris atau array/objek JSON)",
+    "accountsAddTokenPlaceholder": "1//0g...\nTempel satu refresh token per baris, atau tempel JSON ekspor",
     "accountsAddUnrecognizedTokens": "Refresh Token atau data JSON yang valid tidak ditemukan",
     "accountsImportUnsupportedJson": "Format JSON kredensial ini tidak didukung",
     "accountsImportInvalidJson": "JSON tidak valid. Periksa formatnya lalu impor kembali.",
@@ -4212,7 +4212,13 @@
     "accountsBatchTagsAddMode": "Tambah tag",
     "accountsBatchTagsRemoveMode": "Hapus tag",
     "accountsBatchResultToast": "{success} akun diperbarui ({failed} dilewati/gagal)",
-    "accountsBatchDisableConfirm": "Nonaktifkan {count} akun terpilih? Akun nonaktif tidak akan dijadwalkan atau diperbarui otomatis."
+    "accountsBatchDisableConfirm": "Nonaktifkan {count} akun terpilih? Akun nonaktif tidak akan dijadwalkan atau diperbarui otomatis.",
+    "accountsImportPasteTitle": "Tempel RT",
+    "accountsImportLiveCount": "{count} terdeteksi",
+    "accountsImportFileDropHint": "Seret .json / .txt ke sini, atau pilih beberapa file",
+    "accountsImportPickFiles": "Pilih File",
+    "accountsImportTokenOnlyHint": "RT mentah (email terdeteksi saat impor)",
+    "accountsImportPrivacyPasteHint": "Mode privasi aktif: tempel multibaris atau papan klip langsung ke pratinjau tersamar"
   },
   "plurals": {}
 }

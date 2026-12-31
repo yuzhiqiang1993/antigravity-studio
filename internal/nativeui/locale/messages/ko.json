@@ -1143,7 +1143,7 @@
     "accountsDeleteActiveHostConfirmBtn": "그래도 삭제",
     "accountsDeleteActiveHostWarning": "이 계정은 현재 $hosts에 로그인되어 있습니다. 삭제하면 Studio에서만 제거되고 자동으로 다시 동기화되지 않으며 호스트에서는 로그아웃되지 않습니다. 언제든지 계정 추가에서 다시 가져올 수 있습니다.",
     "accountsAddTabOAuth": "Google 로그인(OAuth)",
-    "accountsAddTabTokenImport": "Token / JSON 가져오기",
+    "accountsAddTabTokenImport": "RT 가져오기",
     "accountsAddReopenBrowser": "브라우저에서 다시 열기",
     "accountsAddOpenBrowser": "브라우저에서 인증 열기",
     "accountsAddCopyAuthUrl": "인증 링크 복사",
@@ -1151,10 +1151,10 @@
     "accountsAddFallbackManualHint": "자동 콜백이 실패하면 브라우저 주소 표시줄의 전체 URL을 아래에 붙여 넣으세요:",
     "accountsAddFallbackManualPlaceholder": "http://localhost:.../auth/callback?code=... 또는 인증 코드",
     "accountsAddSubmit": "제출",
-    "accountsAddTokenBatchDesc": "Studio, CPA / CLIProxyAPI, Sub2API의 Antigravity OAuth 인증 정보 JSON 또는 한 줄에 하나씩 입력한 Refresh Token을 가져옵니다. 여러 파일을 한 번에 선택할 수 있습니다.",
-    "accountsAddImportJsonFile": "JSON 파일 가져오기",
+    "accountsAddTokenBatchDesc": "줄당 1개 RT 또는 Studio / CPA / Sub2API JSON 지원",
+    "accountsAddImportJsonFile": "파일에서 가져오기",
     "accountsAddPasteClipboard": "클립보드에서 붙여넣기",
-    "accountsAddTokenPlaceholder": "1//0g... 붙여넣기(여러 줄 또는 JSON 배열/객체 지원)",
+    "accountsAddTokenPlaceholder": "1//0g...\n한 줄에 하나씩 RT를 붙여넣거나 내보낸 JSON을 붙여넣으세요",
     "accountsAddUnrecognizedTokens": "유효한 Refresh Token 또는 JSON 데이터를 인식하지 못했습니다",
     "accountsImportUnsupportedJson": "지원하지 않는 인증 정보 JSON 형식입니다",
     "accountsImportInvalidJson": "JSON 형식이 올바르지 않습니다. 확인 후 다시 가져오세요.",
@@ -4212,7 +4212,13 @@
     "accountsBatchTagsAddMode": "태그 추가",
     "accountsBatchTagsRemoveMode": "태그 제거",
     "accountsBatchResultToast": "{success}개 계정 완료 ({failed}개 건너뜀/실패)",
-    "accountsBatchDisableConfirm": "선택한 {count}개 계정을 비활성화할까요? 비활성화되면 스케줄링과 자동 새로고침에서 제외됩니다."
+    "accountsBatchDisableConfirm": "선택한 {count}개 계정을 비활성화할까요? 비활성화되면 스케줄링과 자동 새로고침에서 제외됩니다.",
+    "accountsImportPasteTitle": "RT 붙여넣기",
+    "accountsImportLiveCount": "{count}개 감지됨",
+    "accountsImportFileDropHint": ".json / .txt 파일을 끌어놓거나 여러 파일을 선택하세요",
+    "accountsImportPickFiles": "파일 선택",
+    "accountsImportTokenOnlyHint": "순수 RT (가져오기 시 이메일 자동 확인)",
+    "accountsImportPrivacyPasteHint": "개인정보 보호 모드: 여러 줄 또는 클립보드 붙여넣기 시 마스킹 미리보기로 바로 이동합니다"
   },
   "plurals": {}
 }

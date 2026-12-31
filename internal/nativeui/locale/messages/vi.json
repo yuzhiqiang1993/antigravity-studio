@@ -1143,7 +1143,7 @@
     "accountsDeleteActiveHostConfirmBtn": "Vẫn xóa",
     "accountsDeleteActiveHostWarning": "Tài khoản này đang đăng nhập trên $hosts. Xóa chỉ gỡ tài khoản khỏi Studio và ngăn tự đồng bộ trở lại, không đăng xuất khỏi ứng dụng đó. Bạn có thể nhập lại bất cứ lúc nào qua “Thêm tài khoản”.",
     "accountsAddTabOAuth": "Đăng nhập Google (OAuth)",
-    "accountsAddTabTokenImport": "Nhập Token / JSON",
+    "accountsAddTabTokenImport": "Nhập RT",
     "accountsAddReopenBrowser": "Mở lại trong trình duyệt",
     "accountsAddOpenBrowser": "Mở trong trình duyệt",
     "accountsAddCopyAuthUrl": "Sao chép liên kết cấp quyền",
@@ -1151,10 +1151,10 @@
     "accountsAddFallbackManualHint": "Nếu không tự động nhận được kết quả, hãy dán toàn bộ URL trên thanh địa chỉ trình duyệt vào đây:",
     "accountsAddFallbackManualPlaceholder": "http://localhost:.../auth/callback?code=... hoặc mã cấp quyền",
     "accountsAddSubmit": "Gửi",
-    "accountsAddTokenBatchDesc": "Hỗ trợ thông tin xác thực OAuth Antigravity dạng JSON từ Studio, CPA / CLIProxyAPI và Sub2API, hoặc mỗi dòng một Refresh Token. Có thể chọn nhiều tệp cùng lúc.",
-    "accountsAddImportJsonFile": "Nhập tệp JSON",
+    "accountsAddTokenBatchDesc": "Hỗ trợ mỗi dòng một RT, hoặc JSON từ Studio / CPA / Sub2API",
+    "accountsAddImportJsonFile": "Nhập từ tệp",
     "accountsAddPasteClipboard": "Dán từ bộ nhớ tạm",
-    "accountsAddTokenPlaceholder": "Dán token 1//0g... (nhiều dòng hoặc mảng/đối tượng JSON)",
+    "accountsAddTokenPlaceholder": "1//0g...\nDán mỗi dòng một refresh token, hoặc dán JSON đã xuất",
     "accountsAddUnrecognizedTokens": "Không nhận diện được Refresh Token hoặc dữ liệu JSON hợp lệ",
     "accountsImportUnsupportedJson": "Không hỗ trợ định dạng JSON thông tin xác thực này",
     "accountsImportInvalidJson": "JSON không hợp lệ. Hãy kiểm tra định dạng rồi nhập lại.",
@@ -4212,7 +4212,13 @@
     "accountsBatchTagsAddMode": "Thêm thẻ",
     "accountsBatchTagsRemoveMode": "Gỡ thẻ",
     "accountsBatchResultToast": "Đã cập nhật {success} tài khoản ({failed} bỏ qua/lỗi)",
-    "accountsBatchDisableConfirm": "Tắt {count} tài khoản đã chọn? Tài khoản bị tắt sẽ ngừng điều phối và tự làm mới."
+    "accountsBatchDisableConfirm": "Tắt {count} tài khoản đã chọn? Tài khoản bị tắt sẽ ngừng điều phối và tự làm mới.",
+    "accountsImportPasteTitle": "Dán RT",
+    "accountsImportLiveCount": "Đã nhận {count} mục",
+    "accountsImportFileDropHint": "Kéo thả .json / .txt vào đây, hoặc chọn nhiều tệp",
+    "accountsImportPickFiles": "Chọn tệp",
+    "accountsImportTokenOnlyHint": "RT thuần (tự lấy email khi nhập)",
+    "accountsImportPrivacyPasteHint": "Đang bật chế độ riêng tư: dán nhiều dòng hoặc từ bộ nhớ tạm sẽ mở thẳng xem trước đã ẩn"
   },
   "plurals": {}
 }

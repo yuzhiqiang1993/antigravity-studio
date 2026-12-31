@@ -1143,7 +1143,7 @@
     "accountsDeleteActiveHostConfirmBtn": "削除する",
     "accountsDeleteActiveHostWarning": "このアカウントは現在 $hosts にログインしています。削除すると Studio からのみ削除され、自動で再同期されなくなります。ホストからはログアウトしません。「アカウントを追加」からいつでも再インポートできます。",
     "accountsAddTabOAuth": "Google ログイン（OAuth）",
-    "accountsAddTabTokenImport": "Token / JSON インポート",
+    "accountsAddTabTokenImport": "RT インポート",
     "accountsAddReopenBrowser": "ブラウザで再度開く",
     "accountsAddOpenBrowser": "ブラウザで認証を開く",
     "accountsAddCopyAuthUrl": "認証リンクをコピー",
@@ -1151,10 +1151,10 @@
     "accountsAddFallbackManualHint": "自動コールバックに失敗した場合は、ブラウザのアドレスバーの URL 全体を以下に貼り付けてください：",
     "accountsAddFallbackManualPlaceholder": "http://localhost:.../auth/callback?code=... または認証コード",
     "accountsAddSubmit": "送信",
-    "accountsAddTokenBatchDesc": "Studio、CPA / CLIProxyAPI、Sub2API の Antigravity OAuth 認証情報 JSON、または 1 行に 1 件の Refresh Token をインポートできます。複数ファイルの一括選択にも対応しています。",
-    "accountsAddImportJsonFile": "JSON ファイルをインポート",
+    "accountsAddTokenBatchDesc": "1 行 1 件の RT、または Studio / CPA / Sub2API の JSON に対応",
+    "accountsAddImportJsonFile": "ファイルからインポート",
     "accountsAddPasteClipboard": "クリップボードから貼り付け",
-    "accountsAddTokenPlaceholder": "1//0g... を貼り付け（複数行・JSON 配列やオブジェクトに対応）",
+    "accountsAddTokenPlaceholder": "1//0g...\n1 行に 1 つの RT、または書き出した JSON を貼り付け",
     "accountsAddUnrecognizedTokens": "有効な Refresh Token または JSON データを認識できませんでした",
     "accountsImportUnsupportedJson": "この認証情報 JSON 形式には対応していません",
     "accountsImportInvalidJson": "JSON 形式が無効です。確認してから再度インポートしてください。",
@@ -4212,7 +4212,13 @@
     "accountsBatchTagsAddMode": "タグを追加",
     "accountsBatchTagsRemoveMode": "タグを削除",
     "accountsBatchResultToast": "{success} 件を更新しました（スキップ/失敗 {failed} 件）",
-    "accountsBatchDisableConfirm": "選択中の {count} 件を無効化しますか？無効化するとスケジューリングと自動更新から除外されます。"
+    "accountsBatchDisableConfirm": "選択中の {count} 件を無効化しますか？無効化するとスケジューリングと自動更新から除外されます。",
+    "accountsImportPasteTitle": "RT を貼り付け",
+    "accountsImportLiveCount": "{count} 件検出",
+    "accountsImportFileDropHint": ".json / .txt をドロップ、または複数ファイルを選択",
+    "accountsImportPickFiles": "ファイルを選択",
+    "accountsImportTokenOnlyHint": "RT のみ（インポート時にメールを自動取得）",
+    "accountsImportPrivacyPasteHint": "プライバシーモード有効：複数行またはクリップボード貼り付けはマスク済みプレビューへ進みます"
   },
   "plurals": {}
 }

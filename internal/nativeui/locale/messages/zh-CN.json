@@ -1143,7 +1143,7 @@
     "accountsDeleteActiveHostConfirmBtn": "仍要删除",
     "accountsDeleteActiveHostWarning": "该账号当前正在 $hosts 中登录。删除后仅将其从 Studio 移除且不再自动同步回来，不会退出宿主端登录；如需重新管理，可随时通过「添加账号」重新导入。",
     "accountsAddTabOAuth": "Google 浏览器登录 (OAuth)",
-    "accountsAddTabTokenImport": "Token / JSON 导入",
+    "accountsAddTabTokenImport": "导入 RT",
     "accountsAddReopenBrowser": "重新在浏览器打开",
     "accountsAddOpenBrowser": "在浏览器中打开授权",
     "accountsAddCopyAuthUrl": "复制授权链接",
@@ -1151,10 +1151,10 @@
     "accountsAddFallbackManualHint": "如果自动回调失败，把浏览器地址栏的完整网址贴到下面：",
     "accountsAddFallbackManualPlaceholder": "http://localhost:.../auth/callback?code=... 或授权码",
     "accountsAddSubmit": "提交",
-    "accountsAddTokenBatchDesc": "支持 Studio、CPA / CLIProxyAPI、Sub2API 的 Antigravity OAuth 凭据 JSON，以及每行一个 Refresh Token。可一次选择多个凭据文件。",
-    "accountsAddImportJsonFile": "导入 JSON 文件",
+    "accountsAddTokenBatchDesc": "支持每行一条 RT，或 Studio / CPA / Sub2API 凭据 JSON",
+    "accountsAddImportJsonFile": "从文件导入",
     "accountsAddPasteClipboard": "从剪贴板粘贴",
-    "accountsAddTokenPlaceholder": "粘贴 1//0g... 字符串（支持多行批量粘贴或 JSON 数组/对象）",
+    "accountsAddTokenPlaceholder": "1//0g...\n每行粘贴一条 RT，或直接粘贴导出的 JSON",
     "accountsAddUnrecognizedTokens": "未能识别出有效的 Refresh Token 或 JSON 数据",
     "accountsImportUnsupportedJson": "不支持这种凭据 JSON 格式",
     "accountsImportInvalidJson": "JSON 格式无效，请检查后重新导入。",
@@ -4212,7 +4212,13 @@
     "accountsBatchTagsAddMode": "追加标签",
     "accountsBatchTagsRemoveMode": "移除标签",
     "accountsBatchResultToast": "已完成 {success} 个账号（跳过/失败 {failed} 个）",
-    "accountsBatchDisableConfirm": "确认禁用所选的 {count} 个账号？禁用后不再参与调度与自动刷新。"
+    "accountsBatchDisableConfirm": "确认禁用所选的 {count} 个账号？禁用后不再参与调度与自动刷新。",
+    "accountsImportPasteTitle": "粘贴 RT",
+    "accountsImportLiveCount": "已识别 {count} 条",
+    "accountsImportFileDropHint": "拖入 .json / .txt，或直接多选文件导入",
+    "accountsImportPickFiles": "选择文件",
+    "accountsImportTokenOnlyHint": "纯 RT（导入后自动识别邮箱）",
+    "accountsImportPrivacyPasteHint": "隐私模式已开启：粘贴多行或点剪贴板按钮将直接进入脱敏预览"
   },
   "plurals": {}
 }

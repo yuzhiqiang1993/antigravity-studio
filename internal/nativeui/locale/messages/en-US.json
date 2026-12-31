@@ -1143,7 +1143,7 @@
     "accountsDeleteActiveHostConfirmBtn": "Delete Anyway",
     "accountsDeleteActiveHostWarning": "This account is currently signed in on $hosts. Deleting only removes it from Studio and prevents automatic re-sync without signing out of the host. You can re-add it anytime via Add Account.",
     "accountsAddTabOAuth": "Google Sign In (OAuth)",
-    "accountsAddTabTokenImport": "Token / JSON Import",
+    "accountsAddTabTokenImport": "Import RT",
     "accountsAddReopenBrowser": "Reopen in Browser",
     "accountsAddOpenBrowser": "Open in Browser",
     "accountsAddCopyAuthUrl": "Copy Auth Link",
@@ -1151,10 +1151,10 @@
     "accountsAddFallbackManualHint": "If auto-callback is blocked, paste the full URL from browser below:",
     "accountsAddFallbackManualPlaceholder": "http://localhost:.../auth/callback?code=... or Auth Code",
     "accountsAddSubmit": "Submit",
-    "accountsAddTokenBatchDesc": "Accepts Antigravity OAuth credential JSON from Studio, CPA / CLIProxyAPI and Sub2API, or one refresh token per line. Multiple credential files can be selected at once.",
-    "accountsAddImportJsonFile": "Import JSON File",
+    "accountsAddTokenBatchDesc": "Supports one RT per line, or Studio / CPA / Sub2API JSON",
+    "accountsAddImportJsonFile": "Import from Files",
     "accountsAddPasteClipboard": "Paste from Clipboard",
-    "accountsAddTokenPlaceholder": "Paste 1//0g... tokens (Supports multi-line batch or JSON)",
+    "accountsAddTokenPlaceholder": "1//0g...\nPaste one refresh token per line, or paste exported JSON",
     "accountsAddUnrecognizedTokens": "Unable to recognize valid Refresh Token or JSON data",
     "accountsImportUnsupportedJson": "Unsupported credential JSON format.",
     "accountsImportInvalidJson": "Invalid JSON. Check the format and try again.",
@@ -4212,7 +4212,13 @@
     "accountsBatchTagsAddMode": "Add tags",
     "accountsBatchTagsRemoveMode": "Remove tags",
     "accountsBatchResultToast": "Updated {success} account(s) ({failed} skipped/failed)",
-    "accountsBatchDisableConfirm": "Disable {count} selected account(s)? Disabled accounts will stop scheduling and auto-refresh."
+    "accountsBatchDisableConfirm": "Disable {count} selected account(s)? Disabled accounts will stop scheduling and auto-refresh.",
+    "accountsImportPasteTitle": "Paste RT",
+    "accountsImportLiveCount": "{count} detected",
+    "accountsImportFileDropHint": "Drop .json / .txt here, or pick multiple files",
+    "accountsImportPickFiles": "Choose Files",
+    "accountsImportTokenOnlyHint": "Raw RT (email resolved on import)",
+    "accountsImportPrivacyPasteHint": "Privacy mode on: multi-line or clipboard paste goes straight to masked preview"
   },
   "plurals": {
     "activityImageOutputCount": {

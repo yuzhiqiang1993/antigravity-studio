@@ -1143,7 +1143,7 @@
     "accountsDeleteActiveHostConfirmBtn": "Всё равно удалить",
     "accountsDeleteActiveHostWarning": "Этот аккаунт сейчас используется для входа в $hosts. Удаление уберёт его только из Studio и отключит повторную автоматическую синхронизацию, не завершая сеанс в приложении. Аккаунт можно в любой момент вернуть через «Добавить аккаунт».",
     "accountsAddTabOAuth": "Войти через Google (OAuth)",
-    "accountsAddTabTokenImport": "Импорт токенов / JSON",
+    "accountsAddTabTokenImport": "Импорт RT",
     "accountsAddReopenBrowser": "Снова открыть в браузере",
     "accountsAddOpenBrowser": "Открыть в браузере",
     "accountsAddCopyAuthUrl": "Копировать ссылку",
@@ -1151,10 +1151,10 @@
     "accountsAddFallbackManualHint": "Если автоматический возврат не сработал, вставьте ниже полный URL из адресной строки браузера:",
     "accountsAddFallbackManualPlaceholder": "http://localhost:.../auth/callback?code=... или код авторизации",
     "accountsAddSubmit": "Отправить",
-    "accountsAddTokenBatchDesc": "Поддерживаются JSON с учётными данными OAuth Antigravity из Studio, CPA / CLIProxyAPI и Sub2API, а также Refresh Token — по одному в строке. Можно выбрать сразу несколько файлов.",
-    "accountsAddImportJsonFile": "Импортировать JSON",
+    "accountsAddTokenBatchDesc": "По одному RT на строку или JSON из Studio / CPA / Sub2API",
+    "accountsAddImportJsonFile": "Импорт из файлов",
     "accountsAddPasteClipboard": "Вставить из буфера",
-    "accountsAddTokenPlaceholder": "Вставьте токены 1//0g... (несколько строк или массив/объект JSON)",
+    "accountsAddTokenPlaceholder": "1//0g...\nВставьте по одному refresh token в строку или экспортированный JSON",
     "accountsAddUnrecognizedTokens": "Не удалось распознать действительный Refresh Token или данные JSON",
     "accountsImportUnsupportedJson": "Этот формат JSON с учётными данными не поддерживается",
     "accountsImportInvalidJson": "Некорректный JSON. Проверьте формат и повторите импорт.",
@@ -4212,7 +4212,13 @@
     "accountsBatchTagsAddMode": "Добавить теги",
     "accountsBatchTagsRemoveMode": "Удалить теги",
     "accountsBatchResultToast": "Обновлено аккаунтов: {success} (пропущено/ошибок: {failed})",
-    "accountsBatchDisableConfirm": "Отключить выбранные аккаунты ({count})? Они перестанут участвовать в пуле и автообновлении."
+    "accountsBatchDisableConfirm": "Отключить выбранные аккаунты ({count})? Они перестанут участвовать в пуле и автообновлении.",
+    "accountsImportPasteTitle": "Вставить RT",
+    "accountsImportLiveCount": "Найдено: {count}",
+    "accountsImportFileDropHint": "Перетащите .json / .txt сюда или выберите несколько файлов",
+    "accountsImportPickFiles": "Выбрать файлы",
+    "accountsImportTokenOnlyHint": "Только RT (email определится при импорте)",
+    "accountsImportPrivacyPasteHint": "Режим приватности: многострочная вставка или буфер обмена сразу открывают скрытый предпросмотр"
   },
   "plurals": {
     "accountsAddImported": {

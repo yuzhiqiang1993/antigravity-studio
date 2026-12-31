@@ -1143,7 +1143,7 @@
     "accountsDeleteActiveHostConfirmBtn": "仍要刪除",
     "accountsDeleteActiveHostWarning": "該帳號目前已登入 $hosts。刪除後只會從 Studio 移除，且不再自動同步回來，用戶端仍會保持登入；如需重新管理，可隨時透過「新增帳號」重新匯入。",
     "accountsAddTabOAuth": "Google 瀏覽器登入 (OAuth)",
-    "accountsAddTabTokenImport": "Token / JSON 匯入",
+    "accountsAddTabTokenImport": "匯入 RT",
     "accountsAddReopenBrowser": "重新在瀏覽器開啟",
     "accountsAddOpenBrowser": "在瀏覽器中開啟授權",
     "accountsAddCopyAuthUrl": "複製授權連結",
@@ -1151,10 +1151,10 @@
     "accountsAddFallbackManualHint": "如果自動回呼失敗，把瀏覽器位址列的完整網址貼到下面：",
     "accountsAddFallbackManualPlaceholder": "http://localhost:.../auth/callback?code=... 或授權碼",
     "accountsAddSubmit": "提交",
-    "accountsAddTokenBatchDesc": "支援 Studio、CPA / CLIProxyAPI、Sub2API 的 Antigravity OAuth 憑證 JSON，以及每行一個 Refresh Token。可一次選擇多個憑證檔案。",
-    "accountsAddImportJsonFile": "匯入 JSON 檔案",
+    "accountsAddTokenBatchDesc": "支援每行一條 RT，或 Studio / CPA / Sub2API 憑證 JSON",
+    "accountsAddImportJsonFile": "從檔案匯入",
     "accountsAddPasteClipboard": "從剪貼簿貼上",
-    "accountsAddTokenPlaceholder": "貼上 1//0g... 字串（支援多行批次貼上或 JSON 陣列/物件）",
+    "accountsAddTokenPlaceholder": "1//0g...\n每行貼上一條 RT，或直接貼上匯出的 JSON",
     "accountsAddUnrecognizedTokens": "未能識別出有效的 Refresh Token 或 JSON 資料",
     "accountsImportUnsupportedJson": "不支援這種憑證 JSON 格式",
     "accountsImportInvalidJson": "JSON 格式無效，請檢查後重新匯入。",
@@ -4212,7 +4212,13 @@
     "accountsBatchTagsAddMode": "新增標籤",
     "accountsBatchTagsRemoveMode": "移除標籤",
     "accountsBatchResultToast": "已完成 {success} 個帳號（略過/失敗 {failed} 個）",
-    "accountsBatchDisableConfirm": "確認停用所選的 {count} 個帳號？停用後將不再參與排程與自動重新整理。"
+    "accountsBatchDisableConfirm": "確認停用所選的 {count} 個帳號？停用後將不再參與排程與自動重新整理。",
+    "accountsImportPasteTitle": "貼上 RT",
+    "accountsImportLiveCount": "已識別 {count} 條",
+    "accountsImportFileDropHint": "拖入 .json / .txt，或直接多選檔案匯入",
+    "accountsImportPickFiles": "選擇檔案",
+    "accountsImportTokenOnlyHint": "純 RT（匯入後自動識別信箱）",
+    "accountsImportPrivacyPasteHint": "隱私模式已開啟：貼上多行或點擊剪貼簿按鈕將直接進入脫敏預覽"
   },
   "plurals": {}
 }

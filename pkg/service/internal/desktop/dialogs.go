@@ -43,6 +43,31 @@ func (s *Service) PickCustomPricingFile(title string) (string, error) {
 	return s.pick(title, "选择自定义费率 JSON 文件", []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}})
 }
 
+// PickAccountImportFiles 弹出原生多选文件框，挑选一个或多个包含 Refresh Token 的 JSON / TXT 凭据文件。
+func (s *Service) PickAccountImportFiles(title string) ([]string, error) {
+	win := s.Window()
+	if strings.TrimSpace(title) == "" {
+		title = "选择凭据文件 (.json / .txt)"
+	}
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Parent:    win,
+		Title:     title,
+		Directory: false,
+		Multiple:  true,
+		Filters:   []mygo.FileFilter{{Name: "JSON / TXT", Extensions: []string{"json", "txt"}}},
+	})
+	if err != nil || len(paths) == 0 {
+		return nil, err
+	}
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out, nil
+}
+
 func (s *Service) PickWorkspaceImportFile(title string) (string, error) {
 	return s.pick(title, "选择 .code-workspace 工作区文件", []mygo.FileFilter{{Name: "VS Code Workspace", Extensions: []string{"code-workspace"}}})
 }

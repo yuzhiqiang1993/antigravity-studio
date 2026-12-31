@@ -90,6 +90,11 @@ func (s *StudioService) ApplyAccountProxyFix(req model.ApplyAccountProxyFixReque
 	return s.accounts().ApplyAccountProxyFix(req)
 }
 
+// PickAccountImportFiles 弹出原生多选文件选择器挑选一个或多个 RT / JSON 凭据文件。
+func (s *StudioService) PickAccountImportFiles(title string) ([]string, error) {
+	return s.desktop().PickAccountImportFiles(title)
+}
+
 // SaveAccount 新增或更新账号
 func (s *StudioService) SaveAccount(acc model.AccountInfo) error {
 	return s.accounts().SaveAccount(acc)

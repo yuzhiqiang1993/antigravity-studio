@@ -287,6 +287,39 @@ func TestImportPastePrivacy(t *testing.T) {
 	})
 }
 
+func TestImportRTMultilineLiveCount(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tt, v := isolatedView(t, false, "zh-CN")
+		v.Svc = &service.StudioService{}
+		v.authorize(nil, true)
+		tt.Frame()
+		if !tt.HasText(v.T("accountsAddTabTokenImport")) || !tt.HasText(v.T("accountsImportPasteTitle")) {
+			t.Fatal("缺少导入 RT 标题或粘贴区")
+		}
+		tt.SetClipboard("1//0gfirst-sample-token-0001\n1//0gsecond-sample-token-0002")
+		if err := tt.Click(v.T("accountsAddPasteClipboard")); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if !tt.HasText(v.T("accountsImportLiveCount", "count", "2")) {
+			t.Fatalf("未实时识别 2 条 RT: %v", tt.Texts())
+		}
+		if err := tt.Click(v.T("accountsAddSubmit") + " (2)"); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		tt.Frame()
+		if !tt.HasText(v.T("accountsAddRecognized", "count", "2")) || !tt.HasText(v.T("accountsImportTokenOnlyHint")) {
+			t.Fatalf("未进入确认预览列表或缺少纯 RT 提示: %v", tt.Texts())
+		}
+		if u := tt.Untracked(); len(u) != 0 {
+			t.Fatalf("未绑定的响应式读取 %v", u)
+		}
+		tt.Key(0, ui.KeyEscape)
+		tt.Advance(time.Second)
+	})
+}
+
 func TestDisabledBucketAndResetOrdering(t *testing.T) {
 	q := &model.AccountQuotaSnapshot{Groups: []model.QuotaGroup{{Family: gemini, Buckets: []model.ModelQuotaInfo{
 		{ID: "inactive", Window: "weekly", Disabled: true, RemainingFraction: 0},

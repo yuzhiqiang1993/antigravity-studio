@@ -22,7 +22,7 @@ func (v *page) authorize(account *entry, importing bool) {
 		title:    v.T(title),
 		subtitle: sub,
 		icon:     icon,
-		width:    540,
+		width:    560,
 	}, func(d *sheet) {
 		if account != nil {
 			ui.Column().Style(kit.DialogSoftCardStyle).Children(func() {
