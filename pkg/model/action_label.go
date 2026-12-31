@@ -233,11 +233,14 @@ func ResolveSessionActionLabelForLang(sess *ActiveSessionNodeState, lang string)
 		}
 		return "background_task", FormatBackgroundTaskLabelForLang(count, lang), strings.TrimSpace(sess.ActionTarget)
 	}
+	if actionKind == "wait_confirm" {
+		return "wait_confirm", actionLabels.Tools["ask_question"].Text(lang), strings.TrimSpace(sess.ActionTarget)
+	}
 	if actionKind == "local_tool" && rawLabel != "" {
 		wait := actionLabels.Tools["ask_question"]
 		for _, label := range wait {
 			if rawLabel == label {
-				return "tool_call", wait.Text(lang), strings.TrimSpace(sess.ActionTarget)
+				return "wait_confirm", wait.Text(lang), strings.TrimSpace(sess.ActionTarget)
 			}
 		}
 	}

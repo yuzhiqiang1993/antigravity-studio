@@ -244,7 +244,8 @@
       }
       var hasImg = typeof navBtn.querySelector === "function" && Boolean(navBtn.querySelector("img"));
       var text = typeof navBtn.textContent === "string" ? navBtn.textContent.trim() : "";
-      var hidden = !hasImg && text === "Account";
+      var hasEmail = text.indexOf("@") >= 0;
+      var hidden = !hasImg && !hasEmail && /^(?:account|账号|帳號|アカウント|계정|cuenta|conta|akun|tài khoản|аккаунт)$/i.test(text);
       state.cachedAccountNavPrivacy = hidden;
       return hidden;
     } catch (_) {

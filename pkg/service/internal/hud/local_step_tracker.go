@@ -80,7 +80,7 @@ func ResolveLocalStepActionForLang(step *session.SessionDBLiveStep, lang string)
 	}
 	if step.Status == 4 {
 		tn := model.FirstNonEmptyTrimmed(step.ToolName, "ask_question")
-		return "local_tool", tn, model.ResolveToolActionLabelForLang("ask_question", lang), step.Target
+		return "wait_confirm", tn, model.ResolveToolActionLabelForLang("ask_question", lang), step.Target
 	}
 	if step.StepType == 23 {
 		kind, label, _ := model.ResolveActionLabelForLang("", "compression_task", "", "", lang)

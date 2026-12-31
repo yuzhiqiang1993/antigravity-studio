@@ -16,7 +16,7 @@ function onPredictionConversationSwitch(nextConv){resetPrediction(false);var con
 function dismissPredictionByUser(){clearPredictionCooldownTimer();if(state.lastConversationId){prediction.pendingByConv.delete(state.lastConversationId);}
 cancelPredictionInflight();clearPredictionCache();}
 function notePredictionSend(){var now=Date.now();prediction.lastSendAt=now;clearPredictionCooldownTimer();cancelPredictionInflight();clearPredictionCache();var conv=sanitizeConvId(detectConversationId(state.observedFooter)||state.lastConversationId||"");if(!conv){prediction.pendingNewChatAt=now;}else{prediction.pendingByConv.delete(conv);}}
-function isPredictionSendButton(btn){if(!btn||btn.disabled)return false;if(btn.type==="submit")return true;var hint=[btn.getAttribute("data-testid"),btn.getAttribute("aria-label"),btn.getAttribute("title")].join(" ");return /(?:send|submit|发送|傳送)/i.test(hint);}
+function isPredictionSendButton(btn){if(!btn||btn.disabled)return false;if(btn.type==="submit")return true;var hint=[btn.getAttribute("data-testid"),btn.getAttribute("aria-label"),btn.getAttribute("title")].join(" ");return /(?:send|submit|发送|傳送|送信|전송|enviar|kirim|gửi|отправить)/i.test(hint);}
 function isWithinPredictionSendCooldown(){if(!(prediction.lastSendAt>0))return false;var elapsed=Date.now()- prediction.lastSendAt;return elapsed>=0&&elapsed<PREDICTION_SEND_COOLDOWN_MS;}
 function hasQueuedComposerMessages(card){return isWithinPredictionSendCooldown()||hasHostQueuedMessages(card);}
 function resolvePredictionStatus(perfData){var status=pick(perfData,"status");if(status)return status;return hasSnapshotFields(perfData)?"ok":"";}

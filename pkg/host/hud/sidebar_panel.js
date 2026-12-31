@@ -73,10 +73,10 @@
       var tid = String(btn.getAttribute("data-testid") || "").toLowerCase();
       var aria = String(btn.getAttribute("aria-label") || "").trim().toLowerCase();
       var text = String(btn.textContent || "").trim().toLowerCase();
-      var cleanText = text.replace(/^[^a-z\u4e00-\u9fff]+/, "").trim();
+      var cleanText = text.replace(/^[^a-z\u00c0-\u024f\u0400-\u04ff\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]+/, "").trim();
       var isSettings = tid.indexOf("setting") >= 0
-        || aria === "settings" || aria === "设置"
-        || cleanText === "settings" || cleanText === "设置";
+        || aria === "settings" || aria === "设置" || aria === "設定" || aria === "설정" || aria === "configuración" || aria === "configurações" || aria === "pengaturan" || aria === "cài đặt" || aria === "настройки"
+        || cleanText === "settings" || cleanText === "设置" || cleanText === "設定" || cleanText === "설정" || cleanText === "configuración" || cleanText === "configurações" || cleanText === "pengaturan" || cleanText === "cài đặt" || cleanText === "настройки";
       if (!isSettings) continue;
       if (sRect && sRect.height > 0 && typeof btn.getBoundingClientRect === "function") {
         var bRect = btn.getBoundingClientRect();

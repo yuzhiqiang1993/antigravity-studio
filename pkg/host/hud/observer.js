@@ -398,7 +398,7 @@
     if (state.unmounted) {
       return;
     }
-    // 热路径防抖检查：先单次分类外部 DOM 变更，过滤 HUD 自身刷新，彻底杜绝自激发布局读取
+    // 热路径防抖检查：先单次分类外部 DOM 变更（不读输入框布局），过滤 HUD 自身刷新，彻底杜绝自激发布局读取
     var hudConnected = Boolean(state.hudEl && state.hudEl.isConnected && (!state.topEl || state.topEl.isConnected) && state.observedFooter && state.observedFooter.isConnected);
     var hrefChanged = window.location.href !== state.lastHref;
     var ext = classifyExternalMutations(mutations, null);
@@ -427,8 +427,10 @@
           }
         }, 50);
       }
-      if (state.lastConversationId && !isActivelyStreamingGateway() && classifyExternalMutations(mutations, input).nonInput) {
-        scheduleLivePulse();
+      if (state.lastConversationId && !isActivelyStreamingGateway()) {
+        if (!input || classifyExternalMutations(mutations, input).nonInput) {
+          scheduleLivePulse();
+        }
       }
       return;
     }

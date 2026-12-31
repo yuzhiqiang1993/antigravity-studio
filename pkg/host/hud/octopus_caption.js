@@ -10,7 +10,7 @@
   function isSubagentTool(item) {
     if (!item) return false;
     var kind = String(pick(item, "action_kind", "actionKind") || "").trim().toLowerCase();
-    return kind === "tool_call" || kind === "local_tool" || kind === "background_task";
+    return kind === "tool_call" || kind === "local_tool" || kind === "wait_confirm" || kind === "background_task";
   }
 
   function octopusActiveSubagents(metrics) {

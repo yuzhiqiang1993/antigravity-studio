@@ -156,7 +156,7 @@
     if (!btn || btn.disabled) return false;
     if (btn.type === "submit") return true;
     var hint = [btn.getAttribute("data-testid"), btn.getAttribute("aria-label"), btn.getAttribute("title")].join(" ");
-    return /(?:send|submit|发送|傳送)/i.test(hint);
+    return /(?:send|submit|发送|傳送|送信|전송|enviar|kirim|gửi|отправить)/i.test(hint);
   }
 
   function isWithinPredictionSendCooldown() {

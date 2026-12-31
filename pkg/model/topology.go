@@ -110,16 +110,16 @@ func TrayTitleSessionCount(rows []ActiveSessionNodeState) int {
 	count := 0
 	for i := range rows {
 		row := &rows[i]
-		if !row.IsRetiring && row.ActionKind != "local_tool" && !strings.HasPrefix(row.RequestID, "local_step_") {
+		if !row.IsRetiring && row.ActionKind != "local_tool" && row.ActionKind != "wait_confirm" && !strings.HasPrefix(row.RequestID, "local_step_") {
 			count++
 		}
 	}
 	return count
 }
 
-// IsLocalExecutionActionKind 标记本地工具与后台任务。此类活动显示在拓扑中，不代表官方请求仍在途。
+// IsLocalExecutionActionKind 标记本地工具、等待确认与后台任务。此类活动显示在拓扑中，不代表官方请求仍在途。
 func IsLocalExecutionActionKind(kind string) bool {
-	return kind == "local_tool" || kind == "background_task"
+	return kind == "local_tool" || kind == "wait_confirm" || kind == "background_task"
 }
 
 // IsComposerAuxiliaryAction 区分单独计费的辅助请求与主会话的在途状态。

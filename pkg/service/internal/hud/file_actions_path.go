@@ -114,10 +114,9 @@ func allDigits(s string) bool {
 	return len(s) > 0
 }
 
-func isBlockedOpenTarget(target string, info os.FileInfo) bool {
-	ext := strings.ToLower(filepath.Ext(target))
-	switch ext {
-	case ".app", ".action", ".workflow", ".command", ".tool",
+func isBlockedOpenExt(ext string) bool {
+	switch strings.ToLower(ext) {
+	case ".app", ".action", ".workflow", ".command", ".tool", ".terminal", ".webloc", ".inetloc", ".url",
 		".sh", ".zsh", ".bash", ".csh", ".fish", ".ksh",
 		".scpt", ".applescript", ".scptd", ".osa",
 		".pkg", ".mpkg", ".dmg", ".iso", ".prefpane", ".plugin",
@@ -127,8 +126,53 @@ func isBlockedOpenTarget(target string, info os.FileInfo) bool {
 		".jar", ".jnlp", ".run", ".appimage", ".desktop", ".deb", ".rpm":
 		return true
 	}
-	if runtime.GOOS != "windows" && info != nil && !info.IsDir() && ext == "" && info.Mode().Perm()&0o111 != 0 {
+	return false
+}
+
+func isBlockedOpenTarget(target string, info os.FileInfo) bool {
+	if isBlockedOpenExt(filepath.Ext(target)) {
 		return true
+	}
+	resolved, err := filepath.EvalSymlinks(target)
+	if err == nil && resolved != "" && resolved != target {
+		if isBlockedOpenExt(filepath.Ext(resolved)) {
+			return true
+		}
+		if resolvedInfo, statErr := os.Stat(resolved); statErr == nil {
+			info = resolvedInfo
+			target = resolved
+		}
+	}
+	if runtime.GOOS != "windows" && info != nil && !info.IsDir() && filepath.Ext(target) == "" && info.Mode().Perm()&0o111 != 0 {
+		return true
+	}
+	return false
+}
+
+func isSensitiveCopyContentTarget(target string) bool {
+	check := func(p string) bool {
+		clean := filepath.ToSlash(filepath.Clean(p))
+		lower := strings.ToLower(clean)
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			homeSlash := strings.ToLower(filepath.ToSlash(filepath.Clean(home)))
+			for _, sub := range []string{"/.ssh/", "/.aws/", "/.gnupg/", "/.kube/"} {
+				if strings.HasPrefix(lower, homeSlash+sub) || lower == strings.TrimSuffix(homeSlash+sub, "/") {
+					return true
+				}
+			}
+		}
+		base := strings.ToLower(filepath.Base(clean))
+		switch base {
+		case "control.json", "accounts.v1.json", "sync-secrets.enc", "password-book.v1.enc":
+			return true
+		}
+		return false
+	}
+	if check(target) {
+		return true
+	}
+	if resolved, err := filepath.EvalSymlinks(target); err == nil && resolved != "" && resolved != target {
+		return check(resolved)
 	}
 	return false
 }

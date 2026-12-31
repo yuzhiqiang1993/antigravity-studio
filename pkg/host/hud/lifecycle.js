@@ -120,11 +120,7 @@
     removeAllByAttr(HUD_ATTR);
     removeAllByAttr(HUD_TOP_ATTR);
     removeAllByAttr("data-studio-hud-portal");
-    ingestWindowHudLocaleBundles();
-  if (typeof window !== "undefined") {
-    window.__studioRegisterHudLocale = registerHudLocaleBundle;
-  }
-  cleanupLegacyMarquee();
+    cleanupLegacyMarquee();
     removeStyles();
     state.metrics = null;
     state.i18nBindings = [];

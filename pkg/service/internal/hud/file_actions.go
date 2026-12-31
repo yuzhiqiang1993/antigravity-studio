@@ -168,7 +168,7 @@ func inspectLocalFile(ctx context.Context, resolved string, includeApps bool, la
 		base.SizeFormatted = msgFolder.Text(lang)
 	} else {
 		base.SizeFormatted = formatFileActionSize(info.Size())
-		base.IsText = isInspectableTextFile(resolved, info.Size())
+		base.IsText = !isSensitiveCopyContentTarget(resolved) && isInspectableTextFile(resolved, info.Size())
 	}
 	if blocked {
 		base.OpenBlocked = true
@@ -303,7 +303,7 @@ func runCopyFileAction(ctx context.Context, target, lang string) fileActionRunRe
 }
 
 func runCopyContentAction(ctx context.Context, target string, info os.FileInfo, lang string) fileActionRunResult {
-	if info.IsDir() || !isInspectableTextFile(target, info.Size()) {
+	if info.IsDir() || isSensitiveCopyContentTarget(target) || !isInspectableTextFile(target, info.Size()) {
 		return runCopyFileAction(ctx, target, lang)
 	}
 	data, exceeded, err := limitio.ReadFile(target, fileActionMaxTextCopyBytes)

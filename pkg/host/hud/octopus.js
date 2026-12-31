@@ -139,8 +139,10 @@
       pet.controls = new MutationObserver(function (changes) {
         if (pet !== state.octopus) return;
         if (changes.some(function (change) {
-          var node = change.target;
-          return !state.hudEl.contains(node) && !pet.top.contains(node) && !node.closest('[contenteditable="true"], textarea');
+          var node = change && change.target;
+          if (!node || (state.hudEl && state.hudEl.contains(node)) || (pet.top && pet.top.contains(node))) return false;
+          var elem = node.nodeType === 1 ? node : node.parentElement;
+          return !elem || typeof elem.closest !== "function" || !elem.closest('[contenteditable="true"], textarea');
         })) checkHostRunning(state.observedFooter, state.lastConversationId);
       });
       pet.controls.observe(card, {
@@ -406,7 +408,7 @@
     if (status === "streaming") {
       var kind = pick(perf, "action_kind", "actionKind");
       var label = String(pick(perf, "action_label", "actionLabel") || "").trim();
-      if (label === "等待确认" || label === "Wait Confirm") return "wait";
+      if (kind === "wait_confirm" || label === "等待确认" || label === "Wait Confirm" || label === "等待確認" || label === "確認待ち" || label === "확인 대기") return "wait";
       if (kind === "thinking") return "think";
       if (kind === "tool_call" || kind === "local_tool" || kind === "background_task") return "tool";
       if (kind === "responding" || (!kind && pick(perf, "output_tokens", "outputTokens") > 0)) return "reply";
