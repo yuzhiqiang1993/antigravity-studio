@@ -4192,7 +4192,27 @@
     "accountsProxyCandidateRecommended": "推奨",
     "accountsProxySyncBrowserLabel": "管理ブラウザ（{name}）のプロキシとタイムゾーンも同期する",
     "accountsProxyFixedWithBrowser": "プロキシを更新し、管理ブラウザ「{name}」と同期しました",
-    "accountsAnomalySwitchProxyAction": "プロキシを切替"
+    "accountsAnomalySwitchProxyAction": "プロキシを切替",
+    "accountsPoolForecastTitle": "プール残り相当計算量",
+    "accountsPoolForecastBurnRate": "直近 {rate}/h",
+    "accountsPoolForecastEtaLabel": "持続目安",
+    "accountsPoolForecastCoverage": "対象 {covered}/{total} アカウント",
+    "accountsBatchModeBtn": "一括操作",
+    "accountsBatchModeExit": "完了",
+    "accountsBatchSelectedCount": "{count} 件選択中",
+    "accountsBatchSelectAll": "表示中を全選択",
+    "accountsBatchClearSelection": "解除",
+    "accountsBatchRefreshAction": "残量を更新",
+    "accountsBatchTagsAction": "タグ変更",
+    "accountsBatchPoolAddAction": "プールに追加",
+    "accountsBatchPoolRemoveAction": "プールから除外",
+    "accountsBatchEnableAction": "有効化",
+    "accountsBatchDisableAction": "無効化",
+    "accountsBatchTagsDialogTitle": "タグを一括編集",
+    "accountsBatchTagsAddMode": "タグを追加",
+    "accountsBatchTagsRemoveMode": "タグを削除",
+    "accountsBatchResultToast": "{success} 件を更新しました（スキップ/失敗 {failed} 件）",
+    "accountsBatchDisableConfirm": "選択中の {count} 件を無効化しますか？無効化するとスケジューリングと自動更新から除外されます。"
   },
   "plurals": {}
 }

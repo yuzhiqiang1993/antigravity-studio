@@ -4192,7 +4192,27 @@
     "accountsProxyCandidateRecommended": "추천",
     "accountsProxySyncBrowserLabel": "관리 브라우저({name})의 프록시 및 시간대도 함께 동기화",
     "accountsProxyFixedWithBrowser": "프록시를 업데이트하고 관리 브라우저({name})를 동기화했습니다",
-    "accountsAnomalySwitchProxyAction": "프록시 전환"
+    "accountsAnomalySwitchProxyAction": "프록시 전환",
+    "accountsPoolForecastTitle": "풀 잔여 환산 연산량",
+    "accountsPoolForecastBurnRate": "최근 {rate}/h",
+    "accountsPoolForecastEtaLabel": "예상 유지 시간",
+    "accountsPoolForecastCoverage": "풀 계정 {covered}/{total} 반영",
+    "accountsBatchModeBtn": "일괄 관리",
+    "accountsBatchModeExit": "완료",
+    "accountsBatchSelectedCount": "{count}개 선택됨",
+    "accountsBatchSelectAll": "현재 목록 전체 선택",
+    "accountsBatchClearSelection": "선택 해제",
+    "accountsBatchRefreshAction": "할당량 새로고침",
+    "accountsBatchTagsAction": "태그 편집",
+    "accountsBatchPoolAddAction": "풀에 추가",
+    "accountsBatchPoolRemoveAction": "풀에서 제외",
+    "accountsBatchEnableAction": "활성화",
+    "accountsBatchDisableAction": "비활성화",
+    "accountsBatchTagsDialogTitle": "태그 일괄 편집",
+    "accountsBatchTagsAddMode": "태그 추가",
+    "accountsBatchTagsRemoveMode": "태그 제거",
+    "accountsBatchResultToast": "{success}개 계정 완료 ({failed}개 건너뜀/실패)",
+    "accountsBatchDisableConfirm": "선택한 {count}개 계정을 비활성화할까요? 비활성화되면 스케줄링과 자동 새로고침에서 제외됩니다."
   },
   "plurals": {}
 }

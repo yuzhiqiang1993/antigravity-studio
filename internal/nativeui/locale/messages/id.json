@@ -4192,7 +4192,27 @@
     "accountsProxyCandidateRecommended": "Disarankan",
     "accountsProxySyncBrowserLabel": "Sinkronkan juga proxy & zona waktu browser terkelola ({name})",
     "accountsProxyFixedWithBrowser": "Proxy diperbarui dan disinkronkan ke browser ({name})",
-    "accountsAnomalySwitchProxyAction": "Ganti proxy"
+    "accountsAnomalySwitchProxyAction": "Ganti proxy",
+    "accountsPoolForecastTitle": "Sisa komputasi setara pool",
+    "accountsPoolForecastBurnRate": "Laju {rate}/jam",
+    "accountsPoolForecastEtaLabel": "Estimasi bertahan",
+    "accountsPoolForecastCoverage": "{covered}/{total} akun pool tercakup",
+    "accountsBatchModeBtn": "Massal",
+    "accountsBatchModeExit": "Selesai",
+    "accountsBatchSelectedCount": "{count} dipilih",
+    "accountsBatchSelectAll": "Pilih yang tampil",
+    "accountsBatchClearSelection": "Bersihkan",
+    "accountsBatchRefreshAction": "Segarkan",
+    "accountsBatchTagsAction": "Tag",
+    "accountsBatchPoolAddAction": "Masuk pool",
+    "accountsBatchPoolRemoveAction": "Keluarkan dari pool",
+    "accountsBatchEnableAction": "Aktifkan",
+    "accountsBatchDisableAction": "Nonaktifkan",
+    "accountsBatchTagsDialogTitle": "Ubah tag massal",
+    "accountsBatchTagsAddMode": "Tambah tag",
+    "accountsBatchTagsRemoveMode": "Hapus tag",
+    "accountsBatchResultToast": "{success} akun diperbarui ({failed} dilewati/gagal)",
+    "accountsBatchDisableConfirm": "Nonaktifkan {count} akun terpilih? Akun nonaktif tidak akan dijadwalkan atau diperbarui otomatis."
   },
   "plurals": {}
 }

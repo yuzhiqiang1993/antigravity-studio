@@ -89,6 +89,7 @@ func (s *QuotaValueService) BuildReport(ctx context.Context, forceRefresh bool) 
 		return nil, err
 	}
 	s.populateWeeklyQuotaRatios(ctx, families, ledger, windows.pending, accIndex, nowMS)
+	s.populatePoolForecasts(families, accounts, accIndex, ledger, nowMS)
 	if err := windows.save(s.Ledger); err != nil {
 		return nil, err
 	}

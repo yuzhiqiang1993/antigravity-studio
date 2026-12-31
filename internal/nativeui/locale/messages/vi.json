@@ -4192,7 +4192,27 @@
     "accountsProxyCandidateRecommended": "Đề xuất",
     "accountsProxySyncBrowserLabel": "Đồng bộ luôn proxy và múi giờ của trình duyệt ({name})",
     "accountsProxyFixedWithBrowser": "Đã cập nhật proxy và đồng bộ trình duyệt ({name})",
-    "accountsAnomalySwitchProxyAction": "Đổi proxy"
+    "accountsAnomalySwitchProxyAction": "Đổi proxy",
+    "accountsPoolForecastTitle": "Năng lực quy đổi còn lại của pool",
+    "accountsPoolForecastBurnRate": "Tốc độ {rate}/giờ",
+    "accountsPoolForecastEtaLabel": "Dự kiến duy trì",
+    "accountsPoolForecastCoverage": "Phủ {covered}/{total} tài khoản pool",
+    "accountsBatchModeBtn": "Hàng loạt",
+    "accountsBatchModeExit": "Xong",
+    "accountsBatchSelectedCount": "Đã chọn {count}",
+    "accountsBatchSelectAll": "Chọn đang hiện",
+    "accountsBatchClearSelection": "Bỏ chọn",
+    "accountsBatchRefreshAction": "Làm mới",
+    "accountsBatchTagsAction": "Thẻ",
+    "accountsBatchPoolAddAction": "Thêm vào pool",
+    "accountsBatchPoolRemoveAction": "Gỡ khỏi pool",
+    "accountsBatchEnableAction": "Bật",
+    "accountsBatchDisableAction": "Tắt",
+    "accountsBatchTagsDialogTitle": "Sửa thẻ hàng loạt",
+    "accountsBatchTagsAddMode": "Thêm thẻ",
+    "accountsBatchTagsRemoveMode": "Gỡ thẻ",
+    "accountsBatchResultToast": "Đã cập nhật {success} tài khoản ({failed} bỏ qua/lỗi)",
+    "accountsBatchDisableConfirm": "Tắt {count} tài khoản đã chọn? Tài khoản bị tắt sẽ ngừng điều phối và tự làm mới."
   },
   "plurals": {}
 }

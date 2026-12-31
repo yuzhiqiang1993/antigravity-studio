@@ -4192,7 +4192,27 @@
     "accountsProxyCandidateRecommended": "Recomendado",
     "accountsProxySyncBrowserLabel": "Sincronizar também proxy e fuso horário do navegador ({name})",
     "accountsProxyFixedWithBrowser": "Proxy atualizado e sincronizado com o navegador ({name})",
-    "accountsAnomalySwitchProxyAction": "Trocar proxy"
+    "accountsAnomalySwitchProxyAction": "Trocar proxy",
+    "accountsPoolForecastTitle": "Capacidade restante do pool",
+    "accountsPoolForecastBurnRate": "Ritmo {rate}/h",
+    "accountsPoolForecastEtaLabel": "Duração est.",
+    "accountsPoolForecastCoverage": "{covered}/{total} contas do pool",
+    "accountsBatchModeBtn": "Em lote",
+    "accountsBatchModeExit": "Concluir",
+    "accountsBatchSelectedCount": "{count} selecionada(s)",
+    "accountsBatchSelectAll": "Selecionar visíveis",
+    "accountsBatchClearSelection": "Limpar",
+    "accountsBatchRefreshAction": "Atualizar",
+    "accountsBatchTagsAction": "Tags",
+    "accountsBatchPoolAddAction": "Adicionar ao pool",
+    "accountsBatchPoolRemoveAction": "Remover do pool",
+    "accountsBatchEnableAction": "Ativar",
+    "accountsBatchDisableAction": "Desativar",
+    "accountsBatchTagsDialogTitle": "Editar tags em lote",
+    "accountsBatchTagsAddMode": "Adicionar tags",
+    "accountsBatchTagsRemoveMode": "Remover tags",
+    "accountsBatchResultToast": "{success} conta(s) atualizada(s) ({failed} ignoradas/falhas)",
+    "accountsBatchDisableConfirm": "Desativar as {count} conta(s) selecionadas? Elas deixarão de participar do pool e da atualização automática."
   },
   "plurals": {
     "accountsAddImported": {

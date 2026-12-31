@@ -164,6 +164,7 @@ func modelNames(q *model.AccountQuotaSnapshot, family string) ([]string, int) {
 
 func (v *page) identity(e *entry, pref preferences) {
 	ui.Row().Style(line, s.Height(24), s.Gap(6)).Children(func() {
+		v.batchCardCheck(e)
 		if e.IsPinned {
 			kit.Icon("pin", 12).Style(s.TextColor(s.Palette.Accent)).Tooltip(v.T("accountsUnpinAccount"))
 		}

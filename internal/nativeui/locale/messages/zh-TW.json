@@ -4192,7 +4192,27 @@
     "accountsProxyCandidateRecommended": "推薦",
     "accountsProxySyncBrowserLabel": "同時同步託管瀏覽器（{name}）的代理與時區",
     "accountsProxyFixedWithBrowser": "代理已更新，並已同步託管瀏覽器「{name}」",
-    "accountsAnomalySwitchProxyAction": "切換代理"
+    "accountsAnomalySwitchProxyAction": "切換代理",
+    "accountsPoolForecastTitle": "池內剩餘等效算力",
+    "accountsPoolForecastBurnRate": "近期速率 {rate}/h",
+    "accountsPoolForecastEtaLabel": "依目前速率可撐",
+    "accountsPoolForecastCoverage": "涵蓋 {covered}/{total} 個池帳號",
+    "accountsBatchModeBtn": "批次管理",
+    "accountsBatchModeExit": "結束批次",
+    "accountsBatchSelectedCount": "已選 {count} 項",
+    "accountsBatchSelectAll": "全選目前",
+    "accountsBatchClearSelection": "清空",
+    "accountsBatchRefreshAction": "重新整理額度",
+    "accountsBatchTagsAction": "改標籤",
+    "accountsBatchPoolAddAction": "加入池",
+    "accountsBatchPoolRemoveAction": "移出池",
+    "accountsBatchEnableAction": "啟用",
+    "accountsBatchDisableAction": "停用",
+    "accountsBatchTagsDialogTitle": "批次修改標籤",
+    "accountsBatchTagsAddMode": "新增標籤",
+    "accountsBatchTagsRemoveMode": "移除標籤",
+    "accountsBatchResultToast": "已完成 {success} 個帳號（略過/失敗 {failed} 個）",
+    "accountsBatchDisableConfirm": "確認停用所選的 {count} 個帳號？停用後將不再參與排程與自動重新整理。"
   },
   "plurals": {}
 }

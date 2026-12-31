@@ -142,7 +142,8 @@ func (v *page) card(e *entry, pref preferences) {
 		return -1
 	})
 	frame := ui.Column().Group().Label(v.Mask(e.Profile.Email)).Style(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.FontSize(13), s.Padding(14, 16), s.Gap(8), s.Radius(16),
-		s.When(pref.compact, s.Padding(10, 12), s.Gap(6), s.Radius(12), s.MinHeight(112)), cardFrame(e, serving))
+		s.When(pref.compact, s.Padding(10, 12), s.Gap(6), s.Radius(12), s.MinHeight(112)), cardFrame(e, serving),
+		s.When(func() bool { return v.isBatchSelected(e.ID) }, s.BorderColor(s.Palette.Accent.Alpha(.72))))
 	v.cardMenu(ui.ContextMenuBase(frame, ui.NewSignal(false)), e)
 	decorate(frame, serving, e, pref.compact)
 	frame.Children(func() {

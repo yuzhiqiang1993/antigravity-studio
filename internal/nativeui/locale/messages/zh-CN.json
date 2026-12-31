@@ -4192,7 +4192,27 @@
     "accountsProxyCandidateRecommended": "推荐",
     "accountsProxySyncBrowserLabel": "同时同步托管浏览器（{name}）的代理与时区",
     "accountsProxyFixedWithBrowser": "代理已更新，并已同步托管浏览器「{name}」",
-    "accountsAnomalySwitchProxyAction": "切换代理"
+    "accountsAnomalySwitchProxyAction": "切换代理",
+    "accountsPoolForecastTitle": "池内剩余等效算力",
+    "accountsPoolForecastBurnRate": "近期速率 {rate}/h",
+    "accountsPoolForecastEtaLabel": "按当前速率可撑",
+    "accountsPoolForecastCoverage": "覆盖 {covered}/{total} 个池账号",
+    "accountsBatchModeBtn": "批量管理",
+    "accountsBatchModeExit": "退出批量",
+    "accountsBatchSelectedCount": "已选 {count} 项",
+    "accountsBatchSelectAll": "全选当前",
+    "accountsBatchClearSelection": "清空",
+    "accountsBatchRefreshAction": "刷新额度",
+    "accountsBatchTagsAction": "改标签",
+    "accountsBatchPoolAddAction": "加入池",
+    "accountsBatchPoolRemoveAction": "移出池",
+    "accountsBatchEnableAction": "启用",
+    "accountsBatchDisableAction": "禁用",
+    "accountsBatchTagsDialogTitle": "批量修改标签",
+    "accountsBatchTagsAddMode": "追加标签",
+    "accountsBatchTagsRemoveMode": "移除标签",
+    "accountsBatchResultToast": "已完成 {success} 个账号（跳过/失败 {failed} 个）",
+    "accountsBatchDisableConfirm": "确认禁用所选的 {count} 个账号？禁用后不再参与调度与自动刷新。"
   },
   "plurals": {}
 }

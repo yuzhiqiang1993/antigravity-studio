@@ -226,6 +226,20 @@ func (v *page) poolButton(state ui.Reader[poolState]) {
 					ui.Text(text).Style(s.Font("monospace"), s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(color))
 				})
 			}
+			if !v.Private {
+				if fc := v.poolForecastFor(tab); fc != nil {
+					var usd *float64
+					if fc.RemainingWeeklyUSD != nil {
+						usd = fc.RemainingWeeklyUSD
+					} else if fc.RemainingFiveHourUSD != nil {
+						usd = fc.RemainingFiveHourUSD
+					}
+					if usd != nil && *usd > 0 {
+						ui.Text("·").Style(s.Opacity(.35))
+						ui.Text("≈"+formatPoolUSD(*usd)).Style(s.Font("monospace"), s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(kit.TitleColor))
+					}
+				}
+			}
 			if enabled() && family.Available < family.Members {
 				if family.Available == 0 {
 					dot(6, bad)

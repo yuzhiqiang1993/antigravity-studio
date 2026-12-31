@@ -247,10 +247,23 @@ type QuotaValueCommunityMeta struct {
 	PendingUploads  int   `json:"pending_uploads"`
 }
 
-// QuotaValueFamilyReport 单个官方额度池（claude | gemini）的 4 档套餐估值。
+// QuotaValueFamilyReport 单个官方额度池（claude | gemini）的 4 档套餐估值与池内算力预测。
 type QuotaValueFamilyReport struct {
-	Family string                   `json:"family"`
-	Tiers  []QuotaTierValueEstimate `json:"tiers"`
+	Family       string                   `json:"family"`
+	Tiers        []QuotaTierValueEstimate `json:"tiers"`
+	PoolForecast *QuotaPoolForecast       `json:"pool_forecast,omitempty"`
+}
+
+// QuotaPoolForecast 描述当前模型族在账号池内的剩余等效算力（USD）及按近期真实速率推算的燃尽 ETA。
+// 缺少足够估值基准或近期消耗样本时对应字段省略，不编造估算值。
+type QuotaPoolForecast struct {
+	RemainingFiveHourUSD *float64 `json:"remaining_five_hour_usd,omitempty"`
+	RemainingWeeklyUSD   *float64 `json:"remaining_weekly_usd,omitempty"`
+	BurnRateUSDPerHour   *float64 `json:"burn_rate_usd_per_hour,omitempty"`
+	FiveHourETASeconds   *int64   `json:"five_hour_eta_seconds,omitempty"`
+	WeeklyETASeconds     *int64   `json:"weekly_eta_seconds,omitempty"`
+	CoveredAccounts      int      `json:"covered_accounts"`
+	TotalPoolAccounts    int      `json:"total_pool_accounts"`
 }
 
 // QuotaTierValueEstimate 单个套餐档位在当前模型族下的 5h/周估值与账号明细。

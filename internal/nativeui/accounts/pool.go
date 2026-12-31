@@ -106,6 +106,7 @@ func (v *page) poolSummary(trigger ui.Element, open *ui.Signal[bool]) {
 					}
 					v.poolWindow(i, w, threshold)
 				}
+				v.poolForecastCard(index)
 				v.poolMembers(members, index, open)
 			})
 		})
@@ -289,4 +290,66 @@ func (v *page) poolMembers(members []*entry, tab int, open *ui.Signal[bool]) {
 			}
 		})
 	}).RowHeight(32).Style(s.MaxHeight(196), s.Width(s.Fill), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.55))).Scrollbars(false)
+}
+
+func (v *page) poolForecastFor(tab int) *model.QuotaPoolForecast {
+	report := v.estimates.Get()
+	if report == nil {
+		return nil
+	}
+	want := []string{gemini, claude}[tab]
+	for i := range report.Families {
+		if report.Families[i].Family == want {
+			return report.Families[i].PoolForecast
+		}
+	}
+	return nil
+}
+
+func (v *page) poolForecastCard(tab int) {
+	if v.Private {
+		return
+	}
+	fc := v.poolForecastFor(tab)
+	if fc == nil || (fc.RemainingFiveHourUSD == nil && fc.RemainingWeeklyUSD == nil) {
+		return
+	}
+	ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Gap(5), s.Radius(8),
+		s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.55) }), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.45))).Children(func() {
+		ui.Row().Style(line, s.FontSize(11)).Children(func() {
+			ui.Text(v.T("accountsPoolForecastTitle")).Style(stretch, s.FontWeight(s.Semibold))
+			if fc.BurnRateUSDPerHour != nil {
+				ui.Text(v.T("accountsPoolForecastBurnRate", "rate", formatPoolUSD(*fc.BurnRateUSDPerHour))).Style(s.Font("monospace"), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
+			}
+		})
+		ui.Row().Style(line, s.Gap(10), s.FontSize(11.5)).Children(func() {
+			if fc.RemainingFiveHourUSD != nil {
+				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+					ui.Text(v.T("accountsPoolQuotaFiveHourLabel")).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
+					ui.Text("≈"+formatPoolUSD(*fc.RemainingFiveHourUSD)).Style(s.Font("monospace"), s.FontWeight(s.Bold), s.TextColor(kit.TitleColor))
+				})
+			}
+			if fc.RemainingWeeklyUSD != nil {
+				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+					ui.Text(v.T("accountsPoolQuotaWeeklyLabel")).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted))
+					ui.Text("≈"+formatPoolUSD(*fc.RemainingWeeklyUSD)).Style(s.Font("monospace"), s.FontWeight(s.Bold), s.TextColor(kit.TitleColor))
+				})
+			}
+			kit.Spacer()
+			if fc.TotalPoolAccounts > 0 && fc.CoveredAccounts < fc.TotalPoolAccounts {
+				ui.Text(v.T("accountsPoolForecastCoverage", "covered", strconv.Itoa(fc.CoveredAccounts), "total", strconv.Itoa(fc.TotalPoolAccounts))).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
+			}
+		})
+		if fc.FiveHourETASeconds != nil || fc.WeeklyETASeconds != nil {
+			ui.Row().Style(line, s.Gap(8), s.FontSize(10.5), s.TextColor(s.Palette.TextMuted)).Children(func() {
+				ui.Text(v.T("accountsPoolForecastEtaLabel")).Style(s.SingleLine(true))
+				if fc.FiveHourETASeconds != nil {
+					ui.Text(v.T("accountsPoolQuotaFiveHourLabel")+" "+formatPoolETA(*fc.FiveHourETASeconds)).Style(s.Font("monospace"), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+				}
+				if fc.WeeklyETASeconds != nil {
+					ui.Text(v.T("accountsPoolQuotaWeeklyLabel")+" "+formatPoolETA(*fc.WeeklyETASeconds)).Style(s.Font("monospace"), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+				}
+			})
+		}
+	})
 }

@@ -51,6 +51,8 @@ type page struct {
 	dialog                *ui.Signal[*sheet]
 	jobs                  *ui.Signal[*jobStatus]
 	vaultHost             *vault.PreviewHost
+	batch                 *ui.Signal[bool]
+	selected              *ui.Signal[map[string]bool]
 }
 
 type activityKey struct{ account, family string }
@@ -166,6 +168,7 @@ func newPage(p *kit.Page) *page {
 		tag: ui.NewSignal(""), by: ui.NewSignal(priority), untagged: ui.NewSignal(false), desc: ui.NewSignal(true),
 		prefs: ui.NewSignal(cardPreferences(p.Prefs.CardViewConfig)), ordered: ui.NewSignalFunc([]*entry(nil), slices.Equal[[]*entry]),
 		dialog: ui.NewSignal[*sheet](nil), jobs: ui.NewSignal(&jobStatus{}), vaultHost: vault.NewPreviewHost(),
+		batch: ui.NewSignal(false), selected: ui.NewSignalFunc(map[string]bool{}, maps.Equal),
 	}
 	minute := ui.NewMemo(func() int64 { return v.clock.Get() / 60 })
 	v.visible = ui.NewMemoFunc(func() []*entry {
@@ -470,6 +473,7 @@ func tierCounts(d *snapshot, tab int) map[string]int {
 }
 
 func (v *page) notices() {
+	v.batchBar()
 	ui.Show(func() bool { return v.data.Get() != nil && v.data.Get().unimported != "" }, func() {
 		ui.Row().Style(noticeStyle).Children(func() {
 			spinningRefresh(14)

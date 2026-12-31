@@ -4192,7 +4192,27 @@
     "accountsProxyCandidateRecommended": "Рекомендуется",
     "accountsProxySyncBrowserLabel": "Также синхронизировать прокси и часовой пояс браузера ({name})",
     "accountsProxyFixedWithBrowser": "Прокси обновлён и синхронизирован с браузером ({name})",
-    "accountsAnomalySwitchProxyAction": "Сменить прокси"
+    "accountsAnomalySwitchProxyAction": "Сменить прокси",
+    "accountsPoolForecastTitle": "Остаток экв. ресурса пула",
+    "accountsPoolForecastBurnRate": "Расход {rate}/ч",
+    "accountsPoolForecastEtaLabel": "Хватит примерно на",
+    "accountsPoolForecastCoverage": "Учтено {covered}/{total} акк. пула",
+    "accountsBatchModeBtn": "Пакетно",
+    "accountsBatchModeExit": "Готово",
+    "accountsBatchSelectedCount": "Выбрано: {count}",
+    "accountsBatchSelectAll": "Выбрать видимые",
+    "accountsBatchClearSelection": "Сбросить",
+    "accountsBatchRefreshAction": "Обновить",
+    "accountsBatchTagsAction": "Теги",
+    "accountsBatchPoolAddAction": "В пул",
+    "accountsBatchPoolRemoveAction": "Из пула",
+    "accountsBatchEnableAction": "Включить",
+    "accountsBatchDisableAction": "Отключить",
+    "accountsBatchTagsDialogTitle": "Пакетное изменение тегов",
+    "accountsBatchTagsAddMode": "Добавить теги",
+    "accountsBatchTagsRemoveMode": "Удалить теги",
+    "accountsBatchResultToast": "Обновлено аккаунтов: {success} (пропущено/ошибок: {failed})",
+    "accountsBatchDisableConfirm": "Отключить выбранные аккаунты ({count})? Они перестанут участвовать в пуле и автообновлении."
   },
   "plurals": {
     "accountsAddImported": {

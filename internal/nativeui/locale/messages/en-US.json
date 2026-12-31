@@ -4192,7 +4192,27 @@
     "accountsProxyCandidateRecommended": "Recommended",
     "accountsProxySyncBrowserLabel": "Also sync managed browser ({name}) proxy & timezone",
     "accountsProxyFixedWithBrowser": "Proxy updated and synced managed browser ({name})",
-    "accountsAnomalySwitchProxyAction": "Switch proxy"
+    "accountsAnomalySwitchProxyAction": "Switch proxy",
+    "accountsPoolForecastTitle": "Pool remaining compute",
+    "accountsPoolForecastBurnRate": "Recent {rate}/h",
+    "accountsPoolForecastEtaLabel": "Est. runway",
+    "accountsPoolForecastCoverage": "{covered}/{total} pool accounts covered",
+    "accountsBatchModeBtn": "Batch",
+    "accountsBatchModeExit": "Done",
+    "accountsBatchSelectedCount": "{count} selected",
+    "accountsBatchSelectAll": "Select visible",
+    "accountsBatchClearSelection": "Clear",
+    "accountsBatchRefreshAction": "Refresh",
+    "accountsBatchTagsAction": "Tags",
+    "accountsBatchPoolAddAction": "Add to pool",
+    "accountsBatchPoolRemoveAction": "Remove from pool",
+    "accountsBatchEnableAction": "Enable",
+    "accountsBatchDisableAction": "Disable",
+    "accountsBatchTagsDialogTitle": "Batch edit tags",
+    "accountsBatchTagsAddMode": "Add tags",
+    "accountsBatchTagsRemoveMode": "Remove tags",
+    "accountsBatchResultToast": "Updated {success} account(s) ({failed} skipped/failed)",
+    "accountsBatchDisableConfirm": "Disable {count} selected account(s)? Disabled accounts will stop scheduling and auto-refresh."
   },
   "plurals": {
     "activityImageOutputCount": {

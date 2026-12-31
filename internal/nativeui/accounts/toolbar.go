@@ -418,6 +418,7 @@ func (v *page) tools(size ui.Reader[ui.Size], thresholds [4]float32) {
 			Tooltip(v.autoRefreshTip).Disabled(func() bool { return v.data.Get() == nil }).OnClick(v.refreshSettings)
 		toolDivider()
 		v.displayButton(func() bool { return room(thresholds[0]) })
+		v.batchButton()
 		v.PrivacyIcon()
 		ui.Show(func() bool { return v.data.Get() != nil && v.jobs.Get().screening && v.jobs.Get().running }, func() {
 			ui.ButtonBase().Style(toolStyle).Tooltip(func() string { return v.jobs.Get().summary(v.Page) }).Label(v.T("claudeScreeningTitle")).OnClick(func() { v.jobDialog(true) }).Children(func() { spinningRefresh(15) })
