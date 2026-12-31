@@ -70,7 +70,7 @@ jobs:
           go list -deps . > "$RUNNER_TEMP/studio-deps"
           grep -Fxq "$(go list -m)/internal/nativeui" "$RUNNER_TEMP/studio-deps"
           go test ./... -count=1 -timeout=240s
-          CGO_ENABLED=1 go test -race ./internal/control ./pkg/auth ./pkg/browser ./pkg/host/... ./pkg/network/... ./pkg/pool ./pkg/proxy/... ./pkg/quota ./pkg/service/... ./pkg/store/... ./pkg/syncvault -count=1 -timeout=240s
+          CGO_ENABLED=1 go test -race ./internal/control/... ./pkg/auth ./pkg/browser ./pkg/host/... ./pkg/network/... ./pkg/pool ./pkg/proxy/... ./pkg/quota ./pkg/service/... ./pkg/store/... ./pkg/syncvault -count=1 -timeout=240s
           go run ./test/e2e/rpcprobe
 
       - name: Verify native desktop without WebView

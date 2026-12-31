@@ -49,7 +49,7 @@
 | 改了什么 | 优先验证 |
 | --- | --- |
 | Go 业务逻辑 | 先跑受影响的包，例如 `go test ./pkg/pool -count=1 -timeout=180s`；跨包变更再跑 `go test ./... -count=1 -timeout=180s`（或 `task test`）与 `go vet ./...`。 |
-| 本机控制面 / 加密同步 | `go test ./internal/control ./pkg/syncvault ./pkg/service -count=1 -timeout=180s`。 |
+| 本机控制面 / 加密同步 | `go test ./internal/control/... ./pkg/syncvault ./pkg/service -count=1 -timeout=180s`。 |
 | 服务接口 / JSON 契约 | `go run ./test/e2e/rpcprobe` 及受影响的服务、原生界面和控制面测试。 |
 | 原生页面或托盘 | `task native:check`，或分别执行该任务中的文案、HUD、静态检查与 Go 测试。 |
 | HUD 源分片 | `bun run build:hud` 重新拼装，运行 `bun run check:hud` 和 `bun run test:hud`。 |
