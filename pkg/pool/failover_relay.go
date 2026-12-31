@@ -156,6 +156,13 @@ func poolMember(accountID string, dCtx model.AccountDecisionContext) bool {
 	return slices.Contains(dCtx.PoolAccountIDs, accountID)
 }
 
+func shouldPreserveRelayMapping(current string, dCtx model.AccountDecisionContext) bool {
+	if dCtx.PreserveRelayOnModelMismatch != nil {
+		return *dCtx.PreserveRelayOnModelMismatch
+	}
+	return poolMember(current, dCtx)
+}
+
 func (s *FailoverRelayAccountSelector) SelectAccount(
 	ctx context.Context,
 	accounts []model.AccountInfo,
@@ -211,8 +218,8 @@ func (s *FailoverRelayAccountSelector) SelectAccount(
 					}, nil
 				}
 			}
-			if poolMember(current, dCtx) {
-				// 账号仍存在，仅缺本模型权限：临时另选，映射保持不变。
+			if shouldPreserveRelayMapping(current, dCtx) {
+				// 账号仍健康，仅缺本模型权限：临时另选，映射保持不变。
 				if temp := firstByReset(accounts, quotas, family); temp != nil {
 					return &model.AccountSelectionDecision{
 						SelectedAccount: temp,
@@ -282,7 +289,7 @@ func (s *FailoverRelayAccountSelector) SelectNextAfterFailure(
 					}, nil
 				}
 			}
-			preserveMapping = preserveMapping || poolMember(current, dCtx)
+			preserveMapping = preserveMapping || shouldPreserveRelayMapping(current, dCtx)
 		}
 	}
 

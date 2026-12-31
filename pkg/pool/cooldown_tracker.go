@@ -211,8 +211,18 @@ func (ct *CooldownTracker) CleanRecovered(quotas map[string]model.AccountQuotaSn
 
 			delete(ct.exhaustedVersions, key)
 			delete(ct.cooldowns, key)
-			if breaker != nil && !strings.HasPrefix(family, "quota/") {
-				recovered = append(recovered, recoveredEntry{accountID: accountID, family: family})
+			if breaker != nil {
+				breakerFamily := family
+				if scope, ok := strings.CutPrefix(family, "quota/"); ok {
+					if scope == "gemini" || scope == "claude" {
+						breakerFamily = scope
+					} else {
+						breakerFamily = ""
+					}
+				}
+				if breakerFamily != "" {
+					recovered = append(recovered, recoveredEntry{accountID: accountID, family: breakerFamily})
+				}
 			}
 		}
 	}
@@ -273,6 +283,9 @@ func (ct *CooldownTracker) RemainingTransientCooldown(accountID, family string) 
 	famKey := cooldownKey(accountID, family)
 	if family != "" {
 		if _, ok := ct.exhaustedVersions[famKey]; ok {
+			return 0, false
+		}
+		if _, ok := ct.exhaustedVersions[cooldownKey(accountID, "quota/"+family)]; ok {
 			return 0, false
 		}
 		if _, ok := ct.exhaustedVersions[accountID+":default"]; ok {

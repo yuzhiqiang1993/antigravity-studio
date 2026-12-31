@@ -1431,3 +1431,48 @@ func TestSessionDerivedTasksFollowPrimaryAccountAcrossStrategies(t *testing.T) {
 		})
 	}
 }
+
+func TestFailoverRelayClearsStaleServingWhenBackupBecomesIneligible(t *testing.T) {
+	host := relayTestAccount("host", true)
+	backupB := relayTestAccount("backup-b", false)
+	backupC := relayTestAccount("backup-c", false)
+
+	quotas := map[string]model.AccountQuotaSnapshot{
+		host.ID:    relayTestQuota(host.ID, "gemini", .01, .01),
+		backupB.ID: relayTestQuota(backupB.ID, "gemini", .8, .8),
+		backupC.ID: relayTestQuota(backupC.ID, "gemini", .7, .7),
+	}
+	as := relayTestStore(t, []model.AccountInfo{host, backupB, backupC}, quotas)
+	p := NewAccountPool(as, WithStrategy(model.StrategyFailoverRelay))
+
+	first, err := p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{
+		ModelID: "gemini", HostAccountID: host.ID,
+	})
+	if err != nil || first == nil || first.SelectedAccount == nil || first.SelectedAccount.ID != backupB.ID {
+		t.Fatalf("first failover = %+v err=%v, want %s", first, err, backupB.ID)
+	}
+
+	// 代跑号 backupB 进入 429 冷却后，不应误判为“仅缺模型权限”而保留僵尸映射。
+	p.MarkCooldown(backupB.ID, 5*time.Minute, "gemini")
+	second, err := p.SelectAccountWithContext(context.Background(), model.AccountDecisionContext{
+		ModelID: "gemini", HostAccountID: host.ID,
+	})
+	if err != nil || second == nil || second.SelectedAccount == nil || second.SelectedAccount.ID != backupC.ID {
+		t.Fatalf("second failover = %+v err=%v, want %s", second, err, backupC.ID)
+	}
+	if second.ReasonCode == model.ReasonTempBackupModelPermission {
+		t.Fatalf("cooled-down backup was misclassified as model-permission mismatch")
+	}
+	failover := p.selectors.Get(model.StrategyFailoverRelay).(*FailoverRelayAccountSelector)
+	if serving := failover.GetServingAccount(host.ID, "gemini"); serving != backupC.ID {
+		t.Fatalf("serving mapping stayed stale: got %q, want %q", serving, backupC.ID)
+	}
+}
+
+func TestRemainingTransientCooldownRecognizesQuotaScopeVersionLock(t *testing.T) {
+	ct := NewCooldownTracker()
+	ct.Record429("acc-1", "quota/gemini", time.Hour, 100)
+	if wait, ok := ct.RemainingTransientCooldown("acc-1", "gemini"); ok || wait != 0 {
+		t.Fatalf("RemainingTransientCooldown = (%v, %v), want (0, false)", wait, ok)
+	}
+}

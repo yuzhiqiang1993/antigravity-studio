@@ -124,9 +124,40 @@ func (p *AccountPool) selectAccountWithContext(
 		}
 	}
 
+	dCtx.PreserveRelayOnModelMismatch = p.computePreserveRelayOnModelMismatchLocked(
+		allAccounts, quotas, dCtx, pipe, "",
+	)
 	decision = p.electAndReserve(ctx, pipe, quotas, dCtx, preserveSticky, nil)
 	p.recordSessionAccountLocked(dCtx, effectiveSessionID, family, decision, false)
 	return decision, nil
+}
+
+func (p *AccountPool) computePreserveRelayOnModelMismatchLocked(
+	allAccounts []model.AccountInfo,
+	quotas map[string]model.AccountQuotaSnapshot,
+	dCtx model.AccountDecisionContext,
+	pipe selectionPipelineResult,
+	failedAccountID string,
+) *bool {
+	if pipe.activeStrategy != model.StrategyFailoverRelay {
+		return nil
+	}
+	failover, ok := p.selectors.Get(model.StrategyFailoverRelay).(*FailoverRelayAccountSelector)
+	if !ok || failover == nil {
+		return nil
+	}
+	hostID := ResolveHostKey(pipe.host, dCtx)
+	if hostID == "" {
+		return nil
+	}
+	current := failover.GetServingAccount(hostID, pipe.family)
+	if current == "" || current == failedAccountID || findAccountByID(pipe.candidates, current) != nil {
+		return nil
+	}
+	preserve := p.isAccountStickyEligibleExceptModel(
+		current, allAccounts, quotas, dCtx, pipe.relayCfg, pipe.family, pipe.thresholds, strategyAllowsRelaxed(pipe.activeStrategy),
+	)
+	return &preserve
 }
 
 func (p *AccountPool) tryReuseStickyBindingLocked(
@@ -312,6 +343,9 @@ func (p *AccountPool) selectNextAfterFailure(
 		}
 	}
 
+	dCtx.PreserveRelayOnModelMismatch = p.computePreserveRelayOnModelMismatchLocked(
+		allAccounts, quotas, dCtx, pipe, failedAccountID,
+	)
 	decision := p.electAndReserve(ctx, pipe, quotas, dCtx, preserveSticky, &failedAccountID)
 	p.recordSessionAccountLocked(dCtx, effectiveSessionID, family, decision, true)
 	return decision, nil

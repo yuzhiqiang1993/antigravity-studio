@@ -149,6 +149,9 @@ type AccountDecisionContext struct {
 	// PreserveStickyOnModelMismatch 为 true 时表示原有粘性绑定账号仍健康，
 	// 仅因模型权限不适用于当前请求而临时另选，不得销毁或覆写原绑定。
 	PreserveStickyOnModelMismatch bool `json:"-"`
+	// PreserveRelayOnModelMismatch 非 nil 时明确指示 FAILOVER_RELAY 当前代跑账号是否
+	// 仅因模型权限不匹配落选（由 AccountPool 按真实资格计算）；nil 时退化兼容 PoolAccountIDs 检查。
+	PreserveRelayOnModelMismatch *bool `json:"-"`
 	// ModelScopedFailure 为 true 时表示本次失败重选仅由单模型能力/权限拒绝触发
 	// （如 403 模型拒绝、思考档位不支持），失败账号在同族其他模型上仍健康，
 	// 重选时不得清空该账号在全族其他正常会话或宿主代跑上的既有绑定。
