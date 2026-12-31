@@ -273,9 +273,7 @@ func (v *page) save(d *draft) {
 	if v.Busy(saveKey) || d != v.editor.Peek() || d.base.revision != live.revision || !sameConfig(d.base.config, live.config) || v.loadFailed.Peek() {
 		return
 	}
-	cfg := d.value()
-	status := selection(live.members, d.excluded.Peek())
-	cfg.Enabled = cfg.Enabled && status.blocked == ""
+	cfg := d.effectiveConfig(live.members)
 	revision, svc, family := d.base.revision, v.Svc, v.family.Peek()
 	failure := v.T("accountsRelayConfigSaveFailed", "error", v.T("commonUnknownError"))
 	messages := map[error]string{

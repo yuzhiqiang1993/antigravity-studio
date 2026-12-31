@@ -67,6 +67,12 @@ func (d *draft) value() model.AccountPoolRelayConfig {
 	return cfg
 }
 
+func (d *draft) effectiveConfig(rows []member) model.AccountPoolRelayConfig {
+	cfg := d.value()
+	cfg.Enabled = cfg.Enabled && selection(rows, d.excluded.Peek()).blocked == ""
+	return cfg
+}
+
 func (d *draft) include(rows []member, selected bool) {
 	next := maps.Clone(d.excluded.Peek())
 	for _, m := range rows {

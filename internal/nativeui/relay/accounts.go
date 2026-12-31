@@ -296,6 +296,7 @@ func (v *page) candidates(d *draft, state *ui.Memo[selectionState], pending func
 	})
 	v.tagChips()
 	ui.Row().Style(line, s.GapY(4), s.Wrap(true), subtle).Tooltip(v.T("accountsUnifiedPoolHint")).Children(func() {
+		v.previewButton(d)
 		ui.Text(v.T("relayDialogPreviewGroup"))
 		kit.DialogSelect(v.family, func() []string {
 			if claude.Get() || v.family.Get() == "claude" {
