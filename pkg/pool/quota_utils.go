@@ -2,6 +2,7 @@ package pool
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,6 +12,57 @@ import (
 // WeeklyWeightMultiplier
 // 综合紧迫度 = 5h 紧迫分 + 周紧迫分 * 1.5。
 const WeeklyWeightMultiplier = 1.5
+
+// DisplayQuotaWindows 为展示选择两个窗口。仅在过滤禁用分组桶时复制快照，
+// 仍按窗口回退到 Models。skipped 提醒账号页有被过滤的桶，不能据此认定达标。
+// 诊断和调度需要原始桶，继续使用 FamilyWeeklyQuota 和 FamilyFiveHourQuotas。
+func DisplayQuotaWindows(snap *model.AccountQuotaSnapshot, family string) (weekly, fiveHour *model.ModelQuotaInfo, skipped bool) {
+	if snap == nil {
+		return nil, nil, false
+	}
+	view := *snap
+	disabled := func(q model.ModelQuotaInfo) bool {
+		return q.Disabled && (q.Window == model.QuotaWindowFiveHour || q.Window == model.QuotaWindowWeekly)
+	}
+	family = strings.ToLower(family)
+	for i, group := range snap.Groups {
+		if !group.MatchesFamilyForUsage(family) || !slices.ContainsFunc(group.Buckets, disabled) {
+			continue
+		}
+		if !skipped {
+			view.Groups = slices.Clone(snap.Groups)
+			skipped = true
+		}
+		view.Groups[i].Buckets = slices.DeleteFunc(slices.Clone(group.Buckets), disabled)
+	}
+
+	valid := func(q *model.ModelQuotaInfo) bool {
+		left := q.DisplayRemaining()
+		return left >= 0 && left <= 1
+	}
+	weekly = FamilyWeeklyQuota(&view, family)
+	if weekly != nil && !valid(weekly) {
+		weekly, skipped = nil, true
+	}
+	visitFiveHourBuckets(&view, family, func(q *model.ModelQuotaInfo) {
+		if !valid(q) {
+			skipped = true
+			return
+		}
+		if fiveHour == nil || q.DisplayRemaining() < fiveHour.DisplayRemaining() {
+			fiveHour = q
+		} else if q.DisplayRemaining() == fiveHour.DisplayRemaining() {
+			at, prev := q.ResetUnix(), fiveHour.ResetUnix()
+			if at > 0 && (prev <= 0 || at < prev) {
+				fiveHour = q
+			}
+		}
+	})
+	if fiveHour != nil {
+		fiveHour = new(*fiveHour)
+	}
+	return weekly, fiveHour, skipped
+}
 
 // FamilyWeeklyQuota 提取指定模型族的周配额槽位。
 // 优先 Groups，其次 Models；多槽位取剩余最少者。

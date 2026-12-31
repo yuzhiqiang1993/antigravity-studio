@@ -168,6 +168,11 @@ func SanitizeControlModelLabel(raw string, providers ...model.Provider) string {
 	return controlplane.SanitizeControlModelLabel(raw, providers...)
 }
 
+// DisplayQuotaWindows 返回只读展示窗口，诊断仍使用包含禁用桶的 ControlQuotaWindows。
+func DisplayQuotaWindows(snap *model.AccountQuotaSnapshot, family string) (weekly, fiveHour *model.ModelQuotaInfo, skipped bool) {
+	return pool.DisplayQuotaWindows(snap, family)
+}
+
 // ControlQuotaWindows 复用调度侧窗口筛选，包括旧快照回退。
 func ControlQuotaWindows(snap *model.AccountQuotaSnapshot, family string) []model.ModelQuotaInfo {
 	windows := pool.FamilyFiveHourQuotas(snap, family)

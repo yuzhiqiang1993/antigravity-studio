@@ -277,53 +277,19 @@ func claudeScope(e *entry) bool {
 	return model.ResolveBaseAccountTier(e.AccountInfo, nil) != model.TierFree && !slices.ContainsFunc(e.Tags, func(t string) bool { return norm(t) == "jio" })
 }
 
-func earlier(a, b *model.ModelQuotaInfo) bool {
-	x, y := a.ResetUnix(), b.ResetUnix()
-	return x > 0 && (y <= 0 || x < y)
-}
-
-// 服务门面保留同族全部 5h 桶并选出最低周桶，也处理旧版 Models 快照。
 func familyWindows(q *model.AccountQuotaSnapshot, family string, thresholds model.QuotaThresholds) windows {
 	if q == nil {
 		return windows{}
 	}
-	// 展示排除禁用桶，不能让一个禁用的低余量周桶覆盖正常周桶。
-	view := *q
-	cloned := false
-	for i, g := range q.Groups {
-		if !g.MatchesFamilyForUsage(family) {
-			continue
-		}
-		disabled := func(m model.ModelQuotaInfo) bool {
-			return m.Disabled && (m.Window == model.QuotaWindowFiveHour || m.Window == model.QuotaWindowWeekly)
-		}
-		if slices.ContainsFunc(g.Buckets, disabled) {
-			if !cloned {
-				view.Groups = slices.Clone(q.Groups)
-				cloned = true
-			}
-			view.Groups[i].Buckets = slices.DeleteFunc(slices.Clone(g.Buckets), disabled)
-		}
+	week, five, skipped := service.DisplayQuotaWindows(q, family)
+	above := func(b *model.ModelQuotaInfo) bool {
+		return b == nil || b.DisplayRemaining() > float64(thresholds.ForWindow(b.Window))/100
 	}
-	buckets := service.ControlQuotaWindows(&view, family)
-	w := windows{eligible: !cloned && len(buckets) > 0 && !q.IsForbidden && !q.IsError}
-	for i := range buckets {
-		b := &buckets[i]
-		left := b.DisplayRemaining()
-		if b.Disabled || !(left > float64(thresholds.ForWindow(b.Window))/100 && left <= 1) {
-			w.eligible = false
-		}
-		if b.Disabled || math.IsNaN(left) || left < 0 || left > 1 {
-			continue
-		}
-		if b.Window == model.QuotaWindowWeekly {
-			w.week = b
-		} else if b.Window == model.QuotaWindowFiveHour && (w.five == nil || left < w.five.DisplayRemaining() || left == w.five.DisplayRemaining() && earlier(b, w.five)) {
-			w.five = b
-		}
+	return windows{
+		week: week, five: five,
+		eligible: !skipped && !q.IsForbidden && !q.IsError && (week != nil || five != nil) && above(week) && above(five),
+		depleted: week != nil && week.DisplayRemaining() == 0 || five != nil && five.DisplayRemaining() == 0,
 	}
-	w.depleted = w.week != nil && w.week.DisplayRemaining() == 0 || w.five != nil && w.five.DisplayRemaining() == 0
-	return w
 }
 
 func score(q *model.ModelQuotaInfo, now, base int64) float64 {
