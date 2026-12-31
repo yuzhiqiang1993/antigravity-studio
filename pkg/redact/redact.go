@@ -7,12 +7,16 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // DefaultMarker 是自由文本片段替换与默认整段掩蔽标记。
 const DefaultMarker = "[REDACTED]"
 
 var (
+	// 名称和 ID 可由用户填写，误粘的 URL、令牌、报文和长文本不进入控制面。
+	unsafeModelLabelRe = regexp.MustCompile(`(?i)://|[?&={}"\x00-\x1f]|:[^\s/]+@|\b(bearer\s|sk-|AIza|ya29\.|1//|api[_-]?key\b|access_token\b|refresh_token\b)`)
+
 	// fragmentPattern 匹配可定位并替换的敏感凭据片段（鉴权头、已知前缀令牌、JWT、PEM 私钥、URL 用户信息、键值参数）。
 	fragmentPattern = regexp.MustCompile(
 		`(?i:\b(?:bearer|basic)[ \t]+[^\s"',;&}\]]+` +
@@ -38,6 +42,18 @@ var (
 
 	urlTokenPattern = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s"'<>]+`)
 )
+
+// ModelLabel 对模型或服务商标识做不依赖本地配置的过滤。
+func ModelLabel(raw string) string {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return ""
+	}
+	if utf8.RuneCountInString(value) > 128 || unsafeModelLabelRe.MatchString(value) || ContainsCredential(value) {
+		return ""
+	}
+	return value
+}
 
 // ContainsCredential 判断文本是否包含疑似凭据、密钥、鉴权头或带用户信息的 URL。
 // 普通邮箱地址（如 user@example.com）与普通 UUID/会话 ID 不会被误判。

@@ -53,7 +53,7 @@ var allowedImports = map[string][]string{
 	"cmd/studioctl":         {"internal/control"},
 	"internal/cdpws":        {},
 	"internal/tray":         {"internal/nativeui/kit", "pkg/model", "pkg/pool", "pkg/proxy", "pkg/service", "pkg/store"},
-	"internal/control":      {"pkg/model", "pkg/service", "pkg/store"},
+	"internal/control":      {"pkg/model", "pkg/redact", "pkg/service", "pkg/store"},
 	"pkg/model":             {"pkg/jsonwire"},
 	"pkg/network":           {"pkg/jsonwire", "pkg/limitio", "pkg/model"},
 	"pkg/network/nodecheck": {"pkg/jsonwire", "pkg/limitio", "pkg/sqliteutil", "pkg/model", "pkg/network"},

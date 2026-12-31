@@ -4,18 +4,12 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/redact"
 )
 
-var (
-	cdpMethodPrefixRe = regexp.MustCompile(`\b((?:Page|Runtime|Target|Browser|DOM|Network|Emulation)\.[A-Za-z][A-Za-z0-9]*)\b`)
-
-	// 名称和 ID 可由用户填写，误粘的 URL、令牌、报文和长文本不进入控制面。
-	unsafeModelLabelRe = regexp.MustCompile(`(?i)://|[?&={}"\x00-\x1f]|:[^\s/]+@|\b(bearer\s|sk-|AIza|ya29\.|1//|api[_-]?key\b|access_token\b|refresh_token\b)`)
-)
+var cdpMethodPrefixRe = regexp.MustCompile(`\b((?:Page|Runtime|Target|Browser|DOM|Network|Emulation)\.[A-Za-z][A-Za-z0-9]*)\b`)
 
 // MaskControlEmail 对合法账号邮箱做首字母掩码（a***@domain），非法邮箱返回空串。
 func MaskControlEmail(email string) string {
@@ -103,11 +97,8 @@ func SanitizeUpstreamHealth(h model.UpstreamHealthStatus) model.UpstreamHealthSt
 
 // SanitizeControlModelLabel 过滤用户可填写的模型/供应商名称或 ID，拦截超长文本、URL、疑似令牌及已配置供应商 APIKey。
 func SanitizeControlModelLabel(raw string, providers ...model.Provider) string {
-	value := strings.TrimSpace(raw)
+	value := redact.ModelLabel(raw)
 	if value == "" {
-		return ""
-	}
-	if utf8.RuneCountInString(value) > 128 || unsafeModelLabelRe.MatchString(value) || redact.ContainsCredential(value) {
 		return ""
 	}
 	for i := range providers {
