@@ -164,6 +164,14 @@ func TestActiveInProgressWindowsEstimateImmediatelyWithoutCommunityUpload(t *tes
 		t.Fatalf("expected 1 active 5h evidence sample, got %+v", fh.Samples)
 	}
 	fhSp := fh.Samples[0]
+	if len(proLive.Accounts) != 1 || proLive.Accounts[0].CurrentFiveHour == nil || proLive.Accounts[0].CurrentWeekly == nil {
+		t.Fatal("missing live windows")
+	}
+	for _, window := range []*model.QuotaWindowLiveSnapshot{proLive.Accounts[0].CurrentFiveHour, proLive.Accounts[0].CurrentWeekly} {
+		if window.BucketID == "" || window.ObservedRequests != fhSp.RequestCount || window.ObservedTokens != fhSp.ObservedTokens {
+			t.Fatalf("live attribution differs from ledger: %+v", window)
+		}
+	}
 	if fhSp.AccountID != "acc-live" || fhSp.Email != "live@example.com" || fhSp.Source != "active" ||
 		math.Abs(fhSp.ConsumedPercent-20.0) > 1e-4 || math.Abs(fhSp.ObservedCostUSD-1.896) > 1e-4 ||
 		fhSp.ObservedTokens != 660_000 || math.Abs(fhSp.ProjectedFullCostUSD-9.48) > 1e-3 ||

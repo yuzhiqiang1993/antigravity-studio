@@ -409,6 +409,9 @@ type QuotaEstimateProgress struct {
 
 // QuotaWindowLiveSnapshot 单个账号当前活跃窗口的实时消耗进度与参考估值。
 type QuotaWindowLiveSnapshot struct {
+	BucketID             string                 `json:"bucket_id,omitempty"`
+	ObservedRequests     int                    `json:"observed_requests,omitempty"`
+	CanEstimatePace      bool                   `json:"can_estimate_pace,omitempty"`
 	ConsumedPercent      float64                `json:"consumed_percent"`
 	CleanConsumedPercent float64                `json:"clean_consumed_percent"`
 	Pending              *QuotaEstimateProgress `json:"pending,omitempty"`

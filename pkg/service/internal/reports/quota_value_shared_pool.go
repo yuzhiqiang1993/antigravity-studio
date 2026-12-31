@@ -255,6 +255,7 @@ func excludeSharedPoolLiveEvaluation(eval liveWindowEvaluation) liveWindowEvalua
 	eval.Sample = nil
 	eval.Backfill = nil
 	if eval.Snapshot != nil {
+		eval.Snapshot.CanEstimatePace = false
 		eval.Snapshot.ProjectedFullTokens = nil
 		eval.Snapshot.ProjectedFullCostUSD = nil
 		eval.Snapshot.Pending = &model.QuotaEstimateProgress{Reason: dirtyReasonSharedQuotaPool}

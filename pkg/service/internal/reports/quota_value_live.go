@@ -291,6 +291,10 @@ func evaluateLiveRecord(
 		}
 	}
 	live := &model.QuotaWindowLiveSnapshot{
+		BucketID:         rec.BucketID,
+		ObservedRequests: rec.ReqCount,
+		CanEstimatePace: source == quotaSampleSourceActive && !legacy && rec.HasCleanOrigin && rec.DirtyDeltaFraction == 0 &&
+			len(rec.DirtyReasons) == 0 && rec.IncompleteCalls == 0 && meetsLocalSampleThreshold(*rec, planTier),
 		ConsumedPercent:   quotaDelta(1, latestFrac) * 100,
 		ObservedTokens:    metrics.TotalTokens,
 		ObservedCostUSD:   metrics.CostUSD,
@@ -386,7 +390,7 @@ func (s *QuotaValueService) projectColdBackfillLive(
 	}
 	// 先用全区间独立估算，再提取尚未采集的部分。
 	temp := quotaledger.QuotaCapacityWindowRecord{
-		AccountID: info.Account.ID, Family: track.Family, Window: track.Window,
+		AccountID: info.Account.ID, Family: track.Family, Window: track.Window, BucketID: track.BucketID,
 		CleanDeltaFraction: delta, LastObservedTS: endMS,
 		LastCleanFraction: remaining,
 	}
