@@ -3,11 +3,13 @@ package syncvault
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path"
 	"strings"
 	"sync"
@@ -463,5 +465,51 @@ func TestArchivePassphraseResolution(t *testing.T) {
 	_, encrypted, err = DecodeArchiveWithPassphrase(raw, func() (string, error) { return "", missing })
 	if !encrypted || !errors.Is(err, missing) {
 		t.Fatalf("应原样返回口令读取错误: %v", err)
+	}
+}
+
+func TestLocalSecretsStableAcrossHostnameAndMigratesLegacy(t *testing.T) {
+	dir := t.TempDir()
+	paths := LocalStorePaths{
+		RootDir:     dir,
+		ConfigPath:  dir + "/sync.json",
+		SecretsPath: dir + "/sync.sec",
+		StatePath:   dir + "/sync.state.json",
+		BackupsDir:  dir + "/backups",
+	}
+	writeAtomic := func(p string, d []byte, _ bool) error { return os.WriteFile(p, d, 0o600) }
+	ls := NewLocalStore(paths, writeAtomic)
+	// 用旧版 RootDir|Hostname 种子写入密文，验证升级后能兼容解封并静默迁移到稳定种子。
+	legacySeed := dir + "|legacy-host.local"
+	ls.legacyScopeSeeds = []string{legacySeed}
+	plain, _ := json.Marshal(LocalSecrets{Secret: "tok-123", Passphrase: "pass-456"})
+	sealedLegacy, err := SealLocalSecret(legacySeed, plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(paths.SecretsPath, sealedLegacy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ls.LoadSecrets()
+	if err != nil || got.Secret != "tok-123" || got.Passphrase != "pass-456" {
+		t.Fatalf("legacy load failed: got=%+v err=%v", got, err)
+	}
+	// 清空 legacy seeds 模拟主机名变化，迁移后的密文必须仍能用稳定 RootDir 种子解封。
+	ls.legacyScopeSeeds = nil
+	gotAfterRename, err := ls.LoadSecrets()
+	if err != nil || gotAfterRename.Secret != "tok-123" || gotAfterRename.Passphrase != "pass-456" {
+		t.Fatalf("post-migration load failed after hostname change: got=%+v err=%v", gotAfterRename, err)
+	}
+}
+
+func TestCanonicalS3HostNormalizesCaseAndDefaultPort(t *testing.T) {
+	if got := canonicalS3Host("https", "My-Bucket.S3.US-EAST-1.AmazonAWS.com:443"); got != "my-bucket.s3.us-east-1.amazonaws.com" {
+		t.Fatalf("https:443 host = %q", got)
+	}
+	if got := canonicalS3Host("http", "MinIO.Local:80"); got != "minio.local" {
+		t.Fatalf("http:80 host = %q", got)
+	}
+	if got := canonicalS3Host("https", "MinIO.Local:9000"); got != "minio.local:9000" {
+		t.Fatalf("https:9000 host = %q", got)
 	}
 }

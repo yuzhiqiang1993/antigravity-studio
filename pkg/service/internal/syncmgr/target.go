@@ -252,6 +252,14 @@ func (s *Coordinator) ExecuteSync(req model.SyncExecuteRequest, expected *Previe
 	}
 
 	if !remote.Initialized {
+		// 写入前再次复核远端 vault.json，防止两台设备并发首次同步空仓互相覆盖 DEK/VaultID。
+		existingHeader, err := syncvault.LoadVaultHeader(ctx, backend)
+		if err != nil {
+			return model.SyncExecuteResult{}, err
+		}
+		if existingHeader != nil {
+			return model.SyncExecuteResult{}, errors.New("另一台设备刚刚初始化了远端同步仓，请重新预览后再同步")
+		}
 		header, newCipher, err := syncvault.CreateVaultWithMode(cfg.EncryptionMode, sec.Passphrase)
 		if err != nil {
 			return model.SyncExecuteResult{}, err

@@ -117,9 +117,11 @@ func stepJSONCString(out []byte, i int, inString bool) (int, bool, bool) {
 	return i, false, false
 }
 
-// ParseOwnershipSettings 支持标准 JSON 与带注释/尾逗号的 JSONC 对象，不删除注释或重排用户配置。
+// ParseOwnershipSettings 支持标准 JSON 与带注释/尾逗号/UTF-8 BOM 的 JSONC 对象，不删除注释或重排用户配置。
 func ParseOwnershipSettings(content string) (map[string]OwnershipSetting, error) {
-	data := SanitizeJSONCForOffsets([]byte(content))
+	bom, body := SplitUTF8BOM(content)
+	bomLen := len(bom)
+	data := SanitizeJSONCForOffsets([]byte(body))
 	if !json.Valid(data) {
 		return nil, fmt.Errorf("配置不是有效的 JSON 对象，未覆盖文件")
 	}
@@ -150,7 +152,7 @@ func ParseOwnershipSettings(content string) (map[string]OwnershipSetting, error)
 		if err := decoder.Decode(&value); err != nil {
 			return nil, err
 		}
-		fields[key] = OwnershipSetting{start, valueStart, int(decoder.InputOffset()), value}
+		fields[key] = OwnershipSetting{bomLen + start, bomLen + valueStart, bomLen + int(decoder.InputOffset()), value}
 	}
 	return fields, nil
 }

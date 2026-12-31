@@ -30,29 +30,38 @@ func CliLauncherPath() string {
 	return filepath.Join(home, ".local", "bin", "agy-studio")
 }
 
-// UninstallCliLauncher 安全卸载 agy-studio 启动脚本
+// UninstallCliLauncher 安全卸载 agy-studio 启动脚本（仅删除经归属标记校验的 Studio 启动器）。
 func UninstallCliLauncher() error {
 	path := CliLauncherPath()
 	paths := cliLauncherFiles(path)
+	var ownedPaths []string
 	for _, file := range paths {
-		if _, _, err := readOwnedCliLauncher(file); err != nil {
+		data, exists, err := readOwnedCliLauncher(file)
+		if err != nil {
 			return err
 		}
+		if !exists {
+			continue
+		}
+		if !ownedCliLauncher(data) {
+			return fmt.Errorf("拒绝删除非 Studio 管理的启动器脚本 %q", file)
+		}
+		ownedPaths = append(ownedPaths, file)
 	}
 	// Remove the entry first so a partially uninstalled launcher cannot run.
-	for i := len(paths) - 1; i >= 0; i-- {
-		if err := os.Remove(paths[i]); err != nil && !os.IsNotExist(err) {
+	for i := len(ownedPaths) - 1; i >= 0; i-- {
+		if err := os.Remove(ownedPaths[i]); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("删除启动器脚本失败: %w", err)
 		}
 	}
 	return nil
 }
 
-// IsCliLauncherInstalled 检查启动器脚本是否已安装且可执行
+// IsCliLauncherInstalled 检查启动器脚本是否已安装、属于 Studio 且可执行。
 func IsCliLauncherInstalled() bool {
 	path := CliLauncherPath()
-	_, exists, err := readOwnedCliLauncher(path)
-	if err != nil || !exists {
+	data, exists, err := readOwnedCliLauncher(path)
+	if err != nil || !exists || !ownedCliLauncher(data) {
 		return false
 	}
 	fi, err := os.Stat(path)
@@ -62,8 +71,8 @@ func IsCliLauncherInstalled() bool {
 	if runtime.GOOS != "windows" {
 		return fi.Mode()&0111 != 0
 	}
-	_, exists, err = readOwnedCliLauncher(path + ".ps1")
-	return err == nil && exists
+	psData, psExists, err := readOwnedCliLauncher(path + ".ps1")
+	return err == nil && psExists && ownedCliLauncher(psData)
 }
 
 const cliLauncherMarker = "ANTIGRAVITY_STUDIO_CLI_LAUNCHER_V2"

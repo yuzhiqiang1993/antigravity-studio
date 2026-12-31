@@ -332,9 +332,12 @@ func decideBothAliveAccount(d accountDecisionInput) accountDecision {
 		}
 	}
 
-	// 双端均有差异（或首次建联）：按更新时间取较新方，同时合并非空备注/标签
+	// 双端均有差异：
+	// - 首次建联（无基线）按较新方补齐空元数据；
+	// - 已有基线下的并发改写以较新方为准，不把较新方主动清空的备注/标签/代理回填复活。
+	preserveClearedFields := strings.TrimSpace(d.base.SyncedHash) != ""
 	if d.remote.UpdatedAt > d.localUpdatedAt {
-		merged := mergeAliveAccountFields(d.local, d.remote, d.includeProxy)
+		merged := mergeAliveAccountFields(d.local, d.remote, d.includeProxy, preserveClearedFields)
 		mergedHash := AccountContentHash(merged, d.includeProxy)
 		dec := accountDecision{
 			diff:        makeDiffItem(merged, model.SyncActionUpdateLocal, describeAccountChange(d.local, merged, d.includeProxy, d.language), d.localUpdatedAt, d.remote.UpdatedAt, credChanged),
@@ -348,7 +351,7 @@ func decideBothAliveAccount(d accountDecisionInput) accountDecision {
 		return dec
 	}
 
-	merged := mergeAliveAccountFields(d.remote, d.local, d.includeProxy)
+	merged := mergeAliveAccountFields(d.remote, d.local, d.includeProxy, preserveClearedFields)
 	mergedHash := AccountContentHash(merged, d.includeProxy)
 	dec := accountDecision{
 		diff:      makeDiffItem(merged, model.SyncActionPushRemote, describeAccountChange(d.remote, merged, d.includeProxy, d.language), d.localUpdatedAt, d.remote.UpdatedAt, credChanged),
@@ -362,7 +365,7 @@ func decideBothAliveAccount(d accountDecisionInput) accountDecision {
 	return dec
 }
 
-func mergeAliveAccountFields(older, newer AccountShard, includeProxy bool) AccountShard {
+func mergeAliveAccountFields(older, newer AccountShard, includeProxy, preserveClearedFields bool) AccountShard {
 	merged := newer
 	if strings.TrimSpace(merged.Name) == "" {
 		merged.Name = older.Name
@@ -376,11 +379,13 @@ func mergeAliveAccountFields(older, newer AccountShard, includeProxy bool) Accou
 	if merged.PlanName == nil {
 		merged.PlanName = cloneStringPtr(older.PlanName)
 	}
-	if merged.CustomNote == nil && older.CustomNote != nil {
-		merged.CustomNote = cloneStringPtr(older.CustomNote)
-	}
-	if len(merged.Tags) == 0 && len(older.Tags) > 0 {
-		merged.Tags = normalizeTags(older.Tags)
+	if !preserveClearedFields {
+		if merged.CustomNote == nil && older.CustomNote != nil {
+			merged.CustomNote = cloneStringPtr(older.CustomNote)
+		}
+		if len(merged.Tags) == 0 && len(older.Tags) > 0 {
+			merged.Tags = normalizeTags(older.Tags)
+		}
 	}
 	if merged.UltraTier == "" {
 		merged.UltraTier = older.UltraTier
@@ -390,7 +395,7 @@ func mergeAliveAccountFields(older, newer AccountShard, includeProxy bool) Accou
 	}
 	if !includeProxy {
 		merged.ProxyConfig = nil
-	} else if merged.ProxyConfig == nil {
+	} else if !preserveClearedFields && merged.ProxyConfig == nil {
 		merged.ProxyConfig = older.ProxyConfig
 	}
 	return merged

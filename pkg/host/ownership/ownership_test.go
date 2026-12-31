@@ -600,6 +600,29 @@ func TestOwnershipSettingsRecovery(t *testing.T) {
 			t.Fatalf("IDE restore changed unrelated settings: %s", got)
 		}
 	})
+
+	t.Run("handles UTF-8 BOM in Windows settings.json", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		original := "\xef\xbb\xbf{\n  \"editor.fontSize\": 16\n}\n"
+		writeOwnershipTestFile(t, path, original)
+		s := NewHostOwnershipStore(t.TempDir())
+		if err := s.EnableIde(8321, path); err != nil {
+			t.Fatalf("EnableIde with BOM failed: %v", err)
+		}
+		enabled := readOwnershipTestFile(t, path)
+		if !strings.HasPrefix(enabled, "\xef\xbb\xbf") {
+			t.Fatalf("UTF-8 BOM lost after EnableIde: %q", enabled)
+		}
+		if ep, ok := ExtractJetskiEndpoint(enabled); !ok || ep != "http://127.0.0.1:8321" {
+			t.Fatalf("ExtractJetskiEndpoint with BOM = (%q, %v)", ep, ok)
+		}
+		if err := s.DisableIde(path); err != nil {
+			t.Fatalf("DisableIde with BOM failed: %v", err)
+		}
+		if got := readOwnershipTestFile(t, path); got != original {
+			t.Fatalf("DisableIde with BOM did not restore original: %q", got)
+		}
+	})
 }
 
 func writeOwnershipTestFile(t *testing.T, path, content string) {

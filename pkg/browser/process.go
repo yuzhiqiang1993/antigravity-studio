@@ -223,7 +223,7 @@ func waitBrowserProcessesExit(
 		browserGracefulExitTimeout,
 		waitProcessIDsExit,
 		scan,
-		terminateProcessIDs,
+		forceTerminateHelperPIDs,
 		time.Sleep,
 		timeoutErr,
 	)

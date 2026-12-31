@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -123,10 +124,23 @@ func (b *S3Backend) stripPrefix(full string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(full, "/"), b.prefix+"/")
 }
 
+func canonicalS3Host(scheme, rawHost string) string {
+	host := strings.ToLower(strings.TrimSpace(rawHost))
+	if h, p, err := net.SplitHostPort(host); err == nil {
+		if (strings.EqualFold(scheme, "https") && p == "443") || (strings.EqualFold(scheme, "http") && p == "80") {
+			if strings.Contains(h, ":") {
+				return "[" + h + "]"
+			}
+			return h
+		}
+	}
+	return host
+}
+
 func (b *S3Backend) buildRequestURL(objectKey string, query url.Values) (reqURL string, hostHeader string, canonicalURI string) {
 	basePath := strings.TrimSuffix(b.endpoint.Path, "/")
 	if b.pathStyle {
-		hostHeader = b.endpoint.Host
+		hostHeader = canonicalS3Host(b.endpoint.Scheme, b.endpoint.Host)
 		parts := []string{b.bucket}
 		if objectKey != "" {
 			parts = append(parts, objectKey)
@@ -134,7 +148,7 @@ func (b *S3Backend) buildRequestURL(objectKey string, query url.Values) (reqURL 
 		rawPath := basePath + "/" + strings.Join(parts, "/")
 		canonicalURI = encodeS3Path(rawPath)
 	} else {
-		hostHeader = b.bucket + "." + b.endpoint.Host
+		hostHeader = canonicalS3Host(b.endpoint.Scheme, b.bucket+"."+b.endpoint.Host)
 		rawPath := basePath + "/"
 		if objectKey != "" {
 			rawPath = basePath + "/" + objectKey

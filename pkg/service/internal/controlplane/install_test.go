@@ -353,3 +353,22 @@ func TestSyncOutdatedLocalControlAssets(t *testing.T) {
 		t.Fatalf("unexpected skill statuses after outdated sync: %+v", statusByID)
 	}
 }
+
+func TestMovedAppWrapperMarkedOutdatedNotCustom(t *testing.T) {
+	dir := t.TempDir()
+	oldScript, _, _, _ := controlCLIWrapperForOS("darwin", "/Users/alice/Downloads/Antigravity Studio.app/Contents/MacOS/Antigravity Studio")
+	wrapperPath := filepath.Join(dir, "studioctl")
+	if err := os.WriteFile(wrapperPath, []byte(oldScript), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := controlCLIStatusForOS("darwin", wrapperPath, "/Applications/Antigravity Studio.app/Contents/MacOS/Antigravity Studio"); got != "outdated" {
+		t.Fatalf("moved app POSIX wrapper status = %q, want outdated", got)
+	}
+	// 用户手改内容仍必须保护为 custom。
+	if err := os.WriteFile(wrapperPath, []byte(oldScript+"# user note\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := controlCLIStatusForOS("darwin", wrapperPath, "/Applications/Antigravity Studio.app/Contents/MacOS/Antigravity Studio"); got != "custom" {
+		t.Fatalf("hand-edited POSIX wrapper status = %q, want custom", got)
+	}
+}

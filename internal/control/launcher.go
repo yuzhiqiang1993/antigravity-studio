@@ -31,6 +31,11 @@ func resolveStudioExecutable(stateHint *StateFile) string {
 	candidates := []string{
 		strings.TrimSpace(os.Getenv("ANTIGRAVITY_STUDIO_BIN")),
 	}
+	if runtime.GOOS == "linux" {
+		if appImage := strings.TrimSpace(os.Getenv("APPIMAGE")); appImage != "" {
+			candidates = append(candidates, appImage)
+		}
+	}
 	if stateHint != nil && strings.TrimSpace(stateHint.Executable) != "" {
 		candidates = append(candidates, strings.TrimSpace(stateHint.Executable))
 	}

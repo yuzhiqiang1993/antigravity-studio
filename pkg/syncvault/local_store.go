@@ -29,13 +29,14 @@ type LocalSecrets struct {
 
 // LocalStore 管理本机同步目标配置、0600 静态加密凭据、同步水位线与写前回滚备份。
 type LocalStore struct {
-	mu          sync.Mutex
-	configPath  string
-	secretsPath string
-	statePath   string
-	backupsDir  string
-	scopeSeed   string
-	writeAtomic func(path string, data []byte, disallowSymlinks bool) error
+	mu               sync.Mutex
+	configPath       string
+	secretsPath      string
+	statePath        string
+	backupsDir       string
+	scopeSeed        string
+	legacyScopeSeeds []string
+	writeAtomic      func(path string, data []byte, disallowSymlinks bool) error
 }
 
 // LocalStorePaths 指定本机同步文件落位路径（由 store.AppDataPaths 提供）。
@@ -48,18 +49,22 @@ type LocalStorePaths struct {
 }
 
 // NewLocalStore 创建本机同步状态存储。
+// 新版凭据封装种子只绑定稳定的 RootDir（不依赖 macOS Wi-Fi/DHCP 期间易漂移的 os.Hostname），
+// 并保留旧版 RootDir|Hostname 种子做读取兼容，首次读取命中后自动静默迁移回稳定种子。
 func NewLocalStore(paths LocalStorePaths, writeAtomic func(string, []byte, bool) error) *LocalStore {
-	seed := strings.TrimSpace(paths.RootDir)
+	rootSeed := strings.TrimSpace(paths.RootDir)
+	var legacy []string
 	if host, err := os.Hostname(); err == nil && strings.TrimSpace(host) != "" {
-		seed += "|" + strings.TrimSpace(host)
+		legacy = append(legacy, rootSeed+"|"+strings.TrimSpace(host))
 	}
 	return &LocalStore{
-		configPath:  paths.ConfigPath,
-		secretsPath: paths.SecretsPath,
-		statePath:   paths.StatePath,
-		backupsDir:  paths.BackupsDir,
-		scopeSeed:   seed,
-		writeAtomic: writeAtomic,
+		configPath:       paths.ConfigPath,
+		secretsPath:      paths.SecretsPath,
+		statePath:        paths.StatePath,
+		backupsDir:       paths.BackupsDir,
+		scopeSeed:        rootSeed,
+		legacyScopeSeeds: legacy,
+		writeAtomic:      writeAtomic,
 	}
 }
 
@@ -107,12 +112,31 @@ func (s *LocalStore) LoadSecrets() (LocalSecrets, error) {
 		return LocalSecrets{}, fmt.Errorf("读取本地同步凭据失败: %w", err)
 	}
 	plain, err := OpenLocalSecret(s.scopeSeed, raw)
+	migratedFromLegacy := false
+	if err != nil {
+		for _, legacySeed := range s.legacyScopeSeeds {
+			if legacySeed == "" || legacySeed == s.scopeSeed {
+				continue
+			}
+			if decoded, decErr := OpenLocalSecret(legacySeed, raw); decErr == nil {
+				plain = decoded
+				err = nil
+				migratedFromLegacy = true
+				break
+			}
+		}
+	}
 	if err != nil {
 		return LocalSecrets{}, fmt.Errorf("解封本地同步凭据失败，请重新配置存储密码: %w", err)
 	}
 	var sec LocalSecrets
 	if err := json.Unmarshal(plain, &sec); err != nil {
 		return LocalSecrets{}, fmt.Errorf("解析本地同步凭据失败: %w", err)
+	}
+	if migratedFromLegacy && s.writeAtomic != nil {
+		if sealed, sealErr := SealLocalSecret(s.scopeSeed, plain); sealErr == nil {
+			_ = s.writeAtomic(s.secretsPath, sealed, true)
+		}
 	}
 	return sec, nil
 }

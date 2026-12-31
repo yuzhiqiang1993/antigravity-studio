@@ -84,6 +84,10 @@ func terminateProcessIDs(pids []int) error {
 	return nil
 }
 
+func forceTerminateHelperPIDs(pids []int) error {
+	return terminateProcessIDs(pids)
+}
+
 func waitProcessIDsExit([]int, time.Duration) (bool, bool) {
 	return false, false
 }

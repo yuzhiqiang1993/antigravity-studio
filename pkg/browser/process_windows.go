@@ -86,6 +86,25 @@ func terminateProcessIDs(pids []int) error {
 	return terminateProcessIDsWith(pids, (*exec.Cmd).Run)
 }
 
+func forceTerminateHelperPIDs(pids []int) error {
+	return forceTerminateHelperPIDsWith(pids, (*exec.Cmd).Run)
+}
+
+func forceTerminateHelperPIDsWith(pids []int, run func(*exec.Cmd) error) error {
+	var failed []error
+	for _, pid := range pids {
+		ctx, cancel := context.WithTimeout(context.Background(), windowsProcessCmdTimeout)
+		cmd := exec.CommandContext(ctx, "taskkill", "/F", "/PID", strconv.Itoa(pid))
+		network.HideCommandWindow(cmd)
+		err := run(cmd)
+		cancel()
+		if err != nil {
+			failed = append(failed, fmt.Errorf("force stop browser helper process %d: %w", pid, err))
+		}
+	}
+	return errors.Join(failed...)
+}
+
 func terminateProcessIDsWith(pids []int, run func(*exec.Cmd) error) error {
 	var failed []error
 	for _, pid := range pids {

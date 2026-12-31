@@ -76,10 +76,17 @@ func (w *rotatingLogWriter) Write(p []byte) (int, error) {
 		_ = w.file.Close()
 		w.file = nil
 		if err := os.Rename(w.path, w.path+".1"); err != nil {
+			// 重命名失败（如 Windows 上旧备份被占用）时仍尽量重开当前日志文件，避免进程剩余生命周期永久静默丢日志。
+			if reopened, openErr := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); openErr == nil {
+				w.file = reopened
+			}
 			return 0, err
 		}
 		next, err := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
 		if err != nil {
+			if reopened, openErr := os.OpenFile(w.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); openErr == nil {
+				w.file = reopened
+			}
 			return 0, err
 		}
 		w.file = next

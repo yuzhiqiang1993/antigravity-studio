@@ -504,12 +504,19 @@ func startBrowserProcess(ctx context.Context, plan launchPlan, opts OpenOptions)
 	// 浏览器可能把链接交给已有窗口并正常退出。只把启动期的异常退出视作失败。
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
+	cancelDaemon := func() {
+		if plan.daemonCfg != nil && opts.FingerprintDaemons != nil {
+			opts.FingerprintDaemons.Cancel(plan.daemonCfg.ProfileDir)
+		}
+	}
 	select {
 	case err := <-done:
 		if err != nil {
+			cancelDaemon()
 			return fmt.Errorf("浏览器启动后异常退出: %w", err)
 		}
 	case <-ctx.Done():
+		cancelDaemon()
 		return ctx.Err()
 	case <-time.After(250 * time.Millisecond):
 	}

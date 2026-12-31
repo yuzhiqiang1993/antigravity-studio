@@ -490,3 +490,23 @@ func TestOpenURLFingerprintFlagsColdVsRunningAndOffMode(t *testing.T) {
 		t.Fatalf("off mode must not pass --remote-debugging-port: %v", offArgs)
 	}
 }
+
+func TestEnsureHardenedPreferencesAbortsOnCorruptJSON(t *testing.T) {
+	dir := t.TempDir()
+	defDir := filepath.Join(dir, "Default")
+	if err := os.MkdirAll(defDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	prefPath := filepath.Join(defDir, "Preferences")
+	corrupt := `{"profile":{"name":"broken"`
+	if err := os.WriteFile(prefPath, []byte(corrupt), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureHardenedPreferences(dir, "en-US"); err == nil {
+		t.Fatal("expected error when Preferences JSON is corrupt")
+	}
+	got, err := os.ReadFile(prefPath)
+	if err != nil || string(got) != corrupt {
+		t.Fatalf("corrupt Preferences must not be overwritten, got=%q err=%v", string(got), err)
+	}
+}

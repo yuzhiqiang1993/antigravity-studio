@@ -126,6 +126,26 @@ func (r *FingerprintDaemonRegistry) removeEntry(key string, id uint64) {
 	r.mu.Unlock()
 }
 
+// Cancel 主动取消指定 Profile 目录当前活跃的 CDP 守护（用于浏览器冷启动失败回滚）。
+func (r *FingerprintDaemonRegistry) Cancel(profileDir string) {
+	if r == nil {
+		return
+	}
+	key := NormalizeProfilePathKey(profileDir)
+	if key == "" {
+		return
+	}
+	r.mu.Lock()
+	entry, ok := r.entries[key]
+	if ok {
+		delete(r.entries, key)
+	}
+	r.mu.Unlock()
+	if ok && entry.cancel != nil {
+		entry.cancel()
+	}
+}
+
 // HasActive 检查指定 Profile 目录当前是否已有活跃的 Studio CDP 守护在运行。
 func (r *FingerprintDaemonRegistry) HasActive(profileDir string) bool {
 	if r == nil {
@@ -382,7 +402,10 @@ func handleAttachedTarget(
 	payloads cdpTargetPayloads,
 ) {
 	sid := attached.SessionID
-	if attached.TargetInfo.Type != "page" {
+	targetType := attached.TargetInfo.Type
+	isDocument := targetType == "page" || targetType == "iframe"
+	isWorker := targetType == "worker" || targetType == "service_worker" || targetType == "shared_worker"
+	if !isDocument && !isWorker {
 		if attached.WaitingForDebugger {
 			_ = sender.send(sid, "Runtime.runIfWaitingForDebugger", nil)
 		}
@@ -390,9 +413,13 @@ func handleAttachedTarget(
 	}
 
 	// 同轮按 FIFO 顺序入队全部 CDP 指令：
-	// - waitingForDebugger=true（新标签页/弹窗）：先挂钩脚本、时区、Locale 与地理坐标再放行，0ms 首屏生效；
-	// - waitingForDebugger=false（冷启动首批页面）：挂钩完成后立即刷新，使首屏与 IP 检测页带上完整区域与硬件指纹。
-	_ = sender.send(sid, "Page.enable", nil)
+	// - 对 page / iframe（OOPIF）注入完整脚本与 Emulation 区域覆盖；
+	// - 对 worker / service_worker / shared_worker 同样下发时区、Locale 与地理坐标覆盖，避免主页面与 Worker 指纹分裂；
+	// - waitingForDebugger=true（新标签页/弹窗/新 Worker）：先挂钩再放行，0ms 首屏生效；
+	// - waitingForDebugger=false（冷启动首批页面）：仅主 page 刷新重绘，不误刷新 iframe/Worker。
+	if isDocument {
+		_ = sender.send(sid, "Page.enable", nil)
+	}
 	if len(payloads.timezone) > 0 {
 		_ = sender.send(sid, "Emulation.setTimezoneOverride", payloads.timezone)
 	}
@@ -402,12 +429,12 @@ func handleAttachedTarget(
 	if len(payloads.geolocation) > 0 {
 		_ = sender.send(sid, "Emulation.setGeolocationOverride", payloads.geolocation)
 	}
-	if len(payloads.script) > 0 {
+	if isDocument && len(payloads.script) > 0 {
 		_ = sender.send(sid, "Page.addScriptToEvaluateOnNewDocument", payloads.script)
 	}
 	if attached.WaitingForDebugger {
 		_ = sender.send(sid, "Runtime.runIfWaitingForDebugger", nil)
-	} else if len(payloads.script) > 0 {
+	} else if targetType == "page" && len(payloads.script) > 0 {
 		_ = sender.send(sid, "Page.reload", nil)
 	}
 }

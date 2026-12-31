@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -276,8 +277,12 @@ func EnsureHardenedPreferences(profileDir string, lang string) error {
 	}
 	prefPath := filepath.Join(defaultDir, "Preferences")
 	root := make(map[string]json.RawMessage)
-	if raw, err := os.ReadFile(prefPath); err == nil && len(raw) > 0 {
-		_ = json.Unmarshal(raw, &root)
+	if raw, err := os.ReadFile(prefPath); err == nil && len(bytes.TrimSpace(raw)) > 0 {
+		if unmarshalErr := json.Unmarshal(raw, &root); unmarshalErr != nil {
+			return fmt.Errorf("解析浏览器 Preferences 失败，已中止覆写以保护原配置: %w", unmarshalErr)
+		}
+	} else if err != nil && !os.IsNotExist(err) {
+		return err
 	}
 	webrtcBytes, err := json.Marshal(webrtcPrefPatch{
 		IPHandlingPolicy:      "disable_non_proxied_udp",
@@ -310,9 +315,31 @@ func EnsureHardenedPreferences(profileDir string, lang string) error {
 	if err != nil {
 		return err
 	}
-	tmpPath := prefPath + ".studio.tmp"
-	if err := os.WriteFile(tmpPath, serialized, 0o600); err != nil {
+	if fi, statErr := os.Lstat(prefPath); statErr == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to write symlink Preferences %q", prefPath)
+	}
+	tmp, err := os.CreateTemp(defaultDir, "Preferences.studio.*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmpPath, prefPath)
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(serialized); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Rename(tmpPath, prefPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
 }
