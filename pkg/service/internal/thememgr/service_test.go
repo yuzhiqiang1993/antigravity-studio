@@ -196,7 +196,9 @@ func TestThemeManagerLegacyStudioPreset(t *testing.T) {
 }
 
 func TestThemeManagerCommunityCatalogInstallAndPreview(t *testing.T) {
-	srcDir := createThemeFolder(t, t.TempDir(), "cloud-garden", "Cloud Garden")
+	// 预览缓存跨实例按包内容和语言复用，每次测试用独立的临时目录名区分包内容。
+	root := t.TempDir()
+	srcDir := createThemeFolder(t, root, "cloud-garden", "Cloud Garden "+filepath.Base(filepath.Dir(root)))
 	archivePath := filepath.Join(t.TempDir(), "cloud-garden.agtheme")
 	if _, err := themes.PackDirectory(srcDir, archivePath); err != nil {
 		t.Fatalf("PackDirectory failed: %v", err)
@@ -265,6 +267,9 @@ func TestThemeManagerCommunityCatalogInstallAndPreview(t *testing.T) {
 	preview, err := mgr.PreviewCommunityTheme("cloud-garden")
 	if err != nil || preview.Source != model.ThemeSourceCommunity || !preview.ReadOnly {
 		t.Fatalf("PreviewCommunityTheme failed: %+v err=%v", preview, err)
+	}
+	if archiveHits != 1 {
+		t.Fatalf("expected first preview to download once, archiveHits=%d", archiveHits)
 	}
 	if _, err := mgr.PreviewCommunityTheme("cloud-garden"); err != nil {
 		t.Fatalf("second PreviewCommunityTheme failed: %v", err)
