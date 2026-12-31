@@ -245,9 +245,16 @@ Antigravity Clients (App / IDE / CLI / VS Code Extension)
 
 ## Demo Video
 
+https://github.com/user-attachments/assets/5e920d81-5af9-45fa-8647-63ad0ef3fb37
+
+> 27-second silent English walkthrough: Composer HUD & live pixel sprites, community themes, 34+ BYOK presets, Gateway Hub, and local usage analytics.
+
+<details>
+<summary>Full 02:18 walkthrough (Chinese narration)</summary>
+
 https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 
-> Walkthrough (`02:18` · Chinese narration): 4-client integration, multi-account failover, per-account proxy & Google quick links, BYOK DeepSeek / Ollama, Composer HUD, cross-client sessions, and local usage.
+</details>
 
 ## FAQ
 

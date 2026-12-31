@@ -53,7 +53,7 @@ Hãy giúp tôi tải, cài đặt và thiết lập Antigravity Studio từ đ�
 
 ## Video giới thiệu
 
-https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
+https://github.com/user-attachments/assets/5e920d81-5af9-45fa-8647-63ad0ef3fb37
 
 > Video dài 2 phút 18 giây, thuyết minh tiếng Trung, giới thiệu kết nối bốn ứng dụng khách, tự chuyển tài khoản dự phòng, proxy riêng và liên kết Google, mô hình BYOK DeepSeek / Ollama, Composer HUD, phiên giữa các ứng dụng và thống kê sử dụng trên máy.
 

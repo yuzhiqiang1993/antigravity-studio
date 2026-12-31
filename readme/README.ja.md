@@ -53,7 +53,7 @@ Antigravity 向けのデスクトップ用マルチアカウントルーティ�
 
 ## デモ動画
 
-https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
+https://github.com/user-attachments/assets/5e920d81-5af9-45fa-8647-63ad0ef3fb37
 
 > 中国語音声による 2 分 18 秒のデモです。4 種のクライアント接続、複数アカウントの自動切り替え、アカウント別プロキシと Google の便利なリンク、DeepSeek / Ollama の BYOK 接続、Composer HUD、クライアント横断のセッション管理、ローカル使用量を紹介します。
 

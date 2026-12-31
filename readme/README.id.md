@@ -53,7 +53,7 @@ Tolong bantu saya mengunduh, memasang, dan menyiapkan Antigravity Studio dari no
 
 ## Video demo
 
-https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
+https://github.com/user-attachments/assets/5e920d81-5af9-45fa-8647-63ad0ef3fb37
 
 > Panduan 2 menit 18 detik dengan narasi Mandarin. Menampilkan integrasi empat klien, pergantian akun otomatis, proksi per akun dan tautan Google, BYOK DeepSeek / Ollama, Composer HUD, sesi lintas klien, serta penggunaan lokal.
 

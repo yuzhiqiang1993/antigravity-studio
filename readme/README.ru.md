@@ -53,7 +53,7 @@
 
 ## Демонстрация
 
-https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
+https://github.com/user-attachments/assets/5e920d81-5af9-45fa-8647-63ad0ef3fb37
 
 > Видео с комментариями на китайском, `02:18`. Подключение четырёх клиентов, автоматическая смена аккаунтов, отдельные прокси и ссылки Google, модели DeepSeek / Ollama через BYOK, Composer HUD, общая история сеансов и локальная статистика использования.
 

@@ -53,7 +53,7 @@ Ajude-me a baixar, instalar e configurar o Antigravity Studio do zero neste comp
 
 ## Vídeo de demonstração
 
-https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
+https://github.com/user-attachments/assets/5e920d81-5af9-45fa-8647-63ad0ef3fb37
 
 > Demonstração com narração em chinês (`02:18`) sobre integração dos quatro clientes, alternância automática entre contas, proxy por conta e links do Google, BYOK com DeepSeek / Ollama, Composer HUD, sessões entre clientes e uso local.
 

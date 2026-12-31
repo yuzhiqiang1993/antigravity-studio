@@ -53,7 +53,7 @@ Ayúdame a descargar, instalar y configurar Antigravity Studio desde cero en est
 
 ## Video de demostración
 
-https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
+https://github.com/user-attachments/assets/5e920d81-5af9-45fa-8647-63ad0ef3fb37
 
 > Recorrido de `02:18`, narrado en chino. Muestra la conexión de los cuatro clientes, el cambio automático entre cuentas, los proxies por cuenta y los enlaces de Google, BYOK con DeepSeek / Ollama, Composer HUD, las sesiones entre clientes y las estadísticas locales.
 

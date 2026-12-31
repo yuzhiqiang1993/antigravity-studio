@@ -53,7 +53,7 @@ Antigravity용 데스크톱 다중 계정 라우팅 및 로컬 모델 프록시 
 
 ## 기능 영상
 
-https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
+https://github.com/user-attachments/assets/5e920d81-5af9-45fa-8647-63ad0ef3fb37
 
 > 2분 18초 분량의 중국어 설명 영상입니다. 네 가지 클라이언트 연결, 다중 계정 자동 전환, 계정별 프록시와 Google 바로가기, DeepSeek / Ollama BYOK 연동, Composer HUD, 클라이언트 통합 세션과 로컬 사용량을 소개합니다.
 
