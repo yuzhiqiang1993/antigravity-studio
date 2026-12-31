@@ -50,7 +50,7 @@ var allowedImports = map[string][]string{
 	"scripts":               {"pkg/model"},
 	"test/itemtable":        {"pkg/sqliteutil"},
 	"test/e2e/rpcprobe":     {"pkg/model", "pkg/service"},
-	"cmd/studioctl":         {"internal/control"},
+	"cmd/studioctl":         {"internal/control/cli"},
 	"internal/cdpws":        {},
 	"internal/tray":         {"internal/nativeui/kit", "pkg/model", "pkg/pool", "pkg/proxy", "pkg/service", "pkg/store"},
 	"internal/control":      {"internal/control/cli", "internal/control/wire", "pkg/model", "pkg/redact", "pkg/service", "pkg/store"},
