@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 )
 
 func TestSettingsHelpIsLocalAndComplete(t *testing.T) {
@@ -18,7 +20,7 @@ func TestSettingsHelpIsLocalAndComplete(t *testing.T) {
 		var out, stderr bytes.Buffer
 		state := filepath.Join(t.TempDir(), "missing.json")
 		code := RunCLI([]string{"settings", arg}, &out, &stderr, strings.NewReader(""), WithStatePath(state), func(c *Client) {
-			c.startStudio = func(*StateFile) error {
+			c.startStudio = func(*wire.StateFile) error {
 				t.Fatal("查看帮助不应启动 Studio")
 				return nil
 			}

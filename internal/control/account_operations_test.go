@@ -288,7 +288,7 @@ func TestControlTargetsAndReadback(t *testing.T) {
 
 func TestOlderControlCannotIgnoreWriteConditions(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "control.json")
-	if err := WriteStateFile(state, StateFile{Port: 1, Token: "fixture"}); err != nil {
+	if err := WriteStateFile(state, wire.StateFile{Port: 1, Token: "fixture"}); err != nil {
 		t.Fatal(err)
 	}
 	c := NewClient(WithStatePath(state), WithAutoStart(false))

@@ -22,7 +22,7 @@ type Client struct {
 	statePath   string
 	autoStart   bool
 	httpClient  *http.Client
-	startStudio func(stateHint *StateFile) error
+	startStudio func(stateHint *wire.StateFile) error
 }
 
 // ClientOption 配置本地控制面客户端行为。
@@ -76,7 +76,7 @@ func (c *Client) Do(ctx context.Context, method, path string, payload json.RawMe
 	env, statusCode, err := c.doWithState(ctx, state, method, path, payload)
 	if err == nil && statusCode == http.StatusUnauthorized {
 		// 令牌可能刚刚在设置页被轮换，重新读一次 control.json 后重试一次。
-		if refreshed, rErr := ReadStateFile(c.statePath); rErr == nil && refreshed.Token != state.Token && c.ping(ctx, refreshed) {
+		if refreshed, rErr := wire.ReadStateFile(c.statePath); rErr == nil && refreshed.Token != state.Token && c.ping(ctx, refreshed) {
 			env, statusCode, err = c.doWithState(ctx, refreshed, method, path, payload)
 		}
 	}
@@ -86,8 +86,8 @@ func (c *Client) Do(ctx context.Context, method, path string, payload json.RawMe
 	return env, statusCode, err
 }
 
-func (c *Client) ensureConnected(ctx context.Context) (*StateFile, error) {
-	state, readErr := ReadStateFile(c.statePath)
+func (c *Client) ensureConnected(ctx context.Context) (*wire.StateFile, error) {
+	state, readErr := wire.ReadStateFile(c.statePath)
 	if readErr == nil && c.ping(ctx, state) {
 		return state, nil
 	}
@@ -111,14 +111,14 @@ func (c *Client) ensureConnected(ctx context.Context) (*StateFile, error) {
 		case <-deadline.C:
 			return nil, errors.New("已尝试拉起 Antigravity Studio，但 12 秒内本地控制面尚未就绪；请确认应用已打开且未关闭本地控制开关")
 		case <-ticker.C:
-			if next, err := ReadStateFile(c.statePath); err == nil && c.ping(ctx, next) {
+			if next, err := wire.ReadStateFile(c.statePath); err == nil && c.ping(ctx, next) {
 				return next, nil
 			}
 		}
 	}
 }
 
-func (c *Client) ping(ctx context.Context, state *StateFile) bool {
+func (c *Client) ping(ctx context.Context, state *wire.StateFile) bool {
 	if state == nil || state.Port <= 0 || strings.TrimSpace(state.Token) == "" {
 		return false
 	}
@@ -130,18 +130,18 @@ func (c *Client) ping(ctx context.Context, state *StateFile) bool {
 	}
 	var info wire.PingResponse
 	if json.Unmarshal(env.Data, &info) == nil {
-		state.protocol = info.Protocol
+		state.NegotiatedProtocol = info.Protocol
 	}
 	return true
 }
 
 func (c *Client) doWithState(
 	ctx context.Context,
-	state *StateFile,
+	state *wire.StateFile,
 	method, path string,
 	payload json.RawMessage,
 ) (Envelope, int, error) {
-	if method == http.MethodPost && state.protocol < wire.Version {
+	if method == http.MethodPost && state.NegotiatedProtocol < wire.Version {
 		return incompatibleControl(), http.StatusUpgradeRequired, nil
 	}
 	var bodyReader io.Reader

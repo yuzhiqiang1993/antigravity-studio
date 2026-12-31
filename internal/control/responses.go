@@ -8,6 +8,8 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
+type Envelope = wire.Envelope
+
 // 仅允许对外响应类型进入 data。账号和服务商使用控制面摘要，不能返回含凭据的内部对象。
 type controlResponse interface {
 	wire.PingResponse | accountsResponse | hostToggleResponse | hostControlResponse | clearKeyResponse |

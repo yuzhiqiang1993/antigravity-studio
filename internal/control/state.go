@@ -9,31 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 )
 
 const StateSchemaVersion = 1
-
-// StateFile 对应 <RootDir>/control.json（0600 权限，仅当前用户可读）。
-type StateFile struct {
-	protocol   int    // 仅来自当前进程的 ping，不落盘
-	Version    int    `json:"version"`
-	PID        int    `json:"pid"`
-	Port       int    `json:"port"`
-	Token      string `json:"token"`
-	StartedAt  int64  `json:"started_at"`
-	DataDir    string `json:"data_dir"`
-	Executable string `json:"executable,omitempty"`
-}
-
-// Envelope 是控制面 HTTP API 与 studioctl --json 共用的统一返回契约。
-type Envelope struct {
-	OK          bool            `json:"ok"`
-	Data        json.RawMessage `json:"data,omitempty"`
-	Warnings    []string        `json:"warnings,omitempty"`
-	NextActions []string        `json:"next_actions,omitempty"`
-	Error       string          `json:"error,omitempty"`
-	ErrorCode   string          `json:"error_code,omitempty"`
-}
 
 // GenerateToken 生成 32 字节密码学安全的十六进制访问令牌。
 func GenerateToken() (string, error) {
@@ -45,7 +25,7 @@ func GenerateToken() (string, error) {
 }
 
 // WriteStateFile 以严格 0600 权限原子写入 control.json，防止同机其他用户读取访问令牌。
-func WriteStateFile(path string, state StateFile) error {
+func WriteStateFile(path string, state wire.StateFile) error {
 	if strings.TrimSpace(path) == "" {
 		return errors.New("control state file path is empty")
 	}
@@ -89,28 +69,12 @@ func WriteStateFile(path string, state StateFile) error {
 	return nil
 }
 
-// ReadStateFile 读取并校验 control.json。
-func ReadStateFile(path string) (*StateFile, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var state StateFile
-	if err := json.Unmarshal(raw, &state); err != nil {
-		return nil, fmt.Errorf("parse control state file: %w", err)
-	}
-	if state.Port <= 0 || strings.TrimSpace(state.Token) == "" {
-		return nil, errors.New("control state file is incomplete")
-	}
-	return &state, nil
-}
-
 // RemoveStateFileIfOwned 仅在 control.json 仍属于当前进程令牌时删除，避免误删新实例写入的文件。
 func RemoveStateFileIfOwned(path, token string) {
 	if strings.TrimSpace(path) == "" {
 		return
 	}
-	if current, err := ReadStateFile(path); err == nil && token != "" && current.Token != token {
+	if current, err := wire.ReadStateFile(path); err == nil && token != "" && current.Token != token {
 		return
 	}
 	_ = os.Remove(path)

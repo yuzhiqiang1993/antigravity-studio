@@ -8,10 +8,11 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
-func launchStudioBackground(stateHint *StateFile) error {
+func launchStudioBackground(stateHint *wire.StateFile) error {
 	bin := resolveStudioExecutable(stateHint)
 	if bin == "" {
 		return errors.New("未找到 Antigravity Studio 安装路径，请手动打开一次 Antigravity Studio")
@@ -27,7 +28,7 @@ func launchStudioBackground(stateHint *StateFile) error {
 	return nil
 }
 
-func resolveStudioExecutable(stateHint *StateFile) string {
+func resolveStudioExecutable(stateHint *wire.StateFile) string {
 	candidates := []string{
 		strings.TrimSpace(os.Getenv("ANTIGRAVITY_STUDIO_BIN")),
 	}

@@ -88,7 +88,7 @@ func TestFailureCLIAndMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.token = "fixture"
-	if err := WriteStateFile(s.statePath, StateFile{Port: 1, Token: s.token}); err != nil {
+	if err := WriteStateFile(s.statePath, wire.StateFile{Port: 1, Token: s.token}); err != nil {
 		t.Fatal(err)
 	}
 	opts := []ClientOption{WithStatePath(s.statePath), WithAutoStart(false), func(c *Client) {

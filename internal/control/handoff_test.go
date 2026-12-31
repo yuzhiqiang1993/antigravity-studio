@@ -66,7 +66,7 @@ func TestHandoffCLIAndMCP(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("ANTIGRAVITY_STUDIO_CONFIG_PATH", root)
 	state := filepath.Join(root, "control.json")
-	if err := WriteStateFile(state, StateFile{Port: 1, Token: "fixture"}); err != nil {
+	if err := WriteStateFile(state, wire.StateFile{Port: 1, Token: "fixture"}); err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()

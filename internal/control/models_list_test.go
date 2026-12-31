@@ -130,7 +130,7 @@ func TestModelsListReadOnlyCLI(t *testing.T) {
 	defer service.CloseStudioService(svc)
 	srv := NewServer(svc, paths.ControlStateFile(), root)
 	srv.token = "fixture"
-	if err := WriteStateFile(paths.ControlStateFile(), StateFile{Port: 1, Token: srv.token}); err != nil {
+	if err := WriteStateFile(paths.ControlStateFile(), wire.StateFile{Port: 1, Token: srv.token}); err != nil {
 		t.Fatal(err)
 	}
 	before := cfg.ReadOnlySnapshot()

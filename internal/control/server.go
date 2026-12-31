@@ -72,7 +72,7 @@ func (s *Server) Start() error {
 	}
 
 	now := time.Now().UnixMilli()
-	state := StateFile{
+	state := wire.StateFile{
 		Version:    StateSchemaVersion,
 		PID:        os.Getpid(),
 		Port:       tcpAddr.Port,
@@ -156,7 +156,7 @@ func (s *Server) RotateToken() error {
 	if err != nil {
 		return err
 	}
-	state := StateFile{
+	state := wire.StateFile{
 		Version:    StateSchemaVersion,
 		PID:        os.Getpid(),
 		Port:       s.port,
