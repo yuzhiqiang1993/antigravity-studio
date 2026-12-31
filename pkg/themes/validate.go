@@ -31,8 +31,40 @@ const (
 var (
 	packIDPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 	unsafeSVGAttrRef  = regexp.MustCompile(`(?i)//|\b(?:https?:|javascript:|vbscript:|data\s*:\s*(?:text/html|image/svg\+xml|application/xhtml\+xml)|file:)`)
-	unsafeSVGStyleURL = regexp.MustCompile(`(?i)url\s*\(\s*['"]?\s*(?:https?:|//|javascript:|data\s*:\s*(?:text/html|image/svg\+xml|application/xhtml\+xml)|file:)`)
+	unsafeSVGStyleURL = regexp.MustCompile(`(?i)(?:url|image-set)\s*\(\s*['"]?\s*(?:https?:|//|javascript:|vbscript:|data\s*:\s*(?:text/html|image/svg\+xml|application/xhtml\+xml)|file:)`)
+	unsafeSVGImageSet = regexp.MustCompile(`(?i)\bimage-set\s*\(`)
+	cssBlockCommentRe = regexp.MustCompile(`/\*[\s\S]*?\*/`)
+	cssHexEscapeRe    = regexp.MustCompile(`\\([0-9a-fA-F]{1,6})\s?`)
+	cssSimpleEscapeRe = regexp.MustCompile(`\\([^\r\n\f0-9a-fA-F])`)
 )
+
+func normalizeSVGStyleForScan(raw []byte) []byte {
+	s := cssBlockCommentRe.ReplaceAllString(string(raw), "")
+	s = cssHexEscapeRe.ReplaceAllStringFunc(s, func(m string) string {
+		sub := cssHexEscapeRe.FindStringSubmatch(m)
+		if len(sub) < 2 {
+			return m
+		}
+		var code rune
+		for _, ch := range sub[1] {
+			code <<= 4
+			switch {
+			case ch >= '0' && ch <= '9':
+				code |= ch - '0'
+			case ch >= 'a' && ch <= 'f':
+				code |= ch - 'a' + 10
+			case ch >= 'A' && ch <= 'F':
+				code |= ch - 'A' + 10
+			}
+		}
+		if code <= 0 || code > utf8.MaxRune {
+			return ""
+		}
+		return string(code)
+	})
+	s = cssSimpleEscapeRe.ReplaceAllString(s, "$1")
+	return []byte(s)
+}
 
 // Antigravity /theme 规范保留的内置预设名称（导出到 Antigravity App 时给出提示）。
 var reservedAntigravityLabels = map[string]string{
@@ -312,8 +344,11 @@ func ValidateSVGBytes(data []byte) error {
 				inStyle = false
 			}
 		case xml.CharData:
-			if inStyle && (unsafeSVGStyleURL.Match(t) || bytes.Contains(bytes.ToLower(t), []byte("@import"))) {
-				return errors.New("SVG <style> 禁止包含外链或 @import")
+			if inStyle {
+				normStyle := normalizeSVGStyleForScan(t)
+				if unsafeSVGStyleURL.Match(normStyle) || unsafeSVGImageSet.Match(normStyle) || bytes.Contains(bytes.ToLower(normStyle), []byte("@import")) {
+					return errors.New("SVG <style> 禁止包含外链、image-set 或 @import")
+				}
 			}
 		}
 	}

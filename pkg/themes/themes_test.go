@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -1165,5 +1167,97 @@ func TestApplyCommunityLiveStatsOverridesStaleStaticAndGuardsRevision(t *testing
 	stats, ok := themes.FetchCommunityLiveStats(context.Background(), srv.Client().Transport, true)
 	if !ok || !sawNoCache || !sawTS || stats.Themes["msynannan/forest-calico"] != 12 {
 		t.Fatalf("expected force live stats fetch with no-cache & _ts, ok=%v noCache=%v ts=%v stats=%+v", ok, sawNoCache, sawTS, stats)
+	}
+}
+
+func TestValidateWallpaperSVGBlocksObfuscatedStyleAndImageSet(t *testing.T) {
+	cases := []struct {
+		name string
+		svg  string
+	}{
+		{
+			name: "css comment obfuscated import",
+			svg:  `<svg xmlns="http://www.w3.org/2000/svg"><style>@imp/**/ort "https://evil.example/a.css";</style></svg>`,
+		},
+		{
+			name: "css hex escape obfuscated url",
+			svg:  `<svg xmlns="http://www.w3.org/2000/svg"><style>rect{fill:\75\72\6c(https://evil.example/a.png);}</style></svg>`,
+		},
+		{
+			name: "css image-set external",
+			svg:  `<svg xmlns="http://www.w3.org/2000/svg"><style>rect{background:image-set("a.png" 1x);}</style></svg>`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := themes.ValidateWallpaperBytes(".svg", []byte(tc.svg)); err == nil {
+				t.Fatalf("expected %s to be rejected", tc.name)
+			}
+		})
+	}
+}
+
+func TestSaveDraftPackPreservesExplicitComposerPet(t *testing.T) {
+	root := t.TempDir()
+	srcDir := filepath.Join(root, "src")
+	dstRoot := filepath.Join(root, "dst")
+	if err := os.MkdirAll(filepath.Join(srcDir, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srcDir, "plugin.json"), []byte(`{
+		"name": "src-pack",
+		"displayName": "Src",
+		"version": "1.0.0",
+		"composerPet": { "version": 1, "name": "OldPet", "sprite": "assets/old.png" }
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 提供 128x64 (4x8, 16px/cell) 合法 PNG 给新旧两个精灵路径
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, image.NewNRGBA(image.Rect(0, 0, 128, 64))); err != nil {
+		t.Fatal(err)
+	}
+	pngBytes := pngBuf.Bytes()
+	for _, name := range []string{"old.png", "new.png"} {
+		if err := os.WriteFile(filepath.Join(srcDir, "assets", name), pngBytes, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	req := model.SaveThemePackDraftRequest{
+		PackID: "custom-pet-pack",
+		Manifest: model.ThemePackManifest{
+			Name:        "custom-pet-pack",
+			DisplayName: "Custom Pet Pack",
+			Version:     "1.0.0",
+			ComposerPet: &model.ThemeComposerPet{
+				Version: 1,
+				Name:    "NewPet",
+				Sprite:  "assets/new.png",
+			},
+		},
+		Variants: []model.EditableThemeVariant{
+			{
+				ID:       "custom-dark",
+				FileName: "dark.json",
+				Label:    "Custom Pet Dark",
+				Mode:     "dark",
+				Seeds: model.ThemeSeeds{
+					Background:        "#0f172a",
+					Foreground:        "#f8fafc",
+					Primary:           "#38bdf8",
+					PrimaryForeground: "#041520",
+					CodeForeground:    "#7dd3fc",
+				},
+			},
+		},
+	}
+	res, err := themes.SaveDraftPack(dstRoot, srcDir, req)
+	if err != nil {
+		t.Fatalf("SaveDraftPack failed: %v", err)
+	}
+	savedPet := themes.ReadPackComposerPetRaw(res.Directory)
+	if savedPet == nil || savedPet.Name != "NewPet" || savedPet.Sprite != "assets/new.png" {
+		t.Fatalf("expected caller-supplied ComposerPet to be preserved, got %+v", savedPet)
 	}
 }

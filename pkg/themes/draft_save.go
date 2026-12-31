@@ -160,7 +160,7 @@ func SaveDraftPack(destThemesRoot, sourceDir string, req model.SaveThemePackDraf
 	if err := seedDraftAssets(stagingDir, sourceDir, req); err != nil {
 		return model.ThemePackActionResult{}, err
 	}
-	if sourceDir != "" {
+	if req.Manifest.ComposerPet == nil && sourceDir != "" {
 		req.Manifest.ComposerPet = ReadPackComposerPetRaw(sourceDir)
 	}
 	if req.SourceType == model.ThemeSourceCommunity || (req.SourcePackID != "" && req.SourcePackID != packID) {

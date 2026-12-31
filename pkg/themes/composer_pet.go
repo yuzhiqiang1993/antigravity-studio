@@ -8,12 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"image/png"
-	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/limitio"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -87,8 +87,8 @@ func ValidateComposerPet(packDir string, raw *model.ThemeComposerPet) ([]string,
 
 // ReadPackComposerPetRaw 读取主题包 plugin.json 中声明的原始 composerPet 配置（未声明时返回 nil）。
 func ReadPackComposerPetRaw(packDir string) *model.ThemeComposerPet {
-	rawBytes, err := os.ReadFile(filepath.Join(packDir, "plugin.json"))
-	if err != nil || int64(len(rawBytes)) > MaxManifestBytes {
+	rawBytes, exceeded, err := limitio.ReadFile(filepath.Join(packDir, "plugin.json"), MaxManifestBytes)
+	if err != nil || exceeded {
 		return nil
 	}
 	var doc struct {
@@ -281,12 +281,15 @@ func validatePetSpriteFile(packDir, relPath, expectedLayout string) (*validatedP
 	default:
 		return nil, fmt.Errorf("仅支持 .png 或 .webp 透明精灵图（收到 %q）", ext)
 	}
-	data, err := os.ReadFile(absPath)
+	data, exceeded, err := limitio.ReadFile(absPath, MaxComposerPetSpriteBytes)
 	if err != nil {
 		return nil, err
 	}
-	if len(data) == 0 || len(data) > MaxComposerPetSpriteBytes {
-		return nil, fmt.Errorf("精灵图体积须在 1..%d 字节内（当前 %d 字节）", MaxComposerPetSpriteBytes, len(data))
+	if exceeded {
+		return nil, fmt.Errorf("精灵图体积超出上限 %d 字节", MaxComposerPetSpriteBytes)
+	}
+	if len(data) == 0 {
+		return nil, fmt.Errorf("精灵图体积须在 1..%d 字节内（当前 0 字节）", MaxComposerPetSpriteBytes)
 	}
 	if err := validateRasterMagic(ext, data); err != nil {
 		return nil, err
@@ -295,63 +298,9 @@ func validatePetSpriteFile(packDir, relPath, expectedLayout string) (*validatedP
 	if err != nil {
 		return nil, err
 	}
-	if w <= 0 || h <= 0 || w > MaxComposerPetSpriteDimension || h > MaxComposerPetSpriteDimension {
-		return nil, fmt.Errorf("精灵图尺寸超出上限 %dx%d（当前 %dx%d）", MaxComposerPetSpriteDimension, MaxComposerPetSpriteDimension, w, h)
-	}
-	if w%ComposerPetCols != 0 {
-		return nil, fmt.Errorf("精灵图宽度 %d 必须能被 %d 列整除", w, ComposerPetCols)
-	}
-	frame := w / ComposerPetCols
-	if frame < ComposerPetMinFrameSize {
-		return nil, fmt.Errorf("单格尺寸 %dpx 过小（至少 %dpx）", frame, ComposerPetMinFrameSize)
-	}
-	var (
-		dual        bool
-		rowsPerMode int
-	)
-	switch expectedLayout {
-	case "single-4x8":
-		if h != frame*4 {
-			return nil, fmt.Errorf("single-4x8 高度应为 %dpx（4 行 × %dpx），实际 %dpx", frame*4, frame, h)
-		}
-		dual, rowsPerMode = false, 4
-	case "single-5x8":
-		if h != frame*5 {
-			return nil, fmt.Errorf("single-5x8 高度应为 %dpx（5 行 × %dpx），实际 %dpx", frame*5, frame, h)
-		}
-		dual, rowsPerMode = false, 5
-	case "dual-8x8":
-		if h != frame*8 {
-			return nil, fmt.Errorf("dual-8x8 高度应为 %dpx（8 行 × %dpx），实际 %dpx", frame*8, frame, h)
-		}
-		dual, rowsPerMode = true, 4
-	case "dual-10x8":
-		if h != frame*10 {
-			return nil, fmt.Errorf("dual-10x8 高度应为 %dpx（10 行 × %dpx），实际 %dpx", frame*10, frame, h)
-		}
-		dual, rowsPerMode = true, 5
-	case "single":
-		switch h {
-		case frame * 4:
-			dual, rowsPerMode = false, 4
-		case frame * 5:
-			dual, rowsPerMode = false, 5
-		default:
-			return nil, fmt.Errorf("精灵图 %dx%d 不符合 4×8（高 %d）或 5×8（高 %d）标准网格", w, h, frame*4, frame*5)
-		}
-	default:
-		switch h {
-		case frame * 4:
-			dual, rowsPerMode = false, 4
-		case frame * 5:
-			dual, rowsPerMode = false, 5
-		case frame * 8:
-			dual, rowsPerMode = true, 4
-		case frame * 10:
-			dual, rowsPerMode = true, 5
-		default:
-			return nil, fmt.Errorf("精灵图 %dx%d 不符合 4×8（高 %d）、5×8（高 %d）、8×8（高 %d）或 10×8（高 %d）标准网格", w, h, frame*4, frame*5, frame*8, frame*10)
-		}
+	dual, rowsPerMode, err := resolvePetSpriteGrid(w, h, expectedLayout)
+	if err != nil {
+		return nil, err
 	}
 	return &validatedPetSprite{
 		relPath:     cleaned,
@@ -360,6 +309,63 @@ func validatePetSpriteFile(packDir, relPath, expectedLayout string) (*validatedP
 		dual:        dual,
 		rowsPerMode: rowsPerMode,
 	}, nil
+}
+
+func resolvePetSpriteGrid(w, h int, expectedLayout string) (bool, int, error) {
+	if w <= 0 || h <= 0 || w > MaxComposerPetSpriteDimension || h > MaxComposerPetSpriteDimension {
+		return false, 0, fmt.Errorf("精灵图尺寸超出上限 %dx%d（当前 %dx%d）", MaxComposerPetSpriteDimension, MaxComposerPetSpriteDimension, w, h)
+	}
+	if w%ComposerPetCols != 0 {
+		return false, 0, fmt.Errorf("精灵图宽度 %d 必须能被 %d 列整除", w, ComposerPetCols)
+	}
+	frame := w / ComposerPetCols
+	if frame < ComposerPetMinFrameSize {
+		return false, 0, fmt.Errorf("单格尺寸 %dpx 过小（至少 %dpx）", frame, ComposerPetMinFrameSize)
+	}
+	switch expectedLayout {
+	case "single-4x8":
+		if h != frame*4 {
+			return false, 0, fmt.Errorf("single-4x8 高度应为 %dpx（4 行 × %dpx），实际 %dpx", frame*4, frame, h)
+		}
+		return false, 4, nil
+	case "single-5x8":
+		if h != frame*5 {
+			return false, 0, fmt.Errorf("single-5x8 高度应为 %dpx（5 行 × %dpx），实际 %dpx", frame*5, frame, h)
+		}
+		return false, 5, nil
+	case "dual-8x8":
+		if h != frame*8 {
+			return false, 0, fmt.Errorf("dual-8x8 高度应为 %dpx（8 行 × %dpx），实际 %dpx", frame*8, frame, h)
+		}
+		return true, 4, nil
+	case "dual-10x8":
+		if h != frame*10 {
+			return false, 0, fmt.Errorf("dual-10x8 高度应为 %dpx（10 行 × %dpx），实际 %dpx", frame*10, frame, h)
+		}
+		return true, 5, nil
+	case "single":
+		switch h {
+		case frame * 4:
+			return false, 4, nil
+		case frame * 5:
+			return false, 5, nil
+		default:
+			return false, 0, fmt.Errorf("精灵图 %dx%d 不符合 4×8（高 %d）或 5×8（高 %d）标准网格", w, h, frame*4, frame*5)
+		}
+	default:
+		switch h {
+		case frame * 4:
+			return false, 4, nil
+		case frame * 5:
+			return false, 5, nil
+		case frame * 8:
+			return true, 4, nil
+		case frame * 10:
+			return true, 5, nil
+		default:
+			return false, 0, fmt.Errorf("精灵图 %dx%d 不符合 4×8（高 %d）、5×8（高 %d）、8×8（高 %d）或 10×8（高 %d）标准网格", w, h, frame*4, frame*5, frame*8, frame*10)
+		}
+	}
 }
 
 func decodePetSpriteDimensions(ext string, data []byte) (int, int, error) {

@@ -147,7 +147,7 @@ func syncPackHostColumnHalf(packDir string, conversationWide bool) (bool, error)
 		if bytes.Equal(raw, next) {
 			continue
 		}
-		if writeErr := os.WriteFile(filePath, next, 0o600); writeErr != nil {
+		if writeErr := writeThemeFileAtomically(filePath, next); writeErr != nil {
 			return updated, writeErr
 		}
 		updated = true
@@ -194,10 +194,41 @@ func syncThemeFileContrastOpacity(filePath string, contrastStrong bool) (bool, e
 	if err != nil {
 		return false, err
 	}
-	if err := os.WriteFile(filePath, append(encoded, '\n'), 0o600); err != nil {
+	if err := writeThemeFileAtomically(filePath, append(encoded, '\n')); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+func writeThemeFileAtomically(filePath string, data []byte) error {
+	dir := filepath.Dir(filePath)
+	tmp, err := os.CreateTemp(dir, ".theme-sync-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	success := false
+	defer func() {
+		if !success {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, filePath); err != nil {
+		return err
+	}
+	success = true
+	return nil
 }
 
 func applyWallpapersContrastOpacity(doc map[string]json.RawMessage, contrastStrong bool) bool {
