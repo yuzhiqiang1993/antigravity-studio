@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store/paths"
 )
 
 // Client 负责连接运行中的 Studio 本机控制面；未运行时可自动后台拉起 Studio。
@@ -40,7 +40,7 @@ func WithAutoStart(enabled bool) ClientOption {
 // NewClient 创建本机控制面 HTTP 客户端（显式禁用外部代理，强制直连环回地址）。
 func NewClient(opts ...ClientOption) *Client {
 	c := &Client{
-		statePath: store.NewAppDataPaths().ControlStateFile(),
+		statePath: paths.NewAppDataPaths().ControlStateFile(),
 		autoStart: true,
 		httpClient: &http.Client{
 			Timeout: 210 * time.Second,
