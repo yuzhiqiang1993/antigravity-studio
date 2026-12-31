@@ -371,7 +371,7 @@ func (f *modelForm) applyReasoning(b *model.ProviderModelBinding) string {
 		next[level] = *value
 	}
 	if text := strings.TrimSpace(f.custom.Peek()); text != "" {
-		value, ok := customMapping(f.protocol, text, b.TokenLimits.OutputTokenLimit)
+		value, ok := model.ParseCustomReasoningMapping(f.protocol, text, b.TokenLimits.OutputTokenLimit)
 		if !ok {
 			return f.T("reasoningCustomValueInvalid")
 		}

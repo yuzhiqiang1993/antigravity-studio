@@ -17,3 +17,22 @@ func TestLevelStringToBudgetCompatibility(t *testing.T) {
 		t.Errorf("NormalizeThinkingLevelString(very-high) = %q, want HIGH", got)
 	}
 }
+
+func TestCustomReasoningMappingByProtocol(t *testing.T) {
+	for _, tc := range []struct{ protocol, text, kind, value string }{
+		{ProtocolOpenAIChatCompletions, " high ", "effort", `"high"`},
+		{ProtocolOpenAIResponses, "512", "effort", `"512"`},
+		{ProtocolAnthropicMessages, " ADAPTIVE ", "adaptive", ""},
+		{ProtocolAnthropicMessages, "medium", "effort", `"medium"`},
+		{ProtocolAnthropicMessages, "1024", "budget_tokens", "1024"},
+		{ProtocolAnthropicMessages, "4096", "", ""},
+		{ProtocolGeminiGenerateContent, "HIGH", "native_level", `"HIGH"`},
+		{ProtocolGeminiGenerateContent, "4096", "budget_tokens", "4096"},
+		{ProtocolGeminiGenerateContent, "512", "", ""},
+	} {
+		got, ok := ParseCustomReasoningMapping(tc.protocol, tc.text, new(int64(4096)))
+		if ok != (tc.kind != "") || ok && (got.Kind != tc.kind || string(got.Value) != tc.value) {
+			t.Errorf("%s %q 得到 %+v %t", tc.protocol, tc.text, got, ok)
+		}
+	}
+}

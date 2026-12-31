@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -281,34 +280,6 @@ func encodeLevels(c *model.ReasoningCapability, mappings map[string]model.Reason
 	}
 	c.Levels = next.Levels
 	return true
-}
-
-func customMapping(protocol, text string, out *int64) (model.ReasoningMapping, bool) {
-	var m model.ReasoningMapping
-	text = strings.TrimSpace(text)
-	n, err := strconv.Atoi(text)
-	switch {
-	case protocol == model.ProtocolOpenAIChatCompletions || protocol == model.ProtocolOpenAIResponses:
-		m = model.ReasoningMapping{Kind: "effort"}
-	case err == nil:
-		if n < 1024 {
-			return m, false
-		}
-		m = model.BudgetMapping(n)
-	case protocol == model.ProtocolAnthropicMessages && strings.EqualFold(text, "adaptive"):
-		m.Kind = "adaptive"
-	case protocol == model.ProtocolAnthropicMessages:
-		m.Kind = "effort"
-	default:
-		m.Kind = "native_level"
-	}
-	if m.Kind == "effort" || m.Kind == "native_level" {
-		data, _ := json.Marshal(text)
-		if json.Unmarshal(data, &m.Value) != nil {
-			return m, false
-		}
-	}
-	return m, model.IsReasoningMappingSupported(protocol, m, out)
 }
 
 func alignProtocol(b *model.ProviderModelBinding, protocol string) string {

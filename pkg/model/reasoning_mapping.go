@@ -160,6 +160,33 @@ func DefaultReasoningMapping(protocol ProviderProtocol, level ReasoningLevel) *R
 	}
 }
 
+// ParseCustomReasoningMapping 解析自定义思考值。OpenAI 始终按 effort 处理，
+// 其他协议沿用桌面表单的预算下限，空值由调用方按清除或缺省处理。
+func ParseCustomReasoningMapping(protocol ProviderProtocol, text string, out *int64) (ReasoningMapping, bool) {
+	var m ReasoningMapping
+	text = strings.TrimSpace(text)
+	n, err := strconv.Atoi(text)
+	switch {
+	case protocol == ProtocolOpenAIChatCompletions || protocol == ProtocolOpenAIResponses:
+		m = ReasoningMapping{Kind: "effort"}
+	case err == nil:
+		if n < AnthropicMinThinkingBudget {
+			return m, false
+		}
+		m = BudgetMapping(n)
+	case protocol == ProtocolAnthropicMessages && strings.EqualFold(text, "adaptive"):
+		m.Kind = "adaptive"
+	case protocol == ProtocolAnthropicMessages:
+		m.Kind = "effort"
+	default:
+		m.Kind = "native_level"
+	}
+	if m.Kind == "effort" || m.Kind == "native_level" {
+		m.Value = jsonwire.Value(jsonwire.Scalar(text))
+	}
+	return m, IsReasoningMappingSupported(protocol, m, out)
+}
+
 // IsReasoningMappingSupported 校验映射是否被协议支持。
 func IsReasoningMappingSupported(protocol ProviderProtocol, mapping ReasoningMapping, outputTokenLimit *int64) bool {
 	kind := strings.ToLower(strings.TrimSpace(mapping.Kind))
