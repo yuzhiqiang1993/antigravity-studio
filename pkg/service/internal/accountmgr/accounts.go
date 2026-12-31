@@ -1,6 +1,7 @@
 package accountmgr
 
 import (
+	"fmt"
 	"strings"
 
 	hostaccount "github.com/yuzhiqiang1993/antigravity-studio/pkg/host/account"
@@ -219,6 +220,52 @@ func (s *Service) RenameCustomTag(oldTag, newTag string) error {
 // DeleteCustomTag 删除全局自定义分类标签并级联移除
 func (s *Service) DeleteCustomTag(tag string) error {
 	return s.afterEdit(s.Accounts.DeleteCustomTag(tag))
+}
+
+// UpdateMetadata 辅助控制面按指定字段修改账号，保留各项更新原有的通知与调度行为。
+func (s *Service) UpdateMetadata(acc model.AccountInfo, primary, pin, disabled *bool, tags *[]string, note, tier *string) error {
+	if primary != nil && !*primary {
+		return fmt.Errorf("请选择另一个账号设为主号")
+	}
+	if tier != nil {
+		if _, ok := model.NormalizeUltraTier(*tier); !ok {
+			return fmt.Errorf("Ultra 档位仅支持 5x、20x 或空串")
+		}
+	}
+	if primary != nil && !acc.IsActive {
+		if err := s.SetPrimaryAccount(acc.ID); err != nil {
+			return err
+		}
+	}
+	if pin != nil && acc.IsPinned != *pin {
+		if err := s.TogglePinAccount(acc.ID); err != nil {
+			return err
+		}
+	}
+	if disabled != nil && acc.Disabled != *disabled {
+		if err := s.SetAccountDisabled(acc.ID, *disabled); err != nil {
+			return err
+		}
+	}
+	var err error
+	if tags != nil {
+		text := strings.TrimSpace(model.StringOrEmpty(acc.CustomNote))
+		if note != nil {
+			text = *note
+		}
+		err = s.UpdateAccountTags(acc.ID, *tags, text)
+	} else if note != nil {
+		err = s.UpdateAccountNote(acc.ID, *note)
+	}
+	if err != nil {
+		return err
+	}
+	if tier != nil {
+		if err := s.UpdateAccountUltraTier(acc.ID, *tier); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // BatchUpdateAccountTags 整批提交成功后仅通知一次，未修改的账号不计入成功数。

@@ -39,7 +39,6 @@ type API interface {
 	RefreshHosts() []model.HostDetailedStatus
 	RetryGlobalShortcuts() model.GlobalShortcutsStatus
 	RevokeAccountRefreshToken(accountID string) (*model.RevokeRefreshTokenResult, error)
-	SetAccountDisabled(id string, disabled bool) error
 	SetAllClaudeScreeningSelected(selected bool)
 	SetRelayConfig(config model.AccountPoolRelayConfig, expectedRevision int64) error
 	StartAccountReauthorizationWithOptions(accountID string, opts model.StartOAuthBrowserOptions) (*auth.OAuthURLResponse, error)
@@ -60,15 +59,10 @@ type API interface {
 	SaveCompressionPolicy(targetType string, targetID string, policy *model.ModelCompressionPolicy) error
 	SetOfficialCatalogAccount(accountID string) error
 	SetOfficialCatalogHost(host string) error
-	SetPrimaryAccount(id string) error
 	SwitchAccount(req model.AccountSwitchRequest) (*model.AccountSwitchReport, error)
 	TestAccountProxy(accountID string, proxyConfig model.AccountProxyConfig) (*model.OutboundProxyTestResult, error)
 	TestOutboundProxy(cfg model.OutboundProxyConfig) (*model.OutboundProxyTestResult, error)
 	ToggleOfficialModelGroup(modelIDs []string, enable bool) error
-	TogglePinAccount(id string) error
-	UpdateAccountNote(id string, note string) error
-	UpdateAccountTags(id string, tags []string, note string) error
-	UpdateAccountUltraTier(id string, ultraTier string) error
 	UpdateAiTitleModel(modelID string) error
 	UpdateLanguage(lang string) error
 	UpdateQuotaRefreshConfig(enabled bool, activeSec int, bgSec int, backgroundEnabled bool) error
@@ -99,6 +93,7 @@ type Service struct {
 	UpdateConfig      func(func(*model.AppConfig) error) (model.AppConfig, error)
 	UpdateGeneral     func(applyWindow bool, patch func(*model.AppConfig) error) error
 	AfterGeneralPatch func(pricingChanged, retentionChanged, shortcutsChanged bool)
+	UpdateAccountMeta func(acc model.AccountInfo, primary, pin, disabled *bool, tags *[]string, note, tier *string) error
 	SaveAccountProxy  func(string, *model.AccountProxyConfig, *model.AccountInfo) error
 	EmitAction        func(string, string, string)
 }

@@ -47,6 +47,7 @@ func (s *StudioService) buildControlService() *controlplane.Service {
 				}
 			}
 		},
+		UpdateAccountMeta: s.accounts().UpdateMetadata,
 		SaveAccountProxy: func(id string, cfg *model.AccountProxyConfig, before *model.AccountInfo) error {
 			return s.accounts().UpdateAccountProxyConfigIfCurrent(id, cfg, before)
 		},
