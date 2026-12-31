@@ -11,7 +11,7 @@ import (
 )
 
 // The caller holds queryMu; date filtering deliberately remains after reconciliation.
-func (r *UsageRepository) aggregateUsageStatsLocked(start, end int64, loc *time.Location, kind string, filters *model.UsageFilter, pricing *store.PricingCatalog) (*model.UsageStats, error) {
+func (r *UsageRepository) aggregateUsageStatsLocked(work usageWork, start, end int64, loc *time.Location, kind string, filters *model.UsageFilter, pricing *store.PricingCatalog) (*model.UsageStats, error) {
 	defer r.touchUsageRawLocked()
 	host, _, _ := r.loadDiskCacheEntries()
 	r.mu.RLock()
@@ -20,13 +20,19 @@ func (r *UsageRepository) aggregateUsageStatsLocked(start, end int64, loc *time.
 	if cacheErr != nil {
 		return nil, cacheErr
 	}
-	activity, err := r.loadActivityEntries(start, end, host)
+	activity, err := r.loadActivityEntries(work, start, end, host)
 	if err != nil {
 		return nil, err
 	}
-	filteredHost := filterUsageHostEntries(host, activity, start, end)
-	entries, excluded := reconcileUsageEntries(filteredHost, activity)
-	return r.aggregateUsageEntries(entries, excluded, start, end, loc, kind, newUsageFilterMatcher(filters), pricing, r.GetExchangeRate()), nil
+	filteredHost, err := work.filterUsageHostEntries(host, activity, start, end)
+	if err != nil {
+		return nil, err
+	}
+	entries, excluded, err := work.reconcileUsageEntries(filteredHost, activity)
+	if err != nil {
+		return nil, err
+	}
+	return r.aggregateUsageEntries(work, entries, excluded, start, end, loc, kind, newUsageFilterMatcher(filters), pricing, r.GetExchangeRate())
 }
 
 func emptyUsageStats(rate float64, revision string) *model.UsageStats {
@@ -139,7 +145,7 @@ func usageOverrideLookup(pricing *store.PricingCatalog) func([]string) cachedPri
 	})
 }
 
-func (r *UsageRepository) aggregateUsageEntries(entries, excluded []ParsedEntry, start, end int64, loc *time.Location, kind string, matcher *usageFilterMatcher, pricing *store.PricingCatalog, cnyRate float64) *model.UsageStats {
+func (r *UsageRepository) aggregateUsageEntries(work usageWork, entries, excluded []ParsedEntry, start, end int64, loc *time.Location, kind string, matcher *usageFilterMatcher, pricing *store.PricingCatalog, cnyRate float64) (*model.UsageStats, error) {
 	stats := emptyUsageStats(cnyRate, pricing.Revision())
 	models := map[string]*model.UsageModelBucket{}
 	sources := map[string]*model.UsageSourceBucket{}
@@ -153,13 +159,19 @@ func (r *UsageRepository) aggregateUsageEntries(entries, excluded []ParsedEntry,
 	inRange := func(entry ParsedEntry) bool {
 		return entry.EpochMillis >= start && entry.EpochMillis <= end && matcher.matchSource(entry.AppSource)
 	}
-	for _, entry := range excluded {
+	for i, entry := range excluded {
+		if err := work.checkpoint(i, usageAggregationBatch); err != nil {
+			return nil, err
+		}
 		if inRange(entry) && matcher.matchModel(entry.ModelID+entry.ServiceTierSuffix) {
 			stats.ExcludedCalls++
 			stats.ExcludedTokens += entry.TotalTokens
 		}
 	}
-	for _, entry := range entries {
+	for i, entry := range entries {
+		if err := work.checkpoint(i, usageAggregationBatch); err != nil {
+			return nil, err
+		}
 		if !inRange(entry) {
 			continue
 		}
@@ -208,7 +220,7 @@ func (r *UsageRepository) aggregateUsageEntries(entries, excluded []ParsedEntry,
 	finalizeUsageCacheCoverage(stats, reportedCacheRead)
 	finalizeUsageDimensions(stats, models, sources, candidates)
 	calendar.appendBuckets(stats, days, start, end, loc, kind)
-	return stats
+	return stats, work.ctx.Err()
 }
 
 func finalizeUsageDimensions(

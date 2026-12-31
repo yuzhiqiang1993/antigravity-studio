@@ -1,7 +1,6 @@
 package usage
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -13,14 +12,14 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
-func (r *UsageRepository) loadActivityEntries(start, end int64, host []ParsedEntry) ([]ParsedEntry, error) {
+func (r *UsageRepository) loadActivityEntries(work usageWork, start, end int64, host []ParsedEntry) ([]ParsedEntry, error) {
 	db, err := r.getDB()
 	if err != nil || db == nil {
 		return nil, err
 	}
 	// Both reads must see the same log snapshot, including when a writer replaces
 	// a record between the range read and the related-response lookup.
-	tx, err := db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+	tx, err := db.BeginTx(work.ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, fmt.Errorf("begin usage log snapshot: %w", err)
 	}
@@ -35,9 +34,9 @@ func (r *UsageRepository) loadActivityEntries(start, end int64, host []ParsedEnt
 		if queryErr != nil {
 			return nil, fmt.Errorf("read usage logs: %w", queryErr)
 		}
-		return r.readUsageActivityRows(rows, related)
+		return r.readUsageActivityRows(work, rows, related)
 	}
-	rows, err := tx.Query(fmt.Sprintf(selectLogs, "timestamp >= ? AND timestamp <= ?"), start, end)
+	rows, err := tx.QueryContext(work.ctx, fmt.Sprintf(selectLogs, "timestamp >= ? AND timestamp <= ?"), start, end)
 	entries, err := read(rows, err, nil)
 	if err != nil {
 		return nil, err
@@ -55,11 +54,13 @@ func (r *UsageRepository) loadActivityEntries(start, end int64, host []ParsedEnt
 			sessions[entry.ConversationID] = true
 		}
 	}
-	for i := range host {
-		seed(&host[i])
-	}
-	for i := range entries {
-		seed(&entries[i])
+	for _, group := range [][]ParsedEntry{host, entries} {
+		for i := range group {
+			if err := work.checkpoint(i, usageAggregationBatch); err != nil {
+				return nil, err
+			}
+			seed(&group[i])
+		}
 	}
 	if len(related) == 0 {
 		return entries, nil
@@ -74,7 +75,7 @@ func (r *UsageRepository) loadActivityEntries(start, end int64, host []ParsedEnt
 	}
 	// The session index bounds the lookup; stream and discard unrelated rows
 	// instead of retaining or decoding every historical log into ParsedEntry.
-	rows, err = tx.Query(fmt.Sprintf(selectLogs, "session_id IN (SELECT value FROM json_each(?)) AND (timestamp < ? OR timestamp > ?)"), string(encoded), start, end)
+	rows, err = tx.QueryContext(work.ctx, fmt.Sprintf(selectLogs, "session_id IN (SELECT value FROM json_each(?)) AND (timestamp < ? OR timestamp > ?)"), string(encoded), start, end)
 	outside, err := read(rows, err, related)
 	if err != nil {
 		return nil, err
@@ -91,11 +92,15 @@ func (r *UsageRepository) loadActivityEntries(start, end int64, host []ParsedEnt
 
 // Counts from legacy logs remain visible, but without the semantics marker they
 // cannot assert completeness. Missing dimensions are not inferred from price.
-func (r *UsageRepository) readUsageActivityRows(rows *sql.Rows, related map[usageRespKey]bool) ([]ParsedEntry, error) {
+func (r *UsageRepository) readUsageActivityRows(work usageWork, rows *sql.Rows, related map[usageRespKey]bool) ([]ParsedEntry, error) {
 	defer rows.Close()
 	var entries []ParsedEntry
 	identityCache := make(map[string]model.ActivityModelIdentity)
-	for rows.Next() {
+	// 关联查询会丢弃大量无关记录，按实际读取行数计入预算。
+	for i := 0; rows.Next(); i++ {
+		if err := work.checkpoint(i, usageLogBatch); err != nil {
+			return nil, err
+		}
 		var entry ParsedEntry
 		var identityJSON, metadataJSON string
 		var input, output, cacheRead, cacheWrite, reasoning, unattributed, total sql.NullInt64

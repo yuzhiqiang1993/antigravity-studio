@@ -27,22 +27,25 @@ func (entry *ParsedEntry) respKey() (usageRespKey, bool) {
 }
 
 // 先保留可能与查询窗口内记录关联的整段会话，最终的日期过滤在对账后进行。
-func filterUsageHostEntries(host, activity []ParsedEntry, start, end int64) []ParsedEntry {
+func (work usageWork) filterUsageHostEntries(host, activity []ParsedEntry, start, end int64) ([]ParsedEntry, error) {
 	const smallHostBatch = 256
 	if len(host) <= smallHostBatch {
-		return host
+		return host, nil
 	}
 	inRangeCount := 0
 	for i := range host {
+		if err := work.checkpoint(i, usageAggregationBatch); err != nil {
+			return nil, err
+		}
 		if host[i].EpochMillis >= start && host[i].EpochMillis <= end {
 			inRangeCount++
 		}
 	}
 	if inRangeCount > len(host)/2 {
-		return host
+		return host, nil
 	}
 	if inRangeCount == 0 && len(activity) == 0 {
-		return nil
+		return nil, nil
 	}
 	activeConvs := make(map[string]bool, inRangeCount+len(activity))
 	activeRespIDs := make(map[string]bool, inRangeCount+len(activity))
@@ -55,15 +58,24 @@ func filterUsageHostEntries(host, activity []ParsedEntry, start, end int64) []Pa
 		}
 	}
 	for i := range host {
+		if err := work.checkpoint(i, usageAggregationBatch); err != nil {
+			return nil, err
+		}
 		if host[i].EpochMillis >= start && host[i].EpochMillis <= end {
 			include(&host[i])
 		}
 	}
 	for i := range activity {
+		if err := work.checkpoint(i, usageAggregationBatch); err != nil {
+			return nil, err
+		}
 		include(&activity[i])
 	}
 	if len(activeRespIDs) > 0 {
 		for i := range host {
+			if err := work.checkpoint(i, usageAggregationBatch); err != nil {
+				return nil, err
+			}
 			if host[i].ConversationID == "" {
 				continue
 			}
@@ -74,13 +86,16 @@ func filterUsageHostEntries(host, activity []ParsedEntry, start, end int64) []Pa
 	}
 	filtered := make([]ParsedEntry, 0, inRangeCount+len(activeConvs)*4)
 	for i := range host {
+		if err := work.checkpoint(i, usageAggregationBatch); err != nil {
+			return nil, err
+		}
 		entry := &host[i]
 		if (entry.EpochMillis >= start && entry.EpochMillis <= end) ||
 			entry.ConversationID == "" || activeConvs[entry.ConversationID] {
 			filtered = append(filtered, *entry)
 		}
 	}
-	return filtered
+	return filtered, nil
 }
 
 func isClonedHostResponse(a, b ParsedEntry) bool {
@@ -115,27 +130,33 @@ func preferClonedHostEntry(candidate, current ParsedEntry, respID string, activi
 	return candidate.ConversationID < current.ConversationID
 }
 
-func buildReconcileHints(host, activity []ParsedEntry) (map[usageRespKey]bool, map[string]int) {
+func (work usageWork) buildReconcileHints(host, activity []ParsedEntry) (map[usageRespKey]bool, map[string]int, error) {
 	activityRespConvs := make(map[usageRespKey]bool, len(activity))
 	for i := range activity {
+		if err := work.checkpoint(i, usageAggregationBatch); err != nil {
+			return nil, nil, err
+		}
 		if key, ok := activity[i].respKey(); ok {
 			activityRespConvs[key] = true
 		}
 	}
 	hostConvCounts := make(map[string]int, 64)
 	for i := range host {
+		if err := work.checkpoint(i, usageAggregationBatch); err != nil {
+			return nil, nil, err
+		}
 		if host[i].ConversationID != "" {
 			hostConvCounts[host[i].ConversationID]++
 		}
 	}
-	return activityRespConvs, hostConvCounts
+	return activityRespConvs, hostConvCounts, nil
 }
 
 // Strong identities merge observations. Without a shared ID, the full host
 // conversation is authoritative: log timestamps are request-start times, while
 // host times may be response/completion times. Their min/max cannot prove that
 // an unlinked log is a new call. Such logs are disclosed separately.
-func reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []ParsedEntry) {
+func (work usageWork) reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []ParsedEntry, error) {
 	totalCap := len(host) + len(activity)
 	entries := make([]ParsedEntry, 0, totalCap)
 	var excluded []ParsedEntry
@@ -146,7 +167,10 @@ func reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []Parse
 	firstIndexes := make([]int, len(host))
 	records := make(map[string]int, totalCap)
 	evidence := make([]usageMergeEvidence, 0, totalCap)
-	activityRespConvs, hostConvCounts := buildReconcileHints(host, activity)
+	activityRespConvs, hostConvCounts, err := work.buildReconcileHints(host, activity)
+	if err != nil {
+		return nil, nil, err
+	}
 	responseIndex := func(key usageRespKey) (int, bool) {
 		if key.respID == "" {
 			return 0, false
@@ -174,6 +198,9 @@ func reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []Parse
 		return index, !exists
 	}
 	for i := range host {
+		if err := work.checkpoint(i, usageAggregationBatch); err != nil {
+			return nil, nil, err
+		}
 		entry := &host[i]
 		convKey, hasConv := entry.convKey()
 		respKey, hasResp := entry.respKey()
@@ -183,7 +210,10 @@ func reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []Parse
 		index, exists := responseIndex(respKey)
 		preferOnTie := false
 		if hasResp && !exists {
-			for _, candidate := range hostByResp[respKey.respID] {
+			for j, candidate := range hostByResp[respKey.respID] {
+				if err := work.checkpoint(j, usageAggregationBatch); err != nil {
+					return nil, nil, err
+				}
 				if isClonedHostResponse(entries[candidate], *entry) {
 					index, exists = candidate, true
 					preferOnTie = preferClonedHostEntry(*entry, entries[candidate], respKey.respID, activityRespConvs, hostConvCounts)
@@ -200,7 +230,10 @@ func reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []Parse
 			}
 		}
 	}
-	for _, entry := range activity {
+	for i, entry := range activity {
+		if err := work.checkpoint(i, usageAggregationBatch); err != nil {
+			return nil, nil, err
+		}
 		convKey, hasConv := entry.convKey()
 		respKey, hasResp := entry.respKey()
 		index, exists := responseIndex(respKey)
@@ -213,7 +246,10 @@ func reconcileUsageEntries(host, activity []ParsedEntry) ([]ParsedEntry, []Parse
 		merge(&entry, respKey, index, exists, entry.ServiceTierSuffix != "")
 	}
 	for i, observed := range evidence {
+		if err := work.checkpoint(i, usageAggregationBatch); err != nil {
+			return nil, nil, err
+		}
 		observed.apply(&entries[i])
 	}
-	return entries, excluded
+	return entries, excluded, nil
 }

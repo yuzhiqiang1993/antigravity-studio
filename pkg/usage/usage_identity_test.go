@@ -500,42 +500,54 @@ func TestUsageRequestPricingAndUnifiedQueries(t *testing.T) {
 	}
 }
 
+func mustReconcileUsage(t *testing.T, host, activity []ParsedEntry) ([]ParsedEntry, []ParsedEntry) {
+	t.Helper()
+	entries, excluded, err := (usageWork{ctx: t.Context()}).reconcileUsageEntries(host, activity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return entries, excluded
+}
+
 func TestUsageObservationReconciliation(t *testing.T) {
 	base := ParsedEntry{RecordID: "host:1", ResponseID: "resp-1", ConversationID: "conversation", AppSource: "ide", ModelID: "gemini-4-argon", RawModelID: "gemini-4-argon-high", EpochMillis: 1000, Input: 10, TotalTokens: 10}
 	duplicate := base
 	duplicate.RecordID = "activity:1"
 	retry := duplicate
 	retry.RecordID, retry.ResponseID = "activity:2", "resp-2"
-	entries, excluded := reconcileUsageEntries([]ParsedEntry{base}, []ParsedEntry{duplicate, retry})
+	entries, excluded := mustReconcileUsage(t, []ParsedEntry{base}, []ParsedEntry{duplicate, retry})
 	if len(entries) != 2 || len(excluded) != 0 {
 		t.Fatalf("strong dedup/retry: %+v, %+v", entries, excluded)
 	}
 	conflict := duplicate
 	conflict.Input, conflict.TotalTokens = 20, 20
-	entries, _ = reconcileUsageEntries([]ParsedEntry{base}, []ParsedEntry{conflict})
+	entries, _ = mustReconcileUsage(t, []ParsedEntry{base}, []ParsedEntry{conflict})
 	if len(entries) != 1 || !entries[0].UsageIncomplete || entries[0].Input != 10 {
 		t.Fatalf("conflict must not sum snapshots: %+v", entries)
 	}
 	weak := base
 	weak.ResponseID = "cli-gen-0"
-	entries, excluded = reconcileUsageEntries([]ParsedEntry{weak}, []ParsedEntry{duplicate})
+	entries, excluded = mustReconcileUsage(t, []ParsedEntry{weak}, []ParsedEntry{duplicate})
 	if len(entries) != 1 || len(excluded) != 1 {
 		t.Fatalf("strong log with weak host still ambiguous: %+v, %+v", entries, excluded)
 	}
 	weakLog := duplicate
 	weakLog.ResponseID = ""
-	entries, excluded = reconcileUsageEntries([]ParsedEntry{base}, []ParsedEntry{weakLog})
+	entries, excluded = mustReconcileUsage(t, []ParsedEntry{base}, []ParsedEntry{weakLog})
 	if len(entries) != 1 || len(excluded) != 1 {
 		t.Fatalf("weak overlap: %+v, %+v", entries, excluded)
 	}
 	pricing := store.NewPricingCatalogFromJSON([]byte(`{"gemini-4-argon":{"input":1}}`))
-	stats := (&UsageRepository{}).aggregateUsageEntries(entries, excluded, 0, 2000, time.UTC, "custom", nil, pricing.Snapshot(), 7.25)
+	stats, aggregateErr := (&UsageRepository{}).aggregateUsageEntries(usageWork{ctx: t.Context()}, entries, excluded, 0, 2000, time.UTC, "custom", nil, pricing.Snapshot(), 7.25)
+	if aggregateErr != nil {
+		t.Fatal(aggregateErr)
+	}
 	if stats.TotalTokens != 10 || stats.ExcludedTokens != 10 || stats.TotalCalls != 1 || stats.ExcludedCalls != 1 || !stats.CostLowerBound {
 		t.Fatalf("excluded added to totals: %+v", stats)
 	}
 	other := duplicate
 	other.ConversationID = "other"
-	entries, _ = reconcileUsageEntries([]ParsedEntry{base}, []ParsedEntry{other})
+	entries, _ = mustReconcileUsage(t, []ParsedEntry{base}, []ParsedEntry{other})
 	if len(entries) != 2 {
 		t.Fatal("response IDs from different conversations collided")
 	}
@@ -726,7 +738,7 @@ func TestUsageReconciliationConflictEvidence(t *testing.T) {
 			// 最后一个低质量副本不能靠已附加的冲突标记击败 best，也不再提供新冲突。
 			last := best
 			last.RecordID, last.TimeEstimated = "last", true
-			entries, excluded := reconcileUsageEntries([]ParsedEntry{old}, []ParsedEntry{other, worse, best, last})
+			entries, excluded := mustReconcileUsage(t, []ParsedEntry{old}, []ParsedEntry{other, worse, best, last})
 			if len(entries) != 1 || len(excluded) != 0 || !reflect.DeepEqual(entries[0], want) {
 				t.Fatalf("cumulative evidence/whole winner: %+v, excluded %+v, want %+v", entries, excluded, want)
 			}
@@ -754,7 +766,10 @@ func TestUsageHoursAndDSTConserveTotals(t *testing.T) {
 			for at := tc.start; !at.After(tc.end); at = at.Add(time.Hour) {
 				entries = append(entries, ParsedEntry{ModelID: "m", EpochMillis: at.UnixMilli(), Input: 1, TotalTokens: 1})
 			}
-			stats := (&UsageRepository{}).aggregateUsageEntries(entries, nil, tc.start.UnixMilli(), tc.end.UnixMilli(), tc.location, tc.kind, nil, store.NewPricingCatalogFromJSON(nil), 7.25)
+			stats, aggregateErr := (&UsageRepository{}).aggregateUsageEntries(usageWork{ctx: t.Context()}, entries, nil, tc.start.UnixMilli(), tc.end.UnixMilli(), tc.location, tc.kind, nil, store.NewPricingCatalogFromJSON(nil), 7.25)
+			if aggregateErr != nil {
+				t.Fatal(aggregateErr)
+			}
 			var total int64
 			seen := map[string]bool{}
 			for _, bucket := range stats.DailyBuckets {
@@ -797,7 +812,10 @@ func TestUsageLegacyCacheAndReadFailure(t *testing.T) {
 	if len(entries) != 1 || !entries[0].IdentityUncertain || entries[0].ModelID != "unresolved:gemini-3.8-flash" {
 		t.Fatalf("legacy identity fabricated: %+v", entries)
 	}
-	stats := (&UsageRepository{}).aggregateUsageEntries(entries, nil, 1699999999999, 1700000000001, time.UTC, "custom", nil, repo.pricingCatalog.Snapshot(), 7.25)
+	stats, aggregateErr := (&UsageRepository{}).aggregateUsageEntries(usageWork{ctx: t.Context()}, entries, nil, 1699999999999, 1700000000001, time.UTC, "custom", nil, repo.pricingCatalog.Snapshot(), 7.25)
+	if aggregateErr != nil {
+		t.Fatal(aggregateErr)
+	}
 	if stats.UnpricedCalls != 1 || stats.EstimatedCostUsd != 0 || stats.UncertainCalls != 1 {
 		t.Fatalf("legacy silently repriced: %+v", stats)
 	}
@@ -1790,7 +1808,10 @@ func TestUsageFilterZeroTokenPlaceholders(t *testing.T) {
 		},
 	}
 
-	stats := (&UsageRepository{}).aggregateUsageEntries(entries, nil, at-1000, at+1000, time.UTC, "today", nil, store.NewPricingCatalogFromJSON(nil), 7.25)
+	stats, aggregateErr := (&UsageRepository{}).aggregateUsageEntries(usageWork{ctx: t.Context()}, entries, nil, at-1000, at+1000, time.UTC, "today", nil, store.NewPricingCatalogFromJSON(nil), 7.25)
+	if aggregateErr != nil {
+		t.Fatal(aggregateErr)
+	}
 	if stats.TotalCalls != 1 || stats.TotalTokens != 100 {
 		t.Fatalf("expected 1 call and 100 tokens, got calls=%d tokens=%d", stats.TotalCalls, stats.TotalTokens)
 	}
@@ -2130,7 +2151,7 @@ func TestUsageCrossSessionSideQuestionAndDualSourceDedup(t *testing.T) {
 		cloneB.RecordID = "standalone:" + childB + ":gen_metadata:0"
 		cloneB.ConversationID = childB
 
-		entries, excluded := reconcileUsageEntries([]ParsedEntry{cloneA, cloneB, parentHist, parentExtra}, nil)
+		entries, excluded := mustReconcileUsage(t, []ParsedEntry{cloneA, cloneB, parentHist, parentExtra}, nil)
 		if len(excluded) != 0 || len(entries) != 2 {
 			t.Fatalf("expected 2 entries without excluded, got entries=%d excluded=%d", len(entries), len(excluded))
 		}
@@ -2143,7 +2164,10 @@ func TestUsageCrossSessionSideQuestionAndDualSourceDedup(t *testing.T) {
 			}
 		}
 
-		stats := (&UsageRepository{}).aggregateUsageEntries(entries, excluded, at-1000, at+5000, time.UTC, "today", nil, store.NewPricingCatalogFromJSON(nil), 7.25)
+		stats, aggregateErr := (&UsageRepository{}).aggregateUsageEntries(usageWork{ctx: t.Context()}, entries, excluded, at-1000, at+5000, time.UTC, "today", nil, store.NewPricingCatalogFromJSON(nil), 7.25)
+		if aggregateErr != nil {
+			t.Fatal(aggregateErr)
+		}
 		if stats.TotalCalls != 2 || stats.TotalTokens != 31000 || stats.TotalConversations != 1 {
 			t.Fatalf("unexpected stats after side question dedup: %+v", stats)
 		}
@@ -2177,7 +2201,7 @@ func TestUsageCrossSessionSideQuestionAndDualSourceDedup(t *testing.T) {
 			EpochMillis: at - 500, Input: 1000, Output: 100, TotalTokens: 1100,
 		}
 
-		entries, excluded := reconcileUsageEntries([]ParsedEntry{childClone, childExtra, parentHost}, []ParsedEntry{parentLog})
+		entries, excluded := mustReconcileUsage(t, []ParsedEntry{childClone, childExtra, parentHost}, []ParsedEntry{parentLog})
 		if len(excluded) != 0 || len(entries) != 2 {
 			t.Fatalf("expected 2 entries, got entries=%d excluded=%d", len(entries), len(excluded))
 		}
@@ -2204,14 +2228,14 @@ func TestUsageCrossSessionSideQuestionAndDualSourceDedup(t *testing.T) {
 		standaloneHost.RecordID = "standalone:conv-dual:gen_metadata:0"
 		standaloneHost.AppSource = "standalone"
 
-		entries, excluded := reconcileUsageEntries([]ParsedEntry{ideHost, standaloneHost}, nil)
+		entries, excluded := mustReconcileUsage(t, []ParsedEntry{ideHost, standaloneHost}, nil)
 		if len(excluded) != 0 || len(entries) != 1 || entries[0].TotalTokens != 400 {
 			t.Fatalf("dual-source host entries not deduped: entries=%+v excluded=%+v", entries, excluded)
 		}
 
 		activityStandalone := standaloneHost
 		activityStandalone.RecordID = "activity:dual-1"
-		entries, excluded = reconcileUsageEntries([]ParsedEntry{ideHost}, []ParsedEntry{activityStandalone})
+		entries, excluded = mustReconcileUsage(t, []ParsedEntry{ideHost}, []ParsedEntry{activityStandalone})
 		if len(excluded) != 0 || len(entries) != 1 || entries[0].TotalTokens != 400 {
 			t.Fatalf("dual-source host/activity not reconciled: entries=%+v excluded=%+v", entries, excluded)
 		}
@@ -2240,7 +2264,7 @@ func TestUsageCrossSessionSideQuestionAndDualSourceDedup(t *testing.T) {
 		cloneOfA := convA
 		cloneOfA.RecordID, cloneOfA.ConversationID = "standalone:conv-c-clone:gen_metadata:0", "conv-c-clone"
 
-		entries, excluded := reconcileUsageEntries([]ParsedEntry{convA, diffTokens, diffTime, diffModel, cloneOfA}, nil)
+		entries, excluded := mustReconcileUsage(t, []ParsedEntry{convA, diffTokens, diffTime, diffModel, cloneOfA}, nil)
 		if len(excluded) != 0 || len(entries) != 4 {
 			t.Fatalf("expected 4 distinct entries (clone merged, collisions preserved), got entries=%d excluded=%d", len(entries), len(excluded))
 		}
@@ -2274,8 +2298,11 @@ func TestUsageCrossSessionSideQuestionAndDualSourceDedup(t *testing.T) {
 		childEst.TimeEstimated = true
 		host = append(host, parent, childEst)
 
-		filtered := filterUsageHostEntries(host, nil, boundary.UnixMilli(), boundary.Add(24*time.Hour-time.Millisecond).UnixMilli())
-		entries, _ := reconcileUsageEntries(filtered, nil)
+		filtered, filterErr := (usageWork{ctx: t.Context()}).filterUsageHostEntries(host, nil, boundary.UnixMilli(), boundary.Add(24*time.Hour-time.Millisecond).UnixMilli())
+		if filterErr != nil {
+			t.Fatal(filterErr)
+		}
+		entries, _ := mustReconcileUsage(t, filtered, nil)
 		if len(entries) != 1 || entries[0].ConversationID != "z-parent" || entries[0].EpochMillis != before || entries[0].TimeEstimated {
 			t.Fatalf("expected non-estimated parent entry to win across day boundary, got %+v", entries)
 		}

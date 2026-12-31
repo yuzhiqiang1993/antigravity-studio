@@ -17,13 +17,15 @@ import (
 )
 
 const (
-	usageHistoricalTTL   = 5 * time.Minute
-	usageDynamicTTL      = 10 * time.Second
-	usageScanInterval    = 60 * time.Second
-	usageRawIdle         = usageScanInterval // 一个扫描周期无人查阅即释放明细，保留汇总和增量检查点。
-	usageSummaryIdle     = 5 * time.Minute
-	usageQueryMaxEntries = 8
-	usageQueryMaxBytes   = 2 << 20
+	usageLogBatch         = 1024
+	usageAggregationBatch = 4096
+	usageHistoricalTTL    = 5 * time.Minute
+	usageDynamicTTL       = 10 * time.Second
+	usageScanInterval     = 60 * time.Second
+	usageRawIdle          = usageScanInterval // 一个扫描周期无人查阅即释放明细，保留汇总和增量检查点。
+	usageSummaryIdle      = 5 * time.Minute
+	usageQueryMaxEntries  = 8
+	usageQueryMaxBytes    = 2 << 20
 	// Conservatively includes entry/slice headers and allocator overhead. Payload
 	// capacity and the owned key bytes are counted separately.
 	usageQueryOverhead = 1024
@@ -182,7 +184,7 @@ func (r *UsageRepository) queryUsageRangeLocked(work usageWork, kind string, cus
 		return nil, err
 	}
 	before := r.query.fileInfo
-	stats, err := r.aggregateUsageStatsLocked(start, end, now.Location(), kind, filters, pricing)
+	stats, err := r.aggregateUsageStatsLocked(work, start, end, now.Location(), kind, filters, pricing)
 	if err != nil {
 		return nil, err
 	}

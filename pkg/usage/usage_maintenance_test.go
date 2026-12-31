@@ -74,3 +74,40 @@ func TestUsageCancellationDoesNotPublishPartialCheckpoints(t *testing.T) {
 		t.Fatal("failed to retry complete scan", err)
 	}
 }
+
+func TestUsageHistoryCancellationAndRetry(t *testing.T) {
+	r, db, pricing, custom, at := usageQueryTestRepository(t)
+	const count = 4097
+	_, err := db.Exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < ?)
+		INSERT INTO activity_logs (id,timestamp,method,path,status_code,duration_ms,session_id,client_source,model_id,input_tokens,total_tokens)
+		SELECT 'batch-' || i, ?, 'POST','/generate',200,1,'log-session','ide','m',1,1 FROM n`, count, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 区间查询和内存对账都应能在中途取消，且不能发布不完整的汇总。
+	for _, stopAt := range []int{1, 6} {
+		ctx, cancel := context.WithCancel(t.Context())
+		pauses := 0
+		stats, err := r.QueryUsageStatsContext(ctx, "custom", custom, nil, pricing, false, func(ctx context.Context) error {
+			pauses++
+			if pauses == stopAt {
+				cancel()
+			}
+			return ctx.Err()
+		})
+		cancel()
+		if !errors.Is(err, context.Canceled) || stats != nil || len(r.query.entries) != 0 {
+			t.Fatalf("第 %d 次让行取消失败，已让行 %d 次，缓存 %d 项，错误 %v", stopAt, pauses, len(r.query.entries), err)
+		}
+	}
+	usageQueryTestInsert(t, db, "after", at, 9)
+	stats, err := r.QueryUsageStatsWithPricing("custom", custom, nil, pricing, false)
+	if err != nil || stats.TotalCalls != count+1 || stats.TotalTokens != count+9 {
+		t.Fatal("取消后的重查遗漏记录", err)
+	}
+	if _, err = r.QueryUsageStatsContext(t.Context(), "custom", custom, nil, pricing, false, func(context.Context) error {
+		return errors.New("命中历史缓存时重复执行了汇总")
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

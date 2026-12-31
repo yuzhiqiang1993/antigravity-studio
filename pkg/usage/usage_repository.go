@@ -299,10 +299,11 @@ func (r *UsageRepository) GetUsageStatsWithPricing(timeRange string, custom *mod
 	if !valid {
 		return emptyUsageStats(r.GetExchangeRate(), pricing.Revision()), nil
 	}
-	if _, _, err := r.scanHostConversationsLocked(usageWork{ctx: context.Background()}); err != nil {
+	work := usageWork{ctx: context.Background()}
+	if _, _, err := r.scanHostConversationsLocked(work); err != nil {
 		return nil, fmt.Errorf("refresh usage cache: %w", err)
 	}
-	return r.aggregateUsageStatsLocked(start, end, now.Location(), timeRange, filters, pricing)
+	return r.aggregateUsageStatsLocked(work, start, end, now.Location(), timeRange, filters, pricing)
 }
 
 func (r *UsageRepository) applyCachedRawModelIdentity(entry *ParsedEntry) {
