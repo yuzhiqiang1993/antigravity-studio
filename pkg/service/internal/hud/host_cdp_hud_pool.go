@@ -182,7 +182,6 @@ func SummarizeHUDPool(accounts []model.AccountInfo, quotas map[string]model.Acco
 			continue
 		}
 		weight := hudPoolWeight(&snap, acc.UltraTier)
-		filterDisabledHUDGroups(&snap)
 		addHUDPoolMember(&gemini, &snap, weight, result.FiveHourThreshold, result.WeeklyThreshold)
 		if acc.ClaudeStatus != model.ProviderStatusRestricted && hasClaudeQuotaEvidence(&snap) {
 			claude.Members++
@@ -211,23 +210,8 @@ func hasClaudeQuotaEvidence(snap *model.AccountQuotaSnapshot) bool {
 	return false
 }
 
-// 展示层忽略禁用桶，并允许按窗口回退到 models；仅在需要过滤时复制，不能改共享快照。
-func filterDisabledHUDGroups(snap *model.AccountQuotaSnapshot) {
-	disabled := func(q model.ModelQuotaInfo) bool { return q.Disabled }
-	copied := false
-	for i, group := range snap.Groups {
-		if slices.ContainsFunc(group.Buckets, disabled) {
-			if !copied {
-				snap.Groups = slices.Clone(snap.Groups)
-				copied = true
-			}
-			snap.Groups[i].Buckets = slices.DeleteFunc(slices.Clone(group.Buckets), disabled)
-		}
-	}
-}
-
 func addHUDPoolMember(family *model.ComposerHUDPoolFamily, snap *model.AccountQuotaSnapshot, weight float64, fiveHourThreshold, weeklyThreshold int) {
-	weekly, five := pool.ExtractFamilyQuotaInfo(snap, family.Family)
+	weekly, five, _ := pool.DisplayQuotaWindows(snap, family.Family)
 	add := func(window **model.ComposerHUDPoolWindow, quota *model.ModelQuotaInfo, threshold float64, locked bool) (valid, blocked bool) {
 		if quota == nil || math.IsNaN(quota.RemainingFraction) || quota.RemainingFraction < 0 || quota.RemainingFraction > 1 {
 			return false, false
