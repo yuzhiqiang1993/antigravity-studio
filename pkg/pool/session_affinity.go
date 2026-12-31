@@ -74,13 +74,13 @@ func (t *sessionAccountTracker) Get(sessionID string) (accountID, family string,
 	return entry.accountID, entry.family, true
 }
 
-func (t *sessionAccountTracker) InvalidateAccount(accountID string) {
-	if t == nil || accountID == "" {
+func (t *sessionAccountTracker) invalidateAccounts(ids map[string]bool) {
+	if t == nil || len(ids) == 0 {
 		return
 	}
 	var toRemove []*list.Element
 	for elem := t.lruList.Front(); elem != nil; elem = elem.Next() {
-		if entry := elem.Value.(*sessionAccountEntry); entry.accountID == accountID {
+		if entry := elem.Value.(*sessionAccountEntry); ids[entry.accountID] {
 			toRemove = append(toRemove, elem)
 		}
 	}

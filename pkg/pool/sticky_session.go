@@ -174,13 +174,17 @@ func (s *StickySessionAccountSelector) invalidateSessionLocked(sessionID, family
 
 // InvalidateAccount 废除某个账号的所有粘性绑定（例如遇到 429 故障时）
 func (s *StickySessionAccountSelector) InvalidateAccount(accountID string) {
+	s.invalidateAccounts(map[string]bool{accountID: true})
+}
+
+func (s *StickySessionAccountSelector) invalidateAccounts(ids map[string]bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	var toRemove []*list.Element
 	for elem := s.lruList.Front(); elem != nil; elem = elem.Next() {
 		item := elem.Value.(*lruItem)
-		if item.accountID == accountID {
+		if ids[item.accountID] {
 			toRemove = append(toRemove, elem)
 		}
 	}

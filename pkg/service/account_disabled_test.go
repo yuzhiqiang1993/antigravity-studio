@@ -8,6 +8,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/relay"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func TestDisabledAccountGuardAndHostPassthrough(t *testing.T) {
@@ -67,5 +68,28 @@ func TestDisabledAccountGuardAndHostPassthrough(t *testing.T) {
 	toggle("account-b", false)
 	if s.GetConfig().AccountPoolRelayConfig.Enabled {
 		t.Fatal("restoring a member must not enable scheduling")
+	}
+}
+
+func TestBatchDisableAndUndoKeepRelayOff(t *testing.T) {
+	s, _ := newRelayConfigService(t)
+	cfg := s.GetConfig()
+	cfg.AccountPoolRelayConfig.Enabled = true
+	if err := s.SetRelayConfig(cfg.AccountPoolRelayConfig, cfg.ConfigRevision); err != nil {
+		t.Fatal(err)
+	}
+	var targets []store.AccountTarget
+	for _, a := range s.GetAccounts() {
+		targets = append(targets, store.TargetForAccount(a))
+	}
+	change, err := SetConfirmedAccountsDisabled(s, targets, true)
+	if err != nil || len(change.IDs()) != 2 || s.GetConfig().AccountPoolRelayConfig.Enabled || s.GetSummary().RelayPoolCount != 0 {
+		t.Fatalf("batch disable failed: %v", err)
+	}
+	if count, err := UndoAccountDisable(s, change); err != nil || count != 2 {
+		t.Fatal("undo did not restore both accounts", err)
+	}
+	if s.GetConfig().AccountPoolRelayConfig.Enabled || s.GetSummary().RelayPoolCount != 2 {
+		t.Fatal("undo should restore eligibility without switching on routing")
 	}
 }

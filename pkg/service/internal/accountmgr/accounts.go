@@ -148,18 +148,43 @@ func (s *Service) SetAccountDisabled(id string, disabled bool) error {
 	if err := s.Accounts.SetAccountDisabled(id, disabled); err != nil {
 		return err
 	}
+	s.availabilityChanged([]string{id}, disabled)
+	return nil
+}
+
+func (s *Service) SetConfirmedAccountsDisabled(targets []store.AccountTarget, disabled bool) (store.AvailabilityChange, error) {
+	change, err := s.Accounts.SetConfirmedAccountsDisabled(targets, disabled)
+	if err == nil {
+		s.availabilityChanged(change.IDs(), disabled)
+	}
+	return change, err
+}
+
+func (s *Service) UndoAccountDisable(change store.AvailabilityChange) (int, error) {
+	reverted, err := s.Accounts.UndoAccountDisable(change)
+	if err != nil {
+		return 0, err
+	}
+	ids := reverted.IDs()
+	s.availabilityChanged(ids, false)
+	return len(ids), nil
+}
+
+func (s *Service) availabilityChanged(ids []string, disabled bool) {
+	if len(ids) == 0 {
+		return
+	}
 	if s.Pool != nil {
-		s.Pool.AccountAvailabilityChanged(id, disabled)
+		s.Pool.AccountsAvailabilityChanged(ids, disabled)
 	}
 	s.EnforceRelay()
 	if s.RefreshScheduling != nil {
 		s.RefreshScheduling()
 	}
 	if s.Quotas != nil {
-		s.Quotas.EmitQuotaRefreshState(id)
+		s.Quotas.EmitQuotaRefreshState(ids[0])
 	}
 	s.emitStoreChanged()
-	return nil
 }
 
 // TogglePinAccount 切换账号的置顶状态

@@ -246,13 +246,22 @@ func (p *AccountPool) lockSelectionAccounts() []model.AccountInfo {
 
 // AccountAvailabilityChanged 失效的是执行绑定，宿主身份和真实冷却仍然有效。
 func (p *AccountPool) AccountAvailabilityChanged(id string, disabled bool) {
+	p.AccountsAvailabilityChanged([]string{id}, disabled)
+}
+
+// AccountsAvailabilityChanged 对一次提交只扫描一遍绑定、重算一次代跑状态。
+func (p *AccountPool) AccountsAvailabilityChanged(ids []string, disabled bool) {
+	if len(ids) == 0 {
+		return
+	}
 	p.selectorMu.Lock()
 	p.membershipRevision.Add(1)
 	if disabled {
+		removed := buildExcludedAccountMap(ids)
 		if sticky := p.GetStickySelector(); sticky != nil {
-			sticky.InvalidateAccount(id)
+			sticky.invalidateAccounts(removed)
 		}
-		p.sessionAccounts.InvalidateAccount(id)
+		p.sessionAccounts.invalidateAccounts(removed)
 	}
 	p.selectorMu.Unlock()
 	p.CheckAndRestoreHostRelay()
@@ -271,7 +280,7 @@ func (p *AccountPool) MarkCooldown(accountID string, duration time.Duration, fam
 				}
 			} else {
 				bindings.InvalidateAccount(accountID)
-				p.sessionAccounts.InvalidateAccount(accountID)
+				p.sessionAccounts.invalidateAccounts(map[string]bool{accountID: true})
 			}
 		}
 	}

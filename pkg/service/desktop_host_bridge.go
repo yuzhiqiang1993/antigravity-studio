@@ -72,6 +72,14 @@ func NotifySurfaceVisibilityChanged(s *StudioService) {
 	}
 }
 
+func SetConfirmedAccountsDisabled(s *StudioService, targets []store.AccountTarget, disabled bool) (store.AvailabilityChange, error) {
+	return s.accounts().SetConfirmedAccountsDisabled(targets, disabled)
+}
+
+func UndoAccountDisable(s *StudioService, change store.AvailabilityChange) (int, error) {
+	return s.accounts().UndoAccountDisable(change)
+}
+
 // DeleteConfirmedAccount 在落盘时复核原生确认框对应的账号身份。
 func DeleteConfirmedAccount(s *StudioService, target store.AccountTarget) error {
 	return s.accounts().DeleteAccountIfCurrent(target.ID, &target)
