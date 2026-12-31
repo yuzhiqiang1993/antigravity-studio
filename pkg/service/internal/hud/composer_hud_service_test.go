@@ -373,7 +373,7 @@ func TestInFlightHUDContextPreservesBYOKAliasAndRecalculatesOnModelSwitch(t *tes
 }
 
 func appendTestProtoVarint(dst []byte, fieldNum uint64, v uint64) []byte {
-	dst = appendProtoVarintRaw(dst, (fieldNum<<3)|0)
+	dst = appendProtoVarintRaw(dst, fieldNum<<3) // varint 的线类型为 0。
 	return appendProtoVarintRaw(dst, v)
 }
 
