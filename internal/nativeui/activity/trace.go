@@ -16,14 +16,15 @@ type requestTimeline struct {
 }
 
 type traceStep struct {
-	StartMs   int64  `json:"start_ms"`
-	WaitMs    int64  `json:"wait_ms"`
-	Status    int    `json:"status,omitempty"`
-	Slot      int    `json:"account_slot,omitempty"`
-	Decision  string `json:"decision,omitempty"`
-	Failure   string `json:"failure,omitempty"`
-	Retry     string `json:"retry,omitempty"`
-	Project   bool   `json:"project,omitempty"`
+	Network   *model.AttemptNetwork `json:"network,omitempty"`
+	StartMs   int64                 `json:"start_ms"`
+	WaitMs    int64                 `json:"wait_ms"`
+	Status    int                   `json:"status,omitempty"`
+	Slot      int                   `json:"account_slot,omitempty"`
+	Decision  string                `json:"decision,omitempty"`
+	Failure   string                `json:"failure,omitempty"`
+	Retry     string                `json:"retry,omitempty"`
+	Project   bool                  `json:"project,omitempty"`
 	accountID string
 }
 
@@ -62,7 +63,7 @@ func timelineFor(r *record) *requestTimeline {
 			out.Omitted++
 			continue
 		}
-		step := traceStep{StartMs: a.StartMs, WaitMs: a.WaitMs, Project: a.Project}
+		step := traceStep{Network: observedNetwork(a), StartMs: a.StartMs, WaitMs: a.WaitMs, Project: a.Project}
 		if a.Status >= 100 && a.Status <= 599 {
 			step.Status = a.Status
 		}

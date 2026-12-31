@@ -14,6 +14,7 @@ import (
 type traceEvent struct {
 	at                           int64
 	title, note, status, elapsed string
+	phases                       string
 	color                        s.Color
 }
 
@@ -65,6 +66,9 @@ func (a *screen) attemptEvent(r *record, step traceStep, n, prev int) traceEvent
 		title += " · " + target
 	}
 	e := traceEvent{at: step.StartMs, title: title, note: strings.Join(note, " · "), elapsed: traceTime(step.WaitMs), color: s.Palette.Accent}
+	if !step.Project {
+		e.phases = a.networkTimes(step.Network)
+	}
 	if step.Status > 0 {
 		e.status = "HTTP " + strconv.Itoa(step.Status)
 	}
@@ -76,8 +80,12 @@ func (a *screen) attemptEvent(r *record, step traceStep, n, prev int) traceEvent
 
 func (a *screen) traceView(r *record, t *requestTimeline) {
 	ui.Text(a.T("activityTraceNote")).Style(detailNote)
+	prep, delivery, hint := a.traceSummary(r, t)
+	if hint != "" {
+		ui.Text(hint).Style(s.FontSize(12), s.TextColor(s.Palette.Accent), s.FontWeight(s.Semibold))
+	}
 	ui.Dynamic(func() {
-		events := []traceEvent{{title: a.T("activityTraceReceived"), color: s.Palette.TextMuted}}
+		events := []traceEvent{{title: a.T("activityTraceReceived"), note: prep, color: s.Palette.TextMuted}}
 		if t.SelectionMs != nil {
 			events = append(events, traceEvent{at: t.SelectionAtMs, title: a.T("trayMenuSchedulingTitle"), elapsed: traceTime(*t.SelectionMs), color: info})
 		}
@@ -99,7 +107,7 @@ func (a *screen) traceView(r *record, t *requestTimeline) {
 		if cancelled(r.ActivityLog) {
 			last = a.T("activityRequestCancelled")
 		}
-		events = append(events, traceEvent{at: r.DurationMs, title: last, status: a.status(r.ActivityLog), elapsed: traceTime(r.DurationMs), color: statusColor(r.ActivityLog)})
+		events = append(events, traceEvent{at: r.DurationMs, title: last, note: delivery, status: a.status(r.ActivityLog), elapsed: traceTime(r.DurationMs), color: statusColor(r.ActivityLog)})
 		slices.SortStableFunc(events, func(x, y traceEvent) int { return cmp.Compare(x.at, y.at) })
 		ui.Column().Style(s.Width(s.Fill)).Children(func() {
 			for i, e := range events {
@@ -129,7 +137,10 @@ func traceRow(e traceEvent, first, last bool) {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 			ui.Text(e.title).Style(s.FontWeight(s.Semibold), s.BreakAll(true)).Selectable()
 			if e.note != "" {
-				ui.Text(e.note).Style(detailNote, s.BreakAll(true)).Selectable()
+				ui.Text(e.note).Style(detailNote).Selectable()
+			}
+			if e.phases != "" {
+				ui.Text(e.phases).Style(detailNote).Selectable()
 			}
 		})
 		if e.status != "" {

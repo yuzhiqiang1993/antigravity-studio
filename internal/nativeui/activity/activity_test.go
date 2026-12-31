@@ -328,3 +328,24 @@ func TestLargePayloadExpansion(t *testing.T) {
 		t.Fatal(writes)
 	}
 }
+
+func TestTimelineOnlyAttributesMeasuredPhases(t *testing.T) {
+	a := &screen{Page: &kit.Page{Lang: "en-US"}}
+	r := parse(&model.ActivityLog{DurationMs: 2000, StatusCode: 200, ExtraMetadataJSON: new(`{"request_trace":{"selection_ms":10,"attempts":[
+		{"status":429,"start_ms":30,"wait_ms":10,"network":{"dns_ms":0,"tls_ms":30}},
+		{"status":200,"start_ms":420,"wait_ms":1300,"network":{"tcp_ms":4,"reused":true,"wait_first_byte_ms":1200}}
+	]}}`)})
+	trace := timelineFor(r)
+	if len(trace.Attempts) != 2 || trace.Attempts[0].Network.DNSMs == nil || trace.Attempts[0].Network.TLSMs != nil || trace.Attempts[1].Network.TCPMs != nil {
+		t.Fatal("missing or reused phase treated as measured")
+	}
+	prep, delivery, hint := a.traceSummary(r, trace)
+	if !strings.HasSuffix(prep, "20 ms") || !strings.HasSuffix(delivery, "280 ms") || !strings.Contains(hint, "60%") {
+		t.Fatalf("misattributed latency %q %q %q", prep, delivery, hint)
+	}
+	trace.Omitted = 1
+	trace.Attempts[1].Network = nil
+	if _, delivery, hint := a.traceSummary(r, trace); delivery != "" || hint != "" {
+		t.Fatal("invented timing for omitted attempts")
+	}
+}
