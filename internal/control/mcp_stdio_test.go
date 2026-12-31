@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/cli"
 )
 
 // 只按外部客户端能读到的 JSON 字段断言，不依赖工具注册表的内部结构。
@@ -27,10 +29,10 @@ type mcpListReply struct {
 	} `json:"result"`
 }
 
-func sendMCPRequest(t *testing.T, client *Client, input string) []byte {
+func sendMCPRequest(t *testing.T, client *cli.Client, input string) []byte {
 	t.Helper()
 	var out bytes.Buffer
-	if err := ServeMCPStdio(t.Context(), client, strings.NewReader(input+"\n"), &out); err != nil {
+	if err := cli.ServeMCPStdio(t.Context(), client, strings.NewReader(input+"\n"), &out); err != nil {
 		t.Fatal(err)
 	}
 	return out.Bytes()
@@ -60,7 +62,7 @@ type mcpCallReply struct {
 	} `json:"result"`
 }
 
-func callMCPTool(t *testing.T, client *Client, name string, args map[string]json.RawMessage) Envelope {
+func callMCPTool(t *testing.T, client *cli.Client, name string, args map[string]json.RawMessage) Envelope {
 	t.Helper()
 	params, err := json.Marshal(struct {
 		Name      string                     `json:"name"`

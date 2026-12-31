@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/cli"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
@@ -282,7 +283,7 @@ func TestControlDestructiveConfirmationGuard(t *testing.T) {
 
 func TestMCPStdioInitializeListAndCall(t *testing.T) {
 	h := newTestControlHarness(t)
-	client := NewClient(WithStatePath(h.paths.ControlStateFile()), WithAutoStart(false))
+	client := cli.NewClient(WithStatePath(h.paths.ControlStateFile()), WithAutoStart(false))
 
 	input := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}`,
@@ -292,7 +293,7 @@ func TestMCPStdioInitializeListAndCall(t *testing.T) {
 	}, "\n") + "\n"
 
 	var out bytes.Buffer
-	if err := ServeMCPStdio(context.Background(), client, strings.NewReader(input), &out); err != nil && err != io.EOF {
+	if err := cli.ServeMCPStdio(context.Background(), client, strings.NewReader(input), &out); err != nil && err != io.EOF {
 		t.Fatalf("serve mcp stdio: %v", err)
 	}
 
@@ -533,7 +534,7 @@ func TestControlStatusAndDoctorRedactionUnification(t *testing.T) {
 	}
 	t.Cleanup(func() { srv.Stop() })
 
-	client := NewClient(WithStatePath(paths.ControlStateFile()), WithAutoStart(false))
+	client := cli.NewClient(WithStatePath(paths.ControlStateFile()), WithAutoStart(false))
 	statusEnv, code, err := client.Do(t.Context(), http.MethodGet, wire.PathStatus, nil)
 	if err != nil || code != http.StatusOK || !statusEnv.OK {
 		t.Fatalf("GET /v1/status failed: code=%d err=%v env=%+v", code, err, statusEnv)

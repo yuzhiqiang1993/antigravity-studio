@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/cli"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
@@ -133,7 +134,7 @@ func TestModelsListReadOnlyCLI(t *testing.T) {
 	if code != 0 || json.Unmarshal(out.Bytes(), &env) != nil || !env.OK || json.Unmarshal(env.Data, &r) != nil || r.Total != 1 {
 		t.Fatalf("CLI 查询失败 %s", out.String())
 	}
-	client := NewClient(opts...)
+	client := cli.NewClient(opts...)
 	mcp := callMCPTool(t, client, "studio_models_list", map[string]json.RawMessage{"query": json.RawMessage(`"test/a+b"`)})
 	if !mcp.OK || !bytes.Contains(mcp.Data, []byte(`"binding_id":"b"`)) {
 		t.Fatalf("MCP 查询未匹配到同一绑定 %+v", mcp)

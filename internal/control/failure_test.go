@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/cli"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -94,15 +95,15 @@ func TestFailureCLIAndMCP(t *testing.T) {
 	opts := handlerClientOptions(s.statePath, s.authMiddleware(s.buildMux()))
 	var out bytes.Buffer
 	args := []string{"failure", "--id", "req_1773877542575_6a0eddf70bab0123", "--host", "app", "--model", "vendor/a+b", "--json"}
-	var cli Envelope
-	if RunCLI(args, &out, &out, nil, opts...) != 0 || json.Unmarshal(out.Bytes(), &cli) != nil || !cli.OK {
+	var cliResult Envelope
+	if RunCLI(args, &out, &out, nil, opts...) != 0 || json.Unmarshal(out.Bytes(), &cliResult) != nil || !cliResult.OK {
 		t.Fatalf("CLI 查询失败 %s", out.String())
 	}
-	mcp := callMCPTool(t, NewClient(opts...), "studio_failure", map[string]json.RawMessage{
+	mcp := callMCPTool(t, cli.NewClient(opts...), "studio_failure", map[string]json.RawMessage{
 		"host": json.RawMessage(`"app"`), "model": json.RawMessage(`"vendor/a+b"`),
 	})
 	var a, b failureResponse
-	if !mcp.OK || json.Unmarshal(cli.Data, &a) != nil || json.Unmarshal(mcp.Data, &b) != nil || a != b ||
+	if !mcp.OK || json.Unmarshal(cliResult.Data, &a) != nil || json.Unmarshal(mcp.Data, &b) != nil || a != b ||
 		a.ID != args[2] || a.ModelID != "" || !strings.Contains(a.Reason, "账号池") {
 		t.Fatalf("精确 ID 与最近失败结果不符，CLI %+v，MCP %+v", a, b)
 	}

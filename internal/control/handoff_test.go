@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/cli"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
@@ -76,7 +77,7 @@ func TestHandoffCLIAndMCP(t *testing.T) {
 	mux.HandleFunc("GET "+wire.PathSessionProjects, func(w http.ResponseWriter, r *http.Request) { sessionProjects(w, r, f) })
 	mux.HandleFunc("POST "+wire.PathSessionHandoff, func(w http.ResponseWriter, r *http.Request) { srv.handoffSession(w, r, f) })
 	opts := handlerClientOptions(state, mux)
-	cli := func(args ...string) handoffResponse {
+	runCLI := func(args ...string) handoffResponse {
 		t.Helper()
 		var buf bytes.Buffer
 		var env Envelope
@@ -87,13 +88,13 @@ func TestHandoffCLIAndMCP(t *testing.T) {
 		}
 		return out
 	}
-	if projects := cli("projects").Projects; len(projects) != 3 || projects[0].Name != "应用" || projects[1].Name != "[已隐藏]" {
+	if projects := runCLI("projects").Projects; len(projects) != 3 || projects[0].Name != "应用" || projects[1].Name != "[已隐藏]" {
 		t.Fatalf("项目未正确脱敏 %v", projects)
 	}
-	if got := cli("handoff", handoffSource, "--to", "app"); !got.Preview || len(got.Projects) != 3 || got.Project != nil {
+	if got := runCLI("handoff", handoffSource, "--to", "app"); !got.Preview || len(got.Projects) != 3 || got.Project != nil {
 		t.Fatalf("预览应列出可选项目，不能自动选择 %+v", got)
 	}
-	if got := cli("handoff", handoffSource, "--to", "app", "--project", "one"); !got.Preview || got.Project == nil || got.Project.ID != "one" || len(f.calls) != 0 {
+	if got := runCLI("handoff", handoffSource, "--to", "app", "--project", "one"); !got.Preview || got.Project == nil || got.Project.ID != "one" || len(f.calls) != 0 {
 		t.Fatal("预览不应创建副本")
 	}
 	args := map[string]json.RawMessage{"id": json.RawMessage(`"` + handoffSource + `"`), "to": json.RawMessage(`"app"`), "confirm": json.RawMessage(`true`)}
@@ -101,7 +102,7 @@ func TestHandoffCLIAndMCP(t *testing.T) {
 		if project != "" {
 			args["project"], _ = json.Marshal(project)
 		}
-		env := callMCPTool(t, NewClient(opts...), "studio_session_handoff", args)
+		env := callMCPTool(t, cli.NewClient(opts...), "studio_session_handoff", args)
 		if env.OK || strings.Contains(string(env.Data), "private") {
 			t.Fatalf("项目无效或副本尚不可见，不应成功 %+v", env)
 		}
@@ -111,7 +112,7 @@ func TestHandoffCLIAndMCP(t *testing.T) {
 	}
 	f.catalog.Items = append(f.catalog.Items, handoffItem(handoffCopy, model.SessionSourceStandaloneApp))
 	for range 2 {
-		got := cli("handoff", handoffSource, "--to", "app", "--project", "one", "--confirm")
+		got := runCLI("handoff", handoffSource, "--to", "app", "--project", "one", "--confirm")
 		if !got.Reused || got.NewSessionID != handoffCopy || got.Verified == nil || !*got.Verified || got.NeedsHostReload == nil || !*got.NeedsHostReload {
 			t.Fatalf("确认重试应复验先前副本 %+v", got)
 		}

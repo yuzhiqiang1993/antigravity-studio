@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/cli"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -323,7 +324,7 @@ func TestExtendedSyncSecurityConfirmGuardsAndMCPTools(t *testing.T) {
 	}
 
 	// 3. MCP 校验：tools/list < 64 KiB、包含全部 12 个扩展工具、环境变量前缀守卫生效
-	client := NewClient(WithStatePath(h.paths.ControlStateFile()), WithAutoStart(false))
+	client := cli.NewClient(WithStatePath(h.paths.ControlStateFile()), WithAutoStart(false))
 	input := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
@@ -333,7 +334,7 @@ func TestExtendedSyncSecurityConfirmGuardsAndMCPTools(t *testing.T) {
 	}, "\n") + "\n"
 
 	var out bytes.Buffer
-	if err := ServeMCPStdio(context.Background(), client, strings.NewReader(input), &out); err != nil && err != io.EOF {
+	if err := cli.ServeMCPStdio(context.Background(), client, strings.NewReader(input), &out); err != nil && err != io.EOF {
 		t.Fatalf("serve mcp stdio: %v", err)
 	}
 	var lines []string
@@ -446,13 +447,13 @@ func TestExtendedUpdateChangelogCLIAndMCP(t *testing.T) {
 	}
 
 	// 5. MCP studio_update action=changelog
-	client := NewClient(WithStatePath(h.paths.ControlStateFile()), WithAutoStart(false))
+	client := cli.NewClient(WithStatePath(h.paths.ControlStateFile()), WithAutoStart(false))
 	mcpInput := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"studio_update","arguments":{"action":"changelog","version":"1.27.1","lang":"zh"}}}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"studio_update","arguments":{"action":"changelog","list":true,"limit":2}}}`,
 	}, "\n") + "\n"
 	var out bytes.Buffer
-	if err := ServeMCPStdio(context.Background(), client, strings.NewReader(mcpInput), &out); err != nil && err != io.EOF {
+	if err := cli.ServeMCPStdio(context.Background(), client, strings.NewReader(mcpInput), &out); err != nil && err != io.EOF {
 		t.Fatalf("serve mcp stdio: %v", err)
 	}
 	if !strings.Contains(out.String(), "增强 Composer HUD 提示词优化") || !strings.Contains(out.String(), `\"versions\"`) || strings.Contains(out.String(), `"isError":true`) {

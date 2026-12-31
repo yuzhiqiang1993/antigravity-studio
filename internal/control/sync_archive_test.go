@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/cli"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -113,7 +114,7 @@ func TestControlSyncArchiveCLIAndMCPRoundTrip(t *testing.T) {
 	}
 
 	// 通过 MCP studio_sync import（confirm=true）完成恢复
-	client := NewClient(WithStatePath(dst.paths.ControlStateFile()), WithAutoStart(false))
+	client := cli.NewClient(WithStatePath(dst.paths.ControlStateFile()), WithAutoStart(false))
 	callPayload, err := json.Marshal(map[string]json.RawMessage{
 		"action":                json.RawMessage(`"import"`),
 		"file_path":             mustMarshalJSON(t, archivePath),
@@ -129,7 +130,7 @@ func TestControlSyncArchiveCLIAndMCPRoundTrip(t *testing.T) {
 	}
 	reqLine := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"studio_sync","arguments":` + string(callPayload) + `}}` + "\n"
 	var out bytes.Buffer
-	if err := ServeMCPStdio(context.Background(), client, strings.NewReader(reqLine), &out); err != nil && err != io.EOF {
+	if err := cli.ServeMCPStdio(context.Background(), client, strings.NewReader(reqLine), &out); err != nil && err != io.EOF {
 		t.Fatalf("serve mcp stdio: %v", err)
 	}
 	sc := bufio.NewScanner(&out)

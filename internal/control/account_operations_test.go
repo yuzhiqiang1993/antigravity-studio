@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/cli"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
@@ -45,7 +46,7 @@ func (h *testControlHarness) cliResult(t *testing.T, args ...string) Envelope {
 
 func (h *testControlHarness) mcpResult(t *testing.T, name, args string) Envelope {
 	t.Helper()
-	client := NewClient(WithStatePath(h.paths.ControlStateFile()), WithAutoStart(false))
+	client := cli.NewClient(WithStatePath(h.paths.ControlStateFile()), WithAutoStart(false))
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(args), &fields); err != nil {
 		t.Fatal(err)
@@ -159,7 +160,7 @@ func TestPoolMembershipKeepsOtherAccountsAndClearsLast(t *testing.T) {
 		}
 	}
 	// v1.26.0 的 --exclude a 只发送 excluded_account_ids，不能误清已排除的 b。
-	client := NewClient(WithStatePath(h.paths.ControlStateFile()), WithAutoStart(false))
+	client := cli.NewClient(WithStatePath(h.paths.ControlStateFile()), WithAutoStart(false))
 	env, _, err := client.Do(t.Context(), http.MethodPost, wire.PathAccountsPool, json.RawMessage(`{"excluded_account_ids":["a"]}`))
 	if err != nil || env.ErrorCode != "EXCLUSION_REPLACE_REQUIRED" || !slices.Equal(h.configStore.GetRelayConfig().ExcludedAccountIDs, []string{"b"}) {
 		t.Fatal("应拒绝旧版未明确要求替换的请求并保留原名单")
@@ -296,7 +297,7 @@ func TestOlderControlCannotIgnoreWriteConditions(t *testing.T) {
 		}
 		http.Error(w, "private-response", http.StatusNotFound)
 	})
-	c := NewClient(handlerClientOptions(state, handler)...)
+	c := cli.NewClient(handlerClientOptions(state, handler)...)
 	for _, req := range []struct{ method, path string }{{http.MethodPost, wire.PathAccountsProxy}, {http.MethodGet, wire.PathModelsList}} {
 		env, _, err := c.Do(context.Background(), req.method, req.path, nil)
 		if err != nil || env.ErrorCode != "CONTROL_VERSION_MISMATCH" || strings.Contains(env.Error, "private-response") {
