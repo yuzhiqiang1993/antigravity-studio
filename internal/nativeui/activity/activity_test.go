@@ -305,3 +305,22 @@ func TestDebugProjectionAndClearCancellation(t *testing.T) {
 		t.Fatal("cancel changed data or left modal open")
 	}
 }
+
+func TestLargePayloadExpansion(t *testing.T) {
+	body := "{" + strings.Repeat(" ", 63999) + "}"
+	var a *screen
+	tt := ui.NewTester(func() {
+		a = newScreen(kit.NewPage(nil, nil, "zh-CN", false, nil))
+		ui.Column().Style(s.Width(s.Fill)).Children(func() {
+			a.payloadPart(a.T("activityDetailRequestBody"), body)
+		})
+	}, 1360, 3700)
+	defer tt.Close()
+	tt.Frame()
+	click(t, tt, a.T("activityPayloadShowFull", "count", "64001"))
+	click(t, tt, a.T("activityPayloadRaw"))
+	click(t, tt, a.T("activityPayloadPretty"))
+	if writes := tt.OwnedWrites(); len(writes) > 0 {
+		t.Fatal(writes)
+	}
+}

@@ -141,7 +141,7 @@ func (a *screen) payloadPart(title, raw string) {
 	looksJSON := strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[")
 	canPretty := looksJSON && (len(raw) > inlinePrettyMaxBytes || json.Valid([]byte(raw)))
 	asyncPretty := ui.NewSignal("")
-	formatting := ui.NewSignal(false)
+	formatting := false // 仅在界面线程判重，结果由 Load 投递回同一线程。
 	formatted := ui.NewMemo(func() string {
 		if mode.Get() != 0 || !canPretty {
 			return raw
@@ -158,16 +158,16 @@ func (a *screen) payloadPart(title, raw string) {
 		return raw
 	})
 	ui.Effect(func() {
-		if !canPretty || mode.Get() != 0 || !showAll.Get() || len(raw) <= inlinePrettyMaxBytes || asyncPretty.Peek() != "" || formatting.Peek() {
+		if !canPretty || mode.Get() != 0 || !showAll.Get() || len(raw) <= inlinePrettyMaxBytes || asyncPretty.Peek() != "" || formatting {
 			return
 		}
-		formatting.Set(true)
+		formatting = true
 		var out string
 		a.Load("activity.pretty."+title, func() error {
 			out = pretty(raw)
 			return nil
 		}, func(error) {
-			formatting.Set(false)
+			formatting = false
 			if out != "" {
 				asyncPretty.Set(out)
 			}
