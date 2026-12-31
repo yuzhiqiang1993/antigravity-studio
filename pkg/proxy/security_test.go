@@ -363,6 +363,7 @@ func TestSecurityMiddleware(t *testing.T) {
 		{"local client", http.MethodGet, "", "", "", http.StatusOK, "*"},
 		{"foreign host", http.MethodGet, "evil.example.com", "", "", http.StatusForbidden, ""},
 		{"foreign origin", http.MethodGet, "", "https://evil.example.com", "", http.StatusForbidden, ""},
+		{"null origin rejected", http.MethodGet, "", "null", "", http.StatusForbidden, ""},
 		{"loop detected", http.MethodGet, "", "", "2", http.StatusTooManyRequests, ""},
 		{"trusted origin", http.MethodGet, "", "http://localhost:5173", "", http.StatusOK, "http://localhost:5173"},
 		{"trusted preflight", http.MethodOptions, "", "http://127.0.0.1:5173", "", http.StatusOK, "http://127.0.0.1:5173"},
@@ -500,4 +501,44 @@ func TestActivityHeaderRedactionAndTransientDelivery(t *testing.T) {
 			t.Fatalf("expected 0 persisted SQLite rows when persistence disabled, got len=%d err=%v", len(rows), err)
 		}
 	})
+}
+
+func TestBYOKStripsInboundCredentialsAndSetsLoopGuard(t *testing.T) {
+	var gotHeaders http.Header
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotHeaders = r.Header.Clone()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"model":"provider-model","choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
+	}))
+	defer upstream.Close()
+
+	cfgStore, _, _, server := newSandboxServer(t)
+	configureProvider(t, cfgStore, model.ProtocolOpenAIChatCompletions, upstream.URL, "provider-model")
+	// 清空 Provider APIKey，验证即使上游无独立 Key 也绝不透传入站 OAuth / 跨协议 Key / Cookie。
+	if err := cfgStore.Update(func(cfg *model.AppConfig) error {
+		cfg.Providers[0].APIKey = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	port := startProxy(t, server)
+	resp, raw := requestJSON(t, http.MethodPost, proxyURL(port, "/v1/chat/completions"),
+		`{"model":"studio-custom-model","messages":[{"role":"user","content":"hi"}]}`,
+		map[string]string{
+			"Authorization":  "Bearer ya29.official-oauth-secret",
+			"X-Api-Key":      "sk-ant-inbound-secret",
+			"X-Goog-Api-Key": "AIza-inbound-secret",
+			"Cookie":         "session=top-secret-cookie",
+		})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d body = %s", resp.StatusCode, raw)
+	}
+	for _, forbidden := range []string{"Authorization", "X-Api-Key", "X-Goog-Api-Key", "Cookie"} {
+		if v := gotHeaders.Get(forbidden); v != "" {
+			t.Fatalf("inbound credential header %s leaked to BYOK upstream: %q", forbidden, v)
+		}
+	}
+	if got := gotHeaders.Get("X-Antigravity-Proxy-Hop"); got != "1" {
+		t.Fatalf("local BYOK upstream X-Antigravity-Proxy-Hop = %q, want 1", got)
+	}
 }

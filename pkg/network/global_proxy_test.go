@@ -240,3 +240,47 @@ func TestParseLinuxGSettingsProxies(t *testing.T) {
 		t.Fatalf("non-manual mode must return empty, got %+v", got)
 	}
 }
+
+func TestResolveGlobalProxyAuthIsolationAndEnvUserinfo(t *testing.T) {
+	req, err := http.NewRequest(http.MethodGet, "https://daily-cloudcode-pa.googleapis.com", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. system 模式下存在历史 manual Auth 时，绝不能把旧账密附带给系统代理。
+	registry := NewRegistry()
+	registry.systemProxy.entries = []model.NetworkProxyEndpoint{{Protocol: model.OutboundProxyProtocolHTTP, Host: "127.0.0.1", Port: 7890}}
+	registry.systemProxy.checked = time.Now()
+	defer registry.CloseAll()
+	cfg := model.OutboundProxyConfig{
+		Mode: model.OutboundProxyModeSystem,
+		Auth: &model.ProxyAuth{Username: "old-manual-user", Password: "old-manual-password"},
+	}
+	got := registry.resolveGlobalProxyURL(req, cfg, 8321)
+	if got == nil || got.Host != "127.0.0.1:7890" {
+		t.Fatalf("system proxy = %v, want 127.0.0.1:7890", got)
+	}
+	if got.User != nil {
+		t.Fatalf("system mode leaked manual proxy credentials: %v", got.User)
+	}
+
+	// 2. auto 模式下保留环境变量自带的账密，且不覆盖为历史 manual Auth。
+	t.Setenv("HTTPS_PROXY", "http://corp-user:corp-pass@env-proxy.invalid:8080")
+	t.Setenv("HTTP_PROXY", "")
+	t.Setenv("ALL_PROXY", "")
+	autoReg := NewRegistry()
+	autoReg.systemProxy.entries = nil
+	autoReg.systemProxy.checked = time.Now()
+	defer autoReg.CloseAll()
+	autoCfg := model.OutboundProxyConfig{
+		Mode: model.OutboundProxyModeAuto,
+		Auth: &model.ProxyAuth{Username: "old-manual-user", Password: "old-manual-password"},
+	}
+	envGot := autoReg.resolveGlobalProxyURL(req, autoCfg, 8321)
+	if envGot == nil || envGot.Host != "env-proxy.invalid:8080" || envGot.User == nil {
+		t.Fatalf("auto env proxy = %v, want env-proxy.invalid:8080 with env credentials", envGot)
+	}
+	if pass, ok := envGot.User.Password(); envGot.User.Username() != "corp-user" || !ok || pass != "corp-pass" {
+		t.Fatalf("env proxy userinfo = %v, want corp-user:corp-pass", envGot.User)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -106,13 +107,22 @@ func TestControlDesktopPreferencesBYOKAndGuards(t *testing.T) {
 		t.Fatalf("unexpected desktop preferences: %+v", st.DesktopPreferences)
 	}
 
-	// 2. BYOK api_key_env、auto_reasoning、clear_credentials_file
-	t.Setenv("TEST_BYOK_OPENAI_KEY", "sk-test-secret-env-value")
+	// 2. BYOK api_key_env（仅放行 STUDIO_BYOK_ 前缀）、auto_reasoning、clear_credentials_file
+	t.Setenv("GITHUB_TOKEN", "ghp-must-not-be-readable-via-mcp")
+	if rejected := h.mcpResult(t, "studio_byok_upsert", `{
+		"name": "BlockedEnv",
+		"protocol": "openai_responses",
+		"base_url": "https://api.example.invalid/v1",
+		"api_key_env": "GITHUB_TOKEN"
+	}`); rejected.OK || !strings.Contains(rejected.Error, "STUDIO_BYOK_") {
+		t.Fatalf("expected non-STUDIO_BYOK_ env var rejection, got: %+v", rejected)
+	}
+	t.Setenv("STUDIO_BYOK_OPENAI_KEY", "sk-test-secret-env-value")
 	upEnv := h.mcpResult(t, "studio_byok_upsert", `{
 		"name": "EnvOpenAI",
 		"protocol": "openai_responses",
 		"base_url": "https://api.example.invalid/v1",
-		"api_key_env": "TEST_BYOK_OPENAI_KEY",
+		"api_key_env": "STUDIO_BYOK_OPENAI_KEY",
 		"models": [{"id": "gpt-5.4", "reasoning": true, "auto_reasoning": "high"}]
 	}`)
 	if !upEnv.OK {

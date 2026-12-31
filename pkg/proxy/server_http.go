@@ -57,11 +57,11 @@ func (s *Server) securityMiddleware(next http.Handler) http.Handler {
 
 const proxyHopHeader = "X-Antigravity-Proxy-Hop"
 
-// isAllowedProxyHost 仅放行环回地址与 localhost。
+// isAllowedProxyHost 仅放行环回地址与 localhost，拒绝空 Host。
 func isAllowedProxyHost(hostHeader string) bool {
 	host := strings.TrimSpace(strings.ToLower(hostHeader))
 	if host == "" {
-		return true
+		return false
 	}
 	if strings.HasPrefix(host, "[") {
 		end := strings.Index(host, "]")
@@ -76,9 +76,10 @@ func isAllowedProxyHost(hostHeader string) bool {
 }
 
 // isTrustedProxyOrigin 判定跨域来源是否可信。
+// 明确拒绝 "null" 来源，防止恶意网页经 sandbox iframe 跨站调用本地无鉴权模型网关。
 func isTrustedProxyOrigin(origin string) bool {
 	lower := strings.ToLower(strings.TrimSpace(origin))
-	if lower == "" || lower == "null" {
+	if lower == "" {
 		return true
 	}
 	if strings.HasPrefix(lower, "vscode-webview://") || strings.HasPrefix(lower, "chrome-extension://") {

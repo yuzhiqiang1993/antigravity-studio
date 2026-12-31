@@ -176,7 +176,7 @@ func proxyEnvironmentKeys() [6]string {
 	return [...]string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"}
 }
 
-func resolveEnvironmentProxy(environment map[string]string) *model.NetworkProxyEndpoint {
+func resolveEnvironmentProxyURL(environment map[string]string) *url.URL {
 	keys := proxyEnvironmentKeys()
 	for _, key := range keys {
 		raw := strings.TrimSpace(environment[key])
@@ -202,13 +202,26 @@ func resolveEnvironmentProxy(environment map[string]string) *model.NetworkProxyE
 		if err != nil || !model.ValidTCPPort(numericPort) {
 			continue
 		}
-		protocol := model.OutboundProxyProtocolHTTP
+		scheme := "http"
 		if strings.HasPrefix(strings.ToLower(parsed.Scheme), "socks") {
-			protocol = model.OutboundProxyProtocolSOCKS5
+			scheme = "socks5"
 		}
-		return &model.NetworkProxyEndpoint{Protocol: protocol, Host: parsed.Hostname(), Port: numericPort}
+		return &url.URL{
+			Scheme: scheme,
+			User:   parsed.User,
+			Host:   net.JoinHostPort(parsed.Hostname(), strconv.Itoa(numericPort)),
+		}
 	}
 	return nil
+}
+
+func resolveEnvironmentProxy(environment map[string]string) *model.NetworkProxyEndpoint {
+	proxyURL := resolveEnvironmentProxyURL(environment)
+	if proxyURL == nil {
+		return nil
+	}
+	endpoint := endpointFromURL(proxyURL)
+	return &endpoint
 }
 
 func effectiveProxies(
@@ -268,7 +281,7 @@ func dedupeEndpoints(items []model.NetworkProxyEndpoint) []model.NetworkProxyEnd
 //
 // 返回 nil 表示本次未命中显式代理，调用方按 direct / 直连回退策略决定是否放行。
 func (r *Registry) resolveGlobalProxyURL(req *http.Request, cfg model.OutboundProxyConfig, gatewayPort int) *url.URL {
-	pick := func(endpoint model.NetworkProxyEndpoint) *url.URL {
+	pickEndpoint := func(endpoint model.NetworkProxyEndpoint, auth *model.ProxyAuth) *url.URL {
 		if isSelfProxy(endpoint, gatewayPort) {
 			return nil
 		}
@@ -278,9 +291,9 @@ func (r *Registry) resolveGlobalProxyURL(req *http.Request, cfg model.OutboundPr
 			Host:     endpoint.Host,
 			Port:     endpoint.Port,
 		}
-		if cfg.Auth != nil {
-			proxy.Username = &cfg.Auth.Username
-			proxy.Password = &cfg.Auth.Password
+		if auth != nil {
+			proxy.Username = &auth.Username
+			proxy.Password = &auth.Password
 		}
 		return ProxyURL(proxy)
 	}
@@ -292,12 +305,21 @@ func (r *Registry) resolveGlobalProxyURL(req *http.Request, cfg model.OutboundPr
 		if strings.TrimSpace(cfg.Host) == "" || !model.ValidTCPPort(cfg.Port) {
 			return nil
 		}
-		return pick(model.NetworkProxyEndpoint{Protocol: cfg.Protocol, Host: cfg.Host, Port: cfg.Port})
+		return pickEndpoint(model.NetworkProxyEndpoint{Protocol: cfg.Protocol, Host: cfg.Host, Port: cfg.Port}, cfg.Auth)
 	}
 
-	for _, endpoint := range detectSystemProxies(req, r.systemProxies) {
-		if proxyURL := pick(endpoint); proxyURL != nil {
-			return proxyURL
+	// 系统与环境代理绝不附带手动模式遗留的 cfg.Auth；环境代理保留自身 URL 中的 Userinfo。
+	if native := r.systemProxies(); len(native) > 0 {
+		for _, endpoint := range native {
+			if proxyURL := pickEndpoint(endpoint, nil); proxyURL != nil {
+				return proxyURL
+			}
+		}
+	} else if req != nil {
+		if proxyURL, err := http.ProxyFromEnvironment(req); err == nil && proxyURL != nil {
+			if !isSelfProxy(endpointFromURL(proxyURL), gatewayPort) {
+				return proxyURL
+			}
 		}
 	}
 	if cfg.Mode == model.OutboundProxyModeSystem {
@@ -308,8 +330,8 @@ func (r *Registry) resolveGlobalProxyURL(req *http.Request, cfg model.OutboundPr
 	if noProxyBypass(req, environment) {
 		return nil
 	}
-	if envProxy := resolveEnvironmentProxy(environment); envProxy != nil {
-		return pick(*envProxy)
+	if envURL := resolveEnvironmentProxyURL(environment); envURL != nil && !isSelfProxy(endpointFromURL(envURL), gatewayPort) {
+		return envURL
 	}
 	return nil
 }

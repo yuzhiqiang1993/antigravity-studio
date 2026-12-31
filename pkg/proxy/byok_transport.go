@@ -6,15 +6,16 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/codec"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/promptcache"
 )
 
@@ -76,15 +77,60 @@ func isBYOKNonIdentityReplayHeader(key string) bool {
 		strings.HasPrefix(lower, "if-")
 }
 
+func isBYOKInboundCredentialHeader(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "authorization", "proxy-authorization", "x-api-key", "x-goog-api-key", "cookie":
+		return true
+	}
+	return false
+}
+
+func isLocalOrPrivateTargetURL(u *url.URL) bool {
+	if u == nil {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if host == "" {
+		return false
+	}
+	if model.IsLoopbackHost(host) || strings.HasSuffix(host, ".local") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified())
+}
+
+func applyBYOKLoopGuardHeader(inbound, outbound *http.Request) {
+	if outbound == nil {
+		return
+	}
+	incomingHop := 0
+	hasIncomingHop := false
+	if inbound != nil {
+		if raw := strings.TrimSpace(inbound.Header.Get(proxyHopHeader)); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+				incomingHop = n
+				hasIncomingHop = true
+			}
+		}
+	}
+	if hasIncomingHop || isLocalOrPrivateTargetURL(outbound.URL) {
+		outbound.Header.Set(proxyHopHeader, strconv.Itoa(incomingHop+1))
+	}
+}
+
 // buildBYOKOutboundHeaders 按统一规则合成发往 BYOK 上游的基础头，供实际发送与回放身份摘要共用。
 func buildBYOKOutboundHeaders(r *http.Request, route *byok.BYOKRoute, applyDefaults, stream bool) http.Header {
 	header := make(http.Header)
 	if r != nil {
 		extraHopHeaders := collectConnectionHopHeaders(r.Header)
-		// 透传客户端头（剥离逐跳头、代理转发头与网关内部头），再覆盖协议鉴权与 Provider 自定义头
+		// 透传客户端头（无条件剥离逐跳头、代理转发头、网关内部头以及入站客户端凭据/Cookie），
+		// 再仅由目标 Provider 的鉴权配置与自定义头重新写入，杜绝跨协议 Key 或官方 OAuth Token 外泄。
 		for k, vv := range r.Header {
 			if isHopByHopHeader(k) || isProxyForwardHeader(k) || isBYOKGatewayInternalHeader(k) ||
-				strings.EqualFold(k, "Host") || strings.EqualFold(k, model.HeaderContentLength) {
+				isBYOKInboundCredentialHeader(k) ||
+				strings.EqualFold(k, "Host") || strings.EqualFold(k, model.HeaderContentLength) ||
+				strings.EqualFold(k, proxyHopHeader) {
 				continue
 			}
 			if _, isConnHop := extraHopHeaders[strings.ToLower(k)]; isConnHop {
@@ -100,10 +146,6 @@ func buildBYOKOutboundHeaders(r *http.Request, route *byok.BYOKRoute, applyDefau
 		if stream {
 			header.Set(model.HeaderAccept, model.ContentTypeEventStream)
 		}
-	}
-	// /v1internal 入站携带的是宿主访问官方 Cloud Code 的 OAuth 令牌，禁止透传给 BYOK 上游
-	if r != nil && r.URL != nil && codec.IsCloudCodeEnvelope(r.URL.Path) {
-		header.Del(model.HeaderAuthorization)
 	}
 	if route != nil {
 		byok.ApplyProviderAuth(header, route.Provider)
@@ -129,6 +171,7 @@ func (p *byokPipeline) sendBYOKUpstreamRequest(req *http.Request, stream bool) (
 	stripInternalRequestHeaders(req.Header)
 	stripProxyForwardHeaders(req.Header)
 	stripBYOKGatewayInternalHeaders(req.Header)
+	applyBYOKLoopGuardHeader(r, req)
 	p.applyVendorCacheAffinityHeadersForRequest(r, req, route.Provider, p.in.prepared.sessionID, p.in.isAuxTask)
 	// 网关需要解析响应，不能沿用客户端（或自定义头）的压缩协商。
 	// 优先请求明文，仍兼容不遵循 identity、主动返回 gzip 的上游。

@@ -170,7 +170,7 @@ func mcpConfigToolDefinitions() []mcpToolSpec {
 				"max_retries":            propInt("Max retries (0-5)"),
 				"send_prompt_cache_key":  propBool("Send OpenAI prompt_cache_key"),
 				"api_key":                propString("Write-only API key (prefer api_key_env)"),
-				"api_key_env":            propString("MCP env var name for API key"),
+				"api_key_env":            propString("Dedicated API key env var in the MCP process, starting with STUDIO_BYOK_"),
 				"credentials_file":       propString("Vertex AI service account JSON path"),
 				"clear_credentials_file": propBool("Clear saved credentials_file"),
 				"gcp_project_id":         propString("Vertex GCP project ID"),
@@ -435,10 +435,10 @@ func resolveMCPBYOKAPIKey(args map[string]json.RawMessage) error {
 		return fmt.Errorf("请不要同时传递 api_key 和 api_key_env")
 	}
 	var envName string
-	if json.Unmarshal(raw, &envName) != nil || strings.TrimSpace(envName) == "" {
-		return fmt.Errorf("api_key_env 必须为有效的环境变量名")
+	if json.Unmarshal(raw, &envName) != nil || !strings.HasPrefix(strings.TrimSpace(envName), "STUDIO_BYOK_") {
+		return fmt.Errorf("请使用 STUDIO_BYOK_ 开头的专用 API Key 环境变量")
 	}
-	val, err := resolveCLIAPIKey("", envName, false, nil)
+	val, err := resolveCLIAPIKey("", strings.TrimSpace(envName), false, nil)
 	if err != nil {
 		return err
 	}
