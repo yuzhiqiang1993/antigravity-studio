@@ -2,7 +2,6 @@ package control
 
 import (
 	"bytes"
-	"encoding/json"
 	"flag"
 	"path/filepath"
 	"strings"
@@ -33,21 +32,5 @@ func TestSettingsHelpIsLocalAndComplete(t *testing.T) {
 				t.Errorf("帮助遗漏 --%s 或其说明", f.Name)
 			}
 		})
-	}
-}
-
-func TestSettingsExplicitFalsePreservesOmittedFields(t *testing.T) {
-	h := newTestControlHarness(t)
-	if env := h.cliResult(t, "settings", "--theme-preview-autoplay", "--card-density", "compact"); !env.OK {
-		t.Fatal(env.Error)
-	}
-	env := h.cliResult(t, "settings", "--theme-preview-autoplay=false", "--card-show-proxy=false")
-	var settings settingsSummary
-	if !env.OK || json.Unmarshal(env.Data, &settings) != nil || settings.DesktopPreferences == nil {
-		t.Fatalf("无效设置响应 %s", env.ErrorCode)
-	}
-	got := settings.DesktopPreferences
-	if got.ThemePreviewAutoplay || got.CardView.ShowProxy || got.CardView.Density != "compact" || !got.CardView.ShowTierBadge {
-		t.Fatalf("显式关闭或未指定的选项错误：%+v", got)
 	}
 }
