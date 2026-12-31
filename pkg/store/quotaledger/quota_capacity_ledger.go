@@ -290,16 +290,23 @@ func (s *QuotaCapacityLedgerStore) persistLocked(draft *QuotaCapacityLedgerFile)
 
 func pruneLedgerLimitsLocked(ledger *QuotaCapacityLedgerFile, nowMS int64) {
 	const activeWindowMaxStaleMS = 30 * 24 * 60 * 60 * 1000
-	if len(ledger.ActiveWindows) > 0 && nowMS > activeWindowMaxStaleMS {
-		staleCutoff := nowMS - activeWindowMaxStaleMS
+	if len(ledger.ActiveWindows) > 0 {
+		var latestActiveTS int64
 		for key, rec := range ledger.ActiveWindows {
 			if rec == nil {
 				delete(ledger.ActiveWindows, key)
 				continue
 			}
-			lastTS := max(rec.LastObservedTS, max(rec.LastCleanTS, rec.WindowStartTS))
-			if lastTS > 0 && lastTS < staleCutoff {
-				delete(ledger.ActiveWindows, key)
+			if ts := activeWindowLastTS(rec); ts > latestActiveTS {
+				latestActiveTS = ts
+			}
+		}
+		if latestActiveTS > activeWindowMaxStaleMS {
+			staleCutoff := latestActiveTS - activeWindowMaxStaleMS
+			for key, rec := range ledger.ActiveWindows {
+				if ts := activeWindowLastTS(rec); ts > 0 && ts < staleCutoff {
+					delete(ledger.ActiveWindows, key)
+				}
 			}
 		}
 	}
@@ -326,6 +333,20 @@ func pruneLedgerLimitsLocked(ledger *QuotaCapacityLedgerFile, nowMS int64) {
 		kept = kept[len(kept)-MaxPendingCommunitySamples:]
 	}
 	ledger.PendingCommunitySamples = kept
+}
+
+func activeWindowLastTS(rec *QuotaCapacityWindowRecord) int64 {
+	if rec == nil {
+		return 0
+	}
+	ts := max(rec.LastObservedTS, max(rec.LastCleanTS, max(rec.WindowStartTS, rec.LastFullTS)))
+	if rec.PairedUsage.AnchorTS > ts {
+		ts = rec.PairedUsage.AnchorTS
+	}
+	if rec.LocalBackfill != nil && rec.LocalBackfill.ObservedAtMS > ts {
+		ts = rec.LocalBackfill.ObservedAtMS
+	}
+	return ts
 }
 
 func cloneQuotaCapacityLedger(src QuotaCapacityLedgerFile) QuotaCapacityLedgerFile {
