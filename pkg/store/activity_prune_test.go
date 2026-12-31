@@ -99,3 +99,30 @@ func TestPruneKeepsNewestPayloadsAndAtomicFlags(t *testing.T) {
 	pruneCount(t, s, "SELECT COUNT(*) FROM activity_payloads WHERE log_id IN ('older-1','orphan','entry-1','entry-258')", 0)
 	pruneCount(t, s, "SELECT COUNT(*) FROM activity_payloads WHERE log_id='entry-259'", 1)
 }
+
+// 清空可能让 SQLite 重新使用 rowid。旧分界不能继续作用于清空之后的行。
+func TestPruneRechecksPayloadBoundaryAfterClear(t *testing.T) {
+	s, err := NewActivityStore(NewAppDataPaths(t.TempDir()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := time.Now().UnixMilli()
+	seedPruneLogs(t, s, "capture-", now, maxRetainedActivityPayloads+2*activityPruneBatch)
+	paused := false
+	n, err := s.PruneLogsBatched(t.Context(), 7, func(ctx context.Context) error {
+		if paused {
+			t.Fatal("new captures unexpectedly need trimming")
+		}
+		paused = true
+		if err := s.ClearLogs(); err != nil {
+			return err
+		}
+		seedPruneLogs(t, s, "new-", now-100, 5)
+		return nil
+	})
+	if err != nil || n != activityPruneBatch || !paused {
+		t.Fatal(n, err)
+	}
+	pruneCount(t, s, "SELECT COUNT(*) FROM activity_payloads", 5)
+}

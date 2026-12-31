@@ -24,11 +24,19 @@ func (s *ActivityStore) PruneLogsBatched(ctx context.Context, retentionDays int,
 	}
 	cutoff := time.Now().Add(-time.Duration(min(retentionDays, 30)) * 24 * time.Hour).UnixMilli()
 	var total int64
+	var boundary *payloadPruneBoundary
 	for {
 		if err := ctx.Err(); err != nil {
 			return total, err
 		}
-		n, more, err := s.pruneActivityBatch(ctx, cutoff)
+		if boundary == nil || boundary.epoch != s.PurgeEpoch() {
+			var err error
+			boundary, err = s.payloadBoundary(ctx, cutoff)
+			if err != nil {
+				return total, err
+			}
+		}
+		n, more, err := s.pruneActivityBatch(ctx, cutoff, boundary)
 		if err != nil {
 			return total, err
 		}
@@ -56,7 +64,31 @@ func (s *ActivityStore) PruneLogsBatched(ctx context.Context, retentionDays int,
 	return total, ctx.Err()
 }
 
-func (s *ActivityStore) pruneActivityBatch(ctx context.Context, cutoff int64) (int64, bool, error) {
+type payloadPruneBoundary struct {
+	stamp, row sql.NullInt64
+	epoch      uint64
+}
+
+// 在读连接上只排一次序。按时间裁剪只会移除尾部，因此不改变保留分界。
+// 没有超额抓包时用 NULL 边界，此时仅移除旧库的孤儿报文。
+func (s *ActivityStore) payloadBoundary(ctx context.Context, cutoff int64) (*payloadPruneBoundary, error) {
+	s.mu.RLock()
+	closed := s.closed || s.db == nil
+	s.mu.RUnlock()
+	if closed {
+		return nil, fmt.Errorf("activity store is closed")
+	}
+	b := &payloadPruneBoundary{epoch: s.PurgeEpoch()}
+	err := s.db.QueryRowContext(ctx, `SELECT l.timestamp,l.rowid FROM activity_payloads p
+		CROSS JOIN activity_logs l ON l.id=p.log_id WHERE l.timestamp >= ?
+		ORDER BY l.timestamp DESC,l.rowid DESC LIMIT 1 OFFSET ?`, cutoff, maxRetainedActivityPayloads).Scan(&b.stamp, &b.row)
+	if err != nil && err != sql.ErrNoRows {
+		return nil, fmt.Errorf("read activity payload boundary: %w", err)
+	}
+	return b, nil
+}
+
+func (s *ActivityStore) pruneActivityBatch(ctx context.Context, cutoff int64, boundary *payloadPruneBoundary) (int64, bool, error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	s.mu.RLock()
@@ -64,6 +96,10 @@ func (s *ActivityStore) pruneActivityBatch(ctx context.Context, cutoff int64) (i
 	s.mu.RUnlock()
 	if closed {
 		return 0, false, fmt.Errorf("activity store is closed")
+	}
+	if boundary.epoch != s.PurgeEpoch() {
+		// 等待写锁期间发生了清空或另一轮清理，不能用旧边界处理新记录。
+		return 0, true, nil
 	}
 	tx, err := s.writerHandle().BeginTx(ctx, nil)
 	if err != nil {
@@ -84,7 +120,7 @@ func (s *ActivityStore) pruneActivityBatch(ctx context.Context, cutoff int64) (i
 	more := n == activityPruneBatch
 	if !more {
 		var trimmed int64
-		trimmed, more, err = pruneActivityPayloads(ctx, tx, activityPruneBatch-n)
+		trimmed, more, err = pruneActivityPayloads(ctx, tx, activityPruneBatch-n, boundary)
 		if err != nil {
 			return 0, false, fmt.Errorf("prune activity payloads: %w", err)
 		}
@@ -96,32 +132,17 @@ func (s *ActivityStore) pruneActivityBatch(ctx context.Context, cutoff int64) (i
 	if n > 0 {
 		s.activityVersion.Add(1)
 		s.bumpSessionVersionEpoch()
+		boundary.epoch = s.PurgeEpoch()
 	}
 	return n, more, nil
 }
 
-func pruneActivityPayloads(ctx context.Context, tx *sql.Tx, remaining int64) (int64, bool, error) {
-	// 旧版本可能遗留孤儿报文，不计入对外报告的日志/超额抓包数量。
-	res, err := tx.ExecContext(ctx, `DELETE FROM activity_payloads WHERE rowid IN (
-		SELECT rowid FROM activity_payloads WHERE log_id NOT IN (SELECT id FROM activity_logs) LIMIT ?
-	)`, remaining)
-	if err != nil {
-		return 0, false, err
-	}
-	orphans, err := res.RowsAffected()
-	if err != nil {
-		return 0, false, err
-	}
-	remaining -= orphans
-	if remaining == 0 {
-		return 0, true, nil
-	}
-
-	// 从抓包表出发，避免未启用抓包时扫描整张日志表。只同步本批删除的标记。
-	rows, err := tx.QueryContext(ctx, `DELETE FROM activity_payloads WHERE log_id IN (
-		SELECT p.log_id FROM activity_payloads p CROSS JOIN activity_logs l ON l.id=p.log_id
-		ORDER BY l.timestamp DESC,l.rowid DESC LIMIT ? OFFSET ?
-	) RETURNING log_id`, remaining, maxRetainedActivityPayloads)
+func pruneActivityPayloads(ctx context.Context, tx *sql.Tx, remaining int64, b *payloadPruneBoundary) (int64, bool, error) {
+	// 未命中删除条件的只剩要保留的最近抓包，每批无需重排整个抓包表。
+	rows, err := tx.QueryContext(ctx, `DELETE FROM activity_payloads WHERE rowid IN (
+		SELECT p.rowid FROM activity_payloads p LEFT JOIN activity_logs l ON l.id=p.log_id
+		WHERE l.id IS NULL OR (l.timestamp,l.rowid) <= (?,?) LIMIT ?
+	) RETURNING log_id`, b.stamp, b.row, remaining)
 	if err != nil {
 		return 0, false, err
 	}
@@ -141,8 +162,13 @@ func pruneActivityPayloads(ctx context.Context, tx *sql.Tx, remaining int64) (in
 	if err != nil {
 		return 0, false, err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE activity_logs SET has_payload=0 WHERE id IN (SELECT value FROM json_each(?))`, string(data))
-	return int64(len(ids)), int64(len(ids)) == remaining, err
+	res, err := tx.ExecContext(ctx, `UPDATE activity_logs SET has_payload=0 WHERE id IN (SELECT value FROM json_each(?))`, string(data))
+	if err != nil {
+		return 0, false, err
+	}
+	// 仅有对应日志的抓包算作裁剪，遗留孤儿不计入返回数量。
+	trimmed, err := res.RowsAffected()
+	return trimmed, int64(len(ids)) == remaining, err
 }
 
 // CheckpointWAL 主动执行 WAL 检查点（持 writeMu 避免与批量写入或 VACUUM 并发冲突）。
