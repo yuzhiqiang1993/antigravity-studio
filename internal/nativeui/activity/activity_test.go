@@ -18,7 +18,7 @@ func TestExportBoundaries(t *testing.T) {
 	l := &model.ActivityLog{
 		ID: "req_1234567890123_0123456789abcdef", Path: "/v1/messages?key=hidden-param", Method: "POST", StatusCode: 429,
 		SessionTitle: new("private-title"), SessionID: new("private-session"), RoutedAccountEmail: new("private@example.test"), ProviderName: new("private-name"),
-		ErrorMessage: new("failure Bearer hidden-credential"), ExtraMetadataJSON: new(`{"byok_diagnostics":{"post_attempts":2,"retry_reasons":["private-reason","historical_media"],"prefix":{"reset_reason":"private-reset"}},"apiKey":"hidden-meta"}`),
+		ErrorMessage: new("failure Bearer hidden-credential"), ExtraMetadataJSON: new(`{"request_trace":{"attempts":[{"account_id":"private-account","start_ms":12,"failure":"quota_exhausted","retry":"private-retry","decision":"private-decision"},{"account_id":"private-other","failure":"private-failure"},{"account_id":"private-account"}]},"byok_diagnostics":{"post_attempts":2,"retry_reasons":["private-reason","historical_media"],"prefix":{"reset_reason":"private-reset"}},"apiKey":"hidden-meta"}`),
 	}
 	p := &model.ActivityPayload{LogID: l.ID, RequestHeadersJSON: new(`{"X-Api-Key":"hidden-key","User-Agent":"client","Authorization":"Bearer hidden-auth"}`),
 		RequestBody:         new(`{"items":[{"access_token":"hidden-token"}],"nested":"{\"refreshToken\":\"hidden-nested\"}","message":"it's fine"}`),
@@ -38,6 +38,9 @@ func TestExportBoundaries(t *testing.T) {
 	diag, err := diagnostics(parse(l))
 	if err != nil || !json.Valid(diag) || strings.Contains(string(diag), "private") || strings.Contains(string(diag), "hidden-") || !strings.Contains(string(diag), "historical_media") {
 		t.Fatal("unsafe diagnostic projection")
+	}
+	if !strings.Contains(string(diag), "quota_exhausted") || strings.Count(string(diag), `"account_slot": 1`) != 2 || !strings.Contains(string(diag), `"account_slot": 2`) {
+		t.Fatal("missing anonymized trace")
 	}
 	if safeID.MatchString(l.ID+";other") || !safeID.MatchString(l.ID) {
 		t.Fatal("unsafe failure prompt ID")

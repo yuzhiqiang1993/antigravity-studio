@@ -146,6 +146,7 @@
     "activityDetailCopyCurl": "Salin cURL",
     "activityDetailCopySanitizedDiag": "Salin diagnosis tanpa data sensitif",
     "activityDetailCopyError": "Salin pesan kesalahan",
+    "activityTraceContextLimit": "Batas konteks terlampaui",
     "activityRetryCount": "Jumlah percobaan ulang",
     "activityDetailDebugSection": "Detail debug",
     "activityDetailRequestHeaders": "Header permintaan",

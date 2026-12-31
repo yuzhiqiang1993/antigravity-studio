@@ -146,6 +146,7 @@
     "activityDetailCopyCurl": "复制 cURL",
     "activityDetailCopySanitizedDiag": "复制脱敏诊断",
     "activityDetailCopyError": "复制错误信息",
+    "activityTraceContextLimit": "上下文超限",
     "activityRetryCount": "重试次数",
     "activityDetailDebugSection": "调试明细 (Debug)",
     "activityDetailRequestHeaders": "请求头 (Headers)",

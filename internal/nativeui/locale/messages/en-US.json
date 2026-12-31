@@ -146,6 +146,7 @@
     "activityDetailCopyCurl": "Copy cURL",
     "activityDetailCopySanitizedDiag": "Copy Sanitized Diagnostics",
     "activityDetailCopyError": "Copy Error Message",
+    "activityTraceContextLimit": "Context limit exceeded",
     "activityRetryCount": "Retry Count",
     "activityDetailDebugSection": "Debug Details",
     "activityDetailRequestHeaders": "Request Headers",

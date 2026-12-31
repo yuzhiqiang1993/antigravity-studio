@@ -146,6 +146,7 @@
     "activityDetailCopyCurl": "cURL 복사",
     "activityDetailCopySanitizedDiag": "민감 정보 없는 진단 복사",
     "activityDetailCopyError": "오류 메시지 복사",
+    "activityTraceContextLimit": "컨텍스트 한도 초과",
     "activityRetryCount": "재시도 횟수",
     "activityDetailDebugSection": "디버그 상세 정보 (Debug)",
     "activityDetailRequestHeaders": "요청 헤더 (Headers)",

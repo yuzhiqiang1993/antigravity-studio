@@ -146,6 +146,7 @@
     "activityDetailCopyCurl": "複製 cURL",
     "activityDetailCopySanitizedDiag": "複製去識別診斷",
     "activityDetailCopyError": "複製錯誤資訊",
+    "activityTraceContextLimit": "超出上下文上限",
     "activityRetryCount": "重試次數",
     "activityDetailDebugSection": "偵錯明細 (Debug)",
     "activityDetailRequestHeaders": "請求標頭 (Headers)",

@@ -146,6 +146,7 @@
     "activityDetailCopyCurl": "Sao chép cURL",
     "activityDetailCopySanitizedDiag": "Sao chép chẩn đoán đã ẩn dữ liệu nhạy cảm",
     "activityDetailCopyError": "Sao chép thông báo lỗi",
+    "activityTraceContextLimit": "Vượt giới hạn ngữ cảnh",
     "activityRetryCount": "Số lần thử lại",
     "activityDetailDebugSection": "Chi tiết gỡ lỗi",
     "activityDetailRequestHeaders": "Tiêu đề yêu cầu",

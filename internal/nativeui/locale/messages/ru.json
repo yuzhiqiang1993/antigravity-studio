@@ -146,6 +146,7 @@
     "activityDetailCopyCurl": "Копировать cURL",
     "activityDetailCopySanitizedDiag": "Копировать диагностику без секретных данных",
     "activityDetailCopyError": "Копировать текст ошибки",
+    "activityTraceContextLimit": "Превышен лимит контекста",
     "activityRetryCount": "Число повторов",
     "activityDetailDebugSection": "Данные для отладки",
     "activityDetailRequestHeaders": "Заголовки запроса",

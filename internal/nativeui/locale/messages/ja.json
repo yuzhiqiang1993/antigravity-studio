@@ -146,6 +146,7 @@
     "activityDetailCopyCurl": "cURL をコピー",
     "activityDetailCopySanitizedDiag": "匿名化した診断をコピー",
     "activityDetailCopyError": "エラーメッセージをコピー",
+    "activityTraceContextLimit": "コンテキスト上限を超過",
     "activityRetryCount": "再試行回数",
     "activityDetailDebugSection": "デバッグの詳細 (Debug)",
     "activityDetailRequestHeaders": "リクエストヘッダー (Headers)",

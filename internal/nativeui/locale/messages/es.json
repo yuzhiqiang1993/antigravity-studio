@@ -146,6 +146,7 @@
     "activityDetailCopyCurl": "Copiar cURL",
     "activityDetailCopySanitizedDiag": "Copiar diagnóstico sin datos sensibles",
     "activityDetailCopyError": "Copiar mensaje de error",
+    "activityTraceContextLimit": "Límite de contexto excedido",
     "activityRetryCount": "Número de reintentos",
     "activityDetailDebugSection": "Detalles de depuración",
     "activityDetailRequestHeaders": "Cabeceras de solicitud",

@@ -233,11 +233,12 @@ type diagnostic struct {
 		Complete     *bool                   `json:"usage_complete,omitempty"`
 		Generations  []model.GenerationUsage `json:"generations,omitempty"`
 	} `json:"usage"`
-	BYOK *byokInfo `json:"byok_diagnostics,omitempty"`
+	Trace *requestTimeline `json:"request_trace,omitempty"`
+	BYOK  *byokInfo        `json:"byok_diagnostics,omitempty"`
 }
 
 func diagnostics(r *record) ([]byte, error) {
-	d := diagnostic{Schema: "antigravity-studio/sanitized-activity-diagnostic/v1", BYOK: safeByok(r.meta.BYOK)}
+	d := diagnostic{Schema: "antigravity-studio/sanitized-activity-diagnostic/v1", Trace: timelineFor(r), BYOK: safeByok(r.meta.BYOK)}
 	if r.Timestamp > 0 {
 		d.Timestamp = time.UnixMilli(r.Timestamp).UTC().Format(time.RFC3339Nano)
 	}
