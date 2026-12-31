@@ -270,6 +270,7 @@ const rootHelpText = `studioctl - Antigravity Studio 本机 AI / 命令行控制
   update               检查/查版本更新内容/下载/忽略更新 <status|check|changelog [ver|--list]|download|cancel|ignore|clear-ignore|open>
   activity             本机脱敏活动日志查询与清理 <logs [--range 7d] [--facets] | clear --confirm>
   system               CLI 与 Skill 安装状态/同步、性能快照与内存回收 <install-status|sync-assets --confirm|perf|gc>
+  settings --help      查看全部设置参数、卡片显示选项和可选值
   settings get         查看全部通用、动效、托盘、全局快捷键状态、通知、日志、侧栏、策略、目录、压缩、代理和刷新设置
   settings             局部更新 [--preset light|saver|default] [--language LANG] [--reduce-motion=true|false]
                        [--notifications=true|false] [--auto-check-update=true|false] [--auto-download-update=true|false]

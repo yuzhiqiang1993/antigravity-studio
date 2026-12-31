@@ -228,6 +228,19 @@ func (c *cliContext) cmdProxy(args []string) int {
 	}
 }
 
+func printSettingsHelp(w io.Writer, fs *flag.FlagSet) {
+	fmt.Fprintln(w, "studioctl settings get          查看当前设置")
+	fmt.Fprintln(w, "studioctl settings [参数]       仅更新指定项，布尔值用 --参数=true 或 --参数=false")
+	fs.VisitAll(func(f *flag.Flag) {
+		value, usage := flag.UnquoteUsage(f)
+		name := "--" + f.Name
+		if value != "" {
+			name += " " + value
+		}
+		fmt.Fprintf(w, "  %-38s %s\n", name, usage)
+	})
+}
+
 func (c *cliContext) cmdSettings(args []string) int {
 	if len(args) == 0 || (len(args) == 1 && args[0] == "get") {
 		return c.callAndEmit(http.MethodGet, pathSettings, nil)
@@ -251,7 +264,13 @@ func (c *cliContext) cmdSettings(args []string) int {
 	general := bindGeneralSettingsFlags(fs)
 	desktopPrefs := bindDesktopPrefFlags(fs)
 	seen := map[string]bool{}
-	if err := fs.Parse(args); err != nil {
+	if len(args) == 1 && args[0] == "help" {
+		args = []string{"--help"}
+	}
+	if err := fs.Parse(args); err == flag.ErrHelp {
+		printSettingsHelp(c.stdout, fs)
+		return 0
+	} else if err != nil {
 		return c.emitFlagError(err)
 	}
 	fs.Visit(func(f *flag.Flag) { seen[f.Name] = true })
