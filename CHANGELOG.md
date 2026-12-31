@@ -2,6 +2,46 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [2.2.1]
+
+### 🇨🇳 中文
+
+#### 新增与改进
+- **账号页批量管理与额度燃尽估算**：新增轻量批量选择模式，支持按差量批量增删标签并保留并发修改；在账号池状态区新增池内等效算力与额度燃尽 ETA 估算。
+- **故障感知与节点体检一键联动**：当账号出现网络或代理异常时，支持直接联动节点体检、切换账号代理并在对应代理环境下启动托管浏览器，缩短排障路径。
+- **导入 RT 弹窗重构**：优化导入界面布局，支持多行文本实时识别有效凭据，并新增一次多选多个文件批量导入。
+- **独立 `studioctl` 瘦身与控制面体验优化**：将命令行与 MCP 客户端拆离桌面框架、业务服务与 SQLite 依赖，减小 Windows 独立可执行文件体积并补齐路径迁移自愈；新增纯只读工具 `studio_network_status`，统一 `settings` 参数帮助输出并按实际传参组装偏好补丁。
+- **存储与运行性能改进**：为活动日志库启用增量空间回收，减少统计与额度台账冗余落盘，大报文展开改为分片异步格式化，并取消仅供事件通知产生的配置与账号列表拷贝。
+- **分发与文档更新**：接入发布后自动同步 Homebrew 与 WinGet 清单，更新十语 README 首屏展示、安装指引与外语演示视频。
+
+#### 修复
+- **安全边界加固**：收紧本地网关 `Origin` 校验，剥离 BYOK 入站无关凭据头，隔离出站代理账号密码，限制 MCP 环境变量前缀，并收紧 HUD 文件操作的符号链接与敏感路径校验；加固主题 SVG 样式扫描与精灵图有界读取。
+- **账号池与额度统计修复**：修复故障转移后残留代跑映射及 `quota/*` 冷却/断路器恢复边界；统一账号页、HUD 与控制面对旧版 Claude 额度分组和历史模型族的兼容读取；修复进程重启跳过段误将干净估算样本锁死在低置信度，以及额度台账裁剪活跃窗口误删历史样本的问题。
+- **配置与并发写覆盖修复**：修复桌面偏好连续保存或轻量模式关窗时丢失最后一次修改、控制面更新偏好未同步到可见窗口、仅改账号标签时覆盖最新备注、拉取 BYOK 目录后覆盖同组模型配置，以及同步恢复未核对本地版本等并发覆盖问题；按最终输出上限校验自定义思考映射并拒绝无效批次。
+- **原生 UI、HUD 与核心引擎修复**：将 Composer HUD 的等待确认状态结构化，修复多语界面下精灵状态识别不准的问题；支持导入带 UTF-8 BOM 的 JSONC 工作区；修复托盘隐私展示与精度、全局快捷键边界、主题草稿保留、大报文展开时的信号写入警告，以及加密同步、宿主 CLI 卸载归属与浏览器指纹守护等边界问题。
+
+#### 安装提醒（macOS）
+- macOS 安装或覆盖升级后若系统提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，打开「终端」执行以下命令移除隔离标记：`sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
+### 🌐 English
+
+#### Added & Changed
+- **Account Batch Actions & Pool Burn Estimates**: Added a lightweight batch-selection mode supporting diff-based tag updates without clobbering concurrent edits, plus equivalent pool capacity and quota burn-rate ETA estimates.
+- **One-Click Failure-to-Proxy Recovery Flow**: Connected account anomaly detection with node health checks, per-account proxy switching, and managed browser launch under the selected proxy.
+- **Redesigned Refresh Token Import Dialog**: Reworked the layout with live multi-line token detection and multi-file selection import.
+- **Lighter Standalone `studioctl` & Control Plane Polish**: Split the CLI and MCP client away from MyGo, core services, and SQLite to shrink the standalone Windows binary and added path-relocation self-healing; added read-only `studio_network_status`, complete flag-driven `settings --help`, and sparse preference patching.
+- **Storage & Runtime Performance**: Enabled SQLite incremental auto-vacuum on the activity database, reduced redundant stats/ledger flushes, switched large payload inspection to chunked async formatting, and removed unnecessary config/account copies on event broadcasts.
+- **Distribution & Docs**: Added automated Homebrew and WinGet manifest sync on release, and refreshed the 10-language READMEs, installation guides, and demo videos.
+
+#### Fixed
+- **Security Hardening**: Tightened local gateway `Origin` validation, stripped extraneous inbound credentials on BYOK requests, isolated outbound proxy credentials, restricted MCP environment variable prefixes, enforced symlink and sensitive-path checks for HUD file actions, and hardened theme SVG style scanning and bounded sprite reads.
+- **Pool & Quota Accounting**: Fixed stale failover relay mappings and `quota/*` cooldown/circuit-breaker recovery contracts; aligned legacy Claude quota groups and historical model-family matching across Accounts, HUD, and control plane; prevented process-restart gaps from pinning clean value samples to low confidence and fixed ledger pruning dropping historical samples.
+- **Concurrent Write & Preference Fixes**: Fixed losing pending preference edits across rapid updates or lightweight window close, control-plane preference edits not syncing to visible windows, tag updates overwriting recent notes, BYOK catalog refreshes overwriting same-group model settings, and sync restores skipping local version verification; validated custom thinking mappings against final output limits.
+- **Native UI, HUD & Core Fixes**: Structured HUD `wait_confirm` states to fix sprite behavior across non-English locales; added UTF-8 BOM support for JSONC workspace imports; fixed tray privacy and precision display, global shortcut edge cases, theme draft retention, signal writes during large payload expansion, encrypted sync edge cases, CLI uninstall ownership checks, and browser fingerprint daemon handling.
+
+#### macOS Installation Note
+- If macOS reports that the app is "damaged" or "cannot be opened" after installing or upgrading from an official verified Release, run the following command in Terminal to clear the quarantine attribute: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
 ## [2.2.0]
 
 ### 🇨🇳 中文
