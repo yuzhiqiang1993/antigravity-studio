@@ -223,17 +223,6 @@ func tokenSum(parts ...*int) int64 {
 	return total
 }
 
-func (r *record) total() string {
-	if r.TotalTokens != nil && *r.TotalTokens >= 0 {
-		return tokens(r.TotalTokens)
-	}
-	n := tokenSum(r.InputTokens, r.OutputTokens, r.ReasoningTokens, r.CacheReadTokens, r.CacheWriteTokens, r.UnattributedTokens)
-	if n < 0 {
-		return missing
-	}
-	return strconv.FormatInt(n, 10)
-}
-
 func (r *record) context() (int64, int64) { return r.meta.Context(r.ActivityLog) }
 func contextText(n, limit int64) string {
 	if n < 0 {

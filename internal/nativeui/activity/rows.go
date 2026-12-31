@@ -12,7 +12,6 @@ import (
 
 var (
 	badge        = s.Of(s.Align(s.Center), s.Gap(4), s.Radius(5), s.FontWeight(s.Semibold), s.FontSize(11.5), s.Height(22), s.PaddingX(6), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.82)), s.Background(surfaceVariant(.78)), s.TextColor(secondary))
-	infoBadge    = s.Of(s.TextColor(info), s.Background(s.LightDark(s.Hex("#ebf5fb"), s.Hex("#112e42"))), s.BorderColor(info.Alpha(.28)))
 	warningBadge = s.Of(s.TextColor(warning), s.Background(s.LightDark(s.Hex("#fbf2de"), s.Hex("#331c08"))), s.BorderColor(warning.Alpha(.30)))
 	metricStyle  = s.Of(mono, s.FontSize(13), s.SingleLine(true), s.TextAlign(s.End), s.FontWeight(s.Semibold))
 )
