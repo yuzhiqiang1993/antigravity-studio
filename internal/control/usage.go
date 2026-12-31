@@ -60,49 +60,6 @@ type usageActivity struct {
 	EstimatedTPSSamples int     `json:"estimated_tps_samples"`
 }
 
-func (c *cliContext) cmdUsage(args []string) int {
-	if len(args) > 0 {
-		switch strings.ToLower(strings.TrimSpace(args[0])) {
-		case "quota-value":
-			fs := newQuietFlagSet("usage quota-value")
-			refresh := fs.Bool("refresh", false, "强制刷新社区基准汇总")
-			if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
-				return c.emitArgError("用法: studioctl usage quota-value [--refresh]")
-			}
-			path := wire.PathUsageQuotaValue
-			if *refresh {
-				path += "?refresh=true"
-			}
-			return c.callAndEmit(http.MethodGet, path, nil)
-		case "latency":
-			fs := newQuietFlagSet("usage latency")
-			q := url.Values{}
-			for _, key := range []string{"days", "model", "host"} {
-				fs.Func(key, "", func(v string) error { q.Add(key, v); return nil })
-			}
-			if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
-				return c.emitArgError("用法：studioctl usage latency [--days 1|7|30] [--model ID] [--host app|ide|vscode|cli]")
-			}
-			if _, err := wire.ParseUsageOptions(q); err != nil {
-				return c.emitArgError(err.Error())
-			}
-			return c.callAndEmit(http.MethodGet, wire.PathUsageLatency+"?"+q.Encode(), nil)
-		}
-	}
-	fs := newQuietFlagSet("usage")
-	q := url.Values{}
-	for _, key := range []string{"days", "model", "host"} {
-		fs.Func(key, "", func(v string) error { q.Add(key, v); return nil })
-	}
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		return c.emitArgError("用法：studioctl usage [--days 1|7|30] [--model ID] [--host app|ide|vscode|cli] | quota-value [--refresh] | latency [...]")
-	}
-	if _, err := wire.ParseUsageOptions(q); err != nil {
-		return c.emitArgError(err.Error())
-	}
-	return c.callAndEmit(http.MethodGet, wire.PathUsage+"?"+q.Encode(), nil)
-}
-
 func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {

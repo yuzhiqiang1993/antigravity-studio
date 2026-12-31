@@ -186,46 +186,6 @@ func (s *Server) handleThemesEditable(w http.ResponseWriter, r *http.Request) {
 	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(pack), Warnings: pack.Warnings})
 }
 
-func (c *cliContext) cmdActivityLogs(args []string) int {
-	fs := newQuietFlagSet("activity logs")
-	timeRange := fs.String("range", "7d", "时间范围: today|1d|24h|7d|14d|30d|all")
-	page := fs.Int("page", 1, "页码")
-	pageSize := fs.Int("page-size", 20, "每页条数（最大 50）")
-	modelFilter := fs.String("model", "", "模型 ID，逗号分隔")
-	clientFilter := fs.String("client", "", "客户端来源，逗号分隔")
-	statusFilter := fs.String("status", "", "状态: success|failed|pending|retried|2xx|4xx|5xx")
-	sessionFilter := fs.String("session", "", "会话 ID，逗号分隔")
-	onlyChat := fs.Bool("only-chat", false, "仅看 AI 对话请求")
-	facets := fs.Bool("facets", false, "同时返回各维度筛选计数")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		return c.emitArgError("用法: studioctl activity logs [--range 7d] [--page 1] [--page-size 20] [--model ID] [--client C] [--status S] [--session ID] [--only-chat] [--facets]")
-	}
-	q := url.Values{
-		"time_range": {strings.TrimSpace(*timeRange)},
-		"page":       {strconv.Itoa(*page)},
-		"page_size":  {strconv.Itoa(*pageSize)},
-	}
-	if strings.TrimSpace(*modelFilter) != "" {
-		q.Set("model", strings.TrimSpace(*modelFilter))
-	}
-	if strings.TrimSpace(*clientFilter) != "" {
-		q.Set("client", strings.TrimSpace(*clientFilter))
-	}
-	if strings.TrimSpace(*statusFilter) != "" {
-		q.Set("status", strings.TrimSpace(*statusFilter))
-	}
-	if strings.TrimSpace(*sessionFilter) != "" {
-		q.Set("session", strings.TrimSpace(*sessionFilter))
-	}
-	if *onlyChat {
-		q.Set("only_ai_chat", "true")
-	}
-	if *facets {
-		q.Set("facets", "true")
-	}
-	return c.callAndEmit(http.MethodGet, wire.PathActivityLogs+"?"+q.Encode(), nil)
-}
-
 func (c *cliContext) cmdThemeEditable(args []string) int {
 	fs := newQuietFlagSet("theme editable")
 	source := fs.String("source", "", "主题来源: antigravity_plugin | pack | preset（留空自动识别）")

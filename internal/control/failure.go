@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -35,18 +34,6 @@ var (
 		`([._-]([0-9]{1,8}[a-z]?|pro|flash|lite|preview|latest|opus|sonnet|haiku|thinking|neon|carbon|hydrogen|argon|orchestrator|g1|` +
 		`low|minimal|medium|mid|high|xhigh|x|max|tiered|disabled|mini|nano|codex|chat|reasoner|fast|v[0-9]|r[0-9])){0,8}(@default)?)$`)
 )
-
-func (c *cliContext) cmdFailure(args []string) int {
-	fs := newQuietFlagSet("failure")
-	query := url.Values{}
-	for _, key := range []string{"id", "host", "model"} {
-		fs.Func(key, "", func(v string) error { query.Add(key, v); return nil })
-	}
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
-		return c.emitArgError("用法：studioctl failure [--id ID] [--host app] [--model ID] --json")
-	}
-	return c.callAndEmit(http.MethodGet, wire.PathFailure+"?"+query.Encode(), nil)
-}
 
 func (s *Server) handleFailure(w http.ResponseWriter, r *http.Request) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
