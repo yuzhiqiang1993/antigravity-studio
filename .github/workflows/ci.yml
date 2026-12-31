@@ -53,9 +53,10 @@ jobs:
           bun install --frozen-lockfile
           bun install --cwd docs --frozen-lockfile
 
-      - name: Check native dictionaries, host HUD and docs
+      - name: Check native UI, dictionaries, host HUD and docs
         working-directory: ${{ steps.sandbox.outputs.source }}
         run: |
+          bun run check:mygo
           bun run check:i18n
           bun run check:hud
           bun run test:hud
@@ -77,7 +78,6 @@ jobs:
         env:
           GOFLAGS: '-mod=readonly -tags=mygo_nowebview'
         run: |
-          bunx --no-install mygo vet .
           go vet ./...
           go test . ./internal/nativeui/... ./internal/tray -count=1 -timeout=240s
           CGO_ENABLED=1 go test -race . ./internal/nativeui/... ./internal/tray -count=1 -timeout=240s

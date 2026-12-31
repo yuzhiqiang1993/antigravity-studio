@@ -2,6 +2,7 @@
   "scripts": {
     "dev": "CGO_ENABLED=0 GOFLAGS='-mod=readonly -tags=mygo_nowebview' mygo dev -browser=false",
     "build": "CGO_ENABLED=0 GOFLAGS='-mod=readonly -tags=mygo_nowebview' mygo build",
+    "check:mygo": "CGO_ENABLED=0 GOFLAGS='-mod=readonly -tags=mygo_nowebview' mygo vet .",
     "check:i18n": "node scripts/check-native-locales.mjs",
     "build:hud": "node scripts/hud/build-hud.mjs",
     "check:hud": "node scripts/hud/build-hud.mjs --check",

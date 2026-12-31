@@ -44,10 +44,10 @@ tasks:
       CGO_ENABLED: '0'
       GOFLAGS: '-mod=readonly -tags=mygo_nowebview'
     cmds:
+      - bun run check:mygo
       - bun run check:i18n
       - bun run check:hud
       - bun run test:hud
-      - bunx --no-install mygo vet .
       - go vet ./...
       - go test . ./internal/nativeui/... ./internal/tray -count=1 -timeout=240s
 

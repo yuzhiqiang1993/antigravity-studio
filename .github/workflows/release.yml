@@ -99,6 +99,7 @@ jobs:
       - name: Run Core Verification Gate
         working-directory: ${{ steps.sandbox.outputs.source }}
         run: |
+          bun run check:mygo
           bun run check:i18n
           bun run check:hud
           bun run test:hud
