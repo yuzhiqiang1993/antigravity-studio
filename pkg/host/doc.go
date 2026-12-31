@@ -3,7 +3,7 @@
 // 当前仅适配 Antigravity App、Antigravity CLI、Antigravity IDE 与 VS Code（vscode 为 extension 别名），
 // 能力回调集中在 hostAdapters 注册表；子包分别承担账号同步（account）、CDP 通信（cdp）、
 // 内嵌 HUD 源码分片（hud）、接管收据（ownership）、会话 RPC（sessionrpc）与状态库读写（statedb）。
-// compat_exports.go 维护根包向主程序、服务层及跨包测试提供的稳定类型与辅助导出。
+// 宿主能力注册见 host_registry.go，跨包测试用的进程快照和测试钩子见 testing_helpers.go。
 //
 // 边界约束：
 //   - 进程归属校验依赖精确的可执行文件名与安装路径结构，证据不足或冲突时不作模糊匹配；
