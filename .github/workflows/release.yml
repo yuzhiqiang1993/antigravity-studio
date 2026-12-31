@@ -280,7 +280,7 @@ jobs:
           check_allowlist() {
             local name
             while IFS= read -r name; do
-              if ! printf '%s\n' "${ALLOWED[@]}" | grep -Fxq -- "$name"; then
+              if ! printf '%s\n' "${ALLOWED[@]}" | grep -Fx -- "$name" >/dev/null; then
                 echo "::error::草稿存在非白名单资产，需人工清理: $name"
                 exit 1
               fi
