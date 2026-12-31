@@ -24,8 +24,8 @@ type controlRequest interface {
 		wire.AccountRevokeRequest | wire.AccountWakeRequest | wire.AccountClaudeScreenRequest |
 		wire.ModelsSyncRequest | wire.RemoveModelRequest |
 		wire.PricingSetRequest | wire.GatewayPortRequest | wire.NodeCheckActionRequest |
-		syncScopeRequest | syncTargetControlRequest | syncExecuteControlRequest |
-		syncArchiveExportControlRequest | syncArchiveInspectControlRequest | syncArchiveImportControlRequest |
+		wire.SyncScopeRequest | wire.SyncTargetRequest | wire.SyncExecuteRequest |
+		wire.SyncArchiveExportRequest | wire.SyncArchiveInspectRequest | wire.SyncArchiveImportRequest |
 		wire.SessionGenerateTitleRequest | wire.SessionMoveRequest | wire.SessionDeleteRequest | wire.WorkspaceImportRequest |
 		updateActionRequest | systemPerfRequest
 }

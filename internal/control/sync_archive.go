@@ -5,49 +5,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
-
-type syncArchiveExportControlRequest struct {
-	FilePath string `json:"file_path"`
-	syncScopeRequest
-	Encrypted          *bool  `json:"encrypted,omitempty"`
-	Passphrase         string `json:"passphrase,omitempty"`
-	PassphraseEnv      string `json:"passphrase_env,omitempty"`
-	UseVaultPassphrase bool   `json:"use_vault_passphrase,omitempty"`
-	PasswordBookMaster string `json:"password_book_master,omitempty"`
-	BookPasswordEnv    string `json:"book_password_env,omitempty"`
-	Confirm            bool   `json:"confirm,omitempty"`
-}
-
-type syncArchiveInspectControlRequest struct {
-	FilePath           string `json:"file_path"`
-	Passphrase         string `json:"passphrase,omitempty"`
-	PassphraseEnv      string `json:"passphrase_env,omitempty"`
-	UseVaultPassphrase bool   `json:"use_vault_passphrase,omitempty"`
-	PasswordBookMaster string `json:"password_book_master,omitempty"`
-	BookPasswordEnv    string `json:"book_password_env,omitempty"`
-}
-
-type syncArchiveImportControlRequest struct {
-	FilePath                  string `json:"file_path"`
-	Passphrase                string `json:"passphrase,omitempty"`
-	PassphraseEnv             string `json:"passphrase_env,omitempty"`
-	UseVaultPassphrase        bool   `json:"use_vault_passphrase,omitempty"`
-	PasswordBookMaster        string `json:"password_book_master,omitempty"`
-	BookPasswordEnv           string `json:"book_password_env,omitempty"`
-	ImportAccounts            *bool  `json:"import_accounts,omitempty"`
-	IncludeAccountCredentials *bool  `json:"include_account_credentials,omitempty"`
-	IncludeAccountProxy       bool   `json:"include_account_proxy,omitempty"`
-	IncludeAccountBrowser     bool   `json:"include_account_browser,omitempty"`
-	ImportPasswordBook        *bool  `json:"import_password_book,omitempty"`
-	IncludePasswordSecrets    *bool  `json:"include_password_secrets,omitempty"`
-	ImportBrowserBundle       *bool  `json:"import_browser_bundle,omitempty"`
-	ImportBYOK                *bool  `json:"import_byok,omitempty"`
-	ApplyTombstones           bool   `json:"apply_tombstones,omitempty"`
-	Confirm                   bool   `json:"confirm"`
-}
 
 type syncArchiveExportResponse struct {
 	FilePath                   string `json:"file_path"`
@@ -85,7 +46,7 @@ type syncArchiveImportResponse struct {
 }
 
 func (s *Server) handleSyncArchiveExport(w http.ResponseWriter, r *http.Request) {
-	var req syncArchiveExportControlRequest
+	var req wire.SyncArchiveExportRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "离线备份导出参数格式无效")
 		return
@@ -135,7 +96,7 @@ func (s *Server) handleSyncArchiveExport(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleSyncArchiveInspect(w http.ResponseWriter, r *http.Request) {
-	var req syncArchiveInspectControlRequest
+	var req wire.SyncArchiveInspectRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "备份预览参数格式无效")
 		return
@@ -167,7 +128,7 @@ func (s *Server) handleSyncArchiveInspect(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleSyncArchiveImport(w http.ResponseWriter, r *http.Request) {
-	var req syncArchiveImportControlRequest
+	var req wire.SyncArchiveImportRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "备份恢复参数格式无效")
 		return
@@ -214,7 +175,7 @@ func (s *Server) handleSyncArchiveImport(w http.ResponseWriter, r *http.Request)
 	})})
 }
 
-func buildArchiveImportRequest(req syncArchiveImportControlRequest, inspect model.EncryptedBackupInspectResult) model.EncryptedBackupImportRequest {
+func buildArchiveImportRequest(req wire.SyncArchiveImportRequest, inspect model.EncryptedBackupInspectResult) model.EncryptedBackupImportRequest {
 	hasExplicit := req.ImportAccounts != nil || req.ImportBYOK != nil || req.ImportPasswordBook != nil || req.ImportBrowserBundle != nil
 	pick := func(explicit *bool, fallback bool) bool {
 		if explicit != nil {

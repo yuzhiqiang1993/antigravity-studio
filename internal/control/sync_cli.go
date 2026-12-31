@@ -59,7 +59,7 @@ func (c *cliContext) cmdSync(args []string) int {
 		if err := fillCLISyncEnvSecrets("", *bookPassEnv, nil, &bookMaster); err != nil {
 			return c.emitArgError(err.Error())
 		}
-		return postAndEmit(c, wire.PathSyncExecute, syncExecuteControlRequest{
+		return postAndEmit(c, wire.PathSyncExecute, wire.SyncExecuteRequest{
 			BYOKConflictResolution: *byokRes, BrowserConflictResolution: *browserRes,
 			PasswordBookMaster: bookMaster, Confirm: *confirm,
 		})
@@ -81,7 +81,7 @@ func (c *cliContext) cmdSyncScope(args []string, usage string) int {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return c.emitArgError(usage)
 	}
-	var req syncScopeRequest
+	var req wire.SyncScopeRequest
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "accounts":
@@ -107,7 +107,7 @@ func (c *cliContext) cmdSyncScope(args []string, usage string) int {
 
 func (c *cliContext) cmdSyncTarget(args []string, usage string) int {
 	fs := newQuietFlagSet("sync target")
-	req := syncTargetControlRequest{}
+	req := wire.SyncTargetRequest{}
 	fs.StringVar(&req.Backend, "backend", "", "")
 	fs.StringVar(&req.Preset, "preset", "", "")
 	fs.StringVar(&req.DisplayName, "name", "", "")
@@ -159,7 +159,7 @@ func (c *cliContext) cmdSyncTarget(args []string, usage string) int {
 
 func (c *cliContext) cmdSyncExport(args []string, usage string) int {
 	fs := newQuietFlagSet("sync export")
-	req := syncArchiveExportControlRequest{}
+	req := wire.SyncArchiveExportRequest{}
 	fs.StringVar(&req.FilePath, "output", "", "")
 	acc := fs.Bool("accounts", false, "")
 	creds := fs.Bool("credentials", true, "")
@@ -207,7 +207,7 @@ func (c *cliContext) cmdSyncExport(args []string, usage string) int {
 
 func (c *cliContext) cmdSyncInspect(args []string, usage string) int {
 	fs := newQuietFlagSet("sync inspect")
-	req := syncArchiveInspectControlRequest{}
+	req := wire.SyncArchiveInspectRequest{}
 	fs.StringVar(&req.FilePath, "file", "", "")
 	fs.BoolVar(&req.UseVaultPassphrase, "use-vault", false, "")
 	passEnv := fs.String("passphrase-env", "", "")
@@ -223,7 +223,7 @@ func (c *cliContext) cmdSyncInspect(args []string, usage string) int {
 
 func (c *cliContext) cmdSyncImport(args []string, usage string) int {
 	fs := newQuietFlagSet("sync import")
-	req := syncArchiveImportControlRequest{}
+	req := wire.SyncArchiveImportRequest{}
 	fs.StringVar(&req.FilePath, "file", "", "")
 	fs.BoolVar(&req.UseVaultPassphrase, "use-vault", false, "")
 	acc := fs.Bool("accounts", false, "")
