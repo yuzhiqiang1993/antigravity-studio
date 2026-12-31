@@ -248,8 +248,11 @@ func (v *page) batchPoolMembership(include bool) {
 }
 
 func (v *page) batchTagsDialog() {
-	items := v.selectedEntries()
-	if len(items) == 0 {
+	confirmed := make(map[string]string)
+	for _, e := range v.selectedEntries() {
+		confirmed[e.ID] = e.Profile.Email
+	}
+	if len(confirmed) == 0 {
 		return
 	}
 	mode := ui.NewSignal(0) // 0=add, 1=remove
@@ -264,28 +267,18 @@ func (v *page) batchTagsDialog() {
 			return
 		}
 		svc, removing := v.Svc, mode.Peek() == 1
-		var okCount, skipFail int
+		var changed int
 		d.Do("batch", func() error {
-			for _, e := range items {
-				nextTags := mergeBatchTags(e.Tags, chosen, removing)
-				if slices.Equal(e.Tags, nextTags) {
-					skipFail++
-					continue
-				}
-				if err := svc.UpdateAccountTags(e.ID, nextTags, value(e.CustomNote)); err != nil {
-					skipFail++
-					continue
-				}
-				okCount++
-			}
-			return nil
+			var err error
+			changed, err = svc.BatchUpdateAccountTags(confirmed, chosen, removing)
+			return err
 		}, func() {
-			d.saved(v.T("accountsBatchResultToast", "success", strconv.Itoa(okCount), "failed", strconv.Itoa(skipFail)))
+			d.saved(v.T("accountsBatchResultToast", "success", strconv.Itoa(changed), "failed", strconv.Itoa(len(confirmed)-changed)))
 		})
 	}
 	v.openDialog(sheetOptions{
 		title:    v.T("accountsBatchTagsDialogTitle"),
-		subtitle: v.T("accountsBatchSelectedCount", "count", strconv.Itoa(len(items))),
+		subtitle: v.T("accountsBatchSelectedCount", "count", strconv.Itoa(len(confirmed))),
 		icon:     "tag",
 		width:    480,
 		footer: func(d *sheet) {
@@ -304,29 +297,6 @@ func (v *page) batchTagsDialog() {
 			})
 		})
 	})
-}
-
-func mergeBatchTags(existing, delta []string, removing bool) []string {
-	out := make([]string, 0, len(existing)+len(delta))
-	if removing {
-		drop := make(map[string]bool, len(delta))
-		for _, t := range delta {
-			drop[t] = true
-		}
-		for _, t := range existing {
-			if !drop[t] {
-				out = append(out, t)
-			}
-		}
-		return out
-	}
-	out = append(out, existing...)
-	for _, t := range delta {
-		if !slices.Contains(out, t) {
-			out = append(out, t)
-		}
-	}
-	return out
 }
 
 func formatPoolUSD(usd float64) string {

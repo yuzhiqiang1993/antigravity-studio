@@ -221,6 +221,15 @@ func (s *Service) DeleteCustomTag(tag string) error {
 	return s.afterEdit(s.Accounts.DeleteCustomTag(tag))
 }
 
+// BatchUpdateAccountTags 整批提交成功后仅通知一次，未修改的账号不计入成功数。
+func (s *Service) BatchUpdateAccountTags(confirmed map[string]string, tags []string, remove bool) (int, error) {
+	changed, err := s.Accounts.BatchUpdateAccountTags(confirmed, tags, remove)
+	if err == nil && changed > 0 {
+		s.emitStoreChanged()
+	}
+	return changed, err
+}
+
 // UpdateAccountTags 更新账号标签与备注
 func (s *Service) UpdateAccountTags(id string, tags []string, note string) error {
 	return s.afterEdit(s.Accounts.UpdateAccountTags(id, tags, note))

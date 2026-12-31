@@ -3,18 +3,62 @@ package accounts
 import (
 	"slices"
 	"testing"
+	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
-func TestBatchTagMergeAndPoolForecastFormatting(t *testing.T) {
-	added := mergeBatchTags([]string{"work", "jp"}, []string{"jp", "vip"}, false)
-	if !slices.Equal(added, []string{"work", "jp", "vip"}) {
-		t.Fatalf("unexpected added tags: %+v", added)
+func TestBatchTagsDialogPreservesConcurrentEdits(t *testing.T) {
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", t.TempDir())
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfg, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
 	}
-	removed := mergeBatchTags([]string{"work", "jp", "vip"}, []string{"jp"}, true)
-	if !slices.Equal(removed, []string{"work", "vip"}) {
-		t.Fatalf("unexpected removed tags: %+v", removed)
+	db, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
 	}
+	svc := service.NewStudioService(cfg, db, nil, nil, nil, paths)
+	t.Cleanup(func() { service.CloseStudioService(svc) })
+	tt, v := isolatedView(t, false, "zh-CN")
+	v.Svc = svc
+	a := v.data.Peek().accounts[0].AccountInfo
+	a.Tokens.RefreshToken = "fixture"
+	if err := db.SaveAccount(a); err != nil {
+		t.Fatal(err)
+	}
+	v.batch.Set(true)
+	v.toggleBatchSelect(a.ID)
+	v.batchTagsDialog()
+	tt.Advance(400 * time.Millisecond)
+	if err := tt.Click(v.T("accountsCurrentTagsLabel")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("vip")
+	tt.Frame()
+	if err := svc.UpdateAccountTags(a.ID, []string{"work", "jp"}, "new note"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click(v.T("commonSave")); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(3 * time.Second); v.dialog.Peek() != nil; {
+		tt.Frame()
+		if time.Now().After(end) {
+			t.Fatal("batch submit timed out")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	got := db.GetAccountByEmail(a.Profile.Email)
+	if got == nil || !slices.Equal(got.Tags, []string{"work", "jp", "vip"}) || model.StringOrEmpty(got.CustomNote) != "new note" {
+		t.Fatal("batch submission overwrote newer tags or note")
+	}
+}
 
+func TestPoolForecastFormatting(t *testing.T) {
 	if got := formatPoolUSD(148.6); got != "$149" {
 		t.Fatalf("formatPoolUSD(148.6) = %q, want $149", got)
 	}

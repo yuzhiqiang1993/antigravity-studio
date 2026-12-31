@@ -150,6 +150,11 @@ func (s *StudioService) DeleteCustomTag(tag string) error {
 	return s.accounts().DeleteCustomTag(tag)
 }
 
+// BatchUpdateAccountTags 根据确认时的账号身份追加或移除标签，保留最新备注。
+func (s *StudioService) BatchUpdateAccountTags(confirmed map[string]string, tags []string, remove bool) (int, error) {
+	return s.accounts().BatchUpdateAccountTags(confirmed, tags, remove)
+}
+
 // UpdateAccountTags 更新账号标签与备注
 func (s *StudioService) UpdateAccountTags(id string, tags []string, note string) error {
 	return s.accounts().UpdateAccountTags(id, tags, note)
