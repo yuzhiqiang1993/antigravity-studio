@@ -232,12 +232,8 @@ func buildControlBYOKBindings(
 	}
 
 	var result []model.ProviderModelBinding
-	added := make(map[string]bool)
 	if !req.ReplaceModels {
-		for _, b := range existing {
-			result = append(result, b)
-			added[b.ProviderModelID] = true
-		}
+		result = append(result, existing...)
 	}
 
 	for _, item := range inputs {
@@ -260,7 +256,6 @@ func buildControlBYOKBindings(
 			result[idx] = binding
 		} else {
 			result = append(result, binding)
-			added[modelID] = true
 		}
 	}
 	return result, nil
