@@ -128,8 +128,8 @@ func (d *dashboard) intervalMenu() {
 			action(name(n), func() {
 				d.interval.Set(n)
 				open.Set(false)
-				if n != "0" {
-					d.load(true)
+				if n != "0" && !picked && !d.pending.Peek() {
+					d.loadStats(model.UsageAutoRefresh)
 				}
 			}).Style(s.Height(32), s.Padding(0, 10), s.Justify(s.Start), s.FontSize(12.5), s.TextColor(s.Palette.Text),
 				s.When(picked, s.Background(checkedBg), s.TextColor(checkedInk), s.FontWeight(s.Semibold))).Children(func() {

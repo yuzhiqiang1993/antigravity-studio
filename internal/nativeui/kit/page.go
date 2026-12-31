@@ -166,6 +166,11 @@ func (p *Page) AIAssistButton(id string) ui.Element {
 	return IconButton("sparkles", label, func() { p.CopyControlPrompt(id) })
 }
 
+// UsageStats 与托盘共用原生请求入口，视图离开时可独立于整个服务取消。
+func (p *Page) UsageStats(ctx context.Context, period string, custom *model.CustomDateRange, filters *model.UsageFilter, mode model.UsageRefresh) (*model.UsageStats, error) {
+	return service.DesktopUsageStats(p.Svc, ctx, period, custom, filters, mode)
+}
+
 func (p *Page) BrowserDetails(ctx context.Context) (model.BrowserEnvironmentSnapshot, error) {
 	return service.DesktopBrowserEnvironment(p.Svc, ctx, true)
 }

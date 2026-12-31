@@ -1,6 +1,7 @@
 package tray
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"net/url"
@@ -91,6 +92,7 @@ type trayView struct {
 	incoming       []dispatchItem
 	loadingLogs    bool
 	usage          *ui.Signal[usageResult]
+	usageCtx       context.Context
 }
 
 func newTrayView(c *Controller, p *kit.Page, menu bool) *trayView {
@@ -195,6 +197,9 @@ func (v *trayView) observePanel() {
 	}, func(period, _ int) {
 		stop()
 		if period >= 0 {
+			ctx, cancelUsage := context.WithCancel(v.Ctx)
+			v.usageCtx = ctx
+			ui.OnCleanup(cancelUsage)
 			v.loadUsage()
 		}
 	})

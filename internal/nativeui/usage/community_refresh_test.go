@@ -62,3 +62,60 @@ func TestCommunityRefreshOnlyWhileVisible(t *testing.T) {
 		t.Fatal("离开估值页未取消请求")
 	}
 }
+
+func TestUsageRefreshFollowsVisibleSelection(t *testing.T) {
+	var d *dashboard
+	var requests []context.Context
+	var modes []model.UsageRefresh
+	tt := ui.NewTester(func() {
+		d = newDashboard(kit.NewPage(nil, nil, "zh-CN", false, nil))
+		d.interval.Set("5")
+		d.watchStats(func(mode model.UsageRefresh) {
+			requests = append(requests, d.statsCtx)
+			modes = append(modes, mode)
+			d.pending.Set(true)
+		})
+	}, 1080, 700)
+	defer tt.Close()
+	check := func(after time.Duration, want int) {
+		t.Helper()
+		tt.Advance(after)
+		if len(requests) != want {
+			t.Fatalf("请求数 %d，期望 %d", len(requests), want)
+		}
+	}
+	check(time.Minute, 1)
+	d.pending.Set(false)
+	tt.Frame()
+	check(4*time.Second, 1)
+	check(time.Second, 2)
+	if modes[0] != model.UsageCached || modes[1] != model.UsageAutoRefresh {
+		t.Fatal(modes)
+	}
+	d.change(query{period: "7d"})
+	check(0, 3)
+	if requests[1].Err() == nil || requests[2].Err() != nil {
+		t.Fatal("筛选未取消上个区间")
+	}
+	tt.SetWindowHidden(true)
+	tt.Frame()
+	d.pending.Set(false)
+	check(time.Hour, 3)
+	if requests[2].Err() == nil {
+		t.Fatal("隐藏后查询仍在继续")
+	}
+	tt.SetWindowHidden(false)
+	check(0, 4)
+	d.tab.Set(1)
+	tt.Frame()
+	check(time.Hour, 4)
+	if requests[3].Err() == nil {
+		t.Fatal("离开总览后查询仍在继续")
+	}
+	d.tab.Set(0)
+	check(0, 5)
+	d.interval.Set("0")
+	d.pending.Set(false)
+	tt.Frame()
+	check(time.Hour, 5)
+}

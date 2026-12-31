@@ -34,6 +34,7 @@ type snapshot struct {
 
 type dashboard struct {
 	*kit.Page
+	statsCtx                                                   context.Context
 	rows                                                       [pageSize]string
 	ledgerScroll                                               *ui.ScrollState
 	values                                                     map[string]float64
@@ -214,38 +215,69 @@ func (d *dashboard) failure(tab int) {
 }
 
 func (d *dashboard) observe() {
-	ctx := ui.Current()
-	hidden := ctx.WindowHidden()
-	ui.Watch(d.tab.Get, func(_, _ int) { d.load(false) })
+	hidden := ui.Current().WindowHidden()
+	d.watchStats(d.loadStats)
 	d.watchCommunity(d.refreshCommunity)
-	if d.tab.Peek() == 0 {
-		d.loadQuota(false)
-	}
-	d.On("desktop_refresh config_updated model_catalog_updated", func() {
+	ui.Watch(func() int {
+		if hidden.Get() {
+			return -1
+		}
+		return d.tab.Get()
+	}, func(tab, previous int) {
+		if tab == 1 {
+			d.load(false)
+		} else if tab == 0 && (previous < 0 || d.report.Peek() == nil) {
+			d.loadQuota(false)
+		}
+	})
+	d.OnEventOnly("desktop_refresh config_updated model_catalog_updated", func() {
+		if hidden.Peek() {
+			return
+		}
 		d.load(false)
 		if d.tab.Peek() == 0 {
 			d.loadQuota(false)
 		}
 	})
-	d.On("account_list_updated account_quota_updated", func() {
-		if d.tab.Peek() == 1 && !d.pending.Peek() {
+	d.OnEventOnly("account_list_updated account_quota_updated", func() {
+		if !hidden.Peek() && d.tab.Peek() == 1 && !d.pending.Peek() {
 			d.load(false)
 		}
 	})
-	// 从上次本地查询完成时开始计时，隐藏和切页时取消定时器。
-	ui.Watch(func() string {
-		if d.tab.Get() != 0 || hidden.Get() || d.pending.Get() {
-			return "0"
+}
+
+// 一组筛选条件只在总览可见时生效。切页、隐藏或换条件时，取消在途查询和下一次定时刷新。
+func (d *dashboard) watchStats(load func(model.UsageRefresh)) {
+	win := ui.Current()
+	hidden := win.WindowHidden()
+	ui.Watch(func() *query {
+		if d.tab.Get() != 0 || hidden.Get() {
+			return nil
 		}
-		return d.interval.Get()
-	}, func(seconds, _ string) {
-		if seconds == "0" {
+		return d.selection.Get()
+	}, func(q, _ *query) {
+		if q == nil {
 			return
 		}
-		delay, err := time.ParseDuration(seconds + "s")
-		if err == nil && delay > 0 {
-			ui.OnCleanup(ctx.After(delay, func() { d.loadStats(true, true) }))
-		}
+		ctx, cancel := context.WithCancel(d.Ctx)
+		d.statsCtx = ctx
+		ui.OnCleanup(cancel)
+		load(model.UsageCached)
+		// 从本次查询完成时开始计时，慢查询不叠加。
+		ui.Watch(func() string {
+			if d.pending.Get() {
+				return "0"
+			}
+			return d.interval.Get()
+		}, func(seconds, _ string) {
+			if delay, err := time.ParseDuration(seconds + "s"); err == nil && delay > 0 {
+				ui.OnCleanup(win.After(delay, func() {
+					if ctx.Err() == nil {
+						load(model.UsageAutoRefresh)
+					}
+				}))
+			}
+		})
 	})
 }
 
@@ -259,7 +291,11 @@ func (d *dashboard) load(force bool) {
 		d.loadQuota(force)
 		return
 	}
-	d.loadStats(force, !force)
+	if force {
+		d.loadStats(model.UsageManualRefresh)
+	} else {
+		d.loadStats(model.UsageCached)
+	}
 }
 
 // 只跟踪社区缓存的拉取时间，账号和用量变化不推迟下一次刷新。
@@ -326,28 +362,29 @@ func (d *dashboard) loadQuota(force bool) {
 	})
 }
 
-func (d *dashboard) loadStats(force, keepReference bool) {
+func (d *dashboard) loadStats(mode model.UsageRefresh) {
+	ctx := d.statsCtx
+	if ctx == nil || ctx.Err() != nil {
+		return
+	}
 	d.pending.Set(true)
 	d.failed.Set(false)
-	q := *d.selection.Peek()
+	selection := d.selection.Peek()
+	q := *selection
 	svc := d.Svc
-	get := svc.GetUsageStats
-	if force {
-		get = svc.RefreshUsageStats
-	}
 	next := &snapshot{query: q}
 	d.Load("usage.stats", func() (err error) {
 		var filter *model.UsageFilter
 		if len(q.models)+len(q.sources) > 0 {
 			filter = &model.UsageFilter{Models: slices.Clone(q.models), Sources: slices.Clone(q.sources)}
 		}
-		next.UsageStats, err = get(q.period, q.custom, filter)
+		next.UsageStats, err = d.UsageStats(ctx, q.period, q.custom, filter, mode)
 		if err == nil {
 			next.prices = svc.GetConfig().PricingOverrides
 		}
 		return err
 	}, func(err error) {
-		if d.tab.Peek() != 0 {
+		if ctx.Err() != nil || d.tab.Peek() != 0 || d.selection.Peek() != selection {
 			return
 		}
 		d.finishLoad(err, next.UsageStats == nil)
@@ -355,7 +392,7 @@ func (d *dashboard) loadStats(force, keepReference bool) {
 			d.data.Set(nil) // 费率加载失败后，旧金额不能当作当前账单。
 			return
 		}
-		if keepReference {
+		if mode != model.UsageManualRefresh {
 			next.keepReferences(d.data.Peek())
 		}
 		if i := d.focus.Peek(); i >= 0 && totals(next.UsageStats)[i] == 0 {
@@ -406,7 +443,6 @@ func (d *dashboard) change(q query) {
 	d.selection.Set(&q)
 	d.resetRows()
 	d.manualCost.Set(false)
-	d.load(false)
 }
 
 func row(body func()) {

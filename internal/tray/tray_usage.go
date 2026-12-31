@@ -25,6 +25,10 @@ type usageResult struct {
 
 // 切换区间时先清空旧读数，同一区间刷新失败则保留原值并标记。
 func (v *trayView) loadUsage() {
+	ctx := v.usageCtx
+	if ctx == nil || ctx.Err() != nil {
+		return
+	}
 	period := v.period.Peek()
 	rangeID := [...]string{"today", "7d", "30d"}[period]
 	if v.usage.Peek().period != period {
@@ -33,10 +37,10 @@ func (v *trayView) loadUsage() {
 	var stats *model.UsageStats
 	v.Load("usage", func() error {
 		var err error
-		stats, err = v.Svc.GetUsageStats(rangeID, nil, nil)
+		stats, err = v.UsageStats(ctx, rangeID, nil, nil, model.UsageCached)
 		return err
 	}, func(err error) {
-		if period != v.period.Peek() {
+		if ctx.Err() != nil || period != v.period.Peek() {
 			return
 		}
 		if err != nil {
