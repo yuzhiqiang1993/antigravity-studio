@@ -237,9 +237,13 @@ func (s *Service) UpdateMetadata(acc model.AccountInfo, primary, pin, disabled *
 			return err
 		}
 	}
-	if pin != nil && acc.IsPinned != *pin {
-		if err := s.TogglePinAccount(acc.ID); err != nil {
+	if pin != nil {
+		changed, err := s.Accounts.SetAccountPinned(acc.ID, acc.Profile.Email, *pin)
+		if err != nil {
 			return err
+		}
+		if changed {
+			s.emitStoreChanged()
 		}
 	}
 	if disabled != nil && acc.Disabled != *disabled {

@@ -39,3 +39,27 @@ func TestMetadataTagsKeepConcurrentNote(t *testing.T) {
 		t.Fatal("账号身份变更后不应继续修改标签和备注")
 	}
 }
+
+func TestMetadataPinUsesRequestedState(t *testing.T) {
+	db, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := model.AccountInfo{ID: "a", Profile: model.AccountProfile{Email: "pin@example.invalid"}, Tokens: model.OAuthTokens{RefreshToken: "fixture"}}
+	if err := db.SaveAccount(before); err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{Accounts: db}
+	if err := s.TogglePinAccount(before.ID); err != nil {
+		t.Fatal(err)
+	}
+	// 入参仍是未置顶的快照。目标可能与磁盘值相同，也可能与旧快照相同。
+	for _, want := range []bool{true, false, true, true} {
+		if err := s.UpdateMetadata(before, nil, &want, nil, nil, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := db.GetAccounts()[0].IsPinned; got != want {
+			t.Fatalf("指定置顶 %v，实际 %v", want, got)
+		}
+	}
+}

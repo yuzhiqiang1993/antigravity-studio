@@ -59,16 +59,36 @@ func (s *AccountStore) SetAccountDisabled(id string, disabled bool) error {
 	})
 }
 
-// TogglePinAccount 切换账号的置顶状态
+// TogglePinAccount 按点击时的最新状态切换置顶。
 func (s *AccountStore) TogglePinAccount(id string) error {
-	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+	_, err := s.updateAccountPin(id, nil, nil)
+	return err
+}
+
+// SetAccountPinned 核对目标账号后设置明确的置顶状态。重复提交不写盘。
+func (s *AccountStore) SetAccountPinned(id, email string, pinned bool) (bool, error) {
+	return s.updateAccountPin(id, &email, &pinned)
+}
+
+func (s *AccountStore) updateAccountPin(id string, email *string, pin *bool) (bool, error) {
+	changed := false
+	err := s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
 		idx := findAccountIndex(accounts, id, accountLookupByID)
 		if idx < 0 {
 			return nil, "", nil, false, fmt.Errorf("account not found: %s", id)
 		}
-		accounts[idx].IsPinned = !accounts[idx].IsPinned
-		return accounts, activeID, customTags, true, nil
+		if email != nil && !strings.EqualFold(accounts[idx].Profile.Email, *email) {
+			return nil, "", nil, false, fmt.Errorf("账号已变更，请重新检查")
+		}
+		next := !accounts[idx].IsPinned
+		if pin != nil {
+			next = *pin
+		}
+		changed = next != accounts[idx].IsPinned
+		accounts[idx].IsPinned = next
+		return accounts, activeID, customTags, changed, nil
 	})
+	return changed && err == nil, err
 }
 
 // CleanInvalidAccounts 清理除当前激活账号外所有状态为 ERROR 或已过期的账号
