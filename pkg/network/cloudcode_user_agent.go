@@ -150,10 +150,7 @@ func (h *HostProfiles) advanceHostBuildProfile(hostType, subclient, version, bui
 	version = strings.TrimSpace(version)
 	cleanCL := parseCloudCodeBuildCL(buildCL)
 	subclient = strings.ToLower(strings.TrimSpace(subclient))
-	if subclient != "" && subclient != "hub" && subclient != "cli" {
-		return CloudCodeHostBuildProfile{}, false
-	}
-	if (hostKey == model.HostTypeApp && subclient == "cli") || (hostKey == model.HostTypeCLI && subclient == "hub") {
+	if !matchesHostSubclient(hostKey, subclient, wireObserved) {
 		return CloudCodeHostBuildProfile{}, false
 	}
 	if hostKey == model.HostTypeApp && subclient == "" {
@@ -227,18 +224,18 @@ func (h *HostProfiles) mergeNextHostBuildProfileLocked(
 	return next, true
 }
 
-// ObserveCloudCodeUserAgentForHost 按宿主维度提取官方 UA（支持 antigravity/hub/... 与 antigravity/cli/...）。
+// ObserveCloudCodeUserAgentForHost 只保存与请求来源一致的构建，未标示子客户端的请求须先确认编辑器归属。
 func (h *HostProfiles) ObserveCloudCodeUserAgentForHost(hostType, ua string) (hostKey string, profile CloudCodeHostBuildProfile, changed bool) {
 	subclient, obsVer, obsCL, ok := parseOfficialHostUserAgent(ua)
 	if !ok {
 		return "", CloudCodeHostBuildProfile{}, false
 	}
 	hostKey = model.NormalizeOfficialCatalogHostType(hostType)
-	if hostKey == "" {
-		if subclient == "cli" {
-			hostKey = model.HostTypeCLI
-		} else {
+	if hostKey == "" && strings.TrimSpace(hostType) == "" {
+		if subclient == "hub" {
 			hostKey = model.HostTypeApp
+		} else {
+			hostKey = model.NormalizeCoreHostType(subclient)
 		}
 	}
 	profile, changed = h.advanceHostBuildProfile(hostKey, subclient, obsVer, obsCL, true)
@@ -442,42 +439,6 @@ func (h *HostProfiles) effectiveHostProfile(hostKey, detectedVersion string) Clo
 		return CloudCodeHostBuildProfile{Version: detectedVersion}
 	}
 	return cached
-}
-
-func parseOfficialHostUserAgent(ua string) (subclient, version, buildCL string, ok bool) {
-	trimmed := strings.TrimSpace(ua)
-	lower := strings.ToLower(trimmed)
-	var rest string
-	switch {
-	case strings.HasPrefix(lower, "antigravity/hub/"):
-		subclient = "hub"
-		rest = trimmed[len("antigravity/hub/"):]
-	case strings.HasPrefix(lower, "antigravity/cli/"):
-		subclient = "cli"
-		rest = trimmed[len("antigravity/cli/"):]
-	default:
-		return "", "", "", false
-	}
-	fields := strings.Fields(rest)
-	if len(fields) == 0 {
-		return "", "", "", false
-	}
-	verToken := strings.TrimRight(fields[0], "(")
-	if _, valid := parseCloudCodeHostVersion(verToken); !valid {
-		return "", "", "", false
-	}
-	if openIdx := strings.Index(rest, "("); openIdx != -1 {
-		if closeIdx := strings.Index(rest[openIdx+1:], ")"); closeIdx != -1 {
-			meta := rest[openIdx+1 : openIdx+1+closeIdx]
-			for part := range strings.SplitSeq(meta, ";") {
-				kv := strings.SplitN(strings.TrimSpace(part), "=", 2)
-				if len(kv) == 2 && strings.EqualFold(strings.TrimSpace(kv[0]), "cl") {
-					buildCL = parseCloudCodeBuildCL(kv[1])
-				}
-			}
-		}
-	}
-	return subclient, verToken, buildCL, true
 }
 
 // Only accept a single product token, never header lines or comment delimiters.

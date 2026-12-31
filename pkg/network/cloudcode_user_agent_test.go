@@ -334,3 +334,38 @@ func (h *HostProfiles) SetCloudCodeHostVersion(version string) bool {
 	h.mu.Unlock()
 	return true
 }
+
+func TestEditorBuildFollowsObservedClient(t *testing.T) {
+	for _, tc := range []struct{ host, sub, version string }{
+		{"ide", "ide", "2.10.0"}, {"ide", "", "2.10.0"},
+		{"extension", "vscode", "1.14.0"}, {"vscode", "extension", "1.14.0"}, {"extension", "", "1.14.0"},
+	} {
+		t.Run(tc.host+"/"+tc.sub, func(t *testing.T) {
+			h := newHostProfiles()
+			h.SetInstalledCloudCodeHosts([]model.HostDetailedStatus{{Type: tc.host, IsInstalled: true, Version: tc.version}})
+			ua := CloudCodeUserAgentWithBuild(tc.version, tc.sub, "45123")
+			if _, ok := h.CanAdvanceOfficialHostUserAgent(ua); !ok {
+				t.Fatal("忽略了编辑器构建信息")
+			}
+			key, p, changed := h.ObserveCloudCodeUserAgentForHost(tc.host, ua)
+			if !changed || key != model.NormalizeOfficialCatalogHostType(tc.host) || p.BuildCL != "45123" || h.CloudCodeUserAgentForHost(tc.host, tc.version) != ua {
+				t.Fatal(key, p, changed)
+			}
+			if _, _, changed := h.ObserveCloudCodeUserAgentForHost("app", ua); changed {
+				t.Fatal("编辑器构建污染了 App")
+			}
+			if _, _, changed := h.ObserveCloudCodeUserAgentForHost(tc.host, CloudCodeUserAgentWithBuild("1.0.0", tc.sub, "99999")); changed {
+				t.Fatal("不同版本的构建号混入当前版本")
+			}
+		})
+	}
+	for _, ua := range []string{
+		"antigravity/ide/2.10.0 google-api-nodejs-client/10.3.0",
+		"antigravity/1.14.0 (unrelated; cl=123)", "antigravity/other/1.0.0 (aidev_client; cl=123)",
+		"antigravity/ide/2.10.0 (aidev_client; cl=123)\r\nX-Invalid: yes",
+	} {
+		if _, ok := newHostProfiles().CanAdvanceOfficialHostUserAgent(ua); ok {
+			t.Errorf("意外采用 %q", ua)
+		}
+	}
+}

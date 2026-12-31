@@ -301,6 +301,12 @@ func (s *Server) observeIncomingCloudCodeUserAgent(r *http.Request, knownClientS
 	var detectedHost model.HostType
 	if subclient == "cli" {
 		detectedHost = model.HostTypeCLI
+	} else if subclient != "hub" {
+		// 编辑器的版本前缀可能没有宿主名。只信真实连接归属，不能按显示名称猜测。
+		detectedHost = model.NormalizeOfficialCatalogHostType(s.credentialHostSource(r))
+		if detectedHost != model.HostTypeExtension && detectedHost != model.HostTypeIDE {
+			return
+		}
 	} else {
 		clientSource := ""
 		if len(knownClientSource) > 0 {

@@ -390,6 +390,32 @@ func TestOfficialCatalogAuthoritativeOverwriteAndCallback(t *testing.T) {
 	}
 }
 
+func TestCatalogObservesOnlyMatchingEditorBuild(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
+	clients := network.NewRegistry()
+	defer clients.CloseAll()
+	s.SetClientRegistry(clients)
+	owner := ""
+	s.SetClientSourceResolver(requestctx.ClientSourceDetectors{ResolveConnClientFn: func(string, string) string { return owner }})
+	for _, tc := range []struct{ host, sub, version, other string }{
+		{"VS Code", "extension", "1.14.0", "Antigravity IDE"},
+		{"Antigravity IDE", "ide", "2.10.0", "VS Code"},
+	} {
+		ua := network.CloudCodeUserAgentWithBuild(tc.version, tc.sub, "45123")
+		r := withTestHostConnection(httptest.NewRequest(http.MethodPost, network.CloudCodeFetchAvailableModelsPath, nil))
+		r.Header.Set("User-Agent", ua)
+		if got := s.detectClientSource(r); got != tc.host {
+			t.Fatalf("source %q, want %q", got, tc.host)
+		}
+		for _, owner = range []string{"", tc.other, tc.host} {
+			s.observeIncomingCloudCodeUserAgent(r)
+			if got := clients.Hosts().CloudCodeUserAgentForHost(tc.host, ""); (got == ua) != (owner == tc.host) {
+				t.Fatalf("owner=%q client=%q build=%q", owner, tc.host, got)
+			}
+		}
+	}
+}
+
 func TestOfficialCatalogBootstrapPassthroughBreaksLoginDeadlock(t *testing.T) {
 	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
 	probe := catalog.NewProbe(network.NewRegistry())

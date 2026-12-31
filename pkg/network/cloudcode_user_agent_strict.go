@@ -42,26 +42,62 @@ func (h *HostProfiles) CanAdvanceOfficialHostUserAgent(ua string) (subclient str
 	if !verOK {
 		return "", false
 	}
-	cleanCL := parseCloudCodeBuildCL(obsCL)
-
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	if subclient == "cli" {
-		if h.wouldAdvanceWireProfileLocked(model.HostTypeCLI, subclient, obsVer, cleanCL, candVer) {
-			return subclient, true
+	for _, host := range model.OfficialCatalogHostPriority() {
+		if !matchesHostSubclient(host, subclient, true) {
+			continue
 		}
-		return "", false
-	}
-	for _, hostKey := range []string{model.HostTypeApp, model.HostTypeExtension, model.HostTypeIDE} {
-		if h.wouldAdvanceWireProfileLocked(hostKey, subclient, obsVer, cleanCL, candVer) {
+		next, ok := h.mergeNextHostBuildProfileLocked(host, subclient, obsVer, obsCL, candVer, true)
+		if ok && next != h.profiles[host] {
 			return subclient, true
 		}
 	}
 	return "", false
 }
 
-func (h *HostProfiles) wouldAdvanceWireProfileLocked(hostKey, subclient, version, cleanCL string, candVer parsedCloudCodeVersion) bool {
-	next, ok := h.mergeNextHostBuildProfileLocked(hostKey, subclient, version, cleanCL, candVer, true)
-	return ok && next != h.profiles[hostKey]
+// Hub 流量可能来自编辑器。其余有明确标识的客户端不能跨宿主写入。
+func matchesHostSubclient(host, subclient string, fromRequest bool) bool {
+	switch subclient {
+	case "":
+		return !fromRequest || host == model.HostTypeExtension || host == model.HostTypeIDE
+	case "hub":
+		return host != model.HostTypeCLI
+	case "cli", "ide", "vscode", "extension":
+		return model.NormalizeCoreHostType(subclient) == host
+	}
+	return false
+}
+
+func parseOfficialHostUserAgent(ua string) (subclient, version, buildCL string, ok bool) {
+	if strings.ContainsAny(ua, "\r\n\x00") || strings.Contains(ua, "google-api-nodejs-client") {
+		return "", "", "", false
+	}
+	product, meta, _ := strings.Cut(strings.TrimSpace(ua), "(")
+	name, rest, found := strings.Cut(strings.TrimSpace(product), "/")
+	if !found || !strings.EqualFold(name, "antigravity") {
+		return "", "", "", false
+	}
+	subclient, version, found = strings.Cut(rest, "/")
+	if !found {
+		subclient, version = "", rest
+	} else if subclient == "" {
+		return "", "", "", false
+	}
+	subclient = strings.ToLower(subclient)
+	meta, _, closed := strings.Cut(meta, ")")
+	client, fields, _ := strings.Cut(meta, ";")
+	// 旧版 Node 客户端也使用 antigravity/<版本>，不能据此更新语言服务的档案。
+	if subclient != "hub" && subclient != "cli" && (!closed || !strings.EqualFold(strings.TrimSpace(client), "aidev_client")) {
+		return "", "", "", false
+	}
+	if closed {
+		for part := range strings.SplitSeq(fields, ";") {
+			if k, v, found := strings.Cut(part, "="); found && strings.EqualFold(strings.TrimSpace(k), "cl") {
+				buildCL = parseCloudCodeBuildCL(v)
+			}
+		}
+	}
+	return subclient, version, buildCL, subclient != "" || buildCL != ""
 }

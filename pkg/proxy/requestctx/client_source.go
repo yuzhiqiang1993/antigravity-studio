@@ -220,7 +220,7 @@ func detectClientSourceFromUA(ua, lower string) string {
 		(strings.HasPrefix(lower, "antigravity/") && strings.Contains(lower, "google-api-nodejs-client")):
 		// Antigravity IDE 基于 VS Code 内核，UA 可能同时带 Code/<version>，必须先匹配 IDE 专属特征。
 		return "Antigravity IDE"
-	case strings.Contains(lower, "vscode") || strings.Contains(lower, "visual_studio_code") || strings.Contains(ua, "Code"):
+	case strings.HasPrefix(lower, "antigravity/extension/") || strings.Contains(lower, "vscode") || strings.Contains(lower, "visual_studio_code") || strings.Contains(ua, "Code"):
 		return "VS Code"
 	case strings.Contains(lower, "jetbrains") || strings.Contains(lower, "intellij"):
 		return "JetBrains"
