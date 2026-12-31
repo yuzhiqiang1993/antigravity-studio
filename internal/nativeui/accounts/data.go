@@ -262,17 +262,7 @@ func claudeScope(e *entry) bool {
 		return false
 	}
 	if q := e.quota; q != nil && !q.IsError {
-		for _, g := range q.Groups {
-			if g.MatchesFamilyForUsage(claude) {
-				return true
-			}
-		}
-		for _, m := range q.Models {
-			if norm(value(m.Family)) == claude || strings.Contains(norm(m.ID), claude) {
-				return true
-			}
-		}
-		return false
+		return q.HasClaudeQuotaData()
 	}
 	return model.ResolveBaseAccountTier(e.AccountInfo, nil) != model.TierFree && !slices.ContainsFunc(e.Tags, func(t string) bool { return norm(t) == "jio" })
 }

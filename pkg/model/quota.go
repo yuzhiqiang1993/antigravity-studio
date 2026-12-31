@@ -361,6 +361,21 @@ func (g QuotaGroup) MatchesFamilyForUsage(target string) bool {
 	return strings.HasPrefix(fam, target+"-")
 }
 
+// HasClaudeQuotaData 仅用于账号页和 HUD 判断是否展示 Claude，不能推断模型权限。
+func (s *AccountQuotaSnapshot) HasClaudeQuotaData() bool {
+	for _, g := range s.Groups {
+		if g.MatchesFamilyForUsage("claude") {
+			return true
+		}
+	}
+	for _, m := range s.Models {
+		if strings.EqualFold(strings.TrimSpace(StringOrEmpty(m.Family)), "claude") || strings.Contains(strings.ToLower(m.ID), "claude") {
+			return true
+		}
+	}
+	return false
+}
+
 // IsSpecialQuotaSubBucket 活动日志和估值都将独立奖励桶从常规额度中分离。
 func IsSpecialQuotaSubBucket(bucketID string) bool {
 	lower := strings.ToLower(strings.TrimSpace(bucketID))

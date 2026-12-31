@@ -334,3 +334,34 @@ func TestPrepareBroadcastPayloadDeduplicatesIdenticalMetrics(t *testing.T) {
 		t.Fatal("payload after clearing dedup cache should be emitted")
 	}
 }
+
+func TestHUDPoolQuotaLegacyClaudeGroup(t *testing.T) {
+	accounts := []model.AccountInfo{{ID: "pro", Tokens: model.OAuthTokens{RefreshToken: "fixture"}}}
+	quotas := map[string]model.AccountQuotaSnapshot{"pro": {
+		Tier: model.TierPro,
+		Groups: []model.QuotaGroup{{ID: "claude-pro", Buckets: []model.ModelQuotaInfo{
+			{ID: "short", Window: "5h", RemainingFraction: .42},
+		}}},
+		Models: []model.ModelQuotaInfo{{ID: "weekly", Family: new("claude"), Window: "weekly", RemainingFraction: .17}},
+	}}
+	check := func(weekly bool) {
+		t.Helper()
+		result := SummarizeHUDPool(accounts, quotas, &model.AppConfig{}, "claude")
+		if len(result.Families) != 1 {
+			t.Fatalf("应只包含 Claude，得到 %+v", result.Families)
+		}
+		c := result.Families[0]
+		if c.Family != "claude" || c.FiveHour == nil || c.FiveHour.Remaining != 42 || (c.Weekly != nil) != weekly || weekly && c.Weekly.Remaining != 17 {
+			t.Fatalf("旧快照未按窗口回退：%+v", c)
+		}
+	}
+	check(true)
+	snap := quotas["pro"]
+	snap.Models = nil
+	quotas["pro"] = snap
+	check(false)
+	accounts[0].ClaudeStatus = model.ProviderStatusRestricted
+	if result := SummarizeHUDPool(accounts, quotas, &model.AppConfig{}, "claude"); len(result.Families) != 0 {
+		t.Fatal("受限账号不应显示 Claude 可用容量")
+	}
+}

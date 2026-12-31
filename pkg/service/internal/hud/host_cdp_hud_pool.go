@@ -183,7 +183,7 @@ func SummarizeHUDPool(accounts []model.AccountInfo, quotas map[string]model.Acco
 		}
 		weight := hudPoolWeight(&snap, acc.UltraTier)
 		addHUDPoolMember(&gemini, &snap, weight, result.FiveHourThreshold, result.WeeklyThreshold)
-		if acc.ClaudeStatus != model.ProviderStatusRestricted && hasClaudeQuotaEvidence(&snap) {
+		if acc.ClaudeStatus != model.ProviderStatusRestricted && snap.HasClaudeQuotaData() {
 			claude.Members++
 			addHUDPoolMember(&claude, &snap, weight, result.FiveHourThreshold, result.WeeklyThreshold)
 		}
@@ -194,20 +194,6 @@ func SummarizeHUDPool(accounts []model.AccountInfo, quotas map[string]model.Acco
 		}
 	}
 	return result
-}
-
-func hasClaudeQuotaEvidence(snap *model.AccountQuotaSnapshot) bool {
-	for _, g := range snap.Groups {
-		if strings.EqualFold(g.Family, "claude") {
-			return true
-		}
-	}
-	for _, m := range snap.Models {
-		if (m.Family != nil && strings.EqualFold(*m.Family, "claude")) || strings.Contains(strings.ToLower(m.ID), "claude") {
-			return true
-		}
-	}
-	return false
 }
 
 func addHUDPoolMember(family *model.ComposerHUDPoolFamily, snap *model.AccountQuotaSnapshot, weight float64, fiveHourThreshold, weeklyThreshold int) {
