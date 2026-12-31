@@ -1431,6 +1431,8 @@
     "accountsHiddenNoteRevealAction": "Tampilkan catatan",
     "accountsHiddenSearchTagMatchHint": "Pencarian cocok dengan tag khusus, tetapi tag disembunyikan pada kartu.",
     "accountsPoolQuotaViewEstimatesLink": "Lihat acuan kuota paket",
+    "accountsPaceSoon": "{window} segera direset · tersisa {left}",
+    "accountsPaceSoonHint": "Minimal 90% periode berlalu dan kuota tersisa sedikitnya 20%. Pertimbangkan akun ini lebih dulu. Pengingat ini tidak mengalihkan akun.",
     "accountsPaceFast": "Pemakaian cepat",
     "accountsPaceSteady": "Pemakaian normal",
     "accountsPaceSlow": "Pemakaian lambat",

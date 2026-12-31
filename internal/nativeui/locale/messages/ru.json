@@ -1431,6 +1431,8 @@
     "accountsHiddenNoteRevealAction": "Показать заметки",
     "accountsHiddenSearchTagMatchHint": "Найдены совпадения в пользовательских тегах, но теги скрыты в карточках.",
     "accountsPoolQuotaViewEstimatesLink": "Справочник квот по тарифам",
+    "accountsPaceSoon": "{window} скоро сбросится · осталось {left}",
+    "accountsPaceSoonHint": "Прошло не менее 90% периода, осталось не меньше 20% квоты. Можно использовать этот аккаунт первым. Подсказка не переключает аккаунты.",
     "accountsPaceFast": "Быстрый расход",
     "accountsPaceSteady": "Равномерный расход",
     "accountsPaceSlow": "Медленный расход",

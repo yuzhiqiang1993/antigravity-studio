@@ -1431,6 +1431,8 @@
     "accountsHiddenNoteRevealAction": "顯示有內容的備註",
     "accountsHiddenSearchTagMatchHint": "目前搜尋命中了自訂標籤，但卡片已隱藏標籤",
     "accountsPoolQuotaViewEstimatesLink": "檢視方案額度參考",
+    "accountsPaceSoon": "{window}即將重置，剩餘 {left}",
+    "accountsPaceSoonHint": "本週期已過九成，仍有至少兩成額度。可優先使用，不會自動切換帳號。",
     "accountsPaceFast": "消耗偏快",
     "accountsPaceSteady": "消耗平穩",
     "accountsPaceSlow": "消耗偏慢",

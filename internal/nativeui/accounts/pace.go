@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"slices"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -67,6 +68,44 @@ func (v *page) showPace(pace *ui.Memo[paceInfo]) {
 			if p.ExhaustAt > 0 {
 				ui.Text(v.paceETA(p)).Style(s.TextColor(warn))
 			}
+		})
+	})
+}
+
+// 只在卡片中提示最近一次重置，不改变候选顺序、登录状态或刷新时钟。
+func (v *page) resetReminder(e *entry, tab int) {
+	w := e.windows[tab]
+	status := []string{e.GeminiStatus, e.ClaudeStatus}[tab]
+	if !w.eligible || e.Disabled || e.issue != "" || e.quota == nil || status == model.ProviderStatusRestricted || status == model.ProviderStatusRateLimited {
+		return
+	}
+	family := []string{gemini, claude}[tab]
+	soon := ui.NewMemo(func() *model.ModelQuotaInfo {
+		current := v.serving.Get().cooldown[e.ID]
+		if slices.Contains(current, family) || slices.Contains(current, "*") || slices.Contains(current, "quota/"+family) {
+			return nil
+		}
+		var next *model.ModelQuotaInfo
+		for _, q := range []*model.ModelQuotaInfo{w.five, w.week} {
+			if p, ok := service.WindowPace(q, e.quota.FetchedAt, v.clock.Get(), nil); ok && p.NearReset && (next == nil || q.ResetUnix() < next.ResetUnix()) {
+				next = q
+			}
+		}
+		return next
+	})
+	ui.DynamicOn(soon.Get, func(q *model.ModelQuotaInfo) {
+		if q == nil {
+			return
+		}
+		label := "accountsQuotaFiveHour"
+		if q.Window == model.QuotaWindowWeekly {
+			label = "accountsQuotaWeekly"
+		}
+		text := v.T("accountsPaceSoon", "window", v.T(label), "left", quotaPercent(q.DisplayRemaining()))
+		ui.ButtonBase().Label(text).Tooltip(text+"\n"+v.T("accountsPaceSoonHint")).OnClick(func() { v.details(e, tab) }).
+			Style(line, s.Width(s.Fill), s.Gap(5), s.Radius(6), s.Padding(4, 6), s.FontSize(11), kit.StatusTone(warn), s.Hover(s.Background(warn.Alpha(.14)))).Children(func() {
+			kit.Icon("clock", 12)
+			ui.Text(text).Style(stretch, s.SingleLine(true))
 		})
 	})
 }

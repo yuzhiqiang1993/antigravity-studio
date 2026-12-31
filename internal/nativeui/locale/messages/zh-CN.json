@@ -1431,6 +1431,8 @@
     "accountsHiddenNoteRevealAction": "显示有值备注",
     "accountsHiddenSearchTagMatchHint": "当前搜索命中了自定义标签，但卡片已隐藏标签",
     "accountsPoolQuotaViewEstimatesLink": "查看套餐额度参考",
+    "accountsPaceSoon": "{window}即将重置，剩余 {left}",
+    "accountsPaceSoonHint": "本周期已过九成，仍有至少两成额度。可优先使用，不会自动切换账号。",
     "accountsPaceFast": "消耗偏快",
     "accountsPaceSteady": "消耗平稳",
     "accountsPaceSlow": "消耗偏慢",

@@ -1431,6 +1431,8 @@
     "accountsHiddenNoteRevealAction": "Mostrar notas",
     "accountsHiddenSearchTagMatchHint": "A busca encontrou etiquetas personalizadas, mas elas estão ocultas nos cartões.",
     "accountsPoolQuotaViewEstimatesLink": "Ver referência de cotas por plano",
+    "accountsPaceSoon": "{window} reinicia em breve · restam {left}",
+    "accountsPaceSoonHint": "Passaram ao menos 90% do período e restam 20% ou mais. Considere usar esta conta primeiro. O aviso não troca de conta.",
     "accountsPaceFast": "Consumo rápido",
     "accountsPaceSteady": "Ritmo normal",
     "accountsPaceSlow": "Consumo lento",

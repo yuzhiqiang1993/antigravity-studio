@@ -1431,6 +1431,8 @@
     "accountsHiddenNoteRevealAction": "Show Notes",
     "accountsHiddenSearchTagMatchHint": "Search matched custom tags, while tags are hidden on cards",
     "accountsPoolQuotaViewEstimatesLink": "View Plan Quota Reference",
+    "accountsPaceSoon": "{window} resets soon · {left} left",
+    "accountsPaceSoonHint": "At least 90% of the window has elapsed with 20% or more left. Consider using this account first. This reminder never switches accounts.",
     "accountsPaceFast": "Fast use",
     "accountsPaceSteady": "On pace",
     "accountsPaceSlow": "Slow use",

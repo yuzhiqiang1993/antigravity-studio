@@ -1431,6 +1431,8 @@
     "accountsHiddenNoteRevealAction": "メモを表示",
     "accountsHiddenSearchTagMatchHint": "タグが検索に一致しました。カードのタグは非表示です",
     "accountsPoolQuotaViewEstimatesLink": "プラン別クォータの参考値を表示",
+    "accountsPaceSoon": "{window} まもなくリセット · 残り {left}",
+    "accountsPaceSoonHint": "期間の90%以上が経過し、20%以上が残っています。優先利用の目安です。自動でアカウントは切り替えません。",
     "accountsPaceFast": "消費が速め",
     "accountsPaceSteady": "標準ペース",
     "accountsPaceSlow": "消費が緩やか",

@@ -1431,6 +1431,8 @@
     "accountsHiddenNoteRevealAction": "메모 표시",
     "accountsHiddenSearchTagMatchHint": "사용자 지정 태그가 검색어와 일치합니다. 카드의 태그는 숨겨져 있습니다",
     "accountsPoolQuotaViewEstimatesLink": "요금제 할당량 참고 보기",
+    "accountsPaceSoon": "{window} 곧 초기화 · 잔여 {left}",
+    "accountsPaceSoonHint": "기간이 90% 이상 지났고 20% 이상 남았습니다. 이 계정을 먼저 사용해 보세요. 자동으로 전환하지 않습니다.",
     "accountsPaceFast": "빠른 소진",
     "accountsPaceSteady": "적정 속도",
     "accountsPaceSlow": "느린 소진",

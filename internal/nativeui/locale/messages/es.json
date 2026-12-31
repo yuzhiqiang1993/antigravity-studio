@@ -1431,6 +1431,8 @@
     "accountsHiddenNoteRevealAction": "Mostrar notas",
     "accountsHiddenSearchTagMatchHint": "La búsqueda coincide con etiquetas, pero las etiquetas están ocultas en las tarjetas.",
     "accountsPoolQuotaViewEstimatesLink": "Ver referencia de cuotas por plan",
+    "accountsPaceSoon": "{window} se restablece pronto · queda {left}",
+    "accountsPaceSoonHint": "Ha pasado al menos el 90% del periodo y queda un 20% o más. Puedes usar esta cuenta primero. El aviso no cambia de cuenta.",
     "accountsPaceFast": "Consumo rápido",
     "accountsPaceSteady": "Ritmo normal",
     "accountsPaceSlow": "Consumo lento",

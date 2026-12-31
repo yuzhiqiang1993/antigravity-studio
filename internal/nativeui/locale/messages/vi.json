@@ -1431,6 +1431,8 @@
     "accountsHiddenNoteRevealAction": "Hiện ghi chú",
     "accountsHiddenSearchTagMatchHint": "Tìm thấy nhãn tùy chỉnh khớp từ khóa, nhưng nhãn đang ẩn trên thẻ.",
     "accountsPoolQuotaViewEstimatesLink": "Xem hạn mức tham khảo theo gói",
+    "accountsPaceSoon": "{window} sắp đặt lại · còn {left}",
+    "accountsPaceSoonHint": "Đã qua ít nhất 90% chu kỳ và còn từ 20% hạn mức. Có thể ưu tiên tài khoản này. Lời nhắc không tự đổi tài khoản.",
     "accountsPaceFast": "Dùng nhanh",
     "accountsPaceSteady": "Đúng tiến độ",
     "accountsPaceSlow": "Dùng chậm",
