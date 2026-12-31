@@ -26,10 +26,6 @@ func selectOptimizePromptTags(rawText, contextText, customPrompt string) optimiz
 	}
 }
 
-func selectRawPromptTag(rawText string) string {
-	return selectSafePromptTag(strings.ToLower(rawText), "RAW_PROMPT", "RAW_PROMPT_INPUT")
-}
-
 func selectSafePromptTag(lowerCombined, primary, fallbackBase string) string {
 	if !strings.Contains(lowerCombined, "</"+strings.ToLower(primary)) {
 		return primary
@@ -58,11 +54,6 @@ func buildOptimizeUserPayload(rawText, contextText, customPrompt string, tags op
 	rawTag := firstNonEmptyTag(tags.rawTag, "RAW_PROMPT")
 	parts = append(parts, "<"+rawTag+">\n"+rawText+"\n</"+rawTag+">")
 	return strings.Join(parts, "\n\n")
-}
-
-func buildOptimizeUserPayloadWithTag(rawText, tag string) string {
-	t := firstNonEmptyTag(tag, "RAW_PROMPT")
-	return "<" + t + ">\n" + rawText + "\n</" + t + ">"
 }
 
 func firstNonEmptyTag(tag, fallback string) string {
