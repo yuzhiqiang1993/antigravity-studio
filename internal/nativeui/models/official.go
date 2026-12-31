@@ -14,10 +14,11 @@ import (
 
 type sourceKey struct{ host, account, preference, explicit string }
 type catalogSource struct {
-	key      sourceKey
-	hosts    map[string]model.HostDetailedStatus
-	accounts []catalogAccount
-	problem  string
+	key         sourceKey
+	hosts       map[string]model.HostDetailedStatus
+	accounts    []catalogAccount
+	problem     string
+	followEmail string
 }
 type catalogAccount struct {
 	id, email, tier, badge string
@@ -85,6 +86,7 @@ func resolveSource(cfg model.AppConfig, hosts []model.HostDetailedStatus, emails
 		}
 	}
 	email = strings.TrimSpace(email)
+	src.followEmail = email
 	src.problem = "modelsOfficialAccountMissing"
 	if src.key.explicit == "" {
 		src.problem = "modelsOfficialAccountNotImported"
@@ -244,7 +246,19 @@ func (v *screen) accountPicker(src catalogSource) {
 			break
 		}
 	}
-	ui.ButtonBase().Style(sourceTrigger, s.Width(func() s.Length { return s.Px(min(310, max(170, ui.Current().Size().Get().Width*.31))) }), s.MaxWidth(s.Fill)).Children(func() {
+	follow := k.explicit == "" && k.account != ""
+	trigger := ui.ButtonBase().Style(sourceTrigger, s.Width(func() s.Length {
+		limit := float32(310)
+		if follow {
+			limit = 360
+		}
+		return s.Px(min(limit, max(170, ui.Current().Size().Get().Width*.34)))
+	}), s.MaxWidth(s.Fill))
+	width := trigger.Size()
+	trigger.Children(func() {
+		if follow {
+			ui.Text(v.T("modelsOfficialAccountFollowHost")).Style(activeBadge, s.FontSize(10.5), s.Padding(1, 5), s.Radius(5), s.MaxWidth(98), s.SingleLine(true)).TooltipTruncated()
+		}
 		ui.Text(account).Style(fill, s.FontSize(13), s.SingleLine(true)).TooltipTruncated()
 		if badge != "" {
 			ui.Text(v.T(badge)).Style(chip, tone(s.Palette.Warning), s.MaxWidth(95), s.SingleLine(true)).TooltipTruncated()
@@ -261,7 +275,11 @@ func (v *screen) accountPicker(src catalogSource) {
 				v.Do("models.source", func() error { return svc.SetOfficialCatalogAccount(id) }, v.reload)
 			}
 		}
-		m.Item(v.T("modelsOfficialAccountFollowHost")).Checked(k.explicit == "").OnClick(func() { choose("") })
+		m.Style(s.MinWidth(max(288, int(width.Get().Width))))
+		followItem := m.Item(v.T("modelsOfficialAccountFollowHost")).Checked(k.explicit == "").OnClick(func() { choose("") })
+		if src.followEmail != "" {
+			followItem.Subtitle(v.Mask(src.followEmail))
+		}
 		m.Separator()
 		unavailable := 0
 		for _, a := range src.accounts {

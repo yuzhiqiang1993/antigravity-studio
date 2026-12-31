@@ -26,3 +26,28 @@ func TestOfficialHostPickerUsesTranslatedNames(t *testing.T) {
 		}
 	}
 }
+
+func TestOfficialAccountPickerShowsFollowModeAndMasksAccount(t *testing.T) {
+	email := "workspace@example.invalid"
+	host := []model.HostDetailedStatus{{Type: model.HostTypeApp, IsRunning: true, IsInstalled: true, ActiveEmail: &email}}
+	accounts := []model.AccountInfo{{ID: "main", Profile: model.AccountProfile{Email: email}, HasUsableCredential: true}}
+	for _, tc := range []struct {
+		name, explicit string
+		private        bool
+	}{{"follow", "", false}, {"private", "", true}, {"chosen", "main", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := resolveSource(model.AppConfig{OfficialCatalogAccountID: tc.explicit}, host, nil, accounts, nil)
+			v, tt := testScreen(t, &snapshot{source: src}, tc.private)
+			if tt.HasText(v.T("modelsOfficialAccountFollowHost")) != (tc.explicit == "") || !tt.HasText(v.Mask(email)) {
+				t.Fatalf("wrong account mode: %v", tt.Texts())
+			}
+			if err := tt.Click(v.T("modelsOfficialAccountLabel")); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			if !tt.HasText(v.T("modelsOfficialAccountFollowHost")) || tc.private && tt.HasText(email) {
+				t.Fatal("account menu mode or privacy mismatch")
+			}
+		})
+	}
+}
