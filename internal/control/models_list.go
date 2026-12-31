@@ -40,20 +40,6 @@ type listedModel struct {
 	Context           *model.EffectiveContextProfile `json:"effective_context_profile,omitempty"`
 }
 
-func (c *cliContext) cmdModelsList(args []string) int {
-	fs := newQuietFlagSet("models list")
-	q := url.Values{}
-	fs.Func("query", "模型名称、ID、别名或服务商", func(v string) error { q.Add("query", strings.TrimSpace(v)); return nil })
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || !wire.ValidModelQuery(q) {
-		return c.emitArgError("用法：studioctl models list [--query NAME] --json")
-	}
-	path := wire.PathModelsList
-	if len(q) != 0 {
-		path += "?" + q.Encode()
-	}
-	return c.callAndEmit(http.MethodGet, path, nil)
-}
-
 func (s *Server) handleModelsList(w http.ResponseWriter, r *http.Request) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil || !wire.ValidModelQuery(q) {

@@ -3,8 +3,6 @@ package control
 import (
 	"fmt"
 	"net/http"
-	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
@@ -162,105 +160,5 @@ func (s *Server) handleNodeCheckPost(w http.ResponseWriter, r *http.Request) {
 		writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(nodeCheckControlResponse{Snapshot: snap})})
 	default:
 		writeError(w, http.StatusBadRequest, "INVALID_ACTION", "action 仅支持 start 或 cancel")
-	}
-}
-
-func (c *cliContext) cmdNetwork(args []string) int {
-	const usage = `用法:
-  studioctl network status [--probe] [--diagnose] [--regions] [--account-egress]
-  studioctl network diagnose
-  studioctl network gateway-port <port> --confirm
-  studioctl network node-check status
-  studioctl network node-check start [--direct | --sources id1,id2 | --ports 7890,7891] [--kernel ID]
-  studioctl network node-check cancel [run_id]`
-	if len(args) == 0 || isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, usage)
-		return 0
-	}
-	switch strings.ToLower(strings.TrimSpace(args[0])) {
-	case "status":
-		fs := newQuietFlagSet("network status")
-		probe := fs.Bool("probe", false, "联网探测当前网络可达性与出口地区")
-		diagnose := fs.Bool("diagnose", false, "运行 DNS/TLS/代理链路体检并生成结构化研判")
-		regions := fs.Bool("regions", false, "返回官方支持地区名单")
-		accEgress := fs.Bool("account-egress", false, "探测各账号专属代理出口地区")
-		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
-			return c.emitArgError(usage)
-		}
-		q := url.Values{}
-		if *probe {
-			q.Set("probe", "true")
-		}
-		if *diagnose {
-			q.Set("diagnose", "true")
-		}
-		if *regions {
-			q.Set("regions", "true")
-		}
-		if *accEgress {
-			q.Set("account_egress", "true")
-		}
-		path := wire.PathNetworkStatus
-		if len(q) > 0 {
-			path += "?" + q.Encode()
-		}
-		return c.callAndEmit(http.MethodGet, path, nil)
-	case "diagnose":
-		if len(args) > 1 {
-			return c.emitArgError(usage)
-		}
-		return c.callAndEmit(http.MethodGet, wire.PathNetworkStatus+"?probe=true&diagnose=true", nil)
-	case "gateway-port":
-		pos, flags := splitLeadingPositional(args[1:])
-		fs := newQuietFlagSet("network gateway-port")
-		confirm := fs.Bool("confirm", false, "确认切换端口并重启本地网关")
-		if err := fs.Parse(flags); err != nil {
-			return c.emitFlagError(err)
-		}
-		portStr := singleTarget(pos, fs.Args())
-		port, err := strconv.Atoi(portStr)
-		if err != nil {
-			return c.emitArgError("用法: studioctl network gateway-port <port> --confirm")
-		}
-		return postAndEmit(c, wire.PathNetworkGatewayPort, wire.GatewayPortRequest{Port: port, Confirm: *confirm})
-	case "node-check":
-		return c.cmdNodeCheck(args[1:], usage)
-	default:
-		return c.emitArgError(usage)
-	}
-}
-
-func (c *cliContext) cmdNodeCheck(args []string, usage string) int {
-	if len(args) == 0 || isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, usage)
-		return 0
-	}
-	switch strings.ToLower(strings.TrimSpace(args[0])) {
-	case "status":
-		return c.callAndEmit(http.MethodGet, wire.PathNetworkNodeCheck, nil)
-	case "start":
-		fs := newQuietFlagSet("network node-check start")
-		direct := fs.Bool("direct", false, "直连检测")
-		sources := fs.String("sources", "", "配置来源 ID，逗号分隔")
-		kernel := fs.String("kernel", "", "已发现内核 ID")
-		ports := fs.String("ports", "", "本机代理端口列表，逗号分隔")
-		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
-			return c.emitArgError(usage)
-		}
-		return postAndEmit(c, wire.PathNetworkNodeCheck, wire.NodeCheckActionRequest{
-			Action: "start", Direct: *direct, SourceIDs: wire.SplitComma(*sources), KernelID: *kernel, Ports: *ports,
-		})
-	case "cancel":
-		var runID int64
-		if len(args) > 1 {
-			n, err := strconv.ParseInt(strings.TrimSpace(args[1]), 10, 64)
-			if err != nil {
-				return c.emitArgError("run_id 必须为整数")
-			}
-			runID = n
-		}
-		return postAndEmit(c, wire.PathNetworkNodeCheck, wire.NodeCheckActionRequest{Action: "cancel", RunID: runID})
-	default:
-		return c.emitArgError(usage)
 	}
 }

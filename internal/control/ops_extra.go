@@ -1,7 +1,6 @@
 package control
 
 import (
-	"flag"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -276,72 +275,6 @@ func (c *cliContext) cmdUpdateChangelog(args []string) int {
 		path += "?" + enc
 	}
 	return c.callAndEmit(http.MethodGet, path, nil)
-}
-
-func (c *cliContext) cmdPricing(args []string) int {
-	const usage = `用法:
-  studioctl pricing list [--query TEXT]
-  studioctl pricing set <target_key> --mode alias --alias-key KEY
-  studioctl pricing set <target_key> --mode custom [--input N] [--output N] [--cache-read N] [--cache-write N] [--reasoning N]
-  studioctl pricing set <target_key> --mode free
-  studioctl pricing clear <target_key>`
-	if len(args) == 0 || isHelpToken(args[0]) {
-		fmt.Fprintln(c.stdout, usage)
-		return 0
-	}
-	switch strings.ToLower(strings.TrimSpace(args[0])) {
-	case "list":
-		fs := newQuietFlagSet("pricing list")
-		query := fs.String("query", "", "检索参考费率目录关键词")
-		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
-			return c.emitArgError(usage)
-		}
-		path := wire.PathPricing
-		if strings.TrimSpace(*query) != "" {
-			path += "?query=" + url.QueryEscape(strings.TrimSpace(*query))
-		}
-		return c.callAndEmit(http.MethodGet, path, nil)
-	case "clear":
-		if len(args) != 2 || strings.TrimSpace(args[1]) == "" {
-			return c.emitArgError("用法: studioctl pricing clear <target_key>")
-		}
-		return postAndEmit(c, wire.PathPricing, wire.PricingSetRequest{TargetKey: strings.TrimSpace(args[1]), Clear: true})
-	case "set":
-		target, flags := splitLeadingPositional(args[1:])
-		fs := newQuietFlagSet("pricing set")
-		mode := fs.String("mode", "", "alias | custom | free")
-		aliasKey := fs.String("alias-key", "", "参考费率键")
-		in := fs.Float64("input", 0, "")
-		out := fs.Float64("output", 0, "")
-		cr := fs.Float64("cache-read", 0, "")
-		cw := fs.Float64("cache-write", 0, "")
-		rs := fs.Float64("reasoning", 0, "")
-		if err := fs.Parse(flags); err != nil {
-			return c.emitFlagError(err)
-		}
-		target = singleTarget(target, fs.Args())
-		if target == "" {
-			return c.emitArgError(usage)
-		}
-		req := wire.PricingSetRequest{TargetKey: target, Mode: *mode, AliasKey: *aliasKey}
-		fs.Visit(func(f *flag.Flag) {
-			switch f.Name {
-			case "input":
-				req.Input = in
-			case "output":
-				req.Output = out
-			case "cache-read":
-				req.CacheRead = cr
-			case "cache-write":
-				req.CacheWrite = cw
-			case "reasoning":
-				req.Reasoning = rs
-			}
-		})
-		return postAndEmit(c, wire.PathPricing, req)
-	default:
-		return c.emitArgError(usage)
-	}
 }
 
 func (c *cliContext) cmdSystem(args []string) int {
