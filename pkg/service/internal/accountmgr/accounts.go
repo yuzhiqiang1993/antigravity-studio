@@ -247,18 +247,10 @@ func (s *Service) UpdateMetadata(acc model.AccountInfo, primary, pin, disabled *
 			return err
 		}
 	}
-	var err error
-	if tags != nil {
-		text := strings.TrimSpace(model.StringOrEmpty(acc.CustomNote))
-		if note != nil {
-			text = *note
+	if tags != nil || note != nil {
+		if err := s.afterEdit(s.Accounts.PatchAccountLabels(acc.ID, acc.Profile.Email, tags, note)); err != nil {
+			return err
 		}
-		err = s.UpdateAccountTags(acc.ID, *tags, text)
-	} else if note != nil {
-		err = s.UpdateAccountNote(acc.ID, *note)
-	}
-	if err != nil {
-		return err
 	}
 	if tier != nil {
 		if err := s.UpdateAccountUltraTier(acc.ID, *tier); err != nil {

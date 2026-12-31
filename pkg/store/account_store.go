@@ -225,36 +225,46 @@ func (s *AccountStore) SetCustomTags(tags []string) error {
 
 // UpdateAccountTags 原子更新账号标签/备注，并把新标签并入全局标签库。
 func (s *AccountStore) UpdateAccountTags(id string, tags []string, note string) error {
-	return s.updateAccountTags(id, tags, note, "", nil)
+	return s.updateAccountLabels(id, &tags, &note, nil, nil)
 }
 
 // UpdateConfirmedAccountNote 在账号写锁内确认身份和备注。nil 标签表示只改备注，非 nil 空列表明确清空标签。
 func (s *AccountStore) UpdateConfirmedAccountNote(id, email, expected, next string, tags []string) error {
-	return s.updateAccountTags(id, tags, next, email, &expected)
+	var patch *[]string
+	if tags != nil {
+		patch = &tags
+	}
+	return s.updateAccountLabels(id, patch, &next, &email, &expected)
 }
 
-func (s *AccountStore) updateAccountTags(id string, tags []string, note, email string, expected *string) error {
+// PatchAccountLabels 在写锁内核对账号身份。未指定的标签或备注保留最新值。
+func (s *AccountStore) PatchAccountLabels(id, email string, tags *[]string, note *string) error {
+	return s.updateAccountLabels(id, tags, note, &email, nil)
+}
+
+func (s *AccountStore) updateAccountLabels(id string, tags *[]string, note, email, expected *string) error {
 	return s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
 		lookup := accountLookupByIDOrTrimmedEmail
-		if expected != nil {
+		if email != nil {
 			lookup = accountLookupByID
 		}
 		index := findAccountIndex(accounts, id, lookup)
 		if index < 0 {
 			return nil, "", nil, false, fmt.Errorf("account not found: %s", id)
 		}
-		if expected != nil && (!strings.EqualFold(accounts[index].Profile.Email, email) || model.StringOrEmpty(accounts[index].CustomNote) != *expected) {
+		if (email != nil && !strings.EqualFold(accounts[index].Profile.Email, *email)) ||
+			(expected != nil && model.StringOrEmpty(accounts[index].CustomNote) != *expected) {
 			return nil, "", nil, false, fmt.Errorf("账号或备注已变更，请重新检查")
 		}
-		if expected == nil || tags != nil {
-			accounts[index].Tags = dedupTrimmedTags(tags)
+		if tags != nil {
+			accounts[index].Tags = dedupTrimmedTags(*tags)
 			customTags = dedupTrimmedTags(customTags, accounts[index].Tags)
 		}
-		trimmedNote := strings.TrimSpace(note)
-		if trimmedNote == "" {
+		if note != nil {
 			accounts[index].CustomNote = nil
-		} else {
-			accounts[index].CustomNote = &trimmedNote
+			if trimmed := strings.TrimSpace(*note); trimmed != "" {
+				accounts[index].CustomNote = &trimmed
+			}
 		}
 
 		return accounts, activeID, customTags, true, nil
