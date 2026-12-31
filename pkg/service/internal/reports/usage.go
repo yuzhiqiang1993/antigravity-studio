@@ -3,8 +3,6 @@ package reports
 
 import (
 	"context"
-	"log"
-	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service/internal/lifecycle"
@@ -16,72 +14,18 @@ import (
 
 // Usage 统一用量查询和日志保留、计价及会话标题回填。
 type Usage struct {
-	State      *State
-	Activity   *store.ActivityStore
-	Prices     *pricebook.Coordinator
-	Sessions   func() *sessions.Service
-	Tasks      *lifecycle.Group
-	Automatic  bool
-	Config     *store.ConfigStore
-	Paths      *store.AppDataPaths
-	Identities *store.OfficialIdentityRegistry
+	State       *State
+	Activity    *store.ActivityStore
+	Prices      *pricebook.Coordinator
+	Sessions    func() *sessions.Service
+	Tasks       *lifecycle.Group
+	Automatic   bool
+	GatewayBusy func() bool
+	maintenance maintenance
+	Config      *store.ConfigStore
+	Paths       *store.AppDataPaths
+	Identities  *store.OfficialIdentityRegistry
 }
-
-// StartPruner 启动活动日志保留清理循环：启动即清理一轮，随后每小时一次。
-func (s *Usage) StartPruner(ctx context.Context) {
-	if s.Activity == nil {
-		return
-	}
-	s.Tasks.GoTracked(func() {
-		pruneActivityLogsNowContext(s, ctx)
-		if !s.Automatic {
-			return
-		}
-		ticker := time.NewTicker(time.Hour)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				pruneActivityLogsNowContext(s, ctx)
-			}
-		}
-	})
-}
-
-func activityRetentionDays(configStore *store.ConfigStore) int {
-	if configStore != nil {
-		if days := configStore.ReadOnlySnapshot().ActivityRetentionDays; days > 0 {
-			return days
-		}
-	}
-	return 30
-}
-
-// Prune 使用当前配置立即清理一次，保证保留周期修改无需重启即可生效。
-func (s *Usage) Prune() {
-	pruneActivityLogsNowContext(s, s.Tasks.OperationContext())
-}
-
-func pruneActivityLogsNowContext(s *Usage, ctx context.Context) {
-	if s.Activity == nil {
-		return
-	}
-	retentionDays := activityRetentionDays(s.Config)
-	removed, err := s.Activity.PruneLogs(ctx, retentionDays)
-	if err != nil {
-		log.Printf("[ActivityStore] 日志清理失败: %v", err)
-		return
-	}
-	if removed > 0 {
-		log.Printf("[ActivityStore] 已清理 %d 条过期日志（保留 %d 天）", removed, retentionDays)
-	}
-}
-
-// =========================================================================
-// 6. 用量统计走势 (Usage Analytics & Trends)
-// =========================================================================
 
 // GetUsageStats 聚合指定时间跨度的用量统计实体。
 //

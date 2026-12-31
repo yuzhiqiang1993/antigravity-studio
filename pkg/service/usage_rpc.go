@@ -17,7 +17,8 @@ func (s *StudioService) usageReports() *reports.Usage {
 func (s *StudioService) buildUsageReports() *reports.Usage {
 	return &reports.Usage{
 		State: &s.reports, Prices: &s.pricing, Activity: s.activityStore, Sessions: s.sessions, Tasks: &s.lifecycle,
-		Automatic: s.automaticTasks, Config: s.configStore, Paths: s.paths, Identities: s.identities,
+		GatewayBusy: func() bool { return s.proxyServer != nil && s.proxyServer.GetActiveRequestsCount() > 0 },
+		Automatic:   s.automaticTasks, Config: s.configStore, Paths: s.paths, Identities: s.identities,
 	}
 }
 
