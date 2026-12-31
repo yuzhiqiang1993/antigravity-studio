@@ -90,15 +90,6 @@ type svgRasterOp struct {
 
 type svgByteSpan struct{ start, end int }
 
-type svgParsedScene struct {
-	rootVB      rectF
-	rootHasVB   bool
-	rootTagEnd  int
-	ops         []svgRasterOp
-	vectorSpans []svgByteSpan
-	imageSpans  []svgByteSpan
-}
-
 var (
 	svgTransformRe = regexp.MustCompile(`([a-zA-Z]+)\s*\(([^)]*)\)`)
 	svgClipRefRe   = regexp.MustCompile(`url\(\s*#([a-zA-Z0-9_-]+)\s*\)`)

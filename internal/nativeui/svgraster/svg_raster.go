@@ -21,19 +21,18 @@ const (
 )
 
 type svgStackFrame struct {
-	name      string
-	id        string
-	pose      wallpaper.Pose
-	clips     bool
-	ctm       aff2d
-	vw, vh    float64
-	opacity   float64
-	clip      *rectF
-	inDefs    bool
-	inClip    string
-	inStyle   bool
-	startOff  int
-	vectorHit bool
+	name     string
+	id       string
+	pose     wallpaper.Pose
+	clips    bool
+	ctm      aff2d
+	vw, vh   float64
+	opacity  float64
+	clip     *rectF
+	inDefs   bool
+	inClip   string
+	inStyle  bool
+	startOff int
 }
 
 type svgParseResult struct {
