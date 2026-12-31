@@ -1,7 +1,6 @@
 package control
 
 import (
-	"errors"
 	"net/http"
 	"regexp"
 	"strings"
@@ -32,32 +31,6 @@ type handoffService interface {
 	sessionEditor
 	ListSessionHandoffProjects() []model.SessionHandoffProjectOption
 	HandoffSession(model.SessionHandoffRequest) (*model.SessionHandoffResult, error)
-}
-
-func (c *cliContext) cmdSessionHandoff(args []string, usage string) int {
-	fs := newQuietFlagSet("session handoff")
-	var req wire.HandoffRequest
-	once := func(dst *string) func(string) error {
-		return func(v string) error {
-			if v == "" || *dst != "" {
-				return errors.New("参数不能为空或重复")
-			}
-			*dst = v
-			return nil
-		}
-	}
-	fs.Func("to", "目标 cli 或 app", once(&req.To))
-	fs.Func("project", "目标项目 ID", once(&req.Project))
-	fs.BoolVar(&req.Confirm, "confirm", false, "确认创建副本")
-	ids, err := parseInterspersedFlags(fs, args)
-	if err != nil || len(ids) != 1 {
-		return c.emitArgError(usage)
-	}
-	req.ID = ids[0]
-	if !req.Valid() {
-		return c.emitArgError(usage)
-	}
-	return postAndEmit(c, wire.PathSessionHandoff, req)
 }
 
 var handoffProjectID = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
