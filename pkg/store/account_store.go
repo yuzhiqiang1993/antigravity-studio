@@ -364,39 +364,8 @@ func (s *AccountStore) SaveAccount(acc model.AccountInfo) error {
 // 删除后自动记录该邮箱以暂停宿主自动同步重新导入，并清理对应配额快照；
 // 删除当前激活账号后自动提升剩余首个账号，保证 active 唯一且不悬空。
 func (s *AccountStore) DeleteAccount(idOrEmail string) error {
-	var removedIDs []string
-	err := s.mutateAccountsWithSuppression(func(oldAccounts []model.AccountInfo, activeID string, customTags []string, suppressedEmails []string) ([]model.AccountInfo, string, []string, []string, bool, error) {
-		accounts := make([]model.AccountInfo, 0, len(oldAccounts))
-		removedIDs = nil
-		var removedEmails []string
-		for _, a := range oldAccounts {
-			if a.ID == idOrEmail || strings.EqualFold(strings.TrimSpace(a.Profile.Email), strings.TrimSpace(idOrEmail)) {
-				if len(removedIDs) > 0 {
-					return nil, "", nil, nil, false, fmt.Errorf("标识与多个账号匹配，拒绝删除: %s", idOrEmail)
-				}
-				removedIDs = append(removedIDs, a.ID)
-				if email := strings.TrimSpace(a.Profile.Email); email != "" {
-					removedEmails = append(removedEmails, email)
-				}
-				continue
-			}
-			accounts = append(accounts, a)
-		}
-		if len(removedIDs) == 0 {
-			return nil, "", nil, nil, false, nil
-		}
-
-		nextActiveID, _ := normalizeActiveAccount(accounts, activeID)
-		nextSuppressed := addSuppressedEmails(suppressedEmails, removedEmails...)
-		return accounts, nextActiveID, customTags, nextSuppressed, true, nil
-	})
-	if err != nil {
-		return err
-	}
-	if len(removedIDs) > 0 {
-		_ = s.deleteQuotaSnapshots(removedIDs...)
-	}
-	return nil
+	_, err := s.DeleteAccountIfCurrent(idOrEmail, nil)
+	return err
 }
 
 // SetPrimaryAccount 设为主账号（置顶并置 is_active 为 true）

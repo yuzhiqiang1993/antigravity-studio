@@ -261,3 +261,37 @@ func TestCleanConfirmedAccountsRechecksIdentityAndEligibility(t *testing.T) {
 		t.Fatalf("空集合误删 %d %v", count, err)
 	}
 }
+
+func TestConfirmedDeletionRejectsChangedAccount(t *testing.T) {
+	s, err := store.NewAccountStore(store.NewAppDataPaths(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := batchAccount("a", "a@example.test", "First", "fictional-a")
+	b := batchAccount("b", "b@example.test", "Second", "fictional-b")
+	if _, err := s.SaveAccountsBatch([]model.AccountInfo{a, b}); err != nil {
+		t.Fatal(err)
+	}
+	target := store.TargetForAccount(*s.GetAccountByEmail(b.Profile.Email))
+	for _, change := range []func(*store.AccountTarget){
+		func(x *store.AccountTarget) { x.Email = a.Profile.Email },
+		func(x *store.AccountTarget) { x.AddedAt++ },
+		func(x *store.AccountTarget) { x.Active = !x.Active },
+	} {
+		other := target
+		change(&other)
+		if got, err := s.DeleteAccountIfCurrent(b.ID, &other); err != store.ErrAccountTargetChanged || got != nil {
+			t.Fatal("deleted changed identity")
+		}
+	}
+	if len(s.GetAccounts()) != 2 || s.IsHostSyncSuppressed(target.Email) {
+		t.Fatal("stale confirmation had side effects")
+	}
+	got, err := s.DeleteAccountIfCurrent(target.Email, &target)
+	if err != nil || got == nil || *got != target || !s.IsHostSyncSuppressed(target.Email) {
+		t.Fatalf("wrong removal %v", err)
+	}
+	if _, err := s.DeleteAccountIfCurrent(b.ID, &target); err != store.ErrAccountTargetChanged {
+		t.Fatal("missing target accepted")
+	}
+}

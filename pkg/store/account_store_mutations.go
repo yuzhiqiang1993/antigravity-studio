@@ -98,7 +98,13 @@ func (s *AccountStore) CleanInvalidAccounts() (int, error) {
 
 // CleanInvalidAccountsIn 在写锁内复核状态和已确认的账号身份。nil 用于旧版全量清理。
 func (s *AccountStore) CleanInvalidAccountsIn(confirmed map[string]string) (int, error) {
-	removedCount := 0
+	removed, err := s.CleanInvalidAccountTargets(confirmed)
+	return len(removed), err
+}
+
+// CleanInvalidAccountTargets 返回本次写锁内实际移除的账号，避免用两份快照的差集推断同步删除范围。
+func (s *AccountStore) CleanInvalidAccountTargets(confirmed map[string]string) ([]AccountTarget, error) {
+	var targets []AccountTarget
 	var removedIDs []string
 	err := s.mutateAccountsWithSuppression(func(accounts []model.AccountInfo, activeID string, customTags []string, suppressedEmails []string) ([]model.AccountInfo, string, []string, []string, bool, error) {
 		initialCount := len(accounts)
@@ -119,6 +125,7 @@ func (s *AccountStore) CleanInvalidAccountsIn(confirmed map[string]string) (int,
 				(acc.Tokens.AccessToken == "" && acc.Tokens.RefreshToken == "") ||
 				(acc.Tokens.RefreshToken == "" && IsOAuthTokenExpired(acc.Tokens)) {
 				removedIDs = append(removedIDs, acc.ID)
+				targets = append(targets, TargetForAccount(acc))
 				if email := strings.TrimSpace(acc.Profile.Email); email != "" {
 					removedEmails = append(removedEmails, email)
 				}
@@ -127,17 +134,17 @@ func (s *AccountStore) CleanInvalidAccountsIn(confirmed map[string]string) (int,
 			retained = append(retained, acc)
 		}
 
-		removedCount = initialCount - len(retained)
+		removedCount := initialCount - len(retained)
 		nextSuppressed := addSuppressedEmails(suppressedEmails, removedEmails...)
 		return retained, activeID, customTags, nextSuppressed, removedCount > 0, nil
 	})
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	if len(removedIDs) > 0 {
 		_ = s.deleteQuotaSnapshots(removedIDs...)
 	}
-	return removedCount, nil
+	return targets, nil
 }
 
 // ============================================================================
