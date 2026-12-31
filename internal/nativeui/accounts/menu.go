@@ -329,6 +329,7 @@ func (v *page) quotaItems(m *ui.MenuParts, e *entry) {
 				}
 				v.details(e, v.tab.Peek())
 			})
+			v.cardAction(m, "accountsCompare", func() { kit.Icon("columns-2", 14) }, func() { v.compare([]*entry{e}) }).Disabled(func() bool { return len(v.data.Get().accounts) < 2 })
 			if len(bound) > 0 {
 				v.cardAction(m, "accountsClickToViewSession", func() { kit.Icon("message-circle", 14) }, func() { v.OpenSession(bound[0].id) })
 			}

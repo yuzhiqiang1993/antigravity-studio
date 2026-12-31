@@ -104,6 +104,7 @@ func (v *page) batchBar() {
 				v.selected.Set(map[string]bool{})
 			}).Children(func() { ui.Text(v.T("accountsBatchClearSelection")) })
 			kit.Spacer()
+			v.batchActionBtn("accountsCompare", "columns-2", func() bool { return hasSel() && count() <= 2 && len(v.data.Get().accounts) > 1 }, func() { v.compare(v.selectedEntries()) })
 			v.batchActionBtn("accountsBatchRefreshAction", "refresh-cw", hasSel, v.batchRefresh)
 			v.batchActionBtn("accountsBatchTagsAction", "tag", hasSel, v.batchTagsDialog)
 			v.batchActionBtn("accountsBatchPoolAddAction", "plus", hasSel, func() { v.batchPoolMembership(true) })

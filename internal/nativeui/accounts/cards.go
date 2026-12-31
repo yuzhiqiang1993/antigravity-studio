@@ -124,23 +124,29 @@ func (v *page) sessionBadge(bound []accountSession) {
 	})
 }
 
-// 只展示快照返回的真实模型。同名思考档位合并，一个可用档位即可保留该项。
+// 只展示快照返回的真实模型。
+func visibleFeatureModel(m model.ModelQuotaInfo, family string, orderedModels bool) bool {
+	id := norm(m.ID)
+	if id == "" || m.IsInternal || m.IsDeprecated || strings.HasSuffix(id, "-weekly") || strings.HasSuffix(id, "-5h") || strings.HasSuffix(id, "-tiered") || strings.HasPrefix(id, "model_placeholder_") || orderedModels && m.AgentSortOrder == nil {
+		return false
+	}
+	group := norm(value(m.Family))
+	if group == "gpt" || group == "3p" {
+		group = claude
+	}
+	return group == family || group == "" && strings.Contains(id, family)
+}
+
+// 同名思考档位合并，一个可用档位即可保留该项。
 func modelNames(q *model.AccountQuotaSnapshot, family string) ([]string, int) {
 	var ordered []string
 	available := map[string]bool{}
 	orderedModels := slices.ContainsFunc(q.Models, func(m model.ModelQuotaInfo) bool { return m.AgentSortOrder != nil })
 	for _, m := range q.Models {
+		if !visibleFeatureModel(m, family, orderedModels) {
+			continue
+		}
 		id := norm(m.ID)
-		if id == "" || m.IsInternal || m.IsDeprecated || strings.HasSuffix(id, "-weekly") || strings.HasSuffix(id, "-5h") || strings.HasSuffix(id, "-tiered") || strings.HasPrefix(id, "model_placeholder_") || orderedModels && m.AgentSortOrder == nil {
-			continue
-		}
-		group := norm(value(m.Family))
-		if group == "gpt" || group == "3p" {
-			group = claude
-		}
-		if group != family && !(group == "" && strings.Contains(id, family)) {
-			continue
-		}
 		name := model.StripDisplayLevelSuffix(m.DisplayName)
 		if name == "" || name == m.ID {
 			name = model.CapabilityModelBaseKey(id)
