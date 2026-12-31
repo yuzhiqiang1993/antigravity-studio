@@ -4182,7 +4182,17 @@
     "backupImportIncludePasswordSecrets": "로그인 비밀번호 및 2FA 시크릿 함께 복원",
     "backupImportBrowserProfilesLabel": "전체 브라우저 프로필 복원 ($count개)",
     "backupConfirmPasswordBookRow": "비밀번호 수첩",
-    "backupConfirmBrowserProfilesRow": "브라우저 프로필 (전체)"
+    "backupConfirmBrowserProfilesRow": "브라우저 프로필 (전체)",
+    "accountsProxyRiskBadge": "프록시 이상 · {count}",
+    "accountsProxyRiskNotice": "{count}개 계정에서 프록시 전송 오류가 연속 발생했습니다. 정상 노드로 전환하고 브라우저 프록시를 동기화하세요.",
+    "accountsProxyRiskFixAction": "프록시 복구",
+    "accountsProxyOpenNodeCheck": "노드 점검",
+    "accountsProxyRecoveryBanner": "이 계정에서 최근 {count}회 연속 프록시 전송 오류가 발생했습니다. 아래 정상 노드를 선택해 교체하세요.",
+    "accountsProxyCandidatesTitle": "로컬 감지 및 점검 통과 노드",
+    "accountsProxyCandidateRecommended": "추천",
+    "accountsProxySyncBrowserLabel": "관리 브라우저({name})의 프록시 및 시간대도 함께 동기화",
+    "accountsProxyFixedWithBrowser": "프록시를 업데이트하고 관리 브라우저({name})를 동기화했습니다",
+    "accountsAnomalySwitchProxyAction": "프록시 전환"
   },
   "plurals": {}
 }

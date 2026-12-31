@@ -269,6 +269,7 @@ func (d *sheet) anomalyFooter(e *entry, info anomalyView, watcher *unlockWatcher
 		kit.DialogOutlineButton(d.T("accountsAnomalyAcknowledge"), "", d.close)
 		kit.DialogPrimaryButton(d.T("accountsAnomalyAppealAction"), "external-link", func() { d.openURL(info.actionURL, e.ID, target()) })
 	case e.issue == "accountsBadgeRegionUnsupported":
+		kit.DialogOutlineButton(d.T("accountsAnomalySwitchProxyAction"), "network", func() { d.proxy(e) })
 		kit.DialogOutlineButton(d.T("accountsAnomalyRefreshAccount"), "refresh-cw", func() { d.refreshDialog(e) })
 		kit.DialogOutlineButton(d.T("accountsAnomalyAcknowledge"), "", d.close)
 		kit.DialogPrimaryButton(d.T("accountsAnomalyChangeRegionAction"), "external-link", func() { d.openURL(info.actionURL, e.ID, target()) })

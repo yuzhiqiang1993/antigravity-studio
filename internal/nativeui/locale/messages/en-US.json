@@ -4182,7 +4182,17 @@
     "backupImportIncludePasswordSecrets": "Also restore login passwords & 2FA secrets",
     "backupImportBrowserProfilesLabel": "Restore full browser profiles ($count profiles)",
     "backupConfirmPasswordBookRow": "Password Book",
-    "backupConfirmBrowserProfilesRow": "Browser Profiles (Full)"
+    "backupConfirmBrowserProfilesRow": "Browser Profiles (Full)",
+    "accountsProxyRiskBadge": "Proxy risk · {count}",
+    "accountsProxyRiskNotice": "{count} account(s) hit consecutive proxy transport failures. Switch to a healthy node and sync browser proxy.",
+    "accountsProxyRiskFixAction": "Fix proxy",
+    "accountsProxyOpenNodeCheck": "Node Check",
+    "accountsProxyRecoveryBanner": "This account hit {count} consecutive proxy transport failures. Pick a healthy node below to switch.",
+    "accountsProxyCandidatesTitle": "Local & verified healthy nodes",
+    "accountsProxyCandidateRecommended": "Recommended",
+    "accountsProxySyncBrowserLabel": "Also sync managed browser ({name}) proxy & timezone",
+    "accountsProxyFixedWithBrowser": "Proxy updated and synced managed browser ({name})",
+    "accountsAnomalySwitchProxyAction": "Switch proxy"
   },
   "plurals": {
     "activityImageOutputCount": {

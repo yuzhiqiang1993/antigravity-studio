@@ -272,69 +272,7 @@ func (v *page) proxy(e *entry) {
 	if e.ProxyConfig != nil {
 		cfg = *e.ProxyConfig
 	}
-	enabled := ui.NewSignal(cfg.Enabled)
-	f := newProxyDraft(cfg)
-	apply := func(d *sheet, test bool) {
-		var next *model.AccountProxyConfig
-		if enabled.Peek() {
-			var reason string
-			next, reason = f.config()
-			if reason != "" {
-				d.Toast(d.T(reason))
-				return
-			}
-		}
-		if test {
-			if next != nil {
-				d.testProxy(e.ID, *next)
-			}
-			return
-		}
-		svc, id := v.Svc, e.ID
-		save := func() {
-			failure := errors.New(d.T("settingsConfigSaveFailed", "error", d.T("commonUnknownError")))
-			d.Do("proxy", func() error {
-				if svc.UpdateAccountProxyConfig(id, next) != nil {
-					return failure
-				}
-				return nil
-			}, func() { d.saved(d.T("settingsConfigSaved")) })
-		}
-		if cfg.Enabled && next == nil {
-			d.Confirm(d.T("accountsProxyInheritGlobal"), d.Mask(e.Profile.Email), save)
-		} else {
-			save()
-		}
-	}
-	v.openDialog(sheetOptions{
-		title:         v.T("accountsProxyConfigTitle"),
-		subtitle:      v.Mask(e.Profile.Email),
-		icon:          "network",
-		width:         540,
-		footerBetween: true,
-		footer: func(d *sheet) {
-			kit.DialogOutlineButton(d.T("accountsProxyTestBtn"), "activity", func() { apply(d, true) }).Disabled(func() bool { return !enabled.Get() || d.Busy("proxy") })
-			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-				kit.DialogOutlineButton(d.T("commonCancel"), "", d.close)
-				kit.DialogPrimaryButton(d.T("commonSave"), "save", func() { apply(d, false) }).Disabled(func() bool { return d.Busy("proxy") })
-			})
-		},
-	}, func(d *sheet) {
-		ui.Column().Style(kit.DialogCardStyle).Children(func() {
-			kit.Checkbox(enabled, d.T("accountsProxyCustomDedicated"))
-			ui.Show(enabled, func() {
-				ui.Row().Style(line).Children(func() {
-					kit.DialogSelect(f.protocol, []string{model.OutboundProxyProtocolHTTP, model.OutboundProxyProtocolSOCKS5}, strings.ToUpper).Label(d.T("accountsProxyConfigTitle")).OnChange(f.addressChanged)
-					ui.TextInput(f.host).Password(func() bool { return d.Private || strings.Contains(f.host.Get(), "@") }).OnChange(f.addressChanged).Placeholder(d.T("accountsProxyHost")).Label(d.T("accountsProxyHost")).Style(stretch)
-					ui.TextInput(f.port).Password(d.Private).OnChange(f.addressChanged).Placeholder(d.T("accountsProxyPort")).Label(d.T("accountsProxyPort")).Style(s.Width(100))
-				})
-				ui.Row().Style(line).Children(func() {
-					ui.TextInput(f.user).Password(true).Label(d.T("accountsProxyUsername")).Placeholder(d.T("accountsProxyUsername")).Style(stretch)
-					ui.TextInput(f.password).Password(true).Label(d.T("accountsProxyPassword")).Placeholder(d.T("accountsProxyPassword")).Style(stretch)
-				})
-			}, func() { kit.Muted(d.T("accountsProxyInheritGlobalDesc")) })
-		})
-	})
+	v.proxyRecoveryDialog(e, cfg)
 }
 
 func (d *sheet) testProxy(id string, cfg model.AccountProxyConfig) {

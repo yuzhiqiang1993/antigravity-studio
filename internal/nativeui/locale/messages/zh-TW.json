@@ -4182,7 +4182,17 @@
     "backupImportIncludePasswordSecrets": "同時還原登入密碼與 2FA 金鑰",
     "backupImportBrowserProfilesLabel": "還原完整瀏覽器設定（$count 個獨立環境）",
     "backupConfirmPasswordBookRow": "帳號密碼本",
-    "backupConfirmBrowserProfilesRow": "瀏覽器設定（完整）"
+    "backupConfirmBrowserProfilesRow": "瀏覽器設定（完整）",
+    "accountsProxyRiskBadge": "代理異常 · {count}",
+    "accountsProxyRiskNotice": "偵測到 {count} 個帳號連續發生代理傳輸故障，建議切換健康節點並同步瀏覽器代理",
+    "accountsProxyRiskFixAction": "修復代理",
+    "accountsProxyOpenNodeCheck": "節點體檢",
+    "accountsProxyRecoveryBanner": "此帳號近期連續發生 {count} 次代理傳輸故障，可直接點選下方健康節點替換。",
+    "accountsProxyCandidatesTitle": "本機可用與體檢健康節點",
+    "accountsProxyCandidateRecommended": "推薦",
+    "accountsProxySyncBrowserLabel": "同時同步託管瀏覽器（{name}）的代理與時區",
+    "accountsProxyFixedWithBrowser": "代理已更新，並已同步託管瀏覽器「{name}」",
+    "accountsAnomalySwitchProxyAction": "切換代理"
   },
   "plurals": {}
 }

@@ -253,6 +253,9 @@ func (s *Service) UpdateAccountProxyConfigIfCurrent(id string, proxyConfig *mode
 	if err := s.Accounts.UpdateAccountProxyConfigIfCurrent(id, normalized, before); err != nil {
 		return err
 	}
+	if s.Pool != nil {
+		s.Pool.ClearProxyRisk(id)
+	}
 	s.pruneClients()
 	s.emitStoreChanged()
 	return nil

@@ -58,10 +58,13 @@ type activityKey struct{ account, family string }
 type activity struct {
 	assignments []model.RelayServingAssignment
 	cooldown    map[string][]string
+	proxyRisk   map[string]int
 }
 
 func sameActivity(a, b *activity) bool {
-	return slices.Equal(a.assignments, b.assignments) && maps.EqualFunc(a.cooldown, b.cooldown, slices.Equal[[]string])
+	return slices.Equal(a.assignments, b.assignments) &&
+		maps.EqualFunc(a.cooldown, b.cooldown, slices.Equal[[]string]) &&
+		maps.Equal(a.proxyRisk, b.proxyRisk)
 }
 
 type sheetOptions struct {
@@ -284,6 +287,7 @@ func (v *page) runtime() {
 		states = svc.GetQuotaRefreshStates()
 		a.assignments = svc.GetActiveRelayAssignments()
 		a.cooldown = svc.GetAccountPoolCooldownScopes()
+		a.proxyRisk = svc.GetAccountProxyRisks()
 		return nil
 	}, func(err error) {
 		if err != nil {
@@ -481,6 +485,7 @@ func (v *page) notices() {
 			}).Children(func() { ui.Text(v.T("accountsAnomalyRetrySync")) })
 		})
 	})
+	v.proxyRiskNotice()
 	if !v.Private {
 		v.hiddenMatches()
 	}

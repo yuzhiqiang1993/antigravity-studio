@@ -4182,7 +4182,17 @@
     "backupImportIncludePasswordSecrets": "Khôi phục cả mật khẩu đăng nhập & bí mật 2FA",
     "backupImportBrowserProfilesLabel": "Khôi phục đầy đủ cấu hình trình duyệt ($count hồ sơ)",
     "backupConfirmPasswordBookRow": "Sổ mật khẩu",
-    "backupConfirmBrowserProfilesRow": "Cấu hình trình duyệt (Đầy đủ)"
+    "backupConfirmBrowserProfilesRow": "Cấu hình trình duyệt (Đầy đủ)",
+    "accountsProxyRiskBadge": "Lỗi proxy · {count}",
+    "accountsProxyRiskNotice": "{count} tài khoản gặp lỗi truyền tải proxy liên tiếp. Hãy đổi sang nút ổn định và đồng bộ trình duyệt.",
+    "accountsProxyRiskFixAction": "Sửa proxy",
+    "accountsProxyOpenNodeCheck": "Kiểm tra nút",
+    "accountsProxyRecoveryBanner": "Tài khoản này vừa gặp {count} lỗi truyền tải proxy liên tiếp. Chọn một nút ổn định bên dưới.",
+    "accountsProxyCandidatesTitle": "Nút cục bộ & đã kiểm tra ổn định",
+    "accountsProxyCandidateRecommended": "Đề xuất",
+    "accountsProxySyncBrowserLabel": "Đồng bộ luôn proxy và múi giờ của trình duyệt ({name})",
+    "accountsProxyFixedWithBrowser": "Đã cập nhật proxy và đồng bộ trình duyệt ({name})",
+    "accountsAnomalySwitchProxyAction": "Đổi proxy"
   },
   "plurals": {}
 }

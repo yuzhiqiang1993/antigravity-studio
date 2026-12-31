@@ -37,6 +37,10 @@ func (s *StudioService) buildAccountsService() *accountmgr.Service {
 		ClearPendingOAuthBind: s.browserCoord.ClearPendingOAuthBinding,
 		ApplyPendingOAuthBind: s.applyPendingOAuthBrowserBind,
 		UnbindAccountBrowser:  s.browserManager().UnbindAccount,
+		ScanProxyHints:        s.browserManager().PasswordProxyHints,
+		NodeCheckSnapshot:     s.GetNodeCheckSnapshot,
+		BoundBrowserSummary:   s.browserManager().GetBoundManagedProfileSummary,
+		SyncBoundBrowser:      s.browserManager().SyncBoundProfileProxy,
 	}
 	if s.eventBus != nil {
 		a.Events = s.eventBus
@@ -69,6 +73,21 @@ func (s *StudioService) GetActiveRelayAssignments() []model.RelayServingAssignme
 // GetAccountPoolCooldownScopes 返回各账号当前因 429 限流冷却、配额版本锁或断路器熔断而不可用的作用域映射。
 func (s *StudioService) GetAccountPoolCooldownScopes() map[string][]string {
 	return s.accounts().GetAccountPoolCooldownScopes()
+}
+
+// GetAccountProxyRisks 返回连续上游传输故障达到风险阈值的账号映射（账号 ID -> 连续失败次数）。
+func (s *StudioService) GetAccountProxyRisks() map[string]int {
+	return s.accounts().GetProxyRiskAccounts()
+}
+
+// GetAccountProxyRecoveryPlan 聚合指定账号的代理故障信号、本机健康代理候选、最近节点体检结果与托管浏览器绑定状态。
+func (s *StudioService) GetAccountProxyRecoveryPlan(accountID string) (model.AccountProxyRecoveryPlan, error) {
+	return s.accounts().GetAccountProxyRecoveryPlan(accountID)
+}
+
+// ApplyAccountProxyFix 应用新的账号专属代理、清除代理风险计数，并按需同步其绑定的托管浏览器代理与时区。
+func (s *StudioService) ApplyAccountProxyFix(req model.ApplyAccountProxyFixRequest) (model.ApplyAccountProxyFixResult, error) {
+	return s.accounts().ApplyAccountProxyFix(req)
 }
 
 // SaveAccount 新增或更新账号

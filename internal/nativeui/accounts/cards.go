@@ -358,39 +358,41 @@ func (v *page) features(e *entry, tab int, pref preferences) {
 
 func (v *page) assets(e *entry, pref preferences) {
 	hasProxy := pref.proxy && !v.Private && e.ProxyConfig != nil && e.ProxyConfig.Enabled
-	if hasProxy || pref.tickets && e.quota != nil && len(e.quota.BankedResets) > 0 {
-		count := ui.NewMemo(func() int {
-			if !pref.tickets || e.quota == nil {
-				return -1
-			}
-			active, claimable := 0, 0
-			for _, ticket := range e.quota.BankedResets {
-				if validTicket(ticket, v.clock.Get()) {
-					active += ticket.RemainingCount
-					if ticket.Claimable {
-						claimable += ticket.RemainingCount
-					}
+	count := ui.NewMemo(func() int {
+		if !pref.tickets || e.quota == nil {
+			return -1
+		}
+		active, claimable := 0, 0
+		for _, ticket := range e.quota.BankedResets {
+			if validTicket(ticket, v.clock.Get()) {
+				active += ticket.RemainingCount
+				if ticket.Claimable {
+					claimable += ticket.RemainingCount
 				}
 			}
-			if active == 0 {
-				return -1
-			}
-			return claimable
-		})
-		ui.Show(func() bool { return hasProxy || count.Get() >= 0 }, func() {
-			ui.Row().Style(line, s.Wrap(true), s.Gap(6)).Children(func() {
-				style := s.Of(chipStyle, s.Height(19), s.Gap(4), s.Radius(6), s.Padding(0, 6), s.FontSize(10.5), s.FontWeight(s.Semibold))
-				ui.Show(func() bool { return count.Get() >= 0 }, func() {
-					label := func() string { return v.T("accountsBankedResetBadge", "count", strconv.Itoa(count.Get())) }
-					ui.ButtonBase().Style(style, s.TextColor(warn), s.Background(warn.Alpha(.07)), s.BorderColor(warn.Alpha(.25))).Label(label).Tooltip(v.T("accountsBankedResetAction")).OnClick(func() { v.tickets(e) }).Children(func() { kit.Icon("ticket", 11); ui.Text(label) })
-				})
-				if hasProxy {
-					label := fmt.Sprintf("%s %d", strings.ToUpper(e.ProxyConfig.Protocol), e.ProxyConfig.Port)
-					ui.ButtonBase().Style(style, s.TextColor(kit.TitleColor), s.Background(func() s.Color { return kit.Colors().Container.Alpha(.75) }), s.BorderColor(s.Palette.Accent.Alpha(.25))).Label(v.T("accountsProxyConfigTitle")).Tooltip(v.T("accountsProxyConfigTitle")).OnClick(func() { v.proxy(e) }).Children(func() { kit.Icon("network", 11); ui.Text(label) })
-				}
+		}
+		if active == 0 {
+			return -1
+		}
+		return claimable
+	})
+	ui.Show(func() bool { return hasProxy || count.Get() >= 0 || v.proxyRiskCount(e.ID) > 0 }, func() {
+		ui.Row().Style(line, s.Wrap(true), s.Gap(6)).Children(func() {
+			style := s.Of(chipStyle, s.Height(19), s.Gap(4), s.Radius(6), s.Padding(0, 6), s.FontSize(10.5), s.FontWeight(s.Semibold))
+			ui.Show(func() bool { return v.proxyRiskCount(e.ID) > 0 }, func() {
+				label := func() string { return v.T("accountsProxyRiskBadge", "count", strconv.Itoa(v.proxyRiskCount(e.ID))) }
+				ui.ButtonBase().Style(style, s.TextColor(warn), s.Background(warn.Alpha(.10)), s.BorderColor(warn.Alpha(.34))).Label(label).Tooltip(v.T("accountsProxyRiskFixAction")).OnClick(func() { v.proxy(e) }).Children(func() { kit.Icon("triangle-alert", 11); ui.Text(label) })
 			})
+			ui.Show(func() bool { return count.Get() >= 0 }, func() {
+				label := func() string { return v.T("accountsBankedResetBadge", "count", strconv.Itoa(count.Get())) }
+				ui.ButtonBase().Style(style, s.TextColor(warn), s.Background(warn.Alpha(.07)), s.BorderColor(warn.Alpha(.25))).Label(label).Tooltip(v.T("accountsBankedResetAction")).OnClick(func() { v.tickets(e) }).Children(func() { kit.Icon("ticket", 11); ui.Text(label) })
+			})
+			if hasProxy {
+				label := fmt.Sprintf("%s %d", strings.ToUpper(e.ProxyConfig.Protocol), e.ProxyConfig.Port)
+				ui.ButtonBase().Style(style, s.TextColor(kit.TitleColor), s.Background(func() s.Color { return kit.Colors().Container.Alpha(.75) }), s.BorderColor(s.Palette.Accent.Alpha(.25))).Label(v.T("accountsProxyConfigTitle")).Tooltip(v.T("accountsProxyConfigTitle")).OnClick(func() { v.proxy(e) }).Children(func() { kit.Icon("network", 11); ui.Text(label) })
+			}
 		})
-	}
+	})
 	if v.Private || pref.note == "accountsCardViewNoteHidden" {
 		return
 	}

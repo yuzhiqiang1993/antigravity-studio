@@ -4182,7 +4182,17 @@
     "backupImportIncludePasswordSecrets": "Restaurar también contraseñas y secretos 2FA",
     "backupImportBrowserProfilesLabel": "Restaurar perfiles de navegador completos ($count)",
     "backupConfirmPasswordBookRow": "Libreta de contraseñas",
-    "backupConfirmBrowserProfilesRow": "Perfiles de navegador (completo)"
+    "backupConfirmBrowserProfilesRow": "Perfiles de navegador (completo)",
+    "accountsProxyRiskBadge": "Riesgo de proxy · {count}",
+    "accountsProxyRiskNotice": "{count} cuenta(s) sufrieron fallos consecutivos de proxy. Cambia a un nodo saludable y sincroniza el navegador.",
+    "accountsProxyRiskFixAction": "Reparar proxy",
+    "accountsProxyOpenNodeCheck": "Diagnóstico de nodos",
+    "accountsProxyRecoveryBanner": "Esta cuenta tuvo {count} fallos consecutivos de transporte proxy. Elige un nodo saludable abajo.",
+    "accountsProxyCandidatesTitle": "Nodos locales y verificados",
+    "accountsProxyCandidateRecommended": "Recomendado",
+    "accountsProxySyncBrowserLabel": "Sincronizar también proxy y zona horaria del navegador ({name})",
+    "accountsProxyFixedWithBrowser": "Proxy actualizado y sincronizado con el navegador ({name})",
+    "accountsAnomalySwitchProxyAction": "Cambiar proxy"
   },
   "plurals": {
     "accountsAddImported": {

@@ -4182,7 +4182,17 @@
     "backupImportIncludePasswordSecrets": "Также восстановить пароли входа и секреты 2FA",
     "backupImportBrowserProfilesLabel": "Восстановить все профили браузера ($count)",
     "backupConfirmPasswordBookRow": "Книга паролей",
-    "backupConfirmBrowserProfilesRow": "Профили браузера (полностью)"
+    "backupConfirmBrowserProfilesRow": "Профили браузера (полностью)",
+    "accountsProxyRiskBadge": "Сбой прокси · {count}",
+    "accountsProxyRiskNotice": "У {count} акк. подряд сбои передачи через прокси. Переключите узел и синхронизируйте браузер.",
+    "accountsProxyRiskFixAction": "Исправить прокси",
+    "accountsProxyOpenNodeCheck": "Проверка узлов",
+    "accountsProxyRecoveryBanner": "У аккаунта {count} подряд сетевых сбоев прокси. Выберите рабочий узел ниже.",
+    "accountsProxyCandidatesTitle": "Локальные и проверенные узлы",
+    "accountsProxyCandidateRecommended": "Рекомендуется",
+    "accountsProxySyncBrowserLabel": "Также синхронизировать прокси и часовой пояс браузера ({name})",
+    "accountsProxyFixedWithBrowser": "Прокси обновлён и синхронизирован с браузером ({name})",
+    "accountsAnomalySwitchProxyAction": "Сменить прокси"
   },
   "plurals": {
     "accountsAddImported": {

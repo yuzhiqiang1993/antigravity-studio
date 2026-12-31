@@ -101,6 +101,37 @@ func (t *AccountTelemetryTracker) RecordFailureSignal(accountID, signalKind stri
 	return s.consecutiveTransportFailures
 }
 
+// ProxyRiskAccounts 返回已达到代理风险阈值的账号及其连续上游传输失败次数。
+func (t *AccountTelemetryTracker) ProxyRiskAccounts() map[string]int {
+	out := make(map[string]int)
+	if t == nil {
+		return out
+	}
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	for id, s := range t.stats {
+		if strings.Contains(id, ":") || s == nil {
+			continue
+		}
+		if s.consecutiveTransportFailures >= proxyRiskConsecutiveTransportThreshold {
+			out[id] = s.consecutiveTransportFailures
+		}
+	}
+	return out
+}
+
+// ResetFailureSignal 在切换代理或恢复账号后清零其连续上游传输故障计数。
+func (t *AccountTelemetryTracker) ResetFailureSignal(accountID string) {
+	if t == nil || accountID == "" {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if s, ok := t.stats[accountID]; ok && s != nil {
+		s.consecutiveTransportFailures = 0
+	}
+}
+
 // GetHealthScore 计算动态健康分 [0.01, 1.0]
 func (t *AccountTelemetryTracker) GetHealthScore(accountID string, group ...string) float64 {
 	if len(group) > 0 && group[0] != "" {

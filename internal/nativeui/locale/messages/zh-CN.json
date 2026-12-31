@@ -4182,7 +4182,17 @@
     "backupImportIncludePasswordSecrets": "同时恢复登录密码与 2FA 密钥",
     "backupImportBrowserProfilesLabel": "恢复全量浏览器配置（$count 个独立环境）",
     "backupConfirmPasswordBookRow": "账号密码本",
-    "backupConfirmBrowserProfilesRow": "浏览器配置（全量）"
+    "backupConfirmBrowserProfilesRow": "浏览器配置（全量）",
+    "accountsProxyRiskBadge": "代理异常 · {count}",
+    "accountsProxyRiskNotice": "检测到 {count} 个账号连续代理传输故障，建议切换健康节点并同步浏览器代理",
+    "accountsProxyRiskFixAction": "修复代理",
+    "accountsProxyOpenNodeCheck": "节点体检",
+    "accountsProxyRecoveryBanner": "该账号近期连续发生 {count} 次代理传输故障，可直接点选下方健康节点替换。",
+    "accountsProxyCandidatesTitle": "本机可用与体检健康节点",
+    "accountsProxyCandidateRecommended": "推荐",
+    "accountsProxySyncBrowserLabel": "同时同步托管浏览器（{name}）的代理与时区",
+    "accountsProxyFixedWithBrowser": "代理已更新，并已同步托管浏览器「{name}」",
+    "accountsAnomalySwitchProxyAction": "切换代理"
   },
   "plurals": {}
 }

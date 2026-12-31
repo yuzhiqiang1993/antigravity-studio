@@ -4182,7 +4182,17 @@
     "backupImportIncludePasswordSecrets": "ログインパスワードと 2FA シークレットも復元",
     "backupImportBrowserProfilesLabel": "ブラウザ設定を全体復元（$count 件の環境）",
     "backupConfirmPasswordBookRow": "パスワード帳",
-    "backupConfirmBrowserProfilesRow": "ブラウザ設定（全体）"
+    "backupConfirmBrowserProfilesRow": "ブラウザ設定（全体）",
+    "accountsProxyRiskBadge": "プロキシ異常 · {count}",
+    "accountsProxyRiskNotice": "{count} 件のアカウントでプロキシ通信エラーが連続発生しています。正常なノードへ切替え、ブラウザ設定も同期してください。",
+    "accountsProxyRiskFixAction": "プロキシを修復",
+    "accountsProxyOpenNodeCheck": "ノード診断",
+    "accountsProxyRecoveryBanner": "このアカウントは直近で {count} 回連続のプロキシ通信エラーが発生しました。下の正常ノードから切替えられます。",
+    "accountsProxyCandidatesTitle": "ローカル検出・診断済み正常ノード",
+    "accountsProxyCandidateRecommended": "推奨",
+    "accountsProxySyncBrowserLabel": "管理ブラウザ（{name}）のプロキシとタイムゾーンも同期する",
+    "accountsProxyFixedWithBrowser": "プロキシを更新し、管理ブラウザ「{name}」と同期しました",
+    "accountsAnomalySwitchProxyAction": "プロキシを切替"
   },
   "plurals": {}
 }

@@ -4182,7 +4182,17 @@
     "backupImportIncludePasswordSecrets": "Pulihkan juga kata sandi masuk & rahasia 2FA",
     "backupImportBrowserProfilesLabel": "Pulihkan profil browser lengkap ($count profil)",
     "backupConfirmPasswordBookRow": "Buku Kata Sandi",
-    "backupConfirmBrowserProfilesRow": "Profil Browser (Lengkap)"
+    "backupConfirmBrowserProfilesRow": "Profil Browser (Lengkap)",
+    "accountsProxyRiskBadge": "Risiko proxy · {count}",
+    "accountsProxyRiskNotice": "{count} akun mengalami kegagalan proxy beruntun. Ganti ke node sehat dan sinkronkan browser.",
+    "accountsProxyRiskFixAction": "Perbaiki proxy",
+    "accountsProxyOpenNodeCheck": "Cek Node",
+    "accountsProxyRecoveryBanner": "Akun ini mengalami {count} kegagalan transmisi proxy beruntun. Pilih node sehat di bawah.",
+    "accountsProxyCandidatesTitle": "Node lokal & lolos pemeriksaan",
+    "accountsProxyCandidateRecommended": "Disarankan",
+    "accountsProxySyncBrowserLabel": "Sinkronkan juga proxy & zona waktu browser terkelola ({name})",
+    "accountsProxyFixedWithBrowser": "Proxy diperbarui dan disinkronkan ke browser ({name})",
+    "accountsAnomalySwitchProxyAction": "Ganti proxy"
   },
   "plurals": {}
 }

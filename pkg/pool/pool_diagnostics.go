@@ -52,6 +52,33 @@ func (p *AccountPool) GetActiveRelayAssignments() []model.RelayServingAssignment
 	return nil
 }
 
+// GetProxyRiskAccounts 返回连续上游传输故障达到风险阈值的账号映射（账号 ID -> 连续失败次数）。
+func (p *AccountPool) GetProxyRiskAccounts() map[string]int {
+	if p == nil {
+		return map[string]int{}
+	}
+	p.mu.RLock()
+	telemetry := p.telemetryTracker
+	p.mu.RUnlock()
+	if telemetry == nil {
+		return map[string]int{}
+	}
+	return telemetry.ProxyRiskAccounts()
+}
+
+// ClearProxyRisk 清除指定账号的代理传输故障风险标记。
+func (p *AccountPool) ClearProxyRisk(accountID string) {
+	if p == nil || accountID == "" {
+		return
+	}
+	p.mu.RLock()
+	telemetry := p.telemetryTracker
+	p.mu.RUnlock()
+	if telemetry != nil {
+		telemetry.ResetFailureSignal(accountID)
+	}
+}
+
 // GetCooldownScopesByAccount 返回各账号当前有效的 429 冷却、配额版本锁或断路器熔断作用域集合。
 func (p *AccountPool) GetCooldownScopesByAccount() map[string][]string {
 	out := make(map[string][]string)
