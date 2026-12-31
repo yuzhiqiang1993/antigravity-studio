@@ -74,7 +74,7 @@ func mount(svc *service.StudioService, bus *service.EventBus, privacy *atomic.Bo
 				break
 			}
 		}
-		w.root.Sidebar = ui.NewSignalFunc(kit.SidebarLayout(*prefs), slices.Equal[[]string])
+		w.root.Sidebar = ui.NewSignalFunc(prefs.EffectiveSidebarOrder(), slices.Equal[[]string])
 		w.root.SavePreferences = func() {
 			next := *prefs
 			w.root.Load("preferences", func() error {

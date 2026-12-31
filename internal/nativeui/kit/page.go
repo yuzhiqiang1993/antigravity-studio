@@ -97,7 +97,7 @@ func NewPage(svc *service.StudioService, bus *service.EventBus, lang string, pri
 	p := &Page{
 		Svc: svc, Lang: model.NormalizeStudioLanguage(lang), Private: private, Ctx: ctx, Navigate: navigate,
 		Prefs: new(store.DefaultDesktopPreferences()), SavePreferences: func() {},
-		Sidebar: ui.NewSignalFunc(DefaultSidebar(), slices.Equal[[]string]),
+		Sidebar: ui.NewSignalFunc(store.DefaultSidebar(), slices.Equal[[]string]),
 		bus:     bus, window: ui.Current(), busy: ui.NewSet[string](), reads: make(map[string]*readTask),
 		confirm: ui.NewSignal[*confirmation](nil), Spotlight: ui.NewSignal(SpotlightMark{}),
 	}

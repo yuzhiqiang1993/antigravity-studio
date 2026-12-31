@@ -9,9 +9,10 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/announcements"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/updates"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
-var navigation = kit.DefaultSidebar()
+var navigation = store.DefaultSidebar()
 var navigationKeys = []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9, ui.KeyComma}
 
 func (w *window) hiddenPages(order []string) []*route {

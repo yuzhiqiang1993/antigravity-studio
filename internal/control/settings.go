@@ -110,8 +110,8 @@ func summarizeSettings(c model.AppConfig, dataDir string, shortcuts *model.Globa
 	}
 	if strings.TrimSpace(dataDir) != "" {
 		if prefs, err := store.LoadDesktopPreferences(dataDir); err == nil {
-			st.SidebarOrder = effectiveControlSidebarOrder(prefs)
-			st.PasswordBookPinned = slices.Contains(st.SidebarOrder, "accountManager")
+			st.SidebarOrder = prefs.EffectiveSidebarOrder()
+			st.PasswordBookPinned = slices.Contains(st.SidebarOrder, store.SidebarAccountManager)
 			st.DesktopPreferences = summarizeDesktopPreferences(prefs)
 		}
 	}
@@ -127,46 +127,20 @@ func (s *Server) handleSettingsGet(w http.ResponseWriter, _ *http.Request) {
 	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(s.currentSettingsSummary())})
 }
 
-var controlSidebarAllowed = []string{"overview", "accounts", "models", "customize", "sessions", "usage", "activity", "backup", "accountManager"}
-
-func effectiveControlSidebarOrder(prefs store.DesktopPreferences) []string {
-	order := []string{"overview"}
-	found := false
-	for _, raw := range prefs.SidebarOrder {
-		id := raw
-		if id == "passwords" || id == "browsers" {
-			id = "accountManager"
-		}
-		if slices.Contains(controlSidebarAllowed, id) {
-			found = true
-			if !slices.Contains(order, id) {
-				order = append(order, id)
-			}
-		}
-	}
-	if found {
-		return order
-	}
-	order = []string{"overview", "accounts", "models", "customize", "sessions", "usage", "activity", "backup"}
-	if prefs.PasswordBookPinned {
-		order = slices.Insert(order, 2, "accountManager")
-	}
-	return order
-}
-
 func (s *Server) applySidebarPreferences(order *[]string, pinAccountManager *bool) error {
 	if strings.TrimSpace(s.dataDir) == "" {
 		return fmt.Errorf("未找到桌面偏好存储目录")
 	}
 	if order != nil {
+		allowed := store.SidebarOptions()
 		for _, id := range *order {
-			if !slices.Contains(controlSidebarAllowed, strings.TrimSpace(id)) {
-				return fmt.Errorf("不支持的侧栏项 %q，可选：%s", id, strings.Join(controlSidebarAllowed, ", "))
+			if !slices.Contains(allowed, strings.TrimSpace(id)) {
+				return fmt.Errorf("不支持的侧栏项 %q，可选：%s", id, strings.Join(allowed, ", "))
 			}
 		}
 	}
 	return store.UpdateDesktopPreferences(s.dataDir, func(p *store.DesktopPreferences) {
-		next := effectiveControlSidebarOrder(*p)
+		next := p.EffectiveSidebarOrder()
 		if order != nil {
 			clean := []string{"overview"}
 			for _, raw := range *order {
@@ -178,19 +152,10 @@ func (s *Server) applySidebarPreferences(order *[]string, pinAccountManager *boo
 			next = clean
 		}
 		if pinAccountManager != nil {
-			idx := slices.Index(next, "accountManager")
-			if *pinAccountManager && idx < 0 {
-				at := len(next)
-				if accIdx := slices.Index(next, "accounts"); accIdx >= 0 {
-					at = accIdx + 1
-				}
-				next = slices.Insert(next, at, "accountManager")
-			} else if !*pinAccountManager && idx >= 0 {
-				next = slices.Delete(next, idx, idx+1)
-			}
+			next = store.WithSidebarPinned(next, store.SidebarAccountManager, *pinAccountManager)
 		}
 		p.SidebarOrder = next
-		p.PasswordBookPinned = slices.Contains(next, "accountManager")
+		p.PasswordBookPinned = slices.Contains(next, store.SidebarAccountManager)
 	})
 }
 

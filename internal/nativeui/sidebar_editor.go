@@ -8,6 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 type sidebarLayoutEditor struct {
@@ -41,7 +42,7 @@ func sidebarEditor(p *kit.Page, pages []route) {
 				p.SetSidebar(previous)
 			}
 		}).Disabled(func() bool { return !canUndo.Get() })
-		kit.DialogOutlineButton(p.T("sidebarReset"), "rotate-ccw", func() { p.SetSidebar(kit.DefaultSidebar()) }).
+		kit.DialogOutlineButton(p.T("sidebarReset"), "rotate-ccw", func() { p.SetSidebar(store.DefaultSidebar()) }).
 			Disabled(func() bool { return slices.Equal(p.Sidebar.Get(), navigation) })
 	})
 	kit.Muted(p.T("sidebarHint"))
@@ -141,7 +142,7 @@ func (e *sidebarLayoutEditor) row(id string, row ui.ListRow) {
 }
 
 func (e *sidebarLayoutEditor) available() {
-	options := kit.SidebarOptions()
+	options := store.SidebarOptions()
 	e.panel("sidebarAvailable", func() int { return len(options) - len(e.Sidebar.Get()) }, func() {
 		for _, id := range options {
 			r := e.pages[id]

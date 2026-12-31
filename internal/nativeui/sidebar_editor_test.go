@@ -103,7 +103,7 @@ func TestSidebarEditor(t *testing.T) {
 	for end := time.Now().Add(3 * time.Second); ; {
 		tt.Frame()
 		saved, err := store.LoadDesktopPreferences(svc.GetAppInfo().DataDir)
-		if err == nil && slices.Equal(kit.SidebarLayout(saved), custom) {
+		if err == nil && slices.Equal(saved.EffectiveSidebarOrder(), custom) {
 			break
 		}
 		if time.Now().After(end) {

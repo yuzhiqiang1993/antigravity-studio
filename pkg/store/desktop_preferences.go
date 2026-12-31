@@ -52,6 +52,54 @@ func DefaultDesktopPreferences() DesktopPreferences {
 	}
 }
 
+// 主页面的默认顺序也定义数字快捷键，可选入口不占用快捷键。
+func DefaultSidebar() []string {
+	return []string{"overview", "accounts", "models", "customize", "sessions", "usage", "activity", "backup"}
+}
+
+const SidebarAccountManager = "accountManager"
+
+func SidebarOptions() []string { return append(DefaultSidebar(), SidebarAccountManager) }
+
+// 新布局优先。旧版只记住密码本是否固定。
+func (p DesktopPreferences) EffectiveSidebarOrder() []string {
+	options := SidebarOptions()
+	order := []string{"overview"}
+	found := false
+	for _, id := range p.SidebarOrder {
+		// 旧版两个入口合并，保留最靠前的位置。
+		if id == "passwords" || id == "browsers" {
+			id = SidebarAccountManager
+		}
+		if slices.Contains(options, id) {
+			found = true
+			if !slices.Contains(order, id) {
+				order = append(order, id)
+			}
+		}
+	}
+	if found {
+		return order
+	}
+	return WithSidebarPinned(DefaultSidebar(), SidebarAccountManager, p.PasswordBookPinned)
+}
+
+// WithSidebarPinned 不改写已发布的侧栏顺序。账号管理默认紧随账号页。
+func WithSidebarPinned(order []string, id string, pinned bool) []string {
+	pos := slices.Index(order, id)
+	if id == "overview" || !slices.Contains(SidebarOptions(), id) || pinned == (pos >= 0) {
+		return order
+	}
+	if !pinned {
+		return slices.Delete(slices.Clone(order), pos, pos+1)
+	}
+	at := len(order)
+	if i := slices.Index(order, "accounts"); i >= 0 && id == SidebarAccountManager {
+		at = i + 1
+	}
+	return slices.Insert(slices.Clone(order), at, id)
+}
+
 func (p *DesktopPreferences) normalize() {
 	pick := func(s *string, choices ...string) {
 		if !slices.Contains(choices, *s) {
