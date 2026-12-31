@@ -836,3 +836,31 @@ func TestEditorHubBuildBoundToVerifiedInstallation(t *testing.T) {
 		t.Fatalf("升级后串用了旧构建 %s", got)
 	}
 }
+
+func TestMatchingVersionEditorHubRequiresConnectionOwner(t *testing.T) {
+	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
+	clients := network.NewRegistry()
+	defer clients.CloseAll()
+	s.SetClientRegistry(clients)
+	const version = "2.10.0"
+	profiles := clients.Hosts()
+	profiles.SetInstalledCloudCodeHosts([]model.HostDetailedStatus{
+		{Type: model.HostTypeApp, IsInstalled: true, Version: "2.43.1"},
+		{Type: model.HostTypeIDE, IsInstalled: true, Version: version},
+	})
+	ua := network.CloudCodeUserAgentWithBuild(version, "hub", "7788")
+	r := withTestHostConnection(httptest.NewRequest(http.MethodPost, network.CloudCodeFetchAvailableModelsPath, nil))
+	r.Header.Set("User-Agent", ua)
+	r.Header.Set("X-Antigravity-Client", "ide")
+	owner := ""
+	s.SetClientSourceResolver(requestctx.ClientSourceDetectors{ResolveConnClientFn: func(string, string) string { return owner }})
+	for _, owner = range []string{"", "Antigravity App", "Antigravity IDE"} {
+		if owner == "Antigravity IDE" {
+			r.Header.Del("X-Antigravity-Client")
+		}
+		s.observeIncomingCloudCodeUserAgent(r)
+		if got := profiles.CloudCodeUserAgentForHost("ide", ""); (got == ua) != (owner == "Antigravity IDE") {
+			t.Errorf("连接归属 %q，编辑器构建 %q", owner, got)
+		}
+	}
+}

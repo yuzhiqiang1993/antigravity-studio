@@ -294,10 +294,11 @@ func (s *Server) observeIncomingCloudCodeUserAgent(r *http.Request, knownClientS
 	}
 	ua := r.UserAgent()
 	profiles := s.getClientRegistry().Hosts()
-	// 仅在目录请求上核对编辑器自带的 Hub，避免在每次推理时重复反查进程。
-	if profiles != nil && IsOfficialCatalogPath(r.URL.Path) && strings.HasPrefix(strings.ToLower(ua), "antigravity/hub/") {
-		owner := s.credentialHostSource(r)
-		if build, changed := profiles.ObserveEditorHub(owner, ua); build.Version != "" {
+	var detectedHost model.HostType
+	// 独立版本和同版本 Hub 均以目录连接归属为准。普通推理无需额外反查。
+	if profiles != nil && r.URL != nil && IsOfficialCatalogPath(r.URL.Path) && strings.HasPrefix(strings.ToLower(strings.TrimSpace(ua)), "antigravity/hub/") {
+		detectedHost = model.NormalizeOfficialCatalogHostType(s.credentialHostSource(r))
+		if build, changed := profiles.ObserveEditorHub(detectedHost, ua); build.Version != "" {
 			if changed {
 				s.notifyHostBuildUpdated(build)
 			}
@@ -308,7 +309,6 @@ func (s *Server) observeIncomingCloudCodeUserAgent(r *http.Request, knownClientS
 	if !canAdvance {
 		return
 	}
-	var detectedHost model.HostType
 	if subclient == "cli" {
 		detectedHost = model.HostTypeCLI
 	} else if subclient != "hub" {
@@ -317,7 +317,7 @@ func (s *Server) observeIncomingCloudCodeUserAgent(r *http.Request, knownClientS
 		if detectedHost != model.HostTypeExtension && detectedHost != model.HostTypeIDE {
 			return
 		}
-	} else {
+	} else if detectedHost == "" {
 		clientSource := ""
 		if len(knownClientSource) > 0 {
 			clientSource = strings.TrimSpace(knownClientSource[0])
@@ -326,6 +326,9 @@ func (s *Server) observeIncomingCloudCodeUserAgent(r *http.Request, knownClientS
 			clientSource = s.detectClientSource(r)
 		}
 		detectedHost = model.NormalizeOfficialCatalogHostType(clientSource)
+		if detectedHost == model.HostTypeExtension || detectedHost == model.HostTypeIDE {
+			return // 请求头和会话缓存仅供展示，不能据此给编辑器写入 Hub 档案。
+		}
 	}
 	hostKey, profile, changed := profiles.ObserveCloudCodeUserAgentForHost(detectedHost, ua)
 	if !changed {
