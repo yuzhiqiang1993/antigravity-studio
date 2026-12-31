@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -71,7 +72,8 @@ func RunCLI(args []string, stdout, stderr io.Writer, stdin io.Reader, clientOpts
 	rest := filtered[1:]
 	switch cmd {
 	case "version", "--version", "-v":
-		return cctx.emit(Envelope{OK: true, Data: responseData(map[string]string{"product": "studioctl", "version": model.AppVersion})})
+		data, _ := json.Marshal(map[string]string{"product": "studioctl", "version": model.AppVersion})
+		return cctx.emit(Envelope{OK: true, Data: data})
 	case "help":
 		printRootHelp(stdout)
 		return 0
