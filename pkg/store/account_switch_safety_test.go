@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -121,7 +122,7 @@ func TestCommitSwitchedAccountSaveFailureDoesNotPublish(t *testing.T) {
 }
 
 func TestCustomTagSaveFailureDoesNotPublish(t *testing.T) {
-	for _, operation := range []string{"create", "rename", "delete"} {
+	for _, operation := range []string{"create", "rename", "delete", "batch"} {
 		t.Run(operation, func(t *testing.T) {
 			s, _ := switchStoreFixture(t)
 			if err := s.SetCustomTags([]string{"keep"}); err != nil {
@@ -132,6 +133,12 @@ func TestCustomTagSaveFailureDoesNotPublish(t *testing.T) {
 			s.accountPath = t.TempDir() // 目录不能替换为账号文件。
 			var err error
 			switch operation {
+			case "batch":
+				var changed int
+				changed, err = s.BatchUpdateAccountTags(map[string]string{"target": "target@example.com"}, []string{"keep"}, true)
+				if changed != 0 {
+					t.Fatal("failed batch reported changes")
+				}
 			case "create":
 				err = s.CreateCustomTag("new")
 			case "rename":
@@ -406,4 +413,46 @@ func TestSuspendedAccountPreservedAcrossSwitchHostSyncAndTokenRenewal(t *testing
 	}
 	_ = accAfterSwitch
 	assertStillSuspended("UpdateTokensIfUnchanged")
+}
+
+func TestBatchTagsMergeLatestAccountState(t *testing.T) {
+	s, _ := switchStoreFixture(t)
+	selected := map[string]string{
+		"first": "first@example.com", "target": "target@example.com",
+		"last": "replaced@example.com", "removed": "removed@example.com",
+	}
+	if err := s.UpdateAccountTags("target", []string{"work", "jp"}, "new note"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, before := s.PoolStateSnapshotReadOnly()
+	for _, tc := range []struct {
+		remove  bool
+		tags    []string
+		changed int
+	}{
+		{false, []string{"jp", " vip ", "vip"}, 2},
+		{false, []string{"vip"}, 0},
+		{true, []string{"jp"}, 2},
+	} {
+		if got, err := s.BatchUpdateAccountTags(selected, tc.tags, tc.remove); err != nil || got != tc.changed {
+			t.Fatalf("batch tags %+v: changed=%d err=%v", tc, got, err)
+		}
+	}
+	if _, _, after := s.PoolStateSnapshotReadOnly(); after != before+2 {
+		t.Fatal("expected one commit per non-empty batch")
+	}
+	reloaded, err := NewAccountStore(s.paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := reloaded.GetAccountByEmail("target@example.com")
+	if got == nil || !reflect.DeepEqual(got.Tags, []string{"work", "vip"}) || model.StringOrEmpty(got.CustomNote) != "new note" {
+		t.Fatal("batch lost an independent note or tag")
+	}
+	if !slices.Contains(reloaded.GetCustomTags(), "vip") || !slices.Contains(reloaded.GetCustomTags(), "jp") {
+		t.Fatal("global tag list was not updated or lost a retained tag")
+	}
+	if last := reloaded.GetAccountByEmail("last@example.com"); last == nil || len(last.Tags) != 0 {
+		t.Fatal("batch changed an account whose identity no longer matched")
+	}
 }

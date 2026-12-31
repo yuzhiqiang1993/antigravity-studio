@@ -71,6 +71,38 @@ func (s *AccountStore) TogglePinAccount(id string) error {
 	})
 }
 
+// BatchUpdateAccountTags 仅对身份仍匹配的账号增删标签。基于写锁内的当前值，一次落盘，不改备注。
+func (s *AccountStore) BatchUpdateAccountTags(confirmed map[string]string, tags []string, remove bool) (int, error) {
+	delta := dedupTrimmedTags(tags)
+	changed := 0
+	err := s.mutateAccounts(func(accounts []model.AccountInfo, activeID string, customTags []string) ([]model.AccountInfo, string, []string, bool, error) {
+		for i := range accounts {
+			a := &accounts[i]
+			if email, ok := confirmed[a.ID]; !ok || !strings.EqualFold(email, a.Profile.Email) {
+				continue
+			}
+			next := a.Tags
+			if remove {
+				next = slices.DeleteFunc(next, func(tag string) bool { return slices.Contains(delta, tag) })
+			} else {
+				next = dedupTrimmedTags(next, delta)
+			}
+			if !slices.Equal(a.Tags, next) {
+				a.Tags = next
+				changed++
+			}
+		}
+		if !remove && changed > 0 {
+			customTags = dedupTrimmedTags(customTags, delta)
+		}
+		return accounts, activeID, customTags, changed > 0, nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return changed, nil
+}
+
 // CreateCustomTag 创建全局自定义标签
 func (s *AccountStore) CreateCustomTag(tag string) error {
 	tag = strings.TrimSpace(tag)
