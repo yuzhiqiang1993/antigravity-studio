@@ -41,23 +41,6 @@ type accountCheckWindow struct {
 	ResetAt           *int64  `json:"reset_at_epoch_seconds,omitempty"`
 }
 
-func (c *cliContext) cmdAccountCheck(args []string) int {
-	target, flags := splitLeadingPositional(args)
-	req := wire.AccountCheckRequest{Target: target}
-	fs := newQuietFlagSet("account check")
-	fs.StringVar(&req.Model, "model", "", "具体官方模型 ID")
-	if err := fs.Parse(flags); err != nil {
-		return c.emitFlagError(err)
-	}
-	if target == "" && fs.NArg() == 1 {
-		req.Target = fs.Arg(0)
-	}
-	if strings.TrimSpace(req.Target) == "" || target != "" && fs.NArg() != 0 {
-		return c.emitArgError("用法: studioctl account check <id|email> [--model ID]")
-	}
-	return postAndEmit(c, wire.PathAccountCheck, req)
-}
-
 func (s *Server) handleAccountCheck(w http.ResponseWriter, r *http.Request) {
 	var req wire.AccountCheckRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Target) == "" {
