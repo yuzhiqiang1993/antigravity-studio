@@ -261,7 +261,8 @@ func (c *cliContext) cmdSettings(args []string) int {
 	catalogHost := fs.String("catalog-host", "", "官方目录宿主")
 	catalogAccount := fs.String("catalog-account", "", "官方目录账号")
 	clearCatalog := fs.Bool("clear-catalog-account", false, "官方目录跟随宿主当前账号")
-	general := bindGeneralSettingsFlags(fs.FlagSet)
+	var req settingsRequest
+	applyGeneral := bindGeneralSettingsFlags(fs, &req)
 	applyDesktop := bindDesktopPrefFlags(fs)
 	seen := map[string]bool{}
 	if len(args) == 1 && args[0] == "help" {
@@ -283,7 +284,8 @@ func (c *cliContext) cmdSettings(args []string) int {
 	if fs.NArg() != 0 || (*remove && *role == "") || (seen["role"] && strings.TrimSpace(*role) == "") {
 		return c.emitArgError("请核对设置参数，指定角色时使用 --role research 或 --role type:名称")
 	}
-	req := settingsRequest{ClearCatalogAccount: *clearCatalog}
+	req.ClearCatalogAccount = *clearCatalog
+	applyGeneral(*host)
 	if seen["language"] {
 		req.Language = lang
 	}
@@ -311,7 +313,7 @@ func (c *cliContext) cmdSettings(args []string) int {
 			req.Guardian.ModelID = guardianModel
 		}
 	}
-	if seen["host-path"] || *clearHost || (seen["host"] && !seen["host-launch-args"] && !*general.clearHostArgs && !seen["host-exclude-injections"]) {
+	if seen["host-path"] || *clearHost || (seen["host"] && req.HostLaunchArgs == nil && req.HostLaunchExclusions == nil) {
 		req.HostPath = &hostPathRequest{Host: *host, Path: *hostPath, Clear: *clearHost}
 	}
 	if seen["catalog-host"] {
@@ -320,7 +322,6 @@ func (c *cliContext) cmdSettings(args []string) int {
 	if seen["catalog-account"] {
 		req.CatalogAccount = catalogAccount
 	}
-	general.apply(&req, seen, *host)
 	applyDesktop(&req)
 	return postAndEmit(c, pathSettings, req)
 }

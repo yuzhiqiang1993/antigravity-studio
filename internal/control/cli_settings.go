@@ -1,6 +1,11 @@
 package control
 
-import "flag"
+import (
+	"flag"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
+)
 
 // 设置只提交显式传入的参数。保留 flag 的标准解析、错误和帮助信息。
 type settingsFlags struct {
@@ -20,6 +25,60 @@ func (fs *settingsFlags) optionalBool(dst **bool, name, usage string) {
 func (fs *settingsFlags) optionalString(dst **string, name, usage string) {
 	v := fs.String(name, "", usage)
 	fs.assign[name] = func() { *dst = v }
+}
+
+func (fs *settingsFlags) optionalInt(dst **int, name, usage string) {
+	v := fs.Int(name, 0, usage)
+	fs.assign[name] = func() { *dst = v }
+}
+
+func bindGeneralSettingsFlags(fs *settingsFlags, req *settingsRequest) func(host string) {
+	var tray service.ControlTraySettingsInput
+	var hostLaunchArgs, hostExclusions, sidebarOrder *string
+	fs.optionalString(&req.Preset, "preset", "应用预设 light | saver | default")
+	fs.optionalBool(&req.ReduceMotion, "reduce-motion", "减少界面动效")
+	fs.optionalBool(&req.DesktopNotificationsEnabled, "notifications", "允许桌面通知")
+	fs.optionalBool(&req.AutoCheckUpdate, "auto-check-update", "自动检查更新")
+	fs.optionalBool(&req.AutoDownloadUpdate, "auto-download-update", "自动下载更新")
+	fs.optionalBool(&req.DeveloperMode, "developer-mode", "启用开发者模式")
+	fs.optionalBool(&req.LightweightMode, "lightweight-mode", "启用轻量模式")
+	fs.optionalString(&req.GraphicsRenderMode, "graphics-render-mode", "渲染模式 auto | software | no_partial（仅 Windows 支持 no_partial）")
+	fs.optionalInt(&req.SessionAutoRefreshSeconds, "session-refresh", "会话自动刷新间隔（0 到 3600 秒，0 关闭）")
+	fs.optionalBool(&req.ActivityAutoScroll, "activity-auto-scroll", "活动日志自动滚动")
+	fs.optionalBool(&req.CollectNonChatLogs, "collect-non-chat", "收集非对话请求日志")
+	fs.optionalBool(&req.ActivityPersistenceEnabled, "activity-persistence", "将活动日志保存到磁盘")
+	fs.optionalInt(&req.ActivityRetentionDays, "activity-retention", "活动日志保留天数（1 到 30）")
+	fs.optionalBool(&req.CommunityQuotaBenchmarkShareEnabled, "community-share", "参与社区额度基准分享")
+	fs.optionalBool(&req.HostLaunchProxyEnvEnabled, "host-proxy-env", "向宿主启动环境注入代理变量")
+	fs.optionalString(&req.CustomPricingPath, "custom-pricing-path", "自定义费率文件绝对路径，空字符串恢复默认")
+	fs.optionalString(&req.GlobalShowWindowShortcut, "window-shortcut", "显示主窗口的全局快捷键")
+	fs.optionalString(&req.GlobalToggleTrayShortcut, "tray-shortcut", "切换托盘浮窗的全局快捷键")
+	fs.BoolVar(&req.RetryGlobalShortcuts, "retry-shortcuts", false, "重试注册全局快捷键")
+	fs.optionalBool(&tray.ShowOnlyIcon, "tray-icon-only", "托盘仅显示图标")
+	fs.optionalString(&tray.Style, "tray-style", "托盘样式 compact | labeled")
+	fs.optionalBool(&tray.ShowActiveSessions, "tray-sessions", "托盘显示活跃会话数")
+	fs.optionalBool(&tray.ShowAvgDuration, "tray-duration", "托盘显示请求耗时")
+	fs.optionalBool(&tray.ShowTPS, "tray-tps", "托盘显示生成速度")
+	fs.optionalBool(&tray.ShowLatestModel, "tray-model", "托盘显示模型")
+	fs.optionalString(&hostLaunchArgs, "host-launch-args", "与 --host 一起指定宿主启动参数")
+	clearHostArgs := fs.Bool("clear-host-launch-args", false, "清除 --host 指定宿主的自定义启动参数")
+	fs.optionalString(&hostExclusions, "host-exclude-injections", "与 --host 一起指定要排除的注入项，逗号分隔")
+	fs.optionalString(&sidebarOrder, "sidebar-order", "按逗号分隔的入口 ID 设置侧栏顺序")
+	fs.optionalBool(&req.PinAccountManager, "pin-account-manager", "在侧栏固定账号管理")
+	return func(host string) {
+		if tray != (service.ControlTraySettingsInput{}) {
+			req.Tray = &tray
+		}
+		if hostLaunchArgs != nil || *clearHostArgs {
+			req.HostLaunchArgs = &service.ControlHostLaunchArgsInput{Host: host, Args: model.StringOrEmpty(hostLaunchArgs), Clear: *clearHostArgs}
+		}
+		if hostExclusions != nil {
+			req.HostLaunchExclusions = &service.ControlHostLaunchExclusionsInput{Host: host, Excluded: splitComma(*hostExclusions)}
+		}
+		if sidebarOrder != nil {
+			req.SidebarOrder = new(splitComma(*sidebarOrder))
+		}
+	}
 }
 
 func bindDesktopPrefFlags(fs *settingsFlags) func(*settingsRequest) {
