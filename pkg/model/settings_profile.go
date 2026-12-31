@@ -158,3 +158,27 @@ func (p SettingsProfile) ApplyTo(c *AppConfig) error {
 	}
 	return nil
 }
+
+// SettingsProfiles 的版本取自本机文件内容，手动替换文件也会使旧预览失效。
+type SettingsProfiles struct {
+	Revision [32]byte                   `json:"-"`
+	Profiles map[string]SettingsProfile `json:"profiles"`
+}
+
+var (
+	ErrProfileConflict = errors.New("settings profiles changed since preview")
+	ErrProfileName     = errors.New("invalid or conflicting settings profile name")
+)
+
+func ValidProfileName(name string) bool {
+	return name != "" && name == strings.TrimSpace(name) && len([]rune(name)) <= 48 && strings.IndexFunc(name, unicode.IsControl) < 0
+}
+
+func (b SettingsProfiles) MatchingName(name string) string {
+	for key := range b.Profiles {
+		if strings.EqualFold(key, name) {
+			return key
+		}
+	}
+	return ""
+}
