@@ -13,15 +13,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
-type updateActionRequest struct {
-	Action  string `json:"action"` // status | check | changelog | download | cancel_download | ignore | clear_ignore | open
-	Version string `json:"version,omitempty"`
-	List    bool   `json:"list,omitempty"`
-	Limit   int    `json:"limit,omitempty"`
-	Lang    string `json:"lang,omitempty"`
-	Fresh   bool   `json:"fresh,omitempty"`
-}
-
 type updateControlResponse struct {
 	CurrentVersion  string                    `json:"current_version"`
 	AutoCheck       bool                      `json:"auto_check_update"`
@@ -42,17 +33,13 @@ type activityClearResponse struct {
 	ActivityDBBytes int64 `json:"activity_db_bytes"`
 }
 
-type systemPerfRequest struct {
-	TriggerGC bool `json:"trigger_gc,omitempty"`
-}
-
 type systemPerfResponse struct {
 	Performance model.RuntimePerformanceSnapshot `json:"performance"`
 	GCTriggered bool                             `json:"gc_triggered,omitempty"`
 }
 
 func (s *Server) handleUpdates(w http.ResponseWriter, r *http.Request) {
-	var req updateActionRequest
+	var req wire.UpdateActionRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "更新操作参数无效")
 		return
@@ -213,7 +200,7 @@ func (s *Server) handleControlInstallStatus(w http.ResponseWriter, _ *http.Reque
 }
 
 func (s *Server) handleSystemPerformance(w http.ResponseWriter, r *http.Request) {
-	var req systemPerfRequest
+	var req wire.SystemPerfRequest
 	if r.Method == http.MethodPost {
 		if err := decodeJSONBody(w, r, &req); err != nil {
 			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "参数格式无效")
@@ -250,7 +237,7 @@ func (c *cliContext) cmdUpdate(args []string) int {
 	} else if sub == "clear-ignore" {
 		action = "clear_ignore"
 	}
-	return postAndEmit(c, wire.PathUpdates, updateActionRequest{Action: action, Version: ver})
+	return postAndEmit(c, wire.PathUpdates, wire.UpdateActionRequest{Action: action, Version: ver})
 }
 
 func (c *cliContext) cmdUpdateChangelog(args []string) int {
@@ -391,7 +378,7 @@ func (c *cliContext) cmdSystem(args []string) int {
 	case "perf":
 		return c.callAndEmit(http.MethodGet, wire.PathSystemPerformance, nil)
 	case "gc":
-		return postAndEmit(c, wire.PathSystemPerformance, systemPerfRequest{TriggerGC: true})
+		return postAndEmit(c, wire.PathSystemPerformance, wire.SystemPerfRequest{TriggerGC: true})
 	default:
 		return c.emitArgError("用法: studioctl system <install-status|sync-assets --confirm|perf|gc>")
 	}

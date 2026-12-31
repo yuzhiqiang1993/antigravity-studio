@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -141,7 +142,7 @@ func (f *maintenanceFake) CheckForUpdate() (*model.UpdateCheckResult, error) {
 func TestMaintenanceUpdateRequiresExplicitAction(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	f := &maintenanceFake{maintenanceService: newTestControlHarness(t).svc}
-	call := func(req maintenanceRequest) Envelope {
+	call := func(req wire.MaintenanceRequest) Envelope {
 		t.Helper()
 		w := httptest.NewRecorder()
 		serveMaintenance(w, req, f)
@@ -151,25 +152,25 @@ func TestMaintenanceUpdateRequiresExplicitAction(t *testing.T) {
 		}
 		return env
 	}
-	if env := call(maintenanceRequest{OpenUpdate: true}); env.OK || env.ErrorCode != "NO_CACHED_UPDATE" || f.opens != 0 || f.checks != 0 {
+	if env := call(wire.MaintenanceRequest{OpenUpdate: true}); env.OK || env.ErrorCode != "NO_CACHED_UPDATE" || f.opens != 0 || f.checks != 0 {
 		t.Fatal("没有缓存时不应通过弹窗触发联网检查")
 	}
-	if env := call(maintenanceRequest{CheckUpdate: true}); env.OK || env.ErrorCode != "UPDATE_CHECK_FAILED" || f.checks != 1 {
+	if env := call(wire.MaintenanceRequest{CheckUpdate: true}); env.OK || env.ErrorCode != "UPDATE_CHECK_FAILED" || f.checks != 1 {
 		t.Fatal("检查失败时没有返回脱敏错误")
 	}
 	f.snapshot = model.UpdateSnapshot{
 		Release:       &model.UpdateCheckResult{HasUpdate: true, LatestVersion: "2.3.4", ReleaseNotes: "private-notes", DownloadURL: "private-url"},
 		DownloadState: model.UpdateDownloadState{Status: "completed", BytesDownloaded: 100, FilePath: "/private/path", Error: "private-error"},
 	}
-	cached := maintenanceData(t, call(maintenanceRequest{})).Update
+	cached := maintenanceData(t, call(wire.MaintenanceRequest{})).Update
 	if cached.Checked || cached.LatestVersion != "2.3.4" || cached.BytesDownloaded != 100 || f.checks != 1 || f.opens != 0 {
 		t.Fatalf("默认操作应只读缓存 %+v", cached)
 	}
-	checked := maintenanceData(t, call(maintenanceRequest{CheckUpdate: true})).Update
+	checked := maintenanceData(t, call(wire.MaintenanceRequest{CheckUpdate: true})).Update
 	if !checked.Checked || checked.HasUpdate == nil || !*checked.HasUpdate || f.checks != 2 || f.opens != 0 {
 		t.Fatalf("显式检查结果错误 %+v", checked)
 	}
-	opened := maintenanceData(t, call(maintenanceRequest{OpenUpdate: true})).Update
+	opened := maintenanceData(t, call(wire.MaintenanceRequest{OpenUpdate: true})).Update
 	if !opened.DialogRequested || f.opens != 1 || f.checks != 2 {
 		t.Fatal("显示更新详情不应再发起检查")
 	}

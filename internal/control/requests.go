@@ -9,8 +9,8 @@ import (
 type controlRequest interface {
 	wire.LoginRequest | wire.CodeRequest | wire.PoolRequest | wire.DeleteAccountRequest | wire.AccountProxyRequest |
 		wire.AccountSwitchRequest | wire.AccountMetaRequest | wire.QuotaRefreshRequest | wire.OutboundProxyRequest |
-		wire.SettingsRequest | wire.OfficialModelsRequest | wire.CompressionRequest | issueDraftRequest | wire.SessionSetRequest | wire.AccountCheckRequest | wire.HandoffRequest | maintenanceRequest |
-		hostRequest | hostControlRequest | hostClearRequest | wire.EnableHUDRequest | wire.ExperimentsRequest |
+		wire.SettingsRequest | wire.OfficialModelsRequest | wire.CompressionRequest | wire.IssueDraftRequest | wire.SessionSetRequest | wire.AccountCheckRequest | wire.HandoffRequest | wire.MaintenanceRequest |
+		wire.HostRequest | wire.HostControlRequest | wire.HostClearRequest | wire.EnableHUDRequest | wire.ExperimentsRequest |
 		model.ControlBYOKUpsertRequest | model.ControlBYOKModelUpdateRequest | wire.TestModelRequest | wire.ToggleBindingRequest | wire.RemoveProviderRequest | wire.FetchProviderRequest |
 		themePathRequest | themeInstallRequest | themeCommunityInstallRequest | themeActivateHostRequest |
 		model.SaveThemePackDraftRequest | themePackRequest | model.ApplyThemeRequest |
@@ -27,30 +27,7 @@ type controlRequest interface {
 		wire.SyncScopeRequest | wire.SyncTargetRequest | wire.SyncExecuteRequest |
 		wire.SyncArchiveExportRequest | wire.SyncArchiveInspectRequest | wire.SyncArchiveImportRequest |
 		wire.SessionGenerateTitleRequest | wire.SessionMoveRequest | wire.SessionDeleteRequest | wire.WorkspaceImportRequest |
-		updateActionRequest | systemPerfRequest
-}
-
-type issueDraftRequest struct {
-	ID    string `json:"id,omitempty"`
-	Title string `json:"title"`
-	Body  string `json:"body"`
-	Repo  string `json:"repo,omitempty"`
-}
-
-type hostRequest struct {
-	Host string `json:"host"`
-}
-
-type hostControlRequest struct {
-	Host          string `json:"host"`
-	Action        string `json:"action"` // start | restart | stop
-	Confirm       bool   `json:"confirm"`
-	SkipPreflight bool   `json:"skip_preflight"`
-}
-
-type hostClearRequest struct {
-	Host    string `json:"host"`
-	Confirm bool   `json:"confirm"`
+		wire.UpdateActionRequest | wire.SystemPerfRequest
 }
 
 type themePathRequest struct {

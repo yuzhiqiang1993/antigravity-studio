@@ -1,7 +1,6 @@
 package control
 
 import (
-	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -9,29 +8,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
-
-type maintenanceRequest struct {
-	Storage     bool `json:"storage,omitempty"`
-	PreviewSync bool `json:"preview_sync,omitempty"`
-	CheckUpdate bool `json:"check_update,omitempty"`
-	OpenUpdate  bool `json:"open_update,omitempty"`
-}
-
-// 未知操作不能被当成普通查询并返回成功。
-func (req *maintenanceRequest) UnmarshalJSON(raw []byte) error {
-	type wire maintenanceRequest
-	return jsonv2.Unmarshal(raw, (*wire)(req), jsonv2.RejectUnknownMembers(true))
-}
-
-func (req maintenanceRequest) valid() bool {
-	count := 0
-	for _, enabled := range []bool{req.Storage, req.PreviewSync, req.CheckUpdate, req.OpenUpdate} {
-		if enabled {
-			count++
-		}
-	}
-	return count <= 1
-}
 
 type maintenanceResponse struct {
 	Sync                  *maintenanceSync     `json:"sync"`
@@ -96,7 +72,7 @@ func (c *cliContext) cmdMaintenance(args []string) int {
 		fmt.Fprintln(c.stdout, usage)
 		return 0
 	}
-	var req maintenanceRequest
+	var req wire.MaintenanceRequest
 	fs := newQuietFlagSet("maintenance")
 	fs.BoolVar(&req.Storage, "storage", false, "汇总会话列表的占用")
 	fs.BoolVar(&req.PreviewSync, "preview-sync", false, "与已配置的同步目标比对")
@@ -109,8 +85,8 @@ func (c *cliContext) cmdMaintenance(args []string) int {
 }
 
 func (s *Server) handleMaintenance(w http.ResponseWriter, r *http.Request) {
-	var req maintenanceRequest
-	if err := decodeJSONBody(w, r, &req); err != nil || !req.valid() {
+	var req wire.MaintenanceRequest
+	if err := decodeJSONBody(w, r, &req); err != nil || !req.Valid() {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "仅支持 storage、preview_sync、check_update、open_update，每次最多选择一项")
 		return
 	}
@@ -132,7 +108,7 @@ type maintenanceService interface {
 
 var maintenanceVersion = regexp.MustCompile(`^\d+\.\d+\.\d+([+-][a-zA-Z0-9.-]+)?$`)
 
-func serveMaintenance(w http.ResponseWriter, req maintenanceRequest, svc maintenanceService) {
+func serveMaintenance(w http.ResponseWriter, req wire.MaintenanceRequest, svc maintenanceService) {
 	var checked *model.UpdateCheckResult
 	if req.CheckUpdate {
 		var err error

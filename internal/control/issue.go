@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -20,7 +21,7 @@ var privateIssueText = regexp.MustCompile(`(?i)(@|://|\\\\|[a-z]:[\\/]|(?:^|[^a-
 	`[a-zA-Z0-9_+/-]{32,}|-----BEGIN |(?m:^\s*(?:user|assistant|system|用户|助手)\s*[:：])|%[0-9a-f]{2})`)
 
 func (s *Server) handleIssueDraft(w http.ResponseWriter, r *http.Request) {
-	var req issueDraftRequest
+	var req wire.IssueDraftRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "反馈参数格式无效")
 		return
@@ -42,7 +43,7 @@ func (s *Server) handleIssueDraft(w http.ResponseWriter, r *http.Request) {
 	writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(draft), NextActions: []string{"这是本机预览，尚未提交。请核对仓库、标题和公开内容，由用户打开链接确认提交。"}})
 }
 
-func issueFromFailure(req issueDraftRequest, info model.AppInfo, f failureResponse) issueDraftRequest {
+func issueFromFailure(req wire.IssueDraftRequest, info model.AppInfo, f failureResponse) wire.IssueDraftRequest {
 	host := "未知客户端"
 	if ht := model.NormalizeCoreHostType(f.ClientSource); ht != "" {
 		host = model.HostDisplayName(ht)
@@ -64,7 +65,7 @@ func issueFromFailure(req issueDraftRequest, info model.AppInfo, f failureRespon
 	return req
 }
 
-func publicIssueDraft(req issueDraftRequest) (issueDraftResponse, error) {
+func publicIssueDraft(req wire.IssueDraftRequest) (issueDraftResponse, error) {
 	title, body := strings.TrimSpace(req.Title), strings.TrimSpace(req.Body)
 	if title == "" || body == "" || strings.ContainsAny(title, "\r\n") {
 		return issueDraftResponse{}, fmt.Errorf("请选择一条失败记录，或提供单行标题和公开说明")

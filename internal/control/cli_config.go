@@ -380,5 +380,5 @@ func (c *cliContext) cmdIssue(args []string) int {
 			return c.emitArgError(err.Error())
 		}
 	}
-	return postAndEmit(c, wire.PathIssuesDraft, issueDraftRequest{ID: *id, Title: *title, Body: bodyText, Repo: *repo})
+	return postAndEmit(c, wire.PathIssuesDraft, wire.IssueDraftRequest{ID: *id, Title: *title, Body: bodyText, Repo: *repo})
 }

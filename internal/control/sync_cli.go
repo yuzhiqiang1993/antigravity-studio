@@ -35,7 +35,7 @@ func (c *cliContext) cmdSync(args []string) int {
 	case "status":
 		return c.callAndEmit(http.MethodGet, wire.PathSync, nil)
 	case "preview":
-		return postAndEmit(c, wire.PathMaintenance, maintenanceRequest{PreviewSync: true})
+		return postAndEmit(c, wire.PathMaintenance, wire.MaintenanceRequest{PreviewSync: true})
 	case "scope":
 		return c.cmdSyncScope(args[1:], usage)
 	case "target":

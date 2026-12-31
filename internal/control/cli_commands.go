@@ -233,7 +233,7 @@ func (c *cliContext) cmdHost(args []string) int {
 		if sub == "disconnect" {
 			path = wire.PathHostsDisconnect
 		}
-		return postAndEmit(c, path, hostRequest{Host: rest[0]})
+		return postAndEmit(c, path, wire.HostRequest{Host: rest[0]})
 	case "start", "restart", "stop":
 		return c.cmdHostControl(sub, rest)
 	case "clear-local-key":
@@ -255,7 +255,7 @@ func (c *cliContext) cmdHostControl(action string, args []string) int {
 	if target == "" {
 		return c.emitArgError(fmt.Sprintf("用法: studioctl host %s <app|ide|vscode> [--confirm]", action))
 	}
-	return postAndEmit(c, wire.PathHostsControl, hostControlRequest{Host: target, Action: action, Confirm: *confirm, SkipPreflight: *skipPreflight})
+	return postAndEmit(c, wire.PathHostsControl, wire.HostControlRequest{Host: target, Action: action, Confirm: *confirm, SkipPreflight: *skipPreflight})
 }
 
 func (c *cliContext) cmdHostClearLocalKey(args []string) int {
@@ -269,7 +269,7 @@ func (c *cliContext) cmdHostClearLocalKey(args []string) int {
 	if target == "" {
 		return c.emitArgError("用法: studioctl host clear-local-key app --confirm")
 	}
-	return postAndEmit(c, wire.PathHostsClearLocalKey, hostClearRequest{Host: target, Confirm: *confirm})
+	return postAndEmit(c, wire.PathHostsClearLocalKey, wire.HostClearRequest{Host: target, Confirm: *confirm})
 }
 
 func (c *cliContext) cmdHUD(args []string) int {
@@ -306,7 +306,7 @@ func (c *cliContext) cmdHUD(args []string) int {
 		if fs.NArg() != 0 || strings.TrimSpace(*host) == "" {
 			return c.emitArgError("请用 --host 指定 app / ide / vscode，全部客户端请指定 all")
 		}
-		return postAndEmit(c, wire.PathHUDDisable, hostRequest{Host: *host})
+		return postAndEmit(c, wire.PathHUDDisable, wire.HostRequest{Host: *host})
 	case "tune":
 		return c.cmdHUDTune(rest)
 	default:

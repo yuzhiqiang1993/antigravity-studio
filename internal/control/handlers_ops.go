@@ -21,7 +21,7 @@ func (s *Server) handleHostsList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHostConnect(w http.ResponseWriter, r *http.Request) {
-	var req hostRequest
+	var req wire.HostRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
 		return
@@ -68,7 +68,7 @@ func (s *Server) handleHostConnect(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHostDisconnect(w http.ResponseWriter, r *http.Request) {
-	var req hostRequest
+	var req wire.HostRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
 		return
@@ -105,7 +105,7 @@ func (s *Server) handleHostDisconnect(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHostControl(w http.ResponseWriter, r *http.Request) {
-	var req hostControlRequest
+	var req wire.HostControlRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
 		return
@@ -161,7 +161,7 @@ func (s *Server) handleHostControl(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHostClearLocalKey(w http.ResponseWriter, r *http.Request) {
-	var req hostClearRequest
+	var req wire.HostClearRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
 		return
