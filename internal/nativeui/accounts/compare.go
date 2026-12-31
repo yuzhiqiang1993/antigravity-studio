@@ -85,9 +85,15 @@ func (v *page) compare(items []*entry) {
 	})
 }
 
-func compareRow(label string, values [2]string) {
+func compareCells(label string, cells func()) {
 	ui.Row().Style(line, s.MinHeight(27), s.Padding(4, 0), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.35)), s.FontSize(12)).Children(func() {
 		ui.Text(label).Style(s.Width(s.Percent(31)), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).TooltipTruncated()
+		cells()
+	})
+}
+
+func compareRow(label string, values [2]string) {
+	compareCells(label, func() {
 		for _, v := range values {
 			ui.Text(cmp.Or(v, "—")).Style(stretch, s.Basis(0), s.TextAlign(s.End), s.FontWeight(s.Medium), s.SingleLine(true)).TooltipTruncated().Selectable()
 		}
@@ -100,7 +106,17 @@ func (c comparison) values(read func(*entry) string) [2]string {
 
 func (d *sheet) comparisonSummary(c comparison) {
 	ui.Column().Style(kit.DialogCardStyle, s.Gap(1)).Children(func() {
-		compareRow(d.T("accountsComparePlan"), c.values(func(e *entry) string { return d.T(cmp.Or(e.tierLabel, e.tier, "commonUnknown")) }))
+		compareCells(d.T("accountsComparePlan"), func() {
+			for _, e := range c.pair {
+				ui.Row().Style(stretch, s.Basis(0), s.Justify(s.End)).Children(func() {
+					if e.tierLabel == "" {
+						kit.Muted(d.T(cmp.Or(e.tier, "commonUnknown")))
+						return
+					}
+					kit.DrawTierBadge(d.Page, kit.ResolveAccountTierKey(e.AccountInfo, e.quota), true)
+				})
+			}
+		})
 		compareRow(d.T("accountsCompareStatus"), c.values(func(e *entry) string {
 			if e.Disabled {
 				return d.T("accountsDisabled")
