@@ -52,16 +52,18 @@ func (v *page) selectedEntries() []*entry {
 	return out
 }
 
-func (v *page) batchButton() {
+func (v *page) batchButton(expanded func() bool) {
 	label := func() string {
 		if v.batch.Get() {
 			return v.T("accountsBatchModeExit")
 		}
 		return v.T("accountsBatchModeBtn")
 	}
-	ui.ButtonBase().Group().Style(toolStyle, s.Height(32),
-		s.When(v.batch, s.TextColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(.12)))).
-		Label(label).Tooltip(label).Disabled(func() bool {
+	ui.ButtonBase().Group().Style(
+		toolStyle, s.Height(32), s.Padding(0), s.MinWidth(30), s.BorderWidth(1), s.BorderColor(s.Transparent),
+		s.When(expanded, s.Padding(0, 8)),
+		s.When(v.batch, s.TextColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(.12)), s.BorderColor(s.Palette.Accent.Alpha(.38))),
+	).Label(label).Tooltip(label).Disabled(func() bool {
 		d := v.data.Get()
 		return v.Private || d == nil || len(d.accounts) == 0
 	}).OnClick(func() {
@@ -72,7 +74,8 @@ func (v *page) batchButton() {
 			v.selected.Set(map[string]bool{})
 		}
 	}).Children(func() {
-		ui.Show(v.batch, func() { kit.Icon("x", 16) }, func() { actionIcon(kit.Icon("square-check-big", 16)) })
+		ui.Show(v.batch, func() { kit.Icon("x", 15) }, func() { actionIcon(kit.Icon("list-checks", 15)) })
+		ui.Show(expanded, func() { ui.Text(label).Style(s.SingleLine(true)) })
 	})
 }
 

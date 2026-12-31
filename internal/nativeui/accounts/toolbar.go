@@ -197,9 +197,9 @@ func (v *page) toolbar() {
 			thresholds := v.toolWidths()
 			right := ui.Row().Style(s.MinWidth(func() s.Length {
 				if v.jobs.Get().screening && v.jobs.Get().running {
-					return 264 + 34
+					return 298 + 34
 				}
-				return 264
+				return 298
 			}), s.MaxWidth(s.Fill), s.Grow(1), s.Justify(s.End))
 			right.Children(func() { v.tools(right.Size(), thresholds) })
 		})
@@ -353,15 +353,15 @@ func (v *page) sortMenu(trigger ui.Element) {
 
 // 先按旧版容器断点展开，再检查当前语言实际字宽，避免长译文截断。
 func (v *page) toolWidths() [4]float32 {
-	widths := [4]float32{332, 504, 588, 732}
+	widths := [4]float32{366, 538, 660, 804}
 	if model.IsChineseLanguage(v.Lang) {
-		widths = [4]float32{332, 416, 468, 560}
+		widths = [4]float32{366, 450, 540, 632}
 	}
 	textWidth := func(key string) float32 {
 		return ui.Current().ShapeText(v.T(key), s.Of(s.FontSize(12), s.FontWeight(s.Medium)), 0).Width
 	}
-	minimum := float32(238)
-	for i, keys := range [][]string{{"accountsCardViewButton"}, {"accountsAddAccountButton", "accountsRefreshQuotaButton"}, {"accountsAutoRefreshButton"}, {"accountsMoreActionsTooltip"}} {
+	minimum := float32(272)
+	for i, keys := range [][]string{{"accountsCardViewButton"}, {"accountsAddAccountButton", "accountsRefreshQuotaButton"}, {"accountsAutoRefreshButton", "accountsBatchModeBtn"}, {"accountsMoreActionsTooltip"}} {
 		for _, key := range keys {
 			minimum += textWidth(key) + 5
 		}
@@ -416,9 +416,9 @@ func (v *page) tools(size ui.Reader[ui.Size], thresholds [4]float32) {
 			actionIcon(kit.Icon("timer", 18).Style(s.When(v.autoRefreshActive, s.TextColor(s.Palette.Accent))))
 		}).
 			Tooltip(v.autoRefreshTip).Disabled(func() bool { return v.data.Get() == nil }).OnClick(v.refreshSettings)
+		v.batchButton(func() bool { return room(thresholds[2]) })
 		toolDivider()
 		v.displayButton(func() bool { return room(thresholds[0]) })
-		v.batchButton()
 		v.PrivacyIcon()
 		ui.Show(func() bool { return v.data.Get() != nil && v.jobs.Get().screening && v.jobs.Get().running }, func() {
 			ui.ButtonBase().Style(toolStyle).Tooltip(func() string { return v.jobs.Get().summary(v.Page) }).Label(v.T("claudeScreeningTitle")).OnClick(func() { v.jobDialog(true) }).Children(func() { spinningRefresh(15) })
