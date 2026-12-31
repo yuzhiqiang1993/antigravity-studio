@@ -12,7 +12,7 @@ type Events interface {
 	quota.EventBroadcaster
 	NotifyQuotaRefreshState()
 	EmitAccountPoolServingChanged()
-	EmitAccountListChanged([]model.AccountInfo)
+	NotifyAccountListChanged()
 }
 
 // EmitQuotaRefreshState 接收刷新器的账号级通知，界面按需读取整组状态。
@@ -52,7 +52,7 @@ func (s *Service) EmitQuotaUpdated(event model.QuotaUpdateEvent) {
 		s.eventBus.EmitQuotaUpdated(event)
 		s.eventBus.EmitAccountPoolServingChanged()
 		if credentialStateChanged {
-			s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
+			s.eventBus.NotifyAccountListChanged()
 		}
 	}
 }
@@ -109,6 +109,6 @@ func (s *Service) syncCredentialState(event model.QuotaUpdateEvent) bool {
 // EmitAccountStatusChanged 在封禁账号经实测复核恢复 ACTIVE 时向前端与托盘广播最新账号列表。
 func (s *Service) EmitAccountStatusChanged() {
 	if s != nil && s.eventBus != nil && s.accountStore != nil {
-		s.eventBus.EmitAccountListChanged(s.accountStore.GetAccounts())
+		s.eventBus.NotifyAccountListChanged()
 	}
 }

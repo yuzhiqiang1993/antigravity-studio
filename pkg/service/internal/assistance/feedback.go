@@ -131,6 +131,6 @@ func (s *Service) suspendAccount(accountID, rawBody string, scheduled bool) {
 		if scheduled {
 			s.Events.EmitAccountPoolServingChanged()
 		}
-		s.Events.EmitAccountListChanged(s.Accounts.GetAccounts())
+		s.Events.NotifyAccountListChanged()
 	}
 }

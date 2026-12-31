@@ -140,7 +140,7 @@ func wireHostAndAuthServices(svc *StudioService) {
 		},
 		func() {
 			if eventBus != nil {
-				eventBus.EmitAccountListChanged(accountStore.AccountsSnapshotReadOnly())
+				eventBus.NotifyAccountListChanged()
 			}
 		},
 	)

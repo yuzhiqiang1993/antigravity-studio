@@ -120,7 +120,7 @@ func (s *Service) SetPrimaryAccount(id string) error {
 
 func (s *Service) emitStoreChanged() {
 	if s.Events != nil && s.Accounts != nil {
-		s.Events.EmitAccountListChanged(s.Accounts.AccountsSnapshotReadOnly())
+		s.Events.NotifyAccountListChanged()
 		s.Events.EmitAccountPoolServingChanged()
 	}
 }

@@ -16,7 +16,7 @@ import (
 )
 
 type Events interface {
-	EmitAccountListChanged([]model.AccountInfo)
+	NotifyAccountListChanged()
 	EmitHostActiveEmailsChanged(map[string]string)
 	EmitAccountPoolServingChanged()
 }

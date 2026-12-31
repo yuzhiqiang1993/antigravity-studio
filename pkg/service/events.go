@@ -144,8 +144,13 @@ func (eb *EventBus) NotifyQuotaRefreshState() {
 	eb.notifyTrayListeners()
 }
 
-// EmitAccountListChanged 通知界面重读账号列表，不传递账号数据。
-func (eb *EventBus) EmitAccountListChanged(accounts []model.AccountInfo) {
+// EmitAccountListChanged 保留已有调用签名，账号数据不随通知传递。
+func (eb *EventBus) EmitAccountListChanged(_ []model.AccountInfo) {
+	eb.NotifyAccountListChanged()
+}
+
+// NotifyAccountListChanged 通知界面按需重读账号列表。
+func (eb *EventBus) NotifyAccountListChanged() {
 	eb.changed("account_list_updated")
 	eb.notifyTrayListeners()
 }

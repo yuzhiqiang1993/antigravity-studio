@@ -184,7 +184,7 @@ func (s *Service) ApplyClaudeScreeningResults() (int, error) {
 	}
 	count, err := s.Screening.ApplyScreeningResults()
 	if count > 0 && s.Events != nil {
-		s.Events.EmitAccountListChanged(s.Accounts.AccountsSnapshotReadOnly())
+		s.Events.NotifyAccountListChanged()
 	}
 	return count, err
 }
@@ -216,7 +216,7 @@ func (s *Service) MarkSuspended(accountID, reason string) error {
 		return err
 	}
 	if s.Events != nil {
-		s.Events.EmitAccountListChanged(s.Accounts.AccountsSnapshotReadOnly())
+		s.Events.NotifyAccountListChanged()
 	}
 	return nil
 }

@@ -30,7 +30,7 @@ func (s *Service) SyncHostAccounts() []model.AccountInfo {
 		s.Pool.CheckAndRestoreHostRelay()
 	}
 	if s.Events != nil {
-		s.Events.EmitAccountListChanged(accounts)
+		s.Events.NotifyAccountListChanged()
 		s.Events.EmitAccountPoolServingChanged()
 	}
 	return ListForIPC(accounts)
@@ -97,7 +97,7 @@ func (s *Service) SwitchAccount(req model.AccountSwitchRequest) (*model.AccountS
 		s.Pool.CheckAndRestoreHostRelay()
 	}
 	if s.Events != nil {
-		s.Events.EmitAccountListChanged(s.Accounts.AccountsSnapshotReadOnly())
+		s.Events.NotifyAccountListChanged()
 		s.Events.EmitHostActiveEmailsChanged(ActiveEmails(s.HostSync))
 		s.Events.EmitAccountPoolServingChanged()
 	}

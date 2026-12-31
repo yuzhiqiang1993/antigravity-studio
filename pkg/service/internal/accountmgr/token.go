@@ -61,7 +61,7 @@ func (s *Service) refreshToken(ctx context.Context, refreshToken string, touchLa
 			committed, saveErr = s.Accounts.UpdateAccessTokenIfPresent(acc.ID, refreshToken, refreshed)
 		}
 		if saveErr == nil && committed && s.Events != nil {
-			s.Events.EmitAccountListChanged(s.Accounts.AccountsSnapshotReadOnly())
+			s.Events.NotifyAccountListChanged()
 		}
 	}
 	return refreshed.AccessToken, nil
