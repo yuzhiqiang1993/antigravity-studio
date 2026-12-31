@@ -383,12 +383,17 @@ func TestOfficialIdentityRegistryPersistsCloudCodeHostBuild(t *testing.T) {
 		t.Fatal("expected CLI RecordCloudCodeHostBuildForHost to report changed=true")
 	}
 
+	reg.RecordCloudCodeHostBuildForHost("extension", "vscode", "1.14.0", "771")
+	reg.RecordCloudCodeHostBuildForHost("vscode", "", "1.15.0", "889")
 	reloaded := NewOfficialIdentityRegistry(cacheFile)
 	gotVer, gotCL := reloaded.CloudCodeHostBuild()
 	if gotVer != "2.32.1" || gotCL != "900123456" {
 		t.Fatalf("reloaded CloudCodeHostBuild = (%q, %q), want (2.32.1, 900123456)", gotVer, gotCL)
 	}
 	builds := reloaded.CloudCodeHostBuilds()
+	if got := builds["extension"]; got.Subclient != "" || got.Version != "1.15.0" || got.BuildCL != "889" {
+		t.Fatalf("重启后新构建沿用了旧子客户端标识 %+v", got)
+	}
 	if got := builds["cli"]; got.Subclient != "cli" || got.Version != "1.5.9" || got.BuildCL != "900333444" {
 		t.Fatalf("reloaded CLI build = %+v, want cli/1.5.9/900333444", got)
 	}

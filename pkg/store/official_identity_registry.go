@@ -214,7 +214,8 @@ func (r *OfficialIdentityRegistry) RecordCloudCodeHostBuildForHost(hostType, sub
 		}
 		cur := r.cloudCodeHostBuilds[hostKey]
 		next := cur
-		if subclient != "" {
+		// 新版本可能改用没有子客户端名的格式，不能带回上一版本的前缀。
+		if subclient != "" || version != "" && version != cur.Version {
 			next.Subclient = subclient
 		}
 		if version != "" {
