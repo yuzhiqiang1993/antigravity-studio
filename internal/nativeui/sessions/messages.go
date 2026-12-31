@@ -57,12 +57,16 @@ type messagePage struct {
 }
 
 // 白名单只解析显式用户输入和模型公开回复，不提取工具、系统消息和思考字段。
-type transcriptRecord struct {
+type stepHeader struct {
 	Type, Role, Source string
-	Created            string   `json:"created_at"`
-	Index              *int64   `json:"step_index"`
-	Truncated          []string `json:"truncated_fields"`
-	Content            json.RawMessage
+	Created            string `json:"created_at"`
+	Index              *int64 `json:"step_index"`
+}
+
+type transcriptRecord struct {
+	stepHeader
+	Truncated []string `json:"truncated_fields"`
+	Content   json.RawMessage
 }
 
 func (row transcriptRecord) message() (message, bool) {
@@ -179,67 +183,6 @@ const (
 	messagesPerPage  = 32
 	messageLineLimit = 4 << 20
 )
-
-// 仅在精简日志明确截断正文时按步骤号补齐，单页只顺序扫描一次完整日志。
-type fullTranscript struct {
-	dir, rel    string
-	file        *os.File
-	reader      *bufio.Reader
-	next        transcriptRecord
-	unavailable bool
-}
-
-func (f *fullTranscript) close() {
-	if f.file != nil {
-		_ = f.file.Close()
-	}
-}
-
-func (f *fullTranscript) open() bool {
-	if f.unavailable {
-		return false
-	}
-	if f.reader != nil {
-		return true
-	}
-	f.unavailable = true
-	info, err := os.Lstat(filepath.Join(f.dir, f.rel))
-	if err != nil || !info.Mode().IsRegular() {
-		return false
-	}
-	f.file, err = os.OpenInRoot(f.dir, f.rel)
-	if err != nil {
-		return false
-	}
-	f.reader = bufio.NewReaderSize(io.LimitReader(f.file, info.Size()), 64<<10)
-	f.unavailable = false
-	return true
-}
-
-func (f *fullTranscript) restore(ctx context.Context, record *transcriptRecord) bool {
-	if record.Index == nil || !f.open() {
-		return false
-	}
-	for f.next.Index == nil || *f.next.Index < *record.Index {
-		if ctx.Err() != nil {
-			return false
-		}
-		line, large, err := session.ReadJSONLLine(f.reader, messageLineLimit)
-		if err != nil {
-			f.unavailable = true
-			return false
-		}
-		f.next = transcriptRecord{}
-		if large || json.Unmarshal(bytes.TrimPrefix(line, []byte("\xef\xbb\xbf")), &f.next) != nil {
-			f.next = transcriptRecord{}
-		}
-	}
-	if *f.next.Index != *record.Index || f.next.Type != record.Type || f.next.Role != record.Role || f.next.Source != record.Source || len(f.next.Content) == 0 {
-		return false
-	}
-	record.Content = f.next.Content
-	return true
-}
 
 func scanMessages(ctx context.Context, source io.ReadSeeker, base int64, query string, full *fullTranscript) (messagePage, error) {
 	var page messagePage
