@@ -70,17 +70,6 @@ func familyFiveHourQuotas(snap *model.AccountQuotaSnapshot, family string) []mod
 	return familyWindowQuotas(snap, family, model.QuotaWindowFiveHour)
 }
 
-func quotaGroupMatchesFamily(g model.QuotaGroup, target string) bool {
-	if g.BucketMatchesScope(target) {
-		return true
-	}
-	family := strings.ToLower(strings.TrimSpace(g.Family))
-	if family == "" {
-		family = strings.ToLower(strings.TrimSpace(g.ID))
-	}
-	return strings.HasPrefix(family, target+"-")
-}
-
 func familyWindowQuotas(snap *model.AccountQuotaSnapshot, family string, window model.QuotaWindow) []model.ModelQuotaInfo {
 	var candidates []model.ModelQuotaInfo
 	visitFamilyWindow(snap, family, window, func(bucket *model.ModelQuotaInfo) {
@@ -97,7 +86,7 @@ func visitFamilyWindow(snap *model.AccountQuotaSnapshot, family string, window m
 	target := strings.ToLower(family)
 	found := false
 	for _, g := range snap.Groups {
-		if !quotaGroupMatchesFamily(g, target) {
+		if !g.MatchesFamilyForUsage(target) {
 			continue
 		}
 		for i := range g.Buckets {

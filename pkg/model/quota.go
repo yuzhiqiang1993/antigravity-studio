@@ -325,7 +325,8 @@ type ModelQuotaInfo struct {
 	IsRecommended         *bool       `json:"isRecommended,omitempty"`
 }
 
-// MatchesFamilyForUsage 统计时兼容带后缀的历史分组。调度准入保持精确作用域匹配。
+// MatchesFamilyForUsage 汇总用量和查找额度窗口时兼容带后缀的历史分组。
+// target 为小写模型族，需精确匹配作用域时使用 BucketMatchesScope。
 func (g QuotaGroup) MatchesFamilyForUsage(target string) bool {
 	if g.BucketMatchesScope(target) {
 		return true
