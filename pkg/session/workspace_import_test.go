@@ -83,8 +83,8 @@ func TestCodeWorkspaceImportScanRankingAndJSONC(t *testing.T) {
 		t.Fatalf("mkdir .git: %v", err)
 	}
 
-	// JSONC 含注释、尾逗号、重复目录、中文空格路径与缺失目录
-	wsContent := `{
+	// JSONC 含 UTF-8 BOM、注释、尾逗号、重复目录、中文空格路径与缺失目录。
+	wsContent := "\uFEFF" + `{
 		// 注释测试
 		"folders": [
 			{ "name": "主工程", "path": "../repos/KFC_Android" },
@@ -94,7 +94,7 @@ func TestCodeWorkspaceImportScanRankingAndJSONC(t *testing.T) {
 			{ "path": "../repos/KFC_Android" },
 			{ "path": "../repos/missing-dir" },
 		],
-		"settings": {},
+		"settings": {"url": "https://example.invalid/a//b", "text": "\"/* 原文 */\""},
 	}`
 	wsFile := filepath.Join(wsDir, "SUPERKFC.code-workspace")
 	if err := os.WriteFile(wsFile, []byte(wsContent), 0600); err != nil {

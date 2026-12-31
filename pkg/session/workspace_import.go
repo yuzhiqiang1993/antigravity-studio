@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -141,7 +142,7 @@ func parseCodeWorkspaceFolders(wsFile string) ([]model.WorkspaceImportFolder, []
 	if err != nil {
 		return nil, nil, fmt.Errorf("读取文件失败: %w", err)
 	}
-	cleaned := stripJSONC(raw)
+	cleaned := stripJSONC(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}))
 	var doc rawCodeWorkspace
 	if err := json.Unmarshal(cleaned, &doc); err != nil {
 		return nil, nil, fmt.Errorf("解析工作区 JSON 失败: %w", err)
