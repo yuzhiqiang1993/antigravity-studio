@@ -50,11 +50,7 @@ func (h *testControlHarness) mcpResult(t *testing.T, name, args string) Envelope
 	if err := json.Unmarshal([]byte(args), &fields); err != nil {
 		t.Fatal(err)
 	}
-	env, found := executeMCPTool(context.Background(), client, name, fields)
-	if !found {
-		t.Fatalf("unknown tool %s", name)
-	}
-	return env
+	return callMCPTool(t, client, name, fields)
 }
 
 func TestMCPAdvertisesPoolMembership(t *testing.T) {

@@ -313,20 +313,11 @@ func TestMCPStdioInitializeListAndCall(t *testing.T) {
 		t.Fatalf("expected >=10 MCP tools, got %d", len(listResp.Result.Tools))
 	}
 
-	var callResp struct {
-		ID     int `json:"id"`
-		Result struct {
-			IsError bool `json:"isError"`
-			Content []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"content"`
-		} `json:"result"`
-	}
+	var callResp mcpCallReply
 	if err := json.Unmarshal([]byte(lines[2]), &callResp); err != nil {
 		t.Fatalf("decode tools/call: %v", err)
 	}
-	if callResp.Result.IsError || len(callResp.Result.Content) == 0 || !strings.Contains(callResp.Result.Content[0].Text, "deepseek") {
+	if callResp.ID != 3 || callResp.Result.IsError == nil || *callResp.Result.IsError || len(callResp.Result.Content) == 0 || !strings.Contains(callResp.Result.Content[0].Text, "deepseek") {
 		t.Fatalf("unexpected tools/call response: %s", lines[2])
 	}
 }

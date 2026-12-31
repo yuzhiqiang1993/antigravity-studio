@@ -145,8 +145,8 @@ func TestModelsListReadOnlyCLI(t *testing.T) {
 		t.Fatalf("CLI 查询失败 %s", out.String())
 	}
 	client := NewClient(opts...)
-	mcp, found := executeMCPTool(t.Context(), client, "studio_models_list", map[string]json.RawMessage{"query": json.RawMessage(`"test/a+b"`)})
-	if !found || !mcp.OK || !bytes.Contains(mcp.Data, []byte(`"binding_id":"b"`)) {
+	mcp := callMCPTool(t, client, "studio_models_list", map[string]json.RawMessage{"query": json.RawMessage(`"test/a+b"`)})
+	if !mcp.OK || !bytes.Contains(mcp.Data, []byte(`"binding_id":"b"`)) {
 		t.Fatalf("MCP 查询未匹配到同一绑定 %+v", mcp)
 	}
 	for _, suffix := range []string{"?query=", "?query=a&query=b", "?name=a", "?query=%zz"} {

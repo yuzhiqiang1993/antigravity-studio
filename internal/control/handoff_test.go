@@ -101,8 +101,8 @@ func TestHandoffCLIAndMCP(t *testing.T) {
 		if project != "" {
 			args["project"], _ = json.Marshal(project)
 		}
-		env, found := executeMCPTool(t.Context(), NewClient(opts...), "studio_session_handoff", args)
-		if !found || env.OK || strings.Contains(string(env.Data), "private") {
+		env := callMCPTool(t, NewClient(opts...), "studio_session_handoff", args)
+		if env.OK || strings.Contains(string(env.Data), "private") {
 			t.Fatalf("项目无效或副本尚不可见，不应成功 %+v", env)
 		}
 		if project != "one" && len(f.calls) != 0 {

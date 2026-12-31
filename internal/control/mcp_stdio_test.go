@@ -48,3 +48,46 @@ func listedMCPTools(t *testing.T) []listedMCPTool {
 	}
 	return reply.Result.Tools
 }
+
+type mcpCallReply struct {
+	ID     int `json:"id"`
+	Result struct {
+		IsError *bool `json:"isError"`
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	} `json:"result"`
+}
+
+func callMCPTool(t *testing.T, client *Client, name string, args map[string]json.RawMessage) Envelope {
+	t.Helper()
+	params, err := json.Marshal(struct {
+		Name      string                     `json:"name"`
+		Arguments map[string]json.RawMessage `json:"arguments"`
+	}{name, args})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := sendMCPRequest(t, client, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":`+string(params)+`}`)
+	var reply mcpCallReply
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		t.Fatal(err)
+	}
+	result := reply.Result
+	if reply.ID != 1 || len(result.Content) != 1 || result.Content[0].Type != "text" {
+		t.Fatalf("工具 %s 未返回预期的 MCP 文本响应", name)
+	}
+	var buf bytes.Buffer
+	if err := json.Compact(&buf, []byte(result.Content[0].Text)); err != nil {
+		t.Fatal(err)
+	}
+	var env Envelope
+	if err := json.Unmarshal(buf.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	if result.IsError == nil || *result.IsError == env.OK {
+		t.Fatalf("工具 %s 的 isError 与响应状态不一致", name)
+	}
+	return env
+}
