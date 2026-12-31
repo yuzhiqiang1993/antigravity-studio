@@ -133,3 +133,33 @@ func TestDesktopPreferencesFollowControlAcrossWindows(t *testing.T) {
 	defer tt.Close()
 	wait(tt, "compact", true)
 }
+
+func TestDesktopPreferencesCloseWithPendingChanges(t *testing.T) {
+	svc, bus := windowService(t)
+	dir := svc.GetAppInfo().DataDir
+	prefs := store.DefaultDesktopPreferences()
+	var page *kit.Page
+	pages := []route{{"overview", "navOverview", "layout-grid", "", func(p *kit.Page) { page = p; ui.Text("stub") }}}
+	tt := ui.NewTester(func() { mount(svc, bus, &atomic.Bool{}, pages, &prefs) }, 1360, 800)
+	tt.Advance(400 * time.Millisecond)
+	if err := store.UpdateDesktopPreferences(dir, func(saved *store.DesktopPreferences) {
+		saved.CardViewConfig.Density = "compact"
+		saved.LastWorkspaceImportSource = dir
+	}); err != nil {
+		tt.Close()
+		t.Fatal(err)
+	}
+
+	// 轻量模式关窗会直接卸载，连续编辑后没有下一帧来启动排队的保存。
+	page.SaveListMode(true, false)
+	page.SaveListMode(true, true)
+	tt.Close()
+	got, err := store.LoadDesktopPreferences(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ActivityListMode != "timeline" || got.OverviewListMode != "timeline" ||
+		got.CardViewConfig.Density != "compact" || got.LastWorkspaceImportSource != dir {
+		t.Fatalf("关窗丢失了待写更改或覆盖了其他入口的偏好 %+v", got)
+	}
+}

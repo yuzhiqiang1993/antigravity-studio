@@ -1,8 +1,10 @@
 package nativeui
 
 import (
+	"log"
 	"reflect"
 	"slices"
+	"sync"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -21,25 +23,40 @@ func (w *window) bindPreferences(prefs *store.DesktopPreferences) {
 	// 保存、外部更新、窗口恢复共用串行队列。Load 只保留最后一个待执行任务，
 	// 每次都与上次成功提交的窗口快照比较，保留中间合并的修改和撤销。
 	last := *prefs
+	var mu sync.Mutex
+	var closed, pending bool
+	syncSnapshot := func(next store.DesktopPreferences, closing bool) (store.DesktopPreferences, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if closed {
+			return last, nil
+		}
+		closed = closing
+		if reflect.DeepEqual(last, next) {
+			if closing {
+				return last, nil
+			}
+			return store.LoadDesktopPreferences(w.svc.GetAppInfo().DataDir)
+		}
+		var latest store.DesktopPreferences
+		err := store.UpdateDesktopPreferences(w.svc.GetAppInfo().DataDir, func(saved *store.DesktopPreferences) {
+			mergeWindowPreferences(saved, last, next)
+			latest = *saved
+		})
+		if err == nil {
+			last = next
+		}
+		return latest, err
+	}
 	syncPreferences := func() {
 		next := *prefs
 		var latest store.DesktopPreferences
 		w.root.Load("preferences", func() error {
-			dir := w.svc.GetAppInfo().DataDir
-			if reflect.DeepEqual(last, next) {
-				var err error
-				latest, err = store.LoadDesktopPreferences(dir)
-				return err
-			}
-			err := store.UpdateDesktopPreferences(dir, func(saved *store.DesktopPreferences) {
-				mergeWindowPreferences(saved, last, next)
-				latest = *saved
-			})
-			if err == nil {
-				last = next
-			}
+			var err error
+			latest, err = syncSnapshot(next, false)
 			return err
 		}, func(err error) {
+			pending = false
 			if err != nil {
 				w.root.Error(err)
 				return
@@ -51,7 +68,18 @@ func (w *window) bindPreferences(prefs *store.DesktopPreferences) {
 			}
 		})
 	}
-	w.root.SavePreferences = syncPreferences
+	w.root.SavePreferences = func() {
+		pending = true
+		syncPreferences()
+	}
+	// 卸载后页面队列不会再执行。只在有未完成的编辑时等待在途操作并提交最后的差量。
+	ui.OnCleanup(func() {
+		if pending {
+			if _, err := syncSnapshot(*prefs, true); err != nil {
+				log.Print("[Native] 关窗时未能保存界面偏好")
+			}
+		}
+	})
 	w.root.On("desktop_preferences_updated", syncPreferences)
 	w.root.Post(syncPreferences) // 轻量模式重建窗口时，内存快照可能已过期。
 }
