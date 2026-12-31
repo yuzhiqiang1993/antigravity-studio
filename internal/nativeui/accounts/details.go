@@ -193,7 +193,7 @@ func (d *sheet) windowRow(q model.ModelQuotaInfo) {
 	if q.Window == model.QuotaWindowWeekly {
 		label = d.T("accountsQuotaWeekly")
 	}
-	rem := remaining(&q)
+	rem := q.DisplayRemaining()
 	barColor := quotaColor(rem)
 	ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 		ui.Row().Style(line).Children(func() {
@@ -204,7 +204,7 @@ func (d *sheet) windowRow(q model.ModelQuotaInfo) {
 				return
 			}
 			ui.Text(quotaPercent(rem)).Style(s.Font("monospace"), s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(barColor))
-			if at := resetAt(&q); at > 0 {
+			if at := q.ResetUnix(); at > 0 {
 				kit.Muted(time.Unix(at, 0).Format("01/02 15:04"))
 			} else {
 				kit.Muted("—")

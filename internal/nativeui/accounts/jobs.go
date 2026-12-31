@@ -327,7 +327,7 @@ func (d *sheet) jobSelection(screen bool, selected *ui.Set[string]) {
 			selected.Clear()
 			for _, e := range shown.Peek() {
 				five := e.windows[d.tab.Peek()].five
-				if screen && (e.ClaudeStatus == "" || e.ClaudeStatus == model.ProviderStatusUntested) || !screen && (five == nil || resetAt(five) <= d.clock.Peek()) {
+				if screen && (e.ClaudeStatus == "" || e.ClaudeStatus == model.ProviderStatusUntested) || !screen && (five == nil || five.ResetUnix() <= d.clock.Peek()) {
 					selected.Add(e.ID)
 				}
 			}

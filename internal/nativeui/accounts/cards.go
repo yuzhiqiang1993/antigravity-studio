@@ -283,7 +283,7 @@ func (v *page) statusDot(e *entry, tab int) {
 			return "accountsModelUnknown"
 		}
 		for _, b := range []*model.ModelQuotaInfo{w.five, w.week} {
-			if at := resetAt(b); at > 0 && at <= v.clock.Get() {
+			if at := b.ResetUnix(); at > 0 && at <= v.clock.Get() {
 				return "accountsModelUnknown"
 			}
 		}

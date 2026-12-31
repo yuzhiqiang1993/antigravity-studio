@@ -28,7 +28,7 @@ func (v *page) windowValue(key activityKey, q *model.ModelQuotaInfo) string {
 	if q.Window == model.QuotaWindowWeekly {
 		live = sample.CurrentWeekly
 	}
-	if live == nil || live.ObservedTokens <= 0 || live.ResetAtEpochSec != nil && *live.ResetAtEpochSec != resetAt(q) {
+	if live == nil || live.ObservedTokens <= 0 || live.ResetAtEpochSec != nil && *live.ResetAtEpochSec != q.ResetUnix() {
 		return ""
 	}
 	tokens := kit.FormatCompactTokens(v.Lang, live.ObservedTokens) + " " + v.T("usageWbLedgerColTokens")
@@ -84,7 +84,7 @@ func (v *page) followQuotas() {
 						continue
 					}
 					key := gaugeKey{e.ID, tab, slot}
-					from, to := float32(remaining(prior)), float32(remaining(q))
+					from, to := float32(prior.DisplayRemaining()), float32(q.DisplayRemaining())
 					change, ongoing := v.changes[key]
 					if from == to {
 						if ongoing && now.Sub(change.start) < 400*time.Millisecond {
@@ -126,15 +126,15 @@ func (v *page) quotaMatrix(e *entry, tab int, pref preferences) {
 			title += "Short"
 		}
 		var blocker *model.ModelQuotaInfo
-		if i == 0 && w.week != nil && remaining(w.week) == 0 {
+		if i == 0 && w.week != nil && w.week.DisplayRemaining() == 0 {
 			blocker = w.week
 		}
 		label := v.T(title)
 		value, color := "--", s.Palette.TextMuted
 		if q != nil {
-			value = quotaPercent(remaining(q))
+			value = quotaPercent(q.DisplayRemaining())
 			if blocker == nil {
-				color = quotaColor(remaining(q))
+				color = quotaColor(q.DisplayRemaining())
 			}
 		}
 		reset := v.resetLabel(q, blocker)
@@ -157,7 +157,7 @@ func (v *page) quotaMatrix(e *entry, tab int, pref preferences) {
 			}
 			return reset(pref.reset == "accountsCardViewResetFull")
 		}
-		gauge := func() { v.gauge(gaugeKey{e.ID, tab, i}, float32(remaining(q)), color, pref, label) }
+		gauge := func() { v.gauge(gaugeKey{e.ID, tab, i}, float32(q.DisplayRemaining()), color, pref, label) }
 		show := pref.reset != "accountsCardViewResetHidden"
 		if pref.bars {
 			ui.Column().Style(s.Gap(2), s.Width(s.Fill), s.Padding(1, 0)).Tooltip(tip).Children(func() {
@@ -243,8 +243,8 @@ func resetMinutes(at, now int64) int64 {
 
 // 卡片和悬浮提示共享同一读数。秒钟仍精确驱动到期切换，只有显示变化时才格式化文案。
 func (v *page) resetLabel(q, blocker *model.ModelQuotaInfo) func(bool) string {
-	at, weekly := resetAt(q), resetAt(blocker)
-	full := remaining(q) == 1
+	at, weekly := q.ResetUnix(), blocker.ResetUnix()
+	full := q.DisplayRemaining() == 1
 	type countdown struct{ bucket, week int64 }
 	left := ui.NewMemo(func() countdown {
 		now := v.clock.Get()

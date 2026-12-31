@@ -326,7 +326,7 @@ func TestDisabledBucketAndResetOrdering(t *testing.T) {
 		{ID: "ok", Window: "weekly", RemainingFraction: .57, ResetTimeIso: new("2030-01-01T00:00:00Z")},
 	}}}}
 	w := familyWindows(q, gemini, model.QuotaThresholds{FiveHour: 5, Weekly: 5})
-	if w.week == nil || w.week.ID != "ok" || resetAt(w.week) != 1893456000 || len(q.Groups[0].Buckets) != 2 {
+	if w.week == nil || w.week.ID != "ok" || w.week.ResetUnix() != 1893456000 || len(q.Groups[0].Buckets) != 2 {
 		t.Fatal("显示应排除禁用桶并保留输入快照")
 	}
 	withReset := &entry{AccountInfo: model.AccountInfo{ID: "known"}, windows: [2]windows{w}}

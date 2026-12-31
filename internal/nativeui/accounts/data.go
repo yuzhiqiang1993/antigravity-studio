@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
@@ -278,28 +277,8 @@ func claudeScope(e *entry) bool {
 	return model.ResolveBaseAccountTier(e.AccountInfo, nil) != model.TierFree && !slices.ContainsFunc(e.Tags, func(t string) bool { return norm(t) == "jio" })
 }
 
-func remaining(q *model.ModelQuotaInfo) float64 {
-	if q == nil || q.IsExhausted {
-		return 0
-	}
-	return q.RemainingFraction
-}
-
-func resetAt(q *model.ModelQuotaInfo) int64 {
-	if q == nil {
-		return 0
-	}
-	if q.ResetTimeEpochSeconds != nil {
-		return *q.ResetTimeEpochSeconds
-	}
-	if t, err := time.Parse(time.RFC3339, value(q.ResetTimeIso)); err == nil {
-		return t.Unix()
-	}
-	return 0
-}
-
 func earlier(a, b *model.ModelQuotaInfo) bool {
-	x, y := resetAt(a), resetAt(b)
+	x, y := a.ResetUnix(), b.ResetUnix()
 	return x > 0 && (y <= 0 || x < y)
 }
 
@@ -330,7 +309,7 @@ func familyWindows(q *model.AccountQuotaSnapshot, family string, thresholds mode
 	w := windows{eligible: !cloned && len(buckets) > 0 && !q.IsForbidden && !q.IsError}
 	for i := range buckets {
 		b := &buckets[i]
-		left := remaining(b)
+		left := b.DisplayRemaining()
 		if b.Disabled || !(left > float64(thresholds.ForWindow(b.Window))/100 && left <= 1) {
 			w.eligible = false
 		}
@@ -339,11 +318,11 @@ func familyWindows(q *model.AccountQuotaSnapshot, family string, thresholds mode
 		}
 		if b.Window == model.QuotaWindowWeekly {
 			w.week = b
-		} else if b.Window == model.QuotaWindowFiveHour && (w.five == nil || left < remaining(w.five) || left == remaining(w.five) && earlier(b, w.five)) {
+		} else if b.Window == model.QuotaWindowFiveHour && (w.five == nil || left < w.five.DisplayRemaining() || left == w.five.DisplayRemaining() && earlier(b, w.five)) {
 			w.five = b
 		}
 	}
-	w.depleted = w.week != nil && remaining(w.week) == 0 || w.five != nil && remaining(w.five) == 0
+	w.depleted = w.week != nil && w.week.DisplayRemaining() == 0 || w.five != nil && w.five.DisplayRemaining() == 0
 	return w
 }
 
@@ -351,14 +330,14 @@ func score(q *model.ModelQuotaInfo, now, base int64) float64 {
 	if q == nil {
 		return -1
 	}
-	seconds := resetAt(q) - now
+	seconds := q.ResetUnix() - now
 	if seconds <= 0 {
 		return -1
 	}
 	if q.Percentage <= 0 {
 		return 0
 	}
-	return remaining(q) * 100 * float64(base) / float64(max(seconds, 60))
+	return q.DisplayRemaining() * 100 * float64(base) / float64(max(seconds, 60))
 }
 
 func (w windows) urgency(now int64) float64 {
@@ -393,13 +372,13 @@ func isUnavailable(e *entry, tab int) bool {
 func (f filters) rank(e *entry, now int64) rank {
 	w := e.windows[f.tab]
 	r := rank{entry: e, bad: isUnavailable(e, f.tab),
-		known: true, five: remaining(w.five), week: remaining(w.week)}
+		known: true, five: w.five.DisplayRemaining(), week: w.week.DisplayRemaining()}
 	switch f.by {
 	case priority:
 		r.known, r.urgency = w.eligible, w.urgency(now)
-		r.field = float64(resetAt(w.week))
+		r.field = float64(w.week.ResetUnix())
 		if r.field <= float64(now) {
-			r.field = float64(resetAt(w.five))
+			r.field = float64(w.five.ResetUnix())
 		}
 		if r.field <= float64(now) {
 			r.field = math.MaxFloat64
@@ -416,7 +395,7 @@ func (f filters) rank(e *entry, now int64) rank {
 		if f.by == weekReset {
 			q = w.week
 		}
-		r.field = float64(resetAt(q))
+		r.field = float64(q.ResetUnix())
 		r.known = r.field > float64(now)
 	case claudeOrder:
 		r.field = float64(slices.Index([]string{model.ProviderStatusAvailable, model.ProviderStatusRateLimited, model.ProviderStatusUntested, model.ProviderStatusRestricted}, e.ClaudeStatus))

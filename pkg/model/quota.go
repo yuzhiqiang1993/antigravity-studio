@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // QuotaWindow 配额统计时间窗口
@@ -323,6 +324,28 @@ type ModelQuotaInfo struct {
 	IsInternal            bool        `json:"isInternal,omitempty"`
 	IsDeprecated          bool        `json:"isDeprecated,omitempty"`
 	IsRecommended         *bool       `json:"isRecommended,omitempty"`
+}
+
+// DisplayRemaining 按耗尽标志展示真实余量，不能用取整后的百分比推断。
+func (q *ModelQuotaInfo) DisplayRemaining() float64 {
+	if q == nil || q.IsExhausted {
+		return 0
+	}
+	return q.RemainingFraction
+}
+
+// ResetUnix 优先使用重置时间戳，旧快照回退到 ISO 时间，未知时返回 0。
+func (q *ModelQuotaInfo) ResetUnix() int64 {
+	if q == nil {
+		return 0
+	}
+	if q.ResetTimeEpochSeconds != nil {
+		return *q.ResetTimeEpochSeconds
+	}
+	if t, err := time.Parse(time.RFC3339, StringOrEmpty(q.ResetTimeIso)); err == nil {
+		return t.Unix()
+	}
+	return 0
 }
 
 // MatchesFamilyForUsage 汇总用量和查找额度窗口时兼容带后缀的历史分组。

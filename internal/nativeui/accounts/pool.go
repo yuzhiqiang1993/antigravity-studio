@@ -283,10 +283,10 @@ func (v *page) poolMembers(members []*entry, tab int, open *ui.Signal[bool]) {
 				label := v.T([]string{"accountsPoolQuotaFiveHourLabel", "accountsPoolQuotaWeeklyLabel"}[i])
 				text, color := "--", s.Palette.TextMuted
 				if b != nil {
-					text, color = quotaPercent(remaining(b)), quotaColor(remaining(b))
+					text, color = quotaPercent(b.DisplayRemaining()), quotaColor(b.DisplayRemaining())
 				}
 				ui.Text(label).Style(s.FontSize(10), s.TextColor(s.Palette.TextMuted))
-				ui.Text(text).Style(s.Font("monospace"), s.TextColor(color), s.FontWeight(s.Semibold), s.NoShrink(true), s.When(i == 0 && w.week != nil && remaining(w.week) == 0, s.Strikethrough(true), s.TextColor(s.Palette.TextMuted)))
+				ui.Text(text).Style(s.Font("monospace"), s.TextColor(color), s.FontWeight(s.Semibold), s.NoShrink(true), s.When(i == 0 && w.week != nil && w.week.DisplayRemaining() == 0, s.Strikethrough(true), s.TextColor(s.Palette.TextMuted)))
 			}
 		})
 	}).RowHeight(32).Style(s.MaxHeight(196), s.Width(s.Fill), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.55))).Scrollbars(false)

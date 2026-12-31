@@ -378,7 +378,7 @@ func (d *sheet) claim(e *entry, t model.BankedQuotaReset) {
 windows:
 	for _, w := range e.windows {
 		for _, q := range []*model.ModelQuotaInfo{w.five, w.week} {
-			if remaining(q) > 0.20 && (len(t.BucketIDs) == 0 || slices.Contains(t.BucketIDs, q.ID)) {
+			if q.DisplayRemaining() > 0.20 && (len(t.BucketIDs) == 0 || slices.Contains(t.BucketIDs, q.ID)) {
 				detail += "\n" + d.T("accountsBankedResetSpareWarning")
 				break windows
 			}
