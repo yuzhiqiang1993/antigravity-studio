@@ -73,7 +73,7 @@ func TestExperimentsAdvertisesImpactAndConfirmation(t *testing.T) {
 			t.Errorf("missing high-impact flag for %s", id)
 		}
 	}
-	for _, tool := range dispatchMCPRequest(t.Context(), nil, jsonRPCRequest{Method: "tools/list"}).Result.Tools {
+	for _, tool := range listedMCPTools(t) {
 		if tool.Name == "studio_experiments_set" && tool.InputSchema.Properties["confirm"].Type == "boolean" {
 			return
 		}

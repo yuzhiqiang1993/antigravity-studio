@@ -350,11 +350,7 @@ func TestExtendedSyncSecurityConfirmGuardsAndMCPTools(t *testing.T) {
 	if !strings.Contains(lines[0], "https://github.com/yuzhiqiang1993/antigravity-studio") || !strings.Contains(lines[0], "https://github.com/yuzhiqiang1993/antigravity-themes") {
 		t.Fatalf("initialize instructions should include both studio and themes repo guidance: %s", lines[0])
 	}
-	var listResp struct {
-		Result struct {
-			Tools []mcpToolSpec `json:"tools"`
-		} `json:"result"`
-	}
+	var listResp mcpListReply
 	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil {
 		t.Fatalf("decode tools/list: %v", err)
 	}

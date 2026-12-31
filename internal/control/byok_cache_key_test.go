@@ -87,7 +87,7 @@ func TestBYOKPromptCacheKeyRejectsOtherProtocols(t *testing.T) {
 }
 
 func TestMCPAdvertisesPromptCacheKeyOption(t *testing.T) {
-	for _, tool := range mcpToolDefinitions() {
+	for _, tool := range listedMCPTools(t) {
 		if tool.Name == "studio_byok_upsert" {
 			if tool.InputSchema.Properties["send_prompt_cache_key"].Type != "boolean" {
 				t.Fatal("missing boolean cache key option")

@@ -108,10 +108,6 @@ func writeMCPResponse(w *bufio.Writer, resp jsonRPCResponse) error {
 	return w.Flush()
 }
 
-func dispatchMCPRequest(ctx context.Context, client *Client, req jsonRPCRequest) jsonRPCResponse {
-	return dispatchMCPRequestWithFilter(ctx, client, req, defaultMCPToolFilter())
-}
-
 func dispatchMCPRequestWithFilter(ctx context.Context, client *Client, req jsonRPCRequest, filter MCPToolFilter) jsonRPCResponse {
 	switch req.Method {
 	case "initialize":

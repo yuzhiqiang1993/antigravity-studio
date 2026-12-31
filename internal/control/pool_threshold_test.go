@@ -26,7 +26,7 @@ func TestControlPoolWindowThresholds(t *testing.T) {
 	}
 	check(h.cliResult(t, "account", "pool", "set", "--five-hour-min-percent", "10", "--weekly-min-percent", "2"), 10, 2)
 	check(h.mcpResult(t, "studio_account_pool_configure", `{"weekly_min_percent":3}`), 10, 3)
-	for _, tool := range dispatchMCPRequest(t.Context(), nil, jsonRPCRequest{Method: "tools/list"}).Result.Tools {
+	for _, tool := range listedMCPTools(t) {
 		if tool.Name == "studio_account_pool_configure" {
 			for _, field := range []string{"five_hour_min_percent", "weekly_min_percent"} {
 				if tool.InputSchema.Properties[field].Type != "integer" {

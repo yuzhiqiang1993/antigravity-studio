@@ -305,12 +305,7 @@ func TestMCPStdioInitializeListAndCall(t *testing.T) {
 		t.Fatalf("expected 3 JSON-RPC responses (notification ignored), got %d:\n%s", len(lines), out.String())
 	}
 
-	var listResp struct {
-		ID     int `json:"id"`
-		Result struct {
-			Tools []mcpToolSpec `json:"tools"`
-		} `json:"result"`
-	}
+	var listResp mcpListReply
 	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil {
 		t.Fatalf("decode tools/list: %v", err)
 	}
@@ -456,7 +451,7 @@ func TestControlThemeCLIAndMCPWorkflow(t *testing.T) {
 		"studio_theme_save":              false,
 		"studio_theme_uninstall":         false,
 	}
-	for _, def := range mcpToolDefinitions() {
+	for _, def := range listedMCPTools(t) {
 		if _, ok := expectedTools[def.Name]; ok {
 			expectedTools[def.Name] = true
 		}

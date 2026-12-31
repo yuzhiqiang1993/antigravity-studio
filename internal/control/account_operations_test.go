@@ -58,8 +58,7 @@ func (h *testControlHarness) mcpResult(t *testing.T, name, args string) Envelope
 }
 
 func TestMCPAdvertisesPoolMembership(t *testing.T) {
-	resp := dispatchMCPRequest(t.Context(), nil, jsonRPCRequest{Method: "tools/list"})
-	for _, tool := range resp.Result.Tools {
+	for _, tool := range listedMCPTools(t) {
 		if tool.Name != "studio_account_pool_configure" {
 			continue
 		}
