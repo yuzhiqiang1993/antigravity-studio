@@ -8,7 +8,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
@@ -38,10 +37,6 @@ func (c *Controller) stopSurface() {
 		c.unsubPrivacy()
 	}
 	c.saveTab()
-}
-
-func (c *Controller) trayTooltip(text string) string {
-	return (&kit.Page{Private: c.isPrivate()}).Mask(text)
 }
 
 func (c *Controller) configureFlyout(opts *mygo.FlyoutOptions, menu bool) {
