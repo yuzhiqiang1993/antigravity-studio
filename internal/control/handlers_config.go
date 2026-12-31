@@ -353,12 +353,11 @@ func (s *Server) handleOfficialModels(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCompression(w http.ResponseWriter, r *http.Request) {
 	var req compressionRequest
-	hasPatch := req.Enabled != nil || req.MaxTokenLimit != nil || req.TokenThreshold != nil
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定压缩策略目标和阈值")
 		return
 	}
-	hasPatch = req.Enabled != nil || req.MaxTokenLimit != nil || req.TokenThreshold != nil
+	hasPatch := req.Enabled != nil || req.MaxTokenLimit != nil || req.TokenThreshold != nil
 	if strings.TrimSpace(req.TargetID) == "" || req.Clear == hasPatch {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定压缩策略目标和阈值或工作上限")
 		return
