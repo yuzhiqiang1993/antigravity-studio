@@ -55,7 +55,7 @@ func (s *Server) handleAccountsList(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleAccountLoginStart(w http.ResponseWriter, r *http.Request) {
-	var req loginRequest
+	var req wire.LoginRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
 		return
@@ -95,7 +95,7 @@ func (s *Server) handleAccountLoginStatus(w http.ResponseWriter, _ *http.Request
 }
 
 func (s *Server) handleAccountLoginSubmit(w http.ResponseWriter, r *http.Request) {
-	var req codeRequest
+	var req wire.CodeRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Input) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请提供浏览器回调 URL 或授权码")
 		return
@@ -114,7 +114,7 @@ func (s *Server) handleAccountLoginCancel(w http.ResponseWriter, _ *http.Request
 }
 
 func (s *Server) handleAccountPoolSet(w http.ResponseWriter, r *http.Request) {
-	var req poolRequest
+	var req wire.PoolRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求参数格式无效: "+err.Error())
 		return
@@ -155,7 +155,7 @@ func (s *Server) handleAccountPoolSet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAccountDelete(w http.ResponseWriter, r *http.Request) {
-	var req deleteAccountRequest
+	var req wire.DeleteAccountRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Target) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定要删除的账号 ID 或邮箱")
 		return

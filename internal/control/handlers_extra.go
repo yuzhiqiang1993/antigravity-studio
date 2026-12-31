@@ -5,16 +5,10 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
-
-type accountTagRequest struct {
-	Action  string `json:"action"` // create | rename | delete
-	Tag     string `json:"tag"`
-	NewTag  string `json:"new_tag,omitempty"`
-	Confirm bool   `json:"confirm,omitempty"`
-}
 
 type accountTagsResponse struct {
 	Tags []string `json:"tags"`
@@ -77,7 +71,7 @@ func (s *Server) handleAccountTagsGet(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleAccountTagsSet(w http.ResponseWriter, r *http.Request) {
-	var req accountTagRequest
+	var req wire.AccountTagRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "标签请求参数无效")
 		return

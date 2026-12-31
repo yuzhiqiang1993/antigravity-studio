@@ -32,7 +32,7 @@ func (c *cliContext) cmdAccountProxy(args []string) int {
 	if target == "" {
 		return c.emitArgError("请指定一个账号 ID 或邮箱，不能同时指定多个账号")
 	}
-	req := accountProxyRequest{TestBeforeSave: *verify, Target: target, Protocol: *protocol, Host: *host, Port: *port, Username: *user}
+	req := wire.AccountProxyRequest{TestBeforeSave: *verify, Target: target, Protocol: *protocol, Host: *host, Port: *port, Username: *user}
 	switch action {
 	case "set", "test":
 		req.Enabled = new(true)
@@ -52,7 +52,7 @@ func (c *cliContext) cmdAccountProxy(args []string) int {
 		if fs.NFlag() != 0 {
 			return c.emitArgError("清除代理时只需指定账号")
 		}
-		return postAndEmit(c, wire.PathAccountsProxy, accountProxyRequest{Target: target, Enabled: new(false)})
+		return postAndEmit(c, wire.PathAccountsProxy, wire.AccountProxyRequest{Target: target, Enabled: new(false)})
 	default:
 		return c.emitArgError(fmt.Sprintf("未知 account proxy 子命令 %q", action))
 	}
@@ -74,7 +74,7 @@ func (c *cliContext) cmdAccountSwitch(args []string) int {
 	if target == "" {
 		return c.emitArgError("请指定一个账号 ID 或邮箱，不能同时指定多个账号")
 	}
-	return postAndEmit(c, wire.PathAccountsSwitch, accountSwitchRequest{
+	return postAndEmit(c, wire.PathAccountsSwitch, wire.AccountSwitchRequest{
 		Target: target, Confirm: *confirm, ApplyIDE: *ide, ApplyAppCLI: *app,
 		RestartIDE: *restartIDE, RestartApp: *restartApp, RestartVSCode: *restartCode,
 	})
@@ -98,7 +98,7 @@ func (c *cliContext) cmdAccountMeta(args []string) int {
 	if target == "" {
 		return c.emitArgError("请指定一个账号 ID 或邮箱，不能同时指定多个账号")
 	}
-	req := accountMetaRequest{Target: target}
+	req := wire.AccountMetaRequest{Target: target}
 	if *primary {
 		req.Primary = new(true)
 	}
@@ -153,7 +153,7 @@ func (c *cliContext) cmdAccountQuota(args []string) int {
 	if fs.NArg() != 0 {
 		return c.emitArgError("请用 --target 指定一个账号，刷新全部请用 --all")
 	}
-	req := quotaRefreshRequest{Target: strings.TrimSpace(*target), All: *all, CheckAvailability: *checkAvail, RefreshNow: *all || *target != ""}
+	req := wire.QuotaRefreshRequest{Target: strings.TrimSpace(*target), All: *all, CheckAvailability: *checkAvail, RefreshNow: *all || *target != ""}
 	if *enable && *disable {
 		return c.emitArgError("--enable 与 --disable 不能同时指定")
 	}

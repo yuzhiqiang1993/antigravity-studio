@@ -11,11 +11,6 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
-type accountCheckRequest struct {
-	Target string `json:"target"`
-	Model  string `json:"model,omitempty"`
-}
-
 // 只投影诊断所需字段，账号备注、代理、上游错误和验证链接均不出控制面。
 type accountCheckResponse struct {
 	AccountID           string               `json:"account_id"`
@@ -48,7 +43,7 @@ type accountCheckWindow struct {
 
 func (c *cliContext) cmdAccountCheck(args []string) int {
 	target, flags := splitLeadingPositional(args)
-	req := accountCheckRequest{Target: target}
+	req := wire.AccountCheckRequest{Target: target}
 	fs := newQuietFlagSet("account check")
 	fs.StringVar(&req.Model, "model", "", "具体官方模型 ID")
 	if err := fs.Parse(flags); err != nil {
@@ -64,7 +59,7 @@ func (c *cliContext) cmdAccountCheck(args []string) int {
 }
 
 func (s *Server) handleAccountCheck(w http.ResponseWriter, r *http.Request) {
-	var req accountCheckRequest
+	var req wire.AccountCheckRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Target) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定要检查的账号 ID 或邮箱，并检查参数格式")
 		return
@@ -72,7 +67,7 @@ func (s *Server) handleAccountCheck(w http.ResponseWriter, r *http.Request) {
 	s.checkAccount(w, req)
 }
 
-func (s *Server) checkAccount(w http.ResponseWriter, req accountCheckRequest) {
+func (s *Server) checkAccount(w http.ResponseWriter, req wire.AccountCheckRequest) {
 	svc := s.studioService
 	find := func(target string) *model.AccountInfo {
 		var match *model.AccountInfo

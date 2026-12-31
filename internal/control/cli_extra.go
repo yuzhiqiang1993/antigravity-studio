@@ -24,12 +24,12 @@ func (c *cliContext) cmdAccountTags(args []string) int {
 		if len(args) != 2 || strings.TrimSpace(args[1]) == "" {
 			return c.emitArgError(usage)
 		}
-		return postAndEmit(c, wire.PathAccountsTags, accountTagRequest{Action: "create", Tag: strings.TrimSpace(args[1])})
+		return postAndEmit(c, wire.PathAccountsTags, wire.AccountTagRequest{Action: "create", Tag: strings.TrimSpace(args[1])})
 	case "rename":
 		if len(args) != 3 || strings.TrimSpace(args[1]) == "" || strings.TrimSpace(args[2]) == "" {
 			return c.emitArgError(usage)
 		}
-		return postAndEmit(c, wire.PathAccountsTags, accountTagRequest{Action: "rename", Tag: strings.TrimSpace(args[1]), NewTag: strings.TrimSpace(args[2])})
+		return postAndEmit(c, wire.PathAccountsTags, wire.AccountTagRequest{Action: "rename", Tag: strings.TrimSpace(args[1]), NewTag: strings.TrimSpace(args[2])})
 	case "delete":
 		target, flags := splitLeadingPositional(args[1:])
 		fs := newQuietFlagSet("account tags delete")
@@ -41,7 +41,7 @@ func (c *cliContext) cmdAccountTags(args []string) int {
 		if target == "" {
 			return c.emitArgError(usage)
 		}
-		return postAndEmit(c, wire.PathAccountsTags, accountTagRequest{Action: "delete", Tag: target, Confirm: *confirm})
+		return postAndEmit(c, wire.PathAccountsTags, wire.AccountTagRequest{Action: "delete", Tag: target, Confirm: *confirm})
 	default:
 		return c.emitArgError(usage)
 	}

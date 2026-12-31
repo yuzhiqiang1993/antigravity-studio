@@ -6,12 +6,13 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/control/wire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
 func (s *Server) handleAccountProxySet(w http.ResponseWriter, r *http.Request) {
-	var req accountProxyRequest
+	var req wire.AccountProxyRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Target) == "" || req.Enabled == nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定账号和操作，enabled=true 设置专属代理，false 清除")
 		return
@@ -26,7 +27,7 @@ func (s *Server) handleAccountProxySet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAccountProxyTest(w http.ResponseWriter, r *http.Request) {
-	var req accountProxyRequest
+	var req wire.AccountProxyRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Target) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定要探测的账号和代理")
 		return
@@ -39,7 +40,7 @@ func (s *Server) handleAccountProxyTest(w http.ResponseWriter, r *http.Request) 
 	writeProxyProbe(w, result)
 }
 
-func proxyInput(req accountProxyRequest) service.ControlAccountProxyInput {
+func proxyInput(req wire.AccountProxyRequest) service.ControlAccountProxyInput {
 	return service.ControlAccountProxyInput{
 		TestBeforeSave: req.TestBeforeSave,
 		Target:         req.Target, Enabled: req.Enabled != nil && *req.Enabled, Protocol: req.Protocol, Host: req.Host, Port: req.Port,
@@ -48,7 +49,7 @@ func proxyInput(req accountProxyRequest) service.ControlAccountProxyInput {
 }
 
 func (s *Server) handleAccountSwitch(w http.ResponseWriter, r *http.Request) {
-	var req accountSwitchRequest
+	var req wire.AccountSwitchRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Target) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定要切换的账号")
 		return
@@ -102,7 +103,7 @@ func switchOutcome(report *model.AccountSwitchReport, err error) Envelope {
 }
 
 func (s *Server) handleAccountMeta(w http.ResponseWriter, r *http.Request) {
-	var req accountMetaRequest
+	var req wire.AccountMetaRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Target) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定要整理的账号")
 		return
@@ -120,7 +121,7 @@ func (s *Server) handleAccountMeta(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleQuotaRefresh(w http.ResponseWriter, r *http.Request) {
-	var req quotaRefreshRequest
+	var req wire.QuotaRefreshRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "额度刷新参数无效: "+err.Error())
 		return

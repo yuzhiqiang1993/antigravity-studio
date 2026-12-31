@@ -62,7 +62,7 @@ func (c *cliContext) cmdAccount(args []string) int {
 		if len(rest) == 0 {
 			return c.emitArgError("用法: studioctl account submit-code <callback_url_or_code>")
 		}
-		return postAndEmit(c, wire.PathAccountsLoginSubmit, codeRequest{Input: rest[0]})
+		return postAndEmit(c, wire.PathAccountsLoginSubmit, wire.CodeRequest{Input: rest[0]})
 	case "cancel-login":
 		return c.callAndEmit(http.MethodPost, wire.PathAccountsLoginCancel, nil)
 	case "check":
@@ -110,7 +110,7 @@ func (c *cliContext) cmdAccountLogin(args []string) int {
 		return c.emitFlagError(err)
 	}
 	openBrowser := !*noBrowser
-	return postAndEmit(c, wire.PathAccountsLogin, loginRequest{
+	return postAndEmit(c, wire.PathAccountsLogin, wire.LoginRequest{
 		Target:          strings.TrimSpace(*target),
 		OpenBrowser:     &openBrowser,
 		WaitSeconds:     *waitSec,
@@ -137,7 +137,7 @@ func (c *cliContext) cmdAccountPool(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return c.emitFlagError(err)
 	}
-	var payload poolRequest
+	var payload wire.PoolRequest
 	if *enable && *disable {
 		return c.emitArgError("--enable 与 --disable 不能同时指定")
 	}
@@ -191,7 +191,7 @@ func (c *cliContext) cmdAccountDelete(args []string) int {
 	if target == "" {
 		return c.emitArgError("用法: studioctl account delete <id_or_email> --confirm")
 	}
-	return postAndEmit(c, wire.PathAccountsDelete, deleteAccountRequest{Target: target, Confirm: *confirm})
+	return postAndEmit(c, wire.PathAccountsDelete, wire.DeleteAccountRequest{Target: target, Confirm: *confirm})
 }
 
 func (c *cliContext) cmdHost(args []string) int {

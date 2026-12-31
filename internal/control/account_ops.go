@@ -11,45 +11,9 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
-type accountAvailabilityRequest struct {
-	Target string `json:"target"`
-}
-
-type accountClaimResetRequest struct {
-	Target  string `json:"target"`
-	ResetID string `json:"reset_id"`
-	Confirm bool   `json:"confirm"`
-}
-
-type accountRevokeRequest struct {
-	Target  string `json:"target"`
-	Confirm bool   `json:"confirm"`
-}
-
-type accountWakeRequest struct {
-	Action      string   `json:"action"` // status | quick | start | stop
-	Target      string   `json:"target,omitempty"`
-	Accounts    []string `json:"accounts,omitempty"`
-	Targets     []string `json:"targets,omitempty"`
-	Prompt      string   `json:"prompt,omitempty"`
-	Concurrency int      `json:"concurrency,omitempty"`
-	GeminiModel string   `json:"gemini_model,omitempty"`
-	ClaudeModel string   `json:"claude_model,omitempty"`
-	Confirm     bool     `json:"confirm,omitempty"`
-}
-
 type accountWakeResponse struct {
 	Item     *service.ControlWakeItemSummary     `json:"item,omitempty"`
 	Progress *service.ControlWakeProgressSummary `json:"progress,omitempty"`
-}
-
-type accountClaudeScreenRequest struct {
-	Action      string   `json:"action"` // status | start | stop | apply
-	Accounts    []string `json:"accounts,omitempty"`
-	ModelIDs    []string `json:"model_ids,omitempty"`
-	Rounds      int      `json:"rounds,omitempty"`
-	Concurrency int      `json:"concurrency,omitempty"`
-	Confirm     bool     `json:"confirm,omitempty"`
 }
 
 type accountClaudeScreenResponse struct {
@@ -58,7 +22,7 @@ type accountClaudeScreenResponse struct {
 }
 
 func (s *Server) handleAccountAvailability(w http.ResponseWriter, r *http.Request) {
-	var req accountAvailabilityRequest
+	var req wire.AccountAvailabilityRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Target) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定要检测可用性的账号 ID 或邮箱 target")
 		return
@@ -72,7 +36,7 @@ func (s *Server) handleAccountAvailability(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleAccountClaimReset(w http.ResponseWriter, r *http.Request) {
-	var req accountClaimResetRequest
+	var req wire.AccountClaimResetRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Target) == "" || strings.TrimSpace(req.ResetID) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请提供账号 target 与预存重置券 reset_id")
 		return
@@ -93,7 +57,7 @@ func (s *Server) handleAccountClaimReset(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleAccountRevoke(w http.ResponseWriter, r *http.Request) {
-	var req accountRevokeRequest
+	var req wire.AccountRevokeRequest
 	if err := decodeJSONBody(w, r, &req); err != nil || strings.TrimSpace(req.Target) == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请指定要撤销授权的账号 ID 或邮箱 target")
 		return
@@ -114,7 +78,7 @@ func (s *Server) handleAccountRevoke(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAccountWake(w http.ResponseWriter, r *http.Request) {
-	var req accountWakeRequest
+	var req wire.AccountWakeRequest
 	if r.Method == http.MethodGet {
 		progress := service.GetControlWakeProgress(s.studioService)
 		writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(accountWakeResponse{Progress: &progress})})
@@ -189,7 +153,7 @@ func (s *Server) handleAccountClaudeScreen(w http.ResponseWriter, r *http.Reques
 		writeEnvelope(w, http.StatusOK, Envelope{OK: true, Data: responseData(accountClaudeScreenResponse{Status: status})})
 		return
 	}
-	var req accountClaudeScreenRequest
+	var req wire.AccountClaudeScreenRequest
 	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "Claude 筛查参数无效")
 		return
@@ -251,7 +215,7 @@ func (c *cliContext) cmdAccountAvailability(args []string) int {
 	if len(args) != 1 || isHelpToken(args[0]) {
 		return c.emitArgError("用法: studioctl account availability <id|email>")
 	}
-	return postAndEmit(c, wire.PathAccountsAvailability, accountAvailabilityRequest{Target: strings.TrimSpace(args[0])})
+	return postAndEmit(c, wire.PathAccountsAvailability, wire.AccountAvailabilityRequest{Target: strings.TrimSpace(args[0])})
 }
 
 func (c *cliContext) cmdAccountClaimReset(args []string) int {
@@ -266,7 +230,7 @@ func (c *cliContext) cmdAccountClaimReset(args []string) int {
 	if target == "" || strings.TrimSpace(*resetID) == "" {
 		return c.emitArgError("用法: studioctl account claim-reset <id|email> --reset-id ID --confirm")
 	}
-	return postAndEmit(c, wire.PathAccountsClaimReset, accountClaimResetRequest{
+	return postAndEmit(c, wire.PathAccountsClaimReset, wire.AccountClaimResetRequest{
 		Target: target, ResetID: strings.TrimSpace(*resetID), Confirm: *confirm,
 	})
 }
@@ -282,7 +246,7 @@ func (c *cliContext) cmdAccountRevoke(args []string) int {
 	if target == "" {
 		return c.emitArgError("用法: studioctl account revoke <id|email> --confirm")
 	}
-	return postAndEmit(c, wire.PathAccountsRevoke, accountRevokeRequest{Target: target, Confirm: *confirm})
+	return postAndEmit(c, wire.PathAccountsRevoke, wire.AccountRevokeRequest{Target: target, Confirm: *confirm})
 }
 
 func (c *cliContext) cmdAccountWake(args []string) int {
@@ -312,7 +276,7 @@ func (c *cliContext) cmdAccountWake(args []string) int {
 		if target == "" {
 			return c.emitArgError(usage)
 		}
-		return postAndEmit(c, wire.PathAccountsWake, accountWakeRequest{
+		return postAndEmit(c, wire.PathAccountsWake, wire.AccountWakeRequest{
 			Action: "quick", Target: target, Targets: splitComma(*targets), Prompt: *prompt, Confirm: *confirm,
 		})
 	case "start":
@@ -328,7 +292,7 @@ func (c *cliContext) cmdAccountWake(args []string) int {
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
 			return c.emitArgError(usage)
 		}
-		return postAndEmit(c, wire.PathAccountsWake, accountWakeRequest{
+		return postAndEmit(c, wire.PathAccountsWake, wire.AccountWakeRequest{
 			Action: "start", Accounts: accounts, Targets: splitComma(*targets), Prompt: *prompt,
 			Concurrency: *concurrency, GeminiModel: *geminiModel, ClaudeModel: *claudeModel, Confirm: *confirm,
 		})
@@ -337,7 +301,7 @@ func (c *cliContext) cmdAccountWake(args []string) int {
 		if len(args) > 1 {
 			target = strings.TrimSpace(args[1])
 		}
-		return postAndEmit(c, wire.PathAccountsWake, accountWakeRequest{Action: "stop", Target: target})
+		return postAndEmit(c, wire.PathAccountsWake, wire.AccountWakeRequest{Action: "stop", Target: target})
 	default:
 		return c.emitArgError(usage)
 	}
@@ -368,19 +332,19 @@ func (c *cliContext) cmdAccountClaudeScreen(args []string) int {
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
 			return c.emitArgError(usage)
 		}
-		return postAndEmit(c, wire.PathAccountsClaudeScreen, accountClaudeScreenRequest{
+		return postAndEmit(c, wire.PathAccountsClaudeScreen, wire.AccountClaudeScreenRequest{
 			Action: "start", Accounts: accounts, ModelIDs: splitComma(*models),
 			Rounds: *rounds, Concurrency: *concurrency, Confirm: *confirm,
 		})
 	case "stop":
-		return postAndEmit(c, wire.PathAccountsClaudeScreen, accountClaudeScreenRequest{Action: "stop"})
+		return postAndEmit(c, wire.PathAccountsClaudeScreen, wire.AccountClaudeScreenRequest{Action: "stop"})
 	case "apply":
 		fs := newQuietFlagSet("account claude-screen apply")
 		confirm := fs.Bool("confirm", false, "")
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
 			return c.emitArgError(usage)
 		}
-		return postAndEmit(c, wire.PathAccountsClaudeScreen, accountClaudeScreenRequest{Action: "apply", Confirm: *confirm})
+		return postAndEmit(c, wire.PathAccountsClaudeScreen, wire.AccountClaudeScreenRequest{Action: "apply", Confirm: *confirm})
 	default:
 		return c.emitArgError(usage)
 	}
