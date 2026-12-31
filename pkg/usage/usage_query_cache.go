@@ -1,17 +1,19 @@
 package usage
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 const (
@@ -56,16 +58,73 @@ type usageQueryState struct {
 	generation              uint64
 }
 
+// usageWork 只在单次查询及它派生的读取任务内使用，不把页面上下文保存进仓储。
+type usageWork struct {
+	ctx   context.Context
+	yield func(context.Context) error
+}
+
+func (w usageWork) checkpoint(index, batch int) error {
+	if index == 0 || index%batch != 0 {
+		return w.ctx.Err()
+	}
+	return w.pause()
+}
+
+func (w usageWork) pause() error {
+	if err := w.ctx.Err(); err != nil {
+		return err
+	}
+	if w.yield != nil {
+		return w.yield(w.ctx)
+	}
+	runtime.Gosched()
+	return w.ctx.Err()
+}
+
 // QueryUsageStatsWithPricing reuses bounded, short-lived summaries. Unlike the
 // existing Get methods, ordinary misses may reuse committed host data for 60s.
 // force clears all summaries before attempting a real scan; failures never cache
 // a result. The supplied pricing revision is fixed for the entire query.
 func (r *UsageRepository) QueryUsageStatsWithPricing(kind string, custom *model.CustomDateRange, filters *model.UsageFilter, pricing *store.PricingCatalog, force bool) (*model.UsageStats, error) {
+	return r.QueryUsageStatsContext(context.Background(), kind, custom, filters, pricing, force, nil)
+}
+
+// QueryUsageStatsContext 在未命中缓存时按调用方的后台预算执行，取消不发布半份扫描或汇总。
+func (r *UsageRepository) QueryUsageStatsContext(ctx context.Context, kind string, custom *model.CustomDateRange, filters *model.UsageFilter, pricing *store.PricingCatalog, force bool, yield func(context.Context) error) (*model.UsageStats, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	r.queryMu.Lock()
 	defer r.queryMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if r.query.closed {
 		return nil, errUsageRepositoryClosed
 	}
+	work := usageWork{ctx: ctx, yield: yield}
+	r.invalidateChangedSourcesLocked()
+	defer r.scheduleUsageCleanupLocked()
+	if force {
+		r.clearUsageQueriesLocked()
+	}
+	if pricing == nil {
+		r.clearUsageQueriesLocked()
+		return nil, errors.New("usage pricing snapshot is required")
+	}
+	pricing = pricing.Snapshot()
+	now := time.Now()
+	r.expireUsageIdleLocked(now)
+	r.query.used = now
+	if revision := pricing.Revision(); r.query.pricingRevision != revision {
+		r.clearUsageQueriesLocked()
+		r.query.pricingRevision = revision
+	}
+	return r.queryUsageRangeLocked(work, kind, custom, filters, pricing, force, now)
+}
+
+func (r *UsageRepository) invalidateChangedSourcesLocked() {
 	if r.activityStore != nil {
 		// 历史裁剪/清空需全量失效；常规新对话写入仅失效动态窗口，保留已完成的历史窗口汇总。
 		purgeEpoch := r.activityStore.PurgeEpoch()
@@ -83,22 +142,9 @@ func (r *UsageRepository) QueryUsageStatsWithPricing(kind string, custom *model.
 		r.clearUsageQueriesLocked()
 		r.query.identityVersion = idVer
 	}
-	defer r.scheduleUsageCleanupLocked()
-	if force {
-		r.clearUsageQueriesLocked()
-	}
-	if pricing == nil {
-		r.clearUsageQueriesLocked()
-		return nil, errors.New("usage pricing snapshot is required")
-	}
-	pricing = pricing.Snapshot()
-	now := time.Now()
-	r.expireUsageIdleLocked(now)
-	r.query.used = now
-	if revision := pricing.Revision(); r.query.pricingRevision != revision {
-		r.clearUsageQueriesLocked()
-		r.query.pricingRevision = revision
-	}
+}
+
+func (r *UsageRepository) queryUsageRangeLocked(work usageWork, kind string, custom *model.CustomDateRange, filters *model.UsageFilter, pricing *store.PricingCatalog, force bool, now time.Time) (*model.UsageStats, error) {
 	if err := r.checkUsageCacheFileLocked(); err != nil {
 		return nil, err
 	}
@@ -128,7 +174,7 @@ func (r *UsageRepository) QueryUsageStatsWithPricing(kind string, custom *model.
 		i++
 	}
 	if force || r.query.lastScan.IsZero() || now.Sub(r.query.lastScan) >= usageScanInterval {
-		if _, _, err := r.scanHostConversationsLocked(); err != nil {
+		if _, _, err := r.scanHostConversationsLocked(work); err != nil {
 			return nil, fmt.Errorf("refresh usage cache: %w", err)
 		}
 	}
@@ -141,6 +187,9 @@ func (r *UsageRepository) QueryUsageStatsWithPricing(kind string, custom *model.
 		return nil, err
 	}
 	if err := r.checkUsageCacheFileLocked(); err != nil {
+		return nil, err
+	}
+	if err := work.ctx.Err(); err != nil {
 		return nil, err
 	}
 	// An external atomic writer may replace the source during aggregation. Return

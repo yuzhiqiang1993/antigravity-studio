@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
@@ -20,7 +21,11 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
-const usageScanWorkerConcurrency = 2
+const (
+	usageScanWorkerConcurrency = 2
+	usageScanBatch             = 16
+	usageScanTimeSlice         = 16 * time.Millisecond
+)
 
 type conversationScanRoot struct {
 	dir       string
@@ -49,7 +54,7 @@ func (r *UsageRepository) ScanHostConversations() (int, int64, error) {
 		return 0, 0, errUsageRepositoryClosed
 	}
 	defer r.scheduleUsageCleanupLocked()
-	count, tokens, err := r.scanHostConversationsLocked()
+	count, tokens, err := r.scanHostConversationsLocked(usageWork{ctx: context.Background()})
 	if err == nil {
 		err = r.checkUsageCacheFileLocked()
 	}
@@ -71,7 +76,7 @@ type usageScanDiscovery struct {
 	errors          []error
 }
 
-func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64, err error) {
+func (r *UsageRepository) scanHostConversationsLocked(work usageWork) (count int, tokens int64, err error) {
 	r.query.lastScan = time.Time{}
 	var scanErrors []error
 	defer func() {
@@ -96,7 +101,10 @@ func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64
 	r.sessions.UsageScan.Lock()
 	defer r.sessions.UsageScan.Unlock()
 
-	discovery := discoverScanTargets(roots)
+	discovery, err := discoverScanTargets(work, roots)
+	if err != nil {
+		return 0, 0, err
+	}
 	scanErrors = append(scanErrors, discovery.errors...)
 
 	_, cacheStatErr := os.Stat(r.paths.DeepStatsCacheFile())
@@ -129,13 +137,16 @@ func (r *UsageRepository) scanHostConversationsLocked() (count int, tokens int64
 	}
 
 	start := time.Now()
-	next, nextMtimes, readErrors, changed := r.loadIncrementalTargets(discovery, previousEntries, rebuildCache)
+	next, nextMtimes, readErrors, changed := r.loadIncrementalTargets(work, discovery, previousEntries, rebuildCache)
+	if err := work.ctx.Err(); err != nil {
+		return 0, 0, err
+	}
 	scanErrors = append(scanErrors, readErrors...)
 	if !changed {
 		return cachedCount, 0, nil
 	}
 
-	return r.commitUsageSnapshot(next, nextMtimes, cacheMissing, len(discovery.targets), start)
+	return r.commitUsageSnapshot(work, next, nextMtimes, cacheMissing, len(discovery.targets), start)
 }
 
 func (r *UsageRepository) isScanUnchanged(d usageScanDiscovery, previousEntries []ParsedEntry, cachedCount int, rebuildCache bool) bool {
@@ -186,6 +197,7 @@ func (r *UsageRepository) isScanUnchanged(d usageScanDiscovery, previousEntries 
 }
 
 func (r *UsageRepository) loadIncrementalTargets(
+	work usageWork,
 	d usageScanDiscovery,
 	previousEntries []ParsedEntry,
 	rebuildCache bool,
@@ -211,13 +223,26 @@ func (r *UsageRepository) loadIncrementalTargets(
 		readErrors []error
 	)
 	sem := make(chan struct{}, usageScanWorkerConcurrency)
+	batchStart, n := time.Now(), 0
 	for _, target := range d.targets {
 		key := usageScanKey(target.appSource, target.convoID)
 		if mtime, exists := r.scannedMtimes[target.path]; exists && mtime == target.modTime {
 			continue
 		}
-		wg.Add(1)
+		// 仅把变更的文件计入预算。先等本批读者关库、释放宿主文件锁，再让出时间。
+		if n >= usageScanBatch || n > 0 && time.Since(batchStart) >= usageScanTimeSlice {
+			wg.Wait()
+			if err := work.pause(); err != nil {
+				return nil, nil, []error{err}, false
+			}
+			batchStart, n = time.Now(), 0
+		}
+		if work.ctx.Err() != nil {
+			break
+		}
 		sem <- struct{}{}
+		wg.Add(1)
+		n++
 		go func(target usageScanTarget, key string) {
 			defer wg.Done()
 			defer func() { <-sem }()
@@ -295,6 +320,7 @@ func (r *UsageRepository) readScanTarget(target usageScanTarget, hasPrevious boo
 }
 
 func (r *UsageRepository) commitUsageSnapshot(
+	work usageWork,
 	next map[string][]ParsedEntry,
 	nextMtimes map[string]int64,
 	cacheMissing bool,
@@ -327,7 +353,10 @@ func (r *UsageRepository) commitUsageSnapshot(
 		if err := out.WriteToken(jsontext.BeginArray); err != nil {
 			return err
 		}
-		for _, key := range keys {
+		for i, key := range keys {
+			if err := work.checkpoint(i, 64); err != nil {
+				return err
+			}
 			raw.setEntries(next[key])
 			if err := jsonv2.MarshalEncode(out, &raw); err != nil {
 				return err
@@ -336,7 +365,10 @@ func (r *UsageRepository) commitUsageSnapshot(
 		return out.WriteToken(jsontext.EndArray)
 	})
 	if err := store.WriteStreamAtomically(cachePath, true, func(w io.Writer) error {
-		return jsonv2.MarshalWrite(w, diskCache, json.DefaultOptionsV1(), jsonv2.WithMarshalers(conversations))
+		if err := jsonv2.MarshalWrite(w, diskCache, json.DefaultOptionsV1(), jsonv2.WithMarshalers(conversations)); err != nil {
+			return err
+		}
+		return work.ctx.Err()
 	}); err != nil {
 		return 0, 0, fmt.Errorf("persist usage cache: %w", err)
 	}

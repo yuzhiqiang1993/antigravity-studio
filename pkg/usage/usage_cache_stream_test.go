@@ -36,7 +36,7 @@ func TestUsageSnapshotStreamCompatibility(t *testing.T) {
 	// 模拟预热扫描期间模型目录变化。
 	r.cachedIdentityVersion++
 	mtimes := map[string]int64{"a": 42, "b": 77}
-	if _, _, err := r.commitUsageSnapshot(next, mtimes, true, 2, time.Now()); err != nil {
+	if _, _, err := r.commitUsageSnapshot(usageWork{ctx: t.Context()}, next, mtimes, true, 2, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(r.paths.DeepStatsCacheFile())

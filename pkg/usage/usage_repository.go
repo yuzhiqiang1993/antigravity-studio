@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"encoding/json/jsontext"
@@ -298,7 +299,7 @@ func (r *UsageRepository) GetUsageStatsWithPricing(timeRange string, custom *mod
 	if !valid {
 		return emptyUsageStats(r.GetExchangeRate(), pricing.Revision()), nil
 	}
-	if _, _, err := r.scanHostConversationsLocked(); err != nil {
+	if _, _, err := r.scanHostConversationsLocked(usageWork{ctx: context.Background()}); err != nil {
 		return nil, fmt.Errorf("refresh usage cache: %w", err)
 	}
 	return r.aggregateUsageStatsLocked(start, end, now.Location(), timeRange, filters, pricing)

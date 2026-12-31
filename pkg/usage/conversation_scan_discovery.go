@@ -33,7 +33,7 @@ func (r *UsageRepository) resolveScanRoots() ([]conversationScanRoot, bool, erro
 	}, false, nil
 }
 
-func discoverScanTargets(roots []conversationScanRoot) usageScanDiscovery {
+func discoverScanTargets(work usageWork, roots []conversationScanRoot) (usageScanDiscovery, error) {
 	d := usageScanDiscovery{
 		currentKeys:     make(map[string]bool),
 		currentPaths:    make(map[string]bool),
@@ -41,35 +41,46 @@ func discoverScanTargets(roots []conversationScanRoot) usageScanDiscovery {
 		completeDirs:    make(map[string]bool),
 	}
 	for _, root := range roots {
+		if err := work.ctx.Err(); err != nil {
+			return d, err
+		}
 		source := usageScanSource(root.appSource)
 		if _, exists := d.completeSources[source]; !exists {
 			d.completeSources[source] = true
 		}
-		seenDBIDs, convDirMissing := discoverConversationDBTargets(&d, root, source)
+		seenDBIDs, convDirMissing, err := discoverConversationDBTargets(work, &d, root, source)
+		if err != nil {
+			return d, err
+		}
 		if strings.EqualFold(filepath.Base(root.dir), "conversations") {
-			discoverBrainTranscriptTargets(&d, root, source, seenDBIDs, convDirMissing)
+			if err := discoverBrainTranscriptTargets(work, &d, root, source, seenDBIDs, convDirMissing); err != nil {
+				return d, err
+			}
 		} else if convDirMissing {
 			d.completeSources[source] = false
 		}
 	}
-	return d
+	return d, nil
 }
 
-func discoverConversationDBTargets(d *usageScanDiscovery, root conversationScanRoot, source string) (map[string]bool, bool) {
+func discoverConversationDBTargets(work usageWork, d *usageScanDiscovery, root conversationScanRoot, source string) (map[string]bool, bool, error) {
 	seenDBIDs := make(map[string]bool)
 	entries, err := os.ReadDir(root.dir)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return seenDBIDs, true
+			return seenDBIDs, true, nil
 		}
 		d.completeSources[source] = false
 		d.errors = append(d.errors, fmt.Errorf("discover conversations %q: %w", root.dir, err))
 		log.Printf("[UsageScanner] 根目录发现不完整，保留旧会话: %s: %v", root.dir, err)
-		return seenDBIDs, false
+		return seenDBIDs, false, nil
 	}
 
 	d.completeDirs[root.dir] = true
-	for _, entry := range entries {
+	for i, entry := range entries {
+		if err := work.checkpoint(i, 64); err != nil {
+			return nil, false, err
+		}
 		if entry.IsDir() {
 			continue
 		}
@@ -96,12 +107,12 @@ func discoverConversationDBTargets(d *usageScanDiscovery, root conversationScanR
 			modTime:   conversationChangeSignatureWithInfo(path, dbInfo),
 		})
 	}
-	return seenDBIDs, false
+	return seenDBIDs, false, nil
 }
 
 // discoverBrainTranscriptTargets 同步扫描同级 brain/<id>/.system_generated/logs/transcript.jsonl，
 // 覆盖仅生成 .pb + transcript.jsonl 的 IDE / VS Code / App 会话。
-func discoverBrainTranscriptTargets(d *usageScanDiscovery, root conversationScanRoot, source string, seenDBIDs map[string]bool, convDirMissing bool) {
+func discoverBrainTranscriptTargets(work usageWork, d *usageScanDiscovery, root conversationScanRoot, source string, seenDBIDs map[string]bool, convDirMissing bool) error {
 	parentDir := filepath.Dir(root.dir)
 	brainRoot := filepath.Join(parentDir, "brain")
 	brainEntries, brainErr := os.ReadDir(brainRoot)
@@ -110,17 +121,20 @@ func discoverBrainTranscriptTargets(d *usageScanDiscovery, root conversationScan
 			if convDirMissing {
 				d.completeSources[source] = false
 			}
-			return
+			return nil
 		}
 		d.completeSources[source] = false
 		d.errors = append(d.errors, fmt.Errorf("discover brain conversations %q: %w", brainRoot, brainErr))
 		log.Printf("[UsageScanner] brain 目录发现不完整，保留旧会话: %s: %v", brainRoot, brainErr)
-		return
+		return nil
 	}
 
 	d.completeDirs[brainRoot] = true
 	deletedIDs := loadUsageDeletedSessionIDs(parentDir)
-	for _, entry := range brainEntries {
+	for i, entry := range brainEntries {
+		if err := work.checkpoint(i, 64); err != nil {
+			return err
+		}
 		if !entry.IsDir() {
 			continue
 		}
@@ -145,6 +159,7 @@ func discoverBrainTranscriptTargets(d *usageScanDiscovery, root conversationScan
 			isTranscript: true,
 		})
 	}
+	return nil
 }
 
 // Only a readable, regular, empty database with no nonempty WAL is a safe

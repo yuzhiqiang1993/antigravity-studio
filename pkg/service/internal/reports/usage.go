@@ -82,7 +82,11 @@ func (s *Usage) query(timeRange string, customRange *model.CustomDateRange, filt
 		repo = s.NewRepository(pricing)
 		defer repo.Close()
 	}
-	stats, err := repo.QueryUsageStatsWithPricing(timeRange, customRange, filters, pricing, force)
+	ctx := context.Background()
+	if s.Tasks != nil {
+		ctx = s.Tasks.OperationContext()
+	}
+	stats, err := repo.QueryUsageStatsContext(ctx, timeRange, customRange, filters, pricing, force, s.yieldMaintenance)
 	if err != nil {
 		return nil, err
 	}
