@@ -163,19 +163,21 @@ func (v *page) saveNote(e *entry, text string, tags []string, closeDialog func()
 const noteUndoToast = "account-note-undo"
 
 func (v *page) noteUndo(id, email, old string) {
-	c, svc := ui.Current(), v.Svc
-	c.CloseToast(noteUndoToast)
-	// MyGo 默认在悬浮或聚焦时暂停倒计时，撤销窗口按旧版固定为五秒。
-	cancel := c.After(5*time.Second, func() { c.CloseToast(noteUndoToast) })
-	c.AddToast(ui.Toast{
-		ID: noteUndoToast, Title: kit.SafeMessage(v.T("accountsNoteDeletedNotice", "email", v.Mask(email))),
-		Timeout: -1, OnClose: cancel, Action: v.T("accountsNoteUndoAction"), OnAction: func() {
-			v.Do("tags:"+id, func() error { return service.UpdateConfirmedAccountNote(svc, id, email, "", old, nil) }, func() {
-				v.reload()
-				v.Toast(v.T("accountsNoteRestoredNotice", "email", v.Mask(email)))
-			})
-		},
+	svc := v.Svc
+	v.undoToast(noteUndoToast, v.T("accountsNoteDeletedNotice", "email", v.Mask(email)), func() {
+		v.Do("tags:"+id, func() error { return service.UpdateConfirmedAccountNote(svc, id, email, "", old, nil) }, func() {
+			v.reload()
+			v.Toast(v.T("accountsNoteRestoredNotice", "email", v.Mask(email)))
+		})
 	})
+}
+
+func (v *page) undoToast(id, title string, undo func()) {
+	c := ui.Current()
+	c.CloseToast(id)
+	// 悬浮与键盘聚焦不延长短时撤销窗口。
+	cancel := c.After(5*time.Second, func() { c.CloseToast(id) })
+	c.AddToast(ui.Toast{ID: id, Title: kit.SafeMessage(title), Timeout: -1, OnClose: cancel, Action: v.T("accountsNoteUndoAction"), OnAction: undo})
 }
 
 func (v *page) manageTags() {

@@ -4270,6 +4270,8 @@
     "accountsBatchTagsAddMode": "Thêm thẻ",
     "accountsBatchTagsRemoveMode": "Gỡ thẻ",
     "accountsBatchResultToast": "Đã cập nhật {success} tài khoản ({failed} bỏ qua/lỗi)",
+    "accountsBatchUndoHint": "Có thể hoàn tác trong 5 giây. Nếu định tuyến tự tắt, chỉ tài khoản được khôi phục.",
+    "accountsBatchUndoResult": "Đã khôi phục {success} tài khoản, bỏ qua {skipped}.",
     "accountsBatchDisableConfirm": "Tắt {count} tài khoản đã chọn? Tài khoản bị tắt sẽ ngừng điều phối và tự làm mới.",
     "accountsImportPasteTitle": "Dán RT",
     "accountsImportLiveCount": "Đã nhận {count} mục",

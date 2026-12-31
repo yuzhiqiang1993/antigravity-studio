@@ -4270,6 +4270,8 @@
     "accountsBatchTagsAddMode": "新增標籤",
     "accountsBatchTagsRemoveMode": "移除標籤",
     "accountsBatchResultToast": "已完成 {success} 個帳號（略過/失敗 {failed} 個）",
+    "accountsBatchUndoHint": "5 秒內可復原。若帳號池自動關閉，復原只恢復帳號，不會重新開啟調度。",
+    "accountsBatchUndoResult": "已恢復 {success} 個帳號，略過 {skipped} 個。",
     "accountsBatchDisableConfirm": "確認停用所選的 {count} 個帳號？停用後將不再參與排程與自動重新整理。",
     "accountsImportPasteTitle": "貼上 RT",
     "accountsImportLiveCount": "已識別 {count} 條",

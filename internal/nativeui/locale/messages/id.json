@@ -4270,6 +4270,8 @@
     "accountsBatchTagsAddMode": "Tambah tag",
     "accountsBatchTagsRemoveMode": "Hapus tag",
     "accountsBatchResultToast": "{success} akun diperbarui ({failed} dilewati/gagal)",
+    "accountsBatchUndoHint": "Bisa dibatalkan dalam 5 detik. Jika perutean dinonaktifkan, hanya akun yang dipulihkan.",
+    "accountsBatchUndoResult": "Akun dipulihkan: {success}. Dilewati: {skipped}.",
     "accountsBatchDisableConfirm": "Nonaktifkan {count} akun terpilih? Akun nonaktif tidak akan dijadwalkan atau diperbarui otomatis.",
     "accountsImportPasteTitle": "Tempel RT",
     "accountsImportLiveCount": "{count} terdeteksi",

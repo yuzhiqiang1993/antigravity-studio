@@ -4270,6 +4270,8 @@
     "accountsBatchTagsAddMode": "タグを追加",
     "accountsBatchTagsRemoveMode": "タグを削除",
     "accountsBatchResultToast": "{success} 件を更新しました（スキップ/失敗 {failed} 件）",
+    "accountsBatchUndoHint": "5秒以内なら取り消せます。振り分けが自動停止した場合、アカウントだけが復元されます。",
+    "accountsBatchUndoResult": "{success} 件を復元、{skipped} 件をスキップしました。",
     "accountsBatchDisableConfirm": "選択中の {count} 件を無効化しますか？無効化するとスケジューリングと自動更新から除外されます。",
     "accountsImportPasteTitle": "RT を貼り付け",
     "accountsImportLiveCount": "{count} 件検出",

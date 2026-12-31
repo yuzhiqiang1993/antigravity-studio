@@ -78,3 +78,64 @@ func TestPoolForecastFormatting(t *testing.T) {
 		t.Fatalf("formatPoolETA(108000) = %q, want ~1d 6h", got)
 	}
 }
+
+func TestBatchDisableUndoInteraction(t *testing.T) {
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", t.TempDir())
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfg, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := service.NewStudioService(cfg, db, nil, nil, nil, paths)
+	t.Cleanup(func() { service.CloseStudioService(svc) })
+	tt, v := isolatedView(t, false, "zh-CN")
+	v.Svc = svc
+	var accounts []model.AccountInfo
+	v.batch.Set(true)
+	for i, e := range v.data.Peek().accounts[:3] {
+		a := e.AccountInfo
+		a.Tokens.RefreshToken = "fixture"
+		accounts = append(accounts, a)
+		if i < 2 {
+			v.toggleBatchSelect(a.ID)
+		}
+	}
+	if err := db.SaveAccounts(accounts); err != nil {
+		t.Fatal(err)
+	}
+	click := func(key string) {
+		t.Helper()
+		tt.Advance(250 * time.Millisecond)
+		if err := tt.Click(v.T(key)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wait := func(ready func() bool) {
+		t.Helper()
+		for end := time.Now().Add(3 * time.Second); ; {
+			tt.Frame()
+			if ready() {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatalf("timed out: %v", tt.Texts())
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	click("accountsBatchDisableAction")
+	click("commonConfirm")
+	wait(func() bool { return tt.HasText(v.T("accountsNoteUndoAction")) })
+	if !db.IsAccountDisabled("0") || !db.IsAccountDisabled("1") || db.IsAccountDisabled("2") {
+		t.Fatal("disabled wrong accounts")
+	}
+	click("accountsNoteUndoAction")
+	wait(func() bool { return !db.IsAccountDisabled("0") && !db.IsAccountDisabled("1") && !v.Busy("batch-undo") })
+	if len(tt.OwnedWrites()) > 0 || len(tt.Untracked()) > 0 {
+		t.Fatal(tt.OwnedWrites(), tt.Untracked())
+	}
+}

@@ -4270,6 +4270,8 @@
     "accountsBatchTagsAddMode": "태그 추가",
     "accountsBatchTagsRemoveMode": "태그 제거",
     "accountsBatchResultToast": "{success}개 계정 완료 ({failed}개 건너뜀/실패)",
+    "accountsBatchUndoHint": "5초 내에 실행 취소할 수 있습니다. 라우팅이 자동으로 꺼진 경우 계정만 복원됩니다.",
+    "accountsBatchUndoResult": "계정 {success}개 복원, {skipped}개 건너뜀",
     "accountsBatchDisableConfirm": "선택한 {count}개 계정을 비활성화할까요? 비활성화되면 스케줄링과 자동 새로고침에서 제외됩니다.",
     "accountsImportPasteTitle": "RT 붙여넣기",
     "accountsImportLiveCount": "{count}개 감지됨",

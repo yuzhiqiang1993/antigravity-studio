@@ -4270,6 +4270,8 @@
     "accountsBatchTagsAddMode": "Adicionar tags",
     "accountsBatchTagsRemoveMode": "Remover tags",
     "accountsBatchResultToast": "{success} conta(s) atualizada(s) ({failed} ignoradas/falhas)",
+    "accountsBatchUndoHint": "Você tem 5 segundos para desfazer. Se o roteamento for desativado, só as contas serão restauradas.",
+    "accountsBatchUndoResult": "Contas restauradas: {success}. Ignoradas: {skipped}.",
     "accountsBatchDisableConfirm": "Desativar as {count} conta(s) selecionadas? Elas deixarão de participar do pool e da atualização automática.",
     "accountsImportPasteTitle": "Colar RT",
     "accountsImportLiveCount": "{count} detectado(s)",

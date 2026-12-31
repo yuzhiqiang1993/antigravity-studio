@@ -4270,6 +4270,8 @@
     "accountsBatchTagsAddMode": "Добавить теги",
     "accountsBatchTagsRemoveMode": "Удалить теги",
     "accountsBatchResultToast": "Обновлено аккаунтов: {success} (пропущено/ошибок: {failed})",
+    "accountsBatchUndoHint": "Отменить можно в течение 5 секунд. Если маршрутизация отключится, восстановятся только аккаунты.",
+    "accountsBatchUndoResult": "Восстановлено: {success}. Пропущено: {skipped}.",
     "accountsBatchDisableConfirm": "Отключить выбранные аккаунты ({count})? Они перестанут участвовать в пуле и автообновлении.",
     "accountsImportPasteTitle": "Вставить RT",
     "accountsImportLiveCount": "Найдено: {count}",

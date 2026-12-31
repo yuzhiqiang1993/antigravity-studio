@@ -10,6 +10,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
 )
 
 func (v *page) isBatchSelected(id string) bool {
@@ -168,29 +170,42 @@ func (v *page) batchSetDisabled(disabled bool) {
 	if len(items) == 0 {
 		return
 	}
+	var targets []store.AccountTarget
+	for _, e := range items {
+		if e.Disabled != disabled {
+			targets = append(targets, store.TargetForAccount(e.AccountInfo))
+		}
+	}
+	svc, selected := v.Svc, len(items)
 	run := func() {
-		svc := v.Svc
-		var okCount, skipFail int
+		var change store.AvailabilityChange
 		v.Do("batch", func() error {
-			for _, e := range items {
-				if e.Disabled == disabled {
-					skipFail++
-					continue
-				}
-				if err := svc.SetAccountDisabled(e.ID, disabled); err != nil {
-					skipFail++
-					continue
-				}
-				okCount++
-			}
-			return nil
+			var err error
+			change, err = service.SetConfirmedAccountsDisabled(svc, targets, disabled)
+			return err
 		}, func() {
 			v.reload()
-			v.Toast(v.T("accountsBatchResultToast", "success", strconv.Itoa(okCount), "failed", strconv.Itoa(skipFail)))
+			count := len(change.IDs())
+			title := v.T("accountsBatchResultToast", "success", strconv.Itoa(count), "failed", strconv.Itoa(selected-count))
+			if !disabled || count == 0 {
+				v.Toast(title)
+				return
+			}
+			v.undoToast("account-disable-undo", title, func() {
+				var restored int
+				v.Do("batch-undo", func() error {
+					var err error
+					restored, err = service.UndoAccountDisable(svc, change)
+					return err
+				}, func() {
+					v.reload()
+					v.Toast(v.T("accountsBatchUndoResult", "success", strconv.Itoa(restored), "skipped", strconv.Itoa(count-restored)))
+				})
+			})
 		})
 	}
-	if disabled {
-		v.Confirm(v.T("accountsBatchDisableAction"), v.T("accountsBatchDisableConfirm", "count", strconv.Itoa(len(items))), run)
+	if disabled && len(targets) > 0 {
+		v.Confirm(v.T("accountsBatchDisableAction"), v.T("accountsBatchDisableConfirm", "count", strconv.Itoa(len(targets)))+"\n\n"+v.T("accountsBatchUndoHint"), run)
 		return
 	}
 	run()

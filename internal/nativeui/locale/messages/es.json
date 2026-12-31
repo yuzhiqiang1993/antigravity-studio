@@ -4270,6 +4270,8 @@
     "accountsBatchTagsAddMode": "Añadir etiquetas",
     "accountsBatchTagsRemoveMode": "Quitar etiquetas",
     "accountsBatchResultToast": "{success} cuenta(s) actualizada(s) ({failed} omitidas/fallidas)",
+    "accountsBatchUndoHint": "Puedes deshacer la acción durante 5 segundos. Si se desactiva el enrutamiento, solo se restauran las cuentas.",
+    "accountsBatchUndoResult": "Cuentas restauradas: {success}. Omitidas: {skipped}.",
     "accountsBatchDisableConfirm": "¿Desactivar las {count} cuenta(s) seleccionadas? Dejarán de usarse en el pool y en la actualización automática.",
     "accountsImportPasteTitle": "Pegar RT",
     "accountsImportLiveCount": "{count} detectado(s)",

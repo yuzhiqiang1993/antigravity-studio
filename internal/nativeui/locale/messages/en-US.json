@@ -4270,6 +4270,8 @@
     "accountsBatchTagsAddMode": "Add tags",
     "accountsBatchTagsRemoveMode": "Remove tags",
     "accountsBatchResultToast": "Updated {success} account(s) ({failed} skipped/failed)",
+    "accountsBatchUndoHint": "Undo is available for 5 seconds. If routing turns off, undo restores the accounts and leaves routing off.",
+    "accountsBatchUndoResult": "Accounts restored: {success}. Skipped: {skipped}.",
     "accountsBatchDisableConfirm": "Disable {count} selected account(s)? Disabled accounts will stop scheduling and auto-refresh.",
     "accountsImportPasteTitle": "Paste RT",
     "accountsImportLiveCount": "{count} detected",
