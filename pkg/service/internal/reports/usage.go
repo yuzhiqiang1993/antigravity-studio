@@ -32,13 +32,12 @@ type Usage struct {
 // timeRange 为 "custom" 时必须提供 customRange，否则按无效区间返回零值统计。
 // filters 为 nil 表示不做来源/模型筛选；支持 sources / models 多选集合过滤（兼容单值 model）。
 func (s *Usage) GetUsageStats(timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter) (*model.UsageStats, error) {
-	return s.query(timeRange, customRange, filters, false)
+	return s.Query(context.Background(), timeRange, customRange, filters, model.UsageCached)
 }
 
 // RefreshUsageStats 绕过汇总缓存及扫描间隔，供用量页手动刷新。
 func (s *Usage) RefreshUsageStats(timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter) (*model.UsageStats, error) {
-	s.Prices.RefreshOnDemand()
-	return s.query(timeRange, customRange, filters, true)
+	return s.Query(context.Background(), timeRange, customRange, filters, model.UsageManualRefresh)
 }
 
 // GetQuotaValueEstimates 返回各套餐档位 5h/周额度的本地实测与社区匿名汇总估值报告。
@@ -70,7 +69,28 @@ func (s *Usage) NewRepository(pricing *store.PricingCatalog) *usage.UsageReposit
 	return repo
 }
 
-func (s *Usage) query(timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter, force bool) (*model.UsageStats, error) {
+// Query 将页面和服务生命周期一并传给扫描、读库与手动查价。
+func (s *Usage) Query(ctx context.Context, timeRange string, customRange *model.CustomDateRange, filters *model.UsageFilter, mode model.UsageRefresh) (*model.UsageStats, error) {
+	if s.Tasks != nil {
+		owner := s.Tasks.OperationContext()
+		if err := owner.Err(); err != nil {
+			return nil, err
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		stop := context.AfterFunc(owner, cancel)
+		defer stop()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if mode == model.UsageManualRefresh {
+		s.Prices.RefreshOnDemand(ctx)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
 	s.Prices.CommitMu.Lock()
 	pricing, err := s.Prices.ReloadLocked()
 	repo := s.State.Repository
@@ -82,14 +102,16 @@ func (s *Usage) query(timeRange string, customRange *model.CustomDateRange, filt
 		repo = s.NewRepository(pricing)
 		defer repo.Close()
 	}
-	ctx := context.Background()
-	if s.Tasks != nil {
-		ctx = s.Tasks.OperationContext()
-	}
-	stats, err := repo.QueryUsageStatsContext(ctx, timeRange, customRange, filters, pricing, force, s.yieldMaintenance)
+	stats, err := repo.QueryUsageStatsContext(ctx, timeRange, customRange, filters, pricing, mode, s.yieldMaintenance)
 	if err != nil {
 		return nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	s.Sessions().EnrichUsage(stats)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return stats, nil
 }

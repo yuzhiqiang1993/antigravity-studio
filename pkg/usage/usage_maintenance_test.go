@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
 func TestUsageCancellationDoesNotPublishPartialCheckpoints(t *testing.T) {
@@ -45,7 +47,7 @@ func TestUsageCancellationDoesNotPublishPartialCheckpoints(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	stats, err := r.QueryUsageStatsContext(ctx, "7d", nil, nil, pricing, true, func(ctx context.Context) error {
+	stats, err := r.QueryUsageStatsContext(ctx, "7d", nil, nil, pricing, model.UsageManualRefresh, func(ctx context.Context) error {
 		if !r.sessions.Files.TryLock() {
 			t.Fatal("paused with a conversation file lock")
 		}
@@ -88,7 +90,7 @@ func TestUsageHistoryCancellationAndRetry(t *testing.T) {
 	for _, stopAt := range []int{1, 6} {
 		ctx, cancel := context.WithCancel(t.Context())
 		pauses := 0
-		stats, err := r.QueryUsageStatsContext(ctx, "custom", custom, nil, pricing, false, func(ctx context.Context) error {
+		stats, err := r.QueryUsageStatsContext(ctx, "custom", custom, nil, pricing, model.UsageCached, func(ctx context.Context) error {
 			pauses++
 			if pauses == stopAt {
 				cancel()
@@ -105,7 +107,7 @@ func TestUsageHistoryCancellationAndRetry(t *testing.T) {
 	if err != nil || stats.TotalCalls != count+1 || stats.TotalTokens != count+9 {
 		t.Fatal("取消后的重查遗漏记录", err)
 	}
-	if _, err = r.QueryUsageStatsContext(t.Context(), "custom", custom, nil, pricing, false, func(context.Context) error {
+	if _, err = r.QueryUsageStatsContext(t.Context(), "custom", custom, nil, pricing, model.UsageCached, func(context.Context) error {
 		return errors.New("命中历史缓存时重复执行了汇总")
 	}); err != nil {
 		t.Fatal(err)
@@ -144,4 +146,25 @@ func TestUsageColdCacheCanStopBeforePublish(t *testing.T) {
 	if entries, err := r.loadDiskCacheEntries(usageWork{ctx: t.Context()}); err != nil || len(entries) != 130 {
 		t.Fatal("重读冷缓存失败", err)
 	}
+}
+
+func TestUsageAutomaticRefreshKeepsOtherHistory(t *testing.T) {
+	r, db, pricing, custom, at := usageQueryTestRepository(t)
+	usageQueryTestInsert(t, db, "old", at, 12)
+	check := func(filter *model.UsageFilter, mode model.UsageRefresh, want int64) {
+		t.Helper()
+		stats, err := r.QueryUsageStatsContext(t.Context(), "custom", custom, filter, pricing, mode, nil)
+		if err != nil || stats.TotalTokens != want {
+			t.Fatalf("刷新模式 %d 期望 %d，实际 %v，错误 %v", mode, want, stats, err)
+		}
+	}
+	ide := &model.UsageFilter{Sources: []string{"ide"}}
+	check(nil, model.UsageCached, 12)
+	check(ide, model.UsageCached, 12)
+	usageQueryTestInsert(t, db, "new", at, 8)
+	check(ide, model.UsageAutoRefresh, 20)
+	check(ide, model.UsageCached, 20)
+	check(nil, model.UsageCached, 12)
+	check(ide, model.UsageManualRefresh, 20)
+	check(nil, model.UsageCached, 20)
 }

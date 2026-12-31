@@ -428,6 +428,15 @@ type UsageProjectBucket struct {
 	UnpricedCalls  int64   `json:"unpriced_calls"`
 }
 
+// UsageRefresh 指定用量查询的新鲜度，不进入持久化配置或对外协议。
+type UsageRefresh uint8
+
+const (
+	UsageCached        UsageRefresh = iota // 允许复用近期快照
+	UsageAutoRefresh                       // 仅刷新选中范围的本地数据
+	UsageManualRefresh                     // 重扫、清除旧汇总并按需补齐费率
+)
+
 // UsageFilter 用量统计的筛选条件。
 //
 // Sources 为空或包含 "all" 表示全部来源；Models / Model 为空或包含 "all" 表示全部模型。

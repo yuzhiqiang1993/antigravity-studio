@@ -46,6 +46,11 @@ func (s *StudioService) GetSummary() model.SystemSummaryDTO {
 	return s.overview().GetSummary()
 }
 
+// DesktopUsageStats 接受原生用量页和托盘的可见期上下文。
+func DesktopUsageStats(s *StudioService, ctx context.Context, period string, custom *model.CustomDateRange, filters *model.UsageFilter, mode model.UsageRefresh) (*model.UsageStats, error) {
+	return s.usageReports().Query(ctx, period, custom, filters, mode)
+}
+
 // GetUsageStats 聚合指定时间跨度的用量统计实体。
 //
 // timeRange 为 "custom" 时必须提供 customRange，否则按无效区间返回零值统计。

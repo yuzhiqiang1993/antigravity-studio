@@ -89,11 +89,15 @@ func (w usageWork) pause() error {
 // force clears all summaries before attempting a real scan; failures never cache
 // a result. The supplied pricing revision is fixed for the entire query.
 func (r *UsageRepository) QueryUsageStatsWithPricing(kind string, custom *model.CustomDateRange, filters *model.UsageFilter, pricing *store.PricingCatalog, force bool) (*model.UsageStats, error) {
-	return r.QueryUsageStatsContext(context.Background(), kind, custom, filters, pricing, force, nil)
+	mode := model.UsageCached
+	if force {
+		mode = model.UsageManualRefresh
+	}
+	return r.QueryUsageStatsContext(context.Background(), kind, custom, filters, pricing, mode, nil)
 }
 
 // QueryUsageStatsContext 在未命中缓存时按调用方的后台预算执行，取消不发布半份扫描或汇总。
-func (r *UsageRepository) QueryUsageStatsContext(ctx context.Context, kind string, custom *model.CustomDateRange, filters *model.UsageFilter, pricing *store.PricingCatalog, force bool, yield func(context.Context) error) (*model.UsageStats, error) {
+func (r *UsageRepository) QueryUsageStatsContext(ctx context.Context, kind string, custom *model.CustomDateRange, filters *model.UsageFilter, pricing *store.PricingCatalog, mode model.UsageRefresh, yield func(context.Context) error) (*model.UsageStats, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -108,7 +112,7 @@ func (r *UsageRepository) QueryUsageStatsContext(ctx context.Context, kind strin
 	work := usageWork{ctx: ctx, yield: yield}
 	r.invalidateChangedSourcesLocked()
 	defer r.scheduleUsageCleanupLocked()
-	if force {
+	if mode == model.UsageManualRefresh {
 		r.clearUsageQueriesLocked()
 	}
 	if pricing == nil {
@@ -123,7 +127,7 @@ func (r *UsageRepository) QueryUsageStatsContext(ctx context.Context, kind strin
 		r.clearUsageQueriesLocked()
 		r.query.pricingRevision = revision
 	}
-	return r.queryUsageRangeLocked(work, kind, custom, filters, pricing, force, now)
+	return r.queryUsageRangeLocked(work, kind, custom, filters, pricing, mode != model.UsageCached, now)
 }
 
 func (r *UsageRepository) invalidateChangedSourcesLocked() {
@@ -162,6 +166,11 @@ func (r *UsageRepository) queryUsageRangeLocked(work usageWork, kind string, cus
 			continue
 		}
 		if entry.key == key {
+			// 自动刷新只替换当前筛选项。宿主快照变更仍由文件检查统一失效。
+			if force {
+				r.removeUsageQueryLocked(i)
+				break
+			}
 			var stats model.UsageStats
 			if err := json.Unmarshal(entry.data, &stats); err != nil {
 				r.removeUsageQueryLocked(i)

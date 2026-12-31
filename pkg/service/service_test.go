@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/host/account"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/jsonwire"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/pool"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/proxy/byok"
@@ -1465,5 +1467,37 @@ func BenchmarkActiveQuotaAccountIDs(b *testing.B) {
 		if len(ids) != 16 {
 			b.Fatalf("expected 16 accounts, got %d", len(ids))
 		}
+	}
+}
+
+func TestDesktopUsageRefreshOnlyFetchesPricesManually(t *testing.T) {
+	svc := newUsagePricingService(t, store.NewPricingCatalogFromJSON([]byte(`{"test-model":{"input":1}}`)))
+	svc.pricing.Clients = network.NewRegistry()
+	defer svc.pricing.Clients.CloseAll()
+	var calls atomic.Int32
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			cancel()
+			select {
+			case <-r.Context().Done():
+			case <-time.After(3 * time.Second):
+				t.Error("页面关闭没有中止正在进行的费率请求")
+			}
+			return
+		}
+		_, _ = w.Write([]byte(`{"vendor":{"models":{"test-model":{"cost":{"input":2,"output":1}}}}}`))
+	}))
+	defer srv.Close()
+	svc.pricing.CatalogURL = srv.URL
+	if stats, err := DesktopUsageStats(svc, ctx, "today", nil, nil, model.UsageAutoRefresh); err != nil || stats.TotalCalls != 1 || calls.Load() != 0 {
+		t.Fatal("自动刷新应只读本地数据", calls.Load(), err)
+	}
+	if stats, err := DesktopUsageStats(svc, ctx, "today", nil, nil, model.UsageManualRefresh); !errors.Is(err, context.Canceled) || stats != nil {
+		t.Fatal("离开页面后仍交付旧查询", calls.Load(), err)
+	}
+	if _, err := svc.RefreshUsageStats("today", nil, nil); err != nil || calls.Load() != 2 {
+		t.Fatal("页面取消不应阻止再次手动刷新", calls.Load(), err)
 	}
 }

@@ -94,6 +94,9 @@ func (s *Coordinator) SyncCatalog(ctx context.Context, force bool) (bool, error)
 
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 
 	if hasCustomPricingPath(s.Config) {
 		return false, nil
@@ -108,44 +111,17 @@ func (s *Coordinator) SyncCatalog(ctx context.Context, force bool) (bool, error)
 		}
 	}
 
-	fetchURL := s.catalogSourceURL()
-	reqCtx, cancel := context.WithTimeout(ctx, pricingFetchTimeout)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, fetchURL, nil)
+	raw, err := s.fetchCatalog(ctx)
+	if ctx.Err() == context.Canceled {
+		// 页面关闭不计入失败冷却，允许立即重新加载。
+		return false, ctx.Err()
+	}
 	if err != nil {
-		s.syncLastFail = time.Now()
-		return false, fmt.Errorf("build pricing catalog request: %w", err)
+		if err != network.ErrMissingOutboundClient {
+			s.syncLastFail = time.Now()
+		}
+		return false, err
 	}
-	req.Header.Set(model.HeaderAccept, model.ContentTypeJSON)
-	req.Header.Set(model.HeaderUserAgent, "Antigravity-Studio/1.0")
-
-	client := s.httpClient(pricingFetchTimeout)
-	if client == nil {
-		return false, network.ErrMissingOutboundClient
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		s.syncLastFail = time.Now()
-		return false, fmt.Errorf("fetch pricing catalog: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		s.syncLastFail = time.Now()
-		return false, fmt.Errorf("pricing catalog HTTP %d", resp.StatusCode)
-	}
-
-	raw, exceeded, err := limitio.Read(resp.Body, maxPricingCatalogBytes)
-	if err != nil {
-		s.syncLastFail = time.Now()
-		return false, fmt.Errorf("read pricing catalog response: %w", err)
-	}
-	if exceeded {
-		s.syncLastFail = time.Now()
-		return false, fmt.Errorf("pricing catalog exceeds %d bytes limit", maxPricingCatalogBytes)
-	}
-
 	count, err := store.ValidatePricingJSON(raw)
 	if err != nil {
 		s.syncLastFail = time.Now()
@@ -176,6 +152,42 @@ func (s *Coordinator) SyncCatalog(ctx context.Context, force bool) (bool, error)
 		log.Printf("[Pricing] 已同步最新费率目录（%d 条费率键）: %s", count, targetPath)
 	}
 	return !unchanged, nil
+}
+
+func (s *Coordinator) fetchCatalog(ctx context.Context) ([]byte, error) {
+	fetchURL := s.catalogSourceURL()
+	reqCtx, cancel := context.WithTimeout(ctx, pricingFetchTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, fetchURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("build pricing catalog request: %w", err)
+	}
+	req.Header.Set(model.HeaderAccept, model.ContentTypeJSON)
+	req.Header.Set(model.HeaderUserAgent, "Antigravity-Studio/1.0")
+
+	client := s.httpClient(pricingFetchTimeout)
+	if client == nil {
+		return nil, network.ErrMissingOutboundClient
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("fetch pricing catalog: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("pricing catalog HTTP %d", resp.StatusCode)
+	}
+
+	raw, exceeded, err := limitio.Read(resp.Body, maxPricingCatalogBytes)
+	if err != nil {
+		return nil, fmt.Errorf("read pricing catalog response: %w", err)
+	}
+	if exceeded {
+		return nil, fmt.Errorf("pricing catalog exceeds %d bytes limit", maxPricingCatalogBytes)
+	}
+	return raw, nil
 }
 
 // SyncExchangeRate 拉取权威 USD -> CNY 汇率并原子落盘至 exchange_rate_cache.json。
@@ -281,7 +293,7 @@ func parseUSDToCNYRate(raw []byte) (float64, bool) {
 // RefreshOnDemand 在用户手动刷新用量时按本地新鲜度触发费率补齐：
 // - 主目录文件缺失或已超 6 小时 TTL 时短超时同步等待，确保首次/过期场景刷新即刻生效；
 // - 文件未过期但已超 30 分钟时异步后台拉取，既不拖慢刷新响应又能及时追上当日新模型。
-func (s *Coordinator) RefreshOnDemand() {
+func (s *Coordinator) RefreshOnDemand(parent context.Context) {
 	if s == nil || s.Paths == nil || hasCustomPricingPath(s.Config) {
 		return
 	}
@@ -292,9 +304,9 @@ func (s *Coordinator) RefreshOnDemand() {
 	fi, statErr := os.Stat(targetPath)
 	missingOrStale := statErr != nil || fi.Size() == 0 || time.Since(fi.ModTime()) >= pricingCatalogSyncTTL
 	if missingOrStale {
-		ctx, cancel := context.WithTimeout(s.Tasks.OperationContext(), pricingManualTimeout)
+		ctx, cancel := context.WithTimeout(parent, pricingManualTimeout)
 		defer cancel()
-		if _, err := s.SyncCatalog(ctx, false); err != nil {
+		if _, err := s.SyncCatalog(ctx, false); err != nil && parent.Err() == nil {
 			log.Printf("[Pricing] 手动刷新同步费率目录失败（继续使用本地目录）: %v", err)
 		}
 		return
