@@ -350,15 +350,15 @@ func (v *screen) egressDialog() {
 			default:
 				ui.List(rows, func(a accountRegion) string { return a.id }, func(a accountRegion, _ ui.ListRow) {
 					ui.Row().Style(s.Padding(8), s.Gap(12)).Children(func() {
-						ui.Text(v.Mask(a.email)).Style(s.Grow(1), s.SingleLine(true))
+						ui.Text(v.Mask(a.email)).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 						kit.Muted(v.region(a.code, a.country))
 					})
-				}).Label(title).Style(s.Grow(1)).Scrollbars(false)
+				}).RowLabel(func(a accountRegion) string { return v.Mask(a.email) + " · " + v.region(a.code, a.country) }).Label(title).Style(s.Grow(1), s.MinHeight(0)).Scrollbars(false)
 			}
 		})
 		ui.Row().Style(kit.DialogActions).Children(func() {
 			action("refresh-cw", v.T("commonRefresh"), kit.DialogOutlineStyle, v.loadAccounts).Disabled(v.checkingAccounts)
-			action("users", v.T("navAccounts"), plain, func() { v.egressOpen.Set(false); v.Navigate("accounts") })
+			action("users", v.T("navAccounts"), plain, func() { v.egressOpen.Set(false); v.Navigate("accounts") }).Disabled(v.Navigate == nil)
 			kit.Spacer()
 			action("", v.T("commonClose"), kit.DialogOutlineStyle, func() { v.egressOpen.Set(false) })
 		})

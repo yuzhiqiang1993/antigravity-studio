@@ -26,6 +26,14 @@ func (w *window) networkEntry(r *route) {
 			if w.active.Peek() == r {
 				// 从网络路由切到了其他设置分段，再次点击时需要重新定位到网络。
 				target := *r
+				if p := w.currentPage; p != nil && p.BeforeLeave != nil {
+					p.BeforeLeave(func() {
+						if p == w.currentPage && !w.required.Peek() {
+							w.active.Set(&target)
+						}
+					})
+					return
+				}
 				w.active.Set(&target)
 				return
 			}

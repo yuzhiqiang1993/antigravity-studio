@@ -33,6 +33,9 @@ func (v *screen) testBar() {
 		icon, label := "arrow-right", v.T("settingsOutboundTest")
 		if key := v.proxyError(); key != "" {
 			text, color = v.T(key), s.Palette.Danger
+			if key == "settingsOutboundAuthUsername" {
+				text = join(text, v.T("commonNotSet"))
+			}
 		} else if f.testing.Get() {
 			icon, label = "loader-circle", v.T("settingsOutboundTesting")
 			text, color = label, s.Palette.Accent
@@ -41,15 +44,15 @@ func (v *screen) testBar() {
 		}
 		ui.Row().Style(tile, s.Padding(6, 12), s.Align(s.Center), s.Radius(6), s.When(color != s.Palette.TextMuted, tone(color))).Children(func() {
 			dot(8, color)
-			ui.Text(text).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(12), s.TextColor(color)).Tooltip(text)
-			action(icon, label, outline, v.testOutbound).Style(s.Height(24), s.Radius(12), s.Padding(0, 10), s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.85) })).Disabled(func() bool { return f.testing.Get() || v.saving() || v.proxyError() != "" })
+			ui.Text(text).Role(ui.RoleStatus).Style(s.Grow(1), s.MinWidth(0), s.MaxLines(3), s.BreakAll(true), s.LineHeight(1.4), s.FontSize(12), s.TextColor(color)).TooltipTruncated()
+			action(icon, label, outline, v.testOutbound).Style(s.Height(28), s.NoShrink(true), s.MaxWidth(s.Percent(50)), s.Radius(8), s.Padding(0, 10), s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.85) })).Disabled(func() bool { return f.testing.Get() || v.saving() || v.proxyError() != "" })
 		})
 	})
 }
 
 func (v *screen) testOutbound() {
 	f := v.proxy
-	if f.testing.Peek() || v.proxyError() != "" {
+	if f.testing.Peek() || v.saving() || v.proxyError() != "" {
 		return
 	}
 	f.clearTest()
@@ -213,6 +216,11 @@ func (v *screen) verifyHost() {
 	})
 }
 
+func (v *screen) gatewayBlocked() bool {
+	port, saved := parsePort(v.gateway.Get()), v.saved.Get()
+	return !model.ValidGoProxyPort(port) || v.saving() || saved == nil || (saved.running && saved.port == port && cmp.Or(saved.configuredPort, saved.port) == port)
+}
+
 func (v *screen) gatewayCard() {
 	invalid := func() bool { return !model.ValidGoProxyPort(parsePort(v.gateway.Get())) }
 	v.BindSpotlight(panel("network", v.T("settingsLocalProxyTitle"), 15, func() {
@@ -229,13 +237,16 @@ func (v *screen) gatewayCard() {
 		})
 	}, func() {
 		setting("network", v.T("settingsPort"), v.T("settingsPortDescription"), func() {
-			ui.TextInput(v.gateway).Password(v.Private).OnSubmit(v.restartGateway).Label(v.T("settingsPort")).Disabled(v.saving).Style(field, s.Width(112), s.Height(36), s.Radius(12), s.Font("monospace"), s.FontSize(13), s.FontWeight(s.Semibold), s.TextAlign(s.Center), s.When(invalid, s.BorderColor(s.Palette.Danger)))
+			ui.Show(func() bool { return v.gateway.Get() != strconv.Itoa(v.saved.Get().port) }, func() {
+				kit.IconButton("undo-2", v.T("commonReset"), func() { v.gateway.Set(strconv.Itoa(v.saved.Peek().port)) }).Disabled(v.saving)
+			})
+			ui.TextInput(v.gateway).Password(v.Private).OnSubmit(v.restartGateway).Label(v.T("settingsPort")).Disabled(v.saving).Style(field, s.Width(96), s.Height(34), s.Radius(8), s.Font("monospace"), s.FontSize(13), s.FontWeight(s.Semibold), s.TextAlign(s.Center), s.When(invalid, s.BorderColor(s.Palette.Danger)))
 			ui.Dynamic(func() {
 				icon, label := "", v.T("settingsPortApply")
 				if v.Busy("network.restart") {
 					icon, label = "loader-circle", v.T("settingsPortApplying")
 				}
-				action(icon, label, filled, v.restartGateway).Style(s.Height(36), s.FontSize(13), s.Padding(0, 16), s.Radius(12)).Disabled(func() bool { return invalid() || v.saving() })
+				action(icon, label, filled, v.restartGateway).Style(s.Height(34), s.FontSize(13), s.Padding(0, 16), s.Radius(8)).Disabled(v.gatewayBlocked)
 			})
 		})
 		ui.Show(invalid, func() {
@@ -246,11 +257,23 @@ func (v *screen) gatewayCard() {
 
 func (v *screen) restartGateway() {
 	port := parsePort(v.gateway.Peek())
-	if !model.ValidGoProxyPort(port) || v.saving() {
+	if v.gatewayBlocked() {
 		return
 	}
-	target := v.detail(model.LoopbackAddress(port))
+	saved := v.saved.Peek()
+	before := saved.port
+	if before == port {
+		before = cmp.Or(saved.configuredPort, before)
+	}
+	target := model.LoopbackAddress(port)
+	if before != port {
+		target = model.LoopbackAddress(before) + " → " + target
+	}
+	target = v.detail(target)
 	v.Confirm(v.T("settingsPort"), join(v.T("settingsPortDescription"), target), func() {
+		if v.gatewayBlocked() || saved.port != v.saved.Peek().port || saved.configuredPort != v.saved.Peek().configuredPort || port != parsePort(v.gateway.Peek()) {
+			return
+		}
 		svc := v.Svc
 		var actual int
 		failed := errors.New(v.T("settingsPortRestartFailed", "error", v.T("commonUnknownError")))

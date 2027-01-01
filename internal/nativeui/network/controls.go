@@ -64,13 +64,13 @@ func panel(icon, title string, size int, trailing, body func()) ui.Element {
 func loader(size int) { kit.SpinIcon("loader-circle", size) }
 
 func action(icon, label string, style s.Attr, click func()) ui.Element {
-	return ui.ButtonBase().Label(label).OnClick(click).Style(s.Height(28), s.MaxWidth(s.Fill), s.FontSize(12), s.FontWeight(s.Semibold), s.Radius(8), s.Gap(6), s.Padding(0, 12), s.Pressed(s.Scale(.98)), s.Disabled(s.Opacity(.5)), feedback, style).Children(func() {
+	return ui.ButtonBase().Label(label).OnClick(click).Style(s.Height(28), s.MaxWidth(s.Fill), s.FontSize(12), s.FontWeight(s.Semibold), s.Radius(8), s.Gap(6), s.Padding(0, 12), s.When(kit.MotionEnabled, s.Pressed(s.Scale(.98))), s.Disabled(s.Opacity(.5)), feedback, style).Children(func() {
 		if icon == "loader-circle" {
 			loader(12)
 		} else if icon != "" {
 			kit.Icon(icon, 12)
 		}
-		ui.Text(label).Style(s.SingleLine(true))
+		ui.Text(label).Style(s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 	})
 }
 

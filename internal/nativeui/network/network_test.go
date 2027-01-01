@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
+	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
 
 func TestNodeSourceIsolation(t *testing.T) {
@@ -264,5 +265,110 @@ func TestSidebarNetworkState(t *testing.T) {
 		if len(tt.Untracked())+len(tt.OwnedWrites()) != 0 {
 			t.Fatalf("untracked %v writes %v", tt.Untracked(), tt.OwnedWrites())
 		}
+	}
+}
+
+func TestManualProxyDraftStaysLocal(t *testing.T) {
+	tt, v := mountContent(t, false)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(time.Second)
+	}
+	if !v.gatewayBlocked() {
+		t.Fatal("正在运行的相同端口不应允许重复应用")
+	}
+	fallback := *v.saved.Peek()
+	fallback.configuredPort = 8320
+	v.applySettings(&fallback)
+	if v.gatewayBlocked() {
+		t.Fatal("顺延端口尚未落盘时仍应允许应用")
+	}
+	v.gateway.Set("8432")
+	click(v.T("settingsOutboundHost"))
+	tt.Type("x")
+	click("SOCKS5")
+	click(v.T("settingsOutboundFallback"))
+	draft := v.proxy.draft()
+	if !draft.FallbackToDirect || draft.Auth != nil || draft.Protocol != "socks5" || tt.HasText(v.T("commonClear")) {
+		t.Fatal("修改协议或回退不应触发保存认证确认")
+	}
+	click(v.T("settingsOutboundSystem"))
+	click(v.T("commonCancel"))
+	if !v.proxy.draft().Equal(draft) {
+		t.Fatal("取消切换丢失手动草稿")
+	}
+	next := *v.saved.Peek()
+	next.proxy.Host = "new.example.invalid"
+	next.port = 8573
+	v.applySettings(&next)
+	tt.Frame()
+	btn, ok := tt.AccessByRole(ui.RoleButton, v.T("commonSave"))
+	if !ok || !btn.Disabled || !v.proxy.draft().Equal(draft) || !tt.HasText(v.T("accountsRelayConfigStale")) || v.gateway.Peek() != "8432" {
+		t.Fatal("外部更新不能覆盖草稿或允许旧草稿保存")
+	}
+	click(v.T("commonReload"))
+	click(v.T("commonDiscardChanges"))
+	if !v.proxy.draft().Equal(next.proxy) || v.proxy.stale.Peek() {
+		t.Fatal("无法放弃草稿并加载新配置")
+	}
+	click(v.T("settingsOutboundAuthUsername"))
+	tt.Type("x")
+	if v.proxy.password.Peek() != "" {
+		t.Fatal("修改代理用户不应沿用原密码")
+	}
+	click(v.T("settingsOutboundAuthPassword"))
+	tt.Type("draft")
+	click(v.T("settingsOutboundHost"))
+	tt.Type("x")
+	if v.proxy.password.Peek() != "" {
+		t.Fatal("修改用户名后换地址仍沿用了原密码")
+	}
+}
+
+func TestProxyDraftSurvivesSettingsSearch(t *testing.T) {
+	visible := ui.NewSignal(true)
+	var p *kit.Page
+	var m *Monitor
+	tt := ui.NewTester(func() {
+		p = kit.NewPage(nil, service.NewEventBus(), "zh-CN", false, nil)
+		m = newMonitor(p)
+		section := m.SettingsView(p)
+		ui.Show(visible, func() { section(p.Child()) })
+	}, 1080, 700)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	tt.Frame()
+	v := m.section
+	cfg := model.OutboundProxyConfig{Mode: "manual", Protocol: "http", Host: "local.example", Port: 8432}
+	v.saved.Set(&settings{proxy: cfg, port: 8321})
+	v.proxy.reset(cfg)
+	v.gateway.Set("8321")
+	tt.Frame()
+	if err := tt.Click("SOCKS5"); err != nil {
+		t.Fatal(err)
+	}
+	visible.Set(false)
+	tt.Frame()
+	if m.section != nil || v.Ctx.Err() == nil {
+		t.Fatal("隐藏网络页没有释放订阅")
+	}
+	left := false
+	p.BeforeLeave(func() { left = true })
+	tt.Advance(time.Second)
+	if left || !tt.HasText(p.T("commonDiscardChanges")) {
+		t.Fatal("网络草稿未受离页保护")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	visible.Set(true)
+	tt.Frame()
+	if m.section == v || m.section.proxy.draft().Protocol != "socks5" || left {
+		t.Fatal("返回网络页后草稿丢失")
+	}
+	if len(tt.OwnedWrites())+len(tt.Untracked()) != 0 {
+		t.Fatal(tt.OwnedWrites(), tt.Untracked())
 	}
 }

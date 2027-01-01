@@ -126,7 +126,9 @@ func (w *window) workspace(size ui.Reader[ui.Size]) {
 				}
 				p.ComposerSetting = ""
 				p.Network, p.NetworkVisible = w.network, w.showingNetwork
-				p.NetworkView = func(section *kit.Page) { w.networkMonitor.View(section) }
+				if dest.id == "settings" || dest.id == "network" {
+					p.NetworkView = w.networkMonitor.SettingsView(p)
+				}
 				p.Fullscreen = full
 				if prev != nil && prev.Lang == id.lang && prev.Private != id.private {
 					// 脱敏立即生效，只让新内容和图标短暂过渡。

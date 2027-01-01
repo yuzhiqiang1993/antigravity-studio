@@ -17,10 +17,10 @@ import (
 
 // 只保留网络相关配置，不把整份应用配置留在视图中。
 type settings struct {
-	proxy            model.OutboundProxyConfig
-	inspection       model.OutboundProxyInspection
-	port             int
-	running, forward bool
+	proxy                model.OutboundProxyConfig
+	inspection           model.OutboundProxyInspection
+	port, configuredPort int
+	running, forward     bool
 }
 
 // Monitor 随窗口保存当前探测、诊断和节点任务。代理配置及草稿只归挂载中的设置页持有。
@@ -48,6 +48,7 @@ type screen struct {
 	proxy      *proxyForm
 	health     *ui.Signal[model.UpstreamHealthStatus]
 	egressOpen *ui.Signal[bool]
+	loadFailed *ui.Signal[bool]
 }
 
 func newMonitor(p *kit.Page) *Monitor {
@@ -77,7 +78,7 @@ func (v *Monitor) subscribe() {
 }
 
 func (v *Monitor) form(p *kit.Page) *screen {
-	return &screen{Page: p, Monitor: v, saved: ui.NewSignal[*settings](nil), gateway: ui.NewSignal(""), proxy: newProxyForm(), health: ui.NewSignal(model.UpstreamHealthStatus{}), egressOpen: ui.NewSignal(false)}
+	return &screen{Page: p, Monitor: v, saved: ui.NewSignal[*settings](nil), gateway: ui.NewSignal(""), proxy: newProxyForm(), health: ui.NewSignal(model.UpstreamHealthStatus{}), egressOpen: ui.NewSignal(false), loadFailed: ui.NewSignal(false)}
 }
 
 func newScreen(p *kit.Page) *screen { return newMonitor(p).form(p) }
@@ -89,13 +90,41 @@ func View(p *kit.Page) {
 	v.mount()
 }
 
-// View 复用已挂载侧栏的任务。设置页退出只释放当前表单、配置与健康事件订阅。
-func (m *Monitor) View(p *kit.Page) {
-	if m == nil || m.Ctx.Err() != nil || m.Private != p.Private || m.Lang != p.Lang {
-		View(p)
-		return
+// SettingsView 在设置页内保留未保存的表单。搜索、切换页签会释放子页订阅，离开设置后丢弃草稿。
+func (m *Monitor) SettingsView(parent *kit.Page) func(*kit.Page) {
+	var base *settings
+	var form *proxyForm
+	var port string
+	var active *screen
+	parent.BeforeLeave = func(leave func()) {
+		if active != nil {
+			base, form, port = active.saved.Peek(), active.proxy, active.gateway.Peek()
+		}
+		if base != nil && ((modes[form.mode.Peek()] == model.OutboundProxyModeManual && form.changed(base.proxy)) || port != strconv.Itoa(base.port)) {
+			parent.ConfirmDiscard(parent.T("settingsNetwork"), leave)
+			return
+		}
+		leave()
 	}
-	m.form(p).mount()
+	return func(p *kit.Page) {
+		if m == nil || m.Ctx.Err() != nil || m.Private != p.Private || m.Lang != p.Lang {
+			View(p)
+			return
+		}
+		v := m.form(p)
+		if base != nil {
+			v.saved = ui.NewSignal(base)
+			v.proxy = form
+			v.gateway = ui.NewSignal(port)
+		}
+		active = v
+		ui.OnCleanup(func() {
+			active = nil
+			base, form, port = v.saved.Peek(), v.proxy, v.gateway.Peek()
+			form.clearTest()
+		})
+		v.mount()
+	}
 }
 
 func (v *screen) mount() {
@@ -108,12 +137,12 @@ func (v *screen) mount() {
 	v.content()
 	v.On("config_updated proxy_status_changed", v.reload)
 	v.On("upstream_health_changed", v.readHealth)
-	v.reload()
-	v.readHealth()
+	v.Post(v.reload)
+	v.Post(v.readHealth)
 }
 
 func (v *screen) content() {
-	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(16), s.Padding(4, 0, 48), s.FontSize(13)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(16), s.Padding(4, 4, 48, 0), s.FontSize(13)).Children(func() {
 		ui.Dynamic(v.healthWarning)
 		grid(860, 16, func() {
 			v.diagnosisCard()
@@ -122,7 +151,14 @@ func (v *screen) content() {
 		ui.Show(func() bool { return v.saved.Get() != nil }, func() {
 			v.proxyCard()
 			v.gatewayCard()
-		}, func() { kit.Muted(v.T("commonLoading")) })
+		}, func() {
+			ui.Show(v.loadFailed, func() {
+				kit.Toolbar(func() {
+					kit.Muted(v.T("storeConfigNotLoaded"))
+					action("refresh-cw", v.T("commonRetry"), outline, v.reload)
+				})
+			}, func() { kit.Muted(v.T("commonLoading")) })
+		})
 	})
 	if v.Page == v.Monitor.Page {
 		v.nodes.dialog()
@@ -131,11 +167,12 @@ func (v *screen) content() {
 }
 
 func (v *screen) reload() {
+	v.loadFailed.Set(false)
 	svc := v.Svc
 	var next settings
 	v.Load("network.config", func() error {
 		cfg, app := svc.GetConfig(), svc.GetAppInfo()
-		next = settings{proxy: cfg.OutboundProxy, port: app.ProxyPort, running: app.IsProxyRunning, forward: cfg.IsHostLaunchProxyEnvEnabled()}
+		next = settings{proxy: cfg.OutboundProxy, port: app.ProxyPort, configuredPort: cfg.EffectiveGoProxyPort(), running: app.IsProxyRunning, forward: cfg.IsHostLaunchProxyEnvEnabled()}
 		if !model.ValidGoProxyPort(next.port) {
 			next.port = cfg.EffectiveGoProxyPort()
 		}
@@ -145,6 +182,7 @@ func (v *screen) reload() {
 		return nil
 	}, func(err error) {
 		if err != nil {
+			v.loadFailed.Set(true)
 			v.Error(err)
 			return
 		}
@@ -157,9 +195,15 @@ func (v *screen) applySettings(next *settings) {
 	proxyChanged := old == nil || !old.proxy.Equal(next.proxy)
 	portChanged := old == nil || old.port != next.port
 	if proxyChanged {
-		v.proxy.reset(next.proxy)
+		f := v.proxy
+		// 遇到其他窗口更新，保留手动输入并禁止按新版本静默覆盖。
+		if old != nil && modes[f.mode.Peek()] == model.OutboundProxyModeManual && f.changed(old.proxy) && f.changed(next.proxy) {
+			f.stale.Set(true)
+		} else {
+			f.reset(next.proxy)
+		}
 	}
-	if portChanged {
+	if portChanged && (old == nil || parsePort(v.gateway.Peek()) == old.port) {
 		v.gateway.Set(strconv.Itoa(next.port))
 	}
 	if old == nil || old.forward != next.forward {
