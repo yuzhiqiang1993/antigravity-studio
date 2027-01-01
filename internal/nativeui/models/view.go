@@ -120,16 +120,15 @@ func (v *screen) mount() {
 			return d.tabIndex(v.tab.Get())
 		})
 		ui.Column().Style(fill, s.MinHeight(0), s.Gap(12), s.Padding(0, 4, 0, 0), motion).Children(func() {
-			ui.Dynamic(func() {
-				d := v.data.Get()
-				if d == nil {
-					return
-				}
-				if provider := d.provider(v.tab.Get()); provider != nil {
-					v.providerView(d, *provider)
-				} else {
-					v.officialView(d)
-				}
+			ui.Show(func() bool { return v.tab.Get() == "" }, v.officialView, func() {
+				ui.Dynamic(func() {
+					d := v.data.Get()
+					if d != nil {
+						if provider := d.provider(v.tab.Get()); provider != nil {
+							v.providerView(d, *provider)
+						}
+					}
+				})
 			})
 		})
 	}, v.skeleton)

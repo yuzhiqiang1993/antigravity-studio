@@ -2,9 +2,11 @@ package models
 
 import (
 	"cmp"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -166,147 +168,6 @@ func (v *screen) syncCatalog(key sourceKey, force, test bool) {
 
 func (v *screen) changing() bool { return v.Busy("models.source") || v.syncing.Get() }
 
-var sourceTrigger = s.Of(button, outline, s.Padding(0, 10), s.Gap(6), s.FontWeight(s.Medium), s.NoShrink(false))
-
-func (v *screen) sourcePickers(src catalogSource) {
-	v.hostPicker(src)
-	v.accountPicker(src)
-}
-
-func (v *screen) hostPicker(src catalogSource) {
-	k := src.key
-	// 长短名都显式引用，避免文案检查把运行时拼出的完整名称当作死键。
-	hostNames := map[string]struct{ full, short string }{
-		model.HostTypeApp:       {"modelsOfficialHostApp", "modelsOfficialHostAppShort"},
-		model.HostTypeCLI:       {"modelsOfficialHostCli", "modelsOfficialHostCliShort"},
-		model.HostTypeExtension: {"modelsOfficialHostExtension", "modelsOfficialHostExtensionShort"},
-		model.HostTypeIDE:       {"modelsOfficialHostIde", "modelsOfficialHostIdeShort"},
-	}
-	name := hostNames[k.host]
-	hostName := v.T(cmp.Or(name.full, "modelsOfficialHostApp"))
-	if k.preference == model.OfficialCatalogHostAuto && len(src.hosts) > 1 && name.short != "" {
-		hostName = v.T("modelsOfficialHostAutoShort") + " · " + v.T(name.short)
-	}
-	host := v.T("modelsLabelValue", "label", v.T("modelsOfficialHostLabel"), "value", hostName)
-	tip := v.T("modelsOfficialHostTooltip")
-	trigger := ui.ButtonBase().Style(sourceTrigger, s.MaxWidth(240))
-	if len(src.hosts) <= 1 && src.hosts[k.host].Version != "" {
-		tip = v.T("modelsOfficialHostWithVersion", "hint", tip, "version", src.hosts[k.host].Version)
-	}
-	trigger.Label(v.T("modelsOfficialHostLabel")).Tooltip(tip).Children(func() {
-		color := s.Palette.TextMuted.Alpha(.5)
-		if src.hosts[k.host].IsRunning {
-			color = successDot
-		}
-		dot(color, 8)
-		ui.Text(host).Style(s.SingleLine(true)).TooltipTruncated()
-		if len(src.hosts) > 1 {
-			kit.Icon("chevron-down", 13)
-		}
-	})
-	trigger.Disabled(v.changing).PopoverMenuButton(func(m *ui.Menu) {
-		menuStyle(m)
-		svc := v.Svc
-		choose := func(h string) {
-			if h != k.preference {
-				v.Do("models.source", func() error { return svc.SetOfficialCatalogHost(h) }, v.reload)
-			}
-		}
-		m.Item(v.T("modelsOfficialHostAuto")).Checked(k.preference == "auto").OnClick(func() { choose("auto") })
-		for _, typ := range model.OfficialCatalogHostPriority() {
-			h, found := src.hosts[typ]
-			if !found {
-				continue
-			}
-			state := v.T("modelsOfficialHostStopped")
-			if h.IsRunning {
-				state = v.T("modelsOfficialHostRunning")
-			}
-			label := v.T(hostNames[typ].full)
-			if h.Version != "" {
-				state = h.Version + " · " + state
-			}
-			m.Item(label).Subtitle(state).Checked(typ == k.preference).OnClick(func() { choose(typ) })
-		}
-	}, menuOptions(240, true))
-}
-
-func (v *screen) accountPicker(src catalogSource) {
-	k := src.key
-	account, tier, badge := v.T("modelsOfficialAccountFollowHost"), "", ""
-	if k.explicit != "" {
-		account = v.T("modelsOfficialAccountMissing")
-	}
-	for _, a := range src.accounts {
-		if a.id == k.account {
-			account, tier, badge = v.Mask(a.email), a.tier, a.badge
-			break
-		}
-	}
-	follow := k.explicit == "" && k.account != ""
-	trigger := ui.ButtonBase().Style(sourceTrigger, s.Width(func() s.Length {
-		limit := float32(310)
-		if follow {
-			limit = 360
-		}
-		return s.Px(min(limit, max(170, ui.Current().Size().Get().Width*.34)))
-	}), s.MaxWidth(s.Fill))
-	width := trigger.Size()
-	trigger.Children(func() {
-		if follow {
-			ui.Text(v.T("modelsOfficialAccountFollowHost")).Style(activeBadge, s.FontSize(10.5), s.Padding(1, 5), s.Radius(5), s.MaxWidth(98), s.SingleLine(true)).TooltipTruncated()
-		}
-		ui.Text(account).Style(fill, s.FontSize(13), s.SingleLine(true)).TooltipTruncated()
-		if badge != "" {
-			ui.Text(v.T(badge)).Style(chip, tone(s.Palette.Warning), s.MaxWidth(95), s.SingleLine(true)).TooltipTruncated()
-		}
-		if tier != "" {
-			kit.DrawTierBadge(v.Page, tier, true)
-		}
-		kit.Icon("chevron-down", 13)
-	}).PopoverMenuButton(func(m *ui.Menu) {
-		menuStyle(m)
-		svc := v.Svc
-		choose := func(id string) {
-			if id != k.explicit {
-				v.Do("models.source", func() error { return svc.SetOfficialCatalogAccount(id) }, v.reload)
-			}
-		}
-		m.Style(s.MinWidth(max(288, int(width.Get().Width))))
-		followItem := m.Item(v.T("modelsOfficialAccountFollowHost")).Checked(k.explicit == "").OnClick(func() { choose("") })
-		if src.followEmail != "" {
-			followItem.Subtitle(v.Mask(src.followEmail))
-		}
-		m.Separator()
-		unavailable := 0
-		for _, a := range src.accounts {
-			if a.badge != "" {
-				unavailable++
-			}
-		}
-		for _, a := range src.accounts {
-			if unavailable > 0 && a.badge != "" {
-				m.Separator()
-				m.Item(v.T("modelsOfficialAccountUnavailableSection", "count", decimal(int64(unavailable)))).Disabled(true)
-				unavailable = 0
-			}
-			label := v.Mask(a.email)
-			if a.badge != "" {
-				label += " · " + v.T(a.badge)
-			}
-			item := m.Item(label).Checked(a.id == k.explicit).Disabled(a.blocked).OnClick(func() { choose(a.id) })
-			if a.tier != "" {
-				item.Content(func(ui.MenuItemContent) {
-					ui.Row().Style(line, s.Width(s.Fill)).Children(func() {
-						ui.Text(label).Style(fill, s.SingleLine(true)).TooltipTruncated()
-						kit.DrawTierBadge(v.Page, a.tier, true)
-					})
-				})
-			}
-		}
-	}, menuOptions(288, true)).Label(v.T("modelsOfficialAccountLabel")).Tooltip(v.T("modelsOfficialAccountTooltip")).Disabled(v.changing)
-}
-
 func (v *screen) officialStatus(d *snapshot) {
 	src := d.source
 	ui.Dynamic(func() {
@@ -331,12 +192,12 @@ func (v *screen) officialStatus(d *snapshot) {
 		case len(d.groups) > 0:
 			msg, color = cmp.Or(v.latency.Get(), v.T("modelsOfficialSynced")), successDot
 		}
-		ui.Row().Style(line, s.MinWidth(148), s.Grow(1)).Children(func() {
+		ui.Row().Style(line, s.MinWidth(136), s.Basis(160), s.Grow(1)).Children(func() {
 			mark := dot(color, 8)
 			if loading {
 				mark.Style(kit.PulseOpacity(.45, 1100*time.Millisecond, ui.CubicBezier(.42, 0, .58, 1)))
 			}
-			text := ui.Text(msg).Style(s.FontSize(13), s.FontWeight(s.Medium), s.SingleLine(true), s.When(color == s.Palette.Danger, s.TextColor(color))).Tooltip(msg)
+			text := ui.Text(msg).Style(s.MinWidth(0), s.FontSize(13), s.FontWeight(s.Medium), s.SingleLine(true), s.When(color == s.Palette.Danger, s.TextColor(color))).Tooltip(msg)
 			if !loading && failure != "" {
 				text.Label(v.T("activityDetailErrorSection")).Focusable().Role(ui.RoleButton).OnClick(func() {
 					info := &details{title: v.T("modelsOfficialGroup"), body: msg}
@@ -355,36 +216,62 @@ func (v *screen) officialStatus(d *snapshot) {
 	})
 }
 
-func (v *screen) officialView(d *snapshot) {
-	src := d.source
+func (v *screen) officialView() {
+	// 模型、用量快照变化时，保留来源菜单的焦点、筛选词和滚动位置。
+	source := ui.NewMemoFunc(func() catalogSource { return v.data.Get().source }, func(a, b catalogSource) bool { return reflect.DeepEqual(a, b) })
 	refresh := func() {
+		src := v.data.Peek().source
 		if src.problem != "" {
 			v.reload()
 			return
 		}
 		v.syncCatalog(src.key, true, false)
 	}
-	ui.Row().Style(subbar).Children(func() {
-		v.officialStatus(d)
-		ui.Row().Style(line, s.Wrap(true), s.Gap(6), s.MaxWidth(s.Fill)).Children(func() {
-			v.sourcePickers(src)
-			ui.Dynamic(func() {
-				testIcon, refreshIcon := "activity", "refresh-cw"
-				if v.syncing.Get() {
-					if v.testing.Get() {
-						testIcon = "loader-circle"
-					} else {
-						refreshIcon = "loader-circle"
+	bar := ui.Row().Style(subbar)
+	size := v.BodySize(bar)
+	labels := v.T("modelsTestConnection") + v.T("commonRefresh") + v.T("modelsOfficialHostLabel")
+	fullWidth := 875 + 8*utf8.RuneCountInString(labels)
+	compact := func() bool { return size.Get().Width < float32(fullWidth) }
+	bar.Children(func() {
+		ui.Dynamic(func() { v.officialStatus(v.data.Get()) })
+		ui.Dynamic(func() {
+			src := source.Get()
+			ui.Row().Style(line, s.Gap(8), s.MinWidth(0), s.MaxWidth(s.Fill), s.When(compact, s.Grow(1), s.Basis(450))).Children(func() {
+				v.hostPicker(src, compact)
+				v.accountPicker(src, compact)
+				ui.Dynamic(func() {
+					testIcon, refreshIcon := "activity", "refresh-cw"
+					if v.syncing.Get() {
+						if v.testing.Get() {
+							testIcon = "loader-circle"
+						} else {
+							refreshIcon = "loader-circle"
+						}
 					}
-				}
-				action(testIcon, v.T("modelsTestConnection"), func() { v.syncCatalog(src.key, true, true) }).Style(tonal).Disabled(func() bool { return src.problem != "" || len(src.accounts) == 0 || v.changing() })
-				action(refreshIcon, v.T("commonRefresh"), refresh).Style(tonal).Tooltip(v.T("modelsRefreshOfficial")).Disabled(v.changing)
+					test := func() { v.syncCatalog(src.key, true, true) }
+					blocked := func() bool { return src.problem != "" || len(src.accounts) == 0 || v.changing() }
+					if compact() {
+						kit.IconButton(testIcon, v.T("modelsTestConnection"), test).Style(outline, s.Size(34)).Disabled(blocked)
+						kit.IconButton(refreshIcon, v.T("modelsRefreshOfficial"), refresh).Style(tonal, s.Size(34)).Disabled(v.changing)
+						return
+					}
+					action(testIcon, v.T("modelsTestConnection"), test).Style(outline, s.Height(34)).Disabled(blocked)
+					action(refreshIcon, v.T("commonRefresh"), refresh).Style(tonal, s.Height(34)).Tooltip(v.T("modelsRefreshOfficial")).Disabled(v.changing)
+				})
 			})
+		})
+		ui.Dynamic(func() {
+			d := v.data.Get()
 			if d.developer && !v.Private {
 				v.debugMenu(d)
 			}
 		})
 	})
+	ui.Dynamic(func() { v.officialGrid(v.data.Get(), refresh) })
+}
+
+func (v *screen) officialGrid(d *snapshot, refresh func()) {
+	src := d.source
 	if len(d.groups) > 0 {
 		v.grid(d.groups, nil)
 		return
