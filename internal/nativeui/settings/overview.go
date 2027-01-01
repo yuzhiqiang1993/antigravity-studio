@@ -18,40 +18,28 @@ func (e *editor) overview() {
 
 func (e *editor) presetStrip() {
 	e.sectionHeader(e.T("settingsPresetsTitle"), e.T("settingsPresetsHint"), e.profileButton)
-	ui.Dynamic(func() {
-		c := e.preview()
-		if c == nil {
-			return
-		}
-		picked := e.previewPreset.Get()
-		// 固定 3 张快捷场景卡：常规与最小桌面宽度下保持单行 3 列，避免退化成 2+1 浪费垂直空间。
-		e.gridCols(10, 0, 580, 0, func() {
-			for _, p := range presets {
-				e.presetCard(p, p.active(c), picked == p.id)
-			}
-		})
+	// 卡片始终保留，展开或收起对照表时不移走键盘焦点。
+	e.gridCols(10, 0, 580, 0, func() {
 		for _, p := range presets {
-			if p.id == picked && !p.active(c) {
+			e.presetCard(p)
+		}
+	})
+	ui.Dynamic(func() {
+		picked := e.previewPreset.Get()
+		for _, p := range presets {
+			if p.id == picked && !p.active(e.saved.Get()) {
 				e.presetConfirmBar(p)
-				break
+				return
 			}
 		}
 	})
 }
 
-func (e *editor) presetCard(p settingPreset, active, previewing bool) {
-	tag := e.T("settingsPresetPreview")
-	if active {
-		tag = e.T("settingsPresetActive")
-	} else if previewing {
-		tag = e.T("settingsPresetPreviewing")
-	}
+func (e *editor) presetCard(p settingPreset) {
+	active := ui.NewMemo(func() bool { return p.active(e.saved.Get()) })
+	previewing := func() bool { return !active.Get() && e.previewPreset.Get() == p.id }
 	name := e.T(p.nameKey)
-	ui.ButtonBase().Label(name).Disabled(e.locked).OnClick(func() {
-		if active {
-			e.previewPreset.Set("")
-			return
-		}
+	ui.ButtonBase().Label(name).Expanded(previewing).Disabled(func() bool { return e.locked() || active.Get() }).DimDisabled(false).OnClick(func() {
 		if e.previewPreset.Peek() == p.id {
 			e.previewPreset.Set("")
 		} else {
@@ -59,40 +47,54 @@ func (e *editor) presetCard(p settingPreset, active, previewing bool) {
 		}
 	}).Style(
 		s.Width(s.Fill), s.MinWidth(0), s.Direction(s.Vertical), s.Align(s.Stretch), s.Justify(s.Start),
-		s.Padding(11, 14), s.Gap(4), s.Radius(14), s.BorderWidth(1), s.Cursor(s.CursorPointer), cardShadow,
+		s.Padding(11, 14), s.Gap(5), s.Radius(12), s.BorderWidth(1), s.Cursor(s.CursorPointer), cardShadow,
 		s.Dynamic(func() s.Attr {
 			c := kit.Colors()
-			if active {
+			if previewing() {
 				return s.Of(s.Background(c.Container), s.BorderColor(c.Primary), s.TextColor(c.OnContainer))
-			}
-			if previewing {
-				return s.Of(s.Background(cardBg()), s.BorderColor(c.Primary.Alpha(.7)), s.TextColor(s.Palette.Text))
 			}
 			return s.Of(s.Background(cardBg()), s.BorderColor(c.Border), s.TextColor(s.Palette.Text), s.Hover(s.BorderColor(c.Primary.Alpha(.55))))
 		}), tileMotion,
 	).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
-			ui.Text(name).Style(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.FontWeight(s.Semibold), s.SingleLine(true)).TooltipTruncated()
-			ui.Text(tag).Style(s.FontSize(11.5), s.FontWeight(s.Medium), s.Opacity(.82), s.NoShrink(true))
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+			ui.Text(name).Style(s.Grow(1), s.MinWidth(0), s.FontSize(13), s.FontWeight(s.Semibold), s.MaxLines(2)).TooltipTruncated()
+			ui.Dynamic(func() {
+				if active.Get() {
+					kit.StatusBadge(e.T("settingsPresetActive"), s.Palette.Success)
+				} else if previewing() {
+					ui.Text(e.T("settingsPresetPreviewing")).Style(s.FontSize(11.5), s.FontWeight(s.Semibold))
+				} else {
+					ui.Text(e.T("settingsPresetPreview")).Style(caption, s.FontSize(11.5))
+					kit.Icon("chevron-right", 12).Style(s.TextColor(variantText))
+				}
+			})
 		})
-		ui.Text(e.T(p.descKey)).Style(caption, s.Width(s.Fill), s.FontSize(12), s.MaxLines(2)).TooltipTruncated()
+		ui.Text(e.T(p.descKey)).Style(caption, s.Width(s.Fill), s.MaxLines(2), s.TextColor(func() s.Color {
+			if previewing() {
+				return kit.Colors().OnContainer
+			}
+			return variantText()
+		})).TooltipTruncated()
 	})
 }
 
 func (e *editor) presetConfirmBar(p settingPreset) {
-	ui.Row().Style(s.Width(s.Fill), s.Padding(10, 14), s.Radius(12), s.Align(s.Center), s.Justify(s.SpaceBetween),
-		s.Wrap(true), s.Gap(10), s.Dynamic(func() s.Attr {
-			c := kit.Colors()
-			return s.Of(s.Background(c.Container), s.BorderWidth(1), s.BorderColor(c.Primary.Alpha(.35)), s.TextColor(c.OnContainer))
-		})).Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(200), s.Gap(2)).Children(func() {
-			ui.Text(e.T("settingsPresetConfirmTitle", "name", e.T(p.nameKey))).Style(s.FontSize(12.5), s.FontWeight(s.Semibold))
-			ui.Text(e.T(p.diffKey)).Style(s.FontSize(12), s.Opacity(.88))
+	rows := e.presetDiff(p, e.saved.Get())
+	panel := ui.Column().Style(softCard, s.Padding(12, 16), s.Gap(8), s.BorderColor(s.Palette.Accent.Alpha(.50)))
+	panel.Children(func() {
+		ui.Text(e.T("settingsPresetConfirmTitle", "name", e.T(p.nameKey))).Style(s.TextColor(kit.TitleColor), s.FontSize(13), s.FontWeight(s.Semibold))
+		if len(rows) == 0 {
+			ui.Text(e.T(p.diffKey)).Style(caption)
+		} else {
+			profileDiffRows(rows)
+		}
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Align(s.Center), s.Wrap(true), s.Gap(8)).Children(func() {
+			kit.DialogQuietButton(e.T("commonCancel"), "", func() { e.previewPreset.Set("") })
+			kit.DialogPrimaryButton(e.T("settingsPresetApplyBtn"), "check", func() { e.applyPreset(p) }).Disabled(e.locked)
 		})
-		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
-			button("", e.T("commonCancel"), outline, func() { e.previewPreset.Set("") }).Style(s.Height(28), s.Padding(0, 10))
-			button("check", e.T("settingsPresetApplyBtn"), filled, func() { e.applyPreset(p) }).Disabled(e.locked).Style(s.Height(28), s.Padding(0, 12))
-		})
+	})
+	ui.Watch(func() float32 { return e.size.Get().Width }, func(_, _ float32) {
+		panel.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
 	})
 }
 

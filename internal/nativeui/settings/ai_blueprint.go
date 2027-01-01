@@ -19,7 +19,9 @@ func (e *editor) blueprintText(onlyModified bool) string {
 		}
 		count++
 		val := item.current
-		if e.Private {
+		if item.id == "pricingPath" && item.modified {
+			val = "•••"
+		} else if e.Private {
 			val = e.Mask(val)
 		}
 		lines = append(lines, item.key+" = "+val)
@@ -31,8 +33,8 @@ func (e *editor) blueprintText(onlyModified bool) string {
 	return strings.Join(append([]string{header}, lines...), "\n")
 }
 
-func (e *editor) copyBlueprintSummary() {
-	txt := e.blueprintText(true)
+func (e *editor) copyBlueprint(onlyModified bool) {
+	txt := e.blueprintText(onlyModified)
 	kit.WriteClipboardThen(ui.Current(), txt, func(err error) {
 		if err != nil {
 			e.Toast(e.T("commonCopyFailed"))
@@ -71,34 +73,26 @@ func (e *editor) aiBlueprintDialog() {
 			ui.Dynamic(func() {
 				modCnt := strconv.Itoa(e.modifiedCount())
 				tabs := kit.Segmented(mode, e.T("settingsAiBlueprintDiffTab", "count", modCnt), e.T("settingsAiBlueprintAllTab"))
-				tabs.Label(e.T("settingsAiBlueprintTitle")).Style(s.Padding(3), s.AlignSelf(s.Start))
+				tabs.Label(e.T("settingsAiBlueprintTitle")).Style(s.Padding(3), s.AlignSelf(s.Start), s.MaxWidth(s.Fill), s.Wrap(true))
 				for i := range 2 {
 					tabs.Choice(i).Style(s.Height(26), s.MinHeight(26), s.Padding(0, 12), s.FontSize(12))
 				}
-				txt := e.blueprintText(mode.Get() == 0)
-				ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.MaxHeight(340), s.Padding(14, 16), s.Radius(12), s.Background(softTint)).Children(func() {
-					ui.Text(txt).Style(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.6), s.BreakAll(true)).Selectable()
-				})
+			})
+			ui.Column().Style(s.Width(s.Fill), s.Padding(14, 16), s.Radius(12), s.Background(softTint)).Children(func() {
+				ui.Text(func() string { return e.blueprintText(mode.Get() == 0) }).Style(s.Font("monospace"), s.FontSize(12), s.LineHeight(1.6), s.BreakAll(true)).Selectable()
 			})
 		}, func() {
-			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Row().Style(s.MaxWidth(s.Fill), s.Wrap(true), s.Align(s.Center), s.Gap(8)).Children(func() {
 				kit.DialogOutlineButton(e.T("browserAiAssistBtn"), "sparkles", func() { e.CopyControlPrompt(e.controlPromptID()) })
 				kit.DialogQuietButton(e.T("settingsLocalControlManageBtn"), "terminal", func() {
 					dismiss()
 					e.navigate("guide")()
 				})
 			})
-			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Row().Style(s.MaxWidth(s.Fill), s.Wrap(true), s.Align(s.Center), s.Justify(s.End), s.MarginLeft(s.AutoMargin), s.Gap(8)).Children(func() {
 				kit.DialogOutlineButton(e.T("commonClose"), "", dismiss)
 				kit.DialogPrimaryButton(e.T("settingsAiBlueprintCopy"), "copy", func() {
-					txt := e.blueprintText(mode.Peek() == 0)
-					kit.WriteClipboardThen(ui.Current(), txt, func(err error) {
-						if err != nil {
-							e.Toast(e.T("commonCopyFailed"))
-						} else {
-							e.Toast(e.T("settingsAiBlueprintCopied"))
-						}
-					})
+					e.copyBlueprint(mode.Peek() == 0)
 				})
 			})
 		})

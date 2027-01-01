@@ -456,3 +456,40 @@ func TestOverviewAndSearchLocateSpotlight(t *testing.T) {
 		t.Fatalf("定位高亮存在响应式违规，读取 %v，写入 %v", tt.Untracked(), tt.OwnedWrites())
 	}
 }
+
+func TestPresetPreviewAndResetSafety(t *testing.T) {
+	var e *editor
+	tt := ui.NewTester(func() {
+		e = newEditor(kit.NewPage(nil, nil, "zh-CN", false, nil))
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12)).Children(e.content)
+	}, 536, 510)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	cfg := model.AppConfig{ConfigRevision: 1, ActivityRetentionDays: 30, ActivityPersistenceEnabled: true, SessionAutoRefreshSeconds: 60,
+		DesktopNotificationsEnabled: true, CustomPricingPath: new("/demo/private/pricing.json")}
+	cfg.SubagentModelPolicy.RoleRules = []model.SubagentRoleRule{{Match: "type:demo", Enabled: false}}
+	e.accept(cfg)
+	tt.Advance(time.Second)
+	click := func(key string) {
+		t.Helper()
+		if err := tt.Click(e.T(key)); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(time.Second)
+	}
+	click("settingsPresetDefaultName")
+	if !tt.HasText(e.T("settingsActivityRetentionTitle")) || len(e.presetDiff(presets[2], e.saved.Peek())) != 2 || strings.Contains(e.blueprintText(true), "private") {
+		t.Fatal("未如实对照保留期和停用规则，或摘要暴露本机路径")
+	}
+	if n, ok := tt.AccessByRole(ui.RoleButton, e.T("settingsPresetApplyBtn")); !ok || n.Offscreen || n.Bounds.H < 30 {
+		t.Fatal("小窗未露出应用按钮")
+	}
+	click("settingsPresetApplyBtn")
+	if e.pending.Peek() != nil || !tt.HasText(e.T("activityRetentionHint")) {
+		t.Fatal("缩短保留期前未二次确认")
+	}
+	click("commonCancel")
+	if e.preview().ActivityRetentionDays != 30 || e.previewPreset.Peek() != model.SettingsPresetDefault {
+		t.Fatal("取消后应保留原配置和预览")
+	}
+}

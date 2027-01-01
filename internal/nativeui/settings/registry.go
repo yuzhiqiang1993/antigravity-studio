@@ -72,6 +72,13 @@ func (e *editor) trayEntry(c *model.AppConfig) settingEntry {
 	}
 }
 
+func (e *editor) toggleLabel(on bool) string {
+	if on {
+		return e.T("settingsProfileOn")
+	}
+	return e.T("settingsProfileOff")
+}
+
 func (e *editor) workspaceEntries(c *model.AppConfig) []settingEntry {
 	sec := c.SessionAutoRefreshSeconds
 	if sec < 0 {
@@ -81,17 +88,11 @@ func (e *editor) workspaceEntries(c *model.AppConfig) []settingEntry {
 	if sec > 0 {
 		refreshVal = e.T("sessionsAutoRefreshSeconds", "seconds", strconv.Itoa(sec))
 	}
-	onOff := func(on bool) string {
-		if on {
-			return e.T("hostReadyLabel")
-		}
-		return e.T("settingsSessionAutoRefreshOff")
-	}
 	entries := []settingEntry{
 		{
 			id: "lightweight", domain: "workspace", key: "workspace.lightweight_mode", tab: generalTab,
 			title: e.T("settingsLightweightModeTitle"), desc: e.T("settingsLightweightModeDesc"),
-			defaultText: onOff(false), current: onOff(c.LightweightMode), modified: c.LightweightMode, overview: true,
+			defaultText: e.toggleLabel(false), current: e.toggleLabel(c.LightweightMode), modified: c.LightweightMode, overview: true,
 			reset: func() { e.submit(field(c, func(x *model.AppConfig) *bool { return &x.LightweightMode }, false)) },
 		},
 	}
@@ -131,7 +132,7 @@ func (e *editor) workspaceEntries(c *model.AppConfig) []settingEntry {
 		{
 			id: "motion", domain: "workspace", key: "workspace.reduce_motion", tab: generalTab,
 			title: e.T("settingsReduceMotion"), desc: e.T("settingsReduceMotionDescription"),
-			defaultText: onOff(false), current: onOff(c.ReduceMotion), modified: c.ReduceMotion,
+			defaultText: e.toggleLabel(false), current: e.toggleLabel(c.ReduceMotion), modified: c.ReduceMotion,
 			reset: func() { e.submit(field(c, func(x *model.AppConfig) *bool { return &x.ReduceMotion }, false)) },
 		},
 		{
@@ -148,7 +149,7 @@ func (e *editor) workspaceEntries(c *model.AppConfig) []settingEntry {
 		{
 			id: "notifications", domain: "workspace", key: "workspace.desktop_notifications", tab: generalTab,
 			title: e.T("settingsDesktopNotifications"), desc: e.T("settingsDesktopNotificationsDesc"),
-			defaultText: onOff(true), current: onOff(c.DesktopNotificationsEnabled), modified: !c.DesktopNotificationsEnabled,
+			defaultText: e.toggleLabel(true), current: e.toggleLabel(c.DesktopNotificationsEnabled), modified: !c.DesktopNotificationsEnabled,
 			reset: func() {
 				e.submit(field(c, func(x *model.AppConfig) *bool { return &x.DesktopNotificationsEnabled }, true))
 			},
@@ -232,10 +233,7 @@ func (e *editor) networkEntries(c *model.AppConfig) []settingEntry {
 		}
 	}
 	forward := c.IsHostLaunchProxyEnvEnabled()
-	fwdVal := e.T("hostReadyLabel")
-	if !forward {
-		fwdVal = e.T("settingsSessionAutoRefreshOff")
-	}
+	fwdVal := e.toggleLabel(forward)
 	return []settingEntry{
 		{
 			id: "networkDiag", domain: "network", key: "network.health", tab: networkTab,
@@ -248,7 +246,7 @@ func (e *editor) networkEntries(c *model.AppConfig) []settingEntry {
 			defaultText: e.T("settingsOutboundAuto"), current: modeLabel,
 			modified: mode != model.OutboundProxyModeAuto, overview: true,
 			reset: func() {
-				e.submit(field(e.preview(), func(cfg *model.AppConfig) *model.OutboundProxyConfig { return &cfg.OutboundProxy }, model.OutboundProxyConfig{
+				e.submit(field(c, func(cfg *model.AppConfig) *model.OutboundProxyConfig { return &cfg.OutboundProxy }, model.OutboundProxyConfig{
 					Mode: model.OutboundProxyModeAuto, Protocol: model.OutboundProxyProtocolHTTP, FallbackToDirect: true,
 				}))
 			},
@@ -256,7 +254,7 @@ func (e *editor) networkEntries(c *model.AppConfig) []settingEntry {
 		{
 			id: "hostForward", domain: "network", key: "network.host_launch_proxy_env", tab: networkTab,
 			title: e.T("settingsHostLaunchProxyEnvTitle"), desc: e.T("settingsHostLaunchProxyEnvDesc"),
-			defaultText: e.T("hostReadyLabel"), current: fwdVal,
+			defaultText: e.toggleLabel(true), current: fwdVal,
 			modified: !forward, overview: true,
 			reset: func() {
 				e.submit(field(e.preview(), func(cfg *model.AppConfig) **bool { return &cfg.HostLaunchProxyEnvEnabled }, new(true)))
@@ -278,10 +276,7 @@ func (e *editor) dataEntries(c *model.AppConfig) []settingEntry {
 		logVal = e.T("formatCountdownDays", "days", strconv.Itoa(days)) + " · " + dbSizeText(e.dbSize.Get())
 	}
 	logMod := !c.ActivityPersistenceEnabled || days != 7
-	nonChatVal := e.T("settingsSessionAutoRefreshOff")
-	if c.CollectNonChatLogs {
-		nonChatVal = e.T("hostReadyLabel")
-	}
+	nonChatVal := e.toggleLabel(c.CollectNonChatLogs)
 	pathVal := strings.TrimSpace(stringValue(c.CustomPricingPath))
 	pathDisplay := e.T("commonNotSet")
 	if pathVal != "" {
@@ -306,7 +301,7 @@ func (e *editor) dataEntries(c *model.AppConfig) []settingEntry {
 		{
 			id: "nonChat", domain: "data", key: "data.collect_non_chat_logs", tab: dataTab,
 			title: e.T("settingsCollectNonChatLogs"), desc: e.T("settingsCollectNonChatLogsDesc"),
-			defaultText: e.T("settingsSessionAutoRefreshOff"), current: nonChatVal, modified: c.CollectNonChatLogs, overview: true,
+			defaultText: e.toggleLabel(false), current: nonChatVal, modified: c.CollectNonChatLogs, overview: true,
 			reset: func() { e.submit(field(c, func(x *model.AppConfig) *bool { return &x.CollectNonChatLogs }, false)) },
 		},
 		{

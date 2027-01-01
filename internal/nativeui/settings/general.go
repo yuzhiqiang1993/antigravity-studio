@@ -102,7 +102,7 @@ func (e *editor) generalMoreSection() {
 	ui.Column().Style(softCard, s.Overflow(s.Clip)).Children(func() {
 		e.BindSpotlight(e.advRow("languages", e.T("settingsLanguage"), e.T("settingsLanguageDescription"), func() {
 			lang := follow(func() string { return model.ResolveStudioDefaultLanguage(e.preview().Language) })
-			picker(lang, e.T("settingsLanguage"), "", languages.ids, languageLabel, nil, 162, 420).Style(s.Height(30), s.MaxWidth(188)).Disabled(e.locked).OnChange(func() {
+			kit.DialogSelect(lang, languages.ids, languageLabel).Label(e.T("settingsLanguage")).Style(s.Height(30), s.Width(162)).Disabled(e.locked).OnChange(func() {
 				e.submit(field(e.preview(), func(c *model.AppConfig) *string { return &c.Language }, lang.Peek()))
 			})
 		}), "language", 0, false)

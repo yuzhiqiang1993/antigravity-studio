@@ -42,14 +42,14 @@ var (
 	caption    = s.Of(s.FontSize(12), s.LineHeight(1.4), s.TextColor(variantText))
 	fieldStyle = s.Of(s.Height(32), s.MaxWidth(s.Fill), s.FontSize(12), s.Padding(0, 10), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.65)), s.Background(surface), s.Focused(s.BorderColor(s.Palette.Accent)), feedback)
 	outline    = s.Of(s.Height(32), s.Gap(6), s.Radius(8), s.Padding(0, 12), s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.82)), s.Background(surface),
-		s.Dynamic(func() s.Attr { return s.Hover(s.BorderColor(s.Palette.Accent), s.TextColor(kit.TitleColor())) }), s.Pressed(s.Scale(.98)), feedback)
+		s.Dynamic(func() s.Attr { return s.Hover(s.BorderColor(s.Palette.Accent), s.TextColor(kit.TitleColor())) }), s.When(kit.MotionEnabled, s.Pressed(s.Scale(.98))), feedback)
 	softAccent = s.Of(s.Height(32), s.Gap(6), s.Radius(8), s.Padding(0, 12), s.FontSize(12), s.FontWeight(s.Semibold), s.BorderWidth(1),
 		s.Dynamic(func() s.Attr {
 			c := kit.Colors()
 			return s.Of(s.Background(c.Container), s.BorderColor(c.Primary.Alpha(.34)), s.TextColor(c.OnContainer),
 				s.Hover(s.BorderColor(c.Primary), s.Background(c.Container.Mix(c.Primary, .12)), s.TextColor(c.OnContainer)))
-		}), s.Pressed(s.Scale(.98)), feedback)
-	filled         = s.Of(s.Height(32), s.Gap(5), s.Padding(0, 14), s.Radius(8), s.FontWeight(s.Semibold), s.FontSize(12), kit.PrimaryFillStyle(), s.Pressed(s.Scale(.98)), feedback)
+		}), s.When(kit.MotionEnabled, s.Pressed(s.Scale(.98))), feedback)
+	filled         = s.Of(s.Height(32), s.Gap(5), s.Padding(0, 14), s.Radius(8), s.FontWeight(s.Semibold), s.FontSize(12), kit.PrimaryFillStyle(), s.When(kit.MotionEnabled, s.Pressed(s.Scale(.98))), feedback)
 	heroChip       = s.Of(s.FontSize(11), s.FontWeight(s.Bold), s.Font("monospace"), s.Radius(10), s.BorderWidth(1), s.BorderColor(heroWhite.Alpha(.26)), s.Padding(2, 9), s.Background(heroWhite.Alpha(.14)), s.TextColor(heroWhite))
 	heroLink       = s.Of(s.FontSize(12), s.FontWeight(s.Medium), s.Gap(4), s.TextColor(heroWhite.Alpha(.92)), s.Hover(s.TextColor(heroWhite)), s.Pressed(s.Opacity(.8)), feedback)
 	heroPrimaryBtn = s.Of(s.Height(36), s.Gap(6), s.Radius(10), s.Padding(0, 16), s.FontSize(13), s.FontWeight(s.Bold), s.BorderWidth(1), s.BorderColor(heroWhite.Alpha(.85)), s.Background(heroWhite),
@@ -110,7 +110,7 @@ func button(icon, label string, style s.Attr, click func()) ui.Element {
 		if icon != "" {
 			kit.Icon(icon, 13)
 		}
-		ui.Text(label).Style(s.SingleLine(true))
+		ui.Text(label).Style(s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 	})
 }
 

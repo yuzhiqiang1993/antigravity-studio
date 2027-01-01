@@ -243,7 +243,7 @@ func (e *editor) saveFeedback() {
 		}
 		actionRow(message, func() {
 			ui.Button(e.T("commonCancel")).OnClick(func() {
-				e.Confirm(e.T("providerDiscardConfirmTitle"), message, func() {
+				e.ConfirmDiscard(message, func() {
 					e.pending.Set(nil)
 					e.conflict.Set(false)
 					e.reload()

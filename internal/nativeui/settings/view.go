@@ -103,6 +103,7 @@ func (e *editor) content() {
 		ui.Dynamic(func() {
 			if e.loadFailed.Get() {
 				kit.Empty(e.T("storeConfigNotLoaded"), e.T("commonError"))
+				kit.DialogOutlineButton(e.T("commonRetry"), "refresh-cw", e.reload).Style(s.AlignSelf(s.Center))
 			} else {
 				kit.Empty(e.T("commonLoading"), "")
 			}
@@ -233,12 +234,13 @@ func (e *editor) locateItem(item settingEntry) {
 func (e *editor) toolbar() {
 	e.Header("settingsTitle", func() {
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(10), s.Wrap(true)).Children(func() {
-			ui.SearchField(e.query).Placeholder(e.T("settingsSearchPlaceholder")).Label(e.T("settingsSearchPlaceholder")).
+			search := ui.SearchField(e.query).Placeholder(e.T("settingsSearchPlaceholder")).Label(e.T("settingsSearchPlaceholder")).
 				Style(fieldStyle, s.Padding(6, 26, 6, 28), s.Grow(1), s.Basis(220), s.MaxWidth(360), s.Background(softTint))
+			ui.Shortcut(ui.Cmd, ui.KeyF, func() { search.Focus() })
 			e.scopeBar()
 			ui.Row().Style(s.MarginLeft(s.AutoMargin), s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
 				e.dirtyHint()
-				button("sparkles", e.T("settingsAiViewBtn"), softAccent, func() { e.aiBlueprintOpen.Set(true) }).Style(s.Height(30), s.Padding(0, 11))
+				button("sparkles", e.T("settingsAiViewBtn"), softAccent, func() { e.aiBlueprintOpen.Set(true) }).Disabled(func() bool { return e.saved.Get() == nil || e.locked() }).Style(s.Height(30), s.Padding(0, 11))
 				kit.IconButtonSized("refresh-cw", e.T("commonReload"), 15, e.refresh).Style(s.Size(30))
 			})
 		})
@@ -339,7 +341,12 @@ func (e *editor) compactTabs() {
 	for i, item := range entries {
 		ids[i], labels[i] = item.id, e.T(item.labelKey)
 	}
-	selected := follow(func() int { return max(0, slices.Index(ids, e.tab.Get())) })
+	selected := follow(func() int {
+		if e.scope.Get() != scopeAll || strings.TrimSpace(e.query.Get()) != "" {
+			return -1
+		}
+		return max(0, slices.Index(ids, e.tab.Get()))
+	})
 	bar := kit.Segmented(selected, labels...)
 	bar.Label(e.T("settingsTitle")).Style(s.Wrap(true), s.Width(s.Fill)).OnChange(func() {
 		e.selectTab(ids[selected.Peek()])
