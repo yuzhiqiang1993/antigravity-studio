@@ -174,7 +174,7 @@ func (f *modelForm) render(panel ui.Element) {
 	kit.StyleDialogPanel(panel, title, 776, .92)
 	f.header(title)
 	ui.Divider()
-	ui.ScrollView().ScrollbarStyle(kit.DialogScrollbar).KeepScrollbars(true).Style(fill, s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(fill, s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		ui.Box().Style(s.Width(s.Fill), s.Align(s.Stretch), s.Columns(s.Repeat(2, s.Fr(1)))).Children(func() {
 			f.parameters()
 			f.capabilities()

@@ -42,6 +42,7 @@
     "commonFetchFailed": "Не удалось получить данные",
     "storeCatalogInvalid": "Список официальных моделей отсутствует или некорректен.",
     "commonSave": "Сохранить",
+    "commonDiscardChanges": "Отменить изменения",
     "commonCancel": "Отмена",
     "commonConfirm": "Подтвердить",
     "commonDelete": "Удалить",

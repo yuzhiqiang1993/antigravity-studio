@@ -43,16 +43,20 @@ func Empty(title, detail string) {
 func (p *Page) mountConfirmation() {
 	ui.DialogFor(p.confirm, func(item *confirmation, panel ui.Element) {
 		dismiss := func() { p.confirm.Set(nil) }
+		icon, tone := "info", s.Palette.Accent
+		if item.dangerLabel != "" {
+			icon, tone = "triangle-alert", s.Palette.Danger
+		}
 		DialogScaffold(panel, DialogSpec{
 			Title:      item.title,
-			Icon:       "triangle-alert",
-			IconColor:  s.Palette.Warning,
-			Width:      420,
+			Icon:       icon,
+			IconColor:  tone,
+			Width:      448,
 			CloseLabel: p.T("commonClose"),
 			OnClose:    dismiss,
 		}, func() {
 			if item.detail != "" {
-				ui.Text(item.detail).Style(s.FontSize(13), s.LineHeight(1.6), s.TextColor(s.Palette.TextMuted))
+				ui.Text(item.detail).Selectable().Style(s.Width(s.Fill), s.FontSize(13), s.LineHeight(1.55), s.TextColor(s.Palette.Text))
 			}
 		}, func() {
 			DialogOutlineButton(p.T("commonCancel"), "", dismiss).Focus()

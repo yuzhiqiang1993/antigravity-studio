@@ -42,6 +42,7 @@
     "commonFetchFailed": "Fetch failed",
     "storeCatalogInvalid": "The official model list is missing or invalid.",
     "commonSave": "Save",
+    "commonDiscardChanges": "Discard changes",
     "commonCancel": "Cancel",
     "commonConfirm": "Confirm",
     "commonDelete": "Delete",

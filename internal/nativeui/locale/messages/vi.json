@@ -42,6 +42,7 @@
     "commonFetchFailed": "Không thể lấy dữ liệu",
     "storeCatalogInvalid": "Danh sách mô hình chính thức bị thiếu hoặc không hợp lệ.",
     "commonSave": "Lưu",
+    "commonDiscardChanges": "Bỏ thay đổi",
     "commonCancel": "Hủy",
     "commonConfirm": "Xác nhận",
     "commonDelete": "Xóa",

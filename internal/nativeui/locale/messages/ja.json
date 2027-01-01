@@ -42,6 +42,7 @@
     "commonFetchFailed": "取得に失敗しました",
     "storeCatalogInvalid": "公式モデルの一覧を取得できませんでした。",
     "commonSave": "保存",
+    "commonDiscardChanges": "変更を破棄",
     "commonCancel": "キャンセル",
     "commonConfirm": "確認",
     "commonDelete": "削除",

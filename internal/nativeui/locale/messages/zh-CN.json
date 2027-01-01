@@ -42,6 +42,7 @@
     "commonFetchFailed": "拉取失败",
     "storeCatalogInvalid": "未收到有效的官方模型列表",
     "commonSave": "保存配置",
+    "commonDiscardChanges": "放弃更改",
     "commonCancel": "取消",
     "commonConfirm": "确认",
     "commonDelete": "删除",

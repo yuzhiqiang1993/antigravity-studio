@@ -331,6 +331,11 @@ func (p *Page) ConfirmDanger(title, detail, label string, action func()) {
 	p.confirm.Set(&confirmation{title: p.Mask(title), detail: p.Mask(detail), dangerLabel: p.Mask(label), run: action})
 }
 
+// ConfirmDiscard 只有明确选择放弃更改才会执行后续动作。
+func (p *Page) ConfirmDiscard(detail string, action func()) {
+	p.ConfirmDanger(p.T("providerDiscardConfirmTitle"), detail, p.T("commonDiscardChanges"), action)
+}
+
 // Child 给局部视图单独的取消和异步任务作用域。
 func (p *Page) Child() *Page {
 	child := NewPage(p.Svc, p.bus, p.Lang, p.Private, p.Navigate)

@@ -143,7 +143,7 @@ func (w *workspace) dialog(panel ui.Element, title, subtitle string, width float
 }
 
 func formBody(busy func() bool, body func()) {
-	ui.ScrollView().ScrollbarStyle(kit.DialogScrollbar).KeepScrollbars(true).Style(s.MinHeight(0), s.Gap(14), s.Padding(4, 24, 12, 24)).Disabled(busy).Children(body)
+	ui.ScrollView().Scrollbars(false).Style(s.MinHeight(0), s.Gap(14), s.Padding(4, 24, 12, 24)).Disabled(busy).Children(body)
 }
 
 func footer(content func()) {

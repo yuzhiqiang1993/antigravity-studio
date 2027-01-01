@@ -42,6 +42,7 @@
     "commonFetchFailed": "Gagal mengambil data",
     "storeCatalogInvalid": "Daftar model resmi tidak tersedia atau tidak valid.",
     "commonSave": "Simpan",
+    "commonDiscardChanges": "Buang perubahan",
     "commonCancel": "Batal",
     "commonConfirm": "Konfirmasi",
     "commonDelete": "Hapus",

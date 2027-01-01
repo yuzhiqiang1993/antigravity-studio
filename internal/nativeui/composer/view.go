@@ -295,7 +295,7 @@ func (c *controller) editorActions(resetTitle string, reset func(), disabled fun
 }
 
 func scroll(body func()) ui.Element {
-	return ui.ScrollView().ScrollbarStyle(kit.DialogScrollbar).Style(s.Grow(1), s.MinHeight(0), s.Gap(12), s.Padding(0, 10, 8, 0)).Children(body)
+	return ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(12), s.Padding(0, 10, 8, 0)).Children(body)
 }
 
 func rule() { kit.Divider() }

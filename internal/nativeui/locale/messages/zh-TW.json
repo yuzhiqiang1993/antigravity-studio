@@ -42,6 +42,7 @@
     "commonFetchFailed": "擷取失敗",
     "storeCatalogInvalid": "未取得有效的官方模型清單",
     "commonSave": "儲存",
+    "commonDiscardChanges": "捨棄變更",
     "commonCancel": "取消",
     "commonConfirm": "確認",
     "commonDelete": "刪除",

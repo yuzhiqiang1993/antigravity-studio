@@ -92,7 +92,7 @@ func (d *dashboard) dateFields(from, to *ui.Signal[time.Time], live *ui.Signal[b
 			month.Set(startMonth(from.Peek()))
 		}
 	})
-	ui.Row().ScrollbarStyle(kit.DialogScrollbar).Style(s.Gap(20), s.Wrap(true), s.Align(s.Start), s.MaxHeight(func() s.Length { return s.Px(max(120, ui.Current().Size().Get().Height-240)) }),
+	ui.Row().Scrollbars(false).Style(s.Gap(20), s.Wrap(true), s.Align(s.Start), s.MaxHeight(func() s.Length { return s.Px(max(120, ui.Current().Size().Get().Height-240)) }),
 		s.Overflow(s.Scroll)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(240), s.Gap(12)).Children(func() {
 			ui.Text(d.T("usageSupportDateAndTime")).Style(s.TextColor(s.Palette.TextMuted))

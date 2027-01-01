@@ -29,7 +29,7 @@ func (c *controller) quickDialog(open *ui.Signal[bool], hosts func(editPath func
 				kit.Segmented(section, c.T("composerHudDialogHostsSection"), c.T("composerHudDialogPrefsSection")).FillEqually().Label(title).Style(s.FontSize(13))
 				motion := kit.TabMotion(section.Get)
 				ui.DynamicOn(section.Get, func(tab int) {
-					body := ui.ScrollView().ScrollbarStyle(kit.DialogScrollbar).Style(motion, s.MaxHeight(520), s.MinHeight(0), s.Gap(4))
+					body := ui.ScrollView().Scrollbars(false).Style(motion, s.MaxHeight(520), s.MinHeight(0), s.Gap(4))
 					if tab == 0 {
 						body.Children(func() { hosts(c.dialog.Set) })
 						return

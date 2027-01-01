@@ -47,7 +47,7 @@ func (w *workspace) unavailable() bool { return w.data.Get() == nil || w.blocked
 
 func (w *workspace) rail() {
 	// 离线备份始终可用，只有存储目标和同步范围参与滚动。
-	ui.ScrollView().ScrollbarStyle(kit.DialogScrollbar).Style(s.Grow(1), s.MinHeight(0), s.Padding(12, 16), s.Gap(12)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Padding(12, 16), s.Gap(12)).Children(func() {
 		ui.Dynamic(func() {
 			data := w.data.Get()
 			if data != nil && data.status.Configured {

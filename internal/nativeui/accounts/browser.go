@@ -183,7 +183,7 @@ func (v *page) links(e *entry) {
 		choice := d.browserPicker(e, "browserQuickLinksEnvLabel", busy, false)
 		query := ui.NewSignal("")
 		ui.SearchField(query).Placeholder(d.T("accountsQuickLinksSearchPlaceholder")).Style(s.Height(36), s.Radius(9), s.FontSize(13))
-		ui.ScrollView().ScrollbarStyle(kit.DialogScrollbar).KeepScrollbars(true).Style(s.Height(320), s.PaddingRight(10), s.MinHeight(100)).Children(func() {
+		ui.ScrollView().Scrollbars(false).Style(s.Height(320), s.PaddingRight(10), s.MinHeight(100)).Children(func() {
 			ui.Dynamic(func() {
 				matches := 0
 				for _, link := range shortcuts {

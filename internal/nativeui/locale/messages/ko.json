@@ -42,6 +42,7 @@
     "commonFetchFailed": "가져오기에 실패했습니다",
     "storeCatalogInvalid": "공식 모델 목록을 불러오지 못했습니다.",
     "commonSave": "저장",
+    "commonDiscardChanges": "변경사항 버리기",
     "commonCancel": "취소",
     "commonConfirm": "확인",
     "commonDelete": "삭제",

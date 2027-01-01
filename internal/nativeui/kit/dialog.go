@@ -28,9 +28,9 @@ type DialogSpec struct {
 
 var (
 	// 已有内边距的表单直接使用 DialogHeading 和 DialogActions。
-	DialogInset   = s.Of(s.Padding(20, 24), s.Gap(16))
+	DialogInset   = s.Of(s.Padding(20, 24), s.Gap(16), s.When(compactDialog, s.Padding(14, 16), s.Gap(12)))
 	DialogActions = s.Of(s.Width(s.Fill), s.NoShrink(true), s.Wrap(true), s.Align(s.Center), s.Justify(s.End),
-		s.Gap(8), s.PaddingTop(14), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.55)))
+		s.Gap(8), s.PaddingTop(14), s.When(compactDialog, s.PaddingTop(10)), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.55)))
 	DialogCardStyle = s.Of(s.Width(s.Fill), s.Padding(12, 14), s.Gap(10), s.Radius(12),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.55)), s.Background(func() s.Color { return Colors().Surface }))
 	DialogSoftCardStyle = s.Of(s.Width(s.Fill), s.Padding(12, 14), s.Gap(8), s.Radius(12),
@@ -108,10 +108,44 @@ func StyleDialogPanel(panel ui.Element, title string, width, maxHeightFrac float
 	)
 }
 
-// 细滚动条只在内容溢出时提示还有更多选项。
-var DialogScrollbar = ui.ScrollbarStyle{
-	TrackWidth: 8, ThumbWidth: 3, Thumb: s.Palette.TextMuted.Alpha(.36),
-	Hover: s.Palette.TextMuted.Alpha(.62), Active: s.Palette.TextMuted,
+func compactDialog() bool {
+	size := ui.Current().Size().Get()
+	return size.Width < 700 || size.Height < 580
+}
+
+// EditDialog 只拦截 Esc、遮罩和标题栏关闭。保存成功或显式取消直接清空 item。
+// render 返回当前表单的修改判断，关闭后随弹窗释放，不持有上一次的输入。
+func EditDialog[T comparable](p *Page, item *ui.Signal[T], detail string, busy func() bool, render func(T, ui.Element, func()) func() bool) {
+	var empty T
+	var changed func() bool
+	shown := ui.NewSignal(item.Peek())
+	requestClose := func() {
+		current := item.Peek()
+		if current == empty || busy() {
+			return
+		}
+		closeDialog := func() {
+			if item.Peek() == current && !busy() {
+				item.Set(empty)
+			}
+		}
+		if changed != nil && ui.Untrack(changed) {
+			p.ConfirmDiscard(detail, closeDialog)
+			return
+		}
+		closeDialog()
+	}
+	ui.Watch(item.Get, func(next, _ T) { shown.Set(next) })
+	ui.Watch(shown.Get, func(next, _ T) {
+		if next == empty && item.Peek() != empty {
+			shown.Set(item.Peek())
+			requestClose()
+		}
+	})
+	ui.DialogFor(shown, func(value T, panel ui.Element) {
+		changed = render(value, panel, requestClose)
+		ui.OnCleanup(func() { changed = nil })
+	})
 }
 
 // DialogScaffold 固定标题栏与操作区，只滚动中间内容。
@@ -122,20 +156,20 @@ func DialogScaffold(panel ui.Element, spec DialogSpec, body func(), footer func(
 	if footer == nil {
 		padBottom = 24
 	}
-	ui.ScrollView().ScrollbarStyle(DialogScrollbar).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(14),
-		s.Padding(0, 24, padBottom, 24)).Children(body)
+	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(14),
+		s.Padding(0, 24, padBottom, 24), s.When(compactDialog, s.Padding(0, 16, 12))).Children(body)
 	if footer != nil {
 		DialogFooter(spec.FooterBetween, footer)
 	}
 }
 
 func DialogFooter(between bool, content func()) {
-	ui.Row().Style(DialogActions, s.Padding(14, 24, 16), s.When(between, s.Justify(s.SpaceBetween))).Children(content)
+	ui.Row().Style(DialogActions, s.Padding(14, 24, 16), s.When(compactDialog, s.Padding(10, 16, 12)), s.When(between, s.Justify(s.SpaceBetween))).Children(content)
 }
 
 // DialogHeader 用于滚动区占满面板宽度的弹窗。
 func DialogHeader(spec DialogSpec) {
-	DialogHeading(spec).Style(s.Padding(20, 24, 16))
+	DialogHeading(spec).Style(s.Padding(20, 24, 16), s.When(compactDialog, s.Padding(14, 16, 12)))
 }
 
 func DialogHeading(spec DialogSpec) ui.Element {
@@ -156,12 +190,12 @@ func DialogHeading(spec DialogSpec) ui.Element {
 		}
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
 			if spec.Title != "" {
-				ui.Text(spec.Title).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.MaxLines(2), s.BreakAll(true)).TooltipTruncated()
+				ui.Text(spec.Title).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.MaxLines(2), s.LineHeight(1.28)).TooltipTruncated()
 			}
 			if spec.SubtitleView != nil {
 				spec.SubtitleView()
 			} else if spec.Subtitle != "" {
-				ui.Text(spec.Subtitle).Style(s.FontSize(13), s.LineHeight(1.4), s.TextColor(s.Palette.TextMuted), s.MaxLines(3)).TooltipTruncated()
+				ui.Text(spec.Subtitle).Style(s.FontSize(13), s.LineHeight(1.4), s.TextColor(s.Palette.TextMuted), s.MaxLines(3), s.When(compactDialog, s.MaxLines(2))).TooltipTruncated()
 			}
 		})
 		if spec.HeaderExtra != nil {

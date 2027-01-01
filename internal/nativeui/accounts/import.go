@@ -406,7 +406,7 @@ func (d *sheet) confirmImport(items []importItem, reset func()) {
 				}).Disabled(func() bool { return d.Busy("import") })
 			}
 		})
-		ui.ScrollView().ScrollbarStyle(kit.DialogScrollbar).Style(s.MaxHeight(224), s.Radius(10),
+		ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(224), s.Radius(10),
 			s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.45)),
 			s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.38) }), s.Padding(4, 8)).Children(func() {
 			for i, item := range items {

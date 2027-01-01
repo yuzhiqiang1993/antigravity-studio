@@ -42,6 +42,7 @@
     "commonFetchFailed": "No se pudieron obtener los datos",
     "storeCatalogInvalid": "La lista de modelos oficiales no está disponible o no es válida.",
     "commonSave": "Guardar",
+    "commonDiscardChanges": "Descartar cambios",
     "commonCancel": "Cancelar",
     "commonConfirm": "Confirmar",
     "commonDelete": "Eliminar",
