@@ -64,12 +64,12 @@ var (
 		s.BoxShadow{Y: 10, Blur: 28, Spread: -6, Color: s.LightDark(s.RGBA(15, 23, 42, .16), s.RGBA(0, 0, 0, .55))},
 		s.BoxShadow{Y: 2, Blur: 6, Spread: -2, Color: s.LightDark(s.RGBA(15, 23, 42, .07), s.RGBA(0, 0, 0, .30))},
 	)
-	toastActionStyle = s.Of(s.Height(26), s.Padding(0, 10), s.Radius(7), s.FontSize(11.5), s.FontWeight(s.Semibold),
+	toastActionStyle = s.Of(s.Height(30), s.MaxWidth(s.Percent(42)), s.Padding(0, 10), s.Radius(7), s.FontSize(12), s.FontWeight(s.Semibold),
 		s.NoShrink(true), s.Cursor(s.CursorPointer), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.75)),
 		s.Background(s.Palette.Text.Alpha(.04)), s.TextColor(s.Palette.Text),
 		s.Hover(s.Background(s.Palette.Text.Alpha(.09)), s.BorderColor(s.Palette.BorderStrong)),
 		s.Pressed(s.Scale(.97)), feedback)
-	toastCloseStyle = s.Of(s.Size(24), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+	toastCloseStyle = s.Of(s.Size(28), s.Radius(7), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
 		s.Cursor(s.CursorPointer), s.TextColor(s.Palette.TextMuted),
 		s.Hover(s.Background(s.Palette.Text.Alpha(.08)), s.TextColor(s.Palette.Text)),
 		s.Pressed(s.Scale(.94)), feedback)
@@ -91,7 +91,7 @@ func renderToastCard(t ui.ToastParts, lang func() string) {
 	}
 	t.Root.Style(
 		s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(10),
-		s.Padding(10, 10, 10, 12), s.MaxWidth(420), s.Radius(14),
+		s.Padding(10, 10, 10, 12), s.MaxWidth(func() s.Length { return s.Px(min(440, ui.Current().Size().Get().Width*.92)) }), s.Radius(14),
 		s.BorderWidth(1), toastShadow, ToastMotion(),
 		s.Dynamic(func() s.Attr {
 			bg, border, _, _ := toastColors(ui.Current().Theme(), tone)
@@ -113,14 +113,14 @@ func renderToastCard(t ui.ToastParts, lang func() string) {
 				return s.TextColor(ink)
 			})
 		}
-		ui.Text(t.Title).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.LineHeight(1.35), s.MaxLines(2), titleColor)
+		ui.Text(t.Title).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.LineHeight(1.35), s.MaxLines(2), titleColor).TooltipTruncated()
 		if t.Description != "" {
-			ui.Text(t.Description).Style(s.FontSize(12), s.LineHeight(1.45), s.TextColor(s.Palette.TextMuted), s.MaxLines(4))
+			ui.Text(t.Description).Style(s.FontSize(12), s.LineHeight(1.45), s.TextColor(s.Palette.TextMuted), s.MaxLines(4)).TooltipTruncated()
 		}
 	})
 	if t.Action != "" {
 		t.ActionButton().Style(toastActionStyle).Children(func() {
-			ui.Text(t.Action).Style(s.SingleLine(true))
+			ui.Text(t.Action).Style(s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 		})
 	}
 	closeLabel := func() string {
