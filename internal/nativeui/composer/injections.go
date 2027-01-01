@@ -136,7 +136,7 @@ func setExcluded(cfg *model.AppConfig, host, id string, remove bool) {
 func (c *controller) injections(v *model.HostLaunchPreview, busy func() bool, toggle func(string, bool)) {
 	item := func(id, text, source string, removable, excluded bool) {
 		ui.Row().Style(s.Gap(6), s.Padding(6, 10), s.Align(s.Center)).Children(func() {
-			ui.Text(text).Style(s.Grow(1), s.Font("monospace"), s.FontSize(11), s.SingleLine(true), s.When(excluded, s.Strikethrough(true), s.Opacity(.6))).Tooltip(text).Selectable()
+			ui.Text(text).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Font("monospace"), s.FontSize(11.5), s.BreakAll(true), s.MaxLines(3), s.When(excluded, s.Strikethrough(true), s.Opacity(.6))).TooltipTruncated().Selectable()
 			if excluded {
 				source = "settingsHostLaunchPreviewRemovedTag"
 			}
@@ -156,7 +156,7 @@ func (c *controller) injections(v *model.HostLaunchPreview, busy func() bool, to
 				ui.ButtonBase().Label(label).Style(textButton, s.Height(20), s.Radius(4), s.FontSize(10)).Disabled(busy).OnClick(func() { toggle(id, false) }).Children(func() { kit.Icon("rotate-ccw", 10); ui.Text(label) })
 			} else {
 				title := c.T("settingsHostLaunchPreviewRemoveBtn")
-				kit.IconButton("x", title, func() { c.Confirm(title, text, func() { toggle(id, true) }) }).Style(demoIcon, s.Hover(s.Background(s.Palette.Danger.Alpha(.12)), s.TextColor(s.Palette.Danger))).Disabled(busy)
+				kit.IconButton("x", title, func() { c.ConfirmDanger(title, text, title, func() { toggle(id, true) }) }).Style(demoIcon, s.Hover(s.Background(s.Palette.Danger.Alpha(.12)), s.TextColor(s.Palette.Danger))).Disabled(busy)
 			}
 		})
 	}

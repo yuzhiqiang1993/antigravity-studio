@@ -215,6 +215,15 @@ func TestNativePreferenceDialogs(t *testing.T) {
 	if !tt.HasText(c.T("composerHudOptimizePromptStatusCustom")) {
 		t.Fatal("preset did not edit prompt")
 	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if !tt.HasText(c.T("providerDiscardConfirmTitle")) {
+		t.Fatal("退出前应确认是否放弃未保存的提示词")
+	}
+	click("commonCancel")
+	if !tt.HasText(c.T("composerHudOptimizePromptStatusCustom")) || c.dialog.Peek() != "prompt" {
+		t.Fatal("取消退出后应保留自定义提示词")
+	}
 	click("composerHudOptimizeRestoreDefaultPromptBtn")
 	click("commonConfirm")
 	if !tt.HasText(c.T("composerHudOptimizePromptStatusDefault")) {

@@ -214,9 +214,9 @@ func (c *controller) hostPanel() {
 		tooltipArea(240).Style(s.Width(s.Fill), s.Gap(12), s.Columns(func() s.TrackList {
 			w := c.width.Get().Width
 			switch {
-			case w == 0 || w >= 672:
+			case w == 0 || w >= 864:
 				return s.Repeat(3, s.Fr(1))
-			case w >= 512:
+			case w >= 576:
 				return s.Repeat(2, s.Fr(1))
 			default:
 				return s.Repeat(1, s.Fr(1))
@@ -284,7 +284,7 @@ func (c *controller) hostCard(i int, h model.HostCDPStatus, pref *preferences) {
 					kit.Icon("puzzle", 16)
 				}
 			})
-			ui.Text(name).Style(labelStyle, s.Grow(1), s.SingleLine(true)).Tooltip(name)
+			ui.Text(name).Style(labelStyle, s.Grow(1), s.MinWidth(0), s.MaxLines(2)).TooltipTruncated()
 			b := badge(c.T(key), color, false)
 			if h.State == model.HostCDPStateInjected {
 				b.Style(s.Dynamic(activeStyle))
@@ -369,12 +369,14 @@ func (c *controller) debug(host, name string) {
 }
 
 func (c *controller) stop(host string) {
-	title := c.T("composerHudStopAllBtn")
+	label := c.T("composerHudStopAllBtn")
+	title := label
 	if host != "all" {
-		title = model.HostDisplayName(host) + " · " + c.T("composerHudStopHostBtn")
+		label = c.T("composerHudStopHostBtn")
+		title = model.HostDisplayName(host) + " · " + label
 	}
 	svc := c.Svc
-	c.Confirm(title, c.T("composerHudManualStopHint"), func() {
+	c.ConfirmDanger(title, c.T("composerHudManualStopHint"), label, func() {
 		c.pendingHost, c.pendingKind = host, "stop"
 		c.Do(hostKey, func() error { return safeError(svc.StopHostComposer(host)) }, func() {
 			c.Toast(c.T("composerHudStopSuccess"))

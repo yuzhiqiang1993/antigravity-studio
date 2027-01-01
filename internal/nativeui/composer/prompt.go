@@ -87,7 +87,14 @@ func (c *controller) promptDialog(panel ui.Element, cfg model.ComposerHUDConfig)
 		c.shortcutRow(shortcut)
 		rule()
 		ui.Text(c.T("composerHudOptimizeContextSectionTitle")).Style(labelStyle, s.FontSize(12.5))
-		ui.Box().Style(s.Columns(s.Repeat(3, s.Fr(1))), s.Gap(8)).Children(func() {
+		context := ui.Box().Style(s.Width(s.Fill), s.Gap(8))
+		size := context.Size()
+		context.Style(s.Columns(func() s.TrackList {
+			if size.Get().Width < 550 {
+				return s.Repeat(1, s.Fr(1))
+			}
+			return s.Repeat(3, s.Fr(1))
+		})).Children(func() {
 			for _, item := range []struct {
 				label, desc string
 				value       *ui.Signal[bool]
@@ -108,13 +115,14 @@ func (c *controller) promptDialog(panel ui.Element, cfg model.ComposerHUDConfig)
 		})
 		ui.Text(c.T("composerHudOptimizeContextFallbackHint")).Style(hintStyle, s.FontSize(11))
 	})
-	unchanged := func() bool {
-		if !locked && (utf8.RuneCountInString(text.Get()) > model.PromptOptimizeCustomPromptMaxRunes || sensitive.MatchString(text.Get())) {
-			return true
-		}
-		return (locked || promptText(text.Get()) == cfg.OptimizeCustomPrompt) && shortcut.Get() == cfg.OptimizeShortcut && workspace.Get() == cfg.IncludeOptimizeWorkspace() && rules.Get() == cfg.IncludeOptimizeRules() && history.Get() == cfg.IncludeOptimizeHistory()
+	dirty := func() bool {
+		return !locked && promptText(text.Get()) != cfg.OptimizeCustomPrompt || shortcut.Get() != cfg.OptimizeShortcut ||
+			workspace.Get() != cfg.IncludeOptimizeWorkspace() || rules.Get() != cfg.IncludeOptimizeRules() || history.Get() != cfg.IncludeOptimizeHistory()
 	}
-	c.editorActions(c.T("composerHudOptimizeResetBtn"), reset, unchanged, nil, func() {
+	invalid := func() bool {
+		return !locked && (utf8.RuneCountInString(text.Get()) > model.PromptOptimizeCustomPromptMaxRunes || sensitive.MatchString(text.Get()))
+	}
+	c.editorActions(c.T("composerHudOptimizeResetBtn"), reset, dirty, invalid, nil, func() {
 		prompt, key := promptText(text.Peek()), shortcut.Peek()
 		w, r, h := workspace.Peek(), rules.Peek(), history.Peek()
 		c.save(func(v *model.ComposerHUDConfig) {
@@ -164,7 +172,7 @@ func (c *controller) promptEditor(text *ui.Signal[string], defaultPrompt string,
 		Style(outline, s.Width(s.Fill), s.Height(102), s.Radius(12), s.Background(low), s.Padding(10, 12), s.FontSize(12.5), s.LineHeight(1.625), s.Focused(s.BorderColor(s.Palette.Accent))).Disabled(c.saving).Scrollbars(false)
 	ui.Show(func() bool { return sensitive.MatchString(text.Get()) }, func() { kit.Muted(c.T("commonHideSecret")) })
 	ui.Text(c.T("composerHudOptimizePresetsLabel")).Style(s.FontSize(11), s.TextColor(secondary), s.FontWeight(s.Medium))
-	ui.Box().Style(s.Gap(6), s.Columns(s.Repeat(3, s.Fr(1)))).Children(func() {
+	ui.Box().Style(s.Width(s.Fill), s.Gap(6), s.Columns(s.RepeatAutoFit(s.Fr(1).Min(166)))).Children(func() {
 		for _, preset := range presets {
 			instruction := model.MergePromptOptimizeInstructions("", []string{preset.id}, zh)
 			type presetState struct {
@@ -192,7 +200,7 @@ func (c *controller) promptEditor(text *ui.Signal[string], defaultPrompt string,
 						kit.Icon("plus", 12).Style(s.Opacity(.65))
 					}
 				})
-				ui.Text(c.T(preset.label)).Style(s.SingleLine(true))
+				ui.Text(c.T(preset.label)).Style(s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 			})
 		}
 	})

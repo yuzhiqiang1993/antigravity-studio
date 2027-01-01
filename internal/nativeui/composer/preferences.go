@@ -84,7 +84,8 @@ func (c *controller) prefRow(key string, enabled func() bool, icon, description,
 		})
 		ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Wrap(true), s.MaxWidth(s.Fill), s.When(func() bool {
 			w := c.width.Get().Width
-			return w > 0 && w < 672 && (key == "composerHudOptimizeModelLabel" || key == "composerHudPredictionLabel" && !c.config().DisablePromptPrediction)
+			return w > 0 && w < 672 && (key == "composerHudOptimizeModelLabel" || key == "composerHudPoolTitle" ||
+				key == "composerHudOctopusLabel" || key == "settingsAiTitleModel" || key == "composerHudPredictionLabel" && !c.config().DisablePromptPrediction)
 		}, s.Width(s.Fill), s.Padding(0, 0, 0, 38))).Children(controls)
 	})
 	switch key {
@@ -178,8 +179,7 @@ func (c *controller) modelPicker(labelKey, active string, follow bool, apply fun
 		selected := ui.NewSignal(active)
 		ui.Column().Style(s.Width(228), s.MaxWidth(s.Fill), s.MinWidth(0), s.Gap(4)).Children(func() {
 			sel := ui.SelectBase(selected)
-			sel.Trigger.Label(c.T(labelKey)).Value(func() string { return labels[selected.Get()] }).Tooltip(func() string { return labels[selected.Get()] }).Style(outline, s.Width(s.Fill), s.MinHeight(32), s.Padding(4, 10), s.Gap(6), s.Background(low),
-				s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.BorderStrong)), s.When(sel.Open, s.BorderColor(s.Palette.Accent), s.Background(s.Palette.SurfaceHover)),
+			sel.Trigger.Label(c.T(labelKey)).Value(func() string { return labels[selected.Get()] }).Tooltip(func() string { return labels[selected.Get()] }).Style(kit.SelectTriggerStyle(sel.Open), s.Width(s.Fill), s.Height(32), s.Gap(6),
 				s.Disabled(s.Opacity(.6)), focusRing, feedback).Disabled(func() bool { return len(ids) == 0 || c.saving() }).OnChange(func() {
 				if id := selected.Peek(); id != active {
 					apply(id)
@@ -191,19 +191,19 @@ func (c *controller) modelPicker(labelKey, active string, follow bool, apply fun
 					kit.Icon("zap", 12).Style(s.TextColor(kit.TitleColor))
 				}
 				ui.Text(func() string { return labels[selected.Get()] }).Style(s.MinWidth(0), s.Basis(0), s.Grow(1), s.FontSize(12.5), s.FontWeight(s.Medium), s.LineHeight(1.35), s.SingleLine(true))
-				kit.Icon("chevron-down", 13).Style(s.TextColor(secondary), s.When(sel.Open, s.Rotate(180)), feedback)
+				kit.SelectChevron(sel.Open)
 			})
 			sel.Popup(func(panel ui.Element) {
-				panel.Style(kit.PopupPanelStyle(), s.Width(244), s.MaxHeight(270), s.Origin(1, 0))
+				panel.Style(kit.PopupPanelStyle(), s.Width(344), s.MaxHeight(270), s.Origin(1, 0))
 				sel.Items(ids, func(id string, item ui.Element) {
 					item.FocusRing(false).Label(labels[id]).Style(kit.DropdownOptionStyle(), s.MinHeight(32), s.Padding(6, 10), s.FontSize(12.5)).Children(func() {
 						ui.Text(labels[id]).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 						ui.Show(func() bool { return id == selected.Get() }, func() { kit.Icon("check", 13).Style(s.TextColor(kit.TitleColor), s.NoShrink(true)) })
 					})
 				}).RowHeight(32).ItemLabel(func(id string) string { return labels[id] }).Scrollbars(false)
-			}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4})
+			}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4, EdgeMargin: 10, SwallowOutside: true})
 			if missing {
-				ui.Text(c.T("composerHudOptimizeModelUnavailable", "model", c.safeText(active))).Style(s.TextColor(warning), s.FontSize(12))
+				ui.Text(c.T("composerHudOptimizeModelUnavailable", "model", c.safeText(active))).Style(s.TextColor(warning), s.FontSize(12), s.BreakAll(true), s.MaxLines(3)).TooltipTruncated()
 			}
 		})
 		ui.Watch(c.saving, func(busy, wasBusy bool) {

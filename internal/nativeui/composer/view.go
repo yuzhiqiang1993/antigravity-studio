@@ -32,6 +32,7 @@ type controller struct {
 	probing                  *ui.Signal[bool]
 	probeError               *ui.Signal[string]
 	dialog                   *ui.Signal[string]
+	dirty                    func() bool
 	width                    ui.Reader[ui.Size]
 	pendingHost, pendingKind string
 }
@@ -76,7 +77,7 @@ func (c *controller) render() {
 			}
 		})
 	})
-	ui.DialogFor(c.dialog, c.openDialog)
+	c.dialogs()
 }
 
 func (c *controller) preferenceContent() {
@@ -183,7 +184,34 @@ func (c *controller) loadPet() {
 }
 
 func (c *controller) saving() bool { return c.Busy(saveKey) }
-func (c *controller) dismiss()     { c.dialog.Set("") }
+func (c *controller) dismiss() {
+	c.dirty = nil
+	c.dialog.Set("")
+}
+
+// Esc 和点遮罩先走与标题栏相同的检查，保留编辑器和下层快捷设置的当前页签。
+func (c *controller) dialogs() {
+	shown := ui.NewSignal(c.dialog.Peek())
+	ui.Watch(c.dialog.Get, func(kind, _ string) { shown.Set(kind) })
+	ui.Watch(shown.Get, func(kind, _ string) {
+		if kind == "" && c.dialog.Peek() != "" {
+			shown.Set(c.dialog.Peek())
+			c.requestClose()
+		}
+	})
+	ui.DialogFor(shown, c.openDialog)
+}
+
+func (c *controller) requestClose() {
+	if c.saving() {
+		return
+	}
+	if c.dirty != nil && ui.Untrack(c.dirty) {
+		c.ConfirmDiscard(c.T("composerHudDialogTitle"), c.dismiss)
+		return
+	}
+	c.dismiss()
+}
 
 // 只在后台读取最新配置后合并本次编辑的字段。保存由服务统一校验、持久化并推送到宿主。
 func (c *controller) save(patch func(*model.ComposerHUDConfig), done func()) {
@@ -258,20 +286,28 @@ func (c *controller) dialogTitle(panel ui.Element, title, detail string) {
 	case "preview":
 		icon = "sparkles"
 	}
-	kit.DialogHeading(kit.DialogSpec{Title: title, Subtitle: detail, Icon: icon, CloseLabel: c.T("commonClose"), OnClose: c.dismiss, CloseDisabled: c.saving})
+	kit.DialogHeading(kit.DialogSpec{Title: title, Subtitle: detail, Icon: icon, CloseLabel: c.T("commonClose"), OnClose: c.requestClose, CloseDisabled: c.saving})
 }
 
-func (c *controller) editorActions(resetTitle string, reset func(), disabled func() bool, label func() string, apply func()) {
-	host := model.NormalizeCoreHostType(c.dialog.Peek()) != ""
-	ui.Row().Style(kit.DialogActions).Children(func() {
-		ui.ButtonBase().Group().Label(resetTitle).Style(textButton, kit.DialogButtonStyle).Disabled(c.saving).OnClick(func() { c.Confirm(resetTitle, "", reset) }).Children(func() {
-			if !host {
-				kit.Icon("rotate-ccw", 12).Style(iconMotion)
-			}
-			ui.Text(resetTitle)
+func (c *controller) editorActions(resetTitle string, reset func(), dirty, disabled func() bool, label func() string, apply func()) {
+	c.dirty = dirty
+	blocked := func() bool { return c.saving() || !dirty() || disabled != nil && disabled() }
+	ui.Shortcut(ui.Cmd, ui.KeyS, func() {
+		if !blocked() {
+			apply()
+		}
+	})
+	row := ui.Row().Style(kit.DialogActions)
+	size := row.Size()
+	row.Children(func() {
+		resetClick := func() { c.Confirm(resetTitle, "", reset) }
+		ui.Show(func() bool { return size.Get().Width < 470 }, func() {
+			kit.IconButton("rotate-ccw", resetTitle, resetClick).Disabled(c.saving)
+		}, func() {
+			kit.DialogQuietButton(resetTitle, "rotate-ccw", resetClick).Disabled(c.saving)
 		})
 		kit.Spacer()
-		ui.ButtonBase().Label(c.T("commonCancel")).Style(kit.DialogOutlineStyle).Disabled(c.saving).OnClick(c.dismiss).Children(func() { ui.Text(c.T("commonCancel")) })
+		kit.DialogOutlineButton(c.T("commonCancel"), "", c.dismiss).Disabled(c.saving)
 		saveLabel := func() string {
 			if c.saving() {
 				return c.T("composerHudOptimizeSavingBtn")
@@ -281,15 +317,15 @@ func (c *controller) editorActions(resetTitle string, reset func(), disabled fun
 			}
 			return c.T("composerHudOptimizeSaveBtn")
 		}
-		ui.ButtonBase().Group().Label(saveLabel).Style(kit.DialogPrimaryStyle).Disabled(func() bool { return c.saving() || disabled() }).OnClick(apply).Children(func() {
+		ui.ButtonBase().Group().Label(saveLabel).Style(kit.DialogPrimaryStyle, s.MaxWidth(s.Fill)).Disabled(blocked).OnClick(apply).Children(func() {
 			ui.DynamicOn(c.saving, func(saving bool) {
 				if saving {
 					spin(kit.Icon("loader-circle", 12))
-				} else if host {
+				} else if model.NormalizeCoreHostType(c.dialog.Peek()) != "" {
 					kit.Icon("check", 14).Style(iconMotion)
 				}
 			})
-			ui.Text(saveLabel)
+			ui.Text(saveLabel).Style(s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 		})
 	})
 }

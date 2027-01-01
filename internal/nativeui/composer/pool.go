@@ -121,7 +121,7 @@ func (c *controller) poolDialog(panel ui.Element, cfg model.ComposerHUDConfig) {
 		change(&v)
 		draft.Set(v)
 	}
-	short := func() bool { return ui.Current().Size().Get().Height < 600 }
+	short := func() bool { return ui.Current().Size().Get().Height < 660 }
 	preview := func() {
 		ui.Dynamic(func() {
 			v := draft.Get()
@@ -145,11 +145,11 @@ func (c *controller) poolDialog(panel ui.Element, cfg model.ComposerHUDConfig) {
 		rule()
 	}
 	ui.Show(func() bool { return !short() }, preview)
-	ui.ScrollView().Scrollbars(false).Style(s.MinHeight(0), s.Gap(10), s.Padding(0, 2, 2, 0)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.MinHeight(0), s.Gap(10), s.Padding(0, 8, 2, 0)).Children(func() {
 		ui.Show(short, preview)
 		c.poolControls(draft, update)
 	})
-	c.editorActions(c.T("composerHudOptimizeResetBtn"), reset, func() bool { return draft.Get() == saved }, func() string {
+	c.editorActions(c.T("composerHudOptimizeResetBtn"), reset, func() bool { return draft.Get() != saved }, nil, func() string {
 		if !visible(draft.Get()) {
 			return c.T("composerHudPoolSaveAndHideBtn")
 		}
@@ -181,7 +181,7 @@ func (c *controller) poolControls(draft *ui.Signal[model.ComposerHUDSidebarConfi
 			}
 			on := ui.NewSignal(false)
 			ui.Watch(func() bool { v := draft.Get(); return *field(&v) }, func(now, _ bool) { on.Set(now) })
-			ui.CheckboxBase(on).Label(c.T(key)).Group().Tooltip(c.T(key)).Disabled(c.saving).Style(outlined, s.Justify(s.Center), s.Height(34), s.FontSize(13), s.Padding(0, 8), s.Gap(6), s.FontWeight(s.Medium), s.TextColor(secondary),
+			kit.CheckCard(on, c.T(key)).Disabled(c.saving).Style(s.Justify(s.Center), s.MinHeight(34), s.FontSize(12.5), s.Padding(6, 7), s.Gap(6), s.FontWeight(s.Medium), s.TextColor(secondary),
 				s.Dynamic(func() s.Attr {
 					if on.Get() {
 						return activeStyle()
@@ -189,7 +189,7 @@ func (c *controller) poolControls(draft *ui.Signal[model.ComposerHUDSidebarConfi
 					return s.Background(s.Transparent)
 				})).OnChange(func() { update(func(v *model.ComposerHUDSidebarConfig) { *field(v) = on.Peek() }) }).Children(func() {
 				kit.CheckMark(on.Get)
-				ui.Text(c.T(key)).Style(s.SingleLine(true))
+				ui.Text(c.T(key)).Style(s.MinWidth(0), s.LineHeight(1.35))
 			})
 		}
 	})

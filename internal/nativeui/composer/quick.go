@@ -40,5 +40,5 @@ func (c *controller) quickDialog(open *ui.Signal[bool], hosts func(editPath func
 			})
 		})
 	})
-	ui.DialogFor(c.dialog, c.openDialog)
+	c.dialogs()
 }

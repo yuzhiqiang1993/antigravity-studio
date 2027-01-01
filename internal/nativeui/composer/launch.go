@@ -70,7 +70,6 @@ func (c *controller) hostDialog(panel ui.Element, host string) {
 	title, subtitle := "settingsHostLaunchDialogTitle", "settingsHostLaunchDialogSubtitle"
 	if host == model.HostTypeCLI {
 		title, subtitle = "settingsHostPathDialogTitle", "settingsHostPathDialogSubtitle"
-		panel.Style(s.MaxHeight(430))
 	}
 	c.dialogTitle(panel, c.T(title, "host", name), c.T(subtitle, "host", name))
 	if c.Private {
@@ -135,14 +134,11 @@ func (c *controller) launchEditor(host string, form launchForm) {
 	valid := ui.NewSignal(false)
 	checking := ui.NewSignal(false)
 	c.validatePath(path, valid, checking)
-	disabled := func() bool {
-		if checking.Get() || !valid.Get() || sensitive.MatchString(path.Get()) || c.argsError(args.Get()) != "" || c.Busy("composer.verify") {
-			return true
-		}
-		return !dirty()
+	invalid := func() bool {
+		return checking.Get() || !valid.Get() || sensitive.MatchString(path.Get()) || c.argsError(args.Get()) != "" || c.Busy("composer.verify")
 	}
 	save := func() {
-		if c.saving() || disabled() {
+		if c.saving() || !dirty() || invalid() {
 			return
 		}
 		nextPath, nextArgs := strings.TrimSpace(path.Peek()), strings.TrimSpace(args.Peek())
@@ -190,7 +186,7 @@ func (c *controller) launchEditor(host string, form launchForm) {
 		})
 		ui.Column().Style(outline, s.Padding(12), s.Gap(10), s.Radius(12), s.Background(low), s.BorderColor(s.Palette.Border.Alpha(.60))).Children(func() { c.launchPreview(host, dirty) })
 	})
-	c.editorActions(resetTitle, reset, disabled, func() string { return c.T("commonSave") }, save)
+	c.editorActions(resetTitle, reset, dirty, invalid, func() string { return c.T("commonSave") }, save)
 }
 
 func setLaunchFields(cfg *model.AppConfig, host, path, args string) {
@@ -287,7 +283,7 @@ func (c *controller) pathEditor(path *ui.Signal[string], valid, checking *ui.Sig
 					ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(success))
 					ui.Text(c.T("settingsHostPathDetectedLabel")).Style(s.FontWeight(s.Semibold))
 				})
-				ui.Text(name).Style(s.Font("monospace"), s.SingleLine(true)).Tooltip(name).Selectable()
+				ui.Text(name).Style(s.Font("monospace"), s.BreakAll(true), s.MaxLines(3)).TooltipTruncated().Selectable()
 			})
 			ui.Show(func() bool { return strings.TrimSpace(path.Get()) != detected }, func() {
 				ui.Button(c.T("settingsHostPathFillBtn")).Style(outlined, s.TextColor(success), s.BorderColor(success.Alpha(.3)), s.Background(surface)).Tooltip(c.T("settingsHostPathFillTooltip")).Disabled(c.saving).OnClick(func() { path.Set(detected) })

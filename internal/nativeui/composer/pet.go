@@ -270,7 +270,7 @@ func (c *controller) petScale(label string, value *ui.Signal[float64], lo, hi, s
 			ui.Text(c.T(label))
 			ui.Text(format).Style(s.TextColor(kit.TitleColor))
 		})
-		ui.Box().Style(s.Columns(s.Repeat(4, s.Fr(1))), s.Gap(6)).Children(func() {
+		ui.Box().Style(s.Columns(s.RepeatAutoFit(s.Fr(1).Min(86))), s.Gap(6)).Children(func() {
 			for _, opt := range choices {
 				name := c.T(opt.key)
 				ui.ButtonBase().Label(name).Tooltip(name).Disabled(c.saving).Checked(func() bool { return value.Get() == opt.value }).Style(outlined, s.Height(28), s.FontSize(11.5), s.FontWeight(s.Medium), s.Padding(0, 3), s.Background(low), s.TextColor(secondary),

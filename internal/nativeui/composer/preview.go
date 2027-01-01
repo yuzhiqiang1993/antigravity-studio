@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -117,8 +118,8 @@ func (c *controller) previewDialog(panel ui.Element, cfg model.ComposerHUDConfig
 		})
 	}
 	load()
-	kit.Segmented(section, c.T("composerHudPreviewSpotAll"), c.T("composerHudPreviewSpotQuota"), c.T("composerHudPreviewSpotUsage"), c.T("composerHudPreviewSpotPerf"), c.T("composerHudPreviewSpotPolish")).FillEqually().Label(c.T("composerHudPreviewBadge"))
-	scroll(func() {
+	c.previewSections(panel, section)
+	body := scroll(func() {
 		ui.Dynamic(func() {
 			focus := section.Get()
 			if focus == 4 {
@@ -152,11 +153,30 @@ func (c *controller) previewDialog(panel ui.Element, cfg model.ComposerHUDConfig
 		}
 		c.polishPreview(section, cfg)
 	}).Style(kit.TabMotion(section.Get))
-	kit.Toolbar(func() {
-		ui.Button(c.T("navActivity")).OnClick(func() { c.dismiss(); c.Navigate("activity") })
-		ui.Button(c.T("commonRefresh")).Disabled(loading).OnClick(func() { loading.Set(true); load() })
+	ui.Watch(section.Get, func(_, _ int) { body.ScrollTo(0, 0) })
+	ui.Row().Style(kit.DialogActions).Children(func() {
+		kit.DialogQuietButton(c.T("navActivity"), "activity", func() { c.dismiss(); c.Navigate("activity") })
+		kit.DialogQuietButton(c.T("commonRefresh"), "refresh-cw", func() { loading.Set(true); load() }).Disabled(loading)
 		kit.Spacer()
-		ui.Button(c.T("commonClose")).OnClick(c.dismiss)
+		kit.DialogOutlineButton(c.T("commonClose"), "", c.dismiss)
+	})
+}
+
+func (c *controller) previewSections(panel ui.Element, section *ui.Signal[int]) {
+	labels := []string{c.T("composerHudPreviewSpotAll"), c.T("composerHudPreviewSpotQuota"), c.T("composerHudPreviewSpotUsage"), c.T("composerHudPreviewSpotPerf"), c.T("composerHudPreviewSpotPolish")}
+	title := c.T("composerHudPreviewBadge")
+	size := panel.Size()
+	ui.Show(func() bool { return size.Get().Width < 660 }, func() {
+		current := ui.NewSignal(labels[section.Peek()])
+		kit.DialogSelect(current, labels, nil).Label(title).Style(s.Width(s.Fill), s.NoShrink(true)).OnChange(func() {
+			section.Set(slices.Index(labels, current.Peek()))
+		})
+	}, func() {
+		bar := kit.Segmented(section, labels...).FillEqually()
+		bar.Label(title)
+		for i, text := range labels {
+			bar.Choice(i).Tooltip(text).Style(s.PaddingX(5))
+		}
 	})
 }
 
