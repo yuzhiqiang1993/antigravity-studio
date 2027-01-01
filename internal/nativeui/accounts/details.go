@@ -57,21 +57,29 @@ func (v *page) scores(w windows, now int64) string {
 
 func (v *page) details(e *entry, tab int) {
 	v.openDialog(sheetOptions{
-		title:         v.T("accountsMenuQuota"),
-		subtitle:      v.Mask(e.Profile.Email),
-		icon:          "gauge",
-		width:         560,
-		footerBetween: true,
+		title:    v.T("accountsMenuQuota"),
+		subtitle: v.Mask(e.Profile.Email),
+		icon:     "gauge",
+		width:    640,
 		footer: func(d *sheet) {
-			ui.Row().Style(s.Align(s.Center), s.Wrap(true), s.Gap(6)).Children(func() {
-				kit.DialogOutlineButton(v.T("accountsAnomalyRefreshAccount"), "refresh-cw", func() { v.refreshDialog(e) })
-				kit.DialogOutlineButton(v.T("accountsBrowserReauth"), "log-in", func() { v.authorize(e, false) })
-				kit.DialogOutlineButton(v.T("accountsCheckAvailabilityMenuLabel"), "shield-check", func() { v.check(e) }).Disabled(func() bool { return v.Busy("refresh:" + e.ID) })
+			busy := func() bool { return v.Busy("refresh:"+e.ID) || v.refreshing.Get()[e.ID].IsRefreshing }
+			size := ui.Current().Size()
+			ui.DynamicOn(func() bool { return size.Get().Width < 680 }, func(narrow bool) {
+				secondaryAction := func(key, icon string, click func()) ui.Element {
+					if narrow {
+						return kit.IconButton(icon, v.T(key), click)
+					}
+					return kit.DialogQuietButton(v.T(key), icon, click)
+				}
+				secondaryAction("accountsBrowserReauth", "log-in", func() { v.authorize(e, false) })
+				secondaryAction("accountsCheckAvailabilityMenuLabel", "shield-check", func() { v.check(e) }).Disabled(busy)
 				if e.quota != nil && len(e.quota.BankedResets) > 0 {
-					kit.DialogOutlineButton(v.T("accountsBankedResetAction"), "ticket", func() { v.tickets(e) })
+					secondaryAction("accountsBankedResetAction", "ticket", func() { v.tickets(e) })
 				}
 			})
-			kit.DialogPrimaryButton(v.T("accountsAnomalyAcknowledge"), "", d.close)
+			kit.Spacer()
+			kit.DialogOutlineButton(v.T("commonClose"), "", d.close)
+			kit.DialogPrimaryButton(v.T("accountsAnomalyRefreshAccount"), "refresh-cw", func() { v.refreshDialog(e) }).Disabled(busy)
 		},
 	}, func(d *sheet) {
 		d.profileSummaryCard(e)
@@ -117,7 +125,7 @@ func (d *sheet) profileSummaryCard(e *entry) {
 	ui.Column().Style(kit.DialogSoftCardStyle).Children(func() {
 		ui.Row().Style(line, s.Wrap(true)).Children(func() {
 			if !d.Private && e.Profile.Name != "" {
-				ui.Text(e.Profile.Name).Style(s.FontSize(13), s.FontWeight(s.Semibold))
+				ui.Text(e.Profile.Name).Style(s.MaxWidth(s.Fill), short, s.FontWeight(s.Semibold)).TruncateMiddle().TooltipTruncated()
 			}
 			if e.tierLabel != "" {
 				d.tierBadge(e, false)
@@ -132,12 +140,12 @@ func (d *sheet) profileSummaryCard(e *entry) {
 				for _, tag := range e.Tags {
 					ui.Text(tag).Style(s.Padding(2, 8), s.Radius(99), s.FontSize(11), s.BorderWidth(1),
 						s.BorderColor(s.Palette.Border.Alpha(.55)), s.Background(func() s.Color { return kit.Colors().Surface }),
-						s.TextColor(s.Palette.TextMuted))
+						s.TextColor(s.Palette.TextMuted), s.MaxWidth(s.Fill), s.SingleLine(true)).TruncateMiddle().TooltipTruncated()
 				}
 			})
 		}
 		if note := value(e.CustomNote); !d.Private && note != "" {
-			ui.Text(note).Style(s.FontSize(12), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(4))
+			ui.Text(note).Style(s.FontSize(12), s.LineHeight(1.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(4)).TooltipTruncated()
 		}
 	})
 }
@@ -247,7 +255,7 @@ func (d *sheet) modelDetails(q *model.AccountQuotaSnapshot) {
 				if name == "" {
 					name = m.ID
 				}
-				ui.Text(name).Style(stretch, short, s.FontSize(12.5)).Tooltip(m.ID)
+				ui.Text(name).Style(stretch, short, s.FontSize(12.5)).TruncateMiddle().Tooltip(m.ID)
 				ui.Text(statusText).Style(s.Padding(2, 7), s.Radius(99), s.FontSize(10.5), s.FontWeight(s.Medium),
 					s.Background(statusColor.Alpha(.11)), s.TextColor(statusColor))
 			})

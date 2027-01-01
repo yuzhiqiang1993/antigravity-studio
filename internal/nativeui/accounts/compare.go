@@ -46,26 +46,19 @@ func (v *page) compare(items []*entry) {
 		kit.Segmented(tab, "Gemini", "Claude").FillEqually()
 		ui.Dynamic(func() {
 			snap := v.data.Get()
-			names := make(map[string]string, len(snap.accounts))
+			if snap == nil {
+				return
+			}
 			ids := make([]string, 0, len(snap.accounts))
 			byID := make(map[string]*entry, len(snap.accounts))
 			for _, e := range snap.accounts {
-				names[e.ID] = v.Mask(e.Profile.Email)
 				byID[e.ID] = e
 				ids = append(ids, e.ID)
 			}
-			picker := func(current, other *ui.Signal[string], num string) {
-				choices := func() []string {
-					excluded := other.Get()
-					return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == excluded })
-				}
-				label := func(id string) string { return cmp.Or(names[id], d.T("browserAccountChoose")) }
-				kit.DialogSelect(current, choices, label).Label(v.T("activityTraceAccount", "n", num)).Style(stretch, s.MinWidth(0))
-			}
 			ui.Row().Style(line).Children(func() {
-				picker(a, b, "1")
+				d.comparisonPicker(a, b, "1", ids, byID)
 				kit.IconButton("arrow-left-right", d.T("accountsCompareSwap"), func() { left, right := a.Peek(), b.Peek(); a.Set(right); b.Set(left) })
-				picker(b, a, "2")
+				d.comparisonPicker(b, a, "2", ids, byID)
 			})
 			ui.Dynamic(func() {
 				pair := [2]*entry{byID[a.Get()], byID[b.Get()]}
@@ -85,9 +78,43 @@ func (v *page) compare(items []*entry) {
 	})
 }
 
+// 触发器只占半栏，弹层按邮箱和套餐留足宽度。键盘查找与读屏仍使用完整的脱敏显示名。
+func (d *sheet) comparisonPicker(current, other *ui.Signal[string], num string, ids []string, byID map[string]*entry) {
+	label := func(id string) string {
+		if e := byID[id]; e != nil && e.Profile.Email != "" {
+			return d.Mask(e.Profile.Email)
+		}
+		return d.T("browserAccountChoose")
+	}
+	selected := func() string { return label(current.Get()) }
+	sel := ui.SelectBase(current)
+	sel.Trigger.Label(d.T("activityTraceAccount", "n", num)).Value(selected).Tooltip(selected).Style(kit.SelectTriggerStyle(sel.Open), stretch).Children(func() {
+		ui.Row().Style(stretch).Children(func() {
+			ui.DynamicOn(selected, func(email string) { accountAddress(email, s.Of(short, s.Shrink(1), s.MinWidth(0), s.FontSize(12))) })
+		})
+		kit.SelectChevron(sel.Open)
+	})
+	sel.Popup(func(panel ui.Element) {
+		panel.Style(kit.PopupPanelStyle(), s.Width(430), s.MaxWidth(s.Percent(90)), s.MaxHeight(266))
+		choices := func() []string {
+			excluded := other.Get()
+			return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == excluded })
+		}
+		sel.Items(choices, func(id string, item ui.Element) {
+			item.FocusRing(false).Style(kit.DropdownOptionStyle(), s.Gap(6)).Children(func() {
+				ui.Row().Style(stretch).Tooltip(label(id)).Children(func() { accountAddress(label(id), s.Of(short, s.MinWidth(0), s.Shrink(1))) })
+				if e := byID[id]; e.tierLabel != "" {
+					kit.DrawTierBadge(d.Page, kit.ResolveAccountTierKey(e.AccountInfo, e.quota), true)
+				}
+				kit.Icon("check", 14).Style(s.TextColor(kit.TitleColor), s.Opacity(0), s.When(func() bool { return current.Get() == id }, s.Opacity(1)))
+			})
+		}).RowHeight(36).ItemLabel(label).Scrollbars(false)
+	}, ui.Placement{Align: s.Start, Offset: 5, EdgeMargin: 10, SwallowOutside: true})
+}
+
 func compareCells(label string, cells func()) {
 	ui.Row().Style(line, s.MinHeight(27), s.Padding(4, 0), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.35)), s.FontSize(12)).Children(func() {
-		ui.Text(label).Style(s.Width(s.Percent(31)), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).TooltipTruncated()
+		ui.Text(label).Style(s.Width(s.Percent(31)), s.TextColor(s.Palette.TextMuted), s.MaxLines(2), s.BreakAll(true)).TooltipTruncated()
 		cells()
 	})
 }
@@ -95,7 +122,7 @@ func compareCells(label string, cells func()) {
 func compareRow(label string, values [2]string) {
 	compareCells(label, func() {
 		for _, v := range values {
-			ui.Text(cmp.Or(v, "—")).Style(stretch, s.Basis(0), s.TextAlign(s.End), s.FontWeight(s.Medium), s.SingleLine(true)).TooltipTruncated().Selectable()
+			ui.Text(cmp.Or(v, "—")).Style(stretch, s.Basis(0), s.TextAlign(s.End), s.FontWeight(s.Medium), s.MaxLines(2), s.BreakAll(true)).TooltipTruncated().Selectable()
 		}
 	})
 }
@@ -106,6 +133,7 @@ func (c comparison) values(read func(*entry) string) [2]string {
 
 func (d *sheet) comparisonSummary(c comparison) {
 	ui.Column().Style(kit.DialogCardStyle, s.Gap(1)).Children(func() {
+		d.compareHeading(c, "quotaValueSamplesAccount")
 		compareCells(d.T("accountsComparePlan"), func() {
 			for _, e := range c.pair {
 				ui.Row().Style(stretch, s.Basis(0), s.Justify(s.End)).Children(func() {
@@ -157,7 +185,7 @@ func (d *sheet) compareHeading(c comparison, label string) {
 		for i, e := range c.pair {
 			email := d.Mask(e.Profile.Email)
 			name, _, _ := strings.Cut(email, "@")
-			ui.Text([]string{"① ", "② "}[i]+name).Style(stretch, s.Basis(0), s.TextAlign(s.End), s.FontSize(11), s.TextColor(kit.TitleColor), s.SingleLine(true)).Tooltip(email)
+			ui.Text([]string{"① ", "② "}[i]+name).Style(stretch, s.Basis(0), s.TextAlign(s.End), s.FontSize(11), s.TextColor(kit.TitleColor), s.SingleLine(true)).TruncateMiddle().Tooltip(email)
 		}
 	})
 }
@@ -173,12 +201,16 @@ func (d *sheet) comparisonWindows(c comparison) {
 		}
 		ui.Column().Style(kit.DialogCardStyle, s.Gap(1)).Children(func() {
 			d.compareHeading(c, label)
-			compareRow(d.T("accountsCompareBalance"), c.values(func(e *entry) string {
-				if q := window(e); q != nil {
-					return quotaPercent(q.DisplayRemaining())
+			compareCells(d.T("accountsCompareBalance"), func() {
+				for _, e := range c.pair {
+					value, tone := "—", s.Palette.TextMuted
+					if q := window(e); q != nil {
+						remaining := q.DisplayRemaining()
+						value, tone = quotaPercent(remaining), quotaColor(remaining)
+					}
+					ui.Text(value).Style(stretch, s.TextAlign(s.End), s.Font("monospace"), s.FontWeight(s.Semibold), s.TextColor(tone), s.SingleLine(true)).TooltipTruncated().Selectable()
 				}
-				return ""
-			}))
+			})
 			compareRow(d.T("accountsCardViewResetTime"), c.values(func(e *entry) string {
 				if at := window(e).ResetUnix(); at > 0 {
 					return time.Unix(at, 0).Format("01/02 15:04")

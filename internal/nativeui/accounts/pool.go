@@ -271,7 +271,7 @@ func (v *page) poolMembers(members []*entry, tab int, open *ui.Signal[bool]) {
 				return good
 			}))
 			email := v.Mask(e.Profile.Email)
-			ui.ButtonBase().Label(email).Tooltip(email).Style(stretch, s.Justify(s.Start)).OnClick(func() { open.Set(false); v.details(e, tab) }).Children(func() { ui.Text(email).Style(stretch, s.SingleLine(true), s.Font("monospace")) })
+			ui.ButtonBase().Label(email).Tooltip(email).Style(stretch, s.Justify(s.Start)).OnClick(func() { open.Set(false); v.details(e, tab) }).Children(func() { ui.Text(email).Style(stretch, s.SingleLine(true), s.Font("monospace")).TruncateMiddle() })
 			if e.tierLabel != "" {
 				v.tierBadge(e, true)
 			}
