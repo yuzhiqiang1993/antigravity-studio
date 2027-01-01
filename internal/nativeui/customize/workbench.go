@@ -211,7 +211,14 @@ func (e *workbench) change(group string, fn func(*draft, *model.EditableThemeVar
 }
 func (e *workbench) resetControls() { e.group = ""; e.rebuild.Update(func(n int) int { return n + 1 }) }
 func (e *workbench) undo() {
-	if len(e.history) == 0 || e.busy() {
+	if e.busy() {
+		return
+	}
+	if e.sourceIssue.Peek() != "" {
+		e.beforeSourceChange(e.resetControls)
+		return
+	}
+	if len(e.history) == 0 {
 		return
 	}
 	n := len(e.history) - 1
@@ -229,7 +236,7 @@ func (e *workbench) beforeLeave(done func()) {
 		return
 	}
 	if e.doc.Peek().dirty || e.sourceIssue.Peek() != "" {
-		e.Confirm(e.T("themeWorkbenchDiscardTitle"), e.T("themeWorkbenchDiscardMsg"), done)
+		e.ConfirmDanger(e.T("themeWorkbenchDiscardTitle"), e.T("themeWorkbenchDiscardMsg"), e.T("commonDiscardChanges"), done)
 	} else {
 		done()
 	}
@@ -294,7 +301,7 @@ func (e *workbench) topBar() {
 		}).Disabled(func() bool {
 			return e.busy() || e.Private && e.Mask(e.doc.Get().Manifest.DisplayName) != e.doc.Get().Manifest.DisplayName
 		}).Style(s.Width(180), s.MinWidth(110), s.Padding(4, 8), s.FontSize(15), s.FontWeight(s.Semibold), s.BorderColor(s.Transparent), s.Background(s.Transparent), s.Hover(s.BorderColor(s.Palette.Border)), s.Focused(s.BorderColor(s.Palette.Accent), s.Background(s.Palette.Surface)))
-		ui.Show(func() bool { return e.doc.Get().dirty }, func() {
+		ui.Show(func() bool { return e.doc.Get().dirty || e.sourceIssue.Get() != "" }, func() {
 			ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(s.Hex("#f59e0b"))).Tooltip(e.T("themeWorkbenchUnsaved"))
 		})
 		ui.DynamicOn(func() string {
@@ -307,8 +314,13 @@ func (e *workbench) topBar() {
 		}, func(string) { e.variants() })
 		kit.Spacer()
 		ui.Show(func() bool { return e.doc.Get().readOnly }, func() { kit.Muted(e.T("themeWorkbenchSaveRemix")) })
-		kit.IconButton("undo-2", e.T("themeWorkbenchUndo"), e.undo).Disabled(func() bool { e.doc.Get(); return e.busy() || len(e.history) == 0 })
-		ui.Dynamic(e.saveButtons)
+		ui.Row().Style(s.MarginLeft(s.AutoMargin), s.Wrap(true), s.MaxWidth(s.Fill), s.Align(s.Center), s.Justify(s.End), s.Gap(8)).Children(func() {
+			kit.IconButton("undo-2", e.T("themeWorkbenchUndo"), e.undo).Disabled(func() bool {
+				e.doc.Get()
+				return e.busy() || len(e.history) == 0 && e.sourceIssue.Get() == ""
+			})
+			ui.Dynamic(e.saveButtons)
+		})
 	})
 }
 
@@ -327,7 +339,13 @@ func (e *workbench) variants() {
 		}
 	}
 	if len(names) <= 2 && (len(names) == 1 || light && dark) {
-		segmented(e.variant, icons, names...).Label(e.T("hostThemeApplyPickModeTitle")).Disabled(e.busy).OnChange(e.resetControls)
+		selected := ui.NewSignal(e.variant.Peek())
+		ui.Watch(e.variant.Get, func(i, _ int) { selected.Set(i) })
+		segmented(selected, icons, names...).Label(e.T("hostThemeApplyPickModeTitle")).Disabled(e.busy).OnChange(func() {
+			idx := selected.Peek()
+			selected.Set(e.variant.Peek())
+			e.beforeSourceChange(func() { e.variant.Set(idx); e.resetControls() })
+		})
 	} else {
 		ui.Button(func() string { return names[e.variant.Get()] }).Menu(func(m *ui.Menu) {
 			for i, v := range e.doc.Peek().Variants {
@@ -335,7 +353,9 @@ func (e *workbench) variants() {
 				if !e.Private {
 					label += " (" + v.ID + ")"
 				}
-				m.Item(label).Checked(i == e.variant.Peek()).OnClick(func() { e.variant.Set(i); e.resetControls() })
+				m.Item(label).Checked(i == e.variant.Peek()).OnClick(func() {
+					e.beforeSourceChange(func() { e.variant.Set(i); e.resetControls() })
+				})
 			}
 		}).Disabled(e.busy)
 	}
@@ -348,22 +368,36 @@ func (e *workbench) variants() {
 		key = "themeWorkbenchGenerateDark"
 	}
 	action("plus", e.T(key), func() {
-		e.change("", func(d *draft, v *model.EditableThemeVariant) { d.Variants = append(d.Variants, paired(*v, d.PackID)) })
-		e.variant.Set(len(e.doc.Peek().Variants) - 1)
-		e.resetControls()
+		e.beforeSourceChange(func() {
+			e.change("", func(d *draft, v *model.EditableThemeVariant) { d.Variants = append(d.Variants, paired(*v, d.PackID)) })
+			e.variant.Set(len(e.doc.Peek().Variants) - 1)
+			e.resetControls()
+		})
 	}).Label("+ "+e.T(key)).Tooltip(e.T("themeWorkbenchAddPairedHint")).Disabled(e.busy).Style(s.TextColor(s.Palette.Accent), s.FontSize(11))
 }
 
 func (e *workbench) inspector() {
 	ui.Column().Style(s.Padding(10, 14), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.55))).Children(func() {
-		segmented(e.tab, []string{"palette", "image", "code-xml", "file-json"}, e.T("themeWorkbenchTabColors"), e.T("themeWorkbenchTabWallpaper"), e.T("themeWorkbenchTabSyntax"), e.T("themeWorkbenchTabSource")).FillEqually().OnChange(func() {
-			e.group = ""
-			if e.tab.Peek() == 2 {
-				e.scene.Set(1)
-			}
-			if e.tab.Peek() == 1 {
-				e.scene.Set(slotScene(e.slot.Peek()))
-			}
+		labels := []string{e.T("themeWorkbenchTabColors"), e.T("themeWorkbenchTabWallpaper"), e.T("themeWorkbenchTabSyntax"), e.T("themeWorkbenchTabSource")}
+		selected := ui.NewSignal(e.tab.Peek())
+		ui.Watch(e.tab.Get, func(i, _ int) { selected.Set(i) })
+		bar := kit.Segmented(selected, labels...).FillEqually()
+		for i, label := range labels {
+			bar.Choice(i).Tooltip(label).Style(s.PaddingX(4))
+		}
+		bar.Label(e.T("hostThemePreviewBtn")).OnChange(func() {
+			idx := selected.Peek()
+			selected.Set(e.tab.Peek())
+			e.beforeSourceChange(func() {
+				e.tab.Set(idx)
+				e.group = ""
+				switch idx {
+				case 1:
+					e.scene.Set(slotScene(e.slot.Peek()))
+				case 2:
+					e.scene.Set(1)
+				}
+			})
 		})
 	})
 	motion := kit.TabMotion(e.tab.Get)

@@ -89,6 +89,15 @@ func sourceJSON(v model.EditableThemeVariant) string {
 	return string(buf)
 }
 
+// 未通过校验的输入只保存在文本框里，重建控件前先让用户决定是否丢弃。
+func (e *workbench) beforeSourceChange(change func()) {
+	if issue := e.sourceIssue.Peek(); issue != "" {
+		e.ConfirmDanger(e.T("providerDiscardConfirmTitle"), e.T("themeWorkbenchJsonTitle")+" · "+issue, e.T("commonReset"), change)
+		return
+	}
+	change()
+}
+
 // 仅将完整合法的变体写回草稿，输入过程保留光标，切换变体或撤销由上层重建控件。
 func (e *workbench) sourceEditor() {
 	before := e.current()
@@ -111,28 +120,34 @@ func (e *workbench) sourceEditor() {
 	}
 	copyText := func() { e.copyJSON(raw.Peek()) }
 	kit.Toolbar(func() {
-		ui.Text(title+" ("+before.FileName+")").Style(kit.MutedStyle, s.Grow(1), s.Width(0), s.SingleLine(true), s.FontSize(11), s.FontWeight(s.Semibold))
+		ui.Text(title+" ("+before.FileName+")").Style(kit.MutedStyle, s.Grow(1), s.Width(0), s.SingleLine(true), s.FontSize(11), s.FontWeight(s.Semibold)).TooltipTruncated()
 		action("copy", e.T("themeWorkbenchCopyJson"), copyText).Style(s.FontSize(11), s.TextColor(s.Palette.Accent))
 		kit.IconButton("maximize-2", title+" …", func() { expanded.Set(true) }).Style(s.Size(24))
 	})
 	area := s.Of(sourceField, s.Radius(12), s.Font("monospace"), s.FontSize(11), s.LineHeight(1.625), s.Padding(12), s.When(func() bool { return e.sourceIssue.Get() != "" }, s.BorderColor(s.Palette.Danger)))
 	showError := func() {
-		ui.Text(e.sourceIssue).Style(s.FontSize(11), s.TextColor(s.Palette.Danger), s.MaxLines(3)).Hidden(func() bool { return e.sourceIssue.Get() == "" })
+		ui.Show(func() bool { return e.sourceIssue.Get() != "" }, func() {
+			ui.Row().Style(s.Width(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Text(e.sourceIssue).Role(ui.RoleAlert).Style(s.Grow(1), s.MinWidth(0), s.FontSize(12), s.TextColor(s.Palette.Danger), s.MaxLines(3)).TooltipTruncated()
+				kit.DialogQuietButton(e.T("commonReset"), "rotate-ccw", func() {
+					e.beforeSourceChange(func() { raw.Set(sourceJSON(e.current())); e.sourceIssue.Set("") })
+				})
+			})
+		})
 	}
-	ui.TextArea(raw).Label(title).OnChange(edit).Style(area, s.Height(310)).Scrollbars(false)
 	showError()
+	ui.TextArea(raw).Label(title).OnChange(edit).Style(area, s.Height(310)).Scrollbars(false)
 	ui.Dialog(expanded, func(panel ui.Element) {
 		closeDialog := func() { expanded.Set(false) }
 		kit.StyleDialogPanel(panel, title, 700, .92).Style(s.Height(570))
-		kit.DialogHeader(kit.DialogSpec{Title: title, Icon: "code", CloseLabel: e.T("commonClose"), OnClose: closeDialog})
-		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(10), s.Padding(0, 24, 22, 24)).Children(func() {
-			ui.TextArea(raw).Label(title).OnChange(edit).Style(area, s.Grow(1), s.FontSize(13)).Scrollbars(false).Focus()
+		kit.DialogHeader(kit.DialogSpec{Title: title, Subtitle: before.FileName, Icon: "code", CloseLabel: e.T("commonClose"), OnClose: closeDialog})
+		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(8), s.Padding(0, 24, 14)).Children(func() {
+			ui.TextArea(raw).Label(title).OnChange(edit).Style(area, s.Grow(1), s.MinHeight(0), s.FontSize(13)).Scrollbars(false).Focus()
 			showError()
-			ui.Row().Style(kit.DialogActions).Children(func() {
-				kit.DialogQuietButton(e.T("themeWorkbenchCopyJson"), "copy", copyText)
-				kit.Spacer()
-				kit.DialogOutlineButton(e.T("commonClose"), "", closeDialog)
-			})
+		})
+		kit.DialogFooter(true, func() {
+			kit.DialogQuietButton(e.T("themeWorkbenchCopyJson"), "copy", copyText)
+			kit.DialogOutlineButton(e.T("commonClose"), "", closeDialog)
 		})
 	})
 }

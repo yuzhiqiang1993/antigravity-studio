@@ -51,7 +51,7 @@ func (e *workbench) petPanel() {
 			})
 			if pet != nil {
 				ui.Button(e.T("themeWorkbenchClearWallpaper")).OnClick(func() {
-					e.Confirm(e.T("themeWorkbenchClearWallpaper")+" · "+e.T("hostThemeBadgePet"), e.Mask(d.Manifest.DisplayName), func() {
+					e.ConfirmDanger(e.T("themeWorkbenchClearWallpaper")+" · "+e.T("hostThemeBadgePet"), e.Mask(d.Manifest.DisplayName), e.T("themeWorkbenchClearWallpaper"), func() {
 						e.change("", func(d *draft, _ *model.EditableThemeVariant) { d.Manifest.ComposerPet = nil })
 						e.stage.Set("")
 					})
@@ -122,6 +122,10 @@ func (e *workbench) reloadLocalPreview() {
 	if !e.canReloadLocal() || e.busy() {
 		return
 	}
+	if issue := e.sourceIssue.Peek(); issue != "" {
+		e.Toast(issue)
+		return
+	}
 	svc, src, id := e.Svc, e.original.Source, e.original.PackID
 	var pack model.EditableThemePack
 	e.Load("theme-reload-local", func() error {
@@ -136,7 +140,9 @@ func (e *workbench) reloadLocalPreview() {
 			e.Error(errors.New(e.T("themeWorkbenchOpenFailed", "error", err.Error())))
 			return
 		}
-		e.applyReloadedLocalPack(pack)
+		if e.sourceIssue.Peek() == "" {
+			e.applyReloadedLocalPack(pack)
+		}
 	})
 }
 

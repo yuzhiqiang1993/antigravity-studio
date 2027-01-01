@@ -171,6 +171,12 @@ func TestWorkbenchRoundTrip(t *testing.T) {
 	if e.sourceIssue.Peek() == "" || e.current().Seeds.Primary != original.Seeds.Primary {
 		t.Fatal("不完整的 JSON 未提示或写入草稿")
 	}
+	click(g.T("themeWorkbenchTabColors"))
+	click(g.T("commonCancel"))
+	if e.tab.Peek() != 3 || e.sourceIssue.Peek() == "" {
+		t.Fatal("取消切换后应保留尚未完成的源码")
+	}
+	click(g.T("themeWorkbenchJsonTitle"))
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type(strings.Replace(sourceJSON(original), original.Seeds.Primary, "#194fa2", 1))
 	tt.Frame()
@@ -203,7 +209,7 @@ func TestWorkbenchRoundTrip(t *testing.T) {
 		t.Fatal("取消丢弃后应保留草稿")
 	}
 	click(g.T("themeWorkbenchBack"))
-	click(g.T("commonConfirm"))
+	click(g.T("commonDiscardChanges"))
 	if g.editor.Peek() != nil {
 		t.Fatal("确认后应返回画廊")
 	}

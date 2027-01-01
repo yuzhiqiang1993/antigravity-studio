@@ -70,7 +70,7 @@ func (e *workbench) wallpaperPanel() {
 			outline("image-plus", e.T("themeWorkbenchPickWallpaper"), func() { e.pickImage(slot, false) }).Style(s.Height(32))
 			if wp != nil {
 				action("trash-2", e.T("themeWorkbenchClearWallpaper"), func() {
-					e.Confirm(e.T("themeWorkbenchClearWallpaper"), slot, func() {
+					e.ConfirmDanger(e.T("themeWorkbenchClearWallpaper")+" · "+e.T("themeWorkbenchTabWallpaper"), slot, e.T("themeWorkbenchClearWallpaper"), func() {
 						e.change("", func(_ *draft, v *model.EditableThemeVariant) { *wallSlot(&v.Wallpapers, slot) = nil })
 						e.resetControls()
 					})

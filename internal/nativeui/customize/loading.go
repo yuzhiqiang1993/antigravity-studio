@@ -61,15 +61,20 @@ func (g *gallery) loadingPreview() {
 	c := g.openingCard
 	loop := kit.VisibilityLoop(1200*time.Millisecond, ui.Linear)
 	back := func() { g.openSequence++; g.opening.Set(false) }
-	ui.Row().DragWindow().Style(headerStyle).Children(func() {
+	ui.Shortcut(0, ui.KeyEscape, back)
+	header := ui.Row().DragWindow().Style(headerStyle)
+	size := header.Size()
+	narrow := func() bool { return size.Get().Width < 896 }
+	header.Children(func() {
 		outline("arrow-left", g.T("themeWorkbenchBack"), back).Style(s.Height(32))
-		ui.Text(g.Mask(c.title())).Style(kit.HeadingStyle, s.MaxLines(1))
-		if !g.Private {
-			kit.Muted(c.PackID)
-		}
-		kit.Spacer()
-		shimmer(loop, 80, 32)
-		shimmer(loop, 96, 32)
+		ui.Text(g.Mask(c.title())).Style(kit.HeadingStyle, s.Grow(1), s.Basis(0), s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
+		ui.Show(func() bool { return !narrow() }, func() {
+			if !g.Private {
+				ui.Text(c.PackID).Style(kit.MutedStyle, s.MaxWidth(240), s.SingleLine(true)).TooltipTruncated()
+			}
+			shimmer(loop, 80, 32)
+			shimmer(loop, 96, 32)
+		})
 	})
 	refreshBar()
 	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
@@ -89,7 +94,7 @@ func (g *gallery) loadingPreview() {
 			})
 			shimmer(loop, s.Fill, 32)
 		})
-		ui.Column().Style(s.Width(356), s.Padding(14), s.Gap(12), s.Background(s.Palette.Surface)).Children(func() {
+		ui.Column().Hidden(narrow).Style(s.Width(356), s.Padding(14), s.Gap(12), s.Background(s.Palette.Surface)).Children(func() {
 			shimmer(loop, s.Fill, 32)
 			for range 6 {
 				shimmer(loop, s.Fill, 56)

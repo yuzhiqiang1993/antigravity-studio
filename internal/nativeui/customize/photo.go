@@ -96,15 +96,20 @@ func (e *workbench) imageStudio(photo *photograph, panel ui.Element) {
 		e.Load("theme-crop", func() error { bm = ui.NewBitmap(renderCrop(photo.img, options, 640, 360)); return nil }, func(error) { preview.Set(bm) })
 	})
 	closeDialog := func() { e.photo.Set(nil) }
+	ui.Watch(e.photo.Get, func(next, prev *photograph) {
+		if next == nil && prev == photo && e.busy() {
+			e.photo.Set(photo)
+		}
+	})
 	kit.DialogScaffold(panel, kit.DialogSpec{
 		Title:         title,
 		Icon:          "image",
 		Width:         680,
 		CloseLabel:    e.T("commonClose"),
 		OnClose:       closeDialog,
-		FooterBetween: true,
+		CloseDisabled: e.busy,
 	}, func() {
-		ui.Image(preview).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(255), s.Radius(10))
+		ui.Image(preview).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(255), s.MaxHeight(func() s.Length { return s.Px(ui.Current().Size().Get().Height * .32) }), s.Radius(10))
 		ui.Column().Style(kit.DialogCardStyle).Children(func() {
 			for _, option := range []struct {
 				key    string
@@ -121,7 +126,7 @@ func (e *workbench) imageStudio(photo *photograph, panel ui.Element) {
 				n := ui.NewSignal(*option.value(&start))
 				ui.Watch(settings.Get, func(current, _ crop) { n.Set(*option.value(&current)) })
 				ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
-					ui.Text(label).Style(s.Width(130), s.MaxLines(1))
+					ui.Text(label).Style(s.Width(130), s.MaxWidth(s.Percent(38)), s.MaxLines(2)).TooltipTruncated()
 					ui.Slider(n, option.lo, option.hi).Label(label).Style(s.Grow(1)).OnChange(func() {
 						current := settings.Peek()
 						*option.value(&current) = math.Round(n.Peek())
@@ -153,11 +158,9 @@ func (e *workbench) imageStudio(photo *photograph, panel ui.Element) {
 			}
 		})
 	}, func() {
-		kit.DialogOutlineButton(e.T("commonClose"), "", closeDialog).Disabled(e.busy)
-		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-			kit.DialogOutlineButton(e.T("themeImgApplyBoth"), "", func() { e.applyCrop(photo, settings.Peek(), true) }).Disabled(e.busy)
-			kit.DialogPrimaryButton(e.T("themeImgApplySlot"), "check", func() { e.applyCrop(photo, settings.Peek(), false) }).Disabled(e.busy)
-		})
+		kit.DialogOutlineButton(e.T("commonClose"), "", closeDialog).Disabled(e.busy).Style(s.MarginRight(s.AutoMargin))
+		kit.DialogOutlineButton(e.T("themeImgApplyBoth"), "", func() { e.applyCrop(photo, settings.Peek(), true) }).Disabled(e.busy)
+		kit.DialogPrimaryButton(e.T("themeImgApplySlot"), "check", func() { e.applyCrop(photo, settings.Peek(), false) }).Disabled(e.busy)
 	})
 }
 
