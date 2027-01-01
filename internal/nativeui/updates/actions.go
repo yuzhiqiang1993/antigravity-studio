@@ -66,7 +66,7 @@ func (v *screen) button(key string, look s.Attr, busy string, click, icon func()
 		} else if icon != nil {
 			icon()
 		}
-		ui.Text(label).Style(s.LineHeight(1.333), s.MinWidth(0))
+		ui.Text(label).Style(s.LineHeight(1.333), s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 	})
 }
 
@@ -130,7 +130,7 @@ func (v *screen) actions(r model.UpdateCheckResult, status string) {
 			v.button("updateDialogRestrictedOpenReleases", primary, "updates.releases", v.openReleases, nil)
 		default:
 			if !required {
-				v.button("updateDialogLater", outlined, "", v.dismiss, nil)
+				kit.DialogQuietButton(v.T("updateDialogLater"), "", v.dismiss).Disabled(v.blocked)
 			}
 			switch status {
 			case "completed":
@@ -151,8 +151,10 @@ func (v *screen) secondaryActions(r model.UpdateCheckResult, status string) {
 			Style(s.Gap(6), s.FontWeight(s.Medium), s.Dynamic(func() s.Attr { c := kit.TitleColor(); return s.Of(s.TextColor(c), s.Hover(s.TextColor(c))) }))
 	}
 	if r.Enforcement == model.UpdateEnforcementRequired {
-		v.link("updateDialogRestrictedOpenReleases", v.openReleases, func() { kit.Icon("external-link", 13) }).
-			Disabled(v.releasesDisabled).Style(s.FontWeight(s.Medium))
+		if canDownload(r) || status == "downloading" {
+			v.link("updateDialogRestrictedOpenReleases", v.openReleases, func() { kit.Icon("external-link", 13) }).
+				Disabled(v.releasesDisabled).Style(s.FontWeight(s.Medium))
+		}
 		v.link("updateDialogQuitApp", func() { v.confirm(r, quit) }, func() { kit.Icon("power", 13) }).Disabled(v.blocked).Style(s.Hover(s.TextColor(s.Palette.Danger)))
 	} else if canIgnore(r, v.download.Peek()) {
 		v.link("updateDialogIgnoreVersion", func() { v.ignore(r) }, nil).Disabled(v.blocked)

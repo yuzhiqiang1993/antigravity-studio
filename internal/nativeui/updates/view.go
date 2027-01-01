@@ -27,7 +27,7 @@ func (v *screen) render() {
 
 func (v *screen) content(r model.UpdateCheckResult) {
 	status := ui.NewMemo(func() string { return phase(r, v.download.Get()) })
-	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Basis(s.Auto), s.MinHeight(0), s.Padding(4, 0, 8)).Children(func() {
+	body := ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Basis(s.Auto), s.MinHeight(0), s.Padding(4, 0, 8)).Children(func() {
 		ui.Dynamic(v.checkNotice)
 		if !r.HasUpdate {
 			ui.Show(v.restricted, nil, v.checkSettings)
@@ -35,8 +35,14 @@ func (v *screen) content(r model.UpdateCheckResult) {
 		}
 		v.policy(r)
 		v.versionInfo(r)
-		v.changelog(r.ReleaseNotes)
 		ui.DynamicOn(status.Get, func(state string) { v.statusPanel(r, state) })
+		v.changelog(r.ReleaseNotes)
+	})
+	// 仅阶段改变时带回操作反馈，下载进度更新不打断阅读。
+	ui.Watch(status.Get, func(state, prev string) {
+		if state != prev {
+			body.ScrollTo(0, 0)
+		}
 	})
 	ui.Row().Style(kit.DialogActions).Children(func() {
 		if r.HasUpdate {
@@ -75,9 +81,9 @@ func (v *screen) policy(r model.UpdateCheckResult) {
 
 func (v *screen) versionInfo(r model.UpdateCheckResult) {
 	name := assetName(r)
-	ui.Column().Role(ui.RoleGroup).Label(name).Tooltip(name).Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface),
-		s.Radius(12), s.Padding(14), s.Gap(10)).ContextMenu(v.versionMenu).Children(func() {
-		ui.Row().Style(s.Justify(s.SpaceBetween), s.Gap(16)).Children(func() {
+	ui.Column().Role(ui.RoleGroup).Label(name).Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface),
+		s.Radius(12), s.Padding(12, 14, 8), s.Gap(8)).ContextMenu(v.versionMenu).Children(func() {
+		ui.Row().Tooltip(name).Style(s.Justify(s.SpaceBetween), s.Gap(16)).Children(func() {
 			v.version("updateDialogCurrentVersion", cmp.Or(r.CurrentVersion, model.AppVersion), false)
 			ui.Show(v.checking, func() {
 				spin(kit.Icon("refresh-cw", 14).Label(v.T("settingsCheckingUpdate")).Style(s.TextColor(kit.TitleColor)))
@@ -86,8 +92,11 @@ func (v *screen) versionInfo(r model.UpdateCheckResult) {
 			})
 			v.version("updateDialogLatestVersion", r.LatestVersion, true)
 		})
-		ui.DynamicOn(func() bool { return ready(r, v.download.Get()) }, func(verified bool) {
-			v.metadata(r, verified)
+		ui.Row().Style(s.Gap(8), s.PaddingTop(6), s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.55))).Children(func() {
+			ui.DynamicOn(func() bool { return ready(r, v.download.Get()) }, func(verified bool) {
+				v.metadata(r, verified)
+			})
+			kit.IconButton("ellipsis", v.T("accountsMoreActionsTooltip"), nil).Menu(v.versionMenu).Style(s.Size(28), s.NoShrink(true), s.MarginLeft(s.AutoMargin), s.TextColor(variantText))
 		})
 	})
 }
@@ -126,8 +135,7 @@ func (v *screen) metadata(r model.UpdateCheckResult, verified bool) {
 		return
 	}
 	ui.Row().Style(mono, s.FontSize(11), s.LineHeight(1.5),
-		s.TextColor(tertiary), s.GapX(8), s.GapY(4), s.Wrap(true), s.PaddingTop(10),
-		s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.55))).Children(func() {
+		s.TextColor(tertiary), s.GapX(8), s.GapY(4), s.Wrap(true), s.MinWidth(0)).Children(func() {
 		for i, part := range parts {
 			if i > 0 {
 				ui.Text("·").AccessHidden(true)
@@ -137,7 +145,7 @@ func (v *screen) metadata(r model.UpdateCheckResult, verified bool) {
 	})
 }
 
-// 有新版时保留原生版的复查和发布页入口，避免挤占旧版弹窗的主操作区。
+// 版本卡的更多按钮和右键菜单复用同一组动作。
 func (v *screen) versionMenu(m *ui.Menu) {
 	m.Item(v.T("settingsCheckUpdateBtn")).Disabled(v.blocked() || v.download.Peek().Status == "downloading" || v.launched.Peek()).
 		OnClick(func() { v.check(manualCheck) })

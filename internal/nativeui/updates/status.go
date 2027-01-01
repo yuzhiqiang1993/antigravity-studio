@@ -38,7 +38,10 @@ func (v *screen) statusPanel(r model.UpdateCheckResult, status string) {
 		if assetName(r) != "" {
 			key = "updateDialogMissingSignature"
 		}
-		ui.Text(v.T(key)).Style(s.MarginTop(12), s.TextColor(variantText), s.LineHeight(1.625))
+		ui.Row().Role(ui.RoleAlert).Style(statusBox, warning).Children(func() {
+			kit.Icon("triangle-alert", 15)
+			ui.Text(v.T(key)).Style(s.MinWidth(0), s.Grow(1))
+		})
 	}
 	switch status {
 	case "downloading":
@@ -50,10 +53,12 @@ func (v *screen) statusPanel(r model.UpdateCheckResult, status string) {
 			ui.Row().Style(s.Gap(8), s.MinWidth(0), s.Grow(1)).Children(func() {
 				kit.Icon("circle-alert", 15)
 				message := func() string { return v.problem("updateDialogDownloadFailed", v.download.Get().Error) }
-				ui.Text(message).Style(s.SingleLine(true)).Tooltip(message)
+				ui.Text(message).Style(s.MinWidth(0), s.Grow(1), s.MaxLines(3)).TooltipTruncated()
 			})
-			v.link("updateDialogRestrictedOpenReleases", v.openReleases, nil).Disabled(v.releasesDisabled).
-				Style(s.TextColor(errorText), s.Hover(s.TextColor(errorText)), s.Underline(true))
+			if !required && canDownload(r) {
+				v.link("updateDialogRestrictedOpenReleases", v.openReleases, nil).Disabled(v.releasesDisabled).
+					Style(s.TextColor(errorText), s.Hover(s.TextColor(errorText)), s.Underline(true))
+			}
 		})
 	}
 	if required && status != "completed" {
@@ -117,7 +122,7 @@ func (v *screen) inFlightNotice() {
 }
 
 func (v *screen) progress(required bool) {
-	ui.Column().Style(statusBox, softSurface, s.BorderColor(s.Palette.Border)).Children(func() {
+	ui.Column().Role(ui.RoleStatus).Style(statusBox, softSurface, s.BorderColor(s.Palette.Border)).Children(func() {
 		ui.Row().Style(s.Wrap(true), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
 			ui.Row().Style(s.Gap(6), s.FontWeight(s.Semibold), s.TextColor(kit.TitleColor)).Children(func() {
 				spin(kit.Icon("refresh-cw", 13))
@@ -155,15 +160,17 @@ func (v *screen) progressTrack(known bool, background func() s.Color) {
 		ui.ProgressBar(func() float64 { return float64(progress.Get()) }).Label(v.T("updateDialogDownloading")).Style(track)
 		return
 	}
-	// 保留原生进度语义。未知长度使用原版 40% 滑块，减少动态时静态铺满。
+	// 未知长度保留原生不定进度语义。减少动态时用居中短条，避免误读为已完成。
 	const period = 1100 * time.Millisecond
 	start := ui.Current().Now()
 	ui.ProgressBar(-1.0).Label(v.T("updateDialogDownloading")).Style(track).Draw(func(p *ui.Painter, r ui.Rect) {
 		fill := r
-		if !p.ReduceMotion() {
+		fill.W *= .4
+		if p.ReduceMotion() {
+			fill.X += (r.W - fill.W) / 2
+		} else {
 			p.AnimationFrame()
 			phase := float32(p.Now().Sub(start)%period) / float32(period)
-			fill.W *= .4
 			fill.X += fill.W * (-1 + 4.2*standardEase(phase))
 		}
 		p.Clip(r, 3, func() { p.Fill(fill, tint.Peek(), 3) })

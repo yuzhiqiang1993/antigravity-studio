@@ -139,7 +139,7 @@ func (v *screen) changelog(raw string) {
 			}
 		}
 	})
-	ui.ScrollView().Scrollbars(false).Label(label).Style(kit.TabMotion(selected.Get), s.MinHeight(120), s.MaxHeight(230), s.Radius(12), s.Padding(14), softSurface,
+	ui.Column().Label(label).Style(kit.TabMotion(selected.Get), s.Radius(12), s.Padding(14), softSurface,
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.5)), s.TextColor(secondary), s.LineHeight(1.625)).Children(func() {
 		ui.Dynamic(func() {
 			text := zh
