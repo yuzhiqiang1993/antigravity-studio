@@ -49,9 +49,9 @@ func (a *screen) toolbar() {
 		s.Background(func() s.Color { return kit.Colors().Low.Alpha(.86) }), s.Shadow(s.BoxShadow{Y: 1, Blur: 3, Color: s.RGBA(0, 0, 0, .045)})).Children(func() {
 		ui.Row().Style(line, s.Wrap(true), s.Gap(10), s.Padding(10, 14)).Children(func() {
 			ui.Row().Scrollbars(false).Style(s.Overflow(s.ScrollX), s.MaxWidth(s.Fill)).Children(a.timeControls)
-			a.searchField()
+			commitSearch := a.searchField()
 			ui.Row().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.End), s.Gap(10)).Children(func() {
-				a.filterButton()
+				a.filterButton(commitSearch)
 				rule(16)
 				a.followButton()
 			})
@@ -114,7 +114,7 @@ func (a *screen) timeControls() {
 	})
 }
 
-func (a *screen) searchField() {
+func (a *screen) searchField() func() {
 	var cancel func()
 	stop := func() {
 		if cancel != nil {
@@ -138,17 +138,25 @@ func (a *screen) searchField() {
 		q.Search, q.Page = term, 1
 		a.apply(q)
 	}
-	ui.SearchField(a.search).Placeholder(a.T("activitySearchPlaceholder")).OnSubmit(run).OnChange(func() {
+	label := a.T("activitySearchPlaceholder")
+	field := ui.SearchField(a.search).Placeholder(label).Password(a.Private).OnSubmit(run).Label(label).OnChange(func() {
 		stop()
 		cancel = ui.Current().After(200*time.Millisecond, run)
 	}).Style(s.Width(145), s.MinWidth(145), s.Grow(1), s.MaxWidth(240), s.Height(36), s.Radius(12), s.FontSize(13), s.FontWeight(s.Medium), s.Background(surfaceVariant(0)),
 		s.When(func() bool { return strings.TrimSpace(a.search.Get()) != "" }, s.BorderColor(s.Palette.Accent.Alpha(.48))), s.Focused(s.BorderColor(s.Palette.Accent)), feedback)
+	field.Tooltip(label + "  " + ui.ShortcutText(ui.Cmd, ui.KeyF))
+	ui.Shortcut(ui.Cmd, ui.KeyF, func() { field.Focus() })
+	return run
 }
 
-func (a *screen) filterButton() {
+func (a *screen) filterButton(commitSearch func()) {
 	count := ui.NewMemo(func() int { return filterCount(a.query.Get()) })
 	has := func() bool { return count.Get() > 0 }
-	ui.ButtonBase().Group().Label(a.T("activityFilterButton")).Style(control, s.When(has, active)).OnClick(func() { a.filters.Set(true) }).Children(func() {
+	ui.ButtonBase().Group().Label(a.T("activityFilterButton")).Style(control, s.When(has, active)).OnClick(func() {
+		// 先提交仍在防抖期的关键词，避免弹窗快照覆盖刚输入的搜索。
+		commitSearch()
+		a.filters.Set(true)
+	}).Children(func() {
 		kit.Icon("funnel", 14).Style(actionMotion)
 		ui.Text(a.T("activityFilterButton")).Style(s.NoWrap(true))
 		ui.Show(has, func() {

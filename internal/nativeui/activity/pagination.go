@@ -12,12 +12,9 @@ import (
 // 标题上的数量与保留期也分别保留原生版手动刷新、打开日志目录的入口。
 func (a *screen) headerInfo() {
 	ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
-		ui.ButtonBase().Label(a.T("commonRefresh")).Tooltip(a.T("commonRefresh")).Style(quiet, s.Height(24), s.Radius(16), s.PaddingX(10),
-			s.Background(s.Palette.Accent.Alpha(.1)), s.TextColor(kit.TitleColor), s.Hover(s.Background(s.Palette.Accent.Alpha(.18)))).OnClick(func() {
-			if !a.loading.Peek() {
-				a.refresh()
-			}
-		}).Children(func() {
+		ui.ButtonBase().Label(a.T("commonRefresh")).Tooltip(a.T("commonRefresh")).Disabled(a.loading).Style(quiet, s.Height(26), s.Gap(6), s.Radius(14), s.PaddingX(10),
+			s.Background(s.Palette.Accent.Alpha(.1)), s.TextColor(kit.TitleColor), s.Hover(s.Background(s.Palette.Accent.Alpha(.18)))).OnClick(a.refresh).Children(func() {
+			kit.Icon("refresh-cw", 13)
 			ui.Text(func() string {
 				if page := a.data.Get(); page != nil {
 					return strconv.Itoa(page.Statistics.TotalCount)
@@ -144,7 +141,7 @@ func (a *screen) pagination() {
 		ui.Row().Style(mono, s.Align(s.Center), s.Gap(5), s.FontWeight(s.Semibold)).Children(func() {
 			jump := ui.NewSignal(strconv.Itoa(a.query.Peek().Page))
 			ui.Watch(func() int { return a.query.Get().Page }, func(n, _ int) { jump.Set(strconv.Itoa(n)) })
-			ui.TextInput(jump).OnSubmit(func() {
+			field := ui.TextInput(jump).OnSubmit(func() {
 				n, err := strconv.Atoi(strings.TrimSpace(jump.Peek()))
 				if err != nil {
 					n = a.query.Peek().Page
@@ -152,8 +149,17 @@ func (a *screen) pagination() {
 				n = min(max(n, 1), pages())
 				jump.Set(strconv.Itoa(n))
 				a.page(n)
-			}).Style(mono, s.Width(func() s.Length { return s.Px(float32(8*max(1, len(jump.Get())) + 6)) }), s.MinWidth(0), s.MaxWidth(68), s.Height(22), s.Padding(0), s.BorderWidth(0), s.Background(s.Transparent),
-				s.FontSize(12), s.FontWeight(s.Semibold), s.TextAlign(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.Background(s.Palette.Accent.Alpha(.1))), feedback).Label(a.T("activityPageTitle"))
+			})
+			field.Label(a.T("activityPageTitle")).Style(mono, s.Width(func() s.Length { return s.Px(float32(8*len(strconv.Itoa(pages())) + 16)) }), s.MinWidth(36), s.MaxWidth(68), s.Height(28), s.Padding(0, 4), s.Radius(7),
+				s.FontSize(12), s.FontWeight(s.Semibold), s.TextAlign(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover)), s.Focused(s.BorderColor(s.Palette.Accent)), feedback)
+			field.OnFocus(func(focused bool) {
+				if focused {
+					field.SetTextSelection(0, len(jump.Peek()))
+				} else {
+					jump.Set(strconv.Itoa(a.query.Peek().Page))
+				}
+			})
+			field.OnShortcut(0, ui.KeyEscape, func() { jump.Set(strconv.Itoa(a.query.Peek().Page)) })
 			ui.Text("/")
 			ui.Button(func() string { return strconv.Itoa(pages()) }).Style(quiet, mono, s.Height(22), s.TextColor(s.Palette.Text), s.FontWeight(s.Semibold)).OnClick(func() { a.page(pages()) })
 		})

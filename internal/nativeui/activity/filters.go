@@ -39,20 +39,23 @@ func (a *screen) dateDialog(panel ui.Element) {
 	}
 	kit.Checkbox(live, a.T("usageFollowNowLabel"))
 	kit.Muted(a.T("activityRetentionHint"))
-	problem := ui.NewSignal("")
-	ui.Show(func() bool { return problem.Get() != "" }, func() { ui.Text(problem).Style(s.TextColor(s.Palette.Danger)) })
+	problem := func() string {
+		lo, hi := start.Get().Truncate(time.Minute), end.Get().Truncate(time.Minute)
+		switch {
+		case lo.IsZero() || !live.Get() && hi.IsZero():
+			return a.T("studioDateRangeInvalid")
+		case lo.After(time.Now()):
+			return a.T("studioDateRangeStartInFuture")
+		case !live.Get() && hi.Before(lo):
+			return a.T("studioDateRangeReversed")
+		}
+		return ""
+	}
+	ui.Text(problem).Role(ui.RoleAlert).Style(s.TextColor(s.Palette.Danger)).Hidden(func() bool { return problem() == "" })
 	ui.Row().Style(kit.DialogActions).Children(func() {
 		ui.Button(a.T("commonCancel")).Style(kit.DialogOutlineStyle).OnClick(func() { a.dates.Set(false) })
-		ui.PrimaryButton(a.T("commonApply")).Style(kit.DialogPrimaryStyle).OnClick(func() {
+		ui.PrimaryButton(a.T("commonApply")).Style(kit.DialogPrimaryStyle).Disabled(func() bool { return problem() != "" }).OnClick(func() {
 			lo, hi := start.Peek().Truncate(time.Minute), end.Peek().Truncate(time.Minute)
-			if lo.After(time.Now()) {
-				problem.Set(a.T("studioDateRangeStartInFuture"))
-				return
-			}
-			if !live.Peek() && hi.Before(lo) {
-				problem.Set(a.T("studioDateRangeReversed"))
-				return
-			}
 			r := &model.CustomDateRange{StartDate: lo.Format(time.DateOnly), StartTime: lo.Format(minute), FollowNow: live.Peek()}
 			if !r.FollowNow {
 				r.EndDate, r.EndTime = hi.Format(time.DateOnly), hi.Format(minute)
@@ -266,25 +269,26 @@ func checkedCount(items []option) int {
 func (a *screen) filterBody(q model.ActivityQuery, f *model.ActivityFilterFacets) {
 	groups := dimensions(&q, f)
 	all := make([][]option, len(groups))
+	searches := make([]ui.Signal[string], len(groups))
 	for i, d := range groups {
 		all[i] = a.choices(d)
 	}
 	current, core := ui.NewSignal(0), ui.NewSignal(q.OnlyAiChat)
 	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.4)), s.Radius(12), s.Overflow(s.Clip)).Children(func() {
-		ui.Column().Style(s.Width(208), s.MaxWidth(s.Percent(40)), s.Padding(8), s.Gap(6), s.Background(surfaceVariant(.32)), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.4))).Children(func() {
-			ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(4)).Children(func() {
+		ui.Column().Style(s.Width(188), s.MaxWidth(s.Percent(40)), s.Padding(6), s.Gap(4), s.Background(surfaceVariant(.32)), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.4))).Children(func() {
+			ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(1)).Children(func() {
 				for i, d := range groups {
 					a.facetTab(d.label, all[i], current, i)
 				}
 			})
-			ui.Row().Style(line, s.Padding(10), s.Radius(8), s.Background(s.Palette.Border.Alpha(.2)), s.When(core, active)).Children(func() {
+			ui.CheckboxBase(core).Group().Label(a.T("activityFilterCoreChat")).Style(kit.DropdownOptionStyle(), line, s.Padding(9, 8), s.Background(s.Palette.Border.Alpha(.2))).Children(func() {
 				kit.Icon("sparkles", 14)
-				ui.Text(a.T("activityFilterCoreChat")).Style(s.Grow(1), s.FontSize(12), s.SingleLine(true)).TooltipTruncated().OnClick(func() { core.Set(!core.Peek()) })
-				kit.Checkbox(core, "").Label(a.T("activityFilterCoreChat"))
+				ui.Text(a.T("activityFilterCoreChat")).Style(s.Grow(1), s.FontSize(12), s.SingleLine(true)).TooltipTruncated()
+				kit.CheckMark(core.Get)
 			})
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Padding(12), s.Gap(8), kit.ChangeFade(current.Get)).Children(func() {
-			ui.DynamicOn(current.Get, func(i int) { a.facetOptions(groups[i], all[i], i) })
+			ui.DynamicOn(current.Get, func(i int) { a.facetOptions(groups[i], all[i], i, &searches[i]) })
 		})
 	})
 	a.selectedFacets(all)
@@ -301,7 +305,8 @@ func (a *screen) filterBody(q model.ActivityQuery, f *model.ActivityFilterFacets
 		}).Style(s.TextColor(s.Palette.TextMuted))
 		kit.Spacer()
 		ui.Button(a.T("activityFilterResetAll")).Style(quiet, s.Height(32), s.PaddingX(12)).OnClick(func() {
-			for _, items := range all {
+			for i, items := range all {
+				searches[i].Set("")
 				for _, it := range items {
 					it.checked.Set(false)
 				}
@@ -346,16 +351,23 @@ func (a *screen) filteredOptions(items []option, needle string) []option {
 
 func (a *screen) optionList(items []option, search *ui.Signal[string], label string) {
 	results := ui.NewMemoFunc(func() []option { return a.filteredOptions(items, search.Get()) }, nil)
-	ui.List(results, func(it option) string { return it.key }, func(it option, _ ui.ListRow) {
-		ui.Row().Style(line, s.FontSize(12), s.Padding(8), s.Radius(8), s.MarginBottom(5), s.BorderWidth(1), s.BorderColor(s.Transparent), s.Hover(s.Background(s.Palette.Border.Alpha(.18))), s.When(it.checked, s.BorderColor(s.Palette.Accent.Alpha(.4)), s.Background(s.Palette.Accent.Alpha(.07)), s.FontWeight(s.Semibold)), feedback).OnClick(func() { it.checked.Set(!it.checked.Peek()) }).Children(func() {
-			kit.Checkbox(it.checked, "").Label(it.label)
-			ui.Text(it.label).Style(s.Grow(1), s.SingleLine(true)).Tooltip(it.label)
+	list := ui.List(results, func(it option) string { return it.key }, func(it option, _ ui.ListRow) {
+		ui.CheckboxBase(it.checked).Group().Label(it.label).Style(kit.DropdownOptionStyle(), line, s.FontSize(12), s.Padding(8), s.MarginBottom(3)).Children(func() {
+			kit.CheckMark(it.checked.Get)
+			ui.Text(it.label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true)).Tooltip(it.label)
 			if it.count >= 0 {
 				kit.Muted(strconv.FormatInt(it.count, 10))
 			}
 		})
-	}).Style(s.Grow(1)).Label(label).Hidden(func() bool { return len(results.Get()) == 0 }).Scrollbars(false)
-	ui.Show(func() bool { return len(results.Get()) == 0 }, func() { kit.Empty(a.T("activityFilterNoMatches"), "") })
+	}).Style(s.Grow(1), s.MinHeight(0)).Label(label)
+	list.Hidden(func() bool { return len(results.Get()) == 0 }).Scrollbars(false)
+	ui.Watch(search.Get, func(string, string) { list.ScrollTo(0, s.Start) })
+	ui.Show(func() bool { return len(results.Get()) == 0 }, func() {
+		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(6)).Children(func() {
+			kit.Muted(a.T("activityFilterNoMatches"))
+			kit.DialogQuietButton(a.T("commonClearInput"), "x", func() { search.Set("") }).Hidden(func() bool { return search.Get() == "" })
+		})
+	})
 }
 
 func (a *screen) facetTab(key string, items []option, current *ui.Signal[int], i int) {
@@ -366,7 +378,7 @@ func (a *screen) facetTab(key string, items []option, current *ui.Signal[int], i
 			return label + "  (" + strconv.Itoa(n) + ")"
 		}
 		return label
-	}).Style(quiet, s.Height(36), s.PaddingX(10), s.Gap(8), s.Justify(s.Start), s.Radius(8), s.When(func() bool { return current.Get() == i }, active, s.FontWeight(s.Semibold))).OnClick(func() { current.Set(i) }).Children(func() {
+	}).Checked(func() bool { return current.Get() == i }).Style(kit.DropdownOptionStyle(), s.Height(28), s.PaddingX(8), s.Justify(s.Start), s.FontSize(12)).OnClick(func() { current.Set(i) }).Children(func() {
 		switch i {
 		case 0:
 			kit.Icon("laptop", 15)
@@ -390,15 +402,19 @@ func (a *screen) facetTab(key string, items []option, current *ui.Signal[int], i
 	})
 }
 
-func (a *screen) facetOptions(d dimension, items []option, i int) {
-	search := ui.NewSignal("")
+func (a *screen) facetOptions(d dimension, items []option, i int, search *ui.Signal[string]) {
 	hints := []string{"activityFilterClientHint", "activityFilterModelHint", "activityFilterRouteHint", "activityFilterSessionHint", "activityFilterStatusHint", "activityFilterPurposeDesc", "activitySearchPlaceholder"}
 	kit.Toolbar(func() {
 		ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
 			ui.Text(a.T(d.label)).Style(s.FontWeight(s.Bold))
 			ui.Text(a.T(hints[i])).Style(kit.MutedStyle, s.FontSize(11))
 		})
-		ui.Button(a.T("activityModelLatencyFilterSelectAll")).Style(quiet, s.TextColor(kit.TitleColor), s.FontSize(11), s.Height(24)).OnClick(func() {
+		ui.Button(func() string {
+			if strings.TrimSpace(search.Get()) != "" {
+				return a.T("usageFilterSelectMatched")
+			}
+			return a.T("activityModelLatencyFilterSelectAll")
+		}).Style(quiet, s.TextColor(kit.TitleColor), s.FontSize(12), s.Height(26)).Disabled(func() bool { return len(a.filteredOptions(items, search.Get())) == 0 }).OnClick(func() {
 			for _, it := range a.filteredOptions(items, search.Peek()) {
 				it.checked.Set(true)
 			}
@@ -409,7 +425,8 @@ func (a *screen) facetOptions(d dimension, items []option, i int) {
 			}
 		})
 	})
-	ui.SearchField(search).Placeholder(a.T(d.search)).Style(s.Width(s.Fill), s.Height(30), s.FontSize(12))
+	field := ui.SearchField(search).Label(a.T(d.search)).Placeholder(a.T(d.search)).Style(s.Width(s.Fill), s.Height(32), s.FontSize(12))
+	ui.Shortcut(ui.Cmd, ui.KeyF, func() { field.Focus() })
 	separator()
 	a.optionList(items, search, a.T(d.label))
 }
