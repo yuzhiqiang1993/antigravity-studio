@@ -147,7 +147,19 @@ func detail(p *kit.Page, item model.StudioAnnouncement, back, markRead, dismiss 
 	title := plainText(p, item.Title)
 	compact := dismiss != nil
 	window := ui.Current().Size()
+	var position *ui.ScrollState
+	if back != nil {
+		position = ui.NewScrollState()
+		label := p.T("announcementDialogTitle")
+		ui.Row().Style(s.NoShrink(true), s.Padding(5, 14), s.Background(func() s.Color { return kit.Colors().Surface }), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.4))).Children(func() {
+			kit.DialogQuietButton(label, "arrow-left", back).Label("← " + label).Style(s.TextColor(kit.TitleColor))
+			ui.Text(title).Hidden(func() bool { return position.Y() < 80 }).Style(s.MinWidth(0), s.Grow(1), s.TextAlign(s.End), s.FontSize(12), s.TextColor(tertiary), s.SingleLine(true), s.PaddingX(10)).TooltipTruncated()
+		})
+	}
 	scroll := ui.ScrollView().Label(title).Scrollbars(false).Style(s.MinWidth(0), s.MinHeight(0), s.Align(s.Center))
+	if position != nil {
+		scroll.TrackScroll(position)
+	}
 	if !compact {
 		scroll.Style(s.Grow(1), s.Basis(0), s.Background(func() s.Color { return kit.Colors().Surface }))
 	}
@@ -156,17 +168,9 @@ func detail(p *kit.Page, item model.StudioAnnouncement, back, markRead, dismiss 
 		if compact {
 			article.Style(s.Padding(0, 24, 8, 24))
 		} else {
-			article.Style(s.Padding(24), s.When(func() bool { return window.Get().Width >= 640 }, s.Padding(32, 40)))
+			article.Style(s.Padding(24), s.When(func() bool { return window.Get().Width >= 800 }, s.Padding(32, 40)), s.When(back != nil, s.PaddingTop(16)))
 		}
 		article.Children(func() {
-			if back != nil {
-				label := p.T("announcementDialogTitle")
-				ui.ButtonBase().Unselectable().Label("← "+label).OnClick(back).Style(s.AlignSelf(s.Start), s.Gap(6),
-					s.Cursor(s.CursorPointer), s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(kit.TitleColor)).Children(func() {
-					kit.Icon("arrow-left", 14)
-					ui.Text(label)
-				})
-			}
 			ui.Column().Style(s.Gap(10)).Children(func() {
 				metadata(p, item, false)
 				ui.Text(title).Style(s.FontSize(20), s.LetterSpacing(-.5), s.FontWeight(s.Bold), s.LineHeight(1.375),

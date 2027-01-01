@@ -166,13 +166,13 @@ func body(p *kit.Page, text string, tags bool) {
 			formatted(block.text, tags)
 			continue
 		}
-		ui.Column().Group().Style(s.Padding(14, 16), s.Radius(12), s.Background(lowSurface),
+		ui.Column().Group().Style(s.Padding(12, 40, 12, 14), s.Radius(12), s.Background(lowSurface),
 			s.BorderColor(s.Palette.Border.Alpha(.55)), s.BorderWidth(1), s.FontSize(13.5), s.TextColor(s.Palette.Text)).Children(func() {
 			formatted(block.text, false)
 			label := p.T("commonCopy")
-			ui.ButtonBase().Unselectable().Label(label).Tooltip(label).Style(s.Position(s.Absolute), s.Top(3), s.Right(0),
-				s.Width(16), s.Height(22), s.Radius(5), s.Cursor(s.CursorPointer), s.TextColor(kit.TitleColor),
-				s.Opacity(0), s.GroupHover(s.Opacity(1)), s.GroupFocusWithin(s.Opacity(1)),
+			ui.ButtonBase().Unselectable().Label(label).Tooltip(label).Style(s.Position(s.Absolute), s.Top(6), s.Right(6),
+				s.Size(28), s.Radius(7), s.Cursor(s.CursorPointer), s.TextColor(kit.TitleColor),
+				s.Opacity(.74), s.GroupHover(s.Opacity(1)), s.GroupFocusWithin(s.Opacity(1)),
 				s.Hover(s.Background(s.Palette.Accent.Alpha(.1))), s.Pressed(s.Background(s.Palette.Accent.Alpha(.18))), fade150).
 				OnClick(func() {
 					kit.WriteClipboardThen(ui.Current(), block.text, func(err error) {

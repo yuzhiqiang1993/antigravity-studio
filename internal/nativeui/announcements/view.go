@@ -25,6 +25,11 @@ func (b *inbox) page() {
 	window := ui.Current().Size()
 	page := ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 	size := page.Size()
+	opened := ui.NewSignal("")
+	narrow := ui.NewMemo(func() bool {
+		width := size.Get().Width
+		return width < 600 || window.Get().Width < 768 && (b.active != nil || width < 680)
+	})
 	page.Children(func() {
 		// 列表优先接收键盘焦点，标题栏始终排在上方。主窗的 24px 留白只属于标题栏。
 		frame := ui.Row().Style(s.Order(1), s.Grow(1), s.MinHeight(0), s.Align(s.Stretch), s.Overflow(s.Clip),
@@ -36,29 +41,45 @@ func (b *inbox) page() {
 			}))
 		frame.Children(func() {
 			ui.Show(func() bool { return len(b.items.Get()) > 0 }, func() {
-				ui.Show(func() bool {
-					// 旧版断点按整个窗口计算；不带侧栏的独立阅读窗能更早放下两栏。
-					return window.Get().Width < 768 && (b.active != nil || size.Get().Width < 680)
-				}, b.narrow, func() {
+				ui.Show(narrow, func() {
+					b.narrow(opened)
+					ui.OnCleanup(func() { opened.Set("") })
+				}, func() {
 					b.rail(b.selected, nil)
 					b.reader(nil)
 				})
 			}, b.empty)
 		})
-		b.header(size)
+		b.header(size, func() {
+			items, h, id := b.items.Peek(), b.prefs.Peek(), b.selected.Peek()
+			start := 0
+			if !narrow.Peek() || opened.Peek() != "" {
+				start = slices.IndexFunc(items, func(a model.StudioAnnouncement) bool { return a.ID == id }) + 1
+			}
+			for i := range len(items) {
+				item := items[(start+i)%len(items)]
+				if h.unread(item) {
+					b.selected.Set(item.ID)
+					if narrow.Peek() {
+						opened.Set(item.ID)
+					}
+					return
+				}
+			}
+		})
 	})
 }
 
-func (b *inbox) header(size ui.Reader[ui.Size]) {
+func (b *inbox) header(size ui.Reader[ui.Size], nextUnread func()) {
 	p, c := b.p, ui.Current()
 	bar, window := kit.TitleBar(), c.Size()
 	unread := func() bool { return b.unread.Get() > 0 }
 	mark := p.T("announcementMarkAllRead")
 	count := func() string { return p.T("announcementUnreadCount", "count", strconv.Itoa(b.unread.Get())) }
-	// 为刷新和三处 12px 间隔留位。窄窗优先保留未读数，将批量操作收成图标。
+	// 给刷新、间隔和未读按钮的图标与内边距留位。窄窗把批量操作收成图标。
 	free := ui.NewMemo(func() float32 {
 		title := c.ShapeText(p.T("announcementDialogTitle"), s.Of(s.FontSize(20), s.FontWeight(s.Bold), s.LetterSpacing(-.6)), 0)
-		return size.Get().Width - bar.Get().Right - title.Width - 32 - 3*12
+		return size.Get().Width - bar.Get().Right - title.Width - 32 - 3*12 - 30
 	})
 	badgeStyle := s.Of(s.FontSize(12), s.FontWeight(s.Semibold), s.FontFeatures("tnum"))
 	space := ui.NewMemo(func() float32 { return free.Get() - c.ShapeText(count(), badgeStyle, 0).Width })
@@ -68,19 +89,18 @@ func (b *inbox) header(size ui.Reader[ui.Size]) {
 	})
 	p.Header("announcementDialogTitle", func() {
 		ui.Show(unread, func() {
-			ui.Text(func() string {
-				if space.Get() < 32+6 {
-					return strconv.Itoa(b.unread.Get())
-				}
-				return count()
-			}).Label(count).Tooltip(func() string {
-				if space.Get() < 32+6 {
+			ui.ButtonBase().Label(count).Tooltip(count).OnClick(nextUnread).Style(toolbarButton, s.Height(28), s.Radius(14), s.PaddingX(8), s.Gap(4),
+				s.TextColor(rose), s.Background(rose.Alpha(.08)), s.Hover(s.Background(rose.Alpha(.15)), s.TextColor(rose))).Children(func() {
+				ui.Text(func() string {
+					if space.Get() < 32+6 {
+						return strconv.Itoa(b.unread.Get())
+					}
 					return count()
-				}
-				return ""
-			}).Style(badgeStyle, s.Y(3), s.TextColor(rose), s.SingleLine(true))
+				}).Style(badgeStyle, s.SingleLine(true))
+				kit.Icon("arrow-down", 13)
+			})
 		}, func() {
-			ui.Text(p.T("announcementDialogSubtitle")).Hidden(func() bool { return window.Get().Width < 640 }).
+			ui.Text(p.T("announcementDialogSubtitle")).Hidden(func() bool { return window.Get().Width < 640 || len(b.items.Get()) == 0 }).
 				Style(s.SingleLine(true), s.MinWidth(0), s.FontSize(12), s.Y(3), s.TextColor(tertiary),
 					s.MaxWidth(func() s.Length { return s.Px(max(0, free.Get())) }))
 		})
@@ -111,24 +131,30 @@ func (b *inbox) header(size ui.Reader[ui.Size]) {
 func (b *inbox) empty() {
 	p := b.p
 	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Justify(s.Center), s.Align(s.Center), s.PaddingX(24), s.TextAlign(s.Center)).Children(func() {
-		ui.Box().Style(s.Width(44), s.Height(44), s.Radius(16), s.Align(s.Center), s.Justify(s.Center),
-			s.Background(lowSurface), s.TextColor(s.Palette.TextMuted), s.Margin(0, 0, 12, 0)).Children(func() {
-			kit.Icon("megaphone", 20)
-		})
-		ui.Show(func() bool { return b.failed.Get() && !b.loading.Get() }, func() {
-			kit.Heading(p.T("commonFetchFailed"))
-			ui.Button(p.T("commonRetry")).Style(s.Margin(8, 0, 0, 0)).OnClick(func() { b.load(true, true) })
+		ui.Show(b.loading, func() {
+			ui.Row().Role(ui.RoleStatus).Style(s.Gap(8), kit.MutedStyle).Children(func() {
+				kit.SpinIcon("refresh-cw", 16)
+				ui.Text(p.T("commonLoading"))
+			})
 		}, func() {
-			ui.Text(p.T("announcementEmptyTitle")).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.FixedLineHeight(20))
-			ui.Text(p.T("announcementEmptyDesc")).Style(s.MaxWidth(ui.Current().ShapeText("0", s.FontSize(12), 0).Width*36), s.Margin(6, 0, 0, 0),
-				s.FontSize(12), s.LineHeight(1.625), s.TextColor(tertiary))
+			ui.Box().Style(s.Width(44), s.Height(44), s.Radius(16), s.Align(s.Center), s.Justify(s.Center),
+				s.Background(lowSurface), s.TextColor(s.Palette.TextMuted), s.Margin(0, 0, 12, 0)).Children(func() {
+				kit.Icon("megaphone", 20)
+			})
+			ui.Show(b.failed, func() {
+				kit.Heading(p.T("commonFetchFailed"))
+				kit.DialogOutlineButton(p.T("commonRetry"), "refresh-cw", func() { b.load(true, true) }).Style(s.MarginTop(10))
+			}, func() {
+				ui.Text(p.T("announcementEmptyTitle")).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.FixedLineHeight(20))
+				ui.Text(p.T("announcementEmptyDesc")).Style(s.MaxWidth(ui.Current().ShapeText("0", s.FontSize(12), 0).Width*36), s.Margin(6, 0, 0, 0),
+					s.FontSize(12), s.LineHeight(1.625), s.TextColor(tertiary))
+			})
 		})
 	})
 }
 
-func (b *inbox) narrow() {
+func (b *inbox) narrow(opened *ui.Signal[string]) {
 	// 单栏时列表上的高亮不等于已读，只有打开了阅读面板才写入阅读记录。
-	opened := ui.NewSignal("")
 	ui.Show(func() bool { return opened.Get() != "" && opened.Get() == b.selected.Get() }, func() {
 		b.reader(func() { opened.Set("") })
 	}, func() {

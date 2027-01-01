@@ -339,3 +339,39 @@ func TestUntrustedContent(t *testing.T) {
 		t.Fatalf("行内代码及话题边界异常 %v", spans)
 	}
 }
+
+func TestNarrowUnreadJumpAndBack(t *testing.T) {
+	var b *inbox
+	tt := ui.NewTester(func() {
+		b = newInbox(kit.NewPage(nil, nil, "zh-CN", true, nil))
+		b.page()
+	}, 480, 460)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	b.items.Set([]model.StudioAnnouncement{{ID: "a", Title: "第一条", Body: strings.Repeat("示例正文\n\n", 28)}, {ID: "b", Title: "第二条", Body: "第二段正文"}})
+	b.selected.Set("a")
+	tt.Frame()
+	if b.unread.Peek() != 2 {
+		t.Fatal("窄屏首次进入列表不能标为已读")
+	}
+	jump := func(n string) {
+		t.Helper()
+		if err := tt.Click(b.p.T("announcementUnreadCount", "count", n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	jump("2")
+	if b.unread.Peek() != 1 || !tt.HasText("示例正文") {
+		t.Fatal("未跳到第一条未读")
+	}
+	tt.Scroll(ui.Point{X: 220, Y: 320}, 0, 500)
+	tt.Frame()
+	if err := tt.Click("← " + b.p.T("announcementDialogTitle")); err != nil {
+		t.Fatal(err)
+	}
+	jump("1")
+	if b.unread.Peek() != 0 || !tt.HasText("第二段正文") {
+		t.Fatal("返回后未继续定位未读")
+	}
+	checkReactive(t, tt)
+}
