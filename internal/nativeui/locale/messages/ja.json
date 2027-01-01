@@ -3720,6 +3720,7 @@
     "welcomeRepairBtn": "修復",
     "welcomeSetupSuccess": "接続ツールの準備ができました。プロンプトをコピーして AI に送信してください",
     "welcomeSkillsSynced": "ローカル AI アシスタントのガイドを同期しました",
+    "welcomeSkillsUninstalled": "ローカル AI アシスタントのガイドをアンインストールしました",
     "welcomeCliProtected": "カスタムまたは保護された studioctl を検出し、元のファイルを保持しました：",
     "welcomeRecheck": "再確認",
     "welcomeReadyStatus": "ローカル制御と studioctl の準備完了",

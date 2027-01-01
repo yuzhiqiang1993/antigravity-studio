@@ -3720,6 +3720,7 @@
     "welcomeRepairBtn": "Reparar",
     "welcomeSetupSuccess": "As ferramentas locais estão prontas. Copie o prompt e envie ao assistente de IA.",
     "welcomeSkillsSynced": "O guia do assistente de IA local foi sincronizado",
+    "welcomeSkillsUninstalled": "O guia do assistente de IA local foi desinstalado",
     "welcomeCliProtected": "Foi detectado um studioctl personalizado ou protegido. O arquivo original foi mantido:",
     "welcomeRecheck": "Verificar de novo",
     "welcomeReadyStatus": "Controle local e studioctl prontos",

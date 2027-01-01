@@ -129,6 +129,24 @@ func TestNativeGuide(t *testing.T) {
 				t.Fatalf("单项安装应直接执行无需二次确认，目标 %s", target.ID)
 			}
 		}
+		click(p.T("hostThemeUninstall") + " · Codex")
+		tt.Key(0, ui.KeyEscape)
+		settle()
+		for _, target := range svc.GetLocalControlInfo().SkillTargets {
+			if target.ID == "codex" && target.Status != "current" {
+				t.Fatalf("取消卸载确认不应移除 Skill，当前状态 %s", target.Status)
+			}
+		}
+		click(p.T("hostThemeUninstall") + " · Codex")
+		click(p.T("commonConfirm"))
+		for _, target := range svc.GetLocalControlInfo().SkillTargets {
+			if target.ID == "codex" && target.Status != "missing" {
+				t.Fatalf("确认卸载后应移除 Skill，当前状态 %s", target.Status)
+			}
+		}
+		if tt.HasText(home) || tt.Checked("Codex") {
+			t.Fatal("卸载后不得泄露路径，且该助手不应立即重新自动勾选")
+		}
 		if len(tt.Untracked())+len(tt.OwnedWrites()) > 0 {
 			t.Fatalf("未绑定读取 %v，渲染中写入 %v", tt.Untracked(), tt.OwnedWrites())
 		}
@@ -164,8 +182,8 @@ func TestProtectedToolsRemainReadOnly(t *testing.T) {
 				if !tt.HasText(p.T("welcomeCliProtected")) || tt.HasExactText(p.T("welcomeReadyStatus")) {
 					t.Fatal("自定义 CLI 需要提示保护，不能报告就绪")
 				}
-				if _, ok := tt.AccessByRole(ui.RoleCheckBox, "Codex"); ok || tt.HasText(p.T("hostCliInstallManual")+" · Codex") {
-					t.Fatal("受保护的助手不应参与批量或单项安装")
+				if _, ok := tt.AccessByRole(ui.RoleCheckBox, "Codex"); ok || tt.HasText(p.T("hostCliInstallManual")+" · Codex") || tt.HasText(p.T("hostThemeUninstall")+" · Codex") {
+					t.Fatal("受保护的助手不应参与批量、单项安装或卸载")
 				}
 				for _, control := range tt.AccessAll() {
 					bounds := control.UnclippedBounds

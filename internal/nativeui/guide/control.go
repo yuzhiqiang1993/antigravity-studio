@@ -207,7 +207,15 @@ func (g *guide) skills(targets []model.LocalControlSkillTarget, picked map[strin
 						smallAction(action).Label(title).Disabled(g.busy).OnClick(func() {
 							g.run(change{skills: []model.LocalControlSkillTarget{t}}, false)
 						})
-					} else {
+					}
+					if removableSkill(t.Status) {
+						label := g.T("hostThemeUninstall")
+						title := label + " · " + t.Name
+						smallAction(label).Label(title).Style(s.Hover(s.TextColor(s.Palette.Danger), s.Background(s.Palette.Danger.Alpha(.08)))).Disabled(g.busy).OnClick(func() {
+							g.request(change{uninstallSkills: []model.LocalControlSkillTarget{t}}, title, "")
+						})
+					}
+					if picked[t.ID] == nil {
 						g.reveal(t.SkillFile, t.Status)
 					}
 				})

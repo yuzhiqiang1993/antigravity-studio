@@ -3720,6 +3720,7 @@
     "welcomeRepairBtn": "Исправить",
     "welcomeSetupSuccess": "Локальные инструменты готовы. Скопируйте промпт и отправьте ИИ-помощнику.",
     "welcomeSkillsSynced": "Инструкция для локального ИИ-помощника синхронизирована",
+    "welcomeSkillsUninstalled": "Инструкция для локального ИИ-помощника удалена",
     "welcomeCliProtected": "Обнаружен изменённый или защищённый studioctl. Исходный файл сохранён:",
     "welcomeRecheck": "Проверить снова",
     "welcomeReadyStatus": "Локальное управление и studioctl готовы",

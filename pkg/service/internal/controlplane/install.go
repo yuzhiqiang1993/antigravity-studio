@@ -219,7 +219,10 @@ func releasedControlSkill(digest string) bool {
 		"a351a2b53896944ec6b7d135d239814221654ade0aee041bcb5695d2f056c4cd", // v3 control before changelog
 		"1260e3fa1ca57b6b83464238cf39dd0f47762fcdefae539dc2cb041588b18ccd", // v3 control before shortcuts & network assessment
 		"877939f5ae4d2cc445a6ebd8bef7bc052a97d5e474c1e328f385ac376c401443", // v3 control before password book & browser archive sync
-		"295fb9fcca1965b96f7349a2603b8aa5ef3aa869b05faeb038bfeb59b67f038f": // v2.0.0
+		"295fb9fcca1965b96f7349a2603b8aa5ef3aa869b05faeb038bfeb59b67f038f", // v2.0.0
+		"9118838ac30f59fb5aaa77802a409de15078571e99809b1e9944aefd817de4f8", // v2.1.0 / v2.1.1
+		"c586e8c50af19e0946852e17c03dd5faa7b662d5ec6007abde3e64e99d96dd97", // v2.2.0
+		"c68c6fea7eec385d892d484f51cfd63409fee660aefd16ce16452397ca2aea67": // v2.2.1
 		return true
 	}
 	return false
@@ -331,6 +334,61 @@ func (s *Service) installControlSkill(target model.LocalControlSkillTarget) erro
 	if path := s.skillReceipt(target.ID); path != "" {
 		digest := fmt.Sprintf("%x", sha256.Sum256(embeddedControlSkillMD))
 		return store.WriteFileAtomically(path, []byte(digest), true)
+	}
+	return nil
+}
+
+// UninstallLocalControlSkills 仅移除显式指定目录中由 Studio 托管的原版 SKILL.md，不触碰用户手改或受保护文件。
+func (s *Service) UninstallLocalControlSkills(targetIDs []string) (model.LocalControlInfo, error) {
+	info := s.GetLocalControlInfo()
+	selected := make(map[string]bool)
+	for _, id := range targetIDs {
+		selected[strings.TrimSpace(id)] = true
+	}
+	if len(selected) == 0 {
+		return info, fmt.Errorf("未指定要卸载的助手目录")
+	}
+	var targets []model.LocalControlSkillTarget
+	for _, target := range info.SkillTargets {
+		if !selected[target.ID] {
+			continue
+		}
+		delete(selected, target.ID)
+		if target.Status == "custom" || target.Status == "blocked" {
+			return info, fmt.Errorf("已保护 %s 指南，请先检查并手动移走 %s", target.Name, target.SkillFile)
+		}
+		targets = append(targets, target)
+	}
+	if len(selected) > 0 || len(targets) == 0 {
+		return info, fmt.Errorf("未找到指定的助手目录，请重新选择")
+	}
+	for _, target := range targets {
+		if err := s.uninstallControlSkill(target); err != nil {
+			return s.GetLocalControlInfo(), fmt.Errorf("%s 指南卸载失败: %w", target.Name, err)
+		}
+	}
+	return s.GetLocalControlInfo(), nil
+}
+
+func (s *Service) uninstallControlSkill(target model.LocalControlSkillTarget) error {
+	switch s.skillStatus(target) {
+	case "current", "outdated":
+		if err := os.Remove(target.SkillFile); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		// 仅在技能子目录已空时一并移除，绝不删非空目录里的其他文件。
+		_ = os.Remove(target.Dir)
+	case "missing":
+	default:
+		return fmt.Errorf("目标已变更，已停止卸载")
+	}
+	if path := s.skillReceipt(target.ID); path != "" {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	if s.skillStatus(target) != "missing" {
+		return fmt.Errorf("卸载后复核失败")
 	}
 	return nil
 }

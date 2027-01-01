@@ -101,6 +101,11 @@ func (s *StudioService) InstallLocalControlSkills(targetIDs []string) (model.Loc
 	return s.control().InstallLocalControlSkills(targetIDs)
 }
 
+// UninstallLocalControlSkills 移除指定本机 AI 工具目录中由 Studio 托管的 antigravity-studio Skill。
+func (s *StudioService) UninstallLocalControlSkills(targetIDs []string) (model.LocalControlInfo, error) {
+	return s.control().UninstallLocalControlSkills(targetIDs)
+}
+
 // SyncOutdatedLocalControlAssets 静默更新已安装且过期的 studioctl 与本机助手指南，不覆盖用户自定义文件。
 func (s *StudioService) SyncOutdatedLocalControlAssets() (model.LocalControlInfo, error) {
 	return s.control().SyncOutdatedLocalControlAssets()

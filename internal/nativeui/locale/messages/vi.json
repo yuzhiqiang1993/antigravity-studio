@@ -3720,6 +3720,7 @@
     "welcomeRepairBtn": "Sửa lỗi",
     "welcomeSetupSuccess": "Công cụ cục bộ đã sẵn sàng. Hãy sao chép câu lệnh và gửi cho trợ lý AI.",
     "welcomeSkillsSynced": "Đã đồng bộ hướng dẫn cho trợ lý AI trên máy",
+    "welcomeSkillsUninstalled": "Đã gỡ hướng dẫn cho trợ lý AI trên máy",
     "welcomeCliProtected": "Phát hiện studioctl tùy chỉnh hoặc được bảo vệ. Đã giữ nguyên tệp gốc:",
     "welcomeRecheck": "Kiểm tra lại",
     "welcomeReadyStatus": "Điều khiển cục bộ và studioctl đã sẵn sàng",

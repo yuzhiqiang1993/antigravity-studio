@@ -3720,6 +3720,7 @@
     "welcomeRepairBtn": "一键修复",
     "welcomeSetupSuccess": "已装好接入工具，现在复制提示词发给 AI 即可",
     "welcomeSkillsSynced": "已同步本机 AI 助手指南",
+    "welcomeSkillsUninstalled": "已卸载本机 AI 助手指南",
     "welcomeCliProtected": "检测到自定义或受保护的 studioctl，已保留原文件：",
     "welcomeRecheck": "重新检查",
     "welcomeReadyStatus": "本机控制与 studioctl 已就绪",

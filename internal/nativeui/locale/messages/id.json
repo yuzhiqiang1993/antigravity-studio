@@ -3720,6 +3720,7 @@
     "welcomeRepairBtn": "Perbaiki",
     "welcomeSetupSuccess": "Alat lokal siap. Salin prompt dan kirim ke asisten AI Anda.",
     "welcomeSkillsSynced": "Panduan asisten AI lokal disinkronkan",
+    "welcomeSkillsUninstalled": "Panduan asisten AI lokal dicopot",
     "welcomeCliProtected": "studioctl kustom atau terlindungi terdeteksi. File asli tetap disimpan:",
     "welcomeRecheck": "Periksa ulang",
     "welcomeReadyStatus": "Kontrol lokal dan studioctl siap",

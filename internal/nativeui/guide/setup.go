@@ -14,13 +14,15 @@ import (
 
 // 只对确认时列出的目标执行操作。空 ID 列表在服务端代表全部，不能拿来表示不安装。
 type change struct {
-	enable *bool
-	rotate bool
-	cli    bool
-	skills []model.LocalControlSkillTarget
+	enable          *bool
+	rotate          bool
+	cli             bool
+	skills          []model.LocalControlSkillTarget
+	uninstallSkills []model.LocalControlSkillTarget
 }
 
-func installable(status string) bool { return status == "missing" || status == "outdated" }
+func installable(status string) bool    { return status == "missing" || status == "outdated" }
+func removableSkill(status string) bool { return status == "current" || status == "outdated" }
 
 func autoTarget(t model.LocalControlSkillTarget) bool {
 	return (t.Detected || t.ID == "agents") && installable(t.Status)
@@ -74,6 +76,13 @@ func (op change) verified(info model.LocalControlInfo) bool {
 			return false
 		}
 	}
+	for _, removed := range op.uninstallSkills {
+		if !slices.ContainsFunc(info.SkillTargets, func(t model.LocalControlSkillTarget) bool {
+			return t.ID == removed.ID && t.Status == "missing"
+		}) {
+			return false
+		}
+	}
 	return true
 }
 
@@ -96,18 +105,31 @@ func (op change) apply(ctx context.Context, svc *service.StudioService, verifyEr
 			return err
 		}
 	}
-	if len(op.skills) == 0 || ctx.Err() != nil {
-		return ctx.Err()
-	}
-	ids := make([]string, 0, len(op.skills))
-	for _, t := range op.skills {
-		if !installable(t.Status) || strings.TrimSpace(t.ID) == "" {
-			return verifyErr
+	if len(op.skills) > 0 && ctx.Err() == nil {
+		ids := make([]string, 0, len(op.skills))
+		for _, t := range op.skills {
+			if !installable(t.Status) || strings.TrimSpace(t.ID) == "" {
+				return verifyErr
+			}
+			ids = append(ids, t.ID)
 		}
-		ids = append(ids, t.ID)
+		if _, err := svc.InstallLocalControlSkills(ids); err != nil {
+			return err
+		}
 	}
-	_, err := svc.InstallLocalControlSkills(ids)
-	return err
+	if len(op.uninstallSkills) > 0 && ctx.Err() == nil {
+		ids := make([]string, 0, len(op.uninstallSkills))
+		for _, t := range op.uninstallSkills {
+			if !removableSkill(t.Status) || strings.TrimSpace(t.ID) == "" {
+				return verifyErr
+			}
+			ids = append(ids, t.ID)
+		}
+		if _, err := svc.UninstallLocalControlSkills(ids); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
 }
 
 func (g *guide) request(op change, title, detail string) {
@@ -117,6 +139,13 @@ func (g *guide) request(op change, title, detail string) {
 			names = append(names, t.Name)
 		}
 		detail += "\n" + g.T(skillsLabel(op.skills)) + " · " + strings.Join(names, ", ")
+	}
+	if len(op.uninstallSkills) != 0 {
+		names := make([]string, 0, len(op.uninstallSkills))
+		for _, t := range op.uninstallSkills {
+			names = append(names, t.Name)
+		}
+		detail += "\n" + g.T("hostThemeUninstall") + " · " + strings.Join(names, ", ")
 	}
 	g.Confirm(title, strings.TrimSpace(detail), func() { g.run(op, false) })
 }
@@ -158,11 +187,16 @@ func (g *guide) run(op change, silent bool) {
 		})
 		return err
 	}, func() {
+		for _, t := range op.uninstallSkills {
+			g.choices[t.ID] = false
+		}
 		g.info.Set(&next)
 		if silent {
 			return
 		}
 		switch {
+		case !op.cli && op.enable == nil && len(op.uninstallSkills) > 0:
+			g.Toast(g.T("welcomeSkillsUninstalled"))
 		case !op.cli && op.enable == nil && len(op.skills) > 0:
 			g.Toast(g.T("welcomeSkillsSynced"))
 		case next.Enabled && next.Running && next.CLIStatus == "current" && !op.rotate:

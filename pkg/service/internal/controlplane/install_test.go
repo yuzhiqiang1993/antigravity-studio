@@ -372,3 +372,82 @@ func TestMovedAppWrapperMarkedOutdatedNotCustom(t *testing.T) {
 		t.Fatalf("hand-edited POSIX wrapper status = %q, want custom", got)
 	}
 }
+
+func TestControlUninstallSkillsProtectionAndCleanup(t *testing.T) {
+	s := tempControlService(t)
+	home, _ := os.UserHomeDir()
+	for _, id := range []string{"codex", "claude"} {
+		if err := os.Mkdir(filepath.Join(home, "."+id), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, ids := range [][]string{nil, {}, {""}, {"unknown"}} {
+		if _, err := s.UninstallLocalControlSkills(ids); err == nil {
+			t.Fatalf("accepted invalid uninstall targets %q", ids)
+		}
+	}
+	info, err := s.InstallLocalControlSkills([]string{"codex", "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var codexTarget, claudeTarget model.LocalControlSkillTarget
+	for _, target := range info.SkillTargets {
+		if target.ID == "codex" {
+			codexTarget = target
+		}
+		if target.ID == "claude" {
+			claudeTarget = target
+		}
+	}
+	// codex 目录额外放置用户文件，卸载只删托管 SKILL.md，不删非空目录。
+	extra := filepath.Join(codexTarget.Dir, "notes.txt")
+	if err := os.WriteFile(extra, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err = s.UninstallLocalControlSkills([]string{"codex"})
+	if err != nil {
+		t.Fatalf("uninstall codex failed: %v", err)
+	}
+	if _, err := os.Stat(codexTarget.SkillFile); !os.IsNotExist(err) {
+		t.Fatalf("SKILL.md should be removed: %v", err)
+	}
+	if data, err := os.ReadFile(extra); err != nil || string(data) != "keep" {
+		t.Fatalf("extra file in skill dir was lost: %v %q", err, string(data))
+	}
+	if _, err := os.Stat(s.skillReceipt("codex")); !os.IsNotExist(err) {
+		t.Fatalf("receipt should be removed: %v", err)
+	}
+	// 仅含 SKILL.md 的 claude 目录卸载后应连同空技能目录清理干净。
+	if _, err := s.UninstallLocalControlSkills([]string{"claude"}); err != nil {
+		t.Fatalf("uninstall claude failed: %v", err)
+	}
+	if _, err := os.Stat(claudeTarget.Dir); !os.IsNotExist(err) {
+		t.Fatalf("empty skill dir should be removed: %v", err)
+	}
+	// 幂等卸载已 missing 目标应安全成功。
+	if _, err := s.UninstallLocalControlSkills([]string{"claude"}); err != nil {
+		t.Fatalf("idempotent uninstall failed: %v", err)
+	}
+	// 自定义 SKILL.md 必须受保护，且整批卸载不得误删同伴。
+	if _, err := s.InstallLocalControlSkills([]string{"agents"}); err != nil {
+		t.Fatal(err)
+	}
+	custom := append(bytes.Clone(embeddedControlSkillMD), []byte("\n# user edit\n")...)
+	if err := os.MkdirAll(claudeTarget.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(claudeTarget.SkillFile, custom, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UninstallLocalControlSkills([]string{"agents", "claude"}); err == nil {
+		t.Fatal("accepted uninstall containing custom skill")
+	}
+	for _, target := range s.GetLocalControlInfo().SkillTargets {
+		if target.ID == "agents" && target.Status != "current" {
+			t.Fatalf("agents should remain intact on protected batch failure: %+v", target)
+		}
+		if target.ID == "claude" && target.Status != "custom" {
+			t.Fatalf("claude should remain custom: %+v", target)
+		}
+	}
+}

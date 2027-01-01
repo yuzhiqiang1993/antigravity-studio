@@ -3720,6 +3720,7 @@
     "welcomeRepairBtn": "Repair",
     "welcomeSetupSuccess": "Local tools ready. Copy the prompt and send it to your AI.",
     "welcomeSkillsSynced": "Assistant guide synced",
+    "welcomeSkillsUninstalled": "Assistant guide uninstalled",
     "welcomeCliProtected": "Custom or protected studioctl detected and kept intact:",
     "welcomeRecheck": "Recheck",
     "welcomeReadyStatus": "Local control and studioctl ready",
