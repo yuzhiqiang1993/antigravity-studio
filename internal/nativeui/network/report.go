@@ -199,7 +199,7 @@ func (n *nodeCheck) summary(r *nodeReport) {
 				continue
 			}
 			label := n.T(groups[g]) + "  " + strconv.Itoa(count)
-			action("", label, tone(groupColor(g)), n.openDefault).Style(s.Height(20), s.Padding(0, 8), s.Radius(12), s.FontSize(10.5), s.Hover(s.Opacity(.8)))
+			action("", label, tone(groupColor(g)), func() { n.openDefault(); n.reportFilter.Set(g) }).Style(s.Height(24), s.Padding(0, 8), s.Radius(12), s.FontSize(10.5), s.Hover(s.Opacity(.8)))
 			shown++
 			if shown == 4 {
 				break
@@ -257,7 +257,7 @@ func (n *nodeCheck) recommendation(r *nodeReport, index int, first, compact bool
 				} else {
 					ui.Text(label).Style(s.FontSize(10), s.FontWeight(s.Semibold), s.TextColor(kit.TitleColor), s.Padding(2, 6), s.Radius(6), s.Background(func() s.Color { return kit.Colors().Container }))
 				}
-				ui.Text(name).Style(smallTitle, s.MinWidth(0), s.Grow(1), s.SingleLine(true), s.When(first, s.FontSize(13), s.FontWeight(s.Bold))).Tooltip(name)
+				ui.Text(name).Style(smallTitle, s.MinWidth(0), s.Grow(1), s.SingleLine(true), s.When(first, s.FontSize(13), s.FontWeight(s.Bold))).TooltipTruncated()
 			})
 			meta := n.source(item.Provider, item.Protocol, item.Region)
 			stats := n.measurements(item)
@@ -278,7 +278,7 @@ func (n *nodeCheck) recommendation(r *nodeReport, index int, first, compact bool
 				exit = ""
 			}
 			text := join(meta, stats, exit)
-			ui.Text(text).Style(hint, s.LineHeight(1.35), s.MaxLines(2)).Tooltip(text)
+			ui.Text(text).Style(hint, s.LineHeight(1.35), s.MaxLines(2)).TooltipTruncated()
 			if item.Compatibility && !compact {
 				ui.Text(n.T("nodeCheckCompatibilityHelp")).Style(hint)
 			}
@@ -289,7 +289,7 @@ func (n *nodeCheck) recommendation(r *nodeReport, index int, first, compact bool
 
 func (n *nodeCheck) reportOverview(r *nodeReport) {
 	ui.Column().Style(s.Gap(8), s.PaddingBottom(12), s.Width(s.Fill)).Children(func() {
-		ui.Text(n.reportSummary(r)).Style(tile, hint, s.Padding(8, 14))
+		ui.Text(n.reportSummary(r)).Style(hint, s.MaxLines(2)).TooltipTruncated()
 		if len(r.ranked) == 0 {
 			n.noRecommendation(r)
 			return
@@ -303,61 +303,63 @@ func (n *nodeCheck) reportOverview(r *nodeReport) {
 				ui.Text(join(n.T("nodeCheckRankingTitle"), strconv.Itoa(len(r.ranked)))).Style(smallTitle)
 			})
 		}
-		ui.Text(n.T(help)).Style(caption)
-		for pos, index := range r.ranked {
-			n.recommendation(r, index, pos == 0, false)
+		size := ui.Current().Size()
+		ui.Text(n.T(help)).Style(caption, s.When(func() bool { return size.Get().Height < 620 }, s.MaxLines(1))).TooltipTruncated()
+	})
+}
+
+func (n *nodeCheck) reportFilters(r *nodeReport, filter *ui.Signal[int]) {
+	ui.Row().Style(s.Gap(6), s.Wrap(true), s.PaddingBottom(8)).Children(func() {
+		chip := func(g int, key string, count int) {
+			label := n.T(key) + "  " + strconv.Itoa(count)
+			selected := func() bool { return filter.Get() == g }
+			ui.ButtonBase().Label(label).Checked(selected).OnClick(func() { filter.Set(g) }).Style(
+				outline, s.Gap(6), s.Radius(14), s.Padding(4, 10), s.FontSize(11), s.FontWeight(s.Semibold), feedback,
+				s.Dynamic(func() s.Attr {
+					c := kit.Colors()
+					return s.Checked(s.Background(c.Container), s.TextColor(c.OnContainer), s.BorderColor(c.Primary))
+				}),
+			).Children(func() {
+				if g >= 0 {
+					dot(6, groupColor(g))
+				}
+				ui.Text(label)
+			})
+		}
+		chip(-1, "nodeCheckFilterAll", len(r.rows))
+		for g, count := range r.counts {
+			if count > 0 {
+				chip(g, groups[g], count)
+			}
 		}
 	})
 }
 
-func (n *nodeCheck) reportFilters(r *nodeReport, filter *ui.Signal[int], query *ui.Signal[string]) {
-	ui.Column().Style(s.Width(s.Fill), s.Gap(10), s.PaddingBottom(10)).Children(func() {
-		kit.Toolbar(func() {
-			ui.Text(join(n.T("nodeCheckMore"), strconv.Itoa(len(r.rows)))).Style(smallTitle)
-			kit.Spacer()
-			ui.SearchField(query).Password(n.Private).Placeholder(n.T("nodeCheckSearchPlaceholder")).Label(n.T("nodeCheckSearchPlaceholder")).Style(field, s.Padding(0, 26, 0, 28), s.Width(224), s.Height(28), s.FontSize(11.5), s.Radius(8))
-		})
-		ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
-			chip := func(g int, key string, count int) {
-				label := n.T(key) + "  " + strconv.Itoa(count)
-				selected := func() bool { return filter.Get() == g }
-				ui.ButtonBase().Label(label).Checked(selected).OnClick(func() { filter.Set(g) }).Style(
-					outline, s.Gap(6), s.Radius(14), s.Padding(4, 10), s.FontSize(11), s.FontWeight(s.Semibold), feedback,
-					s.Dynamic(func() s.Attr {
-						c := kit.Colors()
-						return s.Checked(s.Background(c.Container), s.TextColor(c.OnContainer), s.BorderColor(c.Primary))
-					}),
-				).Children(func() {
-					if g >= 0 {
-						dot(6, groupColor(g))
-					}
-					ui.Text(label)
-				})
-			}
-			chip(-1, "nodeCheckFilterAll", len(r.rows))
-			for g, count := range r.counts {
-				if count > 0 {
-					chip(g, groups[g], count)
-				}
-			}
-		})
-	})
-}
-
 func (n *nodeCheck) results(r *nodeReport) {
-	filter := ui.NewSignal(-1)
+	filter := n.reportFilter
 	query := ui.NewSignal("")
-	// 排名、筛选器和明细共用一个滚动区。固定头部键，输入时保留搜索框焦点。
+	kit.Toolbar(func() {
+		ui.Text(join(n.T("nodeCheckMore"), strconv.Itoa(len(r.rows)))).Style(smallTitle)
+		search := ui.SearchField(query).Password(n.Private).Placeholder(n.T("nodeCheckSearchPlaceholder")).Label(n.T("nodeCheckSearchPlaceholder")).Style(field, s.Padding(0, 26, 0, 28), s.Basis(184), s.Grow(1), s.MaxWidth(310), s.MarginLeft(s.AutoMargin), s.FontSize(12), s.Radius(8))
+		ui.Shortcut(ui.Cmd, ui.KeyF, func() { search.Focus() })
+	})
+	// 搜索框固定在列表外。排名逐行虚拟化，筛选时只保留命中的明细。
 	const (
-		overview = -3
-		filters  = -2
-		empty    = -1
+		filters   = -3
+		overview  = -2
+		empty     = -1
+		firstRank = -4
 	)
-	// 列表先按状态分组排序，统计过滤后的组长时只需更新本组第一行。
 	type resultLine struct{ index, groupSize int }
 	visible := ui.NewMemoFunc(func() []resultLine {
 		g, term := filter.Get(), strings.ToLower(strings.TrimSpace(query.Get()))
-		lines := []resultLine{{index: overview}, {index: filters}}
+		lines := []resultLine{{index: filters}}
+		if g < 0 && term == "" {
+			lines = append(lines, resultLine{index: overview})
+			for pos := range r.ranked {
+				lines = append(lines, resultLine{index: firstRank - pos})
+			}
+		}
 		previous, first := -1, 0
 		for i, item := range r.rows {
 			kind := group(item.Status)
@@ -376,21 +378,26 @@ func (n *nodeCheck) results(r *nodeReport) {
 			lines = append(lines, resultLine{index: i})
 			lines[first].groupSize++
 		}
-		if len(lines) == 2 {
+		if len(lines) == 1 {
 			lines = append(lines, resultLine{index: empty})
 		}
 		return lines
 	}, slices.Equal[[]resultLine])
-	ui.List(visible, func(line resultLine) int { return line.index }, func(line resultLine, _ ui.ListRow) {
+	list := ui.List(visible, func(line resultLine) int { return line.index }, func(line resultLine, _ ui.ListRow) {
 		index := line.index
 		switch index {
 		case overview:
 			n.reportOverview(r)
 		case filters:
-			n.reportFilters(r, filter, query)
+			n.reportFilters(r, filter)
 		case empty:
 			kit.Empty(n.T("nodeCheckSearchEmpty"), "")
 		default:
+			if index <= firstRank {
+				pos := firstRank - index
+				ui.Column().Style(s.Width(s.Fill), s.PaddingBottom(8)).Children(func() { n.recommendation(r, r.ranked[pos], pos == 0, false) })
+				return
+			}
 			ui.Column().Style(s.Width(s.Fill), s.Background(low), s.Padding(4, 10)).Children(func() {
 				if line.groupSize > 0 {
 					g := group(r.rows[index].Status)
@@ -407,13 +414,17 @@ func (n *nodeCheck) results(r *nodeReport) {
 		}
 	}).EstimatedRowHeight(84).RowLabel(func(line resultLine) string {
 		index := line.index
-		if index < 0 {
+		if index <= firstRank {
+			index = r.ranked[firstRank-index]
+		} else if index < 0 {
 			return n.T("nodeCheckMore")
 		}
 		item := r.rows[index]
 		return n.name(item.Name, item.Protocol, index)
-	}).Label(n.T("nodeCheckMore")).Style(s.Grow(1), s.MinHeight(0)).Scrollbars(false)
-	ui.Text(n.T("nodeCheckLimit")).Style(hint)
+	}).Label(n.T("nodeCheckMore")).Style(s.Grow(1), s.MinHeight(0), s.PaddingRight(5))
+	list.Scrollbars(false)
+	ui.Watch(query.Get, func(_, _ string) { list.ScrollTo(0, s.Start) })
+	ui.Text(n.T("nodeCheckLimit")).Style(hint, s.MaxLines(2)).TooltipTruncated()
 }
 
 func (n *nodeCheck) resultRow(r *nodeReport, index int) {
@@ -424,7 +435,7 @@ func (n *nodeCheck) resultRow(r *nodeReport, index int) {
 				badge("#"+strconv.Itoa(item.Rank), s.Palette.Accent)
 			}
 			name := n.name(item.Name, item.Protocol, index)
-			ui.Text(name).Style(smallTitle, s.Grow(1), s.MinWidth(0), s.SingleLine(true)).Tooltip(name)
+			ui.Text(name).Style(smallTitle, s.Grow(1), s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 			badge(n.resultStatus(item.Status))
 			n.copyButton(item, true)
 		})

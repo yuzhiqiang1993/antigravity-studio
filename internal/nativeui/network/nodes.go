@@ -27,7 +27,7 @@ type nodeCheck struct {
 	report                *ui.Signal[*nodeReport]
 	open, setup, scanning *ui.Signal[bool]
 	sources               *ui.Signal[*model.NodeCheckSources]
-	mode                  *ui.Signal[int]
+	mode, reportFilter    *ui.Signal[int]
 	kernel, portList      *ui.Signal[string]
 	selected              map[string]*ui.Signal[bool]
 }
@@ -36,7 +36,7 @@ func newNodeCheck(p *kit.Page) *nodeCheck {
 	return &nodeCheck{
 		Page: p, current: ui.NewSignal(&model.NodeCheckSnapshot{Stage: "idle"}), report: ui.NewSignal[*nodeReport](nil),
 		open: ui.NewSignal(false), setup: ui.NewSignal(false), scanning: ui.NewSignal(false),
-		sources: ui.NewSignal[*model.NodeCheckSources](nil), mode: ui.NewSignal(profiles),
+		sources: ui.NewSignal[*model.NodeCheckSources](nil), mode: ui.NewSignal(profiles), reportFilter: ui.NewSignal(-1),
 		kernel: ui.NewSignal(""), portList: ui.NewSignal(""), selected: make(map[string]*ui.Signal[bool]),
 	}
 }
@@ -76,6 +76,7 @@ func (n *nodeCheck) apply(next *model.NodeCheckSnapshot) {
 		return
 	}
 	if len(next.Results) != 0 {
+		n.reportFilter.Set(-1)
 		n.report.Set(summarize(next))
 		if running(prev.Stage) || next.Stage == "completed" {
 			n.setup.Set(false)
@@ -96,6 +97,7 @@ func (n *nodeCheck) openDefault() {
 		return
 	}
 	n.setup.Set(false)
+	n.reportFilter.Set(-1)
 	n.open.Set(true)
 }
 
@@ -254,7 +256,8 @@ func (n *nodeCheck) cancel() {
 func (n *nodeCheck) dialog() {
 	ui.Dialog(n.open, func(panel ui.Element) {
 		title := n.T("nodeCheckTitle")
-		kit.StyleDialogPanel(panel, title, 820, .90).Style(kit.DialogInset, s.Height(func() s.Length {
+		size := ui.Current().Size()
+		kit.StyleDialogPanel(panel, title, 820, .90).Style(kit.DialogInset, s.When(func() bool { return size.Get().Height < 620 }, s.Gap(9), s.Padding(13, 16)), s.Height(func() s.Length {
 			if n.setup.Get() || running(n.current.Get().Stage) {
 				return s.Auto
 			}
@@ -313,10 +316,10 @@ func (n *nodeCheck) dialogActions() {
 	button := kit.DialogButtonStyle
 	closeDialog := func() { n.open.Set(false) }
 	ui.Show(func() bool { return running(n.current.Get().Stage) }, func() {
-		action("", n.T("nodeCheckBackground"), plain, closeDialog).Style(button)
-		action("", n.T("nodeCheckCancel"), outline, n.cancel).Style(button).Disabled(func() bool {
+		action("", n.T("nodeCheckCancel"), plain, n.cancel).Style(button, s.TextColor(s.Palette.Danger)).Disabled(func() bool {
 			return n.current.Get().Stage == "cancelling" || n.Busy(nodeAction)
 		})
+		action("", n.T("nodeCheckBackground"), filled, closeDialog).Style(button)
 	}, func() {
 		action("", n.T("nodeCheckClose"), plain, closeDialog).Style(button)
 		ui.Show(func() bool { return n.setup.Get() || n.report.Get() == nil }, func() {
@@ -338,7 +341,7 @@ func (n *nodeCheck) dialogActions() {
 }
 
 func (n *nodeCheck) setupView() {
-	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(14), s.PaddingRight(4)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(14), s.PaddingRight(6)).Children(func() {
 		ui.Show(func() bool { return n.report.Get() != nil }, func() { note("info", n.T("nodeCheckKeepPreviousHint"), s.Palette.Accent) })
 		choice := kit.Segmented(n.mode, n.T("nodeCheckProfiles"), n.T("nodeCheckDirect"), n.T("nodeCheckPorts"))
 		choice.Label(n.T("nodeCheckSource")).Disabled(n.busy).Style(s.AlignSelf(s.Start), s.Wrap(true), s.MaxWidth(s.Fill))
@@ -364,7 +367,11 @@ func (n *nodeCheck) setupView() {
 			ui.Dynamic(func() {
 				src := n.sources.Get()
 				if src == nil {
-					kit.Muted(n.T("commonLoading"))
+					if n.scanning.Get() {
+						kit.Muted(n.T("commonLoading"))
+					} else {
+						note("circle-alert", n.T("nodeCheckError"), s.Palette.Danger)
+					}
 					return
 				}
 				mode := n.mode.Get()
