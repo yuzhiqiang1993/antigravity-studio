@@ -108,6 +108,9 @@ func (v *screen) suggestions(d *dialog, title *ui.Signal[string]) {
 			if pending.Get() {
 				return v.T("sessionsRenameGeneratingHint")
 			}
+			if n := len(choices.Get()); n > 0 {
+				return v.count("sessionsRenameCandidates", n)
+			}
 			return v.T("sessionsRenameSuggestHint")
 		}).Style(grow)
 	})
@@ -116,7 +119,6 @@ func (v *screen) suggestions(d *dialog, title *ui.Signal[string]) {
 			if len(choices.Get()) == 0 {
 				return
 			}
-			ui.Text(v.count("sessionsRenameCandidates", len(choices.Get()))).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 			for _, candidate := range choices.Get() {
 				picked := func() bool { return strings.TrimSpace(title.Get()) == candidate }
 				ui.ButtonBase().Label(candidate).Tooltip(candidate).Style(button, s.Width(s.Fill), s.Height(s.Auto), s.MinHeight(34), s.Padding(8, 12), s.Background(surface), s.TextColor(s.Palette.Text), s.Justify(s.Start), chosen(picked)).OnClick(func() { title.Set(candidate) }).Children(func() {
@@ -172,6 +174,8 @@ func (v *screen) titleModels(d *dialog, pending *ui.Signal[bool], issue *ui.Sign
 					continue
 				}
 				label := cmp.Or(m.DisplayName, m.ID)
+				group := strings.TrimSpace(m.GroupName)
+				showGroup := group != "" && !strings.EqualFold(group, strings.TrimSpace(label))
 				if m.VariantLabel != "" {
 					label += " (" + m.VariantLabel + ")"
 				}
@@ -182,8 +186,8 @@ func (v *screen) titleModels(d *dialog, pending *ui.Signal[bool], issue *ui.Sign
 				if _, ok := names[m.ID]; ok {
 					continue
 				}
-				if m.GroupName != "" {
-					label = m.GroupName + " · " + label
+				if showGroup {
+					label = group + " · " + label
 				}
 				ids = append(ids, m.ID)
 				names[m.ID] = safeText(label)
@@ -195,7 +199,7 @@ func (v *screen) titleModels(d *dialog, pending *ui.Signal[bool], issue *ui.Sign
 						return v.T("composerHudOptimizeModelEmpty")
 					}
 					return cmp.Or(names[active.Get()], v.T("composerHudOptimizeModelChoose"))
-				}).Style(grow, s.SingleLine(true))
+				}).Style(grow, s.SingleLine(true)).TooltipTruncated()
 				kit.Icon("chevron-down", 12)
 			}).Label(v.T("composerHudOptimizeModelChoose")).Disabled(func() bool { return len(ids) == 0 || pending.Get() || v.Busy(titleModelKey) }).Menu(func(m *ui.Menu) {
 				for _, id := range ids {
