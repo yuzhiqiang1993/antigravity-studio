@@ -20,24 +20,30 @@ func (v *panel) controls() {
 		ui.Dynamic(func() {
 			cfg := *v.saved.Get()
 			if len(cfg.Overrides) > 0 {
-				key := "settingsHostFlagsResume"
+				key, icon := "settingsHostFlagsResume", "play"
 				if cfg.Enabled {
-					key = "settingsHostFlagsPause"
+					key, icon = "settingsHostFlagsPause", "power"
 				}
-				ui.Button(v.T(key)).Disabled(v.saving).OnClick(func() { v.setEnabled(!cfg.Enabled) })
-				ui.Button(v.T("settingsHostFlagsClear")).Disabled(v.saving).OnClick(func() {
-					v.Confirm(v.T("settingsHostFlagsClear"), v.T("settingsHostFlagsClearDetail"), func() { v.save(nil, false, v.T("settingsHostFlagsResetNotice")) })
-				})
+				kit.DialogOutlineButton(v.T(key), icon, func() { v.setEnabled(!cfg.Enabled) }).Disabled(v.saving).Style(s.Height(30), s.PaddingX(10))
 			}
 			if countSelected(cfg, allItems) < len(allItems) {
-				ui.Button(v.T("settingsHostFlagsEnableAll")).Disabled(v.saving).OnClick(func() {
+				label := v.T("settingsHostFlagsEnableAll")
+				kit.DialogQuietButton(label+" ("+strconv.Itoa(len(allItems))+")", "", func() {
 					v.enableItems(allItems, v.T("settingsHostFlagsEnableAllNotice", "count", strconv.Itoa(len(allItems))))
-				})
+				}).Disabled(v.saving)
+			}
+			if len(cfg.Overrides) > 0 {
+				label := v.T("settingsHostFlagsClear")
+				kit.DialogQuietButton(label, "trash-2", func() {
+					v.ConfirmDanger(label, v.T("settingsHostFlagsClearDetail"), label, func() { v.save(nil, false, v.T("settingsHostFlagsResetNotice")) })
+				}).Disabled(v.saving).Style(s.Hover(s.TextColor(s.Palette.Danger), s.Background(s.Palette.Danger.Alpha(.08))))
 			}
 		})
 		kit.Spacer()
-		ui.Button(v.T("settingsHostFlagsDetails")).OnClick(func() { v.details.Set(true) })
-		ui.Button(v.T("settingsHostFlagsRecheck")).OnClick(v.reload)
+		ui.Row().Style(s.Align(s.Center), s.Gap(4), s.MarginLeft(s.AutoMargin)).Children(func() {
+			kit.DialogOutlineButton(v.T("settingsHostFlagsDetails"), "list-checks", func() { v.details.Set(true) }).Style(s.Height(30), s.PaddingX(10))
+			kit.IconButton("refresh-cw", v.T("settingsHostFlagsRecheck"), v.reload).Style(s.Size(30))
+		})
 	})
 	ui.Show(func() bool { cfg := v.saved.Get(); return !cfg.Enabled && len(cfg.Overrides) > 0 }, func() {
 		kit.Muted(v.T("settingsHostFlagsPausedHint"))
@@ -110,17 +116,17 @@ func (v *panel) appliedChangeRow(change model.HostExperimentChange) {
 	}
 	operation := formatChangeOperation(v.T("settingsHostFlagsAdded"), v.T("settingsHostFlagsNoPreviousValue"), change)
 	ui.Row().Style(s.Width(s.Fill), s.Padding(8, 12), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
-		ui.Text(change.Name).Style(s.Font("monospace"), s.FontSize(12), s.BreakAll(true), s.Grow(1), s.MinWidth(0)).Selectable()
-		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.NoShrink(true)).Children(func() {
+		ui.Text(change.Name).Style(s.Font("monospace"), s.FontSize(12), s.BreakAll(true), s.Grow(1), s.Basis(230), s.MinWidth(0)).Selectable()
+		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true), s.MaxWidth(s.Fill)).Children(func() {
 			kit.StatusBadge(v.T(source), tone)
-			ui.Text(operation).Style(s.Font("monospace"), s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).Selectable()
+			ui.Text(operation).Style(s.Font("monospace"), s.FontSize(11.5), s.TextColor(s.Palette.TextMuted)).Selectable()
 		})
 	})
 }
 
 func (v *panel) savedDetailsSection(overrides map[string]bool) {
 	ui.Column().Style(kit.DialogCardStyle).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Wrap(true), s.Gap(8)).Children(func() {
 			ui.Text(v.T("settingsHostFlagsSavedDetails", "count", strconv.Itoa(len(overrides)))).Style(s.FontSize(13), s.FontWeight(s.Semibold))
 			if len(overrides) > 0 {
 				kit.DialogQuietButton(v.T("commonCopy"), "copy", func() {

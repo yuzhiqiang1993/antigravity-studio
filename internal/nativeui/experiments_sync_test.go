@@ -64,7 +64,10 @@ func TestExperimentPauseResumeAndClearUseSavedSelections(t *testing.T) {
 			t.Fatal("cancel cleared saved flags")
 		}
 		click(p.T("settingsHostFlagsClear"))
-		click(p.T("commonConfirm"))
+		if !tt.HasText(p.T("settingsHostFlagsClearDetail")) {
+			t.Fatal("清空操作未告知影响范围")
+		}
+		click(p.T("settingsHostFlagsClear"))
 		got = svc.GetConfig().HostExperiments
 		if got.Enabled || len(got.Overrides) != 0 {
 			t.Fatalf("clear kept saved flags: %+v", got)

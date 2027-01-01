@@ -125,11 +125,26 @@ func (v *panel) setEnabled(enabled bool) {
 
 func (v *panel) enableItems(items []item, notice string) {
 	apply := func() { v.save(items, true, notice) }
-	if slices.ContainsFunc(items, func(i item) bool { return i.highImpact }) {
-		v.Confirm(v.T("settingsHostFlagsEnableConfirmTitle"), v.T("settingsHostFlagsEnableConfirmDetail"), apply)
-		return
+	scope := ""
+	if len(items) > 1 {
+		scope = fmt.Sprintf("%s (%d)", v.T("settingsHostFlagsEnableAll"), len(items))
+		if len(items) < len(allItems) {
+			titles := make([]string, 0, len(items))
+			for _, i := range items {
+				titles = append(titles, v.T(i.key+"Title"))
+			}
+			scope += "\n" + strings.Join(titles, " · ")
+		}
 	}
-	apply()
+	switch {
+	case slices.ContainsFunc(items, func(i item) bool { return i.highImpact }):
+		detail := strings.TrimSpace(scope + "\n" + v.T("settingsHostFlagsEnableConfirmDetail"))
+		v.Confirm(v.T("settingsHostFlagsEnableConfirmTitle"), detail, apply)
+	case scope != "" && (v.filter.Peek() != 0 || strings.TrimSpace(v.query.Peek()) != ""):
+		v.Confirm(v.T("settingsHostFlagsEnableAll"), scope, apply)
+	default:
+		apply()
+	}
 }
 
 func (v *panel) content() {
@@ -145,10 +160,15 @@ func (v *panel) content() {
 			})
 			ui.Text(v.T("settingsHostFlagsScopeHint")).Style(kit.MutedStyle).Tooltip(v.T("settingsHostFlagsScopeTooltip"))
 			ui.Show(v.saving, func() { kit.Spinner().Label(v.T("commonSaving")) })
-			placeholder := v.T("settingsHostFlagsSearchPlaceholder")
-			ui.SearchField(v.query).Label(placeholder).Placeholder(placeholder).Style(s.Grow(1), s.MinWidth(165))
-
-			v.AIAssistButton("experiments")
+			ui.Row().Style(s.Align(s.Center), s.Grow(1), s.Basis(252), s.MinWidth(0), s.Gap(6)).Children(func() {
+				placeholder := v.T("settingsHostFlagsSearchPlaceholder")
+				search := ui.SearchField(v.query).Label(placeholder).Placeholder(placeholder).Style(s.Grow(1), s.MinWidth(0), s.Height(32))
+				ui.Shortcut(ui.Cmd, ui.KeyF, func() { search.Focus() })
+				ui.Show(func() bool { return v.filter.Get() != 0 }, func() {
+					kit.IconButton("eraser", v.T("settingsHostFlagsClearFilter"), func() { v.clearFilters(); search.Focus() })
+				})
+				v.AIAssistButton("experiments")
+			})
 		})
 		v.controls()
 
@@ -157,11 +177,17 @@ func (v *panel) content() {
 				ui.Text(v.T("settingsHostDevModeGatewayStopped")).Style(s.TextColor(s.Palette.Warning), s.FontSize(13), s.Grow(1))
 			})
 		})
-		ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), kit.ChangeFade(v.filter.Get), s.Gap(20), s.Padding(0, 8, 16, 0), s.FontSize(13)).Children(func() {
-			ui.Dynamic(v.list)
-		})
+		list := ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), kit.ChangeFade(v.filter.Get), s.Gap(16), s.Padding(0, 8, 16, 0), s.FontSize(13))
+		list.Children(func() { ui.Dynamic(v.list) })
+		ui.Watch(v.filter.Get, func(_, _ int) { list.ScrollTo(0, 0) })
+		ui.Watch(v.query.Get, func(_, _ string) { list.ScrollTo(0, 0) })
 	}, func() { kit.Empty(v.T("commonLoading"), "") })
 	v.detailsDialog()
+}
+
+func (v *panel) clearFilters() {
+	v.query.Set("")
+	v.filter.Set(0)
 }
 
 func (v *panel) list() {
@@ -188,7 +214,7 @@ func (v *panel) list() {
 	if !found {
 		ui.Column().Style(s.Align(s.Center)).Children(func() {
 			kit.Empty(v.T("settingsHostFlagsEmptyTitle"), v.T("settingsHostFlagsEmptyDesc"))
-			ui.Button(v.T("settingsHostFlagsClearFilter")).OnClick(func() { v.query.Set(""); v.filter.Set(0) })
+			kit.DialogOutlineButton(v.T("settingsHostFlagsClearFilter"), "", v.clearFilters)
 		})
 	}
 }
@@ -201,11 +227,19 @@ func (v *panel) section(cfg model.HostExperimentsConfig, g group, visible []item
 			kit.Heading(v.T(g.key))
 			kit.Muted(fmt.Sprintf("%d/%d", on, len(g.items)))
 			kit.Spacer()
+			batch := func(key string, enable bool) {
+				label := v.T(key)
+				if len(visible) < len(g.items) {
+					label += fmt.Sprintf(" (%d)", len(g.items))
+				}
+				kit.DialogQuietButton(label, "", func() { v.toggleGroup(g, enable) }).Disabled(v.saving).
+					Style(s.Height(26), s.FontSize(12), s.PaddingX(6)).Tooltip(v.T(g.key) + " · " + label)
+			}
 			if on > 0 {
-				ui.Button(v.T("settingsHostFlagsDisableAll")).Disabled(v.saving).OnClick(func() { v.toggleGroup(g, false) })
+				batch("settingsHostFlagsDisableAll", false)
 			}
 			if on < len(g.items) {
-				ui.Button(v.T("settingsHostFlagsEnableAll")).Disabled(v.saving).OnClick(func() { v.toggleGroup(g, true) })
+				batch("settingsHostFlagsEnableAll", true)
 			}
 		})
 		grid := ui.Box().Style(s.Width(s.Fill), s.GapX(12), s.GapY(8))
@@ -238,9 +272,11 @@ func (v *panel) toggleGroup(g group, enable bool) {
 	notice := v.T(key, "group", v.T(g.key), "count", strconv.Itoa(len(g.items)))
 	if enable {
 		v.enableItems(g.items, notice)
-	} else {
-		v.save(g.items, false, notice)
+		return
 	}
+	label := v.T("settingsHostFlagsDisableAll")
+	scope := fmt.Sprintf("%s (%d)", v.T(g.key), len(g.items))
+	v.ConfirmDanger(label, scope, label, func() { v.save(g.items, false, notice) })
 }
 
 func (v *panel) row(i item, on bool) {
@@ -270,10 +306,10 @@ func (v *panel) row(i item, on bool) {
 			kit.Toolbar(func() {
 				ui.Text(title).Style(s.FontWeight(s.Medium))
 				if i.highImpact {
-					ui.Badge(v.T("settingsHostFlagsHighImpactBadge")).Style(s.TextColor(s.Palette.Warning))
+					kit.StatusBadge(v.T("settingsHostFlagsHighImpactBadge"), s.Palette.Warning)
 				}
 				if i.restart {
-					ui.Badge(v.T("settingsHostFlagRestartBadge")).Style(s.TextColor(s.Palette.Warning))
+					kit.StatusBadge(v.T("settingsHostFlagRestartBadge"), s.Palette.TextMuted)
 				}
 			})
 			kit.Muted(v.T(i.key + "Desc"))

@@ -108,6 +108,16 @@ func TestSearchAndFilterSurviveRefresh(t *testing.T) {
 	if !tt.HasText("4/4") || !tt.HasText(v.T("settingsHostNativeMemoryTitle")) || tt.HasText(v.T("settingsHostDevModeTitle")) || tt.HasText(v.T("settingsHostDevModeGatewayStopped")) {
 		t.Fatal("刷新后应保留当前搜索、整组计数并同步网关状态")
 	}
+	click(v.T("settingsHostFlagsDisableAll") + " (4)")
+	if !tt.HasExactText(v.T(groups[0].key)+" (4)") || !tt.HasText(v.T("commonCancel")) {
+		t.Fatal("筛选后批量关闭仍需明确操作范围并确认")
+	}
+	click(v.T("commonCancel"))
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Key(0, ui.KeyEscape)
+	if v.query.Peek() != "" || v.filter.Peek() != 1 {
+		t.Fatal("搜索框 Esc 只应清除文本，保留筛选")
+	}
 	v.query.Set("no-results")
 	tt.Frame()
 	click(v.T("settingsHostFlagsClearFilter"))
