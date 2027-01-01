@@ -178,7 +178,7 @@ func (d *dashboard) render() {
 	d.Header("navOverview", nil, func() {
 		d.catalogButton()
 		d.composerButton()
-		d.PrivacyButton()
+		ui.Show(d.compactHeader, d.PrivacyIcon, d.PrivacyButton)
 	})
 	root := ui.ScrollView().Scrollbars(false).TrackScroll(d.MainScroll).Style(s.Grow(1), s.MinHeight(0), s.Gap(24), s.Padding(0, 0, 48), s.FontSize(13))
 	size := d.BodySize(root)

@@ -53,8 +53,16 @@ func badge(color s.Color) s.Attr {
 		kit.StatusTone(color))
 }
 
+func (d *dashboard) compactHeader() bool {
+	width := ui.Current().Size().Get().Width
+	if d.ContentWidth != nil {
+		width = d.ContentWidth()
+	}
+	return width-kit.TitleBar().Get().Right < 740
+}
+
 func (d *dashboard) catalogButton() {
-	anchor := ui.ButtonBase().Style(button, s.MaxWidth(440), s.When(d.showCatalog, activeButton)).Label(d.catalogLabel).Tooltip(d.T("catalogHeaderTooltip")).OnClick(func() { d.showCatalog.Set(!d.showCatalog.Peek()) }).Children(func() {
+	anchor := ui.ButtonBase().Style(button, s.MaxWidth(440), s.When(d.showCatalog, activeButton), s.When(d.compactHeader, s.MaxWidth(152))).Expanded(d.showCatalog).Label(d.catalogLabel).Tooltip(d.T("catalogHeaderTooltip")).OnClick(func() { d.showCatalog.Set(!d.showCatalog.Peek()) }).Children(func() {
 		ui.Dynamic(func() {
 			c := d.catalog.Get()
 			switch {
@@ -69,6 +77,10 @@ func (d *dashboard) catalogButton() {
 					dot(s.Palette.TextMuted, 6)
 				} else {
 					dot(s.Palette.Success, 6)
+				}
+				if d.compactHeader() {
+					ui.Text(d.catalogCount(c)).Style(s.SingleLine(true), s.MinWidth(0)).TooltipTruncated()
+					return
 				}
 				if host := d.catalogHost(c); host != "" {
 					ui.Text(host).Style(s.SingleLine(true), s.TextColor(s.Palette.Text))
@@ -89,21 +101,28 @@ func (d *dashboard) catalogButton() {
 			return 0
 		}))
 	})
-	ui.Popover(anchor, d.showCatalog, d.catalogDialog, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 6})
+	ui.Popover(anchor, d.showCatalog, d.catalogDialog, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 6, EdgeMargin: 10, SwallowOutside: true})
 }
 
 func (d *dashboard) composerButton() {
-	ui.ButtonBase().Label(d.hudLabel).Tooltip(d.T("composerHudHeaderConfigureTooltip")).Style(button, s.Dynamic(func() s.Attr {
+	ui.ButtonBase().Label(d.hudLabel).Tooltip(func() string {
+		if d.compactHeader() {
+			return d.hudLabel()
+		}
+		return d.T("composerHudHeaderConfigureTooltip")
+	}).Style(button, s.When(d.compactHeader, s.Size(30), s.Padding(0)), s.Dynamic(func() s.Attr {
 		if slices.ContainsFunc(d.cdp.Get(), func(h model.HostCDPStatus) bool { return h.State == model.HostCDPStateInjected }) {
 			return activeButton
 		}
 		return s.Attr{}
 	})).OnClick(func() { d.showHUD.Set(true); d.loadCDP() }).Children(func() {
 		ui.Show(func() bool { return d.Busy("cdpAction") || d.cdp.Get() == nil && !d.cdpFailed.Get() }, func() { kit.Spinner().Style(s.Width(13), s.Height(13)) }, func() { kit.Icon("sparkles", 13) })
-		ui.Text(d.T("composerHudHeaderLabel")).Style(s.SingleLine(true))
-		separator(12)
-		ui.Text(d.hudStatus).Style(s.FontSize(11), s.FontWeight(s.Medium), s.SingleLine(true))
-		kit.Icon("chevron-right", 13).Style(s.Opacity(.7))
+		ui.Show(d.compactHeader, nil, func() {
+			ui.Text(d.T("composerHudHeaderLabel")).Style(s.SingleLine(true))
+			separator(12)
+			ui.Text(d.hudStatus).Style(s.FontSize(11), s.FontWeight(s.Medium), s.SingleLine(true))
+			kit.Icon("chevron-right", 13).Style(s.Opacity(.7))
+		})
 	})
 }
 

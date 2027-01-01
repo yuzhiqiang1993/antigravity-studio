@@ -269,18 +269,18 @@ func (d *dashboard) detailDialog(selected *record, panel ui.Element) {
 			ui.DynamicOn(current.Get, d.detailContent)
 		})
 	}, func() {
-		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.MaxWidth(s.Fill), s.Wrap(true)).Children(func() {
 			if selected.session != "" && !d.Private && !isSensitive(selected.session) {
-				kit.DialogOutlineButton(d.T("sessionsCopySessionId"), "copy", func() { d.copyText(selected.session, "sessionsIdCopied") })
+				kit.DialogQuietButton(d.T("sessionsCopySessionId"), "copy", func() { d.copyText(selected.session, "sessionsIdCopied") })
 			}
-			kit.DialogOutlineButton(d.T("dispatchTableOpenAll"), "", func() { closeDialog(); d.Navigate("activity") })
+			kit.DialogPrimaryButton(d.T("dispatchTableOpenAll"), "", func() { closeDialog(); d.Navigate("activity") })
 		})
 		kit.DialogOutlineButton(d.T("commonClose"), "", closeDialog).Focus()
 	})
 }
 
 func (d *dashboard) detailContent(r record) {
-	ui.Row().Style(s.Gap(8)).Children(func() {
+	ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
 		ui.Text(d.status(r)).Style(strong, s.TextColor(r.color()))
 		if r.code > 0 {
 			ui.Badge(fmt.Sprintf("HTTP %d", r.code))
@@ -349,8 +349,9 @@ func (d *dashboard) field(key, value string) {
 	if strings.TrimSpace(value) == "" {
 		return
 	}
-	ui.Row().Style(s.Gap(12), s.Align(s.Start)).Children(func() {
-		ui.Text(d.T(key)).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Width(168))
+	narrow := func() bool { return ui.Current().Size().Get().Width < 540 }
+	ui.Row().Style(s.Gap(12), s.Align(s.Start), s.When(narrow, s.Direction(s.Vertical), s.Align(s.Stretch), s.Gap(3))).Children(func() {
+		ui.Text(d.T(key)).Style(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Width(168), s.When(narrow, s.Width(s.Fill), s.FontSize(12)))
 		ui.Text(value).Style(s.FontSize(13), s.FontFeatures("tnum"), s.Grow(1), s.MinWidth(0), s.BreakAll(true))
 	})
 }

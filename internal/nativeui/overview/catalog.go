@@ -254,61 +254,48 @@ func (d *dashboard) healthIssue(kind model.UpstreamHealthKind, observed, expecte
 func (d *dashboard) catalogDialog(panel ui.Element) {
 	title := d.T("catalogHeaderPopoverTitle")
 	size := ui.Current().Size()
-	panel.Label(title).Style(kit.PopoverMotion(), s.Width(func() s.Length { return s.Px(min(468, max(280, size.Get().Width-32))) }), s.MaxHeight(func() s.Length { return s.Px(max(220, size.Get().Height-96)) }), s.Padding(0), s.Gap(0), s.Radius(16), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Background(func() s.Color { return kit.Colors().High }), s.Shadow(s.BoxShadow{Y: 20, Blur: 50, Spread: -14, Color: s.RGBA(15, 23, 42, .22)}, s.BoxShadow{Y: 4, Blur: 16, Spread: -4, Color: s.RGBA(15, 23, 42, .08)}))
+	panel.Label(title).Style(kit.PopupPanelStyle(), s.Width(480), s.MaxWidth(func() s.Length { return s.Px(max(0, size.Get().Width-24)) }),
+		s.MaxHeight(func() s.Length { return s.Px(max(180, size.Get().Height-82)) }), s.Padding(0), s.Gap(0), s.Radius(16), s.Overflow(s.Clip))
+	query := ui.NewSignal("")
 	filter := ui.NewSignal(0)
 	closeDialog := func() { d.showCatalog.Set(false) }
 	ui.Row().Style(s.Padding(12, 16), s.Gap(8), s.BorderWidth(0, 0, 1), s.BorderColor(s.Palette.Border), s.NoShrink(true)).Children(func() {
 		ui.Box().Style(s.Width(24), s.Height(24), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.Background(s.Palette.Accent.Alpha(.12))).Children(func() { kit.Icon("layers", 13).Style(s.TextColor(kit.TitleColor)) })
-		ui.Text(title).Style(strong, s.Grow(1), s.FontWeight(s.Bold))
+		ui.Text(title).Style(strong, s.Grow(1), s.MinWidth(0), s.FontWeight(s.Bold)).TooltipTruncated()
 		ui.Dynamic(func() {
 			if c := d.catalog.Get(); c != nil {
-				ui.Text(d.catalogCount(c)).Style(badge(s.Palette.Accent), s.FontSize(10), s.Radius(10), s.SingleLine(true))
+				ui.Text(d.catalogCount(c)).Hidden(func() bool { return size.Get().Width < 440 }).Style(badge(s.Palette.Accent), s.FontSize(10), s.Radius(10), s.SingleLine(true))
 			}
 		})
-		ui.ButtonBase().Style(button, s.FontSize(11), s.Height(28), s.Gap(4), s.Padding(0, 8), s.Background(s.Transparent), s.BorderWidth(0)).Tooltip(d.T("catalogHeaderRefreshTooltip")).Disabled(func() bool { return d.Busy("syncCatalog") }).OnClick(d.retryCatalog).Children(func() {
-			ui.Show(func() bool { return d.Busy("syncCatalog") }, func() { kit.Spinner().Style(s.Width(12), s.Height(12)); ui.Text(d.T("upstreamHealthRetrying")) }, func() { kit.Icon("refresh-cw", 12); ui.Text(d.T("commonRefresh")) })
+		busy := func() bool { return d.Busy("syncCatalog") }
+		ui.ButtonBase().Style(button, s.Size(30), s.Padding(0), s.BorderWidth(0), s.Background(s.Transparent), s.NoShrink(true)).Label(d.T("commonRefresh")).Tooltip(d.T("catalogHeaderRefreshTooltip")).Disabled(busy).OnClick(d.retryCatalog).Children(func() {
+			ui.Show(busy, func() { kit.SpinIcon("refresh-cw", 15).Label(d.T("upstreamHealthRetrying")) }, func() { kit.Icon("refresh-cw", 15) })
 		})
-		kit.IconButton("x", d.T("commonClose"), closeDialog).Style(s.Width(24), s.Height(24))
+		kit.IconButton("x", d.T("commonClose"), closeDialog).Style(s.Size(30), s.NoShrink(true))
 	})
-	ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(func() s.Length { return s.Px(min(438, max(120, size.Get().Height-230))) }), s.Gap(10), s.Padding(12, 16), s.MinHeight(0)).Children(func() {
+	ui.Column().Style(s.Gap(8), s.Padding(10, 16, 6), s.NoShrink(true)).Children(func() {
+		kit.Segmented(filter, d.T("catalogHeaderFilterAll"), d.T("catalogHeaderFilterOfficial"), d.T("catalogHeaderFilterCustom")).FillEqually().Label(d.T("activityFilterModel"))
+		label := d.T("activityFilterModelSearch")
+		ui.SearchField(query).Label(label).Placeholder(label).Style(s.Height(32), s.FontSize(12))
+	})
+	list := ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(386), s.Gap(8), s.Padding(4, 16, 12), s.MinHeight(0), kit.ChangeFade(filter.Get)).Children(func() {
 		ui.Dynamic(func() {
 			c := d.catalog.Get()
 			if c == nil {
 				kit.Muted(d.T("commonLoading"))
 				return
 			}
-			ui.Column().Style(node, s.Padding(8, 12), s.Gap(8)).Children(func() { d.catalogSource(c) })
-		})
-		kit.Segmented(filter, d.T("catalogHeaderFilterAll"), d.T("catalogHeaderFilterOfficial"), d.T("catalogHeaderFilterCustom")).FillEqually().Label(d.T("activityFilterModel"))
-		ui.Column().Style(s.Gap(10), kit.ChangeFade(filter.Get)).Children(func() {
-			ui.Dynamic(func() {
-				c := d.catalog.Get()
-				if c == nil {
-					return
-				}
-				if filter.Get() != 2 {
-					key := "catalogHeaderOfficialCount"
-					if c.active != len(c.official) {
-						key = "catalogHeaderOfficialCountWithDisabled"
-					}
-					d.modelList("catalogHeaderOfficialSection", d.T(key, "active", count(c.active), "disabled", count(len(c.official)-c.active)), c.official)
-					if len(c.official) == 0 {
-						kit.Muted(d.T("catalogHeaderEmptyModels"))
-					}
-				}
-				if filter.Get() != 1 {
-					d.modelList("catalogHeaderCustomSection", d.T("catalogHeaderCustomCount", "count", count(len(c.custom))), c.custom)
-				}
-			})
+			d.catalogResults(c, filter.Get(), strings.ToLower(strings.TrimSpace(query.Get())))
 		})
 	})
+	ui.Watch(filter.Get, func(int, int) { list.ScrollTo(0, 0) })
+	ui.Watch(query.Get, func(string, string) { list.ScrollTo(0, 0) })
 	ui.Row().Style(s.Gap(8), s.Padding(10, 16), s.Wrap(true), s.BorderWidth(1, 0, 0), s.BorderColor(s.Palette.Border), s.NoShrink(true)).Children(func() {
 		for _, item := range []struct{ key, route string }{{"upstreamHealthOpenNetwork", "network"}, {"navAccounts", "accounts"}, {"catalogHeaderManageModels", "models"}} {
 			if item.route == "models" {
 				kit.Spacer()
 			}
-			ui.ButtonBase().Style(button, s.Height(26), s.Padding(0, 4), s.Background(s.Transparent), s.BorderWidth(0), s.TextColor(kit.TitleColor)).OnClick(func() { closeDialog(); d.Navigate(item.route) }).Children(func() {
+			ui.ButtonBase().Label(d.T(item.key)).Style(button, s.Height(30), s.Padding(0, 6), s.Background(s.Transparent), s.BorderWidth(0), s.When(item.route == "models", activeButton)).OnClick(func() { closeDialog(); d.Navigate(item.route) }).Children(func() {
 				ui.Text(d.T(item.key)).Style(s.SingleLine(true))
 				if item.route == "models" {
 					kit.Icon("arrow-right", 13)
@@ -316,6 +303,61 @@ func (d *dashboard) catalogDialog(panel ui.Element) {
 			})
 		}
 	})
+}
+
+func (d *dashboard) catalogResults(c *catalogState, filter int, query string) {
+	if query == "" && filter != 2 {
+		ui.Column().Style(node, s.Padding(8, 12), s.Gap(8)).Children(func() { d.catalogSource(c) })
+	}
+	matches := func(items []catalogEntry) []catalogEntry {
+		if query == "" {
+			return items
+		}
+		var found []catalogEntry
+		for _, item := range items {
+			text := d.display(item.name) + " " + d.display(strings.Join(item.variants, " / "))
+			if !d.Private {
+				text += " " + d.display(item.provider)
+			}
+			if strings.Contains(strings.ToLower(text), query) {
+				found = append(found, item)
+			}
+		}
+		return found
+	}
+	shown := false
+	if filter != 2 {
+		items := matches(c.official)
+		if len(items) > 0 || query == "" {
+			active := c.active
+			if query != "" {
+				active = 0
+				for _, m := range items {
+					if !m.disabled {
+						active++
+					}
+				}
+			}
+			key := "catalogHeaderOfficialCount"
+			if active != len(items) {
+				key = "catalogHeaderOfficialCountWithDisabled"
+			}
+			d.modelList("catalogHeaderOfficialSection", d.T(key, "active", count(active), "disabled", count(len(items)-active)), items)
+			if len(items) == 0 {
+				kit.Muted(d.T("catalogHeaderEmptyModels"))
+			}
+			shown = true
+		}
+	}
+	if filter != 1 {
+		if items := matches(c.custom); len(items) > 0 {
+			d.modelList("catalogHeaderCustomSection", d.T("catalogHeaderCustomCount", "count", count(len(items))), items)
+			shown = true
+		}
+	}
+	if !shown {
+		ui.Text(d.T("providerNoModelsEmpty")).Role(ui.RoleStatus).Style(kit.MutedStyle, s.Padding(16), s.TextAlign(s.Center))
+	}
 }
 
 func (d *dashboard) catalogSource(c *catalogState) {
@@ -366,7 +408,7 @@ func (d *dashboard) catalogField(label, value, addr string) {
 		} else {
 			kit.Icon("circle-user-round", 12)
 		}
-		ui.Text(d.T(label)).Style(muted, s.FontSize(11), s.Width(66)).Tooltip(d.T(label))
+		ui.Text(d.T(label)).Style(muted, s.FontSize(11), s.Width(90), s.MaxWidth(s.Percent(30))).TooltipTruncated()
 		ui.Text(value).Style(strong, s.FontSize(12), s.MinWidth(0)).Tooltip(value)
 		if addr != "" {
 			d.tierBadge(addr)
@@ -380,12 +422,12 @@ func (d *dashboard) modelList(key, summary string, items []catalogEntry) {
 	for _, item := range items {
 		ui.Row().Style(s.Gap(6), s.MinHeight(24)).Children(func() {
 			name := d.display(item.name)
-			ui.Text(name).Style(strong, s.FontSize(12), s.Grow(1)).Tooltip(name)
+			ui.Text(name).Style(strong, s.FontSize(12), s.Grow(1), s.MinWidth(0)).TooltipTruncated()
 			if item.provider != "" && !d.Private {
-				ui.Text(d.display(item.provider)).Style(muted, s.MaxWidth(170))
+				ui.Text(d.display(item.provider)).Style(muted, s.MaxWidth(s.Percent(35))).TooltipTruncated()
 			}
 			if variants := strings.Join(item.variants, " / "); variants != "" {
-				ui.Text(d.display(variants)).Style(muted, s.MaxWidth(208)).Tooltip(d.display(variants))
+				ui.Text(d.display(variants)).Style(muted, s.MaxWidth(s.Percent(38))).TooltipTruncated()
 			}
 			if item.preferred {
 				ui.Badge(d.T("catalogHeaderDefaultBadge"))
