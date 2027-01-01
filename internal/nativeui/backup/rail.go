@@ -37,10 +37,15 @@ func (w *workspace) headerButtons() {
 	w.AIAssistButton("sync")
 	configured := func() bool { data := w.data.Get(); return data != nil && data.status.Configured }
 	ui.Show(configured, func() {
-		busyButton(func() string { return w.T("backupStartSync") }, true, syncIcon, func() bool { return w.checking.Get() || w.Busy(syncKey) }, func() { w.preview(true) }).Disabled(w.blocked)
+		busyButton(w.label(syncKey, "backupStartSync", "backupSyncing"), true, syncIcon, func() bool { return w.checking.Get() || w.Busy(syncKey) }, func() { w.preview(true) }).Disabled(w.syncBlocked)
 	}, func() {
 		button(w.T("backupConfigureStorage"), true, func() { kit.Icon("settings-2", 14) }, func() { w.preview(true) }).Disabled(w.unavailable)
 	})
+}
+
+func (w *workspace) syncBlocked() bool {
+	data := w.data.Get()
+	return w.blocked() || w.loading.Get() || data == nil || !data.status.Config.Scope.HasAnySelection()
 }
 
 func (w *workspace) unavailable() bool { return w.data.Get() == nil || w.blocked() }
@@ -235,7 +240,7 @@ func (w *workspace) connected(st model.SyncTargetStatus, plan *model.SyncPreview
 			ui.Column().Style(s.Gap(4), secondary, s.FontSize(11.5), s.LineHeight(1.5)).Children(func() {
 				ui.Row().Style(s.Gap(6)).Children(func() {
 					dot(8, success)
-					ui.Text(name).Style(s.FontWeight(s.Semibold), s.FontSize(13.5), s.TextColor(s.Palette.Text), s.SingleLine(true)).Tooltip(name)
+					ui.Text(name).Style(s.MinWidth(0), s.FontWeight(s.Semibold), s.FontSize(13), s.TextColor(s.Palette.Text), s.MaxLines(2), s.BreakAll(true)).TooltipTruncated()
 				})
 				ui.Row().Style(s.Gap(4), s.Wrap(true)).Children(func() {
 					lockIcon(encrypted, 11)
@@ -253,16 +258,12 @@ func (w *workspace) connected(st model.SyncTargetStatus, plan *model.SyncPreview
 					ui.Text(w.T("backupFooterEstimate", "size", bytesLabel(plan.EstimatedPayloadBytes))).Style(s.TextColor(kit.TitleColor), s.FontSize(11))
 				}
 			})
-			ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
-				fit := s.Of(s.Grow(1), s.Basis(98), s.MinWidth(0), s.Padding(0, 5))
-				busyButton(func() string {
-					if w.checking.Get() {
-						return w.T("backupCheckingDiff")
-					}
-					return w.T("backupCheckDiff")
-				}, false, nil, w.checking.Get, func() { w.preview(false) }).Disabled(w.blocked).Style(fit)
-				busyButton(w.label(syncKey, "backupStartSync", "backupSyncing"), true, syncIcon, func() bool { return w.Busy(syncKey) }, func() { w.preview(true) }).Disabled(w.blocked).Style(fit)
-			})
+			busyButton(func() string {
+				if w.checking.Get() {
+					return w.T("backupCheckingDiff")
+				}
+				return w.T("backupCheckDiff")
+			}, false, func() { kit.Icon("arrow-right-left", 14) }, w.checking.Get, func() { w.preview(false) }).Disabled(w.syncBlocked).Style(s.Width(s.Fill))
 			if plan != nil {
 				w.planDetails(plan)
 			}
@@ -272,7 +273,7 @@ func (w *workspace) connected(st model.SyncTargetStatus, plan *model.SyncPreview
 
 func (w *workspace) planDetails(plan *model.SyncPreviewResult) {
 	ui.Column().Style(s.Gap(4)).Children(func() {
-		if !plan.HasChanges {
+		if !plan.HasChanges && !plan.BYOK.Conflict && plan.BrowserConflicts == 0 {
 			kit.Muted(w.T("backupConfirmNoChanges"))
 		} else {
 			if plan.Scope.Accounts {
@@ -287,7 +288,9 @@ func (w *workspace) planDetails(plan *model.SyncPreviewResult) {
 			if plan.Scope.BrowserProfiles && plan.BrowserBundle.Summary != "" {
 				kit.Muted(w.Mask(plan.BrowserBundle.Summary))
 			}
-			if plan.Scope.BYOK && plan.BYOK.Summary != "" {
+			if plan.Scope.BYOK && plan.BYOK.Conflict {
+				kit.Muted(w.T("backupConfirmConflictTitle"))
+			} else if plan.Scope.BYOK && plan.BYOK.Summary != "" {
 				kit.Muted(w.Mask(plan.BYOK.Summary))
 			}
 		}
@@ -303,7 +306,7 @@ func (w *workspace) offline() {
 			button(w.T("backupOfflineImport"), false, func() { kit.Icon("upload", 13) }, func() { w.importing.Set(newRestoreForm(w.status().HasPassphrase)) }).Disabled(w.busy).Style(fit)
 			button(w.T("backupOfflineExport"), false, func() { kit.Icon("download", 13) }, func() { w.exporting.Set(true) }).Disabled(w.busy).Style(fit)
 		})
-		ui.Text(w.T("backupRailSafetyNote")).Style(secondary, s.FontSize(11), s.LineHeight(1.625))
+		ui.Text(w.T("backupRailSafetyNote")).Style(secondary, s.FontSize(11), s.LineHeight(1.5), s.MaxLines(2)).TooltipTruncated()
 		ui.Dynamic(func() {
 			if data := w.data.Get(); data != nil && data.status.LastBackupDir != "" {
 				path := data.status.LastBackupDir

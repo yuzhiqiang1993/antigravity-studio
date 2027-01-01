@@ -95,7 +95,7 @@ func (w *workspace) providers(rows []providerRow) {
 		for _, p := range rows {
 			ui.Row().Style(s.MaxWidth(s.Fill), s.Gap(6), s.When(!p.enabled, s.Opacity(.5))).Children(func() {
 				if !w.Private {
-					ui.Text(p.name).Style(s.SingleLine(true), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text)).Tooltip(p.name)
+					ui.Text(p.name).Style(s.MinWidth(0), s.SingleLine(true), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text)).Tooltip(p.name)
 				}
 				ui.Text(p.protocol).Style(s.SingleLine(true))
 				if p.routes > 0 {
@@ -116,7 +116,7 @@ func (w *workspace) byokRow(title, hint, info string, extra, badge func()) {
 			ui.Row().Style(s.GapX(10), s.Wrap(true)).Children(func() {
 				ui.Text(w.T(title)).Style(s.FontSize(13.5), s.FontWeight(s.Semibold), s.LineHeight(1.5), s.MinWidth(0))
 				if info != "" {
-					ui.Text(info).Style(secondary, s.MinWidth(0))
+					ui.Text(info).Style(secondary, s.MinWidth(0), s.MaxLines(3), s.BreakAll(true)).TooltipTruncated()
 				}
 			})
 			ui.Text(w.T(hint)).Style(s.FontSize(12), s.TextColor(variant), s.LineHeight(1.625))

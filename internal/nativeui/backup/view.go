@@ -170,7 +170,10 @@ func (w *workspace) render() {
 						button(w.T("commonRetry"), false, nil, w.refresh).Disabled(w.loading)
 					})
 				} else if msg := w.planError.Get(); msg != "" {
-					ui.Column().Style(s.Padding(12, 24, 0, 24)).Children(func() { problem(msg) })
+					ui.Row().Style(s.Align(s.Center), s.Wrap(true), s.Gap(8), s.Padding(12, 16, 0, 16)).Children(func() {
+						ui.Column().Style(cell(1), s.Basis(156)).Children(func() { problem(msg) })
+						button(w.T("backupCheckDiff"), false, nil, func() { w.preview(false) }).Disabled(w.syncBlocked)
+					})
 				}
 			})
 			ui.Show(func() bool { return w.data.Get() != nil }, w.ledger, func() {

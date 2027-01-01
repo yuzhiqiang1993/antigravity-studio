@@ -200,6 +200,9 @@ func (w *workspace) summary(plan *model.SyncPreviewResult) {
 			ui.Text(source).Style(hintStyle, s.TextAlign(s.End))
 		}
 		accounts := w.accountSummary(plan)
+		if plan.Scope.Accounts && plan.Scope.IncludesAccountCredentials() {
+			accounts += " · " + w.T("backupSyncCredsToggle")
+		}
 		if plan.Scope.Accounts && plan.Scope.IncludeAccountProxy {
 			accounts += " · " + w.T("backupSyncProxyToggle")
 		}
@@ -208,13 +211,23 @@ func (w *workspace) summary(plan *model.SyncPreviewResult) {
 			w.summaryLine("backupBrowserToggle", w.browserSummary(plan))
 		}
 		if plan.Scope.PasswordBook {
-			w.summaryLine("backupConfirmPasswordBookRow", w.Mask(cmp.Or(plan.PasswordBook.Summary, w.T(actionKey(cmp.Or(plan.PasswordBook.Action, model.SyncActionUpToDate))))))
+			book := w.Mask(cmp.Or(plan.PasswordBook.Summary, w.T(actionKey(cmp.Or(plan.PasswordBook.Action, model.SyncActionUpToDate)))))
+			if plan.Scope.IncludesPasswordSecrets() {
+				book += " · " + w.T("backupPasswordSecretsToggle")
+			}
+			w.summaryLine("backupConfirmPasswordBookRow", book)
 		}
 		if plan.Scope.BrowserProfiles {
 			w.summaryLine("backupConfirmBrowserProfilesRow", w.Mask(cmp.Or(plan.BrowserBundle.Summary, w.T(actionKey(cmp.Or(plan.BrowserBundle.Action, model.SyncActionUpToDate))))))
 		}
-		w.summaryLine("backupConfirmByokRow", w.Mask(cmp.Or(plan.BYOK.Summary, w.T(actionKey(cmp.Or(plan.BYOK.Action, model.SyncActionUpToDate))))))
-		w.summaryLine("backupConfirmSafetyRow", w.T("backupConfirmSafetyValue"))
+		byok := w.T("backupActionSkipped")
+		if plan.Scope.BYOK {
+			byok = w.Mask(cmp.Or(plan.BYOK.Summary, w.T(actionKey(cmp.Or(plan.BYOK.Action, model.SyncActionUpToDate)))))
+			if plan.BYOK.Conflict {
+				byok = w.T("backupActionConflict")
+			}
+		}
+		w.summaryLine("backupConfirmByokRow", byok)
 		if plan.HasChanges {
 			ui.Text(w.T("backupFooterEstimate", "size", bytesLabel(plan.EstimatedPayloadBytes))).Style(hintStyle, s.TextAlign(s.End))
 		}
@@ -222,7 +235,7 @@ func (w *workspace) summary(plan *model.SyncPreviewResult) {
 	if !plan.Encrypted {
 		warning(w.T("backupPlaintextWarning"))
 	}
-	if !plan.HasChanges {
+	if !plan.HasChanges && !plan.BYOK.Conflict && plan.BrowserConflicts == 0 {
 		alert(w.T("backupConfirmNoChanges"), s.Palette.Accent)
 	}
 	if browser {
@@ -259,7 +272,7 @@ func (w *workspace) conflictChoice(value *ui.Signal[string], title, detail, remo
 func (w *workspace) reviewDialog(preview *service.DesktopSyncPreview, panel ui.Element) {
 	plan := &preview.SyncPreviewResult
 	closeDialog := func() { w.review.Set(nil) }
-	w.dialog(panel, "backupConfirmTitle", "backupConfirmSubtitle", 520, func() { kit.Icon("refresh-cw", 18) }, closeDialog, w.busy)
+	w.dialog(panel, "backupConfirmTitle", "backupConfirmSafetyValue", 600, func() { kit.Icon("refresh-cw", 18) }, closeDialog, w.busy)
 	byok, browser, bookPass := ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("")
 	needsBookPass := plan.Scope.PasswordBook && plan.PasswordBook.LocalLocked
 	ui.Watch(func() bool { return w.Busy(syncKey) }, func(busy, was bool) {
@@ -267,24 +280,25 @@ func (w *workspace) reviewDialog(preview *service.DesktopSyncPreview, panel ui.E
 			closeDialog()
 		}
 	})
+	var bookField, browserChoice, byokChoice ui.Element
 	formBody(w.busy, func() {
 		w.summary(plan)
 		if needsBookPass {
 			ui.Column().Style(formCard, s.Gap(6)).Children(func() {
 				ui.Text(w.T("backupBookMasterLabel")).Style(fieldTitle)
-				w.passwordInput(bookPass, "backupBookMasterLabel", func() string { return w.T("backupBookMasterPlaceholder") }, nil)
+				bookField = w.passwordInput(bookPass, "backupBookMasterLabel", func() string { return w.T("backupBookMasterPlaceholder") }, nil)
 			})
 		}
 		if plan.BrowserConflicts > 0 {
-			w.conflictChoice(browser, w.T("backupBrowserConflictTitle", "count", strconv.Itoa(plan.BrowserConflicts)), "backupBrowserConflictDesc", "backupBrowserUseRemote", "backupBrowserUseLocal")
+			browserChoice = w.conflictChoice(browser, w.T("backupBrowserConflictTitle", "count", strconv.Itoa(plan.BrowserConflicts)), "backupBrowserConflictDesc", "backupBrowserUseRemote", "backupBrowserUseLocal")
 		}
 		if plan.BYOK.Conflict {
-			next := w.conflictChoice(byok, w.T("backupConfirmConflictTitle"), "backupConfirmConflictDesc", "backupConfirmConflictUseRemote", "backupConfirmConflictUseLocal")
+			byokChoice = w.conflictChoice(byok, w.T("backupConfirmConflictTitle"), "backupConfirmConflictDesc", "backupConfirmConflictUseRemote", "backupConfirmConflictUseLocal")
 			// 两组冲突同时出现且窗口较矮时，露出下一组尚未解决的选项，保留当前键盘焦点。
 			if plan.BrowserConflicts > 0 {
 				ui.Watch(browser.Get, func(value, previous string) {
 					if previous == "" && value != "" && byok.Peek() == "" {
-						next.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
+						byokChoice.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
 					}
 				})
 			}
@@ -292,20 +306,60 @@ func (w *workspace) reviewDialog(preview *service.DesktopSyncPreview, panel ui.E
 		w.reviewChanges(plan.Accounts)
 		w.warnings(plan.Warnings, plan.BYOK.SkippedCredentialsFiles...)
 	})
-	disabled := func() bool {
-		return w.busy() || plan.BYOK.Conflict && byok.Get() == "" || plan.BrowserConflicts > 0 && browser.Get() == "" ||
-			needsBookPass && strings.TrimSpace(bookPass.Get()) == ""
+	pending := func() string {
+		switch {
+		case needsBookPass && strings.TrimSpace(bookPass.Get()) == "":
+			return "backupBookMasterLabel"
+		case plan.BrowserConflicts > 0 && browser.Get() == "":
+			return "backupBrowserToggle"
+		case plan.BYOK.Conflict && byok.Get() == "":
+			return "backupConfirmByokRow"
+		}
+		return ""
 	}
-	w.actions(closeDialog, func() {
-		if w.plan.Peek() != plan {
+	disabled := func() bool { return w.busy() || pending() != "" || w.plan.Get() != plan }
+	submit := func() {
+		if disabled() {
 			return
 		}
-		req := model.SyncExecuteRequest{
-			Scope: plan.Scope, BYOKConflictResolution: byok.Peek(), BrowserConflictResolution: browser.Peek(),
-			PasswordBookMaster: strings.TrimSpace(bookPass.Peek()),
+		req := model.SyncExecuteRequest{Scope: plan.Scope, BYOKConflictResolution: byok.Peek(), BrowserConflictResolution: browser.Peek(), PasswordBookMaster: strings.TrimSpace(bookPass.Peek())}
+		start := func() {
+			if !disabled() && w.review.Peek() == preview {
+				w.execute(req, preview)
+			}
 		}
-		w.execute(req, preview)
-	}, w.label(syncKey, "backupConfirmSubmit", "backupSyncing"), disabled, w.busy, syncIcon)
+		if plan.AccountsDeletedLocal+plan.AccountsDeletedRemote > 0 {
+			target := w.targetName(plan.Backend, plan.TargetLabel)
+			detail := w.T("backupConfirmTarget") + " · " + target + "\n" + w.accountSummary(plan) + "\n" + w.T("backupConfirmSafetyValue")
+			w.ConfirmDanger(w.T("backupConfirmTitle"), detail, w.T("backupConfirmSubmit"), start)
+			return
+		}
+		start()
+	}
+	footer(func() {
+		ui.DynamicOn(pending, func(key string) {
+			if key == "" {
+				return
+			}
+			label := w.T(key) + " · " + w.T("backupActionConflict")
+			if key == "backupBookMasterLabel" {
+				label = w.T(key) + " · " + w.T("commonNotSet")
+			}
+			kit.DialogQuietButton(label, "circle-alert", func() {
+				target := browserChoice
+				switch key {
+				case "backupBookMasterLabel":
+					target = bookField
+					bookField.Focus()
+				case "backupConfirmByokRow":
+					target = byokChoice
+				}
+				target.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true, Align: s.Center})
+			}).Style(s.TextColor(kit.TitleColor), s.MarginRight(s.AutoMargin)).Disabled(w.busy)
+		})
+		kit.DialogOutlineButton(w.T("commonCancel"), "", closeDialog).Disabled(w.busy)
+		busyButton(w.label(syncKey, "backupConfirmSubmit", "backupSyncing"), true, syncIcon, w.busy, submit).Style(kit.DialogPrimaryStyle).Disabled(disabled)
+	})
 }
 
 // 删除、解绑和冲突在确认页列出具体账号，避免只看到汇总数量。
@@ -321,7 +375,7 @@ func (w *workspace) reviewChanges(items []model.SyncAccountDiffItem) {
 	if len(affected) == 0 {
 		return
 	}
-	ui.Divider()
+	ui.Text(w.T("backupColAction") + " · " + strconv.Itoa(len(affected))).Style(fieldTitle)
 	ui.List(affected, func(i int) int { return i }, func(i int, _ ui.ListRow) {
 		item := items[i]
 		ui.Row().Style(s.Gap(12), s.Padding(8, 4)).Children(func() {

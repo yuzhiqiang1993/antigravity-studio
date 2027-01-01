@@ -226,10 +226,11 @@ func (w *workspace) filters(all []accountRow) {
 
 func (w *workspace) search() {
 	ui.Row().Style(s.Width(208), s.MaxWidth(s.Fill), s.MarginY(8)).Children(func() {
-		ui.TextInput(w.query).Password(w.Private).Placeholder(w.T("backupAccountsSearchPlaceholder")).Label(w.T("backupAccountsSearchPlaceholder")).Style(inputStyle, s.Width(s.Fill), s.Height(30), s.Padding(0, 24, 0, 28), s.FontSize(12), s.Background(low), s.BorderColor(s.Palette.Border.Alpha(.75)))
+		search := ui.TextInput(w.query).Password(w.Private).Placeholder(w.T("backupAccountsSearchPlaceholder")).Label(w.T("backupAccountsSearchPlaceholder")).Style(inputStyle, s.Width(s.Fill), s.Height(30), s.Padding(0, 28, 0, 28), s.FontSize(12), s.Background(low), s.BorderColor(s.Palette.Border.Alpha(.75)))
+		ui.Shortcut(ui.Cmd, ui.KeyF, func() { search.Focus() })
 		kit.Icon("search", 13).IgnoreInput(true).Style(s.Position(s.Absolute), s.Left(10), s.Top(8), s.TextColor(s.Palette.TextMuted))
 		ui.Show(func() bool { return w.query.Get() != "" }, func() {
-			ui.ButtonBase().Label(w.T("backupAccountsClearFilter")).OnClick(func() { w.query.Set("") }).Style(s.Position(s.Absolute), s.Top(7), s.Right(6), s.Width(16), s.Height(16), s.TextColor(s.Palette.TextMuted), s.Hover(s.TextColor(s.Palette.Text))).Children(func() { kit.Icon("x", 11) })
+			kit.IconButtonSized("x", w.T("commonClearInput"), 13, func() { w.query.Set(""); search.Focus() }).Style(s.Position(s.Absolute), s.Top(3), s.Right(3), s.Size(24), s.TextColor(s.Palette.TextMuted))
 		})
 	})
 }
@@ -297,7 +298,7 @@ func (w *workspace) account(r accountRow, scope model.SyncScopeConfig, preview b
 		ui.Column().Style(accountCell(48, 45, 24, 12), s.Gap(2)).Children(func() {
 			ui.Row().Style(s.Gap(6)).Children(func() {
 				email := w.Mask(r.email)
-				ui.Text(email).Style(s.FontSize(13.5), s.LineHeight(1.5), s.SingleLine(true), s.FontWeight(s.Semibold)).Tooltip(email)
+				ui.Text(email).Style(s.MinWidth(0), s.FontSize(13.5), s.LineHeight(1.5), s.SingleLine(true), s.FontWeight(s.Semibold)).Tooltip(email)
 				if r.active {
 					ui.Text(w.T("backupRowActiveBadge")).Style(s.Radius(4), s.FontSize(10.5), s.LineHeight(1), s.FontWeight(s.Semibold), s.Padding(2, 6), s.SingleLine(true), s.NoShrink(true), s.MaxWidth(s.Percent(48)),
 						s.Background(func() s.Color { return kit.Colors().Container }), s.TextColor(func() s.Color { return kit.Colors().OnContainer })).Tooltip(w.T("backupRowActiveTooltip")).TooltipPlacement(ui.Placement{Side: ui.SideBottom})
@@ -329,7 +330,7 @@ func (w *workspace) account(r accountRow, scope model.SyncScopeConfig, preview b
 				if len(tags) > 2 {
 					label = strings.Join(tags[:2], " · ") + " +" + strconv.Itoa(len(tags)-2)
 				}
-				ui.Text(label).Style(secondary, s.SingleLine(true)).Tooltip(r.tags)
+				ui.Text(label).Style(secondary, s.MinWidth(0), s.SingleLine(true)).Tooltip(r.tags)
 			}
 		})
 		ui.Row().Style(accountCell(21, 27, 12, 24), secondary, s.Justify(s.End), s.TextAlign(s.End)).Children(func() {
