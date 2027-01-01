@@ -253,7 +253,7 @@ func (e *providerEditor) limitMenu(r *choice, input bool, n int64) {
 	custom := ui.NewSignal(false)
 	ui.ButtonBase().Style(chip, s.FontSize(13), s.Height(28), s.BorderWidth(0), s.Padding(0, 4), s.When(func() bool { return n <= 0 && r.checked.Get() }, tone(s.Palette.Warning)),
 		s.Hover(s.Background(s.Palette.Accent.Alpha(.07)))).Disabled(e.busy).Label(label).PopoverMenuButton(func(m *ui.Menu) {
-		menuStyle(m)
+		kit.StyleMenu(m)
 		for _, option := range tokenOptions(input) {
 			m.Item(tokenLabel(option)).Checked(option == n).OnClick(func() { set(option) })
 		}
@@ -262,7 +262,7 @@ func (e *providerEditor) limitMenu(r *choice, input bool, n int64) {
 		if n > 0 {
 			m.Item(e.T("providerClearTokenOption")).OnClick(func() { set(0) })
 		}
-	}, menuOptions(140, false)).Children(func() { ui.Text(label).Style(s.SingleLine(true)); kit.Icon("chevron-down", 14) })
+	}, kit.MenuOptions(140, 360, false)).Children(func() { ui.Text(label).Style(s.SingleLine(true)); kit.Icon("chevron-down", 14) })
 	ui.DialogFor(custom, func(_ bool, panel ui.Element) {
 		e.tokenDialog(panel, e.T(title, "model", r.binding.Peek().EffectiveDisplayName()), input, func() { custom.Set(false) }, set)
 	})

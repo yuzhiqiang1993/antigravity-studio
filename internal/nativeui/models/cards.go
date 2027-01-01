@@ -204,6 +204,7 @@ func (v *screen) grid(cards []*card, set *probeSet) {
 			kit.Icon("layers", 36).Style(dim)
 			kit.Heading(v.T("providerNoModelsEmpty"))
 			ui.Text(func() string { return v.T("providerNoModelsFound", "query", v.Mask(v.query.Get())) }).Style(kit.MutedStyle, s.MaxLines(2)).TooltipTruncated()
+			ui.Show(func() bool { return v.query.Get() != "" }, func() { kit.DialogOutlineButton(v.T("commonClearInput"), "x", func() { v.query.Set("") }) })
 		})
 	})
 	grid := ui.GridView(filtered, func(c *card) string { return c.key() }, func(c *card, row ui.ListRow) {
@@ -212,6 +213,7 @@ func (v *screen) grid(cards []*card, set *probeSet) {
 	}).
 		CellSize(286, 205).ItemLabel(func(c *card) string { return c.name }).Label(v.T("modelsTitle")).Style(fill, s.MinHeight(0), s.Gap(12), s.Padding(2, 0, 8, 0))
 	grid.Scrollbars(false)
+	ui.Watch(v.query.Get, func(string, string) { grid.ScrollTo(0, s.Start) })
 }
 
 func (c *card) key() string {
@@ -280,7 +282,7 @@ func (v *screen) cardView(c *card, set *probeSet) {
 				ui.Row().Style(line, s.Gap(6), s.AlignSelf(s.Start), s.Padding(2, 0, 0, 0)).Children(func() {
 					v.toggle(c.enabled, func() { v.toggleCard(c) })
 					label := v.T("accountsMoreActionsTooltip")
-					ui.ButtonBase().Label(label).Tooltip(label).Style(ghost, s.Width(24), s.Height(24)).PopoverMenuButton(func(m *ui.Menu) { v.cardMenu(m, c, set) }, menuOptions(176, true)).Children(func() { kit.Icon("ellipsis-vertical", 15) })
+					ui.ButtonBase().Label(label).Tooltip(label).Style(ghost, s.Size(30)).PopoverMenuButton(func(m *ui.Menu) { v.cardMenu(m, c, set) }, kit.MenuOptions(176, 360, true)).Children(func() { kit.Icon("ellipsis-vertical", 15) })
 				})
 			})
 			ui.Column().Style(s.Gap(10)).Children(func() { v.specRow(c); v.meter(c) })
@@ -415,7 +417,7 @@ func (v *screen) officialFooter(c *card) {
 }
 
 func (v *screen) cardMenu(m *ui.Menu, c *card, set *probeSet) {
-	menuStyle(m)
+	kit.StyleMenu(m)
 	item := func(key, icon string) *ui.MenuItem {
 		text := v.T(key)
 		return m.Item(text).Content(func(ui.MenuItemContent) {

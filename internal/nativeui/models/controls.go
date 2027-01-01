@@ -41,7 +41,7 @@ func action(icon, label string, click func()) ui.Element {
 		} else if icon != "" {
 			kit.Icon(icon, 14)
 		}
-		ui.Text(label).Style(s.SingleLine(true))
+		ui.Text(label).Style(s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 	})
 }
 
@@ -92,21 +92,4 @@ func (v *screen) toggle(enabled bool, click func()) {
 
 func tone(color s.Color) s.Attr {
 	return s.Of(kit.StatusTone(color), s.Hover(s.Background(color.Alpha(.14))))
-}
-
-func menuOptions(minWidth int, right bool) ui.PopoverMenuButtonOptions {
-	align := s.Start
-	if right {
-		align = s.End
-	}
-	return ui.PopoverMenuButtonOptions{Placement: ui.Placement{Align: align, Offset: 4},
-		Panel: s.Of(s.MinWidth(minWidth), s.MaxHeight(360), s.Radius(12), s.Padding(6, 4), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{Y: 16, Blur: 36, Spread: -8, Color: s.RGBA(15, 23, 42, .22)}), s.Origin(0, 0), s.When(right, s.Origin(1, 0))),
-		Item:  s.Of(s.Radius(8), s.Padding(6, 10), s.FontSize(12), s.MinHeight(28)), Separator: s.Margin(4, 0)}
-}
-
-func menuStyle(m *ui.Menu) {
-	m.Style(s.Background(s.Palette.Surface))
-	if !ui.Current().Preferences().ReduceMotion {
-		m.Style(s.Enter(s.Scale(.97), s.Opacity(0)), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(0, 0, .58, 1)}}))
-	}
 }

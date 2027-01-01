@@ -248,12 +248,18 @@ func (v *screen) toolbar() {
 			ui.Dynamic(func() {
 				v.renderProviderTabs(tabs.Get(), compact.Get(), choose)
 			})
+			kit.Spacer()
 			ui.DynamicOn(v.searching.Get, func(open bool) {
 				if open {
-					ui.SearchField(v.query).Placeholder(v.T("providerSearchModelsPlaceholder")).Style(s.Width(186), s.MaxWidth(s.Percent(40)), s.Height(32)).Focus()
+					hint := v.T("providerSearchModelsPlaceholder")
+					search := ui.SearchField(v.query).Label(hint).Placeholder(hint)
+					ui.Shortcut(ui.Cmd, ui.KeyF, func() { search.Focus() })
+					search.Style(s.Width(220), s.MaxWidth(s.Percent(46)), s.Height(34)).OnShortcut(0, ui.KeyEscape, func() { v.query.Set(""); v.searching.Set(false) }).Focus()
 					kit.IconButton("x", v.T("commonClose"), func() { v.query.Set(""); v.searching.Set(false) })
 				} else {
-					kit.IconButton("search", v.T("providerSearchModelsPlaceholder"), func() { v.searching.Set(true) }).Style(s.TextColor(s.Palette.TextMuted))
+					show := func() { v.searching.Set(true) }
+					ui.Shortcut(ui.Cmd, ui.KeyF, show)
+					kit.IconButton("search", v.T("providerSearchModelsPlaceholder"), show).Style(s.TextColor(s.Palette.TextMuted))
 				}
 			})
 		})
@@ -294,13 +300,13 @@ func (v *screen) renderProviderTabs(items []providerTabItem, compact bool, choos
 		kit.DialogSelect(v.tab, ids, func(id string) string {
 			item := items[indexOf(id)]
 			return withCount(item.name, item.count)
-		}).Style(fill, s.Height(36)).Label(v.T("activityFilterProvider")).OnChange(choose)
+		}).Style(s.Width(300), s.MinWidth(90), s.Height(36)).Label(v.T("activityFilterProvider")).OnChange(choose)
 		return
 	}
 	index := ui.NewSignal(indexOf(v.tab.Peek()))
 	ui.Watch(v.tab.Get, func(id, _ string) { index.Set(indexOf(id)) })
 	bar := kit.Segmented(index, names...)
-	bar.Style(fill, s.Height(36), s.Radius(12), s.Padding(4), s.FontSize(12)).Label(v.T("activityFilterProvider")).OnChange(func() { v.tab.Set(ids[index.Peek()]); choose() })
+	bar.Style(s.MaxWidth(s.Fill), s.Height(36), s.Radius(10), s.Padding(4), s.FontSize(13)).Label(v.T("activityFilterProvider")).OnChange(func() { v.tab.Set(ids[index.Peek()]); choose() })
 	for i, item := range items {
 		bar.Choice(i).Label(withCount(item.name, item.count)).Style(s.Gap(8), s.Padding(0, 12), s.MaxWidth(250)).Children(func() {
 			if i == 0 {
