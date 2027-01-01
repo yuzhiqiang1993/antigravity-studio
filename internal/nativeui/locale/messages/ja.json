@@ -2724,7 +2724,6 @@
     "settingsDataClearLogs": "履歴ログを消去",
     "settingsDataPricingTitle": "カスタム料金ファイル",
     "settingsDataPricingDesc": "JSON 料金表を指定し、コスト見積もり用の組み込み料金を上書きします",
-    "settingsDataPricingSelected": "選択済み：$file",
     "settingsDataStorageUnavailable": "このプラットフォームではフォルダーを直接開けません",
     "settingsActivityDbDirTitle": "SQLite ローカルデータベースのディレクトリ",
     "settingsPerfGcRunning": "解放中...",

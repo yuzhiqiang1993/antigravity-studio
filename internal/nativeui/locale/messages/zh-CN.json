@@ -2724,7 +2724,6 @@
     "settingsDataClearLogs": "清空历史日志",
     "settingsDataPricingTitle": "自定义费率文件",
     "settingsDataPricingDesc": "指定 JSON 费率表，覆盖内置定价用于成本估算",
-    "settingsDataPricingSelected": "已选择：$file",
     "settingsDataStorageUnavailable": "当前平台不支持直接打开文件夹",
     "settingsActivityDbDirTitle": "SQLite 本地数据库目录",
     "settingsPerfGcRunning": "整理中...",

@@ -3,6 +3,7 @@ package settings
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -146,24 +147,50 @@ func (e *editor) pricingPath() {
 		}), "pricingPath", 0, false)
 		return
 	}
+	busy := func() bool { return e.locked() || e.Busy("settings.pricing.pick") }
+	canSave := func() bool { return !busy() && e.pathDirty() }
 	apply := func() {
-		if e.pathDirty() && e.pending.Peek() == nil {
+		if canSave() {
 			e.savePath(strings.TrimSpace(e.path.Peek()))
 		}
 	}
-	e.BindSpotlight(e.advRow("dollar-sign", e.T("settingsDataPricingTitle"), e.T("settingsDataPricingDesc"), func() {
-		ui.TextInput(e.path).OnSubmit(apply).Placeholder(e.T("settingsDataPricingSelected", "file", "pricing.json")).
-			Label(e.T("settingsDataPricingTitle")).Style(fieldStyle, s.Width(260), s.Font("monospace"), s.PaddingX(10), s.Background(softTint)).Disabled(e.locked)
-		button("folder-open", e.T("commonBrowse"), outline, e.pickPricingFile).Style(s.Height(30)).Disabled(func() bool { return e.locked() || e.Busy("settings.pricing.pick") })
-		button("", e.T("commonSave"), filled, apply).Style(s.Height(30), s.Disabled(s.Opacity(.4))).Disabled(func() bool { return e.locked() || !e.pathDirty() })
-		button("", e.T("commonReset"), outline, func() { e.savePath("") }).Style(s.Height(30)).Disabled(e.locked).Hidden(func() bool { return e.pathBase.Get() == "" && !e.pathDirty() })
-	}), "pricingPath", 10, false)
+	block := ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(13, 16), s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border.Alpha(.5)))
+	e.BindSpotlight(block, "pricingPath", 10, false)
+	block.Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			kit.Icon("dollar-sign", 15).Style(s.TextColor(variantText))
+			ui.Text(e.T("settingsDataPricingTitle")).Style(s.FontWeight(s.Semibold), s.FontSize(13), s.MaxWidth(s.Percent(65)))
+			ui.Text(func() string {
+				path := strings.TrimSpace(e.path.Get())
+				if path == "" {
+					return ""
+				}
+				return filepath.Base(strings.ReplaceAll(path, `\`, "/"))
+			}).Style(caption, s.MinWidth(0), s.Grow(1), s.SingleLine(true), s.TextAlign(s.End)).Tooltip(e.path)
+		})
+		ui.Text(e.T("settingsDataPricingDesc")).Style(caption)
+		ui.Row().Style(kit.ToolbarStyle, s.Justify(s.End)).Children(func() {
+			ui.Row().Style(s.Grow(1), s.Basis(310), s.MaxWidth(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.TextInput(e.path).OnSubmit(apply).Placeholder("pricing.json").Tooltip(e.path).
+					Label(e.T("settingsDataPricingTitle")).Style(fieldStyle, s.Basis(0), s.Grow(1), s.MinWidth(0), s.Font("monospace"), s.Background(softTint)).Disabled(busy)
+				button("folder-open", e.T("providerCredentialsFilePick"), outline, e.pickPricingFile).Disabled(busy)
+			})
+			ui.Row().Style(s.Align(s.Center), s.MaxWidth(s.Fill), s.Wrap(true), s.Gap(8), s.Justify(s.End)).Children(func() {
+				ui.Show(e.pathDirty, func() {
+					kit.IconButton("undo-2", e.T("commonCancel"), func() { e.resetPath(e.saved.Peek()) }).Disabled(busy)
+				}, func() {
+					kit.DialogQuietButton(e.T("commonReset"), "rotate-ccw", func() { e.savePath("") }).Disabled(busy).Hidden(func() bool { return e.pathBase.Get() == "" })
+				})
+				button("", e.T("commonSave"), filled, apply).Style(s.Disabled(s.Opacity(.45))).Disabled(func() bool { return !canSave() })
+			})
+		})
+	})
 	ui.Show(func() bool {
-		return e.pathDirty() && !e.locked() && stringValue(e.saved.Get().CustomPricingPath) != e.pathBase.Get()
+		return canSave() && stringValue(e.saved.Get().CustomPricingPath) != e.pathBase.Get()
 	}, func() {
 		actionRow(e.T("accountsRelayConfigStale"), func() {
 			ui.Button(e.T("commonReload")).OnClick(func() {
-				e.Confirm(e.T("providerDiscardConfirmTitle"), e.T("settingsDataPricingTitle"), func() { e.resetPath(e.saved.Peek()) })
+				e.ConfirmDiscard(e.T("settingsDataPricingTitle"), func() { e.resetPath(e.saved.Peek()) })
 			})
 		})
 	})

@@ -2724,7 +2724,6 @@
     "settingsDataClearLogs": "Limpar histórico de logs",
     "settingsDataPricingTitle": "Arquivo de preços personalizado",
     "settingsDataPricingDesc": "Selecione uma tabela de preços JSON para substituir os preços integrados nas estimativas de custo",
-    "settingsDataPricingSelected": "Selecionado: $file",
     "settingsDataStorageUnavailable": "Esta plataforma não permite abrir pastas diretamente",
     "settingsActivityDbDirTitle": "Pasta do banco de dados SQLite local",
     "settingsPerfGcRunning": "Liberando memória...",

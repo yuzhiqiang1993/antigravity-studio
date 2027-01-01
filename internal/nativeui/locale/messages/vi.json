@@ -2724,7 +2724,6 @@
     "settingsDataClearLogs": "Xóa toàn bộ nhật ký",
     "settingsDataPricingTitle": "Tệp đơn giá tùy chỉnh",
     "settingsDataPricingDesc": "Chọn bảng giá JSON để thay giá có sẵn khi ước tính chi phí",
-    "settingsDataPricingSelected": "Đã chọn: $file",
     "settingsDataStorageUnavailable": "Nền tảng này không hỗ trợ mở trực tiếp thư mục",
     "settingsActivityDbDirTitle": "Thư mục cơ sở dữ liệu SQLite trên máy",
     "settingsPerfGcRunning": "Đang giải phóng bộ nhớ...",

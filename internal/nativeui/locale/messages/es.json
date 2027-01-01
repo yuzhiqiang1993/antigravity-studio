@@ -2724,7 +2724,6 @@
     "settingsDataClearLogs": "Borrar registros históricos",
     "settingsDataPricingTitle": "Archivo de tarifas personalizado",
     "settingsDataPricingDesc": "Selecciona una tabla de precios JSON que sustituya los precios integrados para estimar costos",
-    "settingsDataPricingSelected": "Seleccionado: $file",
     "settingsDataStorageUnavailable": "Esta plataforma no permite abrir carpetas directamente",
     "settingsActivityDbDirTitle": "Carpeta de la base de datos SQLite local",
     "settingsPerfGcRunning": "Liberando memoria...",

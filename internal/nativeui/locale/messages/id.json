@@ -2724,7 +2724,6 @@
     "settingsDataClearLogs": "Hapus riwayat log",
     "settingsDataPricingTitle": "File tarif kustom",
     "settingsDataPricingDesc": "Pilih tabel harga JSON untuk mengganti harga bawaan dalam estimasi biaya",
-    "settingsDataPricingSelected": "Dipilih: $file",
     "settingsDataStorageUnavailable": "Platform ini tidak mendukung pembukaan folder secara langsung",
     "settingsActivityDbDirTitle": "Folder database SQLite lokal",
     "settingsPerfGcRunning": "Mengosongkan memori...",

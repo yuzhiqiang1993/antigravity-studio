@@ -2724,7 +2724,6 @@
     "settingsDataClearLogs": "Clear history logs",
     "settingsDataPricingTitle": "Custom pricing file",
     "settingsDataPricingDesc": "Point to a JSON price table that overrides built-in pricing for cost estimates",
-    "settingsDataPricingSelected": "Selected: $file",
     "settingsDataStorageUnavailable": "This platform does not support opening folders directly",
     "settingsActivityDbDirTitle": "Local SQLite database directory",
     "settingsPerfGcRunning": "Collecting...",

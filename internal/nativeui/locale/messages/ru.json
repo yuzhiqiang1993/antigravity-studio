@@ -2724,7 +2724,6 @@
     "settingsDataClearLogs": "Очистить журнал вызовов",
     "settingsDataPricingTitle": "Свой файл тарифов",
     "settingsDataPricingDesc": "Укажите таблицу цен в JSON, чтобы заменить встроенные тарифы при оценке стоимости",
-    "settingsDataPricingSelected": "Выбрано: $file",
     "settingsDataStorageUnavailable": "Эта платформа не поддерживает прямое открытие папок",
     "settingsActivityDbDirTitle": "Папка локальной базы данных SQLite",
     "settingsPerfGcRunning": "Освобождение памяти...",

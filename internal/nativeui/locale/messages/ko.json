@@ -2724,7 +2724,6 @@
     "settingsDataClearLogs": "기록 로그 비우기",
     "settingsDataPricingTitle": "사용자 지정 요금 파일",
     "settingsDataPricingDesc": "비용 추정에 사용할 기본 요금을 덮어쓰는 JSON 요금표를 지정합니다",
-    "settingsDataPricingSelected": "선택됨: $file",
     "settingsDataStorageUnavailable": "이 플랫폼에서는 폴더를 직접 열 수 없습니다",
     "settingsActivityDbDirTitle": "SQLite 로컬 데이터베이스 디렉터리",
     "settingsPerfGcRunning": "회수 중...",
