@@ -2065,7 +2065,6 @@
     "sessionsImportWorkspacePickFile": "ファイル",
     "sessionsImportWorkspacePickFileInitial": "ファイルを選択",
     "sessionsImportWorkspaceRescan": "再スキャン",
-    "sessionsImportWorkspaceEmptyTitle": "読み込むワークスペースが未選択です",
     "sessionsImportWorkspaceEmptyHint": ".code-workspace ファイルのあるフォルダーを選んで一括スキャンするか、単一のワークスペースファイルを選択してください。",
     "sessionsImportWorkspaceScanning": "ワークスペースをスキャンして既存の App プロジェクトと照合中…",
     "sessionsImportWorkspaceNoFiles": "この場所に .code-workspace ファイルはありません",

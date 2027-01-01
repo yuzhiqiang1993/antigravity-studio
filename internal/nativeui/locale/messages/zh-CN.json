@@ -2065,7 +2065,6 @@
     "sessionsImportWorkspacePickFile": "单个文件",
     "sessionsImportWorkspacePickFileInitial": "选择单个文件",
     "sessionsImportWorkspaceRescan": "重新扫描",
-    "sessionsImportWorkspaceEmptyTitle": "尚未选择工作区来源",
     "sessionsImportWorkspaceEmptyHint": "可选择存放多个 .code-workspace 的文件夹批量扫描，或直接挑选单个工作区文件。",
     "sessionsImportWorkspaceScanning": "正在扫描工作区并匹配已有项目…",
     "sessionsImportWorkspaceNoFiles": "当前位置未发现 .code-workspace 文件",

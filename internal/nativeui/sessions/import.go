@@ -142,15 +142,16 @@ func (v *screen) importDialog(panel ui.Element, d *dialog) {
 	w.plan = ui.NewMemo(func() *importPlan { return planImports(w.rows.Get()) })
 	source := func() string { return cmp.Or(w.source.Get(), v.lastSource.Get()) }
 	panel.Style(s.Gap(12), s.When(func() bool { return len(w.rows.Get()) > 0 }, s.Height(610)))
-	ui.Row().Style(kit.ToolbarStyle, s.Radius(12), s.Background(s.Palette.Surface), s.Padding(8, 12)).Children(func() {
-		kit.Icon("folder-open", 14).Style(s.TextColor(s.Palette.TextMuted))
-		ui.Text(func() string { return cmp.Or(source(), v.T("sessionsImportWorkspaceEmptyTitle")) }).Style(mono, grow, s.TextColor(secondary)).Tooltip(source)
-		ui.Show(func() bool { return source() != "" }, func() {
-			ui.ButtonBase().Style(iconAction).Label(v.T("sessionsImportWorkspaceRescan")).Tooltip(v.T("sessionsImportWorkspaceRescan")).Disabled(w.busy).OnClick(func() { w.scanning.Set(true); w.scan(cmp.Or(w.source.Peek(), v.lastSource.Peek()), false) }).Children(func() {
-				ui.Show(w.scanning, func() { kit.Icon("refresh-cw", 12).Style(spin()) }, func() { kit.Icon("refresh-cw", 12) })
-			})
+	ui.Show(func() bool { return source() != "" }, func() {
+		ui.Row().Style(kit.ToolbarStyle, s.Radius(12), s.Background(s.Palette.Surface), s.Padding(8, 12)).Children(func() {
+			kit.Icon("folder-open", 14).Style(s.TextColor(s.Palette.TextMuted))
+			ui.Text(source).Style(mono, grow, s.TextColor(secondary)).Tooltip(source)
+			kit.DialogQuietButton(v.T("sessionsImportWorkspaceRescan"), "refresh-cw", func() {
+				w.scanning.Set(true)
+				w.scan(cmp.Or(w.source.Peek(), v.lastSource.Peek()), false)
+			}).Disabled(w.busy)
+			ui.Show(func() bool { return w.source.Get() != "" }, func() { w.pickButtons(false) })
 		})
-		w.pickButtons(false)
 	})
 	ui.Show(func() bool { return w.notice.Get() != "" }, func() { ui.Text(&w.notice).Style(s.TextColor(s.Palette.Warning), s.MaxLines(2)).Tooltip(&w.notice) })
 	ui.Show(w.scanning, func() {
@@ -172,7 +173,7 @@ func (w *importer) pickButtons(initial bool) {
 	ui.Row().Style(s.Gap(8), s.Wrap(true), s.Justify(s.Center)).Children(func() {
 		dir := ui.ButtonBase().Label(w.T(folder)).Style(look).Disabled(w.busy).OnClick(func() { w.pick("sessionsImportWorkspacePickDirInitial") })
 		if initial {
-			dir.Style(s.Background(container), s.TextColor(kit.TitleColor), s.BorderWidth(0))
+			dir.Style(kit.DialogPrimaryStyle)
 		}
 		dir.Children(func() { kit.Icon("folder-open", sz); ui.Text(w.T(folder)) })
 		ui.ButtonBase().Label(w.T(file)).Style(look).Disabled(w.busy).OnClick(func() { w.pick("sessionsImportWorkspacePickFileInitial") }).Children(func() { kit.Icon("file-code-2", sz); ui.Text(w.T(file)) })
@@ -284,9 +285,8 @@ func (w *importer) listImports() {
 		ui.Dynamic(func() {
 			if w.source.Get() == "" {
 				ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.MinHeight(0)).Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.Gap(12), s.Align(s.Center), s.Padding(48, 24), s.BorderWidth(1), s.BorderStyle(s.Dashed), s.BorderColor(s.Palette.Border), s.Radius(16)).Children(func() {
-						ui.Text(w.T("sessionsImportWorkspaceEmptyTitle")).Style(s.FontSize(14), s.FontWeight(s.Semibold))
-						ui.Text(w.T("sessionsImportWorkspaceEmptyHint")).Style(s.MaxWidth(448), s.TextAlign(s.Center), s.FontSize(12), s.TextColor(tertiary))
+					ui.Column().Style(kit.DialogSoftCardStyle, s.Gap(14), s.Align(s.Center), s.Padding(28, 24)).Children(func() {
+						ui.Text(w.T("sessionsImportWorkspaceEmptyHint")).Style(s.MaxWidth(520), s.TextAlign(s.Center), s.LineHeight(1.5), s.TextColor(secondary))
 						w.pickButtons(true)
 					})
 				})
@@ -305,7 +305,11 @@ func (w *importer) footer() {
 		}
 	})
 	ui.Row().Style(kit.DialogActions).Children(func() {
+		ready := func() bool { return !w.scanning.Get() && len(w.rows.Get()) > 0 }
 		ui.Text(func() string {
+			if !ready() {
+				return ""
+			}
 			if n := len(w.plan.Get().requests); n > 0 {
 				return w.count("sessionsImportWorkspaceFooterHint", n)
 			}
@@ -320,7 +324,7 @@ func (w *importer) footer() {
 				return w.T("sessionsImportWorkspaceSubmit")
 			}
 			return w.count("sessionsImportWorkspaceSubmitCount", len(w.plan.Get().requests))
-		}).Style(kit.DialogPrimaryStyle).Disabled(func() bool { p := w.plan.Get(); return w.busy() || len(p.conflicts) > 0 || len(p.requests) == 0 }).OnClick(func() {
+		}).Style(kit.DialogPrimaryStyle).Hidden(func() bool { return !ready() }).Disabled(func() bool { p := w.plan.Get(); return w.busy() || len(p.conflicts) > 0 || len(p.requests) == 0 }).OnClick(func() {
 			p := w.plan.Peek()
 			if len(p.requests) == 0 || len(p.conflicts) > 0 {
 				return
@@ -454,7 +458,7 @@ func (w *importer) target(r *importRow) {
 
 func (w *importer) details(r *importRow) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(8, 12), s.Background(s.Palette.Background), s.Radius(8)).Children(func() {
-		ui.Text(r.WorkspaceFile).Style(muted).Selectable()
+		ui.Text(r.WorkspaceFile).Style(s.BreakAll(true), s.TextColor(s.Palette.TextMuted)).Selectable()
 		ui.Show(func() bool { return r.project.Get() == "" && r.RecommendedAction != model.WorkspaceImportActionInvalid }, func() {
 			kit.Muted(w.T("sessionsImportWorkspaceDetailRenameLabel"))
 			ui.TextInput(r.name).Label(w.T("sessionsImportWorkspaceDetailRenameLabel")).Placeholder(w.T("sessionsImportWorkspaceDetailRenamePlaceholder")).Style(s.Width(s.Fill)).Disabled(func() bool { return w.busy() || r.completed.Get() })

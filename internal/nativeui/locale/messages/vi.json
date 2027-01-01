@@ -2065,7 +2065,6 @@
     "sessionsImportWorkspacePickFile": "Một tệp",
     "sessionsImportWorkspacePickFileInitial": "Chọn tệp",
     "sessionsImportWorkspaceRescan": "Quét lại",
-    "sessionsImportWorkspaceEmptyTitle": "Chưa chọn nguồn không gian làm việc",
     "sessionsImportWorkspaceEmptyHint": "Chọn thư mục chứa các tệp .code-workspace để quét hàng loạt hoặc chọn một tệp không gian làm việc.",
     "sessionsImportWorkspaceScanning": "Đang quét không gian làm việc và đối chiếu với dự án hiện có trong App…",
     "sessionsImportWorkspaceNoFiles": "Không tìm thấy tệp .code-workspace ở vị trí này",

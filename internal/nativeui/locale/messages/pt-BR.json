@@ -2065,7 +2065,6 @@
     "sessionsImportWorkspacePickFile": "Um arquivo",
     "sessionsImportWorkspacePickFileInitial": "Escolher arquivo",
     "sessionsImportWorkspaceRescan": "Verificar de novo",
-    "sessionsImportWorkspaceEmptyTitle": "Nenhuma origem de espaços de trabalho selecionada",
     "sessionsImportWorkspaceEmptyHint": "Escolha uma pasta com arquivos .code-workspace para verificar em lote ou selecione um único arquivo de espaço de trabalho.",
     "sessionsImportWorkspaceScanning": "Verificando espaços de trabalho e comparando com projetos existentes do App…",
     "sessionsImportWorkspaceNoFiles": "Nenhum arquivo .code-workspace encontrado neste local",

@@ -2065,7 +2065,6 @@
     "sessionsImportWorkspacePickFile": "Satu file",
     "sessionsImportWorkspacePickFileInitial": "Pilih file",
     "sessionsImportWorkspaceRescan": "Pindai ulang",
-    "sessionsImportWorkspaceEmptyTitle": "Sumber ruang kerja belum dipilih",
     "sessionsImportWorkspaceEmptyHint": "Pilih folder berisi file .code-workspace untuk dipindai sekaligus, atau pilih satu file ruang kerja.",
     "sessionsImportWorkspaceScanning": "Memindai ruang kerja dan mencocokkan dengan proyek App yang ada…",
     "sessionsImportWorkspaceNoFiles": "Tidak ada file .code-workspace di lokasi ini",

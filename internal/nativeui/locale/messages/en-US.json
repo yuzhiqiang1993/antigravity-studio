@@ -2065,7 +2065,6 @@
     "sessionsImportWorkspacePickFile": "Single File",
     "sessionsImportWorkspacePickFileInitial": "Pick File",
     "sessionsImportWorkspaceRescan": "Rescan",
-    "sessionsImportWorkspaceEmptyTitle": "No workspace source selected",
     "sessionsImportWorkspaceEmptyHint": "Select a folder containing .code-workspace files to scan in batch, or pick a single workspace file.",
     "sessionsImportWorkspaceScanning": "Scanning workspaces and matching existing App projects…",
     "sessionsImportWorkspaceNoFiles": "No .code-workspace files found at this location",

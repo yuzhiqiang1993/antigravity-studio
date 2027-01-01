@@ -2065,7 +2065,6 @@
     "sessionsImportWorkspacePickFile": "단일 파일",
     "sessionsImportWorkspacePickFileInitial": "파일 선택",
     "sessionsImportWorkspaceRescan": "다시 스캔",
-    "sessionsImportWorkspaceEmptyTitle": "워크스페이스 원본을 선택하지 않았습니다",
     "sessionsImportWorkspaceEmptyHint": ".code-workspace 파일이 있는 폴더를 선택하여 일괄 스캔하거나 워크스페이스 파일 하나를 직접 선택해 주세요.",
     "sessionsImportWorkspaceScanning": "워크스페이스를 스캔하고 기존 App 프로젝트와 비교하는 중…",
     "sessionsImportWorkspaceNoFiles": "현재 위치에 .code-workspace 파일이 없습니다",

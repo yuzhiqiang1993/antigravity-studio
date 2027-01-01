@@ -2065,7 +2065,6 @@
     "sessionsImportWorkspacePickFile": "Один файл",
     "sessionsImportWorkspacePickFileInitial": "Выбрать файл",
     "sessionsImportWorkspaceRescan": "Сканировать снова",
-    "sessionsImportWorkspaceEmptyTitle": "Источник рабочих областей не выбран",
     "sessionsImportWorkspaceEmptyHint": "Выберите папку с файлами .code-workspace для массового сканирования или один файл рабочей области.",
     "sessionsImportWorkspaceScanning": "Сканирование рабочих областей и поиск соответствующих проектов App…",
     "sessionsImportWorkspaceNoFiles": "В этом расположении нет файлов .code-workspace",
