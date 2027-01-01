@@ -38,21 +38,11 @@ func (g *guide) connection(info model.LocalControlInfo) {
 		kit.Toolbar(func() {
 			kit.Heading("CLI / MCP")
 			if info.Running {
-				ui.Text(g.T("hostStatusRunning")).Style(s.TextColor(s.Palette.Success))
-				if info.Port > 0 {
-					ui.Text(model.LoopbackAddress(info.Port)).Style(s.Font("monospace")).Selectable()
-				}
+				kit.StatusBadge(g.T("hostStatusRunning"), s.Palette.Success)
 			} else {
 				kit.Muted(g.T("hostStatusStopped"))
 			}
 			kit.Spacer()
-			if info.CLIStatus != "custom" && info.CLIStatus != "blocked" || !info.Running || !info.Enabled {
-				g.recheckButton("welcomeRecheck")
-			}
-			reset := g.T("commonReset") + " Token"
-			smallAction(reset).Disabled(func() bool { return !info.Running || g.busy() }).OnClick(func() {
-				g.request(change{rotate: true}, reset, "CLI / MCP · Token → "+g.T("trayDispatchCredentialExpired"))
-			})
 			// 以回读为准，取消确认或启停失败不留下乐观开关状态；使用 OnChange 同步支持鼠标与键盘 Space。
 			sw := ui.NewSignal(info.Enabled)
 			kit.Switch(sw, "CLI / MCP").Disabled(g.busy).OnChange(func() {
@@ -62,6 +52,18 @@ func (g *guide) connection(info model.LocalControlInfo) {
 					label, state = "composerHudStopHostBtn", "hostStatusStopped"
 				}
 				g.request(change{enable: new(!info.Enabled)}, g.T(label)+" CLI / MCP", "CLI / MCP → "+g.T(state)+"\n"+g.T("welcomeSafeNote"))
+			})
+		})
+		ui.Row().Style(kit.ToolbarStyle, s.Gap(4), s.Justify(s.End)).Children(func() {
+			if info.Running && info.Port > 0 {
+				ui.Text(model.LoopbackAddress(info.Port)).Style(kit.MutedStyle, s.Font("monospace"), s.MarginRight(s.AutoMargin)).Selectable()
+			}
+			if info.CLIStatus != "custom" && info.CLIStatus != "blocked" || !info.Running || !info.Enabled {
+				g.recheckButton("welcomeRecheck")
+			}
+			reset := g.T("commonReset") + " Token"
+			smallAction(reset).Style(s.Hover(s.TextColor(s.Palette.Danger), s.Background(s.Palette.Danger.Alpha(.08)))).Disabled(func() bool { return !info.Running || g.busy() }).OnClick(func() {
+				g.request(change{rotate: true}, reset, "CLI / MCP · Token → "+g.T("trayDispatchCredentialExpired"))
 			})
 		})
 		if !g.Private && info.MCPConfigJSON != "" {
@@ -179,8 +181,8 @@ func (g *guide) skills(targets []model.LocalControlSkillTarget, picked map[strin
 		}
 		for _, t := range targets {
 			ui.Divider()
-			ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
-				ui.Column().Style(s.Grow(1), s.MinWidth(108), s.Gap(6)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
+				ui.Column().Style(s.Grow(1), s.Basis(140), s.MinWidth(0), s.Gap(6)).Children(func() {
 					if box := picked[t.ID]; box != nil {
 						skillBox(box, t.Name).Disabled(g.busy).OnChange(func() { g.choices[t.ID] = box.Peek() })
 					} else {
@@ -190,23 +192,25 @@ func (g *guide) skills(targets []model.LocalControlSkillTarget, picked map[strin
 						filePath(t.SkillFile)
 					}
 				})
-				if !t.Detected && t.Status == "missing" && t.ID != "agents" {
-					kit.Muted(g.T("hostStatusNotInstalled"))
-				} else {
-					g.fileStatus(t.Status)
-				}
-				if picked[t.ID] != nil {
-					action := g.T("hostCliInstallManual")
-					if t.Status == "outdated" {
-						action = g.T("hostUpdateShortAction")
+				ui.Row().Style(s.Align(s.Center), s.Gap(6), s.MarginLeft(s.AutoMargin), s.MaxWidth(s.Fill), s.Wrap(true)).Children(func() {
+					if !t.Detected && t.Status == "missing" && t.ID != "agents" {
+						kit.Muted(g.T("hostStatusNotInstalled"))
+					} else {
+						g.fileStatus(t.Status)
 					}
-					title := action + " · " + t.Name
-					smallAction(action).Label(title).Disabled(g.busy).OnClick(func() {
-						g.run(change{skills: []model.LocalControlSkillTarget{t}}, false)
-					})
-				} else {
-					g.reveal(t.SkillFile, t.Status)
-				}
+					if picked[t.ID] != nil {
+						action := g.T("hostCliInstallManual")
+						if t.Status == "outdated" {
+							action = g.T("hostUpdateShortAction")
+						}
+						title := action + " · " + t.Name
+						smallAction(action).Label(title).Disabled(g.busy).OnClick(func() {
+							g.run(change{skills: []model.LocalControlSkillTarget{t}}, false)
+						})
+					} else {
+						g.reveal(t.SkillFile, t.Status)
+					}
+				})
 			})
 		}
 	})

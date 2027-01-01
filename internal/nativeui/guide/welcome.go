@@ -40,10 +40,18 @@ func (g *guide) content(snapshot *model.LocalControlInfo, compact, beside bool) 
 					g.notice(info, selected, c)
 				}
 				g.prompts(info, inset)
-				g.status(info, selected, beside, c)
+				anchor := g.status(info, selected, beside, c)
 				if !beside && snapshot != nil {
 					ui.Show(g.advanced, func() {
-						ui.Column().Style(s.Gap(14), disclosure).Children(func() { ui.Dynamic(details) })
+						body := ui.Column().Style(s.Gap(14), s.NoShrink(true)).Children(func() { ui.Dynamic(details) })
+						// 只在用户展开后的首次布局定位，后台刷新和切换主题不改变阅读位置。
+						size := body.Size()
+						ui.Watch(func() bool { return size.Get().Height > 0 }, func(visible, _ bool) {
+							if visible && g.revealDetails {
+								g.revealDetails = false
+								anchor.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start, NearestContainer: true})
+							}
+						})
 					})
 				}
 			})
@@ -111,58 +119,46 @@ func (g *guide) notice(info model.LocalControlInfo, selected func() []model.Loca
 	})
 }
 
-func (g *guide) statusToggle(beside, ready bool, c kit.Scheme) ui.Element {
-	if beside {
-		return ui.Row()
-	}
+func (g *guide) statusToggle() {
 	label := "CLI / MCP · " + g.T("modelsContextSkills")
-	pill := s.Dynamic(func() s.Attr {
-		bg, hover, border := c.Variant.Alpha(.48), c.High, s.Palette.Border.Alpha(.45)
-		if ready {
-			tone := s.Hex("#16a34a")
-			alpha, hoverAlpha, borderAlpha := float32(.08), float32(.14), float32(.22)
-			if ui.Current().Theme().Dark {
-				tone = s.Hex("#10b981")
-				alpha, hoverAlpha, borderAlpha = .13, .20, .26
-			}
-			bg, hover, border = tone.Alpha(alpha), tone.Alpha(hoverAlpha), tone.Alpha(borderAlpha)
-		}
-		return s.Of(s.Height(28), s.Padding(0, 9), s.Radius(8), s.Align(s.Center),
-			s.BorderWidth(1), s.BorderColor(border), s.Background(bg), s.Hover(s.Background(hover)))
+	button := ui.ButtonBase().Label(label).Expanded(g.advanced)
+	button.OnClick(func() {
+		g.revealDetails = !g.advanced.Peek()
+		g.advanced.Set(g.revealDetails)
+	}).Style(kit.DialogOutlineStyle, s.Height(30), s.PaddingX(10), s.FontSize(12), s.MaxWidth(s.Fill),
+		s.When(g.advanced, s.Background(s.Palette.Accent.Alpha(.08)), s.BorderColor(s.Palette.Accent.Alpha(.36)))).Children(func() {
+		ui.Text(label).Style(s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
+		kit.Icon("chevron-down", 12).Style(s.NoShrink(true), s.When(moving, buttonMotion), s.When(g.advanced, s.Rotate(180)))
 	})
-	return ui.ButtonBase().Label(label).Tooltip(label).Expanded(g.advanced).
-		OnClick(func() { g.advanced.Set(!g.advanced.Peek()) }).Style(pill, s.Cursor(s.CursorPointer),
-		s.Pressed(s.Scale(.98)), s.When(moving, buttonMotion))
 }
 
-func (g *guide) status(info model.LocalControlInfo, selected func() []model.LocalControlSkillTarget, beside bool, c kit.Scheme) {
+func (g *guide) status(info model.LocalControlInfo, selected func() []model.LocalControlSkillTarget, beside bool, c kit.Scheme) ui.Element {
 	ready := info.Enabled && info.Running && info.CLIStatus == "current"
-	readyCheck := s.LightDark(s.Hex("#15803d"), s.Hex("#34d399"))
-	ui.Row().Style(wrap, s.Align(s.Center), s.GapX(10), s.GapY(6), s.Padding(0, 2), s.FontSize(12), s.TextColor(s.Palette.TextMuted)).Children(func() {
-		ui.Row().Style(s.Align(s.Center), s.Wrap(true), s.Gap(6), s.MinWidth(0), s.MaxWidth(s.Fill)).Children(func() {
-			if info.CLIStatus == "" {
-				ui.Show(g.checking, func() { ui.Text(g.T("hostStatusChecking")).Role(ui.RoleStatus) }, func() { ui.Text(g.T("welcomeSafeNote")) })
-				return
-			}
-			g.statusToggle(beside, ready, c).Style(s.Gap(6), s.MinWidth(0), s.MaxWidth(s.Fill)).Children(func() {
-				if ready {
-					kit.Icon("check", 13).Style(s.TextColor(readyCheck))
-					ui.Text(g.T("welcomeReadyStatus")).Role(ui.RoleStatus).Style(s.TextColor(surfaceText(c)), s.FontWeight(s.Medium), s.MinWidth(0))
-				} else {
-					ui.Text(g.T("welcomeSafeNote")).Style(s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
-				}
-				if !beside {
-					kit.Icon("chevron-down", 12).Style(s.TextColor(s.Palette.TextMuted), s.When(moving, buttonMotion), s.When(g.advanced, s.Rotate(180)))
-				}
-			})
-			if ready {
-				ui.Dynamic(func() {
-					if len(selected()) != 0 {
-						g.syncButton(selected)
-					}
-				})
+	status := func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(6), s.MaxWidth(s.Fill)).Children(func() {
+			switch {
+			case info.CLIStatus == "":
+				ui.Show(g.checking, func() { ui.Text(g.T("hostStatusChecking")).Role(ui.RoleStatus) }, func() { kit.Muted(g.T("welcomeSafeNote")) })
+			case ready:
+				kit.Icon("check", 13).Style(s.TextColor(s.Palette.Success))
+				ui.Text(g.T("welcomeReadyStatus")).Role(ui.RoleStatus).Style(s.TextColor(surfaceText(c)), s.FontWeight(s.Medium), s.FontSize(12), s.MinWidth(0))
+			default:
+				kit.Muted(g.T("welcomeSafeNote"))
 			}
 		})
+	}
+	if !beside && info.CLIStatus != "" {
+		status()
+	}
+	return ui.Row().Style(wrap, s.Align(s.Center), s.GapX(10), s.GapY(6), s.Padding(0, 2), s.FontSize(12), s.TextColor(s.Palette.TextMuted)).Children(func() {
+		if beside || info.CLIStatus == "" {
+			status()
+		} else {
+			g.statusToggle()
+			if ready {
+				ui.Show(func() bool { return !g.advanced.Get() && len(selected()) > 0 }, func() { g.syncButton(selected) })
+			}
+		}
 		ui.Row().Style(s.Align(s.Center), s.Wrap(true), s.Gap(2), s.MaxWidth(s.Fill)).Children(func() {
 			if info.MCPConfigJSON != "" {
 				label := g.T("welcomeAiCopyMcp")

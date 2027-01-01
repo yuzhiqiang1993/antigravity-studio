@@ -18,17 +18,18 @@ const writeKey = "guide.write"
 
 type guide struct {
 	*kit.Page
-	info       *ui.Signal[*model.LocalControlInfo]
-	checking   *ui.Signal[bool]
-	failure    *ui.Signal[string]
-	template   *ui.Signal[string]
-	copied     *ui.Signal[string]
-	advanced   *ui.Signal[bool]
-	pending    change
-	autoSynced bool
-	copyID     uint64
-	clearCopy  func()
-	choices    map[string]bool
+	info          *ui.Signal[*model.LocalControlInfo]
+	checking      *ui.Signal[bool]
+	failure       *ui.Signal[string]
+	template      *ui.Signal[string]
+	copied        *ui.Signal[string]
+	advanced      *ui.Signal[bool]
+	revealDetails bool
+	pending       change
+	autoSynced    bool
+	copyID        uint64
+	clearCopy     func()
+	choices       map[string]bool
 }
 
 // View 打开时只检查本机状态。首次设置和工具安装均由用户主动触发。
@@ -52,8 +53,8 @@ func View(p *kit.Page) {
 	g.load()
 	viewport := ui.ScrollView().Scrollbars(false).Style(s.MinHeight(0), s.MinWidth(0),
 		s.FontSize(13), s.FontWeight(s.Regular), s.LineHeight(1.5)).OverlayShortcut(0, ui.KeyEscape, g.start)
-	window, bounds := ui.Current().Size(), viewport.Size()
-	compact := ui.NewMemo(func() bool { return window.Get().Width < 640 })
+	bounds := viewport.Size()
+	compact := ui.NewMemo(func() bool { return bounds.Get().Width < 500 })
 	// 独立宽视图可在向导旁展示操作详情，弹窗中通过状态栏展开同一组控件。
 	beside := ui.NewMemo(func() bool { return bounds.Get().Width >= 580+12+360 })
 	ui.Watch(g.failure.Get, func(msg, _ string) {
@@ -225,11 +226,11 @@ func (g *guide) prompts(info model.LocalControlInfo, pad float32) {
 			})
 			ui.Row().Style(wrap, s.Align(s.Center), s.Gap(12), s.Padding(10, 14, 10, pad), barBg,
 				s.BorderWidth(1, 0, 0, 0), s.BorderColor(s.Palette.Border.Alpha(.42))).Children(func() {
-				ui.Text(g.T("welcomePromptHint")).Style(s.Grow(1), s.MinWidth(108), s.TextColor(s.Palette.TextMuted), s.FontSize(12), s.LineHeight(1.45))
-				button := action(s.Of(kit.DialogPrimaryStyle, s.Height(32), s.Padding(0, 14), s.Radius(8), s.FontSize(12.5)), copyPrompt).Label(label)
+				ui.Text(g.T("welcomePromptHint")).Style(s.Grow(1), s.Basis(200), s.MinWidth(0), s.TextColor(s.Palette.TextMuted), s.FontSize(12), s.LineHeight(1.45))
+				button := action(s.Of(kit.DialogPrimaryStyle, s.Height(32), s.Padding(0, 14), s.Radius(8), s.FontSize(12.5)), copyPrompt).Label(label).Style(s.MarginLeft(s.AutoMargin), s.NoShrink(true))
 				button.Children(func() {
 					ui.Show(copied, func() { kit.Icon("check", 13).Style(iconMotion(button)) }, func() { kit.Icon("copy", 13).Style(iconMotion(button)) })
-					ui.Text(label).Style(s.NoWrap(true))
+					ui.Text(label).Style(s.SingleLine(true), s.MinWidth(0)).TooltipTruncated()
 				})
 			})
 		})
@@ -267,7 +268,7 @@ func promptText(text string, c kit.Scheme) {
 			}
 			text = tail
 		}
-	}).Style(s.FontSize(13), s.FixedLineHeight(22), proseInk, s.MinWidth(0)).Selectable()
+	}).Style(s.FontSize(13), s.FixedLineHeight(22), proseInk, s.MinWidth(0), s.MaxWidth(s.Fill)).Selectable()
 }
 
 func hasLocalPath(command string) bool {

@@ -9,8 +9,6 @@ import (
 )
 
 var (
-	disclosure = s.Of(s.NoShrink(true), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut}}),
-		s.Enter(s.Collapse(true)), s.Exit(s.Collapse(true)))
 	wrap         = s.Of(s.Wrap(true), s.Justify(s.SpaceBetween))
 	standard     = ui.CubicBezier(.4, 0, .2, 1)
 	fast         = ui.CubicBezier(.2, 0, 0, 1)
