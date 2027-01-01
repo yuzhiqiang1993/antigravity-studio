@@ -158,7 +158,7 @@ func (g *gallery) studioAppearanceButton() {
 		kit.Icon("chevron-down", 11).Style(s.TextColor(s.Palette.TextMuted), s.When(open, s.Rotate(180)), feedback)
 	})
 	ui.Popover(anchor, open, func(panel ui.Element) {
-		panel.Label(model.AppName+" · "+g.T("settingsTheme")).Style(s.MinWidth(296), s.Radius(14), s.Padding(12), s.Gap(10), kit.PopoverMotion())
+		panel.Label(model.AppName+" · "+g.T("settingsTheme")).Style(kit.PopupPanelStyle(), s.MinWidth(296), s.Padding(12), s.Gap(10))
 		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
 			kit.Icon("studio", 14).Style(s.TextColor(s.Palette.Accent))
 			ui.Text(model.AppName+" · "+g.T("settingsTheme")).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.SingleLine(true))
@@ -180,7 +180,7 @@ func (g *gallery) studioAppearanceButton() {
 			kit.Spacer()
 			kit.SwitchTrack(g.autoplay.Get)
 		})
-	}, ui.Placement{Align: s.Start})
+	}, ui.Placement{Align: s.Start, SwallowOutside: true})
 }
 
 func (g *gallery) studioModeSegments() {

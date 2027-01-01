@@ -36,7 +36,7 @@ func buttonBase(icon, label string, onClick func()) ui.Element {
 			kit.Icon(icon, 13)
 		}
 		if label != "" {
-			ui.Text(label).Style(s.SingleLine(true))
+			ui.Text(label).Style(s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 		}
 	})
 }
@@ -114,10 +114,16 @@ func (g *gallery) commandBar(result *ui.Memo[*galleryPage]) {
 		ui.Show(g.batch, func() {
 			ui.Dynamic(func() { r := result.Get(); g.bulkTools(r.items, r.shown, r.tab) })
 		}, func() {
-			ui.SearchField(g.query).Placeholder(g.T("hostThemeSearchPlaceholder")).OnChange(func() { g.page.Set(1) }).Style(
-				s.Width(200), s.Height(30), s.Radius(10), s.FontSize(12), s.Background(func() s.Color { return kit.Colors().Surface }),
-				s.FocusWithin(s.Width(248), s.BorderColor(s.Palette.Accent)), s.When(narrow, s.Order(1), s.Width(s.Fill), s.FocusWithin(s.Width(s.Fill))),
-				ui.Animate(&ui.Transition{Width: true, Colors: true, Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: standard}}))
+			label := g.T("hostThemeSearchPlaceholder")
+			search := ui.SearchField(g.query).Label(label).Placeholder(label).OnChange(func() { g.page.Set(1) }).Style(
+				s.Width(224), s.Height(30), s.Radius(10), s.FontSize(12), s.Background(func() s.Color { return kit.Colors().Surface }),
+				s.FocusWithin(s.BorderColor(s.Palette.Accent)), s.When(narrow, s.Order(1), s.Width(s.Fill)))
+			ui.Shortcut(ui.Cmd, ui.KeyF, func() {
+				if g.editor.Peek() == nil && !g.opening.Peek() {
+					g.scroll.ScrollTo(0, 0)
+					search.Focus()
+				}
+			})
 			ui.Box().Style(s.Height(16), s.Width(1), s.Background(s.Palette.Border.Alpha(.75))).Hidden(narrow)
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Wrap(true)).Children(g.actions)
 		})

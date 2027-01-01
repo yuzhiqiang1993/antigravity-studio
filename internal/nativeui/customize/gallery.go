@@ -269,7 +269,7 @@ func (g *gallery) view() {
 		}, func() {
 			if !g.Private {
 				for _, msg := range warnings {
-					ui.Column().Style(kit.DialogSoftCardStyle).Children(func() { ui.Text(g.Mask(msg)).Style(s.FontSize(12), s.LineHeight(1.5)) })
+					ui.Column().Style(kit.DialogSoftCardStyle).Children(func() { ui.Text(g.Mask(msg)).Style(s.FontSize(12), s.LineHeight(1.5), s.BreakAll(true)).Selectable() })
 				}
 			}
 		}, func() {
@@ -343,7 +343,7 @@ func (g *gallery) offline() {
 			ui.Column().Style(s.Grow(1), s.Width(0), s.Gap(3)).Children(func() {
 				ui.Text(g.T(key)).Style(s.FontWeight(s.Semibold), s.FontSize(13))
 				if !g.Private {
-					ui.Text(g.Mask(endpoint.ReplaceAllString(cloud.Error, "…"))).Style(s.FontSize(12), s.MaxLines(3))
+					ui.Text(g.Mask(endpoint.ReplaceAllString(cloud.Error, "…"))).Style(s.FontSize(12), s.MaxLines(3), s.BreakAll(true)).TooltipTruncated()
 				}
 			})
 			outline("refresh-cw", g.T("hostThemeCommunityRetryBtn"), func() { g.refresh(true) }).Disabled(g.fetching)

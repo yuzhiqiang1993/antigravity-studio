@@ -208,7 +208,7 @@ func (g *gallery) remove(c card) {
 	if c.Source == model.ThemeSourcePack {
 		detail = g.T("hostThemeTabLocal") + " · " + c.title()
 	}
-	g.Confirm(g.T("hostThemeUninstallTitle"), detail, func() {
+	g.ConfirmDanger(g.T("hostThemeUninstallTitle"), detail, g.T("hostThemeUninstall"), func() {
 		g.Do(writeKey, func() error { return removePack(svc, c) }, func() {
 			g.Toast(g.T("hostThemeUninstallSuccess", "name", c.title()))
 			g.refresh(false)
@@ -240,10 +240,10 @@ func (g *gallery) modeMenu(anchor ui.Element, c card) {
 		kit.Icon("chevron-down", 11).Style(s.When(open, s.Rotate(180)), feedback)
 	})
 	ui.Popover(anchor, open, func(panel ui.Element) {
-		panel.Label(g.T("hostThemeApplyPickModeTitle")).Style(s.MinWidth(168), s.Radius(12), s.Padding(6), s.Gap(3), kit.PopoverMotion())
+		panel.Label(g.T("hostThemeApplyPickModeTitle")).Style(kit.PopupPanelStyle(), s.MinWidth(168), s.Gap(3))
 		ui.Text(g.T("hostThemeApplyPickModeTitle")).Style(kit.MutedStyle, s.FontSize(11), s.Padding(5, 8))
 		option := func(icon, key, mode string) {
-			action(icon, g.T(key), func() { g.activate(c, mode) }).Style(s.Justify(s.Start), s.Width(s.Fill)).Checked(c.ActiveInHost && (c.ActiveHostMode == mode || c.ActiveHostMode == "both")).Disabled(g.busy)
+			buttonBase(icon, g.T(key), func() { g.activate(c, mode) }).Style(kit.DropdownOptionStyle(), s.Justify(s.Start), s.Width(s.Fill), s.Height(32)).Checked(c.ActiveInHost && (c.ActiveHostMode == mode || c.ActiveHostMode == "both")).Disabled(g.busy)
 		}
 		if c.HasLight {
 			option("sun", "hostThemeApplyLightOption", "light")
@@ -251,8 +251,9 @@ func (g *gallery) modeMenu(anchor ui.Element, c card) {
 		if c.HasDark {
 			option("moon", "hostThemeApplyDarkOption", "dark")
 		}
-		action("x", g.T("commonCancel"), func() { g.apply.Set(nil) }).Style(s.Justify(s.Start))
-	}, ui.Placement{Align: s.End})
+		kit.Divider()
+		kit.DialogQuietButton(g.T("commonCancel"), "x", func() { g.apply.Set(nil) }).Style(s.Justify(s.Start), s.Width(s.Fill))
+	}, ui.Placement{Align: s.End, SwallowOutside: true})
 }
 
 func (g *gallery) activate(c card, mode string) {
@@ -393,7 +394,7 @@ func (g *gallery) runBatch(items []card, uninstall bool) {
 			detail = g.T("hostThemeTabLocal") + " · " + detail
 		}
 	}
-	g.Confirm(title, detail, func() {
+	run := func() {
 		var failed []string
 		var next func(int)
 		next = func(i int) {
@@ -442,5 +443,10 @@ func (g *gallery) runBatch(items []card, uninstall bool) {
 			})
 		}
 		next(0)
-	})
+	}
+	if uninstall {
+		g.ConfirmDanger(title, detail, g.count("hostThemeBatchUninstallBtn", total), run)
+	} else {
+		g.Confirm(title, detail, run)
+	}
 }

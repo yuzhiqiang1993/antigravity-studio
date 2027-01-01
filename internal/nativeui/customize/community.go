@@ -296,16 +296,19 @@ func (g *gallery) syncMark(uid, kind string, active bool) {
 func (g *gallery) leaderboard(panel ui.Element) {
 	title := g.T("hostThemeLeaderboardTitle")
 	closeDialog := func() { g.leaders.Set(false) }
+	kit.StyleDialogPanel(panel, title, 680, .88).Style(s.Height(620))
+	kit.DialogHeader(kit.DialogSpec{
+		Title: title, Subtitle: g.T("hostThemeLeaderboardFooterHint"), Icon: "trophy",
+		CloseLabel: g.T("commonClose"), OnClose: closeDialog,
+	})
 	query := ui.NewSignal("")
-	kit.DialogScaffold(panel, kit.DialogSpec{
-		Title:      title,
-		Subtitle:   g.T("hostThemeLeaderboardFooterHint"),
-		Icon:       "trophy",
-		Width:      680,
-		CloseLabel: g.T("commonClose"),
-		OnClose:    closeDialog,
-	}, func() {
-		ui.SearchField(query).Placeholder(g.T("hostThemeLeaderboardSearchPlaceholder"))
+	label := g.T("hostThemeLeaderboardSearchPlaceholder")
+	input := ui.SearchField(query).Label(label).Placeholder(label).Style(s.Margin(0, 24, 12), s.NoShrink(true))
+	input.Focus()
+	ui.Shortcut(ui.Cmd, ui.KeyF, func() { input.Focus() })
+	list := ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Gap(6), s.Padding(0, 24, 16))
+	ui.Watch(query.Get, func(_, _ string) { list.ScrollTo(0, 0) })
+	list.Children(func() {
 		ui.Dynamic(func() {
 			q := strings.ToLower(strings.TrimSpace(query.Get()))
 			found := false
@@ -316,11 +319,11 @@ func (g *gallery) leaderboard(panel ui.Element) {
 						continue
 					}
 					if first {
+						key := "hostThemeLeaderboardCommunitySection"
 						if official {
-							kit.Heading(g.T("hostThemeLeaderboardMaintainerSection"))
-						} else {
-							kit.Heading(g.T("hostThemeLeaderboardCommunitySection"))
+							key = "hostThemeLeaderboardMaintainerSection"
 						}
+						ui.Text(g.T(key)).Style(kit.HeadingStyle, s.FontSize(13), s.Padding(4, 0))
 						first = false
 					}
 					found = true
@@ -331,9 +334,9 @@ func (g *gallery) leaderboard(panel ui.Element) {
 				kit.Empty(g.T("hostThemeLeaderboardEmptySearch"), "")
 			}
 		})
-	}, func() {
+	})
+	kit.DialogFooter(true, func() {
 		kit.DialogQuietButton(g.T("hostThemeLeaderboardJoin"), "arrow-up-right", g.submit)
-		kit.Spacer()
 		kit.DialogOutlineButton(g.T("commonClose"), "", closeDialog)
 	})
 }
@@ -342,32 +345,36 @@ func (g *gallery) creator(a model.CommunityThemeContributor) {
 	name := cmp.Or(a.Name, a.GitHub, a.ID)
 	handle := authorGitHubHandle(a.GitHub, a.URL, a.AvatarURL)
 	id := cmp.Or(a.ID, a.GitHub, a.Name)
-	ui.Row().Style(
-		s.Width(s.Fill), s.Padding(8, 10), s.Radius(10), s.Gap(8), s.Align(s.Center),
-		s.Background(func() s.Color { return kit.Colors().Low.Alpha(.55) }),
-		s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.45)),
-	).Children(func() {
-		if a.IsOfficial {
-			kit.Icon("shield-check", 14).Style(s.TextColor(s.Palette.Accent))
-		} else if rank := cmp.Or(a.CommunityRank, a.Rank); rank > 0 {
-			ui.Text(fmt.Sprintf("#%d", rank)).Style(s.Width(24), s.FontSize(11.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
-		}
-		ui.ButtonBase().Label(name).Tooltip(g.T("hostThemeFilterByAuthorHint")).OnClick(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Radius(10), s.Align(s.Center), s.Background(func() s.Color { return kit.Colors().Low.Alpha(.65) })).Children(func() {
+		ui.ButtonBase().Label(name).Tooltip(name+" · "+g.T("hostThemeFilterByAuthorHint")).OnClick(func() {
 			g.switchTab(discover)
 			g.author.Set(id)
 			g.leaders.Set(false)
-		}).Style(s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Radius(8), s.Padding(2, 6), s.Hover(s.Background(s.Palette.Accent.Alpha(.08)), s.TextColor(s.Palette.Accent)), feedback).Children(func() {
-			g.authorBadge(name, handle, 24)
-			ui.Text(name).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.MaxLines(1))
+		}).Style(s.MinWidth(0), s.Basis(0), s.Grow(1), s.Padding(8, 10), s.Gap(10), s.Align(s.Center), s.Radius(10), s.Cursor(s.CursorPointer),
+			s.Hover(s.Background(s.Palette.Accent.Alpha(.08))), feedback).Children(func() {
+			ui.Box().Style(s.Width(28), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+				if a.IsOfficial {
+					kit.Icon("shield-check", 14).Style(s.TextColor(kit.TitleColor))
+				} else if rank := cmp.Or(a.CommunityRank, a.Rank); rank > 0 {
+					ui.Text(fmt.Sprintf("#%d", rank)).Style(kit.MutedStyle, s.FontSize(11.5), s.SingleLine(true)).TooltipTruncated()
+				}
+			})
+			g.authorBadge(name, handle, 28)
+			ui.Column().Style(s.MinWidth(0), s.Basis(0), s.Grow(1), s.Gap(4)).Children(func() {
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Text(name).Style(s.MinWidth(0), s.Grow(1), s.FontSize(13), s.FontWeight(s.Semibold), s.SingleLine(true))
+					ui.Text(fmt.Sprintf("%d %s", a.Score, g.T("hostThemeLeaderboardScoreUnit"))).Style(s.NoShrink(true), s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(kit.TitleColor))
+				})
+				ui.Row().Style(s.Wrap(true), s.GapX(12), s.GapY(2)).Children(func() {
+					kit.Muted(g.count("hostThemeCreatorCount", a.ThemeCount))
+					kit.Muted(g.T("hostThemeLeaderboardStatInstalls", "count", strconv.FormatInt(a.Downloads, 10)))
+					kit.Muted(g.T("hostThemeLeaderboardStatLikes", "count", strconv.FormatInt(a.Likes, 10)))
+					kit.Muted(g.T("hostThemeLeaderboardStatSaves", "count", strconv.FormatInt(a.Favorites, 10)))
+				})
+			})
 		})
-		kit.Muted(g.count("hostThemeCreatorCount", a.ThemeCount))
-		kit.Muted(g.T("hostThemeLeaderboardStatInstalls", "count", strconv.FormatInt(a.Downloads, 10)))
-		kit.Muted(g.T("hostThemeLeaderboardStatLikes", "count", strconv.FormatInt(a.Likes, 10)))
-		kit.Muted(g.T("hostThemeLeaderboardStatSaves", "count", strconv.FormatInt(a.Favorites, 10)))
-		kit.Spacer()
-		ui.Text(fmt.Sprintf("%d %s", a.Score, g.T("hostThemeLeaderboardScoreUnit"))).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent))
 		if a.URL != "" {
-			kit.IconButton("arrow-up-right", g.T("hostThemeOpenAuthorProfile"), func() { g.link(a.URL) }).Style(s.Size(26))
+			kit.IconButton("arrow-up-right", g.T("hostThemeOpenAuthorProfile"), func() { g.link(a.URL) }).Style(s.NoShrink(true), s.MarginRight(4))
 		}
 	})
 }
