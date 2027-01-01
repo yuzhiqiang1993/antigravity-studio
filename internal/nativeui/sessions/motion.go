@@ -9,7 +9,6 @@ import (
 )
 
 var (
-	menuEnter   = s.Of(s.Enter(s.Opacity(0), s.Scale(.97)), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(0, 0, .58, 1)}, Pose: true, Opacity: true}))
 	timerMotion = ui.Animate(&ui.Transition{Pose: true, Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: flashEase}})
 	standard    = ui.CubicBezier(.4, 0, .2, 1)
 	entrance    = ui.CubicBezier(.22, 1, .36, 1)

@@ -361,6 +361,41 @@ func TestNativeMessageSearch(t *testing.T) {
 	})
 }
 
+func TestMessageSearchRestoresPage(t *testing.T) {
+	first := strings.Repeat(`{"role":"user","content":"first page"}`+"\n", messagesPerPage)
+	id, dir := transcriptFixture(t, first+`{"role":"assistant","content":"second page"}`, "")
+	synctest.Test(t, func(t *testing.T) {
+		v, tt := mountTest(t, false)
+		v.Svc = &service.StudioService{}
+		v.data.Set(indexCatalog(model.SessionCatalogResult{Items: []model.SessionItem{{ID: id, Title: "Demo", BrainPath: dir}}}))
+		tt.Frame()
+		tt.Key(ui.Cmd, ui.KeyF)
+		tt.Type("Demo")
+		tt.Key(0, ui.KeyEnter)
+		wait := func(want string) {
+			t.Helper()
+			tt.Advance(300 * time.Millisecond)
+			synctest.Wait()
+			tt.Frame()
+			if !tt.HasText(want) || v.query.Peek() != "Demo" {
+				t.Fatalf("未显示 %q，或弹窗修改了列表筛选", want)
+			}
+		}
+		wait("first page")
+		if err := tt.Click(v.T("hostThemeNextPage")); err != nil {
+			t.Fatal(err)
+		}
+		wait("second page")
+		tt.Key(ui.Cmd, ui.KeyF)
+		tt.Type("absent")
+		wait(v.T("activityFilterNoMatches"))
+		if err := tt.Click(v.T("sessionsClearFilter")); err != nil {
+			t.Fatal(err)
+		}
+		wait("second page")
+	})
+}
+
 func TestImportPreviewAndCancel(t *testing.T) {
 	rows := importRows([]model.WorkspaceImportCandidate{{WorkspaceFile: "/work/team.code-workspace", DisplayName: "Team", ValidFolderCount: 1,
 		Folders: []model.WorkspaceImportFolder{{Path: "/work/lib", Exists: true}}, MissingFolders: []string{"/work/missing"},

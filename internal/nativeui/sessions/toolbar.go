@@ -119,7 +119,17 @@ func (v *screen) controls() {
 					// 深链接仍参与过滤，禁用的输入框不能展示或复制会话 ID。
 					input = ui.NewSignal("")
 				}
-				ui.SearchField(input).Label(key).Placeholder(key).Disabled(v.Private).Style(grow, s.Width(120), s.MinWidth(104), s.MaxWidth(280), s.Height(32), s.FontSize(12), s.Radius(8), s.Background(high), s.BorderColor(s.Palette.Border.Alpha(.75)), s.Focused(s.BorderColor(s.Palette.Accent)), feedback)
+				field := ui.SearchField(input)
+				field.Label(key).Placeholder(key).Disabled(v.Private).Style(grow, s.Width(120), s.MinWidth(104), s.MaxWidth(280), s.Height(32), s.FontSize(12), s.Radius(8), s.Background(high), s.BorderColor(s.Palette.Border.Alpha(.75)), s.Focused(s.BorderColor(s.Palette.Accent)), feedback)
+				if !v.Private {
+					ui.Shortcut(ui.Cmd, ui.KeyF, func() { field.Focus() })
+					field.Tooltip(key + "  " + ui.ShortcutText(ui.Cmd, ui.KeyF))
+					field.OnSubmit(func() {
+						if items := v.shown.Peek().items; len(items) == 1 && !v.batch.Peek() && !v.editing() {
+							v.open("messages", items[0])
+						}
+					})
+				}
 				v.projects()
 				v.quickFilter()
 			})
@@ -156,18 +166,27 @@ func (v *screen) projects() {
 		kit.Icon("chevron-down", 12).Style(s.Opacity(.7))
 	})
 	ui.Popover(anchor, open, func(panel ui.Element) {
-		panel.Style(s.Width(280), s.MaxHeight(360), s.Radius(12), s.Padding(4), s.Gap(2), s.Background(high), kit.PopoverMotion())
+		panel.Style(kit.PopupPanelStyle(), s.Width(320), s.MaxHeight(370), s.Gap(2))
 		query := ui.NewSignal("")
+		var search *ui.TextInputElement
 		ui.Row().Style(line, divider, s.Padding(4, 6, 8)).Children(func() {
-			ui.SearchField(query).Label(v.T("sessionsSearchWorkspacePlaceholder")).Placeholder(v.T("sessionsSearchWorkspacePlaceholder")).Style(grow, s.Height(28), s.FontSize(11), s.Radius(6)).Focus()
+			label := v.T("sessionsSearchWorkspacePlaceholder")
+			search = ui.SearchField(query)
+			search.Placeholder(label).Label(label).Style(grow, s.Height(32), s.FontSize(12), s.Radius(8))
+			search.Focus()
 		})
 		pick := func(key string) { v.workspace.Set(key); open.Set(false) }
 		v.projectOption("", &v.workspace, "", pick)
-		v.projectList(query, &v.workspace, "", pick)
+		paths := v.projectList(query, &v.workspace, "", pick)
+		search.OnSubmit(func() {
+			if matches := paths.Peek(); len(matches) == 1 {
+				pick(matches[0])
+			}
+		})
 	}, ui.Placement{Align: s.Start})
 }
 
-func (v *screen) projectList(query, selection *ui.Signal[string], current string, pick func(string)) {
+func (v *screen) projectList(query, selection *ui.Signal[string], current string, pick func(string)) *ui.Memo[[]string] {
 	paths := ui.NewMemoFunc(func() []string {
 		text := strings.ToLower(cleanPath(query.Get()))
 		var keys []string
@@ -186,11 +205,13 @@ func (v *screen) projectList(query, selection *ui.Signal[string], current string
 		})
 	}
 	list := ui.List(paths.Get, func(key string) string { return key }, func(key string, _ ui.ListRow) { v.projectOption(key, selection, current, pick) }).
-		Label(v.T("sessionsMoveExisting")).EstimatedRowHeight(41).Style(s.Width(s.Fill), s.MinHeight(40), s.Height(func() float32 { return float32(min(264, 41*max(1, len(paths.Get())))) })).
-		Children(func() { ui.Text(v.T("activityFilterNoMatches")).Style(kit.MutedStyle, s.Padding(10)) }).Scrollbars(false)
+		Label(v.T("sessionsMoveExisting")).EstimatedRowHeight(41).Style(s.Width(s.Fill), s.MinHeight(40), s.Height(func() float32 { return float32(min(264, 41*max(1, len(paths.Get())))) }))
+	list.Children(func() { ui.Text(v.T("activityFilterNoMatches")).Style(kit.MutedStyle, s.Padding(10)) }).Scrollbars(false)
 	if moving {
 		list.Style(s.Background(s.Palette.Surface), s.Padding(4), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.6)), s.Height(func() float32 { return float32(min(260, 10+50*max(1, len(paths.Get())))) }))
 	}
+	ui.Watch(query.Get, func(string, string) { list.ScrollTo(0, s.Start) })
+	return paths
 }
 
 func (v *screen) projectOption(key string, selection *ui.Signal[string], current string, pick func(string)) {
@@ -201,8 +222,7 @@ func (v *screen) projectOption(key string, selection *ui.Signal[string], current
 	}
 	moving := selection != &v.workspace
 	selected := func() bool { return selection.Get() == key }
-	ui.ButtonBase().Label(label).Tooltip(key).OnClick(func() { pick(key) }).Style(line, s.Padding(6, 10), s.Radius(7), s.FontSize(12), s.TextColor(s.Palette.Text), s.Justify(s.Start),
-		s.Hover(s.Background(s.Palette.SurfacePressed.Alpha(.58))), s.When(selected, s.Background(s.Palette.Accent.Alpha(.09)), s.TextColor(s.Palette.Accent)), feedback).Children(func() {
+	ui.ButtonBase().Label(label).Tooltip(key).Checked(selected).OnClick(func() { pick(key) }).Style(kit.DropdownOptionStyle(), line, s.Padding(6, 10), s.FontSize(12), s.Justify(s.Start)).Children(func() {
 		if moving {
 			ui.Box().Style(s.Width(28), s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.Radius(6), s.Background(s.Palette.Accent.Alpha(.08))).Children(func() { kit.Icon("folder", 14).Style(s.TextColor(kit.TitleColor)) })
 		} else {
@@ -245,15 +265,6 @@ func (v *screen) quickFilter() {
 	})
 }
 
-func dropdown(width int) ui.PopoverMenuButtonOptions {
-	return ui.PopoverMenuButtonOptions{
-		Placement: ui.Placement{Align: s.End, Offset: 4},
-		Panel: s.Of(s.MinWidth(width), s.Padding(5), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.85)),
-			s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Spread: -6, Color: s.RGBA(15, 23, 42, .20)}, s.BoxShadow{Y: 2, Blur: 8, Spread: -2, Color: s.RGBA(15, 23, 42, .06)})),
-		Item: s.Of(s.Padding(7, 10), s.Radius(8), s.FontSize(12.5)),
-	}
-}
-
 func (v *screen) sortButton() {
 	tip := func() string { return v.T("sessionsSortTooltip", "sort", v.T(v.order.Get())) }
 	ui.ButtonBase().Label(tip).Tooltip(tip).Style(button, chosen(func() bool { return v.order.Get() != sortKeys[0] })).Children(func() {
@@ -261,14 +272,11 @@ func (v *screen) sortButton() {
 		ui.Text(func() string { return v.T(v.order.Get()) }).Style(s.SingleLine(true))
 		kit.Icon("chevron-down", 12).Style(s.Opacity(.7))
 	}).PopoverMenuButton(func(m *ui.Menu) {
-		m.Style(s.Background(kit.PopupSurface()))
-		if !ui.Current().Preferences().ReduceMotion {
-			m.Style(menuEnter)
-		}
+		kit.StyleMenu(m)
 		for _, key := range sortKeys {
 			m.Item(v.T(key)).Checked(key == v.order.Peek()).OnClick(func() { v.order.Set(key) })
 		}
-	}, dropdown(160))
+	}, kit.MenuOptions(160, 360, true))
 }
 
 func (v *screen) batchButton() {
@@ -321,10 +329,7 @@ func (v *screen) refreshControls() {
 			})
 			kit.Icon("chevron-down", 11).Style(s.Opacity(.7))
 		}).PopoverMenuButton(func(m *ui.Menu) {
-			m.Style(s.Background(kit.PopupSurface()))
-			if !ui.Current().Preferences().ReduceMotion {
-				m.Style(menuEnter)
-			}
+			kit.StyleMenu(m)
 			for _, n := range []int{0, 10, 30, 60, 300} {
 				m.Item(format(n)).Checked(n == v.interval.Peek()).OnClick(func() {
 					if n == v.interval.Peek() {
@@ -334,6 +339,6 @@ func (v *screen) refreshControls() {
 					v.Do(intervalKey, func() error { return svc.UpdateSessionAutoRefresh(n) }, func() { v.interval.Set(n) })
 				})
 			}
-		}, dropdown(140))
+		}, kit.MenuOptions(140, 360, true))
 	})
 }

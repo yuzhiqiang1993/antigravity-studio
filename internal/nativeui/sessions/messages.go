@@ -245,17 +245,22 @@ func scanMessages(ctx context.Context, source io.ReadSeeker, base int64, query s
 }
 
 func (v *screen) messageDialog(panel ui.Element, d *dialog) {
-	v.dialogHeading(panel, "modelsContextMessages", 820, "")
-	panel.Style(s.Height(630), s.MaxWidth(s.Percent(96)))
+	title := v.T("modelsContextMessages")
+	kit.StyleDialogPanel(panel, title, 820, .92).Style(kit.DialogInset, s.Height(630), s.Gap(12), s.MaxWidth(s.Percent(96)))
 	if v.Private {
+		kit.DialogHeading(kit.DialogSpec{Title: title, CloseLabel: v.T("commonClose"), OnClose: v.close})
 		kit.Empty(v.T("privacyModeOn"), "")
 		return
 	}
 	e := d.items[0]
-	ui.Row().Style(line).Children(func() {
-		ui.Text(v.title(e)).Style(grow, s.FontWeight(s.Semibold), s.SingleLine(true)).Tooltip(v.contextInfo(e))
-		v.idButton(e.ID, e.BrainPath)
-		ui.Button(v.T("sessionsOpenWorkspace")).Disabled(e.BrainPath == "").OnClick(func() { v.reveal(e.BrainPath) })
+	kit.DialogHeading(kit.DialogSpec{Title: title, Icon: "message-square-text", CloseLabel: v.T("commonClose"), OnClose: v.close,
+		SubtitleView: func() { ui.Text(v.title(e)).Style(muted).Tooltip(v.contextInfo(e)) },
+		HeaderExtra: func() {
+			v.idButton(e.ID, e.BrainPath)
+			if e.BrainPath != "" {
+				kit.IconButton("folder-open", v.T("sessionsOpenWorkspace"), func() { v.reveal(e.BrainPath) })
+			}
+		},
 	})
 	stop := func() {}
 	ui.OnCleanup(func() { stop() })
@@ -290,54 +295,75 @@ func (v *screen) messageDialog(panel ui.Element, d *dialog) {
 	}
 	load()
 	var delay func()
-	refresh := func() {
+	reload := func() {
 		if delay != nil {
 			delay()
 			delay = nil
 		}
-		offsets.Set([]int64{0})
 		pending.Set(true)
 		load()
 	}
+	var field *ui.TextInputElement
 	ui.Row().Style(line).Children(func() {
-		ui.SearchField(query).OnSubmit(refresh).Label(v.T("modelsContextMessages")).Style(grow).Focus()
-		ui.Button(v.T("commonReload")).Disabled(pending).OnClick(refresh)
+		field = ui.SearchField(query).OnSubmit(reload)
+		field.Placeholder(title+"  "+ui.ShortcutText(ui.Cmd, ui.KeyF)).Label(title).Style(grow, s.Height(34), s.Radius(9)).Focus()
+		ui.Shortcut(ui.Cmd, ui.KeyF, func() { field.Focus() })
+		kit.IconButton("refresh-cw", v.T("commonReload"), func() {
+			offsets.Set([]int64{0})
+			reload()
+		}).Disabled(pending)
 	})
+	// 搜索从正文开头开始，清空关键词后回到原页。
+	beforeSearch := offsets.Peek()
 	ui.Watch(query.Get, func(now, prev string) {
 		if now == prev {
 			return
 		}
 		stop()
+		if prev == "" {
+			beforeSearch = offsets.Peek()
+		}
+		if now == "" {
+			offsets.Set(beforeSearch)
+		} else {
+			offsets.Set([]int64{0})
+		}
 		pending.Set(true)
-		delay = ui.Current().After(250*time.Millisecond, refresh)
+		delay = ui.Current().After(250*time.Millisecond, reload)
 		ui.OnCleanup(delay)
 	})
 	ui.Dynamic(func() {
-		switch p := page.Get(); {
-		case pending.Get():
-			kit.Empty(v.T("commonLoading"), "")
-			kit.Spacer()
-		case failed.Get():
-			kit.Empty(v.T("quotaValueLoadFailed"), "")
-			kit.Spacer()
-		case p == nil || len(p.items) == 0:
-			label := "accountsNoQuotaData"
-			if p != nil && p.skipped {
-				label = "activitySpeedReasonUnsupportedContent"
-			}
-			if e.IsEmpty {
-				label = "sessionsCleanupEmptyTitle"
-			}
-			if query.Get() != "" {
-				label = "activityFilterNoMatches"
-			}
-			kit.Empty(v.T(label), "")
-			kit.Spacer()
-		default:
+		p := page.Get()
+		if !pending.Get() && !failed.Get() && p != nil && len(p.items) > 0 {
 			v.messageList(p)
+			return
 		}
+		v.messageEmpty(e, p, pending.Get(), failed.Get(), query, field, reload)
 	})
 	v.messageNavigation(pending, page, offsets, load)
+}
+
+func (v *screen) messageEmpty(e *entry, p *messagePage, pending, failed bool, query *ui.Signal[string], field *ui.TextInputElement, retry func()) {
+	searching := query.Get() != ""
+	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(10)).Children(func() {
+		switch {
+		case pending:
+			kit.Muted(v.T("commonLoading"))
+		case failed:
+			ui.Text(v.T("quotaValueLoadFailed"))
+			kit.DialogOutlineButton(v.T("commonRetry"), "refresh-cw", retry)
+		case searching:
+			kit.Icon("search-x", 28).Style(s.TextColor(s.Palette.TextMuted))
+			ui.Text(v.T("activityFilterNoMatches")).Style(s.FontWeight(s.Semibold))
+			kit.DialogOutlineButton(v.T("sessionsClearFilter"), "x", func() { query.Set(""); field.Focus() })
+		case e.IsEmpty:
+			kit.Muted(v.T("sessionsCleanupEmptyTitle"))
+		case p != nil && p.skipped:
+			kit.Muted(v.T("activitySpeedReasonUnsupportedContent"))
+		default:
+			kit.Muted(v.T("accountsNoQuotaData"))
+		}
+	})
 }
 
 func (v *screen) messageNavigation(pending *ui.Signal[bool], page *ui.Signal[*messagePage], offsets *ui.Signal[[]int64], load func()) {
@@ -384,20 +410,24 @@ func (v *screen) messageList(page *messagePage) {
 	}
 	ui.List(parts, func(f fragment) int { return f.index }, func(f fragment, _ ui.ListRow) {
 		m := f.parent
-		ui.Column().Style(s.Width(s.Fill), s.Gap(8), s.Padding(0, 12, 8, 0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(3), s.Padding(6, 12, 10),
+			s.When(m.input, s.Background(s.Palette.Accent.Alpha(.065)), s.Radius(10))).Children(func() {
 			if f.first {
 				role, color := "composerHudPreviewOutputLabel", s.Palette.Text
 				if m.input {
 					role, color = "composerHudPreviewInputLabel", s.Palette.Accent
 				}
-				ui.Row().Style(line, divider, s.Padding(4, 0)).Children(func() {
+				ui.Row().Style(line).Children(func() {
 					ui.Text(v.T(role)).Style(s.TextColor(color), s.FontWeight(s.Semibold))
 					kit.Muted(m.when)
 					kit.Spacer()
-					ui.Button(v.T("commonCopy")).Style(flat).OnClick(func() { v.copy(m.text) })
+					copied, copyText := v.copyFeedback(m.text, 1800*time.Millisecond)
+					ui.ButtonBase().Style(iconAction, s.Size(26)).Label(v.T("commonCopy")).Tooltip(v.T("commonCopy")).OnClick(copyText).Children(func() {
+						ui.Show(copied, func() { kit.Icon("check", 14).Style(s.TextColor(success)) }, func() { kit.Icon("copy", 14) })
+					})
 				})
 			}
 			ui.Text(f.text).Style(s.BreakAll(true), s.LineHeight(1.45)).Selectable()
 		})
-	}).EstimatedRowHeight(112).Style(s.Grow(1), s.Width(s.Fill)).Label(v.T("modelsContextMessages")).Scrollbars(false)
+	}).EstimatedRowHeight(90).Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Label(v.T("modelsContextMessages")).Scrollbars(false)
 }

@@ -81,7 +81,7 @@ func (v *screen) menu(m *ui.Menu, e *entry) {
 	if v.Private || v.batch.Peek() || v.editing() {
 		return
 	}
-	m.Style(s.Background(kit.PopupSurface()))
+	kit.StyleMenu(m)
 	pin, handoff := "sessionsTogglePin", "sessionsHandoffToCLI"
 	if e.IsPinned {
 		pin = "sessionsUnpin"
@@ -123,16 +123,16 @@ func (v *screen) rowActions(e *entry, menu func(*ui.Menu), active func() bool) {
 		})
 	}, func() {
 		ui.Show(func() bool { return !v.batch.Get() && !v.editing() }, func() {
-			label := v.T("sessionsActions")
-			show := func() bool { return active() && !v.compact(564) }
-			open := ui.NewSignal(false)
-			opts := dropdown(164)
-			opts.Open = open
-			more := ui.ButtonBase().Style(iconAction, s.Width(24), s.Height(24), s.Radius(6)).Label(label).Tooltip(label).Children(func() {
-				kit.Icon("ellipsis", 14).Style(s.Opacity(.75))
-			}).PopoverMenuButton(menu, opts)
-			more.Hidden(func() bool { return !open.Get() && !more.Focused() && show() })
-			ui.Show(func() bool { return !open.Get() && !more.Focused() && show() }, func() { v.dock(e) })
+			// 悬停时只向左展开辅助操作，正文和更多始终保持原位。
+			ui.Row().Style(s.Align(s.Center), s.Gap(4), s.NoShrink(true)).Children(func() {
+				ui.Show(func() bool { return active() && !v.compact(640) }, func() { v.dock(e) })
+				kit.IconButtonSized("message-square-text", v.T("modelsContextMessages"), 15, func() { v.open("messages", e) }).
+					Style(s.Size(26), s.Radius(7), s.TextColor(kit.TitleColor), s.GroupHover(s.Background(s.Palette.Accent.Alpha(.09))))
+				label := v.T("sessionsActions")
+				ui.ButtonBase().Style(iconAction, s.Size(26), s.Radius(7)).Label(label).Tooltip(label).Children(func() {
+					kit.Icon("ellipsis", 15)
+				}).PopoverMenuButton(menu, kit.MenuOptions(164, 360, true))
+			})
 		})
 	})
 }
@@ -154,11 +154,8 @@ func (v *screen) dock(e *entry) {
 			action("sessionsHandoffToCLI", func() { v.open("handoff", e) }).Children(func() { kit.Icon("terminal", 13) })
 		}
 		action("sessionsRenameAiHint", func() { v.open("rename", e) }).Children(func() { kit.Icon("pencil", 13) })
-		action("modelsContextMessages", func() { v.open("messages", e) }).Children(func() { kit.Icon("message-circle", 13) })
 		dir := cmp.Or(e.BrainPath, e.WorkspacePath)
 		action("sessionsOpenWorkspace", func() { v.reveal(dir) }).Disabled(dir == "").Children(func() { kit.Icon("external-link", 13) })
-		ui.Box().Style(s.Height(12), s.Width(1), s.MarginX(2), s.Background(s.Palette.Border.Alpha(.75)))
-		action("sessionsDelete", func() { v.remove([]*entry{e}, false) }).Style(s.Hover(s.TextColor(s.Palette.Danger), s.Background(s.Palette.Danger.Alpha(.09)))).Children(func() { kit.Icon("trash-2", 13) })
 	})
 }
 

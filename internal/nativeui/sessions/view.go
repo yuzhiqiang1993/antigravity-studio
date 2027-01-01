@@ -24,7 +24,6 @@ var (
 	muted   = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 	grow    = s.Of(s.Grow(1), s.MinWidth(0))
 	divider = s.Of(s.BorderWidth(0, 0, 1, 0), s.BorderColor(s.Palette.Border))
-	flat    = s.Of(s.FontSize(13), s.Padding(3, 8), s.BorderWidth(0), s.Background(s.Palette.Surface), s.Hover(s.Background(s.Palette.SurfaceHover)))
 )
 
 type screen struct {
