@@ -73,6 +73,7 @@ type installedHostEntry struct {
 	installed bool
 	version   string
 	hub       CloudCodeHostBuildProfile // 编辑器捆绑的 Hub 可能独立版本化，仅限本次安装。
+	local     CloudCodeHostBuildProfile // 从本地已安装官方二进制提取的真实构建（CL 与可选 Hub 版本）。
 }
 
 type parsedCloudCodeVersion struct {
@@ -108,10 +109,12 @@ func (h *HostProfiles) SetInstalledCloudCodeHosts(hosts []model.HostDetailedStat
 	for _, host := range hosts {
 		if key := model.NormalizeOfficialCatalogHostType(host.Type); key != "" {
 			version := ""
+			var local CloudCodeHostBuildProfile
 			if host.IsInstalled {
 				version = strings.TrimSpace(host.Version)
+				local = sanitizeLocalHostBuild(key, version, host.CloudCodeBuild)
 			}
-			entry := installedHostEntry{installed: host.IsInstalled, version: version}
+			entry := installedHostEntry{installed: host.IsInstalled, version: version, local: local}
 			if old := prev[key]; old.installed && entry.installed && old.version == version {
 				entry.hub = old.hub
 			}
@@ -391,25 +394,20 @@ func (h *HostProfiles) CloudCodeUserAgentForHost(hostType, detectedVersion strin
 	if hostKey == "" {
 		return ""
 	}
-	p := h.effectiveHostProfile(hostKey, strings.TrimSpace(detectedVersion))
+	p := normalizeHostBuildProfile(hostKey, h.effectiveHostProfile(hostKey, strings.TrimSpace(detectedVersion)))
 	if p.Version == "" {
 		return ""
-	}
-	if hostKey == model.HostTypeApp {
-		p.Subclient = DefaultCloudCodeHostSubclient
-	} else if hostKey == model.HostTypeCLI && p.Subclient == "" {
-		p.Subclient = "cli"
 	}
 	return CloudCodeUserAgentWithBuild(p.Version, p.Subclient, p.BuildCL)
 }
 
-// EditorBuild 在目录锁内只读当前编辑器的构建，不探测进程，也不回退到其他宿主。
-func (h *HostProfiles) EditorBuild(host string) CloudCodeHostBuildProfile {
+// HostBuild 在目录锁内只读指定宿主的规范化构建档案，不探测进程，也不回退到其他宿主。
+func (h *HostProfiles) HostBuild(host string) CloudCodeHostBuildProfile {
 	key := model.NormalizeOfficialCatalogHostType(host)
-	if h == nil || key != model.HostTypeIDE && key != model.HostTypeExtension {
+	if h == nil || key == "" {
 		return CloudCodeHostBuildProfile{}
 	}
-	return h.effectiveHostProfile(key, "")
+	return normalizeHostBuildProfile(key, h.effectiveHostProfile(key, ""))
 }
 
 func (h *HostProfiles) effectiveHostProfile(hostKey, detectedVersion string) CloudCodeHostBuildProfile {
@@ -421,6 +419,10 @@ func (h *HostProfiles) effectiveHostProfile(hostKey, detectedVersion string) Clo
 	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
+	return h.effectiveHostProfileLocked(hostKey, detectedVersion)
+}
+
+func (h *HostProfiles) effectiveHostProfileLocked(hostKey, detectedVersion string) CloudCodeHostBuildProfile {
 	cached := h.profiles[hostKey]
 	if entry, known := h.installed[hostKey]; known {
 		if !entry.installed {
@@ -442,13 +444,23 @@ func (h *HostProfiles) effectiveHostProfile(hostKey, detectedVersion string) Clo
 			}
 			return CloudCodeHostBuildProfile{}
 		}
-		if entry.hub.Version != "" {
-			return entry.hub
+		if hostKey == model.HostTypeIDE || hostKey == model.HostTypeExtension {
+			hub := entry.hub
+			if entry.local.Subclient == "hub" && entry.local.Version != "" {
+				hub = preferBuildProfile(hub, entry.local)
+			}
+			if hub.Version != "" {
+				return hub
+			}
 		}
-		if cached.Version != targetVer {
-			return CloudCodeHostBuildProfile{Version: targetVer}
+		base := CloudCodeHostBuildProfile{Version: targetVer}
+		if cached.Version == targetVer {
+			base = cached
 		}
-		return cached
+		if entry.local.Version == targetVer {
+			base = preferBuildProfile(base, entry.local)
+		}
+		return base
 	}
 	if detectedVersion == "" {
 		return cached

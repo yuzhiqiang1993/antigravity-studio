@@ -298,8 +298,9 @@ func (s *Server) observeIncomingCloudCodeUserAgent(r *http.Request, knownClientS
 	// 独立版本和同版本 Hub 均以目录连接归属为准。普通推理无需额外反查。
 	if profiles != nil && r.URL != nil && IsOfficialCatalogPath(r.URL.Path) && strings.HasPrefix(strings.ToLower(strings.TrimSpace(ua)), "antigravity/hub/") {
 		detectedHost = model.NormalizeOfficialCatalogHostType(s.credentialHostSource(r))
-		if build, changed := profiles.ObserveEditorHub(detectedHost, ua); build.Version != "" {
+		if build, installedVer, changed := profiles.ObserveEditorHub(detectedHost, ua); build.Version != "" {
 			if changed {
+				s.identities.RecordEditorHubBuild(detectedHost, installedVer, build.Subclient, build.Version, build.BuildCL)
 				s.notifyHostBuildUpdated(build)
 			}
 			return

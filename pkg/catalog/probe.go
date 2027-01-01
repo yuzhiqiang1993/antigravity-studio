@@ -14,12 +14,12 @@ import (
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/network"
 )
 
-// Source 标识目录所属宿主与账号；Generation 阻止切走再切回后的旧请求提交。
+// Source 标识目录所属宿主、账号与宿主构建；Generation 阻止切走再切回后的旧请求提交。
 type Source struct {
-	Host        string                            `json:"host"`
-	AccountID   string                            `json:"account_id"`
-	Generation  uint64                            `json:"generation"`
-	EditorBuild network.CloudCodeHostBuildProfile `json:"editor_build,omitzero"`
+	Host       string                            `json:"host"`
+	AccountID  string                            `json:"account_id"`
+	Generation uint64                            `json:"generation"`
+	HostBuild  network.CloudCodeHostBuildProfile `json:"host_build,omitzero"`
 }
 
 type modifiedCatalogCacheEntry struct {

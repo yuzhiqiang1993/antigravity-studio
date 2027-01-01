@@ -115,7 +115,7 @@ func (s Resolver) Source() catalog.Source {
 	if len(hosts) == 0 && pref != model.OfficialCatalogHostAuto {
 		host = pref
 	}
-	source := catalog.Source{Host: host, Generation: s.State.generation.Load(), EditorBuild: s.Profiles.EditorBuild(host)}
+	source := catalog.Source{Host: host, Generation: s.State.generation.Load(), HostBuild: s.Profiles.HostBuild(host)}
 	if a, err := s.readOnlyAccount(source.Host, id, hosts); err == nil {
 		source.AccountID = a.ID
 	}

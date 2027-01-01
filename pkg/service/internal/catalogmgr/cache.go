@@ -20,7 +20,7 @@ type catalogCache struct {
 }
 
 // readCache 将磁盘快照绑定到本进程当前选择代次。
-// 代次只对本进程有效。编辑器新识别出构建号后须重拉，旧缓存可能只有部分对话模型。
+// 代次只对本进程有效。任一宿主识别出新构建号或补齐 CL 后须重拉，旧缓存可能只有部分对话模型。
 func (s *Service) readCache() (catalogCache, bool) {
 	if s == nil || s.Paths == nil {
 		return catalogCache{}, false
@@ -32,7 +32,8 @@ func (s *Service) readCache() (catalogCache, bool) {
 	data, err := os.ReadFile(s.Paths.OfficialCatalogCacheFile())
 	var cached catalogCache
 	if err != nil || json.Unmarshal(data, &cached) != nil || strings.TrimSpace(cached.Body) == "" ||
-		cached.Source.Host != current.Host || cached.Source.AccountID != current.AccountID || cached.Source.EditorBuild != current.EditorBuild {
+		cached.Source.Host != current.Host || cached.Source.AccountID != current.AccountID ||
+		(current.HostBuild.Version != "" && cached.Source.HostBuild != current.HostBuild) {
 		return catalogCache{}, false
 	}
 	cached.Source = current

@@ -58,28 +58,148 @@ func (h *HostProfiles) CanAdvanceOfficialHostUserAgent(ua string) (subclient str
 }
 
 // ObserveEditorHub 仅用于已确认编辑器进程归属的目录请求。保留整组运行时版本和 CL，
-// 不把 Hub 构建号套到扩展安装版本上，也不持久化跨版本信息。
-func (h *HostProfiles) ObserveEditorHub(host, ua string) (CloudCodeHostBuildProfile, bool) {
+// 不把 Hub 构建号套到扩展安装版本上，并返回当前编辑器安装版本供持久化绑定。
+func (h *HostProfiles) ObserveEditorHub(host, ua string) (CloudCodeHostBuildProfile, string, bool) {
 	host = model.NormalizeOfficialCatalogHostType(host)
 	if h == nil || host != model.HostTypeExtension && host != model.HostTypeIDE {
-		return CloudCodeHostBuildProfile{}, false
+		return CloudCodeHostBuildProfile{}, "", false
 	}
 	sub, version, cl, ok := parseOfficialHostUserAgent(ua)
-	if _, valid := parseCloudCodeHostVersion(version); !ok || !valid || sub != "hub" || cl == "" {
-		return CloudCodeHostBuildProfile{}, false
+	candVer, valid := parseCloudCodeHostVersion(version)
+	if !ok || !valid || sub != "hub" || cl == "" {
+		return CloudCodeHostBuildProfile{}, "", false
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	entry := h.installed[host]
-	if _, valid := parseCloudCodeHostVersion(entry.version); !entry.installed || !valid || version == entry.version {
-		return CloudCodeHostBuildProfile{}, false
+	if _, instValid := parseCloudCodeHostVersion(entry.version); !entry.installed || !instValid || version == entry.version {
+		return CloudCodeHostBuildProfile{}, "", false
 	}
-	if entry.hub.Version == version && compareCloudCodeBuildCL(entry.hub.BuildCL, cl) >= 0 {
-		return entry.hub, false
+	if !isNewerHubBuild(entry.hub, candVer, cl) {
+		return entry.hub, entry.version, false
 	}
+	prevEffective := h.effectiveHostProfileLocked(host, "")
 	entry.hub = CloudCodeHostBuildProfile{Subclient: sub, Version: version, BuildCL: cl}
 	h.installed[host] = entry
-	return entry.hub, true
+	nextEffective := h.effectiveHostProfileLocked(host, "")
+	return entry.hub, entry.version, nextEffective != prevEffective
+}
+
+// RestoreEditorHub 仅用于冷启动从持久化缓存恢复与当前编辑器安装版本匹配的独立 Hub 构建。
+func (h *HostProfiles) RestoreEditorHub(host, installedVersion, subclient, version, buildCL string) bool {
+	host = model.NormalizeOfficialCatalogHostType(host)
+	if h == nil || host != model.HostTypeExtension && host != model.HostTypeIDE {
+		return false
+	}
+	installedVersion = strings.TrimSpace(installedVersion)
+	subclient = strings.ToLower(strings.TrimSpace(subclient))
+	version = strings.TrimSpace(version)
+	cleanCL := parseCloudCodeBuildCL(buildCL)
+	candVer, valid := parseCloudCodeHostVersion(version)
+	if subclient != "hub" || !valid || cleanCL == "" || installedVersion == "" || version == installedVersion {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	entry := h.installed[host]
+	if !entry.installed || entry.version != installedVersion || !isNewerHubBuild(entry.hub, candVer, cleanCL) {
+		return false
+	}
+	entry.hub = CloudCodeHostBuildProfile{Subclient: subclient, Version: version, BuildCL: cleanCL}
+	h.installed[host] = entry
+	return true
+}
+
+func isNewerHubBuild(current CloudCodeHostBuildProfile, candVer parsedCloudCodeVersion, candCL string) bool {
+	if current.Version == "" {
+		return true
+	}
+	if curVer, ok := parseCloudCodeHostVersion(current.Version); ok {
+		if cmp := compareCloudCodeHostVersion(candVer, curVer); cmp != 0 {
+			return cmp > 0
+		}
+	}
+	return compareCloudCodeBuildCL(current.BuildCL, candCL) < 0
+}
+
+func sanitizeLocalHostBuild(hostKey, installedVersion string, raw model.HostCloudCodeBuild) CloudCodeHostBuildProfile {
+	version := strings.TrimSpace(raw.Version)
+	cleanCL := parseCloudCodeBuildCL(raw.BuildCL)
+	subclient := strings.ToLower(strings.TrimSpace(raw.Subclient))
+	if version == "" || cleanCL == "" {
+		return CloudCodeHostBuildProfile{}
+	}
+	if _, ok := parseCloudCodeHostVersion(version); !ok {
+		return CloudCodeHostBuildProfile{}
+	}
+	if !matchesHostSubclient(hostKey, subclient, false) {
+		return CloudCodeHostBuildProfile{}
+	}
+	switch hostKey {
+	case model.HostTypeApp:
+		if installedVersion != "" && version != installedVersion {
+			return CloudCodeHostBuildProfile{}
+		}
+		subclient = DefaultCloudCodeHostSubclient
+	case model.HostTypeCLI:
+		if installedVersion != "" && version != installedVersion {
+			return CloudCodeHostBuildProfile{}
+		}
+		subclient = "cli"
+	case model.HostTypeIDE, model.HostTypeExtension:
+		if subclient != "hub" && installedVersion != "" && version != installedVersion {
+			return CloudCodeHostBuildProfile{}
+		}
+	}
+	return CloudCodeHostBuildProfile{Subclient: subclient, Version: version, BuildCL: cleanCL}
+}
+
+func normalizeHostBuildProfile(hostKey string, p CloudCodeHostBuildProfile) CloudCodeHostBuildProfile {
+	if p.Version == "" {
+		return CloudCodeHostBuildProfile{}
+	}
+	if hostKey == model.HostTypeApp {
+		p.Subclient = DefaultCloudCodeHostSubclient
+	} else if hostKey == model.HostTypeCLI && p.Subclient == "" {
+		p.Subclient = "cli"
+	}
+	return p
+}
+
+// preferBuildProfile 在同宿主的两个构建档案间择优（版本号优先，其次 CL 更高，平局保留 primary）。
+func preferBuildProfile(primary, secondary CloudCodeHostBuildProfile) CloudCodeHostBuildProfile {
+	if primary.Version == "" {
+		return secondary
+	}
+	if secondary.Version == "" {
+		return primary
+	}
+	pVer, pOK := parseCloudCodeHostVersion(primary.Version)
+	sVer, sOK := parseCloudCodeHostVersion(secondary.Version)
+	if pOK && sOK {
+		if cmp := compareCloudCodeHostVersion(pVer, sVer); cmp > 0 {
+			return primary
+		} else if cmp < 0 {
+			return secondary
+		}
+	}
+	if primary.BuildCL == "" && secondary.BuildCL != "" {
+		return secondary
+	}
+	if primary.BuildCL != "" && secondary.BuildCL == "" {
+		return primary
+	}
+	if primary.BuildCL != "" && secondary.BuildCL != "" {
+		if cmp := compareCloudCodeBuildCL(primary.BuildCL, secondary.BuildCL); cmp < 0 {
+			return secondary
+		} else if cmp > 0 {
+			return primary
+		}
+	}
+	if primary.Subclient == "" && secondary.Subclient != "" {
+		return secondary
+	}
+	return primary
 }
 
 // Hub 流量可能来自编辑器。其余有明确标识的客户端不能跨宿主写入。

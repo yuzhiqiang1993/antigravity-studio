@@ -124,7 +124,11 @@ func installedVersions(hosts []model.HostDetailedStatus) map[model.HostType]stri
 
 // LoadCachedVersions 仅从磁盘确认安装信息，版本已变化的宿主不复用旧构建标记。
 func (s *Environment) LoadCachedVersions(reg *store.OfficialIdentityRegistry) {
-	versions := installedVersions(s.DetectLocal(s.Tasks.OperationContext()))
+	hosts := s.DetectLocal(s.Tasks.OperationContext())
+	if len(hosts) == 0 && s.Supervisor != nil {
+		hosts = s.Supervisor.ReadOnlyObserved()
+	}
+	versions := installedVersions(hosts)
 	if reg == nil || s.Clients == nil {
 		return
 	}
@@ -135,7 +139,14 @@ func (s *Environment) LoadCachedVersions(reg *store.OfficialIdentityRegistry) {
 		}
 	}
 	for key, entry := range reg.CloudCodeHostBuilds() {
-		if current := versions[key]; current != "" && entry.Version != current {
+		current := versions[key]
+		if entry.InstalledVersion != "" {
+			if current != "" && entry.InstalledVersion == current {
+				profiles.RestoreEditorHub(key, entry.InstalledVersion, entry.Subclient, entry.Version, entry.BuildCL)
+			}
+			continue
+		}
+		if current != "" && entry.Version != current {
 			continue
 		}
 		profiles.AdvanceHostBuildProfile(key, entry.Subclient, entry.Version, entry.BuildCL)

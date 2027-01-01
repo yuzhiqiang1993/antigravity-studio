@@ -397,6 +397,27 @@ func TestOfficialIdentityRegistryPersistsCloudCodeHostBuild(t *testing.T) {
 	if got := builds["cli"]; got.Subclient != "cli" || got.Version != "1.5.9" || got.BuildCL != "900333444" {
 		t.Fatalf("reloaded CLI build = %+v, want cli/1.5.9/900333444", got)
 	}
+
+	if !reg.RecordEditorHubBuild("ide", "2.10.0", "hub", "2.43.0", "1055525670") {
+		t.Fatal("expected RecordEditorHubBuild to persist editor hub binding")
+	}
+	if reg.RecordEditorHubBuild("ide", "2.10.0", "hub", "2.43.0", "1055525670") {
+		t.Fatal("duplicate RecordEditorHubBuild should return changed=false")
+	}
+	if reg.RecordEditorHubBuild("app", "2.43.1", "hub", "2.43.0", "1055525670") {
+		t.Fatal("RecordEditorHubBuild must reject non-editor hosts")
+	}
+	reloadedHub := NewOfficialIdentityRegistry(cacheFile)
+	if got := reloadedHub.CloudCodeHostBuilds()["ide"]; got.Subclient != "hub" || got.Version != "2.43.0" || got.BuildCL != "1055525670" || got.InstalledVersion != "2.10.0" {
+		t.Fatalf("reloaded editor hub build = %+v", got)
+	}
+	// 同宿主改写为常规同版本构建时，必须清除旧 InstalledVersion。
+	if !reloadedHub.RecordCloudCodeHostBuildForHost("ide", "ide", "2.11.0", "1060000000") {
+		t.Fatal("expected RecordCloudCodeHostBuildForHost to replace editor hub binding")
+	}
+	if got := NewOfficialIdentityRegistry(cacheFile).CloudCodeHostBuilds()["ide"]; got.InstalledVersion != "" || got.Version != "2.11.0" {
+		t.Fatalf("stale InstalledVersion remained after regular record: %+v", got)
+	}
 }
 
 func TestOfficialIdentityMergesGemini4HeliumAliasAndPricing(t *testing.T) {

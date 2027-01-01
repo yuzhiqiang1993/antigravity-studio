@@ -79,16 +79,14 @@ func (p *Probe) Fetch(ctx context.Context, opts FetchOptions) (*FetchResult, err
 		return nil, network.AccountAuthError("当前账号暂无可用认证凭据")
 	}
 
-	// 项目查询与目录请求共用同一份编辑器构建，不能随全局来源切换或借用其他宿主。
+	// 项目查询与目录请求共用同一份宿主构建，不能随全局来源切换或借用其他宿主。
 	provider := p.userAgentProvider
-	if host := model.NormalizeOfficialCatalogHostType(opts.Source.Host); host == model.HostTypeIDE || host == model.HostTypeExtension {
-		build := opts.Source.EditorBuild
-		if build.Version == "" {
-			return nil, network.ErrCloudCodeUserAgentUnavailable
-		}
+	if build := opts.Source.HostBuild; build.Version != "" {
 		provider = func() string {
 			return network.CloudCodeUserAgentWithBuild(build.Version, build.Subclient, build.BuildCL)
 		}
+	} else if host := model.NormalizeOfficialCatalogHostType(opts.Source.Host); host == model.HostTypeIDE || host == model.HostTypeExtension {
+		return nil, network.ErrCloudCodeUserAgentUnavailable
 	}
 	token := opts.AccessToken
 	attemptedRefresh := false

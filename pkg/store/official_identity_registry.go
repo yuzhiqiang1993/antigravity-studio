@@ -18,9 +18,10 @@ const officialIdentityCacheSchemaVersion = 1
 // OfficialIdentityCacheFile 描述 .model_identity_cache.json 的持久化结构（Schema v1）。
 // CloudCodeHostBuildCache 描述单个宿主持久化到本地缓存的构建档案。
 type CloudCodeHostBuildCache struct {
-	Subclient string `json:"subclient,omitempty"`
-	Version   string `json:"version,omitempty"`
-	BuildCL   string `json:"build_cl,omitempty"`
+	Subclient        string `json:"subclient,omitempty"`
+	Version          string `json:"version,omitempty"`
+	BuildCL          string `json:"build_cl,omitempty"`
+	InstalledVersion string `json:"installed_version,omitempty"`
 }
 
 type OfficialIdentityCacheFile struct {
@@ -100,9 +101,10 @@ func (r *OfficialIdentityRegistry) loadFromDisk() {
 			continue
 		}
 		clean := CloudCodeHostBuildCache{
-			Subclient: strings.TrimSpace(entry.Subclient),
-			Version:   strings.TrimSpace(entry.Version),
-			BuildCL:   strings.TrimSpace(entry.BuildCL),
+			Subclient:        strings.TrimSpace(entry.Subclient),
+			Version:          strings.TrimSpace(entry.Version),
+			BuildCL:          strings.TrimSpace(entry.BuildCL),
+			InstalledVersion: strings.TrimSpace(entry.InstalledVersion),
 		}
 		if clean.Version != "" || clean.BuildCL != "" {
 			r.cloudCodeHostBuilds[hostKey] = clean
@@ -214,6 +216,7 @@ func (r *OfficialIdentityRegistry) RecordCloudCodeHostBuildForHost(hostType, sub
 		}
 		cur := r.cloudCodeHostBuilds[hostKey]
 		next := cur
+		next.InstalledVersion = ""
 		// 新版本可能改用没有子客户端名的格式，不能带回上一版本的前缀。
 		if subclient != "" || version != "" && version != cur.Version {
 			next.Subclient = subclient
@@ -232,6 +235,49 @@ func (r *OfficialIdentityRegistry) RecordCloudCodeHostBuildForHost(hostType, sub
 		}
 	}
 	if changed {
+		r.commitLocked(true)
+	}
+	r.mu.Unlock()
+	if changed {
+		r.persistSnapshot()
+	}
+	return changed
+}
+
+// RecordEditorHubBuild 持久化编辑器（IDE / VS Code 扩展）独立版本化的 Hub 构建档案，
+// 显式绑定宿主安装版本，重启后仅在安装版本未变更时恢复。
+func (r *OfficialIdentityRegistry) RecordEditorHubBuild(hostType, installedVersion, subclient, version, buildCL string) bool {
+	if r == nil {
+		return false
+	}
+	hostKey := model.NormalizeOfficialCatalogHostType(hostType)
+	if hostKey != model.HostTypeIDE && hostKey != model.HostTypeExtension {
+		return false
+	}
+	installedVersion = strings.TrimSpace(installedVersion)
+	subclient = strings.ToLower(strings.TrimSpace(subclient))
+	if subclient == "" {
+		subclient = "hub"
+	}
+	version = strings.TrimSpace(version)
+	buildCL = strings.TrimSpace(buildCL)
+	if installedVersion == "" || version == "" || buildCL == "" {
+		return false
+	}
+
+	r.mu.Lock()
+	if r.cloudCodeHostBuilds == nil {
+		r.cloudCodeHostBuilds = make(map[string]CloudCodeHostBuildCache)
+	}
+	next := CloudCodeHostBuildCache{
+		Subclient:        subclient,
+		Version:          version,
+		BuildCL:          buildCL,
+		InstalledVersion: installedVersion,
+	}
+	changed := r.cloudCodeHostBuilds[hostKey] != next
+	if changed {
+		r.cloudCodeHostBuilds[hostKey] = next
 		r.commitLocked(true)
 	}
 	r.mu.Unlock()

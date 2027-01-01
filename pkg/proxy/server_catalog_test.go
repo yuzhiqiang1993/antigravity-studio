@@ -808,6 +808,8 @@ func TestHandleSelectedOfficialCatalogReconcilesBYOKConflictAndPreservesObserved
 
 func TestEditorHubBuildBoundToVerifiedInstallation(t *testing.T) {
 	s := newOfficialRecoverySandbox(t, model.StrategyRoundRobin)
+	cacheFile := store.NewAppDataPaths(t.TempDir()).ModelIdentityCacheFile()
+	s.identities = store.NewOfficialIdentityRegistry(cacheFile)
 	clients := network.NewRegistry()
 	defer clients.CloseAll()
 	s.SetClientRegistry(clients)
@@ -826,6 +828,9 @@ func TestEditorHubBuildBoundToVerifiedInstallation(t *testing.T) {
 	}
 	s.SetClientSourceResolver(requestctx.ClientSourceDetectors{ResolveConnClientFn: func(string, string) string { return "VS Code" }})
 	s.observeIncomingCloudCodeUserAgent(r)
+	if persisted := store.NewOfficialIdentityRegistry(cacheFile).CloudCodeHostBuilds()["extension"]; persisted.InstalledVersion != editor.Version || persisted.Version != "2.43.1" || persisted.BuildCL != "555" {
+		t.Fatalf("已核实的编辑器 Hub 构建未持久化: %+v", persisted)
+	}
 	h.SetInstalledCloudCodeHosts([]model.HostDetailedStatus{editor, app})
 	if got := h.CloudCodeUserAgentForHost("extension", editor.Version); got != ua {
 		t.Fatalf("丢失已核实的 Hub 构建 %s", got)

@@ -369,3 +369,78 @@ func TestEditorBuildFollowsObservedClient(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalBinaryBuildAndWireMerge(t *testing.T) {
+	h := newHostProfiles()
+	// 模拟冷启动：未运行任何宿主，但从本地二进制提取到了四宿主的真实 BuildCL 与编辑器共享 Hub 版本。
+	h.SetInstalledCloudCodeHosts([]model.HostDetailedStatus{
+		{
+			Type: model.HostTypeApp, IsInstalled: true, Version: "2.43.1",
+			CloudCodeBuild: model.HostCloudCodeBuild{Subclient: "hub", Version: "2.43.1", BuildCL: "1051944599"},
+		},
+		{
+			Type: model.HostTypeCLI, IsInstalled: true, Version: "1.6.7",
+			CloudCodeBuild: model.HostCloudCodeBuild{Subclient: "cli", Version: "1.6.7", BuildCL: "1055525670"},
+		},
+		{
+			Type: model.HostTypeIDE, IsInstalled: true, Version: "2.10.0",
+			CloudCodeBuild: model.HostCloudCodeBuild{Subclient: "hub", Version: "2.43.0", BuildCL: "1055525670"},
+		},
+		{
+			Type: model.HostTypeExtension, IsInstalled: true, Version: "1.14.0",
+			CloudCodeBuild: model.HostCloudCodeBuild{Subclient: "hub", Version: "2.43.0", BuildCL: "1055525670"},
+		},
+	})
+
+	if got := h.HostBuild("app"); got != (CloudCodeHostBuildProfile{Subclient: "hub", Version: "2.43.1", BuildCL: "1051944599"}) {
+		t.Fatalf("app HostBuild = %+v", got)
+	}
+	if got := h.HostBuild("cli"); got != (CloudCodeHostBuildProfile{Subclient: "cli", Version: "1.6.7", BuildCL: "1055525670"}) {
+		t.Fatalf("cli HostBuild = %+v", got)
+	}
+	wantHub := CloudCodeHostBuildProfile{Subclient: "hub", Version: "2.43.0", BuildCL: "1055525670"}
+	if got := h.HostBuild("ide"); got != wantHub {
+		t.Fatalf("ide HostBuild = %+v, want %+v", got, wantHub)
+	}
+	if got := h.CloudCodeUserAgentForHost("ide", "2.10.0"); got != CloudCodeUserAgentWithBuild("2.43.0", "hub", "1055525670") {
+		t.Fatalf("ide UA = %q", got)
+	}
+	if got := h.CloudCodeUserAgentForHost("cli", "1.6.7"); got != CloudCodeUserAgentWithBuild("1.6.7", "cli", "1055525670") {
+		t.Fatalf("cli UA = %q", got)
+	}
+
+	// 旧缓存恢复的低版本 Hub (2.33.0) 不得压过本地提取的 2.43.0。
+	if !h.RestoreEditorHub("ide", "2.10.0", "hub", "2.33.0", "1025641825") {
+		t.Fatal("RestoreEditorHub should record matching installed version when hub slot is empty")
+	}
+	if got := h.HostBuild("ide"); got != wantHub {
+		t.Fatalf("older restored hub overrode newer local binary build: %+v", got)
+	}
+
+	// 同版本同 CL 的运行期 wire 观测不应重复报告有效构建变更。
+	sameUA := CloudCodeUserAgentWithBuild("2.43.0", "hub", "1055525670")
+	if _, _, changed := h.ObserveEditorHub("ide", sameUA); changed {
+		t.Fatal("identical wire hub build should not report effective change")
+	}
+
+	// 运行期 wire 观测到更高版本 Hub (2.44.0) 应胜过本地 2.43.0 并报告变更。
+	newerUA := CloudCodeUserAgentWithBuild("2.44.0", "hub", "1060000000")
+	build, instVer, changed := h.ObserveEditorHub("ide", newerUA)
+	if !changed || instVer != "2.10.0" || build.Version != "2.44.0" || build.BuildCL != "1060000000" {
+		t.Fatalf("ObserveEditorHub newer = (%+v, %q, %v)", build, instVer, changed)
+	}
+	if got := h.HostBuild("ide"); got != (CloudCodeHostBuildProfile{Subclient: "hub", Version: "2.44.0", BuildCL: "1060000000"}) {
+		t.Fatalf("newer wire hub did not win: %+v", got)
+	}
+
+	// 非法/跨宿主伪造的本地构建应被 sanitizeLocalHostBuild 忽略。
+	h.SetInstalledCloudCodeHosts([]model.HostDetailedStatus{
+		{
+			Type: model.HostTypeCLI, IsInstalled: true, Version: "1.6.7",
+			CloudCodeBuild: model.HostCloudCodeBuild{Subclient: "hub", Version: "2.43.0", BuildCL: "1055525670"},
+		},
+	})
+	if got := h.HostBuild("cli"); got != (CloudCodeHostBuildProfile{Subclient: "cli", Version: "1.6.7"}) {
+		t.Fatalf("CLI unexpectedly accepted mismatched hub build: %+v", got)
+	}
+}

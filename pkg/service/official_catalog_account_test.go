@@ -575,7 +575,7 @@ func TestEditorCatalogRefreshesOnBuildChange(t *testing.T) {
 		}
 		old := s.catalogResolver().Source()
 		missing := old
-		missing.EditorBuild = network.CloudCodeHostBuildProfile{}
+		missing.HostBuild = network.CloudCodeHostBuildProfile{}
 		if _, err := s.catalogProbe.Fetch(t.Context(), catalog.FetchOptions{Source: missing, AccessToken: "fixture", HTTPClient: &http.Client{Transport: serviceRoundTripFunc(func(*http.Request) (*http.Response, error) {
 			t.Fatal("编辑器缺少构建信息时借用了其他宿主")
 			return nil, nil
@@ -618,5 +618,99 @@ func TestEditorCatalogRefreshesOnBuildChange(t *testing.T) {
 		if err := s.EnsureOfficialCatalog(); err != nil || calls != 1 {
 			t.Fatal("相同构建未复用缓存", calls, err)
 		}
+	}
+}
+
+func TestCLICatalogRefreshesWhenBuildCLAppearsAndEditorHubPersistsAcrossRestart(t *testing.T) {
+	paths := store.NewAppDataPaths(t.TempDir())
+	cfg, err := store.NewConfigStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts, err := store.NewAccountStore(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := model.AccountInfo{ID: "selected", Profile: model.AccountProfile{Email: "cli@example.invalid"}, Tokens: model.OAuthTokens{AccessToken: "fixture"}}
+	if err := accounts.SaveAccount(a); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. CLI 原本缺 CL 时缓存了残缺目录，一旦获得本地二进制 CL，必须自动失效旧缓存并用带 cl= 的 UA 重拉。
+	clients := network.NewRegistry()
+	defer clients.CloseAll()
+	s := &StudioService{configStore: cfg, accountStore: accounts, clientRegistry: clients, paths: paths}
+	s.catalogProbe = catalog.NewProbe(clients, s.officialUserAgentProvider)
+	s.catalogProbe.SetSourceProvider(s.catalogResolver().Source)
+	s.hostEnv().Observe([]model.HostDetailedStatus{
+		{Type: model.HostTypeCLI, IsInstalled: true, Version: "1.6.7"},
+	})
+	if err := s.SetOfficialCatalogAccount(a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetOfficialCatalogHost("cli"); err != nil {
+		t.Fatal(err)
+	}
+	staleSource := s.catalogResolver().Source()
+	const subset = `{"models":{"claude":{"displayName":"Claude"}},"agentModelSorts":[{"groups":[{"modelIds":["claude"]}]}]}`
+	catalogmgr.SaveCache(paths, subset, staleSource)
+	s.upstream().LoadCache()
+	if !s.catalogProbe.HasData() {
+		t.Fatal("未载入旧 CLI 磁盘缓存")
+	}
+
+	s.hostEnv().Observe([]model.HostDetailedStatus{
+		{
+			Type: model.HostTypeCLI, IsInstalled: true, Version: "1.6.7",
+			CloudCodeBuild: model.HostCloudCodeBuild{Subclient: "cli", Version: "1.6.7", BuildCL: "1055525670"},
+		},
+	})
+	if s.catalogProbe.HasData() {
+		t.Fatal("CLI 补齐 BuildCL 后仍沿用旧残缺内存缓存")
+	}
+	wantCLIUA := network.CloudCodeUserAgentWithBuild("1.6.7", "cli", "1055525670")
+	calls := 0
+	clients.GetAPIClient(&a).Transport = serviceRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.UserAgent() != wantCLIUA {
+			t.Fatalf("CLI 拉取目录 UA = %q, want %q", r.UserAgent(), wantCLIUA)
+		}
+		if r.URL.Path == network.CloudCodeLoadCodeAssistPath {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"cloudaicompanionProject":"cli-proj"}`))}, nil
+		}
+		calls++
+		const full = `{"models":{"claude":{"displayName":"Claude"},"gemini-neon":{"displayName":"Gemini Neon"}},"agentModelSorts":[{"groups":[{"modelIds":["gemini-neon","claude"]}]}]}`
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(full))}, nil
+	})
+	if err := s.EnsureOfficialCatalog(); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || len(s.GetOfficialCatalog().RoleModelIDs["agent"]) != 2 {
+		t.Fatalf("CLI 未在补齐 CL 后刷新完整目录: calls=%d", calls)
+	}
+
+	// 2. 编辑器 Hub 构建持久化跨重启恢复：安装壳版本匹配时恢复，升级壳版本后自动丢弃。
+	reg := store.NewOfficialIdentityRegistry(paths.ModelIdentityCacheFile())
+	if !reg.RecordEditorHubBuild("ide", "2.10.0", "hub", "2.43.0", "1055525670") {
+		t.Fatal("RecordEditorHubBuild failed")
+	}
+	restarted := &StudioService{configStore: cfg, accountStore: accounts, clientRegistry: network.NewRegistry(), identities: reg, paths: paths}
+	defer restarted.clientRegistry.CloseAll()
+	restarted.hostEnv().Observe([]model.HostDetailedStatus{
+		{Type: model.HostTypeIDE, IsInstalled: true, Version: "2.10.0"},
+	})
+	restarted.hostEnv().LoadCachedVersions(store.NewOfficialIdentityRegistry(paths.ModelIdentityCacheFile()))
+	wantIDEUA := network.CloudCodeUserAgentWithBuild("2.43.0", "hub", "1055525670")
+	if got := restarted.clientRegistry.Hosts().CloudCodeUserAgentForHost("ide", "2.10.0"); got != wantIDEUA {
+		t.Fatalf("restarted IDE UA = %q, want %q", got, wantIDEUA)
+	}
+
+	upgraded := &StudioService{configStore: cfg, accountStore: accounts, clientRegistry: network.NewRegistry(), identities: reg, paths: paths}
+	defer upgraded.clientRegistry.CloseAll()
+	upgraded.hostEnv().Observe([]model.HostDetailedStatus{
+		{Type: model.HostTypeIDE, IsInstalled: true, Version: "2.11.0"},
+	})
+	upgraded.hostEnv().LoadCachedVersions(store.NewOfficialIdentityRegistry(paths.ModelIdentityCacheFile()))
+	if got := upgraded.clientRegistry.Hosts().CloudCodeUserAgentForHost("ide", "2.11.0"); got != network.CloudCodeUserAgent("2.11.0", "") {
+		t.Fatalf("upgraded IDE reused stale hub build: %q", got)
 	}
 }
