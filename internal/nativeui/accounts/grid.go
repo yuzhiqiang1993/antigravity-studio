@@ -23,7 +23,7 @@ func (v *page) results() {
 	animation := ui.Animation{Duration: 260 * time.Millisecond, Ease: powerOut}
 	x, y, scale, opacity := ui.NewAnimated(0, animation), ui.NewAnimated(0, animation), ui.NewAnimated(1, animation), ui.NewAnimated(1, animation)
 	ui.Watch(func() mode { return mode{v.tab.Get(), v.prefs.Get().compact, v.group.Get()} }, func(next, old mode) {
-		if old.tier == "" {
+		if old.tier == "" || !ui.Untrack(kit.MotionEnabled) {
 			return
 		}
 		if next.tab != old.tab {
@@ -122,7 +122,7 @@ func (v *page) gridCard(item *ui.Store[*entry]) {
 	}
 	ui.Column().Style(
 		s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0),
-		s.When(func() bool { return norm(v.query.Get()) == "" }, cardMove),
+		s.When(func() bool { return kit.MotionEnabled() && norm(v.query.Get()) == "" }, cardMove),
 	).Children(func() {
 		ui.DynamicOn(func() cardView {
 			return cardView{entry: item.Get(), pref: v.prefs.Get()}
@@ -143,7 +143,8 @@ func (v *page) card(e *entry, pref preferences) {
 	})
 	frame := ui.Column().Group().Label(v.Mask(e.Profile.Email)).Style(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.FontSize(13), s.Padding(14, 16), s.Gap(8), s.Radius(16),
 		s.When(pref.compact, s.Padding(10, 12), s.Gap(6), s.Radius(12), s.MinHeight(112)), cardFrame(e, serving),
-		s.When(func() bool { return v.isBatchSelected(e.ID) }, s.BorderColor(s.Palette.Accent.Alpha(.72))))
+		s.When(func() bool { return v.isBatchSelected(e.ID) }, s.BorderColor(s.Palette.Accent.Alpha(.82)),
+			s.Background(s.Palette.Accent.Alpha(.075)), s.Hover(s.BorderColor(s.Palette.Accent))))
 	v.cardMenu(ui.ContextMenuBase(frame, ui.NewSignal(false)), e)
 	decorate(frame, serving, e, pref.compact)
 	frame.Children(func() {

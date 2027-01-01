@@ -7,6 +7,9 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/yuzhiqiang1993/antigravity-studio/internal/nativeui/kit"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -30,6 +33,9 @@ func removalRef(e *entry) removalTarget {
 
 func (v *page) removalImpact(targets map[string]removalTarget) (removalImpact, bool) {
 	d := v.data.Peek()
+	if d == nil || len(targets) == 0 {
+		return removalImpact{}, false
+	}
 	remaining := &snapshot{relay: d.relay}
 	hosts := map[string]bool{}
 	var result removalImpact
@@ -65,24 +71,35 @@ func (v *page) removalImpact(targets map[string]removalTarget) (removalImpact, b
 	return result, found == len(targets)
 }
 
-func (v *page) removalSummary(impact removalImpact) string {
-	lines := []string{v.T("accountsRemoveEffects")}
-	if impact.members > 0 {
-		lines = append(lines, v.T("accountsRemovePool", "count", strconv.Itoa(impact.members), "left", strconv.Itoa(impact.left)))
+func (v *page) removalSummary(impact removalImpact) {
+	if impact.running > 0 || impact.disablesPool || impact.hosts != "" {
+		ui.Column().Style(kit.DialogBannerStyle(warn), s.Gap(6), s.FontSize(12.5), s.LineHeight(1.5)).Children(func() {
+			if impact.running > 0 {
+				ui.Text(v.T("accountsRemoveRequests", "count", strconv.Itoa(impact.running))).Style(s.FontWeight(s.Semibold))
+			}
+			if impact.disablesPool {
+				ui.Text(v.T("accountsRemoveGuard")).Style(s.FontWeight(s.Semibold))
+			}
+			if impact.hosts != "" {
+				ui.Text(v.T("accountsDeleteActiveHostWarning", "hosts", impact.hosts))
+			}
+		})
 	}
-	if impact.disablesPool {
-		lines = append(lines, v.T("accountsRemoveGuard"))
-	}
-	if impact.bindings > 0 {
-		lines = append(lines, v.T("accountsRemoveBindings", "count", strconv.Itoa(impact.bindings)))
-	}
-	if impact.running > 0 {
-		lines = append(lines, v.T("accountsRemoveRequests", "count", strconv.Itoa(impact.running)))
-	}
-	if impact.hosts != "" {
-		lines = append(lines, v.T("accountsDeleteActiveHostWarning", "hosts", impact.hosts))
-	}
-	return "• " + strings.Join(lines, "\n• ")
+	ui.Column().Style(kit.DialogSoftCardStyle, s.Gap(6)).Children(func() {
+		row := func(icon, text string) {
+			ui.Row().Style(line, s.Align(s.Start)).Children(func() {
+				kit.Icon(icon, 14).Style(s.TextColor(s.Palette.TextMuted), s.MarginTop(2))
+				ui.Text(text).Style(stretch, s.FontSize(12.5), s.LineHeight(1.5))
+			})
+		}
+		if impact.members > 0 {
+			row("list-checks", v.T("accountsRemovePool", "count", strconv.Itoa(impact.members), "left", strconv.Itoa(impact.left)))
+		}
+		if impact.bindings > 0 {
+			row("globe", v.T("accountsRemoveBindings", "count", strconv.Itoa(impact.bindings)))
+		}
+		row("info", v.T("accountsRemoveEffects"))
+	})
 }
 
 func (v *page) remove(e *entry) {
@@ -106,21 +123,18 @@ func (v *page) remove(e *entry) {
 func (v *page) clean() {
 	targets := map[string]removalTarget{}
 	confirmed := map[string]string{}
-	var names []string
 	for _, e := range v.data.Peek().accounts {
 		if !e.IsActive && (e.Status == model.AccountStatusError || e.Status == model.AccountStatusExpired || !e.HasUsableCredential && !e.HasRefreshToken) {
 			targets[e.ID] = removalRef(e)
 			confirmed[e.ID] = e.Profile.Email
-			names = append(names, v.Mask(e.Profile.Email))
 		}
 	}
-	if len(names) == 0 {
+	if len(targets) == 0 {
 		v.Toast(v.T("noticeCleanAccountsNone"))
 		return
 	}
-	detail := v.T("accountsPoolQuotaSampleCount", "count", strconv.Itoa(len(names))) + "\n" + strings.Join(names, "\n")
 	svc := v.Svc
-	v.confirmRemoval(targets, v.T("accountsCleanInvalidMenu"), v.T("accountsDeleteConfirmBtn"), detail, func() {
+	v.confirmRemoval(targets, v.T("accountsCleanInvalidMenu"), v.T("accountsDeleteConfirmBtn"), "", func() {
 		var count int
 		v.Do("clean", func() error { var err error; count, err = service.CleanConfirmedAccounts(svc, confirmed); return err }, func() {
 			v.reload()
@@ -135,7 +149,11 @@ func (v *page) confirmRemoval(targets map[string]removalTarget, title, label, de
 		v.Toast(v.T("accountsRemoveStale"))
 		return
 	}
-	v.ConfirmDanger(title, detail+"\n\n"+v.removalSummary(initial), label, func() {
+	confirm := func(d *sheet) {
+		if !d.current() {
+			return
+		}
+		d.close()
 		current, ok := v.removalImpact(targets)
 		// 请求自然结束不增加风险；新增在途请求或账号身份变化时不沿用旧确认。
 		if current.running <= initial.running {
@@ -146,5 +164,30 @@ func (v *page) confirmRemoval(targets map[string]removalTarget, title, label, de
 			return
 		}
 		run()
+	}
+	v.openDialog(sheetOptions{title: title, icon: "trash-2", iconColor: bad, width: 500, footer: func(d *sheet) {
+		kit.DialogOutlineButton(v.T("commonCancel"), "", d.close).AutoFocus()
+		kit.DialogDangerButton(label, "trash-2", func() { confirm(d) })
+	}}, func(d *sheet) {
+		if detail != "" {
+			ui.Text(v.Mask(detail)).Style(s.FontSize(13), s.FontWeight(s.Medium), s.LineHeight(1.5))
+		} else {
+			names := make([]string, 0, len(targets))
+			for _, target := range targets {
+				names = append(names, v.Mask(target.Email))
+			}
+			slices.Sort(names)
+			ui.Text(v.T("accountsPoolQuotaSampleCount", "count", strconv.Itoa(len(names)))).Style(s.FontWeight(s.Semibold))
+			accountNames(names)
+		}
+		v.removalSummary(initial)
+	})
+}
+
+func accountNames(names []string) {
+	ui.ScrollView().Scrollbars(false).Style(kit.DialogSoftCardStyle, s.MaxHeight(128), s.Gap(6)).Children(func() {
+		for _, name := range names {
+			ui.Text(name).Style(s.SingleLine(true), s.FontSize(12)).TruncateMiddle().TooltipTruncated()
+		}
 	})
 }

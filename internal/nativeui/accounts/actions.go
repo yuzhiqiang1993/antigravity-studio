@@ -39,7 +39,7 @@ func (v *page) setDisabled(e *entry, disabled bool) {
 		v.Do("disabled:"+id, func() error { return svc.SetAccountDisabled(id, disabled) }, v.reload)
 	}
 	if disabled {
-		v.Confirm(v.T("accountsDisabledDisable"), v.Mask(e.Profile.Email)+"\n\n"+v.T("accountsDisabledConfirm"), apply)
+		v.ConfirmDanger(v.T("accountsDisabledDisable"), v.Mask(e.Profile.Email)+"\n\n"+v.T("accountsDisabledConfirm"), v.T("accountsBatchDisableAction"), apply)
 		return
 	}
 	apply()

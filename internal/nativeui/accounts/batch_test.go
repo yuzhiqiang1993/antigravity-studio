@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/store"
@@ -137,5 +138,58 @@ func TestBatchDisableUndoInteraction(t *testing.T) {
 	wait(func() bool { return !db.IsAccountDisabled("0") && !db.IsAccountDisabled("1") && !v.Busy("batch-undo") })
 	if len(tt.OwnedWrites()) > 0 || len(tt.Untracked()) > 0 {
 		t.Fatal(tt.OwnedWrites(), tt.Untracked())
+	}
+}
+
+func TestBatchReviewHiddenSelection(t *testing.T) {
+	tt, v := isolatedView(t, false, "zh-CN")
+	tt.SetReduceMotion(true)
+	rows := v.data.Peek().accounts
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	click(v.T("accountsBatchModeBtn"))
+	for _, e := range rows[:2] {
+		check, ok := tt.AccessByRole(ui.RoleCheckBox, e.Profile.Email)
+		if !ok {
+			t.Fatal("批量模式缺少账号勾选框")
+		}
+		tt.ClickAt(check.Bounds.Center())
+		tt.Frame()
+	}
+	if len(v.selected.Peek()) != 2 || tt.Clipboard() != "" {
+		t.Fatal("批量模式点击邮箱应只改变勾选")
+	}
+	v.query.Set(rows[0].Profile.Email)
+	tt.Frame()
+	click(v.T("accountsBatchSelectedCount", "count", "2"))
+	click(rows[1].Profile.Email)
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if len(v.selected.Peek()) != 1 || !v.selected.Peek()[rows[0].ID] {
+		t.Fatal("未移除筛选隐藏的账号")
+	}
+	click(v.T("accountsBatchPoolRemoveAction"))
+	if !tt.Focused(v.T("commonCancel")) {
+		t.Fatal("移出池应默认聚焦取消")
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if v.dialog.Peek() != nil || len(v.selected.Peek()) != 1 {
+		t.Fatal("取消确认应保留勾选")
+	}
+	click(v.T("accountsBatchPoolRemoveAction"))
+	next := *v.data.Peek()
+	next.accounts = rows[1:]
+	v.data.Set(&next)
+	tt.Frame()
+	click(v.T("accountsBatchPoolRemoveAction"))
+	tt.Advance(250 * time.Millisecond)
+	if !tt.HasText(v.T("accountsRelayConfigStale")) {
+		t.Fatal("账号消失时应拒绝应用旧名单")
 	}
 }

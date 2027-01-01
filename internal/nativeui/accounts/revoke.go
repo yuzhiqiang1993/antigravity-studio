@@ -100,7 +100,7 @@ func (d *sheet) resetRTFooter(e *entry, hasLocal bool, state *ui.Signal[revokeDi
 	kit.DialogOutlineButton(d.T("accountsResetRTOpenGoogleAccess"), "external-link", func() {
 		d.openURL(googleThirdPartyAccessURL, e.ID, target())
 	}).Disabled(func() bool { return d.Busy("browser-open") || revoking() })
-	ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+	ui.Row().Style(s.Align(s.Center), s.Gap(8), s.MaxWidth(s.Fill), s.Wrap(true), s.Justify(s.End)).Children(func() {
 		ui.Dynamic(func() {
 			st := state.Get()
 			if st.result != nil || !hasLocal {
@@ -110,7 +110,7 @@ func (d *sheet) resetRTFooter(e *entry, hasLocal bool, state *ui.Signal[revokeDi
 				})
 				return
 			}
-			kit.DialogOutlineButton(d.T("commonCancel"), "", d.close).Disabled(revoking)
+			kit.DialogOutlineButton(d.T("commonCancel"), "", d.close).Disabled(revoking).AutoFocus()
 			label := func() string {
 				if revoking() {
 					return d.T("accountsResetRTSubmitting")

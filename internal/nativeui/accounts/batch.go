@@ -67,7 +67,7 @@ func (v *page) batchButton(expanded func() bool) {
 		s.When(v.batch, s.TextColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(.12)), s.BorderColor(s.Palette.Accent.Alpha(.38))),
 	).Label(label).Tooltip(label).Disabled(func() bool {
 		d := v.data.Get()
-		return v.Private || d == nil || len(d.accounts) == 0
+		return v.Private || !v.batch.Get() && (d == nil || len(d.accounts) == 0)
 	}).OnClick(func() {
 		if v.batch.Peek() {
 			v.exitBatchMode()
@@ -81,52 +81,85 @@ func (v *page) batchButton(expanded func() bool) {
 	})
 }
 
-func (v *page) batchCardCheck(e *entry) {
-	ui.Show(v.batch, func() {
-		checked := func() bool { return v.selected.Get()[e.ID] }
-		ui.ButtonBase().Role(ui.RoleCheckBox).Checked(checked).Label(v.Mask(e.Profile.Email)).
-			Style(s.Size(20), s.Radius(6), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.Text.Alpha(.06)))).
-			OnClick(func() { v.toggleBatchSelect(e.ID) }).Children(func() { kit.CheckMark(checked) })
+func (v *page) batchCardCheck(e *entry, label string, text s.Attr) {
+	checked := func() bool { return v.selected.Get()[e.ID] }
+	ui.ButtonBase().Group().Role(ui.RoleCheckBox).Checked(checked).Label(label).Tooltip(label).
+		Style(stretch, s.Height(26), s.Gap(6), s.Radius(6), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer),
+			s.Hover(s.Background(s.Palette.Accent.Alpha(.08))), s.FocusVisible(s.Background(s.Palette.Accent.Alpha(.12)))).
+		OnClick(func() { v.toggleBatchSelect(e.ID) }).Children(func() {
+		kit.CheckMark(checked)
+		accountAddress(label, text)
 	})
+}
+
+// 筛选不清空勾选。展开时固定列表，取消勾选后仍能在原位恢复。
+func (v *page) batchSummary(count func() int) {
+	open := ui.NewSignal(false)
+	label := func() string { return v.T("accountsBatchSelectedCount", "count", strconv.Itoa(count())) }
+	trigger := ui.ButtonBase().Label(label).Expanded(open).Disabled(func() bool { return !open.Get() && count() == 0 }).DimDisabled(false).
+		Style(toolStyle, s.Gap(5), s.TextColor(kit.TitleColor), s.FontWeight(s.Semibold)).OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
+		ui.Text(label).Style(s.SingleLine(true))
+		kit.Icon("chevron-down", 12)
+	})
+	ui.Popover(trigger, open, func(panel ui.Element) {
+		panel.Style(kit.PopupPanelStyle(), s.Width(350), s.MaxWidth(s.Percent(90)), s.MaxHeight(270), s.Overflow(s.Scroll), s.Gap(2)).Scrollbars(false)
+		for _, e := range v.selectedEntries() {
+			ui.Row().Style(line, s.Padding(1, 6)).Children(func() {
+				v.batchCardCheck(e, v.Mask(e.Profile.Email), s.Of(short, s.MinWidth(0), s.Shrink(1)))
+			})
+		}
+	}, ui.Placement{Align: s.Start, Offset: 5, SwallowOutside: true})
 }
 
 func (v *page) batchBar() {
 	ui.Show(v.batch, func() {
 		busy := func() bool { return v.Busy("batch") || v.Busy("account-pool") }
-		count := func() int { return len(v.selected.Get()) }
+		type selection struct{ enabled, disabled int }
+		chosen := ui.NewMemo(func() selection {
+			var n selection
+			selected := v.selected.Get()
+			d := v.data.Get()
+			if d == nil {
+				return n
+			}
+			for _, e := range d.accounts {
+				if selected[e.ID] {
+					if e.Disabled {
+						n.disabled++
+					} else {
+						n.enabled++
+					}
+				}
+			}
+			return n
+		})
+		count := func() int { n := chosen.Get(); return n.enabled + n.disabled }
 		hasSel := func() bool { return count() > 0 && !busy() }
-		ui.Row().Style(noticeStyle, s.Wrap(true), s.Gap(8), s.Padding(8, 12)).Children(func() {
-			ui.Text(func() string {
-				return v.T("accountsBatchSelectedCount", "count", strconv.Itoa(count()))
-			}).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(kit.TitleColor))
-			ui.ButtonBase().Style(linkStyle).Label(v.T("accountsBatchSelectAll")).Disabled(busy).OnClick(v.selectAllVisible).Children(func() {
-				ui.Text(v.T("accountsBatchSelectAll"))
+		ui.Row().Style(noticeStyle, s.Wrap(true), s.Gap(6), s.Padding(7, 10)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(2)).Children(func() {
+				v.batchSummary(count)
+				kit.DialogQuietButton(v.T("accountsBatchSelectAll"), "", v.selectAllVisible).Disabled(func() bool { return busy() || len(v.visible.Get()) == 0 }).Style(s.FontSize(12), s.TextColor(kit.TitleColor))
+				kit.DialogQuietButton(v.T("accountsBatchClearSelection"), "", func() { v.selected.Set(nil) }).Disabled(func() bool { return !hasSel() }).Style(s.FontSize(12))
 			})
-			ui.ButtonBase().Style(linkStyle).Label(v.T("accountsBatchClearSelection")).Disabled(func() bool { return !hasSel() }).OnClick(func() {
-				v.selected.Set(map[string]bool{})
-			}).Children(func() { ui.Text(v.T("accountsBatchClearSelection")) })
-			kit.Spacer()
-			v.batchActionBtn("accountsCompare", "columns-2", func() bool { return hasSel() && count() <= 2 && len(v.data.Get().accounts) > 1 }, func() { v.compare(v.selectedEntries()) })
-			v.batchActionBtn("accountsBatchRefreshAction", "refresh-cw", hasSel, v.batchRefresh)
-			v.batchActionBtn("accountsBatchTagsAction", "tag", hasSel, v.batchTagsDialog)
-			v.batchActionBtn("accountsBatchPoolAddAction", "plus", hasSel, func() { v.batchPoolMembership(true) })
-			v.batchActionBtn("accountsBatchPoolRemoveAction", "minus", hasSel, func() { v.batchPoolMembership(false) })
-			v.batchActionBtn("accountsBatchEnableAction", "check", hasSel, func() { v.batchSetDisabled(false) })
-			v.batchActionBtn("accountsBatchDisableAction", "ban", hasSel, func() { v.batchSetDisabled(true) })
-			ui.ButtonBase().Style(chipStyle, s.Height(26), s.Padding(0, 8), s.FontSize(11.5)).Label(v.T("accountsBatchModeExit")).Disabled(busy).OnClick(v.exitBatchMode).Children(func() {
-				ui.Text(v.T("accountsBatchModeExit"))
+			ui.Row().Style(s.Grow(1), s.MaxWidth(s.Fill), s.Align(s.Center), s.Justify(s.End), s.Wrap(true), s.Gap(6)).Children(func() {
+				v.batchActionBtn("accountsCompare", "columns-2", func() bool { return hasSel() && count() <= 2 && len(v.data.Get().accounts) > 1 }, func() { v.compare(v.selectedEntries()) }).Style(s.When(func() bool { return count() == 2 }, s.BorderColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(.13)), s.FontWeight(s.Semibold)))
+				v.batchActionBtn("accountsBatchRefreshAction", "refresh-cw", func() bool { return chosen.Get().enabled > 0 && !busy() }, v.batchRefresh)
+				v.batchActionBtn("accountsBatchTagsAction", "tag", hasSel, v.batchTagsDialog)
+				ui.Row().Style(s.Gap(4)).Children(func() {
+					v.batchActionBtn("accountsBatchPoolAddAction", "plus", hasSel, func() { v.batchPoolMembership(true) })
+					v.batchActionBtn("accountsBatchPoolRemoveAction", "minus", hasSel, func() { v.batchPoolMembership(false) })
+				})
+				ui.Row().Style(s.Gap(4)).Children(func() {
+					v.batchActionBtn("accountsBatchEnableAction", "check", func() bool { return chosen.Get().disabled > 0 && !busy() }, func() { v.batchSetDisabled(false) })
+					v.batchActionBtn("accountsBatchDisableAction", "ban", func() bool { return chosen.Get().enabled > 0 && !busy() }, func() { v.batchSetDisabled(true) }).Style(s.TextColor(bad), s.Hover(s.Background(bad.Alpha(.09)), s.BorderColor(bad.Alpha(.35))))
+				})
 			})
 		})
 	})
 }
 
-func (v *page) batchActionBtn(key, icon string, enabled func() bool, click func()) {
-	label := v.T(key)
-	ui.ButtonBase().Style(chipStyle, s.Height(26), s.Padding(0, 8), s.FontSize(11.5), s.Gap(4)).
-		Label(label).Disabled(func() bool { return !enabled() }).OnClick(click).Children(func() {
-		kit.Icon(icon, 12)
-		ui.Text(label).Style(s.SingleLine(true))
-	})
+func (v *page) batchActionBtn(key, icon string, enabled func() bool, click func()) ui.Element {
+	return kit.DialogOutlineButton(v.T(key), icon, click).Disabled(func() bool { return !enabled() }).Style(s.Height(28), s.Padding(0, 8), s.Radius(7), s.Gap(4), s.FontSize(12))
 }
 
 func (v *page) selectAllVisible() {
@@ -171,9 +204,11 @@ func (v *page) batchSetDisabled(disabled bool) {
 		return
 	}
 	var targets []store.AccountTarget
+	var names []string
 	for _, e := range items {
 		if e.Disabled != disabled {
 			targets = append(targets, store.TargetForAccount(e.AccountInfo))
+			names = append(names, v.Mask(e.Profile.Email))
 		}
 	}
 	svc, selected := v.Svc, len(items)
@@ -205,10 +240,26 @@ func (v *page) batchSetDisabled(disabled bool) {
 		})
 	}
 	if disabled && len(targets) > 0 {
-		v.Confirm(v.T("accountsBatchDisableAction"), v.T("accountsBatchDisableConfirm", "count", strconv.Itoa(len(targets)))+"\n\n"+v.T("accountsBatchUndoHint"), run)
+		body := v.T("accountsBatchDisableConfirm", "count", strconv.Itoa(len(targets))) + "\n" + v.T("accountsBatchUndoHint")
+		v.confirmBatch(v.T("accountsDisabledDisable"), body, v.T("commonConfirm"), names, run)
 		return
 	}
 	run()
+}
+
+func (v *page) confirmBatch(title, detail, label string, names []string, apply func()) {
+	v.openDialog(sheetOptions{title: title, icon: "triangle-alert", iconColor: bad, width: 500, footer: func(d *sheet) {
+		kit.DialogOutlineButton(v.T("commonCancel"), "", d.close).AutoFocus()
+		kit.DialogDangerButton(label, "", func() {
+			if d.current() {
+				d.close()
+				apply()
+			}
+		})
+	}}, func(d *sheet) {
+		ui.Text(detail).Style(s.FontSize(13), s.LineHeight(1.55))
+		accountNames(names)
+	})
 }
 
 func (v *page) batchPoolMembership(include bool) {
@@ -224,6 +275,8 @@ func (v *page) batchPoolMembership(include bool) {
 		}
 	}
 	var updated, skipped int
+	var removed []string
+	var expected []store.AccountTarget
 	for _, e := range items {
 		idKey, emailKey := norm(e.ID), norm(e.Profile.Email)
 		if include {
@@ -241,6 +294,8 @@ func (v *page) batchPoolMembership(include bool) {
 		} else {
 			if !excluded[idKey] && !excluded[emailKey] {
 				excluded[idKey] = true
+				removed = append(removed, v.Mask(e.Profile.Email))
+				expected = append(expected, store.TargetForAccount(e.AccountInfo))
 				updated++
 			} else {
 				skipped++
@@ -258,9 +313,33 @@ func (v *page) batchPoolMembership(include bool) {
 	slices.Sort(nextList)
 	nextCfg := d.relay
 	nextCfg.ExcludedAccountIDs = nextList
-	v.savePool(d, nextCfg, func() {
-		v.Toast(v.T("accountsBatchResultToast", "success", strconv.Itoa(updated), "failed", strconv.Itoa(skipped)))
-	})
+	apply := func() {
+		// 移除账号本身不一定改变调度配置版本，确认时另行核对原名单。
+		if len(expected) > 0 {
+			live := v.data.Peek()
+			seen := make(map[store.AccountTarget]bool)
+			if live != nil {
+				for _, a := range live.accounts {
+					seen[store.TargetForAccount(a.AccountInfo)] = true
+				}
+			}
+			for _, a := range expected {
+				if !seen[a] {
+					v.Toast(v.T("accountsRelayConfigStale"))
+					return
+				}
+			}
+		}
+		v.savePool(d, nextCfg, func() {
+			v.Toast(v.T("accountsBatchResultToast", "success", strconv.Itoa(updated), "failed", strconv.Itoa(skipped)))
+		})
+	}
+	if !include {
+		label := v.T("accountsBatchPoolRemoveAction")
+		v.confirmBatch(label, v.T("accountsBatchSelectedCount", "count", strconv.Itoa(updated)), label, removed, apply)
+		return
+	}
+	apply()
 }
 
 func (v *page) batchTagsDialog() {

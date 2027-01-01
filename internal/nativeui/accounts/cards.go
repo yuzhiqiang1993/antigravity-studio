@@ -170,7 +170,6 @@ func modelNames(q *model.AccountQuotaSnapshot, family string) ([]string, int) {
 
 func (v *page) identity(e *entry, pref preferences) {
 	ui.Row().Style(line, s.Height(24), s.Gap(6)).Children(func() {
-		v.batchCardCheck(e)
 		if e.IsPinned {
 			kit.Icon("pin", 12).Style(s.TextColor(s.Palette.Accent)).Tooltip(v.T("accountsUnpinAccount"))
 		}
@@ -179,7 +178,9 @@ func (v *page) identity(e *entry, pref preferences) {
 		}
 		email := cmp.Or(e.Profile.Email, e.ID)
 		text := s.Of(s.SingleLine(true), s.MinWidth(0), s.Shrink(1), s.FontWeight(s.Semibold), s.FontSize(14), s.When(pref.compact, s.FontSize(13)))
-		ui.Row().Style(stretch).Children(func() { v.emailButton(email, text) })
+		ui.Row().Style(stretch).Children(func() {
+			ui.Show(v.batch, func() { v.batchCardCheck(e, v.Mask(email), text) }, func() { v.emailButton(email, text) })
+		})
 		if e.Disabled {
 			ui.Text(v.T(disabledKey)).Style(s.FontSize(10.5), s.FontWeight(s.Bold), s.Padding(2, 6), s.Radius(5),
 				s.SingleLine(true), s.MaxWidth(104), kit.StatusTone(warn), s.BorderWidth(1)).Tooltip(v.T("accountsDisabledTooltip"))
@@ -195,6 +196,17 @@ func (v *page) identity(e *entry, pref preferences) {
 		}
 		if pref.tier && e.tierLabel != "" && e.issue != "accountsBadgeExpired" {
 			v.tierBadge(e, pref.compact)
+		}
+	})
+}
+
+// 同前缀的账号常靠 @ 前的尾号区分。先缩短用户名中段，再省略过长的域名。
+func accountAddress(display string, text s.Attr) {
+	user, domain, ok := strings.Cut(display, "@")
+	ui.Row().Style(s.MinWidth(0), s.Shrink(1), s.Gap(0), s.Align(s.Center)).Children(func() {
+		ui.Text(user).Style(text).TruncateMiddle()
+		if ok {
+			ui.Text("@"+domain).Style(text, s.Shrink(.65), s.TextColor(s.Palette.TextMuted), s.FontWeight(s.Medium))
 		}
 	})
 }
@@ -233,7 +245,7 @@ func (v *page) emailButton(email string, text s.Attr) {
 			cancel = c.After(1200*time.Millisecond, func() { copied.Set(false) })
 		})
 	}).Children(func() {
-		ui.Text(display).Style(text)
+		accountAddress(display, text)
 		ui.Show(copied, func() { kit.Icon("check", 12).Style(s.TextColor(good)) }, func() {
 			kit.Icon("copy", 12).Style(s.TextColor(s.Palette.TextMuted), s.Opacity(0), s.GroupHover(s.Opacity(.85)), s.GroupFocusWithin(s.Opacity(.85)), feedback)
 		})
