@@ -36,11 +36,20 @@ func (a *screen) logRow(row listRow, width float32) ui.Element {
 	if pending(l) && l.Timestamp > 0 {
 		elapsed = a.pendingDuration(el, l.Timestamp)
 	}
-	data := ui.NewMemoFunc(func() kit.LogRowData {
-		d := a.logRowData(row, width)
+	// 悬浮提示可能晚于虚拟行卸载。给它保留最后的快照，只在行存活时补全会话标题。
+	build := func(title string) kit.LogRowData {
+		d := a.logRowData(row, width, title)
 		d.Elapsed = elapsed
 		return d
-	}, nil)
+	}
+	data := ui.NewSignalFunc(build(r.entry.Title), nil)
+	if id := r.root(); r.entry.Title == "" && id != "" && !a.Private {
+		ui.Watch(func() string { return a.metadata.Get()[id].title }, func(title, prev string) {
+			if title != prev {
+				data.Set(build(title))
+			}
+		})
+	}
 	kit.BindLogRow(el, a.Page, data, func() kit.LogTableLayout { return t })
 	return el
 }

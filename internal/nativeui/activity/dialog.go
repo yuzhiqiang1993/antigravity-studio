@@ -79,11 +79,17 @@ func (a *screen) detailDialog(log *model.ActivityLog, panel ui.Element) {
 
 // 详情连续滚动，原生版已有的分区按钮直接定位到对应卡片，切换时保留报文格式和展开状态。
 func (a *screen) sections(r *record, d *debugData) {
-	keys := []string{"activityDetailPurposeSection", "activityDetailTimingTitle", "activityDetailRouteSection", "activityDetailTokenSection"}
+	keys := []string{"activityDetailPurposeSection", "activityDetailTimingTitle"}
+	trace := timelineFor(r)
+	if trace != nil {
+		keys = append(keys, "activityTraceTitle")
+	}
+	keys = append(keys, "activityDetailRouteSection", "activityDetailTokenSection")
 	if d != nil {
 		keys = append(keys, "activityDetailDebugSection")
 	}
-	anchors := make([]ui.Element, len(keys))
+	anchors := make(map[string]ui.Element, len(keys))
+	anchor := func(key string, body func()) { anchors[key] = a.section(key, body) }
 	labels := make([]string, len(keys))
 	for i, key := range keys {
 		labels[i] = a.T(key)
@@ -94,7 +100,7 @@ func (a *screen) sections(r *record, d *debugData) {
 		if kit.MotionEnabled() {
 			options.Animation = &ui.Animation{Duration: 180 * time.Millisecond, Ease: powerOut}
 		}
-		anchors[index].ScrollIntoView(options)
+		anchors[keys[index]].ScrollIntoView(options)
 	}
 	bar := kit.Segmented(selection, labels...).FillEqually()
 	bar.Label(a.T("activityDetailTitle")).OnChange(func() { jump(selection.Peek()) })
@@ -105,21 +111,21 @@ func (a *screen) sections(r *record, d *debugData) {
 		if failed(r.ActivityLog) {
 			a.section("activityDetailErrorSection", func() { a.errorSection(r.ActivityLog) })
 		}
-		anchors[0] = a.section(keys[0], func() { a.purposeDetails(r) })
+		anchor("activityDetailPurposeSection", func() { a.purposeDetails(r) })
 		if len(r.meta.ToolCalls) > 0 || text(r.ToolCallName) != "" {
 			a.section("activityToolProgressTitle", func() { a.tools(r) })
 		}
-		anchors[1] = a.section(keys[1], func() { a.timing(r) })
-		if trace := timelineFor(r); trace != nil {
-			a.section("activityTraceTitle", func() { a.traceView(r, trace) })
+		anchor("activityDetailTimingTitle", func() { a.timing(r) })
+		if trace != nil {
+			anchor("activityTraceTitle", func() { a.traceView(r, trace) })
 		}
-		anchors[2] = a.section(keys[2], func() { a.route(r) })
-		anchors[3] = a.section(keys[3], func() { a.usage(r) })
+		anchor("activityDetailRouteSection", func() { a.route(r) })
+		anchor("activityDetailTokenSection", func() { a.usage(r) })
 		if cost := r.cost(); cost != "" {
 			a.section("activityCostLabel", func() { a.costDetails(r, cost) })
 		}
 		if d != nil {
-			anchors[4] = a.section(keys[4], func() { a.payloadView(d) })
+			anchor("activityDetailDebugSection", func() { a.payloadView(d) })
 		}
 	})
 }

@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -159,7 +160,9 @@ func (a *screen) latencyReport(report *model.ModelLatencyOverview) {
 	})
 	ui.DynamicOnFunc(selected.Get, func(rows []*stat) { a.latencySummary(report, rows) }, nil)
 	kit.Toolbar(func() {
-		ui.SearchField(filter).Placeholder(a.T("activityModelLatencyFilterSearch")).Style(s.MinWidth(120), s.Grow(1), s.MaxWidth(240), s.Height(30), s.FontSize(12))
+		label := a.T("activityModelLatencyFilterSearch")
+		field := ui.SearchField(filter).Label(label).Placeholder(label).Style(s.MinWidth(120), s.Grow(1), s.MaxWidth(240), s.Height(30), s.FontSize(12))
+		ui.Shortcut(ui.Cmd, ui.KeyF, func() { field.Focus() })
 		a.modelPicker(options, filter)
 		kit.Spacer()
 		sort := kit.Segmented(by, a.T("activityModelLatencySortRequests"), a.T("activityModelLatencySortTtft"), a.T("activityModelLatencySortTps"), a.T("activityModelLatencySortDuration"))
@@ -185,6 +188,11 @@ func (a *screen) latencyReport(report *model.ModelLatencyOverview) {
 		ui.Dynamic(func() {
 			rows := selected.Get()
 			if len(rows) == 0 {
+				if strings.TrimSpace(filter.Get()) != "" {
+					kit.Empty(a.T("activityFilterNoMatches"), "")
+					kit.DialogQuietButton(a.T("commonClearInput"), "x", func() { filter.Set("") }).Style(s.AlignSelf(s.Center))
+					return
+				}
 				kit.Empty(a.T("activityModelLatencyFilterEmpty"), a.T("activityModelLatencyFilterEmptyDesc"))
 				return
 			}
@@ -236,9 +244,10 @@ func (a *screen) modelPicker(options []option, filter *ui.Signal[string]) {
 		kit.Icon("chevron-down", 12).Style(s.When(open, s.Rotate(180)), feedback)
 	})
 	ui.Popover(trigger, open, func(panel ui.Element) {
-		panel.Style(kit.PopoverMotion(), s.Width(296), s.Height(280), s.Padding(8), s.Gap(6), s.Radius(12), s.Background(surfaceVariant(0)))
+		panel.Style(kit.PopupPanelStyle(), s.Width(296), s.Height(280), s.Padding(8), s.Gap(6))
 		find := ui.NewSignal("")
-		ui.SearchField(find).Placeholder(a.T("activityModelLatencyFilterSearch")).Style(s.Width(s.Fill), s.Height(30))
+		label := a.T("activityModelLatencyFilterSearch")
+		ui.SearchField(find).Label(label).Placeholder(label).Style(s.Width(s.Fill), s.Height(30)).Focus()
 		kit.Toolbar(func() {
 			ui.Button(a.T("activityModelLatencyFilterSelectAll")).Style(quiet, s.Height(24)).OnClick(selectAll)
 			kit.Spacer()

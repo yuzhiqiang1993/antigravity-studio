@@ -234,6 +234,38 @@ func TestActivityRefreshKeepsUnchangedRows(t *testing.T) {
 	}
 }
 
+func TestTimelineScrollKeepsHeaderAndReleasesTooltip(t *testing.T) {
+	a, tt := timelineTable()
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	page := activityBenchmarkPage(0)
+	page.Items[32].ModelID = new("demo-focus")
+	a.data.Set(page)
+	tt.Frame()
+	header := a.T("activityColTime")
+	top, ok := tt.Find(header)
+	if !ok {
+		t.Fatal("缺少流水表头")
+	}
+	a.list.ScrollTo(30, s.Start)
+	tt.Frame()
+	if rect, ok := tt.Find(header); !ok || rect.Y != top.Y {
+		t.Fatal("滚动后表头没有固定在列表顶端")
+	}
+	if err := tt.Hover("demo-focus"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if !tt.HasText(a.T("dispatchTableClickDetailHint")) {
+		t.Fatal("未出现悬浮摘要")
+	}
+	a.scrollToTop(false)
+	tt.Frame()
+	if issues := tt.DisposedMemos(); len(issues) > 0 {
+		t.Fatal(issues)
+	}
+}
+
 func timelineTable() (*screen, *ui.Tester) {
 	var a *screen
 	tt := ui.NewTester(func() {

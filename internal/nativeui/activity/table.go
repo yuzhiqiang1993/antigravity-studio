@@ -76,6 +76,7 @@ func (a *screen) results() {
 		a.list = ui.List(rows, func(r listRow) string { return r.key }, func(row listRow, _ ui.ListRow) {
 			a.tableRow(row, motion, float32(width.Peek()))
 		}).
+			Header(func(row listRow) bool { return row.timeline && row.header }).
 			Label(a.T("activityPageTitle")).EstimatedRowHeight(46).KeepOffset(a.following).Style(s.Grow(1), s.MinHeight(0), ui.LiveOpacity(motion.fade))
 		a.list.Hidden(empty).Scrollbars(false).TrackScroll(a.MainScroll)
 		// List.Children 的空白区会按虚拟行的最小宽度测量。空态须独占列表外的整个内容宽度。
@@ -145,7 +146,7 @@ func (a *screen) groupRow(row listRow, closed func() bool) {
 		RenderWorkspace: func() { a.workspace(row.id.root) },
 		RenderTitle:     func() { a.sessionTitle(row.id.root, row.title, true) },
 		RenderActions: func() {
-			kit.IconButton("list-filter", a.T("activityFilterSessionTitle"), func() { a.bySession(row.id.root) }).Style(s.Width(24), s.Height(24), s.Opacity(0), s.GroupHover(s.Opacity(1)), s.GroupFocusWithin(s.Opacity(1)), feedback)
+			kit.IconButtonSized("list-filter", a.T("activityFilterSessionTitle"), 14, func() { a.bySession(row.id.root) }).Style(s.Size(26), s.TextColor(s.Palette.TextMuted), s.GroupHover(s.TextColor(s.Palette.Accent)), s.Focused(s.TextColor(s.Palette.Accent)))
 		},
 	})
 }

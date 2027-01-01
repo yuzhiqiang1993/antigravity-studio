@@ -105,13 +105,11 @@ func (a *screen) readPlans() {
 	})
 }
 
-func (a *screen) logRowData(row listRow, width float32) kit.LogRowData {
+func (a *screen) logRowData(row listRow, width float32, title string) kit.LogRowData {
 	r := row.record
 	entry := r.entry
 	id := r.root()
-	if entry.Title == "" && id != "" {
-		entry.Title = a.metadata.Get()[id].title
-	}
+	entry.Title = title
 	data := entry.Row(a.Page, row.layout, width, a.plans.Get, nil)
 	data.Highlight = a.highlight
 	// 换查询时列表先清空，新挂载的行再读取搜索词。不要让翻页先刷新即将回收的旧行。
