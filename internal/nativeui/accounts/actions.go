@@ -52,7 +52,7 @@ func (v *page) tagMenu(trigger ui.Element) {
 		if d == nil {
 			return
 		}
-		panel.Scrollbars(false).Style(menuPanel, kit.PopoverMotion(), s.Width(220))
+		panel.Scrollbars(false).Style(menuPanel, kit.PopupPanelStyle(), s.Width(272), s.MaxHeight(340))
 		total, untagged := 0, 0
 		counts := map[string]int{}
 		for _, e := range d.accounts {
@@ -122,7 +122,7 @@ func (v *page) editTags(e *entry) {
 		})
 		ui.Column().Style(kit.DialogCardStyle).Children(func() {
 			ui.Text(v.T("accountsCustomNoteLabel")).Style(s.FontSize(12.5), s.FontWeight(s.Semibold))
-			ui.TextArea(note).Placeholder(v.T("accountsNoteInputPlaceholder")).Lines(3, 6).OnSubmit(save).Scrollbars(false)
+			ui.TextArea(note).Placeholder(v.T("accountsNoteInputPlaceholder")).Lines(3, 6).OnSubmit(save).Label(v.T("accountsCustomNoteLabel")).Scrollbars(false)
 			kit.Muted(v.T("accountsNoteShortcutHint"))
 		})
 	})
@@ -192,6 +192,7 @@ func (v *page) manageTags() {
 	}, func(d *sheet) {
 		svc := v.Svc
 		before, text := ui.NewSignal(""), ui.NewSignal("")
+		var input ui.Element
 		reset := func() { before.Set(""); text.Set("") }
 		submit := func() {
 			old, name := before.Peek(), strings.TrimSpace(text.Peek())
@@ -221,14 +222,16 @@ func (v *page) manageTags() {
 			})
 		}
 		ui.Row().Style(kit.DialogSoftCardStyle, s.Align(s.Center)).Children(func() {
-			ui.TextInput(text).Placeholder(v.T("accountsTagPlaceholder")).OnSubmit(submit).Style(stretch)
+			ui.TextInput(text).Placeholder(v.T("accountsTagPlaceholder")).OnSubmit(submit).Label(v.T("accountsTagPlaceholder")).Ref(&input).Style(stretch).AutoFocus()
 			ui.Show(func() bool { return before.Get() != "" }, func() { kit.DialogOutlineButton(v.T("commonCancel"), "", reset) })
 			kit.DialogLabelButton(func() string {
 				if before.Get() == "" {
 					return v.T("accountsTagAdd")
 				}
 				return v.T("accountsTagRename")
-			}, "", true, submit).Disabled(func() bool { return v.Busy("tag") || strings.TrimSpace(text.Get()) == "" })
+			}, "", true, submit).Disabled(func() bool {
+				return v.Busy("tag") || strings.TrimSpace(text.Get()) == "" || strings.TrimSpace(text.Get()) == before.Get()
+			})
 		})
 		ui.Column().Style(kit.DialogCardStyle, s.Gap(6)).Children(func() {
 			ui.Dynamic(func() {
@@ -241,10 +244,10 @@ func (v *page) manageTags() {
 					count := strconv.Itoa(snap.tagCounts[tag])
 					ui.Row().Style(line, s.Padding(6, 8), s.Radius(8), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.4) })).Children(func() {
 						kit.Icon("tag", 13).Style(s.TextColor(s.Palette.Accent))
-						ui.Text(tag).Style(stretch, short, s.FontWeight(s.Medium))
+						ui.Text(tag).Style(stretch, short, s.FontWeight(s.Medium)).TruncateMiddle().TooltipTruncated()
 						ui.Text(count).Style(s.Padding(2, 7), s.Radius(99), s.FontSize(11), s.Background(s.Palette.Accent.Alpha(.12)), s.TextColor(kit.TitleColor))
-						kit.DialogOutlineButton(v.T("accountsTagRename"), "", func() { before.Set(tag); text.Set(tag) }).Style(s.Height(26), s.Padding(0, 8), s.FontSize(11))
-						kit.DialogOutlineButton(v.T("commonDelete"), "", func() {
+						kit.DialogQuietButton(v.T("accountsTagRename"), "", func() { before.Set(tag); text.Set(tag); input.Focus() }).Disabled(func() bool { return v.Busy("tag") }).Style(s.Height(28), s.FontSize(12))
+						kit.IconButtonSized("trash-2", v.T("accountsTagDelete"), 14, func() {
 							v.ConfirmDanger(v.T("accountsTagDelete"), v.T("accountsTagDeleteConfirm", "tag", tag, "count", count), v.T("commonDelete"), func() {
 								v.Do("tag", func() error { return svc.DeleteCustomTag(tag) }, func() {
 									if before.Peek() == tag {
@@ -254,7 +257,7 @@ func (v *page) manageTags() {
 									v.Toast(v.T("accountsTagDeleteSuccess"))
 								})
 							})
-						}).Style(s.Height(26), s.Padding(0, 8), s.FontSize(11), s.TextColor(bad), s.BorderColor(bad.Alpha(.35)))
+						}).Disabled(func() bool { return v.Busy("tag") }).Style(s.Size(28), s.TextColor(bad), s.Hover(s.TextColor(bad), s.Background(bad.Alpha(.09))))
 					})
 				}
 			})

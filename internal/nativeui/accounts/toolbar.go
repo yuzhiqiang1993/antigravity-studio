@@ -227,16 +227,22 @@ func (v *page) search(size ui.Reader[ui.Size]) {
 						return v.T("accountsTagUntagged")
 					}
 					return v.tag.Get()
-				}).Style(s.SingleLine(true))
+				}).Style(s.SingleLine(true), s.MinWidth(0)).TruncateMiddle().TooltipTruncated()
 				kit.Icon("x", 12)
 			})
 		})
 		var input ui.Element
 		label := v.T("accountsSearchPlaceholder")
-		ui.TextInput(v.query).Search().Password(v.Private).Placeholder(label).Label(label).Ref(&input).Style(stretch, s.Height(32), s.FontSize(12), s.Padding(0), s.BorderWidth(0), s.Background(s.Transparent), s.Focused(s.BorderWidth(0), s.Background(s.Transparent)))
+		ui.TextInput(v.query).Search().Password(v.Private).Placeholder(label).Label(label).Ref(&input).Style(stretch, s.Height(32), s.FontSize(12), s.Padding(0), s.BorderWidth(0), s.Background(s.Transparent), s.Focused(s.BorderWidth(0), s.Background(s.Transparent))).OnKey(func(k ui.KeyEvent) bool {
+			if k.Key == ui.KeyEscape && k.Mods == 0 && v.query.Peek() != "" {
+				v.query.Set("")
+				return true
+			}
+			return false
+		})
 		ui.Shortcut(ui.Cmd, ui.KeyF, func() { input.Focus() })
 		ui.Show(func() bool { return v.query.Get() != "" }, func() {
-			ui.ButtonBase().Style(toolStyle, s.Width(16), s.MinWidth(16), s.Height(16), s.Padding(2)).Label(v.T("commonClearInput")).OnClick(func() { v.query.Set(""); input.Focus() }).Children(func() { kit.Icon("x", 12) })
+			kit.IconButtonSized("x", v.T("commonClearInput"), 13, func() { v.query.Set(""); input.Focus() }).Style(s.Size(24), s.NoShrink(true))
 		})
 		divider(20)
 		tagButton := ui.ButtonBase().Style(toolStyle, s.Height(32), s.Radius(4)).Label(v.T("accountsTagFilter")).Disabled(func() bool { return v.data.Get() == nil }).Children(func() {
@@ -403,7 +409,7 @@ func (v *page) tools(size ui.Reader[ui.Size], thresholds [4]float32) {
 		})
 	}
 	ui.Row().Style(chipStyle, s.Height(36), s.Radius(8), s.Padding(0, 4), s.Gap(2), s.MaxWidth(s.Fill), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.4) })).Children(func() {
-		button("accountsAddAccountButton", thresholds[1], func() { actionIcon(kit.Icon("user-plus", 18).Style(s.TextColor(s.Palette.Accent))) }).
+		button("accountsAddAccountButton", thresholds[1], func() { actionIcon(kit.Icon("user-plus", 16)) }).Style(kit.PrimaryFillStyle(), s.Height(30), s.FontWeight(s.Semibold)).
 			Tooltip(v.T("accountsAddAccountTooltip")).OnClick(func() { v.authorize(nil, false) })
 		refreshing := func() bool { return v.Busy("refresh") }
 		button("accountsRefreshQuotaButton", thresholds[1], func() {

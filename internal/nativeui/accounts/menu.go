@@ -203,7 +203,7 @@ func (v *page) cardMenuHeader(m *ui.MenuParts, e *entry) {
 			})
 			ui.Column().Style(stretch, s.Gap(2)).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(5), s.Align(s.Center)).Children(func() {
-					ui.Text(target.name).Style(s.Shrink(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(12.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text))
+					ui.Text(target.name).Style(s.Shrink(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(12.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text)).TruncateMiddle().TooltipTruncated()
 					if issueText != "" {
 						ui.Text(issueText).Style(s.Padding(1, 6), s.Radius(999), s.FontSize(10), s.FontWeight(s.Semibold),
 							s.TextColor(issueColor), s.Background(issueColor.Alpha(.15)), s.SingleLine(true), s.NoShrink(true))
@@ -214,7 +214,7 @@ func (v *page) cardMenuHeader(m *ui.MenuParts, e *entry) {
 				})
 				ui.Row().Style(s.Width(s.Fill), s.Gap(5), s.Align(s.Center)).Children(func() {
 					if subtitle != "" && subtitle != target.name {
-						ui.Text(subtitle).Style(s.Shrink(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+						ui.Text(subtitle).Style(s.Shrink(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(11), s.TextColor(s.Palette.TextMuted)).TruncateMiddle().TooltipTruncated()
 					}
 					if issueText != "" && running {
 						ui.Text("· "+v.T("browserRunningBadge")).Style(s.FontSize(10.5), s.FontWeight(s.Medium), s.TextColor(cardMenuGood), s.SingleLine(true), s.NoShrink(true))
@@ -357,13 +357,13 @@ func (v *page) cardMenuDelete(m *ui.MenuParts, e *entry) {
 	label := v.T("accountsDeleteThisTooltip")
 	m.Item().Group().Label(label).Style(cardMenuDeleteBtn).Disabled(func() bool { return v.Busy("switch") }).OnClick(func() { v.remove(e) }).Children(func() {
 		ui.Box().Style(cardMenuIconSlot, s.TextColor(bad)).Children(func() { kit.Icon("trash-2", 14) })
-		ui.Text(label).Style(stretch, s.SingleLine(true))
+		ui.Text(label).Style(stretch, s.SingleLine(true)).TruncateMiddle().TooltipTruncated()
 	})
 }
 
 func menuOption(m *ui.MenuParts, label string, selected bool, choose func()) ui.Element {
 	return m.Item().Label(label).Checked(selected).Style(menuItem, s.TextColor(s.Palette.Text), s.When(selected, s.Background(s.Palette.Accent.Alpha(.1)), s.TextColor(s.Palette.Accent), s.FontWeight(s.Semibold))).OnClick(choose).Children(func() {
 		kit.Icon("check", 13).Style(s.When(!selected, s.Opacity(0)))
-		ui.Text(label).Style(stretch, s.SingleLine(true))
+		ui.Text(label).Style(stretch, s.SingleLine(true)).TruncateMiddle().TooltipTruncated()
 	})
 }

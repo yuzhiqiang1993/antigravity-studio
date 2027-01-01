@@ -435,7 +435,7 @@ func (v *page) tagChips(e *entry, compact bool) {
 		for _, tag := range e.Tags[:min(limit, len(e.Tags))] {
 			ui.ButtonBase().Style(chipStyle, s.Height(21), s.MaxWidth(112), s.Shrink(1), s.MinWidth(0), s.Padding(0, 6), s.Gap(2), s.FontSize(11)).Label(tag).Tooltip(tag).OnClick(func() { v.editTags(e) }).Children(func() {
 				ui.Text("#").Style(s.TextColor(s.Palette.Accent))
-				ui.Text(oneLine(tag)).Style(s.SingleLine(true))
+				ui.Text(oneLine(tag)).Style(s.SingleLine(true), s.MinWidth(0)).TruncateMiddle()
 			})
 		}
 		if len(e.Tags) > limit {

@@ -182,7 +182,8 @@ func (v *page) links(e *entry) {
 		busy := func() bool { return d.Busy("browser-open") }
 		choice := d.browserPicker(e, "browserQuickLinksEnvLabel", busy, false)
 		query := ui.NewSignal("")
-		ui.SearchField(query).Placeholder(d.T("accountsQuickLinksSearchPlaceholder")).Style(s.Height(36), s.Radius(9), s.FontSize(13))
+		input := ui.SearchField(query).Placeholder(d.T("accountsQuickLinksSearchPlaceholder")).Label(d.T("accountsQuickLinksSearchPlaceholder")).Style(s.Height(36), s.Radius(9), s.FontSize(13))
+		ui.Shortcut(ui.Cmd, ui.KeyF, func() { input.Focus() })
 		ui.ScrollView().Scrollbars(false).Style(s.Height(320), s.PaddingRight(10), s.MinHeight(100)).Children(func() {
 			ui.Dynamic(func() {
 				matches := 0
@@ -204,6 +205,7 @@ func (v *page) links(e *entry) {
 				}
 				if matches == 0 {
 					kit.Muted(d.T("accountsQuickLinksEmpty"))
+					kit.DialogQuietButton(d.T("commonClearInput"), "x", func() { query.Set(""); input.Focus() })
 				}
 			})
 		})
