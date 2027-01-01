@@ -213,7 +213,7 @@ func (v *page) cardActions(e *entry, compact bool, result ui.Reader[operation], 
 				return v.T("accountsAnomalySuspendedRefreshHint")
 			}
 			return v.T("accountsRefreshThisTooltip")
-		}).Disabled(func() bool { return busy() || !e.Disabled && v.Busy("refresh") }).OnClick(func() { v.refreshDialog(e) }).Children(func() {
+		}).Disabled(func() bool { return busy() || !e.Disabled && v.Busy("refresh") }).OnClick(func() { v.refreshSingle(e) }).Children(func() {
 			feedbackIcon(false, busy, func() { actionIcon(kit.Icon("refresh-cw", icon)) })
 		})
 		trigger := button("accountsMoreActionsTooltip").Children(func() { actionIcon(kit.Icon("ellipsis-vertical", icon)) })

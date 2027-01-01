@@ -99,6 +99,7 @@ func TestDesktopPreferencesIsolation(t *testing.T) {
 		func(p *DesktopPreferences) {
 			p.LastWorkspaceImportSource = "../untrusted"
 			p.OverviewListMode = "unrecognized"
+			p.SwitchRestartHosts = []string{"app", "cli", "app", "ide", "bad"}
 		},
 	} {
 		wg.Go(func() {
@@ -109,7 +110,7 @@ func TestDesktopPreferencesIsolation(t *testing.T) {
 	}
 	wg.Wait()
 	p, err := LoadDesktopPreferences(dir)
-	if err != nil || p.LastWorkspaceImportSource != "" || p.OverviewListMode != "cluster" || !p.RefreshBatchCheckAvailability || p.ActivityListMode != "timeline" {
+	if err != nil || p.LastWorkspaceImportSource != "" || p.OverviewListMode != "cluster" || !p.RefreshBatchCheckAvailability || p.ActivityListMode != "timeline" || !slices.Equal(p.SwitchRestartHosts, []string{"app", "ide"}) {
 		t.Fatalf("并发视图更新丢失或无效数据未过滤：%+v %v", p, err)
 	}
 	path := filepath.Join(dir, desktopSnapshotFile)

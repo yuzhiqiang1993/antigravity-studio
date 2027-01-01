@@ -79,7 +79,7 @@ func (v *page) details(e *entry, tab int) {
 			})
 			kit.Spacer()
 			kit.DialogOutlineButton(v.T("commonClose"), "", d.close)
-			kit.DialogPrimaryButton(v.T("accountsAnomalyRefreshAccount"), "refresh-cw", func() { v.refreshDialog(e) }).Disabled(busy)
+			kit.DialogPrimaryButton(v.T("accountsAnomalyRefreshAccount"), "refresh-cw", func() { d.close(); v.refreshSingle(e) }).Disabled(busy)
 		},
 	}, func(d *sheet) {
 		d.profileSummaryCard(e)

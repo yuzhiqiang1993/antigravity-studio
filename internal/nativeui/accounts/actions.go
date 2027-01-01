@@ -316,9 +316,32 @@ func (v *page) switchAccount(e *entry) {
 	})
 }
 
-func (d *sheet) restartOptions(e *entry) {
+var switchRestartHostOrder = []string{model.HostTypeIDE, model.HostTypeApp, model.HostTypeVSCode}
+
+func mergeSwitchRestartHosts(saved []string, running, chosen map[string]bool) []string {
+	var next []string
+	for _, key := range switchRestartHostOrder {
+		on := slices.Contains(saved, key)
+		if running[key] {
+			on = chosen[key]
+		}
+		if on {
+			next = append(next, key)
+		}
+	}
+	return next
+}
+
+func (d *sheet) restartOptions(e *entry) { d.restartOptionsWithScan(e, nil) }
+
+func (d *sheet) restartOptionsWithScan(e *entry, initial *hostScan) {
 	svc := d.Svc
-	scan := ui.NewSignal[*hostScan](nil)
+	scan := ui.NewSignal(initial)
+	checks := map[string]*ui.Signal[bool]{
+		model.HostTypeIDE:    ui.NewSignal(slices.Contains(d.Prefs.SwitchRestartHosts, model.HostTypeIDE)),
+		model.HostTypeApp:    ui.NewSignal(slices.Contains(d.Prefs.SwitchRestartHosts, model.HostTypeApp)),
+		model.HostTypeVSCode: ui.NewSignal(slices.Contains(d.Prefs.SwitchRestartHosts, model.HostTypeVSCode)),
+	}
 	refresh := func() {
 		scan.Set(nil)
 		var next *hostScan
@@ -346,11 +369,10 @@ func (d *sheet) restartOptions(e *entry) {
 			if state.uncertain {
 				ui.Text(d.T("accountsSwitchHostCheckFailed")).Style(s.FontSize(12), s.TextColor(warn))
 			}
-			ide, app, code := ui.NewSignal(false), ui.NewSignal(false), ui.NewSignal(false)
 			var count int
-			for i, key := range []string{model.HostTypeIDE, model.HostTypeApp, model.HostTypeVSCode} {
+			for _, key := range switchRestartHostOrder {
 				if state.running[key] {
-					kit.Checkbox([]*ui.Signal[bool]{ide, app, code}[i], model.HostDisplayName(key)).Disabled(func() bool { return d.Busy("switch") })
+					kit.Checkbox(checks[key], model.HostDisplayName(key)).Disabled(func() bool { return d.Busy("switch") })
 					count++
 				}
 			}
@@ -360,8 +382,14 @@ func (d *sheet) restartOptions(e *entry) {
 			if state.running[model.HostTypeCLI] {
 				kit.Muted(d.T("accountsSwitchCliManualRestart"))
 			}
-			ui.Show(code, func() { ui.Text(d.T("accountsSwitchVsCodeRestartNotice")).Style(s.FontSize(12), s.TextColor(warn)) })
-			restart := func() bool { return ide.Get() || app.Get() || code.Get() }
+			active := func(key string) bool { return state.running[key] && checks[key].Get() }
+			restart := func() bool {
+				return active(model.HostTypeIDE) || active(model.HostTypeApp) || active(model.HostTypeVSCode)
+			}
+			ui.Show(restart, func() { ui.Text(d.T("accountsSwitchAutoRestartNotice")).Style(s.FontSize(12), s.TextColor(warn)) })
+			ui.Show(func() bool { return active(model.HostTypeVSCode) }, func() {
+				ui.Text(d.T("accountsSwitchVsCodeRestartNotice")).Style(s.FontSize(12), s.TextColor(warn))
+			})
 			ui.Row().Style(line, s.Justify(s.End), s.PaddingTop(8)).Children(func() {
 				kit.DialogOutlineButton(d.T("commonCancel"), "", d.close)
 				kit.DialogLabelButton(func() string {
@@ -373,17 +401,31 @@ func (d *sheet) restartOptions(e *entry) {
 					}
 					return d.T("accountsSwitchConfirm")
 				}, "repeat", true, func() {
-					req := model.AccountSwitchRequest{TargetAccountID: e.ID, ApplyToIDE: true, ApplyToAppCli: true, RestartIDE: ide.Peek(), RestartApp: app.Peek(), RestartVSCode: code.Peek()}
-					if req.RestartApp || req.RestartIDE || req.RestartVSCode {
-						d.Confirm(d.T("accountsSwitchConfirmRestart"), d.T("accountsSwitchAutoRestartNotice"), func() { d.runSwitch(req) })
-					} else {
-						d.runSwitch(req)
+					chosen := map[string]bool{
+						model.HostTypeIDE:    checks[model.HostTypeIDE].Peek(),
+						model.HostTypeApp:    checks[model.HostTypeApp].Peek(),
+						model.HostTypeVSCode: checks[model.HostTypeVSCode].Peek(),
 					}
+					if next := mergeSwitchRestartHosts(d.Prefs.SwitchRestartHosts, state.running, chosen); !slices.Equal(d.Prefs.SwitchRestartHosts, next) {
+						d.Prefs.SwitchRestartHosts = next
+						d.SavePreferences()
+					}
+					req := model.AccountSwitchRequest{
+						TargetAccountID: e.ID,
+						ApplyToIDE:      true,
+						ApplyToAppCli:   true,
+						RestartIDE:      state.running[model.HostTypeIDE] && chosen[model.HostTypeIDE],
+						RestartApp:      state.running[model.HostTypeApp] && chosen[model.HostTypeApp],
+						RestartVSCode:   state.running[model.HostTypeVSCode] && chosen[model.HostTypeVSCode],
+					}
+					d.runSwitch(req)
 				}).Disabled(func() bool { return d.Busy("switch") })
 			})
 		})
 	})
-	refresh()
+	if initial == nil {
+		refresh()
+	}
 }
 
 func (d *sheet) runSwitch(req model.AccountSwitchRequest) {

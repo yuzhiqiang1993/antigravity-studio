@@ -171,7 +171,7 @@ func TestNativeDialogs(t *testing.T) {
 		{func() { v.authorize(nil, true) }, "accountsAddPasteClipboard"},
 		{func() { v.authorize(e, false) }, "accountsAddOpenBrowser"},
 		{func() { v.export(false) }, "accountsExportSaveAction"},
-		{func() { v.refreshDialog(nil) }, "accountsRefreshConfirmSubmit"},
+		{func() { v.refreshAllDialog() }, "accountsRefreshConfirmSubmit"},
 		{v.refreshSettings, "commonSave"},
 		{func() { v.editTags(e) }, "commonSave"},
 		{func() { v.proxy(e) }, "commonSave"},
@@ -235,7 +235,7 @@ func TestPoolAndActionLayout(t *testing.T) {
 			}
 			tt.Key(0, ui.KeyEscape)
 			tt.Advance(time.Second)
-			if err := tt.Click(v.T("accountsRefreshThisTooltip")); err != nil {
+			if err := tt.Click(v.T("accountsRefreshQuotaButton")); err != nil {
 				t.Fatal(err)
 			}
 			tt.Advance(time.Second)
@@ -290,7 +290,6 @@ func TestImportPastePrivacy(t *testing.T) {
 func TestImportRTMultilineLiveCount(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		tt, v := isolatedView(t, false, "zh-CN")
-		v.Svc = &service.StudioService{}
 		v.authorize(nil, true)
 		tt.Frame()
 		if !tt.HasText(v.T("accountsAddTabTokenImport")) || !tt.HasText(v.T("accountsImportPasteTitle")) {
@@ -309,8 +308,8 @@ func TestImportRTMultilineLiveCount(t *testing.T) {
 		}
 		synctest.Wait()
 		tt.Frame()
-		if !tt.HasText(v.T("accountsAddRecognized", "count", "2")) || !tt.HasText(v.T("accountsImportTokenOnlyHint")) {
-			t.Fatalf("未进入确认预览列表或缺少纯 RT 提示: %v", tt.Texts())
+		if tt.HasText(v.T("accountsAddRecognized", "count", "2")) {
+			t.Fatalf("非隐私模式粘贴纯 RT 应直接导入，不应多停留在预览确认页: %v", tt.Texts())
 		}
 		if u := tt.Untracked(); len(u) != 0 {
 			t.Fatalf("未绑定的响应式读取 %v", u)
@@ -532,5 +531,88 @@ func TestReducedMotionKeepsHoveredAccountInPlace(t *testing.T) {
 	}
 	if len(tt.Untracked())+len(tt.OwnedWrites()) > 0 {
 		t.Fatal(tt.Untracked(), tt.OwnedWrites())
+	}
+}
+
+func TestMergeSwitchRestartHosts(t *testing.T) {
+	// 首次运行 App 并勾选 App -> 记住 app。
+	got := mergeSwitchRestartHosts(nil, map[string]bool{model.HostTypeApp: true}, map[string]bool{model.HostTypeApp: true})
+	if strings.Join(got, ",") != "app" {
+		t.Fatalf("首次记忆错误: got=%v", got)
+	}
+	// IDE 这次未运行，仅运行 App 并保持勾选 -> 保留原 ide 记忆，不误删。
+	got = mergeSwitchRestartHosts([]string{model.HostTypeIDE, model.HostTypeApp}, map[string]bool{model.HostTypeApp: true}, map[string]bool{model.HostTypeApp: true})
+	if strings.Join(got, ",") != "ide,app" {
+		t.Fatalf("未运行端记忆被误删: got=%v", got)
+	}
+	// App 运行中且用户显式取消勾选 -> 移除 app，仍保留未运行的 ide。
+	got = mergeSwitchRestartHosts([]string{model.HostTypeIDE, model.HostTypeApp}, map[string]bool{model.HostTypeApp: true}, map[string]bool{model.HostTypeApp: false})
+	if strings.Join(got, ",") != "ide" {
+		t.Fatalf("取消勾选未生效: got=%v", got)
+	}
+}
+
+func TestSingleRefreshAndSwitchDirectFlow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tt, v := isolatedView(t, false, "zh-CN")
+		// 1. 点击账号卡片刷新图标应直接原地触发刷新，不弹确认窗。
+		if err := tt.Click(v.T("accountsRefreshThisTooltip")); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if v.dialog.Peek() != nil {
+			t.Fatal("单号刷新不应再弹出确认窗")
+		}
+		synctest.Wait()
+		tt.Frame()
+		// 1b. 检测服务可用性也应直接开始，不再弹二次确认窗。
+		v.check(v.data.Peek().accounts[0])
+		tt.Frame()
+		if v.dialog.Peek() != nil || tt.HasText(v.T("commonConfirm")) {
+			t.Fatal("检测服务可用性不应再弹出确认框")
+		}
+		synctest.Wait()
+		tt.Frame()
+		// 2. 切号弹窗应自动预勾选已记住的运行中宿主，并在弹窗内展示重启提示、无需二层确认框。
+		v.Prefs.SwitchRestartHosts = []string{model.HostTypeApp}
+		e := v.data.Peek().accounts[0]
+		scan := &hostScan{running: map[string]bool{model.HostTypeApp: true}}
+		v.openDialog(sheetOptions{title: v.T("accountsSwitchDialogTitle"), icon: "repeat", width: 500}, func(d *sheet) {
+			d.restartOptionsWithScan(e, scan)
+		})
+		tt.Frame()
+		if !tt.Checked(model.HostDisplayName(model.HostTypeApp)) {
+			t.Fatal("已记住的运行中宿主未自动预勾选")
+		}
+		if !tt.HasText(v.T("accountsSwitchAutoRestartNotice")) || !tt.HasText(v.T("accountsSwitchConfirmRestart")) {
+			t.Fatal("勾选重启应用后应在当前弹窗直接显示保存提示与切换并重启按钮")
+		}
+		tt.Key(0, ui.KeyEscape)
+		tt.Frame()
+	})
+}
+
+func TestShouldPreviewImport(t *testing.T) {
+	tokenOnly := []importItem{{Token: "1//a"}, {Token: "1//b"}}
+	withEmail := []importItem{{Token: "1//a", Email: "a@example.com"}, {Token: "1//b", Email: "b@example.com"}}
+	singleEmail := []importItem{{Token: "1//a", Email: "a@example.com"}}
+
+	if shouldPreviewImport(tokenOnly, false, false) {
+		t.Fatal("非隐私模式粘贴纯 RT 应直接导入")
+	}
+	if shouldPreviewImport(withEmail, false, false) {
+		t.Fatal("非隐私模式粘贴明文内容应直接导入")
+	}
+	if shouldPreviewImport(singleEmail, true, false) {
+		t.Fatal("文件解析单条账号应直接导入")
+	}
+	if shouldPreviewImport(tokenOnly, true, false) {
+		t.Fatal("文件解析多条纯 RT 无法按邮箱区分，应直接导入")
+	}
+	if !shouldPreviewImport(withEmail, true, false) {
+		t.Fatal("文件解析多条含邮箱账号应保留勾选预览页")
+	}
+	if !shouldPreviewImport(tokenOnly, false, true) {
+		t.Fatal("隐私模式不可见内容应保留预览确认页")
 	}
 }

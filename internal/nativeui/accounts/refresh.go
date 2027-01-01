@@ -81,24 +81,9 @@ func (v *page) refreshSettings() {
 	})
 }
 
-func (v *page) refreshDialog(e *entry) {
-	title, hint, key, sub := "accountsRefreshConfirmBatchTitle", "accountsRefreshConfirmBatchCheckHint", "refresh", ""
-	if e != nil {
-		title, hint, key, sub = "accountsRefreshConfirmSingleTitle", "accountsRefreshConfirmSingleCheckHint", "refresh:"+e.ID, v.Mask(e.Profile.Email)
-		if e.issue == "accountsBadgeSuspendedAccount" {
-			hint = "accountsRefreshConfirmSuspendedCheckHint"
-		}
-	}
-	suspended := e != nil && (e.IsSuspended() || e.issue == "accountsBadgeSuspendedAccount")
-	selected := v.Prefs.RefreshBatchCheckAvailability
-	if e != nil {
-		selected = suspended || v.Prefs.RefreshSingleCheckAvailability
-	}
-	probe := ui.NewSignal(selected)
+func (v *page) refreshAllDialog() {
+	probe := ui.NewSignal(v.Prefs.RefreshBatchCheckAvailability)
 	skipped := ui.NewMemo(func() int {
-		if e != nil {
-			return 0
-		}
 		n := 0
 		for _, a := range v.data.Get().accounts {
 			if service.SkipBatchQuotaRefresh(a.AccountInfo, a.quota) {
@@ -107,47 +92,37 @@ func (v *page) refreshDialog(e *entry) {
 		}
 		return n
 	})
-	disabled := func() bool { return e == nil && skipped.Get() == len(v.data.Get().accounts) }
+	disabled := func() bool { return skipped.Get() == len(v.data.Get().accounts) }
 	v.openDialog(sheetOptions{
-		title:    v.T(title),
-		subtitle: sub,
-		icon:     "refresh-cw",
-		width:    480,
+		title: v.T("accountsRefreshConfirmBatchTitle"),
+		icon:  "refresh-cw",
+		width: 480,
 		footer: func(d *sheet) {
 			kit.DialogOutlineButton(v.T("commonCancel"), "", d.close)
 			kit.DialogPrimaryButton(v.T("accountsRefreshConfirmSubmit"), "refresh-cw", func() {
-				if e == nil {
-					check := probe.Peek() && !disabled()
-					if !disabled() && v.Prefs.RefreshBatchCheckAvailability != check {
-						v.Prefs.RefreshBatchCheckAvailability = check
-						v.SavePreferences()
-					}
-					d.refreshAll(check)
-				} else {
-					if !suspended && v.Prefs.RefreshSingleCheckAvailability != probe.Peek() {
-						v.Prefs.RefreshSingleCheckAvailability = probe.Peek()
-						v.SavePreferences()
-					}
-					d.refreshSingle(e.ID, probe.Peek())
+				check := probe.Peek() && !disabled()
+				if !disabled() && v.Prefs.RefreshBatchCheckAvailability != check {
+					v.Prefs.RefreshBatchCheckAvailability = check
+					v.SavePreferences()
 				}
-			}).Disabled(func() bool { return disabled() || v.Busy(key) || e != nil && !e.Disabled && v.Busy("refresh") })
+				d.close()
+				v.refreshAll(check)
+			}).Disabled(func() bool { return disabled() || v.Busy("refresh") })
 		},
 	}, func(d *sheet) {
-		if e == nil {
-			ui.Column().Style(kit.DialogSoftCardStyle).Children(func() {
-				ui.Text(func() string {
-					accounts := v.data.Get().accounts
-					skip := skipped.Get()
-					msg := "accountsRefreshConfirmBatchSubtitle"
-					if skip == 0 {
-						msg = "accountsRefreshConfirmBatchSubtitleNoSkip"
-					} else if skip == len(accounts) {
-						msg = "accountsRefreshConfirmBatchEmptySubtitle"
-					}
-					return v.T(msg, "refreshableCount", strconv.Itoa(len(accounts)-skip), "skippedCount", strconv.Itoa(skip))
-				}).Style(s.FontSize(12.5), s.LineHeight(1.5))
-			})
-		}
+		ui.Column().Style(kit.DialogSoftCardStyle).Children(func() {
+			ui.Text(func() string {
+				accounts := v.data.Get().accounts
+				skip := skipped.Get()
+				msg := "accountsRefreshConfirmBatchSubtitle"
+				if skip == 0 {
+					msg = "accountsRefreshConfirmBatchSubtitleNoSkip"
+				} else if skip == len(accounts) {
+					msg = "accountsRefreshConfirmBatchEmptySubtitle"
+				}
+				return v.T(msg, "refreshableCount", strconv.Itoa(len(accounts)-skip), "skippedCount", strconv.Itoa(skip))
+			}).Style(s.FontSize(12.5), s.LineHeight(1.5))
+		})
 		ui.ButtonBase().Role(ui.RoleCheckBox).Label(v.T("accountsRefreshConfirmCheckOption")).Checked(func() bool { return !disabled() && probe.Get() }).Disabled(disabled).
 			Style(s.Width(s.Fill), s.Direction(s.Vertical), s.Align(s.Stretch), s.Padding(12, 14), s.Gap(6), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.SurfaceHover), s.Disabled(s.Opacity(.55)), s.Checked(s.BorderColor(s.Palette.Accent.Alpha(.42)), s.Background(s.Palette.Accent.Alpha(.07))), feedback).
 			OnClick(func() { probe.Set(!probe.Peek()) }).Children(func() {
@@ -156,16 +131,15 @@ func (v *page) refreshDialog(e *entry) {
 				kit.Icon("shield-check", 14).Style(s.TextColor(s.Palette.Accent))
 				ui.Text(v.T("accountsRefreshConfirmCheckOption")).Style(s.FontWeight(s.Medium))
 			})
-			ui.Text(v.T(hint)).Style(kit.MutedStyle, s.Margin(0, 0, 0, 24), s.LineHeight(1.45))
+			ui.Text(v.T("accountsRefreshConfirmBatchCheckHint")).Style(kit.MutedStyle, s.Margin(0, 0, 0, 24), s.LineHeight(1.45))
 		})
-		ui.Show(func() bool { return v.Busy(key) }, func() { ui.ProgressBar(-1.0).Label(v.T("accountsRefreshingTooltip")) })
 	})
 }
 
-func (d *sheet) refreshAll(check bool) {
-	svc, failed := d.Svc, errors.New(d.T("accountsQuotaFetchFailed"))
+func (v *page) refreshAll(check bool) {
+	svc, failed := v.Svc, errors.New(v.T("accountsQuotaFetchFailed"))
 	var results map[string]model.QuotaRefreshResult
-	d.Do("refresh", func() error {
+	v.Do("refresh", func() error {
 		var err error
 		results, err = svc.RefreshQuotasWithOptions(check)
 		if err != nil && len(results) == 0 {
@@ -187,7 +161,7 @@ func (d *sheet) refreshAll(check bool) {
 				success++
 			default:
 				failedCount++
-				failures = append(failures, d.Mask(r.Email))
+				failures = append(failures, v.Mask(r.Email))
 			}
 		}
 		msg := "noticeQuotasRefreshSummary"
@@ -197,39 +171,48 @@ func (d *sheet) refreshAll(check bool) {
 		if len(results) == 0 {
 			msg = "noticeQuotasRefreshEmpty"
 		}
-		text := d.T(msg, "successCount", strconv.Itoa(success), "failedCount", strconv.Itoa(failedCount), "skippedCount", strconv.Itoa(skipped))
+		text := v.T(msg, "successCount", strconv.Itoa(success), "failedCount", strconv.Itoa(failedCount), "skippedCount", strconv.Itoa(skipped))
 		if len(probes) > 0 {
-			text += "\n" + d.T("accountsRefreshBatchProbeSummary", "availableCount", strconv.Itoa(probes[model.AvailabilityProbeAvailable]), "suspendedCount", strconv.Itoa(probes[model.AvailabilityProbeSuspended]), "restrictedCount", strconv.Itoa(probes[model.AvailabilityProbeRestricted]+probes[model.AvailabilityProbeVerificationRequired]+probes[model.AvailabilityProbeExpired]), "inconclusiveCount", strconv.Itoa(probes[model.AvailabilityProbeInconclusive]))
+			text += "\n" + v.T("accountsRefreshBatchProbeSummary", "availableCount", strconv.Itoa(probes[model.AvailabilityProbeAvailable]), "suspendedCount", strconv.Itoa(probes[model.AvailabilityProbeSuspended]), "restrictedCount", strconv.Itoa(probes[model.AvailabilityProbeRestricted]+probes[model.AvailabilityProbeVerificationRequired]+probes[model.AvailabilityProbeExpired]), "inconclusiveCount", strconv.Itoa(probes[model.AvailabilityProbeInconclusive]))
 		}
-		if len(failures) > 0 && d.current() {
-			d.reload()
-			d.openDialog(sheetOptions{
-				title:     d.T("accountsRefreshConfirmBatchTitle"),
+		v.reload()
+		if len(failures) > 0 && v.dialog.Peek() == nil {
+			v.openDialog(sheetOptions{
+				title:     v.T("accountsRefreshConfirmBatchTitle"),
 				icon:      "triangle-alert",
 				iconColor: warn,
 				width:     480,
-				footer:    func(result *sheet) { kit.DialogOutlineButton(d.T("commonClose"), "", result.close) },
+				footer:    func(result *sheet) { kit.DialogOutlineButton(v.T("commonClose"), "", result.close) },
 			}, func(result *sheet) {
 				ui.Column().Style(kit.DialogSoftCardStyle).Children(func() { ui.Text(text).Style(s.FontSize(12.5), s.LineHeight(1.5)) })
 				ui.Column().Style(kit.DialogBannerStyle(bad)).Children(func() {
-					ui.Text(d.T("accountsQuotaFetchFailed")).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.TextColor(bad))
+					ui.Text(v.T("accountsQuotaFetchFailed")).Style(s.FontSize(12.5), s.FontWeight(s.Semibold), s.TextColor(bad))
 					ui.Text(strings.Join(failures, "\n")).Style(s.Font("monospace"), s.FontSize(11.5), s.LineHeight(1.5))
 				})
 			})
 		} else {
-			d.saved(text)
+			v.Toast(text)
 		}
 	})
 }
 
-func (d *sheet) refreshSingle(id string, check bool) {
+func (v *page) refreshSingle(e *entry) {
+	if e == nil || v.Busy("refresh:"+e.ID) || !e.Disabled && v.Busy("refresh") {
+		return
+	}
+	id := e.ID
+	check := e.IsSuspended() || e.issue == "accountsBadgeSuspendedAccount"
 	var result *model.QuotaRefreshResult
-	svc, failed := d.Svc, errors.New(d.T("accountsQuotaFetchFailed"))
-	d.Do("refresh:"+id, func() error {
+	svc, failed := v.Svc, errors.New(v.T("accountsQuotaFetchFailed"))
+	v.Do("refresh:"+id, func() error {
+		if svc == nil {
+			v.Post(func() { v.report(id, failed.Error(), bad, false) })
+			return failed
+		}
 		var err error
 		result, err = svc.RefreshAccountQuotaWithOptions(id, check)
 		if err != nil || result == nil {
-			d.Post(func() { d.report(id, failed.Error(), bad, false) })
+			v.Post(func() { v.report(id, failed.Error(), bad, false) })
 			return failed
 		}
 		return nil
@@ -255,44 +238,53 @@ func (d *sheet) refreshSingle(id string, check bool) {
 		} else if msg != "noticeQuotaRefreshedSingle" {
 			color = warn
 		}
-		message := d.T(msg, "detail", d.T("commonUnknown"))
-		d.report(id, message, color, false)
-		d.saved(message)
+		message := v.T(msg, "detail", v.T("commonUnknown"))
+		v.reload()
+		v.report(id, message, color, false)
+		v.Toast(message)
 	})
 }
 
 func (v *page) check(e *entry) {
+	if e == nil || v.Busy("refresh:"+e.ID) {
+		return
+	}
 	id, svc := e.ID, v.Svc
 	failure := errors.New(v.T("accountsAvailabilityCheckFailedNotice", "error", v.T("commonUnknownError")))
-	v.Confirm(v.T("accountsCheckAvailabilityMenuLabel"), v.Mask(e.Profile.Email)+"\n"+v.T("accountsRefreshConfirmSingleCheckHint"), func() {
-		var result *model.AccountAvailabilityCheckResult
-		v.Do("refresh:"+id, func() error {
-			var err error
-			result, err = svc.CheckAccountAvailability(id)
-			if err != nil || result == nil {
-				return failure
-			}
-			return nil
-		}, func() {
-			key := "accountsAvailabilityInconclusiveNotice"
-			switch result.Status {
-			case model.AvailabilityProbeAvailable:
-				key = "accountsAvailabilityAvailableNotice"
-			case model.AvailabilityProbeSuspended:
-				key = "accountsAvailabilitySuspendedNotice"
-			case model.AvailabilityProbeVerificationRequired:
-				key = "accountsAvailabilityVerificationNotice"
-			case model.AvailabilityProbeRestricted:
-				key = "accountsAvailabilityRestrictedNotice"
-			case model.AvailabilityProbeExpired:
-				key = "accountsAvailabilityExpiredNotice"
-			}
-			if result.RestoredFromSuspension {
-				key = "accountsAvailabilityRestoredNotice"
-			}
-			v.Toast(v.T(key, "email", v.Mask(e.Profile.Email), "modelId", result.ModelID, "detail", v.T("commonUnknown")))
-			v.reload()
-		})
+	var result *model.AccountAvailabilityCheckResult
+	v.Do("refresh:"+id, func() error {
+		if svc == nil {
+			v.Post(func() { v.report(id, failure.Error(), bad, false) })
+			return failure
+		}
+		var err error
+		result, err = svc.CheckAccountAvailability(id)
+		if err != nil || result == nil {
+			v.Post(func() { v.report(id, failure.Error(), bad, false) })
+			return failure
+		}
+		return nil
+	}, func() {
+		key, color := "accountsAvailabilityInconclusiveNotice", warn
+		switch result.Status {
+		case model.AvailabilityProbeAvailable:
+			key, color = "accountsAvailabilityAvailableNotice", good
+		case model.AvailabilityProbeSuspended:
+			key = "accountsAvailabilitySuspendedNotice"
+		case model.AvailabilityProbeVerificationRequired:
+			key = "accountsAvailabilityVerificationNotice"
+		case model.AvailabilityProbeRestricted:
+			key = "accountsAvailabilityRestrictedNotice"
+		case model.AvailabilityProbeExpired:
+			key = "accountsAvailabilityExpiredNotice"
+		}
+		if result.RestoredFromSuspension {
+			key, color = "accountsAvailabilityRestoredNotice", good
+		}
+		message := v.T(key, "email", v.Mask(e.Profile.Email), "modelId", result.ModelID, "detail", v.T("commonUnknown"))
+		v.reload()
+		v.report(id, message, color, false)
+		v.Toast(message)
 	})
 }
 

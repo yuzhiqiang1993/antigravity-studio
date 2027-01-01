@@ -93,6 +93,9 @@ func mergeWindowPreferences(dst *store.DesktopPreferences, before, after store.D
 	mergePreference(&dst.ThemePreviewAutoplay, before.ThemePreviewAutoplay, after.ThemePreviewAutoplay)
 	mergePreference(&dst.RefreshBatchCheckAvailability, before.RefreshBatchCheckAvailability, after.RefreshBatchCheckAvailability)
 	mergePreference(&dst.RefreshSingleCheckAvailability, before.RefreshSingleCheckAvailability, after.RefreshSingleCheckAvailability)
+	if !slices.Equal(before.SwitchRestartHosts, after.SwitchRestartHosts) {
+		dst.SwitchRestartHosts = slices.Clone(after.SwitchRestartHosts)
+	}
 	if !slices.Equal(before.SidebarOrder, after.SidebarOrder) || before.PasswordBookPinned != after.PasswordBookPinned {
 		dst.SidebarOrder = after.SidebarOrder
 		dst.PasswordBookPinned = after.PasswordBookPinned

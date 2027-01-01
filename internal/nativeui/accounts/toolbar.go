@@ -415,7 +415,7 @@ func (v *page) tools(size ui.Reader[ui.Size], thresholds [4]float32) {
 		button("accountsRefreshQuotaButton", thresholds[1], func() {
 			ui.Show(refreshing, func() { spinningRefresh(16) }, func() { actionIcon(kit.Icon("refresh-cw", 16)) })
 		}).
-			Tooltip(v.T("accountsRefreshAllTooltip")).Disabled(func() bool { d := v.data.Get(); return d == nil || len(d.accounts) == 0 || refreshing() }).OnClick(func() { v.refreshDialog(nil) })
+			Tooltip(v.T("accountsRefreshAllTooltip")).Disabled(func() bool { d := v.data.Get(); return d == nil || len(d.accounts) == 0 || refreshing() }).OnClick(func() { v.refreshAllDialog() })
 		button("accountsAutoRefreshButton", thresholds[2], func() {
 			actionIcon(kit.Icon("timer", 18).Style(s.When(v.autoRefreshActive, s.TextColor(s.Palette.Accent))))
 		}).

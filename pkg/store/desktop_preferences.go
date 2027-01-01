@@ -19,6 +19,7 @@ type DesktopPreferences struct {
 	CardViewConfig                 AccountCardViewConfig `json:"cardViewConfig"`
 	RefreshBatchCheckAvailability  bool                  `json:"refreshBatchCheckAvailability"`
 	RefreshSingleCheckAvailability bool                  `json:"refreshSingleCheckAvailability"`
+	SwitchRestartHosts             []string              `json:"switchRestartHosts,omitempty"`
 	ActivityListMode               string                `json:"activityListMode"`
 	OverviewListMode               string                `json:"overviewListMode"`
 	ThemePreviewAutoplay           bool                  `json:"themePreviewAutoplay,omitempty"`
@@ -117,11 +118,25 @@ func (p *DesktopPreferences) normalize() {
 	pick(&card.NoteMode, "filled", "always", "hidden")
 	pick(&p.ActivityListMode, "cluster", "timeline")
 	pick(&p.OverviewListMode, "cluster", "timeline")
+	p.SwitchRestartHosts = normalizeSwitchRestartHosts(p.SwitchRestartHosts)
 	// 只记住本机绝对路径。这里不访问路径，不能借导入探测文件或连接 UNC 共享。
 	src := p.LastWorkspaceImportSource
 	if !filepath.IsAbs(src) || len(src) > 4096 || strings.HasPrefix(filepath.ToSlash(src), "//") || strings.IndexFunc(src, unicode.IsControl) >= 0 || filepath.Clean(src) != src {
 		p.LastWorkspaceImportSource = ""
 	}
+}
+
+func normalizeSwitchRestartHosts(raw []string) []string {
+	var out []string
+	for _, host := range raw {
+		switch host {
+		case "ide", "app", "vscode":
+			if !slices.Contains(out, host) {
+				out = append(out, host)
+			}
+		}
+	}
+	return out
 }
 
 func readDesktopFile(dir, name string, limit int64) ([]byte, error) {

@@ -108,6 +108,24 @@ func (d *sheet) importPanel() {
 	})
 }
 
+func shouldPreviewImport(items []importItem, fromFiles, private bool) bool {
+	if len(items) == 0 {
+		return false
+	}
+	if private {
+		return true
+	}
+	if !fromFiles || len(items) <= 1 {
+		return false
+	}
+	for _, item := range items {
+		if model.IsValidAccountEmail(item.Email) {
+			return true
+		}
+	}
+	return false
+}
+
 func (d *sheet) runImportParse(
 	raw string,
 	paths []string,
@@ -121,13 +139,14 @@ func (d *sheet) runImportParse(
 		return
 	}
 	paths = slices.Clone(paths)
+	fromFiles := len(paths) > 0
 	var items []importItem
 	var issue string
 	message.Set("")
 	preview.Set(nil)
 	d.Do("parse", func() error {
 		inputs := []string{raw}
-		if len(paths) > 0 {
+		if fromFiles {
 			inputs = nil
 			budget := int64(16 << 20)
 			for _, file := range paths {
@@ -154,8 +173,12 @@ func (d *sheet) runImportParse(
 			message.Set(d.T(issue, "error", d.T("commonError")))
 			return
 		}
-		text.Set("")
-		preview.Set(&items)
+		if shouldPreviewImport(items, fromFiles, d.Private) {
+			text.Set("")
+			preview.Set(&items)
+			return
+		}
+		d.importAccounts(items)
 	})
 }
 
@@ -458,6 +481,9 @@ func (d *sheet) importAccounts(items []importItem) {
 	svc, rejected := d.Svc, errors.New(d.T("accountsAddImportRejected"))
 	var success, failed int
 	d.Do("import", func() error {
+		if svc == nil {
+			return rejected
+		}
 		data, err := json.Marshal(items)
 		if err != nil {
 			return rejected

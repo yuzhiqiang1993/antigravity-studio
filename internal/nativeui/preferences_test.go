@@ -31,6 +31,7 @@ func TestDesktopPreferenceWriters(t *testing.T) {
 		p.PasswordBookPinned = true
 		p.SidebarOrder = []string{"overview", kit.AccountManager}
 		p.RefreshBatchCheckAvailability = true
+		p.SwitchRestartHosts = []string{"app"}
 		p.LastWorkspaceImportSource = dir
 	}); err != nil {
 		t.Fatal(err)
@@ -50,7 +51,7 @@ func TestDesktopPreferenceWriters(t *testing.T) {
 		if got.OverviewListMode == "timeline" {
 			if got.ActivityListMode != "cluster" || got.CardViewConfig.ShowProxy || got.CardViewConfig.Density != "compact" ||
 				!got.PasswordBookPinned || !slices.Equal(got.SidebarOrder, []string{"overview", kit.AccountManager}) ||
-				!got.RefreshBatchCheckAvailability || got.LastWorkspaceImportSource != dir {
+				!got.RefreshBatchCheckAvailability || !slices.Equal(got.SwitchRestartHosts, []string{"app"}) || got.LastWorkspaceImportSource != dir {
 				t.Fatalf("保存覆盖了独立偏好或丢失了待写字段：%+v", got)
 			}
 			break
