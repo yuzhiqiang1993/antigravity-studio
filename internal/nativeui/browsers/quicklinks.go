@@ -64,11 +64,13 @@ func (b *screen) quickLinks(e *environment, id string, initial target, back func
 		sub = b.T("browserQuickLinksFollowAccount", "email", b.accountName(e, id))
 	}
 	kit.DialogHeading(kit.DialogSpec{Title: b.T("accountsQuickLinksTitle"), Subtitle: sub, Icon: "link-2", CloseLabel: b.T("commonClose"), OnClose: back})
+	var input ui.Element
 	ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
-		ui.SearchField(search).Placeholder(b.T("accountsQuickLinksSearchPlaceholder")).Label(b.T("accountsQuickLinksTitle")).Style(fieldStyle, flex, s.MinWidth(180), s.Height(34), s.FontSize(13))
+		ui.SearchField(search).Placeholder(b.T("accountsQuickLinksSearchPlaceholder")).Label(b.T("accountsQuickLinksSearchPlaceholder")).Ref(&input).Style(fieldStyle, flex, s.MinWidth(180), s.Height(34), s.FontSize(13))
+		ui.Shortcut(ui.Cmd, ui.KeyF, func() { input.Focus() })
 		b.quickTarget(e, id, selected)
 	})
-	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(16)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(16)).Children(func() {
 		ui.Dynamic(func() {
 			t := selected.Get()
 			if !e.canPreview(id, t) {
@@ -105,12 +107,12 @@ func (b *screen) quickLinks(e *environment, id string, initial target, back func
 				})
 			}
 			if !found {
-				ui.Text(b.T("accountsQuickLinksEmpty")).Style(kit.MutedStyle, s.PaddingY(40), s.TextAlign(s.Center))
+				b.emptySearch("accountsQuickLinksEmpty", search, input)
 			}
 		})
 	})
 	ui.Row().Style(kit.DialogActions).Children(func() {
-		ui.Text(b.T("accountsQuickLinksFooterHint")).Style(caption, flex, s.SingleLine(true))
+		ui.Text(b.T("accountsQuickLinksFooterHint")).Style(caption, flex, s.MaxLines(2)).TooltipTruncated()
 		action(b.T("browserFormBack"), kit.DialogOutlineStyle, nil).OnClick(back)
 	})
 }
@@ -127,13 +129,20 @@ func (b *screen) quickTarget(e *environment, id string, selected *ui.Signal[targ
 			kit.Icon("chevron-down", 13).Style(s.TextColor(s.Palette.TextMuted), s.When(visible, s.Rotate(180)), s.When(motionAllowed, feedback))
 		})
 		ui.Popover(anchor, visible, func(panel ui.Element) {
-			panel.Style(s.Width(365), s.MaxWidth(s.Percent(88)), s.MaxHeight(310), s.Padding(8), s.Gap(6), s.Radius(12), s.Origin(1, 0), kit.PopoverMotion())
+			panel.Style(kit.PopupPanelStyle(), s.Width(380), s.MaxWidth(s.Percent(88)), s.MaxHeight(310), s.Gap(6), s.Origin(1, 0))
 			query := ui.NewSignal("")
-			ui.SearchField(query).Label(b.T("browserSearchPlaceholder")).Placeholder(b.T("browserSearchPlaceholder")).Style(fieldStyle, s.Width(s.Fill)).Focus()
+			input := ui.SearchField(query).Password(b.Private).Placeholder(b.T("browserSearchPlaceholder")).Label(b.T("browserSearchPlaceholder")).Style(fieldStyle, s.Width(s.Fill)).AutoFocus()
 			ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(240)).Children(func() {
-				ui.Dynamic(func() { b.targetOptions(e, id, query.Get(), selected, func(target) { visible.Set(false) }) })
+				ui.Dynamic(func() {
+					rows := b.targetOptions(e, id, query.Get())
+					if len(rows) == 0 {
+						b.emptySearch("browserEmptySearch", query, input)
+						return
+					}
+					b.targetRows(e, rows, selected, func(target) { visible.Set(false) })
+				})
 			})
-		}, ui.Placement{Align: s.End})
+		}, ui.Placement{Align: s.End, Offset: 5, SwallowOutside: true})
 	})
 }
 

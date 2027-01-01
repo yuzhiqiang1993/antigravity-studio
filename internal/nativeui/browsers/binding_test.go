@@ -70,3 +70,56 @@ func TestBindingDialogSelectsOnlyUniqueBoundAccount(t *testing.T) {
 		})
 	}
 }
+
+func TestBindingSearchKeepsDraft(t *testing.T) {
+	var b *screen
+	e := testEnvironment()
+	tt := ui.NewTester(func() {
+		b = newScreen(kit.NewPage(nil, nil, "zh-CN", false, nil))
+		b.data.Set(e)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { ui.DialogFor(b.picker, b.targetDialog) })
+	}, 510, 550)
+	defer tt.Close()
+	tt.SetReduceMotion(true)
+	b.picker.Set(&pickRequest{accountID: "a"})
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Type("CHROME private-path")
+	tt.Frame()
+	if err := tt.Click(b.targetName(e, systemTarget(e.SystemProfiles[0]))); err != nil {
+		t.Fatal(err)
+	}
+	check := func(disabled bool) {
+		t.Helper()
+		tt.Frame()
+		for _, key := range []string{"browserAccountActionSaveBind", "browserActionOpenBrowser"} {
+			n, ok := tt.AccessByRole(ui.RoleButton, b.T(key))
+			if !ok || n.Disabled != disabled || n.Offscreen {
+				t.Fatalf("绑定操作状态错误 %s", key)
+			}
+		}
+	}
+	check(false)
+	if err := tt.Click(b.T("browserManualProfileToggle")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("-other")
+	check(true)
+	if !tt.Focused(b.T("browserManualProfileToggle")) {
+		t.Fatal("修改目录不应使输入框失焦")
+	}
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Type("no-match")
+	tt.Frame()
+	if !tt.HasText(b.T("browserEmptySearch")) {
+		t.Fatal("找不到匹配项时缺少恢复入口")
+	}
+	check(true)
+	if err := tt.Click(b.T("commonClearInput")); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+	if !tt.Focused(b.T("browserSearchPlaceholder")) || e.binding("a") != managedTarget("p") {
+		t.Fatal("清空搜索应恢复焦点且不写入绑定")
+	}
+}
