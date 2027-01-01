@@ -71,7 +71,7 @@ func TestAccountsEditQuotaThresholds(t *testing.T) {
 			t.Fatal("declining to discard lost the selected threshold")
 		}
 		click(p.T("commonCancel")) // 再从弹层的取消按钮放弃草稿。
-		click(p.T("commonConfirm"))
+		click(p.T("commonDiscardChanges"))
 
 		click(p.T("accountsPoolConfigureBtnLabel"))
 		five, ok := tt.AccessByRole(ui.RolePopUpButton, p.T("accountsRelayThresholdLabel"))
@@ -100,7 +100,7 @@ func TestAccountsEditQuotaThresholds(t *testing.T) {
 			t.Fatal("a stale draft must not overwrite a more recent change")
 		}
 		click(p.T("accountsRelayConfigRefreshDraft"))
-		click(p.T("commonConfirm"))
+		click(p.T("commonDiscardChanges"))
 		field, ok := tt.AccessByRole(ui.RolePopUpButton, p.T("accountsRelayThresholdLabel"))
 		if !ok || field.Value != "8%" {
 			t.Fatal("refresh did not load the latest threshold")

@@ -40,6 +40,10 @@ func sameConfig(a, b model.AccountPoolRelayConfig) bool {
 		a.RateLimitCooldownSeconds == b.RateLimitCooldownSeconds && slices.Equal(a.ExcludedAccountIDs, b.ExcludedAccountIDs)
 }
 
+func (d *draft) stale(latest *snapshot) bool {
+	return d.base.revision != latest.revision || !sameConfig(d.base.config, latest.config)
+}
+
 func (d *draft) dirty() bool {
 	base := d.base.config
 	thresholds := base.QuotaThresholds()
@@ -133,13 +137,10 @@ var strategies = []strategyChoice{
 
 func (v *page) policy(d *draft) {
 	state := ui.NewMemo(func() selectionState { return selection(v.live.Get().members, d.excluded.Get()) })
-	stale := func() bool {
-		latest := v.live.Get()
-		return d.base.revision != latest.revision || !sameConfig(d.base.config, latest.config)
-	}
+	stale := func() bool { return d.stale(v.live.Get()) }
 	edited := ui.NewMemo(d.dirty)
 	busy := func() bool { return v.Busy(saveKey) }
-	ui.Row().Scrollbars(false).Style(content, s.Align(s.Stretch), s.Gap(16), s.When(compact, s.Direction(s.Vertical), s.Overflow(s.Scroll))).Disabled(busy).Children(func() {
+	ui.Row().Scrollbars(false).Style(content, s.Align(s.Stretch), s.Gap(16), s.When(compact, s.Direction(s.Vertical), s.Overflow(s.Scroll), s.Gap(10))).Disabled(busy).Children(func() {
 		ui.ScrollView().Scrollbars(false).Style(outline, s.Width(288), s.NoShrink(true), s.Radius(16), s.MinHeight(0), s.Padding(12), s.Background(func() s.Color {
 			if ui.Current().Theme().Dark {
 				return kit.Colors().Card.Alpha(.68)
@@ -152,9 +153,9 @@ func (v *page) policy(d *draft) {
 			})
 		})
 	})
-	ui.Column().Style(s.Gap(8), s.NoShrink(true), s.Padding(12, 0, 0)).Children(func() {
+	ui.Column().Style(s.Gap(8), s.NoShrink(true), topLine, s.Padding(12, 0, 0), s.When(compact, s.PaddingTop(8))).Children(func() {
 		invalid := func() bool { return stale() || v.saveError.Get() != "" || v.loadFailed.Get() }
-		ui.Show(invalid, func() {
+		ui.Show(func() bool { return stale() || v.saveError.Get() != "" }, func() {
 			ui.Text(func() string {
 				if stale() {
 					return v.T("accountsRelayConfigStale")
@@ -167,17 +168,24 @@ func (v *page) policy(d *draft) {
 				return v.T("relayDialogStrategyChangePreview", "from", model.SelectionStrategyLabel(d.base.config.Strategy, v.Lang), "to", model.SelectionStrategyLabel(d.strategy.Get(), v.Lang))
 			}).Style(s.FontSize(12), s.TextColor(kit.TitleColor), s.LineHeight(1.4))
 		})
-		ui.Row().Style(footer).Children(func() {
+		ui.Row().Style(footer, s.When(compact, s.Gap(3))).Children(func() {
 			v.tools()
 			ui.Text(v.backgroundProgress).Style(flexText, subtle).Tooltip(v.backgroundProgress)
 			ui.Show(func() bool { return edited.Get() || invalid() }, func() {
-				action(v.T("accountsRelayConfigRefreshDraft"), outlined, func() { v.discard(d) }, nil).Disabled(busy)
+				label := v.T("accountsRelayConfigRefreshDraft")
+				ui.Show(compact, func() {
+					kit.IconButton("rotate-ccw", label, func() { v.discard(d) }).Disabled(busy)
+				}, func() {
+					kit.DialogQuietButton(label, "rotate-ccw", func() { v.discard(d) }).Disabled(busy)
+				})
 			})
-			action(v.T("commonCancel"), kit.DialogOutlineStyle, func() { v.leave("dismiss") }, nil).Disabled(busy)
-			ui.ButtonBase().Label(v.T("accountsRelaySaveAction")).Style(kit.DialogPrimaryStyle).Disabled(func() bool { return busy() || stale() || v.loadFailed.Get() }).
-				OnClick(func() { v.save(d) }).Children(func() {
-				ui.Show(busy, func() { spinner(14).Label(v.T("commonSaving")) })
-				ui.Text(v.T("accountsRelaySaveAction"))
+			ui.Row().Style(line, s.MaxWidth(s.Fill), s.Wrap(true), s.Justify(s.End), s.When(compact, s.Gap(4))).Children(func() {
+				kit.DialogQuietButton(v.T("commonCancel"), "", func() { v.leave("dismiss") }).Disabled(busy)
+				ui.ButtonBase().Label(v.T("accountsRelaySaveAction")).Style(kit.DialogPrimaryStyle, s.MaxWidth(s.Fill)).Disabled(func() bool { return busy() || stale() || v.loadFailed.Get() }).
+					OnClick(func() { v.save(d) }).Children(func() {
+					ui.Show(busy, func() { spinner(14).Label(v.T("commonSaving")) })
+					ui.Text(v.T("accountsRelaySaveAction")).Style(s.SingleLine(true), s.MinWidth(0)).TooltipTruncated()
+				})
 			})
 		})
 	})
@@ -236,7 +244,7 @@ func (v *page) controls(d *draft, state *ui.Memo[selectionState]) {
 							return kit.Colors().OnContainer.Alpha(.8)
 						}
 						return s.Palette.TextMuted
-					}), feedback)
+					}), feedback).TooltipTruncated()
 				})
 			})
 		}
@@ -253,25 +261,28 @@ func (v *page) rules(d *draft) {
 		kit.Icon("chevron-down", 12).Style(feedback, s.When(show, s.Rotate(180)))
 	})
 	ui.Popover(anchor, show, func(panel ui.Element) {
-		panel.Label(title).Style(kit.PopoverMotion(), s.Width(420), s.MaxWidth(func() s.Length { return s.Px(ui.Current().Size().Get().Width * .72) }), s.MaxHeight(func() s.Length {
-			size := ui.Current().Size().Get()
-			if size.Width < 640 {
-				return s.Px(min(300, size.Height*.35))
+		panel.Label(title).Style(kit.PopupPanelStyle(), s.Width(420), s.MaxWidth(s.Percent(92)), s.MaxHeight(func() s.Length {
+			return s.Px(min(400, ui.Current().Size().Get().Height*.62))
+		}), s.Gap(8), s.Padding(12, 14))
+		var current strategyChoice
+		for _, opt := range strategies {
+			if opt.id == d.strategy.Peek() {
+				current = opt
+				break
 			}
-			return s.Px(min(360, size.Height*.4))
-		}), s.Padding(16), s.Radius(12), s.Background(func() s.Color { return kit.Colors().High }))
-		ui.ScrollView().Scrollbars(false).Style(s.MaxHeight(328), s.MinHeight(0), s.Gap(8), s.FontSize(12), s.LineHeight(1.625), s.TextColor(secondary)).Children(func() {
-			for _, opt := range strategies {
-				if opt.id == d.strategy.Peek() {
-					ui.Text(v.T(opt.label)).Style(small, s.TextColor(s.Palette.Text))
-					ui.Text(v.T(opt.detail))
-				}
-			}
+		}
+		ui.Row().Style(line, bottomLine, s.NoShrink(true), s.PaddingBottom(6)).Children(func() {
+			ui.Text(title).Style(small, s.Grow(1), s.MinWidth(0))
+			ui.Text(v.T(current.label)).Style(badge, activeBadge)
+			kit.IconButtonSized("x", v.T("commonClose"), 15, func() { show.Set(false) }).Style(s.Size(28), s.NoShrink(true))
+		})
+		ui.ScrollView().Scrollbars(false).Style(s.MinHeight(0), s.Gap(8), s.FontSize(12), s.LineHeight(1.625), s.TextColor(secondary)).Children(func() {
+			ui.Text(v.T(current.detail)).Style(s.TextColor(s.Palette.Text))
 			ui.Text(v.T("accountsRelayThresholdHint")).Style(topLine, s.Margin(4, 0, 0), s.Padding(12, 0, 0))
 			ui.Text(v.T("accountsRelayEnableHint"))
 			kit.Muted(v.T("accountsUnifiedPoolHint"))
 		})
-	}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 8})
+	}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 8, EdgeMargin: 10, SwallowOutside: true})
 }
 
 func (v *page) rank(m member, included, pending bool) {

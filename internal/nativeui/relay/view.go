@@ -240,7 +240,7 @@ func (v *page) accept(next *snapshot) {
 		return
 	}
 	d := v.editor.Peek()
-	if d == nil || (!d.dirty() && (d.base.revision != next.revision || !sameConfig(d.base.config, next.config))) {
+	if d == nil || (!d.dirty() && d.stale(next)) {
 		v.saveError.Set("")
 		v.editor.Set(newDraft(next.settings))
 	}
@@ -252,14 +252,14 @@ func (v *page) accept(next *snapshot) {
 
 func (v *page) leave(route string) {
 	if d := v.editor.Peek(); d != nil && d.dirty() {
-		v.Confirm(v.T("providerDiscardConfirmTitle"), v.T("accountsRelayConfigTitle"), func() { v.Navigate(route) })
+		v.ConfirmDiscard(v.T("accountsRelayConfigTitle"), func() { v.Navigate(route) })
 		return
 	}
 	v.Navigate(route)
 }
 
 func (v *page) discard(d *draft) {
-	v.Confirm(v.T("accountsRelayConfigRefreshDraft"), v.T("providerDiscardConfirmTitle"), func() {
+	v.ConfirmDiscard(v.T("accountsRelayConfigRefreshDraft"), func() {
 		if v.editor.Peek() == d && !v.Busy(saveKey) {
 			v.saveError.Set("")
 			v.editor.Set(newDraft(v.live.Peek().settings))
@@ -270,7 +270,7 @@ func (v *page) discard(d *draft) {
 
 func (v *page) save(d *draft) {
 	live := v.live.Peek()
-	if v.Busy(saveKey) || d != v.editor.Peek() || d.base.revision != live.revision || !sameConfig(d.base.config, live.config) || v.loadFailed.Peek() {
+	if v.Busy(saveKey) || d != v.editor.Peek() || d.stale(live) || v.loadFailed.Peek() {
 		return
 	}
 	cfg := d.effectiveConfig(live.members)

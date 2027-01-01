@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
 
@@ -70,5 +71,46 @@ func TestPreviewUsesEffectiveDraftWithoutSaving(t *testing.T) {
 	tt.Advance(300 * time.Millisecond)
 	if !sameConfig(before, d.value()) || v.live.Peek().config.Strategy != model.StrategyFailoverRelay || !d.dirty() {
 		t.Fatal("preview changed the draft or saved strategy")
+	}
+}
+
+func TestPreviewRequiresCurrentHostAndConfig(t *testing.T) {
+	v, tt := testPage(t, true)
+	tt.SetReduceMotion(true)
+	click(t, tt, v.T("accountsPoolStrategyResetFirst"))
+	click(t, tt, v.T("relayPreviewTitle"))
+	click(t, tt, v.T("providerModelIdLabel"))
+	tt.Type("sample-model")
+	latest := *v.live.Peek()
+	latest.members = latest.members[1:]
+	v.accept(&latest)
+	tt.Frame()
+	blocked := func() bool {
+		button, ok := tt.AccessByRole(ui.RoleButton, v.T("relayPreviewRun"))
+		if !ok {
+			t.Fatal("试算按钮不可访问")
+		}
+		return button.Disabled
+	}
+	if !blocked() || !tt.HasText(v.T("modelsOfficialAccountMissing")) {
+		t.Fatal("宿主被移除，应保留输入并要求重新选择")
+	}
+	if err := tt.Focus(v.T("browserAccountChoose")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeySpace)
+	tt.Key(0, ui.KeyHome)
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	host, ok := tt.AccessByRole(ui.RolePopUpButton, v.T("relayDialogHostAccount"))
+	if blocked() || !ok || host.Value != v.displayEmail(latest.members[0].email) {
+		t.Fatal("键盘重选宿主后仍不能试算")
+	}
+	conflict := latest
+	conflict.config.RateLimitCooldownSeconds++
+	v.accept(&conflict)
+	tt.Frame()
+	if !blocked() || !tt.HasText(v.T("accountsRelayConfigStale")) {
+		t.Fatal("同版本配置冲突时试算与保存应一并阻止")
 	}
 }

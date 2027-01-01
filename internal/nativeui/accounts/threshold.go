@@ -64,7 +64,7 @@ func (v *page) thresholdEditor(base *snapshot, closePanel, refresh func()) func(
 			return
 		}
 		if nextConfig().QuotaThresholds() != current {
-			v.Confirm(v.T("providerDiscardConfirmTitle"), v.T("accountsRelayConfigTitle"), closePanel)
+			v.ConfirmDiscard(v.T("accountsRelayConfigTitle"), closePanel)
 			return
 		}
 		closePanel()
@@ -73,7 +73,7 @@ func (v *page) thresholdEditor(base *snapshot, closePanel, refresh func()) func(
 	ui.Show(stale, func() {
 		ui.Text(v.T("accountsRelayConfigStale")).Role(ui.RoleAlert).Style(s.TextColor(s.Palette.Danger))
 		kit.DialogOutlineButton(v.T("accountsRelayConfigRefreshDraft"), "", func() {
-			v.Confirm(v.T("accountsRelayConfigRefreshDraft"), v.T("providerDiscardConfirmTitle"), refresh)
+			v.ConfirmDiscard(v.T("accountsRelayConfigRefreshDraft"), refresh)
 		})
 	})
 	ui.Row().Style(kit.DialogActions).Children(func() {

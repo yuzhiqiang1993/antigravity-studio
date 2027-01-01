@@ -16,14 +16,23 @@ import (
 func (v *page) poolSummary() {
 	open := ui.NewSignal(false)
 	title := v.T("accountsPoolQuotaOverview")
-	anchor := kit.IconButton("chart-pie", title, func() { open.Set(!open.Peek()) }).Tooltip(v.T("accountsPoolQuotaTooltip"))
+	anchor := kit.IconButton("chart-pie", title, func() { open.Set(!open.Peek()) }).Expanded(open).Tooltip(v.T("accountsPoolQuotaTooltip"))
 	ui.Popover(anchor, open, func(panel ui.Element) {
-		panel.Label(title).Style(s.Width(384), s.MaxWidth(s.Percent(94)),
-			s.MaxHeight(func() s.Length { return s.Px(max(180, ui.Current().Size().Get().Height-84)) }), s.Radius(12), s.Gap(12), s.Padding(14),
-			s.Background(func() s.Color { return kit.Colors().High }),
-			s.Origin(1, 0), kit.PopoverMotion())
+		panel.Label(title).Style(kit.PopupPanelStyle(), s.Width(394), s.MaxWidth(s.Percent(94)),
+			s.MaxHeight(func() s.Length { return s.Px(max(180, ui.Current().Size().Get().Height-100)) }), s.Gap(10), s.Padding(12, 14))
+		ui.Row().Style(line, s.NoShrink(true)).Children(func() {
+			ui.Text(title).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
+			kit.Icon("circle-question-mark", 14).Style(s.TextColor(s.Palette.TextMuted)).Tooltip(v.T("accountsPoolQuotaKnownOnly"))
+			kit.Spacer()
+			ui.Show(func() bool { return v.live.Get().config.Enabled }, func() {
+				ui.Text(v.T("accountsPoolQuotaStatusActive")).Style(badge, activeBadge, s.Radius(12))
+			}, func() {
+				ui.Text(v.T("accountsPoolQuotaStatusPaused")).Style(badge, neutralBadge, s.Radius(12))
+			})
+			kit.IconButtonSized("x", v.T("commonClose"), 15, func() { open.Set(false) }).Style(s.Size(28), s.NoShrink(true))
+		})
 		selected := ui.NewSignal(v.family.Peek())
-		ui.ScrollView().Scrollbars(false).Style(s.Gap(12), s.MinHeight(0), s.MaxHeight(440)).Children(func() {
+		ui.ScrollView().Scrollbars(false).Style(s.Gap(12), s.MinHeight(0), s.MaxHeight(400)).Children(func() {
 			ui.Dynamic(func() {
 				live := v.live.Get()
 				var families []model.ComposerHUDPoolFamily
@@ -34,28 +43,18 @@ func (v *page) poolSummary() {
 				if len(families) > 0 && !slices.ContainsFunc(families, func(f model.ComposerHUDPoolFamily) bool { return f.Family == family }) {
 					family = families[0].Family
 				}
-				ui.Row().Style(line, s.Wrap(true)).Children(func() {
-					ui.Text(title).Style(s.FontSize(13), s.FontWeight(s.Bold))
-					if len(families) > 0 {
-						ui.Row().Style(outline, s.Background(variant), s.Radius(6), s.Padding(2)).Children(func() {
-							for _, f := range families {
-								label, dot := v.T("accountsWakeTargetGemini"), s.LightDark(s.Hex("#4285f4"), s.Hex("#818cf8"))
-								if f.Family == "claude" {
-									label, dot = v.T("accountsWakeTargetClaude"), s.LightDark(s.Hex("#d97757"), s.Hex("#fb923c"))
-								}
-								action(label, s.Of(plain, s.Padding(2, 6), s.Gap(4), s.When(family == f.Family, s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text))),
-									func() { selected.Set(f.Family) }, func() { ui.Box().Style(s.Size(6), s.Radius(3), s.Background(dot)) }).Checked(family == f.Family)
+				if len(families) > 0 {
+					ui.Row().Style(outline, s.Background(variant), s.Radius(6), s.Padding(2)).Children(func() {
+						for _, f := range families {
+							label, dot := v.T("accountsWakeTargetGemini"), s.LightDark(s.Hex("#4285f4"), s.Hex("#818cf8"))
+							if f.Family == "claude" {
+								label, dot = v.T("accountsWakeTargetClaude"), s.LightDark(s.Hex("#d97757"), s.Hex("#fb923c"))
 							}
-						})
-					}
-					kit.Spacer()
-					kit.Icon("circle-question-mark", 13).Style(s.TextColor(s.Palette.TextMuted)).Tooltip(v.T("accountsPoolQuotaKnownOnly"))
-					if live.config.Enabled {
-						ui.Text(v.T("accountsPoolQuotaStatusActive")).Style(badge, activeBadge, s.Radius(12))
-					} else {
-						ui.Text(v.T("accountsPoolQuotaStatusPaused")).Style(badge, neutralBadge, s.Radius(12))
-					}
-				})
+							action(label, s.Of(plain, s.Grow(1), s.Basis(0), s.MinHeight(26), s.Padding(2, 6), s.Gap(4), s.When(family == f.Family, s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text))),
+								func() { selected.Set(f.Family) }, func() { ui.Box().Style(s.Size(6), s.Radius(3), s.Background(dot)) }).Checked(family == f.Family)
+						}
+					})
+				}
 				if !live.config.Enabled {
 					ui.Text(v.T("accountsPoolQuotaPausedBanner")).Style(subtle, outline, neutralBadge, s.Padding(6, 10), s.Radius(8))
 				}
@@ -82,13 +81,12 @@ func (v *page) poolSummary() {
 				v.summaryMembers(family)
 			})
 		})
-		action(v.T("accountsPoolQuotaViewEstimatesLink"), s.Of(plain, s.TextColor(kit.TitleColor), s.Justify(s.SpaceBetween)),
-			func() { open.Set(false); v.leave("usage") }, func() { kit.Icon("chevron-right", 12).Style(s.Order(1)) })
-		ui.Row().Style(footer, topLine, s.Padding(8, 0, 0)).Children(func() {
+		ui.Row().Style(footer, topLine, s.Justify(s.SpaceBetween), s.Gap(4), s.Padding(8, 0, 0)).Children(func() {
+			action(v.T("accountsPoolQuotaViewEstimatesLink"), plain, func() { open.Set(false); v.leave("usage") }, func() { kit.Icon("chevron-right", 12).Style(s.Order(1)) })
 			action(v.T("accountsPoolQuotaConfigureMembersBtn"), s.Of(plain, s.Gap(4), s.TextColor(kit.TitleColor), s.FontWeight(s.Semibold)),
 				func() { open.Set(false); v.tab.Set(poolTab) }, func() { kit.Icon("settings", 12) })
 		})
-	}, ui.Placement{Align: s.End, Offset: 8})
+	}, ui.Placement{Side: ui.SideTop, Align: s.Start, Offset: 6, EdgeMargin: 10, SwallowOutside: true})
 }
 
 func (v *page) summaryMembers(family string) {
@@ -201,7 +199,7 @@ func (v *page) ultraMenu(m member, pill ui.Element) {
 func (v *page) memberMenu(m member) {
 	label := v.T("accountsMoreActionsTooltip")
 	ui.ButtonBase().Label(label+" · "+v.displayEmail(m.email)).Tooltip(label).Style(s.Attach(s.AnchorEnd, s.AnchorEnd), s.Right(0), s.Size(20), s.Radius(5),
-		s.Opacity(0), s.GroupHover(s.Opacity(1)), s.GroupFocusWithin(s.Opacity(1)), s.FocusVisible(s.Opacity(1)),
+		s.Opacity(.58), s.GroupHover(s.Opacity(1)), s.GroupFocusWithin(s.Opacity(1)), s.FocusVisible(s.Opacity(1)),
 		s.Hover(s.Background(s.Palette.Accent.Alpha(.1))), feedback).Children(func() { kit.Icon("ellipsis", 14) }).Menu(func(menu *ui.Menu) {
 		menu.Item(v.T("accountsWakeSingleTitle")).Disabled(!m.canWake).OnClick(func() { v.wake.openQuick(m) })
 		menu.Item(v.T("claudeScreeningTitle")).Disabled(v.screen.locked()).OnClick(func() { v.screen.only(m.id) })

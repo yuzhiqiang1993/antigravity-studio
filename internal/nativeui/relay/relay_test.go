@@ -119,7 +119,7 @@ func TestFilteredDraftAndConflict(t *testing.T) {
 		t.Fatalf("外部版本覆盖了编辑中草稿 %v", tt.Texts())
 	}
 	click(t, tt, v.T("accountsRelayConfigRefreshDraft"))
-	click(t, tt, v.T("commonConfirm"))
+	click(t, tt, v.T("commonDiscardChanges"))
 	if v.editor.Peek().base.revision != 8 || v.editor.Peek().value().CandidateMinPercent != 10 {
 		t.Fatal("放弃草稿后未恢复最新版本")
 	}
