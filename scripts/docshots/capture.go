@@ -425,7 +425,7 @@ func captureAll(env *demoEnv, opts options) ([]shotResult, error) {
 			return nil, err
 		}
 		if c.want("guide/usage_pricing_override.png") {
-			if err := c.clickAny(c.t("usagePricingConfigureBtn"), "Configure or edit pricing rule for this model"); err == nil {
+			if err := c.clickAny(c.t("usagePricingEditTooltip"), c.t("usagePricingConfigureBtn")); err == nil {
 				c.settle(360 * time.Millisecond)
 				if err := c.snap("guide/usage_pricing_override.png"); err != nil {
 					return nil, err

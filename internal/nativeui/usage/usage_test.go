@@ -177,6 +177,44 @@ func TestArchivedPricingResetConfirmation(t *testing.T) {
 	}
 }
 
+func TestPriceEditorKeepsFilterAndShowsValidation(t *testing.T) {
+	v := &snapshot{UsageStats: &model.UsageStats{}, prices: map[string]model.ModelPricingOverride{
+		"archive-a": {Mode: "free"}, "archive-b": {Mode: "custom", Input: new(2.0)},
+	}}
+	tt, d := mountContent(t, false, v, nil)
+	tt.Resize(860, 540)
+	tt.Frame()
+	click(t, tt, d.T("usagePricingOverridesCount", "count", "2"))
+	tt.Type("archive-b")
+	tt.Key(0, ui.KeyEnter)
+	tt.Advance(300 * time.Millisecond)
+	if e := d.edit.Peek(); e == nil || e.drafts[0].key != "archive-b" {
+		t.Fatal("未打开唯一匹配的计价规则")
+	}
+	click(t, tt, d.T("usagePricingFieldInput"))
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("-2")
+	click(t, tt, d.T("usagePricingSaveApply"))
+	warning, ok := tt.Find(d.T("usagePricingValidationNegative"))
+	button, _ := tt.Find(d.T("usagePricingSaveApply"))
+	if !ok || warning.Empty() || warning.Y+warning.H > button.Y || button.Y+button.H > 540 {
+		t.Fatal("错误提示和提交操作必须同时可见", warning, button)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(300 * time.Millisecond)
+	if !tt.HasText(d.T("commonDiscardChanges")) {
+		t.Fatal("意外关闭计价草稿未确认")
+	}
+	click(t, tt, d.T("commonCancel"))
+	if d.edit.Peek() == nil || d.edit.Peek().drafts[0].rates[0].Peek() != "-2" {
+		t.Fatal("取消后未保留输入")
+	}
+	click(t, tt, d.T("commonCancel"))
+	if d.rules.Peek() == nil || !tt.HasText("archive-b") || tt.HasText("archive-a") {
+		t.Fatal("取消编辑丢失规则筛选")
+	}
+}
+
 func TestProjectToSession(t *testing.T) {
 	v := &snapshot{UsageStats: &model.UsageStats{
 		TotalCalls: 2, TotalTokens: 20, TotalConversations: 1,

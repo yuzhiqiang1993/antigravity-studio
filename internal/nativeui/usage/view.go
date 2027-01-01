@@ -177,7 +177,7 @@ func (d *dashboard) content() {
 	})
 	ui.Dialog(d.dates, d.dateDialog)
 	ui.DialogFor(d.rules, d.ruleDialog)
-	ui.DialogFor(d.edit, d.priceDialog)
+	kit.EditDialog(d.Page, d.edit, d.T("usagePricingDialogTitle"), func() bool { return d.Busy("usage.price") }, d.priceDialog)
 	ui.DialogFor(d.samples, d.sampleDialog)
 }
 

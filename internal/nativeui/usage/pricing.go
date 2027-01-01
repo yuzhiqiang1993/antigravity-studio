@@ -75,7 +75,7 @@ func (d *dashboard) openEditor(v *snapshot, b model.UsageModelBucket) {
 	}
 	selected := 0
 	editor := &priceEditor{title: d.modelName(b.DisplayName, b.ID), matched: d.Mask(b.PricingMatchedKey)}
-	hint := searchHint(cmp.Or(b.ID, b.DisplayName))
+	hint := cmp.Or(b.PricingMatchedKey, searchHint(cmp.Or(b.ID, b.DisplayName)))
 	for i, k := range keys {
 		if strings.EqualFold(k, b.PricingOverrideKey) {
 			selected = i
@@ -117,7 +117,10 @@ func (d *dashboard) ruleDialog(v *snapshot, panel ui.Element) {
 	kit.DialogHeading(kit.DialogSpec{Title: title, Subtitle: d.T("usagePricingOverridesDesc"), Icon: "sliders-horizontal", CloseLabel: d.T("commonClose"), OnClose: func() { d.rules.Set(nil) }})
 	keys := slices.Sorted(maps.Keys(v.prices))
 	search := ui.NewSignal("")
-	ui.SearchField(search).Placeholder(d.T("usageModelSearchPlaceholder"))
+	label := d.T("usageModelSearchPlaceholder")
+	field := ui.SearchField(search).Placeholder(label)
+	field.Label(label).Style(s.Height(34), s.Radius(9)).Focus()
+	ui.Shortcut(ui.Cmd, ui.KeyF, func() { field.Focus() })
 	matches := func() []string {
 		term := strings.ToLower(strings.TrimSpace(search.Get()))
 		if term == "" {
@@ -131,24 +134,36 @@ func (d *dashboard) ruleDialog(v *snapshot, panel ui.Element) {
 		}
 		return found
 	}
-	ui.Dynamic(func() {
-		if len(matches()) == 0 {
-			kit.Muted(d.T("usageFilterNoMatch"))
+	filtered := ui.NewMemoFunc(matches, nil)
+	open := func(key string) {
+		// 编辑器覆盖规则列表，取消或按 Esc 时保留搜索和滚动位置。
+		d.edit.Set(&priceEditor{title: d.Mask(key), scope: ui.NewSignal(0), drafts: []*priceDraft{d.draft(v, key, searchHint(key))}})
+	}
+	field.OnSubmit(func() {
+		if keys := filtered.Peek(); len(keys) == 1 {
+			open(keys[0])
 		}
 	})
-	ui.List(matches, func(key string) string { return key }, func(key string, _ ui.ListRow) {
-		name := d.Mask(key)
-		row(func() {
-			ui.Text(name).Style(s.Grow(1), s.SingleLine(true)).Tooltip(name)
-			detail := d.priceDescription(v.prices[key])
-			ui.Text(detail).Style(s.MaxWidth(220), s.SingleLine(true), s.TextColor(s.Palette.TextMuted)).Tooltip(detail)
-			ui.Button(d.T("usagePricingConfigureBtn")).OnClick(func() {
-				d.rules.Set(nil)
-				d.edit.Set(&priceEditor{title: name, scope: ui.NewSignal(0), drafts: []*priceDraft{d.draft(v, key, searchHint(key))}})
-			})
+	ui.Show(func() bool { return len(filtered.Get()) == 0 }, func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			kit.Muted(d.T("usageFilterNoMatch"))
+			kit.DialogQuietButton(d.T("commonClearInput"), "x", func() { search.Set(""); field.Focus() })
 		})
-	}).RowHeight(40).Label(title).Style(s.Grow(1)).Scrollbars(false)
+	})
+	list := ui.List(filtered, func(key string) string { return key }, func(key string, _ ui.ListRow) {
+		name := d.Mask(key)
+		ui.Row().Style(s.Width(s.Fill), s.Height(42), s.Align(s.Center), s.Gap(10), s.PaddingX(8), s.Radius(8), s.Hover(s.Background(s.Palette.SurfaceHover)), s.FocusWithin(s.Background(s.Palette.SurfaceHover))).Children(func() {
+			ui.Text(name).Style(s.Grow(1), s.MinWidth(0), s.FontWeight(s.Medium), s.SingleLine(true)).Tooltip(name)
+			detail := d.priceDescription(v.prices[key])
+			ui.Text(detail).Style(s.MaxWidth(200), s.SingleLine(true), s.TextColor(s.Palette.TextMuted)).Tooltip(detail)
+			kit.DialogQuietButton(d.T("usagePricingConfigureBtn"), "pencil", func() { open(key) }).Style(s.TextColor(kit.TitleColor))
+		})
+	}).RowHeight(42).Label(title).Style(s.Grow(1), s.MinHeight(0))
+	list.Scrollbars(false)
+	ui.Watch(search.Get, func(string, string) { list.ScrollTo(0, s.Start) })
 	ui.Row().Style(kit.DialogActions).Children(func() {
+		ui.Text(func() string { return d.T("usageFilterMatchCount", "count", strconv.Itoa(len(filtered.Get()))) }).Style(muted)
+		kit.Spacer()
 		ui.Button(d.T("commonClose")).Style(kit.DialogOutlineStyle).OnClick(func() { d.rules.Set(nil) })
 	})
 }
@@ -194,16 +209,29 @@ func customRates(rates [5]string) (*model.ModelPricingOverride, string) {
 	return out, ""
 }
 
-func (d *dashboard) priceDialog(e *priceEditor, panel ui.Element) {
+// 搜索只用于定位候选，不属于修改。保留切换计价范围之前输入的值。
+func (f *priceDraft) values() [7]string {
+	v := [7]string{strconv.Itoa(f.mode.Peek()), f.alias.Peek()}
+	for i, r := range f.rates {
+		v[i+2] = r.Peek()
+	}
+	return v
+}
+
+func (d *dashboard) priceDialog(e *priceEditor, panel ui.Element, requestClose func()) func() bool {
+	initial := make([][7]string, len(e.drafts))
+	for i, f := range e.drafts {
+		initial[i] = f.values()
+	}
 	title := d.T("usagePricingDialogTitle")
 	size := ui.Current().Size()
-	kit.StyleDialogPanel(panel, title, 560, .94).Style(kit.DialogInset)
-	kit.DialogHeading(kit.DialogSpec{Title: title, Subtitle: d.T("usagePricingDialogSubtitle"), Icon: "dollar-sign", CloseLabel: d.T("commonClose"), OnClose: func() { d.edit.Set(nil) }})
-	ui.Column().Scrollbars(false).Style(s.Gap(14), s.Overflow(s.Scroll), s.MinHeight(0)).Children(func() {
+	kit.StyleDialogPanel(panel, title, 620, .94).Style(kit.DialogInset, s.Gap(12))
+	kit.DialogHeading(kit.DialogSpec{Title: title, Subtitle: d.T("usagePricingDialogSubtitle"), Icon: "dollar-sign", CloseLabel: d.T("commonClose"), CloseDisabled: func() bool { return d.Busy("usage.price") }, OnClose: requestClose})
+	ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.Gap(12), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Padding(10, 14), s.Gap(4), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Background(s.Palette.Surface)).Children(func() {
 			row(func() {
-				ui.Text(e.title).Style(s.Grow(1), s.SingleLine(true), s.FontSize(14), s.FontWeight(s.Bold)).Tooltip(e.title)
-				ui.Text(func() string { return d.Mask(e.drafts[e.scope.Get()].key) }).Style(mono, muted, s.MaxWidth(230), s.SingleLine(true))
+				ui.Text(e.title).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(14), s.FontWeight(s.Bold)).Tooltip(e.title)
+				ui.Text(func() string { return d.Mask(e.drafts[e.scope.Get()].key) }).Style(mono, muted, s.MaxWidth(230), s.SingleLine(true)).TooltipTruncated()
 			})
 			if key := e.matched; key != "" {
 				ui.Text(d.T("usagePricingCurrentMatch", "key", d.Mask(key))).Style(muted, mono, s.SingleLine(true)).Tooltip(d.Mask(key))
@@ -214,11 +242,14 @@ func (d *dashboard) priceDialog(e *priceEditor, panel ui.Element) {
 		}
 		ui.DynamicOn(e.scope.Get, func(idx int) {
 			f := e.drafts[idx]
-			modes := kit.Segmented(f.mode, d.T("usagePricingModeAlias"), d.T("usagePricingModeCustom"), d.T("usagePricingModeFree")).FillEqually()
+			labels := []string{d.T("usagePricingModeAlias"), d.T("usagePricingModeCustom"), d.T("usagePricingModeFree")}
+			modes := kit.Segmented(f.mode, labels...).FillEqually()
 			modes.Label(title).OnChange(func() { f.problem.Set("") })
-			modes.Choice(0).Style(beforeIcon).Children(func() { kit.Icon("link-2", 13) })
-			modes.Choice(1).Style(beforeIcon).Children(func() { kit.Icon("dollar-sign", 13) })
-			modes.Choice(2).Style(beforeIcon).Children(func() { kit.Icon("sparkles", 13) })
+			for i, label := range labels {
+				modes.Choice(i).Style(beforeIcon, s.PaddingX(6)).Tooltip(label).Children(func() {
+					kit.Icon([]string{"link-2", "dollar-sign", "sparkles"}[i], 13)
+				})
+			}
 			kit.TabContent(f.mode.Get, s.Of(s.Width(s.Fill), s.Gap(14)), func(mode int) {
 				switch mode {
 				case aliasMode:
@@ -229,10 +260,17 @@ func (d *dashboard) priceDialog(e *priceEditor, panel ui.Element) {
 					ui.Text(d.T("usagePricingFreeDesc")).Style(s.Padding(12, 14), s.Radius(12), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.TextColor(s.Palette.TextMuted))
 				}
 			})
-			ui.Text(f.problem).Style(s.TextColor(s.Palette.Danger)).Hidden(func() bool { return f.problem.Get() == "" })
 		})
 	})
 	ui.DynamicOn(e.scope.Get, func(idx int) { d.priceActions(e, e.drafts[idx]) })
+	return func() bool {
+		for i, f := range e.drafts {
+			if f.values() != initial[i] {
+				return true
+			}
+		}
+		return false
+	}
 }
 
 func (d *dashboard) priceScopes(e *priceEditor) {
@@ -262,11 +300,17 @@ func (d *dashboard) priceScopes(e *priceEditor) {
 
 func (d *dashboard) priceActions(e *priceEditor, f *priceDraft) {
 	busy := func() bool { return d.Busy("usage.price") }
+	ui.Show(func() bool { return f.problem.Get() != "" }, func() {
+		ui.Row().Role(ui.RoleAlert).Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(6), s.Align(s.Center), s.TextColor(s.Palette.Danger)).Children(func() {
+			kit.Icon("circle-alert", 15)
+			ui.Text(f.problem).Style(s.Grow(1), s.MinWidth(0), s.FontWeight(s.Medium))
+		})
+	})
 	ui.Row().Style(kit.DialogActions).Children(func() {
 		if f.exists {
-			ui.Button(d.T("usagePricingResetDefault")).Style(beforeIcon).Children(func() { kit.Icon("rotate-ccw", 13) }).Disabled(busy).OnClick(func() {
+			kit.DialogQuietButton(d.T("usagePricingResetDefault"), "rotate-ccw", func() {
 				d.Confirm(d.T("usagePricingResetDefault"), d.Mask(f.key)+"\n"+d.T("usagePricingDialogSubtitle"), func() { d.savePrice(e, f, nil) })
-			})
+			}).Disabled(busy)
 		}
 		kit.Spacer()
 		ui.Button(d.T("commonCancel")).Style(kit.DialogOutlineStyle).Disabled(busy).OnClick(func() { d.edit.Set(nil) })
@@ -293,6 +337,7 @@ func (d *dashboard) savePrice(editor *priceEditor, f *priceDraft, payload *model
 	}, func() {
 		if d.edit.Peek() == editor {
 			d.edit.Set(nil)
+			d.rules.Set(nil)
 		}
 		if payload == nil {
 			d.Toast(d.T("usagePricingResetSuccess"))
@@ -346,7 +391,9 @@ func (d *dashboard) catalog(e *priceEditor, f *priceDraft) {
 	rows := ui.NewSignalFunc([]model.PricingCatalogCandidate(nil), nil)
 	loading, failed := ui.NewSignal(true), ui.NewSignal(false)
 	retry := ui.NewSignal(0)
-	ui.SearchField(f.search).Placeholder(d.T("usagePricingSearchPlaceholder")).Style(mono, s.Height(36), s.Radius(8))
+	label := d.T("usagePricingSearchPlaceholder")
+	field := ui.SearchField(f.search).Placeholder(label).Label(label).Style(mono, s.Height(36), s.Radius(8))
+	ui.Shortcut(ui.Cmd, ui.KeyF, func() { field.Focus() })
 	type lookup struct {
 		term  string
 		retry int
@@ -409,7 +456,7 @@ func (d *dashboard) catalog(e *priceEditor, f *priceDraft) {
 				return d.T("usagePricingUnitHint")
 			}
 			return d.T("usagePricingSelectedRef") + "  " + d.Mask(f.alias.Get())
-		}).Style(s.Grow(1), s.SingleLine(true), s.TextColor(s.Palette.Accent))
+		}).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.TextColor(kit.TitleColor)).TooltipTruncated()
 		ui.Dynamic(func() {
 			if loading.Get() || failed.Get() {
 				return
