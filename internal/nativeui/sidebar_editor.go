@@ -32,21 +32,23 @@ func sidebarEditor(p *kit.Page, pages []route) {
 		undoing = false
 		canUndo.Set(len(history) > 0)
 	}, slices.Equal[[]string])
+	undo := func() {
+		if n := len(history); n > 0 {
+			undoing = true
+			previous := history[n-1]
+			history = history[:n-1]
+			p.SetSidebar(previous)
+		}
+	}
+	ui.Shortcut(ui.Cmd, ui.KeyZ, undo)
 	p.Header("sidebarCustomize", nil, func() {
 		kit.DialogOutlineButton(p.T("navSettings"), "arrow-left", func() { p.Navigate("settings") })
-		kit.DialogOutlineButton(p.T("sidebarUndo"), "undo-2", func() {
-			if n := len(history); n > 0 {
-				undoing = true
-				previous := history[n-1]
-				history = history[:n-1]
-				p.SetSidebar(previous)
-			}
-		}).Disabled(func() bool { return !canUndo.Get() })
+		kit.DialogOutlineButton(p.T("sidebarUndo"), "undo-2", undo).Disabled(func() bool { return !canUndo.Get() })
 		kit.DialogOutlineButton(p.T("sidebarReset"), "rotate-ccw", func() { p.SetSidebar(store.DefaultSidebar()) }).
 			Disabled(func() bool { return slices.Equal(p.Sidebar.Get(), navigation) })
 	})
 	kit.Muted(p.T("sidebarHint"))
-	scroll := ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(4, 0, 24), s.FontSize(13))
+	scroll := ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(4, 0, 24), s.FontSize(13))
 	size := p.BodySize(scroll)
 	scroll.Children(func() {
 		ui.Box().Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(18), s.Columns(s.Tracks(s.Fr(1))),

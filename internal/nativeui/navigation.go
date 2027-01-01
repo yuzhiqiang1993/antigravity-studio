@@ -60,7 +60,7 @@ func (w *window) sidebar() {
 		w.brand(progress)
 		ui.Box().Style(s.Height(18), s.NoShrink(true))
 		sideRule()
-		ui.ScrollView().KeepScrollbars(true).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.MinHeight(s.Fill), s.Width(s.Fill), s.PaddingTop(12)).Children(func() {
 				ui.Column().Style(s.Gap(4), s.Width(s.Fill), s.NoShrink(true)).Children(func() {
 					items := ui.NewMemoFunc(w.sidebarItems, slices.Equal[[]string])
