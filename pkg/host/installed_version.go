@@ -255,10 +255,12 @@ func readASARPackageVersion(asarPath string) string {
 	return strings.TrimSpace(pkg.Version)
 }
 
-func setExtensionInstallation(status *model.HostDetailedStatus, custom string) {
+func setExtensionInstallation(status *model.HostDetailedStatus, custom string) string {
 	// InstallPath 是启动编辑器的路径，不是扩展已安装的证据。
-	status.Version = ReadVsCodeExtensionVersion(custom)
+	version, dir := findVsCodeExtensionInstallation(custom)
+	status.Version = version
 	status.IsInstalled = status.Version != ""
+	return dir
 }
 
 // ReadVsCodeExtensionVersion 探测官方 Antigravity VS Code 扩展插件的版本号。
@@ -266,6 +268,11 @@ func setExtensionInstallation(status *model.HostDetailedStatus, custom string) {
 // 遍历 VS Code Stable / Insiders 扩展目录及显式自定义路径，匹配 google.google-antigravity*
 // 目录并读取其 package.json 的 version 字段；缺失时从目录名中提取版本号。
 func ReadVsCodeExtensionVersion(customPath string) string {
+	version, _ := findVsCodeExtensionInstallation(customPath)
+	return version
+}
+
+func findVsCodeExtensionInstallation(customPath string) (string, string) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		home = os.Getenv("HOME")
@@ -292,7 +299,7 @@ func ReadVsCodeExtensionVersion(customPath string) string {
 	for _, baseDir := range candidateDirs {
 		if baseDir == customPath {
 			if ver := installedExtensionVersion(baseDir); ver != "" {
-				return ver
+				return ver, baseDir
 			}
 		}
 
@@ -300,21 +307,23 @@ func ReadVsCodeExtensionVersion(customPath string) string {
 		if err != nil {
 			continue
 		}
-		bestVersion := ""
+		bestVersion, bestDir := "", ""
 		for _, e := range entries {
 			if !e.IsDir() || !antigravityExtensionDirPattern.MatchString(e.Name()) {
 				continue
 			}
-			ver := installedExtensionVersion(filepath.Join(baseDir, e.Name()))
+			extDir := filepath.Join(baseDir, e.Name())
+			ver := installedExtensionVersion(extDir)
 			if ver != "" && (bestVersion == "" || model.IsNewer(ver, bestVersion)) {
 				bestVersion = ver
+				bestDir = extDir
 			}
 		}
 		if bestVersion != "" {
-			return bestVersion
+			return bestVersion, bestDir
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // 非标准目录必须有完整的扩展 ID；标准目录也不能覆盖清单中矛盾的身份。
@@ -392,18 +401,20 @@ func (m *HostManager) DetectInstalledHostsLocal(ctx context.Context, customPaths
 		if installErr == nil {
 			applyResolvedInstallation(&status, hostType, installation)
 		}
+		var extDir string
 		switch hostType {
 		case model.HostTypeCLI:
 			if status.IsInstalled {
 				status.Version = m.readCliVersionContext(ctx, status.InstallPath)
 			}
 		case model.HostTypeExtension:
-			setExtensionInstallation(&status, custom)
+			extDir = setExtensionInstallation(&status, custom)
 		default:
 			if status.IsInstalled {
 				status.Version = readInstalledAppVersion(status.InstallPath)
 			}
 		}
+		status.CloudCodeBuild = m.resolveHostCloudCodeBuild(hostType, &status, installation, extDir)
 		out = append(out, status)
 	}
 	return out

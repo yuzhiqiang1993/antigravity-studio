@@ -17,9 +17,11 @@ import (
 )
 
 type HostManager struct {
-	lsPorts         languageServerPorts
-	cliVersionMu    sync.Mutex
-	cliVersionCache map[string]cliVersionEntry
+	lsPorts          languageServerPorts
+	cliVersionMu     sync.Mutex
+	cliVersionCache  map[string]cliVersionEntry
+	binaryBuildMu    sync.Mutex
+	binaryBuildCache map[string]binaryBuildCacheEntry
 
 	adminSettingsPath string
 	autoCheckVersions bool
@@ -281,6 +283,7 @@ func (m *HostManager) GetConnectRPCHandler() *ConnectRPCHandler {
 func (m *HostManager) InvalidateDetectCache() {
 	m.detectCacheGeneration.Add(1)
 	m.clearCliVersionCache()
+	m.clearBinaryBuildCache()
 }
 
 func (m *HostManager) DetectAllContext(ctx context.Context, actualPort int) ([]model.HostDetailedStatus, error) {
@@ -316,6 +319,7 @@ func (m *HostManager) detectAllLockedContext(ctx context.Context, actualPort int
 	generation := m.detectCacheGeneration.Load()
 	if fresh {
 		m.clearCliVersionCache()
+		m.clearBinaryBuildCache()
 	} else if m.detectTTL > 0 {
 		if entry, ok := m.detectCache[actualPort]; ok && entry.generation == generation && time.Since(entry.at) < m.detectTTL {
 			return append([]model.HostDetailedStatus(nil), entry.results...), entry.err

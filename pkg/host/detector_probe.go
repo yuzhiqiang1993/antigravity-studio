@@ -147,8 +147,9 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 	if installErr == nil {
 		applyResolvedInstallation(&status, hostType, installation)
 	}
+	var extDir string
 	if pidHostType == model.HostTypeVSCode {
-		setExtensionInstallation(&status, custom)
+		extDir = setExtensionInstallation(&status, custom)
 	}
 	if installErr != nil && (custom != "" || !errors.Is(installErr, os.ErrNotExist)) {
 		return status, installErr
@@ -169,6 +170,7 @@ func (m *HostManager) detectHostWithPIDsContext(ctx context.Context, hostType mo
 			status:         &status,
 		})
 	}
+	status.CloudCodeBuild = m.resolveHostCloudCodeBuild(hostType, &status, installation, extDir)
 
 	if configuredEndpoint != "" {
 		status.ConfiguredEndpoint = &configuredEndpoint

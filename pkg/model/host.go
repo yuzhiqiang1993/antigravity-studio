@@ -95,6 +95,13 @@ type HostProxyToggleResult struct {
 	CanOneClickRestart bool                   `json:"can_one_click_restart"`
 }
 
+// HostCloudCodeBuild 描述从本地已安装官方二进制提取的真实 CloudCode 构建标识。
+type HostCloudCodeBuild struct {
+	Subclient string
+	Version   string
+	BuildCL   string
+}
+
 type HostDetailedStatus struct {
 	Type        HostType `json:"type"`
 	Name        string   `json:"name"`
@@ -105,6 +112,7 @@ type HostDetailedStatus struct {
 	// 为空表示无法判定或宿主未登录，前端不得据此推断其它账号处于登录态。
 	ActiveEmail             *string                  `json:"active_email,omitempty"`
 	ActiveEmailFromFallback bool                     `json:"-"` // 回填的邮箱不能作为宿主再次确认登录的证据。
+	CloudCodeBuild          HostCloudCodeBuild       `json:"-"` // 仅进程内用于构造真实 CloudCode UA，不改变对外 JSON 契约。
 	IntegrationState        ClientIntegrationState   `json:"integration_state"`
 	ConfigurationState      ClientConfigurationState `json:"configuration_state"`
 	RuntimeRouteState       HostRuntimeRouteState    `json:"runtime_route_state,omitempty"`
