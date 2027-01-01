@@ -36,7 +36,7 @@ type dashboard struct {
 	*kit.Page
 	statsCtx                                                   context.Context
 	rows                                                       [pageSize]string
-	ledgerScroll                                               *ui.ScrollState
+	ledgerScroll, quotaScroll                                  *ui.ScrollState
 	values                                                     map[string]float64
 	plotHeights                                                map[string]float64
 	tab, currency, period, metric, focus, group, order, offset *ui.Signal[int]
@@ -69,7 +69,7 @@ func newDashboard(p *kit.Page) *dashboard {
 		}
 	}
 	return &dashboard{
-		Page: p, ledgerScroll: ui.NewScrollState(), values: make(map[string]float64), tab: ui.NewSignal(tab), currency: ui.NewSignal(defaultCurrency(p.Lang)),
+		Page: p, ledgerScroll: ui.NewScrollState(), quotaScroll: ui.NewScrollState(), values: make(map[string]float64), tab: ui.NewSignal(tab), currency: ui.NewSignal(defaultCurrency(p.Lang)),
 		period: ui.NewSignal(0), interval: ui.NewSignal("60"),
 		metric: ui.NewSignal(byCost), focus: ui.NewSignal(-1), fold: ui.NewSignal(true),
 		group: ui.NewSignal(0), order: ui.NewSignal(byCost), offset: ui.NewSignal(0),
@@ -100,6 +100,7 @@ func (d *dashboard) attach() {
 		n.group.Set(d.group.Peek())
 		n.order.Set(d.order.Peek())
 		n.offset.Set(d.offset.Peek())
+		n.ledgerScroll, n.quotaScroll = d.ledgerScroll, d.quotaScroll
 		n.tier.Set(d.tier.Peek())
 		n.family.Set(d.family.Peek())
 		n.window.Set(d.window.Peek())
@@ -139,6 +140,11 @@ func (d *dashboard) content() {
 			}
 		})
 		body := ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(12), s.FontSize(12), motion)
+		if tab == 0 {
+			body.TrackScroll(d.MainScroll)
+		} else {
+			body.TrackScroll(d.quotaScroll)
+		}
 		size := d.BodySize(body)
 		body.Children(func() {
 			ui.Dynamic(func() {
@@ -150,7 +156,13 @@ func (d *dashboard) content() {
 					skeleton(tab)
 				}
 			})
-			ui.DynamicOn(func() bool { w := size.Get().Width; return w == 0 || w >= 940 }, func(wide bool) {
+			ui.DynamicOn(func() bool {
+				w := size.Get().Width
+				if w == 0 {
+					w = ui.Current().Size().Get().Width
+				}
+				return w >= 940
+			}, func(wide bool) {
 				ui.Dynamic(func() {
 					if tab == 1 {
 						if report := d.report.Get(); report != nil {
@@ -170,6 +182,11 @@ func (d *dashboard) content() {
 }
 
 func (d *dashboard) overview(v *snapshot, m currency, size ui.Reader[ui.Size], wide bool) {
+	if v.TotalCalls == 0 && v.TotalTokens == 0 && v.ExcludedCalls == 0 && v.EstimatedCostUsd == 0 &&
+		len(v.ModelBuckets)+len(v.ProjectBuckets)+len(v.SessionBuckets)+len(v.SourceBuckets) == 0 {
+		d.emptyOverview(v)
+		return
+	}
 	if !wide {
 		d.spotlight(v, m)
 		d.summary(v)
@@ -192,6 +209,31 @@ func (d *dashboard) overview(v *snapshot, m currency, size ui.Reader[ui.Size], w
 			ui.Column().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0)).Children(func() { d.ledger(v, m) })
 		})
 		ui.Column().Style(s.Grow(5), s.MinWidth(0), s.Gap(12)).Children(func() { d.trend(v, m); d.sources(v, m) })
+	})
+}
+
+func (d *dashboard) emptyOverview(v *snapshot) {
+	filtered := len(v.models)+len(v.sources) > 0
+	ui.Column().Style(card(), s.Width(s.Fill), s.Padding(36, 18), s.Align(s.Center), s.Gap(12)).Children(func() {
+		icon, title := "chart-column", "usageTopModelsEmpty"
+		if filtered {
+			icon, title = "search-x", "activityFilterNoMatches"
+		}
+		kit.Icon(icon, 32).Style(s.TextColor(s.Palette.TextMuted))
+		ui.Text(d.T(title)).Style(s.FontSize(15), s.FontWeight(s.Semibold))
+		ui.Row().Style(s.Wrap(true), s.Justify(s.Center), s.Gap(8)).Children(func() {
+			if filtered {
+				kit.DialogPrimaryButton(d.T("usageFilterClearTooltip"), "rotate-ccw", func() {
+					q := *d.selection.Peek()
+					q.sources, q.models = nil, nil
+					d.change(q)
+				})
+			}
+			kit.DialogOutlineButton(d.T("usageTimeRangeCustom"), "calendar", func() { d.dates.Set(true) })
+			if len(v.prices) > 0 {
+				kit.DialogQuietButton(d.T("usagePricingOverridesCount", "count", d.count(int64(len(v.prices)))), "sliders-horizontal", func() { d.rules.Set(v) })
+			}
+		})
 	})
 }
 

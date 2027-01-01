@@ -125,7 +125,7 @@ func (d *dashboard) sampleButton(rows []model.QuotaWindowSampleEvidence, weekly 
 }
 
 func (d *dashboard) sampleDialog(items *sampleList, panel ui.Element) {
-	kit.StyleDialogPanel(panel, items.title, 960, .86).Style(kit.DialogInset, s.Height(min(620, 156+len(items.rows)*92)))
+	kit.StyleDialogPanel(panel, items.title, 960, .86).Style(kit.DialogInset, s.Height(min(620, 186+len(items.rows)*92)), s.Gap(12))
 	show := ui.NewSignal(false)
 	kit.DialogHeading(kit.DialogSpec{Title: items.title, Subtitle: items.meta, Icon: "gauge", CloseLabel: d.T("commonClose"), OnClose: func() { d.samples.Set(nil) }, HeaderExtra: func() {
 		if d.Private {
@@ -149,7 +149,7 @@ func (d *dashboard) sampleDialog(items *sampleList, panel ui.Element) {
 		}
 	}})
 	ui.Column().Scrollbars(false).Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.MinWidth(s.Fill), s.Width(780), s.Grow(1)).Children(func() {
+		ui.Column().Style(s.MinWidth(s.Fill), s.Width(650), s.Grow(1), s.MinHeight(0)).Children(func() {
 			ui.Row().Style(s.Gap(12), s.Padding(0, 12, 10, 0), s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.BorderWidth(0, 0, 1, 0),
 				s.BorderColor(s.Palette.Border.Alpha(.7))).Children(func() {
 				ui.Text(d.T("quotaValueSamplesAccount")).Style(s.Grow(1), s.SingleLine(true))
@@ -165,9 +165,12 @@ func (d *dashboard) sampleDialog(items *sampleList, panel ui.Element) {
 			ui.List(ids, func(i int) int { return i }, func(i int, _ ui.ListRow) { d.sampleRow(items, i, show) }).EstimatedRowHeight(92).Label(items.title).Style(s.Grow(1)).Scrollbars(false)
 		})
 	})
-	if items.lower {
-		kit.Muted(d.T("quotaValueSamplesLowerBound"))
-	}
+	ui.Row().Style(kit.DialogActions).Children(func() {
+		if items.lower {
+			ui.Text(d.T("quotaValueSamplesLowerBound")).Style(muted, s.Grow(1), s.MinWidth(0), s.MaxLines(2)).TooltipTruncated()
+		}
+		kit.DialogOutlineButton(d.T("commonClose"), "", func() { d.samples.Set(nil) })
+	})
 }
 
 func (d *dashboard) sampleRow(items *sampleList, i int, show *ui.Signal[bool]) {

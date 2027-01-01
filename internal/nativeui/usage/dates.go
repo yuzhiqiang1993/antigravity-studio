@@ -16,9 +16,23 @@ func (d *dashboard) dateDialog(panel ui.Element) {
 	kit.StyleDialogPanel(panel, title, 620, .96).Style(kit.DialogInset)
 	kit.DialogHeading(kit.DialogSpec{Title: title, Icon: "calendar", CloseLabel: d.T("commonClose"), OnClose: func() { d.dates.Set(false) }})
 	now := time.Now().Truncate(time.Minute)
-	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	end, follow := now, true
+	startOf := func(i int) time.Time {
+		switch i {
+		case 0:
+			return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+		case 1:
+			return now.Add(-24 * time.Hour)
+		default:
+			return now.AddDate(0, 0, -[...]int{0, 1, 7, 14, 30}[i])
+		}
+	}
+	index := d.period.Peek()
+	if index < 0 || index >= len(periods) {
+		index = 0
+	}
+	start, end, follow := startOf(index), now, true
 	if c := d.selection.Peek().custom; c != nil {
+		index = -1
 		start, _ = time.ParseInLocation("2006-01-02 15:04", c.StartDate+" "+c.StartTime, time.Local)
 		follow = c.FollowNow
 		if !follow {
@@ -26,16 +40,9 @@ func (d *dashboard) dateDialog(panel ui.Element) {
 		}
 	}
 	from, to, live := ui.NewSignal(start), ui.NewSignal(end), ui.NewSignal(follow)
-	preset := ui.NewSignal(-1)
+	preset := ui.NewSignal(index)
 	kit.Segmented(preset, d.presets()...).FillEqually().Label(title).Style(s.Wrap(true), s.FontSize(13)).OnChange(func() {
-		i := preset.Peek()
-		if i == 0 {
-			from.Set(time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()))
-		} else if i == 1 {
-			from.Set(now.Add(-24 * time.Hour))
-		} else {
-			from.Set(now.AddDate(0, 0, -[...]int{0, 1, 7, 14, 30}[i]))
-		}
+		from.Set(startOf(preset.Peek()))
 		to.Set(now)
 		live.Set(true)
 	})
@@ -53,7 +60,7 @@ func (d *dashboard) dateDialog(panel ui.Element) {
 		}
 		return ""
 	}
-	ui.Text(problem).Style(s.TextColor(s.Palette.Danger)).Hidden(func() bool { return problem() == "" })
+	ui.Text(problem).Role(ui.RoleAlert).Style(s.NoShrink(true), s.TextColor(s.Palette.Danger)).Hidden(func() bool { return problem() == "" })
 	ui.Row().Style(kit.DialogActions).Children(func() {
 		ui.Button(d.T("commonCancel")).Style(kit.DialogOutlineStyle).OnClick(func() { d.dates.Set(false) })
 		ui.PrimaryButton(d.T("commonConfirm")).Style(kit.DialogPrimaryStyle).Disabled(func() bool { return problem() != "" }).OnClick(func() {
@@ -92,7 +99,7 @@ func (d *dashboard) dateFields(from, to *ui.Signal[time.Time], live *ui.Signal[b
 			month.Set(startMonth(from.Peek()))
 		}
 	})
-	ui.Row().Scrollbars(false).Style(s.Gap(20), s.Wrap(true), s.Align(s.Start), s.MaxHeight(func() s.Length { return s.Px(max(120, ui.Current().Size().Get().Height-240)) }),
+	ui.Row().Scrollbars(false).Style(s.Gap(20), s.Wrap(true), s.Align(s.Start), s.MinHeight(0), s.MaxHeight(func() s.Length { return s.Px(max(120, ui.Current().Size().Get().Height-240)) }),
 		s.Overflow(s.Scroll)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(240), s.Gap(12)).Children(func() {
 			ui.Text(d.T("usageSupportDateAndTime")).Style(s.TextColor(s.Palette.TextMuted))
@@ -121,6 +128,9 @@ func (d *dashboard) dateFields(from, to *ui.Signal[time.Time], live *ui.Signal[b
 					to.Set(time.Now().Truncate(time.Minute))
 					active.Set(0)
 					month.Set(startMonth(from.Peek()))
+				} else {
+					active.Set(1)
+					month.Set(startMonth(to.Peek()))
 				}
 				reset()
 			})
@@ -153,7 +163,9 @@ func (d *dashboard) monthGrid(month, from, to *ui.Signal[time.Time], choose func
 		row(func() {
 			kit.IconButton("chevron-left", d.T("studioDateRangePreviousMonth"), func() { month.Set(month.Peek().AddDate(0, -1, 0)) }).Style(s.Width(24), s.Height(24))
 			ui.Text(func() string { return i18n.FormatDate(d.Lang, month.Get(), i18n.DateOptions{Skeleton: "yMMMM"}) }).Style(s.Grow(1), s.TextAlign(s.Center), s.FontWeight(s.Bold))
-			kit.IconButton("chevron-right", d.T("studioDateRangeNextMonth"), func() { month.Set(month.Peek().AddDate(0, 1, 0)) }).Style(s.Width(24), s.Height(24))
+			kit.IconButton("chevron-right", d.T("studioDateRangeNextMonth"), func() { month.Set(month.Peek().AddDate(0, 1, 0)) }).Disabled(func() bool {
+				return month.Get().Format("2006-01") >= today[:7]
+			}).Style(s.Size(26), s.Disabled(s.Opacity(.35)))
 		})
 		ui.Box().Style(s.Columns(s.Repeat(7, s.Fr(1))), s.Gap(4)).Children(func() {
 			for _, label := range i18n.Weekdays(d.Lang, i18n.Abbreviated, false) {
@@ -172,7 +184,7 @@ func (d *dashboard) monthGrid(month, from, to *ui.Signal[time.Time], choose func
 					ui.ButtonBase().Label(key).Disabled(key > today).Checked(selected).OnClick(func() { choose(day) }).
 						Style(s.Height(28), s.Align(s.Center), s.Justify(s.Center), s.FontSize(13), s.Radius(8), s.TextColor(s.Palette.Text), hover, s.Pressed(s.Scale(.9)),
 							s.When(inside, s.Background(s.Palette.Accent.Alpha(.08))), s.Disabled(s.Opacity(.45), s.Cursor(s.CursorNotAllowed)),
-							s.Checked(s.Background(s.Palette.Accent.Alpha(.20)), s.TextColor(s.Palette.Text), s.FontWeight(s.Bold))).Children(func() { ui.Text(strconv.Itoa(day.Day())) })
+							kit.PrimaryCheckedStyle(), s.Checked(s.FontWeight(s.Bold))).Children(func() { ui.Text(strconv.Itoa(day.Day())) })
 				}
 			})
 		})

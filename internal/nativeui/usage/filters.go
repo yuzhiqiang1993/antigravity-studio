@@ -122,7 +122,6 @@ func (d *dashboard) intervalMenu() {
 	})
 	ui.Popover(chip, open, func(panel ui.Element) {
 		panel.Style(kit.PopupPanelStyle(), s.MinWidth(136), s.Gap(2))
-		checkedBg, checkedInk := kit.Colors().Container.Alpha(.70), kit.TitleColor()
 		for _, n := range []string{"0", "5", "10", "30", "60"} {
 			picked := d.interval.Peek() == n
 			action(name(n), func() {
@@ -131,8 +130,7 @@ func (d *dashboard) intervalMenu() {
 				if n != "0" && !picked && !d.pending.Peek() {
 					d.loadStats(model.UsageAutoRefresh)
 				}
-			}).Style(s.Height(32), s.Padding(0, 10), s.Justify(s.Start), s.FontSize(12.5), s.TextColor(s.Palette.Text),
-				s.When(picked, s.Background(checkedBg), s.TextColor(checkedInk), s.FontWeight(s.Semibold))).Children(func() {
+			}).Checked(picked).Style(kit.DropdownOptionStyle(), s.Height(32), s.Justify(s.Start)).Children(func() {
 				ui.Text(name(n))
 				kit.Spacer()
 				if picked {
@@ -246,14 +244,21 @@ func (d *dashboard) options(kind string) []filterItem {
 }
 
 func (d *dashboard) filterDialog(kind string, panel ui.Element, open *ui.Signal[bool]) {
-	title, width, height := d.T("usageFilterModelTooltip"), 340, 360
+	title, width, height := d.T("usageFilterModelTooltip"), 360, 360
 	if kind == "source" {
-		title, width, height = d.T("usageFilterSourceTooltip"), 290, 190
+		title, width, height = d.T("usageFilterSourceTooltip"), 320, 204
 	}
-	panel.Label(title).Style(kit.PopupPanelStyle(), s.Width(width), s.MaxWidth(s.Percent(95)), s.Height(height), s.MaxHeight(s.Percent(85)), s.Padding(8), s.Gap(6), s.FontSize(12))
 	options := d.options(kind)
+	// 长译文不能把确认按钮挤到第二行，挤掉唯一的匹配项。
+	panel.Label(title).Style(kit.PopupPanelStyle(), s.Width(func() s.Length {
+		needed := float32(92)
+		for _, label := range []string{d.T("usageFilterSelectedReset", "count", strconv.Itoa(len(options))), d.T("commonCancel"), d.T("commonConfirm")} {
+			needed += ui.Current().ShapeText(label, s.Of(s.FontSize(13), s.FontWeight(s.Medium)), 0).Width
+		}
+		return s.Px(max(float32(width), needed))
+	}), s.MaxWidth(s.Percent(95)), s.Height(height), s.MaxHeight(s.Percent(85)), s.Padding(8), s.Gap(6), s.FontSize(12))
 	if kind == "model" {
-		panel.Style(s.Height(min(height, 146+max(1, len(options))*32)))
+		panel.Style(s.Height(min(height, 126+max(1, len(options))*34)))
 	}
 	search := ui.NewSignal("")
 	matches := func() []filterItem {
@@ -270,7 +275,14 @@ func (d *dashboard) filterDialog(kind string, panel ui.Element, open *ui.Signal[
 		return result
 	}
 	if kind == "model" {
-		ui.SearchField(search).Placeholder(d.T("usageModelSearchPlaceholder")).Focus()
+		label := d.T("usageModelSearchPlaceholder")
+		field := ui.SearchField(search).Placeholder(label).OnSubmit(func() {
+			if items := ui.Untrack(matches); len(items) == 1 {
+				items[0].checked.Set(!items[0].checked.Peek())
+			}
+		}).Label(label).Style(s.Width(s.Fill), s.Height(32))
+		field.Focus()
+		ui.Shortcut(ui.Cmd, ui.KeyF, func() { field.Focus() })
 		ui.Dynamic(func() {
 			items := matches()
 			if len(items) == 0 {
@@ -293,16 +305,23 @@ func (d *dashboard) filterDialog(kind string, panel ui.Element, open *ui.Signal[
 			})
 		})
 	}
-	ui.List(matches, func(item filterItem) string { return item.id }, func(item filterItem, _ ui.ListRow) {
-		row(func() {
-			kit.Checkbox(item.checked, item.label).Style(s.Grow(1), s.MinWidth(0)).Tooltip(d.Mask(item.id))
+	list := ui.List(matches, func(item filterItem) string { return item.id }, func(item filterItem, _ ui.ListRow) {
+		ui.CheckboxBase(item.checked).Group().Label(item.label).Tooltip(d.Mask(item.id)).Style(kit.DropdownOptionStyle(), s.Width(s.Fill), s.Height(32), s.Justify(s.Start)).Children(func() {
+			kit.CheckMark(item.checked.Get)
+			ui.Text(item.label).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 			if item.count != "" {
 				kit.Muted(item.count)
 			}
 		})
-	}).RowHeight(32).Label(title).Style(s.Grow(1)).Scrollbars(false)
-	row(func() {
-		ui.Button(func() string {
+	}).RowHeight(34).Label(title).Style(s.Grow(1), s.MinHeight(0))
+	list.Scrollbars(false)
+	ui.Watch(search.Get, func(string, string) { list.ScrollTo(0, s.Start) })
+	d.filterActions(kind, options, open)
+}
+
+func (d *dashboard) filterActions(kind string, options []filterItem, open *ui.Signal[bool]) {
+	ui.Row().Style(kit.DialogActions, s.Wrap(false), s.PaddingTop(8), s.Gap(6)).Children(func() {
+		reset := func() string {
 			count := 0
 			for _, item := range options {
 				if item.checked.Get() {
@@ -313,14 +332,14 @@ func (d *dashboard) filterDialog(kind string, panel ui.Element, open *ui.Signal[
 				return d.T("usageFilterClearTooltip")
 			}
 			return d.T("usageFilterSelectedReset", "count", strconv.Itoa(count))
-		}).OnClick(func() {
+		}
+		ui.ButtonBase().Label(reset).Tooltip(reset).Style(s.Grow(1), s.MinWidth(0), s.Justify(s.Start), s.FontSize(12), s.Height(30), s.Radius(7), s.PaddingX(6), s.TextColor(s.Palette.TextMuted), hover).OnClick(func() {
 			for _, item := range options {
 				item.checked.Set(false)
 			}
-		})
-		kit.Spacer()
-		kit.DialogOutlineButton(d.T("commonCancel"), "", func() { open.Set(false) }).Style(s.Height(30), s.PaddingX(10))
-		ui.PrimaryButton(d.T("commonConfirm")).Style(kit.DialogPrimaryStyle, s.Height(30), s.PaddingX(10)).OnClick(func() {
+		}).Children(func() { ui.Text(reset).Style(s.MinWidth(0), s.SingleLine(true)) })
+		kit.DialogOutlineButton(d.T("commonCancel"), "", func() { open.Set(false) }).Style(s.Height(30), s.PaddingX(10), s.NoShrink(true))
+		ui.PrimaryButton(d.T("commonConfirm")).Style(kit.DialogPrimaryStyle, s.Height(30), s.PaddingX(10), s.NoShrink(true)).OnClick(func() {
 			var ids []string
 			for _, opt := range options {
 				if opt.checked.Peek() {

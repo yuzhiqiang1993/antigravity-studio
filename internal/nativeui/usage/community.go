@@ -179,7 +179,7 @@ func (d *dashboard) benchmarkRow(b benchmark, selected string, minimum int, m cu
 			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(8), s.Bottom(8), s.Width(3), s.Radius(2), s.Background(ink))
 		}
 		ui.Column().Style(s.Width(106), s.Gap(4), s.Align(s.Start)).Children(func() {
-			ui.Text(name).Style(s.FontWeight(s.Semibold), s.SingleLine(true), s.Padding(3, 8), s.TextColor(ink), s.Background(ink.Alpha(.12)), s.Radius(7))
+			kit.DrawTierBadge(d.Page, key, true)
 			if active {
 				ui.Text(d.T("quotaValueCurrentTierTag")).Style(s.TextColor(ink), s.FontSize(11.5), s.PaddingLeft(2))
 			}
