@@ -89,12 +89,8 @@ func (w *workspace) exportDialog(panel ui.Element) {
 		ui.Show(encrypted, func() {
 			w.passwordFields(password, status.HasPassphrase, "backupExportUseVaultPass", "backupExportPassLabel", "backupExportPassPlaceholder")
 		}, func() { warning(w.T("backupExportPlainWarning")) })
-		ui.Dynamic(func() {
-			if msg := issue.Get(); msg != "" {
-				problem(msg)
-			}
-		})
 	})
+	formIssue(issue)
 	submit := func() {
 		encrypt := encrypted.Peek()
 		pass, useVault := password.value(encrypt)
@@ -103,7 +99,7 @@ func (w *workspace) exportDialog(panel ui.Element) {
 			PasswordBookMaster: strings.TrimSpace(bookPass.Peek()), Title: w.T("backupExportTitle"),
 		}
 		if !encrypt {
-			w.Confirm(req.Title, w.T("backupExportPlainWarning"), func() { w.exportFile(req, issue) })
+			w.ConfirmDanger(req.Title, w.T("backupExportPlainWarning"), w.T("commonConfirm"), func() { w.exportFile(req, issue) })
 			return
 		}
 		w.exportFile(req, issue)
@@ -142,4 +138,13 @@ func (w *workspace) exportFile(req model.EncryptedBackupExportRequest, issue *ui
 		}
 		w.Toast(summary)
 	}, req.Passphrase, req.PasswordBookMaster)
+}
+
+// 文件读写失败时，错误跟随操作区，长表单无需滚回底部查找。
+func formIssue(issue *ui.Signal[string]) {
+	ui.Dynamic(func() {
+		if msg := issue.Get(); msg != "" {
+			ui.Column().Style(s.Padding(0, 24, 10), s.NoShrink(true)).Children(func() { problem(msg) })
+		}
+	})
 }

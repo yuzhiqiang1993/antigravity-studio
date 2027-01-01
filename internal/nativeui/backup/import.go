@@ -47,10 +47,15 @@ func (w *workspace) importDialog(f *restoreForm, panel ui.Element) {
 	closeDialog := func() { w.importing.Set(nil) }
 	w.dialog(panel, "backupImportTitle", "backupImportSubtitle", 600, func() { kit.Icon("file-key", 18) }, closeDialog, busy)
 	formBody(busy, func() {
-		ui.Row().Style(s.Gap(8)).Children(func() {
-			ui.TextInput(f.path).Password(w.Private).Placeholder(w.T("backupImportFilePlaceholder")).OnChange(f.changeFile).Label(w.T("backupImportFilePlaceholder")).Style(inputStyle, cell(1))
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.TextInput(f.path).Password(w.Private).Placeholder(w.T("backupImportFilePlaceholder")).OnChange(f.changeFile).OnSubmit(func() {
+				if !busy() && f.preview.Peek() == nil && !f.needsPass.Peek() && strings.TrimSpace(f.path.Peek()) != "" {
+					w.inspect(f)
+				}
+			}).Label(w.T("backupImportFilePlaceholder")).Style(inputStyle, cell(1))
 			button(w.T("backupImportPickFile"), false, folderIcon, func() { w.pickFile(f) }).Style(s.MaxWidth(s.Percent(60)))
 		})
+		w.pathHint(f.path)
 		ui.DynamicOn(f.preview.Get, func(result *service.DesktopBackupPreview) {
 			if result != nil {
 				w.restoreOptions(f, &result.EncryptedBackupInspectResult)
@@ -60,13 +65,9 @@ func (w *workspace) importDialog(f *restoreForm, panel ui.Element) {
 				ui.Show(func() bool { return f.issue.Get() == "" }, func() { alert(w.T("backupImportNeedPassPrompt"), s.Palette.Accent) })
 				w.passwordFields(f.password, saved, "backupImportUseVaultPass", "backupImportPassLabel", "backupImportPassPlaceholder")
 			})
-			ui.Dynamic(func() {
-				if msg := f.issue.Get(); msg != "" {
-					problem(msg)
-				}
-			})
 		})
 	})
+	formIssue(f.issue)
 	label := func() string {
 		switch {
 		case w.Busy(importKey):
@@ -312,8 +313,14 @@ func (w *workspace) confirmRestore(f *restoreForm, preview *service.DesktopBacku
 		return
 	}
 	parts := []string{w.T("backupConfirmSafetyValue")}
+	if !w.Private {
+		parts = append(parts, kit.SafeMessage(r.FilePath))
+	}
 	if req.ImportAccounts {
 		parts = append(parts, w.restoreAccountsLabel(r))
+		if r.HasAccountCredentials && req.IncludesAccountCredentials() {
+			parts = append(parts, w.T("backupImportIncludeCreds"))
+		}
 	}
 	if req.ApplyTombstones {
 		parts = append(parts, w.T("backupImportApplyTombstones")+" · "+strconv.Itoa(r.AccountsTombstoned))
@@ -326,21 +333,32 @@ func (w *workspace) confirmRestore(f *restoreForm, preview *service.DesktopBacku
 	}
 	if req.ImportPasswordBook {
 		parts = append(parts, w.T("backupScopePasswordBookTitle")+" · "+strconv.Itoa(r.PasswordBookCount))
+		if r.HasPasswordSecrets && req.IncludesPasswordSecrets() {
+			parts = append(parts, w.T("backupImportIncludePasswordSecrets"))
+		}
 	}
 	if req.ImportBrowserBundle {
 		parts = append(parts, w.T("backupImportBrowserProfilesLabel", "count", strconv.Itoa(r.BrowserProfileCount)))
 	}
 	if req.ImportBYOK {
-		parts = append(parts, w.T("backupScopeByokTitle")+" · "+r.BYOK.Summary)
+		parts = append(parts, w.T("backupScopeByokTitle"))
+		if !w.Private && r.BYOK.Summary != "" {
+			parts = append(parts, kit.SafeMessage(r.BYOK.Summary))
+		}
 	}
-	w.Confirm(w.T("backupImportSubmit"), strings.Join(parts, "\n"), func() {
+	restore := func() {
 		if f.preview.Peek() != preview || w.importing.Peek() != f {
 			return
 		}
 		w.invalidate()
 		f.reset()
 		w.restore(req, preview, f.issue)
-	})
+	}
+	if req.ApplyTombstones {
+		w.ConfirmDanger(w.T("backupImportSubmit"), strings.Join(parts, "\n"), w.T("commonConfirm"), restore)
+		return
+	}
+	w.Confirm(w.T("backupImportSubmit"), strings.Join(parts, "\n"), restore)
 }
 
 func (w *workspace) restore(req model.EncryptedBackupImportRequest, preview *service.DesktopBackupPreview, issue *ui.Signal[string]) {
