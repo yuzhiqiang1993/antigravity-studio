@@ -54,7 +54,7 @@ func (v *trayView) mainTabs() {
 		s.Height(28), s.Gap(0), s.Padding(2), s.Radius(8), s.FontSize(11), s.Align(s.Stretch),
 		s.Shadow(s.BoxShadow{Inset: true, Y: 1, Blur: 2, Color: s.RGBA(15, 23, 42, .06)}))
 	for i := range 2 {
-		bar.Choice(i).Role(ui.RoleTab).Style(s.Padding(0, 8), s.MinHeight(0), s.TextColor(traySecondary),
+		bar.Choice(i).Role(ui.RoleTab).Style(s.Padding(0, 6), s.MinHeight(0), s.TextColor(traySecondary),
 			s.Dynamic(func() s.Attr { return s.Checked(s.TextColor(kit.TitleColor()), s.FontWeight(s.Semibold)) }))
 	}
 }
@@ -141,20 +141,22 @@ func (v *trayView) brand(size float32) {
 }
 
 func (v *trayView) header() {
-	row := ui.Row
+	hide := v.ctrl.HideFlyout
 	if v.menu {
-		row = func() ui.Element {
-			return ui.ButtonBase().OnClick(v.ctrl.OpenFlyout).Label(v.T("trayMenuOpenTrayPanel")).Style(trayAction)
-		}
+		hide = v.ctrl.HideMenuFlyout
 	}
-	row().Style(s.Padding(10, 14, 8), s.Gap(8), s.NoShrink(true), s.When(v.menu, s.Padding(12, 16, 10))).Children(func() {
-		ui.Row().Style(s.Gap(6), s.MinWidth(0)).Children(func() {
-			if v.menu {
-				v.brand(17)
-			} else {
-				v.brand(18)
+	ui.Shortcut(0, ui.KeyEscape, hide)
+	compact := func() bool { return !v.menu && ui.Current().Size().Get().Width < 380 }
+	ui.Row().Style(s.Padding(10, 10, 8, 14), s.Gap(6), s.NoShrink(true), s.When(v.menu, s.Padding(7, 10, 7, 14)), s.When(compact, s.PaddingX(8), s.Gap(4))).Children(func() {
+		brand := ui.Row
+		if v.menu {
+			brand = func() ui.Element {
+				return ui.ButtonBase().Label(v.T("trayMenuOpenTrayPanel")).OnClick(v.ctrl.OpenFlyout).Style(s.Cursor(s.CursorPointer), s.Hover(s.Opacity(.8)))
 			}
-			ui.Text(v.T("trayHeaderBrand")).Style(s.FontSize(13.5), s.FontWeight(s.Regular), s.LetterSpacing(-.34), s.TextColor(trayText.Alpha(.89)), s.SingleLine(true), s.MinWidth(0))
+		}
+		brand().Style(s.Gap(6), s.MinWidth(0)).Children(func() {
+			v.brand(17)
+			ui.Text(v.T("trayHeaderBrand")).Style(s.FontSize(13.5), s.When(compact, s.FontSize(12)), s.FontWeight(s.Medium), s.LetterSpacing(-.34), s.TextColor(trayText.Alpha(.89)), s.SingleLine(true), s.MinWidth(0)).TooltipTruncated()
 		})
 		if v.menu {
 			ui.Spacer()
@@ -164,6 +166,7 @@ func (v *trayView) header() {
 			ui.Spacer()
 			v.mainTabs()
 		}
+		kit.IconButtonSized("x", v.T("commonClose"), 15, hide).Style(s.NoShrink(true), s.Size(27), s.TextColor(traySecondary))
 	})
 }
 
@@ -214,10 +217,45 @@ func (v *trayView) footer() {
 		ui.Spacer()
 		if !v.menu {
 			ui.Dynamic(v.updateButton)
-			v.action(v.T("trayFooterMainWindow"), v.ctrl.deps.OnShowWindow, "external-link").Style(s.TextColor(traySecondary), s.Hover(s.TextColor(s.Palette.Accent)))
+			v.action(v.T("trayFooterMainWindow"), v.ctrl.deps.OnShowWindow, "external-link").Style(s.TextColor(kit.TitleColor), s.FontWeight(s.Medium), s.Background(s.Palette.Accent.Alpha(.08)), s.Hover(s.Background(s.Palette.Accent.Alpha(.15))))
 		}
-		v.action(v.T("trayFooterQuit"), v.ctrl.deps.OnQuitApp, "power").Tooltip(v.T("trayMenuQuitApp")).Style(s.TextColor(traySecondary),
-			s.Hover(s.TextColor(s.Palette.Danger), s.Background(s.Palette.Danger.Alpha(.1))))
+		v.quitButton()
+	})
+}
+
+func (v *trayView) quitButton() {
+	confirm := ui.NewSignal(false)
+	ui.Watch(v.hidden.Get, func(hidden, _ bool) {
+		if hidden {
+			confirm.Set(false)
+		}
+	})
+	quit := func() { confirm.Set(false); v.runAndHide(v.ctrl.deps.OnQuitApp) }
+	label, title := v.T("trayFooterQuit"), v.T("trayMenuQuitApp")
+	ui.ButtonBase().Label(label).Tooltip(title).Disabled(v.ctrl.deps.OnQuitApp == nil).Style(trayAction, s.TextColor(traySecondary),
+		s.Hover(s.TextColor(s.Palette.Danger), s.Background(s.Palette.Danger.Alpha(.1)))).OnClick(func() {
+		if v.active.Peek() > 0 || !v.data.Peek().loaded {
+			confirm.Set(true)
+			return
+		}
+		quit()
+	}).Children(func() { kit.Icon("power", 13); ui.Text(label) })
+	ui.Dialog(confirm, func(panel ui.Element) {
+		dismiss := func() { confirm.Set(false) }
+		kit.DialogScaffold(panel, kit.DialogSpec{Title: label, Icon: "power", IconColor: s.Palette.Danger, CloseLabel: v.T("commonClose"), OnClose: dismiss}, func() {
+			ui.Row().Style(s.Gap(8), kit.MutedStyle, s.Wrap(true)).Children(func() {
+				ui.Text(v.T("topologyGatewayActiveSessions")).Style(s.FontWeight(s.Medium))
+				ui.Text(func() string {
+					if !v.data.Get().loaded && v.active.Get() == 0 {
+						return "—"
+					}
+					return strconv.Itoa(v.active.Get())
+				}).Style(trayMono, s.FontWeight(s.Semibold), s.TextColor(s.Palette.Warning), s.Background(s.Palette.Warning.Alpha(.12)), s.Padding(2, 6), s.Radius(6))
+			})
+		}, func() {
+			kit.DialogOutlineButton(v.T("commonCancel"), "", dismiss).Focus()
+			kit.DialogDangerButton(v.T("updateDialogQuitApp"), "", quit).Style(s.PaddingX(7), s.FontSize(12))
+		})
 	})
 }
 

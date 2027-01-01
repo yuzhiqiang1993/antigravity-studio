@@ -389,3 +389,44 @@ func TestNativeTrayMotionAndLiveRow(t *testing.T) {
 		t.Fatal("减少动态效果时仍有持续重绘")
 	}
 }
+
+func TestMenuDismissAndActiveQuit(t *testing.T) {
+	quits := 0
+	ctrl := &Controller{deps: Deps{OnQuitApp: func() { quits++ }}}
+	tt, v := newTestPanel(t, ctrl, true)
+	tt.SetReduceMotion(true)
+	v.active.Set(2)
+	ctrl.menuFlyoutVisible.Store(true)
+	click := func(key string) {
+		t.Helper()
+		if err := tt.Click(v.T(key)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("trayFooterQuit")
+	if !tt.Focused(v.T("commonCancel")) || quits != 0 {
+		t.Fatal("有在途会话时退出需确认，默认焦点应在取消")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if !ctrl.HasVisibleFlyout() || tt.HasText(v.T("updateDialogQuitApp")) {
+		t.Fatal("Esc 应只关闭确认框")
+	}
+	click("trayFooterQuit")
+	tt.SetWindowHidden(true)
+	tt.Frame()
+	tt.SetWindowHidden(false)
+	tt.Frame()
+	if tt.HasText(v.T("updateDialogQuitApp")) {
+		t.Fatal("重新展开菜单不应保留退出确认")
+	}
+	click("commonClose")
+	if ctrl.HasVisibleFlyout() || quits != 0 {
+		t.Fatal("收起菜单不应退出应用")
+	}
+	ctrl.menuFlyoutVisible.Store(true)
+	click("trayFooterQuit")
+	click("updateDialogQuitApp")
+	if quits != 1 || ctrl.HasVisibleFlyout() {
+		t.Fatal("确认退出后必须先收起菜单并仅退出一次")
+	}
+}

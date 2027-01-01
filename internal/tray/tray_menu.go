@@ -86,24 +86,31 @@ func (v *trayView) relayCard() {
 				})
 			})
 		})
-		ui.Column().Style(s.Gap(6)).Children(func() {
-			for i := 0; i < len(trayStrategies); i += 2 {
-				ui.Row().Style(s.Gap(6)).Children(func() {
-					for _, strategy := range trayStrategies[i : i+2] {
-						label := model.SelectionStrategyLabel(strategy.key, v.Lang)
-						selected := func() bool { return enabled() && v.data.Get().relay.Strategy == strategy.key }
-						ui.ButtonBase().Label(label).Checked(selected).Tooltip(v.T(strategy.description)).Disabled(func() bool { return !available() || busy() }).
-							Style(trayAction, s.Grow(1), s.MinWidth(0), s.MinHeight(30.5), s.Padding(6, 8), s.BorderWidth(1), s.FontSize(11), s.BorderColor(trayBorder.Alpha(.45)),
-								s.Background(traySurfaceColor), s.Dynamic(func() s.Attr {
-									return s.Checked(s.Background(trayPrimary().Alpha(.15)), s.TextColor(kit.TitleColor()), s.FontWeight(s.Semibold), s.BorderColor(trayPrimary().Alpha(.42)))
-								}), s.Pressed(s.Scale(.98))).
-							OnClick(func() { save(v.data.Peek().RelayPoolDisabledReason == "", strategy.key) }).Children(func() {
-							ui.Text(label).Style(trayLine)
-							ui.Show(selected, func() { kit.Icon("check", 11) })
-						})
-					}
-				})
-			}
+		ui.Show(func() bool { return v.data.Get().loaded && !available() }, func() {
+			ui.Row().Role(ui.RoleStatus).Style(s.Align(s.Start), s.Gap(6), s.Padding(6, 8), s.Radius(8), s.Background(traySurfaceColor)).Children(func() {
+				kit.Icon("info", 13).Style(s.TextColor(kit.TitleColor), s.MarginTop(2))
+				ui.Text(v.disabledHint).Style(trayCaption, s.LineHeight(1.55), s.Grow(1), s.MinWidth(0))
+			})
+		}, func() {
+			ui.Column().Style(s.Gap(6)).Children(func() {
+				for i := 0; i < len(trayStrategies); i += 2 {
+					ui.Row().Style(s.Gap(6)).Children(func() {
+						for _, strategy := range trayStrategies[i : i+2] {
+							label := model.SelectionStrategyLabel(strategy.key, v.Lang)
+							selected := func() bool { return enabled() && v.data.Get().relay.Strategy == strategy.key }
+							ui.ButtonBase().Label(label).Checked(selected).Tooltip(v.T(strategy.description)).Disabled(func() bool { return !available() || busy() }).
+								Style(trayAction, s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(30.5), s.Padding(6, 8), s.BorderWidth(1), s.FontSize(11), s.BorderColor(trayBorder.Alpha(.45)),
+									s.Background(traySurfaceColor), s.Dynamic(func() s.Attr {
+										return s.Checked(s.Background(trayPrimary().Alpha(.15)), s.TextColor(kit.TitleColor()), s.FontWeight(s.Semibold), s.BorderColor(trayPrimary().Alpha(.42)))
+									}), s.Pressed(s.Scale(.98))).
+								OnClick(func() { save(v.data.Peek().RelayPoolDisabledReason == "", strategy.key) }).Children(func() {
+								ui.Text(label).Style(trayLine).TooltipTruncated()
+								ui.Show(selected, func() { kit.Icon("check", 11) })
+							})
+						}
+					})
+				}
+			})
 		})
 	})
 }

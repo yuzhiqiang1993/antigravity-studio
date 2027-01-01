@@ -284,7 +284,7 @@ func (v *trayView) dispatchRow(item *ui.Store[dispatchItem], expanded *ui.Signal
 	name := func() string { return v.Mask(cmp.Or(item.Get().name, v.T("modelsUnknownName"))) }
 	clock := func(layout string) string { return time.UnixMilli(item.Get().at).Format(layout) }
 	ui.ButtonBase().Label(name).Expanded(open).OnClick(func() { toggleRow(expanded, id) }).
-		Style(trayAction, s.Radius(0), s.Width(s.Fill), s.MinHeight(37), s.Gap(8), s.Padding(5, 12, 7),
+		Style(trayAction, s.Radius(0), s.Width(s.Fill), s.MinHeight(37), s.Gap(6), s.Padding(5, 9, 7, 12),
 			s.When(func() bool { return first.Get() != id }, s.MinHeight(38), s.BorderWidth(1, 0, 0, 0), s.BorderColor(trayBorder.Alpha(.42))),
 			s.Dynamic(func() s.Attr {
 				return s.When(open() || item.Get().pending, s.Background(trayPrimary().Alpha(.08)), s.TextColor(kit.TitleColor()))
@@ -306,9 +306,14 @@ func (v *trayView) dispatchRow(item *ui.Store[dispatchItem], expanded *ui.Signal
 		})
 		ui.Text(func() string { label, _ := v.status(item.Get()); return label }).Style(trayMono, s.Y(-.5), s.FontWeight(s.Semibold), s.SingleLine(true), s.MaxWidth(112), s.When(func() bool { return item.Get().failed }, s.TextColor(s.Palette.Danger))).TooltipTruncated()
 		ui.Text(func() string { return clock("15:04") }).Tooltip(func() string { return clock("15:04:05") }).Style(trayMono, trayCaption, s.Y(-.5), s.NoShrink(true), s.Width(36), s.TextAlign(s.End))
+		trayDisclosure(open)
 	})
 	// 流式指标更新只更新展开内容，保留父行的键盘焦点与折叠动画进度。
 	trayDetail(open, 4, func() { ui.Dynamic(func() { v.receipt(item.Get(), clock("15:04:05")) }) })
+}
+
+func trayDisclosure(open func() bool) {
+	kit.Icon("chevron-right", 13).Style(s.TextColor(trayMuted), s.When(open, s.Rotate(90), s.TextColor(s.Palette.Accent)))
 }
 
 func trayDetail(open func() bool, gap int, body func()) {

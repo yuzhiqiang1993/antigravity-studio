@@ -467,6 +467,7 @@ func (v *trayView) modelRow(row *ui.Store[usageRank], expanded *ui.Signal[string
 			ui.Text(name).Style(trayLine, trayMono, s.FontWeight(s.Semibold)).TooltipTruncated()
 			ui.Text(func() string { return compactCount(row.Get().TotalTokens) }).Style(trayCaption, trayMono).Tooltip(func() string { return v.count("trayUsageModelCalls", row.Get().Calls) })
 			ui.Text(func() string { return price(false) }).Style(trayMono, s.FontWeight(s.Semibold), s.MinWidth(62), s.MaxWidth(100), s.TextAlign(s.End), s.SingleLine(true)).TooltipTruncated()
+			trayDisclosure(open)
 		})
 		ui.Box().Hidden(func() bool { return row.Get().TotalTokens == 0 }).Style(s.Padding(0, 0, 0, 28)).Children(func() {
 			ui.Box().Style(s.Height(2.5), s.Radius(2), s.Background(trayText.Alpha(.07))).Children(func() {
