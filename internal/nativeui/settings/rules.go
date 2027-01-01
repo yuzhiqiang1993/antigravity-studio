@@ -215,20 +215,26 @@ func (e *editor) typeForm() {
 }
 
 func (e *editor) typeInput() {
-	add := func() { e.addType(e.typeName.Peek()) }
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
-		ui.TextInput(e.typeName).Placeholder(e.T("settingsSubagentCustomTypePlaceholder")).
-			OnSubmit(add).Label(e.T("settingsSubagentCustomTypeTitle")).Style(fieldStyle, s.Font("monospace"), s.Grow(1), s.Basis(220))
-		button("plus", e.T("settingsSubagentCustomTypeAdd"), filled, add).Disabled(func() bool {
-			return e.locked() || typeMatch(e.typeName.Get()) == "" || e.modelsLoading.Get()
-		})
-	})
-	ui.Show(func() bool {
+	duplicate := func() bool {
 		match := typeMatch(e.typeName.Get())
 		return match != "" && !e.locked() && findRule(e.saved.Get().SubagentModelPolicy.RoleRules, match) != nil
-	}, func() {
-		ui.Text(e.T("settingsSubagentCustomTypeExists")).Style(s.TextColor(s.Palette.Danger))
-	}, nil)
+	}
+	blocked := func() bool {
+		return e.locked() || typeMatch(e.typeName.Get()) == "" || e.modelsLoading.Get() || duplicate()
+	}
+	add := func() {
+		if !blocked() {
+			e.addType(e.typeName.Peek())
+		}
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8), s.Wrap(true)).Children(func() {
+		ui.TextInput(e.typeName).Placeholder(e.T("settingsSubagentCustomTypePlaceholder")).
+			OnSubmit(add).Invalid(duplicate).Disabled(e.locked).Label(e.T("settingsSubagentCustomTypeTitle")).Style(fieldStyle, s.Font("monospace"), s.Grow(1), s.Basis(220), s.When(duplicate, s.BorderColor(s.Palette.Danger)))
+		button("plus", e.T("settingsSubagentCustomTypeAdd"), filled, add).Disabled(blocked).Style(s.MarginLeft(s.AutoMargin))
+	})
+	ui.Show(duplicate, func() {
+		ui.Text(e.T("settingsSubagentCustomTypeExists")).Role(ui.RoleAlert).Style(caption, s.TextColor(s.Palette.Danger))
+	})
 	kit.Toolbar(func() {
 		for _, name := range []string{"DeepCoderWorkerL0", "teamwork_preview_explorer", "module-auditor", "backend-updater"} {
 			ui.ButtonBase().Label("+ "+name).Style(outline, s.Font("monospace"), s.Padding(2, 8), s.Height(22), s.FontSize(10.5), s.Radius(6), s.TextColor(variantText)).Children(func() { ui.Text("+ " + name) }).Disabled(func() bool {
