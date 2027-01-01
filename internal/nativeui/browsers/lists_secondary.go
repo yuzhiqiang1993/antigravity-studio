@@ -74,7 +74,7 @@ func (b *screen) systemRow(e *environment, sp model.SystemBrowserProfile) {
 				}
 			})
 			if email := b.email(sp.DetectedEmail); email != "" {
-				ui.Text(email).Style(mono).Tooltip(join(email, b.boundNames(e, bound)))
+				ui.Text(email).Style(mono).TruncateMiddle().Tooltip(join(email, b.boundNames(e, bound)))
 			}
 		})
 		ui.Row().Style(s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
@@ -87,12 +87,7 @@ func (b *screen) systemRow(e *environment, sp model.SystemBrowserProfile) {
 			}
 			action(b.T("browserActionOpen"), outlined, func() { kit.Icon("external-link", 12) }).Style(xs).Disabled(b.busy).OnClick(func() { b.launch("", &t, "") })
 			if len(e.ids) > 0 {
-				action(b.T("browserActionBindAccount"), outlined, nil).Style(xs).Disabled(b.busy).PopoverMenuButton(func(menu *ui.Menu) {
-					menuSurface(menu)
-					for _, id := range e.ids {
-						menu.Item(b.accountName(e, id)).Radio(e.binding(id) == t).OnClick(func() { b.saveBinding(e, id, t, nil) })
-					}
-				}, menuOptions(240, 260, true))
+				action(b.T("browserActionBindAccount"), outlined, nil).Style(xs).Disabled(b.busy).OnClick(func() { b.picker.Set(e.bindingRequest(t)) })
 			}
 			if t != e.DefaultTarget {
 				tool(b.T("browserActionSetDefault"), 26, func() { kit.Icon("star", 13) }).Style(s.Hover(s.TextColor(s.Palette.Accent), s.Background(quietHover))).Disabled(b.busy).OnClick(func() { b.setDefault(t, nil) })
@@ -149,6 +144,9 @@ func (b *screen) accountRow(e *environment, id string, bound target, cols s.Attr
 	actual := e.effective(bound, id)
 	name := b.targetName(e, actual)
 	idx, managed := e.profiles[actual.ProfileID]
+	if managed {
+		name = b.managedName(e, e.ManagedProfiles[idx])
+	}
 	running := e.targetRunning(actual)
 	following := bound.Mode == model.BrowserTargetSystemDefault
 	ui.Box().Style(
@@ -162,11 +160,10 @@ func (b *screen) accountRow(e *environment, id string, bound target, cols s.Attr
 			)
 		}
 		ui.Column().Style(s.MinWidth(0), s.Gap(3)).Children(func() {
-			b.title(b.accountName(e, id), false, func() {
-				if bound.NeedsConfirmation {
-					badge(b.T("backupBrowserReview"), statusWarning)
-				}
-			})
+			ui.Text(b.accountName(e, id)).Style(s.MaxLines(2), s.FontWeight(s.Semibold), s.FontSize(12.5), s.LineHeight(1.35)).TruncateMiddle().TooltipTruncated()
+			if bound.NeedsConfirmation {
+				badge(b.T("backupBrowserReview"), statusWarning)
+			}
 			if msg, severe := b.accountLoginMismatch(e, id, bound); severe {
 				ui.Text(msg).Style(line, warning, s.FontSize(11)).TooltipTruncated()
 			}
@@ -189,7 +186,7 @@ func (b *screen) accountTargetCell(e *environment, actual target, name string, f
 		}
 		ui.Column().Style(flex, s.Gap(2)).Children(func() {
 			ui.Text(name).Style(s.FontSize(12.5), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text),
-				s.When(following, s.TextColor(s.Palette.TextMuted)), s.SingleLine(true), s.MinWidth(0)).TooltipTruncated()
+				s.When(following, s.TextColor(s.Palette.TextMuted)), s.SingleLine(true), s.MinWidth(0)).TruncateMiddle().Tooltip(b.targetName(e, actual))
 			if following {
 				ui.Text(b.T("browserFollowGlobal")).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 			} else if running {
@@ -233,7 +230,7 @@ func (b *screen) accountActionsCell(e *environment, id string, bound, actual tar
 				menu.Item(b.T("browserAccountSpecEdit")).OnClick(func() { b.editor.Set(&editRequest{profile: e.ManagedProfiles[idx]}) })
 			}
 			if bound.Mode != model.BrowserTargetSystemDefault {
-				menu.Item(b.T("backupBrowserUnbindLocal")).OnClick(func() { b.saveBinding(e, id, target{Mode: model.BrowserTargetSystemDefault}, nil) })
+				menu.Item(b.T("backupBrowserUnbindLocal")).Danger().OnClick(func() { b.saveBinding(e, id, target{Mode: model.BrowserTargetSystemDefault}, nil) })
 			}
 		})
 	})

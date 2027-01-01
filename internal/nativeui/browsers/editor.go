@@ -107,7 +107,7 @@ func (b *screen) profileEditor(req *editRequest) {
 			ui.Text(title).Style(strong, s.FontSize(15))
 			if !creating && req.profile.Name != "" {
 				ui.Text("·").Style(subtle)
-				ui.Text(b.managedName(f.e, req.profile)).Style(subtle, s.FontSize(12.5))
+				ui.Text(b.managedName(f.e, req.profile)).Style(subtle, flex, s.FontSize(12.5)).TruncateMiddle().TooltipTruncated()
 			}
 			if req.profile.IsRunning {
 				badge(b.T("browserRunningBadge"), statusOK)
@@ -195,7 +195,7 @@ func (f *profileForm) identity() {
 						engine = f.e.Browsers[i].Engine
 					}
 					f.brand(id, engine, 14, false)
-					ui.Text(name).Style(flex, s.SingleLine(true), s.FontSize(12), s.FontWeight(s.Medium))
+					ui.Text(name).Style(flex, s.SingleLine(true), s.FontSize(12), s.FontWeight(s.Medium)).TruncateMiddle().TooltipTruncated()
 				})
 				if locked {
 					kit.Icon("lock", 12)
@@ -203,11 +203,11 @@ func (f *profileForm) identity() {
 					kit.Icon("chevron-down", 13)
 				}
 			}).PopoverMenuButton(func(menu *ui.Menu) {
-				menuSurface(menu)
+				kit.StyleMenu(menu)
 				for _, id := range f.kernels {
 					menuAction(menu, f.kernelName(f.e, id), func() { f.brand(id, f.e.Browsers[f.e.kernels[id]].Engine, 14, false) }).Radio(f.kernel.Peek() == id).OnClick(func() { f.kernel.Set(id) })
 				}
-			}, menuOptions(240, 260, false))
+			}, kit.MenuOptions(240, 260, false))
 		})
 	})
 	if m.NeedsBrowser {
@@ -216,7 +216,7 @@ func (f *profileForm) identity() {
 	if len(m.BoundAccountIDs) > 1 {
 		// 多账号共用的环境只能逐个修改绑定，不能整组覆盖。
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(f.boundNames(f.e, m.BoundAccountIDs)).Style(strong, flex)
+			ui.Text(f.boundNames(f.e, m.BoundAccountIDs)).Style(strong, flex).TooltipTruncated()
 			action(f.T("browserActionBindAccount"), outlined, nil).Style(xs).OnClick(func() { f.editor.Set(nil); f.switchTab(accountTab) })
 		})
 		f.proxySettings()
@@ -278,7 +278,7 @@ func (f *profileForm) advanced() {
 				ui.Text(f.T("browserAccountSpecDirectory")).Style(caption)
 				ui.Row().Style(s.Gap(8), s.Radius(8), s.Padding(6, 10), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.55))).Children(func() {
 					text := f.visible(path, "•••")
-					ui.Text(shortPath(text)).Style(mono, flex, s.FontSize(11)).Tooltip(text)
+					ui.Text(shortPath(text)).Style(mono, flex, s.FontSize(11)).TruncateMiddle().Tooltip(text)
 					action(f.T("browserFormRevealFolder"), textAction, func() { kit.Icon("folder-open", 12) }).Style(xs).Disabled(path == "").OnClick(func() { f.reveal(path) })
 				})
 			}

@@ -114,28 +114,6 @@ func tool(label string, size int, icon func()) ui.Element {
 		s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(quietHover), s.TextColor(s.Palette.Text)), s.Pressed(s.Background(s.Palette.SurfacePressed))).Children(icon)
 }
 
-func menuOptions(minWidth, maxHeight int, right bool) ui.PopoverMenuButtonOptions {
-	align := s.Start
-	if right {
-		align = s.End
-	}
-	return ui.PopoverMenuButtonOptions{
-		Placement: ui.Placement{Align: align, Offset: 4},
-		Panel: s.Of(s.MinWidth(minWidth), s.MaxHeight(maxHeight), s.Radius(12), s.Padding(6, 4), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-			s.Shadow(s.BoxShadow{Y: 16, Blur: 36, Spread: -8, Color: s.RGBA(15, 23, 42, .22)}),
-			s.Origin(0, 0), s.When(right, s.Origin(1, 0))),
-		Item: s.Of(s.Padding(6, 10), s.Radius(8), s.MinHeight(28), s.FontSize(12), s.FontWeight(s.Medium)),
-	}
-}
-
-// MyGo 在构造菜单时只接受常量样式，每次打开时解析当前色板和动态偏好。
-func menuSurface(menu *ui.Menu) {
-	menu.Style(s.Background(kit.PopupSurface()))
-	if motionAllowed() {
-		menu.Style(s.Enter(s.Scale(.97), s.Opacity(0)), transition(150, ui.CubicBezier(0, 0, .58, 1)))
-	}
-}
-
 func spin(icon ui.Element) { icon.Style(kit.SpinAttr()) }
 
 func (b *screen) submitAction(key string, face s.Attr, icon func()) ui.Element {

@@ -100,7 +100,7 @@ func (f *profileForm) fingerprintSettings() {
 					ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
 						ui.Text(label).Style(strong, s.FontSize(12), s.LineHeight(1.5))
 						ui.Show(f.isolated, func() {
-							kit.Icon("chevron-right", 12).Style(s.TextColor(secondary), s.When(open, s.Rotate(90)), feedback)
+							kit.Icon("chevron-right", 12).Style(s.TextColor(secondary), s.When(open, s.Rotate(90)), s.When(motionAllowed, feedback))
 						})
 					})
 					ui.Text(summary).Style(mono, s.LineHeight(1.5), s.TextColor(secondary)).Tooltip(summary)
@@ -117,7 +117,7 @@ func (f *profileForm) fingerprintSettings() {
 		ui.Show(func() bool { return f.isolated.Get() && open.Get() }, func() {
 			ui.Column().Style(s.Gap(10)).Children(func() {
 				separator()
-				columns(8, s.Tracks(s.Fr(1), s.Fixed(104), s.Fixed(104)), func() {
+				columns(8, s.Tracks(s.Fr(1), s.Fixed(138), s.Fixed(138)), func() {
 					f.gpuField(preview)
 					f.numberField("browserFormFingerprintCores", f.cores, preview, []string{"", "8", "10", "12", "14", "16"}, "C")
 					f.numberField("browserFormFingerprintMemory", f.memory, preview, []string{"", "8", "16", "32"}, "G")

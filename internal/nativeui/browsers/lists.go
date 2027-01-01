@@ -75,13 +75,17 @@ func (b *screen) managedList(e *environment, query string) {
 
 func (b *screen) empty(tab int, query string) {
 	ui.Column().Style(tableCardStyle, s.Gap(12), s.Padding(44, 24), s.Align(s.Center), s.TextAlign(s.Center)).Children(func() {
+		if query != "" {
+			key := "browserEmptySearch"
+			if tab == accountTab {
+				key = "accountsNoMatchingAccounts"
+			}
+			b.emptySearch(key, b.query, b.search)
+			return
+		}
 		if tab == managedTab {
 			ui.Box().Style(s.Width(40), s.Height(40), s.Align(s.Center), s.Justify(s.Center), s.Radius(12),
 				s.Background(s.Palette.Accent.Alpha(.10)), s.TextColor(kit.TitleColor)).Children(func() { kit.Icon("folder-plus", 18) })
-			if query != "" {
-				ui.Text(b.T("browserEmptySearch")).Style(strong)
-				return
-			}
 			ui.Column().Style(s.Gap(4), s.MaxWidth(420), s.Align(s.Center)).Children(func() {
 				ui.Text(b.T("browserEmptyManagedTitle")).Style(s.FontWeight(s.Semibold), s.FontSize(13.5))
 				ui.Text(b.T("browserEmptyManagedDesc")).Style(kit.MutedStyle, s.LineHeight(1.6))
@@ -90,10 +94,6 @@ func (b *screen) empty(tab int, query string) {
 			return
 		}
 		switch {
-		case tab == accountTab && query != "":
-			kit.Muted(b.T("accountsNoMatchingAccounts"))
-		case query != "":
-			kit.Muted(b.T("browserEmptySearch"))
 		case tab == systemTab:
 			kit.Muted(b.T("browserEmptySystem"))
 		case tab == accountTab:
@@ -105,9 +105,17 @@ func (b *screen) empty(tab int, query string) {
 	})
 }
 
+func (b *screen) emptySearch(key string, query *ui.Signal[string], input ui.Element) {
+	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.PaddingY(10), s.Gap(6)).Children(func() {
+		kit.Icon("search", 16).Style(s.TextColor(s.Palette.TextMuted))
+		ui.Text(b.T(key)).Style(s.FontSize(13), s.FontWeight(s.Medium))
+		kit.DialogQuietButton(b.T("commonClearInput"), "x", func() { query.Set(""); input.Focus() }).Style(s.TextColor(kit.TitleColor), s.FontSize(12))
+	})
+}
+
 func (b *screen) title(name string, current bool, badges func()) {
-	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-		ui.Text(name).Style(strong, s.LineHeight(1.4), s.Shrink(1)).TooltipTruncated()
+	ui.Row().Style(s.Gap(4), s.Align(s.Center), s.MinWidth(0), s.Wrap(true)).Children(func() {
+		ui.Text(name).Style(strong, s.LineHeight(1.4), s.MaxWidth(s.Fill), s.Shrink(1)).TruncateMiddle().TooltipTruncated()
 		if badges != nil {
 			badges()
 		}
@@ -170,7 +178,7 @@ func (b *screen) managedIdentityCell(e *environment, m model.ManagedBrowserProfi
 			})
 			sub := join(cmp.Or(b.boundNames(e, m.BoundAccountIDs), b.email(m.DetectedEmail)), b.visible(m.Note, ""))
 			if sub != "" {
-				ui.Text(sub).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.MinWidth(0)).TooltipTruncated()
+				ui.Text(sub).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MaxLines(2), s.BreakAll(true), s.MinWidth(0)).TruncateMiddle().TooltipTruncated()
 			}
 		})
 	})
@@ -232,7 +240,7 @@ func (b *screen) managedFingerprintCell(m model.ManagedBrowserProfileView, showD
 	ui.Column().Style(s.MinWidth(0), s.Gap(2)).Children(func() {
 		ui.Row().Style(s.Gap(5), s.Align(s.Center), s.MinWidth(0)).Children(func() {
 			kit.Icon("fingerprint-pattern", 11).Style(s.TextColor(s.Palette.TextMuted), s.Opacity(.72))
-			ui.Text(fp).Style(s.Font("monospace"), s.FontSize(11.5), s.TextColor(s.Palette.Text), s.SingleLine(true), flex).TooltipTruncated()
+			ui.Text(fp).Style(s.Font("monospace"), s.FontSize(11.5), s.TextColor(s.Palette.Text), s.SingleLine(true), flex).TruncateMiddle().TooltipTruncated()
 		})
 		if locale != "" || showDisk {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
@@ -300,13 +308,13 @@ func menuAction(menu *ui.Menu, label string, icon func()) *ui.MenuItem {
 	return menu.Item(label).Content(func(ui.MenuItemContent) {
 		ui.Row().Group().Style(s.Gap(8), s.MinWidth(146)).Children(func() {
 			ui.Box().Style(iconMotion).Children(icon)
-			ui.Text(label).Style(s.FontSize(12), s.SingleLine(true))
+			ui.Text(label).Style(s.FontSize(12), s.MaxWidth(240), s.MinWidth(0), s.SingleLine(true)).TruncateMiddle().TooltipTruncated()
 		})
 	})
 }
 
 func (b *screen) more(build func(*ui.Menu)) {
-	tool(b.T("accountsMoreActionsTooltip"), 26, func() { kit.Icon("ellipsis-vertical", 14) }).Disabled(b.busy).PopoverMenuButton(func(menu *ui.Menu) { menuSurface(menu); build(menu) }, menuOptions(176, 320, true))
+	tool(b.T("accountsMoreActionsTooltip"), 26, func() { kit.Icon("ellipsis-vertical", 14) }).Disabled(b.busy).PopoverMenuButton(func(menu *ui.Menu) { kit.StyleMenu(menu); build(menu) }, kit.MenuOptions(176, 320, true))
 }
 
 func (b *screen) targetActions(menu *ui.Menu, e *environment, t target, available bool) {
@@ -336,7 +344,7 @@ func (b *screen) closeTarget(t target, name string) {
 }
 
 func (b *screen) clearCache(id, name string) {
-	b.Confirm(b.T("browserActionClearCache"), name, func() {
+	b.ConfirmDanger(b.T("browserActionClearCache"), name, b.T("browserActionClearCache"), func() {
 		svc := b.Svc
 		var bytes int64
 		b.write(func() error {
@@ -386,14 +394,26 @@ func (b *screen) deleteBanner(m model.ManagedBrowserProfileView, name string, de
 		if len(m.BoundAccountIDs) > 0 {
 			text = join(text, b.T("browserBoundCount", "count", strconv.Itoa(len(m.BoundAccountIDs))))
 		}
+		if data := b.data.Get(); data != nil && data.DefaultTarget == managedTarget(m.ID) {
+			text = join(text, b.T("browserActionIsDefault"))
+		}
 		return text
 	}
-	ui.Row().Style(s.Wrap(true), s.Gap(8), s.Padding(8, 12), s.Radius(8), s.BorderWidth(1), s.BorderColor(s.Palette.Danger.Alpha(.35)), s.Background(s.LightDark(s.Hex("#fdecec"), s.Hex("#3b1215")).Alpha(.36))).Children(func() {
-		ui.Column().Style(flex, s.MinWidth(s.Percent(40)), s.Gap(2)).Children(func() {
-			ui.Text(title).Style(s.FontWeight(s.Semibold), s.FontSize(11.5), s.TextColor(s.Palette.Danger), s.BreakAll(true))
+	cancel := func() { deleting.Set("") }
+	ui.Row().Role(ui.RoleAlert).Style(kit.DialogBannerStyle(s.Palette.Danger), s.Align(s.Center), s.Wrap(true), s.Padding(10, 12), s.Gap(8)).OnKey(func(k ui.KeyEvent) bool {
+		if k.Key == ui.KeyEscape && k.Mods == 0 {
+			cancel()
+			return true
+		}
+		return false
+	}).Children(func() {
+		kit.Icon("triangle-alert", 16).Style(s.TextColor(s.Palette.Danger))
+		ui.Column().Style(flex, s.MinWidth(s.Percent(40)), s.Gap(4)).Children(func() {
+			ui.Text(title).Style(s.FontWeight(s.Semibold), s.FontSize(12.5), s.TextColor(s.Palette.Danger), s.LineHeight(1.4))
 			ui.Text(detail).Style(caption)
 		})
-		action(b.T("commonCancel"), outlined, nil).Style(xs).OnClick(func() { deleting.Set("") }).Focus()
+		ui.Show(func() bool { return !ready.Get() }, func() { kit.SpinIcon("refresh-cw", 14, s.TextColor(s.Palette.TextMuted)).Label(b.T("commonLoading")) })
+		kit.DialogOutlineButton(b.T("commonCancel"), "", cancel).Style(s.Height(30), s.FontSize(12)).AutoFocus()
 		if m.IsRunning {
 			action(b.T("browserActionCloseInstance"), neutral, nil).Style(xs).Disabled(b.busy).OnClick(func() { b.closeProfile(m.ID, name) })
 			return
@@ -402,9 +422,12 @@ func (b *screen) deleteBanner(m model.ManagedBrowserProfileView, name string, de
 		if m.IsExternalDir {
 			label = b.T("browserActionRemoveRef")
 		}
-		action(label, kit.DangerFillStyle(), nil).Label(b.T("commonConfirm")).Style(xs).Disabled(func() bool { return !ready.Get() || b.busy() }).OnClick(func() {
+		kit.DialogDangerButton(label, "trash-2", func() {
+			if deleting.Peek() != m.ID || !ready.Peek() || b.busy() {
+				return
+			}
 			svc, id := b.Svc, m.ID
 			b.write(func() error { return svc.DeleteManagedBrowserProfile(id) }, func() { deleting.Set(""); b.Toast(b.T("browserToastDeleted", "name", name)) })
-		})
+		}).Label(b.T("commonConfirm")).Style(s.Height(30), s.FontSize(12)).Disabled(func() bool { return !ready.Get() || b.busy() })
 	})
 }

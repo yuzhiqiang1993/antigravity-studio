@@ -194,7 +194,7 @@ func matches(query string, fields ...string) bool {
 		return true
 	}
 	text := strings.ToLower(strings.Join(fields, " "))
-	for term := range strings.FieldsSeq(query) {
+	for term := range strings.FieldsSeq(strings.ToLower(query)) {
 		if !strings.Contains(text, term) {
 			return false
 		}
@@ -225,7 +225,7 @@ func shortPath(path string) string {
 
 func hint(text string) {
 	if text != "" {
-		ui.Text(text).Style(mono).Tooltip(text)
+		ui.Text(text).Style(mono).TruncateMiddle().TooltipTruncated()
 	}
 }
 

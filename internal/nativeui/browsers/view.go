@@ -44,6 +44,7 @@ type screen struct {
 	data                *ui.Signal[*environment]
 	tab                 *ui.Signal[int]
 	query               *ui.Signal[string]
+	search              ui.Element
 	loading, failed     *ui.Signal[bool]
 	editor              *ui.Signal[*editRequest]
 	picker              *ui.Signal[*pickRequest]
@@ -70,7 +71,7 @@ func (b *screen) attach() {
 	p.AccountManagerHeader(p.PrivacyIcon)
 	p.BeforeLeave = func(leave func()) {
 		if b.editor.Peek() != nil {
-			p.Confirm(p.T("providerDiscardConfirmTitle"), p.T("themeWorkbenchUnsaved"), leave)
+			p.ConfirmDiscard(p.T("themeWorkbenchUnsaved"), leave)
 			return
 		}
 		leave()
@@ -199,7 +200,10 @@ func (b *screen) render() {
 				return
 			}
 			b.controlBar()
-			ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.Gap(10), s.Padding(0, 0, 8, 0)).Children(func() {
+			body := ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0), s.Gap(10), s.Padding(0, 0, 8, 0))
+			ui.Watch(b.query.Get, func(string, string) { body.ScrollTo(0, 0) })
+			ui.Watch(b.tab.Get, func(int, int) { body.ScrollTo(0, 0) })
+			body.Children(func() {
 				b.globalStrip()
 				ui.Show(b.failed, func() {
 					kit.Toolbar(func() {
@@ -210,7 +214,7 @@ func (b *screen) render() {
 				kit.TabContent(b.tab.Get, s.Of(s.Width(s.Fill), s.Gap(12), s.NoShrink(true)), func(tab int) {
 					ui.Dynamic(func() {
 						if e := b.data.Get(); e != nil {
-							b.list(e, tab, strings.ToLower(strings.TrimSpace(b.query.Get())))
+							b.list(e, tab, strings.TrimSpace(b.query.Get()))
 						} else if !b.failed.Get() {
 							kit.Toolbar(func() { kit.Spinner(); kit.Muted(b.T("commonLoading")) })
 						}
@@ -259,48 +263,53 @@ func (b *screen) controlBar() {
 				seg.Choice(i).Label(label).Style(s.When(compact, s.Padding(0, 7), s.FontSize(11.5)))
 			}
 		})
-		ui.Box().Style(s.Grow(1), s.MinWidth(0))
-		search := b.T("browserSearchPlaceholder")
-		ui.SearchField(b.query).Placeholder(search).Label(search).Style(
-			fieldStyle, s.Grow(1), s.MinWidth(116), s.MaxWidth(205),
-			s.When(compact, s.MinWidth(100), s.MaxWidth(150)),
-			s.When(func() bool { w := width.Get().Width; return w > 0 && w < 640 }, s.Width(s.Fill), s.MaxWidth(s.Fill)),
-			s.FontSize(12),
-		)
-		ui.Dynamic(func() {
-			if e := b.data.Get(); e != nil && e.running > 0 {
-				count := strconv.Itoa(e.running)
-				full := b.T("browserActionCloseAllRunning", "count", count)
-				label := full
-				if compact() {
-					label = count
-				}
-				action(label, destructive, func() { kit.Icon("power", 13) }).Label(full).Disabled(b.busy).
-					Tooltip(b.T("browserTopBarCloseAllTooltip", "count", count)).OnClick(func() { b.closeAll(count) })
-			}
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.MaxWidth(s.Fill), s.When(func() bool { return width.Get().Width < 820 }, s.Width(s.Fill)), s.Gap(6), s.Align(s.Center), s.Justify(s.End), s.Wrap(true)).Children(func() {
+			b.controlActions(width, compact)
 		})
-		ui.DynamicOn(func() bool { w := width.Get().Width; return w > 0 && w < 1140 }, func(iconOnly bool) {
-			if iconOnly {
-				tool(b.T("browserAiAssistBtn"), 34, func() { kit.Icon("sparkles", 14) }).Tooltip(b.T("browserAiAssistTooltip")).
-					Style(s.Radius(9), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.52)), s.Background(s.Palette.Surface),
-						s.Hover(s.Background(s.Palette.Accent.Alpha(.09)), s.BorderColor(s.Palette.Accent.Alpha(.38)), s.TextColor(s.Palette.Accent))).OnClick(b.copySetup)
-				return
-			}
-			kit.DialogQuietButton(b.T("browserAiAssistBtn"), "sparkles", b.copySetup).
-				Tooltip(b.T("browserAiAssistTooltip")).
-				Style(s.Height(34), s.Padding(0, 10), s.Radius(9), s.FontSize(12))
-		})
-		tool(b.T("browserRefreshScan"), 34, func() {
-			ui.Dynamic(func() {
-				icon := kit.Icon("refresh-cw", 14)
-				if b.loading.Get() {
-					spin(icon)
-				}
-			})
-		}).Style(s.Radius(9), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.52)), s.Background(s.Palette.Surface),
-			s.Disabled(s.Opacity(.5))).Disabled(b.loading).OnClick(b.refresh)
-		action(b.T("browserCreateManagedBtn"), primary, func() { kit.Icon("plus", 14) }).Disabled(func() bool { return b.data.Get() == nil || b.busy() }).OnClick(b.create)
 	})
+}
+
+func (b *screen) controlActions(width ui.Reader[ui.Size], compact func() bool) {
+	search := b.T("browserSearchPlaceholder")
+	ui.SearchField(b.query).Password(b.Private).Placeholder(search).Label(search).Ref(&b.search).Style(
+		fieldStyle, s.Grow(1), s.Basis(144), s.MinWidth(128), s.MaxWidth(235),
+		s.When(func() bool { w := width.Get().Width; return w > 0 && w < 820 }, s.MaxWidth(s.Fill)),
+		s.FontSize(12),
+	)
+	ui.Shortcut(ui.Cmd, ui.KeyF, func() { b.search.Focus() })
+	ui.Dynamic(func() {
+		if e := b.data.Get(); e != nil && e.running > 0 {
+			count := strconv.Itoa(e.running)
+			full := b.T("browserActionCloseAllRunning", "count", count)
+			label := full
+			if compact() {
+				label = count
+			}
+			action(label, destructive, func() { kit.Icon("power", 13) }).Label(full).Disabled(b.busy).
+				Tooltip(b.T("browserTopBarCloseAllTooltip", "count", count)).OnClick(func() { b.closeAll(count) })
+		}
+	})
+	ui.DynamicOn(func() bool { w := width.Get().Width; return w > 0 && w < 1140 }, func(iconOnly bool) {
+		if iconOnly {
+			tool(b.T("browserAiAssistBtn"), 34, func() { kit.Icon("sparkles", 14) }).Tooltip(b.T("browserAiAssistTooltip")).
+				Style(s.Radius(9), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.52)), s.Background(s.Palette.Surface),
+					s.Hover(s.Background(s.Palette.Accent.Alpha(.09)), s.BorderColor(s.Palette.Accent.Alpha(.38)), s.TextColor(s.Palette.Accent))).OnClick(b.copySetup)
+			return
+		}
+		kit.DialogQuietButton(b.T("browserAiAssistBtn"), "sparkles", b.copySetup).
+			Tooltip(b.T("browserAiAssistTooltip")).
+			Style(s.Height(34), s.Padding(0, 10), s.Radius(9), s.FontSize(12))
+	})
+	tool(b.T("browserRefreshScan"), 34, func() {
+		ui.Dynamic(func() {
+			icon := kit.Icon("refresh-cw", 14)
+			if b.loading.Get() {
+				spin(icon)
+			}
+		})
+	}).Style(s.Radius(9), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.52)), s.Background(s.Palette.Surface),
+		s.Disabled(s.Opacity(.5))).Disabled(b.loading).OnClick(b.refresh)
+	action(b.T("browserCreateManagedBtn"), primary, func() { kit.Icon("plus", 14) }).Disabled(func() bool { return b.data.Get() == nil || b.busy() }).OnClick(b.create)
 }
 
 func (b *screen) switchTab(tab int) {
@@ -390,7 +399,7 @@ func (b *screen) closeAll(count string) {
 		}
 		body += "\n" + b.T("browserCloseAllIncludeDefaultHint", "target", name)
 	}
-	b.Confirm(b.T("browserTopMenuCloseAll"), body, func() {
+	b.ConfirmDanger(b.T("browserTopMenuCloseAll"), body, b.T("browserTopMenuCloseAll"), func() {
 		svc := b.Svc
 		var closed int
 		b.write(func() error {

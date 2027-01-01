@@ -226,7 +226,7 @@ func (b *screen) urlRows(draft *ui.Signal[[]string]) {
 		label := b.urlLabel(raw)
 		ui.Row().Style(s.Gap(8), s.Radius(8), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.48)), s.Padding(6, 10)).Children(func() {
 			ui.Text(fmt.Sprintf("%d", i+1)).Style(mono, s.Width(16), s.TextAlign(s.Center))
-			ui.Text(label).Style(mono, flex, s.FontSize(11.5), s.TextColor(s.Palette.Text)).Tooltip(label)
+			ui.Text(label).Style(mono, flex, s.FontSize(11.5), s.TextColor(s.Palette.Text)).TruncateMiddle().TooltipTruncated()
 			ui.Row().Style(s.Gap(2)).Children(func() {
 				if i > 0 {
 					tool(fmt.Sprintf("%s %d → %d", b.T("browserLaunchUrlsLabel"), i+1, i), 24, func() { kit.Icon("arrow-up", 12) }).OnClick(func() {
@@ -235,7 +235,7 @@ func (b *screen) urlRows(draft *ui.Signal[[]string]) {
 						draft.Set(next)
 					})
 				}
-				tool(b.T("browserKernelRemoveBtn"), 24, func() { kit.Icon("x", 12) }).Style(s.Hover(s.TextColor(s.Palette.Danger), s.Background(quietHover))).Disabled(len(items) <= 1).OnClick(func() {
+				tool(b.T("browserKernelRemoveBtn"), 26, func() { kit.Icon("x", 13) }).Label(fmt.Sprintf("%s · %d", b.T("browserKernelRemoveBtn"), i+1)).Style(s.Hover(s.TextColor(s.Palette.Danger), s.Background(quietHover))).Disabled(len(items) <= 1).OnClick(func() {
 					draft.Set(slices.Delete(slices.Clone(items), i, i+1))
 				})
 			})

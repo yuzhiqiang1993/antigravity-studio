@@ -105,7 +105,7 @@ func (f *profileForm) proxyPickerButton() {
 			return name
 		}).Style(flex, s.FontSize(12), s.FontWeight(s.Medium), s.SingleLine(true))
 		kit.Icon("chevron-down", 13).Style(s.TextColor(s.Palette.TextMuted))
-	}).PopoverMenuButton(func(menu *ui.Menu) { f.proxyMenu(menu, f.manualProxy()) }, menuOptions(320, 340, false))
+	}).PopoverMenuButton(func(menu *ui.Menu) { f.proxyMenu(menu, f.manualProxy()) }, kit.MenuOptions(320, 340, false))
 }
 
 func (f *profileForm) manualProxy() *ui.Signal[bool] {
@@ -150,7 +150,7 @@ func (f *profileForm) proxyManualRow() {
 }
 
 func (f *profileForm) proxyMenu(menu *ui.Menu, manual *ui.Signal[bool]) {
-	menuSurface(menu)
+	kit.StyleMenu(menu)
 	menu.Item(f.T("browserFormProxySectionModes")).Disabled(true)
 	for _, mode := range []string{model.BrowserProxyModeSystem, model.BrowserProxyModeAccount, model.BrowserProxyModeGlobal} {
 		item := menuAction(menu, f.proxyMode(mode), func() {

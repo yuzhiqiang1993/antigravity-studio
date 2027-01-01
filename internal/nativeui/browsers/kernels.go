@@ -181,7 +181,7 @@ func (b *screen) removeKernel(e *environment, id, name string) {
 	if count > 0 {
 		detail = append(detail, b.T("browserBoundCount", "count", strconv.Itoa(count)))
 	}
-	b.Confirm(join(b.T("browserKernelRemoveBtn"), name), strings.Join(detail, "\n"), func() {
+	b.ConfirmDanger(join(b.T("browserKernelRemoveBtn"), name), strings.Join(detail, "\n"), b.T("browserKernelRemoveBtn"), func() {
 		svc := b.Svc
 		b.write(func() error { return svc.RemoveCustomBrowser(id) }, func() { b.Toast(b.T("browserToastCustomRemoved")) })
 	})
