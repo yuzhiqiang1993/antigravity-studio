@@ -18,12 +18,14 @@ type launchCheck struct {
 }
 
 func (d *dashboard) confirmProcess(k, action string) {
-	title, body := "hostRestartConfirmTitle", "hostRestartConfirmMessage"
-	if action == "terminate" {
-		title, body = "hostKillConfirmTitle", "hostKillConfirmMessage"
-	}
 	name := hostName(k)
-	d.Confirm(d.T(title, "hostName", name), d.T(body, "hostName", name), func() { d.control(k, action, false) })
+	run := func() { d.control(k, action, false) }
+	if action == "terminate" {
+		title := d.T("hostKillConfirmTitle", "hostName", name)
+		d.ConfirmDanger(title, d.T("hostKillConfirmMessage", "hostName", name), title, run)
+		return
+	}
+	d.Confirm(d.T("hostRestartConfirmTitle", "hostName", name), d.T("hostRestartConfirmMessage", "hostName", name), run)
 }
 
 func (d *dashboard) control(k, action string, direct bool) {
@@ -73,7 +75,7 @@ func (d *dashboard) control(k, action string, direct bool) {
 
 func (d *dashboard) clearKey(k string, resume *launchCheck) {
 	name, svc := hostName(k), d.Svc
-	d.Confirm(d.T("hostLocalApiKeyConfirmTitle"), d.T("hostLocalApiKeyConfirmMessage", "hostName", name), func() {
+	d.ConfirmDanger(d.T("hostLocalApiKeyConfirmTitle"), d.T("hostLocalApiKeyConfirmMessage", "hostName", name), d.T("hostLocalApiKeyClearBtn"), func() {
 		var hosts []model.HostDetailedStatus
 		d.Do("host", func() error {
 			if err := svc.ClearHostLocalGeminiApiKey(k); err != nil {
@@ -172,7 +174,7 @@ func (d *dashboard) preflightDialog(check *launchCheck, panel ui.Element) {
 		})
 	}, func() {
 		kit.DialogOutlineButton(d.T("commonCancel"), "", closeDialog).Focus()
-		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.MaxWidth(s.Fill), s.Wrap(true), s.Justify(s.End)).Children(func() {
 			kit.DialogOutlineButton(d.T(force), "", func() { closeDialog(); d.control(k, check.action, true) }).Disabled(d.checking)
 			if !localOnly {
 				kit.DialogPrimaryButton(d.T("hostLaunchPreflightRetryAndLaunch"), "refresh-cw", func() { closeDialog(); d.control(k, check.action, false) }).Disabled(d.checking)
@@ -265,8 +267,8 @@ func (d *dashboard) pathDialog(state *pathSettings, panel ui.Element) {
 			})
 		}
 	}, func() {
-		kit.DialogOutlineButton(d.T("settingsHostLaunchReset"), "rotate-ccw", func() { path.Set(""); args.Set(""); check.Set("") }).Disabled(busy)
-		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+		kit.DialogQuietButton(d.T("settingsHostLaunchReset"), "rotate-ccw", func() { path.Set(""); args.Set(""); check.Set("") }).Disabled(busy)
+		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.MaxWidth(s.Fill), s.Wrap(true), s.Justify(s.End)).Children(func() {
 			kit.DialogOutlineButton(d.T("commonCancel"), "", closeDialog)
 			kit.DialogPrimaryButton(d.T("commonSave"), "save", save).Disabled(busy)
 		})

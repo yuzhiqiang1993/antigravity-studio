@@ -228,10 +228,7 @@ func (d *dashboard) updateButton(h model.HostDetailedStatus) {
 }
 
 func (d *dashboard) cliUpgradeMenu(m *ui.Menu, hostType, version string) {
-	m.Style(s.Background(kit.PopupSurface()))
-	if !ui.Current().Preferences().ReduceMotion {
-		m.Style(s.Enter(s.Scale(.97), s.Opacity(0)), transition(150, ui.CubicBezier(0, 0, .58, 1)))
-	}
+	kit.StyleMenu(m)
 	item := func(label, icon string) *ui.MenuItem {
 		return m.Item(label).Content(func(ui.MenuItemContent) {
 			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
@@ -260,15 +257,9 @@ func (d *dashboard) cliUpgradeMenu(m *ui.Menu, hostType, version string) {
 }
 
 func cliUpgradeMenuOptions(open *ui.Signal[bool]) ui.PopoverMenuButtonOptions {
-	return ui.PopoverMenuButtonOptions{
-		Placement: ui.Placement{Align: s.Start, Offset: 4},
-		Open:      open,
-		Panel: s.Of(s.MinWidth(212), s.MaxHeight(320), s.Radius(12), s.Padding(6, 4), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.85)),
-			s.Shadow(s.BoxShadow{Y: 14, Blur: 32, Spread: -6, Color: s.RGBA(15, 23, 42, .20)}, s.BoxShadow{Y: 2, Blur: 6, Spread: -2, Color: s.RGBA(15, 23, 42, .06)}),
-			s.Origin(0, 0)),
-		Item:      s.Of(s.Radius(8), s.Padding(6, 10), s.FontSize(12), s.MinHeight(28)),
-		Separator: s.Margin(4, 0),
-	}
+	opts := kit.MenuOptions(212, 320, false)
+	opts.Open = open
+	return opts
 }
 
 func (d *dashboard) notices() {
