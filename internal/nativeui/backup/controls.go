@@ -82,7 +82,7 @@ func busyButton(label func() string, primary bool, icon func(), busy func() bool
 		} else {
 			draw()
 		}
-		ui.Text(label).Style(s.SingleLine(true)).Tooltip(label)
+		ui.Text(label).Style(s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 	})
 }
 
@@ -127,6 +127,6 @@ func alert(text string, color s.Color) {
 		default:
 			kit.Icon("info", 14).Style(s.MarginTop(2))
 		}
-		ui.Text(text).Style(cell(1), s.FontSize(11), s.LineHeight(1.625), s.When(color == s.Palette.Danger, s.MaxLines(4))).Tooltip(text)
+		ui.Text(text).Style(cell(1), s.FontSize(12), s.LineHeight(1.45), s.When(color == s.Palette.Danger, s.MaxLines(3))).TooltipTruncated()
 	})
 }

@@ -26,13 +26,18 @@ func (w *workspace) field(f *targetForm, value *ui.Signal[string], label, hint s
 				return strings.Contains(text, "?") || strings.Contains(text, "@") && !strings.HasPrefix(text, "git@")
 			}
 			return false
-		}).OnChange(f.clearNotice)
+		}).OnChange(func() {
+			if value == f.endpoint || value == f.username {
+				f.secret.Set("")
+			}
+			f.clearNotice()
+		})
 		if hint != "" {
 			input.Placeholder(w.T(hint))
 		} else if value == f.bucket {
 			input.Placeholder("agy-sync-vault")
 		}
-		input.Label(w.T(label)).Style(inputStyle, s.Width(s.Fill))
+		f.track(label, input.Label(w.T(label)).Style(inputStyle, s.Width(s.Fill)))
 		if value == f.endpoint && f.preset.backend == model.SyncBackendWebDAV {
 			ui.Text(w.T("backupFieldWebDAVHint")).Style(hintStyle)
 		}
@@ -40,15 +45,15 @@ func (w *workspace) field(f *targetForm, value *ui.Signal[string], label, hint s
 }
 
 func (w *workspace) secretField(f *targetForm, status model.SyncTargetStatus, label, hint string) {
-	w.passwordInput(f.secret, label, func() string {
-		if keepSecret(status, f.preset.backend, f.endpoint.Get(), f.username.Get()) {
+	f.track(label, w.passwordInput(f.secret, label, func() string {
+		if status.HasSecret && status.Config.CanReuseSecret(model.SyncTargetConfig{Backend: f.preset.backend, Endpoint: f.endpoint.Get(), Username: f.username.Get()}) {
 			return w.T("backupFieldSecretSavedPlaceholder")
 		}
 		if hint != "" {
 			return w.T(hint)
 		}
 		return ""
-	}, f.clearNotice)
+	}, f.clearNotice))
 }
 
 func (w *workspace) backendFields(f *targetForm, status model.SyncTargetStatus) {
@@ -56,7 +61,7 @@ func (w *workspace) backendFields(f *targetForm, status model.SyncTargetStatus) 
 		ui.Column().Style(s.Gap(6)).Children(func() {
 			ui.Text(w.T("backupFieldLocalPath")).Style(fieldTitle)
 			ui.Row().Style(s.Gap(8)).Children(func() {
-				ui.TextInput(f.path).Password(w.Private).Placeholder("~/Sync/"+syncFolder).OnChange(f.clearNotice).Label(w.T("backupFieldLocalPath")).Style(inputStyle, cell(1))
+				f.track("backupFieldLocalPath", ui.TextInput(f.path).Password(w.Private).Placeholder("~/Sync/"+syncFolder).OnChange(f.clearNotice).Label(w.T("backupFieldLocalPath")).Style(inputStyle, cell(1)))
 				button(w.T("backupPickFolder"), false, folderIcon, func() {
 					svc, title := w.Svc, w.T("backupFieldLocalPath")
 					var path string
@@ -72,6 +77,7 @@ func (w *workspace) backendFields(f *targetForm, status model.SyncTargetStatus) 
 					})
 				}).Style(s.MaxWidth(s.Percent(55)))
 			})
+			w.pathHint(f.path)
 			ui.Text(w.T("backupFieldLocalPathHint")).Style(hintStyle)
 		})
 		return
@@ -138,10 +144,10 @@ func (w *workspace) gitFields(f *targetForm, status model.SyncTargetStatus) {
 	}
 	ui.Column().Style(s.Gap(4)).Children(func() {
 		heading("backupFieldGitHubRepo", "backupFieldGitHubCreateRepo", repo)
-		ui.TextInput(f.repo).Password(func() bool {
+		f.track("backupFieldGitHubRepo", ui.TextInput(f.repo).Password(func() bool {
 			text := f.repo.Get()
 			return w.Private || strings.Contains(text, "?") || strings.Contains(text, "@") && !strings.HasPrefix(text, "git@")
-		}).OnChange(f.clearNotice).Placeholder(w.T("backupFieldGitHubRepoPlaceholder")).Label(w.T("backupFieldGitHubRepo")).Style(inputStyle, s.Width(s.Fill))
+		}).OnChange(f.clearNotice).Placeholder(w.T("backupFieldGitHubRepoPlaceholder")).Label(w.T("backupFieldGitHubRepo")).Style(inputStyle, s.Width(s.Fill)))
 	})
 	fieldPair(func() {
 		w.field(f, f.branch, "backupFieldGitHubBranch", branch)
@@ -151,5 +157,27 @@ func (w *workspace) gitFields(f *targetForm, status model.SyncTargetStatus) {
 		heading(token, create, pat)
 		w.secretField(f, status, token, hint)
 		ui.Text(w.T(info)).Style(hintStyle)
+	})
+}
+
+// 原生单行输入框失焦时从开头显示。长路径额外保留末级目录与文件名，隐私模式下不挂载提示。
+func (w *workspace) pathHint(path *ui.Signal[string]) {
+	if w.Private {
+		return
+	}
+	ui.Dynamic(func() {
+		raw := strings.TrimSpace(path.Get())
+		if len([]rune(raw)) < 28 || kit.ContainsCredential(raw) {
+			return
+		}
+		parts := strings.Split(strings.TrimRight(strings.ReplaceAll(raw, `\`, "/"), "/"), "/")
+		tail := strings.Join(parts[max(0, len(parts)-2):], "/")
+		if tail == "" {
+			return
+		}
+		if len(parts) > 2 {
+			tail = "…/" + tail
+		}
+		ui.Text(tail).Style(secondary, s.BreakAll(true), s.MaxLines(2), s.FontSize(11.5), s.TextColor(kit.TitleColor)).Tooltip(raw)
 	})
 }

@@ -117,26 +117,6 @@ func gitName(backend, repo string) string {
 	return name + " · " + repo
 }
 
-// 保存的访问密钥只在原服务与原账号上复用，切换协议、主机、端口时必须重新输入。
-func keepSecret(status model.SyncTargetStatus, backend, endpoint, user string) bool {
-	cfg := status.Config
-	if !status.HasSecret || backend != cfg.Backend || backend == model.SyncBackendLocal {
-		return false
-	}
-	if backend == model.SyncBackendGitHub || backend == model.SyncBackendGitee {
-		return true
-	}
-	if strings.TrimSpace(user) != cfg.Username {
-		return false
-	}
-	old, err := url.Parse(cfg.Endpoint)
-	if err != nil || old.Host == "" {
-		return false
-	}
-	next, err := url.Parse(strings.TrimSpace(endpoint))
-	return err == nil && next.User == nil && old.Scheme == next.Scheme && strings.EqualFold(old.Host, next.Host)
-}
-
 func initialConfig(status model.SyncTargetStatus, selected preset) model.SyncTargetConfig {
 	cfg := status.Config
 	_, current := selectedPreset(cfg.Backend, cfg.Preset)

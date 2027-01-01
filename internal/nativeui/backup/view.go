@@ -58,7 +58,7 @@ func (w *workspace) mount() {
 		n.mount()
 	}
 	w.render()
-	p.On("desktop_refresh account_list_updated config_updated", w.refresh)
+	p.On("desktop_refresh account_list_updated config_updated external_control_action", w.refresh)
 	p.On("account_quota_updated", w.reloadAccounts)
 	// 写入中途失败也可能已合入部分账号或策略，重新读取本机真实结果。
 	ui.Watch(w.writing, func(active, was bool) {
@@ -183,16 +183,11 @@ func (w *workspace) render() {
 			})
 		})
 	})
-	ui.DialogFor(w.target, w.targetDialog)
+	kit.EditDialog(w.Page, w.target, w.T("backupConfigTitle"), w.targetLocked, w.targetDialog)
 	ui.DialogFor(w.review, w.reviewDialog)
 	ui.Dialog(w.exporting, w.exportDialog)
 	ui.DialogFor(w.importing, w.importDialog)
 	// 系统选择器和写任务尚未返回时，Esc 或点遮罩也不应丢掉表单。
-	ui.Watch(w.target.Get, func(now, previous string) {
-		if now == "" && previous != "" && (w.Busy(saveTargetKey) || w.Busy(testKey) || w.Busy("backup.directory")) {
-			w.target.Set(previous)
-		}
-	})
 	ui.Watch(w.exporting.Get, func(now, previous bool) {
 		if !now && previous && w.Busy(exportKey) {
 			w.exporting.Set(true)

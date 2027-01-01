@@ -138,7 +138,10 @@ func (w *workspace) encryptionLabel(encrypted bool) string {
 
 func (w *workspace) dialog(panel ui.Element, title, subtitle string, width float32, icon, closeDialog func(), busy func() bool) {
 	kit.StyleDialogPanel(panel, w.T(title), width, .88)
-	kit.DialogHeader(kit.DialogSpec{Title: w.T(title), Subtitle: w.T(subtitle), IconView: icon,
+	size := ui.Current().Size()
+	kit.DialogHeader(kit.DialogSpec{Title: w.T(title), SubtitleView: func() {
+		ui.Text(w.T(subtitle)).Style(s.FontSize(12.5), s.LineHeight(1.4), s.TextColor(s.Palette.TextMuted), s.MaxLines(3), s.When(func() bool { return size.Get().Height < 560 }, s.MaxLines(2))).TooltipTruncated()
+	}, IconView: icon,
 		CloseLabel: w.T("commonClose"), OnClose: closeDialog, CloseDisabled: busy})
 }
 
@@ -157,17 +160,19 @@ func (w *workspace) actions(closeDialog, submit func(), label func() string, dis
 	})
 }
 
-// 明文只在用户明确切换后显示；切换预设或关闭弹窗时随控件销毁。
-func (w *workspace) passwordInput(value *ui.Signal[string], label string, placeholder func() string, changed func()) {
+// 密码只在用户明确切换后显示。回到同一预设时重新掩码，关闭弹窗后释放草稿。
+func (w *workspace) passwordInput(value *ui.Signal[string], label string, placeholder func() string, changed func()) ui.Element {
+	var input ui.Element
 	revealed := ui.NewSignal(false)
 	ui.Row().Style(s.Width(s.Fill)).Children(func() {
-		ui.TextInput(value).Password(func() bool { return !revealed.Get() }).Placeholder(placeholder).OnChange(changed).Label(w.T(label)).Style(inputStyle, cell(1), s.PaddingRight(38))
+		input = ui.TextInput(value).Password(func() bool { return !revealed.Get() }).Placeholder(placeholder).OnChange(changed).Label(w.T(label)).Style(inputStyle, cell(1), s.PaddingRight(38))
 		ui.Show(revealed, func() {
 			kit.IconButton("eye-off", w.T("commonHideSecret"), func() { revealed.Set(false) }).Style(eyeStyle)
 		}, func() {
 			kit.IconButton("eye", w.T("commonShowSecret"), func() { revealed.Set(true) }).Style(eyeStyle)
 		})
 	})
+	return input
 }
 
 var eyeStyle = s.Of(s.Position(s.Absolute), s.Right(6), s.Top(5), s.Width(26), s.Height(26), s.TextColor(s.Palette.TextMuted), noMotion)

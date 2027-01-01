@@ -43,6 +43,27 @@ func TestTargetSecretsStayWithService(t *testing.T) {
 	}
 }
 
+func TestEditedStorageIdentityClearsDraftSecret(t *testing.T) {
+	_, dav := selectedPreset(model.SyncBackendWebDAV, "nas")
+	f := newTargetForm(model.SyncTargetStatus{}, dav)
+	tt := ui.NewTester(func() {
+		w := newWorkspace(kit.NewPage(nil, nil, model.LanguageChinese, false, nil))
+		ui.Column().Style(s.Width(s.Fill)).Children(func() { w.backendFields(f, model.SyncTargetStatus{}) })
+	}, 650, 650)
+	defer tt.Close()
+	tt.Frame()
+	for _, key := range []string{"backupFieldEndpointWebDAV", "backupFieldWebDAVUser"} {
+		f.secret.Set("draft")
+		tt.Frame()
+		f.inputs[key].Focus()
+		tt.Type("x")
+		tt.Frame()
+		if f.secret.Peek() != "" {
+			t.Fatal("修改同步服务或用户后仍携带原密码", key)
+		}
+	}
+}
+
 func TestRestoreScopeAndBrowserDiff(t *testing.T) {
 	f := newRestoreForm(true)
 	result := &model.EncryptedBackupInspectResult{FilePath: "selected.agysync", HasAccounts: true, HasBYOK: true, AccountsTombstoned: 1, BrowserCount: 1}
@@ -315,5 +336,60 @@ func TestDialogActionsRemainVisible(t *testing.T) {
 			check("backupImportInspectBtn")
 			check("backupImportPickFile")
 		})
+	}
+}
+
+func TestTargetDraftValidationAndRecovery(t *testing.T) {
+	cfg := model.SyncTargetConfig{Backend: model.SyncBackendLocal, Preset: "syncthing", LocalPath: "/samples/storage", Scope: model.DefaultSyncScopeConfig()}
+	w, tt := mountControls(t, model.LanguageChinese, false, &assets{status: model.SyncTargetStatus{Config: cfg, Configured: true, HasPassphrase: true}})
+	tt.SetReduceMotion(true)
+	tt.Resize(540, 520)
+	w.target.Set(cfg.Backend)
+	tt.Frame()
+	checkSave := func(disabled bool) {
+		t.Helper()
+		n, ok := tt.AccessByRole(ui.RoleButton, w.T("backupSaveAndTestBtn"))
+		if !ok || n.Offscreen || n.Disabled != disabled {
+			t.Fatalf("保存按钮异常 %+v", n)
+		}
+	}
+	click := func(key string) {
+		t.Helper()
+		if err := tt.Click(w.T(key)); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	checkSave(true)
+	click("backupFieldLocalPath")
+	tt.Type("new")
+	checkSave(false)
+	click("backupBackendS3")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if !tt.HasText(w.T("commonDiscardChanges")) {
+		t.Fatal("其他预设的草稿未受保护")
+	}
+	click("commonCancel")
+	checkSave(true)
+	click("backupTestBtn")
+	if !tt.Focused(w.T("backupFieldEndpointS3")) {
+		t.Fatal("测试失败未定位第一个问题字段")
+	}
+	click("backupBackendLocal")
+	checkSave(false)
+	if input, ok := tt.AccessByRole(ui.RoleTextField, w.T("backupFieldLocalPath")); !ok || !strings.Contains(input.Value, "new") {
+		t.Fatal("切换存储丢失草稿")
+	}
+	next := *w.data.Peek()
+	next.status.Config.LocalPath = "/samples/updated"
+	w.data.Set(&next)
+	tt.Frame()
+	checkSave(true)
+	click("commonReload")
+	click("commonDiscardChanges")
+	tt.Frame()
+	if input, ok := tt.AccessByRole(ui.RoleTextField, w.T("backupFieldLocalPath")); !ok || input.Value != next.status.Config.LocalPath {
+		t.Fatalf("重载未显示外部更新 %+v", input)
 	}
 }
