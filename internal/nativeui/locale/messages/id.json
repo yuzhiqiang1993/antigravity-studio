@@ -1835,6 +1835,7 @@
     "providerCustomTokenPlaceholder": "Mis.: 128K, 1M, 200000",
     "providerCustomTokenHint": "Mendukung format 128K / 1M / angka",
     "providerDiscardConfirmTitle": "Buang perubahan yang belum disimpan?",
+    "modelFormDiscardMessage": "Perubahan pada model ini belum disimpan.",
     "providerDiscardConfirmMessage": "Konfigurasi penyedia belum disimpan. Perubahan akan hilang jika Anda keluar.",
     "providerSkipFetchManualAdd": "Atur model manual",
     "providerAddNewModel": "Tambah model",

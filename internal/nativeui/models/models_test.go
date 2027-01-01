@@ -189,7 +189,7 @@ func TestNativeProviderWizard(t *testing.T) {
 		t.Fatal("取消放弃应保留草稿")
 	}
 	click(v.T("commonCancel"))
-	click(v.T("commonConfirm"))
+	click(v.T("commonDiscardChanges"))
 	if v.editor.Peek() != nil {
 		t.Fatal("放弃确认后未关闭向导")
 	}
@@ -261,8 +261,12 @@ func TestNativeCardPolicyAndProbes(t *testing.T) {
 	click(v.T("modelsTools"))
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(time.Second)
+	if !tt.HasText(v.T("modelFormDiscardMessage")) || v.editor.Peek() != editor {
+		t.Fatal("Esc 未保护模型或上层服务商草稿")
+	}
+	click(v.T("commonDiscardChanges"))
 	if v.editor.Peek() != editor || !tt.HasExactText(v.T("providerBatchSetContext")) || editor.selected()[0].binding.Peek().Capabilities.Tools != b.Capabilities.Tools {
-		t.Fatal("Esc 应回到之前的服务商草稿且不应用模型改动")
+		t.Fatal("放弃模型修改后应回到原服务商草稿，不应用改动")
 	}
 	click(v.T("browserActionEdit"))
 	click(v.T("modelsReasoningConfig"))
@@ -481,6 +485,21 @@ func TestProviderEditorHidesScrollbarsAndScrolls(t *testing.T) {
 	if darkPixels > 40 {
 		t.Fatalf("弹窗模型列表右缘仍检测到疑似滚动条像素数=%d (x=%d)", darkPixels, rightX)
 	}
+	// 模型表单暂时取代向导，返回时要保留列表位置，筛选词变化时才回顶。
+	e := v.editor.Peek()
+	e.editChoice(e.rows.Peek()[6])
+	tt.Advance(time.Second)
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(time.Second)
+	if restored, found := tt.Find("Model G"); !found || restored.Y < 160 || restored.Y >= 640 || e.modelScroll.Y() == 0 {
+		t.Fatalf("返回时丢失滚动位置 %+v", restored)
+	}
+	e.find.Set("Model A")
+	tt.Advance(time.Second)
+	if e.modelScroll.Y() != 0 || !tt.HasText("Model A") {
+		t.Fatal("筛选后未回到列表首项")
+	}
+
 }
 
 func TestCardHoverBottomEdgeDoesNotOscillate(t *testing.T) {
@@ -532,5 +551,34 @@ func TestPendingRestartLifecycleAndCardBadge(t *testing.T) {
 	// 4. 宿主以新 PID 重启后自动消除待重启标记
 	if got := reconcilePolicyPendingRestarts(svc, runningNew); len(got) != 0 {
 		t.Fatalf("宿主重启后应清除待重启标记: %+v", got)
+	}
+}
+
+func TestModelFormDismissalProtectsDraft(t *testing.T) {
+	p := model.Provider{ID: "saved", Protocol: model.ProtocolOpenAIResponses}
+	v, tt := testScreen(t, &snapshot{providers: []model.Provider{p}}, false)
+	v.editSaved(p, manualBinding(p.ID, "original"))
+	tt.Advance(time.Second)
+	f := v.modelForm.Peek()
+	f.name.Set("未保存的别名")
+	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(time.Second)
+	if !tt.HasText(v.T("modelFormDiscardMessage")) || !tt.Focused(v.T("commonCancel")) {
+		t.Fatal("误关编辑器时应默认保留草稿", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(time.Second)
+	if v.modelForm.Peek() != f || !tt.HasText("未保存的别名") {
+		t.Fatal("取消确认后草稿丢失")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(time.Second)
+	if err := tt.Click(v.T("commonDiscardChanges")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if v.modelForm.Peek() != nil || tt.HasText(v.T("modelFormDiscardMessage")) {
+		t.Fatal("明确放弃后未退出")
 	}
 }

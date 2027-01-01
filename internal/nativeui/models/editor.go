@@ -273,9 +273,12 @@ func (e *providerEditor) presetPage() {
 			bar.Choice(i).Style(s.Padding(0, 9), s.MinHeight(21), s.NoShrink(false), s.MinWidth(0), s.SingleLine(true))
 		}
 		kit.Spacer()
-		ui.SearchField(e.search).Placeholder(e.T("providerSearchPlaceholder")).OnSubmit(selectMatch).Style(s.Width(240), s.Height(36), s.Radius(8), s.FontSize(12)).Focus()
+		hint := e.T("providerSearchPlaceholder")
+		input := ui.SearchField(e.search).Placeholder(hint).OnSubmit(selectMatch).Label(hint).Style(s.Width(240), s.Height(36), s.Radius(8), s.FontSize(12))
+		input.Focus()
+		ui.Shortcut(ui.Cmd, ui.KeyF, func() { input.Focus() })
 	})
-	ui.ScrollView().Scrollbars(false).Style(kit.ChangeFade(e.category.Get), fill, s.MinHeight(0), s.Padding(0, 2, 8, 0)).Children(func() {
+	list := ui.ScrollView().Scrollbars(false).Style(kit.ChangeFade(e.category.Get), fill, s.MinHeight(0), s.Padding(0, 2, 8, 0)).Children(func() {
 		ui.Dynamic(func() {
 			matches := e.matchingPresets()
 			if len(matches) == 0 {
@@ -297,6 +300,8 @@ func (e *providerEditor) presetPage() {
 			})
 		})
 	})
+	ui.Watch(e.search.Get, func(string, string) { list.ScrollTo(0, 0) })
+	ui.Watch(e.category.Get, func(int, int) { list.ScrollTo(0, 0) })
 }
 
 func (e *providerEditor) presetButton(preset model.ProviderPresetTemplate) {
@@ -317,7 +322,7 @@ func (e *providerEditor) presetButton(preset model.ProviderPresetTemplate) {
 		name = e.T("providerPresetCustomName")
 	}
 	ui.ButtonBase().Label(name).Tooltip(name+" — "+description+"\n"+preset.DefaultBaseURL).OnClick(func() { e.usePreset(preset, name) }).
-		Style(s.Width(s.Fill), s.Height(62), s.Padding(0, 14), s.Gap(12), s.Radius(12), s.Justify(s.Start),
+		Style(s.Width(s.Fill), s.MinHeight(66), s.Padding(10, 12), s.Gap(12), s.Radius(12), s.Justify(s.Start),
 			s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.85)), s.Background(func() s.Color { return kit.Colors().Surface }),
 			s.Hover(s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.BorderStrong)), s.Pressed(s.Scale(.98)), feedback,
 			s.When(selected, s.BorderWidth(2), s.BorderColor(s.Palette.Accent), s.Background(s.Palette.Accent.Alpha(.08))),
@@ -331,7 +336,7 @@ func (e *providerEditor) presetButton(preset model.ProviderPresetTemplate) {
 		})
 		ui.Column().Style(fill, s.Gap(2)).Children(func() {
 			ui.Row().Style(line, s.Gap(6)).Children(func() {
-				title := ui.Text(name).Style(fill, s.SingleLine(true), s.FontWeight(s.Semibold), s.FontSize(13.5)).TooltipTruncated()
+				title := ui.Text(strings.TrimSuffix(name, " "+tag)).Style(fill, s.SingleLine(true), s.FontWeight(s.Semibold), s.FontSize(13.5)).TooltipTruncated()
 				if selected || preset.IsCustomCard {
 					title.Style(s.TextColor(kit.TitleColor))
 				}
@@ -340,7 +345,7 @@ func (e *providerEditor) presetButton(preset model.ProviderPresetTemplate) {
 						s.Background(func() s.Color { return kit.Colors().Variant }), s.TextColor(s.Palette.TextMuted))
 				}
 			})
-			ui.Text(description).Style(dim, s.FontSize(11.5), s.SingleLine(true))
+			ui.Text(description).Style(dim, s.FontSize(12), s.LineHeight(1.35), s.MaxLines(2)).TooltipTruncated()
 		})
 	})
 }
@@ -364,7 +369,7 @@ func (e *providerEditor) usePreset(p model.ProviderPresetTemplate, name string) 
 		e.goStep(1)
 	}
 	if e.dirty {
-		e.Confirm(e.T("providerDiscardConfirmTitle"), e.T("providerDiscardConfirmMessage"), apply)
+		e.ConfirmDiscard(e.T("providerDiscardConfirmMessage"), apply)
 	} else {
 		apply()
 	}

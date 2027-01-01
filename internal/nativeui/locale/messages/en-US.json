@@ -1835,6 +1835,7 @@
     "providerCustomTokenPlaceholder": "e.g. 128K, 1M, 200000",
     "providerCustomTokenHint": "Supports 128K / 1M / numeric formats",
     "providerDiscardConfirmTitle": "Discard unsaved changes?",
+    "modelFormDiscardMessage": "Changes to this model haven’t been saved.",
     "providerDiscardConfirmMessage": "The provider configuration has not been saved. Changes will be lost upon exit.",
     "providerSkipFetchManualAdd": "Configure models manually",
     "providerAddNewModel": "Add Model",

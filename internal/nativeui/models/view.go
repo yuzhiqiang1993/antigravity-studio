@@ -504,19 +504,18 @@ func (v *screen) dialogs() {
 		}
 		if old.dirty {
 			v.editor.Set(old)
-			v.Confirm(v.T("providerDiscardConfirmTitle"), v.T("providerDiscardConfirmMessage"), old.close)
+			v.ConfirmDiscard(v.T("providerDiscardConfirmMessage"), old.close)
 		}
 	})
 	// 编辑模型时保留服务商草稿，仅挂载当前弹窗，避免重复遮罩。
 	ui.Show(func() bool { return v.modelForm.Get() == nil }, func() {
 		ui.DialogFor(v.editor, func(e *providerEditor, panel ui.Element) { e.render(panel) })
 	})
-	ui.Watch(v.modelForm.Get, func(now, old *modelForm) {
-		if now == nil && old != nil && v.saving() {
-			v.modelForm.Set(old)
-		}
+	kit.EditDialog(v.Page, v.modelForm, v.T("modelFormDiscardMessage"), v.saving, func(f *modelForm, panel ui.Element, requestClose func()) func() bool {
+		initial := f.values()
+		f.render(panel, requestClose)
+		return func() bool { return f.values() != initial }
 	})
-	ui.DialogFor(v.modelForm, func(f *modelForm, panel ui.Element) { f.render(panel) })
 	ui.DialogFor(v.policy, func(t *policyTarget, panel ui.Element) { v.policyDialog(t, panel) })
 	ui.DialogFor(v.details, func(d *details, panel ui.Element) { v.detailDialog(d, panel) })
 }

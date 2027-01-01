@@ -258,7 +258,7 @@ func alignMIME(c *model.ModelCapabilities) {
 	c.InputMimeTypes = mimes
 }
 
-var reasoningLevels = []string{"low", "medium", "high", "x_high", "max", "adaptive", "auto"}
+var reasoningLevels = [...]string{"low", "medium", "high", "x_high", "max", "adaptive", "auto"}
 
 func hasReasoning(c model.ReasoningCapability) bool {
 	if c.Supported != nil {

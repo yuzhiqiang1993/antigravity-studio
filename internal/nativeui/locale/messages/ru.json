@@ -1835,6 +1835,7 @@
     "providerCustomTokenPlaceholder": "Например: 128K, 1M, 200000",
     "providerCustomTokenHint": "Поддерживаются форматы 128K / 1M / число",
     "providerDiscardConfirmTitle": "Отменить несохранённые изменения?",
+    "modelFormDiscardMessage": "Изменения в этой модели ещё не сохранены.",
     "providerDiscardConfirmMessage": "Настройки провайдера не сохранены. При выходе изменения будут потеряны.",
     "providerSkipFetchManualAdd": "Настроить модели вручную",
     "providerAddNewModel": "Добавить модель",

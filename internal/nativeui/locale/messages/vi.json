@@ -1835,6 +1835,7 @@
     "providerCustomTokenPlaceholder": "Ví dụ: 128K, 1M, 200000",
     "providerCustomTokenHint": "Hỗ trợ dạng 128K / 1M / số nguyên",
     "providerDiscardConfirmTitle": "Bỏ thay đổi chưa lưu?",
+    "modelFormDiscardMessage": "Các thay đổi cho mô hình này chưa được lưu.",
     "providerDiscardConfirmMessage": "Cấu hình nhà cung cấp chưa được lưu. Thay đổi sẽ mất khi thoát.",
     "providerSkipFetchManualAdd": "Cấu hình mô hình thủ công",
     "providerAddNewModel": "Thêm mô hình",

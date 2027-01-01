@@ -1835,6 +1835,7 @@
     "providerCustomTokenPlaceholder": "例如：128K, 1M, 200000",
     "providerCustomTokenHint": "支持 128K / 1M / 纯数字 等格式",
     "providerDiscardConfirmTitle": "放弃未保存的更改？",
+    "modelFormDiscardMessage": "当前模型的修改尚未保存。",
     "providerDiscardConfirmMessage": "当前正在编辑的服务商配置尚未保存，退出后更改将丢失。",
     "providerSkipFetchManualAdd": "手动配置模型",
     "providerAddNewModel": "添加模型",

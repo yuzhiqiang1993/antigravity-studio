@@ -40,6 +40,12 @@ func (v *screen) levelList(c *card) string {
 	return strings.Join(names, " / ")
 }
 
+type formValues struct {
+	text                           [8]string
+	vision, tools, fast, reasoning bool
+	levels                         [len(reasoningLevels)]bool
+}
+
 type modelForm struct {
 	reasoningChanged bool
 	*screen
@@ -93,17 +99,33 @@ func (v *screen) form(b model.ProviderModelBinding, protocol string) *modelForm 
 	return f
 }
 
+// 比较输入原值，允许用户改回初值后直接关闭，也不把预填字段算成编辑。
+func (f *modelForm) values() formValues {
+	v := formValues{text: [8]string{f.id.Peek(), f.name.Peek(), f.vendor.Peek(), f.input.Peek(), f.output.Peek(), f.custom.Peek(), f.budget.Peek(), f.minimum.Peek()},
+		vision: f.vision.Peek(), tools: f.tools.Peek(), fast: f.fast.Peek(), reasoning: f.reasoning.Peek()}
+	for i, level := range reasoningLevels {
+		if on := f.levels[level]; on != nil {
+			v.levels[i] = on.Peek()
+		}
+	}
+	return v
+}
+
+func (f *modelForm) close() {
+	if f.modelForm.Peek() == f && !f.saving() {
+		f.modelForm.Set(nil)
+	}
+}
+
 func (v *screen) editSaved(p model.Provider, b model.ProviderModelBinding) {
 	f := v.form(b, p.Protocol)
 	f.apply = func(updated model.ProviderModelBinding) {
 		v.saveBinding(p, f.original, updated, func() {
-			if v.modelForm.Peek() == f {
-				v.modelForm.Set(nil)
-			}
+			f.close()
 			v.Toast(v.T("providerSaved", "name", v.providerName(p), "count", "1"))
 		})
 	}
-	v.modelForm.Set(f)
+	f.modelForm.Set(f)
 }
 
 func (e *providerEditor) editChoice(r *choice) {
@@ -112,9 +134,9 @@ func (e *providerEditor) editChoice(r *choice) {
 		r.binding.Set(&b)
 		r.checked.Set(true)
 		e.mark()
-		e.modelForm.Set(nil)
+		f.close()
 	}
-	e.modelForm.Set(f)
+	f.modelForm.Set(f)
 }
 
 func (e *providerEditor) addManual() {
@@ -131,9 +153,9 @@ func (e *providerEditor) addManual() {
 		e.filter.Set(0)
 		e.find.Set("")
 		e.mark()
-		e.modelForm.Set(nil)
+		f.close()
 	}
-	e.modelForm.Set(f)
+	f.modelForm.Set(f)
 }
 
 func tokenOptions(input bool) []int64 {
@@ -163,7 +185,7 @@ func tokenField(p *kit.Page, label string, value *ui.Signal[string], input bool)
 	})
 }
 
-func (f *modelForm) render(panel ui.Element) {
+func (f *modelForm) render(panel ui.Element, requestClose func()) {
 	title, save := f.T("modelsEditModel"), f.T("commonApply")
 	draft := f.editor.Peek() != nil
 	if f.create {
@@ -172,10 +194,10 @@ func (f *modelForm) render(panel ui.Element) {
 		save = f.T("commonSave")
 	}
 	kit.StyleDialogPanel(panel, title, 776, .92)
-	f.header(title)
+	f.header(title, requestClose)
 	ui.Divider()
 	ui.ScrollView().Scrollbars(false).Style(fill, s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-		ui.Box().Style(s.Width(s.Fill), s.Align(s.Stretch), s.Columns(s.Repeat(2, s.Fr(1)))).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Align(s.Stretch), s.Columns(s.Repeat(2, s.Fr(1))), s.When(func() bool { return ui.Current().Size().Get().Width < 700 }, s.Columns(s.Repeat(1, s.Fr(1))))).Children(func() {
 			f.parameters()
 			f.capabilities()
 		})
@@ -183,12 +205,12 @@ func (f *modelForm) render(panel ui.Element) {
 	f.footer(save, draft)
 }
 
-func (f *modelForm) header(title string) {
+func (f *modelForm) header(title string, requestClose func()) {
 	icon, _, tint := (&card{name: f.original.EffectiveDisplayName(), vendor: f.original.ProviderVendor, brandID: f.original.ProviderModelID}).brand()
 	if f.create {
 		icon, tint = func() { kit.Icon("plus", 19) }, s.Palette.Accent
 	}
-	kit.DialogHeader(kit.DialogSpec{Title: title, IconColor: tint, IconView: icon, CloseLabel: f.T("commonClose"), OnClose: func() { f.modelForm.Set(nil) }, CloseDisabled: f.saving, SubtitleView: func() {
+	kit.DialogHeader(kit.DialogSpec{Title: title, IconColor: tint, IconView: icon, CloseLabel: f.T("commonClose"), OnClose: requestClose, CloseDisabled: f.saving, SubtitleView: func() {
 		if f.create {
 			ui.Text(protocolName(f.protocol)).Style(dim, s.SingleLine(true)).TooltipTruncated()
 			return
@@ -266,7 +288,7 @@ func (f *modelForm) footer(save string, draft bool) {
 				info = f.T("modelFormDraftHint")
 			}
 			ui.Text(info).Style(fill, dim, s.MaxLines(2)).TooltipTruncated()
-			kit.DialogOutlineButton(f.T("commonCancel"), "", func() { f.modelForm.Set(nil) }).Disabled(f.saving)
+			kit.DialogOutlineButton(f.T("commonCancel"), "", f.close).Disabled(f.saving)
 			kit.DialogPrimaryButton(save, "check", f.submit).Disabled(func() bool { return f.saving() || strings.TrimSpace(f.id.Get()) == "" })
 		})
 	})

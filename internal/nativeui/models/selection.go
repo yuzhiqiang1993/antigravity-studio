@@ -76,7 +76,9 @@ func (e *providerEditor) selectionPage() {
 		return n
 	})
 	ui.Row().Style(kit.ToolbarStyle, s.Gap(10)).Children(func() {
-		ui.SearchField(e.find).Placeholder(e.T("providerSearchModelsPlaceholder")).Style(s.MinWidth(150), s.Grow(1), s.Basis(160), s.Height(34), s.FontSize(13))
+		hint := e.T("providerSearchModelsPlaceholder")
+		input := ui.SearchField(e.find).Label(hint).Placeholder(hint).Style(s.MinWidth(150), s.Grow(1), s.Basis(160), s.Height(34), s.FontSize(13))
+		ui.Shortcut(ui.Cmd, ui.KeyF, func() { input.Focus() })
 		e.filters(compact, incompleteCount)
 		add := e.T("providerAddNewModel")
 		action("plus", add, e.addManual).Label("+  "+add).Style(tonal, s.FontSize(13), s.Height(32), s.Padding(0, 10)).Disabled(e.busy)
@@ -89,7 +91,7 @@ func (e *providerEditor) selectionPage() {
 			ui.Row().Style(line, tone(s.Palette.Warning), s.Padding(8, 12), s.Radius(8), s.BorderWidth(1)).Children(func() {
 				kit.Icon("info", 16)
 				ui.Text(e.T("providerIncompleteWarningMessage", "count", strconv.Itoa(n))).Style(fill, s.FontSize(12), s.MaxLines(2)).TooltipTruncated()
-				action("", e.T("providerFilterIncomplete", "count", strconv.Itoa(n)), func() { e.filter.Set(3) }).Style(s.Height(26), s.Padding(0, 6))
+				action("", e.T("providerFilterIncomplete", "count", strconv.Itoa(n)), func() { e.find.Set(""); e.filter.Set(3) }).Style(s.Height(26), s.Padding(0, 6))
 			})
 		}
 	})
@@ -127,16 +129,30 @@ func (e *providerEditor) selectionPage() {
 				query := strings.TrimSpace(e.find.Get())
 				label := e.T("providerAddNewModel")
 				if query != "" {
-					label = e.T("providerManualAddWithQuery", "query", query)
-					kit.Muted(e.T("providerNoModelsFound", "query", query))
+					label = e.T("providerManualAddWithQuery", "query", e.Mask(query))
+					kit.Muted(e.T("providerNoModelsFound", "query", e.Mask(query)))
 				} else {
 					kit.Muted(e.T("providerNoModelsEmptyPrompt"))
 				}
-				action("plus", label, e.addManual).Style(primary, s.MaxWidth(s.Fill)).Disabled(e.busy)
+				if e.filter.Get() != 0 || query != "" {
+					kit.DialogOutlineButton(e.T("commonReset"), "rotate-ccw", func() { e.find.Set(""); e.filter.Set(0) })
+				}
+				if query != "" || e.filter.Get() == 0 {
+					action("plus", label, e.addManual).Style(primary, s.MaxWidth(s.Fill)).Disabled(e.busy)
+				}
 			})
 		})
 	})
 	ui.List(visible, func(r *choice) string { return r.binding.Peek().BindingID }, func(r *choice, _ ui.ListRow) { e.catalogRow(r) }).Label(e.T("providerStepModels")).RowStyle(s.Padding(0)).Style(kit.ChangeFade(e.filter.Get), fill, s.MinHeight(0), s.Gap(8), s.Padding(0, 2, 4, 0), s.When(func() bool { return len(visible.Get()) == 0 }, s.Grow(0), s.Height(0))).Scrollbars(false).TrackScroll(e.modelScroll)
+	// 首次挂载（含从模型编辑返回）由 TrackScroll 恢复原位置。
+	query, filter := e.find.Peek(), e.filter.Peek()
+	ui.Effect(func() {
+		next, mode := e.find.Get(), e.filter.Get()
+		if next != query || mode != filter {
+			query, filter = next, mode
+			e.modelScroll.ScrollTo(0, 0)
+		}
+	})
 }
 
 func (e *providerEditor) catalogRow(r *choice) {

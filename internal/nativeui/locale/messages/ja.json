@@ -1835,6 +1835,7 @@
     "providerCustomTokenPlaceholder": "例: 128K, 1M, 200000",
     "providerCustomTokenHint": "128K / 1M / 数値のみなどの形式に対応",
     "providerDiscardConfirmTitle": "未保存の変更を破棄しますか？",
+    "modelFormDiscardMessage": "このモデルの変更はまだ保存されていません。",
     "providerDiscardConfirmMessage": "編集中のプロバイダー設定は保存されていません。終了すると変更が失われます。",
     "providerSkipFetchManualAdd": "モデルを手動設定",
     "providerAddNewModel": "モデルを追加",

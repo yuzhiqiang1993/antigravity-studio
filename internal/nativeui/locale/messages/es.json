@@ -1835,6 +1835,7 @@
     "providerCustomTokenPlaceholder": "Ej.: 128K, 1M, 200000",
     "providerCustomTokenHint": "Admite 128K / 1M / valores numéricos",
     "providerDiscardConfirmTitle": "¿Descartar los cambios sin guardar?",
+    "modelFormDiscardMessage": "Los cambios en este modelo aún no se han guardado.",
     "providerDiscardConfirmMessage": "La configuración del proveedor no se ha guardado. Si sales, perderás los cambios.",
     "providerSkipFetchManualAdd": "Configurar modelos manualmente",
     "providerAddNewModel": "Añadir modelo",
