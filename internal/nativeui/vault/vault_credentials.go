@@ -295,7 +295,7 @@ func (b *vaultView) copyField(e service.PasswordEntry, key, text string) {
 	}
 	style := s.Of(s.Padding(0, 5), s.MarginLeft(-5), s.MinHeight(21), s.TextColor(textColor))
 	b.copyCell(e, key, style, func() (string, error) { return text, nil }, func() {
-		ui.Text(func() string {
+		field := ui.Text(func() string {
 			if b.mask.Get() {
 				if isEmail || key == "vaultRecovery" {
 					return kit.MaskEmail(text)
@@ -311,6 +311,9 @@ func (b *vaultView) copyField(e service.PasswordEntry, key, text string) {
 			s.When(isEmail, s.FontWeight(s.Semibold), s.FontSize(13)),
 			s.When(isPhone, s.Font("monospace"), s.FontSize(11.5), s.FontWeight(s.Medium)),
 		)
+		if isEmail {
+			field.Style(s.MaxLines(2), s.LineHeight(1.3)).TruncateMiddle().TooltipTruncated()
+		}
 	})
 }
 
@@ -347,7 +350,7 @@ func (b *vaultView) missingCredential(e service.PasswordEntry, otp bool) {
 		s.TextColor(s.Palette.TextMuted), s.Opacity(.72), s.GroupHover(s.Opacity(1)), s.When(btn.FocusVisible, s.Opacity(1)),
 		s.Hover(s.Background(s.Palette.Accent.Alpha(.08)), s.TextColor(s.Palette.Accent)), feedback).Children(func() {
 		kit.Icon("plus", 11)
-		ui.Text(b.T(key)).Style(short, stretch, s.FontSize(11))
+		ui.Text(b.T(key)).Style(short, stretch, s.FontSize(11)).TooltipTruncated()
 	})
 }
 

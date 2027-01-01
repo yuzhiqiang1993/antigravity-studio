@@ -157,8 +157,15 @@ func (h *PreviewHost) showDialog(p *kit.Page, acc model.AccountInfo, book *servi
 		seconds:       ui.NewSignal(win.Now().Unix()),
 	}
 	openSheet(p, h.dialog, sheetOptions{
-		title:         p.T("vaultTitle"),
-		subtitle:      p.Mask(acc.Profile.Email),
+		title: p.T("vaultTitle"),
+		subtitleView: func() {
+			ui.Text(func() string {
+				if vp.mask.Get() || vp.record.Get() == nil {
+					return kit.MaskEmail(acc.Profile.Email)
+				}
+				return acc.Profile.Email
+			}).Style(secondary).TruncateMiddle().TooltipTruncated()
+		},
 		icon:          "key-round",
 		width:         540,
 		footerBetween: true,
@@ -251,7 +258,7 @@ func (vp *vaultPreview) openBrowser(rec service.PasswordEntry) {
 }
 
 func (vp *vaultPreview) footerView(d *sheet) {
-	ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+	ui.Row().Style(s.Align(s.Center), s.Gap(8), s.MaxWidth(s.Fill), s.Wrap(true)).Children(func() {
 		ui.Show(func() bool { return vp.record.Get() != nil }, func() {
 			ui.Dynamic(func() {
 				key, icon := "privacyModeOff", "eye"
@@ -266,7 +273,7 @@ func (vp *vaultPreview) footerView(d *sheet) {
 				}
 			}).Disabled(func() bool { return vp.busy.Get() || vp.page.Busy("browser-open") })
 		})
-		kit.DialogOutlineButton(vp.page.T("vaultTitle"), "external-link", func() {
+		kit.DialogQuietButton(vp.page.T("vaultTitle"), "external-link", func() {
 			d.close()
 			vp.page.Jump("passwords", kit.Destination{PasswordAccountID: vp.account.ID})
 		})
@@ -322,7 +329,7 @@ func (vp *vaultPreview) unlockView(d *sheet) {
 		ui.Text(vp.page.T("vaultMaster")).Style(s.FontWeight(s.Medium), s.FontSize(12))
 		ui.TextInput(master).Password(true).InputMethod(false).Placeholder(vp.page.T("vaultMaster")).
 			OnChange(func() { vp.issue.Set("") }).OnSubmit(submit).
-			Label(vp.page.T("vaultMaster")).Disabled(vp.busy).Style(s.Width(s.Fill), s.Height(34))
+			Label(vp.page.T("vaultMaster")).Disabled(vp.busy).Style(s.Width(s.Fill), s.Height(34)).AutoFocus()
 		ui.Show(func() bool { return vp.issue.Get() != "" }, func() {
 			ui.Text(vp.issue.Get).Style(kit.DialogBannerStyle(bad))
 		})
@@ -399,7 +406,7 @@ func (vp *vaultPreview) detailView(rec service.PasswordEntry) {
 func (vp *vaultPreview) copyRow(labelKey, token string, display func() string, read func() (string, error), monoFont bool) {
 	highlight := s.Background(s.Palette.Accent.Alpha(.14))
 	ui.Row().Style(line, s.Gap(10)).Children(func() {
-		ui.Text(vp.page.T(labelKey)).Style(s.Width(112), s.NoShrink(true), s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).TooltipTruncated()
+		ui.Text(vp.page.T(labelKey)).Style(s.Width(112), s.MaxWidth(s.Percent(32)), s.NoShrink(true), s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).TooltipTruncated()
 		btn := ui.ButtonBase().Group().Label(vp.page.T(labelKey)).Tooltip(vp.page.T("vaultClickToCopy")).Style(
 			stretch, s.Height(30), s.Padding(0, 10), s.Gap(8), s.Radius(8), s.Align(s.Center),
 			s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.55) }),
@@ -429,7 +436,7 @@ func (vp *vaultPreview) totpRow(rec service.PasswordEntry) {
 	}
 	period := ui.NewMemo(func() int64 { return vp.seconds.Get() / 30 })
 	ui.Row().Style(line, s.Gap(10)).Children(func() {
-		ui.Text(vp.page.T("vaultSeed")).Style(s.Width(112), s.NoShrink(true), s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).TooltipTruncated()
+		ui.Text(vp.page.T("vaultSeed")).Style(s.Width(112), s.MaxWidth(s.Percent(32)), s.NoShrink(true), s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).TooltipTruncated()
 		ui.ButtonBase().Group().Label(vp.page.T("vaultCopyCode")).Tooltip(vp.page.T("vaultClickToCopy")).Style(
 			stretch, s.Height(32), s.Padding(0, 10), s.Gap(8), s.Radius(8), s.Align(s.Center),
 			kit.StatusTone(s.Palette.Accent), s.BorderWidth(1),
@@ -468,17 +475,17 @@ func (vp *vaultPreview) totpRow(rec service.PasswordEntry) {
 func (vp *vaultPreview) statusRow(rec service.PasswordEntry) {
 	end := rec.CoolingEnd()
 	ui.Row().Style(line, s.Gap(10)).Children(func() {
-		ui.Text(vp.page.T("vaultStatus")).Style(s.Width(112), s.NoShrink(true), s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+		ui.Text(vp.page.T("vaultStatus")).Style(s.Width(112), s.MaxWidth(s.Percent(32)), s.NoShrink(true), s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 		ui.Row().Style(stretch, s.Gap(6), s.Wrap(true), s.Align(s.Center)).Children(func() {
 			if rec.Status != "" {
-				ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(5), s.Radius(6), s.Align(s.Center), kit.StatusTone(s.Palette.Accent)).Children(func() {
+				ui.Row().Style(s.Height(24), s.MaxWidth(s.Fill), s.Padding(0, 8), s.Gap(5), s.Radius(6), s.Align(s.Center), kit.StatusTone(s.Palette.Accent)).Children(func() {
 					dot(6, s.Palette.Accent)
 					ui.Text(func() string {
 						if vp.mask.Get() {
 							return kit.MaskEmails(rec.Status)
 						}
 						return rec.Status
-					}).Style(s.FontSize(11.5), s.FontWeight(s.Medium), s.SingleLine(true))
+					}).Style(s.MinWidth(0), s.FontSize(11.5), s.FontWeight(s.Medium), s.SingleLine(true)).TooltipTruncated()
 				})
 			}
 			if end > 0 {
@@ -493,11 +500,11 @@ func (vp *vaultPreview) statusRow(rec service.PasswordEntry) {
 					return vp.page.T("vaultCoolingLeft", "time", kit.FormatCountdown(vp.page, end-now))
 				}
 				tip := vp.page.T("vaultCoolingEnd", "time", time.Unix(end, 0).Format(coolingFormat))
-				ui.Row().Style(s.Height(24), s.Padding(0, 8), s.Gap(5), s.Radius(6), s.Align(s.Center),
+				ui.Row().Style(s.Height(24), s.MaxWidth(s.Fill), s.Padding(0, 8), s.Gap(5), s.Radius(6), s.Align(s.Center),
 					s.When(func() bool { return vp.seconds.Get() < end }, kit.StatusTone(warn)),
 					s.When(func() bool { return vp.seconds.Get() >= end }, kit.StatusTone(good))).Tooltip(tip).Children(func() {
 					kit.Icon("clock", 12)
-					ui.Text(text).Style(s.FontSize(11.5), s.FontWeight(s.Medium), s.SingleLine(true))
+					ui.Text(text).Style(s.MinWidth(0), s.FontSize(11.5), s.FontWeight(s.Medium), s.SingleLine(true)).TooltipTruncated()
 				})
 			}
 		})

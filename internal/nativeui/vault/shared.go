@@ -43,6 +43,7 @@ type snapshot struct {
 type sheetOptions struct {
 	title         string
 	subtitle      string
+	subtitleView  func()
 	icon          string
 	iconColor     s.Color
 	width         float32
@@ -55,6 +56,7 @@ type sheet struct {
 	dialog        *ui.Signal[*sheet]
 	title         string
 	subtitle      string
+	subtitleView  func()
 	icon          string
 	iconColor     s.Color
 	width         float32
@@ -65,7 +67,7 @@ type sheet struct {
 
 func openSheet(p *kit.Page, slot *ui.Signal[*sheet], opts sheetOptions, build func(*sheet)) {
 	slot.Set(&sheet{
-		Page: p, dialog: slot, title: opts.title, subtitle: opts.subtitle, icon: opts.icon,
+		Page: p, dialog: slot, title: opts.title, subtitle: opts.subtitle, subtitleView: opts.subtitleView, icon: opts.icon,
 		iconColor: opts.iconColor, width: opts.width, footerBetween: opts.footerBetween,
 		build: build, footerView: opts.footer,
 	})
@@ -88,6 +90,7 @@ func mountSheetDialog(p *kit.Page, slot *ui.Signal[*sheet]) {
 		kit.DialogScaffold(panel, kit.DialogSpec{
 			Title:         d.title,
 			Subtitle:      d.subtitle,
+			SubtitleView:  d.subtitleView,
 			Icon:          d.icon,
 			IconColor:     d.iconColor,
 			Width:         cmp.Or(d.width, float32(540)),

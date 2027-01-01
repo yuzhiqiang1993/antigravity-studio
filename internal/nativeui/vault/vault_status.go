@@ -43,6 +43,13 @@ func (b *vaultView) saveTracking(d *sheet, e service.PasswordEntry) {
 	b.saveEntry(d, e, vaultSecretChange{})
 }
 
+func (b *vaultView) statusLabel(name string) string {
+	if b.mask.Get() {
+		return kit.MaskEmails(name)
+	}
+	return name
+}
+
 func (b *vaultView) statusDialog(e service.PasswordEntry) {
 	b.touch()
 	var save, clearStatus func()
@@ -70,22 +77,34 @@ func (b *vaultView) statusDialog(e service.PasswordEntry) {
 			b.saveTracking(d, next)
 		}
 		clearStatus = func() { text.Set(""); save() }
-		b.field("vaultStatusName", text, false, b.T("vaultStatusHint"), save)
-		if len(names) > 0 {
+		b.field("vaultStatusName", text, b.mask.Peek(), b.T("vaultStatusHint"), save)
+		if len(names) > 8 {
+			choice := ui.NewSignal("")
+			kit.DialogSelect(choice, names, func(name string) string {
+				if name == "" {
+					return b.T("vaultStatusHint")
+				}
+				return b.statusLabel(name)
+			}).Label(b.T("vaultStatus")).Style(s.Width(s.Fill)).Disabled(b.busy).OnChange(func() {
+				text.Set(choice.Peek())
+				choice.Set("")
+				b.touch()
+			})
+		} else if len(names) > 0 {
 			ui.Row().Style(line, s.Wrap(true), s.Gap(6)).Children(func() {
 				for _, name := range names {
 					active := func() bool { return text.Get() == name }
-					ui.ButtonBase().Label(name).OnClick(func() { text.Set(name); b.touch() }).Disabled(b.busy).
+					label := func() string { return b.statusLabel(name) }
+					ui.ButtonBase().Label(label).Checked(active).OnClick(func() { text.Set(name); b.touch() }).Disabled(b.busy).
 						Style(s.Height(26), s.Padding(0, 9), s.Radius(7), s.FontSize(11.5), s.FontWeight(s.Medium),
 							s.Cursor(s.CursorPointer), s.TextColor(s.Palette.TextMuted),
 							s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.50)), s.Background(s.Palette.Surface),
 							s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
 							s.When(active, s.TextColor(s.Palette.Accent), s.BorderColor(s.Palette.Accent.Alpha(.45)), s.Background(s.Palette.Accent.Alpha(.10))), feedback).
-						Children(func() { ui.Text(name).Style(s.SingleLine(true), s.MaxWidth(160)).TooltipTruncated() })
+						Children(func() { ui.Text(label).Style(s.SingleLine(true), s.MaxWidth(160)).TruncateMiddle().TooltipTruncated() })
 				}
 			})
 		}
-		ui.Show(func() bool { return b.issue.Get() != "" }, b.issueBanner)
 	})
 }
 
@@ -166,9 +185,8 @@ func (b *vaultView) coolingDialog(e service.PasswordEntry) {
 					return b.T("vaultCoolingEnd", "time", time.Unix(draft.CoolingEnd(), 0).Format(coolingFormat))
 				}
 				return b.T("vaultCoolingInvalid")
-			}).Style(s.Font("monospace"), s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(kit.TitleColor))
+			}).Style(stretch, s.Font("monospace"), s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(kit.TitleColor))
 		})
-		ui.Show(func() bool { return b.issue.Get() != "" }, b.issueBanner)
 	})
 }
 
@@ -205,10 +223,7 @@ func (b *vaultView) renderStatusPill(e service.PasswordEntry, compact bool) {
 			if !hasStatus {
 				return b.T("vaultSetStatus")
 			}
-			if b.mask.Get() {
-				return kit.MaskEmails(e.Status)
-			}
-			return e.Status
+			return b.statusLabel(e.Status)
 		}).Style(s.SingleLine(true), s.MinWidth(0), s.Shrink(1)).TooltipTruncated()
 	})
 }

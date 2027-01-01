@@ -1,7 +1,6 @@
 package vault
 
 import (
-	"cmp"
 	"maps"
 	"slices"
 	"strconv"
@@ -51,6 +50,9 @@ func (b *vaultView) field(key string, value *ui.Signal[string], secret bool, hin
 			input.OnSubmit(submit)
 		}
 		input.Label(label).Disabled(b.busy).Style(s.Width(s.Fill), s.Height(34), s.Radius(9), s.FontSize(12.5))
+		if key == "vaultMaster" || key == "vaultStatusName" || key == "vaultEmail" {
+			input.AutoFocus()
+		}
 	})
 }
 
@@ -105,6 +107,12 @@ func newVault(p *kit.Page, clipboard Clipboard) *vaultView {
 }
 
 func (b *vaultView) openDialog(opts sheetOptions, build func(*sheet)) {
+	if footer := opts.footer; footer != nil {
+		opts.footer = func(d *sheet) {
+			ui.Show(func() bool { return b.issue.Get() != "" }, b.issueBanner)
+			footer(d)
+		}
+	}
 	openSheet(b.Page, b.dialog, opts, build)
 }
 
@@ -188,17 +196,24 @@ func (b *vaultView) mount() {
 }
 
 func (b *vaultView) toolbarBook() {
+	// 删除或重命名了当前筛选下的最后一条记录时，退回全部状态，保留搜索词。
+	ui.WatchFunc(b.entries.Get, func(entries, _ []service.PasswordEntry) {
+		key := b.filter.Peek()
+		if key != "" && !slices.ContainsFunc(entries, func(e service.PasswordEntry) bool {
+			return key == vaultFilterCooling && e.CoolingDays > 0 || key == "status:"+norm(e.Status)
+		}) {
+			b.filter.Set("")
+		}
+	}, nil)
 	bar := ui.Row().Style(line, s.Wrap(true), s.Gap(8))
 	width := b.BodySize(bar)
 	bar.Children(func() {
-		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Height(34), s.Padding(0, 10), s.Radius(9),
+		ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Height(34), s.Padding(0, 8, 0, 2), s.Radius(9), s.FocusWithin(s.BorderColor(s.Palette.Accent)),
 			s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.55)), s.Background(s.Palette.Surface),
 			s.Grow(1), s.MinWidth(200), s.MaxWidth(380)).Children(func() {
-			kit.Icon("search", 14).Style(s.TextColor(s.Palette.TextMuted))
-			ui.Dynamic(func() {
-				ui.TextInput(b.query).Search().Password(b.mask.Get()).Placeholder(b.T("vaultSearch")).Label(b.T("vaultSearch")).
-					OnChange(b.touch).Style(stretch, s.Height(26), s.BorderWidth(0), s.Background(s.Transparent), s.Padding(0, 4, 0, 0), s.FontSize(12.5))
-			})
+			input := ui.SearchField(b.query).Password(b.mask.Get).Placeholder(b.T("vaultSearch")).OnChange(b.touch)
+			input.Label(b.T("vaultSearch")).Style(stretch, s.Height(30), s.BorderWidth(0), s.Background(s.Transparent), s.FontSize(12.5))
+			ui.Shortcut(ui.Cmd, ui.KeyF, func() { input.Focus() })
 			ui.Text(func() string {
 				shown, total := len(b.rows.Get()), b.totalRows.Get()
 				if shown != total {
@@ -240,44 +255,43 @@ func (b *vaultView) vaultFilterChips() {
 		if len(statuses) == 0 && cooling == 0 {
 			return
 		}
-		chip := func(key string, label func() string, icon, tip string, tone s.Color) {
-			active := func() bool { return b.filter.Get() == key }
-			btn := ui.ButtonBase().Label(cmp.Or(tip, label())).Checked(active).OnClick(func() {
-				if key != "" && b.filter.Peek() == key {
-					b.filter.Set("")
-					return
-				}
-				b.filter.Set(key)
-			}).Style(s.Height(28), s.Padding(0, 9), s.Gap(5), s.Radius(8), s.FontSize(11.5), s.FontWeight(s.Medium),
-				s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(s.Palette.TextMuted),
-				s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.48)), s.Background(s.Palette.Surface),
-				s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
-				s.When(active, s.TextColor(tone), s.Background(tone.Alpha(.10)), s.BorderColor(tone.Alpha(.36))), feedback)
-			if tip != "" {
-				btn.Tooltip(tip)
-			}
-			btn.Children(func() {
-				if icon != "" {
-					kit.Icon(icon, 12)
-				}
-				ui.Text(label).Style(s.SingleLine(true), s.MaxWidth(112)).TooltipTruncated()
-			})
+		keys := []string{""}
+		labels := map[string]string{"": b.T("commonAll")}
+		if cooling > 0 {
+			keys = append(keys, vaultFilterCooling)
+			labels[vaultFilterCooling] = b.T("vaultCooling") + " (" + strconv.Itoa(cooling) + ")"
 		}
-		ui.Row().Style(s.Align(s.Center), s.Gap(5), s.Wrap(true)).Children(func() {
-			allLabel := b.T("commonAll")
-			chip("", func() string { return allLabel }, "", "", s.Palette.Accent)
-			if cooling > 0 {
-				coolLabel := strconv.Itoa(cooling)
-				chip(vaultFilterCooling, func() string { return coolLabel }, "clock", b.T("vaultCooling"), warn)
-			}
-			for _, name := range statuses[:min(3, len(statuses))] {
-				statusName := name
-				chip("status:"+norm(statusName), func() string {
-					if b.mask.Get() {
-						return kit.MaskEmails(statusName)
+		for _, name := range statuses {
+			key := "status:" + norm(name)
+			keys = append(keys, key)
+			labels[key] = b.statusLabel(name)
+		}
+		if len(statuses) > 3 {
+			kit.DialogSelect(b.filter, keys, func(key string) string { return labels[key] }).Label(b.T("vaultStatus")).Tooltip(b.T("vaultStatus")).
+				Style(s.Width(190), s.FontSize(12), s.When(func() bool { return b.filter.Get() != "" }, s.BorderColor(s.Palette.Accent)))
+			return
+		}
+		ui.Row().Style(s.Align(s.Center), s.Gap(5), s.Wrap(true), s.MaxWidth(s.Fill)).Children(func() {
+			for _, key := range keys {
+				label, tone := labels[key], s.Palette.Accent
+				if key == vaultFilterCooling {
+					tone = warn
+				}
+				active := func() bool { return b.filter.Get() == key }
+				ui.ButtonBase().Label(label).Checked(active).OnClick(func() {
+					if b.filter.Peek() == key {
+						b.filter.Set("")
+						return
 					}
-					return statusName
-				}, "", "", s.Palette.Accent)
+					b.filter.Set(key)
+				}).Style(vaultQuietPill, s.Height(28), s.Padding(0, 9), s.FontSize(11.5), s.Radius(8), s.When(active, s.TextColor(tone), s.BorderColor(tone.Alpha(.35)), s.Background(tone.Alpha(.10)))).Children(func() {
+					if key == vaultFilterCooling {
+						kit.Icon("clock", 12)
+						ui.Text(strconv.Itoa(cooling))
+						return
+					}
+					ui.Text(label).Style(s.SingleLine(true), s.MaxWidth(112)).TruncateMiddle().TooltipTruncated()
+				}).Tooltip(label)
 			}
 		})
 	})
@@ -449,7 +463,7 @@ func (b *vaultView) accessDialog() {
 			apply(master.Peek())
 		}
 		removeAccess = func() {
-			confirm.Confirm(b.T("vaultRemoveAccess"), b.T("vaultNoAccessHint"), func() {
+			confirm.ConfirmDanger(b.T("vaultRemoveAccess"), b.T("vaultNoAccessHint"), b.T("commonConfirm"), func() {
 				if d.current() {
 					apply("")
 				}
@@ -462,6 +476,5 @@ func (b *vaultView) accessDialog() {
 		})
 		b.field("vaultMaster", master, true, "", nil)
 		b.field("vaultRepeat", repeat, true, "", save)
-		ui.Show(func() bool { return b.issue.Get() != "" }, b.issueBanner)
 	})
 }

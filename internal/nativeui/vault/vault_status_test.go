@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/service"
 )
@@ -145,5 +146,37 @@ func TestVaultRunningBrowserCloseButton(t *testing.T) {
 	}
 	if un, writes := tt.Untracked(), tt.OwnedWrites(); len(un)+len(writes) > 0 {
 		t.Fatalf("signal reads %v writes %v", un, writes)
+	}
+}
+
+func TestVaultLastStatusFilterRecovery(t *testing.T) {
+	tt, b := vaultFixture(t)
+	entries := []service.PasswordEntry{
+		{Email: "one@example.test", Status: "A"}, {Email: "two@example.test", Status: "B"},
+		{Email: "third@example.test", Status: "C"}, {Email: "fourth@example.test", Status: "Z"},
+	}
+	b.entries.Set(entries)
+	tt.Advance(time.Second)
+	for _, label := range []string{b.T("vaultStatus"), "Z"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(time.Second / 3)
+	}
+	if rows := b.rows.Peek(); len(rows) != 1 || rows[0].Email != entries[3].Email {
+		t.Fatal("列表后面的状态无法筛选")
+	}
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Type("third")
+	tt.Frame()
+	b.entries.Set(entries[:3])
+	tt.Frame()
+	if b.filter.Peek() != "" || b.query.Peek() != "third" || len(b.rows.Peek()) != 1 {
+		t.Fatal("失效筛选应自动恢复并保留搜索词")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if b.query.Peek() != "" || len(b.rows.Peek()) != b.totalRows.Peek() {
+		t.Fatal("Esc 未恢复全部记录")
 	}
 }

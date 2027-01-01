@@ -52,7 +52,11 @@ func (b *vaultView) edit(e service.PasswordEntry) {
 		footer: func(d *sheet) { b.editorActions(e, d, func() { save() }) },
 	}, func(d *sheet) {
 		save = b.editor(e, d)
-		ui.Show(func() bool { return b.issue.Get() != "" }, b.issueBanner)
+		ui.Shortcut(ui.Cmd, ui.KeyEnter, func() {
+			if d.current() && !b.busy.Peek() {
+				save()
+			}
+		})
 	})
 }
 
@@ -77,7 +81,7 @@ func (b *vaultView) secretField(key string, value *ui.Signal[string], hint strin
 				if hidden.Get() {
 					icon, tip = "eye-off", "commonShowSecret"
 				}
-				kit.IconButton(icon, b.T(tip), func() { hidden.Set(!hidden.Peek()) }).
+				kit.IconButton(icon, b.T(tip), func() { hidden.Set(!hidden.Peek()) }).Label(b.T(tip)+" · "+label).Disabled(b.busy).
 					Style(s.Position(s.Absolute), s.Right(4), s.Top(4), s.Width(26), s.Height(26), s.Radius(6),
 						s.TextColor(s.Palette.TextMuted), s.Hover(s.Background(s.Palette.Accent.Alpha(.09)), s.TextColor(s.Palette.Accent)))
 			})
@@ -248,7 +252,7 @@ func (b *vaultView) editor(e service.PasswordEntry, d *sheet) func() {
 func (b *vaultView) seedActions(e service.PasswordEntry, remove *ui.Signal[bool], seed *ui.Signal[string], savedSeed string) {
 	confirm := b.Child()
 	ui.Row().Style(line, s.Wrap(true)).Children(func() {
-		kit.Checkbox(remove, b.T("vaultRemoveSeed")).Disabled(b.busy).OnChange(func() {
+		kit.Checkbox(remove, b.T("vaultRemoveSeed")).Style(s.When(remove, s.TextColor(bad))).Disabled(b.busy).OnChange(func() {
 			b.touch()
 			if remove.Peek() {
 				seed.Set("")
@@ -260,7 +264,7 @@ func (b *vaultView) seedActions(e service.PasswordEntry, remove *ui.Signal[bool]
 		token := e.ID + "/setup"
 		ui.ButtonBase().Style(s.Height(26), s.Gap(5), s.FontSize(12), s.TextColor(kit.TitleColor), s.Hover(s.Underline(true))).
 			Label(b.T("vaultCopySeed")).Disabled(func() bool { return remove.Get() || seed.Get() != savedSeed || b.busy.Get() }).OnClick(func() {
-			confirm.Confirm(b.T("vaultCopySeed"), b.T("vaultCopySeedHint"), func() {
+			confirm.ConfirmDanger(b.T("vaultCopySeed"), b.T("vaultCopySeedHint"), b.T("commonConfirm"), func() {
 				key, err := b.book.SetupKey(e.ID)
 				if err != nil {
 					b.issue.Set(b.T(vaultErrorKey(err)))
@@ -285,9 +289,9 @@ func (b *vaultView) editorActions(e service.PasswordEntry, d *sheet, save func()
 			}).Style(s.TextColor(bad), s.Hover(s.Background(bad.Alpha(.09)), s.TextColor(bad))).Disabled(b.busy)
 		}
 	})
-	ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+	ui.Row().Style(s.Align(s.Center), s.Gap(8), s.MaxWidth(s.Fill), s.Wrap(true), s.Justify(s.End)).Children(func() {
 		kit.DialogOutlineButton(b.T("commonCancel"), "", d.close).Style(s.Height(32), s.FontSize(12.5)).Disabled(b.busy)
-		kit.DialogPrimaryButton(b.T("vaultSave"), "check", save).Style(s.Height(32), s.FontSize(12.5)).Disabled(b.busy)
+		kit.DialogPrimaryButton(b.T("vaultSave"), "check", save).Tooltip(b.T("accountsNoteShortcutHint")).Style(s.Height(32), s.FontSize(12.5)).Disabled(b.busy)
 	})
 }
 
@@ -436,9 +440,9 @@ func (b *vaultView) profilePicker(e service.PasswordEntry, link *ui.Signal[bool]
 		return b.T("vaultNone")
 	}
 	ui.Row().Style(line, s.Gap(10)).Children(func() {
-		ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(6), s.MaxWidth(s.Percent(38))).Children(func() {
 			kit.Icon("globe", 13).Style(s.TextColor(s.Palette.TextMuted))
-			ui.Text(b.T("vaultProfile")).Style(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+			ui.Text(b.T("vaultProfile")).Style(s.MinWidth(0), s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)).TooltipTruncated()
 		})
 		ui.Show(func() bool { return profiles.Get() != nil }, func() {
 			o := profiles.Peek().options

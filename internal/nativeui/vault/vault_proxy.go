@@ -128,10 +128,10 @@ func (b *vaultView) renderProxyButton(e service.PasswordEntry, compact bool) {
 			ui.Column().Style(stretch, s.Gap(1)).Children(func() {
 				ui.Text(label).Style(s.SingleLine(true), s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text), s.Width(s.Fill))
 				if address != "" {
-					ui.Text(address).Style(s.SingleLine(true), s.FontSize(10.5), s.Font("monospace"), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
+					ui.Text(address).Style(s.SingleLine(true), s.FontSize(10.5), s.Font("monospace"), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill)).TruncateMiddle()
 				}
 			})
-			kit.Icon("chevron-down", 11).Style(s.TextColor(s.Palette.TextMuted), s.Opacity(0), s.GroupHover(s.Opacity(.85)), feedback)
+			kit.Icon("chevron-down", 11).Style(s.TextColor(s.Palette.TextMuted), s.Opacity(.5), s.GroupHover(s.Opacity(1)), s.GroupFocusWithin(s.Opacity(1)), feedback)
 		})
 	})
 }
@@ -177,7 +177,6 @@ func (b *vaultView) proxyDialog(e service.PasswordEntry, p model.ManagedBrowserP
 			b.proxyCandidates(e.ID, mode, host, num, proto, selectHint)
 			b.proxyHints(selectHint)
 		})
-		ui.Show(func() bool { return b.issue.Get() != "" }, b.issueBanner)
 		save = func() {
 			var custom *model.BrowserCustomProxy
 			selection := mode.Peek()
