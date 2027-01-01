@@ -27,6 +27,8 @@ func (s *Coordinator) SaveSyncScope(scope model.SyncScopeConfig) (model.SyncTarg
 	if err != nil {
 		return model.SyncTargetStatus{}, err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	cfg, _, err := localStore.LoadTargetConfig()
 	if err != nil {
 		return model.SyncTargetStatus{}, err
@@ -41,6 +43,7 @@ func (s *Coordinator) SaveSyncScope(scope model.SyncScopeConfig) (model.SyncTarg
 // TestSyncTargetConfig 测试目标存储的连通性、写权限以及远端 Vault 加密口令是否匹配。
 func (s *Coordinator) TestSyncTargetConfig(req model.SyncTargetSaveRequest) (model.SyncConnectionTestResult, error) {
 	cfg := syncvault.NormalizeTargetConfig(req.Config)
+	req.Config = cfg
 	secret, passphrase, _, err := s.resolveTargetSecrets(req)
 	if err != nil {
 		return model.SyncConnectionTestResult{}, err
@@ -99,6 +102,7 @@ func (s *Coordinator) SaveSyncTargetConfig(req model.SyncTargetSaveRequest) (mod
 		return model.SyncTargetStatus{}, err
 	}
 	cfg := syncvault.NormalizeTargetConfig(req.Config)
+	req.Config = cfg
 	secret, passphrase, oldPassphrase, err := s.resolveTargetSecrets(req)
 	if err != nil {
 		return model.SyncTargetStatus{}, err
@@ -145,7 +149,10 @@ func (s *Coordinator) SaveSyncTargetConfig(req model.SyncTargetSaveRequest) (mod
 	if !wantEncrypted {
 		storedPassphrase = ""
 	}
-	// 先落盘凭据与配置，再返回最新状态
+	// 等远程测试结束后再串行写入本机凭据和目标。
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	previous, loadErr := localStore.LoadSecrets()
 	if err := localStore.SaveSecrets(syncvault.LocalSecrets{
 		Secret:     secret,
 		Passphrase: storedPassphrase,
@@ -153,7 +160,10 @@ func (s *Coordinator) SaveSyncTargetConfig(req model.SyncTargetSaveRequest) (mod
 		return model.SyncTargetStatus{}, err
 	}
 	if err := localStore.SaveTargetConfig(cfg); err != nil {
-		return model.SyncTargetStatus{}, err
+		if loadErr != nil {
+			previous = syncvault.LocalSecrets{}
+		}
+		return model.SyncTargetStatus{}, errors.Join(err, localStore.SaveSecrets(previous))
 	}
 	return s.buildSyncTargetStatus()
 }
@@ -206,7 +216,9 @@ func syncVersion(cfg model.SyncTargetConfig, sec syncvault.LocalSecrets, in *syn
 
 // PreviewSyncPlan 读取远端加密快照并与本机对比，返回可视化变更预览（不改写本机或远端）。
 func (s *Coordinator) PreviewSyncPlan(scope model.SyncScopeConfig, version *PreviewVersion) (model.SyncPreviewResult, error) {
+	s.mu.Lock()
 	backend, cfg, sec, err := s.openConfiguredBackend()
+	s.mu.Unlock()
 	if err != nil {
 		return model.SyncPreviewResult{}, err
 	}

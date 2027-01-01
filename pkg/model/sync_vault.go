@@ -1,5 +1,10 @@
 package model
 
+import (
+	"net/url"
+	"strings"
+)
+
 // 同步存储介质类型。
 const (
 	SyncBackendLocal  = "local"
@@ -101,6 +106,28 @@ type SyncTargetConfig struct {
 	NetworkMode         string          `json:"network_mode"`                   // direct | follow_studio
 	EncryptionMode      string          `json:"encryption_mode"`                // encrypted | none
 	Scope               SyncScopeConfig `json:"scope"`
+}
+
+// CanReuseSecret 限制访问凭据只能复用于相同服务和账号。Git 服务有各自固定的 API 域名。
+func (c SyncTargetConfig) CanReuseSecret(next SyncTargetConfig) bool {
+	if c.Backend != next.Backend {
+		return false
+	}
+	switch c.Backend {
+	case SyncBackendGitHub, SyncBackendGitee:
+		return true
+	case SyncBackendWebDAV, SyncBackendS3:
+		if strings.TrimSpace(next.Username) != strings.TrimSpace(c.Username) {
+			return false
+		}
+		a, err := url.Parse(strings.TrimSpace(c.Endpoint))
+		if err != nil || a.Hostname() == "" || a.User != nil || (a.Scheme != "http" && a.Scheme != "https") {
+			return false
+		}
+		b, err := url.Parse(strings.TrimSpace(next.Endpoint))
+		return err == nil && b.User == nil && a.Scheme == b.Scheme && strings.EqualFold(a.Host, b.Host)
+	}
+	return false
 }
 
 // SyncTargetSaveRequest 表示前端提交的存储配置与加密口令保存/测试请求。

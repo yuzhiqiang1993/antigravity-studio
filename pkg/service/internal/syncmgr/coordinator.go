@@ -145,9 +145,22 @@ func (s *Coordinator) resolveTargetSecrets(req model.SyncTargetSaveRequest) (sec
 	if err != nil {
 		return "", "", "", err
 	}
-	existing, _ := localStore.LoadSecrets()
+	// 配置与密钥分开保存。只在同一次本地读取中校验目标，避免旧弹窗拿到另一台服务器的凭据。
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	existing, loadErr := localStore.LoadSecrets()
+	if loadErr != nil && (req.KeepExistingSecret || req.KeepExistingPassphrase) {
+		return "", "", "", loadErr
+	}
 	secret = strings.TrimSpace(req.Secret)
-	if secret == "" && req.KeepExistingSecret {
+	if secret == "" && req.KeepExistingSecret && req.Config.Backend != model.SyncBackendLocal {
+		current, configured, err := localStore.LoadTargetConfig()
+		if err != nil {
+			return "", "", "", err
+		}
+		if !configured || !current.CanReuseSecret(req.Config) {
+			return "", "", "", errors.New("同步目标或账号已改变，请重新输入访问凭据")
+		}
 		secret = existing.Secret
 	}
 	passphrase = strings.TrimSpace(req.Passphrase)

@@ -164,3 +164,31 @@ func TestConfirmedPreviewRejectsChangedInput(t *testing.T) {
 		}
 	})
 }
+
+func TestReuseTargetSecretChecksLiveDestination(t *testing.T) {
+	s := newPreviewCoordinator(t)
+	base := model.SyncTargetConfig{Backend: model.SyncBackendWebDAV, Endpoint: "https://dav.example.invalid/a", Username: "a"}
+	if err := s.Store.SaveTargetConfig(base); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Store.SaveSecrets(syncvault.LocalSecrets{Secret: "test-only"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		endpoint, user string
+		ok             bool
+	}{
+		{"https://DAV.example.invalid/b", "a", true},
+		{"https://other.example.invalid/a", "a", false},
+		{"http://dav.example.invalid/a", "a", false},
+		{"https://dav.example.invalid:123/a", "a", false},
+		{"https://dav.example.invalid/a", "other", false},
+	} {
+		next := base
+		next.Endpoint, next.Username = tc.endpoint, tc.user
+		key, _, _, err := s.resolveTargetSecrets(model.SyncTargetSaveRequest{Config: next, KeepExistingSecret: true})
+		if (err == nil) != tc.ok || (key != "") != tc.ok {
+			t.Fatalf("目标 %s 的凭据复用判断错误", tc.endpoint)
+		}
+	}
+}
