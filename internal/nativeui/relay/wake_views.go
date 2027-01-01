@@ -12,10 +12,10 @@ import (
 
 func (w *waking) view() {
 	ui.Show(func() bool { return w.result.Get() != nil }, func() {
-		ui.Column().Style(content, s.Width(s.Fill), s.MaxWidth(812), s.AlignSelf(s.Center), s.Gap(14)).Children(func() {
+		ui.Column().Style(content, s.Width(s.Fill), s.MaxWidth(812), s.AlignSelf(s.Center), s.Gap(14), s.When(compact, s.Gap(8))).Children(func() {
 			w.taskHeading(true)
 			w.steps()
-			kit.TabContent(w.step.Get, s.Of(content, s.Gap(14)), func(step int) {
+			kit.TabContent(w.step.Get, s.Of(content, s.Gap(14), s.When(compact, s.Gap(8))), func(step int) {
 				switch step {
 				case selectStep:
 					w.selection()
@@ -30,7 +30,11 @@ func (w *waking) view() {
 }
 
 func (w *waking) steps() {
-	nav := kit.Segmented(w.step, w.T("accountsWakeStep1Title"), w.T("accountsWakeStep2Title"), w.T("accountsWakeStep3Title")).FillEqually()
+	titles := []string{w.T("accountsWakeStep1Title"), w.T("accountsWakeStep2Title"), w.T("accountsWakeStep3Title")}
+	nav := kit.Segmented(w.step, titles...).FillEqually()
+	for i, title := range titles {
+		nav.Choice(i).Tooltip(title)
+	}
 	nav.Label(w.T("accountsWakeTitle"))
 	nav.Choice(selectStep).Disabled(func() bool { return w.busy() || w.result.Get().IsRunning || w.step.Get() == resultsStep })
 	nav.Choice(configStep).Disabled(func() bool {
@@ -44,7 +48,7 @@ func (w *waking) steps() {
 	})
 	nav.Choice(resultsStep).Children(func() {
 		ui.Show(func() bool { r := w.result.Get(); return !r.IsRunning && r.TotalCount > 0 }, func() {
-			ui.Text(w.progressCount).Style(s.FontSize(10), s.NoShrink(true))
+			ui.Text(w.progressCount).Hidden(compact).Style(s.FontSize(10), s.NoShrink(true))
 		})
 	})
 	setupSegmented(nav, 3)
@@ -111,7 +115,7 @@ func (w *waking) selection() {
 		})
 	})
 	ui.Row().Style(wakeFooter, s.When(compact, s.Padding(8, 0, 0))).Children(func() {
-		ui.Row().Style(line, outline, s.Radius(8), s.MaxWidth(s.Percent(43)), s.MinWidth(0), s.Padding(4, 10), s.When(compact, s.Padding(4, 6), s.Gap(4)),
+		ui.Row().Hidden(func() bool { return ui.Current().Size().Get().Width < 530 }).Style(line, outline, s.Radius(8), s.MaxWidth(s.Percent(43)), s.MinWidth(0), s.Padding(4, 10), s.When(compact, s.Padding(4, 6), s.Gap(4)),
 			s.Background(low), s.FontSize(12), s.FontWeight(s.Medium)).Children(func() {
 			kit.Icon("check", 14).Style(s.TextColor(kit.TitleColor))
 			ui.Text(w.stats).Style(s.SingleLine(true), s.When(compact, s.FontSize(11))).TooltipTruncated()
@@ -127,7 +131,7 @@ func (w *waking) selection() {
 }
 
 func (w *waking) cancelButton() {
-	action(w.T("commonCancel"), s.Of(outlined, wakeButton), func() { w.tab.Set(poolTab) }, nil).Disabled(w.busy)
+	kit.DialogQuietButton(w.T("commonCancel"), "", func() { w.tab.Set(poolTab) }).Disabled(w.busy)
 }
 
 func (w *waking) bulkActions(rows *ui.Memo[[]member]) {
@@ -155,7 +159,7 @@ func (w *waking) bulkActions(rows *ui.Memo[[]member]) {
 			w.selectRows(rows.Peek(), func(m member) bool { return w.inactive(m, now) })
 		}, nil).Disabled(func() bool { return disabled() || len(w.targets()) == 0 })
 		kit.Spacer()
-		ui.Row().Style(line, s.Width(265), s.When(compact, s.Width(202)), s.MaxWidth(s.Fill), s.Gap(0), outline, s.Radius(8), s.Background(low),
+		ui.Row().Style(line, s.Width(265), s.When(compact, s.Width(202), s.Grow(1)), s.MaxWidth(s.Fill), s.Gap(0), outline, s.Radius(8), s.Background(low),
 			s.FocusWithin(s.BorderColor(s.Palette.Accent)), feedback).Children(func() {
 			label := w.T("accountsSearchPlaceholder")
 			ui.SearchField(w.filter.query).Placeholder(label).Label(label).Style(s.Height(30), s.FontSize(12), s.Grow(1), s.MinWidth(0), s.Padding(0, 22, 0, 28),
@@ -189,7 +193,7 @@ func (w *waking) card(m member, clock *ui.Memo[int64]) {
 			w.tierBadge(m, true)
 			label := w.T("accountsWakeSingleTitle") + " · " + w.displayEmail(m.email)
 			quick := kit.IconButton("zap", label, func() { w.openQuick(m) }).Disabled(!m.canWake)
-			quick.Style(s.Size(22), s.Opacity(0), s.GroupHover(s.Opacity(1)), s.GroupFocusWithin(s.Opacity(1)), s.FocusVisible(s.Opacity(1)))
+			quick.Style(s.Size(24), s.Opacity(.65), s.GroupHover(s.Opacity(1)), s.GroupFocusWithin(s.Opacity(1)), s.FocusVisible(s.Opacity(1)))
 			ui.Show(func() bool { return w.Busy("relay.quick." + m.id) }, func() {
 				spinner(14).Style(s.Position(s.Absolute), s.Bottom(4), s.Right(4)).Label(w.T("accountsWakeDetailsCalling"))
 			})
@@ -268,20 +272,27 @@ func (w *waking) configure() {
 	ui.Column().Scrollbars(false).Style(content, s.Gap(14), s.Overflow(s.Scroll)).Disabled(w.busy).Children(func() {
 		ui.Column().Style(s.MinHeight(s.Fill), s.Gap(14), s.When(compact, s.Gap(8))).Children(func() { w.optionFields(w.wakeOptions, nil) })
 	})
-	ui.Row().Style(wakeFooter).Children(func() {
-		action(w.T("accountsWakePrevStep"), s.Of(outlined, wakeButton), func() { w.step.Set(selectStep) }, func() { kit.Icon("arrow-left", 16) }).Disabled(w.busy)
+	ui.Row().Style(wakeFooter, s.When(compact, s.Gap(4), s.PaddingTop(8))).Children(func() {
+		action(w.T("accountsWakePrevStep"), s.Of(outlined, wakeButton, s.When(compact, s.PaddingX(8))), func() { w.step.Set(selectStep) }, func() { kit.Icon("arrow-left", 16) }).Disabled(w.busy)
 		selected := ui.NewSignal(false)
 		ui.Row().Style(line).Children(func() {
 			label := func() string { return w.T("accountsWakeSelectedStats", "count", strconv.Itoa(len(w.chosen.Get()))) }
 			button := ui.ButtonBase().Label(label).Expanded(selected).OnClick(func() { selected.Set(!selected.Peek()) }).Style(plain, s.Gap(4)).
 				Children(func() { ui.Text(label); kit.Icon("chevron-down", 12).Style(feedback, s.When(selected, s.Rotate(180))) })
 			ui.Popover(button, selected, func(panel ui.Element) {
-				panel.Style(kit.PopoverMotion(), s.Width(520), s.MaxWidth(s.Percent(88)), s.Height(280), s.MaxHeight(s.Percent(70)))
+				panel.Label(label).Style(kit.PopupPanelStyle(), s.Width(520), s.MaxWidth(s.Percent(88)), s.MaxHeight(s.Percent(68)), s.Padding(10, 14), s.Gap(6))
+				ui.Row().Style(line, bottomLine, s.PaddingBottom(6), s.NoShrink(true)).Children(func() {
+					ui.Text(label).Style(flexText, small)
+					kit.IconButtonSized("x", w.T("commonClose"), 15, func() { selected.Set(false) }).Style(s.Size(28))
+				})
 				clock := minuteClock()
 				ui.List(w.chosen, func(m member) string { return m.id }, func(m member, _ ui.ListRow) {
-					ui.Row().Style(listRow, s.Wrap(true)).Children(func() { w.identity(m); w.windowLabels(m, clock, true) })
-				}).Style(s.Grow(1)).Label(w.T("accountsWakeBadgeWindow")).Scrollbars(false)
-			})
+					ui.Row().Style(listRow, s.Wrap(true)).Children(func() {
+						ui.Row().Style(line, s.Basis(220), s.MinWidth(0), s.Grow(1)).Children(func() { w.identity(m) })
+						w.windowLabels(m, clock, true)
+					})
+				}).EstimatedRowHeight(46).Style(s.MinHeight(0), s.MaxHeight(245)).Label(w.T("accountsWakeBadgeWindow")).Scrollbars(false)
+			}, ui.Placement{Side: ui.SideTop, Align: s.Start, EdgeMargin: 10, Offset: 6, SwallowOutside: true})
 		})
 		kit.Spacer()
 		w.cancelButton()

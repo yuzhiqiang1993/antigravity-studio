@@ -99,7 +99,7 @@ func (d *sheet) wakeOptions() wakeForm {
 		kit.Checkbox(f.gemini, "Gemini")
 		kit.Checkbox(f.claude, "Claude")
 		kit.Spacer()
-		ui.Button(d.T("accountsWakePromptReset")).OnClick(func() { f.prompt.Set(d.T("accountsWakeDefaultPrompt")) })
+		kit.DialogQuietButton(d.T("accountsWakePromptReset"), "rotate-ccw", func() { f.prompt.Set(d.T("accountsWakeDefaultPrompt")) })
 	})
 	ui.TextInput(f.prompt).Password(d.Private).Placeholder(d.T("accountsWakePromptPlaceholder")).Label(d.T("accountsWakePromptLabel"))
 	return f
@@ -171,28 +171,30 @@ func (v *page) openJob(screen bool, accountID string) {
 	if screen {
 		title, icon = "claudeScreeningTitle", "shield-check"
 	}
+	initial := v.jobs.Peek()
+	showResult := initial.wake.IsRunning || initial.wake.FinishedCount > 0
+	if screen {
+		showResult = initial.claude.IsRunning || accountID == "" && initial.claude.FinishedCount > 0
+	}
+	results := ui.NewSignal(showResult)
+	show := func() bool {
+		j := v.jobs.Get()
+		return results.Get() || screen && j.claude.IsRunning || !screen && j.wake.IsRunning
+	}
+	var formActions func()
 	v.openDialog(sheetOptions{
-		title: v.T(title),
-		icon:  icon,
-		width: 580,
+		title: v.T(title), icon: icon, width: 580,
+		footer: func(d *sheet) {
+			ui.Show(show, func() { d.jobResultActions(screen, results) }, func() { formActions() })
+		},
 	}, func(d *sheet) {
-		initial := v.jobs.Peek()
-		showResult := initial.wake.IsRunning || initial.wake.FinishedCount > 0
-		if screen {
-			showResult = initial.claude.IsRunning || accountID == "" && initial.claude.FinishedCount > 0
-		}
-		results := ui.NewSignal(showResult)
-		show := func() bool {
-			j := v.jobs.Get()
-			return results.Get() || screen && j.claude.IsRunning || !screen && j.wake.IsRunning
-		}
-		ui.Column().Style(s.Gap(14), kit.ChangeFade(show)).Children(func() {
-			ui.Show(show, func() { d.jobResults(screen, results) }, func() { d.jobForm(screen, results, accountID) })
+		ui.Column().Style(s.Gap(12), kit.ChangeFade(show)).Children(func() {
+			ui.Show(show, func() { d.jobResults(screen) }, func() { formActions = d.jobForm(screen, results, accountID) })
 		})
 	})
 }
 
-func (d *sheet) jobForm(screen bool, results *ui.Signal[bool], accountID string) {
+func (d *sheet) jobForm(screen bool, results *ui.Signal[bool], accountID string) func() {
 	svc := d.Svc
 	var initialIDs []string
 	for _, e := range d.visible.Peek() {
@@ -243,9 +245,10 @@ func (d *sheet) jobForm(screen bool, results *ui.Signal[bool], accountID string)
 	if screen {
 		label = "claudeScreeningStart"
 	}
-	d.footer(d.T(label), func() bool {
+	blocked := func() bool {
 		return selected.Len() == 0 || d.Busy("job-start") || screen && len(models.Get()) == 0 || !screen && f.invalid()
-	}, func() {
+	}
+	start := func() {
 		ids, n := selected.PeekKeys(), int(concurrency.Peek())
 		var req model.AccountWakeRequest
 		if !screen {
@@ -281,7 +284,11 @@ func (d *sheet) jobForm(screen bool, results *ui.Signal[bool], accountID string)
 			}
 			return nil
 		}, func() { d.loadJobs(); results.Set(true) })
-	})
+	}
+	return func() {
+		kit.DialogOutlineButton(d.T("commonCancel"), "", d.close)
+		kit.DialogPrimaryButton(d.T(label), "", start).Disabled(blocked)
+	}
 }
 
 func jobEligible(e *entry, screen bool) bool {
@@ -309,21 +316,22 @@ func (d *sheet) jobSelection(screen bool, selected *ui.Set[string]) {
 		return list
 	}, nil)
 	kit.Toolbar(func() {
-		ui.SearchField(query).Password(d.Private).Placeholder(d.T("claudeScreeningSearch")).Style(stretch)
+		input := ui.SearchField(query).Password(d.Private).Placeholder(d.T("claudeScreeningSearch")).Label(d.T("claudeScreeningSearch")).Style(stretch, s.Height(34), s.Radius(9))
+		ui.Shortcut(ui.Cmd, ui.KeyF, func() { input.Focus() })
 		ui.Text(func() string { return d.T("accountsWakeSelectedStats", "count", strconv.Itoa(selected.Len())) }).Style(secondary)
 	})
 	kit.Toolbar(func() {
-		ui.Button(d.T("accountsWakeSelectAll")).OnClick(func() {
+		kit.DialogQuietButton(d.T("accountsWakeSelectAll"), "", func() {
 			for _, e := range shown.Peek() {
 				selected.Add(e.ID)
 			}
 		})
-		ui.Button(d.T("accountsWakeDeselectAll")).OnClick(func() { selected.Clear() })
+		kit.DialogQuietButton(d.T("accountsWakeDeselectAll"), "", func() { selected.Clear() }).Disabled(func() bool { return selected.Len() == 0 })
 		key := "accountsWakeSelectOnlyInactive"
 		if screen {
 			key = "claudeScreeningSelectUntested"
 		}
-		ui.Button(d.T(key)).OnClick(func() {
+		kit.DialogQuietButton(d.T(key), "", func() {
 			selected.Clear()
 			for _, e := range shown.Peek() {
 				five := e.windows[d.tab.Peek()].five
@@ -333,10 +341,13 @@ func (d *sheet) jobSelection(screen bool, selected *ui.Set[string]) {
 			}
 		})
 	})
-	ui.ScrollView().Scrollbars(false).Style(s.Height(135), s.Gap(6)).Children(func() {
+	ui.ScrollView().Scrollbars(false).Style(kit.DialogSoftCardStyle, s.Height(140), s.Padding(8, 12), s.Gap(5)).Children(func() {
 		ui.Dynamic(func() {
 			if len(shown.Get()) == 0 {
 				kit.Muted(d.T("accountsWakeFilterEmpty"))
+				if query.Get() != "" {
+					kit.DialogQuietButton(d.T("accountsWakeResetFilter"), "x", func() { query.Set("") })
+				}
 				return
 			}
 			for _, e := range shown.Get() {
@@ -348,8 +359,7 @@ func (d *sheet) jobSelection(screen bool, selected *ui.Set[string]) {
 	})
 }
 
-func (d *sheet) jobResults(screen bool, results *ui.Signal[bool]) {
-	svc := d.Svc
+func (d *sheet) jobResults(screen bool) {
 	ui.Dynamic(func() {
 		j := d.jobs.Get()
 		snap := d.data.Get()
@@ -357,9 +367,9 @@ func (d *sheet) jobResults(screen bool, results *ui.Signal[bool]) {
 			return
 		}
 		entries := snap.accounts
-		running, total, finished := j.wake.IsRunning, j.wake.TotalCount, j.wake.FinishedCount
+		total, finished := j.wake.TotalCount, j.wake.FinishedCount
 		if screen {
-			running, total, finished = j.claude.IsRunning, j.claude.TotalCount, j.claude.FinishedCount
+			total, finished = j.claude.TotalCount, j.claude.FinishedCount
 			kit.Heading(screeningText(d.Page, j.claude))
 		} else {
 			kit.Heading(wakeText(d.Page, j.wake))
@@ -388,37 +398,46 @@ func (d *sheet) jobResults(screen bool, results *ui.Signal[bool]) {
 					text = d.wakeLabel(state)
 				}
 				ui.Row().Style(line).Children(func() {
-					ui.Text(d.Mask(e.Profile.Email)).Style(stretch, short)
-					ui.Text(text).Style(secondary, s.MaxWidth(308)).Tooltip(text)
+					ui.Text(d.Mask(e.Profile.Email)).Style(stretch, short).TruncateMiddle().TooltipTruncated()
+					ui.Text(text).Style(secondary, s.MaxWidth(s.Percent(54))).TooltipTruncated()
 				})
 			}
 		})
-		ui.Row().Style(kit.DialogActions).Children(func() {
-			if running {
-				ui.Button(d.T("accountsWakeStopBtn")).OnClick(func() {
-					d.Do("job-stop", func() error {
-						if screen {
-							svc.StopClaudeScreening()
-						} else {
-							svc.StopAccountWake()
-						}
-						return nil
-					}, d.loadJobs)
-				})
-				kit.Spacer()
-				ui.PrimaryButton(d.T("accountsWakeRunInBackground")).Style(kit.DialogPrimaryStyle).OnClick(d.close)
-				return
-			}
-			ui.Button(d.T("accountsWakeReconfigure")).OnClick(func() { results.Set(false) })
+	})
+}
+
+func (d *sheet) jobResultActions(screen bool, results *ui.Signal[bool]) {
+	svc := d.Svc
+	ui.DynamicOn(func() bool {
+		if screen {
+			return d.jobs.Get().claude.IsRunning
+		}
+		return d.jobs.Get().wake.IsRunning
+	}, func(running bool) {
+		if running {
+			kit.DialogOutlineButton(d.T("accountsWakeStopBtn"), "square", func() {
+				d.Do("job-stop", func() error {
+					if screen {
+						svc.StopClaudeScreening()
+					} else {
+						svc.StopAccountWake()
+					}
+					return nil
+				}, d.loadJobs)
+			}).Style(s.TextColor(bad)).Disabled(func() bool { return d.Busy("job-stop") })
 			kit.Spacer()
-			if screen {
-				ui.PrimaryButton(d.T("claudeScreeningApplyAndClose")).Style(kit.DialogPrimaryStyle).Disabled(func() bool { return d.Busy("job-apply") || finished == 0 }).OnClick(func() {
-					var count int
-					d.Do("job-apply", func() error { var err error; count, err = svc.ApplyClaudeScreeningResults(); return err }, func() { d.saved(d.T("claudeScreeningAppliedNotice", "count", strconv.Itoa(count))) })
-				})
-			} else {
-				ui.PrimaryButton(d.T("accountsWakeCompleteBtn")).Style(kit.DialogPrimaryStyle).OnClick(d.close)
-			}
-		})
+			kit.DialogPrimaryButton(d.T("accountsWakeRunInBackground"), "", d.close)
+			return
+		}
+		kit.DialogOutlineButton(d.T("accountsWakeReconfigure"), "", func() { results.Set(false) })
+		kit.Spacer()
+		if screen {
+			kit.DialogPrimaryButton(d.T("claudeScreeningApplyAndClose"), "check", func() {
+				var count int
+				d.Do("job-apply", func() error { var err error; count, err = svc.ApplyClaudeScreeningResults(); return err }, func() { d.saved(d.T("claudeScreeningAppliedNotice", "count", strconv.Itoa(count))) })
+			}).Disabled(func() bool { return d.Busy("job-apply") || d.jobs.Get().claude.FinishedCount == 0 })
+		} else {
+			kit.DialogPrimaryButton(d.T("accountsWakeCompleteBtn"), "check", d.close)
+		}
 	})
 }

@@ -85,7 +85,17 @@ func (w *waking) results() {
 	ui.Column().Style(outline, s.Gap(8), s.Padding(10, 14), s.Background(low)).Children(func() {
 		ui.Row().Style(line, small).Children(func() {
 			ui.Show(running, func() { spinner(16); ui.Text(w.T("accountsWakeStep3RunningHint")).Style(flexText) }, func() {
-				kit.Icon("circle-check", 16).Style(s.TextColor(s.Palette.Success))
+				ui.Dynamic(func() {
+					r := w.result.Get()
+					switch {
+					case r.FinishedCount < r.TotalCount:
+						kit.Icon("circle-alert", 16).Style(s.TextColor(s.Palette.Warning))
+					case r.FailedCount > 0:
+						kit.Icon("triangle-alert", 16).Style(s.TextColor(s.Palette.Warning))
+					default:
+						kit.Icon("circle-check", 16).Style(s.TextColor(s.Palette.Success))
+					}
+				})
 				ui.Text(w.summary).Style(s.Grow(1))
 			})
 			ui.Text(w.progressCount).Style(badge, mono, neutralBadge, s.Padding(2, 8), s.Radius(6))

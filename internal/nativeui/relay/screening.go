@@ -294,10 +294,10 @@ func (b *screening) apply() {
 
 func (b *screening) view() {
 	ui.Show(func() bool { return b.result.Get() != nil && b.models.Get() != nil }, func() {
-		ui.Column().Style(content, s.Width(s.Fill), s.MaxWidth(732), s.AlignSelf(s.Center), s.Gap(16)).Children(func() {
+		ui.Column().Style(content, s.Width(s.Fill), s.MaxWidth(732), s.AlignSelf(s.Center), s.Gap(16), s.When(compact, s.Gap(8))).Children(func() {
 			b.taskHeading(false)
 			ui.ScrollView().Scrollbars(false).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-				ui.Column().Style(s.MinHeight(s.Fill), s.Gap(16)).Children(func() {
+				ui.Column().Style(s.MinHeight(s.Fill), s.Gap(16), s.When(compact, s.Gap(8))).Children(func() {
 					b.options()
 					ui.Show(func() bool { r := b.result.Get(); return r.running || r.finished > 0 }, func() {
 						ratio := func() float32 { r := b.result.Get(); return float32(r.finished) / float32(max(r.total, 1)) }
@@ -312,14 +312,14 @@ func (b *screening) view() {
 					b.accounts()
 				})
 			})
-			ui.Row().Style(footer, topLine, s.Padding(14, 0, 0)).Children(b.actions)
+			ui.Row().Style(footer, topLine, s.Padding(14, 0, 0), s.When(compact, s.PaddingTop(8), s.Gap(6))).Children(b.actions)
 		})
 	}, b.loading)
 }
 
 func (b *screening) options() {
-	panel := s.Of(outline, s.Padding(14), s.Gap(8), s.Background(low), s.Grow(1), s.MinWidth(0), s.Width(0), s.When(compact, s.Width(s.Fill)))
-	ui.Row().Style(s.NoShrink(true), s.Align(s.Stretch), s.Gap(12), s.When(compact, s.Direction(s.Vertical))).Children(func() {
+	panel := s.Of(outline, s.Padding(14), s.Gap(8), s.Background(low), s.Grow(1), s.MinWidth(0), s.Width(0), s.When(compact, s.Width(s.Fill), s.Padding(8, 10), s.Gap(5)))
+	ui.Row().Style(s.NoShrink(true), s.Align(s.Stretch), s.Gap(12), s.When(compact, s.Direction(s.Vertical), s.Gap(6))).Children(func() {
 		ui.Column().Style(panel).Children(func() {
 			ui.Text(b.T("claudeScreeningModelsTitle")).Style(small, s.TextColor(secondary))
 			ui.Show(func() bool { return len(b.models.Get()) == 0 }, func() {
@@ -370,7 +370,7 @@ func (b *screening) parameter(key string, selected *ui.Signal[int], options []in
 
 func (b *screening) accounts() {
 	ui.Column().Style(outline, s.Grow(1), s.Height(175), s.MinHeight(175), s.MinWidth(0), s.Background(func() s.Color { return kit.Colors().Surface })).Children(func() {
-		ui.Row().Style(line, bottomLine, s.Gap(6), s.Wrap(true), s.Padding(10, 14)).Children(func() {
+		ui.Row().Style(line, bottomLine, s.Gap(6), s.Wrap(true), s.Padding(10, 14), s.When(compact, s.Padding(6, 8))).Children(func() {
 			action(b.T("claudeScreeningSelectAll"), plain, func() { b.choose("", true) }, nil).Disabled(b.locked)
 			ui.Text("|").Style(s.TextColor(s.Palette.Border))
 			action(b.T("claudeScreeningSelectUntested"), plain, b.untested, nil).Disabled(b.locked)
@@ -378,7 +378,7 @@ func (b *screening) accounts() {
 			action(b.T("claudeScreeningDeselectAll"), plain, func() { b.choose("", false) }, nil).Disabled(b.locked)
 			kit.Spacer()
 			label := b.T("claudeScreeningSearch")
-			ui.SearchField(b.filter.query).Label(label).Placeholder(label).Style(field, s.Padding(0, 26, 0, 28), s.Background(low), s.Width(180), s.FontSize(11))
+			ui.SearchField(b.filter.query).Label(label).Placeholder(label).Style(field, s.Padding(0, 26, 0, 28), s.Background(low), s.Width(180), s.When(compact, s.Grow(1)), s.FontSize(11))
 			b.tagSelect(b.filter)
 		})
 		ui.List(func() []member { return b.filter.apply(b.live.Get().members) }, func(m member) string { return m.id },
@@ -459,7 +459,7 @@ func providerLabel(status model.ProviderStatus) (string, s.Attr) {
 
 func (b *screening) actions() {
 	ui.Row().Style(line, s.Gap(4), s.FontSize(12), s.TextColor(secondary)).Children(func() {
-		ui.Text(b.T("claudeScreeningSelected"))
+		ui.Text(b.T("claudeScreeningSelected")).Hidden(compact)
 		ui.Text(func() string { return strconv.Itoa(b.result.Get().total) }).Style(small, s.TextColor(kit.TitleColor))
 		ui.Text(func() string {
 			return fmt.Sprintf("/ %d %s", len(b.live.Get().members), b.T("claudeScreeningAccountUnit"))
@@ -479,7 +479,7 @@ func (b *screening) actions() {
 			action(b.T("claudeScreeningClose"), outlined, closeTab, nil).Disabled(busy)
 			action(b.T("claudeScreeningApplyAndClose"), filled, b.apply, func() { kit.Icon("check", 16).Style(actionIcon) }).Disabled(func() bool { return busy() || r.confirmed == 0 })
 		default:
-			action(b.T("commonCancel"), outlined, closeTab, nil).Disabled(busy)
+			kit.DialogQuietButton(b.T("commonCancel"), "", closeTab).Disabled(busy)
 			action(b.T("claudeScreeningStart"), filled, b.start, func() { kit.Icon("play", 14).Style(actionIcon) }).
 				Disabled(func() bool { return busy() || r.total == 0 || len(b.live.Get().members) == 0 || len(b.modelIDs()) == 0 })
 		}

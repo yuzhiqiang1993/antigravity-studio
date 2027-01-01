@@ -104,25 +104,28 @@ func (v *page) render() {
 
 // 原生版的入口共用一个弹窗。保留切换与后台进度，策略页不重复绘制标题。
 func (v *page) tools() {
+	tool := func(icon, label string, click func()) {
+		kit.IconButton(icon, v.T(label), click).Style(s.When(compact, s.Size(28)))
+	}
 	ui.Row().Style(line, s.Gap(2), s.TextColor(s.Palette.TextMuted)).Disabled(func() bool { return v.Busy(saveKey) }).Children(func() {
-		kit.IconButton("arrow-left", v.T("navAccounts"), func() { v.leave("accounts") })
-		kit.IconButton("refresh-cw", v.T("commonRefresh"), v.refresh)
+		tool("arrow-left", "navAccounts", func() { v.leave("accounts") })
+		tool("refresh-cw", "commonRefresh", v.refresh)
 		v.poolSummary()
 		if v.tab.Peek() != poolTab {
-			kit.IconButton("route", v.T("relayDialogStrategyLabel"), func() { v.tab.Set(poolTab) })
+			tool("route", "relayDialogStrategyLabel", func() { v.tab.Set(poolTab) })
 		}
 		if v.tab.Peek() != screenTab {
-			kit.IconButton("sparkles", v.T("claudeScreeningTitle"), func() { v.tab.Set(screenTab) })
+			tool("sparkles", "claudeScreeningTitle", func() { v.tab.Set(screenTab) })
 		}
 		if v.tab.Peek() != wakeTab {
-			kit.IconButton("zap", v.T("accountsWakeTitle"), func() { v.tab.Set(wakeTab) })
+			tool("zap", "accountsWakeTitle", func() { v.tab.Set(wakeTab) })
 		}
 	})
 }
 
 func (v *page) taskHeading(wake bool) {
 	ui.Row().Style(line, s.NoShrink(true), s.Gap(12), s.Padding(0, 0, 14), s.When(compact, s.Padding(0, 0, 8), s.Gap(8)), bottomLine).Children(func() {
-		ui.Box().Style(s.Size(42), s.Align(s.Center), s.Justify(s.Center), s.Radius(14), activeBadge, s.When(compact, s.Size(36), s.Radius(12))).Children(func() {
+		ui.Box().Hidden(compact).Style(s.Size(42), s.Align(s.Center), s.Justify(s.Center), s.Radius(14), activeBadge).Children(func() {
 			if wake {
 				kit.Icon("zap", 22)
 			} else {
@@ -132,16 +135,16 @@ func (v *page) taskHeading(wake bool) {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			if wake {
 				ui.Row().Style(line, s.Wrap(true)).Children(func() {
-					ui.Text(v.T("accountsWakeTitle")).Style(s.FontSize(18), s.FontWeight(s.Bold))
-					ui.Text(v.T("accountsWakeBadgeWindow")).Style(badge, activeBadge, s.Padding(2, 8), s.Radius(12))
+					ui.Text(v.T("accountsWakeTitle")).Style(s.FontSize(18), s.FontWeight(s.Bold), s.When(compact, s.FontSize(15)), s.SingleLine(true), s.MinWidth(0)).TooltipTruncated()
+					ui.Text(v.T("accountsWakeBadgeWindow")).Hidden(compact).Style(badge, activeBadge, s.Padding(2, 8), s.Radius(12))
 				})
 				ui.Text(v.T("accountsWakeDesc")).Style(kit.MutedStyle, s.When(compact, s.SingleLine(true))).TooltipTruncated()
 			} else {
-				ui.Text(v.T("claudeScreeningTitle")).Style(s.FontSize(18), s.FontWeight(s.Semibold))
+				ui.Text(v.T("claudeScreeningTitle")).Style(s.FontSize(18), s.FontWeight(s.Semibold), s.When(compact, s.FontSize(15)), s.SingleLine(true), s.MinWidth(0)).TooltipTruncated()
 				ui.Text(v.T("claudeScreeningSubtitle")).Style(kit.MutedStyle, s.When(compact, s.SingleLine(true))).TooltipTruncated()
 			}
 		})
-		ui.Text(v.backgroundProgress).Style(subtle, s.MaxWidth(150), s.When(compact, s.MaxWidth(74)), s.SingleLine(true)).Tooltip(v.backgroundProgress)
+		ui.Text(v.backgroundProgress).Hidden(func() bool { return v.backgroundProgress() == "" }).Style(subtle, s.MaxWidth(150), s.When(compact, s.MaxWidth(74)), s.SingleLine(true)).Tooltip(v.backgroundProgress)
 		v.tools()
 	})
 }
