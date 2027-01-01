@@ -2,6 +2,50 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/) 语义化版本规范。
 
+## [2.2.2]
+
+### 🇨🇳 中文
+
+#### 新增与改进
+- **账号高频操作大幅精简**（#98, @CN-fyl）：单号刷新额度改为原地静默直刷（不弹窗不阻塞，封禁账号自动顺带复查是否解封），顶栏「刷新全部」点「开始刷新」后立即关窗后台执行；「检测服务可用性 (ToS)」取消多余确认框直接开始探测；切号弹窗自动记住上次勾选的重启应用（仅预勾选当前运行中的端，保留未运行端记忆）并将「切换并重启」二次确认弹窗收拢为弹窗内行内保存提示；导入 Token 智能跳过无意义的预览确认页（非隐私模式直接粘贴、单条或纯 RT 直接开导）。
+- **本机 AI 指南（`SKILL.md`）精简与一键卸载**（#97, @cowcfj）：大幅压缩 `antigravity-studio` Skill 体积（约减重 80%），收紧触发边界并增加负向排除说明与误触发退让守卫，避免在非 Studio 任务中误命中或自动拉起 Studio；在「AI 助手与指南」各助手条目新增托管 Skill「卸载」按钮（带确认且保护用户手改文件），并兼容识别 `v2.1.x`–`v2.2.1` 旧版指南自动平滑更新。
+- **账号额度节奏洞察、对比与安全删除**：账号卡片支持按需展示本期请求数、Token 与估算费用，并在卡片与详情中提示双窗口消耗节奏、耗尽预测及临近重置余量；新增卡片与批量模式横向账号对比；删除账号前展示关联影响预览（在途请求、账号池保底、宿主登录与浏览器绑定）并校验目标未变更，批量停用支持 5 秒内一键撤销。
+- **调度策略试算与全链路请求诊断**：调度配置支持在保存前只读试算四种选号策略并展示逐账号准入原因；活动日志请求详情新增调度/换号/重试/交付时间线，以及建连、TLS 握手与上游首字节等待分段耗时分析（BYOK 逐次发送同步标明兼容重试与工具纠偏）。
+- **快捷场景方案与多页面体验提升**：设置页支持保存与管理本机命名方案，应用预设或切换方案前逐项预览与当前配置的差异；调度中枢支持按来源与名称筛选模型，模型页支持按邮箱与套餐搜索官方来源账号；编辑弹窗统一补充草稿放弃确认，侧栏编辑支持快捷键撤销，存在在途会话时退出托盘前增加确认。
+- **用量统计、会话检索与日志清理性能**：会话发现、冷缓存解码、历史日志读取与跨日对账改为分批让行并响应取消，前台查询到来时取消启动预热，隐藏页面或切换范围时停止旧查询；活动日志清理按批释放写锁并随网关负载退避；会话详情翻页与搜索复用转录位置索引。
+
+#### 修复
+- **宿主构建识别与官方模型目录同步**：从本地官方二进制提取宿主真实构建 CL 与共享 Hub 版本，按实际连接归属独立记录各编辑器构建并在升级时清理过时标识，修复离线与编辑器升级场景下官方模型目录未按真实构建刷新或旧缓存未失效的问题。
+- **加密同步与网络设置修复**：按存储预设隔离同步草稿与访问凭据并限制凭据复用范围，同步与明文导出/离线恢复前明确冲突选择与风险提示；修复节点体检摘要跳转筛选及设置搜索切页丢失代理草稿问题。
+- **原生 UI 边界与交互修复**：修复账号唤醒与筛查后台任务混用、模型页服务商草稿丢失与窄窗适配、浏览器环境绑定预览与筛选范围、密码本隐私遮罩、实验筛选后整组开关范围、主题 JSON 编辑保护、日志表头稳定、会话分页与候选标题数量、更新弹窗重复下载入口及公告窄窗已读时机等问题。
+
+#### 社区致谢
+- 感谢 @cowcfj、@CN-fyl 在本版本中反馈 AI 指南误触发问题并提出账号刷新与切号流程精简建议。
+
+#### 安装提醒（macOS）
+- macOS 安装或覆盖升级后若系统提示“已损坏”或“无法打开”，请在确认安装包来自官方 Release 且校验无误后，打开「终端」执行以下命令移除隔离标记：`sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
+### 🌐 English
+
+#### Added & Changed
+- **Streamlined High-Frequency Account Flows** (#98, @CN-fyl): Single-account quota refresh now runs silently in place without blocking dialogs (suspended accounts still auto-probe recovery), and batch "Refresh All" dismisses immediately to run in the background; "Check Service Availability (ToS)" starts directly without an extra confirmation dialog; Account Switch remembers previously checked restart targets for running apps (preserving choices for non-running hosts) and replaces the nested restart confirmation modal with an inline save-your-work notice; Refresh Token import skips redundant preview steps for direct non-private pastes, single items, and token-only batches.
+- **Slimmer AI Skill (`SKILL.md`) & One-Click Uninstall** (#97, @cowcfj): Trimmed the bundled `antigravity-studio` skill by ~80%, tightened activation boundaries with explicit non-Studio exclusions and a false-trigger stand-down guard to stop unrelated chats from hijacking or auto-launching Studio; added per-assistant "Uninstall" buttons in the AI Guide (with confirmation and protection for custom edits) plus auto-upgrade recognition for `v2.1.x`–`v2.2.1` skill files.
+- **Quota Pace Insights, Account Compare & Safe Removal**: Added optional per-window request, token, and cost metrics on account cards alongside burn-rate pace, exhaustion ETA, and nearing-reset hints; added side-by-side account comparison; added pre-delete impact previews (in-flight requests, pool guard, active host logins, browser bindings) with stale-target validation and a 5-second undo toast for batch disable.
+- **Relay Strategy Dry-Run & Request Diagnostics**: Added read-only dry-run previews for all four scheduling strategies showing per-account eligibility reasons before saving; added routing/failover/retry timelines and network timing breakdowns (connect, TLS handshake, TTFB) in Activity request details, including BYOK retry and tool-correction markers.
+- **Named Settings Profiles & UI Ergonomics**: Added local named settings profiles with field-level diff previews before applying presets or switching profiles; added model filtering by source/name in Dispatch Overview and email/tier search for official catalog accounts; added unsaved-draft discard confirmations, shortcut undo for sidebar edits, and an exit confirmation when sessions are in flight.
+- **Usage, Session & Cleanup Performance**: Made session discovery, cold-cache decoding, historical log reads, and cross-day reconciliation yield in batches with cancellation; canceled startup prewarm on foreground queries and stopped stale queries when pages hide; batched activity-log pruning with gateway-load backoff; reused transcript offsets for session search and pagination.
+
+#### Fixed
+- **Host Build Detection & Official Catalog Sync**: Extracted real host build CLs and shared Hub versions from local official binaries, tracked per-editor builds by live connection ownership, cleared stale metadata on host upgrades, and invalidated outdated offline catalog caches when builds change.
+- **Encrypted Sync & Network Settings**: Isolated sync drafts and credentials per storage preset, restricted credential reuse scope, and clarified conflict choices and plaintext export/restore risks; fixed node-check summary filter routing and preserved proxy drafts across settings search/tab switches.
+- **Native UI Edge Cases**: Fixed background job separation between wake and Claude screening, provider draft retention and narrow-window menus in Models, browser binding path previews, vault privacy masking, filtered experiment group scopes, theme JSON edit guards, activity table stability, session pagination/title counts, duplicate download entries in update dialogs, and narrow-window announcement read tracking.
+
+#### Acknowledgments
+- Thanks to @cowcfj and @CN-fyl for reporting skill over-triggering and proposing streamlined quota refresh and account switching workflows.
+
+#### macOS Installation Note
+- If macOS reports that the app is "damaged" or "cannot be opened" after installing or upgrading from an official verified Release, run the following command in Terminal to clear the quarantine attribute: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+
 ## [2.2.1]
 
 ### 🇨🇳 中文
