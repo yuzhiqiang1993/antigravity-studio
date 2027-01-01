@@ -3,6 +3,7 @@ package kit
 import (
 	"slices"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -48,6 +49,7 @@ func DropdownOptionStyle() s.Attr {
 			return s.Of(
 				s.Hover(s.Background(focusBg)),
 				s.Focused(s.Background(focusBg)),
+				s.FocusVisible(s.Background(focusBg), s.BorderColor(c.Primary), s.BorderWidth(1)),
 				s.Checked(s.Background(checkedBg), s.TextColor(ink), s.FontWeight(s.Semibold)),
 			)
 		}),
@@ -55,9 +57,9 @@ func DropdownOptionStyle() s.Attr {
 	)
 }
 
-func selectTriggerStyle(open func() bool) s.Attr {
+func SelectTriggerStyle(open func() bool) s.Attr {
 	return s.Of(
-		s.Height(34), s.MinWidth(96), s.MaxWidth(s.Fill), s.Padding(0, 10), s.Gap(8), s.Radius(9),
+		s.Height(34), s.MinWidth(96), s.FocusVisible(s.BorderColor(s.Palette.Accent)), s.Disabled(s.Opacity(.52), s.Cursor(s.CursorDefault)), s.MaxWidth(s.Fill), s.Padding(0, 10), s.Gap(8), s.Radius(9),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.85)), s.Background(PopupSurface),
 		s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text), s.Cursor(s.CursorPointer),
 		s.Dynamic(func() s.Attr {
@@ -71,7 +73,7 @@ func selectTriggerStyle(open func() bool) s.Attr {
 	)
 }
 
-func selectChevron(open func() bool) {
+func SelectChevron(open func() bool) {
 	Icon("chevron-down", 14).Style(
 		s.Dynamic(func() s.Attr {
 			if open() {
@@ -94,14 +96,14 @@ func DialogSelect[V ui.ListValue[string]](value *ui.Signal[string], options V, n
 	sel := ui.SelectBase(value)
 	text := func() string { return labelOf(value.Get()) }
 	width := sel.Trigger.Size()
-	sel.Trigger.Value(text).Style(selectTriggerStyle(sel.Open)).Children(func() {
+	sel.Trigger.Value(text).Style(SelectTriggerStyle(sel.Open)).Children(func() {
 		ui.Text(text).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
-		selectChevron(sel.Open)
+		SelectChevron(sel.Open)
 	})
 	sel.Popup(func(panel ui.Element) {
 		panel.Style(
 			PopupPanelStyle(),
-			s.Width(func() s.Length { return s.Px(max(148, width.Get().Width)) }),
+			s.Width(func() s.Length { return s.Px(min(ui.Current().Size().Get().Width-20, max(180, width.Get().Width))) }),
 			s.MaxHeight(286),
 		)
 		sel.Items(options, func(id string, item ui.Element) {
@@ -125,19 +127,19 @@ func DialogMultiSelect[V ui.ListValue[string]](selected *ui.Signal[[]string], op
 		return placeholder
 	}
 	width := sel.Trigger.Size()
-	sel.Trigger.Value(shown).Style(selectTriggerStyle(sel.Open)).Children(func() {
+	sel.Trigger.Value(shown).Style(SelectTriggerStyle(sel.Open)).Children(func() {
 		ui.Text(shown).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Dynamic(func() s.Attr {
 			if len(selected.Get()) == 0 {
 				return s.TextColor(s.Palette.TextMuted)
 			}
 			return s.Attr{}
 		})).TooltipTruncated()
-		selectChevron(sel.Open)
+		SelectChevron(sel.Open)
 	})
 	sel.Popup(func(panel ui.Element) {
 		panel.Style(
 			PopupPanelStyle(),
-			s.Width(func() s.Length { return s.Px(max(180, width.Get().Width)) }),
+			s.Width(func() s.Length { return s.Px(min(ui.Current().Size().Get().Width-20, max(180, width.Get().Width))) }),
 			s.MaxHeight(286),
 		)
 		sel.Items(options, func(id string, item ui.Element) {
@@ -149,4 +151,25 @@ func DialogMultiSelect[V ui.ListValue[string]](selected *ui.Signal[[]string], op
 		}).RowHeight(34).ItemLabel(func(id string) string { return id }).Scrollbars(false)
 	}, ui.Placement{Side: ui.SideBottom, Offset: 5, EdgeMargin: 10, SwallowOutside: true})
 	return sel.Trigger
+}
+
+// MenuOptions 只传常量样式，动态主题色由 MyGo 的色板令牌解析。
+func MenuOptions(width, height int, right bool) ui.PopoverMenuButtonOptions {
+	align := s.Start
+	if right {
+		align = s.End
+	}
+	return ui.PopoverMenuButtonOptions{
+		Placement: ui.Placement{Align: align, Offset: 5, EdgeMargin: 10, SwallowOutside: true},
+		Panel: s.Of(s.MinWidth(width), s.MaxHeight(height), s.Radius(12), s.Padding(5), s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.85)),
+			s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Spread: -6, Color: s.RGBA(15, 23, 42, .20)}, s.BoxShadow{Y: 2, Blur: 8, Spread: -2, Color: s.RGBA(15, 23, 42, .06)}), s.Origin(0, 0), s.When(right, s.Origin(1, 0))),
+		Item: s.Of(s.Radius(8), s.Padding(7, 10), s.FontSize(13), s.MinHeight(32)), Separator: s.Margin(4, 0),
+	}
+}
+
+func StyleMenu(m *ui.Menu) {
+	m.Style(s.Background(PopupSurface()))
+	if MotionEnabled() {
+		m.Style(s.Enter(s.Scale(.97), s.Opacity(0)), ui.Animate(&ui.Transition{Pose: true, Opacity: true, Animation: ui.Animation{Duration: 140 * time.Millisecond, Ease: fast}}))
+	}
 }

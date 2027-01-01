@@ -264,7 +264,7 @@ func externalPalette(v model.ThemeVariant, prefs ui.Preferences, slot string) *u
 	}
 	// 保留主题包选定的主色，继续应用系统字号、对比度等辅助偏好。
 	prefs.Accent = s.Color{}
-	return windowDetails.With(t.WithPreferences(prefs), details)
+	return windowDetails.With(menuPalette(t.WithPreferences(prefs), prefs.HighContrast), details)
 }
 
 // 与旧版 deriveSurfaceRamp 的各级表面色一致，显式提供的卡片色优先。

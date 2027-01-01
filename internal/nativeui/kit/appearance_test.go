@@ -147,6 +147,9 @@ func TestExternalPalette(t *testing.T) {
 			[14]string{"#004a73", "#cdffff", "#a7a3fb", "#0d111a", "#13171f", "#191e27", "#242832", "#3e424b", "#bfc3cc", "#cbe7f8", "#a7a3fb", "#8e929b", "#5d616a", "#061522"}},
 	} {
 		theme := externalPalette(model.ThemeVariant{Mode: tc.mode, Seeds: tc.seeds}, ui.Preferences{}, tc.mode)
+		if theme.MenuHighlight == theme.Accent || colorContrast(theme.MenuHighlightText, theme.MenuHighlight) < 4.5 {
+			t.Fatal("外部主题的菜单高亮对比度不足")
+		}
 		p, ok := paletteKey.Lookup(theme)
 		if !ok {
 			t.Fatal("外部色板未接入窗口共享颜色")
@@ -227,6 +230,9 @@ func TestNativeAccentAndStatusContrast(t *testing.T) {
 		for i, base := range []*ui.Theme{ui.LightTheme(), ui.DarkTheme()} {
 			p := pair[i]
 			th := theme(base, p, ui.Preferences{})
+			if th.MenuHighlight == th.Accent || contrast(th.MenuHighlightText, th.MenuHighlight) < 4.5 {
+				t.Errorf("%s dark=%t 菜单高亮或前景色异常", id, th.Dark)
+			}
 			for _, tone := range []s.Color{th.Accent, th.Success, th.Warning, th.Danger} {
 				ink := tone
 				if tone == th.Accent && !th.Dark {

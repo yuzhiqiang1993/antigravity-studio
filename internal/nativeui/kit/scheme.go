@@ -189,6 +189,20 @@ func theme(base *ui.Theme, palette Scheme, prefs ui.Preferences) *ui.Theme {
 		TrackWidth: 0.01, ThumbWidth: 0.01,
 		Track: s.Transparent, Thumb: s.Transparent, Hover: s.Transparent, Active: s.Transparent,
 	}
+	return menuPalette(t, prefs.HighContrast)
+}
+
+// 菜单高亮表示当前指向的操作，已选值由控件的勾选和主题色表达。
+func menuPalette(t *ui.Theme, highContrast bool) *ui.Theme {
+	strength := float32(.07)
+	if t.Dark {
+		strength = .10
+	}
+	if highContrast {
+		strength = .15
+	}
+	t.MenuHighlight = t.Surface.Mix(t.Text, strength)
+	t.MenuHighlightText = readable(t.Text, 4.5, t.Dark, t.MenuHighlight)
 	return t
 }
 
