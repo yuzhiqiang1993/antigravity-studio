@@ -25,6 +25,7 @@ func TestHUDPoolQuotaUsesEachWindowThreshold(t *testing.T) {
 		{"separate reserves", .12, .08, true, 10, 2, 6, 90, 98, 1},
 		{"weekly equality locks both", .12, .02, true, 10, 0, 0, 90, 98, 0},
 		{"five hour equality retains weekly", .10, .08, true, 10, 0, 6, 90, 98, 0},
+		{"below both reserves", .03, .01, true, 10, 0, 0, 90, 98, 0},
 		{"paused keeps raw balances", .12, .08, false, 10, 12, 8, 100, 100, 1},
 		{"full reserve", 1, .08, true, 100, 0, 6, 0, 98, 0},
 	} {
@@ -45,6 +46,10 @@ func TestHUDPoolQuotaUsesEachWindowThreshold(t *testing.T) {
 				t.Fatalf("threshold summary = %d/%d, want %d/%d", summary.FiveHourThreshold, summary.WeeklyThreshold, wantFive, wantWeek)
 			}
 			got := summary.Families[0]
+			if math.Abs(got.FiveHour.ActualRemaining()-tc.five*100) > 1e-9 || math.Abs(got.Weekly.ActualRemaining()-tc.week*100) > 1e-9 ||
+				got.FiveHour.Reserved != min(tc.five*100, float64(wantFive)) || got.Weekly.Reserved != min(tc.week*100, float64(wantWeek)) {
+				t.Fatalf("incorrect quota breakdown: 5h=%+v weekly=%+v", got.FiveHour, got.Weekly)
+			}
 			if got.Available != tc.available || math.Abs(got.FiveHour.Remaining-tc.fiveLeft) > 1e-9 ||
 				math.Abs(got.Weekly.Remaining-tc.weekLeft) > 1e-9 || got.FiveHour.Capacity != tc.fiveCapacity || got.Weekly.Capacity != tc.weekCap {
 				t.Fatalf("incorrect reserves: available=%d, 5h=%+v weekly=%+v", got.Available, got.FiveHour, got.Weekly)
@@ -86,6 +91,10 @@ func TestHUDPoolQuotaUsesNetWeightedWindows(t *testing.T) {
 	gem, claude := result.Families[0], result.Families[1]
 	if gem.Available != 3 || gem.Members != 4 || gem.FiveHour.Remaining != 468 || gem.FiveHour.Capacity != 686 || gem.Weekly.Remaining != 312.5 {
 		t.Fatalf("unexpected net windows: %+v, 5h=%+v week=%+v", gem, gem.FiveHour, gem.Weekly)
+	}
+	if gem.FiveHour.ActualRemaining() != 560 || gem.FiveHour.Reserved != 14 || gem.FiveHour.WeeklyBlocked != 78 ||
+		gem.Weekly.ActualRemaining() != 327 || gem.Weekly.Reserved != 14.5 || gem.Weekly.WeeklyBlocked != 0 {
+		t.Fatalf("weighted pre-reserve balances: 5h=%+v weekly=%+v", gem.FiveHour, gem.Weekly)
 	}
 	if claude.Members != 1 || claude.Available != 1 || claude.Weekly != nil || claude.FiveHour.Remaining <= 0 || claude.FiveHour.Capacity != 490 {
 		t.Fatalf("single real window: %+v", claude)

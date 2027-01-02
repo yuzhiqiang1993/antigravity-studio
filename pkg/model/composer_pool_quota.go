@@ -85,4 +85,13 @@ type ComposerHUDPoolFamily struct {
 type ComposerHUDPoolWindow struct {
 	Remaining float64 `json:"remaining"`
 	Capacity  float64 `json:"capacity"`
+
+	// 仅原生账号页展示，宿主 HUD 继续使用原来的净余量和容量。
+	Reserved      float64 `json:"-"` // 每号实际剩余中被阈值保留的部分
+	WeeklyBlocked float64 `json:"-"` // 超过 5h 阈值但受周额度限制的部分
+}
+
+// ActualRemaining 返回扣除调度预留和周窗口限制前的实际剩余。
+func (w ComposerHUDPoolWindow) ActualRemaining() float64 {
+	return w.Remaining + w.Reserved + w.WeeklyBlocked
 }

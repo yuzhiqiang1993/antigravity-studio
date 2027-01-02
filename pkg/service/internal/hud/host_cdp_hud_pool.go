@@ -205,11 +205,19 @@ func addHUDPoolMember(family *model.ComposerHUDPoolFamily, snap *model.AccountQu
 		if *window == nil {
 			*window = &model.ComposerHUDPoolWindow{}
 		}
-		(*window).Capacity += (100 - threshold) * weight
-		if locked || quota.IsExhausted || quota.RemainingFraction <= threshold/100 {
+		w := *window
+		w.Capacity += (100 - threshold) * weight
+		left := quota.DisplayRemaining()
+		w.Reserved += min(left*100, threshold) * weight
+		if left <= threshold/100 {
 			return true, true
 		}
-		(*window).Remaining += (quota.RemainingFraction*100 - threshold) * weight
+		net := (left*100 - threshold) * weight
+		if locked {
+			w.WeeklyBlocked += net
+			return true, true
+		}
+		w.Remaining += net
 		return true, false
 	}
 	// 周窗口受限时 5h 也无法使用；反过来，5h 耗尽不影响周余量。
