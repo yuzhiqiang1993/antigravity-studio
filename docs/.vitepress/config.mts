@@ -44,6 +44,7 @@ export default defineConfig({
 
   head: [
     ['link', { rel: 'icon', type: 'image/png', href: '/antigravity-studio/logo.png' }],
+    ['meta', { name: 'google-site-verification', content: 'fXEHUrKiZpLwY8c-y-NBRKi5TwvSqnRhcOMCAhCKSH4' }],
     ['meta', { name: 'keywords', content: 'Google Antigravity, agy, Antigravity Studio, BYOK, Composer HUD, Ollama, DeepSeek, OpenRouter, Claude, Antigravity Themes, MCP, local AI gateway' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'Antigravity Studio' }],
