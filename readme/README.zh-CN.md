@@ -241,6 +241,27 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 ## 常见问题
 
 <details>
+<summary>如何在原生 Google Antigravity（<code>agy</code>）里接入 DeepSeek、Ollama 或 OpenRouter 且不丢上下文？</summary>
+
+在 Antigravity Studio 里进「模型服务」挑一个内置预设（34+ 服务商预设，支持 DeepSeek、OpenAI、Anthropic、Gemini、Vertex AI 服务账号、OpenRouter 及本机 Ollama / LM Studio / vLLM），填好 API Key 或本机地址并启用模型，再在「调度中枢」接入客户端。模型会直接出现在原生 Antigravity 的下拉列表里，同一段对话随时原地切换模型，上下文和原生工具全部保留。
+
+</details>
+
+<details>
+<summary>我只有一个 Google 账号，也能只用 Composer HUD、主题精灵或 BYOK 吗？</summary>
+
+可以。多账号池调度完全是可选的——关掉账号池后客户端会直用当前登录号，不会跨号接力，但 BYOK 模型接入、子代理分流、Composer HUD、社区主题与像素精灵、跨端会话管理和本地用量账单全部正常使用。
+
+</details>
+
+<details>
+<summary>Antigravity Studio 和普通切号工具或中转代理有什么区别？</summary>
+
+普通切号器只管换账号，通用 API 代理不接管原生客户端体验。Antigravity Studio 是纯 Go 原生本地桌面应用，同时覆盖 Google Antigravity（`agy`）四端（App / IDE / CLI / VS Code），把原生模型列表 BYOK 注入、子代理与安全审查分流、客户端 Composer HUD + 主题与零 JS 像素精灵、账号密码本与独立隔离浏览器、以及本机 `studioctl` / MCP 控制面整合在一处，且仅监听 `127.0.0.1` 无中转服务器。
+
+</details>
+
+<details>
 <summary>默认端口 8321 被占了怎么办？</summary>
 
 Studio 不会在后台悄悄换端口，免得把现有客户端配置搅乱。去「设置 → 网络代理」换个空闲端口，再按提示同步更新客户端的代理配置就行；还指着旧端口的客户端会连不上。

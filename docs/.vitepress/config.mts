@@ -1,14 +1,84 @@
 import { defineConfig } from 'vitepress';
 
+const SITE_ORIGIN = 'https://yuzhiqiang1993.github.io';
+const SITE_BASE = '/antigravity-studio/';
+const SITE_URL = `${SITE_ORIGIN}${SITE_BASE}`;
+const OG_IMAGE = 'https://raw.githubusercontent.com/yuzhiqiang1993/antigravity-studio/main/img/en/overview-dark.png';
+
+const SOFTWARE_JSON_LD = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'Antigravity Studio',
+  alternateName: ['Google Antigravity Studio', 'agy studio'],
+  applicationCategory: 'DeveloperApplication',
+  operatingSystem: 'macOS, Windows, Linux',
+  url: SITE_URL,
+  downloadUrl: 'https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest',
+  codeRepository: 'https://github.com/yuzhiqiang1993/antigravity-studio',
+  license: 'https://github.com/yuzhiqiang1993/antigravity-studio/blob/main/LICENSE',
+  offers: {
+    '@type': 'Offer',
+    price: '0',
+    priceCurrency: 'USD',
+  },
+  description:
+    'Local BYOK gateway, Composer HUD, community themes & pixel sprites, local Account Vault, isolated browsers, and optional multi-account pool for Google Antigravity (agy) App, IDE, CLI, and VS Code.',
+  sameAs: [
+    'https://github.com/yuzhiqiang1993/antigravity-studio',
+    'https://studio.agycockpit.com/',
+    'https://github.com/yuzhiqiang1993/antigravity-themes',
+    'https://yuzhiqiang1993.github.io/antigravity-themes/',
+    'https://github.com/yuzhiqiang1993/homebrew-tap',
+  ],
+};
+
 export default defineConfig({
   title: 'Antigravity Studio',
-  base: '/antigravity-studio/',
+  base: SITE_BASE,
   cleanUrls: true,
   lastUpdated: true,
 
+  sitemap: {
+    hostname: SITE_URL,
+  },
+
   head: [
     ['link', { rel: 'icon', type: 'image/png', href: '/antigravity-studio/logo.png' }],
+    ['meta', { name: 'keywords', content: 'Google Antigravity, agy, Antigravity Studio, BYOK, Composer HUD, Ollama, DeepSeek, OpenRouter, Claude, Antigravity Themes, MCP, local AI gateway' }],
+    ['meta', { property: 'og:type', content: 'website' }],
+    ['meta', { property: 'og:site_name', content: 'Antigravity Studio' }],
+    ['meta', { property: 'og:image', content: OG_IMAGE }],
+    ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
+    ['meta', { name: 'twitter:image', content: OG_IMAGE }],
+    ['script', { type: 'application/ld+json' }, JSON.stringify(SOFTWARE_JSON_LD)],
   ],
+
+  transformHead({ pageData }) {
+    const rel = pageData.relativePath
+      .replace(/(^|\/)index\.md$/, '$1')
+      .replace(/\.md$/, '');
+    const canonical = rel ? `${SITE_URL}${rel}` : SITE_URL;
+    const isEn = pageData.relativePath.startsWith('en/');
+    const title = pageData.title
+      ? `${pageData.title} | Antigravity Studio`
+      : isEn
+        ? 'Antigravity Studio · Local BYOK Gateway & HUD for Google Antigravity (agy)'
+        : 'Antigravity Studio · Google Antigravity (agy) 本地桌面网关与使用指南';
+    const description =
+      pageData.description ||
+      (isEn
+        ? 'Local BYOK gateway, Composer HUD, themes & sprites, Account Vault, and optional multi-account switching for Google Antigravity / agy (App, IDE, CLI, VS Code).'
+        : 'Google Antigravity / agy 本地桌面网关与使用指南：BYOK 接入其他模型不丢上下文、Composer HUD 与主题精灵、账号密码本与独立浏览器、可选多账号切号与 AI 代配。');
+    return [
+      ['link', { rel: 'canonical', href: canonical }],
+      ['meta', { property: 'og:url', content: canonical }],
+      ['meta', { property: 'og:title', content: title }],
+      ['meta', { property: 'og:description', content: description }],
+      ['meta', { property: 'og:locale', content: isEn ? 'en_US' : 'zh_CN' }],
+      ['meta', { name: 'twitter:title', content: title }],
+      ['meta', { name: 'twitter:description', content: description }],
+    ];
+  },
 
   vite: {
     server: {
@@ -31,7 +101,7 @@ export default defineConfig({
     root: {
       label: '简体中文',
       lang: 'zh-CN',
-      description: 'Google Antigravity 本地桌面网关与使用指南：把其他模型接进原生客户端不丢上下文、Composer HUD 与主题精灵、账号密码本与独立浏览器、可选多账号切号与 AI 代配',
+      description: 'Google Antigravity (agy) 本地桌面网关与使用指南：把其他模型接进原生客户端不丢上下文、Composer HUD 与主题精灵、账号密码本与独立浏览器、可选多账号切号与 AI 代配',
       themeConfig: {
         nav: [
           { text: '首页', link: '/' },
@@ -121,7 +191,7 @@ export default defineConfig({
       label: 'English',
       lang: 'en-US',
       link: '/en/',
-      description: 'Local desktop gateway & manual for Google Antigravity (App, IDE, CLI, VS Code): BYOK models inside native Antigravity without losing context, Composer HUD, themes & sprites, Account Vault, isolated browsers, and optional multi-account switching.',
+      description: 'Local desktop gateway & manual for Google Antigravity / agy (App, IDE, CLI, VS Code): BYOK models inside native Antigravity without losing context, Composer HUD, themes & sprites, Account Vault, isolated browsers, and optional multi-account switching.',
       themeConfig: {
         nav: [
           { text: 'Home', link: '/en/' },

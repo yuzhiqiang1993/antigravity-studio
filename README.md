@@ -259,6 +259,27 @@ https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
 ## FAQ
 
 <details>
+<summary>How do I use DeepSeek, Ollama, OpenRouter, or Claude inside native Google Antigravity (<code>agy</code>) without losing context?</summary>
+
+Open **Models** in Antigravity Studio, pick one of the 34 built-in provider presets (or Custom OpenAI/Anthropic/Gemini/Vertex AI), paste your API key (or local Ollama / LM Studio / vLLM URL), enable the models you want, and connect your client in **Gateway Hub**. Those models appear directly inside native Antigravity's model picker so you can switch mid-conversation with your full context and native tools intact.
+
+</details>
+
+<details>
+<summary>Can I use Antigravity Studio with only one Google account (for Composer HUD, themes, or BYOK)?</summary>
+
+Yes. Multi-account pool scheduling is completely optional—leave it turned off and your client keeps using its signed-in Google account directly, while you still get BYOK models, subagent offloading, Composer HUD, community themes & pixel sprites, cross-client session management, and local usage analytics.
+
+</details>
+
+<details>
+<summary>How is Antigravity Studio different from a plain account switcher or API proxy?</summary>
+
+A plain switcher only rotates credentials, and a generic proxy sits outside the client without native integration. Antigravity Studio is a single loopback-only Go desktop app covering all four Google Antigravity (`agy`) clients (App, IDE, CLI, VS Code) with native model-picker BYOK injection, per-role subagent/PolicyGuardian routing, an in-client Composer HUD with themes & zero-JS pixel sprites, a local Account Vault with isolated per-account browsers, and a local `studioctl` CLI / stdio MCP control plane.
+
+</details>
+
+<details>
 <summary>What if port 8321 is already in use?</summary>
 
 Studio won't silently hop ports in the background and break existing client configs. Pick a free port under **Settings → Network**, then follow the prompt to sync it to your clients—anything still pointed at the old port won't connect.

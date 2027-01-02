@@ -1,0 +1,65 @@
+# Antigravity Studio
+
+> Local BYOK gateway, Composer HUD, community themes & pixel sprites, local Account Vault, isolated per-account browsers, and optional multi-account pool for **Google Antigravity** (`agy` — App, IDE, CLI, and VS Code extension). Pure Go + MyGo native desktop UI, MIT licensed, runs 100% locally on `127.0.0.1` with no relay server.
+
+## Canonical Links & Ecosystem
+
+- GitHub Repository: https://github.com/yuzhiqiang1993/antigravity-studio
+- Official Website: https://studio.agycockpit.com/
+- English Manual: https://yuzhiqiang1993.github.io/antigravity-studio/en/
+- Chinese Manual (简体中文): https://yuzhiqiang1993.github.io/antigravity-studio/
+- Community Themes & Pixel Sprites Registry: https://github.com/yuzhiqiang1993/antigravity-themes
+- Live Themes Gallery: https://yuzhiqiang1993.github.io/antigravity-themes/
+- Homebrew Tap (macOS): https://github.com/yuzhiqiang1993/homebrew-tap
+- Latest Releases & Signed `latest.json`: https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest
+- Discussions (Q&A): https://github.com/yuzhiqiang1993/antigravity-studio/discussions
+
+## Quick Install
+
+- macOS (Homebrew, Apple Silicon & Intel, macOS 13+):
+  `brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio`
+- Windows (x64): download `Antigravity-Studio-<version>-windows-x64.exe` from GitHub Releases (native UI, no WebView2 required; WinGet package ID: `yuzhiqiang1993.AntigravityStudio`)
+- Linux (x64 / ARM64, GTK 4.14+): `.deb` or `.tar.gz` from GitHub Releases
+- Local AI Control Plane: click **One-Click Install** inside Studio to install `studioctl` CLI and `SKILL.md` (or stdio MCP) for Antigravity, Claude Code, Codex, and Cursor
+
+## Core Capabilities
+
+- **BYOK Inside Native Google Antigravity (`agy`)**: 34+ built-in presets (OpenAI, Anthropic, Gemini, Vertex AI service accounts, DeepSeek, OpenRouter, SiliconFlow, DashScope, Volcengine Ark, Kimi, Zhipu, plus local Ollama, LM Studio, vLLM) + Custom. Switch models mid-chat inside native Antigravity without losing conversation context or native tools.
+- **Subagent & PolicyGuardian Offloading**: route background subagents and safety checks to cheaper or local models with automatic official fallback.
+- **Composer HUD, Themes & Zero-JS Sprites**: real-time context window breakdown, TTFT/TPS speed, prompt polish, next-prompt prediction (App), curated host experiment flags, and dual-mode themes + reactive pixel pets from `antigravity-themes`.
+- **Single-Account Friendly & Optional Multi-Account Pool**: works completely with pool scheduling turned off; optionally tracks 5-hour/weekly Gemini & Claude quotas with Failover, Reset First, Sticky Session, or Load Balancing, plus local Account Vault (TOTP 2FA) and isolated per-account browser profiles.
+- **Cross-Client Sessions, Analytics & E2EE Sync**: unified sessions across App/IDE/CLI/VS Code, local SQLite token/cost/cache analytics, routing traces, and optional Argon2id + XChaCha20-Poly1305 encrypted sync (iCloud/OneDrive/Syncthing, GitHub/Gitee private repo, S3, WebDAV, offline `.agysync`).
+
+## English Documentation Chapters
+
+- [Chapter Index](https://yuzhiqiang1993.github.io/antigravity-studio/en/README): Find a chapter by task
+- [01 · Getting Started](https://yuzhiqiang1993.github.io/antigravity-studio/en/01-getting-started): What Studio does in 3 minutes, AI setup prompt, Homebrew/Release installation
+- [02 · Overview & Clients](https://yuzhiqiang1993.github.io/antigravity-studio/en/02-overview-and-hosts): Connect Antigravity App, IDE, CLI (`agy`), and VS Code extension
+- [03 · Composer HUD](https://yuzhiqiang1993.github.io/antigravity-studio/en/03-composer-hud): Live status bar, context breakdown, prompt rewrite, next-prompt prediction
+- [04 · Accounts & Quotas](https://yuzhiqiang1993.github.io/antigravity-studio/en/04-accounts-and-quotas): 5-hour and weekly quota tracking across Gemini and Claude pools
+- [05 · Account Pool Scheduling](https://yuzhiqiang1993.github.io/antigravity-studio/en/05-account-pool-scheduling): Optional auto-switching strategies (Failover, Reset First, Sticky, Round Robin)
+- [06 · Models & BYOK](https://yuzhiqiang1993.github.io/antigravity-studio/en/06-models-and-byok): Plug DeepSeek, Ollama, OpenRouter, Claude, GPT, Vertex AI into native Antigravity
+- [07 · Subagent Routing](https://yuzhiqiang1993.github.io/antigravity-studio/en/07-subagent-routing): Offload background subagents and PolicyGuardian checks
+- [08 · Sessions & AI Titles](https://yuzhiqiang1993.github.io/antigravity-studio/en/08-sessions-and-ai-titles): Cross-client history search, desktop/CLI handoff, workspace import
+- [09 · Usage & Activity Logs](https://yuzhiqiang1993.github.io/antigravity-studio/en/09-usage-and-activity-logs): Token/cost/cache statistics, plan value estimates, failure investigation
+- [10 · Settings, Tray & FAQ](https://yuzhiqiang1993.github.io/antigravity-studio/en/10-settings-tray-and-faq): Lightweight mode, global shortcuts, outbound proxies, data paths
+- [11 · Backup & Encrypted Sync](https://yuzhiqiang1993.github.io/antigravity-studio/en/11-backup-and-sync): Cross-device sync with optional Argon2id + XChaCha20-Poly1305 encryption
+- [12 · Account Vault & Browsers](https://yuzhiqiang1993.github.io/antigravity-studio/en/12-vault-and-browsers): Local passwords, live 2FA codes, and isolated per-account browser profiles
+- [13 · Customize, Themes & Sprites](https://yuzhiqiang1993.github.io/antigravity-studio/en/13-customize-and-themes): Community themes, photo-to-theme workshop, sprites, host experiments
+
+## 中文使用指南目录
+
+- [按需求速查](https://yuzhiqiang1993.github.io/antigravity-studio/README)
+- [01 · 3 分钟上手与 AI 代配](https://yuzhiqiang1993.github.io/antigravity-studio/01-getting-started)
+- [02 · 接入四个客户端与中枢看板](https://yuzhiqiang1993.github.io/antigravity-studio/02-overview-and-hosts)
+- [03 · 输入框状态栏、优化与预测](https://yuzhiqiang1993.github.io/antigravity-studio/03-composer-hud)
+- [04 · 多账号额度管理与异常处理](https://yuzhiqiang1993.github.io/antigravity-studio/04-accounts-and-quotas)
+- [05 · 多账号自动切号（可选）](https://yuzhiqiang1993.github.io/antigravity-studio/05-account-pool-scheduling)
+- [06 · 把其他模型接进原生客户端 (BYOK)](https://yuzhiqiang1993.github.io/antigravity-studio/06-models-and-byok)
+- [07 · 子代理与安全审查分流](https://yuzhiqiang1993.github.io/antigravity-studio/07-subagent-routing)
+- [08 · 跨端聊天记录整理与 AI 起名](https://yuzhiqiang1993.github.io/antigravity-studio/08-sessions-and-ai-titles)
+- [09 · 用量统计、计费与日志排障](https://yuzhiqiang1993.github.io/antigravity-studio/09-usage-and-activity-logs)
+- [10 · 设置、快捷键、网络与排障](https://yuzhiqiang1993.github.io/antigravity-studio/10-settings-tray-and-faq)
+- [11 · 换机备份与加密同步](https://yuzhiqiang1993.github.io/antigravity-studio/11-backup-and-sync)
+- [12 · 账号密码本与独立浏览器](https://yuzhiqiang1993.github.io/antigravity-studio/12-vault-and-browsers)
+- [13 · 主题广场、互动精灵与实验开关](https://yuzhiqiang1993.github.io/antigravity-studio/13-customize-and-themes)
