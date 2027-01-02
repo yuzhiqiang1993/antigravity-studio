@@ -4,371 +4,337 @@
 
 # Antigravity Studio
 
-**Local BYOK Gateway & Composer HUD for Google Antigravity — App, IDE, CLI, and VS Code.**
+**Google Antigravity 的原生增强伴侣与本地模型网关 — 覆盖 App、IDE、CLI 与 VS Code。**
 
-Plug external or local models into native Antigravity without losing context · Live Composer HUD, themes & pixel sprites · Local Account Vault & optional multi-account switching · 100% local, zero relay server.
+原生客户端直接接入 DeepSeek / Claude / Ollama 且不丢上下文 · 实时输入框 HUD、双模式主题与像素精灵 · 单号直接用，多号调度默认可选 · 纯本地运行，零中转服务器。
 
-**English** · [简体中文](readme/README.zh-CN.md) · [繁體中文](readme/README.zh-TW.md) · [日本語](readme/README.ja.md) · [한국어](readme/README.ko.md)<br>
+**简体中文** · [English](readme/README.en.md) · [繁體中文](readme/README.zh-TW.md) · [日本語](readme/README.ja.md) · [한국어](readme/README.ko.md)<br>
 [Español](readme/README.es.md) · [Português (Brasil)](readme/README.pt-BR.md) · [Bahasa Indonesia](readme/README.id.md) · [Tiếng Việt](readme/README.vi.md) · [Русский](readme/README.ru.md)
 
 [![Release](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
 [![License](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-555?style=flat-square)](#download)
-[![Themes](https://img.shields.io/badge/themes-gallery-7c3aed?style=flat-square)](https://yuzhiqiang1993.github.io/antigravity-themes/)
+[![主题广场](https://img.shields.io/badge/%E4%B8%BB%E9%A2%98%E5%B9%BF%E5%9C%BA-antigravity--themes-7c3aed?style=flat-square)](https://yuzhiqiang1993.github.io/antigravity-themes/)
 
-[Highlights](#features) · [Install](#download) · [AI Setup](#ai-setup) · [Themes & Sprites](https://yuzhiqiang1993.github.io/antigravity-themes/) · [User Guide](https://yuzhiqiang1993.github.io/antigravity-studio/en/) · [Usage](#usage) · [Screenshots](#screenshots) · [FAQ](#faq) · [Changelog](CHANGELOG.md)
+[核心亮点](#features) · [快速安装](#download) · [AI 一键安装](#ai-setup) · [主题广场](https://yuzhiqiang1993.github.io/antigravity-themes/) · [使用指南](https://yuzhiqiang1993.github.io/antigravity-studio/) · [快速上手](#usage) · [演示视频](#demo-video) · [常见问题](#faq) · [更新日志](CHANGELOG.md)
 
 </div>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="img/en/overview-dark.png">
-    <img alt="Antigravity Studio Gateway Hub" src="img/en/overview.png" width="96%">
-  </picture>
-</p>
-
-<a name="features"></a>
-
-## Highlights
-
-- **Bring your own models into native Antigravity (BYOK)** — Plug OpenAI, Anthropic, Gemini, Vertex AI (service account JSON), DeepSeek, OpenRouter, SiliconFlow, DashScope, Kimi, Zhipu, or local Ollama, LM Studio, and vLLM (34 presets + Custom) straight into the native model picker. Switch models mid-chat without losing context or tools, and offload subagents or PolicyGuardian checks to cheaper/local models.
-- **Composer HUD, themes & interactive pixel sprites** — Attach a lightweight bar above the client composer showing active route, quota, TTFT/TPS speed, context window breakdown, one-click prompt polish, and next-prompt prediction (App). Install dual-mode community themes and reactive pixel sprites from [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes), or toggle curated Antigravity App experiments.
-- **Local Account Vault, isolated browsers & optional multi-account pool** — Single account? Leave pool scheduling off and use everything else normally. Store login passwords, live 2FA codes, and per-account isolated browser profiles (proxy, region, fingerprint) locally—or enable auto-switching (Failover, Reset First, Sticky Session, Load Balancing) across Gemini and Claude 5-hour/weekly quotas.
-- **All four clients, cross-client analytics & AI self-setup** — Auto-detects Antigravity App, IDE, CLI, and the VS Code extension in one native Go app (MyGo UI, low idle RAM/CPU, 10 UI languages). Search sessions, track spend and cache hit rates, inspect routing traces—or install `studioctl` + `SKILL.md` / MCP in one click so your AI assistant handles setup and debugging for you.
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="img/en/composer_hud.png" alt="Composer HUD and context window breakdown"><br/>
-      <sub><b>Composer HUD</b> · live quota, speed, subagents &amp; context breakdown</sub>
+      <img src="img/demo-hud-pet.webp" alt="原生输入框实时 HUD 与像素精灵状态联动" width="100%"><br/>
+      <sub><b>原生输入框 HUD &amp; 互动像素精灵</b> · 思考、调工具、飙速输出实时响应，同屏看余量、缓存命中、速率与上下文占比</sub>
     </td>
     <td align="center" width="50%">
-      <img src="img/en/customize_themes.png" alt="Community theme store and interactive pixel sprites"><br/>
-      <sub><b>Themes &amp; Sprites</b> · dual-mode gallery, photo-to-theme &amp; reactive pets</sub>
+      <img src="img/demo-hud-subagent.webp" alt="派发子代理时 1:1 刷出迷你像素精灵小队" width="100%"><br/>
+      <sub><b>1:1 子代理像素小队</b> · 派发子代理时自动冒出迷你分身巡逻，支持零 JS 声明式自制皮肤</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="img/en/provider_presets.png" alt="34 built-in model provider presets"><br/>
-      <sub><b>34+ Model Presets (BYOK)</b> · native model picker with context intact</sub>
+      <img src="img/zh/provider_presets.png" alt="34 个内置模型服务商预设（BYOK）" width="100%"><br/>
+      <sub><b>34+ 模型预设直插原生列表（BYOK）</b> · DeepSeek / Claude / Vertex AI / Ollama 原地切模型不丢上下文</sub>
     </td>
     <td align="center" width="50%">
-      <img src="img/en/usage_statistics.png" alt="Usage statistics, cache savings and spend tracking"><br/>
-      <sub><b>Usage &amp; Cost Analytics</b> · token breakdown, cache hit rate &amp; client split</sub>
+      <img src="img/zh/customize_themes.png" alt="社区双模式主题广场与像素精灵" width="100%"><br/>
+      <sub><b>社区双模式主题 &amp; 取色工坊</b> · 21+ 日夜双模式主题一键安装，支持 <a href="https://yuzhiqiang1993.github.io/antigravity-themes/">在线广场试玩</a></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="img/zh/overview-dark.png">
+        <img src="img/zh/overview.png" alt="Antigravity Studio 四端统一原生中枢" width="100%">
+      </picture><br/>
+      <sub><b>四端统一原生桌面中枢</b> · 纯 Go + MyGo（无 WebView2），一屏接管 App / IDE / CLI / VS Code</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="img/zh/usage_statistics.png" alt="本地用量统计、缓存节省与花费追踪" width="100%"><br/>
+      <sub><b>本地用量与花费账单</b> · Token 拆解、缓存命中率、估算费用与分端占比</sub>
     </td>
   </tr>
 </table>
 
-<details>
-<summary><b>Full capability overview</b> (clients, routing, vault, backup &amp; sync, AI control plane)</summary>
+<a name="features"></a>
 
-| Area | What's included |
+## 核心亮点
+
+- **把外部与本地模型直接接进原生 Antigravity（BYOK）**：内置 34 个常见预设 + 自定义入口（DeepSeek、OpenAI、Anthropic、Gemini、Vertex AI 赠金、OpenRouter、硅基流动、百炼、方舟、Kimi、智谱，以及本机 Ollama / LM Studio / vLLM），直接出现在原生模型下拉列表里；同一段对话随时原地切模型，完整保留上下文和原生工具，并支持把子代理与 PolicyGuardian 分流到便宜或本地模型。
+- **实时输入框 HUD、社区主题与互动像素精灵**：在输入框上方挂一条轻量状态栏，实时看当前路由、5 小时/周余量、首字与吐字速率、缓存命中和上下文拆解，自带一键润色提示词和下一句预测（App）；内置 [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes) 双模式主题广场、照片取色工坊与零 JS 像素精灵，还能一键管理实验开关。
+- **单号零负担，多号按需开**：只有一个 Google 账号？关掉账号池就能正常使用 BYOK、HUD、主题、会话和用量统计；需要管多个账号时，内置本机账号密码本（密码、实时 2FA 动态码、冷静期）、一号一隔离浏览器（专属代理、区域、指纹）和可选的多号调度策略（故障转移、重置优先、粘性会话、负载均衡）。
+- **四端统一、跨机加密同步与 AI 控制面**：纯 Go + MyGo 原生应用（低内存无 WebView2，支持 10 种界面语言），同时覆盖 App、IDE、CLI 与 VS Code 插件；支持跨四端聊天记录搜索/接力、Argon2id + XChaCha20-Poly1305 端到端加密同步，以及一键安装 `studioctl` + `SKILL.md` / MCP 交给本机 AI 助手自动配置和排障。
+
+<details>
+<summary><b>完整功能一览</b>（四端接入、BYOK 分流、主题定制、账号与浏览器、同步、控制面）</summary>
+
+| 模块 | 核心能力 |
 | :--- | :--- |
-| **Clients** | Auto-detects Antigravity App, IDE, CLI, and VS Code extension; one-click connect/disconnect, pre-launch catalog checks, proxy pass-through, and local Gemini API Key conflict cleanup. |
-| **BYOK & Routing** | 34 provider presets + Custom, Vertex AI project credits, Fast tier probing, custom compaction thresholds, and per-role subagent / PolicyGuardian routing with official fallback. |
-| **Accounts & Browsers** | Local Account Vault (passwords, live TOTP 2FA, recovery info, cooldown notes), per-account isolated browser profiles (proxy, region, fingerprint), 18 Google quick links, and optional multi-account pool scheduling. |
-| **UI & Themes** | Composer HUD (speed, context breakdown, prompt polish, next-prompt prediction, chat file menu), curated App experiment flags, [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes) store, photo-to-theme workshop, auto contrast/width sync, and `.agtheme` export. |
-| **Sessions & Logs** | Cross-client session search, preview, cleanup, desktop↔CLI handoff, `.code-workspace` import, AI titles, plan quota value estimates, full routing decision traces, Privacy Mode, and one-click "Ask AI" error inspection. |
-| **Backup & E2EE Sync** | Sync accounts, Vault, browser profiles, and BYOK rules via local folder (iCloud / OneDrive / Syncthing), GitHub / Gitee private repos, S3 (R2 / OSS / COS / MinIO), WebDAV, or offline `.agysync` archives with optional Argon2id + XChaCha20-Poly1305 encryption and pre-merge rollback copies. |
-| **AI Control Plane** | One-click install of `studioctl` CLI + `SKILL.md` (Antigravity, Claude Code, Codex, Cursor) or local stdio MCP—loopback-only with `0600` token auth and zero secret leakage. |
-| **Native Desktop App** | Pure Go + MyGo native UI (no WebView2), Lightweight tray mode, customizable sidebar, global hotkeys, Ed25519 + SHA-256 signed updates, and 10 UI languages. |
+| **四端接入** | 自动识别 Antigravity App、IDE、CLI 与 VS Code 插件，一键接入/恢复直连、启动前节点与模型目录体检、启动透传代理、清理 App 本地 Gemini Key 冲突。 |
+| **模型与分流** | 34 个内置预设 + 自定义、Vertex AI 服务账号 JSON、测 Fast 档位、自定义压缩上限、子代理与 PolicyGuardian 按角色/类型分流并自动回退官方防卡死。 |
+| **定制与主题** | Composer HUD（实时状态、提示词润色、下一句预测、文件右键菜单）、App 实验开关、[antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes) 主题广场、照片取色工坊、对比度/栏宽自动联动与 `.agtheme` 导出。 |
+| **账号与浏览器** | 本机账号密码本（密码、实时 2FA、辅助邮箱、冷静期、备注）、一号一隔离浏览器（代理/区域/指纹）、18 条 Google 常用链接、批量唤醒与可选多账号池。 |
+| **会话与观测** | 四端聊天记录搜索/直看/清理/跨端接力、导入 `.code-workspace`、AI 起名、套餐估值与社区分位基准、完整选号时间线与分段耗时分析、隐私模式截图脱敏、一键「帮我查这次」排障。 |
+| **备份与同步** | 跨机同步账号、密码本、隔离浏览器与 BYOK 规则，支持本地目录（iCloud / OneDrive / Syncthing）、GitHub / Gitee 私有库、S3（R2 / OSS / COS / MinIO）、WebDAV 与 `.agysync` 离线包，可选 Argon2id + XChaCha20-Poly1305 端到端加密与写前自动回滚副本。 |
+| **AI 控制面** | 一键安装 `studioctl` CLI 与本机助手 `SKILL.md`（Antigravity / Claude Code / Codex / Cursor）或本地 stdio MCP（支持按域裁剪 tools），仅环回监听 + `0600` 令牌鉴权，绝不暴露敏感凭据。 |
+| **原生客户端** | 纯 Go + MyGo 原生界面（无需 WebView2），托盘轻量模式、自定义侧栏、全局快捷键、Ed25519 + SHA-256 强制验签更新、10 种界面语言。 |
 
 </details>
 
 <a name="download"></a>
 
-## Install
+## 快速安装
 
-**macOS (Homebrew)**
+### 方式一：包管理器一行安装（推荐）
+
+**macOS（Homebrew）**
 
 ```bash
 brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio
 ```
 
-Or download the latest release for your platform from [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) (replace `<version>` with the release tag):
-
-| Platform | Installer | Notes |
-| :--- | :--- | :--- |
-| macOS 13+ (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Open the DMG and drag into Applications |
-| macOS 13+ (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Open the DMG and drag into Applications |
-| Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | Standard installer; native app runs without WebView2 |
-| Linux (x64 / ARM64) · GTK 4.14+ | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | `.deb` for Debian/Ubuntu, `.tar.gz` elsewhere |
-
-> Unsigned personal builds: verify the SHA-256 digest from the Release page. See first-launch notes below for macOS Gatekeeper, Windows SmartScreen/Defender, Linux tray, and upgrading.
-
-<details>
-<summary><b>First-launch &amp; upgrade notes (macOS / Windows / Linux)</b></summary>
-
-**macOS First Launch**
-
-Builds aren't notarized with a commercial Apple Developer certificate, so macOS will warn that the app is "damaged" or "cannot be opened" on first launch. Verify the SHA-256 digest shown beside the asset on GitHub Releases, move the app into Applications, then clear quarantine for this app only (don't turn off Gatekeeper globally):
-
-```bash
-sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"
-```
-
-**Windows Security Warnings**
-
-Because this is a free personal project without a paid code-signing certificate, Windows can flag it in two ways:
-
-- **SmartScreen ("Windows protected your PC")**: Once the Release checksum matches, click **More info** → **Run anyway**.
-- **Windows Defender quarantine**: Verify the SHA-256 hash in PowerShell first, then add `%LOCALAPPDATA%\Programs\Antigravity Studio` (and the dedicated folder holding the installer) under **Windows Security → Virus & threat protection → Manage settings → Exclusions**. Don't whitelist a generic ThreatID globally.
+**Windows（WinGet）**
 
 ```powershell
-Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
+winget install --id yuzhiqiang1993.AntigravityStudio -e
 ```
-
-**Linux Installation & Tray**
-
-Both `x64` and `arm64` ship as `.deb` and `.tar.gz`. The tray uses native desktop menus; on GNOME, make sure an AppIndicator / StatusNotifier extension is active so the tray icon shows up.
-
-**Quit Before Upgrading**
-
-If the system tray is available, Studio keeps running when you close the main window. Before a manual update, quit from the tray menu and back up important data. If Studio cannot create a tray icon, closing the main window quits the app.
-
-</details>
 
 <a name="ai-setup"></a>
 
-### Prefer letting your AI set it up?
+### 方式二：发一句话让 AI 帮你装
 
-Paste the prompt below into any AI coding assistant with terminal access (Antigravity, Claude Code, Codex, Cursor, etc.). It detects your OS/arch, installs via Homebrew / WinGet (or verified GitHub Release + SHA-256 fallback), wires up `studioctl` / `SKILL.md` / MCP, and guides you through the next steps.
-
-<details>
-<summary><b>Copy AI installation &amp; setup prompt</b></summary>
+把下面这段直接发给任意能执行命令的 AI 助手（Antigravity、Claude Code、Codex、Cursor 等），它会自动识别系统架构、核验安装并接通 `studioctl` / `SKILL.md` / MCP（完整执行步骤见 [docs/AI_INSTALL.md](docs/AI_INSTALL.md)）：
 
 ```text
-Please help me download, install, and set up Antigravity Studio on this machine from scratch (repo: https://github.com/yuzhiqiang1993/antigravity-studio). Explain each step in plain language so I don't have to hunt through GitHub Releases myself:
-
-1. Detect my OS and CPU architecture (macOS Apple Silicon/Intel, Windows x64, Linux x64/ARM64), and check whether an older Antigravity Studio instance is already running—if so, remind me to quit it from the tray first.
-2. Install and launch the latest official Antigravity Studio (ask for my approval before running sudo, trusting a tap, or changing security prompts, and never skip checksum verification or disable Gatekeeper/Defender globally):
-   - macOS: if Homebrew (`brew`) is installed, prefer `brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio` (or `brew upgrade --cask --no-quarantine antigravity-studio` if already installed via Homebrew; if brew asks to trust the tap, ask my approval first). If Homebrew isn't available or fails, fall back to step 3;
-   - Windows: if `winget` is available and finds `yuzhiqiang1993.AntigravityStudio`, prefer `winget install --id yuzhiqiang1993.AntigravityStudio -e` (WinGet verifies the package hash automatically). If not available yet or not found, fall back to step 3;
-   - Linux (or fallback on macOS/Windows): follow step 3.
-3. Direct official Release fallback (when not using Homebrew / WinGet): read https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json (or https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) to find the matching installer URL and official SHA-256 digest (in the base64 manifest inside latest.json or on the Release page). Download the installer, verify its local SHA-256—abort immediately on mismatch—then install:
-   - macOS: mount the DMG, copy `Antigravity Studio.app` to `/Applications`, and after checksum verification and my approval clear quarantine for this app only with `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`;
-   - Windows: run the `.exe` installer, and if SmartScreen or Defender flags it, guide me to verify SHA-256 and allow it safely;
-   - Linux: install the `.deb` on Debian/Ubuntu, or extract the `.tar.gz` cleanly on other distros.
-4. Install and connect Studio's AI control module resources:
-   - Guide me to click "One-Click Install" (or "Enable" if already installed) on Studio's welcome guide—or in the sidebar under "AI Setup & Guide"—to install `studioctl` and the `SKILL.md` guide for detected local assistants (Antigravity / ~/.agents / Claude Code / Codex / Cursor); if you use MCP, tell me how to copy the MCP JSON from the same screen and wire it up;
-   - Once ready, run `studioctl status --json` (or `<installed-app-binary> ctl status --json` if `studioctl` is not on PATH yet) to confirm the local control plane works, and run `studioctl update changelog --json` to briefly share the highlights of the installed version.
-5. Finally, summarize what is still unconfigured and ask what I want to do next (connect my Antigravity clients, set up the local Account Vault & isolated per-account browsers, add external or local models such as DeepSeek / Claude / Ollama to native Antigravity, optionally turn on multi-account switching, or browse community themes & Composer Sprites) and guide me through it. Never ask for passwords, tokens, API keys, or backup passphrases in chat. Once everything is working smoothly, feel free to share links to the main repo and the community themes repo https://github.com/yuzhiqiang1993/antigravity-themes so I can bookmark or star them.
+请帮我安装并配置本机的 Antigravity Studio（https://github.com/yuzhiqiang1993/antigravity-studio）。
+先阅读仓库里的 docs/AI_INSTALL.md，优先通过 Homebrew / WinGet 安装（不可用时核对官方 SHA-256 直装），全程用大白话告诉我进度。
+涉及 sudo 或系统权限弹窗前先问我，不要在聊天里向我索取密码、Token 或 API Key。
 ```
+
+### 方式三：手动下载安装包
+
+前往 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 下载对应系统的包（`<version>` 替换为实际版本号）：
+
+| 平台 | 安装包 | 说明 |
+| :--- | :--- | :--- |
+| macOS 13+ (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | 打开 DMG，拖进「应用程序」 |
+| macOS 13+ (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | 打开 DMG，拖进「应用程序」 |
+| Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | 双击安装，无需 WebView2 |
+| Linux (x64 / ARM64) · GTK 4.14+ | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Debian / Ubuntu 用 `.deb`，其他发行版用 `.tar.gz` |
+
+<details>
+<summary><b>手动安装首次放行、Linux 托盘与覆盖升级说明</b></summary>
+
+个人免费构建未购商业签名证书，建议优先使用上方 Homebrew / WinGet，或先对照 Release 页核对 SHA-256 后按下方放行：
+
+- **macOS 提示“已损坏”或“无法打开”**：确认 SHA-256 无误并拖入「应用程序」后，仅对该应用清除隔离标记（不要全局关闭 Gatekeeper）：
+  ```bash
+  sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"
+  ```
+- **Windows SmartScreen / Defender 提示**：先校验哈希，再在 SmartScreen 点「更多信息 → 仍要运行」；如被误隔离，仅将 `%LOCALAPPDATA%\Programs\Antigravity Studio` 加入排除项：
+  ```powershell
+  Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
+  ```
+- **Linux 托盘**：GNOME 桌面需安装 AppIndicator / StatusNotifier 扩展以显示系统托盘图标。
+- **手动覆盖升级前先退出旧版**：托盘开启时关窗会留在后台运行；手动重装前请先从托盘菜单退出旧版。应用内自动更新会自动完成 Ed25519 签名与 SHA-256 校验。
 
 </details>
 
 <a name="usage"></a>
 
-## Usage
+## 快速上手
 
-> Full walkthrough covering BYOK, Composer HUD, Account Vault, pool scheduling, subagent routing, and troubleshooting: see the [English User Guide](https://yuzhiqiang1993.github.io/antigravity-studio/en/) (or read [docs/en/README.md](docs/en/README.md) in the repo).
+> 完整图文指南见 [在线使用文档](https://yuzhiqiang1993.github.io/antigravity-studio/)（仓库本地版：[docs/README.md](docs/README.md)）。
 
-**Up and Running in 3 Steps**
-
-1. **Add models or accounts**: Pick a preset under **Models**, paste an API key, and enable the models you want—or sign in/import Google accounts under **Accounts** (multi-account pool is optional).
-2. **Connect your clients**: Toggle proxy routing for your clients in **Gateway Hub**. For Antigravity CLI, copy the launch command and run `agy-studio` in your terminal.
-3. **Send a test message**: Pick a model in your client and confirm the route in **Gateway Hub** or **Activity Log**. Save open files before restarting a client if prompted.
-
-**How It Works**
+1. **按需准备一项**：去「模型服务」挑个预设填好 API Key / 本机地址启用模型；或者直接保留当前单号（关掉多号池调度），在「应用定制」挑一套主题和精灵；号多时再在「账号额度」按需添加。
+2. **接入客户端**：去「调度中枢」点对应客户端的「接入」。使用 CLI 时点击「启动命令」复制并在终端运行 `agy-studio`。
+3. **切回客户端直接用**：在原生下拉里选模型发一句话，即可在输入框 HUD、调度中枢和调用日志里看到实时路由与消耗。
 
 ```text
-Antigravity Clients (App / IDE / CLI / VS Code Extension)
+Antigravity 客户端 (App / IDE / CLI / VS Code 插件)
                        │
-                       ▼  Local requests to 127.0.0.1:8321 (loopback-only, configurable)
-            Antigravity Studio Local Gateway
+                       ▼  本地请求发往 127.0.0.1:8321（仅环回监听，端口可改）
+            Antigravity Studio 本地网关
                        │
           ┌────────────┴────────────┐
           ▼                         ▼
-  Official Model Calls        Custom Model Calls (BYOK)
+    官方模型请求                自定义模型请求 (BYOK)
           │                         │
-          ▼                         ▼  Local protocol translation & streaming
- Account Pool Scheduling       OpenAI / Anthropic / Gemini /
- (Failover/Reset/Sticky/LB)    DeepSeek / Vertex AI / Ollama ...
+          ▼                         ▼  本地协议转换与流式观测
+ 可选账号池调度 / 单号直通       OpenAI / Anthropic / Gemini /
+ (故障转移/重置优先/粘性/均衡)    DeepSeek / Vertex AI / Ollama ...
           │
-          ▼  Optional per-account HTTP / SOCKS5 proxy
-    Google Official API
+          ▼  支持单账号独立 HTTP / SOCKS5 代理
+     Google 官方服务
 ```
+
+<a name="demo-video"></a>
+
+## 功能演示
+
+https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
+
+> 2 分 18 秒中文演示：四端接入、BYOK 接 DeepSeek / Ollama、输入框 HUD、多账号调度、单号代理与 Google 常用链接、跨端会话和本地用量。
+
+<details>
+<summary>27 秒英文无声快览（Composer HUD、社区主题精灵、34+ BYOK 预设与用量统计）</summary>
+
+https://github.com/user-attachments/assets/5e920d81-5af9-45fa-8647-63ad0ef3fb37
+
+</details>
 
 <a name="screenshots"></a>
 
-## More Screenshots
+## 更多界面截图
 
 <details>
-<summary>Accounts, quotas, pool settings, and client switching</summary>
+<summary>Composer HUD 详情、模型管理、子代理分流与系统托盘</summary>
 
-![Account quotas and scheduling](img/en/account_quota.png)
-![Account pool settings](img/en/account_pool_relay.png)
-![Switch client login account](img/en/account_switch.png)
-
-</details>
-
-<details>
-<summary>Account Vault and isolated per-account browser profiles</summary>
-
-![Account Vault with live 2FA codes](img/en/account_vault.png)
-![Isolated per-account browser profiles](img/en/browser_profiles.png)
-
-</details>
-
-<details>
-<summary>Model management, subagent routing, and system tray</summary>
-
-![Model management](img/en/model_management.png)
-![Per-role subagent routing](img/en/settings_subagent.png)
+![Composer HUD 上下文窗口拆解](img/zh/composer_hud.png)
+![模型管理](img/zh/model_management.png)
+![子代理分角色路由](img/zh/settings_subagent.png)
 
 <p align="center">
-  <img src="img/en/tray_popover.png" alt="System tray popover and Lightweight Mode" width="388">
+  <img src="img/zh/tray_popover.png" alt="系统托盘悬浮窗与轻量模式" width="388">
 </p>
 
 </details>
 
 <details>
-<summary>Cross-client sessions and AI title generation</summary>
+<summary>账号额度、可选调度策略、密码本与隔离浏览器</summary>
 
-![Cross-client session management](img/en/session_management.png)
-![AI title generation](img/en/session_rename_ai.png)
-
-</details>
-
-<details>
-<summary>Activity logs, network check, backup &amp; sync, and settings</summary>
-
-![Activity logs](img/en/activity_logs.png)
-![Network check](img/en/health_doctor.png)
-![Backup and encrypted sync](img/en/backup_sync.png)
-![General settings](img/en/settings_general.png)
-
-</details>
-
-<a name="demo-video"></a>
-
-## Demo Video
-
-https://github.com/user-attachments/assets/5e920d81-5af9-45fa-8647-63ad0ef3fb37
-
-> 27-second silent English walkthrough: Composer HUD & live pixel sprites, community themes, 34+ BYOK presets, Gateway Hub, and local usage analytics.
-
-<details>
-<summary>Full 02:18 walkthrough (Chinese narration)</summary>
-
-https://github.com/user-attachments/assets/56421265-6e84-4f2f-b978-e81ce126fbb6
-
-</details>
-
-## FAQ
-
-<details>
-<summary>How do I use DeepSeek, Ollama, OpenRouter, or Claude inside native Google Antigravity (<code>agy</code>) without losing context?</summary>
-
-Open **Models** in Antigravity Studio, pick one of the 34 built-in provider presets (or Custom OpenAI/Anthropic/Gemini/Vertex AI), paste your API key (or local Ollama / LM Studio / vLLM URL), enable the models you want, and connect your client in **Gateway Hub**. Those models appear directly inside native Antigravity's model picker so you can switch mid-conversation with your full context and native tools intact.
+![账号额度与调度策略](img/zh/account_quota.png)
+![账号池调度设置](img/zh/account_pool_relay.png)
+![切换客户端登录账号](img/zh/account_switch.png)
+![本机账号密码本与实时 2FA](img/zh/account_vault.png)
+![一号一独立浏览器配置](img/zh/browser_profiles.png)
 
 </details>
 
 <details>
-<summary>Can I use Antigravity Studio with only one Google account (for Composer HUD, themes, or BYOK)?</summary>
+<summary>跨端会话、AI 起名、调用日志、网络体检、加密同步与常规设置</summary>
 
-Yes. Multi-account pool scheduling is completely optional—leave it turned off and your client keeps using its signed-in Google account directly, while you still get BYOK models, subagent offloading, Composer HUD, community themes & pixel sprites, cross-client session management, and local usage analytics.
+![跨端会话管理](img/zh/session_management.png)
+![AI 生成标题](img/zh/session_rename_ai.png)
+![调用日志](img/zh/activity_logs.png)
+![网络体检](img/zh/health_doctor.png)
+![跨机备份与端到端加密同步](img/zh/backup_sync.png)
+![常规设置](img/zh/settings_general.png)
+
+</details>
+
+<a name="faq"></a>
+
+## 常见问题
+
+<details>
+<summary>如何在原生 Antigravity 里接入 DeepSeek、Ollama、Claude 或 OpenRouter 且不丢上下文？</summary>
+
+在 Studio 左侧进「模型服务」挑一个内置预设（34+ 服务商预设，支持 DeepSeek、OpenAI、Anthropic、Gemini、Vertex AI、OpenRouter 及本机 Ollama / LM Studio / vLLM），填好 API Key 或本机地址并启用模型，再到「调度中枢」接入客户端。模型会直接出现在原生下拉列表里，同一段对话随时原地切换，上下文和原生工具全部保留。
 
 </details>
 
 <details>
-<summary>How is Antigravity Studio different from a plain account switcher or API proxy?</summary>
+<summary>只有一个 Google 账号，也能只用 BYOK、HUD 和主题精灵吗？</summary>
 
-A plain switcher only rotates credentials, and a generic proxy sits outside the client without native integration. Antigravity Studio is a single loopback-only Go desktop app covering all four Google Antigravity (`agy`) clients (App, IDE, CLI, VS Code) with native model-picker BYOK injection, per-role subagent/PolicyGuardian routing, an in-client Composer HUD with themes & zero-JS pixel sprites, a local Account Vault with isolated per-account browsers, and a local `studioctl` CLI / stdio MCP control plane.
-
-</details>
-
-<details>
-<summary>What if port 8321 is already in use?</summary>
-
-Studio won't silently hop ports in the background and break existing client configs. Pick a free port under **Settings → Network**, then follow the prompt to sync it to your clients—anything still pointed at the old port won't connect.
+可以。多账号池调度默认完全可选——关闭后客户端直用当前登录号，不会跨号接力，BYOK 模型、子代理分流、输入框 HUD、社区主题与像素精灵、跨端会话管理和本地用量统计全部正常使用。
 
 </details>
 
 <details>
-<summary>How is pool scheduling different from switching a client's login account?</summary>
+<summary>默认端口 8321 被占了怎么办？</summary>
 
-- **Pool scheduling**: Chooses which account handles each outgoing request without changing what the client is signed into. On rate limits or errors it tries another eligible account, though retries aren't guaranteed to avoid interruption.
-- **Switching client login account**: Updates local client credentials (hot-switch by default without restarting; optionally check running Antigravity App, IDE, or the entire VS Code window to restart if needed, and restart the CLI manually). Save your work before restarting.
-
-</details>
-
-<details>
-<summary>Why are models missing or requests failing after enabling the proxy?</summary>
-
-Walk through these four checks in order:
-
-1. Make sure the target model is enabled in **Models**.
-2. Make sure the local proxy is running and the client is connected to the active port in **Gateway Hub**.
-3. Check the account's actual model access, remaining quota, and provider connectivity test results.
-4. Check **Network Check** and **Activity Log** for the concrete error, then save your work and restart the client completely if needed.
+去「设置 → 网络代理」换一个空闲端口，按提示同步更新客户端配置即可。Studio 不会在后台静默跳端口，避免已有配置突然断连。
 
 </details>
 
 <details>
-<summary>Where is my data stored, and what leaves my computer?</summary>
+<summary>账号池调度和「切换客户端登录账号」有什么区别？</summary>
 
-Credentials, settings, usage history, and logs stay on your machine with no relay server. Outbound traffic consists of model requests from your clients (sent straight to Google or your configured provider through your chosen outbound proxy), text sent when you manually trigger AI titles or prompt optimization, and lightweight requests for update checks, announcements, theme stats, and anonymous active-install counts (never including credentials or chat content). Strip tokens, API keys, and private details before sharing logs or screenshots (or toggle Privacy Mode from the **Gateway Hub** header).
-
-In Antigravity App, Composer HUD enables next-message predictions by default. After a reply, it may automatically send excerpts from the last three exchanges in the current conversation to the selected model, which can use quota. Turn predictions off or select a local model in the HUD preferences.
+- **账号池调度**：只在请求发出时决定使用哪个账号，不改客户端本身登录态；撞限流或报错时会尝试切换池内其他可用号。
+- **切换客户端登录账号**：直接更新客户端本机登录凭据，默认热切不重启；必要时可按需勾选重启运行中的 App / IDE / VS Code（CLI 在终端重开即可）。
 
 </details>
 
-## Contributors
+<details>
+<summary>开了代理，为什么看不到模型或者发不出去？</summary>
 
-Thanks to everyone who has helped shape Antigravity Studio with bug reports, source-level diagnostics, feature ideas, and community support (ordered by contribution volume and depth). Theme creators are featured on [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes#creators).
+按四步排查即可定位：
+
+1. 在「模型服务」确认目标模型已启用；
+2. 在「调度中枢」确认本地代理正在运行且客户端已接入当前端口；
+3. 检查账号实际模型权限、剩余额度以及第三方服务商的连通测试结果；
+4. 打开「网络体检」与「调用日志」查看具体报错，必要时保存工作后彻底重启客户端。
+
+</details>
+
+<details>
+<summary>数据存在哪？什么东西会离开本机？</summary>
+
+账号凭据、密码本、配置、用量统计与调用日志全部留在本地，没有中转服务器。离开本机的流量仅包括：客户端发往 Google 或你自配服务商的模型请求、手动触发的 AI 起名/提示词润色，以及轻量的版本更新检查、公告获取、主题统计和匿名活跃计数（不含凭据和对话正文）。
+
+Antigravity App 的 Composer HUD 默认开启「下一句预测」，每轮回复后会将当前对话最近最多 3 轮摘录发往所选模型（可能消耗额度），可在「应用定制 → 偏好设置」中关闭或改用本地模型。
+
+</details>
+
+<a name="contributors"></a>
+
+## 贡献者
+
+感谢所有通过问题反馈、源码级排查、功能建议和社区支持一起打磨 Antigravity Studio 的朋友（按贡献数量与深度综合排序）。主题创作者请见 [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes#creators)。
 
 <!-- AUTO:CONTRIBUTORS:START -->
 <table>
   <tr>
-    <td align="center" width="150"><a href="https://github.com/guilingzhouyi-creator"><img src="https://avatars.githubusercontent.com/guilingzhouyi-creator?s=128" width="52" height="52" alt="@guilingzhouyi-creator"/><br/><sub><b>@guilingzhouyi-creator</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Aguilingzhouyi-creator">31 issues</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/q969468098"><img src="https://avatars.githubusercontent.com/q969468098?s=128" width="52" height="52" alt="@q969468098"/><br/><sub><b>@q969468098</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Aq969468098">17 issues</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/zpvel"><img src="https://avatars.githubusercontent.com/zpvel?s=128" width="52" height="52" alt="@zpvel"/><br/><sub><b>@zpvel</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Azpvel">5 issues</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/shiyangh76-max"><img src="https://avatars.githubusercontent.com/shiyangh76-max?s=128" width="52" height="52" alt="@shiyangh76-max"/><br/><sub><b>@shiyangh76-max</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Ashiyangh76-max">3 issues</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/asdfgh1445"><img src="https://avatars.githubusercontent.com/asdfgh1445?s=128" width="52" height="52" alt="@asdfgh1445"/><br/><sub><b>@asdfgh1445</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Aasdfgh1445">3 issues</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/dev-xdyang"><img src="https://avatars.githubusercontent.com/dev-xdyang?s=128" width="52" height="52" alt="@dev-xdyang"/><br/><sub><b>@dev-xdyang</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Adev-xdyang">2 issues</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/guilingzhouyi-creator"><img src="https://avatars.githubusercontent.com/guilingzhouyi-creator?s=128" width="52" height="52" alt="@guilingzhouyi-creator"/><br/><sub><b>@guilingzhouyi-creator</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Aguilingzhouyi-creator">31 个 Issue</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/q969468098"><img src="https://avatars.githubusercontent.com/q969468098?s=128" width="52" height="52" alt="@q969468098"/><br/><sub><b>@q969468098</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Aq969468098">17 个 Issue</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/zpvel"><img src="https://avatars.githubusercontent.com/zpvel?s=128" width="52" height="52" alt="@zpvel"/><br/><sub><b>@zpvel</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Azpvel">5 个 Issue</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/shiyangh76-max"><img src="https://avatars.githubusercontent.com/shiyangh76-max?s=128" width="52" height="52" alt="@shiyangh76-max"/><br/><sub><b>@shiyangh76-max</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Ashiyangh76-max">3 个 Issue</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/asdfgh1445"><img src="https://avatars.githubusercontent.com/asdfgh1445?s=128" width="52" height="52" alt="@asdfgh1445"/><br/><sub><b>@asdfgh1445</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Aasdfgh1445">3 个 Issue</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/dev-xdyang"><img src="https://avatars.githubusercontent.com/dev-xdyang?s=128" width="52" height="52" alt="@dev-xdyang"/><br/><sub><b>@dev-xdyang</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Adev-xdyang">2 个 Issue</a></sub></td>
   </tr>
   <tr>
-    <td align="center" width="150"><a href="https://github.com/Whyddy-CUIT"><img src="https://avatars.githubusercontent.com/Whyddy-CUIT?s=128" width="52" height="52" alt="@Whyddy-CUIT"/><br/><sub><b>@Whyddy-CUIT</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3AWhyddy-CUIT">2 issues</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/grade1984"><img src="https://avatars.githubusercontent.com/grade1984?s=128" width="52" height="52" alt="@grade1984"/><br/><sub><b>@grade1984</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Agrade1984">3 issues</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/minhthongdoan"><img src="https://avatars.githubusercontent.com/minhthongdoan?s=128" width="52" height="52" alt="@minhthongdoan"/><br/><sub><b>@minhthongdoan</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Aminhthongdoan">2 issues</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/CN-fyl"><img src="https://avatars.githubusercontent.com/CN-fyl?s=128" width="52" height="52" alt="@CN-fyl"/><br/><sub><b>@CN-fyl</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3ACN-fyl">2 issues</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/bili8255"><img src="https://avatars.githubusercontent.com/bili8255?s=128" width="52" height="52" alt="@bili8255"/><br/><sub><b>@bili8255</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Abili8255">4 issues</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/biqiufeng"><img src="https://avatars.githubusercontent.com/biqiufeng?s=128" width="52" height="52" alt="@biqiufeng"/><br/><sub><b>@biqiufeng</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/62">1 issue (#62)</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/Whyddy-CUIT"><img src="https://avatars.githubusercontent.com/Whyddy-CUIT?s=128" width="52" height="52" alt="@Whyddy-CUIT"/><br/><sub><b>@Whyddy-CUIT</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3AWhyddy-CUIT">2 个 Issue</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/grade1984"><img src="https://avatars.githubusercontent.com/grade1984?s=128" width="52" height="52" alt="@grade1984"/><br/><sub><b>@grade1984</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Agrade1984">3 个 Issue</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/minhthongdoan"><img src="https://avatars.githubusercontent.com/minhthongdoan?s=128" width="52" height="52" alt="@minhthongdoan"/><br/><sub><b>@minhthongdoan</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Aminhthongdoan">2 个 Issue</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/CN-fyl"><img src="https://avatars.githubusercontent.com/CN-fyl?s=128" width="52" height="52" alt="@CN-fyl"/><br/><sub><b>@CN-fyl</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3ACN-fyl">2 个 Issue</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/bili8255"><img src="https://avatars.githubusercontent.com/bili8255?s=128" width="52" height="52" alt="@bili8255"/><br/><sub><b>@bili8255</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Abili8255">4 个 Issue</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/biqiufeng"><img src="https://avatars.githubusercontent.com/biqiufeng?s=128" width="52" height="52" alt="@biqiufeng"/><br/><sub><b>@biqiufeng</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/62">1 个 Issue (#62)</a></sub></td>
   </tr>
   <tr>
-    <td align="center" width="150"><a href="https://github.com/TatsuyaGit"><img src="https://avatars.githubusercontent.com/TatsuyaGit?s=128" width="52" height="52" alt="@TatsuyaGit"/><br/><sub><b>@TatsuyaGit</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3ATatsuyaGit">3 issues</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/msynannan"><img src="https://avatars.githubusercontent.com/msynannan?s=128" width="52" height="52" alt="@msynannan"/><br/><sub><b>@msynannan</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/48">1 issue (#48)</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/DOXX-A"><img src="https://avatars.githubusercontent.com/DOXX-A?s=128" width="52" height="52" alt="@DOXX-A"/><br/><sub><b>@DOXX-A</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/43">1 issue (#43)</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/CleoCheng"><img src="https://avatars.githubusercontent.com/CleoCheng?s=128" width="52" height="52" alt="@CleoCheng"/><br/><sub><b>@CleoCheng</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/35">1 issue (#35)</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/zhaiiker"><img src="https://avatars.githubusercontent.com/zhaiiker?s=128" width="52" height="52" alt="@zhaiiker"/><br/><sub><b>@zhaiiker</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Azhaiiker">2 issues</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/baichuan335"><img src="https://avatars.githubusercontent.com/baichuan335?s=128" width="52" height="52" alt="@baichuan335"/><br/><sub><b>@baichuan335</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/41">1 issue (#41)</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/TatsuyaGit"><img src="https://avatars.githubusercontent.com/TatsuyaGit?s=128" width="52" height="52" alt="@TatsuyaGit"/><br/><sub><b>@TatsuyaGit</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3ATatsuyaGit">3 个 Issue</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/msynannan"><img src="https://avatars.githubusercontent.com/msynannan?s=128" width="52" height="52" alt="@msynannan"/><br/><sub><b>@msynannan</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/48">1 个 Issue (#48)</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/DOXX-A"><img src="https://avatars.githubusercontent.com/DOXX-A?s=128" width="52" height="52" alt="@DOXX-A"/><br/><sub><b>@DOXX-A</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/43">1 个 Issue (#43)</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/CleoCheng"><img src="https://avatars.githubusercontent.com/CleoCheng?s=128" width="52" height="52" alt="@CleoCheng"/><br/><sub><b>@CleoCheng</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/35">1 个 Issue (#35)</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/zhaiiker"><img src="https://avatars.githubusercontent.com/zhaiiker?s=128" width="52" height="52" alt="@zhaiiker"/><br/><sub><b>@zhaiiker</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Azhaiiker">2 个 Issue</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/cowcfj"><img src="https://avatars.githubusercontent.com/cowcfj?s=128" width="52" height="52" alt="@cowcfj"/><br/><sub><b>@cowcfj</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/97">1 个 Issue (#97)</a></sub></td>
   </tr>
   <tr>
-    <td align="center" width="150"><a href="https://github.com/fiyangtahvn"><img src="https://avatars.githubusercontent.com/fiyangtahvn?s=128" width="52" height="52" alt="@fiyangtahvn"/><br/><sub><b>@fiyangtahvn</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/28">1 issue (#28)</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/wuqianxing"><img src="https://avatars.githubusercontent.com/wuqianxing?s=128" width="52" height="52" alt="@wuqianxing"/><br/><sub><b>@wuqianxing</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/46">1 issue (#46)</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/vulcanford"><img src="https://avatars.githubusercontent.com/vulcanford?s=128" width="52" height="52" alt="@vulcanford"/><br/><sub><b>@vulcanford</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/45">1 issue (#45)</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/ctmgz123-commits"><img src="https://avatars.githubusercontent.com/ctmgz123-commits?s=128" width="52" height="52" alt="@ctmgz123-commits"/><br/><sub><b>@ctmgz123-commits</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/26">1 issue (#26)</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/xmsz-stu"><img src="https://avatars.githubusercontent.com/xmsz-stu?s=128" width="52" height="52" alt="@xmsz-stu"/><br/><sub><b>@xmsz-stu</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/5">1 issue (#5)</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/gzqjy"><img src="https://avatars.githubusercontent.com/gzqjy?s=128" width="52" height="52" alt="@gzqjy"/><br/><sub><b>@gzqjy</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/14">1 issue (#14)</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/baichuan335"><img src="https://avatars.githubusercontent.com/baichuan335?s=128" width="52" height="52" alt="@baichuan335"/><br/><sub><b>@baichuan335</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/41">1 个 Issue (#41)</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/fiyangtahvn"><img src="https://avatars.githubusercontent.com/fiyangtahvn?s=128" width="52" height="52" alt="@fiyangtahvn"/><br/><sub><b>@fiyangtahvn</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/28">1 个 Issue (#28)</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/wuqianxing"><img src="https://avatars.githubusercontent.com/wuqianxing?s=128" width="52" height="52" alt="@wuqianxing"/><br/><sub><b>@wuqianxing</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/46">1 个 Issue (#46)</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/vulcanford"><img src="https://avatars.githubusercontent.com/vulcanford?s=128" width="52" height="52" alt="@vulcanford"/><br/><sub><b>@vulcanford</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/45">1 个 Issue (#45)</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/ctmgz123-commits"><img src="https://avatars.githubusercontent.com/ctmgz123-commits?s=128" width="52" height="52" alt="@ctmgz123-commits"/><br/><sub><b>@ctmgz123-commits</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/26">1 个 Issue (#26)</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/xmsz-stu"><img src="https://avatars.githubusercontent.com/xmsz-stu?s=128" width="52" height="52" alt="@xmsz-stu"/><br/><sub><b>@xmsz-stu</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/5">1 个 Issue (#5)</a></sub></td>
   </tr>
   <tr>
-    <td align="center" width="150"><a href="https://github.com/cowcfj"><img src="https://avatars.githubusercontent.com/cowcfj?s=128" width="52" height="52" alt="@cowcfj"/><br/><sub><b>@cowcfj</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/97">1 issue (#97)</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/mrfingerblack-eng"><img src="https://avatars.githubusercontent.com/mrfingerblack-eng?s=128" width="52" height="52" alt="@mrfingerblack-eng"/><br/><sub><b>@mrfingerblack-eng</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/31">1 issue (#31)</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/1371030"><img src="https://avatars.githubusercontent.com/1371030?s=128" width="52" height="52" alt="@1371030"/><br/><sub><b>@1371030</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/8">1 issue (#8)</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/houko"><img src="https://avatars.githubusercontent.com/houko?s=128" width="52" height="52" alt="@houko"/><br/><sub><b>@houko</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/66">1 issue (#66)</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/gzqjy"><img src="https://avatars.githubusercontent.com/gzqjy?s=128" width="52" height="52" alt="@gzqjy"/><br/><sub><b>@gzqjy</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/14">1 个 Issue (#14)</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/mrfingerblack-eng"><img src="https://avatars.githubusercontent.com/mrfingerblack-eng?s=128" width="52" height="52" alt="@mrfingerblack-eng"/><br/><sub><b>@mrfingerblack-eng</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/31">1 个 Issue (#31)</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/1371030"><img src="https://avatars.githubusercontent.com/1371030?s=128" width="52" height="52" alt="@1371030"/><br/><sub><b>@1371030</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/8">1 个 Issue (#8)</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/houko"><img src="https://avatars.githubusercontent.com/houko?s=128" width="52" height="52" alt="@houko"/><br/><sub><b>@houko</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/66">1 个 Issue (#66)</a></sub></td>
   </tr>
 </table>
 <!-- AUTO:CONTRIBUTORS:END -->
 
-## Support
+## 支持
 
-If this saves you time, a Star helps.
+觉得顺手，欢迎点个 Star。
 
-- **Community themes**: Browse the [interactive Theme Showcase](https://yuzhiqiang1993.github.io/antigravity-themes/) or open a PR on [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes) to publish your own dual-mode theme and interactive sprite—merged themes sync straight into Studio's Discover tab and creator leaderboard.
-- **Bugs & ideas**: Open an issue on [GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues) with your app version, OS version, repro steps, and redacted errors. Never post tokens, API keys, or private chats.
-- **Q&A & discussions**: Ask setup questions or share workflows in [GitHub Discussions](https://github.com/yuzhiqiang1993/antigravity-studio/discussions).
+- **主题广场与投稿**：浏览 [在线主题广场](https://yuzhiqiang1993.github.io/antigravity-themes/)，或去 [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes) 提 PR 发布你的日夜双模式主题和零 JS 像素精灵——合并后自动上架 Studio 广场并进入创作者榜。
+- **问题反馈与建议**：直接提 [GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues)，附上应用版本、系统版本、复现步骤和脱敏后的报错信息，切勿上传 Token、API Key 或私人对话。
+- **问答与讨论**：日常技巧与交流见 [GitHub Discussions](https://github.com/yuzhiqiang1993/antigravity-studio/discussions)。
+- **中文交流群**：QQ 群 `613214996`（日常答疑与发版通知）。
 
 <a href="https://star-history.com/#yuzhiqiang1993/antigravity-studio&Date">
   <picture>
@@ -377,7 +343,7 @@ If this saves you time, a Star helps.
   </picture>
 </a>
 
-## License & Disclaimer
+## 许可证与免责声明
 
-- **License**: [MIT License](LICENSE).
-- **Disclaimer**: Independent third-party tool, unaffiliated with Google or Antigravity. Follow each provider's terms of service; account pooling and per-account proxies cannot bypass provider access rules, quotas, or risk controls, and carry no guarantee against bans or downtime. Back up important accounts and data.
+- **许可证**：[MIT License](LICENSE)。
+- **免责声明**：独立第三方工具，与 Google 或 Antigravity 官方无关联。请遵守各服务商的使用条款；多账号调度与独立出站代理无法绕过服务商的权限、配额与风控，不承诺防封号、持续可用或请求不中断。重要账号和数据请自行做好备份。

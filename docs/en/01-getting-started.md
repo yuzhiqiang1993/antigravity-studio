@@ -54,6 +54,12 @@ Run `studioctl system install-status --json` to check whether the CLI and each a
 brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio
 ```
 
+**Windows (WinGet)**
+
+```powershell
+winget install --id yuzhiqiang1993.AntigravityStudio -e
+```
+
 Or grab the build for your machine from [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest). Replace `<version>` with the version you downloaded.
 
 | Platform | File | How to install |

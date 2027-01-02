@@ -1,81 +1,76 @@
 <div align="center">
 
-<img src="../img/icon.png" alt="Antigravity Studio" width="88">
+<img src="../img/icon.png" alt="Antigravity Studio" width="84">
 
 # Antigravity Studio
 
-Ferramenta de desktop para rotear várias contas e usar um proxy local de modelos no Antigravity. Funciona no seu computador, sem servidor intermediário.
+**Companheiro desktop nativo e gateway BYOK local para o Google Antigravity — App, IDE, CLI e VS Code.**
 
-[English](../README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md)<br>
+Conecte DeepSeek, Claude ou Ollama local direto ao seletor nativo do Antigravity sem perder contexto · Composer HUD ao vivo, temas claro/escuro e sprites em pixel · Funciona com uma única conta, pool multiconta opcional · 100% local, sem servidor intermediário.
+
+[简体中文](../README.md) · [English](README.en.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md) · [한국어](README.ko.md)<br>
 [Español](README.es.md) · **Português (Brasil)** · [Bahasa Indonesia](README.id.md) · [Tiếng Việt](README.vi.md) · [Русский](README.ru.md)
 
 [![Versão](https://img.shields.io/github/v/release/yuzhiqiang1993/antigravity-studio?style=flat-square&label=release&color=2ea44f)](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/yuzhiqiang1993/antigravity-studio/total?style=flat-square&logo=github)](https://github.com/yuzhiqiang1993/antigravity-studio/releases)
 [![Licença](https://img.shields.io/github/license/yuzhiqiang1993/antigravity-studio?style=flat-square)](../LICENSE)
+[![Plataformas](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-555?style=flat-square)](#download)
 [![Themes](https://img.shields.io/badge/themes-gallery-7c3aed?style=flat-square)](https://yuzhiqiang1993.github.io/antigravity-themes/)
 
-[Instalação com IA](#ai-setup) · [Vídeo de demonstração](#demo-video) · [Recursos](#features) · [Temas](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Download](#download) · [Como usar](#usage) · [Guia de uso (EN)](https://yuzhiqiang1993.github.io/antigravity-studio/en/) · [Capturas de tela](#screenshots) · [Perguntas frequentes](#faq) · [Notas de versão](../CHANGELOG.md)
+[Destaques](#features) · [Instalar](#download) · [Instalação com IA](#ai-setup) · [Temas](https://yuzhiqiang1993.github.io/antigravity-themes/) · [Guia (EN)](https://yuzhiqiang1993.github.io/antigravity-studio/en/) · [Início rápido](#usage) · [Demo](#demo-video) · [FAQ](#faq) · [Changelog](../CHANGELOG.md)
 
 </div>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="../img/en/overview-dark.png">
-    <img alt="Prévia da central do Antigravity Studio" src="../img/en/overview.png" width="92%">
-  </picture>
-</p>
-
-<a name="ai-setup"></a>
-
-## Não sabe como baixar e instalar? Copie este prompt e envie para sua IA
-
-Cole o texto abaixo em qualquer assistente de IA com acesso ao terminal ou desktop (Antigravity, Claude Code, Codex, Cursor etc.). Ele detectará seu sistema, verificará e instalará a versão mais recente do Antigravity Studio, configurará o módulo de IA (`studioctl`, `SKILL.md` / MCP) e guiará você nos próximos passos:
-
-```text
-Ajude-me a baixar, instalar e configurar o Antigravity Studio do zero neste computador (repositório: https://github.com/yuzhiqiang1993/antigravity-studio). Explique cada etapa em linguagem simples para que eu não precise procurar instaladores manualmente:
-
-1. Detecte meu sistema operacional e arquitetura de CPU (macOS Apple Silicon/Intel, Windows x64, Linux x64/ARM64); se uma versão anterior estiver em execução, lembre-me de encerrá-la primeiro pelo ícone da bandeja.
-2. Instale e abra a versão oficial mais recente usando um gerenciador de pacotes quando disponível (peça minha confirmação antes de usar sudo, confiar em um tap ou alterar alertas de segurança; nunca pule a verificação nem desative o Gatekeeper/Defender globalmente):
-   - macOS: se o Homebrew (`brew`) estiver instalado, prefira `brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio` (ou `brew upgrade --cask --no-quarantine antigravity-studio` se já foi instalado via Homebrew); se não houver Homebrew ou falhar, siga para o passo 3;
-   - Windows: se o `winget` estiver disponível e encontrar `yuzhiqiang1993.AntigravityStudio`, prefira `winget install --id yuzhiqiang1993.AntigravityStudio -e` (o WinGet valida o hash automaticamente); se ainda não estiver listado ou falhar, siga para o passo 3;
-   - Linux (ou alternativa no macOS/Windows): siga o passo 3.
-3. Instalação direta via GitHub Releases (alternativa): leia https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest/download/latest.json (ou https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) para obter o instalador e o SHA-256 oficial; baixe e confira o SHA-256 local (pare imediatamente se não bater):
-   - macOS: monte o DMG, copie `Antigravity Studio.app` para `/Applications` e, após conferir o hash e receber meu aval, remova a quarentena apenas deste app com `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`;
-   - Windows: execute o instalador `.exe` e, se o SmartScreen ou o Defender avisarem, oriente-me a liberar com segurança após validar o SHA-256;
-   - Linux: instale o `.deb` no Debian/Ubuntu ou extraia o `.tar.gz` em outras distribuições.
-4. Instale e conecte os recursos do módulo de IA do Studio:
-   - Oriente-me a clicar na configuração em um clique na tela inicial do Studio (ou na barra lateral em «Assistente de IA e guia») para instalar o `studioctl` e o guia `SKILL.md` dos assistentes locais detectados (Antigravity / ~/.agents / Claude Code / Codex / Cursor); se você usar MCP, explique como copiar o JSON do MCP da mesma tela e ativá-lo;
-   - Quando terminar, execute `studioctl status --json` (ou `<binario-instalado> ctl status --json` se o `studioctl` ainda não estiver no PATH) para confirmar a conexão e `studioctl update changelog --json` para resumir os principais destaques da versão atual.
-5. Por fim, liste o que ainda falta configurar e pergunte por onde quero começar (conectar clientes do Antigravity, entrar com contas Google e ativar o pool, adicionar modelos BYOK/locais, configurar navegadores e proxies isolados por conta ou explorar temas e mascotes da comunidade) e me acompanhe passo a passo. Nunca peça senhas, tokens, chaves de API ou frases de backup no chat. Quando tudo estiver funcionando bem, fique à vontade para compartilhar os links do repositório principal e do repositório de temas https://github.com/yuzhiqiang1993/antigravity-themes para eu salvar ou dar Star.
-```
-
-<a name="demo-video"></a>
-
-## Vídeo de demonstração
-
-https://github.com/user-attachments/assets/5e920d81-5af9-45fa-8647-63ad0ef3fb37
-
-> Demonstração com narração em chinês (`02:18`) sobre integração dos quatro clientes, alternância automática entre contas, proxy por conta e links do Google, BYOK com DeepSeek / Ollama, Composer HUD, sessões entre clientes e uso local.
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="../img/demo-hud-pet.webp" alt="Composer HUD ao vivo e sprite em pixel reativo" width="100%"><br/>
+      <sub><b>Composer HUD &amp; Sprites ao vivo</b> · reage ao raciocínio, ferramentas e velocidade junto a cotas, cache, TTFT/TPS e contexto</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="../img/demo-hud-subagent.webp" alt="Esquadrão 1:1 de mini sprites para subagentes" width="100%"><br/>
+      <sub><b>Esquadrão 1:1 de subagentes</b> · cria mini clones durante subagentes; skins declarativas sem JavaScript</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="../img/en/provider_presets.png" alt="34+ provedores pré-configurados (BYOK)" width="100%"><br/>
+      <sub><b>34+ modelos no seletor nativo (BYOK)</b> · alterne entre DeepSeek, Claude, Vertex AI e Ollama no meio do chat sem perder contexto</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="../img/en/customize_themes.png" alt="Loja comunitária de temas claro/escuro" width="100%"><br/>
+      <sub><b>Temas duplos &amp; oficina de cores</b> · 21+ temas claro/escuro e <a href="https://yuzhiqiang1993.github.io/antigravity-themes/">galeria interativa</a></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="../img/en/overview-dark.png">
+        <img src="../img/en/overview.png" alt="Painel nativo unificado do Antigravity Studio" width="100%">
+      </picture><br/>
+      <sub><b>Hub nativo para os 4 clientes</b> · Go + MyGo (sem WebView2), conectando App, IDE, CLI e VS Code</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="../img/en/usage_statistics.png" alt="Estatísticas locais de uso e economia de cache" width="100%"><br/>
+      <sub><b>Uso local e estimativa de custo</b> · tokens, taxa de cache, gasto estimado e divisão por cliente</sub>
+    </td>
+  </tr>
+</table>
 
 <a name="features"></a>
 
-## Recursos
+## Destaques
 
-- **Interface em 10 idiomas**. Chinês simplificado, chinês tradicional, inglês, japonês, coreano, espanhol, português do Brasil, indonésio, vietnamita e russo. Escolha em **Configurações → Geral → Idioma** para alterar a janela principal, a bandeja e o Composer HUD juntos. Essa opção não define o idioma das respostas dos modelos. Os avisos usam as traduções fornecidas por quem os publica e podem recorrer a outro idioma quando a tradução não estiver disponível.
-- **Integração com os quatro clientes**. Detecta Antigravity App, Antigravity IDE, Antigravity CLI e a extensão do VS Code automaticamente. Conecte ao proxy local ou restaure o acesso oficial direto com um clique. Os clientes de desktop aceitam argumentos extras de inicialização e passam por uma verificação rápida do nó de proxy e do catálogo de modelos antes de abrir.
-- **Grupo de contas para lidar com limites de solicitações**. Gerencie suas contas do Google em um só painel e acompanhe as cotas de 5 horas e semanais dos grupos Gemini e Claude. Há quatro estratégias de roteamento — Reserva prioriza a conta principal, Por renovação usa antes a cota que renova mais cedo, Sessão fixa preserva os acertos de cache e Rodízio distribui o consumo por peso. O limite para troca considera as duas janelas de cota. Cada conta pode ter seu próprio proxy HTTP/SOCKS5, com ativação de contas em lote e 18 links úteis do Google.
-- **Sua própria chave de API com BYOK**. Mais de 30 predefinições para OpenAI, Anthropic, Gemini, Vertex AI, DeepSeek, OpenRouter, SiliconFlow, DashScope, Volcengine Ark, Kimi, Zhipu e modelos locais com Ollama, LM Studio e vLLM. No Vertex AI, arraste o JSON de uma conta de serviço para usar os créditos do projeto. Teste latência, ajuste os recursos dos modelos e configure o limite de preparação da compactação de contexto. Esse ajuste antecipa a compactação pelo cliente sem aumentar a capacidade real do modelo.
-- **Topologia ao vivo e Composer HUD**. Veja qual cliente usou qual conta, o motivo da escolha e o modelo que realmente respondeu. O modo de privacidade no cabeçalho oculta informações sensíveis antes de compartilhar capturas. Nos clientes compatíveis, uma barra compacta acima do campo de mensagem mostra conta ativa, cota restante, velocidade e uso do contexto, além de otimizar o prompt com um clique.
-- **Galeria de temas e mascotes interativos no campo de mensagem**. Explore o catálogo da comunidade [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes), instale temas claros e escuros com um clique, receba avisos de atualização, ajuste cores e fundos visualmente e exporte `.agtheme`. Com o Composer HUD ativo, os mascotes incluídos nos temas passeiam acima do campo de mensagem e reagem ao raciocínio, às ferramentas e à velocidade de saída. Experimente na [galeria interativa](https://yuzhiqiang1993.github.io/antigravity-themes/) ou [envie seu tema por PR](https://github.com/yuzhiqiang1993/antigravity-themes/blob/main/CONTRIBUTING.en.md).
-- **Roteamento de subagentes para poupar a cota principal**. Pesquisa, navegação e revisão podem usar modelos mais leves. Defina uma política global de fallback ou regras por função e tipo exato de agente para usar o padrão oficial, seguir a sessão principal ou fixar outro modelo.
-- **Sessões entre clientes e títulos com IA**. Reúna as conversas dos quatro clientes em uma lista pesquisável. Filtre por projeto, origem, uso de contexto ou regras de limpeza e expanda as árvores de sessões e subagentes para comparar custos. Se o título padrão não ajudar, escolha um modelo para gerar algumas opções curtas com um clique.
-- **Uso local, registros e diagnóstico de rede**. Consulte entrada, leitura de cache, saída e raciocínio em tokens, taxa de acertos de cache, custo estimado e comparações de velocidade, com regras de preços personalizadas. Para investigar falhas, veja os dados completos da solicitação e a decisão de roteamento em **Registro de chamadas** ou execute **Diagnóstico de rede** para localizar problemas de DNS, TLS direto ou gateway local.
-- **Backup entre dispositivos e sincronização com criptografia opcional de ponta a ponta**. Sincronize o grupo de contas do Google e as políticas de roteamento BYOK por pasta local com iCloud / OneDrive / Syncthing, repositórios privados do GitHub ou Gitee, armazenamento compatível com S3 como R2 / OSS / COS / MinIO ou WebDAV. Também há backups offline `.agysync`, com cópias locais automáticas para reversão antes de mesclar os dados.
-- **Leve em segundo plano e com atualizações assinadas**. Há bandeja do sistema no macOS, Windows e Linux. O **Modo leve** libera os recursos da janela principal e oculta o ícone do Dock no macOS, enquanto o proxy e o roteamento continuam funcionando. As atualizações no aplicativo verificam assinaturas Ed25519 e resumos SHA-256, sem instalar binários não assinados quando a verificação falha.
+- **Modelos externos e locais no Antigravity nativo (BYOK)** — Conecte OpenAI, Anthropic, Gemini, Vertex AI, DeepSeek, OpenRouter, SiliconFlow, Kimi, Zhipu ou Ollama / LM Studio / vLLM locais (34 presets + personalizado) direto no seletor nativo. Troque de modelo no meio do chat mantendo contexto e ferramentas, e redirecione subagentes ou PolicyGuardian para modelos locais ou mais baratos.
+- **Composer HUD, temas comunitários e sprites em pixel** — Barra leve acima do compositor com rota ativa, cota de 5 h/semanal, TTFT/TPS, cache, detalhamento de contexto, refino de prompt e previsão da próxima mensagem (App). Inclui galeria [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes) com sprites sem JS e flags experimentais.
+- **Sem fricção com uma conta, multiconta opcional** — Com uma conta, basta manter o pool desligado para usar BYOK, HUD, temas, sessões e estatísticas. Com várias contas, conte com cofre local (senhas e 2FA ao vivo), navegadores isolados por conta e 4 estratégias opcionais de rotação.
+- **4 clientes, sincronização E2EE e plano de controle IA** — App nativo em Go + MyGo (sem WebView2, 10 idiomas), busca de sessões entre clientes, sincronização criptografada Argon2id + XChaCha20-Poly1305 e instalação em um clique de `studioctl` + `SKILL.md` / MCP.
 
 <a name="download"></a>
 
-## Download
+## Instalação
+
+### Opção 1: Gerenciador de pacotes (recomendado)
 
 **macOS (Homebrew)**
 
@@ -83,123 +78,78 @@ https://github.com/user-attachments/assets/5e920d81-5af9-45fa-8647-63ad0ef3fb37
 brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio
 ```
 
-Ou baixe o instalador do seu sistema em [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest). Substitua `<version>` pela versão publicada.
-
-| Plataforma | Instalador | Observações |
-| :--- | :--- | :--- |
-| macOS 13+ (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Abra o DMG e arraste para Aplicativos |
-| macOS 13+ (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Abra o DMG e arraste para Aplicativos |
-| Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | Instalador padrão. A versão nativa dispensa o WebView2. |
-| Linux (x64 / ARM64) · GTK 4.14+ | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | Use `.deb` no Debian/Ubuntu, como `linux-x64.deb`, e `.tar.gz` nas demais distribuições |
-
-**Primeira abertura no macOS**
-
-As versões não têm notarização com um certificado comercial Apple Developer. Por isso, o macOS pode indicar que o aplicativo está “danificado” ou “não pode ser aberto” na primeira execução. Confira o SHA-256 exibido ao lado do arquivo no GitHub Releases, mova o aplicativo para Aplicativos e remova a quarentena apenas desse aplicativo. Mantenha o Gatekeeper ativado no sistema.
-
-```bash
-sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"
-```
-
-**Avisos de segurança do Windows**
-
-Este projeto pessoal gratuito não tem certificado pago de assinatura de código. O Windows pode apresentar dois tipos de alerta.
-
-- **SmartScreen com “O Windows protegeu o computador”**. Depois de confirmar a origem no Release oficial e conferir o hash, clique em **Mais informações** → **Executar assim mesmo**.
-- **Quarentena do Windows Defender**. Confira primeiro o SHA-256 no PowerShell. Se corresponder, adicione `%LOCALAPPDATA%\Programs\Antigravity Studio` e a pasta específica onde está o instalador em **Segurança do Windows → Proteção contra vírus e ameaças → Gerenciar configurações → Exclusões**. Não libere um ThreatID globalmente.
+**Windows (WinGet)**
 
 ```powershell
-Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256
+winget install --id yuzhiqiang1993.AntigravityStudio -e
 ```
 
-**Instalação e bandeja no Linux**
+<a name="ai-setup"></a>
 
-As arquiteturas `x64` e `arm64` têm pacotes `.deb` e `.tar.gz`. A bandeja usa menus nativos do desktop. No GNOME, ative uma extensão AppIndicator / StatusNotifier para exibir o ícone.
+### Opção 2: Peça para sua IA instalar
 
-**Saia da versão anterior antes de atualizar**
+Envie este prompt curto para qualquer assistente com terminal (Antigravity, Claude Code, Codex, Cursor). Guia detalhado: [docs/en/AI_INSTALL.md](../docs/en/AI_INSTALL.md).
 
-Quando a bandeja do sistema está disponível, o Studio continua em segundo plano ao fechar a janela principal. Antes de atualizar manualmente, saia pelo menu da bandeja e faça backup dos dados importantes. Se o Studio não conseguir criar o ícone na bandeja, fechar a janela principal encerra o aplicativo.
+```text
+Me ajude a instalar e configurar o Antigravity Studio nesta máquina (https://github.com/yuzhiqiang1993/antigravity-studio).
+Leia primeiro docs/en/AI_INSTALL.md, priorize Homebrew / WinGet (ou verifique o SHA-256 do Release oficial como alternativa) e explique cada etapa de forma simples.
+Peça permissão antes de usar sudo ou confirmar avisos de segurança, e nunca peça senhas, tokens ou API keys no chat.
+```
+
+### Opção 3: Download manual
+
+Baixe o instalador em [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) (substitua `<version>` pela tag):
+
+| Plataforma | Instalador | Notas |
+| :--- | :--- | :--- |
+| macOS 13+ (Apple Silicon) | `Antigravity-Studio-<version>-macos-arm64.dmg` | Abrir DMG e arrastar para Aplicativos |
+| macOS 13+ (Intel) | `Antigravity-Studio-<version>-macos-x64.dmg` | Mesmo processo |
+| Windows (x64) | `Antigravity-Studio-<version>-windows-x64.exe` | Sem WebView2 |
+| Linux (x64 / ARM64) · GTK 4.14+ | `Antigravity-Studio-<version>-linux-<arch>.deb` / `.tar.gz` | `.deb` no Debian/Ubuntu, `.tar.gz` nas demais distros |
+
+<details>
+<summary><b>Notas de primeira execução (macOS, Windows, Linux e atualização manual)</b></summary>
+
+Compilações pessoais sem assinatura comercial; prefira Homebrew / WinGet ou confira o SHA-256 antes de abrir:
+
+- **macOS**: após conferir o SHA-256, remova a quarentena só deste app: `sudo xattr -rd com.apple.quarantine "/Applications/Antigravity Studio.app"`
+- **Windows**: confira com `Get-FileHash .\Antigravity-Studio-<version>-windows-x64.exe -Algorithm SHA256`, depois **Mais informações → Executar assim mesmo** (ou adicione apenas `%LOCALAPPDATA%\Programs\Antigravity Studio` às exclusões).
+- **Linux**: no GNOME ative uma extensão AppIndicator. Saia pela bandeja antes de reinstalar manualmente.
+
+</details>
 
 <a name="usage"></a>
 
-## Como usar
+## Início rápido
 
-> O [guia de uso on-line (em inglês)](https://yuzhiqiang1993.github.io/antigravity-studio/en/) explica o roteamento de contas, BYOK, subagentes, diagnóstico de rede e solução de problemas. Você também pode ler [docs/en/README.md](../docs/en/README.md) no repositório.
+> Guia completo: [English User Guide](https://yuzhiqiang1993.github.io/antigravity-studio/en/)
 
-**Comece em três passos**
+1. **Configure o que precisar**: adicione um provedor em **Models**, escolha um tema/sprite em **Customize**, ou deixe o pool desligado para usar sua conta atual.
+2. **Conecte os clientes**: clique em **Connect** no **Gateway Hub** (no CLI rode `agy-studio`).
+3. **Converse normalmente**: selecione o modelo no cliente nativo e acompanhe tudo no HUD e nos logs.
 
-1. **Adicione contas ou modelos**. Em **Contas**, entre com contas do Google ou importe-as e ative o grupo para alternar automaticamente. Em **Modelos**, você também pode escolher uma predefinição, informar a API Key e ativar os modelos desejados.
-2. **Conecte os clientes**. Na **Central de rotas**, ative o proxy para cada cliente. Para Antigravity CLI, copie o comando de inicialização e execute `agy-studio` no terminal.
-3. **Envie uma mensagem de teste**. Selecione um modelo no cliente e confira a rota na **Central de rotas** ou em **Registro de chamadas**. Se houver um pedido para reiniciar o cliente, salve os arquivos abertos antes.
+<a name="demo-video"></a>
 
-**Como funciona**
+## Demonstração
 
-```text
-Clientes Antigravity (App / IDE / CLI / Extensão do VS Code)
-                          │
-                          ▼  Solicitações locais para 127.0.0.1:8321
-                             Apenas loopback, porta configurável
-               Gateway local do Antigravity Studio
-                          │
-          ┌───────────────┴───────────────────┐
-          ▼                                   ▼
-  Chamadas oficiais                  Chamadas personalizadas (BYOK)
-          │                                   │
-          ▼                                   ▼  Conversão local de protocolo e streaming
-  Roteamento de contas              OpenAI / Anthropic / Gemini /
- (Reserva/Renovação/Fixa/Rodízio)     DeepSeek / Vertex AI / Ollama ...
-          │
-          ▼  Proxy HTTP / SOCKS5 opcional por conta
-    API oficial do Google
-```
+https://github.com/user-attachments/assets/5e920d81-5af9-45fa-8647-63ad0ef3fb37
 
 <a name="screenshots"></a>
 
-## Capturas de tela
+## Mais capturas
 
 <details>
-<summary>Central de rotas, Composer HUD e painel da bandeja</summary>
+<summary>Ver todas as capturas (HUD, modelos, cofre, navegadores isolados, sessões e sincronização)</summary>
 
-![Composer HUD do cliente](../img/en/composer_hud.png)
-
-<p align="center">
-  <img src="../img/en/tray_popover.png" alt="Painel da bandeja do sistema e Modo leve" width="388">
-</p>
-
-</details>
-
-<details>
-<summary>Cotas, configuração do grupo e troca de conta nos clientes</summary>
-
-![Cotas das contas e roteamento](../img/en/account_quota.png)
-![Configuração do grupo de contas](../img/en/account_pool_relay.png)
-![Troca da conta conectada no cliente](../img/en/account_switch.png)
-
-</details>
-
-<details>
-<summary>Modelos, predefinições de provedores e roteamento de subagentes</summary>
-
-![Gerenciamento de modelos](../img/en/model_management.png)
-![Predefinições de provedores](../img/en/provider_presets.png)
-![Roteamento de subagentes por função](../img/en/settings_subagent.png)
-
-</details>
-
-<details>
-<summary>Sessões entre clientes e títulos gerados por IA</summary>
-
-![Gerenciamento de sessões entre clientes](../img/en/session_management.png)
-![Geração de títulos com IA](../img/en/session_rename_ai.png)
-
-</details>
-
-<details>
-<summary>Estatísticas de uso, registros de chamadas, diagnóstico de rede e configurações</summary>
-
-![Estatísticas de uso](../img/en/usage_statistics.png)
-![Registros de chamadas](../img/en/activity_logs.png)
-![Diagnóstico de rede](../img/en/health_doctor.png)
-![Configurações gerais](../img/en/settings_general.png)
+![Composer HUD](../img/en/composer_hud.png)
+![Model management](../img/en/model_management.png)
+![Subagent routing](../img/en/settings_subagent.png)
+![Account quotas](../img/en/account_quota.png)
+![Account Vault](../img/en/account_vault.png)
+![Browser profiles](../img/en/browser_profiles.png)
+![Sessions](../img/en/session_management.png)
+![Activity logs](../img/en/activity_logs.png)
+![Backup & Sync](../img/en/backup_sync.png)
 
 </details>
 
@@ -208,46 +158,22 @@ Clientes Antigravity (App / IDE / CLI / Extensão do VS Code)
 ## Perguntas frequentes
 
 <details>
-<summary>E se a porta 8321 já estiver em uso?</summary>
+<summary>Posso usar o Antigravity Studio com apenas uma conta Google?</summary>
 
-O Studio mantém a porta configurada para preservar as conexões existentes dos clientes. Escolha uma porta livre em **Configurações → Rede** e siga a orientação para sincronizar a alteração com os clientes. Os que continuarem usando a porta antiga não conseguirão se conectar.
-
-</details>
-
-<details>
-<summary>Qual é a diferença entre rotear o grupo e trocar a conta conectada no cliente?</summary>
-
-- **Roteamento do grupo de contas** escolhe a conta que atende cada solicitação enviada, sem alterar o login do cliente. Em caso de limite ou erro, tenta outra conta apta do grupo. As novas tentativas podem falhar ou causar interrupção.
-- **Trocar a conta conectada no cliente** atualiza as credenciais locais e, conforme as opções selecionadas, reinicia Antigravity App, IDE ou toda a janela do VS Code. Reinicie a CLI manualmente no terminal. Salve o trabalho antes de trocar.
+Sim. O pool multiconta é opcional; com ele desligado você continua usando BYOK, Composer HUD, temas e sprites, sessões e analítica local normalmente.
 
 </details>
 
 <details>
-<summary>Por que faltam modelos ou as solicitações falham depois de ativar o proxy?</summary>
+<summary>Onde ficam armazenados os meus dados?</summary>
 
-Confira estes quatro pontos em ordem.
-
-1. Veja se o modelo desejado está ativo em **Modelos**.
-2. Na **Central de rotas**, verifique se o proxy local está funcionando e se o cliente está conectado à porta em uso.
-3. Confira o acesso real da conta ao modelo, a cota restante e os resultados do teste de conexão do provedor.
-4. Consulte **Diagnóstico de rede** e **Registro de chamadas** para identificar o erro. Se necessário, salve o trabalho e reinicie o cliente por completo.
+Credenciais, configurações, estatísticas e logs ficam somente na sua máquina, sem servidor intermediário.
 
 </details>
 
-<details>
-<summary>Onde os dados ficam e o que sai do meu computador?</summary>
+## Colaboradores
 
-Credenciais, configurações, histórico de uso e registros ficam no seu computador, sem servidor intermediário. O tráfego externo inclui as solicitações dos clientes aos modelos, enviadas ao Google ou ao provedor configurado pelo proxy de saída escolhido, o texto enviado quando você aciona títulos com IA ou a otimização de prompts e solicitações leves para verificar atualizações, buscar avisos, consultar estatísticas de temas e contar instalações ativas anonimamente. Essas solicitações de serviço não incluem credenciais nem conteúdo das conversas. Antes de compartilhar registros ou capturas, remova tokens, chaves de API e dados privados ou ative o modo de privacidade no cabeçalho da **Central de rotas**.
-
-No Antigravity App, a previsão da próxima mensagem vem ativada no Composer HUD. Após uma resposta, trechos de até três trocas recentes da conversa atual podem ser enviados automaticamente ao modelo escolhido e consumir sua cota. Você pode desativar o recurso ou escolher um modelo local nas preferências do HUD.
-
-</details>
-
-<a name="contributors"></a>
-
-## Contribuidores
-
-Agradecemos a todos que ajudaram a evoluir o Antigravity Studio com relatos de bugs, diagnósticos em nível de código, sugestões de recursos e apoio à comunidade (ordenados por volume e profundidade das contribuições). Os criadores de temas aparecem em [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes#creators).
+Obrigado a todos que ajudam a evoluir o Antigravity Studio com relatos, diagnósticos e sugestões. Criadores de temas em [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes#creators).
 
 <!-- AUTO:CONTRIBUTORS:START -->
 <table>
@@ -273,18 +199,18 @@ Agradecemos a todos que ajudaram a evoluir o Antigravity Studio com relatos de b
     <td align="center" width="150"><a href="https://github.com/DOXX-A"><img src="https://avatars.githubusercontent.com/DOXX-A?s=128" width="52" height="52" alt="@DOXX-A"/><br/><sub><b>@DOXX-A</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/43">1 issue (#43)</a></sub></td>
     <td align="center" width="150"><a href="https://github.com/CleoCheng"><img src="https://avatars.githubusercontent.com/CleoCheng?s=128" width="52" height="52" alt="@CleoCheng"/><br/><sub><b>@CleoCheng</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/35">1 issue (#35)</a></sub></td>
     <td align="center" width="150"><a href="https://github.com/zhaiiker"><img src="https://avatars.githubusercontent.com/zhaiiker?s=128" width="52" height="52" alt="@zhaiiker"/><br/><sub><b>@zhaiiker</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues?q=is%3Aissue+author%3Azhaiiker">2 issues</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/baichuan335"><img src="https://avatars.githubusercontent.com/baichuan335?s=128" width="52" height="52" alt="@baichuan335"/><br/><sub><b>@baichuan335</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/41">1 issue (#41)</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/cowcfj"><img src="https://avatars.githubusercontent.com/cowcfj?s=128" width="52" height="52" alt="@cowcfj"/><br/><sub><b>@cowcfj</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/97">1 issue (#97)</a></sub></td>
   </tr>
   <tr>
+    <td align="center" width="150"><a href="https://github.com/baichuan335"><img src="https://avatars.githubusercontent.com/baichuan335?s=128" width="52" height="52" alt="@baichuan335"/><br/><sub><b>@baichuan335</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/41">1 issue (#41)</a></sub></td>
     <td align="center" width="150"><a href="https://github.com/fiyangtahvn"><img src="https://avatars.githubusercontent.com/fiyangtahvn?s=128" width="52" height="52" alt="@fiyangtahvn"/><br/><sub><b>@fiyangtahvn</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/28">1 issue (#28)</a></sub></td>
     <td align="center" width="150"><a href="https://github.com/wuqianxing"><img src="https://avatars.githubusercontent.com/wuqianxing?s=128" width="52" height="52" alt="@wuqianxing"/><br/><sub><b>@wuqianxing</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/46">1 issue (#46)</a></sub></td>
     <td align="center" width="150"><a href="https://github.com/vulcanford"><img src="https://avatars.githubusercontent.com/vulcanford?s=128" width="52" height="52" alt="@vulcanford"/><br/><sub><b>@vulcanford</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/45">1 issue (#45)</a></sub></td>
     <td align="center" width="150"><a href="https://github.com/ctmgz123-commits"><img src="https://avatars.githubusercontent.com/ctmgz123-commits?s=128" width="52" height="52" alt="@ctmgz123-commits"/><br/><sub><b>@ctmgz123-commits</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/26">1 issue (#26)</a></sub></td>
     <td align="center" width="150"><a href="https://github.com/xmsz-stu"><img src="https://avatars.githubusercontent.com/xmsz-stu?s=128" width="52" height="52" alt="@xmsz-stu"/><br/><sub><b>@xmsz-stu</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/5">1 issue (#5)</a></sub></td>
-    <td align="center" width="150"><a href="https://github.com/gzqjy"><img src="https://avatars.githubusercontent.com/gzqjy?s=128" width="52" height="52" alt="@gzqjy"/><br/><sub><b>@gzqjy</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/14">1 issue (#14)</a></sub></td>
   </tr>
   <tr>
-    <td align="center" width="150"><a href="https://github.com/cowcfj"><img src="https://avatars.githubusercontent.com/cowcfj?s=128" width="52" height="52" alt="@cowcfj"/><br/><sub><b>@cowcfj</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/97">1 issue (#97)</a></sub></td>
+    <td align="center" width="150"><a href="https://github.com/gzqjy"><img src="https://avatars.githubusercontent.com/gzqjy?s=128" width="52" height="52" alt="@gzqjy"/><br/><sub><b>@gzqjy</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/14">1 issue (#14)</a></sub></td>
     <td align="center" width="150"><a href="https://github.com/mrfingerblack-eng"><img src="https://avatars.githubusercontent.com/mrfingerblack-eng?s=128" width="52" height="52" alt="@mrfingerblack-eng"/><br/><sub><b>@mrfingerblack-eng</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/31">1 issue (#31)</a></sub></td>
     <td align="center" width="150"><a href="https://github.com/1371030"><img src="https://avatars.githubusercontent.com/1371030?s=128" width="52" height="52" alt="@1371030"/><br/><sub><b>@1371030</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/8">1 issue (#8)</a></sub></td>
     <td align="center" width="150"><a href="https://github.com/houko"><img src="https://avatars.githubusercontent.com/houko?s=128" width="52" height="52" alt="@houko"/><br/><sub><b>@houko</b></sub></a><br/><sub><a href="https://github.com/yuzhiqiang1993/antigravity-studio/issues/66">1 issue (#66)</a></sub></td>
@@ -292,26 +218,7 @@ Agradecemos a todos que ajudaram a evoluir o Antigravity Studio com relatos de b
 </table>
 <!-- AUTO:CONTRIBUTORS:END -->
 
-<a name="support"></a>
+## Suporte e licença
 
-## Apoie o projeto
-
-Se o Studio poupa seu tempo, deixe uma estrela no GitHub.
-
-- **Temas da comunidade**. Explore a [galeria interativa de temas](https://yuzhiqiang1993.github.io/antigravity-themes/) ou envie um PR ao [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes) com seu tema claro e escuro e mascote interativo. Após a mesclagem, o tema aparece na aba **Galeria** do Studio e passa a contar na classificação de criadores.
-- **Falhas e sugestões**. Abra um [GitHub Issue](https://github.com/yuzhiqiang1993/antigravity-studio/issues) com a versão do aplicativo, a versão do sistema, os passos para reproduzir e os erros sem dados sensíveis. Nunca publique tokens, chaves de API ou conversas privadas.
-- **Dúvidas e discussões**. Tire dúvidas de configuração ou compartilhe fluxos de trabalho no [GitHub Discussions](https://github.com/yuzhiqiang1993/antigravity-studio/discussions).
-
-<a href="https://star-history.com/#yuzhiqiang1993/antigravity-studio&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=yuzhiqiang1993/antigravity-studio&type=Date&theme=dark">
-    <img alt="Histórico de estrelas no GitHub" src="https://api.star-history.com/svg?repos=yuzhiqiang1993/antigravity-studio&type=Date" width="640">
-  </picture>
-</a>
-
-<a name="license--disclaimer"></a>
-
-## Licença e aviso de responsabilidade
-
-- **Licença**. [Licença MIT](../LICENSE).
-- **Responsabilidade**. Ferramenta independente de terceiros, sem vínculo com Google ou Antigravity. Respeite os termos de cada provedor. O grupo de contas e os proxies individuais estão sujeitos às permissões, cotas e controles de risco dos provedores. Não há garantia contra suspensão de contas, indisponibilidade ou interrupção das solicitações. Avalie os riscos e faça backup de contas e dados importantes.
+- Se economizou seu tempo, uma Star ajuda muito. Temas em [antigravity-themes](https://github.com/yuzhiqiang1993/antigravity-themes) e relatos em [GitHub Issues](https://github.com/yuzhiqiang1993/antigravity-studio/issues).
+- **Licença**: [MIT License](../LICENSE). Ferramenta independente de terceiros, sem vínculo com o Google ou o Antigravity.

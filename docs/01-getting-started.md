@@ -56,6 +56,12 @@
 brew install --cask --no-quarantine yuzhiqiang1993/tap/antigravity-studio
 ```
 
+**Windows（WinGet 一行安装）**
+
+```powershell
+winget install --id yuzhiqiang1993.AntigravityStudio -e
+```
+
 如果你习惯手动下载，去 [GitHub Releases](https://github.com/yuzhiqiang1993/antigravity-studio/releases/latest) 下对应系统的包（把 `<version>` 换成实际版本号）：
 
 | 平台 | 安装包 | 怎么装 |

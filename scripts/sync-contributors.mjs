@@ -30,8 +30,8 @@ const LEGACY_COMMIT_SHAS = new Set([
 ]);
 
 const README_TARGETS = [
-  { path: 'README.md', locale: 'en' },
-  { path: 'readme/README.zh-CN.md', locale: 'zh-CN' },
+  { path: 'README.md', locale: 'zh-CN' },
+  { path: 'readme/README.en.md', locale: 'en' },
   { path: 'readme/README.zh-TW.md', locale: 'zh-TW' },
   { path: 'readme/README.ja.md', locale: 'ja' },
   { path: 'readme/README.ko.md', locale: 'ko' },
