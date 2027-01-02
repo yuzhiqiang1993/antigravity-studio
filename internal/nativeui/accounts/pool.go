@@ -23,25 +23,6 @@ func poolFamily(summary *model.ComposerHUDPoolQuota, tab int) *model.ComposerHUD
 	return nil
 }
 
-func (v *page) poolLabel(summary *model.ComposerHUDPoolQuota, tab int) string {
-	family := poolFamily(summary, tab)
-	if family == nil {
-		return v.T("accountsPoolQuotaOverview")
-	}
-	var values []string
-	for i, w := range []*model.ComposerHUDPoolWindow{family.FiveHour, family.Weekly} {
-		if w == nil || w.Capacity <= 0 {
-			continue
-		}
-		key := []string{"accountsPoolQuotaFiveHourLabel", "accountsPoolQuotaWeeklyLabel"}[i]
-		values = append(values, v.T(key)+" "+quotaPercent(w.Remaining/w.Capacity))
-	}
-	if len(values) == 0 {
-		return v.T("accountsPoolQuotaOverview")
-	}
-	return strings.Join(values, "   ")
-}
-
 func capacity(value float64) string {
 	return strconv.FormatFloat(math.Round(value*100)/100, 'f', -1, 64) + "%"
 }
@@ -49,9 +30,9 @@ func capacity(value float64) string {
 // 触发器的数字是以 Pro 为单位的累加净余量，色阶、进度和提示用真实容量占比。
 func remainingCapacity(w *model.ComposerHUDPoolWindow) string {
 	switch {
-	case w == nil || w.Capacity <= 0:
+	case w == nil:
 		return "--"
-	case !(w.Remaining > 0):
+	case w.Capacity <= 0 || !(w.Remaining > 0):
 		return "0%"
 	case w.Remaining >= w.Capacity:
 		return capacity(w.Capacity)
@@ -99,13 +80,7 @@ func (v *page) poolSummary(trigger ui.Element, open *ui.Signal[bool]) {
 					}
 				}
 				v.poolBreakdown(family, members)
-				for i, w := range []*model.ComposerHUDPoolWindow{family.FiveHour, family.Weekly} {
-					threshold := []int{snap.pool.FiveHourThreshold, snap.pool.WeeklyThreshold}[i]
-					if threshold == 0 {
-						threshold = snap.pool.Threshold
-					}
-					v.poolWindow(i, w, threshold)
-				}
+				v.poolQuotaTable(snap.pool, family, enabled, true)
 				v.poolForecastCard(index)
 				v.poolMembers(members, index, open)
 			})
@@ -171,35 +146,6 @@ func (v *page) poolBreakdown(family *model.ComposerHUDPoolFamily, members []*ent
 	ui.Row().Style(line, s.Padding(8, 10), s.Radius(8), s.Background(func() s.Color { return kit.Colors().Variant.Alpha(.62) }), s.FontSize(11)).Children(func() {
 		ui.Text(label).Style(stretch, s.SingleLine(true)).Tooltip(label)
 		ui.Text(v.T(key, "ready", strconv.Itoa(family.Available), "total", strconv.Itoa(family.Members))).Style(s.MaxWidth(s.Percent(64)), s.FontWeight(s.Semibold), s.TextColor(color))
-	})
-}
-
-func (v *page) poolWindow(index int, w *model.ComposerHUDPoolWindow, threshold int) {
-	label := v.T([]string{"accountsPoolQuotaFiveHourEffectiveLabel", "accountsPoolQuotaWeeklyFullLabel"}[index])
-	ui.Column().Style(s.Gap(6)).Children(func() {
-		if w == nil || w.Capacity <= 0 {
-			ui.Row().Style(line).Children(func() { ui.Text(label).Style(stretch); kit.Muted("--") })
-			if index == 0 {
-				kit.Muted(v.T("accountsPoolQuotaFreeOnlyFiveHourHint"))
-			}
-			return
-		}
-		ratio := w.Remaining / w.Capacity
-		color := quotaColor(ratio)
-		ui.Row().Style(line, s.Gap(4)).Children(func() {
-			ui.Text(label).Style(stretch, s.FontWeight(s.Medium), s.SingleLine(true))
-			ui.Text(quotaPercent(ratio)).Style(s.FontSize(11), s.Font("monospace"), s.TextColor(s.Palette.TextMuted))
-			ui.Text(remainingCapacity(w)).Style(s.FontSize(14), s.Font("monospace"), s.FontWeight(s.Bold), s.TextColor(color))
-			ui.Text("/ "+capacity(w.Capacity)).Style(s.FontSize(11), s.Font("monospace"), s.TextColor(s.Palette.TextMuted))
-		})
-		key := "accountsPoolQuotaUnitHint"
-		if threshold > 0 {
-			key = "accountsPoolQuotaSchedulableUnitHint"
-		}
-		hint := v.T(key, "threshold", strconv.Itoa(threshold), "percent", strings.TrimSuffix(capacity(w.Capacity), "%"))
-		ui.Box().Style(s.Height(6), s.Radius(3), s.Background(s.Palette.Border.Alpha(.5))).Label(label).Tooltip(hint).Children(func() {
-			ui.Box().Style(s.Height(6), s.Width(s.Percent(float32(100*ratio))), s.Radius(3), s.Background(color))
-		})
 	})
 }
 

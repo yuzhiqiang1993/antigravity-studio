@@ -190,16 +190,8 @@ func (v *page) poolButton(state ui.Reader[poolState]) {
 	open := ui.NewSignal(false)
 	enabled := func() bool { return state.Get().enabled }
 	trigger := ui.ButtonBase().Label(v.T("accountsPoolQuotaOverview")).Style(chipStyle, s.Margin(0, 0, 0, s.AutoMargin), s.Gap(8), s.When(open, s.BorderColor(s.Palette.Accent.Alpha(.55))), s.When(func() bool { return !enabled() }, s.Opacity(.75))).
-		Tooltip(func() string {
-			key := "accountsPoolQuotaTooltipDisabled"
-			if enabled() {
-				key = "accountsPoolQuotaTooltip"
-			}
-			if d := v.data.Get(); d != nil && poolFamily(d.pool, v.tab.Get()) != nil {
-				return v.T(key) + "\n" + v.poolLabel(d.pool, v.tab.Get())
-			}
-			return v.T(key)
-		}).OnClick(func() { open.Set(!open.Peek()) })
+		OnClick(func() { open.Set(!open.Peek()) })
+	v.poolQuotaTooltip(trigger, open, enabled)
 	trigger.Children(func() {
 		ui.Dynamic(func() {
 			d, tab := v.data.Get(), v.tab.Get()
@@ -217,9 +209,9 @@ func (v *page) poolButton(state ui.Reader[poolState]) {
 			}
 			for i, w := range []*model.ComposerHUDPoolWindow{family.FiveHour, family.Weekly} {
 				label := v.T([]string{"accountsPoolQuotaFiveHourLabel", "accountsPoolQuotaWeeklyLabel"}[i])
-				text, color := "--", s.Palette.TextMuted
-				if w != nil && w.Capacity > 0 {
-					text, color = remainingCapacity(w), quotaColor(w.Remaining/w.Capacity)
+				text, color := remainingCapacity(w), s.Palette.TextMuted
+				if w != nil {
+					color = poolBalanceColor(w)
 				}
 				ui.Row().Style(s.Gap(4)).Children(func() {
 					ui.Text(label).Style(s.TextColor(func() s.Color { return kit.Colors().VariantText }))

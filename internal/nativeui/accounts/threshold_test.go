@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"testing"
+	"time"
 
 	"github.com/yuzhiqiang1993/antigravity-studio/pkg/model"
 )
@@ -54,5 +55,53 @@ func TestPoolSummaryExplainsWindowThresholds(t *testing.T) {
 	}
 	if !five || !weekly {
 		t.Fatal("pool summary must explain the threshold used by each window")
+	}
+}
+
+func TestPoolQuotaHoverAndDetailsShowTheSameBalances(t *testing.T) {
+	tt, v := isolatedView(t, true, "zh-CN")
+	tt.SetReduceMotion(true)
+	d := *v.data.Peek()
+	d.relay.SetQuotaThresholds(5, 2)
+	d.pool = &model.ComposerHUDPoolQuota{Threshold: 5, FiveHourThreshold: 5, WeeklyThreshold: 2,
+		Families: []model.ComposerHUDPoolFamily{{Family: gemini, Members: 8, Available: 8,
+			FiveHour: &model.ComposerHUDPoolWindow{Remaining: 760, Capacity: 760, Reserved: 40},
+			Weekly:   &model.ComposerHUDPoolWindow{Remaining: 784, Capacity: 784, Reserved: 16},
+		}, {Family: claude, Members: 1, Available: 0,
+			FiveHour: &model.ComposerHUDPoolWindow{Remaining: 0, Capacity: 95, Reserved: 5, WeeklyBlocked: 73},
+			Weekly:   &model.ComposerHUDPoolWindow{Remaining: 0, Capacity: 98, Reserved: 1},
+		}},
+	}
+	v.data.Set(&d)
+	tt.Frame()
+	check := func() {
+		t.Helper()
+		for _, label := range []string{v.T("accountsPoolQuotaActual"), v.T("accountsPoolQuotaReserved"), v.T("accountsPoolQuotaNet"), "800%", "40%", "16%", "760%", "784%"} {
+			if !tt.HasText(label) {
+				t.Errorf("missing pool breakdown %q", label)
+			}
+		}
+		if tt.HasText(v.T("accountsPoolQuotaWeeklyBlocked")) {
+			t.Fatal("unrestricted windows reported a weekly lock")
+		}
+	}
+	trigger := v.T("accountsPoolQuotaOverview")
+	if err := tt.Hover(trigger); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	check()
+	if err := tt.Click(trigger); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	check()
+	if err := tt.Click("Claude"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	if !tt.HasText("78%") || !tt.HasText("73%") || !tt.HasText(v.T("accountsPoolQuotaWeeklyBlocked")) || tt.HasText("800%") {
+		t.Fatal("weekly lock was hidden or the old family remained visible")
 	}
 }
